@@ -66,18 +66,17 @@ FMetaHumanCharacterEditorStyle::FMetaHumanCharacterEditorStyle()
 	Set(TEXT("MetaHumanCharacterEditorTools.BeginAddRemoveLandmarkTool"), new IMAGE_BRUSH_SVG("UI/Icons/Tool_16", Icon16));
 
 	Set(TEXT("MetaHumanCharacterEditorTools.LoadHeadTools"), new IMAGE_BRUSH_SVG("UI/Icons/HeadToolsCategory_16", Icon16));
-	Set(TEXT("MetaHumanCharacterEditorTools.BeginHeadBlendTool"), new IMAGE_BRUSH_SVG("UI/Icons/ConformTool_16", Icon16));
 	Set(TEXT("MetaHumanCharacterEditorTools.BeginConformTools"), new IMAGE_BRUSH_SVG("UI/Icons/ConformTool_16", Icon16));
 	Set(TEXT("MetaHumanCharacterEditorTools.BeginConformImportDNATool"), new IMAGE_BRUSH_SVG("UI/Icons/ConformTool_16", Icon16));
 	Set(TEXT("MetaHumanCharacterEditorTools.BeginConformImportIdentityTool"), new IMAGE_BRUSH_SVG("UI/Icons/ConformTool_16", Icon16));
 	Set(TEXT("MetaHumanCharacterEditorTools.BeginConformImportTemplateTool"), new IMAGE_BRUSH_SVG("UI/Icons/ConformTool_16", Icon16));
 	Set(TEXT("MetaHumanCharacterEditorTools.BeginHeadModelTools"), new IMAGE_BRUSH_SVG("UI/Icons/ConformTool_16", Icon16));
 	Set(TEXT("MetaHumanCharacterEditorTools.BeginHeadModelEyelashesTool"), new IMAGE_BRUSH_SVG("UI/Icons/FaceToolsCategory_16", Icon16));
-	Set(TEXT("MetaHumanCharacterEditorTools.BeginTeethTool"), new IMAGE_BRUSH_SVG("UI/Icons/FaceToolsCategory_16", Icon16));
-
+	Set(TEXT("MetaHumanCharacterEditorTools.BeginHeadModelTeethTool"), new IMAGE_BRUSH_SVG("UI/Icons/FaceToolsCategory_16", Icon16));
 
 	Set(TEXT("MetaHumanCharacterEditorTools.BeginFaceMoveTool"), new IMAGE_BRUSH("UI/Icons/FaceMoveTool_16", Icon16));
 	Set(TEXT("MetaHumanCharacterEditorTools.BeginFaceSculptTool"), new IMAGE_BRUSH("UI/Icons/FaceSculptTool_16", Icon16));
+	Set(TEXT("MetaHumanCharacterEditorTools.BeginFaceBlendTool"), new IMAGE_BRUSH_SVG("UI/Icons/ConformTool_16", Icon16));
 	Set(TEXT("MetaHumanCharacterEditorTools.RandomizeFaceTool"), new IMAGE_BRUSH_SVG("UI/Icons/Tool_16", Icon16));
 
 	Set(TEXT("MetaHumanCharacterEditorTools.LoadBodyTools"), new IMAGE_BRUSH_SVG("UI/Icons/BodyToolsCategory", Icon16));

@@ -14,7 +14,6 @@
 #include "Widgets/Layout/SSeparator.h"
 #include "SWarningOrErrorBox.h"
 
-
 #define LOCTEXT_NAMESPACE "SMetaHumanCharacterEditorConformToolView"
 
 void SMetaHumanCharacterEditorConformToolView::Construct(const FArguments& InArgs, UMetaHumanCharacterEditorConformTool* InTool)
@@ -28,8 +27,8 @@ UInteractiveToolPropertySet* SMetaHumanCharacterEditorConformToolView::GetToolPr
 	const UMetaHumanCharacterEditorConformTool* ConformTool = Cast<UMetaHumanCharacterEditorConformTool>(Tool);
 	if (IsValid(ConformTool))
 	{
-		constexpr bool bEnabled = true;
-		ToolProperties = ConformTool->GetToolProperties(bEnabled);
+		constexpr bool bOnlyEnabled = true;
+		ToolProperties = ConformTool->GetToolProperties(bOnlyEnabled);
 	}
 
 	UObject* const* SubToolProperties = Algo::FindByPredicate(ToolProperties,
@@ -97,7 +96,6 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorConformToolView::CreateConformToolV
 	return WarningSectionWidget;
 }
 
-
 EVisibility SMetaHumanCharacterEditorConformToolView::GetWarningVisibility() const
 {
 	UMetaHumanCharacterImportSubToolBase* SubToolProperties = Cast<UMetaHumanCharacterImportSubToolBase>(GetToolProperties());
@@ -126,7 +124,6 @@ EVisibility SMetaHumanCharacterEditorConformToolView::GetWarningVisibility() con
 	return Visibility;
 }
 
-
 FText SMetaHumanCharacterEditorConformToolView::GetWarning() const
 {
 	FText Warning;
@@ -154,7 +151,6 @@ FText SMetaHumanCharacterEditorConformToolView::GetWarning() const
 
 	return Warning;
 }
-
 
 TSharedRef<SWidget> SMetaHumanCharacterEditorConformToolView::CreateConformToolViewImportSection()
 {

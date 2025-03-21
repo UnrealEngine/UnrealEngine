@@ -194,13 +194,6 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorSkinToolView::CreateSkinToolViewSki
 				CreatePropertySpinBoxWidget(TEXT("Texture Index"), BodyTextureIndexProperty, SkinProperties, 4)
 			]
 
-			+ SVerticalBox::Slot()
-			.AutoHeight()
-			[ 
-				SNew(SSeparator)
-				.Thickness(1.f)
-			]
-
 			// Texture spinbox section
 			+ SVerticalBox::Slot()
 			.MinHeight(24.f)
@@ -208,13 +201,6 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorSkinToolView::CreateSkinToolViewSki
 			.AutoHeight()
 			[
 				CreatePropertySpinBoxWidget(TEXT("Texture"), TextureProperty, SkinProperties, 4)
-			]
-
-			+ SVerticalBox::Slot()
-			.AutoHeight()
-			[
-				SNew(SSeparator)
-				.Thickness(1.f)
 			]
 
 			// Contrast spinbox section
@@ -226,13 +212,6 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorSkinToolView::CreateSkinToolViewSki
 				CreatePropertySpinBoxWidget(TEXT("Contrast"), ContrastProperty, SkinProperties)
 			]
 
-			+ SVerticalBox::Slot()
-			.AutoHeight()
-			[
-				SNew(SSeparator)
-				.Thickness(1.f)
-			]
-
 			// Roughness spinbox section
 			+ SVerticalBox::Slot()
 			.MinHeight(24.f)
@@ -240,13 +219,6 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorSkinToolView::CreateSkinToolViewSki
 			.AutoHeight()
 			[
 				CreatePropertySpinBoxWidget(TEXT("Roughness"), RoughnessProperty, SkinProperties)
-			]
-
-			+ SVerticalBox::Slot()
-			.AutoHeight()
-			[
-				SNew(SSeparator)
-				.Thickness(1.f)
 			]
 		];
 
@@ -285,13 +257,6 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorSkinToolView::CreateSkinToolViewFre
 				CreatePropertySpinBoxWidget(TEXT("Density"), DensityProperty, FrecklesProperties)
 			]
 
-			+ SVerticalBox::Slot()
-			.AutoHeight()
-			[
-				SNew(SSeparator)
-				.Thickness(1.f)
-			]
-
 			// Strength spinbox section
 			+ SVerticalBox::Slot()
 			.MinHeight(24.f)
@@ -299,13 +264,6 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorSkinToolView::CreateSkinToolViewFre
 			.AutoHeight()
 			[
 				CreatePropertySpinBoxWidget(TEXT("Strength"), StrengthProperty, FrecklesProperties)
-			]
-
-			+ SVerticalBox::Slot()
-			.AutoHeight()
-			[
-				SNew(SSeparator)
-				.Thickness(1.f)
 			]
 
 			// Saturation spinbox section
@@ -317,13 +275,6 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorSkinToolView::CreateSkinToolViewFre
 				CreatePropertySpinBoxWidget(TEXT("Saturation"), SaturationProperty, FrecklesProperties)
 			]
 
-			+ SVerticalBox::Slot()
-			.AutoHeight()
-			[
-				SNew(SSeparator)
-				.Thickness(1.f)
-			]
-
 			// ToneShift spinbox section
 			+SVerticalBox::Slot()
 			.MinHeight(24.f)
@@ -331,13 +282,6 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorSkinToolView::CreateSkinToolViewFre
 			.AutoHeight()
 			[
 				CreatePropertySpinBoxWidget(TEXT("Tone Shift"), ToneShiftProperty, FrecklesProperties)
-			]
-
-			+ SVerticalBox::Slot()
-			.AutoHeight()
-			[
-				SNew(SSeparator)
-				.Thickness(1.f)
 			]
 
 			+ SVerticalBox::Slot()
@@ -396,13 +340,6 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorSkinToolView::CreateSkinToolViewAcc
 				CreateAccentRegionPropertySpinBoxWidget(TEXT("Redness"), RednessProperty)
 			]
 
-			+ SVerticalBox::Slot()
-			.AutoHeight()
-			[
-				SNew(SSeparator)
-				.Thickness(1.f)
-			]
-
 			// Saturation spinbox section
 			+ SVerticalBox::Slot()
 			.MinHeight(24.f)
@@ -410,13 +347,6 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorSkinToolView::CreateSkinToolViewAcc
 			.AutoHeight()
 			[
 				CreateAccentRegionPropertySpinBoxWidget(TEXT("Saturation"), SaturationProperty)
-			]
-
-			+ SVerticalBox::Slot()
-			.AutoHeight()
-			[
-				SNew(SSeparator)
-				.Thickness(1.f)
 			]
 
 			// Lightness spinbox section
@@ -476,13 +406,6 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorSkinToolView::CreateSkinToolViewTex
 				CreatePropertyCheckBoxWidget(TEXT("Enable Texture Overrides"), EnableTexturesProperty, SkinToolProperties)
 			]
 
-			+ SVerticalBox::Slot()
-			.AutoHeight()
-			[
-				SNew(SSeparator)
-				.Thickness(1.f)
-			]
-
 			// Strength spinbox section
 			+ SVerticalBox::Slot()
 			.MinHeight(24.f)
@@ -507,48 +430,61 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorSkinToolView::CreateAccentRegionPro
 	}
 
 	return
-		SNew(SHorizontalBox)
+		SNew(SVerticalBox)
 
-		// Slider Label section
-		+ SHorizontalBox::Slot()
-		.HAlign(HAlign_Left)
-		.VAlign(VAlign_Center)
-		.FillWidth(.3f)
-		.Padding(10.f, 0.f)
+		+ SVerticalBox::Slot()
+		.AutoHeight()
 		[
-			SNew(STextBlock)
-			.Text(FText::FromString(Label))
-			.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
+			SNew(SHorizontalBox)
+
+			// Slider Label section
+			+ SHorizontalBox::Slot()
+			.HAlign(HAlign_Left)
+			.VAlign(VAlign_Center)
+			.FillWidth(.3f)
+			.Padding(10.f, 0.f)
+			[
+				SNew(STextBlock)
+				.Text(FText::FromString(Label))
+				.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
+			]
+
+			+ SHorizontalBox::Slot()
+			.HAlign(HAlign_Fill)
+			.FillWidth(.7f)
+			.Padding(4.f, 2.f, 40.f, 2.f)
+			[
+				SNew(SNumericEntryBox<float>)
+				.AllowSpin(true)
+				.EditableTextBoxStyle(&FCoreStyle::Get().GetWidgetStyle<FEditableTextBoxStyle>("NormalEditableTextBox"))
+				.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
+				.MinValue(this, &SMetaHumanCharacterEditorSkinToolView::GetFloatPropertyMinValue, Property)
+				.MaxValue(this, &SMetaHumanCharacterEditorSkinToolView::GetFloatPropertyMaxValue, Property)
+				.MinSliderValue(this, &SMetaHumanCharacterEditorSkinToolView::GetFloatPropertyMinValue, Property)
+				.MaxSliderValue(this, &SMetaHumanCharacterEditorSkinToolView::GetFloatPropertyMaxValue, Property)
+				.SpinBoxStyle(&FCoreStyle::Get().GetWidgetStyle<FSpinBoxStyle>("SpinBox"))
+				.Value(this, &SMetaHumanCharacterEditorSkinToolView::GetAccentRegionFloatPropertyValue, Property)
+				.OnBeginSliderMovement(this, &SMetaHumanCharacterEditorSkinToolView::OnPreEditChangeProperty, Property, Label)
+				.OnEndSliderMovement(this, &SMetaHumanCharacterEditorSkinToolView::OnAccentRegionFloatPropertyValueChanged, /* bIsInteractive */ false, Property)
+				.OnValueChanged(this, &SMetaHumanCharacterEditorSkinToolView::OnAccentRegionFloatPropertyValueChanged, /* bIsDragging */ true, Property)
+				.PreventThrottling(true)
+				.MaxFractionalDigits(FractionalDigits)
+				.LinearDeltaSensitivity(1.0)
+				.Delta(.001f)
+				.LabelPadding(FMargin(3))
+				.LabelLocation(SNumericEntryBox<float>::ELabelLocation::Inside)
+				.Label()
+				[
+					SNumericEntryBox<float>::BuildNarrowColorLabel(FLinearColor::Transparent)
+				]
+			]
 		]
 
-		+ SHorizontalBox::Slot()
-		.HAlign(HAlign_Fill)
-		.FillWidth(.7f)
-		.Padding(4.f, 2.f, 40.f, 2.f)
+		+ SVerticalBox::Slot()
+		.AutoHeight()
 		[
-			SNew(SNumericEntryBox<float>)
-			.AllowSpin(true)
-			.EditableTextBoxStyle(&FCoreStyle::Get().GetWidgetStyle<FEditableTextBoxStyle>("NormalEditableTextBox"))
-			.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
-			.MinValue(this, &SMetaHumanCharacterEditorSkinToolView::GetFloatPropertyMinValue, Property)
-			.MaxValue(this, &SMetaHumanCharacterEditorSkinToolView::GetFloatPropertyMaxValue, Property)
-			.MinSliderValue(this, &SMetaHumanCharacterEditorSkinToolView::GetFloatPropertyMinValue, Property)
-			.MaxSliderValue(this, &SMetaHumanCharacterEditorSkinToolView::GetFloatPropertyMaxValue, Property)
-			.SpinBoxStyle(&FCoreStyle::Get().GetWidgetStyle<FSpinBoxStyle>("SpinBox"))
-			.Value(this, &SMetaHumanCharacterEditorSkinToolView::GetAccentRegionFloatPropertyValue, Property)
-			.OnBeginSliderMovement(this, &SMetaHumanCharacterEditorSkinToolView::OnPreEditChangeProperty, Property, Label)
-			.OnEndSliderMovement(this, &SMetaHumanCharacterEditorSkinToolView::OnAccentRegionFloatPropertyValueChanged, /* bIsInteractive */ false, Property)
-			.OnValueChanged(this, &SMetaHumanCharacterEditorSkinToolView::OnAccentRegionFloatPropertyValueChanged, /* bIsDragging */ true, Property)
-			.PreventThrottling(true)
-			.MaxFractionalDigits(FractionalDigits)
-			.LinearDeltaSensitivity(1.0)
-			.Delta(.001f)
-			.LabelPadding(FMargin(3))
-			.LabelLocation(SNumericEntryBox<float>::ELabelLocation::Inside)
-			.Label()
-			[
-				SNumericEntryBox<float>::BuildNarrowColorLabel(FLinearColor::Transparent)
-			]
+			SNew(SSeparator)
+			.Thickness(1.f)
 		];
 }
 

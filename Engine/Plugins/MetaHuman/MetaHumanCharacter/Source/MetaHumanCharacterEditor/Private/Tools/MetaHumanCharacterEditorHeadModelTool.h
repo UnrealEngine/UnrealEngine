@@ -28,18 +28,32 @@ protected:
 	//~End UInteractiveToolWithToolTargetsBuilder interface
 };
 
-
-UCLASS()
-class UMetaHumanCharacterEditorHeadModelToolProperties : public UInteractiveToolPropertySet
+UCLASS(Abstract)
+class UMetaHumanCharacterHeadModelSubToolBase : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
 public:
 
+	/** Utility functions for copying to & from MetaHuman Character Head Model Settings and Head Model Tool Properties */
+	virtual void CopyTo(FMetaHumanCharacterHeadModelSettings& OutHeadModelSettings) PURE_VIRTUAL(UMetaHumanCharacterHeadModelSubToolBase::CopyTo(), {});
+	virtual void CopyFrom(const FMetaHumanCharacterHeadModelSettings& InHeadModelSettings) PURE_VIRTUAL(UMetaHumanCharacterHeadModelSubToolBase::CopyFrom(), {});
+};
+
+UCLASS()
+class UMetaHumanCharacterHeadModelEyelashesProperties : public UMetaHumanCharacterHeadModelSubToolBase
+{
+	GENERATED_BODY()
+
+public:
 	//~Begin UObject Interface
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
-	virtual bool CanEditChange(const FProperty* InProperty) const override;
 	//~End UObject Interface
+
+	//~Begin UMetaHumanCharacterHeadModelSubToolBase interface
+	virtual void CopyTo(FMetaHumanCharacterHeadModelSettings& OutHeadModelSettings) override;
+	virtual void CopyFrom(const FMetaHumanCharacterHeadModelSettings& InHeadModelSettings) override;
+	//~End UMetaHumanCharacterHeadModelSubToolBase interface
 
 	/**
 	* Delegate that executes on EPropertyChangeType::ValueSet property change event, i.e. when a property
@@ -48,6 +62,26 @@ public:
 	DECLARE_DELEGATE_OneParam(FOnEyelashesPropertyValueSetDelegate, bool);
 	FOnEyelashesPropertyValueSetDelegate OnEyelashesPropertyValueSetDelegate;
 
+public:
+	UPROPERTY(EditAnywhere, Category = "Eyelashes", meta = (ShowOnlyInnerProperties))
+	FMetaHumanCharacterEyelashesProperties Eyelashes;
+};
+
+UCLASS()
+class UMetaHumanCharacterHeadModelTeethProperties : public UMetaHumanCharacterHeadModelSubToolBase
+{
+	GENERATED_BODY()
+
+public:
+	//~Begin UObject Interface
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	//~End UObject Interface
+
+	//~Begin UMetaHumanCharacterHeadModelSubToolBase interface
+	virtual void CopyTo(FMetaHumanCharacterHeadModelSettings& OutHeadModelSettings) override;
+	virtual void CopyFrom(const FMetaHumanCharacterHeadModelSettings& InHeadModelSettings) override;
+	//~End UMetaHumanCharacterHeadModelSubToolBase interface
+
 	/**
 	* Delegate that executes on EPropertyChangeType::ValueSet property change event, i.e. when a property
 	* value has finished being updated
@@ -55,17 +89,7 @@ public:
 	DECLARE_DELEGATE_OneParam(FOnTeethPropertyValueSetDelegate, bool);
 	FOnTeethPropertyValueSetDelegate OnTeethPropertyValueSetDelegate;
 
-	/**
-	* Utility functions for copying to & from MetaHuman Character Head Model Settings and Head Model Tool Properties
-	*/
-	void CopyTo(FMetaHumanCharacterHeadModelSettings& OutHeadModelSettings);
-	void CopyFrom(const FMetaHumanCharacterHeadModelSettings& InHeadModelSettings);
-
 public:
-
-	UPROPERTY(EditAnywhere, Category = "Eyelashes", meta = (ShowOnlyInnerProperties))
-	FMetaHumanCharacterEyelashesProperties Eyelashes;
-
 	UPROPERTY(EditAnywhere, Category = "Teeth", meta = (ShowOnlyInnerProperties))
 	FMetaHumanCharacterTeethProperties Teeth;
 };
@@ -76,9 +100,6 @@ class UMetaHumanCharacterEditorHeadModelTool : public UMetaHumanCharacterEditorT
 	GENERATED_BODY()
 
 public:
-	/** Get the Head Model Tool properties. */
-	UMetaHumanCharacterEditorHeadModelToolProperties* GetHeadModelProperties() const { return HeadModelProperties; }
-
 	//~Begin UMetaHumanCharacterEditorToolWithSubTools interface
 	virtual void Setup() override;
 	virtual void Shutdown(EToolShutdownType InShutdownType) override;
@@ -90,9 +111,12 @@ protected:
 private:
 	friend class FMetaHumanCharacterEditorHeadModelToolCommandChange;
 
-	/** Properties of the HEad Model Tool. These are displayed in the details panel when the tool is activated. */
+	/** Properties of the Head Model Tool. These are displayed in the details panel when the tool is activated. */
 	UPROPERTY()
-	TObjectPtr<UMetaHumanCharacterEditorHeadModelToolProperties> HeadModelProperties;
+	TObjectPtr<UMetaHumanCharacterHeadModelEyelashesProperties> EyelashesProperties;
+
+	UPROPERTY()
+	TObjectPtr<UMetaHumanCharacterHeadModelTeethProperties> TeethProperties;
 
 	/** Keep track of previously set head model settings */
 	FMetaHumanCharacterHeadModelSettings PreviousHeadModelSettings;

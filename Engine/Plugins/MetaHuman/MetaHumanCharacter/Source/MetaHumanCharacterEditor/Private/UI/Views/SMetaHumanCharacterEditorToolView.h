@@ -4,6 +4,7 @@
 
 #include "Templates/UniquePtr.h"
 #include "UI/Widgets/SMetaHumanCharacterEditorComboBox.h"
+#include "Widgets/Layout/SSeparator.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Text/STextBlock.h"
@@ -59,27 +60,40 @@ protected:
 		}
 
 		return
-			SNew(SHorizontalBox)
-
-			+ SHorizontalBox::Slot()
-			.HAlign(HAlign_Left)
-			.VAlign(VAlign_Center)
-			.FillWidth(.3f)
-			.Padding(10.f, 0.f)
+			SNew(SVerticalBox)
+			
+			+ SVerticalBox::Slot()
+			.AutoHeight()
 			[
-				SNew(STextBlock)
-				.Text(FText::FromString(Label))
-				.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
+				SNew(SHorizontalBox)
+
+				+ SHorizontalBox::Slot()
+				.HAlign(HAlign_Left)
+				.VAlign(VAlign_Center)
+				.FillWidth(.3f)
+				.Padding(10.f, 0.f)
+				[
+					SNew(STextBlock)
+					.Text(FText::FromString(Label))
+					.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
+				]
+
+				+ SHorizontalBox::Slot()
+				.HAlign(HAlign_Fill)
+				.FillWidth(.7f)
+				.Padding(4.f, 2.f, 80.f, 2.f)
+				[
+					SNew(SMetaHumanCharacterEditorComboBox<TEnum>)
+					.InitiallySelectedItem(SelectedItem)
+					.OnSelectionChanged(this, &SMetaHumanCharacterEditorToolView::OnEnumPropertyValueChanged, Property, PropertyContainerPtr)
+				]
 			]
 
-			+ SHorizontalBox::Slot()
-			.HAlign(HAlign_Fill)
-			.FillWidth(.7f)
-			.Padding(4.f, 2.f, 80.f, 2.f)
+			+ SVerticalBox::Slot()
+			.AutoHeight()
 			[
-				SNew(SMetaHumanCharacterEditorComboBox<TEnum>)
-				.InitiallySelectedItem(SelectedItem)
-				.OnSelectionChanged(this, &SMetaHumanCharacterEditorToolView::OnEnumPropertyValueChanged, Property, PropertyContainerPtr)
+				SNew(SSeparator)
+				.Thickness(1.f)
 			];
 	}
 

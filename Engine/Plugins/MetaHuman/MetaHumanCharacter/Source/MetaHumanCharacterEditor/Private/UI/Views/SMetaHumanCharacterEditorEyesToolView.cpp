@@ -7,7 +7,6 @@
 #include "UI/Widgets/SMetaHumanCharacterEditorTileView.h"
 #include "UI/Widgets/SMetaHumanCharacterEditorToolPanel.h"
 #include "Widgets/Layout/SScrollBox.h"
-#include "Widgets/Layout/SSeparator.h"
 
 #define LOCTEXT_NAMESPACE "SMetaHumanCharacterEditorEyesToolView"
 
@@ -130,13 +129,6 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorEyesToolView::CreateEyesToolViewIri
 				CreatePropertyComboBoxWidget<EMetaHumanCharacterEyesSelectionType>(TEXT("Eye"), EyesToolProperties->Iris.Eye, EyeProperty, IrisProperties)
 			]
 
-			+ SVerticalBox::Slot()
-			.AutoHeight()
-			[
-				SNew(SSeparator)
-				.Thickness(1.f)
-			]
-
 			// BaseColor color picker section
 			+ SVerticalBox::Slot()
 			.MinHeight(24.f)
@@ -152,13 +144,6 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorEyesToolView::CreateEyesToolViewIri
 			.AutoHeight()
 			[
 				CreatePropertySpinBoxWidget(TEXT("Base Color V"), BaseColorVProperty, IrisProperties)
-			]
-
-			+ SVerticalBox::Slot()
-			.AutoHeight()
-			[
-				SNew(SSeparator)
-				.Thickness(1.f)
 			]
 
 			// DetailColor color picker section
@@ -188,13 +173,6 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorEyesToolView::CreateEyesToolViewIri
 				CreatePropertyComboBoxWidget<EMetaHumanCharacterEyesBlendMethod>(TEXT("Blend Method"), EyesToolProperties->Iris.BlendMethod, BlendMethodProperty, IrisProperties)
 			]
 
-			+ SVerticalBox::Slot()
-			.AutoHeight()
-			[
-				SNew(SSeparator)
-				.Thickness(1.f)
-			]
-
 			// ColorBalance spinbox section
 			+ SVerticalBox::Slot()
 			.MinHeight(24.f)
@@ -202,13 +180,6 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorEyesToolView::CreateEyesToolViewIri
 			.AutoHeight()
 			[
 				CreatePropertySpinBoxWidget(TEXT("Color Balance"), ColorBalanceProperty, IrisProperties)
-			]
-
-			+ SVerticalBox::Slot()
-			.AutoHeight()
-			[
-				SNew(SSeparator)
-				.Thickness(1.f)
 			]
 
 			// ColorBalanceSmoothness spinbox section
@@ -220,13 +191,6 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorEyesToolView::CreateEyesToolViewIri
 				CreatePropertySpinBoxWidget(TEXT("Color Smoothness"), ColorBalanceSmoothnessProperty, IrisProperties)
 			]
 
-			+ SVerticalBox::Slot()
-			.AutoHeight()
-			[
-				SNew(SSeparator)
-				.Thickness(1.f)
-			]
-
 			// IrisSize spinbox section
 			+ SVerticalBox::Slot()
 			.MinHeight(24.f)
@@ -234,13 +198,6 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorEyesToolView::CreateEyesToolViewIri
 			.AutoHeight()
 			[
 				CreatePropertySpinBoxWidget(TEXT("Iris Size"), IrisSizeProperty, IrisProperties)
-			]
-
-			+ SVerticalBox::Slot()
-			.AutoHeight()
-			[
-				SNew(SSeparator)
-				.Thickness(1.f)
 			]
 
 			// IrisSaturation spinbox section
@@ -252,13 +209,6 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorEyesToolView::CreateEyesToolViewIri
 				CreatePropertySpinBoxWidget(TEXT("Iris Saturation"), IrisSaturationProperty, IrisProperties)
 			]
 
-			+ SVerticalBox::Slot()
-			.AutoHeight()
-			[
-				SNew(SSeparator)
-				.Thickness(1.f)
-			]
-
 			// LimbusDarkness spinbox section
 			+ SVerticalBox::Slot()
 			.MinHeight(24.f)
@@ -266,14 +216,6 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorEyesToolView::CreateEyesToolViewIri
 			.AutoHeight()
 			[
 				CreatePropertySpinBoxWidget(TEXT("Limbus Darkness"), LimbusDarknessProperty, IrisProperties)
-			]
-
-
-			+ SVerticalBox::Slot()
-			.AutoHeight()
-			[
-				SNew(SSeparator)
-				.Thickness(1.f)
 			]
 
 			// Type tile view section
@@ -325,13 +267,6 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorEyesToolView::CreateEyesToolViewScl
 				CreatePropertyComboBoxWidget<EMetaHumanCharacterEyesSelectionType>(TEXT("Eye"), EMetaHumanCharacterEyesSelectionType::Both, EyeProperty, ScleraProperties)
 			]
 
-			+ SVerticalBox::Slot()
-			.AutoHeight()
-			[
-				SNew(SSeparator)
-				.Thickness(1.f)
-			]
-
 			// Tint color picker section
 			+ SVerticalBox::Slot()
 			.MinHeight(24.f)
@@ -339,13 +274,6 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorEyesToolView::CreateEyesToolViewScl
 			.AutoHeight()
 			[
 				CreatePropertyColorPickerWidget(TEXT("Tint"), TintProperty, ScleraProperties)
-			]
-
-			+ SVerticalBox::Slot()
-			.AutoHeight()
-			[
-				SNew(SSeparator)
-				.Thickness(1.f)
 			]
 
 			// Brightness spinbox section
@@ -357,13 +285,6 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorEyesToolView::CreateEyesToolViewScl
 				CreatePropertySpinBoxWidget(TEXT("Brightness"), BrightnessProperty, ScleraProperties)
 			]
 
-			+ SVerticalBox::Slot()
-			.AutoHeight()
-			[
-				SNew(SSeparator)
-				.Thickness(1.f)
-			]
-
 			// ScleraRotation spinbox section
 			+ SVerticalBox::Slot()
 			.MinHeight(24.f)
@@ -373,13 +294,6 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorEyesToolView::CreateEyesToolViewScl
 				CreatePropertySpinBoxWidget(TEXT("Sclera Rotation"), ScleraRotationProperty, ScleraProperties)
 			]
 
-			+ SVerticalBox::Slot()
-			.AutoHeight()
-			[
-				SNew(SSeparator)
-				.Thickness(1.f)
-			]
-
 			// Vascularity spinbox section
 			+ SVerticalBox::Slot()
 			.MinHeight(24.f)
@@ -387,13 +301,6 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorEyesToolView::CreateEyesToolViewScl
 			.AutoHeight()
 			[
 				CreatePropertySpinBoxWidget(TEXT("Vascularity"), VascularityProperty, ScleraProperties)
-			]
-
-			+ SVerticalBox::Slot()
-			.AutoHeight()
-			[
-				SNew(SSeparator)
-				.Thickness(1.f)
 			]
 
 			// VeinsRotation spinbox section

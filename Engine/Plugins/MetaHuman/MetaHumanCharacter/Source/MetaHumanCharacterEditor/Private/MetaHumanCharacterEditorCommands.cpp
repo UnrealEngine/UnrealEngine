@@ -98,7 +98,7 @@ void FMetaHumanCharacterEditorToolCommands::RegisterCommands()
 	UI_COMMAND(BeginConformImportTemplateTool, "From Template", "Conform from Template", EUserInterfaceActionType::ToggleButton, FInputChord{});
 	UI_COMMAND(BeginHeadModelTools, "Model", "Tool to edit head model", EUserInterfaceActionType::ToggleButton, FInputChord{});
 	UI_COMMAND(BeginHeadModelEyelashesTool, "Eyelashes", "Eyelashes Edit", EUserInterfaceActionType::ToggleButton, FInputChord{});
-	UI_COMMAND(BeginTeethTool, "Teeth", "Teeth Edit", EUserInterfaceActionType::ToggleButton, FInputChord{});
+	UI_COMMAND(BeginHeadModelTeethTool, "Teeth", "Teeth Edit", EUserInterfaceActionType::ToggleButton, FInputChord{});
 	UI_COMMAND(RandomizeFaceTool, "Randomize", "Randomize the Face Mesh", EUserInterfaceActionType::ToggleButton, FInputChord{});
 	UI_COMMAND(BeginFaceMoveTool, "Move", "Face Move Tool", EUserInterfaceActionType::ToggleButton, FInputChord{});
 	UI_COMMAND(BeginFaceSculptTool, "Sculpt", "Face Sculpt Tool", EUserInterfaceActionType::ToggleButton, FInputChord{});

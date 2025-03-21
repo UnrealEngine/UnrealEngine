@@ -94,13 +94,6 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorMakeupToolView::CreateMakeupToolVie
 				CreatePropertyCheckBoxWidget(TEXT("Apply Foundation"), ApplyFoundationProperty, FoundationProperties)
 			]
 
-			+ SVerticalBox::Slot()
-			.AutoHeight()
-			[
-				SNew(SSeparator)
-				.Thickness(1.f)
-			]
-
 			// Color color picker section
 			+SVerticalBox::Slot()
 			.MinHeight(24.f)
@@ -108,13 +101,6 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorMakeupToolView::CreateMakeupToolVie
 			.AutoHeight()
 			[
 				CreatePropertyColorPickerWidget(TEXT("Color"), ColorProperty, FoundationProperties)
-			]
-
-			+ SVerticalBox::Slot()
-			.AutoHeight()
-			[
-				SNew(SSeparator)
-				.Thickness(1.f)
 			]
 
 			// Intensity spinbox section
@@ -126,13 +112,6 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorMakeupToolView::CreateMakeupToolVie
 				CreatePropertySpinBoxWidget(TEXT("Intensity"), IntensityProperty, FoundationProperties)
 			]
 
-			+ SVerticalBox::Slot()
-			.AutoHeight()
-			[
-				SNew(SSeparator)
-				.Thickness(1.f)
-			]
-
 			// Roughness spinbox section
 			+ SVerticalBox::Slot()
 			.MinHeight(24.f)
@@ -140,13 +119,6 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorMakeupToolView::CreateMakeupToolVie
 			.AutoHeight()
 			[
 				CreatePropertySpinBoxWidget(TEXT("Roughness"), RoughnessProperty, FoundationProperties)
-			]
-
-			+ SVerticalBox::Slot()
-			.AutoHeight()
-			[
-				SNew(SSeparator)
-				.Thickness(1.f)
 			]
 
 			// Concealer spinbox section
@@ -214,13 +186,6 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorMakeupToolView::CreateMakeupToolVie
 				CreatePropertyColorPickerWidget(TEXT("Primary Color"), PrimaryColorProperty, EyesProperties)
 			]
 
-			+ SVerticalBox::Slot()
-			.AutoHeight()
-			[
-				SNew(SSeparator)
-				.Thickness(1.f)
-			]
-
 			// Secondary Color color picker section
 			+ SVerticalBox::Slot()
 			.MinHeight(24.f)
@@ -228,13 +193,6 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorMakeupToolView::CreateMakeupToolVie
 			.AutoHeight()
 			[
 				CreatePropertyColorPickerWidget(TEXT("Secondary Color"), SecondaryColorProperty, EyesProperties)
-			]
-
-			+ SVerticalBox::Slot()
-			.AutoHeight()
-			[
-				SNew(SSeparator)
-				.Thickness(1.f)
 			]
 
 			// Roughness spinbox section
@@ -246,13 +204,6 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorMakeupToolView::CreateMakeupToolVie
 				CreatePropertySpinBoxWidget(TEXT("Roughness"), RoughnessProperty, EyesProperties)
 			]
 
-			+ SVerticalBox::Slot()
-			.AutoHeight()
-			[
-				SNew(SSeparator)
-				.Thickness(1.f)
-			]
-
 			// Transparency spinbox section
 			+ SVerticalBox::Slot()
 			.MinHeight(24.f)
@@ -260,13 +211,6 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorMakeupToolView::CreateMakeupToolVie
 			.AutoHeight()
 			[
 				CreatePropertySpinBoxWidget(TEXT("Transparency"), TransparencyProperty, EyesProperties)
-			]
-
-			+ SVerticalBox::Slot()
-			.AutoHeight()
-			[
-				SNew(SSeparator)
-				.Thickness(1.f)
 			]
 
 			// Metalness spinbox section
@@ -332,13 +276,6 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorMakeupToolView::CreateMakeupToolVie
 				CreatePropertyColorPickerWidget(TEXT("Color"), ColorProperty, BlushProperties)
 			]
 
-			+ SVerticalBox::Slot()
-			.AutoHeight()
-			[
-				SNew(SSeparator)
-				.Thickness(1.f)
-			]
-
 			// Intensity spinbox section
 			+ SVerticalBox::Slot()
 			.MinHeight(24.f)
@@ -346,13 +283,6 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorMakeupToolView::CreateMakeupToolVie
 			.AutoHeight()
 			[
 				CreatePropertySpinBoxWidget(TEXT("Intensity"), IntensityProperty, BlushProperties)
-			]
-
-			+ SVerticalBox::Slot()
-			.AutoHeight()
-			[
-				SNew(SSeparator)
-				.Thickness(1.f)
 			]
 
 			// Roughness spinbox section
@@ -418,13 +348,6 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorMakeupToolView::CreateMakeupToolVie
 				CreatePropertyColorPickerWidget(TEXT("Color"), ColorProperty, LipsProperties)
 			]
 
-			+ SVerticalBox::Slot()
-			.AutoHeight()
-			[
-				SNew(SSeparator)
-				.Thickness(1.f)
-			]
-
 			// Roughness spinbox section
 			+ SVerticalBox::Slot()
 			.MinHeight(24.f)
@@ -432,13 +355,6 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorMakeupToolView::CreateMakeupToolVie
 			.AutoHeight()
 			[
 				CreatePropertySpinBoxWidget(TEXT("Roughness"), RoughnessProperty, LipsProperties)
-			]
-
-			+ SVerticalBox::Slot()
-			.AutoHeight()
-			[
-				SNew(SSeparator)
-				.Thickness(1.f)
 			]
 
 			// Transparency spinbox section
