@@ -482,7 +482,7 @@ AUTORTFM_CORE_API autortfm_status RTFM_autortfm_close(void (*UninstrumentedWork)
 	}
 	else
 	{
-		ReportError("Could not find function %p '%s' for autortfm_close()",
+		AUTORTFM_REPORT_ERROR("Could not find function %p '%s' for autortfm_close()",
 			reinterpret_cast<void*>(UninstrumentedWork), GetFunctionDescription(UninstrumentedWork).c_str());
 	}
 

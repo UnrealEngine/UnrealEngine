@@ -1259,6 +1259,17 @@ void BasicFatalLog(const FLogCategoryBase& Category, const FStaticBasicLogRecord
 	va_end(Args);
 #endif
 }
+
+void BasicFatalLogWithProgramCounter(const FLogCategoryBase& Category, const FStaticBasicLogRecord* Log, void* ProgramCounter, ...)
+{
+#if !NO_LOGGING
+	va_list Args;
+	va_start(Args, ProgramCounter);
+	BasicFatalLogV(Category, Log, ProgramCounter, Args);
+	va_end(Args);
+#endif
+}
+
 } // UE::Logging::Private
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////

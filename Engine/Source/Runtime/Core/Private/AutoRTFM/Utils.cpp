@@ -49,11 +49,12 @@ std::string GetFunctionDescription(void* FunctionPtr)
 #endif // AUTORTFM_PLATFORM_WINDOWS -> so !AUTORTFM_PLATFORM_WINDOWS
 }
 
-UE_AUTORTFM_API UE_AUTORTFM_FORCENOINLINE void ReportError(const char* Format, ...)
+UE_AUTORTFM_API UE_AUTORTFM_FORCENOINLINE void ReportError(const char* File, int Line, void* ProgramCounter, const char* Format, ...)
 {
-	FContext* const Context = FContext::Get();
-
-	AUTORTFM_FATAL_IF(!Context->IsTransactional(), "AutoRTFM::ReportError() was called from outside a transaction");
+	if (ProgramCounter == nullptr)
+	{
+		ProgramCounter = __builtin_return_address(0);
+	}
 
 	const ForTheRuntime::EAutoRTFMInternalAbortActionState InternalAbortAction = ForTheRuntime::GetInternalAbortAction();
 
@@ -63,14 +64,18 @@ UE_AUTORTFM_API UE_AUTORTFM_FORCENOINLINE void ReportError(const char* Format, .
 		{
 			va_list Args;
 			va_start(Args, Format);
-			AUTORTFM_FATAL_V(Format, Args);
+			::AutoRTFM::LogV(File, Line, ProgramCounter, autortfm_log_fatal, Format, Args);
 			va_end(Args);
 		}
-		else
+		else if (ForTheRuntime::GetEnsureOnInternalAbort())
 		{
 			va_list Args;
 			va_start(Args, Format);
-			AUTORTFM_ENSURE_MSG_V(!ForTheRuntime::GetEnsureOnInternalAbort(), Format, Args);
+			static bool bCalled = [&]
+			{
+				::AutoRTFM::EnsureFailureV(File, Line, ProgramCounter, "!GetEnsureOnInternalAbort()", Format, Args);
+				return true;
+			}();
 			va_end(Args);
 		}
 	}
@@ -78,22 +83,29 @@ UE_AUTORTFM_API UE_AUTORTFM_FORCENOINLINE void ReportError(const char* Format, .
 	{
 		if (InternalAbortAction == ForTheRuntime::EAutoRTFMInternalAbortActionState::Crash)
 		{
-			AUTORTFM_FATAL("Transaction failing because of internal issue");
+			::AutoRTFM::Log(File, Line, ProgramCounter, autortfm_log_fatal, "Transaction failing because of internal issue");
 		}
-		else
+		else if (ForTheRuntime::GetEnsureOnInternalAbort())
 		{
-			AUTORTFM_ENSURE_MSG(!ForTheRuntime::GetEnsureOnInternalAbort(), "Transaction failing because of internal issue");
+			static bool bCalled = [&]
+			{
+				::AutoRTFM::EnsureFailure(File, Line, ProgramCounter, "!GetEnsureOnInternalAbort()", "Transaction failing because of internal issue");
+				return true;
+			}();
 		}
 	}
 
-	if (InternalAbortAction == ForTheRuntime::EAutoRTFMInternalAbortActionState::Abort)
+	if (FContext* const Context = FContext::Get())
 	{
-		Context->AbortByLanguageAndThrow();
-	}
-	else
-	{
-		TTask<void()> Task = [] { AUTORTFM_ENSURE(ForTheRuntime::SetAutoRTFMRuntime(ForTheRuntime::AutoRTFM_ForcedDisabled)); };
-		Context->AbortTransactionWithPostAbortCallback(EContextStatus::AbortedByCascadingRetry, std::move(Task));
+		if (InternalAbortAction == ForTheRuntime::EAutoRTFMInternalAbortActionState::Abort)
+		{
+			Context->AbortByLanguageAndThrow();
+		}
+		else
+		{
+			TTask<void()> Task = [] { AUTORTFM_ENSURE(ForTheRuntime::SetAutoRTFMRuntime(ForTheRuntime::AutoRTFM_ForcedDisabled)); };
+			Context->AbortTransactionWithPostAbortCallback(EContextStatus::AbortedByCascadingRetry, std::move(Task));
+		}
 	}
 }
 

@@ -280,7 +280,7 @@ TStringConversion<TStringConvert<UTF8CHAR, TCHAR>, 128> FmtToTChar(const char* F
 }
 
 UE_AUTORTFM_ALWAYS_OPEN_NO_MEMORY_VALIDATION
-void AutoRTFMLog(const char* File, int Line, autortfm_log_severity Severity, const char* Format, va_list Args)
+void AutoRTFMLog(const char* File, int Line, void* ProgramCounter, autortfm_log_severity Severity, const char* Format, va_list Args)
 {
 	if (!IsSeverityActive(Severity))
 	{
@@ -306,7 +306,7 @@ void AutoRTFMLog(const char* File, int Line, autortfm_log_severity Severity, con
 			break;
 		case autortfm_log_fatal:
 			FDebug::DumpStackTraceToLog(TEXT("AutoRTFM backtrace"), ELogVerbosity::Error);
-			UE::Logging::Private::BasicFatalLog(LogAutoRTFM, &Record, FmtToTChar(Format, Args).Get());
+			UE::Logging::Private::BasicFatalLogWithProgramCounter(LogAutoRTFM, &Record, ProgramCounter, FmtToTChar(Format, Args).Get());
 			break;
 	}
 
@@ -314,7 +314,7 @@ void AutoRTFMLog(const char* File, int Line, autortfm_log_severity Severity, con
 }
 
 UE_AUTORTFM_ALWAYS_OPEN_NO_MEMORY_VALIDATION
-void AutoRTFMLogWithCallstack(autortfm_log_severity Severity, const char* Format, va_list Args)
+void AutoRTFMLogWithCallstack(void* ProgramCounter, autortfm_log_severity Severity, const char* Format, va_list Args)
 {
 	if (!IsSeverityActive(Severity))
 	{
@@ -341,7 +341,7 @@ void AutoRTFMLogWithCallstack(autortfm_log_severity Severity, const char* Format
 			break;
 		case autortfm_log_fatal:
 			FDebug::DumpStackTraceToLog(TEXT("AutoRTFM backtrace"), ELogVerbosity::Error);
-			UE::Logging::Private::BasicFatalLog(LogAutoRTFM, &Record, FmtToTChar(Format, Args).Get());
+			UE::Logging::Private::BasicFatalLogWithProgramCounter(LogAutoRTFM, &Record, ProgramCounter, FmtToTChar(Format, Args).Get());
 			break;
 	}
 
@@ -349,7 +349,7 @@ void AutoRTFMLogWithCallstack(autortfm_log_severity Severity, const char* Format
 }
 
 UE_AUTORTFM_ALWAYS_OPEN_NO_MEMORY_VALIDATION
-void AutoRTFMEnsureFailure(const char* File, int Line, const char* Condition, void* ProgramCounter, const char* Format, va_list Args)
+void AutoRTFMEnsureFailure(const char* File, int Line, void* ProgramCounter, const char* Condition, const char* Format, va_list Args)
 {
 #if DO_ENSURE
 	if (Format == nullptr)

@@ -216,17 +216,17 @@ typedef struct
 	// Function used to log messages using a printf-style format string and va_list arguments.
 	// Strings use UTF-8 encoding.
 	// Must not be null.
-	void (*Log)(const char* File, int Line, autortfm_log_severity Severity, const char* Format, va_list Args);
+	void (*Log)(const char* File, int Line, void* ProgramCounter, autortfm_log_severity Severity, const char* Format, va_list Args);
 
 	// Function used to log messages with a callstack using a printf-style format string and va_list arguments.
 	// Strings use UTF-8 encoding.
 	// Must not be null.
-	void (*LogWithCallstack)(autortfm_log_severity Severity, const char* Format, va_list Args);
+	void (*LogWithCallstack)(void* ProgramCounter, autortfm_log_severity Severity, const char* Format, va_list Args);
 	
 	// Function used to report an ensure failure using a printf-style format string and va_list arguments.
 	// Strings use UTF-8 encoding.
 	// Must not be null.
-	void (*EnsureFailure)(const char* File, int Line, const char* Condition, void* ProgramCounter, const char* Format, va_list Args);
+	void (*EnsureFailure)(const char* File, int Line, void* ProgramCounter, const char* Condition, const char* Format, va_list Args);
 
 	// Function used to query whether a log severity is active.
 	// Must not be null.

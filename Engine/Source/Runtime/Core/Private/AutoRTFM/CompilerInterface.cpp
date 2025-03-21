@@ -139,18 +139,18 @@ extern "C" UE_AUTORTFM_API void autortfm_memset(void* Dst, int Value, size_t Siz
 
 extern "C" UE_AUTORTFM_API void autortfm_unreachable(const char* Message)
 {
-	ReportError("AutoRTFM Unreachable: %s", Message);
+	ReportError(__FILE__, __LINE__, __builtin_return_address(0), "AutoRTFM Unreachable: %s", Message);
 }
 
 extern "C" UE_AUTORTFM_API void autortfm_llvm_fail(const char* Message)
 {
 	if (Message)
 	{
-		ReportError("AutoRTFM LLVM Failure: %s", Message);
+		ReportError(__FILE__, __LINE__, __builtin_return_address(0), "AutoRTFM LLVM Failure: %s", Message);
 	}
 	else
 	{
-		ReportError("AutoRTFM LLVM Failure");
+		ReportError(__FILE__, __LINE__, __builtin_return_address(0), "AutoRTFM LLVM Failure");
 	}
 }
 
