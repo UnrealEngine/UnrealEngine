@@ -11,12 +11,14 @@ CARBON_NAMESPACE_BEGIN(TITAN_NAMESPACE::ts)
 
 enum Data_Type : uint8_t
 {
-    LF_model,
+    LF_model = 0,
     pca_mu,
     pca_S,
     pca_T,
     pca_V,
     v_to_v_ui_map,
+
+	Count,
 };
 
 enum TextureType : uint8_t

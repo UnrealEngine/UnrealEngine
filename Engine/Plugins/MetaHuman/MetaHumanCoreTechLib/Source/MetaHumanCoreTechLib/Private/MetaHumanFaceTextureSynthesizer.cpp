@@ -2,19 +2,14 @@
 
 #include "MetaHumanFaceTextureSynthesizer.h"
 #include "MetaHumanCoreTechLibGlobals.h"
+#include "MetaHumanTextureSynthesisModelData.h"
 
 #include "Containers/AnsiString.h"
-#include "Misc/CString.h"
 #include "Misc/FileHelper.h"
-#include "Misc/ScopeExit.h"
-#include "Misc/StringBuilder.h"
-#include "HAL/PlatformFile.h"
-#include "HAL/PlatformFileManager.h"
 #include "Serialization/JsonSerializer.h"
 #include "Logging/StructuredLog.h"
 #include "Misc/Paths.h"
 
-#include <carbon/io/NpyFileFormat.h>
 #include <ts/model_data_provider_interface.h>
 #include <ts/texture_model.h>
 
@@ -26,78 +21,16 @@ public:
 
 	virtual ~FTextureSynthesisModelDataProvider() {}
 
-	// Model data backed by a TArray buffer
-	struct FBufferedModelData : public TITAN_NAMESPACE::ts::Model_Data
+	FMetaHumanTextureSynthesizerModelData ModelData;
+
+	static public TITAN_NAMESPACE::ts::Model_Data ToTitanModelData(FMetaHumanTextureSynthesizerModelData::FModelDataContainer& InModelDataMap)
 	{
-		FBufferedModelData() : TITAN_NAMESPACE::ts::Model_Data() {}
-
-		FBufferedModelData(int32_t rows, int32_t cols, int32_t channels, int32_t word_size) :
-			TITAN_NAMESPACE::ts::Model_Data(rows, cols, channels, word_size, nullptr)
-		{
-			DataBuffer.SetNum(rows * cols * channels * word_size);
-			_data = DataBuffer.GetData();
-		}
-
-		TArray<uint8> DataBuffer;
-	};
-
-	FString ModelDataFolderPath;	// Disk path to the folder with all the model data
-	int32 HFResolution = 0;			// Resolution of the pre-loaded HF model data
-	int32 LFResolution = 0;			// Resolution of the pre-loaded LF model data
-
-	// Storage for model data
-	TMap<TITAN_NAMESPACE::ts::Data_Type, FBufferedModelData> TempDataBuffers;
-	FBufferedModelData AlbedoHFMaps[4], AlbedoLFMaps[4], NormalHFMaps[4], CavityHFMap;
-
-
-	static int32 GetResolutionFromModelData(const FBufferedModelData& InModelData)
-	{
-		// Assume that each row in the loaded HF Maps is an image with a flattened layout of (res, res, 3)
-		if (!InModelData.DataBuffer.IsEmpty())
-		{
-			const int32 NumValues = InModelData.cols();
-			return static_cast<int32>(FMath::Sqrt(NumValues / 3.0f));
-		}
-
-		UE_LOGFMT(LogMetaHumanCoreTechLib, Error, "Empty model data for resolution");
-
-		return 0;
-	}
-
-	void PreloadHFMaps()
-	{
-		for (int32 i = 0; i < 4; ++i)
-		{
-			LoadHFMap(TITAN_NAMESPACE::ts::TextureType::ALBEDO, TITAN_NAMESPACE::ts::Frequency::HF, i, AlbedoHFMaps[i]);
-			LoadHFMap(TITAN_NAMESPACE::ts::TextureType::NORMAL, TITAN_NAMESPACE::ts::Frequency::HF, i, NormalHFMaps[i]);
-
-			// LF albedo maps should always be available
-			LoadHFMap(TITAN_NAMESPACE::ts::TextureType::ALBEDO, TITAN_NAMESPACE::ts::Frequency::LF, i, AlbedoLFMaps[i]);
-			check(AlbedoLFMaps[i]);
-		}
-
-		LoadHFMap(TITAN_NAMESPACE::ts::TextureType::CAVITY, TITAN_NAMESPACE::ts::Frequency::HF, 0, CavityHFMap);
-
-		// neutral HF albedo, normal & cavity should always be available
-		check(AlbedoHFMaps[0]);
-		check(NormalHFMaps[0]);
-		check(CavityHFMap);
-
-		HFResolution = GetResolutionFromModelData(AlbedoHFMaps[0]);
-		LFResolution = GetResolutionFromModelData(AlbedoLFMaps[0]);
-	}
-
-	void LoadHFMap(TITAN_NAMESPACE::ts::TextureType texture_type, TITAN_NAMESPACE::ts::Frequency frequency, int map_id, FBufferedModelData& OutBufferedModelData)
-	{
-		const FString ModelDataPath = ModelDataFolderPath + FString::Printf(TEXT("/%s_%s_%i.npy"), 
-			UTF8_TO_TCHAR(TITAN_NAMESPACE::ts::TextureModelParams::TextureTypeToStr(texture_type)),
-			UTF8_TO_TCHAR(TITAN_NAMESPACE::ts::TextureModelParams::FrequencyToStr(frequency)),
-			map_id);
-
-		if (FPaths::FileExists(ModelDataPath))
-		{
-			OutBufferedModelData = FTextureSynthesisModelDataProvider::LoadFromNPY(ModelDataPath, sizeof(uint8));
-		}
+		return TITAN_NAMESPACE::ts::Model_Data(
+			InModelDataMap.NumRows, 
+			InModelDataMap.NumColumns, 
+			1, 
+			InModelDataMap.WordSize, 
+			InModelDataMap.DataBuffer.GetData());
 	}
 
 	virtual TITAN_NAMESPACE::ts::Model_Data load(TITAN_NAMESPACE::ts::TextureType type, TITAN_NAMESPACE::ts::Frequency frequency, int map_id, int HF_id) override
@@ -107,22 +40,22 @@ public:
 			{
 				if (frequency == TITAN_NAMESPACE::ts::Frequency::HF)
 				{
-					check(!AlbedoHFMaps[map_id].DataBuffer.IsEmpty());
-					return AlbedoHFMaps[map_id].row_view_as_image(HF_id, HFResolution);
+					check(!ModelData.AlbedoHFMaps[map_id].DataBuffer.IsEmpty());
+					return ToTitanModelData(ModelData.AlbedoHFMaps[map_id]).row_view_as_image(HF_id, ModelData.HFResolution);
 				}
 				else
 				{
-					check(!AlbedoLFMaps[map_id].DataBuffer.IsEmpty());
-					return AlbedoLFMaps[map_id].row_view_as_image(HF_id, LFResolution);
+					check(!ModelData.AlbedoLFMaps[map_id].DataBuffer.IsEmpty());
+					return ToTitanModelData(ModelData.AlbedoLFMaps[map_id]).row_view_as_image(HF_id, ModelData.LFResolution);
 				}
 			}
 		case TITAN_NAMESPACE::ts::TextureType::NORMAL:
-			check(!NormalHFMaps[map_id].DataBuffer.IsEmpty());
+			check(!ModelData.NormalHFMaps[map_id].DataBuffer.IsEmpty());
 			check(frequency == TITAN_NAMESPACE::ts::Frequency::HF);
-			return NormalHFMaps[map_id].row_view_as_image(HF_id, HFResolution);
+			return ToTitanModelData(ModelData.NormalHFMaps[map_id]).row_view_as_image(HF_id, ModelData.HFResolution);
 		case TITAN_NAMESPACE::ts::TextureType::CAVITY:
 			check(frequency == TITAN_NAMESPACE::ts::Frequency::HF);
-			return CavityHFMap.row_view_as_image(HF_id, HFResolution);
+			return ToTitanModelData(ModelData.CavityHFMap).row_view_as_image(HF_id, ModelData.HFResolution);
 		default:
 			break;
 		}
@@ -133,133 +66,12 @@ public:
 
 	virtual TITAN_NAMESPACE::ts::Model_Data load(TITAN_NAMESPACE::ts::TextureType texture_type) override
 	{
-		FString ModelDataPath = ModelDataFolderPath;
-		const FString FullModelPath = ModelDataPath + TEXT("/") + UTF8_TO_TCHAR(TITAN_NAMESPACE::ts::TextureModelParams::TextureTypeToStr(texture_type)) + TEXT("_LF_model.npy");
-
-		TempDataBuffers.Add(TITAN_NAMESPACE::ts::Data_Type::LF_model, FTextureSynthesisModelDataProvider::LoadFromNPY(FullModelPath, sizeof(float)));
-		return TempDataBuffers[TITAN_NAMESPACE::ts::Data_Type::LF_model];
+		return ToTitanModelData(ModelData.SynthesisModelData[TITAN_NAMESPACE::ts::Data_Type::LF_model]);
 	}
 
 	virtual TITAN_NAMESPACE::ts::Model_Data load(TITAN_NAMESPACE::ts::Data_Type type) override
 	{
-		FString ModelDataPath = ModelDataFolderPath;
-
-		switch (type)
-		{
-		case TITAN_NAMESPACE::ts::Data_Type::pca_mu:
-		{
-			ModelDataPath += TEXT("/skin_tones_pca_mu.npy");
-		}
-		break;
-		case TITAN_NAMESPACE::ts::Data_Type::pca_S:
-		{
-			ModelDataPath += TEXT("/skin_tones_pca_S.npy");
-		}
-		break;
-		case TITAN_NAMESPACE::ts::Data_Type::pca_T:
-		{
-			ModelDataPath += TEXT("/skin_tones_pca_T.npy");
-		}
-		break;
-		case TITAN_NAMESPACE::ts::Data_Type::pca_V:
-		{
-			ModelDataPath += TEXT("/skin_tones_pca_V.npy");
-		}
-		break;
-		case TITAN_NAMESPACE::ts::Data_Type::v_to_v_ui_map:
-		{
-			ModelDataPath += TEXT("/v_to_v_ui_map.npy");
-		}
-		break;
-		default:
-			return {};
-		}
-
-		TempDataBuffers.Add(type, FTextureSynthesisModelDataProvider::LoadFromNPY(ModelDataPath, sizeof(float)));
-		return TempDataBuffers[type];
-	}
-
-	static FBufferedModelData LoadFromNPY(const FString& ModelDataPath, int64 DataTypeSize)
-	{
-		FBufferedModelData ResultModelData;
-
-		IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
-		if (IFileHandle* FileHandle = PlatformFile.OpenRead(*ModelDataPath))
-		{
-			ON_SCOPE_EXIT
-			{
-				delete FileHandle;
-			};
-
-			// Load npy file header, re-purposed TITAN_NAMESPACE::npy::LoadNPYRawHeader() to use IFileHandle
-			CARBON_NPY_NAMESPACE::NPYHeader header;
-			{
-				char preHeader[10];
-				if (!FileHandle->Read(reinterpret_cast<uint8*>(preHeader), 10))
-				{
-					UE_LOGFMT(LogMetaHumanCoreTechLib, Error, "Failed to read NumPy preheader");
-					return ResultModelData;
-				}
-
-				const char* magicString = "\x93NUMPY";
-				preHeader[9] = '\0';
-				if (FCStringAnsi::Strncmp(preHeader, magicString, 6) != 0)
-				{
-					UE_LOGFMT(LogMetaHumanCoreTechLib, Error, "Not a NumPy file");
-					return ResultModelData;
-				}
-				if ((preHeader[6] != '\x01') || (preHeader[7] != '\x00'))
-				{
-					UE_LOGFMT(LogMetaHumanCoreTechLib, Error, "Unsupported NPY version");
-					return ResultModelData;
-				}
-
-				int headerLen = (unsigned char)preHeader[8] + ((unsigned char)preHeader[9] << 8);
-				if ((headerLen + 10) % 64 != 0)
-				{
-					// old numpy version save using an unaligned header
-					UE_LOGFMT(LogMetaHumanCoreTechLib, Warning, "Unaligned NPY header: {headerLen}", headerLen);
-				}
-
-				std::vector<char> htxt(headerLen);
-				if (!FileHandle->Read(reinterpret_cast<uint8*>(htxt.data()), headerLen))
-				{
-					UE_LOGFMT(LogMetaHumanCoreTechLib, Error, "Failed to read NumPy header");
-					return ResultModelData;
-				}
-
-				CARBON_NPY_NAMESPACE::LoadNPYRawHeader(htxt, header);
-			}
-
-			if (header.m_shape.size() > 2)
-			{
-				UE_LOGFMT(LogMetaHumanCoreTechLib, Error, "Only 1D and 2D arrays are supported.");
-				return ResultModelData;
-			}
-
-			int n_rows = static_cast<int>(header.m_shape[0]);
-			int n_cols = 1;
-			if (header.m_shape.size() == 2)
-			{
-				n_cols = static_cast<int>(header.m_shape[1]);
-			}
-
-			if (DataTypeSize != header.DataTypeSize())
-			{
-				UE_LOGFMT(LogMetaHumanCoreTechLib, Error, "Mismatching type.");
-				return ResultModelData;
-			}
-
-			// Read the data to a TArray 
-			ResultModelData = FBufferedModelData(n_rows, n_cols, 1, DataTypeSize);
-
-			if (!FileHandle->Read(ResultModelData.DataBuffer.GetData(), ResultModelData.DataBuffer.Num()))
-			{
-				UE_LOGFMT(LogMetaHumanCoreTechLib, Warning, "Failed to read data from numpy file.");
-			}
-		}
-
-		return ResultModelData;
+		return ToTitanModelData(ModelData.SynthesisModelData[type]);
 	}
 
 	static bool LoadTextureModelParamsFromJSON(const FString& InJSONFilePath, TITAN_NAMESPACE::ts::TextureModelParams& OutTextureModelParams)
@@ -328,12 +140,11 @@ bool FMetaHumanFaceTextureSynthesizer::Init(const FString& InTextureSynthesisFol
 	Impl = MakePimpl<FImpl>();
 
 	// Store the HF maps in the data provider as they are used during synthesis
-	Impl->ModelDataProvider.ModelDataFolderPath = InTextureSynthesisFolderPath;
-	Impl->ModelDataProvider.PreloadHFMaps();
+	Impl->ModelDataProvider.ModelData.Load(InTextureSynthesisFolderPath);
 
 	// Load the model params before initializing the model instance
 	TITAN_NAMESPACE::ts::TextureModelParams TSModelParams = {};
-	if (!FTextureSynthesisModelDataProvider::LoadTextureModelParamsFromJSON(Impl->ModelDataProvider.ModelDataFolderPath + TEXT("/model_params.json"), TSModelParams))
+	if (!FTextureSynthesisModelDataProvider::LoadTextureModelParamsFromJSON(InTextureSynthesisFolderPath + TEXT("/model_params.json"), TSModelParams))
 	{
 		return false;
 	}
@@ -346,7 +157,7 @@ bool FMetaHumanFaceTextureSynthesizer::Init(const FString& InTextureSynthesisFol
 	{
 		return false;
 	}
-	Impl->ModelDataProvider.TempDataBuffers.Reset();
+	Impl->ModelDataProvider.ModelData.SynthesisModelData.Reset();
 
 	if (InNumThreads > 0)
 	{
@@ -386,7 +197,7 @@ int32 FMetaHumanFaceTextureSynthesizer::GetTextureSizeX() const
 		return 0;
 	}
 
-	return Impl->ModelDataProvider.HFResolution;
+	return Impl->ModelDataProvider.ModelData.HFResolution;
 }
 
 int32 FMetaHumanFaceTextureSynthesizer::GetTextureSizeY() const
@@ -397,7 +208,7 @@ int32 FMetaHumanFaceTextureSynthesizer::GetTextureSizeY() const
 		return 0;
 	}
 
-	return Impl->ModelDataProvider.HFResolution;
+	return Impl->ModelDataProvider.ModelData.HFResolution;
 }
 
 ERawImageFormat::Type FMetaHumanFaceTextureSynthesizer::GetTextureFormat() const
@@ -425,7 +236,7 @@ TArray<FMetaHumanFaceTextureSynthesizer::EMapType> FMetaHumanFaceTextureSynthesi
 	TArray<FMetaHumanFaceTextureSynthesizer::EMapType> OutMapTypes;
 	for (int32 i = 0; i < 4; ++i)
 	{
-		if (!Impl->ModelDataProvider.AlbedoHFMaps[i].DataBuffer.IsEmpty())
+		if (!Impl->ModelDataProvider.ModelData.AlbedoHFMaps[i].DataBuffer.IsEmpty())
 		{
 			OutMapTypes.Add(static_cast<FMetaHumanFaceTextureSynthesizer::EMapType>(i));
 		}
@@ -446,7 +257,7 @@ TArray<FMetaHumanFaceTextureSynthesizer::EMapType> FMetaHumanFaceTextureSynthesi
 	TArray<FMetaHumanFaceTextureSynthesizer::EMapType> OutMapTypes;
 	for (int32 i = 0; i < 4; ++i)
 	{
-		if (!Impl->ModelDataProvider.NormalHFMaps[i].DataBuffer.IsEmpty())
+		if (!Impl->ModelDataProvider.ModelData.NormalHFMaps[i].DataBuffer.IsEmpty())
 		{
 			OutMapTypes.Add(static_cast<FMetaHumanFaceTextureSynthesizer::EMapType>(i));
 		}
