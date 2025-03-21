@@ -543,7 +543,11 @@ namespace Jupiter.Implementation
 					{
 						for (int i = 0; i < partsCount; i++)
 						{
-							ArrayPool<byte>.Shared.Return(parts[i]);
+							// ReSharper disable once ConditionIsAlwaysTrueOrFalseAccordingToNullableAPIContract
+							if (parts[i] != null)
+							{
+								ArrayPool<byte>.Shared.Return(parts[i]);
+							}
 						}
 					}
 				}

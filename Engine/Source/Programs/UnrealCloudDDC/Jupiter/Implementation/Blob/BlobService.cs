@@ -469,7 +469,6 @@ public class BlobService : IBlobService
 						}
 					}
 				}
-
 			}
 
 			if (streamCanSeek)
@@ -482,7 +481,6 @@ public class BlobService : IBlobService
 				await blobContents.DisposeAsync();
 				return new BlobContents(bufferedPayload!);
 			}
-
 		}
 
 		return blobContents;
