@@ -3060,23 +3060,6 @@ inline FSavedMove_Character& FSavedMove_Character::operator=(FSavedMove_Characte
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 
-class FCharacterReplaySample
-{
-public:
-	FCharacterReplaySample() : RemoteViewPitch( 0 ), Time( 0.0f )
-	{
-	}
-
-	friend ENGINE_API FArchive& operator<<( FArchive& Ar, FCharacterReplaySample& V );
-
-	FVector			Location;
-	FRotator		Rotation;
-	FVector			Velocity;
-	FVector			Acceleration;
-	uint8			RemoteViewPitch;
-	float			Time;					// This represents time since replay started
-};
-
 class FNetworkPredictionData_Client_Character : public FNetworkPredictionData_Client, protected FNoncopyable
 {
 	using Super = FNetworkPredictionData_Client;
@@ -3174,9 +3157,6 @@ public:
 	FVector LastSmoothLocation;
 	FVector LastServerLocation;
 	float	SimulatedDebugDrawTime;
-
-	/** Array of replay samples that we use to interpolate between to get smooth location/rotation/velocity/ect */
-	TArray< FCharacterReplaySample > ReplaySamples;
 
 	/** Finds SavedMove index for given TimeStamp. Returns INDEX_NONE if not found (move has been already Acked or cleared). */
 	ENGINE_API int32 GetSavedMoveIndex(float TimeStamp) const;

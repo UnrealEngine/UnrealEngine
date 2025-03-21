@@ -94,6 +94,7 @@ struct FEngineNetworkCustomVersion
 		BeaconNetIDVariant = 39,				// Bump version for online beacon's BeaconAssignGUID control message switching to use FNetIDVariant
 		JoinNoPawn = 40,						// Bump version to support NMT_JoinNoPawn and NMT_JoinNoPawnSplit control messages.
 		ClientHandshakeId = 41,					// Bump version to support serialization of APlayerController::ClientHandeshakeId.
+		PawnRemoteViewPitchTo16Bit = 42,		// Bump version to support higher precision PawnRemoteViewPitch
 
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,

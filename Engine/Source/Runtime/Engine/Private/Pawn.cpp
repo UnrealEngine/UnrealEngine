@@ -87,7 +87,6 @@ APawn::APawn(const FObjectInitializer& ObjectInitializer)
 	SetReplicatingMovement(true);
 	BaseEyeHeight = 64.0f;
 	AllowedYawError = 10.99f;
-	BlendedReplayViewPitch = 0.0f;
 	bCollideWhenPlacing = true;
 	SpawnCollisionHandlingMethod = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButDontSpawnIfColliding;
 	bGenerateOverlapEventsDuringLevelStreaming = true;
@@ -299,10 +298,10 @@ float APawn::GetDefaultHalfHeight() const
 	}
 }
 
-void APawn::SetRemoteViewPitch(float NewRemoteViewPitch)
+void APawn::SetRemoteViewPitch(double NewRemoteViewPitch)
 {
-	// Compress pitch to 1 byte
-	RemoteViewPitch = FRotator::CompressAxisToByte(NewRemoteViewPitch);
+	// Compress pitch to a 16-bit short
+	RemoteViewPitch16 = FRotator::CompressAxisToShort(NewRemoteViewPitch);
 }
 
 
@@ -1009,26 +1008,27 @@ FRotator APawn::GetBaseAimRotation() const
 	// If our Pitch is 0, then use a replicated view pitch
 	if( FMath::IsNearlyZero(POVRot.Pitch) )
 	{
-		if (BlendedReplayViewPitch != 0.0f)
+		const UWorld* World = GetWorld();
+		const UDemoNetDriver* DemoNetDriver = World ? World->GetDemoNetDriver() : nullptr;
+
+		if (DemoNetDriver && DemoNetDriver->IsPlaying() && (DemoNetDriver->GetPlaybackEngineNetworkProtocolVersion() < FEngineNetworkCustomVersion::PawnRemoteViewPitch))
 		{
-			// If we are in a replay and have a blended value for playback, use that
-			POVRot.Pitch = BlendedReplayViewPitch;
+			// Use deprecated 8-bit value serialized from old replays
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			POVRot.Pitch = RemoteViewPitch;
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
+			POVRot.Pitch = POVRot.Pitch * 360.0f / 255.0f;
+		}
+		else if (DemoNetDriver && DemoNetDriver->IsPlaying() && (DemoNetDriver->GetPlaybackEngineNetworkProtocolVersion() < FEngineNetworkCustomVersion::PawnRemoteViewPitchTo16Bit))
+		{
+			// Use deprecated 8-bit value serialized from old replays
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			POVRot.Pitch = FRotator::DecompressAxisFromByte(RemoteViewPitch);
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 		else
 		{
-			// Else use the RemoteViewPitch
-			const UWorld* World = GetWorld();
-			const UDemoNetDriver* DemoNetDriver = World ? World->GetDemoNetDriver() : nullptr;
-
-			if (DemoNetDriver && DemoNetDriver->IsPlaying() && (DemoNetDriver->GetPlaybackEngineNetworkProtocolVersion() < FEngineNetworkCustomVersion::PawnRemoteViewPitch))
-			{
-				POVRot.Pitch = GetRemoteViewPitch();
-				POVRot.Pitch = POVRot.Pitch * 360.0f / 255.0f;
-			}
-			else
-			{
-				POVRot.Pitch = FRotator::DecompressAxisFromByte(GetRemoteViewPitch());
-			}
+			POVRot.Pitch = FRotator::DecompressAxisFromShort(RemoteViewPitch16);
 		}
 	}
 
@@ -1290,7 +1290,12 @@ void APawn::GetLifetimeReplicatedProps( TArray< FLifetimeProperty > & OutLifetim
 	DOREPLIFETIME( APawn, PlayerState ); 
 	DOREPLIFETIME( APawn, Controller );
 
-	DOREPLIFETIME_CONDITION( APawn, RemoteViewPitch, 	COND_SkipOwner );
+	// Deprecated RemoteViewPitch, still loaded for old replays
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	DOREPLIFETIME_CONDITION( APawn, RemoteViewPitch, COND_ReplayOnly );
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	DOREPLIFETIME_CONDITION( APawn, RemoteViewPitch16, 	COND_SkipOwner );
 }
 
 void APawn::SetController(AController* InController)

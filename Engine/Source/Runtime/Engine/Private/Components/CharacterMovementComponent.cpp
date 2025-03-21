@@ -8148,22 +8148,6 @@ void UCharacterMovementComponent::SmoothCorrection(const FVector& OldLocation, c
 	}
 }
 
-FArchive& operator<<( FArchive& Ar, FCharacterReplaySample& V )
-{
-	SerializePackedVector<10, 24>( V.Location, Ar );
-	SerializePackedVector<10, 24>( V.Velocity, Ar );
-	SerializePackedVector<10, 24>( V.Acceleration, Ar );
-	V.Rotation.SerializeCompressed( Ar );
-	Ar << V.RemoteViewPitch;
-
-	if (Ar.IsSaving() || (!Ar.AtEnd() && !Ar.IsError()))
-	{
-		Ar << V.Time;
-	}
-
-	return Ar;
-}
-
 void UCharacterMovementComponent::SmoothClientPosition(float DeltaSeconds)
 {
 	if (!HasValidData() || NetworkSmoothingMode == ENetworkSmoothingMode::Disabled)
@@ -11724,11 +11708,6 @@ void UCharacterMovementComponent::ApplyWorldOffset(const FVector& InOffset, bool
 			{
 				PendingMove->StartLocation += InOffset;
 				PendingMove->SavedLocation += InOffset;
-			}
-
-			for (int32 i = 0; i < ClientData->ReplaySamples.Num(); i++)
-			{
-				ClientData->ReplaySamples[i].Location += InOffset;
 			}
 		}
 	}

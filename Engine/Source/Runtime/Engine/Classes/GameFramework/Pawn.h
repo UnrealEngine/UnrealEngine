@@ -112,12 +112,17 @@ public:
 	UPROPERTY(EditAnywhere, Category=Pawn)
 	EAutoPossessAI AutoPossessAI;
 
+protected:
 	/** Replicated so we can see where remote clients are looking. */
 	UPROPERTY(replicated)
-	uint8 RemoteViewPitch;
+	uint16 RemoteViewPitch16;
 
-	/** Playback of replays writes blended pitch to this, rather than the RemoteViewPitch. This is to avoid having to compress and interpolated value. */
-	float BlendedReplayViewPitch;
+public:
+
+	/** DEPRECTED, use RemoteViewPitch16 instead. */
+	UE_DEPRECATED(5.6, "This property is deprecated, use GetRemoteViewPitch()/RemoteViewPitch16 instead.")
+	UPROPERTY(replicated)
+	uint8 RemoteViewPitch;
 
 	/** Default class to use when pawn is controlled by AI. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, meta=(DisplayName="AI Controller Class"), Category=Pawn)
@@ -206,14 +211,14 @@ public:
 	ENGINE_API virtual void PawnStartFire(uint8 FireModeNum = 0);
 
 	/** Replicated pitch value so we can see where remote clients are looking. */
-	FORCEINLINE uint8 GetRemoteViewPitch() const { return RemoteViewPitch; }
+	FORCEINLINE uint16 GetRemoteViewPitch() const { return RemoteViewPitch16; }
 
 	/**
 	 * Set Pawn ViewPitch, so we can see where remote clients are looking.
-	 * Maps 360.0 degrees into a byte
+	 * Maps 360.0 degrees into 16 bits
 	 * @param	NewRemoteViewPitch	Pitch component to replicate to remote (non owned) clients.
 	 */
-	ENGINE_API void SetRemoteViewPitch(float NewRemoteViewPitch);
+	ENGINE_API void SetRemoteViewPitch(double NewRemoteViewPitch);
 
 	/** Return Physics Volume for this Pawn */
 	UE_DEPRECATED(5.0, "GetPawnPhysicsVolume is deprecated. Please use GetPhysicsVolume instead.")
