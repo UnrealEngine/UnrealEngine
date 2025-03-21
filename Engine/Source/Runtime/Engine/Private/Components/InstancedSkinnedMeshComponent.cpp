@@ -1477,20 +1477,22 @@ FBoxSphereBounds UInstancedSkinnedMeshComponent::CalcBounds(const FTransform& Lo
 				}
 			}
 
-			return BoundsBuilder;
-		}
-		else
-		{
-			const FBox InstanceBounds = SkinnedAssetPtr->GetBounds().GetBox();
-			if (InstanceBounds.IsValid)
+			// Only use bounds if valid, else continue with implementation not using AnimBankItems
+			if (BoundsBuilder.IsValid())
 			{
-				for (int32 InstanceIndex = 0; InstanceIndex < InstanceData.Num(); InstanceIndex++)
-				{
-					BoundsBuilder += InstanceBounds.TransformBy(FTransform(InstanceData[InstanceIndex].Transform) * LocalToWorld);
-				}
-
 				return BoundsBuilder;
 			}
+		}
+		
+		const FBox InstanceBounds = SkinnedAssetPtr->GetBounds().GetBox();
+		if (InstanceBounds.IsValid)
+		{
+			for (int32 InstanceIndex = 0; InstanceIndex < InstanceData.Num(); InstanceIndex++)
+			{
+				BoundsBuilder += InstanceBounds.TransformBy(FTransform(InstanceData[InstanceIndex].Transform) * LocalToWorld);
+			}
+
+			return BoundsBuilder;
 		}
 	}
 
