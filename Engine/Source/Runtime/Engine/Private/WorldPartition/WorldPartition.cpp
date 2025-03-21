@@ -40,7 +40,6 @@
 #include "LocationVolume.h"
 #include "Engine/ExternalObjectAndActorDependencyGatherer.h"
 #include "Engine/LevelScriptBlueprint.h"
-#include "ActorReferencesUtils.h"
 #include "WorldPartition/DataLayer/WorldDataLayersActorDesc.h"
 #include "WorldPartition/IWorldPartitionEditorModule.h"
 #include "WorldPartition/WorldPartitionLevelHelper.h"
@@ -597,6 +596,16 @@ void UWorldPartition::OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCoo
 		FARFilter Filter = FExternalObjectAndActorDependencyGatherer::GetQueryFilter(GetPackage()->GetFName());
 		CookContext.AddLoadBuildDependency(UE::Cook::FCookDependency::AssetRegistryQuery(MoveTemp(Filter)));
 	}
+}
+
+void UWorldPartition::PreSave(FObjectPreSaveContext SaveContext)
+{
+	Super::PreSave(SaveContext);
+
+	// Gather world references outside of the save package scope to avoid invalid calls to StaticFindObject from serialization.
+	const ActorsReferencesUtils::FGetActorReferencesParams Params = ActorsReferencesUtils::FGetActorReferencesParams(GetWorld())
+		.SetRequiredFlags(RF_HasExternalPackage);
+	WorldExternalActorReferences = ActorsReferencesUtils::GetActorReferences(Params);
 }
 
 FName UWorldPartition::GetWorldPartitionEditorName() const
@@ -2134,10 +2143,6 @@ void UWorldPartition::AppendAssetRegistryTags(FAssetRegistryTagsContext Context)
 	}
 
 	// Append world references so we can perform changelists validations without loading it
-	const ActorsReferencesUtils::FGetActorReferencesParams Params = ActorsReferencesUtils::FGetActorReferencesParams(GetWorld())
-		.SetRequiredFlags(RF_HasExternalPackage);
-	TArray<ActorsReferencesUtils::FActorReference> WorldExternalActorReferences = ActorsReferencesUtils::GetActorReferences(Params);
-		
 	if (WorldExternalActorReferences.Num())
 	{
 		FStringBuilderBase StringBuilder;
@@ -2150,6 +2155,8 @@ void UWorldPartition::AppendAssetRegistryTags(FAssetRegistryTagsContext Context)
 
 		static const FName NAME_WorldExternalActorsReferences(TEXT("WorldExternalActorsReferences"));
 		Context.AddTag(FAssetRegistryTag(NAME_WorldExternalActorsReferences, StringBuilder.ToString(), FAssetRegistryTag::TT_Hidden));
+
+		WorldExternalActorReferences.Empty();
 	}
 }
 
