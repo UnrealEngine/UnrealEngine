@@ -32,4 +32,10 @@ private:
 	TMap<FName, FOnIsClassPathAllowed> IsClassPathAllowedDelegates;
 };
 
+/**
+ * Returns whether the specified class of material expression is permitted.
+ * For instance, custom expressions are not permitted in certain UE editor configurations for client generated materials.
+ */
+bool IsExpressionClassPermitted(const UClass* const Class);
+
 #endif // WITH_EDITOR
