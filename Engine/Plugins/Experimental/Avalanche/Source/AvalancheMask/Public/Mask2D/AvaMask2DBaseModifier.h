@@ -113,13 +113,17 @@ protected:
 	virtual void Apply() override;
 	//~ End UActorModifierCoreBase
 
-	virtual void SaveActorPreState(AActor* InActor, FAvaMask2DActorData& InActorData);
-	virtual void RestoreActorPreState(AActor* InActor, const FAvaMask2DActorData& InActorData);
-
 	//~ Begin IAvaSceneTreeUpdateModifierExtension
 	virtual void OnSceneTreeTrackedActorParentChanged(int32 InIdx, const TArray<TWeakObjectPtr<AActor>>& InPreviousParentActor, const TArray<TWeakObjectPtr<AActor>>& InNewParentActor) override;
 	virtual void OnSceneTreeTrackedActorChildrenChanged(int32 InIdx, const TSet<TWeakObjectPtr<AActor>>& InPreviousChildrenActors, const TSet<TWeakObjectPtr<AActor>>& InNewChildrenActors) override;
 	//~ End IAvaSceneTreeUpdateModifierExtension
+
+	//~ Begin IAvaRenderStateUpdateExtension
+	virtual void OnRenderStateUpdated(AActor* InActor, UActorComponent* InComponent) override;
+	//~ End IAvaRenderStateUpdateExtension
+
+	virtual void SaveActorPreState(AActor* InActor, FAvaMask2DActorData& InActorData);
+	virtual void RestoreActorPreState(AActor* InActor, const FAvaMask2DActorData& InActorData);
 
 	void OnUseParentChannelChanged();
 	void OnChannelChanged();
@@ -202,11 +206,6 @@ protected:
 	UPROPERTY(BlueprintReadWrite, Getter, Setter, Category = "Mask2D|Shared", meta = (ClampMin = 0, AllowPrivateAccess = "true", EditCondition = "bUseFeathering", EditConditionHides))
 	int32 InnerFeatherRadius = 16;
 
-#if WITH_EDITOR
-	/** Used for PECP */
-	static const TAvaPropertyChangeDispatcher<UAvaMask2DBaseModifier> PropertyChangeDispatcher;
-#endif
-
 	UPROPERTY(Transient)
 	TWeakObjectPtr<UAvaObjectHandleSubsystem> ObjectHandleSubsystem;
 	
@@ -242,4 +241,10 @@ protected:
 	TMap<TWeakObjectPtr<UMaterialInterface>, FInstancedStruct> MaterialHandleData;
 
 	TMap<TObjectKey<UObject>, TSharedPtr<IAvaMaskMaterialCollectionHandle>> MaterialCollectionHandles;
+
+private:
+#if WITH_EDITOR
+	/** Used for PECP */
+	static const TAvaPropertyChangeDispatcher<UAvaMask2DBaseModifier> PropertyChangeDispatcher;
+#endif
 };

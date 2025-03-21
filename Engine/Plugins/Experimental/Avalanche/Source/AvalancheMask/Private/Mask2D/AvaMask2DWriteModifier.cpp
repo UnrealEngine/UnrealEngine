@@ -112,8 +112,8 @@ void UAvaMask2DWriteModifier::OnModifierCDOSetup(FActorModifierCoreMetadata& InM
 	InMetadata.DisallowAfter(TEXT("MaskRead"));
 	InMetadata.DisallowBefore(TEXT("MaskRead"));
 #if WITH_EDITOR
-	InMetadata.SetDisplayName(FText::FromString(TEXT("Mask (Source)")));
-	InMetadata.SetDescription(LOCTEXT("ModifierDescription", "Allows to use a custom mask texture on attached actors materials"));
+	InMetadata.SetDisplayName(FText::FromString(TEXT("Mask Layer (Input)")));
+	InMetadata.SetDescription(LOCTEXT("ModifierDescription", "Writes to a canvas texture used by the masked layer in materials"));
 #endif
 }
 

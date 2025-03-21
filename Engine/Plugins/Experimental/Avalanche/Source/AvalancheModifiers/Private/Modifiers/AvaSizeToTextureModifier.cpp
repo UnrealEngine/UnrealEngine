@@ -175,8 +175,6 @@ void UAvaSizeToTextureModifier::Apply()
 	FVector2D ShapeScale;
 	GetShapeSizeAndScale(ShapeSize, ShapeScale);
 
-	UE_LOG(LogTemp, Warning, TEXT("Apply Modifier : Size %s vs %s Scale %s vs %s"), *ShapeSize.ToString(), *CachedSize.ToString(), *ShapeScale.ToString(), *CachedScale.ToString())
-	
 	if (ShapeSize.IsNearlyZero() || ShapeScale.IsNearlyZero())
 	{
 		Fail(LOCTEXT("InvalidShapeSizeOrScale", "Invalid Shape Size or Scale"));

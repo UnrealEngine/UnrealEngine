@@ -48,8 +48,8 @@ void UAvaMask2DReadModifier::PostEditChangeProperty(FPropertyChangedEvent& InPro
 void UAvaMask2DReadModifier::Apply()
 {
 	Super::Apply();
-	
-	if (GetCurrentCanvas())
+
+	if (const UGeometryMaskCanvas* Canvas = GetCurrentCanvas())
 	{
 		for (TPair<TWeakObjectPtr<AActor>, FAvaMask2DActorData>& ActorDataPair : ActorData)
 		{
@@ -98,21 +98,20 @@ bool UAvaMask2DReadModifier::ApplyRead(AActor* InActor, FAvaMask2DActorData& InA
 			return true;
 		}
 
-		if (const UGeometryMaskCanvas* GeometryCanvas = GetCurrentCanvas())
 		{
 			FAvaMask2DSubjectParameters ApplyParameters;
 			ApplyParameters.MaterialParameters.BlendMode = GetBlendMode();		
-			ApplyParameters.MaterialParameters.CanvasName = GeometryCanvas->GetCanvasName();
-			ApplyParameters.MaterialParameters.Texture = GeometryCanvas->GetTexture();
+			ApplyParameters.MaterialParameters.CanvasName = Canvas->GetCanvasName();
+			ApplyParameters.MaterialParameters.Texture = Canvas->GetTexture();
 			ApplyParameters.MaterialParameters.BaseOpacity = BaseOpacity;
-			ApplyParameters.MaterialParameters.Channel = GeometryCanvas->GetColorChannel();
+			ApplyParameters.MaterialParameters.Channel = Canvas->GetColorChannel();
 			ApplyParameters.MaterialParameters.ChannelAsVector = UE::GeometryMask::MaskChannelEnumToVector[ApplyParameters.MaterialParameters.Channel];
 			ApplyParameters.MaterialParameters.bInvert = bInverted;
 
-			FGeometryMaskDrawingContext DrawingContext(GeometryCanvas->GetCanvasId().Level);
+			FGeometryMaskDrawingContext DrawingContext(Canvas->GetCanvasId().Level);
 
-			const FIntPoint ViewportSize = GeometryCanvas->GetResource()->GetMaxViewportSize();
-			const FVector2f ViewportPadding = FVector2f::One() - FVector2f(ViewportSize + GeometryCanvas->GetResource()->GetViewportPadding(DrawingContext)) / ViewportSize;
+			const FIntPoint ViewportSize = Canvas->GetResource()->GetMaxViewportSize();
+			const FVector2f ViewportPadding = FVector2f::One() - FVector2f(ViewportSize + Canvas->GetResource()->GetViewportPadding(DrawingContext)) / ViewportSize;
 			ApplyParameters.MaterialParameters.Padding = ViewportPadding;
 
 			ApplyParameters.MaterialParameters.bApplyFeathering = bUseFeathering;
@@ -154,8 +153,8 @@ void UAvaMask2DReadModifier::OnModifierCDOSetup(FActorModifierCoreMetadata& InMe
 	InMetadata.DisallowAfter(TEXT("MaskWrite"));
 	InMetadata.DisallowBefore(TEXT("MaskWrite"));
 #if WITH_EDITOR
-	InMetadata.SetDisplayName(FText::FromString(TEXT("Mask (Target)")));
-	InMetadata.SetDescription(LOCTEXT("ModifierDescription", "Allows to use a custom mask texture on attached actors materials"));
+	InMetadata.SetDisplayName(FText::FromString(TEXT("Masked Layer (Output)")));
+	InMetadata.SetDescription(LOCTEXT("ModifierDescription", "Reads from a canvas texture and uses it on materials"));
 #endif
 }
 

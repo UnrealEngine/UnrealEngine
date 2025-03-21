@@ -436,6 +436,49 @@ void UAvaMask2DBaseModifier::OnSceneTreeTrackedActorChildrenChanged(int32 InIdx,
 	}
 }
 
+void UAvaMask2DBaseModifier::OnRenderStateUpdated(AActor* InActor, UActorComponent* InComponent)
+{
+	Super::OnRenderStateUpdated(InActor, InComponent);
+
+	if (!IsValid(InActor) || !IsValid(InComponent))
+	{
+		return;
+	}
+
+	const AActor* ActorModified = GetModifiedActor();
+
+	if (!(ActorModified == InActor || InActor->IsAttachedTo(ActorModified)))
+	{
+		return;
+	}
+
+	if (!ActorSupportsMaskReadWrite(InActor))
+	{
+		return;
+	}
+
+	const UPrimitiveComponent* PrimitiveComponent = Cast<UPrimitiveComponent>(InComponent);
+	if (!PrimitiveComponent)
+	{
+		return;
+	}
+	
+	if (CanvasWeak.IsValid())
+	{
+		return;
+	}
+
+	if (const FAvaMask2DActorData* ActorMaskData = ActorData.Find(InActor))
+	{
+		if (ActorMaskData->CanvasTextureWeak.IsValid())
+		{
+			return;
+		}
+	}
+
+	MarkModifierDirty();
+}
+
 FName UAvaMask2DBaseModifier::GenerateUniqueMaskName() const
 {
 	const AActor* ModifierActor = GetModifiedActor();

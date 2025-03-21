@@ -252,6 +252,15 @@ void UActorModifierCoreEditorStackCustomization::CustomizeItemHeader(const FOper
 		TAttribute<FText> MessageText = FText::GetEmpty();
 		FString HeaderLabel = bIsStack ? TEXT("Modifiers") : Modifier->GetModifierName().ToString();
 
+		ModifierSubsystem->ProcessModifierMetadata(
+			Modifier->GetModifierName(),
+			[&HeaderLabel](const FActorModifierCoreMetadata& InMetadata)->bool
+			{
+				HeaderLabel = InMetadata.GetDisplayName().ToString();
+				return true;
+			}
+		);
+
 		if (InItem->GetValueCount() > 1)
 		{
 			HeaderLabel += TEXT(" (") + FString::FromInt(InItem->GetValueCount()) + TEXT(")");

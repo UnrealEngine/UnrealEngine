@@ -65,11 +65,11 @@ protected:
 
 	bool ApplyRead(AActor* InActor, FAvaMask2DActorData& InActorData);
 
-protected:
 	/** Base opacity/alpha to use in Read mode */
 	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Getter, Setter, Category = "Mask2D", meta = (ClampMin = 0.0, ClampMax = 1.0, AllowPrivateAccess = "true"))
 	float BaseOpacity = 0.0f;
 
+private:
 #if WITH_EDITOR
 	/** Used for PECP */
 	static const TAvaPropertyChangeDispatcher<UAvaMask2DReadModifier> PropertyChangeDispatcher;
