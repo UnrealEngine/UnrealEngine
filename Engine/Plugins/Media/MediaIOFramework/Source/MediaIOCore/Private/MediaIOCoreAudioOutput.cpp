@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MediaIOCoreAudioOutput.h"
 
@@ -85,11 +85,45 @@ Audio::FAlignedFloatBuffer FMediaIOAudioOutput::GetFloatBuffer(uint32 NumSamples
 	return FloatBuffer;
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-FMediaIOAudioCapture::FMediaIOAudioCapture(const FAudioDeviceHandle& InAudioDeviceHandle)
+/**
+ * Implementation of ISubmixBufferListener.
+ * 
+ * It is necessary to make it an aggregate so it remains valid as SharedRef from within ~FMediaIOAudioCapture().
+ * This is because UnregisterSubmixBufferListener requires a valid SharedRef, which AsShared() can't provide
+ * from within the destructor.
+ */ 
+class FMediaIOAudioCapture::FSubmixBufferListenerProxy : public ISubmixBufferListener
 {
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
+public:
+	FSubmixBufferListenerProxy(const TSharedRef<ISubmixBufferListener>& InSubmixBufferListener)
+		: SubmixBufferListenerWeak(InSubmixBufferListener)
+	{
+	}
+
+	//~ Begin ISubmixBufferListener
+	virtual void OnNewSubmixBuffer(const USoundSubmix* InOwningSubmix, float* InAudioData, int32 InNumSamples, int32 InNumChannels, const int32 InSampleRate, double InAudioClock) override
+	{
+		if (const TSharedPtr<ISubmixBufferListener> SubmixBufferListener = SubmixBufferListenerWeak.Pin())
+		{
+			SubmixBufferListener->OnNewSubmixBuffer(InOwningSubmix, InAudioData, InNumSamples, InNumChannels, InSampleRate, InAudioClock);
+		}
+	}
+
+	virtual const FString& GetListenerName() const override
+	{
+		if (const TSharedPtr<ISubmixBufferListener> SubmixBufferListener = SubmixBufferListenerWeak.Pin())
+		{
+			return SubmixBufferListener->GetListenerName();
+		}
+
+		static const FString ListenerName = TEXT("MediaIO AudioCapture Listener Bridge");
+		return ListenerName;
+	}
+	//~ End ISubmixBufferListener
+
+private:
+	TWeakPtr<ISubmixBufferListener> SubmixBufferListenerWeak;
+};
 
 FMediaIOAudioCapture::~FMediaIOAudioCapture()
 {
@@ -98,6 +132,14 @@ FMediaIOAudioCapture::~FMediaIOAudioCapture()
 
 void FMediaIOAudioCapture::Initialize(const FAudioDeviceHandle& InAudioDeviceHandle)
 {
+	RegisterAudioDevice(InAudioDeviceHandle);
+}
+
+void FMediaIOAudioCapture::Initialize(const FAudioDeviceHandle& InAudioDeviceHandle, const FOnAudioCaptured& InAudioCapturedDelegate)
+{
+	// Important: Assign the delegate before registering the buffer listener to avoid thread safety issues.
+	AudioCapturedDelegate = InAudioCapturedDelegate;
+
 	RegisterAudioDevice(InAudioDeviceHandle);
 }
 
@@ -111,8 +153,7 @@ void FMediaIOAudioCapture::OnNewSubmixBuffer(const USoundSubmix* InOwningSubmix,
 		if (ensureMsgf(NumChannels == InNumChannels, TEXT("Expected %d channels from submix buffer but got %d instead."), NumChannels, InNumChannels))
 		{
 			AudioCapturedDelegate.ExecuteIfBound(InAudioData, InNumSamples);
-			
-			int32 NumPushed = AudioSplitter.PushAudio(InAudioData, InNumSamples);
+			const int32 NumPushed = AudioSplitter.PushAudio(InAudioData, InNumSamples);
 			if (InNumSamples != NumPushed && NumPushed != -1)
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE(FMediaIOAudioCapture::OnNewSubmixBuffer::BufferOverrun);
@@ -169,7 +210,12 @@ void FMediaIOAudioCapture::RegisterBufferListener(FAudioDevice* AudioDevice)
 		NumChannels = MixerDevice->GetDeviceOutputChannels();
 		SampleRate = MixerDevice->GetSampleRate();
 		PrimarySubmixName = *GetDefault<UAudioSettings>()->MasterSubmix.GetAssetName();
-		AudioDevice->RegisterSubmixBufferListener(AsShared(), AudioDevice->GetMainSubmixObject());
+
+		if (!SubmixBufferListenerProxy)
+		{
+			SubmixBufferListenerProxy = MakeShared<FSubmixBufferListenerProxy>(AsShared());
+		}
+		AudioDevice->RegisterSubmixBufferListener(SubmixBufferListenerProxy.ToSharedRef(), AudioDevice->GetMainSubmixObject());
 	}
 }
 
@@ -181,9 +227,9 @@ const FString& FMediaIOAudioCapture::GetListenerName() const
 
 void FMediaIOAudioCapture::UnregisterBufferListener(FAudioDevice* AudioDevice)
 {
-	if (AudioDevice)
+	if (AudioDevice && SubmixBufferListenerProxy)
 	{
-		AudioDevice->UnregisterSubmixBufferListener(AsShared(), AudioDevice->GetMainSubmixObject());
+		AudioDevice->UnregisterSubmixBufferListener(SubmixBufferListenerProxy.ToSharedRef(), AudioDevice->GetMainSubmixObject());
 	}
 }
 
@@ -211,6 +257,16 @@ void FMediaIOAudioCapture::UnregisterAudioDevice()
 	}
 }
 
+void FMediaIOAudioCapture::SetAudioCapturedDelegate(const FOnAudioCaptured& InAudioCapturedDelegate)
+{
+	// We need to protect against thread unsafe operation. The audio capture delegate can't be
+	// changed if the SubmixBufferListener is registered to an audio device.
+	if (ensure(!SubmixBufferListenerProxy || SubmixBufferListenerProxy.GetSharedReferenceCount() == 1))
+	{
+		AudioCapturedDelegate = InAudioCapturedDelegate;
+	}
+}
+
 FMainMediaIOAudioCapture::FMainMediaIOAudioCapture()
 {	
 #if WITH_EDITOR
@@ -229,6 +285,15 @@ FMainMediaIOAudioCapture::~FMainMediaIOAudioCapture()
 
 void FMainMediaIOAudioCapture::Initialize()
 {
+	// Register the current device (PIE or main).
+	RegisterCurrentAudioDevice();
+}
+
+void FMainMediaIOAudioCapture::Initialize(const FOnAudioCaptured& InAudioCapturedDelegate)
+{
+	// Important: Assign the delegate before registering the buffer listener to avoid thread safety issues.
+	SetAudioCapturedDelegate(InAudioCapturedDelegate);
+
 	// Register the current device (PIE or main).
 	RegisterCurrentAudioDevice();
 }

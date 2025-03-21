@@ -14,7 +14,7 @@ UCLASS()
 class MEDIAIOCORE_API UMediaIOCoreSubsystem : public UEngineSubsystem
 {
 public:
-	DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnBufferReceived, Audio::FDeviceId /* DeviceId */, float* /* Data */, int32 /* NumSamples */)
+	DECLARE_TS_MULTICAST_DELEGATE_ThreeParams(FOnBufferReceived, Audio::FDeviceId /* DeviceId */, float* /* Data */, int32 /* NumSamples */)
 	
 	struct FCreateAudioOutputArgs
 	{
@@ -62,5 +62,6 @@ private:
 
 	FDelegateHandle DeviceDestroyedHandle;
 
+	/** Delegate called from the audio thread when a buffer is received. Must be thread safe. */
 	FOnBufferReceived BufferReceivedDelegate;
 };

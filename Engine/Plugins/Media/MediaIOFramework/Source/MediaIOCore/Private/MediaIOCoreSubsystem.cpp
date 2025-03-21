@@ -18,6 +18,7 @@ void UMediaIOCoreSubsystem::Deinitialize()
 TSharedPtr<FMediaIOAudioOutput> UMediaIOCoreSubsystem::CreateAudioOutput(const FCreateAudioOutputArgs& InArgs)
 {
 	TSharedPtr<FMediaIOAudioCapture> MediaIOAudioCapture;
+	using FOnAudioCaptured = FMediaIOAudioCapture::FOnAudioCaptured;
 
 	if (InArgs.AudioDeviceHandle.IsValid())
 	{
@@ -27,9 +28,9 @@ TSharedPtr<FMediaIOAudioOutput> UMediaIOCoreSubsystem::CreateAudioOutput(const F
 		}
 		else
 		{
+			const FOnAudioCaptured OnAudioCapturedDelegate = FOnAudioCaptured::CreateUObject(this, &UMediaIOCoreSubsystem::OnBufferReceivedByCapture, InArgs.AudioDeviceHandle.GetDeviceID());
 			MediaIOAudioCapture = MediaIOAudioCaptures.Add(InArgs.AudioDeviceHandle.GetDeviceID(), MakeShared<FMediaIOAudioCapture>());
-			MediaIOAudioCapture->Initialize(InArgs.AudioDeviceHandle);
-			MediaIOAudioCapture->OnAudioCaptured_RenderThread().BindUObject(this, &UMediaIOCoreSubsystem::OnBufferReceivedByCapture, InArgs.AudioDeviceHandle.GetDeviceID());
+			MediaIOAudioCapture->Initialize(InArgs.AudioDeviceHandle, OnAudioCapturedDelegate);
 		}
 	}
 	else
@@ -37,9 +38,9 @@ TSharedPtr<FMediaIOAudioOutput> UMediaIOCoreSubsystem::CreateAudioOutput(const F
 		// Fallback using the main audio device.
 		if (!MainMediaIOAudioCapture)
 		{
+			const FOnAudioCaptured OnAudioCapturedDelegate = FOnAudioCaptured::CreateUObject(this, &UMediaIOCoreSubsystem::OnBufferReceivedByCapture, InArgs.AudioDeviceHandle.GetDeviceID());
 			MainMediaIOAudioCapture = MakeShared<FMainMediaIOAudioCapture>();
-			MainMediaIOAudioCapture->Initialize();
-			MainMediaIOAudioCapture->OnAudioCaptured_RenderThread().BindUObject(this, &UMediaIOCoreSubsystem::OnBufferReceivedByCapture, InArgs.AudioDeviceHandle.GetDeviceID());
+			MainMediaIOAudioCapture->Initialize(OnAudioCapturedDelegate);
 		}
 		MediaIOAudioCapture = MainMediaIOAudioCapture;
 	}	
