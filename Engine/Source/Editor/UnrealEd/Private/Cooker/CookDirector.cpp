@@ -1279,6 +1279,12 @@ void FCookDirector::InitializeWorkers()
 			TEXT("CookDirector initialization skipped: -CookSinglePackage was requested. CookMultiprocess is disabled and the cooker is running as a single process."));
 		return;
 	}
+	if (Options.bCookList)
+	{
+		UE_LOG(LogCook, Display,
+			TEXT("CookDirector initialization skipped: -CookList was requested. CookMultiprocess is disabled and the cooker is running as a single process."));
+		return;
+	}
 
 	UE_LOG(LogCook, Display, TEXT("CookProcessCount=%d. CookMultiprocess is enabled with 1 CookDirector and %d %s."),
 		RequestedCookWorkerCount + 1, RequestedCookWorkerCount,

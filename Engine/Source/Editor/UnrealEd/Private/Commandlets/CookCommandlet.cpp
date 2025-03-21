@@ -556,6 +556,7 @@ void UCookCommandlet::RunCookByTheBookList(UCookOnTheFlyServer* CookOnTheFlyServ
 
 	ECookListOptions CookListOptions = ECookListOptions::None;
 	if (Switches.Contains(TEXT("showrejected"))) CookListOptions |= ECookListOptions::ShowRejected;
+	StartupOptions.bCookList = true;
 
 	CookOnTheFlyServer->StartCookByTheBook(StartupOptions);
 	CookOnTheFlyServer->RunCookList(CookListOptions);

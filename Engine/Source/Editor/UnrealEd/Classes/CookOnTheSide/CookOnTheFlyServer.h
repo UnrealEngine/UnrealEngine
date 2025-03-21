@@ -638,6 +638,8 @@ public:
 		bool bGenerateDependenciesForMaps = false;
 		/** this is a flag for dlc, will cause the cooker to error if the dlc references engine content */
 		bool bErrorOnEngineContentUse = false;
+		/** True if CookByTheBook is being run in cooklist mode and will not be loading/saving packages. */
+		bool bCookList = false;
 	};
 
 	struct FCookOnTheFlyStartupOptions

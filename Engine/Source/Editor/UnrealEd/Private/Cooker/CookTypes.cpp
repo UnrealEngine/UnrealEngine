@@ -969,6 +969,9 @@ FCbWriter& operator<<(FCbWriter& Writer, const UE::Cook::FCookByTheBookOptions& 
 	Writer << "SkipSoftReferences" << Value.bSkipSoftReferences;
 	Writer << "CookAgainstFixedBase" << Value.bCookAgainstFixedBase;
 	Writer << "DlcLoadMainAssetRegistry" << Value.bDlcLoadMainAssetRegistry;
+
+	// CookList is process-specific
+
 	Writer << "CookSoftPackageReferences" << Value.bCookSoftPackageReferences;
 	Writer.EndObject();
 	return Writer;
