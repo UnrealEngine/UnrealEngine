@@ -159,7 +159,7 @@ void VerifyCardsInfoValid(UGroomAsset* GroomAsset, const FHairGroupsCardsSourceD
 
 	const FHairGroupPlatformData& PlatformData = GroomAsset->GetHairGroupsPlatformData()[CardsDescription.GroupIndex];
 
-	const auto Mesh = CardsDescription.GetMesh();
+	const UStaticMesh* Mesh = CardsDescription.GetMesh();
 	// Cards do not have any mesh data associated
 	if (!Mesh)
 	{
@@ -207,7 +207,7 @@ void VerifyCardsInfoValid(UGroomAsset* GroomAsset, const FHairGroupsCardsSourceD
 
 	// 3024 LODs incomplete,texture atlas missing
 	// For both valid texture layouts, the coverage texture is at index 1
-	const auto CoverageTexture = CardsDescription.Textures.Textures[1];
+	const TObjectPtr<UTexture2D> CoverageTexture = CardsDescription.Textures.Textures[1];
 	if (!CoverageTexture)
 	{
 		Report->AddWarning({

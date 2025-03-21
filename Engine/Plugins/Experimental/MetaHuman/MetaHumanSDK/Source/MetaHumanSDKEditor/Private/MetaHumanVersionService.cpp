@@ -81,7 +81,7 @@ namespace UE::MetaHuman
 				{
 					FString UEVersion = VersionInfoEntry->AsObject()->GetStringField(TEXT("ueVersion"));
 					const TArray<TSharedPtr<FJsonValue>>& MHCVersions = VersionInfoEntry->AsObject()->GetArrayField(TEXT("all"));
-					for (const auto& Version : MHCVersions)
+					for (const TSharedPtr<FJsonValue>& Version : MHCVersions)
 					{
 						// Values are ordered from most recent UE to least recent. This will mean that newer entries
 						// get overwritten by older ones and so we always end up with the earliest UEVersion per

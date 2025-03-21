@@ -477,7 +477,7 @@ bool FMetaHumanImportContext::Import()
 		FMetaHumanArchiveContents FilesList;
 		FJsonObjectConverter::JsonObjectStringToUStruct(ReadData, &FilesList);
 
-		for (const auto& File : FilesList.Files)
+		for (const FString& File : FilesList.Files)
 		{
 			// No version information for files yet, hence a silly high value to ensure we override whatever is in the project already.
 			VersionInfo.Add(File, {99, 9});

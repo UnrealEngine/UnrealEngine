@@ -270,7 +270,7 @@ namespace Private
 				+ SHeaderRow::Column(OverwriteDialogColumns::NewVersionColumnName).DefaultLabel(LOCTEXT("EngineVersion", "Engine Version")).FixedWidth(120.0f).HAlignCell(HAlign_Right);
 
 			bool bHasMissingMetaHumans = false;
-			for (const auto& MetaHuman : MetaHumanUpgrades)
+			for (const TSharedRef<FMetaHumanData>& MetaHuman : MetaHumanUpgrades)
 			{
 				if (MetaHuman->Version.IdenticalTo(VersionUnavailable))
 				{
