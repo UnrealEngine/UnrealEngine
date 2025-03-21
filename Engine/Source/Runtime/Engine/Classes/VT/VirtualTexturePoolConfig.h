@@ -33,6 +33,10 @@ struct FVirtualTextureSpacePoolConfig
 	UPROPERTY(EditAnywhere, Category = PoolConfig)
 	bool bEnableResidencyMipMapBias = false;
 
+	/** Group can be in range 0-3. Pools with the same group share a mip map bias. */
+	UPROPERTY(EditAnywhere, Category = PoolConfig, meta = (ClampMin = "0", ClampMax = "3", UIMin = "0", UIMax = "3"))
+	int32 ResidencyMipMapBiasGroup = 0;
+
 	/** Allow the size to allocate for the pool to be scaled by scalability settings. */
 	UPROPERTY(EditAnywhere, Category = "PoolConfig|Scalabiity")
 	bool bAllowSizeScale = false;

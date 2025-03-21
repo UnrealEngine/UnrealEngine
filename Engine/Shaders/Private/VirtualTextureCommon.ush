@@ -149,7 +149,8 @@ struct VTPageTableUniform
 	uint XOffsetInPages; // 12
 	uint YOffsetInPages; // 12
 	uint MaxLevel; // 4
-	uint vPageTableMipBias; // 8
+	uint vPageTableMipBias; // 4
+	uint MipBiasGroup; // 2
 	uint ShiftedPageTableID; // 4
 	uint AdaptiveLevelBias; // 4
 
@@ -167,7 +168,8 @@ VTPageTableUniform VTPageTableUniform_Unpack(uint4 PackedPageTableUniform0, uint
 	result.MaxAnisoLog2 = asfloat(PackedPageTableUniform1.x);
 	result.XOffsetInPages = PackedPageTableUniform1.y & 0xfff;
 	result.YOffsetInPages = (PackedPageTableUniform1.y >> 12) & 0xfff;
-	result.vPageTableMipBias = (PackedPageTableUniform1.y >> 24) & 0xff;
+	result.vPageTableMipBias = (PackedPageTableUniform1.y >> 24) & 0xf;
+	result.MipBiasGroup = (PackedPageTableUniform1.y >> 28) & 0x3;
 	result.MaxLevel = PackedPageTableUniform1.z & 0xf;
 	result.AdaptiveLevelBias = (PackedPageTableUniform1.z >> 4) & 0xf;
 	result.ShiftedPageTableID = PackedPageTableUniform1.w;
@@ -184,6 +186,7 @@ VTPageTableUniform VTPageTableUniform_Unpack(uint2 PackedPageTableUniform)
 	Result.XOffsetInPages = PackedPageTableUniform.x & 0xfff;
 	Result.YOffsetInPages = (PackedPageTableUniform.x >> 12) & 0xfff;
 	Result.vPageTableMipBias = (PackedPageTableUniform.x >> 24) & 0xf;
+	Result.MipBiasGroup = 0;
 	Result.MaxLevel = (PackedPageTableUniform.y >> 24) & 0xf;
 	Result.AdaptiveLevelBias = 0;
 	Result.ShiftedPageTableID = PackedPageTableUniform.x & 0xf0000000;
@@ -234,12 +237,12 @@ float GetStochasticMipNoise(float2 SvPositionXY)
 #endif
 }
 
-float GetGlobalVirtualTextureMipBias()
+float GetGlobalVirtualTextureMipBias(int Group)
 {
 #if VT_DISABLE_VIEW_UNIFORM_BUFFER
 	return 0;
 #else
-	return View.GlobalVirtualTextureMipBias;
+	return View.GlobalVirtualTextureMipBias[Group];
 #endif
 }
 
@@ -257,7 +260,7 @@ int TextureComputeVirtualMipLevel(
 	// This way the VT mip level selection will come much closer to HW mip selection, even if we're not sampling the texture using anisotropic filtering
 	const float ComputedLevel = MipLevelAniso2D(OutResult.dUVdx, OutResult.dUVdy, PageTableUniform.MaxAnisoLog2);
 
-	const float GlobalMipBias = GetGlobalVirtualTextureMipBias();
+	const float GlobalMipBias = GetGlobalVirtualTextureMipBias(PageTableUniform.MipBiasGroup);
 #if VIRTUAL_TEXTURE_MANUAL_TRILINEAR_FILTERING
 	const float Noise = 0.f;
 #elif VIRTUAL_TEXTURE_FORCE_BILINEAR_FILTERING
@@ -428,7 +431,7 @@ VTPageTableResult TextureLoadVirtualPageTable(
 	if (IsValid(PageTableUniform))
 	{
 		UV = UV * PageTableUniform.UVScale;
-		int vLevel = GetGlobalVirtualTextureMipBias();
+		int vLevel = GetGlobalVirtualTextureMipBias(PageTableUniform.MipBiasGroup);
 #if PIXELSHADER
 		vLevel = TextureComputeVirtualMipLevel(Result, ddx(UV), ddy(UV), MipBias, SvPositionXY, PageTableUniform);
 #endif // PIXELSHADER
@@ -450,7 +453,7 @@ VTPageTableResult TextureLoadVirtualPageTable(
 	if (IsValid(PageTableUniform))
 	{
 		UV = UV * PageTableUniform.UVScale;
-		int vLevel = GetGlobalVirtualTextureMipBias();
+		int vLevel = GetGlobalVirtualTextureMipBias(PageTableUniform.MipBiasGroup);
 #if PIXELSHADER
 		vLevel = TextureComputeVirtualMipLevel(Result, ddx(UV), ddy(UV), MipBias, SvPositionXY, PageTableUniform);
 #endif // PIXELSHADER
@@ -473,7 +476,7 @@ VTPageTableResult TextureLoadVirtualPageTable(
 	if (IsValid(PageTableUniform))
 	{
 		UV = UV * PageTableUniform.UVScale;
-		int vLevel = GetGlobalVirtualTextureMipBias();
+		int vLevel = GetGlobalVirtualTextureMipBias(PageTableUniform.MipBiasGroup);
 #if PIXELSHADER
 		vLevel = TextureComputeVirtualMipLevel(Result, ddx(UV), ddy(UV), MipBias, SvPositionXY, PageTableUniform);
 #endif // PIXELSHADER
@@ -495,7 +498,7 @@ VTPageTableResult TextureLoadVirtualPageTable(
 	if (IsValid(PageTableUniform))
 	{
 		UV = UV * PageTableUniform.UVScale;
-		int vLevel = GetGlobalVirtualTextureMipBias();
+		int vLevel = GetGlobalVirtualTextureMipBias(PageTableUniform.MipBiasGroup);
 #if PIXELSHADER
 		vLevel = TextureComputeVirtualMipLevel(Result, ddx(UV), ddy(UV), MipBias, SvPositionXY, PageTableUniform);
 #endif // PIXELSHADER
@@ -596,7 +599,7 @@ VTPageTableResult TextureLoadVirtualPageTableLevel(
 	if (IsValid(PageTableUniform))
 	{
 		UV = UV * PageTableUniform.UVScale;
-		int vLevel = (int)floor(Level + GetGlobalVirtualTextureMipBias());
+		int vLevel = (int)floor(Level + GetGlobalVirtualTextureMipBias(PageTableUniform.MipBiasGroup));
 		UV = ApplyAddressMode(UV, AddressU, AddressV);
 		TextureLoadVirtualPageTableInternal(Result, PageTable0, PageTableUniform, UV, vLevel);
 		StoreVirtualTextureFeedback(Feedback, SampleIndex, Result.PackedRequest, Result.PendingMips);
@@ -615,7 +618,7 @@ VTPageTableResult TextureLoadVirtualPageTableLevel(
 	if (IsValid(PageTableUniform))
 	{
 		UV = UV * PageTableUniform.UVScale;
-		int vLevel = (int)floor(Level + GetGlobalVirtualTextureMipBias());
+		int vLevel = (int)floor(Level + GetGlobalVirtualTextureMipBias(PageTableUniform.MipBiasGroup));
 		UV = ApplyAddressMode(UV, AddressU, AddressV);
 		TextureLoadVirtualPageTableInternal(Result, PageTable0, PageTableUniform, UV, vLevel);
 	}
@@ -635,7 +638,7 @@ VTPageTableResult TextureLoadVirtualPageTableLevel(
 	if (IsValid(PageTableUniform))
 	{
 		UV = UV * PageTableUniform.UVScale;
-		int vLevel = (int)floor(Level + GetGlobalVirtualTextureMipBias());
+		int vLevel = (int)floor(Level + GetGlobalVirtualTextureMipBias(PageTableUniform.MipBiasGroup));
 		UV = ApplyAddressMode(UV, AddressU, AddressV);
 		TextureLoadVirtualPageTableInternal(Result, PageTable0, PageTable1, PageTableUniform, UV, vLevel);
 		StoreVirtualTextureFeedback(Feedback, SampleIndex, Result.PackedRequest, Result.PendingMips);
@@ -652,7 +655,7 @@ VTPageTableResult TextureLoadVirtualPageTableLevel(
 {
 	VTPageTableResult Result = (VTPageTableResult)0;
 	UV = UV * PageTableUniform.UVScale;
-	int vLevel = (int)floor(Level + GetGlobalVirtualTextureMipBias());
+	int vLevel = (int)floor(Level + GetGlobalVirtualTextureMipBias(PageTableUniform.MipBiasGroup));
 	UV = ApplyAddressMode(UV, AddressU, AddressV);
 	TextureLoadVirtualPageTableInternal(Result, PageTable0, PageTable1, PageTableUniform, UV, vLevel);
 	return Result;
@@ -670,7 +673,7 @@ VTPageTableResult TextureLoadVirtualPageTableAdaptive(
 {
 	VTPageTableResult Result = (VTPageTableResult)0;
 	UV = UV * PageTableUniform.UVScale;
-	int vLevel = GetGlobalVirtualTextureMipBias();
+	int vLevel = GetGlobalVirtualTextureMipBias(PageTableUniform.MipBiasGroup);
 #if PIXELSHADER
 	vLevel = TextureComputeVirtualMipLevel(Result, ddx(UV), ddy(UV), MipBias, SvPositionXY, PageTableUniform);
 #endif // PIXELSHADER
@@ -713,7 +716,7 @@ VTPageTableResult TextureLoadVirtualPageTableAdaptiveLevel(
 {
 	VTPageTableResult Result = (VTPageTableResult)0;
 	// Level is an index into the full size adaptive VT. AdaptiveLevelBias shifts it relative to the low mips allocated VT.
-	int vLevel = (int)floor(Level + GetGlobalVirtualTextureMipBias()) - PageTableUniform.AdaptiveLevelBias;
+	int vLevel = (int)floor(Level + GetGlobalVirtualTextureMipBias(PageTableUniform.MipBiasGroup)) - PageTableUniform.AdaptiveLevelBias;
 	UV = UV * PageTableUniform.UVScale;
 	UV = ApplyAddressMode(UV, AddressU, AddressV);
 	ApplyAdaptivePageTableUniform(PageTableIndirection, Result, PageTableUniform, UV, vLevel);
@@ -732,7 +735,7 @@ VTPageTableResult TextureLoadVirtualPageTableAdaptiveLevel(
 {
 	VTPageTableResult Result = (VTPageTableResult)0;
 	// Level is an index into the full size adaptive VT. AdaptiveLevelBias shifts it relative to the low mips allocated VT.
-	int vLevel = (int)floor(Level + GetGlobalVirtualTextureMipBias()) - PageTableUniform.AdaptiveLevelBias;
+	int vLevel = (int)floor(Level + GetGlobalVirtualTextureMipBias(PageTableUniform.MipBiasGroup)) - PageTableUniform.AdaptiveLevelBias;
 	UV = UV * PageTableUniform.UVScale;
 	UV = ApplyAddressMode(UV, AddressU, AddressV);
 	ApplyAdaptivePageTableUniform(PageTableIndirection, Result, PageTableUniform, UV, vLevel);

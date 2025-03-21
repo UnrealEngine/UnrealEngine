@@ -458,6 +458,15 @@ FRHIShaderResourceView* FAllocatedVirtualTexture::GetPhysicalTextureSRV(uint32 I
 	return nullptr;
 }
 
+uint32 FAllocatedVirtualTexture::GetResidencyMipMapBiasGroup() const
+{
+	// For correctness we should fill a 4 bit mask of groups from all layers.
+	// But that approach also requires extra shader maths to accumulate the max bias from all 4 groups in the mask.
+	// So for now we are just take the group from layer 0 and pass it up directly.
+	FVirtualTexturePhysicalSpace* PhysicalSpace = GetPhysicalSpaceForPageTableLayer(0);
+	return PhysicalSpace != nullptr ? PhysicalSpace->GetDescriptionExt().ResidencyMipMapBiasGroup : 0;
+}
+
 static inline uint32 BitcastFloatToUInt32(float v)
 {
 	const union
@@ -477,6 +486,7 @@ void FAllocatedVirtualTexture::GetPackedPageTableUniform(FUintVector4* OutUnifor
 	const uint32 WidthInPages = GetWidthInTiles();
 	const uint32 HeightInPages = GetHeightInTiles();
 	const uint32 vPageTableMipBias = FMath::FloorLog2(vPageSize);
+	const uint32 MipBiasGroup = GetResidencyMipMapBiasGroup();
 	const uint32 AdaptiveLevelBias = Description.AdaptiveLevelBias;
 
 	// Here MaxAnisotropy only controls the VT mip level selection
@@ -488,6 +498,7 @@ void FAllocatedVirtualTexture::GetPackedPageTableUniform(FUintVector4* OutUnifor
 	checkSlow(vPageX < 4096u);
 	checkSlow(vPageY < 4096u);
 	checkSlow(vPageTableMipBias < 16u);
+	checkSlow(MipBiasGroup < 4u);
 	checkSlow(MaxLevel < 16u);
 	checkSlow(AdaptiveLevelBias < 16u);
 	checkSlow(SpaceID < 16u);
@@ -499,7 +510,7 @@ void FAllocatedVirtualTexture::GetPackedPageTableUniform(FUintVector4* OutUnifor
 	OutUniform[0].W = BitcastFloatToUInt32((float)HeightInPages);
 
 	OutUniform[1].X = BitcastFloatToUInt32((float)MaxAnisotropyLog2);
-	OutUniform[1].Y = vPageX | (vPageY << 12) | (vPageTableMipBias << 24);
+	OutUniform[1].Y = vPageX | (vPageY << 12) | (vPageTableMipBias << 24) | (MipBiasGroup << 28);
 	OutUniform[1].Z = MaxLevel | (AdaptiveLevelBias << 4);
 	OutUniform[1].W = (SpaceID << 28);
 }

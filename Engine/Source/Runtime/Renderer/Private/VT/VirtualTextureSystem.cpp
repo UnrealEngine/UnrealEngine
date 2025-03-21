@@ -1009,6 +1009,7 @@ void GetPhysicalSpaceExtraDescription(FVTPhysicalSpaceDescription const& InDesc,
 	OutDescExt.TileWidthHeight = TileWidthHeight;
 	OutDescExt.PoolCount = PoolCount;
 	OutDescExt.bEnableResidencyMipMapBias = Config.bEnableResidencyMipMapBias;
+	OutDescExt.ResidencyMipMapBiasGroup = FMath::Clamp(Config.ResidencyMipMapBiasGroup, 0, 3);
 }
 
 /** Cached version of GetPhysicalSpaceExtraDescription() to avoid regularly repeating the heavy work in that function. */
@@ -2677,7 +2678,7 @@ void FVirtualTextureSystem::GatherFeedbackRequests(FConcurrentLinearBulkObjectAl
 			// todo: We can split this into concurrent tasks. 
 			FAddRequestedTilesParameters Parameters;
 			Parameters.System = this;
-			Parameters.LevelBias = FMath::FloorToInt(CVarVTPlaybackMipBias.GetValueOnRenderThread() + GetGlobalMipBias() + 0.5f);
+			Parameters.LevelBias = FMath::FloorToInt(CVarVTPlaybackMipBias.GetValueOnRenderThread() + UTexture2D::GetGlobalMipMapLODBias() + 0.5f);
 			Parameters.RequestBuffer = PageRequestPlaybackBuffer.GetData();
 			Parameters.NumRequests = PageRequestPlaybackBuffer.Num();
 			Parameters.UniquePageList = Allocator.Create<FUniquePageList>();
@@ -3013,17 +3014,21 @@ void FVirtualTextureSystem::ReleasePendingResources()
 	ReleasePendingSpaces();
 }
 
-float FVirtualTextureSystem::GetGlobalMipBias() const
+FVector4f FVirtualTextureSystem::GetGlobalMipBias() const
 {
-	float MaxResidencyMipMapBias = 0.f;
+	FVector4f MaxResidencyMipMapBias(EForceInit::ForceInitToZero);
 	for (int32 SpaceIndex = 0; SpaceIndex < PhysicalSpaces.Num(); ++SpaceIndex)
 	{
-		FVirtualTexturePhysicalSpace const* PhysicalSpace = PhysicalSpaces[SpaceIndex];
-		const float ResidencyMipMapBias = PhysicalSpace != nullptr ? PhysicalSpace->GetResidencyMipMapBias() : 0.f;
-		MaxResidencyMipMapBias = FMath::Max(MaxResidencyMipMapBias, ResidencyMipMapBias);
+		if (FVirtualTexturePhysicalSpace const* PhysicalSpace = PhysicalSpaces[SpaceIndex])
+		{
+			const float ResidencyMipMapBias = PhysicalSpace->GetResidencyMipMapBias();
+			const int32 GroupIndex = PhysicalSpace->GetDescriptionExt().ResidencyMipMapBiasGroup;
+			MaxResidencyMipMapBias[GroupIndex] = FMath::Max(MaxResidencyMipMapBias[GroupIndex], ResidencyMipMapBias);
+		}
 	}
 
-	return UTexture2D::GetGlobalMipMapLODBias() + MaxResidencyMipMapBias;
+	const float GlobalBias = UTexture2D::GetGlobalMipMapLODBias();
+	return MaxResidencyMipMapBias + FVector4f(GlobalBias, GlobalBias, GlobalBias, GlobalBias);
 }
 
 bool FVirtualTextureSystem::IsPendingRootPageMap(IAllocatedVirtualTexture* AllocatedVT) const
@@ -3048,10 +3053,11 @@ void FVirtualTextureSystem::GetOnScreenMessages(FCoreDelegates::FSeverityMessage
 		{
 			FString const& FormatString = PhysicalSpace->GetFormatString();
 			const float MipBias = PhysicalSpace->GetResidencyMipMapBias();
+			const int32 GroupIndex = PhysicalSpace->GetDescriptionExt().ResidencyMipMapBiasGroup;
 
 			OutMessages.Add(
 				FCoreDelegates::EOnScreenMessageSeverity::Warning,
-				FText::Format(LOCTEXT("VTOversubscribed", "VT Pool [{0}] is oversubscribed. Setting MipBias {1}"), FText::FromString(FormatString), FText::AsNumber(MipBias)));
+				FText::Format(LOCTEXT("VTOversubscribed", "VT Pool [{0}] is oversubscribed. Setting MipBias {1} on Group {2}"), FText::FromString(FormatString), FText::AsNumber(MipBias), FText::AsNumber(GroupIndex)));
 		}
 	}
 }

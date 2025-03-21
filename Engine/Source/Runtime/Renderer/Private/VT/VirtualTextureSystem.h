@@ -164,7 +164,7 @@ public:
 	void FlushCache();
 	void FlushCache(FVirtualTextureProducerHandle const& ProducerHandle, int32 SpaceID, FIntRect const& TextureRegion, uint32 MaxLevelToEvict, uint32 MaxAgeToKeepMapped, EVTInvalidatePriority InvalidatePriority);
 
-	float GetGlobalMipBias() const;
+	FVector4f GetGlobalMipBias() const;
 
 	bool IsPendingRootPageMap(IAllocatedVirtualTexture* AllocatedVT) const;
 

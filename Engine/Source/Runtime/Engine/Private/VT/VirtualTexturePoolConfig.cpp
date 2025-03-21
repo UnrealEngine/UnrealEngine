@@ -97,6 +97,7 @@ void UVirtualTexturePoolConfig::FindPoolConfig(TEnumAsByte<EPixelFormat> const* 
 	FVirtualTextureSpacePoolConfig DefaultConfig;
 	DefaultConfig.SizeInMegabyte = DefaultSizeInMegabyte;
 	DefaultConfig.bEnableResidencyMipMapBias = true;
+	DefaultConfig.ResidencyMipMapBiasGroup = 0;
 	DefaultConfig.bAllowSizeScale = true;
 
 	bool bFoundDefaultConfig = false;

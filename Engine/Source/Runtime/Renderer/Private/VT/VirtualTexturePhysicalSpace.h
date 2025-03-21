@@ -69,11 +69,13 @@ struct FVTPhysicalSpaceDescriptionExt
 	int32 TileWidthHeight = 0;
 	int32 PoolCount = 1;
 	bool bEnableResidencyMipMapBias = false;
+	int32 ResidencyMipMapBiasGroup = 0;
 };
 
 inline bool operator==(const FVTPhysicalSpaceDescriptionExt& Lhs, const FVTPhysicalSpaceDescriptionExt& Rhs)
 {
-	return Lhs.TileWidthHeight == Rhs.TileWidthHeight && Lhs.PoolCount == Rhs.PoolCount && Lhs.bEnableResidencyMipMapBias == Rhs.bEnableResidencyMipMapBias;
+	return Lhs.TileWidthHeight == Rhs.TileWidthHeight && Lhs.PoolCount == Rhs.PoolCount && 
+		Lhs.bEnableResidencyMipMapBias == Rhs.bEnableResidencyMipMapBias && Lhs.ResidencyMipMapBiasGroup == Rhs.ResidencyMipMapBiasGroup;
 }
 
 /** Virtual texture physical space that contains the physical texture and the page pool that tracks residency. */
