@@ -55,8 +55,6 @@ namespace UnrealBuildTool.Rules
 
 			PrivateDefinitions.Add("RL_AUTODETECT_SSE=1");
 			PrivateDefinitions.Add("RL_AUTODETECT_HALF_FLOATS=1");
-
-			bDisableAutoRTFMInstrumentation = true;
 		}
 	}
 }
