@@ -139,4 +139,29 @@ void LexFromString(EPrivilegeResults& OutType, const FString& InStr)
 	}
 }
 
+FString LexToString(EShowPrivilegeResolutionUI Type)
+{
+	if (EnumHasAllFlags(Type, EShowPrivilegeResolutionUI::Default))		return TEXT("Default");
+	if (EnumHasAllFlags(Type, EShowPrivilegeResolutionUI::Show))			return TEXT("Show");
+	if (EnumHasAllFlags(Type, EShowPrivilegeResolutionUI::NotShow))		return TEXT("NotShow");
+	return TEXT("Invalid value");
+}
+
+void LexFromString(EShowPrivilegeResolutionUI& OutType, const FString& InStr)
+{
+	if (FCString::Stricmp(*InStr, TEXT("Show")) == 0)
+	{
+		OutType = EShowPrivilegeResolutionUI::Show;
+		return;
+	}
+	if (FCString::Stricmp(*InStr, TEXT("NotShow")) == 0)
+	{
+		OutType = EShowPrivilegeResolutionUI::NotShow;
+		return;
+	}	
+	//fallback to default
+	OutType = EShowPrivilegeResolutionUI::Default;
+	return;
+}
+
 /* UE::Online */}
