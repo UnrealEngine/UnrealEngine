@@ -134,4 +134,11 @@ namespace uba
 
 	template<typename T> struct VariableMem { template<typename... Args> void Create(Args&&... args) { new (data) T(args...); }; u64 data[AlignUp(sizeof(T), sizeof(u64)) / sizeof(u64)]; };
 	#define VARIABLE_MEM(type, name) VariableMem<type> name##Mem; type& name = (type&)name##Mem.data;
+
+	#define RPC_MESSAGE(messageName, timerName) \
+		DEBUG_LOG(L"RPC_MESSAGE %hs", #messageName); \
+		TimerScope ts(g_stats.timerName); \
+		SCOPED_WRITE_LOCK(g_communicationLock, pcs); \
+		BinaryWriter writer; \
+		writer.WriteByte(MessageType_##messageName);
 }

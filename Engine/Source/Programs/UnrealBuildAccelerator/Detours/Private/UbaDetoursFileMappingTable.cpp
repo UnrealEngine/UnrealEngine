@@ -73,10 +73,7 @@ namespace uba
 
 	void Rpc_CreateFileW(const StringView& fileName, const StringKey& fileNameKey, u8 access, tchar* outNewName, u64 newNameCapacity, u64& outSize, u32& outCloseId, bool lock)
 	{
-		TimerScope ts(g_stats.createFile);
-		SCOPED_WRITE_LOCK(g_communicationLock, pcs);
-		BinaryWriter writer;
-		writer.WriteByte(MessageType_CreateFile);
+		RPC_MESSAGE(CreateFile, createFile)
 		writer.WriteString(fileName);
 		writer.WriteStringKey(fileNameKey);
 		writer.WriteByte(access);
@@ -99,9 +96,7 @@ namespace uba
 
 	void Rpc_CheckRemapping(const StringView& fileName, const StringKey& fileNameKey)
 	{
-		SCOPED_WRITE_LOCK(g_communicationLock, pcs);
-		BinaryWriter writer;
-		writer.WriteByte(MessageType_CheckRemapping);
+		RPC_MESSAGE(CheckRemapping, createFile)
 		writer.WriteString(fileName);
 		writer.WriteStringKey(fileNameKey);
 		writer.Flush();
@@ -116,10 +111,7 @@ namespace uba
 		u32 directoryTableSize;
 		u32 tableOffset;
 		{
-			TimerScope ts(g_stats.listDirectory);
-			SCOPED_WRITE_LOCK(g_communicationLock, pcs);
-			BinaryWriter writer;
-			writer.WriteByte(MessageType_ListDirectory);
+			RPC_MESSAGE(ListDirectory, listDirectory)
 			writer.WriteString(dirName, dirNameLen);
 			writer.WriteStringKey(dirKey);
 			writer.Flush();
@@ -141,10 +133,7 @@ namespace uba
 	{
 		u32 directoryTableSize;
 		{
-			TimerScope ts(g_stats.closeFile);
-			SCOPED_WRITE_LOCK(g_communicationLock, pcs);
-			BinaryWriter writer;
-			writer.WriteByte(MessageType_CloseFile);
+			RPC_MESSAGE(CloseFile, closeFile)
 			writer.WriteString(handleName);
 			writer.WriteU32(closeId);
 			//writer.WriteU32(attributes); // TODO THIS
@@ -211,10 +200,7 @@ namespace uba
 		u32 directoryTableSize;
 		u32 fileMappingTableSize;
 		{
-			TimerScope ts(g_stats.updateTables);
-			SCOPED_WRITE_LOCK(g_communicationLock, pcs);
-			BinaryWriter writer;
-			writer.WriteByte(MessageType_UpdateTables);
+			RPC_MESSAGE(UpdateTables, updateTables)
 			writer.Flush();
 			BinaryReader reader;
 			directoryTableSize = reader.ReadU32();
@@ -253,10 +239,7 @@ namespace uba
 
 	void Rpc_GetWrittenFiles()
 	{
-		TimerScope ts(g_stats.updateTables);
-		SCOPED_WRITE_LOCK(g_communicationLock, pcs);
-		BinaryWriter writer;
-		writer.WriteByte(MessageType_GetWrittenFiles);
+		RPC_MESSAGE(GetWrittenFiles, updateTables)
 		writer.Flush();
 		BinaryReader reader;
 
@@ -336,10 +319,7 @@ namespace uba
 		#endif
 
 		{
-			TimerScope ts(g_stats.getFullFileName);
-			SCOPED_WRITE_LOCK(g_communicationLock, pcs);
-			BinaryWriter writer;
-			writer.WriteByte(MessageType_GetFullFileName);
+			RPC_MESSAGE(GetFullFileName, getFullFileName)
 			writer.WriteString(path);
 			writer.WriteStringKey(fileNameKey);
 			u16& bytes = *(u16*)writer.AllocWrite(2);

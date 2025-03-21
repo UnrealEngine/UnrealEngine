@@ -1287,10 +1287,7 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 				memoryType = L"SHAREDMEMORY";
 				#endif
 				{
-					TimerScope ts(g_stats.openTempFile);
-					SCOPED_WRITE_LOCK(g_communicationLock, pcs);
-					BinaryWriter writer;
-					writer.WriteByte(MessageType_OpenTempFile);
+					RPC_MESSAGE(OpenTempFile, openTempFile)
 					writer.WriteStringKey(fileNameKey);
 					writer.WriteString(fileNameLower);
 					writer.Flush();
@@ -1619,10 +1616,7 @@ NTSTATUS NTAPI Detoured_NtClose(HANDLE handle)
 			StringBuffer<> fixedName;
 			FixPath(fixedName, path);
 
-			TimerScope ts(g_stats.createTempFile);
-			SCOPED_WRITE_LOCK(g_communicationLock, pcs);
-			BinaryWriter writer;
-			writer.WriteByte(MessageType_CreateTempFile);
+			RPC_MESSAGE(CreateTempFile, createTempFile)
 			writer.WriteStringKey(ToStringKeyLower(fixedName));
 			writer.WriteString(fixedName);
 			writer.WriteU64(mappingHandle.ToU64());

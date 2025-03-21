@@ -130,9 +130,7 @@ void SendInput()
 	u32 pos = 0;
 	while (left)
 	{
-		SCOPED_WRITE_LOCK(g_communicationLock, pcs);
-		BinaryWriter writer;
-		writer.WriteByte(MessageType_InputDependencies);
+		RPC_MESSAGE(InputDependencies, log)
 		writer.Write7BitEncoded(reserveSize);
 		reserveSize = 0;
 		u32 toWrite = Min(left, u32(writer.GetCapacityLeft() - sizeof(u32)));
@@ -565,10 +563,7 @@ LongPathMap& g_longPathNameCache = *new LongPathMap(g_memoryBlock);
 
 void Rpc_AllocFailed(const wchar_t* allocType, u32 error)
 {
-	TimerScope ts(g_stats.virtualAllocFailed);
-	SCOPED_WRITE_LOCK(g_communicationLock, pcs);
-	BinaryWriter writer;
-	writer.WriteByte(MessageType_VirtualAllocFailed);
+	RPC_MESSAGE(VirtualAllocFailed, virtualAllocFailed)
 	writer.WriteString(allocType);
 	writer.WriteU32(error);
 	writer.Flush();
@@ -639,9 +634,7 @@ void SendExitMessage(DWORD exitCode, u64 startTime)
 
 	g_stats.detoursMemory = g_memoryBlock.writtenSize; // + g_directoryTable.m_memorySize + g_mappedFileTable.m_memPosition;
 
-	SCOPED_WRITE_LOCK(g_communicationLock, pcs);
-	BinaryWriter writer;
-	writer.WriteByte(MessageType_Exit);
+	RPC_MESSAGE(Exit, log)
 	writer.WriteU32(exitCode);
 	writer.WriteString(g_logName);
 
@@ -986,10 +979,7 @@ void Init(const DetoursPayload& payload, u64 startTime)
 	u32 mappedFileTableCount;
 
 	{
-		TimerScope ts(g_stats.init);
-		SCOPED_WRITE_LOCK(g_communicationLock, pcs);
-		BinaryWriter writer;
-		writer.WriteByte(MessageType_Init);
+		RPC_MESSAGE(Init, init)
 		writer.Flush();
 		BinaryReader reader;
 
@@ -1165,10 +1155,7 @@ extern "C"
 
 	UBA_DETOURED_API u32 UbaSendCustomMessage(const void* send, u32 sendSize, void* recv, u32 recvCapacity)
 	{
-		//TimerScope ts(g_stats.init);
-		SCOPED_WRITE_LOCK(g_communicationLock, pcs);
-		BinaryWriter writer;
-		writer.WriteByte(MessageType_Custom);
+		RPC_MESSAGE(Custom, log)
 		writer.WriteU32(sendSize);
 		writer.WriteBytes(send, sendSize);
 		writer.Flush();
@@ -1181,9 +1168,7 @@ extern "C"
 
 	UBA_DETOURED_API bool UbaFlushWrittenFiles()
 	{
-		SCOPED_WRITE_LOCK(g_communicationLock, pcs);
-		BinaryWriter writer;
-		writer.WriteByte(MessageType_FlushWrittenFiles);
+		RPC_MESSAGE(FlushWrittenFiles, log)
 		writer.Flush();
 		BinaryReader reader;
 		return reader.ReadBool();
@@ -1192,9 +1177,7 @@ extern "C"
 	UBA_DETOURED_API bool UbaUpdateEnvironment(const wchar_t* reason, bool resetStats)
 	{
 		{
-			SCOPED_WRITE_LOCK(g_communicationLock, pcs);
-			BinaryWriter writer;
-			writer.WriteByte(MessageType_UpdateEnvironment);
+			RPC_MESSAGE(UpdateEnvironment, log)
 			writer.WriteString(reason ? reason : L"");
 			writer.WriteBool(resetStats);
 			writer.Flush();
@@ -1220,9 +1203,7 @@ extern "C"
 		*outArguments = 0;
 		bool newProcess;
 		{
-			SCOPED_WRITE_LOCK(g_communicationLock, pcs);
-			BinaryWriter writer;
-			writer.WriteByte(MessageType_GetNextProcess);
+			RPC_MESSAGE(GetNextProcess, log)
 			writer.WriteU32(prevExitCode);
 			g_stats.Write(writer);
 			g_kernelStats.Write(writer);

@@ -29,10 +29,7 @@ DWORD Local_GetLongPathNameW(LPCWSTR lpszShortPath, LPWSTR lpszLongPath, DWORD c
 		u32 errorCode = 0;
 		StringBuffer<> longName;
 		{
-			TimerScope ts(g_stats.longPathName);
-			SCOPED_WRITE_LOCK(g_communicationLock, pcs);
-			BinaryWriter writer;
-			writer.WriteByte(MessageType_GetLongPathName);
+			RPC_MESSAGE(GetLongPathName, longPathName)
 			writer.WriteString(lpszShortPath);
 			writer.Flush();
 			BinaryReader reader;
@@ -238,10 +235,7 @@ BOOL Detoured_CreateDirectoryW(LPCWSTR lpPathName, LPSECURITY_ATTRIBUTES lpSecur
 	StringKey pathNameKey = ToStringKeyLower(pathName);
 
 	{
-		TimerScope ts(g_stats.createFile);
-		SCOPED_WRITE_LOCK(g_communicationLock, pcs);
-		BinaryWriter writer;
-		writer.WriteByte(MessageType_CreateDirectory);
+		RPC_MESSAGE(CreateDirectory, createFile)
 		writer.WriteStringKey(pathNameKey);
 		writer.WriteString(pathName);
 		writer.Flush();
@@ -279,10 +273,7 @@ BOOL Detoured_RemoveDirectoryW(LPCWSTR lpPathName)
 	StringKey pathNameKey = ToStringKeyLower(pathName);
 
 	{
-		TimerScope ts(g_stats.deleteFile);
-		SCOPED_WRITE_LOCK(g_communicationLock, pcs);
-		BinaryWriter writer;
-		writer.WriteByte(MessageType_RemoveDirectory);
+		RPC_MESSAGE(RemoveDirectory, deleteFile)
 		writer.WriteStringKey(pathNameKey);
 		writer.WriteString(pathName);
 		writer.Flush();
@@ -1417,10 +1408,7 @@ BOOL Detoured_CopyFileExW(LPCWSTR lpExistingFileName, LPCWSTR lpNewFileName, LPP
 	u32 lastError;
 	u32 directoryTableSize;
 	{
-		TimerScope ts(g_stats.copyFile);
-		SCOPED_WRITE_LOCK(g_communicationLock, pcs);
-		BinaryWriter writer;
-		writer.WriteByte(MessageType_CopyFile);
+		RPC_MESSAGE(CopyFile, copyFile)
 		writer.WriteStringKey(fromKey);
 		writer.WriteString(fromName);
 		writer.WriteStringKey(toKey);
@@ -1489,10 +1477,7 @@ BOOL Detoured_CreateHardLinkW(LPCWSTR lpFileName, LPCWSTR lpExistingFileName, LP
 	StringBuffer<> newToName;
 	u32 closeId;
 	{
-		TimerScope ts(g_stats.copyFile);
-		SCOPED_WRITE_LOCK(g_communicationLock, pcs);
-		BinaryWriter writer;
-		writer.WriteByte(MessageType_CopyFile);
+		RPC_MESSAGE(CopyFile, copyFile)
 		writer.WriteStringKey(fromKey);
 		writer.WriteString(fromName);
 		writer.WriteStringKey(toKey);
@@ -1557,10 +1542,7 @@ BOOL Detoured_DeleteFileW(LPCWSTR lpFileName)
 	u32 errorCode;
 	{
 		u32 closeId = 0;
-		TimerScope ts(g_stats.deleteFile);
-		SCOPED_WRITE_LOCK(g_communicationLock, pcs);
-		BinaryWriter writer;
-		writer.WriteByte(MessageType_DeleteFile);
+		RPC_MESSAGE(DeleteFile, deleteFile)
 		writer.WriteString(fixedName);
 		writer.WriteStringKey(fileNameKey);
 		writer.WriteU32(closeId);
@@ -1663,10 +1645,7 @@ bool Shared_MoveFile(LPCWSTR lpExistingFileName, LPCWSTR lpNewFileName, DWORD dw
 	u32 errorCode;
 	bool result;
 	{
-		TimerScope ts(g_stats.moveFile);
-		SCOPED_WRITE_LOCK(g_communicationLock, pcs);
-		BinaryWriter writer;
-		writer.WriteByte(MessageType_MoveFile);
+		RPC_MESSAGE(MoveFile, moveFile)
 		writer.WriteStringKey(sourceKey);
 		writer.WriteString(source);
 		writer.WriteStringKey(destKey);
@@ -2996,9 +2975,7 @@ BOOL Detoured_SetConsoleMode(HANDLE hConsoleHandle, DWORD mode)
 		g_echoOn = (mode & ~503) != 0; // TODO: This might be wrong. Trying to figure out how echo off in batch files work in terms of win32 calls
 		DEBUG_LOG(L"Echo %s", (g_echoOn ? L"on" : L"off"));
 
-		SCOPED_WRITE_LOCK(g_communicationLock, pcs);
-		BinaryWriter writer;
-		writer.WriteByte(MessageType_EchoOn);
+		RPC_MESSAGE(EchoOn, log)
 		writer.WriteBool(g_echoOn);
 		writer.Flush();
 		if (g_isDetachedProcess)
@@ -3129,10 +3106,7 @@ BOOL Detoured_CreateProcessW(LPCWSTR lpApplicationName, LPWSTR lpCommandLine, LP
 	u32 processId = 0;
 	char dll[1024];
 	{
-		TimerScope ts(g_stats.createProcess);
-		SCOPED_WRITE_LOCK(g_communicationLock, pcs);
-		BinaryWriter writer;
-		writer.WriteByte(MessageType_CreateProcess);
+		RPC_MESSAGE(CreateProcess, createProcess)
 		writer.WriteString(application);
 		writer.WriteLongString(commandLineWithoutApplication);
 		writer.WriteString(workingDir);
@@ -3248,11 +3222,8 @@ BOOL Detoured_CreateProcessW(LPCWSTR lpApplicationName, LPWSTR lpCommandLine, LP
 
 	if (isChild)
 	{
-		TimerScope ts(g_stats.createProcess);
+		RPC_MESSAGE(StartProcess, createProcess)
 		--g_stats.createProcess.count; // Don't want double count for one process
-		SCOPED_WRITE_LOCK(g_communicationLock, pcs);
-		BinaryWriter writer;
-		writer.WriteByte(MessageType_StartProcess);
 		writer.WriteU32(processId);
 		writer.WriteBool(res);
 		writer.WriteU32(lastError);
@@ -3343,9 +3314,19 @@ BOOL Detoured_TerminateProcess(HANDLE hProcess, UINT uExitCode)
 		SendExitMessage((DWORD)uExitCode, GetTime());
 		PostDeinit();
 	}
+	else
+	{
+		if (isDetouredHandle(hProcess))
+			hProcess = asDetouredHandle(hProcess).trueHandle;
 
-	if (isDetouredHandle(hProcess))
-		hProcess = asDetouredHandle(hProcess).trueHandle;
+		if (GetProcessId(hProcess) == GetCurrentProcessId())
+		{
+			CloseCaches();
+			SendExitMessage((DWORD)uExitCode, GetTime());
+			PostDeinit();
+		}
+	}
+
 	return True_TerminateProcess(hProcess, uExitCode);
 }
 

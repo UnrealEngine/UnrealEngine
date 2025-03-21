@@ -10,10 +10,7 @@ HRESULT Detoured_SHGetKnownFolderPath(REFKNOWNFOLDERID rfid, DWORD dwFlags, HAND
 	if (g_runningRemote)
 	{
 		UBA_ASSERT(hToken == NULL);
-		TimerScope ts(g_stats.getFullFileName);
-		SCOPED_WRITE_LOCK(g_communicationLock, pcs);
-		BinaryWriter writer;
-		writer.WriteByte(MessageType_SHGetKnownFolderPath);
+		RPC_MESSAGE(SHGetKnownFolderPath, getFullFileName)
 		writer.WriteBytes(&rfid, sizeof(KNOWNFOLDERID));
 		writer.WriteU32(dwFlags);
 		writer.Flush();
