@@ -6,6 +6,7 @@
 #include "Misc/DateTime.h"
 #include "Online/OnlineAsyncOpHandle.h"
 #include "Online/OnlineServicesLog.h"
+#include "Online/OnlineUtils.h"
 #include "Online/OnlineResult.h"
 #include "Templates/Function.h"
 
