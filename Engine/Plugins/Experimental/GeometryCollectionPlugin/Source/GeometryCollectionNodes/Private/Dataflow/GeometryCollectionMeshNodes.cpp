@@ -53,6 +53,7 @@ namespace UE::Dataflow
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMeshAppendDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowMeshAppendDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMakeDataflowMeshDataflowNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDuplicateMeshUVChannelNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FSplitDataflowMeshDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMeshCopyToPointsDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FGetMeshDataDataflowNode);
@@ -504,6 +505,51 @@ void FSplitDataflowMeshDataflowNode::Evaluate(UE::Dataflow::FContext& Context, c
 		}
 		SetValue(Context, Materials, &MaterialArray);
 	}
+}
+
+FDuplicateMeshUVChannelNode::FDuplicateMeshUVChannelNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterInputConnection(&Mesh);
+	RegisterOutputConnection(&Mesh, &Mesh);
+	RegisterOutputConnection(&NewUVChannel);
+}
+
+void FDuplicateMeshUVChannelNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	int32 NewUVLayerIndex = -1;
+
+	if (Out->IsA(&Mesh) || Out->IsA(&NewUVChannel))
+	{
+		if (TObjectPtr<UDataflowMesh> InMesh = GetValue(Context, &Mesh))
+		{
+			if (const FDynamicMesh3* const InDynamicMesh = InMesh->GetDynamicMesh())
+			{
+				if (InDynamicMesh->HasAttributes() && SourceUVChannel >= 0 && SourceUVChannel < InDynamicMesh->Attributes()->NumUVLayers())
+				{
+					UE::Geometry::FDynamicMesh3 OutDynamicMesh;
+					OutDynamicMesh.Copy(*InDynamicMesh);
+					OutDynamicMesh.EnableAttributes();
+
+					NewUVLayerIndex = OutDynamicMesh.Attributes()->NumUVLayers();
+					OutDynamicMesh.Attributes()->SetNumUVLayers(NewUVLayerIndex + 1);
+
+					const UE::Geometry::FDynamicMeshUVOverlay* const SourceUVLayer = OutDynamicMesh.Attributes()->GetUVLayer(SourceUVChannel);
+					OutDynamicMesh.Attributes()->GetUVLayer(NewUVLayerIndex)->Copy(*SourceUVLayer);
+
+					TObjectPtr<UDataflowMesh> OutMesh = NewObject<UDataflowMesh>();
+					OutMesh->SetDynamicMesh(MoveTemp(OutDynamicMesh));
+					OutMesh->SetMaterials(InMesh->GetMaterials());
+					SetValue(Context, OutMesh, &Mesh);
+					SetValue(Context, NewUVLayerIndex, &NewUVChannel);
+					return;
+				}
+			}
+		}
+	}
+
+	SafeForwardInput(Context, &Mesh, &Mesh);
+	SetValue(Context, NewUVLayerIndex, &NewUVChannel);
 }
 
 

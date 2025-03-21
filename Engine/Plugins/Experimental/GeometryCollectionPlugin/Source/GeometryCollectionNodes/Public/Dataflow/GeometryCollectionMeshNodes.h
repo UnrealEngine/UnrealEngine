@@ -562,6 +562,39 @@ private:
 
 
 /**
+ * Create a new UV layer/channel in a UDataflowMesh
+ */
+USTRUCT(meta = (DataflowGeometryCollection))
+struct FDuplicateMeshUVChannelNode : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FDuplicateMeshUVChannelNode, "DuplicateMeshUVChannelNode", "Mesh|Utilities", "Mesh UV DataflowMesh")
+	DATAFLOW_NODE_RENDER_TYPE("SurfaceRender", FName("UDataflowMesh"), "Mesh", "UVChannel")
+
+public:
+
+	FDuplicateMeshUVChannelNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+
+private:
+
+	/** DataflowMesh input/output */
+	UPROPERTY(meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "Mesh", DataflowIntrinsic))
+	TObjectPtr<UDataflowMesh> Mesh;
+
+	/** Index of the source UV channel */
+	UPROPERTY(EditAnywhere, Category = Options)
+	int32 SourceUVChannel = -1;
+
+	/** Index of the added UV channel */
+	UPROPERTY(meta = (DataflowOutput))
+	int32 NewUVChannel = -1;
+
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+};
+
+
+
+/**
  *
  * Split a UDataflow mesh into a UDynamicMesh and a material array
  *
