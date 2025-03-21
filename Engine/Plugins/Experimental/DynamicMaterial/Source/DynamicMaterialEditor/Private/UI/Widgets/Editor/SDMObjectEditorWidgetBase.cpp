@@ -482,7 +482,7 @@ FPropertyRowExtensionButton SDMObjectEditorWidgetBase::CreateNeedsApplyButton() 
 {
 	FPropertyRowExtensionButton NeedsApplyButton;
 	NeedsApplyButton.Label = LOCTEXT("NeedsApply", "Needs Apply");
-	NeedsApplyButton.Icon = FSlateIcon(FAppStyle::Get().GetStyleSetName(), TEXT("Icons.Warning.Solid"));
+	NeedsApplyButton.Icon = FSlateIcon(FAppStyle::Get().GetStyleSetName(), TEXT("MaterialEditor.Apply"));
 	NeedsApplyButton.ToolTip = LOCTEXT("NeedsApplyTooltip", "This property only exists in the preview material. Apply changes to add this to the source material.");
 
 	return NeedsApplyButton;

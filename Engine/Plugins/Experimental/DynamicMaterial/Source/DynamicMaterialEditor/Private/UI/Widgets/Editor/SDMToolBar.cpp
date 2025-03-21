@@ -19,6 +19,7 @@
 #include "Model/DynamicMaterialModelEditorOnlyData.h"
 #include "ScopedTransaction.h"
 #include "Selection.h"
+#include "Styling/SlateIconFinder.h"
 #include "Styling/StyleColors.h"
 #include "UI/Menus/DMToolBarMenus.h"
 #include "UI/Widgets/SDMMaterialDesigner.h"
@@ -76,6 +77,18 @@ TSharedRef<SWidget> SDMToolBar::CreateToolBarEntries()
 {
 	using namespace UE::DynamicMaterialEditor::Private;
 
+	const FSlateBrush* ActorBrush = nullptr;
+
+	if (AActor* Actor = MaterialActorWeak.Get())
+	{
+		ActorBrush = FSlateIconFinder::FindIconBrushForClass(Actor->GetClass());
+	}
+
+	if (!ActorBrush)
+	{
+		ActorBrush = FSlateIconFinder::FindIconBrushForClass(AActor::StaticClass());
+	}
+
 	return SNew(SHorizontalBox)
 		
 		+ SHorizontalBox::Slot()
@@ -88,116 +101,6 @@ TSharedRef<SWidget> SDMToolBar::CreateToolBarEntries()
 			.UseAllottedSize(true)
 			.HAlign(HAlign_Left)
 			.InnerSlotPadding(FVector2D(5.0f))
-
-			+ SWrapBox::Slot()
-			.HAlign(HAlign_Left)
-			.VAlign(VAlign_Center)
-			.Padding(5.0f, 0.0f, 0.0f, 0.0f)
-			[
-				SNew(SHorizontalBox)
-				+ SHorizontalBox::Slot()
-				.AutoWidth()
-				.Padding(0.f)
-				.VAlign(EVerticalAlignment::VAlign_Center)
-				[
-					SAssignNew(SaveButtonWidget, SButton)
-					.Visibility(EVisibility::Collapsed)
-					.ContentPadding(LargeIconToolBarButtonContentPadding)
-					.ButtonStyle(FDynamicMaterialEditorStyle::Get(), "HoverHintOnly")
-					.ToolTipText(LOCTEXT("MaterialDesignerSaveTooltip", "Save the Material Designer Asset\n\nCaution: If this asset lives inside an actor, the actor/level will be saved."))
-					.OnClicked(this, &SDMToolBar::OnSaveClicked)
-					[
-						SNew(SImage)
-						.Image(this, &SDMToolBar::GetSaveIcon)
-						.DesiredSizeOverride(LargeIconToolBarButtonSize)
-					] 
-				]
-				+ SHorizontalBox::Slot()
-				.AutoWidth()
-				.Padding(0.f)
-				.VAlign(EVerticalAlignment::VAlign_Center)
-				[
-					SNew(SButton)
-					.ContentPadding(LargeIconToolBarButtonContentPadding)
-					.ButtonStyle(FDynamicMaterialEditorStyle::Get(), "HoverHintOnly")
-					.ToolTipText(LOCTEXT("ExportMaterial", "Save As"))
-					.OnClicked(this, &SDMToolBar::OnExportMaterialInstanceButtonClicked)
-					[
-						SNew(SImage)
-						.Image(FAppStyle::GetBrush("AssetEditor.SaveAssetAs"))
-						.DesiredSizeOverride(LargeIconToolBarButtonSize)
-					]
-				]
-				+ SHorizontalBox::Slot()
-				.AutoWidth()
-				.Padding(0.f)
-				.VAlign(EVerticalAlignment::VAlign_Center)
-				[
-					SAssignNew(ApplyButtonWidget, SButton)
-					.ContentPadding(LargeIconToolBarButtonContentPadding)
-					.Visibility(IsDynamicMaterialModel() ? EVisibility::Collapsed : EVisibility::Visible)
-					.IsEnabled(this, &SDMToolBar::IsApplyEnabled)
-					.ButtonStyle(FDynamicMaterialEditorStyle::Get(), "HoverHintOnly")
-					.ToolTipText(LOCTEXT("MaterialDesignerApplyTooltip", "Apply To Source\n\nApply the preview Material Designer Material back to the original asset."))
-					.OnClicked(this, &SDMToolBar::OnApplyClicked)
-					[
-						SNew(SImage)
-						.Image(FAppStyle::GetBrush("MaterialEditor.Apply"))
-						.DesiredSizeOverride(LargeIconToolBarButtonSize)
-					]
-				]	
-				+ SHorizontalBox::Slot()
-				.AutoWidth()
-				.VAlign(VAlign_Center)
-				.Padding(0.f)
-				[
-					SAssignNew(OpenParentButton, SButton)
-					.Visibility(EVisibility::Collapsed)
-					.ContentPadding(LargeIconToolBarButtonContentPadding)
-					.ButtonStyle(FDynamicMaterialEditorStyle::Get(), "HoverHintOnly")
-					.ToolTipText(LOCTEXT("MaterialDesignerOpenParentTooltip", "Open the parent of this Material Designer Instance."))
-					.OnClicked(this, &SDMToolBar::OnOpenParentClicked)
-					[
-						SNew(SImage)
-						.Image(FAppStyle::GetBrush(TEXT("Icons.Blueprints")))
-						.DesiredSizeOverride(LargeIconToolBarButtonSize)
-					]
-				]
-				+ SHorizontalBox::Slot()
-				.AutoWidth()
-				.VAlign(VAlign_Center)
-				.Padding(0.f)
-				[
-					SAssignNew(ConvertToEditableButton, SButton)
-					.Visibility(EVisibility::Collapsed)
-					.ContentPadding(LargeIconToolBarButtonContentPadding)
-					.ButtonStyle(FDynamicMaterialEditorStyle::Get(), "HoverHintOnly")
-					.ToolTipText(LOCTEXT("MaterialDesignerConvertToEditableTooltip", "Convert this Material Designer Instance to a fully editable Material (and create a new shader)."))
-					.OnClicked(this, &SDMToolBar::OnConvertToEditableClicked)
-					[
-						SNew(SImage)
-						.Image(FAppStyle::GetBrush(TEXT("Icons.Edit")))
-						.DesiredSizeOverride(LargeIconToolBarButtonSize)
-					]
-				]
-				+ SHorizontalBox::Slot()
-				.AutoWidth()
-				.VAlign(VAlign_Center)
-				.Padding(0.f)
-				[
-					SAssignNew(ConvertToInstanceButton, SButton)
-					.Visibility(EVisibility::Collapsed)
-					.ContentPadding(LargeIconToolBarButtonContentPadding)
-					.ButtonStyle(FDynamicMaterialEditorStyle::Get(), "HoverHintOnly")
-					.ToolTipText(LOCTEXT("MaterialDesignerConvertToInstanceTooltip", "Convert this Material Designer Material to an Instance, creating a local Instance inside the Actor."))
-					.OnClicked(this, &SDMToolBar::OnConvertToInstanceClicked)
-					[
-						SNew(SImage)
-						.Image(FAppStyle::GetBrush(TEXT("Icons.Toolbar.Export")))
-						.DesiredSizeOverride(LargeIconToolBarButtonSize)
-					]
-				]
-			]
 
 			+ SWrapBox::Slot()
 			.HAlign(HAlign_Left)
@@ -255,7 +158,7 @@ TSharedRef<SWidget> SDMToolBar::CreateToolBarEntries()
 				.VAlign(EVerticalAlignment::VAlign_Center)
 				[
 					SNew(SImage)
-					.Image(FAppStyle::GetBrush("ClassIcon.Actor"))
+					.Image(ActorBrush)
 					.DesiredSizeOverride(LargeIconToolBarButtonSize)
 				]
 				+ SHorizontalBox::Slot()
@@ -293,19 +196,115 @@ TSharedRef<SWidget> SDMToolBar::CreateToolBarEntries()
 					]
 				]
 			]
+
+			+ SWrapBox::Slot()
+			.HAlign(HAlign_Left)
+			.VAlign(VAlign_Center)
+			.Padding(5.0f, 0.0f, 0.0f, 0.0f)
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.Padding(0.f)
+				.VAlign(EVerticalAlignment::VAlign_Center)
+				[
+					SAssignNew(SaveButtonWidget, SButton)
+					.Visibility(EVisibility::Collapsed)
+					.ContentPadding(LargeIconToolBarButtonContentPadding)
+					.ButtonStyle(FDynamicMaterialEditorStyle::Get(), "HoverHintOnly")
+					.ToolTipText(LOCTEXT("MaterialDesignerSaveTooltip", "Save the Material Designer Asset\n\nCaution: If this asset lives inside an actor, the actor/level will be saved."))
+					.OnClicked(this, &SDMToolBar::OnSaveClicked)
+					[
+						SNew(SImage)
+						.Image(this, &SDMToolBar::GetSaveIcon)
+						.DesiredSizeOverride(LargeIconToolBarButtonSize)
+					] 
+				]
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				.Padding(0.f)
+				[
+					SAssignNew(OpenParentButton, SButton)
+					.Visibility(EVisibility::Collapsed)
+					.ContentPadding(LargeIconToolBarButtonContentPadding)
+					.ButtonStyle(FDynamicMaterialEditorStyle::Get(), "HoverHintOnly")
+					.ToolTipText(LOCTEXT("MaterialDesignerOpenParentTooltip", "Open the parent of this Material Designer Instance."))
+					.OnClicked(this, &SDMToolBar::OnOpenParentClicked)
+					[
+						SNew(SImage)
+						.Image(FAppStyle::GetBrush(TEXT("Icons.Blueprints")))
+						.DesiredSizeOverride(LargeIconToolBarButtonSize)
+					]
+				]
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				.Padding(0.f)
+				[
+					SAssignNew(ConvertToEditableButton, SButton)
+					.Visibility(EVisibility::Collapsed)
+					.ContentPadding(LargeIconToolBarButtonContentPadding)
+					.ButtonStyle(FDynamicMaterialEditorStyle::Get(), "HoverHintOnly")
+					.ToolTipText(LOCTEXT("MaterialDesignerConvertToEditableTooltip", "Convert this Material Designer Instance to a fully editable Material (and create a new shader)."))
+					.OnClicked(this, &SDMToolBar::OnConvertToEditableClicked)
+					[
+						SNew(SImage)
+						.Image(FAppStyle::GetBrush(TEXT("Icons.Edit")))
+						.DesiredSizeOverride(LargeIconToolBarButtonSize)
+					]
+				]
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				.Padding(0.f)
+				[
+					SAssignNew(ConvertToInstanceButton, SButton)
+					.Visibility(EVisibility::Collapsed)
+					.ContentPadding(LargeIconToolBarButtonContentPadding)
+					.ButtonStyle(FDynamicMaterialEditorStyle::Get(), "HoverHintOnly")
+					.ToolTipText(LOCTEXT("MaterialDesignerConvertToInstanceTooltip", "Convert this Material Designer Material to an Instance, creating a local Instance inside the Actor."))
+					.OnClicked(this, &SDMToolBar::OnConvertToInstanceClicked)
+					[
+						SNew(SImage)
+						.Image(FAppStyle::GetBrush(TEXT("Icons.Toolbar.Export")))
+						.DesiredSizeOverride(LargeIconToolBarButtonSize)
+					]
+				]
+			]
 		]
 
-		+ SHorizontalBox::Slot().AutoWidth()
+		+ SHorizontalBox::Slot()
 		.AutoWidth()
 		.HAlign(HAlign_Right)
 		.VAlign(VAlign_Top)
 		.Padding(5.0f, 0.0f, 0.0f, 0.0f)
 		[
-			SAssignNew(AutoCompileButtonWidget, SButton)
+			SNew(SButton)
 			.ContentPadding(LargeIconToolBarButtonContentPadding)
 			.Visibility(IsDynamicMaterialModel() ? EVisibility::Collapsed : EVisibility::Visible)
 			.ButtonStyle(FDynamicMaterialEditorStyle::Get(), "HoverHintOnly")
-			.ToolTipText(LOCTEXT("MaterialDesignerCompileTooltip", "Live Preview\n\nWhen enabled the preview material will be compiled for every structural change.\n\nRe-enabling live preview will cause any uncompiled changes to compile immediately."))
+			.ToolTipText(LOCTEXT("MaterialDesignerAutoApplyTooltip", "Auto Apply to Source\n\nWhen enabled, and when the preview material is recompiled, it will automatically apply the changes to the source asset.\n\nToggling on Auto Apply to Source will cause any compiled changes to apply to the source immediately."))
+			.OnClicked(this, &SDMToolBar::OnAutoApplyClicked)
+			[
+				SNew(SImage)
+				.Image(FAppStyle::GetBrush("MaterialEditor.Apply"))
+				.ColorAndOpacity(this, &SDMToolBar::GetAutoApplyColor)
+				.DesiredSizeOverride(LargeIconToolBarButtonSize)
+			]
+		]
+
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.HAlign(HAlign_Right)
+		.VAlign(VAlign_Top)
+		.Padding(5.0f, 0.0f, 0.0f, 0.0f)
+		[
+			SNew(SButton)
+			.ContentPadding(LargeIconToolBarButtonContentPadding)
+			.Visibility(IsDynamicMaterialModel() ? EVisibility::Collapsed : EVisibility::Visible)
+			.ButtonStyle(FDynamicMaterialEditorStyle::Get(), "HoverHintOnly")
+			.ToolTipText(LOCTEXT("MaterialDesignerAutoCompileTooltip", "Live Preview\n\nWhen enabled the preview material will be compiled for every structural change.\n\nToggling on Live Preview will cause any uncompiled changes to compile immediately."))
 			.OnClicked(this, &SDMToolBar::OnAutoCompileClicked)
 			[
 				SNew(SImage)
@@ -857,16 +856,6 @@ FReply SDMToolBar::OnSaveClicked()
 	return FReply::Handled();
 }
 
-FReply SDMToolBar::OnApplyClicked()
-{
-	if (TSharedPtr<SDMMaterialEditor> EditorWidget = GetEditorWidget())
-	{
-		EditorWidget->ApplyToOriginal();
-	}
-
-	return FReply::Handled();
-}
-
 FReply SDMToolBar::OnOpenParentClicked()
 {
 	if (TSharedPtr<SDMMaterialEditor> EditorWidget = GetEditorWidget())
@@ -1074,19 +1063,6 @@ TSharedRef<SWidget> SDMToolBar::GenerateSettingsMenu()
 	return FDMToolBarMenus::MakeEditorLayoutMenu(GetEditorWidget());
 }
 
-bool SDMToolBar::IsApplyEnabled() const
-{
-	if (TSharedPtr<SDMMaterialEditor> EditorWidget = EditorWidgetWeak.Pin())
-	{
-		if (UDynamicMaterialModelBase* MaterialModelBase = EditorWidget->GetPreviewMaterialModelBase())
-		{
-			return MaterialModelBase->IsPreviewModified();
-		}
-	}
-
-	return false;
-}
-
 FSlateColor SDMToolBar::GetAutoCompileColor() const
 {
 	static FSlateColor EnabledColor = FSlateColor(EStyleColor::AccentBlue);
@@ -1126,6 +1102,43 @@ FReply SDMToolBar::OnAutoCompileClicked()
 						}
 					}
 				}
+			}
+		}
+	}
+
+	return FReply::Handled();
+}
+
+FSlateColor SDMToolBar::GetAutoApplyColor() const
+{
+	static FSlateColor EnabledColor = FSlateColor(EStyleColor::AccentBlue);
+	static FSlateColor DisabledColor = FSlateColor(EStyleColor::AccentGray);
+
+	if (UDynamicMaterialEditorSettings* Settings = UDynamicMaterialEditorSettings::Get())
+	{
+		if (Settings->bAutomaticallyApplyToSourceOnPreviewCompile)
+		{
+			return EnabledColor;
+		}
+	}
+
+	return DisabledColor;
+}
+
+FReply SDMToolBar::OnAutoApplyClicked()
+{
+	if (UDynamicMaterialEditorSettings* Settings = UDynamicMaterialEditorSettings::Get())
+	{
+		FScopedTransaction Transaction(LOCTEXT("ToggleAutoApply", "Toggle Auto Apply to Source"));
+		Settings->Modify();
+		Settings->bAutomaticallyApplyToSourceOnPreviewCompile = !Settings->bAutomaticallyApplyToSourceOnPreviewCompile;
+		Settings->SaveConfig();
+
+		if (Settings->bAutomaticallyApplyToSourceOnPreviewCompile)
+		{
+			if (TSharedPtr<SDMMaterialEditor> EditorWidget = EditorWidgetWeak.Pin())
+			{
+				EditorWidget->ApplyToOriginal();
 			}
 		}
 	}

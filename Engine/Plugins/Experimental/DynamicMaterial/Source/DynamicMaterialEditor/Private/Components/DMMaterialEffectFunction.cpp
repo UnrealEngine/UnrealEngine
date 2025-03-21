@@ -337,6 +337,11 @@ void UDMMaterialEffectFunction::ApplyTo(const TSharedRef<FDMMaterialBuildState>&
 	InOutLastExpressionOutputChannel = FDMMaterialStageConnectorChannel::WHOLE_CHANNEL;
 }
 
+UObject* UDMMaterialEffectFunction::GetAsset() const
+{
+	return GetMaterialFunction();
+}
+
 FText UDMMaterialEffectFunction::GetComponentDescription() const
 {
 	return GetEffectName();

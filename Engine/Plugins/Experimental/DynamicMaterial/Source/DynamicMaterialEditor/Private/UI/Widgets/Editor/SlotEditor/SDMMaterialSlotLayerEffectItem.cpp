@@ -4,6 +4,7 @@
 
 #include "Components/DMMaterialEffectStack.h"
 #include "DynamicMaterialEditorStyle.h"
+#include "Editor.h"
 #include "Model/DynamicMaterialModel.h"
 #include "UI/DragDrop/DMLayerEffectsDragDropOperation.h"
 #include "UI/Widgets/Editor/SlotEditor/SDMMaterialSlotLayerEffectView.h"
@@ -105,6 +106,14 @@ TSharedRef<SWidget> SDMMaterialSlotLayerEffectItem::CreateMainContent()
 		.AutoWidth()
 		.HAlign(HAlign_Right)
 		.VAlign(VAlign_Center)
+		.Padding(HorizontalSpacing, VerticalSpacing, HorizontalSpacing, VerticalSpacing)
+		[
+			CreateBrowseToEffectButton()
+		]
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.HAlign(HAlign_Right)
+		.VAlign(VAlign_Center)
 		.Padding(HorizontalSpacingEnd, VerticalSpacing, HorizontalSpacingEnd, VerticalSpacing)
 		[
 			CreateLayerRemoveButton()
@@ -139,6 +148,22 @@ TSharedRef<SWidget> SDMMaterialSlotLayerEffectItem::CreateLayerRemoveButton()
 		[
 			SNew(SImage)
 			.Image(FAppStyle::Get().GetBrush("Icons.Delete"))
+			.DesiredSizeOverride(FVector2D(12.0f))
+		];
+}
+
+TSharedRef<SWidget> SDMMaterialSlotLayerEffectItem::CreateBrowseToEffectButton()
+{
+	return SNew(SButton)
+		.Visibility(!!GetEffectAsset() ? EVisibility::Visible : EVisibility::Collapsed)
+		.ContentPadding(FMargin(2.0f, 2.f))
+		.ButtonStyle(FDynamicMaterialEditorStyle::Get(), "HoverHintOnly")
+		.ToolTipText(LOCTEXT("BrowseToEffectTooltip", "Browse to Effect in Content Browser"))
+		.Cursor(EMouseCursor::Default)
+		.OnClicked(this, &SDMMaterialSlotLayerEffectItem::OnBrowseToEffectButtonClick)
+		[
+			SNew(SImage)
+			.Image(FAppStyle::Get().GetBrush("SystemWideCommands.FindInContentBrowser"))
 			.DesiredSizeOverride(FVector2D(12.0f))
 		];
 }
@@ -219,6 +244,17 @@ FReply SDMMaterialSlotLayerEffectItem::OnLayerRemoveButtonClick()
 	return FReply::Handled();
 }
 
+FReply SDMMaterialSlotLayerEffectItem::OnBrowseToEffectButtonClick()
+{
+	if (UObject* Asset = GetEffectAsset())
+	{
+		TArray<UObject*> Assets = {Asset};
+		GEditor->SyncBrowserToObjects(Assets); // Already validated in GetEffectAsset
+	}
+
+	return FReply::Handled();
+}
+
 int32 SDMMaterialSlotLayerEffectItem::OnEffectItemPaintDropIndicator(EItemDropZone InItemDropZone, const FPaintArgs& InArgs,
 	const FGeometry& InAllottedGeometry, const FSlateRect& InMyCullingRect, FSlateWindowElementList& OutDrawElements, int32 InLayerId, 
 	const FWidgetStyle& InWidgetStyle, bool bInParentEnabled) const
@@ -240,6 +276,25 @@ int32 SDMMaterialSlotLayerEffectItem::OnEffectItemPaintDropIndicator(EItemDropZo
 	);
 
 	return InLayerId;
+}
+
+UObject* SDMMaterialSlotLayerEffectItem::GetEffectAsset() const
+{
+	if (GEditor)
+	{
+		if (UDMMaterialEffect* Effect = GetMaterialEffect())
+		{
+			if (UObject* Asset = Effect->GetAsset())
+			{
+				if (Asset->IsAsset())
+				{
+					return Asset;
+				}
+			}
+		}
+	}
+
+	return nullptr;
 }
 
 TOptional<EItemDropZone> SDMMaterialSlotLayerEffectItem::OnEffectItemCanAcceptDrop(const FDragDropEvent& InDragDropEvent, 

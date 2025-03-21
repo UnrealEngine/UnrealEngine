@@ -45,6 +45,7 @@ public:
 	DYNAMICMATERIALEDITOR_API virtual bool IsCompatibleWith(UDMMaterialEffect* InEffect) const override;
 	DYNAMICMATERIALEDITOR_API virtual void ApplyTo(const TSharedRef<FDMMaterialBuildState>& InBuildState, TArray<UMaterialExpression*>& InOutExpressions,
 		int32& InOutLastExpressionOutputChannel, int32& InOutLastExpressionOutputIndex) const override;
+	virtual UObject* GetAsset() const override;
 	//~ End UDMMaterialEffect
 
 	//~ Begin UDMMaterialComponent

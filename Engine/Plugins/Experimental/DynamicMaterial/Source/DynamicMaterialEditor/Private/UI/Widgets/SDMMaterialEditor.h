@@ -268,6 +268,8 @@ protected:
 
 	void BindEditorOnlyDataUpdate(UDynamicMaterialModelBase* InMaterialModelBase);
 
+	void UnbindEditorOnlyDataUpdate();
+
 	void OnMaterialBuilt(UDynamicMaterialModelBase* InMaterialModelBase);
 
 	void OnPropertyUpdate(UDynamicMaterialModelBase* InMaterialModelBase);

@@ -141,12 +141,7 @@ SDMMaterialEditor::~SDMMaterialEditor()
 		return;
 	}
 
-	if (UDynamicMaterialModelEditorOnlyData* EditorOnlyData = EditorOnlyDataUpdateObject.Get())
-	{
-		EditorOnlyData->GetOnMaterialBuiltDelegate().RemoveAll(this);
-		EditorOnlyData->GetOnPropertyUpdateDelegate().RemoveAll(this);
-		EditorOnlyData->GetOnSlotListUpdateDelegate().RemoveAll(this);
-	}
+	UnbindEditorOnlyDataUpdate();
 
 	if (UDynamicMaterialEditorSettings* Settings = GetMutableDefault<UDynamicMaterialEditorSettings>())
 	{
@@ -247,7 +242,12 @@ void SDMMaterialEditor::SetMaterialModelBase(UDynamicMaterialModelBase* InMateri
 
 	CreateLayout();
 
-	BindEditorOnlyDataUpdate(InMaterialModelBase);
+	UnbindEditorOnlyDataUpdate();
+
+	if (PreviewMaterialModelBase)
+	{
+		BindEditorOnlyDataUpdate(PreviewMaterialModelBase);
+	}
 }
 
 UDynamicMaterialModel* SDMMaterialEditor::GetPreviewMaterialModel() const
@@ -287,8 +287,6 @@ void SDMMaterialEditor::SetObjectMaterialProperty(const FDMObjectMaterialPropert
 
 	ObjectMaterialPropertyOpt = InObjectProperty;
 	SetMaterialModelBase(MaterialModelBase, InPreviewMaterialModelBase);
-
-	BindEditorOnlyDataUpdate(MaterialModelBase);
 }
 
 AActor* SDMMaterialEditor::GetMaterialActor() const
@@ -1462,9 +1460,27 @@ void SDMMaterialEditor::BindEditorOnlyDataUpdate(UDynamicMaterialModelBase* InMa
 	}
 }
 
+void SDMMaterialEditor::UnbindEditorOnlyDataUpdate()
+{
+	if (UDynamicMaterialModelEditorOnlyData* EditorOnlyData = EditorOnlyDataUpdateObject.Get())
+	{
+		EditorOnlyData->GetOnMaterialBuiltDelegate().RemoveAll(this);
+		EditorOnlyData->GetOnPropertyUpdateDelegate().RemoveAll(this);
+		EditorOnlyData->GetOnSlotListUpdateDelegate().RemoveAll(this);
+	}
+}
+
 void SDMMaterialEditor::OnMaterialBuilt(UDynamicMaterialModelBase* InMaterialModelBase)
 {
 	PropertySelectorSlot.Invalidate();
+
+	if (UDynamicMaterialEditorSettings* Settings = UDynamicMaterialEditorSettings::Get())
+	{
+		if (Settings->bAutomaticallyApplyToSourceOnPreviewCompile)
+		{
+			ApplyToOriginal();
+		}
+	}
 }
 
 void SDMMaterialEditor::OnPropertyUpdate(UDynamicMaterialModelBase* InMaterialModelBase)

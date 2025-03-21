@@ -102,13 +102,7 @@ void FDMToolBarMenus::AddExportMenu(UToolMenu* InMenu)
 		return;
 	}
 
-	const bool bAllowMaterialExport = IsValid(Material->GetOuter()) && !Material->GetOuter()->IsA<UPackage>();
 	const bool bAllowGeneratedMaterialExport = IsValid(MaterialModelBase->GetGeneratedMaterial());
-
-	if (!bAllowMaterialExport && !bAllowGeneratedMaterialExport)
-	{
-		return;
-	}
 
 	FToolMenuSection& NewSection = InMenu->AddSection(ToolBarMaterialExportSectionName, LOCTEXT("ExportSection", "Export"));
 
@@ -137,19 +131,16 @@ void FDMToolBarMenus::AddExportMenu(UToolMenu* InMenu)
 		);
 	}
 
-	if (bAllowMaterialExport)
-	{
-		NewSection.AddMenuEntry(
-			NAME_None,
-			LOCTEXT("ExportMaterial", "Export Material Designer Material"),
-			LOCTEXT("ExportMaterialInstanceTooltip", "Export the Material Designer Material as an asset."),
-			FSlateIcon(),
-			FUIAction(FExecuteAction::CreateStatic(
-				&FDMToolBarMenus::ExportMaterial,
-				TWeakObjectPtr<UDynamicMaterialInstance>(Material)
-			))
-		);
-	}
+	NewSection.AddMenuEntry(
+		NAME_None,
+		LOCTEXT("ExportMaterial", "Save As new Material Designer Asset"),
+		LOCTEXT("ExportMaterialInstanceTooltip", "Export the Material Designer Material as a new asset."),
+		FSlateIcon(),
+		FUIAction(FExecuteAction::CreateStatic(
+			&FDMToolBarMenus::ExportMaterial,
+			TWeakObjectPtr<UDynamicMaterialInstance>(Material)
+		))
+	);
 
 	NewSection.AddSubMenu(
 		NAME_None,

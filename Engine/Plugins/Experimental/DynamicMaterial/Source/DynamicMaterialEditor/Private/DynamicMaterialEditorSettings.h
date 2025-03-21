@@ -194,7 +194,7 @@ public:
 
 	/**
 	 * When properties on the preview material are changed, if they are parameter-based then automatically
-	 * also set those values on the original material (in the world or the asset).
+	 * also set those values on the source material (in the world or asset).
 	 */
 	UPROPERTY(Config, EditAnywhere, BlueprintReadWrite, Category = "Editor")
 	bool bAutomaticallyCopyParametersToSourceMaterial;
@@ -204,6 +204,12 @@ public:
 	 */
 	UPROPERTY(Config, EditAnywhere, BlueprintReadWrite, Category = "Editor")
 	bool bAutomaticallyCompilePreviewMaterial;
+
+	/**
+	 * When the preview material is recompiled, whether to automatically also apply those changes to the source material.
+	 */
+	UPROPERTY(Config, EditAnywhere, BlueprintReadWrite, Category = "Editor")
+	bool bAutomaticallyApplyToSourceOnPreviewCompile;
 
 	UPROPERTY(Config, EditAnywhere, BlueprintReadWrite, Category = "Layout")
 	EDMMaterialEditorLayout Layout;

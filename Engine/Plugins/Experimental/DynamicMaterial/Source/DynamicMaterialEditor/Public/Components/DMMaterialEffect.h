@@ -75,6 +75,9 @@ public:
 	virtual void ApplyTo(const TSharedRef<FDMMaterialBuildState>& InBuildState, TArray<UMaterialExpression*>& InOutExpressions, 
 		int32& InOutLastExpressionOutputChannel, int32& InLastExpressionOutputIndex) const PURE_VIRTUAL(UDMMaterialEffect::ApplyTo)
 
+	/** Returns the asset associated with this effect, if any. */
+	virtual UObject* GetAsset() const PURE_VIRTUAL(UMaterialEffect::GetAsset, return nullptr;)
+
 	//~ Begin UDMMaterialComponent
 	DYNAMICMATERIALEDITOR_API virtual UDMMaterialComponent* GetParentComponent() const override;
 	DYNAMICMATERIALEDITOR_API virtual FString GetComponentPathComponent() const override;

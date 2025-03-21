@@ -55,8 +55,6 @@ protected:
 
 	TSharedPtr<SBox> PropertySelectorContainer;
 	TSharedPtr<SWidget> SaveButtonWidget;
-	TSharedPtr<SWidget> ApplyButtonWidget;
-	TSharedPtr<SWidget> AutoCompileButtonWidget;
 	TSharedPtr<SWidget> ActorRowWidget;
 	TSharedPtr<SWidget> AssetRowWidget;
 	TSharedPtr<STextBlock> ActorNameWidget;
@@ -103,8 +101,6 @@ protected:
 
 	FReply OnSaveClicked();
 
-	FReply OnApplyClicked();
-
 	FReply OnOpenParentClicked();
 
 	FReply OnConvertToEditableClicked();
@@ -113,9 +109,11 @@ protected:
 
 	TSharedRef<SWidget> GenerateSettingsMenu();
 
-	bool IsApplyEnabled() const;
-
 	FSlateColor GetAutoCompileColor() const;
 
 	FReply OnAutoCompileClicked();
+
+	FSlateColor GetAutoApplyColor() const;
+
+	FReply OnAutoApplyClicked();
 };

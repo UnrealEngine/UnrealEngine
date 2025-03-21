@@ -36,12 +36,16 @@ protected:
 		const FSlateRect& InMyCullingRect, FSlateWindowElementList& OutDrawElements, int32 InLayerId, const FWidgetStyle& InWidgetStyle, 
 		bool bInParentEnabled) const;
 
+	UObject* GetEffectAsset() const;
+
 	/** Slots */
 	TSharedRef<SWidget> CreateMainContent();
 
 	TSharedRef<SWidget> CreateLayerBypassButton();
 
 	TSharedRef<SWidget> CreateLayerRemoveButton();
+
+	TSharedRef<SWidget> CreateBrowseToEffectButton();
 
 	FText GetToolTipText() const;
 
@@ -52,6 +56,8 @@ protected:
 	const FSlateBrush* GetLayerBypassButtonImage() const;
 
 	FReply OnLayerRemoveButtonClick();
+
+	FReply OnBrowseToEffectButtonClick();
 
 	/** Drag and Drop */
 	TOptional<EItemDropZone> OnEffectItemCanAcceptDrop(const FDragDropEvent& InDragDropEvent, EItemDropZone InDropZone,

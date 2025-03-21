@@ -136,6 +136,7 @@ UDynamicMaterialEditorSettings::UDynamicMaterialEditorSettings()
 	bAddDetailsPanelButton = false;
 	bAutomaticallyCopyParametersToSourceMaterial = true;
 	bAutomaticallyCompilePreviewMaterial = false;
+	bAutomaticallyApplyToSourceOnPreviewCompile = true;
 	bUseLinearColorForVectors = true;
 
 	ResetAllLayoutSettings();
