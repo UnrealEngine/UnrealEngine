@@ -572,11 +572,25 @@ public:
 	{
 		int32 NumRemoved = 0;
 
-		for (const FCacheEntry* Entry : LookupSet)
+		for (auto It = LookupSet.CreateIterator(); It; ++It)
 		{
+			FCacheEntry* Entry = *It;
 			if (Pred(Entry->Key, Entry->Value))
 			{
-				Remove(const_cast<FCacheEntry*>(Entry));
+				if (Entry == LeastRecent)
+				{
+					LeastRecent = Entry->MoreRecent;
+				}
+
+				if (Entry == MostRecent)
+				{
+					MostRecent = Entry->LessRecent;
+				}
+
+				Entry->Unlink();
+				delete Entry;
+
+				It.RemoveCurrent();
 				++NumRemoved;
 			}
 		}
