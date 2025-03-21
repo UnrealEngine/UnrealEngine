@@ -72,6 +72,30 @@ void UCEClonerEmitterSpawnExtension::SetSpawnRate(float InRate)
 	MarkExtensionDirty();
 }
 
+void UCEClonerEmitterSpawnExtension::SetSpawnMaxFrameCount(int32 InCount)
+{
+	InCount = FMath::Clamp(InCount, 0, SpawnMaxTotalCount);
+	if (SpawnMaxFrameCount == InCount)
+	{
+		return;
+	}
+
+	SpawnMaxFrameCount = InCount;
+	MarkExtensionDirty();
+}
+
+void UCEClonerEmitterSpawnExtension::SetSpawnMaxTotalCount(int32 InCount)
+{
+	InCount = FMath::Max(InCount, 0);
+	if (SpawnMaxTotalCount == InCount)
+	{
+		return;
+	}
+
+	SpawnMaxTotalCount = InCount;
+	MarkExtensionDirty();
+}
+
 void UCEClonerEmitterSpawnExtension::OnExtensionParametersChanged(UCEClonerComponent* InComponent)
 {
 	Super::OnExtensionParametersChanged(InComponent);
@@ -90,6 +114,10 @@ void UCEClonerEmitterSpawnExtension::OnExtensionParametersChanged(UCEClonerCompo
 	InComponent->SetFloatParameter(TEXT("SpawnLoopInterval"), BehaviorMode == ECEClonerSpawnBehaviorMode::Instant ? SpawnLoopInterval : 1.f);
 
 	InComponent->SetFloatParameter(TEXT("SpawnRate"), SpawnRate);
+
+	InComponent->SetIntParameter(TEXT("SpawnMaxFrameCount"), FMath::Clamp(SpawnMaxFrameCount, 0, SpawnMaxTotalCount));
+
+	InComponent->SetIntParameter(TEXT("SpawnMaxTotalCount"), FMath::Max(SpawnMaxTotalCount, 0));
 
 #if WITH_EDITOR
 	// Do not allow world space when spawning once
@@ -123,6 +151,8 @@ const TCEPropertyChangeDispatcher<UCEClonerEmitterSpawnExtension> UCEClonerEmitt
 	{ GET_MEMBER_NAME_CHECKED(UCEClonerEmitterSpawnExtension, SpawnBehaviorMode), &UCEClonerEmitterSpawnExtension::OnExtensionPropertyChanged },
 	{ GET_MEMBER_NAME_CHECKED(UCEClonerEmitterSpawnExtension, SpawnRate), &UCEClonerEmitterSpawnExtension::OnExtensionPropertyChanged },
 	{ GET_MEMBER_NAME_CHECKED(UCEClonerEmitterSpawnExtension, bUseLocalSpace), &UCEClonerEmitterSpawnExtension::OnExtensionPropertyChanged },
+	{ GET_MEMBER_NAME_CHECKED(UCEClonerEmitterSpawnExtension, SpawnMaxFrameCount), &UCEClonerEmitterSpawnExtension::OnExtensionPropertyChanged },
+	{ GET_MEMBER_NAME_CHECKED(UCEClonerEmitterSpawnExtension, SpawnMaxTotalCount), &UCEClonerEmitterSpawnExtension::OnExtensionPropertyChanged },
 };
 
 void UCEClonerEmitterSpawnExtension::PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent)

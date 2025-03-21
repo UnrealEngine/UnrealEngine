@@ -83,7 +83,7 @@ protected:
 	
 	/** Time delay for the effect to reach its peak */
 	UPROPERTY(EditInstanceOnly, Setter, Getter, DisplayName="Offset Duration", Category="Delay", meta=(Units=Seconds, ClampMin="0", EditCondition="bDelayEnabled", EditConditionHides))
-	float DelayInDuration = 1.f;
+	float DelayInDuration = 0.f;
 
 	/** Time delay for the effect to go back to its rest state */
 	UPROPERTY(EditInstanceOnly, Setter, Getter, DisplayName="Trail Duration", Category="Delay", meta=(Units=Seconds, ClampMin="0", EditCondition="bDelayEnabled", EditConditionHides))

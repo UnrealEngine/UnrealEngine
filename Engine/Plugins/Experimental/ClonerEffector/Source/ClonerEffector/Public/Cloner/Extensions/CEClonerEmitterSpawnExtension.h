@@ -63,6 +63,24 @@ public:
 		return SpawnRate;
 	}
 
+	UFUNCTION(BlueprintCallable, Category="Cloner")
+	CLONEREFFECTOR_API void SetSpawnMaxFrameCount(int32 InCount);
+
+	UFUNCTION(BlueprintPure, Category="Cloner")
+	int32 GetSpawnMaxFrameCount() const
+	{
+		return SpawnMaxFrameCount;
+	}
+	
+	UFUNCTION(BlueprintCallable, Category="Cloner")
+	CLONEREFFECTOR_API void SetSpawnMaxTotalCount(int32 InCount);
+
+	UFUNCTION(BlueprintPure, Category="Cloner")
+	int32 GetSpawnMaxTotalCount() const
+	{
+		return SpawnMaxTotalCount;
+	}
+
 #if WITH_EDITOR
 	UFUNCTION(BlueprintCallable, Category="Cloner")
 	CLONEREFFECTOR_API void SetUseLocalSpace(bool bInLocalSpace);
@@ -108,6 +126,14 @@ protected:
 	/** Simulation takes place in local space or world space */
 	UPROPERTY(EditInstanceOnly, Category="Spawn", meta=(EditCondition="SpawnLoopMode != ECEClonerSpawnLoopMode::Once", EditConditionHides))
 	bool bUseLocalSpace = true;
+
+	/** Amount of particle allowed to spawn in a single frame */
+	UPROPERTY(EditInstanceOnly, Setter, Getter, DisplayName="Max Frame Spawn Count", Category="Spawn", meta=(ClampMin="0"))
+	int32 SpawnMaxFrameCount = 1000000;
+
+	/** Amount of particle allowed to spawn by the emitter */
+	UPROPERTY(EditInstanceOnly, Setter, Getter, DisplayName="Max Total Spawn Count", Category="Spawn", meta=(ClampMin="0"))
+	int32 SpawnMaxTotalCount = 1000000;
 
 private:
 #if WITH_EDITOR
