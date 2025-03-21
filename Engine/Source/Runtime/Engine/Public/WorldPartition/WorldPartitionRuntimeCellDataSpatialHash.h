@@ -32,6 +32,9 @@ class UWorldPartitionRuntimeCellDataSpatialHash : public UWorldPartitionRuntimeC
 private:
 	ENGINE_API float ComputeSourceToCellAngleFactor(const FSphericalSector& SourceShape) const;
 
+	// Square distance from the cell to the closest streaming source
+	mutable double CachedMinSquareDistanceToSource;
+
 	// Modulated distance to the different streaming sources used to sort relative priority amongst streaming cells
 	// The value is affected by :
 	// - All sources intersecting the cell
@@ -54,10 +57,4 @@ private:
 
 	// 2D version of CachedMinSquareDistanceToBlockingSource
 	mutable double CachedMinSquareDistanceToBlockingSource2D;
-
-	// 2D version of CachedMinSlowStreamingRatio
-	mutable double CachedMinSlowStreamingRatio2D;
-
-	// 2D version of CachedMinSquareDistanceToSource
-	mutable double CachedMinSquareDistanceToSource2D;
 };

@@ -24,18 +24,6 @@
 
 #define LOCTEXT_NAMESPACE "WorldPartition"
 
-ENGINE_API float GSlowStreamingRatio = 0.25f;
-static FAutoConsoleVariableRef CVarSlowStreamingRatio(
-	TEXT("wp.Runtime.SlowStreamingRatio"),
-	GSlowStreamingRatio,
-	TEXT("Ratio of DistanceToCell / LoadingRange to use to determine if World Partition streaming is considered to be slow"));
-
-ENGINE_API float GSlowStreamingWarningFactor = 2.f;
-static FAutoConsoleVariableRef CVarSlowStreamingWarningFactor(
-	TEXT("wp.Runtime.SlowStreamingWarningFactor"),
-	GSlowStreamingWarningFactor,
-	TEXT("Factor of wp.Runtime.SlowStreamingRatio we want to start notifying the user"));
-
 ENGINE_API float GBlockOnSlowStreamingRatio = 0.25f;
 static FAutoConsoleVariableRef CVarBlockOnSlowStreamingRatio(
 	TEXT("wp.Runtime.BlockOnSlowStreamingRatio"),
@@ -47,23 +35,6 @@ static FAutoConsoleVariableRef CVarBlockOnSlowStreamingWarningFactor(
 	TEXT("wp.Runtime.BlockOnSlowStreamingWarningFactor"),
 	GBlockOnSlowStreamingWarningFactor,
 	TEXT("Factor of wp.Runtime.BlockOnSlowStreamingRatio we want to start notifying the user"));
-
-const TCHAR* EnumToString(EWorldPartitionStreamingPerformance InStreamingPerformance)
-{
-	switch (InStreamingPerformance)
-	{
-	case EWorldPartitionStreamingPerformance::Immediate:
-		return TEXT("Immediate");
-	case EWorldPartitionStreamingPerformance::Critical:
-		return TEXT("Critical");
-	case EWorldPartitionStreamingPerformance::Slow:
-		return TEXT("Slow");
-	case EWorldPartitionStreamingPerformance::Good:
-		return TEXT("Good");
-	}
-	ensure(false);
-	return TEXT("Unknown");
-}
 
 #if DO_CHECK
 void URuntimeHashExternalStreamingObjectBase::BeginDestroy()
@@ -231,52 +202,21 @@ UWorldPartitionRuntimeCell* UWorldPartitionRuntimeHash::CreateRuntimeCell(UClass
 
 EWorldPartitionStreamingPerformance UWorldPartitionRuntimeHash::GetStreamingPerformanceForCell(const UWorldPartitionRuntimeCell* Cell) const
 {
-	return EWorldPartitionStreamingPerformance::Good;
-}
+	check(Cell->GetBlockOnSlowLoading());
 
-EWorldPartitionStreamingPerformance UWorldPartitionRuntimeHash::GetStreamingPerformanceForCell(const UWorldPartitionRuntimeCell* Cell, bool& bOutShouldBlock) const
-{
-	EWorldPartitionStreamingPerformance BlockingPerformance = EWorldPartitionStreamingPerformance::Good;
-	if (Cell->GetBlockOnSlowLoading() && Cell->RuntimeCellData->bCachedWasRequestedByBlockingSource)
+	if (Cell->RuntimeCellData->bCachedWasRequestedByBlockingSource)
 	{
-		if (Cell->RuntimeCellData->CachedMinBlockOnSlowStreamingRatio <= 0.0)
+		if (Cell->RuntimeCellData->CachedMinBlockOnSlowStreamingRatio < GBlockOnSlowStreamingRatio)
 		{
-			BlockingPerformance = EWorldPartitionStreamingPerformance::Immediate;
-		}
-		else if (Cell->RuntimeCellData->CachedMinBlockOnSlowStreamingRatio < GBlockOnSlowStreamingRatio)
-		{
-			BlockingPerformance = EWorldPartitionStreamingPerformance::Critical;
+			return EWorldPartitionStreamingPerformance::Critical;
 		}
 		else if (Cell->RuntimeCellData->CachedMinBlockOnSlowStreamingRatio < (GBlockOnSlowStreamingRatio * GBlockOnSlowStreamingWarningFactor))
 		{
-			BlockingPerformance = EWorldPartitionStreamingPerformance::Slow;
+			return EWorldPartitionStreamingPerformance::Slow;
 		}
 	}
 
-	EWorldPartitionStreamingPerformance NonBlockingPerformance = EWorldPartitionStreamingPerformance::Good;
-	if (Cell->RuntimeCellData->CachedMinSlowStreamingRatio <= 0.0)
-	{
-		NonBlockingPerformance = EWorldPartitionStreamingPerformance::Immediate;
-	}
-	else if (Cell->RuntimeCellData->CachedMinSlowStreamingRatio < GSlowStreamingRatio)
-	{
-		NonBlockingPerformance = EWorldPartitionStreamingPerformance::Critical;
-	}
-	else if (Cell->RuntimeCellData->CachedMinSlowStreamingRatio < (GSlowStreamingRatio * GSlowStreamingWarningFactor))
-	{
-		NonBlockingPerformance = EWorldPartitionStreamingPerformance::Slow;
-	}
-
-	if (BlockingPerformance >= NonBlockingPerformance)
-	{
-		bOutShouldBlock = BlockingPerformance >= EWorldPartitionStreamingPerformance::Critical;
-		return BlockingPerformance;
-	}
-	else
-	{
-		bOutShouldBlock = false;
-		return NonBlockingPerformance;
-	}
+	return EWorldPartitionStreamingPerformance::Good;
 }
 
 URuntimeHashExternalStreamingObjectBase* UWorldPartitionRuntimeHash::CreateExternalStreamingObject(TSubclassOf<URuntimeHashExternalStreamingObjectBase> InClass, UObject* InOuter, UWorld* InOuterWorld)
@@ -577,13 +517,7 @@ bool UWorldPartitionRuntimeHash::IsCellRelevantFor(bool bClientOnlyVisible) cons
 
 EWorldPartitionStreamingPerformance UWorldPartitionRuntimeHash::GetStreamingPerformance(const TSet<const UWorldPartitionRuntimeCell*>& CellsToActivate) const
 {
-	return EWorldPartitionStreamingPerformance::Good;
-}
-
-EWorldPartitionStreamingPerformance UWorldPartitionRuntimeHash::GetStreamingPerformance(const TSet<const UWorldPartitionRuntimeCell*>& CellsToActivate, bool& bOutShouldBlock) const
-{
 	EWorldPartitionStreamingPerformance StreamingPerformance = EWorldPartitionStreamingPerformance::Good;
-	bOutShouldBlock = false;
 
 	if (!CellsToActivate.IsEmpty() && GetWorld()->bMatchStarted)
 	{
@@ -591,17 +525,15 @@ EWorldPartitionStreamingPerformance UWorldPartitionRuntimeHash::GetStreamingPerf
 
 		for (const UWorldPartitionRuntimeCell* Cell : CellsToActivate)
 		{
-			if (!Cell->IsAlwaysLoaded() && Cell->GetStreamingStatus() != LEVEL_Visible)
+			if (Cell->GetBlockOnSlowLoading() && !Cell->IsAlwaysLoaded() && Cell->GetStreamingStatus() != LEVEL_Visible)
 			{
-				bool bOutShouldBlockCell;
-				EWorldPartitionStreamingPerformance CellPerformance = GetStreamingPerformanceForCell(Cell, bOutShouldBlockCell);
-				bOutShouldBlock |= bOutShouldBlockCell;
+				EWorldPartitionStreamingPerformance CellPerformance = GetStreamingPerformanceForCell(Cell);
 				// Cell Performance is worst than previous cell performance
 				if (CellPerformance > StreamingPerformance)
 				{
 					StreamingPerformance = CellPerformance;
 					// Early out performance is critical
-					if (bOutShouldBlockCell && StreamingPerformance >= EWorldPartitionStreamingPerformance::Critical)
+					if (StreamingPerformance == EWorldPartitionStreamingPerformance::Critical)
 					{
 						return StreamingPerformance;
 					}

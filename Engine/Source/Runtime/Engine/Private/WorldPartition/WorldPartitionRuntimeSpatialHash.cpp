@@ -1936,69 +1936,33 @@ const FSpatialHashStreamingGrid* UWorldPartitionRuntimeSpatialHash::GetStreaming
 
 EWorldPartitionStreamingPerformance UWorldPartitionRuntimeSpatialHash::GetStreamingPerformanceForCell(const UWorldPartitionRuntimeCell* Cell) const
 {
-	return EWorldPartitionStreamingPerformance::Good;
-}
-
-ENGINE_API EWorldPartitionStreamingPerformance UWorldPartitionRuntimeSpatialHash::GetStreamingPerformanceForCell(const UWorldPartitionRuntimeCell* Cell, bool& bOutShouldBlock) const
-{
+	check(Cell->GetBlockOnSlowLoading());
+	const double BlockOnSlowStreamingWarningRatio = GBlockOnSlowStreamingRatio * GBlockOnSlowStreamingWarningFactor;
+	
 	const UWorldPartitionRuntimeCellDataSpatialHash* CellDataSpatialHash = CastChecked<UWorldPartitionRuntimeCellDataSpatialHash>(Cell->RuntimeCellData);
 	const FSpatialHashStreamingGrid* StreamingGrid = GetStreamingGridByName(CellDataSpatialHash->GridName);
 
 	if (ensure(StreamingGrid))
 	{
 		const float LoadingRange = StreamingGrid->LoadingRange;
-		const double BlockOnSlowStreamingWarningRatio = GBlockOnSlowStreamingRatio * GBlockOnSlowStreamingWarningFactor;
-		const double OnSlowStreamingWarningRatio = GSlowStreamingRatio * GSlowStreamingWarningFactor;
-		EWorldPartitionStreamingPerformance BlockingPerformance = EWorldPartitionStreamingPerformance::Good;
-		EWorldPartitionStreamingPerformance NonBlockingPerformance = EWorldPartitionStreamingPerformance::Good;
-		if (Cell->GetBlockOnSlowLoading() && CellDataSpatialHash->bCachedWasRequestedByBlockingSource)
+
+		if (CellDataSpatialHash->bCachedWasRequestedByBlockingSource)
 		{
 			const double Distance = FMath::Sqrt(CellDataSpatialHash->CachedMinSquareDistanceToBlockingSource) - ((double)StreamingGrid->GetCellSize(CellDataSpatialHash->HierarchicalLevel) / 2);
 
 			const double Ratio = Distance / LoadingRange;
-			if (Ratio <= 0.0)
+
+			if (Ratio < GBlockOnSlowStreamingRatio)
 			{
-				BlockingPerformance = EWorldPartitionStreamingPerformance::Immediate;
-			}
-			else if (Ratio < GBlockOnSlowStreamingRatio)
-			{
-				BlockingPerformance = EWorldPartitionStreamingPerformance::Critical;
+				return EWorldPartitionStreamingPerformance::Critical;
 			}
 			else if (Ratio < BlockOnSlowStreamingWarningRatio)
 			{
-				BlockingPerformance = EWorldPartitionStreamingPerformance::Slow;
+				return EWorldPartitionStreamingPerformance::Slow;
 			}
-		}
-
-		const double Distance = FMath::Sqrt(CellDataSpatialHash->CachedMinSquareDistanceToSource) - ((double)StreamingGrid->GetCellSize(CellDataSpatialHash->HierarchicalLevel) / 2);
-
-		const double Ratio = Distance / LoadingRange;
-		if (Ratio <= 0.0)
-		{
-			NonBlockingPerformance = EWorldPartitionStreamingPerformance::Immediate;
-		}
-		else if (Ratio < GSlowStreamingRatio)
-		{
-			NonBlockingPerformance = EWorldPartitionStreamingPerformance::Critical;
-		}
-		else if (Ratio < OnSlowStreamingWarningRatio)
-		{
-			NonBlockingPerformance = EWorldPartitionStreamingPerformance::Slow;
-		}
-
-		if (BlockingPerformance >= NonBlockingPerformance)
-		{
-			bOutShouldBlock = BlockingPerformance >= EWorldPartitionStreamingPerformance::Critical;
-			return BlockingPerformance;
-		}
-		else
-		{
-			bOutShouldBlock = false;
-			return NonBlockingPerformance;
 		}
 	}
 
-	bOutShouldBlock = false;
 	return EWorldPartitionStreamingPerformance::Good;
 }
 

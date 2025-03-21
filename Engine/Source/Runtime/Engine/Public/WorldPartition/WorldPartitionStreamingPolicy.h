@@ -63,7 +63,6 @@ struct FWorldPartitionUpdateStreamingTargetState
 	TArray<TObjectPtr<const UWorldPartitionRuntimeCell>> ToUnloadCells;
 
 	EWorldPartitionStreamingPerformance StreamingPerformance = EWorldPartitionStreamingPerformance::Good;
-	bool bBlockOnSlowStreaming = false;
 
 	bool bUpdateServerEpoch = false;
 
@@ -151,10 +150,7 @@ protected:
 	virtual void GetCellsToUpdate(TArray<const UWorldPartitionRuntimeCell*>& OutToLoadCells, TArray<const UWorldPartitionRuntimeCell*>& OutToActivateCells);
 	virtual void GetCellsToReprioritize(TArray<const UWorldPartitionRuntimeCell*>& OutToLoadCells, TArray<const UWorldPartitionRuntimeCell*>& OutToActivateCells);
 	virtual void UpdateStreamingSources(bool bCanOptimizeUpdate);
-
-	UE_DEPRECATED(5.6, "Use version that also sets if streaming should block on slow loading")
 	void UpdateStreamingPerformance(EWorldPartitionStreamingPerformance NewStreamingPerformance);
-	void UpdateStreamingPerformance(EWorldPartitionStreamingPerformance NewStreamingPerformance, bool bBlockOnSlowStreaming);
 	bool IsInBlockTillLevelStreamingCompleted(bool bIsCausedByBadStreamingPerformance = false) const;
 
 	// Outer World Partition
@@ -215,10 +211,6 @@ private:
 	UPROPERTY(Transient)
 	EWorldPartitionStreamingPerformance CurrentStreamingPerformance;
 
-	// Current block on slow streaming
-	UPROPERTY(Transient)
-	bool bCurrentBlockOnSlowStreaming;
-
 	// Target state
 	UPROPERTY(Transient)
 	FWorldPartitionUpdateStreamingTargetState TargetState;
@@ -268,7 +260,6 @@ private:
 
 	double OnScreenMessageStartTime;
 	EWorldPartitionStreamingPerformance  OnScreenMessageStreamingPerformance;
-	bool bOnScreenMessageShouldBlock;
 #endif
 
 	friend class UWorldPartition;
