@@ -350,7 +350,7 @@ void UPCGLandscapeDataProvider::InitFromLandscape(ALandscape* InLandscape, const
 	// If the height can't be accessed via RVT, build a physics based height texture instead.
 	if (!HeightVirtualTexture)
 	{
-		InitializeLandscapeResource(InLandscape, Bounds);
+		InitializeFromLandscapeCollision(InLandscape, Bounds);
 	}
 
 	LandscapeGridSize = FVector2D(InLandscape->GetTransform().GetScale3D());
@@ -431,9 +431,9 @@ void UPCGLandscapeDataProvider::InitializeRuntimeVirtualTextures(ALandscape* InL
 		: nullptr;
 }
 
-void UPCGLandscapeDataProvider::InitializeLandscapeResource(ALandscape* InLandscape, const FBox& Bounds)
+void UPCGLandscapeDataProvider::InitializeFromLandscapeCollision(ALandscape* InLandscape, const FBox& Bounds)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGLandscapeDataProvider::InitializeLandscapeResource);
+	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGLandscapeDataProvider::InitializeFromLandscapeCollision);
 	check(InLandscape);
 
 	const ULandscapeInfo* LandscapeInfo = InLandscape->GetLandscapeInfo();
@@ -680,8 +680,7 @@ FPCGLandscapeDataProviderProxy::FPCGLandscapeDataProviderProxy(
 
 bool FPCGLandscapeDataProviderProxy::IsValid(FValidationData const& InValidationData) const
 {
-	return InValidationData.ParameterStructSize == sizeof(FParameters)
-		&& Resource.IsValid();
+	return InValidationData.ParameterStructSize == sizeof(FParameters);
 }
 
 void FPCGLandscapeDataProviderProxy::GatherDispatchData(FDispatchData const& InDispatchData)

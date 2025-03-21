@@ -117,8 +117,13 @@ FPCGDataProviderDataCollectionUploadProxy::FPCGDataProviderDataCollectionUploadP
 
 bool FPCGDataProviderDataCollectionUploadProxy::IsValid(FValidationData const& InValidationData) const
 {
-	return FPCGDataCollectionDataProviderProxy::IsValid(InValidationData)
-		&& DataAdaptor.IsValid();
+	if (!DataAdaptor.IsValid())
+	{
+		UE_LOG(LogPCG, Warning, TEXT("FPCGDataProviderDataCollectionUploadProxy invalid due to null DataAdaptor."));
+		return false;
+	}
+
+	return FPCGDataCollectionDataProviderProxy::IsValid(InValidationData);
 }
 
 void FPCGDataProviderDataCollectionUploadProxy::AllocateResources(FRDGBuilder& GraphBuilder, FAllocationData const& InAllocationData)

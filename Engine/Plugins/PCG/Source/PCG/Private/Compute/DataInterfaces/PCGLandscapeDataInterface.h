@@ -89,7 +89,7 @@ public:
 private:
 	void InitFromLandscape(ALandscape* InLandscape, const FBox& Bounds);
 	void InitializeRuntimeVirtualTextures(ALandscape* InLandscape);
-	void InitializeLandscapeResource(ALandscape* InLandscape, const FBox& Bounds);
+	void InitializeFromLandscapeCollision(ALandscape* InLandscape, const FBox& Bounds);
 
 private:
 	UPROPERTY()

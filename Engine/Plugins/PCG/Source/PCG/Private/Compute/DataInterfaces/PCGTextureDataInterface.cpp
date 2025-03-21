@@ -214,9 +214,9 @@ bool FPCGTextureDataProviderProxy::IsValid(FValidationData const& InValidationDa
 {
 	for (const FPCGTextureBindingInfo& BindingInfo : BindingInfos)
 	{
-		if (BindingInfo.ResourceType == EPCGTextureResourceType::Invalid
-			|| (!BindingInfo.Texture && !BindingInfo.ExportedTexture))
+		if (BindingInfo.ResourceType == EPCGTextureResourceType::Invalid)
 		{
+			UE_LOG(LogPCG, Warning, TEXT("FPCGTextureDataProviderProxy invalid due to invalid resource type."));
 			return false;
 		}
 	}
@@ -225,6 +225,7 @@ bool FPCGTextureDataProviderProxy::IsValid(FValidationData const& InValidationDa
 	{
 		if (!BindingInfos.IsValidIndex(TextureInfo.BindingIndex) || TextureInfo.SliceIndex < 0)
 		{
+			UE_LOG(LogPCG, Warning, TEXT("FPCGTextureDataProviderProxy invalid due to invalid binding indices."));
 			return false;
 		}
 	}
