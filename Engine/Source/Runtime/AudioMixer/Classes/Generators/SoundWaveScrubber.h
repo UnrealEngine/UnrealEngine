@@ -30,6 +30,9 @@ public:
 	// Sets whether or not to scrub the audio file. If false, then the output of the scrubber will be silence.
 	void SetIsScrubbing(bool bInIsScrubbing);
 
+	// Sets if the scrubber should scrub while playhead is stationary (after it hits it's target playhead)
+	void SetIsScrubbingWhileStationary(bool bInIsScrubWhileStationary);
+
 	// Sets the scrubbing location in seconds
 	void SetPlayheadTime(float InPlayheadTimeSeconds);
 
@@ -56,6 +59,9 @@ private:
 	// The scrubber will interpolate to this if the current playhead time is less than a given threshold,
 	// otherwise the scrubber will "jump" to the playhead time.
 	float TargetPlayheadTimeSeconds = 0.0f;
+
+	// How long we've been stationary
+	float TimeSincePlayheadHasNotChanged = 0.0f;
 
 	// Interpolated playhead time
 	FDynamicParameter CurrentPlayheadTimeSeconds;
@@ -152,6 +158,10 @@ private:
 
 	// Whether or not we're actively scrubbing audio playback. 
 	bool bIsScrubbing = false;
+	bool bIsScrubbingDueToBeingStationary = true;
+
+	// Whether or not we scrub while the playhead doesn't move
+	bool bIsScrubbingWhileStationary = true;
 };
 
 
@@ -168,6 +178,10 @@ public:
 
 	// Sets whether or not to scrub the audio file. If false, then the output of the scrubber will be silence.
 	void SetIsScrubbing(bool bInIsScrubbing);
+
+	// Sets if the scrubber should scrub while playhead is stationary (after it hits it's target playhead)
+	void SetIsScrubbingWhileStationary(bool bInScrubWhileStationary);
+
 	// Sets the scrubbing location in seconds
 	void SetPlayheadTime(float InPlayheadTimeSeconds);
 
@@ -204,6 +218,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Scrubbing")
 	AUDIOMIXER_API void SetPlayheadTime(float InPlayheadTimeSeconds);
 
+	// Returns the current playhead time
+	UFUNCTION(BlueprintCallable, Category = "Scrubbing")
+	AUDIOMIXER_API float GetPlayheadTime() const { return PlayheadTimeSeconds; }
+
 	// Sets the scrub grain duration range.
 	UFUNCTION(BlueprintCallable, Category = "Scrubbing")
 	AUDIOMIXER_API void SetGrainDurationRange(const FVector2D& InGrainDurationRangeSeconds);
@@ -212,11 +230,17 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Scrubbing")
 	AUDIOMIXER_API void SetIsScrubbing(bool bInIsScrubbing);
 
+	// Sets if the scrubber should scrub while playhead is stationary (after it hits it's target playhead)
+	UFUNCTION(BlueprintCallable, Category = "Scrubbing")
+	AUDIOMIXER_API void SetIsScrubbingWhileStationary(bool bInScrubWhileStationary);
+
 private:
 	float PlayheadTimeSeconds = 0.0f;
 	FVector2D GrainDurationRange = { 0.4f, 0.05f };
 
 	bool bIsScrubbing = false;
+	bool bScrubWhileStationary = true;
+	float StationaryTimeSeconds = 0.1f;
 
 	ISoundGeneratorPtr SoundWaveScrubber;
 

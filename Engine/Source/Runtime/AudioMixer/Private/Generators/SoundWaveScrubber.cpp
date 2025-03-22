@@ -166,6 +166,11 @@ void FSoundWaveScrubber::SetIsScrubbing(bool bInIsScrubbing)
 	bIsScrubbing = bInIsScrubbing;
 }
 
+void FSoundWaveScrubber::SetIsScrubbingWhileStationary(bool bInIsScrubWhileStationary)
+{
+	bIsScrubbingWhileStationary = bInIsScrubWhileStationary;
+}
+
 void FSoundWaveScrubber::SetPlayheadTime(float InPlayheadTimeSeconds)
 {
 	FScopeLock Lock(&CritSect);
@@ -215,7 +220,27 @@ int32 FSoundWaveScrubber::RenderAudio(TArrayView<float>& OutAudio)
 				CurrentPlayheadTimeSeconds.Set(TargetPlayheadTimeSeconds, PlayheadLerpTime);
 			}
 		}
+		float PrevPlayHeadTime = CurrentPlayheadTimeSeconds.GetValue();
 		CurrentPlayheadTimeSeconds.Update(DeltaTimeSecond);
+
+		// Check if we're stationary
+		if (!bIsScrubbingWhileStationary)
+		{
+			if (FMath::IsNearlyEqual(PrevPlayHeadTime, CurrentPlayheadTimeSeconds.GetValue(), 0.001f))
+			{
+				TimeSincePlayheadHasNotChanged += DeltaTimeSecond;
+			}
+			else
+			{
+				TimeSincePlayheadHasNotChanged = 0.0f;
+			}
+
+			bIsScrubbingDueToBeingStationary = TimeSincePlayheadHasNotChanged < 0.1f;
+		}
+		else
+		{
+			bIsScrubbingDueToBeingStationary = true;
+		}
 
 		PlayheadTimeDistanceSeconds = FMath::Abs(CurrentPlayheadTimeSeconds.GetTargetValue() - CurrentPlayheadTimeSeconds.GetValue());
 
@@ -231,7 +256,7 @@ int32 FSoundWaveScrubber::RenderAudio(TArrayView<float>& OutAudio)
 	CurrentHalfGrainDurationFrames = 0.5f * CurrentGrainDurationFrames;
 
 	// If we're actively scrubbing we need to spawn grains and render the granular audio
-	if (bIsScrubbing)
+	if (bIsScrubbing && bIsScrubbingDueToBeingStationary)
 	{
 		if (!ActiveGrains.Num())
 		{
@@ -409,6 +434,11 @@ void FSoundWaveScrubberGenerator::SetIsScrubbing(bool bInIsScrubbing)
 	SoundWaveScrubber.SetIsScrubbing(bInIsScrubbing);
 }
 
+void FSoundWaveScrubberGenerator::SetIsScrubbingWhileStationary(bool bInScrubWhileStationary)
+{
+	SoundWaveScrubber.SetIsScrubbingWhileStationary(bInScrubWhileStationary);
+}
+
 void FSoundWaveScrubberGenerator::SetPlayheadTime(float InPlayheadTimeSeconds)
 {
 	SoundWaveScrubber.SetPlayheadTime(InPlayheadTimeSeconds);
@@ -458,6 +488,7 @@ ISoundGeneratorPtr UScrubbedSound::CreateSoundGenerator(const FSoundGeneratorIni
 		FSoundWaveScrubberGenerator* Scrubber = static_cast<FSoundWaveScrubberGenerator*>(SoundWaveScrubber.Get());
 		Scrubber->Init(SoundWaveProxyPtr, InParams.SampleRate, NumChannels, PlayheadTimeSeconds);
 		Scrubber->SetIsScrubbing(bIsScrubbing);
+		Scrubber->SetIsScrubbingWhileStationary(bScrubWhileStationary);
 		Scrubber->SetGrainDurationRange(GrainDurationRange);
 
 		return SoundWaveScrubber;
@@ -481,6 +512,18 @@ void UScrubbedSound::SetIsScrubbing(bool bInIsScrubbing)
 	{
 		FSoundWaveScrubberGenerator* Scrubber = static_cast<FSoundWaveScrubberGenerator*>(SoundWaveScrubber.Get());
 		Scrubber->SetIsScrubbing(bIsScrubbing);
+	}
+}
+
+void UScrubbedSound::SetIsScrubbingWhileStationary(bool bInScrubWhileStationary)
+{
+	using namespace Audio;
+
+	bScrubWhileStationary = bInScrubWhileStationary;
+	if (SoundWaveScrubber.IsValid())
+	{
+		FSoundWaveScrubberGenerator* Scrubber = static_cast<FSoundWaveScrubberGenerator*>(SoundWaveScrubber.Get());
+		Scrubber->SetIsScrubbingWhileStationary(bInScrubWhileStationary);
 	}
 }
 

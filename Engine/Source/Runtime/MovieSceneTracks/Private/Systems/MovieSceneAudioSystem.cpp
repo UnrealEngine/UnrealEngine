@@ -68,6 +68,21 @@ FAutoConsoleVariableRef CVarScrubWidthMilliseconds(
 	TEXT("The time-width of grains (in milliseconds) while scrubbing an audio track.\n"),
 	ECVF_Default);
 
+
+static bool bEnableGranularScrubbingCVar = true;
+FAutoConsoleVariableRef CVarEnableGranularScrubbing(
+	TEXT("Sequencer.Audio.EnableGranularScrubbing"),
+	bEnableGranularScrubbingCVar,
+	TEXT("Whether or not to use granular scrubbing.\n"),
+	ECVF_Default);
+
+static bool bEnableGranularScrubbingWhileStationaryCVar = true;
+FAutoConsoleVariableRef CVarEnableGranularScrubbingWhileStationary(
+	TEXT("Sequencer.Audio.EnableGranularScrubbingWhileStationary"),
+	bEnableGranularScrubbingWhileStationaryCVar,
+	TEXT("Whether or not to use granular scrubbing while holding the playhead still.\n"),
+	ECVF_Default);
+
 namespace UE::MovieScene
 {
 
@@ -718,7 +733,7 @@ private:
 			{
 				UE_LOG(LogMovieScene, Verbose, TEXT("Audio Component Play at Local Time: %6.2f CurrentTime: %6.2f(s) SectionStart: %6.2f(s), SoundDur: %6.2f OffsetIntoClip: %6.2f Component: %s Sound: %s"), AudioTime, (EvalTime / Context.GetFrameRate()), SectionStartTimeSeconds, AudioComponent.Sound ? AudioComponent.Sound->GetDuration() : 0.0f, (float)Context.GetFrameRate().AsSeconds(AudioStartOffset), *AudioComponent.GetName(), *GetNameSafe(AudioComponent.Sound));
 				
-				if (Context.GetStatus() == EMovieScenePlayerStatus::Scrubbing)
+				if (Context.GetStatus() == EMovieScenePlayerStatus::Scrubbing && bEnableGranularScrubbingCVar)
 				{
 					if (USoundWave* SoundWave = Cast<USoundWave>(Sound))
 					{
@@ -734,6 +749,7 @@ private:
 								ScrubbedSound->SetGrainDurationRange({MaxScrubWidthSeconds, 0.05f});
 
 								ScrubbedSound->SetIsScrubbing(true);
+								ScrubbedSound->SetIsScrubbingWhileStationary(bEnableGranularScrubbingWhileStationaryCVar);
 
 								AudioComponent.SetSound(ScrubbedSound);
 								AudioComponent.Play();
