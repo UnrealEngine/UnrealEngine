@@ -30,6 +30,11 @@ namespace UE::Sequencer
 	class IObjectSchema;
 	class IOutlinerColumn;
 	class IOutlinerIndicatorBuilder;
+
+	namespace NavigationTool
+	{
+		class FNavigationToolExtender;
+	}
 } // namespace UE::Sequencer
 
 enum class ECurveEditorTreeFilterType : uint32;
@@ -160,6 +165,9 @@ struct FSequencerHostCapabilities
 	/** Do we support selectability options in the viewport */
 	bool bSupportsViewportSelectability;
 
+	/** Do we support the Navigation Tool */
+	bool bSupportsNavigationTool;
+
 	FSequencerHostCapabilities()
 		: bSupportsSaveMovieSceneAsset(false)
 		, bSupportsCurveEditor(false)
@@ -168,6 +176,7 @@ struct FSequencerHostCapabilities
 		, bSupportsAddFromContentBrowser(false)
 		, bSupportsSidebar(false)
 		, bSupportsViewportSelectability(false)
+		, bSupportsNavigationTool(false)
 	{}
 };
 
@@ -525,6 +534,9 @@ public:
 	 * Get a list of registered movie renderers.
 	 */
 	virtual TArray<FString> GetMovieRendererNames() = 0;
+
+	/** Gets the extender for managing Navigation Tool customizations */
+	virtual UE::Sequencer::NavigationTool::FNavigationToolExtender& GetNavigationToolExtender() = 0;
 
 private:
 

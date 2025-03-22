@@ -21,6 +21,11 @@ class FLevelSequencePlaybackContext;
 class UPrimitiveComponent;
 enum class EMapChangeType : uint8;
 
+namespace UE::Sequencer::NavigationTool
+{
+	class FLevelSequenceNavigationToolProvider;
+}
+
 /**
  * Implements an Editor toolkit for level sequences.
  */
@@ -146,6 +151,8 @@ private:
 
 	/** The sequencer used by this editor. */
 	TSharedPtr<ISequencer> Sequencer;
+
+	TSharedPtr<UE::Sequencer::NavigationTool::FLevelSequenceNavigationToolProvider> NavigationToolProvider;
 
 	/** Pointer to the style set to use for toolkits. */
 	TSharedRef<ISlateStyle> Style;

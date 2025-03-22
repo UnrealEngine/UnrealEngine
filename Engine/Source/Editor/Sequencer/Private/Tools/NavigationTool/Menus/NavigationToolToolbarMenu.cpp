@@ -1,0 +1,390 @@
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "NavigationToolToolbarMenu.h"
+#include "ToolMenu.h"
+#include "ToolMenus.h"
+#include "Tools/NavigationTool/Columns/INavigationToolColumn.h"
+#include "Tools/NavigationTool/Filters/Filters/NavigationToolBuiltInFilter.h"
+#include "Tools/NavigationTool/Filters/NavigationToolFilterBar.h"
+#include "Tools/NavigationTool/Filters/NavigationToolFilterCommands.h"
+#include "Tools/NavigationTool/Menus/NavigationToolFilterMenu.h"
+#include "Tools/NavigationTool/Menus/NavigationToolViewMenuContext.h"
+#include "Tools/NavigationTool/NavigationTool.h"
+#include "Tools/NavigationTool/NavigationToolCommands.h"
+#include "Tools/NavigationTool/NavigationToolSettings.h"
+#include "Tools/NavigationTool/NavigationToolView.h"
+#include "Widgets/SSequencerSearchBox.h"
+
+#define LOCTEXT_NAMESPACE "NavigationToolToolbarMenu"
+
+namespace UE::Sequencer::NavigationTool
+{
+
+FName FNavigationToolToolbarMenu::GetMenuName()
+{
+	static const FName ToolBarName(TEXT("Sequencer.NavigationTool.ToolBar"));
+	return ToolBarName;
+}
+
+TSharedRef<SWidget> FNavigationToolToolbarMenu::CreateToolbar(const TSharedRef<FNavigationToolView>& InToolView)
+{
+	UToolMenus* const ToolMenus = UToolMenus::Get();
+
+	const FName ToolbarName = GetMenuName();
+
+	if (!ToolMenus->IsMenuRegistered(ToolbarName))
+	{
+		UToolMenu* const ToolBar = ToolMenus->RegisterMenu(ToolbarName, NAME_None, EMultiBoxType::SlimHorizontalToolBar);
+		ToolBar->StyleName = TEXT("StatusBarToolBar");
+		ToolBar->bToolBarForceSmallIcons = true;
+		ToolBar->bToolBarIsFocusable = true;
+		ToolBar->AddDynamicSection(TEXT("Main"), FNewToolMenuDelegate::CreateLambda([this](UToolMenu* const InMenu)
+			{
+				UNavigationToolViewMenuContext* const Context = InMenu->FindContext<UNavigationToolViewMenuContext>();
+				if (IsValid(Context))
+				{
+					Context->OnPopulateMenu.ExecuteIfBound(InMenu);
+				}
+			}));
+	}
+
+	UNavigationToolViewMenuContext* const ContextObject = NewObject<UNavigationToolViewMenuContext>();
+	ContextObject->Init(InToolView);
+	ContextObject->OnPopulateMenu = FOnPopulateNavigationToolViewToolbarMenu::CreateRaw(this, &FNavigationToolToolbarMenu::PopulateToolBar);
+
+	const FToolMenuContext Context(InToolView->GetBaseCommandList(), nullptr, ContextObject);
+	return ToolMenus->GenerateWidget(ToolbarName, Context);
+}
+
+void FNavigationToolToolbarMenu::PopulateToolBar(UToolMenu* const InMenu)
+{
+	if (!IsValid(InMenu))
+	{
+		return;
+	}
+
+	UNavigationToolViewMenuContext* const ToolBarContext = InMenu->FindContext<UNavigationToolViewMenuContext>();
+	if (!IsValid(ToolBarContext))
+	{
+		return;
+	}
+
+	const TSharedPtr<FNavigationToolView> ToolView = ToolBarContext->GetToolView();
+	if (!ToolView.IsValid())
+	{
+		return;
+	}
+
+	const TSharedPtr<FNavigationToolFilterBar> FilterBar = ToolView->GetFilterBar();
+	if (!FilterBar.IsValid())
+	{
+		return;
+	}
+
+	FToolMenuSection& MainSection = InMenu->FindOrAddSection(TEXT("Main")
+		, LOCTEXT("MainSection", "Main"));
+
+	MainSection.AddEntry(FToolMenuEntry::InitWidget(TEXT("AddFilter"),
+		FilterBar->MakeAddFilterButton(),
+		LOCTEXT("AddFilter", "Add Filter")));
+
+	MainSection.AddEntry(FToolMenuEntry::InitWidget(TEXT("SearchBox"),
+		FilterBar->GetOrCreateSearchBoxWidget(),
+		FText()));
+
+	const FToolMenuEntry SettingsEntry = FToolMenuEntry::InitComboButton(TEXT("Settings"),
+		FUIAction(),
+		FNewToolMenuDelegate::CreateSP(this, &FNavigationToolToolbarMenu::CreateSettingsMenu),
+		LOCTEXT("SettingsLabel", "Settings"),
+		LOCTEXT("SettingsToolTip", "Settings"),
+		FSlateIcon(FAppStyle::Get().GetStyleSetName(), TEXT("Icons.Settings")));
+	MainSection.AddEntry(SettingsEntry);
+}
+
+void FNavigationToolToolbarMenu::CreateSettingsMenu(UToolMenu* const InMenu)
+{
+	if (!IsValid(InMenu))
+	{
+		return;
+	}
+
+	const FNavigationToolCommands& ToolCommands = FNavigationToolCommands::Get();
+	const FNavigationToolFilterCommands& FilterCommands = FNavigationToolFilterCommands::Get();
+
+	FToolMenuSection& ViewOptionsSection = InMenu->FindOrAddSection(TEXT("ViewOptions")
+		, LOCTEXT("ViewOptionsHeading", "View Options"));
+
+	ViewOptionsSection.AddMenuEntry(ToolCommands.ExpandAll);
+	ViewOptionsSection.AddMenuEntry(ToolCommands.CollapseAll);
+	ViewOptionsSection.AddMenuEntry(ToolCommands.ToggleMutedHierarchy);
+	ViewOptionsSection.AddMenuEntry(ToolCommands.ToggleAutoExpandToSelection);
+	ViewOptionsSection.AddMenuEntry(ToolCommands.ToggleShortNames);
+
+	CreateItemViewOptionsMenu(InMenu);
+
+	CreateColumnViewOptionsMenu(InMenu);
+
+	FToolMenuSection& FilterVisibilitySection = InMenu->FindOrAddSection(TEXT("Visibility")
+		, LOCTEXT("VisibilityHeading", "Filter Bar"));
+
+	FilterVisibilitySection.AddMenuEntry(FilterCommands.ToggleFilterBarVisibility);
+
+	FToolMenuSection& FilterLayoutSection = InMenu->FindOrAddSection(TEXT("Layout")
+		, LOCTEXT("LayoutHeading", "Filter Bar Layout"));
+
+	FilterLayoutSection.AddMenuEntry(FilterCommands.SetToVerticalLayout);
+	FilterLayoutSection.AddMenuEntry(FilterCommands.SetToHorizontalLayout);
+
+	FToolMenuSection& MiscSection = InMenu->FindOrAddSection(TEXT("Misc")
+		, LOCTEXT("MiscHeading", "Misc"));
+
+	MiscSection.AddMenuEntry(ToolCommands.OpenToolSettings);
+}
+
+void FNavigationToolToolbarMenu::CreateItemViewOptionsMenu(UToolMenu* const InMenu)
+{
+	if (!IsValid(InMenu))
+	{
+		return;
+	}
+
+	UNavigationToolViewMenuContext* const ToolBarContext = InMenu->FindContext<UNavigationToolViewMenuContext>();
+	if (!IsValid(ToolBarContext))
+	{
+		return;
+	}
+
+	const TSharedPtr<FNavigationToolView> ToolView = ToolBarContext->GetToolView();
+	if (!ToolView.IsValid())
+	{
+		return;
+	}
+
+	const TSharedPtr<FNavigationTool> Tool = ToolBarContext->GetTool();
+	if (!Tool.IsValid())
+	{
+		return;
+	}
+
+	const TSharedRef<FNavigationToolView> ToolViewRef = ToolView.ToSharedRef();
+
+	// Toggle global proxy items
+	FToolMenuSection& ItemTypeSection = InMenu->FindOrAddSection(TEXT("ItemTypeVisibility")
+		, LOCTEXT("ItemTypeVisibilityHeading", "Item Type Visibility"));
+
+	const TArray<FName> ItemProxyTypeNames = Tool->GetRegisteredItemProxyTypeNames();
+
+	for (const FName RegisteredTypeName : ItemProxyTypeNames)
+	{
+		INavigationToolItemProxyFactory* const ItemProxyFactory = Tool->GetItemProxyFactory(RegisteredTypeName);
+		check(ItemProxyFactory);
+
+		const TSharedPtr<FNavigationToolItemProxy> TemplateProxyItem = ItemProxyFactory->CreateItemProxy(*Tool, nullptr);
+
+		// Template Proxy Item creation might fail if ItemProxyFactory is not the default (where it always returns a constructed item)
+		if (!TemplateProxyItem.IsValid())
+		{
+			continue;
+		}
+
+		const FName ItemProxyTypeName = TemplateProxyItem->GetTypeId().ToName();
+
+		// Type mismatch here can continue but recommended to be addressed for Proxy Items / Factories
+		// not correctly overriding Type Name Functions
+		ensureMsgf(ItemProxyTypeName == RegisteredTypeName,
+			TEXT("Item Proxy Type (%s) does not match Factory registered type (%s)! Check override of the Type Name Getters for both"),
+			*ItemProxyTypeName.ToString(),
+			*RegisteredTypeName.ToString());
+
+		ItemTypeSection.AddMenuEntry(NAME_None,
+			TemplateProxyItem->GetDisplayName(),
+			TemplateProxyItem->GetIconTooltipText(),
+			TemplateProxyItem->GetIcon(),
+			FUIAction(
+				FExecuteAction::CreateSP(ToolViewRef, &FNavigationToolView::ToggleHideItemTypes, ItemProxyTypeName),
+				FCanExecuteAction(),
+				FGetActionCheckState::CreateSP(ToolViewRef, &FNavigationToolView::GetToggleHideItemTypesState, ItemProxyTypeName)
+			),
+			EUserInterfaceActionType::ToggleButton);
+	}
+
+	// Toggle global view modes
+	auto AddViewModeEntries = [this, &ToolViewRef](FToolMenuSection& InSection,
+		TMemFunPtrType<false, FNavigationToolView, void(ENavigationToolItemViewMode)>::Type InExecuteFunction,
+		TMemFunPtrType<true, FNavigationToolView, ECheckBoxState(ENavigationToolItemViewMode)>::Type InGetActionCheckState)
+		{
+			const UEnum* const ViewModeEnum = StaticEnum<ENavigationToolItemViewMode>();
+			check(ViewModeEnum);
+			
+			for (const ENavigationToolItemViewMode ViewModeFlags : MakeFlagsRange(ENavigationToolItemViewMode::All))
+			{
+				const int32 EnumIndex = ViewModeEnum->GetIndexByValue(static_cast<int64>(ViewModeFlags));
+
+				InSection.AddMenuEntry(NAME_None,
+					ViewModeEnum->GetDisplayNameTextByIndex(EnumIndex),
+					ViewModeEnum->GetToolTipTextByIndex(EnumIndex),
+					FSlateIcon(),
+					FUIAction(
+						FExecuteAction::CreateSP(ToolViewRef, InExecuteFunction, ViewModeFlags),
+						FCanExecuteAction(),
+						FGetActionCheckState::CreateSP(ToolViewRef, InGetActionCheckState, ViewModeFlags)
+					),
+					EUserInterfaceActionType::ToggleButton);
+			}
+		};
+
+	FToolMenuSection& ItemDefaultViewModeSection = InMenu->FindOrAddSection(TEXT("ItemDefaultViewMode")
+		, LOCTEXT("ItemDefaultViewMode", "Default Item View Mode"));
+
+	AddViewModeEntries(ItemDefaultViewModeSection
+		, &FNavigationToolView::ToggleItemDefaultViewModeSupport
+		, &FNavigationToolView::GetItemDefaultViewModeCheckState);
+
+	if (ItemProxyTypeNames.Num() > 0)
+	{
+		FToolMenuSection& ItemProxyViewModeSection = InMenu->FindOrAddSection(TEXT("ItemProxyViewMode")
+			, LOCTEXT("ItemProxyViewMode", "Proxy Item View Mode"));
+
+		AddViewModeEntries(ItemProxyViewModeSection
+			, &FNavigationToolView::ToggleItemProxyViewModeSupport
+			, &FNavigationToolView::GetItemProxyViewModeCheckState);
+	}
+
+	// Toggle global filters
+	FToolMenuSection& GlobalFiltersSection = InMenu->FindOrAddSection(TEXT("GlobalFilters")
+		, LOCTEXT("GlobalFiltersHeading", "Global Filters"));
+
+	const TSharedRef<FNavigationTool> ToolRef = Tool.ToSharedRef();
+
+	for (const TSharedPtr<FNavigationToolBuiltInFilter>& Filter : Tool->GlobalFilters)
+	{
+		const TSharedRef<FNavigationToolBuiltInFilter> FilterRef = Filter.ToSharedRef();
+
+		GlobalFiltersSection.AddMenuEntry(NAME_None,
+			Filter->GetDisplayName(),
+			Filter->GetToolTipText(),
+			Filter->GetIcon(),
+			FUIAction(
+				FExecuteAction::CreateSP(this, &FNavigationToolToolbarMenu::OnToggleGlobalFilter, FilterRef, ToolRef),
+				FCanExecuteAction(),
+				FIsActionChecked::CreateSP(this, &FNavigationToolToolbarMenu::IsGlobalFilterActive, FilterRef)
+			),
+			EUserInterfaceActionType::ToggleButton);
+	}
+}
+
+void FNavigationToolToolbarMenu::CreateColumnViewOptionsMenu(UToolMenu* const InMenu)
+{
+	if (!IsValid(InMenu))
+	{
+		return;
+	}
+
+	UNavigationToolViewMenuContext* const ToolBarContext = InMenu->FindContext<UNavigationToolViewMenuContext>();
+	if (!IsValid(ToolBarContext))
+	{
+		return;
+	}
+
+	const TSharedPtr<FNavigationToolView> ToolView =  ToolBarContext->GetToolView();
+	if (!ToolView.IsValid())
+	{
+		return;
+	}
+
+	const TSharedRef<FNavigationToolView> ToolViewRef = ToolView.ToSharedRef();
+
+	UNavigationToolSettings* const ToolSettings = GetMutableDefault<UNavigationToolSettings>();
+	if (!ensure(IsValid(ToolSettings)))
+	{
+		return;
+	}
+
+	const FNavigationToolCommands& ToolCommands = FNavigationToolCommands::Get();
+	const TSharedPtr<FUICommandList> ViewCommandList = ToolViewRef->GetViewCommandList();
+
+	FToolMenuSection& ColumnViewsSection = InMenu->FindOrAddSection(TEXT("ColumnViews"), LOCTEXT("ColumnViewsHeading", "Column Views"));
+
+	ColumnViewsSection.AddMenuEntryWithCommandList(ToolCommands.ResetVisibleColumnSizes, ViewCommandList);
+	ColumnViewsSection.AddMenuEntryWithCommandList(ToolCommands.SaveCurrentColumnView, ViewCommandList);
+
+	const TSet<FNavigationToolColumnView>& CustomColumnViews = ToolSettings->GetCustomColumnViews();
+	if (!CustomColumnViews.IsEmpty())
+	{
+		ColumnViewsSection.AddSeparator(NAME_None);
+
+		for (const FNavigationToolColumnView& ColumnView : CustomColumnViews)
+		{
+			const TSharedRef<SWidget> MenuItemWidget = FNavigationToolFilterMenu::ConstructCustomMenuItemWidget(FText::FromName(ColumnView.ViewName),
+				FSimpleDelegate::CreateSP(ToolViewRef, &FNavigationToolView::ApplyCustomColumnView, ColumnView.ViewName),
+				TAttribute<ECheckBoxState>::CreateSP(this, &FNavigationToolToolbarMenu::GetCustomColumnViewMenuItemCheckState, ColumnView.ViewName, ToolViewRef),
+				FAppStyle::GetBrush(TEXT("Icons.Delete")),
+				FSimpleDelegate::CreateSP(this, &FNavigationToolToolbarMenu::OnDeleteCustomColumnViewMenuItemClick, ColumnView.ViewName),
+				true);
+			ColumnViewsSection.AddEntry(FToolMenuEntry::InitWidget(NAME_None, MenuItemWidget, FText()));
+		}
+	}
+}
+
+ECheckBoxState FNavigationToolToolbarMenu::GetCustomColumnViewMenuItemCheckState(const FName InColumnId, const TSharedRef<FNavigationToolView> InToolView) const
+{
+	UNavigationToolSettings* const ToolSettings = GetMutableDefault<UNavigationToolSettings>();
+	if (!ensure(IsValid(ToolSettings)))
+	{
+		return ECheckBoxState::Unchecked;
+	}
+
+	FNavigationToolColumnView* const SavedColumnView = ToolSettings->FindCustomColumnView(InColumnId);
+	if (!SavedColumnView)
+	{
+		return ECheckBoxState::Unchecked;
+	}
+
+	for (const TPair<FName, TSharedPtr<INavigationToolColumn>>& Column : InToolView->GetColumns())
+	{
+		const FName ColumnId = Column.Value->GetColumnId();
+		const bool bColumnVisible = SavedColumnView->VisibleColumns.Contains(ColumnId);
+		if (InToolView->IsColumnVisible(Column.Value) != bColumnVisible)
+		{
+			return ECheckBoxState::Unchecked;
+		}
+	}
+
+	return ECheckBoxState::Checked;
+}
+
+void FNavigationToolToolbarMenu::OnDeleteCustomColumnViewMenuItemClick(const FName InColumnId)
+{
+	UNavigationToolSettings* const ToolSettings = GetMutableDefault<UNavigationToolSettings>();
+	if (!ensure(IsValid(ToolSettings)))
+	{
+		return;
+	}
+
+	TSet<FNavigationToolColumnView>& CustomColumnViews = ToolSettings->GetCustomColumnViews();
+
+	CustomColumnViews.Remove(InColumnId);
+
+	ToolSettings->SaveConfig();
+
+	// We aren't manually removing the menu item while keeping the menu open, so we need to force rebuild by dismissing
+	FSlateApplication::Get().DismissAllMenus();
+}
+
+bool FNavigationToolToolbarMenu::IsGlobalFilterActive(const TSharedRef<FNavigationToolBuiltInFilter> InFilter) const
+{
+	return InFilter->IsActive();
+}
+
+void FNavigationToolToolbarMenu::OnToggleGlobalFilter(const TSharedRef<FNavigationToolBuiltInFilter> InFilter, const TSharedRef<FNavigationTool> InTool)
+{
+	const bool bNewActiveState = !InFilter->IsActive();
+
+	InFilter->SetActive(bNewActiveState);
+
+	InTool->Refresh();
+}
+
+}
+
+#undef LOCTEXT_NAMESPACE

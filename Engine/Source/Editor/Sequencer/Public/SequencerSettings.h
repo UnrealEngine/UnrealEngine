@@ -548,6 +548,11 @@ public:
 	/** Sets how the asset thumbnail is captured when the sequence is saved.  */
 	void SetThumbnailCaptureSettings(const FSequencerThumbnailCaptureSettings& InNewValue);
 
+	/** @return True if the Navigation Tool is visible */
+	bool IsNavigationToolVisible() const { return bNavigationToolVisible; }
+	/** Sets the visibility of the Navigation Tool */
+	void SetNavigationToolVisible(const bool bInVisible);
+
 protected:
 
 	/** The auto change mode (auto-key, auto-track or none). */
@@ -874,6 +879,10 @@ protected:
 	/** Controls how the thumbnail is captured when the sequence is saved. */
 	UPROPERTY(config, EditAnywhere, Category = General, meta = (EditCondition="ShouldShowThumbnailCaptureSettings()", EditConditionHides))
 	FSequencerThumbnailCaptureSettings ThumbnailCaptureSettings;
+
+	/** Last saved visibility of the Navigation Tool to restore after closed */
+	UPROPERTY(config, EditAnywhere, Category = General)
+	bool bNavigationToolVisible;
 
 	UFUNCTION()
 	static bool ShouldShowThumbnailCaptureSettings();

@@ -2508,6 +2508,28 @@ void FStarshipEditorStyle::FStyle::SetupSequencerStyles()
 		Set("Sequencer.Indicator.Condition", new IMAGE_BRUSH_SVG("Sequencer/Column_Widgets/SequencerCondition", Icon12x12));
 		Set("Sequencer.Indicator.TimeWarp", new IMAGE_BRUSH_SVG("Sequencer/Column_Widgets/SequencerTimeWarp", Icon12x12));
 	}
+
+	// Navigation Tool Styling
+	{
+		const FTableRowStyle& AlternatingTableRowStyle = FAppStyle::Get().GetWidgetStyle<FTableRowStyle>(TEXT("TableView.AlternatingRow"));
+		Set("Sequencer.NavigationTool.TableViewRow", FTableRowStyle(AlternatingTableRowStyle));
+
+		const FSpinBoxStyle FrameTimeSpinStyle = GetWidgetStyle<FSpinBoxStyle>(TEXT("SpinBox"));
+		Set("Sequencer.NavigationTool.SpinBox", FrameTimeSpinStyle);
+
+		FSpinBoxStyle StartTimeSpinStyle = FrameTimeSpinStyle;
+		StartTimeSpinStyle.SetForegroundColor(FStyleColors::AccentGreen);
+		Set("Sequencer.NavigationTool.InTime.SpinBox", StartTimeSpinStyle);
+
+		FSpinBoxStyle EndTimeSpinStyle = FrameTimeSpinStyle;
+		EndTimeSpinStyle.SetForegroundColor(FStyleColors::AccentRed);
+		Set("Sequencer.NavigationTool.OutTime.SpinBox", EndTimeSpinStyle);
+
+		FEditableTextBoxStyle NonEditableTextBoxStyle = GetWidgetStyle<FEditableTextBoxStyle>(TEXT("Graph.EditableTextBox"));
+		NonEditableTextBoxStyle.SetForegroundColor(FSlateColor::UseSubduedForeground());
+		NonEditableTextBoxStyle.BackgroundImageReadOnly = FSlateRoundedBoxBrush(FStyleColors::Background, 4.0f, FSlateColor::UseSubduedForeground(), 1.0f);
+		Set("Sequencer.NavigationTool.NonEditableTextBox", NonEditableTextBoxStyle);
+	}
 }
 
 void FStarshipEditorStyle::FStyle::SetupViewportStyles()

@@ -481,6 +481,9 @@ public:
 	/** Aligns layer bars, sections, or key selections to the current playhead location */
 	TSharedPtr< FUICommandInfo > AlignSelectionToPlayhead;
 
+	/** Toggles whether or not the Navigation Tool should be visible. */
+	TSharedPtr< FUICommandInfo > ToggleNavigationToolVisible;
+
 	/**
 	 * Initialize commands
 	 */

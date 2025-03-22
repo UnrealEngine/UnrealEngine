@@ -171,6 +171,8 @@
 #include "Editor/TransBuffer.h"
 #include "Filters/SequencerFilterBar.h"
 #include "Sidebar/SidebarDrawerConfig.h"
+#include "Tools/NavigationTool/INavigationTool.h"
+#include "Tools/NavigationTool/NavigationTool.h"
 #include "Widgets/Sidebar/SequencerSelectionDrawer.h"
 #include "Misc/Thumbnail/ThumbnailCaptureUtils.h"
 #include "ToolMenus.h"
@@ -724,6 +726,14 @@ void FSequencer::InitSequencer(const FSequencerInitParams& InitParams
 
 	// Update the view range to the new current time
 	UpdateTimeBoundsToFocusedMovieScene();
+
+	// NavigationTool must be created before BindCommands()
+	if (HostCapabilities.bSupportsNavigationTool)
+	{
+		NavigationTool = MakeShared<NavigationTool::FNavigationTool>(SharedThisRef);
+		NavigationTool->SetBaseCommandList(SequencerCommandBindings);
+		NavigationTool->Init();
+	}
 
 	// NOTE: Could fill in asset editor commands here!
 
@@ -11960,6 +11970,17 @@ void FSequencer::BindCommands()
 		FExecuteAction::CreateSP(this, &FSequencer::AlignSelectionToPlayhead),
 		FCanExecuteAction::CreateSP(this, &FSequencer::CanAlignSelectionToPlayhead));
 
+	if (NavigationTool.IsValid())
+	{
+		const TSharedRef<UE::Sequencer::NavigationTool::FNavigationTool> NavigationToolRef = NavigationTool.ToSharedRef();
+
+		SequencerCommandBindings->MapAction(
+			Commands.ToggleNavigationToolVisible,
+			FExecuteAction::CreateSP(NavigationToolRef, &UE::Sequencer::NavigationTool::FNavigationTool::ToggleToolTabVisible),
+			FCanExecuteAction(),
+			FIsActionChecked::CreateSP(NavigationToolRef, &UE::Sequencer::NavigationTool::FNavigationTool::IsToolTabVisible));
+	}
+
 	// If this sequencer supports a curve editor, let's add bindings for it.
 	FCurveEditorExtension* CurveEditorExtension = ViewModel->CastDynamic<FCurveEditorExtension>();
 	if (CurveEditorExtension && ensure(CurveEditorExtension->GetCurveEditor()))
@@ -12708,6 +12729,11 @@ bool FSequencer::CanAlignSelectionToPlayhead()
 void FSequencer::AlignSelectionToPlayhead()
 {
 	FSequencerSelectionAlignmentUtils::AlignSelectionToPlayhead(*this);
+}
+
+TSharedPtr<UE::Sequencer::NavigationTool::INavigationTool> FSequencer::GetNavigationTool() const
+{
+	return NavigationTool;
 }
 
 #undef LOCTEXT_NAMESPACE

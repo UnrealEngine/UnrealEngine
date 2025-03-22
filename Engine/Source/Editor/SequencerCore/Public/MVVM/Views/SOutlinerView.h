@@ -127,10 +127,10 @@ public:
 
 	bool IsColumnVisible(const FName& InName) const;
 
-protected:
-
 	/** Set the item's expansion state, including all of its children */
 	void ExpandCollapseNode(TViewModelPtr<IOutlinerExtension> InDataModel, bool bExpansionState, ETreeRecursion Recursion);
+
+protected:
 
 	/** Generate a row for a particular node */
 	virtual TSharedRef<ITableRow> OnGenerateRow(TWeakViewModelPtr<IOutlinerExtension> InDisplayNode, const TSharedRef<STableViewBase>& OwnerTable);

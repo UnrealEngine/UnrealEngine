@@ -95,6 +95,13 @@ struct FCreateBindingParams;
 struct FTimeDomainOverride;
 struct FSequencerNumericTypeInterface;
 
+namespace NavigationTool
+{
+
+class INavigationTool;
+
+}
+
 } // namespace Sequencer
 } // namespace UE
 
@@ -990,6 +997,8 @@ public:
 	virtual bool UnregisterDrawerSection(const FName InDrawerId, const FName InSectionId) = 0;
 
 	virtual bool TrackSupportsConditions(const UMovieSceneTrack* Track) const = 0;
+
+	virtual TSharedPtr<UE::Sequencer::NavigationTool::INavigationTool> GetNavigationTool() const = 0;
 
 protected:
 	FOnInitializeDetailsPanel InitializeDetailsPanelEvent;

@@ -10,6 +10,7 @@
 #include "CoreMinimal.h"
 #include "CoreTypes.h"
 #include "Delegates/Delegate.h"
+#include "EditorSequenceNavigationDefs.h"
 #include "EventHandlers/MovieSceneDataEventContainer.h"
 #include "Decorations/MovieSceneDecorationContainer.h"
 #include "HAL/PlatformCrt.h"
@@ -129,6 +130,10 @@ struct FMovieSceneEditorData
 	FFloatRange WorkingRange_DEPRECATED;
 	UPROPERTY()
 	FFloatRange ViewRange_DEPRECATED;
+
+	/** Saved Navigation Tool state to restore */
+	UPROPERTY()
+	FNavigationToolSaveState NavigationToolState;
 };
 
 

@@ -75,6 +75,7 @@ USequencerSettings::USequencerSettings( const FObjectInitializer& ObjectInitiali
 	ViewDensity = "Relaxed";
 	AssetBrowserWidth = 500.f;
 	AssetBrowserHeight = 300.f;
+	bNavigationToolVisible = false;
 
 	SectionColorTints.Add(FColor(88, 102, 142, 255)); // blue
 	SectionColorTints.Add(FColor(99, 137, 132, 255)); // blue-green
@@ -1201,4 +1202,13 @@ void USequencerSettings::SetThumbnailCaptureSettings(const FSequencerThumbnailCa
 bool USequencerSettings::ShouldShowThumbnailCaptureSettings()
 {
 	return UE::Sequencer::CVarEnableRelevantThumbnails.GetValueOnGameThread();
+}
+
+void USequencerSettings::SetNavigationToolVisible(const bool bInVisible)
+{
+	if (bNavigationToolVisible != bInVisible)
+	{
+		bNavigationToolVisible = bInVisible;
+		SaveConfig();
+	}
 }

@@ -43,6 +43,7 @@
 #include "SequencerTimeChangeUndoRedoProxy.h"
 #include "Capabilities/CameraCutViewTargetCacheCapability.h"
 #include "Filters/ISequencerTrackFilters.h"
+#include "Tools/NavigationTool/INavigationTool.h"
 
 class AActor;
 class ACameraActor;
@@ -104,6 +105,14 @@ namespace UE
 		class FSequencerEditorViewModel;
 		class FViewModel;
 		class FSequencerSelection;
+
+		namespace NavigationTool
+		{
+
+			class FNavigationTool;
+			class INavigationTool;
+
+		}
 
 	} // namespace Sequencer
 } // namespace UE
@@ -1270,6 +1279,8 @@ public:
 	/** Checks to see if a clock extension wants the standard PlayRate combo menu hidden */
 	EVisibility GetPlayRateComboVisibility() const;
 
+	virtual TSharedPtr<UE::Sequencer::NavigationTool::INavigationTool> GetNavigationTool() const override;
+
 private:
 
 	/** Update the time bases for the current movie scene */
@@ -1625,4 +1636,7 @@ private:
 	FOnViewportSelectionLimitedChanged OnSelectionLimitedChangedDelegate;
 
 	TSharedPtr<FSequencerFilterBar> FilterBar;
+
+	/** Navigation Tool instance for this Sequencer */
+	TSharedPtr<UE::Sequencer::NavigationTool::FNavigationTool> NavigationTool;
 };

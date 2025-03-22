@@ -1660,6 +1660,18 @@ void SSequencer::PopulateToolBar(UToolMenu* InMenu)
 			CurveEditorSection.AddEntry(ShowCurveEditorEntry);
 		}
 	}
+
+	if (Sequencer->GetHostCapabilities().bSupportsNavigationTool)
+	{
+		FToolMenuSection& NavigationToolSection = InMenu->FindOrAddSection(TEXT("NavigationTool"));
+
+		FToolMenuEntry ShowNavigationToolEntry = FToolMenuEntry::InitToolBarButton(
+			FSequencerCommands::Get().ToggleNavigationToolVisible,
+			TAttribute<FText>(),TAttribute<FText>(),
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("GraphEditor.Sequence_16x")));
+		ShowNavigationToolEntry.StyleNameOverride = SequencerToolbarStyleName;
+		NavigationToolSection.AddEntry(ShowNavigationToolEntry);
+	}
 }
 
 TSharedRef<SWidget> SSequencer::MakeAddMenu()

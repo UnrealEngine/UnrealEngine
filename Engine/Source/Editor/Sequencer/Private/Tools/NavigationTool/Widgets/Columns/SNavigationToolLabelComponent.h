@@ -1,0 +1,25 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "SNavigationToolLabelItem.h"
+
+namespace UE::Sequencer::NavigationTool
+{
+
+class FNavigationToolComponent;
+
+class SNavigationToolLabelComponent : public SNavigationToolLabelItem
+{
+public:
+	SLATE_BEGIN_ARGS(SNavigationToolLabelComponent) {}
+	SLATE_END_ARGS()
+
+	void Construct(const FArguments& InArgs
+		, const TSharedRef<FNavigationToolComponent>& InItem
+		, const TSharedRef<SNavigationToolTreeRow>& InRowWidget);
+
+	virtual const FInlineEditableTextBlockStyle* GetTextBlockStyle() const override;
+};
+
+}

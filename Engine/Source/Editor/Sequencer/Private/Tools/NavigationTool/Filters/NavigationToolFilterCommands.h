@@ -1,0 +1,46 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Framework/Commands/Commands.h"
+#include "Styling/AppStyle.h"
+
+#define LOCTEXT_NAMESPACE "NavigationToolFilterCommands"
+
+class FNavigationToolFilterCommands
+	: public TCommands<FNavigationToolFilterCommands>
+{
+public:
+	FNavigationToolFilterCommands()
+		: TCommands<FNavigationToolFilterCommands>(TEXT("SequenceNavigationToolFilters")
+		, LOCTEXT("SequenceNavigationToolFilters", "Sequence Navigation Tool Filters")
+		, NAME_None
+		, FAppStyle::GetAppStyleSetName())
+	{}
+
+	virtual void RegisterCommands() override;
+
+	TSharedPtr<FUICommandInfo> ToggleFilterBarVisibility;
+
+	TSharedPtr<FUICommandInfo> SetToVerticalLayout;
+	TSharedPtr<FUICommandInfo> SetToHorizontalLayout;
+
+	TSharedPtr<FUICommandInfo> ResetFilters;
+
+	TSharedPtr<FUICommandInfo> ToggleMuteFilters;
+
+	TSharedPtr<FUICommandInfo> DisableAllFilters;
+
+	TSharedPtr<FUICommandInfo> ToggleActivateEnabledFilters;
+
+	TSharedPtr<FUICommandInfo> ActivateAllFilters;
+	TSharedPtr<FUICommandInfo> DeactivateAllFilters;
+
+	TSharedPtr<FUICommandInfo> ToggleFilter_Sequence;
+	TSharedPtr<FUICommandInfo> ToggleFilter_Track;
+
+	TSharedPtr<FUICommandInfo> ToggleFilter_Unbound;
+	TSharedPtr<FUICommandInfo> ToggleFilter_Marks;
+};
+
+#undef LOCTEXT_NAMESPACE
