@@ -5,6 +5,8 @@ using System.IO;
 
 public class LiveCoding : ModuleRules
 {
+	static bool UseLiveCoding2 = false;
+
 	public LiveCoding(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PrivateDependencyModuleNames.Add("Core");
@@ -33,22 +35,31 @@ public class LiveCoding : ModuleRules
             PrivateDefinitions.Add("USE_DEBUG_LIVE_CODING_CONSOLE=0");
         }
 
-		PrivateDefinitions.Add("LC_VERSION=1");
-
-		if (Target.Configuration == UnrealTargetConfiguration.Debug)
-        {
-        	PrivateDefinitions.Add("LC_DEBUG=1");
-        }
-        else
-        {
-        	PrivateDefinitions.Add("LC_DEBUG=0");
-        }
-
-		if (Target.Platform == UnrealTargetPlatform.Win64)
+		if (UseLiveCoding2)
 		{
-			PrivateIncludePaths.Add("Developer/Windows/LiveCodingServer/Private/External");
+			PrivateDefinitions.Add("LC_VERSION=2");
+			PrivateIncludePaths.Add("ThirdParty/LivePlusPlus");
+			PrivateDependencyModuleNames.Add("InputCore");
 		}
+		else
+		{
+			PrivateDefinitions.Add("LC_VERSION=1");
 
-		PublicAdditionalLibraries.Add(Path.Combine(ModuleDirectory, "Private", "External", "LC_JumpToSelf.lib"));
+			if (Target.Configuration == UnrealTargetConfiguration.Debug)
+			{
+				PrivateDefinitions.Add("LC_DEBUG=1");
+			}
+			else
+			{
+				PrivateDefinitions.Add("LC_DEBUG=0");
+			}
+
+			if (Target.Platform == UnrealTargetPlatform.Win64)
+			{
+				PrivateIncludePaths.Add("Developer/Windows/LiveCodingServer/Private/External");
+			}
+
+			PublicAdditionalLibraries.Add(Path.Combine(ModuleDirectory, "Private", "External", "LC_JumpToSelf.lib"));
+		}
 	}
 }

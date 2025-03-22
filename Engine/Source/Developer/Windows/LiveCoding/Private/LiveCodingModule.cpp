@@ -1,5 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#if LC_VERSION == 1
+
 #include "LiveCodingModule.h"
 #include "BuildSettings.h"
 #include "Modules/ModuleManager.h"
@@ -1688,3 +1690,5 @@ void LiveCodingTriggerReload()
 }
 
 #undef LOCTEXT_NAMESPACE
+
+#endif // LC_VERSION == 1

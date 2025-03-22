@@ -2,6 +2,8 @@
 
 #pragma once
 
+#if LC_VERSION == 1
+
 #include "ILiveCodingModule.h"
 #include "LiveCodingSettings.h"
 #include "Delegates/Delegate.h"
@@ -148,3 +150,4 @@ private:
 	void* GlobalMutex = NULL;
 };
 
+#endif // LC_VERSION == 1
