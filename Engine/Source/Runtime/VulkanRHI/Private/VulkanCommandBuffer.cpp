@@ -218,6 +218,7 @@ bool FVulkanCommandBuffer::AcquirePoolSetAndDescriptorsIfNeeded(const class FVul
 
 void FVulkanCommandBuffer::ResetFenceStatus()
 {
+	FScopeLock ScopeLock(CommandBufferPool->GetCS());
 	if (State == EState::Submitted)
 	{
 		bHasPipeline = false;
@@ -245,6 +246,19 @@ void FVulkanCommandBuffer::ResetFenceStatus()
 		State = EState::NeedReset;
 	}
 }
+
+void FVulkanCommandBuffer::SetSubmitted()
+{
+	FScopeLock Lock(CommandBufferPool->GetCS());
+	State = FVulkanCommandBuffer::EState::Submitted;
+	SubmittedTime = FPlatformTime::Seconds();
+
+#if RHI_NEW_GPU_PROFILER
+	CommandBuffer->FlushProfilerEvents(Payload->EventStream, SubmitTime);
+#endif // RHI_NEW_GPU_PROFILER
+}
+
+
 
 FVulkanCommandBufferPool::FVulkanCommandBufferPool(FVulkanDevice& InDevice, FVulkanContextCommon& InContext)
 	: Device(InDevice)

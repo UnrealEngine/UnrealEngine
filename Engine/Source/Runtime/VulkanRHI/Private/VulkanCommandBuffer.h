@@ -74,6 +74,8 @@ public:
 		return CommandBufferHandle;
 	}
 
+	void SetSubmitted();
+
 	void Begin(FVulkanQueryPool* QueryPool);
 	void End(FVulkanQueryPool* QueryPool);
 
