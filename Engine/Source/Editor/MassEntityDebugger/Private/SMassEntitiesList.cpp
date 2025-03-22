@@ -3,6 +3,7 @@
 #include "SMassEntitiesList.h"
 #include "MassDebuggerModel.h"
 #include "MassEntityTypes.h"
+#include "MassEntityView.h"
 #include "SMassBitSet.h"
 #include "Widgets/Text/SRichTextBlock.h"
 #include "Styling/AppStyle.h"
@@ -181,6 +182,20 @@ void SMassEntitiesList::SetEntities(const TArray<FMassEntityHandle>& InEntities)
 				{
 					AvailableFragmentNames.AddUnique(FragmentType->GetFName());
 				});
+
+				const FMassArchetypeSharedFragmentValues& SharedFragments = FMassDebugger::GetSharedFragmentValues(EntityManager, Entity);
+				const TArray<FConstSharedStruct>& ConstSharedStructs = SharedFragments.GetConstSharedFragments();
+				const TArray<FSharedStruct>& SharedStructs = SharedFragments.GetSharedFragments();
+
+				for (const FSharedStruct& SharedStruct : SharedStructs)
+				{
+					AvailableFragmentNames.AddUnique(SharedStruct.GetScriptStruct()->GetFName());
+				}
+
+				for (const FConstSharedStruct& ConstSharedStruct : ConstSharedStructs)
+				{
+					AvailableFragmentNames.AddUnique(ConstSharedStruct.GetScriptStruct()->GetFName());
+				}
 			}
 		}
 	}
@@ -232,9 +247,21 @@ void SMassEntitiesList::RefreshFragmentData()
 
 				for (FGridRow::FFragmentInfo& Info : Row.FragmentInfo)
 				{
-					if (Info.StructData.IsValid())
+					if (UE::Mass::IsA<FMassFragment>(Info.StructType))
 					{
 						FMassDebugger::GetFragmentData(EntityManager, Info.StructType, Row.Entity, Info.StructData);
+					}
+					else if (UE::Mass::IsA<FMassSharedFragment>(Info.StructType))
+					{
+						FMassDebugger::GetSharedFragmentData(EntityManager, Info.StructType, Row.Entity, Info.StructData);
+					}
+					else if (UE::Mass::IsA<FMassConstSharedFragment>(Info.StructType))
+					{
+						FMassDebugger::GetConstSharedFragmentData(EntityManager, Info.StructType, Row.Entity, Info.StructData);
+					}
+					else
+					{
+						ensureMsgf(false, TEXT("Invalid entity data type(%s)"), *Info.StructType->GetDisplayNameText().ToString());
 					}
 				}
 			}
@@ -340,10 +367,24 @@ void SMassEntitiesList::CreateFragmentSelectDropdown()
 			.Text(LOCTEXT("ClearAll", "Clear All"))
 			.OnClicked(FOnClicked::CreateSP(this, &SMassEntitiesList::OnClearAllSelectedFragmentsClicked))
 	];
+	
+	TSharedPtr<SScrollBox> FragmentScrollBox = SNew(SScrollBox);
+	DropdownContent->AddSlot()
+	.FillHeight(1.)
+	.Padding(5.0f)
+	[
+		FragmentScrollBox.ToSharedRef()
+	];
+
+	TSharedPtr<SVerticalBox> FragmentList = SNew(SVerticalBox);
+	FragmentScrollBox->AddSlot()
+	[
+		FragmentList.ToSharedRef()
+	];
 
 	for (const FName& FragmentName : AvailableFragmentNames)
 	{
-		DropdownContent->AddSlot()
+		FragmentList->AddSlot()
 		.AutoHeight()
 		.Padding(5.0f)
 		[
@@ -525,16 +566,41 @@ void SMassEntitiesList::SEntitiesTableRow::Construct(const FArguments& InArgs, c
 
 			for (int i = 0; i < FragmentDisplayCount; i++)
 			{
-				if (Row.FragmentInfo[i].StructType != OwnerList.SelectedFragmentTypes[i])
+				const UScriptStruct* StructType = OwnerList.SelectedFragmentTypes[i];
+				if (StructType && Row.FragmentInfo[i].StructType != StructType)
 				{
-					Row.FragmentInfo[i].StructType = OwnerList.SelectedFragmentTypes[i];
-					Row.FragmentInfo[i].StructData = FMassDebugger::GetFragmentData(EntityManager, OwnerList.SelectedFragmentTypes[i], Row.Entity);
-					if (Row.FragmentInfo[i].StructData.IsValid())
+					Row.FragmentInfo[i].StructType = StructType;
+					if (UE::Mass::IsA<FMassFragment>(StructType))
 					{
-						Row.FragmentInfo[i].PropertyRowGenerator = PropertyEditorModule.CreatePropertyRowGenerator(GeneratorArgs);
-						Row.FragmentInfo[i].PropertyRowGenerator->SetStructure(Row.FragmentInfo[i].StructData);
+						Row.FragmentInfo[i].StructData = FMassDebugger::GetFragmentData(EntityManager, OwnerList.SelectedFragmentTypes[i], Row.Entity);
+						if (Row.FragmentInfo[i].StructData.IsValid())
+						{
+							Row.FragmentInfo[i].PropertyRowGenerator = PropertyEditorModule.CreatePropertyRowGenerator(GeneratorArgs);
+							Row.FragmentInfo[i].PropertyRowGenerator->SetStructure(Row.FragmentInfo[i].StructData);
+						}
 					}
-					
+					else if (UE::Mass::IsA<FMassSharedFragment>(StructType))
+					{
+						Row.FragmentInfo[i].StructData = FMassDebugger::GetSharedFragmentData(EntityManager, OwnerList.SelectedFragmentTypes[i], Row.Entity);
+						if (Row.FragmentInfo[i].StructData.IsValid())
+						{
+							Row.FragmentInfo[i].PropertyRowGenerator = PropertyEditorModule.CreatePropertyRowGenerator(GeneratorArgs);
+							Row.FragmentInfo[i].PropertyRowGenerator->SetStructure(Row.FragmentInfo[i].StructData);
+						}
+					}
+					else if (UE::Mass::IsA<FMassConstSharedFragment>(StructType))
+					{
+						Row.FragmentInfo[i].StructData = FMassDebugger::GetConstSharedFragmentData(EntityManager, OwnerList.SelectedFragmentTypes[i], Row.Entity);
+						if (Row.FragmentInfo[i].StructData.IsValid())
+						{
+							Row.FragmentInfo[i].PropertyRowGenerator = PropertyEditorModule.CreatePropertyRowGenerator(GeneratorArgs);
+							Row.FragmentInfo[i].PropertyRowGenerator->SetStructure(Row.FragmentInfo[i].StructData);
+						}
+					}
+					else
+					{
+						ensureMsgf(false, TEXT("Invalid entity data type(%s)"), *StructType->GetDisplayNameText().ToString());
+					}
 				}
 			}
 		}

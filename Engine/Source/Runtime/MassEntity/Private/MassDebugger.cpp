@@ -1213,6 +1213,84 @@ bool FMassDebugger::GetFragmentData(const FMassEntityManager& EntityManager, con
 	return false;
 }
 
+const FMassArchetypeSharedFragmentValues& FMassDebugger::GetSharedFragmentValues(const FMassEntityManager& EntityManager, FMassEntityHandle Entity)
+{
+	TSharedPtr<FMassArchetypeData> Archetype = EntityManager.DebugGetEntityStorageInterface().GetArchetypeAsShared(Entity.Index);
+	if (Archetype.IsValid())
+	{
+		return Archetype->GetSharedFragmentValues(Entity);
+	}
+
+	static FMassArchetypeSharedFragmentValues Dummy;
+	return Dummy;
+}
+
+TSharedPtr<FStructOnScope> FMassDebugger::GetSharedFragmentData(const FMassEntityManager& EntityManager, const UScriptStruct* FragmentType, FMassEntityHandle Entity)
+{
+	TSharedPtr<FStructOnScope> StructOnScope = MakeShared<FStructOnScope>(FragmentType);
+	if (GetSharedFragmentData(EntityManager, FragmentType, Entity, StructOnScope))
+	{
+		return StructOnScope;
+	}
+	return nullptr;
+}
+
+bool FMassDebugger::GetSharedFragmentData(const FMassEntityManager& EntityManager, const UScriptStruct* FragmentType, FMassEntityHandle Entity, TSharedPtr<FStructOnScope>& OutStructData)
+{
+	TSharedPtr<FMassArchetypeData> Archetype = EntityManager.DebugGetEntityStorageInterface().GetArchetypeAsShared(Entity.Index);
+	if (Archetype.IsValid())
+	{
+		const FSharedStruct* SharedFragment = Archetype->GetSharedFragmentValues(Entity).GetSharedFragments().FindByPredicate(FStructTypeEqualOperator(FragmentType));
+		void* FragmentData = (SharedFragment != nullptr) ? SharedFragment->GetMemory() : nullptr;
+
+		if (FragmentData)
+		{
+			const UStruct* AsUStruct = FragmentType;
+			if (OutStructData->GetStruct() != AsUStruct)
+			{
+				OutStructData->Initialize(FragmentType);
+			}
+
+			CastChecked<UScriptStruct>(OutStructData->GetStruct())->CopyScriptStruct(OutStructData->GetStructMemory(), FragmentData);
+			return true;
+		}
+	}
+	return false;
+}
+
+TSharedPtr<FStructOnScope> FMassDebugger::GetConstSharedFragmentData(const FMassEntityManager& EntityManager, const UScriptStruct* FragmentType, FMassEntityHandle Entity)
+{
+	TSharedPtr<FStructOnScope> StructOnScope = MakeShared<FStructOnScope>(FragmentType);
+	if (GetConstSharedFragmentData(EntityManager, FragmentType, Entity, StructOnScope))
+	{
+		return StructOnScope;
+	}
+	return nullptr;
+}
+
+bool FMassDebugger::GetConstSharedFragmentData(const FMassEntityManager& EntityManager, const UScriptStruct* FragmentType, FMassEntityHandle Entity, TSharedPtr<FStructOnScope>& OutStructData)
+{
+	TSharedPtr<FMassArchetypeData> Archetype = EntityManager.DebugGetEntityStorageInterface().GetArchetypeAsShared(Entity.Index);
+	if (Archetype.IsValid())
+	{
+		const FConstSharedStruct* SharedFragment = Archetype->GetSharedFragmentValues(Entity).GetConstSharedFragments().FindByPredicate(FStructTypeEqualOperator(FragmentType));
+		const void* FragmentData = (SharedFragment != nullptr) ? SharedFragment->GetMemory() : nullptr;
+
+		if (FragmentData)
+		{
+			const UStruct* AsUStruct = FragmentType;
+			if (OutStructData->GetStruct() != AsUStruct)
+			{
+				OutStructData->Initialize(FragmentType);
+			}
+
+			CastChecked<UScriptStruct>(OutStructData->GetStruct())->CopyScriptStruct(OutStructData->GetStructMemory(), FragmentData);
+			return true;
+		}
+	}
+	return false;
+}
+
 void FMassDebugger::UpdateHasBreakpoint()
 {
 	bHasBreakpoint = false;
