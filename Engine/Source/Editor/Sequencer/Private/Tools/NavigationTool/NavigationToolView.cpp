@@ -138,12 +138,6 @@ void FNavigationToolView::CreateColumns(const TSharedRef<FNavigationToolProvider
 
 void FNavigationToolView::CreateDefaultColumnViews(const TSharedRef<FNavigationToolProvider>& InProvider)
 {
-	const TSharedPtr<FNavigationTool> Tool = WeakTool.Pin();
-	if (!Tool.IsValid())
-	{
-		return;
-	}
-
 	InProvider->OnExtendColumnViews(ToolSettings->GetCustomColumnViews());
 	ToolSettings->SaveConfig();
 }

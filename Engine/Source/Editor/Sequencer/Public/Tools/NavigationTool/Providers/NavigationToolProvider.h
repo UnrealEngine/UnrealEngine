@@ -35,10 +35,10 @@ public:
 	/** Ensure saved editor only data contains an entry for a specific view, creating it if necessary */
 	void EnsureToolViewCount(const INavigationTool& InTool, const int32 InToolViewId);
 
-	const TArray<FName>& GetExtendedColumnNames() const;
+	const TArray<FName>& GetExtendedColumnViewNames() const;
 
 protected:
-	TArray<FName> ExtendedColumnNames;
+	TArray<FName> ExtendedColumnViewNames;
 };
 
 }

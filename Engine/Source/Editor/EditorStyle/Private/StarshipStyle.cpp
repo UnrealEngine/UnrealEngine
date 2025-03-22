@@ -2525,9 +2525,13 @@ void FStarshipEditorStyle::FStyle::SetupSequencerStyles()
 		EndTimeSpinStyle.SetForegroundColor(FStyleColors::AccentRed);
 		Set("Sequencer.NavigationTool.OutTime.SpinBox", EndTimeSpinStyle);
 
-		FEditableTextBoxStyle NonEditableTextBoxStyle = GetWidgetStyle<FEditableTextBoxStyle>(TEXT("Graph.EditableTextBox"));
-		NonEditableTextBoxStyle.SetForegroundColor(FSlateColor::UseSubduedForeground());
-		NonEditableTextBoxStyle.BackgroundImageReadOnly = FSlateRoundedBoxBrush(FStyleColors::Background, 4.0f, FSlateColor::UseSubduedForeground(), 1.0f);
+		FEditableTextBoxStyle NonEditableTextBoxStyle = FEditableTextBoxStyle()
+			.SetPadding(FMargin(4.f))
+			.SetForegroundColor(FSlateColor::UseSubduedForeground())
+			.SetBackgroundImageNormal(BOX_BRUSH("Graph/CommonWidgets/TextBox", FMargin(4.0f/16.0f)))
+			.SetBackgroundImageHovered(BOX_BRUSH("Graph/CommonWidgets/TextBox_Hovered", FMargin(4.0f/16.0f)))
+			.SetBackgroundImageFocused(BOX_BRUSH("Graph/CommonWidgets/TextBox_Hovered", FMargin(4.0f/16.0f)))
+			.SetBackgroundImageReadOnly(FSlateRoundedBoxBrush(FStyleColors::Background, 4.0f, FStyleColors::InputOutline, 1.0f));
 		Set("Sequencer.NavigationTool.NonEditableTextBox", NonEditableTextBoxStyle);
 	}
 }

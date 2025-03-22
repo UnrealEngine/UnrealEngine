@@ -202,7 +202,7 @@ void FNavigationTool::OnProvidersChanged(const TSharedRef<INavigationTool>& InTo
 		UNavigationToolSettings* const ToolSettings = GetMutableDefault<UNavigationToolSettings>();
 		TSet<FNavigationToolColumnView>& CustomColumnViews = ToolSettings->GetCustomColumnViews();
 
-		for (const FName ColumnViewName : InProvider->GetExtendedColumnNames())
+		for (const FName ColumnViewName : InProvider->GetExtendedColumnViewNames())
 		{
 			CustomColumnViews.Remove(ColumnViewName);
 		}

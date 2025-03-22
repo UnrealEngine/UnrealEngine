@@ -10,10 +10,10 @@ void FNavigationToolProvider::OnExtendColumnViews(TSet<FNavigationToolColumnView
 {
 	INavigationToolProvider::OnExtendColumnViews(OutColumnViews);
 
-	ExtendedColumnNames.Reset(OutColumnViews.Num());
+	ExtendedColumnViewNames.Reset(OutColumnViews.Num());
 	for (const FNavigationToolColumnView& ColumnView : OutColumnViews)
 	{
-		ExtendedColumnNames.Add(ColumnView.ViewName);
+		ExtendedColumnViewNames.Add(ColumnView.ViewName);
 	}
 }
 
@@ -104,9 +104,9 @@ void FNavigationToolProvider::EnsureToolViewCount(const INavigationTool& InTool,
 	}
 }
 
-const TArray<FName>& FNavigationToolProvider::GetExtendedColumnNames() const
+const TArray<FName>& FNavigationToolProvider::GetExtendedColumnViewNames() const
 {
-	return ExtendedColumnNames;
+	return ExtendedColumnViewNames;
 }
 
 TOptional<EItemDropZone> FNavigationToolProvider::OnToolItemCanAcceptDrop(const FDragDropEvent& InDragDropEvent
