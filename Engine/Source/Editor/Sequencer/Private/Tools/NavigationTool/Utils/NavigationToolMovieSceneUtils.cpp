@@ -17,7 +17,7 @@ UMovieSceneSubSection* FindSequenceSubSection(ISequencer& InSequencer, UMovieSce
 		return nullptr;
 	}
 
-	const FMovieSceneSequenceIDRef SequenceID = EvaluationState->FindSequenceId(InSequence);
+	FMovieSceneSequenceIDRef SequenceID = EvaluationState->FindSequenceId(InSequence);
 
 	return InSequencer.FindSubSection(SequenceID);
 }

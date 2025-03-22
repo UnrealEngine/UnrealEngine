@@ -30,7 +30,7 @@ FName FNavigationToolObjectIconCustomization::GetToolItemIdentifier() const
 
 bool FNavigationToolObjectIconCustomization::HasOverrideIcon(TSharedPtr<const FNavigationToolItem> InToolItem) const
 {
-	if (const FNavigationToolObject* ObjectItem = InToolItem->CastTo<FNavigationToolObject>())
+	/*if (const FNavigationToolObject* ObjectItem = InToolItem->CastTo<FNavigationToolObject>())
 	{
 		if (const UObject* Object = ObjectItem->GetObject())
 		{
@@ -39,7 +39,7 @@ bool FNavigationToolObjectIconCustomization::HasOverrideIcon(TSharedPtr<const FN
 				return ObjectClass->GetFName() == SupportedClassName;
 			}
 		}
-	}
+	}*/
 
 	return false;
 }

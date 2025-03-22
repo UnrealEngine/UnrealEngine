@@ -22,7 +22,7 @@ FNavigationToolBinding::FNavigationToolBinding(INavigationTool& InTool
 	, const FMovieSceneBinding& InBinding
 	, UObject* const InObject
 	, const FNavigationToolItemPtr& InReferencingItem)
-	: Super(InTool, InParentItem, InObject, InReferencingItem, Binding.GetObjectGuid().ToString())
+	: Super(InTool, InParentItem, InObject, InReferencingItem, InBinding.GetObjectGuid().ToString())
 	, Binding(InBinding)
 {
 }

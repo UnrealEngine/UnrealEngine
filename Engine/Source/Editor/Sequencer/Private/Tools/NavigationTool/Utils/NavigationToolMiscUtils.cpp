@@ -30,7 +30,7 @@ FSourceControlStatePtr GetSourceControlState(UPackage* const InPackage)
 		return nullptr;
 	}
 
-	return SourceControlProvider.GetState({ InPackage }, EStateCacheUsage::Use);
+	return SourceControlProvider.GetState(InPackage, EStateCacheUsage::Use);
 }
 
 const FSlateBrush* GetSourceControlStatusBrush(UPackage* const InPackage)
@@ -69,7 +69,7 @@ void FocusSequence(const INavigationTool& InTool, UMovieSceneSequence& InSequenc
 		return;
 	}
 
-	const FMovieSceneSequenceIDRef SequenceID = EvaluationState->FindSequenceId(&InSequence);
+	FMovieSceneSequenceIDRef SequenceID = EvaluationState->FindSequenceId(&InSequence);
 
 	UMovieSceneSubSection* const SubSection = Sequencer->FindSubSection(SequenceID);
 	if (IsValid(SubSection))
