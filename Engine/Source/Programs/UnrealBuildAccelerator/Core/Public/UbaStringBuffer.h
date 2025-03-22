@@ -9,7 +9,7 @@ namespace uba
 	struct StringView;
 
 	bool StartsWith(const tchar* data, const tchar* str, bool ignoreCase = true);
-	bool EndsWith(const tchar* str, u64 strLen, const tchar* value, bool ignoreCase = true);
+	bool EndsWith(const tchar* str, u64 strLen, const tchar* value, u64 valueLen, bool ignoreCase);
 	bool Contains(const tchar* str, const tchar* sub, bool ignoreCase = true, const tchar** pos = nullptr);
 	bool Equals(const tchar* str1, const tchar* str2, bool ignoreCase = true);
 	bool Equals(const tchar* str1, const tchar* str2, u64 count, bool ignoreCase = true);
@@ -55,7 +55,8 @@ namespace uba
 		bool IsEmpty() const { return count == 0; }
 		bool StartsWith(const tchar* str, bool ignoreCase = true) const { return uba::StartsWith(data, str, ignoreCase); }
 		bool StartsWith(const StringView& str, bool ignoreCase = true) const;
-		bool EndsWith(const tchar* value, bool ignoreCase = true) const { return uba::EndsWith(data, count, value, ignoreCase); }
+		bool EndsWith(const tchar* value, bool ignoreCase = true) const;
+		bool EndsWith(const StringView& value, bool ignoreCase = true) const;
 		bool Contains(tchar c) const;
 		bool Contains(const tchar* str, bool ignoreCase = true, const tchar** pos = nullptr) const { return uba::Contains(data, str, ignoreCase, pos); }
 		bool Equals(const tchar* str, bool ignoreCase = true) const { return uba::Equals(data, str, ignoreCase); }
@@ -112,7 +113,8 @@ namespace uba
 
 		bool IsEmpty() const { return count == 0; }
 		bool StartsWith(const tchar* str, bool ignoreCase = true) const { return uba::StartsWith(data, str, ignoreCase); }
-		bool EndsWith(const tchar* value, bool ignoreCase = true) const { return uba::EndsWith(data, count, value, ignoreCase); }
+		bool EndsWith(const StringView& value, bool ignoreCase = true) const { return uba::EndsWith(data, count, value.data, value.count, ignoreCase); }
+		bool EndsWith(const tchar* value, bool ignoreCase = true) const;
 		bool Contains(const tchar* str, bool ignoreCase = true) const { return uba::Contains(data, str, ignoreCase); }
 		bool Equals(const tchar* str, bool ignoreCase = true) const { return uba::Equals(data, str, ignoreCase); }
 		bool Equals(const StringView& str, bool ignoreCase = true) const { return count == str.count && uba::Equals(data, str.data, count, ignoreCase); }

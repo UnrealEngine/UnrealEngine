@@ -323,7 +323,7 @@ namespace uba
 		//if (EndsWith(startInfo.application, TStrlen(startInfo.application), "/sh")) // For some reason the local shell application on the helpers hang (need to investigate aws shell application)
 		//	return true;
 		#elif PLATFORM_WINDOWS
-		if (EndsWith(startInfo.application, TStrlen(startInfo.application), TC("system32\\cmd.exe"))) // We want to use local cmd.exe.. wine does not support kernel calls called by windows 11's cmd.exe for example
+		if (ToView(startInfo.application).EndsWith(TCV("system32\\cmd.exe"))) // We want to use local cmd.exe.. wine does not support kernel calls called by windows 11's cmd.exe for example
 			return true;
 		#endif
 
@@ -505,7 +505,7 @@ namespace uba
 		if (auto parent = process.m_parentProcess)
 		{
 			auto& si = parent->m_startInfo;
-			if (EndsWith(si.application, TStrlen(si.application), "/sh"))
+			if (ToView(si.application).EndsWith(TCV("/sh")))
 			{
 				FlushWrittenFiles(*parent);
 				StackBinaryReader<SendMaxSize> reader;

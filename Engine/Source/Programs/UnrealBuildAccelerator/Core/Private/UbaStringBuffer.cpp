@@ -29,9 +29,8 @@ namespace uba
 		}
 	}
 
-	bool EndsWith(const tchar* str, u64 strLen, const tchar* value, bool ignoreCase)
+	bool EndsWith(const tchar* str, u64 strLen, const tchar* value, u64 valueLen, bool ignoreCase)
 	{
-		u64 valueLen = TStrlen(value);
 		if (strLen < valueLen)
 			return false;
 		if (!ignoreCase)
@@ -316,6 +315,16 @@ namespace uba
 		return str.count >= count && uba::StartsWith(data, str.data, ignoreCase);
 	}
 
+	bool StringBufferBase::EndsWith(const tchar* value, bool ignoreCase) const
+	{
+		return uba::EndsWith(data, count, value, TStrlen(value), ignoreCase);
+	}
+
+	bool StringBufferBase::EndsWith(const StringView& value, bool ignoreCase) const
+	{
+		return uba::EndsWith(data, count, value.data, value.count, ignoreCase);
+	}
+
 	bool StringBufferBase::Equals(const StringView& str, bool ignoreCase) const
 	{
 		return count == str.count && uba::Equals(data, str.data, count, ignoreCase);
@@ -410,6 +419,11 @@ namespace uba
 		out[toCopy] = 0;
 		return toCopy;
 		#endif
+	}
+
+	bool StringView::EndsWith(const tchar* value, bool ignoreCase) const
+	{
+		return uba::EndsWith(data, count, value, TStrlen(value), ignoreCase);
 	}
 
 	StringView ToView(const tchar* s)
