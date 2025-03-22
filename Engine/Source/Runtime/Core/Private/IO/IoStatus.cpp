@@ -6,6 +6,8 @@
 #include "HAL/UnrealMemory.h"
 #include "Logging/LogCategory.h"
 #include "Logging/LogMacros.h"
+#include "Experimental/UnifiedError/UnifiedError.h"
+#include "Experimental/IO/IoStatusError.h"
 #include "Math/UnrealMathUtility.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogIoStatus, Log, All);
@@ -110,3 +112,4 @@ FIoStatusBuilder operator<<(const FIoStatus& Status, FStringView String)
 { 
 	return FIoStatusBuilder(Status, String);
 }
+
