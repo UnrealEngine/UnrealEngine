@@ -73,7 +73,7 @@ public:
 	TArray<FName> PropertiesToShow;
 
 	//~ UPropertyViewBase interface
-private:
+protected:
 	virtual void BuildContentWidget() override;
 	virtual void OnObjectChanged() override;
 	//~ End of UPropertyViewBase interface
