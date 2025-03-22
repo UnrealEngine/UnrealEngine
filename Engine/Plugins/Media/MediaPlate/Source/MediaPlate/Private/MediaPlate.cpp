@@ -6,7 +6,7 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "HoldoutCompositeComponent.h"
-#include "HoldoutCompositeSubsystem.h"
+#include "CompositeCoreSubsystem.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -169,18 +169,18 @@ void AMediaPlate::SetHoldoutCompositeEnabled(bool bInEnabled)
 {
 	bEnableHoldoutComposite = bInEnabled;
 
-	UHoldoutCompositeSubsystem* HoldoutCompositeSubsystem = UWorld::GetSubsystem<UHoldoutCompositeSubsystem>(GetWorld());
-	if (IsValid(HoldoutCompositeSubsystem))
+	UCompositeCoreSubsystem* CompositeSubsystem = UWorld::GetSubsystem<UCompositeCoreSubsystem>(GetWorld());
+	if (IsValid(CompositeSubsystem))
 	{
 		if (bEnableHoldoutComposite)
 		{
 			// Note: re-registering the same component is safe.
-			HoldoutCompositeSubsystem->RegisterPrimitive(StaticMeshComponent);
+			CompositeSubsystem->RegisterPrimitive(StaticMeshComponent);
 		}
 		else
 		{
 			// Note: destroyed components are also automatically removed by the system.
-			HoldoutCompositeSubsystem->UnregisterPrimitive(StaticMeshComponent);
+			CompositeSubsystem->UnregisterPrimitive(StaticMeshComponent);
 		}
 	}
 }

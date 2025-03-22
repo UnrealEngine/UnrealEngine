@@ -2,11 +2,11 @@
 
 using UnrealBuildTool;
 
-public class HoldoutComposite : ModuleRules
+public class CompositeCore : ModuleRules
 {
-	public HoldoutComposite(ReadOnlyTargetRules Target) : base(Target)
+	public CompositeCore(ReadOnlyTargetRules Target) : base(Target)
 	{
-		// The HoldoutComposite plugin is distributed with engine hot fixes and thus isn't tied to binary
+		// The CompositeCore plugin is distributed with engine hot fixes and thus isn't tied to binary
 		// compatibility between hotfixes by only using Public/ interface of the renderer, but also Internal/ ones.
 		bTreatAsEngineModule = true;
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;

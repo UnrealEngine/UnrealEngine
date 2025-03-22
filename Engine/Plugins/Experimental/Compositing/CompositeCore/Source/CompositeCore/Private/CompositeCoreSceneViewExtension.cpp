@@ -1,9 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "HoldoutCompositeSceneViewExtension.h"
+#include "CompositeCoreSceneViewExtension.h"
 
-#include "HoldoutCompositeModule.h"
-#include "HoldoutComposite.h"
+#include "CompositeCoreModule.h"
 
 #include "CommonRenderResources.h"
 #include "Components/PrimitiveComponent.h"
@@ -25,12 +24,12 @@
 #include "SystemTextures.h"
 #include "TextureResource.h"
 
-DECLARE_GPU_STAT_NAMED(FHoldoutCompositeDilate, TEXT("HoldoutComposite.Dilate"));
+DECLARE_GPU_STAT_NAMED(FCompositeCoreDilate, TEXT("CompositeCore.Dilate"));
 
-class FHoldoutCompositeDilateShader : public FGlobalShader
+class FCompositeCoreDilateShader : public FGlobalShader
 {
-	DECLARE_GLOBAL_SHADER(FHoldoutCompositeDilateShader);
-	SHADER_USE_PARAMETER_STRUCT(FHoldoutCompositeDilateShader, FGlobalShader);
+	DECLARE_GLOBAL_SHADER(FCompositeCoreDilateShader);
+	SHADER_USE_PARAMETER_STRUCT(FCompositeCoreDilateShader, FGlobalShader);
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, InputTexture)
@@ -47,35 +46,35 @@ class FHoldoutCompositeDilateShader : public FGlobalShader
 
 	static const uint32 ThreadGroupSize = 16;
 };
-IMPLEMENT_GLOBAL_SHADER(FHoldoutCompositeDilateShader, "/Plugin/HoldoutComposite/Private/HoldoutCompositeDilate.usf", "MainCS", SF_Compute);
+IMPLEMENT_GLOBAL_SHADER(FCompositeCoreDilateShader, "/Plugin/CompositeCore/Private/CompositeCoreDilate.usf", "MainCS", SF_Compute);
 
 namespace UE
 {
-	namespace HoldoutComposite
+	namespace CompositeCore
 	{
 		namespace Private
 		{
 			void AddDilatePass(FRDGBuilder& GraphBuilder, FRDGTextureRef Input, FRDGTextureRef Output, ERHIFeatureLevel::Type FeatureLevel)
 			{
-				RDG_EVENT_SCOPE_STAT(GraphBuilder, FHoldoutCompositeDilate, "HoldoutComposite.Dilate");
-				RDG_GPU_STAT_SCOPE(GraphBuilder, FHoldoutCompositeDilate);
+				RDG_EVENT_SCOPE_STAT(GraphBuilder, FCompositeCoreDilate, "CompositeCore.Dilate");
+				RDG_GPU_STAT_SCOPE(GraphBuilder, FCompositeCoreDilate);
 
 				FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(FeatureLevel);
 				const FIntPoint TextureSize = Input->Desc.Extent;
 
-				FHoldoutCompositeDilateShader::FParameters* PassParameters = GraphBuilder.AllocParameters<FHoldoutCompositeDilateShader::FParameters>();
+				FCompositeCoreDilateShader::FParameters* PassParameters = GraphBuilder.AllocParameters<FCompositeCoreDilateShader::FParameters>();
 				PassParameters->InputTexture = Input;
 				PassParameters->RWOutputTexture = GraphBuilder.CreateUAV(Output);
 				PassParameters->Dimensions = TextureSize;
 
-				TShaderMapRef<FHoldoutCompositeDilateShader> ComputeShader(GlobalShaderMap);
+				TShaderMapRef<FCompositeCoreDilateShader> ComputeShader(GlobalShaderMap);
 				FComputeShaderUtils::AddPass(
 					GraphBuilder,
-					RDG_EVENT_NAME("HoldoutComposite.Dilate (%dx%d)", TextureSize.X, TextureSize.Y),
+					RDG_EVENT_NAME("CompositeCore.Dilate (%dx%d)", TextureSize.X, TextureSize.Y),
 					GSupportsEfficientAsyncCompute ? ERDGPassFlags::AsyncCompute : ERDGPassFlags::Compute,
 					ComputeShader,
 					PassParameters,
-					FComputeShaderUtils::GetGroupCount(TextureSize, FHoldoutCompositeDilateShader::ThreadGroupSize)
+					FComputeShaderUtils::GetGroupCount(TextureSize, FCompositeCoreDilateShader::ThreadGroupSize)
 				);
 			}
 
@@ -99,16 +98,17 @@ namespace UE
 	}
 }
 
-class FHoldoutCompositeCustomRenderPass : public FCustomRenderPassBase
+class FCompositeCoreCustomRenderPass : public FCustomRenderPassBase
 {
 public:
-	IMPLEMENT_CUSTOM_RENDER_PASS(FHoldoutCompositeCustomRenderPass);
+	IMPLEMENT_CUSTOM_RENDER_PASS(FCompositeCoreCustomRenderPass);
 
-	FHoldoutCompositeCustomRenderPass(const FIntPoint& InRenderTargetSize, FHoldoutCompositeSceneViewExtension* InParentExtension, FSceneView& InView)
-		: FCustomRenderPassBase(TEXT("HoldoutCompositeCustomRenderPass"), ERenderMode::DepthAndBasePass, ERenderOutput::SceneColorAndAlpha, InRenderTargetSize)
+	FCompositeCoreCustomRenderPass(const FIntPoint& InRenderTargetSize, FCompositeCoreSceneViewExtension* InParentExtension, FSceneView& InView, int32 InDilationSize)
+		: FCustomRenderPassBase(TEXT("CompositeCoreCustomRenderPass"), ERenderMode::DepthAndBasePass, ERenderOutput::SceneColorAndAlpha, InRenderTargetSize)
 		, ParentExtension(InParentExtension)
 		, ViewId(InView.GetViewKey())
 		, ViewFeatureLevel(InView.GetFeatureLevel())
+		, DilationSize(InDilationSize)
 	{
 		bSceneColorWithTranslucent = true;
 	}
@@ -116,35 +116,41 @@ public:
 	virtual void OnPreRender(FRDGBuilder& GraphBuilder) override
 	{
 		const FRDGTextureDesc TextureDesc = FRDGTextureDesc::Create2D(RenderTargetSize, PF_FloatRGBA, FClearValueBinding::Black, TexCreate_RenderTargetable | TexCreate_ShaderResource);
-		RenderTargetTexture = GraphBuilder.CreateTexture(TextureDesc, TEXT("HoldoutCompositeCustomTexture"));
+		RenderTargetTexture = GraphBuilder.CreateTexture(TextureDesc, TEXT("CompositeCoreCustomTexture"));
 		AddClearRenderTargetPass(GraphBuilder, RenderTargetTexture, FLinearColor::Black, FIntRect(FInt32Point(), RenderTargetSize));
 	}
 
 	virtual void OnPostRender(FRDGBuilder& GraphBuilder) override
 	{
 		const FRDGTextureDesc TextureDesc = FRDGTextureDesc::Create2D(RenderTargetTexture->Desc.Extent, PF_FloatRGBA, FClearValueBinding::Black, TexCreate_UAV | TexCreate_ShaderResource | TexCreate_RenderTargetable);
-		FRDGTextureRef Output = GraphBuilder.CreateTexture(TextureDesc, TEXT("HoldoutCompositeProcessedTexture"));
+		FRDGTextureRef Output = GraphBuilder.CreateTexture(TextureDesc, TEXT("CompositeCoreProcessedTexture"));
 
-		UE::HoldoutComposite::Private::AddDilatePass(GraphBuilder, RenderTargetTexture, Output, ViewFeatureLevel);
+		// TODO: Add support for wider dilation
+		if (DilationSize > 0)
+		{
+			UE::CompositeCore::Private::AddDilatePass(GraphBuilder, RenderTargetTexture, Output, ViewFeatureLevel);
+		}
 
 		ParentExtension->CollectCustomRenderTarget(ViewId, GraphBuilder.ConvertToExternalTexture(Output));
 	}
 
 private:
 
-	FHoldoutCompositeSceneViewExtension* ParentExtension;
+	FCompositeCoreSceneViewExtension* ParentExtension;
 	const uint32 ViewId;
 	const ERHIFeatureLevel::Type ViewFeatureLevel;
+	const int32 DilationSize;
 };
 
-FHoldoutCompositeSceneViewExtension::FHoldoutCompositeSceneViewExtension(const FAutoRegister& AutoReg, UWorld* InWorld)
+FCompositeCoreSceneViewExtension::FCompositeCoreSceneViewExtension(const FAutoRegister& AutoReg, UWorld* InWorld)
 	: FWorldSceneViewExtension(AutoReg, InWorld)
 {
+	BuiltInRenderPassOptions = UE::CompositeCore::FBuiltInRenderPassOptions{};
 }
 
-FHoldoutCompositeSceneViewExtension::~FHoldoutCompositeSceneViewExtension() = default;
+FCompositeCoreSceneViewExtension::~FCompositeCoreSceneViewExtension() = default;
 
-void FHoldoutCompositeSceneViewExtension::RegisterPrimitives_GameThread(const TArray<UPrimitiveComponent*>& InPrimitiveComponents)
+void FCompositeCoreSceneViewExtension::RegisterPrimitives_GameThread(const TArray<UPrimitiveComponent*>& InPrimitiveComponents)
 {
 	check(IsInGameThread());
 
@@ -165,7 +171,7 @@ void FHoldoutCompositeSceneViewExtension::RegisterPrimitives_GameThread(const TA
 	}
 }
 
-void FHoldoutCompositeSceneViewExtension::UnregisterPrimitives_GameThread(const TArray<UPrimitiveComponent*>& InPrimitiveComponents)
+void FCompositeCoreSceneViewExtension::UnregisterPrimitives_GameThread(const TArray<UPrimitiveComponent*>& InPrimitiveComponents)
 {
 	check(IsInGameThread());
 
@@ -186,40 +192,43 @@ void FHoldoutCompositeSceneViewExtension::UnregisterPrimitives_GameThread(const 
 	}
 }
 
-void FHoldoutCompositeSceneViewExtension::SetCompositeTextureOverride_GameThread(UTexture* InTextureOverride)
+void FCompositeCoreSceneViewExtension::SetCompositeTextureOverride_GameThread(UTexture* InTextureOverride)
 {
 	CompositeTextureOverride = InTextureOverride;
 }
 
-void FHoldoutCompositeSceneViewExtension::RegisterActorRenderWork_GameThread(UE::HoldoutComposite::Private::FRenderWork&& InWork, TOptional<int32> InViewUserFlagsOverride)
+void FCompositeCoreSceneViewExtension::SetPostRenderWork_GameThread(UE::CompositeCore::FPostRenderWork&& InWork)
 {
-	ViewUserFlagsOverride_GameThread = InViewUserFlagsOverride;
-
-	ENQUEUE_RENDER_COMMAND(CopyHoldoutCompositeRenderWork)(
+	ENQUEUE_RENDER_COMMAND(CopyCompositeCoreRenderWork)(
 		[InWork = MoveTemp(InWork), WeakThis = AsWeak()](FRHICommandListImmediate& RHICmdList) mutable
 		{
-			TSharedPtr<FHoldoutCompositeSceneViewExtension> SVE = StaticCastSharedPtr<FHoldoutCompositeSceneViewExtension>(WeakThis.Pin());
+			TSharedPtr<FCompositeCoreSceneViewExtension> SVE = StaticCastSharedPtr<FCompositeCoreSceneViewExtension>(WeakThis.Pin());
 			if (SVE.IsValid())
 			{
-				SVE->ActorWork_RenderThread = MoveTemp(InWork);
+				SVE->PostRenderWork_RenderThread = MoveTemp(InWork);
 			}
 		});
 }
 
-void FHoldoutCompositeSceneViewExtension::RegisterActorRenderWork_GameThread()
+void FCompositeCoreSceneViewExtension::ResetPostRenderWork_GameThread()
 {
-	ENQUEUE_RENDER_COMMAND(CopyHoldoutCompositeRenderWork)(
+	ENQUEUE_RENDER_COMMAND(CopyCompositeCoreRenderWork)(
 		[WeakThis = AsWeak()](FRHICommandListImmediate& RHICmdList)
 		{
-			TSharedPtr<FHoldoutCompositeSceneViewExtension> SVE = StaticCastSharedPtr<FHoldoutCompositeSceneViewExtension>(WeakThis.Pin());
+			TSharedPtr<FCompositeCoreSceneViewExtension> SVE = StaticCastSharedPtr<FCompositeCoreSceneViewExtension>(WeakThis.Pin());
 			if (SVE.IsValid())
 			{
-				SVE->ActorWork_RenderThread.Reset();
+				SVE->PostRenderWork_RenderThread.Reset();
 			}
 		});
 }
 
-bool FHoldoutCompositeSceneViewExtension::IsActiveThisFrame_Internal(const FSceneViewExtensionContext& Context) const
+void FCompositeCoreSceneViewExtension::SetBuiltInRenderPassOptions_GameThread(const UE::CompositeCore::FBuiltInRenderPassOptions& InOptions)
+{
+	BuiltInRenderPassOptions = InOptions;
+}
+
+bool FCompositeCoreSceneViewExtension::IsActiveThisFrame_Internal(const FSceneViewExtensionContext& Context) const
 {
 	bool bIsActive = FWorldSceneViewExtension::IsActiveThisFrame_Internal(Context);
 	bIsActive &= !CompositePrimitives.IsEmpty();
@@ -231,29 +240,36 @@ bool FHoldoutCompositeSceneViewExtension::IsActiveThisFrame_Internal(const FScen
 
 //~ Begin ISceneViewExtension Interface
 
-int32 FHoldoutCompositeSceneViewExtension::GetPriority() const
+int32 FCompositeCoreSceneViewExtension::GetPriority() const
 {
-	return GetDefault<UHoldoutCompositePluginSettings>()->SceneViewExtensionPriority;
+	return GetDefault<UCompositeCorePluginSettings>()->SceneViewExtensionPriority;
 }
 
-const UE::HoldoutComposite::Private::FRenderWork& FHoldoutCompositeSceneViewExtension::GetRenderWork() const
+const UE::CompositeCore::FPostRenderWork& FCompositeCoreSceneViewExtension::GetRenderWork() const
 {
-	if (ActorWork_RenderThread.IsSet())
+	if (PostRenderWork_RenderThread.IsSet())
 	{
-		return ActorWork_RenderThread.GetValue();
+		return PostRenderWork_RenderThread.GetValue();
 	}
 	else
 	{
-		return UE::HoldoutComposite::Private::FRenderWork::GetDefault();
+		return UE::CompositeCore::FPostRenderWork::GetDefault();
 	}
 }
 
-void FHoldoutCompositeSceneViewExtension::SetupViewFamily(FSceneViewFamily& InViewFamily)
+void FCompositeCoreSceneViewExtension::SetupViewFamily(FSceneViewFamily& InViewFamily)
 {
-
+	// Cleanup invalid primitives.
+	for (auto Iter = CompositePrimitives.CreateIterator(); Iter; ++Iter)
+	{
+		if (!Iter->IsValid())
+		{
+			Iter.RemoveCurrent();
+		}
+	}
 }
 
-void FHoldoutCompositeSceneViewExtension::SetupView(FSceneViewFamily& InViewFamily, FSceneView& InView)
+void FCompositeCoreSceneViewExtension::SetupView(FSceneViewFamily& InViewFamily, FSceneView& InView)
 {
 	// Disable custom render pass for view families without primitive alpha holdout support.
 	if (InViewFamily.EngineShowFlags.AllowPrimitiveAlphaHoldout == 0)
@@ -264,7 +280,7 @@ void FHoldoutCompositeSceneViewExtension::SetupView(FSceneViewFamily& InViewFami
 	const TWeakObjectPtr<UWorld> WorldPtr = GetWorld();
 	check(WorldPtr.IsValid());
 
-	TSet<FPrimitiveComponentId> HoldoutCompositePrimitiveIds;
+	TSet<FPrimitiveComponentId> CompositeCorePrimitiveIds;
 	for (const TWeakObjectPtr<UPrimitiveComponent>& PrimitivePtr : CompositePrimitives)
 	{
 		TStrongObjectPtr<UPrimitiveComponent> Primitive = PrimitivePtr.Pin();
@@ -278,17 +294,17 @@ void FHoldoutCompositeSceneViewExtension::SetupView(FSceneViewFamily& InViewFami
 			{
 				if (InView.ShowOnlyPrimitives.GetValue().Contains(PrimId))
 				{
-					HoldoutCompositePrimitiveIds.Add(Primitive->GetPrimitiveSceneId());
+					CompositeCorePrimitiveIds.Add(Primitive->GetPrimitiveSceneId());
 				}
 			}
 			else if (!InView.HiddenPrimitives.Contains(PrimId))
 			{
-				HoldoutCompositePrimitiveIds.Add(Primitive->GetPrimitiveSceneId());
+				CompositeCorePrimitiveIds.Add(Primitive->GetPrimitiveSceneId());
 			}
 		}
 	}
 
-	if (HoldoutCompositePrimitiveIds.IsEmpty())
+	if (CompositeCorePrimitiveIds.IsEmpty())
 	{
 		return;
 	}
@@ -310,25 +326,23 @@ void FHoldoutCompositeSceneViewExtension::SetupView(FSceneViewFamily& InViewFami
 	}
 
 	// Create a new custom render pass to render the composite primitive(s)
-	FHoldoutCompositeCustomRenderPass* CustomRenderPass = new FHoldoutCompositeCustomRenderPass(
+	FCompositeCoreCustomRenderPass* CustomRenderPass = new FCompositeCoreCustomRenderPass(
 		RenderTargetViewSize,
 		this,
-		InView
+		InView,
+		BuiltInRenderPassOptions.OutputDilationSize
 	);
-
-	const UHoldoutCompositePluginSettings* PluginSettings = GetDefault<UHoldoutCompositePluginSettings>();
-	check(PluginSettings);
 
 	FSceneInterface::FCustomRenderPassRendererInput PassInput{};
 	PassInput.EngineShowFlags = InViewFamily.EngineShowFlags;
 	PassInput.EngineShowFlags.DisableFeaturesForUnlit();
 	PassInput.EngineShowFlags.SetTranslucency(true);
-	PassInput.EngineShowFlags.SetUnlitViewmode(PluginSettings->bEnableUnlitViewmode);
+	PassInput.EngineShowFlags.SetUnlitViewmode(BuiltInRenderPassOptions.bEnableUnlitViewmode);
 	PassInput.EngineShowFlags.SetAllowPrimitiveAlphaHoldout(false);
-	if (ViewUserFlagsOverride_GameThread.IsSet())
+	if (BuiltInRenderPassOptions.ViewUserFlagsOverride.IsSet())
 	{
 		PassInput.bOverridesPostVolumeUserFlags = true;
-		PassInput.PostVolumeUserFlags = ViewUserFlagsOverride_GameThread.GetValue();
+		PassInput.PostVolumeUserFlags = BuiltInRenderPassOptions.ViewUserFlagsOverride.GetValue();
 	}
 	// Note: Incoming view location is invalid for scene captures
 	PassInput.ViewLocation = InView.ViewMatrices.GetViewOrigin();
@@ -338,26 +352,26 @@ void FHoldoutCompositeSceneViewExtension::SetupView(FSceneViewFamily& InViewFami
 	// Note: Projection matrix here is without jitter, GetProjectionNoAAMatrix() is invalid (not yet available).
 	PassInput.ProjectionMatrix = InView.ViewMatrices.GetProjectionMatrix();
 	PassInput.ViewActor = InView.ViewActor;
-	PassInput.ShowOnlyPrimitives = HoldoutCompositePrimitiveIds;
+	PassInput.ShowOnlyPrimitives = CompositeCorePrimitiveIds;
 	PassInput.CustomRenderPass = CustomRenderPass;
 	PassInput.bIsSceneCapture = true;
 
 	WorldPtr.Get()->Scene->AddCustomRenderPass(&InViewFamily, PassInput);
 }
 
-void FHoldoutCompositeSceneViewExtension::PreRenderViewFamily_RenderThread(FRDGBuilder& GraphBuilder, FSceneViewFamily& InViewFamily)
+void FCompositeCoreSceneViewExtension::PreRenderViewFamily_RenderThread(FRDGBuilder& GraphBuilder, FSceneViewFamily& InViewFamily)
 {
 }
 
-void FHoldoutCompositeSceneViewExtension::PreRenderView_RenderThread(FRDGBuilder& GraphBuilder, FSceneView& InView)
+void FCompositeCoreSceneViewExtension::PreRenderView_RenderThread(FRDGBuilder& GraphBuilder, FSceneView& InView)
 {
 }
 
-void FHoldoutCompositeSceneViewExtension::PrePostProcessPass_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPostProcessingInputs& Inputs)
+void FCompositeCoreSceneViewExtension::PrePostProcessPass_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPostProcessingInputs& Inputs)
 {
 }
 
-void FHoldoutCompositeSceneViewExtension::SubscribeToPostProcessingPass(EPostProcessingPass PassId, const FSceneView& InView, FAfterPassCallbackDelegateArray& InOutPassCallbacks, bool bIsPassEnabled)
+void FCompositeCoreSceneViewExtension::SubscribeToPostProcessingPass(EPostProcessingPass PassId, const FSceneView& InView, FAfterPassCallbackDelegateArray& InOutPassCallbacks, bool bIsPassEnabled)
 {
 	if (!IsActiveForView(InView))
 	{
@@ -367,23 +381,23 @@ void FHoldoutCompositeSceneViewExtension::SubscribeToPostProcessingPass(EPostPro
 	if (PassId == EPostProcessingPass::BeforeDOF)
 	{
 		// We use BeforeDOF as an input processing step for simplicity, since PrePostProcessPass_RenderThread has a different interface.
-		InOutPassCallbacks.Add(FAfterPassCallbackDelegate::CreateRaw(this, &FHoldoutCompositeSceneViewExtension::InputProcessing_RenderThread));
+		InOutPassCallbacks.Add(FAfterPassCallbackDelegate::CreateRaw(this, &FCompositeCoreSceneViewExtension::InputProcessing_RenderThread));
 	}
 	if (PassId == EPostProcessingPass::SSRInput && GetRenderWork().FramePasses.Contains(ISceneViewExtension::EPostProcessingPass::SSRInput))
 	{
-		InOutPassCallbacks.Add(FAfterPassCallbackDelegate::CreateRaw(this, &FHoldoutCompositeSceneViewExtension::SSRInputWork_RenderThread));
+		InOutPassCallbacks.Add(FAfterPassCallbackDelegate::CreateRaw(this, &FCompositeCoreSceneViewExtension::SSRInputWork_RenderThread));
 	}
 	else if (PassId == EPostProcessingPass::Tonemap && GetRenderWork().FramePasses.Contains(ISceneViewExtension::EPostProcessingPass::Tonemap))
 	{
-		InOutPassCallbacks.Add(FAfterPassCallbackDelegate::CreateRaw(this, &FHoldoutCompositeSceneViewExtension::TonemapWork_RenderThread));
+		InOutPassCallbacks.Add(FAfterPassCallbackDelegate::CreateRaw(this, &FCompositeCoreSceneViewExtension::TonemapWork_RenderThread));
 	}
 	else if (PassId == EPostProcessingPass::VisualizeDepthOfField && GetRenderWork().FramePasses.Contains(ISceneViewExtension::EPostProcessingPass::VisualizeDepthOfField))
 	{
-		InOutPassCallbacks.Add(FAfterPassCallbackDelegate::CreateRaw(this, &FHoldoutCompositeSceneViewExtension::EndOfPostProcessing_RenderThread));
+		InOutPassCallbacks.Add(FAfterPassCallbackDelegate::CreateRaw(this, &FCompositeCoreSceneViewExtension::EndOfPostProcessing_RenderThread));
 	}
 }
 
-bool FHoldoutCompositeSceneViewExtension::IsActiveForView(const FSceneView& InView) const
+bool FCompositeCoreSceneViewExtension::IsActiveForView(const FSceneView& InView) const
 {
 	constexpr bool bEvenIfPendingKill = false;
 	constexpr bool bThreadSafeTest = true;
@@ -396,9 +410,9 @@ bool FHoldoutCompositeSceneViewExtension::IsActiveForView(const FSceneView& InVi
 	return bIsActive;
 }
 
-FScreenPassTexture FHoldoutCompositeSceneViewExtension::InputProcessing_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPostProcessMaterialInputs& Inputs)
+FScreenPassTexture FCompositeCoreSceneViewExtension::InputProcessing_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPostProcessMaterialInputs& Inputs)
 {
-	using namespace UE::HoldoutComposite::Private;
+	using namespace UE::CompositeCore::Private;
 
 	// Reset composite textures for view.
 	// NOTE: all post-processing SVE callbacks occur on *the same view*, so this is allowed.
@@ -458,29 +472,29 @@ FScreenPassTexture FHoldoutCompositeSceneViewExtension::InputProcessing_RenderTh
 	}
 
 	// Texture processing
-	for (TPair<EHoldoutCompositePassInput, TArray<const IHoldoutCompositePassProxy*>> Processing : GetRenderWork().InputProcessing)
+	for (TPair<ECompositeCorePassInput, TArray<const ICompositeCorePassProxy*>> Processing : GetRenderWork().InputProcessing)
 	{
-		const EHoldoutCompositePassInput ActiveTextureInput = Processing.Key;
-		const TArray<const IHoldoutCompositePassProxy*>& Passes = Processing.Value;
+		const ECompositeCorePassInput ActiveTextureInput = Processing.Key;
+		const TArray<const ICompositeCorePassProxy*>& Passes = Processing.Value;
 
-		if (!ensureMsgf(ActiveTextureInput != EHoldoutCompositePassInput::Default, TEXT("Processing is expected to run on composite textures.")))
+		if (!ensureMsgf(ActiveTextureInput != ECompositeCorePassInput::Default, TEXT("Processing is expected to run on composite textures.")))
 		{
 			continue;
 		}
 
-		TSortedMap<EHoldoutCompositePassInput, FScreenPassTextureSlice> TextureInputs;
+		TSortedMap<ECompositeCorePassInput, FScreenPassTextureSlice> TextureInputs;
 		if (CompositeRenderPass_RenderThread.IsValid())
 		{
-			TextureInputs.Emplace(EHoldoutCompositePassInput::CompositeRenderPass, FScreenPassTextureSlice::CreateFromScreenPassTexture(GraphBuilder, CompositeRenderPass_RenderThread));
+			TextureInputs.Emplace(ECompositeCorePassInput::CompositeRenderPass, FScreenPassTextureSlice::CreateFromScreenPassTexture(GraphBuilder, CompositeRenderPass_RenderThread));
 		}
 		if (CompositeTexture_RenderThread.IsValid())
 		{
-			TextureInputs.Emplace(EHoldoutCompositePassInput::CompositeTexture, FScreenPassTextureSlice::CreateFromScreenPassTexture(GraphBuilder, CompositeTexture_RenderThread));
+			TextureInputs.Emplace(ECompositeCorePassInput::CompositeTexture, FScreenPassTextureSlice::CreateFromScreenPassTexture(GraphBuilder, CompositeTexture_RenderThread));
 		}
 
 		FScreenPassTexture Output;
 
-		for (const IHoldoutCompositePassProxy* Pass : Passes)
+		for (const ICompositeCorePassProxy* Pass : Passes)
 		{
 			if (FScreenPassTextureSlice* SliceInput = TextureInputs.Find(ActiveTextureInput))
 			{
@@ -501,10 +515,10 @@ FScreenPassTexture FHoldoutCompositeSceneViewExtension::InputProcessing_RenderTh
 		{
 			switch (ActiveTextureInput)
 			{
-			case EHoldoutCompositePassInput::CompositeRenderPass:
+			case ECompositeCorePassInput::CompositeRenderPass:
 				CompositeRenderPass_RenderThread = Output;
 				break;
-			case EHoldoutCompositePassInput::CompositeTexture:
+			case ECompositeCorePassInput::CompositeTexture:
 				CompositeTexture_RenderThread = Output;
 				break;
 
@@ -518,26 +532,26 @@ FScreenPassTexture FHoldoutCompositeSceneViewExtension::InputProcessing_RenderTh
 	return Inputs.ReturnUntouchedSceneColorForPostProcessing(GraphBuilder);
 }
 
-FScreenPassTexture FHoldoutCompositeSceneViewExtension::PostProcessWork_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPostProcessMaterialInputs& Inputs, ISceneViewExtension::EPostProcessingPass InLocation)
+FScreenPassTexture FCompositeCoreSceneViewExtension::PostProcessWork_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPostProcessMaterialInputs& Inputs, ISceneViewExtension::EPostProcessingPass InLocation)
 {
-	using namespace UE::HoldoutComposite::Private;
+	using namespace UE::CompositeCore::Private;
 
-	TSortedMap<EHoldoutCompositePassInput, FScreenPassTextureSlice> TextureInputs;
-	TextureInputs.Emplace(EHoldoutCompositePassInput::Default, Inputs.GetInput(EPostProcessMaterialInput::SceneColor));
+	TSortedMap<ECompositeCorePassInput, FScreenPassTextureSlice> TextureInputs;
+	TextureInputs.Emplace(ECompositeCorePassInput::Default, Inputs.GetInput(EPostProcessMaterialInput::SceneColor));
 	if (CompositeRenderPass_RenderThread.IsValid())
 	{
-		TextureInputs.Emplace(EHoldoutCompositePassInput::CompositeRenderPass, FScreenPassTextureSlice::CreateFromScreenPassTexture(GraphBuilder, CompositeRenderPass_RenderThread));
+		TextureInputs.Emplace(ECompositeCorePassInput::CompositeRenderPass, FScreenPassTextureSlice::CreateFromScreenPassTexture(GraphBuilder, CompositeRenderPass_RenderThread));
 	}
 	if (CompositeTexture_RenderThread.IsValid())
 	{
-		TextureInputs.Emplace(EHoldoutCompositePassInput::CompositeTexture, FScreenPassTextureSlice::CreateFromScreenPassTexture(GraphBuilder, CompositeTexture_RenderThread));
+		TextureInputs.Emplace(ECompositeCorePassInput::CompositeTexture, FScreenPassTextureSlice::CreateFromScreenPassTexture(GraphBuilder, CompositeTexture_RenderThread));
 	}
 
 	FScreenPassTexture Output;
-	const TArray<const IHoldoutCompositePassProxy*>& Passes = GetRenderWork().FramePasses[InLocation];
+	const TArray<const ICompositeCorePassProxy*>& Passes = GetRenderWork().FramePasses[InLocation];
 	for (int32 Index = 0; Index < Passes.Num(); ++Index)
 	{
-		const IHoldoutCompositePassProxy* Pass = Passes[Index];
+		const ICompositeCorePassProxy* Pass = Passes[Index];
 		const bool bIsLastPass = (Index == Passes.Num() - 1);
 
 		// Update pass inputs
@@ -567,7 +581,7 @@ FScreenPassTexture FHoldoutCompositeSceneViewExtension::PostProcessWork_RenderTh
 		Output = Pass->Add(GraphBuilder, InView, PassInputs, InLocation);
 
 		// Update input 0 for the next pass
-		TextureInputs[EHoldoutCompositePassInput::Default] = FScreenPassTextureSlice::CreateFromScreenPassTexture(GraphBuilder, Output);
+		TextureInputs[ECompositeCorePassInput::Default] = FScreenPassTextureSlice::CreateFromScreenPassTexture(GraphBuilder, Output);
 	}
 
 	if (Output.IsValid())
@@ -580,34 +594,27 @@ FScreenPassTexture FHoldoutCompositeSceneViewExtension::PostProcessWork_RenderTh
 	}
 }
 
-FScreenPassTexture FHoldoutCompositeSceneViewExtension::SSRInputWork_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPostProcessMaterialInputs& Inputs)
+FScreenPassTexture FCompositeCoreSceneViewExtension::SSRInputWork_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPostProcessMaterialInputs& Inputs)
 {
 	return PostProcessWork_RenderThread(GraphBuilder, InView, Inputs, ISceneViewExtension::EPostProcessingPass::SSRInput);
 }
 
-FScreenPassTexture FHoldoutCompositeSceneViewExtension::TonemapWork_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPostProcessMaterialInputs& Inputs)
+FScreenPassTexture FCompositeCoreSceneViewExtension::TonemapWork_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPostProcessMaterialInputs& Inputs)
 {
 	return PostProcessWork_RenderThread(GraphBuilder, InView, Inputs, ISceneViewExtension::EPostProcessingPass::Tonemap);
 }
 
-FScreenPassTexture FHoldoutCompositeSceneViewExtension::EndOfPostProcessing_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPostProcessMaterialInputs& Inputs)
+FScreenPassTexture FCompositeCoreSceneViewExtension::EndOfPostProcessing_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPostProcessMaterialInputs& Inputs)
 {
 	return PostProcessWork_RenderThread(GraphBuilder, InView, Inputs, ISceneViewExtension::EPostProcessingPass::VisualizeDepthOfField);
 }
 
-void FHoldoutCompositeSceneViewExtension::PostRenderViewFamily_RenderThread(FRDGBuilder& GraphBuilder, FSceneViewFamily& InViewFamily)
+void FCompositeCoreSceneViewExtension::PostRenderViewFamily_RenderThread(FRDGBuilder& GraphBuilder, FSceneViewFamily& InViewFamily)
 {
-	// Cleanup invalid primitives.
-	for (auto Iter = CompositePrimitives.CreateIterator(); Iter; ++Iter)
-	{
-		if (!Iter->IsValid())
-		{
-			Iter.RemoveCurrent();
-		}
-	}
+
 }
 
-void FHoldoutCompositeSceneViewExtension::PostRenderView_RenderThread(FRDGBuilder& GraphBuilder, FSceneView& InView)
+void FCompositeCoreSceneViewExtension::PostRenderView_RenderThread(FRDGBuilder& GraphBuilder, FSceneView& InView)
 {
 	CustomRenderTargetPerView_RenderThread.Remove(InView.GetViewKey());
 }

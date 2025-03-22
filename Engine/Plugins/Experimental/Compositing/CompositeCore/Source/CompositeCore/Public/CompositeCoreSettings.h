@@ -7,31 +7,28 @@
 #include "UObject/ObjectMacros.h"
 #include "Engine/DeveloperSettings.h"
 
-#include "HoldoutCompositeSettings.generated.h"
+#include "CompositeCoreSettings.generated.h"
 
 class UPrimitiveComponent;
 
 namespace UE
 {
-	namespace HoldoutComposite
+	namespace CompositeCore
 	{
-		namespace Private
-		{
-			extern bool GRegisterPrimitivesOnTick;
-		}
+		COMPOSITECORE_API bool IsRegisterPrimitivesOnTickEnabled();
 	}
 }
 
 /**
- * Settings for the HoldoutComposite module.
+ * Settings for the CompositeCore module.
  */
-UCLASS(config = Engine, meta = (DisplayName = "Holdout Composite"), MinimalAPI)
-class UHoldoutCompositePluginSettings : public UDeveloperSettings
+UCLASS(MinimalAPI, config = Engine, meta = (DisplayName = "Composite Core"), MinimalAPI)
+class UCompositeCorePluginSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
 
 public:
-	UHoldoutCompositePluginSettings();
+	UCompositeCorePluginSettings();
 
 	//~ Begin UDeveloperSettings interface
 	virtual FName GetCategoryName() const;
@@ -47,18 +44,14 @@ public:
 public:
 
 	// Ensure that the primitive class is allowed by checking against plugin settings.
-	bool IsAllowedPrimitiveClass(const UPrimitiveComponent* InPrimitiveComponent) const;
+	COMPOSITECORE_API bool IsAllowedPrimitiveClass(const UPrimitiveComponent* InPrimitiveComponent) const;
 
-	/** Primitive component classes that do not support the holdout composite.*/
-	UPROPERTY(config, EditAnywhere, Category = HoldoutComposite)
+	/** Primitive component classes that do not support the composite pipeline.*/
+	UPROPERTY(config, EditAnywhere, Category = CompositeCore)
 	TArray<FSoftClassPath> DisabledPrimitiveClasses;
 
-	/** Enables the development shader debug feature that routes the Base Color output to Emissive for the separate render. Non-shipping PC build only. */
-	UPROPERTY(config, EditAnywhere, Category = HoldoutComposite)
-	bool bEnableUnlitViewmode;
-
 	/** Composite (scene view extension) post-processing priority, which defaults to before OpenColorIO. */
-	UPROPERTY(config, EditAnywhere, Category = HoldoutComposite, AdvancedDisplay)
+	UPROPERTY(config, EditAnywhere, Category = CompositeCore, AdvancedDisplay)
 	int32 SceneViewExtensionPriority;
 
 private:

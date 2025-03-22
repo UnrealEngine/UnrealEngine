@@ -9,8 +9,8 @@
 #include "RendererInterface.h"
 #include "ScreenPass.h"
 
-#include "HoldoutCompositeSettings.h"
-#include "Passes/HoldoutCompositePassBase.h"
+#include "CompositeCoreSettings.h"
+#include "Passes/CompositeCorePassProxy.h"
 
 class FViewInfo;
 struct FScreenPassRenderTarget;
@@ -18,11 +18,11 @@ struct FScreenPassTexture;
 class UMaterialInterface;
 class UTexture;
 
-class FHoldoutCompositeSceneViewExtension : public FWorldSceneViewExtension
+class FCompositeCoreSceneViewExtension : public FWorldSceneViewExtension
 {
 public:
-	FHoldoutCompositeSceneViewExtension(const FAutoRegister& AutoReg, UWorld* InWorld);
-	~FHoldoutCompositeSceneViewExtension();
+	FCompositeCoreSceneViewExtension(const FAutoRegister& AutoReg, UWorld* InWorld);
+	~FCompositeCoreSceneViewExtension();
 
 	/* Register primitives for compositing. */
 	void RegisterPrimitives_GameThread(const TArray<UPrimitiveComponent*>& InPrimitiveComponents);
@@ -33,11 +33,14 @@ public:
 	/* Set a texture override to be used instead of the separate composited render. */
 	void SetCompositeTextureOverride_GameThread(UTexture* InTextureOverride);
 
-	/* Register render work to be enqueued on the render thread, and an optional view user flags override. */
-	void RegisterActorRenderWork_GameThread(UE::HoldoutComposite::Private::FRenderWork&& InWork, TOptional<int32> InViewUserFlagsOverride = {});
+	/* Set post-processing render work to be enqueued on the render thread. */
+	void SetPostRenderWork_GameThread(UE::CompositeCore::FPostRenderWork&& InWork);
 
-	/* Reset custom actor render work. */
-	void RegisterActorRenderWork_GameThread();
+	/* Reset post-processing render work. */
+	void ResetPostRenderWork_GameThread();
+
+	/* Set an optional view user flags override. */
+	void SetBuiltInRenderPassOptions_GameThread(const UE::CompositeCore::FBuiltInRenderPassOptions& InOptions);
 
 	/* Called by the custom render pass to store its view render target for this frame. */
 	template<typename T>
@@ -65,7 +68,7 @@ protected:
 
 private:
 	/* Getter for the frame render work, either from the actor or default. */
-	const UE::HoldoutComposite::Private::FRenderWork& GetRenderWork() const;
+	const UE::CompositeCore::FPostRenderWork& GetRenderWork() const;
 
 	/* Active check to avoid work in post-processing. */
 	bool IsActiveForView(const FSceneView& InView) const;
@@ -80,6 +83,9 @@ private:
 	/* Collection of primitives to render as a custom render pass and composite after post-processing. .*/
 	TSet<TWeakObjectPtr<UPrimitiveComponent>> CompositePrimitives;
 
+	/* Built-in composite render pass options. .*/
+	UE::CompositeCore::FBuiltInRenderPassOptions BuiltInRenderPassOptions;
+
 	/* Composite texture override use directly instead of the separate composited render. */
 	TWeakObjectPtr<UTexture> CompositeTextureOverride;
 
@@ -87,15 +93,12 @@ private:
 	TMap<uint32, TRefCountPtr<IPooledRenderTarget>> CustomRenderTargetPerView_RenderThread;
 
 	/* Custom actor render work. */
-	TOptional<UE::HoldoutComposite::Private::FRenderWork> ActorWork_RenderThread;
+	TOptional<UE::CompositeCore::FPostRenderWork> PostRenderWork_RenderThread;
 
 	/* Composite render pass screen texture, only valid in post-processing callbacks. */
 	FScreenPassTexture CompositeRenderPass_RenderThread;
 
 	/* Composite screen texture, only valid in post-processing callbacks. */
 	FScreenPassTexture CompositeTexture_RenderThread;
-
-	/* Optional view user flags override. */
-	TOptional<int32> ViewUserFlagsOverride_GameThread;
 };
 

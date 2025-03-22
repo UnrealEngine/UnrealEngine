@@ -1,11 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "HoldoutCompositeSubsystem.h"
+#include "CompositeCoreSubsystem.h"
 
-#include "HoldoutComposite.h"
-#include "HoldoutCompositeModule.h"
-#include "HoldoutCompositeSceneViewExtension.h"
-#include "Passes/HoldoutCompositePassBase.h"
+#include "CompositeCoreModule.h"
+#include "CompositeCoreSceneViewExtension.h"
 
 #include "Engine/RendererSettings.h"
 
@@ -18,7 +16,7 @@
 #include "Widgets/Notifications/SNotificationList.h"
 #endif
 
-#define LOCTEXT_NAMESPACE "HoldoutCompositeSubsystem"
+#define LOCTEXT_NAMESPACE "CompositeCoreSubsystem"
 
 namespace
 {
@@ -46,11 +44,11 @@ namespace
 #endif
 }
 
-UHoldoutCompositeSubsystem::UHoldoutCompositeSubsystem()
+UCompositeCoreSubsystem::UCompositeCoreSubsystem()
 {
 }
 
-void UHoldoutCompositeSubsystem::Initialize(FSubsystemCollectionBase& Collection)
+void UCompositeCoreSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
 
@@ -58,117 +56,95 @@ void UHoldoutCompositeSubsystem::Initialize(FSubsystemCollectionBase& Collection
 
 	if (IsValid(World))
 	{
-		HoldoutCompositeViewExtension = FSceneViewExtensions::NewExtension<FHoldoutCompositeSceneViewExtension>(World);
+		CompositeCoreViewExtension = FSceneViewExtensions::NewExtension<FCompositeCoreSceneViewExtension>(World);
 	}
 }
 
-void UHoldoutCompositeSubsystem::Deinitialize()
+void UCompositeCoreSubsystem::Deinitialize()
 {
-	HoldoutCompositeViewExtension.Reset();
+	CompositeCoreViewExtension.Reset();
 	
 	Super::Deinitialize();
 }
 
-void UHoldoutCompositeSubsystem::Tick(float DeltaTime)
+void UCompositeCoreSubsystem::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
-
-	if (!HoldoutCompositeViewExtension.IsValid())
-	{
-		return;
-	}
-
-	if (AHoldoutComposite* CompositeActor = CompositeActorPtr.Get())
-	{
-		TOptional<int32> UserFlagsOverride = CompositeActor->bOverridesViewUserFlags ? CompositeActor->ViewUserFlags : TOptional<int32>{};
-
-		// Every frame, we record  render work which the SVE moves for render-thread only access.
-		UE::HoldoutComposite::Private::FRenderWork RenderWork;
-		for (FHoldoutCompositeProcessingPasses& CompositeProcessing : CompositeActor->CompositeProcessing)
-		{
-			RenderWork.AddCompositeProcessing(CompositeProcessing.InputToProcess, CompositeProcessing.Passes);
-		}
-		RenderWork.AddPostProcessing(ISceneViewExtension::EPostProcessingPass::SSRInput, CompositeActor->Passes_SSRInput);
-		RenderWork.AddPostProcessing(ISceneViewExtension::EPostProcessingPass::Tonemap, CompositeActor->Passes_AfterToneMap);
-		RenderWork.AddPostProcessing(ISceneViewExtension::EPostProcessingPass::VisualizeDepthOfField, CompositeActor->Passes_AfterPostProcessing);
-		HoldoutCompositeViewExtension->RegisterActorRenderWork_GameThread(MoveTemp(RenderWork), UserFlagsOverride);
-	}
 }
 
-void UHoldoutCompositeSubsystem::RegisterActor(AHoldoutComposite* InActor)
-{
-	CompositeActorPtr = InActor;
-
-#if WITH_EDITOR
-	CompositeActorCount++;
-
-	if (CompositeActorCount > 1)
-	{
-		if (GEngine)
-		{
-			GEngine->AddOnScreenDebugMessage(-1, 5.0f, FColor::Red, TEXT("No more than one holdout composite actor is allowed."));
-		}
-
-		UE_LOG(LogHoldoutComposite, Error, TEXT("No more than one holdout composite actor is allowed."));
-	}
-#endif // WITH_EDITOR
-}
-
-void UHoldoutCompositeSubsystem::ResetActor()
-{
-	CompositeActorPtr.Reset();
-
-#if WITH_EDITOR
-	CompositeActorCount--;
-#endif
-
-	if (HoldoutCompositeViewExtension.IsValid())
-	{
-		HoldoutCompositeViewExtension->RegisterActorRenderWork_GameThread();
-	}
-}
-
-void UHoldoutCompositeSubsystem::RegisterPrimitive(UPrimitiveComponent* InPrimitiveComponent)
+void UCompositeCoreSubsystem::RegisterPrimitive(UPrimitiveComponent* InPrimitiveComponent)
 {
 	TArray<UPrimitiveComponent*> PrimitiveComponents = { InPrimitiveComponent };
 
 	RegisterPrimitives(PrimitiveComponents);
 }
 
-void UHoldoutCompositeSubsystem::RegisterPrimitives(const TArray<UPrimitiveComponent*>& InPrimitiveComponents)
+void UCompositeCoreSubsystem::RegisterPrimitives(const TArray<UPrimitiveComponent*>& InPrimitiveComponents)
 {
 	const bool bValidSettings = ValidateProjectSettings();
 
-	if (bValidSettings && HoldoutCompositeViewExtension.IsValid())
+	if (bValidSettings && CompositeCoreViewExtension.IsValid())
 	{
-		HoldoutCompositeViewExtension->RegisterPrimitives_GameThread(InPrimitiveComponents);
+		CompositeCoreViewExtension->RegisterPrimitives_GameThread(InPrimitiveComponents);
 	}
 }
 
-void UHoldoutCompositeSubsystem::UnregisterPrimitive(UPrimitiveComponent* InPrimitiveComponent)
+void UCompositeCoreSubsystem::UnregisterPrimitive(UPrimitiveComponent* InPrimitiveComponent)
 {
 	TArray<UPrimitiveComponent*> PrimitiveComponents = { InPrimitiveComponent };
 
 	UnregisterPrimitives(PrimitiveComponents);
 }
 
-void UHoldoutCompositeSubsystem::UnregisterPrimitives(const TArray<UPrimitiveComponent*>& InPrimitiveComponents)
+void UCompositeCoreSubsystem::UnregisterPrimitives(const TArray<UPrimitiveComponent*>& InPrimitiveComponents)
 {
-	if (HoldoutCompositeViewExtension.IsValid())
+	if (CompositeCoreViewExtension.IsValid())
 	{
-		HoldoutCompositeViewExtension->UnregisterPrimitives_GameThread(InPrimitiveComponents);
+		CompositeCoreViewExtension->UnregisterPrimitives_GameThread(InPrimitiveComponents);
 	}
 }
 
-void UHoldoutCompositeSubsystem::SetCompositeTextureOverride(UTexture* InTextureOverride)
+void UCompositeCoreSubsystem::SetPostRenderWork(UE::CompositeCore::FPostRenderWork&& InWork)
 {
-	if (HoldoutCompositeViewExtension.IsValid())
+	if (CompositeCoreViewExtension.IsValid())
 	{
-		HoldoutCompositeViewExtension->SetCompositeTextureOverride_GameThread(InTextureOverride);
+		CompositeCoreViewExtension->SetPostRenderWork_GameThread(MoveTemp(InWork));
 	}
 }
 
-bool UHoldoutCompositeSubsystem::IsProjectSettingsValid()
+void UCompositeCoreSubsystem::ResetPostRenderWork()
+{
+	if (CompositeCoreViewExtension.IsValid())
+	{
+		CompositeCoreViewExtension->ResetPostRenderWork_GameThread();
+	}
+}
+
+void UCompositeCoreSubsystem::SetBuiltInRenderPassOptions(const UE::CompositeCore::FBuiltInRenderPassOptions& InOptions)
+{
+	if (CompositeCoreViewExtension.IsValid())
+	{
+		CompositeCoreViewExtension->SetBuiltInRenderPassOptions_GameThread(InOptions);
+	}
+}
+
+void UCompositeCoreSubsystem::ResetBuiltInRenderPassOptions()
+{
+	if (CompositeCoreViewExtension.IsValid())
+	{
+		CompositeCoreViewExtension->SetBuiltInRenderPassOptions_GameThread(UE::CompositeCore::FBuiltInRenderPassOptions{});
+	}
+}
+
+void UCompositeCoreSubsystem::SetCompositeTextureOverride(UTexture* InTextureOverride)
+{
+	if (CompositeCoreViewExtension.IsValid())
+	{
+		CompositeCoreViewExtension->SetCompositeTextureOverride_GameThread(InTextureOverride);
+	}
+}
+
+bool UCompositeCoreSubsystem::IsProjectSettingsValid()
 {
 	const URendererSettings* RendererSettings = GetDefault<URendererSettings>();
 	check(RendererSettings);
@@ -180,7 +156,7 @@ bool UHoldoutCompositeSubsystem::IsProjectSettingsValid()
 	return bValidSettings;
 }
 
-bool UHoldoutCompositeSubsystem::ValidateProjectSettings()
+bool UCompositeCoreSubsystem::ValidateProjectSettings()
 {
 	const bool bValidSettings = IsProjectSettingsValid();
 
@@ -193,7 +169,7 @@ bool UHoldoutCompositeSubsystem::ValidateProjectSettings()
 		// We inform the user and offer them the option to activate project settings.
 		UE_CALL_ONCE([&]{ PrimitiveHoldoutSettingsNotification(RendererSettings); });
 #else
-		UE_CALL_ONCE([&]{ UE_LOG(LogHoldoutComposite, Warning, TEXT("Both \"Alpha Output\" and \"Support Primitive Alpha Holdout\" project settings must be enabled for holdout composite.")); });
+		UE_CALL_ONCE([&]{ UE_LOG(LogCompositeCore, Warning, TEXT("Both \"Alpha Output\" and \"Support Primitive Alpha Holdout\" project settings must be enabled for holdout composite.")); });
 #endif
 	}
 
@@ -201,7 +177,7 @@ bool UHoldoutCompositeSubsystem::ValidateProjectSettings()
 }
 
 #if WITH_EDITOR
-void UHoldoutCompositeSubsystem::PrimitiveHoldoutSettingsNotification(URendererSettings* RendererSettings)
+void UCompositeCoreSubsystem::PrimitiveHoldoutSettingsNotification(URendererSettings* RendererSettings)
 {
 	const bool bAlphaOutputMissing = !RendererSettings->bEnableAlphaChannelInPostProcessing;
 	const bool bPrimitiveHoldoutMissing = !RendererSettings->bDeferredSupportPrimitiveAlphaHoldout;
@@ -218,7 +194,7 @@ void UHoldoutCompositeSubsystem::PrimitiveHoldoutSettingsNotification(URendererS
 		static bool ShouldSuppressModal()
 		{
 			bool bSuppressNotification = false;
-			GConfig->GetBool(TEXT("HoldoutComposite"), TEXT("SuppressHoldoutCompositePromptNotification"), bSuppressNotification, GEditorPerProjectIni);
+			GConfig->GetBool(TEXT("CompositeCore"), TEXT("SuppressCompositeCorePromptNotification"), bSuppressNotification, GEditorPerProjectIni);
 			return bSuppressNotification;
 		}
 
@@ -231,7 +207,7 @@ void UHoldoutCompositeSubsystem::PrimitiveHoldoutSettingsNotification(URendererS
 		{
 			// If the user selects to not show this again, set that in the config so we know about it in between sessions
 			const bool bSuppressNotification = (NewState == ECheckBoxState::Checked);
-			GConfig->SetBool(TEXT("HoldoutComposite"), TEXT("SuppressHoldoutCompositePromptNotification"), bSuppressNotification, GEditorPerProjectIni);
+			GConfig->SetBool(TEXT("CompositeCore"), TEXT("SuppressCompositeCorePromptNotification"), bSuppressNotification, GEditorPerProjectIni);
 		}
 	};
 
@@ -274,7 +250,7 @@ void UHoldoutCompositeSubsystem::PrimitiveHoldoutSettingsNotification(URendererS
 				}
 			}
 
-			TStrongObjectPtr<UHoldoutCompositeSubsystem> Subsystem = WeakThis.Pin();
+			TStrongObjectPtr<UCompositeCoreSubsystem> Subsystem = WeakThis.Pin();
 			if (Subsystem.IsValid())
 			{
 				TSharedPtr<SNotificationItem> NotificationItem = Subsystem->HoldoutNotificationItem.Pin();
@@ -292,7 +268,7 @@ void UHoldoutCompositeSubsystem::PrimitiveHoldoutSettingsNotification(URendererS
 	FSimpleDelegate OnCancelDelegate = FSimpleDelegate::CreateLambda(
 		[WeakThis = MakeWeakObjectPtr(this)]()
 		{
-			TStrongObjectPtr<UHoldoutCompositeSubsystem> Subsystem = WeakThis.Pin();
+			TStrongObjectPtr<UCompositeCoreSubsystem> Subsystem = WeakThis.Pin();
 			if (Subsystem.IsValid())
 			{
 				TSharedPtr<SNotificationItem> NotificationItem = Subsystem->HoldoutNotificationItem.Pin();

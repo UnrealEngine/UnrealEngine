@@ -305,7 +305,7 @@
 			"Enabled": true
 		},
 		{
-			"Name": "HoldoutComposite",
+			"Name": "CompositeCore",
 			"Enabled": true
 		}
 	]

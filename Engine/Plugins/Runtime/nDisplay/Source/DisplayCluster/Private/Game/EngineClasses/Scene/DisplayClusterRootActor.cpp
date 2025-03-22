@@ -53,7 +53,7 @@
 #include "Components/DisplayClusterStageIsosphereComponent.h"
 #include "Components/LineBatchComponent.h"
 
-#include "HoldoutCompositeSubsystem.h"
+#include "CompositeCoreSubsystem.h"
 #include "UObject/Package.h"
 
 namespace UE::DisplayCluster::RootActor
@@ -1267,7 +1267,7 @@ void ADisplayClusterRootActor::TickPreviewRenderer()
 
 	// The HoldoutComposite plugin requires special project settings.
 	if (NewPreviewSettings.bPreviewEnableHoldoutComposite
-	&& !UHoldoutCompositeSubsystem::IsProjectSettingsValid())
+	&& !UCompositeCoreSubsystem::IsProjectSettingsValid())
 	{
 		NewPreviewSettings.bPreviewEnableHoldoutComposite = false;
 

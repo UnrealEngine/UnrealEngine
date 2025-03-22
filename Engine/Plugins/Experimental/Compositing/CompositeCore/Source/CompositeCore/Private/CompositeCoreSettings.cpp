@@ -1,21 +1,29 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "HoldoutCompositeSettings.h"
-#include "HoldoutCompositeSubsystem.h"
+#include "CompositeCoreSettings.h"
+#include "CompositeCoreSubsystem.h"
 
 #include "Components/PrimitiveComponent.h"
 
-#include UE_INLINE_GENERATED_CPP_BY_NAME(HoldoutCompositeSettings)
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CompositeCoreSettings)
 
-bool UE::HoldoutComposite::Private::GRegisterPrimitivesOnTick = true;
+namespace UE::CompositeCore
+{
+	static bool GRegisterPrimitivesOnTick = true;
+
+	bool IsRegisterPrimitivesOnTickEnabled()
+	{
+		return GRegisterPrimitivesOnTick;
+	}
+}
 static FAutoConsoleVariableRef CVarRefreshPrimitivesOnTick(
-	TEXT("HoldoutComposite.RefreshPrimitivesOnTick"),
-	UE::HoldoutComposite::Private::GRegisterPrimitivesOnTick,
+	TEXT("CompositeCore.RefreshPrimitivesOnTick"),
+	UE::CompositeCore::GRegisterPrimitivesOnTick,
 	TEXT("Refresh primitive registration on every tick. Enabled by default for use cases such as dynamic text 3D.\n")
 	TEXT("Read-only and to be set in a config file (requires restart)."),
 	ECVF_ReadOnly);
 
-UHoldoutCompositePluginSettings::UHoldoutCompositePluginSettings()
+UCompositeCorePluginSettings::UCompositeCorePluginSettings()
 	: DisabledPrimitiveClasses(
 		{
 			FSoftClassPath("/Script/Engine.CapsuleComponent"),
@@ -25,27 +33,26 @@ UHoldoutCompositePluginSettings::UHoldoutCompositePluginSettings()
 			FSoftClassPath("/Script/Engine.LineBatchComponent")
 		}
 	)
-	, bEnableUnlitViewmode(true)
 	, SceneViewExtensionPriority(100 + 1 /* OPENCOLORIO_SCENE_VIEW_EXTENSION_PRIORITY + 1 */)
 { }
 
 
-FName UHoldoutCompositePluginSettings::GetCategoryName() const
+FName UCompositeCorePluginSettings::GetCategoryName() const
 {
 	return TEXT("Plugins");
 }
 
 #if WITH_EDITOR
-FText UHoldoutCompositePluginSettings::GetSectionText() const
+FText UCompositeCorePluginSettings::GetSectionText() const
 {
-	return NSLOCTEXT("HoldoutCompositeSettings", "HoldoutCompositeSettingsSection", "Holdout Composite");
+	return NSLOCTEXT("CompositeCoreSettings", "CompositeCoreSettingsSection", "Composite Core");
 }
 
-FName UHoldoutCompositePluginSettings::GetSectionName() const
+FName UCompositeCorePluginSettings::GetSectionName() const
 {
-	return TEXT("Holdout Composite");
+	return TEXT("Composite Core");
 }
-void UHoldoutCompositePluginSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+void UCompositeCorePluginSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
@@ -56,14 +63,14 @@ void UHoldoutCompositePluginSettings::PostEditChangeProperty(FPropertyChangedEve
 }
 #endif
 
-void UHoldoutCompositePluginSettings::PostInitProperties()
+void UCompositeCorePluginSettings::PostInitProperties()
 {
 	Super::PostInitProperties();
 
 	CacheDisabledClasses();
 }
 
-bool UHoldoutCompositePluginSettings::IsAllowedPrimitiveClass(const UPrimitiveComponent* InPrimitiveComponent) const
+bool UCompositeCorePluginSettings::IsAllowedPrimitiveClass(const UPrimitiveComponent* InPrimitiveComponent) const
 {
 	for (const UClass* ObjectClass : CachedDisabledPrimitiveClasses)
 	{
@@ -76,7 +83,7 @@ bool UHoldoutCompositePluginSettings::IsAllowedPrimitiveClass(const UPrimitiveCo
 	return true;
 }
 
-void UHoldoutCompositePluginSettings::CacheDisabledClasses()
+void UCompositeCorePluginSettings::CacheDisabledClasses()
 {
 	CachedDisabledPrimitiveClasses.Reset(0);
 

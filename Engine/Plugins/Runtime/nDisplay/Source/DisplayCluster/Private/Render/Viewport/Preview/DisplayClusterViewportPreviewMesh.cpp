@@ -9,7 +9,7 @@
 #include "Components/DisplayClusterCameraComponent.h"
 #include "Components/StaticMeshComponent.h"
 
-#include "HoldoutCompositeSubsystem.h"
+#include "CompositeCoreSubsystem.h"
 
 namespace UE::DisplayCluster::ViewportPreviewMesh
 {
@@ -64,13 +64,13 @@ namespace UE::DisplayCluster::ViewportPreviewMesh
 		const EDisplayClusterDisplayDeviceMeshType InMeshType,
 		const EDisplayClusterDisplayDeviceMaterialType InMaterialType = EDisplayClusterDisplayDeviceMaterialType::PreviewMeshMaterial)
 	{
-		if (!IsValid(InMeshComponent) || !UHoldoutCompositeSubsystem::IsProjectSettingsValid())
+		if (!IsValid(InMeshComponent) || !UCompositeCoreSubsystem::IsProjectSettingsValid())
 		{
 			return;
 		}
 
-		UHoldoutCompositeSubsystem* HoldoutComposite = UWorld::GetSubsystem<UHoldoutCompositeSubsystem>(Configuration.GetCurrentWorld());
-		if (!IsValid(HoldoutComposite))
+		UCompositeCoreSubsystem* CompositeSubsystem = UWorld::GetSubsystem<UCompositeCoreSubsystem>(Configuration.GetCurrentWorld());
+		if (!IsValid(CompositeSubsystem))
 		{
 			return;
 		}
@@ -84,13 +84,13 @@ namespace UE::DisplayCluster::ViewportPreviewMesh
 
 		if (bUseHoldout && Configuration.GetRenderFrameSettings().ShouldUseHoldout())
 		{
-			// Render this mesh using Holdout
-			HoldoutComposite->RegisterPrimitive(InMeshComponent);
+			// Render this mesh using into default (holdout) composite pipeline
+			CompositeSubsystem->RegisterPrimitive(InMeshComponent);
 		}
 		else
 		{
 			// Use normal rendering
-			HoldoutComposite->UnregisterPrimitive(InMeshComponent);
+			CompositeSubsystem->UnregisterPrimitive(InMeshComponent);
 		}
 	}
 };

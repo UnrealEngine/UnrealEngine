@@ -3,7 +3,7 @@
 	"Version": 1,
 	"VersionName": "1.0",
 	"FriendlyName": "HoldoutComposite",
-	"Description": "Plugin designed to facilitate alpha holdout compositing primitives after post-processing.",
+	"Description": "Deprecated plugin now redirected to CompositeCore",
 	"Category": "Compositing",
 	"CreatedBy": "Epic Games, Inc.",
 	"CreatedByURL": "https://epicgames.com",
@@ -16,10 +16,11 @@
 	"IsExperimentalVersion": true,
 	"Installed": false,
 	"Modules": [
+	],
+	"Plugins": [
 		{
-			"Name": "HoldoutComposite",
-			"Type": "Runtime",
-			"LoadingPhase": "PostConfigInit"
+			"Name": "CompositeCore",
+			"Enabled": true
 		}
 	]
 }

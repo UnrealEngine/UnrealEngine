@@ -6,11 +6,11 @@
 #include "Logging/LogMacros.h"
 #include "Stats/Stats.h"
 
-HOLDOUTCOMPOSITE_API DECLARE_LOG_CATEGORY_EXTERN(LogHoldoutComposite, Log, All);
+COMPOSITECORE_API DECLARE_LOG_CATEGORY_EXTERN(LogCompositeCore, Log, All);
 
-DECLARE_STATS_GROUP(TEXT("HoldoutComposite"), STATGROUP_HoldoutComposite, STATCAT_Advanced);
+DECLARE_STATS_GROUP(TEXT("CompositeCore"), STATGROUP_CompositeCore, STATCAT_Advanced);
 
-class FHoldoutCompositeModule : public IModuleInterface
+class FCompositeCoreModule : public IModuleInterface
 {
 public:
 	// IModuleInterface interface

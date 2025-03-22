@@ -4,27 +4,27 @@
 
 #include "Components/PrimitiveComponent.h"
 #include "Engine/Engine.h"
-#include "HoldoutCompositeModule.h"
-#include "HoldoutCompositeSettings.h"
-#include "HoldoutCompositeSubsystem.h"
+#include "CompositeCoreModule.h"
+#include "CompositeCoreSettings.h"
+#include "CompositeCoreSubsystem.h"
 
 #if WITH_EDITOR
 #include "Framework/Notifications/NotificationManager.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #endif
 
-#define LOCTEXT_NAMESPACE "HoldoutComposite"
+#define LOCTEXT_NAMESPACE "CompositeCore"
 
 namespace UE
 {
-	namespace HoldoutComposite
+	namespace CompositeCore
 	{
 		namespace Private
 		{
 			// Find list of primitives from the parent component and its children. We need to traverse children to support objects such as UText3DComponent.
 			static TArray<UPrimitiveComponent*> FindPrimitiveComponents(USceneComponent* InParentComponent)
 			{
-				const UHoldoutCompositePluginSettings* PluginSettings = GetDefault<UHoldoutCompositePluginSettings>();
+				const UCompositeCorePluginSettings* PluginSettings = GetDefault<UCompositeCorePluginSettings>();
 				check(PluginSettings);
 
 				TArray<UPrimitiveComponent*> OutPrimitiveComponents;
@@ -63,7 +63,7 @@ namespace UE
 UHoldoutCompositeComponent::UHoldoutCompositeComponent(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
-	if (UE::HoldoutComposite::Private::GRegisterPrimitivesOnTick)
+	if (UE::CompositeCore::IsRegisterPrimitivesOnTickEnabled())
 	{
 		PrimaryComponentTick.TickGroup = TG_PostUpdateWork;
 		PrimaryComponentTick.bStartWithTickEnabled = true;
@@ -113,7 +113,7 @@ void UHoldoutCompositeComponent::OnAttachmentChanged()
 	USceneComponent* SceneComponent = GetAttachParent();
 	if (IsValid(SceneComponent))
 	{
-		TArray<UPrimitiveComponent*> ParentPrimitives = UE::HoldoutComposite::Private::FindPrimitiveComponents(SceneComponent);
+		TArray<UPrimitiveComponent*> ParentPrimitives = UE::CompositeCore::Private::FindPrimitiveComponents(SceneComponent);
 		if (ParentPrimitives.IsEmpty())
 		{
 #if WITH_EDITOR
@@ -155,9 +155,9 @@ void UHoldoutCompositeComponent::SetEnabled(bool bInIsEnabled)
 
 void UHoldoutCompositeComponent::RegisterCompositeImpl(bool bIsTick)
 {
-	using namespace UE::HoldoutComposite::Private;
+	using namespace UE::CompositeCore;
 
-	if (GRegisterPrimitivesOnTick != bIsTick)
+	if (IsRegisterPrimitivesOnTickEnabled() != bIsTick)
 	{
 		return;
 	}
@@ -167,8 +167,8 @@ void UHoldoutCompositeComponent::RegisterCompositeImpl(bool bIsTick)
 		return;
 	}
 
-	UHoldoutCompositeSubsystem* Subsystem = UWorld::GetSubsystem<UHoldoutCompositeSubsystem>(GetWorld());
-	TArray<UPrimitiveComponent*> ParentPrimitives = FindPrimitiveComponents(GetAttachParent());
+	UCompositeCoreSubsystem* Subsystem = UWorld::GetSubsystem<UCompositeCoreSubsystem>(GetWorld());
+	TArray<UPrimitiveComponent*> ParentPrimitives = Private::FindPrimitiveComponents(GetAttachParent());
 
 	if (IsValid(Subsystem) && !ParentPrimitives.IsEmpty())
 	{
@@ -178,9 +178,9 @@ void UHoldoutCompositeComponent::RegisterCompositeImpl(bool bIsTick)
 
 void UHoldoutCompositeComponent::UnregisterCompositeImpl()
 {
-	using namespace UE::HoldoutComposite::Private;
+	using namespace UE::CompositeCore::Private;
 
-	UHoldoutCompositeSubsystem* Subsystem = UWorld::GetSubsystem<UHoldoutCompositeSubsystem>(GetWorld());
+	UCompositeCoreSubsystem* Subsystem = UWorld::GetSubsystem<UCompositeCoreSubsystem>(GetWorld());
 	TArray<UPrimitiveComponent*> ParentPrimitives = FindPrimitiveComponents(GetAttachParent());
 
 	if (IsValid(Subsystem) && !ParentPrimitives.IsEmpty())

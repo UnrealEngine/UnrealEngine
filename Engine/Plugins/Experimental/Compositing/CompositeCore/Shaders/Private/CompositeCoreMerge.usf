@@ -13,10 +13,10 @@
 #define EDistortionUV_Distorted   1
 #define EDistortionUV_Undistorted 2
 
-#define EHoldoutCompositePassMergeOp_Over 0
-#define EHoldoutCompositePassMergeOp_Add  1
-#define EHoldoutCompositePassMergeOp_Mul  2
-#define EHoldoutCompositePassMergeOp_Div  3
+#define ECompositeCoreMergeOp_Over 0
+#define ECompositeCoreMergeOp_Add  1
+#define ECompositeCoreMergeOp_Mul  2
+#define ECompositeCoreMergeOp_Div  3
 
 SCREEN_PASS_TEXTURE_VIEWPORT(Input0)
 SCREEN_PASS_TEXTURE_VIEWPORT(Input1)
@@ -157,19 +157,19 @@ void MainPS(
         Color1 = select(bUnpremulInput1, Unpremultiply(Color1), Color1);
     }
     
-    if(MergeOp == EHoldoutCompositePassMergeOp_Over)
+    if(MergeOp == ECompositeCoreMergeOp_Over)
     {
         OutColor = Color0 + Color1 * (1.0 - Color0.a);
     }
-    else if(MergeOp == EHoldoutCompositePassMergeOp_Add)
+    else if(MergeOp == ECompositeCoreMergeOp_Add)
     {
         OutColor = Color0 + Color1;
     }
-    else if(MergeOp == EHoldoutCompositePassMergeOp_Mul)
+    else if(MergeOp == ECompositeCoreMergeOp_Mul)
     {
         OutColor = Color0 * Color1;
     }
-    else if(MergeOp == EHoldoutCompositePassMergeOp_Div)
+    else if(MergeOp == ECompositeCoreMergeOp_Div)
     {
         OutColor = SafeDiv(Color0, Color1);
     }

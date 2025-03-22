@@ -5,27 +5,30 @@
 #include "MaterialShared.h"
 #include "Subsystems/WorldSubsystem.h"
 
-#include "HoldoutCompositeSubsystem.generated.h"
+#include "CompositeCoreSubsystem.generated.h"
 
-class AHoldoutComposite;
-class FHoldoutCompositeSceneViewExtension;
-struct FHoldoutCompositeSettings;
+class FCompositeCoreSceneViewExtension;
+struct FCompositeCoreSettings;
 class SNotificationItem;
 class UPrimitiveComponent;
 class URendererSettings;
 
-class UHoldoutCompositePassBase;
+namespace UE::CompositeCore
+{
+	struct FBuiltInRenderPassOptions;
+	struct FPostRenderWork;
+}
 
 /**
  * Composite subsytem used as an interface to the (private) scene view extension.
  */
 UCLASS(BlueprintType, Transient)
-class HOLDOUTCOMPOSITE_API UHoldoutCompositeSubsystem : public UTickableWorldSubsystem
+class COMPOSITECORE_API UCompositeCoreSubsystem : public UTickableWorldSubsystem
 {
 	GENERATED_BODY()
 
 public:
-	UHoldoutCompositeSubsystem();
+	UCompositeCoreSubsystem();
 
 	// USubsystem implementation Begin
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
@@ -37,33 +40,39 @@ public:
 	virtual void Tick(float DeltaTime) override;
 	// FTickableGameObject implementation End
 
-	virtual TStatId GetStatId() const override { RETURN_QUICK_DECLARE_CYCLE_STAT(UHoldoutCompositeSubsystem, STATGROUP_Tickables); }
-
-	/* Register the composite actor for full control over the compositing process. */
-	void RegisterActor(AHoldoutComposite* InActor);
-
-	/* Unregister the composite actor. */
-	void ResetActor();
+	virtual TStatId GetStatId() const override { RETURN_QUICK_DECLARE_CYCLE_STAT(UCompositeCoreSubsystem, STATGROUP_Tickables); }
 
 	/* Register a single primitive for compositing. */
-	UFUNCTION(BlueprintCallable, Category = "Holdout Composite")
+	UFUNCTION(BlueprintCallable, Category = "Composite Core")
 	void RegisterPrimitive(UPrimitiveComponent* InPrimitiveComponent);
 
 	/* Register multiple primitives for compositing. */
 	void RegisterPrimitives(const TArray<UPrimitiveComponent*>& InPrimitiveComponents);
 
 	/* Unregister a single primitive from compositing. */
-	UFUNCTION(BlueprintCallable, Category = "Holdout Composite")
+	UFUNCTION(BlueprintCallable, Category = "Composite Core")
 	void UnregisterPrimitive(UPrimitiveComponent* InPrimitiveComponent);
 
 	/* Unregister multiple primitives from compositing. */
 	void UnregisterPrimitives(const TArray<UPrimitiveComponent*>& InPrimitiveComponents);
 
+	/* Set post-processing frame render work. */
+	void SetPostRenderWork(UE::CompositeCore::FPostRenderWork&& InWork);
+
+	/* Reset post-processing frame render work. */
+	void ResetPostRenderWork();
+
+	/* Set built-in composite render pass options. */
+	void SetBuiltInRenderPassOptions(const UE::CompositeCore::FBuiltInRenderPassOptions& InOptions);
+
+	/* Reset built-in composite render pass options. */
+	void ResetBuiltInRenderPassOptions();
+
 	/* Set a texture override to be used instead of the separate composited render. */
-	UFUNCTION(BlueprintCallable, Category = "Holdout Composite")
+	UFUNCTION(BlueprintCallable, Category = "Composite Core")
 	virtual void SetCompositeTextureOverride(UTexture* InTextureOverride);
 
-	/** True if the project settings are valid for the HoldoutComposite plugin to work. */
+	/** True if the project settings are valid for the CompositeCore plugin to work. */
 	static bool IsProjectSettingsValid();
 
 private:
@@ -77,15 +86,9 @@ private:
 
 	/* Toast notification item. */
 	TWeakPtr<SNotificationItem> HoldoutNotificationItem;
-
-	/* Composite actor count to ensure no more than one actor is used. */
-	int32 CompositeActorCount = 0;
 #endif
 
-	/* Registered composite actor. */
-	TWeakObjectPtr<AHoldoutComposite> CompositeActorPtr;
-
 	/* Owned scene view extension. */
-	TSharedPtr<FHoldoutCompositeSceneViewExtension, ESPMode::ThreadSafe> HoldoutCompositeViewExtension;
+	TSharedPtr<FCompositeCoreSceneViewExtension, ESPMode::ThreadSafe> CompositeCoreViewExtension;
 };
 
