@@ -103,6 +103,25 @@ struct FGameplayCueObjectLibrary
 	bool bHasBeenInitialized;
 };
 
+/** While a GameplayCueNotify class is being loaded async, GameplayCue events will be deferred until load completion. */
+struct FAsyncLoadPendingGameplayCue
+{
+	FAsyncLoadPendingGameplayCue() : 
+		OwningSet(nullptr), GameplayCueTag(), TargetActor(nullptr), EventType(EGameplayCueEvent::Type::OnActive), Parameters() 
+	{
+	}
+
+	FAsyncLoadPendingGameplayCue(TWeakObjectPtr<UGameplayCueSet> OwningSet, FGameplayTag GameplayCueTag, TWeakObjectPtr<AActor> TargetActor, EGameplayCueEvent::Type EventType, const FGameplayCueParameters& Parameters) :
+		OwningSet(OwningSet), GameplayCueTag(GameplayCueTag), TargetActor(TargetActor), EventType(EventType), Parameters(Parameters)
+	{
+	}
+
+	TWeakObjectPtr<UGameplayCueSet> OwningSet;
+	FGameplayTag GameplayCueTag;
+	TWeakObjectPtr<AActor> TargetActor;
+	TEnumAsByte<EGameplayCueEvent::Type> EventType;
+	FGameplayCueParameters Parameters;
+};
 
 /** Singleton manager object that handles dispatching gameplay cues and spawning GameplayCueNotify actors as needed */
 UCLASS()
@@ -362,6 +381,9 @@ public:
 	/** If true, this will asynchronously load missing gameplay cues, and execute cue when the load finishes */
 	virtual bool ShouldAsyncLoadMissingGameplayCues() const;
 
+	/** Whether a GameplayCueNotify class is currently loading (async load requested by this and streaming callback not received yet). */
+	bool IsAsyncLoadingGameplayCueNotifyClass(const FSoftObjectPath& CueNotifyClass) const;
+
 	/** Handles what to do if a missing cue is requested. If return true, this was loaded and execution should continue */
 	virtual bool HandleMissingGameplayCue(UGameplayCueSet* OwningSet, struct FGameplayCueNotifyData& CueData, AActor* TargetActor, EGameplayCueEvent::Type EventType, FGameplayCueParameters& Parameters);
 
@@ -379,7 +401,7 @@ protected:
 
 	void OnGameplayCueNotifyAsyncLoadComplete(TArray<FSoftObjectPath> StringRef);
 
-	void OnMissingCueAsyncLoadComplete(FSoftObjectPath LoadedObject, TWeakObjectPtr<UGameplayCueSet> OwningSet, FGameplayTag GameplayCueTag, TWeakObjectPtr<AActor> TargetActor, EGameplayCueEvent::Type EventType, FGameplayCueParameters Parameters);
+	void OnMissingCueAsyncLoadComplete(FSoftObjectPath LoadedNotifyClass);
 
 	void CheckForPreallocation(UClass* GCClass);
 
@@ -406,6 +428,9 @@ protected:
 
 	UPROPERTY(transient)
 	TArray<FPreallocationInfo>	PreallocationInfoList_Internal;
+
+	/** While a GCN class was not loaded yet, events are requested and async loading is enabled, cache them until the class finishes async loading. */
+	TMap<FSoftObjectPath, TArray<FAsyncLoadPendingGameplayCue>> AsyncLoadPendingGameplayCues;
 
 	FOnRouteGameplayCue OnRouteGameplayCue;
 

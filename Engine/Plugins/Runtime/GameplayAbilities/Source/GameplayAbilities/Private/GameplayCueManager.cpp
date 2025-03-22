@@ -328,6 +328,11 @@ bool UGameplayCueManager::ShouldAsyncLoadMissingGameplayCues() const
 	return true;
 }
 
+bool UGameplayCueManager::IsAsyncLoadingGameplayCueNotifyClass(const FSoftObjectPath& CueNotifyClass) const
+{
+	return AsyncLoadPendingGameplayCues.Contains(CueNotifyClass);
+}
+
 bool UGameplayCueManager::HandleMissingGameplayCue(UGameplayCueSet* OwningSet, struct FGameplayCueNotifyData& CueData, AActor* TargetActor, EGameplayCueEvent::Type EventType, FGameplayCueParameters& Parameters)
 {
 	if (ShouldSyncLoadMissingGameplayCues())
@@ -346,49 +351,81 @@ bool UGameplayCueManager::HandleMissingGameplayCue(UGameplayCueSet* OwningSet, s
 	}
 	else if (ShouldAsyncLoadMissingGameplayCues())
 	{
-		// Not loaded: start async loading and call when loaded
-		StreamableManager.RequestAsyncLoad(CueData.GameplayCueNotifyObj, FStreamableDelegate::CreateUObject(this, &UGameplayCueManager::OnMissingCueAsyncLoadComplete, 
-			CueData.GameplayCueNotifyObj, TWeakObjectPtr<UGameplayCueSet>(OwningSet), CueData.GameplayCueTag, MakeWeakObjectPtr(TargetActor), EventType, Parameters));
+		const bool bStartAsyncLoad = !IsAsyncLoadingGameplayCueNotifyClass(CueData.GameplayCueNotifyObj);
+		const FAsyncLoadPendingGameplayCue PendingCue(TWeakObjectPtr<UGameplayCueSet>(OwningSet), CueData.GameplayCueTag, MakeWeakObjectPtr(TargetActor), EventType, Parameters);
+		if (bStartAsyncLoad)
+		{
+			ABILITY_LOG(Display, TEXT("Deferred gameplay cue with tag '%s' and event type '%d' until GCN class '%s' is loaded (started async loading)."), *CueData.GameplayCueTag.ToString(), int32(EventType), *CueData.GameplayCueNotifyObj.ToString());
 
-		ABILITY_LOG(Display, TEXT("GameplayCueNotify %s was not loaded when GameplayCue was invoked. Starting async loading."), *CueData.GameplayCueNotifyObj.ToString());
+			// Cache the cue parameters to call it when the GCN class finishes async loading
+			TArray<FAsyncLoadPendingGameplayCue>& PendingEvents = AsyncLoadPendingGameplayCues.Add(CueData.GameplayCueNotifyObj);
+			PendingEvents.Add(PendingCue);
+
+			// Start async loading the GCN class
+			StreamableManager.RequestAsyncLoad(CueData.GameplayCueNotifyObj, FStreamableDelegate::CreateUObject(this, &UGameplayCueManager::OnMissingCueAsyncLoadComplete, CueData.GameplayCueNotifyObj));
+		}
+		else
+		{
+			ABILITY_LOG(Display, TEXT("Deferred gameplay cue with tag '%s' and event type '%d' until GCN class '%s' finishes async loading (already loading)."), *CueData.GameplayCueTag.ToString(), int32(EventType), *CueData.GameplayCueNotifyObj.ToString());
+
+			// Cache the cue parameters to call it when the GCN class finishes async loading
+			AsyncLoadPendingGameplayCues[CueData.GameplayCueNotifyObj].Add(PendingCue);
+		}
 	}
 	return false;
 }
 
-void UGameplayCueManager::OnMissingCueAsyncLoadComplete(FSoftObjectPath LoadedObject, TWeakObjectPtr<UGameplayCueSet> OwningSet, FGameplayTag GameplayCueTag, TWeakObjectPtr<AActor> TargetActor, EGameplayCueEvent::Type EventType, FGameplayCueParameters Parameters)
+void UGameplayCueManager::OnMissingCueAsyncLoadComplete(FSoftObjectPath LoadedNotifyClass)
 {
-	if (!LoadedObject.ResolveObject())
+	if (!LoadedNotifyClass.ResolveObject())
 	{
 		// Load failed
-		ABILITY_LOG(Warning, TEXT("Late load of GameplayCueNotify %s failed!"), *LoadedObject.ToString());
+		ABILITY_LOG(Warning, TEXT("Late load of GameplayCueNotify %s failed!"), *LoadedNotifyClass.ToString());
 		return;
 	}
 
-	if (OwningSet.IsValid())
+	if (ensureMsgf(AsyncLoadPendingGameplayCues.Contains(LoadedNotifyClass), TEXT("Expected an entry for '%s' that was created when async loading for it started"), *LoadedNotifyClass.ToString()))
 	{
-		CurrentWorld = TargetActor.IsValid() ? TargetActor->GetWorld() : nullptr;
-		if (!CurrentWorld)
+		// Keep the array of the pending cue events and their parameters. Remove the GCN class from the map of pending events 
+		// because we're no longer async loading the class: the calls to HandleGameplayCue that we're doing now should execute directly.
+		TArray<FAsyncLoadPendingGameplayCue> PendingEventsCopy = MoveTemp(AsyncLoadPendingGameplayCues[LoadedNotifyClass]);
+		AsyncLoadPendingGameplayCues.Remove(LoadedNotifyClass);
+
+		ABILITY_LOG(Display, TEXT("Finished async loading GameplayCueNotify class '%s'. Executing %d deferred gameplay cues."), *LoadedNotifyClass.ToString(), PendingEventsCopy.Num());
+
+		// Call all pending cues for the GCN class that finished loading
+		for (const FAsyncLoadPendingGameplayCue& PendingEvent : PendingEventsCopy)
 		{
-			// TargetActor has since been destroyed.  Attempt to get the world from the other actors.
-			const AActor* CueInstigator = Parameters.GetInstigator();
-			CurrentWorld = CueInstigator ? CueInstigator->GetWorld() : nullptr;
-			if (!CurrentWorld)
+			// Owning set may have been GCed in the meantime
+			if (PendingEvent.OwningSet.IsValid())
 			{
-				const AActor* EffectCauser = Parameters.GetEffectCauser();
-				CurrentWorld = EffectCauser ? EffectCauser->GetWorld() : nullptr;
+				CurrentWorld = PendingEvent.TargetActor.IsValid() ? PendingEvent.TargetActor->GetWorld() : nullptr;
+				if (!CurrentWorld)
+				{
+					// TargetActor has since been destroyed.  Attempt to get the world from the other actors.
+					const AActor* CueInstigator = PendingEvent.Parameters.GetInstigator();
+					CurrentWorld = CueInstigator ? CueInstigator->GetWorld() : nullptr;
+					if (!CurrentWorld)
+					{
+						const AActor* EffectCauser = PendingEvent.Parameters.GetEffectCauser();
+						CurrentWorld = EffectCauser ? EffectCauser->GetWorld() : nullptr;
+					}
+				}
+
+				// Don't handle gameplay cues for worlds that are tearing down
+				if (!GetWorld() || GetWorld()->bIsTearingDown)
+				{
+					ABILITY_LOG(Verbose, TEXT("Skipping deferred gameplay cue due to invalid world. GCN class: %s | GameplayCueTag: %s | EventType: %d"), *LoadedNotifyClass.ToString(), *PendingEvent.GameplayCueTag.ToString(), int32(PendingEvent.EventType));
+					continue;
+				}
+
+				// Objects are still valid, re-execute cue
+				ABILITY_LOG(Verbose, TEXT("Executing deferred gameplay cue. GCN class: %s | GameplayCueTag: %s | EventType: %d"), *LoadedNotifyClass.ToString(), *PendingEvent.GameplayCueTag.ToString(), int32(PendingEvent.EventType));
+				PendingEvent.OwningSet->HandleGameplayCue(PendingEvent.TargetActor.Get(), PendingEvent.GameplayCueTag, PendingEvent.EventType, PendingEvent.Parameters);
+
+				CurrentWorld = nullptr;
 			}
 		}
-
-		// Don't handle gameplay cues when world is tearing down
-		if (!GetWorld() || GetWorld()->bIsTearingDown)
-		{
-			return;
-		}
-
-		// Objects are still valid, re-execute cue
-		OwningSet->HandleGameplayCue(TargetActor.Get(), GameplayCueTag, EventType, Parameters);
-
-		CurrentWorld = nullptr;
 	}
 }
 
