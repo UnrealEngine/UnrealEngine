@@ -64,7 +64,7 @@ namespace uba
 		if (m_name.IsEmpty())
 			GetComputerNameW(m_name);
 
-		m_processWorkingDir.Append(m_rootDir).Append(TC("empty"));// + TC("empty\\");
+		m_processWorkingDir.Append(m_rootDir).Append(TCV("empty"));// + TC("empty\\");
 		m_storage.CreateDirectory(m_processWorkingDir.data);
 		m_processWorkingDir.EnsureEndsWithSlash();
 
@@ -198,7 +198,7 @@ namespace uba
 	{
 		//StringBuffer<> workName;
 		//u32 len = TStrlen(hint);
-		//workName.Append(TC("RC:")).Append(len > 30 ? hint + (len - 30) : hint);
+		//workName.Append(TCV("RC:")).Append(len > 30 ? hint + (len - 30) : hint);
 		//TrackWorkScope tws(m_client, workName.data);
 
 		TimerScope s(m_stats.storageRetrieve);
@@ -435,7 +435,7 @@ namespace uba
 			{
 				StringBuffer<> localSystemModule;
 				localSystemModule.Append(m_systemPath).Append(moduleFile.data + serverSystemPathLen);
-				if (FileExists(m_logger, localSystemModule.data) && !localSystemModule.EndsWith(TC(".exe")))
+				if (FileExists(m_logger, localSystemModule.data) && !localSystemModule.EndsWith(TCV(".exe")))
 					continue;
 				moduleFile.Clear().Append(localSystemModule);
 			}
@@ -562,7 +562,7 @@ namespace uba
 
 			if (isDir)
 			{
-				newName.Append(TC("$d"));
+				newName.Append(TCV("$d"));
 			}
 			else if (casKey != CasKeyZero)
 			{
@@ -1663,7 +1663,7 @@ namespace uba
 		StringBuffer<> dest;
 		if (const tchar* lastSlash = TStrrchr(logFile, PathSeparator))
 			logFile = lastSlash + 1;
-		dest.Append(TC("<log>")).Append(logFile);
+		dest.Append(TCV("<log>")).Append(logFile);
 		f.name = dest.data;
 		f.key = ToStringKeyLower(dest);
 		SendFile(f, pi.GetId(), false, true);
@@ -1683,7 +1683,7 @@ namespace uba
 		else
 		{
 			GenerateNameForProcess(out, arguments, processId);
-			out.Append(TC(".log"));
+			out.Append(TCV(".log"));
 		}
 	}
 
@@ -2078,7 +2078,7 @@ namespace uba
 			m_trace.SessionSummary(0, writer.GetData(), writer.GetPosition());
 
 			StringBuffer<> ubaFile(m_sessionLogDir);
-			ubaFile.Append(TC("Trace.uba"));
+			ubaFile.Append(TCV("Trace.uba"));
 			if (StopTrace(ubaFile.data))
 			{
 				WrittenFile f;
@@ -2446,7 +2446,7 @@ namespace uba
 		u32 foundCount = 0;
 		dirTable.TraverseAllFilesNoLock([&](const DirectoryTable::EntryInformation& info, const StringBufferBase& path, u32 dirOffset)
 			{
-				if (!path.EndsWith(searchString.data))
+				if (!path.EndsWith(searchString))
 					return;
 				if (path[path.count - searchString.count - 1] != PathSeparator)
 					return;
@@ -2472,7 +2472,7 @@ namespace uba
 						if (entry.mapping.IsValid())
 							Storage::GetMappingString(mappingName, entry.mapping, entry.mappingOffset);
 						else
-							mappingName.Append(TC("Not valid"));
+							mappingName.Append(TCV("Not valid"));
 						logStr.Appendf(TC(" Success: %s Size: %u IsDir: %s Mapping name: %s Mapping offset: %u"), ToString(entry.success), entry.size, ToString(entry.isDir), mappingName.data, entry.mappingOffset);
 					}
 					else

@@ -95,7 +95,7 @@ namespace uba
 			t_a.Append(format, arg);
 			va_end(arg);
 		}
-		t_a.Append(TC("\n"));
+		t_a.Append(TCV("\n"));
 
 		u32 size__ = t_b_size;
 		StringBuffer<128> extra;
@@ -125,7 +125,7 @@ namespace uba
 			t_a.Append(format, arg);
 			va_end(arg);
 		}
-		t_a.Append(TC("\n"));
+		t_a.Append(TCV("\n"));
 
 		#if PLATFORM_WINDOWS
 		if (t_b_size)
@@ -290,7 +290,7 @@ namespace uba
 			TStrcpy_s(buffer, sizeof_array(buffer), format);
 		va_end(arg);
 		StringBuffer<2048> sb;
-		sb.Append(GetApplicationShortName()).Append(TC(" ERROR: ")).Append(buffer);
+		sb.Append(GetApplicationShortName()).Append(TCV(" ERROR: ")).Append(buffer);
 		Rpc_WriteLog(sb.data, sb.count, true, true);
 
 		#if PLATFORM_WINDOWS // Maybe all platforms should call exit()?
@@ -350,7 +350,7 @@ namespace uba
 		}
 		else
 		{
-			out.Append(TC("\n   Failed to resolve callstack\n"));
+			out.Append(TCV("\n   Failed to resolve callstack\n"));
 		}
 		// Note, we leave the lock even though we might not have it because we want to be able to report
 		g_communicationLock.Leave();

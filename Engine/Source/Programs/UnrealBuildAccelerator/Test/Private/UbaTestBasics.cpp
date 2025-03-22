@@ -148,7 +148,7 @@ namespace uba
 	bool TestFiles(LoggerWithWriter& logger, const StringBufferBase& rootDir)
 	{
 		StringBuffer<> testFileName(rootDir);
-		testFileName.Append(TC("UbaTestFile"));
+		testFileName.Append(TCV("UbaTestFile"));
 
 		FileAccessor fileHandle(logger, testFileName.data);
 		if (!fileHandle.CreateWrite())
@@ -219,7 +219,7 @@ namespace uba
 			return logger.Error(TC("UbaTestFile not found"));
 
 		StringBuffer<> testFileName2(rootDir);
-		testFileName2.Append(TC("UbaTestFile2"));
+		testFileName2.Append(TCV("UbaTestFile2"));
 
 		DeleteFileW(testFileName2.data);
 
@@ -267,7 +267,7 @@ namespace uba
 		u32 foundCount = 0;
 
 		StringBuffer<> testDir(rootDir);
-		testDir.Append(TC("TraverseDir")).EnsureEndsWithSlash();
+		testDir.Append(TCV("TraverseDir")).EnsureEndsWithSlash();
 		CHECK_TRUE(CreateDirectoryW(testDir.data));
 
 		CHECK_TRUE(TraverseDir(nullLogger, testDir, [&](const DirectoryEntry&) { ++foundCount; }, true));
@@ -275,7 +275,7 @@ namespace uba
 
 		bool isFile = false;
 		StringBuffer<> entry(testDir);
-		entry.Append(TC("Entry"));
+		entry.Append(TCV("Entry"));
 		FileAccessor fileHandle(logger, entry.data);
 		CHECK_TRUE(fileHandle.CreateWrite(false));
 		CHECK_TRUE(fileHandle.Close());
@@ -294,7 +294,7 @@ namespace uba
 	bool TestOverlappedIO(LoggerWithWriter& logger, const StringBufferBase& rootDir)
 	{
 		StringBuffer<> testFileName(rootDir);
-		testFileName.Append(TC("UbaTestFile"));
+		testFileName.Append(TCV("UbaTestFile"));
 
 		u64 left = 2*1024*1024;
 
@@ -467,7 +467,7 @@ namespace uba
 				else
 				{
 					temp.Append(str, strLen);
-					if (!temp.Equals(TC("foo")))
+					if (!temp.Equals(TCV("foo")))
 						success = false;
 				}
 			}, false, TC(""));
@@ -518,7 +518,7 @@ namespace uba
 		LoggerWithWriter logger(g_consoleLogWriter);
 		logger.Info(TC("IMPORT: %s"), import);
 		StringBuffer<> path(TC("/Users/henrik.karlsson/p4/fn/Engine/Binaries/Mac"));
-		path.EnsureEndsWithSlash().Append(TC(import));
+		path.EnsureEndsWithSlash().Append(import);
 		StringBuffer<> error;
 		FindImportsMac(path.data, LogImports, error);
 	}
@@ -530,7 +530,7 @@ namespace uba
 #if PLATFORM_WINDOWS
 		StringBuffer<> path;
 		GetDirectoryOfCurrentModule(logger, path);
-		path.EnsureEndsWithSlash().Append(TC("UbaTestApp.exe"));
+		path.EnsureEndsWithSlash().Append(TCV("UbaTestApp.exe"));
 		bool importKernel = false;
 		StringBuffer<> error;
 		FindImports(path.data, [&](const tchar* import, bool isKnown, const char* const* importLoaderPaths)

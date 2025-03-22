@@ -135,7 +135,7 @@ namespace uba
 			{
 				forwardSlash.Append('/');
 				backwardSlash.Append('\\');
-				doubleBackwardSlash.Append(TC("\\\\"));
+				doubleBackwardSlash.Append(TCV("\\\\"));
 				spaceEscapedBackwardSlash.Append('\\');
 			}
 			else if (c == '\\')

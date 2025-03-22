@@ -39,7 +39,7 @@ namespace uba
 		if (prefixLen && strLen + prefixLen + 3 < strBuf.capacity) // TODO: Send prefix and prefixLen through callback
 		{
 			strBuf.Append(prefix, prefixLen);
-			strBuf.Append(TC(" - "), 3);
+			strBuf.Append(TCV(" - "));
 			strBuf.Append(str, strLen);
 			strLen += prefixLen + 3;
 			str = strBuf.data;
@@ -100,7 +100,7 @@ namespace uba
 		if (!fileName)
 		{
 			GetDirectoryOfCurrentModule(logger, temp);
-			temp.EnsureEndsWithSlash().Append(TC("UbaHost.toml"));
+			temp.EnsureEndsWithSlash().Append(TCV("UbaHost.toml"));
 			fileName = temp.data;
 		}
 

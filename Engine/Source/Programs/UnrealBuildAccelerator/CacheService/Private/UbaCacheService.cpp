@@ -132,7 +132,7 @@ namespace uba
 				name.Append(argv[i]);
 			}
 
-			if (name.Equals(TC("-port")))
+			if (name.Equals(TCV("-port")))
 			{
 				if (const tchar* portIndex = value.First(':'))
 				{
@@ -147,50 +147,50 @@ namespace uba
 						return PrintHelp(TC("Invalid value for -port"));
 				}
 			}
-			else if (name.Equals(TC("-dir")))
+			else if (name.Equals(TCV("-dir")))
 			{
 				if (value.IsEmpty())
 					return PrintHelp(TC("-dir needs a value"));
 				if ((g_rootDir.count = GetFullPathNameW(value.Replace('/', PathSeparator).data, g_rootDir.capacity, g_rootDir.data, nullptr)) == 0)
 					return PrintHelp(StringBuffer<>().Appendf(TC("-dir has invalid path %s"), g_rootDir.data).data);
 			}
-			else if (name.Equals(TC("-capacity")))
+			else if (name.Equals(TCV("-capacity")))
 			{
 				if (!value.Parse(storageCapacityGb))
 					return PrintHelp(TC("Invalid value for -capacity"));
 			}
-			else if (name.Equals(TC("-expiration")))
+			else if (name.Equals(TCV("-expiration")))
 			{
 				if (!value.Parse(expirationTimeSeconds))
 					return PrintHelp(TC("Invalid value for -expire"));
 			}
-			else if (name.Equals(TC("-http")))
+			else if (name.Equals(TCV("-http")))
 			{
 				if (!value.Parse(httpPort))
 					httpPort = 80;
 			}
-			else if (name.Equals(TC("-fullmaintenance")))
+			else if (name.Equals(TCV("-fullmaintenance")))
 			{
 				fullMaintenance = true;
 			}
-			else if (name.Equals(TC("-crash")))
+			else if (name.Equals(TCV("-crash")))
 			{
 				shouldCrash = true;
 			}
-			else if (name.Equals(TC("-nosignalhandler")))
+			else if (name.Equals(TCV("-nosignalhandler")))
 			{
 				signalHandlerEnabled = false;
 			}
-			else if (name.Equals(TC("-maxworkers")))
+			else if (name.Equals(TCV("-maxworkers")))
 			{
 				if (!value.Parse(maxWorkerCount))
 					return PrintHelp(TC("Invalid value for -maxworkers"));
 			}
-			else if (name.Equals(TC("-nomaintenance")))
+			else if (name.Equals(TCV("-nomaintenance")))
 			{
 				maintenanceEnabled = false;
 			}
-			else if (name.Equals(TC("-config")))
+			else if (name.Equals(TCV("-config")))
 			{
 				if (value.IsEmpty())
 					return PrintHelp(TC("-config needs a value"));
@@ -198,7 +198,7 @@ namespace uba
 					return false;
 				configFile = value.data;
 			}
-			else if (name.Equals(TC("-?")))
+			else if (name.Equals(TCV("-?")))
 			{
 				return PrintHelp(TC(""));
 			}

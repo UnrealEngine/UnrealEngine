@@ -378,7 +378,7 @@ namespace uba
 		#else
 		out = strtoul(data + offset, nullptr, 10);
 		#endif
-		return out != 0 || Equals(TC("0"));
+		return out != 0 || Equals(TCV("0"));
 	}
 
 	bool StringBufferBase::Parse(u16& out, u64 offset)
@@ -401,7 +401,7 @@ namespace uba
 		#else
 		out = strtof(data, nullptr);
 		#endif
-		return out != 0 || Equals(TC("0"));
+		return out != 0 || Equals(TCV("0"));
 	}
 
 	u32 StringBufferBase::Parse(char* out, u64 outCapacity)

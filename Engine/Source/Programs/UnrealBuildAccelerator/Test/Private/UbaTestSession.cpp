@@ -16,7 +16,7 @@ namespace uba
 		LogWriter& logWriter = logger.m_writer;
 
 		StringBuffer<MaxPath> rootDir;
-		rootDir.Append(testRootDir).Append(TC("Uba"));
+		rootDir.Append(testRootDir).Append(TCV("Uba"));
 		if (!DeleteAllFiles(logger, rootDir.data))
 			return false;
 
@@ -38,7 +38,7 @@ namespace uba
 		SessionServer session(sessionServerInfo);
 
 		StringBuffer<MaxPath> workingDir;
-		workingDir.Append(testRootDir).Append(TC("WorkingDir"));
+		workingDir.Append(testRootDir).Append(TCV("WorkingDir"));
 		if (!DeleteAllFiles(logger, workingDir.data))
 			return false;
 
@@ -61,7 +61,7 @@ namespace uba
 		NetworkClient client(ctorSuccess, { logWriter });
 
 		StringBuffer<MaxPath> rootDir;
-		rootDir.Append(testRootDir).Append(TC("Uba"));
+		rootDir.Append(testRootDir).Append(TCV("Uba"));
 		if (deleteAll && !DeleteAllFiles(logger, rootDir.data))
 			return false;
 
@@ -115,7 +115,7 @@ namespace uba
 		if (!client.FetchConfig(config))
 			return false;
 
-		rootDir.Append(TC("Client"));
+		rootDir.Append(TCV("Client"));
 		if (deleteAll && !DeleteAllFiles(logger, rootDir.data))
 			return false;
 
@@ -138,7 +138,7 @@ namespace uba
 		auto cg = MakeGuard([&]() { sessionClient.Stop(); disconnectGuard.Execute(); });
 
 		StringBuffer<MaxPath> workingDir;
-		workingDir.Append(testRootDir).Append(TC("WorkingDir"));
+		workingDir.Append(testRootDir).Append(TCV("WorkingDir"));
 		if (deleteAll && !DeleteAllFiles(logger, workingDir.data))
 			return false;
 		if (!storageServer.CreateDirectory(workingDir.data))
@@ -191,20 +191,20 @@ namespace uba
 
 		{
 			StringBuffer<MaxPath> dir;
-			dir.Append(workingDir).Append(TC("Dir1"));
+			dir.Append(workingDir).Append(TCV("Dir1"));
 			if (!CreateDirectoryW(dir.data))
 				return logger.Error(TC("Failed to create dir %s"), dir.data);
 
-			dir.Clear().Append(workingDir).Append(TC("Dir2"));
+			dir.Clear().Append(workingDir).Append(TCV("Dir2"));
 			if (!CreateDirectoryW(dir.data))
 				return logger.Error(TC("Failed to create dir %s"), dir.data);
-			dir.EnsureEndsWithSlash().Append(TC("Dir3"));
+			dir.EnsureEndsWithSlash().Append(TCV("Dir3"));
 			if (!CreateDirectoryW(dir.data))
 				return logger.Error(TC("Failed to create dir %s"), dir.data);
-			dir.EnsureEndsWithSlash().Append(TC("Dir4"));
+			dir.EnsureEndsWithSlash().Append(TCV("Dir4"));
 			if (!CreateDirectoryW(dir.data))
 				return logger.Error(TC("Failed to create dir %s"), dir.data);
-			dir.EnsureEndsWithSlash().Append(TC("Dir5"));
+			dir.EnsureEndsWithSlash().Append(TCV("Dir5"));
 			if (!CreateDirectoryW(dir.data))
 				return logger.Error(TC("Failed to create dir %s"), dir.data);
 		}
@@ -231,13 +231,13 @@ namespace uba
 
 		{
 			StringBuffer<MaxPath> fileW2;
-			fileW2.Append(workingDir).Append(TC("FileW2"));
+			fileW2.Append(workingDir).Append(TCV("FileW2"));
 			if (!FileExists(logger, fileW2.data))
 				return logger.Error(TC("Can't find file %s"), fileW2.data);
 		}
 		{
 			StringBuffer<MaxPath> fileWF;
-			fileWF.Append(workingDir).Append(TC("FileWF"));
+			fileWF.Append(workingDir).Append(TCV("FileWF"));
 			if (!FileExists(logger, fileWF.data))
 				return logger.Error(TC("Can't find file %s"), fileWF.data);
 		}
@@ -267,7 +267,7 @@ namespace uba
 	bool RunClang(LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction& runProcess)
 	{
 		StringBuffer<MaxPath> sourceFile;
-		sourceFile.Append(workingDir).Append(TC("Code.cpp"));
+		sourceFile.Append(workingDir).Append(TCV("Code.cpp"));
 		FileAccessor codeFile(logger, sourceFile.data);
 		if (!codeFile.CreateWrite())
 			return false;
@@ -305,7 +305,7 @@ namespace uba
 		args.Append("-isysroot ");
 		args.Append(xcodeSDKPath.data).Append(' ');
 #endif
-		args.Append(TC("-o code Code.cpp"));
+		args.Append(TCV("-o code Code.cpp"));
 
 		processInfo.arguments = args.data;
 
@@ -399,7 +399,7 @@ namespace uba
 		return RunLocal(logger, testRootDir, [](LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction& runProcess)
 			{
 				StringBuffer<> file;
-				file.Append(workingDir).Append(TC("TouchFile.h"));
+				file.Append(workingDir).Append(TCV("TouchFile.h"));
 				FileAccessor fr(logger, file.data);
 
 				CHECK_TRUE(fr.CreateWrite());
@@ -557,7 +557,7 @@ namespace uba
 		CHECK_TRUE(dirTable.EntryExists(ToView(workingDir), true) == DirectoryTable::Exists_Yes);
 
 		StringBuffer<MaxPath> sourceFile;
-		sourceFile.Append(workingDir).Append(TC("Code.cpp"));
+		sourceFile.Append(workingDir).Append(TCV("Code.cpp"));
 
 		CHECK_TRUE(GetAttributes(sourceFile) == INVALID_FILE_ATTRIBUTES);
 		FileAccessor codeFile(logger, sourceFile.data);
@@ -571,7 +571,7 @@ namespace uba
 		CHECK_TRUE(dirTable.EntryExists(sourceFile) == DirectoryTable::Exists_Yes);
 
 		StringBuffer<MaxPath> newDir;
-		newDir.Append(workingDir).Append(TC("NewDir"));
+		newDir.Append(workingDir).Append(TCV("NewDir"));
 		StringBuffer<MaxPath> newDirAndSlash(newDir);
 		newDirAndSlash.Append('/');
 
@@ -585,7 +585,7 @@ namespace uba
 		CHECK_TRUE(GetAttributes(newDirAndSlash) != INVALID_FILE_ATTRIBUTES);
 
 		StringBuffer<MaxPath> newDir2;
-		newDir2.Append(workingDir).Append(TC("NewDir2"));
+		newDir2.Append(workingDir).Append(TCV("NewDir2"));
 		CHECK_TRUE(CreateDirectoryW(newDir2.data));
 		CHECK_TRUE(GetAttributes(newDir2) == INVALID_FILE_ATTRIBUTES);
 		CHECK_TRUE(session.RefreshDirectory(workingDir))

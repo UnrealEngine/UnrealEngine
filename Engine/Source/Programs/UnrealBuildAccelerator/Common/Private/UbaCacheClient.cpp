@@ -243,7 +243,7 @@ namespace uba
 
 			// For .exe and .dll we sometimes get relative paths so we need to expand them to full
 			#if PLATFORM_WINDOWS
-			if (path[1] != ':' && (path.EndsWith(TC(".dll")) || path.EndsWith(TC(".exe"))))
+			if (path[1] != ':' && (path.EndsWith(TCV(".dll")) || path.EndsWith(TCV(".exe"))))
 			{
 				tchar temp[512];
 				bool res = SearchPathW(NULL, path.data, NULL, 512, temp, NULL);
@@ -928,7 +928,7 @@ namespace uba
 
 		// TODO: Remove when bug is found
 #if 0
-		if (path.EndsWith(TC(".obj")) || path.EndsWith(TC(".o")))
+		if (path.EndsWith(TCV(".obj")) || path.EndsWith(TCV(".o")))
 		{
 			if (fetcher.sizeOnDisk == 0)
 				return m_logger.Warning(TC("Received %s file that has size 0!"), path.data);
@@ -1485,17 +1485,17 @@ namespace uba
 	{
 		if (!m_useRoots)
 			return false;
-		if (path.EndsWith(TC(".json"))) // Contains absolute paths (dep files for msvc and vfsoverlay files for clang)
+		if (path.EndsWith(TCV(".json"))) // Contains absolute paths (dep files for msvc and vfsoverlay files for clang)
 			return true;
-		if (path.EndsWith(TC(".d"))) // Contains absolute paths (dep files for clang)
+		if (path.EndsWith(TCV(".d"))) // Contains absolute paths (dep files for clang)
 			return true;
-		if (path.EndsWith(TC(".tlh"))) // Contains absolute path in a comment
+		if (path.EndsWith(TCV(".tlh"))) // Contains absolute path in a comment
 			return true;
-		if (path.EndsWith(TC(".rsp"))) // Contains absolute paths in some cases
+		if (path.EndsWith(TCV(".rsp"))) // Contains absolute paths in some cases
 			return true;
-		if (path.EndsWith(TC(".bat"))) // Contains absolute paths in some cases
+		if (path.EndsWith(TCV(".bat"))) // Contains absolute paths in some cases
 			return true;
-		if (path.EndsWith(TC(".txt"))) // Contains absolute paths (ispc dependency file)
+		if (path.EndsWith(TCV(".txt"))) // Contains absolute paths (ispc dependency file)
 			return true;
 		return false;
 	}

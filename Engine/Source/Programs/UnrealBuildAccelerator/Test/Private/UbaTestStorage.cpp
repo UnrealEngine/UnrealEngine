@@ -15,7 +15,7 @@ namespace uba
 		#endif
 
 		StringBuffer<> rootDir;
-		rootDir.Append(testRootDir).Append(TC("Uba"));
+		rootDir.Append(testRootDir).Append(TCV("Uba"));
 		StorageCreateInfo storageInfo(rootDir.data, logger.m_writer);
 		storageInfo.casCapacityBytes = 1024ull * 1024 * 1024;
 		StorageImpl storage(storageInfo);
@@ -34,7 +34,7 @@ namespace uba
 			return logger.Error(TC("Failed to find file %s"), detoursLib.data);
 
 		StringBuffer<> detoursLibCopy(detoursLib);
-		detoursLibCopy.Append(TC(".tmp"));
+		detoursLibCopy.Append(TCV(".tmp"));
 
 		auto deleteFile = MakeGuard([&]() { return DeleteFileW(detoursLibCopy.data); });
 
@@ -100,7 +100,7 @@ namespace uba
 		auto dg = MakeGuard([&]() { client.Disconnect(); });
 
 		StringBuffer<> rootDir;
-		rootDir.Append(testRootDir).Append(TC("Uba"));
+		rootDir.Append(testRootDir).Append(TCV("Uba"));
 		if (!DeleteAllFiles(logger, rootDir.data))
 			return false;
 
@@ -110,7 +110,7 @@ namespace uba
 
 		auto g = MakeGuard([&]() { server.DisconnectClients(); });
 
-		rootDir.Append(TC("Client"));
+		rootDir.Append(TCV("Client"));
 		if (!DeleteAllFiles(logger, rootDir.data))
 			return false;
 
@@ -132,7 +132,7 @@ namespace uba
 
 		StringBuffer<> fileName;
 		{
-			fileName.Append(rootDir).Append(TC("UbaTestFile"));
+			fileName.Append(rootDir).Append(TCV("UbaTestFile"));
 			FileAccessor fileHandle(logger, fileName.data);
 			if (!fileHandle.CreateWrite())
 				return logger.Error(TC("Failed to create file for write"));
@@ -148,7 +148,7 @@ namespace uba
 		if (!storageClient.StoreCasFileClient(key, ToStringKeyLower(fileName), fileName.data, FileMappingHandle{}, 0, 0, TC("UbaTestFile"), false, storeCompressed))
 			return logger.Error(TC("Failed to store file %s"), fileName.data);
 
-		fileName.Clear().Append(testRootDir).Append(TC("Uba")).Append(PathSeparator).Append(TC("UbaTestFile"));
+		fileName.Clear().Append(testRootDir).Append(TCV("Uba")).Append(PathSeparator).Append(TCV("UbaTestFile"));
 		if (!storageServer.CopyOrLink(key, fileName.data, DefaultAttributes()))
 			return logger.Error(TC("Failed to copy cas to file %s"), fileName.data);
 		return true;
@@ -166,7 +166,7 @@ namespace uba
 		auto dg = MakeGuard([&]() { client.Disconnect(); });
 
 		StringBuffer<> rootDir;
-		rootDir.Append(testRootDir).Append(TC("Uba"));
+		rootDir.Append(testRootDir).Append(TCV("Uba"));
 		if (!DeleteAllFiles(logger, rootDir.data))
 			return false;
 
@@ -177,7 +177,7 @@ namespace uba
 
 		auto g = MakeGuard([&]() { server.DisconnectClients(); });
 
-		rootDir.Append(TC("Client"));
+		rootDir.Append(TCV("Client"));
 		if (!DeleteAllFiles(logger, rootDir.data))
 			return false;
 
@@ -200,7 +200,7 @@ namespace uba
 		StringBuffer<> fileName;
 #if 1
 		{
-			fileName.Append(rootDir).Append(TC("UbaTestFile"));
+			fileName.Append(rootDir).Append(TCV("UbaTestFile"));
 			FileAccessor fileHandle(logger, fileName.data);
 			if (!fileHandle.CreateWrite())
 				return logger.Error(TC("Failed to create file for write"));
@@ -211,7 +211,7 @@ namespace uba
 				return false;
 		}
 #else
-		fileName.Append(TC("e:\\dev\\fn\\QAGame\\Saved\\StagedBuilds\\PS5_Temp\\Split\\qagame\\content\\paks\\qagame-ps5.ucas\\.copied"));
+		fileName.Append(TCV("e:\\dev\\fn\\QAGame\\Saved\\StagedBuilds\\PS5_Temp\\Split\\qagame\\content\\paks\\qagame-ps5.ucas\\.copied"));
 #endif
 
 		CasKey casKey;

@@ -522,7 +522,7 @@ namespace uba
 			mod.handled = false;
 		}
 
-		out.Append(TC("\n CALLSTACK")).Append(isRunningWine ? TC(" (Wine)") : TC("")).Append(':');
+		out.Append(TCV("\n CALLSTACK")).Append(isRunningWine ? TC(" (Wine)") : TC("")).Append(':');
 
 		if (entries.empty())
 		{
@@ -566,7 +566,7 @@ namespace uba
 
 		for (auto& entry : entries)
 		{
-			out.Append(TC("\n   "));
+			out.Append(TCV("\n   "));
 			if (entry.moduleIndex == ~0u)
 			{
 				out.Appendf(TC("<Unknown>: 0x%llx"), entry.memoryOffset);
@@ -707,7 +707,7 @@ namespace uba
 			StringBuffer<512> fn;
 			fn.Append(ct->file);
 			StringBuffer<256> s;
-			s.Append(TC("  ")).AppendFileName(fn.data).Append(':').AppendValue(ct->line).Append(TC(" - ")).AppendValue(ct->count).Append(TC(" (")).Append(TimeToText(ct->time).str).Append(')');
+			s.Append(TCV("  ")).AppendFileName(fn.data).Append(':').AppendValue(ct->line).Append(TCV(" - ")).AppendValue(ct->count).Append(TCV(" (")).Append(TimeToText(ct->time).str).Append(')');
 			logger.Info(s.data);
 			ct->count = 0;
 			ct->time = 0;

@@ -282,7 +282,7 @@ namespace uba
 				if (false)
 				{
 					StringBuffer<> name2;
-					name2.Append(TC("\\??\\")).Append(file.name);
+					name2.Append(TCV("\\??\\")).Append(file.name);
 
 					u8 buffer[2048];
 					auto& info = *(FILE_RENAME_INFO*)buffer;;
@@ -504,9 +504,9 @@ namespace uba
 		m_debugLogger->BeginScope();
 		auto dg = MakeGuard([&]() { m_debugLogger->EndScope(); });
 		StringBuffer<> str;
-		str.Append(TC("TRACKDIR "));
+		str.Append(TCV("TRACKDIR "));
 		if (isRefresh)
-			str.Append(TC("(Refresh) "));
+			str.Append(TCV("(Refresh) "));
 		str.Append(dirPath).Append('\n');
 		m_debugLogger->Log(LogEntryType_Info, str);
 		#endif
@@ -870,9 +870,9 @@ namespace uba
 		if (isDir || size == 0)
 		{
 			if (isDir)
-				out.name.Append(TC("$d"));
+				out.name.Append(TCV("$d"));
 			else
-				out.name.Append(TC("$f"));
+				out.name.Append(TCV("$f"));
 		}
 		else
 		{
@@ -970,7 +970,7 @@ namespace uba
 	{
 		//StringBuffer<> workName;
 		//u32 len = TStrlen(fileName);
-		//workName.Append(TC("MM:")).Append(len > 30 ? fileName + (len - 30) : fileName);
+		//workName.Append(TCV("MM:")).Append(len > 30 ? fileName + (len - 30) : fileName);
 		//TrackWorkScope tws(m_workManager, workName.data);
 
 		SCOPED_FUTEX(m_fileMappingTableLookupLock, lookupLock);
@@ -1012,7 +1012,7 @@ namespace uba
 
 			if (size == 0)
 			{
-				out.name.Append(TC("$f"));
+				out.name.Append(TCV("$f"));
 			}
 			else
 			{
@@ -1454,7 +1454,7 @@ namespace uba
 		}
 		else
 		{
-			m_id.Append(TC("Debug"));
+			m_id.Append(TCV("Debug"));
 		}
 
 		UBA_ASSERTF(info.rootDir && *info.rootDir, TC("No root dir set when creating session"));
@@ -1489,7 +1489,7 @@ namespace uba
 		if (info.deleteSessionsOlderThanSeconds)
 		{
 			StringBuffer<> sessionsDir;
-			sessionsDir.Append(m_rootDir).Append(TC("sessions"));
+			sessionsDir.Append(m_rootDir).Append(TCV("sessions"));
 
 			u64 systemTimeAsFileTime = GetSystemTimeAsFileTime();
 
@@ -1509,10 +1509,10 @@ namespace uba
 				});
 		}
 
-		m_sessionDir.Append(m_rootDir).Append(TC("sessions")).Append(PathSeparator).Append(m_id).Append(PathSeparator);
-		m_sessionBinDir.Append(m_sessionDir).Append(TC("bin"));
-		m_sessionOutputDir.Append(m_sessionDir).Append(TC("output"));
-		m_sessionLogDir.Append(m_sessionDir).Append(TC("log"));
+		m_sessionDir.Append(m_rootDir).Append(TCV("sessions")).Append(PathSeparator).Append(m_id).Append(PathSeparator);
+		m_sessionBinDir.Append(m_sessionDir).Append(TCV("bin"));
+		m_sessionOutputDir.Append(m_sessionDir).Append(TCV("output"));
+		m_sessionLogDir.Append(m_sessionDir).Append(TCV("log"));
 
 		if (m_runningRemote)
 		{
@@ -1520,7 +1520,7 @@ namespace uba
 			m_storage.CreateDirectory(m_sessionOutputDir.data);
 		}
 
-		m_tempPath.Append(m_sessionDir).Append(TC("temp"));
+		m_tempPath.Append(m_sessionDir).Append(TCV("temp"));
 		m_storage.CreateDirectory(m_tempPath.data);
 		m_tempPath.EnsureEndsWithSlash();
 
@@ -1557,13 +1557,13 @@ namespace uba
 	bool Session::Create(const SessionCreateInfo& info)
 	{
 		#if UBA_DEBUG_LOGGER
-		m_debugLogger = StartDebugLogger(m_logger, StringBuffer<512>().Append(m_sessionDir).Append(TC("SessionDebug.log")).data);
+		m_debugLogger = StartDebugLogger(m_logger, StringBuffer<512>().Append(m_sessionDir).Append(TCV("SessionDebug.log")).data);
 		#endif
 
 		#if PLATFORM_WINDOWS
 		m_systemPath.count = GetEnvironmentVariableW(TC("SystemRoot"), m_systemPath.data, m_systemPath.capacity);
 		#else
-		m_systemPath.Append(TC("/nonexistingpath"));
+		m_systemPath.Append(TCV("/nonexistingpath"));
 		#endif
 
 		m_fileMappingTableHandle = uba::CreateMemoryMappingW(m_logger, PAGE_READWRITE, FileMappingTableMemSize, nullptr, TC("FileMappings"));
@@ -1635,10 +1635,10 @@ namespace uba
 			tchar fileName[512];
 			GetModuleFileNameW(currentModule, fileName, 512);
 			uba::StringBuffer<> launcherCmd;
-			launcherCmd.Append(TC("\""));
+			launcherCmd.Append(TCV("\""));
 			launcherCmd.AppendDir(fileName);
-			launcherCmd.Append(TC("\\UbaVisualizer.exe\""));
-			launcherCmd.Append(TC(" -named=")).Append(traceName);
+			launcherCmd.Append(TCV("\\UbaVisualizer.exe\""));
+			launcherCmd.Append(TCV(" -named=")).Append(traceName);
 			STARTUPINFOW si;
 			memset(&si, 0, sizeof(si));
 			PROCESS_INFORMATION pi;
@@ -1778,7 +1778,7 @@ namespace uba
 		{
 			logFile.Append(m_sessionLogDir);
 			GenerateNameForProcess(logFile, startInfo.arguments, processId);
-			logFile.Append(TC(".log"));
+			logFile.Append(TCV(".log"));
 			si.logFile = logFile.data;
 		}
 
@@ -1971,7 +1971,7 @@ namespace uba
 				return rules[i].rules;
 			}
 
-			if (!exeName.Equals(TC("dotnet.exe")))
+			if (!exeName.Equals(TCV("dotnet.exe")))
 				return rules[isDotnet].rules;
 			
 			isDotnet = true;
@@ -2362,7 +2362,7 @@ namespace uba
 
 		StringBuffer<256> buf;
 		if (!GetComputerNameW(buf))
-			buf.Append(TC("LOCAL"));
+			buf.Append(TCV("LOCAL"));
 		StringBuffer<> systemInfo;
 		GetSystemInfo(systemInfo);
 		m_trace.SessionAdded(0, {}, buf, systemInfo);
@@ -2463,7 +2463,7 @@ namespace uba
 	{
 		if (m_shouldWriteToDisk)
 			return true;
-		return fileName.EndsWith(TC(".h"));
+		return fileName.EndsWith(TCV(".h"));
 	}
 
 	bool Session::PrepareProcess(ProcessImpl& process, bool isChild, StringBufferBase& outRealApplication, const tchar*& outRealWorkingDir)
@@ -2501,21 +2501,21 @@ namespace uba
 		// Reason is because there is additional overhead to use memory mappings.
 		// Upside is that all things that are memory mapped can be stored compressed in cas storage so it saves space.
 
-		if (fileName.EndsWith(TC(".h")) || fileName.EndsWith(TC(".inl")) || fileName.EndsWith(TC(".gch")))
+		if (fileName.EndsWith(TCV(".h")) || fileName.EndsWith(TCV(".inl")) || fileName.EndsWith(TCV(".gch")))
 			return 4 * 1024; // clang seems to need 4k alignment? Is it a coincidence it works or what is happening inside the code? (msvc works with alignment 1byte here)
-		if (fileName.EndsWith(TC(".lib")))
+		if (fileName.EndsWith(TCV(".lib")))
 			return 4 * 1024;
 
 		if (runningRemote) // We store these compressed to save space
 		{
-			if (fileName.EndsWith(TC(".obj")) || fileName.EndsWith(TC(".o")))
+			if (fileName.EndsWith(TCV(".obj")) || fileName.EndsWith(TCV(".o")))
 				return 4 * 1024; // pch needs 64k alignment
-			if (fileName.EndsWith(TC(".pch")))
+			if (fileName.EndsWith(TCV(".pch")))
 				return 64 * 1024; // pch needs 64k alignment
 		}
 		else
 		{
-			if (fileName.EndsWith(TC(".h.obj")))
+			if (fileName.EndsWith(TCV(".h.obj")))
 				return 4 * 1024;
 		}
 		return 0;
@@ -2534,17 +2534,17 @@ namespace uba
 			varName.Append(env, TStrchr(env, '=') - env);
 			const tchar* varValue = env + varName.count + 1;
 
-			if (m_runningRemote && varName.Equals(TC("PATH")))
+			if (m_runningRemote && varName.Equals(TCV("PATH")))
 			{
 				AddEnvironmentVariableNoLock(TC("PATH"), TC("c:\\noenvironment"));
 				return;
 			}
-			if (varName.Equals(TC("TEMP")) || varName.Equals(TC("TMP")))
+			if (varName.Equals(TCV("TEMP")) || varName.Equals(TCV("TMP")))
 			{
 				AddEnvironmentVariableNoLock(varName.data, m_tempPath.data);
 				return;
 			}
-			if (varName.Equals(TC("_CL_")) || varName.Equals(TC("CL")))
+			if (varName.Equals(TCV("_CL_")) || varName.Equals(TCV("CL")))
 			{
 				return;
 			}
@@ -2698,11 +2698,11 @@ namespace uba
 			return true;
 		}
 		
-		if (fileName.EndsWith(TC(".dll")) || fileName.EndsWith(TC(".exe")))
+		if (fileName.EndsWith(TCV(".dll")) || fileName.EndsWith(TCV(".exe")))
 		{
 			UBA_ASSERTF(IsAbsolutePath(fileName.data), TC("Got bad filename from process (%s)"), fileName.data);
 			AddFileMapping(fileNameKey, fileName.data, TC("#"));
-			out.fileName.Append(TC("#"));
+			out.fileName.Append(TCV("#"));
 			return true;
 		}
 			
@@ -2731,7 +2731,7 @@ namespace uba
 		if (!IsRarelyRead(process, fileName))
 		{
 			AddFileMapping(fileNameKey, fileName.data, TC("#"));
-			out.fileName.Append(TC("#"));
+			out.fileName.Append(TCV("#"));
 			return true;
 		}
 
@@ -3392,7 +3392,7 @@ namespace uba
 
 		StringBuffer<128> cpuStr(TC("CPU"));
 		if (IsRunningArm())
-			cpuStr.Append(TC("[Arm]"));
+			cpuStr.Append(TCV("[Arm]"));
 		cpuStr.Append(':');
 		if (cpuGroupCount != 1)
 			cpuStr.AppendValue(cpuGroupCount).Append('x');
@@ -3451,7 +3451,7 @@ namespace uba
 
 		StringBuffer<128> zone;
 		if (m_storage.GetZone(zone))
-			out.Append(TC(" Zone:")).Append(zone);
+			out.Append(TCV(" Zone:")).Append(zone);
 
 		#if PLATFORM_WINDOWS
 		if (!IsRunningWine())
@@ -3468,23 +3468,23 @@ namespace uba
 			{
 				u32 lastAccessSettingsValue = value & 0xf;
 				if (lastAccessSettingsValue == 0 || lastAccessSettingsValue == 2)
-					out.Append(TC(" NtfsLastAccessEnabled"));
+					out.Append(TCV(" NtfsLastAccessEnabled"));
 			}
 			value = 0;
 			res = RegGetValueW(HKEY_LOCAL_MACHINE, fsKey, TC("NtfsDisable8dot3NameCreation"), RRF_RT_REG_DWORD, NULL, &value, &valueSize);
 			if (res == ERROR_SUCCESS)
 				if (value == 0)
-					out.Append(TC(" NtfsShortNamesEnabled"));
+					out.Append(TCV(" NtfsShortNamesEnabled"));
 		}
 		else
 		{
 			StringBuffer<> testDir;
-			testDir.Append(m_rootDir).Append(TC("UbaTestShortNames"));
+			testDir.Append(m_rootDir).Append(TCV("UbaTestShortNames"));
 			::RemoveDirectory(testDir.data);
 			wchar_t shortName[1024];
 			if (::CreateDirectoryW(testDir.data, NULL))
 				if (GetShortPathName(testDir.data, shortName, 1024) != 0 && !Contains(shortName, TC("UbaTestShortNames")))
-					out.Append(TC(" NtfsShortNamesEnabled"));
+					out.Append(TCV(" NtfsShortNamesEnabled"));
 		}
 		#endif
 
@@ -3492,7 +3492,7 @@ namespace uba
 			out.Append(m_extraInfo);
 
 		#if UBA_DEBUG
-		out.Append(TC(" - DEBUG"));
+		out.Append(TCV(" - DEBUG"));
 		#endif
 	}
 
@@ -3819,7 +3819,7 @@ namespace uba
 		const tchar* lastDot = TStrrchr(fileName, '.');
 		UBA_ASSERT(lastDot);
 		StringBuffer<> exportsFile;
-		exportsFile.Append(fileName, lastDot - fileName).Append(TC(".exi"));
+		exportsFile.Append(fileName, lastDot - fileName).Append(TCV(".exi"));
 
 		MemoryBlock memoryBlock(8*1024*1024);
 		if (!objectFile->WriteImportsAndExports(m_logger, memoryBlock))
@@ -3929,12 +3929,12 @@ namespace uba
 			size = InvalidValue;
 			FileBasicInformation info;
 			if (!GetFileBasicInformation(info, m_logger, file.data, false))
-				str.Append(TC(" (GetFileBasicInformation failed)")).Append(BytesToText(size).str).Append(TC(')'));
+				str.Append(TCV(" (GetFileBasicInformation failed)")).Append(BytesToText(size).str).Append(')');
 			else
 				size = info.size;
 		}
 		if (size != InvalidValue)
-			str.Append(TC( " (size: ")).Append(BytesToText(size).str).Append(TC(')'));
+			str.Append(TCV( " (size: ")).Append(BytesToText(size).str).Append(')');
 		m_trace.ProcessAddBreadcrumbs(processId, str, false);
 	}
 
@@ -3980,13 +3980,13 @@ namespace uba
 					return m_logger.Warning(TC("Failed to open %s"), out.fileName.data);
 				}
 
-				if (out.fileName.Equals(TC("$d")))
+				if (out.fileName.Equals(TCV("$d")))
 				{
 					// This can happen on apple targets.. crawler finds some includes that are not proper includes
 					return m_logger.Warning(TC("Trying to open directory %s as file"), fileName.data);
 				}
 
-				if (out.fileName.Equals(TC("#")))
+				if (out.fileName.Equals(TCV("#")))
 					out.fileName.Clear().Append(fileName);
 
 				FileAccessor fa(m_logger, out.fileName.data);
@@ -4030,7 +4030,7 @@ namespace uba
 		}
 
 		if (out.IsEmpty())
-			out.Append(TC("NoGoodName"));
+			out.Append(TCV("NoGoodName"));
 
 		if (counterSuffix)
 			out.Appendf(TC("_%03u"), counterSuffix);

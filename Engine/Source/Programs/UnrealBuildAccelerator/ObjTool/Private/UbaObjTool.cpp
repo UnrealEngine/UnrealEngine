@@ -114,44 +114,44 @@ namespace uba
 
 				if (isImpLibRsp)
 				{
-					if (name.Equals(TC("/NOLOGO")))
+					if (name.Equals(TCV("/NOLOGO")))
 					{
 					}
-					else if (name.Equals(TC("/errorReport")))
+					else if (name.Equals(TCV("/errorReport")))
 					{
 					}
-					else if (name.Equals(TC("/MACHINE")))
+					else if (name.Equals(TCV("/MACHINE")))
 					{
-						//if (!value.Equals(TC("x64")))
+						//if (!value.Equals(TCV("x64")))
 						//{
 						//	logger.Error(TC("only x64 supported"));
 						//	return 0;
 						//}
 					}
-					else if (name.Equals(TC("/SUBSYSTEM")))
+					else if (name.Equals(TCV("/SUBSYSTEM")))
 					{
 					}
-					else if (name.Equals(TC("/DEF")))
+					else if (name.Equals(TCV("/DEF")))
 					{
 						writeImpLib = true;
 					}
-					else if (name.Equals(TC("/NAME")))
+					else if (name.Equals(TCV("/NAME")))
 					{
 						char buffer[256];
 						value.Parse(buffer, sizeof(buffer));
 						impLibName = buffer;
 					}
-					else if (name.Equals(TC("/OUT")))
+					else if (name.Equals(TCV("/OUT")))
 					{
 						impLibFile = value.data;
 					}
-					else if (name.Equals(TC("/IGNORE")))
+					else if (name.Equals(TCV("/IGNORE")))
 					{
 					}
-					else if (name.Equals(TC("/NODEFAULTLIB")))
+					else if (name.Equals(TCV("/NODEFAULTLIB")))
 					{
 					}
-					else if (name.Equals(TC("/LTCG")))
+					else if (name.Equals(TCV("/LTCG")))
 					{
 					}
 					else if (name.StartsWith(TC("/OPT:")))
@@ -182,26 +182,26 @@ namespace uba
 				{
 					moduleName = value.data;
 				}
-				else if (name.Equals(TC("-printsymbols")))
+				else if (name.Equals(TCV("-printsymbols")))
 				{
 					printSymbols = true;
 				}
-				else if (name.Equals(TC("-writeimplib")))
+				else if (name.Equals(TCV("-writeimplib")))
 				{
 					impLibFile = value.data;
 					writeImpLib = true;
 					allowLibInputs = true;
 				}
-				else if (name.Equals(TC("-stripexports")))
+				else if (name.Equals(TCV("-stripexports")))
 				{
 					stripExports = true;
 				}
-				else if (name.Equals(TC("/LIB")))
+				else if (name.Equals(TCV("/LIB")))
 				{
 					isImpLibRsp = true;
 					writeImpLib = true;
 				}
-				else if (name.Equals(TC("-?")))
+				else if (name.Equals(TCV("-?")))
 				{
 					return PrintHelp(TC(""));
 				}
@@ -344,7 +344,7 @@ namespace uba
 				auto& o = *it;
 				StringBuffer<> fixedPath;
 				FixPath(o.c_str(), currentDir.data, currentDir.count, fixedPath);
-				if (fixedPath.EndsWith(TC(".res")) || (fixedPath.EndsWith(TC(".lib")) && !allowLibInputs))
+				if (fixedPath.EndsWith(TCV(".res")) || (fixedPath.EndsWith(TCV(".lib")) && !allowLibInputs))
 					return;
 				if (ObjectFile* objectFile = ObjectFile::OpenAndParse(logger, fixedPath.data))
 				{
@@ -390,7 +390,7 @@ namespace uba
 				const tchar* lastDot = TStrrchr(fileName, '.');
 				UBA_ASSERT(lastDot);
 				StringBuffer<> exportsFile;
-				exportsFile.Append(fileName, lastDot - fileName).Append(TC(".exi"));
+				exportsFile.Append(fileName, lastDot - fileName).Append(TCV(".exi"));
 
 				if (!objectFile->WriteImportsAndExports(logger, exportsFile.data))
 					return false;
@@ -398,7 +398,7 @@ namespace uba
 #if 0
 				objectFile->StripExports(logger);
 				StringBuffer<> newFilename;
-				newFilename.Append(fileName, lastDot - fileName).Append(TC(".TEST")).Append(lastDot);
+				newFilename.Append(fileName, lastDot - fileName).Append(TCV(".TEST")).Append(lastDot);
 				FileAccessor fa(logger, newFilename.data);
 				fa.CreateWrite();
 				fa.Write(objectFile->GetData(), objectFile->GetDataSize());

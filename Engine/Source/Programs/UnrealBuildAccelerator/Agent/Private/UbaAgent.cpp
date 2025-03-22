@@ -171,7 +171,7 @@ namespace uba
 	bool DownloadBinaries(StorageClient& storageClient, CasKey* keys)
 	{
 		StringBuffer<256> binDir(g_rootDir);
-		binDir.Append(TC("\\binaries\\"));
+		binDir.Append(TCV("\\binaries\\"));
 		storageClient.CreateDirectory(binDir.data);
 		u32 index = 0;
 		for (auto file : g_ubaAgentBinaries)
@@ -209,7 +209,7 @@ namespace uba
 
 		StringBuffer<> args;
 		args.Append(g_rootDir).Append(TC("\\binaries\\") UBA_AGENT_EXECUTABLE);
-		args.Append(TC(" -relaunch=\"")).Append(currentDir).Append(TC("\""));
+		args.Append(TCV(" -relaunch=\"")).Append(currentDir).Append(TCV("\""));
 		args.Appendf(TC(" -waitid=%u"), GetCurrentProcessId());
 
 		for (int i = 1; i != argc; ++i)
@@ -404,19 +404,19 @@ namespace uba
 				name.Append(argv[i]);
 			}
 		
-			if (name.Equals(TC("-verbose")))
+			if (name.Equals(TCV("-verbose")))
 			{
 				verbose = true;
 			}
-			else if (name.Equals(TC("-relaunch")))
+			else if (name.Equals(TCV("-relaunch")))
 			{
 				relaunchPath.Append(value);
 			}
-			else if (name.Equals(TC("-waitid")))
+			else if (name.Equals(TCV("-waitid")))
 			{
 				value.Parse(waitProcessId);
 			}
-			else if (name.Equals(TC("-maxcpu")))
+			else if (name.Equals(TCV("-maxcpu")))
 			{
 				if (!ExpandEnvironmentVariables(value, PrintHelp))
 					return false;
@@ -427,7 +427,7 @@ namespace uba
 					maxProcessCount = defaultValue;
 				}
 			}
-			else if (name.Equals(TC("-mulcpu")))
+			else if (name.Equals(TCV("-mulcpu")))
 			{
 				if (!ExpandEnvironmentVariables(value, PrintHelp))
 					return false;
@@ -438,22 +438,22 @@ namespace uba
 					mulProcessValue = defaultValue;
 				}
 			}
-			else if (name.Equals(TC("-maxcon")) || name.Equals(TC("-maxtcp")))
+			else if (name.Equals(TCV("-maxcon")) || name.Equals(TCV("-maxtcp")))
 			{
 				if (!value.Parse(maxConnectionCount) || maxConnectionCount == 0)
 					return PrintHelp(TC("Invalid value for -maxcon"));
 			}
-			else if (name.Equals(TC("-maxworkers")))
+			else if (name.Equals(TCV("-maxworkers")))
 			{
 				if (!value.Parse(maxWorkerCount))
 					return PrintHelp(TC("Invalid value for -maxworkers"));
 			}
-			else if (name.Equals(TC("-capacity")))
+			else if (name.Equals(TCV("-capacity")))
 			{
 				if (!value.Parse(storageCapacityGb))
 					return PrintHelp(TC("Invalid value for -capacity"));
 			}
-			else if (name.Equals(TC("-config")))
+			else if (name.Equals(TCV("-config")))
 			{
 				if (value.IsEmpty())
 					return PrintHelp(TC("-config needs a value"));
@@ -461,7 +461,7 @@ namespace uba
 					return false;
 				configFile.Append(value);
 			}
-			else if (name.Equals(TC("-host")))
+			else if (name.Equals(TCV("-host")))
 			{
 				if (const tchar* portIndex = value.First(':'))
 				{
@@ -474,52 +474,52 @@ namespace uba
 					return PrintHelp(TC("-host needs a name/ip"));
 				host.Append(value);
 			}
-			else if (name.Equals(TC("-listen")))
+			else if (name.Equals(TCV("-listen")))
 			{
 				if (!value.IsEmpty())
 					if (!value.Parse(port))
 						return PrintHelp(TC("Invalid value for -capacity"));
 				useListen = true;
 			}
-			else if (name.Equals(TC("-listenTimeout")))
+			else if (name.Equals(TCV("-listenTimeout")))
 			{
 				if (value.IsEmpty())
 					return PrintHelp(TC("-listenTimeout needs a value"));
 				if (!value.Parse(listenTimeoutSec))
 					return PrintHelp(TC("Invalid value for -listenTimeout"));
 			}
-			else if (name.Equals(TC("-named")))
+			else if (name.Equals(TCV("-named")))
 			{
 				if (value.IsEmpty())
 					return PrintHelp(TC("-named needs a value"));
 				named.Append(value);
 			}
-			else if (name.Equals(TC("-log")))
+			else if (name.Equals(TCV("-log")))
 			{
 				logToFile = true;
 			}
-			else if (name.Equals(TC("-quiet")))
+			else if (name.Equals(TCV("-quiet")))
 			{
 				quiet = true;
 			}
-			else if (name.Equals(TC("-nocustomalloc")))
+			else if (name.Equals(TCV("-nocustomalloc")))
 			{
 				disableCustomAllocator = true;
 			}
-			else if (name.Equals(TC("-storeraw")))
+			else if (name.Equals(TCV("-storeraw")))
 			{
 				storeCompressed = false;
 			}
-			else if (name.Equals(TC("-sendraw")))
+			else if (name.Equals(TCV("-sendraw")))
 			{
 				sendCompressed = false;
 			}
-			else if (name.Equals(TC("-sendsize")))
+			else if (name.Equals(TCV("-sendsize")))
 			{
 				if (!value.Parse(sendSize))
 					return PrintHelp(TC("Invalid value for -sendsize"));
 			}
-			else if (name.Equals(TC("-dir")))
+			else if (name.Equals(TCV("-dir")))
 			{
 				if (value.IsEmpty())
 					return PrintHelp(TC("-dir needs a value"));
@@ -528,59 +528,59 @@ namespace uba
 				if ((g_rootDir.count = GetFullPathNameW(value.Replace('\\', PathSeparator).data, g_rootDir.capacity, g_rootDir.data, nullptr)) == 0)
 					return PrintHelp(StringBuffer<>().Appendf(TC("-dir has invalid path %s"), value.data).data);
 			}
-			else if (name.Equals(TC("-name")))
+			else if (name.Equals(TCV("-name")))
 			{
 				if (value.IsEmpty())
 					return PrintHelp(TC("-name needs a value"));
 				agentName.Append(value);
 			}
-			else if (name.Equals(TC("-nopoll")))
+			else if (name.Equals(TCV("-nopoll")))
 			{
 				poll = false;
 			}
-			else if (name.Equals(TC("-nostore")))
+			else if (name.Equals(TCV("-nostore")))
 			{
 				if (IsWindows) // Only supported on windows atm.
 					useStorage = false;
 			}
-			else if (name.Equals(TC("-nohandler")))
+			else if (name.Equals(TCV("-nohandler")))
 			{
 				useExceptionHandler = false;
 			}
-			else if (name.Equals(TC("-nodetoursdownload")))
+			else if (name.Equals(TCV("-nodetoursdownload")))
 			{
 				downloadDetoursLib = false;
 			}
-			else if (name.Equals(TC("-resetstore")))
+			else if (name.Equals(TCV("-resetstore")))
 			{
 				resetStore = true;
 			}
-			else if (name.Equals(TC("-binasversion")))
+			else if (name.Equals(TCV("-binasversion")))
 			{
 				useBinariesAsVersion = true;
 			}
-			else if (name.Equals(TC("-quic")))
+			else if (name.Equals(TCV("-quic")))
 			{
 				#if !UBA_USE_QUIC
 				return PrintHelp(TC("-quic not supported. Quic is not compiled into this binary"));
 				#endif
 				useQuic = true;
 			}
-			else if (name.Equals(TC("-maxidle")))
+			else if (name.Equals(TCV("-maxidle")))
 			{
 				if (!value.Parse(maxIdleSeconds))
 					return PrintHelp(TC("Invalid value for -maxidle"));
 			}
-			else if (name.Equals(TC("-proxyport")))
+			else if (name.Equals(TCV("-proxyport")))
 			{
 				if (!value.Parse(proxyPort))
 					return PrintHelp(TC("Invalid value for -proxyport"));
 			}
-			else if (name.Equals(TC("-summary")))
+			else if (name.Equals(TCV("-summary")))
 			{
 				printSummary = true;
 			}
-			else if (name.Equals(TC("-eventfile")))
+			else if (name.Equals(TCV("-eventfile")))
 			{
 				if (value.IsEmpty())
 					return PrintHelp(TC("-eventfile needs a value"));
@@ -589,25 +589,25 @@ namespace uba
 				if ((eventFile.count = GetFullPathNameW(value.Replace('\\', PathSeparator).data, eventFile.capacity, eventFile.data, nullptr)) == 0)
 					return PrintHelp(StringBuffer<>().Appendf(TC("-eventfile has invalid path %s"), value.data).data);
 			}
-			else if (name.Equals(TC("-killrandom")))
+			else if (name.Equals(TCV("-killrandom")))
 			{
 				killRandom = true;
 			}
-			else if (name.Equals(TC("-usecrawler")))
+			else if (name.Equals(TCV("-usecrawler")))
 			{
 				useCrawler = true;
 			}
-			else if (name.Equals(TC("-memwait")))
+			else if (name.Equals(TCV("-memwait")))
 			{
 				if (!value.Parse(memWaitLoadPercent) || memWaitLoadPercent > 100)
 					return PrintHelp(TC("Invalid value for -memwait"));
 			}
-			else if (name.Equals(TC("-memkill")))
+			else if (name.Equals(TCV("-memkill")))
 			{
 				if (!value.Parse(memKillLoadPercent) || memKillLoadPercent > 100)
 					return PrintHelp(TC("Invalid value for -memkill"));
 			}
-			else if (name.Equals(TC("-crypto")))
+			else if (name.Equals(TCV("-crypto")))
 			{
 				if (value.count != 32)
 					return PrintHelp(TC("Invalid number of characters in crypto string. Should be 32"));
@@ -615,39 +615,39 @@ namespace uba
 				((u64*)crypto)[1] = StringToValue(value.data + 16, 16);
 				hasCrypto = true;
 			}
-			else if (name.Equals(TC("-resendcas")))
+			else if (name.Equals(TCV("-resendcas")))
 			{
 				resendCas = true;
 			}
-			else if (name.Equals(TC("-populateCas")))
+			else if (name.Equals(TCV("-populateCas")))
 			{
 				if (value.IsEmpty())
 					return PrintHelp(TC("-populateCas needs a dir"));
 				populateCasDirs.push_back(value.data);
 			}
 			#if PLATFORM_MAC
-			else if (name.Equals(TC("-populateCasFromXcodeVersion")))
+			else if (name.Equals(TCV("-populateCasFromXcodeVersion")))
 			{
 				populateCasFromXcodeVersion.Append(value.data);
 			}
-			else if (name.Equals(TC("-populateCasFromAllXcodes")))
+			else if (name.Equals(TCV("-populateCasFromAllXcodes")))
 			{
 				populateCasFromAllXcodes = true;
 			}
 			#endif
-			else if (name.Equals(TC("-sentry")))
+			else if (name.Equals(TCV("-sentry")))
 			{
 				if (value.IsEmpty())
 					return PrintHelp(TC("-sentry needs a url value"));
 				sentryUrl.Append(value);
 			}
-			else if (name.Equals(TC("-zone")))
+			else if (name.Equals(TCV("-zone")))
 			{
 				if (value.IsEmpty())
 					return PrintHelp(TC("-zone needs a value"));
 				zone.Append(value);
 			}
-			else if (name.Equals(TC("-version")))
+			else if (name.Equals(TCV("-version")))
 			{
 				const tchar* dbgStr = TC("");
 				#if UBA_DEBUG
@@ -656,15 +656,15 @@ namespace uba
 				LoggerWithWriter(g_consoleLogWriter, TC("")).Info(TC("v%s%s (Network: %u, Storage: %u, Session: %u, Cache: %u)"), Version, dbgStr, SystemNetworkVersion, StorageNetworkVersion, SessionNetworkVersion, CacheNetworkVersion);
 				return true;
 			}
-			else if (name.Equals(TC("-noproxy")))
+			else if (name.Equals(TCV("-noproxy")))
 			{
 				allowProxy = false;
 			}
-			else if (name.Equals(TC("-proxyuselocalstorage")))
+			else if (name.Equals(TCV("-proxyuselocalstorage")))
 			{
 				proxyUseLocalStorage = true;
 			}
-			else if (name.Equals(TC("-description")))
+			else if (name.Equals(TCV("-description")))
 			{
 				if (value.IsEmpty())
 					return PrintHelp(TC("-description"));
@@ -672,11 +672,11 @@ namespace uba
 					value.Resize(value.count - 1);
 				description = value.data + (value[0] == '\"');
 			}
-			else if (name.Equals(TC("-noaws")))
+			else if (name.Equals(TCV("-noaws")))
 			{
 				couldBeAws = false;
 			}
-			else if (name.Equals(TC("-command")))
+			else if (name.Equals(TCV("-command")))
 			{
 				if (value.IsEmpty())
 					return PrintHelp(TC("-command needs a value"));
@@ -684,7 +684,7 @@ namespace uba
 				poll = false;
 				quiet = true;
 			}
-			else if (name.Equals(TC("-?")) || name.Equals(TC("-help")))
+			else if (name.Equals(TCV("-?")) || name.Equals(TCV("-help")))
 			{
 				return PrintHelp(TC(""));
 			}
@@ -746,7 +746,7 @@ namespace uba
 			sentry_options_set_release(options, release);
 			//sentry_options_set_debug(options, 1);
 			sentry_init(options);
-			extraInfo.Append(TC(", SentryEnabled"));
+			extraInfo.Append(TCV(", SentryEnabled"));
 		}
 		
 		auto sentryGuard = MakeGuard([&]() { if (!sentryUrl.IsEmpty()) sentry_close(); });
@@ -773,15 +773,15 @@ namespace uba
 			GetZone(zone);
 
 		if (IsRunningWine())
-			extraInfo.Append(TC(", Linux/Wine-")).Append(GetWineVersion());
+			extraInfo.Append(TCV(", Linux/Wine-")).Append(GetWineVersion());
 
 		if (useQuic)
-			extraInfo.Append(TC(", MsQuic"));
+			extraInfo.Append(TCV(", MsQuic"));
 		if (hasCrypto)
-			extraInfo.Append(TC(", Encrypted"));
+			extraInfo.Append(TCV(", Encrypted"));
 
 		if (!description.empty())
-			extraInfo.Append(TC(", ")).Append(description);
+			extraInfo.Append(TCV(", ")).Append(description);
 
 		//logger.Info(TC("\033[39m\n"));
 		const tchar* dbgStr = TC("");
@@ -1092,7 +1092,7 @@ namespace uba
 					nsci.workerCount = 192;
 					nsci.receiveTimeoutSeconds = 60;
 
-					proxyNetworkServerPrefix = StringBuffer<256>().Append(TC("UbaProxyServer (")).Append(GuidToString(client->GetUid()).str).Append(')').data;
+					proxyNetworkServerPrefix = StringBuffer<256>().Append(TCV("UbaProxyServer (")).Append(GuidToString(client->GetUid()).str).Append(')').data;
 					bool ctorSuccess = true;
 					auto proxyServer = new NetworkServer(ctorSuccess, nsci, proxyNetworkServerPrefix.c_str());
 					if (!ctorSuccess)
@@ -1173,7 +1173,7 @@ namespace uba
 			info.extraInfo = extraInfo.data;
 			info.deleteSessionsOlderThanSeconds = 1; // Delete all old sessions
 			//if (!awsInstanceId.IsEmpty())
-			//	info.name.Append(TC(" (")).Append(awsInstanceId).Append(TC(")"));
+			//	info.name.Append(TCV(" (")).Append(awsInstanceId).Append(TCV(")"));
 			info.rootDir = g_rootDir.data;
 			info.logToFile = logToFile;
 			info.disableCustomAllocator = disableCustomAllocator;
@@ -1273,7 +1273,7 @@ namespace uba
 				if (storageClient->PopulateCasFromDirs(populateCasDirs, maxProcessCount, [&]() { return isDisconnected.load(); }))
 					sessionClient->SetAllowSpawn(true);
 				else
-					terminationReason.Append(TC("Failed to prepopulate cas from local directories"));
+					terminationReason.Append(TCV("Failed to prepopulate cas from local directories"));
 			}
 
 			if (terminationReason.count)

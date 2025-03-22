@@ -287,7 +287,7 @@ namespace uba
 						filter.Appendf(L"_%s%u", ownerInfo.id, ownerInfo.pid);
 				}
 
-				if (!traceName.Equals(m_newTraceName.data) && traceName.EndsWith(filter.data))
+				if (!traceName.Equals(m_newTraceName.data) && traceName.EndsWith(filter))
 				{
 					m_newTraceName.Clear().Append(traceName);
 					m_usingNamed = true;
@@ -967,14 +967,14 @@ namespace uba
 		if (m_traceView.sessions.empty() && !m_parentHwnd)
 		{
 			StringBuffer<> str[2];
-			str[1].Append(TC("Click here to open trace file"));
+			str[1].Append(TCV("Click here to open trace file"));
 			if (m_listenChannel.count)
 			{
 				str[0].Appendf(TC("Listening for new sessions on channel '%s'"), m_listenChannel.data);
-				str[1].Append(TC(" instead"));
+				str[1].Append(TCV(" instead"));
 			}
 			else
-				str[0].Append(TC("No trace active"));
+				str[0].Append(TCV("No trace active"));
 
 			SetActiveFont(m_popupFont);
 			DrawCenteredText(str, 2, false);
@@ -1798,7 +1798,7 @@ namespace uba
 		if (!m_filterString.empty())
 		{
 			StringBuffer<> str[2];
-			str[0].Append(TC("Box Filter: ")).Append(m_filterString);
+			str[0].Append(TCV("Box Filter: ")).Append(m_filterString);
 			str[1].Appendf(TC("Box Count: %u"), visibleBoxes);
 
 			SetActiveFont(m_popupFont);

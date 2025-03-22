@@ -174,14 +174,14 @@ namespace uba
 		#endif
 
 		if (!context)
-			out.Append(TC("ASSERT: "));
+			out.Append(TCV("ASSERT: "));
 		out.Append(*text ? text : TC("Unknown"));
 		if (!*text && expr && *expr && strcmp(expr, "false") != 0)
 			out.Appendf(TC("\n EXPR: ")).Append(expr);
 		if (file && *file)
-			out.Append(TC("\n LOCATION: ")).Append(file).Append(':').AppendValue(line);
+			out.Append(TCV("\n LOCATION: ")).Append(file).Append(':').AppendValue(line);
 		if (signal)
-			out.Append(TC("\n SIGNAL: ")).AppendValue(signal);
+			out.Append(TCV("\n SIGNAL: ")).AppendValue(signal);
 	}
 
 	#if defined(_M_ARM64)

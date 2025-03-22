@@ -714,7 +714,7 @@ NTSTATUS NTAPI Local_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCESS
 				return res;
 
 			StringView fileName(ObjectAttributes->ObjectName->Buffer, ObjectAttributes->ObjectName->Length / 2);
-			if (!fileName.EndsWith(TC(".pch")))
+			if (!fileName.EndsWith(TCV(".pch")))
 				return res;
 
 			#if UBA_DEBUG

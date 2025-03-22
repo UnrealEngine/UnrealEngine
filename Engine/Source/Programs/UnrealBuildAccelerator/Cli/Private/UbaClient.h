@@ -76,7 +76,7 @@ namespace uba
 			nsci.receiveTimeoutSeconds = 60;
 
 			StringBuffer<256> prefix;
-			prefix.Append(TC("UbaProxyServer (")).Append(GuidToString(networkClient->GetUid()).str).Append(')');
+			prefix.Append(TCV("UbaProxyServer (")).Append(GuidToString(networkClient->GetUid()).str).Append(')');
 			serverPrefix = prefix.data;
 			bool ctorSuccess = true;
 			proxyNetworkServer = new NetworkServer(ctorSuccess, nsci, serverPrefix.c_str());

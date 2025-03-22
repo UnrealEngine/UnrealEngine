@@ -350,7 +350,7 @@ namespace uba
 		header.e_ident[4] = 2;
 		header.e_ident[5] = 1;
 		header.e_ident[6] = 1;
-		header.e_ident[7] = platform.Equals(TC("PS4")) ? 9 : 0; // OS ABI identification
+		header.e_ident[7] = platform.Equals(TCV("PS4")) ? 9 : 0; // OS ABI identification
 		header.e_type = 1;
 		header.e_machine = EM_X86_64;
 		header.e_version = 1;

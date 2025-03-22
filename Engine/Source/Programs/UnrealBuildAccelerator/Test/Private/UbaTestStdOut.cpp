@@ -17,7 +17,7 @@ namespace uba
 		NetworkServer networkServer(ctorSuccess, { logWriter });
 
 		StringBuffer<> rootDir;
-		rootDir.Append(testRootDir).Append(TC("Uba"));
+		rootDir.Append(testRootDir).Append(TCV("Uba"));
 		if (!DeleteAllFiles(logger, rootDir.data))
 			return false;
 
@@ -35,7 +35,7 @@ namespace uba
 		auto sg = MakeGuard([&]() { networkServer.DisconnectClients(); });
 
 		StringBuffer<> workingDir;
-		workingDir.Append(testRootDir).Append(TC("WorkingDir"));
+		workingDir.Append(testRootDir).Append(TCV("WorkingDir"));
 		if (!DeleteAllFiles(logger, workingDir.data))
 			return false;
 		if (!storageServer.CreateDirectory(workingDir.data))
@@ -102,9 +102,9 @@ namespace uba
 		if (!IsWindows)
 			return true;
 		StringBuffer<> args;
-		args.Append(TC("/c \""));
+		args.Append(TCV("/c \""));
 		GetTestAppPath(logger, args);
-		args.Append(TC(" -stdout=foo\""));
+		args.Append(TCV(" -stdout=foo\""));
 		return TestStdOut(logger, testRootDir, false, TC("c:\\windows\\system32\\cmd.exe"), args.data, TC("foo"));
 	}
 }

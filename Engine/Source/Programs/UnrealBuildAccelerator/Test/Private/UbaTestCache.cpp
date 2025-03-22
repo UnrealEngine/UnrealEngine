@@ -500,7 +500,7 @@ namespace uba
 		NetworkServer server(ctorSuccess, { logWriter });
 
 		StringBuffer<MaxPath> rootDir;
-		rootDir.Append(testRootDir).Append(TC("Uba"));
+		rootDir.Append(testRootDir).Append(TCV("Uba"));
 		if (!DeleteAllFiles(logger, rootDir.data))
 			return false;
 
@@ -527,7 +527,7 @@ namespace uba
 		auto disconnectServer = MakeGuard([&]() { server.DisconnectClients(); });
 
 		StringBuffer<MaxPath> workingDir;
-		workingDir.Append(testRootDir).Append(TC("WorkingDir"));
+		workingDir.Append(testRootDir).Append(TCV("WorkingDir"));
 		if (!DeleteAllFiles(logger, workingDir.data))
 			return false;
 		if (!storageServer.CreateDirectory(workingDir.data))

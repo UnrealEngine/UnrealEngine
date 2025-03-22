@@ -54,7 +54,7 @@ struct MessageBoxLogWriter : public LogWriter
 		{
 			#if UBA_DEBUG
 			StringBuffer<> buf;
-			buf.Append(str, strLen).Append(TC("\r\n"));
+			buf.Append(str, strLen).Append(TCV("\r\n"));
 			OutputDebugStringW(buf.data);
 			#endif
 			return;
@@ -116,53 +116,53 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance, 
 			name.Append(argv[i]);
 		}
 
-		if (name.Equals(TC("-help")))
+		if (name.Equals(TCV("-help")))
 		{
 			return PrintHelp();
 		}
-		else if (name.Equals(TC("-host")))
+		else if (name.Equals(TCV("-host")))
 		{
 			if (value.IsEmpty())
 				return PrintHelp(TC("-host needs a value"));
 			host.Append(value);
 		}
-		else if (name.Equals(TC("-named")))
+		else if (name.Equals(TCV("-named")))
 		{
 			if (value.IsEmpty())
 				return PrintHelp(TC("-named needs a value"));
 			named.Append(value);
 		}
-		else if (name.Equals(TC("-file")))
+		else if (name.Equals(TCV("-file")))
 		{
 			if (value.IsEmpty())
 				return PrintHelp(TC("-file needs a value"));
 			file.Append(value);
 		}
-		else if (name.Equals(TC("-port")))
+		else if (name.Equals(TCV("-port")))
 		{
 			if (!value.Parse(port))
 				return PrintHelp(TC("Invalid value for -port"));
 		}
-		else if (name.Equals(TC("-listen")))
+		else if (name.Equals(TCV("-listen")))
 		{
 			if (!value.IsEmpty())
 				channel.Append(value.data);
 			else
-				channel.Append(TC("Default"));
+				channel.Append(TCV("Default"));
 		}
-		else if (name.Equals(TC("-replay")))
+		else if (name.Equals(TCV("-replay")))
 		{
 			replay = 1;
 			if (!value.IsEmpty())
 				value.Parse(replay);
 		}
-		else if (name.Equals(TC("-config")))
+		else if (name.Equals(TCV("-config")))
 		{
 			if (value.IsEmpty())
 				return PrintHelp(TC("-config needs a value"));
 			configPath.Append(value);
 		}
-		else if (name.Equals(TC("-parent")))
+		else if (name.Equals(TCV("-parent")))
 		{
 			if (value.IsEmpty())
 				return PrintHelp(TC("-parent needs a value"));
@@ -178,17 +178,17 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance, 
 			parent = StringToValue2(value.data, value.count);
 			//value.ParseHex(parent);
 		}
-		else if (name.Equals(TC("-nocopy")))
+		else if (name.Equals(TCV("-nocopy")))
 		{
 			copyAndLaunch = false;
 		}
-		else if (name.Equals(TC("-ownerPid")))
+		else if (name.Equals(TCV("-ownerPid")))
 		{
 			u32 ownerPid;
 			if (value.Parse(ownerPid))
 				const_cast<OwnerInfo&>(GetOwnerInfo()).pid = ownerPid;
 		}
-		else if (name.Equals(TC("-ownerId")))
+		else if (name.Equals(TCV("-ownerId")))
 		{
 			TStrcpy_s(const_cast<tchar*>(GetOwnerInfo().id), 260, value.data);
 		}
@@ -285,7 +285,7 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance, 
 	LocalFree(argv);
 
 	if (host.IsEmpty() && named.IsEmpty() && file.IsEmpty() && !channel.count)
-		channel.Append(TC("Default")); // return PrintHelp(TC("No host/named/file provided. Add -host=<host> or -file=<file> or -named=<name>"));
+		channel.Append(TCV("Default")); // return PrintHelp(TC("No host/named/file provided. Add -host=<host> or -file=<file> or -named=<name>"));
 
 	bool showAllTraces = true;
 	if (!configPath.count)

@@ -1222,7 +1222,7 @@ namespace uba
 	bool StorageImpl::DeleteIsRunningFile()
 	{
 		StringBuffer<256> isRunningName;
-		isRunningName.Append(m_rootDir).Append(TC(".isRunning"));
+		isRunningName.Append(m_rootDir).Append(TCV(".isRunning"));
 		if (DeleteFileW(isRunningName.data))
 			return true;
 		u32 lastError = GetLastError();
@@ -1264,13 +1264,13 @@ namespace uba
 
 		if (m_writeToDisk)
 		{
-			m_tempPath.Append(m_rootDir).Append(TC("castemp"));
+			m_tempPath.Append(m_rootDir).Append(TCV("castemp"));
 			CreateDirectory(m_tempPath.data);
 			DeleteAllFiles(m_logger, m_tempPath.data, false);
 			m_tempPath.EnsureEndsWithSlash();
 		}
 
-		m_rootDir.Append(TC("cas")).EnsureEndsWithSlash();
+		m_rootDir.Append(TCV("cas")).EnsureEndsWithSlash();
 
 		m_casDataBuffer.AddTransient(TC("CasData"), info.keepTransientDataMapped);
 
@@ -1364,7 +1364,7 @@ namespace uba
 		}
 
 		StringBuffer<> fileName;
-		fileName.Append(m_rootDir).Append(TC("casdb"));
+		fileName.Append(m_rootDir).Append(TCV("casdb"));
 
 		FileHandle fileHandle;
 		if (!OpenFileSequentialRead(m_logger, fileName.data, fileHandle, false))
@@ -1516,10 +1516,10 @@ namespace uba
 		u64 startTime = GetTime();
 
 		StringBuffer<256> fileName;
-		fileName.Append(m_rootDir).Append(TC("casdb"));
+		fileName.Append(m_rootDir).Append(TCV("casdb"));
 
 		StringBuffer<256> tempFileName;
-		tempFileName.Append(fileName).Append(TC(".tmp"));
+		tempFileName.Append(fileName).Append(TCV(".tmp"));
 
 		u32 deleteCount = 0;
 		{

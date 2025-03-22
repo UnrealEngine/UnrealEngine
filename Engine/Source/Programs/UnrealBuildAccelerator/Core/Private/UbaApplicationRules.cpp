@@ -56,7 +56,7 @@ namespace uba
 				return 14ull * 1024 * 1024 * 1024; // This is ridiculous
 			if (file.EndsWith(TCV(".json")) || file.EndsWith(TCV(".exp")) || file.EndsWith(TCV(".sarif")) || file.EndsWith(TCV(".res")))
 				return 32 * 1024 * 1024;
-			if (file.EndsWith(TCV(".ifc")) || file.EndsWith(TCV(".obj")) || (isSystemOrTempFile && file.Contains(TC("_cl_")))) // There are _huge_ obj files when building with -stresstestunity
+			if (file.EndsWith(TCV(".ifc")) || file.EndsWith(TCV(".obj")) || (isSystemOrTempFile && file.Contains(TCV("_cl_")))) // There are _huge_ obj files when building with -stresstestunity
 				return 1024 * 1024 * 1024;
 			return Super::FileTypeMaxSize(file, isSystemOrTempFile);
 		}
@@ -68,11 +68,11 @@ namespace uba
 		}
 		virtual bool IsThrowAway(const StringView& fileName, bool isRunningRemote) const override
 		{
-			return fileName.Contains(TC("vctip_")) || Super::IsThrowAway(fileName, isRunningRemote);
+			return fileName.Contains(TCV("vctip_")) || Super::IsThrowAway(fileName, isRunningRemote);
 		}
 		virtual bool KeepInMemory(const StringView& fileName, const tchar* systemTemp, bool isRunningRemote, bool isWrite) const override
 		{
-			if (fileName.Contains(TC("\\vctip_")))
+			if (fileName.Contains(TCV("\\vctip_")))
 				return true;
 			if (fileName.Contains(systemTemp))
 				return true;
@@ -163,7 +163,7 @@ namespace uba
 
 		virtual bool IsThrowAway(const StringView& fileName, bool isRunningRemote) const override
 		{
-			return fileName.Contains(TC(".sup.")); // .sup.lib/exp are throw-away files that we don't want created
+			return fileName.Contains(TCV(".sup.")); // .sup.lib/exp are throw-away files that we don't want created
 		}
 
 		virtual bool CanExist(const tchar* file) const override
@@ -179,7 +179,7 @@ namespace uba
 
 		virtual u64 FileTypeMaxSize(const StringView& file, bool isSystemOrTempFile) const override
 		{
-			if (file.Contains(TC("lnk{")))
+			if (file.Contains(TCV("lnk{")))
 				return 32 * 1024 * 1024;
 			if (file.EndsWith(TCV(".lib"))) // This is import lib which is tiny but not sure if we output any full libs
 				return 512 * 1024 * 1024;
@@ -256,7 +256,7 @@ namespace uba
 
 		virtual u64 FileTypeMaxSize(const StringView& file, bool isSystemOrTempFile) const override
 		{
-			if (file.Contains(TC(".pdb.tmp")))
+			if (file.Contains(TCV(".pdb.tmp")))
 				return 14ull * 1024 * 1024 * 1024; // This is ridiculous
 			return ApplicationRulesVcLink::FileTypeMaxSize(file, isSystemOrTempFile);
 		}
@@ -264,9 +264,9 @@ namespace uba
 		virtual bool IsOutputFile(const StringView& fileName) const override
 		{
 			return false//Super::IsOutputFile(fileName)
-				|| fileName.Contains(TC(".exe.tmp"))
-				|| fileName.Contains(TC(".dll.tmp"))
-				|| fileName.Contains(TC(".pdb.tmp"));
+				|| fileName.Contains(TCV(".exe.tmp"))
+				|| fileName.Contains(TCV(".dll.tmp"))
+				|| fileName.Contains(TCV(".pdb.tmp"));
 		}
 	};
 
@@ -276,7 +276,7 @@ namespace uba
 
 		virtual u64 FileTypeMaxSize(const StringView& file, bool isSystemOrTempFile) const override
 		{
-			if (file.Contains(TC(".pdb.tmp")) || file.EndsWith(TCV(".pdb")))
+			if (file.Contains(TCV(".pdb.tmp")) || file.EndsWith(TCV(".pdb")))
 				return 14ull * 1024 * 1024 * 1024; // This is ridiculous
 			return ApplicationRulesVcLink::FileTypeMaxSize(file, isSystemOrTempFile);
 		}
@@ -287,9 +287,9 @@ namespace uba
 				|| fileName.EndsWith(TCV(".exe"))
 				|| fileName.EndsWith(TCV(".dll"))
 				|| fileName.EndsWith(TCV(".pdb"))
-				|| fileName.Contains(TC(".exe.tmp"))
-				|| fileName.Contains(TC(".dll.tmp"))
-				|| fileName.Contains(TC(".pdb.tmp"));
+				|| fileName.Contains(TCV(".exe.tmp"))
+				|| fileName.Contains(TCV(".dll.tmp"))
+				|| fileName.Contains(TCV(".pdb.tmp"));
 		}
 	};
 
@@ -399,7 +399,7 @@ namespace uba
 
 		virtual bool IsOutputFile(const StringView& fileName) const override
 		{
-			return fileName.Contains(TC(".tmp")); // both .so.tmp and .tmp123456
+			return fileName.Contains(TCV(".tmp")); // both .so.tmp and .tmp123456
 		}
 
 		virtual u64 FileTypeMaxSize(const StringView& file, bool isSystemOrTempFile) const override
@@ -419,7 +419,7 @@ namespace uba
 
 		virtual bool IsOutputFile(const StringView& fileName) const override
 		{
-			return fileName.Contains(TC(".temp-stream-"));
+			return fileName.Contains(TCV(".temp-stream-"));
 		}
 
 		virtual u64 FileTypeMaxSize(const StringView& file, bool isSystemOrTempFile) const override
@@ -462,7 +462,7 @@ namespace uba
 
 		//virtual bool NeedsSharedMemory(const tchar* file)
 		//{
-		//	return fileName.Contains(TC("lto-llvm")); // Used by a clang based platform's link time optimization pass. Shared from lto process back to linker process
+		//	return fileName.Contains(TCV("lto-llvm")); // Used by a clang based platform's link time optimization pass. Shared from lto process back to linker process
 		//}
 	};
 
@@ -477,7 +477,7 @@ namespace uba
 		virtual bool KeepInMemory(const StringView& fileName, const tchar* systemTemp, bool isRunningRemote, bool isWrite) const override
 		{
 			return Super::KeepInMemory(fileName, systemTemp, isRunningRemote, isWrite)
-				|| fileName.Contains(TC("thinlto-"));// Used by a clang based platform's link time optimization pass. Shared from lto process back to linker process
+				|| fileName.Contains(TCV("thinlto-"));// Used by a clang based platform's link time optimization pass. Shared from lto process back to linker process
 		}
 		virtual bool NeedsSharedMemory(const tchar* file) const override
 		{
@@ -496,7 +496,7 @@ namespace uba
 
 		virtual bool IsOutputFile(const StringView& fileName) const override
 		{
-			return fileName.Contains(TC(".self")) || Super::IsOutputFile(fileName);
+			return fileName.Contains(TCV(".self")) || Super::IsOutputFile(fileName);
 		}
 
 		virtual bool IsThrowAway(const StringView& fileName, bool isRunningRemote) const override
@@ -507,7 +507,7 @@ namespace uba
 
 		//virtual bool NeedsSharedMemory(const tchar* file)
 		//{
-		//	return fileName.Contains(TC("lto-llvm")); // Used by a clang based platform's link time optimization pass. Shared from lto process back to linker process
+		//	return fileName.Contains(TCV("lto-llvm")); // Used by a clang based platform's link time optimization pass. Shared from lto process back to linker process
 		//}
 	};
 
@@ -517,7 +517,7 @@ namespace uba
 
 		virtual bool IsOutputFile(const StringView& fileName) const override
 		{
-			return fileName.Contains(TC(".self"));
+			return fileName.Contains(TCV(".self"));
 		}
 
 		virtual bool IsThrowAway(const StringView& fileName, bool isRunningRemote) const override
@@ -528,7 +528,7 @@ namespace uba
 
 		//virtual bool NeedsSharedMemory(const tchar* file)
 		//{
-		//	return fileName.Contains(TC("lto-llvm")); // Used by a clang based platform's link time optimization pass. Shared from lto process back to linker process
+		//	return fileName.Contains(TCV("lto-llvm")); // Used by a clang based platform's link time optimization pass. Shared from lto process back to linker process
 		//}
 
 		virtual bool CanDependOnCompressedFiles() override
@@ -558,14 +558,14 @@ namespace uba
 
 		virtual bool KeepInMemory(const StringView& fileName, const tchar* systemTemp, bool isRunningRemote, bool isWrite) const override
 		{
-			if (isWrite && fileName.Contains(TC("\\Split\\")) && fileName.EndsWith(TCV(".split")))
+			if (isWrite && fileName.Contains(TCV("\\Split\\")) && fileName.EndsWith(TCV(".split")))
 				return true;
 			return false;
 		}
 
 		virtual bool IsThrowAway(const StringView& fileName, bool isRunningRemote) const override
 		{
-			if (fileName.Contains(TC("\\Split\\")) && fileName.EndsWith(TCV(".split")))
+			if (fileName.Contains(TCV("\\Split\\")) && fileName.EndsWith(TCV(".split")))
 				return true;
 			return Super::IsThrowAway(fileName, isRunningRemote);
 		}
@@ -589,7 +589,7 @@ namespace uba
 
 		virtual bool IsOutputFile(const StringView& fileName) const override
 		{
-			return fileName.Contains(TC(".generated.dummy"))
+			return fileName.Contains(TCV(".generated.dummy"))
 				|| fileName.EndsWith(TCV(".ispc.bc"))
 				|| fileName.EndsWith(TCV(".ispc.txt"))
 				|| fileName.EndsWith(TCV(".obj"))
@@ -598,7 +598,7 @@ namespace uba
 
 		virtual u64 FileTypeMaxSize(const StringView& file, bool isSystemOrTempFile) const override
 		{
-			if (file.Contains(TC(".generated.dummy")) || file.EndsWith(TCV(".ispc.txt")))
+			if (file.Contains(TCV(".generated.dummy")) || file.EndsWith(TCV(".ispc.txt")))
 				return 32ull * 1024 * 1024;
 			if (file.EndsWith(TCV(".obj")) || file.EndsWith(TCV(".o")))
 				return 128ull * 1024 * 1024;
@@ -668,7 +668,7 @@ namespace uba
 	{
 		virtual bool IsRarelyRead(const StringView& file) const override
 		{
-			return file.Contains(TC(".uba."));
+			return file.Contains(TCV(".uba."));
 		}
 
 		virtual bool IsOutputFile(const StringView& fileName) const override

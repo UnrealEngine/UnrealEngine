@@ -112,7 +112,7 @@ namespace uba
 	bool GetCrossArchitectureDir(Logger& logger, StringBufferBase& dir, bool reportError)
 	{
 		// UBT has the path win-x64/native or win-arm64/native
-		bool isUbtPath = dir.EndsWith(TC("native"));
+		bool isUbtPath = dir.EndsWith(TCV("native"));
 		if (isUbtPath)
 			dir.Resize(dir.count - 7); // Remove native and slash
 		const tchar* archPath[2] = { TC("x64"), TC("arm64") };
@@ -120,7 +120,7 @@ namespace uba
 			return reportError ? logger.Error(TC("Module dir is not under supported folder (%s) to be able to run cross architecutres, can't figure out matching x64/arm64 folder"), dir.data) : false;
 		dir.Resize(dir.count - TStrlen(archPath[IsArmBinary])).Append(archPath[!IsArmBinary]);
 		if (isUbtPath)
-			dir.Append(PathSeparator).Append(TC("native"));
+			dir.Append(PathSeparator).Append(TCV("native"));
 		return true;
 	}
 
@@ -441,7 +441,7 @@ namespace uba
 		StringBuffer<> workingDir;
 		FixFileName(workingDir, workingDir_, nullptr);
 		if (workingDir[workingDir.count - 1] != '\\')
-			workingDir.Append(TC("\\"));
+			workingDir.Append(TCV("\\"));
 		StringBuffer<> fileName;
 		FixFileName(fileName, fileName_, workingDir.data);
 		StringKey fileNameKey = ToStringKey(fileName);
@@ -657,7 +657,7 @@ namespace uba
 		if (returnCount)
 		{
 			if (sessionName.IsEmpty())
-				sessionName.Append(TC("<can't find session>"));
+				sessionName.Append(TCV("<can't find session>"));
 
 			m_logger.Info(TC("Client session %s (%s) disconnected. Returned %u process(s) to queue"), sessionName.data, GuidToString(clientUid).str, returnCount);
 		}
@@ -1068,9 +1068,9 @@ namespace uba
 				if (session)
 					ubaPath.Append(session->name);
 				else
-					ubaPath.Append(TC("Connection")).AppendValue(connectionInfo.GetId());
+					ubaPath.Append(TCV("Connection")).AppendValue(connectionInfo.GetId());
 
-				ubaPath.Append(TC(".uba"));
+				ubaPath.Append(TCV(".uba"));
 				m_storage.CopyOrLink(casKey, ubaPath.data, attributes);
 				m_storage.DropCasFile(casKey, false, ubaPath.data);
 				return true;
@@ -1684,7 +1684,7 @@ namespace uba
 
 		auto WriteString = [&](const tchar* str, LogEntryType type = LogEntryType_Info) { writer.WriteByte(type); writer.WriteString(str); };
 
-		if (command.Equals(TC("status")))
+		if (command.Equals(TCV("status")))
 		{
 			u32 totalUsed = 0;
 			u32 totalSlots = 0;
@@ -1705,8 +1705,8 @@ namespace uba
 		}
 		else if (command.StartsWith(TC("abort")))
 		{
-			bool abortWithProxy = command.Equals(TC("abortproxy"));
-			bool abortUseProxy = command.Equals(TC("abortnonproxy"));
+			bool abortWithProxy = command.Equals(TCV("abortproxy"));
+			bool abortUseProxy = command.Equals(TCV("abortnonproxy"));
 			if (!abortWithProxy && !abortUseProxy)
 			{
 				abortWithProxy = true;
@@ -1728,7 +1728,7 @@ namespace uba
 			}
 			WriteString(StringBuffer<>().Appendf(TC("Aborting: %u remote sessions"), abortCount).data);
 		}
-		else if (command.Equals(TC("disableremote")))
+		else if (command.Equals(TCV("disableremote")))
 		{
 			DisableRemoteExecution();
 			WriteString(StringBuffer<>().Appendf(TC("Remote execution is disabled")).data);
@@ -2240,7 +2240,7 @@ namespace uba
 		{
 			StringBuffer<> varName;
 			varName.Append(it, TStrchr(it, '=') - it);
-			if (!varName.IsEmpty() && !varName.Equals(TC("CL")) && !varName.Equals(TC("_CL_")))
+			if (!varName.IsEmpty() && !varName.Equals(TCV("CL")) && !varName.Equals(TCV("_CL_")))
 				if (m_localEnvironmentVariables.find(varName.data) == m_localEnvironmentVariables.end())
 					writer.WriteString(it);
 		}
@@ -2334,7 +2334,7 @@ namespace uba
 		u32 foundCount = 0;
 		dirTable.TraverseAllFilesNoLock([&](const DirectoryTable::EntryInformation& info, const StringBufferBase& path, u32 dirOffset)
 			{
-				if (!path.EndsWith(searchString.data))
+				if (!path.EndsWith(searchString))
 					return;
 				if (path[path.count - searchString.count - 1] != PathSeparator)
 					return;
@@ -2361,7 +2361,7 @@ namespace uba
 							if (entry.mapping.IsValid())
 								Storage::GetMappingString(mappingName, entry.mapping, entry.mappingOffset);
 							else
-								mappingName.Append(TC("Not valid"));
+								mappingName.Append(TCV("Not valid"));
 							logStr.Appendf(TC(" Success: %s Size: %u IsDir: %s Mapping name: %s Mapping offset: %u"), ToString(entry.success), entry.size, ToString(entry.isDir), mappingName.data, entry.mappingOffset);
 						}
 						else

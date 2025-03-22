@@ -36,7 +36,7 @@ namespace uba
 			u32 statusCode = 0;
 
 			StringBuffer<128> token;
-			token.Append(TC("X-aws-ec2-metadata-token: "));
+			token.Append(TCV("X-aws-ec2-metadata-token: "));
 			if (!http.Query(logger, "PUT", token, statusCode, g_imdsHost, g_imdsToken, "X-aws-ec2-metadata-token-ttl-seconds: 21600\r\n"))
 				return WriteIsNotAws(logger, rootDir);
 			token.Append("\r\n");
@@ -54,7 +54,7 @@ namespace uba
 			if (!http.Query(logger, "GET", instanceId, statusCode, g_imdsHost, g_imdsInstanceId, m_tokenString.c_str()))
 				return false;
 
-			outExtraInfo.Append(TC(", AWS: ")).Append(instanceId);
+			outExtraInfo.Append(TCV(", AWS: ")).Append(instanceId);
 
 			StringBuffer<32> instanceLifeCycle;
 			if (http.Query(logger, "GET", instanceLifeCycle, statusCode, g_imdsHost, g_imdsInstanceLifeCycle, m_tokenString.c_str()))
@@ -66,7 +66,7 @@ namespace uba
 			StringBuffer<32> autoscaling;
 			if (http.Query(logger, "GET", autoscaling, statusCode, g_imdsHost, g_imdsAutoScalingLifeCycleState, m_tokenString.c_str()) && statusCode == 200)
 			{
-				outExtraInfo.Append(m_isSpot ? '/' : ' ').Append(TC("autoscale"));
+				outExtraInfo.Append(m_isSpot ? '/' : ' ').Append(TCV("autoscale"));
 				m_isAutoscaling = true;
 			}
 
@@ -129,7 +129,7 @@ namespace uba
 				u32 statusCode = 0;
 				if (http.Query(logger, "GET", content, statusCode, g_imdsHost, g_imdsSpotInstanceAction, m_tokenString.c_str()) && statusCode == 200)
 				{
-					outReason.Append(TC("AWS spot instance interruption"));
+					outReason.Append(TCV("AWS spot instance interruption"));
 					return true;
 				}
 			}
@@ -148,7 +148,7 @@ namespace uba
 					if (!content.Contains(TC("InService"))) // AWS can return "InServiceI" as well?
 					{
 						//wprintf(L"AWSACTION: AUTOSCALE REBALANCING!!!! (%ls)\n", content.data);
-						outReason.Append(TC("AWS autoscale rebalancing"));
+						outReason.Append(TCV("AWS autoscale rebalancing"));
 						return true;
 					}
 				}

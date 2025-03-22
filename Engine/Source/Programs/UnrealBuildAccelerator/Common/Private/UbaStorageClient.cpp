@@ -385,7 +385,7 @@ namespace uba
 							m_logger.Warning(TC("Failed to create proxy server. This should never happen!"));
 							continue;
 						}
-						proxyHost.Append(TC("inprocess"));
+						proxyHost.Append(TCV("inprocess"));
 						isInProcessClient = true;
 					}
 					else

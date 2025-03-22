@@ -657,7 +657,7 @@ namespace uba
 				{
 					static u32 processId = 1; // TODO: This should be done in a better way.. or not at all?
 					GenerateNameForProcess(logFile, si.arguments, ++processId);
-					logFile.Append(TC(".log"));
+					logFile.Append(TCV(".log"));
 					si.logFile = logFile.data;
 				};
 				#endif
@@ -725,19 +725,19 @@ namespace uba
 				{
 				case InsideArray_None:
 				{
-					if (key.Equals(TC("environment")))
+					if (key.Equals(TCV("environment")))
 					{
 						#if PLATFORM_WINDOWS
 						SetEnvironmentVariable(TC("PATH"), valueStart);
 						#endif
 						return true;
 					}
-					if (key.Equals(TC("cacheroots")))
+					if (key.Equals(TCV("cacheroots")))
 					{
 						insideArray = InsideArray_CacheRoots;
 						return true;
 					}
-					if (key.Equals(TC("processes")))
+					if (key.Equals(TCV("processes")))
 					{
 						insideArray = InsideArray_Processes;
 						return true;
@@ -762,21 +762,21 @@ namespace uba
 							enqueueProcess();
 					}
 
-					if (key.Equals(TC("app")))
+					if (key.Equals(TCV("app")))
 						app = valueStart;
-					else if (key.Equals(TC("arg")))
+					else if (key.Equals(TCV("arg")))
 						arg = valueStart;
-					else if (key.Equals(TC("dir")))
+					else if (key.Equals(TCV("dir")))
 						dir = valueStart;
-					else if (key.Equals(TC("desc")))
+					else if (key.Equals(TCV("desc")))
 						desc = valueStart;
-					else if (key.Equals(TC("detour")))
+					else if (key.Equals(TCV("detour")))
 						allowDetour = !Equals(valueStart, TC("false"));
-					else if (key.Equals(TC("remote")))
+					else if (key.Equals(TCV("remote")))
 						allowRemote = !Equals(valueStart, TC("false"));
-					else if (key.Equals(TC("weight")))
+					else if (key.Equals(TCV("weight")))
 						StringBuffer<32>(valueStart).Parse(weight);
-					else if (key.Equals(TC("dep")))
+					else if (key.Equals(TCV("dep")))
 					{
 						const tchar* depStart = TStrchr(valueStart, '[');
 						if (!depStart)

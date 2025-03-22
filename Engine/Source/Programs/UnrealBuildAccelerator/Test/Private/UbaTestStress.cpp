@@ -20,7 +20,7 @@ namespace uba
 		NetworkServer networkServer(ctorSuccess, { logWriter });
 
 		StringBuffer<> rootDir;
-		rootDir.Append(testRootDir).Append(TC("Uba"));
+		rootDir.Append(testRootDir).Append(TCV("Uba"));
 		if (!DeleteAllFiles(logger, rootDir.data))
 			return false;
 
@@ -38,7 +38,7 @@ namespace uba
 		auto sg = MakeGuard([&]() { networkServer.DisconnectClients(); });
 
 		StringBuffer<> workingDir;
-		workingDir.Append(testRootDir).Append(TC("WorkingDir"));
+		workingDir.Append(testRootDir).Append(TCV("WorkingDir"));
 		if (!DeleteAllFiles(logger, workingDir.data))
 			return false;
 		if (!storageServer.CreateDirectory(workingDir.data))
@@ -65,7 +65,7 @@ namespace uba
 			return logger.Error(TC("uri/pool/oidc must be populated for this test to work"));
 
 			StringBuffer<512> coordinatorWorkDir(testRootDir);
-			coordinatorWorkDir.EnsureEndsWithSlash().Append(TC("Horde"));
+			coordinatorWorkDir.EnsureEndsWithSlash().Append(TCV("Horde"));
 			StringBuffer<512> binariesDir;
 			if (!GetDirectoryOfCurrentModule(logger, binariesDir))
 				return false;
@@ -94,7 +94,7 @@ namespace uba
 		while (true)
 		{
 			StringBuffer<512> fileName;
-			fileName.Append(workingDir).Append(TC("File_")).AppendValue(counter++).Append(TC(".in"));
+			fileName.Append(workingDir).Append(TCV("File_")).AppendValue(counter++).Append(TCV(".in"));
 			{
 				FileAccessor fa(logger, fileName.data);
 				fa.CreateWrite();
@@ -105,7 +105,7 @@ namespace uba
 			}
 			sessionServer.RegisterNewFile(fileName.data);
 			StringBuffer<512> args;
-			args.Append(TC("-file=")).Append(fileName);
+			args.Append(TCV("-file=")).Append(fileName);
 			ProcessStartInfo pi;
 			pi.application = testApp.data;
 			pi.arguments = args.data;
@@ -140,7 +140,7 @@ namespace uba
 							rec->error = true;
 						}
 						StringBuffer<256> outFile;
-						outFile.Append(rec->inFile.data, rec->inFile.count - 2).Append(TC("out"));
+						outFile.Append(rec->inFile.data, rec->inFile.count - 2).Append(TCV("out"));
 						if (!FileExists(logger, outFile.data))
 						{
 							logger.Error(TC("Couldn't find output file %s"), outFile.data);

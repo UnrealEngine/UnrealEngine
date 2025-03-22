@@ -229,11 +229,11 @@ namespace uba
 		MemoryBlock memoryBlock(16*1024*1024);
 
 		bool res;
-		if (platform.Equals(TC("win64")) || platform.Equals(TC("wingdk")) || platform.Equals(TC("xb1")) || platform.Equals(TC("xsx"))) 
+		if (platform.Equals(TCV("win64")) || platform.Equals(TCV("wingdk")) || platform.Equals(TCV("xb1")) || platform.Equals(TCV("xsx"))) 
 			res = ObjectFileCoff::CreateExtraFile(logger, platform, memoryBlock, allExternalImports, allInternalImports, allExports, includeExportsInFile);
-		else if (extraObjFilename.EndsWith(TC("dynlist")))
+		else if (extraObjFilename.EndsWith(TCV("dynlist")))
 			res = CreateDynamicListFile(logger, memoryBlock, allExternalImports, allInternalImports, allExports, includeExportsInFile);
-		else if (extraObjFilename.EndsWith(TC("emd")))
+		else if (extraObjFilename.EndsWith(TCV("emd")))
 			res = CreateEmdFile(logger, memoryBlock, moduleName, allExternalImports, allInternalImports, allExports, includeExportsInFile);
 		else
 			res = ObjectFileElf::CreateExtraFile(logger, platform, memoryBlock, allExternalImports, allInternalImports, allExports, includeExportsInFile);

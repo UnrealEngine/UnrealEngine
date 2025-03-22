@@ -634,7 +634,7 @@ namespace uba
 			StringBuffer<> expFile;
 			expFile.Append(libFile);
 			if (const tchar* dot = expFile.Last('.'))
-				expFile.Resize(dot - expFile.data).Append(TC(".exp"));
+				expFile.Resize(dot - expFile.data).Append(TCV(".exp"));
 			FileAccessor faExp(logger, expFile.data);
 			if (!faExp.CreateWrite())
 				return false;

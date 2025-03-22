@@ -150,7 +150,7 @@ namespace uba
 						SCOPED_FUTEX(pch.lock, lock2);
 						if (!pch.handled)
 						{
-							fixedFile.Append(TC(".dep.json"));
+							fixedFile.Append(TCV(".dep.json"));
 							instance.createFileFunc(fixedFile, [&](const void* data, u64 dataSize)
 							{
 								return ParsePch(pch, instance, data, dataSize);
@@ -348,7 +348,7 @@ namespace uba
 							{
 								handledFile.handled = true;
 
-								fixedFile.Append(TC(".pch"));
+								fixedFile.Append(TCV(".pch"));
 
 								u32 attributes = 0;
 								bool hasPch = m_fileExistsFunc(fixedFile, attributes);
@@ -481,7 +481,7 @@ namespace uba
 							AddRoot(sb);
 							break;
 						case ArgType_Code:
-							if (!sb.EndsWith(TC(".gch")))
+							if (!sb.EndsWith(TCV(".gch")))
 								AddCodeFile(sb, true, false);
 							break;
 						case ArgType_ResourceDir:
@@ -518,7 +518,7 @@ namespace uba
 					}
 					else
 					{
-						if (sb.EndsWith(TC(".obj")))
+						if (sb.EndsWith(TCV(".obj")))
 							AddCodeFile(sb, false, false);
 					}
 				});
@@ -661,7 +661,7 @@ namespace uba
 						{
 							if (strncmp(defineBegin, "UE_INLINE_GENERATED_CPP_BY_NAME", defineLen) == 0)
 							{
-								include.Append(argBegin, u32(argEnd - argBegin)).Append(TC(".gen.cpp"));
+								include.Append(argBegin, u32(argEnd - argBegin)).Append(TCV(".gen.cpp"));
 							}
 							else if (strncmp(defineBegin, "COMPILED_PLATFORM_HEADER", defineLen) == 0)
 							{
@@ -677,7 +677,7 @@ namespace uba
 						{
 							if (strncmp(defineBegin, "PER_MODULE_INLINE_FILE", defineLen) == 0)
 							{
-								include.Append(TC("HAL/PerModuleInline.inl")); // TODO: This is not correct.. need revisit
+								include.Append(TCV("HAL/PerModuleInline.inl")); // TODO: This is not correct.. need revisit
 							}
 						}
 					}
@@ -768,7 +768,7 @@ namespace uba
 
 	bool DependencyCrawler::HandleInclude(Instance& instance, const StringView& rootPath, const StringView& include, const StringView& codeFile, bool parseDefines)
 	{
-		if (include.EndsWith(TC(".ush")))
+		if (include.EndsWith(TCV(".ush")))
 			return true;
 		StringBuffer<> fullPath;
 		FixPath(include.data, rootPath.data, rootPath.count, fullPath);

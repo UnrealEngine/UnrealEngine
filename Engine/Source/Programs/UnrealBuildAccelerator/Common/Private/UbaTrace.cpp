@@ -501,7 +501,7 @@ namespace uba
 	{
 		#if PLATFORM_WINDOWS
 		StringBuffer<245> channelMutex;
-		channelMutex.Append(TC("Uba")).Append(channelName).Append(TC("Channel"));
+		channelMutex.Append(TCV("Uba")).Append(channelName).Append(TCV("Channel"));
 		m_memHandle = uba::CreateMemoryMappingW(m_logger, PAGE_READWRITE, 256, channelName, TC("TraceChannel"));
 		if (!m_memHandle.IsValid())
 		{
@@ -524,7 +524,7 @@ namespace uba
 
 		auto mg = MakeGuard([&]() { UnmapViewOfFile(m_logger, m_mem, 256, channelMutex.data); m_mem = nullptr; });
 
-		channelMutex.Append(channelName).Append(TC("Mutex"));
+		channelMutex.Append(channelName).Append(TCV("Mutex"));
 		m_mutex = CreateMutexW(false, channelMutex.data);
 		if (!m_mutex)
 			return false;

@@ -407,7 +407,7 @@ namespace uba
 			}
 
 			StringBuffer<> fullName;
-			fullName.Append(sessionName).Append(TC(" (")).Append(sessionInfo).Append(TC(")"));
+			fullName.Append(sessionName).Append(TCV(" (")).Append(sessionInfo).Append(TCV(")"));
 
 			// Check if we can re-use existing session (same machine was disconnected and then reconnected)
 			u32 virtualSessionIndex = sessionIndex;

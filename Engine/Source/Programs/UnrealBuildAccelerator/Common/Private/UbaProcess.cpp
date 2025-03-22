@@ -292,7 +292,7 @@ namespace uba
 
 			if (m_messageCount == 0) // This is bad.. bad binaries?
 			{
-				err.Append(TC("ERROR: Process did not start properly. "));
+				err.Append(TCV("ERROR: Process did not start properly. "));
 
 				ImageInfo imageInfo;
 				bool machineIsArm = IsArmBinary;
@@ -301,11 +301,11 @@ namespace uba
 				else if (!GetImageInfo(imageInfo, m_session.m_logger, m_realApplication.c_str(), true))
 					err.Appendf(TC("Failed to load %s"), m_realApplication.c_str());
 				else if (!imageInfo.is64Bit)
-					err.Append(TC("Doesn't seem to be a 64-bit executable"));
+					err.Append(TCV("Doesn't seem to be a 64-bit executable"));
 				else if (imageInfo.isDotnet)
-					err.Append(TC("Dotnet binary"));
+					err.Append(TCV("Dotnet binary"));
 				else if (!imageInfo.isArm64 && !imageInfo.isX64)
-					err.Append(TC("Unknown image architecture"));
+					err.Append(TCV("Unknown image architecture"));
 				else if (!machineIsArm && imageInfo.isArm64)
 					err.Appendf(TC("Machine is x64 and image is arm64"));
 
@@ -1518,7 +1518,7 @@ namespace uba
 			m_session.VirtualizePath(application, m_startInfo.rootsHandle);
 
 			TString commandLine;
-			if (application.EndsWith(TC(".bat")) && !IsRunningWine()) // If there are quotes around arguments used by batch file we need to quote the entire thing on windows
+			if (application.EndsWith(TCV(".bat")) && !IsRunningWine()) // If there are quotes around arguments used by batch file we need to quote the entire thing on windows
 				commandLine = TString(TC("\"\"")) + application.data + TC("\" ") + m_startInfo.arguments + TC("\"");
 			else
 				commandLine = TString(TC("\"")) + application.data + TC("\" ") + m_startInfo.arguments;
