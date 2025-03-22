@@ -112,6 +112,12 @@ FPrimitiveSceneData LoadPrimitiveDataUBO(uint DrawInstanceId)
 		PrimitiveData.ObjectBoundsZ = Data.w;
 		DataIdx += 1u;
 	}
+	
+	// PreSkinnedLocalBounds, TODO: this works until we actually support GPUScene for skinned primitives
+	{
+		PrimitiveData.PreSkinnedLocalBoundsMin = PrimitiveData.LocalObjectBoundsMin;
+		PrimitiveData.PreSkinnedLocalBoundsMax = PrimitiveData.LocalObjectBoundsMax;
+	}
 
 	// InstanceLocalBounds
 	{
@@ -157,19 +163,6 @@ FPrimitiveSceneData LoadPrimitiveDataUBO(uint DrawInstanceId)
 
 	// Should not be used with regular primitives
 	PrimitiveData.WorldToPreviousWorld = float4x4(1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1);
-
-	// PreSkinnedLocalBounds, only for skinned meshes
-	if ((PrimitiveData.Flags & PRIMITIVE_SCENE_DATA_FLAG_SKINNED_MESH) != 0u)
-	{
-		PrimitiveData.PreSkinnedLocalBoundsMin = LoadPrimitiveDataElementUBO(DrawInstanceId, DataIdx + 0);
-		PrimitiveData.PreSkinnedLocalBoundsMax = LoadPrimitiveDataElementUBO(DrawInstanceId, DataIdx + 1);
-		DataIdx += 2u;
-	}
-	else
-	{
-		PrimitiveData.PreSkinnedLocalBoundsMin = PrimitiveData.LocalObjectBoundsMin;
-		PrimitiveData.PreSkinnedLocalBoundsMax = PrimitiveData.LocalObjectBoundsMax;
-	}
 
 	// CustomData, TODO make optional
 	{
