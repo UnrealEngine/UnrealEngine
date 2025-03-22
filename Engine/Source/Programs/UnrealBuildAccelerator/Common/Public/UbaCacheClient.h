@@ -55,6 +55,8 @@ namespace uba
 		CacheClient(const CacheClientCreateInfo& info);
 		~CacheClient();
 
+		bool RegisterPathHash(const tchar* path, const CasKey& hash);
+
 		bool WriteToCache(u32 bucketId, const ProcessStartInfo& info, const u8* inputs, u64 inputsSize, const u8* outputs, u64 outputsSize, const u8* logLines, u64 logLinesSize, u32 processId = 0);
 		bool WriteToCache(const RootPaths& rootPaths, u32 bucketId, const ProcessStartInfo& info, const u8* inputs, u64 inputsSize, const u8* outputs, u64 outputsSize, const u8* logLines, u64 logLinesSize, u32 processId = 0);
 		bool FetchFromCache(CacheResult& outResult, RootsHandle rootsHandle, u32 bucketId, const ProcessStartInfo& info);
@@ -116,6 +118,9 @@ namespace uba
 		Futex m_directoryPreparserLock;
 		struct PreparedDir { Futex lock; Atomic<bool> done; };
 		UnorderedMap<StringKey, PreparedDir> m_directoryPreparser;
+
+		struct PathHash { TString path; CasKey hash; };
+		Vector<PathHash> m_pathHashes;
 
 		CacheClient(const CacheClient&) = delete;
 		CacheClient& operator=(const CacheClient&) = delete;

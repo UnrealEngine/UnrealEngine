@@ -156,6 +156,12 @@ namespace uba
 
 	CacheClient::~CacheClient() = default;
 
+	bool CacheClient::RegisterPathHash(const tchar* path, const CasKey& hash)
+	{
+		m_pathHashes.emplace_back(TString(path), AsCompressed(hash, true));
+		return true;
+	}
+
 	bool CacheClient::WriteToCache(u32 bucketId, const ProcessStartInfo& info, const u8* inputs, u64 inputsSize, const u8* outputs, u64 outputsSize, const u8* logLines, u64 logLinesSize, u32 processId)
 	{
 		RootPaths rootPaths;
@@ -210,6 +216,9 @@ namespace uba
 
 		TString qualifiedPath;
 
+		Vector<bool> handledPathHashes;
+		handledPathHashes.resize(m_pathHashes.size());
+
 		UBA_TRACE_WRITE_HINT("TraverseInputsOutputs");
 
 		// Traverse all inputs and outputs. to create cache entry that we can send to server
@@ -262,6 +271,29 @@ namespace uba
 				m_logger.Info(TC("GOT UNKNOWN RELATIVE PATH: %s (%s)"), path.data, info.GetDescription());
 				success = false;
 				continue;
+			}
+
+			// Handle path hashes.
+			if (!isOutput)
+			{
+				bool handled = false;
+				for (u32 i=0, e=u32(m_pathHashes.size()); i!=e; ++i)
+				{
+					auto& ph = m_pathHashes[i];
+					if (!path.StartsWith(StringView(ph.path), CaseInsensitiveFs))
+						continue;
+					if (handledPathHashes[i])
+					{
+						handled = true;
+						break;
+					}
+					handledPathHashes[i] = true;
+					path.Clear().Append(ph.path).Append(TCV("<PathHash>"));
+					casKey = ph.hash;
+					break;
+				}
+				if (handled)
+					continue;
 			}
 
 			if (m_useRoots)
@@ -585,7 +617,18 @@ namespace uba
 					u64 t = GetTime();
 					#endif
 
-					m_storage.StoreCasKey(localCasKey, fileNameKey, path.data, CasKeyZero);
+					if (path.EndsWith(TCV("<PathHash>")))
+					{
+						path.Resize(path.count - 10);
+						for (auto& ph : m_pathHashes)
+							if (path.Equals(ph.path) && cacheCasKey == ph.hash)
+							{
+								localCasKey = cacheCasKey;
+								break;
+							}
+					}
+					else
+						m_storage.StoreCasKey(localCasKey, fileNameKey, path.data, CasKeyZero);
 
 					#if UBA_TRACE_FETCH_CACHE
 					storeTime += GetTime() - t;

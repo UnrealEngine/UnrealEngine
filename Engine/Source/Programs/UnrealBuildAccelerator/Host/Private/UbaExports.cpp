@@ -771,6 +771,15 @@ extern "C"
 		cacheClient->GetStorage().LoadCasTable();
 		return true;
 	}
+	
+	bool CacheClient_RegisterPathHash(uba::CacheClient* cacheClient, const uba::tchar* path, const uba::tchar* hashString)
+	{
+		using namespace uba;
+		CasKeyHasher hasher;
+		hasher.Update(hashString, TStrlen(hashString));
+		cacheClient->RegisterPathHash(path, ToCasKey(hasher, true));
+		return true;
+	}
 
 	void PopulateLogLines(uba::BinaryWriter& out, const uba::ProcessHandle& process)
 	{

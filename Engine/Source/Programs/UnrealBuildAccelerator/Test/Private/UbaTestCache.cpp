@@ -568,6 +568,8 @@ namespace uba
 				return logger.Error(TC("Failed to connect"));
 			auto disconnectClient = MakeGuard([&]() { client.Disconnect(); });
 
+			//cacheClient.RegisterPathHash(workingDir.data, CasKey(1, 2, 3));
+
 			{
 				CacheResult result;
 				if (cacheClient.FetchFromCache(result, RootPaths(), 0, psi) || result.hit)
