@@ -4,10 +4,8 @@
 
 #include "Containers/StringView.h"
 #include "Containers/UnrealString.h"
-#include "Experimental/UnifiedError/UnifiedError.h"
 
 template <typename CharType> class TStringBuilderBase;
-
 
 ///////////////////////////////////////////////////////////////////////////////
 
@@ -72,11 +70,10 @@ public:
 	CORE_API static const FIoStatus Unknown;
 	CORE_API static const FIoStatus Invalid;
 
+private:
 	static constexpr int32 MaxErrorMessageLength = 128;
 	using FErrorMessage = TCHAR[MaxErrorMessageLength];
 
-	CORE_API const FErrorMessage& GetErrorMessage() const { return ErrorMessage; }
-private:
 	EIoErrorCode	ErrorCode = EIoErrorCode::Ok;
 	FErrorMessage	ErrorMessage;
 
