@@ -175,6 +175,18 @@ struct FS3GetObjectRequest
 /** Response parameters when retrieving objects. */
 using FS3GetObjectResponse = FS3Response;
 
+/** Request parameters for retrieving object meta data. */
+struct FS3HeadObjectRequest
+{
+	/** The bucket name. */
+	FString BucketName;
+	/** The object key. */
+	FString Key;
+};
+
+/** Response parameters when retrieving object meta data. */
+using FS3HeadObjectResponse = FS3Response;
+
 /** Request parameters for uploading objects. */
 struct FS3PutObjectRequest
 {
@@ -270,6 +282,8 @@ public:
 
 	/** Download an object associated with the specified request parameters. */
 	FS3GetObjectResponse GetObject(const FS3GetObjectRequest& Request);
+	/** Download object meta data. */
+	FS3HeadObjectResponse HeadObject(const FS3HeadObjectRequest& Request);
 	/** List all objects described by the specified request parameters. */
 	FS3ListObjectResponse ListObjects(const FS3ListObjectsRequest& Request);
 	/** Upload an object described by the specified request parameters. */

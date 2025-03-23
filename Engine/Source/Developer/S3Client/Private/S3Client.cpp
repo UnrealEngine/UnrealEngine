@@ -562,6 +562,7 @@ public:
 		Get,
 		Put,
 		Delete,
+		Head
 	};
 
 	FS3Request(FS3Client& S3Client);
@@ -605,7 +606,7 @@ FS3Response FS3Client::FS3Request::Perform(EMethod Method, const ANSICHAR* Url, 
 
 	RequestBody = Body;
 	const uint64 ContentLength = Body.GetSize();
-	check((Method == EMethod::Get || Method == EMethod::Delete) || ContentLength > 0);
+	check((Method == EMethod::Get || Method == EMethod::Head || Method == EMethod::Delete) || ContentLength > 0);
 
 	// Find the host from the URL
 	const ANSICHAR* ProtocolEnd = FCStringAnsi::Strchr(Url, ':');
@@ -665,9 +666,13 @@ FS3Response FS3Client::FS3Request::Perform(EMethod Method, const ANSICHAR* Url, 
 	// Setup the request
 	curl_easy_reset(Curl);
 	
-	if (Method == EMethod::Get)
+	if (Method == EMethod::Get || Method == EMethod::Head)
 	{
 		curl_easy_setopt(Curl, CURLOPT_HTTPGET, 1L);
+		if (Method == EMethod::Head)
+		{
+			curl_easy_setopt(Curl, CURLOPT_NOBODY, 1L);
+		}
 	}
 	else if (Method == EMethod::Put)
 	{
@@ -874,6 +879,8 @@ const ANSICHAR* FS3Client::FS3Request::LexToString(EMethod Method)
 		return "PUT";
 	case EMethod::Delete:
 		return "DELETE";
+	case EMethod::Head:
+		return "HEAD";
 	default:
 		check(false);
 		return nullptr;
@@ -914,6 +921,15 @@ FS3GetObjectResponse FS3Client::GetObject(const FS3GetObjectRequest& GetRequest)
 
 	FS3Request Request(*this);
 	return Request.Perform(FS3Request::EMethod::Get, Url.ToString(), FSharedBuffer());
+}
+
+FS3HeadObjectResponse FS3Client::HeadObject(const FS3HeadObjectRequest& GetRequest)
+{
+	TAnsiStringBuilder<256> Url;
+	S3Client::AppendUrl(Url, Config.ServiceUrl, GetRequest.BucketName, GetRequest.Key);
+
+	FS3Request Request(*this);
+	return Request.Perform(FS3Request::EMethod::Head, Url.ToString(), FSharedBuffer());
 }
 
 FS3PutObjectResponse FS3Client::PutObject(const FS3PutObjectRequest& PutRequest)
