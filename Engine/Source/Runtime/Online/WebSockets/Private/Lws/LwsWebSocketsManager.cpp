@@ -40,19 +40,6 @@ namespace {
 	};
 }
 
-namespace UE::LwsWebSocketsManager
-{
-	// We declare these explicitly rather than just casting in case the enum changes in future
-	const int32 ThreadPriorities[] =
-	{
-		EThreadPriority::TPri_Lowest,
-		EThreadPriority::TPri_BelowNormal,
-		EThreadPriority::TPri_SlightlyBelowNormal,
-		EThreadPriority::TPri_Normal,
-		EThreadPriority::TPri_AboveNormal
-	};
-}
-
 static void LwsLog(int Level, const char* LogLine);
 
 // FLwsWebSocketsManager
@@ -77,14 +64,13 @@ void FLwsWebSocketsManager::UpdateConfigs()
 {
 	const bool bWasPollingService = bPollService;
 	GConfig->GetBool(TEXT("WebSockets.LibWebSockets"), TEXT("bPollService"), bPollService, GEngineIni);
-	GConfig->GetInt(TEXT("WebSockets.LibWebSockets"), TEXT("ServiceTimeoutMs"), ServiceTimeoutMs, GEngineIni);
 	GConfig->GetDouble(TEXT("WebSockets.LibWebSockets"), TEXT("ThreadTargetFrameTimeInSeconds"), ThreadTargetFrameTimeInSeconds, GEngineIni);
 	GConfig->GetDouble(TEXT("WebSockets.LibWebSockets"), TEXT("ThreadMinimumSleepTimeInSeconds"), ThreadMinimumSleepTimeInSeconds, GEngineIni);
 	
 	GConfig->GetBool(TEXT("LwsWebSocket"), TEXT("bDisableDomainAllowlist"), bDisableDomainAllowlist, GEngineIni);
 	
 	GConfig->GetBool(TEXT("LwsWebSocket"), TEXT("bDisableCertValidation"), bDisableCertValidation, GEngineIni);
-
+	
 #if !UE_BUILD_SHIPPING
 	// Allow -lws-insecure= to override ini flags
 	FParse::Bool(FCommandLine::Get(), TEXT("lws-insecure="), bDisableCertValidation);
@@ -219,16 +205,9 @@ void FLwsWebSocketsManager::InitWebSockets(TArrayView<const FString> Protocols)
 		return;
 	}
 	
-	ExitRequest.Set(false);
 	int32 ThreadStackSize = 128 * 1024;
 	GConfig->GetInt(TEXT("WebSockets.LibWebSockets"), TEXT("ThreadStackSize"), ThreadStackSize, GEngineIni);
-
-	int32 ThreadPriorityIndex = 1; // TPri_BelowNormal
-	GConfig->GetInt(TEXT("WebSockets.LibWebSockets"), TEXT("ThreadPriority"), ThreadPriorityIndex, GEngineIni);
-
-	const EThreadPriority ThreadPriority = static_cast<EThreadPriority>(UE::LwsWebSocketsManager::ThreadPriorities[FMath::Clamp(ThreadPriorityIndex, 0, UE_ARRAY_COUNT(UE::LwsWebSocketsManager::ThreadPriorities) - 1)]);
-
-	Thread = FForkProcessHelper::CreateForkableThread(this, TEXT("LibwebsocketsThread"), 128 * 1024, ThreadPriority, FPlatformAffinity::GetNoAffinityMask());
+	Thread = FForkProcessHelper::CreateForkableThread(this, TEXT("LibwebsocketsThread"), 128 * 1024, TPri_BelowNormal, FPlatformAffinity::GetNoAffinityMask());
 	if (!Thread)
 	{
 		UE_LOG(LogWebSockets, Error, TEXT("FLwsWebSocketsManager failed to initialize thread!"));
@@ -244,17 +223,9 @@ void FLwsWebSocketsManager::InitWebSockets(TArrayView<const FString> Protocols)
 	// If we get forked, we may want to enable / disable service polling
 	if (FForkProcessHelper::IsForkRequested())
 	{
-		TArray<FString> ProtocolsCopy;
-		ProtocolsCopy.Append(Protocols);
-
-		OnChildEndFramePostForkHandle = FCoreDelegates::OnChildEndFramePostFork.AddLambda([this, Protocols = ProtocolsCopy]()
+		OnChildEndFramePostForkHandle = FCoreDelegates::OnChildEndFramePostFork.AddLambda([this]()
 		{
-			// We have to make a local copy of the array because, at least on Windows, the captured variables become invalidated
-			// when the lambda gets unregistered by ShutdownWebSockets()
-			TArray<FString> ProtocolsCopy = Protocols;
-
-			ShutdownWebSockets();
-			InitWebSockets(ProtocolsCopy);
+			UpdateConfigs();
 		});
 	}
 }
@@ -487,7 +458,7 @@ void FLwsWebSocketsManager::Tick()
 	}
 	if (LwsContext)
 	{
-		lws_service(LwsContext, bPollService ? 0 : ServiceTimeoutMs);
+		lws_service(LwsContext, bPollService ? 0 : MAX_int32);
 	}
 	for (FLwsWebSocket* Socket : SocketsDestroyedDuringService)
 	{
