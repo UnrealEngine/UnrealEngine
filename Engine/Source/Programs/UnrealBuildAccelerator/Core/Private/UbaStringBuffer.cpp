@@ -312,7 +312,7 @@ namespace uba
 
 	bool StringBufferBase::StartsWith(const StringView& str, bool ignoreCase) const
 	{
-		return str.count >= count && uba::StartsWith(data, str.data, ignoreCase);
+		return count >= str.count && uba::StartsWith(data, str.data, ignoreCase);
 	}
 
 	bool StringBufferBase::EndsWith(const tchar* value, bool ignoreCase) const
