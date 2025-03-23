@@ -1,3 +1,4 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
 #include "Engine/Experimental/StreamableManagerError.h"
 #include "UObject/UObjectGlobals.h"
 

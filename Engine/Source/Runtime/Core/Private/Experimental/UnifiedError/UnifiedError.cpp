@@ -1,3 +1,5 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
 #include "Experimental/UnifiedError/UnifiedError.h"
 #include "Internationalization/Text.h"
 #include "Internationalization/Internationalization.h"

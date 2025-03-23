@@ -1,6 +1,7 @@
-#include "Experimental/IO/IOStatusError.h"
-#include "IO/IoStatus.h"
+// Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "Experimental/IO/IoStatusError.h"
+#include "IO/IoStatus.h"
 #include "Internationalization/Internationalization.h"
 #include "Internationalization/Text.h"
 
