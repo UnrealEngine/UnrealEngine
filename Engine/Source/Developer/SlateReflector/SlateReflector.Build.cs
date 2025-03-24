@@ -24,7 +24,9 @@ public class SlateReflector : ModuleRules
 				"AssetRegistry",
                 "MessageLog",
 				"ToolWidgets",
-				"DesktopPlatform"
+				"DesktopPlatform",
+				"ImageCore",
+				"ImageWrapper"
             }
 		);
 

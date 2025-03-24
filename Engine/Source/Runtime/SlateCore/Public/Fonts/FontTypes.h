@@ -156,6 +156,14 @@ public:
 	 * Releases rendering resources of this texture
 	 */
 	virtual void ReleaseRenderingResources() = 0;
+
+	/**
+ * Retrieves a copy of the texture atlas data in this texture.
+ * This is a slow operation so this is recommended primarily for debugging and visualization tools.
+ *
+ * @param OutData	An array that a caller provides. This array will be populated with a copy of the data in the atlas. It is up to the caller to verify that the array is populated and not empty.
+ */
+	virtual void GetAtlasDataCopy(TArray<uint8>& OutData) const = 0;
 };
 
 /** 
@@ -167,10 +175,12 @@ public:
 	SLATECORE_API FSlateFontAtlas(uint32 InWidth, uint32 InHeight, ESlateFontAtlasContentType InContentType, ESlateTextureAtlasPaddingStyle InPaddingStyle);
 	SLATECORE_API virtual ~FSlateFontAtlas();
 
-	//~ ISlateFontTexture interface
+	//~ Begin ISlateFontTexture interface 
 	SLATECORE_API virtual ESlateFontAtlasContentType GetContentType() const override final;
 	virtual FSlateShaderResource* GetAtlasTexture() const override { return GetSlateTexture(); }
 	virtual void ReleaseRenderingResources() { ReleaseResources(); }
+	SLATECORE_API virtual void GetAtlasDataCopy(TArray<uint8>& OutData) const override;
+	//~ End ISlateFontTexture interface
 
 	/**
 	 * Flushes all cached data.
@@ -206,6 +216,7 @@ protected:
 class ISlateFontAtlasFactory
 {
 public:
+	virtual ~ISlateFontAtlasFactory() {}
 	virtual FIntPoint GetAtlasSize(ESlateFontAtlasContentType InContentType) const = 0;
 	virtual TSharedRef<FSlateFontAtlas> CreateFontAtlas(ESlateFontAtlasContentType InContentType) const = 0;
 	virtual TSharedPtr<ISlateFontTexture> CreateNonAtlasedTexture(const uint32 InWidth, const uint32 InHeight, ESlateFontAtlasContentType InContentType, const TArray<uint8>& InRawData) const = 0;

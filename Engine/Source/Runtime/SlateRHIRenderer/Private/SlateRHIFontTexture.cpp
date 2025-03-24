@@ -200,6 +200,12 @@ FSlateFontTextureRHI::~FSlateFontTextureRHI()
 {
 }
 
+void FSlateFontTextureRHI::GetAtlasDataCopy(TArray<uint8>& OutData) const
+{
+	OutData.Empty();
+	// @TODOFonts: Implement 
+}
+
 void FSlateFontTextureRHI::ReleaseResources()
 {
 	checkSlow(IsThreadSafeForSlateRendering());

@@ -90,6 +90,7 @@ public:
 	{
 		ReleaseResources();
 	}
+	virtual void GetAtlasDataCopy(TArray<uint8>& OutData) const override;
 
 	void ReleaseResources();
 private:

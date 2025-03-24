@@ -17,6 +17,11 @@ ESlateFontAtlasContentType FSlateFontAtlas::GetContentType() const
 	return ContentType;
 }
 
+void FSlateFontAtlas::GetAtlasDataCopy(TArray<uint8>& OutData) const
+{
+	OutData = AtlasData;
+}
+
 const FAtlasedTextureSlot* FSlateFontAtlas::AddCharacter( const FCharacterRenderData& RenderData )
 {
 	check(RenderData.ContentType == GetContentType());
