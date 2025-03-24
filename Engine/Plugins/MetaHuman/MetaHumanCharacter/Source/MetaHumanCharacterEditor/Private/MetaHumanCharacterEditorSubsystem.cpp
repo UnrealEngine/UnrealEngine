@@ -21,6 +21,7 @@
 #include "MetaHumanIdentityParts.h"
 #include "MetaHumanIdentityPose.h"
 #include "MetaHumanInvisibleDrivingActor.h"
+#include "Subsystem/MetaHumanCharacterBuild.h"
 #include "Interfaces/IPluginManager.h"
 #include "Engine/AssetManager.h"
 #include "Engine/SkeletalMesh.h"
@@ -75,6 +76,14 @@ namespace UE::MetaHuman
 		TEXT("mh.Character.UpdateAllLODsOnFaceEdit"),
 		false,
 		TEXT("Set to true to update all LODs on skeletal mesh during face edit. Otherwise only LOD0 is updated."),
+		ECVF_Default
+	};
+
+	static TAutoConsoleVariable<bool> CvarMHCharacterBuildMergedMeshes
+	{
+		TEXT("mh.Character.BuildMergedMeshes"),
+		false,
+		TEXT("If enabled, build output will produce merged face and body skeletal mesh and use body skeleton for it."),
 		ECVF_Default
 	};
 
@@ -702,6 +711,47 @@ bool UMetaHumanCharacterEditorSubsystem::TryGenerateCharacterAssets(
 
 	OutGeneratedAssets.PhysicsAsset = CreatePhysicsAssetForCharacter(InCharacter, InOuterForGeneratedAssets, CharacterData->BodyState);
 	OutGeneratedAssets.Metadata.Emplace(OutGeneratedAssets.PhysicsAsset, TEXT("Body"), FString::Format(TEXT("{0}_Physics"), { InCharacter->GetName() }));
+
+	// Currently toggled by cvar, consider moving to the pipeline
+	const bool bMergeBodyAndFace = UE::MetaHuman::CvarMHCharacterBuildMergedMeshes.GetValueOnAnyThread();
+
+	if (bMergeBodyAndFace)
+	{
+		OutGeneratedAssets.MergedBodyAndFaceSkelMesh = FMetaHumanCharacterEditorBuild::MergeHeadAndBody(
+			CharacterData->FaceMesh,
+			CharacterData->BodyMesh,
+			InOuterForGeneratedAssets
+		);
+
+		if (OutGeneratedAssets.MergedBodyAndFaceSkelMesh)
+		{
+			OutGeneratedAssets.Metadata.Emplace(OutGeneratedAssets.MergedBodyAndFaceSkelMesh, TEXT("Merged"), FString::Format(TEXT("{0}_SkelMesh"), { InCharacter->GetName() }));
+
+			// Add body user data
+			{
+				// Body data that we want to record as asset user data
+				UMetaHumanCharacterMergedBodyAssetUserData* BodyUserData = OutGeneratedAssets.MergedBodyAndFaceSkelMesh->GetAssetUserData<UMetaHumanCharacterMergedBodyAssetUserData>();
+
+				if (!BodyUserData)
+				{
+					BodyUserData = NewObject<UMetaHumanCharacterMergedBodyAssetUserData>(OutGeneratedAssets.MergedBodyAndFaceSkelMesh);
+					OutGeneratedAssets.MergedBodyAndFaceSkelMesh->AddAssetUserData(BodyUserData);
+				}
+
+				TSharedPtr<IDNAReader> FaceDNA = UE::MetaHuman::GetDNAReader(CharacterData->FaceMesh);
+				TSharedPtr<IDNAReader> BodyDNA = UE::MetaHuman::GetDNAReader(CharacterData->BodyMesh);
+
+				check(FaceDNA.IsValid());
+				check(BodyDNA.IsValid());
+
+				CharacterData->BodyState->GetMeasurementsForFaceAndBody(
+					FaceDNA.ToSharedRef(),
+					BodyDNA.ToSharedRef(),
+					BodyUserData->Measurements
+				);
+			}
+		}
+	}
 
 	// Face and body textures and materials
 	{

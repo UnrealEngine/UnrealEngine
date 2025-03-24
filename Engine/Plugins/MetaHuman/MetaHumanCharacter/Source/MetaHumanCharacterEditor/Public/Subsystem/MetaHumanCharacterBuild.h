@@ -57,4 +57,13 @@ struct FMetaHumanCharacterEditorBuild
 	 * Downsize a texture it is larger than the target resolution
 	 */
 	METAHUMANCHARACTEREDITOR_API static void DownsizeTexture(TNotNull<class UTexture*> InTexture, int32 InTargetResolution, TNotNull<const ITargetPlatform*> InTargetPlatform);
+
+	/**
+	 * Merges body and face skeletal meshes. Resulting mesh will have only joints from the
+	 * body and skin weights from the face will be transfered to the body joints.
+	 */
+	METAHUMANCHARACTEREDITOR_API static USkeletalMesh* MergeHeadAndBody(
+		TNotNull<class USkeletalMesh*> InFaceMesh,
+		TNotNull<class USkeletalMesh*> InBodyMesh,
+		UObject* InOuter);
 };

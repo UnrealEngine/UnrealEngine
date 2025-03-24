@@ -81,7 +81,10 @@ public:
 	/* Get the actual measurement on the mesh for a particular constraint */
 	float GetMeasurement(int32 ConstraintIndex) const;
 
-	/* Get the contour vertix positions on the mesh for a particular constraint */
+	/** Obtains measurements map (string to float) for given face and body DNAs */
+	void GetMeasurementsForFaceAndBody(TSharedRef<IDNAReader> InFaceDNA, TSharedRef<IDNAReader> InBodyDNA, TMap<FString, float>& OutMeasurements) const;
+
+	/* Get the contour vertex positions on the mesh for a particular constraint */
 	TArray<FVector> GetContourVertices(int32 ConstraintIndex) const;
 
 	/* Copy the bind pose transforms */

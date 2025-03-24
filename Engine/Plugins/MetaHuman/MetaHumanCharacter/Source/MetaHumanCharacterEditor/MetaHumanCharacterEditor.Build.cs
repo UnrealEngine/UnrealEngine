@@ -78,7 +78,9 @@ public class MetaHumanCharacterEditor : ModuleRules
 			"MetaHumanSDKRuntime",
 			"PhysicsCore",
 			"LiveLinkInterface",
-			"AnimGraphRuntime"
+			"AnimGraphRuntime",
+			"GeometryScriptingCore",
+			"GeometryScriptingEditor",
 		});
 	}
 }

@@ -294,6 +294,43 @@ float FMetaHumanCharacterBodyIdentity::FState::GetMeasurement(int32 ConstraintIn
 	return Impl->MHCBodyState->GetMeasurements()[ConstraintIndex];
 }
 
+void FMetaHumanCharacterBodyIdentity::FState::GetMeasurementsForFaceAndBody(TSharedRef<IDNAReader> InFaceDNA, TSharedRef<IDNAReader> InBodyDNA, TMap<FString, float>& OutMeasurements) const
+{
+	auto GetVerticesFromDNA = [](TSharedRef<IDNAReader> InDNA, uint16 InMeshIndex)
+	{
+		const uint32 VertexCount = InDNA->GetVertexPositionCount(InMeshIndex);
+		TConstArrayView<float> Xs = InDNA->GetVertexPositionXs(InMeshIndex);
+		TConstArrayView<float> Ys = InDNA->GetVertexPositionYs(InMeshIndex);
+		TConstArrayView<float> Zs = InDNA->GetVertexPositionZs(InMeshIndex);
+
+		// API expects Y up, but DNA stores Z up, so we need to reorder coordinates
+		Eigen::Matrix3Xf Result(3, VertexCount);
+		Result.row(0) = Eigen::Map<const Eigen::RowVectorXf>(Xs.GetData(), Xs.Num());
+		Result.row(1) = Eigen::Map<const Eigen::RowVectorXf>(Zs.GetData(), Zs.Num());
+		Result.row(2) = Eigen::Map<const Eigen::RowVectorXf>(Ys.GetData(), Ys.Num());
+
+		return Result;
+	};
+
+	const uint16 MeshIndex = 0;
+	const Eigen::Matrix3Xf FaceVertices = GetVerticesFromDNA(InFaceDNA, MeshIndex);
+	const Eigen::Matrix3Xf BodyVertices = GetVerticesFromDNA(InBodyDNA, MeshIndex);
+
+	Eigen::VectorXf Measurements;
+	std::vector<std::string> MeasurementNames;
+
+	FScopeLock lock(Impl->StateCS);
+	Impl->MHCBodyAPI->GetMeasurements(FaceVertices, BodyVertices, Measurements, MeasurementNames);
+	check(Measurements.size() == MeasurementNames.size());
+
+	OutMeasurements.Reserve(static_cast<int32>(MeasurementNames.size()));
+
+	for (size_t i = 0; i < MeasurementNames.size(); ++i)
+	{
+		OutMeasurements.Emplace(UTF8_TO_TCHAR(MeasurementNames[i].c_str()), Measurements[i]);
+	}
+}
+
 TArray<FVector> FMetaHumanCharacterBodyIdentity::FState::GetContourVertices(int32 ConstraintIndex) const
 {
 	check(Impl->MHCBodyState);

@@ -6,6 +6,7 @@
 #include "Serialization/EditorBulkData.h"
 #include "Misc/EnumRange.h"
 #include "ImageCore.h"
+#include "Engine/AssetUserData.h"
 #include "MetaHumanCharacterPipeline.h"
 #include "MetaHumanTypes.h"
 #include "MetaHumanCharacter.generated.h"
@@ -938,6 +939,9 @@ struct METAHUMANCHARACTER_API FMetaHumanCharacterGeneratedAssets
 	UPROPERTY()
 	TObjectPtr<class UMaterialInstance> BodySkinMaterial;
 
+	UPROPERTY()
+	TObjectPtr<class USkeletalMesh> MergedBodyAndFaceSkelMesh;
+
 	/**
 	 * Metadata about each generated asset referenced from properties on this struct.
 	 *
@@ -952,6 +956,19 @@ struct METAHUMANCHARACTER_API FMetaHumanCharacterGeneratedAssets
 	 * Utility to remove metadata for a given asset
 	 */
 	void RemoveAssetMetadata(TNotNull<const UObject*> InAsset);
+};
+
+/**
+ * Asset user data attached to the merged body and face skeletal mesh.
+ */
+UCLASS()
+class METAHUMANCHARACTER_API UMetaHumanCharacterMergedBodyAssetUserData : public UAssetUserData
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY(VisibleAnywhere, Category = "Measurements")
+	TMap<FString, float> Measurements;
 };
 
 /**
