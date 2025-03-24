@@ -3312,7 +3312,7 @@ namespace impl
 		// Next Task: Release Mutable. We need this regardless if we cancel or not
 		//-------------------------------------------------------------		
 		const  TSharedPtr<mu::FSystem> MutableSystem = CustomizableObjectSystemPrivateData->MutableSystem;
-		UE::Tasks::FTask Mutable_ReleaseInstanceTask = CustomizableObjectSystemPrivateData->MutableTaskGraph.AddMutableThreadTask(
+		CustomizableObjectSystemPrivateData->LastUpdateMutableTask = CustomizableObjectSystemPrivateData->MutableTaskGraph.AddMutableThreadTask(
 			TEXT("Task_Mutable_ReleaseInstance"),
 			[InstanceID = OperationData->InstanceID, MutableSystem, bLiveUpdateMode = OperationData->bLiveUpdateMode]()
 			{
@@ -3355,20 +3355,13 @@ namespace impl
 
 			// Next Task: Callbacks
 			//-------------------------------------------------------------
-			TArray<UE::Tasks::FTask> Dependencies;
-			if (CVarFixLowPriorityTasksOverlap.GetValueOnGameThread())
-			{
-				Dependencies.Add(Mutable_ReleaseInstanceTask);
-			}
-			
 			CustomizableObjectSystemPrivateData->MutableTaskGraph.AddGameThreadTask(
 				TEXT("Task_Game_Callbacks"),
 				[OperationData]()
 				{
 					Task_Game_Callbacks(OperationData);
 				},
-				false,
-				Dependencies);
+				false);
 		}
 		else
 		{
@@ -4787,7 +4780,8 @@ void UCustomizableObjectSystemPrivate::StartUpdateSkeletalMesh(const TSharedRef<
 		{
 			impl::Task_Game_StartUpdate(Context);
 		},
-		true);
+		true,
+		{ LastUpdateMutableTask });
 }
 
 

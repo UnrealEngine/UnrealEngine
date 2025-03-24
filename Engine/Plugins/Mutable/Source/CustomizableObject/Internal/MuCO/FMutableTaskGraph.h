@@ -92,6 +92,9 @@ private:
 	/** Check if the Mutable Thread is locked. */
 	bool IsMutableThreadLocked() const;
 
+	/** Check if the Mutable Thread is locked without using the lock. Does not update the region. */
+	bool IsMutableThreadLockedNoLock() const;
+
 	/** Unlock the Mutable Thread. Releases all blocked tasks. */
 	void UnlockMutableThread();
 	

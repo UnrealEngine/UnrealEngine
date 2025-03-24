@@ -915,6 +915,9 @@ public:
 	
 	/** Mutable TaskGraph system (Mutable Thread). */
 	FMutableTaskGraph MutableTaskGraph;
+
+	/** Last Mutable task from the previous update. The next update can not start until this task has has completed. */
+	UE::Tasks::FTask LastUpdateMutableTask = UE::Tasks::MakeCompletedTask<void>();
 	
 #if WITH_EDITORONLY_DATA
 	/** Mutable default image provider. Used by the COIEditor and Instance/Descriptor APIs. */
