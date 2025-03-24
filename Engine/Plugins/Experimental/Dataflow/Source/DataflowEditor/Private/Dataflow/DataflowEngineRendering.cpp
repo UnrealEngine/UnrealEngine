@@ -183,7 +183,8 @@ namespace UE::Dataflow
 
 		void RenderDynamicMeshUV(GeometryCollection::Facades::FRenderingFacade& RenderCollection,
 			const FString& GeometryGroupName,
-			const UE::Geometry::FDynamicMesh3& DynamicMesh)
+			const UE::Geometry::FDynamicMesh3& DynamicMesh,
+			int32 UVChannel)
 		{
 			using namespace UE::Geometry;
 
@@ -191,9 +192,9 @@ namespace UE::Dataflow
 			const int32 NumTriangles = DynamicMesh.TriangleCount();
 			const int32 NumUVLayers = DynamicMesh.Attributes()->NumUVLayers();
 
-			if (NumVertices > 0 && NumTriangles > 0 && NumUVLayers > 0)
+			if (NumVertices > 0 && NumTriangles > 0 && NumUVLayers > UVChannel)
 			{
-				const FDynamicMeshUVOverlay* const UVOverlay = DynamicMesh.Attributes()->PrimaryUV();
+				const FDynamicMeshUVOverlay* const UVOverlay = DynamicMesh.Attributes()->GetUVLayer(UVChannel);
 
 				TArray<FIntVector> Tris; 
 				Tris.Reserve(DynamicMesh.TriangleCount());
@@ -729,6 +730,11 @@ namespace UE::Dataflow
 		{
 			if (State.GetRenderOutputs().Num())
 			{
+				const TArray<FName>& RenderOutputs = State.GetRenderOutputs();
+				if (RenderOutputs.Num() == 0)
+				{
+					return; // no outputs
+				}
 				FName PrimaryOutput = State.GetRenderOutputs()[0];
 
 				TObjectPtr<UDataflowMesh> Default;
@@ -742,7 +748,17 @@ namespace UE::Dataflow
 						}
 						else if (State.GetViewMode().GetName() == Dataflow::FDataflowConstructionUVViewMode::Name)
 						{
-							Private::RenderDynamicMeshUV(RenderCollection, State.GetGuid().ToString(), *DynamicMesh);
+							if (DynamicMesh->HasAttributes())
+							{
+								const FName UVChannelOutput = (RenderOutputs.Num() > 1) ? RenderOutputs[1] : NAME_None; // "UVChannel"
+								const int32 DefaultUVChannel = 0;
+								const int32 UVChannel = (UVChannelOutput.IsNone()) ? DefaultUVChannel : State.GetValue<int32>(UVChannelOutput, DefaultUVChannel);
+
+								if (DynamicMesh->Attributes()->NumUVLayers() > UVChannel)
+								{
+									Private::RenderDynamicMeshUV(RenderCollection, State.GetGuid().ToString(), *DynamicMesh, UVChannel);
+								}
+							}
 						}
 					}
 				}
