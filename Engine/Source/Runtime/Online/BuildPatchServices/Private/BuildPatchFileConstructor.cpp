@@ -41,7 +41,7 @@ static FAutoConsoleVariableRef CVarSleepTimeWhenFileSystemThrottledSeconds(
 	ECVF_Default);
 
 // This can be overridden by the installation parameters.
-static bool bCVarStallWhenFileSystemThrottled = true;
+static bool bCVarStallWhenFileSystemThrottled = false;
 static FAutoConsoleVariableRef CVarStallWhenFileSystemThrottled(
 	TEXT("BuildPatchFileConstructor.bStallWhenFileSystemThrottled"),
 	bCVarStallWhenFileSystemThrottled,
