@@ -285,8 +285,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	static UMetaSoundAssetSubsystem& GetChecked();
 
 #if WITH_EDITOR
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED(5.5, "Moved to internal implementation, use IMetaSoundAssetManager::GetChecked() and analogous call")
 	virtual TSet<FAssetInfo> GetReferencedAssetClasses(const FMetasoundAssetBase& InAssetBase) const;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif
 
 	UE_DEPRECATED(5.5, "Moved to internal implementation, use IMetaSoundAssetManager::GetChecked() and analogous call")
