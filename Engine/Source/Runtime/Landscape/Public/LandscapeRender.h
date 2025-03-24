@@ -118,6 +118,9 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FLandscapeUniformShaderParameters, LANDSCAP
 	SHADER_PARAMETER(int32, ComponentBaseY)
 	SHADER_PARAMETER(int32, SubsectionSizeVerts)
 	SHADER_PARAMETER(int32, NumSubsections)
+	SHADER_PARAMETER(int32, RayTracingSectionSizeVerts)
+	SHADER_PARAMETER(int32, NumRayTracingSections)
+	SHADER_PARAMETER(int32, RayTracingLODBias)
 	SHADER_PARAMETER(int32, LastLOD)
 	SHADER_PARAMETER(uint32, VirtualTexturePerPixelHeight)
 	SHADER_PARAMETER(float, InvLODBlendRange)
@@ -140,6 +143,7 @@ END_GLOBAL_SHADER_PARAMETER_STRUCT()
 
 BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FLandscapeVertexFactoryMVFParameters, LANDSCAPE_API)
 	SHADER_PARAMETER(FIntPoint, SubXY)
+	SHADER_PARAMETER(FIntPoint, RayTracingSectionXY)
 END_GLOBAL_SHADER_PARAMETER_STRUCT()
 
 typedef TUniformBufferRef<FLandscapeVertexFactoryMVFParameters> FLandscapeVertexFactoryMVFUniformBufferRef;
@@ -373,6 +377,7 @@ public:
 	int32 NumIndexBuffers;
 	int32 SubsectionSizeVerts;
 	int32 NumSubsections;
+	int32 NumRayTracingSections;
 
 	FLandscapeVertexFactory* VertexFactory;
 	FLandscapeVertexFactory* FixedGridVertexFactory;
@@ -397,8 +402,11 @@ public:
 #if RHI_RAYTRACING
 	TArray<FIndexBuffer*> ZeroOffsetIndexBuffers;
 #endif
-
+	
+	UE_DEPRECATED(5.6, "This constructor has been deprecated. Please use constructor which also provides the number of raytracing sections.")
 	LANDSCAPE_API FLandscapeSharedBuffers(FRHICommandListBase& RHICmdList, int32 SharedBuffersKey, int32 SubsectionSizeQuads, int32 NumSubsections, ERHIFeatureLevel::Type FeatureLevel, const FName& OwnerName = NAME_None);
+
+	LANDSCAPE_API FLandscapeSharedBuffers(FRHICommandListBase& RHICmdList, int32 SharedBuffersKey, int32 SubsectionSizeQuads, int32 NumSubsections, int32 NumRayTracingSections, ERHIFeatureLevel::Type FeatureLevel, const FName& OwnerName = NAME_None);
 
 	template <typename INDEX_TYPE>
 	void CreateIndexBuffers(FRHICommandListBase& RHICmdList, const FName& OwnerName);
@@ -786,6 +794,9 @@ protected:
 	 * Note: in the case of multiple subsections, this is not very useful, as there will be an internal duplicate row of heights in addition to the row at the end.
 	 */
 	int32 ComponentSizeVerts;
+	/** Number of ray tracing sections in a landscape section for better culling and optimized BLAS builds */
+	int32 NumRayTracingSections;
+
 	float StaticLightingResolution;
 	/** Address of the component within the parent Landscape in unique height texels. */
 	FIntPoint SectionBase;

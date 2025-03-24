@@ -47,7 +47,12 @@ float GetSectionLod(uint ComponentIndex)
 	// Fixed grid has fixed Lod
 	return LandscapeFixedGrid.LodValues.x;
 #else
-	return min(GetViewLODData(ComponentIndex) + View.FarShadowStaticMeshLODBias, LandscapeParameters.LastLOD);
+#if RAYTRACING_DYNAMIC_GEOMETRY_CONVERTER
+	int LODBias = LandscapeParameters.RayTracingLODBias;
+#else
+	int LODBias = View.FarShadowStaticMeshLODBias;
+#endif
+	return min(GetViewLODData(ComponentIndex) + LODBias, LandscapeParameters.LastLOD);
 #endif
 }
 
@@ -68,6 +73,12 @@ float4 GetLodValues(uint ComponentIndex)
 	float LodSubSectionSizeQuads = (float)((LandscapeParameters.SubsectionSizeVerts >> Lod) - 1);
 	return float4(Lod, 0, LodSubSectionSizeQuads, rcp(LodSubSectionSizeQuads));
 #endif
+}
+
+uint GetRayTracingSectionVertCountForLOD(uint ComponentIndex)
+{
+	uint Lod = (uint)floor(GetSectionLod(ComponentIndex));
+	return ((LandscapeParameters.RayTracingSectionSizeVerts >> Lod) + 1);
 }
 
 /**
@@ -99,17 +110,11 @@ float GetNeighborSectionLodFromOffset(int2 NeighborOffset, float CenterLOD)
 
 	// lookup neighbor LOD
 	uint NeighborComponentIndex = (NeighborPos.y - LandscapeContinuousLODParameters.Min.y) * LandscapeContinuousLODParameters.Size.x + (NeighborPos.x - LandscapeContinuousLODParameters.Min.x);
-	float NeighborLOD = GetViewLODData(NeighborComponentIndex);
+	float NeighborLOD = GetSectionLod(NeighborComponentIndex);
 
 	// the Edge LOD is the max of Our LOD and the Neighbor LOD (both sides will agree on EdgeLOD this way)
 	float EdgeLOD = max(CenterLOD, NeighborLOD);
-
-	// apply override and shadow bias
-	EdgeLOD = EdgeLOD + View.FarShadowStaticMeshLODBias;
-
-	// clamp to last lod
-	EdgeLOD = min(EdgeLOD, LandscapeParameters.LastLOD);
-
+	
 	return EdgeLOD;
 #endif // !FIXED_GRID
 }
@@ -210,15 +215,17 @@ FVertexFactoryInput LoadVertexFactoryInputForHGS(uint TriangleIndex, int VertexI
 FVertexFactoryInput LoadVertexFactoryInputForDynamicUpdate(uint TriangleIndex, int VertexIndex, uint PrimitiveId, uint DrawInstanceId)
 {
 	FVertexFactoryInput Input = (FVertexFactoryInput)0;
+	
+	uint RTSectionSizeVertsCurrentLOD = GetRayTracingSectionVertCountForLOD(GetComponentLinearIndex());
+	uint RTSectionSizeQuadsCurrentLOD = RTSectionSizeVertsCurrentLOD - 1;
+	uint NumRayTracingSections = LandscapeParameters.NumRayTracingSections;
 
-	float4 LodValues = GetLodValues(GetComponentLinearIndex());
-	uint SubsectionSizeQuadsCurrentLOD = LodValues.z;
-	uint SubsectionSizeVertsCurrentLOD = LodValues.z + 1;
+	float RTSectionSizeScaler = (RTSectionSizeQuadsCurrentLOD - 1.0f / NumRayTracingSections) / RTSectionSizeQuadsCurrentLOD ;
 
 	uint VertexId = TriangleIndex * 3 + VertexIndex;
 
-	Input.Position.x = VertexId % SubsectionSizeVertsCurrentLOD;
-	Input.Position.y = VertexId / SubsectionSizeVertsCurrentLOD;
+	Input.Position.x = (VertexId % RTSectionSizeVertsCurrentLOD + LandscapeMVF.RayTracingSectionXY.x * RTSectionSizeQuadsCurrentLOD) * RTSectionSizeScaler;
+	Input.Position.y = (VertexId / RTSectionSizeVertsCurrentLOD + LandscapeMVF.RayTracingSectionXY.y * RTSectionSizeQuadsCurrentLOD) * RTSectionSizeScaler;	
 	Input.Position.z = LandscapeMVF.SubXY.x;
 	Input.Position.w = LandscapeMVF.SubXY.y;
 

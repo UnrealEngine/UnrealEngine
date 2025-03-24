@@ -1272,9 +1272,10 @@ void FScene::AddGeometryInstanceFromComponent(ULandscapeComponent* InComponent)
 		InstanceRenderState.SharedBuffers = FLandscapeComponentSceneProxy::SharedBuffersMap.FindRef(InstanceRenderState.SharedBuffersKey);
 		if (InstanceRenderState.SharedBuffers == nullptr)
 		{
+			int NumRTSections = 1;
 			InstanceRenderState.SharedBuffers = new FLandscapeSharedBuffers(
 				RHICmdList,
-				InstanceRenderState.SharedBuffersKey, Initializer.SubsectionSizeQuads, Initializer.NumSubsections,
+				InstanceRenderState.SharedBuffersKey, Initializer.SubsectionSizeQuads, Initializer.NumSubsections, NumRTSections,
 				LocalFeatureLevel);
 
 			FLandscapeComponentSceneProxy::SharedBuffersMap.Add(InstanceRenderState.SharedBuffersKey, InstanceRenderState.SharedBuffers);
