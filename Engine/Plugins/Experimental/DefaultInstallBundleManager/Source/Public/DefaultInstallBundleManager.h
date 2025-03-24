@@ -558,7 +558,7 @@ protected:
 
 	void MountPaks(FContentRequestRef Request);
 
-	static bool MountPaksInList(TArrayView<TPair<FString, FPakMountOptions>> Paths, ELogVerbosity::Type LogVerbosityOverride);
+	static bool MountPaksInList(TArrayView<TPair<FString, FPakMountOptions>> Paths, TValueOrError<void, FString>& OutResult, ELogVerbosity::Type LogVerbosityOverride);
 
 	void UnmountPaks(FContentReleaseRequestRef Request);
 
