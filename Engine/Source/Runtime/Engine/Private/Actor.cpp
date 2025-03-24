@@ -1362,7 +1362,9 @@ void AActor::ProcessEvent(UFunction* Function, void* Parameters)
 
 	#if WITH_EDITOR
 	static const FName CallInEditorMeta(TEXT("CallInEditor"));
-	const bool bAllowScriptExecution = GAllowActorScriptExecutionInEditor || Function->GetBoolMetaData(CallInEditorMeta);
+	const bool bAllowScriptExecution = GAllowActorScriptExecutionInEditor || 
+		Function->GetBoolMetaData(CallInEditorMeta) ||
+		Function->HasAnyFunctionFlags(FUNC_UbergraphFunction); // uber graph frame is only used internally, e.g. by timer handlers
 	#else
 	const bool bAllowScriptExecution = GAllowActorScriptExecutionInEditor;
 	#endif
