@@ -19,7 +19,7 @@ void UAssetThumbnailWidgetFactory::RegisterWidgetConstructors(UE::Editor::DataSt
 {
 	using namespace UE::Editor::DataStorage::Queries;
 	DataStorageUi.RegisterWidgetFactory<FAssetThumbnailWidgetConstructor>(
-		"General.Cell",
+		DataStorageUi.FindPurpose(DataStorageUi.GetGeneralWidgetPurposeID()),
 		TColumn<FAssetTag>() || TColumn<FFolderTag>());
 }
 

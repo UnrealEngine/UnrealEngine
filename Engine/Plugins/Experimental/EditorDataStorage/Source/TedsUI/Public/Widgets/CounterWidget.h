@@ -24,7 +24,7 @@ class TEDSUI_API UCounterWidgetFactory : public UEditorDataStorageFactory
 	GENERATED_BODY()
 
 public:
-	static FName WigetPurpose;
+	static UE::Editor::DataStorage::IUiProvider::FPurposeID LevelEditorWidgetPurpose;
 
 	UCounterWidgetFactory();
 	~UCounterWidgetFactory() override = default;

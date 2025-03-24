@@ -4,6 +4,7 @@
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Widgets/SCompoundWidget.h"
 
+
 class ISceneOutliner;
 class SSceneOutliner;
 class SHorizontalBox;
@@ -14,6 +15,7 @@ namespace UE::Editor::DataStorage
 	class STedsTableViewer;
 	class FTedsTableViewerColumn;
 	class SRowDetails;
+	class IUiProvider;
 
 	namespace QueryStack
 	{
@@ -58,6 +60,8 @@ namespace UE::Editor::DataStorage
 
 			// Widget that displays details of a row
 			TSharedPtr<SRowDetails> RowDetailsWidget;
+			
+			IUiProvider* UiProvider = nullptr;
 		};
 
 	} // namespace Debug::QueryEditor

@@ -12,6 +12,7 @@
 #include "Modules/ModuleManager.h"
 #include "QueryEditor/TedsQueryEditorModel.h"
 #include "TedsRowViewNode.h"
+#include "Elements/Columns/TypedElementHiearchyColumns.h"
 #include "Widgets/STedsTableViewer.h"
 #include "Widgets/SRowDetails.h"
 #include "Widgets/Text/STextBlock.h"
@@ -29,6 +30,9 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 	{
 		Model = &InModel;
 		ModelChangedDelegateHandle = Model->GetModelChangedDelegate().AddRaw(this, &SResultsView::OnModelChanged);
+		UiProvider = GetMutableDataStorageFeature<IUiProvider>(UiFeatureName);
+		checkf(UiProvider, TEXT("Cannot create SResultsView without TEDS UI"));
+
 		// RowQueryHandle = InvalidQueryHandle;
 
 		// Create a custom column for the table viewer to display row handles
@@ -106,6 +110,7 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 
 		ICoreProvider& TedsInterface = Model->GetTedsInterface();
 
+		
 		if(bModelDirty)
 		{
 			{
@@ -122,8 +127,17 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 			{
 				FQueryDescription TableViewerQueryDescription = Model->GenerateQueryDescription();
 
+				RowHandle GeneralPurposeRowHandle = UiProvider->FindPurpose(UiProvider->GetGeneralWidgetPurposeID());
+				RowHandle DefaultPurposeRowHandle = UiProvider->FindPurpose(UiProvider->GetDefaultWidgetPurposeID());
+
+				// Temporarily add the default purpose as a parent of the general purpose so the debugger can support both
+				TedsInterface.AddColumn(GeneralPurposeRowHandle, FTableRowParentColumn{.Parent = DefaultPurposeRowHandle});
+
 				// Update the columns in the table viewer using the selection types from the query description
 				TableViewer->SetColumns(TArray<TWeakObjectPtr<const UScriptStruct>>(TableViewerQueryDescription.SelectionTypes));
+
+				// Remove the parenting chain after we have used it to generate widgets
+				TedsInterface.RemoveColumns<FTableRowParentColumn>(GeneralPurposeRowHandle);
 
 				// Since setting the columns clears all columns, we are going to re-add the custom column back
 				if(RowHandleColumn)
@@ -189,10 +203,10 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 			return false;
 		};
 	
-		IUiProvider* StorageUi = GetMutableDataStorageFeature<IUiProvider>(UiFeatureName);
-		checkf(StorageUi, TEXT("SResultsView created before data storage interfaces were initialized."))
 
-		StorageUi->CreateWidgetConstructors(TEXT("General.Cell.RowHandle"), FMetaDataView(), AssignWidgetToColumn);
+		UiProvider->CreateWidgetConstructors(
+			UiProvider->FindPurpose(IUiProvider::FPurposeInfo("General", "Cell", "RowHandle").GeneratePurposeID()),
+			FMetaDataView(), AssignWidgetToColumn);
 	}
 } // namespace UE::Editor::DataStorage::Debug::QueryEditor
 

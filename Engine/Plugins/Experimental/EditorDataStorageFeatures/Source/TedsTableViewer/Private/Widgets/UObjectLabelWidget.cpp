@@ -19,7 +19,7 @@ void UUObjectLabelWidgetFactory::RegisterWidgetConstructors(UE::Editor::DataStor
 {
 	using namespace UE::Editor::DataStorage::Queries;
 	DataStorageUi.RegisterWidgetFactory<FUObjectLabelWidgetConstructor>(
-		TEXT("General.RowLabel"),
+		DataStorageUi.FindPurpose(IUiProvider::FPurposeInfo("General", "RowLabel", NAME_None).GeneratePurposeID()),
 		TColumn<FTypedElementLabelColumn>() && TColumn<FTypedElementUObjectColumn>());
 }
 

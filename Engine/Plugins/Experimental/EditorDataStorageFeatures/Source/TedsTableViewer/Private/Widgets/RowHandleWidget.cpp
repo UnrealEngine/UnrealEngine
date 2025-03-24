@@ -11,22 +11,32 @@
 
 void URowHandleWidgetFactory::RegisterWidgetConstructors(UE::Editor::DataStorage::ICoreProvider& DataStorage, UE::Editor::DataStorage::IUiProvider& DataStorageUi) const
 {
-	DataStorageUi.RegisterWidgetFactory(FName(TEXT("General.Cell.RowHandle")), FRowHandleWidgetConstructor::StaticStruct());
+	DataStorageUi.RegisterWidgetFactory(DataStorageUi.FindPurpose(
+		UE::Editor::DataStorage::IUiProvider::FPurposeInfo("General", "Cell", "RowHandle").GeneratePurposeID()),
+		FRowHandleWidgetConstructor::StaticStruct());
 }
 
 void URowHandleWidgetFactory::RegisterWidgetPurposes(UE::Editor::DataStorage::IUiProvider& DataStorageUi) const
 {
-	using namespace UE::Editor::DataStorage;
-	DataStorageUi.RegisterWidgetPurpose(FName(TEXT("General.Cell.RowHandle")), IUiProvider::EPurposeType::UniqueByName,
-	LOCTEXT("GeneralRowHandlePurpose", "Specific purpose to request a widget to display row handles."));
+	DataStorageUi.RegisterWidgetPurpose(
+		UE::Editor::DataStorage::IUiProvider::FPurposeInfo("General", "Cell", "RowHandle",
+			UE::Editor::DataStorage::IUiProvider::EPurposeType::UniqueByName,
+			LOCTEXT("GeneralRowHandlePurpose", "Specific purpose to request a widget to display row handles.")));
 
-	DataStorageUi.RegisterWidgetPurpose(FName(TEXT("RowDetails.Cell")), IUiProvider::EPurposeType::UniqueByNameAndColumn,
-	LOCTEXT("DetailsRowHandlePurpose", "Specific purpose to request a widget to display the details on a row (e.g SRowDetails)."));
-
-	DataStorageUi.RegisterWidgetPurpose(FName(TEXT("RowDetails.Cell.Large")), IUiProvider::EPurposeType::UniqueByNameAndColumn,
-	LOCTEXT("LargeDetailsRowHandlePurpose", "Specific purpose to request a widget that is larger than a single cell to display the details on a row (e.g SRowDetails)"));
-
-
+	DataStorageUi.RegisterWidgetPurpose(
+		UE::Editor::DataStorage::IUiProvider::FPurposeInfo("RowDetails", "Cell", NAME_None,
+			UE::Editor::DataStorage::IUiProvider::EPurposeType::UniqueByName,
+			LOCTEXT("DetailsRowHandlePurpose", "Specific purpose to request a widget to display the details on a row (e.g SRowDetails)."),
+			DataStorageUi.GetDefaultWidgetPurposeID()));
+	
+	UE::Editor::DataStorage::IUiProvider::FPurposeID GeneralLargePurposeID =
+		UE::Editor::DataStorage::IUiProvider::FPurposeInfo("General", "Cell", "Large").GeneratePurposeID();
+	
+	DataStorageUi.RegisterWidgetPurpose(
+		UE::Editor::DataStorage::IUiProvider::FPurposeInfo("RowDetails", "Cell", "Large",
+			UE::Editor::DataStorage::IUiProvider::EPurposeType::UniqueByNameAndColumn,
+			LOCTEXT("GeneralRowHandlePurpose", "Specific purpose to request a widget to display row handles."),
+			GeneralLargePurposeID));
 }
 
 FRowHandleWidgetConstructor::FRowHandleWidgetConstructor()
@@ -42,9 +52,7 @@ TSharedPtr<SWidget> FRowHandleWidgetConstructor::CreateWidget(const UE::Editor::
 		.VAlign(VAlign_Center)
 		.Padding(8, 0, 0, 0);}
 
-bool FRowHandleWidgetConstructor::FinalizeWidget(UE::Editor::DataStorage::ICoreProvider* DataStorage,
-	UE::Editor::DataStorage::IUiProvider* DataStorageUi, 
-	UE::Editor::DataStorage::RowHandle Row, const TSharedPtr<SWidget>& Widget)
+bool FRowHandleWidgetConstructor::FinalizeWidget(UE::Editor::DataStorage::ICoreProvider* DataStorage, UE::Editor::DataStorage::IUiProvider* DataStorageUi, UE::Editor::DataStorage::RowHandle Row, const TSharedPtr<SWidget>& Widget)
 {
 
 	checkf(Widget->GetType() == SBox::StaticWidgetClass().GetWidgetType(),

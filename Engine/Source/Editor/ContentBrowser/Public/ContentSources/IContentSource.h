@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Elements/Common/TypedElementQueryDescription.h"
+#include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
 #include "Framework/Views/ITypedTableView.h"
 #include "Internationalization/Text.h"
 #include "Textures/SlateIcon.h"
@@ -22,7 +23,7 @@ namespace UE::Editor::ContentBrowser
 		TArray<TWeakObjectPtr<const UScriptStruct>> Columns;
 
 		// The widget purposes used by the table viewer to display the widgets in the cells
-		TArray<FName> WidgetPurposes;
+		DataStorage::IUiProvider::FPurposeID CellWidgetPurpose;
 
 		// The table view type to use, currently only supports list and tile
 		ETableViewMode::Type TableViewMode = ETableViewMode::Type::List;

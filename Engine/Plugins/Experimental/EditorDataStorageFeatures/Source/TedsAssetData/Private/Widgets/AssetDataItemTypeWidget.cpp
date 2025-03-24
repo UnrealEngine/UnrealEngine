@@ -16,7 +16,8 @@ void UAssetDataItemTypeWidgetFactory::RegisterWidgetConstructors(UE::Editor::Dat
 	UE::Editor::DataStorage::IUiProvider& DataStorageUi) const
 {
 	using namespace UE::Editor::DataStorage::Queries;
-	DataStorageUi.RegisterWidgetFactory<FAssetDataItemTypeWidgetConstructor>(TEXT("General.Cell"), TColumn<FAssetClassColumn>() || TColumn<FFolderTag>());
+	DataStorageUi.RegisterWidgetFactory<FAssetDataItemTypeWidgetConstructor>(DataStorageUi.FindPurpose(DataStorageUi.GetGeneralWidgetPurposeID()),
+		TColumn<FAssetClassColumn>() || TColumn<FFolderTag>());
 }
 
 FAssetDataItemTypeWidgetConstructor::FAssetDataItemTypeWidgetConstructor()

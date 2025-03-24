@@ -2,6 +2,7 @@
 #pragma once
 
 #include "Elements/Common/TypedElementHandles.h"
+#include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
 #include "Templates/SharedPointer.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Views/SListView.h"
@@ -46,7 +47,7 @@ namespace UE::Editor::DataStorage
 			SLATE_ARGUMENT(bool, ShowAllDetails)
 
 			// Override for the default widget purposes used to create widgets for the columns
-			SLATE_ARGUMENT(TArray<FName>, WidgetPurposesOverride)
+			SLATE_ARGUMENT(IUiProvider::FPurposeID, WidgetPurposeOverride)
 
 		
 		SLATE_END_ARGS()
@@ -72,7 +73,7 @@ namespace UE::Editor::DataStorage
 
 		bool bShowAllDetails = true;
 
-		TArray<FName> WidgetPurposes;
+		IUiProvider::FPurposeID WidgetPurpose;
 
 	};
 

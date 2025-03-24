@@ -13,7 +13,7 @@ void UDiskSizeWidgetFactory::RegisterWidgetConstructors(UE::Editor::DataStorage:
 	UE::Editor::DataStorage::IUiProvider& DataStorageUi) const
 {
 	using namespace UE::Editor::DataStorage::Queries;
-	DataStorageUi.RegisterWidgetFactory<FDiskSizeWidgetConstructor>(TEXT("General.Cell"), TColumn<FDiskSizeColumn>());
+	DataStorageUi.RegisterWidgetFactory<FDiskSizeWidgetConstructor>(DataStorageUi.FindPurpose(DataStorageUi.GetGeneralWidgetPurposeID()), TColumn<FDiskSizeColumn>());
 }
 
 FDiskSizeWidgetConstructor::FDiskSizeWidgetConstructor()

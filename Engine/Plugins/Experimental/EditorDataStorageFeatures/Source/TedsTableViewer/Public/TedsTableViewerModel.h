@@ -8,6 +8,7 @@
 #include "Templates/SharedPointer.h"
 #include "TypedElementUITypes.h"
 #include "TedsQueryStackInterfaces.h"
+#include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
 #include "UObject/NameTypes.h"
 
 namespace UE::Editor::DataStorage
@@ -30,7 +31,7 @@ namespace UE::Editor::DataStorage
 		DECLARE_MULTICAST_DELEGATE(FOnModelChanged);
 
 		TEDSTABLEVIEWER_API FTedsTableViewerModel(const TSharedPtr<QueryStack::IRowNode>& RowQueryStack, const TArray<TWeakObjectPtr<const UScriptStruct>>& RequestedColumns,
-			const TArray<FName>& CellWidgetPurposes, const FIsItemVisible& InIsItemVisibleDelegate);
+			const IUiProvider::FPurposeID& CellWidgetPurpose, const IUiProvider::FPurposeID& HeaderWidgetPurpose, const FIsItemVisible& InIsItemVisibleDelegate);
 
 		~FTedsTableViewerModel();
 
@@ -94,7 +95,8 @@ namespace UE::Editor::DataStorage
 		TArray<TWeakObjectPtr<const UScriptStruct>> RequestedTedsColumns;
 
 		// The widget purposes used to create widgets in this table viewer
-		TArray<FName> CellWidgetPurposes;
+		IUiProvider::FPurposeID CellWidgetPurpose;
+		IUiProvider::FPurposeID HeaderWidgetPurpose;
 
 		// Cached revision ID for the query stack used to check when the table viewer needs a refresh
 		uint32 CachedRowQueryStackRevision = 0;

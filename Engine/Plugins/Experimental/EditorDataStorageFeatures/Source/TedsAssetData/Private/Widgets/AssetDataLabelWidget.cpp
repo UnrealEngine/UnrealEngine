@@ -23,7 +23,7 @@ void UAssetDataLabelWidgetFactory::RegisterWidgetConstructors(UE::Editor::DataSt
 {
 	using namespace UE::Editor::DataStorage::Queries;
 	DataStorageUi.RegisterWidgetFactory<FAssetDataLabelWidgetConstructor>(
-		TEXT("General.RowLabel"),
+		DataStorageUi.FindPurpose(IUiProvider::FPurposeInfo("General", "RowLabel", NAME_None).GeneratePurposeID()),
 		TColumn<FNameColumn>() && (TColumn<FAssetTag>() || TColumn<FAssetPathColumn_Experimental>()));
 }
 
@@ -53,7 +53,7 @@ TSharedPtr<SWidget> FAssetDataLabelWidgetConstructor::CreateWidget(UE::Editor::D
 		TAttribute<const FSlateBrush*> FolderImage;
 
 		// Create the LabelWidget through its General Widget
-		static FName LabelPurposeName = TEXT("General.Cell");
+		UE::Editor::DataStorage::RowHandle LabelPurposeName = DataStorageUi->FindPurpose(DataStorageUi->GetGeneralWidgetPurposeID());
 
 		TSharedPtr<FTypedElementWidgetConstructor> OutLabelWidgetConstructorPtr;
 

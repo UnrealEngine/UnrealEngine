@@ -15,7 +15,7 @@ void UAssetDataVirtualPathWidgetFactory::RegisterWidgetConstructors(UE::Editor::
 {
 	using namespace UE::Editor::DataStorage::Queries;
 	DataStorageUi.RegisterWidgetFactory<FAssetDataVirtualPathWidgetConstructor>(
-		TEXT("General.Cell"),
+		DataStorageUi.FindPurpose(DataStorageUi.GetGeneralWidgetPurposeID()),
 		TColumn<FVirtualPathColumn_Experimental>() || TColumn<FAssetPathColumn_Experimental>());
 }
 

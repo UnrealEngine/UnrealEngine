@@ -39,8 +39,7 @@ namespace UE::Editor::DataStorage
 		DECLARE_DELEGATE_OneParam(FOnSelectionChanged, RowHandle)
 
 		SLATE_BEGIN_ARGS(STedsTableViewer)
-			: _CellWidgetPurposes({TEXT("General.Cell")})
-			, _ListSelectionMode(ESelectionMode::Type::Single)
+			: _ListSelectionMode(ESelectionMode::Type::Single)
 		{
 			
 		}
@@ -53,8 +52,11 @@ namespace UE::Editor::DataStorage
 		// Table Viewer TODO: How do we specify column metadata (ReadOnly or ReadWrite)?
 		SLATE_ARGUMENT(TArray<TWeakObjectPtr<const UScriptStruct>>, Columns)
 
-		// The widget purposes to use to create the widgets
-		SLATE_ARGUMENT(TArray<FName>, CellWidgetPurposes)
+		// The widget purpose to use to create the cell widgets
+		SLATE_ARGUMENT(IUiProvider::FPurposeID, CellWidgetPurpose)
+			
+		// The widget purpose to use to create the header widgets
+		SLATE_ARGUMENT(IUiProvider::FPurposeID, HeaderWidgetPurpose)
 		
 		// Delegate called when the selection changes
 		SLATE_EVENT(FOnSelectionChanged, OnSelectionChanged)

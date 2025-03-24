@@ -18,7 +18,7 @@ void UTypeInfoWidgetFactory::RegisterWidgetConstructors(UE::Editor::DataStorage:
 {
 	using namespace UE::Editor::DataStorage::Queries;
 
-	DataStorageUi.RegisterWidgetFactory<FTypeInfoWidgetConstructor>(FName(TEXT("General.Cell")),
+	DataStorageUi.RegisterWidgetFactory<FTypeInfoWidgetConstructor>(DataStorageUi.FindPurpose(DataStorageUi.GetGeneralWidgetPurposeID()),
 		TColumn<FTypedElementClassTypeInfoColumn>());
 
 }

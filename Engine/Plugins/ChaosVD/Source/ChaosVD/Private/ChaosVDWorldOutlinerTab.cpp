@@ -119,7 +119,7 @@ void FChaosVDWorldOutlinerTab::CreateWorldOutlinerWidget()
 		return FSceneOutlinerTreeItemID(RowHandle);
 	}));
 
-	FSceneOutlinerTedsQueryBinder::GetInstance().AssignQuery(ColumnQuery, TedsOutliner, Params.CellWidgetPurposes);
+	FSceneOutlinerTedsQueryBinder::GetInstance().AssignQuery(ColumnQuery, TedsOutliner, Params.CellWidgetPurpose, Params.LabelWidgetPurpose);
 	
 	SceneOutlinerWidget = TedsOutliner;
 

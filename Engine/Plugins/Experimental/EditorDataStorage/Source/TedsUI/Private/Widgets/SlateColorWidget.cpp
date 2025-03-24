@@ -44,7 +44,7 @@ void USlateColorWidgetFactory::RegisterWidgetConstructors(UE::Editor::DataStorag
 	UE::Editor::DataStorage::IUiProvider& DataStorageUi) const
 {
 	using namespace UE::Editor::DataStorage::Queries;
-	DataStorageUi.RegisterWidgetFactory<FSlateColorWidgetConstructor>(TEXT("General.Cell"), TColumn<FSlateColorColumn>());
+	DataStorageUi.RegisterWidgetFactory<FSlateColorWidgetConstructor>(DataStorageUi.FindPurpose(DataStorageUi.GetGeneralWidgetPurposeID()), TColumn<FSlateColorColumn>());
 }
 
 FSlateColorWidgetConstructor::FSlateColorWidgetConstructor()

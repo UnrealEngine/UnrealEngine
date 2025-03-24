@@ -220,7 +220,8 @@ namespace UE::Editor::ContentBrowser
 		// Create the table viewer widget
 		TableViewer = SNew(STedsTableViewer)
 					.QueryStack(RowQueryStack)
-					.CellWidgetPurposes({TEXT("ContentBrowser.RowLabel"), TEXT("General.RowLabel"), TEXT("General.Cell")})
+					.CellWidgetPurpose(IUiProvider::FPurposeInfo("ContentBrowser", "RowLabel", NAME_None).GeneratePurposeID())
+					.HeaderWidgetPurpose(IUiProvider::FPurposeInfo("General", "Header", NAME_None).GeneratePurposeID())
 					// Default list of columns to display
 					.Columns({ FNameColumn::StaticStruct(), FTedsAlertColumn::StaticStruct(),
 						FAssetClassColumn::StaticStruct(), FAssetTag::StaticStruct(), FFolderTag::StaticStruct(), FAssetPathColumn_Experimental::StaticStruct(),
@@ -245,7 +246,7 @@ namespace UE::Editor::ContentBrowser
 		// Create the table viewer widget
 		TableViewer = SNew(STedsTileViewer)
 					.QueryStack(RowQueryStack)
-					.WidgetPurpose(TEXT("ContentBrowser.RowLabel"))
+					.WidgetPurpose(IUiProvider::FPurposeInfo("ContentBrowser", "RowLabel", NAME_None).GeneratePurposeID())
 					.SelectionMode(ESelectionMode::Multi)
 					.OnSelectionChanged_Lambda([this](RowHandle Row)
 					{
@@ -329,7 +330,9 @@ namespace UE::Editor::ContentBrowser
 			FTedsAlertColumn::StaticStruct(), FTedsChildAlertColumn::StaticStruct() };
 
 		// Same widget purposes as the Outliner for now
-		OutInitParams.WidgetPurposes = { FName("SceneOutliner.Cell"), FName("General.Cell") };
+		
+		OutInitParams.CellWidgetPurpose = IUiProvider::FPurposeID(IUiProvider::FPurposeInfo(
+			"SceneOutliner", "Cell", NAME_None).GeneratePurposeID());
 
 	}
 

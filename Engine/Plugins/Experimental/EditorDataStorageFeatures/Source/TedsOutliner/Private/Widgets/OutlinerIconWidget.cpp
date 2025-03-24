@@ -97,7 +97,8 @@ void UOutlinerIconWidgetFactory::RegisterWidgetConstructors(UE::Editor::DataStor
 {
 	using namespace UE::Editor::DataStorage::Queries;
 
-	DataStorageUi.RegisterWidgetFactory<FOutlinerIconWidgetConstructor>(TEXT("SceneOutliner.RowLabel.Icon"),
+	DataStorageUi.RegisterWidgetFactory<FOutlinerIconWidgetConstructor>(
+		DataStorageUi.FindPurpose(IUiProvider::FPurposeInfo("SceneOutliner", "RowLabel", "Icon").GeneratePurposeID()),
 		TColumn<FTypedElementClassTypeInfoColumn>() || TColumn<FTypedElementScriptStructTypeInfoColumn>());
 }
 

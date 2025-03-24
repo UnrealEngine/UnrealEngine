@@ -21,9 +21,6 @@
 
 #define LOCTEXT_NAMESPACE "OutlinerVisibilityWidget"
 
-FName UOutlinerVisibilityWidgetFactory::VisibilityWidgetPurpose = FName(TEXT("SceneOutliner.Cell"));
-FName UOutlinerVisibilityHeaderFactory::VisibilityHeaderPurpose = FName(TEXT("SceneOutliner.Header"));
-
 //
 // Cell Factory
 //
@@ -37,7 +34,9 @@ void UOutlinerVisibilityWidgetFactory::RegisterWidgetConstructors(UE::Editor::Da
 	UE::Editor::DataStorage::IUiProvider& DataStorageUi) const
 {
 	using namespace UE::Editor::DataStorage::Queries;
-	DataStorageUi.RegisterWidgetFactory<FOutlinerVisibilityWidgetConstructor>(VisibilityWidgetPurpose, TColumn<FVisibleInEditorColumn>());
+	DataStorageUi.RegisterWidgetFactory<FOutlinerVisibilityWidgetConstructor>(
+		DataStorageUi.FindPurpose(IUiProvider::FPurposeInfo("SceneOutliner", "Cell", NAME_None).GeneratePurposeID()),
+		TColumn<FVisibleInEditorColumn>());
 	
 }
 
@@ -68,7 +67,8 @@ void UOutlinerVisibilityHeaderFactory::RegisterWidgetConstructors(UE::Editor::Da
 	UE::Editor::DataStorage::IUiProvider& DataStorageUi) const
 {
 	using namespace UE::Editor::DataStorage::Queries;
-	DataStorageUi.RegisterWidgetFactory<FOutlinerVisibilityHeaderConstructor>(VisibilityHeaderPurpose, TColumn<FVisibleInEditorColumn>());
+	DataStorageUi.RegisterWidgetFactory<FOutlinerVisibilityHeaderConstructor>(
+		DataStorageUi.FindPurpose(IUiProvider::FPurposeInfo("SceneOutliner", "Header", NAME_None).GeneratePurposeID()), TColumn<FVisibleInEditorColumn>());
 }
 
 TSharedPtr<SWidget> FOutlinerVisibilityHeaderConstructor::CreateWidget(UE::Editor::DataStorage::ICoreProvider* DataStorage,

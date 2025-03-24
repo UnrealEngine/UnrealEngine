@@ -13,7 +13,7 @@ void USlateVisualizationWidgetFactory::RegisterWidgetConstructors(UE::Editor::Da
 {
 	using namespace UE::Editor::DataStorage::Queries;
 
-	DataStorageUi.RegisterWidgetFactory<FSlateVisualizationWidgetConstructor>(FName(TEXT("General.Cell")),
+	DataStorageUi.RegisterWidgetFactory<FSlateVisualizationWidgetConstructor>(DataStorageUi.FindPurpose(DataStorageUi.GetGeneralWidgetPurposeID()),
 		TColumn<FTypedElementSlateWidgetReferenceColumn>());
 }
 

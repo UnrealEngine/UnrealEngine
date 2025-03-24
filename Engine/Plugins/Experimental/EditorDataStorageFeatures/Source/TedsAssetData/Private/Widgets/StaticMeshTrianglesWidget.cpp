@@ -12,7 +12,7 @@ void UStaticMeshTrianglesWidgetFactory::RegisterWidgetConstructors(UE::Editor::D
 	UE::Editor::DataStorage::IUiProvider& DataStorageUi) const
 {
 	using namespace UE::Editor::DataStorage::Queries;
-	DataStorageUi.RegisterWidgetFactory<FStaticMeshTrianglesWidgetConstructor>(TEXT("General.Cell"), TColumn<FItemStringAttributeColumn_Experimental>("Triangles"));
+	DataStorageUi.RegisterWidgetFactory<FStaticMeshTrianglesWidgetConstructor>(DataStorageUi.FindPurpose(DataStorageUi.GetGeneralWidgetPurposeID()), TColumn<FItemStringAttributeColumn_Experimental>("Triangles"));
 }
 
 FStaticMeshTrianglesWidgetConstructor::FStaticMeshTrianglesWidgetConstructor()

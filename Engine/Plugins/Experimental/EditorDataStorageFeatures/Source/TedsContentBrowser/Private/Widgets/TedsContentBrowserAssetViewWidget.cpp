@@ -42,16 +42,14 @@ public:
 		case ETableViewMode::Type::List:
 			ChildWidget = SNew(UE::Editor::DataStorage::STedsTableViewer)
 					.QueryStack(RowView)
-					.CellWidgetPurposes(Arguments._InitParams.WidgetPurposes)
+					.CellWidgetPurpose(Arguments._InitParams.CellWidgetPurpose)
 					.Columns(Arguments._InitParams.Columns)
 					.ListSelectionMode(ESelectionMode::Multi);
 			break;
 		case ETableViewMode::Type::Tile:
 			ChildWidget = SNew(UE::Editor::DataStorage::STedsTileViewer)
 					.QueryStack(RowView)
-					// The Tile View only accepts one widget purposes intentionally, all other table viewers will do the same with the updated
-					// purposes system so all TArray args will be removed
-					.WidgetPurpose(Arguments._InitParams.WidgetPurposes[0])
+					.WidgetPurpose(Arguments._InitParams.CellWidgetPurpose)
 					.Columns(Arguments._InitParams.Columns)
 					.SelectionMode(ESelectionMode::Multi);
 			break;
@@ -77,7 +75,7 @@ public:
 
 		Storage->RunQuery(QueryHandle,
 			Queries::CreateDirectQueryCallbackBinding([&NewRows]
-				(const IDirectQueryContext& Context, const RowHandle*)
+				(const UE::Editor::DataStorage::IDirectQueryContext& Context, const RowHandle*)
 				{
 					NewRows.Append(Context.GetRowHandles());
 				}));
@@ -111,20 +109,24 @@ private:
 
 namespace TedsContentBrowser::Private
 {
-	static const FName WidgetPurpose(TEXT("ContentBrowser.AssetView"));
+	static const UE::Editor::DataStorage::IUiProvider::FPurposeID
+		Purpose(UE::Editor::DataStorage::IUiProvider::FPurposeInfo("ContentBrowser", "AssetView", NAME_None).GeneratePurposeID());
+
 }
 
 void UContentBrowserAssetViewWidgetFactory::RegisterWidgetPurposes(UE::Editor::DataStorage::IUiProvider& DataStorageUi) const
 {
-	DataStorageUi.RegisterWidgetPurpose(TedsContentBrowser::Private::WidgetPurpose, UE::Editor::DataStorage::IUiProvider::EPurposeType::UniqueByName,
-		LOCTEXT("ContentBrowserAssetView_PurposeDescription", "Widget that displays a table viewer in the content browser"));
+	DataStorageUi.RegisterWidgetPurpose(
+		UE::Editor::DataStorage::IUiProvider::FPurposeInfo("ContentBrowser", "AssetView", NAME_None,
+			UE::Editor::DataStorage::IUiProvider::EPurposeType::UniqueByName,
+			LOCTEXT("ContentBrowserAssetView_PurposeDescription", "Widget that displays a table viewer in the content browser")));
 }
 
 void UContentBrowserAssetViewWidgetFactory::RegisterWidgetConstructors(UE::Editor::DataStorage::ICoreProvider& DataStorage,
 	UE::Editor::DataStorage::IUiProvider& DataStorageUi) const
 {
 	using namespace UE::Editor::DataStorage::Queries;
-	DataStorageUi.RegisterWidgetFactory<FContentBrowserAssetViewWidgetConstructor>(TedsContentBrowser::Private::WidgetPurpose);
+	DataStorageUi.RegisterWidgetFactory<FContentBrowserAssetViewWidgetConstructor>(DataStorageUi.FindPurpose(TedsContentBrowser::Private::Purpose));
 }
 
 FContentBrowserAssetViewWidgetConstructor::FContentBrowserAssetViewWidgetConstructor()
@@ -138,8 +140,7 @@ FContentBrowserAssetViewWidgetConstructor::FContentBrowserAssetViewWidgetConstru
 }
 
 TSharedPtr<SWidget> FContentBrowserAssetViewWidgetConstructor::CreateWidget(UE::Editor::DataStorage::ICoreProvider* DataStorage,
-	UE::Editor::DataStorage::IUiProvider* DataStorageUi,
-	UE::Editor::DataStorage::RowHandle TargetRow, UE::Editor::DataStorage::RowHandle WidgetRow,
+	UE::Editor::DataStorage::IUiProvider* DataStorageUi, UE::Editor::DataStorage::RowHandle TargetRow, UE::Editor::DataStorage::RowHandle WidgetRow,
 	const UE::Editor::DataStorage::FMetaDataView& Arguments)
 {
 	using namespace UE::Editor::DataStorage::Queries;

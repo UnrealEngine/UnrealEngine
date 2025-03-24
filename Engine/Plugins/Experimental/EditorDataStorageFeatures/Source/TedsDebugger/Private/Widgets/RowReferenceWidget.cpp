@@ -62,7 +62,8 @@ void URowReferenceWidgetFactory::RegisterWidgetConstructors(UE::Editor::DataStor
 	using namespace UE::Editor::DataStorage::Queries;
 
 	// TEDS UI TODO: We can re-use this widget for FTypedElementParentColumn
-	DataStorageUi.RegisterWidgetFactory<FRowReferenceWidgetConstructor>(FName(TEXT("SceneOutliner.Cell")),
+	DataStorageUi.RegisterWidgetFactory<FRowReferenceWidgetConstructor>(
+		DataStorageUi.FindPurpose(IUiProvider::FPurposeInfo("SceneOutliner", "Cell", NAME_None).GeneratePurposeID()),
 		TColumn<FTypedElementRowReferenceColumn>());
 }
 

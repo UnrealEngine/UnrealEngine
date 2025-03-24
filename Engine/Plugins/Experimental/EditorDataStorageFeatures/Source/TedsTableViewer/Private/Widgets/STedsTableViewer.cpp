@@ -5,6 +5,7 @@
 #include "TedsTableViewerColumn.h"
 #include "Columns/SlateDelegateColumns.h"
 #include "Elements/Columns/TypedElementUIColumns.h"
+#include "Elements/Common/EditorDataStorageFeatures.h"
 #include "Elements/Framework/TypedElementAttributeBinding.h"
 #include "Elements/Framework/TypedElementDataStorageWidget.h"
 #include "Widgets/STedsTableViewerRow.h"
@@ -20,7 +21,22 @@ namespace UE::Editor::DataStorage
 		OnSelectionChanged = InArgs._OnSelectionChanged;
 		EmptyRowsMessage = InArgs._EmptyRowsMessage;
 		
-		Model = MakeShared<FTedsTableViewerModel>(InArgs._QueryStack, InArgs._Columns, InArgs._CellWidgetPurposes,
+		IUiProvider::FPurposeID CellWigetPurpose = InArgs._CellWidgetPurpose;
+
+		if (!CellWigetPurpose.IsSet())
+		{
+			IUiProvider* StorageUi = GetMutableDataStorageFeature<IUiProvider>(UiFeatureName);
+			CellWigetPurpose = StorageUi->GetGeneralWidgetPurposeID();
+		}
+
+		IUiProvider::FPurposeID HeaderWidgetPurpose = InArgs._HeaderWidgetPurpose;
+
+		if (!HeaderWidgetPurpose.IsSet())
+		{
+			HeaderWidgetPurpose = IUiProvider::FPurposeInfo("General", "Header", NAME_None).GeneratePurposeID();
+		}
+		
+		Model = MakeShared<FTedsTableViewerModel>(InArgs._QueryStack, InArgs._Columns, CellWigetPurpose, HeaderWidgetPurpose,
 			FTedsTableViewerModel::FIsItemVisible::CreateSP(this, &STedsTableViewer::IsItemVisible));
 		
 		HeaderRowWidget = SNew( SHeaderRow )

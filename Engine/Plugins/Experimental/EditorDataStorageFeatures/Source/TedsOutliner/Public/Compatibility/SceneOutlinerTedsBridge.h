@@ -34,16 +34,17 @@ class TEDSOUTLINER_API FSceneOutlinerTedsQueryBinder
 public:
 	static const FName CellWidgetTableName;
 	static const FName HeaderWidgetPurpose;
-	static const FName DefaultHeaderWidgetPurpose;
 	static const FName CellWidgetPurpose;
-	static const FName DefaultCellWidgetPurpose;
 	static const FName ItemLabelCellWidgetPurpose;
-	static const FName DefaultItemLabelCellWidgetPurpose;
 
 
 	static FSceneOutlinerTedsQueryBinder& GetInstance();
 
-	void AssignQuery(UE::Editor::DataStorage::QueryHandle Query, const TSharedPtr<ISceneOutliner>& Widget, TConstArrayView<FName> InCellWidgetPurposes);
+	void AssignQuery(UE::Editor::DataStorage::QueryHandle Query, const TSharedPtr<ISceneOutliner>& Widget,
+		const UE::Editor::DataStorage::IUiProvider::FPurposeID& InWidgetPurpose, const UE::Editor::DataStorage::IUiProvider::FPurposeID& InHeaderPurpose);
+
+	// Assign query and use default widget purposes for the scene outliner
+	void AssignQuery(UE::Editor::DataStorage::QueryHandle Query, const TSharedPtr<ISceneOutliner>& Outliner);
 
 	// Register a dealiaser for a specific TEDS-Outliner to convert a row handle to an FSceneOutlinerTreeItemID
 	void RegisterTreeItemIDDealiaser(const TSharedPtr<ISceneOutliner>& Widget, const FTreeItemIDDealiaser& InDealiaser);

@@ -21,7 +21,7 @@ class UContentBrowserListViewNameWidgetFactory : public UEditorDataStorageFactor
 	GENERATED_BODY()
 
 public:
-	static FName WidgetPurpose;
+	static UE::Editor::DataStorage::IUiProvider::FPurposeID WidgetPurpose;
 
 	~UContentBrowserListViewNameWidgetFactory() override = default;
 

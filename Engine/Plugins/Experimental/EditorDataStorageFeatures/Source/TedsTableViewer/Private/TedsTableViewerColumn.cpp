@@ -261,7 +261,7 @@ namespace UE::Editor::DataStorage
 			bool bMatchesQueryConditions = true;
 
 			// First we try to match against the conditions provided by the widget constructor if possible
-			const Queries::FConditions* WidgetConstructorConditions = CellWidgetConstructor->GetQueryConditions();
+			const Queries::FConditions* WidgetConstructorConditions = CellWidgetConstructor->GetQueryConditions(Storage);
 			if(WidgetConstructorConditions && WidgetConstructorConditions->IsCompiled())
 			{
 				bMatchesQueryConditions = bMatchesQueryConditions && Storage->MatchesColumns(Pair.Key, *WidgetConstructorConditions);

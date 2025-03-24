@@ -6,6 +6,7 @@
 #include "ISceneOutlinerHierarchy.h"
 #include "ISceneOutlinerMode.h"
 #include "Elements/Columns/TypedElementHiearchyColumns.h"
+#include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
 
 namespace UE::Editor::DataStorage
 {
@@ -79,15 +80,7 @@ struct FTedsOutlinerHierarchyData
 
 struct FTedsOutlinerParams
 {
-	FTedsOutlinerParams(SSceneOutliner* InSceneOutliner)
-	: SceneOutliner(InSceneOutliner)
-	, QueryDescription()
-	, bUseDefaultTedsFilters(false)
-	, bShowRowHandleColumn(true)
-	, bForceShowParents(true)
-	, HierarchyData(FTedsOutlinerHierarchyData::GetDefaultHierarchyData())
-	, CellWidgetPurposes{TEXT("SceneOutliner.Cell"), TEXT("General.Cell")}
-	{}
+	TEDSOUTLINER_API FTedsOutlinerParams(SSceneOutliner* InSceneOutliner);
 
 	SSceneOutliner* SceneOutliner;
 
@@ -115,8 +108,14 @@ struct FTedsOutlinerParams
 	// The selection set to use for this Outliner, unset = don't propagate tree selection to the TEDS column
 	TOptional<FName> SelectionSetOverride;
 
-	// The purposes to use when generating widgets for the columns through TEDS UI
-	TArray<FName> CellWidgetPurposes;
+	// The purpose to use when generating widgets for row/column pairs through TEDS UI
+	DataStorage::IUiProvider::FPurposeID CellWidgetPurpose;
+
+	// The purpose to use when generating widgets for column headers through TEDS UI
+	DataStorage::IUiProvider::FPurposeID HeaderWidgetPurpose;
+
+	// The purpose to use when generating widgets for the "Item Label" column through TEDS UI
+	DataStorage::IUiProvider::FPurposeID LabelWidgetPurpose;
 };
 
 
@@ -206,8 +205,11 @@ protected:
 
 	FTedsOutlinerParams CreationParams;
 
-	// Widget purposes this table viewer supports
-	TArray<FName> CellWidgetPurposes;
+	// The purpose to use when generating widgets for row/column pairs through TEDS UI
+	DataStorage::IUiProvider::FPurposeID CellWidgetPurpose;
+
+	// The purpose to use when generating widgets for the "Item Label" column through TEDS UI
+	DataStorage::IUiProvider::FPurposeID LabelWidgetPurpose;
 	
 	// Initial query provided by user
 	TAttribute<DataStorage::FQueryDescription> InitialQueryDescription;

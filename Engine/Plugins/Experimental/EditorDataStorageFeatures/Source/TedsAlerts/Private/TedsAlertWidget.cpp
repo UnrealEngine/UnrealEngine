@@ -155,10 +155,11 @@ void UAlertWidgetFactory::RegisterWidgetConstructors(
 	using namespace UE::Editor::DataStorage::Columns;
 	using namespace UE::Editor::DataStorage::Queries;
 
-	DataStorageUi.RegisterWidgetFactory<FAlertWidgetConstructor>(FName(TEXT("General.Cell")),
+	DataStorageUi.RegisterWidgetFactory<FAlertWidgetConstructor>(DataStorageUi.FindPurpose(DataStorageUi.GetGeneralWidgetPurposeID()),
 		TColumn<FAlertColumn>() || TColumn<FChildAlertColumn>());
-
-	DataStorageUi.RegisterWidgetFactory<FAlertHeaderWidgetConstructor>(FName(TEXT("General.Header")),
+	
+	DataStorageUi.RegisterWidgetFactory<FAlertHeaderWidgetConstructor>(
+		DataStorageUi.FindPurpose(IUiProvider::FPurposeInfo("General", "Header", NAME_None).GeneratePurposeID()),
 		TColumn<FAlertColumn>() || TColumn<FChildAlertColumn>());
 }
 

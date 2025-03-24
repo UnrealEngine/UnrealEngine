@@ -12,7 +12,7 @@ void UUrlWidgetFactory::RegisterWidgetConstructors(UE::Editor::DataStorage::ICor
 	UE::Editor::DataStorage::IUiProvider& DataStorageUi) const
 {
 	using namespace UE::Editor::DataStorage::Queries;
-	DataStorageUi.RegisterWidgetFactory<FUrlWidgetConstructor>(TEXT("General.Cell"), TColumn<FUrlColumn>());
+	DataStorageUi.RegisterWidgetFactory<FUrlWidgetConstructor>(DataStorageUi.FindPurpose(DataStorageUi.GetGeneralWidgetPurposeID()), TColumn<FUrlColumn>());
 }
 
 FUrlWidgetConstructor::FUrlWidgetConstructor()

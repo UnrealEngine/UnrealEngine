@@ -20,7 +20,8 @@ void UOutlinerTextWidgetFactory::RegisterWidgetConstructors(UE::Editor::DataStor
 {
 	using namespace UE::Editor::DataStorage::Queries;
 
-	DataStorageUi.RegisterWidgetFactory<FOutlinerTextWidgetConstructor>(TEXT("SceneOutliner.RowLabel.Text"),
+	DataStorageUi.RegisterWidgetFactory<FOutlinerTextWidgetConstructor>(DataStorageUi.FindPurpose(
+		IUiProvider::FPurposeInfo("SceneOutliner", "RowLabel", "Text").GeneratePurposeID()),
 		TColumn<FTypedElementLabelColumn>());
 }
 

@@ -12,6 +12,13 @@
 
 #include "OutlinerVisibilityWidget.generated.h"
 
+namespace UE::Editor::DataStorage
+{
+	class ICoreProvider;
+}
+
+class UScriptStruct;
+
 UCLASS()
 class UOutlinerVisibilityWidgetFactory : public UEditorDataStorageFactory
 {
@@ -20,12 +27,7 @@ class UOutlinerVisibilityWidgetFactory : public UEditorDataStorageFactory
 public:
 	~UOutlinerVisibilityWidgetFactory() override = default;
 
-	TEDSOUTLINER_API void RegisterWidgetConstructors(UE::Editor::DataStorage::ICoreProvider& DataStorage,
-		UE::Editor::DataStorage::IUiProvider& DataStorageUi) const override;
-
-public:
-
-	static FName VisibilityWidgetPurpose;
+	TEDSOUTLINER_API void RegisterWidgetConstructors(UE::Editor::DataStorage::ICoreProvider& DataStorage, UE::Editor::DataStorage::IUiProvider& DataStorageUi) const override;
 };
 
 UCLASS()
@@ -36,12 +38,7 @@ class UOutlinerVisibilityHeaderFactory : public UEditorDataStorageFactory
 public:
 	~UOutlinerVisibilityHeaderFactory() override = default;
 
-	TEDSOUTLINER_API void RegisterWidgetConstructors(UE::Editor::DataStorage::ICoreProvider& DataStorage,
-		UE::Editor::DataStorage::IUiProvider& DataStorageUi) const override;
-
-public:
-
-	static FName VisibilityHeaderPurpose;
+	TEDSOUTLINER_API void RegisterWidgetConstructors(UE::Editor::DataStorage::ICoreProvider& DataStorage, UE::Editor::DataStorage::IUiProvider& DataStorageUi) const override;
 };
 
 USTRUCT()
@@ -131,17 +128,17 @@ protected:
 	/** Set the item this widget is responsible for to be hidden or shown */
 	void SetIsVisible(RowHandle InRow, const bool bVisible);
 
-	RowHandle TargetRow;
-	RowHandle WidgetRow;
+	RowHandle TargetRow = UE::Editor::DataStorage::InvalidRowHandle;
+	RowHandle WidgetRow = UE::Editor::DataStorage::InvalidRowHandle;
 
 	/** Scoped undo transaction */
 	TUniquePtr<FScopedTransaction> UndoTransaction;
 
 	/** Visibility brushes for the various states */
-	const FSlateBrush* VisibleHoveredBrush;
-	const FSlateBrush* VisibleNotHoveredBrush;
-	const FSlateBrush* NotVisibleHoveredBrush;
-	const FSlateBrush* NotVisibleNotHoveredBrush;
+	const FSlateBrush* VisibleHoveredBrush = nullptr;
+	const FSlateBrush* VisibleNotHoveredBrush = nullptr;
+	const FSlateBrush* NotVisibleHoveredBrush = nullptr;
+	const FSlateBrush* NotVisibleNotHoveredBrush = nullptr;
 
 private:
 

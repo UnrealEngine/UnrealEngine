@@ -7,6 +7,8 @@
 #include "Elements/Columns/TypedElementSlateWidgetColumns.h"
 #include "Elements/Columns/TypedElementUIColumns.h"
 #include "Elements/Framework/TypedElementDataStorageWidget.h"
+#include "Elements/Columns/WidgetPurposeColumns.h"
+#include "Elements/Common/EditorDataStorageFeatures.h"
 #include "Widgets/SNullWidget.h"
 
 #define LOCTEXT_NAMESPACE "FTypedElementWidgetConstructor"
@@ -19,9 +21,23 @@ FTypedElementWidgetConstructor::FTypedElementWidgetConstructor(const UScriptStru
 bool FTypedElementWidgetConstructor::Initialize(const UE::Editor::DataStorage::FMetaDataView& InArguments,
 	TArray<TWeakObjectPtr<const UScriptStruct>> InMatchedColumnTypes, const UE::Editor::DataStorage::Queries::FConditions& InQueryConditions)
 {
-	MatchedColumnTypes = MoveTemp(InMatchedColumnTypes);
+	
 	QueryConditions = &InQueryConditions;
+	return Initialize_Internal(InArguments, MoveTemp(InMatchedColumnTypes));
+}
 
+bool FTypedElementWidgetConstructor::Initialize(const UE::Editor::DataStorage::FMetaDataView& InArguments,
+	TArray<TWeakObjectPtr<const UScriptStruct>> InMatchedColumnTypes, UE::Editor::DataStorage::RowHandle InFactoryRowHandle)
+{
+	WidgetFactoryRow = InFactoryRowHandle;
+	return Initialize_Internal(InArguments, MoveTemp(InMatchedColumnTypes));
+}
+
+bool FTypedElementWidgetConstructor::Initialize_Internal(const UE::Editor::DataStorage::FMetaDataView& InArguments,
+	TArray<TWeakObjectPtr<const UScriptStruct>> InMatchedColumnTypes)
+{
+	MatchedColumnTypes = MoveTemp(InMatchedColumnTypes);
+	
 	// If we matched with any dynamic columns, store a mapping from the base template to the identifier so the widget can look it up later
 	for (const TWeakObjectPtr<const UScriptStruct>& Column : MatchedColumnTypes)
 	{
@@ -47,7 +63,21 @@ const TArray<TWeakObjectPtr<const UScriptStruct>>& FTypedElementWidgetConstructo
 
 const UE::Editor::DataStorage::Queries::FConditions* FTypedElementWidgetConstructor::GetQueryConditions() const
 {
-	return QueryConditions;
+	const UE::Editor::DataStorage::ICoreProvider* Storage = UE::Editor::DataStorage::GetDataStorageFeature<UE::Editor::DataStorage::ICoreProvider>(UE::Editor::DataStorage::StorageFeatureName);
+
+	return GetQueryConditions(Storage);
+}
+
+const UE::Editor::DataStorage::Queries::FConditions* FTypedElementWidgetConstructor::GetQueryConditions(const UE::Editor::DataStorage::ICoreProvider* Storage) const
+{
+	if (const FWidgetFactoryConditionsColumn* ConditionsColumn = Storage->GetColumn<FWidgetFactoryConditionsColumn>(WidgetFactoryRow))
+	{
+		return &ConditionsColumn->Conditions;
+	}
+	else 
+	{
+		return QueryConditions;
+	}
 }
 
 TConstArrayView<const UScriptStruct*> FTypedElementWidgetConstructor::GetAdditionalColumnsList() const
@@ -127,7 +157,7 @@ TSharedPtr<SWidget> FTypedElementWidgetConstructor::ConstructFinalWidget(
 		bool bConstructWidget = DataStorage->IsRowAssigned(RowReference->Row);
 
 		// If the original row matches this widgets query conditions currently, create the actual internal widget
-		if (const UE::Editor::DataStorage::Queries::FConditions* MatchedQueryConditions = GetQueryConditions();
+		if (const UE::Editor::DataStorage::Queries::FConditions* MatchedQueryConditions = GetQueryConditions(DataStorage);
 			MatchedQueryConditions != nullptr && bConstructWidget)
 		{
 			bConstructWidget &= DataStorage->MatchesColumns(RowReference->Row, *MatchedQueryConditions);
@@ -313,5 +343,58 @@ TSharedPtr<SWidget> FSimpleWidgetConstructor::Construct(UE::Editor::DataStorage:
 	
 	return Widget;
 }
+
+UE::Editor::DataStorage::IUiProvider::FPurposeInfo::FPurposeInfo(const FName& InNamespace, const FName& InName, const FName& InFrame,
+	EPurposeType InPurposeType, const FText& InDescription, const FPurposeID& InParent)
+	: Namespace(InNamespace)
+	, Name(InName)
+	, Frame(InFrame)
+	, Type(InPurposeType)
+	, Description(InDescription)
+	, ParentPurposeID(InParent)
+{
+}
+
+UE::Editor::DataStorage::IUiProvider::FPurposeInfo::FPurposeInfo(const FName& InLegacyPurposeName, EPurposeType InPurposeType,
+	const FText& InDescription, const FPurposeID& InParent)
+{
+	FString NamespaceSplit, NameSplit, FrameSplit;
+
+	// We want to split the legacy purpose separated by dots into 3 unique names. E.g "General.Cell.Large" -> "General", "Cell", "Large"
+	InLegacyPurposeName.ToString().Split(".", &NamespaceSplit, &NameSplit);
+	NameSplit.Split(".", &NameSplit, &FrameSplit);
+
+	Namespace = FName(NamespaceSplit);
+	Name = FName(NameSplit);
+	Frame = FName(FrameSplit);
+	
+	Type = InPurposeType;
+	Description = InDescription;
+	ParentPurposeID = InParent;
+}
+
+UE::Editor::DataStorage::IUiProvider::FPurposeID UE::Editor::DataStorage::IUiProvider::FPurposeInfo::GeneratePurposeID() const
+{
+	// Create the unique ID from the purpose by combining the namespace, name and frame
+	FStringBuilderBase PurposeIDBuilder;
+
+	if (!Namespace.IsNone())
+	{
+		Namespace.AppendString(PurposeIDBuilder);
+		PurposeIDBuilder.Append(TEXT("."));
+	}
+
+	Name.AppendString(PurposeIDBuilder);
+
+	if (!Frame.IsNone())
+	{
+		Frame.AppendString(PurposeIDBuilder);
+		PurposeIDBuilder.Append(TEXT("."));
+
+	}
+	
+	return FMapKey(FName(PurposeIDBuilder));
+}
+
 
 #undef LOCTEXT_NAMESPACE

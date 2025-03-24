@@ -79,9 +79,33 @@ namespace QueryUtils
 		return false;
 	};
 }
+
+
+FTedsOutlinerParams::FTedsOutlinerParams(SSceneOutliner* InSceneOutliner)
+	: SceneOutliner(InSceneOutliner)
+	, QueryDescription()
+	, bUseDefaultTedsFilters(false)
+	, bShowRowHandleColumn(true)
+	, bForceShowParents(true)
+	, HierarchyData(FTedsOutlinerHierarchyData::GetDefaultHierarchyData())
+{
+	CellWidgetPurpose =
+		DataStorage::IUiProvider::FPurposeID(DataStorage::IUiProvider::FPurposeInfo(
+			"SceneOutliner", "Cell", NAME_None).GeneratePurposeID());
+	
+	HeaderWidgetPurpose =
+		DataStorage::IUiProvider::FPurposeID(DataStorage::IUiProvider::FPurposeInfo(
+			"SceneOutliner", "Header", NAME_None).GeneratePurposeID());
+
+	LabelWidgetPurpose =
+		DataStorage::IUiProvider::FPurposeID(DataStorage::IUiProvider::FPurposeInfo(
+			"SceneOutliner", "RowLabel", NAME_None).GeneratePurposeID());
+}
+	
 FTedsOutlinerImpl::FTedsOutlinerImpl(const FTedsOutlinerParams& InParams, ISceneOutlinerMode* InMode)
 	: CreationParams(InParams)
-	, CellWidgetPurposes(InParams.CellWidgetPurposes)
+	, CellWidgetPurpose(InParams.CellWidgetPurpose)
+	, LabelWidgetPurpose(InParams.LabelWidgetPurpose)
 	, InitialQueryDescription(InParams.QueryDescription)
 	, HierarchyData(InParams.HierarchyData)
 	, SelectionSetName(InParams.SelectionSetOverride)
@@ -91,9 +115,9 @@ FTedsOutlinerImpl::FTedsOutlinerImpl(const FTedsOutlinerParams& InParams, IScene
 {
 	// Initialize the TEDS constructs
 	using namespace UE::Editor::DataStorage;
-	Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
-	StorageUi = GetMutableDataStorageFeature<IUiProvider>(UiFeatureName);
-	StorageCompatibility = GetMutableDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName);
+	Storage = GetMutableDataStorageFeature<DataStorage::ICoreProvider>(StorageFeatureName);
+	StorageUi = GetMutableDataStorageFeature<DataStorage::IUiProvider>(UiFeatureName);
+	StorageCompatibility = GetMutableDataStorageFeature<DataStorage::ICompatibilityProvider>(CompatibilityFeatureName);
 }
 
 void FTedsOutlinerImpl::CreateFilterQueries()
@@ -192,33 +216,19 @@ TSharedRef<SWidget> FTedsOutlinerImpl::CreateLabelWidgetForItem(DataStorage::Row
 	// Find the best matching label widget for a given list of columns
 	auto CreateWidgetConstructor = [this](TArray<TWeakObjectPtr<const UScriptStruct>>& ColumnTypes) -> TSharedPtr<FTypedElementWidgetConstructor>
 	{
-		using namespace UE::Editor::DataStorage;
-		TSharedPtr<FTypedElementWidgetConstructor> OutWidgetConstructorPtr;
+		TSharedPtr<FTypedElementWidgetConstructor> OutWidgetConstructorPtr = nullptr;
 
-		bool bFoundWidget = false;
-
-		static TArray<FName> Purposes{TEXT("SceneOutliner.RowLabel"), TEXT("General.RowLabel")};
-
-		for(const FName& Purpose : Purposes)
-		{
-			StorageUi->CreateWidgetConstructors(Purpose, IUiProvider::EMatchApproach::LongestMatch, ColumnTypes, {},
-					[&OutWidgetConstructorPtr, ColumnTypes, &bFoundWidget](
+		StorageUi->CreateWidgetConstructors(StorageUi->FindPurpose(LabelWidgetPurpose), DataStorage::IUiProvider::EMatchApproach::LongestMatch, ColumnTypes, {},
+					[&OutWidgetConstructorPtr, ColumnTypes](
 					TUniquePtr<FTypedElementWidgetConstructor> CreatedConstructor, 
 					TConstArrayView<TWeakObjectPtr<const UScriptStruct>> MatchedColumnTypes)
 					{
 						OutWidgetConstructorPtr = TSharedPtr<FTypedElementWidgetConstructor>(CreatedConstructor.Release());
-						bFoundWidget = true;
-					
 						// Either this was the exact match so no need to search further or the longest possible chain didn't match so the next ones will 
 						// always be shorter in both cases just return.
 						return false;
 					});
-
-			if(bFoundWidget)
-			{
-				break;
-			}
-		}
+		
 		return OutWidgetConstructorPtr;
 	};
 	

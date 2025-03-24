@@ -22,12 +22,20 @@ namespace UE::Editor::DataStorage
 		Columns = InArgs._Columns;
 		TableRowStyle = InArgs._TileStyle;
 
-		TArray<FName> Purposes;
+		// Use the default purpose if the user didn't specify any
+		// TODO: Have a better "default" widget for tiles instead of the default cell widget purpose
+		if (!WidgetPurpose.IsSet())
+		{
+			IUiProvider* StorageUi = GetMutableDataStorageFeature<IUiProvider>(UiFeatureName);
+			WidgetPurpose = StorageUi->GetGeneralWidgetPurposeID();
+		}
+		
 		// While we might have columns for the widget constructor, we don't want to display any UI columns since that doesn't make sense
-		// so we give FTedsTableViewerModel empty dummy columns
+		// so we give FTedsTableViewerModel empty dummy columns and purposes
+		IUiProvider::FPurposeID DummyPurpose;
 		TArray<TWeakObjectPtr<const UScriptStruct>> DummyColumns;
 		
-		Model = MakeShared<FTedsTableViewerModel>(InArgs._QueryStack, DummyColumns, Purposes,
+		Model = MakeShared<FTedsTableViewerModel>(InArgs._QueryStack, DummyColumns, DummyPurpose, DummyPurpose,
 			FTedsTableViewerModel::FIsItemVisible::CreateSP(this, &STedsTileViewer::IsItemVisible));
 
 		IUiProvider* StorageUi = Model->GetDataStorageUiProvider();
@@ -84,14 +92,16 @@ namespace UE::Editor::DataStorage
 		};
 	
 		IUiProvider* StorageUi = GetMutableDataStorageFeature<IUiProvider>(UiFeatureName);
+		
+		RowHandle WidgetPurposeRow = StorageUi->FindPurpose(WidgetPurpose);
 
 		if (Columns.IsEmpty())
 		{
-			StorageUi->CreateWidgetConstructors(WidgetPurpose, FMetaDataView(), AssignWidgetToColumn);
+			StorageUi->CreateWidgetConstructors(WidgetPurposeRow, FMetaDataView(), AssignWidgetToColumn);
 		}
 		else
 		{
-			StorageUi->CreateWidgetConstructors(WidgetPurpose, IUiProvider::EMatchApproach::ExactMatch, Columns,
+			StorageUi->CreateWidgetConstructors(WidgetPurposeRow, IUiProvider::EMatchApproach::ExactMatch, Columns,
 				FMetaDataView(), AssignWidgetToColumn);
 		}
 

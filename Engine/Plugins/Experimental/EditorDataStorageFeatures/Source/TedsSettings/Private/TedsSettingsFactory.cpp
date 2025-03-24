@@ -9,7 +9,9 @@ void UTedsSettingsFactory::RegisterWidgetConstructors(UE::Editor::DataStorage::I
 {
 	using namespace UE::Editor::DataStorage::Queries;
 
-	DataStorageUi.RegisterWidgetFactory<FSettingsContainerReferenceWidgetConstructor>(FName(TEXT("General.Cell")), TColumn<FSettingsContainerReferenceColumn>());
-	DataStorageUi.RegisterWidgetFactory<FSettingsCategoryReferenceWidgetConstructor>(FName(TEXT("General.Cell")), TColumn<FSettingsCategoryReferenceColumn>());
-	DataStorageUi.RegisterWidgetFactory<FSettingsSectionWidgetConstructor>(FName(TEXT("General.Cell")), TColumn<FSettingsSectionTag>());
+	RowHandle PurposeRow = DataStorageUi.FindPurpose(DataStorageUi.GetGeneralWidgetPurposeID());
+	
+	DataStorageUi.RegisterWidgetFactory<FSettingsContainerReferenceWidgetConstructor>(PurposeRow, TColumn<FSettingsContainerReferenceColumn>());
+	DataStorageUi.RegisterWidgetFactory<FSettingsCategoryReferenceWidgetConstructor>(PurposeRow, TColumn<FSettingsCategoryReferenceColumn>());
+	DataStorageUi.RegisterWidgetFactory<FSettingsSectionWidgetConstructor>(PurposeRow, TColumn<FSettingsSectionTag>());
 }

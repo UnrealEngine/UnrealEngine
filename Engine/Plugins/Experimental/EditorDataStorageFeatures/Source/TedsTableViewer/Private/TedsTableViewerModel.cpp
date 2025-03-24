@@ -15,11 +15,12 @@ DEFINE_LOG_CATEGORY_STATIC(LogTableViewer, Log, All)
 namespace UE::Editor::DataStorage
 {
 	FTedsTableViewerModel::FTedsTableViewerModel(const TSharedPtr<QueryStack::IRowNode>& InRowQueryStack,
-		const TArray<TWeakObjectPtr<const UScriptStruct>>& InRequestedColumns, const TArray<FName>& InCellWidgetPurposes,
-		const FIsItemVisible& InIsItemVisibleDelegate)
+		const TArray<TWeakObjectPtr<const UScriptStruct>>& InRequestedColumns, const IUiProvider::FPurposeID& InCellWidgetPurpose,
+		const IUiProvider::FPurposeID& InHeaderWidgetPurpose, const FIsItemVisible& InIsItemVisibleDelegate)
 		: RowQueryStack(InRowQueryStack)
 		, RequestedTedsColumns(InRequestedColumns)
-		, CellWidgetPurposes(InCellWidgetPurposes)
+		, CellWidgetPurpose(InCellWidgetPurpose)
+		, HeaderWidgetPurpose(InHeaderWidgetPurpose)
 		, IsItemVisible(InIsItemVisibleDelegate)
 	{
 		Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
@@ -164,6 +165,9 @@ namespace UE::Editor::DataStorage
 	void FTedsTableViewerModel::GenerateColumns()
 	{
 		ValidateRequestedColumns();
+
+		RowHandle CellWidgetPurposeRow = StorageUi->FindPurpose(CellWidgetPurpose);
+		RowHandle HeaderWidgetPurposeRow = StorageUi->FindPurpose(HeaderWidgetPurpose);
 		
 		using MatchApproach = IUiProvider::EMatchApproach;
 		int32 IndexOffset = 0;
@@ -177,13 +181,13 @@ namespace UE::Editor::DataStorage
 		TArray<TWeakObjectPtr<const UScriptStruct>> ColumnsCopy = RequestedTedsColumns;
 		
 		// Lambda to create the constructor for a given list of columns
-		auto ColumnConstructor = [this, &IndexOffset, &NewColumnMap](
+		auto ColumnConstructor = [this, &IndexOffset, &NewColumnMap, HeaderWidgetPurposeRow](
 			TUniquePtr<FTypedElementWidgetConstructor> Constructor, TConstArrayView<TWeakObjectPtr<const UScriptStruct>> MatchedColumns)
 			{
 				TSharedPtr<FTypedElementWidgetConstructor> CellConstructor(Constructor.Release());
 
 				TSharedPtr<FTypedElementWidgetConstructor> HeaderConstructor =
-					TableViewerUtils::CreateHeaderWidgetConstructor(*StorageUi, FMetaDataView(), MatchedColumns, CellWidgetPurposes);
+					TableViewerUtils::CreateHeaderWidgetConstructor(*StorageUi, FMetaDataView(), MatchedColumns, HeaderWidgetPurposeRow);
 			
 				FName NameId = TableViewerUtils::FindLongestMatchingName(MatchedColumns, IndexOffset);
 
@@ -202,56 +206,9 @@ namespace UE::Editor::DataStorage
 			};
 
 		// Create the widget constructors for the columns
-		for(const FName& WidgetPurpose : CellWidgetPurposes)
-		{
-			StorageUi->CreateWidgetConstructors(WidgetPurpose, MatchApproach::LongestMatch, ColumnsCopy, 
+		StorageUi->CreateWidgetConstructors(CellWidgetPurposeRow, MatchApproach::LongestMatch, ColumnsCopy, 
 			FMetaDataView(), ColumnConstructor);
-		}
-
-		// For any remaining columns, we'll try to find and use any default widgets
-		for (TWeakObjectPtr<const UScriptStruct>& ColumnType : ColumnsCopy)
-		{
-			auto AssignWidgetToColumn = [this, ColumnType, &IndexOffset, &NewColumnMap](
-				TUniquePtr<FTypedElementWidgetConstructor> Constructor, TConstArrayView<TWeakObjectPtr<const UScriptStruct>>)
-			{
-				TSharedPtr<FTypedElementWidgetConstructor> CellConstructor(Constructor.Release());
-
-				TSharedPtr<FTypedElementWidgetConstructor> HeaderConstructor =
-					TableViewerUtils::CreateHeaderWidgetConstructor(*StorageUi, FMetaDataView(), {ColumnType}, CellWidgetPurposes);
-
-				FName NameId = FName(ColumnType->GetDisplayNameText().ToString());
-
-				TArray<TWeakObjectPtr<const UScriptStruct>> MatchedColumnsCopy({ColumnType});
-				TSharedRef<FTedsTableViewerColumn> Column = MakeShared<FTedsTableViewerColumn>(NameId, CellConstructor, MoveTemp(MatchedColumnsCopy), HeaderConstructor);
-				
-				Column->SetIsRowVisibleDelegate(FTedsTableViewerColumn::FIsRowVisible::CreateRaw(this, &FTedsTableViewerModel::IsRowVisible));
-
-				NewColumnMap.Emplace(ColumnType, Column);
-				
-				++IndexOffset;
-				return false;
-			};
-
-			const int32 BeforeIndexOffset = IndexOffset;
-			
-			for(const FName& WidgetPurpose : CellWidgetPurposes)
-			{
-				const FName DefaultWidgetPurpose(WidgetPurpose.ToString() + TEXT(".Default"));
-
-				StorageUi->CreateWidgetConstructors(DefaultWidgetPurpose, FMetaDataView(), AssignWidgetToColumn);
-				
-				if (BeforeIndexOffset != IndexOffset)
-				{
-					break;
-				}
-			}
-
-			if (BeforeIndexOffset == IndexOffset)
-			{
-				++IndexOffset;
-			}
-		}
-
+		
 		// Add the actual UI columns in the order the Teds Columns were specified
 		for (const TWeakObjectPtr<const UScriptStruct>& ColumnType : RequestedTedsColumns)
 		{

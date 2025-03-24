@@ -65,7 +65,9 @@ void FFabMyLibraryContentSource::GetAssetViewInitParams(UE::Editor::ContentBrows
 
 	OutInitParams.Columns = { FNameColumn::StaticStruct(), FUrlColumn::StaticStruct() };
 
-	OutInitParams.WidgetPurposes = { FName("General.Cell") }; 
+	OutInitParams.CellWidgetPurpose = IUiProvider::FPurposeID(IUiProvider::FPurposeInfo(
+		"General", "Cell", NAME_None).GeneratePurposeID());
+
 }
 
 #undef LOCTEXT_NAMESPACE

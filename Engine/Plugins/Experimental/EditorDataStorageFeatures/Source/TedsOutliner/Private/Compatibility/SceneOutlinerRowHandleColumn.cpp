@@ -37,7 +37,9 @@ void FSceneOutlinerRowHandleColumn::CreateWidgetConstructor()
 	IUiProvider* StorageUi = GetMutableDataStorageFeature<IUiProvider>(UiFeatureName);
 	checkf(StorageUi, TEXT("FSceneOutlinerRowHandleColumn created before data storage interfaces were initialized."))
 	
-	StorageUi->CreateWidgetConstructors(TEXT("General.Cell.RowHandle"), FMetaDataView(), AssignWidgetToColumn);
+	StorageUi->CreateWidgetConstructors(
+		StorageUi->FindPurpose(IUiProvider::FPurposeInfo("General", "Cell", "RowHandle").GeneratePurposeID()),
+		FMetaDataView(), AssignWidgetToColumn);
 }
 
 

@@ -32,7 +32,7 @@ namespace UE::Editor::DataStorage
 		DECLARE_DELEGATE_OneParam(FOnSelectionChanged, RowHandle)
 
 		SLATE_BEGIN_ARGS(STedsTileViewer)
-			: _WidgetPurpose(TEXT("General.Cell")) // TODO: Have a better "default" widget for tiles
+			: _WidgetPurpose()
 			, _SelectionMode(ESelectionMode::Type::Single)
 			, _ItemHeight(128)
 			, _ItemWidth(128)
@@ -47,8 +47,8 @@ namespace UE::Editor::DataStorage
 		// Optional list of columns to give TEDS UI when creating the tile widget
 		SLATE_ARGUMENT(TArray<TWeakObjectPtr<const UScriptStruct>>, Columns)
 
-		// The widget purpose to use to create the widgets
-		SLATE_ARGUMENT(FName, WidgetPurpose)
+		// The widget purpose to use to create the tile widget
+		SLATE_ARGUMENT(IUiProvider::FPurposeID, WidgetPurpose)
 		
 		// Delegate called when the selection changes
 		SLATE_EVENT(FOnSelectionChanged, OnSelectionChanged)
@@ -113,7 +113,7 @@ namespace UE::Editor::DataStorage
 		TSharedPtr<ITedsWidget> TedsWidget;
 
 		// The widget purpose used to generate tiles
-		FName WidgetPurpose;
+		IUiProvider::FPurposeID WidgetPurpose;
 
 		// Optional columns to use when matching the tile widget
 		TArray<TWeakObjectPtr<const UScriptStruct>> Columns;

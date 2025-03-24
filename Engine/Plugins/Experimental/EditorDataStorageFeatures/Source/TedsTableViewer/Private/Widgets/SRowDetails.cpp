@@ -18,8 +18,6 @@ namespace UE::Editor::DataStorage
 	{
 		static const FName NameColumn(TEXT("Name"));
 		static const FName DataColumn(TEXT("Data"));
-		static TArray<FName> DefaultWidgetPurposes = { FName(TEXT("RowDetails.Cell.Large")),
-			FName(TEXT("RowDetails.Cell")), FName(TEXT("General.Cell.Large")), FName(TEXT("General.Cell")) };
 	} // namespace Widgets::Private
 
 	//
@@ -29,11 +27,12 @@ namespace UE::Editor::DataStorage
 	void SRowDetails::Construct(const FArguments& InArgs)
 	{
 		bShowAllDetails = InArgs._ShowAllDetails;
-		WidgetPurposes = InArgs._WidgetPurposesOverride;
+		
+		WidgetPurpose = InArgs._WidgetPurposeOverride;
 
-		if(WidgetPurposes.IsEmpty())
+		if(!WidgetPurpose.IsSet())
 		{
-			WidgetPurposes = Widgets::Private::DefaultWidgetPurposes;
+			WidgetPurpose = IUiProvider::FPurposeInfo("RowDetails", "Cell", "Large").GeneratePurposeID();
 		}
 
 		checkf(AreEditorDataStorageFeaturesEnabled(), TEXT("Unable to initialize SRowDetails without the editor data storage interfaces."));
@@ -76,24 +75,23 @@ namespace UE::Editor::DataStorage
 					Columns.Emplace(&ColumnType);
 					return true;
 				});
+
+			RowHandle PurposeRow = DataStorageUi->FindPurpose(WidgetPurpose);
 			
-			for (const FName& Purpose : WidgetPurposes)
-			{
-				DataStorageUi->CreateWidgetConstructors(Purpose, IUiProvider::EMatchApproach::LongestMatch,
+			DataStorageUi->CreateWidgetConstructors(PurposeRow, IUiProvider::EMatchApproach::LongestMatch,
 					Columns, {}, [this, Row](
 						TUniquePtr<FTypedElementWidgetConstructor> Constructor, TConstArrayView<TWeakObjectPtr<const UScriptStruct>> Columns)
 					{
 						Items.Add(MakeShared<FRowDetailsItem>(nullptr, MoveTemp(Constructor), Row));
 						return true;
 					});
-			}
 			
 			if (bShowAllDetails)
 			{
 				// Create defaults for the remaining widgets.
 				for (TWeakObjectPtr<const UScriptStruct> Column : Columns)
 				{
-					DataStorageUi->CreateWidgetConstructors(FName(TEXT("General.Cell.Default")), {},
+					DataStorageUi->CreateWidgetConstructors(DataStorageUi->FindPurpose(DataStorageUi->GetDefaultWidgetPurposeID()), {},
 						[this, Column, Row](
 							TUniquePtr<FTypedElementWidgetConstructor> Constructor, TConstArrayView<TWeakObjectPtr<const UScriptStruct>> Columns)
 						{
@@ -128,7 +126,7 @@ namespace UE::Editor::DataStorage
 	//
 	// SRowDetailsRow
 	//
-	void SRowDetailsRow::Construct(const FArguments& Args, const TSharedRef<STableViewBase>& OwnerTableView,ICoreProvider* InDataStorage,
+	void SRowDetailsRow::Construct(const FArguments& Args, const TSharedRef<STableViewBase>& OwnerTableView, ICoreProvider* InDataStorage,
 			IUiProvider* InDataStorageUi)
 	{
 		Item = Args._Item;

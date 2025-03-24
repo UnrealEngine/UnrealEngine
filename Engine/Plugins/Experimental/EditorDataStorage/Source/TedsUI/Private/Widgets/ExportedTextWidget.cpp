@@ -18,7 +18,7 @@
 void UExportedTextWidgetFactory::RegisterWidgetConstructors(UE::Editor::DataStorage::ICoreProvider& DataStorage,
 	UE::Editor::DataStorage::IUiProvider& DataStorageUi) const
 {
-	DataStorageUi.RegisterWidgetFactory(FName(TEXT("General.Cell.Default")), FExportedTextWidgetConstructor::StaticStruct());
+	DataStorageUi.RegisterWidgetFactory(DataStorageUi.FindPurpose(DataStorageUi.GetDefaultWidgetPurposeID()), FExportedTextWidgetConstructor::StaticStruct());
 }
 
 //
@@ -41,7 +41,7 @@ TConstArrayView<const UScriptStruct*> FExportedTextWidgetConstructor::GetAdditio
     	return Columns;
 }
 
-const UE::Editor::DataStorage::Queries::FConditions* FExportedTextWidgetConstructor::GetQueryConditions() const
+const UE::Editor::DataStorage::Queries::FConditions* FExportedTextWidgetConstructor::GetQueryConditions(const UE::Editor::DataStorage::ICoreProvider* Storage) const
 {
 	// For the exported text widget, the query condition we are matched against is the column we are exporting text for
 	if(MatchedColumn.IsCompiled() && !MatchedColumn.IsEmpty())

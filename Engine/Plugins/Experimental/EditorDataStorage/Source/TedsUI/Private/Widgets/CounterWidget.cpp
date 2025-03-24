@@ -32,7 +32,9 @@ FAutoConsoleCommand EnableCounterWidgetsConsoleCommand(
 // UCounterWidgetFactory
 //
 
-FName UCounterWidgetFactory::WigetPurpose(TEXT("LevelEditor.StatusBar.ToolBar"));
+UE::Editor::DataStorage::IUiProvider::FPurposeID UCounterWidgetFactory::LevelEditorWidgetPurpose(
+	UE::Editor::DataStorage::IUiProvider::FPurposeInfo("LevelEditor", "StatusBar", "Toolbar").GeneratePurposeID());
+
 bool UCounterWidgetFactory::bAreCounterWidgetsEnabled{ false };
 bool UCounterWidgetFactory::bHasBeenSetup{ false };
 
@@ -80,9 +82,10 @@ void UCounterWidgetFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProvid
 
 void UCounterWidgetFactory::RegisterWidgetPurposes(UE::Editor::DataStorage::IUiProvider& DataStorageUi) const
 {
-	using namespace UE::Editor::DataStorage;
-	DataStorageUi.RegisterWidgetPurpose(WigetPurpose, IUiProvider::EPurposeType::Generic,
-		LOCTEXT("ToolBarPurposeDescription", "Widgets added to the status bar at the bottom editor of the main editor window."));
+	DataStorageUi.RegisterWidgetPurpose(
+		UE::Editor::DataStorage::IUiProvider::FPurposeInfo("LevelEditor", "StatusBar", "Toolbar",
+			UE::Editor::DataStorage::IUiProvider::EPurposeType::Generic,
+			LOCTEXT("ToolBarPurposeDescription", "Widgets added to the status bar at the bottom editor of the main editor window.")));
 }
 
 void UCounterWidgetFactory::RegisterWidgetConstructors(UE::Editor::DataStorage::ICoreProvider& DataStorage,
@@ -100,7 +103,7 @@ void UCounterWidgetFactory::RegisterWidgetConstructors(UE::Editor::DataStorage::
 		Where().
 			All<FTypedElementSlateWidgetReferenceColumn>().
 		Compile());
-	DataStorageUi.RegisterWidgetFactory(WigetPurpose, MoveTemp(WidgetCounter));
+	DataStorageUi.RegisterWidgetFactory(DataStorageUi.FindPurpose(LevelEditorWidgetPurpose), MoveTemp(WidgetCounter));
 }
 
 void UCounterWidgetFactory::EnableCounterWidgets()
@@ -115,15 +118,15 @@ void UCounterWidgetFactory::SetupMainWindowIntegrations(TSharedPtr<SWindow> Pare
 	{
 		using namespace UE::Editor::DataStorage;
 
-		IUiProvider* UiInterface = GetMutableDataStorageFeature<IUiProvider>(UiFeatureName);
+		UE::Editor::DataStorage::IUiProvider* UiInterface = GetMutableDataStorageFeature<UE::Editor::DataStorage::IUiProvider>(UiFeatureName);
 		checkf(UiInterface, TEXT(
 			"FEditorDataStorageUiModule tried to integrate with the main window before the "
 			"TEDS UI interface is available."));
 
-		UToolMenu* Menu = UToolMenus::Get()->ExtendMenu(WigetPurpose);
+		UToolMenu* Menu = UToolMenus::Get()->ExtendMenu("LevelEditor.StatusBar.Toolbar");
 
 		TArray<TSharedRef<SWidget>> Widgets;
-		UiInterface->ConstructWidgets(WigetPurpose, {},
+		UiInterface->ConstructWidgets(UiInterface->FindPurpose(LevelEditorWidgetPurpose), {},
 			[&Widgets](const TSharedRef<SWidget>& NewWidget, UE::Editor::DataStorage::RowHandle Row)
 			{
 				Widgets.Add(NewWidget);
@@ -160,8 +163,7 @@ FCounterWidgetConstructor::FCounterWidgetConstructor()
 
 TConstArrayView<const UScriptStruct*> FCounterWidgetConstructor::GetAdditionalColumnsList() const
 {
-	using namespace UE::Editor::DataStorage;
-	static TTypedElementColumnTypeList<FCounterWidgetColumn, FTypedElementU32IntValueCacheColumn> Columns;
+	static UE::Editor::DataStorage::TTypedElementColumnTypeList<FCounterWidgetColumn, FTypedElementU32IntValueCacheColumn> Columns;
 	return Columns;
 }
 

@@ -11,7 +11,8 @@ namespace UE::Editor::ContentBrowser
 {
 	namespace Private
 	{
-		static const FName Purpose("ContentBrowser.AssetView");
+		static const DataStorage::IUiProvider::FPurposeID
+			Purpose(DataStorage::IUiProvider::FPurposeInfo("ContentBrowser", "AssetView", NAME_None).GeneratePurposeID());
 	}
 	
 	void SContentSource::Construct(const FArguments& InArgs)
@@ -68,7 +69,7 @@ namespace UE::Editor::ContentBrowser
 			return false;
 		};
 
-		DataStorageUi->CreateWidgetConstructors(Private::Purpose, FMetaDataView(), AssignWidgetToColumn);
+		DataStorageUi->CreateWidgetConstructors(DataStorageUi->FindPurpose(Private::Purpose), FMetaDataView(), AssignWidgetToColumn);
 
 		TSharedPtr<SWidget> AssetViewWidget;
 		
