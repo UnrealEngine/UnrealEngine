@@ -402,11 +402,17 @@ namespace LumenScreenProbeGather
 		return StateFrameIndex;
 	}
 
-	uint32 GetIntegrateDownsampleFactor()
+	uint32 GetIntegrateDownsampleFactor(const FViewInfo& View)
 	{
 		// For now downsampling is only supported on a specific rendering path
 		if (LumenShortRangeAO::ShouldApplyDuringIntegration()
-			|| GLumenScreenProbeIntegrationTileClassification == 0)
+			|| GLumenScreenProbeIntegrationTileClassification == 0
+			// For now, we don't support ScreenProbeGather integrate downsample factor !=1.
+			// Substrate overflow tiles are randomly scatter (i.e.,  not grouped in 2x2 8px-Tile), which causes a lot of complication. 
+			// * Classification: this can be handled by loading 4 8x8-subtile to mark correctly the type of integration. 
+			// * BuildTileList: the BuildTileList output a single 8x8 tile, which makes difficult to use the 4 8x8-subtile approch. The 8x8 tile is mapped onto a 16x16 pixel region during the Integrate step.
+			// * Integrate: 8x8 pixels out of the 16x16 area are selected with a jitter for the actual shading.
+			|| (Substrate::IsSubstrateEnabled() && !Substrate::IsSubstrateBlendableGBufferEnabled(View.GetShaderPlatform()))) 
 		{
 			return 1;
 		}
@@ -1339,7 +1345,7 @@ void InterpolateAndIntegrate(
 	const bool bUseTileClassification = GLumenScreenProbeIntegrationTileClassification != 0 && LumenScreenProbeGather::GetDiffuseIntegralMethod() != 2;
 	const bool bSupportBackfaceDiffuse = BackfaceDiffuseIndirect != nullptr;
 	const int32 RoughSpecularSamplingMode = GLumenScreenProbeRoughSpecularSamplingMode > 0 ? 1 : 0;
-	const int32 IntegrateDownsampleFactor = LumenScreenProbeGather::GetIntegrateDownsampleFactor();
+	const int32 IntegrateDownsampleFactor = LumenScreenProbeGather::GetIntegrateDownsampleFactor(View);
 	const FIntPoint IntegrateBufferSize = FIntPoint::DivideAndRoundUp(SceneTextures.Config.Extent, IntegrateDownsampleFactor);
 	const FIntPoint IntegrateViewSize = FIntPoint::DivideAndRoundUp(View.ViewRect.Size(), IntegrateDownsampleFactor);
 	const FIntPoint ViewportIntegrateTileDimensions = FIntPoint::DivideAndRoundUp(IntegrateViewSize, GScreenProbeIntegrateTileSize);
@@ -1423,7 +1429,7 @@ void InterpolateAndIntegrate(
 				FScreenProbeTileClassificationMarkCS::FPermutationDomain PermutationVector;
 				PermutationVector.Set<FScreenProbeTileClassificationMarkCS::FOverflowTile>(bOverflow);
 				PermutationVector.Set<FScreenProbeTileClassificationMarkCS::FSupportBackfaceDiffuse>(bSupportBackfaceDiffuse);
-				PermutationVector.Set<FScreenProbeTileClassificationMarkCS::FOutputDownsampledDepth>(LumenScreenProbeGather::GetIntegrateDownsampleFactor() != 1 && !ScreenSpaceBentNormalParameters.DownsampledSceneDepth);
+				PermutationVector.Set<FScreenProbeTileClassificationMarkCS::FOutputDownsampledDepth>(LumenScreenProbeGather::GetIntegrateDownsampleFactor(View) != 1 && !ScreenSpaceBentNormalParameters.DownsampledSceneDepth);
 				PermutationVector.Set<FScreenProbeTileClassificationMarkCS::FIntegrateDownsampleFactor>(IntegrateDownsampleFactor);
 				PermutationVector = FScreenProbeTileClassificationMarkCS::RemapPermutation(PermutationVector);
 				auto ComputeShader = View.ShaderMap->GetShader<FScreenProbeTileClassificationMarkCS>(PermutationVector);
@@ -1770,7 +1776,7 @@ void UpdateHistoryScreenProbeGather(
 		PermutationVector.Set< FScreenProbeTemporalReprojectionCS::FFastUpdateModeNeighborhoodClamp>(GLumenScreenProbeTemporalFastUpdateModeUseNeighborhoodClamp != 0);
 		PermutationVector.Set< FScreenProbeTemporalReprojectionCS::FHistoryRejectBasedOnNormal>(bRejectBasedOnNormal);
 		PermutationVector.Set< FScreenProbeTemporalReprojectionCS::FSupportBackfaceDiffuse >(bSupportBackfaceDiffuse);
-		PermutationVector.Set< FScreenProbeTemporalReprojectionCS::FIntegrateDownsampleFactor >(LumenScreenProbeGather::GetIntegrateDownsampleFactor());
+		PermutationVector.Set< FScreenProbeTemporalReprojectionCS::FIntegrateDownsampleFactor >(LumenScreenProbeGather::GetIntegrateDownsampleFactor(View));
 		PermutationVector.Set< FScreenProbeTemporalReprojectionCS::FShortRangeAOMode >(bSupportShortRangeAO ? (LumenShortRangeAO::UseBentNormal() ? 2 : 1) : 0);
 		PermutationVector.Set< FScreenProbeTemporalReprojectionCS::FShortRangeAODownsampleFactor >(LumenShortRangeAO::GetDownsampleFactor());
 		PermutationVector = FScreenProbeTemporalReprojectionCS::RemapPermutation(PermutationVector);
@@ -2490,7 +2496,7 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenScreenProbeGather(
 
 	FScreenProbeIntegrateParameters IntegrateParameters;
 	{
-		const int32 IntegrateDownsampleFactor = LumenScreenProbeGather::GetIntegrateDownsampleFactor();
+		const int32 IntegrateDownsampleFactor = LumenScreenProbeGather::GetIntegrateDownsampleFactor(View);
 		const int32 ShortRangeAODownsampleFactor = LumenShortRangeAO::GetDownsampleFactor();
 
 		IntegrateParameters.DownsampledSceneDepth = nullptr;
