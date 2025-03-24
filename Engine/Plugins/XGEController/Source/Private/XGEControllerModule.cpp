@@ -27,7 +27,13 @@
 	#include "Windows/HideWindowsPlatformTypes.h"
 
 	#define XGE_CONTROL_WORKER_NAME		TEXT("XGEControlWorker")
+#ifdef _M_ARM64EC
+	#define XGE_CONTROL_WORKER_FILENAME	TEXT("XGEControlWorkerarm64ec.exe")
+#elif PLATFORM_CPU_ARM_FAMILY
+	#define XGE_CONTROL_WORKER_FILENAME	TEXT("XGEControlWorkerarm64.exe")
+#else
 	#define XGE_CONTROL_WORKER_FILENAME	TEXT("XGEControlWorker.exe")
+#endif
 
 FString GetControlWorkerBinariesPath()
 {
@@ -36,7 +42,7 @@ FString GetControlWorkerBinariesPath()
 
 FString GetControlWorkerExePath()
 {
-	return FPaths::EngineDir() / TEXT("Binaries/Win64/XGEControlWorker.exe");
+	return FPaths::EngineDir() / TEXT("Binaries/Win64/") / XGE_CONTROL_WORKER_FILENAME;
 }
 
 #else

@@ -18,15 +18,20 @@ public class ShaderCompileWorkerTarget : TargetRules
 
         if (bUseXGEController && (Target.Platform == UnrealTargetPlatform.Win64) && Configuration == UnrealTargetConfiguration.Development)
         {
-            // The interception interface in XGE requires that the parent and child processes have different filenames on disk.
-            // To avoid building an entire separate worker just for this, we duplicate the ShaderCompileWorker in a post build step.
-            const string SrcPath  = "$(BinaryDir)\\$(TargetName).exe";
-            const string DestPath = "$(BinaryDir)\\XGEControlWorker.exe";
+			foreach (UnrealArch Arch in Target.Architectures.Architectures)
+			{
+				string ArchName = Arch.bIsX64 ? "" : Arch.ToString();
 
-            PostBuildSteps.Add(string.Format("echo Copying {0} to {1}", SrcPath, DestPath));
-            PostBuildSteps.Add(string.Format("copy /Y /B \"{0}\" /B \"{1}\" >nul:", SrcPath, DestPath));
+				// The interception interface in XGE requires that the parent and child processes have different filenames on disk.
+				// To avoid building an entire separate worker just for this, we duplicate the ShaderCompileWorker in a post build step.
+				string SrcPath  = "$(BinaryDir)\\$(TargetName)" + ArchName + ".exe";
+				string DestPath = "$(BinaryDir)\\XGEControlWorker" + ArchName + ".exe";
 
-			AdditionalBuildProducts.Add(DestPath);
+				PostBuildSteps.Add(string.Format("echo Copying {0} to {1}", SrcPath, DestPath));
+				PostBuildSteps.Add(string.Format("copy /Y /B \"{0}\" /B \"{1}\" >nul:", SrcPath, DestPath));
+
+				AdditionalBuildProducts.Add(DestPath);
+			}
         }
 
 		// Turn off various third party features we don't need
