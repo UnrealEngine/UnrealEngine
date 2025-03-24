@@ -5,6 +5,7 @@
 #include "BaseGizmos/GizmoRenderingUtil.h"
 #include "BaseGizmos/ViewAdjustedStaticMeshGizmoComponent.h"
 #include "FrameTypes.h"
+#include "Misc/AxisDisplayInfo.h"
 
 namespace ViewBasedTransformAdjustersLocals
 {
@@ -78,6 +79,7 @@ namespace ViewBasedTransformAdjustersLocals
 
 		if (Settings.bMirrorBasedOnOctant)
 		{
+			// Coordinate axis are mirrored based on view octant to allow for easier access to all gizmo controls
 			FVector3d GizmoSpaceDirectionTowardCamera;
 			if (View.IsPerspectiveProjection())
 			{
@@ -95,6 +97,12 @@ namespace ViewBasedTransformAdjustersLocals
 				{
 					ComponentToGizmo.Mirror(Axes[Dim], EAxis::None);
 				}
+			}
+			if (AxisDisplayInfo::GetAxisDisplayCoordinateSystem() == EAxisList::LeftUpForward)
+			{
+				// LeftUpForward coordinate system display mirrors Unreal's engine Y so that axis is pointed to the left
+				// This effectively undoes the mirroring that occurs in GetRotatedBaseTransform
+				ComponentToGizmo.Mirror(EAxis::Y, EAxis::None);
 			}
 		}
 

@@ -8,23 +8,31 @@
 #include "BaseGizmos/ViewBasedTransformAdjusters.h"
 #include "BaseGizmos/ViewAdjustedStaticMeshGizmoComponent.h"
 #include "Components/SceneComponent.h"
+#include "Misc/AxisDisplayInfo.h"
 #include "Misc/EnumRange.h" // MakeFlagsRange
 
 
 FTransform UE::GizmoUtil::GetRotatedBasisTransform(const FTransform& TransformIn, EAxis::Type AxisToBeX)
 {
+	FTransform Result = TransformIn;
 	if (AxisToBeX == EAxis::Y)
 	{
 		FQuat RotationQuat(FMatrix(FVector::YAxisVector, FVector::ZAxisVector, FVector::XAxisVector, FVector::ZeroVector));
-		return TransformIn * RotationQuat;
+		Result = TransformIn * RotationQuat;
+		
 	}
 	else if (AxisToBeX == EAxis::Z)
 	{
 		FQuat RotationQuat(FMatrix(FVector::ZAxisVector, FVector::XAxisVector, FVector::YAxisVector, FVector::ZeroVector));
-		return TransformIn * RotationQuat;
+		Result = TransformIn * RotationQuat;
 	}
 
-	return TransformIn;
+	if (AxisDisplayInfo::GetAxisDisplayCoordinateSystem() == EAxisList::LeftUpForward)
+	{
+		Result.Mirror(EAxis::Y, EAxis::None);
+	}
+
+	return Result;
 }
 
 void UE::GizmoUtil::InitializeSubGizmoElementsWithMesh(const FInitMeshSubGizmoParams& Params,
