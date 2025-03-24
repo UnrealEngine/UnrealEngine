@@ -227,6 +227,18 @@ namespace MutableMeshPreviewUtils
 				bCanBeConverted = false;
 			}
 
+			// SKIN WEIGHTS CHECK
+			VertexBuffers.FindChannel(mu::EMeshBufferSemantic::BoneIndices, 0, &Buffer, &Channel);
+			if (Buffer == -1)
+			{
+				if (bLogFindingsToConsole)
+				{
+					UE_LOG(LogMutable, Warning, TEXT("\tSkinning Buffer not found."));
+				}
+
+				bCanBeConverted = false;
+			}
+
 			// TANGENT BUFFER INDEX CHECK
 			VertexBuffers.FindChannel(mu::EMeshBufferSemantic::Tangent, 0, &Buffer, &Channel);
 			if (Buffer == -1)
