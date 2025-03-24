@@ -116,7 +116,7 @@ namespace UE::Editor::DataStorage
 		if (!Widget.IsValid())
 		{
 			Widget = SNew(STextBlock)
-				.Text(FText::FromString(ColumnName.ToString()));
+				.Text(CellWidgetConstructor ? CellWidgetConstructor->CreateWidgetDisplayNameText(Storage) : FText::FromString(ColumnName.ToString()));
 		}
 		
 		SHeaderRow::FColumn::FArguments Column = SHeaderRow::Column(ColumnName)
