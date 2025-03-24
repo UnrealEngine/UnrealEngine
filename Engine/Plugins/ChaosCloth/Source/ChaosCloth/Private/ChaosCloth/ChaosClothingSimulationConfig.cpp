@@ -151,9 +151,16 @@ namespace Chaos
 
 			// Velocity scale
 			{
+				Property->AddValue(TEXT("VelocityScaleSpace"), (int32)ClothConfig->VelocityScaleSpace, AnimatablePropertyFlags);
 				Property->AddValue(TEXT("LinearVelocityScale"), FVector3f(ClothConfig->LinearVelocityScale), AnimatablePropertyFlags);
 				Property->AddValue(TEXT("AngularVelocityScale"), ClothConfig->AngularVelocityScale, AnimatablePropertyFlags);
 				Property->AddValue(TEXT("FictitiousAngularScale"), ClothConfig->FictitiousAngularScale, AnimatablePropertyFlags);
+
+				static const FVector3f DefaultLinearClamp = { TNumericLimits<float>::Max(), TNumericLimits<float>::Max(), TNumericLimits<float>::Max() };
+				Property->AddValue(TEXT("MaxLinearVelocity"), ClothConfig->bEnableLinearVelocityClamping ? ClothConfig->MaxLinearVelocity : DefaultLinearClamp, AnimatablePropertyFlags);
+				Property->AddValue(TEXT("MaxLinearAcceleration"), ClothConfig->bEnableLinearAccelerationClamping ? ClothConfig->MaxLinearAcceleration : DefaultLinearClamp, AnimatablePropertyFlags);
+				Property->AddValue(TEXT("MaxAngularVelocity"), ClothConfig->bEnableAngularVelocityClamping ? ClothConfig->MaxAngularVelocity : TNumericLimits<float>::Max(), AnimatablePropertyFlags);
+				Property->AddValue(TEXT("MaxAngularAcceleration"), ClothConfig->bEnableAngularAccelerationClamping ? ClothConfig->MaxAngularAcceleration : TNumericLimits<float>::Max(), AnimatablePropertyFlags);
 			}
 
 			// Aerodynamics

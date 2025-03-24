@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
+#include "Chaos/SoftsSimulationSpace.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "ClothConfig.h"
@@ -398,6 +399,12 @@ public:
 	FChaosClothWeightedValue AnimDriveDamping = { 0.f, 1.f };
 
 	/**
+	 * All vector properties in this section (e.g., Linear Velocity Scale, Max Linear Acceleration)
+	 * will be evaluated in this space.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Animation Properties")
+	EChaosSoftsSimulationSpace VelocityScaleSpace = EChaosSoftsSimulationSpace::ReferenceBoneSpace;
+	/**
 	 * The amount of linear velocities sent to the local cloth space from the reference bone
 	 * (the closest bone to the root on which the cloth section has been skinned, or the root itself if the cloth isn't skinned).
 	 */
@@ -405,11 +412,63 @@ public:
 	FVector LinearVelocityScale = { 0.75f, 0.75f, 0.75f };
 
 	/**
+	 * Enable linear velocity clamping.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Animation Properties", meta = (InlineEditConditionToggle))
+	bool bEnableLinearVelocityClamping = false;
+
+	/**
+	 * The maximum amount of linear velocity sent to the local cloth space from the reference bone
+	 * (the closest bone to the root on which the cloth section has been skinned, or the root itself if the cloth isn't skinned).
+	 */
+	UPROPERTY(EditAnywhere, Category = "Animation Properties", meta = (ClampMin = "0", EditCondition = "bEnableLinearVelocityClamping"))
+	FVector3f MaxLinearVelocity = { 1000.f, 1000.f, 1000.f }; // Approx 22mph or 36kph per direction
+
+	/**
+	 * Enable linear acceleration clamping.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Animation Properties", meta = (InlineEditConditionToggle))
+	bool bEnableLinearAccelerationClamping = false;
+
+	/**
+	 * The maximum amount of linear acceleration sent to the local cloth space from the reference bone
+	 * (the closest bone to the root on which the cloth section has been skinned, or the root itself if the cloth isn't skinned).
+	 */
+	UPROPERTY(EditAnywhere, Category = "Animation Properties", meta = (ClampMin = "0", EditCondition = "bEnableLinearAccelerationClamping"))
+	FVector3f MaxLinearAcceleration = { 60000.f, 60000.f, 60000.f };
+
+	/**
 	 * The amount of angular velocities sent to the local cloth space from the reference bone
 	 * (the closest bone to the root on which the cloth section has been skinned, or the root itself if the cloth isn't skinned).
 	 */
 	UPROPERTY(EditAnywhere, Category = "Animation Properties", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
 	float AngularVelocityScale = 0.75f;
+
+	/**
+	 * Enable angular velocity clamping.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Animation Properties", meta = (InlineEditConditionToggle))
+	bool bEnableAngularVelocityClamping = false;
+
+	/**
+	 * The maximum amount of angular velocity sent to the local cloth space from the reference bone
+	 * (the closest bone to the root on which the cloth section has been skinned, or the root itself if the cloth isn't skinned).
+	 */
+	UPROPERTY(EditAnywhere, Category = "Animation Properties", meta = (ClampMin = "0", EditCondition = "bEnableAngularVelocityClamping"))
+	float MaxAngularVelocity = 200.f;
+
+	/**
+	 * Enable angular acceleration clamping.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Animation Properties", meta = (InlineEditConditionToggle))
+	bool bEnableAngularAccelerationClamping = false;
+
+	/**
+	 * The maximum amount of angular acceleration sent to the local cloth space from the reference bone
+	 * (the closest bone to the root on which the cloth section has been skinned, or the root itself if the cloth isn't skinned).
+	 */
+	UPROPERTY(EditAnywhere, Category = "Animation Properties", meta = (ClampMin = "0", EditCondition = "bEnableAngularAccelerationClamping"))
+	float MaxAngularAcceleration = 12000.f;
 
 	/**
 	 * The portion of the angular velocity that is used to calculate the strength of all fictitious forces (e.g. centrifugal force).
