@@ -133,7 +133,8 @@ void ALobbyBeaconHost::ProcessLogin(ALobbyBeaconClient* ClientActor, const FStri
 		*InSessionId,
 		*InUniqueId.ToString(),
 		*UrlString,
-		ClientActor ? *ClientActor->GetNetConnection()->LowLevelDescribe() : TEXT("NULL"));
+		ClientActor ? (ClientActor->GetNetConnection() ? *ClientActor->GetNetConnection()->LowLevelDescribe() : TEXT("NULL")) : TEXT("NULL"));
+
 
 	if (ClientActor)
 	{
