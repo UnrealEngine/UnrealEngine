@@ -2,6 +2,10 @@
 
 #include "PhysicsAssetEditorSharedData.h"
 #include "Animation/MirrorDataTable.h"
+#include "Chaos/GeometryQueries.h"
+#include "Chaos/Box.h"
+#include "Chaos/Capsule.h"
+#include "Chaos/Sphere.h"
 #include "PhysicsAssetEditorPhysicsHandleComponent.h"
 #include "PhysicsAssetRenderUtils.h"
 #include "PhysicsAssetEditorSelection.h"
@@ -93,6 +97,10 @@ TArray<FPhysicsAssetEditorSharedData::FSelection> CreateBodyPrimitivesSelection(
 		SetSelectedBodiesPrimitivesHelper(BodyIndex, AggGeom.SphylElems, NewSelection, Predicate);
 		SetSelectedBodiesPrimitivesHelper(BodyIndex, AggGeom.ConvexElems, NewSelection, Predicate);
 		SetSelectedBodiesPrimitivesHelper(BodyIndex, AggGeom.TaperedCapsuleElems, NewSelection, Predicate);
+		SetSelectedBodiesPrimitivesHelper(BodyIndex, AggGeom.LevelSetElems, NewSelection, Predicate);
+		SetSelectedBodiesPrimitivesHelper(BodyIndex, AggGeom.SkinnedLevelSetElems, NewSelection, Predicate);
+		SetSelectedBodiesPrimitivesHelper(BodyIndex, AggGeom.MLLevelSetElems, NewSelection, Predicate);
+		SetSelectedBodiesPrimitivesHelper(BodyIndex, AggGeom.SkinnedTriangleMeshElems, NewSelection, Predicate);
 	}
 
 	return NewSelection;
@@ -125,6 +133,105 @@ bool SelectionContainsIndex(CollectionType&& Collection, const int32 InIndex)
 			return InSelection.Index == InIndex; 
 		}
 	) != nullptr;
+}
+
+Chaos::TSphere<Chaos::FReal, 3> ConvertPrimitiveToImplicitObject(const FKSphereElem& Elem)
+{
+	return Chaos::TSphere<Chaos::FReal, 3>(FVector::Zero(), Elem.Radius);
+}
+
+Chaos::FCapsule ConvertPrimitiveToImplicitObject(const FKSphylElem& Elem)
+{
+	// FKSphylElem : Axis of Capsule is along the z-axis of the transform.
+	// FCapsule : Requires two end points for construction.
+	
+	const FVector HalfAxis = FVector::ZAxisVector * Elem.Length * 0.5f;
+	return Chaos::FCapsule(-HalfAxis, HalfAxis, Elem.Radius);
+}
+
+Chaos::TBox<Chaos::FReal, 3> ConvertPrimitiveToImplicitObject(const FKBoxElem& Elem)
+{
+	const FVector HalfExtents = FVector(Elem.X, Elem.Y, Elem.Z) * 0.5f;
+	return Chaos::TBox<Chaos::FReal, 3>(-HalfExtents, HalfExtents);
+}
+
+// Returns true if the two supplied primitive shapes overlap.
+template< typename PrimitiveAType, typename PrimitiveBType > bool DoPrimitivesOverlap(const PrimitiveAType& PrimitiveA, const Chaos::FRigidTransform3& BoneTMA, const PrimitiveBType& PrimitiveB, const Chaos::FRigidTransform3& BoneTMB)
+{
+	auto ImplicitObjectA = ConvertPrimitiveToImplicitObject(PrimitiveA);
+	auto ImplicitObjectB = ConvertPrimitiveToImplicitObject(PrimitiveB);
+
+	const FTransform PrimitiveTMA = PrimitiveA.GetTransform() * BoneTMA;
+	const FTransform PrimitiveTMB = PrimitiveB.GetTransform() * BoneTMB;
+
+	return Chaos::Utilities::CastHelper(ImplicitObjectA, PrimitiveTMA, [ImplicitObjectB, PrimitiveTMB](const auto& Downcast, const auto& FullGeomTransform) 
+		{
+			return Chaos::OverlapQuery(ImplicitObjectB, PrimitiveTMB, Downcast, FullGeomTransform, /*Thickness=*/0); 
+		});
+
+	// TODO: Add support for FKTaperedCapsuleElem - currently unsupported by Chaos::OverlapQuery / CastHelper
+}
+
+// Applies an operator to all primitives in the supplied geometry that could be included in an RBAN simulation.
+template< typename OperationType > void ForEachRBANPrimitive(FKAggregateGeom& AggregateGeometry, OperationType& Operation)
+{
+	for (FKSphereElem& Elem : AggregateGeometry.SphereElems)
+	{
+		Operation(Elem);
+	}
+
+	for (FKBoxElem& Elem : AggregateGeometry.BoxElems)
+	{
+		Operation(Elem);
+	}
+
+	for (FKSphylElem& Elem : AggregateGeometry.SphylElems)
+	{
+		Operation(Elem);
+	}
+
+	// TODO: Add support for FKTaperedCapsuleElem
+}
+
+// Returns true if any of the primitives in either supplied body overlap.
+bool DoBodiesOverlap(TObjectPtr<USkeletalBodySetup> BodyA, TObjectPtr<USkeletalBodySetup> BodyB, TObjectPtr<UPhysicsAsset> PhysicsAsset, TObjectPtr<UPhysicsAssetEditorSkeletalMeshComponent> EditorSkelComp)
+{
+	bool bIsOverlapping = false;
+
+	if (EditorSkelComp)
+	{
+		if (const USkeletalMesh* const EditorSkelMesh = PhysicsAsset->GetPreviewMesh())
+		{
+			// Test each geometry object in Body A against each geometry object in Body B - return true if any overlap.
+
+			const FName BoneNameA = BodyA->BoneName;
+			const int32 BoneIndexA = EditorSkelMesh->GetRefSkeleton().FindBoneIndex(BoneNameA);
+			const Chaos::FRigidTransform3 BoneTMA(EditorSkelComp->GetBoneTransform(BoneIndexA).ToMatrixWithScale());
+
+			const FName BoneNameB = BodyB->BoneName;
+			const int32 BoneIndexB = EditorSkelMesh->GetRefSkeleton().FindBoneIndex(BoneNameB);
+			const Chaos::FRigidTransform3 BoneTMB(EditorSkelComp->GetBoneTransform(BoneIndexB).ToMatrixWithScale());
+
+			auto PrimativeOverlapOuter = [&BoneTMA, &BodyB, &BoneTMB, &bIsOverlapping](const auto PrimitiveA)
+				{
+					auto PrimativeOverlapInner = [&PrimitiveA, &BoneTMA, &BoneTMB, &bIsOverlapping](const auto PrimitiveB)
+						{
+							bIsOverlapping |= DoPrimitivesOverlap(PrimitiveA, BoneTMA, PrimitiveB, BoneTMB);
+						};
+
+					ForEachRBANPrimitive(BodyB->AggGeom, PrimativeOverlapInner); // For each geometry object in Body B
+				};
+
+			ForEachRBANPrimitive(BodyA->AggGeom, PrimativeOverlapOuter); // For each geometry object in Body A
+		}
+	}
+
+	return bIsOverlapping;
+}
+
+bool IsBodyPairCollisionEnabled(TObjectPtr<UPhysicsAsset> PhysicsAsset, const int32 BodyAIndex, const int32 BodyBIndex)
+{
+	return !PhysicsAsset->CollisionDisableTable.Find(FRigidBodyIndexPair(BodyAIndex, BodyBIndex));
 }
 
 // class FScopedBulkSelection //
@@ -1019,6 +1126,7 @@ void FPhysicsAssetEditorSharedData::ClearSelected()
 	SelectedObjects->ClearSelection();
 
 	BroadcastSelectionChanged();
+	UpdateNoCollisionBodies();
 }
 
 void FPhysicsAssetEditorSharedData::ClearSelectedPrimitives()
@@ -1523,6 +1631,13 @@ void FPhysicsAssetEditorSharedData::UpdateNoCollisionBodies()
 {
 	NoCollisionBodies.Empty();
 
+	int32 SelectedBodyIndex = INDEX_NONE;
+
+	if (const FPhysicsAssetEditorSharedData::FSelection* const SelectedBodyOrPrimitive = GetSelectedBodyOrPrimitive())
+	{
+		SelectedBodyIndex = SelectedBodyOrPrimitive->Index;
+	}
+
 	// Query disable table with selected body and every other body.
 	for (int32 i = 0; i <PhysicsAsset->SkeletalBodySetups.Num(); ++i)
 	{
@@ -1530,21 +1645,23 @@ void FPhysicsAssetEditorSharedData::UpdateNoCollisionBodies()
 		{
 			continue;
 		}
-		// Add any bodies with bNoCollision
-		if (PhysicsAsset->SkeletalBodySetups[i]->DefaultInstance.GetCollisionEnabled() == ECollisionEnabled::NoCollision)
+
+		if ((SelectedBodyIndex == INDEX_NONE) || (PhysicsAsset->SkeletalBodySetups[i]->DefaultInstance.GetCollisionEnabled() == ECollisionEnabled::NoCollision))
 		{
+			// Add all bodies if non are selected.
+			// Add any bodies with bNoCollision
 			NoCollisionBodies.Add(i);
 		}
-		else if (GetSelectedBodyOrPrimitive() && i != GetSelectedBodyOrPrimitive()->Index)
+		else if (i != SelectedBodyIndex)
 		{
-			if (!ensure(PhysicsAsset->SkeletalBodySetups[GetSelectedBodyOrPrimitive()->Index]))
+			if (!ensure(PhysicsAsset->SkeletalBodySetups[SelectedBodyIndex]))
 			{
 				continue;
 			}
 			// Add this body if it has disabled collision with selected.
-			FRigidBodyIndexPair Key(i, GetSelectedBodyOrPrimitive()->Index);
+			FRigidBodyIndexPair Key(i, SelectedBodyIndex);
 
-			if (PhysicsAsset->SkeletalBodySetups[GetSelectedBodyOrPrimitive()->Index]->DefaultInstance.GetCollisionEnabled() == ECollisionEnabled::NoCollision ||
+			if (PhysicsAsset->SkeletalBodySetups[SelectedBodyIndex]->DefaultInstance.GetCollisionEnabled() == ECollisionEnabled::NoCollision ||
 				PhysicsAsset->CollisionDisableTable.Find(Key))
 			{
 				NoCollisionBodies.Add(i);
@@ -1608,8 +1725,9 @@ void FPhysicsAssetEditorSharedData::SetCollisionBetweenSelected(const bool bEnab
 			}
 		});
 
-	UpdateNoCollisionBodies();	
+	UpdateNoCollisionBodies();
 	RefreshPhysicsAssetChange(PhysicsAsset);
+	InitializeOverlappingBodyPairs();
 	BroadcastPreviewChanged();
 }
 
@@ -1635,14 +1753,16 @@ bool FPhysicsAssetEditorSharedData::CanSetCollisionBetweenSelected(bool bEnableC
 
 void FPhysicsAssetEditorSharedData::SetCollisionBetweenSelectedAndAll(bool bEnableCollision)
 {
-	if (bRunningSimulation || UniqueSelectionReferencingBodies().IsEmpty())
+	FPhysicsAssetEditorSharedData::SelectionUniqueRange SelectedRange = UniqueSelectionReferencingBodies();
+
+	if (bRunningSimulation || SelectedRange.IsEmpty())
 	{
 		return;
 	}
 
 	PhysicsAsset->Modify();
 
-	for(const FSelection& Selection : UniqueSelectionReferencingBodies())
+	for(const FSelection& Selection : SelectedRange)
 	{
 		for(int32 j = 0; j < PhysicsAsset->SkeletalBodySetups.Num(); ++j)
 		{
@@ -1660,6 +1780,7 @@ void FPhysicsAssetEditorSharedData::SetCollisionBetweenSelectedAndAll(bool bEnab
 
 	UpdateNoCollisionBodies();
 	RefreshPhysicsAssetChange(PhysicsAsset);
+	InitializeOverlappingBodyPairs();
 	BroadcastPreviewChanged();
 }
 
@@ -1703,8 +1824,9 @@ void FPhysicsAssetEditorSharedData::SetCollisionBetween(int32 Body1Index, int32 
 		}
 
 		UpdateNoCollisionBodies();
-	
 		RefreshPhysicsAssetChange(PhysicsAsset);
+		UpdateOverlappingBodyPairs(Body1Index);
+		UpdateOverlappingBodyPairs(Body2Index);
 	}
 
 	BroadcastPreviewChanged();
@@ -3642,5 +3764,80 @@ void FPhysicsAssetEditorSharedData::EndManipulation()
 
 	RefreshPhysicsAssetChange(PhysicsAsset, false);
 }
+
+void FPhysicsAssetEditorSharedData::FindOverlappingBodyPairs(const int32 InBodyIndex, TArray<TPair<int32, int32>>& OutCollidingBodyPairs)
+{
+	if (PhysicsAsset->SkeletalBodySetups[InBodyIndex]->DefaultInstance.GetCollisionEnabled() != ECollisionEnabled::NoCollision)
+	{
+		auto CreateCollisionPair = [](const int32 IndexA, const int32 IndexB)
+			{
+				return (IndexA < IndexB) ? TPair<int32, int32>(IndexA, IndexB) : TPair<int32, int32>(IndexB, IndexA);
+			};
+
+		for (int32 BodyIndex = 0, BodyCount = PhysicsAsset->SkeletalBodySetups.Num(); BodyIndex < BodyCount; ++BodyIndex)
+		{
+			if (BodyIndex != InBodyIndex)
+			{
+				if (IsBodyPairCollisionEnabled(PhysicsAsset, InBodyIndex, BodyIndex) && DoBodiesOverlap(PhysicsAsset->SkeletalBodySetups[InBodyIndex], PhysicsAsset->SkeletalBodySetups[BodyIndex], PhysicsAsset, EditorSkelComp))
+				{
+					OutCollidingBodyPairs.AddUnique(CreateCollisionPair(BodyIndex, InBodyIndex));
+				}
+			}
+		}
+	}
+}
+
+void FPhysicsAssetEditorSharedData::RemoveOverlappingBodyPairs(const int32 InBodyIndex, TArray<TPair<int32, int32>>& OutCollidingBodyPairs)
+{
+	auto PairContainsIndex = [InBodyIndex](const TPair<int32, int32>& Element)
+		{
+			return (Element.Key == InBodyIndex) || (Element.Value == InBodyIndex);
+		};
+
+	OutCollidingBodyPairs.RemoveAll(PairContainsIndex);
+}
+
+void FPhysicsAssetEditorSharedData::InitializeOverlappingBodyPairs()
+{
+	OverlappingCollidingBodyPairs.Reset();
+	
+	for (int32 BodyIndex = 0, BodyCount = PhysicsAsset->SkeletalBodySetups.Num(); BodyIndex < BodyCount; ++BodyIndex)
+	{
+		FindOverlappingBodyPairs(BodyIndex, OverlappingCollidingBodyPairs);
+	}
+}
+
+void FPhysicsAssetEditorSharedData::UpdateOverlappingBodyPairs(const int32 InBodyIndex)
+{
+	RemoveOverlappingBodyPairs(InBodyIndex, OverlappingCollidingBodyPairs);
+	FindOverlappingBodyPairs(InBodyIndex, OverlappingCollidingBodyPairs);
+}
+
+bool FPhysicsAssetEditorSharedData::IsBodyOverlapping(const int32 InBodyIndex) const
+{
+	auto PairContainsIndex = [InBodyIndex](const TPair<int32, int32>& Element) // TODO - avoid duplication
+		{
+			return (Element.Key == InBodyIndex) || (Element.Value == InBodyIndex);
+		};
+
+	return Algo::FindByPredicate(OverlappingCollidingBodyPairs, PairContainsIndex) != nullptr;
+}
+
+bool FPhysicsAssetEditorSharedData::ShouldShowBodyOverlappingHighlight(const int32 InBodyIndex) const
+{
+	return IsHighlightingOverlapingBodies() && IsBodyOverlapping(InBodyIndex);
+}
+
+void FPhysicsAssetEditorSharedData::ToggleHighlightOverlapingBodies()
+{
+	EditorOptions->bHighlightOverlapingBodies = ~EditorOptions->bHighlightOverlapingBodies;
+	EditorOptions->SaveConfig();
+}
+
+bool FPhysicsAssetEditorSharedData::IsHighlightingOverlapingBodies() const
+{
+	return EditorOptions->bHighlightOverlapingBodies;
+}
+
 
 #undef LOCTEXT_NAMESPACE

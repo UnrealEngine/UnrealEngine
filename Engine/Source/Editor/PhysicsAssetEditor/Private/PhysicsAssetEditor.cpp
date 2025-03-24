@@ -228,6 +228,8 @@ void FPhysicsAssetEditor::InitPhysicsAssetEditor(const EToolkitMode::Type Mode, 
 
 	PersonaModule.RecordAssetOpened(FAssetData(ObjectToEdit));
 
+	SharedData->InitializeOverlappingBodyPairs();
+
 	FSkeletonTreeArgs SkeletonTreeArgs;
 	SkeletonTreeArgs.OnSelectionChanged = FOnSkeletonTreeSelectionChanged::CreateSP(this, &FPhysicsAssetEditor::HandleSelectionChanged);
 	SkeletonTreeArgs.PreviewScene = PersonaToolkit->GetPreviewScene();
@@ -1002,6 +1004,7 @@ void FPhysicsAssetEditor::ExtendViewportMenus()
 										Section.AddMenuEntry(Commands.CollisionRenderingMode_Wireframe);
 										Section.AddMenuEntry(Commands.CollisionRenderingMode_SolidWireframe);
 										Section.AddMenuEntry(Commands.CollisionRenderingMode_None);
+										Section.AddMenuEntry(Commands.HighlightOverlappingBodies);
 									}
 
 									{
@@ -1765,6 +1768,12 @@ void FPhysicsAssetEditor::BindCommands()
 		FIsActionChecked::CreateSP(this, &FPhysicsAssetEditor::IsHidingKinematicBodies));
 	
 	ViewportCommandList->MapAction(
+		Commands.HighlightOverlappingBodies,
+		FExecuteAction::CreateSP(this, &FPhysicsAssetEditor::ToggleHighlightOverlappingBodies),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateSP(this, &FPhysicsAssetEditor::IsHighlightOverlappingBodies));
+
+	ViewportCommandList->MapAction(
 		Commands.DrawBodyMass,
 		FExecuteAction::CreateSP(this, &FPhysicsAssetEditor::ToggleHideBodyMass),
 		FCanExecuteAction(),
@@ -2486,6 +2495,8 @@ void FPhysicsAssetEditor::AddNewPrimitive(EAggCollisionShape::Type InPrimitiveTy
 			{
 				check(0);  //unrecognized primitive type
 			}
+
+			SharedData->UpdateOverlappingBodyPairs(BodyIndex);
 		}
 	} // ScopedTransaction
 
@@ -3193,6 +3204,11 @@ void FPhysicsAssetEditor::ToggleHideKinematicBodies()
 	SharedData->EditorOptions->SaveConfig();
 }
 
+void FPhysicsAssetEditor::ToggleHighlightOverlappingBodies()
+{
+	SharedData->ToggleHighlightOverlapingBodies();
+}
+
 void FPhysicsAssetEditor::ToggleHideBodyMass()
 {
 	SharedData->EditorOptions->bHideBodyMass = !SharedData->EditorOptions->bHideBodyMass;
@@ -3212,6 +3228,11 @@ bool FPhysicsAssetEditor::IsHidingSimulatedBodies() const
 bool FPhysicsAssetEditor::IsHidingKinematicBodies() const
 {
 	return SharedData->EditorOptions->bHideKinematicBodies;
+}
+
+bool FPhysicsAssetEditor::IsHighlightOverlappingBodies() const
+{
+	return SharedData->IsHighlightingOverlapingBodies();
 }
 
 bool FPhysicsAssetEditor::IsHidingBodyMass() const

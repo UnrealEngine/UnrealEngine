@@ -634,6 +634,14 @@ void FPhysicsAssetEditorEditMode::Tick(FEditorViewportClient* ViewportClient, fl
 	}
 
 	SharedData->UpdateCoM();
+
+	if (SharedData->bManipulating)
+	{
+		for (const FPhysicsAssetEditorSharedData::FSelection& SelectedBody : SharedData->UniqueSelectionReferencingBodies())
+		{
+			SharedData->UpdateOverlappingBodyPairs(SelectedBody.Index);
+		}
+	}
 }
 
 void FPhysicsAssetEditorEditMode::Render(const FSceneView* View, FViewport* Viewport, FPrimitiveDrawInterface* PDI)

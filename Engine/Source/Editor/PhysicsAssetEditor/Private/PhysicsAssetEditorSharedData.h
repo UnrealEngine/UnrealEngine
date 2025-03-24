@@ -460,6 +460,19 @@ public:
 
 	struct FPhysicsAssetRenderSettings* GetRenderSettings() const;
 
+	/** Physics Body Overlap Detection **/
+	void FindOverlappingBodyPairs(const int32 InBodyIndex, TArray<TPair<int32, int32>>& OutCollidingBodyPairs);
+	void RemoveOverlappingBodyPairs(const int32 InBodyIndex, TArray<TPair<int32, int32>>& OutCollidingBodyPairs);
+	void InitializeOverlappingBodyPairs();
+	void UpdateOverlappingBodyPairs(const int32 InBodyIndex);
+	bool IsBodyOverlapping(const int32 InBodyIndex) const;
+	bool ShouldShowBodyOverlappingHighlight(const int32 InBodyIndex) const;
+
+	void ToggleHighlightOverlapingBodies();
+	bool IsHighlightingOverlapingBodies() const;
+
+	TArray<TPair<int32, int32>> OverlappingCollidingBodyPairs; // A record of all the pairs of physics bodies that are overlapping and not flagged as non-colliding in the physics asset.
+
 	/** Misc toggles */
 	bool bRunningSimulation;
 	bool bNoGravitySimulation;

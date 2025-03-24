@@ -265,10 +265,12 @@ private:
 	void ToggleRenderOnlySelectedSolid();
 	void ToggleHideSimulatedBodies();
 	void ToggleHideKinematicBodies();
+	void ToggleHighlightOverlappingBodies();
 	void ToggleHideBodyMass();
 	bool IsRenderingOnlySelectedSolid() const;
 	bool IsHidingSimulatedBodies() const;
 	bool IsHidingKinematicBodies() const;
+	bool IsHighlightOverlappingBodies() const;
 	bool IsHidingBodyMass() const;
 	bool IsDrawingBodyMass() const;
 	void OnToggleMassProperties();

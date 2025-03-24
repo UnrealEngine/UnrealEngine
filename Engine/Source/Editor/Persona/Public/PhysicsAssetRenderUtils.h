@@ -117,6 +117,9 @@ public:
 	bool bShowConstraintsAsPoints;
 
 	UPROPERTY()
+	bool bHighlightOverlapingBodies;
+
+	UPROPERTY()
 	bool bDrawViolatedLimits;
 	
 	UPROPERTY()

@@ -111,6 +111,10 @@ class UPhysicsAssetEditorOptions : public UObject
 	UPROPERTY(EditAnywhere, config, Category = Poking, meta = (ClampMin = 0))
 	float InteractionDistance;
 
+	/** Whether to draw overlapping physics bodies in a different color in the view port. */
+	UPROPERTY(config)
+	uint32 bHighlightOverlapingBodies : 1;
+
 	/** Whether to draw constraints as points */
 	UPROPERTY(config)
 	uint32 bShowConstraintsAsPoints:1;

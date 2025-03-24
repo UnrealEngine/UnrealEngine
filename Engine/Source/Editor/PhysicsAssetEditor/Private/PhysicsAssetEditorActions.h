@@ -77,6 +77,7 @@ public:
 	TSharedPtr<FUICommandInfo> RenderOnlySelectedSolid;
 	TSharedPtr<FUICommandInfo> HideSimulatedBodies;
 	TSharedPtr<FUICommandInfo> HideKinematicBodies;
+	TSharedPtr<FUICommandInfo> HighlightOverlappingBodies;
 	TSharedPtr<FUICommandInfo> DrawBodyMass;
 	TSharedPtr<FUICommandInfo> DrawCenterOfMass;
 	TSharedPtr<FUICommandInfo> HideCenterOfMassForKinematicBodies;
