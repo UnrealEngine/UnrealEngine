@@ -693,9 +693,9 @@ int32 UCustomizableObjectNode::GetLOD() const
 			{
 				for (UEdGraphPin* LinkedPin : FollowOutputPinArray(*Pin))
 				{
-					if (UCustomizableObjectNodeComponentMeshBase* ComponentMesh = Cast<UCustomizableObjectNodeComponentMeshBase>(LinkedPin->GetOwningNode()))
+					if (ICustomizableObjectNodeComponentMeshInterface* ComponentMesh = Cast<ICustomizableObjectNodeComponentMeshInterface>(LinkedPin->GetOwningNode()))
 					{
-						return ComponentMesh->LODPins.IndexOfByPredicate([&](const FEdGraphPinReference& LODPin)
+						return ComponentMesh->GetLODPins().IndexOfByPredicate([&](const FEdGraphPinReference& LODPin)
 						{
 							return LinkedPin == LODPin.Get();
 						});

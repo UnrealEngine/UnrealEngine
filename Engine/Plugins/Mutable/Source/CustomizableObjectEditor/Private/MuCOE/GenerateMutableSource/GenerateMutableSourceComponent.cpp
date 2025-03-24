@@ -76,7 +76,7 @@ FName GetComponentName(const UCustomizableObjectNode& Node, FMutableGraphGenerat
 /** Generate LOD pins of the given NodeComponentBase (NodeComponent, NodeComponentExtend...).
  * @param TypedComponentMesh Given component node.
  * @param NodeComponent Core node to connect LOD generated pins. */
-void GenerateMutableSourceComponentMesh(FMutableGraphGenerationContext& GenerationContext, const UCustomizableObjectNodeComponentMeshBase& TypedComponentMesh, mu::Ptr<mu::NodeComponent> NodeComponent)
+void GenerateMutableSourceComponentMesh(FMutableGraphGenerationContext& GenerationContext, const ICustomizableObjectNodeComponentMeshInterface& TypedComponentMesh, mu::Ptr<mu::NodeComponent> NodeComponent)
 {
 	int32 FirstLOD = -1;
 
@@ -94,7 +94,7 @@ void GenerateMutableSourceComponentMesh(FMutableGraphGenerationContext& Generati
 
 		LODNode->SetMessageContext(&TypedComponentMesh);
 
-		const int32 NumLODs = TypedComponentMesh.LODPins.Num();
+		const int32 NumLODs = TypedComponentMesh.GetLODPins().Num();
 
 		const bool bUseAutomaticLods = GenerationContext.CurrentAutoLODStrategy == ECustomizableObjectAutomaticLODStrategy::AutomaticFromMesh;
 		FirstLOD = (CurrentLOD < NumLODs) && (FirstLOD == INDEX_NONE || !bUseAutomaticLods) ? CurrentLOD : FirstLOD;
@@ -112,12 +112,12 @@ void GenerateMutableSourceComponentMesh(FMutableGraphGenerationContext& Generati
 		// Generate all relevant LODs for this object up until the current LODIndex.
 		for (int32 LODIndex = FirstLOD; LODIndex <= CurrentLOD; ++LODIndex)
 		{
-			if (!TypedComponentMesh.LODPins.IsValidIndex(LODIndex))
+			if (!TypedComponentMesh.GetLODPins().IsValidIndex(LODIndex))
 			{
 				continue;
 			}
 			
-			const UEdGraphPin* LODPin = TypedComponentMesh.LODPins[LODIndex].Get();
+			const UEdGraphPin* LODPin = TypedComponentMesh.GetLODPins()[LODIndex].Get();
 			check(LODPin);
 			
 			GenerationContext.FromLOD = LODIndex;
@@ -131,7 +131,7 @@ void GenerateMutableSourceComponentMesh(FMutableGraphGenerationContext& Generati
 				if (Cast<UCustomizableObjectNodeModifierBase>(ChildNodePin->GetOwningNode()))
 				{
 					FString Msg = FString::Printf(TEXT("The object has legacy modifier connections that cannot be generated. Their connections should be updated."));
-					GenerationContext.Log(FText::FromString(Msg), &TypedComponentMesh, EMessageSeverity::Warning);
+					GenerationContext.Log(FText::FromString(Msg), TypedComponentMesh.GetOwningNode(), EMessageSeverity::Warning);
 					continue;
 				}
 				

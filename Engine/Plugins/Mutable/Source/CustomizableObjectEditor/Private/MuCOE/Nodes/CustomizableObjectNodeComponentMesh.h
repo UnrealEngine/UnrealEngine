@@ -46,7 +46,7 @@ struct FLODReductionSettings
 
 
 UCLASS()
-class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectNodeComponentMesh : public UCustomizableObjectNodeComponentMeshBase
+class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectNodeComponentMesh : public UCustomizableObjectNodeComponent, public ICustomizableObjectNodeComponentMeshInterface
 {
 	GENERATED_BODY()
 
@@ -62,12 +62,25 @@ public:
 	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
 	virtual void OnRenameNode(const FString& NewName) override;
 
+	//UCustomizableObjectNode interface
+	bool IsSingleOutputNode() const;
+
 	// Own interface
 	TSoftObjectPtr<UMaterialInterface> GetOverlayMaterial() const;
 	UEdGraphPin* GetOverlayMaterialAssetPin() const;
 
-	UPROPERTY(EditAnywhere, Category = ComponentMesh)
-	FName ComponentName = "Default name";
+	// ComponentMesh Interface
+	virtual int32 GetNumLODs() override;
+	virtual ECustomizableObjectAutomaticLODStrategy GetAutoLODStrategy() override;
+	virtual const TArray<FEdGraphPinReference>& GetLODPins() const override;
+	virtual UEdGraphPin* GetOutputPin() const;
+	virtual void SetOutputPin(const UEdGraphPin* Pin);
+	virtual const UCustomizableObjectNode* GetOwningNode() const;
+
+public:
+
+	/*UPROPERTY(EditAnywhere, Category = ComponentMesh)
+	FName ComponentName = "Default name";*/
 	
 	/** All the Skeletal Meshes generated for this component will use the Reference Skeletal Mesh properties
 	 * for everything Mutable doesn't create or modify. This includes data like LOD distances, Physics
@@ -90,4 +103,14 @@ public:
 
 	/** Details selected LOD. */
 	int32 SelectedLOD = 0;
+
+	UPROPERTY(EditAnywhere, Category = ComponentMesh)
+	int32 NumLODs = 1;
+
+	UPROPERTY(EditAnywhere, Category = ComponentMesh, DisplayName = "Auto LOD Strategy")
+	ECustomizableObjectAutomaticLODStrategy AutoLODStrategy = ECustomizableObjectAutomaticLODStrategy::AutomaticFromMesh;
+
+	UPROPERTY()
+	TArray<FEdGraphPinReference> LODPins;
+
 };

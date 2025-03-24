@@ -139,20 +139,20 @@ void UCustomizableObjectNodeObject::BackwardsCompatibleFixup(int32 CustomizableO
 	{
 		auto NodeComponentMeshBaseAllocateDefaultPins = [](UCustomizableObjectNode* Node, UCustomizableObjectNodeRemapPins*)
 		{
-			UCustomizableObjectNodeComponentMeshBase* NodeComponentMesh = CastChecked<UCustomizableObjectNodeComponentMeshBase>(Node);
+			ICustomizableObjectNodeComponentMeshInterface* NodeComponentMesh = CastChecked<ICustomizableObjectNodeComponentMeshInterface>(Node);
 						
 			const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
 
-			NodeComponentMesh->LODPins.Empty(NodeComponentMesh->NumLODs);
-			for (int32 NodeComponentLODIndex = 0; NodeComponentLODIndex < NodeComponentMesh->NumLODs; ++NodeComponentLODIndex)
+			NodeComponentMesh->GetLODPins().Empty(NodeComponentMesh->GetNumLODs());
+			for (int32 NodeComponentLODIndex = 0; NodeComponentLODIndex < NodeComponentMesh->GetNumLODs(); ++NodeComponentLODIndex)
 			{
 				FString LODName = FString::Printf(TEXT("LOD %d"), NodeComponentLODIndex);
 
-				UEdGraphPin* Pin = NodeComponentMesh->CustomCreatePin(EGPD_Input, Schema->PC_Material, FName(*LODName), true);
-				NodeComponentMesh->LODPins.Add(Pin);
+				UEdGraphPin* Pin = Node->CustomCreatePin(EGPD_Input, Schema->PC_Material, FName(*LODName), true);
+				NodeComponentMesh->GetLODPins().Add(Pin);
 			}
 						
-			NodeComponentMesh->OutputPin = NodeComponentMesh->CustomCreatePin(EGPD_Output, Schema->PC_Component, TEXT("Component"));
+			NodeComponentMesh->SetOutputPin(Node->CustomCreatePin(EGPD_Output, Schema->PC_Component, TEXT("Component")));
 		};
 
 		auto NodeObjectAllocateDefaultPins = [](UCustomizableObjectNode* Node, UCustomizableObjectNodeRemapPins*)

@@ -74,15 +74,20 @@ void UCustomizableObjectNodeComponentPassthroughMesh::PostEditChangeProperty(FPr
 }
 
 
+void UCustomizableObjectNodeComponentPassthroughMesh::BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion)
+{
+	Super::BackwardsCompatibleFixup(CustomizableObjectCustomVersion);
+
+	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::ChangedComponentsInheritance)
+	{
+		OutputPin = FindPin(OutputPinName, EGPD_Output);
+	}
+}
+
+
 void UCustomizableObjectNodeComponentPassthroughMesh::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
 {
-	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
-	if (!Schema)
-	{
-		return;
-	}
-
-	UEdGraphPin* OutputPin = CustomCreatePin(EGPD_Output, Schema->PC_Component, OutputPinName);
+	Super::AllocateDefaultPins(RemapPins);
 
 	if (!Mesh.IsValid())
 	{
@@ -121,7 +126,7 @@ void UCustomizableObjectNodeComponentPassthroughMesh::AllocateDefaultPins(UCusto
 					FString SectionFriendlyName = MaterialInterface ? MaterialInterface->GetName() : FString::Printf(TEXT("Section %i"), SectionIndex);
 					FString MaterialPinName = FString::Printf(TEXT("LOD %i - Section %i - Material"), LODIndex, SectionIndex);
 
-					UEdGraphPin* Pin = CustomCreatePin(EGPD_Input, Schema->PC_Material, FName(*MaterialPinName), PinData);
+					UEdGraphPin* Pin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Material, FName(*MaterialPinName), PinData);
 					Pin->PinFriendlyName = FText::FromString(FString::Printf(TEXT("LOD %i - Section %i - %s"), LODIndex, SectionIndex, *SectionFriendlyName));
 					Pin->PinToolTip = MaterialPinName;
 				}
@@ -158,13 +163,6 @@ FText UCustomizableObjectNodeComponentPassthroughMesh::GetNodeTitle(ENodeTitleTy
 	}
 
 	return FText::Format(NodeTitle, Args);
-}
-
-
-FLinearColor UCustomizableObjectNodeComponentPassthroughMesh::GetNodeTitleColor() const
-{
-	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
-	return Schema->GetPinTypeColor(Schema->PC_Component);
 }
 
 

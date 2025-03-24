@@ -7,18 +7,52 @@
 #include "CustomizableObjectNodeComponentMeshAddTo.generated.h"
 
 UCLASS()
-class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectNodeComponentMeshAddTo : public UCustomizableObjectNodeComponentMeshBase
+class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectNodeComponentMeshAddTo : public UCustomizableObjectNode, public ICustomizableObjectNodeComponentMeshInterface
 {
 	GENERATED_BODY()
 
 public:
+
+	// UEdGraphNode interface
+	virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
+	virtual bool GetCanRenameNode() const override { return true; }
+	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
+	virtual void OnRenameNode(const FString& NewName) override;
+	virtual FLinearColor GetNodeTitleColor() const override;
+
 	// UObject interface
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 
-	// UEdGraphNode interface
-	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
-	virtual void OnRenameNode(const FString& NewName) override;
-	
+	//UCustomizableObjectNode interface
+	virtual bool IsAffectedByLOD() const override;
+	bool IsSingleOutputNode() const;
+
+	// ComponentMesh Interface
+	virtual int32 GetNumLODs() override;
+	virtual ECustomizableObjectAutomaticLODStrategy GetAutoLODStrategy() override;
+	virtual const TArray<FEdGraphPinReference>& GetLODPins() const override;
+	virtual UEdGraphPin* GetOutputPin() const;
+	virtual void SetOutputPin(const UEdGraphPin* Pin);
+	virtual const UCustomizableObjectNode* GetOwningNode() const;
+
+public:
+
 	UPROPERTY(EditAnywhere, Category = ComponentMesh)
 	FName ParentComponentName;
+
+	UPROPERTY(EditAnywhere, Category = ComponentMesh)
+	int32 NumLODs = 1;
+
+	UPROPERTY(EditAnywhere, Category = ComponentMesh, DisplayName = "Auto LOD Strategy")
+	ECustomizableObjectAutomaticLODStrategy AutoLODStrategy = ECustomizableObjectAutomaticLODStrategy::AutomaticFromMesh;
+
+	UPROPERTY()
+	TArray<FEdGraphPinReference> LODPins;
+
+	UPROPERTY()
+	FEdGraphPinReference OutputPin;
+	
+	UPROPERTY()
+	FEdGraphPinReference ParentComponentNamePinRef;
+
 };

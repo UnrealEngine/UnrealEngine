@@ -26,29 +26,37 @@ enum class ECustomizableObjectAutomaticLODStrategy : uint8
 };
 
 
-UCLASS()
-class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectNodeComponentMeshBase : public UCustomizableObjectNodeComponent
+UINTERFACE(MinimalAPI, Blueprintable)
+class UCustomizableObjectNodeComponentMeshInterface : public UInterface
 {
 	GENERATED_BODY()
-	
+};
+
+
+class ICustomizableObjectNodeComponentMeshInterface
+{
+	GENERATED_BODY()
+
 public:
-	// UEdGraphNode interface
-	virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
-	virtual FLinearColor GetNodeTitleColor() const override;
-	virtual bool GetCanRenameNode() const override { return true; }
 
-	// UCustomizableObjectNode interface
-	virtual bool IsSingleOutputNode() const override;
+	/** Returns the num of Lods set in the Mesh Component Node */
+	virtual int32 GetNumLODs() = 0;
 
-	UPROPERTY(EditAnywhere, Category = ComponentMesh)
-	int32 NumLODs = 1;
-	
-	UPROPERTY(EditAnywhere, Category = ComponentMesh, DisplayName = "Auto LOD Strategy")
-	ECustomizableObjectAutomaticLODStrategy AutoLODStrategy = ECustomizableObjectAutomaticLODStrategy::AutomaticFromMesh;
-	
-	UPROPERTY()
-	TArray<FEdGraphPinReference> LODPins;
-	
-	UPROPERTY()
-	FEdGraphPinReference OutputPin;
+	/** Returns the Lod Strategy set in the Mesh Component Node */
+	virtual ECustomizableObjectAutomaticLODStrategy GetAutoLODStrategy() = 0;
+
+	/** Returns a reference to an array with all the LOD pins of the Mesh Component Node */
+	virtual TArray<FEdGraphPinReference>& GetLODPins();
+
+	/** Returns a const reference to an array with all the LOD pins of the Mesh Component Node */
+	virtual const TArray<FEdGraphPinReference>& GetLODPins() const = 0;
+
+	/** Returns the output pin of the mesh component node */
+	virtual UEdGraphPin* GetOutputPin() const = 0;
+
+	/** Sets the output pin of the mesh component node */
+	virtual void SetOutputPin(const UEdGraphPin* Pin) = 0;
+
+	/** Returns a pointer to the node that owns this interface */
+	virtual const UCustomizableObjectNode* GetOwningNode() const = 0;
 };
