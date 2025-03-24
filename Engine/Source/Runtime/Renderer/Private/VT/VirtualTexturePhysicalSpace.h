@@ -20,13 +20,15 @@ struct FVTPhysicalSpaceDescription
 	uint8 NumLayers;
 	TEnumAsByte<EPixelFormat> Format[VIRTUALTEXTURE_SPACE_MAXLAYERS];
 	bool bHasLayerSrgbView[VIRTUALTEXTURE_SPACE_MAXLAYERS];
+	bool bCanSplit;
 };
 
 inline bool operator==(const FVTPhysicalSpaceDescription& Lhs, const FVTPhysicalSpaceDescription& Rhs)
 {
 	if (Lhs.TileSize != Rhs.TileSize ||
 		Lhs.NumLayers != Rhs.NumLayers || 
-		Lhs.Dimensions != Rhs.Dimensions)
+		Lhs.Dimensions != Rhs.Dimensions ||
+		Lhs.bCanSplit != Rhs.bCanSplit)
 	{
 		return false;
 	}
@@ -55,6 +57,7 @@ inline uint32 GetTypeHash(const FVTPhysicalSpaceDescription& Desc)
 	uint32 Hash = Desc.TileSize;
 	Hash = HashCombine(Hash, GetTypeHash(Desc.Dimensions));
 	Hash = HashCombine(Hash, GetTypeHash(Desc.NumLayers));
+	Hash = HashCombine(Hash, GetTypeHash(Desc.bCanSplit));
 	for (int32 Layer = 0; Layer < Desc.NumLayers; ++Layer)
 	{
 		Hash = HashCombine(Hash, GetTypeHash(Desc.Format[Layer]));

@@ -474,7 +474,7 @@ class FVirtualTextureAdapterRenderResource : public FVirtualTexture2DResource
 	uint32 NumSourceMips = 1;
 
 public:
-	FVirtualTextureAdapterRenderResource(UVirtualTextureAdapter const* InOwner, UTexture* InTexture, int32 InTileSize, int32 InTileBorderSize, EPixelFormat InFinalPixelFormat)
+	FVirtualTextureAdapterRenderResource(UVirtualTextureAdapter const* InOwner, UTexture* InTexture, int32 InTileSize, int32 InTileBorderSize, EPixelFormat InFinalPixelFormat, bool bInRequiresSinglePhysicalPool)
 	{
 		TextureName = InOwner->GetFName();
 		PackageName = InOwner->GetOutermost()->GetFName();
@@ -494,6 +494,7 @@ public:
 			bSRGB = RenderTarget2D->SRGB;
 		}
 		Format = VirtualTextureAdapter::GetFinalFormat(SourcePixelFormat, InFinalPixelFormat);
+		bRequiresSinglePhysicalPool = bInRequiresSinglePhysicalPool;
 
 		TileSize = InTileSize;
 		TileBorderSize = InTileBorderSize;
@@ -528,6 +529,7 @@ public:
 		ProducerDesc.Name = TextureName;
 		ProducerDesc.FullNameHash = GetTypeHash(TextureName);
 		ProducerDesc.bContinuousUpdate = false;
+		ProducerDesc.bRequiresSinglePhysicalPool = bRequiresSinglePhysicalPool;
 		ProducerDesc.Dimensions = 2;
 		ProducerDesc.TileSize = TileSize;
 		ProducerDesc.TileBorderSize = TileBorderSize;
@@ -572,8 +574,9 @@ FTextureResource* UVirtualTextureAdapter::CreateResource()
 	const uint32 FinalTileBorderSize = bUseDefaultTileSizes ? DefaultSettings.TileBorderSize : FVirtualTextureBuildSettings::ClampAndAlignTileBorderSize(TileBorderSize);
 	
 	const EPixelFormat FinalPixelFormat = OverrideWithTextureFormat ? OverrideWithTextureFormat->GetPixelFormat(0) : PF_Unknown;
+	const bool bRequiresSinglePhysicalPool = OverrideWithTextureFormat ? OverrideWithTextureFormat->IsVirtualTexturedWithSinglePhysicalPool() : false;
 
-	return new FVirtualTextureAdapterRenderResource(this, Texture, FinalTileSize, FinalTileBorderSize, FinalPixelFormat);
+	return new FVirtualTextureAdapterRenderResource(this, Texture, FinalTileSize, FinalTileBorderSize, FinalPixelFormat, bRequiresSinglePhysicalPool);
 }
 
 

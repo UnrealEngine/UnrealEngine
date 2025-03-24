@@ -229,8 +229,9 @@ protected:
 	TEnumAsByte<ESamplerAddressMode> AddressV = AM_Wrap;
 	/** Cached flags for texture creation. */
 	ETextureCreateFlags TexCreateFlags = ETextureCreateFlags::None;
-	/** Cached runtime virtual texture settings */
+	/** Cached owner settings */
 	bool bSinglePhysicalSpace = false;
+	bool bRequiresSinglePhysicalPool = false;
 	/** Mip offset */
 	int32 FirstMipToUse = 0;
 	/** Built data owned by texture asset */

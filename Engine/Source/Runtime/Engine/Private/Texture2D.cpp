@@ -1523,6 +1523,7 @@ FVirtualTexture2DResource::FVirtualTexture2DResource(const UTexture2D* InOwner, 
 	TexCreateFlags |= InOwner->bNoTiling ? ETextureCreateFlags::NoTiling : ETextureCreateFlags::None;
 
 	bSinglePhysicalSpace = InOwner->IsVirtualTexturedWithSinglePhysicalSpace();
+	bRequiresSinglePhysicalPool = InOwner->IsVirtualTexturedWithSinglePhysicalPool();
 
 	check(InVTData);
 	VTData = InVTData;
@@ -1604,6 +1605,7 @@ void FVirtualTexture2DResource::InitRHI(FRHICommandListBase& RHICmdList)
 		ProducerDesc.PhysicalGroupIndex[LayerIndex] = bSinglePhysicalSpace ? 0 : LayerIndex;
 		ProducerDesc.bIsLayerSRGB[LayerIndex] = bSRGB;
 	}
+	ProducerDesc.bRequiresSinglePhysicalPool = bRequiresSinglePhysicalPool;
 	// TODO [jonathan.bard] : For now, let's use the normal priority, but that could come from the texture asset and/or the texture group too : 
 	ProducerDesc.Priority = EVTProducerPriority::Normal;
 
