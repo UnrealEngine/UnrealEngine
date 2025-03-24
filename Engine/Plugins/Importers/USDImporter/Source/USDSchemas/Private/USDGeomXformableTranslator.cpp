@@ -780,20 +780,7 @@ void FUsdGeomXformableTranslator::UpdateComponents(USceneComponent* SceneCompone
 						ExistingAssignments.Add(StaticMaterial.MaterialInterface);
 					}
 
-					MeshTranslationImpl::SetMaterialOverrides(
-						GetPrim(),
-						ExistingAssignments,
-						*StaticMeshComponent,
-						*Context->UsdAssetCache,
-						*Context->UsdInfoCache,
-						*Context->PrimLinkCache,
-						Context->Time,
-						Context->ObjectFlags,
-						Context->bAllowInterpretingLODs,
-						Context->RenderContext,
-						Context->MaterialPurpose,
-						Context->bShareAssetsForIdenticalPrims
-					);
+					MeshTranslationImpl::SetMaterialOverrides(GetPrim(), ExistingAssignments, *StaticMeshComponent, *Context);
 				}
 			}
 		}

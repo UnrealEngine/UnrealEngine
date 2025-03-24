@@ -269,8 +269,8 @@ struct USDUTILITIES_API FUsdSchemaTranslationContext : public TSharedFromThis<FU
 	bool bUsePrimKindsForCollapsing = true;
 
 	/**
-	 * If enabled, when multiple mesh prims are collapsed into a single static mesh, identical material slots are merged into one slot.
-	 * Otherwise, material slots are simply appended to the list.
+	 * Identical material slots will be combined into a single slot if this is enabled. This is only performed in the context
+	 * of mesh collapsing, or when parsing LOD variant sets (see bInterpretLODs)
 	 */
 	bool bMergeIdenticalMaterialSlots = true;
 

@@ -21,6 +21,7 @@ class UMaterialInterface;
 class UMeshComponent;
 class UUsdAssetCache3;
 class UUsdMeshAssetUserData;
+struct FUsdSchemaTranslationContext;
 namespace UsdUtils
 {
 	struct FUsdPrimMaterialSlot;
@@ -48,15 +49,7 @@ namespace MeshTranslationImpl
 		const pxr::UsdPrim& Prim,
 		const TArray<UMaterialInterface*>& ExistingAssignments,
 		UMeshComponent& MeshComponent,
-		UUsdAssetCache3& AssetCache,
-		FUsdInfoCache& UsdInfoCache,
-		FUsdPrimLinkCache& PrimLinkCache,
-		float Time,
-		EObjectFlags Flags,
-		bool bInterpretLODs,
-		const FName& RenderContext,
-		const FName& MaterialPurpose,
-		bool bShareAssetsForIdenticalPrims
+		FUsdSchemaTranslationContext& Context
 	);
 
 	void RecordSourcePrimsForMaterialSlots(

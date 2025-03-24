@@ -1001,20 +1001,7 @@ USceneComponent* FUsdGeometryCacheTranslator::CreateComponents()
 				// Geometry caches don't support LODs
 				const bool bAllowInterpretingLODs = false;
 
-				MeshTranslationImpl::SetMaterialOverrides(
-					GetPrim(),
-					GeometryCache->Materials,
-					*Component,
-					*Context->UsdAssetCache,
-					*Context->UsdInfoCache,
-					*Context->PrimLinkCache,
-					Context->Time,
-					Context->ObjectFlags,
-					bAllowInterpretingLODs,
-					Context->RenderContext,
-					Context->MaterialPurpose,
-					Context->bShareAssetsForIdenticalPrims
-				);
+				MeshTranslationImpl::SetMaterialOverrides(GetPrim(), GeometryCache->Materials, *Component, *Context);
 
 				// Check if the prim has the GroomBinding schema and setup the component and assets necessary to bind the groom to the GeometryCache
 				if (UsdUtils::PrimHasSchema(GetPrim(), UnrealIdentifiers::GroomBindingAPI) && Context->bAllowParsingGroomAssets)

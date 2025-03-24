@@ -740,7 +740,7 @@ namespace UE::UsdInfoCache::Private
 			TArray<pxr::UsdPrim> Children;
 			for (pxr::UsdPrim Child : UsdPrim.GetFilteredChildren(pxr::UsdTraverseInstanceProxies(pxr::UsdPrimAllPrimsPredicate)))
 			{
-				// We don't care about non-GeomImagable prims 
+				// We don't care about non-GeomImagable prims
 				// (materials, etc., stuff we don't have schema translators for will be skipped and default to bCanBeCollapsed=true)
 				if (Child.IsA<pxr::UsdGeomImageable>())
 				{
@@ -1636,9 +1636,11 @@ namespace UE::USDInfoCache::Private
 			}
 		}
 
-		// For now we only ever merge material slots when collapsing (and not if we're collapsing due to being a geometry cache)
+		// For now we only ever merge material slots when collapsing and if parsing LODs (and not if we're collapsing due to being a geometry cache)
 		bPrimIsCollapsedOrCollapseRoot |= Info.bCollapsesChildren;
-		bool bCanMergeSlotsForThisPrim = bPrimIsCollapsedOrCollapseRoot || Info.PrimPath.IsAbsoluteRootPath();
+		bool bCanMergeSlotsForThisPrim = bPrimIsCollapsedOrCollapseRoot || Info.PrimPath.IsAbsoluteRootPath()
+										 || (Context.bAllowInterpretingLODs
+											 && UsdUtils::DoesPrimContainMeshLODs(Context.Stage.GetPrimAtPath(Info.PrimPath)));
 		if (bCanMergeSlotsForThisPrim)
 		{
 			if (Impl.IsPotentialGeometryCacheRootInner(Info, Context.Stage.GetPrimAtPath(Info.PrimPath)))

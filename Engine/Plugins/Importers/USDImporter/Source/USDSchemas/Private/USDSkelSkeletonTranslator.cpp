@@ -573,7 +573,9 @@ namespace UsdSkelSkeletonTranslatorImpl
 			}
 
 			FSkeletalMeshImportData& LODImportData = LODIndexToSkeletalMeshImportDataMap.FindOrAdd(LODIndex);
-			UsdUtils::FUsdPrimMaterialAssignmentInfo& LODMaterialInfo = LODIndexToMaterialInfoMap.FindOrAdd(LODIndex);
+			UsdUtils::FUsdPrimMaterialAssignmentInfo& LODMaterialInfo = LODIndexToMaterialInfoMap.FindOrAdd(
+				Options.bMergeIdenticalMaterialSlots ? 0 : LODIndex
+			);
 
 			// BlendShape data is respective to point indices for each mesh in isolation, but we combine all points
 			// into one FSkeletalMeshImportData per LOD, so we need to remap the indices using this
@@ -673,7 +675,11 @@ namespace UsdSkelSkeletonTranslatorImpl
 
 			const int32 OldLODIndex = Entry.Key;
 			const int32 NewLODIndex = OutLODIndexToSkeletalMeshImportData.Add(MoveTemp(ImportData));
-			OutLODIndexToMaterialInfo.Add(LODIndexToMaterialInfoMap[OldLODIndex]);
+
+			if (UsdUtils::FUsdPrimMaterialAssignmentInfo* FoundInfo = LODIndexToMaterialInfoMap.Find(OldLODIndex))
+			{
+				OutLODIndexToMaterialInfo.Add(*FoundInfo);
+			}
 
 			// Keep track of these to remap blendshapes
 			OldLODIndexToNewLODIndex.Add(OldLODIndex, NewLODIndex);
@@ -711,15 +717,7 @@ namespace UsdSkelSkeletonTranslatorImpl
 		const pxr::UsdSkelBinding& SkeletonBinding,
 		const TArray<UMaterialInterface*>& ExistingAssignments,
 		UMeshComponent& MeshComponent,
-		UUsdAssetCache3& AssetCache,
-		FUsdPrimLinkCache& PrimLinkCache,
-		float Time,
-		EObjectFlags Flags,
-		bool bInterpretLODs,
-		const FName& RenderContext,
-		const FName& MaterialPurpose,
-		const EUsdPurpose PurposesToLoad,
-		bool bShareAssetsForIdenticalPrims
+		FUsdSchemaTranslationContext& Context
 	)
 	{
 		FScopedUsdAllocs Allocs;
@@ -735,24 +733,25 @@ namespace UsdSkelSkeletonTranslatorImpl
 		pxr::UsdStageRefPtr Stage = SkeletonPrim.GetStage();
 
 		pxr::TfToken RenderContextToken = pxr::UsdShadeTokens->universalRenderContext;
-		if (!RenderContext.IsNone())
+		if (!Context.RenderContext.IsNone())
 		{
-			RenderContextToken = UnrealToUsd::ConvertToken(*RenderContext.ToString()).Get();
+			RenderContextToken = UnrealToUsd::ConvertToken(*Context.RenderContext.ToString()).Get();
 		}
 
 		pxr::TfToken MaterialPurposeToken = pxr::UsdShadeTokens->allPurpose;
-		if (!MaterialPurpose.IsNone())
+		if (!Context.MaterialPurpose.IsNone())
 		{
-			MaterialPurposeToken = UnrealToUsd::ConvertToken(*MaterialPurpose.ToString()).Get();
+			MaterialPurposeToken = UnrealToUsd::ConvertToken(*Context.MaterialPurpose.ToString()).Get();
 		}
 
 		TMap<int32, UsdUtils::FUsdPrimMaterialAssignmentInfo> LODIndexToMaterialInfoMap;
 		TMap<int32, TSet<UsdUtils::FUsdPrimMaterialSlot>> CombinedSlotsForLODIndex;
-		TFunction<bool(const pxr::UsdGeomMesh&, int32)> IterateLODsLambda =
-			[&LODIndexToMaterialInfoMap, &CombinedSlotsForLODIndex, Time, RenderContextToken, MaterialPurposeToken, PurposesToLoad](
-				const pxr::UsdGeomMesh& LODMesh,
-				int32 LODIndex
-			)
+
+		TFunction<bool(const pxr::UsdGeomMesh&, int32)> IterateLODsLambda = [&LODIndexToMaterialInfoMap,
+																			 &CombinedSlotsForLODIndex,
+																			 &Context,
+																			 RenderContextToken,
+																			 MaterialPurposeToken](const pxr::UsdGeomMesh& LODMesh, int32 LODIndex)
 		{
 			if (LODMesh && LODMesh.ComputeVisibility() == pxr::UsdGeomTokens->invisible)
 			{
@@ -761,19 +760,22 @@ namespace UsdSkelSkeletonTranslatorImpl
 
 			// Ignore prims with disabled purposes: We need to match the material slot ordering that was used
 			// to generate the mesh in the first place, so this is important
-			if (!EnumHasAllFlags(PurposesToLoad, IUsdPrim::GetPurpose(LODMesh.GetPrim())))
+			if (!EnumHasAllFlags(Context.PurposesToLoad, IUsdPrim::GetPurpose(LODMesh.GetPrim())))
 			{
 				return true;
 			}
 
-			TArray<UsdUtils::FUsdPrimMaterialSlot>& CombinedLODSlots = LODIndexToMaterialInfoMap.FindOrAdd(LODIndex).Slots;
-			TSet<UsdUtils::FUsdPrimMaterialSlot>& CombinedLODSlotsSet = CombinedSlotsForLODIndex.FindOrAdd(LODIndex);
+			// When merging slots, we share the same material info across all LODs
+			int32 LODIndexToUse = Context.bMergeIdenticalMaterialSlots ? 0 : LODIndex;
+
+			TArray<UsdUtils::FUsdPrimMaterialSlot>& CombinedLODSlots = LODIndexToMaterialInfoMap.FindOrAdd(LODIndexToUse).Slots;
+			TSet<UsdUtils::FUsdPrimMaterialSlot>& CombinedLODSlotsSet = CombinedSlotsForLODIndex.FindOrAdd(LODIndexToUse);
 
 			const bool bProvideMaterialIndices = false;	   // We have no use for material indices and it can be slow to retrieve, as it will iterate
 														   // all faces
 			UsdUtils::FUsdPrimMaterialAssignmentInfo LocalInfo = UsdUtils::GetPrimMaterialAssignments(
 				LODMesh.GetPrim(),
-				pxr::UsdTimeCode(Time),
+				pxr::UsdTimeCode(Context.Time),
 				bProvideMaterialIndices,
 				RenderContextToken,
 				MaterialPurposeToken
@@ -818,7 +820,7 @@ namespace UsdSkelSkeletonTranslatorImpl
 			FString ParentPrimPath = UsdToUnreal::ConvertPath(ParentPrim.GetPath());
 
 			bool bInterpretedLODs = false;
-			if (bInterpretLODs && UsdUtils::IsGeomMeshALOD(MeshPrim) && !ProcessedLODParentPaths.Contains(ParentPrimPath))
+			if (Context.bAllowInterpretingLODs && UsdUtils::IsGeomMeshALOD(MeshPrim) && !ProcessedLODParentPaths.Contains(ParentPrimPath))
 			{
 				ProcessedLODParentPaths.Add(ParentPrimPath);
 
@@ -872,10 +874,10 @@ namespace UsdSkelSkeletonTranslatorImpl
 		TMap<const UsdUtils::FUsdPrimMaterialSlot*, UMaterialInterface*> ResolvedMaterials = MeshTranslationImpl::ResolveMaterialAssignmentInfo(
 			ValidSkeletonPrim,
 			LODIndexToAssignments,
-			AssetCache,
-			PrimLinkCache,
-			Flags,
-			bShareAssetsForIdenticalPrims
+			*Context.UsdAssetCache,
+			*Context.PrimLinkCache,
+			Context.ObjectFlags,
+			Context.bShareAssetsForIdenticalPrims
 		);
 
 		// Compare resolved materials with existing assignments, and create overrides if we need to
@@ -2127,20 +2129,7 @@ void FUsdSkelSkeletonTranslator::UpdateComponents(USceneComponent* SceneComponen
 				ExistingAssignments.Add(SkeletalMaterial.MaterialInterface);
 			}
 
-			UsdSkelSkeletonTranslatorImpl::SetMaterialOverrides(
-				SkeletonBindingForPrim.Get(),
-				ExistingAssignments,
-				*SkeletalMeshComponent,
-				*Context->UsdAssetCache,
-				*Context->PrimLinkCache,
-				Context->Time,
-				Context->ObjectFlags,
-				Context->bAllowInterpretingLODs,
-				Context->RenderContext,
-				Context->MaterialPurpose,
-				Context->PurposesToLoad,
-				Context->bShareAssetsForIdenticalPrims
-			);
+			UsdSkelSkeletonTranslatorImpl::SetMaterialOverrides(SkeletonBindingForPrim.Get(), ExistingAssignments, *SkeletalMeshComponent, *Context);
 		}
 	}
 

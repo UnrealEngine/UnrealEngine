@@ -283,7 +283,7 @@ namespace UsdGeomMeshTranslatorImpl
 					StaticMesh.GetStaticMaterials().Add(MoveTemp(StaticMaterial));
 					bMaterialAssignementsHaveChanged = true;
 				}
-				else if (!(StaticMesh.GetStaticMaterials()[StaticMeshSlotIndex] == StaticMaterial))
+				else if (StaticMesh.GetStaticMaterials()[StaticMeshSlotIndex] != StaticMaterial)
 				{
 					StaticMesh.GetStaticMaterials()[StaticMeshSlotIndex] = MoveTemp(StaticMaterial);
 					bMaterialAssignementsHaveChanged = true;
@@ -382,14 +382,17 @@ namespace UsdGeomMeshTranslatorImpl
 		TMap<FString, int32> PrimvarToUVIndex = UsdUtils::CombinePrimvarsIntoUVSets(AllPrimvars, PreferredPrimvars);
 
 		TFunction<bool(const pxr::UsdGeomMesh&, int32)> ConvertLOD =
-			[&OptionsCopy, &Options, &PrimvarToUVIndex, &LODIndexToMeshDescriptionMap, &LODIndexToMaterialInfoMap, &OutLODMetadata, &MetadataOptions](
+			[&OptionsCopy, &Options, &LODIndexToMeshDescriptionMap, &LODIndexToMaterialInfoMap, &OutLODMetadata, &MetadataOptions, &PrimvarToUVIndex](
 				const pxr::UsdGeomMesh& LODMesh,
 				int32 LODIndex
 			)
 		{
 			FMeshDescription TempMeshDescription;
 
-			UsdUtils::FUsdPrimMaterialAssignmentInfo TempMaterialInfo;
+			// When merging slots we combine all our assignments on a single MaterialAssignmentInfo
+			UsdUtils::FUsdPrimMaterialAssignmentInfo& TempMaterialInfo = LODIndexToMaterialInfoMap.FindOrAdd(
+				Options.bMergeIdenticalMaterialSlots ? 0 : LODIndex
+			);
 			TempMaterialInfo.PrimvarToUVIndex = PrimvarToUVIndex;
 
 			FStaticMeshAttributes StaticMeshAttributes(TempMeshDescription);
@@ -423,7 +426,6 @@ namespace UsdGeomMeshTranslatorImpl
 					if (bSuccess)
 					{
 						OptionsCopy.AdditionalTransform = MeshTransform * Options.AdditionalTransform;
-						OptionsCopy.bMergeIdenticalMaterialSlots = false;	 // We only merge slots when collapsing, and we never collapse LODs
 
 						bSuccess &= UsdToUnreal::ConvertGeomMesh(LODMesh, TempMeshDescription, TempMaterialInfo, OptionsCopy);
 					}
@@ -433,7 +435,6 @@ namespace UsdGeomMeshTranslatorImpl
 			if (bSuccess)
 			{
 				LODIndexToMeshDescriptionMap.Add(LODIndex, MoveTemp(TempMeshDescription));
-				LODIndexToMaterialInfoMap.Add(LODIndex, MoveTemp(TempMaterialInfo));
 
 				if (MetadataOptions.bCollectMetadata)
 				{
@@ -455,14 +456,22 @@ namespace UsdGeomMeshTranslatorImpl
 		}
 
 		// Place them in order as we can't have e.g. LOD0 and LOD2 without LOD1, and there's no reason downstream code needs to care about this
-		OutLODIndexToMeshDescription.Reset(LODIndexToMeshDescriptionMap.Num());
-		OutLODIndexToMaterialInfo.Reset(LODIndexToMaterialInfoMap.Num());
-		LODIndexToMeshDescriptionMap.KeySort(TLess<int32>());
-		for (TPair<int32, FMeshDescription>& Entry : LODIndexToMeshDescriptionMap)
 		{
-			const int32 OldLODIndex = Entry.Key;
-			OutLODIndexToMeshDescription.Add(MoveTemp(Entry.Value));
-			OutLODIndexToMaterialInfo.Add(MoveTemp(LODIndexToMaterialInfoMap[OldLODIndex]));
+			LODIndexToMeshDescriptionMap.KeySort(TLess<int32>());
+			OutLODIndexToMeshDescription.Reset(LODIndexToMeshDescriptionMap.Num());
+			for (TPair<int32, FMeshDescription>& Entry : LODIndexToMeshDescriptionMap)
+			{
+				const int32 OldLODIndex = Entry.Key;
+				OutLODIndexToMeshDescription.Add(MoveTemp(Entry.Value));
+			}
+
+			LODIndexToMaterialInfoMap.KeySort(TLess<int32>());
+			OutLODIndexToMaterialInfo.Reset(LODIndexToMaterialInfoMap.Num());
+			for (TPair<int32, UsdUtils::FUsdPrimMaterialAssignmentInfo>& Entry : LODIndexToMaterialInfoMap)
+			{
+				const int32 OldLODIndex = Entry.Key;
+				OutLODIndexToMaterialInfo.Add(MoveTemp(LODIndexToMaterialInfoMap[OldLODIndex]));
+			}
 		}
 
 		return true;
@@ -1547,7 +1556,11 @@ void FBuildStaticMeshTaskChain::SetupTasks()
 
 			   if (UUsdMeshAssetUserData* UserData = UsdUnreal::ObjectUtils::GetOrCreateAssetUserData<UUsdMeshAssetUserData>(StaticMesh))
 			   {
-				   UserData->PrimvarToUVIndex = LODIndexToMaterialInfo[0].PrimvarToUVIndex;	   // We use the same primvar mapping for all LODs
+				   if (LODIndexToMaterialInfo.Num() > 0)
+				   {
+					   // We use the same primvar mapping for all LODs
+					   UserData->PrimvarToUVIndex = LODIndexToMaterialInfo[0].PrimvarToUVIndex;
+				   }
 				   UserData->PrimPaths.AddUnique(PrimPathString);
 
 				   if (Context->MetadataOptions.bCollectMetadata)
@@ -1806,7 +1819,12 @@ void FGeomMeshCreateAssetsTaskChain::SetupTasks()
 			   if (MeshDescription.IsEmpty())
 			   {
 				   LODIndexToMeshDescription.RemoveAt(LODIndex, EAllowShrinking::No);
-				   LODIndexToMaterialInfo.RemoveAt(LODIndex, EAllowShrinking::No);
+
+				   if (LODIndexToMaterialInfo.IsValidIndex(LODIndex))
+				   {
+					   LODIndexToMaterialInfo.RemoveAt(LODIndex, EAllowShrinking::No);
+				   }
+
 				   UE_LOG(
 					   LogUsd,
 					   Warning,

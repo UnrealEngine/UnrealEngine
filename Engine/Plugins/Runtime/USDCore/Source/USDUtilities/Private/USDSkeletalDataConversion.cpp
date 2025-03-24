@@ -1516,7 +1516,7 @@ bool UsdToUnreal::ConvertSkinnedMesh(
 			LocalToCombinedMaterialIndex[LocalIndex] = NewIndex;
 		}
 	}
-	// Now that we merged all prim paths into they keys of CombinedMaterialSlotsToIndex, let's copy them back into
+	// Now that we merged all prim paths into they keys of SlotToCombinedMaterialIndex, let's copy them back into
 	// our output
 	for (UsdUtils::FUsdPrimMaterialSlot& Slot : MaterialAssignments.Slots)
 	{
@@ -1806,6 +1806,7 @@ bool UsdToUnreal::ConvertSkinnedMesh(
 
 		// The SkelMeshImportData now requires that the Materials array has number of entries that matches
 		// the max material index
+		// TODO: This really doesn't need to be done *per polygon*... It could be done outside the current for loop
 		SkelMeshImportData.Materials.SetNum(SkelMeshImportData.MaxMaterialIndex + 1);
 		for (int32 Index = 0; Index < SkelMeshImportData.Materials.Num(); ++Index)
 		{

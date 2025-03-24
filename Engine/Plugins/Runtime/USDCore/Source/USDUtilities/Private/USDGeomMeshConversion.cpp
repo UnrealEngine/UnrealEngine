@@ -2723,37 +2723,53 @@ namespace UE::UsdGeomMeshConversion::Private
 
 		// Polygons
 		{
-			TMap<int32, FPolygonGroupID> PolygonGroupMapping;
 			TArray<FVertexInstanceID> CornerInstanceIDs;
 			TArray<FVertexID> CornerVerticesIDs;
 			int32 CurrentVertexInstanceIndex = 0;
 			TPolygonGroupAttributesRef<FName> MaterialSlotNames = StaticMeshAttributes.GetPolygonGroupMaterialSlotNames();
 
-			// If we're going to share existing material slots, we'll need to share existing PolygonGroups in the mesh description,
-			// so we need to traverse it and prefill PolygonGroupMapping
-			if (InOptions.bMergeIdenticalMaterialSlots)
+			// Prepare our polygon group mapping acknowledging whatever is already in the mesh description
+			TMap<int32, FPolygonGroupID> PolygonGroupMapping;
+			for (FPolygonGroupID PolygonGroupID : OutMeshDescription.PolygonGroups().GetElementIDs())
 			{
-				for (FPolygonGroupID PolygonGroupID : OutMeshDescription.PolygonGroups().GetElementIDs())
-				{
-					// We always create our polygon groups in order with our combined material slots, so its easy to reconstruct this mapping here
-					PolygonGroupMapping.Add(PolygonGroupID.GetValue(), PolygonGroupID);
-				}
+				PolygonGroupMapping.Add(PolygonGroupID.GetValue(), PolygonGroupID);
 			}
 
-			// Material slots
-			// Note that we always create these in the order they show up in LocalInfo: If we created these on-demand when parsing polygons (like
-			// before) we could run into polygons in a different order than the material slots and end up with different material assignments. We
-			// could use the StaticMesh's SectionInfoMap to unswitch things, but that's not available at runtime so we better do this here
-			for (int32 LocalMaterialIndex = 0; LocalMaterialIndex < InMeshData.LocalMaterialInfo.Slots.Num(); ++LocalMaterialIndex)
+			auto EnsurePolygonGroupForIndex = [&PolygonGroupMapping, &OutMeshDescription, &MaterialSlotNames](int32 Index)
 			{
-				const int32 CombinedMaterialIndex = LocalToCombinedMaterialSlotIndices[LocalMaterialIndex];
-				if (!PolygonGroupMapping.Contains(CombinedMaterialIndex))
+				if (!PolygonGroupMapping.Contains(Index))
 				{
 					FPolygonGroupID NewPolygonGroup = OutMeshDescription.CreatePolygonGroup();
-					PolygonGroupMapping.Add(CombinedMaterialIndex, NewPolygonGroup);
+					PolygonGroupMapping.Add(Index, NewPolygonGroup);
 
 					// This is important for runtime, where the material slots are matched to LOD sections based on their material slot name
 					MaterialSlotNames[NewPolygonGroup] = *LexToString(NewPolygonGroup.GetValue());
+				}
+			};
+
+			// Material slots
+			int32 LastHandledIndex = 0;
+			for (int32 LocalMaterialIndex = 0; LocalMaterialIndex < InMeshData.LocalMaterialInfo.Slots.Num(); ++LocalMaterialIndex)
+			{
+				const int32 CombinedMaterialIndex = LocalToCombinedMaterialSlotIndices[LocalMaterialIndex];
+
+				if (InOptions.bMergeIdenticalMaterialSlots)
+				{
+					// Ensure we have polygon groups for every combined material slot index up until the one we'll use.
+					// Doing this keeps a 1-to-1 mapping between polygon group IDs and combined material slot IDs.
+					// This is particularly relevant when merging slots in the context of LODs, when we won't share the MeshDescriptions between
+					// calls to this function, but we will share the combined material assignments. There will be nothing to prefill our
+					// PolygonGroupMapping in that case, but since it's a 1-to-1 mapping it's easy to set it up here
+					for (; LastHandledIndex <= CombinedMaterialIndex; ++LastHandledIndex)
+					{
+						EnsurePolygonGroupForIndex(LastHandledIndex);
+					}
+				}
+				else
+				{
+					// If we're not merging slots we should always make brand new polygon groups for every material slot
+					// we get here
+					EnsurePolygonGroupForIndex(CombinedMaterialIndex);
 				}
 			}
 

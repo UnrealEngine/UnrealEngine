@@ -4,6 +4,7 @@
 
 #include "Objects/USDInfoCache.h"
 #include "Objects/USDPrimLinkCache.h"
+#include "Objects/USDSchemaTranslator.h"
 #include "UnrealUSDWrapper.h"
 #include "USDAssetCache3.h"
 #include "USDAssetUserData.h"
@@ -783,15 +784,7 @@ void MeshTranslationImpl::SetMaterialOverrides(
 	const pxr::UsdPrim& Prim,
 	const TArray<UMaterialInterface*>& ExistingAssignments,
 	UMeshComponent& MeshComponent,
-	UUsdAssetCache3& AssetCache,
-	FUsdInfoCache& UsdInfoCache,
-	FUsdPrimLinkCache& PrimLinkCache,
-	float Time,
-	EObjectFlags Flags,
-	bool bInterpretLODs,
-	const FName& RenderContext,
-	const FName& MaterialPurpose,
-	bool bShareAssetsForIdenticalPrims
+	FUsdSchemaTranslationContext& Context
 )
 {
 	FScopedUsdAllocs Allocs;
@@ -800,15 +793,15 @@ void MeshTranslationImpl::SetMaterialOverrides(
 	pxr::UsdStageRefPtr Stage = Prim.GetStage();
 
 	pxr::TfToken RenderContextToken = pxr::UsdShadeTokens->universalRenderContext;
-	if (!RenderContext.IsNone())
+	if (!Context.RenderContext.IsNone())
 	{
-		RenderContextToken = UnrealToUsd::ConvertToken(*RenderContext.ToString()).Get();
+		RenderContextToken = UnrealToUsd::ConvertToken(*Context.RenderContext.ToString()).Get();
 	}
 
 	pxr::TfToken MaterialPurposeToken = pxr::UsdShadeTokens->allPurpose;
-	if (!MaterialPurpose.IsNone())
+	if (!Context.MaterialPurpose.IsNone())
 	{
-		MaterialPurposeToken = UnrealToUsd::ConvertToken(*MaterialPurpose.ToString()).Get();
+		MaterialPurposeToken = UnrealToUsd::ConvertToken(*Context.MaterialPurpose.ToString()).Get();
 	}
 
 	TArray<UsdUtils::FUsdPrimMaterialAssignmentInfo> LODIndexToAssignments;
@@ -816,34 +809,59 @@ void MeshTranslationImpl::SetMaterialOverrides(
 
 	// Extract material assignment info from prim if it is a LOD mesh
 	bool bInterpretedLODs = false;
-	if (bInterpretLODs && UsdUtils::IsGeomMeshALOD(Prim))
+	if (Context.bAllowInterpretingLODs && UsdUtils::IsGeomMeshALOD(Prim))
 	{
-		TMap<int32, UsdUtils::FUsdPrimMaterialAssignmentInfo> LODIndexToAssignmentsMap;
-		TFunction<bool(const pxr::UsdGeomMesh&, int32)> IterateLODs = [&](const pxr::UsdGeomMesh& LODMesh, int32 LODIndex)
+		TMap<int32, UsdUtils::FUsdPrimMaterialAssignmentInfo> LODIndexToMaterialInfoMap;
+		TMap<int32, TSet<UsdUtils::FUsdPrimMaterialSlot>> CombinedSlotsForLODIndex;
+
+		TFunction<bool(const pxr::UsdGeomMesh&, int32)> IterateLODs = [&Context,
+																	   &RenderContextToken,
+																	   &MaterialPurposeToken,
+																	   &LODIndexToMaterialInfoMap,
+																	   &CombinedSlotsForLODIndex](const pxr::UsdGeomMesh& LODMesh, int32 LODIndex)
 		{
 			// In here we need to parse the assignments again and can't rely on the cache because the info cache
 			// only has info about the default variant selection state of the stage: It won't have info about the
 			// LOD variant set setups as that involves actively toggling variants.
 			// TODO: Make the cache rebuild collect this info. Right now is not a good time for this as that would
 			// break the parallel-for setup that that function has
-			UsdUtils::FUsdPrimMaterialAssignmentInfo LODInfo = UsdUtils::GetPrimMaterialAssignments(
+			UsdUtils::FUsdPrimMaterialAssignmentInfo LocalInfo = UsdUtils::GetPrimMaterialAssignments(
 				LODMesh.GetPrim(),
-				pxr::UsdTimeCode(Time),
+				pxr::UsdTimeCode(Context.Time),
 				bProvideMaterialIndices,
 				RenderContextToken,
 				MaterialPurposeToken
 			);
-			LODIndexToAssignmentsMap.Add(LODIndex, LODInfo);
+
+			// When merging slots, we share the same material info across all LODs
+			int32 LODIndexToUse = Context.bMergeIdenticalMaterialSlots ? 0 : LODIndex;
+			TArray<UsdUtils::FUsdPrimMaterialSlot>& LODSlots = LODIndexToMaterialInfoMap.FindOrAdd(LODIndexToUse).Slots;
+			TSet<UsdUtils::FUsdPrimMaterialSlot>& CombinedLODSlotsSet = CombinedSlotsForLODIndex.FindOrAdd(LODIndexToUse);
+
+			for (UsdUtils::FUsdPrimMaterialSlot& LocalSlot : LocalInfo.Slots)
+			{
+				if (Context.bMergeIdenticalMaterialSlots)
+				{
+					if (!CombinedLODSlotsSet.Contains(LocalSlot))
+					{
+						LODSlots.Add(LocalSlot);
+						CombinedLODSlotsSet.Add(LocalSlot);
+					}
+				}
+				else
+				{
+					LODSlots.Add(LocalSlot);
+				}
+			}
 			return true;
 		};
 
 		pxr::UsdPrim ParentPrim = Prim.GetParent();
 		bInterpretedLODs = UsdUtils::IterateLODMeshes(ParentPrim, IterateLODs);
-
 		if (bInterpretedLODs)
 		{
-			LODIndexToAssignmentsMap.KeySort(TLess<int32>());
-			for (TPair<int32, UsdUtils::FUsdPrimMaterialAssignmentInfo>& Entry : LODIndexToAssignmentsMap)
+			LODIndexToMaterialInfoMap.KeySort(TLess<int32>());
+			for (TPair<int32, UsdUtils::FUsdPrimMaterialAssignmentInfo>& Entry : LODIndexToMaterialInfoMap)
 			{
 				LODIndexToAssignments.Add(MoveTemp(Entry.Value));
 			}
@@ -861,7 +879,7 @@ void MeshTranslationImpl::SetMaterialOverrides(
 		// likely just some root Xform prim.
 		// Note: This only works because we'll rebuild the cache when our material purpose/render context changes,
 		// and because in USD relationships (and so material bindings) can't vary with time
-		TOptional<TArray<UsdUtils::FUsdPrimMaterialSlot>> SubtreeSlots = UsdInfoCache.GetSubtreeMaterialSlots(UE::FSdfPath{PrimPath});
+		TOptional<TArray<UsdUtils::FUsdPrimMaterialSlot>> SubtreeSlots = Context.UsdInfoCache->GetSubtreeMaterialSlots(UE::FSdfPath{PrimPath});
 		if (SubtreeSlots.IsSet())
 		{
 			UsdUtils::FUsdPrimMaterialAssignmentInfo& NewInfo = LODIndexToAssignments.Emplace_GetRef();
@@ -871,7 +889,7 @@ void MeshTranslationImpl::SetMaterialOverrides(
 		{
 			LODIndexToAssignments = {UsdUtils::GetPrimMaterialAssignments(
 				ValidPrim,
-				pxr::UsdTimeCode(Time),
+				pxr::UsdTimeCode(Context.Time),
 				bProvideMaterialIndices,
 				RenderContextToken,
 				MaterialPurposeToken
@@ -928,10 +946,10 @@ void MeshTranslationImpl::SetMaterialOverrides(
 		ResolvedMaterials = MeshTranslationImpl::ResolveMaterialAssignmentInfo(
 			ValidPrim,
 			LODIndexToAssignments,
-			AssetCache,
-			PrimLinkCache,
-			Flags,
-			bShareAssetsForIdenticalPrims
+			*Context.UsdAssetCache,
+			*Context.PrimLinkCache,
+			Context.ObjectFlags,
+			Context.bShareAssetsForIdenticalPrims
 		);
 	}
 

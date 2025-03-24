@@ -559,20 +559,7 @@ void FUsdGeomPointInstancerTranslator::UpdateComponents(USceneComponent* PointIn
 					ExistingAssignments.Add(StaticMaterial.MaterialInterface);
 				}
 
-				MeshTranslationImpl::SetMaterialOverrides(
-					PrototypeUsdPrim.Get(),
-					ExistingAssignments,
-					*ISMComponent,
-					*Context->UsdAssetCache,
-					*Context->UsdInfoCache,
-					*Context->PrimLinkCache,
-					Context->Time,
-					Context->ObjectFlags,
-					Context->bAllowInterpretingLODs,
-					Context->RenderContext,
-					Context->MaterialPurpose,
-					Context->bShareAssetsForIdenticalPrims
-				);
+				MeshTranslationImpl::SetMaterialOverrides(PrototypeUsdPrim.Get(), ExistingAssignments, *ISMComponent, *Context);
 			}
 
 			// Handle visibility for the ISM component
