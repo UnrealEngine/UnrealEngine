@@ -167,6 +167,7 @@ public:
 	void AddActorsToManagedResources(const TArray<AActor*>& InActors);
 
 public:
+	bool AreManagedResourcesAccessible() const { return !GeneratedResourcesInaccessible; }
 	void ForEachManagedResource(TFunctionRef<void(UPCGManagedResource*)> InFunction);
 	void ForEachConstManagedResource(TFunctionRef<void(const UPCGManagedResource*)> InFunction) const;
 

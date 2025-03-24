@@ -538,7 +538,7 @@ void UPCGProceduralISMComponent::OnRenderStateDirty(UActorComponent& InComponent
 	{
 		bool bManagesThis = false;
 
-		if (InComponent->bGenerated && InComponent->AreProceduralInstancesInUse())
+		if (InComponent->bGenerated && InComponent->AreProceduralInstancesInUse() && InComponent->AreManagedResourcesAccessible())
 		{
 			InComponent->ForEachManagedResource([this, InComponent, &bManagesThis](UPCGManagedResource* InResource)
 			{
