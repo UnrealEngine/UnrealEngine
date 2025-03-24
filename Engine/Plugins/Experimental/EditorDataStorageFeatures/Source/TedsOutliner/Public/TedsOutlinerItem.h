@@ -32,7 +32,7 @@ public:
 		return Pred.Execute(RowHandle);
 	}
 
-	TEDSOUTLINER_API FTedsOutlinerTreeItem(const DataStorage::RowHandle& InRowHandle, const TSharedRef<const FTedsOutlinerImpl>& InTedsOutlinerImpl);
+	TEDSOUTLINER_API FTedsOutlinerTreeItem(const DataStorage::RowHandle& InRowHandle, const TWeakPtr<const FTedsOutlinerImpl>& InTedsOutlinerImpl);
 
 	/* Begin ISceneOutlinerTreeItem Implementation */
 	TEDSOUTLINER_API virtual bool IsValid() const override;
@@ -50,6 +50,6 @@ public:
 
 private:
 	const DataStorage::RowHandle RowHandle;
-	const TSharedRef<const FTedsOutlinerImpl> TedsOutlinerImpl;
+	const TWeakPtr<const FTedsOutlinerImpl> TedsOutlinerImpl;
 };
 } // namespace UE::Editor::Outliner

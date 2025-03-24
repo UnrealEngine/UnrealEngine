@@ -24,7 +24,7 @@ namespace UE::Editor::Outliner
 const FSceneOutlinerTreeItemType FTedsOutlinerTreeItem::Type(&ISceneOutlinerTreeItem::Type);
 
 FTedsOutlinerTreeItem::FTedsOutlinerTreeItem(const DataStorage::RowHandle& InRowHandle,
-	const TSharedRef<const FTedsOutlinerImpl>& InTedsOutlinerImpl)
+	const TWeakPtr<const FTedsOutlinerImpl>& InTedsOutlinerImpl)
 	: ISceneOutlinerTreeItem(Type)
 	, RowHandle(InRowHandle)
 	, TedsOutlinerImpl(InTedsOutlinerImpl)
@@ -44,14 +44,18 @@ FSceneOutlinerTreeItemID FTedsOutlinerTreeItem::GetID() const
 
 FString FTedsOutlinerTreeItem::GetDisplayString() const
 {
-	if (const FTypedElementLabelColumn* LabelColumn = TedsOutlinerImpl->GetStorage()->GetColumn<FTypedElementLabelColumn>(RowHandle))
+	if (const TSharedPtr<const FTedsOutlinerImpl> TedsOutlinerImplPin = TedsOutlinerImpl.Pin())
 	{
-		return LabelColumn->Label;
+		if (const FTypedElementLabelColumn* LabelColumn = TedsOutlinerImplPin->GetStorage()->GetColumn<FTypedElementLabelColumn>(RowHandle))
+		{
+			return LabelColumn->Label;
+		}
+		if (const FNameColumn* NameColumn = TedsOutlinerImplPin->GetStorage()->GetColumn<FNameColumn>(RowHandle))
+		{
+			return NameColumn->Name.ToString();
+		}
 	}
-	if (const FNameColumn* NameColumn = TedsOutlinerImpl->GetStorage()->GetColumn<FNameColumn>(RowHandle))
-	{
-		return NameColumn->Name.ToString();
-	}
+	
 
 	return TEXT("TEDS Item");
 }
@@ -64,7 +68,7 @@ bool FTedsOutlinerTreeItem::CanInteract() const
 TSharedRef<SWidget> FTedsOutlinerTreeItem::GenerateLabelWidget(ISceneOutliner& Outliner,
 	const STableRow<FSceneOutlinerTreeItemPtr>& InRow)
 {
-	return TedsOutlinerImpl->CreateLabelWidgetForItem(RowHandle, InRow, CanInteract());
+	return TedsOutlinerImpl.IsValid() ? TedsOutlinerImpl.Pin()->CreateLabelWidgetForItem(RowHandle, InRow, CanInteract()) : SNullWidget::NullWidget;
 }
 
 void FTedsOutlinerTreeItem::GenerateContextMenu(UToolMenu* Menu, SSceneOutliner& Outliner)

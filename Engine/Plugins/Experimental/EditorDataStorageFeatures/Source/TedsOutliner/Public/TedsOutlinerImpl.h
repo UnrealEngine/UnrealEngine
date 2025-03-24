@@ -182,13 +182,13 @@ public:
 	// Recompile all queries used by this table viewer
 	void RecompileQueries();
 
+	// Unregister all queries used by this table viewer
+	void UnregisterQueries() const;
 
 protected:
 	
 	void OnItemAdded(DataStorage::RowHandle ItemRowHandle);
 	void OnItemRemoved(DataStorage::RowHandle ItemRowHandle);
-
-	void UnregisterQueries() const;
 	void ClearSelection() const;
 	void Tick();
 

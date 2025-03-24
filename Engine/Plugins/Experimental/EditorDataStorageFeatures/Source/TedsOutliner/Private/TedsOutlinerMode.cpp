@@ -45,6 +45,7 @@ FTedsOutlinerMode::~FTedsOutlinerMode()
 	if (TedsOutlinerImpl)
 	{
 		TedsOutlinerImpl->OnSelectionChanged().RemoveAll(this);
+		TedsOutlinerImpl->UnregisterQueries();
 	}
 }
 
