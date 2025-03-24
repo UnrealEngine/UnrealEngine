@@ -23,7 +23,14 @@ class FMaterialCacheUnwrapVS : public FMaterialCacheUnwrapVSBase
 {
 	DECLARE_SHADER_TYPE(FMaterialCacheUnwrapVS, MeshMaterial);
 
-public:
+public:	
+	FMaterialCacheUnwrapVS(const ShaderMetaType::CompiledShaderInitializerType& Initializer) : FMaterialCacheUnwrapVSBase(Initializer)
+	{
+		
+	}
+	
+	FMaterialCacheUnwrapVS() = default;
+	
 	static bool ShouldCompilePermutation(const FMeshMaterialShaderPermutationParameters& Parameters);
 	static void ModifyCompilationEnvironment(const FMaterialShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment);
 };
