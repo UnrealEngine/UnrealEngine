@@ -1958,6 +1958,7 @@ protected:
 	ENGINE_API virtual bool IsInViewportClient(UGameViewportClient* ViewportClient) const;
 	ENGINE_API virtual int32 GetInputIndex() const;
 	ENGINE_API virtual ACameraActor* GetAutoActivateCameraForPlayer() const;
+	ENGINE_API virtual void ProcessTouchHitResult(const FInputDeviceId DeviceId, uint32 Handle, ETouchType::Type Type, const FVector2D& TouchLocation, const FHitResult& HitResult, const bool bHit);
 
 	/** Allows the PlayerController to set up custom input bindings. */
 	ENGINE_API virtual void SetupInputComponent();
