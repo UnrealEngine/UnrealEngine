@@ -6,6 +6,8 @@
 #include "VirtualTexturing.h"
 #include "RHIFwd.h"
 
+class FScene;
+
 struct FMaterialCacheTileEntry
 {
 	/** Destination layer */
@@ -21,7 +23,7 @@ struct FMaterialCacheTileEntry
 class FMaterialCacheVirtualFinalizer : public IVirtualTextureFinalizer
 {
 public:
-	FMaterialCacheVirtualFinalizer(FPrimitiveComponentId InPrimitiveComponentId, const FVTProducerDescription& InProducerDesc);
+	FMaterialCacheVirtualFinalizer(FScene* InScene, FPrimitiveComponentId InPrimitiveComponentId, const FVTProducerDescription& InProducerDesc);
 	virtual ~FMaterialCacheVirtualFinalizer() = default;
 
 	/** Add a new tile for processing */
@@ -31,6 +33,9 @@ public: /** IVirtualTextureFinalizer */
 	virtual void Finalize(FRDGBuilder& GraphBuilder) override;
 
 protected:
+	/** Render scene, lifetime tied to the parent game virtual texture */
+	FScene* Scene = nullptr;
+	
 	/** Owning component id, lifetime tied to the parent game virtual texture */
 	FPrimitiveComponentId PrimitiveComponentId;
 	

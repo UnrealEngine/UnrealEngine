@@ -6,6 +6,7 @@
 #include "Runtime/Engine/Internal/MaterialCache/MaterialCacheVirtualTextureDescriptor.h"
 #include "MaterialCacheVirtualTexture.generated.h"
 
+class UMaterialCacheStackProvider;
 struct FMaterialCacheVirtualBaton;
 
 UCLASS()
@@ -20,8 +21,15 @@ public:
 	TWeakObjectPtr<UPrimitiveComponent> OwningComponent;
 
 	UPROPERTY(VisibleAnywhere, Category="Material Cache")
+	TWeakObjectPtr<UMaterialCacheStackProvider> MaterialStackProvider;
+
+	UPROPERTY(VisibleAnywhere, Category="Material Cache")
 	FIntPoint TileCount = FIntPoint(8, 8);
 
+	/** Flush all relevant pages and re-composite */
+	void Flush();
+
+	/** Deregister this texture from the scene */
 	void Unregister();
 
 public: /** UTexture */
@@ -35,6 +43,9 @@ public: /** UTexture */
 	virtual ETextureClass GetTextureClass() const override;
 	virtual FTextureResource* CreateResource() override;
 	virtual bool IsCurrentlyVirtualTextured() const override;
+
+private:
+	FVirtualTexture2DResource* GetVirtualTexture2DResource();
 
 private:
 	FMaterialCacheVirtualBaton* DestructionBaton = nullptr;

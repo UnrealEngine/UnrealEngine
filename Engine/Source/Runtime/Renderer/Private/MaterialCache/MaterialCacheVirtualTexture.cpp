@@ -14,22 +14,24 @@
 #include "VirtualTexturing.h"
 #include "MaterialCache/MaterialCache.h"
 #include "MaterialCache/MaterialCacheMeshProcessor.h"
+#include "MaterialCache/MaterialCachePrimitiveData.h"
 #include "MaterialCache/MaterialCacheSceneExtension.h"
 #include "MaterialCache/MaterialCacheVirtualFinalizer.h"
+#include "MaterialCache/MaterialCacheStackProvider.h"
 #include "Materials/MaterialRenderProxy.h"
 #include "VT/VirtualTextureBuildSettings.h"
 
 struct FMaterialCacheVirtualBaton
 {
 	FMaterialCacheSceneExtension* SceneExtension = nullptr;
-	IAllocatedVirtualTexture*   VirtualTexture = nullptr;
+	FPrimitiveComponentId         PrimitiveComponentId;
 };
 
 class FMaterialCacheVirtualProducer : public IVirtualTexture
 {
 public:
 	FMaterialCacheVirtualProducer(FScene* Scene, FPrimitiveComponentId InPrimitiveComponentId, const FVTProducerDescription& InProducerDesc)
-		: Finalizer(InPrimitiveComponentId, InProducerDesc)
+		: Finalizer(Scene, InPrimitiveComponentId, InProducerDesc)
 		, Scene(Scene)
 		, PrimitiveComponentId(InPrimitiveComponentId)
 	{
@@ -53,6 +55,12 @@ public: /** IVirtualTexture */
 		EVTRequestPagePriority Priority
 	) override
 	{
+		// Handle all requests in the owning scene's rendering cycle
+		if (!Scene->GPUScene.IsRendering())
+		{
+			return FVTRequestPageResult(EVTRequestPageStatus::Saturated, 0u);
+		}
+		
 #if WITH_EDITOR
 		auto& Extension = Scene->GetExtension<FMaterialCacheSceneExtension>();
 
@@ -62,6 +70,13 @@ public: /** IVirtualTexture */
 		if (!Proxy || !IsMaterialCacheMaterialReady(Scene->GetFeatureLevel(), Proxy))
 		{
 			// Note: Used Saturated as Pending may still be processed the same update
+			return FVTRequestPageResult(EVTRequestPageStatus::Saturated, 0u);
+		}
+
+		// Check with the stack provider
+		FMaterialCachePrimitiveData* Data = Extension.GetPrimitiveData(PrimitiveComponentId);
+		if (Data->Provider.StackProvider.IsValid() && !Data->Provider.StackProvider->IsMaterialResourcesReady())
+		{
 			return FVTRequestPageResult(EVTRequestPageStatus::Saturated, 0u);
 		}
 #endif // WITH_EDITOR
@@ -216,18 +231,27 @@ UMaterialCacheVirtualTexture::~UMaterialCacheVirtualTexture()
 	
 }
 
-void UMaterialCacheVirtualTexture::Unregister()
+void UMaterialCacheVirtualTexture::Flush()
 {
-	FTextureResource* Resource = GetResource();
-	if (!Resource)
+	// Get the resource on the game thread
+	FVirtualTexture2DResource* VTResource = GetVirtualTexture2DResource();
+	if (!VTResource)
 	{
 		return;
 	}
 
-	// Get the resource on the game thread
-	FVirtualTexture2DResource* VTResource = Resource->GetVirtualTexture2DResource();
-	check(VTResource);
+	// Flush the full UV-range
+	ENQUEUE_RENDER_COMMAND(MaterialCacheFlush)([VTResource](FRHICommandListBase&)
+	{
+		if (IAllocatedVirtualTexture* AllocatedVT = VTResource->GetAllocatedVT())
+		{
+			GetRendererModule().FlushVirtualTextureCache(AllocatedVT, FVector2f(0, 0), FVector2f(1, 1));
+		}
+	});
+}
 
+void UMaterialCacheVirtualTexture::Unregister()
+{
 	// May not exist if the owning component isnt associated with a world
 	FSceneInterface* Scene = OwningComponent->GetScene();
 	if (!Scene)
@@ -241,20 +265,15 @@ void UMaterialCacheVirtualTexture::Unregister()
 	{
 		return;
 	}
+
+	FPrimitiveComponentId PrimitiveComponentId = OwningComponent->GetSceneData().PrimitiveSceneId;
 	
-	ENQUEUE_RENDER_COMMAND(ReleaseVT)([this, VTResource, RenderScene](FRHICommandListImmediate&)
+	ENQUEUE_RENDER_COMMAND(ReleaseVT)([this, RenderScene, PrimitiveComponentId](FRHICommandListImmediate&)
 	{
 		auto& SceneExtension = RenderScene->SceneExtensions.GetExtension<FMaterialCacheSceneExtension>();
 
-		// If not allocated, ignore
-		IAllocatedVirtualTexture* AllocatedVT = VTResource->GetAllocatedVT();
-		if (!AllocatedVT)
-		{
-			return;
-		}
-
 		// Register this virtual texture to the scene
-		SceneExtension.Unregister(AllocatedVT);
+		SceneExtension.Unregister(PrimitiveComponentId);
 
 		// Remove pending Batons
 		if (DestructionBaton)
@@ -275,15 +294,12 @@ void UMaterialCacheVirtualTexture::UpdateResourceWithParams(EUpdateResourceFlags
 {	
 	Super::UpdateResourceWithParams(InFlags);
 
-	FTextureResource* Resource = GetResource();
-	if (!Resource)
+	// Get the resource on the game thread
+	FVirtualTexture2DResource* VTResource = GetVirtualTexture2DResource();
+	if (!VTResource)
 	{
 		return;
 	}
-
-	// Get the resource on the game thread
-	FVirtualTexture2DResource* VTResource = Resource->GetVirtualTexture2DResource();
-	check(VTResource);
 
 	// May not exist if the owning component isnt associated with a world
 	FSceneInterface* Scene = OwningComponent->GetScene();
@@ -298,8 +314,10 @@ void UMaterialCacheVirtualTexture::UpdateResourceWithParams(EUpdateResourceFlags
 	{
 		return;
 	}
-	
-	ENQUEUE_RENDER_COMMAND(AcquireVT)([this, VTResource, RenderScene](FRHICommandListImmediate&)
+
+	FPrimitiveComponentId PrimitiveComponentId = OwningComponent->GetSceneData().PrimitiveSceneId;
+
+	ENQUEUE_RENDER_COMMAND(AcquireVT)([this, VTResource, RenderScene, PrimitiveComponentId](FRHICommandListImmediate&)
 	{
 		auto& SceneExtension = RenderScene->SceneExtensions.GetExtension<FMaterialCacheSceneExtension>();
 		
@@ -317,19 +335,22 @@ void UMaterialCacheVirtualTexture::UpdateResourceWithParams(EUpdateResourceFlags
 		}
 
 		// Register this virtual texture to the scene
-		SceneExtension.Register(AllocatedVT);
+		FMaterialCacheProviderData PrimitiveData;
+		PrimitiveData.Texture = AllocatedVT;
+		PrimitiveData.StackProvider = MaterialStackProvider;
+		SceneExtension.Register(PrimitiveComponentId, PrimitiveData);
 
 		// Baton for destruction
 		DestructionBaton = new FMaterialCacheVirtualBaton();
 		DestructionBaton->SceneExtension = &SceneExtension;
-		DestructionBaton->VirtualTexture = AllocatedVT;
+		DestructionBaton->PrimitiveComponentId = PrimitiveComponentId;
 
 		GetRendererModule().AddVirtualTextureProducerDestroyedCallback(
 			AllocatedVT->GetProducerHandle(0),
 			[](const FVirtualTextureProducerHandle&, void* InBaton)
 			{
 				auto* Baton = static_cast<const FMaterialCacheVirtualBaton*>(InBaton);
-				Baton->SceneExtension->Unregister(Baton->VirtualTexture);
+				Baton->SceneExtension->Unregister(Baton->PrimitiveComponentId);
 				delete Baton;
 			},
 			DestructionBaton
@@ -400,3 +421,15 @@ bool UMaterialCacheVirtualTexture::IsCurrentlyVirtualTextured() const
 {
 	return true;
 }
+
+FVirtualTexture2DResource* UMaterialCacheVirtualTexture::GetVirtualTexture2DResource()
+{
+	FTextureResource* Resource = GetResource();
+	if (!Resource)
+	{
+		return nullptr;
+	}
+	
+	return Resource->GetVirtualTexture2DResource();
+}
+

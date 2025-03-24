@@ -711,13 +711,30 @@ struct FNaniteTraversalClusterCullCallback
 			if( CULLING_PASS != CULLING_PASS_OCCLUSION_POST || (VisibleCluster.Flags & NANITE_CULLING_FLAG_TEST_LOD) != 0 )
 			{
 #if MATERIAL_CACHE
-				const bool bSmallEnoughToDraw = true;
+				// TODO[MP]: User configurable index
+				const uint TexCoordIndex = 0;
+				const FUVHeader UVHeader = GetUVHeader(ClusterPageData, Cluster.PageBaseAddress + Cluster.DecodeInfoOffset, TexCoordIndex);
 
+				// Get the cluster domain range
+				float4 ClusterCacheUVMinMax = float4(
+					DecodeUVFloat(UVHeader.Min.x, UVHeader.NumMantissaBits),
+					DecodeUVFloat(UVHeader.Min.y, UVHeader.NumMantissaBits),
+					DecodeUVFloat(UVHeader.Min.x + (1u << UVHeader.NumBits.x) - 1, UVHeader.NumMantissaBits),
+					DecodeUVFloat(UVHeader.Min.y + (1u << UVHeader.NumBits.y) - 1, UVHeader.NumMantissaBits)
+				);
+
+				const float2 Min = NaniteView.MaterialCacheUnwrapMinAndInvSize.xy;
+				const float2 Max = Min + rcp(NaniteView.MaterialCacheUnwrapMinAndInvSize.zw);
+				
+				if (any(ClusterCacheUVMinMax.zw <= Min) || any(ClusterCacheUVMinMax.xy >= Max))
+				{
+					Cull.bIsVisible = false;
+				}
+				
 				// TODO[MP]: Drive this better
-				bUseHWRaster = RenderFlags & NANITE_RENDER_FLAG_FORCE_HW_RASTER;
+				bUseHWRaster |= RenderFlags & NANITE_RENDER_FLAG_FORCE_HW_RASTER;
 #else // MATERIAL_CACHE
 				const bool bSmallEnoughToDraw = SmallEnoughToDraw(NaniteView, InstanceData, DynamicData, ClusterBounds, Cluster.LODError, Cluster.EdgeLength, bUseHWRaster);
-#endif // MATERIAL_CACHE
 
 			#if VIRTUAL_TEXTURE_TARGET
 				// If there was a large delta between bSmallEnoughToDraw 
@@ -735,6 +752,7 @@ struct FNaniteTraversalClusterCullCallback
 				{
 					Cull.bIsVisible = bSmallEnoughToDraw || (Cluster.Flags & NANITE_CLUSTER_FLAG_STREAMING_LEAF);
 				}
+#endif // MATERIAL_CACHE
 			}
 			else
 			{

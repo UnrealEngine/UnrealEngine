@@ -4,18 +4,26 @@
 
 #include "MeshMaterialShader.h"
 
-class FMaterialCacheUnwrapVS : public FMeshMaterialShader
+class FMaterialCacheUnwrapVSBase : public FMeshMaterialShader
 {
-	DECLARE_SHADER_TYPE(FMaterialCacheUnwrapVS, MeshMaterial);
+	typedef FMeshMaterialShader Super;
+	DECLARE_INLINE_TYPE_LAYOUT(FMaterialCacheUnwrapVSBase, NonVirtual);
 
 public:
-	FMaterialCacheUnwrapVS(const ShaderMetaType::CompiledShaderInitializerType& Initializer) : FMeshMaterialShader(Initializer)
+	FMaterialCacheUnwrapVSBase(const ShaderMetaType::CompiledShaderInitializerType& Initializer) : FMeshMaterialShader(Initializer)
 	{
 		
 	}
 
-	FMaterialCacheUnwrapVS() = default;
+	FMaterialCacheUnwrapVSBase() = default;
+};
 
+template<bool bSupportsViewportFromVS>
+class FMaterialCacheUnwrapVS : public FMaterialCacheUnwrapVSBase
+{
+	DECLARE_SHADER_TYPE(FMaterialCacheUnwrapVS, MeshMaterial);
+
+public:
 	static bool ShouldCompilePermutation(const FMeshMaterialShaderPermutationParameters& Parameters);
 	static void ModifyCompilationEnvironment(const FMaterialShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment);
 };
@@ -47,9 +55,29 @@ public:
 	static bool ShouldCompilePermutation(const FMeshMaterialShaderPermutationParameters& Parameters);
 	static void ModifyCompilationEnvironment(const FMeshMaterialShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment);
 
-	void SetPassParameters(FRHIBatchedShaderParameters& BatchedParameters, const FUintVector4& PassData);
+	void SetPassParameters(FRHIBatchedShaderParameters& BatchedParameters, const FUintVector4& PassData, FRHIShaderResourceView* PageIndirections);
 
 private:
+	LAYOUT_FIELD(FShaderResourceParameter, PageIndirectionsParam);
+	LAYOUT_FIELD(FShaderParameter, PassDataParam);
+};
+
+class FMaterialCacheShadeCS : public FMeshMaterialShader
+{
+	DECLARE_SHADER_TYPE(FMaterialCacheShadeCS, MeshMaterial);
+
+public:
+	FMaterialCacheShadeCS(const ShaderMetaType::CompiledShaderInitializerType& Initializer);
+	FMaterialCacheShadeCS() = default;
+
+	static bool ShouldCompilePermutation(const FMeshMaterialShaderPermutationParameters& Parameters);
+	static void ModifyCompilationEnvironment(const FMeshMaterialShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment);
+
+	void SetPassParameters(FRHIBatchedShaderParameters& BatchedParameters, const FUintVector4& PassData, FRHIShaderResourceView* PageIndirections, FRHIShaderResourceView* ShadingBinData);
+
+private:
+	LAYOUT_FIELD(FShaderResourceParameter, PageIndirectionsParam);
+	LAYOUT_FIELD(FShaderResourceParameter, ShadingBinDataParam);
 	LAYOUT_FIELD(FShaderParameter, PassDataParam);
 };
 

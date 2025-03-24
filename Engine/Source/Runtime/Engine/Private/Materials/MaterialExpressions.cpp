@@ -19868,14 +19868,17 @@ void UMaterialExpressionNaniteReplace::GetExpressionToolTip(TArray<FString>& Out
 #if WITH_EDITOR
 int32 UMaterialExpressionMaterialCache::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
-	if (!Value.GetTracedInput().Expression)
-	{
-		return Compiler->Errorf(TEXT("Missing value"));
-	}
-
 	// Evaluate the value to be cached
 	// Non object-space permutations will DCE this
-	const int32 MaterialCacheValue = Value.Compile(Compiler);
+	int32 MaterialCacheValue;
+	if (Value.GetTracedInput().Expression)
+	{
+		MaterialCacheValue = Value.Compile(Compiler);
+	}
+	else
+	{
+		MaterialCacheValue = Compiler->Constant4(0.0f, 0.0f, 0.0f, 0.0f);
+	}
 
 	// Evaluate the UV, default to the base texture coordinate if not supplied
 	int32 MaterialUV;

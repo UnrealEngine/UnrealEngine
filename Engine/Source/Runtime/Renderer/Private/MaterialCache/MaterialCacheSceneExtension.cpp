@@ -6,6 +6,9 @@
 #include "ScenePrivate.h"
 #include "SceneUniformBuffer.h"
 #include "ShaderParameterMacros.h"
+#include "MaterialCache/MaterialCacheMeshProcessor.h"
+#include "MaterialCache/MaterialCachePrimitiveData.h"
+#include "Materials/MaterialRenderProxy.h"
 
 IMPLEMENT_SCENE_EXTENSION(FMaterialCacheSceneExtension);
 
@@ -32,6 +35,9 @@ struct FMaterialCacheSceneExtensionData
 	/** Render thread scene proxy association map */
 	TMap<FPrimitiveComponentId, FPrimitiveSceneProxy*> SceneProxyMap;
 
+	/** Shared primitive data map */
+	TMap<FPrimitiveComponentId, FMaterialCachePrimitiveData*> SceneDataMap;
+
 	/** Shared virtual texture set */
 	TArray<IAllocatedVirtualTexture*> VirtualTextures;
 };
@@ -50,8 +56,9 @@ public:
 	
 	virtual void UpdateSceneUniformBuffer(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUniformBuffer) override
 	{
-		FScopeLock Lock(&Data.CriticalSection);
-
+		// Single producer
+		check(IsInRenderingThread());
+		
 		FMaterialCacheTextureParameters Parameters;
 		if (Data.VirtualTextures.IsEmpty())
 		{
@@ -99,7 +106,7 @@ class FMaterialCacheSceneExtensionUpdater : public ISceneExtensionUpdater
 	DECLARE_SCENE_EXTENSION_UPDATER(FRenderer, FMaterialCacheSceneExtension);
 
 public:
-	FMaterialCacheSceneExtensionUpdater(FMaterialCacheSceneExtensionData& Data) : Data(Data)
+	FMaterialCacheSceneExtensionUpdater(FScene& InScene, FMaterialCacheSceneExtensionData& Data) : Scene(InScene), Data(Data)
 	{
 		
 	}
@@ -113,6 +120,12 @@ public:
 				if (Proxy->SupportsMaterialCache())
 				{
 					Data.SceneProxyMap.Remove(Proxy->GetPrimitiveComponentId());
+
+					// If there's an associated primitive data, empty the proxy related caches
+					if (FMaterialCachePrimitiveData** PrimitiveData = Data.SceneDataMap.Find(Proxy->GetPrimitiveComponentId()))
+					{
+						(*PrimitiveData)->CachedCommands = {};
+					}
 				}
 			}
 		}
@@ -133,6 +146,8 @@ public:
 	}
 
 private:
+	FScene& Scene;
+	
 	FMaterialCacheSceneExtensionData& Data;
 };
 
@@ -153,35 +168,55 @@ ISceneExtensionRenderer* FMaterialCacheSceneExtension::CreateRenderer(FSceneRend
 
 ISceneExtensionUpdater* FMaterialCacheSceneExtension::CreateUpdater()
 {
-	return new FMaterialCacheSceneExtensionUpdater(*Data);
+	return new FMaterialCacheSceneExtensionUpdater(Scene, *Data);
+}
+
+FMaterialCachePrimitiveData* FMaterialCacheSceneExtension::GetPrimitiveData(FPrimitiveComponentId PrimitiveComponentId) const
+{
+	// Multi-consumer is fine
+	check(IsInParallelRenderingThread());
+	
+	FMaterialCachePrimitiveData** It = Data->SceneDataMap.Find(PrimitiveComponentId);
+	return It ? *It : nullptr;
 }
 
 FPrimitiveSceneProxy* FMaterialCacheSceneExtension::GetSceneProxy(FPrimitiveComponentId PrimitiveComponentId) const
 {
-	FPrimitiveSceneProxy** It = Data->SceneProxyMap.Find(PrimitiveComponentId);
-	if (It == nullptr)
-	{
-		return nullptr;
-	}
-
-	return *It;
-}
-
-void FMaterialCacheSceneExtension::Register(IAllocatedVirtualTexture* Texture)
-{
-	FScopeLock Lock(&Data->CriticalSection);
+	// Multi-consumer is fine
+	check(IsInParallelRenderingThread());
 	
-	checkf(!Data->VirtualTextures.Contains(Texture), TEXT("Virtual texture double registration"));
-	Data->VirtualTextures.AddUnique(Texture);
+	FPrimitiveSceneProxy** It = Data->SceneProxyMap.Find(PrimitiveComponentId);
+	return It ? *It : nullptr;
 }
 
-void FMaterialCacheSceneExtension::Unregister(IAllocatedVirtualTexture* Texture)
+void FMaterialCacheSceneExtension::Register(FPrimitiveComponentId PrimitiveComponentId, const FMaterialCacheProviderData& InProvider)
 {
-	FScopeLock Lock(&Data->CriticalSection);
-	ensureMsgf(Data->VirtualTextures.RemoveSingle(Texture), TEXT("Virtual texture deregistration on missing entry"));
+	// Single producer
+	check(IsInRenderingThread());
+	
+	checkf(!Data->VirtualTextures.Contains(InProvider.Texture), TEXT("Virtual texture double registration"));
+	checkf(!Data->SceneDataMap.Contains(PrimitiveComponentId), TEXT("Scene data double registration"));
+
+	// Register scene texture set
+	Data->VirtualTextures.AddUnique(InProvider.Texture);
+
+	// Assign stack provider
+	FMaterialCachePrimitiveData* PrimitiveData = Data->SceneDataMap.Add(PrimitiveComponentId, new FMaterialCachePrimitiveData());
+	PrimitiveData->Provider = InProvider;
 }
 
-static void GetDefaultMaterialCacheParameters(FMaterialCacheTextureParameters& OutParameters, FRDGBuilder& GraphBuilder)
+void FMaterialCacheSceneExtension::Unregister(FPrimitiveComponentId PrimitiveComponentId)
+{
+	// Single producer
+	check(IsInRenderingThread());
+
+	FMaterialCachePrimitiveData* SceneData = Data->SceneDataMap[PrimitiveComponentId];
+	ensureMsgf(Data->VirtualTextures.RemoveSingle(SceneData->Provider.Texture), TEXT("Virtual texture deregistration on missing entry"));
+
+	Data->SceneDataMap.Remove(PrimitiveComponentId);
+}
+
+static void GetDefaultMaterialCacheParameters(FMaterialCacheTextureParameters& OutParameters, FRDGBuilder&)
 {
 	OutParameters.PageTableTexture = GBlackUintTexture->TextureRHI;
 	OutParameters.PhysicalTexture  = GBlackTextureWithSRV->TextureRHI;

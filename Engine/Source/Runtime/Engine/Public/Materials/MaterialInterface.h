@@ -92,6 +92,7 @@ enum EMaterialUsage : int
 	MATUSAGE_Nanite,
 	MATUSAGE_VolumetricCloud,
 	MATUSAGE_HeterogeneousVolumes,
+	MATUSAGE_MaterialCache,
 
 	MATUSAGE_MAX,
 };

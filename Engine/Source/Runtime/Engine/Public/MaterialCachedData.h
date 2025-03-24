@@ -370,6 +370,9 @@ struct FMaterialCachedExpressionData
 	uint32 bHasMaterialCacheOutput : 1;
 
 	UPROPERTY()
+	uint32 bMaterialCacheHasNonUVDerivedExpression : 1;
+
+	UPROPERTY()
 	uint32 bHasSceneColor : 1;
 
 	UPROPERTY()

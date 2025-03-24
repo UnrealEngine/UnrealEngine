@@ -1781,7 +1781,7 @@ bool FMaterialResource::IsUsedWithHeterogeneousVolumes() const
 
 bool FMaterialResource::SupportsMaterialCache() const
 {
-	return Material->GetCachedExpressionData().bHasMaterialCacheOutput;
+	return Material->GetCachedExpressionData().bHasMaterialCacheOutput || Material->bUsedWithMaterialCache;
 }
 
 bool FMaterialResource::IsTranslucencyAfterDOFEnabled() const 

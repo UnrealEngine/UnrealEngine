@@ -10,9 +10,12 @@
 #include "TextureResource.h"
 #include "VirtualTexturing.h"
 #include "MeshPassProcessor.inl"
+#include "ScenePrivate.h"
+#include "MaterialCache/MaterialCacheSceneExtension.h"
 
-FMaterialCacheVirtualFinalizer::FMaterialCacheVirtualFinalizer(FPrimitiveComponentId InPrimitiveComponentId, const FVTProducerDescription& InProducerDesc)
-	: PrimitiveComponentId(InPrimitiveComponentId)
+FMaterialCacheVirtualFinalizer::FMaterialCacheVirtualFinalizer(FScene* InScene, FPrimitiveComponentId InPrimitiveComponentId, const FVTProducerDescription& InProducerDesc)
+	: Scene(InScene)
+	, PrimitiveComponentId(InPrimitiveComponentId)
 	, ProducerDesc(InProducerDesc)
 {
 	SourceFormat       = PF_B8G8R8A8;
@@ -52,10 +55,9 @@ void FMaterialCacheVirtualFinalizer::Finalize(FRDGBuilder& GraphBuilder)
 			const FIntPoint DestinationPos(Tile.Target.pPageLocation.X * TileSize, Tile.Target.pPageLocation.Y * TileSize);
 			const FIntRect  DestRect(DestinationPos, DestinationPos + FIntPoint(TileSize, TileSize));
 
-			FMaterialCachePageEntry Entry;
+			FMaterialCachePageEntry& Entry = Pages.Emplace_GetRef();
 			Entry.TileRect = DestRect;
 			Entry.UVRect = UVRect;
-			Pages.Add(Entry);
 		}
 	
 		FMaterialCacheSetup Setup;

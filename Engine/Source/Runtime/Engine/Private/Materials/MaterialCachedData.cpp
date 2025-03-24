@@ -46,6 +46,7 @@
 #include "Engine/TextureCollection.h"
 #include "ShaderCompilerCore.h"
 #include "MaterialShared.h"
+#include "MaterialCache/MaterialCacheMaterial.h"
 #include "Materials/MaterialExpressionMaterialCache.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialCachedData)
@@ -64,6 +65,7 @@ FMaterialCachedExpressionData::FMaterialCachedExpressionData()
 	, bHasRuntimeVirtualTextureOutput(false)
 	, bHasFirstPersonOutput(false)
 	, bHasMaterialCacheOutput(false)
+	, bMaterialCacheHasNonUVDerivedExpression(false)
 	, bHasSceneColor(false)
 	, bHasPerInstanceCustomData(false)
 	, bHasPerInstanceRandom(false)
@@ -717,6 +719,18 @@ void FMaterialCachedExpressionData::UpdateForExpressions(const FMaterialCachedEx
 			SetMatAttributeConditionally(EMaterialProperty::MP_PixelDepthOffset, MakeMatAttributes->PixelDepthOffset.IsConnected());
 			SetMatAttributeConditionally(EMaterialProperty::MP_ShadingModel, MakeMatAttributes->ShadingModel.IsConnected());
 			SetMatAttributeConditionally(EMaterialProperty::MP_Displacement, MakeMatAttributes->Displacement.IsConnected());
+		}
+	}
+
+	if (bHasMaterialCacheOutput)
+	{
+		for (UMaterialExpression* MaterialExpression : Expressions)
+		{
+			if (MaterialExpression && MaterialCacheIsExpressionNonUVDerived(MaterialExpression))
+			{
+				bMaterialCacheHasNonUVDerivedExpression = true;
+				break;
+			}
 		}
 	}
 }

@@ -911,7 +911,7 @@ void BuildNaniteMaterialBins(FScene* Scene, FPrimitiveSceneInfo* PrimitiveSceneI
 						}
 						case ENaniteMeshPass::MaterialCache:
 						{
-							bool bLoaded = LoadMaterialCachePipeline(*Scene, NaniteProxy, MaterialSection, ShadingPipeline);
+							bool bLoaded = LoadMaterialCacheNaniteShadingPipeline(*Scene, NaniteProxy, MaterialSection, ShadingPipeline);
 							check(bLoaded);
 							break;
 						}

@@ -2,12 +2,16 @@
 
 #pragma once
 
+#include "MaterialCacheMeshProcessor.h"
 #include "SceneExtensions.h"
 #include "PrimitiveComponentId.h"
 
 class FPrimitiveSceneProxy;
 class IAllocatedVirtualTexture;
+class UMaterialCacheStackProvider;
 struct FMaterialCacheSceneExtensionData;
+struct FMaterialCachePrimitiveData;
+struct FMaterialCacheProviderData;
 
 struct FMaterialCacheRegistrationOwner
 {
@@ -24,10 +28,13 @@ public:
 	/** Get the scene proxy associated with a primitive id, nullptr if not found */
 	FPrimitiveSceneProxy* GetSceneProxy(FPrimitiveComponentId PrimitiveComponentId) const;
 
-	/** Virtual texture registration */
-	void Register(IAllocatedVirtualTexture* Texture);
-	void Unregister(IAllocatedVirtualTexture* Texture);
+	/** Get the primitive data associated with a primitive id, nullptr if not found */
+	FMaterialCachePrimitiveData* GetPrimitiveData(FPrimitiveComponentId PrimitiveComponentId) const;
 	
+	/** Registration */
+	void Register(FPrimitiveComponentId PrimitiveComponentId, const FMaterialCacheProviderData& Data);
+	void Unregister(FPrimitiveComponentId PrimitiveComponentId);
+
 public: /** ISceneExtension */
 	static bool ShouldCreateExtension(FScene& Scene);
 	virtual ISceneExtensionRenderer* CreateRenderer(FSceneRendererBase& InSceneRenderer, const FEngineShowFlags& EngineShowFlags) override;

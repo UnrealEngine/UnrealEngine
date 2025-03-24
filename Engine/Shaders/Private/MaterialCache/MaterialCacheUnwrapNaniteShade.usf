@@ -1,6 +1,8 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "/Engine/Private/Common.ush"
+#include "/Engine/Private/GammaCorrectionCommon.ush"
+#include "/Engine/Private/MaterialCache/MaterialCacheCommon.ush"
 
 #define SceneTexturesStruct MaterialCachePass.SceneTextures 
 #define EyeAdaptationStruct MaterialCachePass
@@ -14,6 +16,8 @@
 #include "/Engine/Shared/MaterialCacheDefinitions.h"
 
 COMPILER_ALLOW_CS_DERIVATIVES
+
+Buffer<uint> PageIndirections;
 
 float4 ShadeAttributes(in FPackedNaniteView PackedView, uint2 VisBufferPixelPos, uint ViewIndex)
 {
@@ -57,21 +61,17 @@ float4 ShadeAttributes(in FPackedNaniteView PackedView, uint2 VisBufferPixelPos,
 #endif // NUM_MATERIAL_OUTPUTS_GETMATERIALCACHE > 0
 }
 
-float4 Gamma(float4 Value, in FMaterialCacheBinData BinData)
-{
-	return pow(Value, BinData.InvGamma);
-}
-
 [numthreads(64, 1, 1)]
 void Main(uint3 DTid : SV_DispatchThreadID)
 {
-	const uint PageIndex     = DTid.y;
-	const uint ShadingBin	 = GetRootConstant0();
+	const uint PageIndex     = PageIndirections[GetRootConstant0() + DTid.y];
+	const uint ShadingBin	 = GetRootConstant1();
 	const uint MeshPassIndex = GetRootConstant2();
 
-	const FPackedNaniteView   PackedView = NaniteShading.InViews[PageIndex];
+	const FMaterialCacheFFBlend FFBlend    = (FMaterialCacheFFBlend)GetRootConstant3();
+	const FPackedNaniteView     PackedView = NaniteShading.InViews[PageIndex];
 	const FMaterialCacheBinData BinData    = NaniteShading.ShadingBinData.Load<FMaterialCacheBinData>(sizeof(FMaterialCacheBinData) * PageIndex);
-
+	
 	// Tile width guaranteed to be power of two, Morton is fine
 	const uint2 PagePixelPos      = MortonDecode(DTid.x);
 	const uint2 PhysicalPixelPos  = BinData.PhysicalCoordinate + PagePixelPos;
@@ -81,8 +81,6 @@ void Main(uint3 DTid : SV_DispatchThreadID)
 	uint VisibleClusterIndex = 0;
 	uint TriIndex = 0;
 	UnpackVisPixel(NaniteShading.VisBuffer64[VisBufferPixelPos], DepthInt, VisibleClusterIndex, TriIndex);
-
-	RWTexture2D<float4> PhysicalTarget = GetResourceFromHeap(RWTexture2D<float4>, BinData.PhysicalBindlessHandle);
 	
 	if (VisibleClusterIndex == 0xFFFFFFFF)
 	{
@@ -94,11 +92,26 @@ void Main(uint3 DTid : SV_DispatchThreadID)
 	FCluster           ClusterData    = GetCluster(VisibleCluster.PageIndex, VisibleCluster.ClusterIndex);
 
 	const uint PixelShadingBin = GetMaterialShadingBin(ClusterData, InstanceData.PrimitiveId, MeshPassIndex, TriIndex);
-	if (PixelShadingBin == ShadingBin)
+	if (PixelShadingBin != ShadingBin)
 	{
-		float4 ShadedAttribute = ShadeAttributes(PackedView, VisBufferPixelPos, PageIndex);
-
-		// Always uniform addressing
-		PhysicalTarget[PhysicalPixelPos] = Gamma(ShadedAttribute, BinData);
+		return;
 	}
+	
+	// Always uniform addressing
+	RWTexture2D<float4> PhysicalTarget = GetResourceFromHeap(RWTexture2D<float4>, BinData.PhysicalBindlessHandle);
+
+	// Shader against the current layer
+	float4 ShadedAttribute = ShadeAttributes(PackedView, VisBufferPixelPos, PageIndex);
+
+	// Development blending
+	switch (FFBlend)
+	{
+	case FMaterialCacheFFBlend::None:
+		break;
+	case FMaterialCacheFFBlend::Additive:
+		ShadedAttribute += PhysicalTarget[PhysicalPixelPos];
+		break;
+	}
+	
+	PhysicalTarget[PhysicalPixelPos] = float4(LinearToSrgbBranchless(ShadedAttribute.xyz), 1.0f);
 }

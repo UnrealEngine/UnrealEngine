@@ -728,6 +728,9 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Usage)
 	uint8 bUsedWithGeometryCache : 1;
+	
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Usage)
+	uint8 bUsedWithMaterialCache : 1;
 
 	/** 
 	 * Indicates that the material and its instances can be used with static lighting
