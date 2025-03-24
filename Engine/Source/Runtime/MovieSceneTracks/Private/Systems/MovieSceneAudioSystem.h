@@ -39,7 +39,11 @@ namespace UE::MovieScene
 	{
 		/** The audio component that was created to play audio */
 		TWeakObjectPtr<UAudioComponent> AudioComponent;
-		TWeakObjectPtr<UScrubbedSound> ScrubbedSound;
+
+#if WITH_EDITOR
+		/** While in editor, we can scrub the audio in the audio component. */
+		TStrongObjectPtr<UScrubbedSound> ScrubbedSound;
+#endif
 
 		/** Volume multiplier to use this frame */
 		double VolumeMultiplier;
