@@ -4929,6 +4929,23 @@ const TArray<FSoundWaveCuePoint>& FSoundWaveProxy::GetLoopRegions() const
 	return SoundWaveDataPtr->GetLoopRegions();
 }
 
+const TArray<FSoundWaveCuePoint> FSoundWaveProxy::GetCuePointsAndLoopRegions() const
+{
+	check(SoundWaveDataPtr);
+	
+	TArray<FSoundWaveCuePoint> CuePointsAndLoopRegions;
+	CuePointsAndLoopRegions.Reserve(SoundWaveDataPtr->GetLoopRegions().Num() + SoundWaveDataPtr->GetCuePoints().Num());
+
+	// Previously loops had two cue points (one marked as a cue point, the other a loop region),
+	// now they only have one that is marked as a loop region so we need to append Loop Regions.
+	// Append must happen in this order to maintain the label for loops that were imported before the fix because
+	// meta sounds will pick only one cue point to render if they have matching frames.
+	CuePointsAndLoopRegions.Append(SoundWaveDataPtr->GetLoopRegions());
+	CuePointsAndLoopRegions.Append(SoundWaveDataPtr->GetCuePoints());
+	
+	return CuePointsAndLoopRegions;
+}
+
 bool FSoundWaveProxy::IsLooping() const
 {
 	check(SoundWaveDataPtr);

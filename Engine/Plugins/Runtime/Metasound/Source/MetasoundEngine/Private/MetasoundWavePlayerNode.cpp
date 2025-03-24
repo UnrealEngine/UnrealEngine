@@ -801,8 +801,8 @@ namespace Metasound
 			{
 				UE_LOG(LogMetaSound, Verbose, TEXT("Starting Sound: '%s'"), *CurrentWaveAsset->GetFName().ToString());
 
-				// Create local sorted copy of cue points.
-				SortedCuePoints = WaveProxy->GetCuePoints();
+				// Create local sorted copy of cue points and loop regions.
+				SortedCuePoints = WaveProxy->GetCuePointsAndLoopRegions();
 				Algo::SortBy(SortedCuePoints, WavePlayerNodePrivate::GetCuePointFrame);
 				
 				// Create the wave proxy reader.

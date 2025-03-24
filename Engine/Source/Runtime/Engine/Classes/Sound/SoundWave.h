@@ -1711,6 +1711,7 @@ public:
 	ENGINE_API uint32 GetSizeOfChunk(uint32 ChunkIndex) const;
 	ENGINE_API const TArray<FSoundWaveCuePoint>& GetCuePoints() const;
 	ENGINE_API const TArray<FSoundWaveCuePoint>& GetLoopRegions() const;
+	ENGINE_API const TArray<FSoundWaveCuePoint> GetCuePointsAndLoopRegions() const;
 
 	ENGINE_API bool IsLooping() const;
 	ENGINE_API bool IsTemplate() const;
