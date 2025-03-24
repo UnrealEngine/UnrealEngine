@@ -186,7 +186,7 @@ float URectLightComponent::ComputeLightBrightness() const
 	}
 	else if (IntensityUnits == ELightUnits::EV)
 	{
-		LightBrightness *= (100.f * 100.f) * EV100ToLuminance(LightBrightness);
+		LightBrightness = EV100ToLuminance(LightBrightness) * (100.f * 100.f);
 	}
 	else
 	{
