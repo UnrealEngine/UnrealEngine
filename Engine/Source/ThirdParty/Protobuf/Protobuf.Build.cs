@@ -28,8 +28,7 @@ public class Protobuf : ModuleRules
 		}
 		else if (Target.Platform == UnrealTargetPlatform.Win64)
 		{
-			string Arch = (Target.WindowsPlatform.Architecture == UnrealArch.Arm64ec) ? "x64" : Target.WindowsPlatform.Architecture.ToString();
-			PublicAdditionalLibraries.Add(Path.Combine(LibraryPath, "Win64", Arch.ToLowerInvariant(), "Release", "libprotobuf.lib"));
+			PublicAdditionalLibraries.Add(Path.Combine(LibraryPath, "Win64", Target.Architecture.WindowsLibDir, "Release", "libprotobuf.lib"));
 		}
 
 		PublicDefinitions.Add("WITH_PROTOBUF");

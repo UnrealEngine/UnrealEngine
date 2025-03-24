@@ -12,8 +12,7 @@ public class VSPerfExternalProfiler : ModuleRules
 
 		// We on purpose is not adding any public include paths since we don't want to affect core's rsp/definition files
 
-		string Arch = Target.Architecture == UnrealArch.Arm64ec ? "x64" : Target.Architecture.ToString();
-		PublicAdditionalLibraries.Add(Path.Combine(ModuleDirectory, "Lib", Arch, "VSPerfExternalProfiler.lib"));
+		PublicAdditionalLibraries.Add(Path.Combine(ModuleDirectory, "Lib", Target.Architecture.WindowsLibDir, "VSPerfExternalProfiler.lib"));
 
 	}
 }
