@@ -246,7 +246,7 @@ struct COREUOBJECT_API FSharedStruct
 
 	/** Creates a new FSharedStruct from a templated struct type. This will create a new instance of the shared struct memory. */
 	template<typename T>
-	static FSharedStruct Make()
+	[[nodiscard]] static FSharedStruct Make()
 	{
 		FSharedStruct SharedStruct;
 		SharedStruct.InitializeAs<T>();
@@ -255,7 +255,7 @@ struct COREUOBJECT_API FSharedStruct
 
 	/** Creates a new FSharedStruct from templated struct instance. This will create a new instance of the shared struct memory. */
 	template<typename T>
-	static FSharedStruct Make(const T& Struct)
+	[[nodiscard]] static FSharedStruct Make(const T& Struct)
 	{
 		FSharedStruct SharedStruct;
 		SharedStruct.InitializeAs(Struct);
@@ -263,7 +263,7 @@ struct COREUOBJECT_API FSharedStruct
 	}
 
 	/** Creates a new FSharedStruct from struct type and optional instance memory. This will create a new instance of the shared struct memory. */
-	static FSharedStruct Make(const UScriptStruct* InScriptStruct, const uint8* InStructMemory = nullptr)
+	[[nodiscard]] static FSharedStruct Make(const UScriptStruct* InScriptStruct, const uint8* InStructMemory = nullptr)
 	{
 		FSharedStruct SharedStruct;
 		SharedStruct.InitializeAs(InScriptStruct, InStructMemory);
@@ -272,7 +272,7 @@ struct COREUOBJECT_API FSharedStruct
 
 	/** Creates a new FSharedStruct from the templated type and forward all arguments to constructor. This will create a new instance of the shared struct memory. */
 	template<typename T, typename... TArgs>
-	static FSharedStruct Make(TArgs&&... InArgs)
+	[[nodiscard]] static FSharedStruct Make(TArgs&&... InArgs)
 	{
 		FSharedStruct SharedStruct;
 		SharedStruct.InitializeAs<T>(Forward<TArgs>(InArgs)...);
@@ -431,21 +431,21 @@ struct TSharedStruct
 
 	/** Creates a new TSharedStruct. This will create a new instance of the shared struct memory. */
 	template<typename T = BaseStructT, typename = std::enable_if_t<std::is_base_of_v<BaseStructT, std::decay_t<T>>>>
-	static TSharedStruct Make()
+	[[nodiscard]] static TSharedStruct Make()
 	{
 		return FSharedStruct::Make<T>();
 	}
 
 	/** Creates a new TSharedStruct from templated struct instance. This will create a new instance of the shared struct memory. */
 	template<typename T = BaseStructT, typename = std::enable_if_t<std::is_base_of_v<BaseStructT, std::decay_t<T>>>>
-	static TSharedStruct Make(const T& Struct)
+	[[nodiscard]] static TSharedStruct Make(const T& Struct)
 	{
 		return FSharedStruct::Make<T>(Struct);
 	}
 
 	/** Creates a new TSharedStruct from the templated type and forward all arguments to constructor. This will create a new instance of the shared struct memory. */
 	template< typename... TArgs>
-	static TSharedStruct Make(TArgs&&... InArgs)
+	[[nodiscard]] static TSharedStruct Make(TArgs&&... InArgs)
 	{
 		return FSharedStruct::Make<BaseStructT>(Forward<TArgs>(InArgs)...);
 	}
@@ -622,7 +622,7 @@ struct COREUOBJECT_API FConstSharedStruct
 
 	/** Creates a new FSharedStruct from a templated struct type. This will create a new instance of the shared struct memory. */
 	template<typename T>
-	static FConstSharedStruct Make()
+	[[nodiscard]] static FConstSharedStruct Make()
 	{
 		FConstSharedStruct SharedStruct;
 		SharedStruct.InitializeAs<T>();
@@ -631,7 +631,7 @@ struct COREUOBJECT_API FConstSharedStruct
 
 	/** Creates a new FSharedStruct from templated struct instance. This will create a new instance of the shared struct memory. */
 	template<typename T>
-	static FConstSharedStruct Make(const T& Struct)
+	[[nodiscard]] static FConstSharedStruct Make(const T& Struct)
 	{
 		FConstSharedStruct SharedStruct;
 		SharedStruct.InitializeAs<T>(Struct);
@@ -639,7 +639,7 @@ struct COREUOBJECT_API FConstSharedStruct
 	}
 
 	/** Creates a new FSharedStruct from a struct type and optional data. This will create a new instance of the shared struct memory. */
-	static FConstSharedStruct Make(const UScriptStruct* InScriptStruct, const uint8* InStructMemory = nullptr)
+	[[nodiscard]] static FConstSharedStruct Make(const UScriptStruct* InScriptStruct, const uint8* InStructMemory = nullptr)
 	{
 		FConstSharedStruct SharedStruct;
 		SharedStruct.InitializeAs(InScriptStruct, InStructMemory);
@@ -648,7 +648,7 @@ struct COREUOBJECT_API FConstSharedStruct
 
 	/** Creates a new FSharedStruct from the templated type and forward all arguments to constructor. This will create a new instance of the shared struct memory. */
 	template<typename T, typename... TArgs>
-	static FConstSharedStruct Make(TArgs&&... InArgs)
+	[[nodiscard]] static FConstSharedStruct Make(TArgs&&... InArgs)
 	{
 		FConstSharedStruct SharedStruct;
 		SharedStruct.InitializeAs<T>(Forward<TArgs>(InArgs)...);
@@ -802,7 +802,7 @@ struct TConstSharedStruct
 
 	/** Creates a new TSharedStruct from a templated struct type. This will create a new instance of the shared struct memory. */
 	template<typename T = BaseStructT, typename = std::enable_if_t<std::is_base_of_v<BaseStructT, std::decay_t<T>>>>
-	static TConstSharedStruct Make()
+	[[nodiscard]] static TConstSharedStruct Make()
 	{
 		FConstSharedStruct SharedStruct;
 		SharedStruct.InitializeAs<BaseStructT>();
@@ -811,7 +811,7 @@ struct TConstSharedStruct
 
 	/** Creates a new TSharedStruct from templated struct instance. This will create a new instance of the shared struct memory. */
 	template<typename T = BaseStructT, typename = std::enable_if_t<std::is_base_of_v<BaseStructT, std::decay_t<T>>>>
-	static TConstSharedStruct Make(const T& Struct)
+	[[nodiscard]] static TConstSharedStruct Make(const T& Struct)
 	{
 		FConstSharedStruct SharedStruct;
 		SharedStruct.InitializeAs<BaseStructT>(Struct);
@@ -820,7 +820,7 @@ struct TConstSharedStruct
 
 	/** Creates a new TSharedStruct from a struct type and optional data. This will create a new instance of the shared struct memory. */
 	template<typename T = BaseStructT, typename = std::enable_if_t<std::is_base_of_v<BaseStructT, std::decay_t<T>>>>
-	static TConstSharedStruct Make(const uint8* InStructMemory = nullptr)
+	[[nodiscard]] static TConstSharedStruct Make(const uint8* InStructMemory = nullptr)
 	{
 		TConstSharedStruct SharedStruct;
 		SharedStruct.template Initialize<T>(InStructMemory);
@@ -829,7 +829,7 @@ struct TConstSharedStruct
 
 	/** Creates a new TSharedStruct from the templated type and forward all arguments to constructor. This will create a new instance of the shared struct memory. */
 	template<typename T = BaseStructT, typename... TArgs, typename = std::enable_if_t<std::is_base_of_v<BaseStructT, std::decay_t<T>>>>
-	static TConstSharedStruct Make(TArgs&&... InArgs)
+	[[nodiscard]] static TConstSharedStruct Make(TArgs&&... InArgs)
 	{
 		TConstSharedStruct SharedStruct;
 		SharedStruct.template Initialize<T>(Forward<TArgs>(InArgs)...);

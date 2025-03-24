@@ -40,7 +40,7 @@ public:
 
 	/** Creates a new FStructView from the templated struct. Note its not safe to make InStruct const ref as the original object may have been declared const */
 	template<typename T>
-	static FStructView Make(T& InStruct)
+	[[nodiscard]] static FStructView Make(T& InStruct)
 	{
 		UE::StructUtils::CheckStructType<T>();
 		return FStructView(TBaseStructure<T>::Get(), reinterpret_cast<uint8*>(&InStruct));
@@ -229,7 +229,7 @@ public:
 
 	/** Creates a new FConstStructView from the templated struct */
 	template<typename T>
-	static FConstStructView Make(const T& Struct)
+	[[nodiscard]] static FConstStructView Make(const T& Struct)
 	{
 		UE::StructUtils::CheckStructType<T>();
 		return FConstStructView(TBaseStructure<T>::Get(), reinterpret_cast<const uint8*>(&Struct));

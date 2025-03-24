@@ -117,7 +117,7 @@ public:
 
 	/** Creates a new FInstancedStruct from templated struct type. */
 	template<typename T>
-	static FInstancedStruct Make()
+	[[nodiscard]] static FInstancedStruct Make()
 	{
 		UE::StructUtils::CheckStructType<T>();
 
@@ -128,7 +128,7 @@ public:
 
 	/** Creates a new FInstancedStruct from templated struct. */
 	template<typename T>
-	static FInstancedStruct Make(const T& Struct)
+	[[nodiscard]] static FInstancedStruct Make(const T& Struct)
 	{
 		UE::StructUtils::CheckStructType<T>();
 
@@ -139,7 +139,7 @@ public:
 
 	/** Creates a new FInstancedStruct from the templated type and forward all arguments to constructor. */
 	template<typename T, typename... TArgs>
-	static inline FInstancedStruct Make(TArgs&&... InArgs)
+	[[nodiscard]] static FInstancedStruct Make(TArgs&&... InArgs)
 	{
 		UE::StructUtils::CheckStructType<T>();
 
@@ -372,7 +372,7 @@ public:
 
 	/** Creates a new TInstancedStruct from templated struct type. */
 	template<typename T = BaseStructT, typename = std::enable_if_t<std::is_base_of_v<BaseStructT, std::decay_t<T>>>>
-	static TInstancedStruct Make()
+	[[nodiscard]] static TInstancedStruct Make()
 	{
 		TInstancedStruct This;
 		This.InstancedStruct.InitializeAs(TBaseStructure<T>::Get(), nullptr);
@@ -381,7 +381,7 @@ public:
 
 	/** Creates a new TInstancedStruct from templated struct. */
 	template<typename T = BaseStructT, typename = std::enable_if_t<std::is_base_of_v<BaseStructT, std::decay_t<T>>>>
-	static TInstancedStruct Make(const T& Struct)
+	[[nodiscard]] static TInstancedStruct Make(const T& Struct)
 	{
 		TInstancedStruct This;
 		This.InstancedStruct.InitializeAs(TBaseStructure<T>::Get(), reinterpret_cast<const uint8*>(&Struct));
@@ -390,7 +390,7 @@ public:
 
 	/** Creates a new TInstancedStruct from the templated type and forward all arguments to constructor. */
 	template<typename T = BaseStructT, typename... TArgs, typename = std::enable_if_t<std::is_base_of_v<BaseStructT, std::decay_t<T>>>>
-	static TInstancedStruct Make(TArgs&&... InArgs)
+	[[nodiscard]] static TInstancedStruct Make(TArgs&&... InArgs)
 	{
 		TInstancedStruct This;
 		This.InstancedStruct.template InitializeAs<T>(Forward<TArgs>(InArgs)...);
