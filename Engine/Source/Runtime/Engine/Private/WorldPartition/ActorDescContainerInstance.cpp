@@ -71,6 +71,8 @@ void UActorDescContainerInstance::OnContainerReplaced(UActorDescContainer* InOld
 
 void UActorDescContainerInstance::Initialize(const FInitializeParams& InParams)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(UActorDescContainerInstance::Initialize);
+
 	FName OuterWorldContainerPackageName;
 
 	Transform = InParams.Transform;

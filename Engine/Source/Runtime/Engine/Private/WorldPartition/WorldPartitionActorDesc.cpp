@@ -234,6 +234,8 @@ void FWorldPartitionActorDesc::InitTransientProperties(const FWorldPartitionActo
 
 void FWorldPartitionActorDesc::Init(const FWorldPartitionActorDescInitData& DescData)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FWorldPartitionActorDesc::Init);
+
 	InitTransientProperties(DescData);
 
 	auto DeprecateClass = [this](FArchive& Archive)
