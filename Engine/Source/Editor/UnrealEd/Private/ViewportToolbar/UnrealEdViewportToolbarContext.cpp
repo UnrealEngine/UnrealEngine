@@ -17,6 +17,17 @@ TSharedPtr<IPreviewProfileController> UUnrealEdViewportToolbarContext::GetPrevie
 	return nullptr;
 }
 
+void UUnrealEdViewportToolbarContext::RefreshViewport()
+{
+	if (TSharedPtr<SEditorViewport> EditorViewport = Viewport.Pin())
+	{
+		if (TSharedPtr<FEditorViewportClient> Client = EditorViewport->GetViewportClient())
+		{
+			Client->Invalidate();
+		}
+	}
+}
+
 FText UUnrealEdViewportToolbarContext::GetGridSnapLabel() const
 {
 	return FText::AsNumber(GEditor->GetGridSize());

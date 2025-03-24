@@ -60,6 +60,8 @@ public:
 	
 	bool bShowSurfaceSnap = true;
 	
+	virtual void RefreshViewport();
+	
 	virtual FText GetGridSnapLabel() const;
 	virtual TArray<float> GetGridSnapSizes() const;
 	virtual bool IsGridSnapSizeActive(int32 GridSizeIndex) const;
