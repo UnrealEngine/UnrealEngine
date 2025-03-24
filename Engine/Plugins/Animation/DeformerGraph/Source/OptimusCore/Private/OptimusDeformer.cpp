@@ -3434,7 +3434,7 @@ void UOptimusDeformer::PostLoad()
 	if (Status != EOptimusDeformerStatus::HasErrors &&
 		ObjectVersion < FOptimusObjectVersion::LatestVersion)
 	{
-		Compile();
+		// Compile();
 	}
 }
 
