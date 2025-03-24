@@ -972,7 +972,7 @@ void UCustomizableInstancePrivate::PostEditChangePropertyWithoutEditor()
 	{
 		USkeletalMesh* SkeletalMesh = Tuple.Get<1>();
 		
-		if (SkeletalMesh && SkeletalMesh->GetResourceForRendering())
+		if (SkeletalMesh && SkeletalMesh->GetResourceForRendering() && !SkeletalMesh->GetResourceForRendering()->IsInitialized())
 		{
 			MUTABLE_CPUPROFILER_SCOPE(InitResources);
 
@@ -3188,7 +3188,7 @@ void UCustomizableInstancePrivate::DiscardResources()
 			{
 				USkeletalMesh* SkeletalMesh = Tuple.Get<1>();
 			
-				if (SkeletalMesh->IsValidLowLevel())
+				if (SkeletalMesh->IsValidLowLevel() && !SkeletalMesh->HasPendingInitOrStreaming())
 				{
 					SkeletalMesh->ReleaseResources();
 				}

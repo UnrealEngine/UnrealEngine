@@ -10,6 +10,7 @@
 #include "MuCO/CustomizableObjectInstancePrivate.h"
 #include "MuCO/CustomizableObjectMeshUpdate.h"
 
+#include "Rendering/SkeletalMeshRenderData.h"
 #include "Animation/SkinWeightProfile.h"
 
 FName GenerateUniqueNameFromCOInstance(const UCustomizableObjectInstance& Instance, FName ComponentName)
@@ -72,6 +73,13 @@ void UCustomizableObjectSkeletalMesh::InitMutableStreamingData(const TSharedRef<
 bool UCustomizableObjectSkeletalMesh::StreamIn(int32 NewMipCount, bool bHighPrio)
 {
 	check(IsInGameThread());
+
+	FSkeletalMeshRenderData* RenderData = GetResourceForRendering();
+	if (!RenderData || !RenderData->IsInitialized())
+	{
+		return false;
+	}
+
 	if (!HasPendingInitOrStreaming() && CachedSRRState.StreamIn(NewMipCount))
 	{
 		FRenderAssetUpdate::EThreadType CreateResourcesThread = GRHISupportsAsyncTextureCreation

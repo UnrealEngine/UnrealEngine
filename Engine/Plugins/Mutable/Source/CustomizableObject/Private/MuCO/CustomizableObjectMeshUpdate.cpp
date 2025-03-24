@@ -370,7 +370,7 @@ void FCustomizableObjectMeshStreamIn::ConvertMesh(const FContext& Context)
 			return;
 		}
 
-		if (MutableMesh->GetVertexCount() == 0 || MutableMesh->GetSurfaceCount() == 0)
+		if (MutableMesh->GetVertexCount() == 0 || MutableMesh->GetSurfaceCount() == 0 || MutableMesh->GetVertexBuffers().IsDescriptor())
 		{
 			check(false);
 			Abort();
