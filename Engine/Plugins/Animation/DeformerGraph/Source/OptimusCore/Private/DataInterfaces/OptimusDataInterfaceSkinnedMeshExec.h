@@ -25,8 +25,8 @@ enum class EOptimusSkinnedMeshExecDomain : uint8
 };
 
 /** Compute Framework Data Interface for executing kernels over a skinned mesh domain. */
-UCLASS(Category = ComputeFramework)
-class OPTIMUSCORE_API UOptimusSkinnedMeshExecDataInterface :
+UCLASS(Deprecated, Category = ComputeFramework, meta = (DeprecationMessage ="This execution interface has been replaced with kernel specific execution data interface, see UOptimusCustomComputeKernelDataInterface"))
+class OPTIMUSCORE_API UDEPRECATED_OptimusSkinnedMeshExecDataInterface :
 	public UOptimusComputeDataInterface,
 	public IOptimusDeprecatedExecutionDataInterface
 {
@@ -64,38 +64,4 @@ private:
 	static TCHAR const* TemplateFilePath;
 };
 
-/** Compute Framework Data Provider for executing kernels over a skinned mesh domain. */
-UCLASS(BlueprintType, editinlinenew, Category = ComputeFramework)
-class UOptimusSkinnedMeshExecDataProvider : public UComputeDataProvider
-{
-	GENERATED_BODY()
 
-public:
-	UPROPERTY()
-	TObjectPtr<USkinnedMeshComponent> SkinnedMesh = nullptr;
-
-	UPROPERTY()
-	EOptimusSkinnedMeshExecDomain Domain = EOptimusSkinnedMeshExecDomain::Vertex;
-
-	//~ Begin UComputeDataProvider Interface
-	FComputeDataProviderRenderProxy* GetRenderProxy() override;
-	//~ End UComputeDataProvider Interface
-};
-
-class FOptimusSkinnedMeshExecDataProviderProxy : public FComputeDataProviderRenderProxy
-{
-public:
-	FOptimusSkinnedMeshExecDataProviderProxy(USkinnedMeshComponent* InSkinnedMeshComponent, EOptimusSkinnedMeshExecDomain InDomain);
-
-	//~ Begin FComputeDataProviderRenderProxy Interface
-	int32 GetDispatchThreadCount(TArray<FIntVector>& ThreadCounts) const override;
-	bool IsValid(FValidationData const& InValidationData) const override;
-	void GatherDispatchData(FDispatchData const& InDispatchData) override;
-	//~ End FComputeDataProviderRenderProxy Interface
-
-private:
-	using FParameters = FSkinedMeshExecDataInterfaceParameters;
-
-	FSkeletalMeshObject* SkeletalMeshObject = nullptr;
-	EOptimusSkinnedMeshExecDomain Domain = EOptimusSkinnedMeshExecDomain::Vertex;
-};

@@ -102,7 +102,16 @@ UOptimusNode_CustomComputeKernel::UOptimusNode_CustomComputeKernel()
 
 FString UOptimusNode_CustomComputeKernel::GetKernelSourceText() const
 {
-	return Optimus::GetCookedKernelSource(GetPathName(), ShaderSource.ShaderText, GetKernelHlslName(), GroupSize);
+	using UKernelDI = UOptimusCustomComputeKernelDataInterface;
+	
+	return Optimus::GetCookedKernelSource(
+		GetPathName(),
+		ShaderSource.ShaderText,
+		GetKernelHlslName(),
+		GroupSize,
+		UKernelDI::StaticClass()->GetDefaultObject<UKernelDI>()->GetReadNumThreadsPerInvocationFunctionName(),
+		UKernelDI::StaticClass()->GetDefaultObject<UKernelDI>()->GetReadThreadIndexOffsetFunctionName()
+		);
 }
 
 FOptimusExecutionDomain UOptimusNode_CustomComputeKernel::GetExecutionDomain() const
@@ -633,7 +642,7 @@ FName UOptimusNode_CustomComputeKernel::GetSanitizedNewPinName(
 	FName NewName = Optimus::GetSanitizedNameForHlsl(InPinName);
 	
 	// "NumThreads" is reserved for the kernel data interface
-	if (NewName == *UOptimusCustomComputeKernelDataInterface::NumThreadsReservedName)
+	if (NewName == GetNumThreadsReservedName())
 	{
 		NewName.SetNumber(1);
 	}
@@ -1904,7 +1913,7 @@ void UOptimusNode_CustomComputeKernel::PostLoadExtractAtomicModeFromConnectedRes
 bool UOptimusNode_CustomComputeKernel::PostLoadRemoveDeprecatedNumThreadsPin()
 {
 	// NumThreads is now a reserved name that pins cannot use
-	const FName NumThreadsPinName = *UOptimusCustomComputeKernelDataInterface::NumThreadsReservedName;
+	const FName NumThreadsPinName = GetNumThreadsReservedName();
 	
 	UOptimusNodePin* PrimaryGroupPin = GetPrimaryGroupPin_Internal();
 	

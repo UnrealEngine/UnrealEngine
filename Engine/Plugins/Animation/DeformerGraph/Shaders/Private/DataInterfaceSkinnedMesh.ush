@@ -6,8 +6,6 @@
 uint {DataInterfaceName}_NumVertices;
 uint {DataInterfaceName}_NumTriangles;
 uint {DataInterfaceName}_NumUVChannels;
-uint {DataInterfaceName}_IndexBufferStart;
-uint {DataInterfaceName}_InputStreamStart;
 Buffer<uint> {DataInterfaceName}_IndexBuffer;
 Buffer<float> {DataInterfaceName}_PositionInputBuffer;
 Buffer<SNORM float4> {DataInterfaceName}_TangentInputBuffer;
@@ -32,37 +30,37 @@ uint ReadNumUVChannels_{DataInterfaceName}()
 
 uint ReadIndexBuffer_{DataInterfaceName}(uint Index)
 {
-	uint BufferIndex = {DataInterfaceName}_IndexBufferStart + Index;
-	return {DataInterfaceName}_IndexBuffer[BufferIndex] - {DataInterfaceName}_InputStreamStart;
+	uint BufferIndex = Index;
+	return {DataInterfaceName}_IndexBuffer[BufferIndex];
 }
 
 float3 ReadPosition_{DataInterfaceName}(uint VertexIndex)
 {
-	uint BufferIndex = ({DataInterfaceName}_InputStreamStart + VertexIndex) * 3;
+	uint BufferIndex = ( VertexIndex) * 3;
 	return float3({DataInterfaceName}_PositionInputBuffer[BufferIndex], {DataInterfaceName}_PositionInputBuffer[BufferIndex + 1], {DataInterfaceName}_PositionInputBuffer[BufferIndex + 2]);
 }
 
 float4 ReadTangentX_{DataInterfaceName}(uint VertexIndex)
 {
-	uint BufferIndex = ({DataInterfaceName}_InputStreamStart + VertexIndex) * 2;
+	uint BufferIndex = (VertexIndex) * 2;
 	return TangentBias_SkinCache({DataInterfaceName}_TangentInputBuffer[BufferIndex]);
 }
 
 float4 ReadTangentZ_{DataInterfaceName}(uint VertexIndex)
 {
-	uint BufferIndex = ({DataInterfaceName}_InputStreamStart + VertexIndex) * 2;
+	uint BufferIndex = (VertexIndex) * 2;
 	return TangentBias_SkinCache({DataInterfaceName}_TangentInputBuffer[BufferIndex + 1]);
 }
 
 float4 ReadColor_{DataInterfaceName}(uint VertexIndex)
 {
 	// Index Mask is used here in case ColorStaticBuffer is bound to the GWhiteVertexBufferWithSRV that is only a few bytes
-	uint BufferIndex = ({DataInterfaceName}_InputStreamStart + VertexIndex) & ({DataInterfaceName}_ColorIndexMask);
+	uint BufferIndex = (VertexIndex) & ({DataInterfaceName}_ColorIndexMask);
 	return {DataInterfaceName}_ColorInputBuffer[BufferIndex] FMANUALFETCH_COLOR_COMPONENT_SWIZZLE;
 }
 
 float2 ReadUV_{DataInterfaceName}(uint VertexIndex, uint UVChannelIndex)
 {
-	uint BufferIndex = ({DataInterfaceName}_InputStreamStart + VertexIndex) * {DataInterfaceName}_NumUVChannels + UVChannelIndex;
+	uint BufferIndex = (VertexIndex) * {DataInterfaceName}_NumUVChannels + UVChannelIndex;
 	return {DataInterfaceName}_UVInputBuffer[BufferIndex];
 }

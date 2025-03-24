@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 uint {DataInterfaceName}_NumVertices;
-uint {DataInterfaceName}_InputStreamStart;
 uint {DataInterfaceName}_HeatMapMode;
 float {DataInterfaceName}_HeatMapMax;
 float {DataInterfaceName}_GroundTruthLerp;
@@ -16,7 +15,7 @@ uint ReadNumVertices_{DataInterfaceName}()
 
 float3 ReadPositionGroundTruth_{DataInterfaceName}(uint VertexIndex)
 {
-	uint BufferIndex = {DataInterfaceName}_VertexMapBuffer[VertexIndex + {DataInterfaceName}_InputStreamStart];
+	uint BufferIndex = {DataInterfaceName}_VertexMapBuffer[VertexIndex];
 	if (BufferIndex >= {DataInterfaceName}_GroundTruthBufferSize)
 	{
 		return float3(0, 0, 0);

@@ -113,8 +113,6 @@ void UOptimusHalfEdgeDataInterface::GetSupportedInputs(TArray<FShaderFunctionDef
 BEGIN_SHADER_PARAMETER_STRUCT(FHalfEdgeDataInterfaceParameters, )
 	SHADER_PARAMETER(uint32, NumVertices)
 	SHADER_PARAMETER(uint32, NumTriangles)
-	SHADER_PARAMETER(uint32, IndexBufferStart)
-	SHADER_PARAMETER(uint32, InputStreamStart)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<int>, VertexToEdgeBuffer)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<int>, EdgeToTwinEdgeBuffer)
 
@@ -335,13 +333,9 @@ void FOptimusHalfEdgeDataProviderProxy::GatherDispatchData(FDispatchData const& 
 	const TStridedView<FParameters> ParameterArray = MakeStridedParameterView<FParameters>(InDispatchData);
 	for (int32 InvocationIndex = 0; InvocationIndex < ParameterArray.Num(); ++InvocationIndex)
 	{
-		FSkelMeshRenderSection const& RenderSection = LodRenderData->RenderSections[InvocationIndex];
-
 		FParameters& Parameters = ParameterArray[InvocationIndex];
-		Parameters.NumVertices = InDispatchData.bUnifiedDispatch ? LodRenderData->GetNumVertices() : RenderSection.NumVertices;
-		Parameters.NumTriangles = InDispatchData.bUnifiedDispatch ? LodRenderData->GetTotalFaces() : RenderSection.NumTriangles;
-		Parameters.IndexBufferStart = InDispatchData.bUnifiedDispatch ? 0 :RenderSection.BaseIndex;
-		Parameters.InputStreamStart = InDispatchData.bUnifiedDispatch ? 0 : RenderSection.BaseVertexIndex;
+		Parameters.NumVertices = LodRenderData->GetNumVertices();
+		Parameters.NumTriangles = LodRenderData->GetTotalFaces();
 		Parameters.VertexToEdgeBuffer = VertexToEdgeBufferSRV;
 		Parameters.EdgeToTwinEdgeBuffer = EdgeToTwinEdgeBufferSRV;
 

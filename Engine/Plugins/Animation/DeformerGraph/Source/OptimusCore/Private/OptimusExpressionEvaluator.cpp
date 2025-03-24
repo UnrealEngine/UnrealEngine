@@ -140,6 +140,19 @@ TSet<FName> FExpressionObject::GetUsedConstants() const
 	return UsedConstants;	
 }
 
+TOptional<FName> FExpressionObject::GetAsSingleConstant() const
+{
+	if (Expression.Num() == 1)
+	{
+		if (const FName* ConstantName = Expression[0].TryGet<FName>())
+		{
+			return TOptional<FName>(*ConstantName);
+		}
+	}
+
+	return {};
+}
+
 
 void FExpressionObject::Load(FArchive& Ar)
 {

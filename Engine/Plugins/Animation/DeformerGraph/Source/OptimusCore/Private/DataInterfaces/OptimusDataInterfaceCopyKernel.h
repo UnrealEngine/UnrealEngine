@@ -7,11 +7,13 @@
 #include "OptimusComputeDataInterface.h"
 #include "OptimusDataType.h"
 #include "ComputeFramework/ComputeDataProvider.h"
+#include "OptimusExpressionEvaluator.h"
 
 #include "OptimusDataInterfaceCopyKernel.generated.h"
 
 class UOptimusComponentSource;
 class UOptimusComponentSourceBinding;
+class FCopyKernelDataInterfaceParameters;
 
 UCLASS(Category = ComputeFramework)
 class OPTIMUSCORE_API UOptimusCopyKernelDataInterface :
@@ -21,14 +23,13 @@ class OPTIMUSCORE_API UOptimusCopyKernelDataInterface :
 	GENERATED_BODY()
 
 public:
-	static const FString NumThreadsReservedName;
-	
 	//~ Begin UComputeDataInterface Interface
 	TCHAR const* GetClassName() const override { return TEXT("CopyKernelData"); }
 	bool IsExecutionInterface() const override { return true; }
 	bool CanSupportUnifiedDispatch() const override { return true; }
 	void GetSupportedInputs(TArray<FShaderFunctionDefinition>& OutFunctions) const override;
 	void GetShaderParameters(TCHAR const* UID, FShaderParametersMetadataBuilder& InOutBuilder, FShaderParametersMetadataAllocations& InOutAllocations) const override;
+	const TCHAR* GetShaderVirtualPath() const override;
 	void GetShaderHash(FString& InOutKey) const override;
 	void GetHLSL(FString& OutHLSL, FString const& InDataInterfaceName) const override;
 	UComputeDataProvider* CreateDataProvider(TObjectPtr<UObject> InBinding, uint64 InInputMask, uint64 InOutputMask) const override;
@@ -37,6 +38,9 @@ public:
 	//~ Begin IOptimusComputeKernelDataInterface Interface
 	void SetExecutionDomain(const FString& InExecutionDomain) override;
 	void SetComponentBinding(const UOptimusComponentSourceBinding* InBinding) override;
+	const TCHAR* GetReadNumThreadsFunctionName() const override;
+	const TCHAR* GetReadNumThreadsPerInvocationFunctionName() const override;
+	const TCHAR* GetReadThreadIndexOffsetFunctionName() const override;
 	//~ End IOptimusComputeKernelDataInterface Interface
 	
 	UPROPERTY()
@@ -44,6 +48,13 @@ public:
 	
 	UPROPERTY()
 	FString NumThreadsExpression;
+	
+protected:	
+	static const TCHAR* TemplateFilePath;
+	
+	static const TCHAR* ReadNumThreadsFunctionName;
+	static const TCHAR* ReadNumThreadsPerInvocationFunctionName;
+	static const TCHAR* ReadThreadIndexOffsetFunctionName;
 };
 
 /** Compute Framework Data Provider for each copy kernel. */
@@ -60,23 +71,17 @@ public:
 	FComputeDataProviderRenderProxy* GetRenderProxy() override;
 	//~ End UComputeDataProvider Interface
 
-	TWeakObjectPtr<const UActorComponent> WeakComponent = nullptr;
-
-	TWeakObjectPtr<const UOptimusCopyKernelDataInterface> WeakDataInterface = nullptr;
-
 protected:
-	bool GetInvocationThreadCounts(
-		TArray<int32>& OutInvocationThreadCount,
-		int32& OutTotalThreadCount
-		) const;
+	TWeakObjectPtr<const UActorComponent> WeakComponent = nullptr;
+	TWeakObjectPtr<const UOptimusComponentSource> WeakComponentSource = nullptr;
+	TVariant<Optimus::Expression::FExpressionObject, Optimus::Expression::FParseError> ParseResult;
 };
 
 class FOptimusCopyKernelDataProviderProxy : public FComputeDataProviderRenderProxy
 {
 public:
 	FOptimusCopyKernelDataProviderProxy(
-		TArray<int32>&& InInvocationThreadCounts,
-		int32 InTotalThreadCount
+		TArray<int32>&& InInvocationThreadCounts
 		);
 
 	//~ Begin FComputeDataProviderRenderProxy Interface
@@ -84,9 +89,11 @@ public:
 	int32 GetDispatchThreadCount(TArray<FIntVector>& InOutThreadCounts) const override;
 	void GatherDispatchData(FDispatchData const& InDispatchData) override;
 	//~ End FComputeDataProviderRenderProxy Interface
-
+	
+private:
 	TArray<int32> InvocationThreadCounts;
-	int32 TotalThreadCount;
+	int32 TotalThreadCount = 0; 
+	using FParameters = FCopyKernelDataInterfaceParameters;
 };
 
 

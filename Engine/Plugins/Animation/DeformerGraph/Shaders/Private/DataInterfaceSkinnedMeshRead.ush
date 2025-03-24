@@ -4,7 +4,6 @@
 #include "/Engine/Private/GpuSkinCommon.ush"
 
 uint {DataInterfaceName}_NumVertices;
-uint {DataInterfaceName}_InputStreamStart;
 
 RWBuffer<float> {DataInterfaceName}_PositionBufferUAV;
 RWBuffer<TANGENT_RWBUFFER_FORMAT> {DataInterfaceName}_TangentBufferUAV;
@@ -22,7 +21,7 @@ uint ReadNumVertices_{DataInterfaceName}()
 
 float3 ReadPosition_{DataInterfaceName}(uint VertexIndex)
 {
-	uint BufferIndex = ({DataInterfaceName}_InputStreamStart + VertexIndex) * 3;
+	uint BufferIndex = (VertexIndex) * 3;
 
 #if READABLE_OUTPUT_BUFFERS & OPTIMUS_SKINNED_MESH_READ_POSITION
 	return float3(
@@ -39,7 +38,7 @@ float3 ReadPosition_{DataInterfaceName}(uint VertexIndex)
 
 float4 ReadTangentX_{DataInterfaceName}(uint VertexIndex)
 {
-	uint BufferIndex = ({DataInterfaceName}_InputStreamStart + VertexIndex) * 2;
+	uint BufferIndex = (VertexIndex) * 2;
 	
 #if READABLE_OUTPUT_BUFFERS & OPTIMUS_SKINNED_MESH_READ_TANGENTS
 	return TangentBias_SkinCache({DataInterfaceName}_TangentBufferUAV[BufferIndex]) ;
@@ -50,7 +49,7 @@ float4 ReadTangentX_{DataInterfaceName}(uint VertexIndex)
 
 float4 ReadTangentZ_{DataInterfaceName}(uint VertexIndex)
 {
-	uint BufferIndex = ({DataInterfaceName}_InputStreamStart + VertexIndex) * 2;
+	uint BufferIndex = (VertexIndex) * 2;
 #if READABLE_OUTPUT_BUFFERS & OPTIMUS_SKINNED_MESH_READ_TANGENTS
 	return TangentBias_SkinCache({DataInterfaceName}_TangentBufferUAV[BufferIndex + 1]) ;
 #else	
@@ -61,7 +60,7 @@ float4 ReadTangentZ_{DataInterfaceName}(uint VertexIndex)
 float4 ReadColor_{DataInterfaceName}(uint VertexIndex)
 {
 	// Index Mask is used here in case ColorStaticBuffer is bound to the GWhiteVertexBufferWithSRV that is only a few bytes
-	uint BufferIndex = ({DataInterfaceName}_InputStreamStart + VertexIndex) & ({DataInterfaceName}_ColorIndexMask);
+	uint BufferIndex = (VertexIndex) & ({DataInterfaceName}_ColorIndexMask);
 #if READABLE_OUTPUT_BUFFERS & OPTIMUS_SKINNED_MESH_READ_COLOR
 	return {DataInterfaceName}_ColorBufferUAV[BufferIndex] FMANUALFETCH_COLOR_COMPONENT_SWIZZLE;
 #else	

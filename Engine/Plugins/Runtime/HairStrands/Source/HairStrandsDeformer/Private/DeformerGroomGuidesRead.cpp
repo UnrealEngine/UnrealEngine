@@ -113,6 +113,10 @@ void UOptimusGroomGuidesReadDataInterface::GetSupportedInputs(TArray<FShaderFunc
 BEGIN_SHADER_PARAMETER_STRUCT(FOptimusGroomGuidesReadParameters, )
 	SHADER_PARAMETER(uint32, PointCount)
 	SHADER_PARAMETER(uint32, CurveCount)
+	SHADER_PARAMETER(uint32, BasePointIndex)
+	SHADER_PARAMETER(uint32, BaseCurveIndex)
+	SHADER_PARAMETER(uint32, TotalPointCount)
+	SHADER_PARAMETER(uint32, TotalCurveCount)
 	SHADER_PARAMETER(uint32, ObjectIndex)
 	SHADER_PARAMETER(FVector3f, RestPositionOffset)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, PointRestPositions)
@@ -262,7 +266,9 @@ void FOptimusGroomGuidesReadDataProviderProxy::GatherDispatchData(FDispatchData 
 {
 	check(InDispatchData.NumInvocations == GroupInstances.Num());
 	const TStridedView<FParameters> ParameterArray = MakeStridedParameterView<FParameters>(InDispatchData);
-	
+
+	uint32 BasePointIndex = 0;
+	uint32 BaseCurveIndex = 0;
 	for (int32 InvocationIndex = 0; InvocationIndex < ParameterArray.Num(); ++InvocationIndex)
 	{
 		if (const FHairGroupInstance* GroupInstance = GroupInstances[InvocationIndex])
@@ -271,6 +277,13 @@ void FOptimusGroomGuidesReadDataProviderProxy::GatherDispatchData(FDispatchData 
 			
 			Parameters.PointCount = GroupInstance->Guides.RestResource->GetPointCount();
 			Parameters.CurveCount = GroupInstance->Guides.RestResource->GetCurveCount();
+			
+			// Used to get the local element indices for the current group, since index supplied by the compute kernel goes from 0 to NumElementsPerGroup * NumGroups
+			Parameters.BasePointIndex = BasePointIndex;
+			BasePointIndex += Parameters.PointCount;
+			Parameters.BaseCurveIndex = BaseCurveIndex;
+			BaseCurveIndex += Parameters.CurveCount;
+			
 			Parameters.ObjectIndex = InvocationIndex;
 			Parameters.RestPositionOffset = FVector3f(GroupInstance->Guides.RestResource->GetPositionOffset());
 
@@ -295,6 +308,16 @@ void FOptimusGroomGuidesReadDataProviderProxy::GatherDispatchData(FDispatchData 
 					Parameters.ObjectRestTransform = Resource.ObjectRestTransform;
 				}
 			}
+		}
+	}
+
+	for (int32 InvocationIndex = 0; InvocationIndex < ParameterArray.Num(); ++InvocationIndex)
+	{
+		if (const FHairGroupInstance* GroupInstance = GroupInstances[InvocationIndex])
+		{
+			FParameters& Parameters = ParameterArray[InvocationIndex];
+			Parameters.TotalPointCount = BasePointIndex;
+			Parameters.TotalCurveCount = BaseCurveIndex;
 		}
 	}
 }

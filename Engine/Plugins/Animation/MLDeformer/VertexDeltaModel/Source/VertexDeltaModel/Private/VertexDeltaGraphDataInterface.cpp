@@ -46,7 +46,6 @@ void UVertexDeltaGraphDataInterface::GetSupportedInputs(TArray<FShaderFunctionDe
 
 BEGIN_SHADER_PARAMETER_STRUCT(FVertexDeltaGraphDataInterfaceParameters, )
 	SHADER_PARAMETER(uint32, NumVertices)
-	SHADER_PARAMETER(uint32, InputStreamStart)
 	SHADER_PARAMETER(float, Weight)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<float>, PositionDeltaBuffer)
 	SHADER_PARAMETER_SRV(Buffer<uint>, VertexMapBuffer)
@@ -159,10 +158,8 @@ namespace UE::VertexDeltaModel
 		const TStridedView<FVertexDeltaGraphDataInterfaceParameters> ParameterArray = MakeStridedParameterView<FVertexDeltaGraphDataInterfaceParameters>(InDispatchData);
 		for (int32 InvocationIndex = 0; InvocationIndex < ParameterArray.Num(); ++InvocationIndex)
 		{
-			const FSkelMeshRenderSection& RenderSection = LodRenderData->RenderSections[InvocationIndex];
 			FVertexDeltaGraphDataInterfaceParameters& Parameters = ParameterArray[InvocationIndex];
-			Parameters.NumVertices = InDispatchData.bUnifiedDispatch ? LodRenderData->GetNumVertices() : RenderSection.GetNumVertices();
-			Parameters.InputStreamStart = InDispatchData.bUnifiedDispatch ? 0 : RenderSection.BaseVertexIndex;
+			Parameters.NumVertices = LodRenderData->GetNumVertices();
 			Parameters.Weight = Weight;
 			Parameters.PositionDeltaBuffer = BufferSRV;
 			Parameters.VertexMapBuffer = VertexMapBufferSRV;

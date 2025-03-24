@@ -13,7 +13,6 @@
 // BUFFER_SPLIT_READ_WRITE is set if we can use an SRV to read the buffer. It is unset if we might need to read and write the buffer in the same kernel.
 #define BUFFER_SPLIT_READ_WRITE {SplitReadWrite}
 
-uint {DataInterfaceName}_StartOffset;
 uint {DataInterfaceName}_BufferSize;
 #if BUFFER_SPLIT_READ_WRITE
 StructuredBuffer<BUFFER_TYPE> {DataInterfaceName}_BufferSRV;
@@ -27,7 +26,7 @@ uint ReadNumValues_{DataInterfaceName}()
 
 PUBLIC_TYPE ReadValue_{DataInterfaceName}(uint Index)
 {
-	uint BufferIndex = {DataInterfaceName}_StartOffset + Index;
+	uint BufferIndex = Index;
 	PUBLIC_TYPE ReturnValue;
 #if BUFFER_SPLIT_READ_WRITE
 #if BUFFER_TYPE_RAW
@@ -47,7 +46,7 @@ PUBLIC_TYPE ReadValue_{DataInterfaceName}(uint Index)
 
 PUBLIC_TYPE ReadValueUAV_{DataInterfaceName}(uint Index)
 {
-	uint BufferIndex = {DataInterfaceName}_StartOffset + Index;
+	uint BufferIndex = Index;
 	PUBLIC_TYPE ReturnValue;
 
 #if BUFFER_TYPE_RAW
@@ -61,7 +60,7 @@ PUBLIC_TYPE ReadValueUAV_{DataInterfaceName}(uint Index)
 
 void WriteValue_{DataInterfaceName}(uint Index, PUBLIC_TYPE Value)
 {
-	uint BufferIndex = {DataInterfaceName}_StartOffset + Index;
+	uint BufferIndex = Index;
 #if BUFFER_TYPE_RAW
 	WriteRawBuffer({DataInterfaceName}_BufferUAV, BufferIndex, Value);
 #else
@@ -72,7 +71,7 @@ void WriteValue_{DataInterfaceName}(uint Index, PUBLIC_TYPE Value)
 PUBLIC_TYPE WriteAtomicAdd_{DataInterfaceName}(uint Index, PUBLIC_TYPE Value)
 {
 #if BUFFER_TYPE_SUPPORTS_ATOMIC
-	uint BufferIndex = {DataInterfaceName}_StartOffset + Index;
+	uint BufferIndex = Index;
 	PUBLIC_TYPE OldValue;
 	InterlockedAdd({DataInterfaceName}_BufferUAV[BufferIndex], Value, OldValue);
 	return OldValue;
@@ -83,7 +82,7 @@ PUBLIC_TYPE WriteAtomicAdd_{DataInterfaceName}(uint Index, PUBLIC_TYPE Value)
 PUBLIC_TYPE WriteAtomicMin_{DataInterfaceName}(uint Index, PUBLIC_TYPE Value)
 {
 #if BUFFER_TYPE_SUPPORTS_ATOMIC
-	uint BufferIndex = {DataInterfaceName}_StartOffset + Index;
+	uint BufferIndex = Index;
 	PUBLIC_TYPE OldValue;
 	InterlockedMin({DataInterfaceName}_BufferUAV[BufferIndex], Value, OldValue);
 	return OldValue;
@@ -94,7 +93,7 @@ PUBLIC_TYPE WriteAtomicMin_{DataInterfaceName}(uint Index, PUBLIC_TYPE Value)
 PUBLIC_TYPE WriteAtomicMax_{DataInterfaceName}(uint Index, PUBLIC_TYPE Value)
 {
 #if BUFFER_TYPE_SUPPORTS_ATOMIC
-	uint BufferIndex = {DataInterfaceName}_StartOffset + Index;
+	uint BufferIndex = Index;
 	PUBLIC_TYPE OldValue;
 	InterlockedMax({DataInterfaceName}_BufferUAV[BufferIndex], Value, OldValue);
 	return OldValue;

@@ -23,6 +23,7 @@ struct FClothResult
 #endif // DATA_INTERFACE_CLOTH_ONCE
 
 uint {DataInterfaceName}_NumVertices;
+uint {DataInterfaceName}_BaseVertexIndex;
 uint {DataInterfaceName}_InputStreamStart;
 uint {DataInterfaceName}_NumInfluencesPerVertex;
 float {DataInterfaceName}_ClothBlendWeight;
@@ -47,7 +48,7 @@ float4x4 ReadClothToLocal_{DataInterfaceName}()
 
 FVertexTriangleInfluence GetClothInfluence_{DataInterfaceName}(uint VertexIndex, uint InfluenceIndex)
 {
-	const uint VertexOffset = {DataInterfaceName}_NumInfluencesPerVertex * VertexIndex + {DataInterfaceName}_InputStreamStart;
+	const uint VertexOffset = {DataInterfaceName}_NumInfluencesPerVertex * (VertexIndex - {DataInterfaceName}_BaseVertexIndex)  + {DataInterfaceName}_InputStreamStart;
 
 	const uint NUM_FLOAT4S_PER_VERTEX_INFLUENCE = 4; // Stride of GPUSkinApexCloth
 	const uint Offset = (VertexOffset + InfluenceIndex) * NUM_FLOAT4S_PER_VERTEX_INFLUENCE;

@@ -62,7 +62,6 @@ void UOptimusSkinnedMeshVertexAttributeDataInterface::GetSupportedInputs(TArray<
 
 BEGIN_SHADER_PARAMETER_STRUCT(FSkinnedMeshVertexAttributeDataInterfaceParameters, )
 	SHADER_PARAMETER(uint32, NumVertices)
-	SHADER_PARAMETER(uint32, InputStreamStart)
 	SHADER_PARAMETER(uint32, bIsValid)
 	SHADER_PARAMETER_SRV(Buffer<float>, ValueBuffer)
 END_SHADER_PARAMETER_STRUCT()
@@ -199,11 +198,8 @@ void FOptimusSkinnedMeshVertexAttributeDataProviderProxy::GatherDispatchData(
 
 	for (int32 InvocationIndex = 0; InvocationIndex < ParameterArray.Num(); ++InvocationIndex)
 	{
-		FSkelMeshRenderSection const& RenderSection = LodRenderData->RenderSections[InvocationIndex];
-
 		FSkinnedMeshVertexAttributeDataInterfaceParameters& Parameters = ParameterArray[InvocationIndex];
-		Parameters.NumVertices = InDispatchData.bUnifiedDispatch ? LodRenderData->GetNumVertices() : RenderSection.NumVertices;
-		Parameters.InputStreamStart = InDispatchData.bUnifiedDispatch ? 0 : RenderSection.BaseVertexIndex;
+		Parameters.NumVertices = LodRenderData->GetNumVertices();
 		Parameters.ValueBuffer = AttributeSRV;
 		Parameters.bIsValid = AttributeBuffer != nullptr;
 	}

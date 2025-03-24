@@ -2,8 +2,6 @@
 
 uint {DataInterfaceName}_NumVertices;
 uint {DataInterfaceName}_NumTriangles;
-uint {DataInterfaceName}_IndexBufferStart;
-uint {DataInterfaceName}_InputStreamStart;
 StructuredBuffer<int> {DataInterfaceName}_VertexToEdgeBuffer;
 StructuredBuffer<int> {DataInterfaceName}_EdgeToTwinEdgeBuffer;
 
@@ -24,15 +22,15 @@ uint ReadNumTriangles_{DataInterfaceName}()
 int ReadEdge_{DataInterfaceName}(uint VertexIndex)
 {
 	return {DataInterfaceName}_bUseBufferFromRenderData == 0  ?
-		{DataInterfaceName}_VertexToEdgeBuffer[VertexIndex + {DataInterfaceName}_InputStreamStart] - {DataInterfaceName}_IndexBufferStart :
-		{DataInterfaceName}_RenderDataVertexToEdgeBuffer[VertexIndex + {DataInterfaceName}_InputStreamStart] - {DataInterfaceName}_IndexBufferStart;
+		{DataInterfaceName}_VertexToEdgeBuffer[VertexIndex] :
+		{DataInterfaceName}_RenderDataVertexToEdgeBuffer[VertexIndex];
 }
 
 int ReadTwinEdge_{DataInterfaceName}(uint EdgeIndex)
 {
 	int TwinEdge = {DataInterfaceName}_bUseBufferFromRenderData == 0 ?
-		{DataInterfaceName}_EdgeToTwinEdgeBuffer[EdgeIndex + {DataInterfaceName}_IndexBufferStart] :
-		{DataInterfaceName}_RenderDataEdgeToTwinEdgeBuffer[EdgeIndex + {DataInterfaceName}_IndexBufferStart];
+		{DataInterfaceName}_EdgeToTwinEdgeBuffer[EdgeIndex] :
+		{DataInterfaceName}_RenderDataEdgeToTwinEdgeBuffer[EdgeIndex];
 	
-	return TwinEdge == -1 ? -1 : TwinEdge - {DataInterfaceName}_IndexBufferStart;
+	return TwinEdge == -1 ? -1 : TwinEdge;
 }

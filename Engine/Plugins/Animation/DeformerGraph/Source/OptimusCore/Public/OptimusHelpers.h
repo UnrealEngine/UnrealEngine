@@ -11,11 +11,15 @@
 #include "UObject/ObjectMacros.h"
 #include "UObject/Package.h"
 #include "UObject/Class.h"
+#include "OptimusExpressionEvaluator.h"
 
+
+class UOptimusComponentSource;
 struct FShaderValueContainerView;
 class FShaderParametersMetadata;
 class FShaderParametersMetadataBuilder;
 struct FShaderValueTypeHandle;
+class UActorComponent;
 
 namespace Optimus
 {
@@ -128,9 +132,25 @@ namespace Optimus
 		const FString& InObjectPathName,
 		const FString& InShaderSource,
 		const FString& InKernelName,
-		FIntVector InGroupSize
+		FIntVector InGroupSize,
+		const TCHAR* InReadNumThreadsPerInvocationFunctionName,
+		const TCHAR* InReadThreadIndexOffsetFunctionName
 	);
 
+	const TCHAR* GetKernelInternalNamespaceName();
+
+	Expression::FParseResult ParseExecutionDomainExpression(
+		const FString& InExpression,
+		TWeakObjectPtr<const UOptimusComponentSource> InComponentSource
+		);
+
+	bool EvaluateExecutionDomainExpressionParseResult(
+		const TVariant<Expression::FExpressionObject, Expression::FParseError>& InParseResult,
+		TWeakObjectPtr<const UOptimusComponentSource> InComponentSource,
+		TWeakObjectPtr<const UActorComponent> InWeakComponent,
+		TArray<int32>& OutInvocationThreadCount
+		);
+	
 	bool FindMovedItemInNameArray(const TArray<FName>& Old, const TArray<FName>& New, FName& OutSubjectName, FName& OutNextName);
 
 	FName GenerateUniqueNameFromExistingNames(FName InBaseName, const TArray<FName>& InExistingNames);

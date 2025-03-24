@@ -7,6 +7,10 @@
 
 uint {DataInterfaceName}_PointCount; 
 uint {DataInterfaceName}_CurveCount;
+uint {DataInterfaceName}_BasePointIndex; 
+uint {DataInterfaceName}_BaseCurveIndex;
+uint {DataInterfaceName}_TotalPointCount; 
+uint {DataInterfaceName}_TotalCurveCount;
 uint {DataInterfaceName}_ObjectIndex;
 float3 {DataInterfaceName}_RestPositionOffset;
 
@@ -46,12 +50,12 @@ float3x4 BuildSkinnedTransform(uint CurveIndex, Buffer<float4> TrianglePositions
 
 uint ReadNumPoints_{DataInterfaceName}()
 {
-	return {DataInterfaceName}_PointCount;
+	return {DataInterfaceName}_TotalPointCount;
 }
 
 uint ReadNumCurves_{DataInterfaceName}()
 {
-	return {DataInterfaceName}_CurveCount;
+	return {DataInterfaceName}_TotalCurveCount;
 }
 
 uint ReadObjectIndex_{DataInterfaceName}()
@@ -61,26 +65,31 @@ uint ReadObjectIndex_{DataInterfaceName}()
 
 float3 ReadPointRestPosition_{DataInterfaceName}(uint PointIndex)
 {
+	PointIndex -= {DataInterfaceName}_BasePointIndex;
 	return (PointIndex < {DataInterfaceName}_PointCount) ? ReadHairControlPoint({DataInterfaceName}_PointRestPositions, PointIndex, {DataInterfaceName}_RestPositionOffset).Position : float3(0,0,0);
 }
 
 float ReadCurvePointOffset_{DataInterfaceName}(uint CurveIndex)
 {
-	return (CurveIndex < {DataInterfaceName}_CurveCount) ? ReadHairCurve({DataInterfaceName}_CurvePointOffsets, CurveIndex).PointIndex : 0;
+	CurveIndex -= {DataInterfaceName}_BaseCurveIndex;
+	return (CurveIndex < {DataInterfaceName}_CurveCount) ? ReadHairCurve({DataInterfaceName}_CurvePointOffsets, CurveIndex).PointIndex + {DataInterfaceName}_BasePointIndex : 0 + {DataInterfaceName}_BasePointIndex;
 }
 
 float ReadCurveNumPoints_{DataInterfaceName}(uint CurveIndex)
 {
+	CurveIndex -= {DataInterfaceName}_BaseCurveIndex;
 	return (CurveIndex < {DataInterfaceName}_CurveCount) ? ReadHairCurve({DataInterfaceName}_CurvePointOffsets, CurveIndex).PointCount : 0;
 }
 
 uint ReadPointCurveIndex_{DataInterfaceName}(uint PointIndex)
 {
-	return (PointIndex < {DataInterfaceName}_PointCount) ? ReadHairPointToCurveIndex({DataInterfaceName}_PointCurveIndices, PointIndex) : 0;
+	PointIndex -= {DataInterfaceName}_BasePointIndex;
+	return (PointIndex < {DataInterfaceName}_PointCount) ? ReadHairPointToCurveIndex({DataInterfaceName}_PointCurveIndices, PointIndex) + {DataInterfaceName}_BaseCurveIndex : {DataInterfaceName}_BaseCurveIndex;
 }
 
 float3x4 ReadCurveRestTransform_{DataInterfaceName}(uint CurveIndex)
 {
+	CurveIndex -= {DataInterfaceName}_BaseCurveIndex;	
 #if ENABLE_SKINNED_TRANSFORM == 1
 		return BuildSkinnedTransform(CurveIndex, {DataInterfaceName}_TriangleRestPositions,
 			{DataInterfaceName}_CurveBarycentricCoordinates, {DataInterfaceName}_CurveTriangleIndices);
@@ -93,6 +102,7 @@ float3x4 ReadCurveRestTransform_{DataInterfaceName}(uint CurveIndex)
 
 float3x4 ReadCurveDeformedTransform_{DataInterfaceName}(uint CurveIndex)
 {
+	CurveIndex -= {DataInterfaceName}_BaseCurveIndex;
 #if ENABLE_SKINNED_TRANSFORM == 1
 		return BuildSkinnedTransform(CurveIndex, {DataInterfaceName}_TriangleDeformedPositions,
 			{DataInterfaceName}_CurveBarycentricCoordinates, {DataInterfaceName}_CurveTriangleIndices);

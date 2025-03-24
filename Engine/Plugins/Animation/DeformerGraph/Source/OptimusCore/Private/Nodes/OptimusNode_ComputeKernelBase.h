@@ -94,9 +94,11 @@ protected:
 	
 	static FString GetAtomicWriteFunctionName(EOptimusBufferWriteType InWriteType, const FString& InBindingName);
 	static FString GetReadFunctionName(const FString& InBindingName);
+	static const TCHAR* GetNumThreadsReservedName();
 	
 private:
 	TOptional<FText> ProcessInputPinForComputeKernel(
+		bool bUnifiedDispatchOnly,
 		const FOptimusPinTraversalContext& InTraversalContext,
 		const UOptimusNodePin* InInputPin,
 		const FString& InGroupName,
@@ -106,7 +108,8 @@ private:
 		FOptimus_InterfaceBindingMap& OutInputDataBindings
 		) const;
 
-	void ProcessOutputPinForComputeKernel(
+	TOptional<FText> ProcessOutputPinForComputeKernel(
+		bool bUnifiedDispatchOnly,
 		const FOptimusPinTraversalContext& InTraversalContext,
 		const UOptimusNodePin* InOutputPin,
 		const FOptimus_KernelOutputMap& InKernelOutputs,
@@ -120,7 +123,8 @@ private:
 		const UOptimusComponentSourceBinding* InKernelPrimaryComponentSourceBinding,
 		UComputeDataInterface* InOutKernelDataInterface,
 		UOptimusKernelSource* InKernelSource,
-		FOptimus_InterfaceBindingMap& OutInputDataBindings
+		FOptimus_InterfaceBindingMap& OutInputDataBindings,
+		TArray<FString>& OutGeneratedFunctions
 		) const;
 };
 

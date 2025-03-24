@@ -101,9 +101,7 @@ void UOptimusSkinWeightsAsVertexMaskDataInterface::GetSupportedInputs(TArray<FSh
 
 BEGIN_SHADER_PARAMETER_STRUCT(FSkinWeightsAsVertexMaskDataInterfaceParameters, )
 	SHADER_PARAMETER(uint32, NumVertices)
-	SHADER_PARAMETER(uint32, InputStreamStart)
 	SHADER_PARAMETER(uint32, NumBoneInfluences)
-	SHADER_PARAMETER(uint32, InputWeightStart)
 	SHADER_PARAMETER(uint32, InputWeightStride)
 	SHADER_PARAMETER(uint32, InputWeightIndexSize)
 	SHADER_PARAMETER_SRV(Buffer<uint>, InputWeightStream)
@@ -581,22 +579,19 @@ void FOptimusSkinWeightsAsVertexMaskDataProviderProxy::GatherDispatchData(FDispa
 
 	FRHIShaderResourceView* NullSRVBinding = GWhiteVertexBufferWithSRV->ShaderResourceViewRHI.GetReference();
 	
+	FSkinWeightVertexBuffer const* WeightBuffer = LodRenderData->GetSkinWeightVertexBuffer();
+	check(WeightBuffer != nullptr);
+	FRHIShaderResourceView* SkinWeightBufferSRV = WeightBuffer->GetDataVertexBuffer()->GetSRV();
+	const bool bUnlimitedBoneInfluences = WeightBuffer->GetBoneInfluenceType() == GPUSkinBoneInfluenceType::UnlimitedBoneInfluence;
+	FRHIShaderResourceView* InputWeightLookupStreamSRV = bUnlimitedBoneInfluences ? WeightBuffer->GetLookupVertexBuffer()->GetSRV() : nullptr;
+
+	
 	const TStridedView<FParameters> ParameterArray = MakeStridedParameterView<FParameters>(InDispatchData);
 	for (int32 InvocationIndex = 0; InvocationIndex < InDispatchData.NumInvocations; ++InvocationIndex)
 	{
-		FSkelMeshRenderSection const& RenderSection = LodRenderData->RenderSections[InvocationIndex];
-
-		FSkinWeightVertexBuffer const* WeightBuffer = LodRenderData->GetSkinWeightVertexBuffer();
-		check(WeightBuffer != nullptr);
-		FRHIShaderResourceView* SkinWeightBufferSRV = WeightBuffer->GetDataVertexBuffer()->GetSRV();
-		const bool bUnlimitedBoneInfluences = WeightBuffer->GetBoneInfluenceType() == GPUSkinBoneInfluenceType::UnlimitedBoneInfluence;
-		FRHIShaderResourceView* InputWeightLookupStreamSRV = bUnlimitedBoneInfluences ? WeightBuffer->GetLookupVertexBuffer()->GetSRV() : nullptr;
-
 		FParameters& Parameters = ParameterArray[InvocationIndex];
-		Parameters.NumVertices = RenderSection.NumVertices;
-		Parameters.InputStreamStart = RenderSection.BaseVertexIndex;
+		Parameters.NumVertices = LodRenderData->GetNumVertices();
 		Parameters.NumBoneInfluences = WeightBuffer->GetMaxBoneInfluences();
-		Parameters.InputWeightStart = (WeightBuffer->GetConstantInfluencesVertexStride() * RenderSection.GetVertexBufferIndex()) / sizeof(float);
 		Parameters.InputWeightStride = WeightBuffer->GetConstantInfluencesVertexStride();
 		Parameters.InputWeightIndexSize = WeightBuffer->GetBoneIndexByteSize() | (WeightBuffer->GetBoneWeightByteSize() << 8);
 		Parameters.InputWeightStream = SkinWeightBufferSRV != nullptr ? SkinWeightBufferSRV : NullSRVBinding;

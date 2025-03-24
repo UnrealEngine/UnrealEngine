@@ -55,6 +55,8 @@ struct FExpressionObject
 	/** Returns all named constants used by this expression */
 	TSet<FName> GetUsedConstants() const;
 
+	TOptional<FName> GetAsSingleConstant() const;
+
 	void Load(FArchive& Ar);
 	void Save(FArchive& Ar) const;
 	
@@ -83,6 +85,8 @@ private:
 	TArray<OpElement, TInlineAllocator<8>> Expression;
 };
 
+using FParseResult = TVariant<FExpressionObject, FParseError>;
+	
 /** Simple, fast expression evaluation engine. Can evaluate simple arithmetic expressions,
  *  including user-settable constants. 
  *		1 + 1
@@ -113,7 +117,7 @@ class OPTIMUSCORE_API FEngine
 public:
 	/** Parse an expression and either receive an error or a expression execution object that
 	 *  matches this evaluator. */
-	TVariant<FExpressionObject, FParseError> Parse(
+	FParseResult Parse(
 		FStringView InExpression,
 		TFunction<TOptional<float>(FName InConstantName)> InConstantEvaluator = {} 
 		) const;

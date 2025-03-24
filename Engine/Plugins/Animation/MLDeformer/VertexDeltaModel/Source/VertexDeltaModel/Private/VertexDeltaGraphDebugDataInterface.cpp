@@ -63,7 +63,6 @@ void UDEPRECATED_VertexDeltaGraphDebugDataInterface::GetSupportedInputs(TArray<F
 
 BEGIN_SHADER_PARAMETER_STRUCT(FVertexDeltaGraphDebugDataInterfaceParameters, )
 	SHADER_PARAMETER(uint32, NumVertices)
-	SHADER_PARAMETER(uint32, InputStreamStart)
 	SHADER_PARAMETER(int32, HeatMapMode)
 	SHADER_PARAMETER(float, HeatMapMax)
 	SHADER_PARAMETER(float, GroundTruthLerp)
@@ -213,10 +212,8 @@ namespace UE::VertexDeltaModel
 		const TStridedView<FVertexDeltaGraphDebugDataInterfaceParameters> ParameterArray = MakeStridedParameterView<FVertexDeltaGraphDebugDataInterfaceParameters>(InDispatchData);
 		for (int32 InvocationIndex = 0; InvocationIndex < ParameterArray.Num(); ++InvocationIndex)
 		{
-			const FSkelMeshRenderSection& RenderSection = LodRenderData->RenderSections[InvocationIndex];
 			FVertexDeltaGraphDebugDataInterfaceParameters& Parameters = ParameterArray[InvocationIndex];
-			Parameters.NumVertices = InDispatchData.bUnifiedDispatch ? LodRenderData->GetNumVertices() : RenderSection.GetNumVertices();
-			Parameters.InputStreamStart = InDispatchData.bUnifiedDispatch ? 0 : RenderSection.BaseVertexIndex;
+			Parameters.NumVertices = LodRenderData->GetNumVertices();
 			Parameters.HeatMapMode = HeatMapMode;
 			Parameters.HeatMapMax = HeatMapMax;
 			Parameters.GroundTruthLerp = GroundTruthLerp;

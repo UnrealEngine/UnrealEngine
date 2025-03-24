@@ -132,7 +132,6 @@ int32 UOptimusRawBufferDataInterface::GetWriteValueOutputIndex(EOptimusBufferWri
 }
 
 BEGIN_SHADER_PARAMETER_STRUCT(FTransientBufferDataInterfaceParameters, )
-	SHADER_PARAMETER(uint32, StartOffset)
 	SHADER_PARAMETER(uint32, BufferSize)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<int>, BufferSRV)
 	SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<int>, BufferUAV)
@@ -144,7 +143,6 @@ void UOptimusTransientBufferDataInterface::GetShaderParameters(TCHAR const* UID,
 }
 
 BEGIN_SHADER_PARAMETER_STRUCT(FImplicitPersistentBufferDataInterfaceParameters, )
-	SHADER_PARAMETER(uint32, StartOffset)
 	SHADER_PARAMETER(uint32, BufferSize)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<int>, BufferSRV)
 	SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<int>, BufferUAV)
@@ -157,7 +155,6 @@ void UOptimusImplicitPersistentBufferDataInterface::GetShaderParameters(TCHAR co
 }
 
 BEGIN_SHADER_PARAMETER_STRUCT(FPersistentBufferDataInterfaceParameters, )
-	SHADER_PARAMETER(uint32, StartOffset)
 	SHADER_PARAMETER(uint32, BufferSize)
 	SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<int>, BufferUAV)
 END_SHADER_PARAMETER_STRUCT()
@@ -267,157 +264,7 @@ bool UOptimusRawBufferDataProvider::GetLodAndInvocationElementCounts(
 
 	OutLodIndex = ComponentSourcePtr->GetLodIndex(ComponentPtr);
 
-	switch(DataDomain.Type)
-	{
-	case EOptimusDataDomainType::Dimensional:
-		{
-			const FName ExecutionDomain = !DataDomain.DimensionNames.IsEmpty() ? DataDomain.DimensionNames[0] : NAME_None;
-			TArray<int32> Values;
-			if (ComponentSourcePtr->GetComponentElementCountsForExecutionDomain(ExecutionDomain, ComponentPtr, OutLodIndex, Values))
-			{
-				if (DataDomain.DimensionNames.Num() == 1)
-				{
-					OutInvocationElementCounts.Reset(Values.Num());
-					for (int32& Count: Values)
-					{
-						Count *= FMath::Max(1, DataDomain.Multiplier);
-						OutInvocationElementCounts.Add(Count);
-					}
-					return true;
-				}
-			}
-
-			return false;
-		}
-	case EOptimusDataDomainType::Expression:
-		{
-			TMap<FName, float> EngineConstants;
-			TMap<FName, TArray<int32>> ElementCountsPerDomain;
-
-			int32 NumInvocations = -1;
-			for(FName ExecutionDomain: ComponentSource->GetExecutionDomains())
-			{
-				EngineConstants.Add(ExecutionDomain, 0);
-
-				TArray<int32>& ElementCounts = ElementCountsPerDomain.FindOrAdd(ExecutionDomain);
-				if (!ComponentSourcePtr->GetComponentElementCountsForExecutionDomain(
-						ExecutionDomain,
-						ComponentPtr,
-						OutLodIndex,
-						ElementCounts))
-				{
-					return false;
-				}
-
-				if (NumInvocations == -1)
-				{
-					NumInvocations = ElementCounts.Num();
-				}
-				else if (NumInvocations != ElementCounts.Num())
-				{
-					// Component source needs to provide as many values for each of its execution domains as there are invocations
-					return false;
-				}
-			}
-
-			if (NumInvocations < 1)
-			{
-				return false;
-			}
-			
-			using namespace Optimus::Expression;
-
-			FEngine Engine;
-			TVariant<FExpressionObject, FParseError> ParseResult = Engine.Parse(DataDomain.Expression, [EngineConstants](FName InName)->TOptional<float>
-			{
-				if (const float* Value = EngineConstants.Find(InName))
-				{
-					return *Value;
-				};
-
-				return {};
-			});
-			
-			if (ParseResult.IsType<FParseError>())
-			{
-				return false;
-			}
-
-			OutInvocationElementCounts.Reset(NumInvocations);
-			for (int32 Index = 0; Index < NumInvocations; Index++)
-			{
-				for (TPair<FName, float>& Constant: EngineConstants)
-				{
-					const FName ConstantName = Constant.Key;
-					float& Value = Constant.Value;
-					
-					const TArray<int32>& ElementCounts = ElementCountsPerDomain[ConstantName]; 
-					Value = ElementCounts.IsValidIndex(Index) ? ElementCounts[Index] : 1;
-				}
-				
-				const int32 Count = static_cast<int32>(Engine.Execute(ParseResult.Get<FExpressionObject>(),
-					[EngineConstants](FName InName)->TOptional<float>
-					{
-						if (const float* Value = EngineConstants.Find(InName))
-						{
-							return *Value;
-						};
-
-						return {};
-					}));
-
-				if (Count < 0)
-				{
-					return false;
-				}
-				
-				OutInvocationElementCounts.Add(Count);
-			}
-
-			int32 TotalElementCount = 0;
-			for (int32 Count : OutInvocationElementCounts)
-			{
-				TotalElementCount += Count;
-			}
-
-			// Extra validation for unified dispatch
-
-			// We want to make sure the results are the same for unified and non-unified
-			// Do the sum across invocations first and then evaluate the expression
-			for (TPair<FName, float>& Constant : EngineConstants)
-			{
-				const FName ConstantName = Constant.Key;
-				float& Value = Constant.Value;
-				
-				Value = 0;
-				const TArray<int32>& ElementCounts = ElementCountsPerDomain[ConstantName];
-				
-				for (int32 Count : ElementCounts)
-				{
-					Value += Count;
-				}
-			}
-			
-			const int32 TotalElementCountForUnifiedDispatch = static_cast<int32>(Engine.Execute(ParseResult.Get<FExpressionObject>(),
-				[EngineConstants](FName InName)->TOptional<float>
-				{
-					if (const float* Value = EngineConstants.Find(InName))
-					{
-						return *Value;
-					};
-
-					return {};
-				}));
-			
-			if (TotalElementCount != TotalElementCountForUnifiedDispatch)
-			{
-				return false;
-			}
-
-			return true;
-		}
-	}
-	return false;
+	return Optimus::EvaluateExecutionDomainExpressionParseResult(DataDomainExpressionParseResult, ComponentSource, Component, OutInvocationElementCounts);
 }
 
 FComputeDataProviderRenderProxy* UOptimusTransientBufferDataProvider::GetRenderProxy()
@@ -517,15 +364,12 @@ void FOptimusTransientBufferDataProviderProxy::AllocateResources(FRDGBuilder& Gr
 void FOptimusTransientBufferDataProviderProxy::GatherDispatchData(FDispatchData const& InDispatchData)
 {
 	TStridedView<FParameters> ParameterArray = MakeStridedParameterView<FParameters>(InDispatchData);
-	for (int32 InvocationIndex = 0, StartOffset = 0; InvocationIndex < ParameterArray.Num(); ++InvocationIndex)
+	for (int32 InvocationIndex = 0; InvocationIndex < ParameterArray.Num(); ++InvocationIndex)
 	{
 		FParameters& Parameters = ParameterArray[InvocationIndex];
-		Parameters.StartOffset = InDispatchData.bUnifiedDispatch ? 0 : StartOffset;
-		Parameters.BufferSize = InDispatchData.bUnifiedDispatch ? TotalElementCount : InvocationElementCounts[InvocationIndex];
+		Parameters.BufferSize =TotalElementCount;
 		Parameters.BufferSRV = BufferSRV;
 		Parameters.BufferUAV = BufferUAV;
-		
-		StartOffset += InvocationElementCounts[InvocationIndex];
 	}
 }
 
@@ -596,15 +440,12 @@ void FOptimusImplicitPersistentBufferDataProviderProxy::AllocateResources(FRDGBu
 void FOptimusImplicitPersistentBufferDataProviderProxy::GatherDispatchData(FDispatchData const& InDispatchData)
 {
 	TStridedView<FParameters> ParameterArray = MakeStridedParameterView<FParameters>(InDispatchData);
-	for (int32 InvocationIndex = 0, StartOffset = 0; InvocationIndex < ParameterArray.Num(); ++InvocationIndex)
+	for (int32 InvocationIndex = 0; InvocationIndex < ParameterArray.Num(); ++InvocationIndex)
 	{
 		FParameters& Parameters = ParameterArray[InvocationIndex];
-		Parameters.StartOffset = InDispatchData.bUnifiedDispatch ? 0 : StartOffset;
-		Parameters.BufferSize = InDispatchData.bUnifiedDispatch ? TotalElementCount : InvocationElementCounts[InvocationIndex];
+		Parameters.BufferSize = TotalElementCount;
 		Parameters.BufferSRV = BufferSRV;
 		Parameters.BufferUAV = BufferUAV;
-		
-		StartOffset += InvocationElementCounts[InvocationIndex];
 	}
 }
 
@@ -670,16 +511,10 @@ void FOptimusPersistentBufferDataProviderProxy::AllocateResources(FRDGBuilder& G
 void FOptimusPersistentBufferDataProviderProxy::GatherDispatchData(FDispatchData const& InDispatchData)
 {
 	TStridedView<FParameters> ParameterArray = MakeStridedParameterView<FParameters>(InDispatchData);
-	for (int32 InvocationIndex = 0, StartOffset = 0; InvocationIndex < ParameterArray.Num(); ++InvocationIndex)
+	for (int32 InvocationIndex = 0;  InvocationIndex < ParameterArray.Num(); ++InvocationIndex)
 	{
 		FParameters& Parameters = ParameterArray[InvocationIndex];
-		Parameters.StartOffset = InDispatchData.bUnifiedDispatch ? 0 : StartOffset;
-		Parameters.BufferSize = InDispatchData.bUnifiedDispatch ? TotalElementCount : InvocationElementCounts[InvocationIndex];
+		Parameters.BufferSize = TotalElementCount;
 		Parameters.BufferUAV = BufferUAVs[InDispatchData.GraphKernelIndex];
-
-		if(!InDispatchData.bUnifiedDispatch)
-		{
-			StartOffset += InvocationElementCounts[InvocationIndex];
-		}
 	}
 }

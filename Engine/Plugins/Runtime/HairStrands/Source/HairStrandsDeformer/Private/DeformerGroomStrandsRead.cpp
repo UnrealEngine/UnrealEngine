@@ -161,6 +161,11 @@ void UOptimusGroomStrandsReadDataInterface::GetSupportedInputs(TArray<FShaderFun
 
 BEGIN_SHADER_PARAMETER_STRUCT(FOptimusGroomStrandsReadParameters, )
 	SHADER_PARAMETER_STRUCT_INCLUDE(FHairStrandsInstanceCommonParameters, Common)
+	SHADER_PARAMETER(uint32, BasePointIndex)
+	SHADER_PARAMETER(uint32, BaseCurveIndex)
+	SHADER_PARAMETER(uint32, BaseGuidePointIndex)
+	SHADER_PARAMETER(uint32, TotalPointCount)
+	SHADER_PARAMETER(uint32, TotalCurveCount)
 	SHADER_PARAMETER_STRUCT_INCLUDE(FHairStrandsInstanceResourceParameters, Resources)
 	SHADER_PARAMETER_STRUCT_INCLUDE(FHairStrandsInstanceInterpolationParameters, Interpolation)
 	SHADER_PARAMETER(FMatrix44f, RigidRestTransform)
@@ -321,6 +326,9 @@ void FOptimusGroomStrandsReadProviderProxy::GatherDispatchData(FDispatchData con
 	check(InDispatchData.NumInvocations == GroupInstances.Num());
 	const TStridedView<FParameters> ParameterArray = MakeStridedParameterView<FParameters>(InDispatchData);
 
+	uint32 BasePointIndex = 0;
+	uint32 BaseCurveIndex = 0;
+	uint32 BaseGuidePointIndex = 0;
 	for (int32 InvocationIndex = 0; InvocationIndex < ParameterArray.Num(); ++InvocationIndex)
 	{
 		if (const FHairGroupInstance* GroupInstance = GroupInstances[InvocationIndex])
@@ -329,6 +337,16 @@ void FOptimusGroomStrandsReadProviderProxy::GatherDispatchData(FDispatchData con
 			
 			const FHairGroupPublicData::FVertexFactoryInput VFInput = ComputeHairStrandsVertexInputData(GroupInstance, EGroomViewMode::None);
 			Parameters.Common = VFInput.Strands.Common;
+
+			// Used to get the local element indices for the current group, since index supplied by the compute kernel goes from 0 to NumElementsPerGroup * NumGroups
+			Parameters.BasePointIndex = BasePointIndex;
+			BasePointIndex += Parameters.Common.PointCount;
+			Parameters.BaseCurveIndex = BaseCurveIndex;
+			BaseCurveIndex += Parameters.Common.CurveCount;
+
+			Parameters.BaseGuidePointIndex = BaseGuidePointIndex;
+			BaseGuidePointIndex += GroupInstance->Guides.RestResource->GetPointCount();
+			
 			Parameters.Resources = GroupResources[InvocationIndex];
 			
 			if (GroupInterpolations[InvocationIndex].CurveInterpolationBuffer != nullptr)
@@ -353,6 +371,16 @@ void FOptimusGroomStrandsReadProviderProxy::GatherDispatchData(FDispatchData con
 				Parameters.RigidDeformedTransform = Resource.RigidDeformedTransform;
 				Parameters.RigidRestTransform = Resource.RigidRestTransform;
 			}
+		}
+	}
+	
+	for (int32 InvocationIndex = 0; InvocationIndex < ParameterArray.Num(); ++InvocationIndex)
+	{
+		if (const FHairGroupInstance* GroupInstance = GroupInstances[InvocationIndex])
+		{
+			FParameters& Parameters = ParameterArray[InvocationIndex];
+			Parameters.TotalPointCount = BasePointIndex;	
+			Parameters.TotalCurveCount = BaseCurveIndex;	
 		}
 	}
 }

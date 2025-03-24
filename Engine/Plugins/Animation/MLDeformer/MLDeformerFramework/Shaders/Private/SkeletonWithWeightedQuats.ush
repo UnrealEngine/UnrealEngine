@@ -1,9 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 uint {DataInterfaceName}_NumVertices;
-uint {DataInterfaceName}_InputStreamStart;
 uint {DataInterfaceName}_NumBoneInfluences;
-uint {DataInterfaceName}_InputWeightStart;
 uint {DataInterfaceName}_InputWeightStride;
 uint {DataInterfaceName}_InputWeightIndexSize;
 Buffer<float4> {DataInterfaceName}_BoneMatrices;
@@ -70,7 +68,7 @@ float3x4 ReadBoneMatrix_{DataInterfaceName}(uint VertexIndex, uint BoneIndex)
 
 #else // !GPUSKIN_UNLIMITED_BONE_INFLUENCE
 	
-	uint StreamOffset = {DataInterfaceName}_InputWeightStart + (VertexIndex * ({DataInterfaceName}_InputWeightStride / 4));
+	uint StreamOffset = (VertexIndex * ({DataInterfaceName}_InputWeightStride / 4));
 	int BlendIndex = GetBlendIndices_{DataInterfaceName}(StreamOffset, BoneIndex / 4)[BoneIndex & 0x3];
 	return GetBoneMatrix_{DataInterfaceName}(BlendIndex);
 
@@ -104,7 +102,7 @@ float ReadBoneWeight_{DataInterfaceName}(uint VertexIndex, uint BoneIndex)
 
 #else // !GPUSKIN_UNLIMITED_BONE_INFLUENCE
 	
-	uint StreamOffset = {DataInterfaceName}_InputWeightStart + (VertexIndex * ({DataInterfaceName}_InputWeightStride / 4));
+	uint StreamOffset = (VertexIndex * ({DataInterfaceName}_InputWeightStride / 4));
 	float BlendWeight = GetBlendWeights_{DataInterfaceName}(StreamOffset, BoneIndex / 4)[BoneIndex & 0x3];
 	return BlendWeight;
 
@@ -119,13 +117,13 @@ float3x4 ReadWeightedBoneMatrix_{DataInterfaceName}(uint VertexIndex)
 
 #elif GPUSKIN_UNLIMITED_BONE_INFLUENCE
 
-	const uint BufferIndex 		= {DataInterfaceName}_InputStreamStart + VertexIndex;
+	const uint BufferIndex 		= VertexIndex;
 	const uint BlendOffsetCount = {DataInterfaceName}_InputWeightLookupStream[BufferIndex];
 	return ComputeBoneMatrixWithUnlimitedInfluences({DataInterfaceName}_BoneMatrices, {DataInterfaceName}_InputWeightStream, {DataInterfaceName}_InputWeightIndexSize, BlendOffsetCount);
 
 #else
 
-	const uint StreamOffset = {DataInterfaceName}_InputWeightStart + (VertexIndex * ({DataInterfaceName}_InputWeightStride / 4));
+	const uint StreamOffset = (VertexIndex * ({DataInterfaceName}_InputWeightStride / 4));
 	const uint NumInfluences = {DataInterfaceName}_NumBoneInfluences;
 	FGPUSkinIndexAndWeight IndicesAndWeights = (FGPUSkinIndexAndWeight)0;
 	if (NumInfluences > 0)
@@ -161,7 +159,7 @@ float4 ReadWeightedBoneQuat_{DataInterfaceName}(uint VertexIndex)
 	float4 BlendQuat = (float4)0;
 	float4 BoneQuat0 = (float4)0;
 
-	uint BufferIndex = {DataInterfaceName}_InputStreamStart + VertexIndex;
+	uint BufferIndex = VertexIndex;
 	uint BlendOffsetCount = {DataInterfaceName}_InputWeightLookupStream[BufferIndex];
 	int NumBoneInfluencesLocal = BlendOffsetCount & 0xff;
 	int IndicesOffset = BlendOffsetCount >> 8;
@@ -199,7 +197,7 @@ float4 ReadWeightedBoneQuat_{DataInterfaceName}(uint VertexIndex)
 	float4 BlendQuat = (float4)0;
 	float4 BoneQuat0 = (float4)0;
 
-	uint StreamOffset = {DataInterfaceName}_InputWeightStart + (VertexIndex * ({DataInterfaceName}_InputWeightStride / 4));
+	uint StreamOffset = (VertexIndex * ({DataInterfaceName}_InputWeightStride / 4));
 
 	if ({DataInterfaceName}_NumBoneInfluences > 0)
 	{

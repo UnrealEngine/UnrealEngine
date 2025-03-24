@@ -6,6 +6,12 @@
 
 HAIR_STRANDS_INSTANCE_PARAMETERS({DataInterfaceName})
 
+uint {DataInterfaceName}_BasePointIndex;
+uint {DataInterfaceName}_BaseCurveIndex;
+uint {DataInterfaceName}_BaseGuidePointIndex;
+uint {DataInterfaceName}_TotalPointCount;
+uint {DataInterfaceName}_TotalCurveCount;
+
 #define HAIR_STRANDS_ATTRIBUTE_ACCESSORS(Name) {DataInterfaceName}_##Name
 #include "/Engine/Private/HairStrands/HairStrandsAttributeTemplate.ush"
 
@@ -77,81 +83,95 @@ FHairCurve ReadCurveData(uint CurveIndex)
 
 uint ReadNumPoints_{DataInterfaceName}()
 {
-	return {DataInterfaceName}_PointCount;
+	return {DataInterfaceName}_TotalPointCount;
 }
 
 uint ReadNumCurves_{DataInterfaceName}()
 {
-	return {DataInterfaceName}_CurveCount;
+	return {DataInterfaceName}_TotalCurveCount;
 }
 
 float3 ReadPointRestPosition_{DataInterfaceName}(uint PointIndex)
 {
+	PointIndex -= {DataInterfaceName}_BasePointIndex;
 	return ReadPointData(PointIndex).Position;
 }
 
 float ReadPointRadius_{DataInterfaceName}(uint PointIndex)
 {
+	PointIndex -= {DataInterfaceName}_BasePointIndex;
 	return ReadPointData(PointIndex).WorldRadius;
 }
 
 float ReadPointCoordU_{DataInterfaceName}(uint PointIndex)
 {
+	PointIndex -= {DataInterfaceName}_BasePointIndex;
 	return ReadPointData(PointIndex).UCoord;
 }
 
 float ReadPointLength_{DataInterfaceName}(uint PointIndex)
 {
+	PointIndex -= {DataInterfaceName}_BasePointIndex;
 	return GetHairStrandsDimensions(PointIndex, 0).x;
 }
 
 float2 ReadPointRootUV_{DataInterfaceName}(uint PointIndex)
 {
+	PointIndex -= {DataInterfaceName}_BasePointIndex;
 	return GetHairStrandsRootUV(PointIndex);
 }
 
 float ReadPointSeed_{DataInterfaceName}(uint PointIndex)
 {
+	PointIndex -= {DataInterfaceName}_BasePointIndex;
 	return GetHairStrandsSeed(PointIndex);
 }
 
 uint ReadPointClumpId_{DataInterfaceName}(uint PointIndex)
 {
+	PointIndex -= {DataInterfaceName}_BasePointIndex;
 	return GetHairStrandsClumpID(PointIndex).x;
 }
 
 float3 ReadPointColor_{DataInterfaceName}(uint PointIndex)
 {
+	PointIndex -= {DataInterfaceName}_BasePointIndex;
 	return GetHairStrandsColor(PointIndex, 0);
 }
 
 float ReadPointRoughness_{DataInterfaceName}(uint PointIndex)
 {
+	PointIndex -= {DataInterfaceName}_BasePointIndex;
 	return GetHairStrandsRoughness(PointIndex, 0);
 }
 
 float ReadPointAO_{DataInterfaceName}(uint PointIndex)
 {
+	PointIndex -= {DataInterfaceName}_BasePointIndex;
 	return GetHairStrandsAO(PointIndex, 0);
 }
 
 uint ReadCurvePointOffset_{DataInterfaceName}(uint CurveIndex)
 {
-	return ReadCurveData(CurveIndex).PointIndex;
+	CurveIndex -= {DataInterfaceName}_BaseCurveIndex;
+	return ReadCurveData(CurveIndex).PointIndex + {DataInterfaceName}_BasePointIndex;
 }
 
 uint ReadCurveNumPoints_{DataInterfaceName}(uint CurveIndex)
 {
+	CurveIndex -= {DataInterfaceName}_BaseCurveIndex;
 	return ReadCurveData(CurveIndex).PointCount;
 }
 
 uint ReadPointCurveIndex_{DataInterfaceName}(uint PointIndex)
 {
-	return ReadHairPointToCurveIndex({DataInterfaceName}_PointToCurveBuffer, PointIndex);;
+	PointIndex -= {DataInterfaceName}_BasePointIndex;
+	return ReadHairPointToCurveIndex({DataInterfaceName}_PointToCurveBuffer, PointIndex) + {DataInterfaceName}_BaseCurveIndex;
 }
 
 int2 ReadPointGuideIndices_{DataInterfaceName}(uint PointIndex)
 {
+	PointIndex -= {DataInterfaceName}_BasePointIndex;
 	// Find the rendering curve index
 	const uint CurveIndex = ReadHairPointToCurveIndex({DataInterfaceName}_PointToCurveBuffer, PointIndex);
 
@@ -161,11 +181,12 @@ int2 ReadPointGuideIndices_{DataInterfaceName}(uint PointIndex)
 
 	// Build the sim point index
 	const uint2 GuidePointIndices = CurveData.RootPointIndices + PointData.PointIndices;
-	return int2(GuidePointIndices.x, GuidePointIndices.y);
+	return int2(GuidePointIndices.x + {DataInterfaceName}_BaseGuidePointIndex, GuidePointIndices.y + {DataInterfaceName}_BaseGuidePointIndex);
 }
 
 float2 ReadPointGuideWeights_{DataInterfaceName}(uint PointIndex)
 {
+	PointIndex -= {DataInterfaceName}_BasePointIndex;
 	// Find the rendering curve index
 	const uint CurveIndex = ReadHairPointToCurveIndex({DataInterfaceName}_PointToCurveBuffer, PointIndex);
 
@@ -178,6 +199,7 @@ float2 ReadPointGuideWeights_{DataInterfaceName}(uint PointIndex)
 
 float3x4 ReadCurveRestTransform_{DataInterfaceName}(uint CurveIndex)
 {
+	CurveIndex -= {DataInterfaceName}_BaseCurveIndex;
 #if ENABLE_SKINNED_TRANSFORM == 1
 		return BuildSkinnedTransform(CurveIndex, {DataInterfaceName}_TriangleRestPositions,
 			{DataInterfaceName}_CurveBarycentricCoordinates, {DataInterfaceName}_CurveTriangleIndices);
@@ -190,6 +212,7 @@ float3x4 ReadCurveRestTransform_{DataInterfaceName}(uint CurveIndex)
 
 float3x4 ReadCurveDeformedTransform_{DataInterfaceName}(uint CurveIndex)
 {
+	CurveIndex -= {DataInterfaceName}_BaseCurveIndex;
 #if ENABLE_SKINNED_TRANSFORM == 1
 		return BuildSkinnedTransform(CurveIndex, {DataInterfaceName}_TriangleDeformedPositions,
 			{DataInterfaceName}_CurveBarycentricCoordinates, {DataInterfaceName}_CurveTriangleIndices);

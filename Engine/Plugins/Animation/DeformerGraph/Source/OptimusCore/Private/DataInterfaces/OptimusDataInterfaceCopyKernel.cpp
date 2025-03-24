@@ -4,65 +4,73 @@
 
 #include "OptimusComponentSource.h"
 #include "OptimusExpressionEvaluator.h"
+#include "OptimusHelpers.h"
+#include "OptimusObjectVersion.h"
 #include "ShaderParameterMetadataBuilder.h"
 #include "ComputeFramework/ComputeMetadataBuilder.h"
 #include "ComputeFramework/ShaderParameterMetadataAllocation.h"
 #include "ComputeFramework/ShaderParamTypeDefinition.h"
+#include "ShaderCore.h"
+#include "ShaderCompilerCore.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(OptimusDataInterfaceCopyKernel)
 
-const FString UOptimusCopyKernelDataInterface::NumThreadsReservedName = TEXT("NumThreads");
+
+const TCHAR* UOptimusCopyKernelDataInterface:: ReadNumThreadsFunctionName = TEXT("ReadNumThreads");
+const TCHAR* UOptimusCopyKernelDataInterface:: ReadNumThreadsPerInvocationFunctionName = TEXT("ReadNumThreadsPerInvocation");
+const TCHAR* UOptimusCopyKernelDataInterface:: ReadThreadIndexOffsetFunctionName = TEXT("ReadThreadIndexOffset");
+
 
 void UOptimusCopyKernelDataInterface::GetSupportedInputs(TArray<FShaderFunctionDefinition>& OutFunctions) const
 {
 	OutFunctions.AddDefaulted_GetRef()
-		.SetName(FString::Printf(TEXT("Read%s"), *NumThreadsReservedName))
+		.SetName(ReadNumThreadsFunctionName)
 		.AddReturnType(FShaderValueType::Get(EShaderFundamentalType::Int, 3));
+
+	OutFunctions.AddDefaulted_GetRef()
+		.SetName(ReadNumThreadsPerInvocationFunctionName)
+		.AddReturnType(FShaderValueType::Get(EShaderFundamentalType::Int));
+	
+	OutFunctions.AddDefaulted_GetRef()
+		.SetName(ReadThreadIndexOffsetFunctionName)
+		.AddReturnType(FShaderValueType::Get(EShaderFundamentalType::Int));
 }
+
+BEGIN_SHADER_PARAMETER_STRUCT(FCopyKernelDataInterfaceParameters, )
+	SHADER_PARAMETER(FIntVector3, NumThreads)
+	SHADER_PARAMETER(int32, NumThreadsPerInvocation)
+	SHADER_PARAMETER(int32, ThreadIndexOffset)
+END_SHADER_PARAMETER_STRUCT()
+
 
 void UOptimusCopyKernelDataInterface::GetShaderParameters(TCHAR const* UID,
 	FShaderParametersMetadataBuilder& InOutBuilder, FShaderParametersMetadataAllocations& InOutAllocations) const
 {
-	FShaderParametersMetadataBuilder Builder;
-	TArray<FShaderParametersMetadata*> DummyNestedStructs;
-	ComputeFramework::AddParamForType(Builder, *NumThreadsReservedName, FShaderValueType::Get(EShaderFundamentalType::Int, 3),DummyNestedStructs);
+	InOutBuilder.AddNestedStruct<FCopyKernelDataInterfaceParameters>(UID);
+}
 
-	FShaderParametersMetadata* ShaderParameterMetadata = Builder.Build(FShaderParametersMetadata::EUseCase::ShaderParameterStruct, TEXT("UCopyKernelDataInterface"));
+const TCHAR* UOptimusCopyKernelDataInterface::TemplateFilePath = TEXT("/Plugin/Optimus/Private/DataInterfaceCopyKernel.ush");
 
-	InOutAllocations.ShaderParameterMetadatas.Add(ShaderParameterMetadata);
-	InOutAllocations.ShaderParameterMetadatas.Append(DummyNestedStructs);
-
-	// Add the generated nested struct to our builder.
-	InOutBuilder.AddNestedStruct(UID, ShaderParameterMetadata);
-
+const TCHAR* UOptimusCopyKernelDataInterface::GetShaderVirtualPath() const
+{
+	return TemplateFilePath;
 }
 
 void UOptimusCopyKernelDataInterface::GetShaderHash(FString& InOutKey) const
 {
-	// UComputeGraph::BuildKernelSource hashes the result of GetHLSL()
-	// Only append additional hashes here if the HLSL contains any additional includes	
+	GetShaderFileHash(TemplateFilePath, EShaderPlatform::SP_PCD3D_SM5).AppendString(InOutKey);
 }
 
 void UOptimusCopyKernelDataInterface::GetHLSL(FString& OutHLSL, FString const& InDataInterfaceName) const
 {
-	const FString TypeName = FShaderValueType::Get(EShaderFundamentalType::Int, 3)->ToString();
-
-	if (ensure(!TypeName.IsEmpty()))
+	TMap<FString, FStringFormatArg> TemplateArgs =
 	{
-		// Add uniforms.
-		OutHLSL += FString::Printf(TEXT("%s %s_%s;\n"), 
-			*TypeName, 
-			*InDataInterfaceName, 
-			*NumThreadsReservedName);
-			
-		// Add function getters.
-		OutHLSL += FString::Printf(TEXT("%s Read%s_%s()\n{\n\treturn %s_%s;\n}\n"), 
-			*TypeName,
-			*NumThreadsReservedName,
-			*InDataInterfaceName, 
-			*InDataInterfaceName, 
-			*NumThreadsReservedName);
-	}
+		{ TEXT("DataInterfaceName"), InDataInterfaceName },
+	};
+
+	FString TemplateFile;
+	LoadShaderSourceFile(TemplateFilePath, EShaderPlatform::SP_PCD3D_SM5, &TemplateFile, nullptr);
+	OutHLSL += FString::Format(*TemplateFile, TemplateArgs);
 }
 
 UComputeDataProvider* UOptimusCopyKernelDataInterface::CreateDataProvider(TObjectPtr<UObject> InBinding,
@@ -85,198 +93,56 @@ void UOptimusCopyKernelDataInterface::SetComponentBinding(const UOptimusComponen
 	ComponentSourceBinding = InBinding;
 }
 
+const TCHAR* UOptimusCopyKernelDataInterface::GetReadNumThreadsFunctionName() const
+{
+	return ReadNumThreadsFunctionName;
+}
+
+const TCHAR* UOptimusCopyKernelDataInterface::GetReadNumThreadsPerInvocationFunctionName() const
+{
+	return ReadNumThreadsPerInvocationFunctionName;
+}
+
+const TCHAR* UOptimusCopyKernelDataInterface::GetReadThreadIndexOffsetFunctionName() const
+{
+	return ReadThreadIndexOffsetFunctionName;
+}
+
 void UOptimusCopyKernelDataProvider::InitFromDataInterface(const UOptimusCopyKernelDataInterface* InDataInterface, const UObject* InBinding)
 {
 	WeakComponent = Cast<UActorComponent>(InBinding);
-	WeakDataInterface = InDataInterface;
+	WeakComponentSource = InDataInterface->ComponentSourceBinding->GetComponentSource();
+	ParseResult = Optimus::ParseExecutionDomainExpression(InDataInterface->NumThreadsExpression, WeakComponentSource);
 }
 
 FComputeDataProviderRenderProxy* UOptimusCopyKernelDataProvider::GetRenderProxy()
 {
 	TArray<int32> InvocationCounts;
-	int32 TotalThreadCount = 0;
+
+	Optimus::EvaluateExecutionDomainExpressionParseResult(ParseResult, WeakComponentSource, WeakComponent,InvocationCounts);
 	
-	if (!GetInvocationThreadCounts(InvocationCounts, TotalThreadCount))
-	{
-		InvocationCounts.Reset();
-	}
-	
-	FOptimusCopyKernelDataProviderProxy* Proxy = new FOptimusCopyKernelDataProviderProxy(MoveTemp(InvocationCounts), TotalThreadCount);
+	FOptimusCopyKernelDataProviderProxy* Proxy = new FOptimusCopyKernelDataProviderProxy(MoveTemp(InvocationCounts));
 	return Proxy;
 }
 
-bool UOptimusCopyKernelDataProvider::GetInvocationThreadCounts(
-	TArray<int32>& OutInvocationThreadCount,
-	int32& OutTotalThreadCount
-	) const
-{
-	if (!WeakDataInterface.IsValid())
-	{
-		return false;
-	}
-
-	if (!WeakDataInterface->ComponentSourceBinding.IsValid())
-	{
-		return false;
-	}
-	
-	const UOptimusComponentSource* ComponentSource = WeakDataInterface->ComponentSourceBinding->GetComponentSource();
-	const FString& NumThreadsExpression = WeakDataInterface->NumThreadsExpression;
-	
-	if (!WeakComponent.IsValid() || !ComponentSource)
-	{
-		return false;
-	}
-	
-	const UActorComponent* Component = WeakComponent.Get();
-	int32 LodIndex = ComponentSource->GetLodIndex(Component);
-	int32 NumInvocations = ComponentSource->GetDefaultNumInvocations(Component, LodIndex);
-
-	// In some cases the component can be set to a unusable state intentionally
-	// such as when the OptimusEditor shuts down,
-	// in which case we don't have data to work with so simply do nothing
-	if (NumInvocations < 1)
-	{
-		return false;
-	}
-	
-	TMap<FName, float> EngineConstants;
-	TMap<FName, TArray<int32>> ElementCountsPerDomain;
-
-	for(FName ExecutionDomain: ComponentSource->GetExecutionDomains())
-	{
-		EngineConstants.Add(ExecutionDomain, 0);
-
-		TArray<int32>& ElementCounts = ElementCountsPerDomain.FindOrAdd(ExecutionDomain);
-		if (!ComponentSource->GetComponentElementCountsForExecutionDomain(
-				ExecutionDomain,
-				Component,
-				LodIndex,
-				ElementCounts))
-		{
-			return false;
-		}
-
-		if (!ensure(NumInvocations == ElementCounts.Num()))
-		{
-			// Component source needs to provide as many values for each of its execution domains as there are invocations
-			return false;
-		}
-	}
-
-	using namespace Optimus::Expression;
-
-	FEngine Engine;
-	TVariant<FExpressionObject, FParseError> ParseResult = Engine.Parse(NumThreadsExpression, [EngineConstants](FName InName)->TOptional<float>
-	{
-		if (const float* Value = EngineConstants.Find(InName))
-		{
-			return *Value;
-		};
-
-		return {};
-	});
-	
-	if (ParseResult.IsType<FParseError>())
-	{
-		return false;
-	}
-
-	OutInvocationThreadCount.Reset(NumInvocations);
-	for (int32 Index = 0; Index < NumInvocations; Index++)
-	{
-		for (TPair<FName, float>& Constant: EngineConstants)
-		{
-			const FName ConstantName = Constant.Key;
-			float& Value = Constant.Value;
-			
-			const TArray<int32>& ElementCounts = ElementCountsPerDomain[ConstantName]; 
-			Value = ElementCounts.IsValidIndex(Index) ? ElementCounts[Index] : 1;
-		}
-		
-		const int32 Count = static_cast<int32>(Engine.Execute(ParseResult.Get<FExpressionObject>(),
-			[EngineConstants](FName InName)->TOptional<float>
-			{
-				if (const float* Value = EngineConstants.Find(InName))
-				{
-					return *Value;
-				};
-
-				return {};
-			}));
-
-		if (Count < 0)
-		{
-			return false;
-		}
-		
-		OutInvocationThreadCount.Add(Count);
-	}
-
-	OutTotalThreadCount = 0;
-	for (int32 Count : OutInvocationThreadCount)
-	{
-		OutTotalThreadCount += Count;
-	}
-
-	// Extra validation for unified dispatch
-
-	// We want to make sure the results are the same for unified and non-unified
-	// Do the sum across invocations first and then evaluate the expression
-	for (TPair<FName, float>& Constant : EngineConstants)
-	{
-		const FName ConstantName = Constant.Key;
-		float& Value = Constant.Value;
-		Value = 0;
-		const TArray<int32>& ElementCounts = ElementCountsPerDomain[ConstantName];
-		
-		for (int32 Count : ElementCounts )
-		{
-			Value += Count;
-		}
-	}
-	
-	
-	const int32 TotalElementCountForUnifiedDispatch = static_cast<int32>(Engine.Execute(ParseResult.Get<FExpressionObject>(), 
-		[EngineConstants](FName InName)->TOptional<float>
-		{
-			if (const float* Value = EngineConstants.Find(InName))
-			{
-				return *Value;
-			};
-
-			return {};
-		}));
-	
-	if (OutTotalThreadCount != TotalElementCountForUnifiedDispatch)
-	{
-		return false;
-	}
-
-	return true;	
-}
-
 FOptimusCopyKernelDataProviderProxy::FOptimusCopyKernelDataProviderProxy(
-	TArray<int32>&& InInvocationThreadCounts,
-	int32 InTotalThreadCount
+	TArray<int32>&& InInvocationThreadCounts
 	) :
-	InvocationThreadCounts(MoveTemp(InInvocationThreadCounts)),
-	TotalThreadCount(InTotalThreadCount)
+	InvocationThreadCounts(MoveTemp(InInvocationThreadCounts))
 {
+	for (int32 Count : InvocationThreadCounts)
+	{
+		TotalThreadCount += Count;
+	}
 }
 
 bool FOptimusCopyKernelDataProviderProxy::IsValid(FValidationData const& InValidationData) const
 {
-	if (InvocationThreadCounts.Num() == 0)
-	{
-		return false;
-	}
-
 	if (TotalThreadCount <= 0)
 	{
 		return false;
 	}
-	
+
 	return true;
 }
 
@@ -292,22 +158,20 @@ int32 FOptimusCopyKernelDataProviderProxy::GetDispatchThreadCount(TArray<FIntVec
 
 void FOptimusCopyKernelDataProviderProxy::GatherDispatchData(FDispatchData const& InDispatchData)
 {
-	for (int32 InvocationIndex = 0; InvocationIndex < InDispatchData.NumInvocations; ++InvocationIndex)
-	{
-		int32 NumThreads;
-		if (InDispatchData.bUnifiedDispatch)
-		{
-			NumThreads = TotalThreadCount;
-		}
-		else
-		{
-			NumThreads = InvocationThreadCounts[InvocationIndex];
-		}
+	const TStridedView<FParameters> ParameterArray = MakeStridedParameterView<FParameters>(InDispatchData);
 
-		uint8* ParameterBuffer = (InDispatchData.ParameterBuffer + InDispatchData.ParameterBufferOffset + InDispatchData.ParameterBufferStride * InvocationIndex);
+	int32 NumDispatchedThreads = 0;
+	for (int32 InvocationIndex = 0; InvocationIndex < ParameterArray.Num(); ++InvocationIndex)
+	{
+		FParameters& Parameters = ParameterArray[InvocationIndex];
+		Parameters.NumThreads = FIntVector3(TotalThreadCount, 1, 1);
 		
-		const int32 ThreadCount3D[] = {NumThreads, 1, 1};
-		FMemory::Memcpy(ParameterBuffer, ThreadCount3D, 3 * sizeof(int32));
+		int32 NumThreadsPerInvocation = InDispatchData.bUnifiedDispatch ? TotalThreadCount : InvocationThreadCounts[InvocationIndex] ;
+		Parameters.NumThreadsPerInvocation = NumThreadsPerInvocation;
+		
+		Parameters.ThreadIndexOffset = InDispatchData.bUnifiedDispatch ? 0 : NumDispatchedThreads;
+		
+		NumDispatchedThreads += NumThreadsPerInvocation;
 	}
 }
 

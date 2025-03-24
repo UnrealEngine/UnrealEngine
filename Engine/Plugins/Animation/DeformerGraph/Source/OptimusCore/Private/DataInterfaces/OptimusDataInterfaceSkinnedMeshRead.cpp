@@ -88,7 +88,6 @@ void UOptimusSkinnedMeshReadDataInterface::GetSupportedInputs(TArray<FShaderFunc
 
 BEGIN_SHADER_PARAMETER_STRUCT(FSkinnedMeshReadDataInterfaceParameters, )
 	SHADER_PARAMETER(uint32, NumVertices)
-	SHADER_PARAMETER(uint32, InputStreamStart)
 	SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<float>, PositionBufferUAV)
 	SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<SNORM float4>, TangentBufferUAV)
 	SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<UNORM float4>, ColorBufferUAV)
@@ -297,8 +296,7 @@ void FOptimusSkinnedMeshReadDataProviderProxy::GatherDispatchData(FDispatchData 
 		FSkelMeshRenderSection const& RenderSection = LodRenderData->RenderSections[InvocationIndex];
 
 		FParameters& Parameters = ParameterArray[InvocationIndex];
-		Parameters.NumVertices = InDispatchData.bUnifiedDispatch ? LodRenderData->GetNumVertices() : RenderSection.GetNumVertices();
-		Parameters.InputStreamStart= InDispatchData.bUnifiedDispatch ? 0 : RenderSection.GetVertexBufferIndex();
+		Parameters.NumVertices = LodRenderData->GetNumVertices();
 
 		Parameters.PositionBufferUAV = PositionBufferUAV;
 		Parameters.TangentBufferUAV = TangentBufferUAV;

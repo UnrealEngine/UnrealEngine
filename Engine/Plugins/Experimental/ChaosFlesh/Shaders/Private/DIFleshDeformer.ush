@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc.  All Rights Reserved.
 
 uint {DataInterfaceName}_NumVertices;
-uint {DataInterfaceName}_BaseVertexIndex; // InputStreamStart
 
 uint {DataInterfaceName}_NumTetVertexBuffer;
 uint {DataInterfaceName}_NumTetRestVertexBuffer;
@@ -146,9 +145,7 @@ int4 ReadParents8_{DataInterfaceName}(uint BufferIndex)
 int4 ReadParents_{DataInterfaceName}(uint VertexIndex)
 {
 #if ENABLE_DEFORMER_FLESH
-	// The shader only sees one section of the mesh at a time, each of which is indexed starting at 0,
-	// so we need to offset VertexIndex by the base vertex index, to get our buffer relative index.
-	uint BufferIndex = VertexIndex + {DataInterfaceName}_BaseVertexIndex;
+	uint BufferIndex = VertexIndex;
 
 	// Many render vertices will likely share the same set of parents, so the set of parents is sparsely
 	// represented.  The VertsToParentsBuffer contains the mapping from render vertices to parents.
@@ -183,7 +180,7 @@ half4 ReadWeights_{DataInterfaceName}(uint VertexIndex)
 #if ENABLE_DEFORMER_FLESH
 	if(VertexIndex < {DataInterfaceName}_NumWeightsBuffer)
 	{
-		uint BufferIndex = VertexIndex + {DataInterfaceName}_BaseVertexIndex;
+		uint BufferIndex = VertexIndex;
 		return half4(
 			{DataInterfaceName}_WeightsBuffer[BufferIndex * 4], 
 			{DataInterfaceName}_WeightsBuffer[BufferIndex * 4 + 1], 
@@ -199,7 +196,7 @@ half3 ReadOffset_{DataInterfaceName}(uint VertexIndex)
 #if ENABLE_DEFORMER_FLESH
 	if(VertexIndex < {DataInterfaceName}_NumOffsetBuffer)
 	{
-		uint BufferIndex = VertexIndex + {DataInterfaceName}_BaseVertexIndex;
+		uint BufferIndex = VertexIndex;
 		return half3(
 			{DataInterfaceName}_OffsetBuffer[BufferIndex * 3], 
 			{DataInterfaceName}_OffsetBuffer[BufferIndex * 3 + 1], 
@@ -214,7 +211,7 @@ half ReadMask_{DataInterfaceName}(uint VertexIndex)
 #if ENABLE_DEFORMER_FLESH
 	if(VertexIndex < {DataInterfaceName}_NumMaskBuffer)
 	{
-		uint BufferIndex = VertexIndex + {DataInterfaceName}_BaseVertexIndex;
+		uint BufferIndex = VertexIndex;
 		return {DataInterfaceName}_MaskBuffer[BufferIndex];
 	}
 #endif

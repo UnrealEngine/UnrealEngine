@@ -3,9 +3,7 @@
 #include "/Plugin/Optimus/Private/DataInterfaceSkeletonCommon.ush"
 
 uint {DataInterfaceName}_NumVertices;
-uint {DataInterfaceName}_InputStreamStart;
 uint {DataInterfaceName}_NumBoneInfluences;
-uint {DataInterfaceName}_InputWeightStart;
 uint {DataInterfaceName}_InputWeightStride;
 uint {DataInterfaceName}_InputWeightIndexSize;
 Buffer<uint> {DataInterfaceName}_InputWeightStream;
@@ -21,7 +19,6 @@ uint ReadNumVertices_{DataInterfaceName}()
 uint ReadNumBones_{DataInterfaceName}(uint VertexIndex)
 {
 	return ReadNumBones(
-		{DataInterfaceName}_InputStreamStart,
 		{DataInterfaceName}_InputWeightLookupStream,
 		{DataInterfaceName}_NumBoneInfluences,
 		VertexIndex
@@ -31,11 +28,9 @@ uint ReadNumBones_{DataInterfaceName}(uint VertexIndex)
 float ReadBoneWeight_{DataInterfaceName}(uint VertexIndex, uint BoneIndex)
 {
 	return ReadBoneWeight(
-		{DataInterfaceName}_InputStreamStart,
 		{DataInterfaceName}_InputWeightLookupStream,
 		{DataInterfaceName}_InputWeightIndexSize,
 		{DataInterfaceName}_InputWeightStream,
-		{DataInterfaceName}_InputWeightStart,
 		{DataInterfaceName}_InputWeightStride,
 		{DataInterfaceName}_NumBoneInfluences,	
 		VertexIndex,
@@ -50,7 +45,7 @@ uint ReadBoneIsSelected_{DataInterfaceName}(uint VertexIndex, uint BoneIndex)
 	return 0;
 
 #elif GPUSKIN_UNLIMITED_BONE_INFLUENCE
-	const uint BufferIndex 		= {DataInterfaceName}_InputStreamStart + VertexIndex;
+	const uint BufferIndex 		= VertexIndex;
 	uint BlendOffsetCount = {DataInterfaceName}_InputWeightLookupStream[BufferIndex];
 	int StreamOffset = BlendOffsetCount >> 8;
 	int BoneIndexSize = {DataInterfaceName}_InputWeightIndexSize & 0xff;
@@ -65,7 +60,7 @@ uint ReadBoneIsSelected_{DataInterfaceName}(uint VertexIndex, uint BoneIndex)
 
 #else // !GPUSKIN_UNLIMITED_BONE_INFLUENCE
 	
-	uint StreamOffset = {DataInterfaceName}_InputWeightStart + (VertexIndex * ({DataInterfaceName}_InputWeightStride / 4));
+	uint StreamOffset = (VertexIndex * ({DataInterfaceName}_InputWeightStride / 4));
 	int BlendIndex = GetBlendIndices({DataInterfaceName}_InputWeightStream, StreamOffset, BoneIndex / 4)[BoneIndex & 0x3];
 	return {DataInterfaceName}_BoneIsSelected[BlendIndex];
 

@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 uint {DataInterfaceName}_NumVertices;
-uint {DataInterfaceName}_InputStreamStart;
 uint {DataInterfaceName}_MaxConnectedVertexCount;
 StructuredBuffer<uint> {DataInterfaceName}_ConnectivityBuffer;
 
@@ -17,8 +16,7 @@ uint ReadNumConnectedVertices_{DataInterfaceName}(uint VertexIndex)
 
 uint ReadConnectedVertex_{DataInterfaceName}(uint VertexIndex, uint ConnectedVertexSubIndex)
 {
-	uint BaseIndex = ({DataInterfaceName}_InputStreamStart + VertexIndex) * {DataInterfaceName}_MaxConnectedVertexCount;
+	uint BaseIndex = (VertexIndex) * {DataInterfaceName}_MaxConnectedVertexCount;
 	uint ConnectedVertexIndex = {DataInterfaceName}_ConnectivityBuffer[BaseIndex + ConnectedVertexSubIndex];
-	uint BaseOffset = ConnectedVertexIndex == 0xFFFFFFFF ? 0 : {DataInterfaceName}_InputStreamStart;
-	return ConnectedVertexIndex - BaseOffset;
+	return ConnectedVertexIndex;
 }

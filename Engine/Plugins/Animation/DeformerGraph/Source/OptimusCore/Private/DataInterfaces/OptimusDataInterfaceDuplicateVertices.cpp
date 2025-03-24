@@ -64,7 +64,7 @@ void UOptimusDuplicateVerticesDataInterface::GetSupportedInputs(TArray<FShaderFu
 BEGIN_SHADER_PARAMETER_STRUCT(FDuplicateVerticesDataInterfaceParameters, )
 	SHADER_PARAMETER(uint32, NumVertices)
 	SHADER_PARAMETER(uint32, NumDuplicateVertices)
-	SHADER_PARAMETER(uint32, InputStreamStart)
+	SHADER_PARAMETER(uint32, BaseVertexIndex)
 	SHADER_PARAMETER_SRV(Buffer<uint>, DuplicateVertexStartAndLength)
 	SHADER_PARAMETER_SRV(Buffer<uint>, DuplicateVertices)
 END_SHADER_PARAMETER_STRUCT()
@@ -191,9 +191,9 @@ void FOptimusDuplicateVerticesDataProviderProxy::GatherDispatchData(FDispatchDat
 		const bool bValidDuplicateIndices = (DuplicateVertexStartAndLengthSRV != nullptr) && (DuplicateVerticesSRV != nullptr);
 
 		FParameters& Parameters = ParameterArray[InvocationIndex];
-		Parameters.NumVertices = RenderSection.NumVertices;
-		Parameters.NumDuplicateVertices = bValidDuplicateIndices ? RenderSection.DuplicatedVerticesBuffer.DupVertData.Num() : 0;
-		Parameters.InputStreamStart = RenderSection.BaseVertexIndex;
+		Parameters.NumVertices = LodRenderData->GetNumVertices();
+		Parameters.NumDuplicateVertices = bValidDuplicateIndices ? RenderSection.DuplicatedVerticesBuffer.DupVertData.Num() : 0; 
+		Parameters.BaseVertexIndex = RenderSection.BaseVertexIndex;
 		Parameters.DuplicateVertexStartAndLength = bValidDuplicateIndices ? DuplicateVertexStartAndLengthSRV : NullSRVBinding;
 		Parameters.DuplicateVertices = bValidDuplicateIndices ? DuplicateVerticesSRV : NullSRVBinding;
 	}

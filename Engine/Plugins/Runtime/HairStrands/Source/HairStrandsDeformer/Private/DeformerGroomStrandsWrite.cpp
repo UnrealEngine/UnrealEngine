@@ -112,7 +112,10 @@ void UOptimusGroomStrandsWriteDataInterface::GetSupportedOutputs(TArray<FShaderF
 
 BEGIN_SHADER_PARAMETER_STRUCT(FOptimusGroomStrandsWriteParameters, )
 	SHADER_PARAMETER_STRUCT_INCLUDE(FHairStrandsInstanceCommonParameters, Common)
-	SHADER_PARAMETER(uint32, OutputStreamStart)
+	SHADER_PARAMETER(uint32, BasePointIndex)
+	SHADER_PARAMETER(uint32, BaseCurveIndex)
+	SHADER_PARAMETER(uint32, TotalPointCount)
+	SHADER_PARAMETER(uint32, TotalCurveCount)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer, DeformedPositionOffset)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, PointRestPositions)
 	SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, PointDeformedPositions)
@@ -250,6 +253,9 @@ void FOptimusGroomStrandsWriteProviderProxy::AllocateResources(FRDGBuilder& Grap
 void FOptimusGroomStrandsWriteProviderProxy::GatherDispatchData(FDispatchData const& InDispatchData)
 {
 	const TStridedView<FParameters> ParameterArray = MakeStridedParameterView<FParameters>(InDispatchData);
+	
+	uint32 BasePointIndex = 0;
+	uint32 BaseCurveIndex = 0;
 	for (int32 InvocationIndex = 0; InvocationIndex < ParameterArray.Num(); ++InvocationIndex)
 	{
 		if (const FHairGroupInstance* GroupInstance = GroupInstances[InvocationIndex])
@@ -260,8 +266,15 @@ void FOptimusGroomStrandsWriteProviderProxy::GatherDispatchData(FDispatchData co
 			const FHairGroupPublicData::FVertexFactoryInput VFInput = ComputeHairStrandsVertexInputData(GroupInstance, EGroomViewMode::None);		
 
 			FParameters& Parameters = ParameterArray[InvocationIndex];
+			
 			Parameters.Common 					= VFInput.Strands.Common;
-			Parameters.OutputStreamStart 		= 0;
+			
+			// Used to get the local element indices for the current group, since index supplied by the compute kernel goes from 0 to NumElementsPerGroup * NumGroups
+			Parameters.BasePointIndex = BasePointIndex;
+			BasePointIndex += Parameters.Common.PointCount;
+			Parameters.BaseCurveIndex = BaseCurveIndex;
+			BaseCurveIndex += Parameters.Common.CurveCount;
+			
 			Parameters.DeformedPositionOffset 	= bValid ? Resource.DeformedPositionOffset : FallbackPositionBufferSRV;
 			Parameters.PointRestPositions 		= bValid ? Resource.PointRestPositions : FallbackPositionBufferSRV;
 			Parameters.PointDeformedPositions 	= bValid ? Resource.PointDeformedPositions : FallbackPositionBufferUAV;
@@ -269,4 +282,14 @@ void FOptimusGroomStrandsWriteProviderProxy::GatherDispatchData(FDispatchData co
 			Parameters.CurveAttributeBuffer 	= bValid ? Resource.CurveAttributeBuffer : FallbackAttributeBufferUAV;
 		}
 	}
+
+	for (int32 InvocationIndex = 0; InvocationIndex < ParameterArray.Num(); ++InvocationIndex)
+	{
+		if (const FHairGroupInstance* GroupInstance = GroupInstances[InvocationIndex])
+		{
+			FParameters& Parameters = ParameterArray[InvocationIndex];
+			Parameters.TotalPointCount = BasePointIndex;	
+			Parameters.TotalCurveCount = BaseCurveIndex;	
+		}
+	}	
 }

@@ -10,7 +10,7 @@ StructuredBuffer<{TypeName}> {DataInterfaceName}_{AttributeName};
 	return 0;
 
 #elif GPUSKIN_UNLIMITED_BONE_INFLUENCE
-	const uint BufferIndex 		= {DataInterfaceName}_InputStreamStart + VertexIndex;
+	const uint BufferIndex 		= VertexIndex;
 	uint BlendOffsetCount = {DataInterfaceName}_InputWeightLookupStream[BufferIndex];
 	int StreamOffset = BlendOffsetCount >> 8;
 	int BoneIndexSize = {DataInterfaceName}_InputWeightIndexSize & 0xff;
@@ -25,7 +25,7 @@ StructuredBuffer<{TypeName}> {DataInterfaceName}_{AttributeName};
 
 #else // !GPUSKIN_UNLIMITED_BONE_INFLUENCE
 	
-	uint StreamOffset = {DataInterfaceName}_InputWeightStart + (VertexIndex * ({DataInterfaceName}_InputWeightStride / 4));
+	uint StreamOffset = (VertexIndex * ({DataInterfaceName}_InputWeightStride / 4));
 	int BlendIndex = GetBlendIndices({DataInterfaceName}_InputWeightStream, StreamOffset, BoneIndex / 4)[BoneIndex & 0x3];
 	return {DataInterfaceName}_{AttributeName}[BlendIndex];
 

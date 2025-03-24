@@ -5,9 +5,13 @@
 
 HAIR_STRANDS_INSTANCE_PARAMETERS({DataInterfaceName})
 
+uint {DataInterfaceName}_BasePointIndex;
+uint {DataInterfaceName}_BaseCurveIndex;
+uint {DataInterfaceName}_TotalPointCount;
+uint {DataInterfaceName}_TotalCurveCount;
+
 // Note: resources are explicitly bound here (instance of using HAIR_STRANDS_INSTANCE_PARAMETERS's resources) 
 // because we write out data which would be bound as SRV otherwise (position, attributes, ...)
-uint 				{DataInterfaceName}_OutputStreamStart;
 StructuredBuffer<float4> {DataInterfaceName}_DeformedPositionOffset;
 ByteAddressBuffer		{DataInterfaceName}_PointRestPositions;
 RWByteAddressBuffer		{DataInterfaceName}_PointDeformedPositions;
@@ -62,17 +66,19 @@ float3 {DataInterfaceName}_GetDeformedPositionOffset()
 
 uint ReadNumPoints_{DataInterfaceName}()
 {
-	return {DataInterfaceName}_PointCount;
+	return {DataInterfaceName}_TotalPointCount;
 }
 
 uint ReadNumCurves_{DataInterfaceName}()
 {
-	return {DataInterfaceName}_CurveCount;
+	return {DataInterfaceName}_TotalCurveCount;
 }
 
 void WritePointDeformedPosition_{DataInterfaceName}(uint PointIndex, float3 Position)
 {
-	const uint WriteIndex = {DataInterfaceName}_OutputStreamStart + PointIndex;
+	PointIndex -= {DataInterfaceName}_BasePointIndex;
+	
+	const uint WriteIndex = PointIndex;
 	if (WriteIndex < {DataInterfaceName}_PointCount)
 	{
 		const FPackedHairPosition PackedCP = ReadPackedHairPosition({DataInterfaceName}_PointRestPositions, WriteIndex);
@@ -82,7 +88,9 @@ void WritePointDeformedPosition_{DataInterfaceName}(uint PointIndex, float3 Posi
 
 void WritePointRadius_{DataInterfaceName}(uint PointIndex, float Radius)
 {
-	const uint WriteIndex = {DataInterfaceName}_OutputStreamStart + PointIndex;
+	PointIndex -= {DataInterfaceName}_BasePointIndex;
+	
+	const uint WriteIndex = PointIndex;
 	if (WriteIndex < {DataInterfaceName}_PointCount)
 	{
 		const FPackedHairPosition PackedCP = ReadPackedHairPosition({DataInterfaceName}_PointRestPositions, WriteIndex);
@@ -93,7 +101,9 @@ void WritePointRadius_{DataInterfaceName}(uint PointIndex, float Radius)
 
 void WritePointPositionRadius_{DataInterfaceName}(uint PointIndex, float4 PositionAndRadius)
 {
-	const uint WriteIndex = {DataInterfaceName}_OutputStreamStart + PointIndex;
+	PointIndex -= {DataInterfaceName}_BasePointIndex;
+	
+	const uint WriteIndex = PointIndex;
 	if (WriteIndex < {DataInterfaceName}_PointCount)
 	{
 		const FPackedHairPosition PackedCP = ReadPackedHairPosition({DataInterfaceName}_PointRestPositions, WriteIndex);
@@ -106,7 +116,9 @@ void WritePointPositionRadius_{DataInterfaceName}(uint PointIndex, float4 Positi
 
 void WriteCurveRootUV_{DataInterfaceName}(uint CurveIndex, float2 RootUV)
 {
-	const uint WriteIndex = {DataInterfaceName}_OutputStreamStart + CurveIndex;
+	CurveIndex -= {DataInterfaceName}_BaseCurveIndex;
+	
+	const uint WriteIndex = CurveIndex;
 	if (WriteIndex < {DataInterfaceName}_CurveCount && HasHairStrandsRootUV())
 	{
 		InternalSetHairStrandsAttributes32(CurveIndex, HAIR_CURVE_ATTRIBUTE_OFFSET_ROOTUV({DataInterfaceName}_CurveAttributeOffsets), HAIR_CURVE_ATTRIBUTE_STRIDE_ROOTUV, {DataInterfaceName}_PointAttributeBuffer, PackHairRootUV(RootUV), {DataInterfaceName}_CurveAttributeIndexToChunkDivAsShift, {DataInterfaceName}_CurveAttributeChunkElementCount), {DataInterfaceName}_CurveAttributeChunkStrideInBytes);
@@ -115,7 +127,9 @@ void WriteCurveRootUV_{DataInterfaceName}(uint CurveIndex, float2 RootUV)
 
 void WriteCurveSeed_{DataInterfaceName}(uint CurveIndex, float Seed)
 {
-	const uint WriteIndex = {DataInterfaceName}_OutputStreamStart + CurveIndex;
+	CurveIndex -= {DataInterfaceName}_BaseCurveIndex;
+	
+	const uint WriteIndex = CurveIndex;
 	if (WriteIndex < {DataInterfaceName}_CurveCount)
 	{
 		InternalSetHairStrandsAttributes(CurveIndex, HAIR_CURVE_ATTRIBUTE_OFFSET_SEED({DataInterfaceName}_CurveAttributeOffsets), HAIR_CURVE_ATTRIBUTE_STRIDE_SEED, {DataInterfaceName}_PointAttributeBuffer, PackHairSeed(Seed), {DataInterfaceName}_CurveAttributeIndexToChunkDivAsShift, {DataInterfaceName}_CurveAttributeChunkElementCount), {DataInterfaceName}_CurveAttributeChunkStrideInBytes);
@@ -124,7 +138,9 @@ void WriteCurveSeed_{DataInterfaceName}(uint CurveIndex, float Seed)
 
 void WriteCurveClumpId_{DataInterfaceName}(uint CurveIndex, uint ClumpId)
 {
-	const uint WriteIndex = {DataInterfaceName}_OutputStreamStart + CurveIndex;
+	CurveIndex -= {DataInterfaceName}_BaseCurveIndex;
+	
+	const uint WriteIndex = CurveIndex;
 	if (WriteIndex < {DataInterfaceName}_CurveCount && HasHairStrandsClumpId())
 	{
 		InternalSetHairStrandsAttributes(CurveIndex, HAIR_CURVE_ATTRIBUTE_OFFSET_CLUMPID({DataInterfaceName}_CurveAttributeOffsets), HAIR_CURVE_ATTRIBUTE_STRIDE_CLUMPID, {DataInterfaceName}_PointAttributeBuffer, PackHairClumpID(ClumpId), {DataInterfaceName}_CurveAttributeIndexToChunkDivAsShift, {DataInterfaceName}_CurveAttributeChunkElementCount), {DataInterfaceName}_CurveAttributeChunkStrideInBytes);
@@ -133,7 +149,9 @@ void WriteCurveClumpId_{DataInterfaceName}(uint CurveIndex, uint ClumpId)
 
 void WritePointColor_{DataInterfaceName}(uint PointIndex, float3 Color)
 {
-	const uint WriteIndex = {DataInterfaceName}_OutputStreamStart + PointIndex;
+	PointIndex -= {DataInterfaceName}_BasePointIndex;
+	
+	const uint WriteIndex = PointIndex;
 	if (WriteIndex < {DataInterfaceName}_PointCount && HasHairStrandsColor())
 	{
 		InternalSetHairStrandsAttributes32(PointIndex, HAIR_POINT_ATTRIBUTE_OFFSET_COLOR({DataInterfaceName}_PointAttributeOffsets), HAIR_POINT_ATTRIBUTE_STRIDE_COLOR, {DataInterfaceName}_PointAttributeBuffer, PackHairColor(Color), {DataInterfaceName}_PointAttributeIndexToChunkDivAsShift, {DataInterfaceName}_PointAttributeChunkElementCount), {DataInterfaceName}_PointAttributeChunkStrideInBytes);
@@ -142,7 +160,9 @@ void WritePointColor_{DataInterfaceName}(uint PointIndex, float3 Color)
 
 void WritePointRoughness_{DataInterfaceName}(uint PointIndex, float Roughness)
 {
-	const uint WriteIndex = {DataInterfaceName}_OutputStreamStart + PointIndex;
+	PointIndex -= {DataInterfaceName}_BasePointIndex;
+	
+	const uint WriteIndex = PointIndex;
 	if (WriteIndex < {DataInterfaceName}_PointCount && HasHairStrandsRoughness())
 	{
 		InternalSetHairStrandsAttributes(PointIndex, HAIR_POINT_ATTRIBUTE_OFFSET_ROUGHNESS({DataInterfaceName}_PointAttributeOffsets), HAIR_POINT_ATTRIBUTE_STRIDE_ROUGHNESS, {DataInterfaceName}_PointAttributeBuffer, PackHairRoughness(Roughness), {DataInterfaceName}_PointAttributeIndexToChunkDivAsShift, {DataInterfaceName}_PointAttributeChunkElementCount), {DataInterfaceName}_PointAttributeChunkStrideInBytes);
@@ -151,7 +171,9 @@ void WritePointRoughness_{DataInterfaceName}(uint PointIndex, float Roughness)
 
 void WritePointAO_{DataInterfaceName}(uint PointIndex, float Ao)
 {
-	const uint WriteIndex = {DataInterfaceName}_OutputStreamStart + PointIndex;
+	PointIndex -= {DataInterfaceName}_BasePointIndex;
+	
+	const uint WriteIndex = PointIndex;
 	if (WriteIndex < {DataInterfaceName}_PointCount && HasHairStrandsAO())
 	{
 		InternalSetHairStrandsAttributes(PointIndex, HAIR_POINT_ATTRIBUTE_OFFSET_AO({DataInterfaceName}_PointAttributeOffsets), HAIR_POINT_ATTRIBUTE_STRIDE_AO, {DataInterfaceName}_PointAttributeBuffer, PackHairAO(Ao), {DataInterfaceName}_PointAttributeIndexToChunkDivAsShift, {DataInterfaceName}_PointAttributeChunkElementCount), {DataInterfaceName}_PointAttributeChunkStrideInBytes);

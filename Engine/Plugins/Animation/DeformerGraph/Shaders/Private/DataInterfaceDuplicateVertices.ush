@@ -2,7 +2,7 @@
 
 uint {DataInterfaceName}_NumVertices;
 uint {DataInterfaceName}_NumDuplicateVertices;
-uint {DataInterfaceName}_InputStreamStart;
+uint {DataInterfaceName}_BaseVertexIndex;
 Buffer<uint> {DataInterfaceName}_DuplicateVertexStartAndLength;
 Buffer<uint> {DataInterfaceName}_DuplicateVertices;
 
@@ -19,8 +19,7 @@ uint ReadNumDuplicateVertices_{DataInterfaceName}()
 int2 ReadDuplicateVerticesStartAndLength_{DataInterfaceName}(uint VertexIndex)
 {
 #if ENABLE_DUPLICATED_VERTICES
-	// DuplicateVertex buffer is provided per section and thus we don't need to offset index with InputStreamStart
-	uint BufferIndex = VertexIndex * 2;
+	uint BufferIndex = (VertexIndex - {DataInterfaceName}_BaseVertexIndex) * 2;
 	return int2({DataInterfaceName}_DuplicateVertexStartAndLength[BufferIndex  + 1], {DataInterfaceName}_DuplicateVertexStartAndLength[BufferIndex]);
 #else	
 	return 0;
@@ -30,7 +29,7 @@ int2 ReadDuplicateVerticesStartAndLength_{DataInterfaceName}(uint VertexIndex)
 uint ReadDuplicateVertex_{DataInterfaceName}(uint Index)
 {
 #if ENABLE_DUPLICATED_VERTICES
-	return {DataInterfaceName}_DuplicateVertices[Index];
+	return {DataInterfaceName}_DuplicateVertices[Index] + {DataInterfaceName}_BaseVertexIndex;
 #else	
 	return 0;
 #endif

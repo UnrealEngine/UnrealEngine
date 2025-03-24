@@ -4,8 +4,9 @@
 #include "/Engine/Private/HairStrands/HairStrandsVertexFactoryCommon.ush"
 
 uint {DataInterfaceName}_RegisteredIndex; 
-uint {DataInterfaceName}_PointCount; 
-uint {DataInterfaceName}_OutputStreamStart;
+uint {DataInterfaceName}_PointCount;
+uint {DataInterfaceName}_TotalPointCount;
+uint {DataInterfaceName}_BasePointIndex; 
 
 StructuredBuffer<float4> {DataInterfaceName}_DeformedPositionOffset;
 ByteAddressBuffer {DataInterfaceName}_PointRestPositions;
@@ -22,12 +23,13 @@ float3 {DataInterfaceName}_GetDeformedPositionOffset()
 
 uint ReadNumPoints_{DataInterfaceName}()
 {
-	return {DataInterfaceName}_PointCount;
+	return {DataInterfaceName}_TotalPointCount;
 }
 
 void WritePointDeformedPosition_{DataInterfaceName}(uint PointIndex, float3 PointPosition)
 {
-	const uint WriteIndex = {DataInterfaceName}_OutputStreamStart + PointIndex;
+	PointIndex -= {DataInterfaceName}_BasePointIndex;
+	const uint WriteIndex = PointIndex;
 	if (WriteIndex < {DataInterfaceName}_PointCount)
 	{
 		const FPackedHairPosition PackedCP = ReadPackedHairPosition({DataInterfaceName}_PointRestPositions, WriteIndex);

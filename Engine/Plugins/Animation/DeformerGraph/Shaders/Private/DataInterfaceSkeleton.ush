@@ -3,9 +3,7 @@
 #include "/Plugin/Optimus/Private/DataInterfaceSkeletonCommon.ush"
 
 uint {DataInterfaceName}_NumVertices;
-uint {DataInterfaceName}_InputStreamStart;
 uint {DataInterfaceName}_NumBoneInfluences;
-uint {DataInterfaceName}_InputWeightStart;
 uint {DataInterfaceName}_InputWeightStride;
 uint {DataInterfaceName}_InputWeightIndexSize;
 Buffer<float4> {DataInterfaceName}_BoneMatrices;
@@ -20,7 +18,6 @@ uint ReadNumVertices_{DataInterfaceName}()
 uint ReadNumBones_{DataInterfaceName}(uint VertexIndex)
 {
 	return ReadNumBones(
-		{DataInterfaceName}_InputStreamStart,
 		{DataInterfaceName}_InputWeightLookupStream,
 		{DataInterfaceName}_NumBoneInfluences,
 		VertexIndex
@@ -30,11 +27,9 @@ uint ReadNumBones_{DataInterfaceName}(uint VertexIndex)
 float3x4 ReadBoneMatrix_{DataInterfaceName}(uint VertexIndex, uint BoneIndex)
 {
 	return ReadBoneMatrix(
-		{DataInterfaceName}_InputStreamStart,
 		{DataInterfaceName}_InputWeightLookupStream,
 		{DataInterfaceName}_InputWeightIndexSize,
 		{DataInterfaceName}_InputWeightStream,
-		{DataInterfaceName}_InputWeightStart,
 		{DataInterfaceName}_InputWeightStride,
 		{DataInterfaceName}_BoneMatrices,
 		VertexIndex,
@@ -45,11 +40,9 @@ float3x4 ReadBoneMatrix_{DataInterfaceName}(uint VertexIndex, uint BoneIndex)
 float ReadBoneWeight_{DataInterfaceName}(uint VertexIndex, uint BoneIndex)
 {
 	return ReadBoneWeight(
-		{DataInterfaceName}_InputStreamStart,
 		{DataInterfaceName}_InputWeightLookupStream,
 		{DataInterfaceName}_InputWeightIndexSize,
 		{DataInterfaceName}_InputWeightStream,
-		{DataInterfaceName}_InputWeightStart,
 		{DataInterfaceName}_InputWeightStride,
 		{DataInterfaceName}_NumBoneInfluences,	
 		VertexIndex,
@@ -60,11 +53,9 @@ float ReadBoneWeight_{DataInterfaceName}(uint VertexIndex, uint BoneIndex)
 float3x4 ReadWeightedBoneMatrix_{DataInterfaceName}(uint VertexIndex)
 {
 	return ReadWeightedBoneMatrix(
-		{DataInterfaceName}_InputStreamStart,
 		{DataInterfaceName}_InputWeightLookupStream,
 		{DataInterfaceName}_InputWeightIndexSize,
 		{DataInterfaceName}_InputWeightStream,
-		{DataInterfaceName}_InputWeightStart,
 		{DataInterfaceName}_InputWeightStride,
 		{DataInterfaceName}_NumBoneInfluences,
 		{DataInterfaceName}_BoneMatrices,

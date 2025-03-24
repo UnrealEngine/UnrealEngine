@@ -72,6 +72,7 @@ void UOptimusClothDataInterface::GetSupportedInputs(TArray<FShaderFunctionDefini
 
 BEGIN_SHADER_PARAMETER_STRUCT(FClothDataInterfaceParameters, )
 	SHADER_PARAMETER(uint32, NumVertices)
+	SHADER_PARAMETER(uint32, BaseVertexIndex)
 	SHADER_PARAMETER(uint32, InputStreamStart)
 	SHADER_PARAMETER(uint32, NumInfluencesPerVertex)
 	SHADER_PARAMETER(float, ClothBlendWeight)
@@ -215,7 +216,8 @@ void FOptimusClothDataProviderProxy::GatherDispatchData(FDispatchData const& InD
 		const bool bValidCloth = (ClothBuffers.ClothInfluenceBuffer != nullptr) && (ClothBuffers.ClothSimulatedPositionAndNormalBuffer != nullptr);
 
 		FParameters& Parameters = ParameterArray[InvocationIndex];
-		Parameters.NumVertices = RenderSection.NumVertices;
+		Parameters.NumVertices = LodRenderData->GetNumVertices();
+		Parameters.BaseVertexIndex = RenderSection.BaseVertexIndex;
 		Parameters.InputStreamStart = ClothBuffers.ClothInfluenceBufferOffset;
 		Parameters.ClothBlendWeight = bValidCloth ? ClothBlendWeight : 0.f;
 		Parameters.MeshScale = bValidCloth ? MeshScale : FVector3f::OneVector;

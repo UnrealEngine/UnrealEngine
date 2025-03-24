@@ -2847,8 +2847,6 @@ FOptimusNodeGraphCompilationResult UOptimusDeformer::CompileNodeGraphToComputeGr
 
 				UOptimusKernelSource* KernelSource = NewObject<UOptimusKernelSource>(BoundCopyKernel.Kernel);
 				FString SourceText;
-				SourceText = TEXT("if (Index >= ReadNumThreads().x) return;\n");
-
 				{
 					UComputeDataInterface* CopyKernelDataInterface = CopyKernelDataInterfaceMap[SourceInstancedPin];
 					TArray<FShaderFunctionDefinition> Functions;
@@ -2867,7 +2865,7 @@ FOptimusNodeGraphCompilationResult UOptimusDeformer::CompileNodeGraphToComputeGr
 						InterfaceBinding.DataInterface = CopyKernelDataInterface;
 						InterfaceBinding.DataInterfaceBindingIndex = FuncIndex;
 						InterfaceBinding.BindingFunctionName = FuncDef.Name;
-						InterfaceBinding.BindingFunctionNamespace = FString();
+						InterfaceBinding.BindingFunctionNamespace = Optimus::GetKernelInternalNamespaceName();
 				
 						InputDataBindings.Add(KernelSource->ExternalInputs.Num(), InterfaceBinding);  
 				
@@ -2935,7 +2933,15 @@ FOptimusNodeGraphCompilationResult UOptimusDeformer::CompileNodeGraphToComputeGr
 
 				static const FString CopyKernelName = TEXT("CopyKernel");
 				static const FIntVector GroupSize = FIntVector(64, 1, 1);
-				FString CookedSource = Optimus::GetCookedKernelSource(BoundCopyKernel.Kernel->GetPathName(), SourceText, CopyKernelName, GroupSize);
+				using UKernelDI = UOptimusCopyKernelDataInterface;
+				FString CookedSource = Optimus::GetCookedKernelSource(
+					BoundCopyKernel.Kernel->GetPathName(),
+					SourceText,
+					CopyKernelName,
+					GroupSize,
+					UKernelDI::StaticClass()->GetDefaultObject<UKernelDI>()->GetReadNumThreadsPerInvocationFunctionName(),
+					UKernelDI::StaticClass()->GetDefaultObject<UKernelDI>()->GetReadThreadIndexOffsetFunctionName()	
+					);
 				KernelSource->SetSource(CookedSource);
 				KernelSource->EntryPoint = CopyKernelName;
 				KernelSource->GroupSize = GroupSize;
@@ -3340,8 +3346,9 @@ void UOptimusDeformer::PostLoad()
 			Optimus::RenameObject(ClassObject, nullptr, GetPackage());
 		}
 	}
-	
-	if (GetLinkerCustomVersion(FOptimusObjectVersion::GUID) < FOptimusObjectVersion::ReparentResourcesAndVariables)
+
+	FOptimusObjectVersion::Type ObjectVersion = static_cast<FOptimusObjectVersion::Type>(GetLinkerCustomVersion(FOptimusObjectVersion::GUID));
+	if (ObjectVersion < FOptimusObjectVersion::ReparentResourcesAndVariables)
 	{
 		// Move any resource or variable descriptor owned by this deformer to their own container.
 		// This is to fix a bug where variables/resources were put in their respective container
@@ -3362,7 +3369,7 @@ void UOptimusDeformer::PostLoad()
 			}
 		}
 	}
-	if (GetLinkerCustomVersion(FOptimusObjectVersion::GUID) < FOptimusObjectVersion::ComponentProviderSupport)
+	if (ObjectVersion < FOptimusObjectVersion::ComponentProviderSupport)
 	{
 		if (ensure(Bindings->Bindings.IsEmpty()))
 		{
@@ -3378,7 +3385,7 @@ void UOptimusDeformer::PostLoad()
 		// Fix up any data providers to ensure they have a binding.
 		PostLoadFixupMissingComponentBindingsCompat();
 	}
-	if (GetLinkerCustomVersion(FOptimusObjectVersion::GUID) < FOptimusObjectVersion::SetPrimaryBindingName)
+	if (ObjectVersion < FOptimusObjectVersion::SetPrimaryBindingName)
 	{
 		FName PrimaryBindingName = UOptimusComponentSourceBinding::GetPrimaryBindingName();
 		for (UOptimusComponentSourceBinding* Binding : Bindings->Bindings)
@@ -3403,31 +3410,31 @@ void UOptimusDeformer::PostLoad()
 	}
 	// Fix any resource data domains if the component binding is valid but the domain is not. This will mostly cut links
 	// to kernels with mismatched domain info.
-	if (GetLinkerCustomVersion(FOptimusObjectVersion::GUID) < FOptimusObjectVersion::DataDomainExpansion)
+	if (ObjectVersion < FOptimusObjectVersion::DataDomainExpansion)
 	{
 		PostLoadFixupMismatchedResourceDataDomains();
 	}
 
-	if (GetLinkerCustomVersion(FOptimusObjectVersion::GUID) < FOptimusObjectVersion::KernelDataInterface)
+	if (ObjectVersion < FOptimusObjectVersion::KernelDataInterface)
 	{
 		PostLoadRemoveDeprecatedExecutionNodes();
 	}
 
-	if (GetLinkerCustomVersion(FOptimusObjectVersion::GUID) < FOptimusObjectVersion::PropertyBagValueContainer)
+	if (ObjectVersion < FOptimusObjectVersion::PropertyBagValueContainer)
 	{
 		PostLoadRemoveDeprecatedValueContainerGeneratorClass();
 	}
 
-	if (GetLinkerCustomVersion(FOptimusObjectVersion::GUID) < FOptimusObjectVersion::PropertyPinSupport)
+	if (ObjectVersion < FOptimusObjectVersion::PropertyPinSupport)
 	{
 		PostLoadMoveValueFromGraphDataInterfaceToDeformerValueMap();
 	}
 	
-	// If the graph was saved at any previous version, and was clean, mark the status now as modified.
-	if (Status == EOptimusDeformerStatus::Compiled &&
-		GetLinkerCustomVersion(FOptimusObjectVersion::GUID) < FOptimusObjectVersion::LatestVersion)
+	// If the graph was saved at any previous version, and was clean, recompile it to the latest version.
+	if (Status != EOptimusDeformerStatus::HasErrors &&
+		ObjectVersion < FOptimusObjectVersion::LatestVersion)
 	{
-		Status = EOptimusDeformerStatus::Modified;
+		Compile();
 	}
 }
 

@@ -93,7 +93,6 @@ UDIFleshDeformer::GetSupportedInputs(TArray<FShaderFunctionDefinition>& OutFunct
 
 BEGIN_SHADER_PARAMETER_STRUCT(FFleshDeformerDataInterfaceParameters, )
 	SHADER_PARAMETER(uint32, NumVertices)
-	SHADER_PARAMETER(uint32, BaseVertexIndex)
 	SHADER_PARAMETER(uint32, NumTetRestVertexBuffer)
 	SHADER_PARAMETER(uint32, NumTetVertexBuffer)
 
@@ -368,12 +367,9 @@ FDIFleshDeformerProviderProxy::GatherDispatchData(FDispatchData const& InDispatc
 
 	for (int32 InvocationIndex = 0; InvocationIndex < ParameterArray.Num(); ++InvocationIndex)
 	{
-		FSkelMeshRenderSection const& RenderSection = LodRenderData->RenderSections[InvocationIndex];
-		
 		FParameters& Parameters = ParameterArray[InvocationIndex];
 
-		Parameters.NumVertices = RenderSection.GetNumVertices();
-		Parameters.BaseVertexIndex = RenderSection.BaseVertexIndex;
+		Parameters.NumVertices = LodRenderData->GetNumVertices();
 
 		//
 		// Time varying

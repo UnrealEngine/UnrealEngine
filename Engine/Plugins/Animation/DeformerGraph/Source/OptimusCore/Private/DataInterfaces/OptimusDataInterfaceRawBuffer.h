@@ -9,6 +9,7 @@
 #include "OptimusConstant.h"
 #include "OptimusDataDomain.h"
 #include "OptimusDeformerInstance.h"
+#include "OptimusHelpers.h"
 #include "RenderGraphFwd.h"
 
 #include "OptimusDataInterfaceRawBuffer.generated.h"
@@ -90,9 +91,9 @@ protected:
 		{
 			Provider->Component = Component;
 			Provider->ComponentSource = GetComponentSource();
-			Provider->DataDomain = DataDomain;
 			Provider->ElementStride = ValueType->GetResourceElementSize();
 			Provider->RawStride = GetRawStride();
+			Provider->DataDomainExpressionParseResult = Optimus::ParseExecutionDomainExpression(DataDomain.AsExpression().Get({}), Provider->ComponentSource);
 		}
 		return Provider;
 	}
@@ -202,12 +203,11 @@ public:
 
 	TWeakObjectPtr<const UOptimusComponentSource> ComponentSource = nullptr;
 
-	/** The data domain this buffer covers */
-	FOptimusDataDomain DataDomain;
-
 	int32 ElementStride = 4;
 
 	int32 RawStride = 0;
+
+	TVariant<Optimus::Expression::FExpressionObject, Optimus::Expression::FParseError> DataDomainExpressionParseResult;
 };
 
 

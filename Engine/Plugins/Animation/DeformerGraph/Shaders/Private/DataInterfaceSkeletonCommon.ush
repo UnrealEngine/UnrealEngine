@@ -3,7 +3,6 @@
 #include "/Engine/Private/GpuSkinCommon.ush"
 
 uint ReadNumBones(
-	uint InputStreamStart,
 	Buffer<uint> InputWeightLookupStream,
 	uint NumBoneInfluences,
 	uint VertexIndex
@@ -12,7 +11,7 @@ uint ReadNumBones(
 #if !ENABLE_DEFORMER_BONES
 	return 1;
 #elif GPUSKIN_UNLIMITED_BONE_INFLUENCE
-	const uint BufferIndex 		= InputStreamStart + VertexIndex;
+	const uint BufferIndex = VertexIndex;
 	uint BlendOffsetCount = InputWeightLookupStream[BufferIndex];
 	return BlendOffsetCount & 0xff;
 #else // !GPUSKIN_UNLIMITED_BONE_INFLUENCE
@@ -21,11 +20,9 @@ uint ReadNumBones(
 }
 
 float ReadBoneWeight(
-	uint InputStreamStart,
 	Buffer<uint> InputWeightLookupStream,
 	uint InputWeightIndexSize,
 	Buffer<uint> InputWeightStream,
-	uint InputWeightStart,
 	uint InputWeightStride,
 	uint NumBoneInfluences,
 	uint VertexIndex,
@@ -37,7 +34,7 @@ float ReadBoneWeight(
 	return 1;
 
 #elif GPUSKIN_UNLIMITED_BONE_INFLUENCE
-	const uint BufferIndex 		= InputStreamStart + VertexIndex;	
+	const uint BufferIndex 		= VertexIndex;	
 	uint BlendOffsetCount = InputWeightLookupStream[BufferIndex];
 	int NumBoneInfluencesLocal = BlendOffsetCount & 0xff;
 	int StreamOffset = BlendOffsetCount >> 8;
@@ -57,7 +54,7 @@ float ReadBoneWeight(
 
 #else // !GPUSKIN_UNLIMITED_BONE_INFLUENCE
 	
-	uint StreamOffset = InputWeightStart + (VertexIndex * (InputWeightStride / 4));
+	uint StreamOffset = (VertexIndex * (InputWeightStride / 4));
 	float BlendWeight = GetBlendWeights(InputWeightStream, StreamOffset, BoneIndex / 4, NumBoneInfluences)[BoneIndex & 0x3];
 	return BlendWeight;
 
@@ -71,11 +68,9 @@ float3x4 GetBoneMatrix(Buffer<float4> BoneMatrices, uint BoneIndex)
 }
 
 float3x4 ReadBoneMatrix(
-	uint InputStreamStart,
 	Buffer<uint> InputWeightLookupStream,
 	uint InputWeightIndexSize,
 	Buffer<uint> InputWeightStream,
-	uint InputWeightStart,
 	uint InputWeightStride,
 	Buffer<float4> BoneMatrices,	
 	uint VertexIndex,
@@ -87,7 +82,7 @@ float3x4 ReadBoneMatrix(
 	return float3x4(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0);
 
 #elif GPUSKIN_UNLIMITED_BONE_INFLUENCE
-	const uint BufferIndex 		= InputStreamStart + VertexIndex;
+	const uint BufferIndex 		= VertexIndex;
 	uint BlendOffsetCount = InputWeightLookupStream[BufferIndex];
 	int StreamOffset = BlendOffsetCount >> 8;
 	int BoneIndexSize = InputWeightIndexSize & 0xff;
@@ -102,7 +97,7 @@ float3x4 ReadBoneMatrix(
 
 #else // !GPUSKIN_UNLIMITED_BONE_INFLUENCE
 	
-	uint StreamOffset = InputWeightStart + (VertexIndex * (InputWeightStride / 4));
+	uint StreamOffset = (VertexIndex * (InputWeightStride / 4));
 	int BlendIndex = GetBlendIndices(InputWeightStream ,StreamOffset, BoneIndex / 4)[BoneIndex & 0x3];
 	return GetBoneMatrix(BoneMatrices,BlendIndex);
 
@@ -110,11 +105,9 @@ float3x4 ReadBoneMatrix(
 }
 
 float3x4 ReadWeightedBoneMatrix(
-	uint InputStreamStart,
 	Buffer<uint> InputWeightLookupStream,
 	uint InputWeightIndexSize,
 	Buffer<uint> InputWeightStream,
-	uint InputWeightStart,
 	uint InputWeightStride,
 	uint NumBoneInfluences,
 	Buffer<float4> BoneMatrices,		
@@ -127,13 +120,13 @@ float3x4 ReadWeightedBoneMatrix(
 
 #elif GPUSKIN_UNLIMITED_BONE_INFLUENCE
 
-	const uint BufferIndex 		= InputStreamStart + VertexIndex;
+	const uint BufferIndex 		= VertexIndex;
 	const uint BlendOffsetCount = InputWeightLookupStream[BufferIndex];
 	return ComputeBoneMatrixWithUnlimitedInfluences(BoneMatrices, InputWeightStream, InputWeightIndexSize, BlendOffsetCount);
 
 #else
 
-	const uint StreamOffset = InputWeightStart + (VertexIndex * (InputWeightStride / 4));
+	const uint StreamOffset = (VertexIndex * (InputWeightStride / 4));
 	const uint NumInfluences = NumBoneInfluences;
 
 	FGPUSkinIndexAndWeight IndicesAndWeights = (FGPUSkinIndexAndWeight)0;

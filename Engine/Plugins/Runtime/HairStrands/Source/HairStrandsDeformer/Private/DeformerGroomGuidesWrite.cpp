@@ -58,7 +58,8 @@ void UOptimusGroomGuidesWriteDataInterface::GetSupportedOutputs(TArray<FShaderFu
 BEGIN_SHADER_PARAMETER_STRUCT(FOptimusGroomGuidesWriteParameters, )
 	SHADER_PARAMETER(uint32, RegisteredIndex)
 	SHADER_PARAMETER(uint32, PointCount)
-	SHADER_PARAMETER(uint32, OutputStreamStart)
+	SHADER_PARAMETER(uint32, TotalPointCount)
+	SHADER_PARAMETER(uint32, BasePointIndex)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer, DeformedPositionOffset)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, PointRestPositions)
 	SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, PointDeformedPositions)
@@ -150,6 +151,8 @@ void FOptimusGroomGuidesWriteProviderProxy::AllocateResources(FRDGBuilder& Graph
 void FOptimusGroomGuidesWriteProviderProxy::GatherDispatchData(FDispatchData const& InDispatchData)
 {
 	const TStridedView<FParameters> ParameterArray = MakeStridedParameterView<FParameters>(InDispatchData);
+
+	uint32 BasePointIndex = 0;
 	for (int32 InvocationIndex = 0; InvocationIndex < ParameterArray.Num(); ++InvocationIndex)
 	{
 		if (const FHairGroupInstance* GroupInstance = GroupInstances[InvocationIndex])
@@ -158,12 +161,22 @@ void FOptimusGroomGuidesWriteProviderProxy::GatherDispatchData(FDispatchData con
 			FInstanceResources& Resource = InstanceResources[InvocationIndex];
 			
 			Parameters.PointCount = GroupInstance->Guides.RestResource->GetPointCount();
-			Parameters.OutputStreamStart = 0;
+			Parameters.BasePointIndex = BasePointIndex;
+			BasePointIndex += Parameters.PointCount;
 			Parameters.RegisteredIndex = GroupInstance->RegisteredIndex;
 			
 			Parameters.DeformedPositionOffset 	=  Resource.DeformedPositionOffset;
 			Parameters.PointRestPositions = Resource.PointRestPositions;
 			Parameters.PointDeformedPositions = Resource.PointDeformedPositions;
+		}
+	}
+	
+	for (int32 InvocationIndex = 0; InvocationIndex < ParameterArray.Num(); ++InvocationIndex)
+	{
+		if (const FHairGroupInstance* GroupInstance = GroupInstances[InvocationIndex])
+		{
+			FParameters& Parameters = ParameterArray[InvocationIndex];
+			Parameters.TotalPointCount = BasePointIndex;
 		}
 	}
 }
