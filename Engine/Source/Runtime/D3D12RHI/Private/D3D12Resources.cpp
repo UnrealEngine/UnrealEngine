@@ -197,6 +197,7 @@ void FD3D12Resource::CommitReservedResource(ID3D12CommandQueue* D3DCommandQueue,
 	check(Desc.bReservedResource);
 	check(ReservedResourceData.IsValid());
 	LLM_REALLOC_SCOPE(ReservedResourceData.Get());
+	UE_MEMSCOPE_PTR(ReservedResourceData.Get());
 
 	checkf(GRHIGlobals.ReservedResources.Supported,
 		TEXT("Current RHI does not support reserved resources"));
@@ -419,6 +420,9 @@ void FD3D12Resource::CommitReservedResource(ID3D12CommandQueue* D3DCommandQueue,
 	}
 	else // Commit / grow case
 	{
+		bool bForceGetGPUAddress = false;
+		// See FD3D12Buffer::UpdateAllocationTags: we might need to rebase the allocation tag and we need the gpu address for that
+		LLM_IF_ENABLED(bForceGetGPUAddress=true);
 		while (ReservedResourceData->NumCommittedTiles < NumRequiredCommitTiles)
 		{
 			const uint32 NumRemainingTiles = NumRequiredCommitTiles - ReservedResourceData->NumCommittedTiles;
@@ -487,7 +491,7 @@ void FD3D12Resource::CommitReservedResource(ID3D12CommandQueue* D3DCommandQueue,
 				}
 
 				TRefCountPtr<FD3D12Heap> NewHeap = new FD3D12Heap(GetParentDevice(), GetVisibilityMask());
-				NewHeap->SetHeap(D3DHeap, HeapNameChars, true /*bTrack*/, false /*bForceGetGPUAddress*/);
+				NewHeap->SetHeap(D3DHeap, HeapNameChars, true /*bTrack*/, bForceGetGPUAddress);
 				NewHeap->BeginTrackingResidency(ThisHeapSize);
 
 				TConstArrayView<FD3D12ResidencyHandle*> HeapResidencyHandles = NewHeap->GetResidencyHandles();

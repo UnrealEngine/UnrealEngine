@@ -399,3 +399,11 @@ void FOpenGLDynamicRHI::UnlockStagingBuffer_RenderThread(class FRHICommandListIm
 	check(IsInRenderingThread());
 	GDynamicRHI->RHIUnlockStagingBuffer(StagingBuffer);
 }
+
+
+#if ENABLE_LOW_LEVEL_MEM_TRACKER || UE_MEMORY_TRACE_ENABLED
+void FOpenGLDynamicRHI::RHIUpdateAllocationTags(FRHICommandListBase& RHICmdList, FRHIBuffer* Buffer)
+{
+}
+#endif
+

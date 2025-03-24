@@ -1233,7 +1233,7 @@ FStreamingManager::FStreamingManager()
 {
 }
 
-void FStreamingManager::InitRHI(FRHICommandListBase&)
+void FStreamingManager::InitRHI(FRHICommandListBase& RHICmdList)
 {
 	if (!DoesPlatformSupportNanite(GMaxRHIShaderPlatform))
 	{
@@ -1281,9 +1281,9 @@ void FStreamingManager::InitRHI(FRHICommandListBase&)
 		ClusterPageData.Allocator = FSpanAllocator(true);
 	}
 		
-	ImposterData.DataBuffer = AllocatePooledBuffer(FRDGBufferDesc::CreateByteAddressDesc(4), TEXT("Nanite.StreamingManager.ImposterData"));
-	ClusterPageData.DataBuffer = AllocatePooledBuffer(ClusterDataBufferDesc, TEXT("Nanite.StreamingManager.ClusterPageData"));
-	Hierarchy.DataBuffer = AllocatePooledBuffer(FRDGBufferDesc::CreateByteAddressDesc(4), TEXT("Nanite.StreamingManager.HierarchyData"));
+	ImposterData.DataBuffer = AllocatePooledBufferCurrentLLMTag(RHICmdList, FRDGBufferDesc::CreateByteAddressDesc(4), TEXT("Nanite.StreamingManager.ImposterData"));
+	ClusterPageData.DataBuffer = AllocatePooledBufferCurrentLLMTag(RHICmdList, ClusterDataBufferDesc, TEXT("Nanite.StreamingManager.ClusterPageData"));
+	Hierarchy.DataBuffer = AllocatePooledBufferCurrentLLMTag(RHICmdList, FRDGBufferDesc::CreateByteAddressDesc(4), TEXT("Nanite.StreamingManager.HierarchyData"));
 
 #if WITH_EDITOR
 	RequestOwner = new FRequestOwner(EPriority::Normal);
@@ -2328,12 +2328,12 @@ FRDGBuffer* FStreamingManager::ResizePoolAllocationIfNeeded(FRDGBuilder& GraphBu
 				// Smaller allocation: Move root pages down then resize
 				ClusterPageDataBuffer = GraphBuilder.RegisterExternalBuffer(ClusterPageData.DataBuffer);
 				AddPass_Memmove(GraphBuilder, GraphBuilder.CreateUAV(ClusterPageDataBuffer), MaxStreamingPages * NANITE_STREAMING_PAGE_GPU_SIZE, OldMaxStreamingPages * NANITE_STREAMING_PAGE_GPU_SIZE, RootPagesDataSize);				
-				ClusterPageDataBuffer = ResizeByteAddressBufferIfNeeded(GraphBuilder, ClusterPageData.DataBuffer, AllocatedPagesSize, TEXT("Nanite.StreamingManager.ClusterPageData"));
+				ClusterPageDataBuffer = ResizeByteAddressBufferIfNeededWithCurrentLLMTag(GraphBuilder, ClusterPageData.DataBuffer, AllocatedPagesSize, TEXT("Nanite.StreamingManager.ClusterPageData"));
 			}
 			else if (MaxStreamingPages > OldMaxStreamingPages)
 			{
 				// Larger allocation: Resize then move allocation
-				ClusterPageDataBuffer = ResizeByteAddressBufferIfNeeded(GraphBuilder, ClusterPageData.DataBuffer, AllocatedPagesSize, TEXT("Nanite.StreamingManager.ClusterPageData"));
+				ClusterPageDataBuffer = ResizeByteAddressBufferIfNeededWithCurrentLLMTag(GraphBuilder, ClusterPageData.DataBuffer, AllocatedPagesSize, TEXT("Nanite.StreamingManager.ClusterPageData"));
 				AddPass_Memmove(GraphBuilder, GraphBuilder.CreateUAV(ClusterPageDataBuffer), MaxStreamingPages * NANITE_STREAMING_PAGE_GPU_SIZE, OldMaxStreamingPages * NANITE_STREAMING_PAGE_GPU_SIZE, RootPagesDataSize);
 			}
 		}
@@ -2364,7 +2364,7 @@ FRDGBuffer* FStreamingManager::ResizePoolAllocationIfNeeded(FRDGBuilder& GraphBu
 	}
 	else
 	{
-		ClusterPageDataBuffer = ResizeByteAddressBufferIfNeeded(GraphBuilder, ClusterPageData.DataBuffer, AllocatedPagesSize, TEXT("Nanite.StreamingManager.ClusterPageData"));		
+		ClusterPageDataBuffer = ResizeByteAddressBufferIfNeededWithCurrentLLMTag(GraphBuilder, ClusterPageData.DataBuffer, AllocatedPagesSize, TEXT("Nanite.StreamingManager.ClusterPageData"));		
 		bClusterPageDataAllocated = true;
 	}
 
@@ -2389,7 +2389,7 @@ void FStreamingManager::ProcessNewResources(FRDGBuilder& GraphBuilder, FRDGBuffe
 	Hierarchy.Allocator.Consolidate();
 	const uint32 NumAllocatedHierarchyDwords = FMath::RoundUpToPowerOfTwo(Hierarchy.Allocator.GetMaxSize());
 	SET_FLOAT_STAT(STAT_NaniteStreaming11_HiearchySizeMB, NumAllocatedHierarchyDwords * sizeof(uint32) / 1048576.0f);
-	FRDGBuffer* HierarchyDataBuffer = ResizeByteAddressBufferIfNeeded(GraphBuilder, Hierarchy.DataBuffer, NumAllocatedHierarchyDwords * sizeof(uint32), TEXT("Nanite.StreamingManager.Hierarchy"));
+	FRDGBuffer* HierarchyDataBuffer = ResizeByteAddressBufferIfNeededWithCurrentLLMTag(GraphBuilder, Hierarchy.DataBuffer, NumAllocatedHierarchyDwords * sizeof(uint32), TEXT("Nanite.StreamingManager.Hierarchy"));
 	Hierarchy.UploadBuffer.Init(GraphBuilder, Hierarchy.TotalUpload, sizeof(uint32), false, TEXT("Nanite.StreamingManager.HierarchyUpload"));
 
 	FRDGBuffer* ImposterDataBuffer = nullptr;
@@ -2402,7 +2402,7 @@ void FStreamingManager::ProcessNewResources(FRDGBuilder& GraphBuilder, FRDGBuffe
 		uint32 AtlasBytes = FMath::Square( WidthInTiles * TileSize ) * sizeof( uint16 );
 		ImposterData.Allocator.Consolidate();
 		const uint32 NumAllocatedImposters = FMath::Max( RoundUpToSignificantBits(ImposterData.Allocator.GetMaxSize(), 2), (uint32)GNaniteStreamingNumInitialImposters );
-		ImposterDataBuffer = ResizeByteAddressBufferIfNeeded(GraphBuilder, ImposterData.DataBuffer, NumAllocatedImposters * AtlasBytes, TEXT("Nanite.StreamingManager.ImposterData"));
+		ImposterDataBuffer = ResizeByteAddressBufferIfNeededWithCurrentLLMTag(GraphBuilder, ImposterData.DataBuffer, NumAllocatedImposters * AtlasBytes, TEXT("Nanite.StreamingManager.ImposterData"));
 		ImposterData.UploadBuffer.Init(GraphBuilder, ImposterData.TotalUpload, AtlasBytes, false, TEXT("Nanite.StreamingManager.ImposterDataUpload"));
 
 		SET_FLOAT_STAT(STAT_NaniteStreaming10_ImpostersSizeMB, NumAllocatedImposters * AtlasBytes / 1048576.0f);

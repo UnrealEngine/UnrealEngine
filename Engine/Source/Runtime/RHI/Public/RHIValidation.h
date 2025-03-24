@@ -470,6 +470,13 @@ public:
 		RHI->RHIUnlockBufferMGPU(RHICmdList, Buffer, GPUIndex);
 	}
 
+#if ENABLE_LOW_LEVEL_MEM_TRACKER || UE_MEMORY_TRACE_ENABLED
+	virtual void RHIUpdateAllocationTags(class FRHICommandListBase& RHICmdList, FRHIBuffer* Buffer) override final
+	{
+		RHI->RHIUpdateAllocationTags(RHICmdList, Buffer);
+	}
+#endif
+
 	virtual FTextureReferenceRHIRef RHICreateTextureReference(FRHICommandListBase& RHICmdList, FRHITexture* InReferencedTexture)
 	{
 		return RHI->RHICreateTextureReference(RHICmdList, InReferencedTexture);

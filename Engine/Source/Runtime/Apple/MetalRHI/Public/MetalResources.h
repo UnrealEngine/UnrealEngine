@@ -378,6 +378,10 @@ public:
 
 	static_assert((1 << 16) > RLM_Num, "Lock mode does not fit in bitfield");
 	
+#if ENABLE_LOW_LEVEL_MEM_TRACKER || UE_MEMORY_TRACE_ENABLED
+	void UpdateAllocationTags(); 
+#endif
+
 private:
 	// Allocate the CPU accessible buffer for data transfer.
 	void AllocTransferBuffer(bool bOnRHIThread, uint32 InSize, EResourceLockMode LockMode);

@@ -753,3 +753,21 @@ void FMetalDynamicRHI::UnlockBuffer_BottomOfPipe(FRHICommandListBase& RHICmdList
     FMetalRHIBuffer* Buffer = ResourceCast(BufferRHI);
 	Buffer->Unlock(RHICmdList);
 }
+
+#if ENABLE_LOW_LEVEL_MEM_TRACKER || UE_MEMORY_TRACE_ENABLED
+void FMetalRHIBuffer::UpdateAllocationTags()
+{
+	if(CurrentBuffer)
+	{	
+		MetalLLM::LogFreeBufferNative(CurrentBuffer->GetMTLBuffer());
+		MetalLLM::LogAllocBufferNative(CurrentBuffer->GetMTLBuffer());
+	}
+} 
+
+void FMetalDynamicRHI::RHIUpdateAllocationTags(FRHICommandListBase& RHICmdList, FRHIBuffer* Buffer)
+{
+	check(RHICmdList.IsBottomOfPipe());
+	ResourceCast(Buffer)->UpdateAllocationTags();
+}
+#endif
+
