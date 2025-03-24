@@ -909,8 +909,8 @@ void FMetasoundAssetBase::RebuildReferencedAssetClasses()
 
 	IMetaSoundAssetManager& AssetManager = IMetaSoundAssetManager::GetChecked();
 	AssetManager.AddAssetReferences(*this);
-	TSet<IMetaSoundAssetManager::FAssetInfo> ReferencedAssetClasses = AssetManager.GetReferencedAssetClasses(*this);
-	SetReferencedAssetClasses(MoveTemp(ReferencedAssetClasses));
+	TSet<IMetaSoundAssetManager::FAssetRef> ReferencedAssetClasses = AssetManager.GetReferencedAssets(*this);
+	SetReferencedAssets(MoveTemp(ReferencedAssetClasses));
 }
 #endif // WITH_EDITOR
 

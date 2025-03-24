@@ -213,7 +213,12 @@ protected:
 	void OnNotifyBeginDestroy();
 
 #if WITH_EDITOR
-	virtual void SetReferencedAssetClasses(TSet<Metasound::Frontend::IMetaSoundAssetManager::FAssetInfo>&& InAssetClasses) = 0;
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_DEPRECATED(5.6, "Use SetReferencedAssets instead")
+	virtual void SetReferencedAssetClasses(TSet<Metasound::Frontend::IMetaSoundAssetManager::FAssetInfo>&& InAssetClasses) { }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	virtual void SetReferencedAssets(TSet<Metasound::Frontend::IMetaSoundAssetManager::FAssetRef>&& InAssetRefs) = 0;
 #endif
 
 	// Get information for communicating asynchronously with MetaSound running instance.

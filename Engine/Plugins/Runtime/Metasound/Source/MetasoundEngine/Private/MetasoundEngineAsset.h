@@ -90,23 +90,24 @@ namespace Metasound::Engine
 		}
 
 		template<typename TMetaSoundObject>
-		static void SetReferencedAssetClasses(TMetaSoundObject& InMetaSound, TSet<Frontend::IMetaSoundAssetManager::FAssetInfo>&& InAssetClasses)
+		static void SetReferencedAssets(TMetaSoundObject& InMetaSound, TSet<Frontend::IMetaSoundAssetManager::FAssetRef>&& InAssetRefs)
 		{
 			using namespace Frontend;
 			
 			InMetaSound.ReferencedAssetClassKeys.Reset();
 			InMetaSound.ReferencedAssetClassObjects.Reset();
 
-			for (const IMetaSoundAssetManager::FAssetInfo& AssetClass : InAssetClasses)
+			for (const IMetaSoundAssetManager::FAssetRef& AssetRef : InAssetRefs)
 			{
-				InMetaSound.ReferencedAssetClassKeys.Add(AssetClass.RegistryKey.ToString());
-				if (UObject* Object = AssetClass.AssetPath.TryLoad())
+				// Has to be serialized as node class registry key string for back compat
+				InMetaSound.ReferencedAssetClassKeys.Add(FNodeClassRegistryKey(AssetRef.Key).ToString());
+				if (UObject* Object = FSoftObjectPath(AssetRef.Path).TryLoad())
 				{
 					InMetaSound.ReferencedAssetClassObjects.Add(Object);
 				}
 				else
 				{
-					UE_LOG(LogMetaSound, Error, TEXT("Failed to load referenced asset %s from asset %s"), *AssetClass.AssetPath.ToString(), *InMetaSound.GetPathName());
+					UE_LOG(LogMetaSound, Error, TEXT("Failed to load referenced asset %s from asset %s"), *AssetRef.Path.ToString(), *InMetaSound.GetPathName());
 				}
 			}
 		}
@@ -124,7 +125,7 @@ namespace Metasound::Engine
 			AssetManager.SetLogActiveAssetsOnShutdown(false);
 
 			// Add error for multiple assets with the same class name
-			const FAssetKey Key(Document.RootGraph.Metadata);
+			const FMetaSoundAssetKey Key(Document.RootGraph.Metadata);
 			const TArray<FTopLevelAssetPath> AssetPaths = AssetManager.FindAssetPaths(Key);
 			if (AssetPaths.Num() > 1)
 			{

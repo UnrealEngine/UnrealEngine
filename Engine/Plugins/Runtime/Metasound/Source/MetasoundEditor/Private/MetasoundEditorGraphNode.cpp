@@ -12,6 +12,7 @@
 #include "HAL/IConsoleManager.h"
 #include "Logging/TokenizedMessage.h"
 #include "Metasound.h"
+#include "MetasoundAssetKey.h"
 #include "MetasoundAssetManager.h"
 #include "MetasoundDocumentBuilderRegistry.h"
 #include "MetasoundEditorCommands.h"
@@ -1208,7 +1209,7 @@ void UMetasoundEditorGraphExternalNode::Validate(Metasound::Editor::FGraphNodeVa
 		case EMetasoundFrontendClassType::External:
 		case EMetasoundFrontendClassType::Graph:
 		{
-			const FAssetKey AssetKey(Metadata);
+			const FMetaSoundAssetKey AssetKey(Metadata);
 			if (FMetasoundAssetBase* MetaSoundAsset = IMetaSoundAssetManager::GetChecked().TryLoadAssetFromKey(AssetKey))
 			{
 				if (const UMetasoundEditorGraph* NodeGraph = Cast<UMetasoundEditorGraph>(MetaSoundAsset->GetGraph()))

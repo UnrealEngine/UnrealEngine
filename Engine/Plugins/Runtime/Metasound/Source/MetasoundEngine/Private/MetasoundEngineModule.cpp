@@ -200,7 +200,7 @@ namespace Metasound::Engine
 		if (ModulePrivate::EnableMetaSoundEditorAssetAutoLoadAndRegister)
 		{
 			IMetaSoundAssetManager::GetChecked().AddOrLoadAndUpdateFromObjectAsync(InAssetData,
-			[](FAssetKey, UObject& AssetObject)
+			[](FMetaSoundAssetKey, UObject& AssetObject)
 			{
 				FModule& ThisModule = FModuleManager::GetModuleChecked<Metasound::Engine::FModule>("MetaSoundEngine");
 				ThisModule.GetOnGraphRegisteredDelegate().ExecuteIfBound(AssetObject, ERegistrationAssetContext::None);
@@ -227,7 +227,7 @@ namespace Metasound::Engine
 				if (ModulePrivate::EnableMetaSoundEditorAssetAutoLoadAndRegister)
 				{
 					IMetaSoundAssetManager::GetChecked().AddOrLoadAndUpdateFromObjectAsync(InAssetData,
-					[](FAssetKey AssetKey, UObject& AssetObject)
+					[](FMetaSoundAssetKey AssetKey, UObject& AssetObject)
 					{
 						// Have to re-register to avoid registry desync.
 						const bool bIsRegistered = FMetasoundFrontendRegistryContainer::Get()->IsNodeRegistered(FNodeRegistryKey(AssetKey));

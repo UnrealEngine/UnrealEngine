@@ -47,7 +47,7 @@ namespace Metasound::Editor
 		virtual bool CanConnectInputOfTypeAndAccess(FName TypeName, EMetasoundFrontendVertexAccessType AccessType) const = 0;
 		virtual bool CanConnectOutputOfTypeAndAccess(FName TypeName, EMetasoundFrontendVertexAccessType AccessType) const = 0;
 
-		virtual Frontend::FAssetKey GetAssetKey() const = 0;
+		virtual FMetaSoundAssetKey GetAssetKey() const = 0;
 		virtual const TArray<FText>& GetCategoryHierarchy() const = 0;
 		virtual FText GetDisplayName() const = 0;
 		virtual const TArray<FText>& GetKeywords() const = 0;

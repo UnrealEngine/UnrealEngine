@@ -64,6 +64,5 @@ struct METASOUNDFRONTEND_API FMetaSoundAssetKey
 
 namespace Metasound::Frontend
 {
-	// Struct moved to global namespace and made a USTRUCT. This alias is here for back compat.
-	using FAssetKey = FMetaSoundAssetKey;
+	using FAssetKey UE_DEPRECATED(5.6, "Moved to global namespace as 'FMetaSoundAssetKey' and made a USTRUCT") = FMetaSoundAssetKey;
 } // namespace Metasound::Frontend

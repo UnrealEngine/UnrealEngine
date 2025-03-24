@@ -184,7 +184,7 @@ namespace Metasound::Frontend
 		checkf(InClassInfo.Type != EMetasoundFrontendClassType::Graph, TEXT("Cannot create key from 'graph' type. Likely meant to use FNodeClassRegistryKey ctor that is provided FMetasoundFrontendGraphClass"));
 	}
 
-	FNodeClassRegistryKey::FNodeClassRegistryKey(const FAssetKey& AssetKey)
+	FNodeClassRegistryKey::FNodeClassRegistryKey(const FMetaSoundAssetKey& AssetKey)
 		: Type(EMetasoundFrontendClassType::External)
 		, ClassName(AssetKey.ClassName)
 		, Version(AssetKey.Version)

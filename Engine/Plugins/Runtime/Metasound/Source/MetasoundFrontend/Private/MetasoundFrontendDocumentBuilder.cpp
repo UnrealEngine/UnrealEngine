@@ -1355,7 +1355,7 @@ const FMetasoundFrontendVariable* FMetaSoundFrontendDocumentBuilder::AddGraphVar
 		using namespace Metasound::Frontend;
 
 		// Cache the asset name on the node if it node is reference to asset-defined graph.
-		const FTopLevelAssetPath Path = IMetaSoundAssetManager::GetChecked().FindAssetPath(FAssetKey(ClassKey.ClassName, ClassKey.Version));
+		const FTopLevelAssetPath Path = IMetaSoundAssetManager::GetChecked().FindAssetPath(FMetaSoundAssetKey(ClassKey.ClassName, ClassKey.Version));
 		if (Path.IsValid())
 		{
 			InOutNode.Name = Path.GetAssetName();
@@ -1694,7 +1694,7 @@ const FMetasoundFrontendNode* FMetaSoundFrontendDocumentBuilder::AddGraphNode(co
 		using namespace Metasound::Frontend;
 
 		// Cache the asset name on the node if it node is reference to asset-defined graph.
-		const FTopLevelAssetPath Path = IMetaSoundAssetManager::GetChecked().FindAssetPath(FAssetKey(ClassKey.ClassName, ClassKey.Version));
+		const FTopLevelAssetPath Path = IMetaSoundAssetManager::GetChecked().FindAssetPath(FMetaSoundAssetKey(ClassKey.ClassName, ClassKey.Version));
 		if (Path.IsValid())
 		{
 			InOutNode.Name = Path.GetAssetName();
@@ -2999,14 +2999,14 @@ FMetasoundAssetBase* FMetaSoundFrontendDocumentBuilder::GetReferencedPresetAsset
 	{
 		const FMetasoundFrontendClass* NodeClass = FindDependency(Node->ClassID);
 		check(NodeClass);
-		const FAssetKey NodeAssetKey(NodeClass->Metadata);
+		const FMetaSoundAssetKey NodeAssetKey(NodeClass->Metadata);
 		const TArray<FMetasoundAssetBase*> ReferencedAssets = GetMetasoundAsset().GetReferencedAssets();
 		for (FMetasoundAssetBase* RefAsset : ReferencedAssets)
 		{
 			TScriptInterface<IMetaSoundDocumentInterface> RefDocInterface = RefAsset->GetOwningAsset();
 			if (RefDocInterface.GetObject() != nullptr)
 			{
-				const FAssetKey AssetKey(RefDocInterface->GetConstDocument().RootGraph.Metadata);
+				const FMetaSoundAssetKey AssetKey(RefDocInterface->GetConstDocument().RootGraph.Metadata);
 				if (AssetKey == NodeAssetKey)
 				{
 					return RefAsset;

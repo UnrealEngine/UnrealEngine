@@ -982,7 +982,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		{
 			if (IMetaSoundAssetManager* AssetManager = IMetaSoundAssetManager::Get())
 			{
-				const TArray<FTopLevelAssetPath> AssetPaths = AssetManager->FindAssetPaths(Frontend::FAssetKey(Key));
+				const TArray<FTopLevelAssetPath> AssetPaths = AssetManager->FindAssetPaths(FMetaSoundAssetKey(Key));
 				TArray<FString> ExistingPaths;
 				Algo::Transform(AssetPaths, ExistingPaths, [](const FTopLevelAssetPath& AssetPath) { return AssetPath.ToString(); });
 				const FString ExistingAssetPaths = FString::Join(ExistingPaths, TEXT("\n"));

@@ -189,7 +189,7 @@ public:
 
 protected:
 #if WITH_EDITOR
-	virtual void SetReferencedAssetClasses(TSet<Metasound::Frontend::IMetaSoundAssetManager::FAssetInfo>&& InAssetClasses) override;
+	virtual void SetReferencedAssets(TSet<Metasound::Frontend::IMetaSoundAssetManager::FAssetRef>&& InAssetRefs) override;
 #endif // #if WITH_EDITOR
 
 	Metasound::Frontend::FDocumentAccessPtr GetDocumentAccessPtr() override;

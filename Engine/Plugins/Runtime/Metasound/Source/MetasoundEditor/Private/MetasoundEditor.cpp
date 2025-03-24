@@ -2689,7 +2689,7 @@ namespace Metasound
 							IMetasoundEditorModule& MetaSoundEditorModule = FModuleManager::GetModuleChecked<IMetasoundEditorModule>("MetaSoundEditor");
 							if (!MetaSoundEditorModule.IsRestrictedMode())
 							{
-								const FAssetKey AssetKey(Class->Metadata);
+								const FMetaSoundAssetKey AssetKey(Class->Metadata);
 								if (const FMetasoundAssetBase* Asset = IMetaSoundAssetManager::GetChecked().FindAsset(AssetKey))
 								{
 									AssetSubsystem->OpenEditorForAsset(Asset->GetOwningAsset());

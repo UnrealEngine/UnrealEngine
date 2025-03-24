@@ -283,7 +283,7 @@ namespace Metasound
 					const bool bIsAssetClass = IMetaSoundAssetManager::GetChecked().IsAssetClass(Metadata);
 					if (bIsAssetClass)
 					{
-						const FTopLevelAssetPath Path = IMetaSoundAssetManager::GetChecked().FindAssetPath(FAssetKey(Metadata));
+						const FTopLevelAssetPath Path = IMetaSoundAssetManager::GetChecked().FindAssetPath(FMetaSoundAssetKey(Metadata));
 						if (Path.IsValid())
 						{
 							DisplayName = FText::FromName(Path.GetAssetName());

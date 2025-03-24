@@ -180,7 +180,23 @@ namespace Metasound::Frontend
 		UE_DEPRECATED(5.5, "Use Initialize/Deinitialize instead")
 		static void Set(IMetaSoundAssetManager& InInterface) { checkNoEntry(); }
 
-		struct FAssetInfo
+		struct FAssetRef
+		{
+			FMetaSoundAssetKey Key;
+			FTopLevelAssetPath Path;
+
+			FORCEINLINE friend bool operator==(const FAssetRef& InLHS, const FAssetRef& InRHS)
+			{
+				return (InLHS.Key == InRHS.Key) && (InLHS.Path == InRHS.Path);
+			}
+
+			FORCEINLINE friend uint32 GetTypeHash(const FAssetRef& InInfo)
+			{
+				return HashCombineFast(GetTypeHash(InInfo.Key), GetTypeHash(InInfo.Path));
+			}
+		};
+
+		struct UE_DEPRECATED(5.6, "Use FAssetRef instead") FAssetInfo
 		{
 			FNodeRegistryKey RegistryKey;
 			FSoftObjectPath AssetPath;
@@ -190,7 +206,7 @@ namespace Metasound::Frontend
 				return (InLHS.RegistryKey == InRHS.RegistryKey) && (InLHS.AssetPath == InRHS.AssetPath);
 			}
 
-			FORCEINLINE friend uint32 GetTypeHash(const IMetaSoundAssetManager::FAssetInfo& InInfo)
+			FORCEINLINE friend uint32 GetTypeHash(const FAssetInfo& InInfo)
 			{
 				return HashCombineFast(GetTypeHash(InInfo.RegistryKey), GetTypeHash(InInfo.AssetPath));
 			}
@@ -216,18 +232,18 @@ namespace Metasound::Frontend
 #endif // WITH_EDITORONLY_DATA
 
 		UE_DEPRECATED(5.6, "Moved to AddOrUpdateFromObject")
-		virtual FAssetKey AddOrUpdateAsset(const UObject& InObject) { return { }; }
+		virtual FMetaSoundAssetKey AddOrUpdateAsset(const UObject& InObject) { return { }; }
 
 		UE_DEPRECATED(5.6, "Moved to AddOrLoadAndUpdateFromObjectAsync")
-		virtual FAssetKey AddOrUpdateAsset(const FAssetData& InAssetData) { return { }; }
+		virtual FMetaSoundAssetKey AddOrUpdateAsset(const FAssetData& InAssetData) { return { }; }
 
 		// Add or Update a MetaSound Asset's entry data from a loaded MetaSound asset UObject.
-		virtual FAssetKey AddOrUpdateFromObject(const UObject& InObject) = 0;
+		virtual FMetaSoundAssetKey AddOrUpdateFromObject(const UObject& InObject) = 0;
 
 		// Add or Update a MetaSound Asset's entry data from an object, loading it if it isn't already.  On initial call, requests object load
 		// asynchronously and runs provided function on successful completion. If asset is already loaded, runs provided function immediately
 		// on entry update (synchronously).
-		virtual void AddOrLoadAndUpdateFromObjectAsync(const FAssetData& InAssetData, TUniqueFunction<void(FAssetKey, UObject&)>&& OnAssetRegistered) = 0;
+		virtual void AddOrLoadAndUpdateFromObjectAsync(const FAssetData& InAssetData, TUniqueFunction<void(FMetaSoundAssetKey, UObject&)>&& OnAssetRegistered) = 0;
 
 		// Add or Update a MetaSound Asset's entry data from AssetData. Potentially loads asset
 		// and adds asynchronously if asset or associated tag schema is out-of-date.
@@ -237,7 +253,7 @@ namespace Metasound::Frontend
 		virtual bool CanAutoUpdate(const FMetasoundFrontendClassName& InClassName) const = 0;
 
 		// Whether or not the asset manager has loaded the given asset
-		virtual bool ContainsKey(const Metasound::Frontend::FAssetKey& InAssetKey) const = 0;
+		virtual bool ContainsKey(const FMetaSoundAssetKey& InAssetKey) const = 0;
 
 		// Whether or not the asset manager has loaded one or more assets with the given registry key.
 		// Returns false if key is not valid asset key (ex. input or output class key, variable, etc.)
@@ -245,26 +261,31 @@ namespace Metasound::Frontend
 
 		// Returns object (if loaded) associated with the given key (null if key not registered with the AssetManager)
 		// If multiple assets are associated with the given key, the last one is returned. 
-		virtual FMetasoundAssetBase* FindAsset(const Metasound::Frontend::FAssetKey& InAssetKey) const = 0;
+		virtual FMetasoundAssetBase* FindAsset(const FMetaSoundAssetKey& InAssetKey) const = 0;
 
 		// Returns object (if loaded) associated with the given key as a Document Interface (null if key not registered with the AssetManager)
-		virtual TScriptInterface<IMetaSoundDocumentInterface> FindAssetAsDocumentInterface(const Frontend::FAssetKey& InKey) const = 0;
+		virtual TScriptInterface<IMetaSoundDocumentInterface> FindAssetAsDocumentInterface(const FMetaSoundAssetKey& InKey) const = 0;
 
 		// Returns path associated with the given key (returns invalid asset path if key not registered with the AssetManager or was not loaded from asset)
 		// If multiple assets are associated with the given key, the last one is returned.
-		virtual FTopLevelAssetPath FindAssetPath(const Metasound::Frontend::FAssetKey& InAssetKey) const = 0;
+		virtual FTopLevelAssetPath FindAssetPath(const FMetaSoundAssetKey& InAssetKey) const = 0;
 		
 		// Returns all paths associated with the given key (returns empty array if key not registered with the AssetManager or was not loaded from asset)
-		virtual TArray<FTopLevelAssetPath> FindAssetPaths(const Metasound::Frontend::FAssetKey& InAssetKey) const = 0;
+		virtual TArray<FTopLevelAssetPath> FindAssetPaths(const FMetaSoundAssetKey& InAssetKey) const = 0;
 
 		// Converts an object to an AssetBase if its a registered asset
 		virtual FMetasoundAssetBase* GetAsAsset(UObject& InObject) const = 0;
 		virtual const FMetasoundAssetBase* GetAsAsset(const UObject& InObject) const = 0;
 
 #if WITH_EDITOR
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		UE_DEPRECATED(5.6, "Use GetReferencedAssets instead")
+		virtual TSet<FAssetInfo> GetReferencedAssetClasses(const FMetasoundAssetBase& InAssetBase) const { return {  }; }
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 		// Generates all asset info associated with registered assets that are referenced by the provided asset's graph.
-		virtual TSet<FAssetInfo> GetReferencedAssetClasses(const FMetasoundAssetBase& InAssetBase) const = 0;
-		
+		virtual TSet<FAssetRef> GetReferencedAssets(const FMetasoundAssetBase& InAssetBase) const = 0;
+
 		// Get assets this asset is a preset of, recursively for presets of presets.
 		// This means finding all references including the last non preset, but not graphs used directly in non-preset composition. 
 		// Ex. MetaSound A is a preset of MetaSound B, which is a preset of MetaSound C, which references D by composition -> When called on A, will return B and C.
@@ -276,7 +297,7 @@ namespace Metasound::Frontend
 		virtual bool IsAssetClass(const FMetasoundFrontendClassMetadata& ClassMetadata) const = 0;
 
 		UE_DEPRECATED(5.6, "Moved to Iterate ClassInfo")
-		virtual void IterateAssets(TFunctionRef<void(const FAssetKey, const TArray<FTopLevelAssetPath>&)> Iter) const { }
+		virtual void IterateAssets(TFunctionRef<void(const FMetaSoundAssetKey, const TArray<FTopLevelAssetPath>&)> Iter) const { }
 
 		UE_DEPRECATED(5.5, "Rescan no longer supported nor required by Frontend")
 		virtual void RescanAutoUpdateDenyList() { }
@@ -291,7 +312,7 @@ namespace Metasound::Frontend
 		virtual FMetasoundAssetBase* TryLoadAsset(const FSoftObjectPath& InObjectPath) const = 0;
 
 		// Returns asset associated with the given key (null if key not registered with the AssetManager or was not loaded from asset)
-		virtual FMetasoundAssetBase* TryLoadAssetFromKey(const Metasound::Frontend::FAssetKey& InAssetKey) const = 0;
+		virtual FMetasoundAssetBase* TryLoadAssetFromKey(const FMetaSoundAssetKey& InAssetKey) const = 0;
 
 		// Try to load referenced assets of the given asset or return them if they are already loaded (non-recursive).
 		// @return - True if all referenced assets successfully loaded, false if not.

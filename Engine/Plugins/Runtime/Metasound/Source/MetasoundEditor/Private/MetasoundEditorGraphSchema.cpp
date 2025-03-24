@@ -16,6 +16,7 @@
 #include "Layout/SlateRect.h"
 #include "Metasound.h"
 #include "MetasoundAssetBase.h"
+#include "MetasoundAssetKey.h"
 #include "MetasoundAssetManager.h"
 #include "MetasoundAssetSubsystem.h"
 #include "MetasoundBuilderSubsystem.h"
@@ -468,9 +469,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				return bCanConnect;
 			}
 
-			virtual Frontend::FAssetKey GetAssetKey() const override
+			virtual FMetaSoundAssetKey GetAssetKey() const override
 			{
-				return Frontend::FAssetKey(ClassInfo.ClassName, ClassInfo.Version);
+				return FMetaSoundAssetKey(ClassInfo.ClassName, ClassInfo.Version);
 			}
 
 			virtual const TArray<FText>& GetCategoryHierarchy() const override
@@ -597,9 +598,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				return bCanConnect;
 			}
 
-			virtual Frontend::FAssetKey GetAssetKey() const override
+			virtual FMetaSoundAssetKey GetAssetKey() const override
 			{
-				return Frontend::FAssetKey(Class.Metadata);
+				return FMetaSoundAssetKey(Class.Metadata);
 			}
 
 			virtual const TArray<FText>& GetCategoryHierarchy() const override
@@ -617,7 +618,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					DisplayName = Metadata.GetDisplayName();
 					if (DisplayName.IsEmptyOrWhitespace())
 					{
-						const FTopLevelAssetPath Path = IMetaSoundAssetManager::GetChecked().FindAssetPath(FAssetKey(Metadata));
+						const FTopLevelAssetPath Path = IMetaSoundAssetManager::GetChecked().FindAssetPath(FMetaSoundAssetKey(Metadata));
 						if (Path.IsValid())
 						{
 							DisplayName = FText::FromName(Path.GetAssetName());
@@ -2658,7 +2659,7 @@ void UMetasoundEditorGraphSchema::GetFunctionActions(FGraphActionMenuBuilder& Ac
 	using namespace Metasound::Frontend;
 
 	const FMetaSoundAssetManager& AssetManager = FMetaSoundAssetManager::GetChecked();
-	const FAssetKey ParentAssetKey(InGraphHandle->GetGraphMetadata());
+	const FMetaSoundAssetKey ParentAssetKey(InGraphHandle->GetGraphMetadata());
 	QueryNodeClasses([&](TUniquePtr<ISchemaQueryResult>&& Result)
 	{
 		if (Result->GetRegistryClassType() != EMetasoundFrontendClassType::External)
@@ -2683,7 +2684,7 @@ void UMetasoundEditorGraphSchema::GetFunctionActions(FGraphActionMenuBuilder& Ac
 		}
 
 		bool bCausesLoop = false;
-		auto IsMatchingKey = [&ParentAssetKey, &bCausesLoop](const FAssetKey& AssetKey)
+		auto IsMatchingKey = [&ParentAssetKey, &bCausesLoop](const FMetaSoundAssetKey& AssetKey)
 		{
 			bCausesLoop = ParentAssetKey == AssetKey;
 		};
@@ -2887,7 +2888,7 @@ void UMetasoundEditorGraphSchema::QueryNodeClasses(TFunctionRef<void(TUniquePtr<
 			{
 				using namespace Metasound::Frontend;
 
-				const FAssetKey AssetKey(ClassInfo.ClassName, ClassInfo.Version);
+				const FMetaSoundAssetKey AssetKey(ClassInfo.ClassName, ClassInfo.Version);
 				const FNodeRegistryKey RegKey(AssetKey);
 				if (!FoundKeys.Contains(RegKey))
 				{

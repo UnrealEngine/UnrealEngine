@@ -1014,7 +1014,7 @@ void UMetaSoundBuilderBase::OnDependencyAdded(int32 Index)
 	const FMetasoundFrontendClass& NewDependency = Builder.GetConstDocumentChecked().Dependencies[Index];
 	if (NewDependency.Metadata.GetType() == EMetasoundFrontendClassType::External)
 	{
-		const FAssetKey AssetKey(NewDependency.Metadata);
+		const FMetaSoundAssetKey AssetKey(NewDependency.Metadata);
 		if (TScriptInterface<IMetaSoundDocumentInterface> DocInterface = IMetaSoundAssetManager::GetChecked().FindAssetAsDocumentInterface(AssetKey))
 		{
 			OnAssetReferenceAdded(DocInterface);
@@ -1030,7 +1030,7 @@ void UMetaSoundBuilderBase::OnRemoveSwappingDependency(int32 Index, int32 LastIn
 	const FMetasoundFrontendClass& NewDependency = Builder.GetConstDocumentChecked().Dependencies[Index];
 	if (NewDependency.Metadata.GetType() == EMetasoundFrontendClassType::External)
 	{
-		const FAssetKey AssetKey(NewDependency.Metadata);
+		const FMetaSoundAssetKey AssetKey(NewDependency.Metadata);
 		if (TScriptInterface<IMetaSoundDocumentInterface> DocInterface = IMetaSoundAssetManager::GetChecked().FindAssetAsDocumentInterface(AssetKey))
 		{
 			OnRemovingAssetReference(DocInterface);

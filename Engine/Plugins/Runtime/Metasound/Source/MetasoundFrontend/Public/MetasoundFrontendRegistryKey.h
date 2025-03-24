@@ -12,9 +12,6 @@ struct FMetaSoundAssetKey;
 
 namespace Metasound::Frontend
 {
-	// Forward Declarations
-	using FAssetKey = FMetaSoundAssetKey;
-
 	/** FNodeClassInfo contains a minimal set of information needed to find and query node classes. */
 	struct METASOUNDFRONTEND_API FNodeClassInfo
 	{
@@ -77,7 +74,7 @@ namespace Metasound::Frontend
 		FNodeClassRegistryKey(const FMetasoundFrontendClassMetadata& InNodeMetadata);
 		FNodeClassRegistryKey(const FMetasoundFrontendGraphClass& InGraphClass);
 		FNodeClassRegistryKey(const FNodeClassInfo& InClassInfo);
-		FNodeClassRegistryKey(const FAssetKey& AssetKey);
+		FNodeClassRegistryKey(const FMetaSoundAssetKey& AssetKey);
 
 		FORCEINLINE friend bool operator==(const FNodeClassRegistryKey& InLHS, const FNodeClassRegistryKey& InRHS)
 		{
