@@ -1049,7 +1049,7 @@ bool FEmbreeAggregateMesh::IntersectLightRay(
 	rtcInitRayQueryContext(&EmbreeContext);
 #else
 	rtcInitIntersectContext(&EmbreeContext);
-#endif USE_EMBREE_MAJOR_VERSION >= 4
+#endif // USE_EMBREE_MAJOR_VERSION >= 4
 
 	RTCRayHit EmbreeRayHit;
 	EmbreeRayHit.ray.org_x = LightRay.Start.X;

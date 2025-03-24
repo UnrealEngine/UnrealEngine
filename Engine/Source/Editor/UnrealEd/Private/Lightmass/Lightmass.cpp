@@ -3038,8 +3038,8 @@ bool FLightmassProcessor::BeginRun()
 		TEXT("Binaries/Win64/UnrealLightmass-Json.dll"),
 		TEXT("Binaries/Win64/UnrealLightmass-SSL.dll"),
 		TEXT("Binaries/Win64/UnrealLightmass-BuildSettings.dll"),
-		TEXT("Binaries/Win64/embree.dll"),
-		TEXT("Binaries/Win64/tbb.dll"),
+		TEXT("Binaries/Win64/embree3.dll"),
+		TEXT("Binaries/Win64/tbb12.dll"),
 		TEXT("Binaries/Win64/tbbmalloc.dll")
 	};
 #elif PLATFORM_MAC
@@ -3060,8 +3060,8 @@ bool FLightmassProcessor::BeginRun()
 		TEXT("Binaries/Mac/UnrealLightmass-SSL.dylib"),
 		TEXT("Binaries/Mac/UnrealLightmass-SwarmInterface.dylib"),
 		TEXT("Binaries/Mac/UnrealLightmass-BuildSettings.dylib"),
-		TEXT("Binaries/Mac/libembree.2.dylib"),
-		TEXT("Binaries/Mac/libtbb.dylib"),
+		TEXT("Binaries/Mac/libembree3.3.dylib"),
+		TEXT("Binaries/Mac/libtbb.12.dylib"),
 		TEXT("Binaries/Mac/libtbbmalloc.dylib")
 	};
 #elif PLATFORM_LINUX
