@@ -21,7 +21,6 @@ public class UbaController : ModuleRules
 			"Json"
 		});
 
-		string Arch = TargetRules.Architecture.WindowsName == "arm64ec" ? "arm64" : TargetRules.Architecture.WindowsName;
 		string UbaSourcePath = Path.Combine(EngineDirectory, "Source", "Programs", "UnrealBuildAccelerator");
 
 		PublicIncludePaths.Add(UbaSourcePath);
@@ -34,7 +33,7 @@ public class UbaController : ModuleRules
 		
 		if (Target.Platform == UnrealTargetPlatform.Win64)
 		{
-			UbaBinariesPath = Path.Combine(UbaBinariesPath, Arch);
+			UbaBinariesPath = Path.Combine(UbaBinariesPath, TargetRules.Architecture.WindowsLibDir);
 			
 			PublicAdditionalLibraries.Add(Path.Combine(UbaBinariesPath, "UbaHost.lib"));
 			PrivateRuntimeLibraryPaths.Add(Path.Combine(ModuleDirectory, "lib"));

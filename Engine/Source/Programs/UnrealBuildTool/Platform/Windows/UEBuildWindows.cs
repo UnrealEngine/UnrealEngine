@@ -1221,7 +1221,6 @@ namespace UnrealBuildTool
 						{
 							"Reflex", // nvapi
 							"ACLPlugin", // __vectorcall calling convention is not currently supported
-							"UbaController", // LNK2001 (EC Symbol) errors
 						});
 						Target.GlobalDefinitions.Add("UE_EXTERNAL_PROFILING_ENABLED=0");
 					}
