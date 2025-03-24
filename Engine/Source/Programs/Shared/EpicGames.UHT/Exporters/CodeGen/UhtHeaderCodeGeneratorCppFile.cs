@@ -2067,6 +2067,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 			if (classObj.ClassExportFlags.HasAnyFlags(UhtClassExportFlags.SelfHasReplicatedProperties))
 			{
+				builder.Append("#if VALIDATE_CLASS_REPS\r\n");
 				builder.Append("void ").Append(classObj.SourceName).Append("::ValidateGeneratedRepEnums(const TArray<struct FRepRecord>& ClassReps) const\r\n");
 				builder.Append("{\r\n");
 
@@ -2096,6 +2097,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				builder.Append(";\r\n");
 				builder.Append("\tcheckf(bIsValid, TEXT(\"UHT Generated Rep Indices do not match runtime populated Rep Indices for properties in ").Append(classObj.SourceName).Append("\"));\r\n");
 				builder.Append("}\r\n");
+				builder.Append("#endif\r\n");
 			}
 			return builder;
 		}

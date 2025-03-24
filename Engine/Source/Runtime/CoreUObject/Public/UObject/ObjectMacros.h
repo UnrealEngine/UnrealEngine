@@ -2273,3 +2273,13 @@ public:
 	**/
 	virtual void Restore() const=0;
 };
+
+#ifndef VALIDATE_CLASS_REPS
+#define VALIDATE_CLASS_REPS DO_CHECK
+#endif
+
+#if VALIDATE_CLASS_REPS
+#define DECLARE_VALIDATE_GENERATED_REP_ENUMS( API ) API virtual void ValidateGeneratedRepEnums(const TArray<struct FRepRecord>& ClassReps) const override;
+#else
+#define DECLARE_VALIDATE_GENERATED_REP_ENUMS( API )
+#endif

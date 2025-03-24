@@ -1772,7 +1772,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			}
 			builder.Append("\t}; \\\r\n");
 
-			builder.Append('\t').Append(api).Append("virtual void ValidateGeneratedRepEnums(const TArray<struct FRepRecord>& ClassReps) const override; \\\r\n");
+			builder.Append('\t').Append("DECLARE_VALIDATE_GENERATED_REP_ENUMS(").Append(api[0..^1]).Append(") \\\r\n");
 
 			return builder;
 		}

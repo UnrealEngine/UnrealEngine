@@ -5332,19 +5332,115 @@ void UClass::Link(FArchive& Ar, bool bRelinkExistingProperties)
 	Super::Link(Ar, bRelinkExistingProperties);
 }
 
+#if VALIDATE_CLASS_REPS
 namespace UE::Net::Private
 {
-#if (UE_BUILD_SHIPPING)
-	static bool GValidateReplicatedProperties = false;
-#else 
-	static bool GValidateReplicatedProperties = true;
-#endif
+	static bool GValidateReplicatedProperties = !UE_BUILD_SHIPPING;
+	static FAutoConsoleVariable CVarValidateReplicatedPropertyRegistration(TEXT("net.ValidateReplicatedPropertyRegistration"), GValidateReplicatedProperties, TEXT("Warns if NetDeltaSerialize properties are not top-level"));
 
-static FAutoConsoleVariable CVarValidateReplicatedPropertyRegistration(TEXT("net.ValidateReplicatedPropertyRegistration"), GValidateReplicatedProperties, TEXT("Warns if NetDeltaSerialize properties are not top-level"));
+	void ValidateNetDeltaSerializeProperties(const TArray<FRepRecord>& ClassReps)
+	{
+		// Find NetDeltaSerialize properties which are not top-level/parent properties (e.g. nested in another struct)
+		for (const FRepRecord& RepRecord : ClassReps)
+		{
+			const FProperty* BaseProp = RepRecord.Property;
+			TArray<const UStruct*, TInlineAllocator<16>> RecursiveStructList;
 
-void ValidateNetDeltaSerializeProperties(UClass* ClassToValidate);
+			enum class ECheckStructType : uint8
+			{
+				TopLevel,	// Parent/top-level - NetDeltaSerialize is valid
+				Recursive	// Recursive (within other structs/arrays) - NetDeltaSerialize is not valid
+			};
+
+			auto CheckStructRecursive = [&BaseProp, &RecursiveStructList]
+			(auto CheckStructRecursive, const FProperty* InProp, ECheckStructType CheckType)
+				-> void
+				{
+					auto BadStruct = [&BaseProp](const FStructProperty* StructProp)
+						{
+							UE_LOG(LogClass, Warning, TEXT("Property %s contained nested NetDeltaSerialize struct '%s', ")
+								TEXT("when this is not supported. Only use NetDeltaSerialize structs at class level. ")
+								TEXT("Struct will replicate using non-delta serialization."),
+								ToCStr(BaseProp->GetPathName()), ToCStr(StructProp->GetPathName()));
+						};
+
+					const FStructProperty* ParamStructProp = nullptr;
+					bool bNonDeltaArrayStruct = false;
+
+					if (!EnumHasAnyFlags(InProp->PropertyFlags, CPF_RepSkip))
+					{
+						if (const FStructProperty* StructProp = CastField<FStructProperty>(InProp))
+						{
+							ParamStructProp = StructProp;
+						}
+						else if (const FArrayProperty* ArrayProp = CastField<FArrayProperty>(InProp))
+						{
+							if (const FStructProperty* ArrayStructProp = CastField<FStructProperty>(ArrayProp->Inner))
+							{
+								if (EnumHasAnyFlags(ArrayStructProp->Struct->StructFlags, STRUCT_NetDeltaSerializeNative))
+								{
+									BadStruct(ArrayStructProp);
+								}
+								else
+								{
+									ParamStructProp = ArrayStructProp;
+									bNonDeltaArrayStruct = true;
+								}
+							}
+						}
+					}
+
+
+					const bool bTopLevelNonDeltaStruct = ParamStructProp != nullptr && CheckType == ECheckStructType::TopLevel &&
+						(bNonDeltaArrayStruct || !EnumHasAnyFlags(ParamStructProp->Struct->StructFlags, STRUCT_NetDeltaSerializeNative));
+
+					const bool bFreshRecursiveStruct = ParamStructProp != nullptr && CheckType == ECheckStructType::Recursive &&
+						!RecursiveStructList.Contains(ParamStructProp->Struct);
+
+					if (bTopLevelNonDeltaStruct || bFreshRecursiveStruct || bNonDeltaArrayStruct)
+					{
+						RecursiveStructList.Add(ParamStructProp->Struct);
+
+						for (TFieldIterator<FProperty> It(ParamStructProp->Struct); It; ++It)
+						{
+							if (!EnumHasAnyFlags(It->PropertyFlags, CPF_RepSkip))
+							{
+								const FStructProperty* CurLevelStructProp = nullptr;
+
+								if (const FStructProperty* StructProp = CastField<FStructProperty>(*It))
+								{
+									CurLevelStructProp = StructProp;
+								}
+								else if (const FArrayProperty* ArrayProp = CastField<FArrayProperty>(*It))
+								{
+									if (const FStructProperty* ArrayStructProp = CastField<FStructProperty>(ArrayProp->Inner))
+									{
+										CurLevelStructProp = ArrayStructProp;
+									}
+								}
+
+								if (CurLevelStructProp != nullptr)
+								{
+									if (EnumHasAnyFlags(CurLevelStructProp->Struct->StructFlags, STRUCT_NetDeltaSerializeNative))
+									{
+										BadStruct(CurLevelStructProp);
+									}
+									else
+									{
+										CheckStructRecursive(CheckStructRecursive, CurLevelStructProp, ECheckStructType::Recursive);
+									}
+								}
+							}
+						}
+					}
+				};
+
+			CheckStructRecursive(CheckStructRecursive, BaseProp, ECheckStructType::TopLevel);
+		}
+	}
 
 } // end namespace UE::Net::Private
+#endif
 
 void UClass::SetUpRuntimeReplicationData()
 {
@@ -5429,127 +5525,23 @@ void UClass::SetUpRuntimeReplicationData()
 	}
 	check(ClassReps.Num() <= 65535);
 
-	if (bIsNativeClass && UE::Net::Private::GValidateReplicatedProperties)
-	{
-		GetDefaultObject()->ValidateGeneratedRepEnums(ClassReps);
-	}
-
 	NetFields.Shrink();
 		
 	Algo::SortBy(NetFields, &UField::GetFName, FNameLexicalLess());
 
 	ClassFlags |= CLASS_ReplicationDataIsSetUp;
 
+#if VALIDATE_CLASS_REPS
 	if (UE::Net::Private::GValidateReplicatedProperties)
 	{
-		UE::Net::Private::ValidateNetDeltaSerializeProperties(this);
-	}
-}
-
-namespace UE::Net::Private
-{
-
-void ValidateNetDeltaSerializeProperties(UClass* ClassToValidate)
-{
-	// Find NetDeltaSerialize properties which are not top-level/parent properties (e.g. nested in another struct)
-	for (const FRepRecord& RepRecord : ClassToValidate->ClassReps)
-	{
-		const FProperty* BaseProp = RepRecord.Property;
-		TArray<const UStruct*, TInlineAllocator<16>> RecursiveStructList;
-
-		enum class ECheckStructType : uint8
+		if (bIsNativeClass)
 		{
-			TopLevel,	// Parent/top-level - NetDeltaSerialize is valid
-			Recursive	// Recursive (within other structs/arrays) - NetDeltaSerialize is not valid
-		};
-
-		auto CheckStructRecursive = [&BaseProp, &RecursiveStructList]
-		(auto CheckStructRecursive, const FProperty* InProp, ECheckStructType CheckType)
-		-> void
-		{
-			auto BadStruct = [&BaseProp](const FStructProperty* StructProp)
-			{
-				UE_LOG(LogClass, Warning, TEXT("Property %s contained nested NetDeltaSerialize struct '%s', ")
-					TEXT("when this is not supported. Only use NetDeltaSerialize structs at class level. ")
-					TEXT("Struct will replicate using non-delta serialization."),
-					ToCStr(BaseProp->GetPathName()), ToCStr(StructProp->GetPathName()));
-			};
-
-			const FStructProperty* ParamStructProp = nullptr;
-			bool bNonDeltaArrayStruct = false;
-
-			if (!EnumHasAnyFlags(InProp->PropertyFlags, CPF_RepSkip))
-			{
-				if (const FStructProperty* StructProp = CastField<FStructProperty>(InProp))
-				{
-					ParamStructProp = StructProp;
-				}
-				else if (const FArrayProperty* ArrayProp = CastField<FArrayProperty>(InProp))
-				{
-					if (const FStructProperty* ArrayStructProp = CastField<FStructProperty>(ArrayProp->Inner))
-					{
-						if (EnumHasAnyFlags(ArrayStructProp->Struct->StructFlags, STRUCT_NetDeltaSerializeNative))
-						{
-							BadStruct(ArrayStructProp);
-						}
-						else
-						{
-							ParamStructProp = ArrayStructProp;
-							bNonDeltaArrayStruct = true;
-						}
-					}
-				}
-			}
-
-
-			const bool bTopLevelNonDeltaStruct = ParamStructProp != nullptr && CheckType == ECheckStructType::TopLevel &&
-			(bNonDeltaArrayStruct || !EnumHasAnyFlags(ParamStructProp->Struct->StructFlags, STRUCT_NetDeltaSerializeNative));
-
-			const bool bFreshRecursiveStruct = ParamStructProp != nullptr && CheckType == ECheckStructType::Recursive &&
-			!RecursiveStructList.Contains(ParamStructProp->Struct);
-
-			if (bTopLevelNonDeltaStruct || bFreshRecursiveStruct || bNonDeltaArrayStruct)
-			{
-				RecursiveStructList.Add(ParamStructProp->Struct);
-
-				for (TFieldIterator<FProperty> It(ParamStructProp->Struct); It; ++It)
-				{
-					if (!EnumHasAnyFlags(It->PropertyFlags, CPF_RepSkip))
-					{
-						const FStructProperty* CurLevelStructProp = nullptr;
-
-						if (const FStructProperty* StructProp = CastField<FStructProperty>(*It))
-						{
-							CurLevelStructProp = StructProp;
-						}
-						else if (const FArrayProperty* ArrayProp = CastField<FArrayProperty>(*It))
-						{
-							if (const FStructProperty* ArrayStructProp = CastField<FStructProperty>(ArrayProp->Inner))
-							{
-								CurLevelStructProp = ArrayStructProp;
-							}
-						}
-
-						if (CurLevelStructProp != nullptr)
-						{
-							if (EnumHasAnyFlags(CurLevelStructProp->Struct->StructFlags, STRUCT_NetDeltaSerializeNative))
-							{
-								BadStruct(CurLevelStructProp);
-							}
-							else
-							{
-								CheckStructRecursive(CheckStructRecursive, CurLevelStructProp, ECheckStructType::Recursive);
-							}
-						}
-					}
-				}
-			}
-		};
-
-		CheckStructRecursive(CheckStructRecursive, BaseProp, ECheckStructType::TopLevel);
+			GetDefaultObject()->ValidateGeneratedRepEnums(ClassReps);
+		}
+		UE::Net::Private::ValidateNetDeltaSerializeProperties(ClassReps);
 	}
+#endif
 }
-} // end namespace UE::Net::Private
 
 void UClass::InternalCreateDefaultObjectWrapper() const
 {
