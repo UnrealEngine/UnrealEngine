@@ -186,7 +186,7 @@ FMassExecutionContext::FEntityIterator FMassExecutionContext::CreateEntityIterat
 
 FMassExecutionContext& FMassExecutionContext::GetDummyInstance()
 {
-	static FMassExecutionContext DummyContext;
+	static FMassExecutionContext DummyContext(*TSharedRef<FMassEntityManager>(MakeShareable(new FMassEntityManager())));
 	return DummyContext;
 }
 
