@@ -334,17 +334,17 @@ FCustomBindingHandle FCustomBindingsOverlay::Find(FBindId Id) const
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-inline FType IndexInnermost(FIdIndexerBase& Ids, FMemberBindType Type, FOptionalInnerId Schema)
+inline FType IndexInnermost(FIdIndexerBase& Ids, FMemberBindType Type, FOptionalInnerId Id)
 {
 	if (Type.IsStruct())
 	{
-		return Ids.Resolve(Schema.Get().AsStruct());
+		return Ids.Resolve(Id.Get().AsStruct());
 	}
 
 	FUnpackedLeafType Leaf = ToLeafType(Type.AsLeaf());
 	if (Leaf.Type == ELeafType::Enum)
 	{
-		return Ids.Resolve(Schema.Get().AsEnum());
+		return Ids.Resolve(Id.Get().AsEnum());
 	}
 
 	return Ids.MakeLeafParameter(Leaf);

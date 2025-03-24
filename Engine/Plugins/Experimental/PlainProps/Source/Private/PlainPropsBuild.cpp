@@ -236,13 +236,13 @@ FBuiltMember::FBuiltMember(FMemberId Name, FTypedRange Range)
 : FBuiltMember(Name, MoveTemp(Range.Schema), { .Range = Range.Values })
 {}
 
-FBuiltMember::FBuiltMember(FMemberId Name, FStructId Schema, FBuiltStruct* Value)
-: FBuiltMember(Name, MakeMemberSchema(DefaultStructType, FInnerId(Schema)), { .Struct = Value })
+FBuiltMember::FBuiltMember(FMemberId Name, FStructId Id, FBuiltStruct* Value)
+: FBuiltMember(Name, MakeMemberSchema(DefaultStructType, FInnerId(Id)), { .Struct = Value })
 {}
 
-FBuiltMember FBuiltMember::MakeSuper(FStructId Schema, FBuiltStruct* Value)
+FBuiltMember FBuiltMember::MakeSuper(FStructId Id, FBuiltStruct* Value)
 {
-	return FBuiltMember(NoId, MakeMemberSchema(SuperStructType, FInnerId(Schema)), { .Struct = Value });
+	return FBuiltMember(NoId, MakeMemberSchema(SuperStructType, FInnerId(Id)), { .Struct = Value });
 }
 
 //////////////////////////////////////////////////////////////////////////

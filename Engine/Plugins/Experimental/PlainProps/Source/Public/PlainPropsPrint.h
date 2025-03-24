@@ -11,7 +11,7 @@ namespace PlainProps
 class FBatchIds;
 struct FDiffPath;
 struct FMemberSchema;
-class FReadBatchId;
+class FSchemaBatchId;
 struct FReadDiffPath;
 struct FStructView;
 

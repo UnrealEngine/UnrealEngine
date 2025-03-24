@@ -254,7 +254,7 @@ struct FMemberSchemaView
 	using FMemberTypeRange = TConstArrayView<FMemberType>;
 
 	FMemberType				Type;
-	FReadBatchId			Batch;
+	FSchemaBatchId			Batch;
 	FOptionalSchemaId		InnerSchema;
 	FMemberTypeRange		InnerRangeTypes;
 
@@ -275,7 +275,7 @@ struct FMemberSchemaView
 class FStructSchemaReader
 {
 public:
-	FStructSchemaReader(const FStructSchema& Schema, FReadBatchId InBatch);
+	FStructSchemaReader(const FStructSchema& Schema, FSchemaBatchId InBatch);
 
 	FType					GetStruct() const		{ return Struct; }
 	bool					IsDense() const			{ return bIsDense; }
@@ -293,7 +293,7 @@ public:
 
 private:
 	const FMemberType*		Footer;
-	const FReadBatchId		Batch;					// Needed to resolve schemas
+	const FSchemaBatchId	Batch;					// Needed to resolve schemas
 	const FType				Struct;
 	const bool				bIsDense : 1;
 	const bool				bHasSuper : 1;
@@ -431,7 +431,7 @@ void PrintYamlBatch(FUtf8Builder& Out, const FBatchIds& Ids, TConstArrayView<FSt
 
 ///////////////////////////////////////////////////////////////////////////////
 
-FStructSchemaReader::FStructSchemaReader(const FStructSchema& Schema, FReadBatchId InBatch)
+FStructSchemaReader::FStructSchemaReader(const FStructSchema& Schema, FSchemaBatchId InBatch)
 : Footer(Schema.Footer)
 , Batch(InBatch)
 , Struct(Schema.Type)
@@ -807,7 +807,7 @@ public:
 	FUtf8StringView operator*() const	{ return Buffer.ToView(); }
 };
 
-void FBatchPrinter::PrintStructSchema(const FStructSchema& Struct, FReadBatchId BatchId)
+void FBatchPrinter::PrintStructSchema(const FStructSchema& Struct, FSchemaBatchId BatchId)
 {
 	FStructSchemaReader Reader(Struct, BatchId);
 

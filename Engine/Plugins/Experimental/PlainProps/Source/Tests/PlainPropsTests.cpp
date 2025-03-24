@@ -310,14 +310,14 @@ class FTestBatchIds final : public FStableBatchIds
 {
 	const FTestNameReader& Names;
 public:
-	FTestBatchIds(const FTestNameReader& InNames, FReadBatchId Batch) : FStableBatchIds(Batch), Names(InNames) {}
+	FTestBatchIds(const FTestNameReader& InNames, FSchemaBatchId Batch) : FStableBatchIds(Batch), Names(InNames) {}
 	
 	using FStableBatchIds::AppendString;
 	virtual uint32 NumNames() const override { return Names.NumNames(); }
 	virtual void AppendString(FUtf8StringBuilderBase& Out, FNameId Name) const override { Out.Append(Names[Name]); }
 };
 
-[[nodiscard]] FReadBatchId ParseBatch(TArray64<uint8>& OutData, TArray<FStructView>& OutObjects, FUtf8StringView YamlView)
+[[nodiscard]] FSchemaBatchId ParseBatch(TArray64<uint8>& OutData, TArray<FStructView>& OutObjects, FUtf8StringView YamlView)
 {
 	// Parse yaml
 	ParseYamlBatch(OutData, YamlView);
@@ -327,7 +327,7 @@ public:
 	const uint32 SchemasSize = It.Grab<uint32>();
 	FMemoryView SchemasView = It.GrabSlice(SchemasSize);
 	const FSchemaBatch* Schemas = ValidateSchemas(SchemasView);
-	FReadBatchId Batch = MountReadSchemas(Schemas);
+	FSchemaBatchId Batch = MountReadSchemas(Schemas);
 
 	// Grab parsed objects
 	while (uint64 NumBytes = It.GrabVarIntU())
@@ -354,7 +354,7 @@ static void RoundtripText(const FBatchIds& BatchIds, TConstArrayView<FStructView
 	// Parse yaml
 	TArray64<uint8> Data;
 	TArray<FStructView> ParsedObjects;
-	FReadBatchId ParsedBatch = ParseBatch(Data, ParsedObjects, YamlView);
+	FSchemaBatchId ParsedBatch = ParseBatch(Data, ParsedObjects, YamlView);
 
 	// Diff schemas
 	CHECK_FALSE(DiffSchemas(BatchIds.GetBatchId(), ParsedBatch));
@@ -396,7 +396,7 @@ public:
 		uint32 SchemasSize = It.Grab<uint32>();
 		FMemoryView SchemasView = It.GrabSlice(SchemasSize);
 		const FSchemaBatch* Schemas = ValidateSchemas(SchemasView);
-		FReadBatchId Batch = MountReadSchemas(Schemas);
+		FSchemaBatchId Batch = MountReadSchemas(Schemas);
 		CHECK(It.Grab<uint32>() == TestMagics[2]);
 		
 		// Read objects
@@ -906,7 +906,7 @@ TEST_CASE_NAMED(FPlainPropsReadWriteTest, "System::Core::Serialization::PlainPro
 		{
 			CHECK(Objects.Num() == 1);
 
-			FReadBatchId Batch = Objects[0].Schema.Batch;
+			FSchemaBatchId Batch = Objects[0].Schema.Batch;
 			auto GetEnumName = [Batch, &Names](FLeafView Leaf) { return Names[ResolveEnumSchema(Batch, Leaf.Enum.Get()).Type.Name]; };
 			auto EqualEnumNames = [&Names](TConstArrayView<FNameId> Ids, TConstArrayView<const char*> Strings)
 			{
@@ -1565,7 +1565,7 @@ TEST_CASE_NAMED(FPlainPropsReadWriteTest, "System::Core::Serialization::PlainPro
 			CHECK(Names[FMemberReader(Objects[1]).GrabStruct().Schema.Resolve().Type.Name]  == "B4");
 			CHECK(Names[FMemberReader(Objects[2]).GrabStruct().Schema.Resolve().Type.Name]  == "B4");
 
-			FReadBatchId BatchId = Objects[0].Schema.Batch;
+			FSchemaBatchId BatchId = Objects[0].Schema.Batch;
 			const FStructSchema& B6 = Objects[0].Schema.Resolve();
 			const FStructSchema& B5 = ResolveStructSchema(BatchId, B6.GetSuperSchema().Get());
 			const FStructSchema& B4 = ResolveStructSchema(BatchId, B5.GetSuperSchema().Get());
@@ -1639,7 +1639,7 @@ TEST_CASE_NAMED(FPlainPropsReadWriteTest, "System::Core::Serialization::PlainPro
 		}, 
 		[](TConstArrayView<FStructView> Objects, const FTestNameReader& Names)
 		{	
-			FReadBatchId Batch = Objects[0].Schema.Batch;
+			FSchemaBatchId Batch = Objects[0].Schema.Batch;
 			FType S4T = Objects[0].Schema.Resolve().Type;
 
 			FNestedScope DoubleNested = ResolveUntranslatedNestedScope(Batch, S4T.Scope.AsNested());

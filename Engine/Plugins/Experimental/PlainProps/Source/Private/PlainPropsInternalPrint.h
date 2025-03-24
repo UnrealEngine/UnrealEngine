@@ -43,7 +43,7 @@ public:
 	void PrintObjects(TConstArrayView<FStructView> Structs);
 
 private:
-	void PrintStructSchema(const FStructSchema& Struct, FReadBatchId BatchId);
+	void PrintStructSchema(const FStructSchema& Struct, FSchemaBatchId BatchId);
 	void PrintEnumSchema(const FEnumSchema& Enum);
 
 	template<typename IntType>

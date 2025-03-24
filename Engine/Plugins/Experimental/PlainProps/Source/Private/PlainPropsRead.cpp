@@ -46,7 +46,7 @@ class FReadSchemaRegistry
 	std::atomic<uint32> Counter{};
 
 public:
-	FReadBatchId Mount(const FSchemaBatch* Batch)
+	FSchemaBatchId Mount(const FSchemaBatch* Batch)
 	{
 		const uint32 Count = Counter.fetch_add(1, std::memory_order_relaxed);
 		for (uint32 BaseIdx = 0; BaseIdx < FReadSchemaRegistry::Capacity; ++BaseIdx)
@@ -56,7 +56,7 @@ public:
 			if (Slots[Idx].load(std::memory_order_relaxed) == nullptr &&
 				Slots[Idx].compare_exchange_strong(Null, Batch, std::memory_order_acq_rel))
 			{
-				FReadBatchId Out;
+				FSchemaBatchId Out;
 				Out.Idx = static_cast<uint16>(Idx);
 				return Out;
 			}
@@ -66,14 +66,14 @@ public:
 		while (true);
 	}
 
-	const FSchemaBatch* Unmount(FReadBatchId Id)
+	const FSchemaBatch* Unmount(FSchemaBatchId Id)
 	{
 		const FSchemaBatch* Batch = &Get(Id);
 		verify(Slots[Id.Idx].compare_exchange_strong(Batch, nullptr, std::memory_order_acq_rel));
 		return Batch;
 	}
 
-	const FSchemaBatch& Get(FReadBatchId Id) const
+	const FSchemaBatch& Get(FSchemaBatchId Id) const
 	{
 		const FSchemaBatch* Batch = Slots[Id.Idx].load(std::memory_order_relaxed);
 		check(Batch);
@@ -89,42 +89,42 @@ const FSchemaBatch*	ValidateSchemas(FMemoryView Schemas)
 	return Batch;
 }
 
-FReadBatchId MountReadSchemas(const FSchemaBatch* Batch)
+FSchemaBatchId MountReadSchemas(const FSchemaBatch* Batch)
 {
 	return GReadSchemas.Mount(Batch);
 }
 
-const FSchemaBatch* UnmountReadSchemas(FReadBatchId Id)
+const FSchemaBatch* UnmountReadSchemas(FSchemaBatchId Id)
 {
 	return GReadSchemas.Unmount(Id);
 }
 
-uint32 NumStructSchemas(FReadBatchId Batch)
+uint32 NumStructSchemas(FSchemaBatchId Batch)
 {
 	return GReadSchemas.Get(Batch).NumStructSchemas;
 }
 
-const FSchemaBatch& GetReadSchemas(FReadBatchId Batch)
+const FSchemaBatch& GetReadSchemas(FSchemaBatchId Batch)
 {
 	return GReadSchemas.Get(Batch);
 }
 
-const FStructSchema& ResolveStructSchema(FReadBatchId Batch, FStructSchemaId Schema)
+const FStructSchema& ResolveStructSchema(FSchemaBatchId Batch, FStructSchemaId Schema)
 {
 	return ResolveStructSchema(GReadSchemas.Get(Batch), Schema);
 }
 
-const FEnumSchema& ResolveEnumSchema(FReadBatchId Batch, FEnumSchemaId Schema)
+const FEnumSchema& ResolveEnumSchema(FSchemaBatchId Batch, FEnumSchemaId Schema)
 {
 	return ResolveEnumSchema(GReadSchemas.Get(Batch), Schema);
 }
 
-FNestedScope ResolveUntranslatedNestedScope(FReadBatchId Batch, FNestedScopeId Id)
+FNestedScope ResolveUntranslatedNestedScope(FSchemaBatchId Batch, FNestedScopeId Id)
 {
 	return ResolveNestedScope(GReadSchemas.Get(Batch), Id);
 }
 
-FParametricTypeView ResolveUntranslatedParametricType(FReadBatchId Batch, FParametricTypeId Id)
+FParametricTypeView ResolveUntranslatedParametricType(FSchemaBatchId Batch, FParametricTypeId Id)
 {
 	return ResolveParametricType(GReadSchemas.Get(Batch), Id);
 }
@@ -180,7 +180,7 @@ const FMemberType*	FMemberReader::GetRangeTypes() const	{ return FStructSchema::
 const FSchemaId*	FMemberReader::GetInnerSchemas() const	{ return FStructSchema::GetInnerSchemas(Footer, NumMembers, NumRangeTypes, NumMembers - HasSuper); }
 const FMemberId*	FMemberReader::GetMemberNames() const	{ return FStructSchema::GetMemberNames(Footer, NumMembers, NumRangeTypes); }
 
-FMemberReader::FMemberReader(const FStructSchema& Schema, FByteReader Values, FReadBatchId InBatch)
+FMemberReader::FMemberReader(const FStructSchema& Schema, FByteReader Values, FSchemaBatchId InBatch)
 : Footer(Schema.Footer)
 , Batch(InBatch)
 , IsSparse(!Schema.IsDense)
@@ -419,7 +419,7 @@ FFlatMemberReader::FFlatMemberReader(FStructView Struct)
 
 //////////////////////////////////////////////////////////////////////////
 
-FBatchIds::FBatchIds(FReadBatchId Batch) : Schemas(GReadSchemas.Get(Batch)), BatchId(Batch) {}
+FBatchIds::FBatchIds(FSchemaBatchId Batch) : Schemas(GReadSchemas.Get(Batch)), BatchId(Batch) {}
 uint32 FBatchIds::NumEnums() const { return Schemas.NumSchemas - Schemas.NumStructSchemas; }
 uint32 FBatchIds::NumStructs() const { return Schemas.NumStructSchemas; }
 FType FBatchIds::Resolve(FEnumSchemaId Id) const { return ResolveEnumSchema(Schemas, Id).Type; }

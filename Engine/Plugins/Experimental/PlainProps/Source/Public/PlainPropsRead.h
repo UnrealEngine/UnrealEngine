@@ -22,7 +22,7 @@ struct FStructSchema;
 //////////////////////////////////////////////////////////////////////////
 
 // Represents a batch currently being read from
-class FReadBatchId
+class FSchemaBatchId
 {
 	friend class FReadSchemaRegistry;
 	uint16 Idx = 0;
@@ -30,14 +30,14 @@ class FReadBatchId
 
 // @param Schemas must outlive read batch
 PLAINPROPS_API const FSchemaBatch*		ValidateSchemas(FMemoryView Schemas);
-PLAINPROPS_API FReadBatchId				MountReadSchemas(const FSchemaBatch* Schemas);
-PLAINPROPS_API const FSchemaBatch*		UnmountReadSchemas(FReadBatchId Batch);
+PLAINPROPS_API FSchemaBatchId				MountReadSchemas(const FSchemaBatch* Schemas);
+PLAINPROPS_API const FSchemaBatch*		UnmountReadSchemas(FSchemaBatchId Batch);
 
-PLAINPROPS_API uint32					NumStructSchemas(FReadBatchId Batch);
-PLAINPROPS_API const FStructSchema&		ResolveStructSchema(FReadBatchId Batch, FStructSchemaId Id);
-PLAINPROPS_API const FEnumSchema&		ResolveEnumSchema(FReadBatchId Batch, FEnumSchemaId Id);
-PLAINPROPS_API FNestedScope				ResolveUntranslatedNestedScope(FReadBatchId Batch, FNestedScopeId Id);
-PLAINPROPS_API FParametricTypeView		ResolveUntranslatedParametricType(FReadBatchId Batch, FParametricTypeId Id);
+PLAINPROPS_API uint32					NumStructSchemas(FSchemaBatchId Batch);
+PLAINPROPS_API const FStructSchema&		ResolveStructSchema(FSchemaBatchId Batch, FStructSchemaId Id);
+PLAINPROPS_API const FEnumSchema&		ResolveEnumSchema(FSchemaBatchId Batch, FEnumSchemaId Id);
+PLAINPROPS_API FNestedScope				ResolveUntranslatedNestedScope(FSchemaBatchId Batch, FNestedScopeId Id);
+PLAINPROPS_API FParametricTypeView		ResolveUntranslatedParametricType(FSchemaBatchId Batch, FParametricTypeId Id);
 
 //////////////////////////////////////////////////////////////////////////
 
@@ -180,7 +180,7 @@ public:
 struct FStructSchemaHandle
 {
 	FStructSchemaId			Id;
-	FReadBatchId			Batch;
+	FSchemaBatchId			Batch;
 
 	const FStructSchema&	Resolve() const { return ResolveStructSchema(Batch, Id); }
 };
@@ -202,7 +202,7 @@ union FMemberValue
 struct FLeafView
 {
 	FUnpackedLeafType		Leaf;
-	FReadBatchId			Batch;
+	FSchemaBatchId			Batch;
 	FOptionalEnumSchemaId	Enum;
 	FMemberValue			Value;
 
@@ -288,7 +288,7 @@ using FNestedRangeView = TStructuralRangeView<FNestedRangeIterator>;
 struct FRangeSchema
 {
 	FMemberType				ItemType;
-	FReadBatchId			Batch; // Needed to resolve inner schema
+	FSchemaBatchId			Batch; // Needed to resolve inner schema
 	FOptionalSchemaId		InnermostSchema;
 	const FMemberType*		NestedItemTypes; // For nested ranges, can be out-of-bounds otherwise
 };
@@ -452,7 +452,7 @@ inline void TRangeView<T>::Copy(void* Dst, uint64 NumBytes) const
 class FLeafRangeView
 {
 public:
-	FLeafRangeView(FUnpackedLeafType Leaf, FReadBatchId InBatch, FOptionalEnumSchemaId InEnum, uint64 Num, const uint8* Data) 
+	FLeafRangeView(FUnpackedLeafType Leaf, FSchemaBatchId InBatch, FOptionalEnumSchemaId InEnum, uint64 Num, const uint8* Data) 
 	: Type(Leaf.Type)
 	, Width(Leaf.Width)
 	, Batch(InBatch)
@@ -508,7 +508,7 @@ public:
 private:
 	ELeafType						Type;
 	ELeafWidth						Width;
-	FReadBatchId					Batch;
+	FSchemaBatchId					Batch;
 	FOptionalEnumSchemaId			Enum;
 	uint64							NumItems;
 	const uint8*					Values;
@@ -600,7 +600,7 @@ class FMemberReader
 {
 public:
 	explicit FMemberReader(FStructView Struct) : FMemberReader(Struct.Schema.Resolve(), Struct.Values, Struct.Schema.Batch) {}
-	FMemberReader(const FStructSchema& Schema, FByteReader Values, FReadBatchId InBatch);
+	FMemberReader(const FStructSchema& Schema, FByteReader Values, FSchemaBatchId InBatch);
 
 	bool								HasMore() const			{ return MemberIdx < NumMembers; }
 	
@@ -626,7 +626,7 @@ public:
 
 protected: // for unit tests
 	const FMemberType*		Footer;
-	const FReadBatchId		Batch;					// Needed to resolve schemas
+	const FSchemaBatchId	Batch;					// Needed to resolve schemas
 	const bool				IsSparse : 1;
 	const bool				HasSuper : 1;
 	const uint32			NumMembers;
@@ -737,7 +737,7 @@ public:
 	using FIdsBase::Resolve;
 	using FIdsBase::AppendString;
 
-	PLAINPROPS_API FBatchIds(FReadBatchId Batch);
+	PLAINPROPS_API FBatchIds(FSchemaBatchId Batch);
 
 	PLAINPROPS_API virtual uint32	NumEnums() const;
 	PLAINPROPS_API virtual uint32	NumStructs() const;
@@ -748,10 +748,10 @@ public:
 	PLAINPROPS_API virtual void		AppendString(FUtf8Builder& Out, FStructSchemaId Struct) const;
 
 	const FSchemaBatch& GetSchemas() const { return Schemas; } 
-	FReadBatchId GetBatchId() const { return BatchId; } 
+	FSchemaBatchId GetBatchId() const { return BatchId; } 
 protected:
 	const FSchemaBatch& Schemas;
-	FReadBatchId BatchId;
+	FSchemaBatchId BatchId;
 };
 
 // Serialized id resolver for ESchemaFormat::InMemoryNames
@@ -761,7 +761,7 @@ public:
 	using FBatchIds::Resolve;
 	using FBatchIds::AppendString;
 
-	FMemoryBatchIds(FReadBatchId Batch, const FIdsBase& InNames) : FBatchIds(Batch), Names(InNames) {}
+	FMemoryBatchIds(FSchemaBatchId Batch, const FIdsBase& InNames) : FBatchIds(Batch), Names(InNames) {}
 
 	virtual uint32				NumNames() const override						{ return Names.NumNames(); }
 	virtual uint32				NumNestedScopes() const override				{ return Names.NumNestedScopes(); }

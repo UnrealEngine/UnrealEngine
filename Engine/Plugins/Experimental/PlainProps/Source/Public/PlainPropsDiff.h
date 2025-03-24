@@ -49,6 +49,6 @@ struct FReadDiffNode
 struct FReadDiffPath : public TArray<FReadDiffNode, TInlineAllocator<16>> {};
 
 bool PLAINPROPS_API DiffStruct(FStructView A, FStructView B, FReadDiffPath& Out);
-bool PLAINPROPS_API DiffSchemas(FReadBatchId A, FReadBatchId B);
+bool PLAINPROPS_API DiffSchemas(FSchemaBatchId A, FSchemaBatchId B);
 
 } // namespace PlainProps

@@ -622,7 +622,7 @@ public:
 		FDeclarations& InTypes,
 		FParsedSchemas& InSchemas);
 
-	FBuiltStruct* ParseMembers(FDeclId SchemaId);
+	FBuiltStruct* ParseMembers(FDeclId Id);
 
 private:
 	FDebugIds GetDebug() const { return FDebugIds(Names); }
@@ -636,7 +636,7 @@ private:
 	bool AdvanceToNextMember();
 	FDeclId ParseDynamicStructType();
 
-	[[nodiscard]] FBuiltStruct* BuildAndReset(FDeclId Schema);
+	[[nodiscard]] FBuiltStruct* BuildAndReset(FDeclId Id);
 
 	[[nodiscard]] FTypedRange	ParseLeaves(const FMemberSchema& RangeSchema, FScopedTokenReader RangeTokens);
 	[[nodiscard]] FTypedRange	ParseStructs(const FMemberSchema& RangeSchema, FScopedTokenReader RangeTokens);

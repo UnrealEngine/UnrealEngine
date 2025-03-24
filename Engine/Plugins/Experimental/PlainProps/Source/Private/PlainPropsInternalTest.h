@@ -9,9 +9,9 @@
 namespace PlainProps
 {
 
-class FReadBatchId;
+class FSchemaBatchId;
 struct FStructView;
 
-[[nodiscard]] FReadBatchId ParseBatch(TArray64<uint8>& OutData, TArray<FStructView>& OutObjects, FUtf8StringView YamlView);
+[[nodiscard]] FSchemaBatchId ParseBatch(TArray64<uint8>& OutData, TArray<FStructView>& OutObjects, FUtf8StringView YamlView);
 
 } // namespace PlainProps

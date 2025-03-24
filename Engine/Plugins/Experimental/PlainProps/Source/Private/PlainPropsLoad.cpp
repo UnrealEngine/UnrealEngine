@@ -238,7 +238,7 @@ struct FLoadIdBinderDummy
 
 struct FLoadBatch
 {
-	FReadBatchId			ReadId; // Needed to access schemas for custom struct loading
+	FSchemaBatchId			BatchId; // Needed to access schemas for custom struct loading
 	uint32					NumReadSchemas;
 	uint32					NumPlans;
 	FLoadStructPlan			Plans[0];
@@ -534,7 +534,7 @@ static TOptional<TConstArrayView<T>> GetContiguousSubset(TConstArrayView<T> View
 struct FLoadPlanner
 {
 	// Constructor parameters
-	const FReadBatchId								ReadId;
+	const FSchemaBatchId							BatchId;
 	const FDeclarations&							Declarations;
 	const FCustomBindings&							Customs;
 	const FSchemaBindings&							Schemas;
@@ -548,7 +548,7 @@ struct FLoadPlanner
 	
 	FLoadBatchPtr CreatePlans(ESchemaFormat Format)
 	{
-		check(NumStructSchemas(ReadId) == RuntimeIds.Num());
+		check(NumStructSchemas(BatchId) == RuntimeIds.Num());
 
 		// Make load plans for saved schemas
 		const uint32 NumPlans = RuntimeIds.Num();
@@ -623,7 +623,7 @@ private:
 		SIZE_T Bytes = sizeof(FLoadBatch) + sizeof(FLoadStructPlan) * NumPlans
 					 + Align(sizeof(FStructSchemaId) * NumMappings, alignof(FSchemaBinding))
 					 + SubsetSchemaData.Num();
-		FLoadBatch Header = { ReadId, NumReadSchemas, NumPlans };
+		FLoadBatch Header = { BatchId, NumReadSchemas, NumPlans };
 		FLoadBatch* Out = new (FMemory::Malloc(Bytes)) FLoadBatch{Header};
 		FMemory::Memcpy(Out->Plans, Plans.GetData(), sizeof(FLoadStructPlan) * NumPlans);
 
@@ -739,9 +739,8 @@ private:
 		FInnerStructSchemaIterator SchemaIt(Schema);
 		for (FInnerStruct Inner : Inners)
 		{
-			// Todo: Rename FReadBatchId ReadId everywhere
-			FStructSchemaId ReadId_ = SchemaIt.GrabMemberStruct(Inner.Name);
-			*OutLoadIdIt++ = LoadIds.BindLoadId(ReadId_, Inner.Id);
+			FStructSchemaId ReadId = SchemaIt.GrabMemberStruct(Inner.Name);
+			*OutLoadIdIt++ = LoadIds.BindLoadId(ReadId, Inner.Id);
 		}
 		check((void*)OutLoadIdIt == SubsetSchemaData.GetData() + SubsetSchemaData.Num());
 
@@ -791,7 +790,7 @@ private:
 	template<class LoadIdBinder>
 	FLoadStructPlan CreatePlanInner(FLoadIdMapping Mapping, LoadIdBinder& LoadIds)
 	{
-		const FStructSchema& From = ResolveStructSchema(ReadId, Mapping.ReadId);
+		const FStructSchema& From = ResolveStructSchema(BatchId, Mapping.ReadId);
 		
 		TConstArrayView<FInnerStruct> LoweredInners;
 		if constexpr (std::is_same_v<LoadIdBinder, FLoadIdBinderDummy>)
@@ -832,9 +831,9 @@ private:
 	}
 };
 
-FLoadBatchPtr CreateLoadPlans(FReadBatchId ReadId, const FDeclarations& Declarations, const FCustomBindings& Customs, const FSchemaBindings& Schemas, TConstArrayView<FStructId> RuntimeIds, ESchemaFormat Format)
+FLoadBatchPtr CreateLoadPlans(FSchemaBatchId BatchId, const FDeclarations& Declarations, const FCustomBindings& Customs, const FSchemaBindings& Schemas, TConstArrayView<FStructId> RuntimeIds, ESchemaFormat Format)
 {
-	return FLoadPlanner{ReadId, Declarations, Customs, Schemas, RuntimeIds}.CreatePlans(Format);
+	return FLoadPlanner{BatchId, Declarations, Customs, Schemas, RuntimeIds}.CreatePlans(Format);
 }
 
 ////////////////////////////////////////////////////////////////////////////
@@ -1234,7 +1233,7 @@ FNestedRangeLoadView FRangeLoadView::AsRanges() const
 
 static FStructView ToReadView(FStructLoadView In)
 {
-	FStructSchemaHandle ReadSchema = { In.Schema.Batch.GetReadId(In.Schema.LoadId), In.Schema.Batch.ReadId };
+	FStructSchemaHandle ReadSchema = { In.Schema.Batch.GetReadId(In.Schema.LoadId), In.Schema.Batch.BatchId };
 	return { ReadSchema, In.Values };
 }
 
@@ -1298,7 +1297,7 @@ void ConstructAndLoadStruct(void* Dst, FStructLoadView Src)
 
 void FSchemaLoadHandle::GetInnerLoadIds(TArrayView<FOptionalSchemaId> Out) const
 {
-	const FStructSchema& ReadSchema = FStructSchemaHandle{ Batch.GetReadId(LoadId), Batch.ReadId }.Resolve();
+	const FStructSchema& ReadSchema = FStructSchemaHandle{ Batch.GetReadId(LoadId), Batch.BatchId }.Resolve();
 	TConstArrayView<FMemberType> MemberTypes = ReadSchema.GetMemberTypes();
 	TConstArrayView<FMemberType> RangeTypes = ReadSchema.GetRangeTypes();
 	check(Out.Num() == MemberTypes.Num());

@@ -98,7 +98,7 @@ inline TSchemaRange<const FStructSchema>	GetStructSchemas(const FSchemaBatch& Ba
 
 //////////////////////////////////////////////////////////////////////////
 
-const FSchemaBatch& GetReadSchemas(FReadBatchId Batch);
+const FSchemaBatch& GetReadSchemas(FSchemaBatchId Batch);
 
 inline const FStructSchema& ResolveStructSchema(const FSchemaBatch& Batch, FSchemaId Id)
 {

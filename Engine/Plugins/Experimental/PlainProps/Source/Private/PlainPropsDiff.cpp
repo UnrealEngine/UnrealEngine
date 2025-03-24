@@ -273,7 +273,7 @@ static bool DiffSchemas(const FSchemaBatch& A, const FSchemaBatch& B)
 	return Diff;
 }
 
-bool DiffSchemas(FReadBatchId A, FReadBatchId B)
+bool DiffSchemas(FSchemaBatchId A, FSchemaBatchId B)
 {
 	return DiffSchemas(GetReadSchemas(A), GetReadSchemas(B));
 }

@@ -271,7 +271,7 @@ class FStableNameBatchIds final : public FStableBatchIds
 {
 	TConstArrayView<FName> Names;
 public:
-	FStableNameBatchIds(FReadBatchId Batch, TConstArrayView<FName> InNames) : FStableBatchIds(Batch), Names(InNames) {}
+	FStableNameBatchIds(FSchemaBatchId Batch, TConstArrayView<FName> InNames) : FStableBatchIds(Batch), Names(InNames) {}
 	using FStableBatchIds::AppendString;
 
 	virtual uint32				NumNames() const override							{ return static_cast<uint32>(Names.Num()); }
@@ -285,7 +285,7 @@ public:
 	using FBatchIds::Resolve;
 	using FBatchIds::AppendString;
 
-	FTranslationBatchIds(FReadBatchId Batch, FIdBinding&& InBinding) : FBatchIds(Batch), Binding(InBinding) {}
+	FTranslationBatchIds(FSchemaBatchId Batch, FIdBinding&& InBinding) : FBatchIds(Batch), Binding(InBinding) {}
 
 	virtual uint32				NumNames() const override												{ return GNames.NumNames(); }
 	virtual void				AppendString(FUtf8Builder& Out, FNameId Name) const override			{ PlainProps::AppendString(Out, GNames.ResolveName(Name)); }
@@ -314,7 +314,7 @@ static void RoundtripText(const FBatchIds& BatchIds, TConstArrayView<FStructView
 	// Parse yaml
 	TArray64<uint8> Data;
 	TArray<FStructView> ParsedObjects;
-	FReadBatchId ParsedBatch = ParseBatch(Data, ParsedObjects, YamlView);
+	FSchemaBatchId ParsedBatch = ParseBatch(Data, ParsedObjects, YamlView);
 
 	if (Format == ESchemaFormat::StableNames)
 	{
@@ -379,7 +379,7 @@ public:
 		CHECK(It.Grab<uint32>() == Magics[2]);
 
 
-		FReadBatchId Batch;
+		FSchemaBatchId Batch;
 		TOptional<FIdTranslator> RuntimeIds;
 		if (InRuntimeIds.IsEmpty())
 		{
@@ -446,7 +446,7 @@ public:
 		{
 			// Mount and use the saved schemas rather than the translated load schemas
 			// in order to verify that text roundtripping creates identical serialized ids.
-			FReadBatchId Batch = MountReadSchemas(SavedSchemas);
+			FSchemaBatchId Batch = MountReadSchemas(SavedSchemas);
 			TArray<FStructView> StableObjects(Objects);
 			for (FStructView& Struct : StableObjects)
 			{

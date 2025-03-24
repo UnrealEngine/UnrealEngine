@@ -3709,7 +3709,7 @@ public:
 		const FSchemaBatch* SavedSchemas = ValidateSchemas(It.GrabSlice(SchemasSize));
 		check(It.Grab<uint32>() == Magics[2]);
 		
-		FReadBatchId Batch = MountReadSchemas(SavedSchemas);
+		FSchemaBatchId Batch = MountReadSchemas(SavedSchemas);
 
 		// Read objects
  		while (uint64 NumBytes = It.GrabVarIntU())
@@ -3967,14 +3967,14 @@ class FStableNameBatchIds final : public FStableBatchIds
 {
 	TConstArrayView<FName> Names;
 public:
-	FStableNameBatchIds(FReadBatchId Batch, TConstArrayView<FName> InNames) : FStableBatchIds(Batch), Names(InNames) {}
+	FStableNameBatchIds(FSchemaBatchId Batch, TConstArrayView<FName> InNames) : FStableBatchIds(Batch), Names(InNames) {}
 	using FStableBatchIds::AppendString;
 
 	virtual uint32				NumNames() const override							{ return static_cast<uint32>(Names.Num()); }
 	virtual void				AppendString(FUtf8Builder& Out, FNameId Name) const override { Names[Name.Idx].AppendString(Out); }
 };
 
-[[nodiscard]] static FReadBatchId ParseBatch(
+[[nodiscard]] static FSchemaBatchId ParseBatch(
 	TArray64<uint8>& OutData,
 	TArray<FStructView>& OutObjects,
 	FUtf8StringView YamlView)
@@ -3987,7 +3987,7 @@ public:
 	const uint32 SchemasSize = It.Grab<uint32>();
 	FMemoryView SchemasView = It.GrabSlice(SchemasSize);
 	const FSchemaBatch* Schemas = ValidateSchemas(SchemasView);
-	FReadBatchId Batch = MountReadSchemas(Schemas);
+	FSchemaBatchId Batch = MountReadSchemas(Schemas);
 
 	// Grab parsed objects
 	while (uint64 NumBytes = It.GrabVarIntU())
@@ -4028,7 +4028,7 @@ static void RoundtripText(
 	UE_LOGFMT(LogPlainPropsUObject, Display, "Parsing PlainProps text using {Format}...", ToString(Format));
 	TArray64<uint8> Data;
 	TArray<FStructView> ParsedObjects;
-	FReadBatchId ParsedBatch = ParseBatch(Data, ParsedObjects, YamlView);
+	FSchemaBatchId ParsedBatch = ParseBatch(Data, ParsedObjects, YamlView);
 
 	if (Format == ESchemaFormat::StableNames)
 	{
@@ -4087,7 +4087,7 @@ public:
 		FMemoryView SavedSchemasView = It.GrabSlice(SchemasSize);
 		const FSchemaBatch* SavedSchemas = ValidateSchemas(SavedSchemasView);
 		check(It.Grab<uint32>() == Magics[2]);
-		FReadBatchId Batch = MountReadSchemas(SavedSchemas);
+		FSchemaBatchId Batch = MountReadSchemas(SavedSchemas);
 		
 		// Read objects
 		while (uint64 NumBytes = It.GrabVarIntU())
