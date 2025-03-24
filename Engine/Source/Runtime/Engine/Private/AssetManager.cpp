@@ -1808,13 +1808,8 @@ TSharedPtr<FStreamableHandle> UAssetManager::ChangeBundleStateForPrimaryAssets(
 	FAssetManagerLoadParams&& LoadParams,
 	UE::FSourceLocation Location)
 {
-	if (AssetsToChange.IsEmpty())
-	{
-		ensureAlwaysMsgf(!AddBundles.IsEmpty() || !RemoveBundles.IsEmpty() || bRemoveAllBundles,
-			TEXT("Attempted to change state on empty primary assets set."));
-		return nullptr;
-	}
-	TArray<TSharedPtr<FStreamableHandle> > AllHandles;
+	TArray<TSharedPtr<FStreamableHandle> > NewHandles, ExistingHandles;
+	TArray<FPrimaryAssetId> NewAssets;
 	int32 MoviePlayerNumAssets = 0;
 	for (const FPrimaryAssetId& PrimaryAssetId : AssetsToChange)
 	{
@@ -1868,7 +1863,7 @@ TSharedPtr<FStreamableHandle> UAssetManager::ChangeBundleStateForPrimaryAssets(
 				if (Algo::Compare(NameData->PendingState.BundleNames, NewBundleState))
 				{
 					// This will wait on any existing handles to finish
-					AllHandles.Add(NameData->PendingState.Handle);
+					ExistingHandles.Add(NameData->PendingState.Handle);
 					continue;
 				}
 
@@ -1938,7 +1933,19 @@ TSharedPtr<FStreamableHandle> UAssetManager::ChangeBundleStateForPrimaryAssets(
 				DebugName << TEXT(")");
 			}
 
-			if (!LoadParams.DownloadParams && bDownloadRequired)
+			// Callbacks will be bound to combined handle below.
+			FAssetManagerLoadParams LoadParamsWithoutCallbacks;
+			LoadParamsWithoutCallbacks.Priority = LoadParams.Priority;
+			if (LoadParams.DownloadParams)
+			{
+				LoadParamsWithoutCallbacks.DownloadParams = CopyTemp(*LoadParams.DownloadParams);
+				NewHandle = LoadAssetList(MoveTemp(PathsToLoad), MoveTemp(LoadParamsWithoutCallbacks), FString(DebugName), CopyTemp(Location));
+			}
+			else if (!bDownloadRequired)
+			{
+				NewHandle = LoadAssetList(MoveTemp(PathsToLoad), MoveTemp(LoadParamsWithoutCallbacks), FString(DebugName), CopyTemp(Location));
+			}
+			else
 			{
 				// The user previously use download params for requests with this primary asset, so we expect them going forward.
 				// See comment above where bDownloadRequired is delcared.
@@ -1948,29 +1955,6 @@ TSharedPtr<FStreamableHandle> UAssetManager::ChangeBundleStateForPrimaryAssets(
 					FStreamableError(EStreamableErrorType::DownloadError, FString::Printf(TEXT("Expected DownloadParams for %s"), *PrimaryAssetId.ToString())),
 					MoveTemp(StreamableLoadParams), FString(DebugName), CopyTemp(Location));
 			}
-			else
-			{
-				// Set pending bundle state before issuing the request, because it can be resolved immediately.
-				// OnAssetStateChangeCompleted requires this data to handle state transition correctly.
-				NameData->PendingState.BundleNames = NewBundleState;
-
-				FAssetManagerLoadParams AssetListLoadParams;
-				AssetListLoadParams.Priority = LoadParams.Priority;
-				if (AssetListLoadParams.DownloadParams)
-				{
-					AssetListLoadParams.DownloadParams = CopyTemp(*LoadParams.DownloadParams);
-				}
-				AssetListLoadParams.OnComplete.BindUObject(this, &UAssetManager::OnAssetStateChangeCompleted, PrimaryAssetId);
-				AssetListLoadParams.OnCancel.BindUObject(this, &UAssetManager::OnAssetStateChangeCompleted, PrimaryAssetId);
-	
-				NewHandle = LoadAssetList(MoveTemp(PathsToLoad), MoveTemp(AssetListLoadParams), FString(DebugName), CopyTemp(Location));
-				// save handle so possible duplicate requests will not override this one
-				// set only if loading is not completed yet because completion callback might already reset the PendingState
-				if (!NewHandle->HasLoadCompleted())
-				{
-					NameData->PendingState.Handle = NewHandle;
-				}
-			}
 
 			if (!NewHandle.IsValid())
 			{
@@ -1978,7 +1962,36 @@ TSharedPtr<FStreamableHandle> UAssetManager::ChangeBundleStateForPrimaryAssets(
 				continue;
 			}
 
-			AllHandles.Add(NewHandle);
+			if (NewHandle->HasLoadCompleted())
+			{
+				// If an error occured, don't update the current state with a bad state
+				if (NewHandle->HasError())
+				{
+					UE_LOG(LogAssetManager, Warning, TEXT("ChangeBundleStateForPrimaryAssetsInternal: Error (%s) loading asset! (%s)"), *LexToString(*NewHandle->GetError()), *PrimaryAssetId.ToString());
+				}
+				else
+				{
+					// Copy right into active
+					NameData->CurrentState.BundleNames = NewBundleState;
+					NameData->CurrentState.Handle = NewHandle;
+				}
+			}
+			else
+			{
+				// Copy into pending and set delegate
+				NameData->PendingState.BundleNames = NewBundleState;
+				NameData->PendingState.Handle = NewHandle;
+
+				NewHandle->BindCompleteDelegate(FStreamableDelegateWithHandle::CreateWeakLambda(this,
+					[this, PrimaryAssetId](const TSharedPtr<FStreamableHandle>& Handle)
+					{
+						OnAssetStateChangeCompleted(Handle, PrimaryAssetId, FStreamableDelegateWithHandle());
+					}
+				));
+			}
+
+			NewHandles.Add(NewHandle);
+			NewAssets.Add(PrimaryAssetId);
 		}
 		else
 		{
@@ -1986,17 +1999,62 @@ TSharedPtr<FStreamableHandle> UAssetManager::ChangeBundleStateForPrimaryAssets(
 		}
 	}
 
-	FStreamableAsyncLoadParams CombinedHandleParams;
-	CombinedHandleParams.OnComplete = MoveTemp(LoadParams.OnComplete);
-	CombinedHandleParams.OnCancel = MoveTemp(LoadParams.OnCancel);
-	CombinedHandleParams.OnUpdate = MoveTemp(LoadParams.OnUpdate);
+	TSharedPtr<FStreamableHandle> ReturnHandle;
+	if (NewHandles.Num() > 1 || ExistingHandles.Num() > 0)
+	{
+		// If multiple handles or we have an old handle, need to make wrapper handle
+		NewHandles.Append(ExistingHandles);
 
-	return StreamableManager.CreateCombinedHandle(
-		AllHandles,
-		FStreamableHandle::HandleDebugName_CombinedHandle,
-		EStreamableManagerCombinedHandleOptions::None,
-		MoveTemp(CombinedHandleParams),
-		CopyTemp(Location));
+		ReturnHandle = StreamableManager.CreateCombinedHandle(
+			NewHandles,
+			FStreamableHandle::HandleDebugName_CombinedHandle,
+			EStreamableManagerCombinedHandleOptions::None,
+			FStreamableAsyncLoadParams{},
+			CopyTemp(Location));
+	}
+	else if (NewHandles.Num() == 1)
+	{
+		ReturnHandle = NewHandles[0];
+		ensure(NewAssets.Num() == 1);
+
+		if (!ReturnHandle->HasLoadCompleted()) // OnAssetStateChangeCompleted should only be called for pending handles
+		{
+			// If only one handle, return it and add callback
+			// Call internal callback and external callback when it finishes
+			LoadParams.OnComplete = FStreamableDelegateWithHandle::CreateWeakLambda(this,
+				[this, PrimaryAssetId = NewAssets[0], DelegateToCall = MoveTemp(LoadParams.OnComplete)](const TSharedPtr<FStreamableHandle>& Handle) mutable
+				{
+					OnAssetStateChangeCompleted(Handle, PrimaryAssetId, MoveTemp(DelegateToCall));
+				});
+		}
+	}
+
+	if (ReturnHandle)
+	{
+		// Call delegate or bind to handle
+		if (ReturnHandle->HasLoadCompleted())
+		{
+			FStreamableHandle::ExecuteDelegate(MoveTemp(LoadParams.OnComplete), ReturnHandle);
+		}
+		else if (ReturnHandle->WasCanceled())
+		{
+			FStreamableHandle::ExecuteDelegate(MoveTemp(LoadParams.OnCancel), ReturnHandle);
+		}
+		else
+		{
+			// Call external callback when completed
+			ReturnHandle->BindCompleteDelegate(MoveTemp(LoadParams.OnComplete));
+			ReturnHandle->BindCancelDelegate(MoveTemp(LoadParams.OnCancel));
+			ReturnHandle->BindUpdateDelegate(MoveTemp(LoadParams.OnUpdate));
+		}
+	}
+	else
+	{
+		// Call completion callback, nothing to do
+		FStreamableHandle::ExecuteDelegate(MoveTemp(LoadParams.OnComplete));
+	}
+
+	return ReturnHandle;
 }
 
 TSharedPtr<FStreamableHandle> UAssetManager::ChangeBundleStateForMatchingPrimaryAssets(const TArray<FName>& NewBundles, const TArray<FName>& OldBundles, FAssetManagerLoadParams&& LoadParams, UE::FSourceLocation Location)
@@ -2109,34 +2167,33 @@ TSharedPtr<FStreamableHandle> UAssetManager::PredownloadPrimaryAssets(const TArr
 	return TSharedPtr<FStreamableHandle>();
 }
 
-void UAssetManager::OnAssetStateChangeCompleted(TSharedPtr<FStreamableHandle> BoundHandle, FPrimaryAssetId PrimaryAssetId)
+void UAssetManager::OnAssetStateChangeCompleted(const TSharedPtr<FStreamableHandle>& BoundHandle, const FPrimaryAssetId& PrimaryAssetId, FStreamableDelegateWithHandle&& WrappedDelegate)
 {
 	FPrimaryAssetData* NameData = GetNameData(PrimaryAssetId);
 
 	if (NameData)
 	{
-		if (!NameData->PendingState.Handle.IsValid() || NameData->PendingState.Handle == BoundHandle)
+		NotifyOnAssetStateChangeCompleted(PrimaryAssetId);
+
+		if (NameData->PendingState.Handle == BoundHandle)
 		{
 			// If an error occured, don't update the current state with a bad state
 			if (BoundHandle->HasError())
 			{
 				UE_LOG(LogAssetManager, Warning, TEXT("OnAssetStateChangeCompleted: Received error (%s) loading asset! (%s)"), *LexToString(*BoundHandle->GetError()), *PrimaryAssetId.ToString());
 			}
-			else if (BoundHandle->WasCanceled())
-			{
-				UE_LOG(LogAssetManager, Verbose, TEXT("OnAssetStateChangeCompleted: Request was canceled (%s)"), *PrimaryAssetId.ToString());
-			}
 			else
 			{
-				NameData->CurrentState.Handle = BoundHandle;
+				NameData->CurrentState.Handle = NameData->PendingState.Handle;
 				NameData->CurrentState.BundleNames = NameData->PendingState.BundleNames;
-				
-				NotifyOnAssetStateChangeCompleted(PrimaryAssetId);
 			}
 
+			WrappedDelegate.ExecuteIfBound(BoundHandle);
+
+			// Clear old state, but don't cancel handle as we just copied it into current
 			NameData->PendingState.Reset(false);
 		}
-		else if (NameData->PendingState.Handle.IsValid())
+		else
 		{
 			UE_LOG(LogAssetManager, Verbose, TEXT("OnAssetStateChangeCompleted: Received after pending data changed, ignoring (%s)"), *PrimaryAssetId.ToString());
 		}

@@ -2297,7 +2297,7 @@ TSharedPtr<FStreamableHandle> FStreamableManager::CreateCombinedHandle(
 	FStreamableAsyncLoadParams&& Params,
 	UE::FSourceLocation Location)
 {
-	if (ChildHandles.IsEmpty())
+	if (!ensure(ChildHandles.Num() > 0))
 	{
 		// Complete immediately if nothing to load
 		Params.OnComplete.ExecuteIfBound(nullptr);
