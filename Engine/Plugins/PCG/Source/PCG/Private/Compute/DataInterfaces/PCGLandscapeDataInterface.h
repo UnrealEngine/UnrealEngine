@@ -154,6 +154,8 @@ protected:
 		bool IsValid() const;
 	
 		FTextureRHIRef PageTableRef;
+		FTextureRHIRef PageTableIndirectionRef;
+		bool bIsAdaptive = false;
 		FUintVector4 PageTableUniforms[2];
 		FVector4 WorldToUvParameters[4];
 	};
