@@ -747,8 +747,10 @@ struct FReferencerInformationList
 
 #if UE_BUILD_DOCS || defined(__INTELLISENSE__ )
 #define UCLASS(...)
+#define VINTERFACES(...)
 #else
 #define UCLASS(...) BODY_MACRO_COMBINE(CURRENT_FILE_ID,_,__LINE__,_PROLOG)
+#define VINTERFACES(...) BODY_MACRO_COMBINE(CURRENT_FILE_ID,_,__LINE__,_VINTERFACES)
 #endif
 
 #define UINTERFACE(...) UCLASS()

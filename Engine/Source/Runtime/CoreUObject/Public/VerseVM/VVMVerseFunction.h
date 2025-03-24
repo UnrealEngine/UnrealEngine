@@ -9,7 +9,7 @@
 #include "VVMVerseFunction.generated.h"
 
 // A UFunction wrapper for a VerseVM callee (VFunction or VNativeFunction)
-UCLASS()
+UCLASS(MinimalAPI)
 class UVerseFunction : public UFunction
 {
 	GENERATED_BODY()
@@ -17,6 +17,9 @@ class UVerseFunction : public UFunction
 public:
 	COREUOBJECT_API explicit UVerseFunction(const FObjectInitializer& ObjectInitializer);
 	COREUOBJECT_API explicit UVerseFunction(const FObjectInitializer& ObjectInitializer, UFunction* InSuperFunction, EFunctionFlags InFunctionFlags = FUNC_None, SIZE_T ParamsSize = 0);
+
+	// The alternate name is used between the native function declaration and the expected verse name
+	FName AlternateName;
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 	static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);

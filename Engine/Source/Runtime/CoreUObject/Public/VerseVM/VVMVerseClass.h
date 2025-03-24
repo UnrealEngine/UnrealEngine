@@ -296,6 +296,7 @@ public:
 	COREUOBJECT_API bool IsConstructorEpicInternal() const { return (SolClassFlags & VCLASS_EpicInternalConstructor) != VCLASS_None; }
 	COREUOBJECT_API bool IsFinalSuper() const { return (SolClassFlags & VCLASS_FinalSuper) != VCLASS_None; }
 	COREUOBJECT_API bool IsExplicitlyCastable() const { return (SolClassFlags & VCLASS_Castable) != VCLASS_None; }
+	COREUOBJECT_API bool IsUHTNative() const { return (SolClassFlags & VCLASS_UHTNative) != VCLASS_None; }
 
 	COREUOBJECT_API const FVerseClassVarAccessors* FindAccessors(FName VarName) const
 	{

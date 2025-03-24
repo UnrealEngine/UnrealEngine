@@ -66,17 +66,35 @@ void ConstructUVerseFunction(UFunction** SingletonPtr, const UECodeGen_Private::
 {
 	UECodeGen_Private::ConstructUFunctionHelper<UVerseFunction>(*SingletonPtr, Params, SingletonPtr,
 		[](UObject* Outer, UFunction* Super, FName FuncName, const UECodeGen_Private::FVerseFunctionParams& Params) -> UFunction* {
-			return new (EC_InternalUseOnlyConstructor, Outer, FuncName, Params.ObjectFlags) UVerseFunction(
+			UVerseFunction* NewFunction = new (EC_InternalUseOnlyConstructor, Outer, FuncName, Params.ObjectFlags) UVerseFunction(
 				FObjectInitializer(),
 				Super,
 				Params.FunctionFlags,
 				Params.StructureSize);
+			NewFunction->AlternateName = FName(UTF8_TO_TCHAR(Params.AlternateName));
+			return NewFunction;
 		});
 }
 
 void ConstructUVerseClass(UClass*& OutClass, const UECodeGen_Private::FClassParams& Params)
 {
 	UECodeGen_Private::ConstructUClassHelper<UVerseClass>(OutClass, Params, [](UVerseClass* VerseClass, const UECodeGen_Private::FClassParams& Params) {
+		if (int32 NumImplementedInterfaces = Params.NumImplementedInterfaces)
+		{
+			for (const UECodeGen_Private::FImplementedInterfaceParams *ImplementedInterface = Params.ImplementedInterfaceArray, *ImplementedInterfaceEnd = ImplementedInterface + NumImplementedInterfaces;
+				 ImplementedInterface != ImplementedInterfaceEnd; ++ImplementedInterface)
+			{
+				if (ImplementedInterface->bDirectInterface)
+				{
+					UClass* (*ClassFunc)() = ImplementedInterface->ClassFunc;
+					UClass* InterfaceClass = ClassFunc ? ClassFunc() : nullptr;
+					if (InterfaceClass != nullptr)
+					{
+						VerseClass->DirectInterfaces.Add(CastChecked<UVerseClass>(InterfaceClass));
+					}
+				}
+			}
+		}
 	});
 }
 

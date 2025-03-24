@@ -3948,6 +3948,7 @@ namespace UECodeGen_Private
 
 	struct FVerseFunctionParams : FFunctionBaseParams
 	{
+		const char*							AlternateName;
 	};
 
 	struct FEnumParams
@@ -4004,6 +4005,7 @@ namespace UECodeGen_Private
 		UClass* (*ClassFunc)();
 		int32     Offset;
 		bool      bImplementedByK2;
+		bool      bDirectInterface = false; // Used by verse
 	};
 
 	struct FClassParams

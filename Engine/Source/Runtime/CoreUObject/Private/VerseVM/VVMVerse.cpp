@@ -83,9 +83,13 @@ void VerseVM::SetEngineEnvironment(IEngineEnvironment* Environment)
 
 bool VerseVM::IsUHTGeneratedVerseVNIObject(UObject* Object)
 {
-	if (UVerseClass* VerseClass = Cast<UVerseClass>(Object))
+	if (Object == nullptr)
 	{
-		return (VerseClass->SolClassFlags & VCLASS_UHTNative) != 0;
+		return false;
+	}
+	else if (UVerseClass* VerseClass = Cast<UVerseClass>(Object))
+	{
+		return VerseClass->IsUHTNative();
 	}
 	else if (UVerseStruct* VerseStruct = Cast<UVerseStruct>(Object))
 	{
