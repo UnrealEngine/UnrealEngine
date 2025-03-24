@@ -236,7 +236,6 @@ namespace Chaos::Softs
 		TUniquePtr <TArray<FSolverReal>> AllSkinEMeshArray;
 		TUniquePtr <TArray<int32>> ParticleComponentIndex;
 		TMap<int32, TSet<int32>> ParticleTriangleExclusionMap;
-		TUniquePtr <FSolverParticles> ReferencePositions;
 		//Muscle Activation Variables
 		TUniquePtr<Softs::FMuscleActivationConstraints<Softs::FSolverReal, Softs::FSolverParticles>> MuscleActivationConstraints;		
 		TMap<FThreadingProxy::FKey, int32> MuscleIndexOffset;
