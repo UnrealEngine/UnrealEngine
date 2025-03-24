@@ -24,6 +24,7 @@ public:
     const Eigen::SparseVector<T> GetWeights(const Eigen::VectorX<T>& rawControls) const;
     const std::vector<std::string>& GetNames() const;
     const Eigen::VectorX<T>& GetPcaCoefficients(int idx) const;
+    const Eigen::Matrix3X<T>& GetPcaOffsets(int idx) const;
 
 
     const Eigen::Matrix3X<T> EvaluateDelta(const Eigen::SparseVector<T>& weights) const;

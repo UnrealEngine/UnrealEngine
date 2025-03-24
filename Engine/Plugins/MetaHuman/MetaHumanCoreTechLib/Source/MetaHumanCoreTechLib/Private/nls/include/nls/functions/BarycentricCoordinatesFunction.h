@@ -38,6 +38,7 @@ public:
         {
             SparseMatrix<T> localJacobian(R * numElements, vertices.Size());
             localJacobian.reserve(numElements * C * R);
+            std::vector<Eigen::Triplet<T>> triplets;
             for (int i = 0; i < numElements; ++i)
             {
                 for (int k = 0; k < R; ++k)
@@ -48,20 +49,19 @@ public:
                         const T w = barycentricCoordinates[i].Weight(j);
                         const int vID = barycentricCoordinates[i].Index(j);
                         if (w != T(0.0)) // negative barycentric weights are allowed
-                        // we are (likely) filling the sparse matrix row out of order, but the Jacobian.Premultiply() function
-                        // below can handle this
+                        // eigen assertion fails if we do out of order inserts, hence triplets
                         {
-                            localJacobian.insertBackByOuterInner(i * R + k, vID * R + k) = w;
+                            triplets.emplace_back(i * R + k, vID * R + k, w);
                         }
                     }
                 }
             }
-            localJacobian.finalize();
+            localJacobian.setFromTriplets(triplets.begin(), triplets.end());
             Jacobian = vertices.Jacobian().Premultiply(localJacobian);
         }
 
         return DiffDataMatrix<T, R, -1>(R, numElements, DiffData<T>(std::move(result), Jacobian));
-    }   
+    }
 
 
     static DiffDataMatrix<T, R, -1> Evaluate(const DiffDataMatrix<T, R, -1>& vertices, const std::vector<BarycentricCoordinatesExt<T, C>>& barycentricCoordinates)
@@ -79,6 +79,7 @@ public:
         {
             SparseMatrix<T> localJacobian(R * numElements, vertices.Size());
             localJacobian.reserve(numElements * C * R);
+            std::vector<Eigen::Triplet<T>> triplets;
             for (int i = 0; i < numElements; ++i)
             {
                 for (int k = 0; k < R; ++k)
@@ -89,20 +90,19 @@ public:
                         const T w = barycentricCoordinates[i].Weight(j);
                         const int vID = barycentricCoordinates[i].Index(j);
                         if (w != T(0.0)) // negative barycentric weights are allowed
-                        // we are (likely) filling the sparse matrix row out of order, but the Jacobian.Premultiply() function
-                        // below can handle this
+                        // eigen assertion fails if we do out of order inserts, hence triplets
                         {
-                            localJacobian.insertBackByOuterInner(i * R + k, vID * R + k) = w;
+                            triplets.emplace_back(i * R + k, vID * R + k, w);
                         }
                     }
                 }
             }
-            localJacobian.finalize();
+            localJacobian.setFromTriplets(triplets.begin(), triplets.end());
             Jacobian = vertices.Jacobian().Premultiply(localJacobian);
         }
 
         return DiffDataMatrix<T, R, -1>(R, numElements, DiffData<T>(std::move(result), Jacobian));
-    }   
+    }
 };
 
 
@@ -155,8 +155,6 @@ public:
 
         return DiffDataMatrix<T, 3, -1>(3, numElements, DiffData<T>(std::move(result), Jacobian));
     }
-
-    
 };
 
 CARBON_NAMESPACE_END(TITAN_NAMESPACE)

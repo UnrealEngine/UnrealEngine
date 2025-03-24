@@ -59,15 +59,16 @@ std::map<std::string, Eigen::VectorXf> RigCalibration::CalibrateExpressionsAndSk
     std::map<std::string, std::pair<int, int>> skinningParamsRange;
     if (dataContainsSkinningModel)
     {
-        int numVariables = 0;
+        int currentStart = 0;
         for (const auto& [regionName, model] : skinningModel)
         {
-            skinningParamsRange[regionName] = std::make_pair(numVariables, (int)model.modes.cols());
-            numVariables += (int)model.modes.cols();
+            int currentEnd = currentStart + (int)model.modes.cols();
+            skinningParamsRange[regionName] = std::make_pair(currentStart, currentEnd);
+            currentStart = currentEnd;
 
         }
 
-        outputParams[data->GetSkinningName()] = Eigen::VectorXf::Zero(numVariables);
+        outputParams[data->GetSkinningName()] = Eigen::VectorXf::Zero(currentStart);
         expectedNumOutput++;
     }
 
@@ -86,8 +87,8 @@ std::map<std::string, Eigen::VectorXf> RigCalibration::CalibrateExpressionsAndSk
         }
     }
 
-    auto geneCodeMatrices = data->GetRegionGeneCodeMatrices();
-    auto geneCodeRanges = data->GetRegionGeneCodeExprRanges();
+    const auto& geneCodeMatrices = data->GetRegionGeneCodeMatrices();
+    const auto& geneCodeRanges = data->GetRegionGeneCodeExprRanges();
 
     auto calibrateRegion = [&](int startRegionIt, int endRegionIt) 
     {
@@ -175,7 +176,7 @@ std::map<std::string, Eigen::VectorXf> RigCalibration::CalibrateExpressionsAndSk
             if (skinningIt != data->GetSkinningModelRegions().end())
             {
                 auto outputParamsIt = outputParams.find(data->GetSkinningName());
-                const auto& [start, size] = skinningParamsRange.at(regionName);
+                const auto& [start, end] = skinningParamsRange.at(regionName);
 
                 const auto expressionRangeForRegionIt = expressionRangesForRegion.find(data->GetSkinningName());
                 if (expressionRangeForRegionIt == expressionRangesForRegion.end())
@@ -186,7 +187,7 @@ std::map<std::string, Eigen::VectorXf> RigCalibration::CalibrateExpressionsAndSk
                 const auto [skinningStart, skinningEnd] = expressionRangeForRegionIt->second;
                 Eigen::VectorXf regionParams = allWeights.segment(skinningStart, skinningEnd - skinningStart);
 
-                outputParamsIt->second.segment(start, size) = regionParams;
+                outputParamsIt->second.segment(start, end - start) = regionParams;
             }
 
             // expressions including neutral

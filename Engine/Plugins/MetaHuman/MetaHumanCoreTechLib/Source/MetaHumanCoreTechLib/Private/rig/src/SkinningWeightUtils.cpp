@@ -268,7 +268,7 @@ void PropagateSkinningWeightsToHigherLOD(const std::vector<BarycentricCoordinate
     {
         if (jointRig.GetJointIndex(map.first) == -1)
         {
-            CARBON_CRITICAL("joint {} is not present in jointRig", map.first);
+            LOG_ERROR("joint {} is not present in jointRig", map.first);
             for (const auto & mapInner : map.second)
             {
                 if (jointRig.GetJointIndex(mapInner.first) == -1)
@@ -334,9 +334,12 @@ void SortPruneAndRenormalizeSkinningWeights(SparseMatrix<T>& skin, int maxSkinWe
         std::vector<typename SparseMatrix<T>::InnerIterator> its;
         for (typename SparseMatrix<T>::InnerIterator it(skin, vID); it; ++it)
         {
-            if (it.value() != T(0))
+            if (it.value() > T(0))
             {
                 its.push_back(it);
+            } else 
+            {
+                it.valueRef()= T(0);
             }
         }
         // sort and prune down the weights

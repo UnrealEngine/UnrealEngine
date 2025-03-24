@@ -97,7 +97,8 @@ public:
 
     //! Update @p State using preset body at index @p PresetBodyIndex
     TITAN_API void SelectPresetBody(State& State, int PresetBodyIndex) const;
-    //! Calculates the combined body vertex influence weights for the supplied body state at each lod; the body must have a mixer component present for this to work
+
+    //! Calculates the combined body vertex influence weights for the supplied body state at each lod; the body must have a pca skinning model
     TITAN_API void GetVertexInfluenceWeights(const State& State, std::vector<TITAN_NAMESPACE::SparseMatrix<float>>& vertexInfluenceWeights) const;
 
     //! @returns the numbers of physics body volumes
@@ -120,6 +121,17 @@ public:
     TITAN_API bool BlendPresets(State& state, int RegionIndex, const std::vector<std::pair<float, std::string>>& alphaAndPresetNames, BodyAttribute Type) const;
 
     TITAN_API bool SetVertexDeltaScale(State& state, float VertexDeltaScale) const;
+
+    struct FitToTargetOptions {
+        //! whether to keep the skeleton fixed
+        bool fitSkeleton{false};
+        //! whether to fit the scale
+        bool fitScale{false};
+        //! whether to fit rigid transform
+        bool fitRigid{false};
+    };
+
+    TITAN_API bool FitToTarget(State& state, const FitToTargetOptions& options, const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& InVertices) const;
 
     //! Calculate measurements on the combined body vertices
     TITAN_API bool GetMeasurements(Eigen::Ref<const Eigen::Matrix<float, 3, -1>> combinedBodyAndFaceVertices, Eigen::VectorXf& measurements, std::vector<std::string>& measurementNames) const;
@@ -153,6 +165,7 @@ public:
     av::ConstArrayView<float> GetPose() const;
 
     Eigen::Matrix3Xf GetContourVertices(int ConstraintIndex) const;
+    Eigen::Matrix3Xf GetContourDebugVertices(int ConstraintIndex) const;
 
     int GetConstraintNum() const;
     const std::string& GetConstraintName(int ConstraintIndex) const;
@@ -160,9 +173,6 @@ public:
     bool GetConstraintTarget(int ConstraintIndex, float& OutTarget) const;
     bool SetConstraintTarget(int ConstraintIndex, float Target);
     bool RemoveConstraintTarget(int ConstraintIndex);
-
-    bool UseMixer() const;
-    void SetUseMixer(bool bInUseMixer);
 
     float VertexDeltaScale() const;
 

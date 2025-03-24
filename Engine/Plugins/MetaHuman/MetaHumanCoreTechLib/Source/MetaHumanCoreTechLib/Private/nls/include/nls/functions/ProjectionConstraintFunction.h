@@ -31,14 +31,10 @@ public:
             triplets.reserve(inputVector.Size() * projectionVectors.size());
 
             for (int i = 0; i < projectionVectors.size(); i++) {
-                const T dot = inputVector.Value().head(projectionVectors[i].size()).dot(projectionVectors[i]);
-                const T pvs = projectionVectors[i].squaredNorm();
-                const T proj = dot / pvs;
-
+                const T proj = inputVector.Value().head(projectionVectors[i].size()).dot(projectionVectors[i]);
+                
                 for (int j = 0; j < projectionVectors[i].size(); j++) {
-                    if (std::abs(projectionVectors[i][j]) > T(1e-7)) {
-                        triplets.push_back(Eigen::Triplet<T>(i, j, (projectionVectors[i][j] / pvs) * sqrtw));
-                    }
+                    triplets.push_back(Eigen::Triplet<T>(i, j, (projectionVectors[i][j]) * sqrtw));
                 }
                 residual[i] = (proj - targetValues[i]) * sqrtw;
             }

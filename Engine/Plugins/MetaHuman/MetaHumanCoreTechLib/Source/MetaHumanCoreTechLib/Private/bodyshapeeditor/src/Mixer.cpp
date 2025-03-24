@@ -93,7 +93,7 @@ void Mixer<T>::InitFromJson(const JsonElement& json)
         const std::vector<T> coeffs = json["weights"].Get<std::vector<T>>();
         pcaWeights = Eigen::Map<const Eigen::VectorX<T>>(coeffs.data(), coeffs.size());
     }
-    if (pcaWeights.size() != pcaCoefficients[0].size())
+    if (pcaCoefficients.size() > 0 && pcaWeights.size() != pcaCoefficients[0].size())
     {
         pcaWeights = Eigen::VectorX<T>::Ones(pcaCoefficients[0].size());
     }
@@ -240,7 +240,7 @@ void Mixer<T>::WriteToDNA(dna::Writer* writer) const
 template <class T>
 const Eigen::SparseVector<T> Mixer<T>::GetWeights(const Eigen::VectorX<T>& rawControls) const
 {
-    const int numNeighbors = 3;
+    const int numNeighbors = std::min<int>(3, (int)pcaCoefficients.size());
 
     Eigen::SparseVector<T> result(pcaCoefficients.size());
 
@@ -271,6 +271,11 @@ const Eigen::SparseVector<T> Mixer<T>::GetWeights(const Eigen::VectorX<T>& rawCo
             sum += w;
         }
     }
+    if (sum == 0)
+    {
+        sum = 1.0;
+        result.insert(idx[0]) = 1.0f;
+    }
     result /= sum;
 
     return result;
@@ -291,6 +296,17 @@ const Eigen::VectorX<T>& Mixer<T>::GetPcaCoefficients(int idx) const
     }
     return pcaCoefficients[idx];
 }
+
+template <class T>
+const Eigen::Matrix3X<T>& Mixer<T>::GetPcaOffsets(int idx) const
+{
+    if ((idx < 0) || (idx >= (int)pcaOffsets.size()))
+    {
+        CARBON_CRITICAL("invalid index {} for mixer (size {})", idx, pcaOffsets.size());
+    }
+    return pcaOffsets[idx];
+}
+
 
 template <class T>
 const Eigen::Matrix3X<T> Mixer<T>::EvaluateDelta(const Eigen::SparseVector<T>& weights) const

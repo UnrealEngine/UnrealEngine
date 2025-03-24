@@ -7,7 +7,7 @@
 #include <carbon/io/JsonIO.h>
 #include <nls/geometry/BarycentricCoordinates.h>
 #include <nls/geometry/Mesh.h>
-#include <nls/geometry/MeshTools.h>
+#include <nls/geometry/HalfEdgeMesh.h>
 
 #include <arrayview/ArrayView.h>
 #include <arrayview/StringView.h>
@@ -30,23 +30,18 @@ public:
                                                const Eigen::Matrix<float, 3, -1>& mesh,
                                                const Eigen::VectorXf& RawControls);
 
-    static void UpdateBodyMeasurementPoints(const std::shared_ptr<const Mesh<float>>& topology,
-                                            const std::shared_ptr<const Mesh<float>>& mesh,
-                                            std::vector<BodyMeasurement>& measurements);
-
-    /**
-     * Update all contour points (note that it is the callers responsibility to ensure that
-     * @p tree needs to match @p vertices and @p triangles
-     */
+    //! Update all measurement points (note that it is the callers responsibility to ensure that meshTools has been prepared with the right topology and half edge data structure
     static void UpdateBodyMeasurementPoints(std::vector<BodyMeasurement>& measurements,
-                                            const std::shared_ptr<const Mesh<float>>& topology,
-                                            const std::shared_ptr<const Mesh<float>>& currentMesh,
-                                            const std::shared_ptr<MeshTools>& meshTools,
-                                            TaskThreadPool* threadPool);
+                                            const Eigen::Matrix<float, 3, -1>& vertices,
+                                            const Eigen::Matrix<float, 3, -1>& vertexNormals,
+                                            const HalfEdgeMesh<float>& heTopology,
+                                            TaskThreadPool* threadPool,
+                                            bool debug = false);
 
     static BodyMeasurement CreateSemanticMeasurement(const std::string& name, const Eigen::VectorXf& weights);
 
     Eigen::Matrix3Xf GetMeasurementPoints(const Eigen::Matrix3Xf& vertices, int resampling) const;
+    Eigen::Matrix3Xf GetMeasurementDebugPoints(const Eigen::Matrix3Xf& vertices) const;
 
     type_t GetType() const { return m_type; }
     const std::string& GetName() const { return m_name; }
@@ -63,6 +58,7 @@ private:
     Eigen::Vector3f m_normal;
     int m_numVertices{};
     std::vector<BarycentricCoordinates<float>> m_barycentricCoordinates;
+    std::vector<Eigen::Vector3f> m_debugPoints;
 
 };
 

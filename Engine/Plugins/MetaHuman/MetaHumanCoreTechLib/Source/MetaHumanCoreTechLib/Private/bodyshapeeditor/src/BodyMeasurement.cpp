@@ -2,11 +2,13 @@
 
 #include <bodyshapeeditor/BodyMeasurement.h>
 #include <carbon/io/JsonIO.h>
+#include <carbon/utils/Timer.h>
 #include <nls/geometry/BarycentricCoordinates.h>
 #include <nls/geometry/CatmullRom.h>
-#include <nls/geometry/MeshTools.h>
 #include <nls/geometry/Mesh.h>
 #include <nls/math/Math.h>
+
+#include "BodyMeasurementHelper.h"
 
 #include <string>
 #include <vector>
@@ -161,8 +163,8 @@ Eigen::VectorXf BodyMeasurement::GetBodyMeasurements(const std::vector<BodyMeasu
         // TODO add actual weights
         else if (measurement.m_type == BodyMeasurement::Semantic)
         {
-            CARBON_ASSERT(RawControls.size() >= measurement.m_weights.size(), "measurement.cpp semantic constrain has more weights then raw controls: {} vs {}", RawControls.size(), measurement.m_weights.size());
-            result[i] = RawControls.head(measurement.m_weights.size()).dot(measurement.m_weights) / measurement.m_weights.squaredNorm();
+            CARBON_ASSERT(RawControls.size() >= measurement.m_weights.size(), "measurement.cpp semantic constraint has more weights then raw controls: {} vs {}", RawControls.size(), measurement.m_weights.size());
+            result[i] = RawControls.head(measurement.m_weights.size()).dot(measurement.m_weights);
         }
         else
         {
@@ -175,65 +177,44 @@ Eigen::VectorXf BodyMeasurement::GetBodyMeasurements(const std::vector<BodyMeasu
     return result;
 }
 
-void BodyMeasurement::UpdateBodyMeasurementPoints(const std::shared_ptr<const Mesh<float>>& topology, const std::shared_ptr<const Mesh<float>>& triangulatedMesh, std::vector<BodyMeasurement>& measurements)
+Eigen::Matrix3Xf BodyMeasurement::GetMeasurementDebugPoints(const Eigen::Matrix3Xf& vertices) const
 {
-    // go over all measurements and trace the rays necessary
-    std::shared_ptr<TaskThreadPool> threadPool = TaskThreadPool::GlobalInstance(true);
-    auto meshTool = std::make_shared<MeshTools>();
-    UpdateBodyMeasurementPoints(measurements, topology, triangulatedMesh, meshTool, threadPool.get());
-}
-
-BarycentricCoordinates<float> ClosestFaceCoord(const std::shared_ptr<const Mesh<float>>& topology, const std::shared_ptr<const Mesh<float>>& mesh, const std::shared_ptr<MeshTools>& meshTools, int vtxId, const Eigen::Vector3f& origin)
-{
-    Eigen::Vector3i indices;
-    Eigen::Vector3f weights;
-    const auto& result = meshTools->ClosestFaceCoord(topology, mesh, origin, FaceCoord(vtxId));
-    if (result.IsVertex())
-    {
-        indices = Eigen::Vector3i(result.indices[0], result.indices[0], result.indices[0]);
-        weights = Eigen::Vector3f(result.weights[0], 0.0f, 0.0f);
-    }
-    else if (result.IsEdge())
-    {
-        indices = Eigen::Vector3i(result.indices[0], result.indices[1], result.indices[1]);
-        weights = Eigen::Vector3f(result.weights[0], result.weights[1], 0.0f);
-    }
-    else if (result.IsTriangle())
-    {
-        indices = Eigen::Vector3i(result.indices[0], result.indices[1], result.indices[2]);
-        weights = Eigen::Vector3f(result.weights[0], result.weights[1], result.weights[2]);
-    }
-    else
-    {
-        CARBON_CRITICAL("FaceCoord type not supported.");
-    }
-    return BarycentricCoordinates<float>(indices, weights);
+    (void)vertices;
+    return Eigen::Map<const Eigen::Matrix3Xf>((const float*)m_debugPoints.data(), 3, (int)m_debugPoints.size());
 }
 
 void BodyMeasurement::UpdateBodyMeasurementPoints(std::vector<BodyMeasurement>& measurements,
-                                                  const std::shared_ptr<const Mesh<float>>& topology,
-                                                  const std::shared_ptr<const Mesh<float>>& mesh,
-                                                  const std::shared_ptr<MeshTools>& meshTools,
-                                                  TaskThreadPool* threadPool)
+                                                  const Eigen::Matrix<float, 3, -1>& vertices,
+                                                  const Eigen::Matrix<float, 3, -1>& vertexNormals,
+                                                  const HalfEdgeMesh<float>& heTopology,
+                                                  TaskThreadPool* threadPool,
+                                                  bool debug)
 {
+    int count = 0;
     auto updateMeasurements = [&](int start, int end) {
         for (int ci = start; ci < end; ++ci)
         {
             auto& measurement = measurements[ci];
+            const auto previousBarycentricCoordinates = measurement.m_barycentricCoordinates;
             measurement.m_barycentricCoordinates.clear();
 
             measurement.m_barycentricCoordinates.reserve(measurement.m_vertexIDs.size());
             if (measurement.m_type == BodyMeasurement::Circumference)
             {
                 // circumference constraint
-                const Eigen::Vector3f& pointOnPlane = mesh->Vertices().col(measurement.m_vertexIDs[0]);
+                const Eigen::Vector3f& pointOnPlane = vertices.col(measurement.m_vertexIDs[0]);
+
                 for (int j = 0; j < (int)measurement.m_vertexIDs.size(); j++)
                 {
-                    Eigen::Vector3f res = mesh->Vertices().col(measurement.m_vertexIDs[j]);
+                    Eigen::Vector3f res = vertices.col(measurement.m_vertexIDs[j]);
                     float d = (res - pointOnPlane).dot(measurement.m_normal);
                     res = res - d * measurement.m_normal;
 
-                    measurement.m_barycentricCoordinates.push_back(ClosestFaceCoord(topology, mesh, meshTools, measurement.m_vertexIDs[j], res));
+                    Eigen::Vector3f offsetDirection = (-1.0f) * (vertexNormals.col(measurement.m_vertexIDs[j]) - (vertexNormals.col(measurement.m_vertexIDs[j]).dot(measurement.m_normal) * measurement.m_normal));
+
+                    count++;
+                    const auto& closestFaceCoord = ClosestFaceCoordToLine(heTopology, vertices, measurement.m_vertexIDs[j], res, offsetDirection);
+                    measurement.m_barycentricCoordinates.push_back(closestFaceCoord.bc);
                 }
 
                 // close the loop
@@ -252,97 +233,56 @@ void BodyMeasurement::UpdateBodyMeasurementPoints(std::vector<BodyMeasurement>& 
                                                                                         measurement.m_vertexIDs[i] },
                                                                                         { 1, 0, 0 }));
                 }
-
-                const Eigen::Vector3f direction = (mesh->Vertices().col(measurement.m_vertexIDs[1]) - mesh->Vertices().col(measurement.m_vertexIDs[0])).normalized();
-                const Eigen::Vector3f n0 = mesh->VertexNormals().col(measurement.m_vertexIDs[0]);
-                const Eigen::Vector3f n1 = mesh->VertexNormals().col(measurement.m_vertexIDs[1]);
-                const Eigen::Vector3f tangent = direction.cross((n0 + n1).normalized()).normalized();
-                auto& points = measurement.m_barycentricCoordinates;
-                if (points.size() > 2u)
-                {
-                    auto v0 = points[0u].Evaluate<3>(mesh->Vertices());
-                    auto v1 = points[1u].Evaluate<3>(mesh->Vertices());
-                    auto v2 = points[2u].Evaluate<3>(mesh->Vertices());
-                    size_t i = 1;                     // i is alway middle point
-                    while (i + 2u < points.size())
-                    {
-                        v2 = points[i + 1].Evaluate<3>(mesh->Vertices());
-                        const Eigen::Vector3f e0 = (v1 - v0).normalized();
-                        const Eigen::Vector3f e1 = (v2 - v1).normalized();
-                        if (e0.cross(e1).dot(tangent) < 0.0f)
-                        {
-                            // Convex, pick next point and repeat
-                            i++;
-                            v0 = v1;
-                            v1 = v2;
-                        }
-                        else
-                        {
-                            // Concave, remove middle point
-                            points.erase(points.begin() + i);
-                            v1 = v2;
-                        }
-                    }
-                }
             }
             else if (measurement.m_type == BodyMeasurement::SampledLine)
             {
-                const int numSegments = 32;
+                measurement.m_debugPoints.clear();
+                const int numSegments = 16;
                 const int raysPerSection = numSegments / (static_cast<int>(measurement.m_vertexIDs.size()) - 1);
+                int startIdx = measurement.m_vertexIDs[0];
+                measurement.m_barycentricCoordinates.reserve(raysPerSection * (static_cast<int>(measurement.m_vertexIDs.size()) - 1));
+
+                const Eigen::Vector3f direction = (vertices.col(measurement.m_vertexIDs.back()) - vertices.col(measurement.m_vertexIDs.front())).normalized();
+                Eigen::Vector3f offsetDirection;
+                if (measurement.m_normal.squaredNorm() > 0)
+                {
+                    offsetDirection = measurement.m_normal.normalized();
+                }
+                else
+                {
+                    const Eigen::Vector3f n0 = vertexNormals.col(measurement.m_vertexIDs.front());
+                    const Eigen::Vector3f n1 = vertexNormals.col(measurement.m_vertexIDs.back());
+                    offsetDirection = (n0 + n1).normalized();
+                }
+
                 for (size_t i = 1; i < measurement.m_vertexIDs.size(); i++)
                 {
-                    const Eigen::Vector3f direction = (mesh->Vertices().col(measurement.m_vertexIDs[i]) - mesh->Vertices().col(measurement.m_vertexIDs[i - 1])).normalized();
-                    Eigen::Vector3f n0 = measurement.m_normal;
-                    Eigen::Vector3f n1 = measurement.m_normal;
-                    if (n0.squaredNorm() == 0.0f)
-                    {
-                        n0 = mesh->VertexNormals().col(measurement.m_vertexIDs[i - 1]);
-                        n1 = mesh->VertexNormals().col(measurement.m_vertexIDs[i]);
-                    }
-                    const Eigen::Vector3f tangent = direction.cross((n0 + n1).normalized()).normalized();
-
-                    // shoot out rays in even steps from o1 to o2, interpolating the direction
-                    const Eigen::Vector3f& o1 = mesh->Vertices().col(measurement.m_vertexIDs[i - 1]);
-                    const Eigen::Vector3f& o2 = mesh->Vertices().col(measurement.m_vertexIDs[i]);
+                    const Eigen::Vector3f& o1 = vertices.col(measurement.m_vertexIDs[i - 1]);
+                    const Eigen::Vector3f& o2 = vertices.col(measurement.m_vertexIDs[i]);
                     for (int j = 0; j < raysPerSection; j++)
                     {
                         const float t = (float)j / (float)(raysPerSection - 1);
                         const Eigen::Vector3f origin = o1 + t * (o2 - o1);
 
-                        measurement.m_barycentricCoordinates.push_back(ClosestFaceCoord(topology, mesh, meshTools, measurement.m_vertexIDs[i], origin));
-                    }
-                    auto& points = measurement.m_barycentricCoordinates;
-                    if (points.size() > 2u)
-                    {
-                        auto v0 = points[0u].Evaluate<3>(mesh->Vertices());
-                        auto v1 = points[1u].Evaluate<3>(mesh->Vertices());
-                        auto v2 = points[2u].Evaluate<3>(mesh->Vertices());
-                        size_t index = 1;                     // index is alway middle point
-                        while (index + 2u < points.size())
+                        BCoordExt closestFaceCoord = ClosestFaceCoordToLine(heTopology, vertices, startIdx, origin, offsetDirection);
+
+                        if (debug)
                         {
-                            v2 = points[index + 1].Evaluate<3>(mesh->Vertices());
-                            const Eigen::Vector3f e0 = (v1 - v0).normalized();
-                            const Eigen::Vector3f e1 = (v2 - v1).normalized();
-                            if (e0.cross(e1).dot(tangent) < 0.0f)
-                            {
-                                // Convex, pick next point and repeat
-                                index++;
-                                v0 = v1;
-                                v1 = v2;
-                            }
-                            else
-                            {
-                                // Concave, remove middle point
-                                points.erase(points.begin() + index);
-                                v1 = v2;
-                            }
+                            Eigen::Vector3f pos = closestFaceCoord.bc.Evaluate<3>(vertices);
+                            Eigen::Vector3f newPos = origin + (pos - origin).dot(offsetDirection) * offsetDirection;
+                            measurement.m_debugPoints.push_back(origin);
+                            measurement.m_debugPoints.push_back(newPos);
                         }
+
+                        startIdx = closestFaceCoord.bc.Index(0);
+                        measurement.m_barycentricCoordinates.push_back(closestFaceCoord.bc);
+                        count++;
                     }
                 }
             }
         }
     };
-    if (threadPool) threadPool->AddTaskRangeAndWait((int)measurements.size(), updateMeasurements, 1);
+    if (threadPool) threadPool->AddTaskRangeAndWait((int)measurements.size(), updateMeasurements);
     else updateMeasurements(0, (int)measurements.size());
 }
 

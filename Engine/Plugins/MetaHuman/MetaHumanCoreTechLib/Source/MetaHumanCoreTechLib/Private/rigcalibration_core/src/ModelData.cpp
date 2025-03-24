@@ -57,7 +57,7 @@ std::shared_ptr<IdentityBlendModel<float, -1>> ConcatenateModels(const std::shar
     return outputModel;
 }
 
-void LoadSkinningModelBinary(const std::string& filename,
+bool LoadSkinningModelBinary(const std::string& filename,
                              std::map<std::string, SkinningRegionData>& skinningModel,
                              std::vector<std::string>& regionsIncluded)
 {
@@ -65,6 +65,8 @@ void LoadSkinningModelBinary(const std::string& filename,
     {
         CARBON_CRITICAL("Missing file {}. Check your database.", filename);
     }
+    skinningModel.clear();
+    regionsIncluded.clear();
 
     FILE* pFile = nullptr;
     #ifdef _MSC_VER
@@ -78,25 +80,32 @@ void LoadSkinningModelBinary(const std::string& filename,
         size_t itemsRead = fread(&readNumOfRegions, sizeof(readNumOfRegions), 1, pFile);
         if (itemsRead == 0)
         {
-            CARBON_CRITICAL("Failed to read binary file {}", filename);
+            return false;
         }
 
+        bool fileRead = true;
         for (int r = 0; r < readNumOfRegions; r++)
         {
             SkinningRegionData regionData;
-            io::FromBinaryFile(pFile, regionData.name);
-            io::FromBinaryFile(pFile, regionData.mean);
-            io::FromBinaryFile(pFile, regionData.modes);
-            io::FromBinaryFile(pFile, regionData.jointMapping);
-            io::FromBinaryFile(pFile, regionData.combinedVertexMapping);
+            fileRead &= io::FromBinaryFile(pFile, regionData.name);
+            fileRead &= io::FromBinaryFile(pFile, regionData.mean);
+            fileRead &= io::FromBinaryFile(pFile, regionData.modes);
+            fileRead &= io::FromBinaryFile(pFile, regionData.jointMapping);
+            fileRead &= io::FromBinaryFile(pFile, regionData.combinedVertexMapping);
 
             skinningModel[regionData.name] = regionData;
             regionsIncluded.push_back(regionData.name);
         }
+
+        return fileRead;
+    }
+    else
+    {
+        return false;
     }
 }
 
-void LoadGeneCodeBinary(const std::string& filename,
+bool LoadGeneCodeBinary(const std::string& filename,
                         std::map<std::string, std::pair<Eigen::VectorXf, Eigen::MatrixXf>>& geneCodeMatrix,
                         std::map<std::string,
                         std::map<std::string,
@@ -124,6 +133,7 @@ void LoadGeneCodeBinary(const std::string& filename,
             CARBON_CRITICAL("Failed to read binary file {}", filename);
         }
 
+        bool fileRead = true;
 
         for (int r = 0; r < readNumOfRegions; r++)
         {
@@ -134,18 +144,24 @@ void LoadGeneCodeBinary(const std::string& filename,
                 CARBON_CRITICAL("Failed to read binary file {}", filename);
             }
             std::string regionName;
-            io::FromBinaryFile(pFile, regionName);
-            io::FromBinaryFile(pFile, geneCodeMatrix[regionName].first);
-            io::FromBinaryFile(pFile, geneCodeMatrix[regionName].second);
+            fileRead &= io::FromBinaryFile(pFile, regionName);
+            fileRead &= io::FromBinaryFile(pFile, geneCodeMatrix[regionName].first);
+            fileRead &= io::FromBinaryFile(pFile, geneCodeMatrix[regionName].second);
             for (int e = 0; e < readNumOfExpressions; e++)
             {
                 std::string expressionName;
-                io::FromBinaryFile(pFile, expressionName);
+                fileRead &= io::FromBinaryFile(pFile, expressionName);
                 Eigen::Vector2i range;
-                io::FromBinaryFile(pFile, range);
+                fileRead &= io::FromBinaryFile(pFile, range);
                 expressionRanges[regionName][expressionName] = std::pair<int, int>(range[0], range[1]);
             }
         }
+
+        return fileRead;
+    }
+    else
+    {
+        return false;
     }
 }
 
@@ -237,16 +253,40 @@ bool ModelData::Load(const RigCalibrationDatabaseDescription &pcaDatabaseModelHa
     }
     LOG_INFO("RigCalibrationData::Load() started.");
 
-    LoadGeneCodeBinary(pcaDatabaseModelHandler.GetGeneCodeMatrixFilePath(), m->geneCodeMatrix, m->geneCodeExprRanges);
-
-    m->cancelInitialization = false;
+    if (!pcaDatabaseModelHandler.GetGeneCodeMatrixFilePath().empty())
+    {
+        std::map<std::string, std::pair<Eigen::VectorXf, Eigen::MatrixXf>> geneCodeMatrix;
+        std::map<std::string, std::map<std::string, std::pair<int, int>>> geneCodeRanges;
+        bool genecodeLoaded = LoadGeneCodeBinary(pcaDatabaseModelHandler.GetGeneCodeMatrixFilePath(), geneCodeMatrix, geneCodeRanges);
+        if (genecodeLoaded)
+        {
+            m->geneCodeMatrix = geneCodeMatrix;
+            m->geneCodeExprRanges = geneCodeRanges;
+        }
+        else
+        {
+            LOG_ERROR("GeneCode model {} failed to load", pcaDatabaseModelHandler.GetGeneCodeMatrixFilePath());
+        }
+    }
 
     m->neutralName = pcaDatabaseModelHandler.GetIdentityModelName();
 
     if (!pcaDatabaseModelHandler.GetSkinningModelName().empty())
     {
-        m->skinningName = pcaDatabaseModelHandler.GetSkinningModelName();
-        LoadSkinningModelBinary(pcaDatabaseModelHandler.GetSkinningModelFilePath(), m->skinningModel, m->skinningRegions);
+        std::map<std::string, SkinningRegionData> skinningModel;
+        std::vector<std::string> skinningRegions;
+
+        bool skinningLoaded = LoadSkinningModelBinary(pcaDatabaseModelHandler.GetSkinningModelFilePath(), skinningModel, skinningRegions);
+        if (skinningLoaded)
+        {
+            m->skinningName = pcaDatabaseModelHandler.GetSkinningModelName();
+            m->skinningModel = skinningModel;
+            m->skinningRegions = skinningRegions;
+        }
+        else
+        {
+            LOG_ERROR("Skinning model {} failed to load", pcaDatabaseModelHandler.GetSkinningModelFilePath());
+        }
     }
 
     if (!pcaDatabaseModelHandler.GetStabilizationModelFilePath().empty())
@@ -266,6 +306,7 @@ bool ModelData::Load(const RigCalibrationDatabaseDescription &pcaDatabaseModelHa
     }
 
     m->initializationFirstPhaseCompleted = true;
+    m->cancelInitialization = false;
 
     // load all dna data asynchronously
     for (int i = 0; i < expressionModelsCount; ++i)
@@ -322,6 +363,7 @@ bool ModelData::Load(const RigCalibrationDatabaseDescription &pcaDatabaseModelHa
 
     m->initializationFutures.Wait();
 
+    // check if region count is the same between expressions
     for (int i = 1; i < expressionModelsCount; ++i)
     {
         if (m->models[m->expressionNames[i]]->NumRegions() != m->models[m->expressionNames[0]]->NumRegions())

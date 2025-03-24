@@ -35,6 +35,9 @@ public:
 
     const std::vector<int> GetSymmetryMapping() const;
     const std::vector<std::string>& GetControlNames() const;
+
+    const Eigen::SparseMatrix<T, Eigen::RowMajor>& SymmetricToGuiControlsMatrix() const;
+
 private:
     struct Private;
     TITAN_NAMESPACE::Pimpl<Private> m;

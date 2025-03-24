@@ -12,6 +12,8 @@
 #include <carbon/io/JsonIO.h>
 #include <carbon/io/Utils.h>
 #include <trio/Stream.h>
+
+#include <algorithm>
 #include <memory>
 
 using namespace TITAN_NAMESPACE;
@@ -157,14 +159,7 @@ std::shared_ptr<MetaHumanCreatorBodyAPI> MetaHumanCreatorBodyAPI::CreateMHCBodyA
 
         APIInstance->m->presetNames.clear();
         APIInstance->m->presetStates.clear();
-        for (int i = 0; i < (int)APIInstance->m->ptr.GetMixerNames().size(); ++i)
-        {
-            auto state = APIInstance->CreateState();
-            const std::string name = APIInstance->m->ptr.GetMixerNames()[i];
-            APIInstance->m->presetNames.push_back(name);
-            APIInstance->m->ptr.SelectMixerBody(*state->m->ptr, i);
-            APIInstance->m->presetStates[name] = state;
-        }
+        std::sort(APIInstance->m->presetNames.begin(), APIInstance->m->presetNames.end());
 
         return APIInstance;
     }
@@ -483,11 +478,34 @@ bool MetaHumanCreatorBodyAPI::SetVertexDeltaScale(State& state, float VertexDelt
     }
 }
 
-bool MetaHumanCreatorBodyAPI::GetMeasurements(Eigen::Ref<const Eigen::Matrix<float, 3, -1>> combinedBodyAndFaceVertices, Eigen::VectorXf& measurements, std::vector<std::string>& measurementNames) const
+bool MetaHumanCreatorBodyAPI::FitToTarget(State& state, const FitToTargetOptions& options, const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& InVertices) const
 {
     try
     {
         TITAN_RESET_ERROR;
+
+        auto newState = std::make_shared<BodyShapeEditor::State>(*state.m->ptr);
+        BodyShapeEditor::FitToTargetOptions bseOptions;
+        bseOptions.fitSkeleton = options.fitSkeleton;
+        bseOptions.fitScale = options.fitScale;
+        bseOptions.fitRigid = options.fitRigid;
+        bseOptions.optimizeEdges = false;
+        bseOptions.regularization = 0.1f;
+
+        m->ptr.FitToTarget(*newState, bseOptions, InVertices);
+        state.m->ptr = newState;
+        return true;
+    }
+    catch (const std::exception& e)
+    {
+        TITAN_HANDLE_EXCEPTION("failure to fit body to target: {}", e.what());
+    }
+}
+
+bool MetaHumanCreatorBodyAPI::GetMeasurements(Eigen::Ref<const Eigen::Matrix<float, 3, -1>> combinedBodyAndFaceVertices, Eigen::VectorXf& measurements, std::vector<std::string>& measurementNames) const
+{
+    try
+    {
         return m->ptr.GetMeasurements(combinedBodyAndFaceVertices, measurements, measurementNames);
     }
     catch (const std::exception& e)
@@ -508,7 +526,6 @@ bool MetaHumanCreatorBodyAPI::GetMeasurements(Eigen::Ref<const Eigen::Matrix<flo
         TITAN_HANDLE_EXCEPTION("failure to get measurements: {}", e.what());
     }
 }
-
 
 av::ConstArrayView<float> MetaHumanCreatorBodyAPI::State::GetMesh(int lod) const
 {
@@ -540,6 +557,11 @@ av::ConstArrayView<float> MetaHumanCreatorBodyAPI::State::GetPose() const
 Eigen::Matrix3Xf MetaHumanCreatorBodyAPI::State::GetContourVertices(int ConstraintIndex) const
 {
     return m->ptr->GetContourVertices(ConstraintIndex);
+}
+
+Eigen::Matrix3Xf MetaHumanCreatorBodyAPI::State::GetContourDebugVertices(int ConstraintIndex) const
+{
+    return m->ptr->GetContourDebugVertices(ConstraintIndex);
 }
 
 int MetaHumanCreatorBodyAPI::State::GetConstraintNum() const
@@ -591,16 +613,6 @@ bool MetaHumanCreatorBodyAPI::State::RemoveConstraintTarget(int ConstraintIndex)
     {
         TITAN_HANDLE_EXCEPTION("failure to remove target constraint: {}", e.what());
     }
-}
-
-bool MetaHumanCreatorBodyAPI::State::UseMixer() const
-{
-    return m->ptr->GetUseMixer();
-}
-
-void MetaHumanCreatorBodyAPI::State::SetUseMixer(bool bInUseMixer)
-{
-    m->ptr->SetUseMixer(bInUseMixer);
 }
 
 float MetaHumanCreatorBodyAPI::State::VertexDeltaScale() const
