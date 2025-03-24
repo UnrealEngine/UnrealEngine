@@ -3,7 +3,9 @@
 #include "MetaHumanConfig.h"
 #include "MetaHumanConfigLog.h"
 #include "CaptureData.h"
+#if WITH_EDITOR
 #include "MetaHumanConformer.h"
+#endif
 
 #include "DNAUtils.h"
 #include "DNAAsset.h"
@@ -598,6 +600,7 @@ bool UMetaHumanConfig::ReadFromDirectory(const FString& InPath)
 bool UMetaHumanConfig::VerifyFittingConfig(const FString& InFittingTemplateDataJson, const FString& InFittingConfigDataJson, const FString& InFittingConfigTeethDataJson, 
 	const FString& InFittingIdentityModelDataJson, const FString& InFittingControlsDataJson, FString& OutErrorString) const
 {
+#if WITH_EDITOR
 	// try and instantiate a Fitting object
 	UE::Wrappers::FMetaHumanConformer ConformerNeutral;
 	if (!ConformerNeutral.Init(InFittingTemplateDataJson, InFittingIdentityModelDataJson, InFittingConfigDataJson))
@@ -618,6 +621,7 @@ bool UMetaHumanConfig::VerifyFittingConfig(const FString& InFittingTemplateDataJ
 		OutErrorString = TEXT("fitting controls contains invalid data.");
 		return false;
 	}
+#endif
 	return true;
 }
 

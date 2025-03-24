@@ -40,8 +40,12 @@ public class MetaHumanConfig : ModuleRules
 			"MetaHumanCore",
 			"Engine",
 			"RigLogicModule",
-			"CaptureDataCore",
-			"MetaHumanCoreTechLib"
+			"CaptureDataCore"
 		});
+		
+		if (Target.bBuildEditor)
+        {
+			PrivateDependencyModuleNames.Add("MetaHumanCoreTechLib");
+		}
 	}
 }

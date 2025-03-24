@@ -30,7 +30,6 @@ public class MetaHumanCore : ModuleRules
 			"RigLogicLib",
 			"RigLogicModule",
 			"CaptureDataCore",
-			"MetaHumanCoreTechLib",
 			"MetaHumanCoreTech",
 		});
 
