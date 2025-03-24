@@ -279,18 +279,23 @@ void UModularVehicleBaseComponent::CreateAssociatedSimComponents(USceneComponent
 		return;
 	}
 
+	UE_LOG(LogModularBase, Log, TEXT("CreateAssociatedSimComponents Attaching %s, TransformIndex %d"), *AttachedComponent->GetName(), InTransformIndex);
+
+	TArray<Chaos::FClusterUnionChildData> ChildParticles = ClusterUnionComponent->GetPhysicsProxy()->GetSyncedData_External().ChildParticles;
+
+	if (InTransformIndex >= ChildParticles.Num())
+	{
+		// #TODO: look into the underlying cause of this indexing issue, possibly not an easy fix
+		ensureMsgf(false, TEXT("Unexpected state - likely due to adding and removing components on same frame leading to an array indexing issue") );
+		return;
+	}
+
+	int TransformIndex = InTransformIndex;
 	if (RootPhysicsObject == nullptr)
 	{
 		CacheRootPhysicsObject(GetPhysicsProxy());
 	}
 
-	UE_LOG(LogModularBase, Log, TEXT("CreateAssociatedSimComponents Attaching %s, TransformIndex %d"), *AttachedComponent->GetName(), InTransformIndex);
-
-	TArray<Chaos::FClusterUnionChildData> ChildParticles = ClusterUnionComponent->GetPhysicsProxy()->GetSyncedData_External().ChildParticles;
-
-	int TransformIndex = InTransformIndex;
-
-	ensure(TransformIndex < ChildParticles.Num());
 
 	if (IVehicleSimBaseComponentInterface* ComponentInterface = Cast<IVehicleSimBaseComponentInterface>(AttachedComponent))
 	{
