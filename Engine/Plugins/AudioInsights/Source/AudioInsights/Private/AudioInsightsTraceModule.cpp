@@ -26,6 +26,10 @@ namespace UE::Audio::Insights
 
 	FTraceModule::FTraceModule()
 		: ChannelManager(MakeShared<FTraceChannelManager>())
+#if !WITH_EDITOR
+		, AudioChannels({ FTraceModulePrivate::AudioChannelName, FTraceModulePrivate::AudioMixerChannelName } )
+		, EmptyArray()
+#endif
 	{
 		// Don't run providers in any commandlet to avoid additional, unnecessary overhead as audio insights is dormant.
 		if (!IsRunningCommandlet())
@@ -96,9 +100,6 @@ namespace UE::Audio::Insights
 		{
 			return false;
 		}
-
-		static TConstArrayView<FStringView> AudioChannels{ AudioChannelName, AudioMixerChannelName };
-		static TConstArrayView<FStringView> EmptyArray;
 
 		// Requires ITraceController to have received a response to discovering the session and channel info
 		if (TraceController->HasAvailableInstance(InstanceID))

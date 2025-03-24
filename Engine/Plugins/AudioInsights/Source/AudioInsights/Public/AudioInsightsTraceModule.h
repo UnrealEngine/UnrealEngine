@@ -75,6 +75,9 @@ namespace UE::Audio::Insights
 
 #if !WITH_EDITOR
 		FGuid InstanceID;
+
+		const TArray<FString> AudioChannels;
+		const TArray<FString> EmptyArray;
 #endif
 	};
 } // namespace UE::Audio::Insights
