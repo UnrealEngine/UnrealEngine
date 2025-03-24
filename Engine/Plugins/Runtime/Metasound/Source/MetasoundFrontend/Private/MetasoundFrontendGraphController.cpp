@@ -10,6 +10,7 @@
 #include "MetasoundFrontendDocumentBuilder.h"
 #include "MetasoundFrontendDocumentIdGenerator.h"
 #include "MetasoundFrontendGraph.h"
+#include "MetasoundFrontendNodeClassRegistry.h"
 #include "MetasoundFrontendNodeController.h"
 #include "MetasoundFrontendNodeTemplateRegistry.h"
 #include "MetasoundFrontendProxyDataCache.h"
@@ -1004,7 +1005,7 @@ namespace Metasound
 
 		FNodeHandle FGraphController::AddInputVertex(const FMetasoundFrontendClassInput& InClassInput)
 		{
-			using FRegistry = FMetasoundFrontendRegistryContainer;
+			using FRegistry = INodeClassRegistry;
 
 			if (FMetasoundFrontendGraphClass* GraphClass = GraphClassPtr.Get())
 			{
@@ -1019,8 +1020,9 @@ namespace Metasound
 						{
 							const FVertexName NewName = InClassInput.Name;
 
+							TInstancedStruct<FMetaSoundFrontendNodeConfiguration> Configuration = FRegistry::Get()->CreateFrontendNodeConfiguration(Key);
 							// Setup input node
-							FMetasoundFrontendNode& Node = FindBuildGraphChecked(*GraphClass).Nodes.Emplace_GetRef(*InputClass);
+							FMetasoundFrontendNode& Node = FindBuildGraphChecked(*GraphClass).Nodes.Emplace_GetRef(*InputClass, MoveTemp(Configuration));
 							Node.Name = NewName;
 
 							FGuid NodeID = InClassInput.NodeID;
@@ -1126,7 +1128,7 @@ namespace Metasound
 
 		FNodeHandle FGraphController::AddOutputVertex(const FMetasoundFrontendClassOutput& InClassOutput)
 		{
-			using FRegistry = FMetasoundFrontendRegistryContainer;
+			using FRegistry = INodeClassRegistry;
 
 			if (FMetasoundFrontendGraphClass* GraphClass = GraphClassPtr.Get())
 			{
@@ -1141,7 +1143,9 @@ namespace Metasound
 						{
 							const FVertexName NewName = InClassOutput.Name;
 
-							FMetasoundFrontendNode& Node = FindBuildGraphChecked(*GraphClass).Nodes.Add_GetRef(*OutputClass);
+							TInstancedStruct<FMetaSoundFrontendNodeConfiguration> Configuration = FRegistry::Get()->CreateFrontendNodeConfiguration(Key);
+
+							FMetasoundFrontendNode& Node = FindBuildGraphChecked(*GraphClass).Nodes.Emplace_GetRef(*OutputClass, MoveTemp(Configuration));
 							Node.Name = NewName;
 
 							FGuid NodeID = InClassOutput.NodeID;
@@ -1475,7 +1479,8 @@ namespace Metasound
 				{
 					if (const FMetasoundFrontendClass* NodeClass = Class.Get())
 					{
-						FMetasoundFrontendNode& Node = FindBuildGraphChecked(*GraphClass).Nodes.Emplace_GetRef(*NodeClass);
+						// Currently template nodes do not have node configurations so an invalid one is supplied here. 
+						FMetasoundFrontendNode& Node = FindBuildGraphChecked(*GraphClass).Nodes.Emplace_GetRef(*NodeClass, TInstancedStruct<FMetaSoundFrontendNodeConfiguration>());
 						Node.UpdateID(InNodeGuid);
 						Node.Interface = InTemplate.GenerateNodeInterface(MoveTemp(Params));
 						FNodeAccessPtr NodePtr = GraphClassPtr.GetNodeWithNodeID(Node.GetID());
@@ -1684,7 +1689,12 @@ namespace Metasound
 			{
 				if (const FMetasoundFrontendClass* NodeClass = InExistingDependency.Get())
 				{
-					FMetasoundFrontendNode& Node = FindBuildGraphChecked(*GraphClass).Nodes.Emplace_GetRef(*NodeClass);
+					TInstancedStruct<FMetaSoundFrontendNodeConfiguration> Configuration;
+					if (NodeClass->Metadata.GetType() != EMetasoundFrontendClassType::Graph) // Subgraphs do not have extensions
+					{
+						Configuration = INodeClassRegistry::Get()->CreateFrontendNodeConfiguration(FNodeClassRegistryKey(NodeClass->Metadata));
+					}
+					FMetasoundFrontendNode& Node = FindBuildGraphChecked(*GraphClass).Nodes.Emplace_GetRef(*NodeClass, MoveTemp(Configuration));
 
 					// Cache the asset name on the node if it node is reference to asset-defined graph.
 					// AssetManager may not exist if this is called from a build that does not load the

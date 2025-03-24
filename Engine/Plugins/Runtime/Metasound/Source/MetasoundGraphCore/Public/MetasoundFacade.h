@@ -46,6 +46,10 @@ namespace Metasound
 				template<typename T>
 				static uint8 Check(Helper<const FNodeClassMetadata&(*)(), &T::GetNodeInfo>*);
 
+				// Check for "static FNodeClassMetadata U::GetNodeInfo()"
+				template<typename T>
+				static uint8 Check(Helper<FNodeClassMetadata(*)(), &T::GetNodeInfo>*);
+
 				template<typename T> static uint16 Check(...);
 
 			public:

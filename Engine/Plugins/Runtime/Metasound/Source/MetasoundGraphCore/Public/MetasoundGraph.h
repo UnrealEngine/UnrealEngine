@@ -18,7 +18,7 @@ namespace Metasound
 	{
 		public:
 
-			FGraph(const FString& InInstanceName, const FGuid& InInstanceID);
+			FGraph(const FString& InInstanceName, const FGuid& InInstanceID, TSharedPtr<const IOperatorData> InNodeConfig={});
 
 			virtual ~FGraph() = default;
 
@@ -39,6 +39,9 @@ namespace Metasound
 
 			/** Set the default value associated with an input vertex. */
 			virtual void SetDefaultInput(const FVertexName& InVertexName, const FLiteral& InLiteral) override;
+
+			/** Return the configuration for this graph. */
+			virtual TSharedPtr<const IOperatorData> GetOperatorData() const override;
 
 			/** Set the vertex interface. If the vertex was successfully changed, returns true. 
 			 *
@@ -246,6 +249,7 @@ namespace Metasound
 			FGuid InstanceID;
 
 			FNodeClassMetadata Metadata;
+			TSharedPtr<const IOperatorData> OperatorData;
 
 			TArray<FDataEdge> Edges;
 

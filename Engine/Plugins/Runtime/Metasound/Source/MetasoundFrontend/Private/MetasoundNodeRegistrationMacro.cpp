@@ -42,6 +42,11 @@ namespace Metasound::Frontend
 			return ClassMetadata->DefaultInterface;
 		}
 
+		TInstancedStruct<FMetaSoundFrontendNodeConfiguration> FNodeRegistryEntryBase::CreateFrontendNodeConfiguration() const
+		{
+			return TInstancedStruct<FMetaSoundFrontendNodeConfiguration>();
+		}
+
 		TSharedRef<const FNodeClassMetadata> FNodeRegistryEntryBase::GetNodeClassMetadata() const
 		{
 			return ClassMetadata;

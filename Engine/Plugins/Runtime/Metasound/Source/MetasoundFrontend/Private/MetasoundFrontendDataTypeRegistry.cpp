@@ -137,6 +137,12 @@ namespace Metasound
 					return FVertexInterface();
 				}
 
+				virtual TInstancedStruct<FMetaSoundFrontendNodeConfiguration> CreateFrontendNodeConfiguration() const override
+				{
+					// By default, data type related nodes do not offer any extensions. 
+					return TInstancedStruct<FMetaSoundFrontendNodeConfiguration>();
+				}
+
 			protected:
 				void UpdateNodeClassInfo(const FMetasoundFrontendClass& InClass)
 				{

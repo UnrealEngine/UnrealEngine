@@ -35,6 +35,11 @@ namespace Metasound
 	{
 		return NodeData.Interface;
 	}
+	
+	TSharedPtr<const IOperatorData> FBasicNode::GetOperatorData() const 
+	{
+		return NodeData.OperatorData;
+	}
 
 	void FBasicNode::SetDefaultInput(const FVertexName& InVertexName, const FLiteral& InLiteral)
 	{

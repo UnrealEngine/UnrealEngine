@@ -43,6 +43,18 @@ namespace Metasound
 
 				return Frontend::DefaultPageID;
 			}
+
+			FMetasoundFrontendNodeInterface MakeNodeInterface(const FMetasoundFrontendClass& InClass, const TInstancedStruct<FMetaSoundFrontendNodeConfiguration>& InConfiguration)
+			{
+				if (const FMetaSoundFrontendNodeConfiguration* ConfigurationPtr = InConfiguration.GetPtr())
+				{
+					return ConfigurationPtr->GetNodeInterface(InClass);
+				}
+				else
+				{
+					return FMetasoundFrontendNodeInterface(InClass.Interface);
+				}
+			}
 		} // namespace DocumentPrivate
 
 #if WITH_EDITORONLY_DATA
@@ -346,12 +358,27 @@ FMetasoundFrontendNodeInterface::FMetasoundFrontendNodeInterface(const FMetasoun
 	}
 }
 
+FMetasoundFrontendNodeInterface FMetaSoundFrontendNodeConfiguration::GetNodeInterface(const FMetasoundFrontendClass& InNodeClass) const
+{
+	return FMetasoundFrontendNodeInterface{InNodeClass.Interface};
+}
+
+TSharedPtr<const Metasound::IOperatorData> FMetaSoundFrontendNodeConfiguration::GetOperatorData() const
+{
+	return {};
+}
+
 FMetasoundFrontendNode::FMetasoundFrontendNode(const FMetasoundFrontendClass& InClass)
+: FMetasoundFrontendNode(InClass, TInstancedStruct<FMetaSoundFrontendNodeConfiguration>())
+{
+}
+
+FMetasoundFrontendNode::FMetasoundFrontendNode(const FMetasoundFrontendClass& InClass, TInstancedStruct<FMetaSoundFrontendNodeConfiguration> InConfiguration)
 : ClassID(InClass.ID)
 , Name(InClass.Metadata.GetClassName().Name.ToString())
-, Interface(InClass.Interface)
+, Interface(Metasound::Frontend::DocumentPrivate::MakeNodeInterface(InClass, InConfiguration))
+, Configuration(MoveTemp(InConfiguration))
 {
-
 }
 
 FString FMetasoundFrontendVersion::ToString() const

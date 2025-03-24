@@ -6,10 +6,11 @@
 
 namespace Metasound
 {
-	FNode::FNode(const FVertexName& InInstanceName, const FGuid& InInstanceID, const FNodeClassMetadata& InInfo)
+	FNode::FNode(const FVertexName& InInstanceName, const FGuid& InInstanceID, const FNodeClassMetadata& InInfo, TSharedPtr<const IOperatorData> InOperatorData)
 	: InstanceName(InInstanceName)
 	, InstanceID(InInstanceID)
 	, Info(InInfo)
+	, OperatorData(MoveTemp(InOperatorData))
 	{
 	}
 
@@ -46,5 +47,10 @@ namespace Metasound
 		{
 			UE_LOG(LogMetaSound, Error, TEXT("Cannot set default input. Vertex %s does not exist on node %s"), *InVertexName.ToString(), *InstanceName.ToString());
 		}
+	}
+
+	TSharedPtr<const IOperatorData> FNode::GetOperatorData() const 
+	{
+		return OperatorData;
 	}
 }

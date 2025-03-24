@@ -8,9 +8,12 @@
 #include "Internationalization/Text.h"
 #include "MetasoundAccessPtr.h"
 #include "MetasoundFrontendLiteral.h"
+#include "MetasoundOperatorData.h"
 #include "MetasoundNodeInterface.h"
 #include "MetasoundVertex.h"
 #include "Misc/Guid.h"
+#include "StructUtils/InstancedStruct.h"
+#include "StructUtils/SharedStruct.h"
 #include "Templates/Function.h"
 #include "Templates/Invoke.h"
 #include "Templates/TypeHash.h"
@@ -508,6 +511,24 @@ struct METASOUNDFRONTEND_API FMetasoundFrontendNodeInterface
 	TArray<FMetasoundFrontendVertex> Environment;
 };
 
+USTRUCT()
+struct METASOUNDFRONTEND_API FMetaSoundFrontendNodeConfiguration
+{
+	GENERATED_BODY()
+
+	virtual ~FMetaSoundFrontendNodeConfiguration() = default;
+
+	/* Get the current interface for the class based upon the node extension */
+	virtual FMetasoundFrontendNodeInterface GetNodeInterface(const FMetasoundFrontendClass& InNodeClass) const;
+
+	/* Reassign existing connections if the node's interface has changed */
+	//virtual ReassignConnections(const TMap<FName, FGuid>& OriginalInputs, TMap<FName, FGuid>& NewInputs, OriginalOutputs, NewOutputs);
+
+	/** Provide any data needed by IOperators instantiated from this node. */
+	virtual TSharedPtr<const Metasound::IOperatorData> GetOperatorData() const;
+};
+
+
 // DEPRECATED in Document Model v1.1
 UENUM()
 enum class EMetasoundFrontendNodeStyleDisplayVisibility : uint8
@@ -575,8 +596,11 @@ struct METASOUNDFRONTEND_API FMetasoundFrontendNode
 
 	FMetasoundFrontendNode() = default;
 
-	// Construct node to satisfy class. 
+	UE_DEPRECATED(5.6, "Please use constructor which accepts a node extension.")
 	FMetasoundFrontendNode(const FMetasoundFrontendClass& InClass);
+
+	// Construct a node from a node class and an optional node extension 
+	FMetasoundFrontendNode(const FMetasoundFrontendClass& InClass, TInstancedStruct<FMetaSoundFrontendNodeConfiguration> InConfiguration);
 
 private:
 	// Unique ID of this node.
@@ -599,6 +623,9 @@ public:
 	// Default values for node inputs.
 	UPROPERTY()
 	TArray<FMetasoundFrontendVertexLiteral> InputLiterals;
+
+	UPROPERTY()
+	TInstancedStruct<FMetaSoundFrontendNodeConfiguration> Configuration;
 
 #if WITH_EDITORONLY_DATA
 	// Style info related to a node.

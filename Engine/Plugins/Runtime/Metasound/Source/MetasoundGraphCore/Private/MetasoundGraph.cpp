@@ -20,10 +20,11 @@ namespace Metasound
 		return MutableNode;
 	}
 
-	FGraph::FGraph(const FString& InInstanceName, const FGuid& InInstanceID)
+	FGraph::FGraph(const FString& InInstanceName, const FGuid& InInstanceID, TSharedPtr<const IOperatorData> InOperatorData)
 	: InstanceName(InInstanceName)
 	, InstanceID(InInstanceID)
 	, Metadata(FNodeClassMetadata::GetEmpty())
+	, OperatorData(MoveTemp(InOperatorData))
 	{
 	}
 
@@ -382,6 +383,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				}
 			}
 		}
+	}
+
+	TSharedPtr<const IOperatorData> FGraph::GetOperatorData() const
+	{
+		return OperatorData;
 	}
 
 	bool FGraph::SetVertexInterface(const FVertexInterface& InInterface)

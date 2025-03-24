@@ -11,6 +11,7 @@
 #include "HAL/PlatformTime.h"
 #include "Misc/Guid.h"
 #include "Misc/ScopeLock.h"
+#include "StructUtils/InstancedStruct.h"
 #include "Tasks/Pipe.h"
 #include "Tasks/Task.h"
 #include "Templates/SharedPointer.h"
@@ -200,6 +201,11 @@ namespace Metasound::Frontend
 				}
 			}
 
+			virtual TSharedPtr<const IOperatorData> GetOperatorData() const override
+			{
+				return NodeData.OperatorData;
+			}
+
 			virtual FOperatorFactorySharedRef GetDefaultOperatorFactory() const override
 			{
 				return Factory;
@@ -289,6 +295,11 @@ namespace Metasound::Frontend
 				}
 			}
 
+			virtual TInstancedStruct<FMetaSoundFrontendNodeConfiguration> CreateFrontendNodeConfiguration() const override
+			{
+				// Document based nodes do not current offer extensions. 
+				return TInstancedStruct<FMetaSoundFrontendNodeConfiguration>();
+			}
 		private:
 			FMetasoundFrontendClass FrontendClass;
 			TSet<FMetasoundFrontendVersion> Interfaces;
@@ -316,6 +327,18 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return CreateNode(FNodeInitData{InNodeData.Name, InNodeData.ID});
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
+
+#if !UE_METASOUND_PURE_VIRTUAL_CREATE_FRONTEND_NODE_EXTENSION
+	TInstancedStruct<FMetaSoundFrontendNodeConfiguration> INodeClassRegistryEntry::CreateFrontendNodeConfiguration() const
+	{
+		static bool bDidWarn = false;
+		if (!bDidWarn)
+		{
+			UE_LOG(LogMetaSound, Warning, TEXT("Please implement INodeClassRegistryEntry::CreateFrontendNodeConfiguration for the registry entry class representing node %s. This method will become pure virtual in future releases. Define UE_METASOUND_PURE_VIRTUAL_CREATE_FRONTEND_NODE_EXTENSION in order to build with this method as a pure virtual on the interface."), *GetClassInfo().ClassName.ToString());
+		}
+		return TInstancedStruct<FMetaSoundFrontendNodeConfiguration>();
+	}
+#endif
 
 	FNodeClassRegistryTransaction::FNodeClassRegistryTransaction(ETransactionType InType, const FNodeClassInfo& InNodeClassInfo, FNodeClassRegistryTransaction::FTimeType InTimestamp)
 	: Type(InType)
@@ -1159,7 +1182,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return false;
 	}
 
-	bool FNodeClassRegistry::FindFrontendClassFromRegistered(const FNodeClassRegistryKey& InKey, FMetasoundFrontendClass& OutClass)
+	bool FNodeClassRegistry::FindFrontendClassFromRegistered(const FNodeClassRegistryKey& InKey, FMetasoundFrontendClass& OutClass) const
 	{
 		auto SetFrontendClass = [&OutClass](const INodeClassRegistryEntry& Entry)
 		{
@@ -1178,6 +1201,22 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 
 		return false;
+	}
+
+	TInstancedStruct<FMetaSoundFrontendNodeConfiguration> FNodeClassRegistry::CreateFrontendNodeConfiguration(const FNodeClassRegistryKey& InKey) const
+	{
+		TInstancedStruct<FMetaSoundFrontendNodeConfiguration> NodeConfiguration;
+		auto SetNodeConfiguration = [&NodeConfiguration](const INodeClassRegistryEntry& Entry)
+		{
+			NodeConfiguration = Entry.CreateFrontendNodeConfiguration();
+		};
+
+		AccessNodeEntryThreadSafe(InKey, SetNodeConfiguration);
+
+		// Currently node configuration on template nodes is not supported. To enable that, the node template registry will need 
+		// to provide a creation mechanisms for making related FMetaSoundFrontendNodeConfigurations
+
+		return NodeConfiguration;
 	}
 
 	bool FNodeClassRegistry::FindImplementedInterfacesFromRegistered(const Metasound::Frontend::FNodeClassRegistryKey& InKey, TSet<FMetasoundFrontendVersion>& OutInterfaceVersions) const 

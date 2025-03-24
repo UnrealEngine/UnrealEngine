@@ -2,12 +2,23 @@
 
 #include "MetasoundNodeInterface.h"
 
+#include "Containers/UnrealString.h"
+#include "Internationalization/Text.h"
+#include "Misc/Guid.h"
+#include "UObject/NameTypes.h"
+
 namespace Metasound
 {
 	FNodeData::FNodeData(const FName& InName, const FGuid& InID, FVertexInterface InInterface)
+	: FNodeData(InName, InID, MoveTemp(InInterface), TSharedPtr<const IOperatorData>())
+	{
+	}
+
+	FNodeData::FNodeData(const FName& InName, const FGuid& InID, FVertexInterface InInterface, TSharedPtr<const IOperatorData> InOperatorData)
 	: Name(InName)
 	, ID(InID)
 	, Interface(MoveTemp(InInterface))
+	, OperatorData(MoveTemp(InOperatorData))
 	{
 	}
 
@@ -168,15 +179,28 @@ namespace Metasound
 		}
 	}
 
-#if !METASOUND_PURE_VIRTUAL_SETDEFAULTINPUT
+#if !UE_METASOUND_PURE_VIRTUAL_SET_DEFAULT_INPUT
 	void INodeBase::SetDefaultInput(const FVertexName& InVertexName, const FLiteral& InLiteral)
 	{
 		static bool bDidWarn = false;
 		if (!bDidWarn)
 		{
-			UE_LOG(LogMetaSound, Warning, TEXT("Ignoring input default for vertex %s. Please implement INodeInterface::SetDefaultInput(...) for the class representing node %s. This method will become pure virtual on or after release 5.8. Define METASOUND_PURE_VIRTUAL_SETDEFAULTINPUT in order to build with this method as a pure virtual on the interface."), *InVertexName.ToString(), *GetInstanceName().ToString());
+			UE_LOG(LogMetaSound, Warning, TEXT("Ignoring input default for vertex %s. Please implement INodeInterface::SetDefaultInput(...) for the class representing node %s. This method will become pure virtual in future releases. Define UE_METASOUND_PURE_VIRTUAL_SET_DEFAULT_INPUT in order to build with this method as a pure virtual on the interface."), *InVertexName.ToString(), *GetInstanceName().ToString());
 			bDidWarn = true;
 		}
+	}
+#endif
+
+#if !UE_METASOUND_PURE_VIRTUAL_GET_OPERATOR_DATA
+	TSharedPtr<const IOperatorData> INodeBase::GetOperatorData() const
+	{
+		static bool bDidWarn = false;
+		if (!bDidWarn)
+		{
+			UE_LOG(LogMetaSound, Warning, TEXT("Please implement INodeInterface::GetOperatorData(...) for the class representing node %s. This method will become pure virtual in future releases. Define UE_METASOUND_PURE_VIRTUAL_GET_OPERATOR_DATA in order to build with this method as a pure virtual on the interface."), *GetInstanceName().ToString());
+			bDidWarn = true;
+		}
+		return {};
 	}
 #endif
 }

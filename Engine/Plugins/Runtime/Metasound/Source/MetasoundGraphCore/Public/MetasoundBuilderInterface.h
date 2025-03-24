@@ -64,6 +64,16 @@ namespace Metasound
 	 */
 	struct FBuildOperatorParams
 	{
+		FBuildOperatorParams(const INode& InNode, const FOperatorSettings& InOperatorSettings, const FInputVertexInterfaceData& InInputData, const FMetasoundEnvironment& InEnvironment, const IOperatorBuilder* InBuilder=nullptr, FGraphRenderCost* InGraphRenderCost=nullptr)
+		: Node(InNode)
+		, OperatorSettings(InOperatorSettings)
+		, InputData(InInputData)
+		, Environment(InEnvironment)
+		, Builder(InBuilder)
+		, GraphRenderCost(InGraphRenderCost)
+		{
+		}
+
 		/** The node associated with this factory and the desired IOperator. */
 		const INode& Node;
 
@@ -89,7 +99,7 @@ namespace Metasound
 		}
 	};
 
-	struct UE_DEPRECATED(5.6, "Use FBuildGrpahOperatorParams instead") FBuildGraphParams;
+	struct UE_DEPRECATED(5.6, "Use FBuildGraphOperatorParams instead") FBuildGraphParams;
 	/** Parameters for building an operator from a graph.  */
 	struct FBuildGraphParams
 	{
@@ -109,6 +119,15 @@ namespace Metasound
 	/** Parameters for building an operator from a graph. */
 	struct FBuildGraphOperatorParams
 	{
+		FBuildGraphOperatorParams(const IGraph& InGraph, const FOperatorSettings& InOperatorSettings, const FInputVertexInterfaceData& InInputData, const FMetasoundEnvironment& InEnvironment, FGraphRenderCost* InGraphRenderCost=nullptr)
+		: Graph(InGraph)
+		, OperatorSettings(InOperatorSettings)
+		, InputData(InInputData)
+		, Environment(InEnvironment)
+		, GraphRenderCost(InGraphRenderCost)
+		{
+		}
+
 		/** Reference to graph being built. */
 		const IGraph& Graph;
 
@@ -122,7 +141,7 @@ namespace Metasound
 		const FMetasoundEnvironment& Environment;
 
 		/** Runtime render cost tracker. */
-		FGraphRenderCost* GraphRenderCost;
+		FGraphRenderCost* GraphRenderCost = nullptr;
 
 		FName ClassName;
 		FName AssetName;

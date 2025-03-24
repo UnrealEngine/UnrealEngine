@@ -34,6 +34,9 @@ namespace Metasound
 			/** Set the default literal for an input vertex. */
 			virtual void SetDefaultInput(const FVertexName& InVertexName, const FLiteral& InLiteral) override;
 
+			/** Return the configuration for this node. */
+			virtual TSharedPtr<const IOperatorData> GetOperatorData() const override;
+
 		private:
 
 			FNodeData NodeData;

@@ -12,14 +12,24 @@
 #include "Misc/Guid.h"
 
 // This define helps in migrating code which has not yet implemented the purevirtual
-// INode::SetDefaultInput(...) which was introduced in UE 5.6. By UE 5.8 or later,
+// INode::SetDefaultInput(...) which was introduced in UE 5.6. In later releases
 // the method will become pure virtual and this macro will no longer exist. 
-#ifndef METASOUND_PURE_VIRTUAL_SETDEFAULTINPUT
-#define METASOUND_PURE_VIRTUAL_SETDEFAULTINPUT 0
+#ifndef UE_METASOUND_PURE_VIRTUAL_SET_DEFAULT_INPUT
+#define UE_METASOUND_PURE_VIRTUAL_SET_DEFAULT_INPUT 0
+#endif
+
+// This define helps in migrating code which has not yet implemented the purevirtual
+// INode::GetOperatorData(...) which was introduced in UE 5.6. In later releases
+// the method will become pure virtual and this macro will no longer exist. 
+#ifndef UE_METASOUND_PURE_VIRTUAL_GET_OPERATOR_DATA
+#define UE_METASOUND_PURE_VIRTUAL_GET_OPERATOR_DATA 0
 #endif
 
 namespace Metasound
 {
+	// Forward declare
+	class IOperatorData;
+
 	extern const FString METASOUNDGRAPHCORE_API PluginAuthor;
 	extern const FText METASOUNDGRAPHCORE_API PluginNodeMissingPrompt;
 
@@ -28,10 +38,12 @@ namespace Metasound
 	{
 		FNodeData() = default;
 		FNodeData(const FName& InName, const FGuid& InID, FVertexInterface InInterface);
+		FNodeData(const FName& InName, const FGuid& InID, FVertexInterface InInterface, TSharedPtr<const IOperatorData> InOperatorData);
 
 		FName Name;
 		FGuid ID;
 		FVertexInterface Interface;
+		TSharedPtr<const IOperatorData> OperatorData;
 	};
 
 	/**
@@ -174,10 +186,17 @@ namespace Metasound
 
 			/** Set the default input literal for a vertex. This literal will be 
 			 * used if nothing is connected to the node's input vertex. */
-#if METASOUND_PURE_VIRTUAL_SETDEFAULTINPUT
+#if UE_METASOUND_PURE_VIRTUAL_SET_DEFAULT_INPUT
 			virtual void SetDefaultInput(const FVertexName& InVertexName, const FLiteral& InLiteral) = 0;
 #else 
 			virtual METASOUNDGRAPHCORE_API void SetDefaultInput(const FVertexName& InVertexName, const FLiteral& InLiteral);
+#endif
+
+			/** Returns the configuration for the node. */
+#if UE_METASOUND_PURE_VIRTUAL_GET_OPERATOR_DATA
+			virtual TSharedPtr<const IOperatorData> GetOperatorData() const = 0;
+#else 
+			virtual METASOUNDGRAPHCORE_API TSharedPtr<const IOperatorData> GetOperatorData() const;
 #endif
 
 			/** Set the vertex interface. If the vertex was successfully changed, returns true. 
@@ -211,7 +230,6 @@ namespace Metasound
 	{
 		return MakeShared<FactoryType, ESPMode::ThreadSafe>(Forward<ArgTypes>(Args)...);
 	}
-
 
 	/** INode 
 	 * 
@@ -347,4 +365,5 @@ namespace Metasound
 			/** Get vertices which contain output parameters. */
 			virtual const FOutputDataSourceCollection& GetOutputDataSources() const = 0;
 	};
+
 }

@@ -117,6 +117,12 @@ namespace Metasound
 					return CreateVertexInterfaceFromClassNoProxy(FrontendClass);
 				}
 
+				virtual TInstancedStruct<FMetaSoundFrontendNodeConfiguration> CreateFrontendNodeConfiguration() const override
+				{
+					// Document nodes do not currently support node configuration.
+					return TInstancedStruct<FMetaSoundFrontendNodeConfiguration>();
+				}
+
 			private:
 				TSet<FMetasoundFrontendVersion> Interfaces;
 				FMetasoundFrontendClass FrontendClass;

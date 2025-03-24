@@ -4,14 +4,17 @@
 #include "CoreMinimal.h"
 #include "MetasoundNodeInterface.h"
 #include "MetasoundVertex.h"
+#include "Templates/SharedPointer.h"
 
 
 namespace Metasound
 {
+	class IOperatorData;
+
 	class METASOUNDGRAPHCORE_API FNode : public INode
 	{
 		public:
-			FNode(const FVertexName& InInstanceName, const FGuid& InInstanceID, const FNodeClassMetadata& InInfo);
+			FNode(const FVertexName& InInstanceName, const FGuid& InInstanceID, const FNodeClassMetadata& InInfo, TSharedPtr<const IOperatorData> InOperatorData={});
 
 			virtual ~FNode() = default;
 
@@ -28,10 +31,12 @@ namespace Metasound
 
 			virtual void SetDefaultInput(const FVertexName& InVertexName, const FLiteral& InLiteral) override;
 
+			virtual TSharedPtr<const IOperatorData> GetOperatorData() const override;
 		private:
 
 			FVertexName InstanceName;
 			FGuid InstanceID;
 			FNodeClassMetadata Info;
+			TSharedPtr<const IOperatorData> OperatorData;
 	};
 }
