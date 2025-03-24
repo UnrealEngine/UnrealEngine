@@ -65,15 +65,17 @@ struct FMovieSceneCameraCutParams
 	/** Blending type to use to get to the new shot (only used when BlendTime is greater than 0) */
 	TOptional<EMovieSceneBuiltInEasing> BlendType;
 
+	/** The previous camera object, if any */
+	UObject* PreviousCameraObject = nullptr;
+
+	/** The computed blend factor, if blending is enabled */
+	float PreviewBlendFactor = -1.f;
+
 	/** When blending, whether to lock the previous camera */
 	bool bLockPreviousCamera = false;
-
-#if WITH_EDITOR
-	// Info for previewing shot blends in editor.
-	UObject* PreviousCameraObject = nullptr;
-	float PreviewBlendFactor = -1.f;
+	
+	/** Whether the camera cut track had blending enabled */
 	bool bCanBlend = false;
-#endif
 };
 
 /** Backwards compatibility to old struct name with typo */

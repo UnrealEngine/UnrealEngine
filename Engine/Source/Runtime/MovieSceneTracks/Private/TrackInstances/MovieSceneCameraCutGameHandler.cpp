@@ -339,7 +339,15 @@ void FCameraCutGameHandler::SetCameraCut(
 	// Time to set the camera cut! How we do it depends on whether we need to do some blending, or a straight cut.
 	bool bDoSetViewTarget = true;
 	FViewTargetTransitionParams TransitionParams;
-	if (CameraCutParams.BlendType.IsSet())
+	const bool bDoBlend = (
+			CameraCutParams.BlendType.IsSet() &&
+			CameraCutParams.BlendTime > 0.f &&
+			CameraCutParams.PreviewBlendFactor < 1.f   // If the blend factor is already 100%, we should cut to that camera
+													   // instead of blending to it. This can happen when cutting back to
+													   // the middle of a camera cut section. Even if that section has an
+													   // ease-in, we should simply cut to it.
+			);  
+	if (bDoBlend)
 	{
 		UE_LOG(LogMovieScene, Log, TEXT("Blending into new camera cut: '%s' -> '%s' (blend time: %f)"),
 			(ViewTarget ? *ViewTarget->GetName() : TEXT("None")),

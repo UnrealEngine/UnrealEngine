@@ -244,12 +244,10 @@ public:
 		CameraCutParams.BlendType = Params.EaseIn.BlendType;
 		CameraCutParams.bLockPreviousCamera = Params.bLockPreviousCamera;
 
-#if WITH_EDITOR
 		UObject* PreviousCameraActor = FindBoundObject(Params.PreviousCameraBindingID, Params.PreviousOperandSequenceID, SequenceInstance.GetSharedPlaybackState());
 		CameraCutParams.PreviousCameraObject = PreviousCameraActor;
 		CameraCutParams.PreviewBlendFactor = Params.PreviewBlendFactor;
 		CameraCutParams.bCanBlend = Params.bCanBlend;
-#endif
 
 		const bool bMatchesCache = MatchesCameraCutCache(CameraActor, Params, CameraCutCache);
 		if (!bMatchesCache)
