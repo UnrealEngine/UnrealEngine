@@ -35,6 +35,36 @@ TSharedPtr<FUICommandInfo> FScriptableToolsEditorModeManagerCommands::FindToolBy
 	return TSharedPtr<FUICommandInfo>();
 }
 
+void FScriptableToolsEditorModeManagerCommands::NotifyCommandsChanged() const
+{
+	if (TSharedPtr<FScriptableToolsEditorModeManagerCommands> Commands = Instance.Pin())
+	{
+		CommandsChanged.Broadcast(*Commands);
+	}
+}
+
+TSharedPtr<FUICommandInfo> FScriptableToolsEditorModeManagerCommands::RegisterCommand(
+		FName InCommandName,
+		const FText& InCommandLabel,
+		const FText& InCommandTooltip,
+		const FSlateIcon& InIcon,
+		const EUserInterfaceActionType InUserInterfaceType,
+		const FInputChord& InDefaultChord)
+{
+	const TSharedRef<FBindingContext> SharedThis = AsShared();
+	TSharedPtr<FUICommandInfo> Result;
+	FUICommandInfo::MakeCommandInfo(
+		SharedThis,
+		Result,
+		InCommandName,
+		InCommandLabel,
+		InCommandTooltip,
+		InIcon,
+		InUserInterfaceType,
+		InDefaultChord);
+	RegisteredTools.Add(FStartToolCommand{ InCommandName.ToString(), Result});
+	return Result;
+}
 
 void FScriptableToolsEditorModeManagerCommands::RegisterCommands()
 {
@@ -42,12 +72,6 @@ void FScriptableToolsEditorModeManagerCommands::RegisterCommands()
 #define REGISTER_TOOL_COMMAND(ToolCommandInfo, ToolName, ToolTip) \
 		UI_COMMAND(ToolCommandInfo, ToolName, ToolTip, EUserInterfaceActionType::ToggleButton, FInputChord()); \
 		RegisteredTools.Add(FStartToolCommand{ ToolName, ToolCommandInfo });
-
-	REGISTER_TOOL_COMMAND(BeginMeshInspectorTool, "Inspct", "Inspect mesh attributes");
-	REGISTER_TOOL_COMMAND(BeginPhysicsInspectorTool, "PInspct", "Inspect physics geometry for selected meshes");
-	REGISTER_TOOL_COMMAND(BeginSetCollisionGeometryTool, "Msh2Coll", "Convert selected meshes to Simple Collision Geometry (for last selected)");
-
-
 
 	UI_COMMAND(AcceptActiveTool, "Accept", "Accept the active tool", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(CancelActiveTool, "Cancel", "Cancel the active tool", EUserInterfaceActionType::Button, FInputChord());

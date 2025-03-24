@@ -26,18 +26,17 @@ public:
 	 * Find Tool start-command below by registered name (tool icon name in Mode palette)
 	 */
 	TSharedPtr<FUICommandInfo> FindToolByName(FString Name, bool& bFound) const;
+
+	TSharedPtr<FUICommandInfo> RegisterCommand(
+		FName InCommandName,
+		const FText& InCommandLabel,
+		const FText& InCommandTooltip,
+		const FSlateIcon& InIcon,
+		const EUserInterfaceActionType InUserInterfaceType,
+		const FInputChord& InDefaultChord);
+
+	void NotifyCommandsChanged() const;
 	
-	//
-	// These commands are set up to launch registered Tools via the ToolManager in ScriptableToolsEditorMode.cpp
-	//
-	TSharedPtr<FUICommandInfo> BeginMeshInspectorTool;
-	TSharedPtr<FUICommandInfo> BeginPhysicsInspectorTool;
-	TSharedPtr<FUICommandInfo> BeginSetCollisionGeometryTool;
-
-
-	TSharedPtr<FUICommandInfo> BeginMeshToPropTool;
-
-
 	//
 	// Accept/Cancel/Complete commands are used to end the active Tool via ToolManager
 	//
