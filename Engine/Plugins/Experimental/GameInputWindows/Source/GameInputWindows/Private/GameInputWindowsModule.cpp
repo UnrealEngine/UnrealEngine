@@ -58,9 +58,8 @@ TSharedPtr<IInputDevice> FGameInputWindowsModule::CreateInputDevice(const TShare
 	
 #else
 	UE_LOG(LogGameInput, Error, TEXT("[FGameInputWindowsModule] Failed to create a GameInput device! GAME_INPUT_SUPPORT is false! See GameInputBase.build.cs and the build log for more info."));
-#endif	// GAME_INPUT_SUPPORT
-
 	return nullptr;
+#endif	// GAME_INPUT_SUPPORT
 }
 
 IMPLEMENT_MODULE(FGameInputWindowsModule, GameInputWindows)
