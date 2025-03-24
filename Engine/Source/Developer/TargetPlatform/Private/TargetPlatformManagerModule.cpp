@@ -26,6 +26,7 @@
 #include "Interfaces/ITextureFormat.h"
 #include "Interfaces/ITextureFormatManagerModule.h"
 #include "Interfaces/ITextureFormatModule.h"
+#include "Logging/StructuredLog.h"
 #include "PlatformInfo.h"
 #include "DesktopPlatformModule.h"
 #include "Interfaces/ITurnkeySupportModule.h"
@@ -338,6 +339,7 @@ static bool NeedsToRunSetupPlatformsUBT()
 		}
 	}
 
+	UE_LOGFMT(LogTargetPlatformManager, Log, "{CachedAutoSDKPath} is {Status}", CachedAutoSDKPath, bNeedsToRun ? "out-of-date" : "up-to-date");
 	return bNeedsToRun;
 }
 
@@ -347,24 +349,37 @@ FDelayedAutoRegisterHelper GAutoSDKInit(EDelayedRegisterRunPhase::FileSystemRead
 		SCOPED_BOOT_TIMING("AutoSDKInit - DelayedAutoRegisterHelper");
 
 		// amortize UBT cost by calling it once for all platforms, rather than once per platform.
-		if (IsAutoSDKsEnabled() && FParse::Param(FCommandLine::Get(), TEXT("Multiprocess")) == false && NeedsToRunSetupPlatformsUBT())
+		if (IsAutoSDKsEnabled())
 		{
-			FString UBTParams(TEXT("-Mode=SetupPlatforms"));
-			FString Project = GetProjectPathForUBT();
-			if (Project.Len() > 0)
+			FString UBTParams(TEXT("-Mode=ValidatePlatforms -AllPlatforms -OutputSDKs"));
 			{
-				UBTParams += FString::Printf(TEXT(" -project=%s"), *Project);
+				if (FString Project = GetProjectPathForUBT(); Project.Len() > 0)
+				{
+					UBTParams += FString::Printf(TEXT(" -project=%s"), *Project);
+				}
+				// Write the output to a separate file since it performs much better than read pipes in this scenario
+				// where the invocation script is quite involved and is in turn calling other scripts and programs...
+				{
+					FString LogFile = FPaths::Combine(FPaths::ProjectLogDir(), "AutoSDKInfo.txt");
+					FString AbsLogFile = IFileManager::Get().ConvertToAbsolutePathForExternalAppForWrite(*LogFile);
+					UBTParams += FString::Printf(TEXT(" -log=\"%s\" -verbose -timestamps"), *AbsLogFile);
+				}
 			}
-				
-			int32 UBTReturnCode = -1;
-			FString UBTOutput;
-
-			void* ReadPipe = nullptr;
-			void* WritePipe = nullptr;
-			AutoSDKSetupUBTProc = FDesktopPlatformModule::Get()->InvokeUnrealBuildToolAsync(UBTParams, *GLog, ReadPipe, WritePipe, true);
-			if (!AutoSDKSetupUBTProc.IsValid())
+			if (FParse::Param(FCommandLine::Get(), TEXT("Multiprocess")) == false && NeedsToRunSetupPlatformsUBT())
 			{
-				UE_LOG(LogTargetPlatformManager, Warning, TEXT("AutoSDK is enabled (UE_SDKS_ROOT is set), but failed to run UBT to check SDK status! Check your installation."));
+				int32 UBTReturnCode = -1;
+
+				void* ReadPipe = nullptr;
+				void* WritePipe = nullptr;
+				AutoSDKSetupUBTProc = FDesktopPlatformModule::Get()->InvokeUnrealBuildToolAsync(UBTParams, *GLog, ReadPipe, WritePipe, true);
+				if (!AutoSDKSetupUBTProc.IsValid())
+				{
+					UE_LOG(LogTargetPlatformManager, Warning, TEXT("AutoSDK is enabled (UE_SDKS_ROOT is set), but failed to run UBT to check SDK status! Check your installation."));
+				}
+			}
+			else
+			{
+				UE_LOGFMT(LogTargetPlatformManager, Log, "Skip running UBT AutoSDK init with params [{UBTParams}]", UBTParams);
 			}
 		}
 	}
@@ -483,6 +498,9 @@ public:
 				// if it failed, we don't want to cache the saved info, so we make sure we run it again next time
 				int32 ReturnCode = 0;
 				FPlatformProcess::GetProcReturnCode(UE::AutoSDK::AutoSDKSetupUBTProc, &ReturnCode);
+				FPlatformProcess::CloseProc(UE::AutoSDK::AutoSDKSetupUBTProc);
+				UE::AutoSDK::AutoSDKSetupUBTProc.Reset();
+				UE_LOGFMT(LogTargetPlatformManager, Log, "UBT AutoSDK ReturnCode: {ReturnCode}", ReturnCode);
 
 				if (ReturnCode == 0)
 				{
@@ -928,22 +946,24 @@ protected:
 		ITargetPlatformControlsModule* ModuleControls = nullptr;
 		ITargetPlatformSettingsModule* ModuleSettings = nullptr;
 
-		if (!FModuleManager::Get().ModuleExists(*PlatformModuleName.ToString()))
+		FModuleManager& ModuleManager = FModuleManager::Get();
+
+		if (!ModuleManager.ModuleExists(*PlatformModuleName.ToString()))
 		{
 			PlatformModuleName = *(PlatformName.ToString() + TEXT("TargetPlatform"));
 		}
 
-		if (FModuleManager::Get().ModuleExists(*PlatformModuleName.ToString()))
+		if (ModuleManager.ModuleExists(*PlatformModuleName.ToString()))
 		{
 			Module = FModuleManager::LoadModulePtr<ITargetPlatformModule>(PlatformModuleName);
 		}
 
-		if (FModuleManager::Get().ModuleExists(*PlatformSettingsModuleName.ToString()))
+		if (ModuleManager.ModuleExists(*PlatformSettingsModuleName.ToString()))
 		{
 			ModuleSettings = FModuleManager::LoadModulePtr<ITargetPlatformSettingsModule>(PlatformSettingsModuleName);
 		}
 
-		if (FModuleManager::Get().ModuleExists(*PlatformControlsModuleName.ToString()))
+		if (ModuleManager.ModuleExists(*PlatformControlsModuleName.ToString()))
 		{
 			ModuleControls = FModuleManager::LoadModulePtr<ITargetPlatformControlsModule>(PlatformControlsModuleName);
 		}
@@ -958,6 +978,25 @@ protected:
 				{
 					Module->PlatformSettings.Add(Platform);
 				}
+			}
+		}
+
+		if (Module == nullptr)
+		{
+			if (ModuleManager.ModuleExists(*PlatformModuleName.ToString()))
+			{
+				// Retry module load with error logging enabled
+				EModuleLoadResult Result;
+				Module = static_cast<ITargetPlatformModule*>(ModuleManager.LoadModuleWithFailureReason(PlatformModuleName, Result, ELoadModuleFlags::LogFailures));
+				UE_CLOGFMT(!Module, LogTargetPlatformManager, Warning,
+					"Failed to load module '{PlatformModuleName}' for platform {PlatformName} (Reason={Reason}, AutoSDKPath='{AutoSDKPath}').",
+					PlatformModuleName, PlatformName.ToString(), LexToString(Result), AutoSDKPath);
+			}
+			else
+			{
+				UE_LOGFMT(LogTargetPlatformManager, Log,
+					"Failed to load module '{PlatformModuleName}' for platform {PlatformName} (Reason={Reason}, AutoSDKPath='{AutoSDKPath}').",
+					PlatformModuleName, PlatformName.ToString(), LexToString(EModuleLoadResult::FileNotFound), AutoSDKPath);
 			}
 		}
 

@@ -66,6 +66,8 @@ enum class EModuleLoadResult
 	NotLoadedByGameThread
 };
 
+CORE_API const TCHAR* LexToString(EModuleLoadResult LoadResult);
+
 /**
  * Enumerates reasons for failed module unloads.
  */

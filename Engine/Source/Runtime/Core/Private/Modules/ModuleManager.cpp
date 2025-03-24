@@ -4,6 +4,7 @@
 
 #include "HAL/FileManager.h"
 #include "Internationalization/StringTableCore.h"
+#include "Logging/StructuredLog.h"
 #include "Misc/App.h"
 #include "Misc/DataDrivenPlatformInfoRegistry.h"
 #include "Misc/DateTime.h"
@@ -733,7 +734,7 @@ IModuleInterface* FModuleManager::GetOrLoadModule(const FName InModuleName, EMod
 	return Result;
 }
 
-static const TCHAR* LexToString(EModuleLoadResult LoadResult)
+const TCHAR* LexToString(EModuleLoadResult LoadResult)
 {
 	switch (LoadResult)
 	{
@@ -1660,14 +1661,27 @@ void FModuleManager::FindModulePathsInDirectory(const FString& InDirectoryName, 
 	SearchDirectoryNames.Insert(InDirectoryName, 0);
 
 	// Enumerate the modules in each directory
-	for(const FString& SearchDirectoryName: SearchDirectoryNames)
+	for (const FString& SearchDirectoryName : SearchDirectoryNames)
 	{
 		FModuleManifest Manifest;
-		if (FModuleManifest::TryRead(FModuleManifest::GetFileName(SearchDirectoryName, bIsGameDirectory), Manifest) && (Manifest.BuildId == BuildId.GetValue() || SearchDirectoryName.Contains(TEXT("/Engine/Plugins/Bridge/"))))
+		FString Filename = FModuleManifest::GetFileName(SearchDirectoryName, bIsGameDirectory);
+		if (FModuleManifest::TryRead(Filename, Manifest))
 		{
-			for (const TPair<FString, FString>& Pair : Manifest.ModuleNameToFileName)
+			if ((Manifest.BuildId == BuildId.GetValue() || SearchDirectoryName.Contains(TEXT("/Engine/Plugins/Bridge/"))))
 			{
-				OutModulePaths.Add(FName(*Pair.Key), *FPaths::Combine(*SearchDirectoryName, *Pair.Value));
+				for (const TPair<FString, FString>& Pair : Manifest.ModuleNameToFileName)
+				{
+					OutModulePaths.Add(FName(*Pair.Key), *FPaths::Combine(*SearchDirectoryName, *Pair.Value));
+				}
+			}
+			else
+			{
+				UE_LOGFMT(LogModuleManager, Log, "Skipping out-of-date modules in manifest '{Filename}' (BuildId {ModuleBuildId} != {BuildId}):",
+					Filename, Manifest.BuildId, BuildId.GetValue());
+				for (const TPair<FString, FString>& Pair : Manifest.ModuleNameToFileName)
+				{
+					UE_LOGFMT(LogModuleManager, Log, "    Skipping module '{Filename}'.", *FPaths::Combine(*SearchDirectoryName, *Pair.Value));
+				}
 			}
 		}
 	}

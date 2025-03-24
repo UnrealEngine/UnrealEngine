@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using EpicGames.Core;
@@ -50,13 +51,25 @@ namespace UnrealBuildTool
 			}
 
 			// Output a line for each registered platform
+			List<string> ExceptionMessages = new List<string>();
 			foreach (UnrealTargetPlatform Platform in Platforms)
 			{
 				UEBuildPlatform.TryGetBuildPlatform(Platform, out UEBuildPlatform? BuildPlatform);
 				string PlatformSDKString = "";
 				if (bOutputSDKs)
 				{
-					PlatformSDKString = BuildPlatform != null ? UEBuildPlatform.GetSDK(Platform)!.GetMainVersion() : "<UNKNOWN>";
+					PlatformSDKString = "<UNKNOWN>";
+					if (BuildPlatform != null)
+					{
+						try
+						{
+							PlatformSDKString = UEBuildPlatform.GetSDK(Platform)!.GetMainVersion();
+						}
+						catch (Exception Ex)
+						{
+							ExceptionMessages.Add(Ex.Message.TrimEnd());
+						}
+					}
 				}
 
 				if (BuildPlatform != null && BuildPlatform.HasRequiredSDKsInstalled() == SDKStatus.Valid)
@@ -67,6 +80,10 @@ namespace UnrealBuildTool
 				{
 					Logger.LogInformation("##PlatformValidate: {Platform} INVALID {PlatformSdkString}", Platform.ToString(), PlatformSDKString);
 				}
+			}
+			foreach (string Message in ExceptionMessages)
+			{
+				Logger.LogInformation(Message);
 			}
 			return Task.FromResult(0);
 		}
