@@ -9,7 +9,14 @@ public class DevHttp : ModuleRules
 	{
 		PrivateDependencyModuleNames.AddRange(new string[] { "Core", "SSL" });
 		
-		AddEngineThirdPartyPrivateStaticDependencies(Target, "libcurl");
+		if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows) && Target.WindowsPlatform.bUseXCurl)
+		{
+			PublicDependencyModuleNames.Add("XCurl");
+		}
+		else
+		{
+			AddEngineThirdPartyPrivateStaticDependencies(Target, "libcurl");
+		}
 		AddEngineThirdPartyPrivateStaticDependencies(Target, "OpenSSL");
 	}
 }

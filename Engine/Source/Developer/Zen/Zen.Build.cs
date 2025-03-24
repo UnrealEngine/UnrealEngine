@@ -10,8 +10,15 @@ public class Zen : ModuleRules
 		PrivateDependencyModuleNames.AddRange(new string[] { "Core", "Sockets", "SSL", "Json" });
 		PrivateIncludePathModuleNames.Add("DesktopPlatform");
 		PrivateIncludePathModuleNames.Add("Analytics");
-		
-		AddEngineThirdPartyPrivateStaticDependencies(Target, "libcurl");
+
+		if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows) && Target.WindowsPlatform.bUseXCurl)
+		{
+			PublicDependencyModuleNames.Add("XCurl");
+		}
+		else
+		{		
+			AddEngineThirdPartyPrivateStaticDependencies(Target, "libcurl");
+		}
 		AddEngineThirdPartyPrivateStaticDependencies(Target, "OpenSSL");
 
 		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
