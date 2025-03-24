@@ -10,6 +10,8 @@
 namespace PlainProps
 {
 
+static_assert(sizeof(FMemberType) == 1);
+
 void FSchemaBatch::ValidateBounds(uint64 NumBytes) const
 {
 	static constexpr uint32 Alignment = FMath::Max(alignof(FStructSchema), alignof(FEnumSchema));

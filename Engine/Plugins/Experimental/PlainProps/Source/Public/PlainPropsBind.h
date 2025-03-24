@@ -57,6 +57,7 @@ struct FBasicLeafBindType
     EMemberKind		_ : 2;
 	ELeafBindType	__ : 3;
 	ELeafWidth		Width : 2;
+	uint8			_Pad : 1;
 };
 
 struct FBitfieldBoolBindType
@@ -78,6 +79,7 @@ union FLeafBindType
 	{
 		EMemberKind			_ : 2;
 		ELeafBindType		Type : 3;
+		uint8				_Pad : 3;
 	}						Bind;
 	FBasicLeafBindType		Basic;
 	FBitfieldBoolBindType	Bitfield;

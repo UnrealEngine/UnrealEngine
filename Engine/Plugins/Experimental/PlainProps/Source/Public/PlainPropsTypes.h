@@ -57,15 +57,17 @@ template<> inline constexpr ELeafWidth LeafWidth<8> = ELeafWidth::B64;
 
 struct FLeafType
 {
-    EMemberKind		_ : 2;
-    ELeafWidth		Width : 2;
-    ELeafType		Type : 3;
+	EMemberKind		_ : 2;
+	ELeafWidth		Width : 2;
+	ELeafType		Type : 3;
+	uint8			_Pad : 1;
 };
 
 struct FRangeType
 {
-    EMemberKind		_ : 2;
-    ERangeSizeType	MaxSize : 4;
+	EMemberKind		_ : 2;
+	ERangeSizeType	MaxSize : 4;
+	uint8			_Pad : 2;
 };
 
 struct FStructType
@@ -74,6 +76,7 @@ struct FStructType
 	uint8			IsDynamic : 1;	// Which schema stored in value stream, different instances in same batch have different types
 	uint8			IsSuper : 1;	// Inherited members from some super struct, can only appear as first member
 //	uint8			IsDense : 1;	// Potential optimization to avoid accessing schema
+	uint8			_Pad : 4;
 };
 
 union FMemberType
