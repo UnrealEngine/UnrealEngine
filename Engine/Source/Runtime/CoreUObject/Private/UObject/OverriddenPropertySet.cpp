@@ -8,7 +8,6 @@
 #include "UObject/PropertyOptional.h"
 #include "Misc/ScopeExit.h"
 #include "UObject/InstanceDataObjectUtils.h"
-#include "UObject/PropertyBagRepository.h"
 #include "UObject/UObjectArchetypeHelper.h"
 #include "UObject/UObjectThreadContext.h"
 
@@ -21,7 +20,7 @@
 DEFINE_LOG_CATEGORY(LogOverridableObject);
 
 //----------------------------------------------------------------------//
-// FOverridableSerializationLogic
+// FOverridableSerializationLogicInternalAdapter
 //----------------------------------------------------------------------//
 
 struct FOverridableSerializationLogicInternalAdapter
@@ -51,7 +50,33 @@ namespace Private
 			FOverridableManager& Manager = FOverridableManager::Get();
 			FOverridableSerializationLogicInternalAdapter::SetCapability(FOverridableSerializationLogic::ECapabilities::T3DSerialization, bEnableT3D);
 		}));
+
+	bool bEnableSubObjectsShadowSerialization = true;
+	FAutoConsoleVariableRef CVar_bEnableSubObjectsShadowSerialization(
+		TEXT("OverridableSerializationLogic.Capabilities.SubObjectsShadowSerialization"),
+		bEnableSubObjectsShadowSerialization,
+		TEXT("Enables shadow serialization of subobject"),
+		FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* Variable)
+		{
+			FOverridableManager& Manager = FOverridableManager::Get();
+			FOverridableSerializationLogicInternalAdapter::SetCapability(FOverridableSerializationLogic::ECapabilities::SubObjectsShadowSerialization, bEnableSubObjectsShadowSerialization);
+		}));
+
+	struct FCapabilitiesAutoInitializer
+	{
+		FCapabilitiesAutoInitializer()
+		{
+			FOverridableSerializationLogicInternalAdapter::SetCapability(FOverridableSerializationLogic::ECapabilities::T3DSerialization, bEnableT3D);
+			FOverridableSerializationLogicInternalAdapter::SetCapability(FOverridableSerializationLogic::ECapabilities::SubObjectsShadowSerialization, bEnableSubObjectsShadowSerialization);
+		}
+	};
+
+	static FCapabilitiesAutoInitializer CapabilitiesAutoInitializer;
 }
+
+//----------------------------------------------------------------------//
+// FOverridableSerializationLogic
+//----------------------------------------------------------------------//
 
 ENUM_CLASS_FLAGS(FOverridableSerializationLogic::ECapabilities);
 
@@ -60,50 +85,74 @@ thread_local bool FOverridableSerializationLogic::bUseOverridableSerialization =
 thread_local FOverriddenPropertySet* FOverridableSerializationLogic::OverriddenProperties = nullptr;
 thread_local FPropertyVisitorPath* FOverridableSerializationLogic::OverriddenPortTextPropertyPath = nullptr;
 
-namespace Private
-{
-	struct FCapabilitiesAutoInitializer
-	{
-		FCapabilitiesAutoInitializer()
-		{
-			FOverridableSerializationLogicInternalAdapter::SetCapability(FOverridableSerializationLogic::ECapabilities::T3DSerialization, bEnableT3D);
-		}
-	};
-
-	static FCapabilitiesAutoInitializer CapabilitiesAutoInitializer;
-}
-
 EOverriddenPropertyOperation FOverridableSerializationLogic::GetOverriddenPropertyOperation(const int32 PortFlags, const FArchiveSerializedPropertyChain* CurrentPropertyChain, FProperty* Property, const void* DataPtr, const void* DefaultValue)
 {
 	checkf(bUseOverridableSerialization, TEXT("Nobody should use this method if it is not setup to use overridable serialization"));
-
-	const FProperty* CurrentProperty = Property ? Property : (CurrentPropertyChain ? CurrentPropertyChain->GetPropertyFromStack(0) : nullptr);
-	if (CurrentProperty && CurrentProperty->HasAnyPropertyFlags(CPF_ExperimentalNeverOverriden))
+	if (!OverriddenProperties)
 	{
 		return EOverriddenPropertyOperation::None;
 	}
 
-	const EOverriddenPropertyOperation OverriddenOperation = OverriddenProperties ? OverriddenProperties->GetOverriddenPropertyOperation(CurrentPropertyChain, Property) : EOverriddenPropertyOperation::None;
+	const FProperty* CurrentProperty = Property ? Property : (CurrentPropertyChain ? CurrentPropertyChain->GetPropertyFromStack(0) : nullptr);
+	checkf( CurrentProperty, TEXT("Expecting a property to get OS operation on") );
+
+	if (CurrentProperty->HasAnyPropertyFlags(CPF_ExperimentalNeverOverriden))
+	{
+		return EOverriddenPropertyOperation::None;
+	}
+
+	const EOverriddenPropertyOperation OverriddenOperation = OverriddenProperties->GetOverriddenPropertyOperation(CurrentPropertyChain, Property);
 	if (OverriddenOperation != EOverriddenPropertyOperation::None)
 	{
 		return OverriddenOperation;
 	}
 
-	// It does not mean that if we have no record of an overriden operation that a subobject might have one, need to traverse all possible subobjects. 
-	if (CurrentProperty)
+	// In the case of a CDO owning default value, we might need to serialize it to keep its value.
+	if (DataPtr && DefaultValue && OverriddenProperties->IsCDOOwningProperty(*CurrentProperty))
 	{
-		// In the case of a CDO owning default value, we might need to serialize it to keep its value.
-		if (OverriddenProperties && OverriddenProperties->IsCDOOwningProperty(*CurrentProperty))
+		// Only need serialize this value if it is different from the default property value
+		if (!CurrentProperty->Identical(DataPtr, DefaultValue, PortFlags))
 		{
-			// Only need serialize this value if it is different from the default property value
-			if (!CurrentProperty->Identical(DataPtr, DefaultValue, PortFlags))
-			{
-				return 	EOverriddenPropertyOperation::Replace;
-			}
+			return 	EOverriddenPropertyOperation::Replace;
 		}
 	}
-	
+
+	if (ShouldPropertyShadowSerializeSubObject(CurrentProperty))
+	{
+		return EOverriddenPropertyOperation::SubObjectsShadowing;
+	}
+
 	return EOverriddenPropertyOperation::None;
+}
+
+bool FOverridableSerializationLogic::ShouldPropertyShadowSerializeSubObject(TNotNull<const FProperty*> Property)
+{
+	// Check if the shadow serialization of subobject is enabled
+	if (!HasCapabilities(ECapabilities::SubObjectsShadowSerialization))
+	{
+		return false;
+	}
+
+	// We shadow serialize every object property
+	if (CastField<FObjectPropertyBase>(Property))
+	{
+		return true;
+	}
+
+	// Otherwise check if the property is in the reference linked list
+	// @Todo optimized by caching the call to FProperty::ContainsObjectReference() maybe as a CPF_ContainsReferences?
+	checkf(Property->GetOwnerStruct(), TEXT("Expecting an owner struct for this type of property"));
+	FProperty* CurrentRefLink = Property->GetOwnerStruct()->RefLink;
+	while (CurrentRefLink != nullptr)
+	{
+		if (CurrentRefLink == Property)
+		{
+			return true;
+		}
+		CurrentRefLink = CurrentRefLink->NextRef;
+	}
+
+	return false;
 }
 
 bool FOverridableSerializationLogic::HasCapabilities(ECapabilities InCapabilities)
@@ -119,7 +168,10 @@ FOverriddenPropertySet* FOverridableSerializationLogic::GetOverriddenPropertiesS
 EOverriddenPropertyOperation FOverridableSerializationLogic::GetOverriddenPropertyOperation(const FArchive& Ar, FProperty* Property /*= nullptr*/, uint8* DataPtr /*= nullptr*/, uint8* DefaultValue /*= nullptr*/)
 {
 	const FArchiveSerializedPropertyChain* CurrentPropertyChain = Ar.GetSerializedPropertyChain();
-	return GetOverriddenPropertyOperation(Ar.GetPortFlags(), CurrentPropertyChain, Property, DataPtr, DefaultValue);
+	const EOverriddenPropertyOperation Operation = GetOverriddenPropertyOperation(Ar.GetPortFlags(), CurrentPropertyChain, Property, DataPtr, DefaultValue);
+
+	// During transactions, we do not want any subobject shadow serialization
+	return Operation == EOverriddenPropertyOperation::SubObjectsShadowing && Ar.IsTransacting() ? EOverriddenPropertyOperation::None : Operation;
 }
 
 EOverriddenPropertyOperation FOverridableSerializationLogic::GetOverriddenPropertyOperationForPortText(const void* DataPtr, const void* DefaultValue, int32 PortFlags)
@@ -127,7 +179,10 @@ EOverriddenPropertyOperation FOverridableSerializationLogic::GetOverriddenProper
 	checkf(OverriddenPortTextPropertyPath, TEXT("Expecting an overridden port text path"));
 
 	const FArchiveSerializedPropertyChain CurrentPropertyChain = OverriddenPortTextPropertyPath->ToSerializedPropertyChain();
-	return GetOverriddenPropertyOperation(PortFlags,  &CurrentPropertyChain, nullptr, DataPtr, DefaultValue);
+	const EOverriddenPropertyOperation Operation = GetOverriddenPropertyOperation(PortFlags,  &CurrentPropertyChain, nullptr, DataPtr, DefaultValue);
+
+	// For now lets not support subobject shadow serialization until the copy and paste support loose property or placeholder
+	return Operation != EOverriddenPropertyOperation::SubObjectsShadowing ? Operation : EOverriddenPropertyOperation::None;
 }
 
 FPropertyVisitorPath* FOverridableSerializationLogic::GetOverriddenPortTextPropertyPath()
@@ -1379,10 +1434,12 @@ FOverriddenPropertyNode* FOverriddenPropertySet::SetOverriddenPropertyOperation(
 
 FOverriddenPropertyNode* FOverriddenPropertySet::RestoreOverriddenPropertyOperation(EOverriddenPropertyOperation Operation, const FArchiveSerializedPropertyChain* CurrentPropertyChain, FProperty* Property)
 {
-	// 'None' and 'Modified' operations are not needed to be restored on a property,
+	// 'None', 'Modified' and 'SubObjectShadowing' operations are not needed to be restored on a property,
 	// because 'None' is equal to the node not existing and
 	// 'Modified' will be restored when the sub property overrides will be restored successfully
-	if (Operation != EOverriddenPropertyOperation::None && Operation != EOverriddenPropertyOperation::Modified)
+	if (Operation != EOverriddenPropertyOperation::None && 
+		Operation != EOverriddenPropertyOperation::Modified &&
+		Operation != EOverriddenPropertyOperation::SubObjectsShadowing)
 	{
 		// Prevent marking as replaced the properties that are always overridden
 		if (!Property || Operation != EOverriddenPropertyOperation::Replace || !Property->HasAnyPropertyFlags(CPF_ExperimentalAlwaysOverriden))

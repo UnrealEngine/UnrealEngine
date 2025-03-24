@@ -130,6 +130,7 @@ void FArrayProperty::SerializeItem(FStructuredArchive::FSlot Slot, void* Value, 
 	const bool bIsTextFormat = UnderlyingArchive.IsTextFormat();
 	const bool bUPS = UnderlyingArchive.UseUnversionedPropertySerialization();
 	bool bExperimentalOverridableLogic = HasAnyPropertyFlags(CPF_ExperimentalOverridableLogic);
+	FUObjectSerializeContext* Context = FUObjectThreadContext::Get().GetSerializeContext();
 	TOptional<FPropertyTag> MaybeInnerTag;
 
 	// Ensure that the Inner itself has been loaded before calling SerializeItem() on it
@@ -344,7 +345,7 @@ void FArrayProperty::SerializeItem(FStructuredArchive::FSlot Slot, void* Value, 
 					}
 				}
 
-				// @Todo can be removed with an engine version, not being saved anymore on new objects
+				// We should not enter this code anymore but keeping for eventual support of modified values like struct
 				int32 NumModified = 0;
 				FStructuredArchive::FArray ModifiedArray = Record.EnterArray(TEXT("Modified"), NumModified);
 				if (NumModified != 0)
@@ -372,6 +373,46 @@ void FArrayProperty::SerializeItem(FStructuredArchive::FSlot Slot, void* Value, 
 						}
 					}
 				}
+
+				// Support of subobject shadowed serialization
+				if (UnderlyingArchive.UEVer() >= EUnrealEngineObjectUE5Version::OS_SUB_OBJECT_SHADOW_SERIALIZATION)
+				{
+					int32 NumShadowed = 0;
+					FStructuredArchive::FArray ShadowedArray = Record.EnterArray(TEXT("Shadowed"), NumShadowed);
+					if (NumShadowed != 0)
+					{
+						if (!TempValueStorage)
+						{
+							TempValueStorage = (uint8*)FMemory::Malloc(InnerObjectProperty->GetElementSize());
+							InnerObjectProperty->InitializeValue(TempValueStorage);
+						}
+
+						for (int32 i = 0; i < NumShadowed; ++i)
+						{
+							{
+								FSerializedPropertyScope SerializedProperty(UnderlyingArchive, Inner, this);
+								SerializeContainerItem(ShadowedArray.EnterElement(), TempValueStorage);
+							}
+
+							// Only modifying property when loading loose properties or placeholders
+							if (Context->bImpersonateProperties)
+							{
+								int32 AddIndex = ArrayHelper.Num();
+								if (UObject* ShadowedObject = InnerObjectProperty->GetObjectPropertyValue(TempValueStorage))
+								{
+									int32 Index = FindObject(ShadowedObject->GetArchetype(), ShadowedObject, ArrayHelper);
+									if (Index == INDEX_NONE)
+									{
+										ArrayHelper.AddValue();
+										Index = AddIndex++;
+									}
+									InnerObjectProperty->SetObjectPropertyValue(ArrayHelper.GetRawPtr(Index), ShadowedObject);
+								}
+							}
+						}
+					}
+				}
+
 
 				int32 NumAdded = 0;
 				FStructuredArchive::FArray AddedArray = Record.EnterArray(TEXT("Added"), NumAdded);
@@ -417,6 +458,7 @@ void FArrayProperty::SerializeItem(FStructuredArchive::FSlot Slot, void* Value, 
 			// Container for temporarily tracking some indices
 			TArray<int32> RemovedIndices;
 			TArray<int32> AddedIndices;
+			TArray<int32> ShadowIndices;
 
 			// We filter out external objects if:
 			//	- We're an array of objects.
@@ -446,6 +488,15 @@ void FArrayProperty::SerializeItem(FStructuredArchive::FSlot Slot, void* Value, 
 
 				if (!bReplaceArray)
 				{
+					if (FOverridableSerializationLogic::ShouldPropertyShadowSerializeSubObject(this))
+					{
+						const int32 ArrayNum = ArrayHelper.Num();
+						for( int i = 0; i < ArrayNum; i++)
+						{
+							ShadowIndices.Add(i);
+						}
+					}
+
 					// Only array of instanced subobjects are handled here as sort of a set where the matching key is done using the archetype
 					checkf(InnerObjectProperty&& InnerObjectProperty->HasAnyPropertyFlags(CPF_PersistentInstance), TEXT("Expecting only arrays of instanced subobjects"));
 
@@ -502,6 +553,7 @@ void FArrayProperty::SerializeItem(FStructuredArchive::FSlot Slot, void* Value, 
 											if (!bFilterExternalObjects)
 											{
 												AddedIndices.Add(Index);
+												ShadowIndices.Remove(Index);
 											}
 											else
 											{
@@ -509,6 +561,7 @@ void FArrayProperty::SerializeItem(FStructuredArchive::FSlot Slot, void* Value, 
 												if(Object && !Object->IsPackageExternal())
 												{
 													AddedIndices.Add(Index);
+													ShadowIndices.Remove(Index);
 												}
 											}
 										}
@@ -553,9 +606,18 @@ void FArrayProperty::SerializeItem(FStructuredArchive::FSlot Slot, void* Value, 
 					SerializeContainerItem(RemovedArray.EnterElement(), DefaultsArrayHelper.GetRawPtr(i));
 				}
 
-				// @Todo can be removed with an engine version, not being saved anymore on new objects
+				// We should not have modified elements anymore but keeping for eventual support of modified values like struct
 				int32 NumModified = 0;
 				FStructuredArchive::FArray ModifiedArray = Record.EnterArray(TEXT("Modified"), NumModified);
+
+				// Support of subobject shadowed serialization
+				// Introduced from EUnrealEngineObjectUE5Version::OS_SUB_OBJECT_SHADOW_SERIALIZATION
+				int32 NumShadowed = ShadowIndices.Num();
+				FStructuredArchive::FArray ShadowedArray = Record.EnterArray(TEXT("Shadowed"), NumShadowed);
+				for (int32 i : ShadowIndices)
+				{
+					SerializeContainerItem(ShadowedArray.EnterElement(), ArrayHelper.GetRawPtr(i));
+				}
 
 				int32 NumAdded = AddedIndices.Num();
 				FStructuredArchive::FArray AddedArray = Record.EnterArray(TEXT("Added"), NumAdded);
@@ -591,8 +653,6 @@ void FArrayProperty::SerializeItem(FStructuredArchive::FSlot Slot, void* Value, 
 		}
 	}
 	ArrayHelper.CountBytes(UnderlyingArchive);
-
-	FUObjectSerializeContext* Context = FUObjectThreadContext::Get().GetSerializeContext();
 
 	// Serialize a PropertyTag for the inner property of this array, allows us to validate the inner struct to see if it has changed
 	if (UnderlyingArchive.UEVer() < EUnrealEngineObjectUE5Version::PROPERTY_TAG_COMPLETE_TYPE_NAME &&

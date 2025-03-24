@@ -96,6 +96,9 @@ enum class EUnrealEngineObjectUE5Version : uint32
 	// Changed PackageFileSummary to write FIoHash PackageSavedHash instead of FGuid Guid
 	PACKAGE_SAVED_HASH,
 
+	// OS shadow serialization of subobjects
+	OS_SUB_OBJECT_SHADOW_SERIALIZATION,
+
 	// -----<new versions can be added before this line>-------------------------------------------------
 	// - this needs to be the last line (see note below)
 	AUTOMATIC_VERSION_PLUS_ONE,

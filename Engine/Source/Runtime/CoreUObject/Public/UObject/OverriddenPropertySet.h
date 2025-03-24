@@ -26,7 +26,10 @@ public:
 		None = 0,
 		// Enables serialization of override state into and from T3D
 		T3DSerialization = 1 << 0,
-		All = T3DSerialization
+		// Enables shadow serialization of subobject, any saved data can be skipped at load time unless loading in loose property or in a placeholder.
+		// This will keep reference to subobjects that might contain overrides.
+		SubObjectsShadowSerialization = 1 << 1,
+		All = T3DSerialization | SubObjectsShadowSerialization
 	};
 	
 	FRIEND_ENUM_CLASS_FLAGS(FOverridableSerializationLogic::ECapabilities)
@@ -114,6 +117,9 @@ public:
 	/** Call during the import text to reset property path */
 	COREUOBJECT_API static void ResetOverriddenPortTextPropertyPath();
 
+	/** To know if the specified property should shadow serialize its values for OS */
+	COREUOBJECT_API static bool ShouldPropertyShadowSerializeSubObject(TNotNull<const FProperty*> Property);
+
 private:
 
 	static EOverriddenPropertyOperation GetOverriddenPropertyOperation(const int32 PortFlags, const FArchiveSerializedPropertyChain* CurrentPropertyChain, FProperty* Property, const void* DataPtr, const void* DefaultValue);
@@ -172,6 +178,7 @@ enum class EOverriddenPropertyOperation : uint8
 	Replace,	/* everything has been overridden from this property down to every sub property/sub object*/
 	Add,		/* this element was added in the container */
 	Remove,		/* this element was removed from the container */
+	SubObjectsShadowing, /* only used to serialize/collect the subobjects, this saved data can be skipped at loading unless loading a loose property or in a placeholder which will keep reference to subobjects */
 };
 
 inline TOptional<EOverriddenPropertyOperation> GetOverriddenOperationFromString(const FString& OverriddenOperationString)

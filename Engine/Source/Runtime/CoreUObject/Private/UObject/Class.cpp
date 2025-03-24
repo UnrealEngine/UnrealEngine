@@ -1787,6 +1787,15 @@ void UStruct::SerializeVersionedTaggedProperties(FStructuredArchive::FSlot Slot,
 					{
 						UE_CLOG((UnderlyingArchive.IsPersistent() && FPlatformProperties::RequiresCookedData()), LogClass, Warning, TEXT("Skipping saved property %s of %s since it is no longer serializable for asset:  %s. (Maybe resave asset?)"), *Tag.Name.ToString(), *GetName(), *UnderlyingArchive.GetArchiveName());
 					}
+#if WITH_EDITORONLY_DATA
+					// Handle the sub object shadowing serialization,
+					// do not skip this property if loading into a loose property or into a placeholder
+					else if (!SerializeContext->bImpersonateProperties && Tag.OverrideOperation == EOverriddenPropertyOperation::SubObjectsShadowing)
+					{
+						UnderlyingArchive.Seek(StartOfProperty + Tag.Size);
+						bAdvanceProperty = true;
+					}
+#endif // WITH_EDITORONLY_DATA
 					else
 					{
 						FStructuredArchive::FSlot ValueSlot = PropertyRecord.EnterField(TEXT("Value"));
@@ -1883,7 +1892,7 @@ void UStruct::SerializeVersionedTaggedProperties(FStructuredArchive::FSlot Slot,
 								{
 									if (FOverriddenPropertySet* OverriddenProperties = FOverridableSerializationLogic::GetOverriddenProperties())
 									{
-										OverriddenProperties->SetOverriddenPropertyOperation(Tag.OverrideOperation, UnderlyingArchive.GetSerializedPropertyChain(), TempProperty);
+										OverriddenProperties->RestoreOverriddenPropertyOperation(Tag.OverrideOperation, UnderlyingArchive.GetSerializedPropertyChain(), TempProperty);
 									}
 								}
 							}
