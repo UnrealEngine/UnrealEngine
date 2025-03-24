@@ -138,6 +138,14 @@ void WritePrimitiveDataUBO(RWStructuredBuffer<float4> Output, uint Offset, FPrim
 		WriteDataElementUBO(Output, Offset, DataIdx + 2, PreviousRelativeWorldToLocal[2]);
 		DataIdx += 3u;
 	}
+	
+	// PreSkinnedLocalBounds, TODO.w
+	// TODO: this is needed only for skinned meshes
+	{
+		WriteDataElementUBO(Output, Offset, DataIdx + 0, float4(PrimitiveData.PreSkinnedLocalBoundsMin, 0.f));
+		WriteDataElementUBO(Output, Offset, DataIdx + 1, float4(PrimitiveData.PreSkinnedLocalBoundsMax, 0.f));
+		DataIdx += 2u;
+	}
 
 	// CustomData, TODO make optional
 	{
