@@ -59,7 +59,10 @@ public class LiveLinkHubTarget : TargetRules
 			"LiveLinkOpenVR",
 
 			"CaptureManagerApp",
-			"CaptureManagerDevices"
+			"CaptureManagerDevices",
+			"MediaIOFramework",
+			"AjaMedia",
+			"BlackmagicMedia"
 		});
 
 		if (bEnableMetaHumanLiveLinkPlugin)
