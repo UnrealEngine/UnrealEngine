@@ -9,6 +9,7 @@
 #include "GeometryBuilders/Text3DGlyphContourNode.h"
 #include "GeometryBuilders/Text3DGlyphLoader.h"
 #include "GeometryBuilders/Text3DGlyphMeshBuilder.h"
+#include "Logs/Text3DLogs.h"
 #include "Materials/Material.h"
 #include "Misc/FileHelper.h"
 #include "UObject/ConstructorHelpers.h"

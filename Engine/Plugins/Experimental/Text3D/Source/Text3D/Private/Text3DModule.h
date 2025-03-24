@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "Logging/LogMacros.h"
 #include "Modules/ModuleInterface.h"
 
 #if PLATFORM_COMPILER_HAS_GENERIC_KEYWORD
@@ -21,8 +20,6 @@ THIRD_PARTY_INCLUDES_END
 
 const int32 FontSize = 64;
 const float FontInverseScale = 1.0f / FontSize;
-
-DECLARE_LOG_CATEGORY_EXTERN(LogText3D, Log, All);
 
 class FText3DModule final : public IModuleInterface
 {

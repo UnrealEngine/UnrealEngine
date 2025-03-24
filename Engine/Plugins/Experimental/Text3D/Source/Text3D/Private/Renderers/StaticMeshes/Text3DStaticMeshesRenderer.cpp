@@ -9,10 +9,11 @@
 #include "Engine/StaticMesh.h"
 #include "LayoutBuilders/Text3DShapedGlyphText.h"
 #include "LayoutBuilders/Text3DLayoutShaper.h"
+#include "Logs/Text3DLogs.h"
+#include "Misc/EnumerateRange.h"
 #include "Subsystems/Text3DEngineSubsystem.h"
 #include "Text3DComponent.h"
 #include "Text3DInternalTypes.h"
-#include "Misc/EnumerateRange.h"
 
 void UText3DStaticMeshesRenderer::OnCreate()
 {

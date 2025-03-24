@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Text3DModule.h"
+
+#include "Logs/Text3DLogs.h"
 #include "Modules/ModuleManager.h"
 
 DEFINE_LOG_CATEGORY(LogText3D);

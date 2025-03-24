@@ -15,6 +15,7 @@
 #include "LayoutBuilders/Text3DLayout.h"
 #include "LayoutBuilders/Text3DShapedGlyphText.h"
 #include "LayoutBuilders/Text3DLayoutShaper.h"
+#include "Logs/Text3DLogs.h"
 #include "Materials/Material.h"
 #include "Misc/ScopeExit.h"
 #include "Misc/TransactionObjectEvent.h"
@@ -891,7 +892,7 @@ void UText3DComponent::TriggerInternalRebuild(const EText3DModifyFlags InModifyF
 
 void UText3DComponent::OnTextRendererClassChanged()
 {
-	UText3DRendererBase* RendererCDO = TextRendererClass.Get() ? TextRendererClass->GetDefaultObject<UText3DRendererBase>() : nullptr;
+	const UText3DRendererBase* RendererCDO = TextRendererClass.Get() ? TextRendererClass->GetDefaultObject<UText3DRendererBase>() : nullptr;
 
 	if (!RendererCDO)
 	{
@@ -922,7 +923,8 @@ void UText3DComponent::OnTextRendererClassChanged()
 
 	TextRenderer = NewObject<UText3DRendererBase>(this, TextRendererClass.Get(), RendererCDO->GetName());
 
-	UE_LOG(LogText3D, Log, TEXT("%s : Text3D renderer changed : old %s - new %s"), *GetOwner()->GetActorNameOrLabel(), *OldRendererName.ToString(), *TextRenderer->GetName().ToString());
+	const AActor* ContextActor = GetOwner();
+	UE_LOG(LogText3D, Log, TEXT("%s : Text3D renderer changed : old %s - new %s"), !!ContextActor ? *ContextActor->GetActorNameOrLabel() : TEXT("Invalid owner"), *OldRendererName.ToString(), *TextRenderer->GetName().ToString());
 
 	if (IsRegistered())
 	{
