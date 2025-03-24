@@ -323,6 +323,28 @@ class NIAGARA_API UNiagaraDataChannelLibrary : public UBlueprintFunctionLibrary
 	static int32 GetDataChannelElementCount(const UObject* WorldContextObject, const UNiagaraDataChannelAsset* Channel, FNiagaraDataChannelSearchParameters SearchParams, bool bReadPreviousFrame);
 
 	/**
+	 * Subscribes to a single data channel and calls a delegate every times new data is written to the data channel.
+	 *
+	 * @param WorldContextObject	World to execute in
+	 * @param Channel				The channel to subscribe to for updates
+	 * @param SearchParams			Parameters used when retrieving a specific set of Data Channel Data to read - only used by some types of data channels, like the island types.
+	 * @param UpdateDelegate		The delegate to be called when new data is available in the data channel. Can be called multiple times per tick.
+	 * @param UnsubscribeToken		This token can be used to unsubscribe from the data channel.
+	 */
+	UFUNCTION(BlueprintCallable, Category = NiagaraDataChannel, meta = (Keywords = "niagara DataChannel event reader subscription delegate listener updates", WorldContext = "WorldContextObject", UnsafeDuringActorConstruction = "true"))
+	static void SubscribeToNiagaraDataChannel(const UObject* WorldContextObject, const UNiagaraDataChannelAsset* Channel, FNiagaraDataChannelSearchParameters SearchParams, const FOnNewNiagaraDataChannelPublish& UpdateDelegate, int32& UnsubscribeToken);
+
+	/**
+	 * Removes a prior registration from a data channel
+	 *
+	 * @param WorldContextObject	World to execute in
+	 * @param Channel				The channel to unsubscribe from
+	 * @param UnsubscribeToken		The token returned from the subscription call
+	 */
+	UFUNCTION(BlueprintCallable, Category = NiagaraDataChannel, meta = (Keywords = "niagara DataChannel event reader subscription delegate listener updates", WorldContext = "WorldContextObject", UnsafeDuringActorConstruction = "true"))
+	static void UnsubscribeFromNiagaraDataChannel(const UObject* WorldContextObject, const UNiagaraDataChannelAsset* Channel, const int32& UnsubscribeToken);
+	
+	/**
 	 * Reads a single entry from the given data channel, if possible.
 	 *
 	 * @param WorldContextObject	World to execute in

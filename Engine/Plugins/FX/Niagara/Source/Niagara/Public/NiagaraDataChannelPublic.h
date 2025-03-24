@@ -18,6 +18,26 @@ using FNiagaraDataChannelGameDataPtr = TSharedPtr<FNiagaraDataChannelGameData>;
 using FNiagaraDataChannelDataPtr = TSharedPtr<FNiagaraDataChannelData>;
 using FNiagaraDataChannelLayoutInfoPtr = TSharedPtr<FNiagaraDataChannelLayoutInfo>;
 
+USTRUCT(BlueprintType)
+struct NIAGARA_API FNiagaraDataChannelUpdateContext
+{
+	GENERATED_BODY();
+
+	UPROPERTY(BlueprintReadOnly, Category = "Data Channel")
+	TObjectPtr<class UNiagaraDataChannelReader> Reader;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Data Channel")
+	int32 FirstNewDataIndex;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Data Channel")
+	int32 LastNewDataIndex;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Data Channel")
+	int32 NewElementCount;
+};
+
+DECLARE_DYNAMIC_DELEGATE_OneParam(FOnNewNiagaraDataChannelPublish, const FNiagaraDataChannelUpdateContext&, NewDataContext);
+
 /** Niagara Data Channels are a system for communication between Niagara Systems and with game code/Blueprint.
 
 Data channel assets define the payload as well as some transfer settings.

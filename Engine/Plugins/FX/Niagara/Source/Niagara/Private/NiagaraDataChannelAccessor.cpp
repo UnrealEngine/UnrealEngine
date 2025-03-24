@@ -172,7 +172,11 @@ bool UNiagaraDataChannelWriter::InitWrite(FNiagaraDataChannelSearchParameters Se
 	if(FNiagaraDataChannelDataPtr DestData = Owner->FindData(SearchParams, ENiagaraResourceAccess::WriteOnly))
 	{
 		//Attempt to use an existing cached dest data.
-		Data = DestData->GetGameDataForWriteGT(Count, bVisibleToGame, bVisibleToCPU, bVisibleToGPU);	
+		FString SourceString;
+#if !UE_BUILD_SHIPPING
+		SourceString = DebugSource.IsEmpty() ? GetPathName() : DebugSource;  
+#endif
+		Data = DestData->GetGameDataForWriteGT(Count, bVisibleToGame, bVisibleToCPU, bVisibleToGPU, SourceString);	
 		StartIndex = Data->Num();
 		Data->SetNum(StartIndex + Count);
 
@@ -375,7 +379,7 @@ bool FNDCWriterBase::BeginWrite(const UObject* WorldContextObject, const UNiagar
 				if (FNiagaraDataChannelDataPtr DestData = Handler->FindData(SearchParams, ENiagaraResourceAccess::WriteOnly))
 				{
 					//Attempt to use an existing cached dest data.
-					Data = DestData->GetGameDataForWriteGT(InCount, bVisibleToGame, bVisibleToCPU, bVisibleToGPU);
+					Data = DestData->GetGameDataForWriteGT(InCount, bVisibleToGame, bVisibleToCPU, bVisibleToGPU, DebugSource);
 
 					//We are potentially writing into the middle of an existing buffer here so track base index and count.
 					StartIndex = Data->Num();

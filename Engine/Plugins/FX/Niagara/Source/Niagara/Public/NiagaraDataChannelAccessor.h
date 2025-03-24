@@ -21,7 +21,8 @@ class UNiagaraDataChannelReader : public UObject
 {
 	GENERATED_BODY()
 private:
-
+	friend UNiagaraDataChannelHandler;
+	
 	FNiagaraDataChannelDataPtr Data = nullptr;
 	bool bReadingPreviousFrame = false;
 
@@ -338,6 +339,9 @@ public:
 
 	//Finalizes the write and free/reset any data.
 	void EndWrite();
+
+	// Debug string that can be used to track the source of data in a data channel 
+	FString DebugSource;
 };
 
 /** Utility class for simplified writing of variables to a Niagara Data Channel. See full description above. */

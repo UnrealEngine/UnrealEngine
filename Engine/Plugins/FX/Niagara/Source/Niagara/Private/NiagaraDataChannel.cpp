@@ -1146,6 +1146,7 @@ int32 FNiagaraDataChannelData::ConsumePublishRequests(UNiagaraDataChannelHandler
 	}
 #endif
 
+	Owner->NotifySubscribers(this, GameDataOrigSize, NewGameDataChannel - GameDataOrigSize);
 	return RequestCount;
 }
 
@@ -1208,7 +1209,7 @@ bool FNiagaraDataChannelData::HasData()const
 	return GameData->Num() > 0 || (CPUSimData && CPUSimData->GetCurrentData()->GetNumInstances() > 0) || PublishRequestsForGPU.Num() > 0;
 }
 
-FNiagaraDataChannelGameDataPtr FNiagaraDataChannelData::GetGameDataForWriteGT(int32 Count, bool bVisibleToGame, bool bVisibleToCPU, bool bVisibleToGPU)
+FNiagaraDataChannelGameDataPtr FNiagaraDataChannelData::GetGameDataForWriteGT(int32 Count, bool bVisibleToGame, bool bVisibleToCPU, bool bVisibleToGPU, const FString& DebugSource)
 {
 	//We keep an array of cached data ptrs, one for each of the most recent combinations of visible flags.
 	//This dynamic choice of sending data to Game/CPU/GPU is honestly annoying. I think I might look at removing and having only as a system wide thing on the NDC	
@@ -1252,7 +1253,7 @@ FNiagaraDataChannelGameDataPtr FNiagaraDataChannelData::GetGameDataForWriteGT(in
 		PublishRequest.bVisibleToGPUSims = bVisibleToGPU;
 		PublishRequest.GameData = MakeShared<FNiagaraDataChannelGameData>(LayoutInfo);
 #if !UE_BUILD_SHIPPING
-		PublishRequest.DebugSource = TEXT("Accumulated Pending Game Data");
+		PublishRequest.DebugSource = DebugSource;
 #endif
 		Publish(PublishRequest); 
 		return PublishRequest.GameData;
@@ -1561,6 +1562,22 @@ void UNiagaraDataChannelLibrary::ReadFromNiagaraDataChannelSingle(const UObject*
 void UNiagaraDataChannelLibrary::WriteToNiagaraDataChannelSingle(const UObject*, const UNiagaraDataChannelAsset*, FNiagaraDataChannelSearchParameters, bool, bool, bool)
 {
 	// this function is just a placeholder and calls into CreateDataChannelWriter and its individual write functions from the BP node
+}
+
+void UNiagaraDataChannelLibrary::SubscribeToNiagaraDataChannel(const UObject* WorldContextObject, const UNiagaraDataChannelAsset* Channel, FNiagaraDataChannelSearchParameters SearchParams, const FOnNewNiagaraDataChannelPublish& UpdateDelegate, int32& UnsubscribeToken)
+{
+	if (UNiagaraDataChannelHandler* NiagaraDataChannelHandler = GetNiagaraDataChannel(WorldContextObject, Channel))
+	{
+		NiagaraDataChannelHandler->SubscribeToDataChannelUpdates(UpdateDelegate, SearchParams, UnsubscribeToken);
+	}
+}
+
+void UNiagaraDataChannelLibrary::UnsubscribeFromNiagaraDataChannel(const UObject* WorldContextObject, const UNiagaraDataChannelAsset* Channel, const int32& UnsubscribeToken)
+{
+	if (UNiagaraDataChannelHandler* NiagaraDataChannelHandler = GetNiagaraDataChannel(WorldContextObject, Channel))
+    {
+    	NiagaraDataChannelHandler->UnsubscribeFromDataChannelUpdates(UnsubscribeToken);
+    }
 }
 
 UNiagaraDataChannelHandler* UNiagaraDataChannelLibrary::FindDataChannelHandler(const UObject* WorldContextObject, const UNiagaraDataChannel* Channel)

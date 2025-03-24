@@ -24,7 +24,7 @@ class UNiagaraDataChannelHandler : public UObject
 public:
 
 	GENERATED_BODY()
-	
+
 	//UObject Interface
 	NIAGARA_API virtual void BeginDestroy()override;
 	NIAGARA_API virtual bool IsReadyForFinishDestroy()override;
@@ -59,6 +59,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Data Channel")
 	NIAGARA_API UNiagaraDataChannelReader* GetDataChannelReader();
 
+	/** The provided delegate will be called whenever new entries are added to the relevant data channel. This means the delegate can be called multiple times per tick.
+	 * This is only relevant for data published to the game thread, so no gpu data or data that's only visible to niagara systems. */
+	UFUNCTION(BlueprintCallable, Category = "Data Channel")
+	NIAGARA_API void SubscribeToDataChannelUpdates(FOnNewNiagaraDataChannelPublish UpdateDelegate, FNiagaraDataChannelSearchParameters SearchParams, int32& UnsubscribeToken);
+
+	UFUNCTION(BlueprintCallable, Category = "Data Channel")
+	NIAGARA_API void UnsubscribeFromDataChannelUpdates(const int32& UnsubscribeToken);
+
 	template<typename T> 
 	T* GetChannelTyped()const{ return Cast<T>(DataChannel); }
 
@@ -67,6 +75,7 @@ public:
 	/** Returns the tick group we're currently being processed or most recently processed. */
 	ETickingGroup GetCurrentTickGroup() { return CurrentTG; }
 
+	void NotifySubscribers(FNiagaraDataChannelData* Source, int32 StartIndex, int32 NumNewElements);
 	void OnComputeDispatchInterfaceDestroyed(FNiagaraGpuComputeDispatchInterface* InComputeDispatchInterface);
 
 	template<typename TAction>
@@ -92,6 +101,19 @@ protected:
 	TArray<TWeakPtr<FNiagaraDataChannelData>> WeakDataArray;
 
 	FRenderCommandFence RTFence;
+
+private:
+
+	struct FChannelSubscription
+	{
+		FOnNewNiagaraDataChannelPublish OnPublishDelegate;
+		FNiagaraDataChannelSearchParameters SearchParams;
+		int32 SubscriptionToken = -1;
+	};
+	TArray<FChannelSubscription> ChannelSubscriptions;
+
+	// used to generate the unsubscribe tokens that are stored in ChannelSubscriptions
+	int32 SubscriberTokens = 0;
 };
 
 template<typename TAction>
