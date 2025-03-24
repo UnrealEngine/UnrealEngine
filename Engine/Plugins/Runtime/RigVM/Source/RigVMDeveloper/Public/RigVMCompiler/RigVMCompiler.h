@@ -57,9 +57,15 @@ public:
 
 	UPROPERTY()
 	bool SetupNodeInstructionIndex;
-	
+
 	UPROPERTY()
 	bool ASTErrorsAsNotifications;
+
+	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadWrite, Category = FRigVMCompileSettings)
+	bool bWarnAboutDeprecatedNodes;
+
+	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadWrite, Category = FRigVMCompileSettings)
+	bool bWarnAboutDuplicateEvents;
 
 	static FRigVMCompileSettings Fast(UScriptStruct* InExecuteContextStruct = nullptr)
 	{

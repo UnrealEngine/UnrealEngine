@@ -67,6 +67,18 @@ public:
 	}
 };
 
+FAutoConsoleVariable CVarRigVMWarnAboutDeprecatedNodes(
+	TEXT("RigVM.Compiler.WarnAboutDeprecatedNodes"),
+	false,
+	TEXT("Enable output of warnings when compiling nodes that are deprecated.")
+);
+
+FAutoConsoleVariable CVarRigVMWarnAboutDuplicateEvents(
+	TEXT("RigVM.Compiler.WarnAboutDuplicateEvents"),
+	false,
+	TEXT("Enable output of warnings when compiling event nodes that are duplicated.")
+);
+
 FRigVMCompileSettings::FRigVMCompileSettings()
 	: SurpressInfoMessages(true)
 	, SurpressWarnings(false)
@@ -76,6 +88,8 @@ FRigVMCompileSettings::FRigVMCompileSettings()
 	, ASTSettings(FRigVMParserASTSettings::Optimized())
 	, SetupNodeInstructionIndex(true)
 	, ASTErrorsAsNotifications(false)
+	, bWarnAboutDeprecatedNodes(false)
+	, bWarnAboutDuplicateEvents(false)
 {
 }
 
@@ -641,6 +655,7 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 
 	const FRigVMRegistry& Registry = FRigVMRegistry::Get();
 
+	TSet<FName> FoundEvents;
 	for(int32 GraphIndex=0; GraphIndex<VisitedGraphs.Num(); GraphIndex++)
 	{
 		URigVMGraph* VisitedGraph = VisitedGraphs[GraphIndex];
@@ -670,6 +685,17 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 					Settings.ASTSettings.Report(EMessageSeverity::Error, Pin, InvalidPinEncountered);
 					return false;
 				}
+			}
+
+			if((Settings.bWarnAboutDuplicateEvents || CVarRigVMWarnAboutDuplicateEvents->GetBool()) && ModelNode->IsEvent())
+			{
+				if (FoundEvents.Contains(ModelNode->GetEventName()))
+				{
+					static const FString LinkedMessage = TEXT("Duplicate event node @@ found.");
+					Settings.ASTSettings.Report(EMessageSeverity::Warning, ModelNode, LinkedMessage);
+				}
+
+				FoundEvents.Add(ModelNode->GetEventName());
 			}
 
 			if(ModelNode->IsA<UDEPRECATED_RigVMBranchNode>())
@@ -892,6 +918,12 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 							}
 						}
 					}
+				}
+
+				if((Settings.bWarnAboutDeprecatedNodes || CVarRigVMWarnAboutDeprecatedNodes->GetBool()) && UnitNode->IsOutDated())
+				{
+					static const FString LinkedMessage = TEXT("Node @@ is outdated.");
+					Settings.ASTSettings.Report(EMessageSeverity::Warning, ModelNode, LinkedMessage);
 				}
 			}
 

@@ -788,6 +788,7 @@ void UAnimNextRigVMAssetEditorData::RecompileVM()
 	VMCompileSettings.SetExecuteContextStruct(FAnimNextExecuteContext::StaticStruct());
 	FRigVMCompileSettings Settings = (bCompileInDebugMode) ? FRigVMCompileSettings::Fast(VMCompileSettings.GetExecuteContextStruct()) : VMCompileSettings;
 	Settings.SurpressInfoMessages = false;
+	Settings.bWarnAboutDuplicateEvents = true;
 	Settings.ASTSettings.ReportDelegate.BindUObject(this, &UAnimNextRigVMAssetEditorData::HandleReportFromCompiler);
 
 	Asset->VMRuntimeSettings = VMRuntimeSettings;
