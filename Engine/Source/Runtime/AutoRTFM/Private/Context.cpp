@@ -5,7 +5,7 @@
 #include "Context.h"
 #include "ContextInlines.h"
 
-#include "AutoRTFM/AutoRTFMMetrics.h"
+#include "AutoRTFMMetrics.h"
 #include "CallNestInlines.h"
 #include "ExternAPI.h"
 #include "FunctionMap.h"
