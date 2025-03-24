@@ -166,7 +166,7 @@ namespace UE::SourceLocation
 	 * @param Location - The source location to convert to string.
 	 * @return Formatted string with full source location information.
 	 */
-	// UE_DEPRECATED(5.6, "Use UE::SourceLocation::Full(Location).ToString() instead.")
+	UE_DEPRECATED(5.6, "Use UE::SourceLocation::Full(Location).ToString() instead.")
 	static inline FString ToFullString(const FSourceLocation& Location)
 	{
 		return Full(Location).ToString();
@@ -177,7 +177,7 @@ namespace UE::SourceLocation
 	 * @param Location - The source location to convert to string.
 	 * @return Formatted string with file and line information.
 	 */
-	// UE_DEPRECATED(5.6, "Use UE::SourceLocation::FileAndLine(Location).ToString() instead.")
+	UE_DEPRECATED(5.6, "Use UE::SourceLocation::FileAndLine(Location).ToString() instead.")
 	static inline FString ToFileAndLineString(const FSourceLocation& Location)
 	{
 		return FileAndLine(Location).ToString();
