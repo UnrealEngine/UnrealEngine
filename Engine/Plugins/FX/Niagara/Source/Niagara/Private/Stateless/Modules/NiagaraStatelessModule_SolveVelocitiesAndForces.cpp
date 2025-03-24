@@ -184,24 +184,24 @@ void UNiagaraStatelessModule_SolveVelocitiesAndForces::SetShaderParameters(const
 		Parameters->SolveVelocitiesAndForces_NoiseLUTChannelWidth	= PhysicsData.NoiseLUTChannelWidth;
 	}
 
-	FVectorFieldTextureAccessor TextureAccessor(Cast<UVectorField>(PhysicsData.NoiseTexture));
+	//FVectorFieldTextureAccessor TextureAccessor(Cast<UVectorField>(PhysicsData.NoiseTexture));
 
-	ENQUEUE_RENDER_COMMAND(FUpdateNoiseTexture)(
-		[Parameters, TextureAccessor](FRHICommandListImmediate& RHICmdList)
-		{
-			FRHITexture* NoiseTextureRHI = TextureAccessor.GetTexture();
-			Parameters->SolveVelocitiesAndForces_NoiseTexture = NoiseTextureRHI;
-			Parameters->SolveVelocitiesAndForces_NoiseSampler = TStaticSamplerState<SF_Bilinear, AM_Wrap, AM_Wrap, AM_Wrap>::GetRHI();
+	//ENQUEUE_RENDER_COMMAND(FUpdateNoiseTexture)(
+	//	[Parameters, TextureAccessor](FRHICommandListImmediate& RHICmdList)
+	//	{
+	//		FRHITexture* NoiseTextureRHI = TextureAccessor.GetTexture();
+	//		Parameters->SolveVelocitiesAndForces_NoiseTexture = NoiseTextureRHI;
+	//		Parameters->SolveVelocitiesAndForces_NoiseSampler = TStaticSamplerState<SF_Bilinear, AM_Wrap, AM_Wrap, AM_Wrap>::GetRHI();
 
-			if (Parameters->SolveVelocitiesAndForces_NoiseMode < 2)
-			{
-				const FIntVector TextureSize = NoiseTextureRHI ? NoiseTextureRHI->GetSizeXYZ() : FIntVector(1, 1, 1);
-				Parameters->SolveVelocitiesAndForces_NoiseFrequency.X *= 1.0f / float(TextureSize.X);
-				Parameters->SolveVelocitiesAndForces_NoiseFrequency.Y *= 1.0f / float(TextureSize.Y);
-				Parameters->SolveVelocitiesAndForces_NoiseFrequency.Z *= 1.0f / float(TextureSize.Z);
-			}
-		}
-	);
+	//		if (Parameters->SolveVelocitiesAndForces_NoiseMode < 2)
+	//		{
+	//			const FIntVector TextureSize = NoiseTextureRHI ? NoiseTextureRHI->GetSizeXYZ() : FIntVector(1, 1, 1);
+	//			Parameters->SolveVelocitiesAndForces_NoiseFrequency.X *= 1.0f / float(TextureSize.X);
+	//			Parameters->SolveVelocitiesAndForces_NoiseFrequency.Y *= 1.0f / float(TextureSize.Y);
+	//			Parameters->SolveVelocitiesAndForces_NoiseFrequency.Z *= 1.0f / float(TextureSize.Z);
+	//		}
+	//	}
+	//);
 }
 
 #if WITH_EDITORONLY_DATA

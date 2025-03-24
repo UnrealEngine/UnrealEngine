@@ -14,7 +14,7 @@ void UNiagaraStatelessModule_CurlNoiseForce::BuildEmitterData(const FNiagaraStat
 	PhysicsBuildData.bNoiseEnabled = true;
 	PhysicsBuildData.NoiseAmplitude = NoiseAmplitude;
 	PhysicsBuildData.NoiseFrequency = NoiseFrequency;
-	PhysicsBuildData.NoiseTexture = NoiseTexture;
+	//PhysicsBuildData.NoiseTexture = NoiseTexture;
 	PhysicsBuildData.NoiseMode = int32(NoiseMode);
 
 	// Build LUT

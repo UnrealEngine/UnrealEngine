@@ -29,8 +29,8 @@ float3	SolveVelocitiesAndForces_PointOrigin;
 uint	SolveVelocitiesAndForces_NoiseEnabled;
 float	SolveVelocitiesAndForces_NoiseAmplitude;
 float3	SolveVelocitiesAndForces_NoiseFrequency;
-Texture3D		SolveVelocitiesAndForces_NoiseTexture;
-SamplerState	SolveVelocitiesAndForces_NoiseSampler;
+//Texture3D		SolveVelocitiesAndForces_NoiseTexture;
+//SamplerState	SolveVelocitiesAndForces_NoiseSampler;
 
 uint	SolveVelocitiesAndForces_NoiseMode;
 uint	SolveVelocitiesAndForces_NoiseLUTOffset;
@@ -99,20 +99,20 @@ void SolveVelocitiesAndForces_Simulate(inout FStatelessParticle Particle)
 	{
 		const float3 NoiseOffset = RandomFloat3(10);
 		float3 NoiseValue = 0;
+		//if ( SolveVelocitiesAndForces_NoiseMode == 0 )
+		//{
+		//	const float3 NoiseTravel = float3(Particle.Age, Particle.NormalizedAge, Particle.UniqueIndex);
+		//	const float3 NoisePosition = NoiseOffset + (NoiseTravel * SolveVelocitiesAndForces_NoiseFrequency);
+		//	NoiseValue = Texture3DSample(SolveVelocitiesAndForces_NoiseTexture, SolveVelocitiesAndForces_NoiseSampler, NoisePosition).xyz;
+		//}
 		if ( SolveVelocitiesAndForces_NoiseMode == 0 )
-		{
-			const float3 NoiseTravel = float3(Particle.Age, Particle.NormalizedAge, Particle.UniqueIndex);
-			const float3 NoisePosition = NoiseOffset + (NoiseTravel * SolveVelocitiesAndForces_NoiseFrequency);
-			NoiseValue = Texture3DSample(SolveVelocitiesAndForces_NoiseTexture, SolveVelocitiesAndForces_NoiseSampler, NoisePosition).xyz;
-		}
-		else if ( SolveVelocitiesAndForces_NoiseMode == 1 )
 		{
 			const float3 NoiseTravel = float3(Particle.Age, Particle.NormalizedAge, Particle.UniqueIndex) * 5.0f;
 			const float3 NoisePosition = NoiseOffset + (NoiseTravel * SolveVelocitiesAndForces_NoiseFrequency);
 			const float3x4 J = JacobianSimplex_ALU(NoisePosition, false, 1.0f);
 			NoiseValue = float3(J[1][2] - J[2][1], J[2][0] - J[0][2], J[0][1] - J[1][0]); // See comments to JacobianSimplex_ALU in Random.ush
 		}
-		else if ( SolveVelocitiesAndForces_NoiseMode == 2 )
+		else if ( SolveVelocitiesAndForces_NoiseMode == 1 )
 		{
 			const uint3 ChannelIndex = RandomUInt3(11) % SolveVelocitiesAndForces_NoiseLUTNumChannel;
 			const float3 ChannelLerp = (Particle.Age * SolveVelocitiesAndForces_NoiseFrequency) + RandomFloat(12);
@@ -131,7 +131,7 @@ void SolveVelocitiesAndForces_Simulate(inout FStatelessParticle Particle)
 			);
 			NoiseValue = lerp(ValuesA, ValuesB, frac(ChannelLerp));
 		}
-		else if ( SolveVelocitiesAndForces_NoiseMode == 3 )
+		else if ( SolveVelocitiesAndForces_NoiseMode == 2 )
 		{
 			const uint3 ChannelIndex = RandomUInt3(13) % SolveVelocitiesAndForces_NoiseLUTNumChannel;
 			const float ChannelLerp = (Particle.Age * SolveVelocitiesAndForces_NoiseFrequency.x) + RandomFloat(14);

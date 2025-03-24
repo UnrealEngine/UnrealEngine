@@ -14,7 +14,7 @@ class UVectorField;
 UENUM()
 enum class ENSM_NoiseMode
 {
-	VectorField,
+	//VectorField,
 	JacobNoise,
 	LUTJacob,
 	LUTJacobBicubic,
@@ -32,10 +32,10 @@ public:
 	float NoiseFrequency = 1.0f;
 
 	UPROPERTY(EditAnywhere, Category = "Parameters")
-	ENSM_NoiseMode NoiseMode = ENSM_NoiseMode::VectorField;
+	ENSM_NoiseMode NoiseMode = ENSM_NoiseMode::JacobNoise;
 
-	UPROPERTY(EditAnywhere, Category = "Parameters", meta = (AllowedClasses = "/Script/Engine.VectorField,/Script/Engine.VolumeTexture,/Script/Engine.TextureRenderTargetVolume"))
-	TObjectPtr<UObject> NoiseTexture;
+	//UPROPERTY(EditAnywhere, Category = "Parameters", meta = (AllowedClasses = "/Script/Engine.VectorField,/Script/Engine.VolumeTexture,/Script/Engine.TextureRenderTargetVolume"))
+	//TObjectPtr<UObject> NoiseTexture;
 
 	//-TODO: Add support for GPU once we settle on a feature set for this module
 	virtual ENiagaraStatelessFeatureMask GetFeatureMask() const { return ENiagaraStatelessFeatureMask::ExecuteGPU; }

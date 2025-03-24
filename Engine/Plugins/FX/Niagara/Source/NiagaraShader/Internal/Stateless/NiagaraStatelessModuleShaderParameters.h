@@ -173,8 +173,8 @@ namespace NiagaraStateless
 		SHADER_PARAMETER(uint32,		SolveVelocitiesAndForces_NoiseEnabled)
 		SHADER_PARAMETER(float,			SolveVelocitiesAndForces_NoiseAmplitude)
 		SHADER_PARAMETER(FVector3f,		SolveVelocitiesAndForces_NoiseFrequency)
-		SHADER_PARAMETER_TEXTURE(Texture3D,		SolveVelocitiesAndForces_NoiseTexture)
-		SHADER_PARAMETER_SAMPLER(SamplerState,	SolveVelocitiesAndForces_NoiseSampler)
+		//SHADER_PARAMETER_TEXTURE(Texture3D,		SolveVelocitiesAndForces_NoiseTexture)
+		//SHADER_PARAMETER_SAMPLER(SamplerState,	SolveVelocitiesAndForces_NoiseSampler)
 
 		SHADER_PARAMETER(uint32, SolveVelocitiesAndForces_NoiseMode)
 		SHADER_PARAMETER(uint32, SolveVelocitiesAndForces_NoiseLUTOffset)
