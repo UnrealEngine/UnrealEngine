@@ -16,6 +16,8 @@
 #include "GroomAsset.h"
 #include "GroomBindingAsset.h"
 #include "ChaosClothAsset/ClothAssetBase.h"
+#include "Kismet2/BlueprintEditorUtils.h"
+#include "Kismet2/KismetEditorUtilities.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanDefaultPipelineUEFN"
 
@@ -29,6 +31,9 @@ namespace UE::MetaHuman::Private
 
 		FSavePackageArgs SaveArgs;
 		SaveArgs.TopLevelFlags = RF_Standalone;
+
+		// Mark pacakge as private to minimize the public API of UEFN projects
+		Package->SetPackageFlags(PKG_NotExternallyReferenceable);
 
 		UPackage::SavePackage(Package, nullptr, *PackageFilename, SaveArgs);
 	}
@@ -197,6 +202,13 @@ UBlueprint* UMetaHumanDefaultEditorPipelineUEFN::WriteActorBlueprint(const FStri
 				}
 			}
 		}
+
+		// Remove all graphs from the blueprint to prevent validation issues in UEFN
+		TArray<UEdGraph*> Graphs;
+		Blueprint->GetAllGraphs(Graphs);
+		FBlueprintEditorUtils::RemoveGraphs(Blueprint, Graphs);
+
+		FKismetEditorUtilities::CompileBlueprint(Blueprint, EBlueprintCompileOptions::SkipGarbageCollection);
 	}
 
 	return Blueprint;
