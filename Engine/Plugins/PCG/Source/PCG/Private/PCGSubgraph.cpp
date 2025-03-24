@@ -2,6 +2,7 @@
 
 #include "PCGSubgraph.h"
 
+#include "PCGCommon.h"
 #include "PCGComponent.h"
 #include "PCGPin.h"
 #include "Data/PCGUserParametersData.h"
@@ -717,7 +718,11 @@ bool FPCGSubgraphElement::ExecuteInternal(FPCGContext* InContext) const
 	const UPCGSubgraphSettings* Settings = Context->GetInputSettings<UPCGSubgraphSettings>();
 	check(Settings);
 
-	const bool bIsDynamic = Settings->IsDynamicGraph();
+	bool bIsDynamic = Settings->IsDynamicGraph();
+
+#if WITH_EDITOR
+	bIsDynamic |= PCGSystemSwitches::CVarForceDynamicGraphDispatch.GetValueOnAnyThread();
+#endif
 
 	if (bIsDynamic && !Context->bScheduledSubgraph && Settings->SubgraphOverride)
 	{
@@ -738,11 +743,12 @@ bool FPCGSubgraphElement::ExecuteInternal(FPCGContext* InContext) const
 	{
 		if (Context->Stack)
 		{
-			bIsRecursive = Subgraph->Contains(Context->Stack->GetGraphForCurrentFrame());
+			bIsRecursive = (bIsDynamic && Context->Stack->HasObject(Subgraph)) || Subgraph->Contains(Context->Stack->GetGraphForCurrentFrame());
 		}
 		else if(Context->SourceComponent.Get())
 		{
-			bIsRecursive = Subgraph->Contains(Context->SourceComponent->GetGraph());
+			const UPCGGraph* CurrentComponentGraph = Context->SourceComponent->GetGraph();
+			bIsRecursive = (Subgraph == CurrentComponentGraph || Subgraph->Contains(CurrentComponentGraph));
 		}
 	}
 

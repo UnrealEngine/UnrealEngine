@@ -270,6 +270,7 @@ namespace PCGSystemSwitches
 	extern PCG_API TAutoConsoleVariable<bool> CVarPausePCGExecution;
 	extern TAutoConsoleVariable<bool> CVarGlobalDisableRefresh;
 	extern TAutoConsoleVariable<bool> CVarDirtyLoadAsPreviewOnLoad;
+	extern TAutoConsoleVariable<bool> CVarForceDynamicGraphDispatch;
 #endif
 }
 

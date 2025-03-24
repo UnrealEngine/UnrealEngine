@@ -181,11 +181,15 @@ TArray<FPCGGraphTask> FPCGGraphCompiler::CompileGraph(UPCGGraph* InGraph, FPCGTa
 
 		// Note that recursive graphs must be dynamic by definition, as we aren't able to 'finish' emitting compiled tasks during compilation otherwise.
 		// Implementation note: it is very important that the predicate here is symmetrical with the one in the subgraph node otherwise some tasks could be missing.
-		const bool bIsRecursiveGraph = Subgraph && Subgraph->Contains(InGraph);
-		const bool bIsNonDynamic = SubgraphSettings && !SubgraphSettings->IsDynamicGraph();
+		const bool bIsRecursiveGraph = Subgraph && (InGraph == Subgraph || Subgraph->Contains(InGraph));
+		bool bIsDynamic = (!SubgraphSettings || SubgraphSettings->IsDynamicGraph());
 		const bool bIsNotDisabled = SubgraphSettings && SubgraphSettings->bEnabled;
 
-		if(Subgraph && bIsNonDynamic && bIsNotDisabled && !bIsRecursiveGraph)
+#if WITH_EDITOR
+		bIsDynamic |= PCGSystemSwitches::CVarForceDynamicGraphDispatch.GetValueOnAnyThread();
+#endif
+
+		if(Subgraph && !bIsDynamic && bIsNotDisabled && !bIsRecursiveGraph)
 		{
 			const FPCGTaskId PreId = NextId++;
 

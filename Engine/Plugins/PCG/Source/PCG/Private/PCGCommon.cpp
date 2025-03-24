@@ -79,6 +79,11 @@ namespace PCGSystemSwitches
 		TEXT("pcg.DirtyLoadAsPreviewOnLoad"),
 		false,
 		TEXT("Enables dirtying on load for load as preview components.\nTurning off this option will require to force generate or apply a change before this component is regenerated."));
+
+	TAutoConsoleVariable<bool> CVarForceDynamicGraphDispatch(
+		TEXT("pcg.GraphCompilation.ForceDynamicDispatch"),
+		false,
+		TEXT("Forces all subgraph executions to be dynamic. Performance warning, also requires to flush all compiled graphs."));
 #endif
 }
 
