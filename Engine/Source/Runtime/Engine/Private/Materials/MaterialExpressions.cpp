@@ -23313,11 +23313,6 @@ FString UMaterialExpressionFirstPersonOutput::GetDisplayName() const
 }
 
 #if WITH_EDITOR
-int32 UMaterialExpressionIsFirstPerson::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
-{
-	return Compiler->IsFirstPerson();
-}
-
 void UMaterialExpressionIsFirstPerson::GetCaption(TArray<FString>& OutCaptions) const
 {
 	OutCaptions.Add(TEXT("IsFirstPerson"));

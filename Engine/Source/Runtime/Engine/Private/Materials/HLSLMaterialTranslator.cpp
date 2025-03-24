@@ -31,6 +31,7 @@
 #include "Materials/MaterialExpressionSingleLayerWaterMaterialOutput.h"
 #include "Materials/MaterialExpressionTextureBase.h"
 #include "Materials/MaterialExpressionThinTranslucentMaterialOutput.h"
+#include "Materials/MaterialExpressionUtils.h"
 #include "Materials/MaterialExpressionVectorNoise.h"
 #include "Materials/MaterialExpressionViewProperty.h"
 #include "Materials/MaterialExpressionVolumetricAdvancedMaterialOutput.h"
@@ -4156,16 +4157,7 @@ int32 FHLSLMaterialTranslator::AddExternalCodeChunk(const FMaterialExternalCodeD
 		checkf(Material != nullptr, TEXT("Missing material while emitting external HLSL code '%s'"), *InExternalCode.Name.ToString());
 		if (InExternalCode.Domains.Find(Material->GetMaterialDomain()) == INDEX_NONE)
 		{
-			TStringBuilder<1024> SupportedMaterialDomainsString;
-			for (EMaterialDomain Domain : InExternalCode.Domains)
-			{
-				if (SupportedMaterialDomainsString.Len() > 0)
-				{
-					SupportedMaterialDomainsString.Append(TEXT(", "));
-				}
-				SupportedMaterialDomainsString.Append(*MaterialDomainString(Domain));
-			}
-			return Errorf(TEXT("External code '%s' (asset: %s) is only available in the following material domains: %s"), *InExternalCode.Name.ToString(), *Material->GetAssetPath().ToString(), SupportedMaterialDomainsString.ToString());
+			return Error(*MaterialExpressionUtils::FormatUnsupportedMaterialDomainError(InExternalCode, Material->GetAssetPath()));
 		}
 	}
 
@@ -6330,10 +6322,6 @@ int32 FHLSLMaterialTranslator::CameraVector()
 
 int32 FHLSLMaterialTranslator::LightVector()
 {
-	if (!Material->IsLightFunction() && !Material->IsDeferredDecal())
-	{
-		return Errorf(TEXT("LightVector can only be used in LightFunction or DeferredDecal materials"));
-	}
 	return AddExternalCodeChunk(TEXT("LightVector"));
 }
 
@@ -11887,7 +11875,7 @@ int32 FHLSLMaterialTranslator::VertexTangent()
 	{
 		bUsesTransformVector = true;
 	}
-	return AddInlinedCodeChunk(MCT_Float3, TEXT("Parameters.TangentToWorld[0]"));
+	return AddExternalCodeChunk(TEXT("VertexTangent"));
 }
 
 int32 FHLSLMaterialTranslator::PixelNormalWS()
@@ -11914,12 +11902,7 @@ int32 FHLSLMaterialTranslator::PixelNormalWS()
 
 int32 FHLSLMaterialTranslator::IsFirstPerson()
 {
-	if (!CheckPrimitivePropertyCompatibity(ANSI_TO_TCHAR(__FUNCTION__)))
-	{
-		return INDEX_NONE;
-	}
-
-	return AddInlinedCodeChunkZeroDeriv(MCT_Float, TEXT("(IsFirstPerson(Parameters) ? 1.0f : 0.0f)"));
+	return AddExternalCodeChunk(TEXT("IsFirstPerson"));
 }
 
 int32 FHLSLMaterialTranslator::Derivative(int32 A, EDervativeComponent Component)

@@ -5,11 +5,11 @@
 
 #include "CoreMinimal.h"
 #include "UObject/ObjectMacros.h"
-#include "Materials/MaterialExpression.h"
+#include "Materials/MaterialExpressionExternalCodeBase.h"
 #include "MaterialExpressionVertexTangentWS.generated.h"
 
 UCLASS(MinimalAPI, collapsecategories, hidecategories=Object)
-class UMaterialExpressionVertexTangentWS : public UMaterialExpression
+class UMaterialExpressionVertexTangentWS : public UMaterialExpressionExternalCodeBase
 {
 	GENERATED_BODY()
 

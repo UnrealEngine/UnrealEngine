@@ -5,6 +5,7 @@
 #if WITH_EDITOR
 
 #include "Materials/MaterialExternalCodeRegistry.h"
+#include "Materials/MaterialExpressionUtils.h"
 #include "Materials/MaterialIRModule.h"
 #include "Materials/MaterialIRDebug.h"
 #include "Materials/MaterialIR.h"
@@ -14,6 +15,7 @@
 #include "Materials/Material.h"
 #include "MaterialShared.h"
 #include "Engine/Texture.h"
+#include "UObject/Package.h"
 
 static void AnalyzeExternalInput(FMaterialIRValueAnalyzer& Analyzer, MIR::FExternalInput* ExternalInput)
 {
@@ -43,6 +45,22 @@ static void PropagateStateInStageInlineHLSL(FMaterialIRValueAnalyzer& Analyzer, 
 			{
 				Analyzer.EnvironmentDefines.Add(EnvironmentDefine.Name);
 			}
+		}
+	}
+}
+
+static void AnalyzeInlineHLSL(FMaterialIRValueAnalyzer& Analyzer, MIR::FInlineHLSL* InlineHLSL)
+{
+	if (!InlineHLSL->HasFlags(MIR::EValueFlags::HasDynamicHLSLCode))
+	{
+		check(InlineHLSL->ExternalCodeDeclaration != nullptr);
+
+		// Validate this external code can be used for the current material domain. Empty list implies no restriction on material domains.
+		if (!InlineHLSL->ExternalCodeDeclaration->Domains.IsEmpty() &&
+			InlineHLSL->ExternalCodeDeclaration->Domains.Find(Analyzer.Material->MaterialDomain) == INDEX_NONE)
+		{
+			FName AssetPathName = Analyzer.Material->GetOutermost()->GetFName();
+			Analyzer.Module->AddError(nullptr, MaterialExpressionUtils::FormatUnsupportedMaterialDomainError(*InlineHLSL->ExternalCodeDeclaration, AssetPathName));
 		}
 	}
 }
@@ -237,6 +255,7 @@ void FMaterialIRValueAnalyzer::Analyze(MIR::FValue* Value)
 		EXPAND_CASE(TextureObject);
 		EXPAND_CASE(UniformParameter);
 		EXPAND_CASE(SetMaterialOutput);
+		EXPAND_CASE(InlineHLSL);
 		default: break;
 	}
 

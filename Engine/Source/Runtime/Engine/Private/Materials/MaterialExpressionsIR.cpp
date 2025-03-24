@@ -213,6 +213,7 @@
 #include "Materials/MaterialExpressionTextureProperty.h"
 #include "Materials/MaterialExpressionTextureSample.h"
 #include "Materials/MaterialExpressionTextureSampleParameter.h"
+#include "Materials/MaterialExpressionTextureSampleParameterCube.h"
 #include "Materials/MaterialExpressionThinTranslucentMaterialOutput.h"
 #include "Materials/MaterialExpressionTime.h"
 #include "Materials/MaterialExpressionTransform.h"
@@ -986,6 +987,17 @@ void UMaterialExpressionTextureSampleParameter::Build(MIR::FEmitter& Emitter)
 	BuildTextureSampleExpression(ParameterValue, this, Emitter);
 }
 
+void UMaterialExpressionTextureSampleParameterCube::Build(MIR::FEmitter& Emitter)
+{
+	if (!Coordinates.GetTracedInput().Expression)
+	{
+		Emitter.Error(TEXT("Cube sample needs UV input"));
+		return;
+	}
+
+	UMaterialExpressionTextureSampleParameter::Build(Emitter);
+}
+
 void UMaterialExpressionTextureObjectParameter::Build(MIR::FEmitter& Emitter)
 {
 	MIR::FValue* ParameterValue = BuildTextureObjectParameter(Emitter, this);
@@ -998,6 +1010,7 @@ void UMaterialExpressionTextureCoordinate::Build(MIR::FEmitter& Emitter)
 	if (UnMirrorU || UnMirrorV)
 	{
 		Emitter.Error(TEXT("Unmirroring unsupported"));
+		return;
 	}
 
 	MIR::FValue* OutputValue = Emitter.EmitExternalInput(MIR::TexCoordIndexToExternalInput(CoordinateIndex));
@@ -1166,35 +1179,48 @@ void UMaterialExpressionConvert::Build(MIR::FEmitter& Emitter)
 	}
 }
 
-void UMaterialExpressionViewProperty::Build(MIR::FEmitter& Emitter)
+static MIR::FValue* BuildViewProperty(MIR::FEmitter& Emitter, EMaterialExposedViewProperty InProperty, bool bInvProperty = false)
 {
-	check(Property < MEVP_MAX);
+	check(InProperty < MEVP_MAX);
 
-	const FMaterialExposedViewPropertyMeta& PropertyMeta = MaterialExternalCodeRegistry::Get().GetExternalViewPropertyCode(Property);
+	const FMaterialExposedViewPropertyMeta& PropertyMeta = MaterialExternalCodeRegistry::Get().GetExternalViewPropertyCode(InProperty);
 
 	const bool bHasCustomInverseCode = PropertyMeta.InvPropertyCode != nullptr;
 
+	FString HLSLCode = bInvProperty && bHasCustomInverseCode ? PropertyMeta.InvPropertyCode : PropertyMeta.PropertyCode;
+	const MIR::FType* HLSLCodeType = MIR::FType::FromMaterialValueType(PropertyMeta.Type);
+
+	if (bInvProperty && !bHasCustomInverseCode)
+	{
+		// Fall back to compute the property's inverse from PropertyCode
+		return Emitter.EmitOperator(MIR::BO_Divide,
+			Emitter.EmitConstantFloatScalar(1.0f),
+			Emitter.EmitInlineHLSL(HLSLCodeType, MoveTemp(HLSLCode), MIR::EValueFlags::SubstituteTagsInInlineHLSL));
+	}
+	else
+	{
+		// @todo-laura.hermanns - old translator used CastToNonLWCIfDisabled(), but LWC not supported in MIR yet
+		return Emitter.EmitInlineHLSL(HLSLCodeType, MoveTemp(HLSLCode), MIR::EValueFlags::SubstituteTagsInInlineHLSL);
+	}
+}
+
+void UMaterialExpressionViewProperty::Build(MIR::FEmitter& Emitter)
+{
 	for (int32 OutputIndex = 0; OutputIndex < 2; ++OutputIndex)
 	{
 		const bool bInvProperty = OutputIndex == 1;
-
-		FString HLSLCode = bInvProperty && bHasCustomInverseCode ? PropertyMeta.InvPropertyCode : PropertyMeta.PropertyCode;
-		const MIR::FType* HLSLCodeType = MIR::FType::FromMaterialValueType(PropertyMeta.Type);
-
-		if (bInvProperty && !bHasCustomInverseCode)
-		{
-			// Fall back to compute the property's inverse from PropertyCode
-			Emitter.Output(OutputIndex,
-				Emitter.EmitOperator(MIR::BO_Divide,
-					Emitter.EmitConstantFloatScalar(1.0f),
-					Emitter.EmitInlineHLSL(HLSLCodeType, MoveTemp(HLSLCode), MIR::EValueFlags::SubstituteTagsInInlineHLSL)));
-		}
-		else
-		{
-			// @todo-laura.hermanns - old translator used CastToNonLWCIfDisabled(), but LWC not supported in MIR yet
-			Emitter.Output(OutputIndex, Emitter.EmitInlineHLSL(HLSLCodeType, MoveTemp(HLSLCode), MIR::EValueFlags::SubstituteTagsInInlineHLSL));
-		}
+		Emitter.Output(OutputIndex, BuildViewProperty(Emitter, Property, bInvProperty));
 	}
+}
+
+void UMaterialExpressionViewSize::Build(MIR::FEmitter& Emitter)
+{
+	Emitter.Output(0, BuildViewProperty(Emitter, MEVP_ViewSize));
+}
+
+void UMaterialExpressionCameraPositionWS::Build(MIR::FEmitter& Emitter)
+{
+	Emitter.Output(0, BuildViewProperty(Emitter, MEVP_WorldSpaceCameraPosition));
 }
 
 void UMaterialExpressionPixelNormalWS::Build(MIR::FEmitter& Emitter)
