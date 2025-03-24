@@ -773,6 +773,11 @@ namespace UnrealConversionUtils
 
 	void MorphTargetVertexInfoBuffers(FSkeletalMeshLODRenderData& LODResource, const USkeletalMesh& Owner, const mu::FMesh& MutableMesh, const TMap<uint32, FMorphTargetMeshData>& MorphTargetMeshData, int32 LODIndex)
 	{
+		if (Owner.GetMorphTargets().IsEmpty())
+		{
+			return;
+		}
+		
 		// Get the global names.
 		const TMap<FName, int32>& IndexMap = Owner.GetMorphTargetIndexMap();
 	

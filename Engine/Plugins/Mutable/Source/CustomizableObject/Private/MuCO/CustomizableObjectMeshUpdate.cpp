@@ -288,8 +288,11 @@ void FCustomizableObjectMeshStreamIn::RequestMeshUpdate(const FContext& Context)
 				{
 					continue;
 				}
-				
-				LoadMorphTargets(StreamRequest, Mesh.ToSharedRef(), RefThis->OperationData->MorphTargetMeshData);
+
+				if (CVarEnableRealTimeMorphTargets.GetValueOnAnyThread())
+				{
+					LoadMorphTargets(StreamRequest, Mesh.ToSharedRef(), RefThis->OperationData->MorphTargetMeshData);
+				}
 			}
 
 			// Stream data.
