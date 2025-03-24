@@ -111,6 +111,8 @@ FSequencerTimeSliderController::~FSequencerTimeSliderController()
 
 FFrameTime FSequencerTimeSliderController::SnapSequencerTime(FFrameTime InTime) const
 {
+	using namespace UE::Sequencer;
+	
 	TSharedPtr<FSequencer> Sequencer = WeakSequencer.Pin();
 	if (!Sequencer.IsValid())
 	{
@@ -128,6 +130,14 @@ FFrameTime FSequencerTimeSliderController::SnapSequencerTime(FFrameTime InTime) 
 		{
 			// Snap (round) to display rate
 			InTime = FFrameRate::Snap(InTime, GetTickResolution(), GetDisplayRate());
+		}
+	}
+	if (Sequencer->GetSequencerSettings()->GetIsSnapEnabled())
+	{
+		TViewModelPtr<IClockExtension> Clock = Sequencer->GetViewModel()->GetRootSequenceModel().ImplicitCast();
+		if (Clock.IsValid() && Clock->SupportsSnapping() && Clock->ShouldSnapFrameTime())
+		{
+			InTime = Clock->SnapFrameTime(InTime);
 		}
 	}
 

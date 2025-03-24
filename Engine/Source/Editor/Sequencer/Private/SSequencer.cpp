@@ -2506,38 +2506,44 @@ TSharedRef<SWidget> SSequencer::MakeRenderMovieMenu()
 
 TSharedRef<SWidget> SSequencer::MakeSnapMenu()
 {
-	FMenuBuilder MenuBuilder( false, SequencerPtr.Pin()->GetCommandBindings() );
-
-	MenuBuilder.BeginSection( "KeyAndSectionsSnapping", LOCTEXT( "SnappingMenuKeyAndSectionsHeader", "Key and Sections Snapping" ) );
+	
+	static const FName MenuName("Sequencer.SnapOptions");
+	if (!UToolMenus::Get()->IsMenuRegistered(MenuName))
 	{
-		MenuBuilder.AddMenuEntry( FSequencerCommands::Get().ToggleSnapKeyTimesToKeys );
-		MenuBuilder.AddMenuEntry( FSequencerCommands::Get().ToggleSnapSectionTimesToSections );
-		MenuBuilder.AddMenuEntry( FSequencerCommands::Get().ToggleSnapKeysAndSectionsToPlayRange );
-	}
-	MenuBuilder.EndSection();
+		UToolMenu* Toolbar = UToolMenus::Get()->RegisterMenu(MenuName, NAME_None, EMultiBoxType::Menu);
+		Toolbar->bSearchable = false;
+		{
+			FToolMenuSection& Section = Toolbar->AddSection( "KeyAndSectionsSnapping", LOCTEXT( "SnappingMenuKeyAndSectionsHeader", "Key and Sections Snapping" ) );
+			Section.AddMenuEntry( FSequencerCommands::Get().ToggleSnapKeyTimesToKeys );
+			Section.AddMenuEntry( FSequencerCommands::Get().ToggleSnapSectionTimesToSections );
+			Section.AddMenuEntry( FSequencerCommands::Get().ToggleSnapKeysAndSectionsToPlayRange );
+		}
 
-	MenuBuilder.BeginSection( "PlayHeadSnapping", LOCTEXT( "SnappingMenuPlayHeadHeader", "Play Head Snapping" ) );
-	{
-		MenuBuilder.AddMenuEntry( FSequencerCommands::Get().ToggleSnapPlayTimeToKeys );
-		MenuBuilder.AddMenuEntry( FSequencerCommands::Get().ToggleSnapPlayTimeToSections );
-		MenuBuilder.AddMenuEntry( FSequencerCommands::Get().ToggleSnapPlayTimeToMarkers );
-		MenuBuilder.AddMenuEntry( FSequencerCommands::Get().ToggleSnapPlayTimeToPressedKey );
-		MenuBuilder.AddMenuEntry( FSequencerCommands::Get().ToggleSnapPlayTimeToDraggedKey );
-	}
-	MenuBuilder.EndSection();
+		{
+			FToolMenuSection& Section = Toolbar->AddSection( "PlayHeadSnapping", LOCTEXT( "SnappingMenuPlayHeadHeader", "Play Head Snapping" ) );
+			Section.AddMenuEntry( FSequencerCommands::Get().ToggleSnapPlayTimeToKeys );
+			Section.AddMenuEntry( FSequencerCommands::Get().ToggleSnapPlayTimeToSections );
+			Section.AddMenuEntry( FSequencerCommands::Get().ToggleSnapPlayTimeToMarkers );
+			Section.AddMenuEntry( FSequencerCommands::Get().ToggleSnapPlayTimeToPressedKey );
+			Section.AddMenuEntry( FSequencerCommands::Get().ToggleSnapPlayTimeToDraggedKey );
+		}
 
-	MenuBuilder.BeginSection( "CurveSnapping", LOCTEXT( "SnappingMenuCurveHeader", "Curve Snapping" ) );
-	{
-		MenuBuilder.AddMenuEntry( FSequencerCommands::Get().ToggleSnapCurveValueToInterval );
+		{
+			FToolMenuSection& Section = Toolbar->AddSection( "CurveSnapping", LOCTEXT( "SnappingMenuCurveHeader", "Curve Snapping" ) );
+			Section.AddMenuEntry( FSequencerCommands::Get().ToggleSnapCurveValueToInterval );
+		}
+		
+		{
+			FToolMenuSection& Section = Toolbar->AddSection( "IntervalSnapping", LOCTEXT("SnappingMenuIntervalHeader", "Force Whole Frames") );
+			Section.AddMenuEntry(FSequencerCommands::Get().ToggleForceWholeFrames);
+		}
 	}
-	MenuBuilder.EndSection();
 
-	MenuBuilder.BeginSection( "IntervalSnapping", LOCTEXT("SnappingMenuIntervalHeader", "Force Whole Frames"));
-	{
-		MenuBuilder.AddMenuEntry(FSequencerCommands::Get().ToggleForceWholeFrames);
-	}
-	MenuBuilder.EndSection();
-	return MenuBuilder.MakeWidget();
+	USequencerToolMenuContext* ContextObject = NewObject<USequencerToolMenuContext>();
+	ContextObject->WeakSequencer = SequencerPtr;
+	FToolMenuContext Context(SequencerPtr.Pin()->GetCommandBindings(), nullptr, ContextObject);
+
+	return UToolMenus::Get()->GenerateWidget(MenuName, Context);
 }
 
 TSharedRef<SWidget> SSequencer::MakeTimeRange(const TSharedRef<SWidget>& InnerContent, bool bShowWorkingRange, bool bShowViewRange, bool bShowPlaybackRange)

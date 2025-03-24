@@ -10,6 +10,11 @@
 class IKeyArea;
 class FSequencer;
 
+namespace UE::Sequencer
+{
+	class IClockExtension;
+}
+
 enum class ESequencerScrubberStyle : uint8;
 
 /** A snapping field that provides efficient snapping calculations on a range of values */
@@ -56,6 +61,8 @@ private:
 	FFrameRate TickResolution;
 	FFrameRate DisplayRate;
 	ESequencerScrubberStyle ScrubStyle;
+
+	UE::Sequencer::TViewModelPtr<UE::Sequencer::IClockExtension> ClockExtension;
 
 	bool bSnapToInterval = false;
 	bool bSnapToLikeTypes = false;

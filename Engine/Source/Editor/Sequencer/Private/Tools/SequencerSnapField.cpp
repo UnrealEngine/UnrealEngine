@@ -12,6 +12,7 @@
 #include "MVVM/ViewModels/ViewModel.h"
 #include "MVVM/Views/SOutlinerView.h"
 #include "MVVM/Extensions/ISnappableExtension.h"
+#include "MVVM/Extensions/IClockExtension.h"
 #include "IKeyArea.h"
 
 struct FSnapGridVisitor : ISequencerEntityVisitor, UE::Sequencer::ISnapField
@@ -112,6 +113,15 @@ void FSequencerSnapField::AddExplicitSnap(UE::Sequencer::FSnapPoint InSnap)
 void FSequencerSnapField::Initialize(const FSequencer& InSequencer, UE::Sequencer::ISnapCandidate& Candidate, uint32 EntityMask)
 {
 	using namespace UE::Sequencer;
+
+	if (InSequencer.GetSequencerSettings()->GetIsSnapEnabled())
+	{
+		TViewModelPtr<IClockExtension> Extension = InSequencer.GetViewModel()->GetRootSequenceModel().ImplicitCast();
+		if (Extension.IsValid() && Extension->SupportsSnapping() && Extension->ShouldSnapFrameTime())
+		{
+			ClockExtension = Extension;
+		}
+	}
 
 	TSharedPtr<SOutlinerView> TreeView = StaticCastSharedRef<SSequencer>(InSequencer.GetSequencerWidget())->GetTreeView();
 
@@ -288,6 +298,22 @@ TOptional<FSequencerSnapField::FSnapResult> FSequencerSnapField::Snap(const TArr
 		if (bSnapToLikeTypes)
 		{
 			ThisSnap = Snap(Time, Threshold);
+		}
+
+		if (ClockExtension.IsValid())
+		{
+			FFrameNumber ClockSnapTime = ClockExtension->SnapFrameTime(Time).FrameNumber;
+			if (ClockSnapTime != Time)
+			{
+				if (ThisSnap.IsSet())
+				{
+					ThisSnap->SnappedTime = ClockSnapTime;
+				}
+				else
+				{
+					ThisSnap = { Time, ClockSnapTime, 1.f };
+				}
+			}
 		}
 
 		if (bSnapToInterval)

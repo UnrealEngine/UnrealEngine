@@ -15,6 +15,7 @@ namespace UE::Sequencer
 class IClockExtension
 {
 public:
+	
 
 	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID_API(SEQUENCER_API, IClockExtension)
 
@@ -44,6 +45,18 @@ public:
 	virtual bool ShouldShowPlayRateCombo(TSharedPtr<const ISequencer> Sequencer) const
 	{
 		return true;
+	}
+	virtual bool SupportsSnapping() const
+	{
+		return false;
+	}
+	virtual bool ShouldSnapFrameTime() const
+	{
+		return SupportsSnapping();
+	}
+	virtual FFrameTime SnapFrameTime(FFrameTime InFrameTime) const
+	{
+		return InFrameTime;
 	}
 };
 
