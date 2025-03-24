@@ -782,7 +782,7 @@ namespace EpicGames.Horde.Jobs.TestData
 		/// <summary>
 		/// The test session id associated with the phase session
 		/// </summary>
-		public string SessionsId { get; set; } = String.Empty;
+		public string SessionId { get; set; } = String.Empty;
 
 		/// <summary>
 		/// The commit id associated with the phase session

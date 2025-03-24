@@ -816,7 +816,7 @@ namespace HordeServer.Jobs.TestData
 					BuildCommitId = testData.BuildCommitId,
 					MetadataId = testData.Metadata.ToString(),
 					PhaseRef = testData.PhaseRef.ToString(),
-					SessionsId = testData.SessionId.ToString(),
+					SessionId = testData.SessionId.ToString(),
 					Outcome = testData.Outcome,
 					HasWarning = testData.HasWarning,
 					ErrorFingerprint = testData.ErrorFingerprint,
