@@ -142,7 +142,19 @@ public:
 	bool bWeldAlongPlane = true;
 };
 
+USTRUCT(BlueprintType)
+struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptMeshIsoCurveOptions
+{
+	GENERATED_BODY()
+public:
 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
+	float CurveIsoValueSnapTolerance = 0.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options, meta = (Units = "cm"))
+	float SnapToExistingVertexTolerance = UE_KINDA_SMALL_NUMBER;
+
+};
 
 UCLASS(meta = (ScriptName = "GeometryScript_MeshBooleans"))
 class GEOMETRYSCRIPTINGCORE_API UGeometryScriptLibrary_MeshBooleanFunctions : public UBlueprintFunctionLibrary
@@ -221,6 +233,23 @@ public:
 		UDynamicMesh* TargetMesh, 
 		FTransform MirrorFrame,
 		FGeometryScriptMeshMirrorOptions Options,
+		UGeometryScriptDebug* Debug = nullptr);
+
+	/**
+	* Insert edges along the curve where the interpolated per-vertex values match a given isovalue
+	*
+	* @param TargetMesh Dynamic Mesh to be updated.
+	* @param Options Settings for processing to perform after inserting the curve edges
+	* @param PerVertexValue Values to interpolate, must be one per vertex
+	* @param IsoValue Value at which to insert the new curve
+	*/
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Booleans", meta = (ScriptMethod))
+	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
+	ApplyMeshIsoCurves(
+		UDynamicMesh* TargetMesh,
+		FGeometryScriptMeshIsoCurveOptions Options,
+		const FGeometryScriptScalarList& PerVertexValue,
+		float IsoValue = .5,
 		UGeometryScriptDebug* Debug = nullptr);
 
 };

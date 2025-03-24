@@ -57,7 +57,15 @@ public:
 	 */
 	GEOMETRYCORE_API void SimplifyAlongEdges(FDynamicMesh3& Mesh, TSet<int32>& InOutEdges, TUniqueFunction<void(const DynamicMeshInfo::FEdgeCollapseInfo&)> ProcessCollapse = nullptr) const;
 
-
+	/**
+	 * Collapse degenerate edges. Note that SimplifyAlongEdges currently assumes that this (or a similar pass) is run beforehand
+	 * @param Mesh Mesh to repair
+	 * @param InOutEdges Set of edges to consider for collapse; optionally updated by removing edges at they are collapsed
+	 * @param bRemoveAllDegenerateFromInputSet Whether we should also check whether the neighbor edges removed by collapse were also in the set. Note: Often not needed, and has additional processing cost.
+	 * @param DegenerateEdgeLenTol Tolerance length at which we collapse edges
+	 * @param TriangleSelection	Optional set tracking an active selection. Any triangles removed by collapse will also be removed from the set.*/
+	GEOMETRYCORE_API static void CollapseDegenerateEdges(FDynamicMesh3& Mesh, TSet<int32>& InOutEdges, bool bRemoveAllDegenerateFromInputSet = false,
+		double DegenerateEdgeLenTol = UE_DOUBLE_SMALL_NUMBER, TSet<int>* TriangleSelection = nullptr);
 
 
 	//

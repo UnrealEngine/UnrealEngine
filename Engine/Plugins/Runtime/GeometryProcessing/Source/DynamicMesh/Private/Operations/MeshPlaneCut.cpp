@@ -649,68 +649,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void FMeshPlaneCut::CollapseDegenerateEdges(TSet<int32>& Edges, bool bRemoveAllDegenerateFromInputSet, TSet<int>* TriangleSelection)
 {
-	double Tol2 = DegenerateEdgeTol * DegenerateEdgeTol;
-	FVector3d A, B;
-	TArray<int32> ToRemove;
-	int Collapsed = 0;
-	do
-	{
-		Collapsed = 0;
-		for (auto EdgesIter = Edges.CreateIterator(); EdgesIter; ++EdgesIter)
-		{
-			int32 EID = *EdgesIter;
-			if (!Mesh->IsEdge(EID))
-			{
-				continue;
-			}
-			Mesh->GetEdgeV(EID, A, B);
-			if (DistanceSquared(A, B) > Tol2)
-			{
-				continue;
-			}
-
-			FIndex2i EV = Mesh->GetEdgeV(EID);
-			// if the vertex we'd remove is on a seam, try removing the other one instead
-			if (Mesh->HasAttributes() && Mesh->Attributes()->IsSeamVertex(EV.B, false))
-			{
-				Swap(EV.A, EV.B);
-				// if they were both on seams, then collapse should not happen?  (& would break OnCollapseEdge assumptions in overlay)
-				if (Mesh->HasAttributes() && Mesh->Attributes()->IsSeamVertex(EV.B, false))
-				{
-					continue;
-				}
-			}
-			FDynamicMesh3::FEdgeCollapseInfo CollapseInfo;
-			EMeshResult Result = Mesh->CollapseEdge(EV.A, EV.B, CollapseInfo);
-			if (Result == EMeshResult::Ok)
-			{
-				Collapsed++;
-				EdgesIter.RemoveCurrent();
-				if (TriangleSelection)
-				{
-					TriangleSelection->Remove(CollapseInfo.RemovedEdges.A);
-					if (CollapseInfo.RemovedEdges.B != FDynamicMesh3::InvalidID)
-					{
-						TriangleSelection->Remove(CollapseInfo.RemovedEdges.B);
-					}
-				}
-				// Add the other edge for later removal, so we don't potentially invalidate our iterator
-				// (but only if we really need to remove invalid edges here; some algorithms may be ok with leaving invalid EIDs in the set)
-				if (bRemoveAllDegenerateFromInputSet && CollapseInfo.RemovedEdges.B != FDynamicMesh3::InvalidID)
-				{
-					ToRemove.Add(CollapseInfo.RemovedEdges.B);
-				}
-			}
-		}
-	} while (Collapsed != 0);
-
-	if (bRemoveAllDegenerateFromInputSet)
-	{
-		for (int32 EID : ToRemove)
-		{
-			Edges.Remove(EID);
-		}
-	}
+	FLocalPlanarSimplify::CollapseDegenerateEdges(*Mesh, Edges, bRemoveAllDegenerateFromInputSet, DegenerateEdgeTol, TriangleSelection);
 }
 
 bool FMeshPlaneCut::SimpleHoleFill(int ConstantGroupID)
