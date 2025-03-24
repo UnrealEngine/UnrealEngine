@@ -492,6 +492,9 @@ private:
 	static ENGINE_API FAutoConsoleVariableRef CVarLocationQuantization;
 	static ENGINE_API FAutoConsoleVariableRef CVarRotationQuantization;
 
+	static ENGINE_API int32 DebugDisplaySpeedUnit;
+	static ENGINE_API FAutoConsoleVariableRef CVarDebugDisplaySpeedUnit;
+
 	/** Hash of streaming source (used to detect changes) */
 	uint32 Hash2D;
 	uint32 Hash3D;
