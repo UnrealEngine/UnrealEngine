@@ -33,14 +33,20 @@ namespace UE
 	{
 		class FAndroidThermalManagerImpl
 		{
+			// *** From Google: 
+			// * We recommend calling this every 10 seconds because Android devices do not much frequently update thermal data.
+			// * In the case of the Pixel, it updates every 7 seconds, and the Galaxy is 10 secs.
+			// * It's ok if you call it with multiple forecasts within 10 secs, but please never call it no more than twice per second.
+			// ***
+			// We set the period to 1 second to track the thermal status as tightly as we can.
 			static constexpr float CallRateLimitSeconds = 1.0f;
 			static constexpr int NumPeriods = FAndroidPlatformThermal::EForecastPeriod::NUM_FORECASTPERIODS;
-			static constexpr int PeriodEnumToS[NumPeriods] = { 1,5,10 };
-			static_assert(NumPeriods == 3); // update PeriodEnumToS if this changes.
+			static constexpr int PeriodEnumToS[NumPeriods] = { 0, 1, 5, 10 };
+			static_assert(NumPeriods == 4); // update PeriodEnumToS if this changes.
 			double LastCallTime = 0;
 			FCriticalSection ThermalCS;
 
-			FAndroidPlatformThermal::EForecastPeriod PeriodToRead = FAndroidPlatformThermal::EForecastPeriod::ONE_SEC;
+			FAndroidPlatformThermal::EForecastPeriod PeriodToRead = FAndroidPlatformThermal::EForecastPeriod::INSTANT;
 
 			FJavaClassObject ActivityClass;			// note: ActivityClass must always be accessed from the same thread that created it.
 			FJavaClassMethod ThermalHeadroomMethod;
@@ -69,9 +75,12 @@ namespace UE
 				{
 					if (ThermalCS.TryLock())
 					{
-						/// thermal headroom docs state we should not call this API more than once per second.
 						float RecentThermalReading = ActivityClass.CallMethod<float>(ThermalHeadroomMethod, PeriodEnumToS[PeriodToRead]);
-						ThermalInfo.HeadroomForecasts[PeriodToRead] = RecentThermalReading;
+						// Bypass NaN values returned from getThermalHeadroom() because the device won't update thermal data frequently.
+						if (!isnan(RecentThermalReading))
+						{
+							ThermalInfo.HeadroomForecasts[PeriodToRead] = RecentThermalReading;
+						}
 
 						LastCallTime = CurrentTime;
 						PeriodToRead = (FAndroidPlatformThermal::EForecastPeriod)((int)(PeriodToRead+1) % NumPeriods);
