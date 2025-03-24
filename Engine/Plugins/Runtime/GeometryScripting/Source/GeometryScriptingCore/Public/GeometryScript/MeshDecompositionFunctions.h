@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
+#include "Kismet/KismetArrayLibrary.h"
 #include "GeometryScript/GeometryScriptTypes.h"
 #include "GeometryScript/GeometryScriptSelectionTypes.h"
 #include "MeshDecompositionFunctions.generated.h"
@@ -79,6 +80,67 @@ public:
 		TArray<int>& ComponentPolygroups,
 		UDynamicMeshPool* MeshPool,
 		UGeometryScriptDebug* Debug = nullptr);
+
+	/**
+	 * Sort meshes by their volume
+	 * 
+	 * Note: For meshes with open boundary, volume is computed with respect to the average vertex position.
+	 * 
+	 * @param Meshes The meshes to sort
+	 * @param bStableSort Whether to preserve ordering for meshes with the same volume
+	 * @param SortOrder Whether to sort in order of increasing or decreasing volume
+	 */
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Decomposition")
+	static void
+	SortMeshesByVolume(
+		UPARAM(Ref) TArray<UDynamicMesh*>& Meshes,
+		bool bStableSort = false,
+		EArraySortOrder SortOrder = EArraySortOrder::Ascending);
+
+	/**
+	 * Sort meshes by their surface area
+	 *
+	 * @param Meshes The meshes to sort
+	 * @param bStableSort Whether to preserve ordering for meshes with the same surface area
+	 * @param SortOrder Whether to sort in order of increasing or decreasing surface area
+	 */
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Decomposition")
+	static void
+	SortMeshesByArea(
+		UPARAM(Ref) TArray<UDynamicMesh*>& Meshes,
+		bool bStableSort = false,
+		EArraySortOrder SortOrder = EArraySortOrder::Ascending);
+
+	/**
+	 * Sort meshes by their axis-aligned bounding box volume
+	 *
+	 * @param Meshes The meshes to sort
+	 * @param bStableSort Whether to preserve ordering for meshes with the same bounds volume
+	 * @param SortOrder Whether to sort in order of increasing or decreasing bounds volume
+	 */
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Decomposition")
+	static void
+	SortMeshesByBoundsVolume(
+		UPARAM(Ref) TArray<UDynamicMesh*>& Meshes,
+		bool bStableSort = false,
+		EArraySortOrder SortOrder = EArraySortOrder::Ascending);
+
+	/**
+	 * Sort meshes according to the values in a second array, which must have the same length as the Meshes array
+	 * For example, if the values array is [3, 2, 1], with Ascending Sort Order, the Meshes array would be reversed
+	 * 
+	 * @param Meshes The meshes to sort
+	 * @param ValuesToSortBy The values to reference for sort ordering, which must be one-to-one with the meshes
+	 * @param bStableSort Whether to preserve ordering for meshes with the same corresponding value
+	 * @param SortOrder Whether to sort in order of increasing or decreasing value
+	 */
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Decomposition")
+	static void
+	SortMeshesByCustomValues(
+		UPARAM(Ref) TArray<UDynamicMesh*>& Meshes,
+		const TArray<float>& ValuesToSortBy,
+		bool bStableSort = false,
+		EArraySortOrder SortOrder = EArraySortOrder::Ascending);
 
 	/**
 	 * CopyMeshSelectionToMesh should be used instead of this function

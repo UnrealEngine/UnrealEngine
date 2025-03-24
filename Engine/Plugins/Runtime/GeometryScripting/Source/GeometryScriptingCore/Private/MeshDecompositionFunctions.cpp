@@ -4,6 +4,7 @@
 
 #include "DynamicMesh/DynamicMesh3.h"
 #include "DynamicMesh/DynamicMeshAttributeSet.h"
+#include "MeshQueries.h"
 #include "Selections/MeshConnectedComponents.h"
 #include "VertexConnectedComponents.h"
 #include "Polygroups/PolygroupSet.h"
@@ -205,6 +206,152 @@ UDynamicMesh* UGeometryScriptLibrary_MeshDecompositionFunctions::SplitMeshByPoly
 	return TargetMesh;
 }
 
+namespace UE::MeshDecompositionFunctionsLocals
+{
+	template<typename ValueType>
+	TArray<ValueType> ValuePerMeshArrayHelper(TArray<UDynamicMesh*>& Meshes, TFunctionRef<float(const FDynamicMesh3&)> MeshValueFn, ValueType DefaultValue = 0)
+	{
+		TArray<ValueType> Values;
+		Values.SetNumUninitialized(Meshes.Num());
+		for (int32 Idx = 0; Idx < Meshes.Num(); ++Idx)
+		{
+			float MeshValue = DefaultValue;
+			if (Meshes[Idx])
+			{
+				Meshes[Idx]->ProcessMesh([&MeshValue, &MeshValueFn](const FDynamicMesh3& Mesh) -> void
+				{
+					MeshValue = (float)MeshValueFn(Mesh);
+				});
+			}
+			Values[Idx] = MeshValue;
+		}
+		return Values;
+	}
+
+	template<typename SortType, typename ValueType>
+	void SortByValuesArrayHelper(TArray<SortType>& ToSort, const TArray<ValueType>& Values, bool bStableSort, EArraySortOrder SortOrder)
+	{
+		const int32 NumValues = Values.Num();
+		check(ToSort.Num() == NumValues);
+
+		// make a reference array of indices, that we will sort based on values
+		TArray<int32> Indices;
+		Indices.SetNumUninitialized(NumValues);
+		for (int32 Idx = 0; Idx < NumValues; ++Idx)
+		{
+			Indices[Idx] = Idx;
+		}
+
+		// sort it
+		if (!bStableSort)
+		{
+			if (SortOrder == EArraySortOrder::Ascending)
+			{
+				Indices.Sort([&Values](int32 A, int32 B) { return Values[A] < Values[B]; });
+			}
+			else
+			{
+				Indices.Sort([&Values](int32 A, int32 B) { return Values[A] > Values[B]; });
+			}
+		}
+		else
+		{
+			if (SortOrder == EArraySortOrder::Ascending)
+			{
+				Indices.StableSort([&Values](int32 A, int32 B) { return Values[A] < Values[B]; });
+			}
+			else
+			{
+				Indices.StableSort([&Values](int32 A, int32 B) { return Values[A] > Values[B]; });
+			}
+		}
+
+		// swap the ToSort array to follow the ordering of the reference array
+		for (int32 Idx = 0; Idx < NumValues; ++Idx)
+		{
+			int32 SwapFromIndex = Indices[Idx];
+			while (SwapFromIndex < Idx)
+			{
+				SwapFromIndex = Indices[SwapFromIndex];
+			}
+
+			if (SwapFromIndex != Idx)
+			{
+				Swap(ToSort[Idx], ToSort[SwapFromIndex]);
+			}
+		}
+	}
+}
+
+
+void UGeometryScriptLibrary_MeshDecompositionFunctions::
+SortMeshesByVolume(
+	UPARAM(Ref) TArray<UDynamicMesh*>& Meshes,
+	bool bStableSort,
+	EArraySortOrder SortOrder)
+{
+	using namespace UE::MeshDecompositionFunctionsLocals;
+
+	// compute mesh volumes
+	TArray<float> MeshVolumes = ValuePerMeshArrayHelper<float>(Meshes, [](const FDynamicMesh3& Mesh) -> float
+		{
+			return (float)TMeshQueries<FDynamicMesh3>::GetVolumeNonWatertight(Mesh);
+		}, 0.0f);
+	
+	// sort by volumes
+	SortByValuesArrayHelper<UDynamicMesh*, float>(Meshes, MeshVolumes, bStableSort, SortOrder);
+}
+
+void UGeometryScriptLibrary_MeshDecompositionFunctions::
+SortMeshesByArea(
+	UPARAM(Ref) TArray<UDynamicMesh*>& Meshes,
+	bool bStableSort,
+	EArraySortOrder SortOrder)
+{
+	using namespace UE::MeshDecompositionFunctionsLocals;
+
+	// compute mesh areas
+	TArray<float> MeshAreas = ValuePerMeshArrayHelper<float>(Meshes, [](const FDynamicMesh3& Mesh) -> float
+		{
+			return (float)TMeshQueries<FDynamicMesh3>::GetVolumeArea(Mesh).Y;
+		}, 0.0f);
+
+	// sort by areas
+	SortByValuesArrayHelper<UDynamicMesh*, float>(Meshes, MeshAreas, bStableSort, SortOrder);
+}
+
+void UGeometryScriptLibrary_MeshDecompositionFunctions::
+SortMeshesByBoundsVolume(
+	UPARAM(Ref) TArray<UDynamicMesh*>& Meshes,
+	bool bStableSort,
+	EArraySortOrder SortOrder)
+{
+	using namespace UE::MeshDecompositionFunctionsLocals;
+
+	// compute mesh bounds volumes
+	TArray<float> MeshBoundsVolumes = ValuePerMeshArrayHelper<float>(Meshes, [](const FDynamicMesh3& Mesh) -> float
+		{
+			return (float)Mesh.GetBounds().Volume();
+		}, 0.0f);
+
+	// sort by bounds volumes
+	SortByValuesArrayHelper<UDynamicMesh*, float>(Meshes, MeshBoundsVolumes, bStableSort, SortOrder);
+}
+
+void UGeometryScriptLibrary_MeshDecompositionFunctions::
+SortMeshesByCustomValues(
+	UPARAM(Ref) TArray<UDynamicMesh*>& Meshes,
+	const TArray<float>& ValuesToSortBy,
+	bool bStableSort,
+	EArraySortOrder SortOrder)
+{
+	if (Meshes.Num() != ValuesToSortBy.Num())
+	{
+		UE::Geometry::MakeScriptError(EGeometryScriptErrorType::InvalidInputs, LOCTEXT("SortMeshesByCustomValues_InvalidInput", "SortMeshesByCustomValues: Meshes and Values array must have same number of elements"));
+		return;
+	}
+	UE::MeshDecompositionFunctionsLocals::SortByValuesArrayHelper<UDynamicMesh*, float>(Meshes, ValuesToSortBy, bStableSort, SortOrder);
+}
 
 
 UDynamicMesh* UGeometryScriptLibrary_MeshDecompositionFunctions::GetSubMeshFromMesh(
