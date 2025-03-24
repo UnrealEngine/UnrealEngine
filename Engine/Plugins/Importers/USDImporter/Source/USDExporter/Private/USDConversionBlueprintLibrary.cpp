@@ -485,10 +485,15 @@ void UUsdConversionBlueprintLibrary::AddPayload(
 #endif	  // USE_USD_SDK
 }
 
-FString UUsdConversionBlueprintLibrary::GetPrimPathForObject(const UObject* ActorOrComponent, const FString& ParentPrimPath, bool bUseActorFolders)
+FString UUsdConversionBlueprintLibrary::GetPrimPathForObject(
+	const UObject* ActorOrComponent,
+	const FString& ParentPrimPath,
+	bool bUseActorFolders,
+	const FString& RootPrimName
+)
 {
 #if USE_USD_SDK
-	return UsdUtils::GetPrimPathForObject(ActorOrComponent, ParentPrimPath, bUseActorFolders);
+	return UsdUtils::GetPrimPathForObject(ActorOrComponent, ParentPrimPath, bUseActorFolders, RootPrimName);
 #else
 	return {};
 #endif	  // USE_USD_SDK

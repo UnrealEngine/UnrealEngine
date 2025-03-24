@@ -1029,7 +1029,8 @@ namespace UE::LevelSequenceExporterUSD::Private
 			FString PrimPath = UsdUtils::GetPrimPathForObject(
 				BoundComponent,
 				TEXT(""),
-				Context.ExportOptions && Context.ExportOptions->LevelExportOptions.bExportActorFolders
+				Context.ExportOptions && Context.ExportOptions->LevelExportOptions.bExportActorFolders,
+				Context.ExportOptions->LevelExportOptions.RootPrimName
 			);
 			if (PrimPath.IsEmpty())
 			{
@@ -1059,7 +1060,8 @@ namespace UE::LevelSequenceExporterUSD::Private
 							FString ParentStageActorPrimPathOnExport = UsdUtils::GetPrimPathForObject(
 								StageActor,
 								TEXT(""),
-								Context.ExportOptions && Context.ExportOptions->LevelExportOptions.bExportActorFolders
+								Context.ExportOptions && Context.ExportOptions->LevelExportOptions.bExportActorFolders,
+								Context.ExportOptions->LevelExportOptions.RootPrimName
 							);
 							if (!ParentStageActorPrimPathOnExport.IsEmpty())
 							{
@@ -1110,7 +1112,8 @@ namespace UE::LevelSequenceExporterUSD::Private
 											   : UsdUtils::GetPrimPathForObject(
 													 &Component,
 													 TEXT(""),
-													 Context.ExportOptions && Context.ExportOptions->LevelExportOptions.bExportActorFolders
+													 Context.ExportOptions && Context.ExportOptions->LevelExportOptions.bExportActorFolders,
+													 Context.ExportOptions->LevelExportOptions.RootPrimName
 												 );
 				if (PrimPath.IsEmpty())
 				{
@@ -1674,7 +1677,8 @@ namespace UE::LevelSequenceExporterUSD::Private
 		// the same DisplayRate as the original exported sequence
 		UsdStage.SetFramesPerSecond(MovieScene->GetDisplayRate().AsDecimal());
 
-		UE::FUsdPrim RootPrim = UsdStage.OverridePrim(UE::FSdfPath(TEXT("/Root")));
+		const FString RootPrimPath = TEXT("/") + Context.ExportOptions->LevelExportOptions.RootPrimName;
+		UE::FUsdPrim RootPrim = UsdStage.OverridePrim(UE::FSdfPath(*RootPrimPath));
 		if (!RootPrim)
 		{
 			return;

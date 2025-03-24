@@ -147,15 +147,19 @@ namespace UsdUtils
 	/**
 	 * Returns a prim path to use when exporting a given ActorOrComponent, assuming we're exporting according to the component attachment hierarchy.
 	 * e.g. We have a top-level actor with label "Actor" with an attached child actor "Child" that has a component "Comp1" attached to its root, and
-	 * "Comp2" attached to "Comp1". If Comp2 is provided to this function, it will return "/Root/Actor/Child/Comp1/Comp2".
+	 * "Comp2" attached to "Comp1". If Comp2 is provided to this function, it will return "/<RootPrimName>/Actor/Child/Comp1/Comp2".
 	 *
 	 * The actor label is always used in place of the root component name.
 	 *
 	 * ParentPrimPath is optional, and without it the function will recurse upwards and build the full path all the way to the root. Actor folders
 	 * are handled just like if they were actors/components
 	 */
-	USDUTILITIES_API FString
-	GetPrimPathForObject(const UObject* ActorOrComponent, const FString& ParentPrimPath = TEXT(""), bool bUseActorFolders = false);
+	USDUTILITIES_API FString GetPrimPathForObject(
+		const UObject* ActorOrComponent,
+		const FString& ParentPrimPath = TEXT(""),
+		bool bUseActorFolders = false,
+		const FString& RootPrimName = TEXT("Root")
+	);
 
 	USDUTILITIES_API TUsdStore<pxr::TfToken> GetUVSetName(int32 UVChannelIndex);
 
@@ -261,10 +265,7 @@ namespace UsdUtils
 	 * Calls GetUVSetPrimvars() followed by AssemblePrimvarsIntoPrimvarToUVIndexMap().
 	 * This exists so that it can be called without having to manipulate the USD types (e.g. for Interchange)
 	 */
-	USDUTILITIES_API TMap<FString, int32> GetPrimvarToUVIndexMap(
-		const pxr::UsdPrim& UsdPrim,
-		int32 MaxNumPrimvars = USD_PREVIEW_SURFACE_MAX_UV_SETS
-	);
+	USDUTILITIES_API TMap<FString, int32> GetPrimvarToUVIndexMap(const pxr::UsdPrim& UsdPrim, int32 MaxNumPrimvars = USD_PREVIEW_SURFACE_MAX_UV_SETS);
 
 	template<typename T, typename U>
 	FString StringifyMap(const TMap<T, U>& Map)

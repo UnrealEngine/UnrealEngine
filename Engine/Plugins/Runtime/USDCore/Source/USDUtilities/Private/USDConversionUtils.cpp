@@ -648,7 +648,7 @@ FString UsdUtils::GetSchemaNameForComponent(const USceneComponent& Component)
 	return TEXT("Xform");
 }
 
-FString UsdUtils::GetPrimPathForObject(const UObject* ActorOrComponent, const FString& ParentPrimPath, bool bUseActorFolders)
+FString UsdUtils::GetPrimPathForObject(const UObject* ActorOrComponent, const FString& ParentPrimPath, bool bUseActorFolders, const FString& RootPrimName)
 {
 	if (!ActorOrComponent)
 	{
@@ -804,7 +804,7 @@ FString UsdUtils::GetPrimPathForObject(const UObject* ActorOrComponent, const FS
 		}
 		else
 		{
-			FoundParentPath = TEXT("/Root");
+			FoundParentPath = TEXT("/") + RootPrimName;
 		}
 
 		Path = FoundParentPath / Path;

@@ -18,6 +18,10 @@ struct USDEXPORTER_API FLevelExporterUSDOptionsInner
 {
 	GENERATED_BODY()
 
+	/** Name of the single top-level prim that is emitted when exporting Levels and LevelSequences to USD */
+	UPROPERTY(EditAnywhere, config, BlueprintReadWrite, Category = "Export options")
+	FString RootPrimName = TEXT("Root");
+
 	/** Whether to export only the selected actors, and assets used by them */
 	UPROPERTY(EditAnywhere, config, BlueprintReadWrite, Category = "Export options")
 	bool bSelectionOnly = false;

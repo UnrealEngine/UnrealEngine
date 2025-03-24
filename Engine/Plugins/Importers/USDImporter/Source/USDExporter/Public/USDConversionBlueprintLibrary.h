@@ -97,7 +97,12 @@ public:
 	static void AddPayload(const FString& ReferencingStagePath, const FString& ReferencingPrimPath, const FString& TargetStagePath);
 
 	UFUNCTION(BlueprintCallable, Category = "USD|Prim utils")
-	static FString GetPrimPathForObject(const UObject* ActorOrComponent, const FString& ParentPrimPath = TEXT(""), bool bUseActorFolders = false);
+	static FString GetPrimPathForObject(
+		const UObject* ActorOrComponent,
+		const FString& ParentPrimPath = TEXT(""),
+		bool bUseActorFolders = false,
+		const FString& RootPrimName = TEXT("Root")
+	);
 
 	UFUNCTION(BlueprintCallable, Category = "USD|Prim utils")
 	static FString GetSchemaNameForComponent(const USceneComponent* Component);
