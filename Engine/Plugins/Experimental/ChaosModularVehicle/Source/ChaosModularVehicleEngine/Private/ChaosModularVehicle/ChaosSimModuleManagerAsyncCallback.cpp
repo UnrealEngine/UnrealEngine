@@ -405,17 +405,30 @@ bool FNetworkModularVehicleStates::NetSerialize(FArchive& Ar, class UPackageMap*
 
 				if (I <= static_cast<uint32>(ModuleData.Num()) && ModuleData[I].IsValid())
 				{
-					check(ModuleTypeHash == Chaos::FModuleFactoryRegister::GetModuleHash(ModuleData[I]->GetSimType()));
+					bool bFound = false;
+					for (int J = 0; J < ModuleData.Num(); J++)
+					{
+						if (SimArrayIndex == ModuleData[J].Get()->SimArrayIndex)
+						{
+							bFound = true;
 
-					const bool bHasSerializedData = ModulesBitArray.IsBitSet(I);
-					if (bHasSerializedData)
-					{
-						ModuleData[I]->Serialize(Ar);
+							check(ModuleTypeHash == Chaos::FModuleFactoryRegister::GetModuleHash(ModuleData[J]->GetSimType()));
+
+							const bool bHasSerializedData = ModulesBitArray.IsBitSet(I);
+							if (bHasSerializedData)
+							{
+								ModuleData[J]->Serialize(Ar);
+							}
+							else
+							{
+								ModuleData[J]->ApplyDefaultState();
+							}
+
+							break;
+						}
 					}
-					else
-					{
-						ModuleData[I]->ApplyDefaultState();
-					}
+
+					ensureMsgf (bFound, TEXT("Module  with SimArrayIndex %d not found"), SimArrayIndex);
 				}
 			}
 		}
