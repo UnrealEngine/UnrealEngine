@@ -158,12 +158,24 @@ struct FConstantRateSeekTable : public FStreamedAudioChunkSeekTable::ISeekTableI
 		}
 		return INDEX_NONE;
 	}
+
 	uint32 FindTime(uint32 InOffset) const override
 	{
 		if (!Table.IsEmpty() && AudioFramesPerEntry > 0 && StartTimeOffset >= 0)
 		{
-			uint32 TimeInSamples = StartTimeOffset + (InOffset * AudioFramesPerEntry);
-			return TimeInSamples;
+			if (InOffset == 0)
+			{
+				return StartTimeOffset;
+			}
+			else
+			{
+				int32 Index = Table.Find(InOffset);
+				if (INDEX_NONE != Index)
+				{
+					uint32 TimeInSamples = StartTimeOffset + (Index * AudioFramesPerEntry);
+					return TimeInSamples;
+				}
+			}
 		}
 		return INDEX_NONE;
 	}
@@ -244,14 +256,12 @@ struct FVariableRateSeekTable : public FStreamedAudioChunkSeekTable::ISeekTableI
 	uint32 FindOffset(uint32 InTimeInAudioFrames) const override
 	{
 		check(Offsets.Num() == Times.Num());
-		const int32 Index = Algo::LowerBound(Times, InTimeInAudioFrames);
+		const int32 Index = Algo::UpperBound(Times, InTimeInAudioFrames) - 1;
 		if (Offsets.IsValidIndex(Index))
 		{
-			// Minor hack here. RADA is the only customer of this currently and needs
-			// the one block behind the one we've found. 
 			if (Index > 0)
 			{
-				return Offsets[Index-1];
+				return Offsets[Index];
 			}
 			return Offsets[0];
 		}

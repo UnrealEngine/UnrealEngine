@@ -362,6 +362,11 @@ protected:
 
 	/** If using the Chunked seek-tables, we request the seek in samples so we can resolve after the chunk table loads. */
 	uint32 StreamSeekToAudioFrames = INDEX_NONE;	
+
+private:
+	/** Attempts a seek to the frame by consuming decoded PCM data. Returns true
+	 * if future seeks should no longer be attempted. */
+	bool SeekToDecodedPCMFrame(uint32 InTargetAudioFrame);
 };
 
 struct IAudioInfoFactory 

@@ -28,7 +28,7 @@ class FAudioFormatOpus : public IAudioFormat
 	enum
 	{
 		/** Version for OPUS format, this becomes part of the DDC key. */
-		UE_AUDIO_OPUS_VER = 12,
+		UE_AUDIO_OPUS_VER = 13,
 	};
 
 public:
