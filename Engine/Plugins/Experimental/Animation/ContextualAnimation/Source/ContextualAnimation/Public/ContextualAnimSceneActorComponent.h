@@ -299,7 +299,7 @@ protected:
 	virtual void OnTickPose(class USkinnedMeshComponent* SkinnedMeshComponent, float DeltaTime, bool bNeedsValidRootMotion);
 
 	UFUNCTION()
-	void OnRep_Bindings();
+	virtual void OnRep_Bindings();
 
 	UFUNCTION()
 	void OnRep_LateJoinData();
