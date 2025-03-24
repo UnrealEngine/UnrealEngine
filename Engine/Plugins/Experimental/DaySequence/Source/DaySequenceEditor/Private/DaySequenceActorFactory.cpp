@@ -44,7 +44,10 @@ UObject* UDaySequenceActorFactory::GetAssetFromActorInstance(AActor* Instance)
 {
 	if (const ADaySequenceActor* DaySequenceActor = Cast<ADaySequenceActor>(Instance))
 	{
-		return DaySequenceActor->DaySequenceCollection;
+		if (DaySequenceActor->DaySequenceCollections.Num() > 0)
+		{
+			return DaySequenceActor->DaySequenceCollections[0];
+		}
 	}
 	return nullptr;
 }

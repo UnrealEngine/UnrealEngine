@@ -481,9 +481,13 @@ public:
 	 **/
 	UPROPERTY(EditAnywhere, replicated, BlueprintReadWrite, Category=RuntimeDayCycle, meta=(EditCondition=bUseInterpCurve, DisplayAfter=bRunDayCycle))
 	TObjectPtr<UCurveFloat> DayInterpCurve;
-	
-	UPROPERTY(EditAnywhere, Category="Sequence")
+
+	UE_DEPRECATED(5.6, "DaySequenceCollection is deprecated in favor of the array property. Please use DaySequenceCollections instead.")
+	UPROPERTY()
 	TObjectPtr<UDaySequenceCollectionAsset> DaySequenceCollection;
+
+	UPROPERTY(EditAnywhere, Category="Sequence")
+	TArray<TObjectPtr<UDaySequenceCollectionAsset>> DaySequenceCollections;
 
 	/** User-defined bias to apply to sequences in DaySequenceCollection. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category="Sequence", DisplayName="Collection Bias", meta=(DisplayAfter="DaySequenceCollection"))

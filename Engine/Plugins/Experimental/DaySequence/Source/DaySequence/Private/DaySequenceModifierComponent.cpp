@@ -314,6 +314,20 @@ void UDaySequenceModifierComponent::DaySequenceUpdate()
 	}
 }
 
+void UDaySequenceModifierComponent::PostLoad()
+{
+	Super::PostLoad();
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	// Transfer DaySequenceCollection (deprecated) to DaySequenceCollections
+	if (DaySequenceCollection)
+	{
+		DaySequenceCollections.Add(DaySequenceCollection);
+		DaySequenceCollection = nullptr;
+	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
 void UDaySequenceModifierComponent::BeginPlay()
 {
 	Super::BeginPlay();
@@ -670,14 +684,14 @@ void UDaySequenceModifierComponent::ReinitializeSubSequence(ADaySequenceActor::F
 		
 		if (bUseCollection)
 		{
-			if (DaySequenceCollection)
+			for (UDaySequenceCollectionAsset* Collection : DaySequenceCollections)
 			{
-				for (const FDaySequenceCollectionEntry& Entry : DaySequenceCollection->DaySequences)
+				for (const FDaySequenceCollectionEntry& Entry : Collection->DaySequences)
 				{
 					InitializeDaySequence(Entry);
 				}
 
-				for (TInstancedStruct<FProceduralDaySequence>& ProceduralEntry : DaySequenceCollection->ProceduralDaySequences)
+				for (TInstancedStruct<FProceduralDaySequence>& ProceduralEntry : Collection->ProceduralDaySequences)
 				{
 					if (!ProceduralEntry.IsValid())
 					{

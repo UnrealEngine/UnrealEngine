@@ -205,6 +205,10 @@ public:
 
 	void EmptyVolumeShapeComponents();
 	void AddVolumeShapeComponent(const FComponentReference& InShapeReference);
+
+	/*~ Begin UObject interface */
+	virtual void PostLoad() override;
+	/*~ End UObject interface */
 	
 	/*~ Begin UActorComponent interface */
 	virtual void BeginPlay() override;
@@ -269,8 +273,13 @@ protected:
     TObjectPtr<UDaySequence> TransientSequence;
 	
 	/** The user provided collection. This is an alternative to UserDaySequence. */
-	UPROPERTY(EditAnywhere, Category="Day Sequence", meta=(EditCondition="bUseCollection", EditConditionHides, DisplayAfter="bUseCollection"))
+	UE_DEPRECATED(5.6, "DaySequenceCollection is deprecated in favor of the array property. Please use DaySequenceCollections instead.")
+	UPROPERTY()
 	TObjectPtr<UDaySequenceCollectionAsset> DaySequenceCollection;
+	
+	/** The user provided collection. This is an alternative to UserDaySequence. */
+	UPROPERTY(EditAnywhere, Category="Day Sequence", meta=(EditCondition="bUseCollection", EditConditionHides, DisplayAfter="bUseCollection"))
+	TArray<TObjectPtr<UDaySequenceCollectionAsset>> DaySequenceCollections;
 
 	UPROPERTY(Instanced, Transient)
 	TObjectPtr<UDaySequenceModifierEasingFunction> EasingFunction;

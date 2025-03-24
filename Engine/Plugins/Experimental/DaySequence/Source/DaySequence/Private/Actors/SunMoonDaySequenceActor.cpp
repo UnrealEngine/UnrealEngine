@@ -34,6 +34,6 @@ ASunMoonDaySequenceActor::ASunMoonDaySequenceActor(const FObjectInitializer& Ini
 	{
 		// Override the default collection (which animates the moon and sky material)
         static ConstructorHelpers::FObjectFinder<UDaySequenceCollectionAsset> DefaultCollection(TEXT("/DaySequence/DSCA_24hr.DSCA_24hr"));
-        DaySequenceCollection = DefaultCollection.Object.Get();
+        DaySequenceCollections.Add(DefaultCollection.Object.Get());
 	}
 }

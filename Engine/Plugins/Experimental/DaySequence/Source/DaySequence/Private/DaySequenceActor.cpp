@@ -22,6 +22,7 @@
 #include "Sections/MovieSceneSubSection.h"
 #include "Tracks/MovieSceneSubTrack.h"
 #include "UObject/ConstructorHelpers.h"
+#include "UObject/Package.h"
 #include "UObject/UObjectThreadContext.h" // For FUObjectThreadContext
 #include "ProfilingDebugging/CsvProfiler.h"
 
@@ -222,13 +223,16 @@ UDaySequencePlayer* ADaySequenceActor::GetSequencePlayerInternal() const
 
 bool ADaySequenceActor::ContainsDaySequence(const UDaySequence* InDaySequence)
 {
-	if (InDaySequence && DaySequenceCollection)
+	if (InDaySequence)
 	{
-		for (const FDaySequenceCollectionEntry& SequenceAsset : DaySequenceCollection->DaySequences)
+		for (UDaySequenceCollectionAsset* Collection : DaySequenceCollections)
 		{
-			if (SequenceAsset.Sequence == InDaySequence)
+			for (const FDaySequenceCollectionEntry& SequenceAsset : Collection->DaySequences)
 			{
-				return true;
+				if (SequenceAsset.Sequence == InDaySequence)
+				{
+					return true;
+				}
 			}
 		}
 	}
@@ -293,6 +297,15 @@ void ADaySequenceActor::PostLoad()
 		LocalSpriteComponent->SetupAttachment(RootComponent);
 	}
 #endif
+	
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	// Transfer DaySequenceCollection (deprecated) to DaySequenceCollections
+	if (DaySequenceCollection)
+	{
+		DaySequenceCollections.Add(DaySequenceCollection);
+		DaySequenceCollection = nullptr;
+	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 void ADaySequenceActor::BeginDestroy()
@@ -430,9 +443,9 @@ UMovieSceneSequence* ADaySequenceActor::RetrieveOwnedSequence() const
 
 bool ADaySequenceActor::GetReferencedContentObjects(TArray<UObject*>& Objects) const
 {
-	if (DaySequenceCollection)
+	for (UDaySequenceCollectionAsset* Collection : DaySequenceCollections)
 	{
-		Objects.Add(DaySequenceCollection);
+		Objects.Add(Collection);
 	}
 	Super::GetReferencedContentObjects(Objects);
 	return true;
@@ -472,7 +485,7 @@ void ADaySequenceActor::PostEditChangeProperty(FPropertyChangedEvent& PropertyCh
 	{
 		SetInitialTimeOfDay(GetInitialTimeOfDay());
 	}
-	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ADaySequenceActor, DaySequenceCollection))
+	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ADaySequenceActor, DaySequenceCollections))
 	{
 		ReinitializeActor();
 	}
@@ -770,14 +783,14 @@ void ADaySequenceActor::InitializeDaySequences()
 {
 	SubSections.Empty();
 	
-	if (DaySequenceCollection)
+	for (UDaySequenceCollectionAsset* Collection : DaySequenceCollections)
 	{
-		for (const FDaySequenceCollectionEntry& Entry : DaySequenceCollection->DaySequences)
+		for (const FDaySequenceCollectionEntry& Entry : Collection->DaySequences)
 		{
 			InitializeDaySequence(Entry);
 		}
 
-		for (TInstancedStruct<FProceduralDaySequence>& ProceduralDaySequence : DaySequenceCollection->ProceduralDaySequences)
+		for (TInstancedStruct<FProceduralDaySequence>& ProceduralDaySequence : Collection->ProceduralDaySequences)
 		{
 			if (!ProceduralDaySequence.IsValid())
 			{
@@ -1427,7 +1440,7 @@ void ADaySequenceActor::UpdateRootSequence()
 	// Set up a callback for when UObjects are modified so we can catch changes to our 
 	FCoreUObjectDelegates::OnObjectModified.AddWeakLambda(this, [this](UObject* InObject)
 	{
-		if (IsValid(InObject) && DaySequenceCollection == InObject)
+		if (IsValid(InObject) && InObject->IsA(UDaySequenceCollectionAsset::StaticClass()) && DaySequenceCollections.Contains(InObject))
 		{
 			// We update on next tick because calling UpdateScalabilitySequence here
 			// is too early (our collection doesn't have the changes that triggered this invocation).
