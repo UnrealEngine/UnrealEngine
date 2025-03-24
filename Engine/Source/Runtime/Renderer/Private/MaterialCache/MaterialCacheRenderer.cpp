@@ -25,7 +25,7 @@
 
 static void MaterialCacheInvalidateRenderStates(IConsoleVariable*)
 {
-	FGlobalComponentRecreateRenderStateContext{};
+	FGlobalComponentRecreateRenderStateContext{}; //-V607
 }
 
 bool GMaterialCacheStaticMeshEnableViewportFromVS = true;
