@@ -1652,7 +1652,8 @@ bool UWorldPartitionRuntimeSpatialHash::CreateStreamingGrid(const FSpatialHashRu
 					CellDataSpatialHash->Extent = (float)CellExtent;
 					CellDataSpatialHash->GridName = RuntimeGrid.GridName;
 					CellDataSpatialHash->DebugName = CellName + WorldInstanceSuffix;
-					CellDataSpatialHash->Priority = RuntimeGrid.Priority;
+					const int32 DataLayersStreamingPriority = GetDataLayersStreamingPriority(DataLayers);
+					CellDataSpatialHash->Priority = RuntimeGrid.Priority + DataLayersStreamingPriority;
 
 					PopulateRuntimeCell(StreamingCell, FilteredActors, OutPackagesToGenerate);
 

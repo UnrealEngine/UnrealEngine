@@ -555,6 +555,44 @@ bool UWorldPartitionRuntimeHash::ResolveBlockOnSlowStreamingForCell(bool bInOwne
 	const bool bBlockOnSlowStreaming = DataLayersOverrideBlockOnSlowStreaming.IsSet() ? DataLayersOverrideBlockOnSlowStreaming.GetValue() : bInOwnerBlockOnSlowStreaming;
 	return bBlockOnSlowStreaming;
 }
+
+int32 UWorldPartitionRuntimeHash::GetDataLayersStreamingPriority(const TArray<const UDataLayerInstance*>& InCellDataLayerInstances) const
+{
+	if (InCellDataLayerInstances.Num() == 0)
+	{
+		return 0;
+	}
+
+	bool bDetectedMismatch = false;
+	int32 StreamingPriority = InCellDataLayerInstances[0]->GetStreamingPriority();
+	for (const UDataLayerInstance* DataLayerInstance : InCellDataLayerInstances)
+	{
+		bDetectedMismatch |= (StreamingPriority != DataLayerInstance->GetStreamingPriority());
+		StreamingPriority = FMath::Min(StreamingPriority, DataLayerInstance->GetStreamingPriority());
+	}
+
+#if !NO_LOGGING
+	if (bDetectedMismatch)
+	{
+		FStringBuilderBase HighestPriorityLayers;
+		FStringBuilderBase MismatchedLayers;
+		for (const UDataLayerInstance* DataLayerInstance : InCellDataLayerInstances)
+		{
+			if (StreamingPriority == DataLayerInstance->GetStreamingPriority())
+			{
+				HighestPriorityLayers.Appendf(TEXT("%s "), *DataLayerInstance->GetDataLayerShortName());
+			}
+			else
+			{
+				MismatchedLayers.Appendf(TEXT("%s "), *DataLayerInstance->GetDataLayerShortName());
+			}
+		}
+		UE_LOG(LogWorldPartition, Log, TEXT("Found data layers streaming priority mismatch. The following data layers (%s) have lower priority than (%s) - using the highest found priority (%d) for this cell."), MismatchedLayers.ToString(), HighestPriorityLayers.ToString(), StreamingPriority);
+	}
+#endif
+
+	return StreamingPriority;
+}
 #endif
 
 bool UWorldPartitionRuntimeHash::IsCellRelevantFor(bool bClientOnlyVisible) const

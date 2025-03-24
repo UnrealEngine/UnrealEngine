@@ -158,7 +158,8 @@ bool UWorldPartitionRuntimeHashSet::GenerateStreaming(UWorldPartitionStreamingPo
 		RuntimeCellData->DebugName = CellUniqueId.Name;
 		RuntimeCellData->CellBounds = CellDescInstance.CellBounds;
 		RuntimeCellData->HierarchicalLevel = CellDescInstance.bIsSpatiallyLoaded ? CellDescInstance.Level : MAX_int32;
-		RuntimeCellData->Priority = CellDescInstance.Priority;
+		const int32 DataLayersStreamingPriority = GetDataLayersStreamingPriority(CellDescInstance.DataLayerInstances);
+		RuntimeCellData->Priority = CellDescInstance.Priority + DataLayersStreamingPriority;
 		RuntimeCellData->GridName = CellDescInstance.SourcePartition->Name;
 		RuntimeCellData->bIs2D = CellDescInstance.bIs2D;
 

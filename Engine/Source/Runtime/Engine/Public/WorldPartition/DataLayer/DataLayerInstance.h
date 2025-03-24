@@ -105,6 +105,7 @@ public:
 	ENGINE_API virtual bool IsReadOnly(FText* OutReason = nullptr) const;
 	virtual bool IsIncludedInActorFilterDefault() const { return false; }
 	ENGINE_API EOverrideBlockOnSlowStreaming GetOverrideBlockOnSlowStreaming() const { return OverrideBlockOnSlowStreaming; }
+	ENGINE_API int32 GetStreamingPriority() const { return StreamingPriority; }
 
 	// Data Layer Instance features support
 	ENGINE_API bool CanBeChildOf(const UDataLayerInstance* InParent, FText* OutReason = nullptr) const;
@@ -258,6 +259,10 @@ protected:
 
 	UPROPERTY(Category = "Runtime|Advanced", EditAnywhere)
 	EOverrideBlockOnSlowStreaming OverrideBlockOnSlowStreaming;
+
+	/** Determines the streaming priority (lower value means higher priority), relative to target grid cells. Priority 0 means the same priority as target grid cells. */
+	UPROPERTY(Category = "Runtime|Advanced", EditAnywhere)
+	int32 StreamingPriority;
 #endif
 
 	/** Initial runtime state of this data layer instance. Only supported if it's runtime and not client/server only. */
