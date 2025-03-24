@@ -1703,7 +1703,7 @@ UScriptStruct* URigVMPin::GetParentScriptStruct(const URigVMUnitNode* FallbackNo
 		}
 		else
 		{
-			return GetParentScriptStruct(FallbackNode);
+			return nullptr;
 		}
 	}
 
