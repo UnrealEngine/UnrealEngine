@@ -2,10 +2,12 @@
 
 #pragma once
 
+#include "SAssetView.h"
 #include "Widgets/SCompoundWidget.h"
 
 struct FAssetData;
 class FAssetTextFilter;
+class FAssetViewItem;
 struct FContentBrowserItem;
 class SAssetView;
 class SSearchBox;
@@ -24,10 +26,16 @@ public:
 		/** The additional directory paths to add in the view. */
 		SLATE_ARGUMENT(TArray<FName>, AdditionalPresetPaths)
 
+		/** Called when item selection has changed. */
+		SLATE_EVENT(FOnContentBrowserItemSelectionChanged, OnSelectionChanged)
+
 	SLATE_END_ARGS()
 
 	/** Constructs the widget. */
 	void Construct(const FArguments& InArgs);
+
+	/** Gets the array of selected presets of this view. */
+	TArray<TSharedPtr<FAssetViewItem>> GetSelectedPresets() const;
 
 private:
 	/** Makes the preset view, using the stored parameters. */
@@ -53,6 +61,9 @@ private:
 
 	/** Gets the name of the pointed folder using the given path string. */
 	FString GetFolderNameFromPath(const FString& InPath) const;
+
+	/** The delegate to execute when item selection has changed. */
+	FOnContentBrowserItemSelectionChanged OnSelectionChangedDelegate;
 
 	/** Reference to the search box used for filtering assets. */
 	TSharedPtr<SSearchBox> SearchBox;

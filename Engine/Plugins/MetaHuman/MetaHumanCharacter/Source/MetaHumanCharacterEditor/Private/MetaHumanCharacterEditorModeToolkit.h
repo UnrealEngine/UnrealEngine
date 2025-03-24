@@ -13,7 +13,6 @@
 class FMetaHumanCharacterEditorModeToolkit : public FModeToolkit
 {
 public:
-
 	/** Constructor. */
 	FMetaHumanCharacterEditorModeToolkit();
 
@@ -63,11 +62,13 @@ private:
 	/** Updates the subtools toolbar according to the active tool. */
 	void UpdateSubToolsToolbar();
 
+	/** Handles the activation of auto-activating tools. */
+	void HandleAutoActivatingTools();
+
 	/** Called when the active palette has been changed. */
 	void OnActivePaletteChanged();
 
 private:
-
 	/** Widget used to display warning messages raised by tools */
 	TSharedPtr<STextBlock> ToolWarningArea;
 

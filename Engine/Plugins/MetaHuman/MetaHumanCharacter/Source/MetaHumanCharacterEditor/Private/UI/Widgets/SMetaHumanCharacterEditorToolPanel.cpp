@@ -76,12 +76,15 @@ const FSlateBrush* SMetaHumanCharacterEditorArrowButton::GetArrowButtonImage() c
 
 void SMetaHumanCharacterEditorToolPanel::Construct(const FArguments& InArgs)
 {
-	const FLinearColor BorderBackgroundColor = FLinearColor(.05f, .05f, .05f, 1.f);
+	bRoundedBorders = InArgs._RoundedBorders;
+
+	const FLinearColor BorderBackgroundColor = FLinearColor(.03f, .03f, .03f, 1.f);
 
 	ChildSlot
+		.Padding(InArgs._Padding)
 		[
 			SNew(SBorder)
-			.BorderImage(FMetaHumanCharacterEditorStyle::Get().GetBrush("MetaHumanCharacterEditorTools.Rounded.WhiteBrush"))
+			.BorderImage(this, &SMetaHumanCharacterEditorToolPanel::GetPanelBorderBrush)
 			.BorderBackgroundColor(FLinearColor(.02f, .02f, .02f, 1.f))
 			[
 				SNew(SVerticalBox)
@@ -103,7 +106,7 @@ void SMetaHumanCharacterEditorToolPanel::Construct(const FArguments& InArgs)
 							.FillHeight(.5f)
 							[
 								SNew(SBorder)
-								.BorderImage(FMetaHumanCharacterEditorStyle::Get().GetBrush("MetaHumanCharacterEditorTools.Rounded.WhiteBrush"))
+								.BorderImage(this, &SMetaHumanCharacterEditorToolPanel::GetPanelBorderBrush)
 								.BorderBackgroundColor(BorderBackgroundColor)
 							]
 
@@ -123,9 +126,9 @@ void SMetaHumanCharacterEditorToolPanel::Construct(const FArguments& InArgs)
 							.HeightOverride(24.f)
 							[
 								SNew(SBorder)
-								.BorderImage(FMetaHumanCharacterEditorStyle::Get().GetBrush("MetaHumanCharacterEditorTools.Rounded.WhiteBrush"))
+								.BorderImage(this, &SMetaHumanCharacterEditorToolPanel::GetPanelBorderBrush)
 								.BorderBackgroundColor(BorderBackgroundColor)
-								.Padding(4.f, 0.f)
+								.Padding(2.f, 0.f)
 								.HAlign(HAlign_Left)
 								.VAlign(VAlign_Center)
 								[
@@ -137,6 +140,7 @@ void SMetaHumanCharacterEditorToolPanel::Construct(const FArguments& InArgs)
 										SAssignNew(ArrowButton, SMetaHumanCharacterEditorArrowButton)
 									]
 									+ SHorizontalBox::Slot()
+									.Padding(4.f, 0.f)
 									.VAlign(VAlign_Center)
 									.AutoWidth()
 									[
@@ -162,6 +166,14 @@ void SMetaHumanCharacterEditorToolPanel::Construct(const FArguments& InArgs)
 				]
 			]
 		];
+}
+
+const FSlateBrush* SMetaHumanCharacterEditorToolPanel::GetPanelBorderBrush() const
+{
+	return
+		bRoundedBorders ?
+		FMetaHumanCharacterEditorStyle::Get().GetBrush("MetaHumanCharacterEditorTools.Rounded.WhiteBrush") :
+		FMetaHumanCharacterEditorStyle::Get().GetBrush("MetaHumanCharacterEditorTools.WhiteBrush");
 }
 
 EVisibility SMetaHumanCharacterEditorToolPanel::GetContentSlotVisibility() const

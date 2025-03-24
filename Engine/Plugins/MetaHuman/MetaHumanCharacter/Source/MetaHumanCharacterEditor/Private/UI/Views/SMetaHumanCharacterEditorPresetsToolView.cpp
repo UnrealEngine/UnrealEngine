@@ -1,0 +1,415 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "SMetaHumanCharacterEditorPresetsToolView.h"
+
+#include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "Framework/MultiBox/SToolBarButtonBlock.h"
+#include "IDetailsView.h"
+#include "IStructureDetailsView.h"
+#include "MetaHumanCharacterEditorCommands.h"
+#include "MetaHumanCharacterEditorSettings.h"
+#include "MetaHumanCharacterEditorStyle.h"
+#include "Modules/ModuleManager.h"
+#include "PropertyEditorModule.h"
+#include "SPrimaryButton.h"
+#include "Tools/MetaHumanCharacterEditorPresetsTool.h"
+#include "UI/Widgets/SMetaHumanCharacterEditorPresetsView.h"
+#include "UI/Widgets/SMetaHumanCharacterEditorToolPanel.h"
+#include "Widgets/Input/SButton.h"
+#include "Widgets/Layout/SScrollBox.h"
+
+#define LOCTEXT_NAMESPACE "SMetaHumanCharacterEditorPresetsToolView"
+
+void SMetaHumanCharacterEditorPresetsToolView::Construct(const FArguments& InArgs, UMetaHumanCharacterEditorPresetsTool* InTool)
+{
+	SMetaHumanCharacterEditorToolView::Construct(SMetaHumanCharacterEditorToolView::FArguments(), InTool);
+}
+
+UInteractiveToolPropertySet* SMetaHumanCharacterEditorPresetsToolView::GetToolProperties() const
+{
+	const UMetaHumanCharacterEditorPresetsTool* PresetsTool = Cast<UMetaHumanCharacterEditorPresetsTool>(Tool);
+	return IsValid(PresetsTool) ? PresetsTool->GetPresetsToolProperties() : nullptr;
+}
+
+void SMetaHumanCharacterEditorPresetsToolView::MakeToolView()
+{
+	if (ToolViewScrollBox.IsValid())
+	{
+		ToolViewScrollBox->AddSlot()
+			.VAlign(VAlign_Top)
+			[
+				SNew(SVerticalBox)
+
+				+ SVerticalBox::Slot()
+				.Padding(4.f)
+				.AutoHeight()
+				[
+					CreatePresetsToolViewPresetsViewSection()
+				]
+			];
+	}
+
+	if (ToolViewMainBox.IsValid())
+	{
+		ToolViewMainBox->AddSlot()
+			.Padding(0.f, 4.f, 0.f, 0.f)
+			.AutoHeight()
+			[
+				CreatePresetsToolViewManagementSection()
+			];
+
+		ToolViewMainBox->AddSlot()
+			.Padding(0.f, 4.f, 0.f, 0.f)
+			.AutoHeight()
+			[
+				CreatePresetsToolViewLibrarySection()
+			];
+	}
+}
+
+void SMetaHumanCharacterEditorPresetsToolView::NotifyPreChange(FProperty* PropertyAboutToChange)
+{
+	OnPreEditChangeProperty(PropertyAboutToChange, PropertyAboutToChange->GetName());
+}
+
+void SMetaHumanCharacterEditorPresetsToolView::NotifyPostChange(const FPropertyChangedEvent& PropertyChangedEvent, FProperty* PropertyThatChanged)
+{
+	const bool bIsInteractive = PropertyChangedEvent.ChangeType & EPropertyChangeType::Interactive;
+	OnPostEditChangeProperty(PropertyThatChanged, bIsInteractive);
+}
+
+TSharedRef<SWidget> SMetaHumanCharacterEditorPresetsToolView::CreatePresetsToolViewPresetsViewSection()
+{
+	const TSharedRef<SWidget> PresetsViewSectionWidget =
+		SNew(SVerticalBox)
+
+		// Presets View section
+		+ SVerticalBox::Slot()
+		.Padding(4.f, 10.f)
+		.AutoHeight()
+		[
+			SNew(SOverlay)
+
+			+SOverlay::Slot()
+			[
+				SNew(SVerticalBox)
+				
+				+ SVerticalBox::Slot()
+				.Padding(-2.f)
+				.AutoHeight()
+				[
+					SNew(SBox)
+					.HeightOverride(30.f)
+					[
+						SNew(SImage)
+						.Image(FMetaHumanCharacterEditorStyle::Get().GetBrush(TEXT("MetaHumanCharacterEditorTools.Rounded.DefaultBrush")))
+					]
+				]
+
+				+ SVerticalBox::Slot()
+				.VAlign(VAlign_Fill)
+				[
+					SNew(SBox)
+				]
+			]
+
+			+ SOverlay::Slot()
+			.Padding(0.f, 2.f)
+			[
+				SAssignNew(PresetsView, SMetaHumanCharacterEditorPresetsView)
+				.AdditionalPresetPaths({TEXT("/Game")})
+			]
+		];
+
+	return PresetsViewSectionWidget;
+}
+
+TSharedRef<SWidget> SMetaHumanCharacterEditorPresetsToolView::CreatePresetsToolViewManagementSection()
+{
+	const FMetaHumanCharacterEditorToolCommands& Commands = FMetaHumanCharacterEditorToolCommands::Get();
+	CommandList = MakeShareable(new FUICommandList);
+
+	CommandList->MapAction
+	(
+		Commands.PresetProperties,
+		FExecuteAction::CreateSP(this, &SMetaHumanCharacterEditorPresetsToolView::OpenPresetPropertiesWindow),
+		FCanExecuteAction::CreateSP(this, &SMetaHumanCharacterEditorPresetsToolView::IsPropertiesEditingEnabled),
+		FIsActionChecked::CreateLambda([this]()
+			{
+				return PresetsPropertiesWindow.IsValid();
+			})
+	);
+
+	CommandList->MapAction
+	(
+		Commands.ApplyPreset,
+		FExecuteAction::CreateSP(this, &SMetaHumanCharacterEditorPresetsToolView::ApplyPreset),
+		FCanExecuteAction::CreateSP(this, &SMetaHumanCharacterEditorPresetsToolView::IsPropertiesEditingEnabled)
+	);
+
+	const TSharedRef<FSlimHorizontalUniformToolBarBuilder> ToolbarBuilder = MakeShareable(new FSlimHorizontalUniformToolBarBuilder(CommandList, FMultiBoxCustomization(TEXT("SlimHorizontal"))));
+	ToolbarBuilder->SetStyle(&FAppStyle::Get(), "SlimPaletteToolBar");
+
+	FButtonArgs PresetPropertiesArgs;
+	PresetPropertiesArgs.CommandList = CommandList;
+	PresetPropertiesArgs.Command = Commands.PresetProperties;
+	ToolbarBuilder->AddToolBarButton(PresetPropertiesArgs);
+		
+	FButtonArgs ApplyPresetArgs;
+	ApplyPresetArgs.CommandList = CommandList;
+	ApplyPresetArgs.Command = Commands.ApplyPreset;
+	ToolbarBuilder->AddToolBarButton(ApplyPresetArgs);
+
+	const TSharedRef<SWidget> ManagementSectionWidget =
+		SNew(SMetaHumanCharacterEditorToolPanel)
+		.Label(LOCTEXT("ManagementSectionLabel", "Presets Management"))
+		.Padding(-4.f)
+		.RoundedBorders(false)
+		.Content()
+		[
+			SNew(SVerticalBox)
+
+			// Presets Management buttons section
+			+ SVerticalBox::Slot()
+			.MinHeight(24.f)
+			.Padding(4.f, 4.f, 4.f, 8.f)
+			.AutoHeight()
+			[
+				ToolbarBuilder->MakeWidget()
+			]
+		];
+
+	return ManagementSectionWidget;
+}
+
+TSharedRef<SWidget> SMetaHumanCharacterEditorPresetsToolView::CreatePresetsToolViewLibrarySection()
+{
+	UMetaHumanCharacterEditorPresetsToolProperties* PrestsToolProperties = Cast<UMetaHumanCharacterEditorPresetsToolProperties>(GetToolProperties());
+	if (!PrestsToolProperties)
+	{
+		return SNullWidget::NullWidget;
+	}
+
+	FPropertyEditorModule& PropertyEditorModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
+	FDetailsViewArgs DetailsViewArgs;
+	DetailsViewArgs.bUpdatesFromSelection = false;
+	DetailsViewArgs.bLockable = false;
+	DetailsViewArgs.bAllowSearch = false;
+	DetailsViewArgs.bHideSelectionTip = true;
+	DetailsViewArgs.NotifyHook = this;
+	DetailsViewArgs.NameAreaSettings = FDetailsViewArgs::HideNameArea;
+
+	FStructureDetailsViewArgs StructureViewArgs;
+	StructureViewArgs.bShowObjects = true;
+	StructureViewArgs.bShowAssets = true;
+	StructureViewArgs.bShowClasses = true;
+	StructureViewArgs.bShowInterfaces = true;
+
+	TSharedRef<FStructOnScope> StructOnScope = MakeShared<FStructOnScope>(FMetaHumanCharacterPresetsLibraryProperties::StaticStruct(), (uint8*)&PrestsToolProperties->LibraryManagement);
+	TSharedRef<IStructureDetailsView> StructDetailsView = PropertyEditorModule.CreateStructureDetailView(DetailsViewArgs, StructureViewArgs, StructOnScope);
+
+	const TSharedRef<SWidget> LibrarySectionWidget =
+		SNew(SBorder)
+		.Padding(-4.f)
+		.BorderImage(FMetaHumanCharacterEditorStyle::Get().GetBrush("MetaHumanCharacterEditorTools.ActiveToolLabel"))
+		[
+			SNew(SVerticalBox)
+
+			// Library Management details view section
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			[
+				StructDetailsView->GetWidget().ToSharedRef()
+			]
+
+			// Inspect button section
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			[
+				SNew(SBox)
+				.HeightOverride(50.f)
+				.HAlign(HAlign_Fill)
+				.Padding(10.f)
+				[
+					SNew(SButton)
+					.ButtonStyle(FAppStyle::Get(), "FlatButton.Success")
+					.ForegroundColor(FLinearColor::White)
+					.IsEnabled(this, &SMetaHumanCharacterEditorPresetsToolView::IsInspectButtonEnabled)
+					.OnClicked(this, &SMetaHumanCharacterEditorPresetsToolView::OnInspectButtonClicked)
+					.HAlign(HAlign_Center)
+					.VAlign(VAlign_Center)
+					[
+						SNew(STextBlock)
+						.Text(LOCTEXT("InspectPathPresetsToolButton", "Inspect Path"))
+						.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
+					]
+				]
+			]
+		];
+
+	return LibrarySectionWidget;
+}
+
+TSharedRef<SWidget> SMetaHumanCharacterEditorPresetsToolView::MakePresetPropertiesWindow()
+{
+	UMetaHumanCharacterEditorPresetsToolProperties* PrestsToolProperties = Cast<UMetaHumanCharacterEditorPresetsToolProperties>(GetToolProperties());
+	if (!PrestsToolProperties)
+	{
+		return SNullWidget::NullWidget;
+	}
+
+	FPropertyEditorModule& PropertyEditorModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
+	FDetailsViewArgs DetailsViewArgs;
+	DetailsViewArgs.bUpdatesFromSelection = false;
+	DetailsViewArgs.bLockable = false;
+	DetailsViewArgs.bAllowSearch = false;
+	DetailsViewArgs.bHideSelectionTip = true;
+	DetailsViewArgs.NotifyHook = this;
+	DetailsViewArgs.NameAreaSettings = FDetailsViewArgs::HideNameArea;
+
+	FStructureDetailsViewArgs StructureViewArgs;
+	StructureViewArgs.bShowObjects = true;
+	StructureViewArgs.bShowAssets = true;
+	StructureViewArgs.bShowClasses = true;
+	StructureViewArgs.bShowInterfaces = true;
+
+	TSharedRef<FStructOnScope> StructOnScope = MakeShared<FStructOnScope>(FMetaHumanCharacterPresetsManagementProperties::StaticStruct(), (uint8*)&PrestsToolProperties->PresetsManagement);
+	TSharedRef<IStructureDetailsView> StructDetailsView = PropertyEditorModule.CreateStructureDetailView(DetailsViewArgs, StructureViewArgs, StructOnScope);
+
+	const TSharedRef<SWidget> PresetPropertiesContent =
+		SNew(SVerticalBox)
+		
+		// Details View section
+		+ SVerticalBox::Slot()
+		.FillHeight(.8f)
+		[
+			StructDetailsView->GetWidget().ToSharedRef()
+		]
+
+		// Dialog section
+		+ SVerticalBox::Slot()
+		.FillHeight(.2f)
+		[
+			SNew(SBorder)
+			.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
+			.HAlign(HAlign_Right)
+			.VAlign(VAlign_Center)
+			.Padding(10.f, 0.f)
+			[
+				SNew(SHorizontalBox)
+					
+				// Accept button section
+				+SHorizontalBox::Slot()
+				[
+					SNew(SPrimaryButton)
+					.OnClicked(this, &SMetaHumanCharacterEditorPresetsToolView::OnAcceptPresetPropertiesClicked)
+					.Text(LOCTEXT("PresetsPropertiesWindowAcceptButton", "Accept"))
+				]
+
+				// Cancel button section
+				+ SHorizontalBox::Slot()
+				[
+					SNew(SButton)
+					.OnClicked(this, &SMetaHumanCharacterEditorPresetsToolView::OnCancelPresetPropertiesClicked)
+					.Text(LOCTEXT("PresetsPropertiesWindowCancelButton", "Cancel"))
+				]
+			]
+		];
+
+	return PresetPropertiesContent;
+}
+
+FReply SMetaHumanCharacterEditorPresetsToolView::OnAcceptPresetPropertiesClicked()
+{
+	if (PresetsPropertiesWindow.IsValid())
+	{
+		FSlateApplication::Get().RequestDestroyWindow(PresetsPropertiesWindow.ToSharedRef());
+	}
+
+	//TODO register presets properties?
+
+	return FReply::Handled();
+}
+
+FReply SMetaHumanCharacterEditorPresetsToolView::OnCancelPresetPropertiesClicked()
+{
+	if (PresetsPropertiesWindow.IsValid())
+	{
+		FSlateApplication::Get().RequestDestroyWindow(PresetsPropertiesWindow.ToSharedRef());
+	}
+
+	//TODO reset presets properties?
+
+	return FReply::Handled();
+}
+
+bool SMetaHumanCharacterEditorPresetsToolView::IsPropertiesEditingEnabled() const
+{
+	return PresetsView.IsValid() && !PresetsView->GetSelectedPresets().IsEmpty();
+}
+
+bool SMetaHumanCharacterEditorPresetsToolView::IsInspectButtonEnabled() const
+{
+	// TODO maybe add valid path conditions?
+
+	const UMetaHumanCharacterEditorPresetsToolProperties* PrestsToolProperties = Cast<UMetaHumanCharacterEditorPresetsToolProperties>(GetToolProperties());
+	return PrestsToolProperties && PrestsToolProperties->LibraryManagement.ProjectPath.Path.IsEmpty();
+}
+
+FReply SMetaHumanCharacterEditorPresetsToolView::OnInspectButtonClicked()
+{
+	const UMetaHumanCharacterEditorPresetsToolProperties* PrestsToolProperties = Cast<UMetaHumanCharacterEditorPresetsToolProperties>(GetToolProperties());
+	UMetaHumanCharacterEditorSettings* Settings = GetMutableDefault<UMetaHumanCharacterEditorSettings>();
+	if (Settings && PrestsToolProperties)
+	{
+		FProperty* PresetsDirectoriesProperty = UMetaHumanCharacterEditorSettings::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorSettings, PresetsDirectories));
+		Settings->PreEditChange(PresetsDirectoriesProperty);
+
+		const FDirectoryPath& NewPath = PrestsToolProperties->LibraryManagement.ProjectPath;
+		Settings->PresetsDirectories.Add(NewPath);
+
+		FPropertyChangedEvent PropertyChangedEvent(PresetsDirectoriesProperty, EPropertyChangeType::ValueSet);
+		Settings->PostEditChangeProperty(PropertyChangedEvent);
+	}
+
+	return FReply::Handled();
+}
+
+void SMetaHumanCharacterEditorPresetsToolView::OpenPresetPropertiesWindow()
+{
+	if (PresetsPropertiesWindow.IsValid())
+	{
+		PresetsPropertiesWindow->BringToFront();
+		return;
+	}
+
+	const FText TitleText = LOCTEXT("PresetsPropertiesWindow", "Presets Properties");
+
+	const TSharedRef<SWindow> Window = SNew(SWindow)
+		.Title(TitleText)
+		.HasCloseButton(true)
+		.SizingRule(ESizingRule::UserSized)
+		.ClientSize(FVector2D(400.0f, 200.0f))
+		.AutoCenter(EAutoCenter::PreferredWorkArea)
+		.SupportsMinimize(true)
+		.SupportsMaximize(true)
+		[
+			MakePresetPropertiesWindow()
+		];
+
+	Window->SetOnWindowClosed(FOnWindowClosed::CreateLambda(
+		[this](const TSharedRef<SWindow>& InWindow)
+		{
+			PresetsPropertiesWindow = nullptr;
+		}));
+
+	PresetsPropertiesWindow = Window;
+	FSlateApplication::Get().AddWindow(Window);
+}
+
+void SMetaHumanCharacterEditorPresetsToolView::ApplyPreset()
+{
+	// TODO
+}
+
+#undef LOCTEXT_NAMESPACE

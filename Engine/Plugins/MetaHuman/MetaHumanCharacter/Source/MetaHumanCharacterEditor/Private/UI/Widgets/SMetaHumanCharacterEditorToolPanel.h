@@ -42,6 +42,8 @@ class SMetaHumanCharacterEditorToolPanel : public SCompoundWidget
 public:
 	SLATE_BEGIN_ARGS(SMetaHumanCharacterEditorToolPanel)
 		: _Content()
+		, _RoundedBorders(true)
+		, _Padding(FMargin(0.f))
 		{}
 
 		/** The panel's top level text label. */
@@ -50,15 +52,45 @@ public:
 		/** The panel's main slot, used for displaying content. */
 		SLATE_DEFAULT_SLOT(FArguments, Content)
 
+		/** Whether the panel should have rounded borders. */
+		SLATE_ARGUMENT(bool, RoundedBorders)
+
+		SLATE_ATTRIBUTE(FMargin, Padding)
+
+
+		FArguments& Padding(float Uniform)
+		{
+			_Padding = FMargin(Uniform);
+			return *this;
+		}
+
+		FArguments& Padding(float Horizontal, float Vertical)
+		{
+			_Padding = FMargin(Horizontal, Vertical);
+			return *this;
+		}
+
+		FArguments& Padding(float Left, float Top, float Right, float Bottom)
+		{
+			_Padding = FMargin(Left, Top, Right, Bottom);
+			return *this;
+		}
+
 	SLATE_END_ARGS()
 
 	/** Constructs the widget. */
 	void Construct(const FArguments& InArgs);
 
 private:
+	/** Gets the panel border brush, according to the RoundedBorders attribute. */
+	const FSlateBrush* GetPanelBorderBrush() const;
+
 	/** Gets the visibility of the content slot, according to the arrow button state. */
 	EVisibility GetContentSlotVisibility() const;
 
 	/** Reference to the Arrow Button of the panel. */
 	TSharedPtr<SMetaHumanCharacterEditorArrowButton> ArrowButton;
+
+	/** True if the panel should has rounded borders. */
+	bool bRoundedBorders = true;
 };

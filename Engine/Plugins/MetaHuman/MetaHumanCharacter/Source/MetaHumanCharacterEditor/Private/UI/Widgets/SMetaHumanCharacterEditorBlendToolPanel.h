@@ -6,6 +6,7 @@
 
 struct FAssetData;
 class FAssetThumbnail;
+class FAssetThumbnailPool;
 struct FSlateBrush;
 
 DECLARE_DELEGATE_TwoParams(FMetaHumanCharacterOnItemDropped, const FGeometry&, const FDragDropEvent&);
@@ -59,6 +60,9 @@ private:
 
 	/** True if a drag and drop operation is on. */
 	bool bIsDragging = false;
+
+	/** Reference to the thumbnail pool used by this widget thumbnail. */
+	TSharedPtr<FAssetThumbnailPool> ThumbnailPool;
 
 	/** Reference to the asset thumbnail displayed by this widget. */
 	TSharedPtr<FAssetThumbnail> AssetThumbnail;

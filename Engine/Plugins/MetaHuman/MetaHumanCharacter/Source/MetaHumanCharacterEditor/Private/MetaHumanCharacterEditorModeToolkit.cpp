@@ -21,6 +21,7 @@
 #include "Tools/MetaHumanCharacterEditorFaceEditingTools.h"
 #include "Tools/MetaHumanCharacterEditorHeadModelTool.h"
 #include "Tools/MetaHumanCharacterEditorMakeupTool.h"
+#include "Tools/MetaHumanCharacterEditorPresetsTool.h"
 #include "Tools/MetaHumanCharacterEditorSkinTool.h"
 #include "Tools/MetaHumanCharacterEditorSubTools.h"
 #include "UI/Views/SMetaHumanCharacterEditorConformToolView.h"
@@ -28,6 +29,7 @@
 #include "UI/Views/SMetaHumanCharacterEditorHeadBlendToolView.h"
 #include "UI/Views/SMetaHumanCharacterEditorHeadModelToolView.h"
 #include "UI/Views/SMetaHumanCharacterEditorMakeupToolView.h"
+#include "UI/Views/SMetaHumanCharacterEditorPresetsToolView.h"
 #include "UI/Views/SMetaHumanCharacterEditorSkinToolView.h"
 #include "UI/Views/SMetaHumanCharacterEditorToolView.h"
 #include "Widgets/Images/SImage.h"
@@ -269,7 +271,11 @@ TSharedRef<SWidget> FMetaHumanCharacterEditorModeToolkit::CreateSubToolsToolbar(
 
 TSharedRef<SWidget> FMetaHumanCharacterEditorModeToolkit::CreateToolView(UInteractiveTool* Tool) const
 {
-	if (UMetaHumanCharacterEditorFaceBlendTool* BlendTool = Cast<UMetaHumanCharacterEditorFaceBlendTool>(Tool))
+	if (UMetaHumanCharacterEditorPresetsTool* PresetsTool = Cast<UMetaHumanCharacterEditorPresetsTool>(Tool))
+	{
+		return SNew(SMetaHumanCharacterEditorPresetsToolView, PresetsTool);
+	}
+	else if (UMetaHumanCharacterEditorFaceBlendTool* BlendTool = Cast<UMetaHumanCharacterEditorFaceBlendTool>(Tool))
 	{
 		return SNew(SMetaHumanCharacterEditorHeadBlendToolView, BlendTool);
 	}
@@ -636,10 +642,44 @@ void FMetaHumanCharacterEditorModeToolkit::UpdateSubToolsToolbar()
 	}
 }
 
+void FMetaHumanCharacterEditorModeToolkit::HandleAutoActivatingTools()
+{
+	if (!ToolkitBuilder.IsValid() || !ToolkitBuilder->ActivePalette.IsValid())
+	{
+		return;
+	}
+
+	const TArray<FName> AutoActivatingToolNames =
+	{
+		FMetaHumanCharacterEditorToolCommands::Get().LoadPresetsTools->GetCommandName()
+	};
+
+	const FName PaletteName = ToolkitBuilder->GetActivePaletteName();
+	const TArray<TSharedRef<FButtonArgs>> PaletteActions = ToolkitBuilder->ActivePalette->PaletteActions;
+	if (!AutoActivatingToolNames.Contains(PaletteName) || PaletteActions.IsEmpty())
+	{
+		return;
+	}
+
+	const TSharedPtr<const FUICommandList> CommandList = PaletteActions[0]->CommandList;
+	const TSharedPtr<const FUICommandInfo> FirstCommand = PaletteActions[0]->Command;
+	if (CommandList.IsValid() && FirstCommand.IsValid())
+	{
+		CommandList->ExecuteAction(FirstCommand.ToSharedRef());
+		ToolkitBuilder->SetActivePaletteCommandsVisibility(EVisibility::Collapsed);
+	}
+}
+
 void FMetaHumanCharacterEditorModeToolkit::OnActivePaletteChanged()
 {
 	UpdateSubToolsToolbar();
 	UpdateActiveToolViewWidget();
+	if (ToolkitBuilder.IsValid())
+	{
+		ToolkitBuilder->SetActivePaletteCommandsVisibility(EVisibility::Visible);
+	}
+
+	HandleAutoActivatingTools();
 }
 
 #undef LOCTEXT_NAMESPACE

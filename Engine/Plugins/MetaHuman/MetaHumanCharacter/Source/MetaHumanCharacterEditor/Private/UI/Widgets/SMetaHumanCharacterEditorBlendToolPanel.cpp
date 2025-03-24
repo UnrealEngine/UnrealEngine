@@ -4,6 +4,7 @@
 
 #include "AssetThumbnail.h"
 #include "DragAndDrop/AssetDragDropOp.h"
+#include "MetaHumanCharacter.h"
 #include "MetaHumanCharacterEditorStyle.h"
 #include "Styling/SlateBrush.h"
 #include "UI/Widgets/SMetaHumanCharacterEditorPresetsView.h"
@@ -25,8 +26,11 @@ void SMetaHumanCharacterEditorBlendToolThumbnail::Construct(const FArguments& In
 	DefaultBrush = FMetaHumanCharacterEditorStyle::Get().GetBrush("MetaHumanCharacterEditorTools.Rounded.DefaultBrush");
 	SelectedBrush = FMetaHumanCharacterEditorStyle::Get().GetBrush("MetaHumanCharacterEditorTools.Rounded.SelectedBrush");
 
-	TSharedRef<FAssetThumbnailPool> ThumbnailPool = MakeShareable(new FAssetThumbnailPool(16));
-	AssetThumbnail = MakeShareable(new FAssetThumbnail(nullptr, 256, 256, ThumbnailPool));
+	ThumbnailPool = MakeShared<FAssetThumbnailPool>(128);
+	AssetThumbnail = MakeShared<FAssetThumbnail>(nullptr, 256.f, 256.f, ThumbnailPool);
+
+	FAssetThumbnailConfig ThumbnailConfig;
+	ThumbnailConfig.ThumbnailLabel = EThumbnailLabel::AssetName;
 
 	ChildSlot
 		[
@@ -48,7 +52,7 @@ void SMetaHumanCharacterEditorBlendToolThumbnail::Construct(const FArguments& In
 						// Thumbnail main section
 						+SOverlay::Slot()
 						[
-							AssetThumbnail->MakeThumbnailWidget()
+							AssetThumbnail->MakeThumbnailWidget(ThumbnailConfig)
 						]
 							
 						// Thumbnail overlay section

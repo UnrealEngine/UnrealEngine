@@ -12,6 +12,7 @@
 #include "Tools/MetaHumanCharacterEditorFaceEditingTools.h"
 #include "Tools/MetaHumanCharacterEditorHeadModelTool.h"
 #include "Tools/MetaHumanCharacterEditorMakeupTool.h"
+#include "Tools/MetaHumanCharacterEditorPresetsTool.h"
 #include "Tools/MetaHumanCharacterEditorSkinTool.h"
 #include "Tools/MetaHumanCharacterEditorWardrobeTools.h"
 #include "ToolTargetManager.h"
@@ -160,6 +161,10 @@ void UMetaHumanCharacterEditorMode::RegisterModeTools()
 	{
 		RegisterTool(Command, Command->GetCommandName().ToString(), ToolBuilder);
 	};
+
+	// Presets Tools
+	UMetaHumanCharacterEditorPresetsToolBuilder* PresetsToolBuilder = NewObject<UMetaHumanCharacterEditorPresetsToolBuilder>(this);
+	RegisterToolHelper(ToolCommands.BeginPresetsTool, PresetsToolBuilder);
 
 	// Head Tools
 	UMetaHumanCharacterEditorConformToolBuilder* ConformToolBuilder = NewObject<UMetaHumanCharacterEditorConformToolBuilder>(this);

@@ -11,7 +11,6 @@
 #include "MetaHumanCharacterEditorSettings.h"
 #include "MetaHumanCharacterEditorStyle.h"
 #include "Modules/ModuleManager.h"
-#include "SAssetView.h"
 #include "UI/Widgets/SMetaHumanCharacterEditorToolPanel.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
@@ -26,6 +25,7 @@ void SMetaHumanCharacterEditorPresetsView::Construct(const FArguments& InArgs)
 {
 	AdditionalPresetClasses = InArgs._AdditionalPresetClasses;
 	AdditionalPresetPaths = InArgs._AdditionalPresetPaths;
+	OnSelectionChangedDelegate = InArgs._OnSelectionChanged;
 
 	PopulatePresetPaths();
 
@@ -77,6 +77,28 @@ void SMetaHumanCharacterEditorPresetsView::Construct(const FArguments& InArgs)
 		];
 
 	MakePresetView();
+}
+
+TArray<TSharedPtr<FAssetViewItem>> SMetaHumanCharacterEditorPresetsView::GetSelectedPresets() const
+{
+	TArray<TSharedPtr<FAssetViewItem>> SelectedPresets;
+	for (const TSharedPtr<SAssetView>& AssetView : AssetViews)
+	{
+		if (!AssetView.IsValid())
+		{
+			continue;
+		}
+
+		const TArray<TSharedPtr<FAssetViewItem>> SelectedItems = AssetView->GetSelectedViewItems();
+		if (SelectedItems.IsEmpty())
+		{
+			continue;
+		}
+
+		SelectedPresets.Append(SelectedItems);
+	}
+
+	return SelectedPresets;
 }
 
 void SMetaHumanCharacterEditorPresetsView::MakePresetView()
@@ -313,6 +335,8 @@ void SMetaHumanCharacterEditorPresetsView::OnItemSelectionChanged(const FContent
 
 		AssetView->ClearSelection();
 	}
+
+	OnSelectionChangedDelegate.ExecuteIfBound(InSelectedItem, InSelectInfo);
 }
 
 TArray<FTopLevelAssetPath> SMetaHumanCharacterEditorPresetsView::GetAllowedClassPaths() const

@@ -71,6 +71,8 @@ public:
 	// Preset tools
 	TSharedPtr<FUICommandInfo> LoadPresetsTools;
 	TSharedPtr<FUICommandInfo> BeginPresetsTool;
+	TSharedPtr<FUICommandInfo> PresetProperties;
+	TSharedPtr<FUICommandInfo> ApplyPreset;
 
 	// Head tools
 	TSharedPtr<FUICommandInfo> LoadHeadTools;

@@ -62,6 +62,8 @@ FMetaHumanCharacterEditorStyle::FMetaHumanCharacterEditorStyle()
 
 	// TODO: Replace these with SVGs
 	Set(TEXT("MetaHumanCharacterEditorTools.LoadPresetsTools"), new IMAGE_BRUSH_SVG("UI/Icons/PresetsToolsCategory", Icon16));
+	Set(TEXT("MetaHumanCharacterEditorTools.PresetProperties"), new IMAGE_BRUSH_SVG("UI/Icons/ConformTool_16", Icon16));
+	Set(TEXT("MetaHumanCharacterEditorTools.ApplyPreset"), new IMAGE_BRUSH_SVG("UI/Icons/ConformTool_16", Icon16));
 
 	Set(TEXT("MetaHumanCharacterEditorTools.BeginAddRemoveLandmarkTool"), new IMAGE_BRUSH_SVG("UI/Icons/Tool_16", Icon16));
 

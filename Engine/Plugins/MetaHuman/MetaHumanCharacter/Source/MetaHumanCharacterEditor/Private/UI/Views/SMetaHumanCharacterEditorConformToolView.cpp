@@ -61,8 +61,8 @@ void SMetaHumanCharacterEditorConformToolView::MakeToolView()
 	if (ToolViewMainBox.IsValid())
 	{
 		ToolViewMainBox->AddSlot()
+			.Padding(0.f, 4.f, 0.f, 0.f)
 			.AutoHeight()
-			.Padding(-4.f)
 			[
 				CreateConformToolViewImportSection()
 			];
@@ -175,8 +175,8 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorConformToolView::CreateConformToolV
 	Tool.Pin()->OnPropertySetsModified.AddSP(this, &SMetaHumanCharacterEditorConformToolView::OnPropertySetsModified);
 
 	const TSharedRef<SWidget> ImportSectionWidget =
-		
 		SNew(SBorder)
+		.Padding(-4.f)
 		.BorderImage(FMetaHumanCharacterEditorStyle::Get().GetBrush("MetaHumanCharacterEditorTools.ActiveToolLabel"))
 		[
 			SNew(SVerticalBox)

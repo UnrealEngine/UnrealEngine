@@ -8,6 +8,7 @@
 #include "Tools/MetaHumanCharacterEditorFaceEditingTools.h"
 #include "Tools/MetaHumanCharacterEditorHeadModelTool.h"
 #include "Tools/MetaHumanCharacterEditorMakeupTool.h"
+#include "Tools/MetaHumanCharacterEditorPresetsTool.h"
 #include "Tools/MetaHumanCharacterEditorSkinTool.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterEditor"
@@ -89,7 +90,9 @@ void FMetaHumanCharacterEditorToolCommands::RegisterCommands()
 
 	// These get linked to various tool buttons.
 	UI_COMMAND(LoadPresetsTools, "Presets", "Presets Editing Tools", EUserInterfaceActionType::RadioButton, FInputChord{});
-	UI_COMMAND(BeginPresetsTool, "Edit Presets", "Presets Tool", EUserInterfaceActionType::ToggleButton, FInputChord{});
+	UI_COMMAND(BeginPresetsTool, "Edit Presets", "Edit Presets", EUserInterfaceActionType::ToggleButton, FInputChord{});
+	UI_COMMAND(PresetProperties, "Presets Properties", "Edit Preset Properties", EUserInterfaceActionType::ToggleButton, FInputChord{});
+	UI_COMMAND(ApplyPreset, "Apply Preset", "Apply the Preset", EUserInterfaceActionType::ToggleButton, FInputChord{});
 
 	UI_COMMAND(LoadHeadTools, "Head", "Head Geometry Editing", EUserInterfaceActionType::RadioButton, FInputChord{});
 	UI_COMMAND(BeginConformTools, "Conform", "Tool to conform head geometry", EUserInterfaceActionType::ToggleButton, FInputChord{});
@@ -125,6 +128,7 @@ void FMetaHumanCharacterEditorToolCommands::RegisterCommands()
 
 void FMetaHumanCharacterEditorToolCommands::GetToolDefaultObjectList(TArray<UInteractiveTool*>& OutToolCDOs)
 {
+	OutToolCDOs.Add(GetMutableDefault<UMetaHumanCharacterEditorPresetsTool>());
 	OutToolCDOs.Add(GetMutableDefault<UMetaHumanCharacterEditorConformTool>());
 	OutToolCDOs.Add(GetMutableDefault<UMetaHumanCharacterEditorHeadModelTool>());
 	OutToolCDOs.Add(GetMutableDefault<UMetaHumanCharacterEditorRandomizeTool>());
