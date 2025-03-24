@@ -361,7 +361,7 @@ void UUnrealEdEngine::PasteActors(TArray<AActor*>& OutPastedActors, UWorld* InWo
 	GetMutableDefault<ULevelEditorMiscSettings>()->bBSPAutoUpdate = false;
 
 	// Import the actors.
-	ULevelFactory* Factory = NewObject<ULevelFactory>();
+	TStrongObjectPtr<ULevelFactory> Factory(NewObject<ULevelFactory>());
 	Factory->FactoryCreateText(ULevel::StaticClass(), InWorld->GetCurrentLevel(), InWorld->GetCurrentLevel()->GetFName(), RF_Transactional, NULL, bDuplicate ? TEXT("move") : TEXT("paste"), Paste, Paste + FCString::Strlen(Paste), GWarn);
 
 	// Reinstate old BSP update setting, and force a rebuild - any levels whose geometry has changed while pasting will be rebuilt
