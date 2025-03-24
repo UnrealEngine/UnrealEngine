@@ -3,6 +3,7 @@
 #pragma once
 
 #include "PCGCommon.h"
+#include "PCGGraphExecutionInspection.h"
 #include "PCGNode.h"
 #include "PCGSettings.h"
 #include "Graph/PCGStackContext.h"
@@ -113,6 +114,8 @@ public:
 	virtual bool CanEditChange(const FProperty* InProperty) const override;
 	virtual void PostEditImport() override;
 	virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
+
+	static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 #endif
 	/** ~End UObject interface */
 
@@ -378,32 +381,6 @@ public:
 
 	/** Functions for managing the node inspection cache */
 	bool WasGeneratedThisSession() const { return bWasGeneratedThisSession; }
-	bool IsInspecting() const;
-	void EnableInspection();
-	void DisableInspection();
-	void StoreInspectionData(const FPCGStack* InStack, const UPCGNode* InNode, const PCGUtils::FCallTime* InTimer, const FPCGDataCollection& InInputData, const FPCGDataCollection& InOutputData, bool bUsedCache);
-	const FPCGDataCollection* GetInspectionData(const FPCGStack& InStack) const;
-	void ClearInspectionData(bool bClearPerNodeExecutionData = true);
-
-	/** Whether a task for the given node and stack was executed during the last execution. */
-	bool WasNodeExecuted(const UPCGNode* InNode, const FPCGStack& Stack) const;
-
-	/** Called at execution time each time a node has been executed. */
-	void NotifyNodeExecuted(const UPCGNode* InNode, const FPCGStack* InStack, const PCGUtils::FCallTime* InTimer, bool bNodeUsedCache);
-
-	/* Retrieves the executed nodes information */
-	struct NodeExecutedNotificationData
-	{
-		NodeExecutedNotificationData(const FPCGStack& InStack, const PCGUtils::FCallTime& InTimer) : Stack(InStack), Timer(InTimer) {}
-		// Important implementation note: some logic in WasNodeExecuted relies on the fact we don't use the timer for the operator== and hash functions.
-		friend PCG_API uint32 GetTypeHash(const NodeExecutedNotificationData& NotifData) { return GetTypeHash(NotifData.Stack); }
-		bool operator==(const NodeExecutedNotificationData& OtherNotifData) const { return Stack == OtherNotifData.Stack; }
-
-		FPCGStack Stack;
-		PCGUtils::FCallTime Timer;
-	};
-
-	TMap<TObjectKey<const UPCGNode>, TSet<NodeExecutedNotificationData>> GetExecutedNodeStacks() const;
 
 	/** Retrieve the inactive pin bitmask for the given node and stack in the last execution. */
 	uint64 GetNodeInactivePinMask(const UPCGNode* InNode, const FPCGStack& Stack) const;
@@ -513,6 +490,53 @@ public:
 
 	/** Builds the canonical PCG data from a given actor and its PCG component if any. */
 	static UPCGData* CreateActorPCGData(AActor* Actor, const UPCGComponent* Component, bool bParseActor = true);
+
+#if WITH_EDITOR
+
+	const FPCGGraphExecutionInspection& GetExecutionInspection() const { return ExecutionInspection; }
+
+	// todo_pcg: uncomment deprecation once this is moved to upcoming execution state
+	//UE_DEPRECATED(5.6, "Use FPCGGraphExecutionInspection::IsInspecting() instead")
+	bool IsInspecting() const;
+
+	//UE_DEPRECATED(5.6, "Use FPCGGraphExecutionInspection::EnableInspection() instead")
+	void EnableInspection();
+
+	//UE_DEPRECATED(5.6, "Use FPCGGraphExecutionInspection::DisableInspection() instead")
+	void DisableInspection();
+
+	//UE_DEPRECATED(5.6, "Use FPCGGraphExecutionInspection::StoreInspectionData() instead")
+	void StoreInspectionData(const FPCGStack* InStack, const UPCGNode* InNode, const PCGUtils::FCallTime* InTimer, const FPCGDataCollection& InInputData, const FPCGDataCollection& InOutputData, bool bUsedCache);
+
+	//UE_DEPRECATED(5.6, "Use FPCGGraphExecutionInspection::GetInspectionData() instead")
+	const FPCGDataCollection* GetInspectionData(const FPCGStack& InStack) const;
+
+	//UE_DEPRECATED(5.6, "Use FPCGGraphExecutionInspection::ClearInspectionData() instead")
+	void ClearInspectionData(bool bClearPerNodeExecutionData = true);
+
+	//UE_DEPRECATED(5.6, "Use FPCGGraphExecutionInspection::WasNodeExecuted() instead")
+	bool WasNodeExecuted(const UPCGNode* InNode, const FPCGStack& Stack) const;
+
+	//UE_DEPRECATED(5.6, "Use FPCGGraphExecutionInspection::NotifyNodeExecuted() instead")
+	void NotifyNodeExecuted(const UPCGNode* InNode, const FPCGStack* InStack, const PCGUtils::FCallTime* InTimer, bool bNodeUsedCache);
+		
+	struct UE_DEPRECATED(5.6, "Use FPCGGraphExecutionInspection::FNodeExecutionNotificationData instead") NodeExecutedNotificationData
+	{
+		NodeExecutedNotificationData(const FPCGStack& InStack, const PCGUtils::FCallTime& InTimer) : Stack(InStack), Timer(InTimer) {}
+		// Important implementation note: some logic in WasNodeExecuted relies on the fact we don't use the timer for the operator== and hash functions.
+		friend PCG_API uint32 GetTypeHash(const NodeExecutedNotificationData& NotifData) { return GetTypeHash(NotifData.Stack); }
+		bool operator==(const NodeExecutedNotificationData& OtherNotifData) const { return Stack == OtherNotifData.Stack; }
+
+		FPCGStack Stack;
+		PCGUtils::FCallTime Timer;
+	};
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_DEPRECATED(5.6, "Use FPCGGraphExecutionInspection::GetExecutedNodeStacks() instead")
+	TMap<TObjectKey<const UPCGNode>, TSet<NodeExecutedNotificationData>> GetExecutedNodeStacks() const;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+#endif // WITH_EDITOR
 
 protected:
 	FPCGGridDescriptor GetGridDescriptorInternal(uint32 GridSize, bool bRuntimeHashUpdate) const;
@@ -695,7 +719,6 @@ private:
 
 #if WITH_EDITOR
 	bool bWasGeneratedThisSession = false;
-	int32 InspectionCounter = 0;
 	FBox LastGeneratedBoundsPriorToUndo = FBox(EForceInit::ForceInit);
 #endif
 
@@ -711,25 +734,10 @@ private:
 	// Need to keep a reference to all tracked settings to still react to changes after a map load (since the component won't have been executed).
 	// Serialization will be done in the Serialize function
 	FPCGSelectionKeyToSettingsMap DynamicallyTrackedKeysToSettings;
-
-	UPROPERTY(Transient, NonTransactional)
-	TMap<FPCGStack, FPCGDataCollection> InspectionCache;
 #endif
 
 #if WITH_EDITOR
-	mutable FRWLock InspectionCacheLock;
-
-	/** Map from nodes to all stacks for which the node produced at least one data item. */
-	TMap<TObjectKey<const UPCGNode>, TSet<FPCGStack>> NodeToStacksThatProducedData;
-	mutable FRWLock NodeToStacksThatProducedDataLock;
-
-	/** Map from nodes to all stacks for which a task for the node was executed. */
-	TMap<TObjectKey<const UPCGNode>, TSet<NodeExecutedNotificationData>> NodeToStacksInWhichNodeExecuted;
-	mutable FRWLock NodeToStacksInWhichNodeExecutedLock;
-
-	/** Map from nodes to stacks to mask of output pins that were deactivated during execution. */
-	mutable TMap<TObjectKey<const UPCGNode>, TMap<const FPCGStack, uint64>> NodeToStackToInactivePinMask;
-	mutable FRWLock NodeToStackToInactivePinMaskLock;
+	FPCGGraphExecutionInspection ExecutionInspection;
 
 	/** The tracking system will not trigger a generation on this component for these change origins. Populated within the scope
 	* of an element. Entries removed when counter is decremented to 0, so empty map means no active ignores.
