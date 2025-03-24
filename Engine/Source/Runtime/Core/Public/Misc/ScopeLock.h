@@ -89,7 +89,7 @@ namespace UE
 	//		TScopeLock<FCriticalSection> ScopeLock(CriticalSection);
 	//		for (FElementType& Element : ThreadUnsafeContainer)
 	//		{
-	//			TScopeUnlock<FCriticalSection> ScopeUnlock(CriticalSection);
+	//			TScopeUnlock<FCriticalSection> ScopeUnlock(&CriticalSection);
 	//			Process(Element);
 	//		}
 	//	}
@@ -99,15 +99,20 @@ namespace UE
 	public:
 		UE_NONCOPYABLE(TScopeUnlock);
 
-		[[nodiscard]] explicit TScopeUnlock(MutexType& InMutex) : Mutex(&InMutex)
+		[[nodiscard]] explicit TScopeUnlock(MutexType* InMutex) : Mutex(InMutex)
 		{
-			check(Mutex);
-			Mutex->Unlock();
+			if (Mutex)
+			{
+				Mutex->Unlock();
+			}
 		}
 
 		~TScopeUnlock()
 		{
-			Mutex->Lock();
+			if (Mutex)
+			{
+				Mutex->Lock();
+			}
 		}
 
 	private:
@@ -171,7 +176,7 @@ public:
 	 *
 	 * @param InSyncObject The synchronization object to manage, can be null.
 	 */
-	[[nodiscard]] explicit FScopeUnlock(TNotNull<FCriticalSection*> InSyncObject) : UE::TScopeUnlock<FCriticalSection>(*InSyncObject)
+	[[nodiscard]] explicit FScopeUnlock(FCriticalSection* InSyncObject) : UE::TScopeUnlock<FCriticalSection>(InSyncObject)
 	{
 	}
 };
