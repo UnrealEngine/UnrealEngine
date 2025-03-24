@@ -448,7 +448,11 @@ void FMapProperty::SerializeItem(FStructuredArchive::FSlot Slot, void* Value, co
 								}
 
 								// Only modifying property when loading loose properties or placeholders, oterwise load in temp storage
-								void* ValuePtr = Context->bImpersonateProperties ? MapHelper.FindOrAdd(TempKeyValueStorage) : TempKeyValueStorage + MapLayout.ValueOffset;
+								void* ValuePtr = 
+#if WITH_EDITORONLY_DATA
+								Context->bImpersonateProperties ? MapHelper.FindOrAdd(TempKeyValueStorage) :
+#endif // WITH_EDITORONLY_DATA
+								TempKeyValueStorage + MapLayout.ValueOffset;
 
 								// Deserialize value
 								{

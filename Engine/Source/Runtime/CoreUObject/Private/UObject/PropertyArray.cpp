@@ -395,6 +395,7 @@ void FArrayProperty::SerializeItem(FStructuredArchive::FSlot Slot, void* Value, 
 							}
 
 							// Only modifying property when loading loose properties or placeholders
+#if WITH_EDITORONLY_DATA
 							if (Context->bImpersonateProperties)
 							{
 								int32 AddIndex = ArrayHelper.Num();
@@ -409,6 +410,8 @@ void FArrayProperty::SerializeItem(FStructuredArchive::FSlot Slot, void* Value, 
 									InnerObjectProperty->SetObjectPropertyValue(ArrayHelper.GetRawPtr(Index), ShadowedObject);
 								}
 							}
+#endif //  WITH_EDITORONLY_DATA
+
 						}
 					}
 				}
