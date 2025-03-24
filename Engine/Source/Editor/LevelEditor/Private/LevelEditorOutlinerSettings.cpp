@@ -47,6 +47,11 @@ FLevelEditorOutlinerSettings::~FLevelEditorOutlinerSettings()
 
 void FLevelEditorOutlinerSettings::Initialize()
 {
+	if (!GIsEditor) // to avoid crashes in server builds as CreateDefaultFilters will force loading the PlacementMode Module
+	{
+		return;
+	} 
+	
 	FDelayedAutoRegisterHelper EndOfEngineInit(EDelayedRegisterRunPhase::EndOfEngineInit, [WeakThis = AsWeak()]()
 	{
 		if (const TSharedPtr<FLevelEditorOutlinerSettings> This = WeakThis.Pin())
