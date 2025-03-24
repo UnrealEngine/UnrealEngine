@@ -8,6 +8,7 @@ public class MovieScene : ModuleRules
 	{
         PrivateIncludePathModuleNames.AddRange(
             new string[] {
+				"AutoRTFM",
 				"MovieSceneTracks",
 				"TargetPlatform",
 				"UniversalObjectLocator"
@@ -25,6 +26,14 @@ public class MovieScene : ModuleRules
 				"UniversalObjectLocator"
 			}
 		);
+
+		PrivateDependencyModuleNames.AddRange(
+			new string[]
+			{
+				"AutoRTFM",
+			}
+		);
+
 		SetupIrisSupport(Target);
 	}
 }

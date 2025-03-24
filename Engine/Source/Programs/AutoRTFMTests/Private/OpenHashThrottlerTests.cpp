@@ -1,8 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "AutoRTFM/WriteLog.h"
+#include "WriteLog.h"
 #include "Catch2Includes.h"
-#include "AutoRTFM/OpenHashThrottler.h"
+#include "OpenHashThrottler.h"
 
 TEST_CASE("OpenHashThrottler")
 {

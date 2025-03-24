@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "AutoRTFM/Pool.h"
+#include "Pool.h"
 #include "Catch2Includes.h"
 #include "ObjectLifetimeHelper.h"
 #include <algorithm>

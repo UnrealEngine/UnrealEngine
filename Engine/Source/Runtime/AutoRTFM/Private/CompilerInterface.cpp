@@ -2,7 +2,7 @@
 
 #if (defined(__AUTORTFM) && __AUTORTFM)
 
-#include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM.h"
 #include "BuildMacros.h"
 #include "ContextInlines.h"
 #include "ExternAPI.h"

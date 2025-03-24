@@ -10,6 +10,7 @@ public class AutoRTFMTests : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
+				"AutoRTFM",
 				"Catch2Extras",
 				"Core",
 				"CoreUObject",
@@ -28,7 +29,8 @@ public class AutoRTFMTests : ModuleRules
 		PrivateIncludePaths.AddRange(
 			new string[]
 			{
-				"Runtime/Core/Private"
+				"Runtime/AutoRTFM/Private",
+				"Runtime/Core/Private",
 			});
 
 		PCHUsage = PCHUsageMode.NoPCHs;

@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "AutoRTFM/WriteLog.h"
+#include "WriteLog.h"
 #include "Catch2Includes.h"
 #include <algorithm>
 #include <cstddef>

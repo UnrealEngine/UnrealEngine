@@ -71,28 +71,15 @@
 #define UE_AUTORTFM_CONCAT_IMPL(A, B) A ## B
 #define UE_AUTORTFM_CONCAT(A, B) UE_AUTORTFM_CONCAT_IMPL(A, B)
 
-#if defined(PLATFORM_MICROSOFT) && PLATFORM_MICROSOFT
-#define AUTORTFM_DLLEXPORT __declspec(dllexport)
-#define AUTORTFM_DLLIMPORT __declspec(dllimport)
+#ifdef __UNREAL__
+	// Include HAL/Platform.h for DLLIMPORT / DLLEXPORT definitions, which
+	// UBT can use as a definition for AUTORTFM_API.
+	#include <HAL/Platform.h>
+	#define UE_AUTORTFM_API AUTORTFM_API
 #else
-#define AUTORTFM_DLLEXPORT __attribute__((visibility("default")))
-#define AUTORTFM_DLLIMPORT __attribute__((visibility("default")))
-#endif
-
-#if defined(UE_AUTORTFM_STANDALONE)
-#define UE_AUTORTFM_API
-#else
-#include <HAL/Platform.h>  // TODO(SOL-7652): Remove
-// CORE_API will be defined to "", "DLLEXPORT" or "DLLIMPORT".
-// AutoRTFM cannot depend on Core definitions for DLLEXPORT or DLLIMPORT, and it
-// would be risky to have AutoRTFM provide its own definitions for these as they
-// will leak into code that includes this header, so use macro concatenation to
-// map UE_AUTORTFM_API to "", "AUTORTFM_DLLEXPORT", "AUTORTFM_DLLIMPORT",
-// respectively.
-#define UE_AUTORTFM_PUBLIC_API_
-#define UE_AUTORTFM_PUBLIC_API_DLLEXPORT AUTORTFM_DLLEXPORT
-#define UE_AUTORTFM_PUBLIC_API_DLLIMPORT AUTORTFM_DLLIMPORT
-#define UE_AUTORTFM_API UE_AUTORTFM_CONCAT(UE_AUTORTFM_PUBLIC_API_, CORE_API)
+	#ifndef UE_AUTORTFM_API
+		#define UE_AUTORTFM_API
+	#endif
 #endif
 
 #if defined(_MSC_VER)

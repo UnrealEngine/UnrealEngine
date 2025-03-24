@@ -5834,6 +5834,12 @@ namespace UnrealBuildTool
 				}
 			}
 
+			// If compiling with the AutoRTFM compiler, implicitly depend on the AutoRTFM runtime.
+			if (Rules.bUseAutoRTFMCompiler && !RulesObject.bDisableAutoRTFMInstrumentation && ModuleName != "AutoRTFM")
+			{
+				RulesObject.PrivateDependencyModuleNames.Add("AutoRTFM");
+			}
+
 			// Make sure include paths don't end in trailing slashes. This can result in enclosing quotes being escaped when passed to command line tools.
 			RemoveTrailingSlashes(RulesObject.PublicIncludePaths);
 			RemoveTrailingSlashes(RulesObject.PublicSystemIncludePaths);

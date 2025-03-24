@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "AutoRTFM/Utils.h"
+#include "Utils.h"
 #include "Catch2Includes.h"
 
 TEST_CASE("AlignDown")

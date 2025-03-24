@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM.h"
 #include "Misc/FeedbackContext.h"
 
 #include <vector>

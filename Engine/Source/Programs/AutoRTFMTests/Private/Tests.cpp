@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "AutoRTFM/AutoRTFM.h"
-#include "AutoRTFM/AutoRTFMTesting.h"
+#include "AutoRTFM.h"
+#include "AutoRTFMTesting.h"
 #include "Catch2Includes.h"
 #include "Logging/LogMacros.h"
 

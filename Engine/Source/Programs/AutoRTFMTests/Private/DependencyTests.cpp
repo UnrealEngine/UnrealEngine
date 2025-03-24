@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM.h"
 
 // We can't use Catch2Includes.h here, because it #includes more Unreal headers.
 // Fortunately, we don't even need to run these tests; if this code compiles and links, 

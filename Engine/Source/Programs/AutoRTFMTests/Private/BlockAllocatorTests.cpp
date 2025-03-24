@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "AutoRTFM/BlockAllocator.h"
+#include "BlockAllocator.h"
 #include "Catch2Includes.h"
 #include <cstddef>
 
