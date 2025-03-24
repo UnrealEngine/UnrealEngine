@@ -53,7 +53,7 @@ enum class EStateTreeVisitor : uint8
 /**
  * Edit time data for StateTree asset. This data gets baked into runtime format before being used by the StateTreeInstance.
  */
-UCLASS(BlueprintType, EditInlineNew, CollapseCategories)
+UCLASS(BlueprintType, EditInlineNew, CollapseCategories, Within = "StateTree")
 class STATETREEEDITORMODULE_API UStateTreeEditorData : public UObject, public IStateTreeEditorPropertyBindingsOwner
 {
 	GENERATED_BODY()
@@ -392,4 +392,11 @@ public:
 	TArray<FStateTreeEditorDelegateDispatcherCompiledBinding> CompiledDispatchers;
 
 	friend class FStateTreeEditorDataDetails;
+};
+
+
+UCLASS()
+class UQAStateTreeEditorData : public UStateTreeEditorData
+{
+	GENERATED_BODY()
 };
