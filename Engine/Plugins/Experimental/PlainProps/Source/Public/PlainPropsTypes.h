@@ -134,12 +134,34 @@ struct FEnumId
 	friend bool operator==(FEnumId, FEnumId) = default;
 };
 
-// Runtime id for a struct FType
+// Runtime id for a struct FType, i.e. a class or struct
 struct FStructId
 {
 	uint32 Idx = ~0u;
 	friend uint32 GetTypeHash(FStructId In) { return GetTypeHash(In.Idx); };
 	friend bool operator==(FStructId, FStructId) = default;
+};
+
+// Abstract FStructId used in declarations and stable schemas
+//
+// Might type-erase runtime details such as container allocator
+struct FDeclId : FStructId {};
+
+// Concrete FStructId used in bindings and in-memory schemas
+//
+// Uniquely ids a runtime class/struct. Usually same as FDeclId, 
+// but might type-erase runtime details.
+struct FBindId : FStructId {};
+
+// Static FBindId -> FDeclId cast once you've checked the bind id isnt type-erased
+inline FDeclId LowerCast(FBindId Id) { return static_cast<FDeclId>(FStructId(Id)); }
+inline FBindId UpCast(FDeclId Id) { return static_cast<FBindId>(FStructId(Id)); }
+
+// Interface for type-erasing / lowering FBindId to FDeclId
+struct IBindIds
+{
+	virtual ~IBindIds() = default;
+	virtual FDeclId Lower(FBindId BindId) const = 0;
 };
 
 // Either a runtime FStructId or FEnumId of a member
@@ -150,10 +172,12 @@ struct FInnerId
 	explicit FInnerId(FEnumId In) : Idx(In.Idx) {}
 	explicit FInnerId(FStructId In) : Idx(In.Idx) {}
 	
-	FEnumId		AsEnum() const		{ return {Idx}; }
-	FStructId	AsStruct() const	{ return {Idx}; }
+	FEnumId		AsEnum() const				{ return {Idx}; }
+	FStructId	AsStruct() const			{ return {Idx}; }
+	FDeclId		AsStructDeclId() const		{ return {Idx}; }
+	FBindId		AsStructBindId() const		{ return {Idx}; }
 
-	friend uint32 GetTypeHash(FInnerId In) { return GetTypeHash(In.Idx); };
+	friend uint32 GetTypeHash(FInnerId In)	{ return GetTypeHash(In.Idx); };
 	friend bool operator==(FInnerId, FInnerId) = default;
 	explicit FInnerId(uint32 InIdx) : Idx(InIdx) {}
 };
@@ -321,6 +345,8 @@ using FOptionalNameId = TOptionalId<FNameId>;
 using FOptionalMemberId = TOptionalId<FMemberId>;
 using FOptionalEnumId = TOptionalId<FEnumId>;
 using FOptionalStructId = TOptionalId<FStructId>;
+using FOptionalDeclId = TOptionalId<FDeclId>;
+using FOptionalBindId = TOptionalId<FBindId>;
 using FOptionalInnerId = TOptionalId<FInnerId>;
 using FOptionalSchemaId = TOptionalId<FSchemaId>;
 using FOptionalStructSchemaId = TOptionalId<FStructSchemaId>;
@@ -334,6 +360,9 @@ inline constexpr TOptionalId<IdType> ToOptional(IdType Id) { return Id; }
 
 inline FOptionalEnumId			ToOptionalEnum(FOptionalInnerId In)		{ return static_cast<const FOptionalEnumId&>(static_cast<const FOptionalId&>(In)); }
 inline FOptionalStructId		ToOptionalStruct(FOptionalInnerId In)	{ return static_cast<const FOptionalStructId&>(static_cast<const FOptionalId&>(In)); }
+inline FOptionalStructId		ToOptionalStruct(FOptionalDeclId In)	{ return static_cast<const FOptionalStructId&>(static_cast<const FOptionalId&>(In)); }
+inline FOptionalStructId		ToOptionalStruct(FOptionalBindId In)	{ return static_cast<const FOptionalStructId&>(static_cast<const FOptionalId&>(In)); }
+inline FOptionalDeclId			ToOptionalDeclId(FOptionalInnerId In)	{ return static_cast<const FOptionalDeclId&>(static_cast<const FOptionalId&>(In)); }
 inline FOptionalEnumSchemaId	ToOptionalEnum(FOptionalSchemaId In)	{ return static_cast<const FOptionalEnumSchemaId&>(static_cast<const FOptionalId&>(In)); }
 inline FOptionalStructSchemaId	ToOptionalStruct(FOptionalSchemaId In)	{ return static_cast<const FOptionalStructSchemaId&>(static_cast<const FOptionalId&>(In)); }
 

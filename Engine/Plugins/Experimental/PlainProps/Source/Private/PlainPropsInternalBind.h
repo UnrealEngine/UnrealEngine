@@ -23,7 +23,7 @@ public:
 	FLeafMemberBinding			GrabLeaf();				// @pre PeekKind() == EMemberKind::Leaf
 	FRangeMemberBinding			GrabRange();			// @pre PeekKind() == EMemberKind::Range
 	FStructMemberBinding		GrabStruct();			// @pre PeekKind() == EMemberKind::Struct
-	FStructId					GrabSuper();			// @pre First grab and has declared super
+	FBindId						GrabSuper();			// @pre First grab and has declared super
 	void						SkipMember();
 
 protected: // for unit tests
@@ -38,7 +38,7 @@ protected: // for unit tests
 	uint64						GrabMemberOffset();
 	FMemberBindTypeRange		GrabInnerTypes();
 	FInnerId					GrabInnerSchema();
-	FStructId					GrabStructSchema(FStructType Type);
+	FBindId						GrabStructSchema(FStructType Type);
 	FOptionalInnerId			GrabRangeSchema(FMemberType InnermostType);
 	FEnumId						GrabEnumSchema()		{ return GrabInnerSchema().AsEnum(); }
 };

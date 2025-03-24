@@ -34,7 +34,7 @@ struct FDiffContext
 	FDiffPath				Out;
 };
 
-[[nodiscard]] PLAINPROPS_API bool DiffStructs(FStructId BindId, const void* A, const void* B, FDiffContext& Ctx);
+[[nodiscard]] PLAINPROPS_API bool DiffStructs(FBindId Id, const void* A, const void* B, FDiffContext& Ctx);
 
 ////////////////////////////////////////////////////////////////////////////////
 

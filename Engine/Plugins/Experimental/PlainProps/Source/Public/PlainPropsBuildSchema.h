@@ -47,13 +47,13 @@ public:
 	using FStructDeclarations = TConstArrayView<TUniquePtr<FStructDeclaration>>;
 	using FEnumDeclarations = TConstArrayView<TUniquePtr<FEnumDeclaration>>;
 
-	PLAINPROPS_API FSchemasBuilder(const FDeclarations& Types, const FIds& InIds, const IStructBindIds& InBindIds, FScratchAllocator& InScratch, ESchemaFormat InFormat);
-	PLAINPROPS_API FSchemasBuilder(FStructDeclarations InStructs, FEnumDeclarations InEnums, const FIds& InIds, const IStructBindIds& BindIds, FScratchAllocator& Scratch, ESchemaFormat InFormat);
+	PLAINPROPS_API FSchemasBuilder(const FDeclarations& Types, const FIds& InIds, const IBindIds& InBindIds, FScratchAllocator& InScratch, ESchemaFormat InFormat);
+	PLAINPROPS_API FSchemasBuilder(FStructDeclarations InStructs, FEnumDeclarations InEnums, const FIds& InIds, const IBindIds& BindIds, FScratchAllocator& Scratch, ESchemaFormat InFormat);
 	PLAINPROPS_API ~FSchemasBuilder();
 
 	PLAINPROPS_API FEnumSchemaBuilder&			NoteEnum(FEnumId Id);
-	PLAINPROPS_API FStructSchemaBuilder&		NoteStruct(FStructId BindId);
-	PLAINPROPS_API void							NoteStructAndMembers(FStructId BindId, const FBuiltStruct& Struct);
+	PLAINPROPS_API FStructSchemaBuilder&		NoteStruct(FStructId Id);
+	PLAINPROPS_API void							NoteStructAndMembers(FStructId Id, const FBuiltStruct& Struct);
 	PLAINPROPS_API FBuiltSchemas				Build();
 	
 	FScratchAllocator&							GetScratch() const { return Scratch; }
@@ -66,7 +66,7 @@ private:
 	TSet<FStructId>								StructIndices;
 	TSet<FEnumId>								EnumIndices;
 	const FIds&									Ids;
-	const IStructBindIds&						BindIds;
+	const IBindIds&								BindIds;
 	ESchemaFormat								Format;
 	TPagedArray<FStructSchemaBuilder, 4096>		Structs;		// TPagedArray for stable references
 	TPagedArray<FEnumSchemaBuilder, 4096>		Enums;			// TPagedArray for stable references

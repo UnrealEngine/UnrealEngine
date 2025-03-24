@@ -12,8 +12,8 @@ void FTransformBinding::Save(FMemberBuilder& Dst, const FTransform& Src, const F
 {
 	static_assert(std::is_same_v<decltype(FTransform().GetTranslation().X), double>);
 	
-	const FStructDeclaration& VectorDecl = Ctx.Declarations.Get(VectorId);
-	const FStructDeclaration& QuatDecl = Ctx.Declarations.Get(QuatId);
+	const FStructDeclaration& VectorDecl = Ctx.Declarations.Get(LowerCast(VectorId));
+	const FStructDeclaration& QuatDecl = Ctx.Declarations.Get(LowerCast(QuatId));
 	FDenseMemberBuilder Inner = { Ctx.Scratch, Ctx.Declarations.GetDebug() };
 
 	FVector T = Src.GetTranslation();

@@ -123,27 +123,27 @@ void AppendString(FUtf8StringBuilderBase& Out, const FAnsiString& Str)
 	Out.Append(Str);
 }
 
-class FTestBatchBuilder : public TIdIndexer<FAnsiString>, public IStructBindIds
+class FTestBatchBuilder : public TIdIndexer<FAnsiString>, public IBindIds
 {
 public:
 	FTestBatchBuilder(FScratchAllocator& InScratch) : Declarations(FDebugIds(*this)), Scratch(InScratch) {}
 
 	FEnumId						DeclareEnum(FType Type, EEnumMode Mode, ELeafWidth Width, std::initializer_list<const char*> Names, std::initializer_list<uint64> Constants);
 	FEnumId						DeclareEnum(const char* Scope, const char* Name, EEnumMode Mode, ELeafWidth Width, std::initializer_list<const char*> Names, std::initializer_list<uint64> Constants);
-	FStructId					DeclareStruct(FType Type, std::initializer_list<const char*> MemberOrder, EMemberPresence Occupancy, FOptionalStructId Super = {});
-	FStructId					DeclareStruct(const char* Scope, const char* Name, std::initializer_list<const char*> MemberOrder, EMemberPresence Occupancy, FOptionalStructId Super = {});
+	FDeclId						DeclareStruct(FType Type, std::initializer_list<const char*> MemberOrder, EMemberPresence Occupancy, FOptionalDeclId Super = NoId);
+	FDeclId						DeclareStruct(const char* Scope, const char* Name, std::initializer_list<const char*> MemberOrder, EMemberPresence Occupancy, FOptionalDeclId Super = NoId);
 	
 	const FEnumDeclaration&		Get(FEnumId Id) { return Declarations.Get(Id); }
-	const FStructDeclaration&	Get(FStructId Id) { return Declarations.Get(Id); }
+	const FStructDeclaration&	Get(FDeclId Id) { return Declarations.Get(Id); }
 
-	void						AddObject(FStructId Schema, FMemberBuilder&& Members);
+	void						AddObject(FDeclId Id, FMemberBuilder&& Members);
 
 	TArray64<uint8>				Write();
 
 	FDebugIds					GetDebug() const { return FDebugIds(*this); }
 
 private:
-	TArray<TPair<FStructId, FBuiltStruct*>>		Objects;
+	TArray<TPair<FDeclId, FBuiltStruct*>>		Objects;
 	FDeclarations								Declarations;
 	FScratchAllocator&							Scratch;
 
@@ -172,21 +172,21 @@ private:
 
 	TArray<char> GetNameData() const;
 
-	virtual FStructId GetDeclId(FStructId BindId) const override final
+	virtual FDeclId Lower(FBindId Id) const override final
 	{
 		checkf(false, TEXT("All struct ids should be declared, nothing is bound with different names in this test suite"));
-		return BindId;
+		return LowerCast(Id);
 	}
 };
 
-FStructId FTestBatchBuilder::DeclareStruct(FType Type, std::initializer_list<const char*> MemberOrder, EMemberPresence Occupancy, FOptionalStructId Super)
+FDeclId FTestBatchBuilder::DeclareStruct(FType Type, std::initializer_list<const char*> MemberOrder, EMemberPresence Occupancy, FOptionalDeclId Super)
 {
-	FStructId Id = IndexStruct(Type);
+	FDeclId Id = IndexDeclId(Type);
 	Declarations.DeclareStruct(Id, Type, 0, NameMembers(MemberOrder), Occupancy, Super);
 	return Id;
 }
 
-FStructId FTestBatchBuilder::DeclareStruct(const char* Scope, const char* Name, std::initializer_list<const char*> MemberOrder, EMemberPresence Occupancy, FOptionalStructId Super)
+FDeclId FTestBatchBuilder::DeclareStruct(const char* Scope, const char* Name, std::initializer_list<const char*> MemberOrder, EMemberPresence Occupancy, FOptionalDeclId Super)
 {
 	return DeclareStruct(MakeType(Scope, Name), MemberOrder, Occupancy, Super);
 }
@@ -203,16 +203,16 @@ FEnumId FTestBatchBuilder::DeclareEnum(const char* Scope, const char* Name, EEnu
 	return DeclareEnum(MakeType(Scope, Name), Mode, Width, InNames, Constants);
 }
 
-void FTestBatchBuilder::AddObject(FStructId Schema, FMemberBuilder&& Members)
+void FTestBatchBuilder::AddObject(FDeclId Id, FMemberBuilder&& Members)
 {
-	Objects.Emplace(Schema, Members.BuildAndReset(Scratch, Declarations.Get(Schema), GetDebug()));
+	Objects.Emplace(Id, Members.BuildAndReset(Scratch, Declarations.Get(Id), GetDebug()));
 }
 
 TArray64<uint8> FTestBatchBuilder::Write()
 {
 	// Build partial schemas
 	FSchemasBuilder SchemaBuilders(Declarations, *this, *this, Scratch, ESchemaFormat::StableNames);
-	for (const TPair<FStructId, FBuiltStruct*>& Object : Objects)
+	for (const TPair<FDeclId, FBuiltStruct*>& Object : Objects)
 	{
 		SchemaBuilders.NoteStructAndMembers(Object.Key, *Object.Value);
 	}
@@ -243,7 +243,7 @@ TArray64<uint8> FTestBatchBuilder::Write()
 
 	// Write objects
 	WriteInt(Out, TestMagics[2]);
-	for (const TPair<FStructId, FBuiltStruct*>& Object : Objects)
+	for (const TPair<FDeclId, FBuiltStruct*>& Object : Objects)
 	{
 		WriteInt(/* out */ Tmp, TestMagics[3]);
 		WriteInt(/* out */ Tmp, Writer.GetWriteId(Object.Key).Get().Idx);
@@ -489,7 +489,7 @@ TEST_CASE_NAMED(FPlainPropsReadWriteTest, "System::Core::Serialization::PlainPro
 
 		TestSerialize([](FTestBatchBuilder& Batch, FScratchAllocator& Scratch)
 		{
-			FStructId SchemaId = Batch.DeclareStruct("Testing", "Bools", MemberNames, EMemberPresence::AllowSparse);
+			FDeclId Id = Batch.DeclareStruct("Testing", "Bools", MemberNames, EMemberPresence::AllowSparse);
 
 			FMemberBuilder B1T;
 			B1T.Add(Batch.NameMember("b3"),	true);
@@ -518,10 +518,10 @@ TEST_CASE_NAMED(FPlainPropsReadWriteTest, "System::Core::Serialization::PlainPro
 			B9T.Add(Batch.NameMember("b9"), true);
 			B9T.Add(Batch.NameMember("b10"),true);
 
-			Batch.AddObject(SchemaId, MoveTemp(B1T));
-			Batch.AddObject(SchemaId, MoveTemp(B1F));
-			Batch.AddObject(SchemaId, MoveTemp(B8M));
-			Batch.AddObject(SchemaId, MoveTemp(B9T));
+			Batch.AddObject(Id, MoveTemp(B1T));
+			Batch.AddObject(Id, MoveTemp(B1F));
+			Batch.AddObject(Id, MoveTemp(B8M));
+			Batch.AddObject(Id, MoveTemp(B9T));
 		}, 
 		[](TConstArrayView<FStructView> Objects, const FTestNameReader& Names)
 		{
@@ -582,7 +582,7 @@ TEST_CASE_NAMED(FPlainPropsReadWriteTest, "System::Core::Serialization::PlainPro
 
 		TestSerialize([](FTestBatchBuilder& Batch, FScratchAllocator& Scratch)
 		{
-			FStructId SchemaId = Batch.DeclareStruct("Test", "Numbers", MemberNames, EMemberPresence::AllowSparse);
+			FDeclId Id = Batch.DeclareStruct("Test", "Numbers", MemberNames, EMemberPresence::AllowSparse);
 
 			FMemberBuilder Misc, Mins, Maxs, Some;
 
@@ -621,10 +621,10 @@ TEST_CASE_NAMED(FPlainPropsReadWriteTest, "System::Core::Serialization::PlainPro
 
 			Some.Add(Batch.NameMember("S32"),	0);
 			
-			Batch.AddObject(SchemaId, MoveTemp(Misc));
-			Batch.AddObject(SchemaId, MoveTemp(Mins));
-			Batch.AddObject(SchemaId, MoveTemp(Maxs));
-			Batch.AddObject(SchemaId, MoveTemp(Some));
+			Batch.AddObject(Id, MoveTemp(Misc));
+			Batch.AddObject(Id, MoveTemp(Mins));
+			Batch.AddObject(Id, MoveTemp(Maxs));
+			Batch.AddObject(Id, MoveTemp(Some));
 		}, 
 		[](TConstArrayView<FStructView> Objects, const FTestNameReader& Names)
 		{
@@ -686,9 +686,9 @@ TEST_CASE_NAMED(FPlainPropsReadWriteTest, "System::Core::Serialization::PlainPro
 	{
 		TestSerialize([](FTestBatchBuilder& Batch, FScratchAllocator& Scratch)
 		{
-			FStructId Char8Id  = Batch.DeclareStruct("Test", "Char8",  {"A", "B", "C", "D", "E", "F"}, EMemberPresence::AllowSparse);
-			FStructId Char16Id = Batch.DeclareStruct("Test", "Char16", {"A", "B", "C", "D", "E", "F"}, EMemberPresence::AllowSparse);
-			FStructId Char32Id = Batch.DeclareStruct("Test", "Char32", {"A", "B", "C", "D", "E", "F"}, EMemberPresence::AllowSparse);
+			FDeclId Char8Id  = Batch.DeclareStruct("Test", "Char8",  {"A", "B", "C", "D", "E", "F"}, EMemberPresence::AllowSparse);
+			FDeclId Char16Id = Batch.DeclareStruct("Test", "Char16", {"A", "B", "C", "D", "E", "F"}, EMemberPresence::AllowSparse);
+			FDeclId Char32Id = Batch.DeclareStruct("Test", "Char32", {"A", "B", "C", "D", "E", "F"}, EMemberPresence::AllowSparse);
 
 			FMemberBuilder Char8, Char16, Char32;
 
@@ -749,8 +749,8 @@ TEST_CASE_NAMED(FPlainPropsReadWriteTest, "System::Core::Serialization::PlainPro
 
 		TestSerialize([](FTestBatchBuilder& Batch, FScratchAllocator& Scratch)
 		{
-			FStructId ExplicitId = Batch.DeclareStruct("Test", "ExplicitDense", ExplicitMembers, EMemberPresence::RequireAll);
-			FStructId ImplicitId = Batch.DeclareStruct("Test", "ImplicitDense", ImplicitMembers, EMemberPresence::AllowSparse);
+			FDeclId ExplicitId = Batch.DeclareStruct("Test", "ExplicitDense", ExplicitMembers, EMemberPresence::RequireAll);
+			FDeclId ImplicitId = Batch.DeclareStruct("Test", "ImplicitDense", ImplicitMembers, EMemberPresence::AllowSparse);
 
 			FMemberBuilder X;
 			X.Add(Batch.NameMember("A"), char8_t('a'));
@@ -808,11 +808,11 @@ TEST_CASE_NAMED(FPlainPropsReadWriteTest, "System::Core::Serialization::PlainPro
 
 		TestSerialize([](FTestBatchBuilder& Batch, FScratchAllocator& Scratch)
 		{
-			FStructId ObjectId = Batch.DeclareStruct("Test", "Object", ObjectMembers, EMemberPresence::AllowSparse);
-			FStructId StructId = Batch.DeclareStruct("Test", "Struct", StructMembers, EMemberPresence::AllowSparse);
-			FStructId NestedId = Batch.DeclareStruct("Test", "Nested", NestedMembers, EMemberPresence::AllowSparse);
-			FStructId UnusedId = Batch.DeclareStruct("Test", "Unused", UnusedMembers, EMemberPresence::AllowSparse);
-			FStructId EmptyId  = Batch.DeclareStruct("Test", "Empty",  EmptyMembers,  EMemberPresence::AllowSparse);
+			FDeclId ObjectId = Batch.DeclareStruct("Test", "Object", ObjectMembers, EMemberPresence::AllowSparse);
+			FDeclId StructId = Batch.DeclareStruct("Test", "Struct", StructMembers, EMemberPresence::AllowSparse);
+			FDeclId NestedId = Batch.DeclareStruct("Test", "Nested", NestedMembers, EMemberPresence::AllowSparse);
+			FDeclId UnusedId = Batch.DeclareStruct("Test", "Unused", UnusedMembers, EMemberPresence::AllowSparse);
+			FDeclId EmptyId  = Batch.DeclareStruct("Test", "Empty",  EmptyMembers,  EMemberPresence::AllowSparse);
 
 			FMemberBuilder Members;
 			Members.Add(Batch.NameMember("I1"), 100);
@@ -869,9 +869,9 @@ TEST_CASE_NAMED(FPlainPropsReadWriteTest, "System::Core::Serialization::PlainPro
 
 		TestSerialize([](FTestBatchBuilder& Batch, FScratchAllocator& Scratch)
 		{
-			// Test create holes in the original FNameId, FStructId and FEnumId index range
-			FStructId UnusedId = Batch.DeclareStruct("Test", "UnusedStruct", {"U1", "U2"}, EMemberPresence::AllowSparse);
-			FStructId ObjectId = Batch.DeclareStruct("Test", "Enums", MemberNames, EMemberPresence::AllowSparse);
+			// Test create holes in the original FNameId, FDeclId and FEnumId index range
+			FDeclId UnusedId = Batch.DeclareStruct("Test", "UnusedStruct", {"U1", "U2"}, EMemberPresence::AllowSparse);
+			FDeclId ObjectId = Batch.DeclareStruct("Test", "Enums", MemberNames, EMemberPresence::AllowSparse);
 
 			FEnumId U	= Batch.DeclareEnum("Test", "UnusedEnum1",	EEnumMode::Flag, ELeafWidth::B8,	{"U3"}, {1}); // Hole
 			FEnumId A	= Batch.DeclareEnum("Test", "FlatDense8",	EEnumMode::Flat, ELeafWidth::B8,	{"A", "B", "C"}, {0, 1, 2});
@@ -1002,7 +1002,7 @@ TEST_CASE_NAMED(FPlainPropsReadWriteTest, "System::Core::Serialization::PlainPro
 		{
 			static constexpr std::initializer_list<const char*> MemberNames = { "B0", "B1", "B8", "B9", "D0", "D3", "Hi", "E3", "E0" };
 		
-			FStructId ObjectId = Batch.DeclareStruct("Test", "Object", MemberNames, EMemberPresence::AllowSparse);
+			FDeclId ObjectId = Batch.DeclareStruct("Test", "Object", MemberNames, EMemberPresence::AllowSparse);
 			FEnumId Enum	= Batch.DeclareEnum("Test", "ABCD", EEnumMode::Flat, ELeafWidth::B16, {"A", "B", "C", "D"}, {0, 1, 2, 3});
 			FEnumId UnusedEnum1	= Batch.DeclareEnum("Test", "Unused1", EEnumMode::Flat, ELeafWidth::B8, {"X"}, {0});
 			FEnumId UnusedEnum2	= Batch.DeclareEnum("Test", "Unused2", EEnumMode::Flat, ELeafWidth::B8, {"Y"}, {0});
@@ -1051,8 +1051,8 @@ TEST_CASE_NAMED(FPlainPropsReadWriteTest, "System::Core::Serialization::PlainPro
 	{
 		TestSerialize([](FTestBatchBuilder& Batch, FScratchAllocator& Scratch)
 		{
-			FStructId Utf8Id  = Batch.DeclareStruct("Test", "Utf8",  {"Null", "Empty", "Escape", "Latin1", "CJK", "Symbols"}, EMemberPresence::AllowSparse);
-			FStructId Utf16Id = Batch.DeclareStruct("Test", "Utf16", {"Null", "Empty", "Escape", "Latin1", "CJK", "Symbols"}, EMemberPresence::AllowSparse);
+			FDeclId Utf8Id  = Batch.DeclareStruct("Test", "Utf8",  {"Null", "Empty", "Escape", "Latin1", "CJK", "Symbols"}, EMemberPresence::AllowSparse);
+			FDeclId Utf16Id = Batch.DeclareStruct("Test", "Utf16", {"Null", "Empty", "Escape", "Latin1", "CJK", "Symbols"}, EMemberPresence::AllowSparse);
 
 			FMemberBuilder Utf8, Utf16;
 
@@ -1099,8 +1099,8 @@ TEST_CASE_NAMED(FPlainPropsReadWriteTest, "System::Core::Serialization::PlainPro
 	{
 		TestSerialize([](FTestBatchBuilder& Batch, FScratchAllocator& Scratch)
 		{
-			FStructId ObjectId = Batch.DeclareStruct("Test", "Object", {"Structs"}, EMemberPresence::AllowSparse);
-			FStructId StructId = Batch.DeclareStruct("Test", "Struct", {"I", "F"}, EMemberPresence::AllowSparse);
+			FDeclId ObjectId = Batch.DeclareStruct("Test", "Object", {"Structs"}, EMemberPresence::AllowSparse);
+			FDeclId StructId = Batch.DeclareStruct("Test", "Struct", {"I", "F"}, EMemberPresence::AllowSparse);
 			 
 			FStructRangeBuilder Structs(4);
 			Structs[0].Add(Batch.NameMember("I"), 0);
@@ -1135,9 +1135,9 @@ TEST_CASE_NAMED(FPlainPropsReadWriteTest, "System::Core::Serialization::PlainPro
 
 		TestSerialize([](FTestBatchBuilder& Batch, FScratchAllocator& Scratch)
 		{
-			FStructId Object = Batch.DeclareStruct("Test", "Object", {"IntRs", "EmptyRs", "FloatRs", "EnumRs", "UnusedEnumRs", "UnicodeRs", "StructRs", "StructRRs"}, EMemberPresence::AllowSparse);
-			FStructId XY = Batch.DeclareStruct("Test", "XY", {"X", "Y"}, EMemberPresence::RequireAll);
-			FStructId ZW = Batch.DeclareStruct("Test", "ZW", {"Z", "W"}, EMemberPresence::AllowSparse);
+			FDeclId Object = Batch.DeclareStruct("Test", "Object", {"IntRs", "EmptyRs", "FloatRs", "EnumRs", "UnusedEnumRs", "UnicodeRs", "StructRs", "StructRRs"}, EMemberPresence::AllowSparse);
+			FDeclId XY = Batch.DeclareStruct("Test", "XY", {"X", "Y"}, EMemberPresence::RequireAll);
+			FDeclId ZW = Batch.DeclareStruct("Test", "ZW", {"Z", "W"}, EMemberPresence::AllowSparse);
 			FEnumId Enum = Batch.DeclareEnum("Test", "AB", EEnumMode::Flag, ELeafWidth::B8, {"A", "B"}, {1, 4});
 			FEnumId UnusedEnum = Batch.DeclareEnum("Test", "Unused", EEnumMode::Flat, ELeafWidth::B8, {"X"}, {0});
 	
@@ -1258,8 +1258,8 @@ TEST_CASE_NAMED(FPlainPropsReadWriteTest, "System::Core::Serialization::PlainPro
 	{
 		TestSerialize([](FTestBatchBuilder& Batch, FScratchAllocator& Scratch)
 		{
-			FStructId Object = Batch.DeclareStruct("Test", "Object", {"Bools", "Structs", "BF", "BT" }, EMemberPresence::AllowSparse);
-			FStructId Struct = Batch.DeclareStruct("Test", "Struct", {"MaybeB", "Bs", "MaybeBs", "B"}, EMemberPresence::AllowSparse);
+			FDeclId Object = Batch.DeclareStruct("Test", "Object", {"Bools", "Structs", "BF", "BT" }, EMemberPresence::AllowSparse);
+			FDeclId Struct = Batch.DeclareStruct("Test", "Struct", {"MaybeB", "Bs", "MaybeBs", "B"}, EMemberPresence::AllowSparse);
 						
 			const bool True = true;
 			const bool False = false;
@@ -1316,14 +1316,14 @@ TEST_CASE_NAMED(FPlainPropsReadWriteTest, "System::Core::Serialization::PlainPro
 	{
 		TestSerialize([](FTestBatchBuilder& Batch, FScratchAllocator& Scratch)
 		{
-			FStructId Unused1 = Batch.DeclareStruct("Test", "Unused1", {"X"}, EMemberPresence::AllowSparse);
-			FStructId SA = Batch.DeclareStruct("Test", "SA", {"X"}, EMemberPresence::AllowSparse);
-			FStructId Unused2 = Batch.DeclareStruct("Test", "Unused2", {"X"}, EMemberPresence::AllowSparse);
-			FStructId SB = Batch.DeclareStruct("Test", "SB", {"X"}, EMemberPresence::AllowSparse);
-			FStructId Object = Batch.DeclareStruct("Test", "Object", {"Same", "Some", "None", "Diff"}, EMemberPresence::AllowSparse);
-			FStructId Unused3 = Batch.DeclareStruct("Test", "Unused3", {"X"}, EMemberPresence::AllowSparse);
+			FDeclId Unused1 = Batch.DeclareStruct("Test", "Unused1", {"X"}, EMemberPresence::AllowSparse);
+			FDeclId SA = Batch.DeclareStruct("Test", "SA", {"X"}, EMemberPresence::AllowSparse);
+			FDeclId Unused2 = Batch.DeclareStruct("Test", "Unused2", {"X"}, EMemberPresence::AllowSparse);
+			FDeclId SB = Batch.DeclareStruct("Test", "SB", {"X"}, EMemberPresence::AllowSparse);
+			FDeclId Object = Batch.DeclareStruct("Test", "Object", {"Same", "Some", "None", "Diff"}, EMemberPresence::AllowSparse);
+			FDeclId Unused3 = Batch.DeclareStruct("Test", "Unused3", {"X"}, EMemberPresence::AllowSparse);
 		
-			auto BuildStruct = [&](FStructId Struct, auto X)
+			auto BuildStruct = [&](FDeclId Struct, auto X)
 				{
 					FMemberBuilder Members;
 					Members.Add(Batch.NameMember("X"), X);
@@ -1365,12 +1365,12 @@ TEST_CASE_NAMED(FPlainPropsReadWriteTest, "System::Core::Serialization::PlainPro
 	{
 		TestSerialize([](FTestBatchBuilder& Batch, FScratchAllocator& Scratch)
 		{
-			FStructId SA = Batch.DeclareStruct("Test", "SA", {"X"}, EMemberPresence::AllowSparse);
-			FStructId Unused = Batch.DeclareStruct("Test", "Unused2", {"X"}, EMemberPresence::AllowSparse);
-			FStructId SB = Batch.DeclareStruct("Test", "SB", {"X"}, EMemberPresence::AllowSparse);
-			FStructId Object = Batch.DeclareStruct("Test", "Object", {"Same", "Some", "None", "Diff", "SameEmpty", "DiffEmpty", "DiffNested"}, EMemberPresence::AllowSparse);
+			FDeclId SA = Batch.DeclareStruct("Test", "SA", {"X"}, EMemberPresence::AllowSparse);
+			FDeclId Unused = Batch.DeclareStruct("Test", "Unused2", {"X"}, EMemberPresence::AllowSparse);
+			FDeclId SB = Batch.DeclareStruct("Test", "SB", {"X"}, EMemberPresence::AllowSparse);
+			FDeclId Object = Batch.DeclareStruct("Test", "Object", {"Same", "Some", "None", "Diff", "SameEmpty", "DiffEmpty", "DiffNested"}, EMemberPresence::AllowSparse);
 		
-			auto BuildStructRange = [&](FStructId Struct, auto X)
+			auto BuildStructRange = [&](FDeclId Struct, auto X)
 				{
 					FStructRangeBuilder Members(1);
 					Members[0].Add(Batch.NameMember("X"), X);
@@ -1428,10 +1428,10 @@ TEST_CASE_NAMED(FPlainPropsReadWriteTest, "System::Core::Serialization::PlainPro
 	{
 		TestSerialize([](FTestBatchBuilder& Batch, FScratchAllocator& Scratch)
 		{
-			FStructId Unused = Batch.DeclareStruct("Test", "X", {"X"}, EMemberPresence::AllowSparse);
-			FStructId Low = Batch.DeclareStruct("Test", "Low", {"LInt"}, EMemberPresence::AllowSparse);
-			FStructId Mid = Batch.DeclareStruct("Test", "Mid", {"MInt", "MLow"}, EMemberPresence::AllowSparse, ToOptional(Low));
-			FStructId Top = Batch.DeclareStruct("Test", "Top", {"TInt", "TLow", "TMids"}, EMemberPresence::AllowSparse, ToOptional(Mid));
+			FDeclId Unused = Batch.DeclareStruct("Test", "X", {"X"}, EMemberPresence::AllowSparse);
+			FDeclId Low = Batch.DeclareStruct("Test", "Low", {"LInt"}, EMemberPresence::AllowSparse);
+			FDeclId Mid = Batch.DeclareStruct("Test", "Mid", {"MInt", "MLow"}, EMemberPresence::AllowSparse, ToOptional(Low));
+			FDeclId Top = Batch.DeclareStruct("Test", "Top", {"TInt", "TLow", "TMids"}, EMemberPresence::AllowSparse, ToOptional(Mid));
 			
 			FMemberBuilder Members;
 			Members.Add(Batch.NameMember("LInt"), 123);
@@ -1509,14 +1509,14 @@ TEST_CASE_NAMED(FPlainPropsReadWriteTest, "System::Core::Serialization::PlainPro
 	{
 		TestSerialize([](FTestBatchBuilder& Batch, FScratchAllocator& Scratch)
 		{																										// Usage by A B C 
-			FStructId B0 = Batch.DeclareStruct("Test", "B0", {"0"}, EMemberPresence::AllowSparse);				 // - - -
-			FStructId B1 = Batch.DeclareStruct("Test", "B1", {"1"}, EMemberPresence::AllowSparse, ToOptional(B0)); // 1 1 1
-			FStructId B2 = Batch.DeclareStruct("Test", "B2", {"2"}, EMemberPresence::AllowSparse, ToOptional(B1)); // - 1 1
-			FStructId B3 = Batch.DeclareStruct("Test", "B3", {"3"}, EMemberPresence::AllowSparse, ToOptional(B2)); // - - 0
-			FStructId B4 = Batch.DeclareStruct("Test", "B4", {"4"}, EMemberPresence::AllowSparse, ToOptional(B3)); // 1 1 1
-			FStructId B5 = Batch.DeclareStruct("Test", "B5", {"5"}, EMemberPresence::AllowSparse, ToOptional(B4)); // 1 1 0
-			FStructId B6 = Batch.DeclareStruct("Test", "B6", {   }, EMemberPresence::AllowSparse, ToOptional(B5)); // 0 - 0
-			FStructId C5 = Batch.DeclareStruct("Test", "C5", {"5"}, EMemberPresence::AllowSparse, ToOptional(B4)); // - - -
+			FDeclId B0 = Batch.DeclareStruct("Test", "B0", {"0"}, EMemberPresence::AllowSparse);				 // - - -
+			FDeclId B1 = Batch.DeclareStruct("Test", "B1", {"1"}, EMemberPresence::AllowSparse, ToOptional(B0)); // 1 1 1
+			FDeclId B2 = Batch.DeclareStruct("Test", "B2", {"2"}, EMemberPresence::AllowSparse, ToOptional(B1)); // - 1 1
+			FDeclId B3 = Batch.DeclareStruct("Test", "B3", {"3"}, EMemberPresence::AllowSparse, ToOptional(B2)); // - - 0
+			FDeclId B4 = Batch.DeclareStruct("Test", "B4", {"4"}, EMemberPresence::AllowSparse, ToOptional(B3)); // 1 1 1
+			FDeclId B5 = Batch.DeclareStruct("Test", "B5", {"5"}, EMemberPresence::AllowSparse, ToOptional(B4)); // 1 1 0
+			FDeclId B6 = Batch.DeclareStruct("Test", "B6", {   }, EMemberPresence::AllowSparse, ToOptional(B5)); // 0 - 0
+			FDeclId C5 = Batch.DeclareStruct("Test", "C5", {"5"}, EMemberPresence::AllowSparse, ToOptional(B4)); // - - -
 			
 			FMemberBuilder A;
 			A.Add(Batch.NameMember("1"), 1);
@@ -1626,11 +1626,11 @@ TEST_CASE_NAMED(FPlainPropsReadWriteTest, "System::Core::Serialization::PlainPro
 			FType S4T = Batch.MakeParametricType({DoubleNested,	Batch.MakeTypename("S4")}, {S2T, E2T});
 			FType S5T = Batch.MakeParametricType({NestedUnused3,	Batch.MakeTypename("S5")}, {E3T, E1T, S2T});
 			
-			FStructId S1D = Batch.DeclareStruct(S1T, {"M1"}, EMemberPresence::AllowSparse);
-			FStructId S2D = Batch.DeclareStruct(S2T, {"M2"}, EMemberPresence::AllowSparse);
-			FStructId S3D = Batch.DeclareStruct(S3T, {"M3"}, EMemberPresence::AllowSparse);
-			FStructId S4D = Batch.DeclareStruct(S4T, {"M4"}, EMemberPresence::AllowSparse);
-			FStructId S5D = Batch.DeclareStruct(S5T, {"M5"}, EMemberPresence::AllowSparse);
+			FDeclId S1D = Batch.DeclareStruct(S1T, {"M1"}, EMemberPresence::AllowSparse);
+			FDeclId S2D = Batch.DeclareStruct(S2T, {"M2"}, EMemberPresence::AllowSparse);
+			FDeclId S3D = Batch.DeclareStruct(S3T, {"M3"}, EMemberPresence::AllowSparse);
+			FDeclId S4D = Batch.DeclareStruct(S4T, {"M4"}, EMemberPresence::AllowSparse);
+			FDeclId S5D = Batch.DeclareStruct(S5T, {"M5"}, EMemberPresence::AllowSparse);
 
 			FMemberBuilder Members;
 			Members.Add(Batch.NameMember("M4"), 1);

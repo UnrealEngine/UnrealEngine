@@ -16,12 +16,12 @@ class FIdIndexerBase;
 class FNestedScopeIndexer;
 class FParametricTypeIndexer;
 struct FWriteIds;
-struct IStructBindIds;
+struct IBindIds;
 
 class FWriter
 {
 public:
-	PLAINPROPS_API FWriter(const FIdIndexerBase& AllIds, const IStructBindIds& BindIds, const FBuiltSchemas& InSchemas, ESchemaFormat Format);
+	PLAINPROPS_API FWriter(const FIdIndexerBase& AllIds, const IBindIds& BindIds, const FBuiltSchemas& InSchemas, ESchemaFormat Format);
 	PLAINPROPS_API ~FWriter();
 	
 	PLAINPROPS_API TConstArrayView<FNameId>			GetUsedNames() const;

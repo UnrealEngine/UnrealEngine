@@ -622,7 +622,7 @@ public:
 		FDeclarations& InTypes,
 		FParsedSchemas& InSchemas);
 
-	FBuiltStruct* ParseMembers(FStructId SchemaId);
+	FBuiltStruct* ParseMembers(FDeclId SchemaId);
 
 private:
 	FDebugIds GetDebug() const { return FDebugIds(Names); }
@@ -634,9 +634,9 @@ private:
 	bool ParseRange();
 
 	bool AdvanceToNextMember();
-	FStructId ParseDynamicStructType();
+	FDeclId ParseDynamicStructType();
 
-	[[nodiscard]] FBuiltStruct* BuildAndReset(FStructId Schema);
+	[[nodiscard]] FBuiltStruct* BuildAndReset(FDeclId Schema);
 
 	[[nodiscard]] FTypedRange	ParseLeaves(const FMemberSchema& RangeSchema, FScopedTokenReader RangeTokens);
 	[[nodiscard]] FTypedRange	ParseStructs(const FMemberSchema& RangeSchema, FScopedTokenReader RangeTokens);
@@ -646,7 +646,7 @@ private:
 
 	[[nodiscard]] FBuiltStruct*	ParseMembersInternal(
 		FStructType StructType,
-		FStructId Schema,
+		FDeclId Id,
 		FScopedTokenReader InnerTokens);
 
 	[[nodiscard]] FTypedRange	ParseUnicodeLeafValueAsRange(
@@ -662,7 +662,7 @@ private:
 	FTextIndexer&							Names;
 	FDeclarations&							Types;
 	FParsedSchemas&							Schemas;
-	FOptionalStructId						UsedSuper;
+	FOptionalDeclId							UsedSuper;
 	uint32									TokenIdx = 0;
 	uint32								 	MemberIdx = 0;
 	bool									HasSuper = false;
@@ -1169,10 +1169,10 @@ FParsedStructSchema FStructSchemaParser::DeclareStructSchema(
 	TConstArrayView<FUtf8StringView> MemberTypes)
 {
 	const FType Type = MakeType(TypeTokens, Names);
-	const FStructId Id = Names.IndexStruct(Type);
-	const FOptionalStructId DeclaredSuper = ParsedSuper ? ToOptional(Names.IndexStruct(MakeType(ParsedSuper.GetValue(), Names))) : NoId;
+	const FDeclId Id = Names.IndexDeclId(Type);
+	const FOptionalDeclId DeclaredSuper = ParsedSuper ? ToOptional(Names.IndexDeclId(MakeType(ParsedSuper.GetValue(), Names))) : NoId;
 
-	FOptionalStructId UsedSuper;
+	FOptionalDeclId UsedSuper;
 
 	TArray<FMemberId, TInlineAllocator<64>> MemberIds;
 	TArray<FParsedMemberSchema> MemberSchemas;
@@ -1187,7 +1187,7 @@ FParsedStructSchema FStructSchemaParser::DeclareStructSchema(
 			TOptional<FTypeTokens> ParsedSuperMember = TokenizeType(MemberTypes[0]);
 			check(ParsedSuperMember);
 			FType UsedSuperType = MakeType(ParsedSuperMember.GetValue(), Names);
-			UsedSuper = Names.IndexStruct(UsedSuperType);
+			UsedSuper = Names.IndexDeclId(UsedSuperType);
 		}
 	}
 
@@ -1311,7 +1311,7 @@ FMemberParser::FMemberParser(
 {
 }
 
-FBuiltStruct* FMemberParser::ParseMembers(FStructId Id)
+FBuiltStruct* FMemberParser::ParseMembers(FDeclId Id)
 {
 	ParseAll();
 	return BuildAndReset(Id);
@@ -1497,7 +1497,7 @@ bool FMemberParser::ParseStruct()
 
 	FToken Token = MemberTokens.GrabToken(EToken::BeginStruct);
 
-	FStructId Id = StructType.IsDynamic ? ParseDynamicStructType() : MemberSchema.InnerSchema.Get().AsStruct();
+	FDeclId Id = StructType.IsDynamic ? ParseDynamicStructType() : MemberSchema.InnerSchema.Get().AsStructDeclId();
 
 	FBuiltStruct* Struct = ParseMembersInternal(StructType, Id, { MemberTokens.GetTokens(), Token });
 	MemberBuilder.AddStruct(MemberId, Id, Struct);
@@ -1566,7 +1566,7 @@ bool FMemberParser::AdvanceToNextMember()
 	return false;
 }
 
-FStructId FMemberParser::ParseDynamicStructType()
+FDeclId FMemberParser::ParseDynamicStructType()
 {
 	FToken Token = MemberTokens.GrabToken(EToken::LeafId);
 	check(Token.Value() == GLiterals.Dynamic);
@@ -1576,12 +1576,12 @@ FStructId FMemberParser::ParseDynamicStructType()
 	TOptional<FTypeTokens> TypeTokens = TokenizeType(StructName);
 	check(TypeTokens);
 	FType Type = MakeType(TypeTokens.GetValue(), Names);
-	FOptionalStructId Out = Names.GetStructId(Type);
+	FOptionalDeclId Out = Names.GetStructId(Type);
 	checkf(Out, TEXT("Failed to parse dynamic struct schema '%s'"), *Print(Token));
 	return Out.Get();
 }
 
-FBuiltStruct* FMemberParser::BuildAndReset(FStructId Id)
+FBuiltStruct* FMemberParser::BuildAndReset(FDeclId Id)
 {
 	return MemberBuilder.BuildAndReset(Scratch, Types.Get(Id), GetDebug());
 }
@@ -1699,7 +1699,7 @@ FTypedRange FMemberParser::ParseStructs(const FMemberSchema& RangeSchema, FScope
 	check(RangeSchema.InnerSchema || StructType.IsDynamic);
 
 	TArray<FBuiltStruct*, TInlineAllocator64<64>> Structs;
-	FOptionalStructId Schema = ToOptionalStruct(RangeSchema.InnerSchema);
+	FOptionalDeclId Schema = ToOptionalDeclId(RangeSchema.InnerSchema);
 
 	if (StructType.IsDynamic)
 	{
@@ -1707,7 +1707,7 @@ FTypedRange FMemberParser::ParseStructs(const FMemberSchema& RangeSchema, FScope
 		while (RangeTokens.HasMore())
 		{
 			FToken Token = RangeTokens.GrabToken(EToken::BeginStruct);
-			FStructId DynamicSchema = ParseDynamicStructType();
+			FDeclId DynamicSchema = ParseDynamicStructType();
 			checkf(!Schema || Schema == DynamicSchema, TEXT("Heterogeneous struct ranges have not been implemented yet"));
 			Schema = DynamicSchema;
 
@@ -1826,12 +1826,12 @@ FTypedRange FMemberParser::ParseRangeInternal(const FMemberSchema& RangeSchema)
 
 FBuiltStruct* FMemberParser::ParseMembersInternal(
 	FStructType StructType,
-	FStructId Schema,
+	FDeclId Id,
 	FScopedTokenReader InnerTokens)
 {
-	const FParsedStructSchema& ParsedSchema = ResolveStructSchema(Schemas, Schema);
+	const FParsedStructSchema& ParsedSchema = ResolveStructSchema(Schemas, Id);
 	FMemberParser MemberParser(Scratch, ParsedSchema, InnerTokens, Names, Types, Schemas);
-	return MemberParser.ParseMembers(Schema);
+	return MemberParser.ParseMembers(Id);
 }
 
 static FUtf8StringView ParseString(TArray<UTF8CHAR>& Out, FUtf8StringView String)
@@ -2001,7 +2001,7 @@ void FBatchParser::ParseObjects(TConstArrayView64<FToken> TokensView)
 		}
 
 		const FType Type = MakeType(TypeTokens.GetValue(), Names);
-		const FOptionalStructId StructId = Names.GetStructId(Type);
+		const FOptionalDeclId StructId = Names.GetStructId(Type);
 
 		checkf(StructId, TEXT("Object struct schema '%s' not found"), *Print(Token));
 		const FParsedStructSchema& ParsedSchema = ResolveStructSchema(Schemas, StructId.Get());
@@ -2018,13 +2018,12 @@ void FBatchParser::ParseObjects(TConstArrayView64<FToken> TokensView)
 	}
 }
 
-class FParseBindings : public IStructBindIds
+class FParseBindings : public IBindIds
 {
-public:
-	virtual FStructId GetDeclId(FStructId BindId) const override final
+	virtual FDeclId	Lower(FBindId Id) const override final
 	{
 		checkf(false, TEXT("All struct ids should be declared, nothing is bound with different names for text"));
-		return BindId;
+		return LowerCast(Id);
 	}
 };
 

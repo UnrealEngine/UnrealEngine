@@ -178,38 +178,38 @@ struct FLoadIdMapping
 {
 	FStructSchemaId ReadId; // ~ Batch decl id, index into saved schemas and load plans
 	FStructSchemaId LoadId; // ~ Batch bind id, index into load plans
-	FStructId		BindId; // Runtime bind id
+	FBindId			Id; // Runtime bind id
 };
 
 // Helps load type-erased/lowered structs with ExplicitBindName by allocating new load-time struct ids
 class FLoadIdBinder
 {
 public:
-	FLoadIdBinder(TConstArrayView<FStructId> RuntimeDeclIds, FDebugIds Dbg)
-	: DeclIds(RuntimeDeclIds)
-	, NextLoadIdx(static_cast<uint32>(RuntimeDeclIds.Num()))
+	FLoadIdBinder(TConstArrayView<FDeclId> Ids, FDebugIds Dbg)
+	: DeclIds(Ids)
+	, NextLoadIdx(static_cast<uint32>(Ids.Num()))
 	, Debug(Dbg)
 	{}
 
-	FStructSchemaId					BindLoadId(FStructSchemaId ReadId, FStructId BindId)
+	FStructSchemaId					BindLoadId(FStructSchemaId ReadId, FBindId Id)
 	{
 		FStructId DeclId = DeclIds[ReadId.Idx];
-		FStructSchemaId LoadId = BindId == DeclId ? ReadId : MapLoadId(ReadId, BindId);
+		FStructSchemaId LoadId = Id == DeclId ? ReadId : MapLoadId(ReadId, Id);
 		return LoadId;
 	}
 	FLoadIdMapping					GetMapping(int32 Idx) const { return Mappings[Idx]; }
 	int32							NumMappings() const { return Mappings.Num(); }
 
 private:
-	TConstArrayView<FStructId>			DeclIds;
+	TConstArrayView<FDeclId>			DeclIds;
 	uint32								NextLoadIdx;
 	TArray<FLoadIdMapping>				Mappings;
 
-	FStructSchemaId MapLoadId(FStructSchemaId ReadId, FStructId BindId)
+	FStructSchemaId MapLoadId(FStructSchemaId ReadId, FBindId Id)
 	{
 		for (FLoadIdMapping Mapping : Mappings)
 		{
-			if (Mapping.BindId == BindId)
+			if (Mapping.Id == Id)
 			{
 				check(Mapping.ReadId == ReadId);
 				return Mapping.LoadId;
@@ -219,7 +219,7 @@ private:
 		FLoadIdMapping& Mapping = Mappings.AddDefaulted_GetRef();
 		Mapping.ReadId = ReadId;
 		Mapping.LoadId = { NextLoadIdx++ };
-		Mapping.BindId = BindId;
+		Mapping.Id = Id;
 		return Mapping.LoadId;
 	}
 public:
@@ -229,7 +229,7 @@ public:
 struct FLoadIdBinderDummy
 {
 	FDebugIds							Debug;
-	static constexpr FStructSchemaId	BindLoadId(FStructSchemaId ReadId, FStructId BindId) { return ReadId; }
+	static constexpr FStructSchemaId	BindLoadId(FStructSchemaId ReadId, FBindId Id) { return ReadId; }
 	static constexpr int32				NumMappings() { return 0; }
 	static inline FLoadIdMapping		GetMapping(int32 Idx) { unimplemented(); return {}; }
 };
@@ -315,7 +315,7 @@ void CopyMemberBinding(FRangeMemberBinding Binding, /* in-out */ const FSchemaId
 	if (InnermostType.IsStruct())
 	{
 		FStructSchemaId ReadId = static_cast<FStructSchemaId>(*InnerSchemaIt);
-		FStructSchemaId LoadId = LoadIds.BindLoadId(ReadId, Binding.InnermostSchema.Get().AsStruct());
+		FStructSchemaId LoadId = LoadIds.BindLoadId(ReadId, Binding.InnermostSchema.Get().AsStructBindId());
 		Out.AddInnerSchema(LoadId);
 		++InnerSchemaIt;
 	}
@@ -361,7 +361,7 @@ static void CreateSubsetBindingWithoutEnumIds(const FStructSchema& From, const F
 	// ...first the unnamed super member...
 	if (From.Inheritance != ESuper::No)
 	{
-		FStructId BindId = ToIt.GrabSuper();
+		FBindId BindId = ToIt.GrabSuper();
 		if (UsesSuper(From.Inheritance))
 		{
 			FStructType FromType = From.Footer[0].AsStruct(); // To.Members[0].AsStruct().IsDynamic isn't set
@@ -410,7 +410,7 @@ static void CloneBindingWithReplacedStructIds(const FSchemaId* FromIds, const FS
 	FInnerId* InnerIt = const_cast<FInnerId*>(Schema->GetInnerSchemas());
 	for (FInnerId& Inner : MakeArrayView(InnerIt, To.NumInnerSchemas))
 	{
-		FStructId MemcopiedBindId = Inner.AsStruct();
+		FBindId MemcopiedBindId = Inner.AsStructBindId();
 		reinterpret_cast<FStructSchemaId&>(Inner) = LoadIds.BindLoadId(*ReadIdIt++, MemcopiedBindId);
 	}
 }
@@ -563,20 +563,21 @@ struct FLoadPlanner
 				FLoadIdMapping Mapping;
 				Mapping.ReadId = { Idx };
 				Mapping.LoadId = { Idx };
-				Mapping.BindId = RuntimeIds[Idx];
+				Mapping.Id = FBindId(RuntimeIds[Idx]);
 				CreatePlan(Mapping, LoadIds);
 			}
 
 			return CreateBatch(LoadIds);
 		}
 	
-		FLoadIdBinder LoadIds(RuntimeIds, Declarations.GetDebug());
+		TConstArrayView<FDeclId> DeclIds(static_cast<const FDeclId*>(RuntimeIds.GetData()), RuntimeIds.Num());
+		FLoadIdBinder LoadIds(DeclIds, Declarations.GetDebug());
 		for (uint32 Idx = 0; Idx < NumPlans; ++Idx)
 		{
 			FLoadIdMapping Mapping;
 			Mapping.ReadId = { Idx };
 			Mapping.LoadId = { Idx };
-			Mapping.BindId = RuntimeIds[Idx];
+			Mapping.Id = UpCast(DeclIds[Idx]);
 			CreatePlan(Mapping, LoadIds);
 		}
 
@@ -740,7 +741,7 @@ private:
 		{
 			// Todo: Rename FReadBatchId ReadId everywhere
 			FStructSchemaId ReadId_ = SchemaIt.GrabMemberStruct(Inner.Name);
-			*OutLoadIdIt++ = LoadIds.BindLoadId(ReadId_, Inner.BindId);
+			*OutLoadIdIt++ = LoadIds.BindLoadId(ReadId_, Inner.Id);
 		}
 		check((void*)OutLoadIdIt == SubsetSchemaData.GetData() + SubsetSchemaData.Num());
 
@@ -795,12 +796,12 @@ private:
 		TConstArrayView<FInnerStruct> LoweredInners;
 		if constexpr (std::is_same_v<LoadIdBinder, FLoadIdBinderDummy>)
 		{
-			if (const ICustomBinding* Custom = Customs.FindStruct(Mapping.BindId))
+			if (const ICustomBinding* Custom = Customs.FindStruct(Mapping.Id))
 			{
 				return FLoadStructPlan(*Custom);
 			}
 		}
-		else if (const ICustomBinding* Custom = Customs.FindStruct(Mapping.BindId, /* out */ LoweredInners))
+		else if (const ICustomBinding* Custom = Customs.FindStruct(Mapping.Id, /* out */ LoweredInners))
 		{
 			TArray<FInnerStruct, TInlineAllocator<8>> TmpSubset;
 			TConstArrayView<FInnerStruct> LoweredMembers = GetLoweredMembers(LoweredInners, From.GetMemberNames(), /* out */ TmpSubset);
@@ -815,7 +816,7 @@ private:
 
 		if (From.NumMembers)
 		{
-			if (const FSchemaBinding* To = Schemas.FindStruct(Mapping.BindId))
+			if (const FSchemaBinding* To = Schemas.FindStruct(Mapping.Id))
 			{
 				// Possible optimization - some simple memcpy cases doesn't need to resolve the declaration
 				TConstArrayView<FMemberId> ToMemberIds = Declarations.Get(To->DeclId).GetMemberOrder();

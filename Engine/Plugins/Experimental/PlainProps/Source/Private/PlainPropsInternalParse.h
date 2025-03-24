@@ -71,10 +71,10 @@ struct FParsedMemberSchema
 
 struct FParsedStructSchema
 {
-	FStructId						Id;
+	FDeclId							Id;
 	uint16							Version = 0;
-	FOptionalStructId				DeclaredSuper;
-	FOptionalStructId				UsedSuper;
+	FOptionalDeclId					DeclaredSuper;
+	FOptionalDeclId					UsedSuper;
 	TConstArrayView<FMemberId>		MemberNames;	// FStructDeclaration.MemberOrder
 	TArray<FParsedMemberSchema>		MemberSchemas;	// Same size as declared member names
 };
@@ -131,12 +131,12 @@ public:
 		return NoId;
 	}
 
-	FOptionalStructId GetStructId(FType Type) const
+	FOptionalDeclId GetStructId(FType Type) const
 	{
 		FSetElementId Id = Structs.FindId(Type);
 		if (Id.IsValidId())
 		{
-			return FStructId{ IntCastChecked<uint32>(Id.AsInteger()) };
+			return FDeclId{ IntCastChecked<uint32>(Id.AsInteger()) };
 		}
 		return NoId;
 	}

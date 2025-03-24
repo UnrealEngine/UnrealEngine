@@ -18,15 +18,15 @@ struct TStructSerializer
 	static constexpr EMemberKind Kind = EMemberKind::Struct;
 
 	template<class Ids>
-	TStructSerializer(TCustomInit<Ids> Init, TConstArrayView<FMemberId> Names, FDualStructId Dual = GetStructDualId<Ids, T>())
-	: BindId(Dual.BindId)
+	TStructSerializer(TCustomInit<Ids> Init, TConstArrayView<FMemberId> Names, FBothStructId Both = GetStructBothId<Ids, T>())
+	: Id(Both.BindId)
 	{
-		Init.RegisterInnerStruct(Dual, Names);
+		Init.RegisterInnerStruct(Both, Names);
 	}
 
 	FTypedValue SaveMember(const T& Value, const FSaveContext& Ctx) const
 	{
-		FMemberSchema Schema = { DefaultStructType, DefaultStructType, 0, FInnerId(BindId), nullptr};
+		FMemberSchema Schema = { DefaultStructType, DefaultStructType, 0, FInnerId(Id), nullptr};
 		return { Schema, {.Struct = SaveItem(Value, Ctx)} };
 	}
 
@@ -54,15 +54,15 @@ struct TStructSerializer
 
 	FBuiltStruct* SaveItem(const T& Value, const FSaveContext& Ctx) const
 	{
-		return SaveStruct(&Value, BindId, Ctx);
+		return SaveStruct(&Value, Id, Ctx);
 	}
 
 	FMemberSchema MakeMemberRangeSchema(ERangeSizeType MaxSize) const
 	{
-		return { FMemberType(MaxSize), DefaultStructType, 1, FInnerId(BindId), nullptr };
+		return { FMemberType(MaxSize), DefaultStructType, 1, FInnerId(Id), nullptr };
 	}
 
-	const FStructId BindId;
+	const FBindId Id;
 };
 
 //////////////////////////////////////////////////////////////////////////
@@ -123,7 +123,7 @@ struct TRangeSerializer
 
 		if constexpr (!LeafType<InnermostType>)
 		{			
-			FDualStructId Id = {InnermostSchema.Get().AsStruct(), GetStructDeclId<Ids, InnermostType>()};
+			FBothStructId Id = {InnermostSchema.Get().AsStruct(), GetStructDeclId<Ids, InnermostType>()};
 			Init.RegisterInnerStruct(Id, Names);
 		}
 	}

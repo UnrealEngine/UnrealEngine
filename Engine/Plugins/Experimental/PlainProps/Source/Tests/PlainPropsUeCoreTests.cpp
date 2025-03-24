@@ -93,7 +93,7 @@ using TScopedDefaultStructBinding = TScopedStructBinding<T, FDefaultRuntime>;
 // Maybe replace with macro, e.g. PP_DECLARE_CUSTOM_DENSE_STRUCT(FRuntimeIds, FName, void, Idx)
 struct FNameDeclaration 
 {
-	FStructId			Id;
+	FDeclId				Id;
 	FMemberId			Idx;
 
 	FNameDeclaration(FType Type = IndexStructName<FRuntimeIds, ETypename::Decl, TTypename<FName>>())
@@ -111,7 +111,7 @@ struct FNameDeclaration
 
 struct FTestCustomBinding : ICustomBinding
 {
-//	virtual FDualStructId GetId() const = 0;
+//	virtual FBothStructId GetId() const = 0;
 };
 
 struct FNameBinding : FTestCustomBinding
@@ -135,7 +135,7 @@ struct FNameBinding : FTestCustomBinding
 		return A.IsEqual(B, ENameCase::CaseSensitive);
 	}
 
-//	virtual FDualStructId GetId() const override { return { Declaration.Id, Declaration.Id }; }
+//	virtual FBothStructId GetId() const override { return { Declaration.Id, Declaration.Id }; }
 
 	FNameDeclaration	Declaration;
 	TSet<FName>			Names;
@@ -166,20 +166,20 @@ private:
 FBatchSaver::FBatchSaver(const FCustomBindings& Underlay)
 : Customs(Underlay)
 {
-	Customs.BindStruct(SavedNames.Declaration.Id, SavedNames, GTypes.Get(SavedNames.Declaration.Id), {});
+	Customs.BindStruct(UpCast(SavedNames.Declaration.Id), SavedNames, GTypes.Get(SavedNames.Declaration.Id), {});
 }
 
 template<class T>
 void FBatchSaver::Save(T&& Object) 
 {
-	FDualStructId Id = IndexStructDualId<FRuntimeIds, TTypename<std::remove_reference_t<T>>>();
+	FBothStructId Id = IndexStructBothId<FRuntimeIds, TTypename<std::remove_reference_t<T>>>();
 	SavedObjects.Emplace(Id.DeclId, SaveStruct(&Object, Id.BindId, {GTypes, GSchemas, Customs, Scratch}));
 }
 
 template<class T>
 bool FBatchSaver::SaveDelta(const T& Object, const T& Default) 
 {
-	FDualStructId Id = IndexStructDualId<FRuntimeIds, TTypename<std::remove_reference_t<T>>>();
+	FBothStructId Id = IndexStructBothId<FRuntimeIds, TTypename<std::remove_reference_t<T>>>();
 	if (const FBuiltStruct* Delta = SaveStructDeltaIfDiff(&Object, &Default, Id.BindId, {GTypes, GSchemas, Customs, Scratch}))
 	{
 		SavedObjects.Emplace(Id.DeclId, MoveTemp(Delta));
@@ -411,7 +411,7 @@ public:
 
 		// Read names and bind custom loader
 		NameBinding.Names.Append(GrabNumAndArray<FName>(It));
-		Customs.BindStruct(NameBinding.Declaration.Id, NameBinding, GTypes.Get(NameBinding.Declaration.Id), {});
+		Customs.BindStruct(UpCast(NameBinding.Declaration.Id), NameBinding, GTypes.Get(NameBinding.Declaration.Id), {});
 		CHECK(It.Grab<uint32>() == Magics[5]);
 
 		// Finally create load plans

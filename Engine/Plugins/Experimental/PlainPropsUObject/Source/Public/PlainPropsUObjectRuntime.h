@@ -25,16 +25,16 @@ class FDefaultStructs final : public IDefaultStructs
 {
 public:
 	~FDefaultStructs();
-	void									Bind(FStructId Id, const UScriptStruct* Struct);
-	void									BindZeroes(FStructId Id, SIZE_T Size, uint32 Alignment);
-	void									BindStatic(FStructId Id, const void* Struct);
-	void									Drop(FStructId Id);
-	virtual const void*						Get(FStructId Id) override;
+	void									Bind(FBindId Id, const UScriptStruct* Struct);
+	void									BindZeroes(FBindId Id, SIZE_T Size, uint32 Alignment);
+	void									BindStatic(FBindId Id, const void* Struct);
+	void									Drop(FBindId Id);
+	virtual const void*						Get(FBindId Id) override;
 
 private:
 	FMutableMemoryView						Zeroes;
 	TBitArray<>								Instanced;
-	TMap<FStructId, FDefaultInstance>		Instances;
+	TMap<FBindId, FDefaultInstance>			Instances;
 #if DO_CHECK
 	TBitArray<>								Bound;
 #endif
@@ -95,24 +95,24 @@ struct FCommonStructIds
 {
 	explicit FCommonStructIds(const FCommonScopeIds& Scopes, TIdIndexer<FName>& Names);
 	
-	FStructId					Name;
-	FStructId					Text;
-	FStructId					Guid;
-	FStructId					FieldPath;
-	FStructId					SoftObjectPath;
-	FStructId					ClassPtr;
-	FStructId					ObjectPtr;
-	FStructId					WeakObjectPtr;
-	FStructId					LazyObjectPtr;
-	FStructId					SoftObjectPtr;
-	FStructId					ScriptInterface;
-	FStructId					Delegate;
-	FStructId					MulticastDelegate;
-	FStructId					MulticastInlineDelegate;
-	FStructId					MulticastSparseDelegate;
-	FStructId					VerseFunction;
-	FStructId					DynamicallyTypedValue;
-	FStructId					ReferencePropertyValue;
+	FDualStructId			Name;
+	FDualStructId			Text;
+	FDualStructId			Guid;
+	FDualStructId			FieldPath;
+	FDualStructId			SoftObjectPath;
+	FDualStructId			ClassPtr;
+	FDualStructId			ObjectPtr;
+	FDualStructId			WeakObjectPtr;
+	FDualStructId			LazyObjectPtr;
+	FDualStructId			SoftObjectPtr;
+	FDualStructId			ScriptInterface;
+	FDualStructId			Delegate;
+	FDeclId					MulticastDelegate;
+	FBindId					MulticastInlineDelegate;
+	FDualStructId			MulticastSparseDelegate;
+	FDualStructId			VerseFunction;
+	FDualStructId			DynamicallyTypedValue;
+	FDualStructId			ReferencePropertyValue;
 };
 
 struct FCommonMemberIds

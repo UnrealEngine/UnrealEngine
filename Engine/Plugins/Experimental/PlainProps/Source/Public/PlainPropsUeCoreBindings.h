@@ -503,15 +503,15 @@ struct FTransformBinding : ICustomBinding
 {
 	using Type = FTransform;
 	enum class EMember : uint8 { Translate, Rotate, Scale };
-	const FMemberId MemberIds[3];
-	const FStructId VectorId;
-	const FStructId QuatId;
+	const FMemberId		MemberIds[3];
+	const FBindId		VectorId;
+	const FBindId		QuatId;
 
 	template<class Ids>
 	FTransformBinding(TCustomInit<Ids>)
 	: MemberIds{Ids::IndexMember("Translate"), Ids::IndexMember("Rotate"), Ids::IndexMember("Scale")}
-	, VectorId(GetStructDeclId<Ids, FVector>())
-	, QuatId(GetStructDeclId<Ids, FQuat>())
+	, VectorId(GetStructBindId<Ids, FVector>())
+	, QuatId(GetStructBindId<Ids, FQuat>())
 	{}
 
 	PLAINPROPS_API void	Save(FMemberBuilder& Dst, const FTransform& Src, const FTransform* Default, const FSaveContext& Context) const;

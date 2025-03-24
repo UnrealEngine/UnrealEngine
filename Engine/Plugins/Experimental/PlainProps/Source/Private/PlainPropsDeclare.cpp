@@ -97,17 +97,17 @@ void CopyItems(T* It, TConstArrayView<T> Items)
 	}
 }
 
-static const FStructDeclaration& Declare(TArray<TUniquePtr<FStructDeclaration>>& Out, FStructId DeclId, FType Type, uint16 Version, TConstArrayView<FMemberId> MemberOrder, EMemberPresence Occupancy, FOptionalStructId Super, uint16 NumMembers)
+static const FStructDeclaration& Declare(TArray<TUniquePtr<FStructDeclaration>>& Out, FDeclId Id, FType Type, uint16 Version, TConstArrayView<FMemberId> MemberOrder, EMemberPresence Occupancy, FOptionalDeclId Super, uint16 NumMembers)
 {
-	if (static_cast<int32>(DeclId.Idx) >= Out.Num())
+	if (static_cast<int32>(Id.Idx) >= Out.Num())
 	{
-		Out.SetNum(DeclId.Idx + 1);
+		Out.SetNum(Id.Idx + 1);
 	}
 
-	TUniquePtr<FStructDeclaration>& Ptr = Out[DeclId.Idx];
+	TUniquePtr<FStructDeclaration>& Ptr = Out[Id.Idx];
 	if (Ptr)
 	{
-		check(DeclId == Ptr->Id);
+		check(Id == Ptr->Id);
 		check(Type == Ptr->Type);
 		check(Super == Ptr->Super);
 		check(Version == Ptr->Version);
@@ -119,7 +119,7 @@ static const FStructDeclaration& Declare(TArray<TUniquePtr<FStructDeclaration>>&
 	}
 	else
 	{
-		FStructDeclaration Header{1, DeclId, Type, Super, Version, NumMembers, Occupancy};
+		FStructDeclaration Header{1, Id, Type, Super, Version, NumMembers, Occupancy};
 		void* Data = FMemory::Malloc(sizeof(FStructDeclaration) + MemberOrder.Num() * MemberOrder.GetTypeSize());
 		Ptr.Reset(new (Data) FStructDeclaration(Header));
 		CopyItems(Ptr->MemberOrder, MemberOrder);
@@ -128,15 +128,15 @@ static const FStructDeclaration& Declare(TArray<TUniquePtr<FStructDeclaration>>&
 	return *Ptr;
 }
 
-const FStructDeclaration& FDeclarations::DeclareStruct(FStructId DeclId, FType Type, uint16 Version, TConstArrayView<FMemberId> MemberOrder, EMemberPresence Occupancy, FOptionalStructId Super)
+const FStructDeclaration& FDeclarations::DeclareStruct(FDeclId Id, FType Type, uint16 Version, TConstArrayView<FMemberId> MemberOrder, EMemberPresence Occupancy, FOptionalDeclId Super)
 {
-	checkf(!(Super && Occupancy == EMemberPresence::RequireAll), TEXT("'%s' is a dense substruct, this isn't supported, see BuildSuperStruct()"), *Debug.Print(DeclId));
-	return Declare(/* out */ DeclaredStructs, DeclId, Type, Version, MemberOrder, Occupancy, Super, IntCastChecked<uint16>(MemberOrder.Num()));
+	checkf(!(Super && Occupancy == EMemberPresence::RequireAll), TEXT("'%s' is a dense substruct, this isn't supported, see BuildSuperStruct()"), *Debug.Print(Id));
+	return Declare(/* out */ DeclaredStructs, Id, Type, Version, MemberOrder, Occupancy, Super, IntCastChecked<uint16>(MemberOrder.Num()));
 }
 
-const FStructDeclaration& FDeclarations::DeclareNumeralStruct(FStructId DeclId, FType Type, TConstArrayView<FMemberId> Numerals, EMemberPresence Occupancy)
+const FStructDeclaration& FDeclarations::DeclareNumeralStruct(FDeclId Id, FType Type, TConstArrayView<FMemberId> Numerals, EMemberPresence Occupancy)
 {
-	return Declare(/* out */ DeclaredStructs, DeclId, Type, 0, Numerals, Occupancy, NoId, IntCastChecked<uint16>(Numerals.Num()));
+	return Declare(/* out */ DeclaredStructs, Id, Type, 0, Numerals, Occupancy, NoId, IntCastChecked<uint16>(Numerals.Num()));
 }
 
 const FEnumDeclaration& FDeclarations::DeclareEnum(FEnumId Id, FType Type, EEnumMode Mode, TConstArrayView<FEnumerator> Enumerators, EEnumAliases Policy)
@@ -165,11 +165,11 @@ const FEnumDeclaration& FDeclarations::DeclareEnum(FEnumId Id, FType Type, EEnum
 	return *Ptr;
 }
 
-void FDeclarations::DropStructRef(FStructId DeclId)
+void FDeclarations::DropStructRef(FDeclId Id)
 {
-	Check(DeclId);
+	Check(Id);
 	
-	TUniquePtr<FStructDeclaration>& Ptr = DeclaredStructs[DeclId.Idx];
+	TUniquePtr<FStructDeclaration>& Ptr = DeclaredStructs[Id.Idx];
 	Ptr->RefCount--;
 	if (Ptr->RefCount == 0)
 	{
@@ -178,7 +178,7 @@ void FDeclarations::DropStructRef(FStructId DeclId)
 }
 
 const FStructDeclaration*
-FDeclarations::Find(FStructId Id) const
+FDeclarations::Find(FDeclId Id) const
 {
 	return Id.Idx < uint32(DeclaredStructs.Num()) ? DeclaredStructs[Id.Idx].Get() : nullptr;
 }
@@ -189,7 +189,7 @@ void FDeclarations::Check(FEnumId Id) const
 	checkf(Id.Idx < (uint32)DeclaredEnums.Num() && DeclaredEnums[Id.Idx], TEXT("'%s' is undeclared"), *Debug.Print(Id));
 }
 
-void FDeclarations::Check(FStructId Id) const
+void FDeclarations::Check(FDeclId Id) const
 {
 	checkf(Id.Idx < (uint32)DeclaredStructs.Num() && DeclaredStructs[Id.Idx], TEXT("'%s' is undeclared"), *Debug.Print(Id));
 }

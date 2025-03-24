@@ -18,11 +18,11 @@ namespace PlainProps
 // Rewrite as a more compact data structure once we get a large number of ids
 struct FWriteIds
 {
-	FWriteIds(const FIdIndexerBase& DeclaredIds, const IStructBindIds& BindIds, const FBuiltSchemas& Schemas, ESchemaFormat Format);
+	FWriteIds(const FIdIndexerBase& DeclaredIds, const IBindIds& BindIds, const FBuiltSchemas& Schemas, ESchemaFormat Format);
 
 	bool								HasStableNames() const { return !Names.IsEmpty(); }
 
-	const IStructBindIds&				BindIds;
+	const IBindIds&						BindIds;
 
 	TArray<FOptionalNameId>				Names;
 	TArray<FOptionalNestedScopeId>		NestedScopes;
@@ -222,7 +222,7 @@ static void CopyUsed(TArray<ItemType>& Out, const TArray<IdType>& Kept, IndexerT
 	}
 }
 
-FWriteIds::FWriteIds(const FIdIndexerBase& Ids, const IStructBindIds& InBindIds, const FBuiltSchemas& Schemas, ESchemaFormat Format)
+FWriteIds::FWriteIds(const FIdIndexerBase& Ids, const IBindIds& InBindIds, const FBuiltSchemas& Schemas, ESchemaFormat Format)
 : BindIds(InBindIds)
 , Debug(Ids)
 {
@@ -290,16 +290,17 @@ FWriteIds::FWriteIds(const FIdIndexerBase& Ids, const IStructBindIds& InBindIds,
 	check(HasStableNames() == (Format == ESchemaFormat::StableNames));
 }
 
-FStructSchemaId FWriteIds::RemapStruct(FStructId OldBindId) const
+FStructSchemaId FWriteIds::RemapStruct(FStructId OldId) const
 {
-	if (FOptionalStructSchemaId WriteDeclId = Structs[OldBindId.Idx])
+	if (FOptionalStructSchemaId WriteDeclId = Structs[OldId.Idx])
 	{
 		return WriteDeclId.Get();
 	}
 
 	// Could optimize by caching Structs[OldBindId.Idx] here
-	FStructId OldDeclId = BindIds.GetDeclId(OldBindId);
+	FDeclId OldDeclId = BindIds.Lower(FBindId(OldId));
 	return Structs[OldDeclId.Idx].Get();
+
 }
 
 //////////////////////////////////////////////////////////////////////////
@@ -337,7 +338,8 @@ static FOptionalSchemaId GetStaticInnerSchema(const FMemberSchema& Schema, const
 		}
 		else if (!InnermostType.AsStruct().IsDynamic)
 		{
-			return { NewIds.RemapStruct(InnerSchema.Get().AsStruct()) };
+			//tmptorp
+			return { NewIds.RemapStruct(InnerSchema.Get().AsStructBindId()) };
 		}
 	}
 	return {};
@@ -348,7 +350,7 @@ static TArray<FSchemaId> GetInnerSchemas(const FBuiltStructSchema& Struct, const
 	TArray<FSchemaId> Out;	
 	if (Inheritance != ESuper::No && Inheritance != ESuper::Reused)
 	{
-		Out.Add(NewIds.RemapStruct(Struct.Super.Get()));
+		Out.Add(NewIds.RemapStruct(FBindId(Struct.Super.Get())));
 	}
 
 	for (const FMemberSchema* Schema : Struct.MemberSchemas)
@@ -639,7 +641,7 @@ public:
 
 	FStructSchemaId WriteMembers(FStructId BuiltId, const FBuiltStruct& Struct)
 	{
-		FStructSchemaId WriteId = NewIds.RemapStruct(BuiltId);
+		FStructSchemaId WriteId = NewIds.RemapStruct(FBindId(BuiltId));
 		const FBuiltStructSchema& Schema = Schemas.Structs[WriteId.Idx];
 		const TArray<FMemberId>& Order = Schema.MemberNames;
 		const int32 NumSuper = Schema.MemberSchemas.Num() - Schema.MemberNames.Num();
@@ -702,7 +704,7 @@ private:
 	{
 		if (InnermostType.IsStruct() && InnermostType.AsStruct().IsDynamic)
 		{
-			FSchemaId WriteId = NewIds.RemapStruct(Schema.InnerSchema.Get().AsStruct());
+			FSchemaId WriteId = NewIds.RemapStruct(FBindId(Schema.InnerSchema.Get().AsStruct()));
 			Bytes.Append(reinterpret_cast<uint8*>(&WriteId.Idx), sizeof(WriteId.Idx));
 		}
 
@@ -818,7 +820,7 @@ private:
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-FWriter::FWriter(const FIdIndexerBase& AllIds, const IStructBindIds& BindIds, const FBuiltSchemas& InSchemas, ESchemaFormat Format)
+FWriter::FWriter(const FIdIndexerBase& AllIds, const IBindIds& BindIds, const FBuiltSchemas& InSchemas, ESchemaFormat Format)
 : Schemas(InSchemas)
 , Debug(AllIds)
 , NewIds(new FWriteIds(AllIds, BindIds, InSchemas, Format))
