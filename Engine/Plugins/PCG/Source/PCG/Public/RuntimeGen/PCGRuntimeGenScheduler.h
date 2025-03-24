@@ -129,9 +129,6 @@ private:
 	/** PartitionActorPoolSize represents the current maximum capacity of the PartitionActorPool. */
 	int32 PartitionActorPoolSize = 0;
 
-	/** Used to track the number of frames until we can schedule another generation. */
-	uint32 ScheduleFrameCounter = 0;
-
 	FPCGActorAndComponentMapping* ActorAndComponentMapping = nullptr;
 	FPCGGenSourceManager* GenSourceManager = nullptr;
 	UPCGSubsystem* Subsystem = nullptr;
