@@ -7,6 +7,7 @@
 #include "Containers/StringFwd.h"
 #include "CoreTypes.h"
 #include "Misc/AssertionMacros.h"
+#include "Misc/Optional.h"
 #include "VVMContext.h"
 #include "VVMCppClassInfo.h"
 #include "VVMHeap.h"
@@ -19,6 +20,7 @@ enum class ECompares : uint8;
 enum class EValueStringFormat;
 struct FAbstractVisitor;
 struct FMarkStackVisitor;
+struct FStrongCellRegistry;
 struct VEmergentType;
 struct FOpResult;
 
@@ -68,6 +70,9 @@ struct VCell
 	COREUOBJECT_API void ConductCensus();
 	COREUOBJECT_API void RunDestructor();
 
+	void AddRef(FAccessContext Context); // Temporarily prevent this cell from being GC'ed
+	void ReleaseRef();
+
 	COREUOBJECT_API ECompares Equal(FAllocationContext Context, VCell* Other, const TFunction<void(::Verse::VValue, ::Verse::VValue)>& HandlePlaceholder);
 	COREUOBJECT_API VValue Melt(FAllocationContext Context);
 	COREUOBJECT_API FOpResult Freeze(FAllocationContext Context);
@@ -80,6 +85,8 @@ struct VCell
 
 	bool IsDeeplyMutable() const { return Misc2 & DeeplyMutableTag; }
 	bool SetIsDeeplyMutable() { return Misc2 |= DeeplyMutableTag; }
+
+	COREUOBJECT_API static void InitializeGlobals(FAllocationContext Context);
 
 private:
 	// Use this if your cell subtype has any outgoing strong references.  It is used by both the
@@ -98,6 +105,8 @@ private:
 	// defined by your super class.
 	template <typename TVisitor>
 	void VisitReferencesImpl(TVisitor&);
+
+	COREUOBJECT_API static TNeverDestroyed<TOptional<FStrongCellRegistry>> GlobalStrongCellRegistry;
 
 protected:
 	// Override this if your cell subtype has any outgoing weak references. Call ClearWeakDuringCensus

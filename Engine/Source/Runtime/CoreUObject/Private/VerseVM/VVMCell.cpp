@@ -21,6 +21,8 @@ DEFINE_DERIVED_VCPPCLASSINFO(VHeapValue);
 
 static_assert(std::is_trivially_destructible_v<VCell>);
 
+TNeverDestroyed<TOptional<FStrongCellRegistry>> VCell::GlobalStrongCellRegistry;
+
 VCell::VCell(FAllocationContext Context, const VEmergentType* EmergentType)
 	: EmergentTypeOffset(FHeap::EmergentTypePtrToOffset(EmergentType))
 {
@@ -91,6 +93,11 @@ void VCell::Serialize(FAllocationContext Context, FArchive& Ar)
 	FStructuredArchiveFromArchive StructuredArchive(Ar);
 	FStructuredArchiveVisitor Visitor(Context, StructuredArchive.GetSlot().EnterRecord());
 	Serialize(Context, Visitor);
+}
+
+void VCell::InitializeGlobals(FAllocationContext Context)
+{
+	GlobalStrongCellRegistry.Get().Emplace();
 }
 
 void VCell::ConductCensusImpl()

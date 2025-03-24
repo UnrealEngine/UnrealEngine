@@ -22,9 +22,9 @@ struct VWeakCellMap : VCell
 		return *new (Context.Allocate(FHeap::DestructorAndCensusSpace, sizeof(VWeakCellMap))) VWeakCellMap(Context);
 	}
 
-	VCell* Find(FAccessContext Context, VCell* Key);
-	void Add(FAccessContext Context, VCell* Key, VCell* Value);
-	void Remove(VCell* Key);
+	COREUOBJECT_API VCell* Find(FAccessContext Context, VCell* Key);
+	COREUOBJECT_API void Add(FAccessContext Context, VCell* Key, VCell* Value);
+	COREUOBJECT_API void Remove(VCell* Key);
 	template <typename FunctorType> // FunctorType is (VCell*,VCell*) -> void
 	void ForEach(FunctorType&& Functor);
 
@@ -40,10 +40,10 @@ struct VWeakCellMap : VCell
 	}
 
 private:
-	VWeakCellMap(FAllocationContext Context);
-	~VWeakCellMap();
+	COREUOBJECT_API VWeakCellMap(FAllocationContext Context);
+	COREUOBJECT_API ~VWeakCellMap();
 
-	void ConductCensusImpl();
+	COREUOBJECT_API void ConductCensusImpl();
 
 	TMap<VCell*, VCell*> Map;
 };

@@ -28,6 +28,8 @@ void VerseVM::Startup()
 	FHeap::Initialize();
 	FRunningContext Context = FRunningContextPromise{};
 
+	VCell::InitializeGlobals(Context);
+
 	VEmergentTypeCreator::Initialize(Context);
 	VFalse::InitializeGlobals(Context);
 
