@@ -485,20 +485,7 @@ void UEditorDataStorageUi::ConstructWidgets(UE::Editor::DataStorage::RowHandle P
 		{
 			if (const UScriptStruct* ConstructorType = ConstructorTypeInfoColumn->Constructor.Get())
 			{
-				FTypedElementWidgetConstructor* Constructor = reinterpret_cast<FTypedElementWidgetConstructor*>(
-						FMemory::Malloc(ConstructorType->GetStructureSize(), ConstructorType->GetMinAlignment()));
-				if (Constructor)
-				{
-					ConstructorType->InitializeStruct(Constructor);
-					CreateWidgetInstance(*Constructor, Arguments, ConstructionCallback);
-					ConstructorType->DestroyStruct(&Constructor);
-				}
-				else
-				{
-					checkf(false, TEXT("Remaining memory is too small to create a widget constructor from a description."));
-				}
-
-				FMemory::Free(Constructor);
+				CreateWidgetInstance(ConstructorType, Arguments, ConstructionCallback);
 			}
 		}
 	}
@@ -645,6 +632,23 @@ void UEditorDataStorageUi::CreateWidgetInstance(
 	else
 	{
 		Storage->RemoveRow(Row);
+	}
+}
+
+void UEditorDataStorageUi::CreateWidgetInstance(const UScriptStruct* ConstructorType, const UE::Editor::DataStorage::FMetaDataView& Arguments,
+	const WidgetCreatedCallback& ConstructionCallback)
+{
+	FTypedElementWidgetConstructor* Constructor = reinterpret_cast<FTypedElementWidgetConstructor*>(
+						FMemory_Alloca_Aligned(ConstructorType->GetStructureSize(), ConstructorType->GetMinAlignment()));
+	if (Constructor)
+	{
+		ConstructorType->InitializeStruct(Constructor);
+		CreateWidgetInstance(*Constructor, Arguments, ConstructionCallback);
+		ConstructorType->DestroyStruct(&Constructor);
+	}
+	else
+	{
+		checkf(false, TEXT("Remaining memory is too small to create a widget constructor from a description."));
 	}
 }
 

@@ -106,6 +106,11 @@ private:
 		const UE::Editor::DataStorage::FMetaDataView& Arguments,
 		const WidgetCreatedCallback& ConstructionCallback);
 
+	void CreateWidgetInstance(
+		const UScriptStruct* ConstructorType,
+		const UE::Editor::DataStorage::FMetaDataView& Arguments,
+		const WidgetCreatedCallback& ConstructionCallback);
+
 	bool CreateWidgetConstructors_LongestMatch(
 		const TArray<UE::Editor::DataStorage::RowHandle>& WidgetFactories, 
 		TArray<TWeakObjectPtr<const UScriptStruct>>& Columns, 
