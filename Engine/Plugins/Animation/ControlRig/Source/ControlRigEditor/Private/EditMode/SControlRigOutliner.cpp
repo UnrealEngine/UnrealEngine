@@ -94,13 +94,28 @@ FText FMultiRigData::GetDisplayName(const FRigTreeDisplaySettings& InSettings) c
 			if (const URigHierarchy* Hierarchy = GetHierarchy())
 			{
 				const FRigElementKey& RigElementKey = Key.GetValue();
+				const FRigControlElement* ControlElement = Hierarchy->Find<FRigControlElement>(RigElementKey);
+				bool bIncludeNameSpace = true;
+				if(ControlElement)
+				{
+					// animation channels should not show their module name if they belong to a control
+					// in the same module.
+					if(ControlElement->Settings.AnimationType == ERigControlAnimationType::AnimationChannel)
+					{
+						const FRigElementKey ParentElementKey = Hierarchy->GetFirstParent(RigElementKey);
+						if(Hierarchy->GetModuleFName(ParentElementKey) == Hierarchy->GetModuleFName(RigElementKey))
+						{
+							bIncludeNameSpace = false;
+						}
+					}
+				}
 				
 				const FText DisplayNameForUI = Hierarchy->GetDisplayNameForUI(RigElementKey, !InSettings.bUseShortName);
 				if (!DisplayNameForUI.IsEmpty())
 				{
 					CachedDisplayName = DisplayNameForUI;
 				}
-				else if (const FRigControlElement* ControlElement = Hierarchy->Find<FRigControlElement>(RigElementKey))
+				else if (ControlElement)
 				{
 					if (!ControlElement->Settings.DisplayName.IsNone())
 					{
@@ -122,6 +137,15 @@ FText FMultiRigData::GetDisplayName(const FRigTreeDisplaySettings& InSettings) c
 	}
 	
 	return *CachedDisplayName;
+}
+
+FText FMultiRigData::GetToolTipText() const
+{
+	if(Key.IsSet())
+	{
+		return FText::FromName(Key.GetValue().Name);
+	}
+	return FText();
 }
 
 bool FMultiRigData::operator== (const FMultiRigData & Other) const
@@ -321,6 +345,7 @@ void SMultiRigHierarchyItem::Construct(const FArguments& InArgs, const TSharedRe
 			[
 				SAssignNew(InlineWidget, SInlineEditableTextBlock)
 				.Text(this, &SMultiRigHierarchyItem::GetDisplayName)
+				.ToolTipText(this, &SMultiRigHierarchyItem::GetToolTipText)
 				.MultiLine(false)
 				.ColorAndOpacity_Lambda([this]()
 				{
@@ -373,6 +398,11 @@ FText SMultiRigHierarchyItem::GetDisplayName() const
 {
 	const FRigTreeDisplaySettings Settings = Delegates.GetDisplaySettings();
 	return (WeakRigTreeElement.Pin()->Data.GetDisplayName(Settings));
+}
+
+FText SMultiRigHierarchyItem::GetToolTipText() const
+{
+	return (WeakRigTreeElement.Pin()->Data.GetToolTipText());
 }
 
 TPair<const FSlateBrush*, FSlateColor> SMultiRigHierarchyItem::GetBrushForElementType(const URigHierarchy* InHierarchy, const FMultiRigData& InData)

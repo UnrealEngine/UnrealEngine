@@ -92,6 +92,7 @@ public:
 	FMultiRigData(UControlRig* InControlRig, FName InModuleName) : ControlRig(InControlRig), ModuleName(InModuleName) {};
 	FText GetName() const;
 	FText GetDisplayName(const FRigTreeDisplaySettings& DisplaySettings) const;
+	FText GetToolTipText() const;
 	bool operator == (const FMultiRigData & Other) const;
 	bool IsValid() const;
 	URigHierarchy* GetHierarchy() const;
@@ -143,6 +144,7 @@ private:
 	FMultiRigTreeDelegates Delegates;
 
 	FText GetDisplayName() const;
+	FText GetToolTipText() const;
 	FReply OnGetSelectedClicked();
 
 };
