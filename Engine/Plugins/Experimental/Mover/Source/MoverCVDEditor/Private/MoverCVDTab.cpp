@@ -56,6 +56,13 @@ TSharedRef<SDockTab> FMoverCVDTab::HandleTabSpawnRequest(const FSpawnTabArgs& Ar
 	return Tab;
 }
 
+void FMoverCVDTab::HandleSolverDataSelectionChange(const TSharedPtr<FChaosVDSolverDataSelectionHandle>& SelectionHandle)
+{
+	// We override the default behavior, otherwise we will display any struct that gets selected and can be displayed
+	// while we only want to display mover info
+	return;
+}
+
 void FMoverCVDTab::RetrieveAllSolversMoverDataComponents()
 {
 	SolverToSimDataComponentMap.Empty();

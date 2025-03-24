@@ -74,7 +74,7 @@ protected:
 
 	void HandleActorsSelection(TArrayView<AActor*> SelectedActors);
 
-	void HandleSolverDataSelectionChange(const TSharedPtr<FChaosVDSolverDataSelectionHandle>& SelectionHandle);
+	virtual void HandleSolverDataSelectionChange(const TSharedPtr<FChaosVDSolverDataSelectionHandle>& SelectionHandle);
 
 	FDelegateHandle SelectionDelegateHandle;
 	TWeakObjectPtr<UObject> CurrentSelectedObject = nullptr;
