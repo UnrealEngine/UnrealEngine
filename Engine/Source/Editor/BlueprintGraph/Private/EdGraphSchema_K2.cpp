@@ -2524,20 +2524,28 @@ public:
 		}
 	}
 
+	void RegisterDelegates()
+	{
+		OnReloadCompleteDelegateHandle = FCoreUObjectDelegates::ReloadCompleteDelegate.AddStatic(&FAutocastFunctionMap::OnReloadComplete);
+		OnModulesChangedDelegateHandle = FModuleManager::Get().OnModulesChanged().AddStatic(&OnModulesChanged);
+		FCoreDelegates::OnEnginePreExit.AddLambda([]() { FAutocastFunctionMap::Get().UnregisterDelegates(); });
+	}
+
+	void UnregisterDelegates()
+	{
+		FCoreUObjectDelegates::ReloadCompleteDelegate.Remove(OnReloadCompleteDelegateHandle);
+		FModuleManager::Get().OnModulesChanged().Remove(OnModulesChangedDelegateHandle);
+	}
+
 	FAutocastFunctionMap()
 	{
 		Refresh();
-
-		OnReloadCompleteDelegateHandle = FCoreUObjectDelegates::ReloadCompleteDelegate.AddStatic(&FAutocastFunctionMap::OnReloadComplete);
-
-		OnModulesChangedDelegateHandle = FModuleManager::Get().OnModulesChanged().AddStatic(&OnModulesChanged);
+		RegisterDelegates();
 	}
 
 	~FAutocastFunctionMap()
 	{
-		FCoreUObjectDelegates::ReloadCompleteDelegate.Remove(OnReloadCompleteDelegateHandle);
-
-		FModuleManager::Get().OnModulesChanged().Remove(OnModulesChangedDelegateHandle); 
+		UnregisterDelegates();
 	}
 };
 
