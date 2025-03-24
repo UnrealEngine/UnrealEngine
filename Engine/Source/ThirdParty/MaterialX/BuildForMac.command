@@ -6,7 +6,7 @@ LIBRARY_NAME="MaterialX"
 REPOSITORY_NAME="MaterialX"
 
 # Informational, for the usage message.
-CURRENT_LIBRARY_VERSION=1.38.10
+CURRENT_LIBRARY_VERSION=1.39.3
 
 BUILD_SCRIPT_NAME="$(basename $BASH_SOURCE)"
 BUILD_SCRIPT_DIR=`cd $(dirname "$BASH_SOURCE"); pwd`
@@ -40,7 +40,10 @@ SOURCE_LOCATION="$UE_MODULE_LOCATION/$REPOSITORY_NAME-$LIBRARY_VERSION"
 
 BUILD_LOCATION="$UE_MODULE_LOCATION/Intermediate"
 
+# Specify all of the include/bin/lib directory variables so that CMake can
+# compute relative paths correctly for the imported targets.
 INSTALL_INCLUDEDIR=include
+INSTALL_BIN_DIR="Mac/bin"
 INSTALL_LIB_DIR="Mac/lib"
 
 INSTALL_LOCATION="$UE_MODULE_LOCATION/Deploy/$REPOSITORY_NAME-$LIBRARY_VERSION"

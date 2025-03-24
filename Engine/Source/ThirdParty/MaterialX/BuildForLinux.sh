@@ -6,7 +6,7 @@ LIBRARY_NAME="MaterialX"
 REPOSITORY_NAME="MaterialX"
 
 # Informational, for the usage message.
-CURRENT_LIBRARY_VERSION=1.38.10
+CURRENT_LIBRARY_VERSION=1.39.3
 
 BUILD_SCRIPT_NAME="$(basename $BASH_SOURCE)"
 BUILD_SCRIPT_DIR=`cd $(dirname "$BASH_SOURCE"); pwd`
@@ -44,14 +44,17 @@ then
 fi
 
 UE_MODULE_LOCATION=$BUILD_SCRIPT_DIR
-UE_THIRD_PARTY_LOCATION=`cd $UE_MODULE_LOCATION/..; pwd`
-UE_ENGINE_LOCATION=`cd $UE_THIRD_PARTY_LOCATION/../..; pwd`
+UE_SOURCE_THIRD_PARTY_LOCATION=`cd $UE_MODULE_LOCATION/..; pwd`
+UE_ENGINE_LOCATION=`cd $UE_SOURCE_THIRD_PARTY_LOCATION/../..; pwd`
 
 SOURCE_LOCATION="$UE_MODULE_LOCATION/$REPOSITORY_NAME-$LIBRARY_VERSION"
 
 BUILD_LOCATION="$UE_MODULE_LOCATION/Intermediate"
 
+# Specify all of the include/bin/lib directory variables so that CMake can
+# compute relative paths correctly for the imported targets.
 INSTALL_INCLUDEDIR=include
+INSTALL_BIN_DIR="Unix/$ARCH_NAME/bin"
 INSTALL_LIB_DIR="Unix/$ARCH_NAME/lib"
 
 INSTALL_LOCATION="$UE_MODULE_LOCATION/Deploy/$REPOSITORY_NAME-$LIBRARY_VERSION"
@@ -72,8 +75,8 @@ TOOLCHAIN_NAME=v23_clang-18.1.0-rockylinux8
 UE_TOOLCHAIN_LOCATION="$UE_ENGINE_LOCATION/Extras/ThirdPartyNotUE/SDKs/HostLinux/Linux_x64/$TOOLCHAIN_NAME"
 
 C_FLAGS=""
-CXX_FLAGS="-nostdinc++ -I$UE_THIRD_PARTY_LOCATION/Unix/LibCxx/include/c++/v1"
-LINKER_FLAGS="-nodefaultlibs -stdlib=libc++ -L$UE_THIRD_PARTY_LOCATION/Unix/LibCxx/lib/Unix/$ARCH_NAME/ -lc++ -lc++abi -lm -lc -lgcc_s -lgcc"
+CXX_FLAGS="-nostdinc++ -I$UE_SOURCE_THIRD_PARTY_LOCATION/Unix/LibCxx/include/c++/v1"
+LINKER_FLAGS="-nodefaultlibs -stdlib=libc++ -L$UE_SOURCE_THIRD_PARTY_LOCATION/Unix/LibCxx/lib/Unix/$ARCH_NAME/ -lc++ -lc++abi -lm -lc -lgcc_s -lgcc"
 
 # Determine whether we're cross compiling for an architecture that doesn't
 # match the host. This is the way that CMake determines the value for the

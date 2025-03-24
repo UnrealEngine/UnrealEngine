@@ -26,7 +26,10 @@ set SOURCE_LOCATION=%UE_MODULE_LOCATION%\%REPOSITORY_NAME%-%LIBRARY_VERSION%
 
 set BUILD_LOCATION=%UE_MODULE_LOCATION%\Intermediate
 
+rem Specify all of the include/bin/lib directory variables so that CMake can
+rem compute relative paths correctly for the imported targets.
 set INSTALL_INCLUDEDIR=include
+set INSTALL_BIN_DIR=%COMPILER_VERSION_NAME%\%ARCH_NAME%\bin
 set INSTALL_LIB_DIR=%COMPILER_VERSION_NAME%\%ARCH_NAME%\lib
 
 set INSTALL_LOCATION=%UE_MODULE_LOCATION%\Deploy\%REPOSITORY_NAME%-%LIBRARY_VERSION%
