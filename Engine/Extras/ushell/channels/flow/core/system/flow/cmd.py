@@ -206,6 +206,12 @@ class Cmd(_flick.Cmd, _ArgOverrider):
         from . import native as flow_native
         return flow_native.isatty(0) and flow_native.isatty(1) # 0=in, 1=out
 
+    def get_os_name(self):
+        if os.name == "nt":          return "nt"
+        if sys.platform == "darwin": return "mac"
+        if sys.platform == "linux":  return "linux"
+        return "unknown"
+
     def get_channel(self):
         return self._channel
 

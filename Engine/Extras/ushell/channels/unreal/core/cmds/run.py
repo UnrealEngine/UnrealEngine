@@ -1,7 +1,6 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
 
 import os
-import sys
 import unreal
 import unrealcmd
 import unreal.cmdline
@@ -186,7 +185,7 @@ class _ProgramTarget(_RunCmd, _Attachable, unrealcmd.MultiPlatformCmd):
             return
 
         launch_kwargs = {}
-        if not sys.stdout.isatty():
+        if not self.is_interactive():
             launch_kwargs = { "silent" : True }
         exec_context = self.get_exec_context()
         runnable = exec_context.create_runnable(str(binary_path), *args);
