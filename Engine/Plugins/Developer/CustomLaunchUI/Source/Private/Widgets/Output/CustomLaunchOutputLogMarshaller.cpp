@@ -77,7 +77,7 @@ namespace CustomLaunchUI
 	}
 
 
-	void FLaunchLogTextLayoutMarshaller::FlushPendingLogMessages()
+	bool FLaunchLogTextLayoutMarshaller::FlushPendingLogMessages()
 	{
 		bool bRefreshLog = false;
 
@@ -109,6 +109,8 @@ namespace CustomLaunchUI
 		{
 			TextLayout->AddLines(LinesToAdd);
 		}
+
+		return bRefreshLog;
 	}
 
 

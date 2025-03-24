@@ -40,7 +40,7 @@ namespace CustomLaunchUI
 		void SetFilterString( const FString& InLogFilterString );
 
 		void AddPendingLogMessage( TSharedPtr<FLaunchLogMessage> Message );
-		void FlushPendingLogMessages();
+		bool FlushPendingLogMessages();
 
 		void RefreshAllLogMessages();
 		int32 GetNumFilteredMessages() const { return NumFilteredMessages; }

@@ -368,8 +368,10 @@ void SCustomLaunchLaunchPanel::SetLauncherWorker( const ILauncherWorkerRef& Work
 
 void SCustomLaunchLaunchPanel::Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime )
 {
-	LaunchLogTextMarshaller->FlushPendingLogMessages();
-	OutputLog->RequestForceScroll(true);
+	if (LaunchLogTextMarshaller->FlushPendingLogMessages())
+	{
+		OutputLog->RequestForceScroll(true);
+	}
 }
 
 
