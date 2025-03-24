@@ -64,6 +64,30 @@ namespace UE::SmartObject
 		ECVF_Default);
 
 #if WITH_SMARTOBJECT_DEBUG
+	static FAutoConsoleCommandWithWorldArgsAndOutputDevice CmdDumpRuntimeEntries(
+		TEXT("ai.smartobject.DumpRuntimeEntries"),
+		TEXT("Logs to the output device the list of all runtime instances created in the subsystem."),
+		FConsoleCommandWithWorldArgsAndOutputDeviceDelegate::CreateLambda([](const TArray<FString>& Args, const UWorld* World, FOutputDevice& OutputDevice)
+			{
+				if (const USmartObjectSubsystem* Subsystem = World->GetSubsystem<USmartObjectSubsystem>())
+				{
+					const TMap<FSmartObjectHandle, FSmartObjectRuntime>& RuntimeSmartObjects = Subsystem->DebugGetRuntimeObjects();
+					for (auto& RuntimeSmartObjectEntry : RuntimeSmartObjects)
+					{
+						OutputDevice.Logf(ELogVerbosity::Log, TEXT("Handle: [%s] Component:'%s'"),
+							*LexToString(RuntimeSmartObjectEntry.Key),
+							*GetNameSafe(RuntimeSmartObjectEntry.Value.GetOwnerComponent(ETrySpawnActorIfDehydrated::No)));
+					}
+
+					OutputDevice.Logf(ELogVerbosity::Log, TEXT("Total: %d elements"), RuntimeSmartObjects.Num());
+				}
+				else
+				{
+					OutputDevice.Log(ELogVerbosity::Error, TEXT("Command failed since it was unable to access the SmartObject subsystem"));
+				}
+			})
+		);
+
 	namespace Debug
 	{
 		static FAutoConsoleCommandWithWorld RegisterAllSmartObjectsCmd
@@ -2867,7 +2891,7 @@ void USmartObjectSubsystem::UnregisterCollection(ASmartObjectPersistentCollectio
 			// when the smart object in question got disabled or removed
 			if (RuntimeSmartObjects.RemoveAndCopyValue(Entry.GetHandle(), SORuntime))
 			{
-				if (USmartObjectComponent* SOComponent = Entry.GetComponent())
+				if (USmartObjectComponent* SOComponent = SORuntime.GetOwnerComponent(ETrySpawnActorIfDehydrated::No))
 				{
 					UnbindComponentFromSimulationInternal(*SOComponent, SORuntime);
 				}
@@ -3234,6 +3258,7 @@ void USmartObjectSubsystem::IterativelyBuildCollections()
 #endif // WITH_EDITOR
 
 #if WITH_EDITORONLY_DATA
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 void USmartObjectSubsystem::CreatePersistentCollectionFromDeprecatedData(UWorld& World, const ADEPRECATED_SmartObjectCollection& DeprecatedCollection)
 {
 	if (DeprecatedCollection.CollectionEntries.Num() == 0)
@@ -3250,15 +3275,19 @@ void USmartObjectSubsystem::CreatePersistentCollectionFromDeprecatedData(UWorld&
 	{
 		NewCollection->SmartObjectContainer.Bounds = DeprecatedCollection.Bounds;
 		NewCollection->SmartObjectContainer.CollectionEntries = DeprecatedCollection.CollectionEntries;
-		NewCollection->SmartObjectContainer.RegisteredIdToObjectMap = DeprecatedCollection.RegisteredIdToObjectMap;
+		NewCollection->SmartObjectContainer.RegisteredIdToObjectMap_DEPRECATED = DeprecatedCollection.RegisteredIdToObjectMap;
 		NewCollection->SmartObjectContainer.DefinitionReferences.Reserve(DeprecatedCollection.Definitions.Num());
 		for (const USmartObjectDefinition* SmartObjectDefinition : DeprecatedCollection.Definitions)
 		{
 			NewCollection->SmartObjectContainer.DefinitionReferences.Add(FSmartObjectDefinitionReference(SmartObjectDefinition));
 		}
 		NewCollection->bUpdateCollectionOnSmartObjectsChange = DeprecatedCollection.bBuildCollectionAutomatically;
+
+		NewCollection->SmartObjectContainer.ConvertDeprecatedDefinitionsToReferences();
+		NewCollection->SmartObjectContainer.ConvertDeprecatedEntries();
 	}
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif // WITH_EDITORONLY_DATA
 
 #if WITH_SMARTOBJECT_DEBUG

@@ -124,7 +124,6 @@ public:
 	static FOnSmartObjectChanged& GetOnSmartObjectChanged() { return OnSmartObjectChanged; }
 #endif // WITH_EDITORONLY_DATA
 
-
 	const FSmartObjectDefinitionReference& GetDefinitionReference() const
 	{
 		return DefinitionRef;
@@ -136,6 +135,12 @@ public:
 		return DefinitionRef;
 	}
 #endif // WITH_EDITOR
+
+	/** Returns this component Guid */
+	[[nodiscard]] FGuid GetComponentGuid() const
+	{
+		return ComponentGuid;
+	}
 
 protected:
 	friend FSmartObjectComponentInstanceData;
@@ -155,21 +160,29 @@ protected:
 	void ReceiveOnEvent(const FSmartObjectEventData& EventData, const AActor* Interactor);
 
 	virtual void PostInitProperties() override;
+	virtual void PostDuplicate(EDuplicateMode::Type DuplicateMode) override;
 	virtual void Serialize(FArchive& Ar) override;
+
+	virtual void OnRegister() override;
 
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 #if WITH_EDITOR
-	virtual void OnRegister() override;
 	virtual void OnUnregister() override;
 
+	virtual void PostEditImport() override;
 	virtual void PostEditUndo() override;
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	virtual void PreSave(FObjectPreSaveContext SaveContext) override;
 #endif // WITH_EDITOR
 
 	void RegisterToSubsystem();
 	void UnregisterFromSubsystem(const ESmartObjectUnregistrationType UnregistrationType);
+
+	/** Unique ID used, along with the owner's ActorGuid to generate a SmartObjectHandle */
+	UPROPERTY(VisibleAnywhere, Category = SmartObject)
+	FGuid ComponentGuid;
 
 	/** Reference to Smart Object Definition Asset with parameters. */
 	UPROPERTY(EditAnywhere, Category = SmartObject, Replicated, meta = (DisplayName="Definition"))
@@ -197,8 +210,14 @@ protected:
 #endif // WITH_EDITORONLY_DATA
 
 private:
-	// Do not use directly from native code, use GetDefinition() / SetDefinition() instead.
-	// Also Keeping blueprint accessors for convenience and deprecation purposes.
+	/** Conditionally updates the GUID if it was never set */
+	void ValidateGUID();
+
+	/** Assigns a new GUID to the component*/
+	void UpdateGUID();
+
+	//~ Do not use directly from native code, use GetDefinition() / SetDefinition() instead.
+	//~ Also Keeping blueprint accessors for convenience and deprecation purposes.
 	UPROPERTY(Transient, Category = SmartObject, BlueprintSetter = SetDefinition, BlueprintGetter = GetDefinition, meta = (DisplayName="Definition Asset"))
 	mutable TObjectPtr<USmartObjectDefinition> CachedDefinitionAssetVariation = nullptr;
 
@@ -230,10 +249,20 @@ struct FSmartObjectComponentInstanceData : public FActorComponentInstanceData
 public:
 	FSmartObjectComponentInstanceData() = default;
 
+	UE_DEPRECATED(5.6, "Use the constructor taking only the component pointer instead.")
 	explicit FSmartObjectComponentInstanceData(const USmartObjectComponent* SourceComponent, const FSmartObjectDefinitionReference& Ref)
 		: FActorComponentInstanceData(SourceComponent)
 		, SmartObjectDefinitionRef(Ref)
-	{}
+		, OriginalGuid(SourceComponent->ComponentGuid)
+	{
+	}
+
+	explicit FSmartObjectComponentInstanceData(const TNotNull<const USmartObjectComponent*> SourceComponent)
+		: FActorComponentInstanceData(SourceComponent)
+		, SmartObjectDefinitionRef(SourceComponent->DefinitionRef)
+		, OriginalGuid(SourceComponent->ComponentGuid)
+	{
+	}
 
 	const FSmartObjectDefinitionReference& GetSmartObjectDefinitionReference() const { return SmartObjectDefinitionRef; }
 
@@ -243,4 +272,7 @@ protected:
 
 	UPROPERTY()
 	FSmartObjectDefinitionReference SmartObjectDefinitionRef;
+
+	UPROPERTY()
+	FGuid OriginalGuid;
 };

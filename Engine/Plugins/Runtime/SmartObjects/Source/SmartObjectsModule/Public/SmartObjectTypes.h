@@ -139,46 +139,54 @@ struct SMARTOBJECTSMODULE_API FSmartObjectHandle
 	GENERATED_BODY()
 
 public:
-	FSmartObjectHandle() {}
+	FSmartObjectHandle() = default;
 
 	/**
 	 * Indicates that the handle was properly assigned but doesn't guarantee that the associated object is still accessible.
 	 * This information requires a call to `USmartObjectSubsystem::IsObjectValid` using the handle.
 	 */
-	bool IsValid() const { return *this != Invalid; }
-	void Invalidate() { *this = Invalid; }
+	bool IsValid() const
+	{
+		return *this != Invalid;
+	}
+
+	void Invalidate()
+	{
+		*this = Invalid;
+	}
 
 	friend FString LexToString(const FSmartObjectHandle Handle)
 	{
-		return FString::Printf(TEXT("0x%016llX:%c"), Handle.ID, (Handle.ID & DynamicIdsBitMask) != 0 ? 'D' : 'P');
+		return *Handle.Guid.ToString(EGuidFormats::DigitsWithHyphensInBraces);
 	}
 
-	bool operator==(const FSmartObjectHandle Other) const { return ID == Other.ID; }
-	bool operator!=(const FSmartObjectHandle Other) const { return !(*this == Other); }
+	bool operator==(const FSmartObjectHandle& Other) const = default;
+	bool operator!=(const FSmartObjectHandle& Other) const = default;
 
-	/** Has meaning only for sorting purposes */
-	bool operator<(const FSmartObjectHandle Other) const { return ID < Other.ID; }
+	/** Has meaning only for sorting purposes (can't use default version since it is not available in FGuid) */
+	bool operator<(const FSmartObjectHandle& Other) const
+	{
+		return Guid < Other.Guid;
+	}
 
 	friend uint32 GetTypeHash(const FSmartObjectHandle Handle)
 	{
-		return CityHash32(reinterpret_cast<const char*>(&Handle.ID), sizeof Handle.ID);
+		return CityHash32(reinterpret_cast<const char*>(&Handle.Guid), sizeof Handle.Guid);
 	}
 
 private:
 	/** Valid Id must be created by the collection */
 	friend struct FSmartObjectHandleFactory;
 
-	explicit FSmartObjectHandle(const uint64 InID) : ID(InID) {}
+	explicit FSmartObjectHandle(const FGuid InID) : Guid(InID)
+	{
+	}
 
 	UPROPERTY(VisibleAnywhere, Category = SmartObject)
-	uint64 ID = InvalidID;
+	FGuid Guid = InvalidID;
 
-	/**
-	 * All Ids with this bit set were assigned for dynamic ('D') entries that rely on the component lifetime.
-	 * Otherwise their Ids are from persistent collections ('P').
-	 */
-	static constexpr uint64 DynamicIdsBitMask = 1ULL << 63;
-	static constexpr uint64 InvalidID = 0;
+	static constexpr FGuid InvalidID = FGuid();
+
  public:
  	static const FSmartObjectHandle Invalid;
 };
@@ -740,12 +748,32 @@ struct SMARTOBJECTSMODULE_API FSmartObjectActorOwnerData
 };
 
 /**
- * Struct used as a friend to FSmartObjectHandle that is the only caller allowed to create a handle from a uint64.
+ * Struct used as a friend to FSmartObjectHandle that is the only caller allowed to create a handle from a Guid.
  */
 struct SMARTOBJECTSMODULE_API FSmartObjectHandleFactory
 {
-	static FSmartObjectHandle CreateHandleForDynamicObject();
-	static FSmartObjectHandle CreateHandleForComponent(const UWorld& World, const USmartObjectComponent& Component);
+	static FSmartObjectHandle CreateHandleFromGuid(const FGuid Guid)
+	{
+		return FSmartObjectHandle(Guid);
+	}
+
+	static FSmartObjectHandle CreateHandleForDynamicObject()
+	{
+		return FSmartObjectHandle(FGuid::NewGuid());
+	}
+
+	static FSmartObjectHandle CreateHandleFromComponent(const TNotNull<const USmartObjectComponent*> Component)
+	{
+		return FSmartObjectHandle(CreateHandleGuidFromComponent(Component));
+	}
+
+	static FGuid CreateHandleGuidFromComponent(TNotNull<const USmartObjectComponent*> Component);
+
+	UE_DEPRECATED(5.6, "Use CreateHandleFromComponent instead.")
+	static FSmartObjectHandle CreateHandleForComponent(const UWorld& World, const USmartObjectComponent& Component)
+	{
+		return CreateHandleFromComponent(&Component);
+	}
 };
 
 /**

@@ -8,6 +8,8 @@
 #include "SmartObjectComponent.h"
 #include "WorldPartition/WorldPartitionLevelStreamingDynamic.h"
 #include "GameFramework/Actor.h"
+#include "VisualLogger/VisualLogger.h"
+#include "WorldPartition/ActorInstanceGuids.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SmartObjectTypes)
 
@@ -159,54 +161,40 @@ FSmartObjectActorUserData::FSmartObjectActorUserData(const AActor* InUserActor)
 //----------------------------------------------------------------------//
 // FSmartObjectHandleFactory
 //----------------------------------------------------------------------//
-FSmartObjectHandle FSmartObjectHandleFactory::CreateHandleForDynamicObject()
-{
-	static std::atomic<uint64> NextDynamicId = 0;
-	const uint64 Id = FSmartObjectHandle::DynamicIdsBitMask | ++NextDynamicId;
-	return FSmartObjectHandle(Id);
-}
-
-FSmartObjectHandle FSmartObjectHandleFactory::CreateHandleForComponent(const UWorld& World, const USmartObjectComponent& Component)
+FGuid FSmartObjectHandleFactory::CreateHandleGuidFromComponent(TNotNull<const USmartObjectComponent*> Component)
 {
 	// When a component can't be part of a collection it indicates that we'll never need
 	// to bind persistent data to this component at runtime. In this case we simply assign
-	// a new incremental Id used to bind it to its runtime entry during the component lifetime and
+	// a new Id used to bind it to its runtime entry during the component lifetime and
 	// to unregister from the subsystem when it gets removed (e.g. streaming out, destroyed, etc.).
-	if (Component.GetCanBePartOfCollection() == false)
+	if (Component->GetCanBePartOfCollection() == false)
 	{
-		return CreateHandleForDynamicObject();
+		return FGuid::NewGuid();
 	}
 
-	const FSoftObjectPath ObjectPath = &Component;
-	FString AssetPathString = ObjectPath.GetAssetPathString();
+	const FGuid ComponentGuid = Component->GetComponentGuid();
+	ensureMsgf(ComponentGuid.IsValid(), TEXT("Component always need an ID at this point, please verify the current code path."));
 
-	bool bIsStreamedByWorldPartition = false;
-	if (World.IsPartitionedWorld())
-	{
-		if (const AActor* OwnerActor = Component.GetOwner())
-		{
-			if (const ULevelStreaming* BaseLevelStreaming = FLevelUtils::FindStreamingLevel(OwnerActor->GetLevel()))
-			{
-				bIsStreamedByWorldPartition = BaseLevelStreaming->IsA<UWorldPartitionLevelStreamingDynamic>();
-			}
-		}
-	}
-
-	// We are not using asset path for partitioned world since they are not stable between editor and runtime.
-	// SubPathString should be enough since all actors are part of the main level.
-	if (bIsStreamedByWorldPartition)
-	{
-		AssetPathString.Reset();
-	}
 #if WITH_EDITOR
-	else if (World.WorldType == EWorldType::PIE)
-	{
-		AssetPathString = UWorld::RemovePIEPrefix(ObjectPath.GetAssetPathString());
-	}
+	const AActor* Owner = Component->GetOwner();
+	check(Owner);
+
+	const FGuid OwnerGuid = FActorInstanceGuid::GetActorInstanceGuid(*Owner);
+	ensureMsgf(OwnerGuid.IsValid(), TEXT("Actor unique ID is expected to be accessible in Editor."));
+	const FGuid HandleGuid = FGuid::Combine(ComponentGuid, OwnerGuid);
+
+	UE_VLOG_UELOG(Component, LogSmartObject, Verbose, TEXT("Create Handle: A:%s + C:%s = %s (%s)")
+		, *OwnerGuid.ToString(EGuidFormats::DigitsWithHyphensInBraces)
+		, *ComponentGuid.ToString(EGuidFormats::DigitsWithHyphensInBraces)
+		, *HandleGuid.ToString(EGuidFormats::DigitsWithHyphensInBraces)
+		, *FPackageName::ObjectPathToSubObjectPath(Component->GetPathName()));
+#else
+	// In non-editor builds the component Guid is already combined with the actor and ready to be used
+	const FGuid HandleGuid = ComponentGuid;
+	UE_VLOG_UELOG(Component, LogSmartObject, Verbose, TEXT("Create Handle: A + C = %s (%s)")
+		, *HandleGuid.ToString(EGuidFormats::DigitsWithHyphensInBraces)
+		, *FPackageName::ObjectPathToSubObjectPath(Component->GetPathName()));
 #endif // WITH_EDITOR
 
-	// Compute hash manually from strings since GetTypeHash(FSoftObjectPath) relies on a FName which implements run-dependent hash computations.
-	const uint64 PathHash(HashCombine(GetTypeHash(AssetPathString), GetTypeHash(ObjectPath.GetSubPathString())));
-	const uint64 Id = (~FSmartObjectHandle::DynamicIdsBitMask & PathHash);
-	return FSmartObjectHandle(Id);
+	return HandleGuid;
 }

@@ -371,7 +371,7 @@ public:
 	 * @return true when component is successfully registered, false otherwise
 	 */
 	bool RegisterSmartObject(USmartObjectComponent& SmartObjectComponent);
-	
+
 	/**
 	 * Creates a new smart object runtime instance from an external system.
 	 * @param Definition Smart object definition that the entry will use

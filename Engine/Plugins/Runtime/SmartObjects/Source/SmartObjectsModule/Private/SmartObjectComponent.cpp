@@ -1,12 +1,16 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SmartObjectComponent.h"
-
 #include "Engine/World.h"
+#include "Misc/PackageName.h"
+#include "Net/UnrealNetwork.h"
 #include "SmartObjectSubsystem.h"
 #include "VisualLogger/VisualLogger.h"
-#include "Net/UnrealNetwork.h"
+#if WITH_EDITOR
+#include "UObject/ObjectSaveContext.h"
+#endif
 #include "UObject/UObjectThreadContext.h"
+#include "WorldPartition/ActorInstanceGuids.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SmartObjectComponent)
 
@@ -27,6 +31,59 @@ void USmartObjectComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>
 	
 	DISABLE_REPLICATED_PROPERTY(USmartObjectComponent, DefinitionRef);
 	DISABLE_REPLICATED_PROPERTY(USmartObjectComponent, RegisteredHandle);
+}
+
+void USmartObjectComponent::ValidateGUID()
+{
+	if (!ComponentGuid.IsValid())
+	{
+		UpdateGUID();
+	}
+	else
+	{
+		UE_SUPPRESS(LogSmartObject, Verbose,
+		{
+			if (const AActor* Owner = GetOwner())
+			{
+				const FGuid OwnerGuid = FActorInstanceGuid::GetActorInstanceGuid(*Owner);
+				UE_VLOG_UELOG(this, LogSmartObject, Verbose, TEXT("Valid Guid:    A:%s + C:%s = %s (%s)")
+					, *OwnerGuid.ToString(EGuidFormats::DigitsWithHyphensInBraces)
+					, *ComponentGuid.ToString(EGuidFormats::DigitsWithHyphensInBraces)
+					, *FGuid::Combine(ComponentGuid, OwnerGuid).ToString(EGuidFormats::DigitsWithHyphensInBraces)
+					, *FPackageName::ObjectPathToSubObjectPath(GetPathName())
+				);
+			}
+		})
+	}
+}
+
+void USmartObjectComponent::UpdateGUID()
+{
+#if WITH_EDITOR
+	// This case covers old components that were never saved with a Guid
+	// and is required for deterministic cooking
+	if (IsRunningCookCommandlet())
+	{
+		ComponentGuid = FGuid::NewDeterministicGuid(GetFullName());
+	}
+	else
+#endif
+	{
+		ComponentGuid = FGuid::NewGuid();
+	}
+
+	UE_SUPPRESS(LogSmartObject, Verbose,
+		{
+			if (const AActor * Owner = GetOwner())
+			{
+				const FGuid OwnerGuid = FActorInstanceGuid::GetActorInstanceGuid(*GetOwner());
+				UE_VLOG_UELOG(this, LogSmartObject, Verbose, TEXT("Updating Guid: A:%s + C:%s = %s (%s)")
+					, *OwnerGuid.ToString(EGuidFormats::DigitsWithHyphensInBraces)
+					, *ComponentGuid.ToString(EGuidFormats::DigitsWithHyphensInBraces)
+					, *FGuid::Combine(ComponentGuid, OwnerGuid).ToString(EGuidFormats::DigitsWithHyphensInBraces)
+					, *FPackageName::ObjectPathToSubObjectPath(GetPathName()));
+			}
+		})
 }
 
 void USmartObjectComponent::PostInitProperties()
@@ -126,11 +183,22 @@ void USmartObjectComponent::Serialize(FArchive& Ar)
 	}
 }
 
-#if WITH_EDITOR
+void USmartObjectComponent::PostDuplicate(EDuplicateMode::Type DuplicateMode)
+{
+	Super::PostDuplicate(DuplicateMode);
+	if (DuplicateMode == EDuplicateMode::Normal)
+	{
+		UpdateGUID();
+	}
+}
+
 void USmartObjectComponent::OnRegister()
 {
 	Super::OnRegister();
 
+	ValidateGUID();
+
+#if WITH_EDITOR
 	const UWorld* World = GetWorld();
 	if (World != nullptr && !World->IsGameWorld())
 	{
@@ -149,8 +217,10 @@ void USmartObjectComponent::OnRegister()
 			}
 		});
 	}
+#endif // WITH_EDITOR
 }
 
+#if WITH_EDITOR
 void USmartObjectComponent::OnUnregister()
 {
 	if (OnSavingDefinitionDelegateHandle.IsValid())
@@ -166,6 +236,13 @@ void USmartObjectComponent::OnUnregister()
 	}
 
 	Super::OnUnregister();
+}
+
+void USmartObjectComponent::PostEditImport()
+{
+	Super::PostEditImport();
+
+	UpdateGUID();
 }
 #endif // WITH_EDITOR
 
@@ -395,7 +472,7 @@ bool USmartObjectComponent::IsSmartObjectEnabledForReason(const FGameplayTag Rea
 
 TStructOnScope<FActorComponentInstanceData> USmartObjectComponent::GetComponentInstanceData() const
 {
-	return MakeStructOnScope<FActorComponentInstanceData, FSmartObjectComponentInstanceData>(this, DefinitionRef);
+	return MakeStructOnScope<FActorComponentInstanceData, FSmartObjectComponentInstanceData>(this);
 }
 
 #if WITH_EDITOR
@@ -413,6 +490,24 @@ void USmartObjectComponent::PostEditChangeProperty(FPropertyChangedEvent& Proper
 	CachedDefinitionAssetVariation = nullptr;
 
 	OnSmartObjectChanged.Broadcast(*this);
+}
+
+void USmartObjectComponent::PreSave(FObjectPreSaveContext SaveContext)
+{
+	Super::PreSave(SaveContext);
+
+	if (!IsTemplate())
+	{
+		// Make sure all saved components have a valid Guid.
+		ValidateGUID();
+
+		// In cooked build the ActorGuid is not available after component registration
+		// so we combine them to store the final one that will be used directly by CreateHandleForComponent.
+		if (SaveContext.IsCooking())
+		{
+			ComponentGuid = FSmartObjectHandleFactory::CreateHandleGuidFromComponent(this);
+		}
+	}
 }
 #endif // WITH_EDITOR
 
@@ -435,23 +530,20 @@ void FSmartObjectComponentInstanceData::ApplyToComponent(UActorComponent* Compon
 		// Clear cache to make sure we get an updated variation in case BP modified some parameters.
 		SmartObjectComponent->CachedDefinitionAssetVariation = nullptr;
 
-		// We only need to force a register if DefinitionAsset is currently null and a valid one was backed up.
-		// Reason is that our registration to the Subsystem depends on a valid definition so it can be skipped.
-		if (SmartObjectComponent->DefinitionRef != SmartObjectDefinitionRef
-			&& SmartObjectComponent->DefinitionRef.IsValid())
+		// We are about to change our Guid so we need to unregister from the subsystem first
+		if (SmartObjectComponent->IsRegistered())
 		{
-			SmartObjectComponent->DefinitionRef = SmartObjectDefinitionRef;
+			SmartObjectComponent->UnregisterFromSubsystem(ESmartObjectUnregistrationType::ForceRemove);
+		}
 
-			const UWorld* World = SmartObjectComponent->GetWorld();
-			if (World != nullptr && !World->IsGameWorld())
-			{
-				// Registering to the subsystem should only be attempted on registered component
-				// otherwise the OnRegister callback will take care of it.
-				if (SmartObjectComponent->IsRegistered())
-				{
-					SmartObjectComponent->RegisterToSubsystem();
-				}
-			}
+		SmartObjectComponent->ComponentGuid = OriginalGuid;
+		SmartObjectComponent->DefinitionRef = SmartObjectDefinitionRef;
+
+		// Registering to the subsystem should only be attempted on registered component
+		// otherwise the OnRegister callback will take care of it.
+		if (SmartObjectComponent->IsRegistered())
+		{
+			SmartObjectComponent->RegisterToSubsystem();
 		}
 	}
 

@@ -6,16 +6,16 @@
 #include "SmartObjectTypes.h"
 #include "SmartObjectPersistentCollection.generated.h"
 
-class UBillboardComponent;
 namespace EEndPlayReason { enum Type : int; }
 
-class USmartObjectDefinition;
+class ASmartObjectPersistentCollection;
+class UBillboardComponent;
 class USmartObjectComponent;
 class USmartObjectContainerRenderingComponent;
+class USmartObjectDefinition;
+class USmartObjectSubsystem;
 struct FSmartObjectContainer;
 struct FSmartObjectDefinitionReference;
-class USmartObjectSubsystem;
-class ASmartObjectPersistentCollection;
 
 /** Struct representing a unique registered component in the collection actor */
 USTRUCT()
@@ -23,11 +23,26 @@ struct SMARTOBJECTSMODULE_API FSmartObjectCollectionEntry
 {
 	GENERATED_BODY()
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FSmartObjectCollectionEntry() = default;
+	FSmartObjectCollectionEntry(const FSmartObjectCollectionEntry& Other) = default;
+	FSmartObjectCollectionEntry(FSmartObjectCollectionEntry&& Other) = default;
+	FSmartObjectCollectionEntry& operator=(const FSmartObjectCollectionEntry& Other) = default;
+	FSmartObjectCollectionEntry& operator=(FSmartObjectCollectionEntry&& Other) = default;
+	FSmartObjectCollectionEntry(const FSmartObjectHandle SmartObjectHandle, TNotNull<USmartObjectComponent*> SmartObjectComponent, const uint32 DefinitionIndex);
+	UE_DEPRECATED(5.6, "Use the constructor taking a pointer to the component instead.")
 	FSmartObjectCollectionEntry(const FSmartObjectHandle SmartObjectHandle, const USmartObjectComponent& SmartObjectComponent, const uint32 DefinitionIndex);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	const FSmartObjectHandle& GetHandle() const { return Handle; }
-	const FSoftObjectPath& GetPath() const	{ return Path; }
+
+#if WITH_EDITORONLY_DATA
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_DEPRECATED(5.6, "Use GetComponent instead.")
+	const FSoftObjectPath& GetPath() const	{ return Path_DEPRECATED; }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+#endif// WITH_EDITORONLY_DATA
+
 	USmartObjectComponent* GetComponent() const;
 	FTransform GetTransform() const { return Transform; }
 	const FBox& GetBounds() const { return Bounds; }
@@ -35,10 +50,7 @@ struct SMARTOBJECTSMODULE_API FSmartObjectCollectionEntry
 	uint32 GetDefinitionIndex() const { return DefinitionIdx; }
 	const FGameplayTagContainer& GetTags() const { return Tags; }
 
-	friend FString LexToString(const FSmartObjectCollectionEntry& CollectionEntry)
-	{
-		return FString::Printf(TEXT("%s - %s"), *CollectionEntry.Path.ToString(), *LexToString(CollectionEntry.Handle));
-	}
+	friend FString LexToString(const FSmartObjectCollectionEntry& CollectionEntry);
 
 protected:
 	// Only the collection can access the path since the way we reference the component
@@ -47,13 +59,16 @@ protected:
 
 #if WITH_EDITORONLY_DATA
 	void SetDefinitionIndex(const uint32 InDefinitionIndex) { DefinitionIdx = InDefinitionIndex; }
+
+	UE_DEPRECATED(5.6, "Use Component weak pointer instead.")
+	UPROPERTY()
+	FSoftObjectPath Path_DEPRECATED;
 #endif // WITH_EDITORONLY_DATA
 
 	UPROPERTY(VisibleAnywhere, Category = SmartObject)
 	FGameplayTagContainer Tags;
 
-	UPROPERTY()
-	FSoftObjectPath Path;
+	TWeakObjectPtr<USmartObjectComponent> Component;
 
 	UPROPERTY()
 	FTransform Transform;
@@ -128,11 +143,11 @@ protected:
 	friend ASmartObjectPersistentCollection;
 
 	// assumes SOComponent to not be part of the collection yet
-	FSmartObjectCollectionEntry* AddSmartObjectInternal(const FSmartObjectHandle Handle, const USmartObjectComponent& SOComponent);
-	UE_DEPRECATED(5.6, "Use the overload with the definition in the parameter list.")
+	FSmartObjectCollectionEntry* AddSmartObjectInternal(const FSmartObjectHandle Handle, TNotNull<USmartObjectComponent*> SOComponent);
+	UE_DEPRECATED(5.6, "Use the taking the pointer to the component instead.")
 	FSmartObjectCollectionEntry* AddSmartObjectInternal(const FSmartObjectHandle Handle, const USmartObjectDefinition&, const USmartObjectComponent& SOComponent)
 	{
-		return AddSmartObjectInternal(Handle, SOComponent);
+		return AddSmartObjectInternal(Handle, const_cast<USmartObjectComponent*>(&SOComponent));
 	}
 
 	UPROPERTY(VisibleAnywhere, Category = SmartObject)
@@ -141,8 +156,12 @@ protected:
 	UPROPERTY(VisibleAnywhere, Category = SmartObject)
 	TArray<FSmartObjectCollectionEntry> CollectionEntries;
 
+	UE_DEPRECATED(5.6, "Use HandleToComponentMappings instead.")
 	UPROPERTY()
-	TMap<FSmartObjectHandle, FSoftObjectPath> RegisteredIdToObjectMap;
+	TMap<FSmartObjectHandle, FSoftObjectPath> RegisteredIdToObjectMap_DEPRECATED;
+
+	UPROPERTY()
+	TMap<FSmartObjectHandle, TObjectPtr<USmartObjectComponent>> HandleToComponentMappings;
 
 	UPROPERTY(VisibleAnywhere, Category = SmartObject)
 	TArray<FSmartObjectDefinitionReference> DefinitionReferences;
@@ -155,6 +174,7 @@ protected:
 	FString GetFullName() const { return Owner ? Owner->GetFullName() : TEXT("None"); }
 
 	void ConvertDeprecatedDefinitionsToReferences();
+	void ConvertDeprecatedEntries();
 
 	UE_DEPRECATED(5.6, "Use DefinitionReferences instead.")
 	UPROPERTY()
