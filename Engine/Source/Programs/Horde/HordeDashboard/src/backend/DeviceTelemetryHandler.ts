@@ -234,7 +234,7 @@ export class PoolTelemetryHandler {
             platforms.set(platform.id, []);
          }
 
-         const poolName = this.pools.get(device.poolId)!.name;
+         const poolName = this.pools.get(device.poolId)?.name ?? "No Pool";
          const ratePercent = Math.floor(count / telemetry.length * 100);
          const reservable = device.enabled && !device.maintenanceTime;
 
