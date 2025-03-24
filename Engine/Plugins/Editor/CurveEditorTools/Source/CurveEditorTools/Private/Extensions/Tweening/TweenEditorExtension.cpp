@@ -6,8 +6,6 @@
 #include "CurveEditor.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Framework/MultiBox/MultiBoxExtender.h"
-#include "Math/Abstraction/TweenModelArray.h"
-#include "Math/Models/EditorTweenModel.h"
 #include "Misc/Optional.h"
 #include "Widgets/MVC/TweenToolbarController.h"
 
@@ -15,16 +13,7 @@ namespace UE::CurveEditorTools
 {
 FTweenEditorExtension::FTweenEditorExtension(TWeakPtr<FCurveEditor> InCurveEditor)
 	: WeakCurveEditor(InCurveEditor)
-	, TweenModelContainer(
-		MakeShared<TweeningUtilsEditor::FTweenModelArray>([this](TweeningUtilsEditor::EBlendFunction BlendFunction)
-		{
-			using FModel = TweeningUtilsEditor::TEditorTweenModel<FContextAwareTweeningModel>;
-			return MakeUnique<FModel>(
-				WeakCurveEditor,							// TTangentFlatteningTweenProxy arg
-				WeakCurveEditor, BlendFunction			// FContextAwareTweeningModel args
-				);
-		})
-		)
+	, TweenModelContainer(MakeShared<FCurveEditorTweenModels>(InCurveEditor))
 {}
 
 void FTweenEditorExtension::BindCommands(TSharedRef<FUICommandList> InCommandList)

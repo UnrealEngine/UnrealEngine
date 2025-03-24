@@ -3,6 +3,7 @@
 #include "TweenLogic.h"
 
 #include "ControlRigTweenModel.h"
+#include "ControlRigTweenModels.h"
 #include "EditMode/ControlRigEditMode.h"
 #include "Framework/Commands/UICommandList.h"
 #include "Math/Abstraction/TweenModelArray.h"
@@ -12,34 +13,9 @@
 
 namespace UE::ControlRigEditor
 {
-namespace TweenLogicDetail
-{
-static TUniquePtr<FControlRigTweenModel> MakeTweenModel(
-	TAttribute<TWeakPtr<ISequencer>> InSequencerAttr, const TSharedRef<FControlRigEditMode>& InOwningEditMode,
-	TweeningUtilsEditor::EBlendFunction BlendFunction
-	)
-{
-	using FModel = TweeningUtilsEditor::TEditorTweenModel<FControlRigTweenModel>;
-	TAttribute<TWeakPtr<FCurveEditor>> CurveEditorAttr = TAttribute<TWeakPtr<FCurveEditor>>::CreateLambda([SequencerAttr = InSequencerAttr]
-	{
-		const TSharedPtr<ISequencer> SequencerPin = SequencerAttr.Get().Pin();
-		return GetCurveEditorFromSequencer(SequencerPin);
-	});
-	
-	return MakeUnique<FModel>(
-		MoveTemp(CurveEditorAttr),										// TTangentFlatteningTweenProxy arg
-		MoveTemp(InSequencerAttr), InOwningEditMode, BlendFunction
-		);
-}
-}
-	
-FTweenLogic::FTweenLogic(TAttribute<TWeakPtr<ISequencer>> InSequencerAttr, const TSharedRef<FControlRigEditMode>& InOwningEditMode)
+FTweenLogic::FTweenLogic(const TAttribute<TWeakPtr<ISequencer>>& InSequencerAttr, const TSharedRef<FControlRigEditMode>& InOwningEditMode)
 	: CommandList(InOwningEditMode->GetCommandBindings().ToSharedRef())
-	, TweenModels(MakeShared<TweeningUtilsEditor::FTweenModelArray>(
-		[&InSequencerAttr, &InOwningEditMode](TweeningUtilsEditor::EBlendFunction BlendFunction)
-		{
-			return TweenLogicDetail::MakeTweenModel(InSequencerAttr, InOwningEditMode, BlendFunction);
-		}))
+	, TweenModels(MakeShared<FControlRigTweenModels>(InSequencerAttr, InOwningEditMode))
 	, Controllers(CommandList, TweenModels, TEXT("ControlRigTween"))
 {}
 

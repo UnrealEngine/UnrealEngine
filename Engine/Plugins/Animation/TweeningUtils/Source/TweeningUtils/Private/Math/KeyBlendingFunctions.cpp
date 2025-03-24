@@ -2,64 +2,67 @@
 
 #include "Math/KeyBlendingFunctions.h"
 
-#include "Math/KeyBlendInfo.h"
 #include "Math/Vector2D.h"
 
 namespace UE::TweeningUtils
 {
-double Blend_ControlsToTween(const FKeyBlendInfo& InBlendInfo)
+double Blend_ControlsToTween(double InBlendValue, const FVector2d& InBeforeBlendRange, const FVector2d& InAfterBlendRange)
 {
 	// Classic tween will move all to same location, not based on current time at all just blend and values
-	const double NormalizedBlendValue = (InBlendInfo.BlendValue + 1.0f) * 0.5f;
-	const double Value = InBlendInfo.BeforeBlendRange.Y + (InBlendInfo.AfterBlendRange.Y - InBlendInfo.BeforeBlendRange.Y) * (NormalizedBlendValue);
+	const double NormalizedBlendValue = (InBlendValue + 1.0f) * 0.5f;
+	const double Value = InBeforeBlendRange.Y + (InAfterBlendRange.Y - InBeforeBlendRange.Y) * (NormalizedBlendValue);
 	return Value;
 }
 
-double Blend_PushPull(const FKeyBlendInfo& InBlendInfo)
+double Blend_PushPull(double InBlendValue, const FVector2d& InBeforeBlendRange, const FVector2d& InCurrent, const FVector2d& InAfterBlendRange)
 {
-	if (FMath::IsNearlyEqual(InBlendInfo.AfterBlendRange.X, InBlendInfo.BeforeBlendRange.X))
+	if (FMath::IsNearlyEqual(InAfterBlendRange.X, InBeforeBlendRange.X))
 	{
-		return InBlendInfo.Current.Y;
+		return InCurrent.Y;
 	}
-	const double T = (InBlendInfo.Current.X - InBlendInfo.BeforeBlendRange.X) / (InBlendInfo.AfterBlendRange.X - InBlendInfo.BeforeBlendRange.X);
-	const double ValueAtT = InBlendInfo.BeforeBlendRange.Y + T * (InBlendInfo.AfterBlendRange.Y - InBlendInfo.BeforeBlendRange.Y);
+	const double T = (InCurrent.X - InBeforeBlendRange.X) / (InAfterBlendRange.X - InBeforeBlendRange.X);
+	const double ValueAtT = InBeforeBlendRange.Y + T * (InAfterBlendRange.Y - InBeforeBlendRange.Y);
 	double NewValue;
-	if (InBlendInfo.BlendValue < 0.0)
+	if (InBlendValue < 0.0)
 	{
-		NewValue = InBlendInfo.Current.Y + (-1.0 * InBlendInfo.BlendValue) * (ValueAtT - InBlendInfo.Current.Y);
+		NewValue = InCurrent.Y + (-1.0 * InBlendValue) * (ValueAtT - InCurrent.Y);
 	}
 	else
 	{
-		const double AmplifyValueAtT = InBlendInfo.Current.Y + (InBlendInfo.Current.Y - ValueAtT);
-		NewValue = InBlendInfo.Current.Y + InBlendInfo.BlendValue * (AmplifyValueAtT - InBlendInfo.Current.Y);
+		const double AmplifyValueAtT = InCurrent.Y + (InCurrent.Y - ValueAtT);
+		NewValue = InCurrent.Y + InBlendValue * (AmplifyValueAtT - InCurrent.Y);
 	}
 	return NewValue;
 }
 
-double Blend_Neighbor(const FKeyBlendInfo& InBlendInfo)
+double Blend_Neighbor(double InBlendValue, const FVector2d& InBeforeBlendRange, const FVector2d& InCurrent, const FVector2d& InAfterBlendRange)
 {
-	double NewValue = InBlendInfo.Current.Y;
-	if (InBlendInfo.BlendValue < 0.0)
+	double NewValue = InCurrent.Y;
+	if (InBlendValue < 0.0)
 	{
-		NewValue = InBlendInfo.Current.Y + (-1.0 * InBlendInfo.BlendValue) * (InBlendInfo.BeforeBlendRange.Y - InBlendInfo.Current.Y);
+		NewValue = InCurrent.Y + (-1.0 * InBlendValue) * (InBeforeBlendRange.Y - InCurrent.Y);
 	}
 	else
 	{
-		NewValue = InBlendInfo.Current.Y + InBlendInfo.BlendValue * (InBlendInfo.AfterBlendRange.Y - InBlendInfo.Current.Y);
+		NewValue = InCurrent.Y + InBlendValue * (InAfterBlendRange.Y - InCurrent.Y);
 	}
 	return NewValue;
 }
-
-double Blend_Relative(const FKeyBlendInfo& InBlendInfo)
+	
+double Blend_Relative(double InBlendValue, 
+	const FVector2d& InBeforeBlendRange, const FVector2d& InFirstBlended,
+	const FVector2d& InCurrent,
+	const FVector2d& InLastBlended, const FVector2d& InAfterBlendRange
+)
 {
-	double NewValue = InBlendInfo.Current.Y;
-	if (InBlendInfo.BlendValue < 0.0)
+	double NewValue = InCurrent.Y;
+	if (InBlendValue < 0.0)
 	{
-		NewValue = InBlendInfo.Current.Y + (-1.0 * InBlendInfo.BlendValue) * (InBlendInfo.BeforeBlendRange.Y - InBlendInfo.FirstBlended.Y);
+		NewValue = InCurrent.Y + (-1.0 * InBlendValue) * (InBeforeBlendRange.Y - InFirstBlended.Y);
 	}
 	else
 	{
-		NewValue = InBlendInfo.Current.Y + InBlendInfo.BlendValue * (InBlendInfo.AfterBlendRange.Y - InBlendInfo.LastBlended.Y);
+		NewValue = InCurrent.Y + InBlendValue * (InAfterBlendRange.Y - InLastBlended.Y);
 	}
 	return NewValue;
 }
@@ -82,29 +85,32 @@ static float SCurve(float X, float Slope, float Width, float Height, float XShif
 }
 }
 
-double Blend_Ease(const FKeyBlendInfo& InBlendInfo)
+double Blend_Ease(
+	double InBlendValue, 
+	const FVector2d& InBeforeBlendRange, const FVector2d& InCurrent, const FVector2d& InAfterBlendRange
+	)
 {
-	if (FMath::IsNearlyEqual(InBlendInfo.AfterBlendRange.X, InBlendInfo.BeforeBlendRange.X))
+	if (FMath::IsNearlyEqual(InAfterBlendRange.X, InBeforeBlendRange.X))
 	{
-		return InBlendInfo.Current.Y;
+		return InCurrent.Y;
 	}
-	const double Source = InBlendInfo.Current.Y;
-	const double FullTimeDiff = InBlendInfo.AfterBlendRange.X - InBlendInfo.BeforeBlendRange.X;
-	const double AbsValue = FMath::Abs(InBlendInfo.BlendValue);
-	const double X = InBlendInfo.Current.X - InBlendInfo.BeforeBlendRange.X;
+	const double Source = InCurrent.Y;
+	const double FullTimeDiff = InAfterBlendRange.X - InBeforeBlendRange.X;
+	const double AbsValue = FMath::Abs(InBlendValue);
+	const double X = InCurrent.X - InBeforeBlendRange.X;
 	const double Ratio = X / FullTimeDiff;
 	double Shift, Delta, Base;
-	if (InBlendInfo.BlendValue > 0)
+	if (InBlendValue > 0)
 	{
 		Shift = -1.0;
-		Delta = InBlendInfo.AfterBlendRange.Y - Source;
+		Delta = InAfterBlendRange.Y - Source;
 		Base = Source;
 	}
 	else
 	{
 		Shift = 0.0;
-		Delta = Source - InBlendInfo.BeforeBlendRange.Y;
-		Base = InBlendInfo.BeforeBlendRange.Y;
+		Delta = Source - InBeforeBlendRange.Y;
+		Base = InBeforeBlendRange.Y;
 	}
 	const double Slope = 5.0 * AbsValue;
 	const double EaseY = Private::BlendToEase::SCurve(Ratio, Slope, 2.0, 2.0, Shift, Shift);
@@ -113,19 +119,19 @@ double Blend_Ease(const FKeyBlendInfo& InBlendInfo)
 	return NewValue;
 }
 
-double Blend_SmoothRough(const FKeyBlendInfo& InBlendInfo)
+double Blend_SmoothRough(double InBlendValue, const FVector2d& InBeforeCurrent, const FVector2d& InCurrent, const FVector2d& InAfterCurrent)
 {
-	const double PrevVal = InBlendInfo.BeforeCurrent.Y;
-	const double CurVal = InBlendInfo.Current.Y;
-	const double NextVal = InBlendInfo.AfterCurrent.Y;
+	const double PrevVal = InBeforeCurrent.Y;
+	const double CurVal = InCurrent.Y;
+	const double NextVal = InAfterCurrent.Y;
 	const double NewValue = (PrevVal * 0.25 + CurVal * 0.5 + NextVal * 0.25);
-	if (InBlendInfo.BlendValue < 0.0)
+	if (InBlendValue < 0.0)
 	{
-		return InBlendInfo.Current.Y + (-1.0 * InBlendInfo.BlendValue) * (NewValue - InBlendInfo.Current.Y);
+		return InCurrent.Y + (-1.0 * InBlendValue) * (NewValue - InCurrent.Y);
 	}
 	else
 	{
-		return InBlendInfo.Current.Y + InBlendInfo.BlendValue * (InBlendInfo.Current.Y - NewValue);
+		return InCurrent.Y + InBlendValue * (InCurrent.Y - NewValue);
 	}
 }
 }

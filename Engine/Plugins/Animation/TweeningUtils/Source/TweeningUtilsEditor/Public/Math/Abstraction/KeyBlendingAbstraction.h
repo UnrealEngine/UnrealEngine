@@ -13,7 +13,6 @@ class FUICommandInfo;
 struct FLinearColor;
 struct FSlateBrush;
 template<typename T> struct TOptional;
-namespace UE::TweeningUtils { struct FKeyBlendInfo; }
 
 /** The following just contains some utils that is common in UI code. Tools can opt for their own description but using this helps with consistency. */
 namespace UE::TweeningUtilsEditor
@@ -47,9 +46,6 @@ enum class EBlendFunction : uint8
 TWEENINGUTILSEDITOR_API FString BlendFunctionToString(EBlendFunction InFunction);
 /** @return The EBlendFunction encoded by InString. */
 TWEENINGUTILSEDITOR_API TOptional<EBlendFunction> LexBlendFunction(const FString& InString);
-	
-/** Evaluates the function */
-TWEENINGUTILSEDITOR_API double EvaluateBlend(EBlendFunction InFunction, const TweeningUtils::FKeyBlendInfo& InBlendInfo);
 
 /** @return The command that is used to select the function in most UI. */
 TWEENINGUTILSEDITOR_API TSharedPtr<FUICommandInfo> GetCommandForBlendFunction(EBlendFunction InFunction);

@@ -85,7 +85,8 @@ namespace UnrealBuildTool.Rules
                     "Constraints",
                     "AnimationEditMode",
 					"SequencerWidgets",
-					"DeveloperSettings"
+					"DeveloperSettings",
+					"TweeningUtils"
 				}
             );
 

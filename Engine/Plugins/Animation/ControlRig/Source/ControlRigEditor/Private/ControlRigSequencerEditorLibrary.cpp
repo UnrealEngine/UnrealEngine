@@ -410,7 +410,7 @@ bool UControlRigSequencerEditorLibrary::TweenControlRig(ULevelSequence* LevelSeq
 	{
 		LevelSequence->GetMovieScene()->Modify();
 		
-		FControlRigTweenModel BlendTool(WeakSequencer, EBlendFunction::ControlsToTween);
+		TControlRigTweenModel<EBlendFunction::ControlsToTween> BlendTool(WeakSequencer); 
 		BlendTool.StartBlendOperationWithControlRigs({ ControlRig });
 		BlendTool.BlendValues(TweenValue);
 		BlendTool.StopBlendOperation();
@@ -421,19 +421,32 @@ bool UControlRigSequencerEditorLibrary::TweenControlRig(ULevelSequence* LevelSeq
 
 namespace UE::ControlRigEditor::SequencerLibraryDetail
 {
-	static TweeningUtilsEditor::EBlendFunction ConvertBlendFunction(EAnimToolBlendOperation Operation)
+static bool BlendSingle(
+	const TWeakPtr<ISequencer>& InWeakSequencer,
+	const TWeakPtr<FControlRigEditMode> InWeakMode,
+	EAnimToolBlendOperation InOperation,
+	double InBlendValue
+	)
+{
+	using namespace TweeningUtilsEditor;
+	
+	switch (InOperation)
 	{
-		switch (Operation)
-		{
-		case EAnimToolBlendOperation::Tween: return TweeningUtilsEditor::EBlendFunction::ControlsToTween;
-		case EAnimToolBlendOperation::BlendToNeighbor: return TweeningUtilsEditor::EBlendFunction::BlendNeighbor;
-		case EAnimToolBlendOperation::PushPull: return TweeningUtilsEditor::EBlendFunction::PushPull;
-		case EAnimToolBlendOperation::BlendRelative: return TweeningUtilsEditor::EBlendFunction::BlendRelative;
-		case EAnimToolBlendOperation::BlendToEase: return TweeningUtilsEditor::EBlendFunction::BlendEase;
-		case EAnimToolBlendOperation::SmoothRough: return TweeningUtilsEditor::EBlendFunction::SmoothRough;
-		default: checkNoEntry(); return TweeningUtilsEditor::EBlendFunction::ControlsToTween;;
-		}
+	case EAnimToolBlendOperation::Tween:
+		return TControlRigTweenModel<EBlendFunction::ControlsToTween>(InWeakSequencer, InWeakMode).BlendSingle(InBlendValue);
+	case EAnimToolBlendOperation::BlendToNeighbor:
+		return TControlRigTweenModel<EBlendFunction::BlendNeighbor>(InWeakSequencer, InWeakMode).BlendSingle(InBlendValue);
+	case EAnimToolBlendOperation::PushPull:
+		return TControlRigTweenModel<EBlendFunction::PushPull>(InWeakSequencer, InWeakMode).BlendSingle(InBlendValue);
+	case EAnimToolBlendOperation::BlendRelative:
+		return TControlRigTweenModel<EBlendFunction::BlendRelative>(InWeakSequencer, InWeakMode).BlendSingle(InBlendValue);
+	case EAnimToolBlendOperation::BlendToEase:
+		return TControlRigTweenModel<EBlendFunction::BlendEase>(InWeakSequencer, InWeakMode).BlendSingle(InBlendValue);
+	case EAnimToolBlendOperation::SmoothRough:
+		return TControlRigTweenModel<EBlendFunction::SmoothRough>(InWeakSequencer, InWeakMode).BlendSingle(InBlendValue);
+	default: ensure(false); return false;
 	}
+}
 }
 
 bool UControlRigSequencerEditorLibrary::BlendValuesOnSelected(ULevelSequence* LevelSequence, EAnimToolBlendOperation BlendOperation, float BlendValue)
@@ -450,9 +463,7 @@ bool UControlRigSequencerEditorLibrary::BlendValuesOnSelected(ULevelSequence* Le
 			TWeakPtr<FControlRigEditMode> WeakMode = StaticCastSharedRef<FControlRigEditMode, FEdMode>(EditMode->AsShared()).ToWeakPtr();
 			LevelSequence->GetMovieScene()->Modify();
 			
-			const EBlendFunction BlendFunction = SequencerLibraryDetail::ConvertBlendFunction(BlendOperation);
-			FControlRigTweenModel BlendTool(WeakSequencer, WeakMode, BlendFunction);
-			return BlendTool.BlendSingle(BlendValue);
+			return SequencerLibraryDetail::BlendSingle(WeakSequencer, WeakMode, BlendOperation, BlendValue);
 		}
 	}
 	return false;

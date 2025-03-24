@@ -6,8 +6,6 @@
 #include "Internationalization/Internationalization.h"
 #include "Internationalization/Text.h"
 #include "Math/Color.h"
-#include "Math/KeyBlendInfo.h"
-#include "Math/KeyBlendingFunctions.h"
 #include "Misc/Optional.h"
 #include "Styling/SlateBrush.h"
 #include "Templates/SharedPointer.h"
@@ -20,10 +18,7 @@ namespace UE::TweeningUtilsEditor
 {
 struct FStaticBlendFunctionData
 {
-	using FBlendFunctionPtr = double(*)(const TweeningUtils::FKeyBlendInfo& InBlendInfo);
-	
 	const EBlendFunction Type;
-	const FBlendFunctionPtr EvaluationFunctionPtr;
 	const TWeakPtr<FUICommandInfo> Command; // Don't keep the command in a strong pointer case FTweeningUtilsCommands singleton gets destroyed
 	const FText Label;
 	const FText Abbreviation;
@@ -33,7 +28,6 @@ struct FStaticBlendFunctionData
 	
 	FStaticBlendFunctionData(
 		EBlendFunction InType,
-		FBlendFunctionPtr InEvaluationFunctionPtr,
 		TSharedPtr<FUICommandInfo> InCommand,
 		FText InLabel,
 		FText InAbbreviation,
@@ -41,7 +35,6 @@ struct FStaticBlendFunctionData
 		FString InStringEncoding
 		)
 		: Type(InType)
-		, EvaluationFunctionPtr(InEvaluationFunctionPtr)
 		, Command(MoveTemp(InCommand))
 		, Label(MoveTemp(InLabel))
 		, Abbreviation(MoveTemp(InAbbreviation))
@@ -72,42 +65,42 @@ static FStaticBlendFunctionData& GetFunctionData(EBlendFunction InFunction)
 	static FStaticBlendFunctionData Data[Num] =
 	{
 		FStaticBlendFunctionData(
-			EBlendFunction::BlendNeighbor, &TweeningUtils::Blend_Neighbor, FTweeningUtilsCommands::Get().SetTweenBlendNeighbor,
+			EBlendFunction::BlendNeighbor, FTweeningUtilsCommands::Get().SetTweenBlendNeighbor,
 			LOCTEXT("BlendNeighbor.Label", "Blend Neighbor"),
 			LOCTEXT("BlendNeighbour.Abbreviation", "BN"),
 			LOCTEXT("BlendNeighbour.Description", "Blend to the next or previous values for selected keys."),
 			TEXT("BlendNeighbour")
 		),
 		FStaticBlendFunctionData(
-			EBlendFunction::PushPull, &TweeningUtils::Blend_PushPull, FTweeningUtilsCommands::Get().SetTweenPushPull,
+			EBlendFunction::PushPull, FTweeningUtilsCommands::Get().SetTweenPushPull,
 			LOCTEXT("PushPull.Label", "Push / Pull"),
 			LOCTEXT("PushPull.Abbreviation", "PP"),
 			LOCTEXT("PushPull.Description", "Push or pull the values to the interpolation between the previous and next keys"),
 			TEXT("PushPull")
 		),
 		FStaticBlendFunctionData(
-			EBlendFunction::BlendEase, &TweeningUtils::Blend_Ease, FTweeningUtilsCommands::Get().SetTweenBlendEase,
+			EBlendFunction::BlendEase, FTweeningUtilsCommands::Get().SetTweenBlendEase,
 			LOCTEXT("BlendEase.Label", "Blend Ease"),
 			LOCTEXT("BlendEase.Abbreviation", "BE"),
 			LOCTEXT("BlendEase.Description", "Blend with an ease falloff to the next or previous value for selected keys"),
 			TEXT("BlendEase")
 		),
 		FStaticBlendFunctionData(
-			EBlendFunction::ControlsToTween, &TweeningUtils::Blend_ControlsToTween, FTweeningUtilsCommands::Get().SetControlsToTween,
+			EBlendFunction::ControlsToTween, FTweeningUtilsCommands::Get().SetControlsToTween,
 			LOCTEXT("ControlsToTween.Label", "Tween"),
 			LOCTEXT("ControlsToTween.Abbreviation", "TW"),
 			LOCTEXT("ControlsToTween.Description", "Interpolates between the previous and next keys"),
 			TEXT("Tween")
 		),
 		FStaticBlendFunctionData(
-			EBlendFunction::BlendRelative, &TweeningUtils::Blend_Relative, FTweeningUtilsCommands::Get().SetTweenBlendRelative,
+			EBlendFunction::BlendRelative, FTweeningUtilsCommands::Get().SetTweenBlendRelative,
 			LOCTEXT("BlendRelative.Label", "Blend Relative"),
 			LOCTEXT("BlendRelative.Abbreviation", "BR"),
 			LOCTEXT("BlendRelative.Description", "Blend relative to the next or previous value for selected keys"),
 			TEXT("BlendRelative")
 		),
 		FStaticBlendFunctionData(
-			EBlendFunction::SmoothRough, &TweeningUtils::Blend_SmoothRough, FTweeningUtilsCommands::Get().SetTweenSmoothRough,
+			EBlendFunction::SmoothRough, FTweeningUtilsCommands::Get().SetTweenSmoothRough,
 			LOCTEXT("SmoothRough.Label", "Smooth Rough"),
 			LOCTEXT("SmoothRough.Abbreviation", "SR"),
 			LOCTEXT("SmoothRough.Description", "Make selected keys smooth or rough"),
@@ -135,11 +128,6 @@ TOptional<EBlendFunction> LexBlendFunction(const FString& InString)
 		}
 	}
 	return {};
-}
-	
-double EvaluateBlend(EBlendFunction InFunction, const TweeningUtils::FKeyBlendInfo& InBlendInfo)
-{
-	return GetFunctionData(InFunction).EvaluationFunctionPtr(InBlendInfo);
 }
 
 TSharedPtr<FUICommandInfo> GetCommandForBlendFunction(EBlendFunction InFunction)

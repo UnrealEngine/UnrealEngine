@@ -92,7 +92,7 @@ static void AppendKeyArray(
 				else //not contiguous, so need to add to the OutKeyMap
 				{
 					//now start new set with the new index
-					KeyArray.Add(ContiguousKeyIndices);
+					KeyArray.AddBlendRange(ContiguousKeyIndices);
 					ContiguousKeyIndices.Reset();
 					ContiguousKeyIndices.Add(AllKeysIndex);
 				}
@@ -104,7 +104,7 @@ static void AppendKeyArray(
 		}
 		if (ContiguousKeyIndices.Num() > 0)
 		{
-			KeyArray.Add(ContiguousKeyIndices);
+			KeyArray.AddBlendRange(ContiguousKeyIndices);
 			ContiguousKeyIndices.Reset();
 		}
 	}
@@ -121,28 +121,19 @@ static TMap<FCurveModelID, FContiguousKeyMapping::FContiguousKeysArray> ComputeK
 	return KeyMap;
 }
 
-FContiguousKeyMapping::FContiguousKeys::FContiguousKeys(
-	const TArray<FKeyHandle>& AllKeyHandles, const TArray<FVector2d>& AllKeyPositions, const TArray<int32>& InContiguousKeyIndices
-	)
-	: Indices(InContiguousKeyIndices)
-	, PreviousIndex(AllKeyHandles.IsValidIndex(Indices[0] - 1) ? Indices[0] - 1 : INDEX_NONE)
-	, NextIndex(AllKeyHandles.IsValidIndex(Indices[Indices.Num() -1] + 1) ? Indices[Indices.Num() -1] + 1 : INDEX_NONE)
+void FBlendRangesData::AddBlendRange(const TArray<int32>& InContiguousKeyIndices)
 {
-	check(AllKeyHandles.Num() > 0 && AllKeyPositions.Num() == AllKeyHandles.Num() && InContiguousKeyIndices.Num() > 0);
+	if (AllKeyPositions.Num() > 0 && InContiguousKeyIndices.Num() > 0)
+	{
+		KeysArray.Add(FContiguousKeys(AllKeyPositions, InContiguousKeyIndices));
+	}
 }
 
-FContiguousKeyMapping::FContiguousKeysArray::FContiguousKeysArray(
-	const TArray<FKeyHandle>& InAllKeyHandles, const TArray<FVector2d>& InAllKeyPositions
-	)
-	: AllKeyHandles(InAllKeyHandles)
-	, AllKeyPositions(InAllKeyPositions)
-{}
-
-void FContiguousKeyMapping::FContiguousKeysArray::Add(const TArray<int32>& InContiguousKeyIndices)
+void FContiguousKeyMapping::FContiguousKeysArray::AddBlendRange(const TArray<int32>& InContiguousKeyIndices)
 {
 	if (AllKeyHandles.Num() > 0 && AllKeyPositions.Num() == AllKeyHandles.Num() && InContiguousKeyIndices.Num() > 0)
 	{
-		KeysArray.Add(FContiguousKeys(AllKeyHandles, AllKeyPositions, InContiguousKeyIndices));
+		KeysArray.Add(FContiguousKeys(AllKeyPositions, InContiguousKeyIndices));
 	}
 }
 

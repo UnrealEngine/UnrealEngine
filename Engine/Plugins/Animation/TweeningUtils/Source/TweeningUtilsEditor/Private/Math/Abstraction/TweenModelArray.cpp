@@ -9,74 +9,53 @@
 
 namespace UE::TweeningUtilsEditor
 {
-TOptional<EBlendFunction> FTweenModelArray::GetBlendFunctionType(const FTweenModel& InTweenModelToFind) const
-{
-	for (int32 Index = 0; Index < Models.size(); ++Index)
-	{
-		const TUniquePtr<FTweenModel>& TweenModel = Models[Index];
-		if (&InTweenModelToFind == TweenModel.Get())
-		{
-			return static_cast<EBlendFunction>(Index);
-		}
-	}
-	return {};
-}
-
-const FTweenModel* FTweenModelArray::GetBlendFunction(EBlendFunction InBlendFunction) const
-{
-	const int32 Index = static_cast<int32>(InBlendFunction);
-	return ensure(Index >= 0 && Index < Models.size()) ? Models[Index].Get() : nullptr;
-}
-
 void FTweenModelArray::ForEachModel(const TFunctionRef<void(FTweenModel&)> InConsumer) const
 {
-	for (const TUniquePtr<FTweenModel>& TweenModel : Models)
+	for (const FTweenModelUIEntry& DisplayInfo : TweenModels)
 	{
-		if (TweenModel) // Handle that case that the API user that constructed this FBuiltInTweenModelContainer, did not specify this built-in function.
-		{
-			InConsumer(*TweenModel.Get());
-		}
+		const TUniquePtr<FTweenModel>& TweenModel = DisplayInfo.TweenModel;
+		InConsumer(*TweenModel.Get());
 	}
 }
 
 FTweenModel* FTweenModelArray::GetModel(int32 InIndex) const
 {
-	return Models[InIndex].Get();
+	return TweenModels[InIndex].TweenModel.Get();
 }
 
-TSharedPtr<FUICommandInfo> FTweenModelArray::GetCommandForModel(const FTweenModel& InFunction) const
+TSharedPtr<FUICommandInfo> FTweenModelArray::GetCommandForModel(const FTweenModel& InModel) const
 {
-	const TOptional<EBlendFunction> Function = GetBlendFunctionType(InFunction);
-	return Function ? GetCommandForBlendFunction(*Function) : nullptr;
+	const int32 Index = IndexOf(InModel);
+	return TweenModels.IsValidIndex(Index) ? TweenModels[Index].DisplayInfo.Command : nullptr;
 }
 
-const FSlateBrush* FTweenModelArray::GetIconForModel(const FTweenModel& InFunction) const
+const FSlateBrush* FTweenModelArray::GetIconForModel(const FTweenModel& InModel) const
 {
-	const TOptional<EBlendFunction> Function = GetBlendFunctionType(InFunction);
-	return Function ? GetUntintedIconForTweenFunction(*Function) : nullptr;
+	const int32 Index = IndexOf(InModel);
+	return TweenModels.IsValidIndex(Index) ? TweenModels[Index].DisplayInfo.Brush : nullptr;
 }
 
-FLinearColor FTweenModelArray::GetColorForModel(const FTweenModel& InFunction) const
+FLinearColor FTweenModelArray::GetColorForModel(const FTweenModel& InModel) const
 {
-	const TOptional<EBlendFunction> Function = GetBlendFunctionType(InFunction);
-	return Function ? GetTintColorForTweenFunction(*Function) : FLinearColor::White;
+	const int32 Index = IndexOf(InModel);
+	return TweenModels.IsValidIndex(Index) ? TweenModels[Index].DisplayInfo.Color : FLinearColor::White;
 }
 
-FText FTweenModelArray::GetLabelForModel(const FTweenModel& InFunction) const
+FText FTweenModelArray::GetLabelForModel(const FTweenModel& InModel) const
 {
-	const TOptional<EBlendFunction> Function = GetBlendFunctionType(InFunction);
-	return Function ? GetLabelForBlendFunction(*Function) : FText::GetEmpty();
+	const int32 Index = IndexOf(InModel);
+	return TweenModels.IsValidIndex(Index) ? TweenModels[Index].DisplayInfo.Label : FText::GetEmpty();
 }
 	
-FText FTweenModelArray::GetToolTipForModel(const FTweenModel& InFunction) const
+FText FTweenModelArray::GetToolTipForModel(const FTweenModel& InModel) const
 {
-	const TOptional<EBlendFunction> Function = GetBlendFunctionType(InFunction);
-	return Function ? GetDescriptionForBlendFunction(*Function) : FText::GetEmpty();
+	const int32 Index = IndexOf(InModel);
+	return TweenModels.IsValidIndex(Index) ? TweenModels[Index].DisplayInfo.ToolTip : FText::GetEmpty();
 }
 
-FString FTweenModelArray::GetModelIdentifier(const FTweenModel& InFunction) const
+FString FTweenModelArray::GetModelIdentifier(const FTweenModel& InModel) const
 {
-	const TOptional<EBlendFunction> Function = GetBlendFunctionType(InFunction);
-	return Function ? BlendFunctionToString(*Function) : FString();
+	const int32 Index = IndexOf(InModel);
+	return TweenModels.IsValidIndex(Index) ? TweenModels[Index].DisplayInfo.Identifier : FString();
 }
 }

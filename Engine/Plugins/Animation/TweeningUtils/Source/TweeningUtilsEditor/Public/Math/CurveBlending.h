@@ -6,31 +6,75 @@
 #include "CurveDataAbstraction.h"
 #include "CurveEditor.h"
 #include "CurveModel.h"
-#include "Math/KeyBlendInfo.h"
 
 #include <type_traits>
 
 namespace UE::TweeningUtilsEditor
 {
 /**
- * Invokes callback InDoBlend on all keys in InKeySelection.
- *
- * @note This function will call Modify on each curve.
- * 
- * @param InBlendValue The blend value to pass to InDoBlend
- * @param InCurveEditor Used to look up curves.
- * @param InKeySelection The selection to blend
- * @param InDoBlend	Does the blending
- * @return Whether InDoBlend was invokes at least once.
+ * A callable that knows how to blend a key at a time.
+ * Use AllBlendedKeys.AllKeyPositions[CurrentBlendRange.Indices[Index]] to get current key
  */
-template<typename TCallback> requires std::is_invocable_r_v<double, TCallback, const TweeningUtils::FKeyBlendInfo&>
-bool BlendCurves(float InBlendValue, const FCurveEditor& InCurveEditor, const FContiguousKeyMapping& InKeySelection, TCallback&& InDoBlend);
+template<typename TCallback>
+concept CBlendKeyCallable = std::is_invocable_r_v<double, TCallback,
+	const FCurveModelID& /*BlendedCurve*/,
+	const FContiguousKeyMapping::FContiguousKeysArray& /*AllBlendedKeys*/,
+	const FContiguousKeys& /*CurrentBlendRange*/,
+	int32 /*Index, i.e. the index into FContiguousKeys::Indices currently being blended.*/
+	>;
+/** Blends the specified keys by using a InBlendKeyCallback, which returns the new key value each key should have. */
+template<CBlendKeyCallable TCallback>
+bool BlendCurves_BySingleKey(const FCurveEditor& InCurveEditor, const FContiguousKeyMapping& InKeySelection, TCallback&& InBlendKeyCallback);
+	
+/**
+ * A callable that knows how to blend an entire range of keys at a time.
+ * 
+ * Blend values are written out to OutKeyHandles & OutKeyPositions, which are preallocated to be
+ * OutKeyHandles.Num() == OutKeyPositions.Num() == CurrentBlendRange.Indices.Num().
+ */
+template<typename TCallback>
+concept CBlendRangeCallback = std::is_invocable_v<TCallback,
+	const FCurveModelID& /*BlendedCurve*/,
+	const FContiguousKeyMapping::FContiguousKeysArray& /*AllBlendedKeys*/,
+	const FContiguousKeys& /*CurrentBlendRange*/,
+	TArray<FKeyHandle>& /*OutKeyHandles*/,
+	TArray<FKeyPosition>& /*OutKeyPositions*/
+	>;
+/**
+ * Generic helper function that invokes InBlendRangeCallback for each unbroken sub-range of keys in each curve.
+ * @return Whether any key value was changed.
+ */
+template<CBlendRangeCallback TCallback>
+bool BlendCurve_ByKeyRange(const FCurveEditor& InCurveEditor, const FContiguousKeyMapping& InKeySelection, TCallback&& InBlendRangeCallback);
 }
 
 namespace UE::TweeningUtilsEditor
 {
-template<typename TCallback> requires std::is_invocable_r_v<double, TCallback, const TweeningUtils::FKeyBlendInfo&>
-bool BlendCurves(float InBlendValue, const FCurveEditor& InCurveEditor, const FContiguousKeyMapping& InKeySelection, TCallback&& InDoBlend)
+template <CBlendKeyCallable TCallback>
+bool BlendCurves_BySingleKey(const FCurveEditor& InCurveEditor, const FContiguousKeyMapping& InKeySelection, TCallback&& InBlendKeyCallback)
+{
+	return BlendCurve_ByKeyRange(InCurveEditor, InKeySelection,
+		[&InBlendKeyCallback](
+			const FCurveModelID& CurveId,
+			const FContiguousKeyMapping::FContiguousKeysArray& AllBlendedKeys, const FContiguousKeys& CurrentBlendRange,
+			TArray<FKeyHandle>& OutKeyHandles, TArray<FKeyPosition>& OutKeyPositions
+		)
+		{
+			const TConstArrayView<FKeyHandle>& AllKeyHandles = AllBlendedKeys.AllKeyHandles;
+			const TConstArrayView<int32> Indices = CurrentBlendRange.Indices;
+
+			for (int32 Index = 0; Index < Indices.Num(); ++Index)
+			{
+				const double NewValue = InBlendKeyCallback(CurveId, AllBlendedKeys, CurrentBlendRange, Index);
+				const FVector2D& CurrentKey = AllBlendedKeys.GetCurrent(CurrentBlendRange, Index);
+				OutKeyPositions[Index] = FKeyPosition(CurrentKey.X, NewValue);
+				OutKeyHandles[Index] = AllKeyHandles[Indices[Index]];
+			}
+		});
+}
+
+template<CBlendRangeCallback TCallback>
+bool BlendCurve_ByKeyRange(const FCurveEditor& InCurveEditor, const FContiguousKeyMapping& InKeySelection, TCallback&& InBlendRangeCallback)
 {
 	bool bDidBlend = false;
 	
@@ -38,37 +82,22 @@ bool BlendCurves(float InBlendValue, const FCurveEditor& InCurveEditor, const FC
 	TArray<FKeyPosition> KeyPositions;
 	for (const TPair<FCurveModelID, FContiguousKeyMapping::FContiguousKeysArray>& KeysArray : InKeySelection.KeyMap)
 	{
-		FCurveModel* Curve = InCurveEditor.FindCurve(KeysArray.Key);
+		const FCurveModelID& ModelId = KeysArray.Key;
+		FCurveModel* Curve = InCurveEditor.FindCurve(ModelId);
 		if (!Curve)
 		{
 			continue;
 		}
 		Curve->Modify();
 		
-		const TConstArrayView<FKeyHandle>& AllKeyHandles = KeysArray.Value.AllKeyHandles;
-		const TConstArrayView<FVector2d>& AllKeyPositions = KeysArray.Value.AllKeyPositions;
-		for (const FContiguousKeyMapping::FContiguousKeys& Keys : KeysArray.Value.KeysArray)
+		const FContiguousKeyMapping::FContiguousKeysArray& CurveBlendedKeys = KeysArray.Value;
+		for (const FContiguousKeys& BlendRange : CurveBlendedKeys.KeysArray)
 		{
-			const TConstArrayView<int32>& Indices = Keys.Indices;
-				
-			// Get the key before & after the blended keys
-			const int32 BeforeIndex = Keys.PreviousIndex != INDEX_NONE ? Keys.PreviousIndex : Keys.Indices[0];
-			const FVector2d& BeforeBlendRange = AllKeyPositions[BeforeIndex];
-			const int32 AfterIndex = Keys.NextIndex != INDEX_NONE ? Keys.NextIndex : Indices[Indices.Num() - 1];
-			const FVector2d& AfterBlendRange = AllKeyPositions[AfterIndex];
-
-			const int32 NumIndices = Indices.Num();
+			const int32 NumIndices = BlendRange.Indices.Num();
 			KeyHandles.SetNum(NumIndices);
 			KeyPositions.SetNum(NumIndices);
 
-			// Move through every blended key and blend it
-			TweeningUtils::FKeyBlendInfo::ForEachKey(InBlendValue, BeforeBlendRange, AfterBlendRange, AllKeyPositions, Indices,
-				[&InDoBlend, &KeyPositions, &KeyHandles, &AllKeyHandles, &Indices](int32 Index, const TweeningUtils::FKeyBlendInfo& BlendInfo)
-				{
-					const double NewValue = InDoBlend(BlendInfo);
-					KeyPositions[Index] = FKeyPosition(BlendInfo.Current.X, NewValue);
-					KeyHandles[Index] = AllKeyHandles[Indices[Index]];
-				});
+			InBlendRangeCallback(ModelId, CurveBlendedKeys, BlendRange, KeyHandles, KeyPositions);
 				
 			Curve->SetKeyPositions(KeyHandles, KeyPositions);
 			bDidBlend = true;

@@ -3,37 +3,23 @@
 #pragma once
 
 #include "ITweenModelContainer.h"
-#include "KeyBlendingAbstraction.h"
 #include "Math/Models/TweenModel.h"
-#include "Templates/UniquePtr.h"
-
-#include <array>
-#include <type_traits>
+#include "TweenModelDisplayInfo.h"
+#include "Templates/UnrealTemplate.h"
 
 namespace UE::TweeningUtilsEditor
 {
-/** Contains all the functions from this module, i.e. those specified by EBlendFunction.  */
-class TWEENINGUTILSEDITOR_API FTweenModelArray : public ITweenModelContainer
+/** Backed by an array of tween models and their UI info. */
+class TWEENINGUTILSEDITOR_API FTweenModelArray : public ITweenModelContainer, public FNoncopyable
 {
 public:
 	
-	using FTweenArray = std::array<TUniquePtr<FTweenModel>, static_cast<int32>(EBlendFunction::Num)>;
-
-	explicit FTweenModelArray(FTweenArray InTweenModels) : Models(MoveTemp(InTweenModels)) {}
-	/** Util constructs the tween models using a factory function. */
-	template<typename TConstructTweenModel> requires std::is_invocable_r_v<TUniquePtr<FTweenModel>, TConstructTweenModel, EBlendFunction>
-	explicit FTweenModelArray(TConstructTweenModel&& InMakeTweenModel);
-
-	/** @return Gets the type of blend function the tween function corresponds to, or unset if you pass in a function not owned by this container. */
-	TOptional<EBlendFunction> GetBlendFunctionType(const FTweenModel& InTweenModelToFind) const;
-
-	/** @return The blend function identified by the enum. */
-	const FTweenModel* GetBlendFunction(EBlendFunction InBlendFunction) const;
+	explicit FTweenModelArray(TArray<FTweenModelUIEntry> InTweenModels) : TweenModels(MoveTemp(InTweenModels)) {}
 
 	//~ Begin FTweenModelContainer Interface
 	virtual void ForEachModel(const TFunctionRef<void(FTweenModel&)> InConsumer) const override;
 	virtual FTweenModel* GetModel(int32 InIndex) const override;
-	virtual int32 NumModels() const override { return Models.size(); }
+	virtual int32 NumModels() const override { return TweenModels.Num(); }
 	virtual TSharedPtr<FUICommandInfo> GetCommandForModel(const FTweenModel& InTweenModel) const override;
 	virtual const FSlateBrush* GetIconForModel(const FTweenModel& InTweenModel) const override;
 	virtual FLinearColor GetColorForModel(const FTweenModel& InTweenModel) const override;
@@ -44,22 +30,7 @@ public:
 
 private:
 
-	/** The built-in functions. */
-	const FTweenArray Models;
+	/** Info about the contained tween models. */
+	const TArray<FTweenModelUIEntry> TweenModels;
 };
-
-template <typename TConstructTweenModel> requires std::is_invocable_r_v<TUniquePtr<FTweenModel>, TConstructTweenModel, EBlendFunction>
-FTweenModelArray::FTweenModelArray(TConstructTweenModel&& InMakeTweenModel)
-	: FTweenModelArray([&InMakeTweenModel]
-	{
-		FTweenArray Array;
-		int32 Index = 0;
-		ForEachBlendFunction([&InMakeTweenModel, &Array, &Index](EBlendFunction BlendFunction)
-		{
-			Array[Index] = InMakeTweenModel(BlendFunction);
-			++Index;
-		});
-		return Array;
-	}())
-{}
 }

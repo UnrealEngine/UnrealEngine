@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "CurveEditorTweenModels.h"
 #include "ICurveEditorExtension.h"
 #include "Misc/Optional.h"
 #include "Templates/SharedPointer.h"
@@ -31,7 +32,7 @@ private:
 	const TWeakPtr<FCurveEditor> WeakCurveEditor;
 
 	/** Holds the functions that ToolbarController shows: just the default, built-in ones.*/
-	const TSharedRef<TweeningUtilsEditor::FTweenModelArray> TweenModelContainer;
+	const TSharedRef<FCurveEditorTweenModels> TweenModelContainer;
 
 	/** Created by InitControllers. */
 	TOptional<TweeningUtilsEditor::FTweenControllers> TweenControllers;
