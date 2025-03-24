@@ -1311,14 +1311,14 @@ void UMetaHumanCharacterEditorSubsystem::UpdateTeethVariantFromProperties(TShare
 #endif
 	{
 		ExpressionActivations.Add("jaw_open", InTeethProperties.JawOpen);
-		ExpressionActivations.Add("McornerPull_Mstretch_tgt", 1.0f);
+		ExpressionActivations.Add("McornerPull_Mstretch_MupperLipRaise_MlowerLipDepress_tgt", 1.0f);
 	}
 #if WITH_EDITOR
 	else
 
 	{
 		ExpressionActivations.Add("jaw_open", 0.0f);
-		ExpressionActivations.Add("McornerPull_Mstretch_tgt", 0.0f);
+		ExpressionActivations.Add("McornerPull_Mstretch_MupperLipRaise_MlowerLipDepress_tgt", 0.0f);
 	}
 #endif
 	InOutFaceState->SetExpressionActivations(ExpressionActivations);
