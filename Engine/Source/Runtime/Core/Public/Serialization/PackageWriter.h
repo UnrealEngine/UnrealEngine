@@ -353,7 +353,7 @@ public:
 	 */
 	virtual void GetOplogAttachments(TArrayView<FName> PackageNames,
 		TArrayView<FUtf8StringView> AttachmentKeys,
-		TFunctionRef<void(FName PackageName, FUtf8StringView AttachmentKey, FCbObject&& Attachment)> Callback) = 0;
+		TUniqueFunction<void(FName PackageName, FUtf8StringView AttachmentKey, FCbObject&& Attachment)>&& Callback) = 0;
 
 	/**
 	 * Report commit status for the given package. If cooking incrementally, this reports the status

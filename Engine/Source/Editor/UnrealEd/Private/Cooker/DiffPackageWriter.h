@@ -92,9 +92,9 @@ public:
 	}
 	virtual void GetOplogAttachments(TArrayView<FName> PackageNames,
 		TArrayView<FUtf8StringView> AttachmentKeys,
-		TFunctionRef<void(FName PackageName, FUtf8StringView AttachmentKey, FCbObject&& Attachment)> Callback) override
+		TUniqueFunction<void(FName PackageName, FUtf8StringView AttachmentKey, FCbObject&& Attachment)>&& Callback) override
 	{
-		return Inner->GetOplogAttachments(PackageNames, AttachmentKeys, Callback);
+		return Inner->GetOplogAttachments(PackageNames, AttachmentKeys, MoveTemp(Callback));
 	}
 	virtual ECommitStatus GetCommitStatus(FName PackageName) override
 	{
@@ -255,9 +255,9 @@ public:
 	}
 	virtual void GetOplogAttachments(TArrayView<FName> PackageNames,
 		TArrayView<FUtf8StringView> AttachmentKeys,
-		TFunctionRef<void(FName PackageName, FUtf8StringView AttachmentKey, FCbObject&& Attachment)> Callback) override
+		TUniqueFunction<void(FName PackageName, FUtf8StringView AttachmentKey, FCbObject&& Attachment)>&& Callback) override
 	{
-		return Inner->GetOplogAttachments(PackageNames, AttachmentKeys, Callback);
+		return Inner->GetOplogAttachments(PackageNames, AttachmentKeys, MoveTemp(Callback));
 	}
 	virtual ECommitStatus GetCommitStatus(FName PackageName) override
 	{

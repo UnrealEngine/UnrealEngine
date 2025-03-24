@@ -42,7 +42,7 @@ public:
 	void CommitPackage(FName PackageName, TArrayView<IPackageWriter::FCommitAttachmentInfo> Attachments);
 	void GetOplogAttachments(TArrayView<FName> PackageName,
 		TArrayView<FUtf8StringView> AttachmentKeys,
-		TFunctionRef<void(FName PackageName, FUtf8StringView AttachmentKey, FCbObject&& Attachment)> Callback);
+		TUniqueFunction<void(FName PackageName, FUtf8StringView AttachmentKey, FCbObject&& Attachment)>&& Callback);
 
 private:
 	struct FOplogEntry

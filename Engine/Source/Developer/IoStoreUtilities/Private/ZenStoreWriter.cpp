@@ -1188,7 +1188,7 @@ FCbObject FZenStoreWriter::GetOplogAttachment(FName PackageName, FUtf8StringView
 
 void FZenStoreWriter::GetOplogAttachments(TArrayView<FName> PackageNames,
 	TArrayView<FUtf8StringView> AttachmentKeys,
-	TFunctionRef<void(FName PackageName, FUtf8StringView AttachmentKey, FCbObject&& Attachment)> Callback)
+	TUniqueFunction<void(FName PackageName, FUtf8StringView AttachmentKey, FCbObject&& Attachment)>&& Callback)
 {
 	const int MaximumHashCount = PackageNames.Num() * AttachmentKeys.Num();
 	TArray<FIoHash> AttachmentHashes;
@@ -1279,7 +1279,7 @@ void FZenStoreWriter::GetOplogAttachments(TArrayView<FName> PackageNames,
 		return;
 	}
 
-	HttpClient->ReadChunks(AttachmentHashes, [Callback,&AttachmentHashParams](const FIoHash& RawHash, TIoStatusOr<FIoBuffer> Result)
+	HttpClient->ReadChunksAsync(AttachmentHashes, [Callback = MoveTemp(Callback), AttachmentHashParams = MoveTemp(AttachmentHashParams)](const FIoHash& RawHash, TIoStatusOr<FIoBuffer> Result)
 	{
 		for (auto It(AttachmentHashParams.CreateConstKeyIterator(RawHash)); It; ++It)
 		{

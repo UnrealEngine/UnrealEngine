@@ -446,7 +446,7 @@ FCbObject FLooseCookedPackageWriter::GetOplogAttachment(FName PackageName, FUtf8
 
 void FLooseCookedPackageWriter::GetOplogAttachments(TArrayView<FName> PackageNames,
 	TArrayView<FUtf8StringView> AttachmentKeys,
-	TFunctionRef<void(FName PackageName, FUtf8StringView AttachmentKey, FCbObject&& Attachment)> Callback)
+	TUniqueFunction<void(FName PackageName, FUtf8StringView AttachmentKey, FCbObject&& Attachment)>&& Callback)
 {
 	/** Oplog attachments are not implemented by FLooseCookedPackageWriter */
 	for (FName PackageName: PackageNames)

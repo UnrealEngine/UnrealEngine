@@ -33,9 +33,10 @@
 #include "Serialization/CompactBinaryPackage.h"
 #include "Serialization/CompactBinaryWriter.h"
 #include "Serialization/LargeMemoryWriter.h"
-#include "Serialization/MemoryReader.h"
 #include "Templates/Function.h"
+#include "ZenAsyncCbPackageReceiver.h"
 #include "ZenBackendUtils.h"
+#include "ZenCbPackageReceiver.h"
 #include "ZenSerialization.h"
 
 TRACE_DECLARE_ATOMIC_INT_COUNTER(ZenDDC_Get, TEXT("ZenDDC Get"));
@@ -220,8 +221,7 @@ private:
 	class FHealthReceiver;
 	class FAsyncHealthReceiver;
 
-	class FCbPackageReceiver;
-	class FAsyncCbPackageReceiver;
+	class FRequestAsyncCbPackageReceiver;
 
 	FString NodeName;
 	FString Namespace;
@@ -1495,84 +1495,31 @@ private:
 	FOnHealthComplete OnHealthComplete;
 };
 
-class FZenCacheStore::FCbPackageReceiver final : public IHttpReceiver
+class FZenCacheStore::FRequestAsyncCbPackageReceiver final : public FRequestBase, public Zen::FAsyncCbPackageReceiver
 {
 public:
-	FCbPackageReceiver(const FCbPackageReceiver&) = delete;
-	FCbPackageReceiver& operator=(const FCbPackageReceiver&) = delete;
+	using FOnComplete = TUniqueFunction<void(const THttpUniquePtr<IHttpResponse>& HttpResponse, const FCbPackage& ResponsePackage, FStringView ResponseText)>;
 
-	explicit FCbPackageReceiver(FCbPackage& OutPackage, IHttpReceiver* InNext = nullptr)
-		: Package(OutPackage)
-		, Next(InNext)
-	{
-	}
+	FRequestAsyncCbPackageReceiver(const FAsyncCbPackageReceiver&) = delete;
+	FRequestAsyncCbPackageReceiver& operator=(const FAsyncCbPackageReceiver&) = delete;
 
-	const FMemoryView Body() const
-	{
-		return MakeMemoryView(BodyArray);
-	}
-
-private:
-	IHttpReceiver* OnCreate(IHttpResponse& Response) final
-	{
-		return &BodyReceiver;
-	}
-
-	IHttpReceiver* OnComplete(IHttpResponse& Response) final
-	{
-		if (Response.GetErrorCode() == EHttpErrorCode::None)
-		{
-			EHttpMediaType ContentType = Response.GetContentType();
-			switch (ContentType)
-			{
-				case EHttpMediaType::CbPackage:
-				{
-					const FMemoryView MemoryView = Body();
-					{
-						FMemoryReaderView Ar(MemoryView);
-						if (Zen::Http::TryLoadCbPackage(Package, Ar))
-						{
-							BodyArray.Reset();
-							return Next;
-						}
-					}
-					FMemoryReaderView Ar(MemoryView);
-					if (Package.TryLoad(Ar))
-					{
-						BodyArray.Reset();
-					}
-				}
-				break;
-			}
-		}
-		return Next;
-	}
-
-private:
-	FCbPackage& Package;
-	IHttpReceiver* Next;
-	TArray64<uint8> BodyArray;
-	FHttpByteArrayReceiver BodyReceiver{BodyArray, this};
-};
-
-class FZenCacheStore::FAsyncCbPackageReceiver final : public FRequestBase, public IHttpReceiver
-{
-public:
-	FAsyncCbPackageReceiver(const FAsyncCbPackageReceiver&) = delete;
-	FAsyncCbPackageReceiver& operator=(const FAsyncCbPackageReceiver&) = delete;
-
-	FAsyncCbPackageReceiver(
+	FRequestAsyncCbPackageReceiver(
 		THttpUniquePtr<IHttpRequest>&& InRequest,
 		IRequestOwner* InOwner,
 		Zen::FZenServiceInstance& InZenServiceInstance,
-		FOnRpcComplete&& InOnRpcComplete)
-		: Request(MoveTemp(InRequest))
+		FOnComplete&& InOnComplete)
+		: FAsyncCbPackageReceiver(MoveTemp(InRequest), InZenServiceInstance,
+		[Self = this, LocalOnComplete = MoveTemp(InOnComplete)]
+		(FAsyncCbPackageReceiver* Receiver, const THttpUniquePtr<IHttpResponse>& HttpResponse, const FCbPackage& InPackage) mutable
+		{
+			Self->Owner->LaunchTask(TEXT("FRequestAsyncCbPackageReceiver::OnComplete"), [Self = TRefCountPtr(Self), InnerOnComplete = MoveTemp(LocalOnComplete)]
+			{
+				InnerOnComplete(Self->Response, Self->Package, Self->GetPayloadAsString());
+			});
+		},
+		/*MaxAttempts*/ 3)
 		, Owner(InOwner)
-		, ZenServiceInstance(InZenServiceInstance)
-		, BaseReceiver(Package, this)
-		, OnRpcComplete(MoveTemp(InOnRpcComplete))
 	{
-		Request->SendAsync(this, Response);
 	}
 
 private:
@@ -1588,86 +1535,21 @@ private:
 	{
 		Monitor = LocalResponse.GetMonitor();
 		Owner->Begin(this);
-		return &BaseReceiver;
-	}
-
-	bool ShouldRecoverAndRetry(IHttpResponse& LocalResponse)
-	{
-		if (!ZenServiceInstance.IsServiceRunningLocally())
-		{
-			return false;
-		}
-
-		if ((LocalResponse.GetErrorCode() == EHttpErrorCode::Connect) ||
-			(LocalResponse.GetErrorCode() == EHttpErrorCode::TlsConnect) ||
-			(LocalResponse.GetErrorCode() == EHttpErrorCode::TimedOut))
-		{
-			return true;
-		}
-
-		return false;
+		return FAsyncCbPackageReceiver::OnCreate(LocalResponse);
 	}
 
 	IHttpReceiver* OnComplete(IHttpResponse& LocalResponse) final
 	{
 		Owner->End(this, [Self = this, &LocalResponse]
 		{
-			if (Self->ShouldRecoverAndRetry(LocalResponse) && Self->ZenServiceInstance.TryRecovery())
-			{
-				new FAsyncCbPackageReceiver(MoveTemp(Self->Request), Self->Owner, Self->ZenServiceInstance, MoveTemp(Self->OnRpcComplete));
-				return;
-			}
-
-			Self->Request.Reset();
-			if (Self->OnRpcComplete)
-			{
-				// Launch a task for the completion function since it can execute arbitrary code.
-				Self->Owner->LaunchTask(TEXT("ZenHttpComplete"), [Self = TRefCountPtr(Self)]
-				{
-					// Ensuring that the OnRpcComplete method is destroyed by the time we exit this method by moving it to a local scope variable
-					FOnRpcComplete LocalOnComplete = MoveTemp(Self->OnRpcComplete);
-
-					LocalOnComplete(Self->Response, Self->Package, Self->GetPayloadAsString());
-				});
-			}
+			Self->FAsyncCbPackageReceiver::OnComplete(LocalResponse);
 		});
 		return nullptr;
 	}
 
 private:
-	FString GetPayloadAsString() const
-	{
-		EHttpMediaType ContentType = Response->GetContentType();
-		FMemoryView BodyView = BaseReceiver.Body();
-		switch (ContentType)
-		{
-			case EHttpMediaType::Text:
-			case EHttpMediaType::Yaml:
-			case EHttpMediaType::Json:
-				if (BodyView.GetSize() > 0)
-				{
-					TStringBuilder<128> PayloadText;
-					PayloadText << FAnsiStringView((const ANSICHAR*)BodyView.GetData(), (int)(BodyView.GetSize()));
-					return *PayloadText;
-				}
-				return {};
-			default:
-			{
-				TStringBuilder<128> SizeText;
-				SizeText << "Payload (" << LexToString(ContentType) << "): " << BodyView.GetSize() << " bytes";
-				return *SizeText;
-			}
-		}
-	}
-
-	THttpUniquePtr<IHttpRequest> Request;
-	THttpUniquePtr<IHttpResponse> Response;
 	TRefCountPtr<IHttpResponseMonitor> Monitor;
 	IRequestOwner* Owner;
-	Zen::FZenServiceInstance& ZenServiceInstance;
-	FCbPackage Package;
-	FCbPackageReceiver BaseReceiver;
-	FOnRpcComplete OnRpcComplete;
 };
 
 FZenCacheStore::FZenCacheStore(
@@ -1892,7 +1774,12 @@ void FZenCacheStore::EnqueueAsyncRpc(IRequestOwner& Owner, FCbObject RequestObje
 		}
 		Request->SetContentType(EHttpMediaType::CbObject);
 		Request->SetBody(RequestObject.GetBuffer().MakeOwned());
-		new FAsyncCbPackageReceiver(MoveTemp(Request), &Owner, ZenService.GetInstance(), MoveTemp(OnComplete));
+		FRequestAsyncCbPackageReceiver* Receiver = new FRequestAsyncCbPackageReceiver(
+			MoveTemp(Request),
+			&Owner,
+			ZenService.GetInstance(),
+			MoveTemp(OnComplete));
+		Receiver->SendAsync();
 	});
 }
 
@@ -1907,7 +1794,12 @@ void FZenCacheStore::EnqueueAsyncRpc(IRequestOwner& Owner, const FCbPackage& Req
 		}
 		Request->SetContentType(EHttpMediaType::CbPackage);
 		Request->SetBody(SaveRpcPackage(RequestPackage));
-		new FAsyncCbPackageReceiver(MoveTemp(Request), &Owner, ZenService.GetInstance(), MoveTemp(OnComplete));
+		FRequestAsyncCbPackageReceiver* Receiver = new FRequestAsyncCbPackageReceiver(
+			MoveTemp(Request),
+			&Owner,
+			ZenService.GetInstance(),
+			MoveTemp(OnComplete));
+		Receiver->SendAsync();
 	});
 }
 

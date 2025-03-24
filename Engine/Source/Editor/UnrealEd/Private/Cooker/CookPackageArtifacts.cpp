@@ -1035,8 +1035,8 @@ void FIncrementalCookAttachments::Fetch(TArrayView<FName> PackageNames, const IT
 	if (TargetPlatform || GEditorDomainOplog)
 	{
 		auto OnOplogAttachment =
-			[PackageWriter, Callback = MoveTemp(Callback), RequestedAttachmentNum = RequestedAttachments.Num(), &InProgressResults]
-			(FName PackageName, FUtf8StringView AttachmentKey, FCbObject&& Attachment)
+			[PackageWriter, Callback = MoveTemp(Callback), RequestedAttachmentNum = RequestedAttachments.Num(), InProgressResults = MoveTemp(InProgressResults)]
+			(FName PackageName, FUtf8StringView AttachmentKey, FCbObject&& Attachment) mutable
 			{
 				FInProgressResult& InProgressResult = InProgressResults.FindOrAdd(PackageName);
 				InProgressResult.ReceivedAttachmentCount++;
@@ -1072,12 +1072,12 @@ void FIncrementalCookAttachments::Fetch(TArrayView<FName> PackageNames, const IT
 		if (PackageWriter)
 		{
 			PackageWriter->GetOplogAttachments(PackageNames,
-				RequestedAttachments, OnOplogAttachment);
+				RequestedAttachments, MoveTemp(OnOplogAttachment));
 		}
 		else
 		{
 			GEditorDomainOplog->GetOplogAttachments(PackageNames,
-				RequestedAttachments, OnOplogAttachment);
+				RequestedAttachments, MoveTemp(OnOplogAttachment));
 		}
 	}
 	else
@@ -1087,7 +1087,6 @@ void FIncrementalCookAttachments::Fetch(TArrayView<FName> PackageNames, const IT
 			Callback(PackageName, FIncrementalCookAttachments());
 		}
 	}
-	check(InProgressResults.Num() == 0);
 }
 
 FPackageArtifacts FPackageArtifacts::Collect(const UPackage* Package, const ITargetPlatform* TargetPlatform,

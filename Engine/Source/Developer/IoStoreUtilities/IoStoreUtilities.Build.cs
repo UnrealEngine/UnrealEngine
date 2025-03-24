@@ -18,6 +18,7 @@ public class IoStoreUtilities : ModuleRules
 			"CoreUObject",
 			"DerivedDataCache",
 			"DeveloperToolSettings",
+			"DevHttp",
 			"Json",
 			"PakFile",
 			"Projects",

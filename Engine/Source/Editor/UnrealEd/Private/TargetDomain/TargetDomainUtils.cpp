@@ -325,7 +325,7 @@ FSharedBuffer IoBufferToSharedBuffer(FIoBuffer& InBuffer)
 
 void FEditorDomainOplog::GetOplogAttachments(TArrayView<FName> PackageNames,
 	TArrayView<FUtf8StringView> AttachmentKeys,
-	TFunctionRef<void(FName PackageName, FUtf8StringView AttachmentKey, FCbObject&& Attachment)> Callback)
+	TUniqueFunction<void(FName PackageName, FUtf8StringView AttachmentKey, FCbObject&& Attachment)>&& Callback)
 {
 	const int MaximumHashCount = PackageNames.Num() * AttachmentKeys.Num();
 	TArray<FIoHash> AttachmentHashes;
@@ -416,7 +416,7 @@ void FEditorDomainOplog::GetOplogAttachments(TArrayView<FName> PackageNames,
 		return;
 	}
 
-	HttpClient.ReadChunks(AttachmentHashes, [Callback,&AttachmentHashParams](const FIoHash& RawHash, TIoStatusOr<FIoBuffer> Result)
+	HttpClient.ReadChunks(AttachmentHashes, [Callback = MoveTemp(Callback),&AttachmentHashParams](const FIoHash& RawHash, TIoStatusOr<FIoBuffer> Result)
 	{
 		for (auto It(AttachmentHashParams.CreateConstKeyIterator(RawHash)); It; ++It)
 		{

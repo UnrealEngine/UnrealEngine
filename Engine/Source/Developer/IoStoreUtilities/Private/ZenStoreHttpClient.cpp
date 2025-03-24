@@ -14,6 +14,7 @@
 
 #include "Async/Async.h"
 #include "HAL/PlatformFileManager.h"
+#include "Http/HttpClient.h"
 #include "IO/IoHash.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeLock.h"
@@ -23,41 +24,77 @@
 #include "Serialization/BufferArchive.h"
 #include "Serialization/CompactBinaryWriter.h"
 #include "Serialization/LargeMemoryWriter.h"
+#include "Tasks/Task.h"
+#include "ZenAsyncCbPackageReceiver.h"
+#include "ZenCbPackageReceiver.h"
 #include "ZenSerialization.h"
 #include "ZenServerHttp.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogZenStore, Log, All);
 
-namespace UE { 
+namespace UE
+{
+namespace Zen::Internal
+{
+struct FZenHttpClientState
+{
+	THttpUniquePtr<IHttpConnectionPool> ConnectionPool;
+	TUniquePtr<FHttpRequestQueue> RequestQueue;
+};
+}
 
 const uint32 FZenStoreHttpClient::PoolEntryCount = 32;
 
-std::atomic<uint32> FZenStoreHttpClient::SaltGenerator::GOpCounter(0);
+std::atomic<uint32> FZenStoreHttpClient::FSaltGenerator::GOpCounter(0);
 
-FZenStoreHttpClient::SaltGenerator::SaltGenerator()
+FZenStoreHttpClient::FSaltGenerator::FSaltGenerator()
 	: SaltBase(FGenericPlatformProcess::GetCurrentProcessId() + 0x9e3779b9u)
 {
 }
 
 FZenStoreHttpClient::FZenStoreHttpClient()
 {
-	RequestPool = MakeUnique<Zen::FZenHttpRequestPool>(ZenService.GetInstance().GetURL(), PoolEntryCount);
+	InitCommon();
 }
 
 FZenStoreHttpClient::FZenStoreHttpClient(FStringView HostName, uint16 Port)
 : ZenService(HostName.IsEmpty() ? FStringView() : *WriteToString<64>(TEXT("http://"), HostName, TEXT(":"), Port))
 {
-	RequestPool = MakeUnique<Zen::FZenHttpRequestPool>(ZenService.GetInstance().GetURL(), PoolEntryCount);
+	InitCommon();
 }
 
 FZenStoreHttpClient::FZenStoreHttpClient(UE::Zen::FServiceSettings&& InSettings)
 : ZenService(MoveTemp(InSettings))
 {
-	RequestPool = MakeUnique<Zen::FZenHttpRequestPool>(ZenService.GetInstance().GetURL(), PoolEntryCount);
+	InitCommon();
 }
 
 FZenStoreHttpClient::~FZenStoreHttpClient()
 {
+}
+
+void
+FZenStoreHttpClient::InitCommon()
+{
+	RequestPool = MakeUnique<Zen::FZenHttpRequestPool>(ZenService.GetInstance().GetURL(), PoolEntryCount);
+	ClientState = MakeUnique<Zen::Internal::FZenHttpClientState>();
+
+	const uint32 MaxConnections = uint32(FMath::Clamp(FPlatformMisc::NumberOfCoresIncludingHyperthreads(), 8, 64));
+	constexpr uint32 RequestPoolSize = 128;
+	constexpr uint32 RequestPoolOverflowSize = 128;
+
+	FHttpConnectionPoolParams ConnectionPoolParams;
+	ConnectionPoolParams.MaxConnections = MaxConnections;
+	ConnectionPoolParams.MinConnections = MaxConnections;
+	ClientState->ConnectionPool = IHttpManager::Get().CreateConnectionPool(ConnectionPoolParams);
+
+	FHttpClientParams ClientParams;
+	ClientParams.MaxRequests = RequestPoolSize + RequestPoolOverflowSize;
+	ClientParams.MinRequests = RequestPoolSize;
+	ClientParams.LowSpeedLimit = 1;
+	ClientParams.LowSpeedTime = 25;
+	ClientParams.bBypassProxy = true;
+	ClientState->RequestQueue = MakeUnique<FHttpRequestQueue>(*ClientState->ConnectionPool, ClientParams);
 }
 
 bool
@@ -130,7 +167,7 @@ FZenStoreHttpClient::TryCreateProject(FStringView InProjectId,
 
 	ProjectPath = WriteToString<128>("/prj/", InProjectId);
 	OplogPath = WriteToString<128>("/prj/", InProjectId, "/oplog/", InOplogId);
-	OplogRpcPath = WriteToString<128>("/prj/", InProjectId, "/oplog/", InOplogId, "/rpc");
+	OplogRpcPath = WriteToAnsiString<128>(ZenService.GetInstance().GetURL(), "/prj/", InProjectId, "/oplog/", InOplogId, "/rpc");
 	OplogNewEntryPath = WriteToString<128>("/prj/", InProjectId, "/oplog/", InOplogId, "/new");
 	OplogPrepNewEntryPath = WriteToString<128>("/prj/", InProjectId, "/oplog/", InOplogId, "/prep");
 
@@ -290,15 +327,62 @@ bool FZenStoreHttpClient::Post(Zen::FZenHttpRequest& Request, FStringView Uri, F
 	return Res == Zen::FZenHttpRequest::Result::Success;
 }
 
-bool FZenStoreHttpClient::Rpc(Zen::FZenHttpRequest& Request, FStringView Uri, FCbObjectView RpcRequestObject, FCbPackage &OutResponse)
+void FZenStoreHttpClient::Rpc(FAnsiStringView Uri, FCbObject RpcRequestObject, FCbPackage& OutResponse)
 {
-	Zen::FZenHttpRequest::Result Res = Request.PerformRpc(Uri, RpcRequestObject, OutResponse);
-	if (ShouldRecoverAndRetry(Request))
+	THttpUniquePtr<IHttpRequest> Request = ClientState->RequestQueue->CreateRequest({});
+	if (!Request)
 	{
-		Request.Reset();
-		Res = Request.PerformRpc(Uri, RpcRequestObject, OutResponse);
+		return;
 	}
-	return Res == Zen::FZenHttpRequest::Result::Success;
+
+	constexpr int MaxAttempts = 2;
+	int Attempt = 0;
+	bool bRetry = false;
+	Request->SetUri(Uri);
+	Request->SetMethod(EHttpMethod::Post);
+	Request->AddAcceptType(EHttpMediaType::CbPackage);
+	Request->SetContentType(EHttpMediaType::CbObject);
+	Request->SetBody(RpcRequestObject.GetBuffer().MakeOwned());
+	do
+	{
+		Zen::FCbPackageReceiver Receiver(OutResponse);
+		THttpUniquePtr<IHttpResponse> HttpResponse;
+		Request->Send(&Receiver, HttpResponse);
+		int StatusCode = HttpResponse->GetStatusCode();
+
+		bRetry = Receiver.ShouldRecoverAndRetry(ZenService.GetInstance(), *HttpResponse) && (++Attempt < MaxAttempts);
+	}
+	while (bRetry);
+}
+
+void FZenStoreHttpClient::RpcAsync(FAnsiStringView Uri, FCbObject RpcRequestObject, TUniqueFunction<void(const FCbPackage& Response)>&& ResponseCallback)
+{
+	THttpUniquePtr<IHttpRequest> Request = ClientState->RequestQueue->CreateRequest({});
+	if (!Request)
+	{
+		FCbPackage Response;
+		ResponseCallback(Response);
+		return;
+	}
+
+	Request->SetUri(Uri);
+	Request->SetMethod(EHttpMethod::Post);
+	Request->AddAcceptType(EHttpMediaType::CbPackage);
+	Request->SetContentType(EHttpMediaType::CbObject);
+	Request->SetBody(RpcRequestObject.GetBuffer().MakeOwned());
+	Zen::FAsyncCbPackageReceiver* PackageReceiver = new Zen::FAsyncCbPackageReceiver(MoveTemp(Request), ZenService.GetInstance(),
+		[ResponseCallback = MoveTemp(ResponseCallback)]
+		(Zen::FAsyncCbPackageReceiver* Receiver, const THttpUniquePtr<IHttpResponse>& HttpResponse, const FCbPackage& Response) mutable
+		{
+			// Launch a task for the completion function since it can execute arbitrary code.
+			Tasks::Launch(TEXT("FZenStoreHttpClient::RpcAsync"), [Receiver, &Response, InnerResponseCallback = MoveTemp(ResponseCallback)]
+			{
+				InnerResponseCallback(Response);
+				delete Receiver;
+			});
+		},
+		/*MaxAttempts*/ 2);
+	PackageReceiver->SendAsync();
 }
 
 bool FZenStoreHttpClient::Delete(Zen::FZenHttpRequest& Request, FStringView Uri)
@@ -577,10 +661,10 @@ static const TCHAR* DescribeRequest(const FIoHash& RawHash)
 	return TEXT("RawHash");
 }
 
-template<typename T>
-void FZenStoreHttpClient::ReadChunks_Internal(TConstArrayView<T> Requests, TFunctionRef<void(const T& Id, TIoStatusOr<FIoBuffer> Result)> ChunkCallback)
+template<bool bAsync, typename T>
+void FZenStoreHttpClient::ReadChunks_Internal(TConstArrayView<T> Requests, TUniqueFunction<void(const T& Id, TIoStatusOr<FIoBuffer> Result)>&& ChunkCallback)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(ZenStoreHttp_ReadChunks_Internal);
+	TRACE_CPUPROFILER_EVENT_SCOPE(ZenStoreHttp_ReadChunksAsync_Internal);
 	FCbWriter Writer;
 	Writer.BeginObject();
 	Writer << "method" << "getchunks";
@@ -604,10 +688,19 @@ void FZenStoreHttpClient::ReadChunks_Internal(TConstArrayView<T> Requests, TFunc
 	Writer.EndObject();
 	Writer.EndObject();
 
-	UE::Zen::FZenScopedRequestPtr ZenHttpRequest(RequestPool.Get());
-	FCbPackage ResultPackage;
-	if (Rpc(*ZenHttpRequest, OplogRpcPath, Writer.Save().AsObjectView(), ResultPackage))
+	auto OnGetChunksResponse = [InProgressRequests = MoveTemp(InProgressRequests)]
+	(TUniqueFunction<void(const T& Id, TIoStatusOr<FIoBuffer> Result)>&& ChunkCallback, const FCbPackage& ResultPackage) mutable
 	{
+		if (!ResultPackage)
+		{
+			for (const T& InProgressRequest : InProgressRequests)
+			{
+				ChunkCallback(InProgressRequest, (FIoStatus)(FIoStatusBuilder(EIoErrorCode::NotFound) << TEXT("Transport/request failure, ")
+					<< DescribeRequest(InProgressRequest) << TEXT("=") << *WriteToString<32>(InProgressRequest)));
+			}
+			return;
+		}
+
 		const FCbObjectView ResultObjectView(ResultPackage.GetObject());
 		for (FCbFieldView ChunkField : ResultObjectView[ANSITEXTVIEW("Chunks")])
 		{
@@ -660,25 +753,43 @@ void FZenStoreHttpClient::ReadChunks_Internal(TConstArrayView<T> Requests, TFunc
 			ChunkCallback(InProgressRequest, (FIoStatus)(FIoStatusBuilder(EIoErrorCode::NotFound) << TEXT("Missing response, ")
 				<< DescribeRequest(InProgressRequest) << TEXT("=") << *WriteToString<32>(InProgressRequest)));
 		}
+	};
+
+	if constexpr (bAsync)
+	{
+		RpcAsync(OplogRpcPath, Writer.Save().AsObject(),
+			[ChunkCallback = MoveTemp(ChunkCallback), OnGetChunksResponse = MoveTemp(OnGetChunksResponse)]
+			(const FCbPackage& Response) mutable
+			{
+				OnGetChunksResponse(MoveTemp(ChunkCallback), Response);
+			});
 	}
 	else
 	{
-		for (const T& InProgressRequest : InProgressRequests)
-		{
-			ChunkCallback(InProgressRequest, (FIoStatus)(FIoStatusBuilder(EIoErrorCode::NotFound) << TEXT("Transport/request failure, ")
-				<< DescribeRequest(InProgressRequest) << TEXT("=") << *WriteToString<32>(InProgressRequest)));
-		}
+		FCbPackage ResultPackage;
+		Rpc(OplogRpcPath, Writer.Save().AsObject(), ResultPackage);
+		OnGetChunksResponse(MoveTemp(ChunkCallback), MoveTemp(ResultPackage));
 	}
 }
 
-void FZenStoreHttpClient::ReadChunks(TConstArrayView<FIoChunkId> Ids, TFunctionRef<void(const FIoChunkId& Id, TIoStatusOr<FIoBuffer> Result)> ChunkCallback)
+void FZenStoreHttpClient::ReadChunks(TConstArrayView<FIoChunkId> Ids, TUniqueFunction<void(const FIoChunkId& Id, TIoStatusOr<FIoBuffer> Result)>&& ChunkCallback)
 {
-	return ReadChunks_Internal(Ids, ChunkCallback);
+	return ReadChunks_Internal<false, FIoChunkId>(Ids, MoveTemp(ChunkCallback));
 }
 
-void FZenStoreHttpClient::ReadChunks(TConstArrayView<FIoHash> RawHashes, TFunctionRef<void(const FIoHash& RawHash, TIoStatusOr<FIoBuffer> Result)> ChunkCallback)
+void FZenStoreHttpClient::ReadChunks(TConstArrayView<FIoHash> RawHashes, TUniqueFunction<void(const FIoHash& RawHash, TIoStatusOr<FIoBuffer> Result)>&& ChunkCallback)
 {
-	return ReadChunks_Internal(RawHashes, ChunkCallback);
+	return ReadChunks_Internal<false, FIoHash>(RawHashes, MoveTemp(ChunkCallback));
+}
+
+void FZenStoreHttpClient::ReadChunksAsync(TConstArrayView<FIoChunkId> Ids, TUniqueFunction<void(const FIoChunkId& Id, TIoStatusOr<FIoBuffer> Result)>&& ChunkCallback)
+{
+	return ReadChunks_Internal<true, FIoChunkId>(Ids, MoveTemp(ChunkCallback));
+}
+
+void FZenStoreHttpClient::ReadChunksAsync(TConstArrayView<FIoHash> RawHashes, TUniqueFunction<void(const FIoHash& RawHash, TIoStatusOr<FIoBuffer> Result)>&& ChunkCallback)
+{
+	return ReadChunks_Internal<true, FIoHash>(RawHashes, MoveTemp(ChunkCallback));
 }
 
 TIoStatusOr<FIoBuffer> FZenStoreHttpClient::ReadOpLogAttachment(FStringView Id)
@@ -961,7 +1072,7 @@ TIoStatusOr<FIoBuffer> FZenStoreHttpClient::ReadChunk(const FIoHash& RawHash, ui
 	return FIoBuffer();
 }
 
-void FZenStoreHttpClient::ReadChunks(TConstArrayView<FIoChunkId> Ids, TFunctionRef<void(const FIoChunkId& Id, TIoStatusOr<FIoBuffer> Result)> ChunkCallback)
+void FZenStoreHttpClient::ReadChunks(TConstArrayView<FIoChunkId> Ids, TUniqueFunction<void(const FIoChunkId& Id, TIoStatusOr<FIoBuffer> Result)>&& ChunkCallback)
 {
 	for (const FIoChunkId& Id : Ids)
 	{
@@ -969,7 +1080,23 @@ void FZenStoreHttpClient::ReadChunks(TConstArrayView<FIoChunkId> Ids, TFunctionR
 	}
 }
 
-void FZenStoreHttpClient::ReadChunks(TConstArrayView<FIoHash> RawHashes, TFunctionRef<void(const FIoHash& RawHash, TIoStatusOr<FIoBuffer> Result)> ChunkCallback)
+void FZenStoreHttpClient::ReadChunks(TConstArrayView<FIoHash> RawHashes, TUniqueFunction<void(const FIoHash& RawHash, TIoStatusOr<FIoBuffer> Result)>&& ChunkCallback)
+{
+	for (const FIoHash& RawHash : RawHashes)
+	{
+		ChunkCallback(RawHash, (FIoStatus)(FIoStatusBuilder(EIoErrorCode::Unknown) << TEXT("Unsupported, RawHash=") << *WriteToString<32>(RawHash)));
+	}
+}
+
+void FZenStoreHttpClient::ReadChunksAsync(TConstArrayView<FIoChunkId> Ids, TUniqueFunction<void(const FIoChunkId& Id, TIoStatusOr<FIoBuffer> Result)>&& ChunkCallback)
+{
+	for (const FIoChunkId& Id : Ids)
+	{
+		ChunkCallback(Id, (FIoStatus)(FIoStatusBuilder(EIoErrorCode::Unknown) << TEXT("Unsupported, Oid=") << *WriteToString<32>(Id)));
+	}
+}
+
+void FZenStoreHttpClient::ReadChunksAsync(TConstArrayView<FIoHash> RawHashes, TUniqueFunction<void(const FIoHash& RawHash, TIoStatusOr<FIoBuffer> Result)>&& ChunkCallback)
 {
 	for (const FIoHash& RawHash : RawHashes)
 	{
