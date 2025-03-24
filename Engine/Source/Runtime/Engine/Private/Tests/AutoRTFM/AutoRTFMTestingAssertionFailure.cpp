@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "AutoRTFM/AutoRTFMTesting.h"
+#include "AutoRTFMTesting.h"
 #include "Misc/AssertionMacros.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
