@@ -14,8 +14,8 @@
 #include "NNE.h"
 #include "NNEModelData.h"
 #include "NNERuntimeIREELog.h"
+#include "NNERuntimeIREETensor.h"
 #include "NNEStatus.h"
-#include "NNETensor.h"
 #include "RenderGraphUtils.h"
 #include "HAL/UnrealMemory.h"
 #include "Serialization/Archive.h"
@@ -1283,7 +1283,7 @@ namespace UE::NNERuntimeIREE
 					{
 						for (int32 i = 0; i < OutputTensorDescs.Num(); i++)
 						{
-							NNE::Internal::FTensor Tensor = NNE::Internal::FTensor::MakeFromSymbolicDesc(OutputTensorDescs[i]);
+							NNERuntimeIREE::Private::FTensor Tensor = NNERuntimeIREE::Private::FTensor::MakeFromSymbolicDesc(OutputTensorDescs[i]);
 							OutputTensors.Add(Tensor);
 							OutputTensorShapes.Add(Tensor.GetShape());
 						}
@@ -1305,7 +1305,7 @@ namespace UE::NNERuntimeIREE
 							return ESetInputTensorShapesStatus::Fail;
 						}
 
-						NNE::Internal::FTensor Tensor = NNE::Internal::FTensor::Make(SymbolicDesc.GetName(), InInputShapes[i], SymbolicDesc.GetDataType());
+						NNERuntimeIREE::Private::FTensor Tensor = NNERuntimeIREE::Private::FTensor::Make(InInputShapes[i], SymbolicDesc.GetDataType());
 						InputTensors.Emplace(Tensor);
 					}
 					InputTensorShapes = InInputShapes;
@@ -1497,8 +1497,8 @@ namespace UE::NNERuntimeIREE
 				TArray<UE::NNE::FTensorDesc> OutputTensorDescs;
 				TArray<UE::NNE::FTensorShape> InputTensorShapes;
 				TArray<UE::NNE::FTensorShape> OutputTensorShapes;
-				TArray<NNE::Internal::FTensor> InputTensors;
-				TArray<NNE::Internal::FTensor> OutputTensors;
+				TArray<NNERuntimeIREE::Private::FTensor> InputTensors;
+				TArray<NNERuntimeIREE::Private::FTensor> OutputTensors;
 
 				FSession(TSharedRef<FDevice> InDevice, TSharedRef<UE::NNERuntimeIREE::Private::FModule> InModule, iree_runtime_session_t* InSession, const iree_runtime_call_t& InCall, TConstArrayView<UE::NNE::FTensorDesc> InInputTensorDescs, TConstArrayView<UE::NNE::FTensorDesc> InOutputTensorDescs)
 					: Device(InDevice), Module(InModule), Session(InSession), Call(InCall), InputTensorDescs(InInputTensorDescs), OutputTensorDescs(InOutputTensorDescs)

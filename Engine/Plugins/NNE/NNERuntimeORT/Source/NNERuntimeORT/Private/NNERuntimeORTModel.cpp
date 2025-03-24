@@ -323,7 +323,7 @@ typename ModelInterface::ESetInputTensorShapesStatus FModelInstanceORTRunSync<Mo
 	// Setup concrete input tensor
 	for (int32 i = 0; i < ModelInstanceBase::InputSymbolicTensors.Num(); ++i)
 	{
-		NNE::Internal::FTensor Tensor = NNE::Internal::FTensor::Make(ModelInstanceBase::InputSymbolicTensors[i].GetName(), InInputShapes[i], ModelInstanceBase::InputSymbolicTensors[i].GetDataType());
+		FTensor Tensor = FTensor::Make(InInputShapes[i], ModelInstanceBase::InputSymbolicTensors[i].GetDataType());
 		InputTensors.Emplace(Tensor);
 	}
 
@@ -332,7 +332,7 @@ typename ModelInterface::ESetInputTensorShapesStatus FModelInstanceORTRunSync<Mo
 	{
 		if (SymbolicTensorDesc.GetShape().IsConcrete())
 		{
-			NNE::Internal::FTensor Tensor = NNE::Internal::FTensor::MakeFromSymbolicDesc(SymbolicTensorDesc);
+			FTensor Tensor = FTensor::MakeFromSymbolicDesc(SymbolicTensorDesc);
 			OutputTensors.Emplace(Tensor);
 			ModelInstanceBase::OutputTensorShapes.Emplace(Tensor.GetShape());
 		}
@@ -347,7 +347,7 @@ typename ModelInterface::ESetInputTensorShapesStatus FModelInstanceORTRunSync<Mo
 }
 
 template <class TensorBinding>
-Ort::Value CreateTensor(const Ort::MemoryInfo& MemoryInfo, const TensorBinding& Binding, const NNE::Internal::FTensor& Tensor, const ONNXTensorElementDataType ElementDataType)
+Ort::Value CreateTensor(const Ort::MemoryInfo& MemoryInfo, const TensorBinding& Binding, const FTensor& Tensor, const ONNXTensorElementDataType ElementDataType)
 {
 	const uint64 SizeInBytes = Tensor.GetDataSize();
 	const uint32 ShapeLen = (uint32)Tensor.GetShape().Rank();
@@ -405,7 +405,7 @@ typename ModelInterface::ERunSyncStatus FModelInstanceORTRunSync<ModelInterface,
 		for (int32 i = 0; i < InputTensorNames.Num(); i++)
 		{
 			const TensorBinding& Binding = InInputBindings[i];
-			const NNE::Internal::FTensor& Tensor = InputTensors[i];
+			const FTensor& Tensor = InputTensors[i];
 
 			if (!Binding.Data && Binding.SizeInBytes != 0)
 			{
@@ -451,7 +451,7 @@ typename ModelInterface::ERunSyncStatus FModelInstanceORTRunSync<ModelInterface,
 			{
 				const NNE::FTensorDesc& TensorDesc = FModelInstanceORTBase<ModelInterface>::OutputSymbolicTensors[i];
 				const NNE::FTensorShape Shape = NNE::FTensorShape::Make(OrtHelper::GetShape(OrtOutputTensors[i]));
-				const NNE::Internal::FTensor Tensor = NNE::Internal::FTensor::Make(TensorDesc.GetName(), Shape, TensorDesc.GetDataType());
+				const FTensor Tensor = FTensor::Make(Shape, TensorDesc.GetDataType());
 
 				OutputTensors.Add(Tensor);
 				FModelInstanceORTBase<ModelInterface>::OutputTensorShapes.Add(Shape);
@@ -744,7 +744,7 @@ FModelInstanceORTDmlRDG::ESetInputTensorShapesStatus FModelInstanceORTDmlRDG::Se
 	{
 		for (int32 i = 0; i < InputSymbolicTensors.Num(); i++)
 		{
-			NNE::Internal::FTensor Tensor = NNE::Internal::FTensor::Make(InputSymbolicTensors[i].GetName(), InInputShapes[i], InputSymbolicTensors[i].GetDataType());
+			FTensor Tensor = FTensor::Make(InInputShapes[i], InputSymbolicTensors[i].GetDataType());
 			InputTensors.Emplace(Tensor);
 		}
 
@@ -755,7 +755,7 @@ FModelInstanceORTDmlRDG::ESetInputTensorShapesStatus FModelInstanceORTDmlRDG::Se
 
 			if (SymbolicTensorDesc.GetShape().IsConcrete())
 			{
-				NNE::Internal::FTensor Tensor = NNE::Internal::FTensor::MakeFromSymbolicDesc(SymbolicTensorDesc);
+				FTensor Tensor = FTensor::MakeFromSymbolicDesc(SymbolicTensorDesc);
 				OutputTensors.Emplace(Tensor);
 				OutputTensorShapes.Emplace(Tensor.GetShape());
 			}
@@ -782,7 +782,7 @@ FModelInstanceORTDmlRDG::ESetInputTensorShapesStatus FModelInstanceORTDmlRDG::Se
 	// Setup concrete input tensors
 	for (int32 i = 0; i < InputSymbolicTensors.Num(); i++)
 	{
-		NNE::Internal::FTensor Tensor = NNE::Internal::FTensor::Make(InputSymbolicTensors[i].GetName(), InInputShapes[i], InputSymbolicTensors[i].GetDataType());
+		FTensor Tensor = FTensor::Make(InInputShapes[i], InputSymbolicTensors[i].GetDataType());
 		InputTensors.Emplace(Tensor);
 
 		const NNE::FSymbolicTensorShape& SymbolicInputShape = InputSymbolicTensors[i].GetShape();
@@ -825,7 +825,7 @@ FModelInstanceORTDmlRDG::ESetInputTensorShapesStatus FModelInstanceORTDmlRDG::Se
 
 		if (SymbolicTensorDesc.GetShape().IsConcrete())
 		{
-			NNE::Internal::FTensor Tensor = NNE::Internal::FTensor::MakeFromSymbolicDesc(SymbolicTensorDesc);
+			FTensor Tensor = FTensor::MakeFromSymbolicDesc(SymbolicTensorDesc);
 			OutputTensors.Emplace(Tensor);
 			OutputTensorShapes.Emplace(Tensor.GetShape());
 		}
@@ -847,7 +847,7 @@ FModelInstanceORTDmlRDG::ESetInputTensorShapesStatus FModelInstanceORTDmlRDG::Se
 	return ESetInputTensorShapesStatus::Ok;
 }
 
-Ort::Value CreateTensor(const OrtDmlApi& DmlApi, const Ort::MemoryInfo& MemoryInfo, FRHIBuffer* Buffer, const NNE::Internal::FTensor& Tensor, ONNXTensorElementDataType ElementDataType,
+Ort::Value CreateTensor(const OrtDmlApi& DmlApi, const Ort::MemoryInfo& MemoryInfo, FRHIBuffer* Buffer, const FTensor& Tensor, ONNXTensorElementDataType ElementDataType,
 	TArray<std::unique_ptr<void, void (*)(void*)>>& DmlAllocatorResources)
 {
 	checkf(Buffer, TEXT("CreateTensor needs Buffer to be set"));

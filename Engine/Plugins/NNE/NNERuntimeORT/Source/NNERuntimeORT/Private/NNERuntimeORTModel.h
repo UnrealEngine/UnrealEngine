@@ -9,8 +9,8 @@
 #include "NNERuntimeNPU.h"
 #include "NNERuntimeGPU.h"
 #include "NNERuntimeORTEnv.h"
+#include "NNERuntimeORTTensor.h"
 #include "NNERuntimeRDG.h"
-#include "NNETensor.h"
 #include "NNETypes.h"
 
 namespace UE::NNERuntimeORT::Private
@@ -81,8 +81,8 @@ protected:
 	TArray<char*> InputTensorNames;
 	TArray<char*> OutputTensorNames;
 
-	TArray<NNE::Internal::FTensor> InputTensors;
-	TArray<NNE::Internal::FTensor> OutputTensors;
+	TArray<FTensor> InputTensors;
+	TArray<FTensor> OutputTensors;
 };
 
 class FModelInstanceORTCpu : public FModelInstanceORTRunSync<NNE::IModelInstanceCPU, NNE::FTensorBindingCPU>
@@ -188,8 +188,8 @@ protected:
 	TArray<TArray<FString>> InputSymbolicDimensionNames;
 	TArray<TArray<FString>> OutputSymbolicDimensionNames;
 
-	TArray<NNE::Internal::FTensor> InputTensors;
-	TArray<NNE::Internal::FTensor> OutputTensors;
+	TArray<FTensor> InputTensors;
+	TArray<FTensor> OutputTensors;
 };
 
 class FModelInstanceORTNpu : public FModelInstanceORTRunSync<NNE::IModelInstanceNPU, NNE::FTensorBindingCPU>
