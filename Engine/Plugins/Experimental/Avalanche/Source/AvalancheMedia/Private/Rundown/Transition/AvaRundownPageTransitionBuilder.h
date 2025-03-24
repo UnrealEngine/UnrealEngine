@@ -38,12 +38,28 @@ public:
 	~FAvaRundownPageTransitionBuilder();
 
 	/**
+	 * @brief Finds a suitable page transition object for the channel.
+	 * @param InChannel channel we are requesting the transition object for.
+	 * @return the requested page transition object or null if not found.
+	 */
+	UAvaRundownPageTransition* FindTransition(FName InChannelName) const;
+
+	/**
 	 * @brief Finds a suitable page transition object for the given page player.
 	 * @param InPlayer Page player we are requesting the transition object for.
 	 * @return the requested page transition object or null if not found.
 	 */
 	UAvaRundownPageTransition* FindTransition(const UAvaRundownPagePlayer* InPlayer) const;
 
+	/**
+	 * @brief Retrieves a suitable page transition object for the given channel.
+	 * @param InChannel Channel we are requesting the transition object for.
+	 * @return the requested page transition object.
+	 *
+	 * This is where the batching occurs according to criteria.
+	 */
+	UAvaRundownPageTransition* FindOrAddTransition(FName InChannelName);
+	
 	/**
 	 * @brief Retrieves a suitable page transition object for the given page player.
 	 * @param InPlayer Page player we are requesting the transition object for.
@@ -53,6 +69,9 @@ public:
 	 */
 	UAvaRundownPageTransition* FindOrAddTransition(const UAvaRundownPagePlayer* InPlayer);
 
+private:
+	UAvaRundownPageTransition* AddTransition(FName InChannelName);
+	
 private:
 	UAvaRundown* Rundown;
 

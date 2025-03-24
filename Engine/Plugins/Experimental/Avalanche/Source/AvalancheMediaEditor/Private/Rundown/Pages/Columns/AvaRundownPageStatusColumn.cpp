@@ -54,7 +54,7 @@ TSharedRef<SWidget> FAvaRundownPageStatusColumn::ConstructRowWidget(const FAvaRu
 			.ButtonStyle(FAvaMediaEditorStyle::Get(), "AvaMediaEditor.BorderlessButton")
 			.OnClicked(InPageView, &IAvaRundownPageView::OnPreviewButtonClicked)
 			.IsEnabled(InPageView, &IAvaRundownPageView::CanPreview)
-			.ToolTipText(LOCTEXT("Preview", "Preview\n\n- Click: Preview from start\n- +Shift: Use Preview Frame\n- +Control: Continue"))
+			.ToolTipText(InPageView, &IAvaRundownPageView::GetPreviewInTooltip)
 			[
 				SNew(SBorder)
 				.Padding(FMargin(0.f, 0.f))
@@ -166,14 +166,11 @@ const FSlateBrush* FAvaRundownPageStatusColumn::GetPreviewBorderBackgroundImage(
 
 		if (IsValid(Rundown))
 		{
-			if (Rundown->IsPagePreviewing(PageView->GetPageId()))
+			if (const FAvaRundownPageListPlaybackContextCollection* ContextCollection = Rundown->GetPageListPlaybackContextCollection())
 			{
-				if (const FAvaRundownPageListPlaybackContextCollection* ContextCollection = Rundown->GetPageListPlaybackContextCollection())
+				if (const TSharedPtr<FAvaRundownPageListPlaybackContext> Context = ContextCollection->GetContext(/*bInIsPreview*/ true, Rundown->GetDefaultPreviewChannelName()))
 				{
-					if (const TSharedPtr<FAvaRundownPageListPlaybackContext> Context = ContextCollection->GetContext(true, Rundown->GetDefaultPreviewChannelName()))
-					{
-						bIsPlayHead = Context->PlayHeadPageId == PageView->GetPageId();
-					}
+					bIsPlayHead = Context->PlayHeadPageId == PageView->GetPageId();
 				}
 			}
 		}
@@ -233,14 +230,11 @@ const FSlateBrush* FAvaRundownPageStatusColumn::GetProgramBorderBackgroundImage(
 
 		if (IsValid(Rundown))
 		{
-			if (Rundown->IsPagePlaying(PageView->GetPageId()))
+			if (const FAvaRundownPageListPlaybackContextCollection* ContextCollection = Rundown->GetPageListPlaybackContextCollection())
 			{
-				if (const FAvaRundownPageListPlaybackContextCollection* ContextCollection = Rundown->GetPageListPlaybackContextCollection())
+				if (const TSharedPtr<FAvaRundownPageListPlaybackContext> Context = ContextCollection->GetContext(/*bInIsPreview*/ false, NAME_None))
 				{
-					if (const TSharedPtr<FAvaRundownPageListPlaybackContext> Context = ContextCollection->GetContext(false, NAME_None))
-					{
-						bIsPlayHead = Context->PlayHeadPageId == PageView->GetPageId();
-					}
+					bIsPlayHead = Context->PlayHeadPageId == PageView->GetPageId();
 				}
 			}
 		}
@@ -256,11 +250,12 @@ const FSlateBrush* FAvaRundownPageStatusColumn::GetProgramBorderBackgroundImage(
 FText FAvaRundownPageStatusColumn::GetTakeInTooltip(const TWeakPtr<FAvaRundownInstancedPageViewImpl> InPageViewWeak)
 {
 	// static const FText BaseTooltip = LOCTEXT("TakeIn", "Take In\n\n- Click: Play\n- Control+Click: Continue");
-	static const FText BaseTooltip = LOCTEXT("Status", "Page Status: ");
-	static const FText PlayedTooltip = LOCTEXT("Playing", "Playing");
-	static const FText NotPlayedTooltip = LOCTEXT("Stopped", "Stopped");
-	static const FText ErrorTooltip = LOCTEXT("CantPlay", "**Cannot Take In**");
-	static const FText NoOutputs = LOCTEXT("NoOutputs", "No Outputs Selected");
+	static const FText BaseTooltip = LOCTEXT("Program_Status", "Program Status: ");
+	static const FText PlayedTooltip = LOCTEXT("Program_Playing", "Playing");
+	static const FText NotPlayedTooltip = LOCTEXT("Program_Stopped", "Stopped");
+	static const FText ErrorTooltip = LOCTEXT("Program_CantPlay", "**Cannot Take In**");
+	static const FText NoOutputs = LOCTEXT("Program_NoOutputs", "No Outputs Selected");
+	static const FText NewLines = LOCTEXT("Program_NewLines", "\n\n");
 
 	if (const FAvaRundownPageViewPtr PageView = InPageViewWeak.Pin())
 	{
@@ -273,9 +268,11 @@ FText FAvaRundownPageStatusColumn::GetTakeInTooltip(const TWeakPtr<FAvaRundownIn
 			bool bAddedErrorTooltip = false;
 
 			// Checks whether it can play based on situation, not status
-			if (!Rundown->CanPlayPage(PageView->GetPageId(), false))
+			FString FailureReason;
+			if (!Rundown->CanPlayPage(PageView->GetPageId(), /*bInPreview*/ false, NAME_None, &FailureReason))
 			{
 				Texts.Add(ErrorTooltip);
+				Texts.Add(FText::Format(LOCTEXT("Program_CantPlayReason", "Reason: {0}"), FText::FromString(FailureReason)));
 				bAddedErrorTooltip = true;
 			}
 
@@ -298,18 +295,11 @@ FText FAvaRundownPageStatusColumn::GetTakeInTooltip(const TWeakPtr<FAvaRundownIn
 				}
 				else
 				{
-					if (Rundown->IsPagePlaying(Page))
-					{
-						Texts.Add(PlayedTooltip);
-					}
-					else
-					{
-						Texts.Add(NotPlayedTooltip);
-					}
+					Texts.Add(Rundown->IsPagePlaying(Page) ? PlayedTooltip : NotPlayedTooltip);
 				}
 			}
 
-			return FText::Join(LOCTEXT("NewLines", "\n\n"), Texts);
+			return FText::Join(NewLines, Texts);
 		}
 	}
 

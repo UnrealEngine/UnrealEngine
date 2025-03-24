@@ -29,7 +29,6 @@
 #include "ScopedTransaction.h"
 #include "TabFactories/AvaRundownInstancedPageListTabFactory.h"
 #include "TabFactories/AvaRundownSubListDocumentTabFactory.h"
-#include "TabFactories/AvaRundownSubListTabFactory.h"
 #include "TabFactories/AvaRundownTemplatePageListTabFactory.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "WorkflowOrientedApp/ApplicationMode.h"
@@ -174,6 +173,27 @@ private:
 	{
 		InvokeOnActiveEditor([&InArgs](const TSharedPtr<FAvaRundownEditor>& InRundownEditor){InRundownEditor->UnloadPageCommand(InArgs);});
 	}
+
+	void StopLayersPreviewCommand(const TArray<FString>& InArgs) const
+	{
+		InvokeOnActiveEditor([&InArgs](const TSharedPtr<FAvaRundownEditor>& InRundownEditor){InRundownEditor->StopLayersCommand(InArgs, /*bInPreview*/ true, /*bInForce*/ false);});
+	}
+
+	void ForceStopLayersPreviewCommand(const TArray<FString>& InArgs) const
+	{
+		InvokeOnActiveEditor([&InArgs](const TSharedPtr<FAvaRundownEditor>& InRundownEditor){InRundownEditor->StopLayersCommand(InArgs, /*bInPreview*/ true, /*bInForce*/ true);});
+	}
+
+	void StopLayersProgramCommand(const TArray<FString>& InArgs) const
+	{
+		InvokeOnActiveEditor([&InArgs](const TSharedPtr<FAvaRundownEditor>& InRundownEditor){InRundownEditor->StopLayersCommand(InArgs, /*bInPreview*/ false, /*bInForce*/ false);});
+	}
+
+	void ForceStopLayersProgramCommand(const TArray<FString>& InArgs) const
+	{
+		InvokeOnActiveEditor([&InArgs](const TSharedPtr<FAvaRundownEditor>& InRundownEditor){InRundownEditor->StopLayersCommand(InArgs, /*bInPreview*/ false, /*bInForce*/ true);});
+	}
+	
 
 private:
 	TArray<IConsoleObject*> ConsoleCommands;
@@ -1359,6 +1379,69 @@ void FAvaRundownEditor::StopPageCommand(const TArray<FString>& InArgs, bool bInP
 	}
 }
 
+void FAvaRundownEditor::StopLayersCommand(const TArray<FString>& InArgs, bool bInPreview, bool bInForce)
+{
+	// Validate arguments
+	if (InArgs.Num() < 2)
+	{
+		UE_LOG(LogAvaRundown, Error, TEXT("Errors in \"Stop Layers\" command: Too few arguments, need at least ChannelName and one layer name"));
+	}
+
+	const FName ChannelName(*InArgs[0]);
+
+	bool bAnyChannel = false;
+	if (InArgs[0] == TEXT("all") || InArgs[0] == TEXT("any"))
+	{
+		bAnyChannel = true;
+	}
+	
+	UAvaRundown* Rundown = AvaRundown.Get();
+	if (!Rundown)
+	{
+		return;
+	}
+
+	TArray<FName> LayerNames;
+	LayerNames.Reserve(InArgs.Num());
+	for (const FString& Arg : InArgs)
+	{
+		LayerNames.Add(FName(*Arg));
+	}
+	LayerNames.RemoveAtSwap(0);
+
+	// Using a map to gather layers per channel.
+	TMap<FName, TArray<FAvaTagHandle>> AllLayers;
+	
+	// Search for the layers in specified channel
+	for (const UAvaRundownPagePlayer* PagePlayer : Rundown->GetPagePlayers())
+	{
+		if (!PagePlayer
+			|| PagePlayer->bIsPreview != bInPreview
+			|| (!bAnyChannel && PagePlayer->ChannelFName != ChannelName))
+		{
+			continue;
+		}
+
+		TArray<FAvaTagHandle>& Layers = AllLayers.FindOrAdd(PagePlayer->ChannelFName);
+
+		PagePlayer->ForEachInstancePlayer([&Layers, &LayerNames](const UAvaRundownPlaybackInstancePlayer* InInstancePlayer)
+		{
+			if (LayerNames.Contains(InInstancePlayer->TransitionLayer.ToName()))
+			{
+				FAvaRundownPlaybackUtils::AddTagHandleUnique(Layers, InInstancePlayer->TransitionLayer);
+			}
+		});
+	}
+
+	const EAvaRundownPageStopOptions StopOptions = bInForce ? EAvaRundownPageStopOptions::ForceNoTransition : EAvaRundownPageStopOptions::Default;
+
+	for (TPair<FName, TArray<FAvaTagHandle>>& Layers : AllLayers)
+	{
+		UE_LOG(LogAvaRundown, Log, TEXT("Stopping layers: %s in channel %s."), *FString::JoinBy(Layers.Value, TEXT(", "), [](const FAvaTagHandle& InTag){return InTag.ToString();}), *Layers.Key.ToString());
+		Rundown->StopLayers(Layers.Key, Layers.Value, StopOptions);
+	}
+}
+
 void FAvaRundownEditor::TakeToProgramCommand(const TArray<FString>& InArgs)
 {
 	FString Errors;
@@ -1733,6 +1816,30 @@ void FAvaRundownEditor::FSharedConsoleCommands::RegisterConsoleCommands()
 		TEXT("MotionDesignRundown.UnloadPage"),
 		TEXT("Unload the specified page from the current rundown."),
 		FConsoleCommandWithArgsDelegate::CreateRaw(this, &FSharedConsoleCommands::UnloadPageCommand),
+		ECVF_Default
+	));
+	ConsoleCommands.Add(IConsoleManager::Get().RegisterConsoleCommand(
+		TEXT("MotionDesignRundown.StopLayersPreview"),
+		TEXT("Stops currently previewing layers."),
+		FConsoleCommandWithArgsDelegate::CreateRaw(this, &FSharedConsoleCommands::StopLayersPreviewCommand),
+		ECVF_Default
+	));
+	ConsoleCommands.Add(IConsoleManager::Get().RegisterConsoleCommand(
+		TEXT("MotionDesignRundown.ForceStopLayersPreview"),
+		TEXT("Stops currently previewing layers."),
+		FConsoleCommandWithArgsDelegate::CreateRaw(this, &FSharedConsoleCommands::ForceStopLayersPreviewCommand),
+		ECVF_Default
+	));
+	ConsoleCommands.Add(IConsoleManager::Get().RegisterConsoleCommand(
+		TEXT("MotionDesignRundown.StopLayersProgram"),
+		TEXT("Stops currently playing layers."),
+		FConsoleCommandWithArgsDelegate::CreateRaw(this, &FSharedConsoleCommands::StopLayersProgramCommand),
+		ECVF_Default
+	));
+	ConsoleCommands.Add(IConsoleManager::Get().RegisterConsoleCommand(
+		TEXT("MotionDesignRundown.ForceStopLayersProgram"),
+		TEXT("Stops currently playing layers."),
+		FConsoleCommandWithArgsDelegate::CreateRaw(this, &FSharedConsoleCommands::ForceStopLayersProgramCommand),
 		ECVF_Default
 	));
 }

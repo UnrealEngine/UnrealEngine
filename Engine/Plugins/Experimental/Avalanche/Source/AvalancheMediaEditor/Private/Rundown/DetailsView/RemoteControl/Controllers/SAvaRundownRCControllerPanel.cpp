@@ -245,7 +245,7 @@ void SAvaRundownRCControllerPanel::Refresh(const TArray<int32>& InSelectedPageId
 	ControllerItems.Empty(NumItems);
 	
 	UpdatePropertyRowGenerators(ManagedInstances.Num());
-	UpdatePageSummary(false);
+	UpdatePageSummary(/*bInForceUpdate*/ false); // Generate only if missing.
 
 	for (int32 Index = 0; Index < ManagedInstances.Num(); ++Index)
 	{
@@ -389,7 +389,7 @@ bool SAvaRundownRCControllerPanel::SetSelectedPageControllerValue(const URCVirtu
 	return false;
 }
 
-void SAvaRundownRCControllerPanel::UpdatePageSummary(bool bInIsPresetChanged)
+void SAvaRundownRCControllerPanel::UpdatePageSummary(bool bInForceUpdate)
 {
 	FAvaRundownPage& Page = GetActivePageMutable();
 	if (Page.IsValidPage())
@@ -403,7 +403,7 @@ void SAvaRundownRCControllerPanel::UpdatePageSummary(bool bInIsPresetChanged)
 				Presets.Add(ManagedInstance->GetRemoteControlPreset());
 			}
 		}					
-		Page.UpdatePageSummary(Presets, bInIsPresetChanged);
+		Page.UpdatePageSummary(GetRundown(), Presets, bInForceUpdate);
 	}
 }
 
@@ -485,7 +485,7 @@ void SAvaRundownRCControllerPanel::FPropertyRowGeneratorWrapper::NotifyPostChang
 		Preset->OnModifyController(InPropertyChangedEvent);
 		if (ParentPanel && InPropertyChangedEvent.ChangeType & EPropertyChangeType::ValueSet)
 		{
-			ParentPanel->UpdatePageSummary(true);
+			ParentPanel->UpdatePageSummary(/*bInForceUpdate*/ true);
 			OngoingPropertyChanges.Remove(InPropertyThatChanged);
 		}
 	}

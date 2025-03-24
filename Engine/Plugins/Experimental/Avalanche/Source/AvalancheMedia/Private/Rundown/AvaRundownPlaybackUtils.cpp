@@ -34,8 +34,16 @@ int32 FAvaRundownPlaybackUtils::GetPageIdToPlayNext(const UAvaRundown* InRundown
 		{
 			// Check if the current play head page is playing.
 			const bool bIsHeadPlaying = bInPreview ? InRundown->IsPagePreviewing(PlaybackContext->PlayHeadPageId) : InRundown->IsPagePlaying(PlaybackContext->PlayHeadPageId); 
-			
-			if (bIsHeadPlaying)
+
+			// Exception for Command only pages. They don't have a page player.
+			bool bIsCommandOnly = false;
+			if (!bIsHeadPlaying)
+			{
+				const FAvaRundownPage& Page = InRundown->GetPage(PlaybackContext->PlayHeadPageId);
+				bIsCommandOnly = Page.HasCommands(InRundown) && !Page.HasAssets(*InRundown); 
+			}
+
+			if (bIsHeadPlaying || bIsCommandOnly)
 			{
 				const int32 NextPageId = InRundown->GetNextPage(PlaybackContext->PlayHeadPageId, InPageListReference).GetPageId();
 				if (IsPageIdValid(NextPageId) && InRundown->CanPlayPage(NextPageId, bInPreview))

@@ -15,6 +15,7 @@ class FUICommandList;
 class IAvaRundownPageViewColumn;
 class ITableRow;
 class SAssetSearchBox;
+class SDockTab;
 class SHeaderRow;
 class SHorizontalBox;
 class STableViewBase;
@@ -201,6 +202,8 @@ private:
 
 	void OnPageTextFilterChanged();
 
+	void OnActiveTabChanged(TSharedPtr<SDockTab> InPreviouslyActive, TSharedPtr<SDockTab> InNewlyActivated);
+
 protected:
 	TWeakPtr<FAvaRundownEditor> RundownEditorWeak;
 
@@ -235,4 +238,7 @@ protected:
 
 private:
 	TSharedPtr<SAssetSearchBox> AssetSearchBoxPtr;
+	
+	/** Delegate handle bound to the FGlobalTabmanager::OnActiveTabChanged delegate */
+	FDelegateHandle OnActiveTabChangedDelegateHandle;
 };

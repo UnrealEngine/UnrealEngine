@@ -40,12 +40,11 @@ FAvaRundownPageTransitionBuilder::~FAvaRundownPageTransitionBuilder()
 	}
 }
 
-UAvaRundownPageTransition* FAvaRundownPageTransitionBuilder::FindTransition(const UAvaRundownPagePlayer* InPlayer) const
+UAvaRundownPageTransition* FAvaRundownPageTransitionBuilder::FindTransition(FName InChannelName) const
 {
-	// Currently, the only batching criteria is the channel.
 	for (UAvaRundownPageTransition* PageTransition : PageTransitions)
 	{
-		if (PageTransition->GetChannelName() == InPlayer->ChannelFName)
+		if (PageTransition->GetChannelName() == InChannelName)
 		{
 			return PageTransition;
 		}
@@ -53,17 +52,31 @@ UAvaRundownPageTransition* FAvaRundownPageTransitionBuilder::FindTransition(cons
 	return nullptr;	
 }
 
+UAvaRundownPageTransition* FAvaRundownPageTransitionBuilder::FindTransition(const UAvaRundownPagePlayer* InPlayer) const
+{
+	// Currently, the only batching criteria is the channel.
+	return InPlayer ? FindTransition(InPlayer->ChannelFName) : nullptr;
+}
+
+UAvaRundownPageTransition* FAvaRundownPageTransitionBuilder::FindOrAddTransition(FName InChannelName)
+{
+	UAvaRundownPageTransition* PageTransition = FindTransition(InChannelName);
+	return PageTransition ? PageTransition : AddTransition(InChannelName);
+}
+
 UAvaRundownPageTransition* FAvaRundownPageTransitionBuilder::FindOrAddTransition(const UAvaRundownPagePlayer* InPlayer)
 {
-	if (UAvaRundownPageTransition* PageTransition = FindTransition(InPlayer))
-	{
-		return PageTransition;
-	}
-		
+	UAvaRundownPageTransition* PageTransition = FindTransition(InPlayer);
+	return PageTransition ? PageTransition : AddTransition(InPlayer->ChannelFName);
+}
+
+UAvaRundownPageTransition* FAvaRundownPageTransitionBuilder::AddTransition(FName InChannelName)
+{
 	UAvaRundownPageTransition* PageTransition = UAvaRundownPageTransition::MakeNew(Rundown);
 	if (PageTransition)
 	{
+		PageTransition->ChannelName = InChannelName;
 		PageTransitions.Add(PageTransition);
 	}
-	return PageTransition;	
+	return PageTransition;
 }

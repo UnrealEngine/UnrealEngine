@@ -2,6 +2,7 @@
 
 #include "SAvaRundownPageDetails.h"
 
+#include "AvaRundownPageDetailView.h"
 #include "Async/Async.h"
 #include "Framework/Application/SlateApplication.h"
 #include "IAvaMediaModule.h"
@@ -49,6 +50,18 @@ void SAvaRundownPageDetails::Construct(const FArguments& InArgs, const TSharedPt
 		Rundown->GetOnPagesChanged().AddSP(this, &SAvaRundownPageDetails::OnPagesChanged);
 		Rundown->GetOnPageListChanged().AddSP(this, &SAvaRundownPageDetails::OnPageListChanged);
 	}
+
+	FPropertyEditorModule& EditModule = FModuleManager::Get().GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
+
+	FDetailsViewArgs DetailsViewArgs;
+	DetailsViewArgs.NameAreaSettings = FDetailsViewArgs::HideNameArea;
+	DetailsViewArgs.bHideSelectionTip = true;
+	DetailsViewArgs.bShowOptions = false;
+	DetailsViewArgs.bAllowSearch = false;
+	DetailsViewArgs.bShowPropertyMatrixButton = false;
+
+	PageDetailView = EditModule.CreateDetailView(DetailsViewArgs);
+	PageDetailView->OnFinishedChangingProperties().AddSP(this, &SAvaRundownPageDetails::OnFinishedChangingPageDetailProperties);
 
 	ChildSlot
 	[
@@ -165,6 +178,12 @@ void SAvaRundownPageDetails::Construct(const FArguments& InArgs, const TSharedPt
 			[
 				SAssignNew(RemoteControlProps, SAvaRundownPageRemoteControlProps, SharedThis(this), InRundownEditor)
 			]
+			// Page Data View
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			[
+				PageDetailView.ToSharedRef()
+			]
 		]
 	];
 }
@@ -181,6 +200,7 @@ SAvaRundownPageDetails::~SAvaRundownPageDetails()
 			Rundown->GetOnPageListChanged().RemoveAll(this);
 		}
 	}
+
 	if (IAvaMediaModule::IsModuleLoaded() && IAvaMediaModule::Get().IsManagedInstanceCacheAvailable())
 	{
 		IAvaMediaModule::Get().GetManagedInstanceCache().OnEntryInvalidated.RemoveAll(this);
@@ -203,7 +223,45 @@ void SAvaRundownPageDetails::OnPageEvent(const TArray<int32>& InSelectedPageIds,
 	{
 		RemoteControlProps->Refresh(InSelectedPageIds);
 		RCControllerPanel->Refresh(InSelectedPageIds);
+		RefreshPageDetailView();
 	}
+}
+
+void SAvaRundownPageDetails::RefreshPageDetailView()
+{
+	const FRundownContext RundownContext = GetRundownContext();
+	if (RundownContext.IsValid())
+	{
+		// Save previously edited page -- todo: this may not be necessary.
+		if (ActivePageId != CurrentPageDetailViewPageId
+			&& CurrentPageDetailViewPageId != FAvaRundownPage::InvalidPageId
+			&& CurrentPageDetailViewData.IsValid())
+		{
+			FAvaRundownPage& Page = RundownContext.GetRundown()->GetPage(CurrentPageDetailViewPageId);
+			if (Page.IsValidPage())
+			{
+				RundownContext.GetRundown()->Modify();
+				Page.SetInstancedCommands(CurrentPageDetailViewData->Commands);
+				RundownContext.GetRundown()->GetOnPagesChanged().Broadcast(RundownContext.GetRundown(), Page, EAvaRundownPageChanges::Commands);
+			}
+		}
+		
+		const FAvaRundownPage& ActivePage = RundownContext.GetRundown()->GetPage(ActivePageId);
+		if (ActivePage.IsValidPage())
+		{
+			if (!CurrentPageDetailViewData.IsValid())
+			{
+				CurrentPageDetailViewData.Reset(NewObject<UAvaRundownPageDetailView>());
+			}
+			CurrentPageDetailViewData->Commands = ActivePage.GetInstancedCommands();
+			PageDetailView->SetObject(CurrentPageDetailViewData.Get());
+			CurrentPageDetailViewPageId = ActivePageId;
+			return;
+		}
+	}
+
+	const TArray<UObject*> SelectedObjects;
+	PageDetailView->SetObjects(SelectedObjects);
 }
 
 void SAvaRundownPageDetails::OnManagedInstanceCacheEntryInvalidated(const FSoftObjectPath& InAssetPath)
@@ -220,6 +278,27 @@ void SAvaRundownPageDetails::OnManagedInstanceCacheEntryInvalidated(const FSoftO
 				// We don't want to refresh immediately to avoid issues with
 				// cascading events within the managed instance cache.
 				QueueUpdateAndRefreshSelectedPage();
+			}
+		}
+	}
+}
+
+void SAvaRundownPageDetails::OnFinishedChangingPageDetailProperties(const FPropertyChangedEvent& InChangedProperty)
+{
+	// Ansme: is this part of the transaction?
+	const FRundownContext RundownContext = GetRundownContext();
+	if (RundownContext.IsValid() && CurrentPageDetailViewPageId != FAvaRundownPage::InvalidPageId && CurrentPageDetailViewData.IsValid())
+	{
+		FAvaRundownPage& Page = RundownContext.GetRundown()->GetPage(CurrentPageDetailViewPageId);
+		if (Page.IsValidPage())
+		{
+			RundownContext.GetRundown()->Modify();
+			Page.SetInstancedCommands(CurrentPageDetailViewData->Commands);
+			RundownContext.GetRundown()->GetOnPagesChanged().Broadcast(RundownContext.GetRundown(), Page, EAvaRundownPageChanges::Commands);
+			if (RCControllerPanel)
+			{
+				// Commands are also part of the page summary.
+				RCControllerPanel->UpdatePageSummary(/*bInForceUpdate*/ true);
 			}
 		}
 	}
@@ -301,6 +380,7 @@ void SAvaRundownPageDetails::QueueRefreshSelectedPage()
 		{
 			RemoteControlProps->Refresh({SelectedPage.GetPageId()});
 			RCControllerPanel->Refresh({SelectedPage.GetPageId()});
+			RefreshPageDetailView();
 		}
 		bRefreshSelectedPageQueued = false;
 		return false;
@@ -322,7 +402,8 @@ void SAvaRundownPageDetails::QueueUpdateAndRefreshSelectedPage()
 		if (SelectedPage.IsValidPage())
 		{
 			RemoteControlProps->UpdateDefaultValuesAndRefresh({SelectedPage.GetPageId()});
-			RemoteControlProps->Refresh({SelectedPage.GetPageId()});
+			RCControllerPanel->Refresh({SelectedPage.GetPageId()});
+			RefreshPageDetailView();
 		}
 		bUpdateAndRefreshSelectedPageQueued = true;
 		return false;

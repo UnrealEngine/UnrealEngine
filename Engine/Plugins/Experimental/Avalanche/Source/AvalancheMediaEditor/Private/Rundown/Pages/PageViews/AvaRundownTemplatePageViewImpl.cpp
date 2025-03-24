@@ -83,3 +83,9 @@ bool FAvaRundownTemplatePageViewImpl::IsTemplate() const
 { 
 	return true;
 }
+
+bool FAvaRundownTemplatePageViewImpl::IsComboTemplate() const 
+{ 
+	const FAvaRundownPage& Page = GetPage();
+	return Page.IsValidPage() && Page.IsComboTemplate();
+}

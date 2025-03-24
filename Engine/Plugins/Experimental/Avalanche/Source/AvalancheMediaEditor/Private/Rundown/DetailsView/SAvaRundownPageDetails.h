@@ -2,8 +2,10 @@
 
 #pragma once
 
+#include "AvaRundownPageDetailView.h"
 #include "Containers/Array.h"
 #include "Rundown/AvaRundownEditorDefines.h"
+#include "Rundown/AvaRundownPage.h"
 #include "Templates/SharedPointer.h"
 #include "Types/SlateEnums.h"
 #include "Widgets/SCompoundWidget.h"
@@ -40,6 +42,8 @@ public:
 	}
 
 protected:
+	void OnFinishedChangingPageDetailProperties(const FPropertyChangedEvent& InChangedProperty);
+
 	FReply ToggleExposedPropertiesVisibility();
 
 	const FSlateBrush* GetExposedPropertiesVisibilityBrush() const;
@@ -59,6 +63,7 @@ protected:
 
 	void QueueRefreshSelectedPage();
 	void QueueUpdateAndRefreshSelectedPage();
+	void RefreshPageDetailView();
 
 	bool HasSelectedPage() const;
 
@@ -81,11 +86,19 @@ private:
 	TWeakPtr<FAvaRundownEditor> RundownEditorWeak;
 
 	TSharedPtr<SAvaRundownPageRemoteControlProps> RemoteControlProps;
-
 	TSharedPtr<SAvaRundownRCControllerPanel> RCControllerPanel;
+
+	/** Detail view of the page detail model. */
+	TSharedPtr<IDetailsView> PageDetailView;
+
+	/** Page view data of the current page (being edited). */
+	TStrongObjectPtr<UAvaRundownPageDetailView> CurrentPageDetailViewData;
+
+	/** This is separate from ActivePageId because of order of update events. ActivePageId update first. */ 
+	int32 CurrentPageDetailViewPageId = FAvaRundownPage::InvalidPageId;
 
 	bool bRefreshSelectedPageQueued = false;
 	bool bUpdateAndRefreshSelectedPageQueued = false;
 
-	int32 ActivePageId;
+	int32 ActivePageId = FAvaRundownPage::InvalidPageId;
 };

@@ -13,6 +13,7 @@ public:
 	FAvaRundownInstancedPageViewImpl(int32 InPageId, UAvaRundown* InRundown, const TSharedPtr<SAvaRundownPageList>& InPageList);
 
 	virtual bool IsTemplate() const override;
+	virtual bool IsComboTemplate() const override;
 
 	virtual FReply OnPlayButtonClicked() override;
 	virtual bool CanPlay() const override;

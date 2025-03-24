@@ -53,7 +53,7 @@ public:
 
 	const TArray<FAvaRundownRCControllerItemPtr> GetSelectedControllerItems() const;
 
-	void UpdatePageSummary(bool bInIsPresetChanged);
+	void UpdatePageSummary(bool bInForceUpdate);
 
 private:
 	static FAvaRundownRCControllerHeaderRowExtensionDelegate HeaderRowExtensionDelegate;

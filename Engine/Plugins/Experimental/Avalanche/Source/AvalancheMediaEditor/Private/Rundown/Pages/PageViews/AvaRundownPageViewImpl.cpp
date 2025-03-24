@@ -7,10 +7,25 @@
 #include "Rundown/AvaRundown.h"
 #include "Rundown/AvaRundownEditorDefines.h"
 #include "Rundown/AvaRundownPage.h"
+#include "Rundown/AvaRundownPageCommand.h"
 #include "Rundown/Pages/Slate/SAvaRundownPageList.h"
 #include "ScopedTransaction.h"
 
 #define LOCTEXT_NAMESPACE "AvaRundownPageViewImpl"
+
+namespace UE::AvaMediaEditor::RundownPageViewImpl
+{
+	static FString ListSeparator(TEXT(", "));
+
+	void AppendWithSeparator(FString& InDestinationString, const FString& InStringToAdd, const FString& InSeparator = ListSeparator)
+	{
+		if (!InDestinationString.IsEmpty())
+		{
+			InDestinationString += InSeparator;
+		}
+		InDestinationString += InStringToAdd;
+	}
+}
 
 FAvaRundownPageViewImpl::FAvaRundownPageViewImpl(int32 InPageId, UAvaRundown* InRundown, const TSharedPtr<SAvaRundownPageList>& InPageList)
 	: PageId(InPageId)
@@ -51,29 +66,39 @@ FText FAvaRundownPageViewImpl::GetPageNameText() const
 
 FText FAvaRundownPageViewImpl::GetPageTransitionLayerNameText() const
 {
+	using namespace UE::AvaMediaEditor::RundownPageViewImpl;
+
 	if (const UAvaRundown* Rundown = RundownWeak.Get())
 	{
 		const FAvaRundownPage& Page = GetPage();
 		if (Page.IsValidPage())
 		{
+			FString TransitionLayers;
+
+			// Collect Transition Layers from asset template
 			if (Page.HasTransitionLogic(Rundown))
 			{
-				FString TransitionLayers;
 				const int32 NumTemplates = Page.GetNumTemplates(Rundown);
 				for (int32 TemplateIndex = 0; TemplateIndex < NumTemplates; ++TemplateIndex)
 				{
-					if (!TransitionLayers.IsEmpty())
-					{
-						TransitionLayers += TEXT(", ");
-					}
-					TransitionLayers += Page.GetTransitionLayer(Rundown, TemplateIndex).ToString();
+					AppendWithSeparator(TransitionLayers, Page.GetTransitionLayer(Rundown, TemplateIndex).ToString());
 				}
-				return FText::FromString(TransitionLayers);
 			}
 
-			return LOCTEXT("PageTransitionLayerText_NA", "N/A");
+			// Collect Transition Layers from commands.
+			Page.ForEachInstancedCommands([&TransitionLayers](const FAvaRundownPageCommand& InCommand, const FAvaRundownPage&)
+			{
+				const FString CommandLayersString = InCommand.GetTransitionLayerString(ListSeparator);
+				if (!CommandLayersString.IsEmpty())
+				{
+					AppendWithSeparator(TransitionLayers, CommandLayersString);
+				}
+			}, Rundown, /*bDirectOnly*/ false);
+
+			return !TransitionLayers.IsEmpty() ? FText::FromString(TransitionLayers) : LOCTEXT("PageTransitionLayerText_NA", "N/A");
 		}
 	}
+
 	// Either invalid rundown or invalid page.
 	return LOCTEXT("PageTransitionLayerText_Invalid", "(invalid)");
 }
@@ -128,6 +153,37 @@ FText FAvaRundownPageViewImpl::GetObjectName(const UAvaRundown* InRundown) const
 	return FText::GetEmpty();
 }
 
+FText FAvaRundownPageViewImpl::GetObjectNames(const UAvaRundown* InRundown) const
+{
+	using namespace UE::AvaMediaEditor::RundownPageViewImpl;
+
+	const FAvaRundownPage& Page = GetPage();
+	if (Page.IsValidPage())
+	{
+		FString AssetNames;
+		const int32 NumTemplates = Page.GetNumTemplates(InRundown);
+		for (int32 TemplateIndex = 0; TemplateIndex < NumTemplates; ++TemplateIndex)
+		{
+			const FSoftObjectPath AssetPath = Page.GetAssetPath(InRundown);
+			if (!AssetPath.IsNull())
+			{
+				AppendWithSeparator(AssetNames, AssetPath.GetAssetName());
+			}
+		}
+
+		if (!AssetNames.IsEmpty())
+		{
+			return FText::FromString(AssetNames);
+		}
+		
+		if (Page.HasCommands(InRundown))
+		{
+			return LOCTEXT("AssetName_CommandPage", "Commands");
+		}
+	}
+	return FText::GetEmpty();
+}
+
 void FAvaRundownPageViewImpl::OnObjectChanged(const FAssetData& InAssetData)
 {
 	if (!IsPageSelected())
@@ -145,6 +201,15 @@ void FAvaRundownPageViewImpl::OnObjectChanged(const FAssetData& InAssetData)
 			GetRundown()->GetOnPagesChanged().Broadcast(GetRundown(), InPage, EAvaRundownPageChanges::Blueprint);
 			return true;
 		});
+}
+
+bool FAvaRundownPageViewImpl::HasCommands(const UAvaRundown* InRundown) const
+{
+	if (const FAvaRundownPage& Page = GetPage(); Page.IsValidPage())
+	{
+		return Page.HasCommands(InRundown);
+	}
+	return false;
 }
 
 bool FAvaRundownPageViewImpl::Rename(const FText& InNewName)
@@ -298,15 +363,43 @@ bool FAvaRundownPageViewImpl::CanPreview() const
 	return false;
 }
 
+FText FAvaRundownPageViewImpl::GetPreviewInTooltip() const
+{
+	static const FText BaseTooltip = LOCTEXT("Preview_BaseTooltip", "Preview\n\n- Click: Preview from start\n- +Shift: Use Preview Frame\n- +Control: Continue");
+	static const FText StatusTooltip = LOCTEXT("Preview_Status", "Preview Status: ");
+	static const FText PlayedTooltip = LOCTEXT("Preview_Playing", "Playing");
+	static const FText NotPlayedTooltip = LOCTEXT("Preview_Stopped", "Stopped");
+	static const FText ErrorTooltip = LOCTEXT("Preview_CantPlay", "**Cannot Preview**");
+	static const FText NoOutputs = LOCTEXT("Preview_NoOutputs", "No Outputs Selected");
+	static const FText NewLines = LOCTEXT("Preview_NewLines", "\n\n");
+	static const FText ExtraTooltip = LOCTEXT("Preview_ExtraTooltip", "Click: Preview from start\n- +Shift: Use Preview Frame\n- +Control: Continue");
+	
+	if (const UAvaRundown* Rundown = GetRundown(); IsValid(Rundown))
+	{
+		TArray<FText> Texts;
+		Texts.Add(StatusTooltip);
+
+		// Checks whether it can play based on situation, not status
+		FString FailureReason;
+		if (!Rundown->CanPlayPage(PageId, /*bInPreview*/ true, Rundown->GetDefaultPreviewChannelName(), &FailureReason))
+		{
+			Texts.Add(ErrorTooltip);
+			Texts.Add(FText::Format(LOCTEXT("Preview_CantPlayReason", "Reason: {0}"), FText::FromString(FailureReason)));
+		}
+		
+		// Check actual status
+		Texts.Add(Rundown->IsPagePreviewing(PageId) ? PlayedTooltip : NotPlayedTooltip);
+		Texts.Add(ExtraTooltip);
+
+		return FText::Join(NewLines, Texts);
+	}
+	return BaseTooltip;
+}
+
 bool FAvaRundownPageViewImpl::IsPageSelected() const
 {
-	TSharedPtr<SAvaRundownPageList> PageList = PageListWeak.Pin();
-	if (!PageList.IsValid())
-	{
-		return false;
-	}
-
-	return PageList->GetSelectedPageIds().Contains(PageId);
+	const TSharedPtr<SAvaRundownPageList> PageList = PageListWeak.Pin();
+	return PageList.IsValid() ? PageList->GetSelectedPageIds().Contains(PageId) : false;;
 }
 
 bool FAvaRundownPageViewImpl::SetPageSelection(EAvaRundownPageViewSelectionChangeType InSelectionChangeType)

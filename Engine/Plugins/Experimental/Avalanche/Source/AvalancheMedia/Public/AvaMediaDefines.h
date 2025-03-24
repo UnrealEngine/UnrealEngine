@@ -254,6 +254,7 @@ enum class EAvaRundownPageChanges : uint8
 	Status					= 1 << 4,
 	Name					= 1 << 5,
 	FriendlyName			= 1 << 6,
+	Commands				= 1 << 7,
 
 	All              = 0xFF,
 };

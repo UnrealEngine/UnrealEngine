@@ -133,6 +133,7 @@ protected:
 	void ContinuePageCommand(const TArray<FString>& InArgs, bool bInPreview);
 	void PlayNextPageCommand(const TArray<FString>& InArgs, bool bInPreview);
 	void StopPageCommand(const TArray<FString>& InArgs, bool bInPreview, bool bInForce);
+	void StopLayersCommand(const TArray<FString>& InArgs, bool bInPreview, bool bInForce);
 	void TakeToProgramCommand(const TArray<FString>& InArgs);
 	void StartChannelCommand(const TArray<FString>& InArgs);
 	void StopChannelCommand(const TArray<FString>& InArgs);

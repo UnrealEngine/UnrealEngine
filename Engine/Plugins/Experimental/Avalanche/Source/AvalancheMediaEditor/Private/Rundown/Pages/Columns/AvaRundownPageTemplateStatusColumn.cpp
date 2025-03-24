@@ -53,7 +53,7 @@ TSharedRef<SWidget> FAvaRundownPageTemplateStatusColumn::ConstructRowWidget(cons
 			.ButtonStyle(FAvaMediaEditorStyle::Get(), "AvaMediaEditor.BorderlessButton")
 			.OnClicked(TemplatePageView, &FAvaRundownTemplatePageViewImpl::OnPreviewButtonClicked)
 			.IsEnabled(TemplatePageView, &FAvaRundownTemplatePageViewImpl::CanPreview)
-			.ToolTipText(LOCTEXT("Preview", "Preview\n\n- Click: Preview from start\n- +Shift: Use Preview Frame\n- +Control: Continue"))
+			.ToolTipText(InPageView, &IAvaRundownPageView::GetPreviewInTooltip)
 			[
 				SNew(SImage)
 				.ColorAndOpacity_Static(&FAvaRundownPageTemplateStatusColumn::GetIsPreviewingButtonColor, TemplatePageViewWeak)
@@ -104,15 +104,15 @@ FSlateColor FAvaRundownPageTemplateStatusColumn::GetIsPreviewingButtonColor(cons
 
 	if (const TSharedPtr<FAvaRundownTemplatePageViewImpl> PageView = InPageViewWeak.Pin())
 	{
-		UAvaRundown* Previewlist = PageView->GetRundown();
+		const UAvaRundown* Rundown = PageView->GetRundown();
 
-		if (IsValid(Previewlist))
+		if (IsValid(Rundown))
 		{
-			FAvaRundownPage& Page = Previewlist->GetPage(PageView->GetPageId());
+			const FAvaRundownPage& Page = Rundown->GetPage(PageView->GetPageId());
 
 			if (Page.IsValidPage())
 			{
-				const TArray<FAvaRundownChannelPageStatus> Statuses = Page.GetPagePreviewStatuses(Previewlist);
+				const TArray<FAvaRundownChannelPageStatus> Statuses = Page.GetPagePreviewStatuses(Rundown);
 
 				if (FAvaRundownPage::StatusesContainsStatus(Statuses, {EAvaRundownPageStatus::Unknown, 
 					EAvaRundownPageStatus::Error, 
@@ -162,7 +162,7 @@ FSlateColor FAvaRundownPageTemplateStatusColumn::GetAssetStatusButtonColor(const
 
 		if (IsValid(Rundown))
 		{
-			FAvaRundownPage& Page = Rundown->GetPage(PageView->GetPageId());
+			const FAvaRundownPage& Page = Rundown->GetPage(PageView->GetPageId());
 
 			if (Page.IsValidPage())
 			{
@@ -200,15 +200,15 @@ FText FAvaRundownPageTemplateStatusColumn::GetAssetStatusButtonTooltip(const TWe
 {
 	if (const TSharedPtr<FAvaRundownTemplatePageViewImpl> PageView = InPageViewWeak.Pin())
 	{
-		UAvaRundown* Rundown = PageView->GetRundown();
+		const UAvaRundown* Rundown = PageView->GetRundown();
 
 		if (IsValid(Rundown))
 		{
-			FAvaRundownPage& Page = Rundown->GetPage(PageView->GetPageId());
+			const FAvaRundownPage& Page = Rundown->GetPage(PageView->GetPageId());
 
 			if (Page.IsValidPage())
 			{
-				UEnum* StatusEnum = StaticEnum<EAvaRundownPageStatus>();
+				const UEnum* StatusEnum = StaticEnum<EAvaRundownPageStatus>();
 				const TArray<FAvaRundownChannelPageStatus> Statuses = Page.GetPagePreviewStatuses(Rundown);
 				TArray<FText> StatusTexts;
 
@@ -240,11 +240,11 @@ FText FAvaRundownPageTemplateStatusColumn::GetSyncStatusButtonTooltip(const TWea
 
 	if (const TSharedPtr<FAvaRundownTemplatePageViewImpl> PageView = InPageViewWeak.Pin())
 	{
-		UAvaRundown* Rundown = PageView->GetRundown();
+		const UAvaRundown* Rundown = PageView->GetRundown();
 
 		if (IsValid(Rundown))
 		{
-			FAvaRundownPage& Page = Rundown->GetPage(PageView->GetPageId());
+			const FAvaRundownPage& Page = Rundown->GetPage(PageView->GetPageId());
 
 			if (Page.IsValidPage())
 			{
@@ -281,11 +281,11 @@ FSlateColor FAvaRundownPageTemplateStatusColumn::GetSyncStatusButtonColor(
 
 	if (const TSharedPtr<FAvaRundownTemplatePageViewImpl> PageView = InPageViewWeak.Pin())
 	{
-		UAvaRundown* Rundown = PageView->GetRundown();
+		const UAvaRundown* Rundown = PageView->GetRundown();
 
 		if (IsValid(Rundown))
 		{
-			FAvaRundownPage& Page = Rundown->GetPage(PageView->GetPageId());
+			const FAvaRundownPage& Page = Rundown->GetPage(PageView->GetPageId());
 
 			if (Page.IsValidPage())
 			{

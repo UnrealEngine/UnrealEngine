@@ -532,7 +532,7 @@ public:
 	bool PlayPage(int32 InPageId, EAvaRundownPagePlayType InPlayType, const FName& InPreviewChannelName) { return !PlayPages({InPageId}, InPlayType, InPreviewChannelName).IsEmpty(); }
 
 	bool CanPlayPage(int32 InPageId, bool bInPreview) const;
-	bool CanPlayPage(int32 InPageId, bool bInPreview, const FName& InPreviewChannelName) const;
+	bool CanPlayPage(int32 InPageId, bool bInPreview, const FName& InPreviewChannelName, FString* OutFailureReason) const;
 
 	TArray<int32> StopPages(const TArray<int32>& InPageIds, EAvaRundownPageStopOptions InOptions, bool bInPreview);
 	TArray<int32> StopPages(const TArray<int32>& InPageIds, EAvaRundownPageStopOptions InOptions, bool bInPreview, const FName& InPreviewChannelName);
@@ -541,8 +541,19 @@ public:
 	bool StopPage(int32 InPageId, EAvaRundownPageStopOptions InOptions, bool bInPreview, const FName& InPreviewChannelName) { return !StopPages({InPageId}, InOptions, bInPreview, InPreviewChannelName).IsEmpty(); }
 	
 	bool CanStopPage(int32 InPageId, EAvaRundownPageStopOptions InOptions, bool bInPreview) const;
-	bool CanStopPage(int32 InPageId, EAvaRundownPageStopOptions InOptions, bool bInPreview, const FName& InPreviewChannelName) const;
+	bool CanStopPage(int32 InPageId, EAvaRundownPageStopOptions InOptions, bool bInPreview, const FName& InPreviewChannelName, FString* OutFailureReason) const;
 
+	/**
+	 * Stop the layers of a given channel.
+	 * If using transition, it will produce a special transition that has only kick out layers.
+	 *
+	 * returns the pages that will be affected (totally or partially stopped).
+	 */
+	TArray<int32> StopLayers(FName InChannelName, const TArray<FAvaTagHandle>& InLayers, EAvaRundownPageStopOptions InOptions);
+
+	/** Determines if a given layer has something playing that can be stopped. */
+	bool CanStopLayer(FName InChannelName, const FAvaTagHandle& InLayer) const;
+	
 	bool StopChannel(const FString& InChannelName);
 	bool CanStopChannel(const FString& InChannelName) const;
 
@@ -661,7 +672,7 @@ protected:
 	 * Returns true if the selected page can play on the given channel.
 	 * This enforces that the channel type (program or preview) is compatible with the requested operation.
 	 */
-	bool IsChannelTypeCompatibleForRequest(const FAvaRundownPage& InSelectedPage, bool bInIsPreview, const FName& InPreviewChannelName, bool bInLogFailureReason) const;
+	bool IsChannelTypeCompatibleForRequest(const FAvaRundownPage& InSelectedPage, bool bInIsPreview, const FName& InPreviewChannelName, FString* OutFailureReason) const;
 
 private:
 	IAvaRundownPageLoadingManager& MakePageLoadingManager();
@@ -764,7 +775,7 @@ public:
 
 	UAvaRundownPageTransition* GetPageTransition(const FGuid& InTransitionId) const;
 
-	bool CanStartTransitionForPage(const FAvaRundownPage& InPage, bool bInIsPreview, const FName& InPreviewChannelName) const;
+	bool CanStartTransitionForPage(const FAvaRundownPage& InPage, bool bInIsPreview, const FName& InPreviewChannelName, FString* OutFailureReason) const;
 
 	void StopPageTransitionsForPage(const FAvaRundownPage& InPage, bool bInIsPreview, const FName& InPreviewChannelName);
 

@@ -64,10 +64,10 @@ TSharedRef<SWidget> FAvaRundownPageAssetSelectorColumn::ConstructRowWidget(const
 
 	// Combo templates don't have an asset selector.
 	// Put a place holder instead.
-	if (!InPageView->HasObjectPath(Rundown))
+	if (InPageView->IsComboTemplate())
 	{
 		return SNew(STextBlock)
-		.Text(LOCTEXT("AssetSelectorColumn_ComboPage", "N/A"))
+		.Text(InPageView, &IAvaRundownPageView::GetObjectNames, Rundown)
 		.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")));
 	}
 	

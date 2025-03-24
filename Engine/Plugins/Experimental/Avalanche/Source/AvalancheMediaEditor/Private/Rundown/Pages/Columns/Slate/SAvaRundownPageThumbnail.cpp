@@ -48,7 +48,7 @@ void SAvaRundownPageThumbnail::Construct(const FArguments& InArgs, const FAvaRun
 
 void SAvaRundownPageThumbnail::OnAssetUpdate(const UAvaRundown* InRundown, const FAvaRundownPage& InPage, EAvaRundownPageChanges InPageChangeType)
 {
-	if (!EnumHasAnyFlags(InPageChangeType, EAvaRundownPageChanges::Blueprint) || !InRundown)
+	if (!EnumHasAnyFlags(InPageChangeType, EAvaRundownPageChanges::Blueprint|EAvaRundownPageChanges::Commands) || !InRundown)
 	{
 		return;
 	}
@@ -63,7 +63,13 @@ void SAvaRundownPageThumbnail::OnAssetUpdate(const UAvaRundown* InRundown, const
 
 		if (AssetThumbnail.IsValid() && InPage.IsValidPage() && InPage.IsTemplate() && PageIdToCheck == InPage.GetPageId())
 		{
-			const FSoftObjectPath AssetPath = InPage.GetAssetPath(InRundown);
+			FSoftObjectPath AssetPath = InPage.GetAssetPath(InRundown);
+			
+			if (AssetPath.IsNull() && InPage.HasCommands(InRundown))
+			{
+				AssetPath = FSoftObjectPath(InRundown);	// Using rundown itself as asset thumbnail.
+			}
+
 			const FAssetData Data = IAssetRegistry::Get()->GetAssetByObjectPath(AssetPath);
 
 			AssetThumbnail->SetAsset(Data);
@@ -87,7 +93,13 @@ void SAvaRundownPageThumbnail::InitThumbnailWidget()
 			{
 				Page = Rundown->GetPage(Page.GetTemplateId());
 			}
-			const FSoftObjectPath AssetPath = Page.GetAssetPath(Rundown);
+			
+			FSoftObjectPath AssetPath = Page.GetAssetPath(Rundown);
+			if (AssetPath.IsNull() && Page.HasCommands(Rundown))
+			{
+				AssetPath = FSoftObjectPath(Rundown);	// Using rundown itself as asset thumbnail. avoid the "None".
+			}
+
 			const FAssetData Data = IAssetRegistry::Get()->GetAssetByObjectPath(AssetPath);
 
 

@@ -39,7 +39,7 @@ TSharedRef<SWidget> FAvaRundownPageAssetNameColumn::ConstructRowWidget(const FAv
 		.Padding(UE::AvaRundown::FEditorMetrics::ColumnLeftOffset, 0.f, 0.f, 0.f)
 		[
 			SNew(STextBlock)
-			.Text(InstancedPageView, &FAvaRundownPageViewImpl::GetObjectName, Rundown)
+			.Text(InstancedPageView, &FAvaRundownPageViewImpl::GetObjectNames, Rundown)
 		];
 }
 

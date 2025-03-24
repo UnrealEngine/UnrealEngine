@@ -675,7 +675,7 @@ bool UE::AvaRundownEditor::Utils::ForceUpdatePageSummary(int32 InPageId, UAvaRun
 		}
 	}
 
-	const bool bSummaryUpdated = Page.UpdatePageSummary(Presets, /*bInIsPresetChanged*/ true);
+	const bool bSummaryUpdated = Page.UpdatePageSummary(InRundown, Presets, /*bInForceUpdate*/ true);
 
 	// Restore managed instances controllers
 	for (const TSharedPtr<FAvaRundownManagedInstance>& Instance : ManagedInstances)

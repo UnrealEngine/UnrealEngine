@@ -10,6 +10,7 @@
 #include "Playback/AvaPlaybackManager.h"
 #include "Playback/AvaPlaybackUtils.h"
 #include "Rundown/AvaRundownManagedInstanceCache.h"
+#include "Rundown/AvaRundownPageCommand.h"
 #include "Rundown/AvaRundownPageLoadingManager.h"
 #include "Rundown/AvaRundownPagePlayer.h"
 #include "Rundown/AvaRundownPlaybackClientWatcher.h"
@@ -1211,8 +1212,10 @@ TArray<int32> UAvaRundown::PlayPages(const TArray<int32>& InPageIds, EAvaRundown
 		{
 			const bool bIsPreview = UE::AvaRundown::IsPreviewPlayType(InPlayType);
 
-			if (!IsChannelTypeCompatibleForRequest(SelectedPage, bIsPreview, InPreviewChannelName, true) || !CanPlayPage(PageId, bIsPreview))
+			FString FailureReason;
+			if (!IsChannelTypeCompatibleForRequest(SelectedPage, bIsPreview, InPreviewChannelName, &FailureReason) || !CanPlayPage(PageId, bIsPreview))
 			{
+				UE_LOG(LogAvaRundown, Error, TEXT("Page Id:%d failed to play: %s."), PageId, *FailureReason);
 				continue;
 			}
 
@@ -1244,9 +1247,10 @@ bool UAvaRundown::RestorePlaySubPage(int32 InPageId, int32 InSubPageIndex, const
 		return false;
 	}
 
-	if (!IsChannelTypeCompatibleForRequest(Page, bInIsPreview, InPreviewChannelName, /*bInLogFailureReason*/ true))
+	FString FailureReason;
+	if (!IsChannelTypeCompatibleForRequest(Page, bInIsPreview, InPreviewChannelName, &FailureReason))
 	{
-		LogError(TEXT("Channel Type is not compatible"));
+		LogError(FString::Printf(TEXT("Channel Type is not compatible: %s"), *FailureReason));
 		return false;
 	}
 
@@ -1292,20 +1296,35 @@ bool UAvaRundown::RestorePlaySubPage(int32 InPageId, int32 InSubPageIndex, const
 
 bool UAvaRundown::CanPlayPage(int32 InPageId, bool bInPreview) const
 {
-	return CanPlayPage(InPageId, bInPreview, bInPreview ? GetDefaultPreviewChannelName() : NAME_None);
+	return CanPlayPage(InPageId, bInPreview, bInPreview ? GetDefaultPreviewChannelName() : NAME_None, nullptr);
 }
 
-bool UAvaRundown::CanPlayPage(int32 InPageId, bool bInPreview, const FName& InPreviewChannelName) const
+bool UAvaRundown::CanPlayPage(int32 InPageId, bool bInPreview, const FName& InPreviewChannelName, FString* OutFailureReason) const
 {
+	using namespace UE::AvaPlayback::Utils;
+	
 	// Check if the page is valid and enabled.
 	const FAvaRundownPage& SelectedPage = GetPage(InPageId);
-	if (!SelectedPage.IsValidPage() || !SelectedPage.IsEnabled())
+	if (!SelectedPage.IsValidPage())
 	{
+		if (OutFailureReason)
+		{
+			*OutFailureReason = TEXT("Invalid Page Id");
+		}
+		return false;
+	}
+
+	if (!SelectedPage.IsEnabled())
+	{
+		if (OutFailureReason)
+		{
+			*OutFailureReason = TEXT("Page is disabled");
+		}
 		return false;
 	}
 
 	// Check channel validity and type compatibility.
-	if (!IsChannelTypeCompatibleForRequest(SelectedPage, bInPreview, InPreviewChannelName, false))
+	if (!IsChannelTypeCompatibleForRequest(SelectedPage, bInPreview, InPreviewChannelName, OutFailureReason))
 	{
 		return false;
 	}
@@ -1313,17 +1332,47 @@ bool UAvaRundown::CanPlayPage(int32 InPageId, bool bInPreview, const FName& InPr
 	// Check that if it is a template page it is meant to preview
 	if (SelectedPage.IsTemplate() && !bInPreview)
 	{
+		if (OutFailureReason)
+		{
+			*OutFailureReason = TEXT("Template page can't be taken to program");
+		}
 		return false;
 	}
 
 	// Check if the asset path is valid
-	if (SelectedPage.GetAssetPath(this).IsNull())
+	if (!SelectedPage.HasAssets(*this))
 	{
-		return false;
+		if (!SelectedPage.HasCommands(this))
+		{
+			if (OutFailureReason)
+			{
+				*OutFailureReason = TEXT("Page has no assets nor commands");
+			}
+			return false; // no asset and no commands, can't play.
+		}
+
+		// Verify if the commands can be executed.
+		bool bCanRunCommand = false;
+		FName ChannelName = bInPreview ? InPreviewChannelName : SelectedPage.GetChannelName();
+		SelectedPage.ForEachInstancedCommands([&bCanRunCommand, this, &SelectedPage, ChannelName, OutFailureReason](const FAvaRundownPageCommand& InCommand, const FAvaRundownPage& InPage)
+		{
+			FString FailureReason;
+			const bool bCanExec = InCommand.CanExecute(*this, SelectedPage, ChannelName, OutFailureReason ? &FailureReason : nullptr);
+			bCanRunCommand |= bCanExec;
+			if (!bCanExec && OutFailureReason)
+			{
+				*OutFailureReason += FString::Printf(TEXT("%s%s"), OutFailureReason->IsEmpty() ? TEXT("") : TEXT("; "), *FailureReason);
+			}
+		}, this, /*bDirectOnly*/ false);
+
+		if (!bCanRunCommand)
+		{
+			return false;
+		}
 	}
 
 	// For page with TL, need to see if a transition can be started for that page.
-	if (SelectedPage.HasTransitionLogic(this) && !CanStartTransitionForPage(SelectedPage, bInPreview, InPreviewChannelName))
+	if (SelectedPage.HasTransitionLogic(this) && !CanStartTransitionForPage(SelectedPage, bInPreview, InPreviewChannelName, OutFailureReason))
 	{
 		return false;
 	}
@@ -1380,28 +1429,132 @@ TArray<int32> UAvaRundown::StopPages(const TArray<int32>& InPageIds, EAvaRundown
 
 bool UAvaRundown::CanStopPage(int32 InPageId, EAvaRundownPageStopOptions InOptions, bool bInPreview) const
 {
-	return CanStopPage(InPageId, InOptions, bInPreview, bInPreview ? GetDefaultPreviewChannelName() : NAME_None);
+	return CanStopPage(InPageId, InOptions, bInPreview, bInPreview ? GetDefaultPreviewChannelName() : NAME_None, nullptr);
 }
 
-bool UAvaRundown::CanStopPage(int32 InPageId, EAvaRundownPageStopOptions InOptions, bool bInPreview, const FName& InPreviewChannelName) const
+bool UAvaRundown::CanStopPage(int32 InPageId, EAvaRundownPageStopOptions InOptions, bool bInPreview, const FName& InPreviewChannelName, FString* OutFailureReason) const
 {
 	const FAvaRundownPage& SelectedPage = GetPage(InPageId);
 
 	if (!SelectedPage.IsValidPage())
 	{
+		if (OutFailureReason)
+		{
+			*OutFailureReason = TEXT("Invalid Page Id");
+		}
 		return false;
 	}
 	
 	// For page with TL, need to see if a transition can be started for that page.
 	if (!EnumHasAnyFlags(InOptions, EAvaRundownPageStopOptions::ForceNoTransition)
 		&& SelectedPage.HasTransitionLogic(this)
-		&& !CanStartTransitionForPage(SelectedPage, bInPreview, InPreviewChannelName))
+		&& !CanStartTransitionForPage(SelectedPage, bInPreview, InPreviewChannelName, OutFailureReason))
 	{
 		return false;
 	}
 	
 	const UAvaRundownPagePlayer* Player = FindPlayerForPage(InPageId, bInPreview, InPreviewChannelName);
-	return Player && Player->IsPlaying();
+	
+	if (!Player)
+	{
+		if (OutFailureReason)
+		{
+			*OutFailureReason = FString::Printf(TEXT("No page player found on channel \"%s\""), bInPreview ? *InPreviewChannelName.ToString() : *SelectedPage.GetChannelName().ToString());
+		}
+		return false;
+	}
+
+	// Note: for the failure reason, we want to know about missing player vs player not playing.
+	if (OutFailureReason && !Player->IsPlaying())
+	{
+		*OutFailureReason = TEXT("Page Player is not playing.");
+	}
+	
+	return Player->IsPlaying();
+}
+
+TArray<int32> UAvaRundown::StopLayers(FName InChannelName, const TArray<FAvaTagHandle>& InLayers, EAvaRundownPageStopOptions InOptions)
+{
+	TArray<int32> StoppedPageIds;
+	StoppedPageIds.Reserve(PagePlayers.Num());
+
+	// We want to build a transition that is going to kick out the specified layers.
+	FAvaRundownPageTransitionBuilder TransitionBuilder(this);
+	
+	const bool bUseTransition = !EnumHasAnyFlags(InOptions, EAvaRundownPageStopOptions::ForceNoTransition);
+
+	if (bUseTransition)
+	{
+		// We need to make a special transition that kicks out layers
+		if (UAvaRundownPageTransition* PageTransition = TransitionBuilder.FindOrAddTransition(InChannelName))
+		{
+			// Add the layers to kick out.
+			PageTransition->ExitLayers.Append(InLayers);
+		}
+	}
+
+	for (UAvaRundownPagePlayer* PagePlayer : PagePlayers)
+	{
+		if (PagePlayer->ChannelFName != InChannelName)
+		{
+			continue;
+		}
+
+		int32 LayerOverlapCount = 0;
+		PagePlayer->ForEachInstancePlayer([&InLayers, &LayerOverlapCount, bUseTransition](UAvaRundownPlaybackInstancePlayer* InInstancePlayer)
+		{
+			for (const FAvaTagHandle& Layer : InLayers)
+			{
+				if (InInstancePlayer->TransitionLayer.Overlaps(Layer))
+				{
+					if (!bUseTransition)
+					{
+						InInstancePlayer->Stop();
+					}
+					++LayerOverlapCount;
+					break;
+				}
+			}
+		});	
+
+		// Note: if the overlap count is smaller than the number of instances, only part of the page will be taken down.
+		if (LayerOverlapCount)
+		{
+			StoppedPageIds.Add(PagePlayer->PageId);
+		}
+	}
+
+	if (!StoppedPageIds.IsEmpty() && !bUseTransition)
+	{
+		RemoveStoppedPagePlayers();
+	}
+	return StoppedPageIds;
+}
+
+bool UAvaRundown::CanStopLayer(FName InChannelName, const FAvaTagHandle& InLayer) const
+{
+	for (const UAvaRundownPagePlayer* PagePlayer : PagePlayers)
+	{
+		if (PagePlayer->ChannelFName != InChannelName)
+		{
+			continue;
+		}
+
+		int32 LayerOverlapCount = 0;
+		PagePlayer->ForEachInstancePlayer([&InLayer, &LayerOverlapCount](const UAvaRundownPlaybackInstancePlayer* InInstancePlayer)
+		{
+			if (InInstancePlayer->TransitionLayer.Overlaps(InLayer))
+			{
+				++LayerOverlapCount;
+			}
+		});	
+
+		if (LayerOverlapCount)
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 bool UAvaRundown::StopChannel(const FString& InChannelName)
@@ -1902,11 +2055,12 @@ void UAvaRundown::InitializePage(FAvaRundownPage& InOutPage, int32 InPageId, int
 	InOutPage.PageId = InPageId;
 	InOutPage.TemplateId = InTemplateId;
 	InOutPage.CombinedTemplateIds.Empty();
+	InOutPage.InstancedCommands.Empty();
 	InOutPage.SetPageFriendlyName(FText::GetEmpty());
 	InOutPage.UpdatePageSummary(this);
 }
 
-bool UAvaRundown::IsChannelTypeCompatibleForRequest(const FAvaRundownPage& InSelectedPage, bool bInIsPreview, const FName& InPreviewChannelName, bool bInLogFailureReason) const
+bool UAvaRundown::IsChannelTypeCompatibleForRequest(const FAvaRundownPage& InSelectedPage, bool bInIsPreview, const FName& InPreviewChannelName, FString* OutFailureReason) const
 {
 	// Check channel validity and type compatibility.
 	UAvaBroadcast& Broadcast = UAvaBroadcast::Get();
@@ -1916,9 +2070,9 @@ bool UAvaRundown::IsChannelTypeCompatibleForRequest(const FAvaRundownPage& InSel
 		if (Broadcast.GetCurrentProfile().GetChannel(InPreviewChannelName).IsValidChannel()
 			&& Broadcast.GetChannelType(InPreviewChannelName) != EAvaBroadcastChannelType::Preview)
 		{
-			if (bInLogFailureReason)
+			if (OutFailureReason)
 			{
-				UE_LOG(LogAvaRundown, Error, TEXT("Preview request failed. Channel \"%s\" is not a \"preview\" channel in profile \"%s\"."),
+				*OutFailureReason = FString::Printf(TEXT("Channel \"%s\" is not a \"preview\" channel in profile \"%s\"."),
 					*InPreviewChannelName.ToString(), *Broadcast.GetCurrentProfileName().ToString());
 			}
 			return false;
@@ -1929,18 +2083,18 @@ bool UAvaRundown::IsChannelTypeCompatibleForRequest(const FAvaRundownPage& InSel
 		const FAvaBroadcastOutputChannel& Channel = Broadcast.GetCurrentProfile().GetChannel(InSelectedPage.GetChannelName()); 
 		if (!Channel.IsValidChannel())
 		{
-			if (bInLogFailureReason)
+			if (OutFailureReason)
 			{
-				UE_LOG(LogAvaRundown, Error, TEXT("Playback request failed. Channel \"%s\" is not a valid channel in \"%s\" profile."),
+				*OutFailureReason = FString::Printf(TEXT("Channel \"%s\" is not a valid channel in \"%s\" profile."),
 					*InSelectedPage.GetChannelName().ToString(), *Broadcast.GetCurrentProfileName().ToString());
 			}
 			return false;
 		}
 		if (Broadcast.GetChannelType(InSelectedPage.GetChannelName()) != EAvaBroadcastChannelType::Program)
 		{
-			if (bInLogFailureReason)
+			if (OutFailureReason)
 			{
-				UE_LOG(LogAvaRundown, Error, TEXT("Playback request failed. Channel \"%s\" is not a \"program\" channel in profile \"%s\"."),
+				*OutFailureReason = FString::Printf(TEXT("Channel \"%s\" is not a \"program\" channel in profile \"%s\"."),
 					*InSelectedPage.GetChannelName().ToString(), *Broadcast.GetCurrentProfileName().ToString());
 			}
 			return false;
@@ -1967,9 +2121,9 @@ bool UAvaRundown::IsChannelTypeCompatibleForRequest(const FAvaRundownPage& InSel
 		// the local outputs take priority (for now at least).
 		if (bHasOfflineOutput && !bHasLocalOutput)
 		{
-			if (bInLogFailureReason)
+			if (OutFailureReason)
 			{
-				UE_LOG(LogAvaRundown, Error, TEXT("Playback request failed. Channel \"%s\" is offline."),
+				*OutFailureReason = FString::Printf(TEXT("Channel \"%s\" is offline."),
 					*InSelectedPage.GetChannelName().ToString());
 			}
 			return false;
@@ -2102,6 +2256,27 @@ namespace UE::AvaMedia::Rundown::Private
 bool UAvaRundown::PlayPageWithTransition(FAvaRundownPageTransitionBuilder& InBuilder, const FAvaRundownPage& InPage, EAvaRundownPagePlayType InPlayType, bool bInIsPreview, const FName& InPreviewChannelName)
 {
 	using namespace UE::AvaMedia::Rundown::Private;
+
+	// Execute page's commands
+	if (InPage.HasCommands(this))
+	{
+		const FName ChannelName = bInIsPreview ? InPreviewChannelName : InPage.GetChannelName();
+
+		constexpr bool bDirectOnly = false;	// Traverse templates.
+
+		InPage.ForEachInstancedCommands(
+			[&InBuilder, this, &ChannelName](const FAvaRundownPageCommand& InCommand, const FAvaRundownPage& InPage)
+			{
+				InCommand.Execute(InBuilder, *this, InPage, ChannelName);
+			},
+			this, bDirectOnly);
+
+		// If this is a page with no assets, stop here to avoid making a page player.
+		if (!InPage.HasAssets(*this))
+		{
+			return true;
+		}
+	}
 
 	// For now, we always start a new page player, loading a new instance.
 	UAvaRundownPagePlayer* NewPagePlayer = NewObject<UAvaRundownPagePlayer>(this);
@@ -2374,7 +2549,7 @@ UAvaRundownPageTransition* UAvaRundown::GetPageTransition(const FGuid& InTransit
 	return nullptr;
 }
 
-bool UAvaRundown::CanStartTransitionForPage(const FAvaRundownPage& InPage, bool bInIsPreview, const FName& InPreviewChannelName) const
+bool UAvaRundown::CanStartTransitionForPage(const FAvaRundownPage& InPage, bool bInIsPreview, const FName& InPreviewChannelName, FString* OutFailureReason) const
 {
 	// Current constraint: There can only be one transition (running properly) at a time in a world.
 	// Given that, for now (and the foreseeable future until we support more playable groups per channels),
@@ -2385,6 +2560,10 @@ bool UAvaRundown::CanStartTransitionForPage(const FAvaRundownPage& InPage, bool 
 	{
 		if (PageTransition && PageTransition->GetChannelName() == ChannelName)
 		{
+			if (OutFailureReason)
+			{
+				*OutFailureReason = FString::Printf(TEXT("Channel %s already has transition: %s"), *ChannelName.ToString(), *PageTransition->GetBriefTransitionDescription());
+			}
 			return false;
 		}
 	}

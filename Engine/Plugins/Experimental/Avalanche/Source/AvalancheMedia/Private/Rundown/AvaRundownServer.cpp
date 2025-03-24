@@ -170,6 +170,7 @@ namespace UE::AvaRundownServer::Private
 		PageInfo.Statuses = InPage.GetPageStatuses(InRundown);
 		PageInfo.TransitionLayerName = InPage.GetTransitionLayer(InRundown).ToString(); 	// Todo: combo templates
 		PageInfo.bTransitionLogicEnabled = InPage.HasTransitionLogic(InRundown);
+		PageInfo.Commands = InPage.SaveInstancedCommands();
 		PageInfo.OutputChannel = InPage.GetChannelName().ToString();
 		PageInfo.bIsEnabled = InPage.IsEnabled();
 		PageInfo.bIsPlaying = InRundown->IsPagePlaying(InPage);

@@ -144,10 +144,8 @@ namespace UE::AvaPlayableTransition::Private
 					ExecutorBuilder.AddExitInstance(BehaviorInstance);
 					++NumExitInstance;
 					
-					// Special case of transition out (no enter instances).
-					// The way this works, we need to make a dummy "Enter" behavior instance
-					// to provide the transition layer for the logic take out.
-					if (NumEnterInstance == 0 && InPlayableRole == EAvaPlayableTransitionEntryRole::Exit)
+					// For exit playables, we need to add a "take out" dummy enter instance.
+					if (InPlayableRole == EAvaPlayableTransitionEntryRole::Exit)
 					{
 						FAvaTransitionBehaviorInstance NullEnterInstance;
 						if (MakeNullTransitionBehaviorInstance(PlayableTransition, GetTransitionLayer(BehaviorInstance), NullEnterInstance))

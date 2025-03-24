@@ -230,7 +230,7 @@ void FAvaRundownPageControllerContextMenu::ResetValuesToDefaults(const bool bInU
 	{
 		if (const TSharedPtr<SAvaRundownRCControllerPanel> ControllerListWidget = CurrentContext->GetControllerListWidget())
 		{
-			ControllerListWidget->UpdatePageSummary(true);
+			ControllerListWidget->UpdatePageSummary(/*bInForceUpdate*/ true);
 		}
 	}
 }

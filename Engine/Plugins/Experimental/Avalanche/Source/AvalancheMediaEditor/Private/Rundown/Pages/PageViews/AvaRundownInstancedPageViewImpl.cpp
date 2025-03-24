@@ -186,4 +186,9 @@ bool FAvaRundownInstancedPageViewImpl::IsTemplate() const
 	return false;
 }
 
+bool FAvaRundownInstancedPageViewImpl::IsComboTemplate() const 
+{ 
+	return false;
+}
+
 #undef LOCTEXT_NAMESPACE

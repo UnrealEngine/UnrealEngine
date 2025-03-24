@@ -519,6 +519,22 @@ void UAvaRundownPageTransition::AddPlayablesToBuilder(FAvaPlayableTransitionBuil
 	
 		if (UAvaPlayable* Playable = GetPlayable(InstancePlayer))
 		{
+			// Begin -- Special Exit Layers Logic -- 
+			if (EntryRole == EAvaPlayableTransitionEntryRole::Playing)
+			{
+				// Kick out playing instances that overlap with exit layers.
+				for (const FAvaTagHandle& ExitLayer : ExitLayers)
+				{
+					// Note: relies on the instance player having the correct transition layer (from the page).
+					if (ExitLayer.Overlaps(InstancePlayer->TransitionLayer))
+					{
+						EntryRole = EAvaPlayableTransitionEntryRole::Exit;
+						break;
+					}
+				}
+			}
+			// End -- Special Exit Layers Logic --
+
 			const bool bPlayableAdded = InOutBuilder.AddPlayable(Playable, EntryRole);
 			if (EntryRole == EAvaPlayableTransitionEntryRole::Enter && bPlayableAdded)
 			{

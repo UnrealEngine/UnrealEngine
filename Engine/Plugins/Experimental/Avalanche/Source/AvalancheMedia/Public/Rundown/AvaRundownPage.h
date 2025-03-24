@@ -6,10 +6,13 @@
 #include "AvaTagHandle.h"
 #include "AvaTransitionEnums.h"
 #include "Playable/AvaPlayableRemoteControlValues.h"
+#include "StructUtils/InstancedStruct.h"
+
 #include "AvaRundownPage.generated.h"
 
 class UAvaRundown;
 class URemoteControlPreset;
+struct FAvaRundownPageCommand;
 
 UENUM()
 enum class EAvaRundownPageStatus : uint8
@@ -51,6 +54,21 @@ struct FAvaRundownChannelPageStatus
 	
 	UPROPERTY()
 	bool bNeedsSync = false;
+};
+
+/** Page command data is stored in json serialized string in the page to be compatible with external apps. */
+USTRUCT()
+struct FAvaRundownPageCommandData
+{
+	GENERATED_BODY()
+
+	/** Command name: string. */
+	UPROPERTY(VisibleAnywhere, Category = "Motion Design")
+	FString Name;
+
+	/** Command payload: json formatted string. */
+	UPROPERTY(VisibleAnywhere, Category = "Motion Design")
+	FString Payload;
 };
 
 USTRUCT(BlueprintType, DisplayName = "Motion Design Rundown Page")
@@ -109,8 +127,24 @@ public:
 
 	FText GetPageDescription() const;
 
+	/**
+	 * @brief Update the page summary (only if summary is empty)
+	 * @param InRundown Owning rundown.
+	 * @return true if the summary was generated, false otherwise (either because of an error or it was not needed).
+	 */
 	bool UpdatePageSummary(const UAvaRundown* InRundown);
+
+	UE_DEPRECATED(5.6, "Use the version that provides the rundown." )
 	bool UpdatePageSummary(const TArray<const URemoteControlPreset*>& InPresets, bool bInIsPresetChanged = false);
+
+	/**
+	 * @brief Update the page summary from controller values or commands.
+	 * @param InRundown Owning rundown. Necessary to resolve templates.
+	 * @param InPresets Input presets to get the value from.
+	 * @param bInForceUpdate Forces the update of the summary even if there is already one. If false, summary is generated only if empty. 
+	 * @return true if the summary was generated, false otherwise (either because of an error or it was not needed).
+	 */
+	bool UpdatePageSummary(const UAvaRundown* InRundown, const TArray<const URemoteControlPreset*>& InPresets, bool bInForceUpdate = false);
 
 	bool UpdateTransitionLogic();
 	bool HasTransitionLogic(const UAvaRundown* InRundown) const;
@@ -172,7 +206,13 @@ public:
 	TArray<FSoftObjectPath> GetAssetPaths(const UAvaRundown* InRundown) const;
 	FSoftObjectPath GetAssetPathDirect() const { return AssetPath;}
 
+	/** Returns true if the page has some valid assets. */
+	bool HasAssets(const UAvaRundown& InRundown) const;
+
 	bool UpdateAsset(const FSoftObjectPath& InAssetPath, bool bInReimportPage = false);
+
+	/** Returns true if the page (or it's template(s)) has commands. */
+	bool HasCommands(const UAvaRundown* InRundown) const;
 
 	FName GetChannelName() const;
 	int32 GetChannelIndex() const { return OutputChannel; }
@@ -235,9 +275,43 @@ public:
 	 * @return true if the templates are matching (ignores ids).
 	 */
 	bool IsTemplateMatchingByValue(const FAvaRundownPage& InTemplatePage) const;
-	
-protected:
 
+	/**
+	 * Load the instanced commands from the given command data (from web api).
+	 * @todo Needed until all json serializer can support FInstancedStruct.
+	 */
+	void LoadInstancedCommands(const TArray<FAvaRundownPageCommandData>& InCommands);
+
+	/**
+	 * Save the instanced commands to command data (suitable for web api).
+	 * @todo Needed until all json serializer can support FInstancedStruct.
+	 */
+	TArray<FAvaRundownPageCommandData> SaveInstancedCommands() const;
+
+	/**
+	 * @brief Get the instanced page commands.
+	 * @return array of instanced page commands that can be executed.
+	 */
+	const TArray<FInstancedStruct>& GetInstancedCommands() const
+	{
+		return InstancedCommands;
+	}
+
+	/**
+	 * @brief Set the instanced commands.
+	 * @param InInstancedCommands new instance commands to copy in the page.
+	 */
+	void SetInstancedCommands(const TArray<FInstancedStruct>& InInstancedCommands);
+
+	/**
+	 * @brief Calls the given function for each commands in the page.
+	 * @param InFunction Function to call for each command. The Page parameter is the direct page the command is on, i.e. may be the template.
+	 * @param InRundown Owning rundown (used to resolve templates)
+	 * @param bDirectOnly If true, only the current page's command is traversed, otherwise, the templates commands are included as well.
+	 */
+	void ForEachInstancedCommands(TFunctionRef<void(const FAvaRundownPageCommand&, const FAvaRundownPage&)> InFunction, const UAvaRundown* InRundown, bool bDirectOnly) const;
+
+protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Motion Design")
 	bool bEnabled = true;
 
@@ -289,4 +363,10 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Motion Design")
 	EAvaTransitionInstancingMode TransitionMode = EAvaTransitionInstancingMode::New;
+
+	/**
+	 * Page command that can be executed when playing this page.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Motion Design", meta = (ExcludeBaseStruct, BaseStruct = "/Script/AvalancheMedia.AvaRundownPageCommand"))
+	TArray<FInstancedStruct> InstancedCommands;
 };

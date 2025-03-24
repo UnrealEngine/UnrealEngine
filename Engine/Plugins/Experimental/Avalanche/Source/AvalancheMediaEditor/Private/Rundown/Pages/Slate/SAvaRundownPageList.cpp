@@ -27,6 +27,7 @@
 #include "Rundown/Pages/Slate/SAvaRundownPageViewRow.h"
 #include "SAvaRundownRenumberPages.h"
 #include "ScopedTransaction.h"
+#include "Widgets/Docking/SDockTab.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SNullWidget.h"
 #include "Widgets/Views/SListView.h"
@@ -154,7 +155,9 @@ void SAvaRundownPageList::Construct(const FArguments& InArgs, TSharedPtr<FAvaRun
 {
 	RundownEditorWeak = InRundownEditor;
 	check(InRundownEditor.IsValid());
-
+	
+	OnActiveTabChangedDelegateHandle = FGlobalTabmanager::Get()->OnActiveTabChanged_Subscribe(FOnActiveTabChanged::FDelegate::CreateSP(this, &SAvaRundownPageList::OnActiveTabChanged));
+	
 	PageContextMenu = MakeShared<FAvaRundownPageContextMenu>();
 
 	PageListReference = InPageListReference;
@@ -165,7 +168,7 @@ void SAvaRundownPageList::Construct(const FArguments& InArgs, TSharedPtr<FAvaRun
 	PageTextFilter->OnChanged().AddSP(this, &SAvaRundownPageList::OnPageTextFilterChanged);
 	RefreshPagesVisibility();
 	
-	UAvaRundown* const Rundown = InRundownEditor->GetRundown();
+	const UAvaRundown* const Rundown = InRundownEditor->GetRundown();
 	check(Rundown);
 
 	InRundownEditor->GetOnPageEvent().AddSP(this, &SAvaRundownPageList::OnPageEvent);
@@ -223,14 +226,12 @@ void SAvaRundownPageList::Construct(const FArguments& InArgs, TSharedPtr<FAvaRun
 
 SAvaRundownPageList::~SAvaRundownPageList()
 {
-	if (RundownEditorWeak.IsValid())
-	{
-		TSharedPtr<FAvaRundownEditor> RundownEditor = RundownEditorWeak.Pin();
+	FGlobalTabmanager::Get()->OnActiveTabChanged_Unsubscribe(OnActiveTabChangedDelegateHandle);
+	OnActiveTabChangedDelegateHandle.Reset();
 
-		if (RundownEditor.IsValid())
-		{
-			RundownEditor->GetOnPageEvent().RemoveAll(this);
-		}
+	if (const TSharedPtr<FAvaRundownEditor> RundownEditor = RundownEditorWeak.Pin())
+	{
+		RundownEditor->GetOnPageEvent().RemoveAll(this);
 	}
 }
 
@@ -251,6 +252,8 @@ void SAvaRundownPageList::OnPageEvent(const TArray<int32>& InSelectedPageIds, UE
 		case EPageEvent::RenumberRequest:
 			OnPageItemActionRequested(InSelectedPageIds, &IAvaRundownPageView::GetOnRenumber);
 			break;
+		default:
+			break; // skip everything else
 	}
 }
 
@@ -1270,6 +1273,22 @@ void SAvaRundownPageList::OnPageTextFilterChanged()
 {
 	RefreshPagesVisibility();
 	Refresh();
+}
+
+void SAvaRundownPageList::OnActiveTabChanged(TSharedPtr<SDockTab> InPreviouslyActive, TSharedPtr<SDockTab> InNewlyActivated)
+{
+	if (const TSharedPtr<FAvaRundownEditor> RundownEditor = RundownEditorWeak.Pin())
+	{
+		if (RundownEditor->GetAssociatedTabManager() == InNewlyActivated->GetTabManagerPtr())
+		{
+			const TSharedPtr<SWidget> Content = InNewlyActivated->GetContent();
+			if (Content.Get() == this)
+			{
+				// The set of selected pages of this page list becomes the current set edited. Relevant for page detail.
+				RundownEditor->GetOnPageEvent().Broadcast(SelectedPageIds, UE::AvaRundown::EPageEvent::SelectionChanged);
+			}
+		}
+	}
 }
 
 TArray<int32> SAvaRundownPageList::FilterSelectedPages(FFilterPageFunctionRef InFilterPageFunction) const

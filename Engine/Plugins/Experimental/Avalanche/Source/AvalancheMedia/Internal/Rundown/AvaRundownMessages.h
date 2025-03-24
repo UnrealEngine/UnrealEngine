@@ -696,6 +696,10 @@ public:
 	UPROPERTY()
 	bool bTransitionLogicEnabled = false;
 
+	/** Page Commands that can be executed when playing this page. */
+	UPROPERTY()
+	TArray<FAvaRundownPageCommandData> Commands;
+	
 	UPROPERTY()
 	FString OutputChannel;
 

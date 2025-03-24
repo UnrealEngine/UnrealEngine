@@ -15,7 +15,9 @@
 #include "Rundown/AvaRundownManagedInstance.h"
 #include "Rundown/AvaRundownManagedInstanceCache.h"
 #include "Rundown/AvaRundownPageAssetUtils.h"
+#include "Rundown/AvaRundownPageCommand.h"
 #include "Rundown/AvaRundownPagePlayer.h"
+#include "Rundown/AvaRundownSerializationUtils.h"
 
 #define LOCTEXT_NAMESPACE "AvaRundownPage"
 
@@ -142,13 +144,18 @@ bool FAvaRundownPage::UpdatePageSummary(const UAvaRundown* InRundown)
 		}
 	}
 	
-	return UpdatePageSummary(Presets, false);
+	return UpdatePageSummary(InRundown, Presets, /*bInForceUpdate*/ false);
 }
 
 bool FAvaRundownPage::UpdatePageSummary(const TArray<const URemoteControlPreset*>& InPresets, bool bInIsPresetChanged)
 {
-	const bool bShouldUpdateDescription = bInIsPresetChanged ? true : !HasPageSummary();
-	if (!IsValidPage() || IsTemplate() || InPresets.IsEmpty() || !bShouldUpdateDescription)
+	return UpdatePageSummary(nullptr, InPresets, bInIsPresetChanged);
+}
+
+bool FAvaRundownPage::UpdatePageSummary(const UAvaRundown* InRundown, const TArray<const URemoteControlPreset*>& InPresets, bool bInForceUpdate)
+{
+	const bool bShouldUpdateDescription = bInForceUpdate ? true : !HasPageSummary();
+	if (!IsValidPage() || IsTemplate() || (InPresets.IsEmpty() && !HasCommands(InRundown)) || !bShouldUpdateDescription)
 	{
 		return false;
 	}
@@ -156,6 +163,7 @@ bool FAvaRundownPage::UpdatePageSummary(const TArray<const URemoteControlPreset*
 	TSortedMap<int32, FText> OrderedDescription;
 
 	int32 DisplayIndexOffset = 0;
+
 	for (const URemoteControlPreset* Preset : InPresets)
 	{
 		for (const URCVirtualPropertyBase* VirtualProperty : Preset->GetControllers())
@@ -168,6 +176,16 @@ bool FAvaRundownPage::UpdatePageSummary(const TArray<const URemoteControlPreset*
 			}
 		}
 		DisplayIndexOffset += Preset->GetNumControllers();
+	}
+
+	// Also include commands in the page summary.
+	if (InRundown)
+	{
+		ForEachInstancedCommands([&OrderedDescription, &DisplayIndexOffset](const FAvaRundownPageCommand& InCommand, const FAvaRundownPage&)
+		{
+			OrderedDescription.FindOrAdd(DisplayIndexOffset) = FText::FromString(InCommand.GetDescription()); 
+			++DisplayIndexOffset;			
+		}, InRundown, /*bDirectOnly*/ false);
 	}
 	
 	if (!OrderedDescription.IsEmpty())
@@ -281,6 +299,14 @@ int32 FAvaRundownPage::AppendPageProgramStatuses(const UAvaRundown* InParentRund
 	}
 	
 	const int32 PreviousNumStatuses = OutPageStatuses.Num();
+
+	// Special bypass for command-only page
+	if (!HasAssets(*InParentRundown) && HasCommands(InParentRundown))
+	{
+		// todo: remote status?
+		OutPageStatuses.Add({EAvaBroadcastChannelType::Program, EAvaRundownPageStatus::Available, /*bNeedsSync*/ false});
+		return OutPageStatuses.Num() - PreviousNumStatuses;
+	}
 	
 	IAvaMediaModule& AvaMediaModule = IAvaMediaModule::Get();
 	FAvaPlaybackManager& PlaybackManager = InParentRundown->GetPlaybackManager();
@@ -393,11 +419,18 @@ int32 FAvaRundownPage::AppendPagePreviewStatuses(const UAvaRundown* InParentRund
 		return 0;
 	}
 	
+	const int32 PreviousNumStatuses = OutPageStatuses.Num();
+
+	// Special bypass for command-only page
+	if (!HasAssets(*InParentRundown) && HasCommands(InParentRundown))
+	{
+		OutPageStatuses.Add({EAvaBroadcastChannelType::Program, EAvaRundownPageStatus::Available, /*bNeedsSync*/ false});
+		return OutPageStatuses.Num() - PreviousNumStatuses;
+	}
+
 	FAvaPlaybackManager& PlaybackManager = InParentRundown->GetPlaybackManager();
 	const FSoftObjectPath ResolvedAssetPath = GetAssetPath(InParentRundown);
 
-	const int32 PreviousNumStatuses = OutPageStatuses.Num();
-	
 	// For the preview, we only add the status if it is playing.
 	// We are not really interested if the preview is loaded.
 	if (InParentRundown->IsPagePreviewing(PageId))
@@ -508,6 +541,20 @@ TArray<FSoftObjectPath> FAvaRundownPage::GetAssetPaths(const UAvaRundown* InRund
 	return AssetPaths;
 }
 
+bool FAvaRundownPage::HasAssets(const UAvaRundown& InRundown) const
+{
+	const int32 NumTemplates = GetNumTemplates(&InRundown);
+	for(int32 TemplateIndex = 0; TemplateIndex < NumTemplates; ++TemplateIndex)
+	{
+		const FAvaRundownPage& Template = GetTemplate(&InRundown, TemplateIndex);
+		if (Template.IsValidPage() && !Template.AssetPath.IsNull())
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
 bool FAvaRundownPage::UpdateAsset(const FSoftObjectPath& InAssetPath, bool bInReimportPage)
 {
 	if (IsComboTemplate())
@@ -528,6 +575,52 @@ bool FAvaRundownPage::UpdateAsset(const FSoftObjectPath& InAssetPath, bool bInRe
 
 		UpdateTransitionLogic();
 		return true;
+	}
+	return false;
+}
+
+bool FAvaRundownPage::HasCommands(const UAvaRundown* InRundown) const
+{
+	// Don't count empty commands.
+	auto HasValidCommands = [](const TArray<FInstancedStruct>& InCommands) -> bool
+	{
+		for (const FInstancedStruct& Command : InCommands)
+		{
+			if (Command.GetPtr<FAvaRundownPageCommand>())
+			{
+				return true;
+			}
+		}
+		return false;
+	};
+
+	// Direct test (either instanced page or direct template)
+	if (HasValidCommands(InstancedCommands))
+	{
+		return true;
+	}
+	
+	const FAvaRundownPage& DirectTemplate = ResolveTemplate(InRundown);
+	if (DirectTemplate.IsValidPage())
+	{
+		if (!IsTemplate()	// Already checked if this is a template.
+			&& HasValidCommands(DirectTemplate.InstancedCommands))
+		{
+			return true;
+		}
+
+		// Sub-template commands - Remark: for now, currently only do 1 level of recursion.
+		for (const int32 SubTemplateId : DirectTemplate.GetCombinedTemplateIds())
+		{
+			const FAvaRundownPage& SubTemplate = InRundown->GetPage(SubTemplateId);
+			if (SubTemplate.IsValidPage())
+			{
+				if (HasValidCommands(SubTemplate.InstancedCommands))
+				{
+					return true;
+				}
+			}
+		}
 	}
 	return false;
 }
@@ -857,6 +950,95 @@ bool FAvaRundownPage::IsTemplateMatchingByValue(const FAvaRundownPage& InTemplat
 	}
 	
 	return true;
+}
+
+void FAvaRundownPage::LoadInstancedCommands(const TArray<FAvaRundownPageCommandData>& InCommands)
+{
+	InstancedCommands.Reset(InCommands.Num());
+	
+	for (int32 CommandIndex = 0; CommandIndex < InCommands.Num(); ++CommandIndex)
+	{
+		const FAvaRundownPageCommandData& CommandData = InCommands[CommandIndex];
+		FInstancedStruct CommandInstance;		
+		if (UScriptStruct* CommandStruct = UClass::TryFindTypeSlow<UScriptStruct>(CommandData.Name))
+		{
+			CommandInstance.InitializeAs(CommandStruct);
+			using namespace UE::AvaMedia::RundownSerializationUtils;
+			DeserializeRundownPageCommandFromJson(CommandInstance.GetMutablePtr<FAvaRundownPageCommand>(), *CommandStruct, CommandData.Payload);
+		}
+		InstancedCommands.Add(MoveTemp(CommandInstance));
+	}
+}
+
+TArray<FAvaRundownPageCommandData> FAvaRundownPage::SaveInstancedCommands() const
+{
+	TArray<FAvaRundownPageCommandData> Commands;
+	Commands.SetNum(InstancedCommands.Num());
+	for (int32 CommandIndex = 0; CommandIndex < InstancedCommands.Num(); ++CommandIndex)
+	{
+		if (const FAvaRundownPageCommand* Command = InstancedCommands[CommandIndex].GetPtr<FAvaRundownPageCommand>())
+		{
+			if (UScriptStruct* CommandStruct = const_cast<UScriptStruct*>(InstancedCommands[CommandIndex].GetScriptStruct()))
+			{
+				Commands[CommandIndex].Name = FSoftObjectPath(CommandStruct).ToString();
+				UE::AvaMedia::RundownSerializationUtils::SerializeRundownPageCommandToJsonString(Command, *CommandStruct, Commands[CommandIndex].Payload);
+				continue;
+			}
+		}
+
+		// fallback
+		Commands[CommandIndex].Name.Empty();
+		Commands[CommandIndex].Payload.Empty();
+	}
+	return Commands;
+}
+
+void FAvaRundownPage::SetInstancedCommands(const TArray<FInstancedStruct>& InInstancedCommands)
+{	
+	InstancedCommands = InInstancedCommands;
+}
+
+void FAvaRundownPage::ForEachInstancedCommands(TFunctionRef<void(const FAvaRundownPageCommand&, const FAvaRundownPage&)> InFunction, const UAvaRundown* InRundown, bool bDirectOnly) const
+{
+	auto CallOnCommands = [&InFunction, this](const TArray<FInstancedStruct>& InCommands)
+	{
+		for (const FInstancedStruct& Command : InCommands)
+		{
+			if (const FAvaRundownPageCommand* CommandPtr = Command.GetPtr<FAvaRundownPageCommand>())
+			{
+				InFunction(*CommandPtr, *this);
+			}
+		}
+	};
+	
+	// Direct page commands
+	CallOnCommands(InstancedCommands);
+
+	// Note: if no rundown is provided to resolve templates, we have to stop here.
+	if (bDirectOnly || !InRundown)
+	{
+		return;
+	}
+
+	// Direct Template commands
+	const FAvaRundownPage& DirectTemplate = ResolveTemplate(InRundown);
+	if (DirectTemplate.IsValidPage())
+	{
+		if (!IsTemplate()) // Already done if this is a template.
+		{
+			CallOnCommands(DirectTemplate.InstancedCommands);
+		}
+
+		// Sub-template commands (if any) - Remark: for now, currently only do 1 level of recursion.
+		for (const int32 SubTemplateId : DirectTemplate.GetCombinedTemplateIds())
+		{
+			const FAvaRundownPage& SubTemplate = InRundown->GetPage(SubTemplateId);
+			if (SubTemplate.IsValidPage())
+			{
+				CallOnCommands(SubTemplate.InstancedCommands);
+			}
+		}
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -37,7 +37,10 @@ public:
 	virtual bool HasObjectPath(const UAvaRundown* InRundown) const override;
 	virtual FSoftObjectPath GetObjectPath(const UAvaRundown* InRundown) const override;
 	virtual FText GetObjectName(const UAvaRundown* InRundown) const override;
+	virtual FText GetObjectNames(const UAvaRundown* InRundown) const override;
 	virtual void OnObjectChanged(const FAssetData& InAssetData) override;
+
+	virtual bool HasCommands(const UAvaRundown* InRundown) const override;
 
 	virtual bool Rename(const FText& InNewName) override;
 	virtual bool RenameFriendlyName(const FText& InNewName) override;
@@ -49,6 +52,7 @@ public:
 	
 	virtual FReply OnPreviewButtonClicked() override;
 	virtual bool CanPreview() const override;
+	virtual FText GetPreviewInTooltip() const override;
 
 	virtual bool IsPageSelected() const override;
 	virtual bool SetPageSelection(EAvaRundownPageViewSelectionChangeType InSelectionChangeType) override;

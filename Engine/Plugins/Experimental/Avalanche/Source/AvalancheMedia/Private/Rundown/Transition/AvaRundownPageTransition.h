@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "AvaTagId.h"
+#include "AvaTagHandle.h"
 #include "Playable/AvaPlayable.h"
 #include "Playback/Transition/AvaPlaybackTransition.h"
 #include "UObject/Object.h"
@@ -66,6 +66,8 @@ public:
 
 	UAvaRundown* GetRundown() const;
 
+	FString GetBriefTransitionDescription() const;
+
 	/** Instances will not be added to the playable transition. */
 	UPROPERTY(Transient)
 	TSet<FGuid> InstancesBypassingTransition;
@@ -73,6 +75,9 @@ public:
 	/** Reused existing instance player. Will be added both as "entering" and "playing" in the playable transition. */
 	UPROPERTY(Transient)
 	TSet<FGuid> ReusedInstances;
+
+	/** Layers to kick out as part of this transition command. */
+	TArray<FAvaTagHandle> ExitLayers;
 
 	/**
 	 * Special mark if any of the enter playables where issued with a PreviewFrame play type.
@@ -94,7 +99,6 @@ protected:
 
 	FString GetInstanceName() const;
 	void LogDetailedTransitionInfo() const;
-	FString GetBriefTransitionDescription() const;
 
 	void RegisterToPlayableTransitionEvent();
 	void UnregisterFromPlayableTransitionEvent() const;
@@ -120,4 +124,6 @@ protected:
 	
 	UPROPERTY(Transient)
 	TObjectPtr<UAvaPlayableTransition> PlayableTransition;
+
+	friend class FAvaRundownPageTransitionBuilder;
 };
