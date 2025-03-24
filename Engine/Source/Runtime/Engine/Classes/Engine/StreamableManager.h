@@ -121,7 +121,7 @@ struct FStreamableDownloadCachePin
 		if constexpr (std::is_same_v<std::decay_t<DebugNameType>, UE::FSourceLocation>)
 		{
 			Result.ContentHandle = UE::IoStore::FOnDemandContentHandle::Create(
-				UE::SourceLocation::ToFileAndLineString(DebugNameOrLocation));
+				UE::SourceLocation::FileAndLine(DebugNameOrLocation).ToString());
 		}
 		else
 		{

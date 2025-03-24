@@ -705,7 +705,7 @@ bool FPythonScriptPlugin::IsPythonInitialized() const
 
 bool FPythonScriptPlugin::ForceEnablePythonAtRuntime(UE::FSourceLocation Location)
 {
-	return ForceEnablePythonAtRuntime(UE::SourceLocation::ToFullString(Location));
+	return ForceEnablePythonAtRuntime(UE::SourceLocation::Full(Location).ToString());
 }
 
 bool FPythonScriptPlugin::ForceEnablePythonAtRuntime(const FString& Location)

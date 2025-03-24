@@ -1610,14 +1610,14 @@ bool FStreamableManager::GetReferencerPropertyName(UObject* Object, FString& Out
 					PropName.Appendf(TEXT("Active[1/%d]:"), Existing->ActiveHandles.Num());
 					PropName << Existing->ActiveHandles[0]->GetDebugName();
 					PropName << TEXT(" @ ");
-					PropName << UE::SourceLocation::ToFileAndLineString(Existing->ActiveHandles[0]->Location);
+					PropName << UE::SourceLocation::FileAndLine(Existing->ActiveHandles[0]->Location);
 				}
 				else if (Existing->LoadingHandles.Num() > 0)
 				{
 					PropName.Appendf(TEXT("Loading[1/%d]:"), Existing->LoadingHandles.Num());
 					PropName << Existing->LoadingHandles[0]->GetDebugName();
 					PropName << TEXT(" @ ");
-					PropName << UE::SourceLocation::ToFileAndLineString(Existing->LoadingHandles[0]->Location);
+					PropName << UE::SourceLocation::FileAndLine(Existing->LoadingHandles[0]->Location);
 				}
 
 				if (PropName.Len() > 0)
