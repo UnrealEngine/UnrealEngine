@@ -129,11 +129,8 @@ enum class EReplicationFragmentTraits : uint32
 	// Fragment requires PreSendUpdate to be called 
 	NeedsPreSendUpdate					= NeedsLegacyCallbacks << 1,
 
-	// Fragment requires world location to be updated before filtering and prioritization
-	NeedsWorldLocationUpdate			= NeedsPreSendUpdate << 1,
-
 	// Fragment supports push based dirtiness
-	HasPushBasedDirtiness				= NeedsWorldLocationUpdate << 1,
+	HasPushBasedDirtiness				= NeedsPreSendUpdate << 1,
 
 	// Fragment is a PropertyReplication, or is using PropertyReplicationState
 	HasPropertyReplicationState			= HasPushBasedDirtiness << 1,

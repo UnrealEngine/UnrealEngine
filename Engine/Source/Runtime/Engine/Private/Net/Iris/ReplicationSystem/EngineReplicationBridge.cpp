@@ -101,11 +101,11 @@ void ActorReplicationBridgePreUpdateFunction(TArrayView<UObject*> Instances, con
 	}
 }
 
-bool ShouldIncludeActorInLevelGroups(const AActor* Actor)
+bool ShouldIncludeRootObjectInLevelGroups(const UObject* RootObject)
 {
 	// Never filter out PlayerControllers based on level as they are required for travel.
 	// Preserves the special case for PlayerControllers from UNetDriver::IsLevelInitializedForActor.
-	return !Actor->IsA<APlayerController>();
+	return !RootObject->IsA<APlayerController>();
 }
 
 } // end namespace UE::Net::Private
@@ -357,7 +357,7 @@ UE::Net::FNetRefHandle UEngineReplicationBridge::StartReplicatingActor(AActor* A
 	}
 
 	// Setup Level filtering
-	AddActorToLevelGroup(Actor);
+	AddRootObjectToLevelGroup(Actor, Actor->GetLevel());
 
 	// If we have registered sub objects we replicate them as well
 	const FSubObjectRegistry& ActorSubObjects = FSubObjectRegistryGetter::GetSubObjects(Actor);
@@ -812,7 +812,7 @@ void UEngineReplicationBridge::ActorChangedLevel(const AActor* Actor, const ULev
 
 	UE_LOG_ACTORREPLICATIONBRIDGE(Verbose, TEXT("ActorChangedLevel: Actor %s from PreviousLevel %s"), *GetFullNameSafe(Actor), *GetFullNameSafe(PreviousLevel));
 
-	if (!UE::Net::Private::ShouldIncludeActorInLevelGroups(Actor))
+	if (!UE::Net::Private::ShouldIncludeRootObjectInLevelGroups(Actor))
 	{
 		return;
 	}
@@ -838,7 +838,7 @@ void UEngineReplicationBridge::ActorChangedLevel(const AActor* Actor, const ULev
 		}
 	}
 
-	AddActorToLevelGroup(Actor);
+	AddRootObjectToLevelGroup(Actor, Actor->GetLevel());
 }
 
 void UEngineReplicationBridge::OnNetUpdateFrequencyChanged(const AActor* Actor)
@@ -854,14 +854,12 @@ void UEngineReplicationBridge::OnNetUpdateFrequencyChanged(const AActor* Actor)
 	}
 }
 
-void UEngineReplicationBridge::AddActorToLevelGroup(const AActor* Actor)
+void UEngineReplicationBridge::AddRootObjectToLevelGroup(const UObject* RootObject, const ULevel* Level)
 {
-	if (!UE::Net::Private::ShouldIncludeActorInLevelGroups(Actor))
+	if (!UE::Net::Private::ShouldIncludeRootObjectInLevelGroups(RootObject))
 	{
 		return;
 	}
-	
-	const ULevel* Level = Actor->GetLevel();
 	
 	// Don't filter out actors in the persistent level
 	if (Level && (!Level->IsPersistentLevel() || (Level != NetDriver->GetWorld()->PersistentLevel)))
@@ -880,11 +878,11 @@ void UEngineReplicationBridge::AddActorToLevelGroup(const AActor* Actor)
 			NetDriver->UpdateGroupFilterStatusForLevel(Level, LevelGroup);
 		}
 
-		const UE::Net::FNetRefHandle ActorRefHandle = GetReplicatedRefHandle(Actor);
+		const UE::Net::FNetRefHandle RootObjectRefHandle = GetReplicatedRefHandle(RootObject);
 
 		// Add object to group
-		UE_LOG_ACTORREPLICATIONBRIDGE(Verbose, TEXT("Added %s to GroupIndex: %u Level: %s"), *ActorRefHandle.ToString(), LevelGroup.GetGroupIndex(), ToCStr(PackageName.ToString()));
-		GetReplicationSystem()->AddToGroup(LevelGroup, ActorRefHandle);
+		UE_LOG_ACTORREPLICATIONBRIDGE(Verbose, TEXT("Added %s to GroupIndex: %u Level: %s"), *RootObjectRefHandle.ToString(), LevelGroup.GetGroupIndex(), ToCStr(PackageName.ToString()));
+		GetReplicationSystem()->AddToGroup(LevelGroup, RootObjectRefHandle);
 	}
 }
 

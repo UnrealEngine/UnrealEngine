@@ -46,20 +46,20 @@ struct FReplicationSystemUtil
 	/** Returns the UReplicationSystem for a specific NetDriver. May return null. */
 	ENGINE_API static UReplicationSystem* GetReplicationSystem(const UNetDriver* NetDriver);
 
-	/** Returns the UEngineReplicationBridge of the UReplicationSystem belogning to the main NetDriver assigned to the Actor. May return null. */
+	/** Returns the UReplicationSystem for the main NetDriver of this World. May return null. */
+	ENGINE_API static UReplicationSystem* GetReplicationSystem(const UWorld* World);
+
+	/** Returns the UEngineReplicationBridge of the UReplicationSystem belonging to the main NetDriver assigned to the Actor. May return null. */
 	ENGINE_API static UEngineReplicationBridge* GetActorReplicationBridge(const AActor* Actor);
 
 	/** Returns the UReplicationSystem of the UNetDriver the UNetConnection belongs to. */
 	ENGINE_API static UEngineReplicationBridge* GetActorReplicationBridge(const UNetConnection* NetConnection);
 
-	/** Returns the NetHandle for the actor. The returned handle may be invalid. */
-	ENGINE_API static FNetHandle GetNetHandle(const AActor* Actor);
+	/** Returns the UEngineReplicationBridge of the UReplicationSystem belonging to the main NetDriver of this World. May return null. */
+	ENGINE_API static UEngineReplicationBridge* GetEngineReplicationBridge(const UWorld* World);
 
-	/** Returns the NetHandle for an actor component. The returned handle may be invalid. */
-	ENGINE_API static FNetHandle GetNetHandle(const UActorComponent* SubObject);
-
-	/** Returns the NetHandle for an object. The returned handle may be invalid. */
-	ENGINE_API static FNetHandle GetNetHandle(const UObject* Object);
+		/** Returns the NetHandle for any replicated object. The returned handle may be invalid. */
+	ENGINE_API static FNetHandle GetNetHandle(const UObject* ReplicatedObject);
 
 	/** Begins replication of an actor and all of its registered subobjects. If any ReplicationSystem wants to replicate the actor a NetHandle will be created. */
 	ENGINE_API static void BeginReplication(AActor* Actor, const FActorReplicationParams& Params);

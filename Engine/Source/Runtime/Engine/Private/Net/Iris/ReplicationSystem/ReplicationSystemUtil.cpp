@@ -72,6 +72,12 @@ UReplicationSystem* FReplicationSystemUtil::GetReplicationSystem(const UNetDrive
 	return NetDriver ? NetDriver->GetReplicationSystem() : nullptr;
 }
 
+UReplicationSystem* FReplicationSystemUtil::GetReplicationSystem(const UWorld* World)
+{
+	UNetDriver* NetDriver = World ? World->GetNetDriver() : nullptr;
+	return NetDriver ? NetDriver->GetReplicationSystem() : nullptr;
+}
+
 UEngineReplicationBridge* FReplicationSystemUtil::GetActorReplicationBridge(const AActor* Actor)
 {
 	if (UReplicationSystem* ReplicationSystem = GetReplicationSystem(Actor))
@@ -97,22 +103,15 @@ UEngineReplicationBridge* FReplicationSystemUtil::GetActorReplicationBridge(cons
 	}
 }
 
-FNetHandle FReplicationSystemUtil::GetNetHandle(const AActor* Actor)
+UEngineReplicationBridge* FReplicationSystemUtil::GetEngineReplicationBridge(const UWorld* World)
 {
-	FNetHandle NetHandle = FNetHandleManager::GetNetHandle(Actor);
-	return NetHandle;
+	UReplicationSystem* ReplicationSystem = GetReplicationSystem(World);	
+	return Cast<UEngineReplicationBridge>(ReplicationSystem ? ReplicationSystem->GetReplicationBridge() : nullptr);
 }
 
-FNetHandle FReplicationSystemUtil::GetNetHandle(const UActorComponent* SubObject)
+FNetHandle FReplicationSystemUtil::GetNetHandle(const UObject* ReplicatedObject)
 {
-	FNetHandle NetHandle = FNetHandleManager::GetNetHandle(SubObject);
-	return NetHandle;
-}
-
-FNetHandle FReplicationSystemUtil::GetNetHandle(const UObject* Object)
-{
-	FNetHandle NetHandle = FNetHandleManager::GetNetHandle(Object);
-	return NetHandle;
+	return FNetHandleManager::GetNetHandle(ReplicatedObject);
 }
 
 void FReplicationSystemUtil::BeginReplication(AActor* Actor, const FActorReplicationParams& Params)

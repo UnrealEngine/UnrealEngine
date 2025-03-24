@@ -98,6 +98,9 @@ public:
 
 	/** Tell the remote connection that we detected a reading error with a specific replicated object */
 	ENGINE_API virtual void SendErrorWithNetRefHandle(UE::Net::ENetRefHandleError ErrorType, FNetRefHandle RefHandle, uint32 ConnectionId) override;
+
+	/** Add the rootobject to the level's filter group so it will only be relevant if the connection has that level streamed in. */
+	ENGINE_API void AddRootObjectToLevelGroup(const UObject* RootObject, const ULevel* Level);
 	
 	/** Updates the level group for an actor that changed levels */
 	void ActorChangedLevel(const AActor* Actor, const ULevel* PreviousLevel);
@@ -143,7 +146,6 @@ private:
 	
 	void OnMaxTickRateChanged(UNetDriver* InNetDriver, int32 NewMaxTickRate, int32 OldMaxTickRate);
 
-	void AddActorToLevelGroup(const AActor* Actor);
 
 private:
 

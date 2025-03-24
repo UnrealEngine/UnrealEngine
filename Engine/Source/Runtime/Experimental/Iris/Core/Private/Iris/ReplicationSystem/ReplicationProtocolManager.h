@@ -40,11 +40,12 @@ public:
 	/* Destroy existing replication protocol */
 	IRISCORE_API void DestroyReplicationProtocol(const FReplicationProtocol* ReplicationProtocol);
 
-	/** Create instance protocol from registered fragment data
-		Lifetime either the same as the lifetime of a remotely created instance (we are the client) or controlled by
-		calls to the bridge api to replicate an object or not
-	*/
-	IRISCORE_API static FReplicationInstanceProtocol* CreateInstanceProtocol(const FReplicationFragments& Fragments);
+	/** 
+	 * Create instance protocol from registered fragment data
+	 * Lifetime either the same as the lifetime of a remotely created instance (we are the client) or controlled by	calls to the bridge api to replicate an object or not
+	 * @param ObjectTraits Traits that are passed by the object instance itself
+	 */
+	IRISCORE_API static FReplicationInstanceProtocol* CreateInstanceProtocol(const FReplicationFragments& Fragments, UE::Net::EReplicationFragmentTraits ObjectTraits);
 	IRISCORE_API static void DestroyInstanceProtocol(FReplicationInstanceProtocol*);
 
 	IRISCORE_API void InvalidateDescriptor(const FReplicationStateDescriptor* InvalidatedReplicationStateDescriptor);
