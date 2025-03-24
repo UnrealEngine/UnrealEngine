@@ -28,8 +28,9 @@ TUniquePtr<FThread> FReserveScheduler::CreateWorker(FThread::EForkable IsForkabl
 		*FString::Printf(TEXT("Reserve Worker #%d"), WorkerId),
 		[this, ReserveEvent]
 		{
-			FSchedulerTls::ActiveScheduler = this;
-			FSchedulerTls::LocalQueue = nullptr;
+			FSchedulerTls::FTlsValues& TlsValues = FSchedulerTls::GetTlsValuesRef();
+			TlsValues.ActiveScheduler = this;
+			TlsValues.LocalQueue = nullptr;
 
 			while (true)
 			{
@@ -37,7 +38,7 @@ TUniquePtr<FThread> FReserveScheduler::CreateWorker(FThread::EForkable IsForkabl
 				ReserveEvent->SleepEvent->Wait();
 				{
 					TRACE_CPUPROFILER_EVENT_SCOPE(FReserveScheduler::BusyWaitUntil);
-					FSchedulerTls::WorkerType = ReserveEvent->bPermitBackgroundWork ? FSchedulerTls::EWorkerType::Background : FSchedulerTls::EWorkerType::Foreground;
+					TlsValues.WorkerType = ReserveEvent->bPermitBackgroundWork ? FSchedulerTls::EWorkerType::Background : FSchedulerTls::EWorkerType::Foreground;
 
 					if (ActiveWorkers.load(std::memory_order_relaxed) == 0)
 					{
@@ -47,8 +48,8 @@ TUniquePtr<FThread> FReserveScheduler::CreateWorker(FThread::EForkable IsForkabl
 					BusyWaitUntil(MoveTemp(ReserveEvent->CompletedDelegate), ReserveEvent->bPermitBackgroundWork);
 				}
 			}
-			FSchedulerTls::WorkerType = EWorkerType::None;
-			FSchedulerTls::ActiveScheduler = nullptr;
+			TlsValues.WorkerType = EWorkerType::None;
+			TlsValues.ActiveScheduler = nullptr;
 		}, 0, Priority, FThreadAffinity{ FPlatformAffinity::GetTaskGraphThreadMask(), 0 }, IsForkable
 	);
 }
@@ -59,7 +60,7 @@ bool FReserveScheduler::DoReserveWorkUntil(FConditional&& Condition)
 	{
 		WorkerEvent->CompletedDelegate = MoveTemp(Condition);
 		// become a background worker if the reserve worker is replacing a blocked background worker
-		WorkerEvent->bPermitBackgroundWork = FSchedulerTls::IsBackgroundWorker();
+		WorkerEvent->bPermitBackgroundWork = FSchedulerTls::GetTlsValuesRef().IsBackgroundWorker();
 		WorkerEvent->SleepEvent->Trigger();
 		return true;
 	}

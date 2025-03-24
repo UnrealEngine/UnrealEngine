@@ -1738,9 +1738,9 @@ namespace UE { namespace TasksTests
 	}
 
 	// StressTest RestartWorkers while having task performing oversubscription
-	TEST_CASE_NAMED(FTaskGraphOversubscribeDuringRestartWorkers, "System::Core::Async::Tasks::OversubscribeDuringRestartWorkers", "[.][ApplicationContextMask][EngineFilter]")
+	TEST_CASE_NAMED(FTaskGraphOversubscribeDuringRestartWorkers, "System::Core::Async::Tasks::RestartWorkersAndOversubscription", "[.][ApplicationContextMask][EngineFilter]")
 	{
-		for (int32 Index = 0; Index < 10; ++Index)
+		for (int32 Index = 0; Index < 10000; ++Index)
 		{
 			FTask Task = Launch(TEXT("Task"),
 				[&]()
@@ -1756,6 +1756,37 @@ namespace UE { namespace TasksTests
 
 			Task.Wait();
 		}
+
+		// Restore original worker count
+		LowLevelTasks::FScheduler::Get().RestartWorkers();
+	}
+
+	// StressTest RestartWorkers while having a thread trying to launch tasks on workers
+	TEST_CASE_NAMED(FTaskGraphLaunchFromThreadDuringRestartWorkers, "System::Core::Async::Tasks::RestartWorkersAndExternalThreads", "[.][ApplicationContextMask][EngineFilter]")
+	{
+		std::atomic<bool> bExit = false;
+		UE::FManualResetEvent Done;
+		Async(EAsyncExecution::Thread,
+			[&Done, &bExit]()
+			{
+				while (!bExit)
+				{
+					Launch(TEXT("Task"), [&]() {}).Wait();
+				}
+
+				Done.Notify();
+			}
+		);
+
+		for (int32 Index = 0; Index < 1000; ++Index)
+		{
+			// For the repro to work we need to launch tasks to try to start new workers while
+			// we're shutting down and restarting workers.
+			LowLevelTasks::FScheduler::Get().RestartWorkers(0, 4);
+		}
+
+		bExit = true;
+		Done.Wait();
 
 		// Restore original worker count
 		LowLevelTasks::FScheduler::Get().RestartWorkers();
