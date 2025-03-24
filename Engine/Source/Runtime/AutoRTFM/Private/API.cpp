@@ -390,7 +390,7 @@ namespace AutoRTFM
 }
 
 #if (defined(__AUTORTFM_ENABLED) && __AUTORTFM_ENABLED)
-#include "AutoRTFM/AutoRTFMConstants.h"
+#include "AutoRTFMConstants.h"
 #include "CallNest.h"
 #include "Context.h"
 #include "ContextInlines.h"
