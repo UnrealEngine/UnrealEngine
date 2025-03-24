@@ -1815,9 +1815,11 @@ public:
 	 *
 	 * @param InUserIndex The user that is doing the navigation
 	 * @param InNavigationSource The source widget to navigate from. If null, will use current user focus
-	 * @param InDirections The direction space to search in
+	 * @param InNavigationTypes The navigation requests to attempt, in order
+
+	 * @return If succesful, returns the direction navigated. Otherwise return EUINavigation::Invalid
 	 */
-	SLATE_API void NavigateToNextWidgetByDirection(const uint32 InUserIndex, TSharedPtr<SWidget> InNavigationSource, const TArray<EUINavigation>& InDirections);
+	SLATE_API EUINavigation NavigateFromWidget(const uint32 InUserIndex, TSharedPtr<SWidget> InNavigationSource, const TArray<EUINavigation>& InNavigationTypes);
 
 	/**
 	* Given an optional widget, try and get the most suitable parent window to use with dialogs (such as file and directory pickers).

@@ -6223,7 +6223,7 @@ void FSlateApplication::NavigateToWidget(const uint32 UserIndex, const TSharedPt
 	}
 }
 
-void FSlateApplication::NavigateToNextWidgetByDirection(const uint32 InUserIndex, TSharedPtr<SWidget> InNavigationSource, const TArray<EUINavigation>& InDirections)
+EUINavigation FSlateApplication::NavigateFromWidget(const uint32 InUserIndex, TSharedPtr<SWidget> InNavigationSource, const TArray<EUINavigation>& InNavigationTypes)
 {
 	FWidgetPath NavigationSourcePath;
 	if (InNavigationSource.IsValid())
@@ -6237,8 +6237,8 @@ void FSlateApplication::NavigateToNextWidgetByDirection(const uint32 InUserIndex
 
 	if (!NavigationSourcePath.IsValid())
 	{
-		UE_LOG(LogSlate, Log, TEXT("Failed to navigate to next available widget. No widget currently in Focus"));
-		return;
+		UE_LOG(LogSlate, Log, TEXT("Failed to navigate from widget %s. No widget currently in Focus"), *(InNavigationSource->ToString()));
+		return EUINavigation::Invalid;
 	}
 
 	// Traverse up the widget tree and attempt to navigate to next available widget by searching neighbor space
@@ -6246,16 +6246,19 @@ void FSlateApplication::NavigateToNextWidgetByDirection(const uint32 InUserIndex
 	{
 		const FArrangedWidget& BoundaryWidget = NavigationSourcePath.Widgets[WidgetIndex];
 
-		for (EUINavigation Direction : InDirections)
+		for (EUINavigation Direction : InNavigationTypes)
 		{
 			// Try to advance to next widget
 			const FNavigationEvent NavigationEventNext(PlatformApplication->GetModifierKeys(), InUserIndex, Direction, ENavigationGenesis::User);
 			if (AttemptNavigation(NavigationSourcePath, NavigationEventNext, FNavigationReply::Escape(), BoundaryWidget))
 			{
-				return;
+				return Direction;
 			}
 		}
 	}
+
+	UE_LOG(LogSlate, Log, TEXT("Failed to navigate from widget %s. No neighboring widgets could be reached."), *(InNavigationSource->ToString()));
+	return EUINavigation::Invalid;
 }
 
 bool FSlateApplication::AttemptNavigation(const FWidgetPath& NavigationSource, const FNavigationEvent& NavigationEvent, const FNavigationReply& NavigationReply, const FArrangedWidget& BoundaryWidget)

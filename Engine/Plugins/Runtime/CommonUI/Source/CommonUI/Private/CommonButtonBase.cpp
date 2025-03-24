@@ -2088,7 +2088,9 @@ void UCommonButtonBase::HandleImplicitFocusLost()
 		return;
 	}
 
-	FSlateApplication::Get().ForEachUser([SafeWidget](FSlateUser& User)
+	const UCommonButtonBase& ThisRef = *this;
+
+	FSlateApplication::Get().ForEachUser([SafeWidget, &ThisRef](FSlateUser& User)
 	{
 		if (User.IsWidgetInFocusPath(SafeWidget.ToSharedRef()))
 		{
@@ -2096,7 +2098,14 @@ void UCommonButtonBase::HandleImplicitFocusLost()
 			// Using Navigation::Next will first descend the widget hierarchy and focus on the SCommonButton regardless of the outer SObjectWidget state. 
 			// To avoid this, use the top level directional navigation from the SObjectWidget level
 			const TArray<EUINavigation> Directions = { EUINavigation::Right, EUINavigation::Down,  EUINavigation::Left,  EUINavigation::Up };
-			FSlateApplication::Get().NavigateToNextWidgetByDirection(User.GetUserIndex(), SafeWidget, Directions);
+			if (FSlateApplication::Get().NavigateFromWidget(User.GetUserIndex(), SafeWidget, Directions) == EUINavigation::Invalid)
+			{
+				// Fallback if failed to navigate to any other widgets. Reset the focus state
+				if (UCommonUIActionRouterBase* ActionRouter = UCommonUIActionRouterBase::Get(ThisRef))
+				{
+					ActionRouter->RefreshActiveRootFocus();
+				}
+			}
 		}
 	});
 }
