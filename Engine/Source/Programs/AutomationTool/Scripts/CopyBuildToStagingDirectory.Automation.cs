@@ -25,6 +25,8 @@ using Microsoft.Extensions.Logging;
 using static AutomationTool.CommandUtils;
 using System.Text.Json.Serialization;
 using System.Text.Json.Nodes;
+using AutomationUtils;
+using System.Net;
 
 namespace AutomationScripts
 {
@@ -1019,6 +1021,7 @@ namespace AutomationScripts
 				Options.ReadCommentHandling = JsonCommentHandling.Skip;
 				Options.PropertyNameCaseInsensitive = true;
 				Options.Converters.Add(new JsonStringEnumConverter());
+				Options.DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull;
 				ProjectStoreData ParsedProjectStore = JsonSerializer.Deserialize<ProjectStoreData>(ProjectStoreBytes, Options)!;
 
 				if ((ParsedProjectStore != null) && (ParsedProjectStore.ZenServer != null))
@@ -1043,20 +1046,15 @@ namespace AutomationScripts
 			throw new AutomationException(String.Format("A package store manifest or project store is required when staging to IoStore. Expected to find {0} or {1}. Ensure that cooking was successful.", PackageStoreManifestFile.FullName, ProjectStoreFile.FullName));
 		}
 
-
-
-		/// <summary>
-		/// Creates an updated .projectstore file with a new field containing the stage RemapDirectories, allowing StorageServer to apply these when requesting files
-		/// </summary>
-		/// <returns>New .projectstore file on success, source .projectsource file on failure</returns>
-		private static FileReference MakeProjectStoreWithRemappings(DeploymentContext SC, FileReference SourceProjectStorePath)
+		private static FileReference UpdateProjectStore(ProjectParams Params, DeploymentContext SC, FileReference SourceProjectStorePath)
 		{
 			if (!EpicGames.Core.JsonObject.TryRead(SourceProjectStorePath, out EpicGames.Core.JsonObject ProjectStore))
 			{
 				return SourceProjectStorePath;
 			}
 
-			FileReference UpdatedProjectStorePath = FileReference.Combine(SC.ProjectRoot, "Intermediate", "Staging", SC.StageTargetPlatform.PlatformType.ToString(), "remap_" + SourceProjectStorePath.GetFileName());
+			FileReference UpdatedProjectStorePath = FileReference.Combine(SC.ProjectRoot, "Intermediate", "Staging", SC.StageTargetPlatform.PlatformType.ToString(),
+				"updated_" + SourceProjectStorePath.GetFileName());
 			if (FileReference.Exists(UpdatedProjectStorePath) && !InternalUtils.SafeDeleteFile(UpdatedProjectStorePath.FullName))
 			{
 				return SourceProjectStorePath;
@@ -1067,7 +1065,64 @@ namespace AutomationScripts
 				return SourceProjectStorePath;
 			}
 
-			string MakeStorageServerPath( StagedDirectoryReference Source )
+			if (ZenUtils.ShouldSetupPakStreaming(Params, SC))
+			{
+				AppendWorkspaceToProjectStore(SC, ProjectStore);
+			}
+			else if (SC.RemapDirectories.Any())
+			{
+				MakeProjectStoreWithRemappings(SC, ProjectStore);
+			}
+			File.WriteAllText(UpdatedProjectStorePath.FullName, ProjectStore.ToJsonString());
+
+			return UpdatedProjectStorePath;
+		}
+
+		private static void AppendWorkspaceToProjectStore(DeploymentContext SC, EpicGames.Core.JsonObject ProjectStore)
+		{
+			if (!ProjectStore.TryGetObjectField("zenserver", out EpicGames.Core.JsonObject ZenServerObject))
+			{
+				return;
+			}
+
+			if (!ZenServerObject.TryGetStringField("HostName", out string HostName) || !ZenServerObject.TryGetIntegerField("HostPort", out int HostPort))
+			{
+				return;
+			}
+
+			ZenRunContext ZenServerContext = ZenRunContext.DiscoverServerContext();
+			if (ZenServerContext == null)
+			{
+				return;
+			}
+
+			DirectoryReference StageBaseDir = DirectoryReference.Combine(SC.ProjectRoot, "Saved", "StagedBuilds");
+			ZenWorkspace BaseWorkspace = ZenServerContext.FindWorkspaceForDir(StageBaseDir);
+			DirectoryReference ShareDir = DirectoryReference.Combine(StageBaseDir, SC.PlatformDir);
+			if (BaseWorkspace == null)
+			{
+				return;
+			}
+
+			ZenWorkspaceShare WorkspaceShare = ZenServerContext.FindShareForDir(ShareDir);
+			if (WorkspaceShare != null)
+			{
+				DirectoryReference SharePath = DirectoryReference.Combine(StageBaseDir, WorkspaceShare.share_path);
+				ZenServerObject.AddOrSetFieldValue("workspaceid", BaseWorkspace.id);
+				ZenServerObject.AddOrSetFieldValue("shareid", WorkspaceShare.id);
+				ZenServerObject.AddOrSetFieldValue("workspacesharepath", ShareDir.ToString());
+				ZenServerObject.AddOrSetFieldValue("operatingmode", ZenOperatingMode.Filesystem);
+			}
+
+			ProjectStore.AddOrSetFieldValue("zenserver", ZenServerObject);
+		}
+
+		/// <summary>
+		/// Updates project store json data with a new field containing the stage RemapDirectories, allowing StorageServer to apply these when requesting files
+		/// </summary>
+		private static void MakeProjectStoreWithRemappings(DeploymentContext SC, EpicGames.Core.JsonObject ProjectStore)
+		{
+			string MakeStorageServerPath(StagedDirectoryReference Source)
 			{
 				string Result = Source.ToString();
 				string[] PathFragments = Result.Split(new[] { '\\', '/' }, StringSplitOptions.RemoveEmptyEntries);
@@ -1081,7 +1136,7 @@ namespace AutomationScripts
 					{
 						PathFragments[0] = "{project}";
 					}
-					Result = '/' + string.Join('/',PathFragments) + '/';
+					Result = '/' + string.Join('/', PathFragments) + '/';
 				}
 				return Result;
 			}
@@ -1091,15 +1146,11 @@ namespace AutomationScripts
 			{
 				EpicGames.Core.JsonObject JsonRemapDirectory = new();
 				JsonRemapDirectory.AddOrSetFieldValue("from", MakeStorageServerPath(RemapDirectory.Item1));
-				JsonRemapDirectory.AddOrSetFieldValue("to",   MakeStorageServerPath(RemapDirectory.Item2));
+				JsonRemapDirectory.AddOrSetFieldValue("to", MakeStorageServerPath(RemapDirectory.Item2));
 				JsonRemapDirectories.Add(JsonRemapDirectory);
 			}
 			ProjectStore.AddOrSetFieldValue("remapDirectories", JsonRemapDirectories.ToArray());
-
-			File.WriteAllText(UpdatedProjectStorePath.FullName, ProjectStore.ToJsonString());
-			return UpdatedProjectStorePath;
 		}
-
 
 		private static StagedFileType? GetStagingTypeForCookedFile(FileReference File)
 		{
@@ -1801,13 +1852,11 @@ namespace AutomationScripts
 
 							if (CookedFile.HasExtension(".projectstore"))
 							{
-								if (!Params.UsePak(SC.StageTargetPlatform))
+								if (!Params.UsePak(SC.StageTargetPlatform) || ZenUtils.ShouldSetupPakStreaming(Params, SC))
 								{
-									FileReference SrcCookedFile = CookedFile;
-									if (SC.RemapDirectories.Any())
-									{
-										SrcCookedFile = MakeProjectStoreWithRemappings(SC, CookedFile);
-									}
+									FileReference SrcCookedFile = FileReference.Combine(SC.ProjectRoot, "Intermediate", "Staging", SC.StageTargetPlatform.PlatformType.ToString(), "updated_" + CookedFile.GetFileName());
+
+									SrcCookedFile = UpdateProjectStore(Params, SC, CookedFile);
 
 									SC.StageFile(StagedFileType.NonUFS, SrcCookedFile, new StagedFileReference(CookedFile.MakeRelativeTo(SC.PlatformCookDir)));
 								}
@@ -3029,6 +3078,50 @@ namespace AutomationScripts
 			List<CreatePakParams> PakInputs = new List<CreatePakParams>();
 			PakInputs.Add(new CreatePakParams(SC.ShortProjectName, UnrealPakResponseFile, Params.Compressed, Params.RehydrateAssets, null));
 			CreatePaks(Params, SC, PakInputs, PakCryptoSettings, CryptoKeysCacheFilename);
+		}
+
+		private static void PrepareZenWorkspaceEnv(ProjectParams Params, DeploymentContext SC)
+		{
+			if (!ZenUtils.ShouldSetupPakStreaming(Params, SC))
+			{
+				return;
+			}
+
+			Logger.LogInformation("Preparing zen workspace environment.");
+
+			ZenUtils.ZenLaunch(SC.RawProjectPath);
+
+			ZenRunContext ZenServerContext = ZenRunContext.DiscoverServerContext();
+			if (ZenServerContext == null)
+			{
+				return;
+			}
+
+			FileReference ZenMarkerFile = FileReference.Combine(SC.PlatformCookDir, "ue.projectstore");
+			System.IO.FileInfo ProjectStoreFileInfo = ZenMarkerFile.ToFileInfo();
+			if (!ProjectStoreFileInfo.Exists)
+			{
+				return;
+			}
+
+			byte[] MarkerFileData = FileReference.ReadAllBytes(ZenMarkerFile);
+			JsonSerializerOptions JsonOptions = new();
+			JsonOptions.AllowTrailingCommas = true;
+			JsonOptions.ReadCommentHandling = JsonCommentHandling.Skip;
+			JsonOptions.PropertyNameCaseInsensitive = true;
+			JsonOptions.Converters.Add(new JsonStringEnumConverter());
+			ProjectStoreData ExtractedProjectStore = JsonSerializer.Deserialize<ProjectStoreData>(MarkerFileData, JsonOptions);
+
+			if (ExtractedProjectStore != null && ExtractedProjectStore.ZenServer != null)
+			{
+				ExtractedProjectStore.ZenServer.OperatingMode = ZenOperatingMode.Stream;
+
+				if (ShouldCreatePak(Params))
+				{
+					DirectoryReference StageBaseDir = DirectoryReference.Combine(SC.ProjectRoot, "Saved", "StagedBuilds", SC.PlatformDir);
+					ZenWorkspaceShare WorkspaceShare = ZenServerContext.CreateWorkspaceAndShare(StageBaseDir);
+				}
+			}
 		}
 
 		/// <summary>
@@ -6066,6 +6159,7 @@ namespace AutomationScripts
 
 						// write out the commandline file now so it can go into the manifest
 						WriteStageCommandline(Params, SC);
+						PrepareZenWorkspaceEnv(Params, SC);
 						CreateStagingManifest(Params, SC);
 						CleanStagingDirectory(Params, SC);
 					}

@@ -16,6 +16,7 @@ using EpicGames.Core;
 using UnrealBuildBase;
 using Microsoft.Extensions.Logging;
 using EpicGames.Serialization;
+using AutomationUtils;
 
 namespace AutomationScripts
 {
@@ -270,6 +271,27 @@ namespace AutomationScripts
 				ERunOptions ClientRunFlags;
 				string ClientApp;
 				string ClientCmdLine;
+
+				if (!string.IsNullOrEmpty(Params.ZenWorkspaceSharePath))
+				{
+					ZenRunContext ZenServerContext = ZenRunContext.ReadFromContextFile(new FileReference(ZenUtils.GetZenRunContextFile()));
+					if (ZenServerContext != null && ZenServerContext.IsServiceRunning())
+					{
+						DirectoryReference WorkspaceShareDir = new(Params.ZenWorkspaceSharePath);
+						if (SC.Count > 0 && DirectoryReference.Exists(WorkspaceShareDir))
+						{
+							if (ZenServerContext.CreateWorkspaceAndShare(WorkspaceShareDir) == null)
+							{
+								throw new AutomationException("Couldn't createa a Zen workspace at {0}", WorkspaceShareDir.FullName);
+							}
+						}
+					}
+					else
+					{
+						throw new AutomationException("Zen service is not running or wasn't detected. Can't run with ZenWorkspaceSharePath");
+					}
+				}
+
 				SetupClientParams(SC, Params, ClientLogFile, out ClientRunFlags, out ClientApp, out ClientCmdLine);
 				RunClient(SC, ClientLogFile, ClientRunFlags, ClientApp, ClientCmdLine, Params);
 			}
@@ -713,6 +735,11 @@ namespace AutomationScripts
 			if (!String.IsNullOrEmpty(Params.SessionLabel))
 			{
 				TempCmdLine += Params.SessionLabel + " ";
+			}
+
+			if (!String.IsNullOrEmpty(Params.ZenWorkspaceSharePath))
+			{
+				TempCmdLine += "-ZenPak -ZenWorkspaceSharePath=" + Params.ZenWorkspaceSharePath + " ";
 			}
 
 			TempCmdLine += SC.StageTargetPlatform.GetLaunchExtraCommandLine(Params);

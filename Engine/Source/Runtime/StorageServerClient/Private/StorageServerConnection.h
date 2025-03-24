@@ -34,7 +34,7 @@
 #endif
 
 #ifndef HAS_STORAGE_SERVER_RPC_GETCHUNKS_API // zen server 5.5.16 introduced a new API to request chunks
-	#define HAS_STORAGE_SERVER_RPC_GETCHUNKS_API 1
+	#define HAS_STORAGE_SERVER_RPC_GETCHUNKS_API 0 // #jira UE-234828 temporarily disabled until RPC batch requests support gets added to zen workspaces
 #endif
 
 #if !UE_BUILD_SHIPPING
@@ -50,6 +50,29 @@ public:
 	~FStorageServerConnection() = default;
 
 	bool Initialize(TArrayView<const FString> HostAddresses, const int32 Port, const FAnsiStringView& InBaseURI);
+
+	struct Workspaces
+	{
+		struct Share
+		{
+			FString Id;
+			FString Path;
+			FString Alias;
+		};
+
+		struct Workspace
+		{
+			FString Id;
+			FString Root;
+			bool AllowShareCreationFromHttp = false;
+
+			TArray<Share> Shares;
+		};
+		TArray<Workspace> Workspaces;
+	};
+
+	TIoStatusOr<Workspaces> GetWorkspaces();
+	TIoStatusOr<FString> CreateShare(const FString& WorkspaceId, const FString& SharePath, const FString& Alias);
 
 	void PackageStoreRequest(TFunctionRef<void(FPackageStoreEntryResource&&)> Callback);
 	void FileManifestRequest(TFunctionRef<void(FIoChunkId Id, FStringView Path, int64 RawSize)> Callback);

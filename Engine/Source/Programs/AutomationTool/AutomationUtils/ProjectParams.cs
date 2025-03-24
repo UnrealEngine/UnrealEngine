@@ -564,6 +564,7 @@ namespace AutomationTool
 			bool? IoStore = null,
 			bool? ZenStore = null,
 			string NoZenAutoLaunch = null,
+			string ZenWorkspaceSharePath = null,
 			bool? SkipIoStore = null,
 			bool? GenerateOptimizationData = null,
 			bool? Prereqs = null,
@@ -797,6 +798,7 @@ namespace AutomationTool
 			{
 				this.AdditionalCookerOptions += string.Format(" -NoZenAutoLaunch={0}", this.NoZenAutoLaunch);
 			}
+			this.ZenWorkspaceSharePath = ParseParamValueIfNotSpecified(Command, ZenWorkspaceSharePath, "ZenWorkspaceSharePath", String.Empty);
 			this.GenerateOptimizationData = GetParamValueIfNotSpecified(Command, GenerateOptimizationData, this.GenerateOptimizationData, "makebinaryconfig");
 			
 			this.SkipPak = GetParamValueIfNotSpecified(Command, SkipPak, this.SkipPak, "skippak");
@@ -1475,6 +1477,11 @@ namespace AutomationTool
 		/// </summary>
 		[Help("nozenautolaunch", "URL to a running Zen server")]
 		public string NoZenAutoLaunch { private set; get; }
+
+		/// <summary>
+		/// Shared: Global path to a Zen workspace share to be passed to the client. Used for Zen pak streaming
+		/// </summary>
+		public string ZenWorkspaceSharePath { private set; get; }
 
 		/// <summary>
 		/// Shared: True if optimization data is generated during staging that can improve loadtimes

@@ -163,6 +163,7 @@ private:
 	FString BaseURI;
 	FString AbsProjectDir;
 	FString AbsEngineDir;
+	FString WorkspaceSharePath;
 	TDirectoryTree<FString> RemapDirectoriesTree;
 	mutable TArray<FString> HostAddrs;
 	mutable uint16 HostPort = 8558;

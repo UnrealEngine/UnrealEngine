@@ -19,6 +19,17 @@ using UnrealBuildBase;
 namespace EpicGames.ProjectStore
 {
 	/// <summary>
+	/// How the client should operate. Whether it should stream from zenserver
+	/// or use the local filesystem
+	/// </summary>
+	[JsonConverter(typeof(JsonStringEnumConverter))]
+	public enum ZenOperatingMode
+	{
+		Stream,
+		Filesystem
+	}
+
+	/// <summary>
 	/// A specification of storage details with zenserver
 	/// </summary>
 	public class ZenServerStoreData
@@ -34,7 +45,7 @@ namespace EpicGames.ProjectStore
 		/// <summary>
 		/// The list of remote host names for zenserver
 		/// </summary>
-		public List<string> RemoteHostNames { get; } = new List<string>();
+		public List<string> RemoteHostNames { get; set; } = new List<string>();
 		/// <summary>
 		/// The port for zenserver on the host
 		/// </summary>
@@ -47,6 +58,18 @@ namespace EpicGames.ProjectStore
 		/// The oplog identifier for the stored data in zenserver
 		/// </summary>
 		public string? OplogId { get; set; }
+		/// <summary>
+		/// The zen workspace the build's share is available from
+		/// </summary>
+		public string? WorkspaceId { get; set; }
+		/// <summary>
+		/// The zen workspace share pointing to the build
+		/// </summary>
+		public string? ShareId { get; set; }
+		/// <summary>
+		/// Selected mode of operation. If missing, assume ZenOperatingMode.Stream
+		/// </summary>
+		public ZenOperatingMode? OperatingMode { get; set; } = ZenOperatingMode.Stream;
 	}
 	/// <summary>
 	/// A desctiptor of a project store
