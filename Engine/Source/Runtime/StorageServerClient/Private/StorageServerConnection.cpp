@@ -92,6 +92,10 @@ bool FStorageServerConnection::Initialize(TArrayView<const FString> HostAddresse
 {
 	BaseURI = InBaseURI;
 	TArray<FString> SortedHostAddresses = SortHostAddressesByLocalSubnet(HostAddresses, Port);
+	if (BaseURI.StartsWith("/ws/"))
+	{
+		bIsUsingZenWorkspace = true;
+	}
 
 	for (const FString& HostAddress : SortedHostAddresses)
 	{
@@ -382,20 +386,33 @@ TIoStatusOr<FIoBuffer> FStorageServerConnection::ReadChunkRequest(
 	else
 	{
 #if HAS_STORAGE_SERVER_RPC_GETCHUNKS_API
-		TArray<FChunkBatchRequestEntry> ChunkBatchRequests;
-		ChunkBatchRequests.Add(FChunkBatchRequestEntry::DataRequest(ChunkId, Offset, Size));
-
-		FIoStatus ResultStatus = ReadChunkBatchRequest(ChunkBatchRequests, [&](FIoChunkId Id, EStorageServerContentType MimeType, FIoBuffer Data, const TOptional<uint64>& ModTag)
+		if (bIsUsingZenWorkspace)
 		{
-			ensure(ChunkId == Id);
-			Data.MakeOwned();
-			ResultTuple = IStorageServerHttpClient::FResult(Data, MimeType);
-			ResultModTag = ModTag.GetValue(); // ModTag must be present for cache invalidation to work
-		});
+			TRACE_CPUPROFILER_EVENT_SCOPE(FStorageServerConnection::ReadChunkRequest::Http);
 
-		if (!ResultStatus.IsOk())
+			TAnsiStringBuilder<256> ResourceBuilder;
+			BuildReadChunkRequestUrl(ResourceBuilder, ChunkId, Offset, Size);
+
+			ResultTuple = HttpClient->RequestSync(*ResourceBuilder);
+			ResultModTag = 0; // This endpoint doesn't support ModTag.
+		}
+		else
 		{
-			ResultTuple = IStorageServerHttpClient::FResult(ResultStatus, EStorageServerContentType::Unknown);
+			TArray<FChunkBatchRequestEntry> ChunkBatchRequests;
+			ChunkBatchRequests.Add(FChunkBatchRequestEntry::DataRequest(ChunkId, Offset, Size));
+
+			FIoStatus ResultStatus = ReadChunkBatchRequest(ChunkBatchRequests, [&](FIoChunkId Id, EStorageServerContentType MimeType, FIoBuffer Data, const TOptional<uint64>& ModTag)
+				{
+					ensure(ChunkId == Id);
+					Data.MakeOwned();
+					ResultTuple = IStorageServerHttpClient::FResult(Data, MimeType);
+					ResultModTag = ModTag.GetValue(); // ModTag must be present for cache invalidation to work
+				});
+
+			if (!ResultStatus.IsOk())
+			{
+				ResultTuple = IStorageServerHttpClient::FResult(ResultStatus, EStorageServerContentType::Unknown);
+			}
 		}
 #else
 		TRACE_CPUPROFILER_EVENT_SCOPE(FStorageServerConnection::ReadChunkRequest::Http);

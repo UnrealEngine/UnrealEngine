@@ -34,7 +34,7 @@
 #endif
 
 #ifndef HAS_STORAGE_SERVER_RPC_GETCHUNKS_API // zen server 5.5.16 introduced a new API to request chunks
-	#define HAS_STORAGE_SERVER_RPC_GETCHUNKS_API 0 // #jira UE-234828 temporarily disabled until RPC batch requests support gets added to zen workspaces
+	#define HAS_STORAGE_SERVER_RPC_GETCHUNKS_API 1
 #endif
 
 #if !UE_BUILD_SHIPPING
@@ -134,6 +134,7 @@ private:
 	TUniquePtr<StorageServer::ICacheStrategy> CacheStrategy;
 	FAnsiString BaseURI;
 	FString CurrentHostAddr;
+	bool bIsUsingZenWorkspace = false;		    // is the connection to the /ws/ endpoint
 
 	// Stats
 	std::atomic<uint64> AccumulatedBytes = 0;
