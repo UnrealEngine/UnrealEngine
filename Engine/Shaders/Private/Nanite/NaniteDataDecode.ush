@@ -934,8 +934,8 @@ FNaniteView UnpackNaniteView(FPackedNaniteView PackedView)
 
 	NaniteView.HZBTestViewRect				= PackedView.HZBTestViewRect;
 	NaniteView.InstanceOcclusionQueryMask	= PackedView.InstanceOcclusionQueryMask;
-	NaniteView.bUseLightingChannelMask		= (PackedView.LightingChannelMask & 0b1000) > 0;
-	NaniteView.LightingChannelMask			= (PackedView.LightingChannelMask & 0b0111);
+	NaniteView.bUseLightingChannelMask		= (PackedView.LightingChannelMask & 0x8u) > 0;	// 0b1000 with COMPILER_SUPPORTS_HLSL2021
+	NaniteView.LightingChannelMask			= (PackedView.LightingChannelMask & 0x7u);		// 0b0111
 	NaniteView.FirstPersonTransform			= float3x3(
 		f16tof32(PackedView.FirstPersonTransformRowsExceptRow2Z.x       ), f16tof32(PackedView.FirstPersonTransformRowsExceptRow2Z.x >> 16u), f16tof32(PackedView.FirstPersonTransformRowsExceptRow2Z.y       ),
 		f16tof32(PackedView.FirstPersonTransformRowsExceptRow2Z.y >> 16u), f16tof32(PackedView.FirstPersonTransformRowsExceptRow2Z.z       ), f16tof32(PackedView.FirstPersonTransformRowsExceptRow2Z.z >> 16u),
