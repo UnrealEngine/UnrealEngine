@@ -45,6 +45,10 @@ public:
 	INTERACTIVETOOLSFRAMEWORK_API virtual void SetNumSides(int32 InNumSides);
 	INTERACTIVETOOLSFRAMEWORK_API virtual int32 GetNumSides() const;
 
+	// Whether to render and end cap on the base of the cone.
+	INTERACTIVETOOLSFRAMEWORK_API virtual void SetEndCaps(bool InEndCaps);
+	INTERACTIVETOOLSFRAMEWORK_API virtual bool GetEndCaps() const;
+
 protected:
 
 	// Cone tip location.
@@ -66,5 +70,8 @@ protected:
 	// Number of sides for tessellating cone.
 	UPROPERTY()
 	int32 NumSides = 32;
+	
+	// Whether to render and end cap on the base of the cone.
+	UPROPERTY()
+	bool bEndCaps = false;
 };
-

@@ -239,6 +239,20 @@ int32 UGizmoElementArrow::GetNumSides() const
 	return NumSides;
 }
 
+void UGizmoElementArrow::SetEndCaps(bool InEndCaps)
+{
+	if (bEndCaps != InEndCaps)
+	{
+		bEndCaps = InEndCaps;
+		bUpdateArrowHead = true;
+	}
+}
+
+bool UGizmoElementArrow::GetEndCaps() const
+{
+	return bEndCaps;
+}
+
 void UGizmoElementArrow::SetPixelHitDistanceThreshold(float InPixelHitDistanceThreshold)
 {
 	if (PixelHitDistanceThreshold != InPixelHitDistanceThreshold)
@@ -304,6 +318,7 @@ void UGizmoElementArrow::UpdateArrowHead()
 		ConeElement->SetNumSides(NumSides);
 		ConeElement->SetElementInteractionState(ElementInteractionState);
 		ConeElement->SetPixelHitDistanceThreshold(PixelHitDistanceThreshold);
+		ConeElement->SetEndCaps(bEndCaps);
 	}
 	else // (HeadType == EGizmoElementArrowHeadType::Cube)
 	{
