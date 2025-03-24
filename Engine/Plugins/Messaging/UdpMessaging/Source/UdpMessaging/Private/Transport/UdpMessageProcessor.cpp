@@ -944,7 +944,7 @@ void FUdpMessageProcessor::DeliverMessage(const TSharedPtr<FUdpReassembledMessag
 
 	if (NodeInfo.NodeId.IsValid())
 	{
-		MessageReassembledDelegate.ExecuteIfBound(*ReassembledMessage, nullptr, NodeInfo.NodeId);
+		MessageReassembledDelegate.ExecuteIfBound(ReassembledMessage, nullptr, NodeInfo.NodeId);
 	}
 
 	// Mark the message delivered but do not remove it from the list yet, this is to prevent the double delivery of reliable message

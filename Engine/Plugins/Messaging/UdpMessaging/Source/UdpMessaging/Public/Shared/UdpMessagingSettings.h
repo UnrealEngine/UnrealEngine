@@ -151,6 +151,13 @@ public:
 	UPROPERTY(config, EditAnywhere, Category=Transport, AdvancedDisplay)
 	bool bShareKnownNodesWithActiveConnections = false;
 
+	/**
+	 * Maximum number of deserialization tasks that can be performed in parallel. A value of 0 or 1 means that concurrent
+	 * deserialization is disabled, which will make the message processor behave similar to releases pre-5.6.
+	 */
+	UPROPERTY(config, EditAnywhere, Category=Transport, meta = (ClampMax="32"), AdvancedDisplay)
+	uint32 MaxConcurrentDeserializationTasks = 8;
+
 public:
 
 	/** Whether the UDP tunnel is enabled. */

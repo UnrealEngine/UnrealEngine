@@ -4,10 +4,12 @@
 
 #include "IMessageTransport.h"
 #include "Interfaces/IPv4/IPv4Endpoint.h"
+
 #include "Async/Future.h"
 #include "Containers/Ticker.h"
-#include "HAL/IConsoleManager.h"
 #include "Misc/Guid.h"
+#include "Templates/UniquePtr.h"
+#include "Tasks/TaskConcurrencyLimiter.h"
 
 struct FMessageTransportStatistics;
 
@@ -24,6 +26,7 @@ class ISocketSubsystem;
 
 struct FGuid;
 
+using FUdpReassembledMessageSharedPtr = TSharedPtr<FUdpReassembledMessage, ESPMode::ThreadSafe>;
 
 /**
  * Implements a message transport technology using an UDP network connection.
@@ -103,7 +106,7 @@ public:
 private:
 
 	/** Handles received transport messages. */
-	void HandleProcessorMessageReassembled(const FUdpReassembledMessage& ReassembledMessage, const TSharedPtr<IMessageAttachment, ESPMode::ThreadSafe>& Attachment, const FGuid& NodeId);
+	void HandleProcessorMessageReassembled(FUdpReassembledMessageSharedPtr ReassembledMessagePtr, const TSharedPtr<IMessageAttachment, ESPMode::ThreadSafe>& Attachment, const FGuid& NodeId);
 
 	/** Handles discovered transport endpoints. */
 	void HandleProcessorNodeDiscovered(const FGuid& DiscoveredNodeId);
@@ -182,4 +185,7 @@ private:
 
 	/** Excluded list of IP addresses as string value (can contain wildcards) not allowed to talk to UDP processor */
 	TArray<FString> ExcludedEndpoints;
+
+	/** Async task queue for running deserialization of reassembled messages. */
+	TUniquePtr<UE::Tasks::FTaskConcurrencyLimiter> DeserializationTasks;
 };

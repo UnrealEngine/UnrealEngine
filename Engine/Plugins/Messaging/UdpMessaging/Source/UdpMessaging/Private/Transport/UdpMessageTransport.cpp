@@ -2,15 +2,20 @@
 
 #include "Transport/UdpMessageTransport.h"
 
+#include "HAL/IConsoleManager.h"
+
 #include "Common/UdpSocketBuilder.h"
 #include "Common/UdpSocketReceiver.h"
 #include "IMessageTransportHandler.h"
 #include "Async/Async.h"
 
 #include "Shared/UdpMessagingSettings.h"
+#include "Tasks/Task.h"
+#include "Tasks/TaskConcurrencyLimiter.h"
 #include "Transport/UdpReassembledMessage.h"
 #include "Transport/UdpDeserializedMessage.h"
 #include "Transport/UdpMessageProcessor.h"
+#include "UdpMessageProcessor.h"
 
 
 /* FUdpMessageTransport structors
@@ -309,6 +314,7 @@ bool FUdpMessageTransport::StartTransport(IMessageTransportHandler& Handler)
 #endif
 	}
 
+	
 	// initialize threads
 	FTimespan ThreadWaitTime = FTimespan::FromMilliseconds(100);
 
@@ -318,6 +324,13 @@ bool FUdpMessageTransport::StartTransport(IMessageTransportHandler& Handler)
 	MessageProcessor = new FUdpMessageProcessor(*MulticastSocket, FGuid::NewGuid(), MulticastEndpoint);
 #endif
 	{
+		UUdpMessagingSettings const* CurrentSettings = GetDefault<UUdpMessagingSettings>();
+		if (CurrentSettings->MaxConcurrentDeserializationTasks > 1)
+		{
+			UE_LOG(LogUdpMessaging, Display, TEXT("Using asynchronous task graph for message deserialization."));
+			DeserializationTasks = MakeUnique<UE::Tasks::FTaskConcurrencyLimiter>(CurrentSettings->MaxConcurrentDeserializationTasks);
+		}
+		
 		// Add the static endpoints
 		for (const FIPv4Endpoint& Endpoint : StaticEndpoints)
 		{
@@ -330,7 +343,6 @@ bool FUdpMessageTransport::StartTransport(IMessageTransportHandler& Handler)
 		MessageProcessor->OnError().BindRaw(this, &FUdpMessageTransport::HandleProcessorError);
 		MessageProcessor->OnErrorSendingToEndpoint_UdpMessageProcessorThread().BindRaw(this, &FUdpMessageTransport::HandleEndpointCommunicationError);
 		MessageProcessor->OnCanAcceptEndpoint_UdpMessageProcessorThread().BindRaw(this, &FUdpMessageTransport::HandleProcessorEndpointCheck);
-		UUdpMessagingSettings const * CurrentSettings = GetDefault<UUdpMessagingSettings>();
 		MessageProcessor->SetShareKnownNodesState(CurrentSettings->bShareKnownNodesWithActiveConnections);
 	}
 
@@ -387,6 +399,15 @@ void FUdpMessageTransport::StopTransport()
 	}
 #endif
 
+	// Clear out any deserialize tasks before resetting the transport handler. They depend on the handler to dispatch
+	// deserialized messages.
+	//
+	if (DeserializationTasks)
+	{
+		DeserializationTasks->Wait();
+		DeserializationTasks.Reset();		
+	}
+	
 	TransportHandler = nullptr;
 	ErrorFuture.Reset();
 	UE_LOG(LogUdpMessaging, Verbose, TEXT("Stopped Transport"));
@@ -418,18 +439,33 @@ bool FUdpMessageTransport::TransportMessage(const TSharedRef<IMessageContext, ES
 /* FUdpMessageTransport event handlers
  *****************************************************************************/
 
-void FUdpMessageTransport::HandleProcessorMessageReassembled(const FUdpReassembledMessage& ReassembledMessage, const TSharedPtr<IMessageAttachment, ESPMode::ThreadSafe>& Attachment, const FGuid& NodeId)
+void FUdpMessageTransport::HandleProcessorMessageReassembled(FUdpReassembledMessageSharedPtr ReassembledMessagePtr, const TSharedPtr<IMessageAttachment, ESPMode::ThreadSafe>& Attachment, const FGuid& NodeId)
 {
-	// @todo gmp: move message deserialization into an async task
 	TSharedRef<FUdpDeserializedMessage, ESPMode::ThreadSafe> DeserializedMessage = MakeShared<FUdpDeserializedMessage, ESPMode::ThreadSafe>(Attachment);
 
-	if (DeserializedMessage->Deserialize(ReassembledMessage))
+	auto DeserializeReassembledMessage = [DeserializedMessage = MoveTemp(DeserializedMessage), TransportHandler = this->TransportHandler, ReassembledMessagePtr = MoveTemp(ReassembledMessagePtr), NodeId](uint32 Slot)
 	{
-		TransportHandler->ReceiveTransportMessage(DeserializedMessage, NodeId);
+		const FUdpReassembledMessage& ReassembledMessage = *ReassembledMessagePtr.Get();
+		if (DeserializedMessage->Deserialize(ReassembledMessage))
+		{
+			TransportHandler->ReceiveTransportMessage(DeserializedMessage, NodeId);
+		}
+		else
+		{
+			UE_LOG(LogUdpMessaging, Verbose, TEXT("Failed to deserialize message from %s"), *NodeId.ToString());
+		}
+	};
+
+	if (DeserializationTasks)
+	{
+		// The user has asked for async deserialization.  Dispatch the task.
+		// 
+		DeserializationTasks->Push(UE_SOURCE_LOCATION, MoveTemp(DeserializeReassembledMessage));
 	}
 	else
 	{
-		UE_LOG(LogUdpMessaging, Verbose, TEXT("Failed to deserialize message from %s"), *NodeId.ToString());
+		// Otherwise we should run on this thread. 
+		DeserializeReassembledMessage(0);
 	}
 }
 
