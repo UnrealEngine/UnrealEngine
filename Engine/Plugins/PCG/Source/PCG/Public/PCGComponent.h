@@ -41,12 +41,10 @@ namespace UE
 	class FPCGInternalHelpers;
 }
 
-#if WITH_EDITOR
-	DECLARE_MULTICAST_DELEGATE_OneParam(FOnPCGGraphStartGenerating, UPCGComponent*);
-	DECLARE_MULTICAST_DELEGATE_OneParam(FOnPCGGraphCancelled, UPCGComponent*);
-	DECLARE_MULTICAST_DELEGATE_OneParam(FOnPCGGraphGenerated, UPCGComponent*);
-	DECLARE_MULTICAST_DELEGATE_OneParam(FOnPCGGraphCleaned, UPCGComponent*);
-#endif
+DECLARE_MULTICAST_DELEGATE_OneParam(FOnPCGGraphStartGenerating, UPCGComponent*);
+DECLARE_MULTICAST_DELEGATE_OneParam(FOnPCGGraphCancelled, UPCGComponent*);
+DECLARE_MULTICAST_DELEGATE_OneParam(FOnPCGGraphGenerated, UPCGComponent*);
+DECLARE_MULTICAST_DELEGATE_OneParam(FOnPCGGraphCleaned, UPCGComponent*);
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnPCGGraphStartGeneratingExternal, UPCGComponent*, PCGComponent);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnPCGGraphCancelledExternal, UPCGComponent*, PCGComponent);
@@ -319,11 +317,12 @@ public:
 	UPROPERTY()
 	bool bForceGenerateOnBPAddedToWorld = false;
 
+#endif // WITH_EDITORONLY_DATA
+
 	FOnPCGGraphStartGenerating OnPCGGraphStartGeneratingDelegate;
 	FOnPCGGraphCancelled OnPCGGraphCancelledDelegate;
 	FOnPCGGraphGenerated OnPCGGraphGeneratedDelegate;
 	FOnPCGGraphCleaned OnPCGGraphCleanedDelegate;
-#endif // WITH_EDITORONLY_DATA
 
 	/** Event dispatched when a graph begins generation on this component. */
 	UPROPERTY(BlueprintAssignable, meta = (DisplayName = "On Graph Started Generating"))

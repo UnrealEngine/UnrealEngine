@@ -589,10 +589,9 @@ FPCGTaskId UPCGComponent::GenerateInternal(bool bForce, EPCGHiGenGrid Grid, EPCG
 #if WITH_EDITOR
 		// Notify Subsystem first
 		GetSubsystem()->OnPCGGraphStartGenerating(this);
-		
+#endif // WITH_EDITOR
 		// Notify Delegate next
 		OnPCGGraphStartGeneratingDelegate.Broadcast(this);
-#endif // WITH_EDITOR
 
 		PCGComponent::BroadcastDynamicDelegate(OnPCGGraphStartGeneratingExternal, this);
 	}
@@ -775,10 +774,12 @@ void UPCGComponent::PostProcessGraph(const FBox& InNewBounds, bool bInGenerated,
 
 		// Notify Subsystem first
 		GetSubsystem()->OnPCGGraphGenerated(this);
+#endif
 
 		// Notify Delegate next
 		OnPCGGraphGeneratedDelegate.Broadcast(this);
-		
+
+#if WITH_EDITOR
 		UpdateDynamicTracking();
 #endif // WITH_EDITOR
 
@@ -889,9 +890,12 @@ void UPCGComponent::PostCleanupGraph(bool bRemoveComponents)
 	{
 		Subsystem->OnPCGGraphCleaned(this);
 	}
+#endif
 
 	// Notify Delegate next
 	OnPCGGraphCleanedDelegate.Broadcast(this);
+
+#if WITH_EDITOR
 	bDirtyGenerated = false;
 
 	if (bHadGeneratedGraphOutput)
@@ -936,10 +940,12 @@ void UPCGComponent::OnProcessGraphAborted(bool bQuiet, bool bCleanupUnusedResour
 	// Notify Subsystem first
 	UPCGSubsystem* Subsystem = GetSubsystem();
 	Subsystem->OnPCGGraphCancelled(this);
+#endif
 
 	// Notify Delegate next
 	OnPCGGraphCancelledDelegate.Broadcast(this);
 
+#if WITH_EDITOR
 	Subsystem->OnPCGComponentGenerationDone.Broadcast(Subsystem, this, EPCGGenerationStatus::Aborted);
 #endif
 
@@ -3980,21 +3986,6 @@ void FPCGComponentInstanceData::ApplyToComponent(UActorComponent* Component, con
 			if (DuplicateLoadedPreviewResources.Num() > 0)
 			{
 				PCGComponent->LoadedPreviewResources = DuplicateLoadedPreviewResources;
-			}
-
-			// Move over invocation lists for dynamic delegates
-			PCGComponent->OnPCGGraphStartGeneratingExternal = ConstructionSourceComponent->OnPCGGraphStartGeneratingExternal;
-			PCGComponent->OnPCGGraphCancelledExternal = ConstructionSourceComponent->OnPCGGraphCancelledExternal;
-			PCGComponent->OnPCGGraphGeneratedExternal = ConstructionSourceComponent->OnPCGGraphGeneratedExternal;
-			PCGComponent->OnPCGGraphCleanedExternal = ConstructionSourceComponent->OnPCGGraphCleanedExternal;
-
-			// But if the owner has changed and BP had dynamic delegates, we need to restore them.
-			if (AActor* Owner = PCGComponent->GetOwner())
-			{
-				if (Owner != ConstructionSourceComponent->GetOwner())
-				{
-					UBlueprintGeneratedClass::BindDynamicDelegates(Owner->GetClass(), Owner);
-				}
 			}
 
 			PCGComponent->bWasGeneratedThisSession = ConstructionSourceComponent->bWasGeneratedThisSession;
