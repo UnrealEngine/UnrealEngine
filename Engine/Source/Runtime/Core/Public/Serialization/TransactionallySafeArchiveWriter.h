@@ -23,6 +23,8 @@
  */
 class FTransactionallySafeArchiveWriter : public FArchive
 {
+	using DeferredWriteBuffer = TArray<uint8>;
+
 public:
 	FTransactionallySafeArchiveWriter(TUniquePtr<FArchive> Ar) : InnerArchive(MoveTemp(Ar))
 	{
@@ -37,9 +39,9 @@ public:
 		{
 			// Our wrapper is going away, so move everything into a lambda-capture for safekeeping.
 			AutoRTFM::PopOnCommitHandler(this);
-			AutoRTFM::PushOnCommitHandler(this, [Archive = InnerArchive.Release(), DataToSerialize = MoveTemp(DeferredWrites)]() mutable
+			AutoRTFM::PushOnCommitHandler(this, [Archive = InnerArchive.Release(), WriteBuffer = MoveTemp(DeferredWrites), bFlush = bRequestFlush]() mutable
 			{
-				Archive->Serialize(DataToSerialize.GetData(), DataToSerialize.NumBytes() );
+				DoDeferredWrites(*Archive, WriteBuffer, bFlush);
 				delete Archive;
 			});
 		}
@@ -71,20 +73,28 @@ public:
 		return 0;
 	}
 
+	/** Like all writes, flushes also need to be deferred to commit time. */
+	virtual void Flush() override
+	{
+		if (MaybeRegisterCommitHandler())
+		{
+			// Defer the flush until commit time.
+			bRequestFlush = true;
+		}
+		else
+		{
+			// We aren't in a transaction and don't have a commit handler, so nothing needs to be done. Forward to the inner archive.
+			InnerArchive->Flush();
+		}
+	}
+
 	virtual void Serialize(void* Data, int64 Num) override
 	{
 		check(InnerArchive);
 
-		if (bRegisteredCommitHandler)
+		if (MaybeRegisterCommitHandler())
 		{
-			// If we already have a registered commit handler, we are either within a transaction or are committing/aborting.
-			check(AutoRTFM::IsTransactional() || AutoRTFM::IsCommittingOrAborting());
-			DeferredWrites.Append(static_cast<uint8*>(Data), IntCastChecked<DeferredWriteBuffer::SizeType>(Num));
-		}
-		else if (AutoRTFM::IsTransactional())
-		{
-			// If we don't have a commit handler set up yet, but find ourselves running transactionally, set up the commit handler now.
-			RegisterCommitHandler();
+			// Defer serialization until commit time.
 			DeferredWrites.Append(static_cast<uint8*>(Data), IntCastChecked<DeferredWriteBuffer::SizeType>(Num));
 		}
 		else
@@ -96,6 +106,25 @@ public:
 	}
 
 private:
+	bool MaybeRegisterCommitHandler()
+	{
+		// Returns true if a commit handler is in use.
+		if (bRegisteredCommitHandler)
+		{
+			// If we already have a registered commit handler, we are either within a transaction or are committing/aborting.
+			check(AutoRTFM::IsTransactional() || AutoRTFM::IsCommittingOrAborting());
+			return true;
+		}
+		else if (AutoRTFM::IsTransactional())
+		{
+			// If we don't have a commit handler set up yet, but find ourselves running transactionally, set up the commit handler now.
+			RegisterCommitHandler();
+			return true;
+		}
+		// We don't need a commit handler and can forward on requests directly to the inner archive.
+		return false;
+	}
+
 	void RegisterCommitHandler()
 	{
 		check(!bRegisteredCommitHandler);
@@ -103,15 +132,25 @@ private:
 
 		AutoRTFM::PushOnCommitHandler(this, [this]
 		{
-			InnerArchive->Serialize(DeferredWrites.GetData(), DeferredWrites.NumBytes());
-			DeferredWrites.Reset();
+			DoDeferredWrites(*InnerArchive, DeferredWrites, bRequestFlush);
 			bRegisteredCommitHandler = false;
 		});
 	}
 
-	using DeferredWriteBuffer = TArray<uint8>;
+	static void DoDeferredWrites(FArchive& Archive, DeferredWriteBuffer& WriteBuffer, bool& bRequestFlush)
+	{
+		Archive.Serialize(WriteBuffer.GetData(), WriteBuffer.NumBytes());
+		WriteBuffer.Reset();
+
+		if (bRequestFlush)
+		{
+			Archive.Flush();
+			bRequestFlush = false;
+		}
+	}
 
 	TUniquePtr<FArchive> InnerArchive;
 	DeferredWriteBuffer DeferredWrites;
 	bool bRegisteredCommitHandler = false;
+	bool bRequestFlush = false;
 };

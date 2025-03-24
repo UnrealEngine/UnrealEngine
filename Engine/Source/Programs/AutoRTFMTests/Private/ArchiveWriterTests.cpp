@@ -3,6 +3,7 @@
 #include "Catch2Includes.h"
 #include "AutoRTFM.h"
 #include "AutoRTFMTesting.h"
+#include "Misc/NotNull.h"
 #include "Serialization/MemoryWriter.h"
 #include "Serialization/TransactionallySafeArchiveWriter.h"
 
@@ -16,7 +17,10 @@ class FCheckingMemoryWriter : public FMemoryWriter
 	using Super = FMemoryWriter;
 
 public:
-	using Super::Super;
+	FCheckingMemoryWriter(TArray<uint8>& Buffer, TNotNull<int*> InNumFlushes) : Super(Buffer), NumFlushes(*InNumFlushes)
+	{
+		NumFlushes = 0;
+	}
 
 	virtual FString GetArchiveName() const override
 	{
@@ -28,6 +32,13 @@ public:
 		check(!AutoRTFM::IsTransactional());
 		Super::Serialize(Data, Num);
 	}
+
+	virtual void Flush() override
+	{
+		++NumFlushes;
+	}
+	
+	int& NumFlushes;
 };
 
 static void SerializeData(FArchive& Archive)
@@ -55,16 +66,29 @@ TEST_CASE("TransactionallySafeArchiveWriter.MatchesMemoryWriter")
 	SECTION("Write")
 	{
 		TArray<uint8> TSStorage;
-		FTransactionallySafeArchiveWriter SafeWriter(MakeUnique<FCheckingMemoryWriter>(TSStorage));
+		int NumFlushes = 0;
+		FTransactionallySafeArchiveWriter SafeWriter(MakeUnique<FCheckingMemoryWriter>(TSStorage, &NumFlushes));
 		SerializeData(SafeWriter);
 
 		REQUIRE(TSStorage == NormalStorage);
+		REQUIRE(NumFlushes == 0);
+	}
+
+	SECTION("Flush")
+	{
+		TArray<uint8> TSStorage;
+		int NumFlushes = 0;
+		FTransactionallySafeArchiveWriter SafeWriter(MakeUnique<FCheckingMemoryWriter>(TSStorage, &NumFlushes));
+		SafeWriter.Flush();
+
+		REQUIRE(NumFlushes == 1);
 	}
 
 	SECTION("Ctor, Commit(Write)")
 	{
 		TArray<uint8> TSStorage;
-		FTransactionallySafeArchiveWriter SafeWriter(MakeUnique<FCheckingMemoryWriter>(TSStorage));
+		int NumFlushes = 0;
+		FTransactionallySafeArchiveWriter SafeWriter(MakeUnique<FCheckingMemoryWriter>(TSStorage, &NumFlushes));
 
 		AutoRTFM::Testing::Commit([&]
 		{
@@ -75,19 +99,103 @@ TEST_CASE("TransactionallySafeArchiveWriter.MatchesMemoryWriter")
 		});
 
 		REQUIRE(TSStorage == NormalStorage);
+		REQUIRE(NumFlushes == 0);
 	}
 
 	SECTION("Commit(Ctor, Write)")
 	{
 		TArray<uint8> TSStorage;
+		int NumFlushes = 0;
 
 		AutoRTFM::Testing::Commit([&]
 		{
-			FTransactionallySafeArchiveWriter SafeWriter(MakeUnique<FCheckingMemoryWriter>(TSStorage));
+			FTransactionallySafeArchiveWriter SafeWriter(MakeUnique<FCheckingMemoryWriter>(TSStorage, &NumFlushes));
 			SerializeData(SafeWriter);
+
+			// The FTransactionallySafeArchiveWriter must defer writes into the backing storage.
+			REQUIRE(TSStorage.IsEmpty());
 		});
 
 		REQUIRE(TSStorage == NormalStorage);
+		REQUIRE(NumFlushes == 0);
+	}
+
+	SECTION("Ctor, Commit(Flush)")
+	{
+		TArray<uint8> TSStorage;
+		int NumFlushes = 0;
+		FTransactionallySafeArchiveWriter SafeWriter(MakeUnique<FCheckingMemoryWriter>(TSStorage, &NumFlushes));
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			SafeWriter.Flush();
+
+			// The FTransactionallySafeArchiveWriter must defer flushes on the backing storage.
+			REQUIRE(NumFlushes == 0);
+		});
+
+		REQUIRE(TSStorage.IsEmpty());
+		REQUIRE(NumFlushes == 1);
+	}
+
+	SECTION("Commit(Ctor, Flush, Flush, Flush)")
+	{
+		TArray<uint8> TSStorage;
+		int NumFlushes = 0;
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			FTransactionallySafeArchiveWriter SafeWriter(MakeUnique<FCheckingMemoryWriter>(TSStorage, &NumFlushes));
+			SafeWriter.Flush();
+			SafeWriter.Flush();
+			SafeWriter.Flush();
+
+			// The FTransactionallySafeArchiveWriter must defer flushes on the backing storage.
+			REQUIRE(NumFlushes == 0);
+		});
+
+		REQUIRE(TSStorage.IsEmpty());
+		REQUIRE(NumFlushes == 1);
+	}
+
+	SECTION("Ctor, Commit(Write, Flush)")
+	{
+		TArray<uint8> TSStorage;
+		int NumFlushes = 0;
+		FTransactionallySafeArchiveWriter SafeWriter(MakeUnique<FCheckingMemoryWriter>(TSStorage, &NumFlushes));
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			SerializeData(SafeWriter);
+			SafeWriter.Flush();
+
+			// The FTransactionallySafeArchiveWriter must defer writes and flushes to the backing storage.
+			REQUIRE(TSStorage.IsEmpty());
+			REQUIRE(NumFlushes == 0);
+		});
+
+		REQUIRE(TSStorage == NormalStorage);
+		REQUIRE(NumFlushes == 1);
+	}
+
+	SECTION("Commit(Ctor, Write, Flush)")
+	{
+		TArray<uint8> TSStorage;
+		int NumFlushes = 0;
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			FTransactionallySafeArchiveWriter SafeWriter(MakeUnique<FCheckingMemoryWriter>(TSStorage, &NumFlushes));
+			SerializeData(SafeWriter);
+			SafeWriter.Flush();
+
+			// The FTransactionallySafeArchiveWriter must defer writes and flushes to the backing storage.
+			REQUIRE(TSStorage.IsEmpty());
+			REQUIRE(NumFlushes == 0);
+		});
+
+		REQUIRE(TSStorage == NormalStorage);
+		REQUIRE(NumFlushes == 1);
 	}
 }
 
@@ -100,26 +208,30 @@ TEST_CASE("TransactionallySafeArchiveWriter.CommitAndAbortWork")
 	FMemoryWriter MemoryWriter(NormalStorage);
 	FString("Hello").SerializeAsANSICharArray(MemoryWriter);
 
-	SECTION("Ctor, Write, Abort(Write)")
+	SECTION("Ctor, Write, Abort(Write, Flush)")
 	{
 		TArray<uint8> TSStorage;
-		FTransactionallySafeArchiveWriter SafeWriter(MakeUnique<FCheckingMemoryWriter>(TSStorage));
+		int NumFlushes = 0;
+		FTransactionallySafeArchiveWriter SafeWriter(MakeUnique<FCheckingMemoryWriter>(TSStorage, &NumFlushes));
 
 		FString("Hello").SerializeAsANSICharArray(SafeWriter);
 
 		AutoRTFM::Testing::Abort([&]
 		{
 			FString("World").SerializeAsANSICharArray(SafeWriter);
+			SafeWriter.Flush();
 			AutoRTFM::AbortTransaction();
 		});
 
 		REQUIRE(TSStorage == NormalStorage);
+		REQUIRE(NumFlushes == 0);
 	}
 
-	SECTION("Ctor, Commit(Write, Abort(Write))")
+	SECTION("Ctor, Commit(Write, Abort(Write), Abort(Flush))")
 	{
 		TArray<uint8> TSStorage;
-		FTransactionallySafeArchiveWriter SafeWriter(MakeUnique<FCheckingMemoryWriter>(TSStorage));
+		int NumFlushes = 0;
+		FTransactionallySafeArchiveWriter SafeWriter(MakeUnique<FCheckingMemoryWriter>(TSStorage, &NumFlushes));
 
 		AutoRTFM::Testing::Commit([&]
 		{
@@ -130,57 +242,48 @@ TEST_CASE("TransactionallySafeArchiveWriter.CommitAndAbortWork")
 				FString("World").SerializeAsANSICharArray(SafeWriter);
 				AutoRTFM::AbortTransaction();
 			});
-		});
-
-		REQUIRE(TSStorage == NormalStorage);
-	}
-
-	SECTION("Commit(Ctor, Write, Abort(Write))")
-	{
-		TArray<uint8> TSStorage;
-
-		AutoRTFM::Testing::Commit([&]
-		{
-			FTransactionallySafeArchiveWriter SafeWriter(MakeUnique<FCheckingMemoryWriter>(TSStorage));
-			FString("Hello").SerializeAsANSICharArray(SafeWriter);
 
 			AutoRTFM::Testing::Abort([&]
 			{
-				FString("World").SerializeAsANSICharArray(SafeWriter);
+				SafeWriter.Flush();
 				AutoRTFM::AbortTransaction();
 			});
 		});
 
 		REQUIRE(TSStorage == NormalStorage);
+		REQUIRE(NumFlushes == 0);
 	}
 
-	SECTION("Ctor, Commit(Abort(Write), Write)")
+	SECTION("Commit(Ctor, Write, Abort(Write, Flush))")
 	{
 		TArray<uint8> TSStorage;
-		FTransactionallySafeArchiveWriter SafeWriter(MakeUnique<FCheckingMemoryWriter>(TSStorage));
+		int NumFlushes = 0;
 
 		AutoRTFM::Testing::Commit([&]
 		{
+			FTransactionallySafeArchiveWriter SafeWriter(MakeUnique<FCheckingMemoryWriter>(TSStorage, &NumFlushes));
+			FString("Hello").SerializeAsANSICharArray(SafeWriter);
+
 			AutoRTFM::Testing::Abort([&]
 			{
 				FString("World").SerializeAsANSICharArray(SafeWriter);
+				SafeWriter.Flush();
 				AutoRTFM::AbortTransaction();
 			});
-
-			FString("Hello").SerializeAsANSICharArray(SafeWriter);
 		});
 
 		REQUIRE(TSStorage == NormalStorage);
+		REQUIRE(NumFlushes == 0);
 	}
 
-	SECTION("Commit(Ctor, Abort(Write), Write)")
+	SECTION("Ctor, Commit(Abort(Write), Write, Flush)")
 	{
 		TArray<uint8> TSStorage;
+		int NumFlushes = 0;
+		FTransactionallySafeArchiveWriter SafeWriter(MakeUnique<FCheckingMemoryWriter>(TSStorage, &NumFlushes));
 
 		AutoRTFM::Testing::Commit([&]
 		{
-			FTransactionallySafeArchiveWriter SafeWriter(MakeUnique<FCheckingMemoryWriter>(TSStorage));
-
 			AutoRTFM::Testing::Abort([&]
 			{
 				FString("World").SerializeAsANSICharArray(SafeWriter);
@@ -188,18 +291,21 @@ TEST_CASE("TransactionallySafeArchiveWriter.CommitAndAbortWork")
 			});
 
 			FString("Hello").SerializeAsANSICharArray(SafeWriter);
+			SafeWriter.Flush();
 		});
 
 		REQUIRE(TSStorage == NormalStorage);
+		REQUIRE(NumFlushes == 1);
 	}
 
-	SECTION("Commit(Ctor, Abort(Write), Write)")
+	SECTION("Commit(Ctor, Abort(Write), Write, Flush)")
 	{
 		TArray<uint8> TSStorage;
+		int NumFlushes = 0;
 
 		AutoRTFM::Testing::Commit([&]
 		{
-			FTransactionallySafeArchiveWriter SafeWriter(MakeUnique<FCheckingMemoryWriter>(TSStorage));
+			FTransactionallySafeArchiveWriter SafeWriter(MakeUnique<FCheckingMemoryWriter>(TSStorage, &NumFlushes));
 
 			AutoRTFM::Testing::Abort([&]
 			{
@@ -208,15 +314,41 @@ TEST_CASE("TransactionallySafeArchiveWriter.CommitAndAbortWork")
 			});
 
 			FString("Hello").SerializeAsANSICharArray(SafeWriter);
+			SafeWriter.Flush();
 		});
 
 		REQUIRE(TSStorage == NormalStorage);
+		REQUIRE(NumFlushes == 1);
 	}
 
-	SECTION("Ctor, Write, Abort(Commit(Write)))")
+	SECTION("Commit(Ctor, Abort(Write, Flush), Write)")
 	{
 		TArray<uint8> TSStorage;
-		FTransactionallySafeArchiveWriter SafeWriter(MakeUnique<FCheckingMemoryWriter>(TSStorage));
+		int NumFlushes = 0;
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			FTransactionallySafeArchiveWriter SafeWriter(MakeUnique<FCheckingMemoryWriter>(TSStorage, &NumFlushes));
+
+			AutoRTFM::Testing::Abort([&]
+			{
+				FString("World").SerializeAsANSICharArray(SafeWriter);
+				SafeWriter.Flush();
+				AutoRTFM::AbortTransaction();
+			});
+
+			FString("Hello").SerializeAsANSICharArray(SafeWriter);
+		});
+
+		REQUIRE(TSStorage == NormalStorage);
+		REQUIRE(NumFlushes == 0);
+	}
+
+	SECTION("Ctor, Write, Abort(Commit(Write, Flush)))")
+	{
+		TArray<uint8> TSStorage;
+		int NumFlushes = 0;
+		FTransactionallySafeArchiveWriter SafeWriter(MakeUnique<FCheckingMemoryWriter>(TSStorage, &NumFlushes));
 
 		FString("Hello").SerializeAsANSICharArray(SafeWriter);
 
@@ -225,11 +357,13 @@ TEST_CASE("TransactionallySafeArchiveWriter.CommitAndAbortWork")
 			AutoRTFM::Testing::Commit([&]
 			{
 				FString("World").SerializeAsANSICharArray(SafeWriter);
+				SafeWriter.Flush();
 			});
 			AutoRTFM::AbortTransaction();
 		});
 
 		REQUIRE(TSStorage == NormalStorage);
+		REQUIRE(NumFlushes == 0);
 	}
 }
 
@@ -246,7 +380,8 @@ TEST_CASE("TransactionallySafeArchiveWriter.MixingWrites")
 	SECTION("Wrap, Write, Release, Write")
 	{
 		TArray<uint8> TSStorage;
-		FTransactionallySafeArchiveWriter SafeWriter(MakeUnique<FCheckingMemoryWriter>(TSStorage));
+		int NumFlushes = 0;
+		FTransactionallySafeArchiveWriter SafeWriter(MakeUnique<FCheckingMemoryWriter>(TSStorage, &NumFlushes));
 		FString("Hello").SerializeAsANSICharArray(SafeWriter);
 
 		TUniquePtr<FArchive> ReleasedWriter = SafeWriter.Release();
@@ -258,7 +393,8 @@ TEST_CASE("TransactionallySafeArchiveWriter.MixingWrites")
 	SECTION("Wrap, Commit(Write), Release, Write")
 	{
 		TArray<uint8> TSStorage;
-		FTransactionallySafeArchiveWriter SafeWriter(MakeUnique<FCheckingMemoryWriter>(TSStorage));
+		int NumFlushes = 0;
+		FTransactionallySafeArchiveWriter SafeWriter(MakeUnique<FCheckingMemoryWriter>(TSStorage, &NumFlushes));
 
 		AutoRTFM::Testing::Commit([&]
 		{
@@ -274,7 +410,8 @@ TEST_CASE("TransactionallySafeArchiveWriter.MixingWrites")
 	SECTION("Write, Wrap, Commit(Write), Release")
 	{
 		TArray<uint8> TSStorage;
-		TUniquePtr<FCheckingMemoryWriter> CheckingWriter(MakeUnique<FCheckingMemoryWriter>(TSStorage));
+		int NumFlushes = 0;
+		TUniquePtr<FCheckingMemoryWriter> CheckingWriter(MakeUnique<FCheckingMemoryWriter>(TSStorage, &NumFlushes));
 
 		FString("Hello").SerializeAsANSICharArray(*CheckingWriter);
 
@@ -295,7 +432,8 @@ TEST_CASE("TransactionallySafeArchiveWriter.MixingWrites")
 	SECTION("Write, Wrap, Release, Write")
 	{
 		TArray<uint8> TSStorage;
-		TUniquePtr<FCheckingMemoryWriter> CheckingWriter(MakeUnique<FCheckingMemoryWriter>(TSStorage));
+		int NumFlushes = 0;
+		TUniquePtr<FCheckingMemoryWriter> CheckingWriter(MakeUnique<FCheckingMemoryWriter>(TSStorage, &NumFlushes));
 
 		FString("Hello").SerializeAsANSICharArray(*CheckingWriter);
 
@@ -319,7 +457,8 @@ TEST_CASE("TransactionallySafeArchiveWriter.OnCommitWorks")
 	SECTION("Commit(OnCommit)")
 	{
 		TArray<uint8> TSStorage;
-		FTransactionallySafeArchiveWriter SafeWriter(MakeUnique<FCheckingMemoryWriter>(TSStorage));
+		int NumFlushes = 0;
+		FTransactionallySafeArchiveWriter SafeWriter(MakeUnique<FCheckingMemoryWriter>(TSStorage, &NumFlushes));
 
 		AutoRTFM::Testing::Commit([&]
 		{
@@ -328,17 +467,19 @@ TEST_CASE("TransactionallySafeArchiveWriter.OnCommitWorks")
 				FString("One").SerializeAsANSICharArray(SafeWriter);
 				FString("Two").SerializeAsANSICharArray(SafeWriter);
 				FString("Three").SerializeAsANSICharArray(SafeWriter);
+				SafeWriter.Flush();
 			});
 		});
 
 		REQUIRE(TSStorage == NormalStorage);
+		REQUIRE(NumFlushes == 1);
 	}
-
 
 	SECTION("Write, Commit(Write, OnCommit)")
 	{
 		TArray<uint8> TSStorage;
-		FTransactionallySafeArchiveWriter SafeWriter(MakeUnique<FCheckingMemoryWriter>(TSStorage));
+		int NumFlushes = 0;
+		FTransactionallySafeArchiveWriter SafeWriter(MakeUnique<FCheckingMemoryWriter>(TSStorage, &NumFlushes));
 
 		FString("One").SerializeAsANSICharArray(SafeWriter);
 
@@ -358,7 +499,8 @@ TEST_CASE("TransactionallySafeArchiveWriter.OnCommitWorks")
 	SECTION("Commit(OnCommit, Write), Write")
 	{
 		TArray<uint8> TSStorage;
-		FTransactionallySafeArchiveWriter SafeWriter(MakeUnique<FCheckingMemoryWriter>(TSStorage));
+		int NumFlushes = 0;
+		FTransactionallySafeArchiveWriter SafeWriter(MakeUnique<FCheckingMemoryWriter>(TSStorage, &NumFlushes));
 
 		AutoRTFM::Testing::Commit([&]
 		{
@@ -375,10 +517,11 @@ TEST_CASE("TransactionallySafeArchiveWriter.OnCommitWorks")
 		REQUIRE(TSStorage == NormalStorage);
 	}
 
-	SECTION("Commit(OnCommit, Write, OnCommit)")
+	SECTION("Commit(OnCommit, Write, OnCommit, OnCommit)")
 	{
 		TArray<uint8> TSStorage;
-		FTransactionallySafeArchiveWriter SafeWriter(MakeUnique<FCheckingMemoryWriter>(TSStorage));
+		int NumFlushes = 0;
+		FTransactionallySafeArchiveWriter SafeWriter(MakeUnique<FCheckingMemoryWriter>(TSStorage, &NumFlushes));
 
 		AutoRTFM::Testing::Commit([&]
 		{
@@ -393,8 +536,14 @@ TEST_CASE("TransactionallySafeArchiveWriter.OnCommitWorks")
 			{
 				FString("Three").SerializeAsANSICharArray(SafeWriter);
 			});
+
+			AutoRTFM::OnCommit([&]
+			{
+				SafeWriter.Flush();
+			});
 		});
 
 		REQUIRE(TSStorage == NormalStorage);
+		REQUIRE(NumFlushes == 1);
 	}
 }
