@@ -230,18 +230,32 @@ void FMetaHumanCharacterTextureSynthesis::InitFaceTextureSynthesizer(FMetaHumanF
 		}
 		else
 		{
-			UE_LOGFMT(LogMetaHumanCharacterEditor, Warning, "Failed to initialize texture synthesis model from: {TextureSynthesisModelPath}, will try to load the default model", *TextureSynthesisModelPath);
+			UE_LOGFMT(LogMetaHumanCharacterEditor, Warning, "Failed to initialize texture synthesis model from: {TextureSynthesisModelPath}, will try to load the default models", TextureSynthesisModelPath);
 		}
 	}
 
 	// Try to load the test model from the Plugin Content
 	const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(UE_PLUGIN_NAME);
-	const FString TextureSynthesisModelDir = Plugin->GetContentDir() + TEXT("/TextureSynthesis/Models");
-	const FString DefaultModelName(TEXT("HT-154_sl-sRGB_res-128_nchr-003_sig-10_uint-8-8"));
-
-	if (!OutFaceTextureSynthesizer.Init(TextureSynthesisModelDir / DefaultModelName, Settings->TextureSynthesisThreadCount))
+	// Paths to find model data in order of priority
+	const FString DefaultModelPaths[] =
 	{
-		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Failed to initialize texture synthesis with default model: {DefaultModelName}, skin editing will not work", *DefaultModelName);
+		Plugin->GetContentDir() + TEXT("/Optional/TextureSynthesis/HT-J_sl-sRGB_res-1024_nchr-154_sig-10_uint-8-8_NOANIM"),
+		Plugin->GetContentDir() + TEXT("/TextureSynthesis/Models/HT-154_sl-sRGB_res-128_nchr-003_sig-10_uint-8-8")
+	};
+
+	bool bIsModelLoaded = false;
+	for (const FString& ModelPath : DefaultModelPaths)
+	{
+		if (OutFaceTextureSynthesizer.Init(ModelPath, Settings->TextureSynthesisThreadCount))
+		{
+			bIsModelLoaded = true;
+			break;
+		}
+	}
+
+	if (!bIsModelLoaded)
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Failed to initialize texture synthesis with default models, skin editing will be disabled");
 	}
 }
 
