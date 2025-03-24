@@ -1177,9 +1177,7 @@ static void HandleAbnormalShutdown(FSharedCrashContext& CrashContext, uint64 Pro
 
 void RunCrashReportClient(const TCHAR* CommandLine)
 {
-#if !PLATFORM_MAC
 	FTaskTagScope ThreadScope(ETaskTag::EGameThread); // Main thread is the game thread.
-#endif
 
 #if !(UE_BUILD_SHIPPING)
 
