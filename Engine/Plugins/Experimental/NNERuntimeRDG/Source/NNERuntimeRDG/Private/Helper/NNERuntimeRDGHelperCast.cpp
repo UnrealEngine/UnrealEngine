@@ -1,9 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NNERuntimeRDGHelperCast.h"
-#include "NNETensor.h"
+#include "NNERuntimeRDGTensor.h"
 
-namespace UE::NNERuntimeRDG::Internal::CPUHelper::Cast
+namespace UE::NNERuntimeRDG::Private::CPUHelper::Cast
 {
 	template<typename TIn, typename TOut> void ApplyWithResolvedTypes(TConstArrayView<TIn> InArray, TArray<TOut>& OutArray)
 	{
@@ -16,7 +16,7 @@ namespace UE::NNERuntimeRDG::Internal::CPUHelper::Cast
 		}
 	}
 
-	template<typename TOutput> void ApplyWithResolvedOutputType(const NNE::Internal::FTensor& Tensor, NNE::Internal::FTensor& OutputTensor)
+	template<typename TOutput> void ApplyWithResolvedOutputType(const FTensor& Tensor, FTensor& OutputTensor)
 	{
 		ENNETensorDataType SourceType = Tensor.GetDataType();
 		TArray<TOutput> OutputData;
@@ -48,7 +48,7 @@ namespace UE::NNERuntimeRDG::Internal::CPUHelper::Cast
 		OutputTensor.SetPreparedData<TOutput>(OutputData);
 	}
 
-	void Apply(const NNE::Internal::FTensor& Tensor, NNE::Internal::FTensor& OutputTensor)
+	void Apply(const FTensor& Tensor, FTensor& OutputTensor)
 	{
 		//Heuristic to avoid unexpected performance hit. This helper being intended for shape related arithmetic only.
 		static constexpr int32 MaxItemInInputTensors = NNE::FTensorShape::MaxRank * 2;
@@ -82,4 +82,4 @@ namespace UE::NNERuntimeRDG::Internal::CPUHelper::Cast
 			}
 		}
 	}
-} // UE::NNERuntimeRDG::Internal::CPUHelper::Cast
+} // UE::NNERuntimeRDG::Private::CPUHelper::Cast

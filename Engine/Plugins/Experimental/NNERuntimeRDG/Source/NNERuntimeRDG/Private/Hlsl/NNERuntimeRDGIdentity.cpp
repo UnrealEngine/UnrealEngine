@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NNERuntimeRDGIdentity.h"
-#include "NNETensor.h"
+#include "NNERuntimeRDGTensor.h"
 #include "NNETypes.h"
 #include "RenderGraphUtils.h"
 
@@ -21,12 +21,12 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 
 	public:
 
-		virtual int PrepareOutputs(TConstArrayView<NNE::Internal::FTensorRef> InputTensors, TArrayView<NNE::Internal::FTensorRef> OutputTensors) override
+		virtual int PrepareOutputs(TConstArrayView<FTensorRef> InputTensors, TArrayView<FTensorRef> OutputTensors) override
 		{
 			check(InputTensors.Num() == 1);
 			check(OutputTensors.Num() == 1);
 
-			const NNE::Internal::FTensor& X = *InputTensors[0];
+			const FTensor& X = *InputTensors[0];
 
 			OutputTensors[0]->SetShape(X.GetShape());
 			if (X.HasPreparedData())

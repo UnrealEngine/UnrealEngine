@@ -9,7 +9,6 @@
 #include "NNERuntimeRDGUtilsModelBuilderNNE.h"
 #include "NNERuntimeRDGUtilsModelOptimizerONNX.h"
 #include "NNERuntimeRDGUtilsHelpers.h"
-#include "NNETensor.h"
 #include "NNETypes.h"
 
 THIRD_PARTY_INCLUDES_START

@@ -7,7 +7,7 @@
 #include "CoreMinimal.h"
 #include "Misc/EnumerateRange.h"
 #include "NNEHlslShadersLog.h"
-#include "NNETensor.h"
+#include "NNERuntimeRDGTensor.h"
 #include "NNETypes.h"
 
 namespace UE::NNERuntimeRDG::Private::ShapeHelper::Reshape
@@ -15,7 +15,7 @@ namespace UE::NNERuntimeRDG::Private::ShapeHelper::Reshape
 	template<typename DataType, class OutputShapeType >
 	bool ReshapeTensor(
 		const NNE::FTensorShape& InputTensorShape,
-		const NNE::Internal::FTensor& ShapeTensor,
+		const FTensor& ShapeTensor,
 		bool bAllowZero,
 		OutputShapeType& OutShape)
 	{

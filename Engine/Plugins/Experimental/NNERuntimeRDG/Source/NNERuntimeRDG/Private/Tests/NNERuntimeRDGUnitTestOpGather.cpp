@@ -1,10 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CoreMinimal.h"
-#include "NNETensor.h"
-#include "NNETypes.h"
-#include "NNERuntimeRDGHelperGather.h"
+
+#include "Helper/NNERuntimeRDGHelperGather.h"
 #include "NNERuntimeRDGUnitTestHelper.h"
+#include "NNERuntimeRDGTensor.h"
+#include "NNETypes.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
@@ -14,9 +15,6 @@ namespace UE::NNERuntimeRDG::Private::Test::GatherOp
 {
 
 #if WITH_DEV_AUTOMATION_TESTS
-
-	using namespace NNE::Internal;
-	using namespace UE::NNERuntimeRDG::Internal;
 
 	IMPLEMENT_NNE_SHAPEINFERENCEHELPER_UNIT_AUTOMATION_TEST(FGatherCPUHelperConstOuput, "System.Engine.MachineLearning.NNE.RDG.UnitTest.GatherHelper.ConstOutput");
 	bool FGatherCPUHelperConstOuput::RunTest(const FString& Parameter)

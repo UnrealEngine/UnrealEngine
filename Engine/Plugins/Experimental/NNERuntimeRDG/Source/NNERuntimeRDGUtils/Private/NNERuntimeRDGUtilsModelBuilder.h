@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "NNETensor.h"
+#include "Misc/OptionalFwd.h"
 #include "NNETypes.h"
 #include "Templates/UniquePtr.h"
 

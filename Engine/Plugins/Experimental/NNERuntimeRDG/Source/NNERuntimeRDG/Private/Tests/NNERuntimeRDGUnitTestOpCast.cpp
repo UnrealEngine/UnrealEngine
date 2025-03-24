@@ -1,10 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CoreMinimal.h"
-#include "NNETensor.h"
-#include "NNETypes.h"
-#include "NNERuntimeRDGHelperCast.h"
+#include "Helper/NNERuntimeRDGHelperCast.h"
+#include "NNERuntimeRDGTensor.h"
 #include "NNERuntimeRDGUnitTestHelper.h"
+#include "NNETypes.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
@@ -14,9 +14,6 @@ namespace UE::NNERuntimeRDG::Private::Test::CastOp
 {
 
 #if WITH_DEV_AUTOMATION_TESTS
-
-	using namespace NNE::Internal;
-	using namespace UE::NNERuntimeRDG::Internal;
 
 	IMPLEMENT_NNE_SHAPEINFERENCEHELPER_UNIT_AUTOMATION_TEST(FCastCPUHelperConstOuput, "System.Engine.MachineLearning.NNE.RDG.UnitTest.CastHelper.ConstOutput");
 	bool FCastCPUHelperConstOuput::RunTest(const FString& Parameter)

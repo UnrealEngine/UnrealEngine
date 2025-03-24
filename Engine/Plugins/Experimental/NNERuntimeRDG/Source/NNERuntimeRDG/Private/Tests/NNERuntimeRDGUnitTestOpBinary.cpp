@@ -1,10 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CoreMinimal.h"
-#include "NNETensor.h"
-#include "NNETypes.h"
-#include "NNERuntimeRDGHelperElementWiseBinary.h"
+#include "Helper/NNERuntimeRDGHelperElementWiseBinary.h"
+#include "NNERuntimeRDGTensor.h"
 #include "NNERuntimeRDGUnitTestHelper.h"
+#include "NNETypes.h"
 
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -17,8 +17,7 @@ namespace UE::NNERuntimeRDG::Private::Test::BinaryOp
 #if WITH_DEV_AUTOMATION_TESTS
 	
 	using namespace NNE;
-	using namespace NNE::Internal;
-	using namespace UE::NNERuntimeRDG::Internal;
+
 	using EElementWiseBinaryOperatorType = NNEHlslShaders::Internal::EElementWiseBinaryOperatorType;
 
 	IMPLEMENT_NNE_SHAPEINFERENCEHELPER_UNIT_AUTOMATION_TEST(FElementWiseBinaryCPUHelperAdd, "System.Engine.MachineLearning.NNE.RDG.UnitTest.BinaryHelper.Add");

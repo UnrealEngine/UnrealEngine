@@ -5,7 +5,7 @@
 #include "Containers/StaticArray.h"
 #include "Templates/Function.h"
 
-namespace UE::NNE::Internal { class FTensor; }
+namespace UE::NNERuntimeRDG::Private { class FTensor; }
 
 #define NXRT_TENSORSTRIDEINFO_MAX_NUM_DIMENSIONS 8
 
@@ -27,10 +27,10 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 	};
 
 	template<typename TTensorInfoParam>
-	void FillTensorSizeShaderParameters(const NNE::Internal::FTensor& Tensor, TTensorInfoParam& OutTensorInfoParam, int32 Idx);
+	void FillTensorSizeShaderParameters(const FTensor& Tensor, TTensorInfoParam& OutTensorInfoParam, int32 Idx);
 	template<typename TTensorInfoParam>
-	void FillTensorStrideShaderParameters(const NNE::Internal::FTensor& Tensor, TTensorInfoParam& OutTensorInfoParam, int32 Idx, int32 TargetNumdimensionForBroadcast = -1);
+	void FillTensorStrideShaderParameters(const FTensor& Tensor, TTensorInfoParam& OutTensorInfoParam, int32 Idx, int32 TargetNumdimensionForBroadcast = -1);
 	template<typename TTensorInfoParam>
-	void FillTensorStrideForBroadcastShaderParameters(const NNE::Internal::FTensor& Tensor, int32 OutputNumdimension, TTensorInfoParam& OutTensorInfoParam, int32 Idx);
+	void FillTensorStrideForBroadcastShaderParameters(const FTensor& Tensor, int32 OutputNumdimension, TTensorInfoParam& OutTensorInfoParam, int32 Idx);
 	FIntVector ComputeElementWiseThreadGroups(uint32 ElementCount, uint32 GroupSizeX);
 } // namespace UE::NNERuntimeRDG::Private::Hlsl

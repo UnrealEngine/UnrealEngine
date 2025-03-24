@@ -2,11 +2,11 @@
 
 #include "NNERuntimeRDGTranspose.h"
 
+#include "Helper/NNERuntimeRDGHelperTranspose.h"
 #include "NNEHlslShadersLog.h"
 #include "NNEHlslShadersTransposeCS.h"
-#include "NNERuntimeRDGHelperTranspose.h"
 #include "NNERuntimeRDGHlslHelper.h"
-#include "NNETensor.h"
+#include "NNERuntimeRDGTensor.h"
 #include "NNETypes.h"
 #include "RenderGraphUtils.h"
 
@@ -29,12 +29,12 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 
 	public:
 
-		virtual int PrepareOutputs(TConstArrayView<NNE::Internal::FTensorRef> InputTensors, TArrayView<NNE::Internal::FTensorRef> OutputTensors) override
+		virtual int PrepareOutputs(TConstArrayView<FTensorRef> InputTensors, TArrayView<FTensorRef> OutputTensors) override
 		{
 			check(InputTensors.Num() == 1);
 			check(OutputTensors.Num() == 1);
 
-			const NNE::Internal::FTensor& X = *InputTensors[0];
+			const FTensor& X = *InputTensors[0];
 			TConstArrayView<uint32> InputShape = X.GetShape().GetData();
 			TArray<uint32, TInlineAllocator<NNE::FTensorShape::MaxRank>> OutputShape;
 
@@ -45,7 +45,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 			}
 			OutputTensors[0]->SetShape(NNE::FTensorShape::Make(OutputShape));
 
-			Internal::CPUHelper::Transpose::Apply(*InputTensors[0], Perm, *OutputTensors[0]);
+			CPUHelper::Transpose::Apply(*InputTensors[0], Perm, *OutputTensors[0]);
 
 			return 0;
 		};

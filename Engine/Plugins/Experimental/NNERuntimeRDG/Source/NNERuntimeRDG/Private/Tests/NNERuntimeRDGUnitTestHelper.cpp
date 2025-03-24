@@ -2,8 +2,8 @@
 
 #include "NNERuntimeRDGUnitTestHelper.h"
 #include "NNETypes.h"
-#include "NNERuntimeRDGHelperElementWiseBinary.h"
-#include "NNERuntimeRDGHelperElementWiseUnary.h"
+#include "Helper/NNERuntimeRDGHelperElementWiseBinary.h"
+#include "Helper/NNERuntimeRDGHelperElementWiseUnary.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
@@ -12,8 +12,6 @@ namespace UE::NNERuntimeRDG::Private::Test
 {
 
 using namespace NNE;
-using namespace NNE::Internal;
-using namespace UE::NNERuntimeRDG::Internal;
 
 bool FUnitTestBase::RunTest(const FString& Parameters) { return false; }
 

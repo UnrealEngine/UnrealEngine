@@ -7,7 +7,7 @@
 #include "NNEHlslShadersLog.h"
 #include "NNERuntimeRDGDataAttributeTensor.h"
 #include "NNERuntimeRDGHlslHelper.h"
-#include "NNETensor.h"
+#include "NNERuntimeRDGTensor.h"
 #include "NNETypes.h"
 
 namespace UE::NNERuntimeRDG::Private::Hlsl
@@ -29,10 +29,9 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 
 	public:
 
-		virtual int PrepareOutputs(TConstArrayView<NNE::Internal::FTensorRef> InputTensors, TArrayView<NNE::Internal::FTensorRef> OutputTensors) override
+		virtual int PrepareOutputs(TConstArrayView<FTensorRef> InputTensors, TArrayView<FTensorRef> OutputTensors) override
 		{
 			using NNE::FTensorShape;
-			using NNE::Internal::FTensor;
 			using NNERuntimeRDGData::Internal::FAttributeTensor;
 
 			check(InputTensors.Num() == 0);
@@ -80,7 +79,8 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 												*LogHelper::GetTensorDataTypeName(AttributeTensor.GetDataType()));
 						return -1;
 					}
-					AttributeTensor.FillFTensorWithShapeAndData(Output);
+					Output.SetShape(AttributeTensor.GetShape());
+					Output.SetPreparedData(AttributeTensor.GetData());
 				} break;
 				default:
 					check(false);

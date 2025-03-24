@@ -2,13 +2,13 @@
 
 #include "NNERuntimeRDGHlslHelper.h"
 #include "NNETypes.h"
-#include "NNETensor.h"
+#include "NNERuntimeRDGTensor.h"
 #include "RHI.h"
 
 namespace UE::NNERuntimeRDG::Private::Hlsl
 {
 	template<typename TTensorInfoParam>
-	void FillTensorSizeShaderParameters(const NNE::Internal::FTensor& Tensor, TTensorInfoParam& OutTensorInfoParam, int32 Idx)
+	void FillTensorSizeShaderParameters(const FTensor& Tensor, TTensorInfoParam& OutTensorInfoParam, int32 Idx)
 	{
 		static_assert(NNE::FTensorShape::MaxRank <= NXRT_TENSORSTRIDEINFO_MAX_NUM_DIMENSIONS);
 		for (int32 i = 0; i < Tensor.GetShape().Rank(); ++i)
@@ -16,11 +16,11 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 			OutTensorInfoParam[i][Idx] = Tensor.GetShape().GetData()[i];
 		}
 	}
-	template void FillTensorSizeShaderParameters(const NNE::Internal::FTensor&, FTensorInfoParam&, int32);
-	template void FillTensorSizeShaderParameters(const NNE::Internal::FTensor&, FTensorInfoParamArraySpan&, int32);
+	template void FillTensorSizeShaderParameters(const FTensor&, FTensorInfoParam&, int32);
+	template void FillTensorSizeShaderParameters(const FTensor&, FTensorInfoParamArraySpan&, int32);
 	
 	template<typename TTensorInfoParam>
-	void FillTensorStrideShaderParameters(const NNE::Internal::FTensor& Tensor, TTensorInfoParam& OutTensorInfoParam, int32 Idx, int32 TargetNumdimensionForBroadcast)
+	void FillTensorStrideShaderParameters(const FTensor& Tensor, TTensorInfoParam& OutTensorInfoParam, int32 Idx, int32 TargetNumdimensionForBroadcast)
 	{
 		if (TargetNumdimensionForBroadcast == -1)
 		{
@@ -46,11 +46,11 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 			}
 		}
 	}
-	template void FillTensorStrideShaderParameters(const NNE::Internal::FTensor&, FTensorInfoParam&, int32, int32);
-	template void FillTensorStrideShaderParameters(const NNE::Internal::FTensor&, FTensorInfoParamArraySpan&, int32, int32);
+	template void FillTensorStrideShaderParameters(const FTensor&, FTensorInfoParam&, int32, int32);
+	template void FillTensorStrideShaderParameters(const FTensor&, FTensorInfoParamArraySpan&, int32, int32);
 
 	template<typename TTensorInfoParam>
-	void FillTensorStrideForBroadcastShaderParameters(const NNE::Internal::FTensor& Tensor, int32 OutputNumdimension, TTensorInfoParam& OutTensorInfoParam, int32 Idx)
+	void FillTensorStrideForBroadcastShaderParameters(const FTensor& Tensor, int32 OutputNumdimension, TTensorInfoParam& OutTensorInfoParam, int32 Idx)
 	{
 		checkf(OutputNumdimension >= Tensor.GetShape().Rank(), TEXT("Can't broadcast tensor from rank %d to rank %d, should be inferior or equal."), Tensor.GetShape().Rank(), OutputNumdimension);
 		FillTensorStrideShaderParameters(Tensor, OutTensorInfoParam, Idx, OutputNumdimension);
@@ -64,8 +64,8 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 			}
 		}
 	}
-	template void FillTensorStrideForBroadcastShaderParameters(const NNE::Internal::FTensor&, int32, FTensorInfoParam&, int32);
-	template void FillTensorStrideForBroadcastShaderParameters(const NNE::Internal::FTensor&, int32, FTensorInfoParamArraySpan&, int32);
+	template void FillTensorStrideForBroadcastShaderParameters(const FTensor&, int32, FTensorInfoParam&, int32);
+	template void FillTensorStrideForBroadcastShaderParameters(const FTensor&, int32, FTensorInfoParamArraySpan&, int32);
 
 	FIntVector ComputeElementWiseThreadGroups(uint32 ElementCount, uint32 GroupSizeX)
 	{

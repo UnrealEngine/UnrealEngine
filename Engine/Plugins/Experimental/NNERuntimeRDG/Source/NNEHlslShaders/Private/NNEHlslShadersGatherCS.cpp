@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NNEHlslShadersGatherCS.h"
-#include "NNETensor.h"
+#include "NNETypes.h"
 
 namespace UE::NNEHlslShaders::Internal
 {
@@ -16,47 +16,47 @@ namespace UE::NNEHlslShaders::Internal
 	}
 
 	//template <typename DataElementType, typename IndicesElementType>
-	void TGatherCS::FillInParameters(int32 Axis, const NNE::Internal::FTensor& Data, const NNE::Internal::FTensor& Indices, FParameters& Parameters)
+	void TGatherCS::FillInParameters(int32 Axis, const NNE::FTensorShape& Data, const NNE::FTensorShape& Indices, FParameters& Parameters)
 	{
 		Parameters.Axis = Axis;
 
 		TArray<int32> OutputShape;
-		OutputShape.SetNum(Indices.GetShape().Rank() + (Data.GetShape().Rank() - 1));
+		OutputShape.SetNum(Indices.Rank() + (Data.Rank() - 1));
 		int32 index = 0;
 		Parameters.OutputSize = 1;
 		for (int32 i = 0; i < Axis; i++, index++)
 		{
-			OutputShape[index] = Data.GetShape().GetData()[i];
+			OutputShape[index] = Data.GetData()[i];
 			Parameters.OutputSize *= OutputShape[index];
 		}
-		for (int32 i = 0; i < Indices.GetShape().Rank(); i++, index++)
+		for (int32 i = 0; i < Indices.Rank(); i++, index++)
 		{
-			OutputShape[index] = Indices.GetShape().GetData()[i];
+			OutputShape[index] = Indices.GetData()[i];
 			Parameters.OutputSize *= OutputShape[index];
 		}
-		for (int32 i = (Axis + 1); i < Data.GetShape().Rank(); i++, index++)
+		for (int32 i = (Axis + 1); i < Data.Rank(); i++, index++)
 		{
-			OutputShape[index] = Data.GetShape().GetData()[i];
+			OutputShape[index] = Data.GetData()[i];
 			Parameters.OutputSize *= OutputShape[index];
 		}
 
-		Parameters.NumDataDimensions = Data.GetShape().Rank();
-		Parameters.NumIndicesDimensions = Indices.GetShape().Rank();
+		Parameters.NumDataDimensions = Data.Rank();
+		Parameters.NumIndicesDimensions = Indices.Rank();
 
 		int32 DataStride = 1;
-		for (int32 i = Data.GetShape().Rank() - 1; i >= 0; i--)
+		for (int32 i = Data.Rank() - 1; i >= 0; i--)
 		{
 			Parameters.DataStride_IndicesStride_OutputStride_DataSizes[i].X = DataStride;
 			Parameters.OneDivDataStride_OneDivIndicesStride_OneDivOutputStride[i].X = 1.0 / (float)DataStride;
-			DataStride *= Data.GetShape().GetData()[i];
+			DataStride *= Data.GetData()[i];
 		}
 
 		int32 IndicesStride = 1;
-		for (int32 i = Indices.GetShape().Rank() - 1; i >= 0; i--)
+		for (int32 i = Indices.Rank() - 1; i >= 0; i--)
 		{
 			Parameters.DataStride_IndicesStride_OutputStride_DataSizes[i].Y = IndicesStride;
 			Parameters.OneDivDataStride_OneDivIndicesStride_OneDivOutputStride[i].Y = 1.0 / (float)IndicesStride;
-			IndicesStride *= Indices.GetShape().GetData()[i];
+			IndicesStride *= Indices.GetData()[i];
 		}
 
 		int32 OutputStride = 1;
@@ -67,9 +67,9 @@ namespace UE::NNEHlslShaders::Internal
 			OutputStride *= OutputShape[i];
 		}
 
-		for (int32 Idx = 0; Idx < Data.GetShape().Rank(); ++Idx)
+		for (int32 Idx = 0; Idx < Data.Rank(); ++Idx)
 		{
-			Parameters.DataStride_IndicesStride_OutputStride_DataSizes[Idx].W = Data.GetShape().GetData()[Idx];
+			Parameters.DataStride_IndicesStride_OutputStride_DataSizes[Idx].W = Data.GetData()[Idx];
 		}
 	}
 

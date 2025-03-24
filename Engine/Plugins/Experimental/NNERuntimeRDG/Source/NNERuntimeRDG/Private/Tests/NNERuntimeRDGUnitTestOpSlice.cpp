@@ -1,10 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CoreMinimal.h"
-#include "NNETensor.h"
-#include "NNETypes.h"
-#include "NNERuntimeRDGHelperSlice.h"
+#include "Helper/NNERuntimeRDGHelperSlice.h"
 #include "NNERuntimeRDGUnitTestHelper.h"
+#include "NNERuntimeRDGTensor.h"
+#include "NNETypes.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
@@ -15,14 +15,10 @@ namespace UE::NNERuntimeRDG::Private::Test::SliceOp
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-	using namespace NNE::Internal;
-	
-
 	namespace
 	{
 		void CallSliceApply(const FTensor& InputTensor, FTensor& OutputTensor, TConstArrayView<int32> Starts, TConstArrayView<int32> Steps)
 		{
-			using namespace UE::NNERuntimeRDG::Internal;
 			CPUHelper::Slice::Apply(InputTensor, OutputTensor, Starts, Steps);
 		}
 

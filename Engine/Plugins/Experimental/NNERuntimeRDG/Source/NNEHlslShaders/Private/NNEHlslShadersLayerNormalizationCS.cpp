@@ -2,7 +2,6 @@
 
 #include "NNEHlslShadersLayerNormalizationCS.h"
 #include "NNE.h"
-#include "NNETensor.h"
 
 namespace UE::NNEHlslShaders::Internal
 {

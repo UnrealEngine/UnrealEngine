@@ -6,7 +6,7 @@
 #include "NNEHlslShadersLog.h"
 #include "NNEHlslShadersScatterNDCS.h"
 #include "NNERuntimeRDGHlslHelper.h"
-#include "NNETensor.h"
+#include "NNERuntimeRDGTensor.h"
 #include "NNETypes.h"
 #include "RenderGraphUtils.h"
 
@@ -29,16 +29,16 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 
 	public:
 
-		virtual int PrepareOutputs(TConstArrayView<NNE::Internal::FTensorRef> InputTensors, TArrayView<NNE::Internal::FTensorRef> OutputTensors) override
+		virtual int PrepareOutputs(TConstArrayView<FTensorRef> InputTensors, TArrayView<FTensorRef> OutputTensors) override
 		{
 			check(InputTensors.Num() == 3);
 			check(OutputTensors.Num() == 1);
 
-			const NNE::Internal::FTensor& Input = *InputTensors[0];
+			const FTensor& Input = *InputTensors[0];
 			TConstArrayView<uint32> InputShape = Input.GetShape().GetData();
-			const NNE::Internal::FTensor& Indices = *InputTensors[1];
+			const FTensor& Indices = *InputTensors[1];
 			TConstArrayView<uint32> IndicesShape = Indices.GetShape().GetData();
-			const NNE::Internal::FTensor& Updates = *InputTensors[2];
+			const FTensor& Updates = *InputTensors[2];
 			TConstArrayView<uint32> UpdatesShape = Updates.GetShape().GetData();
 
 			if (IndicesShape.Last() > (uint32) InputShape.Num())

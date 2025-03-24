@@ -1,13 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NNERuntimeRDGHelperElementWiseBinary.h"
+#include "NNERuntimeRDGTensor.h"
 #include "NNERuntimeRDGTensorIdxIterator.h"
 #include "NNETypes.h"
-#include "NNETensor.h"
 #include "Math/UnrealMathUtility.h"
 #include "MathUtil.h"
 
-namespace UE::NNERuntimeRDG::Internal::CPUHelper::ElementWiseBinary
+namespace UE::NNERuntimeRDG::Private::CPUHelper::ElementWiseBinary
 {
 	using EElementWiseBinaryOperatorType = UE::NNEHlslShaders::Internal::EElementWiseBinaryOperatorType;
 
@@ -37,7 +37,7 @@ namespace UE::NNERuntimeRDG::Internal::CPUHelper::ElementWiseBinary
 	template<> int64 Apply<EElementWiseBinaryOperatorType::Pow, int64>(int64 X, int64 Y) { return (int64)FMath::Pow((float)X, (float)Y); }
 	template<> int64 Apply<EElementWiseBinaryOperatorType::Sub, int64>(int64 X, int64 Y) { return X - Y; }
 
-	template<EElementWiseBinaryOperatorType OpType, typename TData> void Apply(const NNE::Internal::FTensor& LHSTensor, const NNE::Internal::FTensor& RHSTensor, NNE::Internal::FTensor& OutputTensor)
+	template<EElementWiseBinaryOperatorType OpType, typename TData> void Apply(const FTensor& LHSTensor, const FTensor& RHSTensor, FTensor& OutputTensor)
 	{
 		//Heuristic to avoid unexpected performance hit. This helper being intended for shape related arithmetic only.
 		static constexpr int32 MaxItemInInputTensors = NNE::FTensorShape::MaxRank * 2;
@@ -67,7 +67,7 @@ namespace UE::NNERuntimeRDG::Internal::CPUHelper::ElementWiseBinary
 		}
 	}
 
-	template<typename TData> void ApplyResolvedDataType(EElementWiseBinaryOperatorType OpType, const NNE::Internal::FTensor& LHSTensor, const NNE::Internal::FTensor& RHSTensor, NNE::Internal::FTensor& OutputTensor)
+	template<typename TData> void ApplyResolvedDataType(EElementWiseBinaryOperatorType OpType, const FTensor& LHSTensor, const FTensor& RHSTensor, FTensor& OutputTensor)
 	{
 		switch (OpType)
 		{
@@ -97,7 +97,7 @@ namespace UE::NNERuntimeRDG::Internal::CPUHelper::ElementWiseBinary
 		}
 	}
 
-	void Apply(EElementWiseBinaryOperatorType OpType, const NNE::Internal::FTensor& LHSTensor, const NNE::Internal::FTensor& RHSTensor, NNE::Internal::FTensor& OutputTensor)
+	void Apply(EElementWiseBinaryOperatorType OpType, const FTensor& LHSTensor, const FTensor& RHSTensor, FTensor& OutputTensor)
 	{
 		switch (OutputTensor.GetDataType())
 		{
@@ -115,4 +115,4 @@ namespace UE::NNERuntimeRDG::Internal::CPUHelper::ElementWiseBinary
 		}
 	}
 	
-} // UE::NNERuntimeRDG::Internal::CPUHelper::ElementWiseBinary
+} // UE::NNERuntimeRDG::Private::CPUHelper::ElementWiseBinary

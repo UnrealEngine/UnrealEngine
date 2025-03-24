@@ -4,7 +4,6 @@
 
 #include "CoreMinimal.h"
 #include "NNERuntimeRDG.h"
-#include "NNETensor.h"
 #include "NNETypes.h"
 #include "NNERuntimeRDGBase.h"
 

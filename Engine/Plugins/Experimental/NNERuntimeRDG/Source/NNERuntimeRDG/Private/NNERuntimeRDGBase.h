@@ -11,7 +11,7 @@
 #ifdef NNE_UTILITIES_AVAILABLE
 #include "NNERuntimeRDGUtilsModelOptimizerInterface.h"
 #endif //NNE_UTILITIES_AVAILABLE
-#include "NNETensor.h"
+#include "NNERuntimeRDGTensor.h"
 #include "NNETypes.h"
 #include "RenderGraphResources.h"
 #include "Serialization/MemoryReader.h"
@@ -36,7 +36,7 @@ namespace UE::NNERuntimeRDG::Private
 struct IPrepareOperator
 {
 	virtual ~IPrepareOperator() = default;
-	virtual int PrepareOutputs(TConstArrayView<NNE::Internal::FTensorRef> InputTensors, TArrayView<NNE::Internal::FTensorRef> OutputTensors) = 0;
+	virtual int PrepareOutputs(TConstArrayView<FTensorRef> InputTensors, TArrayView<FTensorRef> OutputTensors) = 0;
 };
 
 /**
@@ -47,7 +47,7 @@ struct IOperatorRDG
 	virtual ~IOperatorRDG() = default;
 };
 
-class FTensorRDG : public NNE::Internal::FTensor
+class FTensorRDG : public FTensor
 {
 	FRDGBufferRef Buffer{};
 	

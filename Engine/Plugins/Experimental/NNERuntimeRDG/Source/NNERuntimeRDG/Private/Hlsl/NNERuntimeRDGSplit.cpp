@@ -5,7 +5,7 @@
 #include "NNEHlslShadersLog.h"
 #include "NNEHlslShadersSplitCS.h"
 #include "NNERuntimeRDGHlslHelper.h"
-#include "NNETensor.h"
+#include "NNERuntimeRDGTensor.h"
 #include "NNETypes.h"
 #include "RenderGraphUtils.h"
 #include "Algo/Accumulate.h"
@@ -37,7 +37,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 
 	public:
 
-		virtual int PrepareOutputs(TConstArrayView<NNE::Internal::FTensorRef> InputTensors, TArrayView<NNE::Internal::FTensorRef> OutputTensors) override
+		virtual int PrepareOutputs(TConstArrayView<FTensorRef> InputTensors, TArrayView<FTensorRef> OutputTensors) override
 		{
 			using namespace UE::NNEHlslShaders::Internal;
 
@@ -48,7 +48,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 
 			if(Version >= 13 && InputTensors.Num() == 2)
 			{
-				const NNE::Internal::FTensor& SplitTensor = *InputTensors[1];
+				const FTensor& SplitTensor = *InputTensors[1];
 				if(!SplitTensor.HasPreparedData())
 				{
 					UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("Split: split tensor need to be CPU-constant in order to compute output shapes."));

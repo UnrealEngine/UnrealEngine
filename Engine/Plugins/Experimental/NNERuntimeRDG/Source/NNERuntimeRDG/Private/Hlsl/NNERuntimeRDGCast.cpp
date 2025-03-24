@@ -2,14 +2,14 @@
 
 #include "NNERuntimeRDGCast.h"
 
+#include "Helper/NNERuntimeRDGHelperCast.h"
 #include "Helper/NNERuntimeRDGLogHelper.h"
 #include "Helper/NNERuntimeRDGOperatorHelper.h"
 #include "NNEHlslShadersCastCS.h"
 #include "NNEHlslShadersLog.h"
 #include "NNEHlslShadersTypeHelper.h"
-#include "NNERuntimeRDGHelperCast.h"
 #include "NNERuntimeRDGHlslHelper.h"
-#include "NNETensor.h"
+#include "NNERuntimeRDGTensor.h"
 #include "NNETypes.h"
 
 namespace UE::NNERuntimeRDG::Private::Hlsl
@@ -25,16 +25,16 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 		FCast() {}
 		virtual ~FCast() = default;
 
-		virtual int PrepareOutputs(TConstArrayView<NNE::Internal::FTensorRef> InputTensors, TArrayView<NNE::Internal::FTensorRef> OutputTensors) override
+		virtual int PrepareOutputs(TConstArrayView<FTensorRef> InputTensors, TArrayView<FTensorRef> OutputTensors) override
 		{
 			check(InputTensors.Num() == 1);
 			check(OutputTensors.Num() == 1);
 			OutputTensors[0]->SetShape(InputTensors[0]->GetShape());
 
-			const NNE::Internal::FTensor& Input = *InputTensors[0];
-			NNE::Internal::FTensor& Output = *OutputTensors[0];
+			const FTensor& Input = *InputTensors[0];
+			FTensor& Output = *OutputTensors[0];
 
-			Internal::CPUHelper::Cast::Apply(Input, Output);
+			CPUHelper::Cast::Apply(Input, Output);
 
 			bool Has64BitDataType = Input.GetDataType() == ENNETensorDataType::Int64 || Output.GetDataType() == ENNETensorDataType::UInt64;
 

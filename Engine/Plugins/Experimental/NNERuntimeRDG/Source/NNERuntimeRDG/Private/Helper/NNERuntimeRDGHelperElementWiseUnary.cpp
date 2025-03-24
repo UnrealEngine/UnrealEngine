@@ -3,10 +3,10 @@
 #include "NNERuntimeRDGHelperElementWiseUnary.h"
 
 #include "Math/UnrealMathUtility.h"
-#include "NNETensor.h"
+#include "NNERuntimeRDGTensor.h"
 #include "NNETypes.h"
 
-namespace UE::NNERuntimeRDG::Internal::CPUHelper::ElementWiseUnary
+namespace UE::NNERuntimeRDG::Private::CPUHelper::ElementWiseUnary
 {
 	using EElementWiseUnaryOperatorType = UE::NNEHlslShaders::Internal::EElementWiseUnaryOperatorType;
 
@@ -130,7 +130,7 @@ namespace UE::NNERuntimeRDG::Internal::CPUHelper::ElementWiseUnary
 		return Apply<EElementWiseUnaryOperatorType::Tanh>(a * X + b * x3, Alpha, Beta, Gamma);
 	}
 
-	template<EElementWiseUnaryOperatorType OpType> void Apply(const NNE::Internal::FTensor& Tensor, float Alpha, float Beta, float Gamma, NNE::Internal::FTensor& OutputTensor)
+	template<EElementWiseUnaryOperatorType OpType> void Apply(const FTensor& Tensor, float Alpha, float Beta, float Gamma, FTensor& OutputTensor)
 	{
 		//Heuristic to avoid unexpected performance hit. This helper being intended for shape related arithmetic only.
 		static constexpr int32 MaxItemInInputTensors = NNE::FTensorShape::MaxRank * 2;
@@ -167,7 +167,7 @@ namespace UE::NNERuntimeRDG::Internal::CPUHelper::ElementWiseUnary
 		}
 	}
 
-	void Apply(EElementWiseUnaryOperatorType OpType, const NNE::Internal::FTensor& Tensor, float Alpha, float Beta, float Gamma, NNE::Internal::FTensor& OutputTensor)
+	void Apply(EElementWiseUnaryOperatorType OpType, const FTensor& Tensor, float Alpha, float Beta, float Gamma, FTensor& OutputTensor)
 	{
 		switch (OpType)
 		{
@@ -281,4 +281,4 @@ namespace UE::NNERuntimeRDG::Internal::CPUHelper::ElementWiseUnary
 		}
 	}
 	
-} // UE::NNERuntimeRDG::Internal::CPUHelper::ElementWiseUnary
+} // UE::NNERuntimeRDG::Private::CPUHelper::ElementWiseUnary

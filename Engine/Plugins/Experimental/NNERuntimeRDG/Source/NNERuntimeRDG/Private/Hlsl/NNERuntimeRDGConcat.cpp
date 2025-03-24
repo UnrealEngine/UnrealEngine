@@ -2,10 +2,10 @@
 
 #include "NNERuntimeRDGConcat.h"
 
+#include "Helper/NNERuntimeRDGHelperConcat.h"
 #include "NNEHlslShadersLog.h"
-#include "NNETensor.h"
+#include "NNERuntimeRDGTensor.h"
 #include "NNETypes.h"
-#include "NNERuntimeRDGHelperConcat.h"
 #include "RenderGraphUtils.h"
 
 namespace UE::NNERuntimeRDG::Private::Hlsl
@@ -53,7 +53,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 
 	public:
 
-		virtual int PrepareOutputs(TConstArrayView<NNE::Internal::FTensorRef> InputTensors, TArrayView<NNE::Internal::FTensorRef> OutputTensors) override
+		virtual int PrepareOutputs(TConstArrayView<FTensorRef> InputTensors, TArrayView<FTensorRef> OutputTensors) override
 		{
 			check(InputTensors.Num() >= 1);
 			check(OutputTensors.Num() == 1);
@@ -78,7 +78,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 			
 			OutputTensors[0]->SetShape(OutputShape);
 
-			Internal::CPUHelper::Concat::Apply(InputTensors, *OutputTensors[0], Axis);
+			CPUHelper::Concat::Apply(InputTensors, *OutputTensors[0], Axis);
 			
 			return 0;
 		};

@@ -8,7 +8,7 @@
 #include "NNEHlslShadersResizeCS.h"
 #include "NNEHlslShadersTypeHelper.h"
 #include "NNERuntimeRDGHlslHelper.h"
-#include "NNETensor.h"
+#include "NNERuntimeRDGTensor.h"
 #include "NNETypes.h"
 #include "RenderGraphUtils.h"
 
@@ -62,13 +62,13 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 
 	public:
 
-		virtual int PrepareOutputs(TConstArrayView<NNE::Internal::FTensorRef> InputTensors, TArrayView<NNE::Internal::FTensorRef> OutputTensors) override
+		virtual int PrepareOutputs(TConstArrayView<FTensorRef> InputTensors, TArrayView<FTensorRef> OutputTensors) override
 		{
 			check(InputTensors.Num() >= 3 && InputTensors.Num() <= 4);
 			check(OutputTensors.Num() == 1);
 
-			const NNE::Internal::FTensor& Input = *InputTensors[0];
-			const NNE::Internal::FTensor& Roi = *InputTensors[1];
+			const FTensor& Input = *InputTensors[0];
+			const FTensor& Roi = *InputTensors[1];
 
 			if(CoordTransMode == UE::NNEHlslShaders::Internal::ECoordTransMode::TfCropAndResize)
 			{
@@ -94,7 +94,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 		
 			if(InputTensors.Num() == 3)
 			{
-				const NNE::Internal::FTensor& Scales = *InputTensors[2];
+				const FTensor& Scales = *InputTensors[2];
 				if(!Scales.HasPreparedData())
 				{
 					UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("Resize: `scales` tensor could not be made constant. (name %s)."), *Scales.GetName());
@@ -126,7 +126,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 			
 			if(InputTensors.Num() == 4)
 			{
-				const NNE::Internal::FTensor& Sizes = *InputTensors[3];
+				const FTensor& Sizes = *InputTensors[3];
 				if(!Sizes.HasPreparedData())
 				{
 					UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("Resize: `sizes` tensor could not be made constant. (name %s)."), *Sizes.GetName());

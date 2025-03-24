@@ -3,7 +3,7 @@
 #include "NNERuntimeRDGModelHlsl.h"
 
 #include "NNEHlslShadersLog.h"
-#include "NNETensor.h"
+#include "NNERuntimeRDGTensor.h"
 #include "NNERuntimeRDGDataAttributeMap.h"
 #include "NNERuntimeRDGHlsl.h"
 #include "NNERuntimeRDGHlslOp.h"
@@ -240,8 +240,8 @@ int FModelInstance::PrepareTensorShapesAndData()
 	// Run model preparation (including shape inference) on all operators
 	// This loop could be abstracted to a different runtime/system as it apply on FTensorRef & IPrepareOperator witch are RDG agnostics.
 	static constexpr int32 MaxExpectedInput = 10;
-	TArray<NNE::Internal::FTensorRef, TInlineAllocator<MaxExpectedInput>> InputTensors;
-	TArray<NNE::Internal::FTensorRef> OutputTensors;
+	TArray<FTensorRef, TInlineAllocator<MaxExpectedInput>> InputTensors;
+	TArray<FTensorRef> OutputTensors;
 	TArray<bool> AllInitializedTensors;
 
 	checkCode(

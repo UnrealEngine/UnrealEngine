@@ -1,11 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NNERuntimeRDGHelperSlice.h"
+#include "NNERuntimeRDGTensor.h"
 #include "NNERuntimeRDGTensorIdxIterator.h"
 
-namespace UE::NNERuntimeRDG::Internal::CPUHelper::Slice
+namespace UE::NNERuntimeRDG::Private::CPUHelper::Slice
 {
-	template<typename TData> void ApplyResolvedInputType(const NNE::Internal::FTensor& InputTensor, NNE::Internal::FTensor& OutputTensor, TConstArrayView<int32> Starts, TConstArrayView<int32> Steps)
+	template<typename TData> void ApplyResolvedInputType(const FTensor& InputTensor, FTensor& OutputTensor, TConstArrayView<int32> Starts, TConstArrayView<int32> Steps)
 	{
 		check(InputTensor.HasPreparedData());
 		check(InputTensor.GetShape().Rank() == Starts.Num());
@@ -34,7 +35,7 @@ namespace UE::NNERuntimeRDG::Internal::CPUHelper::Slice
 		OutputTensor.SetPreparedData<TData>(OutputData);
 	}
 
-	void Apply(const NNE::Internal::FTensor& InputTensor, NNE::Internal::FTensor& OutputTensor, TConstArrayView<int32> Starts, TConstArrayView<int32> Steps)
+	void Apply(const FTensor& InputTensor, FTensor& OutputTensor, TConstArrayView<int32> Starts, TConstArrayView<int32> Steps)
 	{
 		static constexpr int32 MaxItemInOutputTensor = NNE::FTensorShape::MaxRank * 2;
 

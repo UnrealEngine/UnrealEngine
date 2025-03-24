@@ -8,7 +8,7 @@
 #include "NNEHlslShadersLog.h"
 #include "NNEHlslShadersReduceCS.h"
 #include "NNERuntimeRDGHlslHelper.h"
-#include "NNETensor.h"
+#include "NNERuntimeRDGTensor.h"
 #include "NNETypes.h"
 #include "RenderGraphUtils.h"
 
@@ -40,7 +40,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 
 	public:
 
-		virtual int PrepareOutputs(TConstArrayView<NNE::Internal::FTensorRef> InputTensors, TArrayView<NNE::Internal::FTensorRef> OutputTensors) override
+		virtual int PrepareOutputs(TConstArrayView<FTensorRef> InputTensors, TArrayView<FTensorRef> OutputTensors) override
 		{
 			check(bAxesAsInput ? (InputTensors.Num() >= 1 && InputTensors.Num() <= 2) : InputTensors.Num() == 1);
 			check(OutputTensors.Num() == 1);
@@ -49,7 +49,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 			{
 				if(InputTensors.Num() == 2)
 				{
-					const NNE::Internal::FTensorRef AxesTensor = InputTensors[1];
+					const FTensorRef AxesTensor = InputTensors[1];
 					if(!AxesTensor->HasPreparedData())
 					{
 						UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("Reduce: Tensor `axes` (name: %s) must be CPU constant."), *InputTensors[1]->GetName());

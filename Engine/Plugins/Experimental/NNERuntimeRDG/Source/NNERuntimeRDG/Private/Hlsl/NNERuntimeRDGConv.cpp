@@ -4,8 +4,7 @@
 
 #include "Algo/AnyOf.h"
 #include "HAL/IConsoleManager.h"
-#include "NNETensor.h"
-#include "NNETypes.h"
+#include "Helper/NNERuntimeRDGHelperTranspose.h"
 #include "NNEHlslShadersConvCS.h"
 #include "NNEHlslShadersConvMatmulCS.h"
 #include "NNEHlslShadersConvWinogradInputCS.h"
@@ -15,8 +14,9 @@
 #include "NNEHlslShadersLog.h"
 #include "NNEHlslShadersTypeHelper.h"
 #include "NNERuntimeRDGDataAttributeMap.h"
-#include "NNERuntimeRDGHelperTranspose.h"
 #include "NNERuntimeRDGHlslHelper.h"
+#include "NNERuntimeRDGTensor.h"
+#include "NNETypes.h"
 
 namespace UE::NNERuntimeRDG::Private::Hlsl
 {
@@ -86,7 +86,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 
 	public:
 
-		virtual int PrepareOutputs(TConstArrayView<NNE::Internal::FTensorRef> InputTensors, TArrayView<NNE::Internal::FTensorRef> OutputTensors) override
+		virtual int PrepareOutputs(TConstArrayView<FTensorRef> InputTensors, TArrayView<FTensorRef> OutputTensors) override
 		{
 			using namespace UE::NNEHlslShaders::Internal;
 
@@ -573,7 +573,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 				return;
 
 			//Transpose from CwCiHwWw to HwWwCiCw
-			if (Internal::CPUHelper::Transpose::TransposePreparedData(*Weights, {2,3,1,0} ))
+			if (CPUHelper::Transpose::TransposePreparedData(*Weights, {2,3,1,0} ))
 			{
 				bAreWeightsTransposed = true;
 			}

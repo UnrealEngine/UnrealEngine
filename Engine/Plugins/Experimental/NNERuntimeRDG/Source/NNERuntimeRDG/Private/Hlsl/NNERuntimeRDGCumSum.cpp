@@ -7,7 +7,7 @@
 #include "NNEHlslShadersLog.h"
 #include "NNERuntimeRDGCumSum.h"
 #include "NNERuntimeRDGHlslHelper.h"
-#include "NNETensor.h"
+#include "NNERuntimeRDGTensor.h"
 #include "NNETypes.h"
 #include "RenderGraphUtils.h"
 
@@ -34,12 +34,12 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 
 	public:
 
-		virtual int PrepareOutputs(TConstArrayView<NNE::Internal::FTensorRef> InputTensors, TArrayView<NNE::Internal::FTensorRef> OutputTensors) override
+		virtual int PrepareOutputs(TConstArrayView<FTensorRef> InputTensors, TArrayView<FTensorRef> OutputTensors) override
 		{
 			check(InputTensors.Num() == 2);
 			check(OutputTensors.Num() == 1);
 
-			const NNE::Internal::FTensorRef AxisTensor = InputTensors[1];
+			const FTensorRef AxisTensor = InputTensors[1];
 			if(!AxisTensor->HasPreparedData())
 			{
 				UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("CumSum: Tensor `axis` (name: %s) must be CPU constant."), *InputTensors[1]->GetName());
@@ -72,7 +72,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 				Axis += InputRank;
 			}
 
-			auto ComputeThreadGroupCount = [Axis=Axis](const NNE::Internal::FTensor& InputTensor) -> FIntVector
+			auto ComputeThreadGroupCount = [Axis=Axis](const FTensor& InputTensor) -> FIntVector
 			{
 				FIntVector OutThreadGroupCount;
 				TConstArrayView<uint32> InputShape = InputTensor.GetShape().GetData();

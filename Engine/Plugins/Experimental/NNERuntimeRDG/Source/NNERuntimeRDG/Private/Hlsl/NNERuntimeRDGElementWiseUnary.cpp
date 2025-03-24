@@ -2,12 +2,12 @@
 
 #include "NNERuntimeRDGElementWiseUnary.h"
 
+#include "Helper/NNERuntimeRDGHelperElementWiseUnary.h"
 #include "NNEHlslShadersElementWiseUnaryCS.h"
 #include "NNEHlslShadersTypeHelper.h"
 #include "NNERuntimeRDGDataAttributeMap.h"
-#include "NNERuntimeRDGHelperElementWiseUnary.h"
 #include "NNERuntimeRDGHlslHelper.h"
-#include "NNETensor.h"
+#include "NNERuntimeRDGTensor.h"
 #include "NNETypes.h"
 
 namespace UE::NNERuntimeRDG::Private::Hlsl
@@ -39,19 +39,19 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 
 	public:
 
-		virtual int PrepareOutputs(TConstArrayView<NNE::Internal::FTensorRef> InputTensors, TArrayView<NNE::Internal::FTensorRef> OutputTensors) override
+		virtual int PrepareOutputs(TConstArrayView<FTensorRef> InputTensors, TArrayView<FTensorRef> OutputTensors) override
 		{
 			check((OpType == EElementWiseUnaryOperatorType::Clip && Version >= 11) ? (InputTensors.Num() >= 1 && InputTensors.Num() <= 3) : InputTensors.Num() == 1);
 			check(OutputTensors.Num() == 1);
 			
 			OutputTensors[0]->SetShape(InputTensors[0]->GetShape());
 
-			const NNE::Internal::FTensor& X = *InputTensors[0];
+			const FTensor& X = *InputTensors[0];
 
 			if(OpType == EElementWiseUnaryOperatorType::Clip && Version >= 11 && InputTensors.Num() >= 2)
 			{
 				{
-					const NNE::Internal::FTensor& MinTensor = *InputTensors[1];
+					const FTensor& MinTensor = *InputTensors[1];
 					if(MinTensor.HasPreparedData())
 					{
 						Alpha = MinTensor.GetPreparedData<float>()[0];
@@ -60,7 +60,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 
 				if(InputTensors.Num() == 3)
 				{
-					const NNE::Internal::FTensor& MaxTensor = *InputTensors[2];
+					const FTensor& MaxTensor = *InputTensors[2];
 					if(MaxTensor.HasPreparedData())
 					{
 						Beta = MaxTensor.GetPreparedData<float>()[0];
@@ -68,7 +68,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 				}
 			}
 
-			Internal::CPUHelper::ElementWiseUnary::Apply(OpType, X, Alpha, Beta, Gamma, *OutputTensors[0]);
+			CPUHelper::ElementWiseUnary::Apply(OpType, X, Alpha, Beta, Gamma, *OutputTensors[0]);
 			
 			return 0;
 		}
@@ -115,7 +115,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 			if(OpType == EElementWiseUnaryOperatorType::Clip && Version >= 11 && InputTensors.Num() >= 2)
 			{
 				{
-					const NNE::Internal::FTensor& MinTensor = *InputTensors[1];
+					const FTensor& MinTensor = *InputTensors[1];
 					if(!MinTensor.HasPreparedData())
 					{
 						PermutationVector.Set<TElementWiseUnaryCS::FAlphaOnGPU>(true);
@@ -126,7 +126,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 
 				if(InputTensors.Num() == 3)
 				{
-					const NNE::Internal::FTensor& MaxTensor = *InputTensors[2];
+					const FTensor& MaxTensor = *InputTensors[2];
 					if(!MaxTensor.HasPreparedData())
 					{
 						PermutationVector.Set<TElementWiseUnaryCS::FBetaOnGPU>(true);

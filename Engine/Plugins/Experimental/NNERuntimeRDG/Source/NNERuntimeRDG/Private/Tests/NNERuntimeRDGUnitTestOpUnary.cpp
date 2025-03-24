@@ -2,10 +2,11 @@
 
 #include "CoreMinimal.h"
 #include "Misc/EnumRange.h"
-#include "NNETensor.h"
-#include "NNETypes.h"
-#include "NNERuntimeRDGHelperElementWiseUnary.h"
+
+#include "Helper/NNERuntimeRDGHelperElementWiseUnary.h"
 #include "NNERuntimeRDGUnitTestHelper.h"
+#include "NNERuntimeRDGTensor.h"
+#include "NNETypes.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
@@ -19,8 +20,6 @@ namespace UE::NNERuntimeRDG::Private::Test::UnaryOp
 #if WITH_DEV_AUTOMATION_TESTS
 
 	using namespace NNE;
-	using namespace NNE::Internal;
-	using namespace UE::NNERuntimeRDG::Internal;
 	using EElementWiseUnaryOperatorType = NNEHlslShaders::Internal::EElementWiseUnaryOperatorType;
 
 	IMPLEMENT_NNE_SHAPEINFERENCEHELPER_UNIT_AUTOMATION_TEST(FElementWiseUnaryCPUHelperConstOuput, "System.Engine.MachineLearning.NNE.RDG.UnitTest.UnaryHelper.ConstOutput");

@@ -3,7 +3,6 @@
 #pragma once
 
 #include "Containers/ArrayView.h"
-#include "NNETensor.h"
 #include "NNETypes.h"
 #include "Serialization/Archive.h"
 
@@ -23,10 +22,14 @@ namespace UE::NNERuntimeRDGData::Internal
 			return DataType;
 		}
 
-		void FillFTensorWithShapeAndData(NNE::Internal::FTensor& Tensor) const
+		TConstArrayView<uint8> GetData() const
 		{
-			Tensor.SetShape(NNE::FTensorShape::Make(Shape));
-			Tensor.SetPreparedData(MakeConstArrayView(Data));
+			return Data;
+		}
+
+		NNE::FTensorShape GetShape() const
+		{
+			return NNE::FTensorShape::Make(Shape);
 		}
 
 		static FAttributeTensor Make(const NNE::FTensorShape& Shape,

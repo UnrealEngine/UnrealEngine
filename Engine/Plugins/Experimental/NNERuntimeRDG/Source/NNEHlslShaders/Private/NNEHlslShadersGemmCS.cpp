@@ -1,8 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NNEHlslShadersGemmCS.h"
-#include "NNE.h"
-#include "NNETensor.h"
+#include "NNETypes.h"
 #include "Algo/Accumulate.h"
 
 namespace UE::NNEHlslShaders::Internal
@@ -18,14 +17,14 @@ namespace UE::NNEHlslShaders::Internal
 		TArray<uint32> StackStrideB;
 	};
 
-	static GemmMatrixParameters GetMatrixParametersMatMul(const NNE::Internal::FTensor& InputA, const NNE::Internal::FTensor& InputB)
+	static GemmMatrixParameters GetMatrixParametersMatMul(const NNE::FTensorShape& InputA, const NNE::FTensorShape& InputB)
 	{
-		check(InputA.GetShape().Rank() != 0);
-		check(InputB.GetShape().Rank() != 0);
+		check(InputA.Rank() != 0);
+		check(InputB.Rank() != 0);
 
 		GemmMatrixParameters Result;
-		int32 NumStackDimensionsA = FMath::Max((int32)InputA.GetShape().Rank() - 2, 0);
-		int32 NumStackDimensionsB = FMath::Max((int32)InputB.GetShape().Rank() - 2, 0);
+		int32 NumStackDimensionsA = FMath::Max((int32)InputA.Rank() - 2, 0);
+		int32 NumStackDimensionsB = FMath::Max((int32)InputB.Rank() - 2, 0);
 		int32 NumStackDimensions = FMath::Max(NumStackDimensionsA, NumStackDimensionsB);
 
 		check(NumStackDimensions <= FGemmConstants::MAX_NUM_STACK_DIMENSIONS);
@@ -36,31 +35,31 @@ namespace UE::NNEHlslShaders::Internal
 			const int32 NumDimToCheck = FMath::Min(NumStackDimensionsA, NumStackDimensionsB);
 			for (int32 i = 0; i < NumDimToCheck; i++)
 			{
-				const uint32 VolumeA = InputA.GetShape().GetData()[NumStackDimensionsA - 1 - i];
-				const uint32 VolumeB = InputB.GetShape().GetData()[NumStackDimensionsB - 1 - i];
+				const uint32 VolumeA = InputA.GetData()[NumStackDimensionsA - 1 - i];
+				const uint32 VolumeB = InputB.GetData()[NumStackDimensionsB - 1 - i];
 
 				check(VolumeA == 1 || VolumeB == 1 || VolumeA == VolumeB);
 			}
 		}
 
-		const bool IsVectorA = InputA.GetShape().Rank() == 1;
-		const bool IsVectorB = InputB.GetShape().Rank() == 1;
+		const bool IsVectorA = InputA.Rank() == 1;
+		const bool IsVectorB = InputB.Rank() == 1;
 
-		Result.M = IsVectorA ? 1 : InputA.GetShape().GetData()[InputA.GetShape().Rank() - 2];
-		Result.N = IsVectorB ? 1 : InputB.GetShape().GetData()[InputB.GetShape().Rank() - 1];
-		Result.K = InputA.GetShape().GetData()[IsVectorA ? 0 : InputA.GetShape().Rank() - 1];
-		check(InputB.GetShape().GetData()[IsVectorB ? 0 : InputB.GetShape().Rank() - 2] == Result.K);
+		Result.M = IsVectorA ? 1 : InputA.GetData()[InputA.Rank() - 2];
+		Result.N = IsVectorB ? 1 : InputB.GetData()[InputB.Rank() - 1];
+		Result.K = InputA.GetData()[IsVectorA ? 0 : InputA.Rank() - 1];
+		check(InputB.GetData()[IsVectorB ? 0 : InputB.Rank() - 2] == Result.K);
 
 		Result.StackShapeA.Init(1, NumStackDimensions);
 		Result.StackShapeB.Init(1, NumStackDimensions);
 
 		for (int32 i = 0; i < NumStackDimensions; i++)
 		{
-			int32 IdxA = InputA.GetShape().Rank() - 3 - i;
-			int32 IdxB = InputB.GetShape().Rank() - 3 - i;
+			int32 IdxA = InputA.Rank() - 3 - i;
+			int32 IdxB = InputB.Rank() - 3 - i;
 
-			Result.StackShapeA[Result.StackShapeA.Num() - 1 - i] = IdxA >= 0 ? InputA.GetShape().GetData()[IdxA] : 1;
-			Result.StackShapeB[Result.StackShapeB.Num() - 1 - i] = IdxB >= 0 ? InputB.GetShape().GetData()[IdxB] : 1;
+			Result.StackShapeA[Result.StackShapeA.Num() - 1 - i] = IdxA >= 0 ? InputA.GetData()[IdxA] : 1;
+			Result.StackShapeB[Result.StackShapeB.Num() - 1 - i] = IdxB >= 0 ? InputB.GetData()[IdxB] : 1;
 		}
 
 		Result.StackStrideA.Init(1, NumStackDimensions);
@@ -81,15 +80,15 @@ namespace UE::NNEHlslShaders::Internal
 		OutEnvironment.SetDefine(TEXT("MAX_NUM_STACK_DIMENSIONS"), FGemmConstants::MAX_NUM_STACK_DIMENSIONS);
 	}
 
-	void TGemmCS::FillInParameters(float Alpha, float Beta, int32 TransA, int32 TransB, const NNE::Internal::FTensor& InputA, const NNE::Internal::FTensor& InputB, const NNE::Internal::FTensor* InputC, float CScalar, TGemmCS::FParameters& Parameters)
+	void TGemmCS::FillInParameters(float Alpha, float Beta, int32 TransA, int32 TransB, const NNE::FTensorShape& InputA, const NNE::FTensorShape& InputB, const NNE::FTensorShape* InputC, float CScalar, TGemmCS::FParameters& Parameters)
 	{
-		check(InputA.GetShape().Rank() == 2);
-		check(InputB.GetShape().Rank() == 2);
+		check(InputA.Rank() == 2);
+		check(InputB.Rank() == 2);
 
-		uint32 M = TransA != 0 ? InputA.GetShape().GetData()[1] : InputA.GetShape().GetData()[0];
-		uint32 K = TransA != 0 ? InputA.GetShape().GetData()[0] : InputA.GetShape().GetData()[1];
-		uint32 N = TransB != 0 ? InputB.GetShape().GetData()[0] : InputB.GetShape().GetData()[1];
-		check(K == (TransB != 0 ? InputB.GetShape().GetData()[1] : InputB.GetShape().GetData()[0]));
+		uint32 M = TransA != 0 ? InputA.GetData()[1] : InputA.GetData()[0];
+		uint32 K = TransA != 0 ? InputA.GetData()[0] : InputA.GetData()[1];
+		uint32 N = TransB != 0 ? InputB.GetData()[0] : InputB.GetData()[1];
+		check(K == (TransB != 0 ? InputB.GetData()[1] : InputB.GetData()[0]));
 
 		Parameters.Alpha = Alpha;
 		Parameters.Beta = Beta;
@@ -105,14 +104,14 @@ namespace UE::NNEHlslShaders::Internal
 		Parameters.CHeight = 0;
 		if (InputC != nullptr)
 		{
-			Parameters.CWidth = InputC->GetShape().Rank() == 0 ? 0 : InputC->GetShape().GetData()[InputC->GetShape().Rank() - 1];;
-			Parameters.CHeight = InputC->GetShape().Rank() == 0 ? 0 : InputC->GetShape().Rank() == 1 ? 1 : InputC->GetShape().GetData()[InputC->GetShape().Rank() - 2];
+			Parameters.CWidth = InputC->Rank() == 0 ? 0 : InputC->GetData()[InputC->Rank() - 1];;
+			Parameters.CHeight = InputC->Rank() == 0 ? 0 : InputC->Rank() == 1 ? 1 : InputC->GetData()[InputC->Rank() - 2];
 		}
 		
 		Parameters.CScalar = CScalar;
 	}
 
-	void TGemmCS::FillInParametersMatMul(const NNE::Internal::FTensor& InputA, const NNE::Internal::FTensor& InputB, TGemmCS::FParameters& Parameters)
+	void TGemmCS::FillInParametersMatMul(const NNE::FTensorShape& InputA, const NNE::FTensorShape& InputB, TGemmCS::FParameters& Parameters)
 	{
 		GemmMatrixParameters Params = GetMatrixParametersMatMul(InputA, InputB);
 

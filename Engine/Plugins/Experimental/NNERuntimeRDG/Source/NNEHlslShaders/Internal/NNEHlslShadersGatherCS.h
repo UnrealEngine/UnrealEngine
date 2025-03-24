@@ -6,7 +6,7 @@
 #include "RenderGraphUtils.h"
 #include "ShaderParameterUtils.h"
 
-namespace UE::NNE::Internal { class FTensor; }
+namespace UE::NNE { class FTensorShape; }
 
 namespace UE::NNEHlslShaders::Internal
 {
@@ -44,7 +44,7 @@ namespace UE::NNEHlslShaders::Internal
 
 		static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& InParameters, FShaderCompilerEnvironment& OutEnvironment);
 
-		static void FillInParameters(int32 Axis, const NNE::Internal::FTensor& Data, const NNE::Internal::FTensor& Indices, FParameters& Parameters);
+		static void FillInParameters(int32 Axis, const NNE::FTensorShape& Data, const NNE::FTensorShape& Indices, FParameters& Parameters);
 
 		static FIntVector GetGroupCount(const FParameters& Parameters);
 	};

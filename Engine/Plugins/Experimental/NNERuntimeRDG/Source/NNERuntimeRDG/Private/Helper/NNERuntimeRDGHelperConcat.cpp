@@ -2,12 +2,12 @@
 
 #include "NNERuntimeRDGHelperConcat.h"
 
-#include "NNETypes.h"
 #include "NNERuntimeRDGTensorIdxIterator.h"
+#include "NNETypes.h"
 
-namespace UE::NNERuntimeRDG::Internal::CPUHelper::Concat
+namespace UE::NNERuntimeRDG::Private::CPUHelper::Concat
 {
-	void Apply(TConstArrayView<NNE::Internal::FTensorRef> InputTensors, NNE::Internal::FTensor& OutputTensor, int32 Axis)
+	void Apply(TConstArrayView<FTensorRef> InputTensors, FTensor& OutputTensor, int32 Axis)
 	{
 		static constexpr int32 MaxItemInOutputTensor = NNE::FTensorShape::MaxRank * 2;
 		
@@ -21,7 +21,7 @@ namespace UE::NNERuntimeRDG::Internal::CPUHelper::Concat
 			return;
 		}
 		
-		for (NNE::Internal::FTensorRef InputTensor : InputTensors)
+		for (FTensorRef InputTensor : InputTensors)
 		{
 			check(InputTensor != nullptr);
 			if (!InputTensor->HasPreparedData())
@@ -38,7 +38,7 @@ namespace UE::NNERuntimeRDG::Internal::CPUHelper::Concat
 
 		OutputData.SetNumUninitialized(OutputTensor.GetVolume());
 		
-		for (NNE::Internal::FTensorRef InputTensor : InputTensors)
+		for (FTensorRef InputTensor : InputTensors)
 		{
 			TConstArrayView<float> InputData = InputTensor->GetPreparedData<float>();
 			Private::TensorIdxIterator itInput(InputTensor->GetShape());
@@ -59,4 +59,4 @@ namespace UE::NNERuntimeRDG::Internal::CPUHelper::Concat
 		OutputTensor.SetPreparedData<float>(OutputData);
 	}
 	
-} // UE::NNERuntimeRDG::Internal::CPUHelper::Concat
+} // UE::NNERuntimeRDG::Private::CPUHelper::Concat

@@ -2,12 +2,12 @@
 
 #include "NNERuntimeRDGSlice.h"
 
+#include "Helper/NNERuntimeRDGHelperSlice.h"
 #include "Helper/NNERuntimeRDGOperatorHelper.h"
 #include "NNEHlslShadersLog.h"
 #include "NNEHlslShadersSliceCS.h"
-#include "NNERuntimeRDGHelperSlice.h"
 #include "NNERuntimeRDGHlslHelper.h"
-#include "NNETensor.h"
+#include "NNERuntimeRDGTensor.h"
 #include "NNETypes.h"
 #include "RenderGraphUtils.h"
 
@@ -37,7 +37,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 		TArray<int32, TInlineAllocator<NNE::FTensorShape::MaxRank>> End;
 		TArray<int32, TInlineAllocator<NNE::FTensorShape::MaxRank>> Step;
 
-		bool TryGetAttributesFromConstantTensors(TConstArrayView<NNE::Internal::FTensorRef> InputTensors)
+		bool TryGetAttributesFromConstantTensors(TConstArrayView<FTensorRef> InputTensors)
 		{
 			check(InputTensors.Num() >= 3 && InputTensors.Num() <= 5);
 
@@ -180,7 +180,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 
 	public:
 
-		virtual int PrepareOutputs(TConstArrayView<NNE::Internal::FTensorRef> InputTensors, TArrayView<NNE::Internal::FTensorRef> OutputTensors) override
+		virtual int PrepareOutputs(TConstArrayView<FTensorRef> InputTensors, TArrayView<FTensorRef> OutputTensors) override
 		{
 			check(OutputTensors.Num() == 1);
 
@@ -221,7 +221,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 
 			OutputTensors[0]->SetShape(OutputShape);
 			
-			Internal::CPUHelper::Slice::Apply(*InputTensors[0], *OutputTensors[0], Start, Step);
+			CPUHelper::Slice::Apply(*InputTensors[0], *OutputTensors[0], Start, Step);
 
 			if (InputTensors[0]->HasPreparedData() && !OutputTensors[0]->HasPreparedData())
 			{

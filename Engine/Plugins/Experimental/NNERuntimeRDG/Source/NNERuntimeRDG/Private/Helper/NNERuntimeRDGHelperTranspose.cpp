@@ -1,11 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NNERuntimeRDGHelperTranspose.h"
+#include "NNERuntimeRDGTensor.h"
 #include "NNERuntimeRDGTensorIdxIterator.h"
 
-namespace UE::NNERuntimeRDG::Internal::CPUHelper::Transpose
+namespace UE::NNERuntimeRDG::Private::CPUHelper::Transpose
 {
-	bool Apply(const NNE::Internal::FTensor& Tensor, TConstArrayView<int32> Perms, NNE::Internal::FTensor& OutputTensor)
+	bool Apply(const FTensor& Tensor, TConstArrayView<int32> Perms, FTensor& OutputTensor)
 	{
 		if (!Tensor.HasPreparedData())
 		{
@@ -55,7 +56,7 @@ namespace UE::NNERuntimeRDG::Internal::CPUHelper::Transpose
 		return true;
 	}
 
-	bool TransposePreparedData(NNE::Internal::FTensor& Tensor, TConstArrayView<int32> Perms)
+	bool TransposePreparedData(FTensor& Tensor, TConstArrayView<int32> Perms)
 	{
 		//Transpose in place
 		return Apply(Tensor, Perms, Tensor);
