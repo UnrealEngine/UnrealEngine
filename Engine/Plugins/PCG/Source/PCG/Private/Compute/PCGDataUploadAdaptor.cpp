@@ -25,11 +25,17 @@ namespace PCGDataUploadAdaptor
 #endif // !UE_BUILD_SHIPPING
 }
 
-FPCGDataUploadAdaptor::FPCGDataUploadAdaptor(UPCGDataBinding* InDataBinding, const FPCGDataCollectionDesc& InTargetDataCollectionDesc, FName InInputPinLabel)
+FPCGDataUploadAdaptor::FPCGDataUploadAdaptor(UPCGDataBinding* InDataBinding, const FPCGDataCollectionDesc* InTargetDataCollectionDesc, FName InInputPinLabel)
 {
 	check(IsInGameThread());
+	check(InTargetDataCollectionDesc);
 
-	TargetDataCollectionDesc = InTargetDataCollectionDesc;
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(CopyDataDescription);
+
+		// @todo_pcg: Avoid costly copy of data description.
+		TargetDataCollectionDesc = *InTargetDataCollectionDesc;
+	}
 	InputPinLabel = InInputPinLabel;
 	DataBinding = InDataBinding;
 

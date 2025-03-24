@@ -88,21 +88,40 @@ public:
 	/** Get the strings collated statically during compilation. */
 	const TArray<FString>& GetStaticStringTable() const { return StringTable; }
 
-	// Get description of data produced or consumed by a pin on a kernel.
-	bool ComputeKernelBindingDataDesc(int32 InKernelIndex, FName InPinLabel, bool bInIsInputPin, const UPCGDataBinding* InBinding, FPCGDataCollectionDesc& OutDataDesc) const;
+	/**
+	 * Computes a description of the data produced/consumed by a binding in the graph.
+	 *
+	 * In compute graph, a binding is a single function that is exposed to a kernel.
+	 * In PCG, a pin is a data interface (multiple incident edges on an input pin will be merged using a DI).
+	 *
+	 * A pin will have many bindings, but we arbitrarily use the first binding index to uniquely represent a pin.
+	 */
+	bool ComputeKernelBindingDataDesc(int32 InBindingIndex, UPCGDataBinding* InBinding, FPCGDataCollectionDesc& OutDataDesc) const;
 
-	// Get description of data produced or consumed by a binding in the graph. In compute graph a binding is a single function that is exposed to a kernel.
-	// in PCG a pin is a data interface (multiple incident edges on an input pin will be merged using a DI).
-	bool ComputeKernelBindingDataDesc(int32 InBindingIndex, const UPCGDataBinding* InBinding, FPCGDataCollectionDesc& OutDataDesc) const;
+	/** Get the first binding index, which uniquely identifies a kernel pin to the compute graph. */
+	int32 GetBindingIndex(const FPCGKernelPin& InKernelPin) const;
 
-	/** Bindings in compute graphs roughly map to a single API on a Data Interface, like GetNumData(). There can be multiple bindings per PCG edge. */
-	int32 GetBindingIndex(int32 InKernelIndex, FName InPinLabel, bool bInIsInput) const;
-
+	/** Get the virtual label associated with a binding index/kernel pin. This only exists if the kernel pin is an input pin on the border of the compute graph. */
 	const FName* GetVirtualPinLabelFromBindingIndex(int32 InBindingIndex) const { return CPUDataBindingToVirtualPinLabel.Find(InBindingIndex); }
 
-	bool IsGraphValid(FPCGContext* InContext) const;
+	/** Populates an array with all of the kernel pins in the compute graph. */
+	void GetKernelPins(TArray<FPCGKernelPin>& OutKernelPins) const;
 
+	/** Validates and logs information about the graph known at compile time. */
+	bool AreGraphSettingsValid(FPCGContext* InContext) const;
+
+	/** Validates and logs information about incoming data to the compute graph. */
+	bool IsGraphDataValid(FPCGContext* InContext) const;
+
+	/** Logs detailed data descriptions for all the kernels in the compute graph. */
 	void DebugLogDataDescriptions(const UPCGDataBinding* InBinding) const;
+
+private:
+	/** Compute the data description on a pin external to the compute graph. */
+	void ComputeExternalPinDesc(FName InVirtualLabel, UPCGDataBinding* InBinding, FPCGDataCollectionDesc& OutDataDesc) const;
+
+	/** Compute the data description of a tagged data. */
+	bool ComputeTaggedDataPinDesc(const FPCGTaggedData& InTaggedData, const UPCGDataBinding* InBinding, FPCGDataDesc& OutDescription) const;
 
 public:
 	TMap<TObjectKey<const UPCGNode>, TArray<FComputeKernelCompileMessage>> KernelToCompileMessages;
@@ -137,10 +156,11 @@ protected:
 	UPROPERTY()
 	TArray<FString> StringTable;
 
+	/** Table to look up a kernel pin's first binding index. */
 	UPROPERTY()
 	TMap<FPCGKernelPin, /*FirstBindingIndex*/int32> KernelPinToFirstBinding;
 
-	/** Binding index to virtual label for bindings that are that receive data from nodes executing on the CPU or in separate compute graphs. */
+	/** Binding index to virtual label for bindings that are that receive data from external nodes (executing on the CPU or in separate compute graphs). */
 	UPROPERTY()
 	TMap</*BindingIndex*/int32, /*VirtualPinLabel*/FName> CPUDataBindingToVirtualPinLabel;
 

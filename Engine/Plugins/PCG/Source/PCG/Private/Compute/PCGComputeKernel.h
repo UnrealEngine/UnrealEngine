@@ -65,8 +65,11 @@ public:
 	/** Gets settings for node associated with this kernel, if any. */
 	virtual const UPCGSettings* GetSettings() const { return Settings; }
 
+	/** Performs settings validation and returns true if this node is suitable for execution. */
+	virtual bool AreKernelSettingsValid(FPCGContext* InContext) const;
+
 	/** Performs data validation and returns true if this node is suitable for deployment to the GPU. */
-	virtual bool IsKernelValid(FPCGContext* InContext) const;
+	virtual bool IsKernelDataValid(FPCGContext* InContext) const { return true; }
 
 #if WITH_EDITOR
 	/** Produces the node specific portion of kernel shader source text, including the main entry point. */
@@ -86,7 +89,7 @@ public:
 #endif
 
 	/** Compute a description of data that will be output from pin InOutputPinLabel. */
-	virtual bool ComputeOutputBindingDataDesc(const UPCGComputeGraph* InGraph, FName InOutputPinLabel, const UPCGDataBinding* InBinding, FPCGDataCollectionDesc& OutDataDesc) const PURE_VIRTUAL(UPCGComputeKernel::ComputeOutputBindingDataDesc, return {};);
+	virtual bool ComputeOutputBindingDataDesc(const UPCGComputeGraph* InGraph, FName InOutputPinLabel, UPCGDataBinding* InBinding, FPCGDataCollectionDesc& OutDataDesc) const PURE_VIRTUAL(UPCGComputeKernel::ComputeOutputBindingDataDesc, return {};);
 
 	/** Compute how many threads should be dispatched to execute this node on the GPU. */
 	virtual int ComputeThreadCount(const UPCGDataBinding* Binding) const PURE_VIRTUAL(UPCGComputeKernel::GetCookedSource, return 0;);
@@ -116,7 +119,7 @@ public:
 	virtual uint32 GetElementCountMultiplier(FName InOutputPinLabel) const { return 1u; }
 
 	/** Helper to compute data descriptions when data is entirely determined by pin properties. */
-	void ComputeDataDescFromPinProperties(const FPCGPinPropertiesGPU& OutputPinProps, const TArrayView<const FPCGPinProperties>& InInputPinProps, const UPCGDataBinding* InBinding, FPCGDataCollectionDesc& OutPinDesc) const;
+	void ComputeDataDescFromPinProperties(const FPCGPinPropertiesGPU& OutputPinProps, const TArrayView<const FPCGPinProperties>& InInputPinProps, UPCGDataBinding* InBinding, FPCGDataCollectionDesc& OutPinDesc) const;
 
 	virtual void GetInputPins(TArray<FPCGPinProperties>& OutPins) const {}
 	virtual void GetOutputPins(TArray<FPCGPinPropertiesGPU>& OutPins) const {}
@@ -153,7 +156,7 @@ protected:
 	bool bHasStaticValidationErrors = false;
 
 	// @todo_pcg: These are a bit of a hack to avoid supporting static/compilation logging in PCGNodeVisualLogs.h
-	/** Log entries created and cached on initialization. Are logged during IsKernelValid(), unless PCG_KERNEL_LOGGING_ENABLED is false. */
+	/** Log entries created and cached on initialization. Are logged during AreKernelSettingsValid(), unless PCG_KERNEL_LOGGING_ENABLED is false. */
 	UPROPERTY()
 	TArray<FPCGKernelLogEntry> StaticLogEntries;
 };

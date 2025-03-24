@@ -176,11 +176,6 @@ struct FPCGDataCollectionDesc
 		const FPCGDataCollection& InDataCollection,
 		const UPCGDataBinding* InBinding);
 
-	static FPCGDataCollectionDesc BuildFromInputDataCollectionAndInputPinLabel(
-		const FPCGDataCollection& InDataCollection,
-		FName InputPinLabel,
-		const UPCGDataBinding* InBinding);
-
 	/** Computes the size (in bytes) of the header portion of the packed data collection buffer. */
 	uint32 ComputePackedHeaderSizeBytes() const;
 
@@ -272,7 +267,7 @@ namespace PCGDataForGPUHelpers
 		const UPCGSettings* InSettings,
 		TArray<FName>& InAttributeNames,
 		const UPCGDataBinding* InBinding,
-		const FPCGDataCollectionDesc& InDataCollectionDescription,
+		const FPCGDataCollectionDesc* InDataCollectionDescription,
 		uint32& OutCustomFloatCount,
 		TArray<FUint32Vector4>& OutAttributeIdOffsetStrides);
 }

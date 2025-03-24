@@ -71,8 +71,8 @@ public:
 #endif
 
 	virtual const UPCGSettings* GetSettings() const override;
-	virtual bool IsKernelValid(FPCGContext* InContext) const override;
-	virtual bool ComputeOutputBindingDataDesc(const UPCGComputeGraph* InGraph, FName InOutputPinLabel, const UPCGDataBinding* InBinding, FPCGDataCollectionDesc& OutDataDesc) const override;
+	virtual bool IsKernelDataValid(FPCGContext* InContext) const override;
+	virtual bool ComputeOutputBindingDataDesc(const UPCGComputeGraph* InGraph, FName InOutputPinLabel, UPCGDataBinding* InBinding, FPCGDataCollectionDesc& OutDataDesc) const override;
 #if WITH_EDITOR
 	virtual FString GetCookedSource(const UPCGComputeGraph* InComputeGraph) const override;
 	virtual FString GetEntryPoint() const override { return EntryPoint; }

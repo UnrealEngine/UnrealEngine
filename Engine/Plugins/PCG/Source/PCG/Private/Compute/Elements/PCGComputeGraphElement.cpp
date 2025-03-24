@@ -137,6 +137,11 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 
 		Context->ComputeGraphIndex = ComputeGraphIndex;
 
+		if (!Context->ComputeGraph->AreGraphSettingsValid(Context))
+		{
+			return true;
+		}
+
 		Context->ExecutionSubPhase = EPCGComputeGraphExecutionPhase::InitializeDataBinding;
 
 		if (Context->AsyncState.ShouldStop())
@@ -153,12 +158,6 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 		Context->DataBinding.Reset(DataBinding);
 
 		Context->DataBinding->Initialize(Context->ComputeGraph.Get(), Context);
-
-		// Perform validation after input data is initialized.
-		if (!Context->ComputeGraph->IsGraphValid(InContext))
-		{
-			return true;
-		}
 
 		Context->ExecutionSubPhase = EPCGComputeGraphExecutionPhase::InitializeComputeGraphInstance;
 
@@ -282,13 +281,79 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 
 		if (bAllReady)
 		{
-			Context->ExecutionSubPhase = EPCGComputeGraphExecutionPhase::PrepareForExecute;
+			Context->ExecutionSubPhase = EPCGComputeGraphExecutionPhase::SchedulePrimeDataDescriptionCache;
 		}
 		else
 		{
 			SleepUntilNextFrame();
 			return false;
 		}
+
+		if (Context->AsyncState.ShouldStop())
+		{
+			return false;
+		}
+	}
+	case EPCGComputeGraphExecutionPhase::SchedulePrimeDataDescriptionCache: // Fallthrough
+	{
+		// Note: Priming the data description cache must take place after pre-execute readbacks, as data descriptions
+		// may rely on the readback data, e.g. analysis kernels.
+
+		if (!Context->bPrimeDataDescCacheScheduled)
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(SchedulePrimeDataDescriptionCache);
+
+			Context->bPrimeDataDescCacheScheduled = true;
+
+			// @todo_pcg: In the future perhaps we can just use Context->ScheduleGeneric(), but it's unclear at the moment if there is any guarantee this task
+			// would be kicked off this tick. To avoid the unknown, we'll just launch a task directly here, but it should be investigated in the future.
+			Context->PrimeDataDescCacheTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [ContextHandle = Context->GetOrCreateHandle()]()
+			{
+				FPCGContext::FSharedContext<FPCGComputeGraphContext> SharedContext(ContextHandle);
+				FPCGComputeGraphContext* Context = SharedContext.Get();
+				if (!Context)
+				{
+					return;
+				}
+
+				Context->DataBinding->PrimeDataDescriptionCache();
+			});
+
+			return false;
+		}
+
+		if (!ensure(Context->PrimeDataDescCacheTask.IsValid()))
+		{
+			return true;
+		}
+
+		if (!Context->PrimeDataDescCacheTask.IsCompleted())
+		{
+			SleepUntilNextFrame();
+			return false;
+		}
+
+		ensure(Context->DataBinding->IsDataDescriptionCachePrimed());
+		Context->DataBinding->DebugLogDataDescriptions();
+		
+		Context->ExecutionSubPhase = EPCGComputeGraphExecutionPhase::PerformDataValidation;
+
+		if (Context->AsyncState.ShouldStop())
+		{
+			return false;
+		}
+	}
+	case EPCGComputeGraphExecutionPhase::PerformDataValidation: // Fallthrough
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(PerformDataValidation);
+
+		// Perform validation after input data is initialized and any pre-execute data has been read back.
+		if (!Context->ComputeGraph->IsGraphDataValid(InContext))
+		{
+			return true;
+		}
+
+		Context->ExecutionSubPhase = EPCGComputeGraphExecutionPhase::PrepareForExecute;
 
 		if (Context->AsyncState.ShouldStop())
 		{

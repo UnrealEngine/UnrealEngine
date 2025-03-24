@@ -30,13 +30,6 @@ void UPCGDataBinding::Initialize(const UPCGComputeGraph* InComputeGraph, FPCGCon
 	StringTable.Append(Graph->GetStaticStringTable());
 
 	InitializeInputData(InContext->InputData);
-
-#if PCG_KERNEL_LOGGING_ENABLED
-	if (Graph->bLogDataDescriptions)
-	{
-		DebugLogDataDescriptions();
-	}
-#endif
 }
 
 void UPCGDataBinding::ReleaseTransientResources()
@@ -50,36 +43,98 @@ void UPCGDataBinding::ReleaseTransientResources()
 	ContextHandle = nullptr;
 }
 
-bool UPCGDataBinding::GetKernelPinDataDesc_GameThread(const UPCGComputeKernel* InKernel, FName InPinLabel, bool bIsInput, FPCGDataCollectionDesc& OutDescription) const
+void UPCGDataBinding::PrimeDataDescriptionCache()
 {
-	return ensure(Graph && InKernel) && GetKernelPinDataDesc_GameThread(Graph->GetBindingIndex(InKernel->GetKernelIndex(), InPinLabel, bIsInput), OutDescription);
+	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGDataBinding::PrimeDataDescriptionCache);
+
+	if (bIsDataDescriptionCachePrimed || !DataDescriptionCache.IsEmpty())
+	{
+		ensureMsgf(false, TEXT("Attempted to prime the data description cache, but it was already populated."));
+		return;
+	}
+
+	if (ensure(Graph))
+	{
+		TArray<FPCGKernelPin> KernelPins;
+		Graph->GetKernelPins(KernelPins);
+
+		// Compute and cache a description for every kernel pin in the graph (including both input and output pins).
+		// Note: It is fine for some kernel pins to fail to compute a description, e.g. DataLabelResolver pins, as they will never need a data description.
+		// @todo_pcg: Could add a ParallelFor if this becomes a bottle neck.
+		for (const FPCGKernelPin& KernelPin : KernelPins)
+		{
+			ComputeKernelPinDataDesc(KernelPin, /*OutDesc=*/nullptr);
+		}
+	}
+
+	bIsDataDescriptionCachePrimed = true;
 }
 
-bool UPCGDataBinding::GetKernelPinDataDesc_GameThread(int32 InGraphBindingIndex, FPCGDataCollectionDesc& OutDescription) const
+bool UPCGDataBinding::ComputeKernelPinDataDesc(const FPCGKernelPin& InKernelPin, FPCGDataCollectionDesc* OutDesc)
 {
-	ensure(IsInGameThread());
+	// Uncomment to be notified when a kernel pin description is computed late:
+	//ensureAlwaysMsgf(!IsInGameThread(), TEXT("Data descriptions should only be computed when priming the cache, which takes place on a worker thread."));
 
-	if (InGraphBindingIndex == INDEX_NONE)
+	if (!ensure(Graph))
 	{
-		ensure(false);
 		return false;
 	}
 
-	if (const FPCGDataCollectionDesc* FoundDescription = OutputPinDataDescriptionCache.Find(InGraphBindingIndex))
+	const int32 GraphBindingIndex = Graph->GetBindingIndex(InKernelPin);
+
+	if (FPCGDataCollectionDesc* FoundDesc = DataDescriptionCache.Find(GraphBindingIndex))
 	{
-		OutDescription = *FoundDescription;
+		if (OutDesc)
+		{
+			*OutDesc = *FoundDesc;
+		}
+
 		return true;
 	}
 
-	if (Graph->ComputeKernelBindingDataDesc(InGraphBindingIndex, this, OutDescription))
+	FPCGDataCollectionDesc ComputedDesc;
+	
+	if (Graph->ComputeKernelBindingDataDesc(GraphBindingIndex, this, ComputedDesc))
 	{
-		OutputPinDataDescriptionCache.Add(InGraphBindingIndex, OutDescription);
+		DataDescriptionCache.Add(GraphBindingIndex, ComputedDesc);
+
+		if (OutDesc)
+		{
+			*OutDesc = MoveTemp(ComputedDesc);
+		}
+
 		return true;
 	}
-	else
+
+	return false;
+}
+
+const FPCGDataCollectionDesc* UPCGDataBinding::GetCachedKernelPinDataDesc(const UPCGComputeKernel* InKernel, FName InPinLabel, bool bIsInput) const
+{
+	if (!ensure(Graph) || !ensure(InKernel))
 	{
-		return false;
+		return nullptr;
 	}
+
+	return GetCachedKernelPinDataDesc(Graph->GetBindingIndex(FPCGKernelPin(InKernel->GetKernelIndex(), InPinLabel, bIsInput)));
+}
+
+const FPCGDataCollectionDesc* UPCGDataBinding::GetCachedKernelPinDataDesc(int32 InGraphBindingIndex) const
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGDataBinding::GetCachedKernelPinDataDesc);
+
+	if (!ensure(bIsDataDescriptionCachePrimed))
+	{
+		UE_LOG(LogPCG, Error, TEXT("Tried to get a kernel pin data description before the data description cache was primed."));
+		return nullptr;
+	}
+
+	const FPCGDataCollectionDesc* FoundDescription = DataDescriptionCache.Find(InGraphBindingIndex);
+
+	// We should never land here, all data descriptions should have been computed at this point.
+	ensureMsgf(FoundDescription, TEXT("Cache miss when trying to look up a kernel pin data description."));
+
+	return FoundDescription;
 }
 
 void UPCGDataBinding::ReceiveDataFromGPU_GameThread(
@@ -164,7 +219,7 @@ int32 UPCGDataBinding::GetFirstInputDataIndex(const UPCGComputeKernel* InKernel,
 {
 	int32 FirstDataIndex = INDEX_NONE;
 
-	const int32 BindingIndex = Graph ? Graph->GetBindingIndex(InKernel->GetKernelIndex(), InPinLabel, /*bIsInput=*/true) : INDEX_NONE;
+	const int32 BindingIndex = Graph ? Graph->GetBindingIndex(FPCGKernelPin(InKernel->GetKernelIndex(), InPinLabel, /*bIsInput=*/true)) : INDEX_NONE;
 
 	if (ensure(BindingIndex != INDEX_NONE))
 	{
@@ -408,17 +463,20 @@ void UPCGDataBinding::AddInputDataTagsToTable()
 void UPCGDataBinding::DebugLogDataDescriptions() const
 {
 #if PCG_KERNEL_LOGGING_ENABLED
-	UE_LOG(LogPCG, Display, TEXT("\n### METADATA ATTRIBUTE TABLE ###"));
-	AttributeTable.DebugLog();
-
-	UE_LOG(LogPCG, Display, TEXT("\n### STRING TABLE ###"));
-	for (int32 i = 0; i < StringTable.Num(); ++i)
+	if (Graph && Graph->bLogDataDescriptions)
 	{
-		UE_LOG(LogPCG, Display, TEXT("\t%d: %s"), i, *StringTable[i]);
-	}
+		UE_LOG(LogPCG, Display, TEXT("\n### METADATA ATTRIBUTE TABLE ###"));
+		AttributeTable.DebugLog();
 
-	// TODO - we don't have explicit pin lists for kernels because we don't need them. Decide how to bring this back or pivot the feature.
-	UE_LOG(LogPCG, Display, TEXT("\n### INPUT PIN DATA DESCRIPTIONS ###"));
-	Graph->DebugLogDataDescriptions(this);
+		UE_LOG(LogPCG, Display, TEXT("\n### STRING TABLE ###"));
+		for (int32 i = 0; i < StringTable.Num(); ++i)
+		{
+			UE_LOG(LogPCG, Display, TEXT("\t%d: %s"), i, *StringTable[i]);
+		}
+
+		// @todo_pcg: We don't have explicit pin lists for kernels because we don't need them. Decide how to bring this back or pivot the feature.
+		UE_LOG(LogPCG, Display, TEXT("\n### INPUT PIN DATA DESCRIPTIONS ###"));
+		Graph->DebugLogDataDescriptions(this);
+	}
 #endif
 }

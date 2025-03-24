@@ -172,7 +172,7 @@ bool UPCGCopyPointsDataProvider::PerformPreExecuteReadbacks_GameThread(UPCGDataB
 	const int32 AnalysisDataIndex = ProducerKernel ? InBinding->GetFirstInputDataIndex(ProducerKernel, PCGCopyPointsConstants::SelectedFlagsPinLabel) : INDEX_NONE;
 	if (AnalysisDataIndex == INDEX_NONE)
 	{
-		ensure(false);
+		// Analysis data was not produced, nothing to read back.
 		return true;
 	}
 
@@ -200,12 +200,15 @@ bool UPCGCopyPointsDataProvider::PrepareForExecute_GameThread(UPCGDataBinding* I
 			return true;
 		}
 
-		FPCGDataCollectionDesc SourcePinDesc;
-		FPCGDataCollectionDesc TargetPinDesc;
-		ensure(InBinding->GetKernelPinDataDesc_GameThread(ProducerKernel, PCGCopyPointsConstants::SourcePointsLabel, /*bIsInput=*/true, SourcePinDesc));
-		ensure(InBinding->GetKernelPinDataDesc_GameThread(ProducerKernel, PCGCopyPointsConstants::TargetPointsLabel, /*bIsInput=*/true, TargetPinDesc));
+		const FPCGDataCollectionDesc* SourcePinDesc = InBinding->GetCachedKernelPinDataDesc(ProducerKernel, PCGCopyPointsConstants::SourcePointsLabel, /*bIsInput=*/true);
+		const FPCGDataCollectionDesc* TargetPinDesc = InBinding->GetCachedKernelPinDataDesc(ProducerKernel, PCGCopyPointsConstants::TargetPointsLabel, /*bIsInput=*/true);
 
-		const int32 NumOutputs = Settings->bCopyEachSourceOnEveryTarget ? SourcePinDesc.DataDescs.Num() * TargetPinDesc.DataDescs.Num() : FMath::Max(SourcePinDesc.DataDescs.Num(), TargetPinDesc.DataDescs.Num());
+		if (!ensure(SourcePinDesc) || !ensure(TargetPinDesc))
+		{
+			return true;
+		}
+
+		const int32 NumOutputs = Settings->bCopyEachSourceOnEveryTarget ? SourcePinDesc->DataDescs.Num() * TargetPinDesc->DataDescs.Num() : FMath::Max(SourcePinDesc->DataDescs.Num(), TargetPinDesc->DataDescs.Num());
 		SourceAndTargetDataIndices.Reserve(NumOutputs);
 
 		const UPCGParamData* AnalysisResultsData = Cast<UPCGParamData>(InBinding->InputDataCollection.TaggedData[AnalysisDataIndex].Data);
@@ -218,11 +221,11 @@ bool UPCGCopyPointsDataProvider::PrepareForExecute_GameThread(UPCGDataBinding* I
 		{
 			if (Settings->bCopyEachSourceOnEveryTarget)
 			{
-				for (int32 S = 0; S < SourcePinDesc.DataDescs.Num(); ++S)
+				for (int32 S = 0; S < SourcePinDesc->DataDescs.Num(); ++S)
 				{
-					for (int32 T = 0; T < TargetPinDesc.DataDescs.Num(); ++T)
+					for (int32 T = 0; T < TargetPinDesc->DataDescs.Num(); ++T)
 					{
-						if (SelectedFlagsAttribute->GetValue(S * TargetPinDesc.DataDescs.Num() + T))
+						if (SelectedFlagsAttribute->GetValue(S * TargetPinDesc->DataDescs.Num() + T))
 						{
 							SourceAndTargetDataIndices.Emplace(S, T);
 						}
@@ -233,8 +236,8 @@ bool UPCGCopyPointsDataProvider::PrepareForExecute_GameThread(UPCGDataBinding* I
 			{
 				for (int32 OutputIndex = 0; OutputIndex < NumOutputs; ++OutputIndex)
 				{
-					const int32 S = FMath::Clamp(OutputIndex, 0, SourcePinDesc.DataDescs.Num() - 1);
-					const int32 T = FMath::Clamp(OutputIndex, 0, TargetPinDesc.DataDescs.Num() - 1);
+					const int32 S = FMath::Clamp(OutputIndex, 0, SourcePinDesc->DataDescs.Num() - 1);
+					const int32 T = FMath::Clamp(OutputIndex, 0, TargetPinDesc->DataDescs.Num() - 1);
 
 					if (SelectedFlagsAttribute->GetValue(OutputIndex))
 					{

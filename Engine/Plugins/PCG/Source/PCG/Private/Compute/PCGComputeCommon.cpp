@@ -121,42 +121,6 @@ namespace PCGComputeHelpers
 		return bBufferTooLarge;
 	}
 
-	bool ComputeDataDescription(const FPCGTaggedData& InTaggedData, const UPCGDataBinding* InBinding, FPCGDataDesc& OutDescription)
-	{
-		if (const UPCGProxyForGPUData* Proxy = Cast<UPCGProxyForGPUData>(InTaggedData.Data))
-		{
-			if (!Proxy->GetDescription(OutDescription))
-			{
-				return false;
-			}
-
-			if (TSharedPtr<const FPCGProxyForGPUDataCollection> DataGPU = Proxy->GetGPUInfo())
-			{
-				for (FPCGKernelAttributeDesc& AttrDesc : OutDescription.AttributeDescs)
-				{
-					const int32 Index = PCGComputeHelpers::GetMetadataAttributeIndexFromAttributeId(AttrDesc.Index);
-					if (Index == INDEX_NONE)
-					{
-						continue;
-					}
-
-					if (const int32* AttributeIndex = InBinding->GetAttributeIdRemap().Find(UPCGDataBinding::FSourceBufferAndAttributeIndex(DataGPU, Index)))
-					{
-						const int32 NewId = PCGComputeHelpers::GetAttributeIdFromMetadataAttributeIndex(*AttributeIndex);
-						//UE_LOG(LogPCG, Warning, TEXT("Remapped attribute '%s' ID: %d -> %d"), *AttrDesc.Name.ToString(), AttrDesc.Index, NewId);
-						AttrDesc.Index = NewId;
-					}
-				}
-			}
-		}
-		else
-		{
-			OutDescription = FPCGDataDesc(InTaggedData, InBinding);
-		}
-
-		return true;
-	}
-
 	int32 GetAttributeIdFromMetadataAttributeIndex(int32 InAttributeIndex)
 	{
 		return InAttributeIndex >= 0 ? (InAttributeIndex + PCGComputeConstants::NUM_RESERVED_ATTRS) : INDEX_NONE;

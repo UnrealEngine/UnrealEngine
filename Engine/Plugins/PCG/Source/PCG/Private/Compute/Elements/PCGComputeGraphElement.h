@@ -9,6 +9,7 @@
 #include "Compute/PCGDataBinding.h"
 #include "ComputeFramework/ComputeGraphInstance.h"
 
+#include "Tasks/Task.h"
 #include "UObject/StrongObjectPtr.h"
 
 #include "PCGComputeGraphElement.generated.h"
@@ -21,6 +22,8 @@ enum class EPCGComputeGraphExecutionPhase : uint8
 	InitializeDataBinding,
 	InitializeComputeGraphInstance,
 	PreExecuteReadbacks,
+	SchedulePrimeDataDescriptionCache,
+	PerformDataValidation,
 	PrepareForExecute,
 	ValidateComputeGraphCompilation,
 	ScheduleComputeGraph,
@@ -49,6 +52,10 @@ public:
 
 	/** Whether the compute graph instance has been initialized (data providers created, etc). */
 	bool bComputeGraphInstanceInitialized = false;
+
+	/** Whether the task to prime the data description cache has been scheduled. */
+	bool bPrimeDataDescCacheScheduled = false;
+	UE::Tasks::TTask<void> PrimeDataDescCacheTask;
 
 	/** Graph was enqueued but was invalid for some reason and the work could not be submitted. */
 	bool bGraphSubmitFailed = false;

@@ -99,8 +99,12 @@ bool UPCGDataLabelResolverDataProvider::PrepareForExecute_GameThread(UPCGDataBin
 
 	const TArray<FString>& StringTable = InBinding->GetStringTable();
 
-	FPCGDataCollectionDesc PinDataDesc;
-	ensure(InBinding->GetKernelPinDataDesc_GameThread(Kernel, PinLabel, bIsInput, PinDataDesc));
+	const FPCGDataCollectionDesc* PinDataDesc = InBinding->GetCachedKernelPinDataDesc(Kernel, PinLabel, bIsInput);
+
+	if (!ensure(PinDataDesc))
+	{
+		return true;
+	}
 
 	const FPCGPinDataLabels* FoundPinDataLabels = ComputeGraph->GetStaticDataLabelsTable().Find(Kernel->GetKernelIndex());
 	if (const FPCGDataLabels* FoundLabels = FoundPinDataLabels ? FoundPinDataLabels->PinToDataLabels.Find(PinLabel) : nullptr)
@@ -115,9 +119,9 @@ bool UPCGDataLabelResolverDataProvider::PrepareForExecute_GameThread(UPCGDataBin
 			// Initialize with invalid indices. The data IDs are not ordered.
 			DataIdToDataIndexMap[LabelIndex] = INDEX_NONE;
 
-			for (int32 InputDataIndex = 0; InputDataIndex < PinDataDesc.DataDescs.Num(); ++InputDataIndex)
+			for (int32 InputDataIndex = 0; InputDataIndex < PinDataDesc->DataDescs.Num(); ++InputDataIndex)
 			{
-				for (const int32 TagStringKey : PinDataDesc.DataDescs[InputDataIndex].TagStringKeys)
+				for (const int32 TagStringKey : PinDataDesc->DataDescs[InputDataIndex].TagStringKeys)
 				{
 					if (StringTable[TagStringKey] == PrefixedLabel)
 					{

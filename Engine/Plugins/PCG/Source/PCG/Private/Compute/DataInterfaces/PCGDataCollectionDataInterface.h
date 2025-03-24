@@ -129,7 +129,7 @@ public:
 	std::atomic<uint64> GenerationCounter = 0;
 
 protected:
-	FPCGDataCollectionDesc PinDesc;
+	const FPCGDataCollectionDesc* PinDesc = nullptr;
 
 private:
 	FOnDataExported OnDataExported;
@@ -146,7 +146,7 @@ class FPCGDataCollectionDataProviderProxy : public FComputeDataProviderRenderPro
 public:
 	FPCGDataCollectionDataProviderProxy(
 		TWeakObjectPtr<UPCGDataCollectionDataProvider> InDataProvider,
-		const FPCGDataCollectionDesc& InPinDesc,
+		const FPCGDataCollectionDesc* InPinDesc,
 		EPCGExportMode InExportMode,
 		bool bInZeroInitialize,
 		uint32 InElementCountMultiplier,

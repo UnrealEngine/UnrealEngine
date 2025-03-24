@@ -52,7 +52,7 @@ public:
 	FPCGDataProviderDataCollectionUploadProxy(
 		TSharedPtr<FPCGDataUploadAdaptor> InDataAdaptor,
 		TWeakObjectPtr<UPCGDataCollectionDataProvider> InDataProvider,
-		const FPCGDataCollectionDesc& InPinDesc,
+		const FPCGDataCollectionDesc* InPinDesc,
 		FName InOutputPinLabel,
 		FName InOutputPinLabelAlias,
 		EPCGExportMode InExportMode,

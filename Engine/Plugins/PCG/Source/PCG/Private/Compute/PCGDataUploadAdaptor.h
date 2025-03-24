@@ -15,7 +15,7 @@ enum class EPCGExportMode : uint8;
 class FPCGDataUploadAdaptor
 {
 public:
-	FPCGDataUploadAdaptor(UPCGDataBinding* InDataBinding, const FPCGDataCollectionDesc& InTargetDataCollectionDesc, FName InInputPinLabel);
+	FPCGDataUploadAdaptor(UPCGDataBinding* InDataBinding, const FPCGDataCollectionDesc* InTargetDataCollectionDesc, FName InInputPinLabel);
 
 	/** Do any preparation work such as data readbacks. Returns true when preparation is complete. */
 	bool PrepareData_GameThread();

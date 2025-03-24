@@ -512,11 +512,11 @@ bool UPCGDataCollectionDataProvider::PrepareForExecute_GameThread(UPCGDataBindin
 		return false;
 	}
 
-	ensure(Binding->GetKernelPinDataDesc_GameThread(GraphBindingIndex, PinDesc));
+	PinDesc = Binding->GetCachedKernelPinDataDesc(GraphBindingIndex);
 
-	if (PCGComputeHelpers::IsBufferSizeTooLarge(PinDesc.ComputePackedSizeBytes()))
+	if (ensure(PinDesc) && PCGComputeHelpers::IsBufferSizeTooLarge(PinDesc->ComputePackedSizeBytes()))
 	{
-		PinDesc = {};
+		PinDesc = nullptr;
 	}
 
 	return true;
@@ -592,7 +592,7 @@ void UPCGDataCollectionDataProvider::Reset()
 	bExposeElementCounters = false;
 	OutputPinLabel = NAME_None;
 	OutputPinLabelAlias = NAME_None;
-	PinDesc = {};
+	PinDesc = nullptr;
 	bReadbackComplete = false;
 	ReadbackCounters.Empty();
 	bRequiresZeroInitialization = false;
@@ -602,7 +602,7 @@ void UPCGDataCollectionDataProvider::Reset()
 
 FPCGDataCollectionDataProviderProxy::FPCGDataCollectionDataProviderProxy(
 	TWeakObjectPtr<UPCGDataCollectionDataProvider> InDataProvider,
-	const FPCGDataCollectionDesc& InPinDesc,
+	const FPCGDataCollectionDesc* InPinDesc,
 	EPCGExportMode InExportMode,
 	bool bInZeroInitialize,
 	uint32 InElementCountMultiplier,
@@ -613,12 +613,19 @@ FPCGDataCollectionDataProviderProxy::FPCGDataCollectionDataProviderProxy(
 	, bZeroInitialize(bInZeroInitialize)
 	, ElementCountMultiplier(InElementCountMultiplier)
 	, bExposeElementCounters(bInExposeElementCounters)
-	, PinDesc(InPinDesc)
 	, DataProviderWeakPtr(InDataProvider)
 	, OutputPinLabel(InOutputPinLabel)
 	, OutputPinLabelAlias(InOutputPinLabelAlias)
 {
 	OriginatingGenerationCount = InDataProvider->GenerationCounter;
+
+	if (InPinDesc)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(CopyDataDescription);
+
+		// @todo_pcg: Avoid costly copy of data description.
+		PinDesc = *InPinDesc;
+	}
 
 	SizeBytes = PinDesc.ComputePackedSizeBytes();
 }

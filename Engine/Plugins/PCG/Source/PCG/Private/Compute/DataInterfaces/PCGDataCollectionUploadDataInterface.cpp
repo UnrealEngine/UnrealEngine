@@ -45,10 +45,13 @@ bool UPCGDataProviderDataCollectionUpload::PrepareForExecute_GameThread(UPCGData
 
 	if (!DataAdaptor)
 	{
-		ensure(InBinding->GetKernelPinDataDesc_GameThread(GraphBindingIndex, PinDesc));
+		PinDesc = Binding->GetCachedKernelPinDataDesc(GraphBindingIndex);
 
-		check(!DownstreamInputPinLabels.IsEmpty());
-		DataAdaptor = MakeShared<FPCGDataUploadAdaptor>(InBinding, PinDesc, DownstreamInputPinLabels[0]);
+		if (ensure(PinDesc))
+		{
+			check(!DownstreamInputPinLabels.IsEmpty());
+			DataAdaptor = MakeShared<FPCGDataUploadAdaptor>(InBinding, PinDesc, DownstreamInputPinLabels[0]);
+		}
 	}
 
 	return !DataAdaptor || DataAdaptor->PrepareData_GameThread();
@@ -90,7 +93,7 @@ void UPCGDataProviderDataCollectionUpload::Reset()
 FPCGDataProviderDataCollectionUploadProxy::FPCGDataProviderDataCollectionUploadProxy(
 	TSharedPtr<FPCGDataUploadAdaptor> InDataAdaptor,
 	TWeakObjectPtr<UPCGDataCollectionDataProvider> InDataProvider,
-	const FPCGDataCollectionDesc& InPinDesc,
+	const FPCGDataCollectionDesc* InPinDesc,
 	FName InOutputPinLabel,
 	FName InOutputPinLabelAlias,
 	EPCGExportMode InExportMode,

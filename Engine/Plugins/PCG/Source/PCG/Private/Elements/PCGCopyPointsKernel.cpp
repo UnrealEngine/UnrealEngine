@@ -27,11 +27,11 @@ const UPCGSettings* UPCGCopyPointsKernel::GetSettings() const
 	return Settings;
 }
 
-bool UPCGCopyPointsKernel::IsKernelValid(FPCGContext* InContext) const
+bool UPCGCopyPointsKernel::IsKernelDataValid(FPCGContext* InContext) const
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGCopyPointsKernel::IsKernelValid);
+	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGCopyPointsKernel::IsKernelDataValid);
 
-	if (!Super::IsKernelValid(InContext))
+	if (!Super::IsKernelDataValid(InContext))
 	{
 		return false;
 	}
@@ -41,10 +41,10 @@ bool UPCGCopyPointsKernel::IsKernelValid(FPCGContext* InContext) const
 		return true;
 	}
 
-	return PCGCopyPointsKernel::IsKernelValid(this, CastChecked<UPCGCopyPointsSettings>(Settings), static_cast<FPCGComputeGraphContext*>(InContext));
+	return PCGCopyPointsKernel::IsKernelDataValid(this, CastChecked<UPCGCopyPointsSettings>(Settings), static_cast<FPCGComputeGraphContext*>(InContext));
 }
 
-bool UPCGCopyPointsKernel::ComputeOutputBindingDataDesc(const UPCGComputeGraph* InGraph, FName InOutputPinLabel, const UPCGDataBinding* InBinding, FPCGDataCollectionDesc& OutDataDesc) const
+bool UPCGCopyPointsKernel::ComputeOutputBindingDataDesc(const UPCGComputeGraph* InGraph, FName InOutputPinLabel, UPCGDataBinding* InBinding, FPCGDataCollectionDesc& OutDataDesc) const
 {
 	check(InGraph);
 	check(InBinding);
@@ -102,8 +102,12 @@ bool UPCGCopyPointsKernel::ComputeOutputBindingDataDesc(const UPCGComputeGraph* 
 
 	FPCGDataCollectionDesc SourcePinDesc;
 	FPCGDataCollectionDesc TargetPinDesc;
-	ensure(InBinding->GetKernelPinDataDesc_GameThread(this, PCGCopyPointsConstants::SourcePointsLabel, /*bIsInput=*/true, SourcePinDesc));
-	ensure(InBinding->GetKernelPinDataDesc_GameThread(this, PCGCopyPointsConstants::TargetPointsLabel, /*bIsInput=*/true, TargetPinDesc));
+
+	const FPCGKernelPin SourceKernelPin(KernelIndex, PCGCopyPointsConstants::SourcePointsLabel, /*bIsInput=*/true);
+	const FPCGKernelPin TargetKernelPin(KernelIndex, PCGCopyPointsConstants::TargetPointsLabel, /*bIsInput=*/true);
+
+	ensure(InBinding->ComputeKernelPinDataDesc(SourceKernelPin, &SourcePinDesc));
+	ensure(InBinding->ComputeKernelPinDataDesc(TargetKernelPin, &TargetPinDesc));
 
 	FPCGDataCollectionDesc PinDesc;
 
@@ -181,10 +185,11 @@ int UPCGCopyPointsKernel::ComputeThreadCount(const UPCGDataBinding* InBinding) c
 {
 	int ThreadCount = 0;
 
-	FPCGDataCollectionDesc OutputPinDesc;
-	if (ensure(InBinding->GetKernelPinDataDesc_GameThread(this, PCGPinConstants::DefaultOutputLabel, /*bIsInput=*/false, OutputPinDesc)))
+	const FPCGDataCollectionDesc* OutputPinDesc = InBinding->GetCachedKernelPinDataDesc(this, PCGPinConstants::DefaultOutputLabel, /*bIsInput=*/false);
+
+	if (ensure(OutputPinDesc))
 	{
-		for (const FPCGDataDesc& DataDesc : OutputPinDesc.DataDescs)
+		for (const FPCGDataDesc& DataDesc : OutputPinDesc->DataDescs)
 		{
 			ThreadCount += DataDesc.ElementCount;
 		}

@@ -9,6 +9,6 @@ struct FPCGContext;
 
 namespace PCGCopyPointsKernel
 {
-	/** Performs validation common to all copy points kernels. */
-	bool IsKernelValid(const UPCGComputeKernel* InKernel, const UPCGCopyPointsSettings* InCopyPointSettings, const FPCGComputeGraphContext* InContext);
+	/** Performs data validation common to all copy points kernels. */
+	bool IsKernelDataValid(const UPCGComputeKernel* InKernel, const UPCGCopyPointsSettings* InCopyPointSettings, const FPCGComputeGraphContext* InContext);
 }

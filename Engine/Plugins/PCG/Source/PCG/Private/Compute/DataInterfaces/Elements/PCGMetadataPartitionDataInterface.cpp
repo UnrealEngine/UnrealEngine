@@ -111,13 +111,17 @@ bool UPCGMetaDataPartitionDataProvider::PrepareForExecute_GameThread(UPCGDataBin
 
 	if (ensure(Settings->PartitionAttributeSelectors.Num() == 1 && Settings->PartitionAttributeSelectors[0].IsBasicAttribute()))
 	{
-		FPCGDataCollectionDesc InputDataDesc;
-		ensure(InBinding->GetKernelPinDataDesc_GameThread(Kernel, PCGPinConstants::DefaultInputLabel, /*bIsInput*/true, InputDataDesc));
+		const FPCGDataCollectionDesc* InputDataDesc = InBinding->GetCachedKernelPinDataDesc(Kernel, PCGPinConstants::DefaultInputLabel, /*bIsInput*/true);
+
+		if (!ensure(InputDataDesc))
+		{
+			return true;
+		}
 
 		PartitionAttributeId = InBinding->GetAttributeId(Settings->PartitionAttributeSelectors[0].GetAttributeName(), EPCGKernelAttributeType::StringKey);
 		if (PartitionAttributeId != INDEX_NONE)
 		{
-			InputDataDesc.GetUniqueStringKeyValues(PartitionAttributeId, UniqueStringKeyValues);
+			InputDataDesc->GetUniqueStringKeyValues(PartitionAttributeId, UniqueStringKeyValues);
 		}
 
 		MaxAttributeValue = INDEX_NONE;
@@ -126,7 +130,7 @@ bool UPCGMetaDataPartitionDataProvider::PrepareForExecute_GameThread(UPCGDataBin
 			MaxAttributeValue = FMath::Max(MaxAttributeValue, Key);
 		}
 
-		NumInputData = InputDataDesc.DataDescs.Num();
+		NumInputData = InputDataDesc->DataDescs.Num();
 		NumPartitions = UniqueStringKeyValues.Num();
 	}
 

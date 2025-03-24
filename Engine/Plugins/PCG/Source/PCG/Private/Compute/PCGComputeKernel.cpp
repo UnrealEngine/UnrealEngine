@@ -34,7 +34,7 @@ void UPCGComputeKernel::Initialize(const UPCGSettings* InSettings, bool bLogDesc
 }
 #endif
 
-bool UPCGComputeKernel::IsKernelValid(FPCGContext* InContext) const
+bool UPCGComputeKernel::AreKernelSettingsValid(FPCGContext* InContext) const
 {
 	if (!bInitialized)
 	{
@@ -59,7 +59,7 @@ bool UPCGComputeKernel::IsKernelValid(FPCGContext* InContext) const
 	return !bHasStaticValidationErrors;
 }
 
-void UPCGComputeKernel::ComputeDataDescFromPinProperties(const FPCGPinPropertiesGPU& OutputPinProps, const TArrayView<const FPCGPinProperties>& InInputPinProps, const UPCGDataBinding* InBinding, FPCGDataCollectionDesc& OutPinDesc) const
+void UPCGComputeKernel::ComputeDataDescFromPinProperties(const FPCGPinPropertiesGPU& OutputPinProps, const TArrayView<const FPCGPinProperties>& InInputPinProps, UPCGDataBinding* InBinding, FPCGDataCollectionDesc& OutPinDesc) const
 {
 	check(InBinding);
 
@@ -77,7 +77,8 @@ void UPCGComputeKernel::ComputeDataDescFromPinProperties(const FPCGPinProperties
 				InitPins.Emplace(PinToInitFrom);
 
 				FPCGDataCollectionDesc& InputDesc = InputDescs.AddDefaulted_GetRef();
-				ensure(InBinding->GetKernelPinDataDesc_GameThread(this, PinToInitFrom, /*bIsInputPin=*/true, InputDesc));
+				const FPCGKernelPin KernelPin(KernelIndex, PinToInitFrom, /*bIsInput=*/true);
+				ensure(InBinding->ComputeKernelPinDataDesc(KernelPin, &InputDesc));
 			}
 		}
 

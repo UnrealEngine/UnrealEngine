@@ -116,14 +116,18 @@ bool UPCGCountUniqueAttributeValuesDataProvider::PrepareForExecute_GameThread(UP
 	OutputCountAttributeId = InBinding->GetAttributeId(PCGCountUniqueAttributeValuesConstants::ValueCountAttributeName, EPCGKernelAttributeType::Int);
 	check(OutputCountAttributeId != -1);
 
-	FPCGDataCollectionDesc InputDataDesc;
-	ensure(InBinding->GetKernelPinDataDesc_GameThread(Kernel, PCGPinConstants::DefaultInputLabel, /*bIsInput*/true, InputDataDesc));
+	const FPCGDataCollectionDesc* InputDataDesc = InBinding->GetCachedKernelPinDataDesc(Kernel, PCGPinConstants::DefaultInputLabel, /*bIsInput*/true);
+
+	if (!ensure(InputDataDesc))
+	{
+		return true;
+	}
 
 	AttributeToCountId = InBinding->GetAttributeId(AttributeToCountName, EPCGKernelAttributeType::StringKey);
 
 	if (AttributeToCountId != INDEX_NONE)
 	{
-		InputDataDesc.GetUniqueStringKeyValues(AttributeToCountId, UniqueStringKeyValues);
+		InputDataDesc->GetUniqueStringKeyValues(AttributeToCountId, UniqueStringKeyValues);
 	}
 
 	MaxAttributeValue = INDEX_NONE;

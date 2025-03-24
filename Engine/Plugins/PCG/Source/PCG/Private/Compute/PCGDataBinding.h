@@ -14,6 +14,7 @@ class UPCGProxyForGPUData;
 class UPCGStaticMeshSpawnerKernel;
 struct FPCGComputeGraphContext;
 struct FPCGContextHandle;
+struct FPCGKernelPin;
 
 USTRUCT()
 struct FPCGSpawnerPrimitives
@@ -73,9 +74,16 @@ public:
 	/** Get the set of all unique strings entering the compute graph. */
 	const TArray<FString>& GetStringTable() const { return StringTable; }
 
-	/** Get description of data produced by an output pin. */
-	bool GetKernelPinDataDesc_GameThread(const UPCGComputeKernel* InKernel, FName InPinLabel, bool bIsInput, FPCGDataCollectionDesc& OutDescription) const;
-	bool GetKernelPinDataDesc_GameThread(int32 InGraphBindingIndex, FPCGDataCollectionDesc& OutDescription) const;
+	/** Computes a description of data for every pin in the compute graph and caches it. */
+	void PrimeDataDescriptionCache();
+	bool IsDataDescriptionCachePrimed() const { return bIsDataDescriptionCachePrimed; }
+
+	/** Computes a description of data for a single pin in the compute graph and caches it. */
+	bool ComputeKernelPinDataDesc(const FPCGKernelPin& InKernelPin, FPCGDataCollectionDesc* OutDesc);
+
+	/** Get description of data produced by a pin. */
+	const FPCGDataCollectionDesc* GetCachedKernelPinDataDesc(const UPCGComputeKernel* InKernel, FName InPinLabel, bool bIsInput) const;
+	const FPCGDataCollectionDesc* GetCachedKernelPinDataDesc(int32 InGraphBindingIndex) const;
 
 	void ReceiveDataFromGPU_GameThread(UPCGProxyForGPUData* InData, const UPCGSettings* InProducerSettings, EPCGExportMode InExportMode, FName InPinLabel, FName InPinLabelAlias);
 
@@ -97,17 +105,15 @@ public:
 	*/
 	bool ReadbackInputDataToCPU(int32 InInputDataIndex);
 
+	void DebugLogDataDescriptions() const;
+
 private:
 	void InitializeInputData(const FPCGDataCollection& InComputeGraphElementInputData);
 
 	/** Loop over all metadata attributes in all input data ensure all attributes are registered in attribute table. */
 	void AddInputDataAttributesToTable();
-
 	void AddInputDataStringsToTable();
-
 	void AddInputDataTagsToTable();
-
-	void DebugLogDataDescriptions() const;
 
 public:
 	/** Compute graph element output data. Data items are labelled with unique virtual output pin labels so that the can be routed correctly by the graph
@@ -145,6 +151,7 @@ protected:
 	/** Remaps attribute IDs to avoid collisions with this compute graph's attribute IDs. */
 	TMap<FSourceBufferAndAttributeIndex, /*Attribute ID*/int32> AttributeIdRemap;
 
-	/** Cache of data descriptions computed for output pins to amortized cost of building data descriptions. */
-	mutable TMap</*Binding index*/int32, FPCGDataCollectionDesc> OutputPinDataDescriptionCache;
+	/** Cache of data descriptions to amortize cost of computing them at runtime. */
+	TMap</*Binding index*/int32, FPCGDataCollectionDesc> DataDescriptionCache;
+	std::atomic<bool> bIsDataDescriptionCachePrimed = false;
 };

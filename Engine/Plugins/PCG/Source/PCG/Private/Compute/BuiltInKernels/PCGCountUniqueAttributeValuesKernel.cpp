@@ -31,11 +31,11 @@ void UPCGCountUniqueAttributeValuesKernel::Initialize(const UPCGSettings* InSett
 }
 #endif
 
-bool UPCGCountUniqueAttributeValuesKernel::IsKernelValid(FPCGContext* InContext) const
+bool UPCGCountUniqueAttributeValuesKernel::IsKernelDataValid(FPCGContext* InContext) const
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGCountUniqueAttributeValuesKernel::IsKernelValid);
+	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGCountUniqueAttributeValuesKernel::IsKernelDataValid);
 
-	if (!Super::IsKernelValid(InContext))
+	if (!Super::IsKernelDataValid(InContext))
 	{
 		return false;
 	}
@@ -49,15 +49,19 @@ bool UPCGCountUniqueAttributeValuesKernel::IsKernelValid(FPCGContext* InContext)
 	const UPCGDataBinding* DataBinding = Context->DataBinding.Get();
 	if (DataBinding)
 	{
-		FPCGDataCollectionDesc InputDataDesc;
-		ensure(DataBinding->GetKernelPinDataDesc_GameThread(this, PCGPinConstants::DefaultInputLabel, /*bIsInputPin=*/true, InputDataDesc));
+		const FPCGDataCollectionDesc* InputDataDesc = DataBinding->GetCachedKernelPinDataDesc(this, PCGPinConstants::DefaultInputLabel, /*bIsInputPin=*/true);
+
+		if (!ensure(InputDataDesc))
+		{
+			return false;
+		}
 
 		FPCGKernelAttributeDesc AttributeDesc;
 		bool bConflictingTypesFound = false;
 
-		if (!InputDataDesc.GetAttributeDesc(AttributeName, AttributeDesc, bConflictingTypesFound))
+		if (!InputDataDesc->GetAttributeDesc(AttributeName, AttributeDesc, bConflictingTypesFound))
 		{
-			if (!InputDataDesc.DataDescs.IsEmpty())
+			if (!InputDataDesc->DataDescs.IsEmpty())
 			{
 				PCG_KERNEL_VALIDATION_ERR(InContext, Settings, FText::Format(
 					LOCTEXT("AttributeMissing", "Count attribute '{0}' not found, this attribute must be present on all input data, and be of type String Key."),
@@ -90,7 +94,7 @@ bool UPCGCountUniqueAttributeValuesKernel::IsKernelValid(FPCGContext* InContext)
 	return true;
 }
 
-bool UPCGCountUniqueAttributeValuesKernel::ComputeOutputBindingDataDesc(const UPCGComputeGraph* InGraph, FName InOutputPinLabel, const UPCGDataBinding* InBinding, FPCGDataCollectionDesc& OutDataDesc) const
+bool UPCGCountUniqueAttributeValuesKernel::ComputeOutputBindingDataDesc(const UPCGComputeGraph* InGraph, FName InOutputPinLabel, UPCGDataBinding* InBinding, FPCGDataCollectionDesc& OutDataDesc) const
 {
 	check(InGraph);
 	check(InBinding);
@@ -102,7 +106,8 @@ bool UPCGCountUniqueAttributeValuesKernel::ComputeOutputBindingDataDesc(const UP
 	}
 
 	FPCGDataCollectionDesc InputDesc;
-	ensure(InBinding->GetKernelPinDataDesc_GameThread(this, PCGPinConstants::DefaultInputLabel, /*bIsInput=*/true, InputDesc));
+	const FPCGKernelPin InputKernelPin(KernelIndex, PCGPinConstants::DefaultInputLabel, /*bIsInput=*/true);
+	ensure(InBinding->ComputeKernelPinDataDesc(InputKernelPin, &InputDesc));
 
 	const int32 AttributeId = InBinding->GetAttributeId(AttributeName, EPCGKernelAttributeType::StringKey);
 
@@ -127,10 +132,11 @@ int UPCGCountUniqueAttributeValuesKernel::ComputeThreadCount(const UPCGDataBindi
 	int ThreadCount = 0;
 
 	// Execute a thread for every element in the input data.
-	FPCGDataCollectionDesc OutputPinDesc;
-	if (ensure(InBinding->GetKernelPinDataDesc_GameThread(this, PCGPinConstants::DefaultInputLabel, /*bIsInput=*/true, OutputPinDesc)))
+	const FPCGDataCollectionDesc* OutputPinDesc = InBinding->GetCachedKernelPinDataDesc(this, PCGPinConstants::DefaultInputLabel, /*bIsInput=*/true);
+
+	if (ensure(OutputPinDesc))
 	{
-		for (const FPCGDataDesc& DataDesc : OutputPinDesc.DataDescs)
+		for (const FPCGDataDesc& DataDesc : OutputPinDesc->DataDescs)
 		{
 			ThreadCount += DataDesc.ElementCount;
 		}

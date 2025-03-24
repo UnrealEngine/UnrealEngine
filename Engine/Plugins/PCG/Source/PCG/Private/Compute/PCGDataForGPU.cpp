@@ -560,12 +560,13 @@ namespace PCGDataForGPUHelpers
 		const UPCGSettings* InSettings,
 		TArray<FName>& InAttributeNames,
 		const UPCGDataBinding* InBinding,
-		const FPCGDataCollectionDesc& InDataCollectionDescription,
+		const FPCGDataCollectionDesc* InDataCollectionDescription,
 		uint32& OutCustomFloatCount,
 		TArray<FUint32Vector4>& OutAttributeIdOffsetStrides)
 	{
 		check(InBinding);
 		check(InBinding->Graph);
+		check(InDataCollectionDescription);
 
 		uint32 OffsetFloats = 0;
 
@@ -575,7 +576,7 @@ namespace PCGDataForGPUHelpers
 			// find in the input data similar to the CPU SM Spawner.
 			FPCGKernelAttributeDesc AttributeDesc;
 			bool bConflictingTypesInData = false;
-			InDataCollectionDescription.GetAttributeDesc(AttributeName, AttributeDesc, bConflictingTypesInData);
+			InDataCollectionDescription->GetAttributeDesc(AttributeName, AttributeDesc, bConflictingTypesInData);
 
 			if (bConflictingTypesInData)
 			{
@@ -915,31 +916,6 @@ FPCGDataCollectionDesc FPCGDataCollectionDesc::BuildFromDataCollection(
 		}
 
 		CollectionDesc.DataDescs.Emplace(Data, InBinding);
-	}
-
-	return CollectionDesc;
-}
-
-FPCGDataCollectionDesc FPCGDataCollectionDesc::BuildFromInputDataCollectionAndInputPinLabel(
-	const FPCGDataCollection& InDataCollection,
-	FName InputPinLabel,
-	const UPCGDataBinding* InBinding)
-{
-	FPCGDataCollectionDesc CollectionDesc;
-	TArray<FPCGTaggedData> DataForPin = InDataCollection.GetInputsByPin(InputPinLabel);
-
-	for (const FPCGTaggedData& Data : DataForPin)
-	{
-		if (!Data.Data || !PCGComputeHelpers::IsTypeAllowedAsInput(Data.Data->GetDataType()))
-		{
-			continue;
-		}
-
-		FPCGDataDesc DataDesc;
-		if (ensure(PCGComputeHelpers::ComputeDataDescription(Data, InBinding, DataDesc)))
-		{
-			CollectionDesc.DataDescs.Add(MoveTemp(DataDesc));
-		}
 	}
 
 	return CollectionDesc;

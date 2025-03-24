@@ -105,11 +105,11 @@ const UPCGSettings* UPCGCustomHLSLKernel::GetSettings() const
 	return Settings;
 }
 
-bool UPCGCustomHLSLKernel::IsKernelValid(FPCGContext* InContext) const
+bool UPCGCustomHLSLKernel::IsKernelDataValid(FPCGContext* InContext) const
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGCustomHLSLKernel::IsKernelValid);
+	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGCustomHLSLKernel::IsKernelDataValid);
 
-	if (!Super::IsKernelValid(InContext))
+	if (!Super::IsKernelDataValid(InContext))
 	{
 		return false;
 	}
@@ -135,7 +135,7 @@ bool UPCGCustomHLSLKernel::IsKernelValid(FPCGContext* InContext) const
 	return true;
 }
 
-bool UPCGCustomHLSLKernel::ComputeOutputBindingDataDesc(const UPCGComputeGraph* InGraph, FName InOutputPinLabel, const UPCGDataBinding* InBinding, FPCGDataCollectionDesc& OutDataDesc) const
+bool UPCGCustomHLSLKernel::ComputeOutputBindingDataDesc(const UPCGComputeGraph* InGraph, FName InOutputPinLabel, UPCGDataBinding* InBinding, FPCGDataCollectionDesc& OutDataDesc) const
 {
 	check(InGraph);
 	check(InBinding);
@@ -160,7 +160,9 @@ bool UPCGCustomHLSLKernel::ComputeOutputBindingDataDesc(const UPCGComputeGraph* 
 
 		if (const FPCGPinProperties* FirstInputPinProps = GetFirstPointInputPin())
 		{
-			if (!InBinding->GetKernelPinDataDesc_GameThread(this, FirstInputPinProps->Label, /*bIsInputPin=*/true, InputDesc))
+			const FPCGKernelPin FirstKernelPin(KernelIndex, FirstInputPinProps->Label, /*bIsInput=*/true);
+
+			if (!InBinding->ComputeKernelPinDataDesc(FirstKernelPin, &InputDesc))
 			{
 				ensure(false);
 				return false;
@@ -231,7 +233,8 @@ bool UPCGCustomHLSLKernel::ComputeOutputBindingDataDesc(const UPCGComputeGraph* 
 		for(const FPCGPinProperties& PinProps : CustomHLSLSettings->InputPins)
 		{
 			FPCGDataCollectionDesc InputPinDesc;
-			ensure(InBinding->GetKernelPinDataDesc_GameThread(this, PinProps.Label, /*bIsInputPin=*/true, InputPinDesc));
+			const FPCGKernelPin InputKernelPin(KernelIndex, PinProps.Label, /*bIsInput=*/true);
+			ensure(InBinding->ComputeKernelPinDataDesc(InputKernelPin, &InputPinDesc));
 
 			bool bFoundStringKeyAttribute = false;
 
@@ -483,11 +486,8 @@ int UPCGCustomHLSLKernel::ComputeThreadCount(const UPCGDataBinding* InBinding) c
 		{
 			if (const FPCGPinPropertiesGPU* OutputPin = CustomHLSLSettings->OutputPins.IsEmpty() ? nullptr : &CustomHLSLSettings->OutputPins[0])
 			{
-				FPCGDataCollectionDesc Desc;
-				if (ensure(ComputeOutputBindingDataDesc(InBinding->Graph, OutputPin->Label, InBinding, Desc)))
-				{
-					ThreadCount = OutputPin->GetElementCountMultiplier() * Desc.ComputeDataElementCount(EPCGDataType::Any);
-				}
+				const FPCGDataCollectionDesc* Desc = InBinding->GetCachedKernelPinDataDesc(this, OutputPin->Label, /*bIsInput=*/false);
+				ThreadCount = Desc ? OutputPin->GetElementCountMultiplier() * Desc->ComputeDataElementCount(EPCGDataType::Any) : 0;
 			}
 		}
 		else if (CustomHLSLSettings->DispatchThreadCount == EPCGDispatchThreadCount::FromProductOfInputPins)
@@ -1157,24 +1157,30 @@ bool UPCGCustomHLSLKernel::AreAttributesValid(FPCGContext* InContext, FText* Out
 
 	if (DataBinding)
 	{
-		TMap<FName, FPCGDataCollectionDesc> InputPinDescs;
-		TMap<FName, FPCGDataCollectionDesc> OutputPinDescs;
+		TMap<FName, const FPCGDataCollectionDesc*> InputPinDescs;
+		TMap<FName, const FPCGDataCollectionDesc*> OutputPinDescs;
 
 		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(UPCGCustomHLSLKernel::AreAttributesValid::GetPinDataDescs);
+			TRACE_CPUPROFILER_EVENT_SCOPE(UPCGCustomHLSLKernel::AreAttributesValid::GetCachedPinDataDescs);
 
 			for (const FPCGPinProperties& Pin : CustomHLSLSettings->InputPins)
 			{
-				FPCGDataCollectionDesc DataDesc;
-				ensure(DataBinding->GetKernelPinDataDesc_GameThread(this, Pin.Label, /*bIsInputPin=*/true, DataDesc));
-				InputPinDescs.Add(Pin.Label, MoveTemp(DataDesc));
+				const FPCGDataCollectionDesc* DataDesc = DataBinding->GetCachedKernelPinDataDesc(this, Pin.Label, /*bIsInputPin=*/true);
+
+				if (ensure(DataDesc))
+				{
+					InputPinDescs.Add(Pin.Label, DataDesc);
+				}
 			}
 
 			for (const FPCGPinProperties& Pin : CustomHLSLSettings->OutputPins)
 			{
-				FPCGDataCollectionDesc DataDesc;
-				ensure(DataBinding->GetKernelPinDataDesc_GameThread(this, Pin.Label, /*bIsInputPin=*/false, DataDesc));
-				OutputPinDescs.Add(Pin.Label, MoveTemp(DataDesc));
+				const FPCGDataCollectionDesc* DataDesc = DataBinding->GetCachedKernelPinDataDesc(this, Pin.Label, /*bIsInputPin=*/false);
+
+				if (ensure(DataDesc))
+				{
+					OutputPinDescs.Add(Pin.Label, DataDesc);
+				}
 			}
 		}
 
@@ -1200,7 +1206,10 @@ bool UPCGCustomHLSLKernel::AreAttributesValid(FPCGContext* InContext, FText* Out
 
 				if (FunctionName == PCGCustomHLSLKernel::AttributeFunctionSet)
 				{
-					PinDesc = OutputPinDescs.Find(PinLabel);
+					if (const FPCGDataCollectionDesc** PinDescPtr = OutputPinDescs.Find(PinLabel))
+					{
+						PinDesc = *PinDescPtr;
+					}
 
 					if (!PinDesc && InputPinDescs.Find(PinLabel))
 					{
@@ -1219,7 +1228,10 @@ bool UPCGCustomHLSLKernel::AreAttributesValid(FPCGContext* InContext, FText* Out
 				}
 				else if (ensure(FunctionName == PCGCustomHLSLKernel::AttributeFunctionGet))
 				{
-					PinDesc = InputPinDescs.Find(PinLabel);
+					if (const FPCGDataCollectionDesc** PinDescPtr = InputPinDescs.Find(PinLabel))
+					{
+						PinDesc = *PinDescPtr;
+					}
 				}
 
 				if (!PinDesc)
@@ -1339,14 +1351,9 @@ int UPCGCustomHLSLKernel::GetElementCountForInputPin(const FPCGPinProperties& In
 	check(InBinding);
 	check(InBinding->Graph);
 
-	FPCGDataCollectionDesc InputDesc;
-	if (!InBinding->GetKernelPinDataDesc_GameThread(this, InInputPinProps.Label, /*bIsInputPin=*/true, InputDesc))
-	{
-		ensure(false);
-		return false;
-	}
+	const FPCGDataCollectionDesc* InputDesc = InBinding->GetCachedKernelPinDataDesc(this, InInputPinProps.Label, /*bIsInputPin=*/true);
 
-	return InputDesc.ComputeDataElementCount(InInputPinProps.AllowedTypes);
+	return ensure(InputDesc) ? InputDesc->ComputeDataElementCount(InInputPinProps.AllowedTypes) : 0;
 }
 
 #undef LOCTEXT_NAMESPACE
