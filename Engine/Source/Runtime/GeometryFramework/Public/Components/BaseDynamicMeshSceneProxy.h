@@ -110,7 +110,7 @@ public:
 	void InitializeBuffersFromOverlays(
 		FMeshRenderBufferSet* RenderBuffers,
 		const FDynamicMesh3* Mesh,
-		int NumTriangles, TriangleEnumerable Enumerable,
+		int NumTriangles, const TriangleEnumerable& Enumerable,
 		const FDynamicMeshUVOverlay* UVOverlay,
 		const FDynamicMeshNormalOverlay* NormalOverlay,
 		const FDynamicMeshColorOverlay* ColorOverlay,
@@ -131,7 +131,7 @@ public:
 	void InitializeBuffersFromOverlays(
 		FMeshRenderBufferSet* RenderBuffers,
 		const FDynamicMesh3* Mesh,
-		int NumTriangles, TriangleEnumerable Enumerable,
+		int NumTriangles, const TriangleEnumerable& Enumerable,
 		const TArray<const FDynamicMeshUVOverlay*, UVOverlayListAllocator>& UVOverlays,
 		const FDynamicMeshNormalOverlay* NormalOverlay,
 		const FDynamicMeshColorOverlay* ColorOverlay,
@@ -181,7 +181,7 @@ public:
 	void UpdateVertexBuffersFromOverlays(
 		FMeshRenderBufferSet* RenderBuffers,
 		const FDynamicMesh3* Mesh,
-		int NumTriangles, TriangleEnumerable Enumerable,
+		int NumTriangles, const TriangleEnumerable& Enumerable,
 		const FDynamicMeshNormalOverlay* NormalOverlay,
 		const FDynamicMeshColorOverlay* ColorOverlay,
 		TFunctionRef<void(int, int, int, const FVector3f&, FVector3f&, FVector3f&)> TangentsFunc,
@@ -200,7 +200,7 @@ public:
 	void UpdateVertexUVBufferFromOverlays(
 		FMeshRenderBufferSet* RenderBuffers,
 		const FDynamicMesh3* Mesh,
-		int32 NumTriangles, TriangleEnumerable Enumerable,
+		int32 NumTriangles, const TriangleEnumerable& Enumerable,
 		const TArray<const FDynamicMeshUVOverlay*, UVOverlayListAllocator>& UVOverlays)
 	{
 		MeshRenderBufferSetConverter.UpdateVertexUVBufferFromOverlays(RenderBuffers, Mesh, NumTriangles, Enumerable, UVOverlays);
