@@ -136,6 +136,7 @@ public:
 
 	FValue* EmitConstantFromShaderValue(const UE::Shader::FValue& InValue);
 	FValue* EmitConstantScalarZero(EScalarKind Kind);
+	FValue* EmitConstantScalarOne(EScalarKind Kind);
 	FValue* EmitConstantTrue();
 	FValue* EmitConstantFalse();
 	FValue* EmitConstantBoolScalar(bool InX);

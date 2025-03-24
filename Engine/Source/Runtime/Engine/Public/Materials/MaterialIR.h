@@ -198,16 +198,22 @@ struct FValue
 	/** @return Whether this value is a constant boolean with value false. */
 	bool IsFalse() const;
 
-	/** @return Whether this value is arithmetic and exactly zero. */
+	/** @return Whether this value is boolean and all components are true. */
+	bool AreAllTrue() const;
+
+	/** @return Whether this value is boolean and all components are false. */
+	bool AreAllFalse() const;
+
+	/** @return Whether this value is arithmetic and all components are exactly zero. */
 	bool AreAllExactlyZero() const;
 
-	/** @return Whether this value is arithmetic and approximately zero. */
+	/** @return Whether this value is arithmetic and all components are approximately zero. */
 	bool AreAllNearlyZero() const;
 
-	/** @return Whether this value is arithmetic and exactly one. */
+	/** @return Whether this value is arithmetic and all components are exactly one. */
 	bool AreAllExactlyOne() const;
 
-	/** @return Whether this value is arithmetic and approximately one. */
+	/** @return Whether this value is arithmetic and all components are approximately one. */
 	bool AreAllNearlyOne() const;
 	
 	/** Tries to cast this value to specified type T and returns the casted pointer, if possible (nullptr otherwise). */
@@ -642,6 +648,7 @@ enum EOperator
 
 	TO_Clamp = TO_FirstTernaryOperator,
 	TO_Lerp,
+	TO_Select,
 	TO_Smoothstep,
 
 	OperatorCount,

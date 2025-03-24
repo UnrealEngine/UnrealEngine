@@ -600,6 +600,7 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 				case MIR::BO_Max: OpString = TEXT("max"); break;
 				case MIR::BO_Min: OpString = TEXT("min"); break;
 				case MIR::TO_Lerp: OpString = TEXT("lerp"); break;
+				case MIR::TO_Select: OpString = TEXT("select"); break;
 				case MIR::TO_Smoothstep: OpString = TEXT("smoothstep"); break;
 				case MIR::UO_Abs: OpString = TEXT("abs"); break;
 				case MIR::UO_ACos: OpString = TEXT("acos"); break;

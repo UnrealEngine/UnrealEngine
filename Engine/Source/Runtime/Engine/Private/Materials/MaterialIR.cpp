@@ -189,6 +189,44 @@ bool FValue::IsFalse() const
 	return Constant && Constant->IsBool() && Constant->Boolean == false;
 }
 
+bool FValue::AreAllTrue() const
+{
+	if (const MIR::FDimensional* Dimensional = As<MIR::FDimensional>())
+	{
+		for (const MIR::FValue* Component : Dimensional->GetComponents())
+		{
+			if (!Component->IsTrue())
+			{
+				return false;
+			}
+		}
+	}
+	else
+	{
+		return IsTrue();
+	}
+	return false;
+}
+
+bool FValue::AreAllFalse() const
+{
+	if (const MIR::FDimensional* Dimensional = As<MIR::FDimensional>())
+	{
+		for (const MIR::FValue* Component : Dimensional->GetComponents())
+		{
+			if (!Component->IsFalse())
+			{
+				return false;
+			}
+		}
+	}
+	else
+	{
+		return IsFalse();
+	}
+	return false;
+}
+
 bool FValue::AreAllExactlyZero() const
 {
 	if (const MIR::FDimensional* Dimensional = As<MIR::FDimensional>())
@@ -497,6 +535,7 @@ const TCHAR* LexToString(EOperator Op)
 		case BO_Xor: return TEXT("Xor");
 		case TO_Clamp: return TEXT("Clamp");
 		case TO_Lerp: return TEXT("Lerp");
+		case TO_Select: return TEXT("Select");
 		case TO_Smoothstep: return TEXT("Smoothstep");
 		case UO_Abs: return TEXT("Abs");
 		case UO_ACos: return TEXT("ACos");
