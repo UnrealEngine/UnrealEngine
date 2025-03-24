@@ -183,5 +183,40 @@ namespace EpicGames.Serialization.Tests
 			Assert.AreEqual(123, output.Dictionary["hello"]);
 			Assert.AreEqual(456, output.Dictionary["world"]);
 		}
+
+		class ObjectWithStringDictCollection
+		{
+			[CbField("d")]
+			public Dictionary<string, int> Dictionary { get; set; } = new Dictionary<string, int>(StringComparer.Ordinal);
+		}
+
+		[TestMethod]
+		public void ObjectWithStringDictCollectionTest()
+		{
+			ObjectWithStringDictCollection input = new ObjectWithStringDictCollection();
+			input.Dictionary.Add("hello", 123);
+			input.Dictionary.Add("world", 456);
+			CbObject obj = CbSerializer.Serialize(input);
+
+			ObjectWithStringDictCollection output = CbSerializer.Deserialize<ObjectWithStringDictCollection>(obj.AsField());
+			Assert.AreEqual(2, output.Dictionary.Count);
+			Assert.AreEqual(123, output.Dictionary["hello"]);
+			Assert.AreEqual(456, output.Dictionary["world"]);
+
+			// make sure string keyed dictionaries are serialized as objects
+			CbWriter writer = new CbWriter();
+			writer.BeginObject();
+			writer.BeginObject("d");
+			writer.WriteInteger("hello", 123);
+			writer.WriteInteger("world", 456);
+			writer.EndObject();
+			writer.EndObject();
+			CbObject manualCbObject = writer.ToObject();
+
+			ObjectWithStringDictCollection output2 = CbSerializer.Deserialize<ObjectWithStringDictCollection>(manualCbObject.AsField());
+			Assert.AreEqual(2, output2.Dictionary.Count);
+			Assert.AreEqual(123, output2.Dictionary["hello"]);
+			Assert.AreEqual(456, output2.Dictionary["world"]);
+		}
 	}
 }
