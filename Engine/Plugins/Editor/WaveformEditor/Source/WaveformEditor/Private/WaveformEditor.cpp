@@ -106,6 +106,10 @@ void FWaveformEditor::AddDefaultTransformations()
 		const UWaveformEditorTransformationsSettings* TransformationsSettings = GetWaveformEditorTransformationsSettings();
 		for (const TSubclassOf<UWaveformTransformationBase>& TransformationClass : TransformationsSettings->LaunchTransformations)
 		{
+			//Adding default transformations does not mark the SoundWave to be saved
+			//Modify marks it as dirty to inform the user it needs to be saved if they want the default transformations to remain.
+			SoundWave->Modify();
+			
 			if (TransformationClass)
 			{
 				EObjectFlags MaskedOuterFlags = SoundWave ? SoundWave->GetMaskedFlags(RF_PropagateToSubObjects) : RF_NoFlags;
@@ -114,10 +118,6 @@ void FWaveformEditor::AddDefaultTransformations()
 				{
 					MaskedOuterFlags |= RF_ArchetypeObject;
 				}
-
-				//Adding default transformations does not mark the SoundWave to be saved
-				//Modify marks it as dirty to inform the user it needs to be saved if they want the default transformations to remain.
-				SoundWave->Modify();
 
 				UWaveformTransformationBase* TransformationToAdd = NewObject<UWaveformTransformationBase>(SoundWave, TransformationClass.Get(), NAME_None, MaskedOuterFlags);
 				SoundWave->Transformations.Add(TransformationToAdd);
