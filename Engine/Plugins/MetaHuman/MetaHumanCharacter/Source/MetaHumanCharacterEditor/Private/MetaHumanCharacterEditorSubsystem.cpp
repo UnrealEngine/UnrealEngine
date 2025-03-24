@@ -760,27 +760,27 @@ bool UMetaHumanCharacterEditorSubsystem::TryGenerateCharacterAssets(
 		// Convert the Head material set from dynamic to constant instances
 
 		// Create a new face material set to be applied in the face mesh being built
-		OutGeneratedAssets.FaceMaterials =
+		FMetaHumanCharacterFaceMaterialSet FaceMaterialSet =
 		{
-			.Eyes = FMetaHumanCharacterSkinMaterials::CreateMaterialInstanceCopy(HeadMaterialSetDynamic.Eyes),
-			.Teeth = FMetaHumanCharacterSkinMaterials::CreateMaterialInstanceCopy(HeadMaterialSetDynamic.Teeth),
-			.Eyelashes = FMetaHumanCharacterSkinMaterials::CreateMaterialInstanceCopy(HeadMaterialSetDynamic.Eyelashes),
-			.EyelashesHiLods = FMetaHumanCharacterSkinMaterials::CreateMaterialInstanceCopy(HeadMaterialSetDynamic.EyelashesHiLods)
+			.Eyes = FMetaHumanCharacterSkinMaterials::CreateMaterialInstanceCopy(HeadMaterialSetDynamic.Eyes, InOuterForGeneratedAssets),
+			.Teeth = FMetaHumanCharacterSkinMaterials::CreateMaterialInstanceCopy(HeadMaterialSetDynamic.Teeth, InOuterForGeneratedAssets),
+			.Eyelashes = FMetaHumanCharacterSkinMaterials::CreateMaterialInstanceCopy(HeadMaterialSetDynamic.Eyelashes, InOuterForGeneratedAssets),
+			.EyelashesHiLods = FMetaHumanCharacterSkinMaterials::CreateMaterialInstanceCopy(HeadMaterialSetDynamic.EyelashesHiLods, InOuterForGeneratedAssets)
 		};
 
 		HeadMaterialSetDynamic.ForEachSkinMaterial<UMaterialInstance>(
-			[&OutGeneratedAssets](EMetaHumanCharacterSkinMaterialSlot Slot, UMaterialInstance* Material)
+			[&FaceMaterialSet, InOuterForGeneratedAssets](EMetaHumanCharacterSkinMaterialSlot Slot, UMaterialInstance* Material)
 			{
-				OutGeneratedAssets.FaceMaterials.Skin.FindOrAdd(Slot) = FMetaHumanCharacterSkinMaterials::CreateMaterialInstanceCopy(Material);
+				FaceMaterialSet.Skin.FindOrAdd(Slot) = FMetaHumanCharacterSkinMaterials::CreateMaterialInstanceCopy(Material, InOuterForGeneratedAssets);
 			}
 		);
 
 		// Assign the material instance constants to the output meshes
-		FMetaHumanCharacterSkinMaterials::SetHeadMaterialsOnMesh(OutGeneratedAssets.FaceMaterials, OutGeneratedAssets.FaceMesh);
+		FMetaHumanCharacterSkinMaterials::SetHeadMaterialsOnMesh(FaceMaterialSet, OutGeneratedAssets.FaceMesh);
 
 		{
 			// Generate the metadata for each material in the set
-			OutGeneratedAssets.FaceMaterials.ForEachSkinMaterial<UMaterialInstance>(
+			FaceMaterialSet.ForEachSkinMaterial<UMaterialInstance>(
 				[&OutGeneratedAssets](EMetaHumanCharacterSkinMaterialSlot Slot, UMaterialInstance* Material)
 				{
 					const FString AssetName = FString::Format(TEXT("MI_Face_Skin_{0}"), { StaticEnum<EMetaHumanCharacterSkinMaterialSlot>()->GetAuthoredNameStringByValue((int64) Slot) });
@@ -788,18 +788,18 @@ bool UMetaHumanCharacterEditorSubsystem::TryGenerateCharacterAssets(
 				}
 			);
 
-			OutGeneratedAssets.Metadata.Emplace(OutGeneratedAssets.FaceMaterials.Eyelashes, TEXT("Face/Materials"), TEXT("MI_Face_Eyelashes"));
-			OutGeneratedAssets.Metadata.Emplace(OutGeneratedAssets.FaceMaterials.EyelashesHiLods, TEXT("Face/Materials"), TEXT("MI_Face_EyelashesHiLODs"));
-			OutGeneratedAssets.Metadata.Emplace(OutGeneratedAssets.FaceMaterials.Eyes, TEXT("Face/Materials"), TEXT("MI_Face_Eye"));
-			OutGeneratedAssets.Metadata.Emplace(OutGeneratedAssets.FaceMaterials.Teeth, TEXT("Face/Materials"), TEXT("MI_Face_Teeth"));
+			OutGeneratedAssets.Metadata.Emplace(FaceMaterialSet.Eyelashes, TEXT("Face/Materials"), TEXT("MI_Face_Eyelashes"));
+			OutGeneratedAssets.Metadata.Emplace(FaceMaterialSet.EyelashesHiLods, TEXT("Face/Materials"), TEXT("MI_Face_EyelashesHiLODs"));
+			OutGeneratedAssets.Metadata.Emplace(FaceMaterialSet.Eyes, TEXT("Face/Materials"), TEXT("MI_Face_Eye"));
+			OutGeneratedAssets.Metadata.Emplace(FaceMaterialSet.Teeth, TEXT("Face/Materials"), TEXT("MI_Face_Teeth"));
 		}
 
 		UMaterialInstanceDynamic* BodyPreviewMaterialInstance = CharacterData->BodyMaterial;
 		check(BodyPreviewMaterialInstance);
 
 		{
-			OutGeneratedAssets.BodySkinMaterial = BodyPreviewMaterialInstance;
-			OutGeneratedAssets.Metadata.Emplace(BodyPreviewMaterialInstance, TEXT("Body/Materials"), TEXT("MI_Body_Skin"));
+			UMaterialInstance* BodySkinMaterial = FMetaHumanCharacterSkinMaterials::CreateMaterialInstanceCopy(BodyPreviewMaterialInstance, InOuterForGeneratedAssets);
+			OutGeneratedAssets.Metadata.Emplace(BodySkinMaterial, TEXT("Body/Materials"), TEXT("MI_Body_Skin"));
 		}
 
 		for (TPair<ESynthesisedTextureType, TObjectPtr<UTexture2D>>& Pair : OutGeneratedAssets.SynthesizedFaceTextures)
@@ -832,7 +832,13 @@ bool UMetaHumanCharacterEditorSubsystem::TryGenerateCharacterAssets(
 	// so that they can be saved.
 	for (FMetaHumanGeneratedAssetMetadata& Metadata : OutGeneratedAssets.Metadata)
 	{
-		Metadata.Object->Rename(nullptr, InOuterForGeneratedAssets);
+		if (Metadata.Object->GetOuter() != InOuterForGeneratedAssets)
+		{
+			// Try to keep the same name in the new outer package to improve debugging
+			const FName NewName = MakeUniqueObjectName(InOuterForGeneratedAssets, Metadata.Object->GetClass(), Metadata.Object->GetFName());
+			Metadata.Object->Rename(*NewName.ToString(), InOuterForGeneratedAssets);
+		}
+
 		Metadata.Object->ClearFlags(RF_Transient);
 	}
 

@@ -864,7 +864,7 @@ enum class EMetaHumanCharacterSkinMaterialSlot : uint8
 
 	Count UMETA(Hidden)
 };
-// ENUM_RANGE_BY_COUNT(EMetaHumanCharacterSkinMaterialSlot, EMetaHumanCharacterSkinMaterialSlot::Count);
+ENUM_RANGE_BY_COUNT(EMetaHumanCharacterSkinMaterialSlot, EMetaHumanCharacterSkinMaterialSlot::Count);
 
 USTRUCT()
 struct METAHUMANCHARACTER_API FMetaHumanCharacterFaceMaterialSet
@@ -925,9 +925,6 @@ struct METAHUMANCHARACTER_API FMetaHumanCharacterGeneratedAssets
 	TObjectPtr<class USkeletalMesh> FaceMesh;
 
 	UPROPERTY()
-	FMetaHumanCharacterFaceMaterialSet FaceMaterials;
-
-	UPROPERTY()
 	TMap<ESynthesisedTextureType, TObjectPtr<class UTexture2D>> SynthesizedFaceTextures;
 
 	UPROPERTY()
@@ -935,9 +932,6 @@ struct METAHUMANCHARACTER_API FMetaHumanCharacterGeneratedAssets
 
 	UPROPERTY()
 	TObjectPtr<class UPhysicsAsset> PhysicsAsset;
-
-	UPROPERTY()
-	TObjectPtr<class UMaterialInstance> BodySkinMaterial;
 
 	UPROPERTY()
 	TObjectPtr<class USkeletalMesh> MergedBodyAndFaceSkelMesh;

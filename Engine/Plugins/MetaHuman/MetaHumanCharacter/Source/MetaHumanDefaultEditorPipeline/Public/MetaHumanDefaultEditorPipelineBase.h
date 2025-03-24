@@ -58,7 +58,6 @@ struct FMetaHumanOutputTextureProperties
 {
 	GENERATED_BODY()
 
-public:
 	/** The name of the output parameter in the Texture Graph Instance's Export Settings */
 	UPROPERTY(EditAnywhere, Category = "Texture Baking")
 	FName OutputTextureNameInGraph;
@@ -71,9 +70,9 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Texture Baking")
 	FName OutputTextureName;
 
-	/** The name of the material slot that the output material will be set to on the mesh */
+	/** Names of the material slots where this texture will be set */
 	UPROPERTY(EditAnywhere, Category = "Texture Baking")
-	FName OutputMaterialSlotName;
+	TArray<FName> OutputMaterialSlotNames;
 
 	/** The name of the material parameter that this texture should be set on on the output material */
 	UPROPERTY(EditAnywhere, Category = "Texture Baking")
@@ -274,10 +273,9 @@ private:
 	bool TryMoveObjectToAssetPackage(UObject* Object, FStringView NewAssetPath) const;
 
 	bool TryBakeFaceMaterials(
-		TNotNull<USkeletalMesh*> FaceMesh,
 		const FString& BaseOutputFolder,
 		TNotNull<UObject*> GeneratedAssetOuter,
-		TArray<FMetaHumanGeneratedAssetMetadata>& OutGeneratedAssetMetadata) const;
+		FMetaHumanCharacterGeneratedAssets& InOutGeneratedAssets) const;
 
 protected:
 	/**

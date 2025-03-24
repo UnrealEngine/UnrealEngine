@@ -55,6 +55,11 @@ struct FMetaHumanCharacterSkinMaterials
 	 */
 	METAHUMANCHARACTEREDITOR_API static FName GetSkinMaterialSlotName(EMetaHumanCharacterSkinMaterialSlot InSlot);
 
+	/**
+	 * Returns the material parameter name for the a given synthesized texture type
+	 */
+	METAHUMANCHARACTEREDITOR_API static FName GetSkinTextureParameterName(ESynthesisedTextureType InTextureType);
+
 	static const FName EyeLeftSlotName;
 	static const FName EyeRightSlotName;
 	static const FName TeethSlotName;
@@ -65,6 +70,11 @@ struct FMetaHumanCharacterSkinMaterials
 
 	static void SetHeadMaterialsOnMesh(const FMetaHumanCharacterFaceMaterialSet& InMaterialSet, TNotNull<class USkeletalMesh*> InMesh);
 	static void SetBodyMaterialOnMesh(TNotNull<class UMaterialInterface*> InBodyMaterial, TNotNull<class USkeletalMesh*> InMesh);
+
+	/**
+	 * Creates a Face Material set from the materials in the given face mesh
+	 */
+	METAHUMANCHARACTEREDITOR_API static FMetaHumanCharacterFaceMaterialSet GetHeadMaterialsFromMesh(TNotNull<class USkeletalMesh*> InFaceMesh);
 
 	/**
 	 * Update the preview material parameter value of the given accent region.
@@ -161,5 +171,10 @@ struct FMetaHumanCharacterSkinMaterials
 	 * Creates a material instance constant from the given material instance. Parameters are only copied if they differ from the base material.
 	 * This prevents the new material from having all of its parameters overridden
 	 */
-	static class UMaterialInstanceConstant* CreateMaterialInstanceCopy(TNotNull<class UMaterialInstance*> InMaterialInstance);
+	static class UMaterialInstanceConstant* CreateMaterialInstanceCopy(TNotNull<class UMaterialInstance*> InMaterialInstance, TNotNull<UObject*> InOuter);
+
+	/**
+	 * Set the parent of InMaterial to InNewParent preserving overrides and static switches
+	 */
+	METAHUMANCHARACTEREDITOR_API static void SetMaterialInstanceParent(TNotNull<class UMaterialInstanceConstant*> InMaterial, TNotNull<class UMaterialInterface*> InNewParent);
 };

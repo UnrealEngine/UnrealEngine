@@ -91,6 +91,24 @@ FName FMetaHumanCharacterSkinMaterials::GetSkinMaterialSlotName(EMetaHumanCharac
 	return SlotToName[static_cast<int32>(InSlot)];
 }
 
+FName FMetaHumanCharacterSkinMaterials::GetSkinTextureParameterName(ESynthesisedTextureType InTextureType)
+{
+	static const TMap<ESynthesisedTextureType, FName> TextureParamNameMap =
+	{
+		{ ESynthesisedTextureType::Basecolor, TEXT("Basecolor") },
+		{ ESynthesisedTextureType::Basecolor_Animated_CM1, TEXT("Basecolor Animated cm1") },
+		{ ESynthesisedTextureType::Basecolor_Animated_CM2, TEXT("Basecolor Animated cm2") },
+		{ ESynthesisedTextureType::Basecolor_Animated_CM3, TEXT("Basecolor Animated cm3") },
+		{ ESynthesisedTextureType::Normal, TEXT("Normal") },
+		{ ESynthesisedTextureType::Normal_Animated_WM1, TEXT("Normal Animated cm1") },
+		{ ESynthesisedTextureType::Normal_Animated_WM2, TEXT("Normal Animated cm2") },
+		{ ESynthesisedTextureType::Normal_Animated_WM3, TEXT("Normal Animated cm3") },
+		{ ESynthesisedTextureType::Cavity, TEXT("Cavity") },
+	};
+
+	return TextureParamNameMap[InTextureType];
+}
+
 void FMetaHumanCharacterSkinMaterials::SetHeadMaterialsOnMesh(const FMetaHumanCharacterFaceMaterialSet& InMaterialSet, TNotNull<class USkeletalMesh*> InMesh)
 {
 	TArray<FSkeletalMaterial> MaterialSlots = InMesh->GetMaterials();
@@ -120,6 +138,38 @@ void FMetaHumanCharacterSkinMaterials::SetBodyMaterialOnMesh(TNotNull<class UMat
 	UE::MetaHuman::TrySetMaterialByName(MaterialSlots, TEXT("body_shader_shader"), InBodyMaterial);
 
 	InMesh->SetMaterials(MaterialSlots);
+}
+
+FMetaHumanCharacterFaceMaterialSet FMetaHumanCharacterSkinMaterials::GetHeadMaterialsFromMesh(TNotNull<class USkeletalMesh*> InFaceMesh)
+{
+	auto GetMaterialByName = [InFaceMesh](FName SlotName) -> UMaterialInstance*
+	{
+		if (const FSkeletalMaterial* FoundMaterial = Algo::FindBy(InFaceMesh->GetMaterials(), SlotName, &FSkeletalMaterial::MaterialSlotName))
+		{
+			return Cast<UMaterialInstance>(FoundMaterial->MaterialInterface);
+		}
+
+		return nullptr;
+	};
+
+	FMetaHumanCharacterFaceMaterialSet FaceMaterialSet =
+	{
+		.Eyes = GetMaterialByName(EyeLeftSlotName),
+		.Teeth = GetMaterialByName(TeethSlotName),
+		.Eyelashes = GetMaterialByName(EyelashesSlotName),
+		.EyelashesHiLods = GetMaterialByName(EyelashesHiLodSlotName),
+	};
+
+	for (EMetaHumanCharacterSkinMaterialSlot SkinMaterialSlot : TEnumRange<EMetaHumanCharacterSkinMaterialSlot>())
+	{
+		const FName SlotName = GetSkinMaterialSlotName(SkinMaterialSlot);
+		if (UMaterialInstance* SkinMaterial = GetMaterialByName(SlotName))
+		{
+			FaceMaterialSet.Skin.Emplace(SkinMaterialSlot, SkinMaterial);
+		}
+	}
+
+	return FaceMaterialSet;
 }
 
 void FMetaHumanCharacterSkinMaterials::ApplySkinAccentParameterToMaterial(
@@ -328,29 +378,13 @@ void FMetaHumanCharacterSkinMaterials::ApplySynthesizedTexturesToFaceMaterial(co
 		return;
 	}
 
-	static const TMap<ESynthesisedTextureType, FName> TextureParamNameMap =
-	{
-		{ ESynthesisedTextureType::Basecolor, TEXT("Basecolor") },
-		{ ESynthesisedTextureType::Basecolor_Animated_CM1, TEXT("Basecolor Animated cm1") },
-		{ ESynthesisedTextureType::Basecolor_Animated_CM2, TEXT("Basecolor Animated cm2") },
-		{ ESynthesisedTextureType::Basecolor_Animated_CM3, TEXT("Basecolor Animated cm3") },
-		{ ESynthesisedTextureType::Normal, TEXT("Normal") },
-		{ ESynthesisedTextureType::Normal_Animated_WM1, TEXT("Normal Animated cm1") },
-		{ ESynthesisedTextureType::Normal_Animated_WM2, TEXT("Normal Animated cm2") },
-		{ ESynthesisedTextureType::Normal_Animated_WM3, TEXT("Normal Animated cm3") },
-		{ ESynthesisedTextureType::Cavity, TEXT("Cavity") },
-	};
-
-	check(TextureParamNameMap.Num() == (int32) ESynthesisedTextureType::Count);
-
 	for (ESynthesisedTextureType TextureType : TEnumRange<ESynthesisedTextureType>())
 	{
-		FString TextureParameterName;
-
 		InFaceMaterialSet.ForEachSkinMaterial<UMaterialInstanceDynamic>(
 			[TextureType, &InSynthesizedFaceTextures](EMetaHumanCharacterSkinMaterialSlot, UMaterialInstanceDynamic* Material)
 			{
-				Material->SetTextureParameterValue(TextureParamNameMap[TextureType], InSynthesizedFaceTextures[TextureType]);
+				const FName ParameterName = GetSkinTextureParameterName(TextureType);
+				Material->SetTextureParameterValue(ParameterName, InSynthesizedFaceTextures[TextureType]);
 			}
 		);
 	}
@@ -539,7 +573,7 @@ UMaterialInstanceDynamic* FMetaHumanCharacterSkinMaterials::GetBodyPreviewMateri
 	return UE::MetaHuman::CreateMaterialInstance(BaseBodyMaterial, InPreviewMaterialType);
 }
 
-UMaterialInstanceConstant* FMetaHumanCharacterSkinMaterials::CreateMaterialInstanceCopy(TNotNull<UMaterialInstance*> InMaterialInstance)
+UMaterialInstanceConstant* FMetaHumanCharacterSkinMaterials::CreateMaterialInstanceCopy(TNotNull<UMaterialInstance*> InMaterialInstance, TNotNull<UObject*> InOuter)
 {
 	check(InMaterialInstance->Parent);
 
@@ -550,7 +584,7 @@ UMaterialInstanceConstant* FMetaHumanCharacterSkinMaterials::CreateMaterialInsta
 	check(InMaterialInstance->GetName().StartsWith(PrefixMID, ESearchCase::CaseSensitive));
 
 	const FString MaterialConstantName = PrefixMIC + InMaterialInstance->GetName().RightChop(PrefixMID.Len());
-	UMaterialInstanceConstant* MaterialInstanceConstant = NewObject<UMaterialInstanceConstant>(GetTransientPackage(), FName{ MaterialConstantName });
+	UMaterialInstanceConstant* MaterialInstanceConstant = NewObject<UMaterialInstanceConstant>(InOuter, FName{ MaterialConstantName });
 	MaterialInstanceConstant->SetParentEditorOnly(InMaterialInstance->Parent);
 
 	// MaterialInstanceConstant->CopyMaterialUniformParametersEditorOnly(InMaterialInstance);
@@ -612,6 +646,40 @@ UMaterialInstanceConstant* FMetaHumanCharacterSkinMaterials::CreateMaterialInsta
 	MaterialInstanceConstant->PostEditChange();
 
 	return MaterialInstanceConstant;
+}
+
+void FMetaHumanCharacterSkinMaterials::SetMaterialInstanceParent(TNotNull<UMaterialInstanceConstant*> InMaterial, TNotNull<UMaterialInterface*> InNewParent)
+{
+	// Save the static switches of the material so they can be reset after the material
+	TMap<FMaterialParameterInfo, FMaterialParameterMetadata> StaticSwitches;
+	InMaterial->GetAllParametersOfType(EMaterialParameterType::StaticSwitch, StaticSwitches);
+
+	TMap<FMaterialParameterInfo, FMaterialParameterMetadata> ScalarParams;
+	InMaterial->GetAllParametersOfType(EMaterialParameterType::Scalar, ScalarParams);
+
+	TMap<FMaterialParameterInfo, FMaterialParameterMetadata> ParentStaticSwitches;
+	InMaterial->GetAllParametersOfType(EMaterialParameterType::StaticSwitch, ParentStaticSwitches);
+
+	InMaterial->SetParentEditorOnly(InNewParent);
+
+	// Reapply all static switches
+	for (const TPair<FMaterialParameterInfo, FMaterialParameterMetadata>& StaticSwitchPair : StaticSwitches)
+	{
+		const FMaterialParameterInfo& Info = StaticSwitchPair.Key;
+		const FMaterialParameterMetadata& Param = StaticSwitchPair.Value;
+		const FMaterialParameterMetadata& ParentParam = ParentStaticSwitches[Info];
+
+		const bool bIsEnabled = Param.Value.AsStaticSwitch();
+		const bool bIsParentEnabled = ParentParam.Value.AsStaticSwitch();
+
+		if (bIsEnabled != bIsParentEnabled)
+		{
+			InMaterial->SetStaticSwitchParameterValueEditorOnly(Info, bIsEnabled);
+		}
+	}
+
+	// Need to be called after SetParentEditorOnly
+	InMaterial->PostEditChange();
 }
 
 #undef LOCTEXT_NAMESPACE

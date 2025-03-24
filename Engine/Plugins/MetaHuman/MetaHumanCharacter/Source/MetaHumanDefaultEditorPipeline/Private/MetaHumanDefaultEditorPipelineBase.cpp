@@ -140,16 +140,64 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCharacterPaletteForPlatform(
 					GeneratedAssets.FaceMesh->SetFlags(RF_Public);
 					GeneratedAssets.BodyMesh->SetFlags(RF_Public);
 
+					// List of animated maps
+					constexpr TStaticArray<ESynthesisedTextureType, 6> AnimatedMapTypes =
+					{
+						ESynthesisedTextureType::Basecolor_Animated_CM1,
+						ESynthesisedTextureType::Basecolor_Animated_CM2,
+						ESynthesisedTextureType::Basecolor_Animated_CM3,
+
+						ESynthesisedTextureType::Normal_Animated_WM1,
+						ESynthesisedTextureType::Normal_Animated_WM2,
+						ESynthesisedTextureType::Normal_Animated_WM3,
+					};
+
 					if (bBakeMaterials)
 					{
-						// Output to the folder where the Palette asset is, under the "Textures" subfolder
-						const FString TextureOutputFolder = FPackageName::GetLongPackagePath(CharacterPalette->GetPackage()->GetName()) / TEXT("Textures");
-						if (!TryBakeFaceMaterials(GeneratedAssets.FaceMesh, TextureOutputFolder, CharacterPalette, GeneratedAssets.Metadata))
+						// Output to the unpack folder of defined by palette
+						const FString TextureOutputFolder = FPackageName::GetLongPackagePath(CharacterPalette->GetUnpackFolder() / TEXT("Textures"));
+						if (!TryBakeFaceMaterials(TextureOutputFolder, CharacterPalette, GeneratedAssets))
 						{
 							OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed);
 							return;
 						}
+
+						// When baking materials is enabled, Basecolor and Normal synthesized textures are not used, so remove them from the list of exported assets
+						constexpr TStaticArray<ESynthesisedTextureType, 3> TexturesToRemove =
+						{
+							ESynthesisedTextureType::Basecolor,
+							ESynthesisedTextureType::Normal,
+							ESynthesisedTextureType::Cavity,
+						};
+
+						for (ESynthesisedTextureType TextureType : TexturesToRemove)
+						{
+							UTexture2D* TextureToRemove = GeneratedAssets.SynthesizedFaceTextures[TextureType];
+							GeneratedAssets.RemoveAssetMetadata(TextureToRemove);
+							GeneratedAssets.SynthesizedFaceTextures.Remove(TextureType);
+							TextureToRemove->MarkAsGarbage();
+						}
+
+						// Apply the animated maps to the baked materials
+						const FMetaHumanCharacterFaceMaterialSet BakedFaceMaterialSet = FMetaHumanCharacterSkinMaterials::GetHeadMaterialsFromMesh(GeneratedAssets.FaceMesh);
+
+						BakedFaceMaterialSet.ForEachSkinMaterial<UMaterialInstanceConstant>(
+							[&AnimatedMapTypes, &GeneratedAssets](EMetaHumanCharacterSkinMaterialSlot, UMaterialInstanceConstant* BakedSkinMaterial)
+							{
+								for (ESynthesisedTextureType AnimatedMapType : AnimatedMapTypes)
+								{
+									if (const TObjectPtr<UTexture2D>* FoundAnimatedMap = GeneratedAssets.SynthesizedFaceTextures.Find(AnimatedMapType))
+									{
+										const FName SkinTextureParameterName = FMetaHumanCharacterSkinMaterials::GetSkinTextureParameterName(AnimatedMapType);
+										BakedSkinMaterial->SetTextureParameterValueEditorOnly(SkinTextureParameterName, *FoundAnimatedMap);
+									}
+								}
+							}
+						);
 					}
+
+					// Get the face material set before removing LODs so unused materials can be removed later
+					const FMetaHumanCharacterFaceMaterialSet OldFaceMaterialSet = FMetaHumanCharacterSkinMaterials::GetHeadMaterialsFromMesh(GeneratedAssets.FaceMesh);
 
 					bool bFaceLODsModified = false;
 					bool bBodyLODsModified = false;
@@ -192,20 +240,42 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCharacterPaletteForPlatform(
 						GeneratedAssets.BodyMesh->PostEditChange();
 					}
 
-					// Remove all unused materials from the list of generated assets
-					for (TMap<EMetaHumanCharacterSkinMaterialSlot, TObjectPtr<UMaterialInstance>>::TIterator It = GeneratedAssets.FaceMaterials.Skin.CreateIterator(); It; ++It)
+					// Get the new face material set from the face mesh after removing LODs and unused materials
+					const FMetaHumanCharacterFaceMaterialSet NewFaceMaterialSet = FMetaHumanCharacterSkinMaterials::GetHeadMaterialsFromMesh(GeneratedAssets.FaceMesh);
+
+					if (bFaceLODsModified)
 					{
-						const FName SlotName = FMetaHumanCharacterSkinMaterials::GetSkinMaterialSlotName(It.Key());
-						if (!Algo::ContainsBy(GeneratedAssets.FaceMesh->GetMaterials(), SlotName, &FSkeletalMaterial::MaterialSlotName))
+						// Remove all unused materials from the list of generated assets if they are no longer used by the face mesh
+						OldFaceMaterialSet.ForEachSkinMaterial<UMaterialInstance>(
+							[&NewFaceMaterialSet, &GeneratedAssets](EMetaHumanCharacterSkinMaterialSlot SkinMaterialSlot, UMaterialInstance* OldMaterialInstance)
+							{
+								if (!NewFaceMaterialSet.Skin.Contains(SkinMaterialSlot))
+								{
+									GeneratedAssets.RemoveAssetMetadata(OldMaterialInstance);
+								}
+							}
+						);
+
+						if (NewFaceMaterialSet.Eyes == nullptr && OldFaceMaterialSet.Eyes != nullptr)
 						{
-							It.RemoveCurrent();
-							GeneratedAssets.RemoveAssetMetadata(It.Value());
+							GeneratedAssets.RemoveAssetMetadata(OldFaceMaterialSet.Eyes);
+						}
+
+						if (NewFaceMaterialSet.Eyelashes == nullptr && OldFaceMaterialSet.Eyelashes != nullptr)
+						{
+							GeneratedAssets.RemoveAssetMetadata(OldFaceMaterialSet.Eyelashes);
+						}
+
+						if (NewFaceMaterialSet.EyelashesHiLods == nullptr && OldFaceMaterialSet.EyelashesHiLods != nullptr)
+						{
+							GeneratedAssets.RemoveAssetMetadata(OldFaceMaterialSet.EyelashesHiLods);
 						}
 					}
 
-					// Reparent the Skin LOD Materials to they form a hierarchy
+					// Reparent the Skin LOD Materials so they form a hierarchy
+
 					TArray<TObjectPtr<UMaterialInstance>> SkinMaterialChain;
-					GeneratedAssets.FaceMaterials.Skin.GenerateValueArray(SkinMaterialChain);
+					NewFaceMaterialSet.Skin.GenerateValueArray(SkinMaterialChain);
 
 					for (int32 Index = 0; Index < SkinMaterialChain.Num() - 1; ++Index)
 					{
@@ -214,36 +284,7 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCharacterPaletteForPlatform(
 
 						if (Material && NewParent)
 						{
-							// Save the static switches of the material so they can be reset after the material
-							TMap<FMaterialParameterInfo, FMaterialParameterMetadata> StaticSwitches;
-							Material->GetAllParametersOfType(EMaterialParameterType::StaticSwitch, StaticSwitches);
-
-							TMap<FMaterialParameterInfo, FMaterialParameterMetadata> ScalarParams;
-							Material->GetAllParametersOfType(EMaterialParameterType::Scalar, ScalarParams);
-
-							TMap<FMaterialParameterInfo, FMaterialParameterMetadata> ParentStaticSwitches;
-							NewParent->GetAllParametersOfType(EMaterialParameterType::StaticSwitch, ParentStaticSwitches);
-
-							Material->SetParentEditorOnly(NewParent);
-
-							// Reapply all static switches
-							for (const TPair<FMaterialParameterInfo, FMaterialParameterMetadata>& StaticSwitchPair : StaticSwitches)
-							{
-								const FMaterialParameterInfo& Info = StaticSwitchPair.Key;
-								const FMaterialParameterMetadata& Param = StaticSwitchPair.Value;
-								const FMaterialParameterMetadata& ParentParam = ParentStaticSwitches[Info];
-
-								const bool bIsEnabled = Param.Value.AsStaticSwitch();
-								const bool bIsParentEnabled = ParentParam.Value.AsStaticSwitch();
-
-								if (bIsEnabled != bIsParentEnabled)
-								{
-									Material->SetStaticSwitchParameterValueEditorOnly(Info, bIsEnabled);
-								}
-							}
-
-							// Need to be called after SetParentEditorOnly
-							Material->PostEditChange();
+							FMetaHumanCharacterSkinMaterials::SetMaterialInstanceParent(Material, NewParent);
 						}
 					}
 
@@ -269,29 +310,25 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCharacterPaletteForPlatform(
 					{
 						// Remove the animated maps if they are not being used by any of the face materials
 
-						const TStaticArray<ESynthesisedTextureType, 6> AnimatedMapTypes =
-						{
-							ESynthesisedTextureType::Basecolor_Animated_CM1,
-							ESynthesisedTextureType::Basecolor_Animated_CM2,
-							ESynthesisedTextureType::Basecolor_Animated_CM3,
-
-							ESynthesisedTextureType::Normal_Animated_WM1,
-							ESynthesisedTextureType::Normal_Animated_WM2,
-							ESynthesisedTextureType::Normal_Animated_WM3,
-						};
-
 						for (ESynthesisedTextureType AnimatedMap : AnimatedMapTypes)
 						{
-							GeneratedAssets.RemoveAssetMetadata(GeneratedAssets.SynthesizedFaceTextures[AnimatedMap]);
+							UTexture2D* AnimatedMapToRemove = GeneratedAssets.SynthesizedFaceTextures[AnimatedMap];
+							GeneratedAssets.RemoveAssetMetadata(AnimatedMapToRemove);
 							GeneratedAssets.SynthesizedFaceTextures.Remove(AnimatedMap);
+							AnimatedMapToRemove->MarkAsGarbage();
 						}
 					}
 
 					// Remove the cavity map if not being used by any of the face materials
 					if (!IsStaticSwitchEnabled(GeneratedAssets.FaceMesh->GetMaterials(), FMetaHumanCharacterSkinMaterials::UseCavityParamName))
 					{
-						GeneratedAssets.RemoveAssetMetadata(GeneratedAssets.SynthesizedFaceTextures[ESynthesisedTextureType::Cavity]);
-						GeneratedAssets.SynthesizedFaceTextures.Remove(ESynthesisedTextureType::Cavity);
+						if (const TObjectPtr<UTexture2D>* FoundCavityMap = GeneratedAssets.SynthesizedFaceTextures.Find(ESynthesisedTextureType::Cavity))
+						{
+							UTexture2D* CavityMap = *FoundCavityMap;
+							GeneratedAssets.RemoveAssetMetadata(CavityMap);
+							GeneratedAssets.SynthesizedFaceTextures.Remove(ESynthesisedTextureType::Cavity);
+							CavityMap->MarkAsGarbage();
+						}
 					}
 
 					FMetaHumanCharacterPartOutput& OutputStruct = PartOutput.InitializeAs<FMetaHumanCharacterPartOutput>();
@@ -521,9 +558,14 @@ void UMetaHumanDefaultEditorPipelineBase::OnCharacterPaletteAssetsUnpacked(
 						return;
 					}
 
-					// Rename any soft references paths to the unpacked asset
-					FSoftObjectPath SoftReferenceToUnpackedAsset(AssetMetadata.Object);
-					AssetToolsModule.Get().RenameReferencingSoftObjectPaths(ReferencingPackages, {{SoftReferenceToPaletteObject, SoftReferenceToUnpackedAsset}});
+					if (!ReferencingPackages.IsEmpty())
+					{
+						FSoftObjectPath SoftReferenceToUnpackedAsset(AssetMetadata.Object);
+						if (SoftReferenceToPaletteObject != SoftReferenceToUnpackedAsset)
+						{
+							AssetToolsModule.Get().RenameReferencingSoftObjectPaths(ReferencingPackages, { {SoftReferenceToPaletteObject, SoftReferenceToUnpackedAsset} });
+						}
+					}
 				}
 			}
 			else if (const FMetaHumanGroomPartOutput* GroomPart = Item.Value.GetPtr<FMetaHumanGroomPartOutput>())
@@ -673,11 +715,13 @@ TSubclassOf<AActor> UMetaHumanDefaultEditorPipelineBase::GetEditorActorClass() c
 }
 
 bool UMetaHumanDefaultEditorPipelineBase::TryBakeFaceMaterials(
-	TNotNull<USkeletalMesh*> FaceMesh,
 	const FString& BaseOutputFolder,
 	TNotNull<UObject*> GeneratedAssetOuter,
-	TArray<FMetaHumanGeneratedAssetMetadata>& OutGeneratedAssetMetadata) const
+	FMetaHumanCharacterGeneratedAssets& InOutGeneratedAssets) const
 {
+	FScopedSlowTask BakeTask{ 4, LOCTEXT("BakingFaceMaterialsTaskLabel", "Baking Face Materials") };
+	BakeTask.MakeDialog();
+
 	struct FGeneratedMaterialInstance
 	{
 		TObjectPtr<UMaterialInstanceConstant> MaterialInstance;
@@ -687,22 +731,33 @@ bool UMetaHumanDefaultEditorPipelineBase::TryBakeFaceMaterials(
 	TMap<FName, FGeneratedMaterialInstance> NewMaterialInstances;
 	NewMaterialInstances.Reserve(MaterialBakingProperties.BakedMaterials.Num());
 
+	BakeTask.EnterProgressFrame(1.0f, LOCTEXT("CreatingMaterialInstances", "Creating Material Instances"));
+
+	TArray<FSkeletalMaterial> FaceMeshMaterials = InOutGeneratedAssets.FaceMesh->GetMaterials();
+
 	// Create a new Material Instance for each of the specified materials
 	for (const FMetaHumanBakedMaterialProperties& BakedMaterial : MaterialBakingProperties.BakedMaterials)
 	{
-		UMaterialInstanceConstant* NewInstance = NewObject<UMaterialInstanceConstant>(GeneratedAssetOuter);
-		NewInstance->SetParentEditorOnly(BakedMaterial.Material);
+		const FName NewMaterialName = MakeUniqueObjectName(GeneratedAssetOuter, BakedMaterial.Material->GetClass(), BakedMaterial.Material->GetFName());
 
-		OutGeneratedAssetMetadata.Emplace(NewInstance, BakedMaterial.OutputMaterialFolder, BakedMaterial.OutputMaterialName.ToString());
+		UMaterialInstanceConstant* NewInstance = NewObject<UMaterialInstanceConstant>(GeneratedAssetOuter, NewMaterialName);
+		NewInstance->SetParentEditorOnly(BakedMaterial.Material);
 
 		FGeneratedMaterialInstance NewEntry;
 		NewEntry.MaterialInstance = NewInstance;
 		NewEntry.AdditionalMaterialSlotNames = BakedMaterial.AdditionalMaterialSlotNames;
 
+		// Remove metadata for the material we are replacing so it doesn't get unpacked
+		if (const FSkeletalMaterial* FoundMaterial = Algo::FindBy(FaceMeshMaterials, BakedMaterial.PrimaryMaterialSlotName, &FSkeletalMaterial::MaterialSlotName))
+		{
+			InOutGeneratedAssets.RemoveAssetMetadata(FoundMaterial->MaterialInterface);
+		}
+
+		// Add the replacement material to the list
+		InOutGeneratedAssets.Metadata.Emplace(NewInstance, BakedMaterial.OutputMaterialFolder, BakedMaterial.OutputMaterialName.ToString());
+
 		NewMaterialInstances.Add(BakedMaterial.PrimaryMaterialSlotName, NewEntry);
 	}
-	
-	TArray<FSkeletalMaterial> FaceMeshMaterials = FaceMesh->GetMaterials();
 
 	struct FGeneratedTexture
 	{
@@ -712,6 +767,8 @@ bool UMetaHumanDefaultEditorPipelineBase::TryBakeFaceMaterials(
 	};
 
 	TArray<FGeneratedTexture> GeneratedTextures;
+
+	BakeTask.EnterProgressFrame(1.0f, LOCTEXT("RunningTextureGraphs", "Running Texture Graphs"));
 
 	for (const FMetaHumanTextureGraphOutputProperties& Graph : MaterialBakingProperties.TextureGraphs)
 	{
@@ -724,7 +781,7 @@ bool UMetaHumanDefaultEditorPipelineBase::TryBakeFaceMaterials(
 		// If the user wants to keep the TGIs, generate metadata so that they get unpacked
 		if (MaterialBakingProperties.bGenerateTextureGraphInstanceAssets)
 		{
-			FMetaHumanGeneratedAssetMetadata& Metadata = OutGeneratedAssetMetadata.AddDefaulted_GetRef();
+			FMetaHumanGeneratedAssetMetadata& Metadata = InOutGeneratedAssets.Metadata.AddDefaulted_GetRef();
 			Metadata.Object = TextureGraphInstance;
 			Metadata.PreferredSubfolderPath = TEXT("TextureGraphs");
 			Metadata.PreferredName = TextureGraphInstance->GetName();
@@ -774,16 +831,7 @@ bool UMetaHumanDefaultEditorPipelineBase::TryBakeFaceMaterials(
 				if (!MaterialBakingProperties.bGenerateTextureGraphInstanceAssets)
 				{
 					// The user doesn't want to keep the source materials, so remove them from the list of assets to unpack
-
-					const int32 MetadataIndex = OutGeneratedAssetMetadata.IndexOfByPredicate([SourceMaterial](const FMetaHumanGeneratedAssetMetadata& Metadata)
-						{
-							return Metadata.Object == SourceMaterial;
-						});
-
-					if (MetadataIndex != INDEX_NONE)
-					{
-						OutGeneratedAssetMetadata.RemoveAt(MetadataIndex);
-					}
+					InOutGeneratedAssets.RemoveAssetMetadata(SourceMaterial);
 				}
 			}
 
@@ -830,25 +878,29 @@ bool UMetaHumanDefaultEditorPipelineBase::TryBakeFaceMaterials(
 				OutputSettings->BaseName = OutputTexture.OutputTextureName;
 			}
 
-			if (NewMaterialInstances.Contains(OutputTexture.OutputMaterialSlotName))
+			for (const FName& OutputMaterialSlotName : OutputTexture.OutputMaterialSlotNames)
 			{
-				FGeneratedTexture& GeneratedTexture = GeneratedTextures.AddDefaulted_GetRef();
-				GeneratedTexture.MaterialInstance = NewMaterialInstances[OutputTexture.OutputMaterialSlotName].MaterialInstance;
-				GeneratedTexture.ParameterName = OutputTexture.OutputMaterialParameterName;
-						
-				const FString PackageName = OutputSettings->FolderPath.ToString() / OutputSettings->BaseName.ToString();
-				const FString AssetPath = FString::Format(TEXT("{0}.{1}"), { PackageName, OutputSettings->BaseName.ToString() });
-				GeneratedTexture.Texture = TSoftObjectPtr<UTexture>(FSoftObjectPath(AssetPath));
-			}
-			else
-			{
-				const FText Message = FText::Format(
-					LOCTEXT("BakeFaceMatsFailure_BakedMaterialNotFound", "Failed to find a Baked Material entry with PrimaryMaterialSlotName set to {0}. This is being referenced by an output texture."),
-					FText::FromName(OutputTexture.OutputMaterialSlotName));
+				if (NewMaterialInstances.Contains(OutputMaterialSlotName))
+				{
+					FGeneratedTexture& GeneratedTexture = GeneratedTextures.AddDefaulted_GetRef();
+					GeneratedTexture.MaterialInstance = NewMaterialInstances[OutputMaterialSlotName].MaterialInstance;
+					GeneratedTexture.ParameterName = OutputTexture.OutputMaterialParameterName;
 
-				FMessageLog(UE::MetaHuman::MessageLogName).Error(Message);
+					const FString PackageName = OutputSettings->FolderPath.ToString() / OutputSettings->BaseName.ToString();
+					const FString AssetPath = FString::Format(TEXT("{0}.{1}"), { PackageName, OutputSettings->BaseName.ToString() });
+					GeneratedTexture.Texture = TSoftObjectPtr<UTexture>(FSoftObjectPath(AssetPath));
+				}
+				else
+				{
+					const FText Message = FText::Format(
+						LOCTEXT("BakeFaceMatsFailure_BakedMaterialNotFound", "Failed to find a Baked Material entry with PrimaryMaterialSlotName set to {0}. This is being referenced by an output texture."),
+						FText::FromName(OutputMaterialSlotName));
 
-				return false;
+					FMessageLog(UE::MetaHuman::MessageLogName).Error(Message);
+
+					return false;
+
+				}
 			}
 		}
 
@@ -859,11 +911,23 @@ bool UMetaHumanDefaultEditorPipelineBase::TryBakeFaceMaterials(
 		Task->ActivateBlocking(nullptr);
 	}
 
+	BakeTask.EnterProgressFrame(1.0f, LOCTEXT("AssigningGeneratedTextures", "Assigning baked textures"));
+
 	for (const FGeneratedTexture& GeneratedTexture : GeneratedTextures)
 	{
 		UTexture* ActualTexture = GeneratedTexture.Texture.Get();
 		if (ActualTexture)
 		{
+			// Texture Graph generated textures are created with RF_MarkAsRootSet, which means they won't be garbage collected, even when not being referenced.
+			// This is important when exporting to UEFN as the project is mounted as a plugin and if there are objects that are not garbage collected the plugin
+			// will fail to unload. The textures exported here are meant to be referenced by some material so its safe to remove them from root here
+			ActualTexture->RemoveFromRoot();
+
+			// Add the texture metadata to the list of generated assets
+			FMetaHumanGeneratedAssetMetadata TextureMetadata;
+			TextureMetadata.Object = ActualTexture;
+			InOutGeneratedAssets.Metadata.Emplace(TextureMetadata);
+
 			GeneratedTexture.MaterialInstance->SetTextureParameterValueEditorOnly(GeneratedTexture.ParameterName, ActualTexture);
 		}
 		else
@@ -877,6 +941,8 @@ bool UMetaHumanDefaultEditorPipelineBase::TryBakeFaceMaterials(
 			return false;
 		}
 	}
+
+	BakeTask.EnterProgressFrame(1.0f, LOCTEXT("AssigningMaterials", "Assigning materials to Face mesh"));
 
 	for (const TPair<FName, FGeneratedMaterialInstance>& NewMaterialInstance : NewMaterialInstances)
 	{
@@ -898,7 +964,7 @@ bool UMetaHumanDefaultEditorPipelineBase::TryBakeFaceMaterials(
 				return false;
 			}
 		}
-		
+
 		// Additional slots
 		for (const FName AdditionalMaterialSlotName : NewMaterialInstance.Value.AdditionalMaterialSlotNames)
 		{
@@ -920,7 +986,7 @@ bool UMetaHumanDefaultEditorPipelineBase::TryBakeFaceMaterials(
 		}
 	}
 
-	FaceMesh->SetMaterials(FaceMeshMaterials);
+	InOutGeneratedAssets.FaceMesh->SetMaterials(FaceMeshMaterials);
 	return true;
 }
 
