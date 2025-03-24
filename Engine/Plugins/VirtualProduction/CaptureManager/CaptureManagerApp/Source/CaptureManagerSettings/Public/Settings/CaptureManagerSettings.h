@@ -72,7 +72,7 @@ public:
 		meta = (EditCondition = "bEnableThirdPartyEncoder", EditConditionHides))
 	FText AudioCommandTokens;
 
-	/** Placeholder for a list of the automatic tokens, set from the customization. */
+	/** General tokens */
 	UPROPERTY(VisibleAnywhere, Category = "Templates")
 	FText GeneralTokens;
 

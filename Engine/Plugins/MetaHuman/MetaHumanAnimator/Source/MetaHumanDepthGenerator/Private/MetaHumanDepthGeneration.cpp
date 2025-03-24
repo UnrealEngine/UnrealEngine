@@ -388,7 +388,7 @@ bool FMetaHumanDepthGeneration::GenerateFootageCaptureDataDepth(UFootageCaptureD
 
 	if (!IModularFeatures::Get().IsModularFeatureAvailable(IFaceTrackerNodeImplFactory::GetModularFeatureName()))
 	{
-		UE_LOG(LogMetaHumanDepthGeneration, Error, TEXT("Unable to generate depth images. Please make sure Depth Processing plugin is enabled"));
+		UE_LOG(LogMetaHumanDepthGeneration, Error, TEXT("Unable to generate depth images. Please make sure Depth Processing plugin is enabled. (Available on Fab)"));
 		return false;
 	}
 

@@ -1545,7 +1545,7 @@ bool UMetaHumanIdentityFace::RunPredictiveSolverTraining()
 {
 	if (!IModularFeatures::Get().IsModularFeatureAvailable(IPredictiveSolverInterface::GetModularFeatureName()))
 	{
-		UE_LOG(LogMetaHumanIdentity, Error, TEXT("Unable to prepare Identity for Performance. Please make sure Depth Processing plugin is enabled"));
+		UE_LOG(LogMetaHumanIdentity, Error, TEXT("Unable to prepare Identity for Performance. Please make sure Depth Processing plugin is enabled. (Available on Fab)"));
 		return false;
 	}
 

@@ -60,7 +60,7 @@ void UMetaHumanFaceFittingSolver::LoadPredictiveSolver()
 	}
 	else
 	{
-		UE_LOG(LogMetaHumanConfig, Error, TEXT("Unable to load predictive solver. Please make sure the Depth Processing plugin is enabled"));
+		UE_LOG(LogMetaHumanConfig, Error, TEXT("Unable to load predictive solver. Please make sure the Depth Processing plugin is enabled. (Available on Fab)"));
 	}
 }
 

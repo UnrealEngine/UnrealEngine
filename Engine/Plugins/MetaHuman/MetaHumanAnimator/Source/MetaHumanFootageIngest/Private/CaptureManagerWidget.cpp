@@ -37,6 +37,9 @@
 
 #include "LiveLinkHubLauncherUtils.h"
 #include "SWarningOrErrorBox.h"
+#include "Features/IModularFeatures.h"
+#include "MetaHumanFaceTrackerInterface.h"
+
 
 namespace
 {
@@ -245,7 +248,9 @@ void SCaptureManagerWidget::Construct(const FArguments& InArgs, const TSharedPtr
 
 	GenerateToolbar();
 
-	FText CaptureManagerWarningText = LOCTEXT("CaptureManagerMoved", "Capture Manager has moved to Live Link Hub and will be removed from Unreal Editor in 5.7");
+	GenerateMessageWidget();
+
+	FText CaptureManagerWarningText = LOCTEXT("CaptureManagerMoved", "Capture Manager has moved to Live Link Hub and will be removed from Unreal Editor in 5.8");
 
 	ChildSlot
 		[
@@ -260,6 +265,12 @@ void SCaptureManagerWidget::Construct(const FArguments& InArgs, const TSharedPtr
 				.FillHeight(1.0f)
 				[
 					TabManager->RestoreFrom(Layout, OwningWindow).ToSharedRef()
+				]
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				.Padding(FMargin(0.0f, 8.0f, 0.0f, 4.0f))
+				[
+					MessageWidget.ToSharedRef()
 				]
 				+ SVerticalBox::Slot()
 				.AutoHeight()
@@ -1049,6 +1060,28 @@ TSharedRef<SWidget> SCaptureManagerWidget::GenerateQuickSettingsMenu()
 	UToolMenu* FoundMenu = ToolMenus->FindMenu(ToolBarName);
 
 	return UToolMenus::Get()->GenerateWidget(QuickSettingsMenuName, FoundMenu->Context);
+}
+
+void SCaptureManagerWidget::GenerateMessageWidget()
+{
+	if (!IModularFeatures::Get().IsModularFeatureAvailable(IFaceTrackerNodeImplFactory::GetModularFeatureName()))
+	{
+		FText DepthWarningMessage = LOCTEXT("DepthPluginNotEnabled", "Some MetaHuman Animator processes may not function as expected. Please make sure the Depth Processing plugin is enabled. (Available on Fab)");
+
+		MessageWidget =
+			SNew(SWarningOrErrorBox)
+			.MessageStyle(EMessageStyle::Warning)
+			.Message(DepthWarningMessage);
+	}
+	else
+	{
+		MessageWidget = SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			[
+				SNew(SBox)
+			];
+	}
 }
 
 FTabSpawnerEntry& SCaptureManagerWidget::RegisterCaptureSourcesTabSpawner()

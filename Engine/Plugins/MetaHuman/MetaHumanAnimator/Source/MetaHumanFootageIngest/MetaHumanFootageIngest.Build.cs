@@ -57,6 +57,7 @@ public class MetaHumanFootageIngest : ModuleRules
 			"MetaHumanCaptureUtils",
 			"MetaHumanCoreEditor",
 			"CaptureDataCore",
+			"MeshTrackerInterface",
 			"WorkspaceMenuStructure",
 			"CaptureDataUtils",
 			"LauncherPlatform",

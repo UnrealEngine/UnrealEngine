@@ -37,15 +37,15 @@ public:
 	/** Get the calibration naming tokens for Capture Manager Editor. */
 	TObjectPtr<const UCaptureManagerLensFileNamingTokens> GetLensFileNamingTokens() const;
 
-	/** Location where the take data after the conversion process will be uploaded to. */
+	/** Location to store ingested media data. */
 	UPROPERTY(config, EditAnywhere, Category = "Import")
 	FDirectoryPath MediaDirectory;
 
-	/** Content Browser location where the assets will be created. */
+	/** Content Browser location where assets will be created. */
 	UPROPERTY(config, EditAnywhere, Category = "Import", meta = (ContentDir, RelativeToGameContentDir))
 	FDirectoryPath ImportDirectory;
 
-	/** Option to automatically save the assets after the Ingest process. */
+	/** Option to automatically save the assets after the ingest process. */
 	UPROPERTY(config, EditAnywhere, Category = "Import")
 	bool bAutoSaveAssets = true;
 
@@ -101,7 +101,7 @@ public:
 	UPROPERTY(VisibleAnywhere, Category = "Import")
 	FText ImportTokens;
 
-	/** Placeholder for a list of the automatic tokens, set from the customization. */
+	/** Global tokens. */
 	UPROPERTY(VisibleAnywhere, Category = "Templates")
 	FText GlobalTokens;
 

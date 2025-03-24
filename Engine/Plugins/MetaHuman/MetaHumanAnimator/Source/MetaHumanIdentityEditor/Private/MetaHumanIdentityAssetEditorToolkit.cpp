@@ -3005,7 +3005,7 @@ FText FMetaHumanIdentityAssetEditorToolkit::GetPrepareForPerformanceButtonToolti
 {
 	if (!bDepthProcessingEnabled)
 	{
-		return LOCTEXT("PrepareForPerformanceButtonDisabledNoPluginTooltip", "To enable this option please make sure Depth Processing plugin is enabled");
+		return LOCTEXT("PrepareForPerformanceButtonDisabledNoPluginTooltip", "To enable this option please make sure Depth Processing plugin is enabled. (Available on Fab)");
 	}
 
 	const FMetaHumanIdentityEditorCommands& Commands = FMetaHumanIdentityEditorCommands::Get();

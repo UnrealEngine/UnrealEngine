@@ -125,6 +125,8 @@ private:
 	class UToolMenu* GenerateSettingsToolbar(struct FToolMenuContext& MenuContext);
 	static TSharedRef<SWidget> GenerateQuickSettingsMenu();
 
+	void GenerateMessageWidget();
+
 	const static FName ToolMenuToolbarName;
 	const static FName DefaultToolbarName;
 
@@ -140,6 +142,9 @@ private:
 	/** Additional widgets to be added to the toolbar */
 	TArray<TSharedRef<SWidget>> ToolbarWidgets;
 	bool bIsInitialized = false;
+
+	/** The information message widget */
+	TSharedPtr<SWidget> MessageWidget;
 
 //AssetEditorToolkit API End
 

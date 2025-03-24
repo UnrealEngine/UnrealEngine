@@ -1678,7 +1678,7 @@ FText UMetaHumanPerformance::GetCannotProcessTooltipText() const
 		{
 			if (!IModularFeatures::Get().IsModularFeatureAvailable(IFaceTrackerNodeImplFactory::GetModularFeatureName()))
 			{
-				return FText::Format(LOCTEXT("CannotProcessFootagePluginDisabledTooltipText", "{0} please make sure the Depth Processing plugin is enabled"), ToEnableThisOption);
+				return FText::Format(LOCTEXT("CannotProcessFootagePluginDisabledTooltipText", "{0} please make sure the Depth Processing plugin is enabled. (Available on Fab)"), ToEnableThisOption);
 			}
 
 			UFootageCaptureData::FVerifyResult VerifyResult = FootageCaptureData->VerifyData(UCaptureData::EInitializedCheck::Full);
