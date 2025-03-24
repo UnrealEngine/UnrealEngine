@@ -2,6 +2,7 @@
 
 #include "ViewportToolbar/UnrealEdViewportToolbar.h"
 
+#include "AdvancedPreviewSceneCommands.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "DebugViewModeHelpers.h"
 #include "EditorInteractiveGizmoManager.h"
@@ -599,39 +600,6 @@ float GetCamSpeedScalarSliderPosition(const TSharedRef<SEditorViewport>& InEdito
 	}
 
 	return CamSpeedScalar;
-}
-
-void AddShowGridToggle(UToolMenu* InMenu)
-{
-	// Show Grid Toggle
-	if (UUnrealEdViewportToolbarContext* EditorViewportContext = InMenu->FindContext<UUnrealEdViewportToolbarContext>())
-	{
-		if (EditorViewportContext->bShowGridToggleInPreviewSceneSettings)
-		{
-			FToolMenuSection& ProfileOptionsSection = InMenu->FindOrAddSection(
-				"AssetViewerProfileOptionsSection", LOCTEXT("AssetViewerProfileOptionsSectionLabel", "Preview Scene Options")
-			);
-
-			if (const TSharedPtr<SEditorViewport> ViewportWidget = EditorViewportContext->Viewport.Pin())
-			{
-				if (TSharedPtr<FEditorViewportClient> ViewportClient = ViewportWidget->GetViewportClient())
-				{
-					ProfileOptionsSection.AddEntry(FToolMenuEntry::InitMenuEntry(
-						"ShowGrid",
-						LOCTEXT("PreviewSceneGridToggleLabel", "Grid"),
-						LOCTEXT("PreviewSceneGridToggleTooltip", "Displays the viewport grid."),
-						FSlateIcon(FAppStyle::GetAppStyleSetName(), "ViewportToolbar.SetShowGrid"),
-						FUIAction(
-							FExecuteAction::CreateSP(ViewportClient.ToSharedRef(), &FEditorViewportClient::SetShowGrid),
-							FCanExecuteAction(),
-							FIsActionChecked::CreateSP(ViewportClient.ToSharedRef(), &FEditorViewportClient::IsSetShowGridChecked)
-						),
-						EUserInterfaceActionType::ToggleButton
-					));
-				}
-			}
-		}
-	}
 }
 
 } // namespace UE::UnrealEd::Private
@@ -2410,7 +2378,6 @@ TSharedRef<SWidget> CreateCameraMenuWidget(const TSharedRef<SEditorViewport>& In
 			UUnrealEdViewportToolbarContext* const ContextObject =
 				UE::UnrealEd::CreateViewportToolbarDefaultContext(InViewport);
 
-			ContextObject->bExposureSectionLivesInCameraMenu = bInShowExposureSettings;
 			MenuContext.AddObject(ContextObject);
 		}
 	}
@@ -2940,8 +2907,6 @@ FToolMenuEntry CreateAssetViewerProfileSubmenu()
 									EUserInterfaceActionType::RadioButton
 								);
 							}
-
-							Private::AddShowGridToggle(Submenu);
 						}
 					),
 					false,
@@ -3044,8 +3009,11 @@ void ExtendPreviewSceneSettingsWithTabEntry(FName InAssetViewerProfileSubmenuNam
 	{
 		return;
 	}
-
+	
 	FToolMenuSection& PreviewMeshSection = Submenu->FindOrAddSection("PreviewSceneTabOpeningSection");
+	PreviewMeshSection.Alignment = EToolMenuSectionAlign::Last;
+
+	PreviewMeshSection.AddSeparator("PreviewSceneTabOpeningSeparator");
 
 	FToolUIAction UIAction;
 	UIAction.ExecuteAction = FToolMenuExecuteAction::CreateLambda(

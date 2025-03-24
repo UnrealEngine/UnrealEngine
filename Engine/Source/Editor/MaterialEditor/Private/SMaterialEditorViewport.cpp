@@ -49,6 +49,7 @@
 #include "ViewportToolbar/UnrealEdViewportToolbar.h"
 
 #define LOCTEXT_NAMESPACE "MaterialEditor"
+#include "AdvancedPreviewSceneMenus.h"
 #include "MaterialEditorTabs.h"
 #include "PreviewProfileController.h"
 #include "SMaterialEditorTopologyWidget.h"
@@ -911,7 +912,7 @@ void SMaterialEditor3DPreviewViewport::OnAssetViewerSettingsChanged(const FName&
 			EditorViewportClient->SetRealtime(true);
 		}
 	}
-	else if (InPropertyName == GET_MEMBER_NAME_CHECKED(FPreviewSceneProfile, ProfileName))
+	else
 	{
 		// If the profile changes, refresh the viewport for it to take effect
 		RefreshViewport();
@@ -983,10 +984,10 @@ TSharedPtr<SWidget> SMaterialEditor3DPreviewViewport::BuildViewportToolbar()
 			// Add Preview Scene Submenu
 			{
 				const FName AssetViewerProfileMenuName = "MaterialEditor.ViewportToolbar.AssetViewerProfile";
+				RightSection.AddEntry(UE::UnrealEd::CreateAssetViewerProfileSubmenu());
+				UE::AdvancedPreviewScene::Menus::ExtendAdvancedPreviewSceneSettings(AssetViewerProfileMenuName);
 				UE::MaterialEditor::ExtendPreviewSceneSettingsSubmenu(AssetViewerProfileMenuName);
 				UE::UnrealEd::ExtendPreviewSceneSettingsWithTabEntry(AssetViewerProfileMenuName);
-
-				RightSection.AddEntry(UE::UnrealEd::CreateAssetViewerProfileSubmenu());
 			}
 		}
 	}
@@ -994,6 +995,7 @@ TSharedPtr<SWidget> SMaterialEditor3DPreviewViewport::BuildViewportToolbar()
 	FToolMenuContext ViewportToolbarContext;
 	{
 		ViewportToolbarContext.AppendCommandList(GetCommandList());
+		ViewportToolbarContext.AppendCommandList(AdvancedPreviewScene->GetCommandList());
 
 		// Add the UnrealEd viewport toolbar context.
 		{

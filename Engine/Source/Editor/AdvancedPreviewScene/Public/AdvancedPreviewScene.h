@@ -58,15 +58,26 @@ public:
 	const int32 GetCurrentProfileIndex() const;
 	const bool IsUsingPostProcessing() const;
 
+	TSharedPtr<FUICommandList> GetCommandList() const { return UICommandList; }
+
 protected:
-	/** Bind our command bindings to handlers */
-	void BindCommands();
+	/** Create and map the command list. */
+	virtual void BindCommands();
+	
+	/** Add commands to a provided command list. */
+	virtual TSharedRef<FUICommandList> CreateCommandList();
 
 	/** Toggle the sky sphere on and off */
 	void HandleToggleEnvironment();
+	
+	/** Whether the sky sphere is on. */
+	bool IsEnvironmentEnabled() const;
 
 	/** Toggle the floor mesh on and off */
 	void HandleToggleFloor();
+
+	/** Whether the floor is on */
+	bool IsFloorEnabled() const;
 
 	/** Toggle post processing on and off */
 	void HandleTogglePostProcessing();

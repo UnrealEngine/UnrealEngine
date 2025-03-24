@@ -12,7 +12,7 @@
 
 class FUICommandInfo;
 
-class FAdvancedPreviewSceneCommands : public TCommands<FAdvancedPreviewSceneCommands>
+class ADVANCEDPREVIEWSCENE_API FAdvancedPreviewSceneCommands : public TCommands<FAdvancedPreviewSceneCommands>
 {
 
 public:

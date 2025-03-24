@@ -557,6 +557,7 @@ void UE::AnimationEditor::FillShowSubmenu(UToolMenu* InMenu, bool bInShowViewpor
 						.IncludeFlag(FEngineShowFlags::SF_Collision)
 						.IncludeFlag(FEngineShowFlags::SF_Particles)
 						.IncludeFlag(FEngineShowFlags::SF_Translucency)
+						.IncludeFlag(FEngineShowFlags::SF_Grid)
 						// Post Processing
 						.IncludeFlag(FEngineShowFlags::SF_Bloom)
 						.IncludeFlag(FEngineShowFlags::SF_DepthOfField)
@@ -1436,8 +1437,7 @@ void UE::AnimationEditor::ExtendPreviewSceneSettingsSubmenu(FName InSubmenuName)
 
 				// Scene Setup
 				{
-					FToolMenuSection& SceneSetupSection =
-						InDynamicMenu->FindOrAddSection("SceneSetup", LOCTEXT("SceneSetupLabel", "Scene Setup"));
+					FToolMenuSection& SceneSetupSection = InDynamicMenu->FindOrAddSection("PreviewSceneSettings");
 					FToolMenuEntry FloorOffsetEntry = FToolMenuEntry::InitWidget(
 						"FloorOffset",
 						MakeFloorOffsetWidget(AnimEditorViewportTab),

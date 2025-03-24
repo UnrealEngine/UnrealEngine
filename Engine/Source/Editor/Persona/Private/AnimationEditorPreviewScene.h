@@ -390,7 +390,11 @@ public:
 	bool IsPlaybackSpeedSelected(int32 InPlaybackSpeedMode) const;
 
 	/** Return the list of commands of the preview scene which are bound to delegates */
-	const TSharedPtr<FUICommandList_Pinnable>& GetCommandList() const { return UICommandList; }
+	TSharedPtr<FUICommandList_Pinnable> GetPinnedCommandList() const;
+
+protected:
+	virtual void BindCommands() override;
+	virtual TSharedRef<FUICommandList> CreateCommandList() override;
 
 private:
 	/** Set preview mesh internal use only. The mesh should be verified by now. */
@@ -430,8 +434,6 @@ private:
 	}
 
 	void OnSetPlaybackSpeed(int32 InPlaybackSpeedMode);
-
-	void RegisterCommands();
 
 private:
 	/** The one and only actor we have */
@@ -559,7 +561,4 @@ private:
 
 	/** Selected playback speed mode, used for deciding scale */
 	EAnimationPlaybackSpeeds::Type AnimationPlaybackSpeedMode = EAnimationPlaybackSpeeds::Normal;
-
-	/** Commands that are bound to delegates*/
-	TSharedPtr<FUICommandList_Pinnable> UICommandList;
 };

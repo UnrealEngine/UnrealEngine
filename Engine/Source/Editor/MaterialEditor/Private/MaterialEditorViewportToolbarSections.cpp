@@ -95,37 +95,28 @@ void UE::MaterialEditor::ExtendPreviewSceneSettingsSubmenu(FName InSubmenuName)
 		return;
 	}
 
+	FToolMenuSection& PreviewMeshSection = Submenu->FindOrAddSection(
+		"AssetViewerPreviewMeshSection", LOCTEXT("AssetViewerPreviewMeshSectionLabel", "Preview Mesh Options")
+	);
+
+	for (const TSharedPtr<FUICommandInfo>& Command : {
+			 FMaterialEditorCommands::Get().SetSpherePreview,
+			 FMaterialEditorCommands::Get().SetCylinderPreview,
+			 FMaterialEditorCommands::Get().SetPlanePreview,
+			 FMaterialEditorCommands::Get().SetCubePreview,
+		 })
 	{
-		FToolMenuSection& PreviewMeshSection = Submenu->FindOrAddSection(
-			"AssetViewerPreviewMeshSection", LOCTEXT("AssetViewerPreviewMeshSectionLabel", "Preview Mesh Options")
-		);
-
-		for (const TSharedPtr<FUICommandInfo>& Command : {
-				 FMaterialEditorCommands::Get().SetSpherePreview,
-				 FMaterialEditorCommands::Get().SetCylinderPreview,
-				 FMaterialEditorCommands::Get().SetPlanePreview,
-				 FMaterialEditorCommands::Get().SetCubePreview,
-			 })
-		{
-			FToolMenuEntry& Entry = PreviewMeshSection.AddMenuEntry(Command);
-			Entry.SetShowInToolbarTopLevel(true);
-			Entry.ToolBarData.ResizeParams.ClippingPriority = 2000;
-		}
-
-		FToolMenuEntry& MeshFromSelectionEntry =
-			PreviewMeshSection.AddMenuEntry(FMaterialEditorCommands::Get().SetPreviewMeshFromSelection);
-		MeshFromSelectionEntry.Label = LOCTEXT("SetPreviewMeshFromSelectionLabel", "Static Mesh in Content Browser");
-		MeshFromSelectionEntry.Icon = FSlateIconFinder::FindIconForClass(UStaticMesh::StaticClass());
-		MeshFromSelectionEntry.SetShowInToolbarTopLevel(true);
-		MeshFromSelectionEntry.ToolBarData.ResizeParams.ClippingPriority = 2000;
+		FToolMenuEntry& Entry = PreviewMeshSection.AddMenuEntry(Command);
+		Entry.SetShowInToolbarTopLevel(true);
+		Entry.ToolBarData.ResizeParams.ClippingPriority = 2000;
 	}
 
-	{
-		FToolMenuSection& ProfileOptionsSection = Submenu->FindOrAddSection(
-			"AssetViewerProfileOptionsSection", LOCTEXT("AssetViewerProfileOptionsSectionLabel", "Preview Scene Options")
-		);
-		ProfileOptionsSection.AddMenuEntry(FMaterialEditorCommands::Get().TogglePreviewBackground);
-	}
+	FToolMenuEntry& MeshFromSelectionEntry =
+		PreviewMeshSection.AddMenuEntry(FMaterialEditorCommands::Get().SetPreviewMeshFromSelection);
+	MeshFromSelectionEntry.Label = LOCTEXT("SetPreviewMeshFromSelectionLabel", "Static Mesh in Content Browser");
+	MeshFromSelectionEntry.Icon = FSlateIconFinder::FindIconForClass(UStaticMesh::StaticClass());
+	MeshFromSelectionEntry.SetShowInToolbarTopLevel(true);
+	MeshFromSelectionEntry.ToolBarData.ResizeParams.ClippingPriority = 2000;
 }
 
 #undef LOCTEXT_NAMESPACE

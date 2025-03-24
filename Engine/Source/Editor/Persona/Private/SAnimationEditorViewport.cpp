@@ -2,6 +2,8 @@
 
 
 #include "SAnimationEditorViewport.h"
+
+#include "AdvancedPreviewSceneMenus.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Styling/AppStyle.h"
@@ -21,6 +23,7 @@
 #include "AnimViewportLODCommands.h"
 #include "AnimViewportPlaybackCommands.h"
 #include "AnimPreviewInstance.h"
+#include "AssetViewerSettings.h"
 #include "Widgets/Input/STextComboBox.h"
 #include "IEditableSkeleton.h"
 #include "EditorViewportCommands.h"
@@ -275,10 +278,10 @@ TSharedPtr<SWidget> SAnimationEditorViewport::BuildViewportToolbar()
 			// Add Preview Scene Submenu
 			{
 				const FName AssetViewerProfileMenuName = "AnimationEditor.ViewportToolbar.AssetViewerProfile";
+				RightSection.AddEntry(UE::UnrealEd::CreateAssetViewerProfileSubmenu());
+				UE::AdvancedPreviewScene::Menus::ExtendAdvancedPreviewSceneSettings(AssetViewerProfileMenuName);
 				UE::AnimationEditor::ExtendPreviewSceneSettingsSubmenu(AssetViewerProfileMenuName);
 				UE::UnrealEd::ExtendPreviewSceneSettingsWithTabEntry(AssetViewerProfileMenuName);
-
-				RightSection.AddEntry(UE::UnrealEd::CreateAssetViewerProfileSubmenu());
 			}
 
 			// Add the "Physics" sub menu (only shown when bShowPhysicsMenu is true)
@@ -291,6 +294,13 @@ TSharedPtr<SWidget> SAnimationEditorViewport::BuildViewportToolbar()
 
 	FToolMenuContext ViewportToolbarContext;
 	{
+		ViewportToolbarContext.AppendCommandList(GetCommandList());
+		
+		if (TSharedPtr<IPersonaPreviewScene> PreviewScene = PreviewScenePtr.Pin())
+		{
+			ViewportToolbarContext.AppendCommandList(PreviewScene->GetCommandList());
+		}
+	
 		if (TSharedPtr<SAnimationEditorViewportTabBody> TabBody = TabBodyPtr.Pin())
 		{
 			ViewportToolbarContext.AppendCommandList(TabBody->GetCommandList());
@@ -307,7 +317,6 @@ TSharedPtr<SWidget> SAnimationEditorViewport::BuildViewportToolbar()
 			UUnrealEdViewportToolbarContext* const ContextObject =
 				UE::UnrealEd::CreateViewportToolbarDefaultContext(SharedThis(this));
 
-			ContextObject->bShowGridToggleInPreviewSceneSettings = true;
 			ContextObject->AssetEditorToolkit = AssetEditorToolkitPtr;
 			ContextObject->PreviewSettingsTabId = FPersonaTabs::AdvancedPreviewSceneSettingsID;
 
@@ -426,6 +435,8 @@ SAnimationEditorViewportTabBody::~SAnimationEditorViewportTabBody()
 	LevelViewportClient.Reset();
 
 	PendingTransaction.Reset();
+	
+	UAssetViewerSettings::Get()->OnAssetViewerSettingsChanged().RemoveAll(this);
 }
 
 bool SAnimationEditorViewportTabBody::CanUseGizmos() const
@@ -895,6 +906,8 @@ void SAnimationEditorViewportTabBody::Construct(const FArguments& InArgs, const 
 	AddMinLODNotification();
 
 	AddSkinWeightProfileNotification();
+	
+	UAssetViewerSettings::Get()->OnAssetViewerSettingsChanged().AddSP(this, &SAnimationEditorViewportTabBody::OnAssetViewerSettingsChanged);
 }
 
 void SAnimationEditorViewportTabBody::BindCommands()
@@ -1418,7 +1431,7 @@ void SAnimationEditorViewportTabBody::BindCommands()
 
 	if (TSharedPtr<FAnimationEditorPreviewScene> AnimationEditorPreviewScene = PreviewScenePtr.Pin())
 	{
-		PinnedCommands->BindCommandList(AnimationEditorPreviewScene->GetCommandList().ToSharedRef());
+		PinnedCommands->BindCommandList(AnimationEditorPreviewScene->GetPinnedCommandList().ToSharedRef());
 	}
 }
 
@@ -1466,6 +1479,11 @@ int32 SAnimationEditorViewportTabBody::GetLODModelCount() const
 		return PreviewComponent->GetSkeletalMeshAsset()->GetResourceForRendering()->LODRenderData.Num();
 	}
 	return 0;
+}
+
+void SAnimationEditorViewportTabBody::OnAssetViewerSettingsChanged(const FName& InPropertyName)
+{
+	RefreshViewport();
 }
 
 void SAnimationEditorViewportTabBody::OnShowMorphTargets()

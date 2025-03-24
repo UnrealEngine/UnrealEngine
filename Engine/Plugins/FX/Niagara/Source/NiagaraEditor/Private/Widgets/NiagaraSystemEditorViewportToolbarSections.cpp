@@ -198,7 +198,7 @@ void UE::NiagaraSystemEditor::ExtendPreviewSceneSettingsSubmenu(FName InSubmenuN
 
 	//Adds toggle origin axis to menu
 	FToolMenuSection& ProfileOptionsSection = Submenu->FindOrAddSection(
-		"AssetViewerProfileOptionsSection", LOCTEXT("AssetViewerProfileOptionsSectionLabel", "Preview Scene Options")
+		"PreviewSceneSettings", LOCTEXT("AssetViewerProfileOptionsSectionLabel", "Preview Scene Options")
 	);
 	ProfileOptionsSection.AddMenuEntry(
 		FNiagaraEditorCommands::Get().ToggleOriginAxis, 

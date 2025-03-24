@@ -34,7 +34,7 @@ public:
 
 	void Construct(const FArguments& InArgs);
 	SStaticMeshEditorViewport();
-	~SStaticMeshEditorViewport();
+	virtual ~SStaticMeshEditorViewport() override;
 	
 	// FGCObject interface
 	virtual void AddReferencedObjects( FReferenceCollector& Collector ) override;
@@ -159,7 +159,7 @@ public:
 private:
 
 	/** Determines the visibility of the viewport. */
-	bool IsVisible() const override;
+	virtual bool IsVisible() const override;
 
 	/** Implementation of the SetViewModeVertexColor, used to apply the vertex color show flag. */
 	void SetViewModeVertexColorImplementation(bool bValue);
@@ -204,6 +204,8 @@ private:
 	bool IsShowRayTracingFallbackVisible() const;
 
 	void SetFloorAndEnvironmentVisibility(bool bVisible);
+
+	void OnAssetViewerSettingsChanged(const FName& InPropertyName);
 
 	/** Returns the appropriate margin for the overlay, based on the current viewport toolbar configuration */
 	FMargin GetOverlayMargin() const;

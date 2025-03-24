@@ -20,6 +20,7 @@ public class AdvancedPreviewScene : ModuleRules
                 "InputCore",
                 "Slate",
                 "SlateCore",
+				"ToolMenus",
                 "UnrealEd",
             }
         );

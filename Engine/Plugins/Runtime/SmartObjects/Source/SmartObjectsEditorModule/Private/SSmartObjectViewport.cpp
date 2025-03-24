@@ -117,15 +117,6 @@ TSharedPtr<SWidget> SSmartObjectViewport::BuildViewportToolbar()
 				}
 			);
 
-			// Show Grid Toggle settings
-			{
-				// Hide from Show Menu
-				ContextObject->ExcludedShowMenuFlags.AddUnique(FEngineShowFlags::SF_Grid);
-
-				// Show in Preview Scene Settings
-				ContextObject->bShowGridToggleInPreviewSceneSettings = true;
-			}
-
 			ViewportToolbarContext.AddObject(ContextObject);
 		}
 	}

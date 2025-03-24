@@ -104,7 +104,7 @@ FAnimationEditorPreviewScene::FAnimationEditorPreviewScene(const ConstructionVal
 	AWorldSettings* WorldSettings = GetWorld()->GetWorldSettings(true);
 	WorldSettings->bEnableWorldBoundsChecks = false;
 
-	RegisterCommands();
+	BindCommands();
 }
 
 FAnimationEditorPreviewScene::~FAnimationEditorPreviewScene()
@@ -1101,11 +1101,11 @@ void FAnimationEditorPreviewScene::OnSetPlaybackSpeed(int32 InPlaybackSpeedMode)
 	SetAnimationPlaybackSpeedMode(static_cast<EAnimationPlaybackSpeeds::Type>(InPlaybackSpeedMode));
 }
 
-void FAnimationEditorPreviewScene::RegisterCommands()
+void FAnimationEditorPreviewScene::BindCommands()
 {
-	UICommandList = MakeShared<FUICommandList_Pinnable>();
+	IPersonaPreviewScene::BindCommands();
 
-	FUICommandList_Pinnable& CommandList = *UICommandList;
+	FUICommandList_Pinnable& CommandList = *GetPinnedCommandList();
 	FAnimViewportPlaybackCommands::Register();
 	const FAnimViewportPlaybackCommands& ViewportPlaybackCommands = FAnimViewportPlaybackCommands::Get();
 
@@ -1119,6 +1119,16 @@ void FAnimationEditorPreviewScene::RegisterCommands()
 			FIsActionChecked::CreateRaw(this, &FAnimationEditorPreviewScene::IsPlaybackSpeedSelected, i)
 		);
 	}
+}
+
+TSharedRef<FUICommandList> FAnimationEditorPreviewScene::CreateCommandList()
+{
+	return MakeShared<FUICommandList_Pinnable>();
+}
+
+TSharedPtr<FUICommandList_Pinnable> FAnimationEditorPreviewScene::GetPinnedCommandList() const
+{
+	return StaticCastSharedPtr<FUICommandList_Pinnable>(UICommandList);
 }
 
 void FAnimationEditorPreviewScene::EnableWind(bool bEnableWind)

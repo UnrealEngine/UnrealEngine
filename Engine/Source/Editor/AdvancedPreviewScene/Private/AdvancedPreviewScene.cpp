@@ -413,18 +413,29 @@ const UStaticMeshComponent* FAdvancedPreviewScene::GetFloorMeshComponent() const
 
 void FAdvancedPreviewScene::BindCommands()
 {
-	UICommandList = MakeShared<FUICommandList>();
+	UICommandList = CreateCommandList();
 
 	const FAdvancedPreviewSceneCommands& Commands = FAdvancedPreviewSceneCommands::Get();
 
 	UICommandList->MapAction(Commands.ToggleFloor,
-		FExecuteAction::CreateRaw(this, &FAdvancedPreviewScene::HandleToggleFloor));
+		FExecuteAction::CreateRaw(this, &FAdvancedPreviewScene::HandleToggleFloor),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateRaw(this, &FAdvancedPreviewScene::IsFloorEnabled)
+	);
 
 	UICommandList->MapAction(Commands.ToggleEnvironment,
-		FExecuteAction::CreateRaw(this, &FAdvancedPreviewScene::HandleToggleEnvironment));
+		FExecuteAction::CreateRaw(this, &FAdvancedPreviewScene::HandleToggleEnvironment),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateRaw(this, &FAdvancedPreviewScene::IsEnvironmentEnabled)
+	);
 
 	UICommandList->MapAction(Commands.TogglePostProcessing,
 		FExecuteAction::CreateRaw(this, &FAdvancedPreviewScene::HandleTogglePostProcessing));
+}
+
+TSharedRef<FUICommandList> FAdvancedPreviewScene::CreateCommandList()
+{
+	return MakeShared<FUICommandList>();
 }
 
 void FAdvancedPreviewScene::HandleToggleEnvironment()
@@ -432,9 +443,19 @@ void FAdvancedPreviewScene::HandleToggleEnvironment()
 	SetEnvironmentVisibility(!DefaultSettings->Profiles[CurrentProfileIndex].bShowEnvironment);
 }
 
+bool FAdvancedPreviewScene::IsEnvironmentEnabled() const
+{
+	return DefaultSettings->Profiles[CurrentProfileIndex].bShowEnvironment;
+}
+
 void FAdvancedPreviewScene::HandleToggleFloor()
 {
 	SetFloorVisibility(!DefaultSettings->Profiles[CurrentProfileIndex].bShowFloor);
+}
+
+bool FAdvancedPreviewScene::IsFloorEnabled() const
+{
+	return DefaultSettings->Profiles[CurrentProfileIndex].bShowFloor;
 }
 
 void FAdvancedPreviewScene::HandleTogglePostProcessing()

@@ -123,6 +123,7 @@ protected:
 private:
 	virtual bool IsVisible() const override;
 	void OnScreenShotCaptured(UTexture2D* ScreenShot);
+	void OnAssetViewerSettingsChanged(const FName& InPropertyName);
 
 	/** The parent tab where this viewport resides */
 	TWeakPtr<SDockTab> ParentTab;

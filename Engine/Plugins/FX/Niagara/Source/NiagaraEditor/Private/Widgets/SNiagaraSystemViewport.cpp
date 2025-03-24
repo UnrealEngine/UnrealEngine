@@ -3,6 +3,8 @@
 #include "SNiagaraSystemViewport.h"
 
 #include "AdvancedPreviewScene.h"
+#include "AdvancedPreviewSceneMenus.h"
+#include "AssetViewerSettings.h"
 #include "CanvasItem.h"
 #include "DrawDebugHelpers.h"
 #include "EditorViewportCommands.h"
@@ -873,6 +875,8 @@ void SNiagaraSystemViewport::Construct(const FArguments& InArgs, TSharedRef<FNia
 			}
 		);
 	}
+	
+	UAssetViewerSettings::Get()->OnAssetViewerSettingsChanged().AddSP(this, &SNiagaraSystemViewport::OnAssetViewerSettingsChanged);
 }
 
 SNiagaraSystemViewport::~SNiagaraSystemViewport()
@@ -889,6 +893,8 @@ SNiagaraSystemViewport::~SNiagaraSystemViewport()
 	{
 		SystemViewportClient->Viewport = NULL;
 	}
+	
+	UAssetViewerSettings::Get()->OnAssetViewerSettingsChanged().RemoveAll(this);
 }
 
 void SNiagaraSystemViewport::CreateThumbnail(UObject* InScreenShotOwner, TOptional<FGuid> InEmitterToCaptureThumbnailFor)
@@ -1050,6 +1056,11 @@ void SNiagaraSystemViewport::OnScreenShotCaptured(UTexture2D* ScreenShot)
 {
 	OnThumbnailCapturedDelegate.ExecuteIfBound(ScreenShot, EmitterToCaptureThumbnailFor);
 	EmitterToCaptureThumbnailFor.Reset();
+}
+
+void SNiagaraSystemViewport::OnAssetViewerSettingsChanged(const FName& InPropertyName)
+{
+	RefreshViewport();
 }
 
 void SNiagaraSystemViewport::BindCommands()
@@ -1291,9 +1302,10 @@ TSharedPtr<SWidget> SNiagaraSystemViewport::BuildViewportToolbar()
 			// Add Preview Scene Submenu
 			{
 				const FName AssetViewerProfileMenuName = "NiagaraSystemEditor.ViewportToolbar.AssetViewerProfile";
+				RightSection.AddEntry(UE::UnrealEd::CreateAssetViewerProfileSubmenu());
+				UE::AdvancedPreviewScene::Menus::ExtendAdvancedPreviewSceneSettings(AssetViewerProfileMenuName);
 				UE::NiagaraSystemEditor::ExtendPreviewSceneSettingsSubmenu(AssetViewerProfileMenuName);
 				UE::UnrealEd::ExtendPreviewSceneSettingsWithTabEntry(AssetViewerProfileMenuName);
-				RightSection.AddEntry(UE::UnrealEd::CreateAssetViewerProfileSubmenu());
 			}
 		}
 	}
@@ -1301,6 +1313,7 @@ TSharedPtr<SWidget> SNiagaraSystemViewport::BuildViewportToolbar()
 	FToolMenuContext ViewportToolbarContext;
 	{
 		ViewportToolbarContext.AppendCommandList(GetCommandList());
+		ViewportToolbarContext.AppendCommandList(AdvancedPreviewScene->GetCommandList());
 
 		// Add the UnrealEd viewport toolbar context.
 		{
@@ -1329,7 +1342,6 @@ TSharedPtr<SWidget> SNiagaraSystemViewport::BuildViewportToolbar()
 				}
 			);
 
-			ContextObject->bShowGridToggleInPreviewSceneSettings = true;
 			ViewportToolbarContext.AddObject(ContextObject);
 		}
 	}

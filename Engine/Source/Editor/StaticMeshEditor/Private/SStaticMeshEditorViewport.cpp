@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SStaticMeshEditorViewport.h"
+
+#include "AdvancedPreviewSceneMenus.h"
 #include "SStaticMeshEditorViewportToolBar.h"
 #include "StaticMeshViewportLODCommands.h"
 #include "Widgets/SBoxPanel.h"
@@ -14,6 +16,7 @@
 #include "Slate/SceneViewport.h"
 #include "ComponentReregisterContext.h"
 #include "AnalyticsEventAttribute.h"
+#include "AssetViewerSettings.h"
 #include "Interfaces/IAnalyticsProvider.h"
 #include "EngineAnalytics.h"
 #include "Widgets/Docking/SDockTab.h"
@@ -77,6 +80,8 @@ void SStaticMeshEditorViewport::Construct(const FArguments& InArgs)
 	SetPreviewMesh(StaticMesh);
 
 	FCoreUObjectDelegates::OnObjectPropertyChanged.AddRaw(this, &SStaticMeshEditorViewport::OnObjectPropertyChanged);
+	
+	UAssetViewerSettings::Get()->OnAssetViewerSettingsChanged().AddSP(this, &SStaticMeshEditorViewport::OnAssetViewerSettingsChanged);
 }
 
 void SStaticMeshEditorViewport::PopulateViewportOverlays(TSharedRef<SOverlay> Overlay)
@@ -121,6 +126,8 @@ SStaticMeshEditorViewport::~SStaticMeshEditorViewport()
 	{
 		EditorViewportClient->Viewport = NULL;
 	}
+	
+	UAssetViewerSettings::Get()->OnAssetViewerSettingsChanged().RemoveAll(this);
 }
 
 void SStaticMeshEditorViewport::PopulateOverlayText(const TArrayView<FOverlayTextItem> TextItems)
@@ -318,6 +325,11 @@ void SStaticMeshEditorViewport::SetFloorAndEnvironmentVisibility(bool bVisible)
 	{
 		EditorViewportClient->SetFloorAndEnvironmentVisibility(bVisible);
 	}
+}
+
+void SStaticMeshEditorViewport::OnAssetViewerSettingsChanged(const FName& InPropertyName)
+{
+	RefreshViewport();
 }
 
 FMargin SStaticMeshEditorViewport::GetOverlayMargin() const
@@ -1017,8 +1029,10 @@ TSharedPtr<SWidget> SStaticMeshEditorViewport::BuildViewportToolbar()
 
 			// Add Preview Scene Submenu
 			{
-				UE::UnrealEd::ExtendPreviewSceneSettingsWithTabEntry("StaticMeshEditor.ViewportToolbar.AssetViewerProfile");
+				const FName PreviewSceneMenuName = "StaticMeshEditor.ViewportToolbar.AssetViewerProfile";
 				RightSection.AddEntry(UE::UnrealEd::CreateAssetViewerProfileSubmenu());
+				UE::AdvancedPreviewScene::Menus::ExtendAdvancedPreviewSceneSettings(PreviewSceneMenuName);
+				UE::UnrealEd::ExtendPreviewSceneSettingsWithTabEntry(PreviewSceneMenuName);
 			}
 		}
 	}
@@ -1026,6 +1040,7 @@ TSharedPtr<SWidget> SStaticMeshEditorViewport::BuildViewportToolbar()
 	FToolMenuContext ViewportToolbarContext;
 	{
 		ViewportToolbarContext.AppendCommandList(GetCommandList());
+		ViewportToolbarContext.AppendCommandList(PreviewScene->GetCommandList());
 
 		// Add the UnrealEd viewport toolbar context.
 		{
@@ -1033,8 +1048,6 @@ TSharedPtr<SWidget> SStaticMeshEditorViewport::BuildViewportToolbar()
 				UE::UnrealEd::CreateViewportToolbarDefaultContext(SharedThis(this));
 
 			ContextObject->bShowCoordinateSystemControls = false;
-			ContextObject->bShowGridToggleInPreviewSceneSettings = true;
-			ContextObject->ExcludedShowMenuFlags.AddUnique(FEngineShowFlags::SF_Grid);
 
 			ContextObject->AssetEditorToolkit = StaticMeshEditorPtr;
 			ContextObject->PreviewSettingsTabId = FStaticMeshEditor::PreviewSceneSettingsTabId;

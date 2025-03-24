@@ -42,17 +42,6 @@ public:
 	bool bShowCoordinateSystemControls = true;
 
 	/**
-	 * Whether the Grid toggle should be shown in the Preview Scene settings menu or not
-	 */
-	bool bShowGridToggleInPreviewSceneSettings = false;
-
-	/**
-	 * Added for compatibility with Old Toolbar, where Exposure settings lived in View Mode menu.
-	 * New toolbars have Exposure settings in Camera menu.
-	 */
-	bool bExposureSectionLivesInCameraMenu = true;
-
-	/**
 	 * Add flags to this array to remove them from the Show Menu
 	 */
 	TArray<FEngineShowFlags::EShowFlag> ExcludedShowMenuFlags;
