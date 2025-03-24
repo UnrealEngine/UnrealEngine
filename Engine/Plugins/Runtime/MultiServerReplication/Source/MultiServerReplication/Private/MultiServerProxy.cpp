@@ -1062,6 +1062,7 @@ void UProxyNetDriver::AttachPlayerController(APlayerController* PlayerController
 		   *Player->GetName());
 
 	Connection->SetConnectionState(EConnectionState::USOCK_Open);
+	Connection->SetClientHandshakeId(PlayerController->GetClientHandshakeId());
 
 	// It's assumed the connection is not associated with a player controller.	
 	ensure(Connection->PlayerController == nullptr);

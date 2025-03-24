@@ -4984,6 +4984,7 @@ void UNetConnection::HandleClientPlayer( APlayerController *PC, UNetConnection* 
 	UE_LOG(LogNet, Verbose, TEXT("%s setplayer %s"),*PC->GetName(),*LocalPlayer->GetName());
 	LastReceiveTime = Driver->GetElapsedTime();
 	SetConnectionState(EConnectionState::USOCK_Open);
+	SetClientHandshakeId(PC->GetClientHandshakeId());
 	PlayerController = PC;
 	OwningActor = PC;
 
@@ -5109,6 +5110,7 @@ void UChildConnection::HandleClientPlayer(APlayerController* PC, UNetConnection*
 	UE_LOG(LogNet, Verbose, TEXT("%s setplayer %s"), *PC->GetName(), *NewPlayer->GetName());
 	PlayerController = PC;
 	OwningActor = PC;
+	SetClientHandshakeId(PC->GetClientHandshakeId());
 
 	NetConnection->GetOnConnectionOpened().Broadcast(this, PC, NetConnection);
 
