@@ -188,11 +188,14 @@ public:
 	/** Reset the neck exclusion mask */
 	void ResetNeckExclusionMask();
 
-	/** Returns the number of Eyelashes variants |*/
-	int32 GetEyelashesVariantsCount() const;
+	/** Returns the number of variants for variant of name InVariantName (can be "eyelashes" or "teeth") */
+	int32 GetVariantsCount(const FString& InVariantName) const;
 
-	/** Sets Eyelashes variant to State **/
-	void SetEyelashesVariant(TConstArrayView<float> InEyelashesWeights);
+	/** Sets variant of name InVariantName  to State (can be "eyelashes" or "teeth")  **/
+	void SetVariant(const FString& InVariantName, TConstArrayView<float> InVariantWeights);
+
+	/** Set the expression activations for the face state to those defined in the InExpressionActivations map*/	
+	void SetExpressionActivations(TMap<FString, float>& InExpressionActivations);
 
 	/** Returns the maximum number of High Frequency variants supported by the state */
 	int32 GetNumHighFrequencyVariants() const;

@@ -15,6 +15,7 @@
 void SMetaHumanCharacterEditorHeadModelToolView::Construct(const FArguments& InArgs, UMetaHumanCharacterEditorHeadModelTool* InTool)
 {
 	SMetaHumanCharacterEditorToolView::Construct(SMetaHumanCharacterEditorToolView::FArguments(), InTool);
+
 }
 
 UInteractiveToolPropertySet* SMetaHumanCharacterEditorHeadModelToolView::GetToolProperties() const
@@ -62,8 +63,37 @@ void SMetaHumanCharacterEditorHeadModelToolView::MakeToolView()
 
 		MakeEyelashesSubToolView();
 		MakeTeethSubToolView();
+
+		Tool.Pin()->OnPropertySetsModified.AddSP(this, &SMetaHumanCharacterEditorHeadModelToolView::OnPropertySetsModified);
 	}
 }
+
+void SMetaHumanCharacterEditorHeadModelToolView::OnPropertySetsModified()
+{
+	UMetaHumanCharacterHeadModelSubToolBase* EnabledSubToolProperties = Cast<UMetaHumanCharacterHeadModelSubToolBase>(GetToolProperties());
+	if (EnabledSubToolProperties)
+	{
+		UMetaHumanCharacterEditorHeadModelTool* HeadTool = Cast<UMetaHumanCharacterEditorHeadModelTool>(Tool);
+		if (HeadTool)
+		{
+			HeadTool->SetEnabledSubTool(EnabledSubToolProperties, true);
+
+			TArray<UObject*> AllSubToolProperties = Tool->GetToolProperties(false);
+			for (int32 Ind = 0; Ind < AllSubToolProperties.Num(); ++Ind)
+			{
+				if (AllSubToolProperties[Ind] != EnabledSubToolProperties)
+				{
+					UMetaHumanCharacterHeadModelSubToolBase* SubTool = Cast<UMetaHumanCharacterHeadModelSubToolBase>(AllSubToolProperties[Ind]);
+					if (SubTool)
+					{
+						HeadTool->SetEnabledSubTool(SubTool, false);
+					}
+				}
+			}
+		}
+	}
+}
+
 
 UInteractiveToolPropertySet* SMetaHumanCharacterEditorHeadModelToolView::GetEyelashesProperties() const
 {
@@ -123,13 +153,6 @@ void SMetaHumanCharacterEditorHeadModelToolView::MakeTeethSubToolView()
 			.AutoHeight()
 			[
 				SNew(SVerticalBox)
-
-				+ SVerticalBox::Slot()
-				.Padding(4.f)
-				.AutoHeight()
-				[
-					CreateTeethSubToolViewStyleSection()
-				]
 
 				+ SVerticalBox::Slot()
 				.Padding(4.f)
@@ -236,39 +259,6 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorHeadModelToolView::CreateEyelashesS
 	return EyelashesMaterialWidget;
 }
 
-TSharedRef<SWidget> SMetaHumanCharacterEditorHeadModelToolView::CreateTeethSubToolViewStyleSection()
-{
-	UMetaHumanCharacterHeadModelTeethProperties* HeadModelProperties = Cast<UMetaHumanCharacterHeadModelTeethProperties>(GetTeethProperties());
-	FMetaHumanCharacterTeethProperties* TeethProperties = IsValid(HeadModelProperties) ? &HeadModelProperties->Teeth : nullptr;
-	if (!TeethProperties)
-	{
-		return SNullWidget::NullWidget;
-	}
-
-	FProperty* TypeProperty = FMetaHumanCharacterTeethProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterTeethProperties, Type));
-	const TSharedRef<SWidget> TeethStyleWidget =
-		SNew(SMetaHumanCharacterEditorToolPanel)
-		.Label(LOCTEXT("TeethStyleSectionLabel", "Style"))
-		.Content()
-		[
-			SNew(SVerticalBox)
-
-				// Type combo box section
-				+ SVerticalBox::Slot()
-				.HAlign(HAlign_Fill)
-				.VAlign(VAlign_Fill)
-				.Padding(4.f)
-				.AutoHeight()
-				[
-					SNew(SMetaHumanCharacterEditorTileView<EMetaHumanCharacterTeethType>)
-					.OnGetSlateBrush(this, &SMetaHumanCharacterEditorHeadModelToolView::GetTeethSectionBrush)
-					.OnSelectionChanged(this, &SMetaHumanCharacterEditorHeadModelToolView::OnEnumPropertyValueChanged, TypeProperty, static_cast<void*>(TeethProperties))
-					.InitiallySelectedItem(TeethProperties->Type)
-				]
-		];
-
-	return TeethStyleWidget;
-}
 
 TSharedRef<SWidget> SMetaHumanCharacterEditorHeadModelToolView::CreateTeethSubToolViewParametersSection()
 {

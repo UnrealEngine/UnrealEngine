@@ -192,7 +192,7 @@ private:
 
 		MetaHumanCharacterSubsystem->CommitHeadModelSettings(MetaHumanCharacter, InHeadModelSettings);
 
-		// Copy the reference state and apply the HF variant
+		// Copy the reference state and apply the teeth variant
 		TSharedRef<FMetaHumanCharacterIdentity::FState> NewState = MakeShared<FMetaHumanCharacterIdentity::FState>(*ReferenceFaceState);
 		MetaHumanCharacterSubsystem->UpdateTeethVariantFromProperties(NewState, InHeadModelSettings.Teeth);
 		MetaHumanCharacterSubsystem->CommitFaceState(MetaHumanCharacter, NewState);
@@ -272,18 +272,9 @@ void UMetaHumanCharacterHeadModelTeethProperties::PostEditChangeProperty(FProper
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
 	// When the reset to default button is clicked in the details panel ChangeType will have both ValueSet and ResetToDefault bits set
-	if ((PropertyChangedEvent.ChangeType & (EPropertyChangeType::ValueSet | EPropertyChangeType::ResetToDefault)) != 0u)
+	if ((PropertyChangedEvent.ChangeType & (EPropertyChangeType::ValueSet | EPropertyChangeType::ResetToDefault | EPropertyChangeType::Interactive)) != 0u)
 	{
-		bool bIsTeethTypeModified = false;
-		// The Teeth Type property is handled differently since we need to update both texture and face state
-		// TODO check that this is the case
-		const FName PropertyName = PropertyChangedEvent.GetPropertyName();
-		if (PropertyName == GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterTeethProperties, Type))
-		{
-			bIsTeethTypeModified = true;
-		}
-
-		OnTeethPropertyValueSetDelegate.ExecuteIfBound(bIsTeethTypeModified);
+		OnTeethPropertyValueSetDelegate.ExecuteIfBound();
 	}
 }
 
@@ -296,6 +287,30 @@ void UMetaHumanCharacterHeadModelTeethProperties::CopyFrom(const FMetaHumanChara
 {
 	Teeth = InHeadModelSettings.Teeth;
 }
+
+void UMetaHumanCharacterHeadModelTeethProperties::SetEnabled(bool bInIsEnabled)
+{
+	if (bInIsEnabled)
+	{
+		Teeth.EnableShowTeethExpression = true;
+	}
+	else
+	{
+		Teeth.EnableShowTeethExpression = false;
+	}
+}
+
+
+
+void UMetaHumanCharacterEditorHeadModelTool::SetEnabledSubTool(UMetaHumanCharacterHeadModelSubToolBase* InSubTool, bool bInEnabled)
+{
+	if (InSubTool)
+	{
+		InSubTool->SetEnabled(bInEnabled);
+		UpdateHeadModelState();
+	}
+}
+
 
 void UMetaHumanCharacterEditorHeadModelTool::Setup()
 {
@@ -363,7 +378,7 @@ void UMetaHumanCharacterEditorHeadModelTool::Setup()
 	TeethProperties->CopyFrom(Character->HeadModelSettings);
 
 	// Bind to the ValueSet event of the Head Model Properties to fill in the undo stack
-	TeethProperties->OnTeethPropertyValueSetDelegate.BindWeakLambda(this, [this](bool bInIsTeethTypeModified)
+	TeethProperties->OnTeethPropertyValueSetDelegate.BindWeakLambda(this, [this]()
 		{
 			if (UMetaHumanCharacter* Character = UE::ToolTarget::GetTargetMetaHumanCharacter(Target))
 			{
@@ -372,19 +387,9 @@ void UMetaHumanCharacterEditorHeadModelTool::Setup()
 				TeethProperties->CopyTo(NewHeadModelSettings);
 
 				// Add the undo command
-				if (bInIsTeethTypeModified)
-				{
-					TUniquePtr<FMetaHumanCharacterEditorTeethTypeCommandChange> CommandChange =
-						MakeUnique<FMetaHumanCharacterEditorTeethTypeCommandChange>(PreviousHeadModelSettings, NewHeadModelSettings, FaceState.ToSharedRef(), GetToolManager());
-					GetToolManager()->GetContextTransactionsAPI()->AppendChange(Character, MoveTemp(CommandChange), LOCTEXT("TeethTypeCommandChange", "Edit Teeth Type"));
-					bTeethVariantWasModified = true;
-				}
-				else
-				{
-					TUniquePtr<FMetaHumanCharacterEditorHeadModelToolCommandChange> CommandChange =
-						MakeUnique<FMetaHumanCharacterEditorHeadModelToolCommandChange>(PreviousHeadModelSettings, NewHeadModelSettings, GetToolManager());
-					GetToolManager()->GetContextTransactionsAPI()->AppendChange(Character, MoveTemp(CommandChange), LOCTEXT("HeadModelToolCommandChange", "Edit Head Model"));
-				}
+				TUniquePtr<FMetaHumanCharacterEditorHeadModelToolCommandChange> CommandChange =
+					MakeUnique<FMetaHumanCharacterEditorHeadModelToolCommandChange>(PreviousHeadModelSettings, NewHeadModelSettings, GetToolManager());
+				GetToolManager()->GetContextTransactionsAPI()->AppendChange(Character, MoveTemp(CommandChange), LOCTEXT("HeadModelToolCommandChange", "Edit Head Model"));
 
 				PreviousHeadModelSettings = NewHeadModelSettings;
 				bActorWasModified = true;
@@ -403,6 +408,11 @@ void UMetaHumanCharacterEditorHeadModelTool::Shutdown(EToolShutdownType InShutdo
 	Super::Shutdown(InShutdownType);
 
 	EyelashesProperties->SaveProperties(this);
+
+	// disable show teeth
+	TeethProperties->Teeth.EnableShowTeethExpression = false;
+	UpdateHeadModelState();
+
 	TeethProperties->SaveProperties(this);
 }
 

@@ -148,7 +148,7 @@ namespace UE::MetaHuman
 	{
 		int32 VariantIndex = INDEX_NONE;
 		// Check if eyelashes count is the same as the number of types in the enum, not counting "None".
-		if (InFaceState.GetEyelashesVariantsCount() == static_cast<int32>(EMetaHumanCharacterEyelashesType::Count) - 1 && InEyelashesType != EMetaHumanCharacterEyelashesType::Count)
+		if (InFaceState.GetVariantsCount("eyelashes") == static_cast<int32>(EMetaHumanCharacterEyelashesType::Count) - 1 && InEyelashesType != EMetaHumanCharacterEyelashesType::Count)
 		{
 			VariantIndex = static_cast<int32>(InEyelashesType) - 1; // -1 when None is selected.
 		}
@@ -1229,7 +1229,7 @@ void UMetaHumanCharacterEditorSubsystem::UpdateEyelashesVariantFromProperties(TS
 	{
 		EyelashesVariantsWeights[EyelashesIndex] = 1.0f;
 	}
-	InOutFaceState->SetEyelashesVariant(EyelashesVariantsWeights);
+	InOutFaceState->SetVariant("eyelashes", EyelashesVariantsWeights);
 }
 
 
@@ -1242,19 +1242,97 @@ void UMetaHumanCharacterEditorSubsystem::ApplyTeethPropertiesToFaceState(TShared
 	UpdateFaceMeshInternal(InCharacterData, FaceVerticesAndVertexNormals, GetUpdateOptionForEditing(), /*bInUpdateVertexNormals*/ false);
 }
 
-
-void UMetaHumanCharacterEditorSubsystem::UpdateTeethVariantFromProperties(TSharedRef<FMetaHumanCharacterIdentity::FState> /*InOutFaceState*/, const FMetaHumanCharacterTeethProperties& /*InTeethProperties*/) const
+void UMetaHumanCharacterEditorSubsystem::UpdateTeethVariantFromProperties(TSharedRef<FMetaHumanCharacterIdentity::FState> InOutFaceState, const FMetaHumanCharacterTeethProperties& InTeethProperties, bool bInUseExpressions) const
 {
-	// Set the Teeth variant to the actor face state
+	// set the expression activations (add this also as a method of the TeethProperties)
+	TMap<FString, float> ExpressionActivations;
+#if WITH_EDITOR // if in the editor tool, we only want to enable the show teeth expression when the tool is enabled
+	if (InTeethProperties.EnableShowTeethExpression)
+#endif
+	{
+		ExpressionActivations.Add("jaw_open", InTeethProperties.JawOpen);
+		ExpressionActivations.Add("McornerPull_Mstretch_tgt", 1.0f);
+	}
+#if WITH_EDITOR
+	else
 
-	// TODO
-	//TArray<float> TeethVariantsWeights = { 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f };
-	//int32 TeethIndex = UE::MetaHuman::GetTeethVariantIndex(*InOutFaceState, InTeethProperties.Type);
-	//if (TeethIndex > INDEX_NONE)
-	//{
-		//TeethVariantsWeights[TeethIndex] = 1.0f;
-	//}
-	//InOutFaceState->SetTeethVariant(TeethVariantsWeights);
+	{
+		ExpressionActivations.Add("jaw_open", 0.0f);
+		ExpressionActivations.Add("McornerPull_Mstretch_tgt", 0.0f);
+	}
+#endif
+	InOutFaceState->SetExpressionActivations(ExpressionActivations);
+
+	// set the variant weights
+	TArray<float> TeethVariantsWeights;
+	TeethVariantsWeights.SetNumZeroed(InOutFaceState->GetVariantsCount("teeth"));
+
+	const int32 VariationsStartIndex = 15;
+	const int32 TeethCharacterCount = 8;
+
+	// We need to include the default (archetype) character, since it has valid teeth data.
+	float Value = InTeethProperties.Variation * TeethCharacterCount;
+	float MinValue = FMath::Floor(Value);
+	float MaxValue = MinValue + 1.0f;
+
+	float HighValue = FMath::GetRangePct(MinValue, MaxValue, Value);
+	float LowValue = 1.0f - HighValue;
+
+	// Note that HigherIndex will be out of array bounds when Variation = 1.0 and
+	// LowerIndex won't be teeth variation when Variation = 0.0, so don't use them
+	// for array access.
+	int32 LowerIndex = (int32)MinValue + VariationsStartIndex - 1;
+	int32 HigherIndex = LowerIndex + 1;
+
+	for (int32 CharIndex = VariationsStartIndex; CharIndex < VariationsStartIndex + TeethCharacterCount; CharIndex++)
+	{
+		if (CharIndex == LowerIndex && !FMath::IsNearlyZero(LowValue))
+		{
+			TeethVariantsWeights[CharIndex] = LowValue;
+		}
+		else if (CharIndex == HigherIndex && !FMath::IsNearlyZero(HighValue))
+		{
+			TeethVariantsWeights[CharIndex] = HighValue;
+		}
+		else
+		{
+			TeethVariantsWeights[CharIndex] = 0.0f;
+		}
+	}
+
+	// update the properties
+	const int32 ShortOption = 0;
+	const int32 LongOption = 1;
+	const int32 CrowdedOption = 2;
+	const int32 SpacedOption = 3;
+	const int32 UpperShiftRightOption = 4;
+	const int32 UpperShiftLeftOption = 5;
+	const int32 LowerShiftRightOption = 6;
+	const int32 LowerShiftLeftOption = 7;
+	const int32 UnderbiteOption = 8;
+	const int32 OverbiteOption = 9;
+	const int32 OverjetOption = 10;
+	const int32 WornDownOption = 11;
+	const int32 PolycanineOption = 12;
+	const int32 RecedingGumsOption = 13;
+	const int32 NarrowOption = 14;
+	TeethVariantsWeights[ShortOption] = (1.0f - InTeethProperties.ToothLength);
+	TeethVariantsWeights[LongOption] = InTeethProperties.ToothLength;
+	TeethVariantsWeights[CrowdedOption] = (1.0f - InTeethProperties.ToothSpacing);
+	TeethVariantsWeights[SpacedOption] = InTeethProperties.ToothSpacing;
+	TeethVariantsWeights[UpperShiftRightOption] = (1.0f - InTeethProperties.UpperShift);
+	TeethVariantsWeights[UpperShiftLeftOption] = InTeethProperties.UpperShift;
+	TeethVariantsWeights[LowerShiftRightOption] = (1.0f - InTeethProperties.LowerShift);
+	TeethVariantsWeights[LowerShiftLeftOption] = InTeethProperties.LowerShift;
+	TeethVariantsWeights[UnderbiteOption] = (1.0f - InTeethProperties.Overbite);
+	TeethVariantsWeights[OverbiteOption] = InTeethProperties.Overbite;
+	TeethVariantsWeights[OverjetOption] = InTeethProperties.Overjet;
+	TeethVariantsWeights[WornDownOption] = InTeethProperties.WornDown;
+	TeethVariantsWeights[PolycanineOption] = InTeethProperties.Polycanine;
+	TeethVariantsWeights[RecedingGumsOption] = InTeethProperties.RecedingGums;
+	TeethVariantsWeights[NarrowOption] = InTeethProperties.Narrowness;
+
+	InOutFaceState->SetVariant("teeth", TeethVariantsWeights);
 }
 
 
@@ -1540,6 +1618,12 @@ void UMetaHumanCharacterEditorSubsystem::ApplyHeadModelSettings(TNotNull<UMetaHu
 		ApplyEyelashesPropertiesToFaceState(CharacterData, InHeadModelSettings.Eyelashes);
 	}
 	FMetaHumanCharacterSkinMaterials::ApplyEyelashesPropertiesToMaterial(CharacterData->HeadMaterials, InHeadModelSettings.Eyelashes);	
+
+	if (!CharacterData->HeadModelSettings.IsSet() || CharacterData->HeadModelSettings.GetValue().Teeth != InHeadModelSettings.Teeth)
+	{
+		ApplyTeethPropertiesToFaceState(CharacterData, InHeadModelSettings.Teeth);
+	}
+
 }
 
 void UMetaHumanCharacterEditorSubsystem::CommitHeadModelSettings(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, const FMetaHumanCharacterHeadModelSettings& InHeadModelSettings)

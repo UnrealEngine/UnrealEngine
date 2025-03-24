@@ -729,19 +729,34 @@ bool FMetaHumanCharacterIdentity::FState::GetGlobalScale(float& scale) const
 	return Impl->MHCState->GetGlobalScale(scale);
 }
 
-int32 FMetaHumanCharacterIdentity::FState::GetEyelashesVariantsCount() const
-{
-	check(Impl->MHCAPI);
-	return Impl->MHCAPI->GetVariantNames("eyelashes").size();
-}
-
-void FMetaHumanCharacterIdentity::FState::SetEyelashesVariant(TConstArrayView<float> InEyelashesWeights)
+void FMetaHumanCharacterIdentity::FState::SetVariant(const FString & InVariantName, TConstArrayView<float> InVariantWeights)
 {
 	check(Impl->MHCState);
 	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorAPI::State> NewMHCState = Impl->MHCState->Clone();
-	ensure(NewMHCState->SetVariant("eyelashes", InEyelashesWeights.GetData()));
+	ensure(NewMHCState->SetVariant(TCHAR_TO_UTF8(*InVariantName), InVariantWeights.GetData()));
 	Impl->MHCState = NewMHCState;
 }
+
+void FMetaHumanCharacterIdentity::FState::SetExpressionActivations(TMap<FString, float>& InExpressionActivations)
+{
+	check(Impl->MHCState);
+	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorAPI::State> NewMHCState = Impl->MHCState->Clone();
+	std::map<std::string, float> ExpressionActivations;
+	for (const TPair<FString, float>& ExpressionActivation : InExpressionActivations)
+	{
+		ExpressionActivations[TCHAR_TO_UTF8(*ExpressionActivation.Key)] = ExpressionActivation.Value;
+	}
+	ensure(NewMHCState->SetExpressionActivations(ExpressionActivations));
+	Impl->MHCState = NewMHCState;
+}
+
+
+int32 FMetaHumanCharacterIdentity::FState::GetVariantsCount(const FString& InVariantName) const
+{
+	check(Impl->MHCAPI);
+	return Impl->MHCAPI->GetVariantNames(TCHAR_TO_UTF8(*InVariantName)).size();
+}
+
 
 int32 FMetaHumanCharacterIdentity::FState::GetNumHighFrequencyVariants() const
 {

@@ -369,9 +369,6 @@ struct FMetaHumanCharacterTeethProperties
 {
 	GENERATED_BODY()
 
-	UPROPERTY(VisibleAnywhere, Category = "Teeth")
-	EMetaHumanCharacterTeethType Type = EMetaHumanCharacterTeethType::None;
-
 	UPROPERTY(EditAnywhere, Category = "Teeth", meta = (HideAlphaChannel))
 	FLinearColor Color = FLinearColor{ ForceInit };
 
@@ -393,31 +390,33 @@ struct FMetaHumanCharacterTeethProperties
 	float Overbite = 0.5f;
 
 	UPROPERTY(EditAnywhere, Category = "Overjet", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
-	float Overjet = 0.5f;
+	float Overjet = 0.0f;
 
 	UPROPERTY(EditAnywhere, Category = "WornDown", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
-	float WornDown = 0.5f;
+	float WornDown = 0.0f;
 
 	UPROPERTY(EditAnywhere, Category = "Polycanine", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
-	float Polycanine = 0.5f;
+	float Polycanine = 0.0f;
 
 	UPROPERTY(EditAnywhere, Category = "RecedingGums", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
-	float RecedingGums = 0.5f;
+	float RecedingGums = 0.0f;
 
 	UPROPERTY(EditAnywhere, Category = "Narrowness", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
-	float Narrowness = 0.5f;
+	float Narrowness = 0.0f;
 
 	UPROPERTY(EditAnywhere, Category = "Variation", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
-	float Variation = 0.5f;
+	float Variation = 0.0f;
 
 	UPROPERTY(EditAnywhere, Category = "JawOpen", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
 	float JawOpen = 0.0f;
 
+	UPROPERTY(Transient)	
+	bool EnableShowTeethExpression = false;
+
 
 	bool operator==(const FMetaHumanCharacterTeethProperties& InOther) const
 	{
-		return Type == InOther.Type &&
-			Color == InOther.Color &&
+		return Color == InOther.Color &&
 			ToothLength == InOther.ToothLength &&
 			ToothSpacing == InOther.ToothSpacing &&
 			UpperShift == InOther.UpperShift &&

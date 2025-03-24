@@ -40,14 +40,14 @@ private:
 	/** Makes the Teeth subtool view. */
 	void MakeTeethSubToolView();
 
+	/** gets called when the subtool changes */
+	void OnPropertySetsModified();
+
 	/** Creates the section widget for showing the Eyelashes style properties. */
 	TSharedRef<SWidget> CreateEyelashesSubToolViewStyleSection();
 
 	/** Creates the section widget for showing the Eyelashes material properties. */
 	TSharedRef<SWidget> CreateEyelashesSubToolViewMaterialSection();
-
-	/** Creates the section widget for showing the Teeth style properties. */
-	TSharedRef<SWidget> CreateTeethSubToolViewStyleSection();
 
 	/** Creates the section widget for showing the Teeth parameters properties. */
 	TSharedRef<SWidget> CreateTeethSubToolViewParametersSection();

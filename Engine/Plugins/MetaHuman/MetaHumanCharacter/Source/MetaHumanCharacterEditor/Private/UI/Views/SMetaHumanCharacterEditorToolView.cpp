@@ -438,7 +438,7 @@ void SMetaHumanCharacterEditorToolView::OnPostEditChangeProperty(FProperty* Prop
 		return;
 	}
 
-	const EPropertyValueSetFlags::Type PropertyFlags = bIsInteractive ? EPropertyValueSetFlags::InteractiveChange : EPropertyChangeType::ValueSet;
+	const EPropertyChangeType::Type PropertyFlags = bIsInteractive ? EPropertyChangeType::Interactive : EPropertyChangeType::ValueSet;
 	FPropertyChangedEvent PropertyChangedEvent(Property, PropertyFlags);
 	ToolProperties->PostEditChangeProperty(PropertyChangedEvent);
 

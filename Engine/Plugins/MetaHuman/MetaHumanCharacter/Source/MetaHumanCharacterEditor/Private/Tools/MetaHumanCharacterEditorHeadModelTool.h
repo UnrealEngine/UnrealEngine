@@ -38,6 +38,8 @@ public:
 	/** Utility functions for copying to & from MetaHuman Character Head Model Settings and Head Model Tool Properties */
 	virtual void CopyTo(FMetaHumanCharacterHeadModelSettings& OutHeadModelSettings) PURE_VIRTUAL(UMetaHumanCharacterHeadModelSubToolBase::CopyTo(), {});
 	virtual void CopyFrom(const FMetaHumanCharacterHeadModelSettings& InHeadModelSettings) PURE_VIRTUAL(UMetaHumanCharacterHeadModelSubToolBase::CopyFrom(), {});
+
+	virtual void SetEnabled(bool bInIsEnabled) {};
 };
 
 UCLASS()
@@ -82,11 +84,14 @@ public:
 	virtual void CopyFrom(const FMetaHumanCharacterHeadModelSettings& InHeadModelSettings) override;
 	//~End UMetaHumanCharacterHeadModelSubToolBase interface
 
+	virtual void SetEnabled(bool bInIsEnabled) override;
+
+
 	/**
 	* Delegate that executes on EPropertyChangeType::ValueSet property change event, i.e. when a property
 	* value has finished being updated
 	*/
-	DECLARE_DELEGATE_OneParam(FOnTeethPropertyValueSetDelegate, bool);
+	DECLARE_DELEGATE(FOnTeethPropertyValueSetDelegate);
 	FOnTeethPropertyValueSetDelegate OnTeethPropertyValueSetDelegate;
 
 public:
@@ -104,6 +109,8 @@ public:
 	virtual void Setup() override;
 	virtual void Shutdown(EToolShutdownType InShutdownType) override;
 	//~End UMetaHumanCharacterEditorToolWithSubTools interface
+
+	void SetEnabledSubTool(UMetaHumanCharacterHeadModelSubToolBase* InSubTool, bool bInEnabled);
 
 protected:
 	void UpdateHeadModelState() const;

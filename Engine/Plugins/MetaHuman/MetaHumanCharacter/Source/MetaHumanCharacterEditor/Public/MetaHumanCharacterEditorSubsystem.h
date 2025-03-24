@@ -643,8 +643,9 @@ public:
 
 	/**
 	 * Utility function that sets the teeth variant to the input state based on the teeth type property
+	 * Also allows the user to turn off the (teeth) expressions at the end of using the tool
 	 */
-	void UpdateTeethVariantFromProperties(TSharedRef<FMetaHumanCharacterIdentity::FState> InOutFaceState, const FMetaHumanCharacterTeethProperties& InTeethProperties) const;
+	void UpdateTeethVariantFromProperties(TSharedRef<FMetaHumanCharacterIdentity::FState> InOutFaceState, const FMetaHumanCharacterTeethProperties& InTeethProperties, bool bInUseExpressions = true) const;
 
 	/**
 	 * Utility function that sets the high frequency variant to the input state based on the skin texture property
