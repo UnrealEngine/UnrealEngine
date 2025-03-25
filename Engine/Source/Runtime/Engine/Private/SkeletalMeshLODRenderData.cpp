@@ -90,11 +90,8 @@ static bool IsMeshDeformerAvailable(EShaderPlatform InPlatform)
  */
 static bool RequiresDuplicateVerticesInCook(EShaderPlatform InPlatform, FSkelMeshRenderSection const& RenderSection)
 {
-	// DuplicatedVertices are cooked if we have GPUSkinCache or MeshDeformer systems for this platform.
-	// We always cook when GPUSkinCache is available so that we can support runtime switch of r.SkinCache.RecomputeTangents.
-	// For MeshDeformer we only cook if the section was marked for bRecomputeTangent.
-	const bool bMeshDeformersAvailable = IsMeshDeformerAvailable(InPlatform);
-	return (RenderSection.bRecomputeTangent && bMeshDeformersAvailable) || IsGPUSkinCacheAvailable(InPlatform);
+	// DuplicatedVertices are cooked if we have GPUSkinCache and r.SkinCache.StoreDuplicatedVerticesForRecomputeTangents is set or if the section was marked for bRecomputeTangent.
+	return IsGPUSkinCacheAvailable(InPlatform) && (RenderSection.bRecomputeTangent || GPUSkinCacheStoreDuplicatedVertices());
 }
 
 static bool RequiresDuplicateVerticesInCook(const ITargetPlatform& InTargetPlatform, FSkelMeshRenderSection const& RenderSection)
@@ -110,22 +107,6 @@ static bool RequiresDuplicateVerticesInCook(const ITargetPlatform& InTargetPlatf
 		}
 	}
 	return false;
-}
-
-/** 
- * This function returns true if the duplicate vertices should be kept at runtime initialization. 
- * We may cook the data, but use this runtime check to discard it and save memory.
- */
-static bool RequiresDuplicateVertices()
-{
-	// Never drop at runtime if the data was cooked for MeshDeformers.
-	if (IsMeshDeformerAvailable(GMaxRHIShaderPlatform))
-	{
-		return true;
-	}
-
-	// Can assume data is for GPUSkinCache. Respect the CVar option to discard all data at runtime.
-	return GPUSkinCacheNeedsDuplicatedVertices();
 }
 
 static bool IsMeshDeformerSupportedByCookTargetPlatform(const ITargetPlatform& InTargetPlatform)
@@ -260,25 +241,14 @@ void FSkeletalMeshLODRenderData::InitResources(bool bNeedsVertexColors, int32 LO
 		BeginInitResource(OwnerName, &ClothVertexBuffer, &UE::RenderCommandPipe::SkeletalMesh);
 	}
 
-	// We can discard any the cooked DuplicatedVertices here based on runtime settings.
-	bool bDiscardDuplicatedVertices = !RequiresDuplicateVertices();
+	// If we have duplicate vertex data then initialize them
 	for (FSkelMeshRenderSection& RenderSection : RenderSections)
 	{
 		if(RenderSection.DuplicatedVerticesBuffer.DupVertData.Num())
 		{
-			if (bDiscardDuplicatedVertices)
-			{
-#if !WITH_EDITOR
-				// Discard CPU data in cooked builds. Keep CPU data when in the editor for geometry operations.
-				RenderSection.DuplicatedVerticesBuffer.ReleaseCPUResources();
-#endif
-			}
-			else
-			{
-				// No need to discard CPU data in cooked builds as bNeedsCPUAccess is false (see FDuplicatedVerticesBuffer constructor), 
-				// so it'd be auto-discarded after the RHI has copied the resource data. Keep CPU data when in the editor for geometry operations.
-				BeginInitResource(OwnerName, &RenderSection.DuplicatedVerticesBuffer, &UE::RenderCommandPipe::SkeletalMesh);
-			}
+			// No need to discard CPU data in cooked builds as bNeedsCPUAccess is false (see FDuplicatedVerticesBuffer constructor), 
+			// so it'd be auto-discarded after the RHI has copied the resource data. Keep CPU data when in the editor for geometry operations.
+			BeginInitResource(OwnerName, &RenderSection.DuplicatedVerticesBuffer, &UE::RenderCommandPipe::SkeletalMesh);
 		}
 	}
 

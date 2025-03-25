@@ -56,6 +56,7 @@
 #include "UObject/FortniteMainBranchObjectVersion.h"
 #include "UObject/ReleaseObjectVersion.h"
 #include "GPUSkinCacheVisualizationData.h"
+#include "GPUSkinCache.h"
 #include "MeshPaintVisualize.h"
 
 #if WITH_EDITOR
@@ -5427,6 +5428,9 @@ FString USkeletalMesh::BuildDerivedDataKey(const ITargetPlatform* TargetPlatform
 		static FString CachedNaniteVersion = FDevSystemGuids::GetSystemGuid(FDevSystemGuids::Get().NANITE_DERIVEDDATA_VER).ToString();
 		KeySuffix += *CachedNaniteVersion;
 	}
+	
+	const bool bStoreDuplicatedVertices = GPUSkinCacheStoreDuplicatedVertices();
+	KeySuffix += bStoreDuplicatedVertices ? TEXT("_SDV_1") : TEXT("_SDV_0");
 
 #if PLATFORM_CPU_ARM_FAMILY
 	// Separate out arm keys as x64 and arm64 clang do not generate the same data for a given

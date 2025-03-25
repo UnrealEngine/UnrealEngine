@@ -127,7 +127,7 @@ TAutoConsoleVariable<int32> CVarGPUSkinCacheRecomputeTangents(
 	TEXT("r.SkinCache.RecomputeTangents"),
 	2,
 	TEXT("This option enables recomputing the vertex tangents on the GPU.\n")
-	TEXT("Can be changed at runtime, requires both r.SkinCache.CompileShaders=1, r.SkinCache.Mode=1 and r.SkinCache.Allow=1\n")
+	TEXT("Can be changed at runtime, requires both r.SkinCache.CompileShaders=1, r.SkinCache.Mode=1, r.SkinCache.Allow=1 and r.SkinCache.StoreDuplicatedVerticesForRecomputeTangents\n")
 	TEXT(" 0: off\n")
 	TEXT(" 1: on, forces all skinned object to Recompute Tangents\n")
 	TEXT(" 2: on, only recompute tangents on skinned objects who ticked the Recompute Tangents checkbox(default)\n"),
@@ -158,12 +158,21 @@ static TAutoConsoleVariable<float> CVarGPUSkinCacheSceneMemoryLimitInMB(
 	ECVF_RenderThreadSafe
 );
 
-static int32 GAllowDupedVertsForRecomputeTangents = 0;
+static int32 GStoreDuplicatedVerticesForRecomputeTangents = 0;
+FAutoConsoleVariableRef CVarGPUSkinCacheStoreDuplicatedVerticesForRecomputeTangents(
+	TEXT("r.SkinCache.StoreDuplicatedVerticesForRecomputeTangents"),
+	GStoreDuplicatedVerticesForRecomputeTangents,
+	TEXT("0: Don't store duplicated vertices for all skeletal mesh render sections. It will still be stored if the render section has bRecomputeTangent set. (default)\n")
+	TEXT("1: Store duplicated vertices for all skeletal mesh render sections.\n"),
+	ECVF_ReadOnly
+);
+
+static int32 GUseDuplicatedVerticesForRecomputeTangents = 1;
 FAutoConsoleVariableRef CVarGPUSkinCacheAllowDupedVertesForRecomputeTangents(
-	TEXT("r.SkinCache.AllowDupedVertsForRecomputeTangents"),
-	GAllowDupedVertsForRecomputeTangents,
-	TEXT("0: off (default)\n")
-	TEXT("1: Forces that vertices at the same position will be treated differently and has the potential to cause seams when verts are split.\n"),
+	TEXT("r.SkinCache.UseDuplicatedVerticesForRecomputeTangents"),
+	GUseDuplicatedVerticesForRecomputeTangents,
+	TEXT("0: Disable usage of duplicated vertices for runtime tangent recomputation/\n")
+	TEXT("1: Use stored duplicated vertices if they are available (default).\n"),
 	ECVF_RenderThreadSafe
 );
 
@@ -265,8 +274,13 @@ ENGINE_API bool GPUSkinCacheNeedsDuplicatedVertices()
 #if WITH_EDITOR // Duplicated vertices are used in the editor when merging meshes
 	return true;
 #else
-	return GAllowDupedVertsForRecomputeTangents == 0;
+	return GPUSkinCacheStoreDuplicatedVertices();
 #endif
+}
+
+ENGINE_API bool GPUSkinCacheStoreDuplicatedVertices()
+{
+	return GStoreDuplicatedVerticesForRecomputeTangents > 0;
 }
 
 RDG_REGISTER_BLACKBOARD_STRUCT(FGPUSkinCache::FTaskData);
@@ -1101,6 +1115,11 @@ FGPUSkinCache::FGPUSkinCache(ERHIFeatureLevel::Type InFeatureLevel, bool bInRequ
 	, World(InWorld)
 {
 	check(World);
+
+	if (GSkinCacheRecomputeTangents == 1 && GPUSkinCacheStoreDuplicatedVertices == 0)
+	{
+		UE_LOG(LogSkinCache, Warning, TEXT("r.SkinCache.RecomputeTangents is set to 1 to update all skinned objects but duplicated vertices are not are not always stored. Set r.SkinCache.RecomputeTangents to 2 or r.SkinCache.StoreDuplicatedVerticesForRecomputeTangents to 1."));
+	}
 }
 
 FGPUSkinCache::~FGPUSkinCache()
@@ -1185,7 +1204,7 @@ public:
 		SetUAVParameter(BatchedParameters, IntermediateAccumBufferUAV, StagingBuffer.UAV);
 		SetShaderValue(BatchedParameters, IntermediateAccumBufferOffset, GRecomputeTangentsParallelDispatch * DispatchData.IntermediateAccumulatedTangentBufferOffset);
 
-        if (!GAllowDupedVertsForRecomputeTangents)
+        if (DispatchData.DuplicatedIndices)
         {
 		    SetSRVParameter(BatchedParameters, DuplicatedIndices, DispatchData.DuplicatedIndices);
             SetSRVParameter(BatchedParameters, DuplicatedIndicesIndices, DispatchData.DuplicatedIndicesIndices);
@@ -1431,17 +1450,19 @@ void FGPUSkinCache::DispatchUpdateSkinTangentsTrianglePass(FRHICommandList& RHIC
 
 	bool bFullPrecisionUV = LodData.StaticVertexBuffers.StaticMeshVertexBuffer.GetUseFullPrecisionUVs();
 
+	bool bUseDuplicatedVertices = GUseDuplicatedVerticesForRecomputeTangents && LodData.RenderSections[SectionIndex].DuplicatedVerticesBuffer.DuplicatedVerticesIndexBuffer.VertexBufferSRV;
+
 	TShaderRef<FBaseRecomputeTangentsPerTriangleShader> Shader;
 
 	if (bFullPrecisionUV)
 	{
-		if (GAllowDupedVertsForRecomputeTangents) Shader = ComputeShader01;
-		else Shader = ComputeShader11;
+		if (bUseDuplicatedVertices) Shader = ComputeShader11;
+		else Shader = ComputeShader01;
 	}
 	else
 	{
-		if (GAllowDupedVertsForRecomputeTangents) Shader = ComputeShader00;
-		else Shader = ComputeShader10;
+		if (bUseDuplicatedVertices) Shader = ComputeShader10;
+		else Shader = ComputeShader00;
 	}
 
 	check(Shader.IsValid());
@@ -1460,7 +1481,7 @@ void FGPUSkinCache::DispatchUpdateSkinTangentsTrianglePass(FRHICommandList& RHIC
 		, bFullPrecisionUV
 	);
 
-	if (!GAllowDupedVertsForRecomputeTangents)
+	if (bUseDuplicatedVertices)
 	{
 #if WITH_EDITOR
 		check(LodData.RenderSections[SectionIndex].DuplicatedVerticesBuffer.DupVertData.Num() && LodData.RenderSections[SectionIndex].DuplicatedVerticesBuffer.DupVertIndexData.Num());
@@ -2628,7 +2649,12 @@ void FGPUSkinCache::CVarSinkFunction()
 
 	if (NewGPUSkinCacheValue != GEnableGPUSkinCache || NewRecomputeTangentsValue != GSkinCacheRecomputeTangents
 		|| NewSceneMaxSizeInMb != GSkinCacheSceneMemoryLimitInMB || NewNumTangentIntermediateBuffers != GNumTangentIntermediateBuffers)
-	{
+	{		
+		if (NewRecomputeTangentsValue == 1 && GPUSkinCacheStoreDuplicatedVertices == 0)
+		{
+			UE_LOG(LogSkinCache, Warning, TEXT("r.SkinCache.RecomputeTangents is set to 1 to update all skinned objects but duplicated vertices are not are not always stored. Set r.SkinCache.RecomputeTangents to 2 or r.SkinCache.StoreDuplicatedVerticesForRecomputeTangents to 1."));
+		}
+
 		ENQUEUE_RENDER_COMMAND(DoEnableSkinCaching)(UE::RenderCommandPipe::SkeletalMesh,
 			[NewRecomputeTangentsValue, NewGPUSkinCacheValue, NewSceneMaxSizeInMb, NewNumTangentIntermediateBuffers](FRHICommandList& RHICmdList)
 		{

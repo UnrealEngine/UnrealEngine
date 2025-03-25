@@ -65,7 +65,10 @@ struct FRayTracingGeometrySegment;
 
 extern bool ShouldWeCompileGPUSkinVFShaders(EShaderPlatform Platform, ERHIFeatureLevel::Type FeatureLevel);
 
+UE_DEPRECATED(5.6, "Use GPUSkinCacheStoreDuplicatedVertices instead to check if duplicate vertices need to be stored.")
 extern ENGINE_API bool GPUSkinCacheNeedsDuplicatedVertices();
+
+extern ENGINE_API bool GPUSkinCacheStoreDuplicatedVertices();
 
 extern ENGINE_API ESkinCacheDefaultBehavior GetSkinCacheDefaultBehavior();
 
