@@ -22,6 +22,9 @@ namespace UE::DataflowAssetDefinitionHelpers
 	DATAFLOWEDITOR_API UObject* NewOrOpenDataflowAsset(const UObject* Asset);
 }
 
+struct FDataflowInput;
+struct FDataflowOutput;
+
 //
 // Copy/Paste structs
 //
@@ -75,8 +78,11 @@ struct DATAFLOWEDITOR_API FDataflowConnectionData
 	UPROPERTY()
 	FString In;
 
+	void Set(const FDataflowOutput& Output, const FDataflowInput& Input);
+
 	static FString GetNode(const FString InConnection);
 	static FString GetProperty(const FString InConnection);
+	static void GetNodePropertyAndType(const FString InConnection, FString& OutNode, FString& OutProperty, FString& OutType);
 };
 
 USTRUCT()

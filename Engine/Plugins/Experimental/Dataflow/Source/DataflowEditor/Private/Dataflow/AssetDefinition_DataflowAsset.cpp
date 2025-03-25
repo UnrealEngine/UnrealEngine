@@ -214,6 +214,17 @@ EAssetCommandResult UAssetDefinition_DataflowAsset::OpenAssets(const FAssetOpenA
 	return EAssetCommandResult::Unhandled;
 }
 
+void FDataflowConnectionData::Set(const FDataflowOutput& Output, const FDataflowInput& Input)
+{
+	static constexpr TCHAR Format[] = TEXT("/{0}:{1}|{2}");
+
+	const FDataflowNode* OutputNode = Output.GetOwningNode();
+	const FDataflowNode* InputNode = Input.GetOwningNode();
+
+	Out = FString::Format(Format, { OutputNode ? OutputNode->GetName().ToString() : FString(), Output.GetName().ToString(), Output.GetType().ToString() });
+	In = FString::Format(Format, { InputNode ? InputNode->GetName().ToString() : FString(), Input.GetName().ToString(), Input.GetType().ToString() });
+}
+
 FString FDataflowConnectionData::GetNode(const FString InConnection)
 {
 	FString Left, Right;
@@ -226,19 +237,46 @@ FString FDataflowConnectionData::GetNode(const FString InConnection)
 		}
 	}
 
-	return FString("");
+	return {};
 }
 
 FString FDataflowConnectionData::GetProperty(const FString InConnection)
 {
-	FString Right;
+	FString Left, Right;
 
 	if (InConnection.Split(TEXT(":"), nullptr, &Right, ESearchCase::IgnoreCase, ESearchDir::FromEnd))
 	{
-		return Right;
+		if (Right.Split(TEXT("|"), &Left, nullptr, ESearchCase::IgnoreCase, ESearchDir::FromEnd))
+		{
+			return Left;
+		}
+		else
+		{
+			return Right; // no types
+		}
 	}
 
-	return FString("");
+	return {};
+}
+
+void FDataflowConnectionData::GetNodePropertyAndType(const FString InConnection, FString& OutNode, FString& OutProperty, FString& OutType)
+{
+	FString Left, Right;
+
+	// String should look like "/NodeName:Property|Type"
+	if (InConnection.Split(TEXT(":"), &Left, &Right, ESearchCase::IgnoreCase, ESearchDir::FromEnd))
+	{
+		// get the node name from "/NodeName"
+		Left.Split(TEXT("/"), nullptr, &OutNode, ESearchCase::IgnoreCase, ESearchDir::FromEnd);
+
+		// get the property and type from "Property|Type"
+		const bool bHasType = Right.Split(TEXT("|"), &OutProperty, &OutType, ESearchCase::IgnoreCase, ESearchDir::FromEnd);
+		if (!bHasType)
+		{
+			OutProperty = Right;
+			OutType = {};
+		}
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

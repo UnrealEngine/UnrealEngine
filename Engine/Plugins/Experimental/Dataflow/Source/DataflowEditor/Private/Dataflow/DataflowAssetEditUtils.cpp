@@ -638,24 +638,21 @@ namespace UE::Dataflow
 		// Build connection data
 		for (const FDataflowInput* Input : NodeInputsToSave)
 		{
-			if (!Input) continue;
-
-			const FDataflowNode* InputNode = Input->GetOwningNode();
-			if (!InputNode) continue;
+			if (!Input)
+			{
+				continue;
+			}
 
 			const FDataflowOutput* Output = Input->GetConnection();
-			if (!Output) continue;
-
-			const FDataflowNode* OutputNode = Output->GetOwningNode();
-			if (!OutputNode) continue;
-
-			if (NodeGuids.Contains(OutputNode->GetGuid()))
+			if (!Output)
 			{
-				FDataflowConnectionData DataflowConnectionData
-				{
-					.Out = FString::Format(TEXT("/{0}:{1}"), { OutputNode->GetName().ToString(), Output->GetName().ToString() }),
-					.In = FString::Format(TEXT("/{0}:{1}"), { InputNode->GetName().ToString(), Input->GetName().ToString() }),
-				};
+				continue;
+			}
+			
+			if (NodeGuids.Contains(Output->GetOwningNodeGuid()))
+			{
+				FDataflowConnectionData DataflowConnectionData;
+				DataflowConnectionData.Set(*Output, *Input);
 				CopyPasteContent.ConnectionData.Emplace(DataflowConnectionData);
 			}
 		}
@@ -769,18 +766,21 @@ namespace UE::Dataflow
 			// Recreate connections
 			for (const FDataflowConnectionData& Connection : CopyPasteContent.ConnectionData)
 			{
-				const FString NodeIn = FDataflowConnectionData::GetNode(Connection.In);
+				FString NodeIn, PropertyIn, TypeIn;
+				FDataflowConnectionData::GetNodePropertyAndType(Connection.In, NodeIn, PropertyIn, TypeIn);
+
+				FString NodeOut, PropertyOut, TypeOut;
+				FDataflowConnectionData::GetNodePropertyAndType(Connection.Out, NodeOut, PropertyOut, TypeOut);
+
+				ensure(TypeIn == TypeOut);
+
 				const UDataflowEdNode* EdNodeIn = OriginalNodeNameToEdNode[NodeIn];
-				const FGuid GuidIn = EdNodeIn? EdNodeIn->DataflowNodeGuid: FGuid();
-
-				const FString PropertyIn = FDataflowConnectionData::GetProperty(Connection.In);
-				const FName InputputName = *PropertyIn;
-
-				const FString NodeOut = FDataflowConnectionData::GetNode(Connection.Out);
 				const UDataflowEdNode* EdNodeOut = OriginalNodeNameToEdNode[NodeOut];
-				const FGuid GuidOut = EdNodeOut? EdNodeOut->DataflowNodeGuid: FGuid();
 
-				const FString PropertyOut = FDataflowConnectionData::GetProperty(Connection.Out);
+				const FGuid GuidIn = EdNodeIn? EdNodeIn->DataflowNodeGuid: FGuid();
+				const FGuid GuidOut = EdNodeOut ? EdNodeOut->DataflowNodeGuid : FGuid();
+
+				const FName InputputName = *PropertyIn;
 				const FName OutputputName = *PropertyOut;
 
 				if (TSharedPtr<UE::Dataflow::FGraph> DataflowGraph = DataflowAsset.GetDataflow())
@@ -789,6 +789,13 @@ namespace UE::Dataflow
 					{
 						if (TSharedPtr<FDataflowNode> DataflowNodeTo = DataflowGraph->FindBaseNode(GuidIn))
 						{
+							FDataflowInput* InputConnection = DataflowNodeTo->FindInput(InputputName);
+							FDataflowOutput* OutputConnection = DataflowNodeFrom->FindOutput(OutputputName);
+
+							// make sure we set the right type before attempting any connection
+							DataflowNodeFrom->TrySetConnectionType(OutputConnection, FName(TypeOut));
+							DataflowNodeTo->TrySetConnectionType(InputConnection, FName(TypeIn));
+
 							// first connect the edgraph as this may affect the dataflow inputs ( for AnyType )
 							UEdGraphPin* OutputPin = FindPin(EdNodeOut, EEdGraphPinDirection::EGPD_Output, OutputputName);
 							UEdGraphPin* InputPin = FindPin(EdNodeIn, EEdGraphPinDirection::EGPD_Input, InputputName);
@@ -798,10 +805,7 @@ namespace UE::Dataflow
 							}
 
 							// now connect the dataflow
-							FDataflowInput* InputConnection = DataflowNodeTo->FindInput(InputputName);
-							FDataflowOutput* OutputConnection = DataflowNodeFrom->FindOutput(OutputputName);
 							DataflowGraph->Connect(OutputConnection, InputConnection);
-
 						}
 					}
 				}
