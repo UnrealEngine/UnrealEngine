@@ -1,56 +1,56 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "AssetDefinition_CineAsset.h"
-#include "CineAsset.h"
+#include "AssetDefinition_CineAssembly.h"
+#include "CineAssembly.h"
 
 #include "Editor.h"
 #include "FileHelpers.h"
 
 #define LOCTEXT_NAMESPACE "AssetTypeActions"
 
-DEFINE_LOG_CATEGORY_STATIC(LogCineAssetDefinition, Log, All)
+DEFINE_LOG_CATEGORY_STATIC(LogCineAssemblyDefinition, Log, All)
 
-FText UAssetDefinition_CineAsset::GetAssetDisplayName() const
+FText UAssetDefinition_CineAssembly::GetAssetDisplayName() const
 {
-	return LOCTEXT("AssetTypeActions_CineAsset", "Cine Asset");
+	return LOCTEXT("AssetTypeActions_CineAssembly", "Cine Assembly");
 }
 
-TSoftClassPtr<> UAssetDefinition_CineAsset::GetAssetClass() const
+TSoftClassPtr<> UAssetDefinition_CineAssembly::GetAssetClass() const
 {
-	return UCineAsset::StaticClass();
+	return UCineAssembly::StaticClass();
 }
 
-FLinearColor UAssetDefinition_CineAsset::GetAssetColor() const
+FLinearColor UAssetDefinition_CineAssembly::GetAssetColor() const
 {
 	return FColor(172, 35, 85);
 }
 
-TConstArrayView<FAssetCategoryPath> UAssetDefinition_CineAsset::GetAssetCategories() const
+TConstArrayView<FAssetCategoryPath> UAssetDefinition_CineAssembly::GetAssetCategories() const
 {
 	static const FAssetCategoryPath Categories[] = { EAssetCategoryPaths::Cinematics };
 	return Categories;
 }
 
-EAssetCommandResult UAssetDefinition_CineAsset::OpenAssets(const FAssetOpenArgs& OpenArgs) const
+EAssetCommandResult UAssetDefinition_CineAssembly::OpenAssets(const FAssetOpenArgs& OpenArgs) const
 {
 	return Super::OpenAssets(OpenArgs);
 }
 
-TArray<FAssetData> UAssetDefinition_CineAsset::PrepareToActivateAssets(const FAssetActivateArgs& ActivateArgs) const
+TArray<FAssetData> UAssetDefinition_CineAssembly::PrepareToActivateAssets(const FAssetActivateArgs& ActivateArgs) const
 {
 	TArray<FAssetData> AssetsToOpen;
 
-	// We only support opening one cine asset at a time
+	// We only support opening one asset at a time
 	if (ActivateArgs.Assets.Num() == 1)
 	{
-		const FAssetData& CineAssetData = ActivateArgs.Assets[0];
-		AssetsToOpen.Add(CineAssetData);
+		const FAssetData& CineAssemblyData = ActivateArgs.Assets[0];
+		AssetsToOpen.Add(CineAssemblyData);
 
-		if (UCineAsset* CineAsset = Cast<UCineAsset>(CineAssetData.GetAsset()))
+		if (UCineAssembly* CineAssembly = Cast<UCineAssembly>(CineAssemblyData.GetAsset()))
 		{
-			if (CineAsset->Level.IsValid())
+			if (CineAssembly->Level.IsValid())
 			{
-				if (UWorld* WorldToOpen = Cast<UWorld>(CineAsset->Level.TryLoad()))
+				if (UWorld* WorldToOpen = Cast<UWorld>(CineAssembly->Level.TryLoad()))
 				{
 					UWorld* CurrentWorld = GEditor->GetEditorWorldContext().World();
 					if (CurrentWorld != WorldToOpen)
@@ -71,14 +71,14 @@ TArray<FAssetData> UAssetDefinition_CineAsset::PrepareToActivateAssets(const FAs
 						}
 						else
 						{
-							// If the user canceled out of the prompt to save the current level, then do not try to open the cine asset
+							// If the user canceled out of the prompt to save the current level, then do not try to open the asset
 							AssetsToOpen.Empty();
 						}
 					}
 				}
 				else
 				{
-					UE_LOG(LogCineAssetDefinition, Error, TEXT("Failed to load %s while opening %s"), *CineAsset->Level.ToString(), *CineAsset->GetFName().ToString());
+					UE_LOG(LogCineAssemblyDefinition, Error, TEXT("Failed to load %s while opening %s"), *CineAssembly->Level.ToString(), *CineAssembly->GetFName().ToString());
 				}
 			}
 		}

@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "SCreateCineAssetWindow.h"
+#include "SCineAssemblyConfigWindow.h"
 
 #include "Editor.h"
 #include "IStructureDetailsView.h"
@@ -13,19 +13,19 @@
 #include "Widgets/Layout/SSeparator.h"
 #include "Widgets/Text/STextBlock.h"
 
-#define LOCTEXT_NAMESPACE "SCreateCineAssetWindow"
+#define LOCTEXT_NAMESPACE "SCineAssemblyConfigWindow"
 
-void SCreateCineAssetWindow::Construct(const FArguments& InArgs, UCineAsset* InCineAsset)
+void SCineAssemblyConfigWindow::Construct(const FArguments& InArgs, UCineAssembly* InCineAssembly)
 {
-	CineAssetToConfigure = InCineAsset;
+	CineAssemblyToConfigure = InCineAssembly;
 
 	UWorld* CurrentWorld = GEditor->GetEditorWorldContext().World();
-	CineAssetToConfigure->Level = FSoftObjectPath(CurrentWorld);
+	CineAssemblyToConfigure->Level = FSoftObjectPath(CurrentWorld);
 
 	const FVector2D DefaultWindowSize = FVector2D(1400, 750);
 
 	SWindow::Construct(SWindow::FArguments()
-		.Title((LOCTEXT("CineAssetCreationWindowTitle", "Create Cine Asset")))
+		.Title((LOCTEXT("CineAssemblyCreationWindowTitle", "Create Cine Assembly")))
 		.SizingRule(ESizingRule::UserSized)
 		.ClientSize(DefaultWindowSize)
 		.SupportsMaximize(false)
@@ -71,7 +71,7 @@ void SCreateCineAssetWindow::Construct(const FArguments& InArgs, UCineAsset* InC
 	MakeDetailsPanel();
 }
 
-TSharedRef<SWidget> SCreateCineAssetWindow::MakeCineTemplatePanel()
+TSharedRef<SWidget> SCineAssemblyConfigWindow::MakeCineTemplatePanel()
 {
 	// TODO: Fill in this stubbed out panel
 	return SNew(SVerticalBox)
@@ -91,7 +91,7 @@ TSharedRef<SWidget> SCreateCineAssetWindow::MakeCineTemplatePanel()
 		];
 }
 
-void SCreateCineAssetWindow::MakeDetailsPanel()
+void SCineAssemblyConfigWindow::MakeDetailsPanel()
 {
 	FPropertyEditorModule& PropertyEditor = FModuleManager::Get().LoadModuleChecked<FPropertyEditorModule>(TEXT("PropertyEditor"));
 
@@ -100,12 +100,12 @@ void SCreateCineAssetWindow::MakeDetailsPanel()
 	DetailsViewArgs.bHideSelectionTip = true;
 
 	TSharedRef<IDetailsView> DetailsView = PropertyEditor.CreateDetailView(DetailsViewArgs);
-	DetailsView->SetObject(CineAssetToConfigure, true);
+	DetailsView->SetObject(CineAssemblyToConfigure, true);
 	DetailsPanelSlot->AttachWidget(DetailsView);
 }
 
 
-TSharedRef<SWidget> SCreateCineAssetWindow::MakeButtonsPanel()
+TSharedRef<SWidget> SCineAssemblyConfigWindow::MakeButtonsPanel()
 {
 	return SNew(SBorder)
 		.BorderImage(FAppStyle::Get().GetBrush("Brushes.Panel"))
@@ -124,7 +124,7 @@ TSharedRef<SWidget> SCreateCineAssetWindow::MakeButtonsPanel()
 						.Text(LOCTEXT("CreateAssetButton", "Create Asset"))
 						.ButtonStyle(FAppStyle::Get(), "PrimaryButton")
 						.HAlign(HAlign_Center)
-						.OnClicked(this, &SCreateCineAssetWindow::OnCreateAssetClicked)
+						.OnClicked(this, &SCineAssemblyConfigWindow::OnCreateAssetClicked)
 				]
 
 			+ SHorizontalBox::Slot()
@@ -135,19 +135,19 @@ TSharedRef<SWidget> SCreateCineAssetWindow::MakeButtonsPanel()
 					SNew(SButton)
 						.Text(LOCTEXT("CancelButton", "Cancel"))
 						.HAlign(HAlign_Center)
-						.OnClicked(this, &SCreateCineAssetWindow::OnCancelClicked)
+						.OnClicked(this, &SCineAssemblyConfigWindow::OnCancelClicked)
 				]
 		];
 }
 
-FReply SCreateCineAssetWindow::OnCreateAssetClicked()
+FReply SCineAssemblyConfigWindow::OnCreateAssetClicked()
 {
 	bShouldCreateNewAsset = true;
 	RequestDestroyWindow();
 	return FReply::Handled();
 }
 
-FReply SCreateCineAssetWindow::OnCancelClicked()
+FReply SCineAssemblyConfigWindow::OnCancelClicked()
 {
 	bShouldCreateNewAsset = false;
 	RequestDestroyWindow();

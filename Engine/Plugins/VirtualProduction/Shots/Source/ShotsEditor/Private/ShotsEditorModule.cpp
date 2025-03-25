@@ -2,7 +2,7 @@
 
 #include "Modules/ModuleManager.h"
 
-#include "CineAsset.h"
+#include "CineAssembly.h"
 #include "ContentBrowserMenuContexts.h"
 #include "Editor.h"
 #include "Framework/Docking/TabManager.h"
@@ -77,31 +77,31 @@ void FShotsEditorModule::RegisterMenus()
 {
 	UToolMenus* ToolMenus = UToolMenus::Get();
 
-	// Add a Content Browser context menu action to Cine Assets that allows the asset to be opened in Sequencer without loading its associated map
-	const FName ContextMenuName = TEXT("ContentBrowser.AssetContextMenu.CineAsset");
+	// Add a Content Browser context menu action to Cine Assembly assets that allows the asset to be opened in Sequencer without loading its associated map
+	const FName ContextMenuName = TEXT("ContentBrowser.AssetContextMenu.CineAssembly");
 	if (UToolMenu* Menu = ToolMenus->ExtendMenu(ContextMenuName))
 	{
 		const FName AssetActionSectionName = TEXT("GetAssetActions");
 		FToolMenuSection& Section = Menu->FindOrAddSection(AssetActionSectionName);
 
-		Section.AddDynamicEntry("CineAssetActions", FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& InSection)
+		Section.AddDynamicEntry("CineAssemblyActions", FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& InSection)
 		{
 			if (UContentBrowserAssetContextMenuContext* Context = InSection.FindContext<UContentBrowserAssetContextMenuContext>())
 			{
-				if ((Context->SelectedAssets.Num() == 1) && Context->SelectedAssets[0].IsInstanceOf(UCineAsset::StaticClass()))
+				if ((Context->SelectedAssets.Num() == 1) && Context->SelectedAssets[0].IsInstanceOf(UCineAssembly::StaticClass()))
 				{
-					const FAssetData CineAssetData = Context->SelectedAssets[0];
+					const FAssetData CineAssemblyData = Context->SelectedAssets[0];
 
 					InSection.AddMenuEntry(
 						"OpenInCurrentMapEntry",
 						LOCTEXT("OpenInCurrentMap", "Open in Current Map"),
 						LOCTEXT("OpenInCurrentMapTooltip", "Opens the level sequence in Sequencer but does not automatically load the associated map"),
 						FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.OpenCinematic"),
-						FUIAction(FExecuteAction::CreateLambda([CineAssetData]()
+						FUIAction(FExecuteAction::CreateLambda([CineAssemblyData]()
 						{
-							// Note: Normally, when a cine asset is opened in the editor, its associated map is loaded during the PrepareToActiveAssets step.
+							// Note: Normally, when a cine assembly is opened in the editor, its associated map is loaded during the PrepareToActiveAssets step.
 							// By directly opening the asset editor (Sequencer) for this asset, we can skip that map loading step. 
-							GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAssets({ CineAssetData.GetAsset() });
+							GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAssets({ CineAssemblyData.GetAsset() });
 						})),
 						EUserInterfaceActionType::None
 					);

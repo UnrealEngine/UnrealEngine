@@ -4,11 +4,11 @@
 
 #include "AssetTools/AssetDefinition_LevelSequence.h"
 
-#include "AssetDefinition_CineAsset.generated.h"
+#include "AssetDefinition_CineAssembly.generated.h"
 
-/** Asset definition for a UCineAsset asset */
+/** Asset definition for a UCineAssembly asset */
 UCLASS()
-class UAssetDefinition_CineAsset : public UAssetDefinition_LevelSequence
+class UAssetDefinition_CineAssembly : public UAssetDefinition_LevelSequence
 {
 	GENERATED_BODY()
 

@@ -4,22 +4,22 @@
 
 #include "Widgets/SCompoundWidget.h"
 
-#include "CineAsset.h"
+#include "CineAssembly.h"
 #include "Widgets/Layout/SSplitter.h"
 #include "Widgets/SWindow.h"
 
 /**
- * A window for configuring the properties of new cine asset before that asset is created
+ * A window for configuring the properties of a UCineAssembly asset
  */
-class SCreateCineAssetWindow : public SWindow
+class SCineAssemblyConfigWindow : public SWindow
 {
 public:
-	SCreateCineAssetWindow() = default;
+	SCineAssemblyConfigWindow() = default;
 
-	SLATE_BEGIN_ARGS(SCreateCineAssetWindow) {}
+	SLATE_BEGIN_ARGS(SCineAssemblyConfigWindow) {}
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, UCineAsset* InCineAsset);
+	void Construct(const FArguments& InArgs, UCineAssembly* InCineAssembly);
 
 	/** Whether a new asset should be created after closing this window */
 	bool ShouldCreateNewAsset() { return bShouldCreateNewAsset; }
@@ -49,5 +49,5 @@ private:
 	bool bShouldCreateNewAsset = false;
 
 	/** Transient object used only by this UI to configure the properties of the new asset that will get created by the Factory */
-	UCineAsset* CineAssetToConfigure = nullptr;
+	UCineAssembly* CineAssemblyToConfigure = nullptr;
 };

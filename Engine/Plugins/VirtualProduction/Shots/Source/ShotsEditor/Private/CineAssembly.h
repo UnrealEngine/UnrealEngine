@@ -4,18 +4,18 @@
 
 #include "LevelSequence.h"
 
-#include "CineAsset.generated.h"
+#include "CineAssembly.generated.h"
 
 /** 
  * A cinematic building block that associates a level sequence with a level
  */
 UCLASS(HideCategories=Animation)
-class UCineAsset : public ULevelSequence
+class UCineAssembly : public ULevelSequence
 {
 	GENERATED_BODY()
 
 public:
-	UCineAsset() = default;
+	UCineAssembly() = default;
 
 	UPROPERTY(EditAnywhere, Category = "TargetLevel", meta = (AllowedClasses = "/Script/Engine.World"))
 	FSoftObjectPath Level;
