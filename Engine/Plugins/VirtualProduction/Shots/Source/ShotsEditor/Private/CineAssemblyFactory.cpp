@@ -57,7 +57,7 @@ bool UCineAssemblyFactory::ConfigureProperties()
 	// If the configuration is successful, this will turn into the persistent object created by this factory.
 	CineAssemblyToConfigure = NewObject<UCineAssembly>(GetTransientPackage(), NAME_None, RF_Transient);
 
-	TSharedRef<SCineAssemblyConfigWindow> CineAssemblyConfigWindow = SNew(SCineAssemblyConfigWindow, CineAssemblyToConfigure);
+	TSharedRef<SCineAssemblyConfigWindow> CineAssemblyConfigWindow = SNew(SCineAssemblyConfigWindow, CineAssemblyToConfigure, ECineAssemblyConfigMode::CreateNew);
 	FSlateApplication::Get().AddModalWindow(CineAssemblyConfigWindow, ParentWindow);
 
 	if (CineAssemblyConfigWindow->ShouldCreateNewAsset() == false)

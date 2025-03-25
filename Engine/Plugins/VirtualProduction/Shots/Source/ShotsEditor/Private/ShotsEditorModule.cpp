@@ -5,7 +5,9 @@
 #include "CineAssembly.h"
 #include "ContentBrowserMenuContexts.h"
 #include "Editor.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Framework/Docking/TabManager.h"
+#include "Interfaces/IMainFrameModule.h"
 #include "ProductionSettings.h"
 #include "ProductionSettingsCustomization.h"
 #include "PropertyEditorModule.h"
@@ -13,6 +15,7 @@
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "ToolMenus.h"
 #include "UI/SProductionWizard.h"
+#include "UI/CineAssembly/SCineAssemblyConfigWindow.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "WorkspaceMenuStructure.h"
 #include "WorkspaceMenuStructureModule.h"
@@ -102,6 +105,23 @@ void FShotsEditorModule::RegisterMenus()
 							// Note: Normally, when a cine assembly is opened in the editor, its associated map is loaded during the PrepareToActiveAssets step.
 							// By directly opening the asset editor (Sequencer) for this asset, we can skip that map loading step. 
 							GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAssets({ CineAssemblyData.GetAsset() });
+						})),
+						EUserInterfaceActionType::None
+					);
+
+					InSection.AddMenuEntry(
+						"OpenInAssetEditor",
+						LOCTEXT("OpenInAssetEditor", "Edit Properties"),
+						LOCTEXT("OpenInAssetEditorTooltip", "Edit Properties"),
+						FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Edit"),
+						FUIAction(FExecuteAction::CreateLambda([CineAssemblyData]()
+						{
+							// Spawn a new window to configure the properties of the asset being created
+							IMainFrameModule& MainFrame = FModuleManager::LoadModuleChecked<IMainFrameModule>("MainFrame");
+							TSharedPtr<SWindow>	ParentWindow = MainFrame.GetParentWindow();
+
+							TSharedRef<SCineAssemblyConfigWindow> CineAssemblyConfigWindow = SNew(SCineAssemblyConfigWindow, Cast<UCineAssembly>(CineAssemblyData.GetAsset()), ECineAssemblyConfigMode::Edit);
+							FSlateApplication::Get().AddModalWindow(CineAssemblyConfigWindow, ParentWindow);
 						})),
 						EUserInterfaceActionType::None
 					);

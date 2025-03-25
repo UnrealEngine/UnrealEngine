@@ -8,6 +8,13 @@
 #include "Widgets/Layout/SSplitter.h"
 #include "Widgets/SWindow.h"
 
+/** Mode that configures the UI based on the intended user interactions with the Cine Assembly asset */
+enum class ECineAssemblyConfigMode : uint8
+{
+	CreateNew,
+	Edit
+};
+
 /**
  * A window for configuring the properties of a UCineAssembly asset
  */
@@ -19,7 +26,7 @@ public:
 	SLATE_BEGIN_ARGS(SCineAssemblyConfigWindow) {}
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, UCineAssembly* InCineAssembly);
+	void Construct(const FArguments& InArgs, UCineAssembly* InCineAssembly, ECineAssemblyConfigMode InConfigMode);
 
 	/** Whether a new asset should be created after closing this window */
 	bool ShouldCreateNewAsset() { return bShouldCreateNewAsset; }
@@ -50,4 +57,7 @@ private:
 
 	/** Transient object used only by this UI to configure the properties of the new asset that will get created by the Factory */
 	UCineAssembly* CineAssemblyToConfigure = nullptr;
+
+	/** Mode that configures the UI based on the intended user interactions with the Cine Assembly asset */
+	ECineAssemblyConfigMode Mode = ECineAssemblyConfigMode::CreateNew;
 };

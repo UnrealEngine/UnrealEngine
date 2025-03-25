@@ -15,17 +15,32 @@
 
 #define LOCTEXT_NAMESPACE "SCineAssemblyConfigWindow"
 
-void SCineAssemblyConfigWindow::Construct(const FArguments& InArgs, UCineAssembly* InCineAssembly)
+void SCineAssemblyConfigWindow::Construct(const FArguments& InArgs, UCineAssembly* InCineAssembly, ECineAssemblyConfigMode InConfigMode)
 {
 	CineAssemblyToConfigure = InCineAssembly;
+	Mode = InConfigMode;
 
-	UWorld* CurrentWorld = GEditor->GetEditorWorldContext().World();
-	CineAssemblyToConfigure->Level = FSoftObjectPath(CurrentWorld);
+	// When creating a new CineAssembly, initialize its Level to the currently open level
+	if (Mode == ECineAssemblyConfigMode::CreateNew)
+	{
+		UWorld* CurrentWorld = GEditor->GetEditorWorldContext().World();
+		CineAssemblyToConfigure->Level = FSoftObjectPath(CurrentWorld);
+	}
 
 	const FVector2D DefaultWindowSize = FVector2D(1400, 750);
 
+	FText WindowTitle;
+	if (Mode == ECineAssemblyConfigMode::CreateNew)
+	{
+		WindowTitle = LOCTEXT("WindowTitleCreateNew", "Create Cine Assembly");
+	}
+	else if (Mode == ECineAssemblyConfigMode::Edit)
+	{
+		WindowTitle = LOCTEXT("WindowTitleEdit", "Edit Cine Assembly");
+	}
+
 	SWindow::Construct(SWindow::FArguments()
-		.Title((LOCTEXT("CineAssemblyCreationWindowTitle", "Create Cine Assembly")))
+		.Title(WindowTitle)
 		.SizingRule(ESizingRule::UserSized)
 		.ClientSize(DefaultWindowSize)
 		.SupportsMaximize(false)
@@ -107,37 +122,42 @@ void SCineAssemblyConfigWindow::MakeDetailsPanel()
 
 TSharedRef<SWidget> SCineAssemblyConfigWindow::MakeButtonsPanel()
 {
-	return SNew(SBorder)
-		.BorderImage(FAppStyle::Get().GetBrush("Brushes.Panel"))
-		.Padding(16.0f)
-		.HAlign(HAlign_Right)
-		[
-			SNew(SHorizontalBox)
+	if (Mode == ECineAssemblyConfigMode::CreateNew)
+	{
+		return SNew(SBorder)
+			.BorderImage(FAppStyle::Get().GetBrush("Brushes.Panel"))
+			.Padding(16.0f)
+			.HAlign(HAlign_Right)
+			[
+				SNew(SHorizontalBox)
 
-			+ SHorizontalBox::Slot()
-				.MinWidth(118.0f)
-				.MaxWidth(118.0f)
-				.VAlign(VAlign_Center)
-				.Padding(0.0f, 0.0f, 8.0f, 0.0f)
-				[
-					SNew(SButton)
-						.Text(LOCTEXT("CreateAssetButton", "Create Asset"))
-						.ButtonStyle(FAppStyle::Get(), "PrimaryButton")
-						.HAlign(HAlign_Center)
-						.OnClicked(this, &SCineAssemblyConfigWindow::OnCreateAssetClicked)
-				]
+				+ SHorizontalBox::Slot()
+					.MinWidth(118.0f)
+					.MaxWidth(118.0f)
+					.VAlign(VAlign_Center)
+					.Padding(0.0f, 0.0f, 8.0f, 0.0f)
+					[
+						SNew(SButton)
+							.Text(LOCTEXT("CreateAssetButton", "Create Asset"))
+							.ButtonStyle(FAppStyle::Get(), "PrimaryButton")
+							.HAlign(HAlign_Center)
+							.OnClicked(this, &SCineAssemblyConfigWindow::OnCreateAssetClicked)
+					]
 
-			+ SHorizontalBox::Slot()
-				.MinWidth(118.0f)
-				.MaxWidth(118.0f)
-				.VAlign(VAlign_Center)
-				[
-					SNew(SButton)
-						.Text(LOCTEXT("CancelButton", "Cancel"))
-						.HAlign(HAlign_Center)
-						.OnClicked(this, &SCineAssemblyConfigWindow::OnCancelClicked)
-				]
-		];
+				+ SHorizontalBox::Slot()
+					.MinWidth(118.0f)
+					.MaxWidth(118.0f)
+					.VAlign(VAlign_Center)
+					[
+						SNew(SButton)
+							.Text(LOCTEXT("CancelButton", "Cancel"))
+							.HAlign(HAlign_Center)
+							.OnClicked(this, &SCineAssemblyConfigWindow::OnCancelClicked)
+					]
+			];
+	}
+
+	return SNullWidget::NullWidget;
 }
 
 FReply SCineAssemblyConfigWindow::OnCreateAssetClicked()
