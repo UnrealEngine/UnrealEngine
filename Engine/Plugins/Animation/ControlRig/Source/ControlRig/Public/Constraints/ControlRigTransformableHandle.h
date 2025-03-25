@@ -142,10 +142,10 @@ private:
 	static FControlEvaluationGraphBinding& GetEvaluationBinding();
 
 #if WITH_EDITOR
-	/** @todo document */
+	/** Tracks if the control rig that this handle wraps has been replaced. (see FCoreUObjectDelegates::FOnObjectsReplaced for more info). */
 	void OnObjectsReplaced(const TMap<UObject*, UObject*>& InOldToNewInstances);
 #endif
 
-	/** @todo document */
+	/** Returns the control that this handle wraps. */
 	FRigControlElement* GetControlElement() const;
 };
