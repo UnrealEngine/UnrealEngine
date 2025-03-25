@@ -127,8 +127,6 @@ namespace UnrealIdentifiers
 	const TfToken Occlusion = TfToken("occlusion");
 	const TfToken Refraction = TfToken("ior");
 
-	const TfToken Xform = TfToken("Xform");
-
 	const TfToken Surface = TfToken("surface");
 	const TfToken St = TfToken("st");
 	const TfToken Varname = TfToken("varname");

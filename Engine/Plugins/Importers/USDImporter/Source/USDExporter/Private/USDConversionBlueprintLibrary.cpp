@@ -434,12 +434,7 @@ void UUsdConversionBlueprintLibrary::InsertSubLayer(const FString& ParentLayerPa
 void UUsdConversionBlueprintLibrary::AddReference(
 	const FString& ReferencingStagePath,
 	const FString& ReferencingPrimPath,
-	const FString& TargetStagePath,
-	const FString& TargetPrimPath,
-	double TimeCodeOffset,
-	double TimeCodeScale,
-	bool bUseProjectDefaultTypeHandling,
-	EReferencerTypeHandling ReferencerTypeHandling
+	const FString& TargetStagePath
 )
 {
 #if USE_USD_SDK
@@ -451,14 +446,7 @@ void UUsdConversionBlueprintLibrary::AddReference(
 	{
 		if (UE::FUsdPrim ReferencingPrim = ReferencingStage.GetPrimAtPath(UE::FSdfPath(*ReferencingPrimPath)))
 		{
-			UsdUtils::AddReference(
-				ReferencingPrim,
-				*TargetStagePath,
-				bUseProjectDefaultTypeHandling ? TOptional<EReferencerTypeHandling>{} : ReferencerTypeHandling,
-				TargetPrimPath.IsEmpty() ? UE::FSdfPath{} : UE::FSdfPath{*TargetPrimPath},
-				TimeCodeOffset,
-				TimeCodeScale
-			);
+			UsdUtils::AddReference(ReferencingPrim, *TargetStagePath);
 		}
 	}
 
@@ -473,12 +461,7 @@ void UUsdConversionBlueprintLibrary::AddReference(
 void UUsdConversionBlueprintLibrary::AddPayload(
 	const FString& ReferencingStagePath,
 	const FString& ReferencingPrimPath,
-	const FString& TargetStagePath,
-	const FString& TargetPrimPath,
-	double TimeCodeOffset,
-	double TimeCodeScale,
-	bool bUseProjectDefaultTypeHandling,
-	EReferencerTypeHandling ReferencerTypeHandling
+	const FString& TargetStagePath
 )
 {
 #if USE_USD_SDK
@@ -490,14 +473,7 @@ void UUsdConversionBlueprintLibrary::AddPayload(
 	{
 		if (UE::FUsdPrim ReferencingPrim = ReferencingStage.GetPrimAtPath(UE::FSdfPath(*ReferencingPrimPath)))
 		{
-			UsdUtils::AddPayload(
-				ReferencingPrim,
-				*TargetStagePath,
-				bUseProjectDefaultTypeHandling ? TOptional<EReferencerTypeHandling>{} : ReferencerTypeHandling,
-				TargetPrimPath.IsEmpty() ? UE::FSdfPath{} : UE::FSdfPath{*TargetPrimPath},
-				TimeCodeOffset,
-				TimeCodeScale
-			);
+			UsdUtils::AddPayload(ReferencingPrim, *TargetStagePath);
 		}
 	}
 

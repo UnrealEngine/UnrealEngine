@@ -58,13 +58,7 @@
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "Sound/AmbientSound.h"
 #include "SparseVolumeTexture/SparseVolumeTexture.h"
-#include "Widgets/Input/SButton.h"
-#include "Widgets/Layout/SBorder.h"
 #include "Widgets/Notifications/SNotificationList.h"
-#include "Widgets/Text/STextBlock.h"
-#if WITH_EDITOR
-#include "Editor.h"
-#endif	  // WITH_EDITOR
 
 #if USE_USD_SDK
 #include "USDIncludesStart.h"
@@ -654,12 +648,7 @@ FString UsdUtils::GetSchemaNameForComponent(const USceneComponent& Component)
 	return TEXT("Xform");
 }
 
-FString UsdUtils::GetPrimPathForObject(
-	const UObject* ActorOrComponent,
-	const FString& ParentPrimPath,
-	bool bUseActorFolders,
-	const FString& RootPrimName
-)
+FString UsdUtils::GetPrimPathForObject(const UObject* ActorOrComponent, const FString& ParentPrimPath, bool bUseActorFolders, const FString& RootPrimName)
 {
 	if (!ActorOrComponent)
 	{
@@ -2549,273 +2538,17 @@ FString UsdUtils::GetAssetHashPrefix(const pxr::UsdPrim& PrimForAsset, bool bSha
 namespace UE::UsdConversionUtils::Private
 {
 #if USE_USD_SDK
-	void HandleTypeNameAndAddReference(
-		const pxr::UsdPrim& ReferencerPrim,
-		pxr::SdfPrimSpecHandle TargetPrimSpec,
-		TOptional<EReferencerTypeHandling> ReferencerTypeHandling,
-		TFunction<void()> AddReferenceOrPayloadLambda
-	)
-	{
-		if (!ReferencerPrim || !TargetPrimSpec || !AddReferenceOrPayloadLambda)
-		{
-			return;
-		}
-
-		FScopedUsdAllocs Allocs;
-
-		pxr::TfToken ReferencerTypeName = ReferencerPrim.GetTypeName();
-		pxr::TfToken TargetTypeName = TargetPrimSpec->GetTypeName();
-
-		// Check if we need to do anything special
-		bool bNeedHandling = false;
-		bool bUnknownTargetType = false;
-		if (!ReferencerTypeName.IsEmpty() && !TargetTypeName.IsEmpty())
-		{
-			pxr::TfType TargetPrimType = pxr::UsdSchemaRegistry::GetTypeFromName(TargetTypeName);
-			if (TargetPrimType.IsUnknown())
-			{
-				bNeedHandling = true;
-				bUnknownTargetType = true;
-			}
-			else if (!ReferencerPrim.IsA(TargetPrimType))
-			{
-				bNeedHandling = true;
-			}
-		}
-		if (!bNeedHandling)
-		{
-			// The schemas already match just fine
-			AddReferenceOrPayloadLambda();
-			return;
-		}
-
-		// Get what we actually need to do
-		EReferencerTypeHandling Handling = EReferencerTypeHandling::MatchReferencedType;
-		if (ReferencerTypeHandling.IsSet())
-		{
-			Handling = ReferencerTypeHandling.GetValue();
-		}
-		else if (const UUsdProjectSettings* Settings = GetDefault<UUsdProjectSettings>())
-		{
-			Handling = Settings->ReferencerTypeHandling;
-		}
-
-		// Show the prompt and update 'Handling' to something else if we can
-		if (Handling == EReferencerTypeHandling::ShowPrompt)
-		{
-#if WITH_EDITOR
-			UUsdProjectSettings* Settings = GetMutableDefault<UUsdProjectSettings>();
-			if (!Settings)
-			{
-				return;
-			}
-
-			const FText Title = LOCTEXT("MismatchedTypeNamesText", "USD: Mismatched type names");
-			const FText SubText = FText::Format(
-				LOCTEXT(
-					"MismatchedTypeNamesSubText",
-					"Tried to add a reference or payload from prim '{0}' with type '{1}', to target prim '{2}' with type '{3}'.\n\nSince these types are not identical, it is possible that the composed prim will not have the intended behaviour.\n\nHow do you wish to proceed?"
-				),
-				FText::FromString(UsdToUnreal::ConvertPath(ReferencerPrim.GetPrimPath())),
-				FText::FromString(UsdToUnreal::ConvertToken(ReferencerTypeName)),
-				FText::FromString(UsdToUnreal::ConvertPath(TargetPrimSpec->GetPath())),
-				FText::FromString(UsdToUnreal::ConvertToken(TargetTypeName))
-			);
-			UE_LOG(LogUsd, Warning, TEXT("%s"), *SubText.ToString().Replace(TEXT("\n\n"), TEXT(" ")));
-
-			FScopedUnrealAllocs UEAllocs;
-
-			bool bDontPromptAgain = false;
-			TOptional<EReferencerTypeHandling> ChosenHandling;
-
-			// clang-format off
-			TSharedRef<SWindow> Window = SNew(SWindow)
-				.Title(Title)
-				.ClientSize(FVector2D{600, 200})
-				.SizingRule(ESizingRule::FixedSize);
-
-			TSharedPtr< SHorizontalBox > ButtonsBox = SNew(SHorizontalBox)
-				+SHorizontalBox::Slot()
-				.FillWidth(1.0)
-				.HAlign(HAlign_Left)
-				.Padding(2, 0)
-				[
-					SNew(SCheckBox)
-					.IsChecked(bDontPromptAgain) // If we're showing the prompt we know we have this unchecked
-					.OnCheckStateChanged_Lambda([&bDontPromptAgain](ECheckBoxState NewState)
-					{
-						bDontPromptAgain = NewState == ECheckBoxState::Checked;
-					})
-					[
-						SNew(STextBlock)
-						.Text(LOCTEXT("DontPromptAgainText", "Don't prompt again"))
-						.AutoWrapText(true)
-					]
-				]
-				+SHorizontalBox::Slot()
-				.AutoWidth()
-				.Padding(2, 0)
-				[
-					SNew(SButton)
-					.ButtonStyle(&FAppStyle::Get(), "PrimaryButton")
-					.TextStyle(&FAppStyle::Get(), "PrimaryButtonText")
-					.Text(LOCTEXT("ClearReferencerTypeText", "Clear referencer"))
-					.ToolTipText(LOCTEXT("ClearReferencerTypeSubText", "Remove the authored type opinion from the referencer prim, turning it into a typeless prim. This will let the type name opinion from the target prim dictate the type of the composed prim."))
-					.HAlign(HAlign_Right)
-					.VAlign(VAlign_Center)
-					.OnClicked_Lambda([&ChosenHandling, &Window]() -> FReply
-					{
-						ChosenHandling = EReferencerTypeHandling::ClearReferencerType;
-						Window->RequestDestroyWindow();
-						return FReply::Handled();
-					})
-				]
-				+SHorizontalBox::Slot()
-				.AutoWidth()
-				.Padding(2, 0)
-				[
-					SNew(SButton)
-					.ButtonStyle(&FAppStyle::Get(), "Button")
-					.TextStyle(&FAppStyle::Get(), "ButtonText")
-					.Text(LOCTEXT("MatchReferencedTypeText", "Match referenced"))
-					.ToolTipText(LOCTEXT("MatchReferencedTypeSubText", "Force the referencer prim to have the same type as the referenced prim."))
-					.HAlign(HAlign_Right)
-					.VAlign(VAlign_Center)
-					.OnClicked_Lambda([&ChosenHandling, &Window]() -> FReply
-					{
-						ChosenHandling = EReferencerTypeHandling::MatchReferencedType;
-						Window->RequestDestroyWindow();
-						return FReply::Handled();
-					})
-				]
-				+SHorizontalBox::Slot()
-				.AutoWidth()
-				.Padding(2, 0)
-				[
-					SNew(SButton)
-					.ButtonStyle(&FAppStyle::Get(), "Button")
-					.TextStyle(&FAppStyle::Get(), "ButtonText")
-					.Text(LOCTEXT("IgnoreText", "Ignore"))
-					.ToolTipText(LOCTEXT("IgnoreSubText", "Add the reference or payload anyway, ignoring the difference in type names"))
-					.HAlign(HAlign_Right)
-					.VAlign(VAlign_Center)
-					.OnClicked_Lambda([&ChosenHandling, &Window]() -> FReply
-					{
-						ChosenHandling = EReferencerTypeHandling::Ignore;
-						Window->RequestDestroyWindow();
-						return FReply::Handled();
-					})
-				];
-
-			TSharedRef<SBorder> Border = SNew(SBorder)
-			.BorderImage(FAppStyle::Get().GetBrush("Brushes.Panel"))
-			.Padding(FMargin(16))
-			.HAlign(HAlign_Fill)
-			.VAlign(VAlign_Fill)
-			[
-				SNew(SVerticalBox)
-				+SVerticalBox::Slot()
-				.FillHeight(1.0f)
-				.Padding(0.0f,0.0f,0.0f,8.0f)
-				[
-					SNew(STextBlock)
-					.Text(SubText)
-					.AutoWrapText(true)
-				]
-				+SVerticalBox::Slot()
-				.AutoHeight()
-				.Padding(0.0f, 16.0f, 0.0f, 0.0f)
-				.HAlign(HAlign_Fill)
-				.VAlign(VAlign_Bottom)
-				[
-					ButtonsBox.ToSharedRef()
-				]
-			];
-			// clang-format on
-
-			Window->SetContent(Border);
-			Window->SetWidgetToFocusOnActivate(Border);
-
-			GEditor->EditorAddModalWindow(Window);
-
-			if (ChosenHandling.IsSet())
-			{
-				Handling = ChosenHandling.GetValue();
-				ensure(Handling != EReferencerTypeHandling::ShowPrompt);	// We only set chosen handling when pressing a button
-
-				if (bDontPromptAgain)
-				{
-					Settings->ReferencerTypeHandling = ChosenHandling.GetValue();
-					Settings->SaveConfig();
-				}
-			}
-#else
-			Handling = EReferencerTypeHandling::ClearReferencerType;
-#endif	  // WITH EDITOR
-		}
-
-		switch (Handling)
-		{
-			default:
-			case EReferencerTypeHandling::Ignore:
-			{
-				AddReferenceOrPayloadLambda();
-				break;
-			}
-			case EReferencerTypeHandling::MatchReferencedType:
-			{
-				pxr::SdfChangeBlock Block;
-
-				if (bUnknownTargetType)
-				{
-					UE_LOG(
-						LogUsd,
-						Warning,
-						TEXT(
-							"Failed to match the referenced type when adding a reference or payload to prim '%s', as the target prim spec '%s' has an unknown type '%s'! The referencer type will be cleared instead."
-						),
-						*UsdToUnreal::ConvertPath(ReferencerPrim.GetPrimPath()),
-						*UsdToUnreal::ConvertPath(TargetPrimSpec->GetPath()),
-						*UsdToUnreal::ConvertToken(TargetTypeName)
-					);
-					ReferencerPrim.ClearTypeName();
-				}
-				else
-				{
-					ReferencerPrim.SetTypeName(TargetTypeName);
-				}
-
-				AddReferenceOrPayloadLambda();
-				break;
-			}
-			case EReferencerTypeHandling::ClearReferencerType:
-			{
-				pxr::SdfChangeBlock Block;
-				ReferencerPrim.ClearTypeName();
-				AddReferenceOrPayloadLambda();
-				break;
-			}
-			case EReferencerTypeHandling::ShowPrompt:
-			{
-				// We showed the dialog but didn't choose any handling --> Do nothing
-				break;
-			}
-		}
-	}
-
-	void AddReferenceOrPayload(
-		bool bIsReference,
+	bool PrepareToAddReferenceOrPayload(
 		const UE::FUsdPrim& Prim,
 		const TCHAR* AbsoluteFilePath,
 		const UE::FSdfPath& TargetPrimPath,
-		double TimeCodeOffset,
-		double TimeCodeScale,
-		TOptional<EReferencerTypeHandling> ReferencerTypeHandling
+		std::string& OutRelativeFilePath,
+		pxr::SdfPath& OutPrimPath
 	)
 	{
 		if (!Prim || !AbsoluteFilePath)
 		{
-			return;
+			return false;
 		}
 
 		FScopedUsdAllocs UsdAllocs;
@@ -2825,7 +2558,7 @@ namespace UE::UsdConversionUtils::Private
 		pxr::UsdStageRefPtr UsdStage = UsdPrim.GetStage();
 		if (!UsdStage)
 		{
-			return;
+			return false;
 		}
 
 		// Turn our layer path into a relative one
@@ -2859,7 +2592,7 @@ namespace UE::UsdConversionUtils::Private
 		}
 		if (!TargetLayer)
 		{
-			return;
+			return false;
 		}
 
 		// Get the target prim spec we want to reference
@@ -2869,31 +2602,28 @@ namespace UE::UsdConversionUtils::Private
 			TargetPrimSpec = TargetLayer->GetPrimAtPath(pxr::SdfPath::AbsoluteRootPath().AppendChild(TargetLayer->GetDefaultPrim()));
 		}
 
+		// Update UsdPrim's type so that it can handle the reference and be parsed by the proper translator
+		if (!UsdPrim.GetTypeName().IsEmpty() && TargetPrimSpec)
+		{
+			pxr::TfToken TargetTypeName = TargetPrimSpec->GetTypeName();
+			pxr::TfType TargetPrimType = pxr::UsdSchemaRegistry::GetTypeFromName(TargetTypeName);
+
+			if (TargetPrimType.IsUnknown())
+			{
+				UsdPrim.ClearTypeName();
+			}
+			else if (!UsdPrim.IsA(TargetPrimType))
+			{
+				UsdPrim.SetTypeName(TargetTypeName);
+			}
+		}
+
 		// We want to output no path for the prim if we received it as such, even if we already know what the path to the
 		// default prim is, so that the authored reference doesn't actually specify any prim name and just refers to the
 		// default prim by default. Otherwise if the default prim of the layer changed, we wouldn't update to the new prim
-		pxr::SdfPath FinalPrimPath = TargetPrimSpec && !TargetPrimPath.IsEmpty() ? TargetPrimSpec->GetPath() : pxr::SdfPath{};
-		std::string RelativeLayerPath = bIsInternalReference ? std::string() : UnrealToUsd::ConvertString(*RelativePath).Get();
-
-		TFunction<void()> AddReferenceOrPayloadLambda = nullptr;
-		if (bIsReference)
-		{
-			AddReferenceOrPayloadLambda = [UsdPrim, &RelativeLayerPath, &FinalPrimPath, TimeCodeOffset, TimeCodeScale]()
-			{
-				pxr::UsdReferences References = UsdPrim.GetReferences();
-				References.AddReference(RelativeLayerPath, FinalPrimPath, pxr::SdfLayerOffset{TimeCodeOffset, TimeCodeScale});
-			};
-		}
-		else	// It's a payload instead
-		{
-			AddReferenceOrPayloadLambda = [UsdPrim, &RelativeLayerPath, &FinalPrimPath, TimeCodeOffset, TimeCodeScale]()
-			{
-				pxr::UsdPayloads Payloads = UsdPrim.GetPayloads();
-				Payloads.AddPayload(RelativeLayerPath, FinalPrimPath, pxr::SdfLayerOffset{TimeCodeOffset, TimeCodeScale});
-			};
-		}
-
-		HandleTypeNameAndAddReference(Prim, TargetPrimSpec, ReferencerTypeHandling, AddReferenceOrPayloadLambda);
+		OutPrimPath = TargetPrimSpec && !TargetPrimPath.IsEmpty() ? TargetPrimSpec->GetPath() : pxr::SdfPath{};
+		OutRelativeFilePath = bIsInternalReference ? std::string() : UnrealToUsd::ConvertString(*RelativePath).Get();
+		return true;
 	}
 #endif	  // #if USE_USD_SDK
 }	 // namespace UE::UsdConversionUtils::Private
@@ -2906,30 +2636,30 @@ void UsdUtils::AddReference(
 	double TimeCodeScale
 )
 {
-	const EReferencerTypeHandling Handling = EReferencerTypeHandling::MatchReferencedType;
-	AddReference(Prim, AbsoluteFilePath, Handling, TargetPrimPath, TimeCodeOffset, TimeCodeScale);
-}
-
-void UsdUtils::AddReference(
-	UE::FUsdPrim& Prim,
-	const TCHAR* AbsoluteFilePath,
-	TOptional<EReferencerTypeHandling> ReferencerTypeHandling,
-	const UE::FSdfPath& TargetPrimPath,
-	double TimeCodeOffset,
-	double TimeCodeScale
-)
-{
 #if USE_USD_SDK
-	const bool bIsReference = true;
-	UE::UsdConversionUtils::Private::AddReferenceOrPayload(
-		bIsReference,
+	FScopedUsdAllocs UsdAllocs;
+
+	// Group updates or else the SetTypeName (inside PrepareToAddReferenceOrPayload) and AddReference calls below will
+	// both trigger separate resyncs of the same prim path
+	pxr::SdfChangeBlock ChangeBlock;
+
+	std::string RelativeLayerPath;
+	pxr::SdfPath FinalPrimPath;
+	bool bProceed = UE::UsdConversionUtils::Private::PrepareToAddReferenceOrPayload(
 		Prim,
 		AbsoluteFilePath,
 		TargetPrimPath,
-		TimeCodeOffset,
-		TimeCodeScale,
-		ReferencerTypeHandling
+		RelativeLayerPath,
+		FinalPrimPath
 	);
+
+	if (!bProceed)
+	{
+		return;
+	}
+
+	pxr::UsdReferences References = pxr::UsdPrim{Prim}.GetReferences();
+	References.AddReference(RelativeLayerPath, FinalPrimPath, pxr::SdfLayerOffset{TimeCodeOffset, TimeCodeScale});
 #endif	  // #if USE_USD_SDK
 }
 
@@ -2972,30 +2702,30 @@ void UsdUtils::AddPayload(
 	double TimeCodeScale
 )
 {
-	const EReferencerTypeHandling Handling = EReferencerTypeHandling::MatchReferencedType;
-	AddPayload(Prim, AbsoluteFilePath, Handling, TargetPrimPath, TimeCodeOffset, TimeCodeScale);
-}
-
-void UsdUtils::AddPayload(
-	UE::FUsdPrim& Prim,
-	const TCHAR* AbsoluteFilePath,
-	TOptional<EReferencerTypeHandling> ReferencerTypeHandling,
-	const UE::FSdfPath& TargetPrimPath,
-	double TimeCodeOffset,
-	double TimeCodeScale
-)
-{
 #if USE_USD_SDK
-	const bool bIsReference = false;
-	UE::UsdConversionUtils::Private::AddReferenceOrPayload(
-		bIsReference,
+	FScopedUsdAllocs UsdAllocs;
+
+	// Group updates or else the SetTypeName (inside PrepareToAddReferenceOrPayload) and AddReference calls below will
+	// both trigger separate resyncs of the same prim path
+	pxr::SdfChangeBlock ChangeBlock;
+
+	std::string RelativeLayerPath;
+	pxr::SdfPath FinalPrimPath;
+	bool bProceed = UE::UsdConversionUtils::Private::PrepareToAddReferenceOrPayload(
 		Prim,
 		AbsoluteFilePath,
 		TargetPrimPath,
-		TimeCodeOffset,
-		TimeCodeScale,
-		ReferencerTypeHandling
+		RelativeLayerPath,
+		FinalPrimPath
 	);
+
+	if (!bProceed)
+	{
+		return;
+	}
+
+	pxr::UsdPayloads Payloads = pxr::UsdPrim{Prim}.GetPayloads();
+	Payloads.AddPayload(RelativeLayerPath, FinalPrimPath, pxr::SdfLayerOffset{TimeCodeOffset, TimeCodeScale});
 #endif	  // #if USE_USD_SDK
 }
 
@@ -4311,7 +4041,7 @@ void UsdUtils::ReadStageMetaData(UE::FUsdStage Stage, TMap<FString, FString>& Ou
 		OutMetaDataMap.Add(TEXT("Up Axis"), TEXT("Y"));
 	}
 
-	// DefaultPrim
+	//DefaultPrim
 	UE::FVtValue DefaultPrim;
 	if (Stage.GetMetadata(*UsdToUnreal::ConvertToken(SdfFieldKeys->DefaultPrim), DefaultPrim))
 	{
@@ -4329,27 +4059,27 @@ void UsdUtils::ReadStageMetaData(UE::FUsdStage Stage, TMap<FString, FString>& Ou
 		}
 	}
 
-	// double typed potential meta data handling:
+	//double typed potential meta data handling:
 	auto ProcessDoubleTypedMetadata = [&OutMetaDataMap, &Stage](const FString& ExtraInformationKey, const FString& TokenStringified)
-	{
-		UE::FVtValue UEValue;
-		if (Stage.GetMetadata(*TokenStringified, UEValue))
 		{
-			VtValue UsdValue = UEValue.GetUsdValue();
-
-			if (UsdValue.IsHolding<double>())
+			UE::FVtValue UEValue;
+			if (Stage.GetMetadata(*TokenStringified, UEValue))
 			{
-				double Value = UsdValue.UncheckedGet<double>();
-				OutMetaDataMap.Add(ExtraInformationKey, FString::SanitizeFloat(Value));
+				VtValue UsdValue = UEValue.GetUsdValue();
+
+				if (UsdValue.IsHolding<double>())
+				{
+					double Value = UsdValue.UncheckedGet<double>();
+					OutMetaDataMap.Add(ExtraInformationKey, FString::SanitizeFloat(Value));
+				}
 			}
-		}
-	};
+		};
 	ProcessDoubleTypedMetadata(TEXT("Time Codes Per Second"), UsdToUnreal::ConvertToken(SdfFieldKeys->TimeCodesPerSecond));
 	ProcessDoubleTypedMetadata(TEXT("Frames Per Second"), UsdToUnreal::ConvertToken(SdfFieldKeys->FramesPerSecond));
 	ProcessDoubleTypedMetadata(TEXT("Start Time Code"), UsdToUnreal::ConvertToken(SdfFieldKeys->StartTimeCode));
 	ProcessDoubleTypedMetadata(TEXT("End Time Code"), UsdToUnreal::ConvertToken(SdfFieldKeys->EndTimeCode));
 
-	// Documentation
+	//Documentation
 	UE::FVtValue Documentation;
 	if (Stage.GetMetadata(*UsdToUnreal::ConvertToken(SdfFieldKeys->Documentation), Documentation))
 	{
@@ -4362,7 +4092,7 @@ void UsdUtils::ReadStageMetaData(UE::FUsdStage Stage, TMap<FString, FString>& Ou
 		}
 	}
 
-	// CustomLayerData
+	//CustomLayerData
 	UE::FVtValue CustomLayerData;
 	if (Stage.GetMetadata(*UsdToUnreal::ConvertToken(SdfFieldKeys->CustomLayerData), CustomLayerData))
 	{

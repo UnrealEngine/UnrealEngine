@@ -8,7 +8,6 @@
 #include "UObject/UObjectGlobals.h"
 
 #include "UnrealUSDWrapper.h"
-#include "USDProjectSettings.h"
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
 #include "USDMemory.h"
 #endif	  // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
@@ -461,29 +460,10 @@ namespace UsdUtils
 	USDUTILITIES_API FString GetAssetHashPrefix(const pxr::UsdPrim& PrimForAsset, bool bShareAssetsForIdenticalPrims);
 #endif	  // #if USE_USD_SDK
 
-	/**
-	 * Adds a reference on Prim to the layer at AbsoluteFilePath, optionally specifying a target prim inside that layer.
-	 * @param Prim - Referencer prim
-	 * @param AbsoluteFilePath - Path to the layer to reference (can be empty for internal references). e.g. "C:\MyFolder\Cube.usda"
-	 * @param TargetPrimPath - Path to a specific prim to reference within the target layer. e.g. "/SomeOtherPrim"
-	 * @param TimeCodeOffset - Offset in timeCodes to author on the reference
-	 * @param TimeCodeScale - TimeCode scale to author on the reference
-	 * @param ReferencerSchemaHandling - How to behave when Prim has a different type than the referenced prim.
-	 *                                   Passing an unset TOptional will check the project settings for the value instead.
-	 *                                   The default value is MatchReferencedType for backwards compatibility.
-	 *                                   Note: If this is set to ShowDialog, the call may create an Editor transaction.
-	 */
+	/** Adds a reference on Prim to the layer at AbsoluteFilePath */
 	USDUTILITIES_API void AddReference(
 		UE::FUsdPrim& Prim,
 		const TCHAR* AbsoluteFilePath,
-		const UE::FSdfPath& TargetPrimPath = {},
-		double TimeCodeOffset = 0.0,
-		double TimeCodeScale = 1.0
-	);
-	USDUTILITIES_API void AddReference(
-		UE::FUsdPrim& Prim,
-		const TCHAR* AbsoluteFilePath,
-		TOptional<EReferencerTypeHandling> ReferencerTypeHandling,
 		const UE::FSdfPath& TargetPrimPath = {},
 		double TimeCodeOffset = 0.0,
 		double TimeCodeScale = 1.0
@@ -492,29 +472,10 @@ namespace UsdUtils
 	/** Gets the strongest direct reference on Prim with the given FileExtension. Returns true if there was one. */
 	USDUTILITIES_API bool GetReferenceFilePath(const UE::FUsdPrim& Prim, const FString& FileExtension, FString& OutReferenceFilePath);
 
-	/**
-	 * Adds a payload on Prim pointing at the layer at AbsoluteFilePath, optionally specifying a target prim inside that layer.
-	 * @param Prim - Prim to receive the payload
-	 * @param AbsoluteFilePath - Path to the layer to use as payload (can be empty for internal references). e.g. "C:\MyFolder\Cube.usda"
-	 * @param TargetPrimPath - Path to a specific prim to use as payload within the target layer. e.g. "/SomeOtherPrim"
-	 * @param TimeCodeOffset - Offset in timeCodes to author on the payload
-	 * @param TimeCodeScale - TimeCode scale to author on the payload
-	 * @param ReferencerSchemaHandling - How to behave when Prim has a different type than the prim used by the payload.
-	 *                                   Passing an unset TOptional will check the project settings for the value instead.
-	 *                                   The default value is MatchReferencedType for backwards compatibility.
-	 *                                   Note: If this is set to ShowDialog, the call may create an Editor transaction.
-	 */
+	/** Adds a payload on Prim pointing at the default prim of the layer at AbsoluteFilePath */
 	USDUTILITIES_API void AddPayload(
 		UE::FUsdPrim& Prim,
 		const TCHAR* AbsoluteFilePath,
-		const UE::FSdfPath& TargetPrimPath = {},
-		double TimeCodeOffset = 0.0,
-		double TimeCodeScale = 1.0
-	);
-	USDUTILITIES_API void AddPayload(
-		UE::FUsdPrim& Prim,
-		const TCHAR* AbsoluteFilePath,
-		TOptional<EReferencerTypeHandling> ReferencerTypeHandling,
 		const UE::FSdfPath& TargetPrimPath = {},
 		double TimeCodeOffset = 0.0,
 		double TimeCodeScale = 1.0

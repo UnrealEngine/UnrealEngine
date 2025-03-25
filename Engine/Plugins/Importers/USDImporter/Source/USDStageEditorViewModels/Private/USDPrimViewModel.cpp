@@ -2,7 +2,6 @@
 
 #include "USDPrimViewModel.h"
 
-#include "UnrealUSDWrapper.h"
 #include "USDConversionUtils.h"
 #include "USDIntegrationUtils.h"
 #include "USDMemory.h"
@@ -422,16 +421,8 @@ void FUsdPrimViewModel::ClearReferences()
 
 	FScopedUsdAllocs UsdAllocs;
 
-	pxr::UsdPrim Prim{UsdPrim};
-
-	pxr::UsdReferences References = Prim.GetReferences();
+	pxr::UsdReferences References = pxr::UsdPrim(UsdPrim).GetReferences();
 	References.ClearReferences();
-
-	// Set it back to Xform instead of fully typeless so that we at least get an actor / component in the USD Stage Editor
-	if (!Prim.HasAuthoredTypeName())
-	{
-		Prim.SetTypeName(UnrealIdentifiers::Xform);
-	}
 #endif	  // #if USE_USD_SDK
 }
 
@@ -445,16 +436,8 @@ void FUsdPrimViewModel::ClearPayloads()
 
 	FScopedUsdAllocs UsdAllocs;
 
-	pxr::UsdPrim Prim{UsdPrim};
-
-	pxr::UsdPayloads Payloads = Prim.GetPayloads();
+	pxr::UsdPayloads Payloads = pxr::UsdPrim(UsdPrim).GetPayloads();
 	Payloads.ClearPayloads();
-
-	// Set it back to Xform instead of fully typeless so that we at least get an actor / component in the USD Stage Editor
-	if (!Prim.HasAuthoredTypeName())
-	{
-		Prim.SetTypeName(UnrealIdentifiers::Xform);
-	}
 #endif	  // #if USE_USD_SDK
 }
 
