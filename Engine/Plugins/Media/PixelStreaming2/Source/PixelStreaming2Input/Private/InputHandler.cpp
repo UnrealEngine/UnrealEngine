@@ -1104,6 +1104,11 @@ namespace UE::PixelStreaming2Input
 		FSlateApplication::Get().ForEachUser([this](FSlateUser& User) {
 			TSharedPtr<SWidget> FocusedWidget = User.GetFocusedWidget();
 
+			if(!FocusedWidget)
+			{
+				return;
+			}
+
 			static FName SEditableTextType(TEXT("SEditableText"));
 			static FName SMultiLineEditableTextType(TEXT("SMultiLineEditableText"));
 			bool		 bEditable = FocusedWidget && (FocusedWidget->GetType() == SEditableTextType || FocusedWidget->GetType() == SMultiLineEditableTextType);
