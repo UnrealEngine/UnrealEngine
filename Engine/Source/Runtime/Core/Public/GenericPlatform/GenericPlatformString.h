@@ -202,8 +202,6 @@ struct FGenericPlatformString : public FGenericPlatformStricmp
 
 					--DestSizeCopy;
 				}
-
-				LogBogusChars<DestEncoding>(Src);
 			}
 
 			return Dest;
@@ -273,8 +271,6 @@ struct FGenericPlatformString : public FGenericPlatformStricmp
 						Dest[I] = UNICODE_BOGUS_CHAR_CODEPOINT;
 					}
 				}
-
-				LogBogusChars<DestEncoding>(Src, Size);
 			}
 
 			return DestSize < SrcSize ? nullptr : Dest + Size;
@@ -353,23 +349,4 @@ private:
 	 * @return      Dest
 	 */
 	static CORE_API void* Memcpy(void* Dest, const void* Src, SIZE_T Count);
-
-
-	/**
-	 * Logs a message about bogus characters which were detected during string conversion.
-	 *
-	 * @param Src     Pointer to the null-terminated string being converted.
-	 */
-	template <typename DestEncoding, typename SourceEncoding>
-	CORE_API static void LogBogusChars(const SourceEncoding* Src);
-
-
-	/**
-	 * Logs a message about bogus characters which were detected during string conversion.
-	 *
-	 * @param Src     Pointer to the possibly-not-null-terminated string being converted.
-	 * @param SrcSize Number of characters in the Src string.
-	 */
-	template <typename DestEncoding, typename SourceEncoding>
-	CORE_API static void LogBogusChars(const SourceEncoding* Src, int32 SrcSize);
 };
