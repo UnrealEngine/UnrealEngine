@@ -317,10 +317,6 @@ namespace UnrealBuildTool
 			foreach (FileItem SourceFile in InputFiles)
 			{
 				Action CompileAction = CompileCPPFile(CompileEnvironment, SourceFile, OutputDir, ModuleName, Graph, GlobalArguments, Result);
-				if (CompileEnvironment.PrecompiledHeaderAction == PrecompiledHeaderAction.Create && !CompileEnvironment.RootPaths.bUseVfs)
-				{
-					CompileAction.bCanExecuteInUBA = false;
-				}
 				CompileAction.PrerequisiteItems.UnionWith(FrameworkTokenFiles);
 			}
 			return Result;
@@ -824,7 +820,7 @@ namespace UnrealBuildTool
 				Arguments.Add(" -ld_classic");
 			}
 
-			Arguments.Add($"-L{ApplePlatformSDK.GetToolchainDirectory()}/../lib/swift/{Settings.PlatformDirName}");
+			Arguments.Add($"-L{NormalizeCommandLinePath(ApplePlatformSDK.GetToolchainDirectory(), LinkEnvironment.RootPaths)}/../lib/swift/{Settings.PlatformDirName}");
 			Arguments.Add("-L/usr/lib/swift");
 		}
 

@@ -668,10 +668,8 @@ namespace UnrealBuildTool
 			// the shell results in dyld errors about no matching architecture.
 			// The shell is used to run various commands during a build like copy/ditto.
 			// So for these actions we need to make sure UBA is not used.
-			// Linking is similarly currently not working in Uba on Mac
 			bool bIsShellAction = action.CommandPath == BuildHostPlatform.Current.Shell;
-			bool bIsLinkAction = action.ActionType == ActionType.Link;
-			return (bIsShellAction || bIsLinkAction);
+			return bIsShellAction;
 		}
 
 		/// <summary>

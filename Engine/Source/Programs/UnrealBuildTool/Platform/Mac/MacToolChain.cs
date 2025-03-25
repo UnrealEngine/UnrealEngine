@@ -232,7 +232,7 @@ namespace UnrealBuildTool
 			base.GetLinkArguments_Global(LinkEnvironment, Arguments);
 			// Pass through architecture and OS info		
 			Arguments.Add(FormatArchitectureArg(LinkEnvironment.Architectures));
-			Arguments.Add(String.Format("-isysroot \"{0}\"", Settings.GetSDKPath(LinkEnvironment.Architecture)));
+			Arguments.Add(String.Format("-isysroot \"{0}\"", NormalizeCommandLinePath(Settings.GetSDKPath(LinkEnvironment.Architecture), LinkEnvironment.RootPaths)));
 			Arguments.Add($"-target {Settings.GetTargetTuple(LinkEnvironment.Architecture, Target!.Platform, Target!.Type)}");
 			Arguments.Add("-dead_strip");
 
@@ -692,6 +692,9 @@ namespace UnrealBuildTool
 			LinkAction.CommandDescription = (bBuildImportLibraryOnly ? "LinkStub" : "Link") + $" [{Arch}]";
 			LinkAction.CommandVersion = Info.ClangVersionString;
 			LinkAction.bProducesImportLibrary = bBuildImportLibraryOnly || LinkEnvironment.bIsBuildingDLL;
+			LinkAction.bCanExecuteInUBA = true;
+			LinkAction.CacheBucket = GetCacheBucket(Target, null);
+			LinkAction.ArtifactMode = ArtifactMode.Enabled;
 
 			string EngineAPIVersion = LoadEngineAPIVersion();
 			string EngineDisplayVersion = LoadEngineDisplayVersion(true);
@@ -825,7 +828,7 @@ namespace UnrealBuildTool
 						}
 
 						LinkAction.PrerequisiteItems.Add(LinkedLib);
-						LinkCommand += $" \"{LinkedLib.FullName}\"";
+						LinkCommand += $" \"{NormalizeCommandLinePath(LinkedLib, LinkEnvironment.RootPaths)}\"";
 					}
 					else if (AdditionalLibrary.Contains(".framework/"))
 					{
@@ -921,7 +924,7 @@ namespace UnrealBuildTool
 			List<string> InputFileNames = new List<string>();
 			foreach (FileItem InputFile in InputFiles)
 			{
-				InputFileNames.Add(String.Format("\"{0}\"", NormalizeCommandLinePath(InputFile)));
+				InputFileNames.Add(String.Format("\"{0}\"", NormalizeCommandLinePath(InputFile, LinkEnvironment.RootPaths)));
 				LinkAction.PrerequisiteItems.Add(InputFile);
 			}
 
@@ -931,7 +934,7 @@ namespace UnrealBuildTool
 			}
 
 			// Add the output file to the command-line.
-			LinkCommand += String.Format(" -o \"{0}\"", OutputFile.AbsolutePath);
+			LinkCommand += String.Format(" -o \"{0}\"", NormalizeCommandLinePath(OutputFile, LinkEnvironment.RootPaths));
 
 			// Add the additional arguments specified by the environment.
 			LinkCommand += LinkEnvironment.AdditionalArguments;
