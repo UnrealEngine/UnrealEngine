@@ -84,7 +84,7 @@ FVolumeIntersection CloudsIntersect(float3 Origin, float3 Direction, float TMin,
 		// isect clip slabs, the AABB our clouds are enclosed in
 		float3 Ro = mul(GetCloudClipBasis(), Origin);
 		float3 Rd = mul(GetCloudClipBasis(), Direction);
-		float3 InvRd = rcp(Rd);
+		float3 InvRd = rcp(max(abs(Rd), 1e-6)) * select(Rd >= 0, 1.0, -1.0); // protect against division by 0
 		float2 Slab0 = (-Ro.xy - CloudClipDistKm * SKY_UNIT_TO_CM) * InvRd.xy;
 		float2 Slab1 = (-Ro.xy + CloudClipDistKm * SKY_UNIT_TO_CM) * InvRd.xy;
 		VolumeTMin = max(VolumeTMin, max(min(Slab0.x, Slab1.x), min(Slab0.y, Slab1.y)));

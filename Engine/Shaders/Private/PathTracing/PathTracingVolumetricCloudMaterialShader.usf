@@ -141,7 +141,7 @@ RAY_TRACING_ENTRY_CALLABLE(PathTracingVolumetricCloudMaterialShader, FPackedPath
 		// isect clip slabs, the AABB our clouds are enclosed in
 		float3 Ro = mul(GetCloudClipBasis(), Ray.Origin);
 		float3 Rd = mul(GetCloudClipBasis(), Ray.Direction);
-		float3 InvRd = rcp(Rd);
+		float3 InvRd = rcp(max(abs(Rd), 1e-6)) * select(Rd >= 0, 1.0, -1.0); // protect against division by 0
 
 		// now that we know the ray length, lets march through the grid to see if we can clip away anything
 		float2 P = Ro.xy + Ray.TMin * Rd.xy;
