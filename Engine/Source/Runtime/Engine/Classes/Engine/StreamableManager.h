@@ -15,6 +15,7 @@
 #include "UObject/GCObject.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/SoftObjectPtr.h"
+#include "Experimental/StreamableManagerError.h"
 
 enum class EStreamableProgressType : uint8
 {
@@ -26,31 +27,6 @@ enum class EStreamableProgressType : uint8
 	DownloadAbsolute,
 };
 
-enum class EStreamableErrorType : uint8
-{
-	Unknown = 0,
-	/** Low-level package loading error */
-	PackageLoadError,
-	/** Low-level package loading was canceled. This is different than canceling a FStreamableHandle which just detaches from the low level request. */
-	PackageLoadCanceled,
-	/** Error downloading assets */
-	DownloadError,
-};
-
-ENGINE_API const TCHAR* LexToString(EStreamableErrorType ErrorType);
-
-struct FStreamableError
-{
-	FStreamableError(EStreamableErrorType InErrorType, FString InErrorMessage)
-		: ErrorMessage(MoveTemp(InErrorMessage))
-		, ErrorType(InErrorType)
-	{}
-
-	FString ErrorMessage;
-	EStreamableErrorType ErrorType = EStreamableErrorType::Unknown;
-};
-
-ENGINE_API FString LexToString(const FStreamableError Error);
 
 /** Defines FStreamableDelegate delegate interface */
 using FStreamableDelegate = TDelegate<void()>;
@@ -260,7 +236,7 @@ struct FStreamableHandle : public TSharedFromThis<FStreamableHandle>
 	}
 
 	/** Get error details */
-	const TOptional<FStreamableError>& GetError() const
+	const TOptional<UE::UnifiedError::FError>& GetError() const
 	{
 		return Error;
 	}
@@ -593,8 +569,8 @@ private:
 	void UnbindDelegates();
 
 	/** Record any errors that occured with this handle */
-	void SetError(FStreamableError&& Error);
-	void SetErrorOnParents(const FStreamableError& Error);
+	void SetError(UE::UnifiedError::FError&& Error);
+	void SetErrorOnParents(const UE::UnifiedError::FError& Error);
 
 	/** Delegate to call when streaming is completed */
 	FStreamableDelegateWithHandle CompleteDelegate;
@@ -612,7 +588,7 @@ private:
 	UE::FSourceLocation Location;
 
 	/** Error details in case of an error */
-	TOptional<FStreamableError> Error;
+	TOptional<UE::UnifiedError::FError> Error;
 
 	/** Handle that holds packages in the download cache */
 	FStreamableDownloadCachePin DownloadCachePin;
@@ -860,7 +836,7 @@ struct FStreamableManager : public FGCObject
 	 * @param Location				[optional] Is not intended for direct use, the parameter catches call site source location. That location is used for debug tools output.
 	 */
 	ENGINE_API TSharedPtr<FStreamableHandle> CreateErrorHandle(
-		FStreamableError&& Error,
+		UE::UnifiedError::FError&& Error,
 		FStreamableAsyncLoadParams&& Params,
 		FString DebugName = FStreamableHandle::HandleDebugName_CombinedHandle,
 		UE::FSourceLocation Location = UE::FSourceLocation::Current());

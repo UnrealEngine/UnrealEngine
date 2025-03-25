@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Engine/StreamableManager.h"
+#include "Experimental/UnifiedError/UnifiedError.h"
+#include "Experimental/IO/IoStatusError.h"
 #include "UObject/ICookInfo.h"
 #include "UObject/ObjectRedirector.h"
 #include "UObject/Package.h"
@@ -19,6 +21,9 @@
 #include <type_traits>
 
 DEFINE_LOG_CATEGORY_STATIC(LogStreamableManager, Log, All);
+
+
+// DEFINE_ERROR_DETAILS(StreamableManager, FStreamableManagerErrorDetails);
 
 // Default to 1 frame, this will cause the delegates to go off on the next tick to avoid recursion issues. Set higher to fake disk lag
 static int32 GStreamableDelegateDelayFrames = 1;
@@ -46,26 +51,6 @@ static FAutoConsoleVariableRef CVarStreamableStripDebugNameInShipping(
 	ECVF_Default
 );
 
-const TCHAR* LexToString(EStreamableErrorType ErrorType)
-{
-	switch (ErrorType)
-	{
-	default:
-	case EStreamableErrorType::Unknown:
-		return TEXT("Unknown");
-	case EStreamableErrorType::PackageLoadError:
-		return TEXT("PackageLoadError");
-	case EStreamableErrorType::PackageLoadCanceled:
-		return TEXT("PackageLoadCanceled");
-	case EStreamableErrorType::DownloadError:
-		return TEXT("DownloadError");
-	}
-}
-
-FString LexToString(const FStreamableError Error)
-{
-	return FString::Printf(TEXT("%s - %s"), LexToString(Error.ErrorType), *Error.ErrorMessage);
-}
 
 FStreamableDownloadCachePin::FStreamableDownloadCachePin() = default;
 FStreamableDownloadCachePin::~FStreamableDownloadCachePin() = default;
@@ -422,7 +407,7 @@ namespace UE::StreamableManager::Private
 			}
 		}
 
-		void CompleteLoad(const TSharedRef<FStreamableHandle>& OwningHandle, FStreamableError&& Error)
+		void CompleteLoad(const TSharedRef<FStreamableHandle>& OwningHandle, UE::UnifiedError::FError&& Error)
 		{
 			OwningHandle->SetError(MoveTemp(Error));
 			CompleteLoad(OwningHandle);
@@ -439,7 +424,7 @@ namespace UE::StreamableManager::Private
 			UE::IoStore::IOnDemandIoStore* IoStore = UE::IoStore::TryGetOnDemandIoStore();
 			if (!IoStore)
 			{
-				CompleteLoad(OwningHandle, FStreamableError{ EStreamableErrorType::DownloadError, TEXT("IoStore not found") });
+				CompleteLoad(OwningHandle, UE::UnifiedError::StreamableManager::IoStoreNotFound::MakeError());
 				OwningHandle->DownloadContext = nullptr; // Destroy self
 				return;
 			}
@@ -496,7 +481,7 @@ namespace UE::StreamableManager::Private
 				}
 				else
 				{
-					CompleteLoad(OwningHandle, FStreamableError{ EStreamableErrorType::DownloadError, OnDemandInstallResult.Status.ToString() });
+					CompleteLoad(OwningHandle, UE::UnifiedError::IoStore::ConvertError(OnDemandInstallResult.Status));
 				}
 
 				return;
@@ -525,21 +510,6 @@ namespace UE::StreamableManager::Private
 			}
 		}
 	};
-
-	static FStreamableError GetStreamableError(EAsyncLoadingResult::Type Result)
-	{
-		switch (Result)
-		{
-		case EAsyncLoadingResult::Failed:
-			// We could supply an error string if async loading bubbled one up...
-			// Possibly GetExplanationForUnavailablePackage?
-			return FStreamableError{ EStreamableErrorType::PackageLoadError, TEXT("Async load failed") };
-		case EAsyncLoadingResult::Canceled:
-			return FStreamableError{ EStreamableErrorType::PackageLoadCanceled, TEXT("Async load canceled") };
-		}
-
-		return FStreamableError{ EStreamableErrorType::Unknown, FString() };
-	}
 }
 
 FStreamableHandle::FStreamableHandle(FPrivateToken, UE::FSourceLocation&& InLocation)
@@ -1083,6 +1053,10 @@ FStreamableHandle::~FStreamableHandle()
 void FStreamableHandle::CompleteLoad()
 {
 	// Only complete if it's still active
+	if (Error.IsSet())
+	{
+		UE_LOG(LogStreamableManager, Verbose, TEXT("FStreamableHandle::CompleteLoad failed load %s, with error %s!"), *DebugName, *Error->GetErrorMessage().ToString());
+	}
 	if (IsActive())
 	{
 		bLoadCompleted = true;
@@ -1217,16 +1191,17 @@ void FStreamableHandle::UnbindDelegates()
 	CompleteDelegate.Unbind();
 }
 
-void FStreamableHandle::SetError(FStreamableError&& InError)
+void FStreamableHandle::SetError(UE::UnifiedError::FError&& InError)
 {
 	if (!Error)
 	{
 		SetErrorOnParents(InError);
 		Error = MoveTemp(InError);
+		
 	}
 }
 
-void FStreamableHandle::SetErrorOnParents(const FStreamableError& InError)
+void FStreamableHandle::SetErrorOnParents(const UE::UnifiedError::FError& InError)
 {
 	// Update any meta handles that are still active
 	for (TWeakPtr<FStreamableHandle>& WeakHandle : ParentHandles)
@@ -1249,7 +1224,12 @@ void FStreamableHandle::AsyncLoadCallbackWrapper(const FName& PackageName, UPack
 	{
 		if (Result != EAsyncLoadingResult::Succeeded)
 		{
-			SetError(UE::StreamableManager::Private::GetStreamableError(Result));
+			UE::UnifiedError::FError NewError = UE::UnifiedError::StreamableManager::GetStreamableError(Result);
+
+			TRefCountPtr<UE::UnifiedError::IErrorDetails> NewErrorDetails( new UE::UnifiedError::StreamableManager::FStreamableManagerErrorDetails(TargetName.ToString()));
+
+			NewError.PushErrorDetails(NewErrorDetails);
+			SetError(MoveTemp(NewError));
 		}
 
 		OwningManager->AsyncLoadCallback(MoveTemp(TargetName), Package, Result);
@@ -1707,7 +1687,7 @@ FStreamable* FStreamableManager::StreamInternal(const FSoftObjectPath& InTargetN
 				Existing->bLoadFailed = true;
 				UE_LOG(LogStreamableManager, Log, TEXT("Failed attempt to load %s"), *TargetName.ToString());
 
-				Handle->SetError(FStreamableError{ EStreamableErrorType::PackageLoadError, TEXT("Static load failed") });
+				Handle->SetError(UE::UnifiedError::StreamableManager::PackageLoadFailed::MakeError(*TargetName.ToString()));
 			}
 			Existing->bAsyncLoadRequestOutstanding = false;
 		}
@@ -1728,7 +1708,7 @@ FStreamable* FStreamableManager::StreamInternal(const FSoftObjectPath& InTargetN
 				Existing->bLoadFailed = true;
 				Existing->bAsyncLoadRequestOutstanding = false;
 
-				Handle->SetError(FStreamableError{ EStreamableErrorType::PackageLoadError, TEXT("Unkown package")});
+				Handle->SetError(UE::UnifiedError::StreamableManager::PackageNameInvalid::MakeError(Package));
 			}
 			else
 			{
@@ -1930,7 +1910,7 @@ TSharedPtr<FStreamableHandle> FStreamableManager::RequestSyncLoadInternal(TArray
 
 		if (bBadPackageState || bLoadNotComplete)
 		{
-			Request->SetError(FStreamableError{ EStreamableErrorType::PackageLoadError, TEXT("Sync load incomplete") });
+			Request->SetError(UE::UnifiedError::StreamableManager::SyncLoadIncomplete::MakeError(Request->DebugName));
 		}
 	}
 
@@ -2139,14 +2119,15 @@ void FStreamableManager::AsyncLoadCallback(FSoftObjectPath TargetName, UPackage*
 		{
 			for (const TSharedRef<FStreamableHandle>& Handle : Existing->LoadingHandles)
 			{
-				Handle->SetError(UE::StreamableManager::Private::GetStreamableError(Result));
+				// @Per @Justin In my testing this has already been set by the AsyncLoadCallbackWrapper.  does this need to happen twice?
+				Handle->SetError(UE::UnifiedError::StreamableManager::GetStreamableError(Result));
 			}
 		}
 		else if (!Existing->Target)
 		{
 			for (const TSharedRef<FStreamableHandle>& Handle : Existing->LoadingHandles)
 			{
-				Handle->SetError(FStreamableError{ EStreamableErrorType::PackageLoadError, TEXT("Failed to find target asset in memory") });
+				Handle->SetError(UE::UnifiedError::StreamableManager::PackageLoadFailed::MakeError(TargetName.ToString()));
 			}
 		}
 
@@ -2157,6 +2138,7 @@ void FStreamableManager::AsyncLoadCallback(FSoftObjectPath TargetName, UPackage*
 	}
 	else
 	{
+		// should this be an error?  Is it an error if no handles are waiting for it? 
 		UE_LOG(LogStreamableManager, Error, TEXT("Can't find streamable for %s in AsyncLoadCallback!"), *TargetName.ToString());
 	}
 }
@@ -2433,7 +2415,7 @@ TSharedPtr<FStreamableHandle> FStreamableManager::CreateCombinedHandle(
 	return NewRequest;
 }
 
-TSharedPtr<FStreamableHandle> FStreamableManager::CreateErrorHandle(FStreamableError&& Error, FStreamableAsyncLoadParams&& Params, FString DebugName, UE::FSourceLocation Location)
+TSharedPtr<FStreamableHandle> FStreamableManager::CreateErrorHandle(UE::UnifiedError::FError&& Error, FStreamableAsyncLoadParams&& Params, FString DebugName, UE::FSourceLocation Location)
 {
 	TSharedRef<FStreamableHandle> NewRequest = MakeShared<FStreamableHandle>(FStreamableHandle::FPrivateToken(), MoveTemp(Location));
 	NewRequest->OwningManager = this;
