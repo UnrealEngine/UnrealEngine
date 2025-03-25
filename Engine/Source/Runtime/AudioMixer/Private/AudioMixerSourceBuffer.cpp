@@ -126,8 +126,6 @@ namespace Audio
 
 			// Prepare the memory to fit the max number of samples
 			SourceVoiceBuffers[BufferIndex]->AudioData.Reset(TotalSamples);
-			SourceVoiceBuffers[BufferIndex]->bRealTimeBuffer = true;
-			SourceVoiceBuffers[BufferIndex]->LoopCount = 0;
 		}
 	}
 

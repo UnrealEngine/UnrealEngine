@@ -76,12 +76,6 @@ namespace Audio
 	{
 		/** PCM float data. */
 		FAlignedFloatBuffer AudioData;
-
-		/** How many times this buffer will loop. */
-		int32 LoopCount = 0;
-
-		/** If this buffer is from real-time decoding and needs to make callbacks for more data. */
-		bool bRealTimeBuffer = false;
 	};
 
 
@@ -338,7 +332,7 @@ namespace Audio
 		void GenerateSourceAudio(const bool bGenerateBuses);
 		void GenerateSourceAudio(const bool bGenerateBuses, const int32 SourceIdStart, const int32 SourceIdEnd);
 
-		void ComputeSourceBuffersForIdRange(const bool bGenerateBuses, const int32 SourceIdStart, const int32 SourceIdEnd);
+		void ComputeSourceBuffer(const bool bGenerateBuses, const int32 SourceId);
 		void ComputePostSourceEffectBufferForIdRange(const bool bGenerateBuses, const int32 SourceIdStart, const int32 SourceIdEnd);
 		void ComputeOutputBuffersForIdRange(const bool bGenerateBuses, const int32 SourceIdStart, const int32 SourceIdEnd);
 
@@ -454,7 +448,6 @@ namespace Audio
 
 			// Data used for rendering sources
 			TSharedPtr<FMixerSourceVoiceBuffer, ESPMode::ThreadSafe> CurrentPCMBuffer;
-			int32 CurrentAudioChunkNumFrames;
 
 			// The post-attenuation source buffer, used to send audio to submixes
 			Audio::FAlignedFloatBuffer SourceBuffer;
@@ -607,6 +600,20 @@ namespace Audio
 				return {};
 #endif //AUDIO_MIXER_ENABLE_DEBUG_MODE
 				
+			}
+
+			// return the number of sample frames in the current input PCM buffer (if any)
+			int32 GetCurrentAudioChunkNumFrames() const
+			{
+				if (CurrentPCMBuffer)
+				{
+					check(NumInputChannels != 0);
+					return CurrentPCMBuffer->AudioData.Num() / NumInputChannels;
+				}
+				else
+				{
+					return 0;
+				}
 			}
 		};
 
