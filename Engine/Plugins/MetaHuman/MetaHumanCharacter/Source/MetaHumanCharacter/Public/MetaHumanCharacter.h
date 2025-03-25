@@ -375,22 +375,22 @@ struct FMetaHumanCharacterTeethProperties
 
 	// TODO may be other properties here eg gum colour, plaque colour, plaque amount
 
-	UPROPERTY(EditAnywhere, Category = "ToothLength", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
-	float ToothLength = 0.5f;
+	UPROPERTY(EditAnywhere, Category = "ToothLength", meta = (UIMin = "-1", UIMax = "1", ClampMin = "-1", ClampMax = "1"))
+	float ToothLength = 0.0f;
 
-	UPROPERTY(EditAnywhere, Category = "ToothSpacing", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
-	float ToothSpacing = 0.5f;
+	UPROPERTY(EditAnywhere, Category = "ToothSpacing", meta = (UIMin = "-1", UIMax = "1", ClampMin = "-1", ClampMax = "1"))
+	float ToothSpacing = 0.0f;
 
-	UPROPERTY(EditAnywhere, Category = "UpperShift", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
-	float UpperShift = 0.5f;
+	UPROPERTY(EditAnywhere, Category = "UpperShift", meta = (UIMin = "-1", UIMax = "1", ClampMin = "-1", ClampMax = "1"))
+	float UpperShift = 0.0f;
 
-	UPROPERTY(EditAnywhere, Category = "LowerShift", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
-	float LowerShift = 0.5f;
+	UPROPERTY(EditAnywhere, Category = "LowerShift", meta = (UIMin = "-1", UIMax = "1", ClampMin = "-1", ClampMax = "1"))
+	float LowerShift = 0.0f;
 
-	UPROPERTY(EditAnywhere, Category = "Overbite", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
-	float Overbite = 0.5f;
+	UPROPERTY(EditAnywhere, Category = "Overbite", meta = (UIMin = "-1", UIMax = "1", ClampMin = "-1", ClampMax = "1"))
+	float Overbite = 0.0f;
 
-	UPROPERTY(EditAnywhere, Category = "Overjet", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	UPROPERTY(EditAnywhere, Category = "Overjet", meta = (UIMin = "-1", UIMax = "1", ClampMin = "-1", ClampMax = "1"))
 	float Overjet = 0.0f;
 
 	UPROPERTY(EditAnywhere, Category = "WornDown", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))

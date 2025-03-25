@@ -81,7 +81,6 @@ namespace UE::MetaHuman
 		{
 			FSkeletalMeshLODModel& LODModel = ImportedModel->LODModels[LODIndex];
 			int32 SectionIndex = 0;
-
 			for (FSkelMeshSection& Section : LODModel.Sections)
 			{
 				const int32 DNAMeshIndex = InDNAToSkelMeshMap->ImportVtxToDNAMeshIndex[LODIndex][Section.GetVertexBufferIndex()];
