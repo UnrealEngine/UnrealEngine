@@ -110,17 +110,17 @@ namespace UE::Audio::Insights
 			const TSharedPtr<const TableProviderType> Provider = FindProvider<const TableProviderType>();
 			if (Provider.IsValid())
 			{
-				if (const TableProviderType::FDeviceData* DeviceData = Provider->FindFilteredDeviceData())
+				if (const typename TableProviderType::FDeviceData* DeviceData = Provider->FindFilteredDeviceData())
 				{
 					DataViewEntries.Reset();
 
 					// Filter Entries
-					const auto TransformEntry = [](const TableProviderType::FEntryPair& Pair)
+					const auto TransformEntry = [](const typename TableProviderType::FEntryPair& Pair)
 					{
 						return StaticCastSharedPtr<IDashboardDataTreeViewEntry>(Pair.Value);
 					};
 
-					const auto FilterEntry = [this, &IsFiltered](const TableProviderType::FEntryPair& Pair)
+					const auto FilterEntry = [this, &IsFiltered](const typename TableProviderType::FEntryPair& Pair)
 					{
 						return !IsFiltered((const IDashboardDataTreeViewEntry&)(*Pair.Value));
 					};
