@@ -87,6 +87,8 @@ struct CONTROLRIGDEVELOPER_API FControlRigIOMapping : public TSharedFromThis<FCo
 	void SetIOMapping(bool bInput, const FName& SourceProperty, const FName& TargetCurve);
 	FName GetIOMapping(bool bInput, const FName& SourceProperty) const;
 
+	void SetIgnoreVariablesWithNoMemory(bool bIgnore) { bIgnoreVariablesWithNoMemory = bIgnore; }
+
 private:
 	FOnGetTargetSkeleton OnGetTargetSkeletonDelegate;
 	FOnGetTargetClass OnGetTargetClassDelegate;
@@ -100,8 +102,10 @@ private:
 	// Controls data
 	FRigControlsData RigControlsData;
 
+	bool bIgnoreVariablesWithNoMemory = false;
+
 	// property related things
-	static void GetVariables(const UClass* TargetClass, bool bInput, TMap<FName, FRigVMExternalVariable>& OutParameters);
+	static void GetVariables(const UClass* TargetClass, bool bInput, bool bIgnoreVariablesWithNoMemory, TMap<FName, FRigVMExternalVariable>& OutParameters);
 
 	TMap<FName, FRigVMExternalVariable> InputVariables;
 	TMap<FName, FRigVMExternalVariable> OutputVariables;

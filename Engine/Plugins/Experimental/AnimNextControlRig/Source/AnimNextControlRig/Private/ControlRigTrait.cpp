@@ -622,6 +622,11 @@ void FControlRigTrait::GetProgrammaticPins(FAnimNextTraitSharedData* InSharedDat
 							continue;
 						}
 
+						if (Variable.Memory == nullptr) // if we make a variable public but don't recompile, we have to skip, as it comes without memory
+						{
+							continue;
+						}
+
 						if (const URigVMPin* SubPin = InTraitPin->FindSubPin(Variable.Name.ToString()))
 						{
 							const FString PinDefaultValue = SubPin->GetDefaultValue();

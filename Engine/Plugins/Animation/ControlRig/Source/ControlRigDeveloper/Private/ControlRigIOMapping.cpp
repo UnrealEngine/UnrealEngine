@@ -112,10 +112,10 @@ void FControlRigIOMapping::RebuildExposedProperties()
 	CustomPinProperties.Reset();
 
 	// go through exposed properties, and clean up
-	GetVariables(TargetClass, true, InputVariables);
+	GetVariables(TargetClass, true, bIgnoreVariablesWithNoMemory, InputVariables);
 	// we still update OUtputvariables
 	// we don't want output to be exposed
-	GetVariables(TargetClass, false, OutputVariables);
+	GetVariables(TargetClass, false, bIgnoreVariablesWithNoMemory, OutputVariables);
 
 	// clear IO variables that don't exist anymore
 	auto ClearInvalidMapping = [](const TMap<FName, FRigVMExternalVariable>& InVariables, TMap<FName, FName>& InOutMapping)
@@ -344,7 +344,7 @@ const TArray<FControlRigIOMapping::FControlsInfo>& FControlRigIOMapping::FRigCon
 	return ControlsInfo;
 }
 
-void FControlRigIOMapping::GetVariables(const UClass* TargetClass, bool bInput, TMap<FName, FRigVMExternalVariable>& OutVariables)
+void FControlRigIOMapping::GetVariables(const UClass* TargetClass, bool bInput, bool bIgnoreVariablesWithNoMemory, TMap<FName, FRigVMExternalVariable>& OutVariables)
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 
@@ -363,6 +363,10 @@ void FControlRigIOMapping::GetVariables(const UClass* TargetClass, bool bInput, 
 				{
 					if (!bInput || !PublicVariable.bIsReadOnly)
 					{
+						if (bIgnoreVariablesWithNoMemory && PublicVariable.Memory == nullptr)
+						{
+							continue;
+						}
 						OutVariables.Add(PublicVariable.Name, PublicVariable);
 					}
 				}
