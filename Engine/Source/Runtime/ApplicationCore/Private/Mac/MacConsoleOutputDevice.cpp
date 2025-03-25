@@ -20,6 +20,10 @@ FMacConsoleOutputDevice::FMacConsoleOutputDevice()
 	, TextViewTextColor(NULL)
 	, OutstandingTasks(0)
 {
+	if (FParse::Param(FCommandLine::Get(), TEXT("SuppressConsoleOutputVerboseLogging")))
+	{
+		AllowedLogVerbosity = ELogVerbosity::Log;
+	}
 }
 
 FMacConsoleOutputDevice::~FMacConsoleOutputDevice()
@@ -160,6 +164,9 @@ bool FMacConsoleOutputDevice::IsShown()
 
 void FMacConsoleOutputDevice::Serialize( const TCHAR* Data, ELogVerbosity::Type Verbosity, const class FName& Category )
 {
+	if ((Verbosity & ELogVerbosity::VerbosityMask) > AllowedLogVerbosity)
+		return;
+
 	if( ConsoleHandle )
 	{
 		FScopeLock ScopeLock( &CriticalSection );

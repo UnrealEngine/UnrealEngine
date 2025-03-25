@@ -32,6 +32,9 @@ private:
 	/** Number of outstanding dispatched Cocoa tasks */
 	uint64 OutstandingTasks;
 
+	/** Maximum allowed log verbosity */
+	ELogVerbosity::Type AllowedLogVerbosity = ELogVerbosity::All;
+
 	/**
 	 * Saves the console window's position and size to the game .ini
 	 */

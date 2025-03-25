@@ -159,6 +159,11 @@ FWindowsConsoleOutputDevice::FWindowsConsoleOutputDevice()
 			}
 		}
 	}
+
+	if (FParse::Param(FCommandLine::Get(), TEXT("SuppressConsoleOutputVerboseLogging")))
+	{
+		AllowedLogVerbosity = ELogVerbosity::Log;
+	}
 #endif
 }
 
@@ -306,6 +311,9 @@ bool FWindowsConsoleOutputDevice::IsShown()
 void FWindowsConsoleOutputDevice::Serialize( const TCHAR* Data, ELogVerbosity::Type Verbosity, const class FName& Category, const double Time )
 {
 	using namespace UE::String;
+
+	if ((Verbosity & ELogVerbosity::VerbosityMask) > AllowedLogVerbosity)
+		return;
 
 	if( ConsoleHandle )
 	{

@@ -25,6 +25,9 @@ private:
 	/** true if stdout is set via the command line */
 	bool bIsStdoutSet;
 
+	/** maximum allowed log verbosity */
+	ELogVerbosity::Type AllowedLogVerbosity = ELogVerbosity::All;
+
 public:
 
 	/**

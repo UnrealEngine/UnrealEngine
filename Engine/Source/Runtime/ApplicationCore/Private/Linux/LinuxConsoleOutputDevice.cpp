@@ -37,6 +37,11 @@ FLinuxConsoleOutputDevice::FLinuxConsoleOutputDevice()
 
 	// If -stdout is getting set we are doing a printf in LaunchEngineLoop.cpp, so lets avoid double printing here
 	bIsStdoutSet = FParse::Param(*CommandLine, TEXT("stdout"));
+
+	if (FParse::Param(*CommandLine, TEXT("SuppressConsoleOutputVerboseLogging")))
+	{
+		AllowedLogVerbosity = ELogVerbosity::Log;
+	}
 }
 
 FLinuxConsoleOutputDevice::~FLinuxConsoleOutputDevice()
@@ -56,6 +61,9 @@ bool FLinuxConsoleOutputDevice::IsShown()
 void FLinuxConsoleOutputDevice::Serialize(const TCHAR* Data, ELogVerbosity::Type Verbosity, const class FName& Category)
 {
 	if (!bIsWindowShown || bIsStdoutSet)
+		return;
+
+	if ((Verbosity & ELogVerbosity::VerbosityMask) > AllowedLogVerbosity)
 		return;
 
 	static bool bEntry=false;

@@ -21,6 +21,9 @@ private:
 	FConsoleWindow* Window;
 	FRWLock WindowRWLock;
 
+	/** maximum allowed log verbosity */
+	ELogVerbosity::Type AllowedLogVerbosity = ELogVerbosity::All;
+
 #if !UE_BUILD_SHIPPING
 	/** An entry for log category highlighting */
 	struct FLogHighlight

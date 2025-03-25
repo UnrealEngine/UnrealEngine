@@ -21,6 +21,9 @@ private:
 	/** true if this console device is attached to an existing console window. */
 	bool bIsAttached;
 
+	/** maximum allowed log verbosity */
+	ELogVerbosity::Type AllowedLogVerbosity = ELogVerbosity::All;
+
 #if !UE_BUILD_SHIPPING
 	/** An entry for log category highlighting */
 	struct FLogHighlight
