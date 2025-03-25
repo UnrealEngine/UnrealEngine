@@ -283,6 +283,7 @@ void FPCGMetadataDomain::AddToCrc(FArchiveCrc32& Ar, const UPCGData* Data, bool 
 FPCGMetadataDomain::FPCGMetadataDomain(UPCGMetadata* InTopMetadata, FPCGMetadataDomainID InMetadataDomainID)
 	: TopMetadata(InTopMetadata)
 	, DomainID(InMetadataDomainID)
+	, bSupportMultiEntries(InTopMetadata && InTopMetadata->MetadataDomainSupportsMultiEntries(DomainID))
 {
 	check(InTopMetadata);
 }
@@ -311,6 +312,13 @@ void FPCGMetadataDomain::InitializeWithAttributeFilter(const FPCGMetadataDomain*
 	if (Parent || Attributes.Num() != 0)
 	{
 		// Already initialized; note that while that might be construed as a warning, there are legit cases where this is correct
+		return;
+	}
+
+	// If we don't have a top metadata (ill-formed), or we don't support parenting, force the copy
+	if (!ensure(TopMetadata) || !TopMetadata->MetadataDomainSupportsParenting(DomainID))
+	{
+		InitializeAsCopyWithAttributeFilter(InParent, InFilteredAttributes, InFilterMode, nullptr, InMatchOperator);
 		return;
 	}
 
@@ -921,49 +929,148 @@ int64 FPCGMetadataDomain::GetLocalItemCount() const
 int64 FPCGMetadataDomain::AddEntry(int64 ParentEntry)
 {
 	FWriteScopeLock ScopeLock(ItemLock);
-	return ParentKeys.Add(ParentEntry) + ItemKeyOffset;
+	if (bSupportMultiEntries)
+	{
+		return ParentKeys.Add(ParentEntry) + ItemKeyOffset;
+	}
+	else
+	{
+		if (ParentKeys.IsEmpty() && ItemKeyOffset == 0)
+		{
+			ParentKeys.Add(ParentEntry);
+		}
+		else
+		{
+			UE_LOG(LogPCG, Warning, TEXT("Try to add an entry to a domain (%ls) that doesn't support multi entries. Will always return 0."), *DomainID.DebugName.ToString());
+		}
+		
+		return 0;
+	}
 }
 
 TArray<int64> FPCGMetadataDomain::AddEntries(TArrayView<const int64> ParentEntryKeys)
 {
+	if (ParentEntryKeys.IsEmpty())
+	{
+		return {};
+	}
+	
 	TArray<int64> Result;
 	Result.Reserve(ParentEntryKeys.Num());
 
 	FWriteScopeLock ScopeLock(ItemLock);
-	ParentKeys.Reserve(ParentKeys.Num() + ParentEntryKeys.Num());
-	for (const int64 ParentEntry : ParentEntryKeys)
+	if (bSupportMultiEntries)
 	{
-		Result.Add(ParentKeys.Add(ParentEntry) + ItemKeyOffset);
+		ParentKeys.Reserve(ParentKeys.Num() + ParentEntryKeys.Num());
+		for (const int64 ParentEntry : ParentEntryKeys)
+		{
+			Result.Add(ParentKeys.Add(ParentEntry) + ItemKeyOffset);
+		}
 	}
+	else
+	{
+		if (ParentEntryKeys.Num() > 1 || !ParentKeys.IsEmpty() || ItemKeyOffset != 0)
+		{
+			UE_LOG(LogPCG, Warning, TEXT("Try to add multiple entries to a metadata domain that don't support it (%ls). Will always return 0."), *DomainID.DebugName.ToString());
+		}
+		
+		if (ParentKeys.IsEmpty() && ItemKeyOffset == 0)
+		{
+			ParentKeys.Add(ParentEntryKeys[0]);
+		}
 
+		// The function expect to return the same number of keys, so return an array of 0;
+		Result.SetNumZeroed(ParentEntryKeys.Num());
+	}
+	
 	return Result;
 }
 
 void FPCGMetadataDomain::AddEntriesInPlace(TArrayView<int64*> ParentEntryKeys)
 {
-	FWriteScopeLock ScopeLock(ItemLock);
-	ParentKeys.Reserve(ParentKeys.Num() + ParentEntryKeys.Num());
-	for (int64* ParentEntry : ParentEntryKeys)
+	if (ParentEntryKeys.IsEmpty())
 	{
-		*ParentEntry = ParentKeys.Add(*ParentEntry) + ItemKeyOffset;
+		return;
+	}
+	
+	FWriteScopeLock ScopeLock(ItemLock);
+	if (bSupportMultiEntries)
+	{
+		ParentKeys.Reserve(ParentKeys.Num() + ParentEntryKeys.Num());
+		for (int64* ParentEntry : ParentEntryKeys)
+		{
+			*ParentEntry = ParentKeys.Add(*ParentEntry) + ItemKeyOffset;
+		}
+	}
+	else
+	{
+		if (ParentEntryKeys.Num() > 1 || !ParentKeys.IsEmpty() || ItemKeyOffset != 0)
+		{
+			UE_LOG(LogPCG, Warning, TEXT("Try to add multiple entries to a metadata domain that don't support it (%ls). Will always return 0."), *DomainID.DebugName.ToString());
+		}
+		
+		if (ParentKeys.IsEmpty() && ItemKeyOffset == 0)
+		{
+			ParentKeys.Add(*ParentEntryKeys[0]);
+		}
+
+		// The function expect to return the same number of keys, so return an array of 0
+		for (int64* ParentEntry : ParentEntryKeys)
+		{
+			*ParentEntry = 0;
+		}
 	}
 }
 
 int64 FPCGMetadataDomain::AddEntryPlaceholder()
 {
 	FReadScopeLock ScopeLock(ItemLock);
-	return ParentKeys.Num() + DelayedEntriesIndex.IncrementExchange() + ItemKeyOffset;
+	if (bSupportMultiEntries)
+	{
+		return ParentKeys.Num() + DelayedEntriesIndex.IncrementExchange() + ItemKeyOffset;
+	}
+	else
+	{
+		const int64 DelayedEntry = DelayedEntriesIndex.IncrementExchange();
+		if (DelayedEntry != 0 || !ParentKeys.IsEmpty() || ItemKeyOffset != 0)
+		{
+			UE_LOG(LogPCG, Warning, TEXT("Try to add an entry to a domain (%ls) that doesn't support multi entries. Will always return 0."), *DomainID.DebugName.ToString());
+		}
+		
+		return 0;
+	}
 }
 
 void FPCGMetadataDomain::AddDelayedEntries(const TArray<TTuple<int64, int64>>& AllEntries)
 {
-	FWriteScopeLock ScopeLock(ItemLock);
-	ParentKeys.AddUninitialized(AllEntries.Num());
-	for (const TTuple<int64, int64>& Entry : AllEntries)
+	if (AllEntries.IsEmpty())
 	{
-		int64 Index = Entry.Get<0>() - ItemKeyOffset;
-		check(Index < ParentKeys.Num());
-		ParentKeys[Index] = Entry.Get<1>();
+		return;
+	}
+	
+	FWriteScopeLock ScopeLock(ItemLock);
+		
+	if (bSupportMultiEntries)
+	{
+		ParentKeys.AddUninitialized(AllEntries.Num());
+		for (const TTuple<int64, int64>& Entry : AllEntries)
+		{
+			int64 Index = Entry.Get<0>() - ItemKeyOffset;
+			check(Index < ParentKeys.Num());
+			ParentKeys[Index] = Entry.Get<1>();
+		}
+	}
+	else
+	{
+		if (AllEntries.Num() > 1 || !ParentKeys.IsEmpty() || ItemKeyOffset != 0)
+		{
+			UE_LOG(LogPCG, Warning, TEXT("Try to add multiple entries to a metadata domain that don't support it (%ls). Will always return 0."), *DomainID.DebugName.ToString());
+		}
+
+		if (ParentKeys.IsEmpty() && ItemKeyOffset == 0)
+		{
+			ParentKeys.Add(AllEntries[0].Get<1>());
+		}
 	}
 
 	DelayedEntriesIndex.Exchange(0);

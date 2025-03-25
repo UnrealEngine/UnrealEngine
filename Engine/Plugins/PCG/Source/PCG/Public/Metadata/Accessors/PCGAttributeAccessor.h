@@ -114,6 +114,13 @@ public:
 	{
 		//TRACE_CPUPROFILER_EVENT_SCOPE(FPCGAttributeAccessor::Prepare);
 
+		const bool bSupportsMultiEntries = MetadataDomain->SupportsMultiEntries();
+		if (!bSupportsMultiEntries && Count > 1)
+		{
+			UE_LOG(LogPCG, Warning, TEXT("Try to prepare multiple values to set in an attribute from a domain that doesn't support multi entries (%ls)"), *MetadataDomain->GetDomainID().DebugName.ToString());
+			return false;
+		}
+
 		check(!OutEntryKeys || OutEntryKeys->Num() == Count);
 
 		TArray<PCGMetadataEntryKey*, TInlineAllocator<512>> EntryKeys;
@@ -149,7 +156,14 @@ public:
 		if (!EntriesToSet.IsEmpty())
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(FPCGAttributeAccessor::Prepare::AddEntriesInPlace);
-			MetadataDomain->AddEntriesInPlace(EntriesToSet);
+			if (bSupportsMultiEntries || (MetadataDomain->GetItemCountForChild() == 0 && ensure(EntriesToSet.Num() == 1)))
+			{
+				MetadataDomain->AddEntriesInPlace(EntriesToSet);
+			}
+			else if (!bSupportsMultiEntries && ensure(EntriesToSet.Num() == 1))
+			{
+				*(EntriesToSet[0]) = PCGMetadataEntryKey(0);
+			}
 		}
 
 		if (bPreallocateValues && ensure(!bWasPrepared))

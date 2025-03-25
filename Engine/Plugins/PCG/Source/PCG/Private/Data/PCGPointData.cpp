@@ -197,17 +197,33 @@ FPCGAttributeAccessorMethods UPCGPointData::GetPointAccessorMethods()
 		return CreateStaticAccessor(InSelector, bQuiet);
 	};
 
-	auto CreateAccessorKeysFunc = [](UPCGData* InData, const FPCGAttributePropertySelector& InSelector, bool bQuiet)
+	auto CreateAccessorKeysFunc = [](UPCGData* InData, const FPCGAttributePropertySelector& InSelector, bool bQuiet) -> TUniquePtr<IPCGAttributeAccessorKeys>
 	{
-		UPCGPointData* PointData = CastChecked<UPCGPointData>(InData);
-		TArrayView<FPCGPoint> View(PointData->GetMutablePoints());
-		return MakeUnique<FPCGAttributeAccessorKeysPoints>(View);
+		const FPCGMetadataDomainID DomainID = InData->GetMetadataDomainIDFromSelector(InSelector);
+		if (DomainID.IsDefault() || DomainID == PCGMetadataDomainID::Elements)
+		{
+			UPCGPointData* PointData = CastChecked<UPCGPointData>(InData);
+			TArrayView<FPCGPoint> View(PointData->GetMutablePoints());
+			return MakeUnique<FPCGAttributeAccessorKeysPoints>(View);
+		}
+		else
+		{
+			return {};
+		}
 	};
 	
 	auto CreateConstAccessorKeysFunc = [](const UPCGData* InData, const FPCGAttributePropertySelector& InSelector, bool bQuiet) -> TUniquePtr<const IPCGAttributeAccessorKeys>
 	{
-		const UPCGPointData* PointData = CastChecked<UPCGPointData>(InData);
-		return MakeUnique<const FPCGAttributeAccessorKeysPoints>(PointData->GetPoints());
+		const FPCGMetadataDomainID DomainID = InData->GetMetadataDomainIDFromSelector(InSelector);
+		if (DomainID.IsDefault() || DomainID == PCGMetadataDomainID::Elements)
+		{
+			const UPCGPointData* PointData = CastChecked<UPCGPointData>(InData);
+			return MakeUnique<const FPCGAttributeAccessorKeysPoints>(PointData->GetPoints());
+		}
+		else
+		{
+			return {};
+		}
 	};
 	
 	FPCGAttributeAccessorMethods Methods

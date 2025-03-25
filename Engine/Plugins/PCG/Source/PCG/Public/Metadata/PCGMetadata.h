@@ -406,6 +406,10 @@ public:
 	FPCGMetadataDomain* GetDefaultMetadataDomain() { return GetMetadataDomain(PCGMetadataDomainID::Default); }
 	const FPCGMetadataDomain* GetConstDefaultMetadataDomain() const { return GetConstMetadataDomain(PCGMetadataDomainID::Default); }
 
+	/** Mirror functions to be called on the outer data. If there is no outer, we will use the default object for a UPCGData. */
+	bool MetadataDomainSupportsMultiEntries(const FPCGMetadataDomainID& InDomainID) const;
+	bool MetadataDomainSupportsParenting(const FPCGMetadataDomainID& InDomainID) const;
+
 private:
 	// Utility functions to forward calls to FPCGMetadataDomain.
 	template <typename Func, typename ...Args>

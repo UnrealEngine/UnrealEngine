@@ -170,6 +170,12 @@ FPCGMetadataDomainID UPCGParamData::GetMetadataDomainIDFromSelector(const FPCGAt
 	}
 }
 
+bool UPCGParamData::MetadataDomainSupportsParenting(const FPCGMetadataDomainID& InDomainID) const
+{
+	// Param data doesn't support parenting.
+	return false;
+}
+
 bool UPCGParamData::SetDomainFromDomainID(const FPCGMetadataDomainID& InDomainID, FPCGAttributePropertySelector& InOutSelector) const
 {
 	if (InDomainID == PCGMetadataDomainID::Elements)

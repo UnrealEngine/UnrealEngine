@@ -35,6 +35,7 @@ ENUM_CLASS_FLAGS(EPCGDataUsage);
 namespace PCGDataConstants
 {
 	const FName GlobalDomainName = "Global";
+	const FName DefaultDomainName = "Default";
 }
 
 /**
@@ -107,6 +108,8 @@ public:
 
 	virtual void Flatten();
 
+	/************** Metadata domain specific functions **************/
+
 	/** Returns the default domain for this data. Any data that has other default domain should override this method. */
 	virtual FPCGMetadataDomainID GetDefaultMetadataDomainID() const { return PCGMetadataDomainID::Data; }
 
@@ -121,6 +124,12 @@ public:
 
 	/** Write the domain name into the selector associated with this domain ID. Each data is responsible to override this for every supported domain. */
 	virtual bool SetDomainFromDomainID(const FPCGMetadataDomainID& InDomainID, FPCGAttributePropertySelector& InOutSelector) const;
+
+	/** Check if the domain supports multi entries. If not, an add entry won't work. */
+	virtual bool MetadataDomainSupportsMultiEntries(const FPCGMetadataDomainID& InDomainID) const;
+
+	/** Check if parenting is possible for this domain, if not, any initialization will result to a copy. */
+	virtual bool MetadataDomainSupportsParenting(const FPCGMetadataDomainID& InDomainID) const;
 
 	// Not accessible through blueprint to make sure the constness is preserved.
 	UPROPERTY()

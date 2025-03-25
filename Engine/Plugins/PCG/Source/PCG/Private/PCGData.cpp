@@ -90,7 +90,7 @@ bool UPCGData::IsSupportedMetadataDomainID(const FPCGMetadataDomainID& InDomainI
 FPCGMetadataDomainID UPCGData::GetMetadataDomainIDFromSelector(const FPCGAttributePropertySelector& InSelector) const
 {
 	const FName DomainName = InSelector.GetDomainName();
-	if (DomainName == NAME_None)
+	if (DomainName == NAME_None || DomainName == PCGDataConstants::DefaultDomainName)
 	{
 		return PCGMetadataDomainID::Default;
 	}
@@ -120,6 +120,18 @@ bool UPCGData::SetDomainFromDomainID(const FPCGMetadataDomainID& InDomainID, FPC
 	{
 		return false;
 	}
+}
+
+bool UPCGData::MetadataDomainSupportsMultiEntries(const FPCGMetadataDomainID& InDomainID) const
+{
+	// By default, global does not support multi entries
+	return InDomainID.IsValid() && InDomainID != PCGMetadataDomainID::Data;
+}
+
+bool UPCGData::MetadataDomainSupportsParenting(const FPCGMetadataDomainID& InDomainID) const
+{
+	// By default parenting is supported
+	return true;
 }
 
 FPCGCrc UPCGData::ComputeCrc(bool bFullDataCrc) const

@@ -1038,6 +1038,30 @@ void UPCGMetadata::SetLastCachedSelectorOnOwner(FName AttributeName, FPCGMetadat
 	}
 }
 
+bool UPCGMetadata::MetadataDomainSupportsMultiEntries(const FPCGMetadataDomainID& InDomainID) const
+{
+	const UPCGData* Data = Cast<UPCGData>(GetOuter());
+	if (!Data)
+	{
+		Data = GetDefault<UPCGData>();
+	}
+
+	check(Data);
+	return Data->MetadataDomainSupportsMultiEntries(InDomainID);
+}
+
+bool UPCGMetadata::MetadataDomainSupportsParenting(const FPCGMetadataDomainID& InDomainID) const
+{
+	const UPCGData* Data = Cast<UPCGData>(GetOuter());
+	if (!Data)
+	{
+		Data = GetDefault<UPCGData>();
+	}
+
+	check(Data);
+	return Data->MetadataDomainSupportsParenting(InDomainID);
+}
+
 void UPCGMetadata::SetupDomainsFromOtherMetadataIfNeeded(const UPCGMetadata* OtherMetadata)
 {
 	// Only do this if our outer is not a PCG data and we are not setuped.

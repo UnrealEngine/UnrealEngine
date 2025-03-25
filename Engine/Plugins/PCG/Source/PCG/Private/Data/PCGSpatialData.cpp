@@ -333,7 +333,7 @@ void UPCGSpatialData::InitializeOtherMetadataInternal(const FPCGInitializeFromDa
 	check(InParams.bInheritMetadata);
 	check(MetadataToInitialize);
 
-	MetadataToInitialize->Initialize(Metadata, InParams.bInheritAttributes);
+	MetadataToInitialize->Initialize(Metadata, InParams.bInheritAttributes, InParams.DomainMapping);
 }
 
 void UPCGSpatialData::InitializeSpatialDataInternal(const FPCGInitializeFromDataParams& InParams)

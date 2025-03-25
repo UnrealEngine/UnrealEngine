@@ -900,6 +900,14 @@ bool FPCGMetadataElementBase::PrepareDataInternal(FPCGContext* Context) const
 				return false;
 			}
 
+			if (OperationData.OutputAccessors[OutputIndex]->IsAttribute()
+				&& OperationData.NumberOfElementsToProcess > 1
+				&& !OutputData->ConstMetadata()->MetadataDomainSupportsMultiEntries(OutputData->GetMetadataDomainIDFromSelector(OutputTarget)))
+			{
+				PCGE_LOG(Error, GraphAndLog, FText::Format(LOCTEXT("OutputAccessorIsNotSupportingMultiEntries", "Output attribute '{0}' is on a domain that doesn't support multi entries, but we try to process multiple elements ({1}). It's invalid."), OutputTarget.GetDisplayText(), OperationData.NumberOfElementsToProcess));
+				return false;
+			}
+
 			OperationData.OutputKeys[OutputIndex] = PCGAttributeAccessorHelpers::CreateKeys(OutputData, OutputTarget);
 
 			return OperationData.OutputKeys[OutputIndex].IsValid();
