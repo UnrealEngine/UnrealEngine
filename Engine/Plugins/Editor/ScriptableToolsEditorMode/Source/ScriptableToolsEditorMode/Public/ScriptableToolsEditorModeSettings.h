@@ -29,6 +29,14 @@ public:
 	UPROPERTY(config, EditAnywhere, Category = "Scriptable Tools Mode|Tool Registration", meta = (EditCondition = "!bRegisterAllTools"))
 	FScriptableToolGroupSet ToolRegistrationFilters;
 
+	/** Toggle between the Legacy Scriptable Tools Palette and the new UI (requires exiting and re-entering the Mode) */
+	UPROPERTY(config, EditAnywhere, Category = "Scriptable Tools Mode|UI Customization")
+	bool bUseLegacyPalette = false;
+
+	/** If true, Tool buttons will always be shown when in a Tool. By default they will be hidden. */
+	UPROPERTY(config, EditAnywhere, Category = "Scriptable Tools Mode|UI Customization")
+	bool bAlwaysShowToolButtons = false;
+
 	bool RegisterAllTools() const {	return ToolRegistrationFilters.GetGroups().IsEmpty(); }
 
 };

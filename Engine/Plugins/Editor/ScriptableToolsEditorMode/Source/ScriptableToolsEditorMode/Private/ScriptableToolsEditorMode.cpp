@@ -19,6 +19,7 @@
 
 #include "ScriptableToolBuilder.h"
 #include "ScriptableToolSet.h"
+#include "ScriptableInteractiveTool.h"
 
 #include "InteractiveToolQueryInterfaces.h" // IInteractiveToolExclusiveToolAPI
 #include "ToolContextInterfaces.h"
@@ -204,11 +205,13 @@ void UScriptableToolsEditorMode::RebuildScriptableToolSet()
 		// unregister old tools from ToolManager
 		ScriptableTools->ForEachScriptableTool([&](UClass* ToolClass, UInteractiveToolBuilder* ToolBuilder)
 			{
-				FString UseName;
-				ToolClass->GetClassPathName().ToString(UseName);
-				GetToolManager(EToolsContextScope::EdMode)->UnregisterToolType(UseName);
+				FString ToolIdentifier;
+				ToolClass->GetClassPathName().ToString(ToolIdentifier);
+				GetToolManager(EToolsContextScope::EdMode)->UnregisterToolType(ToolIdentifier);
 			});
 
+		FScriptableToolsEditorModeManagerCommands::Unregister();
+		
 		if (Toolkit.IsValid())
 		{
 			FScriptableToolsEditorModeToolkit* ModeToolkit = (FScriptableToolsEditorModeToolkit*)Toolkit.Get();
@@ -218,18 +221,96 @@ void UScriptableToolsEditorMode::RebuildScriptableToolSet()
 
 	auto RegisterTools = [this]()
 	{
+		FScriptableToolsEditorModeManagerCommands::Register();
+		
+		FScriptableToolsEditorModeManagerCommands& ToolManagerCommands = const_cast<FScriptableToolsEditorModeManagerCommands&>(FScriptableToolsEditorModeManagerCommands::Get());
 		// register each of them with ToolManager
 		ScriptableTools->ForEachScriptableTool([&](UClass* ToolClass, UInteractiveToolBuilder* ToolBuilder)
 		{
-			FString UseName;
-			ToolClass->GetClassPathName().ToString(UseName);
-			GetToolManager(EToolsContextScope::EdMode)->RegisterToolType(UseName, ToolBuilder);
+			FString ToolIdentifier;
+			ToolClass->GetClassPathName().ToString(ToolIdentifier);
+			GetToolManager(EToolsContextScope::EdMode)->RegisterToolType(ToolIdentifier, ToolBuilder);
+
+			// Register commands for each tool
+			UScriptableInteractiveTool* ToolCDO = Cast<UScriptableInteractiveTool>(ToolClass->GetDefaultObject());
+			if (ToolCDO)
+			{
+				FString ToolNameString = ToolCDO->ToolName.IsEmpty() ? ToolIdentifier : ToolCDO->ToolName.ToString();
+				const FName ToolName(ToolNameString);
+				const FText ToolLabel = ToolCDO->ToolLongName.IsEmpty() ? FText::FromString(ToolNameString) : ToolCDO->ToolLongName;
+				const FText ToolTooltip = ToolCDO->ToolTooltip.IsEmpty() ? ToolLabel : ToolCDO->ToolTooltip;
+				TSharedPtr<FUICommandInfo> ToolCommand = ToolManagerCommands.RegisterCommand(
+					FName(ToolIdentifier),
+					ToolLabel,
+					ToolTooltip,
+					FSlateIcon(),
+					EUserInterfaceActionType::ToggleButton,
+					FInputChord());
+
+				if (Toolkit.IsValid())
+				{
+					const TSharedRef<FUICommandList>& CommandList = Toolkit->GetToolkitCommands();
+					CommandList->MapAction(ToolCommand,
+					FExecuteAction::CreateLambda([this, ToolClass, ToolIdentifier]()
+					{
+						if (GetToolManager()->SelectActiveToolType(EToolSide::Mouse, ToolIdentifier))
+						{
+							if (GetToolManager()->CanActivateTool(EToolSide::Mouse, ToolIdentifier)) 
+							{
+								GetToolManager()->ActivateTool(EToolSide::Mouse);
+							}
+						}
+						else
+						{
+							UE_LOG(LogTemp, Warning, TEXT("FAILED TO SET ACTIVE TOOL TYPE!"));
+						}
+
+					}),
+					FCanExecuteAction::CreateLambda([this, ToolClass, ToolIdentifier]()
+					{
+						if (GetToolManager()->SelectActiveToolType(EToolSide::Mouse, ToolIdentifier))
+						{
+							return GetToolManager()->CanActivateTool(EToolSide::Mouse, ToolIdentifier);
+						}
+						else
+						{
+							UE_LOG(LogTemp, Warning, TEXT("FAILED TO SET ACTIVE TOOL TYPE!"));
+							return false;
+						}
+					}),
+					FIsActionChecked::CreateLambda([this, ToolClass, ToolIdentifier]()
+					{
+						return GetToolManager()->GetActiveToolName(EToolSide::Mouse) == ToolIdentifier;
+					}));
+				}
+			}
 		});
 
 		if (Toolkit.IsValid())
 		{
 			FScriptableToolsEditorModeToolkit* ModeToolkit = (FScriptableToolsEditorModeToolkit*)Toolkit.Get();
 			ModeToolkit->EndAsyncToolLoading();
+
+			// Register LoadPalette commands
+			TArray<FName> PaletteNames;
+			ModeToolkit->GetActiveToolPaletteNames(PaletteNames);
+			for (const FName PaletteName : PaletteNames)
+			{
+				const FString PaletteNameString = PaletteName.ToString();
+				ensure(!PaletteNameString.IsEmpty());
+				const FString LoadPaletteString = "LoadPalette" + PaletteNameString;
+				const FText PaletteNameText = FText::FromString(PaletteNameString);
+				ToolManagerCommands.RegisterCommand(
+					FName(LoadPaletteString),
+					PaletteNameText,
+					PaletteNameText,
+					FSlateIcon(),
+					EUserInterfaceActionType::ToggleButton,
+					FInputChord());
+			}
+
+			ToolManagerCommands.NotifyCommandsChanged();
+
 			ModeToolkit->ForceToolPaletteRebuild();
 		}
 	};

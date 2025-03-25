@@ -14,6 +14,7 @@ class IDetailsView;
 class SButton;
 class STextBlock;
 class UBlueprint;
+class UBaseScriptableToolBuilder;
 
 class SCRIPTABLETOOLSEDITORMODE_API FScriptableToolsEditorModeToolkit : public FModeToolkit
 {
@@ -49,12 +50,12 @@ public:
 	TOptional<float> GetToolPercentLoaded() const;
 
 	/** Returns the Mode specific tabs in the mode toolbar **/ 
-	virtual void GetToolPaletteNames(TArray<FName>& InPaletteName) const;
-	virtual FText GetToolPaletteDisplayName(FName PaletteName) const; 
-	virtual void BuildToolPalette(FName PaletteName, class FToolBarBuilder& ToolbarBuilder);
+	virtual void GetToolPaletteNames(TArray<FName>& InPaletteName) const override;
+	virtual FText GetToolPaletteDisplayName(FName PaletteName) const override; 
+	virtual void BuildToolPalette(FName PaletteName, class FToolBarBuilder& ToolbarBuilder) override;
 	virtual void OnToolPaletteChanged(FName PaletteName) override;
-	virtual bool HasIntegratedToolPalettes() const { return false; }
-	virtual bool HasExclusiveToolPalettes() const { return false; }
+	virtual bool HasIntegratedToolPalettes() const override { return false; }
+	virtual bool HasExclusiveToolPalettes() const override { return false; }
 
 	virtual FText GetActiveToolDisplayName() const override { return ActiveToolName; }
 	virtual FText GetActiveToolMessage() const override { return ActiveToolMessage; }
@@ -72,6 +73,8 @@ public:
 
 	virtual void ForceToolPaletteRebuild();
 
+	void GetActiveToolPaletteNames(TArray<FName>& OutPaletteNames);
+
 protected:
 
 	/** FModeToolkit interface */
@@ -79,6 +82,7 @@ protected:
 	virtual bool ShouldShowModeToolbar() const override;
 
 	void RebuildModeToolPaletteWidgets();
+	void RebuildModeToolkitBuilderPalettes();
 
 
 private:
@@ -92,6 +96,9 @@ private:
 	TSharedPtr<SWidget> ToolkitWidget;
 	void UpdateActiveToolProperties();
 	void InvalidateCachedDetailPanelState(UObject* ChangedObject);
+	
+	void RegisterPalettes();
+	FDelegateHandle ActivePaletteChangedHandle;
 
 	TSharedPtr<SWidget> ViewportOverlayWidget;
 
@@ -109,10 +116,20 @@ private:
 	TSharedPtr<SVerticalBox> ToolBoxVBox;
 	FDelegateHandle SettingsUpdateHandle;
 
+	TSharedPtr<SWidget> ToolPaletteHeader;
+	TSharedPtr<SWidget> ToolPaletteTagPanel;
+	TSharedPtr<SWidget> ToolPaletteLoadBar;
+
 	bool bShowRealtimeWarning = false;
 	void UpdateShowWarnings();
 
-	TMap<FName, FText> ActiveToolCategories;
+	struct FScriptableToolData
+	{
+		FText Category;
+		UClass* ToolClass = nullptr;
+		UBaseScriptableToolBuilder* Builder = nullptr;
+	};
+	TMap<FName, TArray<FScriptableToolData>> ActiveToolCategories;
 	void UpdateActiveToolCategories();
 
 	bool bFirstInitializeAfterModeSetup = true;
