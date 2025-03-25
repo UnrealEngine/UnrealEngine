@@ -367,7 +367,7 @@ void UChaosVehicleSimulation::ApplyThrustForces(float DeltaTime)
 
 		Thruster.Simulate(DeltaTime);
 		FVector ThrustWorldLocation = VehicleState.VehicleWorldTransform.TransformPosition(Thruster.GetThrustLocation() + COM_Offset);
-		FVector ThrustForce = VehicleState.VehicleWorldTransform.TransformPosition(Thruster.GetThrustForce());
+		FVector ThrustForce = VehicleState.VehicleWorldTransform.TransformVector(Thruster.GetThrustForce());
 
 		AddForceAtPosition(ThrustForce, ThrustWorldLocation);
 	}
