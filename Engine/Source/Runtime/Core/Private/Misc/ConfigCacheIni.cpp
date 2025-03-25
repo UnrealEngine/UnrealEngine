@@ -5697,6 +5697,9 @@ static void LoadRemainingConfigFiles(FConfigContext& Context)
 
 	Context.Load(TEXT("Editor"), GEditorIni);
 
+	// early loading allows for plugins to append entries in material expressions
+	Context.Load(TEXT("MaterialExpressions"));
+
 	// Upgrade editor user settings before loading the editor per project user settings
 	FConfigManifest::MigrateEditorUserSettings();
 	Context.Load(TEXT("EditorPerProjectUserSettings"), GEditorPerProjectIni);
