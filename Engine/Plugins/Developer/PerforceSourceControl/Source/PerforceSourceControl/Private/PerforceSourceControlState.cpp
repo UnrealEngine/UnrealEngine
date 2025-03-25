@@ -274,10 +274,8 @@ bool FPerforceSourceControlState::CanCheckout() const
 		// Notice that we don't care whether we're up to date. User can perform textual
 		// merge via P4V:
 		const bool bIsCheckedOutElseWhere = State == EPerforceState::CheckedOutOther;
-		const bool bIsOpenForBranch = State == EPerforceState::Branched;
 		bCanDoCheckout =	bIsInP4NotCheckedOut ||
-							bIsCheckedOutElseWhere ||
-							bIsOpenForBranch;
+							bIsCheckedOutElseWhere;
 	}
 	else
 	{
