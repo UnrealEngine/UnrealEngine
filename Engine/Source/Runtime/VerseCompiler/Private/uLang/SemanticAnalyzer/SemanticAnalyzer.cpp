@@ -4304,53 +4304,59 @@ private:
                 {
                     continue;
                 }
-                if (!HasValue)
-                {
-                    bool bIsInterfaceField = BaseDataMember->_EnclosingScope._Kind == CScope::EKind::Interface;
-
-                    const CClass& Superclass = bIsInterfaceField ? *ImplementingClass : static_cast<const CClass&>(BaseDataMember->_EnclosingScope);
-                    const CClass* ConcreteSuperclass = Superclass.FindConcreteBase();
-                    const CClass* InitialConcreteClass = Class.FindInitialConcreteBase();
-
-                    // The Initializer class is the first class where this data member requires initialization
-                    //  If the Superclass is already concrete, then it is also the Initializer class
-                    //  If not, then initializer class is the first concrete class that is derived from the Superclass
-                    const CClass* InitializerClass = (ConcreteSuperclass != nullptr) ? &Superclass : InitialConcreteClass;
-
-                    // If the Class isn't the same as the Initializer class, then we'll report nothing
-                    //  and assume the appropriate base class will report the missing initializer.
-                    //  This is to avoid an error pile-up
-                    if (&Class == InitializerClass)
-                    {
-                        CUTF8String Message;
-                        if (&Class == &Superclass)
-                        {
-                            Message = CUTF8String(
-                                "Data member `%s` of %s `%s` must have an initializer. (Reason: %sclass '%s' is `concrete`)",
-                                BaseDataMember->AsNameCString(),
-                                bIsInterfaceField ? "interface" : "class",
-                                Superclass.Definition()->AsNameCString(),
-                                InitializerClass != InitialConcreteClass ? "inherited " : "",
-                                InitialConcreteClass->Definition()->AsNameCString());
-                        }
-                        else
-                        {
-                            Message = CUTF8String(
-                                "Data member `%s` of %s `%s` must have an initializer in class '%s'. (Reason: %sclass '%s' is `concrete`)",
-                                BaseDataMember->AsNameCString(),
-                                bIsInterfaceField ? "interface" : "class",
-                                Superclass.Definition()->AsNameCString(),
-                                InitializerClass->Definition()->AsNameCString(),
-                                InitializerClass != InitialConcreteClass ? "inherited " : "",
-                                InitialConcreteClass->Definition()->AsNameCString());
-                        }
-                        AppendGlitch(
-                            AstNode,
-                            EDiagnostic::ErrSemantic_ConcreteClassDataMemberLacksValue,
-                            Move(Message));
-                    }
-                }
                 PrevBaseDataMember = BaseDataMember;
+                if (HasValue)
+                {
+                    continue;
+                }
+                bool bIsInterfaceField = BaseDataMember->_EnclosingScope._Kind == CScope::EKind::Interface;
+                if (bIsInterfaceField && !VerseFN::UploadedAtFNVersion::EnforceConcreteInterfaceData(_Context._Package->_UploadedAtFNVersion))
+                {
+                    continue;
+                }
+
+                const CClass& Superclass = bIsInterfaceField ? *ImplementingClass : static_cast<const CClass&>(BaseDataMember->_EnclosingScope);
+                const CClass* ConcreteSuperclass = Superclass.FindConcreteBase();
+                const CClass* InitialConcreteClass = Class.FindInitialConcreteBase();
+
+                // The Initializer class is the first class where this data member requires initialization
+                //  If the Superclass is already concrete, then it is also the Initializer class
+                //  If not, then initializer class is the first concrete class that is derived from the Superclass
+                const CClass* InitializerClass = (ConcreteSuperclass != nullptr) ? &Superclass : InitialConcreteClass;
+
+                // If the Class isn't the same as the Initializer class, then we'll report nothing
+                //  and assume the appropriate base class will report the missing initializer.
+                //  This is to avoid an error pile-up
+                if (&Class != InitializerClass)
+                {
+                    continue;
+                }
+                CUTF8String Message;
+                if (&Class == &Superclass)
+                {
+                    Message = CUTF8String(
+                        "Data member `%s` of %s `%s` must have an initializer. (Reason: %sclass '%s' is `concrete`)",
+                        BaseDataMember->AsNameCString(),
+                        bIsInterfaceField ? "interface" : "class",
+                        Superclass.Definition()->AsNameCString(),
+                        InitializerClass != InitialConcreteClass ? "inherited " : "",
+                        InitialConcreteClass->Definition()->AsNameCString());
+                }
+                else
+                {
+                    Message = CUTF8String(
+                        "Data member `%s` of %s `%s` must have an initializer in class '%s'. (Reason: %sclass '%s' is `concrete`)",
+                        BaseDataMember->AsNameCString(),
+                        bIsInterfaceField ? "interface" : "class",
+                        Superclass.Definition()->AsNameCString(),
+                        InitializerClass->Definition()->AsNameCString(),
+                        InitializerClass != InitialConcreteClass ? "inherited " : "",
+                        InitialConcreteClass->Definition()->AsNameCString());
+                }
+                AppendGlitch(
+                    AstNode,
+                    EDiagnostic::ErrSemantic_ConcreteClassDataMemberLacksValue,
+                    Move(Message));
             }
         });
     }
