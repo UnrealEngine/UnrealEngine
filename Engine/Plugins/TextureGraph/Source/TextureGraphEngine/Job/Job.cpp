@@ -464,7 +464,13 @@ TiledBlobPtr Job::InitResult(FString InNewName, const BufferDescriptor* InDesire
 
 	ResultDesc.bIsTransient = IsDiscard();
 	ResultDesc.Name = NewName;
-	
+
+	if ((int)ResultDesc.Width < (int)EResolution::Auto || (int)ResultDesc.Width > (int)EResolution::Resolution8192)
+		ResultDesc.Width = (int)EResolution::Auto;
+
+	if ((int)ResultDesc.Height < (int)EResolution::Auto || (int)ResultDesc.Height > (int)EResolution::Resolution8192)
+		ResultDesc.Height = (int)EResolution::Auto;
+
 	/// Update the job name as well
 	Name = NewName;
 

@@ -80,7 +80,8 @@ FVector4f UTG_Expression_Dot::EvaluateVector_WithValue(FTG_EvaluationContext* In
 
 FTG_Texture	UTG_Expression_Dot::EvaluateTexture(FTG_EvaluationContext* InContext)
 {
-	return T_Maths_TwoInputs::CreateDot(InContext->Cycle, Output.EditTexture().GetBufferDescriptor(), InContext->TargetId, Input1.GetTexture(InContext), Input2.GetTexture(InContext));
+	auto Desc = Output.EditTexture().GetBufferDescriptor();
+	return T_Maths_TwoInputs::CreateDot(InContext->Cycle, Desc, InContext->TargetId, Input1.GetTexture(InContext), Input2.GetTexture(InContext));
 }
 
 FTG_Variant::EType	UTG_Expression_Dot::EvalExpressionCommonOutputVariantType() const

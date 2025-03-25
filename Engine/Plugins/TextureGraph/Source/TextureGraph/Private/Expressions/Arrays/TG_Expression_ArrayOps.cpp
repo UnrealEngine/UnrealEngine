@@ -67,8 +67,8 @@ void UTG_Expression_ArraySplit::Evaluate(FTG_EvaluationContext* InContext)
 	check(StartIndex <= EndIndex);
 
 	int32 InputCount = Input.Num();
-	int32 SlicedCount = EndIndex - StartIndex;
-	int32 SplicedCount = StartIndex + (InputCount - EndIndex);
+	int32 SlicedCount = std::min(EndIndex - StartIndex, InputCount - 1);
+	int32 SplicedCount = std::max(StartIndex + (InputCount - EndIndex), 0);
 
 	if (SlicedCount > 0)
 	{
