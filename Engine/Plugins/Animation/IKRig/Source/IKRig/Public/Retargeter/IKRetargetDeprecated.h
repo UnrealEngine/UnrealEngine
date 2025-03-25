@@ -2,6 +2,7 @@
 
 #pragma once
 #include "IKRetargetSettings.h"
+#include "RetargetOps/StrideWarpingOp.h"
 
 #include "IKRetargetDeprecated.generated.h"
 
@@ -166,7 +167,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=DeprecatedSettings, meta=(DeprecatedProperty))
 	bool bWarping = false;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=DeprecatedSettings, meta=(DeprecatedProperty))
-	EWarpingDirectionSource DirectionSource;
+	EWarpingDirectionSource DirectionSource = EWarpingDirectionSource::RootBone;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=DeprecatedSettings, meta=(DeprecatedProperty))
 	EBasicAxis ForwardDirection = EBasicAxis::Y;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=DeprecatedSettings, meta=(DeprecatedProperty))
