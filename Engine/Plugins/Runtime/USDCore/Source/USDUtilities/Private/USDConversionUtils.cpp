@@ -19,6 +19,7 @@
 #include "USDSkeletalDataConversion.h"
 #include "USDTypesConversion.h"
 #include "USDUnrealAssetInfo.h"
+#include "USDUtilitiesModule.h"
 #include "USDValueConversion.h"
 #include "UsdWrappers/SdfPath.h"
 #include "UsdWrappers/UsdPrim.h"
@@ -58,7 +59,13 @@
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "Sound/AmbientSound.h"
 #include "SparseVolumeTexture/SparseVolumeTexture.h"
+#include "Widgets/Input/SButton.h"
+#include "Widgets/Layout/SBorder.h"
 #include "Widgets/Notifications/SNotificationList.h"
+#include "Widgets/Text/STextBlock.h"
+#if WITH_EDITOR
+#include "Editor.h"
+#endif	  // WITH_EDITOR
 
 #if USE_USD_SDK
 #include "USDIncludesStart.h"
@@ -648,7 +655,12 @@ FString UsdUtils::GetSchemaNameForComponent(const USceneComponent& Component)
 	return TEXT("Xform");
 }
 
-FString UsdUtils::GetPrimPathForObject(const UObject* ActorOrComponent, const FString& ParentPrimPath, bool bUseActorFolders, const FString& RootPrimName)
+FString UsdUtils::GetPrimPathForObject(
+	const UObject* ActorOrComponent,
+	const FString& ParentPrimPath,
+	bool bUseActorFolders,
+	const FString& RootPrimName
+)
 {
 	if (!ActorOrComponent)
 	{
@@ -2538,17 +2550,153 @@ FString UsdUtils::GetAssetHashPrefix(const pxr::UsdPrim& PrimForAsset, bool bSha
 namespace UE::UsdConversionUtils::Private
 {
 #if USE_USD_SDK
-	bool PrepareToAddReferenceOrPayload(
+	void HandleTypeNameAndAddReference(
+		const pxr::UsdPrim& ReferencerPrim,
+		pxr::SdfPrimSpecHandle TargetPrimSpec,
+		TOptional<EReferencerTypeHandling> ReferencerTypeHandling,
+		TFunction<void()> AddReferenceOrPayloadLambda
+	)
+	{
+		if (!ReferencerPrim || !TargetPrimSpec || !AddReferenceOrPayloadLambda)
+		{
+			return;
+		}
+
+		FScopedUsdAllocs Allocs;
+
+		pxr::TfToken ReferencerTypeName = ReferencerPrim.GetTypeName();
+		pxr::TfToken TargetTypeName = TargetPrimSpec->GetTypeName();
+
+		// Check if we need to do anything special
+		bool bNeedHandling = false;
+		bool bUnknownTargetType = false;
+		if (!ReferencerTypeName.IsEmpty() && !TargetTypeName.IsEmpty())
+		{
+			pxr::TfType TargetPrimType = pxr::UsdSchemaRegistry::GetTypeFromName(TargetTypeName);
+			if (TargetPrimType.IsUnknown())
+			{
+				bNeedHandling = true;
+				bUnknownTargetType = true;
+			}
+			else if (!ReferencerPrim.IsA(TargetPrimType))
+			{
+				bNeedHandling = true;
+			}
+		}
+		if (!bNeedHandling)
+		{
+			// The schemas already match just fine
+			AddReferenceOrPayloadLambda();
+			return;
+		}
+
+		// Get what we actually need to do
+		EReferencerTypeHandling Handling = EReferencerTypeHandling::MatchReferencedType;
+		if (ReferencerTypeHandling.IsSet())
+		{
+			Handling = ReferencerTypeHandling.GetValue();
+		}
+		else if (const UUsdProjectSettings* Settings = GetDefault<UUsdProjectSettings>())
+		{
+			Handling = Settings->ReferencerTypeHandling;
+		}
+
+		// Show the prompt and update 'Handling' to something else if we can
+		if (Handling == EReferencerTypeHandling::ShowPrompt)
+		{
+#if WITH_EDITOR
+			const FText DialogText = FText::Format(
+				LOCTEXT(
+					"MismatchedTypeNamesSubText",
+					"Tried to add a reference or payload from prim '{0}' with type '{1}', to target prim '{2}' with type '{3}'.\n\nSince these types are not identical, it is possible that the composed prim will not have the intended behaviour.\n\nHow do you wish to proceed?"
+				),
+				FText::FromString(UsdToUnreal::ConvertPath(ReferencerPrim.GetPrimPath())),
+				FText::FromString(UsdToUnreal::ConvertToken(ReferencerTypeName)),
+				FText::FromString(UsdToUnreal::ConvertPath(TargetPrimSpec->GetPath())),
+				FText::FromString(UsdToUnreal::ConvertToken(TargetTypeName))
+			);
+
+			FScopedUnrealAllocs UEAllocs;
+
+			// Dialog has to be on another module as this one is RTTI enabled, which means Slate code won't compile on
+			// some targets (Mac Arm64 for example)
+			IUsdUtilitiesModule& UtilitiesModule = FModuleManager::Get().LoadModuleChecked<IUsdUtilitiesModule>(TEXT("UsdUtilities"));
+			if (UtilitiesModule.OnReferenceHandlingDialog.IsBound())
+			{
+				EReferencerTypeHandling ChosenHandling = Handling;
+				const bool bAccepted = UtilitiesModule.OnReferenceHandlingDialog.Execute(DialogText, ChosenHandling);
+				if (bAccepted)
+				{
+					Handling = ChosenHandling;
+				}
+			}
+#else
+			Handling = EReferencerTypeHandling::ClearReferencerType;
+#endif	  // WITH EDITOR
+		}
+
+		switch (Handling)
+		{
+			default:
+			case EReferencerTypeHandling::Ignore:
+			{
+				AddReferenceOrPayloadLambda();
+				break;
+			}
+			case EReferencerTypeHandling::MatchReferencedType:
+			{
+				pxr::SdfChangeBlock Block;
+
+				if (bUnknownTargetType)
+				{
+					UE_LOG(
+						LogUsd,
+						Warning,
+						TEXT(
+							"Failed to match the referenced type when adding a reference or payload to prim '%s', as the target prim spec '%s' has an unknown type '%s'! The referencer type will be cleared instead."
+						),
+						*UsdToUnreal::ConvertPath(ReferencerPrim.GetPrimPath()),
+						*UsdToUnreal::ConvertPath(TargetPrimSpec->GetPath()),
+						*UsdToUnreal::ConvertToken(TargetTypeName)
+					);
+					ReferencerPrim.ClearTypeName();
+				}
+				else
+				{
+					ReferencerPrim.SetTypeName(TargetTypeName);
+				}
+
+				AddReferenceOrPayloadLambda();
+				break;
+			}
+			case EReferencerTypeHandling::ClearReferencerType:
+			{
+				pxr::SdfChangeBlock Block;
+				ReferencerPrim.ClearTypeName();
+				AddReferenceOrPayloadLambda();
+				break;
+			}
+			case EReferencerTypeHandling::ShowPrompt:
+			{
+				// We showed the dialog but didn't choose any handling --> Do nothing
+				break;
+			}
+		}
+	}
+
+	void AddReferenceOrPayload(
+		bool bIsReference,
 		const UE::FUsdPrim& Prim,
 		const TCHAR* AbsoluteFilePath,
 		const UE::FSdfPath& TargetPrimPath,
-		std::string& OutRelativeFilePath,
-		pxr::SdfPath& OutPrimPath
+		double TimeCodeOffset,
+		double TimeCodeScale,
+		TOptional<EReferencerTypeHandling> ReferencerTypeHandling
 	)
 	{
 		if (!Prim || !AbsoluteFilePath)
 		{
-			return false;
+			return;
 		}
 
 		FScopedUsdAllocs UsdAllocs;
@@ -2558,7 +2706,7 @@ namespace UE::UsdConversionUtils::Private
 		pxr::UsdStageRefPtr UsdStage = UsdPrim.GetStage();
 		if (!UsdStage)
 		{
-			return false;
+			return;
 		}
 
 		// Turn our layer path into a relative one
@@ -2592,7 +2740,7 @@ namespace UE::UsdConversionUtils::Private
 		}
 		if (!TargetLayer)
 		{
-			return false;
+			return;
 		}
 
 		// Get the target prim spec we want to reference
@@ -2602,28 +2750,31 @@ namespace UE::UsdConversionUtils::Private
 			TargetPrimSpec = TargetLayer->GetPrimAtPath(pxr::SdfPath::AbsoluteRootPath().AppendChild(TargetLayer->GetDefaultPrim()));
 		}
 
-		// Update UsdPrim's type so that it can handle the reference and be parsed by the proper translator
-		if (!UsdPrim.GetTypeName().IsEmpty() && TargetPrimSpec)
-		{
-			pxr::TfToken TargetTypeName = TargetPrimSpec->GetTypeName();
-			pxr::TfType TargetPrimType = pxr::UsdSchemaRegistry::GetTypeFromName(TargetTypeName);
-
-			if (TargetPrimType.IsUnknown())
-			{
-				UsdPrim.ClearTypeName();
-			}
-			else if (!UsdPrim.IsA(TargetPrimType))
-			{
-				UsdPrim.SetTypeName(TargetTypeName);
-			}
-		}
-
 		// We want to output no path for the prim if we received it as such, even if we already know what the path to the
 		// default prim is, so that the authored reference doesn't actually specify any prim name and just refers to the
 		// default prim by default. Otherwise if the default prim of the layer changed, we wouldn't update to the new prim
-		OutPrimPath = TargetPrimSpec && !TargetPrimPath.IsEmpty() ? TargetPrimSpec->GetPath() : pxr::SdfPath{};
-		OutRelativeFilePath = bIsInternalReference ? std::string() : UnrealToUsd::ConvertString(*RelativePath).Get();
-		return true;
+		pxr::SdfPath FinalPrimPath = TargetPrimSpec && !TargetPrimPath.IsEmpty() ? TargetPrimSpec->GetPath() : pxr::SdfPath{};
+		std::string RelativeLayerPath = bIsInternalReference ? std::string() : UnrealToUsd::ConvertString(*RelativePath).Get();
+
+		TFunction<void()> AddReferenceOrPayloadLambda = nullptr;
+		if (bIsReference)
+		{
+			AddReferenceOrPayloadLambda = [UsdPrim, &RelativeLayerPath, &FinalPrimPath, TimeCodeOffset, TimeCodeScale]()
+			{
+				pxr::UsdReferences References = UsdPrim.GetReferences();
+				References.AddReference(RelativeLayerPath, FinalPrimPath, pxr::SdfLayerOffset{TimeCodeOffset, TimeCodeScale});
+			};
+		}
+		else	// It's a payload instead
+		{
+			AddReferenceOrPayloadLambda = [UsdPrim, &RelativeLayerPath, &FinalPrimPath, TimeCodeOffset, TimeCodeScale]()
+			{
+				pxr::UsdPayloads Payloads = UsdPrim.GetPayloads();
+				Payloads.AddPayload(RelativeLayerPath, FinalPrimPath, pxr::SdfLayerOffset{TimeCodeOffset, TimeCodeScale});
+			};
+		}
+
+		HandleTypeNameAndAddReference(Prim, TargetPrimSpec, ReferencerTypeHandling, AddReferenceOrPayloadLambda);
 	}
 #endif	  // #if USE_USD_SDK
 }	 // namespace UE::UsdConversionUtils::Private
@@ -2636,30 +2787,30 @@ void UsdUtils::AddReference(
 	double TimeCodeScale
 )
 {
+	const EReferencerTypeHandling Handling = EReferencerTypeHandling::MatchReferencedType;
+	AddReference(Prim, AbsoluteFilePath, Handling, TargetPrimPath, TimeCodeOffset, TimeCodeScale);
+}
+
+void UsdUtils::AddReference(
+	UE::FUsdPrim& Prim,
+	const TCHAR* AbsoluteFilePath,
+	TOptional<EReferencerTypeHandling> ReferencerTypeHandling,
+	const UE::FSdfPath& TargetPrimPath,
+	double TimeCodeOffset,
+	double TimeCodeScale
+)
+{
 #if USE_USD_SDK
-	FScopedUsdAllocs UsdAllocs;
-
-	// Group updates or else the SetTypeName (inside PrepareToAddReferenceOrPayload) and AddReference calls below will
-	// both trigger separate resyncs of the same prim path
-	pxr::SdfChangeBlock ChangeBlock;
-
-	std::string RelativeLayerPath;
-	pxr::SdfPath FinalPrimPath;
-	bool bProceed = UE::UsdConversionUtils::Private::PrepareToAddReferenceOrPayload(
+	const bool bIsReference = true;
+	UE::UsdConversionUtils::Private::AddReferenceOrPayload(
+		bIsReference,
 		Prim,
 		AbsoluteFilePath,
 		TargetPrimPath,
-		RelativeLayerPath,
-		FinalPrimPath
+		TimeCodeOffset,
+		TimeCodeScale,
+		ReferencerTypeHandling
 	);
-
-	if (!bProceed)
-	{
-		return;
-	}
-
-	pxr::UsdReferences References = pxr::UsdPrim{Prim}.GetReferences();
-	References.AddReference(RelativeLayerPath, FinalPrimPath, pxr::SdfLayerOffset{TimeCodeOffset, TimeCodeScale});
 #endif	  // #if USE_USD_SDK
 }
 
@@ -2702,30 +2853,30 @@ void UsdUtils::AddPayload(
 	double TimeCodeScale
 )
 {
+	const EReferencerTypeHandling Handling = EReferencerTypeHandling::MatchReferencedType;
+	AddPayload(Prim, AbsoluteFilePath, Handling, TargetPrimPath, TimeCodeOffset, TimeCodeScale);
+}
+
+void UsdUtils::AddPayload(
+	UE::FUsdPrim& Prim,
+	const TCHAR* AbsoluteFilePath,
+	TOptional<EReferencerTypeHandling> ReferencerTypeHandling,
+	const UE::FSdfPath& TargetPrimPath,
+	double TimeCodeOffset,
+	double TimeCodeScale
+)
+{
 #if USE_USD_SDK
-	FScopedUsdAllocs UsdAllocs;
-
-	// Group updates or else the SetTypeName (inside PrepareToAddReferenceOrPayload) and AddReference calls below will
-	// both trigger separate resyncs of the same prim path
-	pxr::SdfChangeBlock ChangeBlock;
-
-	std::string RelativeLayerPath;
-	pxr::SdfPath FinalPrimPath;
-	bool bProceed = UE::UsdConversionUtils::Private::PrepareToAddReferenceOrPayload(
+	const bool bIsReference = false;
+	UE::UsdConversionUtils::Private::AddReferenceOrPayload(
+		bIsReference,
 		Prim,
 		AbsoluteFilePath,
 		TargetPrimPath,
-		RelativeLayerPath,
-		FinalPrimPath
+		TimeCodeOffset,
+		TimeCodeScale,
+		ReferencerTypeHandling
 	);
-
-	if (!bProceed)
-	{
-		return;
-	}
-
-	pxr::UsdPayloads Payloads = pxr::UsdPrim{Prim}.GetPayloads();
-	Payloads.AddPayload(RelativeLayerPath, FinalPrimPath, pxr::SdfLayerOffset{TimeCodeOffset, TimeCodeScale});
 #endif	  // #if USE_USD_SDK
 }
 
@@ -4041,7 +4192,7 @@ void UsdUtils::ReadStageMetaData(UE::FUsdStage Stage, TMap<FString, FString>& Ou
 		OutMetaDataMap.Add(TEXT("Up Axis"), TEXT("Y"));
 	}
 
-	//DefaultPrim
+	// DefaultPrim
 	UE::FVtValue DefaultPrim;
 	if (Stage.GetMetadata(*UsdToUnreal::ConvertToken(SdfFieldKeys->DefaultPrim), DefaultPrim))
 	{
@@ -4059,27 +4210,27 @@ void UsdUtils::ReadStageMetaData(UE::FUsdStage Stage, TMap<FString, FString>& Ou
 		}
 	}
 
-	//double typed potential meta data handling:
+	// double typed potential meta data handling:
 	auto ProcessDoubleTypedMetadata = [&OutMetaDataMap, &Stage](const FString& ExtraInformationKey, const FString& TokenStringified)
+	{
+		UE::FVtValue UEValue;
+		if (Stage.GetMetadata(*TokenStringified, UEValue))
 		{
-			UE::FVtValue UEValue;
-			if (Stage.GetMetadata(*TokenStringified, UEValue))
-			{
-				VtValue UsdValue = UEValue.GetUsdValue();
+			VtValue UsdValue = UEValue.GetUsdValue();
 
-				if (UsdValue.IsHolding<double>())
-				{
-					double Value = UsdValue.UncheckedGet<double>();
-					OutMetaDataMap.Add(ExtraInformationKey, FString::SanitizeFloat(Value));
-				}
+			if (UsdValue.IsHolding<double>())
+			{
+				double Value = UsdValue.UncheckedGet<double>();
+				OutMetaDataMap.Add(ExtraInformationKey, FString::SanitizeFloat(Value));
 			}
-		};
+		}
+	};
 	ProcessDoubleTypedMetadata(TEXT("Time Codes Per Second"), UsdToUnreal::ConvertToken(SdfFieldKeys->TimeCodesPerSecond));
 	ProcessDoubleTypedMetadata(TEXT("Frames Per Second"), UsdToUnreal::ConvertToken(SdfFieldKeys->FramesPerSecond));
 	ProcessDoubleTypedMetadata(TEXT("Start Time Code"), UsdToUnreal::ConvertToken(SdfFieldKeys->StartTimeCode));
 	ProcessDoubleTypedMetadata(TEXT("End Time Code"), UsdToUnreal::ConvertToken(SdfFieldKeys->EndTimeCode));
 
-	//Documentation
+	// Documentation
 	UE::FVtValue Documentation;
 	if (Stage.GetMetadata(*UsdToUnreal::ConvertToken(SdfFieldKeys->Documentation), Documentation))
 	{
@@ -4092,7 +4243,7 @@ void UsdUtils::ReadStageMetaData(UE::FUsdStage Stage, TMap<FString, FString>& Ou
 		}
 	}
 
-	//CustomLayerData
+	// CustomLayerData
 	UE::FVtValue CustomLayerData;
 	if (Stage.GetMetadata(*UsdToUnreal::ConvertToken(SdfFieldKeys->CustomLayerData), CustomLayerData))
 	{

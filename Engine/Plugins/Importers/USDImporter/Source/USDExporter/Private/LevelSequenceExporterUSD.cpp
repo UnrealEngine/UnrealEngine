@@ -1491,7 +1491,7 @@ namespace UE::LevelSequenceExporterUSD::Private
 			}
 		}
 
-		// Convert all prims back to overs (so that this layer doesn't define anything on a stage that doesn't
+		// Convert all prims back to typeless overs (so that this layer doesn't define anything on a stage that doesn't
 		// previously have it - it's only supposed to carry animation data)
 		// We need to do this in this way because when going from 'def' to 'over' we need to do it from leaf towards the
 		// root, as USD doesn't like a parent 'over' with a child 'def'
@@ -1503,6 +1503,7 @@ namespace UE::LevelSequenceExporterUSD::Private
 				RecursiveSetOver(Child);
 			}
 
+			Prim.ClearTypeName();
 			Prim.SetSpecifier(ESdfSpecifier::Over);
 		};
 		FUsdPrim Root = UsdStage.GetPseudoRoot();

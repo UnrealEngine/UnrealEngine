@@ -10,6 +10,7 @@
 #include "USDMemory.h"
 #include "USDProjectSettings.h"
 #include "USDStageActor.h"
+#include "USDUtilitiesModule.h"
 #include "UsdWrappers/SdfLayer.h"
 #include "UsdWrappers/UsdPrim.h"
 
@@ -24,6 +25,7 @@
 #include "UnrealEdGlobals.h"
 #include "UObject/ObjectSaveContext.h"
 #include "Widgets/Docking/SDockTab.h"
+#include "Widgets/Input/SCheckBox.h"
 #include "WorkspaceMenuStructure.h"
 #include "WorkspaceMenuStructureModule.h"
 
@@ -216,6 +218,149 @@ namespace UE::UsdStageEditorModule::Private
 #endif	  // USE_USD_SDK
 	}
 
+	bool ShowReferenceHandlingDialog(const FText& DialogText, EReferencerTypeHandling& OutChosenHandling)
+	{
+		UUsdProjectSettings* Settings = GetMutableDefault<UUsdProjectSettings>();
+		if (!Settings)
+		{
+			return false;
+		}
+
+		const FText Title = LOCTEXT("MismatchedTypeNamesText", "USD: Mismatched type names");
+		UE_LOG(LogUsd, Warning, TEXT("%s"), *DialogText.ToString().Replace(TEXT("\n\n"), TEXT(" ")));
+
+		FScopedUnrealAllocs UEAllocs;
+
+		bool bDontPromptAgain = false;
+		TOptional<EReferencerTypeHandling> ChosenHandling;
+
+		// clang-format off
+			TSharedRef<SWindow> Window = SNew(SWindow)
+				.Title(Title)
+				.ClientSize(FVector2D{600, 200})
+				.SizingRule(ESizingRule::FixedSize);
+
+			TSharedPtr< SHorizontalBox > ButtonsBox = SNew(SHorizontalBox)
+				+SHorizontalBox::Slot()
+				.FillWidth(1.0)
+				.HAlign(HAlign_Left)
+				.Padding(2, 0)
+				[
+					SNew(SCheckBox)
+					.IsChecked(bDontPromptAgain) // If we're showing the prompt we know we have this unchecked
+					.OnCheckStateChanged_Lambda([&bDontPromptAgain](ECheckBoxState NewState)
+					{
+						bDontPromptAgain = NewState == ECheckBoxState::Checked;
+					})
+					[
+						SNew(STextBlock)
+						.Text(LOCTEXT("DontPromptAgainText", "Don't prompt again"))
+						.AutoWrapText(true)
+					]
+				]
+				+SHorizontalBox::Slot()
+				.AutoWidth()
+				.Padding(2, 0)
+				[
+					SNew(SButton)
+					.ButtonStyle(&FAppStyle::Get(), "PrimaryButton")
+					.TextStyle(&FAppStyle::Get(), "PrimaryButtonText")
+					.Text(LOCTEXT("ClearReferencerTypeText", "Clear referencer"))
+					.ToolTipText(LOCTEXT("ClearReferencerTypeSubText", "Remove the authored type opinion from the referencer prim, turning it into a typeless prim. This will let the type name opinion from the target prim dictate the type of the composed prim."))
+					.HAlign(HAlign_Right)
+					.VAlign(VAlign_Center)
+					.OnClicked_Lambda([&ChosenHandling, &Window]() -> FReply
+					{
+						ChosenHandling = EReferencerTypeHandling::ClearReferencerType;
+						Window->RequestDestroyWindow();
+						return FReply::Handled();
+					})
+				]
+				+SHorizontalBox::Slot()
+				.AutoWidth()
+				.Padding(2, 0)
+				[
+					SNew(SButton)
+					.ButtonStyle(&FAppStyle::Get(), "Button")
+					.TextStyle(&FAppStyle::Get(), "ButtonText")
+					.Text(LOCTEXT("MatchReferencedTypeText", "Match referenced"))
+					.ToolTipText(LOCTEXT("MatchReferencedTypeSubText", "Force the referencer prim to have the same type as the referenced prim."))
+					.HAlign(HAlign_Right)
+					.VAlign(VAlign_Center)
+					.OnClicked_Lambda([&ChosenHandling, &Window]() -> FReply
+					{
+						ChosenHandling = EReferencerTypeHandling::MatchReferencedType;
+						Window->RequestDestroyWindow();
+						return FReply::Handled();
+					})
+				]
+				+SHorizontalBox::Slot()
+				.AutoWidth()
+				.Padding(2, 0)
+				[
+					SNew(SButton)
+					.ButtonStyle(&FAppStyle::Get(), "Button")
+					.TextStyle(&FAppStyle::Get(), "ButtonText")
+					.Text(LOCTEXT("IgnoreText", "Ignore"))
+					.ToolTipText(LOCTEXT("IgnoreSubText", "Add the reference or payload anyway, ignoring the difference in type names"))
+					.HAlign(HAlign_Right)
+					.VAlign(VAlign_Center)
+					.OnClicked_Lambda([&ChosenHandling, &Window]() -> FReply
+					{
+						ChosenHandling = EReferencerTypeHandling::Ignore;
+						Window->RequestDestroyWindow();
+						return FReply::Handled();
+					})
+				];
+
+			TSharedRef<SBorder> Border = SNew(SBorder)
+			.BorderImage(FAppStyle::Get().GetBrush("Brushes.Panel"))
+			.Padding(FMargin(16))
+			.HAlign(HAlign_Fill)
+			.VAlign(VAlign_Fill)
+			[
+				SNew(SVerticalBox)
+				+SVerticalBox::Slot()
+				.FillHeight(1.0f)
+				.Padding(0.0f,0.0f,0.0f,8.0f)
+				[
+					SNew(STextBlock)
+					.Text(DialogText)
+					.AutoWrapText(true)
+				]
+				+SVerticalBox::Slot()
+				.AutoHeight()
+				.Padding(0.0f, 16.0f, 0.0f, 0.0f)
+				.HAlign(HAlign_Fill)
+				.VAlign(VAlign_Bottom)
+				[
+					ButtonsBox.ToSharedRef()
+				]
+			];
+		// clang-format on
+
+		Window->SetContent(Border);
+		Window->SetWidgetToFocusOnActivate(Border);
+
+		GEditor->EditorAddModalWindow(Window);
+
+		if (ChosenHandling.IsSet())
+		{
+			OutChosenHandling = ChosenHandling.GetValue();
+			ensure(OutChosenHandling != EReferencerTypeHandling::ShowPrompt);	 // We only set chosen handling when pressing a button
+
+			if (bDontPromptAgain)
+			{
+				Settings->ReferencerTypeHandling = ChosenHandling.GetValue();
+				Settings->SaveConfig();
+			}
+
+			return true;
+		}
+
+		return false;
+	}
+
 #if USE_USD_SDK
 	TSharedPtr<SUsdStage> GetUsdStageEditor(bool bOpenIfNeeded = true)
 	{
@@ -269,6 +414,9 @@ public:
 		LLM_SCOPE_BYTAG(Usd);
 
 		FUsdStageEditorStyle::Initialize();
+
+		IUsdUtilitiesModule& UtilitiesModule = FModuleManager::Get().LoadModuleChecked<IUsdUtilitiesModule>(TEXT("UsdUtilities"));
+		UtilitiesModule.OnReferenceHandlingDialog.BindStatic(UE::UsdStageEditorModule::Private::ShowReferenceHandlingDialog);
 
 		FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor");
 		LevelEditorTabManagerChangedHandle = LevelEditorModule.OnTabManagerChanged().AddLambda(
@@ -414,6 +562,9 @@ public:
 			FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor");
 			LevelEditorModule.OnTabManagerChanged().Remove(LevelEditorTabManagerChangedHandle);
 		}
+
+		IUsdUtilitiesModule& UtilitiesModule = FModuleManager::Get().LoadModuleChecked<IUsdUtilitiesModule>(TEXT("UsdUtilities"));
+		UtilitiesModule.OnReferenceHandlingDialog.Unbind();
 
 		FUsdStageEditorStyle::Shutdown();
 	}

@@ -1207,6 +1207,7 @@ void SUsdStageTreeView::OnAddReference()
 	UsdUtils::AddReference(
 		Referencer,
 		*ReferencedLayerPath,
+		TOptional<EReferencerTypeHandling>{},	 // Explicit unset optional to check project settings
 		OptionsPtr->bUseDefaultPrim ? UE::FSdfPath{} : UE::FSdfPath{*OptionsPtr->TargetPrimPath},
 		OptionsPtr->TimeCodeOffset,
 		OptionsPtr->TimeCodeScale
@@ -1287,6 +1288,7 @@ void SUsdStageTreeView::OnAddPayload()
 	UsdUtils::AddPayload(
 		Referencer,
 		*ReferencedLayerPath,
+		TOptional<EReferencerTypeHandling>{},	 // Explicit unset optional to check project settings
 		OptionsPtr->bUseDefaultPrim ? UE::FSdfPath{} : UE::FSdfPath{*OptionsPtr->TargetPrimPath},
 		OptionsPtr->TimeCodeOffset,
 		OptionsPtr->TimeCodeScale
