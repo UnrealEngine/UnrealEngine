@@ -2823,6 +2823,7 @@ FOptimusNodeGraphCompilationResult UOptimusDeformer::CompileNodeGraphToComputeGr
 		{
 			TArray<FKernelWithDataBindings> BoundCopyKernels;
 			TArray<UComputeKernel*> InsertAfterComputeKernelLookUpArray;
+			bool bIsUnifiedDispatch = true;
 			for (TPair<FOptimusInstancedPin, TArray<FOptimusInstancedPin>> OutputLink : LinksToInsertCopyKernel)
 			{
 				// Create a copy kernel per source pin, that copies from 1 source pin to multiple target pins
@@ -2846,9 +2847,15 @@ FOptimusNodeGraphCompilationResult UOptimusDeformer::CompileNodeGraphToComputeGr
 				FOptimus_InterfaceBindingMap& OutputDataBindings = BoundCopyKernel.OutputDataBindings;
 
 				UOptimusKernelSource* KernelSource = NewObject<UOptimusKernelSource>(BoundCopyKernel.Kernel);
+				UComputeDataInterface* CopyKernelDataInterface = CopyKernelDataInterfaceMap[SourceInstancedPin];
+				
 				FString SourceText;
+				SourceText = FString::Printf(
+					TEXT("if (Index >= %s::%s().x) return;\n"),
+					Optimus::GetKernelInternalNamespaceName(),
+					CastChecked<IOptimusComputeKernelDataInterface>(CopyKernelDataInterface)->GetReadNumThreadsFunctionName());
+				
 				{
-					UComputeDataInterface* CopyKernelDataInterface = CopyKernelDataInterfaceMap[SourceInstancedPin];
 					TArray<FShaderFunctionDefinition> Functions;
 					CopyKernelDataInterface->GetSupportedInputs(Functions);
 					// Simply grab everything the kernel data interface has to offer
@@ -2876,7 +2883,12 @@ FOptimusNodeGraphCompilationResult UOptimusDeformer::CompileNodeGraphToComputeGr
 
 				{
 					const FDataInterfaceFunctionBinding& CopyFromBinding = CopyFromDataInterfaceMap[SourceInstancedPin];
-				
+
+					if (!CopyFromBinding.DataInterface->CanSupportUnifiedDispatch())
+					{
+						bIsUnifiedDispatch = false;
+					}
+					
 					TArray<FShaderFunctionDefinition> Functions;
 					CopyFromBinding.DataInterface->GetSupportedInputs(Functions);
 					FShaderFunctionDefinition FuncDef = Functions[CopyFromBinding.FunctionIndex];
@@ -2908,6 +2920,11 @@ FOptimusNodeGraphCompilationResult UOptimusDeformer::CompileNodeGraphToComputeGr
 				{
 					const FOptimusInstancedPin& TargetInstancedPin = OutputLink.Value[TargetIndex];
 					const FDataInterfaceFunctionBinding& CopyToBinding = CopyToDataInterfaceMap[TargetInstancedPin];
+
+					if (!CopyToBinding.DataInterface->CanSupportUnifiedDispatch())
+					{
+						bIsUnifiedDispatch = false;
+					}
 					
 					TArray<FShaderFunctionDefinition> Functions;
 					CopyToBinding.DataInterface->GetSupportedOutputs(Functions);
@@ -2940,7 +2957,8 @@ FOptimusNodeGraphCompilationResult UOptimusDeformer::CompileNodeGraphToComputeGr
 					CopyKernelName,
 					GroupSize,
 					UKernelDI::StaticClass()->GetDefaultObject<UKernelDI>()->GetReadNumThreadsPerInvocationFunctionName(),
-					UKernelDI::StaticClass()->GetDefaultObject<UKernelDI>()->GetReadThreadIndexOffsetFunctionName()	
+					UKernelDI::StaticClass()->GetDefaultObject<UKernelDI>()->GetReadThreadIndexOffsetFunctionName(),
+					bIsUnifiedDispatch
 					);
 				KernelSource->SetSource(CookedSource);
 				KernelSource->EntryPoint = CopyKernelName;
@@ -3434,7 +3452,7 @@ void UOptimusDeformer::PostLoad()
 	if (Status != EOptimusDeformerStatus::HasErrors &&
 		ObjectVersion < FOptimusObjectVersion::LatestVersion)
 	{
-		// Compile();
+		Compile();
 	}
 }
 

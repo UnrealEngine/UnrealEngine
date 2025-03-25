@@ -30,17 +30,17 @@ void UOptimusCustomComputeKernelDataInterface::GetSupportedInputs(TArray<FShader
 	
 	OutFunctions.AddDefaulted_GetRef()
 		.SetName(ReadNumThreadsPerInvocationFunctionName)
-		.AddReturnType(FShaderValueType::Get(EShaderFundamentalType::Int));
+		.AddReturnType(FShaderValueType::Get(EShaderFundamentalType::Uint));
 	
 	OutFunctions.AddDefaulted_GetRef()
 		.SetName(ReadThreadIndexOffsetFunctionName)
-		.AddReturnType(FShaderValueType::Get(EShaderFundamentalType::Int));
+		.AddReturnType(FShaderValueType::Get(EShaderFundamentalType::Uint));
 }
 
 BEGIN_SHADER_PARAMETER_STRUCT(FCustomComputeKernelDataInterfaceParameters, )
 	SHADER_PARAMETER(FIntVector3, NumThreads)
-	SHADER_PARAMETER(int32, NumThreadsPerInvocation)
-	SHADER_PARAMETER(int32, ThreadIndexOffset)
+	SHADER_PARAMETER(uint32, NumThreadsPerInvocation)
+	SHADER_PARAMETER(uint32, ThreadIndexOffset)
 END_SHADER_PARAMETER_STRUCT()
 
 void UOptimusCustomComputeKernelDataInterface::GetShaderParameters(TCHAR const* UID,
@@ -91,6 +91,11 @@ void UOptimusCustomComputeKernelDataInterface::SetExecutionDomain(const FString&
 void UOptimusCustomComputeKernelDataInterface::SetComponentBinding(const UOptimusComponentSourceBinding* InBinding)
 {
 	ComponentSourceBinding = InBinding;
+}
+
+const FString& UOptimusCustomComputeKernelDataInterface::GetExecutionDomain() const
+{
+	return NumThreadsExpression;
 }
 
 const TCHAR* UOptimusCustomComputeKernelDataInterface::GetReadNumThreadsFunctionName() const

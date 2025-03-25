@@ -71,7 +71,7 @@ public:
 	// UOptimusNode_ComputeKernelBase overrides
 	FString GetKernelHlslName() const override;
 	FIntVector GetGroupSize() const override;
-	FString GetKernelSourceText() const override;
+	FString GetKernelSourceText(bool bInIsUnifiedDispatch) const override;
 
 	void ConstructNode() override;
 	

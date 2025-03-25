@@ -179,7 +179,7 @@ FIntVector UOptimusNode_ComputeKernelFunction::GetGroupSize() const
 }
 
 
-FString UOptimusNode_ComputeKernelFunction::GetKernelSourceText() const
+FString UOptimusNode_ComputeKernelFunction::GetKernelSourceText(bool bInIsUnifiedDispatch) const
 {
 	checkNoEntry();
 	return {};

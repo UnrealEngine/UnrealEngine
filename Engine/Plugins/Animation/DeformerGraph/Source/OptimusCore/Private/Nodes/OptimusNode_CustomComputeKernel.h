@@ -56,7 +56,7 @@ public:
 	// UOptimusNode_ComputeKernelBase overrides
 	FString GetKernelHlslName() const override;
 	FIntVector GetGroupSize() const override { return GroupSize; }
-	FString GetKernelSourceText() const override;
+	FString GetKernelSourceText(bool bInIsUnifiedDispatch) const override;
 	TArray<TObjectPtr<UComputeSource>> GetAdditionalSources() const override { return AdditionalSources; }
 
 	// IOptimusComputeKernelProvider

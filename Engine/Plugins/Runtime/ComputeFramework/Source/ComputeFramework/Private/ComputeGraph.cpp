@@ -346,17 +346,29 @@ enum class EComputeKernelCompilationFlags
 
 void UComputeGraph::UpdateResources()
 {
+	bool bAllowRendering = true;
+	
 #if WITH_EDITOR
 	uint32 CompilationFlags = (uint32)EComputeKernelCompilationFlags::ApplyCompletedShaderMapForRendering;
 
-	bool bIsRenderCommandlet = IsRunningCommandlet() && IsAllowCommandletRendering();
-	CompilationFlags |= bIsRenderCommandlet ? (uint32)EComputeKernelCompilationFlags::Synchronous : (uint32)EComputeKernelCompilationFlags::None;
+	// Rendering is likely not allowed during processes like cooking
+	if (IsRunningCommandlet() && !IsAllowCommandletRendering())
+	{
+		bAllowRendering = false;
+	}
+	
+	CompilationFlags |= bAllowRendering ? (uint32)EComputeKernelCompilationFlags::Synchronous : (uint32)EComputeKernelCompilationFlags::None;
 
 	CacheResourceShadersForRendering(CompilationFlags);
 #endif
 
 	ReleaseRenderProxy(RenderProxy);
-	RenderProxy = CreateRenderProxy();
+	
+	// Rendering is disabled, so no need to create the render proxy
+	if (bAllowRendering)
+	{
+		RenderProxy = CreateRenderProxy();
+	}
 }
 
 bool UComputeGraph::HasKernelResourcesPendingShaderCompilation() const

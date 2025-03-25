@@ -1,20 +1,20 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 int3 {DataInterfaceName}_NumThreads;
-int {DataInterfaceName}_NumThreadsPerInvocation;
-int {DataInterfaceName}_ThreadIndexOffset;
+uint {DataInterfaceName}_NumThreadsPerInvocation;
+uint {DataInterfaceName}_ThreadIndexOffset;
 
 int3 ReadNumThreads_{DataInterfaceName}()
 {
 	return {DataInterfaceName}_NumThreads;
 }
 
-int ReadNumThreadsPerInvocation_{DataInterfaceName}()
+uint ReadNumThreadsPerInvocation_{DataInterfaceName}()
 {
 	return {DataInterfaceName}_NumThreadsPerInvocation;
 }
 
-int ReadThreadIndexOffset_{DataInterfaceName}()
+uint ReadThreadIndexOffset_{DataInterfaceName}()
 {
 	return {DataInterfaceName}_ThreadIndexOffset;
 }

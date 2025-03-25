@@ -100,7 +100,7 @@ UOptimusNode_CustomComputeKernel::UOptimusNode_CustomComputeKernel()
 }
 
 
-FString UOptimusNode_CustomComputeKernel::GetKernelSourceText() const
+FString UOptimusNode_CustomComputeKernel::GetKernelSourceText(bool bInIsUnifiedDispatch) const
 {
 	using UKernelDI = UOptimusCustomComputeKernelDataInterface;
 	
@@ -110,7 +110,8 @@ FString UOptimusNode_CustomComputeKernel::GetKernelSourceText() const
 		GetKernelHlslName(),
 		GroupSize,
 		UKernelDI::StaticClass()->GetDefaultObject<UKernelDI>()->GetReadNumThreadsPerInvocationFunctionName(),
-		UKernelDI::StaticClass()->GetDefaultObject<UKernelDI>()->GetReadThreadIndexOffsetFunctionName()
+		UKernelDI::StaticClass()->GetDefaultObject<UKernelDI>()->GetReadThreadIndexOffsetFunctionName(),
+		bInIsUnifiedDispatch
 		);
 }
 

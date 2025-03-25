@@ -145,26 +145,6 @@ FOptimus_ComputeKernelResult UOptimusNode_ComputeKernelBase::CreateComputeKernel
 	}
 	
 	UOptimusComponentSourceBinding* PrimaryBinding = *(PrimaryBindings.CreateIterator());
-	bool bUnifiedDispatchOnly = true;
-	{
-		using namespace Optimus::Expression;
-		TVariant<FExpressionObject, FParseError> ParseResult = Optimus::ParseExecutionDomainExpression(GetExecutionDomain().AsExpression(), PrimaryBinding->GetComponentSource());
-		if (ParseResult.IsType<FParseError>())
-		{
-			return ReturnError(
-				FText::Format(
-					LOCTEXT("ExecutionDomainParsingError", "Error while parsing Execution Domain: {0}"),
-					FText::FromString(ParseResult.Get<FParseError>().Message)));
-		}
-
-		FExpressionObject ExpressionObject = ParseResult.Get<FExpressionObject>();
-
-		// Only fixed domain supports both unified and non-unified dispatch
-		if (TOptional<FName> FixedDomain = ExpressionObject.GetAsSingleConstant())
-		{
-			bUnifiedDispatchOnly = false;
-		}
-	}
 	
 	UOptimusKernelSource* KernelSource = NewObject<UOptimusKernelSource>(InKernelSourceOuter);
 
@@ -172,6 +152,28 @@ FOptimus_ComputeKernelResult UOptimusNode_ComputeKernelBase::CreateComputeKernel
 	// (for reads) or do nothing (for writes).
 	TArray<FString> GeneratedFunctions;
 
+	bool bSupportUnifiedDispatchOnly = false;
+	
+	check(InOutKernelDataInterface)
+	{
+		TOptional<FText> Result = BindKernelDataInterfaceForComputeKernel(
+			PrimaryBinding,
+			InOutKernelDataInterface,
+			KernelSource,
+			OutInputDataBindings,
+			GeneratedFunctions,
+			bSupportUnifiedDispatchOnly
+			);
+	
+		if (Result.IsSet())
+		{
+			return ReturnError(Result.GetValue());	
+		}	
+	}
+	
+
+	bool bIsUnifiedDispatch = true;
+	
 	int32 GroupIndex = 0;
 	for (const UOptimusNodePin* Pin: GetPins())
 	{
@@ -180,10 +182,10 @@ FOptimus_ComputeKernelResult UOptimusNode_ComputeKernelBase::CreateComputeKernel
 			for (const UOptimusNodePin* SubPin: Pin->GetSubPins())
 			{
 				TOptional<FText> Result = ProcessInputPinForComputeKernel(
-					bUnifiedDispatchOnly,
+					bSupportUnifiedDispatchOnly,
 					InTraversalContext, SubPin,
 					GroupIndex == 0 ? FString() : Pin->GetName(),
-					InKernelInputs, KernelSource, GeneratedFunctions, OutInputDataBindings
+					InKernelInputs, KernelSource,  GeneratedFunctions, OutInputDataBindings, bIsUnifiedDispatch
 					);
 				if (Result.IsSet())
 				{
@@ -196,10 +198,10 @@ FOptimus_ComputeKernelResult UOptimusNode_ComputeKernelBase::CreateComputeKernel
 		else if (Pin->GetDirection() == EOptimusNodePinDirection::Output)
 		{
 			TOptional<FText> Result = ProcessOutputPinForComputeKernel(
-				bUnifiedDispatchOnly,
+				bSupportUnifiedDispatchOnly,
 				InTraversalContext, Pin,
 				InKernelOutputs,
-				KernelSource, GeneratedFunctions, OutInputDataBindings, OutOutputDataBindings
+				KernelSource, GeneratedFunctions, OutInputDataBindings, OutOutputDataBindings, bIsUnifiedDispatch
 				);
 				
 			if (Result.IsSet())
@@ -209,21 +211,12 @@ FOptimus_ComputeKernelResult UOptimusNode_ComputeKernelBase::CreateComputeKernel
 		}
 	}
 
-	if (ensure(InOutKernelDataInterface))
-	{
-		BindKernelDataInterfaceForComputeKernel(
-			PrimaryBindings.Array()[0],
-			InOutKernelDataInterface,
-			KernelSource,
-			OutInputDataBindings,
-			GeneratedFunctions
-			);
-	}
+
 
 	FString CookedSource;
 	CookedSource += FString::Join(GeneratedFunctions, TEXT("\n"));
 	CookedSource += "\n\n";
-	CookedSource += GetKernelSourceText();
+	CookedSource += GetKernelSourceText(bIsUnifiedDispatch);
 	
 	KernelSource->SetSource(CookedSource);
 	KernelSource->EntryPoint = GetKernelHlslName();
@@ -400,14 +393,15 @@ const TCHAR* UOptimusNode_ComputeKernelBase::GetNumThreadsReservedName()
 
 
 TOptional<FText> UOptimusNode_ComputeKernelBase::ProcessInputPinForComputeKernel(
-	bool bUnifiedDispatchOnly,
+	bool bSupportUnifiedDispatchOnly,
 	const FOptimusPinTraversalContext& InTraversalContext,
 	const UOptimusNodePin* InInputPin,
 	const FString& InGroupName,
 	const FOptimus_KernelInputMap& InKernelInputs,
 	UOptimusKernelSource* InKernelSource,
 	TArray<FString>& OutGeneratedFunctions,
-	FOptimus_InterfaceBindingMap& OutInputDataBindings
+	FOptimus_InterfaceBindingMap& OutInputDataBindings,
+	bool& bOutIsUnifiedDispatch
 	) const
 {
 	
@@ -429,10 +423,12 @@ TOptional<FText> UOptimusNode_ComputeKernelBase::ProcessInputPinForComputeKernel
 				return FText::Format(LOCTEXT("SecondaryGroupOnlySupportsDataInterfaceUnifiedDispatch", "Cannot connect Secondary group input binding pin '{0}' to a data interface that does not support unified dispatch, consider inserting a kernel inbetween"), FText::FromName(InInputPin->GetUniqueName()));
 			}
 
-			if (bUnifiedDispatchOnly)
+			if (bSupportUnifiedDispatchOnly)
 			{
 				return FText::Format(LOCTEXT("InvalidInput_KernelOnlySupportsDataInterfaceUnifiedDispatch", "Cannot connect input binding pin '{0}' to a data interface that does not support unified dispatch, consider using a simple kernel execution domain or inserting a kernel inbetween"), FText::FromName(InInputPin->GetUniqueName()));
 			}
+
+			bOutIsUnifiedDispatch = false;
 		}
 
 		int32 DataInterfaceFuncIndex = INDEX_NONE;
@@ -549,14 +545,15 @@ TOptional<FText> UOptimusNode_ComputeKernelBase::ProcessInputPinForComputeKernel
 
 
 TOptional<FText> UOptimusNode_ComputeKernelBase::ProcessOutputPinForComputeKernel(
-	bool bUnifiedDispatchOnly,
+	bool bSupportUnifiedDispatchOnly,
 	const FOptimusPinTraversalContext& InTraversalContext,
 	const UOptimusNodePin* InOutputPin,
 	const FOptimus_KernelOutputMap& InKernelOutputs,
 	UOptimusKernelSource* InKernelSource,
 	TArray<FString>& OutGeneratedFunctions,
 	FOptimus_InterfaceBindingMap& OutInputDataBindings,
-	FOptimus_InterfaceBindingMap& OutOutputDataBindings
+	FOptimus_InterfaceBindingMap& OutOutputDataBindings,
+	bool& bOutIsUnifiedDispatch
 	) const
 {
 	FShaderParamTypeDefinition IndexParamDef;
@@ -593,10 +590,12 @@ TOptional<FText> UOptimusNode_ComputeKernelBase::ProcessOutputPinForComputeKerne
 
 			if (!DataInterface->CanSupportUnifiedDispatch())
 			{
-				if (bUnifiedDispatchOnly)
+				if (bSupportUnifiedDispatchOnly)
 				{
 					return FText::Format(LOCTEXT("InvalidOutput_KernelOnlySupportsDataInterfaceUnifiedDispatch", "Cannot connect output binding pin '{0}' to a data interface that does not support unified dispatch, consider using to a simple kernel execution domain or inserting a kernel inbetween"), FText::FromName(InOutputPin->GetUniqueName()));
 				}
+
+				bOutIsUnifiedDispatch = false;
 			}
 			
 			if (!ConnectedNode)
@@ -759,12 +758,13 @@ TOptional<FText> UOptimusNode_ComputeKernelBase::ProcessOutputPinForComputeKerne
 	return {};
 }
 
-void UOptimusNode_ComputeKernelBase::BindKernelDataInterfaceForComputeKernel(
+TOptional<FText> UOptimusNode_ComputeKernelBase::BindKernelDataInterfaceForComputeKernel(
 	const UOptimusComponentSourceBinding* InKernelPrimaryComponentSourceBinding,
 	UComputeDataInterface* InOutKernelDataInterface,
 	UOptimusKernelSource* InKernelSource,
 	FOptimus_InterfaceBindingMap& OutInputDataBindings,
-	TArray<FString>& OutGeneratedFunctions
+	TArray<FString>& OutGeneratedFunctions,
+	bool& bOutUnifiedDispatchOnly
 	) const
 {
 	check(InOutKernelDataInterface);
@@ -772,9 +772,18 @@ void UOptimusNode_ComputeKernelBase::BindKernelDataInterfaceForComputeKernel(
 	
 	IOptimusComputeKernelDataInterface* KernelDataInterface = Cast<IOptimusComputeKernelDataInterface>(InOutKernelDataInterface);
 	check(KernelDataInterface);
-	
-	KernelDataInterface->SetExecutionDomain(GetExecutionDomain().AsExpression());
+	FString NumThreadsExpression = GetExecutionDomain().AsExpression();
+	KernelDataInterface->SetExecutionDomain(NumThreadsExpression);
 	KernelDataInterface->SetComponentBinding(InKernelPrimaryComponentSourceBinding);
+	
+	TVariant<bool, FText> UnifiedDispatchResult = Optimus::IsExecutionDomainUnifiedDispatchOnly(NumThreadsExpression,InKernelPrimaryComponentSourceBinding->GetComponentSource());
+
+	if (UnifiedDispatchResult.IsType<FText>())
+	{
+		return UnifiedDispatchResult.Get<FText>();
+	}
+
+	bOutUnifiedDispatchOnly = UnifiedDispatchResult.Get<bool>();
 	
 	TArray<FShaderFunctionDefinition> ReadFunctions;
 	InOutKernelDataInterface->GetSupportedInputs(ReadFunctions);	
@@ -804,6 +813,8 @@ void UOptimusNode_ComputeKernelBase::BindKernelDataInterfaceForComputeKernel(
 	OutGeneratedFunctions.Add(FString::Printf(
 			TEXT("int3 Read%s() { return %s::%s(); }"),
 			GetNumThreadsReservedName(), Optimus::GetKernelInternalNamespaceName(), KernelDataInterface->GetReadNumThreadsFunctionName() ));
+
+	return {};
 }
 
 #undef LOCTEXT_NAMESPACE

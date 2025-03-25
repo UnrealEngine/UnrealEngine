@@ -30,7 +30,7 @@ public:
 	virtual FIntVector GetGroupSize() const PURE_VIRTUAL(UOptimusNode_ComputeKernelBase::GetGroupSize, return FIntVector();)
 
 	/** Implement this to return the complete HLSL code for this kernel */
-	virtual FString GetKernelSourceText() const PURE_VIRTUAL(UOptimusNode_ComputeKernelBase::GetKernelSourceText, return FString();)
+	virtual FString GetKernelSourceText(bool bInIsUnifiedDispatch) const PURE_VIRTUAL(UOptimusNode_ComputeKernelBase::GetKernelSourceText, return FString();)
 
 	/** Implement this to return additional source code that the kernel requires. */
 	virtual TArray<TObjectPtr<UComputeSource>> GetAdditionalSources() const { return {}; }
@@ -97,34 +97,38 @@ protected:
 	static const TCHAR* GetNumThreadsReservedName();
 	
 private:
+	TOptional<FText> BindKernelDataInterfaceForComputeKernel(
+		const UOptimusComponentSourceBinding* InKernelPrimaryComponentSourceBinding,
+		UComputeDataInterface* InOutKernelDataInterface,
+		UOptimusKernelSource* InKernelSource,
+		FOptimus_InterfaceBindingMap& OutInputDataBindings,
+		TArray<FString>& OutGeneratedFunctions,
+		bool& bOutUnifiedDispatchOnly
+		) const;
+	
 	TOptional<FText> ProcessInputPinForComputeKernel(
-		bool bUnifiedDispatchOnly,
+		bool bSupportUnifiedDispatchOnly,
 		const FOptimusPinTraversalContext& InTraversalContext,
 		const UOptimusNodePin* InInputPin,
 		const FString& InGroupName,
 		const FOptimus_KernelInputMap& InKernelInputs,
 		UOptimusKernelSource* InKernelSource,
 		TArray<FString>& OutGeneratedFunctions,
-		FOptimus_InterfaceBindingMap& OutInputDataBindings
+		FOptimus_InterfaceBindingMap& OutInputDataBindings,
+		bool& bOutIsUnifiedDispatch
 		) const;
 
 	TOptional<FText> ProcessOutputPinForComputeKernel(
-		bool bUnifiedDispatchOnly,
+	bool bSupportUnifiedDispatchOnly,
 		const FOptimusPinTraversalContext& InTraversalContext,
 		const UOptimusNodePin* InOutputPin,
 		const FOptimus_KernelOutputMap& InKernelOutputs,
 		UOptimusKernelSource* InKernelSource,
 		TArray<FString>& OutGeneratedFunctions,
 		FOptimus_InterfaceBindingMap& OutInputDataBindings,
-		FOptimus_InterfaceBindingMap& OutOutputDataBindings
+		FOptimus_InterfaceBindingMap& OutOutputDataBindings,
+		bool& bOutIsUnifiedDispatch
 		) const;
 
-	void BindKernelDataInterfaceForComputeKernel(
-		const UOptimusComponentSourceBinding* InKernelPrimaryComponentSourceBinding,
-		UComputeDataInterface* InOutKernelDataInterface,
-		UOptimusKernelSource* InKernelSource,
-		FOptimus_InterfaceBindingMap& OutInputDataBindings,
-		TArray<FString>& OutGeneratedFunctions
-		) const;
 };
 

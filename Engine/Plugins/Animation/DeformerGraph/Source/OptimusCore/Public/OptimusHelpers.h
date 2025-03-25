@@ -134,7 +134,8 @@ namespace Optimus
 		const FString& InKernelName,
 		FIntVector InGroupSize,
 		const TCHAR* InReadNumThreadsPerInvocationFunctionName,
-		const TCHAR* InReadThreadIndexOffsetFunctionName
+		const TCHAR* InReadThreadIndexOffsetFunctionName,
+		bool bInIsUnifiedDispatch
 	);
 
 	const TCHAR* GetKernelInternalNamespaceName();
@@ -144,6 +145,11 @@ namespace Optimus
 		TWeakObjectPtr<const UOptimusComponentSource> InComponentSource
 		);
 
+	TVariant<bool, FText> IsExecutionDomainUnifiedDispatchOnly(
+		const FString& InExpression,
+		TWeakObjectPtr<const UOptimusComponentSource> InComponentSource
+		);
+	
 	bool EvaluateExecutionDomainExpressionParseResult(
 		const TVariant<Expression::FExpressionObject, Expression::FParseError>& InParseResult,
 		TWeakObjectPtr<const UOptimusComponentSource> InComponentSource,

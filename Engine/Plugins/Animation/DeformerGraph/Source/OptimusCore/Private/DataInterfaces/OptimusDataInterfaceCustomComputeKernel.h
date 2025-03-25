@@ -41,6 +41,7 @@ public:
 	//~ Begin IOptimusComputeKernelDataInterface Interface
 	void SetExecutionDomain(const FString& InExecutionDomain) override;
 	void SetComponentBinding(const UOptimusComponentSourceBinding* InBinding) override;
+	const FString& GetExecutionDomain() const override;
 	const TCHAR* GetReadNumThreadsFunctionName() const override;
 	const TCHAR* GetReadNumThreadsPerInvocationFunctionName() const override;
 	const TCHAR* GetReadThreadIndexOffsetFunctionName() const override;

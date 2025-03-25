@@ -22,8 +22,10 @@ class OPTIMUSCORE_API IOptimusComputeKernelDataInterface
 {
 public:
 	GENERATED_BODY()
+	
 	virtual void SetExecutionDomain(const FString& InExecutionDomain) = 0;
 	virtual void SetComponentBinding(const UOptimusComponentSourceBinding* InBinding) = 0;
+	virtual const FString& GetExecutionDomain() const = 0;
 	virtual const TCHAR* GetReadNumThreadsFunctionName() const = 0;
 	virtual const TCHAR* GetReadNumThreadsPerInvocationFunctionName() const = 0;
 	virtual const TCHAR* GetReadThreadIndexOffsetFunctionName() const = 0;

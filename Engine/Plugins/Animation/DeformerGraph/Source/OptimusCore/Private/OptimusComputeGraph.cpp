@@ -117,7 +117,7 @@ void UOptimusComputeGraph::OnKernelCompilationComplete(int32 InKernelIndex, FCom
 		UOptimusDeformer* Owner = Cast<UOptimusDeformer>(GetOuter());
 		
 		// Make sure the node hasn't been GC'd.
-		if (UOptimusNode* Node = const_cast<UOptimusNode*>(KernelToNode[InKernelIndex].Get()))
+		if (UOptimusNode* Node = const_cast<UOptimusNode*>(KernelToNode[InKernelIndex].LoadSynchronous()))
 		{
 			FString FriendlyName = Owner->GetName() / GetFName().GetPlainNameString() / Node->GetDisplayName().ToString();
 			EOptimusDiagnosticLevel DiagnosticLevel = EOptimusDiagnosticLevel::None;
