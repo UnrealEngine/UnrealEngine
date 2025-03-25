@@ -4,6 +4,7 @@
 
 #include "CoreGlobals.h"
 #include "Misc/TVariant.h"
+#include "Online/OnlineUtils.h"
 
 
 namespace UE::Online { class FOnlineError; }
