@@ -4,8 +4,6 @@ using System;
 using System.IO;
 using System.Net;
 using System.Text.Json;
-using System.Threading;
-using System.Threading.Tasks;
 using HordeAgent.Services;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -36,9 +34,9 @@ public sealed class ManagementServiceTests
 	private readonly WorkerServiceStub _workerServiceStub = new();
 	
 	[TestMethod]
-	public async Task HttpRequest_NotFound_Async()
+	public void HttpRequest_NotFound_Async()
 	{
-		(ErrorResponse? res, IHttpListenerResponse? httpRes) = await RequestAdminAsync<ErrorResponse>("http://localhost/not-found");
+		(ErrorResponse? res, IHttpListenerResponse? httpRes) = RequestAdmin<ErrorResponse>("http://localhost/not-found");
 		Assert.AreEqual(404, httpRes.StatusCode);
 		Assert.IsFalse(res!.Success);
 		Assert.AreEqual("application/json", httpRes.ContentType);
@@ -46,43 +44,43 @@ public sealed class ManagementServiceTests
 	}
 	
 	[TestMethod]
-	public async Task HttpRequest_HealthCheck_Async()
+	public void HttpRequest_HealthCheck_Async()
 	{
 		{
 			_workerServiceStub.IsConnected = true;
-			(HealthCheckResponse? res, IHttpListenerResponse? httpRes) = await RequestHealthAsync<HealthCheckResponse>("http://localhost/");
+			(HealthCheckResponse? res, IHttpListenerResponse? httpRes) = RequestHealth<HealthCheckResponse>("http://localhost/");
 			Assert.AreEqual(200, httpRes.StatusCode);
 			Assert.IsTrue(res!.IsHealthy);
 			Assert.IsTrue(res.IsConnected);
 		}
 		{
 			_workerServiceStub.IsConnected = false;
-			(HealthCheckResponse? res, IHttpListenerResponse? httpRes) = await RequestHealthAsync<HealthCheckResponse>("http://localhost/");
+			(HealthCheckResponse? res, IHttpListenerResponse? httpRes) = RequestHealth<HealthCheckResponse>("http://localhost/");
 			Assert.AreEqual(503, httpRes.StatusCode);
 			Assert.IsFalse(res!.IsHealthy);
 			Assert.IsFalse(res.IsConnected);
 		}
 	}
 	
-	private Task<(T?, IHttpListenerResponse)> RequestAdminAsync<T>(string path)
+	private (T?, IHttpListenerResponse) RequestAdmin<T>(string path)
 	{
-		return RequestAsync<T>(path, (ms, req, res) => ms.TestAdminRouteAsync(req, res));
+		return Request<T>(path, (ms, req, res) => ms.TestAdminRoute(req, res));
 	}
 	
-	private Task<(T?, IHttpListenerResponse)> RequestHealthAsync<T>(string path)
+	private (T?, IHttpListenerResponse) RequestHealth<T>(string path)
 	{
-		return RequestAsync<T>(path, (ms, req, res) => ms.TestHealthRouteAsync(req, res));
+		return Request<T>(path, (ms, req, res) => ms.TestHealthRoute(req, res));
 	}
 	
-	private async Task<(T?, IHttpListenerResponse)> RequestAsync<T>(string path, Func<ManagementService, IHttpListenerRequest, IHttpListenerResponse, Task> cb)
+	private (T?, IHttpListenerResponse) Request<T>(string path, Action<ManagementService, IHttpListenerRequest, IHttpListenerResponse> cb)
 	{
-		await using ManagementService ms = GetMs();
+		using ManagementService ms = GetMs();
 		HttpListenerRequestStub req = new(new Uri(path));
 		HttpListenerResponseStub res = new();
-		await cb(ms, req, res);
+		cb(ms, req, res);
 		res.OutputStream.Position = 0;
 		
-		T? deserialized = await JsonSerializer.DeserializeAsync<T>(res.OutputStream, ManagementService.JsonSerializerOptions, CancellationToken.None);
+		T? deserialized = JsonSerializer.Deserialize<T>(res.OutputStream, ManagementService.JsonSerializerOptions);
 		return (deserialized, res);
 	}
 	
