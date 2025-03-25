@@ -69,7 +69,7 @@ bool FIKRetargetStrideWarpingOp::Initialize(
 		if (TargetBoneChain->IKGoalName == NAME_None)
 		{
 			InLog.LogWarning( FText::Format(
-			LOCTEXT("StrideWarpingNoGoal", "Stride Warping Op: specified chain does not have an IK goal. Cannot stride warp, '{0}."),
+			LOCTEXT("StrideWarpingChainWithNoGoal", "Stride Warping Op: specified chain does not have an IK goal. Cannot stride warp, '{0}."),
 			FText::FromName(TargetChainName)));
 			continue;
 		}
@@ -78,7 +78,7 @@ bool FIKRetargetStrideWarpingOp::Initialize(
 		if (Goal == nullptr)
 		{
 			InLog.LogWarning( FText::Format(
-			LOCTEXT("StrideWarpingNoGoal", "Stride Warping Op: target chain references a goal that is not present in the IK Rig, '{0}."),
+			LOCTEXT("StrideWarpingRigWithNoGoal", "Stride Warping Op: target chain references a goal that is not present in the IK Rig, '{0}."),
 			FText::FromName(TargetBoneChain->IKGoalName)));
 			continue;
 		}

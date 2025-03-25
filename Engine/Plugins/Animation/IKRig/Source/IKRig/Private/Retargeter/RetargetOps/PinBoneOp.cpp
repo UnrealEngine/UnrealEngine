@@ -230,7 +230,7 @@ FText FIKRetargetPinBoneOp::GetWarningMessage() const
 		}
 		else
 		{
-			return FText::Format(LOCTEXT("ReadyToRun", "Running, but missing bones. See log."), FText::AsNumber(Settings.BonesToPin.Num()));
+			return FText::Format(LOCTEXT("MissingBones", "Running, but missing bones. See log."), FText::AsNumber(Settings.BonesToPin.Num()));
 		}
 	}
 	

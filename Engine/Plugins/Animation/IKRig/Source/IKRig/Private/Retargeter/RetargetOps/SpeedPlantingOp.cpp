@@ -36,7 +36,7 @@ bool FIKRetargetSpeedPlantingOp::Initialize(
 		if (TargetBoneChain->IKGoalName == NAME_None)
 		{
 			InLog.LogWarning( FText::Format(
-			LOCTEXT("SpeedPlantingNoGoal", "Speed Planting Op: specified chain does not have an IK goal. Cannot speed plant, '{0}."),
+			LOCTEXT("SpeedPlantingChainWithoutGoal", "Speed Planting Op: specified chain does not have an IK goal. Cannot speed plant, '{0}."),
 			FText::FromName(TargetChainName)));
 			continue;
 		}
@@ -45,7 +45,7 @@ bool FIKRetargetSpeedPlantingOp::Initialize(
 		if (Goal == nullptr)
 		{
 			InLog.LogWarning( FText::Format(
-			LOCTEXT("SpeedPlantingNoGoal", "Speed Planting Op: target chain references a goal that is not present in the IK Rig, '{0}."),
+			LOCTEXT("SpeedPlantingRigWithoutGoal", "Speed Planting Op: target chain references a goal that is not present in the IK Rig, '{0}."),
 			FText::FromName(TargetBoneChain->IKGoalName)));
 			continue;
 		}
