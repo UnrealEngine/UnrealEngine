@@ -23,7 +23,7 @@ class FXmlArchiveOutputFormatter::FImpl
 public:
 	FImpl()
 	{
-		mxpugi::xml_node decl = XmlDoc.prepend_child(mxpugi::node_declaration);
+		pugi::xml_node decl = XmlDoc.prepend_child(pugi::node_declaration);
 		decl.append_attribute("version") = "1.0";
 		decl.append_attribute("encoding") = "utf-8";
 
@@ -82,9 +82,9 @@ public:
 	}
 
 	
-	mxpugi::xml_document XmlDoc;
-	mxpugi::xml_node XmlElement;
-	mxpugi::xml_attribute XmlAttrib;
+	pugi::xml_document XmlDoc;
+	pugi::xml_node XmlElement;
+	pugi::xml_attribute XmlAttrib;
 	bool bDocumentSaveAttempted = false;
 };
 
@@ -121,10 +121,10 @@ bool FXmlArchiveOutputFormatter::SaveDocumentToInnerArchive(EXmlSerializationEnc
 	bool bSuccess = true;
 	try
 	{
-		const mxpugi::xml_encoding encoding = Utils::ToPugiEncoding(InEncoding);
+		const pugi::xml_encoding encoding = Utils::ToPugiEncoding(InEncoding);
 		Impl->bDocumentSaveAttempted = true;
 		FXmlWriter XmlWriter(&Inner);
-		Impl->XmlDoc.save(XmlWriter, "  ", mxpugi::format_default, encoding);
+		Impl->XmlDoc.save(XmlWriter, "  ", pugi::format_default, encoding);
 	}
 	catch (...)
 	{
@@ -146,7 +146,7 @@ bool FXmlArchiveOutputFormatter::HasDocumentTree() const
 
 void FXmlArchiveOutputFormatter::EnterRecord()
 {
-	mxpugi::xml_node RecordElement = Impl->XmlElement.append_child(mxpugi::node_element);
+	pugi::xml_node RecordElement = Impl->XmlElement.append_child(pugi::node_element);
 	RecordElement.set_name("Record");
 	Impl->XmlElement = RecordElement;	
 }
@@ -158,7 +158,7 @@ void FXmlArchiveOutputFormatter::LeaveRecord()
 
 void FXmlArchiveOutputFormatter::EnterField(FArchiveFieldName Name)
 {
-	mxpugi::xml_node FieldElement = Impl->XmlElement.append_child(mxpugi::node_element);
+	pugi::xml_node FieldElement = Impl->XmlElement.append_child(pugi::node_element);
 	FieldElement.set_name("Field");
 	FieldElement.append_attribute("Name") = STRING_CAST_UE_TO_PUGI(Name.Name);
 	Impl->XmlElement = FieldElement;
@@ -180,7 +180,7 @@ bool FXmlArchiveOutputFormatter::TryEnterField(FArchiveFieldName Name, bool bEnt
 
 void FXmlArchiveOutputFormatter::EnterArray(int32& NumElements)
 {
-	mxpugi::xml_node ArrayElement = Impl->XmlElement.append_child(mxpugi::node_element);
+	pugi::xml_node ArrayElement = Impl->XmlElement.append_child(pugi::node_element);
 	ArrayElement.set_name("Array");
 	ArrayElement.append_attribute("Size").set_value(NumElements);
 	Impl->XmlElement = ArrayElement;
@@ -193,7 +193,7 @@ void FXmlArchiveOutputFormatter::LeaveArray()
 
 void FXmlArchiveOutputFormatter::EnterArrayElement()
 {
-	mxpugi::xml_node ArrayElementElement = Impl->XmlElement.append_child(mxpugi::node_element);
+	pugi::xml_node ArrayElementElement = Impl->XmlElement.append_child(pugi::node_element);
 	ArrayElementElement.set_name("ArrayElement");
 	Impl->XmlElement = ArrayElementElement;
 }
@@ -205,7 +205,7 @@ void FXmlArchiveOutputFormatter::LeaveArrayElement()
 
 void FXmlArchiveOutputFormatter::EnterStream()
 {
-	mxpugi::xml_node StreamElement = Impl->XmlElement.append_child(mxpugi::node_element);
+	pugi::xml_node StreamElement = Impl->XmlElement.append_child(pugi::node_element);
 	StreamElement.set_name("Stream");
 	Impl->XmlElement = StreamElement;
 }
@@ -217,7 +217,7 @@ void FXmlArchiveOutputFormatter::LeaveStream()
 
 void FXmlArchiveOutputFormatter::EnterStreamElement()
 {
-	mxpugi::xml_node StreamElementElement = Impl->XmlElement.append_child(mxpugi::node_element);
+	pugi::xml_node StreamElementElement = Impl->XmlElement.append_child(pugi::node_element);
 	StreamElementElement.set_name("StreamElement");
 	Impl->XmlElement = StreamElementElement;
 }
@@ -229,7 +229,7 @@ void FXmlArchiveOutputFormatter::LeaveStreamElement()
 
 void FXmlArchiveOutputFormatter::EnterMap(int32& NumElements)
 {
-	mxpugi::xml_node MapElement = Impl->XmlElement.append_child(mxpugi::node_element);
+	pugi::xml_node MapElement = Impl->XmlElement.append_child(pugi::node_element);
 	MapElement.set_name("Map");
 	MapElement.append_attribute("Size").set_value(NumElements);
 	Impl->XmlElement = MapElement;
@@ -242,7 +242,7 @@ void FXmlArchiveOutputFormatter::LeaveMap()
 
 void FXmlArchiveOutputFormatter::EnterMapElement(FString& Name)
 {
-	mxpugi::xml_node MapElementElement = Impl->XmlElement.append_child(mxpugi::node_element);
+	pugi::xml_node MapElementElement = Impl->XmlElement.append_child(pugi::node_element);
 	MapElementElement.set_name("MapElement");
 	MapElementElement.append_attribute("Name") = STRING_CAST_UE_TO_PUGI(*Name);
 	Impl->XmlElement = MapElementElement;
@@ -255,14 +255,14 @@ void FXmlArchiveOutputFormatter::LeaveMapElement()
 
 void FXmlArchiveOutputFormatter::EnterAttributedValue()
 {
-	mxpugi::xml_node ValueElement = Impl->XmlElement.append_child(mxpugi::node_element);
+	pugi::xml_node ValueElement = Impl->XmlElement.append_child(pugi::node_element);
 	ValueElement.set_name("AttributedValue");
 	Impl->XmlElement = ValueElement;
 }
 
 void FXmlArchiveOutputFormatter::EnterAttribute(FArchiveFieldName AttributeName)
 {
-	mxpugi::xml_node AttributeElement = Impl->XmlElement.append_child(mxpugi::node_element);
+	pugi::xml_node AttributeElement = Impl->XmlElement.append_child(pugi::node_element);
 	AttributeElement.set_name("Attribute");
 	AttributeElement.append_attribute("Name") = STRING_CAST_UE_TO_PUGI(AttributeName.Name);
 	Impl->XmlElement = AttributeElement;
@@ -288,7 +288,7 @@ void FXmlArchiveOutputFormatter::LeaveAttribute()
 	{
 		Impl->Pop(TEXT("LeaveAttribute"), TEXT("Attribute"));
 	}
-	//Impl->XmlAttrib = mxpugi::xml_attribute();
+	//Impl->XmlAttrib = pugi::xml_attribute();
 }
 
 void FXmlArchiveOutputFormatter::LeaveAttributedValue()
@@ -303,7 +303,7 @@ void FXmlArchiveOutputFormatter::LeaveAttributedValue()
 
 void FXmlArchiveOutputFormatter::EnterAttributedValueValue()
 {
-	mxpugi::xml_node AttributedValueValueElement = Impl->XmlElement.append_child(mxpugi::node_element);
+	pugi::xml_node AttributedValueValueElement = Impl->XmlElement.append_child(pugi::node_element);
 	AttributedValueValueElement.set_name("AttributedValueValue");
 	Impl->XmlElement = AttributedValueValueElement;
 }
@@ -431,7 +431,7 @@ void FXmlArchiveOutputFormatter::Serialize(UObject*& Value)
 		if (Value != nullptr)
 		{
 			{
-				Impl->XmlElement.append_child(mxpugi::node_comment).set_value("Object In Place");
+				Impl->XmlElement.append_child(pugi::node_comment).set_value("Object In Place");
 			}
 			
 			FStructuredArchive ChildArchive(*this);

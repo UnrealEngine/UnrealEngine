@@ -29,9 +29,9 @@
 namespace UE::XmlSerialization::Private::Utils
 {
 	// Helper for pretty log
-	inline FString GetInfo(const mxpugi::xml_node& XmlElement)
+	inline FString GetInfo(const pugi::xml_node& XmlElement)
 	{
-		const mxpugi::xml_attribute NameAttrib = XmlElement.attribute("Name");
+		const pugi::xml_attribute NameAttrib = XmlElement.attribute("Name");
 		if (!NameAttrib.empty())
 		{
 			return FString::Printf(TEXT("%s Name=\"%s\""), STRING_CAST_PUGI_TO_UE(XmlElement.name()), STRING_CAST_PUGI_TO_UE(NameAttrib.as_string()));
@@ -42,14 +42,14 @@ namespace UE::XmlSerialization::Private::Utils
 		}
 	}
 
-	inline bool IsElementA(const mxpugi::xml_node& Element, const TCHAR* TagName)
+	inline bool IsElementA(const pugi::xml_node& Element, const TCHAR* TagName)
 	{
 		return (FCStringAnsi::Strcmp(Element.name(), STRING_CAST_UE_TO_PUGI(TagName)) == 0) ? true : false;
 	}
 
-	inline bool IsElementShouldBe(const mxpugi::xml_node& Element, const TCHAR* TagName)
+	inline bool IsElementShouldBe(const pugi::xml_node& Element, const TCHAR* TagName)
 	{
-		const mxpugi::xml_attribute HackAttrib = Element.attribute("__HACK_SHOULD_BE__");
+		const pugi::xml_attribute HackAttrib = Element.attribute("__HACK_SHOULD_BE__");
 		if (!HackAttrib.empty())
 		{
 			return (FCStringAnsi::Strcmp(HackAttrib.as_string(), STRING_CAST_UE_TO_PUGI(TagName)) == 0) ? true : false;
@@ -57,28 +57,28 @@ namespace UE::XmlSerialization::Private::Utils
 		return false;
 	}
 	
-	inline mxpugi::xml_encoding ToPugiEncoding(EXmlSerializationEncoding InEncoding)
+	inline pugi::xml_encoding ToPugiEncoding(EXmlSerializationEncoding InEncoding)
 	{
 		switch (InEncoding)
 		{
 		case EXmlSerializationEncoding::Utf8:
-			return mxpugi::encoding_utf8;
+			return pugi::encoding_utf8;
 		case EXmlSerializationEncoding::Utf16_Le:
-			return mxpugi::encoding_utf16_le;
+			return pugi::encoding_utf16_le;
 		case EXmlSerializationEncoding::Utf16_Be:
-			return mxpugi::encoding_utf16_be;
+			return pugi::encoding_utf16_be;
 		case EXmlSerializationEncoding::Utf16:
-			return mxpugi::encoding_utf16;
+			return pugi::encoding_utf16;
 		case EXmlSerializationEncoding::Utf32_Le:
-			return mxpugi::encoding_utf32_le;
+			return pugi::encoding_utf32_le;
 		case EXmlSerializationEncoding::Utf32_Be:
-			return mxpugi::encoding_utf32_be;
+			return pugi::encoding_utf32_be;
 		case EXmlSerializationEncoding::Utf32:
-			return mxpugi::encoding_utf32;
+			return pugi::encoding_utf32;
 		case EXmlSerializationEncoding::WChar:
-			return mxpugi::encoding_wchar;
+			return pugi::encoding_wchar;
 		default:
-			return mxpugi::encoding_utf8;
+			return pugi::encoding_utf8;
 		}
 	}
 }
