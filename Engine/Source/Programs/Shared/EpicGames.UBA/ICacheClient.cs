@@ -26,6 +26,13 @@ namespace EpicGames.UBA
 		public abstract bool Connect(string host, int port);
 
 		/// <summary>
+		/// Register path with string that will be hashed. All files under this path will be ignored and instead refer to this path hash
+		/// </summary>
+		/// <param name="path">Path that will represent all files under that path</param>
+		/// <param name="hash">String that is unique to the content of data under path</param>
+		public abstract bool RegisterPathHash(string path, string hash);
+
+		/// <summary>
 		/// Write to cache
 		/// </summary>
 		/// <param name="bucket">Bucket to store cache entry</param>

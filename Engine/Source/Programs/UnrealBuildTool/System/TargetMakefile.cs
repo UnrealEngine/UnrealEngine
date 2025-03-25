@@ -361,12 +361,27 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Set of external (ie. user-owned) files which will cause the makefile to be invalidated if modified after
 		/// </summary>
-		public HashSet<FileItem> ExternalDependencies = new HashSet<FileItem>();
+		public HashSet<FileItem> ExternalDependencies;
 
 		/// <summary>
 		/// Set of internal (eg. response files, unity files) which will cause the makefile to be invalidated if modified.
 		/// </summary>
-		public HashSet<FileItem> InternalDependencies = new HashSet<FileItem>();
+		public HashSet<FileItem> InternalDependencies;
+
+		/// <summary>
+		/// Set of paths that are disallowed to be transferred with UBA to remote machines
+		/// </summary>
+		public HashSet<DirectoryItem> UbaDisallowedPaths;
+
+		/// <summary>
+		/// Mapping of binary paths for cross architecture host binaries, to allow for using UBA helpers of a different architecture
+		/// </summary>
+		public Dictionary<DirectoryItem, DirectoryItem> UbaCrossArchitecturePaths;
+
+		/// <summary>
+		/// Set of path hashes that are registered with UBA, to prevent needing to individually hash each file
+		/// </summary>
+		public Dictionary<DirectoryItem, string> UbaPathHashes;
 
 		/// <summary>
 		/// TargetRules-set memory estimate per action. Used to control the number of parallel actions that are spawned.
@@ -445,6 +460,12 @@ namespace UnrealBuildTool
 			PluginFiles = new HashSet<FileItem>();
 			ExternalDependencies = new HashSet<FileItem>();
 			InternalDependencies = new HashSet<FileItem>();
+
+			UbaDisallowedPaths = [.. EpicGames.UBA.Utils.DisallowedPaths.Select(DirectoryItem.GetItemByPath)];
+			UbaCrossArchitecturePaths = new(EpicGames.UBA.Utils.CrossArchitecturePaths.Select(x => new KeyValuePair<DirectoryItem, DirectoryItem>(DirectoryItem.GetItemByPath(x.Key), DirectoryItem.GetItemByPath(x.Value))));
+			UbaPathHashes = new(EpicGames.UBA.Utils.PathHashes.Select(x => new KeyValuePair<DirectoryItem, string>(DirectoryItem.GetItemByPath(x.Key), x.Value)));
+
+			RegisterUBAHandlers();
 		}
 
 		/// <summary>
@@ -492,7 +513,29 @@ namespace UnrealBuildTool
 			PluginFiles = Reader.ReadHashSet(() => Reader.ReadFileItem())!;
 			ExternalDependencies = Reader.ReadHashSet(() => Reader.ReadFileItem())!;
 			InternalDependencies = Reader.ReadHashSet(() => Reader.ReadFileItem())!;
+			UbaDisallowedPaths = Reader.ReadHashSet(() => Reader.ReadDirectoryItem())!;
+			UbaCrossArchitecturePaths = Reader.ReadDictionary(() => Reader.ReadDirectoryItem()!, () => Reader.ReadDirectoryItem())!;
+			UbaPathHashes = Reader.ReadDictionary(() => Reader.ReadDirectoryItem()!, () => Reader.ReadString())!;
 			MemoryPerActionGB = Reader.ReadDouble();
+
+			EpicGames.UBA.Utils.RegisterDisallowedPaths(UbaDisallowedPaths.Select(x => x.FullName).ToArray());
+			foreach (KeyValuePair<DirectoryItem, DirectoryItem> item in UbaCrossArchitecturePaths)
+			{
+				EpicGames.UBA.Utils.RegisterCrossArchitecturePath(item.Key.FullName, item.Value.FullName);
+			}
+			foreach (KeyValuePair<DirectoryItem, string> item in UbaPathHashes)
+			{
+				EpicGames.UBA.Utils.RegisterPathHash(item.Key.FullName, item.Value);
+			}
+
+			RegisterUBAHandlers();
+		}
+
+		void RegisterUBAHandlers()
+		{
+			EpicGames.UBA.Utils.DisallowedPathRegistered += (sender, e) => UbaDisallowedPaths.UnionWith(e.Paths.Select(DirectoryItem.GetItemByPath));
+			EpicGames.UBA.Utils.CrossArchitecturePathRegistered += (sender, e) => UbaCrossArchitecturePaths.Add(DirectoryItem.GetItemByPath(e.Path), DirectoryItem.GetItemByPath(e.CrossPath));
+			EpicGames.UBA.Utils.PathHashRegistered += (sender, e) => UbaPathHashes.Add(DirectoryItem.GetItemByPath(e.Path), e.Hash);
 		}
 
 		/// <summary>
@@ -542,6 +585,9 @@ namespace UnrealBuildTool
 			Writer.WriteHashSet(PluginFiles, x => Writer.WriteFileItem(x));
 			Writer.WriteHashSet(ExternalDependencies, x => Writer.WriteFileItem(x));
 			Writer.WriteHashSet(InternalDependencies, x => Writer.WriteFileItem(x));
+			Writer.WriteHashSet(UbaDisallowedPaths, Writer.WriteDirectoryItem);
+			Writer.WriteDictionary(UbaCrossArchitecturePaths, Writer.WriteDirectoryItem, Writer.WriteDirectoryItem);
+			Writer.WriteDictionary(UbaPathHashes, Writer.WriteDirectoryItem, Writer.WriteString);
 			Writer.WriteDouble(MemoryPerActionGB);
 		}
 
@@ -867,6 +913,17 @@ namespace UnrealBuildTool
 					{
 						Logger.LogDebug("{File} has been modified since makefile was written.", InternalDependency.Location);
 						ReasonNotLoaded = String.Format("{0} modified", InternalDependency.Location.GetFileName());
+						return false;
+					}
+				}
+
+				IEnumerable<DirectoryItem> UbaPaths = [.. Makefile.UbaDisallowedPaths, .. Makefile.UbaPathHashes.Keys, .. Makefile.UbaCrossArchitecturePaths.Keys, .. Makefile.UbaCrossArchitecturePaths.Values];
+				foreach (DirectoryItem item in UbaPaths.Distinct())
+				{
+					if (!item.Exists)
+					{
+						Logger.LogDebug("{Directory} has been deleted since makefile was written.", item.Location);
+						ReasonNotLoaded = String.Format("{0} deleted", item.Location);
 						return false;
 					}
 				}

@@ -46,6 +46,10 @@ namespace EpicGames.UBA.Impl
 
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
 		static extern void CacheClient_Destroy(nint cacheClient);
+
+		[DllImport("UbaHost", CharSet = CharSet.Auto)]
+		static extern byte CacheClient_RegisterPathHash(nint cacheClient, string path, string hashString);
+
 		#endregion
 
 		#region IDisposable
@@ -79,7 +83,22 @@ namespace EpicGames.UBA.Impl
 
 		public bool Connect(string host, int port)
 		{
-			return CacheClient_Connect(_handle, host, port) != 0;
+			if (CacheClient_Connect(_handle, host, port) == 0)
+			{
+				return false;
+			}
+
+			foreach (KeyValuePair<string, string> item in Utils.PathHashes)
+			{
+				CacheClient_RegisterPathHash(_handle, item.Key, item.Value);
+			}
+
+			return true;
+		}
+
+		public bool RegisterPathHash(string path, string hash)
+		{
+			return CacheClient_RegisterPathHash(_handle, path, hash) != 0;
 		}
 
 		public bool WriteToCache(uint bucket, IProcess process, byte[] inputs, uint inputsSize, byte[] outputs, uint outputsSize)

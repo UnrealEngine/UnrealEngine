@@ -31,7 +31,7 @@ namespace EpicGames.UBA.Impl
 			_server = server;
 			_logger = logger;
 			_handle = StorageServer_Create(_server.GetHandle(), info.RootDirectory, info.CapacityBytes, info.StoreCompressed, _logger.GetHandle(), info.Zone);
-			Utils.DisallowedPaths().ToList().ForEach(x => RegisterDisallowedPath(x));
+			Utils.DisallowedPaths.ToList().ForEach(RegisterDisallowedPath);
 		}
 
 		#region IDisposable

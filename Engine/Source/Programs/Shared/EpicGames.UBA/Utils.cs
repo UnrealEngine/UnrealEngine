@@ -25,15 +25,21 @@ namespace EpicGames.UBA
 		/// Paths that are not allowed to be transferred over the network for UBA remote agents.
 		/// </summary>
 		/// <returns>enumerable of disallowed paths</returns>
-		public static IEnumerable<string> DisallowedPaths() => s_disallowedPaths.Distinct().Order();
+		public static IEnumerable<string> DisallowedPaths => s_disallowedPaths.Distinct().Order();
 		static readonly ConcurrentBag<string> s_disallowedPaths = [];
 
 		/// <summary>
 		/// Mapping of binary paths for cross architecture host binaries, to allow for using helpers of a different architecture.
 		/// </summary>
 		/// <returns>dictionary of binary mappings, where the key is the binary for the current host architecture</returns>
-		public static IDictionary<string, string> CrossArchitecturePaths => s_crossArchitecturePaths;
+		public static IReadOnlyDictionary<string, string> CrossArchitecturePaths => s_crossArchitecturePaths;
 		static readonly ConcurrentDictionary<string, string> s_crossArchitecturePaths = [];
+
+		/// <summary>
+		/// Mapping of a folder path to a single hash, to allow for hashing an entire folder so each individual file does not need to be processed.
+		/// </summary>
+		public static IReadOnlyDictionary<string, string> PathHashes => s_pathHashes;
+		static readonly ConcurrentDictionary<string, string> s_pathHashes = [];
 
 		/// <summary>
 		/// Registers a path that is not allowed to be transferred over the network for UBA remote agents.
@@ -43,7 +49,10 @@ namespace EpicGames.UBA
 		{
 			foreach (string path in paths)
 			{
-				s_disallowedPaths.Add(path);
+				if (!s_disallowedPaths.Contains(path))
+				{
+					s_disallowedPaths.Add(path);
+				}
 			}
 			DisallowedPathRegistered?.Invoke(s_disallowedPaths, new(paths));
 		}
@@ -55,8 +64,23 @@ namespace EpicGames.UBA
 		/// <param name="crossPath">cross architecture path</param>
 		public static void RegisterCrossArchitecturePath(string path, string crossPath)
 		{
-			s_crossArchitecturePaths.TryAdd(path, crossPath);
-			CrossArchitecturePathRegistered?.Invoke(s_crossArchitecturePaths, new(path, crossPath));
+			if (s_crossArchitecturePaths.TryAdd(path, crossPath))
+			{
+				CrossArchitecturePathRegistered?.Invoke(s_crossArchitecturePaths, new(path, crossPath));
+			}
+		}
+
+		/// <summary>
+		/// Registers a hash for a path
+		/// </summary>
+		/// <param name="path">The path string</param>
+		/// <param name="hash">The hash string</param>
+		public static void RegisterPathHash(string path, string hash)
+		{
+			if (s_pathHashes.TryAdd(path, hash))
+			{
+				PathHashRegistered?.Invoke(s_pathHashes, new(path, hash));
+			}
 		}
 
 		/// <summary>
@@ -64,14 +88,21 @@ namespace EpicGames.UBA
 		/// </summary>
 		/// <param name="sender">collection that is being changed</param>
 		/// <param name="e">event args containing which paths were added</param>
-		public delegate void DisallowedPathRegisteredEventHandler(ConcurrentBag<string> sender, DisallowedPathRegisteredEventArgs e);
+		public delegate void DisallowedPathRegisteredEventHandler(IReadOnlyCollection<string> sender, DisallowedPathRegisteredEventArgs e);
 
 		/// <summary>
 		/// Delegate for registering a cross architecture path
 		/// </summary>
 		/// <param name="sender">collection that is being changed</param>
 		/// <param name="e">event args containing which path was added</param>
-		public delegate void CrossArchitecturePathRegisteredEventHandler(ConcurrentDictionary<string, string> sender, CrossArchitecturePathRegisteredEventArgs e);
+		public delegate void CrossArchitecturePathRegisteredEventHandler(IReadOnlyDictionary<string, string> sender, CrossArchitecturePathRegisteredEventArgs e);
+
+		/// <summary>
+		/// Delegate for registering a path hash
+		/// </summary>
+		/// <param name="sender">collection that is being changed</param>
+		/// <param name="e">event args containing which path was added</param>
+		public delegate void PathHashRegisteredEventHandler(IReadOnlyDictionary<string, string> sender, PathHashRegisteredEventArgs e);
 
 		/// <summary>
 		/// Remote disallowed path registered event handler
@@ -82,6 +113,11 @@ namespace EpicGames.UBA
 		/// Cross architecture path registered event handler
 		/// </summary>
 		public static event CrossArchitecturePathRegisteredEventHandler? CrossArchitecturePathRegistered;
+
+		/// <summary>
+		/// Remote disallowed path registered event handler
+		/// </summary>
+		public static event PathHashRegisteredEventHandler? PathHashRegistered;
 
 		/// <summary>
 		/// Get the path to the p/invoke library that would be loaded 
@@ -112,7 +148,7 @@ namespace EpicGames.UBA
 	/// <summary>
 	/// Event args for registering a remote disallowed path
 	/// </summary>
-	public class DisallowedPathRegisteredEventArgs(params string[] paths) : EventArgs
+	public sealed class DisallowedPathRegisteredEventArgs(params string[] paths) : EventArgs
 	{
 		/// <summary>
 		/// The paths being registered
@@ -123,16 +159,32 @@ namespace EpicGames.UBA
 	/// <summary>
 	/// Event args for registering a cross architecture path
 	/// </summary>
-	public class CrossArchitecturePathRegisteredEventArgs(string path, string crossPath) : EventArgs
+	public sealed class CrossArchitecturePathRegisteredEventArgs(string path, string crossPath) : EventArgs
 	{
 		/// <summary>
 		/// The host architecture path being registered
 		/// </summary>
-		public string Paths { get; } = path;
+		public string Path { get; } = path;
 
 		/// <summary>
 		/// The cross architecture path being registered
 		/// </summary>
 		public string CrossPath { get; } = crossPath;
+	}
+
+	/// <summary>
+	/// Event args for registering a path hash
+	/// </summary>
+	public sealed class PathHashRegisteredEventArgs(string path, string hash) : EventArgs
+	{
+		/// <summary>
+		/// The path being registered
+		/// </summary>
+		public string Path { get; } = path;
+
+		/// <summary>
+		/// The hash for the path being registered
+		/// </summary>
+		public string Hash { get; } = hash;
 	}
 }

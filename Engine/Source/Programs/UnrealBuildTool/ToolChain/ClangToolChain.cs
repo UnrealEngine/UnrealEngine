@@ -246,6 +246,8 @@ namespace UnrealBuildTool
 				GlobalLinkEnvironment.RootPaths.AddFolderName(CppRootPathFolder.PlatformSDK, $"{Target.Platform}SDK");
 				GlobalCompileEnvironment.RootPaths[CppRootPathFolder.PlatformSDK] = LazyInfo.Value.BasePath;
 				GlobalLinkEnvironment.RootPaths[CppRootPathFolder.PlatformSDK] = LazyInfo.Value.BasePath;
+
+				EpicGames.UBA.Utils.RegisterPathHash(LazyInfo.Value.BasePath.FullName, LazyInfo.Value.ClangVersion.ToString());
 			}
 
 			PreprocessDepends = Target.bPreprocessDepends;
