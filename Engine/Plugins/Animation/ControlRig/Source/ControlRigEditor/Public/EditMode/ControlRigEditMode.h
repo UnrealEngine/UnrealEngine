@@ -410,6 +410,9 @@ protected:
 	/** Called from the editor when a blueprint object replacement has occurred */
 	void OnObjectsReplaced(const TMap<UObject*, UObject*>& OldToNewInstanceMap);
 
+	/** Copy control visibility from the source rig (and its modules if necessary) to the target rig */ 
+	void CopyControlsVisibility(const UControlRig* SourceRig, UControlRig* TargetRig);
+
 	/** Return true if transform setter/getter delegates are available */
 	bool IsTransformDelegateAvailable() const;
 

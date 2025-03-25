@@ -694,7 +694,7 @@ private:
 
 	/** Whether controls are visible */
 	UPROPERTY(transient)
-	bool bControlsVisible;
+	bool bControlsVisible = true;
 
 #endif
 

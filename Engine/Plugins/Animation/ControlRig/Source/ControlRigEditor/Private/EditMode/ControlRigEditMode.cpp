@@ -4472,6 +4472,8 @@ void FControlRigEditMode::OnObjectsReplaced(const TMap<UObject*, UObject*>& OldT
 				AddControlRigInternal(NewControlRig);
 				NewControlRig->Initialize();
 
+				CopyControlsVisibility(OldControlRig, NewControlRig);
+
 				bHasAnyRigBeenReplaced = true;
 			}
 		}
@@ -4481,6 +4483,29 @@ void FControlRigEditMode::OnObjectsReplaced(const TMap<UObject*, UObject*>& OldT
 	{
 		SetObjects_Internal();
 	}
+}
+
+void FControlRigEditMode::CopyControlsVisibility(const UControlRig* SourceRig, UControlRig* TargetRig)
+{
+	TargetRig->bControlsVisible = SourceRig->bControlsVisible;
+    if (const UModularRig* SourceModularRig = Cast<UModularRig>(SourceRig))
+    {
+    	if (UModularRig* TargetModularRig = Cast<UModularRig>(TargetRig))
+    	{
+    		for (const FRigModuleInstance& SourceModule : SourceModularRig->Modules)
+    		{
+    			if (FRigModuleInstance* TargetModule = TargetModularRig->FindModule(SourceModule.Name))
+    			{
+    				UControlRig* SourceModuleRig = SourceModule.GetRig();
+    				UControlRig* TargetModuleRig = TargetModule->GetRig();
+    				if (SourceModuleRig && TargetModuleRig)
+    				{
+    					TargetModuleRig->bControlsVisible = SourceModuleRig->bControlsVisible;
+    				}
+    			}
+    		}
+    	}
+    }
 }
 
 bool FControlRigEditMode::IsTransformDelegateAvailable() const
@@ -4577,6 +4602,7 @@ void FControlRigEditMode::ReplaceControlRig(UControlRig* OldControlRig, UControl
 	SetObjects_Internal();
 	RequestToRecreateControlShapeActors(NewControlRig);
 
+	CopyControlsVisibility(OldControlRig, NewControlRig);
 }
 void FControlRigEditMode::OnHierarchyModified(ERigHierarchyNotification InNotif, URigHierarchy* InHierarchy, const FRigNotificationSubject& InSubject)
 {
