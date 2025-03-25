@@ -9,6 +9,7 @@
 #include "EditorDragTools/EditorMeasureTool.h"
 #include "EditorDragTools/EditorViewportChange.h"
 #include "EditorModeManager.h"
+#include "EditorDragTools/EditorDuplicateDragSelection.h"
 #include "Tools/EdModeInteractiveToolsContext.h"
 
 void UDragToolsBehaviorSource::Initialize(const UEditorInteractiveToolsContext* InInteractiveToolsContext)
@@ -100,7 +101,8 @@ void UDragToolsBehaviorSource::Initialize(const UEditorInteractiveToolsContext* 
 
 	// Frustum Select
 	{
-		TSharedPtr<FEditorDragToolBehaviorTarget> FrustumSelectTool = MakeShared<FEditorFrustumSelect>(EditorViewportClient);
+		TSharedPtr<FEditorDragToolBehaviorTarget> FrustumSelectTool =
+			MakeShared<FEditorFrustumSelect>(EditorViewportClient);
 
 		DragTools.Add(FrustumSelectTool);
 
@@ -183,6 +185,18 @@ void UDragToolsBehaviorSource::Initialize(const UEditorInteractiveToolsContext* 
 				this, &UDragToolsBehaviorSource::OnDeactivateTool, EDragTool::ViewportChange
 			);
 		}
+	}
+
+	// Duplicate Drag Tool
+	{
+		DuplicateDragSelection = MakeShared<FEditorDuplicateDragSelection>(ToolManager);
+		UKeyAsModifierInputBehavior* KeyModifierInputBehavior = NewObject<UKeyAsModifierInputBehavior>();
+		KeyModifierInputBehavior->Initialize(
+			DuplicateDragSelection.Get(), UE::Editor::DragTools::AltKeyMod, FInputDeviceState::IsAltKeyDown
+		);
+		KeyModifierInputBehavior->SetDefaultPriority(HANDLED_BEFORE_GIZMO_PRIORITY);
+
+		BehaviorSet->Add(KeyModifierInputBehavior);
 	}
 }
 

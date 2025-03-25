@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -90,7 +90,7 @@ public:
 	EDITORINTERACTIVETOOLSFRAMEWORK_API FEditorModeTools* GetModeTools() const;
 
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnGizmoCreated, UTransformGizmo*);
-	FOnGizmoCreated& OnGizmoCreatedDelegate();
+	EDITORINTERACTIVETOOLSFRAMEWORK_API FOnGizmoCreated& OnGizmoCreatedDelegate();
 
 	UPROPERTY(Transient)
 	FRotationContext RotationContext;

@@ -1744,11 +1744,6 @@ void UTransformGizmo::BeginTransformEditSequence()
 		DebugData.TransformStart = CurrentTransform;
 	}
 
-	if (ensure(StateTarget))
-	{
-		StateTarget->BeginUpdate();
-	}
-
 	if (ensure(ActiveTarget))
 	{
 		if (ActiveTarget->bSetPivotMode)
@@ -1759,6 +1754,11 @@ void UTransformGizmo::BeginTransformEditSequence()
 		{
 			ActiveTarget->BeginTransformEditSequence();
 		}
+	}
+
+	if (ensure(StateTarget))
+	{
+		StateTarget->BeginUpdate();
 	}
 }
 

@@ -38,6 +38,7 @@ public:
 	 * Renders the active tool on the specified View/Canvas
 	 */
 	EDITORINTERACTIVETOOLSFRAMEWORK_API void RenderTools(const FSceneView* InSceneView, FCanvas* InCanvas) const;
+
 private:
 	static int32 GetToolIndex(EDragTool::Type InDragToolType);
 
@@ -59,6 +60,11 @@ private:
 	 * Available Drag Tools, access by using the index provided by GetToolIndex(EDragTool::Type)
 	 */
 	TArray<TSharedPtr<FEditorDragToolBehaviorTarget>> DragTools;
+
+	/**
+	 * Duplicate dragged selection tool
+	 */
+	TSharedPtr<FEditorDuplicateDragSelection> DuplicateDragSelection;
 
 	/**
 	 * Which type of Drag tool is currently active
