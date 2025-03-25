@@ -1281,14 +1281,15 @@ namespace UnrealBuildTool
 			loggingTask?.Wait();
 			_flushToolOutput();
 
+			LogLevel LogLevel = Success ?  LogLevel.Information : LogLevel.Debug;
 			if (ShowCPUUtilization)
 			{
 				lock (_cpuUtilization)
 				{
 					if (_cpuUtilization.Count > 0)
 					{
-						Logger.LogInformation("");
-						Logger.LogInformation("Average CPU Utilization: {CPUPercentage}%", (int)(_cpuUtilization.Average()));
+						Logger.Log(LogLevel, "");
+						Logger.Log(LogLevel, "Average CPU Utilization: {CPUPercentage}%", (int)(_cpuUtilization.Average()));
 					}
 				}
 			}
@@ -1298,11 +1299,11 @@ namespace UnrealBuildTool
 				return;
 			}
 
-			Logger.LogInformation("");
+			Logger.Log(LogLevel, "");
 			if (ProcessGroup.TotalProcessorTime.Ticks > 0)
 			{
-				Logger.LogInformation("Total CPU Time: {TotalSeconds} s", ProcessGroup.TotalProcessorTime.TotalSeconds);
-				Logger.LogInformation("");
+				Logger.Log(LogLevel, "Total CPU Time: {TotalSeconds} s", ProcessGroup.TotalProcessorTime.TotalSeconds);
+				Logger.Log(LogLevel, "");
 			}
 
 			IEnumerable<int> CompletedActions = Enumerable.Range(0, Actions.Length)
@@ -1312,8 +1313,8 @@ namespace UnrealBuildTool
 
 			if (CompletedActions.Any())
 			{
-				Logger.LogInformation("Compilation Time Top {CompletedTaskCount}", CompletedActions.Count());
-				Logger.LogInformation("");
+				Logger.Log(LogLevel, "Compilation Time Top {CompletedTaskCount}", CompletedActions.Count());
+				Logger.Log(LogLevel, "");
 				foreach (int Index in CompletedActions)
 				{
 					IExternalAction Action = Actions[Index].Action.Inner;
@@ -1322,14 +1323,14 @@ namespace UnrealBuildTool
 					string Description = $"{(Action.CommandDescription ?? Action.CommandPath.GetFileNameWithoutExtension())} {Action.StatusDescription}".Trim();
 					if (Result.ProcessorTime.Ticks > 0)
 					{
-						Logger.LogInformation("{Description} [ Wall Time {ExecutionTime:0.00} s / CPU Time {ProcessorTime:0.00} s ]", Description, Result.ExecutionTime.TotalSeconds, Result.ProcessorTime.TotalSeconds);
+						Logger.Log(LogLevel, "{Description} [ Wall Time {ExecutionTime:0.00} s / CPU Time {ProcessorTime:0.00} s ]", Description, Result.ExecutionTime.TotalSeconds, Result.ProcessorTime.TotalSeconds);
 					}
 					else
 					{
-						Logger.LogInformation("{Description} [ Time {ExecutionTime:0.00} s ]", Description, Result.ExecutionTime.TotalSeconds);
+						Logger.Log(LogLevel, "{Description} [ Time {ExecutionTime:0.00} s ]", Description, Result.ExecutionTime.TotalSeconds);
 					}
 				}
-				Logger.LogInformation("");
+				Logger.Log(LogLevel, "");
 			}
 		}
 

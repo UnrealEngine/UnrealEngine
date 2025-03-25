@@ -233,6 +233,13 @@ namespace UnrealBuildTool
 			public int LogFileBackupCount = Log.LogFileBackupCount;
 
 			/// <summary>
+			/// If set and tool execution was successful, then display an unreal build tool script execution timeline summary.
+			/// If unset or the tool execution failed, print the same information silently to the log.
+			/// </summary>
+			[XmlConfigFile(Category = "BuildConfiguration")]
+			public bool bShowTimeline = Unreal.IsBuildMachine();
+
+			/// <summary>
 			/// If set TMP\TEMP will be overidden to this directory, each process will create a unique subdirectory in this folder.
 			/// </summary>
 			[XmlConfigFile(Category = "BuildConfiguration")]
@@ -403,6 +410,7 @@ namespace UnrealBuildTool
                 Console.CancelKeyPress += CancelKeyPressAsync;
             }
 
+			bool bShowTimeline = false;
 			try
 			{
 				// Start capturing performance info
@@ -521,6 +529,7 @@ namespace UnrealBuildTool
 
 				Log.BackupLogFiles = Options.bBackupLogFiles;
 				Log.LogFileBackupCount = Options.LogFileBackupCount;
+				bShowTimeline = Options.bShowTimeline;
 
 				// Add the log writer if requested. When building a target, we'll create the writer for the default log file later.
 				if (Options.LogFileName != null)
@@ -684,10 +693,20 @@ namespace UnrealBuildTool
 
 				// Print out all the performance info
 				Timeline.Stop();
-				LogLevel TimelineLogLevel = ModeOptions.HasFlag(ToolModeOptions.ShowExecutionTime) ? LogLevel.Information : LogLevel.Debug;
+				bool bShowExecutionTime = ModeOptions.HasFlag(ToolModeOptions.ShowExecutionTime);
+				LogLevel ExecutionLogLevel = bShowExecutionTime ? LogLevel.Information : LogLevel.Debug;
+				LogLevel TimelineLogLevel = bShowExecutionTime && bShowTimeline && ApplicationResult == CompilationResult.Succeeded ?  LogLevel.Information : LogLevel.Debug;
 				Timeline.Print(TimeSpan.FromMilliseconds(100.0), TimeSpan.FromMilliseconds(200.0), TimelineLogLevel, Logger);
-				Logger.Log(TimelineLogLevel, (""));
-				Logger.Log(TimelineLogLevel, "Total execution time: {Time:0.00} seconds", Timeline.Elapsed.TotalSeconds);
+				Logger.Log(ExecutionLogLevel, "");
+				if (ApplicationResult == CompilationResult.Succeeded)
+				{
+					Logger.Log(ExecutionLogLevel, "Result: {ApplicationResult}", ApplicationResult);
+				}
+				else
+				{
+					Logger.Log(ExecutionLogLevel, "Result: Failed ({ApplicationResult})", ApplicationResult);
+				}
+				Logger.Log(ExecutionLogLevel, "Total execution time: {Time:0.00} seconds", Timeline.Elapsed.TotalSeconds);
 
 				// Make sure we flush the logs however we exit
 				Trace.Close();
