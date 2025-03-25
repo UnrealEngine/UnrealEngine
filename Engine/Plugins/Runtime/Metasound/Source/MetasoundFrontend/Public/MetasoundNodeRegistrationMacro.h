@@ -13,6 +13,13 @@
 #include "Traits/MetasoundNodeConstructorTraits.h"
 #include "Traits/MetasoundNodeStaticMemberTraits.h"
 
+// In UE 5.6, registered node are expected to support the constructor signature Constructor(FNodeData, TSharedRef<const FNodeClassMetadata>)
+// Because there are many existing nodes, it may take time to update them. For convenience, the deprecations related to this change are
+// configurable via a preprocessor macro so that the deprecation warnings do not drown out other compiler errors and warnings.
+#ifndef UE_METASOUND_DISABLE_5_6_NODE_REGISTRATION_DEPRECATION_WARNINGS
+#define UE_METASOUND_DISABLE_5_6_NODE_REGISTRATION_DEPRECATION_WARNINGS (0)
+#endif
+
 namespace Metasound::Frontend
 {
 	namespace NodeRegistrationPrivate
@@ -32,9 +39,7 @@ namespace Metasound::Frontend
 			// Unhide CreateNode overloads which exist on INodeClassRegistryEntry
 			using INodeClassRegistryEntry::CreateNode;
 
-#if UE_METASOUND_ENABLE_5_6_NODE_REGISTRATION_DEPRECATION_WARNINGS
-		UE_DEPRECATED(5.6, "Node classes should be constructed with FNodeData")
-#endif
+			UE_DEPRECATED(5.6, "Node classes should be constructed with FNodeData")
 			virtual TUniquePtr<INode> CreateNode(const FNodeInitData& InInitData) const override;
 
 			virtual const TSet<FMetasoundFrontendVersion>* GetImplementedInterfaces() const override;
@@ -109,20 +114,21 @@ namespace Metasound::Frontend
 			using TNodeRegistryEntryBase<NodeType>::TNodeRegistryEntryBase;
 		};
 
-#if UE_METASOUND_ENABLE_5_6_NODE_REGISTRATION_DEPRECATION_WARNINGS
+#if UE_METASOUND_DISABLE_5_6_NODE_REGISTRATION_DEPRECATION_WARNINGS
+
+		template<typename T>
+		void TriggerDeprecatedNodeConstructorWarning() {}
+
+		template<typename T>
+		void TriggerMissingCreateNodeClassMetadataWarning() {}
+#else		
+		// These only trigger deprecation if the macro UE_METASOUND_DISABLE_5_6_NODE_REGISTRATION_DEPRECATION_WARNINGS is false
 		template<typename T>
 		UE_DEPRECATED(5.6, "Update the node's constructor to be of the form FMyNode(FNodeData InNodeData, TSharedRef<const FNodeClassMetadata> InClassMetadata)")
 		void TriggerDeprecatedNodeConstructorWarning() {}
 
 		template<typename T>
 		UE_DEPRECATED(5.6, "Update the node class to include 'static FNodeClassMetadata CreateNodeClassMetadata()`)")
-		void TriggerMissingCreateNodeClassMetadataWarning() {}
-#else
-		// These only trigger deprecation if the macro UE_METASOUND_ENABLED_5_6_NODE_REGISTRATION_DEPRECATION_WARNINGS is true
-		template<typename T>
-		void TriggerDeprecatedNodeConstructorWarning() {}
-
-		template<typename T>
 		void TriggerMissingCreateNodeClassMetadataWarning() {}
 #endif
 

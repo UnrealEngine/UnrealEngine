@@ -27,7 +27,15 @@ namespace UnrealBuildTool.Rules
 			);
 
 			PublicDefinitions.Add("WITH_METASOUND_FRONTEND=1");
-			PublicDefinitions.Add("UE_METASOUND_ENABLE_5_6_NODE_REGISTRATION_DEPRECATION_WARNINGS=1");
+
+			// In UE 5.6, registered node are expected to support the constructor 
+			// signature Constructor(FNodeData, TSharedRef<const FNodeClassMetadata>)
+			// Because there are many existing nodes, it may take time to update 
+			// them. For convenience, the deprecations related to this change are
+			// configurable via a preprocessor macro so that the deprecation warnings 
+			// do not drown out other compiler errors and warnings.
+			PublicDefinitions.Add("UE_METASOUND_DISABLE_5_6_NODE_REGISTRATION_DEPRECATION_WARNINGS=0");
+
 		}
 	}
 }

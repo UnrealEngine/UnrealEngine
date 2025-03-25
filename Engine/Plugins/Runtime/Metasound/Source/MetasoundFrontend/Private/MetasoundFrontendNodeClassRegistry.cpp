@@ -30,6 +30,10 @@
 #include "MetasoundRouter.h"
 #include "MetasoundTrace.h"
 
+#ifndef UE_METASOUND_DISABLE_5_6_NODE_REGISTRATION_DEPRECATION_WARNINGS
+#define UE_METASOUND_DISABLE_5_6_NODE_REGISTRATION_DEPRECATION_WARNINGS (0)
+#endif
+
 namespace Metasound::Frontend
 {
 	namespace ConsoleVariables
@@ -311,7 +315,7 @@ namespace Metasound::Frontend
 	  
 	TUniquePtr<INode> INodeClassRegistryEntry::CreateNode(FNodeData InNodeData) const
 	{
-#if UE_METASOUND_ENABLE_5_6_NODE_REGISTRATION_DEPRECATION_WARNINGS
+#if !UE_METASOUND_DISABLE_5_6_NODE_REGISTRATION_DEPRECATION_WARNINGS
 		static bool bDidLogError = false;
 
 		if (!bDidLogError)
@@ -564,7 +568,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		TUniquePtr<INode> Node;
 
-#if UE_METASOUND_ENABLE_5_6_NODE_REGISTRATION_DEPRECATION_WARNINGS
 		auto CreateNodeLambda = [&Node, &InInitData](const INodeClassRegistryEntry& Entry) mutable
 		{ 
 			const FMetasoundFrontendClass& FrontendClass = Entry.GetFrontendClass();
@@ -577,12 +580,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			};
 			Node = Entry.CreateNode(MoveTemp(NodeData)); 
 		};
-#else 
-		auto CreateNodeLambda = [&Node, &InInitData](const INodeClassRegistryEntry& Entry) mutable
-		{ 
-			Node = Entry.CreateNode(InInitData); 
-		};
-#endif
 
 		if (!AccessNodeEntryThreadSafe(InKey, CreateNodeLambda))
 		{

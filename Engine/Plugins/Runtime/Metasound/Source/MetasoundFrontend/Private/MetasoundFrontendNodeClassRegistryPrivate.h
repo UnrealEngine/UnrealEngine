@@ -106,9 +106,7 @@ namespace Metasound::Frontend
 		virtual bool FindOutputNodeRegistryKeyForDataType(const FName& InDataTypeName, const EMetasoundFrontendVertexAccessType InAccessType, FNodeClassRegistryKey& OutKey) override;
 
 		// Create a new instance of a C++ implemented node from the registry.
-#if UE_METASOUND_ENABLE_5_6_NODE_REGISTRATION_DEPRECATION_WARNINGS
 		UE_DEPRECATED(5.6, "Node classes should be constructed with FNodeData")
-#endif
 		virtual TUniquePtr<Metasound::INode> CreateNode(const FNodeClassRegistryKey& InKey, const Metasound::FNodeInitData& InInitData) const override;
 
 		// Create a new instance of a C++ implemented node from the registry.

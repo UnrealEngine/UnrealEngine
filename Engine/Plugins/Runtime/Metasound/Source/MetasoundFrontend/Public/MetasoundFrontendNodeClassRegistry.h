@@ -8,13 +8,6 @@
 #include "MetasoundVertex.h"
 #include "Templates/Function.h"
 
-// In UE 5.6, registered node are expected to support the constructor signature Constructor(FNodeData, TSharedRef<const FNodeClassMetadata>)
-// Because there are many existing nodes, it may take time to update them. For convenience, the deprecations related to this change are
-// configurable via a preprocessor macro so that the deprecation warnings do not drown out other compiler errors and warnings.
-#ifndef UE_METASOUND_ENABLE_5_6_NODE_REGISTRATION_DEPRECATION_WARNINGS
-#define UE_METASOUND_ENABLE_5_6_NODE_REGISTRATION_DEPRECATION_WARNINGS (0)
-#endif
-
 #ifndef UE_METASOUND_PURE_VIRTUAL_CREATE_FRONTEND_NODE_EXTENSION
 #define UE_METASOUND_PURE_VIRTUAL_CREATE_FRONTEND_NODE_EXTENSION (0)
 #endif
@@ -82,9 +75,7 @@ namespace Metasound::Frontend
 			* If a node can be created with FNodeInitData, this function
 			* should return a valid node pointer.
 			*/
-#if UE_METASOUND_ENABLE_5_6_NODE_REGISTRATION_DEPRECATION_WARNINGS
 		UE_DEPRECATED(5.6, "Node classes should be constructed with FNodeData")
-#endif
 		virtual TUniquePtr<INode> CreateNode(const FNodeInitData&) const = 0;
 
 		/** Create a node given FNodeData.
@@ -356,9 +347,7 @@ namespace Metasound::Frontend
 		 * 
 		 * Returns an invalid TUniquePtr<> if the key is not in the registry. 
 		 */
-#if UE_METASOUND_ENABLE_5_6_NODE_REGISTRATION_DEPRECATION_WARNINGS
 		UE_DEPRECATED(5.6, "Node classes should be constructed with FNodeData")
-#endif
 		virtual TUniquePtr<Metasound::INode> CreateNode(const FNodeClassRegistryKey& InKey, const Metasound::FNodeInitData&) const = 0;
 
 		UE_DEPRECATED(5.6, "Node classes should be constructed with FNodeData")
