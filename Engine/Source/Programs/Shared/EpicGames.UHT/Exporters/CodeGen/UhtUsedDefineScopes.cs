@@ -4,7 +4,9 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
+using System.Xml.Linq;
 using EpicGames.Core;
+using EpicGames.UHT.Parsers;
 using EpicGames.UHT.Types;
 using EpicGames.UHT.Utils;
 
@@ -159,23 +161,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		{
 			return (uint)1 << (int)defineScope;
 		}
-	}
-
-	/// <summary>
-	/// Defines which set of names will be used for each scope
-	/// </summary>
-	internal enum UhtDefineScopeNames
-	{
-
-		/// <summary>
-		/// Names match the define
-		/// </summary>
-		Standard,
-
-		/// <summary>
-		/// Use WITH_EDITOR in place of WITH_EDITORONLY_DATA
-		/// </summary>
-		WithEditor,
 	}
 
 	/// <summary>
@@ -749,7 +734,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		}
 
 		/// <summary>
-		/// Append scope expression (i.e. WITH_X || WITH_Y || ...)
+		/// Append scope expression (i.e. WITH_X &amp;&amp; WITH_Y &amp;&amp; ...)
 		/// </summary>
 		/// <param name="builder">String builder</param>
 		/// <param name="defineScope">Scope</param>
@@ -759,23 +744,19 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		{
 			if (defineScope != UhtDefineScope.None && defineScope != UhtDefineScope.Invalid)
 			{
-				bool needOr = false;
-				switch (defineScopeNames)
+				int scopes = (int)defineScope;
+				bool needAnd = false;
+				for (int mask = 1; mask <= scopes; mask <<= 1)
 				{
-					case UhtDefineScopeNames.Standard:
-						builder
-							.AppendName(defineScope, UhtDefineScope.EditorOnlyData, "WITH_EDITORONLY_DATA", ref needOr)
-							.AppendName(defineScope, UhtDefineScope.VerseVM, "WITH_VERSE_VM", ref needOr)
-							;
-						break;
-					case UhtDefineScopeNames.WithEditor:
-						builder
-							.AppendName(defineScope, UhtDefineScope.EditorOnlyData, "WITH_EDITOR", ref needOr)
-							.AppendName(defineScope, UhtDefineScope.VerseVM, "WITH_VERSE_VM", ref needOr)
-							;
-						break;
-					default:
-						throw new UhtIceException("Unexpected define scope names value");
+					if ((mask & scopes) != 0)
+					{
+						if (needAnd)
+						{
+							builder.Append(" && ");
+						}
+						builder.Append(((UhtDefineScope)(mask & scopes)).GetCompilerDirective(defineScopeNames).GetCompilerDirectiveText());
+						needAnd = true;
+					}
 				}
 			}
 			return builder;
@@ -788,20 +769,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				builder.Append(staticsName).Append("::");
 			}
 			return builder.Append(arrayName);
-		}
-
-		private static StringBuilder AppendName(this StringBuilder builder, UhtDefineScope defineScope, UhtDefineScope testScope, string name, ref bool needOr)
-		{
-			if (defineScope.HasAnyFlags(testScope))
-			{
-				if (needOr)
-				{
-					builder.Append("|| ");
-				}
-				builder.Append(name);
-				needOr = true;
-			}
-			return builder;
 		}
 	}
 }

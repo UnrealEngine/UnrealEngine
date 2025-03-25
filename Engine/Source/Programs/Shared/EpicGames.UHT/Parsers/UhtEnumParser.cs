@@ -69,9 +69,15 @@ namespace EpicGames.UHT.Parsers
 
 					enumObject.Outer?.AddChild(enumObject);
 
-					if ((topScope.HeaderParser.GetCurrentCompositeCompilerDirective() & UhtCompilerDirective.WithEditorOnlyData) != 0)
+					UhtCompilerDirective compilerDirective = topScope.HeaderParser.GetCurrentCompositeCompilerDirective();
+					if ((compilerDirective & UhtCompilerDirective.WithEditorOnlyData) != 0)
 					{
 						enumObject.DefineScope |= UhtDefineScope.EditorOnlyData;
+					}
+
+					if ((compilerDirective & UhtCompilerDirective.WithTests) != 0)
+					{
+						enumObject.DefineScope |= UhtDefineScope.Tests;
 					}
 
 					// Read base for enum class

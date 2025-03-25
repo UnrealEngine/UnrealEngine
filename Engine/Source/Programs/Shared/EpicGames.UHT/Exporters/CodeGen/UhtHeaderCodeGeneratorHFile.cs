@@ -120,12 +120,14 @@ namespace EpicGames.UHT.Exporters.CodeGen
 						if (scriptStruct.ScriptStructFlags.HasAnyFlags(EStructFlags.Native))
 						{
 							using UhtCodeBlockComment blockComment = new(builder, field);
+							using UhtMacroBlockEmitter macroBlockEmitter = new(builder, UhtDefineScopeNames.Standard, scriptStruct.DefineScope);
 							AppendScriptStruct(builder, scriptStruct);
 						}
 					}
 					else if (field is UhtFunction function)
 					{
 						using UhtCodeBlockComment blockComment = new(builder, field);
+						using UhtMacroBlockEmitter macroBlockEmitter = new(builder, UhtDefineScopeNames.Standard, function.DefineScope);
 						AppendDelegate(builder, function);
 					}
 					else if (field is UhtClass classObj)
@@ -133,6 +135,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 						if (!classObj.ClassFlags.HasAnyFlags(EClassFlags.Intrinsic))
 						{
 							using UhtCodeBlockComment blockComment = new(builder, field);
+							using UhtMacroBlockEmitter macroBlockEmitter = new(builder, UhtDefineScopeNames.Standard, classObj.DefineScope);
 							AppendClass(builder, classObj);
 						}
 					}
@@ -145,6 +148,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 						if (!classObj.ClassFlags.HasAnyFlags(EClassFlags.Intrinsic) && classObj.ClassType == UhtClassType.Interface && classObj.IsVerseField)
 						{
 							using UhtCodeBlockComment blockComment = new(builder, field, "Verse Interface Proxy");
+							using UhtMacroBlockEmitter macroBlockEmitter = new(builder, UhtDefineScopeNames.Standard, classObj.DefineScope);
 							AppendNativeInterfaceVerseProxy(builder, classObj);
 						}
 					}
@@ -159,6 +163,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					if (field is UhtEnum enumObject)
 					{
 						using UhtCodeBlockComment blockComment = new(builder, field);
+						using UhtMacroBlockEmitter macroBlockEmitter = new(builder, UhtDefineScopeNames.Standard, field.DefineScope);
 						AppendEnum(builder, enumObject);
 					}
 				}

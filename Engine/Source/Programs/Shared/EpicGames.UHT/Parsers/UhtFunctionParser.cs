@@ -355,10 +355,16 @@ namespace EpicGames.UHT.Parsers
 						function.FunctionFlags |= EFunctionFlags.Event;
 					}
 
-					if ((topScope.HeaderParser.GetCurrentCompositeCompilerDirective() & UhtCompilerDirective.WithEditor) != 0)
+					UhtCompilerDirective compilerDirective = topScope.HeaderParser.GetCurrentCompositeCompilerDirective();
+					if ((compilerDirective & UhtCompilerDirective.WithEditor) != 0)
 					{
 						function.FunctionFlags |= EFunctionFlags.EditorOnly;
 						function.DefineScope |= UhtDefineScope.EditorOnlyData;
+					}
+
+					if ((compilerDirective & UhtCompilerDirective.WithTests) != 0)
+					{
+						function.DefineScope |= UhtDefineScope.Tests;
 					}
 
 					specifierParser.ParseDeferred();

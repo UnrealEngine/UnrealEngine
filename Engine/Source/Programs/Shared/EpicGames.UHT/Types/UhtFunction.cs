@@ -611,6 +611,11 @@ namespace EpicGames.UHT.Types
 
 			ValidateSpecifierFlags();
 
+			if (DefineScope.HasAnyFlags(UhtDefineScope.Tests) && !Outer!.DefineScope.HasAnyFlags(UhtDefineScope.Tests))
+			{
+				this.LogError($"Functions are not supported within a {UhtNames.WithTests} scope.");
+			}
+
 			// Some parameter test are optionally done
 			bool checkForBlueprint = false;
 

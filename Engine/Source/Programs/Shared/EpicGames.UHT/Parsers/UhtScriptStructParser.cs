@@ -136,6 +136,12 @@ namespace EpicGames.UHT.Parsers
 					// Process the deferred specifiers
 					specifiers.ParseDeferred();
 
+					UhtCompilerDirective compilerDirective = topScope.HeaderParser.GetCurrentCompositeCompilerDirective();
+					if ((compilerDirective & UhtCompilerDirective.WithTests) != 0)
+					{
+						scriptStruct.DefineScope |= UhtDefineScope.Tests;
+					}
+
 					scriptStruct.Outer?.AddChild(scriptStruct);
 
 					topScope.HeaderParser.ParseStatements('{', '}', true);

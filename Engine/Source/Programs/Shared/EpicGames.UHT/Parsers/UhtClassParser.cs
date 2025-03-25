@@ -112,6 +112,12 @@ namespace EpicGames.UHT.Parsers
 
 					specifiers.ParseDeferred();
 
+					UhtCompilerDirective compilerDirective = topScope.HeaderParser.GetCurrentCompositeCompilerDirective();
+					if ((compilerDirective & UhtCompilerDirective.WithTests) != 0)
+					{
+						classObj.DefineScope |= UhtDefineScope.Tests;
+					}
+
 					classObj.Outer?.AddChild(classObj);
 
 					topScope.AddModuleRelativePathToMetaData();

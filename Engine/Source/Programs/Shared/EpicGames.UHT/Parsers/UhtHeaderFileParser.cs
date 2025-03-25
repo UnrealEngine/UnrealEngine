@@ -103,6 +103,11 @@ namespace EpicGames.UHT.Parsers
 		Unrecognized = 1 << 10,
 
 		/// <summary>
+		/// This indicates we are in a "#if WITH_TESTS" block
+		/// </summary>
+		WithTests = 1 << 11,
+
+		/// <summary>
 		/// The following flags are always ignored when keywords test for allowed conditional blocks
 		/// </summary>
 		AllowedCheckIgnoredFlags = CPPBlock | NotCPPBlock | ZeroBlock | OneBlock | WithHotReload,
@@ -110,7 +115,7 @@ namespace EpicGames.UHT.Parsers
 		/// <summary>
 		/// Default compiler directives to be allowed
 		/// </summary>
-		DefaultAllowedCheck = WithEditor | WithEditorOnlyData | WithVerseVM,
+		DefaultAllowedCheck = WithEditor | WithEditorOnlyData | WithVerseVM | WithTests,
 
 		/// <summary>
 		/// All flags are allowed
@@ -170,12 +175,13 @@ namespace EpicGames.UHT.Parsers
 				case UhtCompilerDirective.NotCPPBlock: return "!CPP";
 				case UhtCompilerDirective.ZeroBlock: return "0";
 				case UhtCompilerDirective.OneBlock: return "1";
-				case UhtCompilerDirective.WithHotReload: return "WITH_HOT_RELOAD";
-				case UhtCompilerDirective.WithEditor: return "WITH_EDITOR";
-				case UhtCompilerDirective.WithEditorOnlyData: return "WITH_EDITORONLY_DATA";
-				case UhtCompilerDirective.WithEngine: return "WITH_ENGINE";
-				case UhtCompilerDirective.WithCoreUObject: return "WITH_COREUOBJECT";
-				case UhtCompilerDirective.WithVerseVM: return "WITH_VERSE_VM";
+				case UhtCompilerDirective.WithHotReload: return UhtNames.WithHotReload;
+				case UhtCompilerDirective.WithEditor: return UhtNames.WithEditor;
+				case UhtCompilerDirective.WithEditorOnlyData: return UhtNames.WithEditorOnlyData;
+				case UhtCompilerDirective.WithEngine: return UhtNames.WithEngine;
+				case UhtCompilerDirective.WithCoreUObject: return UhtNames.WithCoreUObject;
+				case UhtCompilerDirective.WithVerseVM: return UhtNames.WithVerseVM;
+				case UhtCompilerDirective.WithTests: return UhtNames.WithTests;
 				default: return "<unrecognized>";
 			}
 		}
@@ -625,7 +631,7 @@ namespace EpicGames.UHT.Parsers
 						UhtCompilerDirective currentDirective = topScope.HeaderParser.GetCurrentCompositeCompilerDirective() & ~UhtCompilerDirective.AllowedCheckIgnoredFlags;
 						if (currentDirective.HasAnyFlags(~keywordInfo.AllowedCompilerDirectives))
 						{
-							List<string> strings = (keywordInfo.AllowedCompilerDirectives).ToStringList();
+							List<string> strings = keywordInfo.AllowedCompilerDirectives.ToStringList();
 							string directives = UhtUtilities.MergeTypeNames(strings, "or", false);
 							topScope.TokenReader.LogError($"'{token.Value}' must not be inside preprocessor blocks, except for {directives}");
 						}
@@ -956,29 +962,33 @@ namespace EpicGames.UHT.Parsers
 					break;
 
 				case UhtTokenType.Identifier:
-					if (define.IsValue("WITH_EDITORONLY_DATA"))
+					if (define.IsValue(UhtNames.WithEditorOnlyData))
 					{
 						return notPresent ? UhtCompilerDirective.Unrecognized : UhtCompilerDirective.WithEditorOnlyData;
 					}
-					else if (define.IsValue("WITH_EDITOR"))
+					else if (define.IsValue(UhtNames.WithEditor))
 					{
 						return notPresent ? UhtCompilerDirective.Unrecognized : UhtCompilerDirective.WithEditor;
 					}
-					else if (define.IsValue("WITH_HOT_RELOAD"))
+					else if (define.IsValue(UhtNames.WithHotReload))
 					{
 						return UhtCompilerDirective.WithHotReload;
 					}
-					else if (define.IsValue("WITH_ENGINE"))
+					else if (define.IsValue(UhtNames.WithEngine))
 					{
 						return notPresent ? UhtCompilerDirective.Unrecognized : UhtCompilerDirective.WithEngine;
 					}
-					else if (define.IsValue("WITH_COREUOBJECT"))
+					else if (define.IsValue(UhtNames.WithCoreUObject))
 					{
 						return notPresent ? UhtCompilerDirective.Unrecognized : UhtCompilerDirective.WithCoreUObject;
 					}
-					else if (define.IsValue("WITH_VERSE_VM"))
+					else if (define.IsValue(UhtNames.WithVerseVM))
 					{
 						return notPresent ? UhtCompilerDirective.Unrecognized : UhtCompilerDirective.WithVerseVM;
+					}
+					else if (define.IsValue(UhtNames.WithTests))
+					{
+						return notPresent ? UhtCompilerDirective.Unrecognized : UhtCompilerDirective.WithTests;
 					}
 					else if (define.IsValue("CPP"))
 					{
@@ -1061,6 +1071,7 @@ namespace EpicGames.UHT.Parsers
 				case UhtCompilerDirective.WithCoreUObject:
 				case UhtCompilerDirective.WithHotReload:
 				case UhtCompilerDirective.WithVerseVM:
+				case UhtCompilerDirective.WithTests:
 					return true;
 
 				default:
@@ -1085,6 +1096,7 @@ namespace EpicGames.UHT.Parsers
 				case UhtCompilerDirective.WithCoreUObject:
 				case UhtCompilerDirective.WithHotReload:
 				case UhtCompilerDirective.WithVerseVM:
+				case UhtCompilerDirective.WithTests:
 					return true;
 
 				default:
@@ -1100,7 +1112,8 @@ namespace EpicGames.UHT.Parsers
 				compilerDirective == UhtCompilerDirective.WithHotReload ||
 				compilerDirective == UhtCompilerDirective.WithEngine ||
 				compilerDirective == UhtCompilerDirective.WithCoreUObject ||
-				compilerDirective == UhtCompilerDirective.WithVerseVM;
+				compilerDirective == UhtCompilerDirective.WithVerseVM ||
+				compilerDirective == UhtCompilerDirective.WithTests;
 		}
 
 		private static void SkipVirtualAndAPI(IUhtTokenReader replayReader)

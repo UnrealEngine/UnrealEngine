@@ -183,12 +183,14 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					if (field is UhtEnum enumObj)
 					{
 						using UhtCodeBlockComment blockComment = new(builder, field);
+						using UhtMacroBlockEmitter macroBlockEmitter = new(builder, UhtDefineScopeNames.Standard, enumObj.DefineScope);
 						AppendEnum(builder, enumObj);
 						GetRegistrations(packageRegistrations, field).Enumerations.Add(enumObj);
 					}
 					else if (field is UhtScriptStruct scriptStruct)
 					{
 						using UhtCodeBlockComment blockComment = new(builder, field);
+						using UhtMacroBlockEmitter macroBlockEmitter = new(builder, UhtDefineScopeNames.Standard, scriptStruct.DefineScope);
 						AppendScriptStruct(builder, scriptStruct);
 						if (scriptStruct.ScriptStructFlags.HasAnyFlags(EStructFlags.Native))
 						{
@@ -198,6 +200,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					else if (field is UhtFunction function)
 					{
 						using UhtCodeBlockComment blockComment = new(builder, field);
+						using UhtMacroBlockEmitter macroBlockEmitter = new(builder, UhtDefineScopeNames.Standard, function.DefineScope);
 						AppendDelegate(builder, function);
 					}
 					else if (field is UhtClass classObj)
@@ -215,6 +218,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 							}
 
 							using UhtCodeBlockComment blockComment = new(builder, field);
+							using UhtMacroBlockEmitter macroBlockEmitter = new(builder, UhtDefineScopeNames.Standard, classObj.DefineScope);
 							AppendClass(builder, classObj, functions);
 							GetRegistrations(packageRegistrations, field).Classes.Add(classObj);
 
@@ -399,131 +403,127 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				enumDisplayNameFn = "nullptr";
 			}
 
-			using (UhtMacroBlockEmitter macroBlockEmitter = new(builder, UhtDefineScopeNames.Standard, enumObj.DefineScope))
+			// If we don't have a zero 0 then we emit a static assert to verify we have one
+			if (!enumObj.IsValidEnumValue(0) && enumObj.MetaData.ContainsKey(UhtNames.BlueprintType))
 			{
-
-				// If we don't have a zero 0 then we emit a static assert to verify we have one
-				if (!enumObj.IsValidEnumValue(0) && enumObj.MetaData.ContainsKey(UhtNames.BlueprintType))
+				bool hasUnparsedValue = enumObj.EnumValues.Exists(x => x.Value == -1);
+				if (hasUnparsedValue)
 				{
-					bool hasUnparsedValue = enumObj.EnumValues.Exists(x => x.Value == -1);
-					if (hasUnparsedValue)
+					builder.Append("static_assert(");
+					bool doneFirst = false;
+					foreach (UhtEnumValue value in enumObj.EnumValues)
 					{
-						builder.Append("static_assert(");
-						bool doneFirst = false;
-						foreach (UhtEnumValue value in enumObj.EnumValues)
+						if (value.Value == -1)
 						{
-							if (value.Value == -1)
+							if (doneFirst)
 							{
-								if (doneFirst)
-								{
-									builder.Append("||");
-								}
-								doneFirst = true;
-								builder.Append("!int64(").Append(value.Name).Append(')');
+								builder.Append("||");
 							}
+							doneFirst = true;
+							builder.Append("!int64(").Append(value.Name).Append(')');
 						}
-						builder.Append(", \"'").Append(enumObj.SourceName).Append("' does not have a 0 entry!(This is a problem when the enum is initialized by default)\");\r\n");
 					}
+					builder.Append(", \"'").Append(enumObj.SourceName).Append("' does not have a 0 entry!(This is a problem when the enum is initialized by default)\");\r\n");
 				}
+			}
 
-				builder.Append("static FEnumRegistrationInfo ").Append(registrationName).Append(";\r\n");
-				builder.Append("static UEnum* ").Append(enumObj.SourceName).Append("_StaticEnum()\r\n");
+			builder.Append("static FEnumRegistrationInfo ").Append(registrationName).Append(";\r\n");
+			builder.Append("static UEnum* ").Append(enumObj.SourceName).Append("_StaticEnum()\r\n");
+			builder.Append("{\r\n");
+
+			builder.Append("\tif (!").Append(registrationName).Append(".OuterSingleton)\r\n");
+			builder.Append("\t{\r\n");
+			builder.Append("\t\t").Append(registrationName).Append(".OuterSingleton = GetStaticEnum(").Append(singletonName).Append(", (UObject*)")
+				.Append(GetSingletonName(enumObj.Package, true)).Append("(), TEXT(\"").Append(enumObj.SourceName).Append("\"));\r\n");
+			builder.Append("\t}\r\n");
+			builder.Append("\treturn ").Append(registrationName).Append(".OuterSingleton;\r\n");
+
+			builder.Append("}\r\n");
+
+			builder.Append("template<> ").Append(Module.Api).Append("UEnum* StaticEnum<").Append(enumObj.CppType).Append(">()\r\n");
+			builder.Append("{\r\n");
+			builder.Append("\treturn ").Append(enumObj.SourceName).Append("_StaticEnum();\r\n");
+			builder.Append("}\r\n");
+
+			if (enumObj.IsVerseField)
+			{
+				builder.Append("V_DEFINE_IMPORTED_ENUM(").Append(Module.Api.TrimEnd()).Append(", \"").AppendVerseUEPackageName(enumObj).Append("\", \"").Append(enumObj.VersePath).Append("\", ").Append(enumObj.SourceName).Append(");\r\n");
+			}
+
+			// Everything from this point on will be part of the definition hash
+			int hashCodeBlockStart = builder.Length;
+
+			// Statics declaration
+			{
+				builder.Append("struct ").Append(staticsName).Append("\r\n");
 				builder.Append("{\r\n");
+				builder.AppendMetaDataDecl(enumObj, null, null, MetaDataParamsName, 1);
 
-				builder.Append("\tif (!").Append(registrationName).Append(".OuterSingleton)\r\n");
-				builder.Append("\t{\r\n");
-				builder.Append("\t\t").Append(registrationName).Append(".OuterSingleton = GetStaticEnum(").Append(singletonName).Append(", (UObject*)")
-					.Append(GetSingletonName(enumObj.Package, true)).Append("(), TEXT(\"").Append(enumObj.SourceName).Append("\"));\r\n");
-				builder.Append("\t}\r\n");
-				builder.Append("\treturn ").Append(registrationName).Append(".OuterSingleton;\r\n");
-
-				builder.Append("}\r\n");
-
-				builder.Append("template<> ").Append(Module.Api).Append("UEnum* StaticEnum<").Append(enumObj.CppType).Append(">()\r\n");
-				builder.Append("{\r\n");
-				builder.Append("\treturn ").Append(enumObj.SourceName).Append("_StaticEnum();\r\n");
-				builder.Append("}\r\n");
-
-				if (enumObj.IsVerseField)
+				// Enumerators
+				if (enumObj.EnumValues.Count > 0)
 				{
-					builder.Append("V_DEFINE_IMPORTED_ENUM(").Append(Module.Api.TrimEnd()).Append(", \"").AppendVerseUEPackageName(enumObj).Append("\", \"").Append(enumObj.VersePath).Append("\", ").Append(enumObj.SourceName).Append(");\r\n");
-				}
-
-				// Everything from this point on will be part of the definition hash
-				int hashCodeBlockStart = builder.Length;
-
-				// Statics declaration
-				{
-					builder.Append("struct ").Append(staticsName).Append("\r\n");
-					builder.Append("{\r\n");
-					builder.AppendMetaDataDecl(enumObj, null, null, MetaDataParamsName, 1);
-
-					// Enumerators
-					if (enumObj.EnumValues.Count > 0)
+					builder.Append("\tstatic constexpr UECodeGen_Private::FEnumeratorParam Enumerators[] = {\r\n");
+					int enumIndex = 0;
+					foreach (UhtEnumValue value in enumObj.EnumValues)
 					{
-						builder.Append("\tstatic constexpr UECodeGen_Private::FEnumeratorParam Enumerators[] = {\r\n");
-						int enumIndex = 0;
-						foreach (UhtEnumValue value in enumObj.EnumValues)
+						if (!enumObj.MetaData.TryGetValue("OverrideName", enumIndex, out string? keyName))
 						{
-							if (!enumObj.MetaData.TryGetValue("OverrideName", enumIndex, out string? keyName))
-							{
-								keyName = value.Name.ToString();
-							}
-							builder.Append("\t\t{ ").AppendUTF8LiteralString(keyName).Append(", (int64)").Append(value.Name).Append(" },\r\n");
-							++enumIndex;
+							keyName = value.Name.ToString();
 						}
-						builder.Append("\t};\r\n");
+						builder.Append("\t\t{ ").AppendUTF8LiteralString(keyName).Append(", (int64)").Append(value.Name).Append(" },\r\n");
+						++enumIndex;
 					}
-					builder.Append("\tstatic const UECodeGen_Private::FEnumParams EnumParams;\r\n");
-					builder.Append("};\r\n");
+					builder.Append("\t};\r\n");
 				}
+				builder.Append("\tstatic const UECodeGen_Private::FEnumParams EnumParams;\r\n");
+				builder.Append("};\r\n");
+			}
 
-				// Statics definition
+			// Statics definition
+			{
+				builder.Append("const UECodeGen_Private::FEnumParams ").Append(staticsName).Append("::EnumParams = {\r\n");
+				builder.Append("\t(UObject*(*)())").Append(GetSingletonName(enumObj.Package, true)).Append(",\r\n");
+				builder.Append('\t').Append(enumDisplayNameFn).Append(",\r\n");
+				builder.Append('\t').AppendUTF8LiteralString(enumObj.SourceName).Append(",\r\n");
+				builder.Append('\t').AppendUTF8LiteralString(enumObj.CppType).Append(",\r\n");
+				if (enumObj.EnumValues.Count > 0)
 				{
-					builder.Append("const UECodeGen_Private::FEnumParams ").Append(staticsName).Append("::EnumParams = {\r\n");
-					builder.Append("\t(UObject*(*)())").Append(GetSingletonName(enumObj.Package, true)).Append(",\r\n");
-					builder.Append('\t').Append(enumDisplayNameFn).Append(",\r\n");
-					builder.Append('\t').AppendUTF8LiteralString(enumObj.SourceName).Append(",\r\n");
-					builder.Append('\t').AppendUTF8LiteralString(enumObj.CppType).Append(",\r\n");
-					if (enumObj.EnumValues.Count > 0)
-					{
-						builder.Append('\t').Append(staticsName).Append("::Enumerators,\r\n");
-						builder.Append('\t').Append(ObjectFlags).Append(",\r\n");
-						builder.Append("\tUE_ARRAY_COUNT(").Append(staticsName).Append("::Enumerators),\r\n");
-					}
-					else
-					{
-						builder.Append('\t').Append("nullptr,\r\n");
-						builder.Append('\t').Append(ObjectFlags).Append(",\r\n");
-						builder.Append("\t0,\r\n");
-					}
-					builder.Append('\t').Append(enumObj.EnumFlags.HasAnyFlags(EEnumFlags.Flags) ? "EEnumFlags::Flags" : "EEnumFlags::None").Append(",\r\n");
-					builder.Append("\t(uint8)UEnum::ECppForm::").Append(enumObj.CppForm.ToString()).Append(",\r\n");
-					builder.Append('\t').AppendMetaDataParams(enumObj, staticsName, MetaDataParamsName).Append("\r\n");
-					builder.Append("};\r\n");
-				}
-
-				// Registration singleton
-				builder.Append("UEnum* ").Append(singletonName).Append("()\r\n");
-				builder.Append("{\r\n");
-				builder.Append("\tif (!").Append(registrationName).Append(".InnerSingleton)\r\n");
-				builder.Append("\t{\r\n");
-				if (enumObj.IsVerseField)
-				{
-					builder.Append("\t\tVerse::CodeGen::Private::ConstructUVerseEnum(").Append(registrationName).Append(".InnerSingleton, ").Append(staticsName).Append("::EnumParams);\r\n");
+					builder.Append('\t').Append(staticsName).Append("::Enumerators,\r\n");
+					builder.Append('\t').Append(ObjectFlags).Append(",\r\n");
+					builder.Append("\tUE_ARRAY_COUNT(").Append(staticsName).Append("::Enumerators),\r\n");
 				}
 				else
 				{
-					builder.Append("\t\tUECodeGen_Private::ConstructUEnum(").Append(registrationName).Append(".InnerSingleton, ").Append(staticsName).Append("::EnumParams);\r\n");
+					builder.Append('\t').Append("nullptr,\r\n");
+					builder.Append('\t').Append(ObjectFlags).Append(",\r\n");
+					builder.Append("\t0,\r\n");
 				}
-				builder.Append("\t}\r\n");
-				builder.Append("\treturn ").Append(registrationName).Append(".InnerSingleton;\r\n");
-				builder.Append("}\r\n");
+				builder.Append('\t').Append(enumObj.EnumFlags.HasAnyFlags(EEnumFlags.Flags) ? "EEnumFlags::Flags" : "EEnumFlags::None").Append(",\r\n");
+				builder.Append("\t(uint8)UEnum::ECppForm::").Append(enumObj.CppForm.ToString()).Append(",\r\n");
+				builder.Append('\t').AppendMetaDataParams(enumObj, staticsName, MetaDataParamsName).Append("\r\n");
+				builder.Append("};\r\n");
+			}
 
-				{
-					using UhtRentedPoolBuffer<char> borrowBuffer = builder.RentPoolBuffer(hashCodeBlockStart, builder.Length - hashCodeBlockStart);
-					ObjectInfos[enumObj.ObjectTypeIndex].Hash = UhtHash.GenenerateTextHash(borrowBuffer.Buffer.Memory.Span);
-				}
+			// Registration singleton
+			builder.Append("UEnum* ").Append(singletonName).Append("()\r\n");
+			builder.Append("{\r\n");
+			builder.Append("\tif (!").Append(registrationName).Append(".InnerSingleton)\r\n");
+			builder.Append("\t{\r\n");
+			if (enumObj.IsVerseField)
+			{
+				builder.Append("\t\tVerse::CodeGen::Private::ConstructUVerseEnum(").Append(registrationName).Append(".InnerSingleton, ").Append(staticsName).Append("::EnumParams);\r\n");
+			}
+			else
+			{
+				builder.Append("\t\tUECodeGen_Private::ConstructUEnum(").Append(registrationName).Append(".InnerSingleton, ").Append(staticsName).Append("::EnumParams);\r\n");
+			}
+			builder.Append("\t}\r\n");
+			builder.Append("\treturn ").Append(registrationName).Append(".InnerSingleton;\r\n");
+			builder.Append("}\r\n");
+
+			{
+				using UhtRentedPoolBuffer<char> borrowBuffer = builder.RentPoolBuffer(hashCodeBlockStart, builder.Length - hashCodeBlockStart);
+				ObjectInfos[enumObj.ObjectTypeIndex].Hash = UhtHash.GenenerateTextHash(borrowBuffer.Buffer.Memory.Span);
 			}
 			return builder;
 		}
