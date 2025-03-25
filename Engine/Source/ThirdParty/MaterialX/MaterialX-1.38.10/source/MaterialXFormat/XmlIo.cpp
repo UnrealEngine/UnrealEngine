@@ -13,7 +13,7 @@
 #include <fstream>
 #include <sstream>
 
-using namespace pugi;
+using namespace mxpugi;
 
 MATERIALX_NAMESPACE_BEGIN
 
