@@ -579,6 +579,7 @@ public:
 FD3D12VideoDecoder::FD3D12VideoDecoder(const FCodecFormatHelper::FCodecInfo& InCodecInfo, const D3D12_FEATURE_DATA_VIDEO_DECODE_SUPPORT& InDecodeSupport, const TMap<FString, FVariant>& InOptions, TSharedPtr<IElectraDecoderResourceDelegate, ESPMode::ThreadSafe> InResourceDelegate, const TRefCountPtr<ID3D12Device>& InD3D12Device, const TRefCountPtr<ID3D12VideoDevice>& InVideoDevice, uint32 InVideoDeviceNodeIndex)
 	: CodecInfo(InCodecInfo)
 	, DecodeSupport(InDecodeSupport)
+	, InitialCreationOptions(InOptions)
 	, ResourceDelegate(InResourceDelegate)
 	, D3D12Device(InD3D12Device)
 	, VideoDevice(InVideoDevice)

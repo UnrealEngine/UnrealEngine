@@ -2,6 +2,7 @@
 
 #include "VideoDecoder_D3D12_H265.h"
 #include "D3D12VideoDecodersElectraModule.h"
+#include "Utils/MPEG/ElectraBitstreamProcessor_H265.h"
 
 
 namespace ElectraVideoDecodersD3D12Video
@@ -69,6 +70,13 @@ IElectraDecoder::ECSDCompatibility FD3D12VideoDecoder_H265::IsCompatibleWith(con
 TSharedPtr<IElectraDecoderDefaultOutputFormat, ESPMode::ThreadSafe> FD3D12VideoDecoder_H265::GetDefaultOutputFormatFromCSD(const TMap<FString, FVariant>& CSDAndAdditionalOptions)
 {
 	return nullptr;
+}
+
+TSharedPtr<IElectraDecoderBitstreamProcessor, ESPMode::ThreadSafe> FD3D12VideoDecoder_H265::CreateBitstreamProcessor()
+{
+	TMap<FString, FVariant> DecoderFeatures;
+	GetFeatures(DecoderFeatures);
+	return FElectraDecoderBitstreamProcessorH265::Create(DecoderFeatures, InitialCreationOptions);
 }
 
 
