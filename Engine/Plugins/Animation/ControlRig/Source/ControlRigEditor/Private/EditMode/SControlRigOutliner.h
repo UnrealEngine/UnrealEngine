@@ -313,7 +313,6 @@ private:
 	FRigTreeDisplaySettings DisplaySettings;
 	const FRigTreeDisplaySettings& GetDisplaySettings() const { return DisplaySettings; }
 	bool bIsChangingRigHierarchy = false;
-	TSharedPtr<SExpandableArea> PickerExpander;
 
 	//set of control rigs we are bound too and need to clear delegates from
 	TArray<TWeakObjectPtr<UControlRig>> BoundControlRigs;
