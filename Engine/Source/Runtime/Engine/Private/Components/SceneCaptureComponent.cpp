@@ -962,7 +962,8 @@ void USceneCaptureComponent2D::Serialize(FArchive& Ar)
 		bAutoCalculateOrthoPlanes = false;
 	}
 
-	if (Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::SceneCaptureDefaultSettings)
+	if (Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::SceneCaptureDefaultSettings
+		&& !GetArchetype()->IsInBlueprint())
 	{
 		// For backwards compatibility, we must preserve the old defaults that do not reflect code overrides in SetupViewFamilyForSceneCapture.
 		PostProcessSettings = FPostProcessSettings::GetDefault();
@@ -1469,7 +1470,8 @@ void USceneCaptureComponentCube::Serialize(FArchive& Ar)
 {
 	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
 
-	if (Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::SceneCaptureDefaultSettings)
+	if (Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::SceneCaptureDefaultSettings
+		&& !GetArchetype()->IsInBlueprint())
 	{
 		// For backwards compatibility, we must preserve the old defaults that do not reflect code overrides in SetupViewFamilyForSceneCapture.
 		PostProcessSettings = FPostProcessSettings::GetDefault();
