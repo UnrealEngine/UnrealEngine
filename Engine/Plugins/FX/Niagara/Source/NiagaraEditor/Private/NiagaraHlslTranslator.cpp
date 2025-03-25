@@ -1425,7 +1425,6 @@ static void ConvertFloatToHalf(const FNiagaraCompileOptions& InCompileOptions, T
 			{ FNiagaraTypeDefinition::GetFloatDef(), FNiagaraTypeDefinition::GetHalfDef() },
 			{ FNiagaraTypeDefinition::GetVec2Def(), FNiagaraTypeDefinition::GetHalfVec2Def() },
 			{ FNiagaraTypeDefinition::GetVec3Def(), FNiagaraTypeDefinition::GetHalfVec3Def() },
-			{ FNiagaraTypeDefinition::GetPositionDef(), FNiagaraTypeDefinition::GetHalfVec3Def() },
 			{ FNiagaraTypeDefinition::GetVec4Def(), FNiagaraTypeDefinition::GetHalfVec4Def() },
 			{ FNiagaraTypeDefinition::GetColorDef(), FNiagaraTypeDefinition::GetHalfVec4Def() },
 			{ FNiagaraTypeDefinition::GetQuatDef(), FNiagaraTypeDefinition::GetHalfVec4Def() },
@@ -1433,7 +1432,6 @@ static void ConvertFloatToHalf(const FNiagaraCompileOptions& InCompileOptions, T
 
 		TArray<FNiagaraVariable> ConvertExceptions =
 		{
-			SYS_PARAM_ENGINE_POSITION,
 			SYS_PARAM_ENGINE_INV_DELTA_TIME,
 			SYS_PARAM_ENGINE_TIME,
 			SYS_PARAM_ENGINE_REAL_TIME,
@@ -1447,14 +1445,12 @@ static void ConvertFloatToHalf(const FNiagaraCompileOptions& InCompileOptions, T
 			SYS_PARAM_ENGINE_SYSTEM_NUM_EMITTERS,
 			SYS_PARAM_ENGINE_NUM_SYSTEM_INSTANCES,
 			SYS_PARAM_ENGINE_EMITTER_NUM_PARTICLES,
-			SYS_PARAM_ENGINE_EMITTER_SIMULATION_POSITION,
 			SYS_PARAM_ENGINE_EMITTER_TOTAL_SPAWNED_PARTICLES,
 			SYS_PARAM_PARTICLES_UNIQUE_ID,
 			SYS_PARAM_PARTICLES_ID,
 			SYS_PARAM_EMITTER_AGE,
 			SYS_PARAM_EMITTER_RANDOM_SEED,
 			SYS_PARAM_ENGINE_EMITTER_INSTANCE_SEED,
-			SYS_PARAM_PARTICLES_POSITION,
 			SYS_PARAM_PARTICLES_LIFETIME,
 		};
 
