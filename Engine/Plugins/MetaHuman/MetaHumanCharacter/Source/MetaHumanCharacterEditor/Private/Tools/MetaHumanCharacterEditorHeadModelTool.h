@@ -113,7 +113,8 @@ public:
 	void SetEnabledSubTool(UMetaHumanCharacterHeadModelSubToolBase* InSubTool, bool bInEnabled);
 
 protected:
-	void UpdateHeadModelState() const;
+
+	void UpdateHeadModelState(bool bInCommitChange) const;
 
 private:
 	friend class FMetaHumanCharacterEditorHeadModelToolCommandChange;
@@ -131,7 +132,6 @@ private:
 
 	/** Keep track of whether the tool applied any changes */
 	bool bActorWasModified = false;
-	bool bEyelashesVariantWasModified = false;
 	bool bTeethVariantWasModified = false;
 
 	/** 

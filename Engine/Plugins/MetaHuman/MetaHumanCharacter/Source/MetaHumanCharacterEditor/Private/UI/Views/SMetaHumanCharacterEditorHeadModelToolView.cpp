@@ -190,7 +190,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorHeadModelToolView::CreateEyelashesS
 			[
 				SNew(SMetaHumanCharacterEditorTileView<EMetaHumanCharacterEyelashesType>)
 				.OnGetSlateBrush(this, &SMetaHumanCharacterEditorHeadModelToolView::GetEyelashesSectionBrush)
-				.OnSelectionChanged(this, &SMetaHumanCharacterEditorHeadModelToolView::OnEnumPropertyValueChanged, TypeProperty, static_cast<void*>(&EyelashesProperties))
+				.OnSelectionChanged(this, &SMetaHumanCharacterEditorHeadModelToolView::OnEnumPropertyValueChanged, TypeProperty, static_cast<void*>(EyelashesProperties))
 				.InitiallySelectedItem(EyelashesProperties->Type)
 			]
 		];

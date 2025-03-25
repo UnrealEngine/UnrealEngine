@@ -307,7 +307,9 @@ void UMetaHumanCharacterEditorHeadModelTool::SetEnabledSubTool(UMetaHumanCharact
 	if (InSubTool)
 	{
 		InSubTool->SetEnabled(bInEnabled);
-		UpdateHeadModelState();
+
+		const bool bCommitChange = false;
+		UpdateHeadModelState(bCommitChange);
 	}
 }
 
@@ -359,7 +361,6 @@ void UMetaHumanCharacterEditorHeadModelTool::Setup()
 					TUniquePtr<FMetaHumanCharacterEditorEyelashesTypeCommandChange> CommandChange =
 						MakeUnique<FMetaHumanCharacterEditorEyelashesTypeCommandChange>(PreviousHeadModelSettings, NewHeadModelSettings, FaceState.ToSharedRef(), GetToolManager());
 					GetToolManager()->GetContextTransactionsAPI()->AppendChange(Character, MoveTemp(CommandChange), LOCTEXT("EyelashesTypeCommandChange", "Edit Eyelashes Type"));
-					bEyelashesVariantWasModified = true;
 				}
 				else
 				{
@@ -371,7 +372,8 @@ void UMetaHumanCharacterEditorHeadModelTool::Setup()
 				PreviousHeadModelSettings = NewHeadModelSettings;
 				bActorWasModified = true;
 
-				UpdateHeadModelState();
+				const bool bCommitChange = false;
+				UpdateHeadModelState(bCommitChange);
 			}
 		});
 
@@ -394,7 +396,8 @@ void UMetaHumanCharacterEditorHeadModelTool::Setup()
 				PreviousHeadModelSettings = NewHeadModelSettings;
 				bActorWasModified = true;
 
-				UpdateHeadModelState();
+				const bool bCommitChange = false;
+				UpdateHeadModelState(bCommitChange);
 			}
 		});
 
@@ -411,12 +414,14 @@ void UMetaHumanCharacterEditorHeadModelTool::Shutdown(EToolShutdownType InShutdo
 
 	// disable show teeth
 	TeethProperties->Teeth.EnableShowTeethExpression = false;
-	UpdateHeadModelState();
+
+	const bool bCommitChange = true;
+	UpdateHeadModelState(bCommitChange);
 
 	TeethProperties->SaveProperties(this);
 }
 
-void UMetaHumanCharacterEditorHeadModelTool::UpdateHeadModelState() const
+void UMetaHumanCharacterEditorHeadModelTool::UpdateHeadModelState(bool bInCommitChange) const
 {
 	UMetaHumanCharacter* Character = UE::ToolTarget::GetTargetMetaHumanCharacter(Target);
 	check(Character);
@@ -428,7 +433,14 @@ void UMetaHumanCharacterEditorHeadModelTool::UpdateHeadModelState() const
 	EyelashesProperties->CopyTo(NewSettings);
 	TeethProperties->CopyTo(NewSettings);
 
-	Subsystem->ApplyHeadModelSettings(Character, NewSettings);
+	if (bInCommitChange)
+	{
+		Subsystem->CommitHeadModelSettings(Character, NewSettings);
+	}
+	else
+	{
+		Subsystem->ApplyHeadModelSettings(Character, NewSettings);
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

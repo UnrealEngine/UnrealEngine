@@ -315,7 +315,7 @@ struct FMetaHumanCharacterEyelashesProperties
 {
 	GENERATED_BODY()
 
-	UPROPERTY(VisibleAnywhere, Category = "Eyelashes")
+	UPROPERTY(EditAnywhere, Category = "Eyelashes")
 	EMetaHumanCharacterEyelashesType Type = EMetaHumanCharacterEyelashesType::None;
 
 	UPROPERTY(EditAnywhere, Category = "Eyelashes", meta = (HideAlphaChannel))
