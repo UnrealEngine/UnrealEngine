@@ -508,7 +508,7 @@ void UEngineReplicationBridge::StopReplicatingActor(AActor* Actor, EEndPlayReaso
 		Flags |= EEndReplicationFlags::SkipPendingEndReplicationValidation;
 	}
 
-	const bool bShouldCreateDestructionInfo = RefHandle.IsStatic() && bShouldDestroyObject && GetReplicationSystem()->IsServer() && !GIsReconstructingBlueprintInstances && !UE::Net::ShouldIgnoreStaticActorDestruction();
+	const bool bShouldCreateDestructionInfo = RefHandle.IsStatic() && bShouldDestroyObject && GetReplicationSystem()->IsServer();
 	if (bShouldCreateDestructionInfo)
 	{
 		const UObjectReplicationBridge::FDestructionParameters EndReplicationParameters
@@ -691,6 +691,16 @@ UEngineReplicationBridge* UEngineReplicationBridge::Create(UNetDriver* NetDriver
 	Bridge->SetNetDriver(NetDriver);
 
 	return Bridge;
+}
+
+bool UEngineReplicationBridge::CanCreateDestructionInfo() const
+{
+	if(ensure(NetDriver))
+	{
+		return NetDriver->CanCreateDestructionInfo();
+	}
+
+	return false;
 }
 
 float UEngineReplicationBridge::GetPollFrequencyOfRootObject(const UObject* ReplicatedObject) const

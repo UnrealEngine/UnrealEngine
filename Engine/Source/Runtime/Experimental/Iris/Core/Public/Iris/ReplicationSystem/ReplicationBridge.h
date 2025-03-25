@@ -191,6 +191,9 @@ protected:
 	/** Invoked when we start to replicate an object for a specific connection to fill in any initial dependencies */
 	IRISCORE_API virtual void GetInitialDependencies(FNetRefHandle Handle, FNetDependencyInfoArray& OutDependencies) const;
 
+	/** Returns if the bridge is allowed to create new destruction info at this moment. */
+	virtual bool CanCreateDestructionInfo() const { return true; }
+
 protected:
 	// Forward calls to internal operations that we allow replication bridges to access
 

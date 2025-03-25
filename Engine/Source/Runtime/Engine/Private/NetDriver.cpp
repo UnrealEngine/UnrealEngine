@@ -4049,6 +4049,11 @@ FActorDestructionInfo* UNetDriver::CreateDestructionInfo(AActor* ThisActor, FAct
 	return &NewInfo;
 }
 
+bool UNetDriver::CanCreateDestructionInfo() const
+{
+	return !GIsReconstructingBlueprintInstances && !UE::Net::ShouldIgnoreStaticActorDestruction();
+}
+
 void UNetDriver::NotifyActorDestroyed(AActor* ThisActor, bool IsSeamlessTravel)
 {
 #if UE_WITH_IRIS
@@ -4058,9 +4063,9 @@ void UNetDriver::NotifyActorDestroyed(AActor* ThisActor, bool IsSeamlessTravel)
 		if (ReplicationSystem->IsServer())
 		{
 			const bool bActorHasRole = ThisActor->GetRemoteRole() != ROLE_None;
-			const bool bShouldCreateDestructionInfoForInitiallyDormantActor = IsDormInitialStartupActor(ThisActor) && bActorHasRole && !IsSeamlessTravel && !GIsReconstructingBlueprintInstances && !UE::Net::ShouldIgnoreStaticActorDestruction();
+			const bool bShouldCreateDestructionInfoForInitiallyDormantActor = IsDormInitialStartupActor(ThisActor) && bActorHasRole && !IsSeamlessTravel;
 
-			if (bShouldCreateDestructionInfoForInitiallyDormantActor)
+			if (bShouldCreateDestructionInfoForInitiallyDormantActor && CanCreateDestructionInfo())
 			{
 				if (UEngineReplicationBridge* Bridge = ReplicationSystem->GetReplicationBridgeAs<UEngineReplicationBridge>())
 				{
@@ -4098,9 +4103,9 @@ void UNetDriver::NotifyActorDestroyed(AActor* ThisActor, bool IsSeamlessTravel)
 
 		const bool bIsActorStatic = !GetNetGuidCache()->IsDynamicObject( ThisActor ) || IsStaticReplicator;
 		const bool bActorHasRole = ThisActor->GetRemoteRole() != ROLE_None;
-		const bool bShouldCreateDestructionInfo = bIsServer && bIsActorStatic && bActorHasRole && !IsSeamlessTravel && !GIsReconstructingBlueprintInstances && !UE::Net::ShouldIgnoreStaticActorDestruction();
+		const bool bShouldCreateDestructionInfo = bIsServer && bIsActorStatic && bActorHasRole && !IsSeamlessTravel;
 
-		if (bShouldCreateDestructionInfo)
+		if (bShouldCreateDestructionInfo && CanCreateDestructionInfo())
 		{
 			UE_LOG(LogNet, VeryVerbose, TEXT("NotifyActorDestroyed %s - StartupActor"), *ThisActor->GetPathName() );
 			DestructionInfo = CreateDestructionInfo(ThisActor, DestructionInfo);

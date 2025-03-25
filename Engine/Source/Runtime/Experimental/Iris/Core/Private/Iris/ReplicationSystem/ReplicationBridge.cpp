@@ -987,6 +987,12 @@ UE::Net::FNetRefHandle UReplicationBridge::StoreDestructionInfo(FNetRefHandle Ha
 		return FNetRefHandle::GetInvalid();
 	}
 
+	// Not allowed to create destruction infos at the moment
+	if (!CanCreateDestructionInfo())
+	{
+		return FNetRefHandle::GetInvalid();
+	}
+
 	FReplicationProtocolManager* ProtocolManager = GetReplicationProtocolManager();
 
 	const FNetObjectFactoryId NetFactoryId = Parameters.NetFactoryId;

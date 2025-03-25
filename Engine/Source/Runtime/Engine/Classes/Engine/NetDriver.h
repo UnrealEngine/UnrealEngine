@@ -2085,6 +2085,9 @@ public:
 	/** Returns identifier used for NetTrace */
 	inline uint32 GetNetTraceId() const { return NetTraceId; }
 
+	/** Is the netdriver allowed to create destruction infos */
+	ENGINE_API bool CanCreateDestructionInfo() const;
+
 	/** Sends a message to a client to destroy an actor to the client.  The actor may already be destroyed locally. */
 	ENGINE_API int64 SendDestructionInfo(UNetConnection* Connection, FActorDestructionInfo* DestructionInfo);
 
