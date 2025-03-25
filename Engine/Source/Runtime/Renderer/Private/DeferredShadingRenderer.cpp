@@ -625,7 +625,10 @@ bool FDeferredShadingSceneRenderer::SetupRayTracingPipelineStatesAndSBT(FRDGBuil
 		{
 			// This view only needs the path tracing raygen shaders as all other
 			// passes should be disabled.
-			PreparePathTracing(ViewFamily, *Scene, RayGenShaders);
+			for (const FViewInfo& View : Views)
+			{
+				PreparePathTracing(View, *Scene, RayGenShaders);
+			}
 		}
 		else
 		{
@@ -659,6 +662,11 @@ bool FDeferredShadingSceneRenderer::SetupRayTracingPipelineStatesAndSBT(FRDGBuil
 					PrepareMegaLightsHardwareRayTracing(View, RayGenShaders);
 				}
 			}
+		}
+
+		if (Views.Num() > 1)
+		{
+			// If we have more than one View, chances are we got many duplicates, so compact the list here
 			DeduplicateRayGenerationShaders(RayGenShaders);
 		}
 

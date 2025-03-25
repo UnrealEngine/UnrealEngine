@@ -629,6 +629,7 @@ FPostProcessSettings::FPostProcessSettings()
 	PathTracingEnableEmissiveMaterials = 1;
 	PathTracingEnableReferenceDOF = 0;
 	PathTracingEnableReferenceAtmosphere = 0;
+	PathTracingEnableReferenceClouds = 0;
 	PathTracingEnableDenoiser = 1;
 
 	PathTracingIncludeEmissive = 1;
