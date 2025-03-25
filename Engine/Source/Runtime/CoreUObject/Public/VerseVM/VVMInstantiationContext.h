@@ -19,7 +19,7 @@ struct FInstantiationScope
 	FInstantiationScope(UObject* Outer, EObjectFlags Flags)
 		: OldContext(Context)
 	{
-		Context = FInstantiationContext(Outer, Flags);
+		Context = FInstantiationContext{Outer, Flags};
 	}
 
 	FInstantiationScope(const FInstantiationScope&) = delete;
