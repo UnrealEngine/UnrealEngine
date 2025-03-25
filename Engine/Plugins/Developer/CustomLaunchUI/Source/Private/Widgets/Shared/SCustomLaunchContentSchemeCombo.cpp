@@ -42,22 +42,42 @@ TSharedRef<SWidget> SCustomLaunchContentSchemeCombo::MakeContentSchemeSelectionW
 	{
 		for (CustomLaunchUI::EContentScheme ContentScheme : CustomLaunchUI::GetAllContentSchemes())
 		{
-			if (IsContentSchemeAvailable.IsBound() && !IsContentSchemeAvailable.Execute(ContentScheme))
+			FText Reason = FText::GetEmpty();
+			bool bIsAvailable = !IsContentSchemeAvailable.IsBound() || IsContentSchemeAvailable.Execute(ContentScheme, Reason);
+
+			if (bIsAvailable)
 			{
+				MenuBuilder.AddMenuEntry(
+					CustomLaunchUI::GetContentSchemeDisplayName(ContentScheme),
+					CustomLaunchUI::GetContentSchemeToolTip(ContentScheme),
+					FSlateIcon(), 
+					FUIAction(
+						FExecuteAction::CreateSP(this, &SCustomLaunchContentSchemeCombo::SetContentScheme, ContentScheme),
+						FCanExecuteAction(),
+						FGetActionCheckState::CreateLambda( [this, ContentScheme]() { return (SelectedContentScheme.Get() == ContentScheme) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
+					),
+					NAME_None,
+					EUserInterfaceActionType::Check);
+			}
+			else if (Reason.IsEmpty())
+			{
+				// no reason given - hide the item completely
 				continue;
 			}
-
-			MenuBuilder.AddMenuEntry(
-				CustomLaunchUI::GetContentSchemeDisplayName(ContentScheme),
-				CustomLaunchUI::GetContentSchemeToolTip(ContentScheme),
-				FSlateIcon(), 
-				FUIAction(
-					FExecuteAction::CreateSP(this, &SCustomLaunchContentSchemeCombo::SetContentScheme, ContentScheme),
-					FCanExecuteAction(),
-					FGetActionCheckState::CreateLambda( [this, ContentScheme]() { return (SelectedContentScheme.Get() == ContentScheme) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
-				),
-				NAME_None,
-				EUserInterfaceActionType::Check);
+			else
+			{
+				MenuBuilder.AddMenuEntry(
+					CustomLaunchUI::GetContentSchemeDisplayName(ContentScheme),
+					Reason,
+					FSlateIcon(), 
+					FUIAction(
+						FExecuteAction(),
+						FCanExecuteAction::CreateLambda( []() { return false; } ),
+						FGetActionCheckState::CreateLambda( [this, ContentScheme]() { return (SelectedContentScheme.Get() == ContentScheme) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
+					),
+					NAME_None,
+					EUserInterfaceActionType::Check);
+			}
 		}
 	}
 

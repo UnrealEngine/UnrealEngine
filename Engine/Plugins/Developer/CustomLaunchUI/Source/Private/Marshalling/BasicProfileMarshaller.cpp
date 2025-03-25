@@ -44,7 +44,7 @@ protected:
 	EBuildConfiguration GetBuildConfiguration() const;
 
 	void SetContentScheme(CustomLaunchUI::EContentScheme ContentScheme);
-	bool IsContentSchemeAvailable(CustomLaunchUI::EContentScheme) const;
+	bool IsContentSchemeAvailable(CustomLaunchUI::EContentScheme, FText& OutReason ) const;
 
 	FText GetCommandLine() const;
 	void SetCommandLine( const FText& NewText, ETextCommit::Type InTextCommit );
@@ -205,10 +205,32 @@ void FBasicProfileMarshaller::SetContentScheme(CustomLaunchUI::EContentScheme In
 	ContentScheme = Model->DetermineProfileContentScheme(Profile);
 }
 
-bool FBasicProfileMarshaller::IsContentSchemeAvailable(CustomLaunchUI::EContentScheme InContentScheme) const
+bool FBasicProfileMarshaller::IsContentSchemeAvailable(CustomLaunchUI::EContentScheme InContentScheme, FText& OutReason) const
 {
-	// @fixme: check the project supports the content scheme etc
-	return InContentScheme != CustomLaunchUI::EContentScheme::ZenPakStreaming;
+	CustomLaunchUI::FProjectSettings ProjectSettings = Model->GetProjectSettings(Profile);
+
+	// loose files can't be selected if the project is using zen store because there's no way to opt-out of Zen Store from the UAT command line.
+	if (InContentScheme == CustomLaunchUI::EContentScheme::LooseFiles && ProjectSettings.bUseZenStore)
+	{
+		OutReason = LOCTEXT("NoLooseFilesReason", "Loose Files cannot be used when Zen Store is enabled in Project Settings");
+		return false;
+	}
+
+	// cannot launch via Zen if we're targeting a remote device and Zen isn't accepting external connections
+	if (InContentScheme == CustomLaunchUI::EContentScheme::ZenStreaming && !ProjectSettings.bAllowRemoteNetworkService && !Model->IsHostPlatform(Profile))
+	{
+		OutReason = LOCTEXT("NoZenReason", "Zen Streaming to a remote device requires AllowRemoteNetworkService");
+		return false;
+	}
+
+	// basic launch is aimed at launching the current content, not an external build
+	if (InContentScheme == CustomLaunchUI::EContentScheme::ZenPakStreaming)
+	{
+		// don't set a reason - just hide the item for Basic Launch
+		return false;
+	}
+
+	return true;
 }
 
 FText FBasicProfileMarshaller::GetCommandLine() const

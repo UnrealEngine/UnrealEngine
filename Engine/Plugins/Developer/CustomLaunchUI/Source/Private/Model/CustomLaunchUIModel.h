@@ -51,6 +51,20 @@ namespace CustomLaunchUI
 		{}
 	};
 
+	struct FProjectSettings
+	{
+		// whether this project is the one that is currently open in the editor
+		bool bIsCurrentEditorProject = false;
+
+		// whether Zen Store is enabled via the project settings - in this case, we can't use Loose Files
+		bool bUseZenStore = false;
+
+		// whether a workspace will be created automatically when using Zen Pak streaming
+		bool bHasAutomaticZenPakStreamingWorkspaceCreation = false;
+
+		// whether Zen Server is allowed to accept connections from remote machines (i.e. console devkits, phones etc)
+		bool bAllowRemoteNetworkService = false;
+	};
 
 
 	DECLARE_DELEGATE_OneParam(FOnProfileClicked, const ILauncherProfilePtr&)
@@ -130,6 +144,9 @@ namespace CustomLaunchUI
 		static const PlatformInfo::FTargetPlatformInfo* GetPlatformInfo(const ILauncherProfilePtr& Profile);
 		static const PlatformInfo::FTargetPlatformInfo* GetPlatformInfo(FName PlatformName, const FTargetInfo& BuildTargetInfo);
 
+		static bool IsHostPlatform(const ILauncherProfilePtr& Profile);
+		static bool IsHostPlatform(FName PlatformName);
+
 		static FTargetInfo GetBuildTargetInfo( const FString& BuildTargetName, const FString& ProjectPath );
 		static FTargetInfo GetBuildTargetInfo( const ILauncherProfileRef& Profile );
 
@@ -140,6 +157,9 @@ namespace CustomLaunchUI
 		static FString GetVanillaPlatformName( const FString& PlatformName );
 		static FString GetBuildTargetPlatformName( const FString& PlatformName, const FTargetInfo& BuildTargetInfo );
 
+		const FProjectSettings GetProjectSettings( const FString& ProjectPath );
+		const FProjectSettings GetProjectSettings( const ILauncherProfileRef& Profile );
+
 	private:
 		void LoadConfig();
 		void SaveConfig();
@@ -148,6 +168,8 @@ namespace CustomLaunchUI
 		void HandleProfileManagerProfileRemoved(const ILauncherProfileRef& Profile);
 		void HandleDeviceProxyAdded(const TSharedRef<ITargetDeviceProxy>& DeviceProxy );
 		void HandleDeviceProxyRemoved(const TSharedRef<ITargetDeviceProxy>& DeviceProxy );
+
+		void ReadProjectSettingsFromConfig( FConfigCacheIni& InConfig, FProjectSettings& OutResult );
 
 		TSharedRef<ITargetDeviceProxyManager> DeviceProxyManager;
 		TSharedRef<ILauncher> Launcher;
@@ -160,6 +182,8 @@ namespace CustomLaunchUI
 
 		friend class FLaunchLogTextLayoutMarshaller;
 		TArray<TSharedPtr<FLaunchLogMessage>> LaunchLogMessages;
+
+		TMap<FString,FProjectSettings> CachedProjectSettings;
 
 		FOnSelectedProfileChanged ProfileSelectedDelegate;
 		FOnSelectedPlatformChanged PlatformChangedDelegate;

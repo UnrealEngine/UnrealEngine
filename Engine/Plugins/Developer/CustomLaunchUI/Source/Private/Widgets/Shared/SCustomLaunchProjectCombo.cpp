@@ -84,7 +84,7 @@ TSharedRef<SWidget> SCustomLaunchProjectCombo::MakeProjectSelectionWidget()
 			else if (!ProjectName.IsEmpty())
 			{
 				FUIAction CurrentProjectAction(FExecuteAction::CreateSP(this, &SCustomLaunchProjectCombo::SetProjectPath, ProjectPath));
-				MenuBuilder.AddMenuEntry(FText::FromString(*ProjectName), FText::FromString(ProjectPath), FSlateIcon(), CurrentProjectAction);
+				MenuBuilder.AddMenuEntry(FText::Format(LOCTEXT("CurrentProjectActionFmt", "Current Project ({0})"), FText::FromString(ProjectName)), LOCTEXT("CurrentProjectHint", "Use the current project"), FSlateIcon(), CurrentProjectAction);
 			}
 		}
 

@@ -22,6 +22,7 @@ public class CustomLaunchUI : ModuleRules
 			"TargetDeviceServices",
 			"Projects",
 			"DeveloperToolSettings",
+			"Zen",
 		]);
 	}
 }

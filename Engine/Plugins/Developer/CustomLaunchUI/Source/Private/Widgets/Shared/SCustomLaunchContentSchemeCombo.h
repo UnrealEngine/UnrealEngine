@@ -15,7 +15,7 @@ class SCustomLaunchContentSchemeCombo
 {
 public:
 	DECLARE_DELEGATE_OneParam(FOnSelectionChanged, CustomLaunchUI::EContentScheme );
-	DECLARE_DELEGATE_RetVal_OneParam(bool, FGetContentSchemeAvailability, CustomLaunchUI::EContentScheme )
+	DECLARE_DELEGATE_RetVal_TwoParams(bool, FGetContentSchemeAvailability, CustomLaunchUI::EContentScheme, FText& )
 
 	SLATE_BEGIN_ARGS(SCustomLaunchContentSchemeCombo) 
 		: _TextStyle( &FCoreStyle::Get().GetWidgetStyle<FTextBlockStyle>( "NormalText" ) )

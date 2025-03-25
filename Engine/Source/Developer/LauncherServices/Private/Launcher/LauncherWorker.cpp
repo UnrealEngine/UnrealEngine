@@ -594,19 +594,11 @@ FString FLauncherWorker::CreateUATCommand( const ILauncherProfileRef& InProfile,
 		*SessionName);
 	}
 
-	// zen pak streaming commandline
-	FString ZenPakStreamingCommands;
-	if (InProfile->IsUsingZenPakStreaming())
-	{
-		ZenPakStreamingCommands = FString::Printf(TEXT("-ZenPak -ZenWorkspaceSharePath=\\\"%s\\\" "), *InProfile->GetZenPakStreamingPath() );
-	}
-
 	FString AdditionalCommandLine;
-	FString AddCmdLine = FString::Printf(TEXT("%s%s %s %s %s"),
+	FString AddCmdLine = FString::Printf(TEXT("%s%s %s %s"),
 		*SessionCommands,
 		*RoleCommands,
 		*LocalizationCommands,
-		*ZenPakStreamingCommands,
 		*InProfile->GetAdditionalCommandLineParameters());
 	if (!AddCmdLine.TrimStartAndEnd().IsEmpty()) // don't bother with -addcmdline if it's empty
 	{
@@ -896,9 +888,7 @@ FString FLauncherWorker::CreateUATCommand( const ILauncherProfileRef& InProfile,
 		UATCommand += TEXT(" -skipcook");
 		if (InProfile->IsUsingZenPakStreaming())
 		{
-			// @fixme: should auto-configure the zen dynamic workspace in UAT?
-			//UATCommand += TEXT(" -createdynamiczenworkspace=");
-			//UATCommand += InProfile->GetZenPakStreamingPath();
+			UATCommand += FString::Printf(TEXT(" -skippak -ZenWorkspaceSharePath=\\\"%s\\\" "), *InProfile->GetZenPakStreamingPath() );
 		}
 		break;
 	}

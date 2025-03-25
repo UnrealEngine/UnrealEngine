@@ -72,7 +72,7 @@ protected:
 	EBuildConfiguration GetBuildConfiguration() const;
 
 	void SetContentScheme(CustomLaunchUI::EContentScheme ContentScheme);
-	bool IsContentSchemeAvailable(CustomLaunchUI::EContentScheme) const;
+	bool IsContentSchemeAvailable(CustomLaunchUI::EContentScheme, FText& OutReason) const;
 
 	FString GetCommandLine() const;
 	void SetCommandLine( const FString& NewCommandLine );
@@ -298,14 +298,15 @@ void FCustomProfileMarshaller::Construct()
 
 	TreeData->AddHeading( LOCTEXT("DirectoryHeading", "Directory") )
 
-		.AddDirectoryString( LOCTEXT("CustomStagingPathLabel", "Custom Stage Directory"),
-			{
-				.GetValue = [this]()				{ return Profile->GetPackageDirectory(); },
-				.SetValue = [this](FString Value)	{ Profile->SetPackageDirectory(Value); },
-				.GetDefaultValue = EmptyString,
-				.IsEnabled = ForCooked,
-			}
-		)
+		// unlikely to want to change this in most use cases
+		//.AddDirectoryString( LOCTEXT("CustomStagingPathLabel", "Custom Stage Directory"),
+		//	{
+		//		.GetValue = [this]()				{ return Profile->GetPackageDirectory(); },
+		//		.SetValue = [this](FString Value)	{ Profile->SetPackageDirectory(Value); },
+		//		.GetDefaultValue = EmptyString,
+		//		.IsEnabled = ForCooked,
+		//	}
+		//)
 
 		.AddBoolean( LOCTEXT("ArchiveBuildLabel", "Archive Build"),
 			{
@@ -367,14 +368,15 @@ void FCustomProfileMarshaller::Construct()
 			}
 		)
 
-		.AddBoolean( LOCTEXT("BuildUATLabel", "Build UAT"),
-			{
-				.GetValue = [this]()			{ return Profile->IsBuildingUAT(); },
-				.SetValue = [this](bool bValue)	{ Profile->SetBuildUAT(bValue); },
-				.GetDefaultValue = [this]()		{ return DefaultProfile->IsBuildingUAT(); },
-				.IsEnabled = ForCode,
-			}
-		)
+		// hiding this option for now - no good reason to buid UAT it for the majority of normal use cases
+		//.AddBoolean( LOCTEXT("BuildUATLabel", "Build UAT"),
+		//	{
+		//		.GetValue = [this]()			{ return Profile->IsBuildingUAT(); },
+		//		.SetValue = [this](bool bValue)	{ Profile->SetBuildUAT(bValue); },
+		//		.GetDefaultValue = [this]()		{ return DefaultProfile->IsBuildingUAT(); },
+		//		.IsEnabled = ForCode,
+		//	}
+		//)
 
 
 	;
@@ -392,14 +394,15 @@ void FCustomProfileMarshaller::Construct()
 			}
 		)
 
-		.AddBoolean( LOCTEXT("DeployModifiedLabel", "Only Deploy Modified Content"),
-			{
-				.GetValue = [this]()			{ return Profile->IsDeployingIncrementally(); },
-				.SetValue = [this](bool bValue)	{ Profile->SetIncrementalDeploying(bValue); },
-				.GetDefaultValue = [this]()		{ return DefaultProfile->IsDeployingIncrementally(); },
-				.IsEnabled = ForDeployment,
-			}
-		)
+		// not relevant to most scenarios now
+		//.AddBoolean( LOCTEXT("DeployModifiedLabel", "Only Deploy Modified Content"),
+		//	{
+		//		.GetValue = [this]()			{ return Profile->IsDeployingIncrementally(); },
+		//		.SetValue = [this](bool bValue)	{ Profile->SetIncrementalDeploying(bValue); },
+		//		.GetDefaultValue = [this]()		{ return DefaultProfile->IsDeployingIncrementally(); },
+		//		.IsEnabled = ForDeployment,
+		//	}
+		//)
 
 		.AddWidget( LOCTEXT("TargetDeviceLabel", "Target Device"), 
 			{
@@ -545,10 +548,6 @@ void FCustomProfileMarshaller::SetProjectName(FString ProjectPath)
 	Profile->SetProjectSpecified(!ProjectPath.IsEmpty());
 	Profile->SetProjectPath(ProjectPath);
 
-	// updating the project can reset the Taret
-	//Target = Profile->HasBuildTargetSpecified() && !Profile->GetBuildTarget().IsEmpty() ? Profile->GetBuildTarget() : FString();
-	//bHasTargetSpecified = Profile->HasBuildTargetSpecified();
-
 	if (CustomLaunchUI::bUseFriendlyBuildTargetSelection)
 	{
 		Model->UpdateCookedPlatformsFromBuildTarget(Profile);
@@ -639,9 +638,33 @@ void FCustomProfileMarshaller::SetContentScheme(CustomLaunchUI::EContentScheme I
 	ContentScheme = Model->DetermineProfileContentScheme(Profile);
 }
 
-bool FCustomProfileMarshaller::IsContentSchemeAvailable(CustomLaunchUI::EContentScheme InContentScheme) const
+bool FCustomProfileMarshaller::IsContentSchemeAvailable(CustomLaunchUI::EContentScheme InContentScheme, FText& OutReason) const
 {
-	// @fixme: check the project supports the content scheme etc
+	CustomLaunchUI::FProjectSettings ProjectSettings = Model->GetProjectSettings(Profile);
+
+	// loose files can't be selected if the project is using zen store because there's no way to opt-out of Zen Store from the UAT command line.
+	if (InContentScheme == CustomLaunchUI::EContentScheme::LooseFiles && ProjectSettings.bUseZenStore)
+	{
+		OutReason = LOCTEXT("NoLooseFilesReason", "Loose Files cannot be used when Zen Store is enabled in Project Settings");
+		return false;
+	}
+
+	// don't show zen pak streaming option if it isn't going to be set up automatically by UAT
+	// @todo: could potentially look at shelling out to Zen & querying if we have a dynamic workspace? no support for async config queries in this tool yet though
+	if (InContentScheme == CustomLaunchUI::EContentScheme::ZenPakStreaming && !ProjectSettings.bHasAutomaticZenPakStreamingWorkspaceCreation)
+	{
+		OutReason = LOCTEXT("NoZenPakReason", "Automatic Zen Pak streaming workspace creation has not been enabled in Project Settings");
+		return false;
+	}
+	
+	// cannot launch via Zen if we're targeting a remote device and Zen isn't accepting external connections
+	if ((InContentScheme == CustomLaunchUI::EContentScheme::ZenStreaming || InContentScheme == CustomLaunchUI::EContentScheme::ZenPakStreaming) 
+		&& !ProjectSettings.bAllowRemoteNetworkService && !Model->IsHostPlatform(Profile))
+	{
+		OutReason = LOCTEXT("NoZenReason", "Zen Streaming to a remote device requires AllowRemoteNetworkService");
+		return false;
+	}
+
 	return true;
 }
 

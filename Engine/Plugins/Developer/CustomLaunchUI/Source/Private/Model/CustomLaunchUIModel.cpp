@@ -3,6 +3,7 @@
 #include "Model/CustomLaunchUIModel.h"
 #include "Misc/Paths.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/ConfigContext.h"
 #include "Misc/App.h"
 #include "PlatformInfo.h"
 #include "GameProjectHelper.h"
@@ -12,7 +13,8 @@
 #include "Serialization/BufferArchive.h"
 #include "Serialization/MemoryReader.h"
 #include "Modules/ModuleManager.h"
-
+#include "Settings/ProjectPackagingSettings.h"
+#include "Experimental/ZenServerInterface.h"
 
 #define LOCTEXT_NAMESPACE "SCustomLaunchProfileSelector"
 
@@ -174,6 +176,31 @@ namespace CustomLaunchUI
 
 		return nullptr;
 	}
+
+	bool FModel::IsHostPlatform(const ILauncherProfilePtr& Profile)
+	{
+		if (Profile.IsValid() && Profile->GetCookedPlatforms().Num() > 0)
+		{
+			FString SelectedPlatform = Profile->GetCookedPlatforms()[0];
+			return IsHostPlatform(FName(SelectedPlatform));
+		}
+
+		return false;
+	}
+
+	bool FModel::IsHostPlatform(FName PlatformName)
+	{
+		const PlatformInfo::FTargetPlatformInfo* PlatformInfo = PlatformInfo::FindPlatformInfo(PlatformName);
+
+		if (PlatformInfo != nullptr && PlatformInfo->IniPlatformName == FPlatformProperties::IniPlatformName())
+		{
+			return true;
+		}
+
+		return false;
+	}
+
+
 
 	FTargetInfo FModel::GetBuildTargetInfo( const FString& BuildTargetName, const FString& ProjectPath )
 	{
@@ -470,9 +497,11 @@ namespace CustomLaunchUI
 		Profile->SetDeployWithUnrealPak(bPakFiles);
 		Profile->SetUseZenStore(bUseZen);
 
+		ELauncherProfileDeploymentModes::Type DeploymentMode = DefaultDeploymentMode;
 		if (bCOTF)
 		{
 			Profile->SetCookMode(ELauncherProfileCookModes::OnTheFly);
+			DeploymentMode = ELauncherProfileDeploymentModes::FileServer;
 		}
 		else if (bZenPakStreaming)
 		{
@@ -490,9 +519,81 @@ namespace CustomLaunchUI
 		}
 		else
 		{
-			Profile->SetDeploymentMode(bCOTF ? ELauncherProfileDeploymentModes::FileServer : DefaultDeploymentMode);
+			Profile->SetDeploymentMode(DeploymentMode);
 			Profile->SetPackagingMode(ELauncherProfilePackagingModes::DoNotPackage);
 		}
+	}
+
+
+	void FModel::ReadProjectSettingsFromConfig( FConfigCacheIni& InConfig, FProjectSettings& OutResult )
+	{
+		// read project packaging settings
+		const TCHAR* ProjectPackagingConfigSection = TEXT("/Script/UnrealEd.ProjectPackagingSettings");
+		InConfig.GetBool(ProjectPackagingConfigSection, TEXT("bUseZenStore"), OutResult.bUseZenStore, GGameIni);
+		InConfig.GetBool(ProjectPackagingConfigSection, TEXT("bEnablePakStreaming"), OutResult.bHasAutomaticZenPakStreamingWorkspaceCreation, GGameIni);
+		
+		// read zen settings
+#if UE_WITH_ZEN
+		using namespace UE::Zen;
+		const FServiceSettings& ZenServiceSettings = GetDefaultServiceInstance().GetServiceSettings();
+		OutResult.bAllowRemoteNetworkService = ZenServiceSettings.IsAutoLaunch() && ZenServiceSettings.SettingsVariant.Get<FServiceAutoLaunchSettings>().bAllowRemoteNetworkService;
+#else
+		const TCHAR* ZenAutoLaunchSettings = TEXT("Zen.AutoLaunch");
+		InConfig.GetBool(ZenAutoLaunchSettings, TEXT("AllowRemoteNetworkService"), OutResult.bAllowRemoteNetworkService, GEngineIni);
+#endif
+	}
+
+	const FProjectSettings FModel::GetProjectSettings( const FString& InProjectPath )
+	{
+		FProjectSettings Result;
+
+		FString ProjectPath = FPaths::ConvertRelativePathToFull(InProjectPath);
+		FString ProjectName = FPaths::GetBaseFilename(ProjectPath);
+
+		FString GlobalProjectPath;
+		if (FPaths::IsProjectFilePathSet())
+		{
+			GlobalProjectPath = FPaths::ConvertRelativePathToFull(FPaths::GetProjectFilePath());
+		}
+
+		if (!GlobalProjectPath.IsEmpty() && GlobalProjectPath == ProjectPath )
+		{
+			// read the current project's ini settings
+			Result.bIsCurrentEditorProject = true;
+			ReadProjectSettingsFromConfig(*GConfig, Result);
+
+			// apply any in-memory properties @fixme: is this necessary?
+			const UProjectPackagingSettings* ProjectPackagingSettings = UProjectPackagingSettings::StaticClass()->GetDefaultObject<UProjectPackagingSettings>();
+			Result.bUseZenStore = ProjectPackagingSettings->bUseZenStore;
+
+			// note this is not cached because the user could edit the properties from within the editor
+		}
+		else if (CachedProjectSettings.Contains(ProjectName))
+		{
+			Result = CachedProjectSettings[ProjectName];
+		}
+		else if (!ProjectPath.IsEmpty())
+		{
+			// load the other project's ini files into a temporary config cache
+			FConfigCacheIni Config(EConfigCacheType::Temporary);
+			FConfigContext Context = FConfigContext::ReadIntoConfigSystem(&Config, FString());
+			Context.ProjectConfigDir = FPaths::Combine(FPaths::GetPath(ProjectPath), TEXT("Config/"));
+			Config.InitializeKnownConfigFiles(Context);
+
+			// read the ini settings
+			Result.bIsCurrentEditorProject = false;
+			ReadProjectSettingsFromConfig(Config, Result);
+
+			// cache the result
+			CachedProjectSettings.Add( ProjectName, Result);
+		}
+
+		return MoveTemp(Result);
+	}
+
+	const FProjectSettings FModel::GetProjectSettings( const ILauncherProfileRef& Profile )
+	{
+		return GetProjectSettings(*Profile->GetProjectPath());
 	}
 
 
