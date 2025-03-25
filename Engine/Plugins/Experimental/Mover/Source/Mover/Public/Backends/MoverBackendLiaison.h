@@ -29,6 +29,9 @@ public:
 	virtual float GetCurrentSimTimeMs() = 0;
 	virtual int32 GetCurrentSimFrame() = 0;
 
+	// Whether this backend will simulate movement asynchronously
+	virtual bool IsAsync() const { return false; }
+
 	// Pending State: the simulation state currently being authored
 	virtual bool ReadPendingSyncState(OUT FMoverSyncState& OutSyncState) { return false; }
 	virtual bool WritePendingSyncState(const FMoverSyncState& SyncStateToWrite) { return false; }

@@ -316,6 +316,7 @@ bool UMoverNetworkPhysicsLiaisonComponent::CanSimulate_Internal(const FPhysicsMo
 
 		if (!Cast<IPhysicsCharacterMovementModeInterface>(GetMoverComponent().MovementModes.FindChecked(Input.SyncState.MovementMode)))
 		{
+			ensureMsgf(false, TEXT("Attempting to run non-character physics movement mode %s in physics mover update. Only modes that implement IPhysicsCharacterMovementModeInterface can be used with the CharacterPhysicsLiaison."), *Input.SyncState.MovementMode.ToString());
 			UE_LOG(LogMover, Verbose, TEXT("Attempting to run non-character physics movement mode %s in physics mover update. Only modes that implement IPhysicsCharacterMovementModeInterface can be used with the CharacterPhysicsLiaison."),
 				*Input.SyncState.MovementMode.ToString());
 			return false;

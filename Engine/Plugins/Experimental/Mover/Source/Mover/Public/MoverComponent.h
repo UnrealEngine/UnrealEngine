@@ -167,7 +167,7 @@ public:
 	/** Optional object for mixing proposed moves.Typically set at BeginPlay time. If not specified, UDefaultMovementMixer will be used. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Mover)
 	TObjectPtr<UMovementMixer> MovementMixer;
-	
+
 	/**
 	 * Queue a layered move to start during the next simulation frame. This will clone whatever move you pass in, so you'll need to fully set it up before queuing.
 	 * @param LayeredMove			The move to queue, which must be a LayeredMoveBase sub-type. 
@@ -618,6 +618,8 @@ public:
 	// If enabled, the movement of the primary visual component will be smoothed via an offset from the root moving component. This is useful in fixed-tick simulations with variable rendering rates.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mover")
 	EMoverSmoothingMode SmoothingMode = EMoverSmoothingMode::VisualComponentOffset;
+
+	void SetSimulationOutput(const FMoverTimeStep& TimeStep, const UE::Mover::FSimulationOutputData& OutputData);
 
 protected:
 	bool bHasValidLastProducedInput = false;

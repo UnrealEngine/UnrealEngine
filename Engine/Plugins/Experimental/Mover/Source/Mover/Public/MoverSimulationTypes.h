@@ -188,20 +188,27 @@ public:
 
 	bool ShouldReconcile(const FMoverAuxStateContext& AuthorityState) const
 	{ 
-		return false; 
+		return AuxStateCollection.ShouldReconcile(AuthorityState.AuxStateCollection); 
 	}
 
 	void NetSerialize(const FNetSerializeParams& P)
 	{
+		bool bIgnoredResult(false);
+		AuxStateCollection.NetSerialize(P.Ar, nullptr, bIgnoredResult);
 	}
 
 	void ToString(FAnsiStringBuilderBase& Out) const
 	{
+		AuxStateCollection.ToString(Out);
 	}
 
-	void Interpolate(const FMoverAuxStateContext* From, const FMoverAuxStateContext* To, float PCT)
+	void Interpolate(const FMoverAuxStateContext* From, const FMoverAuxStateContext* To, float Pct)
 	{
+		AuxStateCollection.Interpolate(From->AuxStateCollection, To->AuxStateCollection, Pct);
 	}
+
+	UPROPERTY(BlueprintReadWrite, Category = Mover)
+	FMoverDataCollection AuxStateCollection;
 };
 
 
@@ -264,8 +271,13 @@ struct MOVER_API FSimulationTickParams
 	GENERATED_BODY()
 
 	// Components involved in movement by the simulation
+	// This will be empty when the simulation is ticked asynchronously
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Mover)
 	FMovingComponentSet MovingComps;
+
+	// Blackboard
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Mover)
+	TObjectPtr<UMoverBlackboard> SimBlackboard;
 
 	// Simulation state data at the start of the tick, including Input Cmd
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Mover)
@@ -279,7 +291,6 @@ struct MOVER_API FSimulationTickParams
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Mover)
 	FProposedMove ProposedMove;
 };
-
 
 UINTERFACE(BlueprintType)
 class MOVER_API UMoverInputProducerInterface : public UInterface
@@ -343,3 +354,96 @@ struct MOVER_API FMoverPredictTrajectoryParams
  	TArray<FMoverInputCmdContext> OptionalInputCmds;
 
 };
+
+namespace UE::Mover
+{
+	struct FSimulationOutputData
+	{
+		void Reset()
+		{
+			SyncState.Reset();
+			LastUsedInputCmd.Reset();
+			AdditionalOutputData.Empty();
+		}
+
+		void Interpolate(const FSimulationOutputData& From, const FSimulationOutputData& To, float Alpha)
+		{
+			SyncState.Interpolate(&From.SyncState, &To.SyncState, Alpha);
+			LastUsedInputCmd.Interpolate(&From.LastUsedInputCmd, &To.LastUsedInputCmd, Alpha);
+			AdditionalOutputData.Interpolate(From.AdditionalOutputData, To.AdditionalOutputData, Alpha);
+		}
+
+		FMoverSyncState SyncState;
+		FMoverInputCmdContext LastUsedInputCmd;
+		FMoverDataCollection AdditionalOutputData;
+	};
+
+	class FSimulationOutputRecord
+	{
+	public:
+		struct FData
+		{
+			void Reset()
+			{
+				TimeStep = FMoverTimeStep();
+				SimOutputData.Reset();
+			}
+
+			FMoverTimeStep TimeStep;
+			FSimulationOutputData SimOutputData;
+		};
+		void Add(const FMoverTimeStep& InTimeStep , const FSimulationOutputData& InData)
+		{
+			CurrentIndex = (CurrentIndex + 1) % 2;
+			Data[CurrentIndex] = { InTimeStep, InData };
+		}
+
+		const FSimulationOutputData& GetLatest() const
+		{
+			return Data[CurrentIndex].SimOutputData;
+		}
+
+		void GetInterpolated(float SimTime, FMoverTimeStep& OutTimeStep, FSimulationOutputData& OutData) const
+		{
+			const uint8 PrevIndex = (CurrentIndex + 1) % 2;
+			const float PrevTime = Data[PrevIndex].TimeStep.BaseSimTimeMs * 0.001f;
+			const float CurrTime = Data[CurrentIndex].TimeStep.BaseSimTimeMs * 0.001f;
+
+			if (FMath::IsNearlyEqual(PrevTime, CurrTime) || (SimTime >= CurrTime))
+			{
+				OutData = Data[CurrentIndex].SimOutputData;
+				OutTimeStep = Data[CurrentIndex].TimeStep;
+			}
+			else if (SimTime <= PrevTime)
+			{
+				OutData = Data[PrevIndex].SimOutputData;
+				OutTimeStep = Data[PrevIndex].TimeStep;
+			}
+			else
+			{
+				const float Alpha = FMath::Clamp((SimTime - PrevTime) / (CurrTime - PrevTime), 0.0f, 1.0f);
+				OutData.Interpolate(Data[PrevIndex].SimOutputData, Data[CurrentIndex].SimOutputData, Alpha);
+				if (Alpha < 0.5f)
+				{
+					OutTimeStep = Data[PrevIndex].TimeStep;
+				}
+				else
+				{
+					OutTimeStep = Data[CurrentIndex].TimeStep;
+				}
+				OutTimeStep.BaseSimTimeMs = SimTime;
+			}
+		}
+
+		void Clear()
+		{
+			CurrentIndex = 1;
+			Data[0].Reset();
+			Data[1].Reset();
+		}
+
+		FData Data[2];
+		uint8 CurrentIndex = 1;
+	};
+
+} // namespace UE::Mover

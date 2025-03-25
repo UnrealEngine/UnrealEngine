@@ -82,7 +82,14 @@ public:
 	*/
 	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = Mover)
 	bool bFirstSubStepOnly = false;
-	
+
+	/** 
+	 * Whether this movement mode transition supports being part of an asynchronous movement simulation (running concurrently with the gameplay thread) 
+	 * Specifically for the Evaluate and Trigger functions
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = Mover)
+	bool bSupportsAsync = false;
+
 protected:
 	UFUNCTION(BlueprintImplementableEvent, Category = MovementModeTransition, meta = (DisplayName = "On Registered", ScriptName = "OnRegistered"))
 	void K2_OnRegistered();
@@ -96,6 +103,28 @@ protected:
 	virtual void OnTrigger(const FSimulationTickParams& Params) final {}
 };
 
+/**
+ * Simple transition that evaluates true if a "next mode" is set. Used internally only by the Mover plugin. 
+ */
+UCLASS()
+class MOVER_API UImmediateMovementModeTransition : public UBaseMovementModeTransition
+{
+	GENERATED_UCLASS_BODY()
+
+public:
+	virtual FTransitionEvalResult Evaluate_Implementation(const FSimulationTickParams& Params) const override;
+	virtual void Trigger_Implementation(const FSimulationTickParams& Params) override;
+
+	bool IsSet() const { return !NextMode.IsNone(); }
+	void SetNextMode(FName DesiredModeName, bool bShouldReenter = false);
+	void Clear();
+
+	FName GetNextModeName() const { return NextMode; }
+	bool ShouldReenter() const { return bAllowModeReentry; }
+
+private:
+	FName NextMode = NAME_None;
+};
 
 
 

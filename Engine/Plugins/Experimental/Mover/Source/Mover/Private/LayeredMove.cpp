@@ -44,6 +44,18 @@ void FLayeredMoveBase::StartMove(const UMoverComponent* MoverComp, UMoverBlackbo
 	OnStart(MoverComp, SimBlackboard);
 }
 
+void FLayeredMoveBase::StartMove_Async(UMoverBlackboard* SimBlackboard, float CurrentSimTimeMs)
+{
+	StartSimTimeMs = CurrentSimTimeMs;
+	OnStart_Async(SimBlackboard);
+}
+
+bool FLayeredMoveBase::GenerateMove_Async(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, UMoverBlackboard* SimBlackboard, FProposedMove& OutProposedMove)
+{
+	ensureMsgf(false, TEXT("GenerateMove_Async is not implemented"));
+	return false;
+}
+
 bool FLayeredMoveBase::IsFinished(float CurrentSimTimeMs) const
 {
 	const bool bHasStarted = (StartSimTimeMs >= 0.f);
@@ -56,6 +68,11 @@ bool FLayeredMoveBase::IsFinished(float CurrentSimTimeMs) const
 void FLayeredMoveBase::EndMove(const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, float CurrentSimTimeMs)
 {
 	OnEnd(MoverComp, SimBlackboard, CurrentSimTimeMs);
+}
+
+void FLayeredMoveBase::EndMove_Async(UMoverBlackboard* SimBlackboard, float CurrentSimTimeMs)
+{
+	OnEnd_Async(SimBlackboard, CurrentSimTimeMs);
 }
 
 FLayeredMoveBase* FLayeredMoveBase::Clone() const
@@ -120,7 +137,17 @@ TArray<TSharedPtr<FLayeredMoveBase>> FLayeredMoveGroup::GenerateActiveMoves(cons
 	const float SimStartTimeMs		= TimeStep.BaseSimTimeMs;
 	const float SimTimeAfterTickMs	= SimStartTimeMs + TimeStep.StepMs;
 
-	FlushMoveArrays(MoverComp, SimBlackboard, SimStartTimeMs);
+	FlushMoveArrays(MoverComp, SimBlackboard, SimStartTimeMs, /*bIsAsync =*/ false);
+
+	return ActiveLayeredMoves;
+}
+
+TArray<TSharedPtr<FLayeredMoveBase>> FLayeredMoveGroup::GenerateActiveMoves_Async(const FMoverTimeStep& TimeStep, UMoverBlackboard* SimBlackboard)
+{
+	const float SimStartTimeMs		= TimeStep.BaseSimTimeMs;
+	const float SimTimeAfterTickMs	= SimStartTimeMs + TimeStep.StepMs;
+
+	FlushMoveArrays(nullptr, SimBlackboard, SimStartTimeMs, /*bIsAsync =*/ true);
 
 	return ActiveLayeredMoves;
 }
@@ -279,12 +306,18 @@ const FLayeredMoveBase* FLayeredMoveGroup::FindQueuedMove(const UScriptStruct* L
 	return nullptr;
 }
 
-void FLayeredMoveGroup::FlushMoveArrays(const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, float CurrentSimTimeMs)
+void FLayeredMoveGroup::FlushMoveArrays(const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, float CurrentSimTimeMs, bool bIsAsync)
 {
+	if (bIsAsync)
+	{
+		ensureMsgf(MoverComp == nullptr, TEXT("In async mode, no mover Component should be passed in as argument in FLayeredMoveGroup::FlushMoveArrays"));
+		MoverComp = nullptr;
+	}
+
 	bool bResidualVelocityOverridden = false;
 	bool bClampVelocityOverridden = false;
 	// Remove any finished moves
-	ActiveLayeredMoves.RemoveAll([MoverComp, SimBlackboard, CurrentSimTimeMs, &bResidualVelocityOverridden, &bClampVelocityOverridden, this]
+	ActiveLayeredMoves.RemoveAll([MoverComp, SimBlackboard, CurrentSimTimeMs, &bResidualVelocityOverridden, &bClampVelocityOverridden, bIsAsync, this]
 		(const TSharedPtr<FLayeredMoveBase>& Move)
 		{
 			if (Move.IsValid())
@@ -292,7 +325,14 @@ void FLayeredMoveGroup::FlushMoveArrays(const UMoverComponent* MoverComp, UMover
 				if (Move->IsFinished(CurrentSimTimeMs))
 				{
 					GatherResidualVelocitySettings(Move, bResidualVelocityOverridden, bClampVelocityOverridden);
-					Move->EndMove(MoverComp, SimBlackboard, CurrentSimTimeMs);
+					if (bIsAsync)
+					{
+						Move->EndMove_Async(SimBlackboard, CurrentSimTimeMs);
+					}
+					else
+					{
+						Move->EndMove(MoverComp, SimBlackboard, CurrentSimTimeMs);
+					}
 					return true;
 				}
 			}
@@ -308,7 +348,14 @@ void FLayeredMoveGroup::FlushMoveArrays(const UMoverComponent* MoverComp, UMover
 	for (TSharedPtr<FLayeredMoveBase>& QueuedMove : QueuedLayeredMoves)
 	{
 		ActiveLayeredMoves.Add(QueuedMove);
-		QueuedMove->StartMove(MoverComp, SimBlackboard, CurrentSimTimeMs);
+		if (bIsAsync)
+		{
+			QueuedMove->StartMove_Async(SimBlackboard, CurrentSimTimeMs);
+		}
+		else
+		{
+			QueuedMove->StartMove(MoverComp, SimBlackboard, CurrentSimTimeMs);
+		}
 	}
 
 	QueuedLayeredMoves.Empty();

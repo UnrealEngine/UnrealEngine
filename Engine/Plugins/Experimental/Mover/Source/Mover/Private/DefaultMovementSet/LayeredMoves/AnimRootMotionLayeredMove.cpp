@@ -52,8 +52,6 @@ bool FLayeredMove_AnimRootMotion::GenerateMove(const FMoverTickStartData& SimSta
 
 	const float DeltaSeconds = TimeStep.StepMs / 1000.f;
 
-	const AActor* MoverActor = MoverComp->GetOwner();
-
 	const FMoverDefaultSyncState* SyncState = SimState.SyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>();
 
 	// First pass simply samples based on the duration. For long animations, this has the potential to diverge.

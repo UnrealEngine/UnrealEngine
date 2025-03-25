@@ -24,20 +24,6 @@ namespace MoverComponentCVars
 
 } // end MoverComponentCVars
 
-
-const FName UNullMovementMode::NullModeName(TEXT("Null"));
-
-UNullMovementMode::UNullMovementMode(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
-{
-}
-
-void UNullMovementMode::SimulationTick_Implementation(const FSimulationTickParams& Params, FMoverTickEndData& OutputState)
-{
-}
-
-
-
 UMovementModeStateMachine::UMovementModeStateMachine(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
@@ -316,6 +302,7 @@ void UMovementModeStateMachine::OnSimulationTick(USceneComponent* UpdatedCompone
 				FSimulationTickParams SimTickParams;
 				SimTickParams.StartState = SubstepStartData;
 				SimTickParams.MovingComps = FMovingComponentSet(MoverComp);
+				SimTickParams.SimBlackboard = SimBlackboard;
 				SimTickParams.TimeStep = SubTimeStep;
 				SimTickParams.ProposedMove = CombinedMove;
 
@@ -675,47 +662,4 @@ void UMovementModeStateMachine::PostInitProperties()
 	{
 		QueuedModeTransition = NewObject<UImmediateMovementModeTransition>(this, TEXT("QueuedModeTransition"), RF_Transient);
 	}
-}
-
-
-
-
-UImmediateMovementModeTransition::UImmediateMovementModeTransition(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
-{
-	Clear();
-}
-
-FTransitionEvalResult UImmediateMovementModeTransition::Evaluate_Implementation(const FSimulationTickParams& Params) const
-{
-	if (NextMode != NAME_None)
-	{
-		if (bAllowModeReentry)
-		{
-			return FTransitionEvalResult(NextMode);
-		}
-		else if (NextMode != Params.StartState.SyncState.MovementMode)
-		{
-			return FTransitionEvalResult(NextMode);
-		}
-	}
-
-	return FTransitionEvalResult::NoTransition;
-}
-
-void UImmediateMovementModeTransition::Trigger_Implementation(const FSimulationTickParams& Params)
-{
-	Clear();
-}
-
-void UImmediateMovementModeTransition::SetNextMode(FName DesiredModeName, bool bShouldReenter)
-{
-	NextMode = DesiredModeName;
-	bAllowModeReentry = bShouldReenter;
-}
-
-void UImmediateMovementModeTransition::Clear()
-{
-	NextMode = NAME_None;
-	bAllowModeReentry = false;
 }

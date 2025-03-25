@@ -112,22 +112,32 @@ struct MOVER_API FLayeredMoveBase
 	
 	// Kicks off this move, allowing any initialization to occur.
 	void StartMove(const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, float CurrentSimTimeMs);
+	// Async version of the above
+	void StartMove_Async(UMoverBlackboard* SimBlackboard, float CurrentSimTimeMs);
 
 	// Called when this layered move starts.
 	virtual void OnStart(const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard) {}
+	// Async version of the above
+	virtual void OnStart_Async(UMoverBlackboard* SimBlackboard) {}
 
 	// TODO: consider whether MoverComp should just be part of FMoverTickStartData
 	// Generate a movement that will be combined with other sources
 	virtual bool GenerateMove(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, FProposedMove& OutProposedMove) { return false; }
+	// Async version of the above
+	virtual bool GenerateMove_Async(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, UMoverBlackboard* SimBlackboard, FProposedMove& OutProposedMove);
 
 	// Runtime query whether this move is finished and can be destroyed. The default implementation is based on DurationMs.
 	virtual bool IsFinished(float CurrentSimTimeMs) const;
 
 	// Ends this move, allowing any cleanup to occur.
 	void EndMove(const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, float CurrentSimTimeMs);
+	// Async version of the above
+	void EndMove_Async(UMoverBlackboard* SimBlackboard, float CurrentSimTimeMs);
 	
 	// Called when this layered move ends.
 	virtual void OnEnd(const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, float CurrentSimTimeMs) {}
+	// Async version of the above
+	virtual void OnEnd_Async(UMoverBlackboard* SimBlackboard, float CurrentSimTimeMs) {}
 
 	// @return newly allocated copy of this FLayeredMoveBase. Must be overridden by child classes
 	virtual FLayeredMoveBase* Clone() const;
@@ -180,6 +190,7 @@ struct MOVER_API FLayeredMoveGroup
 
 	// Generates active layered move list (by calling FlushMoveArrays) and returns the an array of all currently active layered moves
 	TArray<TSharedPtr<FLayeredMoveBase>> GenerateActiveMoves(const FMoverTimeStep& TimeStep, const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard);
+	TArray<TSharedPtr<FLayeredMoveBase>> GenerateActiveMoves_Async(const FMoverTimeStep& TimeStep, UMoverBlackboard* SimBlackboard);
 
 	/** Serialize all moves and their states for this group */
 	void NetSerialize(FArchive& Ar, uint8 MaxNumMovesToSerialize = MAX_uint8);
@@ -226,7 +237,7 @@ struct MOVER_API FLayeredMoveGroup
 
 protected:
 	// Clears out any finished or invalid active moves and adds any queued moves to the active moves
-	void FlushMoveArrays(const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, float CurrentSimTimeMs);
+	void FlushMoveArrays(const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, float CurrentSimTimeMs, bool bIsAsync);
 
 	// Helper function for gathering any residual velocity settings from layered moves that just ended
 	void GatherResidualVelocitySettings(const TSharedPtr<FLayeredMoveBase>& Move, bool& bResidualVelocityOverriden, bool& bClampVelocityOverriden);

@@ -23,6 +23,16 @@ struct FApplyMovementEffectParams
 	const FMoverTimeStep* TimeStep;
 };
 
+/** 
+ * Async safe parameters passed to ApplyMovementEffect_Async. 
+ * It is almost certainly missing the Physics Object handle and other things, this is just a first pass
+ */
+struct FApplyMovementEffectParams_Async
+{
+	const FMoverTickStartData* StartState;
+	const FMoverTimeStep* TimeStep;
+};
+
 /**
  * Instant Movement Effects are methods of affecting movement state directly on a Mover-based actor for one tick.
  * Note: This is only applied one tick and then removed
@@ -50,6 +60,7 @@ struct MOVER_API FInstantMovementEffect
 	virtual void AddReferencedObjects(class FReferenceCollector& Collector) {}
 
 	virtual bool ApplyMovementEffect(FApplyMovementEffectParams& ApplyEffectParams, FMoverSyncState& OutputState) { return false; }
+	virtual bool ApplyMovementEffect_Async(FApplyMovementEffectParams_Async& ApplyEffectParams, FMoverSyncState& OutputState) { return false; }
 };
 
 template<>

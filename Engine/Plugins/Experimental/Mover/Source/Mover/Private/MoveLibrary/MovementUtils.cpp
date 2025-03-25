@@ -160,6 +160,18 @@ FVector UMovementUtils::ComputeCombinedVelocity(const FComputeCombinedVelocityPa
 	return Velocity;
 }
 
+FVector UMovementUtils::DeduceUpDirectionFromGravity(const FVector& GravityAcceleration)
+{
+	const FVector DeducedUpDir = -GravityAcceleration.GetSafeNormal();
+
+	if (DeducedUpDir.IsZero())
+	{
+		return MoverComponentConstants::DefaultUpDir;
+	}
+
+	return DeducedUpDir;
+}
+
 bool UMovementUtils::CanEscapeGravity(const FVector& PriorVelocity, const FVector& NewVelocity, const FVector& GravityAccel, float DeltaSeconds)
 {
 	if (DeltaSeconds > UE_SMALL_NUMBER)

@@ -102,7 +102,14 @@ public:
 	/** A list of gameplay tags associated with this movement mode */
 	UPROPERTY(EditDefaultsOnly, Category = Mover)
 	FGameplayTagContainer GameplayTags;
-	
+
+	/** 
+	 * Whether this movement mode supports being part of an asynchronous movement simulation (running concurrently with the gameplay thread) 
+	 * Specifically for the GenerateMove and SimulationTick functions
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = Mover)
+	bool bSupportsAsync = false;
+
 protected:
 	UFUNCTION(BlueprintImplementableEvent, meta = (DisplayName = "On Activated", ScriptName = "OnActivated"))
 	void K2_OnActivated();
@@ -124,4 +131,18 @@ protected:
 	virtual void OnGenerateMove(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const final {}
 	UE_DEPRECATED(5.6, "OnSimulationTick() has been replaced with a SimulationTick() BlueprintNativeEvent. Rename your override to SimulationTick_Implementation().")
 	virtual void OnSimulationTick(const FSimulationTickParams& Params, FMoverTickEndData& OutputState) final {}
+};
+
+/**
+ * NullMovementMode: a default do-nothing mode used as a placeholder when no other mode is active
+ */
+ UCLASS(NotBlueprintable)
+class MOVER_API UNullMovementMode : public UBaseMovementMode
+{
+	GENERATED_UCLASS_BODY()
+
+public:
+	virtual void SimulationTick_Implementation(const FSimulationTickParams& Params, FMoverTickEndData& OutputState) override;
+
+	const static FName NullModeName;
 };

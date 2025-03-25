@@ -13,20 +13,6 @@ class UImmediateMovementModeTransition;
 class UMovementModeTransition;
 
 /**
- * NullMovementMode: a default do-nothing mode used as a placeholder when no other mode is active
- */
- UCLASS(NotBlueprintable)
-class UNullMovementMode : public UBaseMovementMode
-{
-	GENERATED_UCLASS_BODY()
-
-public:
-	virtual void SimulationTick_Implementation(const FSimulationTickParams& Params, FMoverTickEndData& OutputState) override;
-
-	const static FName NullModeName;
-};
-
-/**
  * - Any movement modes registered are co-owned by the state machine
  * - There is always an active mode, falling back to a do-nothing 'null' mode
  * - Queuing a mode that is already active will cause it to exit and re-enter
@@ -42,7 +28,6 @@ public:
 	void RegisterMovementMode(FName ModeName, TSubclassOf<UBaseMovementMode> ModeType, bool bIsDefaultMode=false);
 
 	void UnregisterMovementMode(FName ModeName);
-	void UnregisterMovementMode(TObjectPtr<UBaseMovementMode> ModeToUnregister);
 	void ClearAllMovementModes();
 
 	void RegisterGlobalTransition(TObjectPtr<UBaseMovementModeTransition> Transition);
@@ -109,31 +94,3 @@ private:
  	bool ApplyInstantEffects(FApplyMovementEffectParams& ApplyEffectParams, FMoverSyncState& OutputState);
 	AActor* GetOwnerActor() const;
 };
-
-
-
- /**
-  * Simple transition that evaluates true if a "next mode" is set. Used internally only by the Mover plugin. 
-  */
- UCLASS()
- class UImmediateMovementModeTransition : public UBaseMovementModeTransition
- {
-	 GENERATED_UCLASS_BODY()
-
- public:
-	 virtual FTransitionEvalResult Evaluate_Implementation(const FSimulationTickParams& Params) const override;
-	 virtual void Trigger_Implementation(const FSimulationTickParams& Params) override;
-
-
-	 bool IsSet() const { return !NextMode.IsNone(); }
-	 void SetNextMode(FName DesiredModeName, bool bShouldReenter = false);
-	 void Clear();
-
-
-
-	 FName GetNextModeName() const { return NextMode; }
-	 bool ShouldReenter() const { return bAllowModeReentry; }
-
- private:
-	 FName NextMode = NAME_None;
- };

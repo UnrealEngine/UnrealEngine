@@ -3,6 +3,7 @@
 #include "MovementMode.h"
 #include "MovementModeTransition.h"
 #include "MoverComponent.h"
+#include "MoverLog.h"
 #include "Engine/BlueprintGeneratedClass.h"
 
 #if WITH_EDITOR
@@ -101,6 +102,17 @@ bool UBaseMovementMode::HasGameplayTag(FGameplayTag TagToFind, bool bExactMatch)
 	}
 
 	return GameplayTags.HasTag(TagToFind);
+}
+
+const FName UNullMovementMode::NullModeName(TEXT("Null"));
+
+UNullMovementMode::UNullMovementMode(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+}
+
+void UNullMovementMode::SimulationTick_Implementation(const FSimulationTickParams& Params, FMoverTickEndData& OutputState)
+{
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -51,3 +51,43 @@ EDataValidationResult UBaseMovementModeTransition::IsDataValid(FDataValidationCo
 	return EDataValidationResult::Valid;
 }
 #endif // WITH_EDITOR
+
+UImmediateMovementModeTransition::UImmediateMovementModeTransition(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+	Clear();
+}
+
+FTransitionEvalResult UImmediateMovementModeTransition::Evaluate_Implementation(const FSimulationTickParams& Params) const
+{
+	if (NextMode != NAME_None)
+	{
+		if (bAllowModeReentry)
+		{
+			return FTransitionEvalResult(NextMode);
+		}
+		else if (NextMode != Params.StartState.SyncState.MovementMode)
+		{
+			return FTransitionEvalResult(NextMode);
+		}
+	}
+
+	return FTransitionEvalResult::NoTransition;
+}
+
+void UImmediateMovementModeTransition::Trigger_Implementation(const FSimulationTickParams& Params)
+{
+	Clear();
+}
+
+void UImmediateMovementModeTransition::SetNextMode(FName DesiredModeName, bool bShouldReenter)
+{
+	NextMode = DesiredModeName;
+	bAllowModeReentry = bShouldReenter;
+}
+
+void UImmediateMovementModeTransition::Clear()
+{
+	NextMode = NAME_None;
+	bAllowModeReentry = false;
+}

@@ -149,6 +149,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category=Mover)
 	static FVector ComputeVelocityFromGravity(const FVector& GravityAccel, float DeltaSeconds) { return GravityAccel * DeltaSeconds; }
 
+	/** Returns the up direction deduced from gravity acceleration, but defaults to mover constants up direction if zero */
+	UFUNCTION(BlueprintCallable, Category=Mover)
+	static FVector DeduceUpDirectionFromGravity(const FVector& GravityAcceleration);
+
 	/** Checks whether a given velocity is strong enough to lift off against gravity */
 	UFUNCTION(BlueprintCallable, Category=Mover)
 	static bool CanEscapeGravity(const FVector& PriorVelocity, const FVector& NewVelocity, const FVector& GravityAccel, float DeltaSeconds);

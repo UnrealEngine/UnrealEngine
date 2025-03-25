@@ -1012,6 +1012,36 @@ bool UMoverComponent::ValidateSetup(FDataValidationContext& Context) const
 {
 	bool bHasMatchingStartingMode = false;
 	bool bDidFindAnyProblems = false;
+	bool bIsAsyncBackend = false;
+
+	// Verify backend liaison
+	if (!BackendClass)
+	{
+		Context.AddError(FText::Format(LOCTEXT("MissingBackendClassError", "No BackendClass property specified on {0}. Mover actor will not function."),
+			FText::FromString(GetNameSafe(GetOwner()))));
+
+		bDidFindAnyProblems = true;
+	}
+	else if (!BackendClass->ImplementsInterface(UMoverBackendLiaisonInterface::StaticClass()))
+	{
+		Context.AddError(FText::Format(LOCTEXT("InvalidBackendClassError", "BackendClass {0} on {1} does not implement IMoverBackendLiaisonInterface. Mover actor will not function."),
+			FText::FromString(BackendClass->GetName()),
+			FText::FromString(GetNameSafe(GetOwner()))));
+
+		bDidFindAnyProblems = true;
+	}
+	else
+	{
+		IMoverBackendLiaisonInterface* BackendCDOAsInterface = Cast<IMoverBackendLiaisonInterface>(BackendClass->GetDefaultObject());
+		if (BackendCDOAsInterface)
+		{
+			bIsAsyncBackend = BackendCDOAsInterface->IsAsync();
+			if (BackendCDOAsInterface->ValidateData(Context, *this) == EDataValidationResult::Invalid)
+			{
+				bDidFindAnyProblems = true;
+			}
+		}
+	}
 
 	// Verify all movement modes
 	for (const TPair<FName, TObjectPtr<UBaseMovementMode>>& Element : MovementModes)
@@ -1038,6 +1068,15 @@ bool UMoverComponent::ValidateSetup(FDataValidationContext& Context) const
 		// Verify that the movement mode's shared settings object exists (if any)
 		if (Element.Value)
 		{
+			if (bIsAsyncBackend && !Element.Value->bSupportsAsync)
+			{
+				Context.AddError(FText::Format(LOCTEXT("InvalidModeAsyncSupportsError", "Movement mode on {0}, mapped as {1} does not support asynchrony but its backend is asynchronous"),
+						FText::FromString(GetNameSafe(GetOwner())),
+						FText::FromName(Element.Key)));
+
+				bDidFindAnyProblems = true;
+			}
+
 			for (TSubclassOf<UObject>& Type : Element.Value->SharedSettingsClasses)
 			{
 				if (Type.Get() == nullptr)
@@ -1064,6 +1103,15 @@ bool UMoverComponent::ValidateSetup(FDataValidationContext& Context) const
 				if (!IsValid(Transition))
 				{
 					continue;
+				}
+
+				if (bIsAsyncBackend && !Transition->bSupportsAsync)
+				{
+					Context.AddError(FText::Format(LOCTEXT("InvalidModeTransitionAsyncSupportError", "Transition on mode {0} on {1} does not support asynchrony but its backend is asynchronous"),
+						FText::FromName(Element.Key),
+						FText::FromString(GetNameSafe(GetOwner()))));
+
+					bDidFindAnyProblems = true;
 				}
 
 				for (const TSubclassOf<UObject>& Type : Transition->SharedSettingsClasses)
@@ -1129,31 +1177,6 @@ bool UMoverComponent::ValidateSetup(FDataValidationContext& Context) const
 
 				bDidFindAnyProblems = true;
 			}
-		}
-	}
-
-	// Verify backend liaison
-	if (!BackendClass)
-	{
-		Context.AddError(FText::Format(LOCTEXT("MissingBackendClassError", "No BackendClass property specified on {0}. Mover actor will not function."),
-			FText::FromString(GetNameSafe(GetOwner()))));
-
-		bDidFindAnyProblems = true;
-	}
-	else if (!BackendClass->ImplementsInterface(UMoverBackendLiaisonInterface::StaticClass()))
-	{
-		Context.AddError(FText::Format(LOCTEXT("InvalidBackendClassError", "BackendClass {0} on {1} does not implement IMoverBackendLiaisonInterface. Mover actor will not function."),
-			FText::FromString(BackendClass->GetName()),
-			FText::FromString(GetNameSafe(GetOwner()))));
-
-		bDidFindAnyProblems = true;
-	}
-	else
-	{
-		IMoverBackendLiaisonInterface* BackendCDOAsInterface = Cast<IMoverBackendLiaisonInterface>(BackendClass->GetDefaultObject());
-		if (BackendCDOAsInterface && (BackendCDOAsInterface->ValidateData(Context, *this) == EDataValidationResult::Invalid))
-		{
-			bDidFindAnyProblems = true;
 		}
 	}
 
@@ -1823,14 +1846,7 @@ FVector UMoverComponent::GetGravityAcceleration() const
 
 FVector UMoverComponent::GetUpDirection() const
 {
-	const FVector DeducedUpDir = -GetGravityAcceleration().GetSafeNormal();
-
-	if (DeducedUpDir.IsZero())
-	{
-		return MoverComponentConstants::DefaultUpDir;
-	}
-
-	return DeducedUpDir;
+	return UMovementUtils::DeduceUpDirectionFromGravity(GetGravityAcceleration());
 }
 
 const FPlanarConstraint& UMoverComponent::GetPlanarConstraint() const
@@ -2168,6 +2184,21 @@ UBaseMovementMode* UMoverComponent::GetActiveModeInternal(TSubclassOf<UBaseMovem
 	}
 
 	return nullptr;
+}
+
+void UMoverComponent::SetSimulationOutput(const FMoverTimeStep& TimeStep, const UE::Mover::FSimulationOutputData& OutputData)
+{
+	CachedLastSimTickTimeStep = TimeStep;
+
+	CachedLastUsedInputCmd = OutputData.LastUsedInputCmd;
+	bHasValidCachedUsedInput = true;
+
+	CachedLastSyncState = OutputData.SyncState;
+	bHasValidCachedState = true;
+
+	// This is for things like the ground info that we want to cache and interpolate but isn't part of the networked sync state
+	// AdditionalOutputData is generic because ground info might not be useful for platforms, say, but platforms may want to store something else.
+	// OutputData.AdditionalOutputData;
 }
 
 #undef LOCTEXT_NAMESPACE
