@@ -2487,6 +2487,14 @@ bool FPluginManager::ConfigureEnabledPluginForTarget(const FPluginReferenceDescr
 		}
 #endif // IS_MONOLITHIC
 
+#if !UE_BUILD_SHIPPING
+		if (Reference.bOptional && !AllowedOptionalDependencies.IsEmpty() && !AllowedOptionalDependencies.Contains(Reference.Name))
+		{
+			UE_LOG(LogPluginManager, Display, TEXT("Ignored optional reference to '%s' plugin; plugin was not built by target."), *Reference.Name);
+			continue;
+		}
+#endif
+
 		// Add references to all its dependencies
 		for (const FPluginReferenceDescriptor& NextReference : Plugin.Descriptor.Plugins)
 		{
