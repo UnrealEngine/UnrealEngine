@@ -2433,10 +2433,12 @@ void SFootageIngestWidget::OnCaptureSourceFinishedImportingTakes(const TArray<FM
 					CaptureData->DepthSequences.Add(TakeView.Depth);
 				}
 #endif
+				CaptureData->CameraCalibrations.Reset();
 				CaptureData->CameraCalibrations.Add(Take.CameraCalibration);
 
 				if (Take.Audio)
 				{
+					CaptureData->AudioTracks.Reset();
 					CaptureData->AudioTracks.Add(Take.Audio);
 				}
 

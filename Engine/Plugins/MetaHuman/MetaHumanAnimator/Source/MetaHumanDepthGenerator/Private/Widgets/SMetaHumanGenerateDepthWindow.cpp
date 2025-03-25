@@ -9,6 +9,7 @@
 #include "Widgets/Input/SButton.h"
 #include "SSimpleComboButton.h"
 #include "Editor.h"
+#include "SWarningOrErrorBox.h"
 
 #define LOCTEXT_NAMESPACE "SMetaHumanGenerateDepthWindow"
 
@@ -35,52 +36,61 @@ void SMetaHumanGenerateDepthWindow::Construct(const FArguments& InArgs)
 		[
 			SNew(SVerticalBox)
 			+SVerticalBox::Slot()
-			.FillHeight(1.0f)
-			[
-				SNew(SScrollBox)
-				+SScrollBox::Slot()
-				[
-					DetailsView->AsShared()
-				]
-			]
-			+SVerticalBox::Slot()
 			.AutoHeight()
 			[
-				SNew(SBorder)
-				.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
-				.VAlign(VAlign_Center)
-				.HAlign(HAlign_Right)
+				GenerateWarningMessageIfNeeded()
+			]
+			+SVerticalBox::Slot()
+			[
+				SNew(SVerticalBox)
+				+SVerticalBox::Slot()
+				.FillHeight(1.0f)
 				[
-					SNew(SHorizontalBox)
-					+SHorizontalBox::Slot()
-					.Padding(2.0f)
-					.AutoWidth()
+					SNew(SScrollBox)
+					+SScrollBox::Slot()
 					[
-						SNew(SButton)
-						.ContentPadding(FCoreStyle::Get().GetMargin("StandardDialog.ContentPadding"))
-						.Text(LOCTEXT("ContinueButton", "Continue"))
-						.HAlign(HAlign_Center)
-						.OnClicked_Lambda([this, InArgs]()
-						{
-							RequestDestroyWindow();
-							UserResponse = true;
-							return FReply::Handled(); 
-						})
+						DetailsView->AsShared()
 					]
-					+SHorizontalBox::Slot()
-					.Padding(2.0f)
-					.AutoWidth()
+				]
+				+SVerticalBox::Slot()
+				.AutoHeight()
+				[
+					SNew(SBorder)
+					.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
+					.VAlign(VAlign_Center)
+					.HAlign(HAlign_Right)
 					[
-						SNew(SButton)
-						.ContentPadding(FCoreStyle::Get().GetMargin("StandardDialog.ContentPadding"))
-						.Text(LOCTEXT("AbortButton", "Abort"))
-						.HAlign(HAlign_Center)
-						.OnClicked_Lambda([this]()
-						{ 
-							RequestDestroyWindow();
-							UserResponse = false;
-							return FReply::Handled(); 
-						})
+						SNew(SHorizontalBox)
+						+SHorizontalBox::Slot()
+						.Padding(2.0f)
+						.AutoWidth()
+						[
+							SNew(SButton)
+							.ContentPadding(FCoreStyle::Get().GetMargin("StandardDialog.ContentPadding"))
+							.Text(LOCTEXT("ContinueButton", "Continue"))
+							.HAlign(HAlign_Center)
+							.OnClicked_Lambda([this, InArgs]()
+							{
+								RequestDestroyWindow();
+								UserResponse = true;
+								return FReply::Handled(); 
+							})
+						]
+						+SHorizontalBox::Slot()
+						.Padding(2.0f)
+						.AutoWidth()
+						[
+							SNew(SButton)
+							.ContentPadding(FCoreStyle::Get().GetMargin("StandardDialog.ContentPadding"))
+							.Text(LOCTEXT("AbortButton", "Abort"))
+							.HAlign(HAlign_Center)
+							.OnClicked_Lambda([this]()
+							{ 
+								RequestDestroyWindow();
+								UserResponse = false;
+								return FReply::Handled(); 
+							})
+						]
 					]
 				]
 			]
@@ -126,6 +136,25 @@ FDirectoryPath SMetaHumanGenerateDepthWindow::GetDefaultStoragePath()
 FString SMetaHumanGenerateDepthWindow::GetDirectoryName()
 {
 	return CaptureData->GetName() + TEXT("_DepthSequence");
+}
+
+TSharedRef<SWidget> SMetaHumanGenerateDepthWindow::GenerateWarningMessageIfNeeded() const
+{
+	if (CaptureData->DepthSequences.IsEmpty())
+	{
+		return SNullWidget::NullWidget;
+	}
+
+	FText DepthSequenceWarningMessage = 
+		LOCTEXT("DepthSequenceOverride", "The Generate Depth process will override the existing depth sequence in the Capture Data.");
+
+	TSharedRef<SWidget> MessageBox =
+		SNew(SWarningOrErrorBox)
+		.MessageStyle(EMessageStyle::Warning)
+		.Padding(10.f) // Default is 16.f
+		.Message(DepthSequenceWarningMessage);
+
+	return MessageBox;
 }
 
 #undef LOCTEXT_NAMESPACE

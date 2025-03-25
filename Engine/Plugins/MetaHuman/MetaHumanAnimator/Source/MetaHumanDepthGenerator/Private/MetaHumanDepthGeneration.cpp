@@ -28,6 +28,8 @@
 #include "Widgets/SMetaHumanGenerateDepthWindow.h"
 #include "FramePathResolver.h"
 
+#include "HAL/FileManager.h"
+
 #define LOCTEXT_NAMESPACE "MetaHumanDepthGeneration"
 
 DEFINE_LOG_CATEGORY_STATIC(LogMetaHumanDepthGeneration, Log, All);
@@ -227,8 +229,13 @@ FDepthGenerator::RunGenerateDepthImagesPipeline(const UFootageCaptureData* InFoo
 	PipelineRunParameters.SetRestrictStartingToGameThread(false);
 
 	FFrameComplete OnFrameComplete;
-	OnFrameComplete.AddLambda([&DepthGenerationProgress](TSharedPtr<FPipelineData> InPipelineData) {
+	OnFrameComplete.AddLambda([&DepthGenerationProgress, &Pipeline](TSharedPtr<FPipelineData> InPipelineData) {
 		DepthGenerationProgress.EnterProgressFrame(1);
+		
+		if (DepthGenerationProgress.ShouldCancel())
+		{
+			Pipeline.Cancel();
+		}
 	});
 
 	PipelineRunParameters.SetOnFrameComplete(OnFrameComplete);
@@ -247,14 +254,18 @@ FDepthGenerator::RunGenerateDepthImagesPipeline(const UFootageCaptureData* InFoo
 	if (PipelineOutput->GetExitStatus() != EPipelineExitStatus::Ok)
 	{
 		FString ErrorMessage = PipelineOutput->GetErrorMessage();
+		if (PipelineOutput->GetExitStatus() == EPipelineExitStatus::Aborted)
+		{
+			ErrorMessage = TEXT("Process aborted by the user");
+		}
+		
 		UE_LOG(LogMetaHumanDepthGeneration, Error, TEXT("Failed to complete depth generation: %s"), *ErrorMessage);
-
 		return MakeError(EDepthGenerationError::PipelineError);
 	}
 
 	FCameraCalibration DepthCameraCalibration = GenerateDepths->GetNodes()[0]->Calibrations[1];
 
-	DepthCameraCalibration.CameraId = "Depth";
+	DepthCameraCalibration.CameraId = TEXT("Depth");
 	DepthCameraCalibration.CameraType = FCameraCalibration::Depth;
 
 	if (ResizeDepth.IsValid())
@@ -375,6 +386,17 @@ bool CreateCalibrationAsset(const FCameraCalibration& InCameraCalibration, TObje
 	CameraCalibration.LensFile->MarkPackageDirty();
 	FAssetRegistryModule::AssetCreated(CameraCalibration.LensFile);
 
+	// Remove previous depth camera calibration if it exists
+	int32 NumberOfRemovals = OutCalibrationAsset->CameraCalibrations.RemoveAll([](const FExtendedLensFile& InCameraLensFile)
+	{
+		return InCameraLensFile.IsDepthCamera;
+	});
+
+	if (NumberOfRemovals != 0)
+	{
+		UE_LOG(LogMetaHumanDepthGeneration, Warning, TEXT("Removed the previous depth camera calibration data"));
+	}
+
 	OutCalibrationAsset->CameraCalibrations.Add(MoveTemp(CameraCalibration));
 
 	return true;
@@ -450,6 +472,8 @@ bool FMetaHumanDepthGeneration::GenerateFootageCaptureDataDepth(UFootageCaptureD
 
 	if (Result.HasError())
 	{
+		IFileManager::Get().DeleteDirectory(*DepthDirectory, false, true);
+
 		UE_LOG(LogMetaHumanDepthGeneration, Error, TEXT("Failed to generate depth images"));
 		return false;
 	}
@@ -471,7 +495,10 @@ bool FMetaHumanDepthGeneration::GenerateFootageCaptureDataDepth(UFootageCaptureD
 	DepthImageSequence->FrameRateOverride = InFootageCaptureData->ImageSequences[0]->FrameRateOverride;
 	DepthImageSequence->StartTimecode = InFootageCaptureData->ImageSequences[0]->StartTimecode;
 
-	InFootageCaptureData->DepthSequences.Add(MoveTemp(DepthImageSequence));
+	// Each camera has to have a depth image sequence.
+	InFootageCaptureData->DepthSequences.Empty();
+	InFootageCaptureData->DepthSequences.Add(DepthImageSequence);
+	InFootageCaptureData->DepthSequences.Add(DepthImageSequence);
 
 	bool bCreateCalibrationAssetResult = UE::MetaHuman::Private::CreateCalibrationAsset(DepthCalibration, InFootageCaptureData->CameraCalibrations[0]);
 	if (!bCreateCalibrationAssetResult)

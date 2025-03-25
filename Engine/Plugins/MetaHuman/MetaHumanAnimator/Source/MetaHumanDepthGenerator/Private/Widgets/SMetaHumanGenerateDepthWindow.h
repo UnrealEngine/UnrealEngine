@@ -32,6 +32,8 @@ private:
 	FDirectoryPath GetDefaultStoragePath();
 	FString GetDirectoryName();
 
+	TSharedRef<SWidget> GenerateWarningMessageIfNeeded() const;
+
 	bool UserResponse = false;
 
 	TSharedPtr<IDetailsView> DetailsView;
