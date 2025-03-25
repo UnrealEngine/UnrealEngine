@@ -59,6 +59,13 @@ TSharedPtr<SWidget> FSettingsContainerReferenceWidgetConstructor::CreateWidget(
 	return SNullWidget::NullWidget;
 }
 
+FText FSettingsContainerReferenceWidgetConstructor::CreateWidgetDisplayNameText(
+	UE::Editor::DataStorage::ICoreProvider* DataStorage,
+	UE::Editor::DataStorage::RowHandle Row) const
+{
+	return NSLOCTEXT("TedsSettingsWidgets", "SettingsContainerReferenceWidgetDisplayNameText", "Settings Container");
+}
+
 FSettingsCategoryReferenceWidgetConstructor::FSettingsCategoryReferenceWidgetConstructor()
 	: FSimpleWidgetConstructor(FSettingsCategoryReferenceWidgetConstructor::StaticStruct())
 {
@@ -106,6 +113,13 @@ TSharedPtr<SWidget> FSettingsCategoryReferenceWidgetConstructor::CreateWidget(
 	}
 
 	return SNullWidget::NullWidget;
+}
+
+FText FSettingsCategoryReferenceWidgetConstructor::CreateWidgetDisplayNameText(
+	UE::Editor::DataStorage::ICoreProvider* DataStorage,
+	UE::Editor::DataStorage::RowHandle Row) const
+{
+	return NSLOCTEXT("TedsSettingsWidgets", "SettingsCategoryReferenceWidgetDisplayNameText", "Settings Category");
 }
 
 FSettingsSectionWidgetConstructor::FSettingsSectionWidgetConstructor()
