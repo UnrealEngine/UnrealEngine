@@ -23,6 +23,7 @@
 #include "VerseVM/VVMEngineEnvironment.h"
 #include "VerseVM/VVMFunction.h"
 #include "VerseVM/VVMGlobalTrivialEmergentTypePtr.h"
+#include "VerseVM/VVMInstantiationContext.h"
 #include "VerseVM/VVMNativeFunction.h"
 #include "VerseVM/VVMNativeStruct.h"
 #include "VerseVM/VVMProcedure.h"
@@ -302,6 +303,12 @@ VValueObject& VClass::NewVObject(FAllocationContext Context, VArchetype& InArche
 		NewObject->SetIsStruct();
 	}
 
+	// TODO(SOL-7928): Remove this check. It is a hack for BPVM compatibility.
+	if (EnumHasAllFlags(FInstantiationScope::Context.Flags, RF_ArchetypeObject))
+	{
+		NewObject->Misc2 |= VCell::ArchetypeTag;
+	}
+
 	return *NewObject;
 }
 
@@ -325,16 +332,22 @@ VNativeConstructorWrapper& VClass::NewUObject(FAllocationContext Context)
 {
 	V_DIE_IF(IsStruct());
 
+	UObject* Outer = FInstantiationScope::Context.Outer;
+	// TODO: Should this use FContentScope's GetInstantiationOuter before falling back to the transient package?
+	if (!Outer)
+	{
+		Outer = GetTransientPackage();
+	}
+
 	UVerseClass* ObjectUClass = GetOrCreateUEType<UVerseClass>(Context);
 	FStaticConstructObjectParameters Parameters(ObjectUClass);
 	// Note: Object will get a default name based on class name
-	// TODO: Migrate FSolarisInstantiationScope functionality here to determine Outer and SetFlags
 	// TODO: Set instancing graph properly
-	Parameters.Outer = GetTransientPackage();
+	Parameters.Outer = Outer;
 	// We are using RF_BeingRegenerated to signal to UVerseClass::PostInitInstance that we don't want the root constructor to run on this object
 	// It is safe to repurpose this flag since it is otherwise just used for UClasses, and this object is guaranteed to not be a UClass
 	checkSlow(!ObjectUClass->IsChildOf(UClass::StaticClass()));
-	Parameters.SetFlags = RF_BeingRegenerated;
+	Parameters.SetFlags = FInstantiationScope::Context.Flags | RF_BeingRegenerated;
 	UObject* NewObject = StaticConstructObject_Internal(Parameters);
 	V_DIE_UNLESS(NewObject);
 	NewObject->ClearFlags(RF_BeingRegenerated); // No longer needed once the object has been created
@@ -943,8 +956,19 @@ UStruct* VClass::CreateUEType(FAllocationContext Context)
 
 		UObject* CDO = UeClass->GetDefaultObject();
 		V_DIE_UNLESS(CDO);
-		FOpResult InitResult = InitInstance(Context, *UeClass->Shape, CDO);
-		V_DIE_UNLESS(InitResult.IsReturn());
+
+		// TODO(SOL-7928): Don't run default field initializers on CDOs. This is a hack for BPVM compatibility.
+		// Serialized instances of Verse classes use these subobjects as their archetypes.
+		{
+			FRunningContext RunningContext = FRunningContextPromise{};
+
+			FInstantiationScope InitCtx(CDO, RF_Public | RF_Transactional | RF_ArchetypeObject | RF_DefaultSubObject);
+			VNativeConstructorWrapper& Wrapper = VNativeConstructorWrapper::New(RunningContext, *CDO);
+			FOpResult InitResult = GetConstructor().InvokeWithSelf(RunningContext, VValue(Wrapper), {/*SkipSupers = */ GlobalTrue(), /*SkipBlocks = */ GlobalTrue()});
+			V_DIE_UNLESS(InitResult.IsReturn());
+
+			UVerseClass::RenameDefaultSubobjects(CDO);
+		}
 	}
 	else
 	{

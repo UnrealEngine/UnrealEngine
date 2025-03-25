@@ -822,6 +822,10 @@ namespace UnrealBuildTool
 				.Arg("Which", Role.Use)
 				.Jump("JumpOffsets", Arity.Variadic);
 
+			Inst("JumpIfArchetype")
+				.Arg("Object", Role.Use)
+				.Jump("JumpOffset");
+
 			// These labels are needed for lenient execution.
 			// On success, EndFailureContext falls through.
 			// On failure, it jumps to OnFailure.

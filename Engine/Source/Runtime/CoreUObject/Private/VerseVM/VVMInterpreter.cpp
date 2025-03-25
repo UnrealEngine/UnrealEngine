@@ -2979,13 +2979,37 @@ class FInterpreter
 						NextPC = Op.JumpOffset.GetLabeledPC();
 					}
 				}
-				END_OP_CASE();
+				END_OP_CASE()
 
 				BEGIN_OP_CASE(Switch)
 				{
 					VValue Which = GetOperand(Op.Which);
 					TArrayView<FLabelOffset> Offsets = GetConstants(Op.JumpOffsets);
 					NextPC = Offsets[Which.AsInt32()].GetLabeledPC();
+				}
+				END_OP_CASE()
+
+				// TODO(SOL-7928): Remove this instruction. It is a hack for BPVM compatibility.
+				BEGIN_OP_CASE(JumpIfArchetype)
+				{
+					VValue Object = GetOperand(Op.Object);
+					if (VNativeConstructorWrapper* Wrapper = Object.DynamicCast<VNativeConstructorWrapper>())
+					{
+						if (UObject* NativeObject = Wrapper->WrappedObject().ExtractUObject())
+						{
+							if (NativeObject->HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject))
+							{
+								NextPC = Op.JumpOffset.GetLabeledPC();
+							}
+						}
+					}
+					else if (VValueObject* VerseObject = Object.DynamicCast<VValueObject>())
+					{
+						if (VerseObject->Misc2 & VCell::ArchetypeTag)
+						{
+							NextPC = Op.JumpOffset.GetLabeledPC();
+						}
+					}
 				}
 				END_OP_CASE()
 
@@ -3360,7 +3384,7 @@ class FInterpreter
 				}
 				END_OP_CASE()
 
-				OP(NewObject) // non-suspension
+				OP(NewObject)
 
 				BEGIN_OP_CASE(Reset)
 				{
@@ -3663,7 +3687,7 @@ class FInterpreter
 						}
 						END_OP_CASE() // CallWithSelf
 
-						OP(NewObject) // suspension
+						OP(NewObject)
 
 						default:
 							V_DIE("Invalid opcode: %u", static_cast<FOpcodeInt>(State.PC->Opcode));
