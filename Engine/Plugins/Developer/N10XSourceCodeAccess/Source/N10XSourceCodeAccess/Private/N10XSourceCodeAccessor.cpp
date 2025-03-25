@@ -209,7 +209,7 @@ bool F10XSourceCodeAccessor::Launch(const TArray<FString>& InArgs)
 		FString ArgsString;
 		for (const FString& Arg : InArgs)
 		{
-			ArgsString.Append(Arg);
+			ArgsString.Append(FString::Printf(TEXT("\"%s\""), *Arg));
 			ArgsString.Append(TEXT(" "));
 		}
 
