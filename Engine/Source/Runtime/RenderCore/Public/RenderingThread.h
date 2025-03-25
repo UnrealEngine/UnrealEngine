@@ -442,14 +442,14 @@ public:
 #endif
 			)
 		{
-			UE::TScopeLock Lock(Pipe->Mutex);
-
 			// Execute the function directly if this is being called recursively from within another pipe command.
 			if (UE::RenderCommandPipe::IsReplaying(*Pipe))
 			{
 				Pipe->ExecuteCommand(MoveTemp(Function), RenderCommandTag::GetName(), RenderCommandTag::GetSpecId());
 				return;
 			}
+
+			UE::TScopeLock Lock(Pipe->Mutex);
 
 			if (Pipe->Frame_GameThread)
 			{
@@ -472,14 +472,14 @@ public:
 	{
 		if (GRenderCommandPipeMode == ERenderCommandPipeMode::All && Pipe)
 		{
-			UE::TScopeLock Lock(Pipe->Mutex);
-
 			// Execute the function directly if this is being called recursively from within another pipe command.
 			if (UE::RenderCommandPipe::IsReplaying(*Pipe))
 			{
 				Pipe->ExecuteCommand(MoveTemp(Function), RenderCommandTag::GetName(), RenderCommandTag::GetSpecId());
 				return;
 			}
+
+			UE::TScopeLock Lock(Pipe->Mutex);
 
 			if (Pipe->Frame_GameThread)
 			{
