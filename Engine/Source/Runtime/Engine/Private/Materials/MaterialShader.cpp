@@ -411,6 +411,9 @@ bool LoadFromCompactBinary(FCbFieldView Field,
 namespace UE::MaterialInterface::Private
 {
 
+// DDC Key for Material struct updates, bump when changing related classes which can be loaded/saved to CompactBinary
+#define MATERIAL_CLASS_DERIVEDDATA_VER TEXT("6623D4F4-1CB7-45E7-A809-4D4660884D49")
+
 void HashMaterialStaticClassDependenciesForCook(FAppendToClassSchemaContext& Context)
 {
 	Context.Update(&GetMaterialShaderMapDDCGuid(), sizeof(GetMaterialShaderMapDDCGuid()));
@@ -443,6 +446,9 @@ void HashMaterialStaticClassDependenciesForCook(FAppendToClassSchemaContext& Con
 		TStringBuilder<32> FeatureLevelNameStr(InPlace, FeatureLevelName);
 		Context.Update(*FeatureLevelNameStr, FeatureLevelNameStr.Len() * sizeof((*FeatureLevelNameStr)[0]));
 	}
+
+	FStringView VersionString(MATERIAL_CLASS_DERIVEDDATA_VER);
+	Context.Update(VersionString.GetData(), VersionString.Len() * sizeof(VersionString[0]));
 }
 
 constexpr int32 HashMaterialDependenciesForCookArgsVersion = 1;

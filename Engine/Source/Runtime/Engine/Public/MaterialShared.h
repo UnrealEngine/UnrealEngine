@@ -997,6 +997,15 @@ struct FMaterialShaderParametersBase
 {
 	EMaterialDomain MaterialDomain;
 	FMaterialShadingModelField ShadingModels;
+	union
+	{
+		// Room for up to 16 flags in previous padding space
+		uint16 PackedFlags16;
+		struct
+		{
+			uint16 bIsUsedWithStaticMesh : 1;
+		};
+	};
 	EBlendMode BlendMode;
 	ERHIFeatureLevel::Type FeatureLevel;
 	EMaterialQualityLevel::Type QualityLevel;
@@ -1006,6 +1015,7 @@ struct FMaterialShaderParametersBase
 	uint32 StencilCompare;
 	union
 	{
+		// These flags are full, add more flags above
 		uint64 PackedFlags;
 		struct
 		{
@@ -2206,6 +2216,7 @@ public:
 	virtual bool IsUsedWithLidarPointCloud() const { return false; }
 	virtual bool IsUsedWithVirtualHeightfieldMesh() const { return false; }
 	virtual bool IsUsedWithNeuralNetworks() const { return false; }
+	virtual bool IsUsedWithStaticMesh() const { return true; }
 	virtual bool IsFullyRough() const { return false; }
 	virtual bool GetForceCompatibleWithLightFunctionAtlas() const { return false; }
 	virtual bool UseNormalCurvatureToRoughness() const { return false; }
@@ -2993,6 +3004,7 @@ public:
 	ENGINE_API virtual bool IsUsedWithNanite() const override;
 	ENGINE_API virtual bool IsUsedWithVolumetricCloud() const override;
 	ENGINE_API virtual bool IsUsedWithHeterogeneousVolumes() const override;
+	ENGINE_API virtual bool IsUsedWithStaticMesh() const override;
 	ENGINE_API virtual bool SupportsMaterialCache() const override;
 	ENGINE_API virtual bool IsFullyRough() const override;
 	ENGINE_API virtual bool GetForceCompatibleWithLightFunctionAtlas() const override;

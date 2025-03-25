@@ -247,19 +247,44 @@ void FLocalVertexFactoryShaderParameters::GetElementShaderBindings(
 	}
 }
 
+// CVarIgnoreLVFUsageMode settings:
+//     0: ignored only in editor (Default)
+//     1: ignored in editor and on PC >= SM5
+//     2: ignored always
+TAutoConsoleVariable<int32> CVarIgnoreLVFUsageMode(
+	TEXT("r.Material.IgnoreLVFUsageMode"), 0,
+	TEXT("Setting to adjust how UsedWithStaticMesh material flag is interpreted.\n"),
+	ECVF_ReadOnly);
+
+static bool ShouldIgnore(const EShaderPlatform Platform)
+{
+	switch (CVarIgnoreLVFUsageMode.GetValueOnAnyThread())
+	{
+	case 0:
+		return false;
+	case 1:
+		return IsPCPlatform(Platform) && GetMaxSupportedFeatureLevel(Platform) >= ERHIFeatureLevel::SM5;
+	case 2:
+		return true;
+	}
+
+	return false;
+}
+
 /**
  * Should we cache the material's shadertype on this platform with this vertex factory? 
  */
 bool FLocalVertexFactory::ShouldCompilePermutation(const FVertexFactoryShaderPermutationParameters& Parameters)
 {
-	// Compile local vertex factory permutations of materials in the UI domain to maintain
-	// our historical (but unintentional) support for using them in this domain.
-	if (Parameters.MaterialParameters.MaterialDomain == MD_UI)
+	// Compile local vertex factory permutations while in the editor, always. Important for editor features like preview 
+	// Additionally, allow ignoring via CVar to change what scenarios respect the bIsUsedWithStaticMesh flag
+	if (EnumHasAnyFlags(Parameters.Flags, EShaderPermutationFlags::HasEditorOnlyData) || ShouldIgnore(Parameters.Platform))
 	{
 		return true;
 	}
 
-	return true; 
+	// Otherwise compile when the Material has selected that it can be used with StaticMesh
+	return Parameters.MaterialParameters.bIsUsedWithStaticMesh == 1;
 }
 
 void FLocalVertexFactory::ModifyCompilationEnvironment(const FVertexFactoryShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)

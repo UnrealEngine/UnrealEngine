@@ -1422,7 +1422,7 @@ void FMaterial::SerializeInlineShaderMap(FArchive& Ar, const FName& SerializingA
 #if WITH_EDITOR
 			FinishCompilation();
 
-			bool bValid = GameThreadShaderMap != nullptr && GameThreadShaderMap->CompiledSuccessfully();
+			bool bValid = GameThreadShaderMap != nullptr && GameThreadShaderMap->CompiledSuccessfully() && (GameThreadShaderMap->GetShaderNum() > 0);
 			
 			Ar << bValid;
 
@@ -1435,7 +1435,10 @@ void FMaterial::SerializeInlineShaderMap(FArchive& Ar, const FName& SerializingA
 			{
 				UE_LOG(LogMaterial, Warning, TEXT("Cooking a material resource (in %s hierarchy) that doesn't have a valid ShaderMap! %s"),
 					*GetFriendlyName(),
-					(GameThreadShaderMap != nullptr) ? TEXT("Shadermap exists but wasn't compiled successfully (yet?)") : TEXT("Shadermap pointer is null.")
+					(GameThreadShaderMap == nullptr) ? TEXT("Shadermap pointer is null.") :
+						!GameThreadShaderMap->CompiledSuccessfully() ? 
+							TEXT("Shadermap exists but wasn't compiled successfully (yet?)") :
+							TEXT("Shadermap exists but has no shaders")
 					);
 			}
 #else
@@ -1777,6 +1780,11 @@ bool FMaterialResource::IsUsedWithVolumetricCloud() const
 bool FMaterialResource::IsUsedWithHeterogeneousVolumes() const
 {
 	return Material->bUsedWithHeterogeneousVolumes;
+}
+
+bool FMaterialResource::IsUsedWithStaticMesh() const
+{
+	return Material->bUsedWithStaticMesh;
 }
 
 bool FMaterialResource::SupportsMaterialCache() const
@@ -5643,6 +5651,7 @@ FMaterialShaderParametersBase::FMaterialShaderParametersBase(const FMaterial* In
 	bDisablePreExposureScale = InMaterial->GetDisablePreExposureScale();
 	bAllowVariableRateShading = InMaterial->IsVariableRateShadingAllowed();
 	bSupportsMaterialCache = InMaterial->SupportsMaterialCache();
+	bIsUsedWithStaticMesh = InMaterial->IsUsedWithStaticMesh();
 }
 
 FMaterialShaderParameters::FMaterialShaderParameters(const FMaterial* InMaterial)

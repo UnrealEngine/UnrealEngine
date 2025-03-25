@@ -922,7 +922,26 @@ void FMaterialDetailCustomization::CustomizeDetails( IDetailLayoutBuilder& Detai
 		DetailLayout.HideCategory( TEXT("Thumbnail") );
 		DetailLayout.HideCategory( TEXT("MaterialInterface") );
 		DetailLayout.HideCategory( TEXT("PhysicalMaterial") );
-		DetailLayout.HideCategory( TEXT("Usage") );
+
+		// Usage Category
+		{
+			IDetailCategoryBuilder& UsageCategory = DetailLayout.EditCategory(TEXT("Usage"));
+
+			TArray<TSharedRef<IPropertyHandle>> AllProperties;
+			UsageCategory.GetDefaultProperties(AllProperties);
+
+			// Hide all Usage except bUsedWithStaticMesh on UI
+			for (TSharedRef<IPropertyHandle>& PropertyHandle : AllProperties)
+			{
+				FProperty* Property = PropertyHandle->GetProperty();
+				FName PropertyName = Property->GetFName();
+
+				if (PropertyName != GET_MEMBER_NAME_CHECKED(UMaterial, bUsedWithStaticMesh))
+				{
+					DetailLayout.HideProperty(PropertyHandle);
+				}
+			}
+		}
 
 		// Mobile category
 		{

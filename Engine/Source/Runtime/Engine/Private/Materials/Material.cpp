@@ -1094,6 +1094,7 @@ void UMaterial::SetInitialValues()
 	bEnableStencilTest = false;
 	bUsedWithVolumetricCloud = false;
 	bUsedWithHeterogeneousVolumes = false;
+	bUsedWithStaticMesh = true;
 
 	// We default to false=incompatible, and rely onto the automatic detection executed from the HLSLTranslator.
 	bForceCompatibleWithLightFunctionAtlas = false;
@@ -1498,6 +1499,7 @@ bool UMaterial::GetUsageByFlag(EMaterialUsage Usage) const
 		case MATUSAGE_VolumetricCloud: UsageValue = bUsedWithVolumetricCloud; break;
 		case MATUSAGE_HeterogeneousVolumes: UsageValue = bUsedWithHeterogeneousVolumes; break;
 		case MATUSAGE_MaterialCache: UsageValue = bUsedWithMaterialCache; break;
+		case MATUSAGE_StaticMesh: UsageValue = bUsedWithStaticMesh; break;
 		default: UE_LOG(LogMaterial, Fatal,TEXT("Unknown material usage: %u"), (int32)Usage);
 	};
 	return UsageValue;
@@ -1753,6 +1755,10 @@ void UMaterial::SetUsageByFlag(EMaterialUsage Usage, bool NewValue)
 		{
 			bUsedWithMaterialCache = NewValue; break;
 		}
+		case MATUSAGE_StaticMesh:
+		{
+			bUsedWithStaticMesh = NewValue; break;
+		}
 		default: UE_LOG(LogMaterial, Fatal, TEXT("Unknown material usage: %u"), (int32)Usage);
 	};
 #if WITH_EDITOR
@@ -1788,6 +1794,7 @@ FString UMaterial::GetUsageName(EMaterialUsage Usage) const
 		case MATUSAGE_VolumetricCloud: UsageName = TEXT("bUsedWithVolumetricCloud"); break;
 		case MATUSAGE_HeterogeneousVolumes: UsageName = TEXT("bUsedWithHeterogeneousVolumes"); break;
 		case MATUSAGE_MaterialCache: UsageName = TEXT("bUsedWithMaterialCache"); break;
+		case MATUSAGE_StaticMesh: UsageName = TEXT("bUsedWithStaticMesh"); break;
 		default: UE_LOG(LogMaterial, Fatal,TEXT("Unknown material usage: %u"), (int32)Usage);
 	};
 	return UsageName;
@@ -5136,7 +5143,12 @@ bool UMaterial::CanEditChange(const FProperty* InProperty) const
 			return bSubstrateEnabled && MaterialDomain == MD_Surface;
 		}
 
-		if (FCString::Strncmp(*PropertyName, TEXT("bUsedWith"), 9) == 0)
+		if (PropertyName == GET_MEMBER_NAME_STRING_CHECKED(UMaterial, bUsedWithStaticMesh))
+		{
+			// Don't bother to allow changes on DeferredDecal or Volume, they have shaders mixed into LocalVertexFactory which are needed
+			return MaterialDomain == MD_Surface || MaterialDomain == MD_UI || MaterialDomain == MD_PostProcess || MaterialDomain == MD_LightFunction;
+		}
+		else if (FCString::Strncmp(*PropertyName, TEXT("bUsedWith"), 9) == 0)
 		{
 			return MaterialDomain == MD_DeferredDecal || MaterialDomain == MD_Surface || MaterialDomain == MD_Volume;
 		}

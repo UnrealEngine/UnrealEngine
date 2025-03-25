@@ -93,6 +93,7 @@ enum EMaterialUsage : int
 	MATUSAGE_VolumetricCloud,
 	MATUSAGE_HeterogeneousVolumes,
 	MATUSAGE_MaterialCache,
+	MATUSAGE_StaticMesh,
 
 	MATUSAGE_MAX,
 };

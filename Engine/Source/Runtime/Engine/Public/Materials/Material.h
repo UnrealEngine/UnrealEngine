@@ -836,7 +836,14 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Usage)
 	uint32 bUsedWithHeterogeneousVolumes : 1;
 
-	/** 
+	/**
+	 * Indicates that the material and its instances can be used on StaticMeshes, which is true by default on all Materials
+	 * This can be used to remove shaders which are not required, reducing shader compile time and memory usage
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Usage, AdvancedDisplay)
+	uint32 bUsedWithStaticMesh : 1;
+
+	/**
 	 * Indicates that the material and its instances can be used with Slate UI and UMG
 	 * This will result in the shaders required to support UI materials being compiled which will increase shader compile time and memory usage.
 	 */
