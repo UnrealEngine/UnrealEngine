@@ -1011,15 +1011,3 @@ TRefCountPtr<IPooledRenderTarget> AllocatePooledTexture(const FRDGTextureDesc& D
 {
 	return GRenderTargetPool.FindFreeElement(Desc, Name);
 }
-
-#if ENABLE_LOW_LEVEL_MEM_TRACKER || UE_MEMORY_TRACE_ENABLED
-TRefCountPtr<FRDGPooledBuffer> AllocatePooledBufferCurrentLLMTag(FRHICommandListBase& RHICmdList, const FRDGBufferDesc& Desc, const TCHAR* Name, ERDGPooledBufferAlignment Alignment)
-{
-	TRefCountPtr<FRDGPooledBuffer> RDGPooledBuffer =  AllocatePooledBuffer(Desc, Name, Alignment);
-	if (RDGPooledBuffer && RDGPooledBuffer->GetRHI())
-	{
-		RHICmdList.UpdateAllocationTags(RDGPooledBuffer->GetRHI());
-	}
-	return RDGPooledBuffer;
-}
-#endif

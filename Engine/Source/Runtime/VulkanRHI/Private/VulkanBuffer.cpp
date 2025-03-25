@@ -561,13 +561,3 @@ void FVulkanDynamicRHI::RHIUnlockBuffer(FRHICommandListBase& RHICmdList, FRHIBuf
 	FVulkanBuffer* Buffer = ResourceCast(BufferRHI);
 	Buffer->Unlock(RHICmdList);
 }
-
-#if ENABLE_LOW_LEVEL_MEM_TRACKER || UE_MEMORY_TRACE_ENABLED
-void FVulkanDynamicRHI::RHIUpdateAllocationTags(FRHICommandListBase& RHICmdList, FRHIBuffer* Buffer)
-{
-	check(RHICmdList.IsBottomOfPipe());
-	// LLM tracking happens through LLM_TRACK_VULKAN_HIGH_LEVEL_ALLOC but the pointer used is the heap itself, where buffers are sub-allocated, so it's not trivial to 
-	// move tags as long as we don't track the GPU VA directly
-}
-#endif
-

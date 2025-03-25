@@ -607,14 +607,6 @@ static void D3D11UpdateBufferStatsCommon(ID3D11Buffer* Buffer, int64 BufferSize,
 #endif
 }
 
-static void D3D11UpdateAllocationTags(ID3D11Buffer* Buffer, int64 BufferSize)
-{
-	// We do not track d3d11 allocations with LLM, only insights
-#if UE_MEMORY_TRACE_ENABLED
-	MemoryTrace_UpdateAlloc((uint64)Buffer, EMemoryTraceRootHeap::VideoMemory);
-#endif
-}
-
 void D3D11BufferStats::UpdateUniformBufferStats(ID3D11Buffer* Buffer, int64 BufferSize, bool bAllocating)
 {
 	UE::RHICore::UpdateGlobalUniformBufferStats(BufferSize, bAllocating);
@@ -643,21 +635,6 @@ void FD3D11DynamicRHI::UpdateMemoryStats()
 	}
 #endif // PLATFORM_WINDOWS && (STATS || CSV_PROFILER_STATS)
 }
-
-#if ENABLE_LOW_LEVEL_MEM_TRACKER || UE_MEMORY_TRACE_ENABLED
-void FD3D11DynamicRHI::RHIUpdateAllocationTags(FRHICommandListBase& RHICmdList, FRHIBuffer* BufferRHI)
-{
-	check(RHICmdList.IsBottomOfPipe());
-	FD3D11Buffer* Buffer = ResourceCast(BufferRHI);
-
-	if (ID3D11Buffer* Resource = Buffer->Resource)
-	{
-		const FRHIBufferDesc& BufferDesc = Buffer->GetDesc();
-
-		D3D11UpdateAllocationTags(Resource, BufferDesc.Size);
-	}
-}
-#endif // #if ENABLE_LOW_LEVEL_MEM_TRACKER || UE_MEMORY_TRACE_ENABLED
 
 ID3D11Device* FD3D11DynamicRHI::RHIGetDevice() const
 {

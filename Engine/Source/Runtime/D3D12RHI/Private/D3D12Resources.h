@@ -186,7 +186,6 @@ struct FD3D12ResourceDesc : public TZeroedStruct<FD3D12ResourceDesc>, D3D12_RESO
 
 class FD3D12Resource : public FThreadSafeRefCountedObject, public FD3D12DeviceChild, public FD3D12MultiNodeGPUObject
 {
-	friend class FD3D12Buffer;
 private:
 	TRefCountPtr<ID3D12Resource> Resource;
 	// Since certain formats cannot be aliased in D3D12, we have to create a separate ID3D12Resource that aliases the
@@ -415,18 +414,6 @@ public:
 #else // ENABLE_RESIDENCY_MANAGEMENT
 		return {};
 #endif // ENABLE_RESIDENCY_MANAGEMENT
-	}
-
-	template<typename TLambda>
-	FORCEINLINE_DEBUGGABLE void GetBackingHeapsGpuAddresses(TLambda&& Lambda) const
-	{
-		if (IsReservedResource())
-		{
-			for (TRefCountPtr<FD3D12Heap>& BackingHeap: ReservedResourceData->BackingHeaps)
-			{
-				Lambda(BackingHeap->GetGPUVirtualAddress(), BackingHeap->GetGPUVirtualAddress(), BackingHeap->GetHeapDesc().SizeInBytes);
-			}
-		}
 	}
 
 	struct FD3D12ResourceTypeHelper
@@ -1055,11 +1042,6 @@ public:
 	}
 
 	static void GetResourceDescAndAlignment(const FRHIBufferCreateDesc& CreateDesc, D3D12_RESOURCE_DESC& ResourceDesc, uint32& Alignment);
-
-	// There might be more than 1 VRAM allocation in case of reserved resources
-#if ENABLE_LOW_LEVEL_MEM_TRACKER || UE_MEMORY_TRACE_ENABLED
-	void UpdateAllocationTags() const;
-#endif
 
 	FD3D12LockedResource LockedData;
 	uint32 BufferAlignment = 0;

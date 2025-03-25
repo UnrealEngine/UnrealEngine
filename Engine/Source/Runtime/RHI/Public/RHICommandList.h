@@ -753,10 +753,6 @@ public:
 		GDynamicRHI->RHIUnlockBuffer(*this, Buffer);
 	}
 
-#if ENABLE_LOW_LEVEL_MEM_TRACKER || UE_MEMORY_TRACE_ENABLED
-	RHI_API void UpdateAllocationTags(FRHIBuffer* Buffer);
-#endif
-
 	// LockBufferMGPU / UnlockBufferMGPU may ONLY be called for buffers with the EBufferUsageFlags::MultiGPUAllocate flag set!
 	// And buffers with that flag set may not call the regular (single GPU) LockBuffer / UnlockBuffer.  The single GPU version
 	// of LockBuffer uses driver mirroring to propagate the updated buffer to other GPUs, while the MGPU / MultiGPUAllocate
