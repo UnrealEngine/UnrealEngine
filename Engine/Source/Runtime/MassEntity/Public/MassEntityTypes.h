@@ -308,19 +308,51 @@ struct MASSENTITY_API FMassArchetypeSharedFragmentValues
 		}
 	}
 
-	/** 
-	 * Adds Fragment to the collection. If a fragment of the given FMassSharedFragment subclass has already added then 
-	 * the function will return the previously added instance. In that case the function will also assert if the given type 
-	 * has been added as a CONST shared fragment and if not it will return an empty FConstSharedStruct
+	/**
+	 * Adds Fragment to the collection.
+	 * Method will ensure if a fragment of the given FMassConstSharedFragment subclass has already been added.
 	 */
-	FConstSharedStruct AddConstSharedFragment(const FConstSharedStruct& Fragment);
+	void Add(const FConstSharedStruct& Fragment)
+	{
+		(void)Add_GetRef(Fragment);
+	}
+
+	/** 
+	 * Adds Fragment to the collection.
+	 * Method will ensure if a fragment of the given FMassConstSharedFragment subclass has already been added.
+	 * In that case the method will return the previously added instance if the given type has been added
+	 * as a CONST shared fragment and if not it will return an empty FConstSharedStruct.
+	 */
+	FConstSharedStruct Add_GetRef(const FConstSharedStruct& Fragment);
+
+	UE_DEPRECATED(5.6, "Use Add or Add_GetRef instead depending on whether you need the return value.")
+		FConstSharedStruct AddConstSharedFragment(const FConstSharedStruct& Fragment)
+	{
+		return Add_GetRef(Fragment);
+	}
 
 	/**
-	 * Adds Fragment to the collection. If a fragment of the given FMassSharedFragment subclass has already added then
-	 * the function will return the previously added instance. In that case the function will also assert if the given type
-	 * has been added as a NON-CONST shared fragment and if not it will return an empty FSharedStruct
+	 * Adds Fragment to the collection.
+	 * Method will ensure if a fragment of the given FMassSharedFragment subclass has already been added.
 	 */
-	FSharedStruct AddSharedFragment(const FSharedStruct& Fragment);
+	void Add(const FSharedStruct& Fragment)
+	{
+		(void)Add_GetRef(Fragment);
+	}
+
+	/** 
+	 * Adds Fragment to the collection.
+	 * Method will ensure if a fragment of the given FMassSharedFragment subclass has already been added.
+	 * In that case the method will return the previously added instance if the given type has been added
+	 * as a NON-CONST shared fragment and if not it will return an empty FSharedStruct.
+	 */
+	FSharedStruct Add_GetRef(const FSharedStruct& Fragment);
+
+	UE_DEPRECATED(5.6, "Use Add or Add_GetRef instead depending on whether you need the return value.")
+	FSharedStruct AddSharedFragment(const FSharedStruct& Fragment)
+	{
+		return Add_GetRef(Fragment);
+	}
 
 	/**
 	 * Finds instances of fragment types given by Fragments and replaces their values with contents of respective

@@ -224,7 +224,7 @@ struct MASSSPAWNER_API FMassEntityTemplateData
 			if (!Composition.ConstSharedFragments.Contains(*FragmentType))
 			{
 				Composition.ConstSharedFragments.Add(*FragmentType);
-				SharedFragmentValues.AddConstSharedFragment(SharedFragment);
+				SharedFragmentValues.Add(SharedFragment);
 			}
 #if DO_ENSURE
 			else
@@ -245,7 +245,7 @@ struct MASSSPAWNER_API FMassEntityTemplateData
 			if (!Composition.SharedFragments.Contains(*FragmentType))
 			{
 				Composition.SharedFragments.Add(*FragmentType);
-				SharedFragmentValues.AddSharedFragment(SharedFragment);
+				SharedFragmentValues.Add(SharedFragment);
 			}
 	#if DO_ENSURE
 			else

@@ -19,7 +19,7 @@
  * data can be mutated. Use FConstStructView to prevent mutation of the actual struct data.
  * See FConstStructView for examples.
  */
-struct FStructView
+struct [[nodiscard]] FStructView
 {
 public:
 
@@ -40,7 +40,7 @@ public:
 
 	/** Creates a new FStructView from the templated struct. Note its not safe to make InStruct const ref as the original object may have been declared const */
 	template<typename T>
-	[[nodiscard]] static FStructView Make(T& InStruct)
+	static FStructView Make(T& InStruct)
 	{
 		UE::StructUtils::CheckStructType<T>();
 		return FStructView(TBaseStructure<T>::Get(), reinterpret_cast<uint8*>(&InStruct));
@@ -113,7 +113,7 @@ protected:
  *	TArray<TStructView<FTestStructBase>> TestArray;
  */
 template<typename BaseStructT>
-struct TStructView : FStructView
+struct [[nodiscard]] TStructView : FStructView
 {
 public:
 
@@ -199,7 +199,7 @@ public:
  * e.g. FStructView A; const FStructView B; A = B; // compiles as the struct B is pointing to can't be made to point at something else but A isn't const.
  * e.g. const FStructView A; FStructView B; A = B; // doesn't compile as attempting to make const view point at something else
  */
-struct FConstStructView
+struct [[nodiscard]] FConstStructView
 {
 public:
 
@@ -229,7 +229,7 @@ public:
 
 	/** Creates a new FConstStructView from the templated struct */
 	template<typename T>
-	[[nodiscard]] static FConstStructView Make(const T& Struct)
+	static FConstStructView Make(const T& Struct)
 	{
 		UE::StructUtils::CheckStructType<T>();
 		return FConstStructView(TBaseStructure<T>::Get(), reinterpret_cast<const uint8*>(&Struct));
@@ -308,7 +308,7 @@ protected:
  *	TArray<TConstStructView<FTestStructBase>> TestArray;
  */
 template<typename BaseStructT>
-struct TConstStructView : FConstStructView
+struct [[nodiscard]] TConstStructView : FConstStructView
 {
 	explicit TConstStructView() = default;
 

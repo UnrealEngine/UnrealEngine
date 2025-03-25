@@ -1492,7 +1492,7 @@ bool FMassEntityManager::AddConstSharedFragmentToEntity(const FMassEntityHandle 
 	const FMassArchetypeSharedFragmentValues& OldSharedFragmentValues = CurrentArchetype->GetSharedFragmentValues(Entity.Index);
 	check(!OldSharedFragmentValues.ContainsType(StructType));
 	FMassArchetypeSharedFragmentValues NewSharedFragmentValues(OldSharedFragmentValues);
-	NewSharedFragmentValues.AddConstSharedFragment(InConstSharedFragment);
+	NewSharedFragmentValues.Add(InConstSharedFragment);
 	NewSharedFragmentValues.Sort();
 
 	CurrentArchetype->MoveEntityToAnotherArchetype(Entity, *NewArchetype, &NewSharedFragmentValues);
@@ -1585,7 +1585,7 @@ bool FMassEntityManager::AddSharedFragmentToEntity(const FMassEntityHandle Entit
 	const FMassArchetypeSharedFragmentValues& OldSharedFragmentValues = CurrentArchetype->GetSharedFragmentValues(Entity.Index);
 	check(!OldSharedFragmentValues.ContainsType(StructType));
 	FMassArchetypeSharedFragmentValues NewSharedFragmentValues(OldSharedFragmentValues);
-	NewSharedFragmentValues.AddSharedFragment(InSharedFragment);
+	NewSharedFragmentValues.Add(InSharedFragment);
 	NewSharedFragmentValues.Sort();
 
 	CurrentArchetype->MoveEntityToAnotherArchetype(Entity, *NewArchetype, &NewSharedFragmentValues);

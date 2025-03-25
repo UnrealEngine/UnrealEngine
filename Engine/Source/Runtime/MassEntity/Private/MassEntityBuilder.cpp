@@ -459,13 +459,13 @@ void FEntityBuilder::CacheSharedFragmentValue()
 		{
 			check(SharedFragmentInstance.IsValid());
 			const FSharedStruct& SharedStruct = EntityManager->GetOrCreateSharedFragment(*SharedFragmentInstance.GetScriptStruct(), SharedFragmentInstance.GetMemory());
-			CachedSharedFragmentValues.AddSharedFragment(SharedStruct);
+			CachedSharedFragmentValues.Add(SharedStruct);
 		}
 		for (FInstancedStruct& ConstSharedFragmentInstance : ConstSharedFragments)
 		{
 			check(ConstSharedFragmentInstance.IsValid());
 			const FConstSharedStruct& ConstSharedStruct = EntityManager->GetOrCreateConstSharedFragment(*ConstSharedFragmentInstance.GetScriptStruct(), ConstSharedFragmentInstance.GetMemory());
-			CachedSharedFragmentValues.AddConstSharedFragment(ConstSharedStruct);
+			CachedSharedFragmentValues.Add(ConstSharedStruct);
 		}
 
 		CachedSharedFragmentValues.Sort();

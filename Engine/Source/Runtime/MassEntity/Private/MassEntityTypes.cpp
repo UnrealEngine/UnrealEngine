@@ -95,15 +95,17 @@ void FMassArchetypeCompositionDescriptor::DebugOutputDescription(FOutputDevice& 
 //-----------------------------------------------------------------------------
 // FMassArchetypeSharedFragmentValues
 //-----------------------------------------------------------------------------
-FConstSharedStruct FMassArchetypeSharedFragmentValues::AddConstSharedFragment(const FConstSharedStruct& Fragment)
+FConstSharedStruct FMassArchetypeSharedFragmentValues::Add_GetRef(const FConstSharedStruct& Fragment)
 {
 	check(Fragment.IsValid());
 	const UScriptStruct* StructType = Fragment.GetScriptStruct();
-	if (!ensureMsgf(ContainsType(StructType) == false, TEXT("Shared Fragment of type %s already added to FMassArchetypeSharedFragmentValues"), *GetNameSafe(StructType)))
+	if (ContainsType(StructType))
 	{
-		FConstSharedStruct ExistingSharedStruct = GetConstSharedFragmentStruct(StructType);
-		ensureMsgf(ExistingSharedStruct.IsValid(), TEXT("Shared Fragment of type %s already added as NON-CONST shared struct"), *GetNameSafe(StructType));
-		return ExistingSharedStruct;
+		FConstSharedStruct ExistingConstSharedStruct = GetConstSharedFragmentStruct(StructType);
+		ensureMsgf(false, TEXT("Shared Fragment of type %s already added to FMassArchetypeSharedFragmentValues%s")
+			, *GetNameSafe(StructType)
+			, ExistingConstSharedStruct.IsValid() ? TEXT("") : TEXT(" as NON-CONST shared struct"));
+		return ExistingConstSharedStruct;
 	}
 
 	check(StructType);
@@ -113,14 +115,16 @@ FConstSharedStruct FMassArchetypeSharedFragmentValues::AddConstSharedFragment(co
 	return StructInstance;
 }
 
-FSharedStruct FMassArchetypeSharedFragmentValues::AddSharedFragment(const FSharedStruct& Fragment)
+FSharedStruct FMassArchetypeSharedFragmentValues::Add_GetRef(const FSharedStruct& Fragment)
 {
 	check(Fragment.IsValid());
 	const UScriptStruct* StructType = Fragment.GetScriptStruct();
-	if (!ensureMsgf(ContainsType(StructType) == false, TEXT("Shared Fragment of type %s already added to FMassArchetypeSharedFragmentValues"), *GetNameSafe(StructType)))
+	if (ContainsType(StructType))
 	{
 		FSharedStruct ExistingSharedStruct = GetSharedFragmentStruct(StructType);
-		ensureMsgf(ExistingSharedStruct.IsValid(), TEXT("Shared Fragment of type %s already added as CONST shared struct"), *GetNameSafe(StructType));
+		ensureMsgf(false, TEXT("Shared Fragment of type %s already added to FMassArchetypeSharedFragmentValues%s")
+			, *GetNameSafe(StructType)
+			, ExistingSharedStruct.IsValid() ? TEXT("") : TEXT(" as CONST shared struct"));
 		return ExistingSharedStruct;
 	}
 

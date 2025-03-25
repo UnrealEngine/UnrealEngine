@@ -121,14 +121,14 @@ struct FMassEntityTemplateBuildContext
 
 	void AddConstSharedFragment(const FConstSharedStruct& InSharedFragment)
 	{
-		checkf(InSharedFragment.GetScriptStruct(), TEXT("Expecting a valide shared fragment type"));
+		checkf(InSharedFragment.GetScriptStruct(), TEXT("Expecting a valid shared fragment type"));
 		TypeAdded(*InSharedFragment.GetScriptStruct());
 		TemplateData.AddConstSharedFragment(InSharedFragment);
 	}
 
 	void AddSharedFragment(const FSharedStruct& InSharedFragment)
 	{
-		checkf(InSharedFragment.GetScriptStruct(), TEXT("Expecting a valide shared fragment type"));
+		checkf(InSharedFragment.GetScriptStruct(), TEXT("Expecting a valid shared fragment type"));
 		TypeAdded(*InSharedFragment.GetScriptStruct());
 		TemplateData.AddSharedFragment(InSharedFragment);
 	}

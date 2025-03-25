@@ -624,7 +624,7 @@ struct FQueryTest_AllOptional : FEntityTestBase
 			FTestSharedFragment_Int FragmentInstance;
 			FSharedStruct SharedFragmentInstance = FSharedStruct::Make(FragmentInstance);
 			FMassArchetypeSharedFragmentValues SharedFragmentValues;
-			SharedFragmentValues.AddSharedFragment(SharedFragmentInstance);
+			SharedFragmentValues.Add(SharedFragmentInstance);
 
 			FMassArchetypeEntityCollection Collection(IntsArchetype, MakeArrayView(&Entities[CurrentEntityIndex++], 1), FMassArchetypeEntityCollection::EDuplicatesHandling::NoDuplicates);
 			EntityManager->BatchAddSharedFragmentsForEntities(MakeArrayView(&Collection, 1), SharedFragmentValues);
@@ -634,7 +634,7 @@ struct FQueryTest_AllOptional : FEntityTestBase
 			FTestSharedFragment_Float FragmentInstance;
 			FSharedStruct SharedFragmentInstance = FSharedStruct::Make(FragmentInstance);
 			FMassArchetypeSharedFragmentValues SharedFragmentValues;
-			SharedFragmentValues.AddSharedFragment(SharedFragmentInstance);
+			SharedFragmentValues.Add(SharedFragmentInstance);
 
 			FMassArchetypeEntityCollection Collection(IntsArchetype, MakeArrayView(&Entities[CurrentEntityIndex++], 1), FMassArchetypeEntityCollection::EDuplicatesHandling::NoDuplicates);
 			EntityManager->BatchAddSharedFragmentsForEntities(MakeArrayView(&Collection, 1), SharedFragmentValues);
@@ -786,7 +786,7 @@ struct FQueryTest_JustASharedFragment : FEntityTestBase
 			FTestSharedFragment_Int FragmentInstance;
 			FSharedStruct SharedFragmentInstance = FSharedStruct::Make(FragmentInstance);
 			FMassArchetypeSharedFragmentValues SharedFragmentValues;
-			SharedFragmentValues.AddSharedFragment(SharedFragmentInstance);
+			SharedFragmentValues.Add(SharedFragmentInstance);
 
 			FMassArchetypeEntityCollection Collection(IntsArchetype, MakeArrayView(&Entities[CurrentEntityIndex++], 1), FMassArchetypeEntityCollection::EDuplicatesHandling::NoDuplicates);
 			EntityManager->BatchAddSharedFragmentsForEntities(MakeArrayView(&Collection, 1), SharedFragmentValues);
@@ -796,7 +796,7 @@ struct FQueryTest_JustASharedFragment : FEntityTestBase
 			FTestSharedFragment_Float FragmentInstance;
 			FSharedStruct SharedFragmentInstance = FSharedStruct::Make(FragmentInstance);
 			FMassArchetypeSharedFragmentValues SharedFragmentValues;
-			SharedFragmentValues.AddSharedFragment(SharedFragmentInstance);
+			SharedFragmentValues.Add(SharedFragmentInstance);
 
 			FMassArchetypeEntityCollection Collection(IntsArchetype, MakeArrayView(&Entities[CurrentEntityIndex++], 1), FMassArchetypeEntityCollection::EDuplicatesHandling::NoDuplicates);
 			EntityManager->BatchAddSharedFragmentsForEntities(MakeArrayView(&Collection, 1), SharedFragmentValues);
