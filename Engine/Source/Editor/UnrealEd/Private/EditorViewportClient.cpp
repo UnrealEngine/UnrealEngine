@@ -5184,7 +5184,7 @@ bool FEditorViewportClient::ShouldOrbitCamera() const
 
 		if (!GetDefault<ULevelEditorViewportSettings>()->bUseUE3OrbitControls)
 		{
-			bDesireOrbit = IsAltPressed() && !IsCtrlPressed() && !IsShiftPressed();
+			bDesireOrbit = (IsAltPressed() && !ModeTools->HasOngoingTransform()) && !IsCtrlPressed() && !IsShiftPressed();
 		}
 		else
 		{
