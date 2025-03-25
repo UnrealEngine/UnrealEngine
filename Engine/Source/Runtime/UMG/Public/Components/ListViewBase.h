@@ -778,7 +778,7 @@ private:
 #define IMPLEMENT_TYPED_UMG_LIST(ItemType, ListPropertyName)	\
 protected:	\
 	virtual SListView<ItemType>* GetMyListView() const override { return ListPropertyName.Get(); }	\
-	virtual uint32 GetOwningUserIndex() const override \
+	virtual uint32 GetOwningUserIndex() const override	\
 	{	\
 		const ULocalPlayer* LocalPlayer = GetOwningLocalPlayer();	\
 		int32 SlateUserIndex = LocalPlayer ? FSlateApplication::Get().GetUserIndexForController(LocalPlayer->GetControllerId()) : 0;	\
@@ -796,7 +796,7 @@ private:	\
 	mutable FOnFinishedScrolling OnFinishedScrollingEvent;	\
 	mutable FOnItemExpansionChanged OnItemExpansionChangedEvent;	\
 	mutable FOnGetEntryClassForItem OnGetEntryClassForItemDelegate;	\
-	mutable FOnIsItemSelectableOrNavigable OnIsItemSelectableOrNavigableDelegate; \
+	mutable FOnIsItemSelectableOrNavigable OnIsItemSelectableOrNavigableDelegate;	\
 public:	\
 	virtual TSubclassOf<UUserWidget> GetDefaultEntryClass() const override { return EntryWidgetClass; }	\
 	virtual FSimpleListItemEvent& OnItemClicked() const override { return OnItemClickedEvent; }	\
@@ -807,5 +807,5 @@ public:	\
 	virtual FOnListViewScrolled& OnListViewScrolled() const override { return OnListViewScrolledEvent; }	\
 	virtual FOnFinishedScrolling& OnFinishedScrolling() const override { return OnFinishedScrollingEvent; }	\
 	virtual FOnItemExpansionChanged& OnItemExpansionChanged() const override { return OnItemExpansionChangedEvent; }	\
-	virtual FOnGetEntryClassForItem& OnGetEntryClassForItem() const override { return OnGetEntryClassForItemDelegate; } \
+	virtual FOnGetEntryClassForItem& OnGetEntryClassForItem() const override { return OnGetEntryClassForItemDelegate; }	\
 	virtual FOnIsItemSelectableOrNavigable& OnIsItemSelectableOrNavigable() const override { return OnIsItemSelectableOrNavigableDelegate; }

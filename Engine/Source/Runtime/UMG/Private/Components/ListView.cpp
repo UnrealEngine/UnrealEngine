@@ -368,6 +368,11 @@ void UListView::OnListViewFinishedScrollingInternal()
 	BP_OnListViewFinishedScrolling.Broadcast();
 }
 
+bool UListView::OnIsSelectableOrNavigableInternal(UObject* FirstSelectedItem)
+{
+	return BP_OnIsItemSelectableOrNavigable.IsBound() ? BP_OnIsItemSelectableOrNavigable.Execute(FirstSelectedItem) : ITypedUMGListView::OnIsSelectableOrNavigableInternal(FirstSelectedItem);
+}
+
 void UListView::InitHorizontalEntrySpacing(float InHorizontalEntrySpacing)
 {
 	ensureMsgf(!MyListView.IsValid(), TEXT("The SWidget is already created."));
