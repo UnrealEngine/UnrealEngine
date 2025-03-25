@@ -32,6 +32,7 @@ public class AudioInsights : ModuleRules
 				"SlateCore",
 				"TraceAnalysis",
 				"TraceLog",
+				"ToolMenus",
 			}
 		);
 
