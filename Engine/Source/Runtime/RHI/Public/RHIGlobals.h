@@ -720,6 +720,9 @@ struct FRHIGlobals
 	/** True if RHI needs the transitions from the high level for COPYSRC/COPYDEST*/
 	bool NeedExtraTransitions = false;
 
+	/** True if RHI is unable to service transitioning to ERHIAccess::Discard from all pipes to async compute. */
+	bool NeedsTransientDiscardOnGraphicsWorkaround = false;
+
 	/** True if RHI always needs the state of both planes (depth|stencil) for transitions */
 	bool NeedsAllPlanes = false;
 

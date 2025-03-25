@@ -378,7 +378,7 @@ void FRDGTransientResourceAllocator::ReleasePendingDeallocations()
 
 		for (FRDGTransientRenderTarget* RenderTarget : PendingDeallocationList)
 		{
-			FRHITransientAllocationFences Fences;
+			FRHITransientAllocationFences Fences(ERHIPipeline::Graphics);
 			Fences.SetGraphics(0);
 			Allocator->DeallocateMemory(RenderTarget->Texture, Fences);
 			Transitions.Emplace(RenderTarget->Texture->GetRHI(), ERHIAccess::Unknown, ERHIAccess::Discard);

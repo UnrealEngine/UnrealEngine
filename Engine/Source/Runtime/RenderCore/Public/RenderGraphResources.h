@@ -48,6 +48,20 @@ struct FRDGProducerState
 	FRDGViewHandle NoUAVBarrierHandle;
 };
 
+/** Barrier location controls where the barrier is 'Ended' relative to the pass lambda being executed.
+ *  Most barrier locations are done in the prologue prior to the executing lambda. But certain cases
+ *  like an aliasing discard operation need to be done *after* the pass being invoked. Therefore, when
+ *  adding a transition the user can specify where to place the barrier.
+ */
+enum class ERDGBarrierLocation : uint8
+{
+	/** The barrier occurs in the prologue of the pass (before execution). */
+	Prologue,
+
+	/** The barrier occurs in the epilogue of the pass (after execution). */
+	Epilogue
+};
+
 using FRDGProducerStatesByPipeline = TRHIPipelineArray<FRDGProducerState>;
 
 /** Used for tracking the state of an individual subresource during execution. */
@@ -105,6 +119,9 @@ struct FRDGSubresourceState
 
 	/** The last used transition flags on the pass. */
 	EResourceTransitionFlags Flags = EResourceTransitionFlags::None;
+
+	/** Used to specify whether the state is applied during the prologue or epilogue of the pass. This is only used when transitioning on the same pass / pipe. */
+	ERDGBarrierLocation BarrierLocation = ERDGBarrierLocation::Prologue;
 };
 
 using FRDGTextureSubresourceState = TRDGTextureSubresourceArray<FRDGSubresourceState*, FRDGArrayAllocator>;

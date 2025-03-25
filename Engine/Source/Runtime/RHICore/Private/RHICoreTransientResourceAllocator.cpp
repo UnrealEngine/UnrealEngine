@@ -10,13 +10,6 @@
 #include "RHICoreNvidiaAftermath.h"
 #include "RHICore.h"
 
-static bool GRHITransientAllocatorSeparateAsyncComputeHeap = false;
-static FAutoConsoleVariableRef CVarRHITransientAllocatorSeparateAsyncComputeHeap(
-	TEXT("RHI.TransientAllocator.SeparateAsyncComputeHeap"),
-	GRHITransientAllocatorSeparateAsyncComputeHeap,
-	TEXT("If enabled, async compute only allocations are put in their own separate heap."),
-	ECVF_RenderThreadSafe);
-
 static bool GRHITransientAllocatorParallelResourceCreation = true;
 static FAutoConsoleVariableRef CVarRHITransientAllocatorParallelResourceCreation(
 	TEXT("RHI.TransientAllocator.ParallelResourceCreation"),
@@ -386,7 +379,7 @@ FRHITransientTexture* FRHITransientHeap::CreateTexture(
 	});
 
 	check(Texture);
-	Texture->Acquire(DebugName, Fences.GetSinglePipeline(), CurrentAllocatorCycle);
+	Texture->Acquire(DebugName, Fences.GetSinglePipeline(), Fences.GetPipelines(), CurrentAllocatorCycle);
 	AllocateMemoryInternal(Texture, Allocation);
 	Stats.AllocateTexture(Allocation.Size);
 	return Texture;
@@ -422,7 +415,7 @@ FRHITransientBuffer* FRHITransientHeap::CreateBuffer(
 	});
 
 	check(Buffer);
-	Buffer->Acquire(DebugName, Fences.GetSinglePipeline(), CurrentAllocatorCycle);
+	Buffer->Acquire(DebugName, Fences.GetSinglePipeline(), Fences.GetPipelines(), CurrentAllocatorCycle);
 	AllocateMemoryInternal(Buffer, Allocation);
 	Stats.AllocateBuffer(Allocation.Size);
 	return Buffer;
@@ -449,7 +442,7 @@ void FRHITransientHeap::AllocateMemoryInternal(FRHITransientResource* Resource, 
 
 void FRHITransientHeap::DeallocateMemoryInternal(FRHITransientResource* Resource, const FRHITransientAllocationFences& Fences)
 {
-	Resource->Discard();
+	Resource->Discard(Fences);
 	Allocator.Deallocate(Resource, Fences);
 }
 
@@ -1419,7 +1412,7 @@ FRHITransientTexture* FRHITransientResourcePageAllocator::CreateTexture(
 	const float FastPoolPercentageRequested = bFastPool ? CreateInfo.FastVRAMPercentage / 255.f : 0.f;
 
 	check(Texture);
-	Texture->Acquire(DebugName, Fences.GetSinglePipeline(), CurrentCycle);
+	Texture->Acquire(DebugName, Fences.GetSinglePipeline(), Fences.GetPipelines(), CurrentCycle);
 	AllocateMemoryInternal(Texture, DebugName, Fences, bFastPool, FastPoolPercentageRequested);
 	Stats.AllocateTexture(Texture->GetSize());
 	IF_RHICORE_TRANSIENT_ALLOCATOR_DEBUG(ActiveResources.Emplace(Texture));
@@ -1438,7 +1431,7 @@ FRHITransientBuffer* FRHITransientResourcePageAllocator::CreateBuffer(
 	});
 
 	check(Buffer);
-	Buffer->Acquire(DebugName, Fences.GetSinglePipeline(), CurrentCycle);
+	Buffer->Acquire(DebugName, Fences.GetSinglePipeline(), Fences.GetPipelines(), CurrentCycle);
 	AllocateMemoryInternal(Buffer, DebugName, Fences, EnumHasAnyFlags(CreateInfo.Usage, EBufferUsageFlags::FastVRAM), false);
 	Stats.AllocateBuffer(Buffer->GetSize());
 	IF_RHICORE_TRANSIENT_ALLOCATOR_DEBUG(ActiveResources.Emplace(Buffer));
@@ -1484,7 +1477,7 @@ void FRHITransientResourcePageAllocator::AllocateMemoryInternal(FRHITransientRes
 
 void FRHITransientResourcePageAllocator::DeallocateMemoryInternal(FRHITransientResource* Resource, const FRHITransientAllocationFences& Fences)
 {
-	Resource->Discard();
+	Resource->Discard(Fences);
 
 	for (const FRHITransientPagePoolAllocation& Allocation : Resource->GetPageAllocation().PoolAllocations)
 	{

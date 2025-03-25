@@ -4045,6 +4045,7 @@ void FRDGBuilder::AddLastTextureTransition(FRDGTexture* Texture)
 	if (Texture->DiscardPass.IsValid())
 	{
 		SubresourceStateAfter.SetPass(GetPassPipeline(Texture->DiscardPass), Texture->DiscardPass);
+		SubresourceStateAfter.BarrierLocation = ERDGBarrierLocation::Epilogue;
 		SubresourceStateAfter.Access = ERHIAccess::Discard;
 	}
 	else
@@ -4133,8 +4134,8 @@ void FRDGBuilder::AddLastBufferTransition(FRDGBuffer* Buffer)
 	// Texture is using the RHI transient allocator. Transition it back to Discard in the final pass it is used.
 	if (Buffer->DiscardPass.IsValid())
 	{
-		const FRDGPassHandle MaxDiscardPass(FMath::Min<uint32>(Buffer->TransientBuffer->GetDiscardPass(), GetEpiloguePassHandle().GetIndex()));
-		StateAfter->SetPass(GetPassPipeline(MaxDiscardPass), MaxDiscardPass);
+		StateAfter->SetPass(GetPassPipeline(Buffer->DiscardPass), Buffer->DiscardPass);
+		StateAfter->BarrierLocation = ERDGBarrierLocation::Epilogue;
 		StateAfter->Access = ERHIAccess::Discard;
 	}
 	else
@@ -4351,32 +4352,43 @@ void FRDGBuilder::AddTransition(
 	const FRDGPassHandlesByPipeline& PassesBefore = StateBefore.LastPass;
 	const FRDGPassHandlesByPipeline& PassesAfter = StateAfter.FirstPass;
 
-	// 1-to-1 or 1-to-N pipe transition.
-	if (PipelinesBefore != ERHIPipeline::All)
+	// 1-to-1 same-pipe transition
+	if (PipelinesBefore == PipelinesAfter && PipelinesAfter != ERHIPipeline::All)
 	{
-		const FRDGPassHandle BeginPassHandle = StateBefore.GetLastPass();
-		const FRDGPassHandle FirstEndPassHandle = StateAfter.GetFirstPass();
+		const FRDGPassHandle BeginPassHandle = StateBefore.LastPass[PipelinesAfter];
+		const FRDGPassHandle EndPassHandle   = StateAfter.FirstPass[PipelinesAfter];
 
-		FRDGPass* BeginPass = nullptr;
-		FRDGBarrierBatchBegin* BarriersToBegin = nullptr;
-
-		// Issue the begin in the epilogue of the begin pass if the barrier is being split across multiple passes or the barrier end is in the epilogue.
-		if (BeginPassHandle < FirstEndPassHandle)
+		// Split the transition from the epilogue of the begin pass to the prologue of the end pass.
+		if (BeginPassHandle < EndPassHandle)
 		{
-			BeginPass = GetEpilogueBarrierPass(BeginPassHandle);
-			BarriersToBegin = &BeginPass->GetEpilogueBarriersToBeginFor(Allocators.Transition, TransitionCreateQueue, PipelinesAfter);
+			FRDGPass* BeginPass = GetEpilogueBarrierPass(BeginPassHandle);
+			FRDGBarrierBatchBegin* BarriersToBegin = &BeginPass->GetEpilogueBarriersToBeginFor(Allocators.Transition, TransitionCreateQueue, PipelinesAfter);
+			BarriersToBegin->AddTransition(Resource, TransitionInfo);
+			AddToPrologueBarriersToEnd(EndPassHandle, *BarriersToBegin);
 		}
-		// This is an immediate prologue transition in the same pass. Issue the begin in the prologue.
+		// This is an immediate transition in the same pass on the same pipe done in the epilogue of the pass.
+		else if (StateAfter.BarrierLocation == ERDGBarrierLocation::Epilogue)
+		{
+			FRDGPass* BeginPass = GetEpilogueBarrierPass(BeginPassHandle);
+			FRDGBarrierBatchBegin* BarriersToBegin = &BeginPass->GetEpilogueBarriersToBeginFor(Allocators.Transition, TransitionCreateQueue, PipelinesAfter);
+			BarriersToBegin->AddTransition(Resource, TransitionInfo);
+			AddToEpilogueBarriersToEnd(EndPassHandle, *BarriersToBegin);
+		}
+		// This is an immediate transition in the same pass on the same pipe done in the prologue of the pass.
 		else
 		{
-			checkf(PipelinesAfter == ERHIPipeline::Graphics,
-				TEXT("Attempted to queue an immediate async pipe transition for %s. Pipelines: %s. Async transitions must be split."),
-				Resource->Name, *GetRHIPipelineName(PipelinesAfter));
-
-			BeginPass = GetPrologueBarrierPass(BeginPassHandle);
-			BarriersToBegin = &BeginPass->GetPrologueBarriersToBegin(Allocators.Transition, TransitionCreateQueue);
+			FRDGPass* BeginPass = GetPrologueBarrierPass(BeginPassHandle);
+			FRDGBarrierBatchBegin* BarriersToBegin = &BeginPass->GetPrologueBarriersToBegin(Allocators.Transition, TransitionCreateQueue);
+			BarriersToBegin->AddTransition(Resource, TransitionInfo);
+			AddToPrologueBarriersToEnd(EndPassHandle, *BarriersToBegin);
 		}
-
+	}
+	// 1-to-1 or 1-to-N cross-pipe transition.
+	else if (PipelinesBefore != ERHIPipeline::All)
+	{
+		const FRDGPassHandle BeginPassHandle = StateBefore.LastPass[PipelinesBefore];
+		FRDGPass* BeginPass = GetEpilogueBarrierPass(BeginPassHandle);
+		FRDGBarrierBatchBegin* BarriersToBegin = &BeginPass->GetEpilogueBarriersToBeginFor(Allocators.Transition, TransitionCreateQueue, PipelinesAfter);
 		BarriersToBegin->AddTransition(Resource, TransitionInfo);
 
 		for (ERHIPipeline Pipeline : MakeFlagsRange(ERHIPipeline::All))
@@ -4407,13 +4419,9 @@ void FRDGBuilder::AddTransition(
 			}
 		}
 	}
-	// N-to-1 or N-to-N transition.
+	// N-to-1 or N-to-N
 	else
 	{
-		checkf(StateBefore.GetLastPass() != StateAfter.GetFirstPass(),
-			TEXT("Attempted to queue a transition for resource '%s' from '%s' to '%s', but previous and next passes are the same on one pipe."),
-			Resource->Name, *GetRHIPipelineName(PipelinesBefore), *GetRHIPipelineName(PipelinesAfter));
-
 		FRDGBarrierBatchBeginId Id;
 		Id.PipelinesAfter = PipelinesAfter;
 		for (ERHIPipeline Pipeline : MakeFlagsRange(ERHIPipeline::All))
@@ -4442,7 +4450,18 @@ void FRDGBuilder::AddTransition(
 
 		for (ERHIPipeline Pipeline : MakeFlagsRange(PipelinesAfter))
 		{
-			AddToPrologueBarriersToEnd(PassesAfter[Pipeline], *BarriersToBegin);
+			FRDGPassHandle PassAfter = PassesAfter[Pipeline];
+
+			// If the end pass is the same as the begin pass on one pipe, end it in the epilogue instead.
+			if (PassesBefore[Pipeline] == PassesAfter[Pipeline])
+			{
+				check(StateAfter.BarrierLocation == ERDGBarrierLocation::Epilogue);
+				AddToEpilogueBarriersToEnd(PassAfter, *BarriersToBegin);
+			}
+			else
+			{
+				AddToPrologueBarriersToEnd(PassAfter, *BarriersToBegin);
+			}
 		}
 	}
 }
@@ -4479,11 +4498,13 @@ void FRDGBuilder::AddAliasingTransition(FRDGPassHandle BeginPassHandle, FRDGPass
 
 FRHITransientAllocationFences FRDGBuilder::GetAllocateFences(FRDGViewableResource* Resource) const
 {
-	FRHITransientAllocationFences Fences;
-
 	FRDGPassHandle FirstPassHandle = Resource->FirstPass;
 
-	if (GetPassPipeline(FirstPassHandle) == ERHIPipeline::Graphics)
+	ERHIPipeline Pipeline = GetPassPipeline(FirstPassHandle);
+
+	FRHITransientAllocationFences Fences(Pipeline);
+
+	if (Pipeline == ERHIPipeline::Graphics)
 	{
 		Fences.SetGraphics(FirstPassHandle.GetIndex());
 	}
@@ -4507,8 +4528,12 @@ FRHITransientAllocationFences FRDGBuilder::GetDeallocateFences(FRDGViewableResou
 	FRDGPassHandle GraphicsForkPass;
 	FRDGPassHandle GraphicsJoinPass;
 
+	ERHIPipeline Pipelines = GraphicsPassHandle.IsValid() ? ERHIPipeline::Graphics : ERHIPipeline::None;
+
 	if (AsyncComputePassHandle.IsValid())
 	{
+		Pipelines |= ERHIPipeline::AsyncCompute;
+
 		const FRDGPass* Pass = Passes[AsyncComputePassHandle];
 		GraphicsForkPass = Pass->GraphicsForkPass;
 		GraphicsJoinPass = Pass->GraphicsJoinPass;
@@ -4528,7 +4553,7 @@ FRHITransientAllocationFences FRDGBuilder::GetDeallocateFences(FRDGViewableResou
 		}
 	}
 
-	FRHITransientAllocationFences Fences;
+	FRHITransientAllocationFences Fences(Pipelines);
 
 	if (GraphicsPassHandle.IsValid())
 	{
