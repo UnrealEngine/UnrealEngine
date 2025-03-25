@@ -58,7 +58,10 @@ public:
 		}
 	}
 
+	static void WaitForAsyncCleanupTask();
 	static void WaitForAsyncDeleteTask();
+
+	static const FGraphEventRef& GetAsyncCleanupTask();
 
 private:
 	void LazyInit();

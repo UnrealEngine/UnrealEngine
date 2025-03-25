@@ -639,6 +639,16 @@ public:
 		return EnumHasAnyFlags(CommonShowFlags, ESceneRenderCommonShowFlags::HitProxies)  == EngineShowFlags.HitProxies
 			&& EnumHasAnyFlags(CommonShowFlags, ESceneRenderCommonShowFlags::PathTracing) == EngineShowFlags.PathTracing;
 	}
+	
+	static void WaitForAsyncCleanupTask()
+	{
+		check(IsInRenderingThread());
+		if (AsyncTasks.Cleanup)
+		{
+			AsyncTasks.Cleanup->Wait();
+			AsyncTasks.Cleanup = {};
+		}
+	}
 
 	static void WaitForAsyncDeleteTask()
 	{
@@ -648,6 +658,11 @@ public:
 			AsyncTasks.Delete->Wait();
 			AsyncTasks = {};
 		}
+	}
+
+	static const FGraphEventRef& GetAsyncCleanupTask()
+	{
+		return AsyncTasks.Cleanup;
 	}
 
 private:
@@ -1105,4 +1120,14 @@ bool FSceneRenderBuilder::IsCompatible(const FEngineShowFlags& EngineShowFlags) 
 void FSceneRenderBuilder::WaitForAsyncDeleteTask()
 {
 	FSceneRenderProcessor::WaitForAsyncDeleteTask();
+}
+
+void FSceneRenderBuilder::WaitForAsyncCleanupTask()
+{
+	FSceneRenderProcessor::WaitForAsyncCleanupTask();
+}
+
+const FGraphEventRef& FSceneRenderBuilder::GetAsyncCleanupTask()
+{
+	return FSceneRenderProcessor::GetAsyncCleanupTask();
 }

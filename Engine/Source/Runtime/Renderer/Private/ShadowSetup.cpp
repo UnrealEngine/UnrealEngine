@@ -42,6 +42,7 @@
 #include "LineTypes.h"
 #include "SceneCulling/SceneCulling.h"
 #include "ReadOnlyCVARCache.h"
+#include "SceneRenderBuilder.h"
 
 using namespace UE::Geometry;
 using namespace ShadowRendering;
@@ -5302,9 +5303,13 @@ void FSceneRenderer::BeginGatherShadowPrimitives(FDynamicShadowsTaskData* TaskDa
 	ShadowSetupPrerequisites.AddPrerequisites(Scene->GetCacheMeshDrawCommandsTask());
 	ShadowSetupPrerequisites.Trigger();
 
+	// The FSceneRenderBuilder clean-up task clears shadow mesh passes. Cached pre-shadows are the only shadow type that is persistently
+	// reused from render-to-render and those need to be cleaned up prior to generating new mesh draw commands for the current scene.
+
 	if (!TaskData->bMultithreadedCreateAndFilterShadows)
 	{
 		ShadowSetupPrerequisites.Wait();
+		FSceneRenderBuilder::WaitForAsyncCleanupTask();
 		CreateDynamicShadows(*TaskData);
 	}
 
@@ -5313,6 +5318,7 @@ void FSceneRenderer::BeginGatherShadowPrimitives(FDynamicShadowsTaskData* TaskDa
 		if (TaskData->PreShadows.Num() || TaskData->ViewDependentWholeSceneShadows.Num())
 		{
 			ShadowSetupPrerequisites.Wait();
+			FSceneRenderBuilder::WaitForAsyncCleanupTask();
 			FGatherShadowPrimitivesPrepareTask(*TaskData).AnyThreadTask();
 
 			if (!TaskData->bRunningEarly)
@@ -5337,6 +5343,7 @@ void FSceneRenderer::BeginGatherShadowPrimitives(FDynamicShadowsTaskData* TaskDa
 	{
 		FGraphEventArray Prereqs;
 		Prereqs.Emplace(CreateCompatibilityGraphEvent(ShadowSetupPrerequisites));
+		Prereqs.Emplace(FSceneRenderBuilder::GetAsyncCleanupTask());
 
 		TaskData->TaskEvent = TGraphTask<FGatherShadowPrimitivesPrepareTask>::CreateTask(&Prereqs).ConstructAndDispatchWhenReady(*TaskData);
 	}
