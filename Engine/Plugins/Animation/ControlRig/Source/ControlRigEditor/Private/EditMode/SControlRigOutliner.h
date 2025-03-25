@@ -110,7 +110,7 @@ class FMultiRigTreeElement : public TSharedFromThis<FMultiRigTreeElement>
 {
 public:
 	FMultiRigTreeElement(const FMultiRigData& InData, TWeakPtr<SMultiRigHierarchyTreeView> InTreeView,ERigTreeFilterResult InFilterResult);
-public:
+
 	/** Element Data to display */
 	FMultiRigData Data;
 	TArray<TSharedPtr<FMultiRigTreeElement>> Children;
@@ -138,9 +138,11 @@ public:
 
 	void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& OwnerTable, TSharedRef<FMultiRigTreeElement> InRigTreeElement, TSharedPtr<SMultiRigHierarchyTreeView> InTreeView, const FRigTreeDisplaySettings& InSettings, bool bPinned);
 	static TPair<const FSlateBrush*, FSlateColor> GetBrushForElementType(const URigHierarchy* InHierarchy, const FMultiRigData& InData);
+	virtual const FSlateBrush* GetBorder() const override;
 
 private:
 	TWeakPtr<FMultiRigTreeElement> WeakRigTreeElement;
+	TSharedPtr<SMultiRigHierarchyTreeView> TreeView;
 	FMultiRigTreeDelegates Delegates;
 
 	FText GetDisplayName() const;
@@ -214,6 +216,8 @@ public:
 	 * Note that the refresh function will be set to RefreshTreeView if no function is passed. 
 	 * InRefreshFunction can capture what's necessary if anything has to be done once the tree rebuilt. */
 	void RequestTreeViewRefresh(TFunction<void()>&& InRefreshFunction = nullptr);
+
+	TSharedPtr<FMultiRigTreeElement> GetParentElement(TSharedPtr<FMultiRigTreeElement> InElement) const;
 	
 private:
 

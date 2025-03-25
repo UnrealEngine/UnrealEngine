@@ -252,6 +252,7 @@ void FMultiRigTreeElement::RefreshDisplaySettings(const URigHierarchy* InHierarc
 void SMultiRigHierarchyItem::Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& OwnerTable, TSharedRef<FMultiRigTreeElement> InRigTreeElement, TSharedPtr<SMultiRigHierarchyTreeView> InTreeView, const FRigTreeDisplaySettings& InSettings, bool bPinned)
 {
 	WeakRigTreeElement = InRigTreeElement;
+	TreeView = InTreeView;
 	Delegates = InTreeView->GetTreeDelegates();
 
 	
@@ -434,6 +435,47 @@ TPair<const FSlateBrush*, FSlateColor> SMultiRigHierarchyItem::GetBrushForElemen
 	}
 
 	return TPair<const FSlateBrush*, FSlateColor>(Brush, Color);
+}
+
+const FSlateBrush* SMultiRigHierarchyItem::GetBorder() const
+{
+	if (!TreeView.IsValid())
+	{
+		return STableRow<TSharedPtr<FMultiRigTreeElement>>::GetBorder(); 
+	}
+	
+	TArray<TSharedPtr<FMultiRigTreeElement>> SelectedElements = TreeView->GetSelectedItems();
+	for (TSharedPtr<FMultiRigTreeElement> Selected : SelectedElements)
+	{
+		TSharedPtr<FMultiRigTreeElement> Cur = Selected;
+		if (Cur == WeakRigTreeElement)
+		{
+			// item selected
+			return &Style->ActiveHighlightedBrush;
+		}
+		else
+		{
+			bool bAnyDescendantSelected = false;
+			while (Cur)
+			{
+				if (Cur == WeakRigTreeElement)
+				{
+					bAnyDescendantSelected = true;
+					break;
+				}
+				else
+				{
+					Cur = TreeView->GetParentElement(Cur);
+				}
+			}
+			if (bAnyDescendantSelected)
+			{
+				// Descendant selected
+				return &Style->InactiveHighlightedBrush;
+			}
+		}
+	}
+	return STableRow<TSharedPtr<FMultiRigTreeElement>>::GetBorder();
 }
 
 //////////////////////////////////////////////////////////////
@@ -859,6 +901,24 @@ bool SMultiRigHierarchyTreeView::RemoveElement(const FMultiRigData& InData)
 
 	RootElements.Remove(*FoundItem);
 	return ElementMap.Remove(InData) > 0;
+}
+
+TSharedPtr<FMultiRigTreeElement> SMultiRigHierarchyTreeView::GetParentElement(TSharedPtr<FMultiRigTreeElement> InElement) const
+{
+	if (!InElement.IsValid())
+	{
+		return nullptr;
+	}
+
+	if (const FMultiRigData* Parent = ParentMap.Find(InElement->Data))
+	{
+		if (const TSharedPtr<FMultiRigTreeElement>* ParentElement = ElementMap.Find(*Parent))
+		{
+			return *ParentElement;
+		}
+	}
+
+	return nullptr;
 }
 
 void SMultiRigHierarchyTreeView::RequestTreeViewRefresh(TFunction<void()>&& InRefreshFunction)
@@ -1483,15 +1543,6 @@ void SControlRigOutliner::HandleControlSelected(UControlRig* Subject, FRigContro
 			HierarchyTreeView->GetTreeView()->SetItemSelection(Found, bSelected, ESelectInfo::OnNavigation);
 
 			TArray<TSharedPtr<FMultiRigTreeElement>> SelectedItems = HierarchyTreeView->GetTreeView()->GetSelectedItems();
-			for (TSharedPtr<FMultiRigTreeElement> SelectedItem : SelectedItems)
-			{
-				if (SelectedItem->Data.ModuleName.IsSet())
-				{
-					continue;
-				}
-				HierarchyTreeView->GetTreeView()->SetExpansionRecursive(SelectedItem, false, true);
-			}
-
 			if (SelectedItems.Num() > 0)
 			{
 				HierarchyTreeView->GetTreeView()->RequestScrollIntoView(SelectedItems.Last());
