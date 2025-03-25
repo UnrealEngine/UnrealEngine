@@ -390,6 +390,10 @@ private:
 	/** Whether the component is creating/destroying its physics state asynchronously (or not) */
 	EPhysicsStateAsyncCreationState PhysicsStateAsyncCreationState : 2;
 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	uint8 bComponentTickEnabled : 1 = false;
+#endif
+
 public:
 
 	/** Describes how a component instance will be created */
