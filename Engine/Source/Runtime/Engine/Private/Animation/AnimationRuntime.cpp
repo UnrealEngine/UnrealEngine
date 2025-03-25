@@ -2931,12 +2931,15 @@ void FAnimationRuntime::RetargetBoneTransform(const USkeleton* SourceSkeleton, c
 			case EBoneTranslationRetargetingMode::AnimationScaled:
 			{
 				// @todo - precache that in FBoneContainer when we have SkeletonIndex->TrackIndex mapping. So we can just apply scale right away.
-				const TArray<FTransform>& SkeletonRefPoseArray = RetargetTransforms;
-				const float SourceTranslationLength = SkeletonRefPoseArray[SourceSkeletonBoneIndex].GetTranslation().Size();
-				if (SourceTranslationLength > UE_KINDA_SMALL_NUMBER)
+				if (RetargetTransforms.IsValidIndex(SourceSkeletonBoneIndex))
 				{
-					const float TargetTranslationLength = RequiredBones.GetRefPoseTransform(BoneIndex).GetTranslation().Size();
-					BoneTransform.ScaleTranslation(TargetTranslationLength / SourceTranslationLength);
+					const TArray<FTransform>& SkeletonRefPoseArray = RetargetTransforms;
+					const float SourceTranslationLength = SkeletonRefPoseArray[SourceSkeletonBoneIndex].GetTranslation().Size();
+					if (SourceTranslationLength > UE_KINDA_SMALL_NUMBER)
+					{
+						const float TargetTranslationLength = RequiredBones.GetRefPoseTransform(BoneIndex).GetTranslation().Size();
+						BoneTransform.ScaleTranslation(TargetTranslationLength / SourceTranslationLength);
+					}
 				}
 				break;
 			}

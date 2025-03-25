@@ -564,6 +564,10 @@ void FDecompressionTools::DecompressPose(FLODPose& OutAnimationPoseData,
 		{
 			const int32 LODBoneIndex(BonePair.AtomIndex);
 			const int32 SourceSkeletonBoneIndex = BonePair.TrackIndex;
+			if (!AuthoredOnRefSkeleton.IsValidIndex(SourceSkeletonBoneIndex))
+			{
+				continue;
+			}
 
 			// @todo - precache that in FBoneContainer when we have SkeletonIndex->TrackIndex mapping. So we can just apply scale right away.
 			float const SourceTranslationLength = AuthoredOnRefSkeleton[SourceSkeletonBoneIndex].GetTranslation().Size();
@@ -585,6 +589,10 @@ void FDecompressionTools::DecompressPose(FLODPose& OutAnimationPoseData,
 		{
 			const int32 LODBoneIndex(BonePair.AtomIndex);
 			const int32 SourceSkeletonBoneIndex = BonePair.TrackIndex;
+			if (!AuthoredOnRefSkeleton.IsValidIndex(SourceSkeletonBoneIndex))
+			{
+				continue;
+			}
 
 			const FTransform& RefPoseTransform = ReferencePose.GetRefPoseTransform(LODBoneIndex);
 
@@ -711,12 +719,15 @@ void FDecompressionTools::RetargetBoneTransform(const FReferencePose& ReferenceP
 		case EBoneTranslationRetargetingMode::AnimationScaled:
 		{
 			// @todo - precache that in FBoneContainer when we have SkeletonIndex->TrackIndex mapping. So we can just apply scale right away.
-			const TArray<FTransform>& SkeletonRefPoseArray = RetargetTransforms;
-			const float SourceTranslationLength = SkeletonRefPoseArray[SourceSkeletonBoneIndex].GetTranslation().Size();
-			if (SourceTranslationLength > UE_KINDA_SMALL_NUMBER)
+			if (RetargetTransforms.IsValidIndex(SourceSkeletonBoneIndex))
 			{
-				const float TargetTranslationLength = ReferencePose.GetRefPoseTranslation(LODBoneIndex).Size();
-				BoneTransform.ScaleTranslation(TargetTranslationLength / SourceTranslationLength);
+				const TArray<FTransform>& SkeletonRefPoseArray = RetargetTransforms;
+				const float SourceTranslationLength = SkeletonRefPoseArray[SourceSkeletonBoneIndex].GetTranslation().Size();
+				if (SourceTranslationLength > UE_KINDA_SMALL_NUMBER)
+				{
+					const float TargetTranslationLength = ReferencePose.GetRefPoseTranslation(LODBoneIndex).Size();
+					BoneTransform.ScaleTranslation(TargetTranslationLength / SourceTranslationLength);
+				}
 			}
 			break;
 		}
@@ -737,17 +748,20 @@ void FDecompressionTools::RetargetBoneTransform(const FReferencePose& ReferenceP
 				const FTransform& RefPoseTransform = ReferencePose.GetRefPoseTransform(LODBoneIndex);
 
 				// Remap the base pose onto the target skeleton so that we are working entirely in target space
-				FTransform BaseTransform = AuthoredOnRefSkeleton[SourceSkeletonBoneIndex];
-				if (SkeletonRemapping.RequiresReferencePoseRetarget())
+				if (AuthoredOnRefSkeleton.IsValidIndex(SourceSkeletonBoneIndex))
 				{
-					BaseTransform = SkeletonRemapping.RetargetBoneTransformToTargetSkeleton(TargetSkeletonBoneIndex, BaseTransform);
-				}
+					FTransform BaseTransform = AuthoredOnRefSkeleton[SourceSkeletonBoneIndex];
+					if (SkeletonRemapping.RequiresReferencePoseRetarget())
+					{
+						BaseTransform = SkeletonRemapping.RetargetBoneTransformToTargetSkeleton(TargetSkeletonBoneIndex, BaseTransform);
+					}
 
-				// Apply the retargeting as if it were an additive difference between the current skeleton and the retarget skeleton. 
-				BoneTransform.SetRotation(BoneTransform.GetRotation() * BaseTransform.GetRotation().Inverse() * RefPoseTransform.GetRotation());
-				BoneTransform.SetTranslation(BoneTransform.GetTranslation() + (RefPoseTransform.GetTranslation() - BaseTransform.GetTranslation()));
-				BoneTransform.SetScale3D(BoneTransform.GetScale3D() * (RefPoseTransform.GetScale3D() * BaseTransform.GetSafeScaleReciprocal(BaseTransform.GetScale3D())));
-				BoneTransform.NormalizeRotation();
+					// Apply the retargeting as if it were an additive difference between the current skeleton and the retarget skeleton. 
+					BoneTransform.SetRotation(BoneTransform.GetRotation() * BaseTransform.GetRotation().Inverse() * RefPoseTransform.GetRotation());
+					BoneTransform.SetTranslation(BoneTransform.GetTranslation() + (RefPoseTransform.GetTranslation() - BaseTransform.GetTranslation()));
+					BoneTransform.SetScale3D(BoneTransform.GetScale3D() * (RefPoseTransform.GetScale3D() * BaseTransform.GetSafeScaleReciprocal(BaseTransform.GetScale3D())));
+					BoneTransform.NormalizeRotation();
+				}
 			}
 			break;
 		}

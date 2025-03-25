@@ -285,6 +285,10 @@ void DecompressPose(FCompactPose& OutPose,
 		{
 			const FCompactPoseBoneIndex BoneIndex(BonePair.AtomIndex); //Nasty, we break our type safety, code in the lower levels should be adjusted for this
 			const int32 SourceSkeletonBoneIndex = BonePair.TrackIndex;
+			if (!AuthoredOnRefSkeleton.IsValidIndex(SourceSkeletonBoneIndex))
+			{
+				continue;
+			}
 
 			// @todo - precache that in FBoneContainer when we have SkeletonIndex->TrackIndex mapping. So we can just apply scale right away.
 			float const SourceTranslationLength = AuthoredOnRefSkeleton[SourceSkeletonBoneIndex].GetTranslation().Size();
@@ -306,6 +310,10 @@ void DecompressPose(FCompactPose& OutPose,
 		{
 			const FCompactPoseBoneIndex BoneIndex(BonePair.AtomIndex); //Nasty, we break our type safety, code in the lower levels should be adjusted for this
 			const int32 SourceSkeletonBoneIndex = BonePair.TrackIndex;
+			if (!AuthoredOnRefSkeleton.IsValidIndex(SourceSkeletonBoneIndex))
+			{
+				continue;
+			}
 
 			const FTransform& RefPoseTransform = RequiredBones.GetRefPoseTransform(BoneIndex);
 
