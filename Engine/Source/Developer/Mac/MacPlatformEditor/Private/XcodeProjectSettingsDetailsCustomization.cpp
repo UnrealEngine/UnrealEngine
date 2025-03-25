@@ -124,9 +124,7 @@ void FXcodeProjectSettingsDetailsCustomization::RestoreDefault(const FStringView
 
 
 FReply FXcodeProjectSettingsDetailsCustomization::OnRestorePlistClicked()
-{
-    const UXcodeProjectSettings* Settings = GetDefault<UXcodeProjectSettings>();
-    
+{    
 	RestoreDefault(kDefaultMacResourcesFolder, TEXT("Info.Template.plist"), TemplateMacPlist);
     
     // No need to copy iOS template, it uses generated plist
@@ -142,8 +140,8 @@ FReply FXcodeProjectSettingsDetailsCustomization::OnRestoreEntitlementClicked()
     RestoreDefault(kDefaultMacResourcesFolder, TEXT("Sandbox.Server.entitlements"), PremadeMacEntitlements);
 	RestoreDefault(kDefaultMacResourcesFolder, TEXT("Sandbox.NoNet.entitlements"), ShippingMacEntitlements);
 	
-	RestoreDefault(kDefaultIOSResourcesFolder, TEXT("Development.entitlements"), PremadeIOSEntitlements);
-	RestoreDefault(kDefaultIOSResourcesFolder, TEXT("Shipping.entitlements"), ShippingIOSEntitlements);
+	PremadeIOSEntitlements->SetValueFromFormattedString(TEXT("(FilePath=\"\")"));
+	ShippingIOSEntitlements->SetValueFromFormattedString(TEXT("(FilePath=\"\")"));
 	
     return FReply::Handled();
 }

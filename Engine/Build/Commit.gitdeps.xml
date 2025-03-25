@@ -34999,7 +34999,6 @@
     <File Name="Engine/Build/IOS/Resources/Assets.xcassets/AppIcon.appiconset/IPadIcon83.5@2x.png" Hash="283d5190e362dc783edbd46a98477bfc02344d78" />
     <File Name="Engine/Build/IOS/Resources/Assets.xcassets/AppIcon.appiconset/IPhoneIcon60@2x.png" Hash="2585f2fd23e4d54808ff48d19eabf49f2ccc6ce1" />
     <File Name="Engine/Build/IOS/Resources/Assets.xcassets/AppIcon.appiconset/Icon1024.png" Hash="21bb729896b315937acd21aff85ba11ba02ab40a" />
-    <File Name="Engine/Build/IOS/Resources/Development.entitlements" Hash="bcefe0558555914d731c16b1778c49e77fe06b99" />
     <File Name="Engine/Build/IOS/Resources/FrameworkPlist/Embedded.plist" Hash="981eb3cc9e494386b81f9718ba66b5074a7353ab" />
     <File Name="Engine/Build/IOS/Resources/FrameworkWrapper/FrameworkWrapper.xcodeproj/project.pbxproj" Hash="5a7d1ef32fc6ac75a2f4b41b0ce2743974ca234a" />
     <File Name="Engine/Build/IOS/Resources/FrameworkWrapper/FrameworkWrapper.xcodeproj/project.xcworkspace/contents.xcworkspacedata" Hash="e7a7e2c21059eaa72559a5cf6a721287d11a9103" />
@@ -35018,7 +35017,6 @@
     <File Name="Engine/Build/IOS/Resources/Interface/LaunchScreen.storyboardc/Info.plist" Hash="2fda36d0221aca55da52d328edcc181f0a764a17" />
     <File Name="Engine/Build/IOS/Resources/Interface/LaunchScreen.storyboardc/LaunchScreen.nib" Hash="1a7674a984c0678e88a981dbfff857e1fd745290" />
     <File Name="Engine/Build/IOS/Resources/Movies/Default_Startup.mp4" Hash="2ef5c6f291496255edc13443986f7c3e6faada89" />
-    <File Name="Engine/Build/IOS/Resources/Shipping.entitlements" Hash="bcefe0558555914d731c16b1778c49e77fe06b99" />
     <File Name="Engine/Build/IOS/Resources/UEMetadata/PrivacyInfo.xcprivacy" Hash="c0e3b122a3dcdc6f9482052284da3d5b94bf12b8" />
     <File Name="Engine/Build/IOS/UECmdLineRun/UECmdLineRun-Info.plist" Hash="c5472fa610586a010c907349fa3340f3083a3266" />
     <File Name="Engine/Build/IOS/UnrealRemoteTool" Hash="c689d3e84a090982291374f4f048b5de082896fe" />
