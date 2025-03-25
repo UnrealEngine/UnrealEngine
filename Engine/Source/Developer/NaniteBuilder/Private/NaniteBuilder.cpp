@@ -709,8 +709,17 @@ bool FBuilderModule::Build(
 		Settings.FallbackRelativeError > 0.0f ||
 		Settings.TrimRelativeError > 0.0f;
 
+	const bool bRayTracingFallbackIsReduced = 
+		RayTracingFallbackBuildSettings != nullptr
+		&& (bIsAssembly ||
+			Settings.KeepPercentTriangles < 1.0f ||
+			Settings.TrimRelativeError > 0.0f ||
+			RayTracingFallbackBuildSettings->IsFallbackReduced());
+
+	const bool bCanFreeInputMeshData = bFallbackIsReduced && bRayTracingFallbackIsReduced;
+
 	FIntermediateResources Intermediate;
-	if (!BuildIntermediateResources(Intermediate, InputMeshData, InputAssemblyData, Settings, bFallbackIsReduced))
+	if (!BuildIntermediateResources(Intermediate, InputMeshData, InputAssemblyData, Settings, bCanFreeInputMeshData))
 	{
 		return false;
 	}
@@ -720,20 +729,18 @@ bool FBuilderModule::Build(
 		BuildFallbackMesh(Intermediate, InputMeshData, InputAssemblyData, Settings, bFallbackIsReduced, *OutFallbackMeshData);
 	}
 
-	if (OutRayTracingFallbackMeshData && RayTracingFallbackBuildSettings)
+	if (OutRayTracingFallbackMeshData != nullptr)
 	{
-		const bool bRayTracingFallbackIsReduced =
-			bIsAssembly ||
-			Settings.KeepPercentTriangles < 1.0f ||
-			Settings.TrimRelativeError > 0.0f ||
-			RayTracingFallbackBuildSettings->IsFallbackReduced();
+		check(RayTracingFallbackBuildSettings);
 
-		if (bRayTracingFallbackIsReduced || !OutFallbackMeshData || bFallbackIsReduced)
+		if (bRayTracingFallbackIsReduced || OutFallbackMeshData == nullptr || bFallbackIsReduced)
 		{
 			BuildFallbackMesh(Intermediate, InputMeshData, InputAssemblyData, Settings, bRayTracingFallbackIsReduced, *OutRayTracingFallbackMeshData, RayTracingFallbackBuildSettings);
 		}
 		else
 		{
+			// if neither ray tracing nor main fallback are reduced, reuse the same data since the first BuildFallbackMesh(...) swapped input data to OutFallbackMeshData
+			// so it's not available for the second BuildFallbackMesh(...) any more.
 			*OutRayTracingFallbackMeshData = *OutFallbackMeshData;
 		}
 	}
