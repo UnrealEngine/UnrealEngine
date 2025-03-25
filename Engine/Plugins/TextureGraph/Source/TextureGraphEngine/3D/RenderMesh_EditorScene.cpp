@@ -16,9 +16,9 @@ RenderMesh_EditorScene::RenderMesh_EditorScene(RenderMesh* parent, TArray<MeshIn
 }
 
 RenderMesh_EditorScene::RenderMesh_EditorScene(AActor* actor) :
-	_meshActor(actor)
+	MeshActor(actor)
 {
-	_meshActor->GetComponents<UStaticMeshComponent>(_meshComponents);
+	MeshActor->GetComponents<UStaticMeshComponent>(MeshComponents);
 }
 
 void RenderMesh_EditorScene::PrepareForRendering(UWorld* world, FVector scale)
@@ -35,9 +35,9 @@ AsyncActionResultPtr RenderMesh_EditorScene::Load()
 	// Need to figure out how we are going to support MTS and UDIM meshes.
 	_meshSplitType = MeshSplitType::Single;
 
-	if (_meshComponents.Num() == 0)
+	if (MeshComponents.Num() == 0)
 	{
-		_meshActor->GetComponents<UStaticMeshComponent>(_meshComponents);
+		MeshActor->GetComponents<UStaticMeshComponent>(MeshComponents);
 	}
 
 	if (GetMeshComponents().Num() <= 0)
@@ -52,7 +52,7 @@ AsyncActionResultPtr RenderMesh_EditorScene::Load()
 				{
 					LoadInternal();
 					promise.set_value(ActionResultPtr(new ActionResult(nullptr)));
-					_meshActors.Add(_meshActor);
+					_meshActors.Add(MeshActor);
 				}
 				catch (std::exception_ptr ex)
 				{

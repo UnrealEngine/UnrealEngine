@@ -11,8 +11,8 @@ class TEXTUREGRAPHENGINE_API RenderMesh_Editor: public RenderMesh
 {
 
 protected:
-	TArray<UStaticMeshComponent*>			_meshComponents;
-	UWorld*									_world = nullptr;
+	TArray<UStaticMeshComponent*>			MeshComponents;
+	UWorld*									World = nullptr;
 	virtual void							LoadInternal() override;
 	void									LoadSingleMeshComponent(const UStaticMeshComponent& mesh);
 
@@ -21,9 +21,9 @@ public:
 											RenderMesh_Editor(RenderMesh* parent, TArray<MeshInfoPtr> meshes, MaterialInfoPtr matInfo);
 											RenderMesh_Editor(UStaticMeshComponent* staticMeshComponent, UWorld* world);
 
-	FORCEINLINE								TArray<UStaticMeshComponent*> GetMeshComponents() { return _meshComponents; }
+	FORCEINLINE								TArray<UStaticMeshComponent*> GetMeshComponents() { return MeshComponents; }
 	virtual AsyncActionResultPtr			Load() override;
-	virtual FMatrix							LocalToWorldMatrix() const override { return _meshComponents[0]->GetComponentTransform().ToMatrixWithScale(); }
+	virtual FMatrix							LocalToWorldMatrix() const override { return MeshComponents[0]->GetComponentTransform().ToMatrixWithScale(); }
 	virtual void							PrepareForRendering(UWorld* world, FVector scale) override;
 	virtual void							SetMaterial(UMaterialInterface* material) override;
 };

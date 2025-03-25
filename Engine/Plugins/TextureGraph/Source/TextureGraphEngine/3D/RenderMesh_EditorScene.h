@@ -9,7 +9,7 @@ struct CoreMesh;
 class TEXTUREGRAPHENGINE_API RenderMesh_EditorScene: public RenderMesh_Editor
 {
 private:
-	AActor*									_meshActor;				/// Actor that this rendermesh is associated to
+	AActor*									MeshActor;				/// Actor that this rendermesh is associated to
 
 public:
 											RenderMesh_EditorScene();
