@@ -367,6 +367,54 @@ void FD3D12Buffer::GetResourceDescAndAlignment(const FRHIBufferCreateDesc& Creat
 	}
 }
 
+#if ENABLE_LOW_LEVEL_MEM_TRACKER || UE_MEMORY_TRACE_ENABLED
+void FD3D12Buffer::UpdateAllocationTags() const
+{
+	FD3D12Resource* D3D12Resource = GetResource();
+	if (D3D12Resource)
+	{
+		auto ExecuteUpdateAllocationTags = [](uint64 LLMPtr, uint64 TracePtr, uint64 Size, bool bVideoMemory=true)
+		{
+            // PLATFORM_WINDOWS does not perform per buffer LLM tracking currently
+#if !PLATFORM_WINDOWS
+			LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelFree(ELLMTracker::Default, (const void*)LLMPtr));
+			LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelAlloc(ELLMTracker::Default, (const void*)LLMPtr, Size));
+#endif // #if !PLATFORM_WINDOWS
+
+#if D3D12RHI_PLATFORM_HAS_UNIFIED_MEMORY
+			bVideoMemory = false;
+#endif
+
+#if UE_MEMORY_TRACE_ENABLED
+			if (UE_TRACE_CHANNELEXPR_IS_ENABLED(MemAllocChannel))
+			{
+				MemoryTrace_UpdateAlloc(TracePtr, bVideoMemory ? EMemoryTraceRootHeap::VideoMemory : EMemoryTraceRootHeap::SystemMemory);
+			}
+#endif
+		};
+
+		if (D3D12Resource->IsReservedResource())
+		{
+			D3D12Resource->GetBackingHeapsGpuAddresses(ExecuteUpdateAllocationTags);
+			// Done so that FD3D12Resource::CommitReservedResource is able to restore the proper tag with LLM_REALLOC_SCOPE
+			ExecuteUpdateAllocationTags((uint64)D3D12Resource->ReservedResourceData.Get(), (uint64)D3D12Resource->ReservedResourceData.Get(), sizeof(FD3D12Resource::FD3D12ReservedResourceData), false);
+		}
+		else
+		{
+			FD3D12ResourceLocation::EAllocatorType AllocatorType = ResourceLocation.GetAllocatorType();
+			uint64 AddressForLLM = (AllocatorType == FD3D12ResourceLocation::AT_Pool || AllocatorType == FD3D12ResourceLocation::AT_Default) ? (uint64)ResourceLocation.GetAddressForLLMTracking() : ResourceLocation.GetGPUVirtualAddress();
+			ExecuteUpdateAllocationTags(AddressForLLM, (uint64)ResourceLocation.GetGPUVirtualAddress(), ResourceLocation.GetSize());
+		}
+	}
+}
+
+void FD3D12DynamicRHI::RHIUpdateAllocationTags(FRHICommandListBase& RHICmdList, FRHIBuffer* BufferRHI)
+{
+	check(RHICmdList.IsBottomOfPipe());
+    FD3D12DynamicRHI::ResourceCast(BufferRHI)->UpdateAllocationTags();
+}
+#endif // #if ENABLE_LOW_LEVEL_MEM_TRACKER || UE_MEMORY_TRACE_ENABLED
+
 FD3D12DynamicRHI::FCreateBufferInternalResult FD3D12DynamicRHI::CreateBufferInternal(const FRHIBufferCreateDesc& CreateDesc, bool bHasInitialData, ID3D12ResourceAllocator* ResourceAllocator)
 {
 	D3D12_RESOURCE_DESC Desc{};

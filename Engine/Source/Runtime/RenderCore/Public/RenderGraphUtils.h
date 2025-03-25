@@ -1404,6 +1404,24 @@ RENDERCORE_API TRefCountPtr<FRDGPooledBuffer> AllocatePooledBuffer(
 	const TCHAR* Name,
 	ERDGPooledBufferAlignment Alignment = ERDGPooledBufferAlignment::Page);
 
+// Same as AllocatePooledBuffer but will rebase the allocated buffer under the current LLM tag.
+#if ENABLE_LOW_LEVEL_MEM_TRACKER || UE_MEMORY_TRACE_ENABLED
+RENDERCORE_API TRefCountPtr<FRDGPooledBuffer> AllocatePooledBufferCurrentLLMTag(
+	FRHICommandListBase& RHICmdList,
+	const FRDGBufferDesc& Desc,
+	const TCHAR* Name,
+	ERDGPooledBufferAlignment Alignment = ERDGPooledBufferAlignment::Page);
+#else // #if ENABLE_LOW_LEVEL_MEM_TRACKER
+inline TRefCountPtr<FRDGPooledBuffer> AllocatePooledBufferCurrentLLMTag(
+	FRHICommandListBase& RHICmdList,
+	const FRDGBufferDesc& Desc,
+	const TCHAR* Name,
+	ERDGPooledBufferAlignment Alignment = ERDGPooledBufferAlignment::Page)
+{
+	return AllocatePooledBuffer(Desc, Name, Alignment);
+}
+#endif // #if ENABLE_LOW_LEVEL_MEM_TRACKER
+
 RENDERCORE_API bool AllocatePooledTexture(
 	const FRDGTextureDesc& Desc,
 	TRefCountPtr<IPooledRenderTarget>& Out,

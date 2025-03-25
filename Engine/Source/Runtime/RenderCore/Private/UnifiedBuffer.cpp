@@ -604,6 +604,20 @@ FRDGBuffer* ResizeByteAddressBufferIfNeeded(FRDGBuilder& GraphBuilder, TRefCount
 	return ResizeBufferIfNeeded(GraphBuilder, ExternalBuffer, FRDGBufferDesc::CreateByteAddressDesc(NumBytes), Name);
 }
 
+#if ENABLE_LOW_LEVEL_MEM_TRACKER || UE_MEMORY_TRACE_ENABLED
+FRDGBuffer* ResizeByteAddressBufferIfNeededWithCurrentLLMTag(FRDGBuilder& GraphBuilder, TRefCountPtr<FRDGPooledBuffer>& ExternalBuffer, uint32 NumBytes, const TCHAR* Name)
+{
+	const bool bCurrentBufferValid = ExternalBuffer && (ExternalBuffer->GetCommittedSize() == NumBytes);
+	
+	FRDGBuffer* RDGBuffer = ResizeByteAddressBufferIfNeeded(GraphBuilder, ExternalBuffer, NumBytes, Name);
+	if (!bCurrentBufferValid && ExternalBuffer && ExternalBuffer->GetRHI())
+	{
+		GraphBuilder.RHICmdList.UpdateAllocationTags(ExternalBuffer->GetRHI());
+	}
+	return RDGBuffer;
+}
+#endif
+
 void FRDGScatterUploadBuffer::Release()
 {
 	check(!ScatterData);

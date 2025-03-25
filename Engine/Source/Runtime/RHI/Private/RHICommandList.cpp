@@ -7,6 +7,7 @@
 #include "Containers/ResourceArray.h"
 #include "RHI.h"
 #include "ProfilingDebugging/CsvProfiler.h"
+#include "ProfilingDebugging/MemoryTrace.h"
 #include "GenericPlatform/GenericPlatformCrashContext.h"
 #include "RHIBreadcrumbs.h"
 #include "RHIResourceReplace.h"
@@ -1435,6 +1436,35 @@ FGraphEventRef FRHICommandListBase::RHIThreadFence(bool bSetLockFence)
 
 	return nullptr;
 }
+
+#if ENABLE_LOW_LEVEL_MEM_TRACKER || UE_MEMORY_TRACE_ENABLED
+void FRHICommandListBase::UpdateAllocationTags(FRHIBuffer* Buffer)
+{
+	bool bNeedsUpdateAllocationTags = false;
+	LLM_IF_ENABLED(bNeedsUpdateAllocationTags=true);
+
+#if UE_MEMORY_TRACE_ENABLED
+	if (UE_TRACE_CHANNELEXPR_IS_ENABLED(MemAllocChannel))
+	{
+		bNeedsUpdateAllocationTags = true;
+	}
+#endif
+
+	if (!bNeedsUpdateAllocationTags)
+	{
+		return;
+	}
+
+	UE::FInheritedContextBase ThreadContext;
+	ThreadContext.CaptureInheritedContext();
+
+	EnqueueLambda(TEXT("UpdateAllocationTags"), [Buffer, ThreadContext = MoveTemp(ThreadContext)](FRHICommandListBase& ThisRHICmdList) mutable
+	{
+		UE::FInheritedContextScope InheritedContextScope = ThreadContext.RestoreInheritedContext();
+		GDynamicRHI->RHIUpdateAllocationTags(ThisRHICmdList, Buffer);
+	});
+}
+#endif
 
 FRHICommandList_RecursiveHazardous::FRHICommandList_RecursiveHazardous(IRHICommandContext* Context)
 	: FRHICommandList(Context->RHIGetGPUMask())
