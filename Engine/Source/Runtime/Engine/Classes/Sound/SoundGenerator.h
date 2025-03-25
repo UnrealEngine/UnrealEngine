@@ -64,7 +64,7 @@ protected:
 
 	// Protected method to execute lambda in audio render thread
 	// Used for conveying parameter changes or events to the generator thread.
-	ENGINE_API void SynthCommand(TUniqueFunction<void()> Command);
+	ENGINE_API void SynthCommand(TFunction<void()> Command);
 
 private:
 

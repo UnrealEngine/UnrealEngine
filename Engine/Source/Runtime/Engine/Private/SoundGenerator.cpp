@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Sound/SoundGenerator.h"
+#include "AutoRTFM/AutoRTFM.h"
 #include "HAL/LowLevelMemTracker.h"
 
 ISoundGenerator::ISoundGenerator()
@@ -31,11 +32,14 @@ int32 ISoundGenerator::GetNextBuffer(float* OutAudio, int32 NumSamples, bool bRe
 	return OnGenerateAudio(OutAudio, NumSamplesToGenerate);
 }
 
-void ISoundGenerator::SynthCommand(TUniqueFunction<void()> Command)
+void ISoundGenerator::SynthCommand(TFunction<void()> Command)
 {
 	LLM_SCOPE(ELLMTag::AudioSynthesis);
 
-	CommandQueue.Enqueue(MoveTemp(Command));
+	UE_AUTORTFM_ONCOMMIT(this, Command = MoveTemp(Command))
+	{
+		CommandQueue.Enqueue(MoveTemp(Command));
+	};
 }
 
 void ISoundGenerator::PumpPendingMessages()
