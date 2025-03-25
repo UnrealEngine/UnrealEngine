@@ -8,6 +8,12 @@
 #include "ISettingsModule.h"
 #include "Modules/ModuleManager.h"
 
+bool UAvaInteractiveToolsSettings::IsViewportToolbarProperty(FName InPropertyName)
+{
+	return InPropertyName == GET_MEMBER_NAME_CHECKED(UAvaInteractiveToolsSettings, ViewportToolbarPosition)
+		|| InPropertyName == GET_MEMBER_NAME_CHECKED(UAvaInteractiveToolsSettings, bViewportToolbarLabelEnabled);
+}
+
 UAvaInteractiveToolsSettings* UAvaInteractiveToolsSettings::Get()
 {
 	return GetMutableDefault<UAvaInteractiveToolsSettings>();

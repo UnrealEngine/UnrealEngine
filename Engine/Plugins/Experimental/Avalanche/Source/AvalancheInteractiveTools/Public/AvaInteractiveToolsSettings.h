@@ -33,6 +33,8 @@ class AVALANCHEINTERACTIVETOOLS_API UAvaInteractiveToolsSettings : public UDevel
 	GENERATED_BODY()
 
 public:
+	static bool IsViewportToolbarProperty(FName InPropertyName);
+	
 	static UAvaInteractiveToolsSettings* Get();
 
 	UAvaInteractiveToolsSettings();

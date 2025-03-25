@@ -349,7 +349,7 @@ FText FAvaInteractiveToolsEdModeToolkit::GetToolWarningText() const
 
 void FAvaInteractiveToolsEdModeToolkit::OnSettingsChanged(UObject* InSettings, FPropertyChangedEvent& InEvent)
 {
-	if (InEvent.GetMemberPropertyName().ToString().Contains(TEXT("ViewportToolbar")))
+	if (UAvaInteractiveToolsSettings::IsViewportToolbarProperty(InEvent.GetMemberPropertyName()))
 	{
 		MakeViewportOverlayToolbar();
 	}
