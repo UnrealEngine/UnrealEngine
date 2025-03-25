@@ -2281,11 +2281,7 @@ TSharedPtr<FStreamableHandle> FStreamableManager::CreateCombinedHandle(
 {
 	if (ChildHandles.IsEmpty())
 	{
-		// Complete immediately if nothing to load
-		TSharedPtr<FStreamableHandle> ErrorHandle = CreateErrorHandle(
-			UE::UnifiedError::StreamableManager::PackageLoadCancelled::MakeError(),
-			FStreamableAsyncLoadParams{});
-		Params.OnComplete.ExecuteIfBound(ErrorHandle);
+		FStreamableHandle::ExecuteDelegate(MoveTemp(Params.OnComplete));
 		return nullptr;
 	}
 

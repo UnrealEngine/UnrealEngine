@@ -1809,12 +1809,6 @@ TSharedPtr<FStreamableHandle> UAssetManager::ChangeBundleStateForPrimaryAssets(
 	FAssetManagerLoadParams&& LoadParams,
 	UE::FSourceLocation Location)
 {
-	if (AssetsToChange.IsEmpty())
-	{
-		ensureAlwaysMsgf(!AddBundles.IsEmpty() || !RemoveBundles.IsEmpty() || bRemoveAllBundles,
-			TEXT("Attempted to change state on empty primary assets set."));
-		return nullptr;
-	}
 	TArray<TSharedPtr<FStreamableHandle> > AllHandles;
 	int32 MoviePlayerNumAssets = 0;
 	for (const FPrimaryAssetId& PrimaryAssetId : AssetsToChange)
