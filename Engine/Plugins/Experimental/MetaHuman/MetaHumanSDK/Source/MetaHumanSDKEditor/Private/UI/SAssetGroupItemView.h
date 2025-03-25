@@ -4,15 +4,12 @@
 #include "Framework/SlateDelegates.h"
 #include "Widgets/SCompoundWidget.h"
 
-
-class FAssetThumbnailPool;
-class SButton;
-class STextBlock;
-class SVerticalBox;
 struct FMetaHumanAssetDescription;
 
 namespace UE::MetaHuman
 {
+
+class SAssetGroupItemDetails;
 
 DECLARE_DELEGATE_OneParam(FOnVerify, TSharedPtr<FMetaHumanAssetDescription>);
 DECLARE_DELEGATE_OneParam(FOnPackage, TSharedPtr<FMetaHumanAssetDescription>);
@@ -28,26 +25,20 @@ public:
 		SLATE_EVENT(FOnPackage, OnPackage)
 	SLATE_END_ARGS()
 
-	SAssetGroupItemView();
 	void Construct(const FArguments& InArgs);
-
 	void SetItem(const TSharedPtr<FMetaHumanAssetDescription> AssetDescription);
 
 private:
 	// UI Handlers
 	FReply OnVerify() const;
 	FReply OnPackage() const;
-	int32 GetSwitcherIndex() const;
+	int32 GetMainSwitcherIndex() const;
+	bool IsPackageButtonEnabled() const;
+	TSharedPtr<FMetaHumanAssetDescription> GetCurrentItem() const;
 
 	// Data
 	TSharedPtr<FMetaHumanAssetDescription> CurrentAssetGroup;
-
-	// Dynamic UI elements
-	TSharedPtr<SVerticalBox> AssetThumbnailContainer;
-	TSharedPtr<STextBlock> Name;
-	TSharedPtr<SButton> VerifyButton;
-	TSharedPtr<SButton> PackageButton;
-	TSharedPtr<FAssetThumbnailPool> ThumbnailPool;
+	TSharedPtr<SAssetGroupItemDetails> ItemDetails;
 
 	//Callbacks
 	FOnVerify OnVerifyCallback;

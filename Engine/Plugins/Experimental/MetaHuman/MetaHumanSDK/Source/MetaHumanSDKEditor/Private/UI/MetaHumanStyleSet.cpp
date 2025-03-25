@@ -35,5 +35,23 @@ FMetaHumanStyleSet::FMetaHumanStyleSet()
 	Set("MetaHumanManager.Navigation.HeaderFont", FCoreStyle::GetDefaultFontStyle("Bold", 10));
 	Set("MetaHumanManager.Navigation.ListItemFont", FCoreStyle::GetDefaultFontStyle("Normal", 10));
 	Set("MetaHumanManager.Navigation.ListItemMargin", FMargin{28.f, 2.f, 2.f, 2.f});
+
+	// Item Viewport Styling
+	Set("MetaHumanManager.ItemDetails.Margin", FMargin{2.f, 0.f, 0.f, 0.f});
+	Set("MetaHumanManager.ItemDetails.Padding", FMargin{12.f, 12.f, 12.f, 0.f});
+	Set("MetaHumanManager.ItemDetails.ThumbnailMaximize", new IMAGE_BRUSH_SVG(TEXT("ThumbnailMaximize"), Icon16x16));
+	Set("MetaHumanManager.ItemDetails.ThumbnailMinimize", new IMAGE_BRUSH_SVG(TEXT("ThumbnailMinimize"), Icon16x16));
+	Set("MetaHumanManager.ItemDetails.Character", new IMAGE_BRUSH_SVG(TEXT("Character"), Icon16x16));
+	Set("MetaHumanManager.ItemDetails.Clothing", new IMAGE_BRUSH_SVG(TEXT("Clothing"), Icon16x16));
+	Set("MetaHumanManager.ItemDetails.Groom", new IMAGE_BRUSH_SVG(TEXT("Groom"), Icon16x16));
+	Set("MetaHumanManager.ItemDetails.ResizeButtonMargin", 6.f);
+	Set("MetaHumanManager.ItemDetails.ResizeButtonPadding", 2.f);
+	Set("MetaHumanManager.ItemDetails.SmallThumbnailSize", 200.f);
+	Set("MetaHumanManager.ItemDetails.LargeThumbnailSize", 450.f);
+	Set("MetaHumanManager.ItemDetails.DetailsSectionMargin", FMargin{0.f, 0.f, 0.f, 12.f});
+	Set("MetaHumanManager.ItemDetails.TitleTextMargin", FMargin{0.f, 2.f});
+	Set("MetaHumanManager.ItemDetails.TitleIconMargin", FMargin{0.f, 0.f, 6.f, 0.f});
+	Set("MetaHumanManager.ItemDetails.PackageButtonPadding", FMargin{0.f, 6.f, 4.f, 6.f});
+	Set("MetaHumanManager.ItemDetails.VerifyButtonPadding", FMargin{4.f, 6.f, 0.f, 6.f});
 }
 } // namespace UE::MetaHuman
