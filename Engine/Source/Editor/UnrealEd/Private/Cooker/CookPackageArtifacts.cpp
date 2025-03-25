@@ -118,7 +118,7 @@ FBuildDependencySet::ECurrentKeyResult FBuildDependencySet::TryCalculateCurrentK
 		{
 			++BatchEnd;
 		}
-		TConstArrayView<FCookDependency> Batch(Dependencies.GetData() + BatchStart, BatchEnd - BatchStart);
+		TArrayView<FCookDependency> Batch(Dependencies.GetData() + BatchStart, BatchEnd - BatchStart);
 		BatchStart += Batch.Num();
 
 		// Some CookDependency types can not handle Update being called, because their Update relies on functions
@@ -127,7 +127,7 @@ FBuildDependencySet::ECurrentKeyResult FBuildDependencySet::TryCalculateCurrentK
 		{
 		case ECookDependency::Package:
 		{
-			for (const FCookDependency& PackageDependency : Batch)
+			for (FCookDependency& PackageDependency : Batch)
 			{
 				FName DependencyPackageName = PackageDependency.GetPackageName();
 				UE::EditorDomain::FPackageDigest PackageDigest = EditorDomain->GetPackageDigest(DependencyPackageName);
@@ -137,7 +137,9 @@ FBuildDependencySet::ECurrentKeyResult FBuildDependencySet::TryCalculateCurrentK
 				}
 				if (PackageDigest.IsSuccessful())
 				{
-					KeyBuilder.Update(&PackageDigest.Hash, sizeof(PackageDigest.Hash));
+					PackageDependency.SetValue(PackageDigest.Hash);
+					KeyBuilder.Update(PackageDependency.GetRawValue(), FCookDependency::ValueSizeInBytes);
+					
 					continue;
 				}
 
@@ -147,13 +149,14 @@ FBuildDependencySet::ECurrentKeyResult FBuildDependencySet::TryCalculateCurrentK
 			}
 			break;
 		}
+
 		case ECookDependency::Config:
 		{
 #if UE_WITH_CONFIG_TRACKING
 			using namespace UE::ConfigAccessTracking;
 			FCookConfigAccessTracker& ConfigTracker = FCookConfigAccessTracker::Get();
 #endif
-			for (const FCookDependency& ConfigDependency : Batch)
+			for (FCookDependency& ConfigDependency : Batch)
 			{
 				FString Value;
 #if UE_WITH_CONFIG_TRACKING
@@ -163,7 +166,8 @@ FBuildDependencySet::ECurrentKeyResult FBuildDependencySet::TryCalculateCurrentK
 				KeyBuilder.Update(&Marker, sizeof(Marker));
 				if (!Value.IsEmpty())
 				{
-					KeyBuilder.Update(*Value, Value.Len() * sizeof(Value[0]));
+					ConfigDependency.SetValue(FUtf8String(Value));
+					KeyBuilder.Update(ConfigDependency.GetRawValue(), FCookDependency::ValueSizeInBytes);
 				}
 			}
 			break;
@@ -188,16 +192,21 @@ FBuildDependencySet::ECurrentKeyResult FBuildDependencySet::TryCalculateCurrentK
 			Hashes.SetNum(PackageNames.Num());
 			FCoreRedirects::GetHashOfRedirectsAffectingPackages(PackageNames, Hashes);
 
-			for (const FBlake3Hash& Hash : Hashes)
+			for(int Index = 0; Index < Hashes.Num(); ++Index)
 			{
-				KeyBuilder.Update(&Hash, sizeof(Hash));
+				const FBlake3Hash& Hash = Hashes[Index];
+				FCookDependency& RedirectionDependency = Batch[Index];
+
+				RedirectionDependency.SetValue(Hash);
+				KeyBuilder.Update(RedirectionDependency.GetRawValue(), FCookDependency::ValueSizeInBytes);
 			}
 
 			FCoreRedirects::AppendHashOfGlobalRedirects(KeyBuilder);
 			break;
 		}
+
 		default:
-			for (const FCookDependency& BatchDependency : Batch)
+			for (FCookDependency& BatchDependency : Batch)
 			{
 				BatchDependency.UpdateHash(Context);
 			}

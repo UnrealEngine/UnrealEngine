@@ -47,6 +47,7 @@ public:
 	 * ignored. When called while testing iteratively skippable the package is marked modified and recooked.
 	 */
 	COREUOBJECT_API void ReportInvalidated();
+
 	/**
 	 * Reports failure to compute the hash (e.g. because a file cannot be read).
 	 * When called while calculating the initial hash the storage of the key fails and the package will be recooked on
@@ -79,6 +80,7 @@ public:
 		friend FCookDependencyContext;
 		FCookDependencyContext& Context;
 	};
+
 	/**
 	 * Add a function that will be removed when the return value goes out of scope, to modify error strings reported
 	 * inside the scope before passing them on to higher scopes or the error consumer.
@@ -93,6 +95,10 @@ public:
 	 * Get the name of the package being considered
 	 */
 	COREUOBJECT_API FName GetPackageName() const { return PackageName; }
+
+	/** Set a new hasher and return the old one. */
+	void* SetHasher(void* NewHasher);
+
 private:
 	TUniqueFunction<void(ELogVerbosity::Type, FString&&)> OnLog;
 	TUniqueFunction<void(ELogVerbosity::Type)> OnInvalidated;
@@ -299,6 +305,9 @@ public:
 	/** Returns the FARFilter if GetType() == AssetRegistryQuery, else nullptr. */
 	const FARFilter* GetARFilter() const;
 
+	/** Returns the value of the dependency. It's an array of size FCookDependency::VALUE_MAX_BYTES_SIZE */
+	COREUOBJECT_API const uint8* GetRawValue() const;
+
 	/**
 	 * Comparison operator for e.g. deterministic ordering of dependencies.
 	 * Uses persistent comparison data and is somewhat expensive.
@@ -309,7 +318,13 @@ public:
 	bool operator!=(const FCookDependency& Other) const;
 
 	/** Calculate the current hash of this CookDependency, and add it into Context. */
-	COREUOBJECT_API void UpdateHash(FCookDependencyContext& Context) const;
+	COREUOBJECT_API void UpdateHash(FCookDependencyContext& Context);
+
+	COREUOBJECT_API void SetValue(const FIoHash& Hash);
+	COREUOBJECT_API void SetValue(const FBlake3Hash& Hash);
+	COREUOBJECT_API void SetValue(const FUtf8String& String);
+
+	static const uint8 ValueSizeInBytes = 32;
 
 private:
 	explicit FCookDependency(ECookDependency InType);
@@ -357,6 +372,16 @@ private:
 		const UObject* ObjectPtr;
 		TUniquePtr<UE::ConfigAccessTracking::FConfigAccessData> ConfigAccessData;
 		TUniquePtr<FARFilter> ARFilter;
+	};
+
+	/** 
+	 * This is the value of the dependency stored as 32 bytes. Other types can be added to the union as long as it
+	 * doesn't go above 32 bytes.
+	 */
+	union
+	{
+		uint8 RawValue[ValueSizeInBytes];
+		FBlake3Hash HashedValue;
 	};
 };
 

@@ -459,13 +459,13 @@ FPackageDigest CalculatePackageDigest(const FAssetPackageData& PackageData, FNam
 	return Result;
 }
 
-bool TryAppendClassDigests(const TConstArrayView<UE::Cook::FCookDependency>& Dependencies, FBlake3& Writer, UE::Cook::FCookDependencyContext& Context)
+bool TryAppendClassDigests(const TArrayView<UE::Cook::FCookDependency>& Dependencies, FBlake3& Writer, UE::Cook::FCookDependencyContext& Context)
 {
 	FClassDigestMap& ClassDigests = GetClassDigests();
 
 	FReadScopeLock ClassDigestsScopeLock(ClassDigests.Lock);
 
-	for (const UE::Cook::FCookDependency& ClassDependency : Dependencies)
+	for (UE::Cook::FCookDependency& ClassDependency : Dependencies)
 	{
 		FStringView ClassPath = ClassDependency.GetClassPath();
 		FTopLevelAssetPath AssetPath(ClassPath);
@@ -507,7 +507,9 @@ bool TryAppendClassDigests(const TConstArrayView<UE::Cook::FCookDependency>& Dep
 			checkf(NativeData, TEXT("Classes are only stored in a ClosestNative field if they exist"));
 		}
 		check(NativeData->bNative);
-		Writer.Update(&NativeData->InclusiveSchemaHash, sizeof(NativeData->InclusiveSchemaHash));
+
+		ClassDependency.SetValue(NativeData->InclusiveSchemaHash);
+		Writer.Update(ClassDependency.GetRawValue(), UE::Cook::FCookDependency::ValueSizeInBytes);
 	}
 
 	return true;
