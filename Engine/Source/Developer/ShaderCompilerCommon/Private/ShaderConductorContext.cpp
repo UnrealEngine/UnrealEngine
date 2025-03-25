@@ -683,6 +683,9 @@ namespace CrossCompiler
 		
         ShaderConductor::Compiler::Options ScOptions;
         ConvertScOptions(*Intermediates, Options, ScOptions, false, bGenerateSpirv);
+        
+        // Force PDB generation (required to generate DXIL reflection).
+        ScOptions.enableDebugInfo = true;
 
         // Compile HLSL source code to DXIL
         bool bSucceeded = false;
