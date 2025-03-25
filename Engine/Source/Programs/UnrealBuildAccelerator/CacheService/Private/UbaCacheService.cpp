@@ -111,6 +111,7 @@ namespace uba
 		bool storeCompressed = true;
 		bool fullMaintenance = false;
 		bool maintenanceEnabled = true;
+		bool allowSave = true;
 		bool signalHandlerEnabled = true;
 		bool shouldCrash = false;
 		u32 expirationTimeSeconds = DefaultExpiration;
@@ -189,6 +190,10 @@ namespace uba
 			else if (name.Equals(TCV("-nomaintenance")))
 			{
 				maintenanceEnabled = false;
+			}
+			else if (name.Equals(TCV("-nosave")))
+			{
+				allowSave = false;
 			}
 			else if (name.Equals(TCV("-config")))
 			{
@@ -308,7 +313,7 @@ namespace uba
 			cacheServer.SetForceFullMaintenance();
 
 		if (maintenanceEnabled)
-			if (!cacheServer.RunMaintenance(true, ShouldExit))
+			if (!cacheServer.RunMaintenance(true, allowSave, ShouldExit))
 				return -1;
 
 		HttpServer httpServer(logWriter, networkBackend);
@@ -348,12 +353,13 @@ namespace uba
 			{
 				Sleep(1000);
 				if (maintenanceEnabled)
-					if (!cacheServer.RunMaintenance(false, ShouldExit))
+					if (!cacheServer.RunMaintenance(false, allowSave, ShouldExit))
 						break;
 			}
 		}
 
-		cacheServer.RunMaintenance(false, {});
+		if (maintenanceEnabled)
+			cacheServer.RunMaintenance(false, allowSave, {});
 
 		storageServer.DeleteIsRunningFile();
 

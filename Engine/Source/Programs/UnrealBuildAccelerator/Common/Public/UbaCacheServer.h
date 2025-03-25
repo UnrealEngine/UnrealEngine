@@ -58,7 +58,7 @@ namespace uba
 
 		void SetForceFullMaintenance();
 
-		bool RunMaintenance(bool force, const Function<bool()>& shouldExit);
+		bool RunMaintenance(bool force, bool allowSave, const Function<bool()>& shouldExit);
 
 		bool ShouldShutdown();
 
@@ -66,7 +66,7 @@ namespace uba
 		struct Bucket;
 		struct LoadStats;
 
-		bool RunMaintenanceInternal(const Function<bool()>& shouldExit);
+		bool RunMaintenanceInternal(const Function<bool()>& shouldExit, bool allowSave);
 		bool LoadBucket(Bucket& bucket, BinaryReader& reader, u32 databaseVersion, LoadStats& outStats);
 		bool SaveBucket(Bucket& bucket, Vector<u8>& temp);
 		bool SaveNoLock();
