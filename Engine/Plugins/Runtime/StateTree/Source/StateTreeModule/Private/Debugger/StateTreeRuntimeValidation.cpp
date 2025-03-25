@@ -51,7 +51,7 @@ FString NodeToString(const UObject* Obj, FGuid Id)
 
 FRuntimeValidationInstanceData::~FRuntimeValidationInstanceData()
 {
-	if (Private::bRuntimeValidationEnterExitState)
+	if (Private::bRuntimeValidationEnterExitState && UObjectInitialized() && !IsEngineExitRequested())
 	{
 		for (const FNodeStatePair& Pair : NodeStates)
 		{
