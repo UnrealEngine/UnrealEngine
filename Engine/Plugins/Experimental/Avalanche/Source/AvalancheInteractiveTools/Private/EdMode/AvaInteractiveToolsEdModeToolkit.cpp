@@ -349,12 +349,23 @@ FText FAvaInteractiveToolsEdModeToolkit::GetToolWarningText() const
 
 void FAvaInteractiveToolsEdModeToolkit::OnSettingsChanged(UObject* InSettings, FPropertyChangedEvent& InEvent)
 {
-	MakeViewportOverlayToolbar();
+	if (InEvent.GetMemberPropertyName().ToString().Contains(TEXT("ViewportToolbar")))
+	{
+		MakeViewportOverlayToolbar();
+	}
 }
 
 void FAvaInteractiveToolsEdModeToolkit::OnViewportChanged(TSharedPtr<IAssetViewport> InOldViewport, TSharedPtr<IAssetViewport> InNewViewport)
 {
-	MakeViewportOverlayToolbar();
+	if (!InNewViewport.IsValid())
+	{
+		return;
+	}
+
+	if (InOldViewport != InNewViewport)
+	{
+		MakeViewportOverlayToolbar();
+	}
 }
 
 #undef LOCTEXT_NAMESPACE
