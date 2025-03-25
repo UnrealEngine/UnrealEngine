@@ -15,4 +15,7 @@ public:
 	virtual SHeaderRow::FColumn::FArguments ConstructHeaderRowColumn() override;
 	virtual TSharedRef<SWidget> ConstructRowWidget(const FAvaRundownPageViewRef& InPageView, const TSharedPtr<SAvaRundownPageViewRow>& InRow) override;
 	//~ End IAvaRundownPageViewColumn
+
+	static EVisibility GetAssetSelectorVisibility(const FAvaRundownPageViewWeak InPageViewWeak);
+	static EVisibility GetAssetNameVisibility(const FAvaRundownPageViewWeak InPageViewWeak);
 };

@@ -62,24 +62,46 @@ TSharedRef<SWidget> FAvaRundownPageAssetSelectorColumn::ConstructRowWidget(const
 {
 	const UAvaRundown* Rundown = InPageView->GetRundown();
 
-	// Combo templates don't have an asset selector.
-	// Put a place holder instead.
-	if (InPageView->IsComboTemplate())
-	{
-		return SNew(STextBlock)
-		.Text(InPageView, &IAvaRundownPageView::GetObjectNames, Rundown)
-		.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")));
-	}
-	
-	return SNew(SComboButton)
-			.OnGetMenuContent_Lambda([InPageView]{ return UE::AvaPageAssetSelectorColumn::Private::GetAssetPicker(InPageView);})
-			.ContentPadding(FMargin(2.0f, 2.0f))
-			.ButtonContent()
-			[
-				SNew(STextBlock)
-				.Text(InPageView, &IAvaRundownPageView::GetObjectName, Rundown)
-				.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
-			];
+	const FAvaRundownPageViewWeak PageViewWeak = InPageView;
+
+	// The row widget is not reconstructed when page view changes.
+	// So we need to create all the possible widgets and have them switch visibility.
+	return SNew(SHorizontalBox)
+		+SHorizontalBox::Slot()
+		.AutoWidth()
+		[
+			// Combo templates don't have an asset selector, use a text bock with asset names instead.
+			SNew(STextBlock)
+			.Visibility_Static(&FAvaRundownPageAssetSelectorColumn::GetAssetNameVisibility, PageViewWeak)
+			.Text(InPageView, &IAvaRundownPageView::GetObjectNames, Rundown)
+			.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
+		]
+		+SHorizontalBox::Slot()
+		.FillWidth(1.0f)
+		[
+			SNew(SComboButton)
+				.Visibility_Static(&FAvaRundownPageAssetSelectorColumn::GetAssetSelectorVisibility, PageViewWeak)
+				.OnGetMenuContent_Lambda([InPageView]{ return UE::AvaPageAssetSelectorColumn::Private::GetAssetPicker(InPageView);})
+				.ContentPadding(FMargin(2.0f, 2.0f))
+				.ButtonContent()
+				[
+					SNew(STextBlock)
+					.Text(InPageView, &IAvaRundownPageView::GetObjectName, Rundown)
+					.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
+				]
+		];
+}
+
+EVisibility FAvaRundownPageAssetSelectorColumn::GetAssetSelectorVisibility(const FAvaRundownPageViewWeak InPageViewWeak)
+{
+	const TSharedPtr<IAvaRundownPageView> PageView = InPageViewWeak.Pin();
+	return PageView->IsComboTemplate() ? EVisibility::Collapsed : EVisibility::Visible;
+}
+
+EVisibility FAvaRundownPageAssetSelectorColumn::GetAssetNameVisibility(const FAvaRundownPageViewWeak InPageViewWeak)
+{
+	const TSharedPtr<IAvaRundownPageView> PageView = InPageViewWeak.Pin();
+	return !PageView->IsComboTemplate() ? EVisibility::Collapsed : EVisibility::Visible;
 }
 
 #undef LOCTEXT_NAMESPACE
