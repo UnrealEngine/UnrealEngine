@@ -462,7 +462,8 @@ namespace uba
 			#endif
 
 			if (!IsActive())
-				return false;
+				return m_readEvent.IsSet(0); // Do one more check
+
 			if (IsCancelled())
 				return false;
 		}
