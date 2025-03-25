@@ -34,7 +34,7 @@ struct FMarqueeOperation
 		return Rect.IsValid();
 	}
 
-	void Start(const FVector2D& InStartLocation, FMarqueeOperation::Type InOperationType)
+	void Start(const UE::Slate::FDeprecateVector2DParameter& InStartLocation, FMarqueeOperation::Type InOperationType)
 	{
 		Rect = FMarqueeRect(InStartLocation);
 		Operation = InOperationType;

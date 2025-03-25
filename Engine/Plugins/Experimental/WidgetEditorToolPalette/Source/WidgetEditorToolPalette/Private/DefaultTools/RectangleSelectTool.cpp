@@ -210,12 +210,12 @@ void URectangleSelectTool::SelectWidgetsAffectedByMarquee()
 		// If our selection is shrinking, use previous coordinate pair value to ensure a collision when testing for deselection
 
 		FMarqueeRect RectDeltaX;
-		RectDeltaX.StartPoint = { OldEndPoint.X, StartPoint.Y };
-		RectDeltaX.EndPoint = { NewEndPoint.X, SelectionDeltaY > 0 ? NewEndPoint.Y : OldEndPoint.Y };
+		RectDeltaX.StartPoint = FVector2f(OldEndPoint.X, StartPoint.Y);
+		RectDeltaX.EndPoint = FVector2f(NewEndPoint.X, SelectionDeltaY > 0 ? NewEndPoint.Y : OldEndPoint.Y);
 
 		FMarqueeRect RectDeltaY;
-		RectDeltaY.StartPoint = { StartPoint.X, OldEndPoint.Y };
-		RectDeltaY.EndPoint = { SelectionDeltaX > 0 ? NewEndPoint.X : OldEndPoint.X, NewEndPoint.Y };
+		RectDeltaY.StartPoint = FVector2f(StartPoint.X, OldEndPoint.Y);
+		RectDeltaY.EndPoint = FVector2f(SelectionDeltaX > 0 ? NewEndPoint.X : OldEndPoint.X, NewEndPoint.Y);
 
 		FMarqueeRect PrevSelectionRect;
 		PrevSelectionRect.StartPoint = StartPoint;
