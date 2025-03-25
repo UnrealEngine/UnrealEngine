@@ -254,11 +254,9 @@ void FVulkanCommandBuffer::SetSubmitted()
 	SubmittedTime = FPlatformTime::Seconds();
 
 #if RHI_NEW_GPU_PROFILER
-	CommandBuffer->FlushProfilerEvents(Payload->EventStream, SubmitTime);
+	FlushProfilerEvents(EventStream, SubmittedTime);
 #endif // RHI_NEW_GPU_PROFILER
 }
-
-
 
 FVulkanCommandBufferPool::FVulkanCommandBufferPool(FVulkanDevice& InDevice, FVulkanContextCommon& InContext)
 	: Device(InDevice)
