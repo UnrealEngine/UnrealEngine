@@ -144,7 +144,8 @@ void FContextMenuBuilder::BuildKeyMenu(FMenuBuilder& MenuBuilder)
 			// Modify Data
 			MenuBuilder.AddMenuEntry(FGenericCommands::Get().Cut);
 			MenuBuilder.AddMenuEntry(FGenericCommands::Get().Paste);
-			MenuBuilder.AddMenuEntry(FCurveEditorCommands::Get().PasteOverwriteRange);
+			MenuBuilder.AddMenuEntry(FCurveEditorCommands::Get().PasteAndMerge);
+			MenuBuilder.AddMenuEntry(FCurveEditorCommands::Get().PasteRelative);
 			MenuBuilder.AddMenuEntry(FGenericCommands::Get().Copy);
 			MenuBuilder.AddMenuEntry(FGenericCommands::Get().Delete);
 

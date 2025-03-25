@@ -2203,7 +2203,7 @@ void SInteractiveCurveEditorView::PasteKeys(TSet<FCurveModelID> ToCurves)
 		return;
 	}
 
-	CurveEditor->PasteKeys(ToCurves);
+	CurveEditor->PasteKeys(UE::CurveEditor::FKeyPasteArgs{ ToCurves });
 }
 
 void SInteractiveCurveEditorView::OnCurveEditorToolChanged(FCurveEditorToolID InToolId)

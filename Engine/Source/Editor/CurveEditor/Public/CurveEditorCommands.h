@@ -90,7 +90,8 @@ public:
 
 	TSharedPtr<FUICommandInfo> AddKeyHovered;
 	TSharedPtr<FUICommandInfo> PasteKeysHovered;
-	TSharedPtr<FUICommandInfo> PasteOverwriteRange;
+	TSharedPtr<FUICommandInfo> PasteAndMerge;
+	TSharedPtr<FUICommandInfo> PasteRelative;
 
 	TSharedPtr<FUICommandInfo> AddKeyToAllCurves;
 

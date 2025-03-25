@@ -199,6 +199,19 @@ public:
 	virtual void GetNeighboringKeys(const FKeyHandle InKeyHandle, TOptional<FKeyHandle>& OutPreviousKeyHandle, TOptional<FKeyHandle>& OutNextKeyHandle) const = 0;
 
 	/**
+	 * Finds the key before and after InTime.
+	 * 
+	 * If there is a key at InTime, then OutPreviousKeyHandle and OutNextKeyHandle are set to the same value. If there are multiple keys at InTime
+	 * (stacked), the implementation can return an arbitrary one as long as it is consistent (e.g. always the "first one") provided the internal state
+	 * has not changed.
+	 *
+	 * @param InTime The time near which to search for keys
+	 * @param OutPreviousKeyHandle The key with time <= InTime that is closest to InTime. Unset if there is no such key.
+	 * @param OutNextKeyHandle The key with time >= InTime that is closest to InTime. Unset if there is no such key.
+	 */
+	virtual void GetClosestKeysTo(double InTime, TOptional<FKeyHandle>& OutPreviousKeyHandle, TOptional<FKeyHandle>& OutNextKeyHandle) const;
+
+	/**
 	 * Get the interpolation mode to use at a specified time
 	 *
 	 * @param InTime						The time we are looking for an interpolation mode

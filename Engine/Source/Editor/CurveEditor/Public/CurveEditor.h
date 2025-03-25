@@ -30,6 +30,7 @@
 #include "Math/Vector2D.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/Attribute.h"
+#include "Misc/KeyPasteArgs.h"
 #include "Misc/FrameRate.h"
 #include "Misc/Optional.h"
 #include "Modification//TransactionManager.h"
@@ -560,15 +561,26 @@ public:
 protected:
 	void ImportCopyBufferFromText(const FString& TextToImport, /*out*/ TArray<UCurveEditorCopyBuffer*>& ImportedCopyBuffers) const;
 	TSet<FCurveModelID> GetTargetCurvesForPaste() const;
+	
+	UE_DEPRECATED(5.6, "Use the version that takes in ECurveEditorPasteMode and ECurveEditorPasteFlags instead.")
 	bool CopyBufferCurveToCurveID(const UCurveEditorCopyableCurveKeys* InSourceCurve, const FCurveModelID InTargetCurve, TOptional<double> InTimeOffset, const bool bInAddToSelection, const bool bInOverwriteRange);
-
+	bool CopyBufferCurveToCurveID(const UCurveEditorCopyableCurveKeys* InSourceCurve, const FCurveModelID InTargetCurve, TOptional<double> InTimeOffset,
+		UE::CurveEditor::ECurveEditorPasteMode InMode, UE::CurveEditor::ECurveEditorPasteFlags InFlags
+		);
+	
 	void GetChildCurveModelIDs(const FCurveEditorTreeItemID TreeItemID, TSet<FCurveModelID>& CurveModelIDs) const;
 
 public:
-	/**
-	 * Paste keys
-	 */
+	/** Paste keys*/
+	UE_DEPRECATED(5.6, "Use the version that takes FKeyPasteArg instead.")
 	void PasteKeys(TSet<FCurveModelID> CurveModelIDs, const bool bInOverwriteRange = false);
+
+	/**
+	 * Pastes keys.
+	 * @param CurveModelIds Only the curve model IDs specified in this set. If empty, paste all in the clipboard.
+	 * @param Flags Flags that modify the operation.
+	 */
+	void PasteKeys(UE::CurveEditor::FKeyPasteArgs InArgs = {});
 
 	/**
 	 * Delete the currently selected keys

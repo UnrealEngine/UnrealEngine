@@ -38,6 +38,7 @@
 #include "Math/UnrealMathUtility.h"
 #include "Misc/FrameNumber.h"
 #include "Misc/FrameTime.h"
+#include "Misc/KeyPasteArgs.h"
 #include "Modules/ModuleManager.h"
 #include "SCurveEditor.h" // for access to LogCurveEditor
 #include "SCurveEditorPanel.h"
@@ -442,6 +443,7 @@ bool FCurveEditor::ShouldAutoFrame() const
 
 void FCurveEditor::BindCommands()
 {
+	using namespace UE::CurveEditor;
 	UCurveEditorSettings* CurveSettings = Settings;
 		
 	CommandList->MapAction(FGenericCommands::Get().Undo,   FExecuteAction::CreateLambda([]{ GEditor->UndoTransaction(); }));
@@ -450,8 +452,15 @@ void FCurveEditor::BindCommands()
 
 	CommandList->MapAction(FGenericCommands::Get().Cut, FExecuteAction::CreateSP(this, &FCurveEditor::CutSelection));
 	CommandList->MapAction(FGenericCommands::Get().Copy, FExecuteAction::CreateSP(this, &FCurveEditor::CopySelection));
-	CommandList->MapAction(FGenericCommands::Get().Paste, FExecuteAction::CreateSP(this, &FCurveEditor::PasteKeys, TSet<FCurveModelID>(), true));
-	CommandList->MapAction(FCurveEditorCommands::Get().PasteOverwriteRange, FExecuteAction::CreateSP(this, &FCurveEditor::PasteKeys, TSet<FCurveModelID>(), false));
+	CommandList->MapAction(FGenericCommands::Get().Paste, FExecuteAction::CreateSP(this, &FCurveEditor::PasteKeys,
+		FKeyPasteArgs{ .Mode = ECurveEditorPasteMode::OverwriteRange,	.Flags = ECurveEditorPasteFlags::Default }
+		));
+	CommandList->MapAction(FCurveEditorCommands::Get().PasteAndMerge, FExecuteAction::CreateSP(this, &FCurveEditor::PasteKeys,
+		FKeyPasteArgs{ .Mode = ECurveEditorPasteMode::Merge,			.Flags = ECurveEditorPasteFlags::Default }
+		));
+	CommandList->MapAction(FCurveEditorCommands::Get().PasteRelative, FExecuteAction::CreateSP(this, &FCurveEditor::PasteKeys,
+		FKeyPasteArgs{ .Mode = ECurveEditorPasteMode::OverwriteRange,	.Flags = ECurveEditorPasteFlags::Default | ECurveEditorPasteFlags::Relative }
+		));
 
 	CommandList->MapAction(FCurveEditorCommands::Get().ZoomToFit, FExecuteAction::CreateSP(this, &FCurveEditor::ZoomToFit, EAxisList::All));
 	CommandList->MapAction(FCurveEditorCommands::Get().ZoomToFitHorizontal, FExecuteAction::CreateSP(this, &FCurveEditor::ZoomToFit, EAxisList::X));
@@ -1818,50 +1827,105 @@ TSet<FCurveModelID> FCurveEditor::GetTargetCurvesForPaste() const
 
 bool FCurveEditor::CopyBufferCurveToCurveID(const UCurveEditorCopyableCurveKeys* InSourceCurve, const FCurveModelID InTargetCurve, TOptional<double> InTimeOffset, const bool bInAddToSelection, const bool bInOverwriteRange)
 {
-	FCurveModel* TargetCurve = FindCurve(InTargetCurve);
-	if (!InSourceCurve || !TargetCurve)
+	using namespace UE::CurveEditor;
+	return CopyBufferCurveToCurveID(InSourceCurve, InTargetCurve, InTimeOffset,
+		bInOverwriteRange ? ECurveEditorPasteMode::OverwriteRange : ECurveEditorPasteMode::Merge,
+		bInAddToSelection ? ECurveEditorPasteFlags::Default | ECurveEditorPasteFlags::SetSelection : ECurveEditorPasteFlags::Default
+		);
+}
+
+namespace UE::CurveEditor::PasteDetail
+{
+static void RemovePastedKeysInRange(
+	const UCurveEditorCopyableCurveKeys* InSourceCurve, FCurveModel* InTargetCurveModel, const TOptional<double>& InTimeOffset,
+	double InCurrentTime
+	)
+{
+	TArray<FKeyHandle> KeysToRemove;
+	double MinKeyTime = TNumericLimits<double>::Max();
+	double MaxKeyTime = TNumericLimits<double>::Lowest(); 
+	for (int32 Index = 0; Index < InSourceCurve->KeyPositions.Num(); ++Index)
+	{
+		FKeyPosition KeyPosition = InSourceCurve->KeyPositions[Index];
+		if (InTimeOffset.IsSet())
+		{
+			KeyPosition.InputValue += InTimeOffset.GetValue();
+		}
+		if (KeyPosition.InputValue < MinKeyTime)
+		{
+			MinKeyTime = KeyPosition.InputValue;
+		}
+		if (KeyPosition.InputValue > MaxKeyTime)
+		{
+			MaxKeyTime = KeyPosition.InputValue;
+		}
+	}
+
+	// Just double checking we actually set a Min/Max time so we don't wipe out every key to infinity.
+	if (InSourceCurve->KeyPositions.Num() > 0)
+	{
+		InTargetCurveModel->GetKeys(MinKeyTime, MaxKeyTime, TNumericLimits<double>::Lowest(), TNumericLimits<double>::Max(), KeysToRemove);
+	}
+
+	InTargetCurveModel->RemoveKeys(KeysToRemove, InCurrentTime);
+}
+/** @return Height to add to each pasted key to make the range relative to the closest key to the left of the pasted range. */
+static double FindRelativeKeyPasteInset(const UCurveEditorCopyableCurveKeys* InSourceCurve, FCurveModel* InTargetCurveModel, double InCurrentTime)
+{
+	const FKeyPosition* MinElement = Algo::MinElementBy(InSourceCurve->KeyPositions, [](const FKeyPosition& Position)
+	{
+		return Position.InputValue;
+	});
+	if (!MinElement) 
+	{
+		// Nothing to paste
+		return 0.0;
+	}
+
+	TOptional<FKeyHandle> ClosestPrevious, ClosestNext;
+	InTargetCurveModel->GetClosestKeysTo(InCurrentTime, ClosestPrevious, ClosestNext);
+	if (!ClosestPrevious)
+	{
+		// No previous key -> no inset to apply
+		return 0.0;
+	}
+
+	FKeyPosition Position{};
+	InTargetCurveModel->GetKeyPositions(TConstArrayView<FKeyHandle>(&ClosestPrevious.GetValue(), 1), TArrayView<FKeyPosition>(&Position, 1));
+	return Position.OutputValue - MinElement->OutputValue; // Bring all values down to the closest value to the left.
+}
+}
+
+bool FCurveEditor::CopyBufferCurveToCurveID(
+	const UCurveEditorCopyableCurveKeys* InSourceCurve, const FCurveModelID InTargetCurve,
+	TOptional<double> InTimeOffset, UE::CurveEditor::ECurveEditorPasteMode InMode, UE::CurveEditor::ECurveEditorPasteFlags InFlags
+	)
+{
+	using namespace UE::CurveEditor;
+	
+	FCurveModel* TargetCurveModel = FindCurve(InTargetCurve);
+	if (!InSourceCurve || !TargetCurveModel)
 	{
 		return false;
+	}
+	
+	double CurrentTime = 0.0;
+	if (TSharedPtr<ITimeSliderController> TimeSliderController = WeakTimeSliderController.Pin())
+	{
+		FFrameRate TickResolution = TimeSliderController->GetTickResolution();
+		CurrentTime = TickResolution.AsSeconds(TimeSliderController->GetScrubPosition());
 	}
 
 	// Sometimes when you paste you want to delete any keys that already exist in the timerange you'll be replacing
 	// because mixing the pasted results with the original results wouldn't make any sense.
-	if (bInOverwriteRange)
+	if (InMode == ECurveEditorPasteMode::OverwriteRange)
 	{
-		double CurrentTime = 0.0;
-		if (TSharedPtr<ITimeSliderController> TimeSliderController = WeakTimeSliderController.Pin())
-		{
-			FFrameRate TickResolution = TimeSliderController->GetTickResolution();
-			CurrentTime = TickResolution.AsSeconds(TimeSliderController->GetScrubPosition());
-		}
-		TArray<FKeyHandle> KeysToRemove;
-		double MinKeyTime = TNumericLimits<double>::Max();
-		double MaxKeyTime = TNumericLimits<double>::Lowest(); 
-		for (int32 Index = 0; Index < InSourceCurve->KeyPositions.Num(); ++Index)
-		{
-			FKeyPosition KeyPosition = InSourceCurve->KeyPositions[Index];
-			if (InTimeOffset.IsSet())
-			{
-				KeyPosition.InputValue += InTimeOffset.GetValue();
-			}
-			if (KeyPosition.InputValue < MinKeyTime)
-			{
-				MinKeyTime = KeyPosition.InputValue;
-			}
-			if (KeyPosition.InputValue > MaxKeyTime)
-			{
-				MaxKeyTime = KeyPosition.InputValue;
-			}
-		}
-
-		// Just double checking we actually set a Min/Max time so we don't wipe out every key to infinity.
-		if (InSourceCurve->KeyPositions.Num() > 0)
-		{
-			TargetCurve->GetKeys(MinKeyTime, MaxKeyTime, TNumericLimits<double>::Lowest(), TNumericLimits<double>::Max(), KeysToRemove);
-		}
-
-		TargetCurve->RemoveKeys(KeysToRemove, CurrentTime);
+		PasteDetail::RemovePastedKeysInRange(InSourceCurve, TargetCurveModel, InTimeOffset, CurrentTime);
 	}
+
+	// If pasting relative, bring all pasted values down to the first key to the left of the scrubber.
+	const double ValueInset = EnumHasAnyFlags(InFlags, ECurveEditorPasteFlags::Relative)
+		? PasteDetail::FindRelativeKeyPasteInset(InSourceCurve, TargetCurveModel, CurrentTime) : 0.0;
 
 	for (int32 Index = 0; Index < InSourceCurve->KeyPositions.Num(); ++Index)
 	{
@@ -1871,8 +1935,10 @@ bool FCurveEditor::CopyBufferCurveToCurveID(const UCurveEditorCopyableCurveKeys*
 			KeyPosition.InputValue += InTimeOffset.GetValue();
 		}
 
-		TOptional<FKeyHandle> KeyHandle = TargetCurve->AddKey(KeyPosition, InSourceCurve->KeyAttributes[Index]);
-		if (KeyHandle.IsSet() && bInAddToSelection)
+		KeyPosition.OutputValue += ValueInset;
+
+		TOptional<FKeyHandle> KeyHandle = TargetCurveModel->AddKey(KeyPosition, InSourceCurve->KeyAttributes[Index]);
+		if (KeyHandle.IsSet() && EnumHasAnyFlags(InFlags, ECurveEditorPasteFlags::SetSelection))
 		{
 			Selection.Add(FCurvePointHandle(InTargetCurve, ECurvePointType::Key, KeyHandle.GetValue()));
 		}
@@ -1882,6 +1948,16 @@ bool FCurveEditor::CopyBufferCurveToCurveID(const UCurveEditorCopyableCurveKeys*
 }
 
 void FCurveEditor::PasteKeys(TSet<FCurveModelID> CurveModelIDs, const bool bInOverwriteRange)
+{
+	using namespace UE::CurveEditor;
+
+	FKeyPasteArgs Args;
+	Args.CurveModelIds = CurveModelIDs;
+	Args.Mode = bInOverwriteRange ? ECurveEditorPasteMode::OverwriteRange : ECurveEditorPasteMode::Merge;
+	PasteKeys(Args);
+}
+
+void FCurveEditor::PasteKeys(UE::CurveEditor::FKeyPasteArgs InArgs)
 {
 	// Grab the text to paste from the clipboard
 	FString TextToImport;
@@ -1920,7 +1996,7 @@ void FCurveEditor::PasteKeys(TSet<FCurveModelID> CurveModelIDs, const bool bInOv
 
 	// Figure out which CurveModelIDs we're trying to paste to. If they're not already specified, we try to find hovered curves,
 	// and failing that we try to find all curves.
-	TSet<FCurveModelID> TargetCurves = CurveModelIDs.Num() > 0 ? CurveModelIDs : GetTargetCurvesForPaste();
+	TSet<FCurveModelID> TargetCurves = InArgs.CurveModelIds.Num() > 0 ? InArgs.CurveModelIds : GetTargetCurvesForPaste();
 	
 	if (TargetCurves.Num() == 0)
 	{
@@ -2065,8 +2141,7 @@ void FCurveEditor::PasteKeys(TSet<FCurveModelID> CurveModelIDs, const bool bInOv
 	// Now that we've calculated the source curve for each destination curve, copy them over.
 	for (const TPair<UCurveEditorCopyableCurveKeys*, FCurveModelID>& Pair : CopyPairs)
 	{
-		const bool bAddToSelection = true;
-		CopyBufferCurveToCurveID(Pair.Key, Pair.Value, TimeOffset, bAddToSelection, bInOverwriteRange);
+		CopyBufferCurveToCurveID(Pair.Key, Pair.Value, TimeOffset, InArgs.Mode, InArgs.Flags);
 	}
 
 	if (ShouldAutoFrame())
