@@ -169,4 +169,7 @@ private:
 
 private:
 	bool bConversationStarted = false;
+
+public:
+	const bool HasConversationStarted() const { return bConversationStarted; }
 };
