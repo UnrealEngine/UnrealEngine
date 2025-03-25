@@ -3,6 +3,8 @@
 #include "DataWrappers/ChaosVDJointDataWrappers.h"
 
 #include "DataWrappers/ChaosVDDataSerializationMacros.h"
+#include "UObject/FortniteMainBranchObjectVersion.h"
+
 
 bool FChaosVDJointStateDataWrapper::Serialize(FArchive& Ar)
 {
@@ -270,6 +272,12 @@ bool FChaosVDJointConstraint::Serialize(FArchive& Ar)
 
 	Ar << JointSettings;
 	Ar << PhysicsThreadJointState;
+
+	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
+	if (Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) >= FFortniteMainBranchObjectVersion::AdditionalGameThreadDataSupportInChaosVisualDebugger)
+	{
+		Ar << GameThreadJointState;
+	}
 
 	return !Ar.IsError();
 }

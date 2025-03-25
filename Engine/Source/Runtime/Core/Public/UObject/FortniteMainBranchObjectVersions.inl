@@ -610,5 +610,8 @@ FORTNITE_MAIN_VERSION(ClothAssetSkinweightsValidation, 198)
 // Switching verse from right handed to left handed
 FORTNITE_MAIN_VERSION(VerseRightToLeftHandedness, 199)
 
+// Added additional data required to record and represent particle data from the game thread (Kinematic targets, and SQ rejection reasons)
+FORTNITE_MAIN_VERSION(AdditionalGameThreadDataSupportInChaosVisualDebugger, 200)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef FORTNITE_MAIN_VERSION

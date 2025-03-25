@@ -219,6 +219,7 @@ bool FChaosVDParticleDataWrapper::Serialize(FArchive& Ar)
 
 	Ar << ParticlePositionRotation;
 	Ar << ParticleVelocities;
+
 	Ar << ParticleDynamics;
 	Ar << ParticleDynamicsMisc;
 	Ar << ParticleMassProps;
@@ -226,6 +227,14 @@ bool FChaosVDParticleDataWrapper::Serialize(FArchive& Ar)
 	Ar << CollisionDataPerShape;
 
 	Ar << ParticleCluster;
+	
+	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
+	if (Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) >= FFortniteMainBranchObjectVersion::AdditionalGameThreadDataSupportInChaosVisualDebugger)
+	{
+		Ar << ParticleContext;
+		Ar << ParticleKinematicTarget;
+		Ar << ParticleVWSmooth;
+	}
 
 	return !Ar.IsError();
 }

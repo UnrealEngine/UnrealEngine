@@ -3,6 +3,8 @@
 #include "DataWrappers/ChaosVDQueryDataWrappers.h"
 
 #include "DataWrappers/ChaosVDDataSerializationMacros.h"
+#include "UObject/FortniteMainBranchObjectVersion.h"
+
 
 bool FChaosVDCollisionResponseParams::Serialize(FArchive& Ar)
 {
@@ -154,6 +156,12 @@ bool FChaosVDQueryVisitStep::Serialize(FArchive& Ar)
 	Ar << HitData;
 
 	Ar << QueryFastData;
+
+	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
+	if (Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) >= FFortniteMainBranchObjectVersion::AdditionalGameThreadDataSupportInChaosVisualDebugger)
+	{
+		Ar << RejectReason;
+	}
 
 	return !Ar.IsError();
 }
