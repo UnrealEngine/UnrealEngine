@@ -380,6 +380,26 @@ APlayerController* FGameplayCueNotify_SpawnContext::FindLocalPlayerController(EG
 
 
 //////////////////////////////////////////////////////////////////////////
+// FGameplayCueNotify_SpawnResult
+//////////////////////////////////////////////////////////////////////////
+FGameplayCueNotify_SpawnResult::FGameplayCueNotify_SpawnResult()
+{
+	Reset();
+}
+
+void FGameplayCueNotify_SpawnResult::Reset()
+{
+	FxSystemComponents.Reset();
+	AudioComponents.Reset();
+	CameraShakes.Reset();
+	CameraLensEffects.Reset();
+	ForceFeedbackComponent = nullptr;
+	ForceFeedbackTargetPC = nullptr;
+	DecalComponent = nullptr;
+}
+
+
+//////////////////////////////////////////////////////////////////////////
 // FGameplayCueNotify_ParticleInfo
 //////////////////////////////////////////////////////////////////////////
 FGameplayCueNotify_ParticleInfo::FGameplayCueNotify_ParticleInfo()
