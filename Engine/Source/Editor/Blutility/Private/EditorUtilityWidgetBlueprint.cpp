@@ -235,6 +235,13 @@ void UEditorUtilityWidgetBlueprint::UpdateRespawnListIfNeeded(TSharedRef<SDockTa
 		CreatedUMGWidget->Rename(nullptr, GetTransientPackage());
 		CreatedUMGWidget = nullptr;
 	}
+
+	if (CreatedTab.IsValid())
+	{
+		FLevelEditorModule& LevelEditor = FModuleManager::LoadModuleChecked<FLevelEditorModule>("LevelEditor");
+		LevelEditor.OnMapChanged().RemoveAll(this);
+	}
+
 }
 
 void UEditorUtilityWidgetBlueprint::GetReparentingRules(TSet< const UClass* >& AllowedChildrenOfClasses, TSet< const UClass* >& DisallowedChildrenOfClasses) const
