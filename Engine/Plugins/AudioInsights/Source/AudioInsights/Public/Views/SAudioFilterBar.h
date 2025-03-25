@@ -13,13 +13,13 @@ namespace UE::Audio::Insights
 	public:
 		SLATE_BEGIN_ARGS(SAudioFilterBar){}
 			SLATE_ARGUMENT(TArray<TSharedRef<FFilterBase<EnumType>>>, CustomFilters)
-			SLATE_EVENT(SBasicFilterBar<EnumType>::FOnFilterChanged, OnFilterChanged)
+			SLATE_EVENT(typename SBasicFilterBar<EnumType>::FOnFilterChanged, OnFilterChanged)
 		SLATE_END_ARGS()
 
 		void Construct(const FArguments& InArgs)
 		{
 			SBasicFilterBar<EnumType>::Construct(
-				SBasicFilterBar<EnumType>::FArguments()
+				typename SBasicFilterBar<EnumType>::FArguments()
 				.CustomFilters(InArgs._CustomFilters)
 				.CanChangeOrientation(false)
 				.FilterBarLayout(EFilterBarLayout::Horizontal)
