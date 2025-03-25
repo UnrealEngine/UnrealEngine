@@ -94,7 +94,7 @@ namespace MassInsights
 		if (InColumnName == COLUMN_EntityID)
 		{
 			return SNew( STextBlock )
-				.Text(FText::Format(LOCTEXT("EntityID", "{0}"), AggregationRecord.EntityID ));
+				.Text(FText::Format(LOCTEXT("EntityID_Cell", "{0}"), AggregationRecord.EntityID ));
 		}
 		else if (InColumnName == COLUMN_Archetype)
 		{

@@ -129,9 +129,9 @@ namespace MassInsightsUI
 			using namespace UE::Insights;
 			TSharedRef<UE::Insights::FTableColumn> ColumnRef = MakeShared<FTableColumn>(NAME_COLUMN_FragmentType);
 			FTableColumn& Column = *ColumnRef;
-			Column.SetShortName(LOCTEXT("FragmentName", "Type"));
-			Column.SetTitleName(LOCTEXT("FragmentName", "Type"));
-			Column.SetDescription(LOCTEXT("FragmentName", "Type"));
+			Column.SetShortName(LOCTEXT("FragmentType", "Type"));
+			Column.SetTitleName(LOCTEXT("FragmentType", "Type"));
+			Column.SetDescription(LOCTEXT("FragmentType", "Type"));
 			Column.SetHorizontalAlignment(HAlign_Left);
 			Column.SetInitialWidth(206.0f);
 			Column.SetMinWidth(42.0f);
