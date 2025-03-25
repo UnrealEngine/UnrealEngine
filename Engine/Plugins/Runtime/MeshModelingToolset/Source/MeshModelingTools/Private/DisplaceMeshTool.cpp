@@ -858,9 +858,7 @@ namespace DisplaceMeshToolLocals{
 		}
 
 		TImageBuilder<FVector4f> DisplacementMapValues;
-		if (!UE::AssetUtils::ReadTexture(Parameters.DisplacementMap, DisplacementMapValues,
-			// need bPreferPlatformData to be true to respond to non-destructive changes to the texture in the editor
-			true)) 
+		if (!UE::AssetUtils::ReadTexture(Parameters.DisplacementMap, DisplacementMapValues, false)) 
 		{
 			Parameters.DisplaceField = FSampledScalarField2f();
 			Parameters.DisplaceField.GridValues.AssignAll(0);
