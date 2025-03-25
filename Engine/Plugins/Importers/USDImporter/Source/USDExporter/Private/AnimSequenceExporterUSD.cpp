@@ -335,7 +335,7 @@ bool UAnimSequenceExporterUSD::ExportBinary(
 		}
 		else
 		{
-			SkelAnimPrim = AnimationStage.DefinePrim(SkelAnimPath, TEXT("Mesh"));
+			SkelAnimPrim = AnimationStage.DefinePrim(SkelAnimPath);
 			if (!SkelAnimPrim)
 			{
 				return false;

@@ -455,6 +455,8 @@ namespace UnrealIdentifiers
 	extern UNREALUSDWRAPPER_API const pxr::TfToken Occlusion;
 	extern UNREALUSDWRAPPER_API const pxr::TfToken Refraction;
 
+	extern UNREALUSDWRAPPER_API const pxr::TfToken Xform;
+
 	// Tokens used mostly for shade material conversion
 	extern UNREALUSDWRAPPER_API const pxr::TfToken Surface;
 	extern UNREALUSDWRAPPER_API const pxr::TfToken St;

@@ -24,6 +24,15 @@ enum class EUsdEditInInstanceBehavior : uint8
 	ShowPrompt
 };
 
+UENUM(Blueprinttype)
+enum class EReferencerTypeHandling : uint8
+{
+	Ignore,
+	MatchReferencedType,
+	ClearReferencerType,
+	ShowPrompt,
+};
+
 // USDCore and defaultconfig here so this ends up at DefaultUSDCore.ini in the editor, and is sent to the
 // packaged game as well
 
@@ -98,6 +107,10 @@ public:
 	// Whether to show the warning dialog when authoring opinions inside an instance or instance proxy
 	UPROPERTY(config, EditAnywhere, Category = "USD|Dialogs")
 	EUsdEditInInstanceBehavior EditInInstanceableBehavior = EUsdEditInInstanceBehavior::ShowPrompt;
+
+	// How to behave when authoring a reference or payload to a prim whose type name differs from the one of the referencer prim
+	UPROPERTY(config, EditAnywhere, Category = "USD|Dialogs")
+	EReferencerTypeHandling ReferencerTypeHandling = EReferencerTypeHandling::ClearReferencerType;
 
 	// Whether to show a warning whenever the "Duplicate All Local Layer Specs" option is picked, and the duplicated
 	// prim has some specs outside the local layer stack that will not be duplicated.
@@ -209,7 +222,8 @@ public:
 		meta = (AllowedClasses = "/Script/Engine.MaterialInterface")
 	)
 	FSoftObjectPath ReferencePreviewSurfaceTranslucentTwoSidedMaterial = FSoftObjectPath{
-		TEXT("/USDCore/Materials/UsdPreviewSurfaceTranslucentTwoSided.UsdPreviewSurfaceTranslucentTwoSided")};
+		TEXT("/USDCore/Materials/UsdPreviewSurfaceTranslucentTwoSided.UsdPreviewSurfaceTranslucentTwoSided")
+	};
 
 	/**
 	 * What material to use as reference material when creating material instances from USD materials.
@@ -238,7 +252,8 @@ public:
 		meta = (AllowedClasses = "/Script/Engine.MaterialInterface")
 	)
 	FSoftObjectPath ReferencePreviewSurfaceTranslucentVTMaterial = FSoftObjectPath{
-		TEXT("/USDCore/Materials/UsdPreviewSurfaceTranslucentVT.UsdPreviewSurfaceTranslucentVT")};
+		TEXT("/USDCore/Materials/UsdPreviewSurfaceTranslucentVT.UsdPreviewSurfaceTranslucentVT")
+	};
 
 	/**
 	 * What material to use as reference material when creating material instances from USD materials.
@@ -268,7 +283,8 @@ public:
 		meta = (AllowedClasses = "/Script/Engine.MaterialInterface")
 	)
 	FSoftObjectPath ReferencePreviewSurfaceTranslucentTwoSidedVTMaterial = FSoftObjectPath{
-		TEXT("/USDCore/Materials/UsdPreviewSurfaceTranslucentTwoSidedVT.UsdPreviewSurfaceTranslucentTwoSidedVT")};
+		TEXT("/USDCore/Materials/UsdPreviewSurfaceTranslucentTwoSidedVT.UsdPreviewSurfaceTranslucentTwoSidedVT")
+	};
 
 	/**
 	 * What material to use as reference material when creating material instances from USD materials.
@@ -306,7 +322,8 @@ public:
 	 */
 	UPROPERTY(config, EditAnywhere, Category = "USD|Reference Materials|DisplayColor", meta = (AllowedClasses = "/Script/Engine.MaterialInterface"))
 	FSoftObjectPath ReferenceDisplayColorAndOpacityTwoSidedMaterial = FSoftObjectPath{
-		TEXT("/USDCore/Materials/DisplayColorAndOpacityTwoSided.DisplayColorAndOpacityTwoSided")};
+		TEXT("/USDCore/Materials/DisplayColorAndOpacityTwoSided.DisplayColorAndOpacityTwoSided")
+	};
 
 public:
 #if WITH_EDITOR
