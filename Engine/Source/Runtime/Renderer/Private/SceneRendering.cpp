@@ -3306,7 +3306,7 @@ void FSceneRenderer::PrepareViewRectsForRendering()
 		if (!ViewFamily.EngineShowFlags.HitProxies && View.AntiAliasingMethod == AAM_TSR)
 		{
 			FIntPoint SecondaryViewRect = View.GetSecondaryViewRectSize();
-			GPixelRenderCounters.AddViewStatistics(View.ViewRect.Area(), SecondaryViewRect.X * SecondaryViewRect.Y);
+			GPixelRenderCounters.AddViewStatistics(ViewResolutionFraction, View.ViewRect.Size(), SecondaryViewRect.X * SecondaryViewRect.Y);
 		}
 	}
 

@@ -2,13 +2,21 @@
 
 #pragma once
 
-#include "CoreGlobals.h"
-
-
+#include "CoreMinimal.h"
 
 class FPixelRenderCounters
 {
 public:
+	float GetResolutionFraction() const
+	{
+		return ResolutionFraction;
+	}
+
+	FIntPoint GetRenderResolution() const
+	{
+		return RenderResolution;
+	}
+
 	uint32 GetPixelRenderCount() const
 	{
 		return PrevPixelRenderCount;
@@ -19,13 +27,17 @@ public:
 		return PrevPixelDisplayCount;
 	}
 
-	void AddViewStatistics(uint32 PixelRenderCount, uint32 PixelDisplayCount)
+	void AddViewStatistics(float InResolutionFraction, FIntPoint InRenderResolution, uint32 PixelDisplayCount)
 	{
-		CurrentPixelRenderCount += PixelRenderCount;
+		ResolutionFraction = InResolutionFraction;
+		RenderResolution = InRenderResolution;
+		CurrentPixelRenderCount += InRenderResolution.X * InRenderResolution.Y;
 		CurrentPixelDisplayCount += PixelDisplayCount;
 	}
 
 private:
+	float ResolutionFraction = 0.0f;
+	FIntPoint RenderResolution = FIntPoint(0, 0);
 	uint32 PrevPixelRenderCount = 0;
 	uint32 PrevPixelDisplayCount = 0;
 	uint32 CurrentPixelRenderCount = 0;

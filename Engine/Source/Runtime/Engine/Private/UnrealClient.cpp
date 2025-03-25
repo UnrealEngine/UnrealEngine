@@ -797,7 +797,9 @@ int32 FStatUnitData::DrawStat(FViewport* InViewport, FCanvas* InCanvas, int32 In
 		}
 
 		// Dynamic resolution
+		if (DynamicResolutionStateInfos.Status == EDynamicResolutionStatus::Enabled || DynamicResolutionStateInfos.Status == EDynamicResolutionStatus::DebugForceEnabled)
 		{
+			const FIntPoint RenderResolution = GPixelRenderCounters.GetRenderResolution();
 			float ResolutionFraction = DynamicResolutionStateInfos.ResolutionFractionApproximations[GDynamicPrimaryResolutionFraction];
 			float ScreenPercentage = ResolutionFraction * 100.0f;
 
@@ -805,63 +807,57 @@ int32 FStatUnitData::DrawStat(FViewport* InViewport, FCanvas* InCanvas, int32 In
 			if (DynamicResolutionStateInfos.Status == EDynamicResolutionStatus::Enabled)
 			{
 				FColor Color = (ResolutionFraction < AlertResolutionFraction) ? StatRed : ((ResolutionFraction < FMath::Min(ResolutionFraction * 0.97f, 1.0f)) ? StatOrange : StatGreen);
-				DrawDefaultAvgCell(FString::Printf(TEXT("%3.1f%% x %3.1f%%"), ScreenPercentage, ScreenPercentage), Color);
+				DrawDefaultAvgCell(FString::Printf(TEXT("%3.1f%% (%dx%d)"), ScreenPercentage, RenderResolution.X, RenderResolution.Y), Color);
 			}
 			else if (DynamicResolutionStateInfos.Status == EDynamicResolutionStatus::DebugForceEnabled)
 			{
-				DrawDefaultAvgCell(FString::Printf(TEXT("%3.1f%% x %3.1f%%"), ScreenPercentage, ScreenPercentage), StatMagenda);
-			}
-			else if (DynamicResolutionStateInfos.Status == EDynamicResolutionStatus::Paused)
-			{
-				DrawDefaultAvgCell(TEXT("Paused"), StatMagenda);
-			}
-			else if (DynamicResolutionStateInfos.Status == EDynamicResolutionStatus::Disabled)
-			{
-				DrawDefaultAvgCell(TEXT("OFF"), FColor(160, 160, 160));
-			}
-			else if (DynamicResolutionStateInfos.Status == EDynamicResolutionStatus::Unsupported)
-			{
-				DrawDefaultAvgCell(TEXT("Unsupported"), FColor(160, 160, 160));
+				DrawDefaultAvgCell(FString::Printf(TEXT("%3.1f%% (%dx%d)"), ScreenPercentage, RenderResolution.X, RenderResolution.Y), StatMagenda);
 			}
 			else
 			{
 				check(0);
 			}
 			PushRows(/* RowsCount = */ 1);
-		}
 
-		// Other dynamic render scalings
-		if (DynamicResolutionStateInfos.Status == EDynamicResolutionStatus::Enabled && DynamicRenderScaling::IsSupported())
-		{
-			for (TLinkedList<DynamicRenderScaling::FBudget*>::TIterator BudgetIt(DynamicRenderScaling::FBudget::GetGlobalList()); BudgetIt; BudgetIt.Next())
+			// Other dynamic render scalings
+			if (DynamicResolutionStateInfos.Status == EDynamicResolutionStatus::Enabled && DynamicRenderScaling::IsSupported())
 			{
-				const DynamicRenderScaling::FBudget& Budget = **BudgetIt;
-				const DynamicRenderScaling::FHeuristicSettings& HeuristicSettings = Budget.GetSettings();
-				if (Budget == GDynamicPrimaryResolutionFraction || !HeuristicSettings.IsEnabled())
+				for (TLinkedList<DynamicRenderScaling::FBudget*>::TIterator BudgetIt(DynamicRenderScaling::FBudget::GetGlobalList()); BudgetIt; BudgetIt.Next())
 				{
-					continue;
+					const DynamicRenderScaling::FBudget& Budget = **BudgetIt;
+					const DynamicRenderScaling::FHeuristicSettings& HeuristicSettings = Budget.GetSettings();
+					if (Budget == GDynamicPrimaryResolutionFraction || !HeuristicSettings.IsEnabled())
+					{
+						continue;
+					}
+
+					FString DisplayName = Budget.GetName();
+					DisplayName.ReplaceInline(TEXT("Dynamic"), TEXT("Dyn"));
+					DisplayName.ReplaceInline(TEXT("Resolution"), TEXT("Res"));
+
+					FColor Color = (ResolutionFraction < AlertResolutionFraction) ? StatRed : ((ResolutionFraction < FMath::Min(ResolutionFraction * 0.97f, 1.0f)) ? StatOrange : StatGreen);
+
+					DrawTitleString(*DisplayName, /* UnitGraphColor = */ FColor::White);
+					if (HeuristicSettings.Model == DynamicRenderScaling::EHeuristicModel::Quadratic)
+					{
+						DrawDefaultAvgCell(FString::Printf(TEXT("%3.1f%% x %3.1f%%"), ScreenPercentage, ScreenPercentage), Color);
+					}
+					else
+					{
+						DrawDefaultAvgCell(FString::Printf(TEXT("%3.1f%%"), ScreenPercentage), Color);
+					}
+					PushRows(/* RowsCount = */ 1);
 				}
-
-				float ResolutionFraction = DynamicResolutionStateInfos.ResolutionFractionApproximations[Budget];
-				float ScreenPercentage = ResolutionFraction * 100.0f;
-
-				FString DisplayName = Budget.GetName();
-				DisplayName.ReplaceInline(TEXT("Dynamic"), TEXT("Dyn"));
-				DisplayName.ReplaceInline(TEXT("Resolution"), TEXT("Res"));
-
-				FColor Color = (ResolutionFraction < AlertResolutionFraction) ? StatRed : ((ResolutionFraction < FMath::Min(ResolutionFraction * 0.97f, 1.0f)) ? StatOrange : StatGreen);
-
-				DrawTitleString(*DisplayName, /* UnitGraphColor = */ FColor::White);
-				if (HeuristicSettings.Model == DynamicRenderScaling::EHeuristicModel::Quadratic)
-				{
-					DrawDefaultAvgCell(FString::Printf(TEXT("%3.1f%% x %3.1f%%"), ScreenPercentage, ScreenPercentage), Color);
-				}
-				else
-				{
-					DrawDefaultAvgCell(FString::Printf(TEXT("%3.1f%%"), ScreenPercentage), Color);
-				}
-				PushRows(/* RowsCount = */ 1);
 			}
+		}
+		else
+		{
+			// Render Resolution
+			const float ScreenPercentage = GPixelRenderCounters.GetResolutionFraction() * 100.0f;
+			const FIntPoint RenderResolution = GPixelRenderCounters.GetRenderResolution();
+			DrawTitleString(TEXT("RenderRes"), NoUnitGraphColor);
+			DrawDefaultAvgCell(FString::Printf(TEXT("%3.1f%% (%dx%d)"), ScreenPercentage, RenderResolution.X, RenderResolution.Y), StatGreen);
+			PushRows(/* RowsCount = */ 1);
 		}
 
 		// Draw calls
