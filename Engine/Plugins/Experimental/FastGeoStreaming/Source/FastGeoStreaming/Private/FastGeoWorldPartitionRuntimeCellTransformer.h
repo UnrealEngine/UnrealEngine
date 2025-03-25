@@ -23,15 +23,44 @@ private:
 #endif
 
 #if WITH_EDITORONLY_DATA
-	/** Allowed classes (recursive) to convert to instances */
+	/** Allowed actor classes (recursive) to convert to FastGeo */
 	UPROPERTY(EditAnywhere, Category = FastGeo)
-	TArray<TSubclassOf<AActor>> AllowedClasses;
+	TArray<TSubclassOf<AActor>> AllowedActorClasses;
 
-	/** Disallowed classes (non-recursive) to convert to instances */
+	/** Allowed actor classes (exact) to convert to FastGeo */
 	UPROPERTY(EditAnywhere, Category = FastGeo)
-	TArray<TSubclassOf<AActor>> DisallowedClasses;
+	TArray<TSubclassOf<AActor>> AllowedExactActorClasses;
 
+	/** Allowed component classes (recursive) to convert to FastGeo */
 	UPROPERTY(EditAnywhere, Category = FastGeo)
-	TArray<TSubclassOf<UActorComponent>> IgnoredComponentClasses;
+	TArray<TSubclassOf<UActorComponent>> AllowedComponentClasses;
+
+	/** Allowed component classes (exact) to convert to FastGeo */
+	UPROPERTY(EditAnywhere, Category = FastGeo)
+	TArray<TSubclassOf<UActorComponent>> AllowedExactComponentClasses;
+
+	/** Disallowed actor classes (recursive) to convert to FastGeo */
+	UPROPERTY(EditAnywhere, Category = FastGeo)
+	TArray<TSubclassOf<AActor>> DisallowedActorClasses;
+
+	/** Disallowed actor classes (exact) to convert to FastGeo */
+	UPROPERTY(EditAnywhere, Category = FastGeo)
+	TArray<TSubclassOf<AActor>> DisallowedExactActorClasses;
+
+	/** Disallowed component classes (recursive) to convert to FastGeo */
+	UPROPERTY(EditAnywhere, Category = FastGeo)
+	TArray<TSubclassOf<UActorComponent>> DisallowedComponentClasses;
+
+	/** Disallowed component classes (exact) to convert to FastGeo */
+	UPROPERTY(EditAnywhere, Category = FastGeo)
+	TArray<TSubclassOf<UActorComponent>> DisallowedExactComponentClasses;
+
+	/** Component classes (recursive) to ignore when deciding to destroy a converted actor to FastGeo */
+	UPROPERTY(EditAnywhere, Category = FastGeo)
+	TArray<TSubclassOf<UActorComponent>> IgnoredRemainingComponentClasses;
+
+	/** Component classes (exact) to ignore when deciding to destroy a converted actor to FastGeo */
+	UPROPERTY(EditAnywhere, Category = FastGeo)
+	TArray<TSubclassOf<UActorComponent>> IgnoredRemainingExactComponentClasses;
 #endif
 };
