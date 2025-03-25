@@ -330,22 +330,20 @@ protected:
 	void UpdateLumenCardsFromBounds();
 
 
-public:
-	GEOMETRYFRAMEWORK_API virtual void GetDistanceFieldAtlasData(const class FDistanceFieldVolumeData*& OutDistanceFieldData, float& SelfShadowBias) const;
-	GEOMETRYFRAMEWORK_API virtual bool HasDistanceFieldRepresentation() const override;
-	GEOMETRYFRAMEWORK_API virtual bool HasDynamicIndirectShadowCasterRepresentation() const override;
-
-
 protected:
+	UE_DEPRECATED(5.6, "Distance field support is deprecated for dynamic mesh components")
 	TSharedPtr<FDistanceFieldVolumeData> DistanceField;
+	UE_DEPRECATED(5.6, "Distance field support is deprecated for dynamic mesh components")
 	bool bDistanceFieldValid = false;
 public:
+	UE_DEPRECATED(5.6, "Distance field support is deprecated for dynamic mesh components")
 	static TUniquePtr<FDistanceFieldVolumeData> ComputeDistanceFieldForMesh(
 		const FDynamicMesh3& Mesh, 
 		FProgressCancel& Progress,
 		float DistanceFieldResolutionScale = 1.0, 
 		bool bGenerateAsIfTwoSided = false );
 
+	UE_DEPRECATED(5.6, "Distance field support is deprecated for dynamic mesh components")
 	GEOMETRYFRAMEWORK_API void SetNewDistanceField(TSharedPtr<FDistanceFieldVolumeData> NewDistanceField, bool bInInitialize);
 
 public:

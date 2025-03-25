@@ -676,20 +676,17 @@ protected:
 	// Distance Field Support
 	//
 protected:
+	UE_DEPRECATED(5.6, "Dynamic Mesh distance field support has been deprecated")
 	FCriticalSection DistanceFieldLock;
+	UE_DEPRECATED(5.6, "Dynamic Mesh distance field support has been deprecated")
 	TSharedPtr<FDistanceFieldVolumeData> CurrentDistanceField;
-
-	GEOMETRYFRAMEWORK_API virtual void UpdateDistanceField();
-
+	UE_DEPRECATED(5.6, "Dynamic Mesh distance field support has been deprecated")
+	GEOMETRYFRAMEWORK_API virtual void UpdateDistanceField() {}
+	UE_DEPRECATED(5.6, "Dynamic Mesh distance field support has been deprecated")
 	TAsyncComponentDataComputeQueue<FDistanceFieldVolumeData> DistanceFieldComputeQueue;
-	GEOMETRYFRAMEWORK_API virtual void OnNewDistanceFieldData_Async(TUniquePtr<FDistanceFieldVolumeData> NewData);
+	UE_DEPRECATED(5.6, "Dynamic Mesh distance field support has been deprecated")
+	GEOMETRYFRAMEWORK_API virtual void OnNewDistanceFieldData_Async(TUniquePtr<FDistanceFieldVolumeData> NewData) {}
 
-	// UBaseDynamicMeshComponent API
-	GEOMETRYFRAMEWORK_API virtual void OnNewDistanceFieldMode() override;
-
-private:
-	// Internal method to compute the distance field, run in a background thread.
-	TUniquePtr<FDistanceFieldVolumeData> ComputeNewDistanceField_TaskFunction(FProgressCancel& Progress, const FDynamicMesh3& Mesh, bool bMostlyTwoSided);
 
 
 	//===============================================================================================================

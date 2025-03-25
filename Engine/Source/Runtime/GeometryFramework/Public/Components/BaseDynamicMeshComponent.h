@@ -91,7 +91,7 @@ enum class EDynamicMeshDrawPath : uint8
  * Mesh Signed Distance Field (SDF) mode
  */
 UENUM(BlueprintType)
-enum class EDynamicMeshComponentDistanceFieldMode : uint8
+enum class UE_DEPRECATED(5.0, "Dynamic Mesh distance field support has been deprecated") EDynamicMeshComponentDistanceFieldMode : uint8
 {
 	/** Do not compute a distance field */
 	NoDistanceField = 0,
@@ -628,29 +628,33 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Dynamic Mesh Component")
 	GEOMETRYFRAMEWORK_API virtual EDynamicMeshDrawPath GetMeshDrawPath() const;
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 protected:
 	/** Controls how distance field is computed */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, 
-				BlueprintSetter = SetDistanceFieldMode, BlueprintGetter = GetDistanceFieldMode,
-					Category = "Dynamic Mesh Component|Rendering")
-	EDynamicMeshComponentDistanceFieldMode DistanceFieldMode = EDynamicMeshComponentDistanceFieldMode::NoDistanceField;
+	UE_DEPRECATED(5.6, "Dynamic Mesh distance field support has been deprecated")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Dynamic Mesh distance field support has been deprecated"))
+	EDynamicMeshComponentDistanceFieldMode DistanceFieldMode_DEPRECATED = EDynamicMeshComponentDistanceFieldMode::NoDistanceField;
 
 public:
 	/**
 	 * Configure Distance Field computation mode
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Dynamic Mesh Component")
-	GEOMETRYFRAMEWORK_API virtual void SetDistanceFieldMode(EDynamicMeshComponentDistanceFieldMode NewDistFieldMode);
+	UE_DEPRECATED(5.6, "Dynamic Mesh distance field support has been deprecated")
+	UFUNCTION(Category = "Dynamic Mesh Component", meta = (DeprecatedFunction, DeprecationMessage = "Dynamic Mesh distance field support has been deprecated"))
+	GEOMETRYFRAMEWORK_API virtual void SetDistanceFieldMode(EDynamicMeshComponentDistanceFieldMode NewDistFieldMode) {}
 
 	/**
 	 * @return Method used to compute the distance field
 	 */
-	UFUNCTION(BlueprintPure, Category = "Dynamic Mesh Component")
-	GEOMETRYFRAMEWORK_API virtual EDynamicMeshComponentDistanceFieldMode GetDistanceFieldMode() const;
-
+	UE_DEPRECATED(5.6, "Dynamic Mesh distance field support has been deprecated")
+	UFUNCTION(Category = "Dynamic Mesh Component", meta = (DeprecatedFunction, DeprecationMessage = "Dynamic Mesh distance field support has been deprecated"))
+	GEOMETRYFRAMEWORK_API virtual EDynamicMeshComponentDistanceFieldMode GetDistanceFieldMode() const { return EDynamicMeshComponentDistanceFieldMode::NoDistanceField; }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	
 protected:
 	// this will be called if a change to distance field mode is detected
-	GEOMETRYFRAMEWORK_API virtual void OnNewDistanceFieldMode();
+	UE_DEPRECATED(5.6, "Dynamic Mesh distance field support has been deprecated")
+	GEOMETRYFRAMEWORK_API virtual void OnNewDistanceFieldMode() {}
 
 
 

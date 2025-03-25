@@ -92,11 +92,6 @@ UDynamicMeshComponent::UDynamicMeshComponent(const FObjectInitializer& ObjectIni
 
 	MeshObjectChangedHandle = MeshObject->OnMeshChanged().AddUObject(this, &UDynamicMeshComponent::OnMeshObjectChanged);
 
-	DistanceFieldComputeQueue.OnComputeCompleted = [this](TUniquePtr<FDistanceFieldVolumeData> NewData)
-	{
-		OnNewDistanceFieldData_Async(MoveTemp(NewData));
-	};
-
 	ResetProxy();
 }
 
@@ -141,13 +136,6 @@ void UDynamicMeshComponent::PostLoad()
 
 	// make sure BodySetup is created
 	GetBodySetup();
-
-	// Note we don't serialize the distance field, so recompute on load (and below in PostEditImport, on duplicate/copy)
-	// (Note if we do switch to serializing it, it is DDC cache data and not versioned, so must be checked vs its DDC key and potentially invalidated)
-	if (CurrentDistanceField.IsValid() != (DistanceFieldMode != EDynamicMeshComponentDistanceFieldMode::NoDistanceField))
-	{
-		OnNewDistanceFieldMode();
-	}
 }
 
 void UDynamicMeshComponent::PostEditImport()
@@ -159,11 +147,6 @@ void UDynamicMeshComponent::PostEditImport()
 	{
 		MeshObject = NewObject<UDynamicMesh>(this, TEXT("DynamicMesh"));
 		MeshObjectChangedHandle = MeshObject->OnMeshChanged().AddUObject(this, &UDynamicMeshComponent::OnMeshObjectChanged);
-	}
-
-	if (CurrentDistanceField.IsValid() != (DistanceFieldMode != EDynamicMeshComponentDistanceFieldMode::NoDistanceField))
-	{
-		OnNewDistanceFieldMode();
 	}
 }
 
@@ -1049,17 +1032,6 @@ FPrimitiveSceneProxy* UDynamicMeshComponent::CreateSceneProxy()
 			NewProxy->Initialize();
 		}
 
-		// set new distance field
-		if ( DistanceFieldMode != EDynamicMeshComponentDistanceFieldMode::NoDistanceField )
-		{
-			DistanceFieldLock.Lock();
-			if ( CurrentDistanceField.IsValid() )
-			{
-				NewProxy->SetNewDistanceField(CurrentDistanceField, true);
-			}
-			DistanceFieldLock.Unlock();
-		}
-
 		NewProxy->SetVerifyUsedMaterials(bProxyVerifyUsedMaterials);
 	}
 
@@ -1078,103 +1050,6 @@ void UDynamicMeshComponent::NotifyMaterialSetUpdated()
 }
 
 
-
-void UDynamicMeshComponent::OnNewDistanceFieldMode()
-{
-	UpdateDistanceField();
-}
-
-
-void UDynamicMeshComponent::UpdateDistanceField()
-{
-	if (DistanceFieldMode == EDynamicMeshComponentDistanceFieldMode::NoDistanceField)
-	{
-		FScopeLock Lock(&DistanceFieldLock);
-		CurrentDistanceField = TSharedPtr<FDistanceFieldVolumeData>();
-		if (GetCurrentSceneProxy() != nullptr)
-		{
-			GetCurrentSceneProxy()->SetNewDistanceField(CurrentDistanceField, false);
-		}
-		return;
-	}
-
-	// For safety, run the distance field compute on a (geometry-only) copy of the mesh
-	FDynamicMesh3 GeoOnlyCopy;
-	// Compute whether the mesh uses mainly two-sided materials before, as this is the only info the distance field compute needs from the mesh attributes
-	bool bMostlyTwoSided = false;
-	ProcessMesh([&](const FDynamicMesh3& ReadMesh)
-	{
-		if (ReadMesh.Attributes() && ReadMesh.Attributes()->GetMaterialID())
-		{
-			TArray<bool> MatIsTwoSided;
-			MatIsTwoSided.SetNumUninitialized(BaseMaterials.Num());
-			for (int32 Idx = 0; Idx < BaseMaterials.Num(); ++Idx)
-			{
-				MatIsTwoSided[Idx] = BaseMaterials[Idx] ? BaseMaterials[Idx]->IsTwoSided() : false;
-			}
-			const FDynamicMeshMaterialAttribute* Materials = ReadMesh.Attributes()->GetMaterialID();
-			int32 TwoSidedTriCount = 0;
-			for (int32 TID : ReadMesh.TriangleIndicesItr())
-			{
-				int32 MID = Materials->GetValue(TID);
-				TwoSidedTriCount += MatIsTwoSided.IsValidIndex(MID) ? (int32)MatIsTwoSided[MID] : 0;
-			}
-			bMostlyTwoSided = TwoSidedTriCount * 2 >= ReadMesh.TriangleCount();
-		}
-
-		GeoOnlyCopy.Copy(ReadMesh, false, false, false, false);
-	});
-	DistanceFieldComputeQueue.LaunchJob(TEXT("DynamicMeshComponentDistanceField"), 
-		[this, MovedGeoOnlyCopy = MoveTemp(GeoOnlyCopy), bMostlyTwoSided](FProgressCancel& Progress)
-		{
-			return ComputeNewDistanceField_TaskFunction(Progress, MovedGeoOnlyCopy, bMostlyTwoSided);
-		});
-}
-
-
-TUniquePtr<FDistanceFieldVolumeData> UDynamicMeshComponent::ComputeNewDistanceField_TaskFunction(FProgressCancel& Progress, const FDynamicMesh3& Mesh, bool bMostlyTwoSided)
-{
-	// todo: consider making the number of concurrent distance field computes configurable
-	constexpr int32 MaxConcurrentComputes = 3;
-	static FSemaphore ComputesCountSemaphore(MaxConcurrentComputes, MaxConcurrentComputes);
-	
-	ComputesCountSemaphore.Acquire();
-	if (Progress.Cancelled())
-	{
-		ComputesCountSemaphore.Release();
-		return nullptr;
-	}
-
-	TUniquePtr<FDistanceFieldVolumeData> NewDistanceField;
-	float DistanceFieldResolutionScale = 1.0f;
-	NewDistanceField =
-		FDynamicMeshSceneProxy::ComputeDistanceFieldForMesh(Mesh, Progress, DistanceFieldResolutionScale, bMostlyTwoSided);
-	ComputesCountSemaphore.Release();
-	return NewDistanceField;
-}
-
-void UDynamicMeshComponent::OnNewDistanceFieldData_Async(TUniquePtr<FDistanceFieldVolumeData> NewData)
-{
-	// WARNING: this function will be called from TAsyncComponentDataComputeQueue background tasks
-
-	TSharedPtr<FDistanceFieldVolumeData> NewDistanceField(NewData.Release());
-
-	DistanceFieldLock.Lock();
-	CurrentDistanceField = NewDistanceField;
-	if (GetCurrentSceneProxy() != nullptr)
-	{
-		// mark render state dirty on the game thread to ensure it updates at a safe time (e.g., cannot update when bPostTickComponentUpdate == true)
-		AsyncTask(
-			ENamedThreads::GameThread,
-			[this]()
-			{
-				// the new distance field will be set when the scene proxy is re-created
-				MarkRenderStateDirty();
-			}
-		);
-	}
-	DistanceFieldLock.Unlock();
-}
 
 
 
@@ -1462,8 +1337,6 @@ void UDynamicMeshComponent::InternalOnMeshUpdated()
 	{
 		RebuildPhysicsData();
 	}
-
-	UpdateDistanceField();
 }
 
 bool UDynamicMeshComponent::GetTriMeshSizeEstimates(struct FTriMeshCollisionDataEstimates& OutTriMeshEstimates, bool bInUseAllTriData) const
