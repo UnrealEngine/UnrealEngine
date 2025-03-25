@@ -102,6 +102,10 @@ namespace Audio
 	AUDIOEXTENSIONS_API void RegisterModulationParameter(FName InName, FModulationParameter&& InParameter);
 	AUDIOEXTENSIONS_API bool UnregisterModulationParameter(FName InName);
 	AUDIOEXTENSIONS_API void UnregisterAllModulationParameters();
+	AUDIOEXTENSIONS_API const FModulationParameter* GetModulationParameterPtr(FName InName);
+	AUDIOEXTENSIONS_API const FModulationParameter& GetDefaultModulationParameter();
+	
+	UE_DEPRECATED(5.6, "Please use the version of GetModulationParameter which returns a pointer instead of a reference, and check that it is valid in your code.")
 	AUDIOEXTENSIONS_API const FModulationParameter& GetModulationParameter(FName InName);
 
 	/** Interface for cached off Modulator UObject data used as default settings to

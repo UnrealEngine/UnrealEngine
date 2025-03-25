@@ -179,19 +179,20 @@ namespace ModDestinationLayoutUtils
 		if (OutParamName != FName())
 		{
 			// If parameter was provided, it overrides ClampMin/Max.
-			const Audio::FModulationParameter& Parameter = Audio::GetModulationParameter(OutParamName);
-
-			// if no valid parameter was found & the user has specified their own clamping, don't override it with the default parameter range of [0,1]
-			if (false == (Parameter.ParameterName == FName() && bClampValuesSet))
+			if (const Audio::FModulationParameter* Parameter = Audio::GetModulationParameterPtr(OutParamName))
 			{
-				UIMinValue = Parameter.MinValue;
-				UIMaxValue = Parameter.MaxValue;
-				ClampMinValue = UIMinValue;
-				ClampMaxValue = UIMaxValue;
-				OutUnitDisplayText = Parameter.UnitDisplayName;
-				if (bClampValuesSet)
+				// if no valid parameter was found & the user has specified their own clamping, don't override it with the default parameter range of [0,1]
+				if (false == (Parameter->ParameterName == FName() && bClampValuesSet))
 				{
-					UE_LOG(LogAudioEditor, Verbose, TEXT("ClampMin/Max overridden by AudioModulation plugin asset with ParamName '%s'."), *OutParamName.ToString());
+					UIMinValue = Parameter->MinValue;
+					UIMaxValue = Parameter->MaxValue;
+					ClampMinValue = UIMinValue;
+					ClampMaxValue = UIMaxValue;
+					OutUnitDisplayText = Parameter->UnitDisplayName;
+					if (bClampValuesSet)
+					{
+						UE_LOG(LogAudioEditor, Verbose, TEXT("ClampMin/Max overridden by AudioModulation plugin asset with ParamName '%s'."), *OutParamName.ToString());
+					}
 				}
 			}
 		}
@@ -290,16 +291,19 @@ namespace ModDestinationLayoutUtils
 						float CurrentValue = 0.0f;
 						ValueHandle->GetValue(CurrentValue);
 
-						const Audio::FModulationParameter& Parameter = Audio::GetModulationParameter(ParamName);
-						return Parameter.DefaultValue == CurrentValue
-							? EVisibility::Hidden
-							: EVisibility::Visible;
+						const Audio::FModulationParameter* Parameter = Audio::GetModulationParameterPtr(ParamName);
+						if (Parameter && Parameter->DefaultValue == CurrentValue)
+						{
+							return EVisibility::Hidden;
+						}
+						return EVisibility::Visible;
 					}))
 					.OnClicked(FOnClicked::CreateLambda([ParamName, ValueHandle]()
 					{
-						Audio::FModulationParameter Parameter = Audio::GetModulationParameter(ParamName);
-						ValueHandle->SetValue(Parameter.DefaultValue);
-
+						if (const Audio::FModulationParameter* Parameter = Audio::GetModulationParameterPtr(ParamName))
+						{
+							ValueHandle->SetValue(Parameter->DefaultValue);
+						}
 						return FReply::Handled();
 					}))
 					.Content()
@@ -317,13 +321,13 @@ namespace ModDestinationLayoutUtils
 			if (bEnabled)
 			{
 				const FName ParamName = ModDestinationLayoutUtils::GetParameterNameFromMetaData(StructPropertyHandle);
-				const Audio::FModulationParameter& Parameter = Audio::GetModulationParameter(ParamName);
-				ValueHandle->SetValue(Parameter.DefaultValue);
+				if (const Audio::FModulationParameter* Parameter = Audio::GetModulationParameterPtr(ParamName))
+				{
+					ValueHandle->SetValue(Parameter->DefaultValue);
+					return;
+				}
 			}
-			else
-			{
-				ModulatorsHandle->AsSet()->Empty();
-			}
+			ModulatorsHandle->AsSet()->Empty();
 		}));
 	}
 

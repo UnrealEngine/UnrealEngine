@@ -103,7 +103,7 @@ namespace AudioModulationEditorUtils
 		}
 		else
 		{
-			const Audio::FModulationParameter& DefaultParam = Audio::GetModulationParameter({ });
+			const Audio::FModulationParameter& DefaultParam = Audio::GetDefaultModulationParameter();
 
 			float NormalizedValue = 1.0f;
 			DefaultParam.GetDefaultNormalizedConversionFunction()(NormalizedValue);

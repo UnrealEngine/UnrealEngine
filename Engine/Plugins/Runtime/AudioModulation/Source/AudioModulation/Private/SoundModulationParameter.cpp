@@ -372,7 +372,11 @@ namespace AudioModulation
 		}
 
 		// Returns default modulation parameter if no parameter provided.
-		return Audio::GetModulationParameter(ParamName);
+		if (const Audio::FModulationParameter* Parameter = Audio::GetModulationParameterPtr(ParamName))
+		{
+			return *Parameter;
+		}
+		return Audio::GetDefaultModulationParameter();
 	}
 
 	FSoundModulationPluginParameterAssetProxy::FSoundModulationPluginParameterAssetProxy(USoundModulationParameter* InParameter)

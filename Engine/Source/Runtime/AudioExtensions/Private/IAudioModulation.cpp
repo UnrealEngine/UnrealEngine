@@ -12,13 +12,15 @@ namespace Audio
 	namespace ModulationPrivate
 	{
 		static std::atomic<FModulatorHandleId> NextHandleId = INDEX_NONE;
+
+		static const FModulationParameter DefaultParameter = { };
 	}
 
 	namespace ModulationInterfacePrivate
 	{
 		class FModulationParameterRegistry
 		{
-			TMap<FName, FModulationParameter> Values;
+			TMap<FName, TUniquePtr<FModulationParameter>> Values;
 
 			mutable FCriticalSection ThreadSafeValueAccessor;
 
@@ -32,14 +34,16 @@ namespace Audio
 			void Register(FName InName, FModulationParameter&& InParameter)
 			{
 				FScopeLock Lock(&ThreadSafeValueAccessor);
-				if (FModulationParameter* Value = Values.Find(InName))
+				if (const TUniquePtr<FModulationParameter>* ParamPtr = Values.Find(InName))
 				{
-					*Value = MoveTemp(InParameter);
+					if (FModulationParameter* Param = ParamPtr->Get())
+					{
+						*Param = MoveTemp(InParameter);
+						return;
+					}
 				}
-				else
-				{
-					Values.Add(InName, MoveTemp(InParameter));
-				}
+				
+				Values.Add(InName, MakeUnique<FModulationParameter>(FModulationParameter(InParameter)));
 			}
 
 			bool Unregister(FName InName)
@@ -54,17 +58,19 @@ namespace Audio
 				Values.Reset();
 			}
 
-			const FModulationParameter& Get(FName InName) const
+			const FModulationParameter* Get(FName InName) const
 			{
 				FScopeLock Lock(&ThreadSafeValueAccessor);
 
-				static const FModulationParameter DefaultParameter { };
-				if (const FModulationParameter* Param = Values.Find(InName))
+				if (const TUniquePtr<FModulationParameter>* ParamPtr = Values.Find(InName))
 				{
-					return *Param;
+					if (const FModulationParameter* Param = ParamPtr->Get())
+					{
+						return Param;
+					}
 				}
 
-				return DefaultParameter;
+				return nullptr;
 			}
 		} ParameterRegistry;
 	}
@@ -204,11 +210,28 @@ namespace Audio
 		using namespace ModulationInterfacePrivate;
 		return ParameterRegistry.IsRegistered(InName);
 	}
+	
+	const FModulationParameter* GetModulationParameterPtr(FName InName)
+	{
+		using namespace ModulationInterfacePrivate;
+		return ParameterRegistry.Get(InName);
+	}
+
+	const FModulationParameter& GetDefaultModulationParameter()
+	{
+		return ModulationPrivate::DefaultParameter;
+	}
 
 	const FModulationParameter& GetModulationParameter(FName InName)
 	{
 		using namespace ModulationInterfacePrivate;
-		return ParameterRegistry.Get(InName);
+
+		if (const FModulationParameter* Param = ParameterRegistry.Get(InName))
+		{
+			return *Param;
+		}
+		
+		return ModulationPrivate::DefaultParameter;
 	}
 
 	FModulatorHandle::FModulatorHandle(Audio::FModulationParameter&& InParameter)
@@ -380,7 +403,7 @@ namespace Audio
 
 const Audio::FModulationParameter& USoundModulatorBase::GetOutputParameter() const
 {
-	return Audio::GetModulationParameter({ });
+	return Audio::ModulationPrivate::DefaultParameter;
 }
 
 TSharedPtr<Audio::IProxyData> USoundModulatorBase::CreateProxyData(const Audio::FProxyDataInitParams& InitParams)

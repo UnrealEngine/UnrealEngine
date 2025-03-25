@@ -102,6 +102,14 @@ FAutoConsoleVariableRef CVarMinVolumeThreshold(
 	TEXT("Default is 0.0001 (-80 dB)"),
 	ECVF_Default);
 
+namespace AudioModulationPrivate
+{
+	static const FLazyName VolumeParameterName("Volume");
+	static const FLazyName PitchParameterName("Pitch");
+	static const FLazyName HighpassParameterName("HPFCutoffFrequency");
+	static const FLazyName LowpassParameterName("LPFCutoffFrequency");
+}
+
 bool IsAudioPluginEnabled(EAudioPlugin PluginType)
 {
 	switch (PluginType)
@@ -200,17 +208,33 @@ Audio::FModulationParameter FWaveInstance::GetParameterBasedOnDestination(const 
 	switch (InDestination)
 	{
 	case EModulationDestination::Volume:
-		return Audio::GetModulationParameter("Volume");
+		if (const Audio::FModulationParameter* Parameter = Audio::GetModulationParameterPtr(AudioModulationPrivate::VolumeParameterName))
+		{
+			return *Parameter;
+		}
+		break;
 	case EModulationDestination::Pitch:
-		return Audio::GetModulationParameter("Pitch");
+		if (const Audio::FModulationParameter* Parameter = Audio::GetModulationParameterPtr(AudioModulationPrivate::PitchParameterName))
+		{
+			return *Parameter;
+		}
+		break;
 	case EModulationDestination::Highpass:
-		return Audio::GetModulationParameter("HPFCutoffFilter");
+		if (const Audio::FModulationParameter* Parameter = Audio::GetModulationParameterPtr(AudioModulationPrivate::HighpassParameterName))
+		{
+			return *Parameter;
+		}
+		break;
 	case EModulationDestination::Lowpass:
-		return Audio::GetModulationParameter("LPFCutoffFilter");
+		if (const Audio::FModulationParameter* Parameter = Audio::GetModulationParameterPtr(AudioModulationPrivate::LowpassParameterName))
+		{
+			return *Parameter;
+		}
+		break;
 	default:
 		break;
 	}
-	return Audio::FModulationParameter();
+	return Audio::GetDefaultModulationParameter();
 }
 
 void FWaveInstance::CalculateInheritedModulationSettingsAndValue(const EModulationDestination InDestination, FSoundModulationDestinationSettings& InOutSettings, float& OutValue) const

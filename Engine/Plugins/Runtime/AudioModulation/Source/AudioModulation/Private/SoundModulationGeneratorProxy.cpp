@@ -12,7 +12,7 @@ namespace AudioModulation
 	const Audio::FModulationParameter& FModulationGeneratorSettings::GetOutputParameter() const
 	{
 		// For now, all generators are normalized values (0, 1).
-		return Audio::GetModulationParameter({ });
+		return Audio::GetDefaultModulationParameter();
 	}
 
 	Audio::FModulatorTypeId FModulationGeneratorSettings::Register(Audio::FModulatorHandleId HandleId, IAudioModulationManager& InModulation) const

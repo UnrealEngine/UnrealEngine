@@ -131,7 +131,15 @@ namespace Audio
 		DestinationData->bValueNormalized = bInValueNormalized;
 
 		DestinationData->OutputBuffer.Reset();
-		DestinationData->Parameter = Audio::GetModulationParameter(InParameterName);
+		if (const FModulationParameter* Param = GetModulationParameterPtr(InParameterName))
+		{
+			DestinationData->Parameter = *Param;
+		}
+		else
+		{
+			UE_LOG(LogAudio, Warning, TEXT("Modulation Parameter %s not found while Initializing Modulation Destination. Using default parameter instead."), *InParameterName.ToString());
+			DestinationData->Parameter = Audio::GetDefaultModulationParameter();
+		}
 
 		DestinationData->ResetHandles();
 	}
