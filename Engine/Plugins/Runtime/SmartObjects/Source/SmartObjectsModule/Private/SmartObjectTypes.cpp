@@ -177,7 +177,12 @@ FGuid FSmartObjectHandleFactory::CreateHandleGuidFromComponent(TNotNull<const US
 
 #if WITH_EDITOR
 	const AActor* Owner = Component->GetOwner();
-	check(Owner);
+	// Allow users to store Components in other types than actors.
+	// In such case we consider that this particular component will never need a Guid.
+	if (Owner == nullptr)
+	{
+		return FGuid();
+	}
 
 	const FGuid OwnerGuid = FActorInstanceGuid::GetActorInstanceGuid(*Owner);
 	ensureMsgf(OwnerGuid.IsValid(), TEXT("Actor unique ID is expected to be accessible in Editor."));
