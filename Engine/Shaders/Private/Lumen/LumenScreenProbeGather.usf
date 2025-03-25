@@ -31,7 +31,8 @@
 #define INTEGRATE_TILE_CLASSIFICATION_MODE 0
 #endif
 
-#define MIN_PROBE_INTERPOLATION_WEIGHT 0.01f
+#define MIN_PROBE_INTERPOLATION_WEIGHT			0.01f
+#define MIN_PROBE_INTERPOLATION_FALLBACK_WEIGHT 0.0001f
 
 RWTexture2D<uint> RWScreenProbeSceneDepth;
 RWTexture2D<uint> RWScreenProbeWorldSpeed;
@@ -1281,8 +1282,16 @@ void ScreenProbeIntegrateCS(
 				/*bFoliage*/ Material.bHasBackfaceDiffuse,
 				ScreenProbeSample);
 
-			bool bLightingIsValid = dot(ScreenProbeSample.Weights, 1) >= MIN_PROBE_INTERPOLATION_WEIGHT;
-			ScreenProbeSample.Weights /= max(dot(ScreenProbeSample.Weights, 1), MIN_PROBE_INTERPOLATION_WEIGHT);
+			const bool bLightingIsValid = dot(ScreenProbeSample.Weights, 1) >= MIN_PROBE_INTERPOLATION_WEIGHT;
+			const bool bSampleProbes = dot(ScreenProbeSample.Weights, 1) >= MIN_PROBE_INTERPOLATION_FALLBACK_WEIGHT;	
+			if (bSampleProbes)
+			{
+				ScreenProbeSample.Weights /= max(dot(ScreenProbeSample.Weights, 1), MIN_PROBE_INTERPOLATION_FALLBACK_WEIGHT);
+			}
+			else
+			{
+				ScreenProbeSample.Weights = 0.0f;
+			}
 
 			FScreenProbeSample StochasticScreenProbeSample = ScreenProbeSample;
 			#if STOCHASTIC_PROBE_INTERPOLATION
@@ -1316,7 +1325,7 @@ void ScreenProbeIntegrateCS(
 				StochasticScreenProbeSample.AtlasCoord[1] = PickedScreenProbeAtlasCoord;
 				StochasticScreenProbeSample.AtlasCoord[2] = PickedScreenProbeAtlasCoord;
 				StochasticScreenProbeSample.AtlasCoord[3] = PickedScreenProbeAtlasCoord;
-				StochasticScreenProbeSample.Weights = float4(1.0f, 0.0f, 0.0f, 0.0f);
+				StochasticScreenProbeSample.Weights = float4(bSampleProbes ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f);
 				ScreenProbeSample = StochasticScreenProbeSample;
 			}
 			#endif // STOCHASTIC_PROBE_INTERPOLATION
@@ -1499,9 +1508,8 @@ void ScreenProbeIntegrateCS(
 				LightingIsMoving += GetScreenProbeMoving(StochasticScreenProbeSample.AtlasCoord[3]) * StochasticScreenProbeSample.Weights.w;
 			#endif
 
-			float EncodedAlpha = (bLightingIsValid ? 1.0f : -1.0f) * max(LightingIsMoving, .001f);
-
-			float3 DiffuseIndirectOutput = DiffuseLighting * (bLightingIsValid ? 1.0f : 0.0f) * Diffuse_Lambert(float3(1, 1, 1));
+			float EncodedAlpha = bLightingIsValid ? max(LightingIsMoving, 0.0001f) : 0.0f;
+			float3 DiffuseIndirectOutput = DiffuseLighting * Diffuse_Lambert(float3(1, 1, 1));
 
 			#define DEBUG_VISUALIZE_PROBE_WORLD_SPEED 0
 			#if DEBUG_VISUALIZE_PROBE_WORLD_SPEED

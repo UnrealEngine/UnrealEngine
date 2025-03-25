@@ -302,7 +302,7 @@ void ScreenProbeTraceScreenTexturesCS(
 					float3 HitHistoryScreenPosition = GetHistoryScreenPosition(HitScreenPosition, HitScreenUV, HitDeviceZ);
 
 					float Vignette = min(ComputeHitVignetteFromScreenPos(HitScreenPosition), ComputeHitVignetteFromScreenPos(HitHistoryScreenPosition.xy));
-					float Noise = InterleavedGradientNoise(TraceBufferCoord + 0.5f, View.StateFrameIndexMod8);
+					float Noise = InterleavedGradientNoise(TraceBufferCoord + 0.5f, ScreenProbeGatherStateFrameIndex % 8);
 
 					// Skip reporting a hit if near the edge of the screen
 					if (Vignette < Noise)

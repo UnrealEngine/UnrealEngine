@@ -167,6 +167,7 @@ class FScreenProbeTraceScreenTexturesCS : public FGlobalShader
 		SHADER_PARAMETER_STRUCT_INCLUDE(FSceneTextureParameters, SceneTextures)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSubstrateGlobalUniformParameters, Substrate)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, LightingChannelsTexture)
+		SHADER_PARAMETER(uint32, ScreenProbeGatherStateFrameIndex)
 		SHADER_PARAMETER(float, MaxHierarchicalScreenTraceIterations)
 		SHADER_PARAMETER(float, RelativeDepthThickness)
 		SHADER_PARAMETER(float, HistoryDepthTestRelativeThickness)
@@ -715,6 +716,7 @@ void TraceScreenProbes(
 			PassParameters->SkipFoliageHits = GLumenScreenProbeGatherHierarchicalScreenTracesSkipFoliageHits;
 			PassParameters->SkipHairHits = !SupportsHairScreenTraces();
 			PassParameters->BiasForTracesFromHairPixels = CVarLumenScreenProbeGatherScreenTracesHairBias.GetValueOnRenderThread();
+			PassParameters->ScreenProbeGatherStateFrameIndex = LumenScreenProbeGather::GetStateFrameIndex(View.ViewState);
 
 			PassParameters->ScreenProbeParameters = ScreenProbeParameters;
 			PassParameters->IndirectTracingParameters = IndirectTracingParameters;

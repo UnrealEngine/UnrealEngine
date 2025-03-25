@@ -16,6 +16,7 @@
 #include "Substrate/Substrate.h"
 #include "LumenReflections.h"
 #include "LumenShortRangeAO.h"
+#include "ShaderPrintParameters.h"
 
 extern FLumenGatherCvarState GLumenGatherCvars;
 
@@ -170,7 +171,7 @@ TAutoConsoleVariable<float> CVarLumenScreenProbeHistoryDistanceThreshold(
 
 TAutoConsoleVariable<float> CVarLumenScreenProbeHistoryDistanceThresholdForFoliage(
 	TEXT("r.Lumen.ScreenProbeGather.Temporal.DistanceThresholdForFoliage"),
-	0.1f,
+	0.03f,
 	TEXT("r.Lumen.ScreenProbeGather.Temporal.DistanceThreshold which only affects foliage pixels. Often foliage has lots of discontinuities and edges and it's beneficial to be more agressive with keeping history there."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 	);
@@ -693,6 +694,12 @@ namespace LumenScreenProbeGatherRadianceCache
 	}
 };
 
+// Used for all Lumen Screen Probe Gather shaders
+BEGIN_SHADER_PARAMETER_STRUCT(FScreenProbeGatherCommonParameters, )
+	SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
+	SHADER_PARAMETER_STRUCT_INCLUDE(ShaderPrint::FShaderParameters, ShaderPrintUniformBuffer)
+END_SHADER_PARAMETER_STRUCT()
+
 class FScreenProbeDownsampleDepthUniformCS : public FGlobalShader
 {
 	DECLARE_GLOBAL_SHADER(FScreenProbeDownsampleDepthUniformCS)
@@ -1106,7 +1113,7 @@ class FScreenProbeTemporalReprojectionCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray<float>, RWNumHistoryFramesAccumulated)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray<float>, RWNewHistoryFastUpdateMode)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray<UNORM float>, RWNewHistoryShortRangeAO)
-		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FScreenProbeGatherCommonParameters, ScreenProbeGatherCommonParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FSceneTextureParameters, SceneTextures)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneTextureUniformParameters, SceneTexturesStruct)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSubstrateGlobalUniformParameters, Substrate)
@@ -1244,7 +1251,7 @@ class FScreenProbeGatherDebugCS : public FGlobalShader
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, RWSceneColor)
-		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FScreenProbeGatherCommonParameters, ScreenProbeGatherCommonParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FScreenProbeParameters, ScreenProbeParameters)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneTextureUniformParameters, SceneTexturesStruct)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSubstrateGlobalUniformParameters, Substrate)
@@ -1668,6 +1675,7 @@ void UpdateHistoryScreenProbeGather(
 	const FViewInfo& View, 
 	const FSceneTextures& SceneTextures,
 	FLumenSceneFrameTemporaries& FrameTemporaries,
+	const FScreenProbeGatherCommonParameters& ScreenProbeGatherCommonParameters,
 	const FScreenProbeIntegrateParameters& IntegrateParameters,
 	FLumenScreenSpaceBentNormalParameters& ScreenSpaceBentNormalParameters,
 	bool bPropagateGlobalLightingChange,
@@ -1790,7 +1798,7 @@ void UpdateHistoryScreenProbeGather(
 		PassParameters->RWNewHistoryFastUpdateMode = RWNewHistoryFastUpdateMode;
 		PassParameters->RWNewHistoryShortRangeAO = RWNewShortRangeAO;
 
-		PassParameters->View = View.ViewUniformBuffer;
+		PassParameters->ScreenProbeGatherCommonParameters = ScreenProbeGatherCommonParameters;
 		PassParameters->SceneTextures = GetSceneTextureParameters(GraphBuilder, SceneTextures.UniformBuffer);
 		PassParameters->SceneTexturesStruct = SceneTextures.UniformBuffer;
 		PassParameters->Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
@@ -2102,15 +2110,16 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenScreenProbeGather(
 	// Pull from uniform buffer to get fallback textures.
 	const FSceneTextureParameters SceneTextureParameters = GetSceneTextureParameters(GraphBuilder, SceneTextures.UniformBuffer);
 
-	FScreenProbeParameters ScreenProbeParameters;
-
+	FScreenProbeGatherCommonParameters ScreenProbeGatherCommonParameters;
+	ScreenProbeGatherCommonParameters.View = View.ViewUniformBuffer;
 	if (GVarLumenScreenProbeGatherDebug.GetValueOnRenderThread() != 0)
 	{
 		ShaderPrint::SetEnabled(true);
 		ShaderPrint::RequestSpaceForLines(256 * 1024u);
-		ShaderPrint::SetParameters(GraphBuilder, View.ShaderPrintData, ScreenProbeParameters.ShaderPrintUniformBuffer);
+		ShaderPrint::SetParameters(GraphBuilder, View.ShaderPrintData, ScreenProbeGatherCommonParameters.ShaderPrintUniformBuffer);
 	}
 
+	FScreenProbeParameters ScreenProbeParameters;
 	ScreenProbeParameters.ScreenProbeTracingOctahedronResolution = LumenScreenProbeGather::GetTracingOctahedronResolution(View);
 	ensureMsgf(ScreenProbeParameters.ScreenProbeTracingOctahedronResolution < (1 << 6) - 1, TEXT("Tracing resolution %u was larger than supported by PackRayInfo()"), ScreenProbeParameters.ScreenProbeTracingOctahedronResolution);
 	ScreenProbeParameters.ScreenProbeGatherOctahedronResolution = LumenScreenProbeGather::GetGatherOctahedronResolution(ScreenProbeParameters.ScreenProbeTracingOctahedronResolution);
@@ -2535,6 +2544,7 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenScreenProbeGather(
 		View,
 		SceneTextures,
 		FrameTemporaries,
+		ScreenProbeGatherCommonParameters,
 		IntegrateParameters,
 		ScreenSpaceBentNormalParameters,
 		LumenCardRenderer.bPropagateGlobalLightingChange,
@@ -2551,8 +2561,8 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenScreenProbeGather(
 	if (GVarLumenScreenProbeGatherDebug.GetValueOnRenderThread() != 0)
 	{
 		FScreenProbeGatherDebugCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FScreenProbeGatherDebugCS::FParameters>();
-		PassParameters->View = View.ViewUniformBuffer;
 		PassParameters->RWSceneColor = GraphBuilder.CreateUAV(SceneTextures.Color.Target);
+		PassParameters->ScreenProbeGatherCommonParameters = ScreenProbeGatherCommonParameters;
 		PassParameters->ScreenProbeParameters = ScreenProbeParameters;
 		PassParameters->SceneTexturesStruct = SceneTextures.UniformBuffer;
 		PassParameters->Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);

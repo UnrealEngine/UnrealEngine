@@ -568,21 +568,7 @@ void ScreenProbeTemporalReprojectionCS(
 	float4 NewDiffuseLighting = DiffuseIndirect[IntegrateCoord];
 	float3 NewRoughSpecularLighting = RoughSpecularIndirect[IntegrateCoord].xyz;
 	bool bLightingIsValid = NewDiffuseLighting.w > 0.0f;
-	const float LightingIsMoving = abs(NewDiffuseLighting.w);
-
-	if (!bLightingIsValid)
-	{
-		// Flood fill from valid neighbors as a last ditch effort for when ScreenProbe interpolation fails
-		const uint2 MinScreenCoord = IntegrateViewMin;
-		const uint2 MaxScreenCoord = IntegrateViewMin + IntegrateViewSize - 1;
-		NewDiffuseLighting.xyz = GetFilteredNeighborhoodLighting(DiffuseIndirect, IntegrateCoord.xy, MinScreenCoord, MaxScreenCoord, ScreenCoord.ClosureIndex, bLightingIsValid);
-	}
-
-	if (!bLightingIsValid)
-	{
-		// Flood fill failed and we have no valid lighting this frame, force history
-		VisibilityWeights = 1;
-	}
+	float LightingIsMoving = abs(NewDiffuseLighting.w);
 
 	float4 FinalWeights = GetBilinearCustomWeights(BilinearFilterAtHistoryScreenUV, VisibilityWeights);
 
@@ -683,6 +669,13 @@ void ScreenProbeTemporalReprojectionCS(
 		#endif
 
 		float Alpha = 1.0f / (1.0f + NewNumFramesAccumulated);
+
+		// If current sample is invalid we need to instead to heavily rely on history
+		if (!bLightingIsValid && NewNumFramesAccumulated >= 1)
+		{
+			Alpha = 1.0f / (1.0f + 4.0f * NewNumFramesAccumulated);
+		}
+
 		OutDiffuseIndirect = lerp(HistoryDiffuseIndirect, NewDiffuseLighting.xyz, Alpha);
 		OutRoughSpecularIndirect = lerp(HistoryRoughSpecularIndirect, NewRoughSpecularLighting, Alpha);
 #if SHORT_RANGE_AO_MODE

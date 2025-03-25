@@ -6,7 +6,6 @@
 #include "BlueNoise.h"
 #include "LumenTracingUtils.h"
 #include "ShaderParameterMacros.h"
-#include "ShaderPrintParameters.h"
 
 class FLumenScreenSpaceBentNormalParameters;
 class FViewInfo;
@@ -120,7 +119,6 @@ BEGIN_SHADER_PARAMETER_STRUCT(FScreenProbeParameters, )
 	SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float3>, RWTraceRadiance)
 	SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint>, RWTraceHit)
 
-	SHADER_PARAMETER_STRUCT_INCLUDE(ShaderPrint::FShaderParameters, ShaderPrintUniformBuffer)
 	SHADER_PARAMETER_STRUCT_INCLUDE(FScreenProbeImportanceSamplingParameters, ImportanceSampling)
 	SHADER_PARAMETER_STRUCT_REF(FBlueNoise, BlueNoise)
 
