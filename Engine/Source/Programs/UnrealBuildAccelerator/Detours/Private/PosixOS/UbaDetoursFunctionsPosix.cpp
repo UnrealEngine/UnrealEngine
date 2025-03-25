@@ -2290,7 +2290,10 @@ int Internal_execve(const char* pathname, char* const _Nullable argv[], char* co
 		writer.WriteU32(pid);
 	}
 
-	return WEXITSTATUS(status);
+	// This function should never return because process is replaced with new program
+	exit(WEXITSTATUS(status));
+
+	return -1; // should never end up here
 }
 
 UBA_EXPORT int UBA_WRAPPER(execve)(const char* pathname, char* const _Nullable argv[], char* const _Nullable envp[])
