@@ -693,7 +693,7 @@ namespace EpicGames.Serialization
 		/// </summary>
 		public void Clear()
 		{
-			base.Reset();
+			Reset();
 
 			_freeChunks.AddRange(_chunks);
 			_chunks.Clear();

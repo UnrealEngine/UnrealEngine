@@ -592,7 +592,7 @@ namespace UnrealGameSync
 		readonly Dictionary<FileReference, UserProjectSettings> _projectKeyToSettings = new Dictionary<FileReference, UserProjectSettings>();
 
 		// Perforce settings
-		public PerforceSyncOptions SyncOptions => base.Global.Perforce;
+		public PerforceSyncOptions SyncOptions => Global.Perforce;
 		public ClientSubmitOptions ClientSubmitOptions { get; set; }
 
 		private List<UserSelectedProjectSettings> ReadProjectList(string settingName, string legacySettingName)

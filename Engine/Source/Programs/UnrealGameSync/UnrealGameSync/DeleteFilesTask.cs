@@ -20,18 +20,26 @@ namespace UnrealGameSync
 
 			if (filesToSync.Count > 0)
 			{
-				using IPerforceConnection perforce = await PerforceConnection.CreateAsync(perforceSettings, logger);
-
-				List<string> revisionsToSync = new List<string>();
-				foreach (FileInfo fileToSync in filesToSync)
+				// Do batches to avoid blowing out the RPC, 10K files take around 50 seconds to sync.
+				const int BatchSize = 10_000;
+				for (int startIndex = 0; startIndex < filesToSync.Count; startIndex += BatchSize)
 				{
-					revisionsToSync.Add(String.Format("{0}#have", PerforceUtils.EscapePath(fileToSync.FullName)));
-				}
+					logger.LogInformation("syncing: {StartIndex}/{Count}, percent {Percent}", startIndex, filesToSync.Count,
+						(int)Math.Round(100 * (float)startIndex / filesToSync.Count));
 
-				List<PerforceResponse<SyncRecord>> failedRecords = await perforce.TrySyncAsync(SyncOptions.Force, revisionsToSync, cancellationToken).Where(x => x.Failed).ToListAsync(cancellationToken);
-				foreach (PerforceResponse<SyncRecord> failedRecord in failedRecords)
-				{
-					failMessage.Append(failedRecord.ToString());
+					int batchCount = Math.Min(BatchSize, filesToSync.Count - startIndex);
+					List<FileInfo> batchFilesToSync = filesToSync.GetRange(startIndex, batchCount);
+					using IPerforceConnection perforce = await PerforceConnection.CreateAsync(perforceSettings, logger);
+					List<string> revisionsToSync = new List<string>();
+					foreach (FileInfo fileToSync in batchFilesToSync)
+					{
+						revisionsToSync.Add(String.Format("{0}#have", PerforceUtils.EscapePath(fileToSync.FullName)));
+					}
+					List<PerforceResponse<SyncRecord>> failedRecords = await perforce.TrySyncAsync(SyncOptions.Force, revisionsToSync, cancellationToken).Where(x => x.Failed).ToListAsync(cancellationToken);
+					foreach (PerforceResponse<SyncRecord> failedRecord in failedRecords)
+					{
+						failMessage.Append(failedRecord.ToString());
+					}
 				}
 			}
 
