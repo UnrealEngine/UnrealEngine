@@ -211,7 +211,7 @@ namespace UE::Audio::Insights
 		virtual ~FSoundDashboardEntry() = default;
 
 		virtual TObjectPtr<UObject> GetObject() override { return FSoftObjectPath(Name).ResolveObject(); }
-		virtual const TObjectPtr<UObject> GetObject() const override { return GetObject(); }
+		virtual const TObjectPtr<UObject> GetObject() const override { return FSoftObjectPath(Name).ResolveObject(); }
 
 		virtual FText GetDisplayName() const override
 		{
