@@ -16,12 +16,12 @@ void SubUVAnimation_Simulate(inout FStatelessParticle Particle)
 	const uint SeedOffset = uint(Particle.Age * SubUVAnimation_InitialFrameRateChange);
 	float Frame = RandomFloat(SeedOffset) * SubUVAnimation_InitialFrameScale + SubUVAnimation_InitialFrameBias;
 
-	if ( SubUVAnimation_Mode == 0 )
+	if ( SubUVAnimation_Mode == 1 )
 	{
 		const float Interp = Particle.Age * SubUVAnimation_RateScale;
 		Frame = frac(Frame + SubUVAnimation_AnimFrameStart + (Interp * SubUVAnimation_AnimFrameRange));
 	}
-	else if ( SubUVAnimation_Mode == 1 )
+	else if ( SubUVAnimation_Mode == 2 )
 	{
 		const float Interp = Particle.NormalizedAge * SubUVAnimation_RateScale;
 		Frame = saturate(Frame + SubUVAnimation_AnimFrameStart + (Interp * SubUVAnimation_AnimFrameRange));
