@@ -245,7 +245,7 @@ void SDragAndDropVerticalBox::Construct(const FArguments& InArgs)
 {
 	SVerticalBox::Construct(SVerticalBox::FArguments());
 
-	OnCanAcceptDrop = InArgs._OnCanAcceptDrop;
+	OnCanAcceptDropAdvanced = InArgs._OnCanAcceptDropAdvanced;
 	OnAcceptDrop = InArgs._OnAcceptDrop;
 	OnDragDetected_Handler = InArgs._OnDragDetected;
 	OnDragEnter_Handler = InArgs._OnDragEnter;
@@ -333,7 +333,7 @@ SDragAndDropVerticalBox::EItemDropZone SDragAndDropVerticalBox::ZoneFromPointerP
 
 FReply SDragAndDropVerticalBox::OnDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
 {
-	if (OnCanAcceptDrop.IsBound())
+	if (OnCanAcceptDropAdvanced.IsBound())
 	{
 		FArrangedChildren ArrangedChildren(EVisibility::Visible);
 		ArrangeChildren(MyGeometry, ArrangedChildren);
@@ -353,7 +353,7 @@ FReply SDragAndDropVerticalBox::OnDragOver(const FGeometry& MyGeometry, const FD
 				{
 					SVerticalBox::FSlot* Slot = static_cast<SVerticalBox::FSlot*>(&static_cast<FSlotBase&>(Children[DragOverSlotIndex]));
 
-					ItemDropZone = OnCanAcceptDrop.Execute(DragDropEvent, ItemHoverZone, Slot);
+					ItemDropZone = OnCanAcceptDropAdvanced.Execute(DragDropEvent, ItemHoverZone, DragOverSlotIndex, Slot);
 					CurrentDragOperationScreenSpaceLocation = DragDropEvent.GetScreenSpacePosition();
 					CurrentDragOverSlotIndex = DragOverSlotIndex;
 
@@ -383,9 +383,9 @@ FReply SDragAndDropVerticalBox::OnDrop(const FGeometry& MyGeometry, const FDragD
 				SVerticalBox::FSlot* Slot = static_cast<SVerticalBox::FSlot*>(&static_cast<FSlotBase&>(Children[NodeUnderPositionIndex]));
 				TOptional<EItemDropZone> ReportedZone = ItemDropZone;
 
-				if (OnCanAcceptDrop.IsBound() && ItemDropZone.IsSet())
+				if (OnCanAcceptDropAdvanced.IsBound() && ItemDropZone.IsSet())
 				{
-					ReportedZone = OnCanAcceptDrop.Execute(DragDropEvent, ItemDropZone.GetValue(), Slot);
+					ReportedZone = OnCanAcceptDropAdvanced.Execute(DragDropEvent, ItemDropZone.GetValue(), NodeUnderPositionIndex, Slot);
 				}
 
 				if (ReportedZone.IsSet())

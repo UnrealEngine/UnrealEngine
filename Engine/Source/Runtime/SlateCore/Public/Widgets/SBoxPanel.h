@@ -580,15 +580,33 @@ public:
 	DECLARE_DELEGATE_OneParam(FOnDragAndDropVerticalBoxDragLeave, FDragDropEvent const&);
 	DECLARE_DELEGATE_RetVal_OneParam(FReply, FOnDragAndDropVerticalBoxDrop, FDragDropEvent const&);
 
-	/** Delegate signature for querying whether this FDragDropEvent will be handled by the drop target of type ItemType. */
+	UE_DEPRECATED(5.6, "FOnCanAcceptDrop is deprecated. Please use FOnCanAcceptDropAdvanced which adds the drop slot index parameter.")
 	DECLARE_DELEGATE_RetVal_ThreeParams(TOptional<EItemDropZone>, FOnCanAcceptDrop, const FDragDropEvent&, SDragAndDropVerticalBox::EItemDropZone, SVerticalBox::FSlot*);
+	/** Delegate signature for querying whether this FDragDropEvent will be handled by the drop target of type ItemType. */
+	DECLARE_DELEGATE_RetVal_FourParams(TOptional<EItemDropZone>, FOnCanAcceptDropAdvanced, const FDragDropEvent&, SDragAndDropVerticalBox::EItemDropZone, int32, SVerticalBox::FSlot*);
 	/** Delegate signature for handling the drop of FDragDropEvent onto target of type ItemType */
 	DECLARE_DELEGATE_RetVal_FourParams(FReply, FOnAcceptDrop, const FDragDropEvent&, SDragAndDropVerticalBox::EItemDropZone, int32, SVerticalBox::FSlot*);
 
 	SLATE_BEGIN_ARGS(SDragAndDropVerticalBox)
 		{}
 
-		// High Level DragAndDrop
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		FOnCanAcceptDropAdvanced ConvertCanAcceptDropFn(const FOnCanAcceptDrop& LegacyDelegate)
+		{
+			return FOnCanAcceptDropAdvanced::CreateLambda([LegacyDelegate](const FDragDropEvent& Event, SDragAndDropVerticalBox::EItemDropZone DropZone, int32 SlotIndex, SVerticalBox::FSlot* Slot)
+				{
+					if (LegacyDelegate.IsBound())
+					{
+						return LegacyDelegate.Execute(Event, DropZone, Slot);
+					}
+
+					return TOptional<EItemDropZone>();
+				});
+		}
+
+		SLATE_EVENT_DEPRECATED(5.6, "Use FOnCanAcceptDropAdvanced instead", FOnCanAcceptDrop, OnCanAcceptDrop, OnCanAcceptDropAdvanced, ConvertCanAcceptDropFn)
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		/**
 		* Handle this event to determine whether a drag and drop operation can be executed on top of the target row widget.
@@ -597,7 +615,7 @@ public:
 		*      This delegate will be called to figure out if we should give visual feedback on whether an item will
 		*      successfully drop into the list.
 		*/
-		SLATE_EVENT(FOnCanAcceptDrop, OnCanAcceptDrop)
+		SLATE_EVENT(FOnCanAcceptDropAdvanced, OnCanAcceptDropAdvanced)
 
 		/**
 		* Perform a drop operation onto the target row widget
@@ -632,8 +650,8 @@ public:
 	SLATECORE_API virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
 
 private:
-	/** @see SDragAndDropVerticalBox's OnCanAcceptDrop event */
-	FOnCanAcceptDrop OnCanAcceptDrop;
+	/** @see SDragAndDropVerticalBox's OnCanAcceptDropAdvanced event */
+	FOnCanAcceptDropAdvanced OnCanAcceptDropAdvanced;
 
 	/** @see SDragAndDropVerticalBox's OnAcceptDrop event */
 	FOnAcceptDrop OnAcceptDrop;
