@@ -3731,6 +3731,7 @@ void USceneComponent::Serialize(FArchive& Ar)
 	if (Ar.IsMigratingRemoteObjects())
 	{
 		Ar << ComponentToWorld;
+		Ar << Bounds;
 
 		AttachChildren.Append(RestoreChildren);
 		if (Ar.IsLoading())
