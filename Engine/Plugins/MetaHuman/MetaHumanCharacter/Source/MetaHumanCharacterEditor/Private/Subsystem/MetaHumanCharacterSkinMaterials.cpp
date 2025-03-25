@@ -454,23 +454,49 @@ void FMetaHumanCharacterSkinMaterials::ApplyEyeSettingsToMaterial(const FMetaHum
 
 void FMetaHumanCharacterSkinMaterials::ApplyEyelashesPropertiesToMaterial(const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, const FMetaHumanCharacterEyelashesProperties& InEyelashesProperties)
 {
-	if (InEyelashesProperties.Type != EMetaHumanCharacterEyelashesType::None)
-	{
-		// TODO: Set material properties for eyelashes.		
-		UMaterialInstanceDynamic* EyelashesMaterial = Cast<UMaterialInstanceDynamic>(InFaceMaterialSet.Eyelashes);
-		EyelashesMaterial->SetScalarParameterValue("Opacity", 1.0f);
+	UTexture* EyelashesMask = UE::MetaHuman::GetEmptyMask();
 
-		UMaterialInstanceDynamic* EyelashesHiLodsMaterial = Cast<UMaterialInstanceDynamic>(InFaceMaterialSet.EyelashesHiLods);
-		EyelashesHiLodsMaterial->SetScalarParameterValue("Opacity", 1.0f);
-	}
-	else
+	switch (InEyelashesProperties.Type)
 	{
-		UMaterialInstanceDynamic* EyelashesMaterial = Cast<UMaterialInstanceDynamic>(InFaceMaterialSet.Eyelashes);
-		EyelashesMaterial->SetScalarParameterValue("Opacity", 0.0f);
+		case EMetaHumanCharacterEyelashesType::Sparse:
+			EyelashesMask = LoadObject<UTexture>(nullptr, TEXT("/Script/Engine.Texture2D'/" UE_PLUGIN_NAME "/Textures/Eyelashes/T_Eyelashes_S_Sparse_Coverage.T_Eyelashes_S_Sparse_Coverage'"));
+			break;
 
-		UMaterialInstanceDynamic* EyelashesHiLodsMaterial = Cast<UMaterialInstanceDynamic>(InFaceMaterialSet.EyelashesHiLods);
-		EyelashesHiLodsMaterial->SetScalarParameterValue("Opacity", 0.0f);
+		case EMetaHumanCharacterEyelashesType::ShortFine:
+			EyelashesMask = LoadObject<UTexture>(nullptr, TEXT("/Script/Engine.Texture2D'/" UE_PLUGIN_NAME "/Textures/Eyelashes/T_Eyelashes_S_Fine_Coverage.T_Eyelashes_S_Fine_Coverage'"));
+			break;
+
+		case EMetaHumanCharacterEyelashesType::Thin:
+			EyelashesMask = LoadObject<UTexture>(nullptr, TEXT("/Script/Engine.Texture2D'/" UE_PLUGIN_NAME "/Textures/Eyelashes/T_Eyelashes_S_Thin_Coverage.T_Eyelashes_S_Thin_Coverage'"));
+			break;
+
+		case EMetaHumanCharacterEyelashesType::SlightCurl:
+			EyelashesMask = LoadObject<UTexture>(nullptr, TEXT("/Script/Engine.Texture2D'/" UE_PLUGIN_NAME "/Textures/Eyelashes/T_Eyelashes_L_SlightCurl_Coverage.T_Eyelashes_L_SlightCurl_Coverage'"));
+			break;
+
+		case EMetaHumanCharacterEyelashesType::LongCurl:
+			EyelashesMask = LoadObject<UTexture>(nullptr, TEXT("/Script/Engine.Texture2D'/" UE_PLUGIN_NAME "/Textures/Eyelashes/T_Eyelashes_L_Curl_Coverage.T_Eyelashes_L_Curl_Coverage'"));
+			break;
+
+		case EMetaHumanCharacterEyelashesType::ThickCurl:
+			EyelashesMask = LoadObject<UTexture>(nullptr, TEXT("/Script/Engine.Texture2D'/" UE_PLUGIN_NAME "/Textures/Eyelashes/T_Eyelashes_L_ThickCurl_Coverage.T_Eyelashes_L_ThickCurl_Coverage'"));
+			break;
+
+		case EMetaHumanCharacterEyelashesType::None:
+		default:
+			break;
 	}
+
+	InFaceMaterialSet.ForEachEyelashMaterial<UMaterialInstanceDynamic>(
+		[EyelashesMask, &InEyelashesProperties](UMaterialInstanceDynamic* EyelashesMaterial)
+		{
+			EyelashesMaterial->SetTextureParameterValue(TEXT("Texture"), EyelashesMask);
+			EyelashesMaterial->SetVectorParameterValue(TEXT("DyeColor"), InEyelashesProperties.DyeColor);
+			EyelashesMaterial->SetScalarParameterValue(TEXT("Roughness"), InEyelashesProperties.Roughness);
+			EyelashesMaterial->SetScalarParameterValue(TEXT("HairMelanin"), InEyelashesProperties.Melanin);
+			EyelashesMaterial->SetScalarParameterValue(TEXT("HairRedness"), InEyelashesProperties.Redness);
+		}
+	);
 }
 
 FMetaHumanCharacterFaceMaterialSet FMetaHumanCharacterSkinMaterials::GetHeadPreviewMaterialInstance(EMetaHumanCharacterSkinPreviewMaterial InPreviewMaterialType)
@@ -513,8 +539,8 @@ FMetaHumanCharacterFaceMaterialSet FMetaHumanCharacterSkinMaterials::GetHeadPrev
 			BaseHeadMaterialLOD57 = LoadObject<UMaterialInterface>(nullptr, TEXT("/Script/Engine.MaterialInstanceConstant'/" UE_PLUGIN_NAME "/Materials/MI_Skin_Head_UI_LOD57.MI_Skin_Head_UI_LOD57'"));
 			BaseEyeMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Script/Engine.MaterialInstanceConstant'/" UE_PLUGIN_NAME "/Materials/MI_Eye_MHC.MI_Eye_MHC'"));
 			BaseTeethMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Script/Engine.MaterialInstanceConstant'/" UE_PLUGIN_NAME "/Materials/MI_Teeth_MHC_UI.MI_Teeth_MHC_UI'"));
-			BaseEyelashesMaterialLOD0 = LoadObject<UMaterialInterface>(nullptr, TEXT("/Script/Engine.MaterialInstanceConstant'/" UE_PLUGIN_NAME "/Materials/M_EyelashLowerLODs_Inst.M_EyelashLowerLODs_Inst'"));
-			BaseEyelashesMaterialHiLODs = LoadObject<UMaterialInterface>(nullptr, TEXT("/Script/Engine.MaterialInstanceConstant'/" UE_PLUGIN_NAME "/Materials/M_EyeLash_HigherLODs_Inst.M_EyeLash_HigherLODs_Inst'"));
+			BaseEyelashesMaterialLOD0 = LoadObject<UMaterialInterface>(nullptr, TEXT("/Script/Engine.MaterialInstanceConstant'/" UE_PLUGIN_NAME "/Materials/MI_Eyelashes_LowerLODs.MI_Eyelashes_LowerLODs'"));
+			BaseEyelashesMaterialHiLODs = LoadObject<UMaterialInterface>(nullptr, TEXT("/Script/Engine.MaterialInstanceConstant'/" UE_PLUGIN_NAME "/Materials/MI_Eyelashes_HigherLODs.MI_Eyelashes_HigherLODs'"));
 			break;
 
 		default:

@@ -319,7 +319,14 @@ struct FMetaHumanCharacterEyelashesProperties
 	EMetaHumanCharacterEyelashesType Type = EMetaHumanCharacterEyelashesType::None;
 
 	UPROPERTY(EditAnywhere, Category = "Eyelashes", meta = (HideAlphaChannel))
-	FLinearColor Color = FLinearColor{ ForceInit };
+	FLinearColor DyeColor = FLinearColor::White;
+
+
+	UPROPERTY(EditAnywhere, Category = "Eyelashes", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	float Melanin = 0.3f;
+
+	UPROPERTY(EditAnywhere, Category = "Eyelashes", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	float Redness = 0.28f;
 
 	UPROPERTY(EditAnywhere, Category = "Eyelashes", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
 	float Roughness = 0.25f;
@@ -333,7 +340,9 @@ struct FMetaHumanCharacterEyelashesProperties
 	bool operator==(const FMetaHumanCharacterEyelashesProperties& InOther) const
 	{
 		return Type == InOther.Type &&
-			Color == InOther.Color &&
+			DyeColor == InOther.DyeColor &&
+			Melanin == InOther.Melanin &&
+			Redness == InOther.Redness &&
 			Roughness == InOther.Roughness &&
 			SaltAndPepper == InOther.SaltAndPepper &&
 			Lightness == InOther.Lightness;
@@ -911,6 +920,20 @@ struct METAHUMANCHARACTER_API FMetaHumanCharacterFaceMaterialSet
 		if (MaterialType* EyeMaterial = Cast<MaterialType>(Eyes))
 		{
 			InCallback(EyeMaterial);
+		}
+	}
+
+	template<typename MaterialType>
+	void ForEachEyelashMaterial(TFunction<void(MaterialType*)> InCallback) const
+	{
+		if (MaterialType* EyelashMaterial = Cast<MaterialType>(Eyelashes))
+		{
+			InCallback(EyelashMaterial);
+		}
+
+		if (MaterialType* EyelashMaterial = Cast<MaterialType>(EyelashesHiLods))
+		{
+			InCallback(EyelashMaterial);
 		}
 	}
 };

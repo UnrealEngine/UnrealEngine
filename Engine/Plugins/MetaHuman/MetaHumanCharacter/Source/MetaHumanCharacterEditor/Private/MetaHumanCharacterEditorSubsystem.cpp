@@ -468,6 +468,10 @@ TSharedPtr<FMetaHumanCharacterEditorData> UMetaHumanCharacterEditorSubsystem::Cr
 		}
 	}
 
+	// Apply the head model data to the character
+	ApplyEyelashesPropertiesToFaceState(CharacterData, InCharacter->HeadModelSettings.Eyelashes);
+	ApplyTeethPropertiesToFaceState(CharacterData, InCharacter->HeadModelSettings.Teeth);
+
 	// Apply the preview material type in the actor so it spawns with the correct preview materials
 	// and update all the skin material parameters
 	const bool bForceUseExistingTextures = InCharacter->HasSynthesizedTextures() || InCharacter->SkinSettings.bEnableTextureOverrides;
@@ -475,6 +479,7 @@ TSharedPtr<FMetaHumanCharacterEditorData> UMetaHumanCharacterEditorSubsystem::Cr
 	ApplySkinSettings(CharacterData, InCharacter->SkinSettings, bForceUseExistingTextures, OutSynthesizedFaceTextures, bTexturesHaveBeenRegenerated);
 	ApplyMakeupSettings(CharacterData, InCharacter->MakeupSettings);
 	ApplyEyesSettings(CharacterData, InCharacter->EyesSettings);
+	FMetaHumanCharacterSkinMaterials::ApplyEyelashesPropertiesToMaterial(CharacterData->HeadMaterials, InCharacter->HeadModelSettings.Eyelashes);
 	// If there were existing textures, they should not have been regenerated
 	ensure(!bForceUseExistingTextures || !bTexturesHaveBeenRegenerated);
 
@@ -1677,7 +1682,7 @@ void UMetaHumanCharacterEditorSubsystem::ApplyHeadModelSettings(TNotNull<UMetaHu
 	{
 		ApplyEyelashesPropertiesToFaceState(CharacterData, InHeadModelSettings.Eyelashes);
 	}
-	FMetaHumanCharacterSkinMaterials::ApplyEyelashesPropertiesToMaterial(CharacterData->HeadMaterials, InHeadModelSettings.Eyelashes);	
+	FMetaHumanCharacterSkinMaterials::ApplyEyelashesPropertiesToMaterial(CharacterData->HeadMaterials, InHeadModelSettings.Eyelashes);
 
 	if (!CharacterData->HeadModelSettings.IsSet() || CharacterData->HeadModelSettings.GetValue().Teeth != InHeadModelSettings.Teeth)
 	{
