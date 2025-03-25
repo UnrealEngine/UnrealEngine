@@ -14,6 +14,11 @@
 #include "Templates/Function.h"
 #include "Templates/UnrealTemplate.h"
 
+class IHttpRequest;
+
+/** Fired immediately prior to the HTTP request for an analytics event being processed by HTTP */
+DECLARE_MULTICAST_DELEGATE_TwoParams(FOnPreAnalyticsEventProcessed, TSharedRef<IHttpRequest, ESPMode::ThreadSafe>& /*HttpRequest*/);
+
 /** ET specific analytics provider instance. Exposes additional APIs to support Json-based events, default attributes, and allowing events to be disabled (generally via hotfixing). */
 class IAnalyticsProviderET : public IAnalyticsProvider
 {
@@ -93,9 +98,15 @@ public:
 	virtual void RecordEvent(FString&& EventName, const TArray<FAnalyticsEventAttribute>& Attributes) = 0;
 
 	/**
-	 * Updates the default URL endpoint and AltDomains.
+	 * Updates the default Domain and AltDomains.
 	 */
-	virtual void SetURLEndpoint(const FString& UrlEndpoint, const TArray<FString>& AltDomains) = 0;
+	virtual void SetUrlDomain(const FString& Domain, const TArray<FString>& AltDomains) = 0;
+
+	/**
+	* Updates the Path
+	*/
+	virtual void SetUrlPath(const FString& Path) = 0;
+
 	/**
 	 * Sets a header to be included with analytics http requests
 	 */
@@ -125,6 +136,8 @@ public:
 
 	/** Set an event filter to dynamically control whether an event should be sent. */
 	virtual void SetShouldRecordEventFunc(const ShouldRecordEventFunction& ShouldRecordEventFunc) = 0;
+	
+	virtual FOnPreAnalyticsEventProcessed& OnPreAnalyticsEventProcessed() = 0;
 
 private:
 	/** Needed to support the old, unsafe GetDefaultAttributes() API. */

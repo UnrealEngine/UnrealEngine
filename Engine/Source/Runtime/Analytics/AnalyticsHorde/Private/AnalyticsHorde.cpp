@@ -44,7 +44,7 @@ TSharedPtr<IAnalyticsProvider> FAnalyticsHorde::CreateAnalyticsProvider(const FA
 			if (!HordeServerURL.IsEmpty())
 			{
 				TArray<FString> AltDomains;
-				AnalyicsProviderET->SetURLEndpoint(HordeServerURL, AltDomains);
+				AnalyicsProviderET->SetUrlDomain(HordeServerURL, AltDomains);
 			}
 		}
 		
