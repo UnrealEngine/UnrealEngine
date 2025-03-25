@@ -273,7 +273,8 @@ public:
 						Block.SubMenuData.bOpenSubMenuOnClick,
 						Block.Icon.Get(),
 						Block.bShouldCloseWindowAfterMenuSelection,
-						VisibilityOverride
+						VisibilityOverride,
+						Block.InputBindingLabel
 					);
 				}
 				else

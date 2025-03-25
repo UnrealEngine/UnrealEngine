@@ -31,10 +31,11 @@ FMenuEntryBlock::FMenuEntryBlock( const FName& InExtensionHook, const TSharedPtr
 }
 
 
-FMenuEntryBlock::FMenuEntryBlock( const FName& InExtensionHook, const TAttribute<FText>& InLabel, const TAttribute<FText>& InToolTip, const FNewMenuDelegate& InEntryBuilder, TSharedPtr<FExtender> InExtender, bool bInSubMenu, bool bInSubMenuOnClick, const FSlateIcon& InIcon, const FUIAction& InUIAction, const EUserInterfaceActionType InUserInterfaceActionType, bool bInCloseSelfOnly, bool bInShouldCloseWindowAfterMenuSelection, TSharedPtr< const FUICommandList > InCommandList)
+FMenuEntryBlock::FMenuEntryBlock( const FName& InExtensionHook, const TAttribute<FText>& InLabel, const TAttribute<FText>& InToolTip, const FNewMenuDelegate& InEntryBuilder, TSharedPtr<FExtender> InExtender, bool bInSubMenu, bool bInSubMenuOnClick, const FSlateIcon& InIcon, const FUIAction& InUIAction, const EUserInterfaceActionType InUserInterfaceActionType, bool bInCloseSelfOnly, bool bInShouldCloseWindowAfterMenuSelection, TSharedPtr< const FUICommandList > InCommandList, const TAttribute<FText>& InInputBindingOverride)
 	: FMultiBlock( InUIAction, InExtensionHook, EMultiBlockType::MenuEntry, /* bInIsPartOfHeading = */ false, InCommandList )
 	, LabelOverride( InLabel )
 	, ToolTipOverride( InToolTip )
+	, InputBindingOverride(InInputBindingOverride)
 	, IconOverride( InIcon )
 	, EntryBuilder( InEntryBuilder )
 	, bIsSubMenu( bInSubMenu )
@@ -770,6 +771,7 @@ TSharedRef< SWidget> SMenuEntryBlock::BuildSubMenuWidget( const FMenuEntryBuildP
 {
 	const TAttribute<FText>& Label = InBuildParams.Label;
 	const TAttribute<FText>& EntryToolTip = InBuildParams.ToolTip;
+	const TAttribute<FText>& InputBinding = InBuildParams.InputBinding;
 
 	const TSharedPtr< const FMenuEntryBlock > MenuEntryBlock = InBuildParams.MenuEntryBlock;
 	const TSharedPtr< const FMultiBox > MultiBox = InBuildParams.MultiBox;
@@ -924,6 +926,22 @@ TSharedRef< SWidget> SMenuEntryBlock::BuildSubMenuWidget( const FMenuEntryBuildP
 				.FillWidth( 1.0f )
 				[
 					CheckBoxAndButtonContent
+				]
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.Padding(FMargin(25,0,0,0))
+				.VAlign( VAlign_Center )
+				.HAlign( HAlign_Right )
+				[
+					SNew( SBox )
+					.Visibility(InputBinding.Get().IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible)
+					.Padding(FMargin(16,0,4,0))
+					[
+						SNew( STextBlock )
+						.TextStyle( StyleSet, ISlateStyle::Join( StyleName, ".Keybinding" ) )
+						.ColorAndOpacity( FSlateColor::UseSubduedForeground() )
+						.Text( InputBinding )
+					]
 				]
 				+ SHorizontalBox::Slot()
 				.AutoWidth()
