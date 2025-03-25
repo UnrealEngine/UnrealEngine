@@ -168,23 +168,20 @@ bool USmartObjectDefinition::Validate(TArray<TPair<EMessageSeverity::Type, FText
 				}
 			});
 
-		if (!BoundParameters.IsEmpty())
+		TArray<FText> UnboundParameterNames;
+		for (const FPropertyBagPropertyDesc& PropertyDesc : ParametersScriptStruct->GetPropertyDescs())
 		{
-			TArray<FText> UnboundParameterNames;
-			for (const FPropertyBagPropertyDesc& PropertyDesc : ParametersScriptStruct->GetPropertyDescs())
+			if (BoundParameters.Find(PropertyDesc.Name) == INDEX_NONE)
 			{
-				if (BoundParameters.Find(PropertyDesc.Name) == INDEX_NONE)
-				{
-					UnboundParameterNames.Add(FText::FromName(PropertyDesc.Name));
-				}
+				UnboundParameterNames.Add(FText::FromName(PropertyDesc.Name));
 			}
+		}
 
-			if (!UnboundParameterNames.IsEmpty())
-			{
-				ErrorsToReport->Emplace(EMessageSeverity::Warning
-					, FText::Format(LOCTEXT("UnboundParametersWarning", "The following parameters are not bound and could be removed: {0}")
-						, FText::Join(LOCTEXT("Separator", ", "), UnboundParameterNames)));
-			}
+		if (!UnboundParameterNames.IsEmpty())
+		{
+			ErrorsToReport->Emplace(EMessageSeverity::Warning
+				, FText::Format(LOCTEXT("UnboundParametersWarning", "The following parameters are not bound and could be removed: {0}")
+					, FText::Join(LOCTEXT("Separator", ", "), UnboundParameterNames)));
 		}
 	}
 #endif // WITH_EDITOR
