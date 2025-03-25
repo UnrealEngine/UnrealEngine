@@ -370,6 +370,7 @@ void FZenStoreHttpClient::RpcAsync(FAnsiStringView Uri, FCbObject RpcRequestObje
 	Request->AddAcceptType(EHttpMediaType::CbPackage);
 	Request->SetContentType(EHttpMediaType::CbObject);
 	Request->SetBody(RpcRequestObject.GetBuffer().MakeOwned());
+	// PackageReceiver will delete itself in the completion callback
 	Zen::FAsyncCbPackageReceiver* PackageReceiver = new Zen::FAsyncCbPackageReceiver(MoveTemp(Request), ZenService.GetInstance(),
 		[ResponseCallback = MoveTemp(ResponseCallback)]
 		(Zen::FAsyncCbPackageReceiver* Receiver, const THttpUniquePtr<IHttpResponse>& HttpResponse, const FCbPackage& Response) mutable
@@ -383,7 +384,7 @@ void FZenStoreHttpClient::RpcAsync(FAnsiStringView Uri, FCbObject RpcRequestObje
 		},
 		/*MaxAttempts*/ 2);
 	PackageReceiver->SendAsync();
-}
+} //-V773
 
 bool FZenStoreHttpClient::Delete(Zen::FZenHttpRequest& Request, FStringView Uri)
 {

@@ -1774,13 +1774,14 @@ void FZenCacheStore::EnqueueAsyncRpc(IRequestOwner& Owner, FCbObject RequestObje
 		}
 		Request->SetContentType(EHttpMediaType::CbObject);
 		Request->SetBody(RequestObject.GetBuffer().MakeOwned());
+		// Receiver will self-delete
 		FRequestAsyncCbPackageReceiver* Receiver = new FRequestAsyncCbPackageReceiver(
 			MoveTemp(Request),
 			&Owner,
 			ZenService.GetInstance(),
 			MoveTemp(OnComplete));
 		Receiver->SendAsync();
-	});
+	}); //-V773
 }
 
 void FZenCacheStore::EnqueueAsyncRpc(IRequestOwner& Owner, const FCbPackage& RequestPackage, FOnRpcComplete&& OnComplete)
@@ -1794,13 +1795,14 @@ void FZenCacheStore::EnqueueAsyncRpc(IRequestOwner& Owner, const FCbPackage& Req
 		}
 		Request->SetContentType(EHttpMediaType::CbPackage);
 		Request->SetBody(SaveRpcPackage(RequestPackage));
+		// Receiver will self-delete
 		FRequestAsyncCbPackageReceiver* Receiver = new FRequestAsyncCbPackageReceiver(
 			MoveTemp(Request),
 			&Owner,
 			ZenService.GetInstance(),
 			MoveTemp(OnComplete));
 		Receiver->SendAsync();
-	});
+	}); //-V773
 }
 
 void FZenCacheStore::ActivatePerformanceEvaluationThread()
