@@ -44,6 +44,18 @@
 
 #define LOCTEXT_NAMESPACE "CRigVMGraphSchema"
 
+const FText FRigVMSearchTags::FiB_Name = LOCTEXT("Name", "Name");
+const FText FRigVMSearchTags::FiB_ClassName = LOCTEXT("ClassName", "ClassName");
+const FText FRigVMSearchTags::FiB_NodeGuid = LOCTEXT("NodeGuid", "NodeGuid");
+const FText FRigVMSearchTags::FiB_PinCategory = LOCTEXT("PinCategory", "PinCategory");
+const FText FRigVMSearchTags::FiB_PinSubCategory = LOCTEXT("SubCategory", "SubCategory");
+const FText FRigVMSearchTags::FiB_PinBinding = LOCTEXT("Binding", "Binding");
+const FText FRigVMSearchTags::FiB_ObjectClass = LOCTEXT("ObjectClass", "ObjectClass");
+const FText FRigVMSearchTags::FiB_IsArray = LOCTEXT("IsArray", "IsArray");
+const FText FRigVMSearchTags::FiB_Glyph = LOCTEXT("Glyph", "Glyph");
+const FText FRigVMSearchTags::FiB_GlyphStyleSet = LOCTEXT("GlyphStyleSet", "GlyphStyleSet");
+const FText FRigVMSearchTags::FiB_GlyphColor = LOCTEXT("GlyphColor", "GlyphColor");
+
 FRigVMLocalVariableNameValidator::FRigVMLocalVariableNameValidator(const UBlueprint* Blueprint, const URigVMGraph* Graph, FName InExistingName)
 	: FStringSetNameValidator(InExistingName.ToString())
 {

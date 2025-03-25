@@ -38,6 +38,7 @@
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/Layout/SScrollBox.h"
 #include "IStructureDetailsView.h"
+#include "Editor/RigVMDetailsInspectorTabSummoner.h"
 #include "Editor/SRigVMDetailsInspector.h"
 
 #if WITH_RIGVMLEGACYEDITOR
@@ -2812,9 +2813,9 @@ void FRigVMEditorBase::SetDetailObjects(const TArray<UObject*>& InObjects, bool 
 
 			GetTabManager()->InsertNewDocumentTab(
 #if WITH_RIGVMLEGACYEDITOR
-				FBlueprintEditorTabs::DetailsID,
+				GetRigVMInspector() ? FRigVMDetailsInspectorTabSummoner::TabID() : FBlueprintEditorTabs::DetailsID,
 #else
-				FRigVMNewEditorTabs::DetailsID(),
+				FRigVMDetailsInspectorTabSummoner::TabID(),
 #endif
 				TabId,
 				FTabManager::FLastMajorOrNomadTab(TEXT("RigVMMemoryDetails")),
@@ -2987,9 +2988,9 @@ void FRigVMEditorBase::SetMemoryStorageDetails(const TArray<FRigVMMemoryStorageS
 
 			GetTabManager()->InsertNewDocumentTab(
 #if WITH_RIGVMLEGACYEDITOR
-				FBlueprintEditorTabs::DetailsID,
+				GetRigVMInspector() ? FRigVMDetailsInspectorTabSummoner::TabID() : FBlueprintEditorTabs::DetailsID,
 #else
-				FRigVMNewEditorTabs::DetailsID(),
+				FRigVMDetailsInspectorTabSummoner::TabID(),
 #endif
 				TabId,
 				FTabManager::FLastMajorOrNomadTab(TEXT("RigVMMemoryDetails")),

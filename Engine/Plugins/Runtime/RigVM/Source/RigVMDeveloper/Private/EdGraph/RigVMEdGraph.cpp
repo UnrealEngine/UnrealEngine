@@ -13,6 +13,7 @@
 #include "RigVMModel/Nodes/RigVMFunctionReturnNode.h"
 #include "RigVMModel/Nodes/RigVMRerouteNode.h"
 #include "Stats/StatsHierarchical.h"
+#include "Blueprint/BlueprintExtension.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMEdGraph)
 
@@ -962,6 +963,30 @@ UEdGraphNode* URigVMEdGraph::FindNodeForModelNodeName(const FName& InModelNodeNa
 		}
 	}
 	return nullptr;
+}
+
+void URigVMEdGraph::AddLocalVariableSearchMetaDataInfo(const FName InVariableName, TArray<UBlueprintExtension::FSearchTagDataPair>& OutTaggedMetaData) const
+{
+	if (URigVMGraph* RigVMGraph = GetModel())
+	{
+		const TArray<FRigVMGraphVariableDescription> LocalVariables = RigVMGraph->GetLocalVariables(false);
+		for (const FRigVMGraphVariableDescription& LocalVariable : LocalVariables)
+		{
+			if (LocalVariable.Name.IsEqual(InVariableName))
+			{
+				OutTaggedMetaData.Emplace(FRigVMSearchTags::FiB_Name, FText::FromName(InVariableName));
+				
+				const FEdGraphPinType Type = LocalVariable.ToPinType();
+				OutTaggedMetaData.Emplace(FRigVMSearchTags::FiB_PinCategory, FText::FromName(Type.PinCategory));
+				OutTaggedMetaData.Emplace(FRigVMSearchTags::FiB_PinSubCategory, FText::FromName(Type.PinSubCategory));
+				if (Type.PinSubCategoryObject.IsValid())
+				{
+					OutTaggedMetaData.Emplace(FRigVMSearchTags::FiB_ObjectClass, FText::FromString(Type.PinSubCategoryObject->GetPathName()));
+				}
+				OutTaggedMetaData.Emplace(FRigVMSearchTags::FiB_IsArray, FText::Format(LOCTEXT("RigVMNodePinIsArray", "{0}"), Type.IsArray() ? 1 : 0));
+			}
+		}
+	}
 }
 
 URigVMBlueprint* URigVMEdGraph::GetBlueprint() const

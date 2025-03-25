@@ -6,6 +6,7 @@
 #include "RigVMEditor.h"
 #include "WorkflowOrientedApp/WorkflowCentricApplication.h"
 
+class SRigVMFindReferences;
 class SRigVMDetailsInspector;
 
 struct RIGVMEDITOR_API FRigVMNewEditorTabs
@@ -48,6 +49,8 @@ public:
 	virtual void SetInspector(TSharedPtr<SRigVMDetailsInspector> InWidget) { Inspector = InWidget; };
 	
 	TSharedRef<SWidget> GetCompilerResults() const { return CompilerResults.ToSharedRef(); }
+	TSharedRef<SRigVMFindReferences> GetFindResults() const { return FindResults.ToSharedRef(); }
+	virtual void JumpToHyperlink(const UObject* ObjectReference, bool bRequestRename) override;
 protected:
 	virtual TSharedPtr<IMessageLogListing> GetCompilerResultsListing() override { return CompilerResultsListing; }
 	virtual TSharedPtr<FApplicationMode> CreateEditorMode() override;
@@ -67,7 +70,6 @@ protected:
 	virtual FGraphPanelSelectionSet GetSelectedNodes() const override;
 	virtual void SetUISelectionState(FName SelectionOwner) override;
 	virtual void AnalyticsTrackNodeEvent(UBlueprint* Blueprint, UEdGraphNode* GraphNode, bool bNodeDelete) const override;
-	virtual void JumpToHyperlink(const UObject* ObjectReference, bool bRequestRename) override;
 	virtual void PostUndo(bool bSuccess) override;
 	virtual void PostRedo(bool bSuccess) override;
 	virtual UEdGraphPin* GetCurrentlySelectedPin() const override;
@@ -209,6 +211,9 @@ protected:
 	/** Compiler results log, with the log listing that it reflects */
 	TSharedPtr<class SWidget> CompilerResults;
 	TSharedPtr<class IMessageLogListing> CompilerResultsListing;
+
+	/** Find results log as well as the search filter */
+	TSharedPtr<class SRigVMFindReferences> FindResults;
 
 	/** When set, flags which graph has a action menu currently open (if null, no graphs do). */
 	UEdGraph* HasOpenActionMenu;

@@ -31,8 +31,10 @@
 #include "MessageLogModule.h"
 #include "RigVMBlueprint.h"
 #include "RigVMEditorCommands.h"
+#include "Editor/RigVMFindReferences.h"
 #include "Editor/RigVMCompilerResultsTabSummoner.h"
 #include "Editor/RigVMDetailsInspectorTabSummoner.h"
+#include "Editor/RigVMFindReferencesTabSummoner.h"
 #include "Editor/RigVMGraphEditorSummoner.h"
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Editor/SRigVMDetailsInspector.h"
@@ -659,23 +661,15 @@ void FRigVMNewEditor::OnAddNewVariable()
 
 void FRigVMNewEditor::SummonSearchUI(bool bSetFindWithinBlueprint, FString NewSearchTerms, bool bSelectFirstResult)
 {
-	// TSharedPtr<SFindInBlueprints> FindResultsToUse = nullptr;
+	TSharedPtr<SRigVMFindReferences> FindResultsToUse = nullptr;
 
-	// TODO: sara-s
-	// if (bSetFindWithinBlueprint)
-	// {
-	// 	FindResultsToUse = FindResults;
-	// 	TabManager->TryInvokeTab(FRigVMNewEditorTabs::FindResultsID);
-	// }
-	// else
-	// {
-	// 	FindResultsToUse = FFindInBlueprintSearchManager::Get().GetGlobalFindResults();
-	// }
-	//
-	// if (FindResultsToUse.IsValid())
-	// {
-	// 	FindResultsToUse->FocusForUse(bSetFindWithinBlueprint, NewSearchTerms, bSelectFirstResult);
-	// }
+	FindResultsToUse = FindResults;
+	TabManager->TryInvokeTab(FRigVMFindReferencesTabSummoner::TabID());
+	
+	if (FindResultsToUse.IsValid())
+	{
+		FindResultsToUse->FocusForUse(bSetFindWithinBlueprint, NewSearchTerms, bSelectFirstResult);
+	}
 }
 
 void FRigVMNewEditor::ZoomToSelection_Clicked()
@@ -2045,7 +2039,7 @@ void FRigVMNewEditor::DumpMessagesToCompilerLog(const TArray<TSharedRef<class FT
 	
 	if (bForceMessageDisplay)
 	{
-		TabManager->TryInvokeTab(FBlueprintEditorTabs::CompilerResultsID);
+		TabManager->TryInvokeTab(FRigVMCompilerResultsTabSummoner::TabID());
 	}
 }
 
@@ -2075,7 +2069,7 @@ void FRigVMNewEditor::CreateDefaultTabContents(const TArray<UBlueprint*> InBluep
 
 	FMessageLogModule& MessageLogModule = FModuleManager::LoadModuleChecked<FMessageLogModule>("MessageLog");
 	CompilerResults = MessageLogModule.CreateLogListingWidget( CompilerResultsListing.ToSharedRef() );
-	// FindResults = SNew(SFindInBlueprints, SharedThis(this));
+	FindResults = SNew(SRigVMFindReferences, SharedThis(this));
 	
 	this->Inspector = 
 		SNew(SRigVMDetailsInspector)

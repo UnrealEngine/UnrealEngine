@@ -19,6 +19,7 @@
 #include "ToolMenus.h"
 #include "Editor/RigVMCompilerResultsTabSummoner.h"
 #include "Editor/RigVMDetailsInspectorTabSummoner.h"
+#include "Editor/RigVMFindReferencesTabSummoner.h"
 
 #if WITH_RIGVMLEGACYEDITOR
 FControlRigLegacyEditorMode::FControlRigLegacyEditorMode(const TSharedRef<FControlRigLegacyEditor>& InControlRigEditor, bool bCreateDefaultLayout)
@@ -336,6 +337,7 @@ FControlRigEditorMode::FControlRigEditorMode(const TSharedRef<FControlRigEditor>
 							FTabManager::NewStack()
 							->SetSizeCoefficient(0.2f)
 							->AddTab(FRigVMCompilerResultsTabSummoner::TabID(), ETabState::OpenedTab)
+							->AddTab(FRigVMFindReferencesTabSummoner::TabID(), ETabState::OpenedTab)
 						)
 					)
 					->Split

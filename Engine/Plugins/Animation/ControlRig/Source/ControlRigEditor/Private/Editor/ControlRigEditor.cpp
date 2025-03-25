@@ -175,7 +175,7 @@ UControlRigBlueprint* GetControlRigBlueprintFromContext(const UUnrealEdViewportT
 				const TSharedRef<FControlRigEditor>& Editor =
 					StaticCastSharedRef<FControlRigEditor>(AnimViewportClient->GetAssetEditorToolkit());
 
-				return Cast<UControlRigBlueprint>(Editor->FRigVMEditorBase::GetBlueprintObj());
+				return Cast<UControlRigBlueprint>(Editor->GetRigVMBlueprint());
 #endif
 			}
 		}

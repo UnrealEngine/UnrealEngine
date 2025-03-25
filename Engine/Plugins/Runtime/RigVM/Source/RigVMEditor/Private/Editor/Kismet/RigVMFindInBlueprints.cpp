@@ -92,6 +92,7 @@
 #include "Widgets/Text/SMultiLineEditableText.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Views/STableRow.h"
+#include "RigVMBlueprint.h"
 
 class ITableRow;
 class SWidget;
@@ -1235,7 +1236,7 @@ void SRigVMFindInBlueprints::MakeSearchQuery(FString InSearchString, bool bInIsF
 
 			UBlueprint* Blueprint =
 #if WITH_EDITOR
-				EditorPtr.Pin()->GetBlueprintObj();
+				EditorPtr.Pin()->GetRigVMBlueprint();
 #else
 				nullptr;
 #endif

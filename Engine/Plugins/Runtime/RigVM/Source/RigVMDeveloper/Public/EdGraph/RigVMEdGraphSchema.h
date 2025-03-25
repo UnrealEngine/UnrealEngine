@@ -16,6 +16,41 @@ class URigVMBlueprint;
 class URigVMEdGraph;
 class URigVMEdGraphNode;
 
+/**
+ *Const values for Find-in-Blueprints to tag searchable data
+ */
+struct RIGVMDEVELOPER_API FRigVMSearchTags
+{
+	// /** Begin const values for Find-in-Blueprint */
+	
+	/** Name tag */
+	static const FText FiB_Name;
+	/** Class Name tag */
+	static const FText FiB_ClassName;
+	/** NodeGuid tag */
+	static const FText FiB_NodeGuid;
+	
+	// /** Pin type tags */
+	/** Pin Category tag */
+	static const FText FiB_PinCategory;
+	/** Pin Sub-Category tag */
+	static const FText FiB_PinSubCategory;
+	/** Pin Binding tag */
+	static const FText FiB_PinBinding;
+	/** Pin object class tag */
+	static const FText FiB_ObjectClass;
+	/** Pin IsArray tag */
+	static const FText FiB_IsArray;
+	/** Glyph icon tag */
+	static const FText FiB_Glyph;
+	/** Style set the glyph belongs to */
+	static const FText FiB_GlyphStyleSet;
+	/** Glyph icon color tag */
+	static const FText FiB_GlyphColor;
+	
+	// /** End const values for Find-in-Blueprint */
+};
+
 /** Extra operations that can be performed on pin connection */
 enum class ECanCreateConnectionResponse_Extended
 {

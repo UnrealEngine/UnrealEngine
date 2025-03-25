@@ -2019,7 +2019,6 @@ void SRigVMEditorGraphExplorer::OnFindReference(bool bSearchAllBlueprints)
 	URigVMBlueprint* Blueprint = Editor->GetRigVMBlueprint();
 	const URigVMEdGraphSchema* Schema = GetDefault<URigVMEdGraphSchema>();
 
-	bool bUseQuotes = true;
 	TArray<FRigVMExplorerElementKey> Selection = TreeView->GetSelectedKeys();
 	if (Selection.Num() != 1)
 	{
@@ -2049,11 +2048,6 @@ void SRigVMEditorGraphExplorer::OnFindReference(bool bSearchAllBlueprints)
 	
 	if (!SearchTerm.IsEmpty())
 	{
-		if (bUseQuotes)
-		{
-			SearchTerm = FString::Printf(TEXT("\"%s\""), *SearchTerm);
-		}
-		
 		const bool bSetFindWithinBlueprint = !bSearchAllBlueprints;
 		Editor->SummonSearchUI(bSetFindWithinBlueprint, SearchTerm);
 	}
