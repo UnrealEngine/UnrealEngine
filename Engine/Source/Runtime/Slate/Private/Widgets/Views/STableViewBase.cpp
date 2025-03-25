@@ -1011,6 +1011,11 @@ void STableViewBase::SetIsTouchScrollingEnabled(const bool bInEnableTouchScrolli
 	ensureMsgf(!bStartedTouchInteraction, TEXT("TouchScrollingEnabled flag should not be changed while scrolling."));
 }
 
+void STableViewBase::SetSelectItemOnNavigation(const bool bInSelectItemOnNavigation)
+{
+	bSelectItemOnNavigation = bInSelectItemOnNavigation;
+}
+
 void STableViewBase::SetWheelScrollMultiplier(float NewWheelScrollMultiplier)
 {
 	WheelScrollMultiplier = NewWheelScrollMultiplier;

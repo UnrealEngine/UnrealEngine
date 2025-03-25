@@ -197,6 +197,7 @@ void UListViewBase::SynchronizeProperties()
 		MyTableViewBase->SetAllowOverscroll(AllowOverscroll ? EAllowOverscroll::Yes : EAllowOverscroll::No);
 		MyTableViewBase->SetFixedLineScrollOffset(bEnableFixedLineOffset ? TOptional<double>(FixedLineScrollOffset) : TOptional<double>());
 		MyTableViewBase->SetWheelScrollMultiplier(GetGlobalScrollAmount() * WheelScrollMultiplier);
+		MyTableViewBase->SetSelectItemOnNavigation(bSelectItemOnNavigation);
 	}
 
 #if WITH_EDITORONLY_DATA

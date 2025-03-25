@@ -745,6 +745,10 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Input)
 	bool bAllowDragging = true;
 
+	/** If true, items will be "selected" (in addition to focused) when navigating to them. If false, they will only be focused. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = ListView)
+	bool bSelectItemOnNavigation = true;
+
 	/** Called when a row widget is released by the list (i.e. when it no longer represents a list item) */
 	UPROPERTY(BlueprintAssignable, Category = Events, meta = (DisplayName = "On Entry Released"))
 	FOnListEntryReleasedDynamic BP_OnEntryReleased;

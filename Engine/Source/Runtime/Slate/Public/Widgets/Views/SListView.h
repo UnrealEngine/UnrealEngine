@@ -2547,31 +2547,34 @@ protected:
 			// Always request scroll into view, otherwise partially visible items will be selected - also do this before signaling selection for similar stomp-allowing reasons
 			Private_RequestNavigateToItem(ItemToSelect.GetValue(), InInputEvent.GetUserIndex());
 
-			if (CurrentSelectionMode == ESelectionMode::Multi && (InInputEvent.IsShiftDown() || InInputEvent.IsControlDown()))
+			if (bSelectItemOnNavigation)
 			{
-				// Range select.
-				if (InInputEvent.IsShiftDown())
+				if (CurrentSelectionMode == ESelectionMode::Multi && (InInputEvent.IsShiftDown() || InInputEvent.IsControlDown()))
 				{
-					// Holding control makes the range select bidirectional, where as it is normally unidirectional.
-					if (!(InInputEvent.IsControlDown()))
+					// Range select.
+					if (InInputEvent.IsShiftDown())
 					{
-						this->Private_ClearSelection();
-					}
+						// Holding control makes the range select bidirectional, where as it is normally unidirectional.
+						if (!(InInputEvent.IsControlDown()))
+						{
+							this->Private_ClearSelection();
+						}
 
-					this->Private_SelectRangeFromCurrentTo(ItemToSelect.GetValue());
+						this->Private_SelectRangeFromCurrentTo(ItemToSelect.GetValue());
+					}
+					// For ctrl select, simply add the item to the list of currently selected items
+					else
+					{
+						this->Private_SetItemSelection(ItemToSelect.GetValue(), true, true);
+					}
+				
+					this->Private_SignalSelectionChanged(ESelectInfo::OnNavigation);
 				}
-				// For ctrl select, simply add the item to the list of currently selected items
 				else
 				{
-					this->Private_SetItemSelection(ItemToSelect.GetValue(), true, true);
+					// Single select.
+					this->Private_SetSelection(ItemToSelect.GetValue(), ESelectInfo::OnNavigation);
 				}
-				
-				this->Private_SignalSelectionChanged(ESelectInfo::OnNavigation);
-			}
-			else
-			{
-				// Single select.
-				this->Private_SetSelection(ItemToSelect.GetValue(), ESelectInfo::OnNavigation);
 			}
 		}
 	}

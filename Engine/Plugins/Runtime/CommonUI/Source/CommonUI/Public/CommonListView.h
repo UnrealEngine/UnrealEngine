@@ -41,7 +41,16 @@ public:
 					TOptional<ItemType> FirstValidItem = this->Private_FindNextSelectableOrNavigable(SelectedItem);
 					if (FirstValidItem.IsSet())
 					{
-						this->SetSelection(FirstValidItem.GetValue(), ESelectInfo::OnNavigation);
+						// Only select the item if that's desired, otherwise only update SelectorItem
+						if (this->bSelectItemOnNavigation)
+						{
+							this->SetSelection(FirstValidItem.GetValue(), ESelectInfo::OnNavigation);
+						}
+						else
+						{
+							this->SelectorItem = FirstValidItem.GetValue();
+						}
+
 						this->RequestNavigateToItem(FirstValidItem.GetValue(), InFocusEvent.GetUser());
 					}
 				}
