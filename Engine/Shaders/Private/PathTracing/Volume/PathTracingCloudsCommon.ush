@@ -65,15 +65,3 @@ float2 VoxelToPosition(int2 Idx)
 {
 	return (Idx * CloudVoxelWidth) - CloudClipDistKm * SKY_UNIT_TO_CM;
 }
-
-
-// Simplified struct only used in the cloud case (to reduce the amount of data needed in the payload for the callable shader)
-struct FSampleCloudMaterialResult
-{
-	float3 Extinction;
-	float3 Albedo;
-	float3 EmissiveColor;
-	float PhaseG1;
-	float PhaseG2;
-	float PhaseBlend;
-};

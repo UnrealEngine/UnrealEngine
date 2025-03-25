@@ -56,8 +56,10 @@ FVolumeShadedResult CloudsGetDensity(float3 TranslatedWorldPos)
 	FVolumeShadedResult Result = (FVolumeShadedResult)0;
 	Result.SigmaT        = CloudResult.Extinction;
 	Result.SigmaSDualHG  = CloudResult.Albedo * Result.SigmaT;
-	Result.Emission      = CloudResult.EmissiveColor;
+	Result.Emission      = CloudResult.Emission;
+#if MATERIAL_VOLUMETRIC_ADVANCED
 	Result.DualPhaseData = float3(CloudResult.PhaseG1, CloudResult.PhaseG2, CloudResult.PhaseBlend);
+#endif
 	return Result;
 }
 
@@ -76,13 +78,15 @@ RAY_TRACING_ENTRY_CALLABLE(PathTracingVolumetricCloudMaterialShader, FPackedPath
 	uint Flags = PackedPayload.GetVolumetricCallableShaderInputFlags();
 
 	// TODO: evaluate if it would be better to make a second shader for this (so that we don't get two copies of the shader eval in inner loops)
+	// TODO: evaluate if voxel traversal is worth it for transmittance
 	if (Flags & PATH_TRACER_VOLUME_CALLABLE_FLAGS_TRANSMITTANCE)
 	{
+		float CloudFactor = PackedPayload.GetVolumetricCallableShaderInputCloudFactor();
 		// Transmittance loop for the cloud shader only
 		// NOTE: We have specialized this since we know our upper bound is a scalar value, most of the pdf math cancels out and we can take a faster path
 		float TMin = Ray.TMin;
 		float TMax = Ray.TMax;
-		float SigmaBar = CloudDensity, InvSigmaBar = rcp(SigmaBar);
+		float SigmaBar = CloudDensity * CloudFactor, InvSigmaBar = rcp(SigmaBar);
 		float3 Throughput = PathThroughput;
 		for (int Step = 0; Step < PathTracingCloudParameters.MaxRaymarchSteps; Step++)
 		{
@@ -98,7 +102,7 @@ RAY_TRACING_ENTRY_CALLABLE(PathTracingVolumetricCloudMaterialShader, FPackedPath
 			/* our ray marching step stayed inside the atmo and is still in front of the next hit */
 			float3 WorldPos = Ray.Origin + TMin * Ray.Direction;
 			/* clamp to make sure we never exceed the majorant (should not be the case, but need to avoid any possible numerical issues) */
-			float3 SigmaT = min(CloudsGetDensity(WorldPos).SigmaT, SigmaBar);
+			float3 SigmaT = min(CloudFactor * CloudsGetDensity(WorldPos).SigmaT, SigmaBar);
 			/* keep tracing through the volume */
 			Throughput *= 1.0 - SigmaT * InvSigmaBar;
 			/* Encourage early termination of paths with low contribution */
@@ -118,6 +122,14 @@ RAY_TRACING_ENTRY_CALLABLE(PathTracingVolumetricCloudMaterialShader, FPackedPath
 		// Loop through combined density for sampling
 		const int Bounce = (Flags & PATH_TRACER_VOLUME_CALLABLE_FLAGS_BOUNCE_MASK) >> PATH_TRACER_VOLUME_CALLABLE_FLAGS_BOUNCE_SHIFT;
 		const bool bIsCameraRay = Bounce == 0;
+
+#if MATERIAL_VOLUMETRIC_ADVANCED_MULTISCATTERING_OCTAVE_COUNT > 0
+		FCloudMaterialMSParams MS = (FCloudMaterialMSParams)0; 
+		if (PathTracingCloudParameters.CloudShaderMultipleScatterApproxEnabled)
+		{
+			MS = CloudMaterialGetMSParams();
+		}
+#endif
 
 		// zero out the payload so we can write our output to it
 		PackedPayload = (FPackedPathTracingPayload) 0;
@@ -220,6 +232,9 @@ RAY_TRACING_ENTRY_CALLABLE(PathTracingVolumetricCloudMaterialShader, FPackedPath
 				float3 TranslatedWorldPos = Ro + Ray.TMin * Rd;
 				FVolumeShadedResult Result = (FVolumeShadedResult)0; 
 				MergeVolumeShadedResult(Result, CloudsGetDensity(TranslatedWorldPos), bIsCameraRay && (Flags & PATH_TRACER_VOLUME_HOLDOUT_CLOUDS) != 0);
+#if MATERIAL_VOLUMETRIC_ADVANCED_MULTISCATTERING_OCTAVE_COUNT > 0
+				FVolumeShadedResult CloudResult = Result; // capture just the Cloud contribution (including holdouts) so we can scale it for the MS approx
+#endif
 				if (Flags & PATH_TRACER_VOLUME_ENABLE_ATMOSPHERE)
 				{
 					MergeVolumeShadedResult(Result, AtmosphereGetDensity(TranslatedWorldPos), bIsCameraRay && (Flags & PATH_TRACER_VOLUME_HOLDOUT_ATMOSPHERE) != 0);
@@ -253,7 +268,36 @@ RAY_TRACING_ENTRY_CALLABLE(PathTracingVolumetricCloudMaterialShader, FPackedPath
 						const float3 HGWeight       = select(SigmaS > 0.0, Result.SigmaSHG       / SigmaS, 0.0);
 						const float3 DualHGWeight   = select(SigmaS > 0.0, Result.SigmaSDualHG   / SigmaS, 0.0);
 						PackedPayload.SetVolumetricCallableShaderOutputSample(Ray.TMin, RayleighWeight, HGWeight, Result.PhaseG, DualHGWeight, Result.DualPhaseData, PayloadThroughput);
+						PackedPayload.SetVolumetricCallableShaderOutputCloudDensityFactor(1.0);
 					}
+#if MATERIAL_VOLUMETRIC_ADVANCED_MULTISCATTERING_OCTAVE_COUNT > 0
+					// The material has enabled fake-multiple scattering. We can take this into account here by stochastically returning additional lobes
+					// NOTE: This is not energy conserving! TODO: how to integrate with indirect scattering?
+					
+					float S = MS.ScattFactor, E = MS.ExtinFactor, P = MS.PhaseFactor;
+					for (int ms = 1; ms <= MATERIAL_VOLUMETRIC_ADVANCED_MULTISCATTERING_OCTAVE_COUNT; ms++)
+					{
+						CloudResult.SigmaSDualHG *= S;
+
+						// Propose a candidate hit with just the scaled cloud contribution
+						Contrib = PathThroughput * CloudResult.SigmaSDualHG;
+						SelectionWeight = max3(Contrib.x, Contrib.y, Contrib.z);
+						if (HitSample.Accept(SelectionWeight))
+						{
+							// stash this hit for next time
+							float3 PayloadThroughput = Contrib / SelectionWeight;
+							// We create a blend of SigmaHG (set to isotropic) and SigmaSDualHG (set to the original phase function) to match what raster does (lerp the eval)
+							PackedPayload.SetVolumetricCallableShaderOutputSample(Ray.TMin, 0.0, P, 0.0, 1.0 - P, CloudResult.DualPhaseData, PayloadThroughput);
+							PackedPayload.SetVolumetricCallableShaderOutputCloudDensityFactor(E); // so that future cloud shadow rays get attenuated
+						}
+
+						// Update scale factors for next iteration
+						S *= S;
+						P *= P;
+						E *= E;
+					}
+#endif
+
 				}
 
 				VolumeRadiance += Result.Emission * PathThroughput;

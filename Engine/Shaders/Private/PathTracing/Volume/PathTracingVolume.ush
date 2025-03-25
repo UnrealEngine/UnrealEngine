@@ -177,6 +177,7 @@ float3 VolumeGetTransmittance(float3 StartThroughput, float3 Origin, float3 Dire
 #if PATH_TRACER_USE_CLOUD_SHADER
 		FPackedPathTracingPayload CloudPayload = (FPackedPathTracingPayload) 0;
 		CloudPayload.SetVolumetricCallableShaderInput(Origin, Direction, TMin, TMax, RandSequence, PATH_TRACER_VOLUME_CALLABLE_FLAGS_TRANSMITTANCE, Throughput, SigmaBar);
+		CloudPayload.SetVolumetricCallableShaderInputCloudFactor(1.0);
 		CallShader(CloudCallableShaderId, CloudPayload);
 		RandSequence = CloudPayload.GetVolumetricCallableShaderOutputRandSeq();
 		Throughput = CloudPayload.GetVolumetricCallableShaderOutputThroughput();
@@ -207,7 +208,8 @@ float3 VolumeGetTransmittance(float3 StartThroughput, float3 Origin, float3 Dire
 }
 
 // Return the transmittance along a whole intersection list
-float3 VolumeGetTransmittance(float3 StartThroughput, float3 Origin, float3 Direction, FVolumeIntersectionList IntersectionList, inout RandomSequence RandSequence)
+// Each volume type has its own range unlike the function above. This is used for shadow rays, so this version adds the CloudFactor for cloud shadows
+float3 VolumeGetTransmittance(float3 StartThroughput, float3 Origin, float3 Direction, FVolumeIntersectionList IntersectionList, inout RandomSequence RandSequence, float CloudFactor)
 {
 	float3 Throughput = StartThroughput;
 	if (IntersectionList.VolumeMask & PATH_TRACER_VOLUME_ENABLE_ATMOSPHERE)
@@ -231,6 +233,7 @@ float3 VolumeGetTransmittance(float3 StartThroughput, float3 Origin, float3 Dire
 #if PATH_TRACER_USE_CLOUD_SHADER
 		FPackedPathTracingPayload CloudPayload = (FPackedPathTracingPayload) 0;
 		CloudPayload.SetVolumetricCallableShaderInput(Origin, Direction, TMin, TMax, RandSequence, PATH_TRACER_VOLUME_CALLABLE_FLAGS_TRANSMITTANCE, Throughput, SigmaBar);
+		CloudPayload.SetVolumetricCallableShaderInputCloudFactor(CloudFactor);
 		CallShader(CloudCallableShaderId, CloudPayload);
 		RandSequence = CloudPayload.GetVolumetricCallableShaderOutputRandSeq();
 		Throughput = CloudPayload.GetVolumetricCallableShaderOutputThroughput();

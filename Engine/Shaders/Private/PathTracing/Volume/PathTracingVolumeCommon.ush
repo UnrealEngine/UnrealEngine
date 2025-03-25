@@ -245,6 +245,7 @@ FPathTracingPayload CreateMediumHitPayload(float HitT, float3 TranslatedWorldPos
 	Result.SetBaseColor(RayleighWeight);
 	Result.SetHG(HGWeight, ShadedResult.PhaseG);
 	Result.SetDualHG(DualHGWeight, ShadedResult.DualPhaseData);
+	Result.SetCloudFactor(1.0);
 	return Result;
 }
 

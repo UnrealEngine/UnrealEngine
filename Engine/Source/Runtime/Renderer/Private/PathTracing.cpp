@@ -325,23 +325,33 @@ TAutoConsoleVariable<int32> CVarPathTracingAtmosphereOpticalDepthLutNumSamples(
 );
 
 TAutoConsoleVariable<int32> CVarPathTracingCloudAccelerationMapResolution(
-	TEXT("r.PathTracing.CloudAccelerationMapResolution"),
+	TEXT("r.PathTracing.CloudAccelerationMap.Resolution"),
 	512,
 	TEXT("Size of the square texture used to accelerate cloud ray marching for the path tracer in reference atmosphere mode.  (default = 512)"),
 	ECVF_RenderThreadSafe
 );
 
 TAutoConsoleVariable<int32> CVarPathTracingCloudAccelerationMapNumSamples(
-	TEXT("r.PathTracing.CloudAccelerationMapNumSamples"),
+	TEXT("r.PathTracing.CloudAccelerationMap.NumSamples"),
 	64,
 	TEXT("Number of ray marching samples used when building the cloud acceleration map for the path tracer in reference atmosphere mode.  (default = 64)"),
 	ECVF_RenderThreadSafe
 );
 
 TAutoConsoleVariable<bool> CVarPathTracingCloudAccelerationMapVisualize(
-	TEXT("r.PathTracing.CloudAccelerationMapVisualize"),
+	TEXT("r.PathTracing.CloudAccelerationMap.Visualize"),
 	false,
 	TEXT("If true, replace clouds with a visualization of the acceleration map to help visualize it and fine tune its resolution (default = false)"),
+	ECVF_RenderThreadSafe
+);
+
+TAutoConsoleVariable<int> CVarPathTracingCloudMultipleScatterMode(
+	TEXT("r.PathTracing.CloudMultipleScatterMode"),
+	1,
+	TEXT("Selects the multiple scattering mode for rendering of volumetric clouds in the path tracer.\n")
+	TEXT("  0: None      - multiple scattering settings inside the material are ignored, CloudRoughnessCutoff is applied\n")
+	TEXT("  1: Approx    - multiple scattering settings inside the material are used, CloudRoughnessCutoff is applied (default)\n")
+	TEXT("  2: Reference - multiple scattering settings inside the material are ignored, CloudRoughnessCutoff is not applied\n"),
 	ECVF_RenderThreadSafe
 );
 
@@ -622,6 +632,7 @@ struct FPathTracingConfig
 	int CloudAccelerationMapNumSamples;
 	int CloudAccelerationMapResolution;
 	bool CloudAccelerationMapVisualize;
+	int CloudMultipleScatterMode;
 
 	bool IsDifferent(const FPathTracingConfig& Other) const
 	{
@@ -662,6 +673,7 @@ struct FPathTracingConfig
 			CloudAccelerationMapNumSamples != Other.CloudAccelerationMapNumSamples ||
 			CloudAccelerationMapResolution != Other.CloudAccelerationMapResolution ||
 			CloudAccelerationMapVisualize != Other.CloudAccelerationMapVisualize ||
+			CloudMultipleScatterMode != Other.CloudMultipleScatterMode ||
 			UseMultiGPU != Other.UseMultiGPU;
 	}
 
@@ -869,7 +881,6 @@ static void PreparePathTracingData(const FScene* Scene, const FViewInfo& View, F
 		PathTracing::UsesReferenceAtmosphere(View);
 	
 	const FVolumetricCloudRenderSceneInfo* CloudInfo = Scene->GetVolumetricCloudSceneInfo();
-	const bool bExperimental = CVarPathTracingExperimental.GetValueOnRenderThread();
 	const bool bVolumeCloudsVisible = ShouldRenderVolumetricCloud(Scene, ShowFlags)
 		&& bUseReferenceAtmosphere
 		&& CVarPathTracingEnableReferenceClouds.GetValueOnRenderThread() != 0
@@ -894,6 +905,14 @@ static void PreparePathTracingData(const FScene* Scene, const FViewInfo& View, F
 	PathTracingData.VolumeFlags |= CVarPathTracingUseAnalyticTransmittance.GetValueOnRenderThread() ? PATH_TRACER_VOLUME_USE_ANALYTIC_TRANSMITTANCE : 0;
 
 	PathTracingData.CloudRoughnessCutoff = bVolumeCloudsVisible ? CVarPathTracingCloudRoughnessCutoff.GetValueOnRenderThread() : -1.0f;
+	if (bVolumeCloudsVisible &&
+		PathTracingData.CloudRoughnessCutoff > 0 &&
+		PathTracingData.CloudRoughnessCutoff < 1 &&
+		CVarPathTracingCloudMultipleScatterMode.GetValueOnRenderThread() == 2)
+	{
+		// User had clouds visible, but wants multiple scattering to be done by brute force -- enable this here
+		PathTracingData.CloudRoughnessCutoff = 1.0f;
+	}
 
 	PathTracingData.EnableDBuffer = CVarPathTracingUseDBuffer.GetValueOnRenderThread();
 
@@ -1172,6 +1191,7 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FPathTracingCloudParameterGlobals,)
 	SHADER_PARAMETER(FVector3f, PlanetCenterTranslatedWorldHi)
 	SHADER_PARAMETER(FVector3f, PlanetCenterTranslatedWorldLo)
 	SHADER_PARAMETER(uint32, MaxRaymarchSteps)
+	SHADER_PARAMETER(int32, CloudShaderMultipleScatterApproxEnabled)
 END_GLOBAL_SHADER_PARAMETER_STRUCT()
 
 IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FPathTracingCloudParameterGlobals, "PathTracingCloudParameters");
@@ -1208,11 +1228,6 @@ class FPathTracingRG : public FGlobalShader
 			if (PermutationVector.Get<FAdaptiveSampling>())
 			{
 				// adaptive sampling is experimental
-				return false;
-			}
-			if (PermutationVector.Get<FCloudShader>())
-			{
-				// using the cloud shader via callable shaders is experimental
 				return false;
 			}
 		}
@@ -1571,10 +1586,7 @@ class FPathTracingBuildCloudAccelerationMapCS : public FMeshMaterialShader
 
 	static bool ShouldCompilePermutation(const FMeshMaterialShaderPermutationParameters& Parameters)
 	{
-		const bool bUseExperimental = CVarPathTracingExperimental.GetValueOnAnyThread();
-
 		return ShouldCompilePathTracingShadersForProject(Parameters.Platform) &&
-			bUseExperimental &&
 			Parameters.MaterialParameters.bIsUsedWithVolumetricCloud &&
 			Parameters.MaterialParameters.MaterialDomain == MD_Volume;
 	}
@@ -1613,11 +1625,8 @@ public:
 
 	static bool ShouldCompilePermutation(const FMaterialShaderPermutationParameters& Parameters)
 	{
-		const bool bUseExperimental = CVarPathTracingExperimental.GetValueOnAnyThread();
-
 		return ShouldCompilePathTracingShadersForProject(Parameters.Platform) &&
 			ShouldCompileRayTracingCallableShadersForProject(Parameters.Platform) &&
-			bUseExperimental &&
 			Parameters.MaterialParameters.bIsUsedWithVolumetricCloud &&
 			Parameters.MaterialParameters.MaterialDomain == MD_Volume;
 	}
@@ -1694,9 +1703,8 @@ void PreparePathTracingCloudMaterial(FRDGBuilder& GraphBuilder, FScene* Scene, T
 		View.PathTracingVolumetricCloudCallableShaderIndex = -1;
 	}
 
-	// if we are using reference clouds, or if we are using the cloud map, no need to prepare the callable shader version
-	if (CVarPathTracingEnableReferenceClouds.GetValueOnRenderThread() == 0 ||
-		CVarPathTracingExperimental.GetValueOnRenderThread() == false)
+	// if we are not using reference clouds, no need to prepare the callable shader
+	if (CVarPathTracingEnableReferenceClouds.GetValueOnRenderThread() == 0)
 	{
 		return;
 	}
@@ -1783,6 +1791,7 @@ void PreparePathTracingCloudMaterial(FRDGBuilder& GraphBuilder, FScene* Scene, T
 
 		PreparePlanetCenter(View, Scene->GetSkyAtmosphereSceneInfo(), &Params.PlanetCenterTranslatedWorldHi, &Params.PlanetCenterTranslatedWorldLo);
 		Params.MaxRaymarchSteps = CVarPathTracingMaxRaymarchSteps.GetValueOnRenderThread();
+		Params.CloudShaderMultipleScatterApproxEnabled = CVarPathTracingCloudMultipleScatterMode.GetValueOnRenderThread() == 1;
 
 		TUniformBufferRef<FPathTracingCloudParameterGlobals> CloudParametersUB = CreateUniformBufferImmediate(Params, EUniformBufferUsage::UniformBuffer_SingleFrame);
 		Scene->RayTracingSBT.TransientUniformBuffers.Add(CloudParametersUB); // Hold uniform buffer ref in RayTracingSBT since FMeshDrawSingleShaderBindings doesn't
@@ -3036,8 +3045,7 @@ static FPathTracingRG::FPermutationDomain GetPathTracingRGPermutation(const FSce
 {
 	const bool bUseExperimental = CVarPathTracingExperimental.GetValueOnRenderThread();
 	const bool bUseAdaptiveSampling = bUseExperimental && CVarPathTracingAdaptiveSampling.GetValueOnRenderThread() != 0;
-	const bool bUseCloudShader = bUseExperimental
-		&& ShouldCompileRayTracingCallableShadersForProject(Scene.GetShaderPlatform())
+	const bool bUseCloudShader = ShouldCompileRayTracingCallableShadersForProject(Scene.GetShaderPlatform())
 		&& CVarPathTracingEnableReferenceClouds.GetValueOnRenderThread()
 		&& !CVarPathTracingCloudAccelerationMapVisualize.GetValueOnRenderThread()
 		&& Scene.GetVolumetricCloudSceneInfo() != nullptr;
@@ -3344,6 +3352,7 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 	Config.CloudAccelerationMapNumSamples = FMath::Clamp(CVarPathTracingCloudAccelerationMapNumSamples.GetValueOnRenderThread(), 1, 65536);
 	Config.CloudAccelerationMapResolution = FMath::Clamp(CVarPathTracingCloudAccelerationMapResolution.GetValueOnRenderThread(), 1, 4096);
 	Config.CloudAccelerationMapVisualize = CVarPathTracingCloudAccelerationMapVisualize.GetValueOnRenderThread();
+	Config.CloudMultipleScatterMode = CVarPathTracingCloudMultipleScatterMode.GetValueOnRenderThread();
 
 	// compute an integer code of what show flags and booleans related to lights are currently enabled so we can detect changes
 	Config.LightShowFlags = 0;

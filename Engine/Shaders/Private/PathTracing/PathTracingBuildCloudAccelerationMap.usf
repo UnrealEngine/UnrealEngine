@@ -64,13 +64,12 @@ void PathTracingBuildCloudAccelerationMapCS(uint2 DispatchThreadId : SV_Dispatch
 		FDFVector3 AbsoluteWorldPosition = DFMultiply(WorldPos, SKY_UNIT_TO_CM);
 		// run the material and encode the result, which includes the effect that quantization will have during rendering
 		FSampleCloudMaterialResult Result = SampleCloudMaterial(AbsoluteWorldPosition, H, B, T);
-		float3 Extinction = Result.Extinction;
 		
-		float Density   = max3(Extinction.x, Extinction.y, Extinction.z);
-		float DensityLo = min3(Extinction.x, Extinction.y, Extinction.z);
+		float Density   = MATVEC_Max(Result.Extinction);
+		float DensityLo = MATVEC_Min(Result.Extinction);
 
 		// If shader had no density but some emission, we need to artificially boost the density so that we get at least _some_ raymarch steps in the empty regions
-		if (Density == 0 && any(Result.EmissiveColor > 0))
+		if (Density == 0 && any(Result.Emission > 0))
 		{
 			Density = CloudInvVoxelWidth; // ~1 step per voxel
 		}

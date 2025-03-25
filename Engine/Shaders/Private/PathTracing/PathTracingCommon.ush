@@ -450,6 +450,11 @@ struct FPackedPathTracingPayload : FMinimalPayload
 		PackedData[11] = asuint(Throughput.y);
 		PackedData[12] = asuint(Throughput.z);
 	}
+	
+	void SetVolumetricCallableShaderInputCloudFactor(float CloudFactor)
+	{
+		PackedData[13] = asuint(CloudFactor);
+	}
 
 	void SetVolumetricCallableShaderRISContext(FRISContext SurfaceContext)
 	{
@@ -485,6 +490,11 @@ struct FPackedPathTracingPayload : FMinimalPayload
 		return asfloat(uint3(PackedData[10], PackedData[11], PackedData[12]));
 	}
 
+	float GetVolumetricCallableShaderInputCloudFactor()
+	{
+		return asfloat(PackedData[13]);
+	}
+
 	float GetVolumetricCallableShaderInputCloudDensity()
 	{
 		return f16tof32(PackedData[9] >> 16);
@@ -518,10 +528,17 @@ struct FPackedPathTracingPayload : FMinimalPayload
 		PackedData[10] = PayloadEncodeLDRColor(DualPhaseData * float3(0.5, 0.5, 1.0) + float3(0.5, 0.5, 0.0));
 	}
 
+	void SetVolumetricCallableShaderOutputCloudDensityFactor(float Factor)
+	{
+		PackedData[12] &= 0xFFFFu; // clear upper bits
+		PackedData[12] |= f32tof16(Factor) << 16;
+	}
+
 	void SetVolumetricCallableShaderOutputRadiance(float3 Radiance, float Alpha)
 	{
 		PackedData[11] = PayloadEncodeHDRColor(Radiance);
-		PackedData[12] = asuint(Alpha);
+		PackedData[12] &= 0xFFFF0000u; // clear lower bits
+		PackedData[12] |= f32tof16(Alpha);
 	}
 
 	RandomSequence GetVolumetricCallableShaderOutputRandSeq()
@@ -574,7 +591,12 @@ struct FPackedPathTracingPayload : FMinimalPayload
 
 	float GetVolumetricCallableShaderOutputAlpha()
 	{
-		return asfloat(PackedData[12]);
+		return f16tof32(PackedData[12]);
+	}
+
+	float GetVolumetricCallableCloudDensityFactor()
+	{
+		return f16tof32(PackedData[12] >> 16);
 	}
 
 #endif // PATH_TRACER_USE_CLOUD_SHADER
@@ -708,6 +730,8 @@ struct FPathTracingPayload : FMinimalPayload
 		SpecularEdgeColor = Weight;
 		RoughnessData = PhaseData;
 	}
+	float GetCloudFactor() { return Anisotropy; }
+	void SetCloudFactor(float Factor) { Anisotropy = Factor; }
 
 	// SHADINGMODELID_EYE
 	float GetEyeRoughness() { return RoughnessData.x; }
@@ -820,6 +844,8 @@ struct FPathTracingPayload : FMinimalPayload
 		Specular = PhaseData.y;
 		Roughness = PhaseData.z;
 	}
+	float GetCloudFactor() { return CustomData1.w; }
+	void SetCloudFactor(float Factor) { CustomData1.w = Factor; }
 #endif // PATHTRACING_SUBSTRATE_PAYLOAD
 
 	// Methods used by the integrator
