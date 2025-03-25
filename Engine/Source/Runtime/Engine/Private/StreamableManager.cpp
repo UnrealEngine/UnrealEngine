@@ -2297,10 +2297,13 @@ TSharedPtr<FStreamableHandle> FStreamableManager::CreateCombinedHandle(
 	FStreamableAsyncLoadParams&& Params,
 	UE::FSourceLocation Location)
 {
-	if (!ensure(ChildHandles.Num() > 0))
+	if (ChildHandles.IsEmpty())
 	{
 		// Complete immediately if nothing to load
-		Params.OnComplete.ExecuteIfBound(nullptr);
+		TSharedPtr<FStreamableHandle> ErrorHandle = CreateErrorHandle(
+			FStreamableError{EStreamableErrorType::PackageLoadCanceled, TEXT("Nothing to load")},
+			FStreamableAsyncLoadParams{});
+		Params.OnComplete.ExecuteIfBound(ErrorHandle);
 		return nullptr;
 	}
 

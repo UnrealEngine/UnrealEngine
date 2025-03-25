@@ -966,7 +966,7 @@ protected:
 	virtual void NotifyOnAssetStateChangeCompleted(const FPrimaryAssetId& PrimaryAssetId) {}
 
 	/** Called when an internal load handle finishes, handles setting to pending state */
-	ENGINE_API void OnAssetStateChangeCompleted(const TSharedPtr<FStreamableHandle>& BoundHandle, const FPrimaryAssetId& PrimaryAssetId, FStreamableDelegateWithHandle&& WrappedDelegate);
+	ENGINE_API void OnAssetStateChangeCompleted(TSharedPtr<FStreamableHandle> BoundHandle, FPrimaryAssetId PrimaryAssetId);
 
 	/** Scans all asset types specified in DefaultGame */
 	ENGINE_API virtual void ScanPrimaryAssetTypesFromConfig();
