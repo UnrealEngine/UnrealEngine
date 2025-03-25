@@ -621,7 +621,7 @@ namespace uba
 			}
 		}
 
-		if (!cacheServer.RunMaintenance(true, []() { return false; }))
+		if (!cacheServer.RunMaintenance(true, true, []() { return false; }))
 			return false;
 
 		{
