@@ -183,16 +183,6 @@ inline VEmergentType& VClass::GetOrCreateEmergentTypeForNativeStruct(FAllocation
 	return GetOrCreateEmergentTypeForImportedNativeStruct(Context);
 }
 
-inline VArchetype& VClass::GetArchetype() const
-{
-	return *Archetype.Get();
-}
-
-inline VFunction& VClass::GetConstructor() const
-{
-	return *Constructor.Get();
-}
-
 inline VClass& VClass::New(
 	FAllocationContext InContext,
 	VPackage* InPackage,
@@ -201,9 +191,9 @@ inline VClass& VClass::New(
 	VArray* InAttributeIndices,
 	VArray* InAttributes,
 	UStruct* InImportStruct,
-	const bool InbNativeBound,
-	const bool InbNativeRepresentation,
-	const EKind InKind,
+	bool bInNativeBound,
+	EKind InKind,
+	EFlags InFlags,
 	const TArray<VClass*>& InInherited,
 	VArchetype& InArchetype,
 	VProcedure& InConstructor)
@@ -217,9 +207,9 @@ inline VClass& VClass::New(
 		InAttributeIndices,
 		InAttributes,
 		InImportStruct,
-		InbNativeBound,
-		InbNativeRepresentation,
+		bInNativeBound,
 		InKind,
+		InFlags,
 		InInherited,
 		InArchetype,
 		InConstructor);

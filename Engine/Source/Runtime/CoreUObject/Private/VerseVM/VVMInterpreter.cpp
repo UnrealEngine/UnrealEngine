@@ -1875,7 +1875,11 @@ class FInterpreter
 			InheritedClasses.Add(&CurrentArg.StaticCast<VClass>());
 		}
 
-		bool bNativeRepresentation = Op.bNativeBound || Attrs.Num() > 0 || InheritedClasses.ContainsByPredicate([](VClass* Class) { return Class->IsNativeRepresentation(); });
+		VClass::EFlags Flags = Op.Flags;
+		if (Op.bNativeBound || Attrs.Num() > 0 || InheritedClasses.ContainsByPredicate([](VClass* Class) { return Class->IsNativeRepresentation(); }))
+		{
+			EnumAddFlags(Flags, VClass::EFlags::NativeRepresentation);
+		}
 
 		// We're doing this because the placeholder during codegen time isn't yet concrete.
 		REQUIRE_CONCRETE(Op.Archetype->NextArchetype.Get(Context));
@@ -1888,8 +1892,8 @@ class FInterpreter
 			AttrsValue,
 			ImportStruct,
 			Op.bNativeBound,
-			bNativeRepresentation,
 			Op.ClassKind,
+			Flags,
 			InheritedClasses,
 			*Op.Archetype,
 			*Op.ConstructorBody);

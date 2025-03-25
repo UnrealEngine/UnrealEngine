@@ -151,13 +151,26 @@ struct VClass : VNamedType
 		Struct,
 		Interface
 	};
+	enum class EFlags : uint8
+	{
+		None = 0,
+		NativeRepresentation = 1 << 0,
+		NativeStructWithObjectReferences = 1 << 1,
+		Concrete = 1 << 2,
+		FinalSuper = 1 << 3,
+		ExplicitlyCastable = 1 << 4,
+	};
 
 	EKind GetKind() const { return Kind; }
-	bool IsNativeRepresentation() const { return bNativeRepresentation; }
-	bool IsNativeStructWithObjectReferences() const { return bNativeStructWithObjectReferences; }
 	bool IsStruct() const { return GetKind() == EKind::Struct; }
-	bool IsNativeStruct() const { return IsNativeRepresentation() && IsStruct(); }
 	bool IsInterface() const { return GetKind() == EKind::Interface; }
+
+	bool IsNativeRepresentation() const { return EnumHasAllFlags(Flags, EFlags::NativeRepresentation); }
+	bool IsNativeStruct() const { return IsNativeRepresentation() && IsStruct(); }
+	bool IsNativeStructWithObjectReferences() const { return EnumHasAllFlags(Flags, EFlags::NativeStructWithObjectReferences); }
+
+	VArchetype& GetArchetype() const { return *Archetype.Get(); }
+	VFunction& GetConstructor() const { return *Constructor.Get(); }
 
 	/// Allocates a new `VValueObject` that has enough space to accomodate the entries in the archetype.
 	COREUOBJECT_API VValueObject& NewVObject(FAllocationContext Context, VArchetype& InArchetype);
@@ -178,12 +191,6 @@ struct VClass : VNamedType
 	template <class SubTypeOfUStruct>
 	SubTypeOfUStruct* GetOrCreateUEType(FAllocationContext Context);
 
-	/// Returns the constructor for the class - this is the "unflattened" constructor that can contain nested calls to other
-	/// constructor functions within its entries.
-	VArchetype& GetArchetype() const;
-
-	VFunction& GetConstructor() const;
-
 	/**
 	   Creates a new class.
 
@@ -194,8 +201,8 @@ struct VClass : VNamedType
 	   @param InAttributes
 	   @param InImportStruct        The Unreal class/struct that is being reflected by this Verse VM type.
 	   @param bNativeBound
-	   @param bNativeRepresentation `true` if this represents a native class (i.e. defined in C++).
 	   @param InKind                Class, Struct or Interface.
+	   @param InFlags
 	   @param InInherited           An array of base classes, in order of inheritance.
 	   @param InArchetype           The sequence of fields and blocks in the class body.
 	   @param InConstructor         The class body's bytecode that initializes its fields.
@@ -208,9 +215,9 @@ struct VClass : VNamedType
 		VArray* InAttributeIndices,
 		VArray* InAttributes,
 		UStruct* InImportStruct,
-		const bool bNativeBound,
-		const bool bNativeRepresentation,
-		const EKind InKind,
+		bool bNativeBound,
+		EKind InKind,
+		EFlags InFlags,
 		const TArray<VClass*>& InInherited,
 		VArchetype& InArchetype,
 		VProcedure& InConstructor);
@@ -227,9 +234,9 @@ private:
 		VArray* InAttributeIndices,
 		VArray* InAttributes,
 		UStruct* InImportStruct,
-		const bool bInNativeBound,
-		const bool bInNativeRepresentation,
-		const EKind InKind,
+		bool bInNativeBound,
+		EKind InKind,
+		EFlags InFlags,
 		const TArray<VClass*>& InInherited,
 		VArchetype& InArchetype,
 		VProcedure& InConstructor);
@@ -265,9 +272,7 @@ private:
 	UFunction* MaybeCreateUFunctionForCallee(Verse::FAllocationContext Context, VValue Callee);
 
 	EKind Kind;
-
-	bool bNativeRepresentation;
-	bool bNativeStructWithObjectReferences;
+	EFlags Flags;
 
 	// TODO: Re-work @import_as to be a custom attribute that is then stored in `Attributes`
 	//		 This will allow us to not have special flags like this for handling
@@ -294,6 +299,8 @@ private:
 	friend class FInterpreter;
 	friend ::UVerseClass;
 };
+
+ENUM_CLASS_FLAGS(VClass::EFlags)
 
 } // namespace Verse
 #endif // WITH_VERSE_VM

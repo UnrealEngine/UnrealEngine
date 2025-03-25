@@ -978,12 +978,13 @@ namespace UnrealBuildTool
 				.Arg("AttributeIndices", Role.Immediate, Arity.Variadic, "VValue")
 				.Arg("Attributes", Role.Use, Arity.Variadic)
 				.Arg("ImportStruct", Role.Immediate, Arity.Optional, "VValue")
+				.Const("bNativeBound", "bool")
+				.Const("ClassKind", "VClass::EKind")
+				.Const("Flags", "VClass::EFlags")
 				.Arg("Inherited", Role.Use, Arity.Variadic)
 				.Arg("Archetype", Role.Immediate, Arity.Fixed, "VArchetype")
 				// This is the `VProcedure` that actually contains the bytecode for creating/initializing the class fields.
 				.Arg("ConstructorBody", Role.Immediate, Arity.Optional, "VProcedure")
-				.Const("bNativeBound", "bool")
-				.Const("ClassKind", "VClass::EKind")
 				.Suspends();
 
 			Inst("BindNativeClass")

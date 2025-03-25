@@ -169,8 +169,8 @@ void VClass::SerializeLayout(FAllocationContext Context, VClass*& This, FStructu
 void VClass::SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor)
 {
 	VNamedType::SerializeImpl(Context, Visitor);
-	Visitor.Visit(bNativeRepresentation, TEXT("bNativeRepresentation"));
 	Visitor.Visit(reinterpret_cast<std::underlying_type_t<EKind>&>(Kind), TEXT("Kind"));
+	Visitor.Visit(reinterpret_cast<std::underlying_type_t<EFlags>&>(Flags), TEXT("Flags"));
 	Visitor.Visit(Archetype, TEXT("Archetype"));
 	Visitor.Visit(Constructor, TEXT("Constructor"));
 	Visitor.Visit(Inherited, NumInherited, TEXT("Inherited"));
@@ -184,9 +184,9 @@ VClass::VClass(
 	VArray* InAttributeIndices,
 	VArray* InAttributes,
 	UStruct* InImportStruct,
-	const bool bInNativeBound,
-	const bool bInNativeRepresentation,
-	const EKind InKind,
+	bool bInNativeBound,
+	EKind InKind,
+	EFlags InFlags,
 	const TArray<VClass*>& InInherited,
 	VArchetype& InArchetype,
 	VProcedure& InConstructor)
@@ -201,8 +201,7 @@ VClass::VClass(
 		InImportStruct,
 		bInNativeBound)
 	, Kind(InKind)
-	, bNativeRepresentation(bInNativeRepresentation)
-	, bNativeStructWithObjectReferences(false)
+	, Flags(InFlags)
 	, bUETypeHasBeenCreated(false)
 	, NumInherited(InInherited.Num())
 {
@@ -784,14 +783,27 @@ UStruct* VClass::CreateUEType(FAllocationContext Context)
 		UeClass->Class.Set(Context, this);
 		AssociatedUEType.Set(Context, UeClass);
 
+		if (IsNativeBound())
+		{
+			UeClass->SolClassFlags |= VCLASS_NativeBound;
+		}
+
 		if (GetKind() == VClass::EKind::Interface)
 		{
 			UeClass->ClassFlags |= CLASS_Interface;
 		}
 
-		if (IsNativeBound())
+		if (EnumHasAllFlags(Flags, EFlags::Concrete))
 		{
-			UeClass->SolClassFlags |= VCLASS_NativeBound;
+			UeClass->SolClassFlags |= VCLASS_Concrete;
+		}
+		if (EnumHasAllFlags(Flags, EFlags::FinalSuper))
+		{
+			UeClass->SolClassFlags |= VCLASS_FinalSuper;
+		}
+		if (EnumHasAllFlags(Flags, EFlags::ExplicitlyCastable))
+		{
+			UeClass->SolClassFlags |= VCLASS_Castable;
 		}
 
 		// Also create UE classes for the superclass and for interfaces
@@ -973,7 +985,10 @@ UStruct* VClass::CreateUEType(FAllocationContext Context)
 	else
 	{
 		UeStruct->AssembleReferenceTokenStream(/*bForce=*/true);
-		bNativeStructWithObjectReferences = !UeStruct->ReferenceSchema.Get().IsEmpty();
+		if (!UeStruct->ReferenceSchema.Get().IsEmpty())
+		{
+			EnumAddFlags(Flags, EFlags::NativeStructWithObjectReferences);
+		}
 	}
 
 	return UeClassOrStruct;
