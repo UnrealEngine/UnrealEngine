@@ -227,6 +227,11 @@ bool ADaySequenceActor::ContainsDaySequence(const UDaySequence* InDaySequence)
 	{
 		for (UDaySequenceCollectionAsset* Collection : DaySequenceCollections)
 		{
+			if (!Collection)
+			{
+				continue;
+			}
+			
 			for (const FDaySequenceCollectionEntry& SequenceAsset : Collection->DaySequences)
 			{
 				if (SequenceAsset.Sequence == InDaySequence)
@@ -445,7 +450,10 @@ bool ADaySequenceActor::GetReferencedContentObjects(TArray<UObject*>& Objects) c
 {
 	for (UDaySequenceCollectionAsset* Collection : DaySequenceCollections)
 	{
-		Objects.Add(Collection);
+		if (Collection)
+		{
+			Objects.Add(Collection);
+		}
 	}
 	Super::GetReferencedContentObjects(Objects);
 	return true;
@@ -633,9 +641,12 @@ void ADaySequenceActor::InitializeRootSequence()
 		if (MarkDaySequences(&SectionsToPreserve))
 		{
 			InitializeDaySequences();
+			OnPostInitializeDaySequences.Broadcast(nullptr);
 		}
-
-		OnPostInitializeDaySequences.Broadcast(&SectionsToPreserve);
+		else
+		{
+			OnPostInitializeDaySequences.Broadcast(&SectionsToPreserve);
+		}
 
 		// Remove all unmarked sections
 		for (const TPair<UMovieSceneSubSection*, bool>& Section : SectionsToPreserve)
@@ -785,6 +796,11 @@ void ADaySequenceActor::InitializeDaySequences()
 	
 	for (UDaySequenceCollectionAsset* Collection : DaySequenceCollections)
 	{
+		if (!Collection)
+		{
+			continue;
+		}
+		
 		for (const FDaySequenceCollectionEntry& Entry : Collection->DaySequences)
 		{
 			InitializeDaySequence(Entry);

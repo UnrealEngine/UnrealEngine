@@ -686,6 +686,11 @@ void UDaySequenceModifierComponent::ReinitializeSubSequence(ADaySequenceActor::F
 		{
 			for (UDaySequenceCollectionAsset* Collection : DaySequenceCollections)
 			{
+				if (!Collection)
+				{
+					continue;
+				}
+				
 				for (const FDaySequenceCollectionEntry& Entry : Collection->DaySequences)
 				{
 					InitializeDaySequence(Entry);
