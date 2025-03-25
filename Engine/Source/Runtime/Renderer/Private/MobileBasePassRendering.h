@@ -80,14 +80,16 @@ extern void SetupMobileBasePassUniformParameters(
 	const FViewInfo& View,
 	EMobileBasePass BasePass,
 	const FMobileBasePassTextures& MobileBasePassTextures,
-	FMobileBasePassUniformParameters& BasePassParameters);
+	FMobileBasePassUniformParameters& BasePassParameters,
+	bool bForRealtimeSkyCapture);
 
 extern TRDGUniformBufferRef<FMobileBasePassUniformParameters> CreateMobileBasePassUniformBuffer(
 	FRDGBuilder& GraphBuilder,
 	const FViewInfo& View,
 	EMobileBasePass BasePass,
 	EMobileSceneTextureSetupMode SetupMode,
-	const FMobileBasePassTextures& MobileBasePassTextures = {});
+	const FMobileBasePassTextures& MobileBasePassTextures = {},
+	bool bForRealtimeSkyCapture = false);
 
 extern void SetupMobileDirectionalLightUniformParameters(
 	const FScene& Scene,

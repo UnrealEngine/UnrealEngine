@@ -650,7 +650,7 @@ void FScene::AllocateAndCaptureFrameSkyEnvMap(
 								PassParameters->View = CubeView.GetShaderParameters();
 								PassParameters->RenderTargets = SkyRC.RenderTargets;
 								const EMobileBasePass BasePass = EMobileBasePass::DepthPrePass;
-								PassParameters->BasePass = CreateMobileBasePassUniformBuffer(GraphBuilder, MainView, BasePass, EMobileSceneTextureSetupMode::SceneDepth);
+								PassParameters->BasePass = CreateMobileBasePassUniformBuffer(GraphBuilder, MainView, BasePass, EMobileSceneTextureSetupMode::SceneDepth, {}, true);
 					
 								// Setup the depth buffer
 								if (bUseDepthBuffer)
@@ -721,7 +721,7 @@ void FScene::AllocateAndCaptureFrameSkyEnvMap(
 								auto* PassParameters = GraphBuilder.AllocParameters<FCaptureSkyMeshReflectionPassParameters>();
 								PassParameters->View = CubeView.GetShaderParameters();
 								PassParameters->RenderTargets = SkyRC.RenderTargets;
-								PassParameters->BasePass = CreateOpaqueBasePassUniformBuffer(GraphBuilder, MainView, 0);
+								PassParameters->BasePass = CreateOpaqueBasePassUniformBuffer(GraphBuilder, MainView, 0, {}, {}, false, true);
 					
 								// Setup the depth buffer
 								if (bUseDepthBuffer)

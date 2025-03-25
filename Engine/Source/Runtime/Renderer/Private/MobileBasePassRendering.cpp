@@ -263,14 +263,15 @@ void SetupMobileBasePassUniformParameters(
 	EMobileBasePass BasePass,
 	EMobileSceneTextureSetupMode SetupMode,
 	const FMobileBasePassTextures& MobileBasePassTextures,
-	FMobileBasePassUniformParameters& BasePassParameters)
+	FMobileBasePassUniformParameters& BasePassParameters,
+	bool bForRealtimeSkyCapture)
 {
 	const FViewInfo* InstancedView = View.GetInstancedView();
 
-	SetupFogUniformParameters(GraphBuilder, View, BasePassParameters.Fog);
+	SetupFogUniformParameters(GraphBuilder, View, BasePassParameters.Fog, bForRealtimeSkyCapture);
 	if (InstancedView && (View.bIsMobileMultiViewEnabled || View.Aspects.IsMobileMultiViewEnabled()))
 	{
-		SetupFogUniformParameters(GraphBuilder, *InstancedView, BasePassParameters.FogMMV);
+		SetupFogUniformParameters(GraphBuilder, *InstancedView, BasePassParameters.FogMMV, bForRealtimeSkyCapture);
 	}
 	else
 	{
@@ -382,10 +383,11 @@ TRDGUniformBufferRef<FMobileBasePassUniformParameters> CreateMobileBasePassUnifo
 	const FViewInfo& View,
 	EMobileBasePass BasePass,
 	EMobileSceneTextureSetupMode SetupMode,
-	const FMobileBasePassTextures& MobileBasePassTextures)
+	const FMobileBasePassTextures& MobileBasePassTextures,
+	bool bForRealtimeSkyCapture)
 {
 	FMobileBasePassUniformParameters* BasePassParameters = GraphBuilder.AllocParameters<FMobileBasePassUniformParameters>();
-	SetupMobileBasePassUniformParameters(GraphBuilder, View, BasePass, SetupMode, MobileBasePassTextures, *BasePassParameters);
+	SetupMobileBasePassUniformParameters(GraphBuilder, View, BasePass, SetupMode, MobileBasePassTextures, *BasePassParameters, bForRealtimeSkyCapture);
 #if WITH_DEBUG_VIEW_MODES
 	if (View.Family->UseDebugViewPS())
 	{

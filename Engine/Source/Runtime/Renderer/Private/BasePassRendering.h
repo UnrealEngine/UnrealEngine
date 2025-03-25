@@ -151,7 +151,8 @@ extern void SetupSharedBasePassParameters(
 	const FViewInfo& View,
 	const int32 ViewIndex,
 	bool bLumenGIEnabled,
-	FSharedBasePassUniformParameters& BasePassParameters);
+	FSharedBasePassUniformParameters& BasePassParameters,
+	bool bForRealtimeSkyCapture = false);
 
 extern TRDGUniformBufferRef<FOpaqueBasePassUniformParameters> CreateOpaqueBasePassUniformBuffer(
 	FRDGBuilder& GraphBuilder,
@@ -159,7 +160,8 @@ extern TRDGUniformBufferRef<FOpaqueBasePassUniformParameters> CreateOpaqueBasePa
 	const int32 ViewIndex = 0,
 	const FForwardBasePassTextures& ForwardBasePassTextures = {},
 	const FDBufferTextures& DBufferTextures = {},
-	bool bLumenGIEnabled = false);
+	bool bLumenGIEnabled = false,
+	bool bForRealtimeSkyCapture = false);
 
 extern TRDGUniformBufferRef<FTranslucentBasePassUniformParameters> CreateTranslucentBasePassUniformBuffer(
 	FRDGBuilder& GraphBuilder,

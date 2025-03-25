@@ -51,9 +51,25 @@ static TAutoConsoleVariable<bool> CVarOrthoFogHeightAdjustment(
 
 IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FFogUniformParameters, "FogStruct");
 
-void SetupFogUniformParameters(FRDGBuilder& GraphBuilder, const FViewInfo& View, FFogUniformParameters& OutParameters)
+static void SetupDummyExponentialHeightFogUniformParameters(FFogUniformParameters& OutParameters)
+{
+	FMemory::Memzero(OutParameters);
+	OutParameters.InscatteringLightDirection.W = -1;
+	OutParameters.DirectionalInscatteringColor.W = -1;
+	OutParameters.FogInscatteringColorCubemap = GBlackTextureCube->TextureRHI;
+	OutParameters.FogInscatteringColorSampler = TStaticSamplerState<SF_Trilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
+}
+
+void SetupFogUniformParameters(FRDGBuilder& GraphBuilder, const FViewInfo& View, FFogUniformParameters& OutParameters, bool bForRealtimeSkyCapture)
 {
 	// Exponential Height Fog
+	const FScene* Scene = View.Family->Scene ? View.Family->Scene->GetRenderScene() : nullptr;
+	if (bForRealtimeSkyCapture && Scene && Scene->HasAnyExponentialHeightFog() && !Scene->ExponentialFogs[0].bVisibleInRealTimeSkyCaptures)
+	{
+		// If Height Fog is hidden in Real Time Sky capture then setup the FogData with dummy values.
+		SetupDummyExponentialHeightFogUniformParameters(OutParameters);
+	}
+	else
 	{
 		const FTexture* Cubemap = GWhiteTextureCube;
 

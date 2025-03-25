@@ -763,7 +763,8 @@ void SetupSharedBasePassParameters(
 	const FViewInfo& View,
 	const int32 ViewIndex,
 	bool bLumenGIEnabled,
-	FSharedBasePassUniformParameters& SharedParameters)
+	FSharedBasePassUniformParameters& SharedParameters,
+	bool bForRealtimeSkyCapture)
 {
 	if (View.ForwardLightingResources.ForwardLightUniformParameters)
 	{
@@ -774,13 +775,13 @@ void SetupSharedBasePassParameters(
 		SetupDummyForwardLightUniformParameters(GraphBuilder, SharedParameters.Forward, View.GetShaderPlatform());
 	}
 
-	SetupFogUniformParameters(GraphBuilder, View, SharedParameters.Fog);
+	SetupFogUniformParameters(GraphBuilder, View, SharedParameters.Fog, bForRealtimeSkyCapture);
 
 	if (View.IsInstancedStereoPass())
 	{
 		const FViewInfo& InstancedView = *View.GetInstancedView();
 		SharedParameters.ForwardISR = *InstancedView.ForwardLightingResources.ForwardLightUniformParameters;
-		SetupFogUniformParameters(GraphBuilder, (FViewInfo&)InstancedView, SharedParameters.FogISR);
+		SetupFogUniformParameters(GraphBuilder, (FViewInfo&)InstancedView, SharedParameters.FogISR, bForRealtimeSkyCapture);
 	}
 	else
 	{
@@ -816,10 +817,11 @@ TRDGUniformBufferRef<FOpaqueBasePassUniformParameters> CreateOpaqueBasePassUnifo
 	const int32 ViewIndex,
 	const FForwardBasePassTextures& ForwardBasePassTextures,
 	const FDBufferTextures& DBufferTextures,
-	bool bLumenGIEnabled)
+	bool bLumenGIEnabled,
+	bool bForRealtimeSkyCapture)
 {
 	FOpaqueBasePassUniformParameters& BasePassParameters = *GraphBuilder.AllocParameters<FOpaqueBasePassUniformParameters>();
-	SetupSharedBasePassParameters(GraphBuilder, View, ViewIndex, bLumenGIEnabled, BasePassParameters.Shared);
+	SetupSharedBasePassParameters(GraphBuilder, View, ViewIndex, bLumenGIEnabled, BasePassParameters.Shared, bForRealtimeSkyCapture);
 
 	const FRDGSystemTextures& SystemTextures = FRDGSystemTextures::Get(GraphBuilder);
 
