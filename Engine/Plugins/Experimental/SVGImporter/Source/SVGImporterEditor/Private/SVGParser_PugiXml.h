@@ -25,11 +25,11 @@ protected:
 	void ParseXML();
 
 	/** Recursively parse a node and its children nodes */
-	void ParseNode(const pugi::xml_node& InNode, const TSharedPtr<FSVGRawElement>& InParent);
+	void ParseNode(const mxpugi::xml_node& InNode, const TSharedPtr<FSVGRawElement>& InParent);
 
 	/** The pugi xml document which will be used for parsing */
-	TSharedPtr<pugi::xml_document> XmlDoc;
+	TSharedPtr<mxpugi::xml_document> XmlDoc;
 
 	/** Result of xml parsing */
-	pugi::xml_parse_result XmlParseResult;
+	mxpugi::xml_parse_result XmlParseResult;
 };

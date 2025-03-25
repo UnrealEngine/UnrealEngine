@@ -52,15 +52,15 @@ public:
 		return true;
 	}
 
-	void Push(const pugi::xml_node& InXmlNode)
+	void Push(const mxpugi::xml_node& InXmlNode)
 	{
 		XmlElements.Push(InXmlNode);
 	}
 
-	pugi::xml_attribute GetValueAttrib() const
+	mxpugi::xml_attribute GetValueAttrib() const
 	{
 		using namespace UE::XmlSerialization::Private;
-		const pugi::xml_attribute Attrib = !XmlAttrib.empty() ? XmlAttrib : XmlElement().attribute("Value");
+		const mxpugi::xml_attribute Attrib = !XmlAttrib.empty() ? XmlAttrib : XmlElement().attribute("Value");
 		if (Attrib.empty())
 		{
 			UE_LOG(LogXmlSerialization, Error,
@@ -71,28 +71,28 @@ public:
 	}
 
 	/** Current xml element being traversed. */
-	const pugi::xml_node& XmlElement() const { return XmlElements.Top(); }
+	const mxpugi::xml_node& XmlElement() const { return XmlElements.Top(); }
 
-	pugi::xml_node& XmlElementMutable() { return XmlElements.Top(); }
+	mxpugi::xml_node& XmlElementMutable() { return XmlElements.Top(); }
 	
 	/** Current Document. */
-	pugi::xml_document XmlDocument;
+	mxpugi::xml_document XmlDocument;
 
 	/** Parse result of parsing the document. */
-	pugi::xml_parse_result XmlParseResult;
+	mxpugi::xml_parse_result XmlParseResult;
 
 	/**
 	 * Stack of xml element being traversed.
 	 * Using a stack so we can push empty nodes and pop them back up to the previous existing parent.
 	 * This allows traversing missing tags and recover.
 	 */
-	TArray<pugi::xml_node> XmlElements;
+	TArray<mxpugi::xml_node> XmlElements;
 
 	/** Current Attribute being traversed. */
-	pugi::xml_attribute XmlAttrib;
+	mxpugi::xml_attribute XmlAttrib;
 
 	/** Last Array/Stream/Map element that was traversed. */
-	pugi::xml_node LastArrayElement;
+	mxpugi::xml_node LastArrayElement;
 };
 
 FXmlArchiveInputFormatter::FXmlArchiveInputFormatter(FArchive& InInner, UObject* InRootObject, const TFunction<UObject* (const FPackageIndex)>& InResolveObject) 
@@ -110,9 +110,9 @@ FXmlArchiveInputFormatter::FXmlArchiveInputFormatter(FArchive& InInner, UObject*
 		Buffer.SetNum(Inner.TotalSize());
 		Inner.Serialize(Buffer.GetData(), Buffer.Num());
 		Impl->XmlParseResult = Impl->XmlDocument.load_buffer(Buffer.GetData(), Buffer.Num(),
-		                                                              pugi::parse_default | pugi::parse_declaration |
-		                                                              pugi::parse_comments);
-		if (Impl->XmlParseResult.status != pugi::status_ok)
+		                                                              mxpugi::parse_default | mxpugi::parse_declaration |
+		                                                              mxpugi::parse_comments);
+		if (Impl->XmlParseResult.status != mxpugi::status_ok)
 		{
 			//Impl->XmlParseResult.description() -> convert to FString.
 			UE_LOG(LogXmlSerialization, Error, TEXT("FXmlArchiveInputFormatter: Failed to parse xml document.")); 
@@ -120,7 +120,7 @@ FXmlArchiveInputFormatter::FXmlArchiveInputFormatter(FArchive& InInner, UObject*
 		else
 		{
 			// Find the root of the document.
-			pugi::xml_node RootNode = Impl->XmlDocument.document_element();
+			mxpugi::xml_node RootNode = Impl->XmlDocument.document_element();
 			if (FCStringAnsi::Strcmp(RootNode.name(), "ObjectFileDocument") != 0)
 			{
 				RootNode = RootNode.next_sibling("ObjectFileDocument");
@@ -155,7 +155,7 @@ FXmlArchiveInputFormatter::~FXmlArchiveInputFormatter()
 
 bool FXmlArchiveInputFormatter::IsParseResultStatusOk() const
 {
-	return (Impl->XmlParseResult.status == pugi::status_ok);
+	return (Impl->XmlParseResult.status == mxpugi::status_ok);
 }
 
 FArchive& FXmlArchiveInputFormatter::GetUnderlyingArchive()
@@ -180,7 +180,7 @@ bool FXmlArchiveInputFormatter::HasDocumentTree() const
 void FXmlArchiveInputFormatter::EnterRecord()
 {
 	using namespace UE::XmlSerialization::Private;
-	const pugi::xml_node RecordElement = Impl->XmlElement().child("Record");
+	const mxpugi::xml_node RecordElement = Impl->XmlElement().child("Record");
 	if (RecordElement.empty())
 	{
 		UE_LOG(LogXmlSerialization, Warning,
@@ -201,7 +201,7 @@ void FXmlArchiveInputFormatter::EnterField(FArchiveFieldName InName)
 	using namespace UE::XmlSerialization::Private;
 	// We are looking for a "Field" node with the attribute "Name" being the given name.
 	// Note: this only searches by attribute name/value.
-	const pugi::xml_node FieldElement = Impl->XmlElement().find_child_by_attribute("Field", "Name", STRING_CAST_UE_TO_PUGI(InName.Name));
+	const mxpugi::xml_node FieldElement = Impl->XmlElement().find_child_by_attribute("Field", "Name", STRING_CAST_UE_TO_PUGI(InName.Name));
 	if (FieldElement.empty())
 	{
 		UE_LOG(LogXmlSerialization, Warning,
@@ -219,7 +219,7 @@ void FXmlArchiveInputFormatter::LeaveField()
 
 bool FXmlArchiveInputFormatter::TryEnterField(FArchiveFieldName InName, bool bInEnterWhenSaving)
 {
-	const pugi::xml_node FieldElement = Impl->XmlElement().find_child_by_attribute("Field", "Name", STRING_CAST_UE_TO_PUGI(InName.Name));
+	const mxpugi::xml_node FieldElement = Impl->XmlElement().find_child_by_attribute("Field", "Name", STRING_CAST_UE_TO_PUGI(InName.Name));
 	if (FieldElement.empty())
 	{
 		return false; 
@@ -232,11 +232,11 @@ bool FXmlArchiveInputFormatter::TryEnterField(FArchiveFieldName InName, bool bIn
 void FXmlArchiveInputFormatter::EnterArray(int32& OutNumElements)
 {
 	using namespace UE::XmlSerialization::Private;
-	const pugi::xml_node ArrayElement = Impl->XmlElement().child("Array");
+	const mxpugi::xml_node ArrayElement = Impl->XmlElement().child("Array");
 	
 	if (!ArrayElement.empty())
 	{
-		const pugi::xml_attribute SizeAttrib = ArrayElement.attribute("Size");
+		const mxpugi::xml_attribute SizeAttrib = ArrayElement.attribute("Size");
 		if (SizeAttrib.empty())
 		{
 			UE_LOG(LogXmlSerialization, Error,
@@ -255,20 +255,20 @@ void FXmlArchiveInputFormatter::EnterArray(int32& OutNumElements)
 			*Utils::GetInfo(Impl->XmlElement())); 
 	}
 	
-	Impl->LastArrayElement = pugi::xml_node();
+	Impl->LastArrayElement = mxpugi::xml_node();
 	Impl->Push(ArrayElement);
 }
 
 void FXmlArchiveInputFormatter::LeaveArray()
 {
 	Impl->Pop(TEXT("LeaveArray"), TEXT("Array"));
-	Impl->LastArrayElement = pugi::xml_node();
+	Impl->LastArrayElement = mxpugi::xml_node();
 }
 
 void FXmlArchiveInputFormatter::EnterArrayElement()
 {
 	using namespace UE::XmlSerialization::Private;
-	pugi::xml_node ArrayElementElement;
+	mxpugi::xml_node ArrayElementElement;
 	
 	if (!Impl->LastArrayElement.empty())
 	{
@@ -299,14 +299,14 @@ void FXmlArchiveInputFormatter::EnterArrayElement()
 void FXmlArchiveInputFormatter::LeaveArrayElement()
 {
 	using namespace UE::XmlSerialization::Private;
-	Impl->LastArrayElement =  Utils::IsElementA(Impl->XmlElement(),TEXT("ArrayElement")) ? Impl->XmlElement() : pugi::xml_node();
+	Impl->LastArrayElement =  Utils::IsElementA(Impl->XmlElement(),TEXT("ArrayElement")) ? Impl->XmlElement() : mxpugi::xml_node();
 	Impl->Pop(TEXT("LeaveArrayElement"), TEXT("ArrayElement"));
 }
 
 void FXmlArchiveInputFormatter::EnterStream()
 {
 	using namespace UE::XmlSerialization::Private;
-	const pugi::xml_node StreamElement = Impl->XmlElement().child("Stream");
+	const mxpugi::xml_node StreamElement = Impl->XmlElement().child("Stream");
 
 	if (StreamElement.empty())
 	{
@@ -316,19 +316,19 @@ void FXmlArchiveInputFormatter::EnterStream()
 	}
 	
 	Impl->Push(StreamElement);
-	Impl->LastArrayElement = pugi::xml_node();
+	Impl->LastArrayElement = mxpugi::xml_node();
 }
 
 void FXmlArchiveInputFormatter::LeaveStream()
 {
 	Impl->Pop(TEXT("LeaveStream"), TEXT("Stream"));
-	Impl->LastArrayElement = pugi::xml_node();
+	Impl->LastArrayElement = mxpugi::xml_node();
 }
 
 void FXmlArchiveInputFormatter::EnterStreamElement()
 {
 	using namespace UE::XmlSerialization::Private;
-	pugi::xml_node StreamElementElement;
+	mxpugi::xml_node StreamElementElement;
 	
 	if (!Impl->LastArrayElement.empty())
 	{
@@ -359,17 +359,17 @@ void FXmlArchiveInputFormatter::EnterStreamElement()
 void FXmlArchiveInputFormatter::LeaveStreamElement()
 {
 	using namespace UE::XmlSerialization::Private;
-	Impl->LastArrayElement =  Utils::IsElementA(Impl->XmlElement(),TEXT("StreamElement")) ? Impl->XmlElement() : pugi::xml_node();
+	Impl->LastArrayElement =  Utils::IsElementA(Impl->XmlElement(),TEXT("StreamElement")) ? Impl->XmlElement() : mxpugi::xml_node();
 	Impl->Pop(TEXT("LeaveStreamElement"), TEXT("StreamElement"));
 }
 
 void FXmlArchiveInputFormatter::EnterMap(int32& OutNumElements)
 {
 	using namespace UE::XmlSerialization::Private;
-	const pugi::xml_node MapElement = Impl->XmlElement().child("Map");
+	const mxpugi::xml_node MapElement = Impl->XmlElement().child("Map");
 	if (!MapElement.empty())
 	{
-		const pugi::xml_attribute SizeAttrib = MapElement.attribute("Size");
+		const mxpugi::xml_attribute SizeAttrib = MapElement.attribute("Size");
 
 		if (SizeAttrib.empty())
 		{
@@ -379,13 +379,13 @@ void FXmlArchiveInputFormatter::EnterMap(int32& OutNumElements)
 		OutNumElements = !SizeAttrib.empty() ? SizeAttrib.as_int() : 0;
 		
 		Impl->Push(MapElement);
-		Impl->LastArrayElement = pugi::xml_node();
+		Impl->LastArrayElement = mxpugi::xml_node();
 		return;
 	}
 	
 	// Fallback mode: There might be a bug on how MapProperties (or Struct?) are serialized. The code is different for loading vs saving.
 	// See: UStruct::SerializeVersionedTaggedProperties. When loading it wants to enter a map, while when saving, it enters a record.
-	pugi::xml_node RecordElement = Impl->XmlElement().child("Record");
+	mxpugi::xml_node RecordElement = Impl->XmlElement().child("Record");
 	if (!RecordElement.empty())
 	{
 		// Remember we where supposed to get into a Map.
@@ -394,14 +394,14 @@ void FXmlArchiveInputFormatter::EnterMap(int32& OutNumElements)
 		// The number of elements are going to be the number of Field nodes.
 		// It will then try to enter MapElements, but we'll be looking for Field Nodes instead.
 		OutNumElements = 0;
-		for (pugi::xml_node Field : RecordElement.children("Field"))
+		for (mxpugi::xml_node Field : RecordElement.children("Field"))
 		{
 			OutNumElements++;
 		}	
 
 		UE_LOG(LogXmlSerialization, Verbose, TEXT("FXmlArchiveInputFormatter:EnterMap: Fallback: Entering \"Record\" node instead, with %d entries (Fields)."), OutNumElements);
 		Impl->Push(RecordElement);
-		Impl->LastArrayElement = pugi::xml_node();
+		Impl->LastArrayElement = mxpugi::xml_node();
 		return;
 	}
 
@@ -410,15 +410,15 @@ void FXmlArchiveInputFormatter::EnterMap(int32& OutNumElements)
 		*Utils::GetInfo(Impl->XmlElement()));
 	
 	OutNumElements = 0;
-	Impl->Push(pugi::xml_node());
-	Impl->LastArrayElement = pugi::xml_node();
+	Impl->Push(mxpugi::xml_node());
+	Impl->LastArrayElement = mxpugi::xml_node();
 }
 
-inline bool ElementIsARecordButShouldBeAMap(const pugi::xml_node& InElement)
+inline bool ElementIsARecordButShouldBeAMap(const mxpugi::xml_node& InElement)
 {
 	if (FCStringAnsi::Strcmp(InElement.name(), "Record") == 0)
 	{
-		const pugi::xml_attribute HackAttrib = InElement.attribute("__HACK_SHOULD_BE__");
+		const mxpugi::xml_attribute HackAttrib = InElement.attribute("__HACK_SHOULD_BE__");
 		return (!HackAttrib.empty() && FCStringAnsi::Strcmp(HackAttrib.as_string(), "Map") == 0) ? true : false;
 	}
 	return false;
@@ -434,7 +434,7 @@ void FXmlArchiveInputFormatter::LeaveMap()
 	{
 		Impl->Pop(TEXT("LeaveMap"), TEXT("Map"));
 	}
-	Impl->LastArrayElement = pugi::xml_node();
+	Impl->LastArrayElement = mxpugi::xml_node();
 }
 
 void FXmlArchiveInputFormatter::EnterMapElement(FString& OutName)
@@ -444,7 +444,7 @@ void FXmlArchiveInputFormatter::EnterMapElement(FString& OutName)
 	// Fallback code for the Map vs Record bug.
 	if (ElementIsARecordButShouldBeAMap(Impl->XmlElement()))
 	{
-		pugi::xml_node FieldElement;
+		mxpugi::xml_node FieldElement;
 		
 		if (!Impl->LastArrayElement.empty())
 		{
@@ -471,7 +471,7 @@ void FXmlArchiveInputFormatter::EnterMapElement(FString& OutName)
 
 		if (!FieldElement.empty())
 		{
-			const pugi::xml_attribute NameAttrib = FieldElement.attribute("Name");
+			const mxpugi::xml_attribute NameAttrib = FieldElement.attribute("Name");
 			OutName = NameAttrib.as_string();
 			if (NameAttrib.empty())
 			{
@@ -488,7 +488,7 @@ void FXmlArchiveInputFormatter::EnterMapElement(FString& OutName)
 		return; // fallback job done.
 	}
 	
-	pugi::xml_node MapElementElement;
+	mxpugi::xml_node MapElementElement;
 	
 	if (!Impl->LastArrayElement.empty())
 	{
@@ -515,7 +515,7 @@ void FXmlArchiveInputFormatter::EnterMapElement(FString& OutName)
 	
 	if (!MapElementElement.empty())
 	{
-		const pugi::xml_attribute NameAttrib = MapElementElement.attribute("Name");
+		const mxpugi::xml_attribute NameAttrib = MapElementElement.attribute("Name");
 		OutName = NameAttrib.as_string();
 		if (NameAttrib.empty())
 		{
@@ -533,7 +533,7 @@ void FXmlArchiveInputFormatter::LeaveMapElement()
 	using namespace UE::XmlSerialization::Private;
 	
 	// Check if our current element should be something else (fallback code above).
-	const pugi::xml_attribute HackAttrib = Impl->XmlElement().attribute("__HACK_SHOULD_BE__");
+	const mxpugi::xml_attribute HackAttrib = Impl->XmlElement().attribute("__HACK_SHOULD_BE__");
 	if (!HackAttrib.empty())
 	{
 		// It is possible to be in a value node. If so pop it first.
@@ -543,12 +543,12 @@ void FXmlArchiveInputFormatter::LeaveMapElement()
 		}
 
 		// Should be in a Field node. If so, keep track of the last element.
-		Impl->LastArrayElement =  Utils::IsElementA(Impl->XmlElement(),TEXT("Field")) ? Impl->XmlElement() : pugi::xml_node();
+		Impl->LastArrayElement =  Utils::IsElementA(Impl->XmlElement(),TEXT("Field")) ? Impl->XmlElement() : mxpugi::xml_node();
 		Impl->Pop(TEXT("LeaveMapElement"), TEXT("Field"));
 	}
 	else
 	{
-		Impl->LastArrayElement =  Utils::IsElementA(Impl->XmlElement(),TEXT("MapElement")) ? Impl->XmlElement() : pugi::xml_node();
+		Impl->LastArrayElement =  Utils::IsElementA(Impl->XmlElement(),TEXT("MapElement")) ? Impl->XmlElement() : mxpugi::xml_node();
 		Impl->Pop(TEXT("LeaveMapElement"), TEXT("MapElement"));
 	}
 }
@@ -556,7 +556,7 @@ void FXmlArchiveInputFormatter::LeaveMapElement()
 void FXmlArchiveInputFormatter::EnterAttributedValue()
 {
 	using namespace UE::XmlSerialization::Private;
-	const pugi::xml_node ValueElement = Impl->XmlElement().child("AttributedValue");
+	const mxpugi::xml_node ValueElement = Impl->XmlElement().child("AttributedValue");
 	if (ValueElement.empty())
 	{
 		UE_LOG(LogXmlSerialization, Error,
@@ -569,7 +569,7 @@ void FXmlArchiveInputFormatter::EnterAttributedValue()
 void FXmlArchiveInputFormatter::EnterAttribute(FArchiveFieldName AttributeName)
 {
 	using namespace UE::XmlSerialization::Private;
-	const pugi::xml_node AttributeElement = Impl->XmlElement().find_child_by_attribute("Attribute", "Name", STRING_CAST_UE_TO_PUGI(AttributeName.Name));
+	const mxpugi::xml_node AttributeElement = Impl->XmlElement().find_child_by_attribute("Attribute", "Name", STRING_CAST_UE_TO_PUGI(AttributeName.Name));
 	if (AttributeElement.empty())
 	{
 		UE_LOG(LogXmlSerialization, Error,
@@ -583,7 +583,7 @@ void FXmlArchiveInputFormatter::EnterAttribute(FArchiveFieldName AttributeName)
 void FXmlArchiveInputFormatter::EnterAttributedValueValue()
 {
 	using namespace UE::XmlSerialization::Private;
-	const pugi::xml_node ValueElement = Impl->XmlElement().child("AttributedValueValue");
+	const mxpugi::xml_node ValueElement = Impl->XmlElement().child("AttributedValueValue");
 	if (ValueElement.empty())
 	{
 		UE_LOG(LogXmlSerialization, Error,
@@ -595,7 +595,7 @@ void FXmlArchiveInputFormatter::EnterAttributedValueValue()
 
 bool FXmlArchiveInputFormatter::TryEnterAttributedValueValue()
 {
-	const pugi::xml_node ValueElement = Impl->XmlElement().child("AttributedValueValue");
+	const mxpugi::xml_node ValueElement = Impl->XmlElement().child("AttributedValueValue");
 	if (!ValueElement.empty())
 	{
 		Impl->Push(ValueElement);
@@ -638,7 +638,7 @@ void FXmlArchiveInputFormatter::LeaveAttributedValue()
 
 bool FXmlArchiveInputFormatter::TryEnterAttribute(FArchiveFieldName InAttributeName, bool bInEnterWhenSaving)
 {
-	const pugi::xml_node AttributeElement = Impl->XmlElement().find_child_by_attribute("Attribute", "Name", STRING_CAST_UE_TO_PUGI(InAttributeName.Name));
+	const mxpugi::xml_node AttributeElement = Impl->XmlElement().find_child_by_attribute("Attribute", "Name", STRING_CAST_UE_TO_PUGI(InAttributeName.Name));
 	if (!AttributeElement.empty())
 	{
 		Impl->Push(AttributeElement);
@@ -649,7 +649,7 @@ bool FXmlArchiveInputFormatter::TryEnterAttribute(FArchiveFieldName InAttributeN
 
 void FXmlArchiveInputFormatter::Serialize(uint8& Value)
 {
-	const pugi::xml_attribute Attrib = Impl->GetValueAttrib();
+	const mxpugi::xml_attribute Attrib = Impl->GetValueAttrib();
 	if (!Attrib.empty())
 	{
 		Value = Attrib.as_uint();
@@ -658,7 +658,7 @@ void FXmlArchiveInputFormatter::Serialize(uint8& Value)
 
 void FXmlArchiveInputFormatter::Serialize(uint16& Value)
 {
-	const pugi::xml_attribute Attrib = Impl->GetValueAttrib();
+	const mxpugi::xml_attribute Attrib = Impl->GetValueAttrib();
 	if (!Attrib.empty())
 	{
 		Value = Attrib.as_uint();
@@ -667,7 +667,7 @@ void FXmlArchiveInputFormatter::Serialize(uint16& Value)
 
 void FXmlArchiveInputFormatter::Serialize(uint32& Value)
 {
-	const pugi::xml_attribute Attrib = Impl->GetValueAttrib();
+	const mxpugi::xml_attribute Attrib = Impl->GetValueAttrib();
 	if (!Attrib.empty())
 	{
 		Value = Attrib.as_uint();
@@ -676,7 +676,7 @@ void FXmlArchiveInputFormatter::Serialize(uint32& Value)
 
 void FXmlArchiveInputFormatter::Serialize(uint64& Value)
 {
-	const pugi::xml_attribute Attrib = Impl->GetValueAttrib();
+	const mxpugi::xml_attribute Attrib = Impl->GetValueAttrib();
 	if (!Attrib.empty())
 	{
 		Value = Attrib.as_ullong();
@@ -685,7 +685,7 @@ void FXmlArchiveInputFormatter::Serialize(uint64& Value)
 
 void FXmlArchiveInputFormatter::Serialize(int8& Value)
 {
-	const pugi::xml_attribute Attrib = Impl->GetValueAttrib();
+	const mxpugi::xml_attribute Attrib = Impl->GetValueAttrib();
 	if (!Attrib.empty())
 	{
 		Value = Attrib.as_int();
@@ -694,7 +694,7 @@ void FXmlArchiveInputFormatter::Serialize(int8& Value)
 
 void FXmlArchiveInputFormatter::Serialize(int16& Value)
 {
-	const pugi::xml_attribute Attrib = Impl->GetValueAttrib();
+	const mxpugi::xml_attribute Attrib = Impl->GetValueAttrib();
 	if (!Attrib.empty())
 	{
 		Value = Attrib.as_int();
@@ -703,7 +703,7 @@ void FXmlArchiveInputFormatter::Serialize(int16& Value)
 
 void FXmlArchiveInputFormatter::Serialize(int32& Value)
 {
-	const pugi::xml_attribute Attrib = Impl->GetValueAttrib();
+	const mxpugi::xml_attribute Attrib = Impl->GetValueAttrib();
 	if (!Attrib.empty())
 	{
 		Value = Attrib.as_int();
@@ -712,7 +712,7 @@ void FXmlArchiveInputFormatter::Serialize(int32& Value)
 
 void FXmlArchiveInputFormatter::Serialize(int64& Value)
 {
-	const pugi::xml_attribute Attrib = Impl->GetValueAttrib();
+	const mxpugi::xml_attribute Attrib = Impl->GetValueAttrib();
 	if (!Attrib.empty())
 	{
 		Value = Attrib.as_llong();
@@ -721,7 +721,7 @@ void FXmlArchiveInputFormatter::Serialize(int64& Value)
 
 void FXmlArchiveInputFormatter::Serialize(float& Value)
 {
-	const pugi::xml_attribute Attrib = Impl->GetValueAttrib();
+	const mxpugi::xml_attribute Attrib = Impl->GetValueAttrib();
 	if (!Attrib.empty())
 	{
 		Value = Attrib.as_float();
@@ -730,7 +730,7 @@ void FXmlArchiveInputFormatter::Serialize(float& Value)
 	
 void FXmlArchiveInputFormatter::Serialize(double& Value)
 {
-	const pugi::xml_attribute Attrib = Impl->GetValueAttrib();
+	const mxpugi::xml_attribute Attrib = Impl->GetValueAttrib();
 	if (!Attrib.empty())
 	{
 		Value = Attrib.as_double();
@@ -739,7 +739,7 @@ void FXmlArchiveInputFormatter::Serialize(double& Value)
 
 void FXmlArchiveInputFormatter::Serialize(bool& Value)
 {
-	const pugi::xml_attribute Attrib = Impl->GetValueAttrib();
+	const mxpugi::xml_attribute Attrib = Impl->GetValueAttrib();
 	if (!Attrib.empty())
 	{
 		Value = Attrib.as_bool();
@@ -748,7 +748,7 @@ void FXmlArchiveInputFormatter::Serialize(bool& Value)
 
 void FXmlArchiveInputFormatter::Serialize(FString& Value)
 {
-	const pugi::xml_attribute Attrib = Impl->GetValueAttrib();
+	const mxpugi::xml_attribute Attrib = Impl->GetValueAttrib();
 	if (!Attrib.empty())
 	{
 		Value = Attrib.as_string();	
@@ -758,7 +758,7 @@ void FXmlArchiveInputFormatter::Serialize(FString& Value)
 
 void FXmlArchiveInputFormatter::Serialize(FName& Value)
 {
-	const pugi::xml_attribute Attrib = Impl->GetValueAttrib();
+	const mxpugi::xml_attribute Attrib = Impl->GetValueAttrib();
 	if (!Attrib.empty())
 	{
 		const FString StringValue = Attrib.as_string();
@@ -775,7 +775,7 @@ void FXmlArchiveInputFormatter::Serialize(UObject*& Value)
 	}
 	else
 	{
-		const pugi::xml_attribute Attrib = Impl->GetValueAttrib();
+		const mxpugi::xml_attribute Attrib = Impl->GetValueAttrib();
 		const FString StringValue = !Attrib.empty() ? Attrib.as_string() : FString();
 		if (!StringValue.IsEmpty())
 		{
@@ -881,7 +881,7 @@ void FXmlArchiveInputFormatter::Serialize(void* Data, uint64 DataSize)
 
 bool FXmlArchiveInputFormatter::IsNestedObject() const
 {
-	const pugi::xml_node RecordChild = Impl->XmlElement().child("Record");
+	const mxpugi::xml_node RecordChild = Impl->XmlElement().child("Record");
 	if (!RecordChild.empty() && RecordChild.attribute("Class").empty() == false)
 	{
 		return true;
@@ -892,7 +892,7 @@ bool FXmlArchiveInputFormatter::IsNestedObject() const
 UObject* FXmlArchiveInputFormatter::LoadNestedObject()
 {
 	using namespace UE::XmlSerialization::Private;
-	const pugi::xml_node RecordChild = Impl->XmlElement().child("Record");
+	const mxpugi::xml_node RecordChild = Impl->XmlElement().child("Record");
 	if (!RecordChild.empty() && RecordChild.attribute("Class").empty() == false)
 	{
 		const FSoftObjectPath ClassPath(RecordChild.attribute("Class").as_string());
@@ -912,7 +912,7 @@ UObject* FXmlArchiveInputFormatter::LoadNestedObject()
 
 			{
 				// Rename the root field tag's name attribute to match what the new object's name is.
-				const pugi::xml_node FieldElement = RecordChild.find_child_by_attribute("Field", "Name", STRING_CAST_UE_TO_PUGI(*OriginalObjectName));
+				const mxpugi::xml_node FieldElement = RecordChild.find_child_by_attribute("Field", "Name", STRING_CAST_UE_TO_PUGI(*OriginalObjectName));
 				if (!FieldElement.empty())
 				{
 					FieldElement.attribute("Name") = STRING_CAST_UE_TO_PUGI(*NestedObject->GetName());

@@ -16,7 +16,7 @@ class FXmlStructSerializerBackend::FImpl
 public:
 	FImpl()
 	{
-		pugi::xml_node decl = XmlDoc.prepend_child(pugi::node_declaration);
+		mxpugi::xml_node decl = XmlDoc.prepend_child(mxpugi::node_declaration);
 		decl.append_attribute("version") = "1.0";
 		decl.append_attribute("encoding") = "utf-8";
 
@@ -25,8 +25,8 @@ public:
 		XmlElement.append_attribute(("Version")) = "1.0";
 	}
 	
-	pugi::xml_document XmlDoc;
-	pugi::xml_node XmlElement;
+	mxpugi::xml_document XmlDoc;
+	mxpugi::xml_node XmlElement;
 	TUniquePtr<FXmlWriter> XmlWriter;
 };
 
@@ -46,13 +46,13 @@ FXmlStructSerializerBackend::~FXmlStructSerializerBackend()
 void FXmlStructSerializerBackend::SaveDocument(EXmlSerializationEncoding InEncoding)
 {
 	using namespace UE::XmlSerialization::Private;
-	const pugi::xml_encoding encoding = Utils::ToPugiEncoding(InEncoding);
-	Impl->XmlDoc.save(*Impl->XmlWriter, "  ", pugi::format_default, encoding);
+	const mxpugi::xml_encoding encoding = Utils::ToPugiEncoding(InEncoding);
+	Impl->XmlDoc.save(*Impl->XmlWriter, "  ", mxpugi::format_default, encoding);
 }
 
 void FXmlStructSerializerBackend::BeginArray(const FStructSerializerState& InState)
 {
-	pugi::xml_node ArrayElement = Impl->XmlElement.append_child(pugi::node_element);
+	mxpugi::xml_node ArrayElement = Impl->XmlElement.append_child(mxpugi::node_element);
 	ArrayElement.set_name("Array");
 	if (InState.ValueProperty)
 	{
@@ -68,7 +68,7 @@ void FXmlStructSerializerBackend::BeginArray(const FStructSerializerState& InSta
 
 void FXmlStructSerializerBackend::BeginStructure(const FStructSerializerState& InState)
 {
-	pugi::xml_node StructElement = Impl->XmlElement.append_child(pugi::node_element);
+	mxpugi::xml_node StructElement = Impl->XmlElement.append_child(mxpugi::node_element);
 	StructElement.set_name("Struct");
 	if (InState.ValueProperty)
 	{
@@ -98,14 +98,14 @@ void FXmlStructSerializerBackend::EndStructure(const FStructSerializerState& /*S
 
 void FXmlStructSerializerBackend::WriteComment(const FString& InComment)
 {
-	pugi::xml_node Child = Impl->XmlElement.append_child(pugi::node_comment);
+	mxpugi::xml_node Child = Impl->XmlElement.append_child(mxpugi::node_comment);
 	Child.set_value(STRING_CAST_UE_TO_PUGI(*InComment));
 }
 
 void FXmlStructSerializerBackend::WriteProperty(const FStructSerializerState& InState, int32 InArrayIndex)
 {
 	// Append a property element in the current structure element.
-	pugi::xml_node PropertyElement = Impl->XmlElement.append_child(pugi::node_element);
+	mxpugi::xml_node PropertyElement = Impl->XmlElement.append_child(mxpugi::node_element);
 	PropertyElement.set_name("Property");
 	PropertyElement.append_attribute("Name") = STRING_CAST_UE_TO_PUGI(*InState.ValueProperty->GetName());
 	PropertyElement.append_attribute("Type") = STRING_CAST_UE_TO_PUGI(*InState.ValueProperty->GetClass()->GetName());
@@ -113,7 +113,7 @@ void FXmlStructSerializerBackend::WriteProperty(const FStructSerializerState& In
 	{
 		PropertyElement.append_attribute("ValueType") = STRING_CAST_UE_TO_PUGI(*InState.ValueType->GetName());
 	}
-	pugi::xml_attribute ValueAttribute = PropertyElement.append_attribute("Value");
+	mxpugi::xml_attribute ValueAttribute = PropertyElement.append_attribute("Value");
 
 	// booleans
 	if (InState.FieldType == FBoolProperty::StaticClass())

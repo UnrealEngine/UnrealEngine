@@ -5,7 +5,7 @@
 #include "Serialization/Archive.h"
 #include "MaterialXFormat/External/PugiXML/pugixml.hpp"
 
-class FXmlWriter : public pugi::xml_writer
+class FXmlWriter : public mxpugi::xml_writer
 {
 public:
 	FXmlWriter(	FArchive* const InStream) : Stream(InStream) {}
