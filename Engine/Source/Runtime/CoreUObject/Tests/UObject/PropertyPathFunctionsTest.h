@@ -11,6 +11,8 @@
 #include "UObject/Object.h"
 #include "PropertyPathFunctionsTest.generated.h"
 
+#if WITH_TESTS
+
 USTRUCT()
 struct FTestPropertyPathFunctionsStructKey
 {
@@ -90,3 +92,5 @@ public:
 	UPROPERTY()
 	TOptional<FTestPropertyPathFunctionsStruct> StructOptional;
 };
+
+#endif // WITH_TESTS

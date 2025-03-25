@@ -405,18 +405,6 @@ struct TRegistrationInfo
 };
 
 /**
- * Helper class to perform registration of object information.  It blindly forwards a call to RegisterCompiledInInfo
- */
-struct FRegisterCompiledInInfo
-{
-	template <typename ... Args>
-	FRegisterCompiledInInfo(Args&& ... args)
-	{
-		RegisterCompiledInInfo(std::forward<Args>(args)...);
-	}
-};
-
-/**
  * Reload version information for classes
  */
 struct FClassReloadVersionInfo
@@ -544,7 +532,6 @@ using FPackageRegistrationInfo = TRegistrationInfo<UPackage, FPackageReloadVersi
  */
 COREUOBJECT_API void RegisterCompiledInInfo(UPackage* (*InOuterRegister)(), const TCHAR* InPackageName, FPackageRegistrationInfo& InInfo, const FPackageReloadVersionInfo& InVersionInfo);
 
-
 /**
  * Register compiled in information for multiple classes, structures, and enumerations
  */
@@ -555,6 +542,18 @@ COREUOBJECT_API void RegisterModularObjectsProcessing();
 
 /** Must be called after a module has been loaded that contains UObject classes */
 COREUOBJECT_API void ProcessNewlyLoadedUObjects(FName InModuleName = NAME_None, bool bCanProcessNewlyLoadedObjects = true);
+
+/**
+ * Helper class to perform registration of object information.  It blindly forwards a call to RegisterCompiledInInfo
+ */
+struct FRegisterCompiledInInfo
+{
+	template <typename... ArgTypes>
+	FRegisterCompiledInInfo(ArgTypes&&... Args)
+	{
+		RegisterCompiledInInfo(Forward<ArgTypes>(Args)...);
+	}
+};
 
 /**
  * Final phase of UObject initialization. all auto register objects are added to the main data structures.

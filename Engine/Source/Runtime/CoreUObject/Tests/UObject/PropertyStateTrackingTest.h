@@ -7,6 +7,8 @@
 #include "UObject/Object.h"
 #include "PropertyStateTrackingTest.generated.h"
 
+#if WITH_TESTS
+
 UENUM()
 enum ETestInstanceDataObjectBird : uint8
 {
@@ -312,3 +314,5 @@ public:
 	UPROPERTY()
 	FTestInstanceDataObjectStruct Struct;
 };
+
+#endif // WITH_TESTS

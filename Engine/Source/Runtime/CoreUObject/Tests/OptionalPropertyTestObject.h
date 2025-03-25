@@ -4,6 +4,8 @@
 
 #include "OptionalPropertyTestObject.generated.h"
 
+#if WITH_TESTS
+
 UCLASS()
 class UOptionalPropertyTestObject : public UObject
 {
@@ -22,3 +24,5 @@ public:
     UPROPERTY()
     TOptional<int32> OptionalInt;
 };
+
+#endif // WITH_TESTS
