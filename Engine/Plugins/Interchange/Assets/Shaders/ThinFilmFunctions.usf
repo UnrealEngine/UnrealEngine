@@ -54,7 +54,7 @@ void ThinFilmFresnelConductorA(
 {
 	if (k == 0)
 	{ // use dielectric formula to avoid numerical issues
-		ThinFilmFresnelDielectric(ct1, n1, n2, R, phi);
+		ThinFilmFresnelDielectricA(ct1, n1, n2, R, phi);
 	}
 	else
 	{
