@@ -50,6 +50,7 @@ namespace ElectraDecodersUtil
 		};
 		bool ELECTRADECODERS_API ParseFromSEIMessage(FSEImastering_display_colour_volume& OutMDCV, const FSEIMessage& InMessage);
 		bool ELECTRADECODERS_API ParseFromMDCVBox(FSEImastering_display_colour_volume& OutMDCV, const TConstArrayView<uint8>& InMDCVBox);
+		TArray<uint8> ELECTRADECODERS_API BuildMDCVBox(const FSEImastering_display_colour_volume& InFromDisplayColorVolume);
 
 		struct FSEIcontent_light_level_info
 		{
@@ -59,6 +60,7 @@ namespace ElectraDecodersUtil
 		bool ELECTRADECODERS_API ParseFromSEIMessage(FSEIcontent_light_level_info& OutCLLI, const FSEIMessage& InMessage);
 		bool ELECTRADECODERS_API ParseFromCOLLBox(FSEIcontent_light_level_info& OutCLLI, const TConstArrayView<uint8>& InCOLLBox);
 		bool ELECTRADECODERS_API ParseFromCLLIBox(FSEIcontent_light_level_info& OutCLLI, const TConstArrayView<uint8>& InCLLIBox);
+		TArray<uint8> ELECTRADECODERS_API BuildCLLIBox(const FSEIcontent_light_level_info& InFromContentLightLevel);
 
 		struct FSEIalternative_transfer_characteristics
 		{
@@ -98,6 +100,8 @@ namespace ElectraDecodersUtil
 			uint8 video_format = 5;
 		};
 		bool ELECTRADECODERS_API ParseFromCOLRBox(FCommonColorimetry& OutColorimetry, const TConstArrayView<uint8>& InCOLRBox);
+		TArray<uint8> ELECTRADECODERS_API BuildCOLRBox(const FCommonColorimetry& InFromColorimetry);
+
 
 		struct FCommonPictureTiming
 		{

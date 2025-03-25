@@ -518,11 +518,26 @@ void FStreamReaderMKV::HandleRequest()
 
 						// Any additional data?
 						const TMap<uint64, TArray<uint8>>& BlockAdditionalData = Action->GetBlockAdditionalData();
-						// What type of additional data is there?
-						if (BlockAdditionalData.Contains(4))	// VP9 ITU T.35 metadata?
+						for(auto& badIt : BlockAdditionalData)
 						{
-							AccessUnit->DynamicSidebandData = MakeUnique<TMap<uint32, TArray<uint8>>>();
-							AccessUnit->DynamicSidebandData->Emplace(Utils::Make4CC('i','t','3','5'), BlockAdditionalData[4]);
+							auto AddDynamicBlockData = [&](const FName& InName, const TArray<uint8>& InData) -> void
+							{
+								if (!AccessUnit->DynamicSidebandData.IsValid())
+								{
+									AccessUnit->DynamicSidebandData = MakeUnique<TMap<FName, TArray<uint8>>>();
+								}
+								AccessUnit->DynamicSidebandData->Emplace(InName, InData);
+							};
+
+							// What type of additional data is there?
+							if (BlockAdditionalData.Contains(1))		// VP9 alpha channel?
+							{
+								AddDynamicBlockData(DynamicSidebandData::VPxAlpha, BlockAdditionalData[1]);
+							}
+							else if (BlockAdditionalData.Contains(4))	// VP9 ITU T.35 metadata?
+							{
+								AddDynamicBlockData(DynamicSidebandData::ITU_T_35, BlockAdditionalData[4]);
+							}
 						}
 					}
 					// VP8 codec?

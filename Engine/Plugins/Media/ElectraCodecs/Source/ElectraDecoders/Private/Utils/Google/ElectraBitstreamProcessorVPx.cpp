@@ -35,7 +35,7 @@ public:
 		return LastErrorMessage;
 	}
 
-	bool ProcessInputForDecoding(FElectraDecoderInputAccessUnit& InOutAccessUnit)
+	bool ProcessInputForDecoding(FElectraDecoderInputAccessUnit& InOutAccessUnit, const TMap<FString, FVariant>& InAccessUnitSidebandData)
 	{
 		InOutAccessUnit.Flags &= ~EElectraDecoderFlags::IsDiscardable;
 		if (Version == EVersion::VP8)
@@ -61,22 +61,27 @@ public:
 		else if (Version == EVersion::VP9)
 		{
 			ElectraDecodersUtil::VPxVideo::FVP9UncompressedHeader Header;
-			if (ElectraDecodersUtil::VPxVideo::ParseVP9UncompressedHeader(Header, InOutAccessUnit.Data, InOutAccessUnit.DataSize))
+			if (!ElectraDecodersUtil::VPxVideo::ParseVP9UncompressedHeader(Header, InOutAccessUnit.Data, InOutAccessUnit.DataSize))
 			{
-				if (Header.IsKeyframe())
-				{
-					InOutAccessUnit.Flags |= EElectraDecoderFlags::IsSyncSample;
-				}
-				else
-				{
-					InOutAccessUnit.Flags &= ~EElectraDecoderFlags::IsSyncSample;
-				}
-				return true;
+				LastErrorMessage = FString::Printf(TEXT("Failed to parse VP9 header"));
+				return false;
+			}
+			if (Header.IsKeyframe())
+			{
+				InOutAccessUnit.Flags |= EElectraDecoderFlags::IsSyncSample;
 			}
 			else
 			{
-				LastErrorMessage = FString::Printf(TEXT("Failed to parse VP9 header"));
+				InOutAccessUnit.Flags &= ~EElectraDecoderFlags::IsSyncSample;
 			}
+#if 0
+			// Per-frame HDR info?
+			TArray<uint8> ITUT35SidebandData = ElectraDecodersUtil::GetVariantValueUInt8Array(InAccessUnitSidebandData, TEXT("itu-t-35"));
+			if (ITUT35SidebandData.Num())
+			{
+			}
+#endif
+			return true;
 		}
 		return false;
 	}
@@ -243,7 +248,7 @@ IElectraDecoderBitstreamProcessor::EProcessResult FElectraDecoderBitstreamProces
 	}
 
 	InOutAccessUnit.Flags |= EElectraDecoderFlags::InputIsProcessed;
-	if (!Impl->ProcessInputForDecoding(InOutAccessUnit))
+	if (!Impl->ProcessInputForDecoding(InOutAccessUnit, InAccessUnitSidebandData))
 	{
 		return EProcessResult::Error;
 	}

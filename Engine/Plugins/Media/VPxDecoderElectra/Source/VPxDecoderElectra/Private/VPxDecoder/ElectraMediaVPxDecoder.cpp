@@ -19,7 +19,14 @@
 #include "Containers/Queue.h"
 #include <Stats/Stats.h>
 
+
+#define ENABLE_GPU_BUFFER_HELPER 1
+
+#if ENABLE_GPU_BUFFER_HELPER
 #include COMPILED_PLATFORM_HEADER(ElectraDecoderGPUBufferHelpers.h)
+#else
+#define ELECTRA_MEDIAGPUBUFFER_DX12 0
+#endif
 
 #include <vpx/vpx_decoder.h>
 #include <vpx/vp8dx.h>
@@ -43,6 +50,12 @@ DECLARE_CYCLE_STAT(TEXT("ElectraDecoder ConvertOutput"), STAT_ElectraDecoder_Con
 /*********************************************************************************************************************/
 /*********************************************************************************************************************/
 /*********************************************************************************************************************/
+
+namespace DynamicSidebandData
+{
+	const FName VPxAlpha(TEXT("vpx-alpha"));
+}
+
 
 class FVideoDecoderVPxElectra;
 
@@ -179,7 +192,6 @@ public:
 	int32 AspectH = 1;
 	int32 FrameRateN = 0;
 	int32 FrameRateD = 0;
-	int32 PixelFormat = 0;
 	TMap<FString, FVariant> ExtraValues;
 
 	uint32 Codec4CC = 0;
@@ -249,6 +261,8 @@ private:
 		TMap<FString, FVariant> AdditionalOptions;
 		void* InputDataCopy = nullptr;
 		int32 InputDataSize = 0;
+		void* InputAlphaDataCopy = nullptr;
+		int32 InputAlphaDataSize = 0;
 		int32 SuperFrameIndexPlusOne = 0;
 	};
 
@@ -278,9 +292,10 @@ private:
 		Failure,
 		GotEOS
 	};
-	EConvertResult ConvertDecoderOutput(vpx_image_t* InDecodedImage);
+	EConvertResult ConvertDecoderOutput(vpx_image_t* InDecodedImage, vpx_image_t* InDecodedAlphaImage);
 
 	bool ConvertDecodedImageToNV12orP010(FVideoDecoderOutputVPxElectra* InNewOutput, const vpx_image_t* InDecodedImage, void* PlatformDevice, int32 PlatformDeviceVersion) const;
+	bool ConvertDecodedImageWithAlpha(FVideoDecoderOutputVPxElectra* InNewOutput, const vpx_image_t* InDecodedImage, const vpx_image_t* InDecodedAlphaImage, void* PlatformDevice, int32 PlatformDeviceVersion) const;
 
 	TMap<FString, FVariant> InitialCreationOptions;
 	TWeakPtr<IElectraDecoderResourceDelegate, ESPMode::ThreadSafe> ResourceDelegate;
@@ -292,9 +307,19 @@ private:
 	EDecodeState DecodeState = EDecodeState::Decoding;
 	uint32 Codec4CC = 0;
 
-	vpx_codec_ctx_t DecoderContext;
-	vpx_codec_ctx_t* VideoDecoderHandle = nullptr;
-	vpx_codec_iter_t VideoDecoderOutputIterator = nullptr;
+	enum EDecoderType
+	{
+		Color = 0,
+		Alpha = 1
+	};
+
+	struct FDecoderStructs
+	{
+		vpx_codec_ctx_t Context;
+		vpx_codec_ctx_t* Handle = nullptr;
+		vpx_codec_iter_t OutputIterator = nullptr;
+	};
+	FDecoderStructs Decoders[2];
 
 	uint32 MaxWidth;
 	uint32 MaxHeight;
@@ -394,11 +419,12 @@ FVideoDecoderVPxElectra::FVideoDecoderVPxElectra(const TMap<FString, FVariant>& 
 {
 	Codec4CC = (uint32)ElectraDecodersUtil::GetVariantValueSafeU64(InOptions, TEXT("codec_4cc"), 0);
 
-	MaxWidth = (uint32)ElectraDecodersUtil::GetVariantValueSafeU64(InOptions, TEXT("max_width"), 1920);
-	MaxHeight = (uint32)ElectraDecodersUtil::GetVariantValueSafeU64(InOptions, TEXT("max_height"), 1080);
-
+	MaxWidth = (uint32)Align(ElectraDecodersUtil::GetVariantValueSafeU64(InOptions, TEXT("max_width"), 1920), 2);
+	MaxHeight = (uint32)Align(ElectraDecodersUtil::GetVariantValueSafeU64(InOptions, TEXT("max_height"), 1080), 2);
 	MaxOutputBuffers = (uint32)ElectraDecodersUtil::GetVariantValueSafeU64(InOptions, TEXT("max_output_buffers"), 5);
+#if ELECTRA_MEDIAGPUBUFFER_DX12
 	MaxOutputBuffers += kElectraDecoderPipelineExtraFrames;
+#endif
 }
 
 FVideoDecoderVPxElectra::~FVideoDecoderVPxElectra()
@@ -436,7 +462,7 @@ void FVideoDecoderVPxElectra::Close()
 
 IElectraDecoder::ECSDCompatibility FVideoDecoderVPxElectra::IsCompatibleWith(const TMap<FString, FVariant>& CSDAndAdditionalOptions)
 {
-	if (!VideoDecoderHandle)
+	if (!Decoders[EDecoderType::Color].Handle)
 	{
 		return IElectraDecoder::ECSDCompatibility::Compatible;
 	}
@@ -499,7 +525,7 @@ IElectraDecoder::EDecoderError FVideoDecoderVPxElectra::DecodeAccessUnit(const F
 	check((InInputAccessUnit.Flags & EElectraDecoderFlags::InitCSDOnly) == EElectraDecoderFlags::None);
 
 	// Create decoder transform if necessary.
-	if (!VideoDecoderHandle && !InternalDecoderCreate(InAdditionalOptions))
+	if (!Decoders[EDecoderType::Color].Handle && !InternalDecoderCreate(InAdditionalOptions))
 	{
 		return IElectraDecoder::EDecoderError::Error;
 	}
@@ -563,6 +589,11 @@ IElectraDecoder::EDecoderError FVideoDecoderVPxElectra::DecodeNextPending()
 				PostError(0, TEXT("Failed to validate VP9 bitstream header"), ERRCODE_INTERNAL_FAILED_TO_DECODE_INPUT);
 				return IElectraDecoder::EDecoderError::Error;
 			}
+			if (In->InputAlphaDataCopy && !ElectraDecodersUtil::VPxVideo::ParseVP9UncompressedHeader(Header, In->InputAlphaDataCopy, In->InputAlphaDataSize))
+			{
+				PostError(0, TEXT("Failed to validate VP9 alpha channel bitstream header"), ERRCODE_INTERNAL_FAILED_TO_DECODE_INPUT);
+				return IElectraDecoder::EDecoderError::Error;
+			}
 			break;
 		}
 		default:
@@ -571,20 +602,33 @@ IElectraDecoder::EDecoderError FVideoDecoderVPxElectra::DecodeNextPending()
 		}
 	}
 
-	// Invoke decoder
-	vpx_codec_err_t Result = vpx_codec_decode(VideoDecoderHandle, reinterpret_cast<const uint8*>(In->InputDataCopy), (unsigned int) In->InputDataSize, In.Get(), 0);
+	// Invoke decoder for the color channel
+	vpx_codec_err_t Result = vpx_codec_decode(Decoders[EDecoderType::Color].Handle, reinterpret_cast<const uint8*>(In->InputDataCopy), (unsigned int) In->InputDataSize, In.Get(), 0);
 	if (Result != VPX_CODEC_OK)
 	{
 		PostError(Result, TEXT("Failed to decode video decoder input"), ERRCODE_INTERNAL_FAILED_TO_DECODE_INPUT);
 		return IElectraDecoder::EDecoderError::Error;
+	}
+	// Invoke decoder for alpha channel if there is one
+	if (In->InputAlphaDataCopy)
+	{
+		check(Decoders[EDecoderType::Alpha].Handle);
+		Result = vpx_codec_decode(Decoders[EDecoderType::Alpha].Handle, reinterpret_cast<const uint8*>(In->InputAlphaDataCopy), (unsigned int) In->InputAlphaDataSize, In.Get(), 0);
+		if (Result != VPX_CODEC_OK)
+		{
+			PostError(Result, TEXT("Failed to decode video decoder alpha channel input"), ERRCODE_INTERNAL_FAILED_TO_DECODE_INPUT);
+			return IElectraDecoder::EDecoderError::Error;
+		}
 	}
 
 	// Add to the list of inputs passed to the decoder.
 	InDecoderInput.Emplace(MoveTemp(In));
 
 	// Did we produce a new frame?
-	VideoDecoderOutputIterator = nullptr;
-	EConvertResult ConvResult = ConvertDecoderOutput(vpx_codec_get_frame(VideoDecoderHandle, &VideoDecoderOutputIterator));
+	Decoders[EDecoderType::Color].OutputIterator = nullptr;
+	Decoders[EDecoderType::Alpha].OutputIterator = nullptr;
+	EConvertResult ConvResult = ConvertDecoderOutput(vpx_codec_get_frame(Decoders[EDecoderType::Color].Handle, &Decoders[EDecoderType::Color].OutputIterator)
+			, Decoders[EDecoderType::Alpha].Handle ? vpx_codec_get_frame(Decoders[EDecoderType::Alpha].Handle, &Decoders[EDecoderType::Alpha].OutputIterator) : nullptr);
 	if (ConvResult == EConvertResult::Failure)
 	{
 		return IElectraDecoder::EDecoderError::Error;
@@ -612,13 +656,23 @@ bool FVideoDecoderVPxElectra::PrepareSingleFrame(const FInputAccessUnit& InInput
 
 bool FVideoDecoderVPxElectra::DecomposeSuperFrame(const FInputAccessUnit& InInputAccessUnit, const TMap<FString, FVariant>& InAdditionalOptions)
 {
-	TArray<uint32> FrameSizes;
-	if (!ElectraDecodersUtil::VPxVideo::GetVP9SuperframeSizes(FrameSizes, InInputAccessUnit.Data, InInputAccessUnit.DataSize))
+	TArray<uint8> AlphaFrameData = ElectraDecodersUtil::GetVariantValueUInt8Array(InAdditionalOptions, DynamicSidebandData::VPxAlpha.ToString());
+
+	TArray<uint32> FrameSizes, AlphaFrameSizes;
+	if (!ElectraDecodersUtil::VPxVideo::GetVP9SuperframeSizes(FrameSizes, InInputAccessUnit.Data, InInputAccessUnit.DataSize) ||
+		(AlphaFrameData.Num() && !ElectraDecodersUtil::VPxVideo::GetVP9SuperframeSizes(AlphaFrameSizes, AlphaFrameData.GetData(), AlphaFrameData.Num())))
 	{
 		return false;
 	}
+	// If there is an alpha channel then it needs to have the same number of frames as the color channel.
+	if (AlphaFrameData.Num() && FrameSizes.Num() != AlphaFrameSizes.Num())
+	{
+		return false;
+	}
+
 	// Create input frames.
 	const uint8* Data = reinterpret_cast<const uint8*>(InInputAccessUnit.Data);
+	const uint8* AlphaData = AlphaFrameData.Num() ? AlphaFrameData.GetData() : nullptr;
 	for(int32 i=0; i<FrameSizes.Num(); ++i)
 	{
 		// Add to the list of inputs passed to the decoder.
@@ -628,6 +682,13 @@ bool FVideoDecoderVPxElectra::DecomposeSuperFrame(const FInputAccessUnit& InInpu
 		In->AccessUnit = InInputAccessUnit;
 		In->InputDataSize = FrameSizes[i];
 		In->InputDataCopy = FMemory::Malloc(FrameSizes[i]);
+		if (AlphaData)
+		{
+			In->InputAlphaDataSize = AlphaFrameSizes[i];
+			In->InputAlphaDataCopy = FMemory::Malloc(AlphaFrameSizes[i]);
+			FMemory::Memcpy(In->InputAlphaDataCopy, AlphaData, AlphaFrameSizes[i]);
+			AlphaData += AlphaFrameSizes[i];
+		}
 		FMemory::Memcpy(In->InputDataCopy, Data, FrameSizes[i]);
 		Data += FrameSizes[i];
 		// Zero the input pointer and size in the copy. That data is not owned by us and it's best not to have any
@@ -654,7 +715,7 @@ IElectraDecoder::EDecoderError FVideoDecoderVPxElectra::SendEndOfData()
 	}
 
 	// If there is a transform send an end-of-stream and drain message.
-	if (VideoDecoderHandle)
+	if (Decoders[EDecoderType::Color].Handle)
 	{
 		DecodeState = EDecodeState::Draining;
 	}
@@ -668,7 +729,7 @@ IElectraDecoder::EDecoderError FVideoDecoderVPxElectra::Flush()
 	{
 		return IElectraDecoder::EDecoderError::Error;
 	}
-	if (VideoDecoderHandle)
+	if (Decoders[EDecoderType::Color].Handle)
 	{
 		InternalDecoderDestroy();
 		DecodeState = EDecodeState::Decoding;
@@ -693,9 +754,10 @@ IElectraDecoder::EOutputStatus FVideoDecoderVPxElectra::HaveOutput()
 	}
 
 	// See if there is any additional pending output.
-	if (VideoDecoderHandle && VideoDecoderOutputIterator)
+	if (Decoders[EDecoderType::Color].Handle && Decoders[EDecoderType::Color].OutputIterator)
 	{
-		EConvertResult ConvResult = ConvertDecoderOutput(vpx_codec_get_frame(VideoDecoderHandle, &VideoDecoderOutputIterator));
+		EConvertResult ConvResult = ConvertDecoderOutput(vpx_codec_get_frame(Decoders[EDecoderType::Color].Handle, &Decoders[EDecoderType::Color].OutputIterator)
+				, Decoders[EDecoderType::Alpha].Handle ? vpx_codec_get_frame(Decoders[EDecoderType::Alpha].Handle, &Decoders[EDecoderType::Alpha].OutputIterator) : nullptr);
 		if (ConvResult == EConvertResult::Failure)
 		{
 			return IElectraDecoder::EOutputStatus::Error;
@@ -707,7 +769,7 @@ IElectraDecoder::EOutputStatus FVideoDecoderVPxElectra::HaveOutput()
 	}
 
 	// Decode any pending input first, even when we are to drain the decoder.
-	if (VideoDecoderHandle && !PendingDecoderInput.IsEmpty())
+	if (Decoders[EDecoderType::Color].Handle && !PendingDecoderInput.IsEmpty())
 	{
 		switch(DecodeNextPending())
 		{
@@ -733,11 +795,16 @@ IElectraDecoder::EOutputStatus FVideoDecoderVPxElectra::HaveOutput()
 			}
 		}
 	}
-	if (DecodeState == EDecodeState::Draining && VideoDecoderHandle)
+	if (DecodeState == EDecodeState::Draining && Decoders[EDecoderType::Color].Handle)
 	{
-		vpx_codec_err_t Result = vpx_codec_decode(VideoDecoderHandle, nullptr, 0, nullptr, 0);
+		vpx_codec_err_t Result = vpx_codec_decode(Decoders[EDecoderType::Color].Handle, nullptr, 0, nullptr, 0);
+		if (Decoders[EDecoderType::Alpha].Handle)
+		{
+			Result = vpx_codec_decode(Decoders[EDecoderType::Alpha].Handle, nullptr, 0, nullptr, 0);
+		}
 
-		EConvertResult ConvResult = ConvertDecoderOutput(vpx_codec_get_frame(VideoDecoderHandle, &VideoDecoderOutputIterator));
+		EConvertResult ConvResult = ConvertDecoderOutput(vpx_codec_get_frame(Decoders[EDecoderType::Color].Handle, &Decoders[EDecoderType::Color].OutputIterator)
+				, Decoders[EDecoderType::Alpha].Handle ? vpx_codec_get_frame(Decoders[EDecoderType::Alpha].Handle, &Decoders[EDecoderType::Alpha].OutputIterator) : nullptr);
 		if (ConvResult == EConvertResult::Failure)
 		{
 			return IElectraDecoder::EOutputStatus::Error;
@@ -766,7 +833,8 @@ TSharedPtr<IElectraDecoderOutput, ESPMode::ThreadSafe> FVideoDecoderVPxElectra::
 
 bool FVideoDecoderVPxElectra::InternalDecoderCreate(const TMap<FString, FVariant>& InAdditionalOptions)
 {
-	FMemory::Memzero(DecoderContext);
+	FMemory::Memzero(Decoders[EDecoderType::Color].Context);
+	FMemory::Memzero(Decoders[EDecoderType::Alpha].Context);
 	vpx_codec_err_t Result = VPX_CODEC_INCAPABLE;
 	switch(Codec4CC)
 	{
@@ -778,7 +846,7 @@ bool FVideoDecoderVPxElectra::InternalDecoderCreate(const TMap<FString, FVariant
 			vpx_codec_flags_t Flags = 0;
 			const int32 NumOfThreads = 1;
 			const vpx_codec_dec_cfg_t CodecConfig = { NumOfThreads, 0, 0 };
-			Result = vpx_codec_dec_init(&DecoderContext, vpx_codec_vp8_dx(), &CodecConfig, Flags);
+			Result = vpx_codec_dec_init(&Decoders[EDecoderType::Color].Context, vpx_codec_vp8_dx(), &CodecConfig, Flags);
 			break;
 		}
 		case Make4CC('v','p','0','9'):
@@ -790,7 +858,18 @@ bool FVideoDecoderVPxElectra::InternalDecoderCreate(const TMap<FString, FVariant
 			vpx_codec_flags_t Flags = 0;
 			const int32 NumOfThreads = 1;
 			const vpx_codec_dec_cfg_t CodecConfig = { NumOfThreads, 0, 0 };
-			Result = vpx_codec_dec_init(&DecoderContext, vpx_codec_vp9_dx(), &CodecConfig, Flags);
+			Result = vpx_codec_dec_init(&Decoders[EDecoderType::Color].Context, vpx_codec_vp9_dx(), &CodecConfig, Flags);
+
+			// If there is an additional alpha channel we need a 2nd decoder
+			if (InAdditionalOptions.Contains(DynamicSidebandData::VPxAlpha.ToString()) && Result == VPX_CODEC_OK)
+			{
+				Result = vpx_codec_dec_init(&Decoders[EDecoderType::Alpha].Context, vpx_codec_vp9_dx(), &CodecConfig, Flags);
+				if (Result == VPX_CODEC_OK)
+				{
+					Decoders[EDecoderType::Alpha].Handle = &Decoders[EDecoderType::Alpha].Context;
+					Decoders[EDecoderType::Alpha].OutputIterator = nullptr;
+				}
+			}
 			break;
 		}
 	}
@@ -798,29 +877,38 @@ bool FVideoDecoderVPxElectra::InternalDecoderCreate(const TMap<FString, FVariant
 	{
 		return PostError(Result, TEXT("Failed to create decoder"), ERRCODE_INTERNAL_COULD_NOT_CREATE_DECODER);
 	}
-	VideoDecoderHandle = &DecoderContext;
-	VideoDecoderOutputIterator = nullptr;
+	Decoders[EDecoderType::Color].Handle = &Decoders[EDecoderType::Color].Context;
+	Decoders[EDecoderType::Color].OutputIterator = nullptr;
 	return true;
 }
 
 void FVideoDecoderVPxElectra::InternalDecoderDestroy()
 {
-	if (VideoDecoderHandle)
+	if (Decoders[EDecoderType::Alpha].Handle)
 	{
-		/*vpx_codec_err_t Result =*/ vpx_codec_destroy(VideoDecoderHandle);
-		VideoDecoderHandle = nullptr;
-		FMemory::Memzero(DecoderContext);
-		VideoDecoderOutputIterator = nullptr;
+		/*vpx_codec_err_t Result =*/ vpx_codec_destroy(Decoders[EDecoderType::Alpha].Handle);
+		Decoders[EDecoderType::Alpha].Handle = nullptr;
+		FMemory::Memzero(Decoders[EDecoderType::Alpha].Context);
+		Decoders[EDecoderType::Alpha].OutputIterator = nullptr;
+	}
+	if (Decoders[EDecoderType::Color].Handle)
+	{
+		/*vpx_codec_err_t Result =*/ vpx_codec_destroy(Decoders[EDecoderType::Color].Handle);
+		Decoders[EDecoderType::Color].Handle = nullptr;
+		FMemory::Memzero(Decoders[EDecoderType::Color].Context);
+		Decoders[EDecoderType::Color].OutputIterator = nullptr;
 	}
 }
 
 
 
-FVideoDecoderVPxElectra::EConvertResult FVideoDecoderVPxElectra::ConvertDecoderOutput(vpx_image_t* InDecodedImage)
+FVideoDecoderVPxElectra::EConvertResult FVideoDecoderVPxElectra::ConvertDecoderOutput(vpx_image_t* InDecodedImage, vpx_image_t* InDecodedAlphaImage)
 {
 	if (!InDecodedImage)
 	{
-		VideoDecoderOutputIterator = nullptr;
+		check(InDecodedAlphaImage == nullptr);
+		Decoders[EDecoderType::Color].OutputIterator = nullptr;
+		Decoders[EDecoderType::Alpha].OutputIterator = nullptr;
 		return EConvertResult::GotEOS;
 	}
 
@@ -866,16 +954,32 @@ FVideoDecoderVPxElectra::EConvertResult FVideoDecoderVPxElectra::ConvertDecoderO
 
 	if (InDecodedImage->fmt == VPX_IMG_FMT_I420)
 	{
-		if (!ConvertDecodedImageToNV12orP010(NewOutput.Get(), InDecodedImage, PlatformDevice, PlatformDeviceVersion))
+		if (InDecodedAlphaImage == nullptr)
 		{
-			PostError(0, FString::Printf(TEXT("Failed to convert decoded image")), ERRCODE_INTERNAL_FAILED_TO_CONVERT_OUTPUT_SAMPLE);
-			return EConvertResult::Failure;
+			NewOutput->NumBuffers = 1;
+			NewOutput->ColorBufferFormat = EElectraDecoderPlatformPixelFormat::NV12;
+			NewOutput->ColorBufferEncoding = EElectraDecoderPlatformPixelEncoding::Native;
+			NewOutput->DecodedWidth = NewOutput->Width;
+			NewOutput->DecodedHeight = bUseGPUBuffers ? NewOutput->Height : (NewOutput->Height * 3 / 2);
+			if (!ConvertDecodedImageToNV12orP010(NewOutput.Get(), InDecodedImage, PlatformDevice, PlatformDeviceVersion))
+			{
+				PostError(0, FString::Printf(TEXT("Failed to convert decoded image")), ERRCODE_INTERNAL_FAILED_TO_CONVERT_OUTPUT_SAMPLE);
+				return EConvertResult::Failure;
+			}
 		}
-		NewOutput->NumBuffers = 1;
-		NewOutput->ColorBufferFormat = EElectraDecoderPlatformPixelFormat::NV12;
-		NewOutput->ColorBufferEncoding = EElectraDecoderPlatformPixelEncoding::Native;
-		NewOutput->DecodedWidth = NewOutput->Width;
-		NewOutput->DecodedHeight = bUseGPUBuffers ? NewOutput->Height : (NewOutput->Height * 3 / 2);
+		else
+		{
+			NewOutput->NumBuffers = 1;
+			NewOutput->ColorBufferFormat = EElectraDecoderPlatformPixelFormat::B8G8R8A8;
+			NewOutput->ColorBufferEncoding = EElectraDecoderPlatformPixelEncoding::YCbCr_Alpha;
+			NewOutput->DecodedWidth = NewOutput->Width;
+			NewOutput->DecodedHeight = NewOutput->Height;
+			if (!ConvertDecodedImageWithAlpha(NewOutput.Get(), InDecodedImage, InDecodedAlphaImage, PlatformDevice, PlatformDeviceVersion))
+			{
+				PostError(0, FString::Printf(TEXT("Failed to convert decoded image")), ERRCODE_INTERNAL_FAILED_TO_CONVERT_OUTPUT_SAMPLE);
+				return EConvertResult::Failure;
+			}
+		}
 	}
 	else if (InDecodedImage->fmt == VPX_IMG_FMT_I42016)
 	{
@@ -980,7 +1084,7 @@ bool FVideoDecoderVPxElectra::ConvertDecodedImageToNV12orP010(FVideoDecoderOutpu
 		uint32 BufferPitch;
 		D3D12ResourcePool->AllocateOutputDataAsBuffer(InNewOutput->GPUBuffer, BufferPitch);
 
-		// Correct pitch ton reflect resource's setup
+		// Correct pitch to reflect resource's setup
 		InNewOutput->ColorPitch = BufferPitch;
 
 		// Map the buffer so we can get a CPU address to the WC configured buffer
@@ -1052,3 +1156,138 @@ bool FVideoDecoderVPxElectra::ConvertDecodedImageToNV12orP010(FVideoDecoderOutpu
 
 	return true;
 }
+
+bool FVideoDecoderVPxElectra::ConvertDecodedImageWithAlpha(FVideoDecoderOutputVPxElectra* InNewOutput, const vpx_image_t* InDecodedImage, const vpx_image_t* InDecodedAlphaImage, void* PlatformDevice, int32 PlatformDeviceVersion) const
+{
+	// Can handle 8 bit 4:2:0 only at the moment.
+	// Would the alpha channel be 16 bit as well if the color channel is 16 bit?
+	if (InDecodedImage->fmt != VPX_IMG_FMT_I420)
+	{
+		return false;
+	}
+
+	const int32 w = InDecodedImage->d_w;
+	const int32 h = InDecodedImage->d_h;
+	const int32 aw = Align(w, 2);
+	const int32 ah = Align(h, 2);
+
+	const uint8* S0Y = (const uint8*)InDecodedImage->planes[0];
+	const uint8* S0A = (const uint8*)InDecodedAlphaImage->planes[0];
+	const uint8* SrcU = (const uint8*)InDecodedImage->planes[1];
+	const uint8* SrcV = (const uint8*)InDecodedImage->planes[2];
+	const int32 PitchY = InDecodedImage->stride[0];
+	const int32 PitchA = InDecodedAlphaImage->stride[0];
+	const int32 PitchU = InDecodedImage->stride[1];
+	const int32 PitchV = InDecodedImage->stride[2];
+	if (!S0Y || !SrcU || !SrcV || !S0A || PitchY != PitchA)
+	{
+		return false;
+	}
+
+
+	TSharedPtr<TArray<uint8>, ESPMode::ThreadSafe>& OutPixelBuffer = InNewOutput->ColorBuffer;
+	uint16* Dst0 = nullptr;
+	uint16* Dst1 = nullptr;
+	int32 DstPitch = 0;
+	int32 LineSkipDst = 0;
+
+#if ELECTRA_MEDIAGPUBUFFER_DX12
+	if (!PlatformDevice || PlatformDeviceVersion < 12000)
+#endif
+	{
+#if ELECTRA_MEDIAGPUBUFFER_DX12
+		InNewOutput->GPUBuffer.Resource = nullptr;
+		InNewOutput->GPUBuffer.Fence = nullptr;
+#endif
+
+		int32 AllocSize = aw * ah * sizeof(uint16) * 4;
+		OutPixelBuffer = MakeShared<TArray<uint8>, ESPMode::ThreadSafe>();
+		OutPixelBuffer->AddUninitialized(AllocSize);
+		Dst0 = (uint16*) OutPixelBuffer->GetData();
+		InNewOutput->ColorPitch = aw * sizeof(uint16) * 4;
+		DstPitch = aw * 4;
+		Dst1 = Dst0 + DstPitch;
+	}
+#if ELECTRA_MEDIAGPUBUFFER_DX12
+	else
+	{
+		TRefCountPtr D3D12Device(static_cast<ID3D12Device*>(PlatformDevice));
+
+		OutPixelBuffer.Reset();
+		InNewOutput->GPUBuffer.Resource = nullptr;
+
+		// Create the resource pool as needed...
+		if (!D3D12ResourcePool)
+		{
+			const uint32 BytesPerPixel = 8;
+			D3D12ResourcePool = MakeShared<FElectraMediaDecoderOutputBufferPool_DX12, ESPMode::ThreadSafe>(D3D12Device, MaxOutputBuffers, MaxWidth, MaxHeight, BytesPerPixel);
+		}
+
+		// Request resource and fence...
+		uint32 BufferPitch;
+		D3D12ResourcePool->AllocateOutputDataAsBuffer(InNewOutput->GPUBuffer, BufferPitch);
+
+		// Map the buffer so we can get a CPU address to the WC configured buffer
+		HRESULT Res = InNewOutput->GPUBuffer.Resource->Map(0, nullptr, (void**)&Dst0);
+		check(SUCCEEDED(Res));
+		InNewOutput->ColorPitch = BufferPitch;
+		DstPitch = BufferPitch / sizeof(uint16);
+		LineSkipDst = ((DstPitch / 4) - aw) * 4;
+		Dst1 = Dst0 + DstPitch;
+	}
+#endif
+	InNewOutput->NumBits = 16;
+	InNewOutput->ColorBufferFormat = EElectraDecoderPlatformPixelFormat::A16B16G16R16;
+	InNewOutput->ColorBufferEncoding = EElectraDecoderPlatformPixelEncoding::YCbCr_Alpha;
+
+	const int32 LineSkipY = PitchY - w;
+	const int32 LineSkipUV = PitchU - w/2;
+	const uint8* S1Y = S0Y + PitchY;
+	const uint8* S1A = S0A + PitchA;
+	#define EXPAND16(v) (((uint16)v << 8) | (uint16)v)
+	for(int32 y=0; y<h/2; ++y)
+	{
+		for(int32 x=0; x<w/2; ++x)
+		{
+			Dst0[0] = EXPAND16(S0A[0]);
+			Dst0[1] = EXPAND16(S0Y[0]);
+			Dst0[4] = EXPAND16(S0A[1]);
+			Dst0[5] = EXPAND16(S0Y[1]);
+			Dst1[0] = EXPAND16(S1A[0]);
+			Dst1[1] = EXPAND16(S1Y[0]);
+			Dst1[4] = EXPAND16(S1A[1]);
+			Dst1[5] = EXPAND16(S1Y[1]);
+			Dst0[2] = Dst0[6] = Dst1[2] = Dst1[6] = EXPAND16(*SrcU);
+			Dst0[3] = Dst0[7] = Dst1[3] = Dst1[7] = EXPAND16(*SrcV);
+			S0A += 2;
+			S0Y += 2;
+			S1A += 2;
+			S1Y += 2;
+			++SrcU;
+			++SrcV;
+			Dst0 += 8;
+			Dst1 += 8;
+		}
+		S0Y += LineSkipY + PitchY;
+		S1Y += LineSkipY + PitchY;
+		S0A += LineSkipY + PitchA;
+		S1A += LineSkipY + PitchA;
+		SrcU += LineSkipUV;
+		SrcV += LineSkipUV;
+		Dst0 += LineSkipDst + DstPitch;
+		Dst1 += LineSkipDst + DstPitch;
+	}
+
+#if ELECTRA_MEDIAGPUBUFFER_DX12
+	if (InNewOutput->GPUBuffer.Resource.IsValid())
+	{
+		InNewOutput->GPUBuffer.Resource->Unmap(0, nullptr);
+		// To be compatible with implementations that might do the copy into the resource async, we also signal a fence
+		// (strictly speaking we would not need to as this is all 100% synchronous and done before the GPU ever attempts to read from the resource)
+		InNewOutput->GPUBuffer.Fence->Signal(InNewOutput->GPUBuffer.FenceValue);
+	}
+#endif
+	return true;
+}
+
+

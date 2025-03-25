@@ -12,6 +12,11 @@
 
 namespace Electra
 {
+	namespace DynamicSidebandData
+	{
+		const FName ITU_T_35(TEXT("itu-t-35"));
+		const FName VPxAlpha(TEXT("vpx-alpha"));
+	}
 
 
 	class IAccessUnitMemoryProvider
@@ -63,7 +68,7 @@ namespace Electra
 
 		TSharedPtrTS<CodecData>		AUCodecData;					//!< If set, points to constant sideband data for this access unit.
 		TSharedPtrTS<const FBufferSourceInfo>	BufferSourceInfo;
-		TUniquePtr<TMap<uint32, TArray<uint8>>> DynamicSidebandData;	//!< If set, contains a map of dynamically changing sideband data for just this access unit.
+		TUniquePtr<TMap<FName, TArray<uint8>>> DynamicSidebandData;	//!< If set, contains a map of dynamically changing sideband data for just this access unit.
 		EStreamType					ESType;							//!< Type of elementary stream this is an access unit of.
 		FTimeValue					PTS;							//!< PTS
 		FTimeValue					DTS;							//!< DTS

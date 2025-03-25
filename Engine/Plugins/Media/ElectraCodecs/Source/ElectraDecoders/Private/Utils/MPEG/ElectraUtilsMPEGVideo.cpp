@@ -192,6 +192,24 @@ namespace ElectraDecodersUtil
 			}
 			return true;
 		}
+		TArray<uint8> ELECTRADECODERS_API BuildMDCVBox(const FSEImastering_display_colour_volume& InFromDisplayColorVolume)
+		{
+			FElectraBitstreamWriter bw;
+			// The order in the MDCV box is G,B,R. Since we assume that in this structure the order is RGB we swap it.
+			bw.PutBits((uint16)InFromDisplayColorVolume.display_primaries_x[1], 16);
+			bw.PutBits((uint16)InFromDisplayColorVolume.display_primaries_y[1], 16);
+			bw.PutBits((uint16)InFromDisplayColorVolume.display_primaries_x[2], 16);
+			bw.PutBits((uint16)InFromDisplayColorVolume.display_primaries_y[2], 16);
+			bw.PutBits((uint16)InFromDisplayColorVolume.display_primaries_x[0], 16);
+			bw.PutBits((uint16)InFromDisplayColorVolume.display_primaries_y[0], 16);
+			bw.PutBits((uint16)InFromDisplayColorVolume.white_point_x, 16);
+			bw.PutBits((uint16)InFromDisplayColorVolume.white_point_y, 16);
+			bw.PutBits((uint32)InFromDisplayColorVolume.max_display_mastering_luminance, 32);
+			bw.PutBits((uint32)InFromDisplayColorVolume.min_display_mastering_luminance, 32);
+			TArray<uint8> Box;
+			bw.GetArray(Box);
+			return Box;
+		}
 
 
 		bool ParseFromSEIMessage(FSEIcontent_light_level_info& OutCLLI, const FSEIMessage& InMessage)
@@ -235,6 +253,16 @@ namespace ElectraDecodersUtil
 			}
 			return true;
 		}
+		TArray<uint8> BuildCLLIBox(const FSEIcontent_light_level_info& InFromContentLightLevel)
+		{
+			FElectraBitstreamWriter bw;
+			bw.PutBits((uint16)InFromContentLightLevel.max_content_light_level, 16);
+			bw.PutBits((uint16)InFromContentLightLevel.max_pic_average_light_level, 16);
+			TArray<uint8> Box;
+			bw.GetArray(Box);
+			return Box;
+		}
+
 
 
 
@@ -278,6 +306,20 @@ namespace ElectraDecodersUtil
 				}
 			}
 			return false;
+		}
+
+		TArray<uint8> ELECTRADECODERS_API BuildCOLRBox(const FCommonColorimetry& InFromColorimetry)
+		{
+			FElectraBitstreamWriter bw;
+			bw.PutBits(ElectraDecodersUtil::MakeMP4Atom('n','c','l','x'), 32);
+			bw.PutBits((uint16)InFromColorimetry.colour_primaries, 16);
+			bw.PutBits((uint16)InFromColorimetry.transfer_characteristics, 16);
+			bw.PutBits((uint16)InFromColorimetry.matrix_coeffs, 16);
+			bw.PutBits(InFromColorimetry.video_full_range_flag, 1);
+			bw.PutBits(0, 7);
+			TArray<uint8> Box;
+			bw.GetArray(Box);
+			return Box;
 		}
 
 

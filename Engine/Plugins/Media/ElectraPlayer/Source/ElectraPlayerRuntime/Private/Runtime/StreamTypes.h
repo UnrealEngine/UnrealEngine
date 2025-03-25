@@ -529,12 +529,7 @@ namespace Electra
 		{
 			StreamLanguageTag = InStreamLanguageTag;
 		}
-/*
-		const FString& GetStreamLanguageCode() const
-		{
-			return StreamLanguageCode;
-		}
-*/
+
 		void SetCodecSpecificData(const TArray<uint8>& InCSD)
 		{
 			CSD = InCSD;
@@ -599,7 +594,6 @@ namespace Electra
 			Extras.Clear();
 			CSD.Empty();
 			DCR.Empty();
-			CodecVideoColorInfo.Reset();
 			ResetHumanReadableCodecName();
 		}
 
@@ -631,32 +625,6 @@ namespace Electra
 			}
 			return false;
 		}
-
-		struct FCodecVideoColorInfo
-		{
-			void Reset()
-			{
-				ColourPrimaries.Reset();
-				TransferCharacteristics.Reset();
-				MatrixCoefficients.Reset();
-				VideoFullRangeFlag.Reset();
-				VideoFormat.Reset();
-				BitDepthLuma.Reset();
-				ChromaSubsampling.Reset();
-			}
-			TOptional<int32> ColourPrimaries;
-			TOptional<int32> TransferCharacteristics;
-			TOptional<int32> MatrixCoefficients;
-			TOptional<int32> VideoFullRangeFlag;
-			TOptional<int32> VideoFormat;
-			TOptional<int32> BitDepthLuma;
-			TOptional<int32> ChromaSubsampling;
-			TOptional<FVideoDecoderHDRMetadata_content_light_level_info> CLLI;
-			TOptional<FVideoDecoderHDRMetadata_mastering_display_colour_volume> MDCV;
-		};
-		FCodecVideoColorInfo& GetCodecVideoColorInfo()
-		{ return CodecVideoColorInfo; }
-
 
 	private:
 		void ResetHumanReadableCodecName()
@@ -720,7 +688,6 @@ namespace Electra
 		FParamDict		Extras;						//!< Additional details/properties, depending on playlist.
 		TArray<uint8>	CSD;						//!< Codec specific data, if available.
 		TArray<uint8>	DCR;						//!< Decoder configuration record, if available.
-		FCodecVideoColorInfo CodecVideoColorInfo;
 		mutable FString	HumanReadableCodecName;
 	};
 

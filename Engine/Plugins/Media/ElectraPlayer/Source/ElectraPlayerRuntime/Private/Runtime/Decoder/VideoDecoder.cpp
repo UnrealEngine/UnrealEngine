@@ -715,6 +715,14 @@ FVideoDecoderImpl::EAUChangeFlags FVideoDecoderImpl::PrepareAU(TSharedPtrTS<FDec
 		{
 			AU->CSDOptions = CurrentActiveCSD;
 		}
+		// Pass dynamic sideband data
+		if (AU->AccessUnit->DynamicSidebandData.IsValid())
+		{
+			for(auto& dynsbIt : *AU->AccessUnit->DynamicSidebandData)
+			{
+				AU->CSDOptions.Emplace(dynsbIt.Key.ToString(), FVariant(dynsbIt.Value));
+			}
+		}
 
 		// Set the timestamps in the decoder input description.
 		AU->DecAU.DTS = AU->AccessUnit->DTS.GetAsTimespan();
