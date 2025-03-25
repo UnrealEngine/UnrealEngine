@@ -468,8 +468,12 @@ UNiagaraEmitter* UNiagaraEmitter::DuplicateWithoutMerging(UObject* InOuter)
 	UNiagaraEmitter* Duplicate;
 	{
 		TParentGuard ParentGuard(VersionData);
-		Duplicate = Cast<UNiagaraEmitter>(StaticDuplicateObject(this, InOuter));
-		Duplicate->ClearFlags(RF_Standalone | RF_Public);
+
+		// Reset the linker to the last version to make sure PostLoad on the duplicated object is not doing any data conversion, squashing new properties with not properly initialized _DEPRECATED members.
+		ResetLoaders(InOuter->GetPackage());
+		FObjectDuplicationParameters DuplicationParameters(this, InOuter);
+		DuplicationParameters.FlagMask = GetFlags() & ~(RF_Standalone | RF_Public);
+		Duplicate = Cast<UNiagaraEmitter>(StaticDuplicateObjectEx(DuplicationParameters));
 	}
 	return Duplicate;
 }
