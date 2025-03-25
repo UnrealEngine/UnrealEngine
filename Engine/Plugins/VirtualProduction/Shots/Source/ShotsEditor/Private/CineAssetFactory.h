@@ -3,7 +3,7 @@
 #pragma once
 
 #include "Factories/Factory.h"
-#include "CineAssetProperties.h"
+#include "CineAsset.h"
 
 #include "CineAssetFactory.generated.h"
 
@@ -26,5 +26,6 @@ protected:
 	// End UFactory Interface
 
 private:
-	FCineAssetProperties CineAssetProperties;
+	/** Transient CineAsset that will be configured by the user and used as a template for the actual asset created by this factory */
+	UCineAsset* CineAssetToConfigure;
 };

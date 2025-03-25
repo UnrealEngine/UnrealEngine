@@ -15,10 +15,12 @@
 
 #define LOCTEXT_NAMESPACE "SCreateCineAssetWindow"
 
-void SCreateCineAssetWindow::Construct(const FArguments& InArgs)
+void SCreateCineAssetWindow::Construct(const FArguments& InArgs, UCineAsset* InCineAsset)
 {
+	CineAssetToConfigure = InCineAsset;
+
 	UWorld* CurrentWorld = GEditor->GetEditorWorldContext().World();
-	CineAssetProperties.Level = FSoftObjectPath(CurrentWorld);
+	CineAssetToConfigure->Level = FSoftObjectPath(CurrentWorld);
 
 	const FVector2D DefaultWindowSize = FVector2D(1400, 750);
 
@@ -66,7 +68,7 @@ void SCreateCineAssetWindow::Construct(const FArguments& InArgs)
 		]);
 
 	CineTemplatePanelSlot->AttachWidget(MakeCineTemplatePanel());
-	DetailsPanelSlot->AttachWidget(MakeDetailsPanel());
+	MakeDetailsPanel();
 }
 
 TSharedRef<SWidget> SCreateCineAssetWindow::MakeCineTemplatePanel()
@@ -89,35 +91,17 @@ TSharedRef<SWidget> SCreateCineAssetWindow::MakeCineTemplatePanel()
 		];
 }
 
-TSharedRef<SWidget> SCreateCineAssetWindow::MakeDetailsPanel()
+void SCreateCineAssetWindow::MakeDetailsPanel()
 {
 	FPropertyEditorModule& PropertyEditor = FModuleManager::Get().LoadModuleChecked<FPropertyEditorModule>(TEXT("PropertyEditor"));
 
-	TSharedRef<FStructOnScope> CineAssetPropertiesStructOnScope = MakeShared<FStructOnScope>(FCineAssetProperties::StaticStruct(), reinterpret_cast<uint8*>(&CineAssetProperties));
-
 	FDetailsViewArgs DetailsViewArgs;
 	DetailsViewArgs.bAllowSearch = false;
+	DetailsViewArgs.bHideSelectionTip = true;
 
-	FStructureDetailsViewArgs StructureDetailsViewArgs;
-
-	TSharedPtr<IStructureDetailsView> PropsStructureDetailsView = PropertyEditor.CreateStructureDetailView(DetailsViewArgs, StructureDetailsViewArgs, CineAssetPropertiesStructOnScope);
-	TSharedPtr<SWidget> DetailsWidget = PropsStructureDetailsView->GetWidget();
-
-	return SNew(SVerticalBox)
-
-		+ SVerticalBox::Slot()
-		.FillHeight(1.0f)
-		.HAlign(HAlign_Fill)
-		[
-			SNew(SHorizontalBox)
-
-			+ SHorizontalBox::Slot()
-				.FillWidth(1.0f)
-				.VAlign(VAlign_Top)
-				[
-					DetailsWidget.ToSharedRef()
-				]
-		];
+	TSharedRef<IDetailsView> DetailsView = PropertyEditor.CreateDetailView(DetailsViewArgs);
+	DetailsView->SetObject(CineAssetToConfigure, true);
+	DetailsPanelSlot->AttachWidget(DetailsView);
 }
 
 

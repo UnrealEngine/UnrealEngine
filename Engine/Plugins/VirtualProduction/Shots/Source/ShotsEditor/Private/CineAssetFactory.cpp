@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CineAssetFactory.h"
-#include "CineAsset.h"
 
 #include "Framework/Application/SlateApplication.h"
 #include "Interfaces/IMainFrameModule.h"
@@ -9,6 +8,7 @@
 #include "MovieScene.h"
 #include "MovieSceneToolsProjectSettings.h"
 #include "UI/CineAsset/SCreateCineAssetWindow.h"
+#include "UObject/Package.h"
 
 #define LOCTEXT_NAMESPACE "CineAssetFactory"
 
@@ -17,6 +17,8 @@ UCineAssetFactory::UCineAssetFactory()
 	SupportedClass = UCineAsset::StaticClass();
 	bCreateNew = true;
 	bEditAfterNew = true;
+
+	CineAssetToConfigure = nullptr;
 }
 
 bool UCineAssetFactory::CanCreateNew() const
@@ -26,20 +28,23 @@ bool UCineAssetFactory::CanCreateNew() const
 
 UObject* UCineAssetFactory::FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn)
 {
-	UCineAsset* NewCineAsset = NewObject<UCineAsset>(InParent, Class, Name, Flags);
+	if (CineAssetToConfigure)
+	{
+		// Update the name, outer package, and flags of the configuration asset to no longer be transient
+		CineAssetToConfigure->Rename(*Name.ToString(), InParent);
+		CineAssetToConfigure->SetFlags(Flags);
+		CineAssetToConfigure->ClearFlags(RF_Transient);
 
-	// Do the same setup that ULevelSequence assets do when they are created
-	NewCineAsset->Initialize();
+		// Do the same setup that ULevelSequence assets do when they are created
+		CineAssetToConfigure->Initialize();
 
-	const UMovieSceneToolsProjectSettings* MovieSceneToolsProjectSettings = GetDefault<UMovieSceneToolsProjectSettings>();
+		const UMovieSceneToolsProjectSettings* MovieSceneToolsProjectSettings = GetDefault<UMovieSceneToolsProjectSettings>();
 
-	FFrameRate TickResolution = NewCineAsset->GetMovieScene()->GetTickResolution();
-	NewCineAsset->GetMovieScene()->SetPlaybackRange((MovieSceneToolsProjectSettings->DefaultStartTime * TickResolution).FloorToFrame(), (MovieSceneToolsProjectSettings->DefaultDuration * TickResolution).FloorToFrame().Value);
+		FFrameRate TickResolution = CineAssetToConfigure->GetMovieScene()->GetTickResolution();
+		CineAssetToConfigure->GetMovieScene()->SetPlaybackRange((MovieSceneToolsProjectSettings->DefaultStartTime * TickResolution).FloorToFrame(), (MovieSceneToolsProjectSettings->DefaultDuration * TickResolution).FloorToFrame().Value);
+	}
 
-	// Configure additional properties of the cine asset based on the setup done in the create window
-	NewCineAsset->Level = CineAssetProperties.Level;
-
-	return NewCineAsset;
+	return CineAssetToConfigure;
 }
 
 bool UCineAssetFactory::ConfigureProperties()
@@ -48,7 +53,11 @@ bool UCineAssetFactory::ConfigureProperties()
 	IMainFrameModule& MainFrame = FModuleManager::LoadModuleChecked<IMainFrameModule>("MainFrame");
 	TSharedPtr<SWindow>	ParentWindow = MainFrame.GetParentWindow();
 
-	TSharedRef<SCreateCineAssetWindow> CreateCineAssetWindow = SNew(SCreateCineAssetWindow);
+	// Create a new transient CineAsset to configure in the UI.
+	// If the configuration is successful, this will turn into the persistent object created by this factory.
+	CineAssetToConfigure = NewObject<UCineAsset>(GetTransientPackage(), NAME_None, RF_Transient);
+
+	TSharedRef<SCreateCineAssetWindow> CreateCineAssetWindow = SNew(SCreateCineAssetWindow, CineAssetToConfigure);
 	FSlateApplication::Get().AddModalWindow(CreateCineAssetWindow, ParentWindow);
 
 	if (CreateCineAssetWindow->ShouldCreateNewAsset() == false)
@@ -56,7 +65,6 @@ bool UCineAssetFactory::ConfigureProperties()
 		return false;
 	}
 
-	CineAssetProperties = CreateCineAssetWindow->GetCineAssetProperties();
 	return true;
 }
 

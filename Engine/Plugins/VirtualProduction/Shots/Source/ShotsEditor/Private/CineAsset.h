@@ -9,7 +9,7 @@
 /** 
  * A cinematic building block that associates a level sequence with a level
  */
-UCLASS()
+UCLASS(HideCategories=Animation)
 class UCineAsset : public ULevelSequence
 {
 	GENERATED_BODY()
@@ -17,6 +17,6 @@ class UCineAsset : public ULevelSequence
 public:
 	UCineAsset() = default;
 
-	UPROPERTY(EditAnywhere, Category = "Default", meta = (AllowedClasses = "/Script/Engine.World"))
+	UPROPERTY(EditAnywhere, Category = "TargetLevel", meta = (AllowedClasses = "/Script/Engine.World"))
 	FSoftObjectPath Level;
 };

@@ -4,7 +4,7 @@
 
 #include "Widgets/SCompoundWidget.h"
 
-#include "CineAssetProperties.h"
+#include "CineAsset.h"
 #include "Widgets/Layout/SSplitter.h"
 #include "Widgets/SWindow.h"
 
@@ -19,20 +19,17 @@ public:
 	SLATE_BEGIN_ARGS(SCreateCineAssetWindow) {}
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs);
+	void Construct(const FArguments& InArgs, UCineAsset* InCineAsset);
 
 	/** Whether a new asset should be created after closing this window */
 	bool ShouldCreateNewAsset() { return bShouldCreateNewAsset; }
-
-	/** Returns the properties needed to configure for the asset that is about to be created */
-	FCineAssetProperties GetCineAssetProperties() { return CineAssetProperties; }
 
 private:
 	/** Creates the menu on the left side of the production wizard */
 	TSharedRef<SWidget> MakeCineTemplatePanel();
 
 	/** Creates the menu on the left side of the production wizard */
-	TSharedRef<SWidget> MakeDetailsPanel();
+	void MakeDetailsPanel();
 
 	/** Creates the buttons on the bottom of the production wizard */
 	TSharedRef<SWidget> MakeButtonsPanel();
@@ -51,6 +48,6 @@ private:
 	/** Whether a new asset should be created after closing this window */
 	bool bShouldCreateNewAsset = false;
 
-	/** The properties needed to configure for the asset that is about to be created */
-	FCineAssetProperties CineAssetProperties;
+	/** Transient object used only by this UI to configure the properties of the new asset that will get created by the Factory */
+	UCineAsset* CineAssetToConfigure = nullptr;
 };
