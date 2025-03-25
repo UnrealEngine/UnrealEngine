@@ -126,7 +126,7 @@ static TAutoConsoleVariable<int32> CVarOpenXRPreferredViewConfiguration(
 static TAutoConsoleVariable<bool> CVarOpenXRInvertAlpha(
 	TEXT("xr.OpenXRInvertAlpha"),
 	false,
-	TEXT("Enables alpha inversion of the backgroud layer if the XR_FB_composition_layer_alpha_blend extension is supported.\n"),
+	TEXT("Enables alpha inversion of the backgroud layer if the XR_EXT_composition_layer_inverted_alpha extension or XR_FB_composition_layer_alpha_blend is supported.\n"),
 	ECVF_Default);
 
 static TAutoConsoleVariable<bool> CVarOpenXRAllowDepthLayer(
@@ -157,7 +157,7 @@ static TAutoConsoleVariable<bool> CVarOpenXRAlphaInvertPass(
 	ECVF_RenderThreadSafe);
 
 namespace {
-	static TSet<XrViewConfigurationType> SupportedViewConfigurations{ XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO, XR_VIEW_CONFIGURATION_TYPE_PRIMARY_QUAD_VARJO };
+	static TSet<XrViewConfigurationType> SupportedViewConfigurations{ XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO, XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO_WITH_FOVEATED_INSET };
 
 	/** Helper function for acquiring the appropriate FSceneViewport */
 	FSceneViewport* FindSceneViewport()
@@ -593,7 +593,7 @@ FVector2D FOpenXRHMD::GetPlayAreaBounds(EHMDTrackingOrigin::Type Origin) const
 		Space = XR_REFERENCE_SPACE_TYPE_LOCAL;
 		break;
 	case EHMDTrackingOrigin::LocalFloor:
-		Space = XR_REFERENCE_SPACE_TYPE_LOCAL_FLOOR_EXT;
+		Space = XR_REFERENCE_SPACE_TYPE_LOCAL_FLOOR;
 		break;
 	case EHMDTrackingOrigin::Stage:
 		Space = XR_REFERENCE_SPACE_TYPE_STAGE;
@@ -687,7 +687,7 @@ bool FOpenXRHMD::GetTrackingOriginTransform(TEnumAsByte<EHMDTrackingOrigin::Type
 		}
 		break;
 	case EHMDTrackingOrigin::LocalFloor:
-		Space = bLocalFloorExtensionSupported? LocalFloorSpace : LocalSpace;
+		Space = bLocalFloorSpaceSupported? LocalFloorSpace : LocalSpace;
 		break;
 	case EHMDTrackingOrigin::Stage:
 		Space = StageSpace;
@@ -994,7 +994,7 @@ void FOpenXRHMD::Recenter(EOrientPositionSelector::Type Selector, float Yaw)
 	XrSpaceLocation DeviceLocation = { XR_TYPE_SPACE_LOCATION, nullptr };
 
 	XrSpace BaseSpace = XR_NULL_HANDLE;
-	if (bLocalFloorExtensionSupported && TrackingSpaceType == XR_REFERENCE_SPACE_TYPE_LOCAL_FLOOR_EXT)
+	if (bLocalFloorSpaceSupported && TrackingSpaceType == XR_REFERENCE_SPACE_TYPE_LOCAL_FLOOR)
 	{
 		BaseSpace = LocalFloorSpace;
 	}
@@ -1097,9 +1097,9 @@ void FOpenXRHMD::SetTrackingOrigin(EHMDTrackingOrigin::Type NewOrigin)
 		return;
 	}
 
-	if (NewOrigin == EHMDTrackingOrigin::LocalFloor && bLocalFloorExtensionSupported)
+	if (NewOrigin == EHMDTrackingOrigin::LocalFloor && bLocalFloorSpaceSupported)
 	{
-		TrackingSpaceType = XR_REFERENCE_SPACE_TYPE_LOCAL_FLOOR_EXT;
+		TrackingSpaceType = XR_REFERENCE_SPACE_TYPE_LOCAL_FLOOR;
 	}
 	else if (NewOrigin == EHMDTrackingOrigin::Local)
 	{
@@ -1124,7 +1124,7 @@ EHMDTrackingOrigin::Type FOpenXRHMD::GetTrackingOrigin() const
 	{
 	case XR_REFERENCE_SPACE_TYPE_STAGE:
 		return EHMDTrackingOrigin::Stage;
-	case XR_REFERENCE_SPACE_TYPE_LOCAL_FLOOR_EXT:
+	case XR_REFERENCE_SPACE_TYPE_LOCAL_FLOOR:
 		return EHMDTrackingOrigin::LocalFloor;
 	case XR_REFERENCE_SPACE_TYPE_LOCAL:
 		return EHMDTrackingOrigin::Local;
@@ -1333,7 +1333,7 @@ EStereoscopicPass FOpenXRHMD::GetViewPassForIndex(bool bStereoRequested, int32 V
 	if (!bStereoRequested)
 		return EStereoscopicPass::eSSP_FULL;
 
-	if (SelectedViewConfigurationType == XR_VIEW_CONFIGURATION_TYPE_PRIMARY_QUAD_VARJO)
+	if (SelectedViewConfigurationType == XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO_WITH_FOVEATED_INSET)
 	{
 		return ViewIndex % 2 == 0 ? EStereoscopicPass::eSSP_PRIMARY : EStereoscopicPass::eSSP_SECONDARY;
 	}
@@ -1342,7 +1342,7 @@ EStereoscopicPass FOpenXRHMD::GetViewPassForIndex(bool bStereoRequested, int32 V
 
 uint32 FOpenXRHMD::GetLODViewIndex() const
 {
-	if (SelectedViewConfigurationType == XR_VIEW_CONFIGURATION_TYPE_PRIMARY_QUAD_VARJO)
+	if (SelectedViewConfigurationType == XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO_WITH_FOVEATED_INSET)
 	{
 		return EStereoscopicEye::eSSE_LEFT_EYE_SIDE;
 	}
@@ -1621,7 +1621,7 @@ bool CheckPlatformAcquireOnAnyThreadSupport(const XrInstanceProperties& Instance
 	return false;
 }
 
-FOpenXRHMD::FOpenXRHMD(const FAutoRegister& AutoRegister, XrInstance InInstance, TRefCountPtr<FOpenXRRenderBridge>& InRenderBridge, TArray<const char*> InEnabledExtensions, TArray<IOpenXRExtensionPlugin*> InExtensionPlugins, IARSystemSupport* ARSystemSupport)
+FOpenXRHMD::FOpenXRHMD(const FAutoRegister& AutoRegister, XrInstance InInstance, TRefCountPtr<FOpenXRRenderBridge>& InRenderBridge, TArray<const char*> InEnabledExtensions, TArray<IOpenXRExtensionPlugin*> InExtensionPlugins, IARSystemSupport* ARSystemSupport, EOpenXRAPIVersion InOpenXRAPIVersion)
 	: FHeadMountedDisplayBase(ARSystemSupport)
 	, FHMDSceneViewExtension(AutoRegister)
 	, FOpenXRAssetManager(InInstance, this)
@@ -1642,6 +1642,7 @@ FOpenXRHMD::FOpenXRHMD(const FAutoRegister& AutoRegister, XrInstance InInstance,
 	, InputModule(nullptr)
 	, ExtensionPlugins(std::move(InExtensionPlugins))
 	, Instance(InInstance)
+	, OpenXRAPIVersion(InOpenXRAPIVersion)
 	, System(XR_NULL_SYSTEM_ID)
 	, Session(XR_NULL_HANDLE)
 	, LocalSpace(XR_NULL_HANDLE)
@@ -1664,6 +1665,8 @@ FOpenXRHMD::FOpenXRHMD(const FAutoRegister& AutoRegister, XrInstance InInstance,
 	, LayerColorBias{ 0.0f, 0.0f, 0.0f, 0.0f }
 	, bxrGetSystemPropertiesSuccessful(false)
 {
+	check(OpenXRAPIVersion != EOpenXRAPIVersion::V_INVALID);
+
 	InstanceProperties = { XR_TYPE_INSTANCE_PROPERTIES, nullptr };
 	XR_ENSURE(xrGetInstanceProperties(Instance, &InstanceProperties));
 	InstanceProperties.runtimeName[XR_MAX_RUNTIME_NAME_SIZE - 1] = 0; // Ensure the name is null terminated.
@@ -1687,9 +1690,9 @@ FOpenXRHMD::FOpenXRHMD(const FAutoRegister& AutoRegister, XrInstance InInstance,
 	bFoveationExtensionSupported &= IsExtensionEnabled(XR_FB_FOVEATION_VULKAN_EXTENSION_NAME) && GRHISupportsAttachmentVariableRateShading && GRHIVariableRateShadingImageDataType == VRSImage_Fractional;
 #endif
 
-	bLocalFloorExtensionSupported = IsExtensionEnabled(XR_EXT_LOCAL_FLOOR_EXTENSION_NAME);
+	bLocalFloorSpaceSupported = IsOpenXRAPIVersionMet(EOpenXRAPIVersion::V_1_1) || IsExtensionEnabled(XR_EXT_LOCAL_FLOOR_EXTENSION_NAME);
 
-#if PLATFORM_HOLOLENS || PLATFORM_ANDROID
+#if PLATFORM_ANDROID
 	bIsStandaloneStereoOnlyDevice = IStereoRendering::IsStartInVR();
 #else
 	for (IOpenXRExtensionPlugin* Module : ExtensionPlugins)
@@ -1917,7 +1920,6 @@ void FOpenXRHMD::EnumerateViews(FPipelinedFrameState& PipelineState)
 	}
 }
 
-#if !PLATFORM_HOLOLENS
 void FOpenXRHMD::BuildOcclusionMeshes()
 {
 	SCOPED_NAMED_EVENT(BuildOcclusionMeshes, FColor::Red);
@@ -2040,7 +2042,6 @@ bool FOpenXRHMD::BuildOcclusionMesh(XrVisibilityMaskTypeKHR Type, int View, FHMD
 
 	return true;
 }
-#endif
 
 #if WITH_EDITOR
 // Show a warning that the editor will require a restart
@@ -2232,10 +2233,10 @@ bool FOpenXRHMD::OnStereoStartup()
 	SpaceInfo.referenceSpaceType = XR_REFERENCE_SPACE_TYPE_LOCAL;
 	XR_ENSURE(xrCreateReferenceSpace(Session, &SpaceInfo, &LocalSpace));
 
-	if(bLocalFloorExtensionSupported)
+	if(bLocalFloorSpaceSupported)
 	{
-		ensure(ReferenceSpaces.Contains(XR_REFERENCE_SPACE_TYPE_LOCAL_FLOOR_EXT));
-		SpaceInfo.referenceSpaceType = XR_REFERENCE_SPACE_TYPE_LOCAL_FLOOR_EXT;
+		ensure(ReferenceSpaces.Contains(XR_REFERENCE_SPACE_TYPE_LOCAL_FLOOR));
+		SpaceInfo.referenceSpaceType = XR_REFERENCE_SPACE_TYPE_LOCAL_FLOOR;
 		XR_ENSURE(xrCreateReferenceSpace(Session, &SpaceInfo, &LocalFloorSpace));
 	}
 
@@ -2268,10 +2269,10 @@ bool FOpenXRHMD::OnStereoStartup()
 	{
 		TrackingSpaceType = XR_REFERENCE_SPACE_TYPE_STAGE;
 	}
-	else if (bLocalFloorExtensionSupported)
+	else if (bLocalFloorSpaceSupported)
 	{
-		ensure(ReferenceSpaces.Contains(XR_REFERENCE_SPACE_TYPE_LOCAL_FLOOR_EXT));
-		TrackingSpaceType = XR_REFERENCE_SPACE_TYPE_LOCAL_FLOOR_EXT;
+		ensure(ReferenceSpaces.Contains(XR_REFERENCE_SPACE_TYPE_LOCAL_FLOOR));
+		TrackingSpaceType = XR_REFERENCE_SPACE_TYPE_LOCAL_FLOOR;
 	}
 	else
 	{
@@ -2313,14 +2314,12 @@ bool FOpenXRHMD::OnStereoStartup()
 		}
 	}
 
-#if !PLATFORM_HOLOLENS
 	if (!bUseExtensionSpectatorScreenController && !bIsStandaloneStereoOnlyDevice)
 	{
 		SpectatorScreenController = MakeUnique<FDefaultSpectatorScreenController>(this);
 		UE_LOG(LogHMD, Verbose, TEXT("OpenXR using base spectator screen."));
 	}
 	else
-#endif
 	{
 		if (SpectatorScreenController == nullptr)
 		{
@@ -3252,12 +3251,10 @@ void FOpenXRHMD::OnBeginRendering_RenderThread(FRHICommandListImmediate& RHICmdL
 		}
 	}
 	
-#if !PLATFORM_HOLOLENS
 	if (bHiddenAreaMaskSupported && bNeedReBuildOcclusionMesh)
 	{
 		BuildOcclusionMeshes();
 	}
-#endif
 
 	// Guard prediction-dependent calls from being invoked (LocateViews, BeginFrame, etc)
 	if (bIsRunning && PipelinedFrameStateRendering.bXrFrameStateUpdated)
@@ -3852,16 +3849,23 @@ void FOpenXRHMD::OnFinishRendering_RHIThread(IRHICommandContext& RHICmdContext)
 			Layer.views = PipelinedLayerStateRHI.ProjectionLayers.GetData();
 			Headers.Add(reinterpret_cast<XrCompositionLayerBaseHeader*>(&Layer));
 
-			if(IsExtensionEnabled(XR_FB_COMPOSITION_LAYER_ALPHA_BLEND_EXTENSION_NAME) &&
-				bOpenXRInvertAlphaCvarCachedValue)
+			if (bOpenXRInvertAlphaCvarCachedValue)
 			{
-				LayerAlphaBlend.next = const_cast<void*>(Layer.next);
-				LayerAlphaBlend.srcFactorColor = PipelinedLayerStateRHI.BasePassLayerBlendParams.srcFactorColor;
-				LayerAlphaBlend.dstFactorColor = PipelinedLayerStateRHI.BasePassLayerBlendParams.dstFactorColor;
-				LayerAlphaBlend.srcFactorAlpha = PipelinedLayerStateRHI.BasePassLayerBlendParams.srcFactorAlpha;
-				LayerAlphaBlend.dstFactorAlpha = PipelinedLayerStateRHI.BasePassLayerBlendParams.dstFactorAlpha;
+				// These two extensions do the same thing, the first one is more modern.  The second is to keep older runtimes functioning.
+				if(IsExtensionEnabled(XR_EXT_COMPOSITION_LAYER_INVERTED_ALPHA_EXTENSION_NAME))
+				{
+					Layer.layerFlags |= XR_COMPOSITION_LAYER_INVERTED_ALPHA_BIT_EXT;
+				}
+				else if (IsExtensionEnabled(XR_FB_COMPOSITION_LAYER_ALPHA_BLEND_EXTENSION_NAME))
+				{
+					LayerAlphaBlend.next = const_cast<void*>(Layer.next);
+					LayerAlphaBlend.srcFactorColor = PipelinedLayerStateRHI.BasePassLayerBlendParams.srcFactorColor;
+					LayerAlphaBlend.dstFactorColor = PipelinedLayerStateRHI.BasePassLayerBlendParams.dstFactorColor;
+					LayerAlphaBlend.srcFactorAlpha = PipelinedLayerStateRHI.BasePassLayerBlendParams.srcFactorAlpha;
+					LayerAlphaBlend.dstFactorAlpha = PipelinedLayerStateRHI.BasePassLayerBlendParams.dstFactorAlpha;
 
-				Layer.next = &LayerAlphaBlend;
+					Layer.next = &LayerAlphaBlend;
+				}
 			}
 
 			if (bCompositionLayerColorScaleBiasSupported)

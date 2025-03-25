@@ -268,6 +268,7 @@ FOpenXRInputPlugin::FOpenXRInput::FOpenXRInput(IXRTrackingSystem* InTrackingSyst
 	, bActionsAttached(false)
 	, bDirectionalBindingSupported(false)
 	, bPalmPoseSupported(false)
+	, bGripSurfacePoseSupported(false)
 	, bActionSetPrioritySupported(false)
 	, MessageHandler(new FGenericApplicationMessageHandler())
 {
@@ -279,6 +280,7 @@ FOpenXRInputPlugin::FOpenXRInput::FOpenXRInput(IXRTrackingSystem* InTrackingSyst
 		Instance = OpenXRHMD->GetInstance();
 		bDirectionalBindingSupported = OpenXRHMD->IsExtensionEnabled(XR_EXT_DPAD_BINDING_EXTENSION_NAME);
 		bPalmPoseSupported = OpenXRHMD->IsExtensionEnabled(XR_EXT_PALM_POSE_EXTENSION_NAME);
+		bGripSurfacePoseSupported = OpenXRHMD->IsOpenXRAPIVersionMet(EOpenXRAPIVersion::V_1_1);
 		bActionSetPrioritySupported = OpenXRHMD->IsExtensionEnabled(XR_EXT_ACTIVE_ACTION_SET_PRIORITY_EXTENSION_NAME);
 
 		// Note: AnyHand needs special handling because it tries left then falls back to right in each call.
@@ -500,7 +502,17 @@ bool FOpenXRInputPlugin::FOpenXRInput::BuildActions(XrSession Session)
 				Controllers[EControllerHand::Right].AimAction, FOpenXRPath("/user/hand/right/input/aim/pose")
 				});
 
-			if (bPalmPoseSupported)
+			// Favor the openxr 1.1 core spec version, then the 1.0 extension, then fall back to the grip just so we have something.
+			if (bGripSurfacePoseSupported)
+			{
+				Profile.Bindings.Add(XrActionSuggestedBinding{
+					Controllers[EControllerHand::Left].PalmAction, FOpenXRPath("/user/hand/left/input/grip_surface/pose")
+					});
+				Profile.Bindings.Add(XrActionSuggestedBinding{
+					Controllers[EControllerHand::Right].PalmAction, FOpenXRPath("/user/hand/right/input/grip_surface/pose")
+					});
+			}
+			else if (bPalmPoseSupported)
 			{
 				Profile.Bindings.Add(XrActionSuggestedBinding{
 					Controllers[EControllerHand::Left].PalmAction, FOpenXRPath("/user/hand/left/input/palm_ext/pose")

@@ -8,6 +8,8 @@
 #include "Templates/RefCounting.h"
 #include <openxr/openxr.h>
 
+enum class EOpenXRAPIVersion : uint32;
+
 class FOpenXRHMDModule : public IOpenXRHMDModule
 {
 public:
@@ -52,6 +54,7 @@ public:
 private:
 	void* LoaderHandle;
 	XrInstance Instance;
+	EOpenXRAPIVersion InstanceOpenXRAPIVersion;
 	TSet<FString> AvailableExtensions;
 	TSet<FString> AvailableLayers;
 	TArray<const char*> EnabledExtensions;

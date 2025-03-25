@@ -170,6 +170,7 @@ public:
 		bool bActionsAttached;
 		bool bDirectionalBindingSupported;
 		bool bPalmPoseSupported;
+		bool bGripSurfacePoseSupported;
 		bool bActionSetPrioritySupported;
 
 		/**

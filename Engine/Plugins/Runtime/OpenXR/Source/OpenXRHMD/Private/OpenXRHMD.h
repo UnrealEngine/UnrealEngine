@@ -298,13 +298,13 @@ public:
 	{
 		return SharedThis(this);
 	}
-#if !PLATFORM_HOLOLENS
+
 	// Native stereo layers severely impact performance on Hololens
 	virtual class IStereoLayers* GetStereoLayers() override
 	{
 		return this;
 	}
-#endif
+
 	virtual void GetMotionControllerData(UObject* WorldContext, const EControllerHand Hand, FXRMotionControllerData& MotionControllerData) override;
 	virtual void GetMotionControllerState(UObject* WorldContext, const EXRSpaceType XRSpaceType, const EControllerHand Hand, const EXRControllerPoseType XRControllerPoseType, FXRMotionControllerState& MotionControllerState) override;
 	virtual void GetHandTrackingState(UObject* WorldContext, const EXRSpaceType XRSpaceType, const EControllerHand Hand, FXRHandTrackingState& HandTrackingState) override;
@@ -451,7 +451,7 @@ private:
 
 public:
 	/** Constructor */
-	FOpenXRHMD(const FAutoRegister&, XrInstance InInstance, TRefCountPtr<FOpenXRRenderBridge>& InRenderBridge, TArray<const char*> InEnabledExtensions, TArray<class IOpenXRExtensionPlugin*> InExtensionPlugins, IARSystemSupport* ARSystemSupport);
+	FOpenXRHMD(const FAutoRegister&, XrInstance InInstance, TRefCountPtr<FOpenXRRenderBridge>& InRenderBridge, TArray<const char*> InEnabledExtensions, TArray<class IOpenXRExtensionPlugin*> InExtensionPlugins, IARSystemSupport* ARSystemSupport, EOpenXRAPIVersion InOpenXRAPIVersion);
 
 
 	/** Destructor */
@@ -476,6 +476,8 @@ public:
 	XrPath GetTrackedDevicePath(const int32 DeviceId) override;
 	XrSpace GetTrackedDeviceSpace(const int32 DeviceId) override;
 	bool IsExtensionEnabled(const FString& Name) const override { return EnabledExtensions.Contains(Name); }
+	bool IsOpenXRAPIVersionMet(EOpenXRAPIVersion RequiredVersion) const override { return OpenXRAPIVersion >= RequiredVersion; }
+
 	XrInstance GetInstance() override { return Instance; }
 	XrSystemId GetSystem() override { return System; }
 	XrSession GetSession() override { return Session; }
@@ -533,6 +535,7 @@ private:
 	IOpenXRInputModule*		InputModule;
 	TArray<class IOpenXRExtensionPlugin*> ExtensionPlugins;
 	XrInstance				Instance;
+	EOpenXRAPIVersion		OpenXRAPIVersion;
 	XrSystemId				System;
 	XrSession				Session;
 	XrSpace					LocalSpace;
@@ -586,7 +589,7 @@ private:
 	TUniquePtr<FFBFoveationImageGenerator> FBFoveationImageGenerator;
 	bool					bFoveationExtensionSupported;
 	bool					bRuntimeFoveationSupported;
-	bool					bLocalFloorExtensionSupported;
+	bool					bLocalFloorSpaceSupported;
 
 	XrColor4f				LayerColorScale;
 	XrColor4f				LayerColorBias;

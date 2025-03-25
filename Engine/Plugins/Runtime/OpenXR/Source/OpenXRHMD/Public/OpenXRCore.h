@@ -153,6 +153,13 @@ enum class EOpenXRLayerCreationFlags : uint32
 
 ENUM_CLASS_FLAGS(EOpenXRLayerCreationFlags);
 
+enum class EOpenXRAPIVersion : uint32
+{
+	V_INVALID,
+	V_1_0,
+	V_1_1,
+};
+
 /**
  * XrPath wrapper with convenience functions
  */

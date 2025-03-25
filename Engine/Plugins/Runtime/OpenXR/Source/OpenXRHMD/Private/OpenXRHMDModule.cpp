@@ -53,6 +53,7 @@ IMPLEMENT_MODULE( FOpenXRHMDModule, OpenXRHMD )
 FOpenXRHMDModule::FOpenXRHMDModule()
 	: LoaderHandle(nullptr)
 	, Instance(XR_NULL_HANDLE)
+	, InstanceOpenXRAPIVersion(EOpenXRAPIVersion::V_INVALID)
 	, RenderBridge(nullptr)
 	, OculusAudioInputDevice()
 	, OculusAudioOutputDevice()
@@ -84,7 +85,7 @@ TSharedPtr< class IXRTrackingSystem, ESPMode::ThreadSafe > FOpenXRHMDModule::Cre
 		return nullptr;
 	}
 
-	auto OpenXRHMD = FSceneViewExtensions::NewExtension<FOpenXRHMD>(Instance, RenderBridge, EnabledExtensions, ExtensionPlugins, ARSystem);
+	auto OpenXRHMD = FSceneViewExtensions::NewExtension<FOpenXRHMD>(Instance, RenderBridge, EnabledExtensions, ExtensionPlugins, ARSystem, InstanceOpenXRAPIVersion);
 	if (OpenXRHMD->IsInitialized())
 	{
 		ARModule->SetTrackingSystem(OpenXRHMD.Get());
@@ -240,7 +241,7 @@ bool FOpenXRHMDModule::IsStandaloneStereoOnlyDevice()
 			}
 		}
 
-#if PLATFORM_HOLOLENS || PLATFORM_ANDROID
+#if PLATFORM_ANDROID
 		return IStereoRendering::IsStartInVR();
 #endif
 	}
@@ -435,21 +436,6 @@ PFN_xrGetInstanceProcAddr FOpenXRHMDModule::GetDefaultLoader()
 	FString BinariesPath = FPaths::EngineDir() / FString(TEXT("Binaries/ThirdParty/OpenXR/linux/x86_64-unknown-linux-gnu"));
 	FString LoaderName = "libopenxr_loader.so";
 	LoaderHandle = FPlatformProcess::GetDllHandle(*(BinariesPath / LoaderName)); 
-#elif PLATFORM_HOLOLENS
-#ifndef PLATFORM_64BITS
-#error HoloLens platform does not currently support 32-bit. 32-bit OpenXR loader binaries are needed.
-#endif
-
-#if PLATFORM_CPU_ARM_FAMILY
-	FString BinariesPath = FPaths::EngineDir() / FString(TEXT("Binaries/ThirdParty/OpenXR/hololens/arm64"));
-#elif PLATFORM_CPU_X86_FAMILY
-	FString BinariesPath = FPaths::EngineDir() / FString(TEXT("Binaries/ThirdParty/OpenXR/hololens/x64"));
-#else
-#error Unsupported CPU family for the HoloLens platform.
-#endif
-
-	FString LoaderName = "openxr_loader.dll";
-	LoaderHandle = FPlatformProcess::GetDllHandle(*(BinariesPath / LoaderName)); 
 #elif PLATFORM_ANDROID
 	FString LoaderName = "libopenxr_loader.so";
 	LoaderHandle = FPlatformProcess::GetDllHandle(*LoaderName);
@@ -573,6 +559,7 @@ bool FOpenXRHMDModule::GetOptionalExtensions(TArray<const ANSICHAR*>& OutExtensi
 	OutExtensions.Add(XR_EXT_PALM_POSE_EXTENSION_NAME);
 	OutExtensions.Add(XR_EXT_ACTIVE_ACTION_SET_PRIORITY_EXTENSION_NAME);
 	OutExtensions.Add(XR_FB_COMPOSITION_LAYER_ALPHA_BLEND_EXTENSION_NAME);
+	OutExtensions.Add(XR_EXT_COMPOSITION_LAYER_INVERTED_ALPHA_EXTENSION_NAME);
 	OutExtensions.Add(XR_FB_FOVEATION_EXTENSION_NAME);
 	OutExtensions.Add(XR_FB_SWAPCHAIN_UPDATE_STATE_EXTENSION_NAME);
 	OutExtensions.Add(XR_FB_FOVEATION_CONFIGURATION_EXTENSION_NAME); 
@@ -780,8 +767,9 @@ bool FOpenXRHMDModule::InitInstance()
 	Info.applicationInfo.applicationVersion = static_cast<uint32>(BuildSettings::GetCurrentChangelist()) | (BuildSettings::IsLicenseeVersion() ? 0x80000000 : 0);
 	FPlatformString::Convert((UTF8CHAR*)Info.applicationInfo.engineName, XR_MAX_ENGINE_NAME_SIZE, *EngineName, EngineName.Len() + 1);
 	Info.applicationInfo.engineVersion = (uint32)(FEngineVersion::Current().GetMinor() << 16 | FEngineVersion::Current().GetPatch());
-	Info.applicationInfo.apiVersion = XR_CURRENT_API_VERSION;
 
+
+	Info.applicationInfo.apiVersion = 0; // We will overwrite this setting in TryCreateInstance and potentially try multiple versions
 	Info.enabledApiLayerCount = Layers.Num();
 	Info.enabledApiLayerNames = Layers.GetData();
 
@@ -864,242 +852,295 @@ bool FOpenXRHMDModule::TryCreateInstance(XrInstanceCreateInfo& Info)
 		Info.next = Module->OnCreateInstance(this, Info.next);
 	}
 
-	XrResult Result = xrCreateInstance(&Info, &Instance);
-	if (XR_FAILED(Result))
+	// Try each api version that is enabled last to first.
+	bool bIsOpenXR1_1Enabled = true;
+	bool bIsOpenXR1_0Enabled = true;
 	{
-		if (Result == XR_ERROR_EXTENSION_NOT_PRESENT)
+		// Read the ini.  This code can run so early that we cannot use a default object to load this more easily.
+		// Note the settings are true by default, so if we don't find a setting we use true.
+		bool bFoundValue = false;
+		if (GConfig->GetBool(TEXT("/Script/OpenXRHMD.OpenXRHMDSettings"), TEXT("bIsOpenXR1_1Enabled"), bFoundValue, GGameIni))
 		{
-			// An extension we requested is not supported, but we normally only add extensions that must be supported and extensions that were listed to us by the runtime, so how did we get into this situation?
-			// A badly behaving layer might add an extension into the available extensions list, but then not remove it before the runtime sees that list causing the runtime to fail instance creation with XR_ERROR_EXTENSION_NOT_PRESENT.
-			// Therefore we have a ProblematicOpenXRApiLayerInfos config setting to define layers that might give us bad extensions which we can then try to create an instance without.
+			bIsOpenXR1_1Enabled = bFoundValue;
+		}
+		if (GConfig->GetBool(TEXT("/Script/OpenXRHMD.OpenXRHMDSettings"), TEXT("bIsOpenXR1_0Enabled"), bFoundValue, GGameIni))
+		{
+			bIsOpenXR1_0Enabled = bFoundValue;
+		}
+	}
 
-			// Read the ini.  This code can run so early that we cannot use a default object to load this more easily.
-			TArray<FProblematicOpenXRApiLayerInfo> ProblematicOpenXRApiLayerInfos;
+	XrResult Result = XR_ERROR_API_VERSION_UNSUPPORTED;
+	if (bIsOpenXR1_1Enabled)
+	{
+		Info.applicationInfo.apiVersion = XR_API_VERSION_1_1;
+		Result = xrCreateInstance(&Info, &Instance);
+		if (XR_SUCCEEDED(Result))
+		{
+			UE_LOG(LogHMD, Log, TEXT("xrCreateInstance succeeded with XR_API_VERSION_1_1"));
+			InstanceOpenXRAPIVersion = EOpenXRAPIVersion::V_1_1;
+		}
+	}
+
+	if (Result == XR_ERROR_API_VERSION_UNSUPPORTED && bIsOpenXR1_0Enabled)
+	{
+		Info.applicationInfo.apiVersion = XR_API_VERSION_1_0;
+		Result = xrCreateInstance(&Info, &Instance);
+		if (XR_SUCCEEDED(Result))
+		{
+			UE_LOG(LogHMD, Log, TEXT("xrCreateInstance succeeded with XR_API_VERSION_1_0"));
+			InstanceOpenXRAPIVersion = EOpenXRAPIVersion::V_1_0;
+		}
+	}
+
+	// Attempt to deal with problematic extensions
+	if (Result == XR_ERROR_EXTENSION_NOT_PRESENT)
+	{
+		// An extension we requested is not supported, but we normally only add extensions that must be supported and extensions that were listed to us by the runtime, so how did we get into this situation?
+		// A badly behaving layer might add an extension into the available extensions list, but then not remove it before the runtime sees that list causing the runtime to fail instance creation with XR_ERROR_EXTENSION_NOT_PRESENT.
+		// Therefore we have a ProblematicOpenXRApiLayerInfos config setting to define layers that might give us bad extensions which we can then try to create an instance without.
+
+		// Read the ini.  This code can run so early that we cannot use a default object to load this more easily.
+		TArray<FProblematicOpenXRApiLayerInfo> ProblematicOpenXRApiLayerInfos;
+		{
+			TArray<FString> ProblematicOpenXRApiLayerInfoStrings;
+			GConfig->GetArray(TEXT("OpenXR"), TEXT("ProblematicOpenXRApiLayerInfos"), ProblematicOpenXRApiLayerInfoStrings, GEngineIni);
+			ProblematicOpenXRApiLayerInfos.Reserve(ProblematicOpenXRApiLayerInfoStrings.Num());
+			for (FString& Str : ProblematicOpenXRApiLayerInfoStrings)
 			{
-				TArray<FString> ProblematicOpenXRApiLayerInfoStrings;
-				GConfig->GetArray(TEXT("OpenXR"), TEXT("ProblematicOpenXRApiLayerInfos"), ProblematicOpenXRApiLayerInfoStrings, GEngineIni);
-				ProblematicOpenXRApiLayerInfos.Reserve(ProblematicOpenXRApiLayerInfoStrings.Num());
-				for (FString& Str : ProblematicOpenXRApiLayerInfoStrings)
+				ProblematicOpenXRApiLayerInfos.Emplace(Str);
+			}
+		}
+
+		if (ProblematicOpenXRApiLayerInfos.Num() > 0)
+		{
+			// Copy the currently active ProblematicLayerInfos that have ExtensionsAddedToFallbackWithout into a new array.
+			TArray<const FProblematicOpenXRApiLayerInfo*> ActiveProblematicLayerInfos;
+			{
+				TArray<XrApiLayerProperties> ActiveLayerProperties;
+				EnumerateOpenXRApiLayers(ActiveLayerProperties);
+				TMap<FString, int> ActiveLayerPropertyNameMap;
+				for (int i = 0; i < ActiveLayerProperties.Num(); ++i)
 				{
-					ProblematicOpenXRApiLayerInfos.Emplace(Str);
+					ActiveLayerPropertyNameMap.Add(ActiveLayerProperties[i].layerName, ActiveLayerProperties[i].layerVersion);
+				}
+				for (const FProblematicOpenXRApiLayerInfo& ProblematicLayerInfo : ProblematicOpenXRApiLayerInfos)
+				{
+					// Skip if no extension specified.
+					if (ProblematicLayerInfo.ExtensionAddedToFallbackWithout.Len() == 0)
+					{
+						continue;
+					}
+					// Check if this one is active.
+					int* Found = ActiveLayerPropertyNameMap.Find(ProblematicLayerInfo.Name);
+					if (Found)
+					{
+						if ((ProblematicLayerInfo.MinVersion == 0 && ProblematicLayerInfo.MaxVersion == 0) || (*Found >= ProblematicLayerInfo.MinVersion && *Found <= ProblematicLayerInfo.MaxVersion))
+						{
+							ActiveProblematicLayerInfos.Add(&ProblematicLayerInfo);
+						}
+					}
 				}
 			}
 
-			if (ProblematicOpenXRApiLayerInfos.Num() > 0)
+			if (ActiveProblematicLayerInfos.Num() > 0)
 			{
-				// Copy the currently active ProblematicLayerInfos that have ExtensionsAddedToFallbackWithout into a new array.
-				TArray<const FProblematicOpenXRApiLayerInfo*> ActiveProblematicLayerInfos;
+				UE_LOG(LogHMD, Log, TEXT("Failed to create an OpenXR instance with all of the extensions that are enabled.  The OpenXR runtime says it does not support all of those. "
+					"We have a list of Problematic OpenXR ApiLayers that may be adding extensions that are not supported by the runtime. "  
+					"We can try disabling those extensions to see if we can find a set that the runtime will create an instance for. "
+					"Sadly this is a combinatorial process."));
+				if (UE_LOG_ACTIVE(LogHMD, Log))
 				{
-					TArray<XrApiLayerProperties> ActiveLayerProperties;
-					EnumerateOpenXRApiLayers(ActiveLayerProperties);
-					TMap<FString, int> ActiveLayerPropertyNameMap;
-					for (int i = 0; i < ActiveLayerProperties.Num(); ++i)
+					UE_LOG(LogHMD, Log, TEXT("Problematic Layer Extension Information for currently active OpenXRApiLayers:"));
+					for (const FProblematicOpenXRApiLayerInfo* LayerInfo : ActiveProblematicLayerInfos)
 					{
-						ActiveLayerPropertyNameMap.Add(ActiveLayerProperties[i].layerName, ActiveLayerProperties[i].layerVersion);
+						UE_LOG(LogHMD, Log, TEXT("  Layer: %s  Version: %i-%i  Extension: %s"), *LayerInfo->Name, LayerInfo->MinVersion, LayerInfo->MaxVersion, *LayerInfo->ExtensionAddedToFallbackWithout);
 					}
-					for (const FProblematicOpenXRApiLayerInfo& ProblematicLayerInfo : ProblematicOpenXRApiLayerInfos)
+				}
+
+				// Build a list of all of the problematic extensions, as ansi char pointers from the EnabledExtensions list.
+				TArray<const char*> ProblematicExtensionList;
+				{
+					TSet<const FString*> ProblematicExtensionSet;
+					for (const FProblematicOpenXRApiLayerInfo* LayerInfo : ActiveProblematicLayerInfos)
 					{
-						// Skip if no extension specified.
-						if (ProblematicLayerInfo.ExtensionAddedToFallbackWithout.Len() == 0)
+						ProblematicExtensionSet.Add(&(LayerInfo->ExtensionAddedToFallbackWithout));
+					}
+					ProblematicExtensionList.Reserve(ProblematicExtensionSet.Num());
+					for (const FString* ProblematicExtension : ProblematicExtensionSet)
+					{
+						auto ProblematicExtensionConverter = StringCast<ANSICHAR>(**ProblematicExtension);
+						const char* ProblematicExtensionCStr = ProblematicExtensionConverter.Get();
+						for (uint32_t i = 0; i < Info.enabledExtensionCount; ++i)
 						{
-							continue;
-						}
-						// Check if this one is active.
-						int* Found = ActiveLayerPropertyNameMap.Find(ProblematicLayerInfo.Name);
-						if (Found)
-						{
-							if ((ProblematicLayerInfo.MinVersion == 0 && ProblematicLayerInfo.MaxVersion == 0) || (*Found >= ProblematicLayerInfo.MinVersion && *Found <= ProblematicLayerInfo.MaxVersion))
+							const char* EnabledExtension = Info.enabledExtensionNames[i];
+							if (FCStringAnsi::Strncmp(ProblematicExtensionCStr, EnabledExtension, XR_MAX_EXTENSION_NAME_SIZE) == 0)
 							{
-								ActiveProblematicLayerInfos.Add(&ProblematicLayerInfo);
+								ProblematicExtensionList.Add(EnabledExtension);
 							}
 						}
 					}
 				}
 
-				if (ActiveProblematicLayerInfos.Num() > 0)
+				// Create a list of enabled extensions excluding the problematic ones.
+				TArray<const char*> LocalEnabledExtensions;
+				LocalEnabledExtensions.Reserve(Info.enabledExtensionCount);
+				for (uint32_t i = 0; i < Info.enabledExtensionCount; i++)
 				{
-					UE_LOG(LogHMD, Log, TEXT("Failed to create an OpenXR instance with all of the extensions that are enabled.  The OpenXR runtime says it does not support all of those. "
-						"We we have a list of Problematic OpenXR ApiLayers that may be adding extensions that are not supported by the runtime. "  
-						"We can try disabling those extensions to see if we can find a set that the runtime will create an instance for. "
-						"Sadly this is a combinatorial process."));
+					const char* EnabledExtension = Info.enabledExtensionNames[i];
+					if (!ProblematicExtensionList.Contains(EnabledExtension))
+					{
+						LocalEnabledExtensions.Add(EnabledExtension);
+					}
+				}
+
+				// Try to xrCreateInstance with each combination until one succeeds or all fail							
+				
+				// So now we have a list of non-problematic extensions (LocalEnabledExtensions) and a list of problematic ones (ProblematicExtensionList).  
+				// We want to try enabling the problematic extensions, exploring all combinations, and last we will try enabling none of them.
+				// This whole algorithm is N^2, but N is actually always 1 right now.  We will just clamp N to 3 and assert.  If we actually want to use it with more
+				// It'll need some kind of rewrite.
+				const int StartIndex = LocalEnabledExtensions.Num();
+				int32 NumProblematicExtensions = ProblematicExtensionList.Num();
+				check(NumProblematicExtensions < 64);
+				check(NumProblematicExtensions <= 3);
+				NumProblematicExtensions = FMath::Max(NumProblematicExtensions, 3);
+				uint64 Bitfield = (1ull << (NumProblematicExtensions)) - 1;  // Get a 1 for each extension.
+				do
+				{
+					--Bitfield; // We do this first because we already tried with all enabled.
+
+					// Enable some of the problematic extensions
+					LocalEnabledExtensions.SetNum(StartIndex, EAllowShrinking::No); // Shrink off problematic ones from previous iterations
+					for (int i = 0; i < NumProblematicExtensions; ++i)
+					{
+						if (((Bitfield >> i) & 1) == 1)
+						{
+							LocalEnabledExtensions.Add(ProblematicExtensionList[i]);
+						}
+					}
+
+					// Fill in the Instance creation info struct
+					LocalInfo.enabledExtensionCount = LocalEnabledExtensions.Num();
+					LocalInfo.enabledExtensionNames = LocalEnabledExtensions.GetData();
+
+					// Figure out which extensionplugins need to be disabled because their required extensions are disabled.
+					TArray<IOpenXRExtensionPlugin*> LocalExtensionPlugins = ExtensionPlugins;
+					TArray<IOpenXRExtensionPlugin*> LocallyDisabledExtensionPlugins;
+					for (int i = LocalExtensionPlugins.Num() - 1; i >= 0 ; --i)
+					{
+						IOpenXRExtensionPlugin* ExtensionPlugin = LocalExtensionPlugins[i];
+
+						TArray<const ANSICHAR*> RequiredExtensions;
+						if (!ExtensionPlugin->GetRequiredExtensions(RequiredExtensions))
+						{
+							UE_LOG(LogHMD, Error, TEXT("Could not get required OpenXR extensions."));
+							return false;
+						}
+						bool bAllRequiredAreEnabled = true;
+						for (const ANSICHAR* Required : RequiredExtensions)
+						{
+							if (!LocalEnabledExtensions.Contains(Required))
+							{
+								bAllRequiredAreEnabled = false;
+								LocallyDisabledExtensionPlugins.Add(ExtensionPlugin);
+								break;
+							}
+						}
+						if (!bAllRequiredAreEnabled)
+						{
+							LocalExtensionPlugins.RemoveAt(i);
+						}
+					}
+
+					// Log what we are trying now.
 					if (UE_LOG_ACTIVE(LogHMD, Log))
 					{
-						UE_LOG(LogHMD, Log, TEXT("Problematic Layer Extension Information for currently active OpenXRApiLayers:"));
-						for (const FProblematicOpenXRApiLayerInfo* LayerInfo : ActiveProblematicLayerInfos)
+						UE_LOG(LogHMD, Log, TEXT("Attempting to create OpenXR instance with some extensions disabled. The following extensions were enabled:"), OpenXRResultToString(Result));
+						for (const char* Extension : EnabledExtensions)
 						{
-							UE_LOG(LogHMD, Log, TEXT("  Layer: %s  Version: %i-%i  Extension: %s"), *LayerInfo->Name, LayerInfo->MinVersion, LayerInfo->MaxVersion, *LayerInfo->ExtensionAddedToFallbackWithout);
+							UE_LOG(LogHMD, Log, TEXT("- %S"), Extension);
 						}
-					}
-
-					// Build a list of all of the problematic extensions, as ansi char pointers from the EnabledExtensions list.
-					TArray<const char*> ProblematicExtensionList;
-					{
-						TSet<const FString*> ProblematicExtensionSet;
-						for (const FProblematicOpenXRApiLayerInfo* LayerInfo : ActiveProblematicLayerInfos)
-						{
-							ProblematicExtensionSet.Add(&(LayerInfo->ExtensionAddedToFallbackWithout));
-						}
-						ProblematicExtensionList.Reserve(ProblematicExtensionSet.Num());
-						for (const FString* ProblematicExtension : ProblematicExtensionSet)
-						{
-							auto ProblematicExtensionConverter = StringCast<ANSICHAR>(**ProblematicExtension);
-							const char* ProblematicExtensionCStr = ProblematicExtensionConverter.Get();
-							for (uint32_t i = 0; i < Info.enabledExtensionCount; ++i)
-							{
-								const char* EnabledExtension = Info.enabledExtensionNames[i];
-								if (FCStringAnsi::Strncmp(ProblematicExtensionCStr, EnabledExtension, XR_MAX_EXTENSION_NAME_SIZE) == 0)
-								{
-									ProblematicExtensionList.Add(EnabledExtension);
-								}
-							}
-						}
-					}
-
-					// Create a list of enabled extensions excluding the problematic ones.
-					TArray<const char*> LocalEnabledExtensions;
-					LocalEnabledExtensions.Reserve(Info.enabledExtensionCount);
-					for (uint32_t i = 0; i < Info.enabledExtensionCount; i++)
-					{
-						const char* EnabledExtension = Info.enabledExtensionNames[i];
-						if (!ProblematicExtensionList.Contains(EnabledExtension))
-						{
-							LocalEnabledExtensions.Add(EnabledExtension);
-						}
-					}
-
-					// Try to xrCreateInstance with each combination until one succeeds or all fail							
-				
-					// So now we have a list of non-problematic extensions (LocalEnabledExtensions) and a list of problematic ones (ProblematicExtensionList).  
-					// We want to try enabling the problematic extensions, exploring all combinations, and last we will try enabling none of them.
-					const int StartIndex = LocalEnabledExtensions.Num();
-					const int NumProblematicExtensions = ProblematicExtensionList.Num();
-					check(NumProblematicExtensions < 64);
-					uint64 Bitfield = (1ull << (NumProblematicExtensions)) - 1;  // Get a 1 for each extension.
-					do
-					{
-						--Bitfield; // We do this first because we already tried with all enabled.
-
-						// Enable some of the problematic extensions
-						LocalEnabledExtensions.SetNum(StartIndex, EAllowShrinking::No); // Shrink off problematic ones from previous iterations
+						UE_LOG(LogHMD, Log, TEXT("The following Extensions were disabled because of the ProblematicOpenXRApiLayerInfos:"));
 						for (int i = 0; i < NumProblematicExtensions; ++i)
 						{
-							if (((Bitfield >> i) & 1) == 1)
+							if (((Bitfield >> i) & 1) == 0)
 							{
-								LocalEnabledExtensions.Add(ProblematicExtensionList[i]);
+								UE_LOG(LogHMD, Log, TEXT("- %hs"), ProblematicExtensionList[i]);
 							}
 						}
-
-						// Fill in the Instance creation info struct
-						LocalInfo.enabledExtensionCount = LocalEnabledExtensions.Num();
-						LocalInfo.enabledExtensionNames = LocalEnabledExtensions.GetData();
-
-						// Figure out which extensionplugins need to be disabled because their required extensions are disabled.
-						TArray<IOpenXRExtensionPlugin*> LocalExtensionPlugins = ExtensionPlugins;
-						TArray<IOpenXRExtensionPlugin*> LocallyDisabledExtensionPlugins;
-						for (int i = LocalExtensionPlugins.Num() - 1; i >= 0 ; --i)
+						UE_LOG(LogHMD, Log, TEXT("The following OpenXRExtensionPlugins were disabled because we disabled some or all of their required extensions:"));
+						for (IOpenXRExtensionPlugin* DisabledPlugin : LocallyDisabledExtensionPlugins)
 						{
-							IOpenXRExtensionPlugin* ExtensionPlugin = LocalExtensionPlugins[i];
-
-							TArray<const ANSICHAR*> RequiredExtensions;
-							if (!ExtensionPlugin->GetRequiredExtensions(RequiredExtensions))
-							{
-								UE_LOG(LogHMD, Error, TEXT("Could not get required OpenXR extensions."));
-								return false;
-							}
-							bool bAllRequiredAreEnabled = true;
-							for (const ANSICHAR* Required : RequiredExtensions)
-							{
-								if (!LocalEnabledExtensions.Contains(Required))
-								{
-									bAllRequiredAreEnabled = false;
-									LocallyDisabledExtensionPlugins.Add(ExtensionPlugin);
-									break;
-								}
-							}
-							if (!bAllRequiredAreEnabled)
-							{
-								LocalExtensionPlugins.RemoveAt(i);
-							}
+							UE_LOG(LogHMD, Log, TEXT("- %s"), *DisabledPlugin->GetDisplayName());
 						}
+					}
 
-						// Log what we are trying now.
+					// Create!
+					for (IOpenXRExtensionPlugin* Module : LocalExtensionPlugins)
+					{
+						LocalInfo.next = Module->OnCreateInstance(this, LocalInfo.next);
+					}
+					XrResult Result2 = xrCreateInstance(&LocalInfo, &Instance);
+					if (XR_SUCCEEDED(Result2))
+					{
 						if (UE_LOG_ACTIVE(LogHMD, Log))
 						{
-							UE_LOG(LogHMD, Log, TEXT("Attempting to create OpenXR instance with some extensions disabled. The following extensions were enabled:"), OpenXRResultToString(Result));
-							for (const char* Extension : EnabledExtensions)
-							{
-								UE_LOG(LogHMD, Log, TEXT("- %S"), Extension);
-							}
-							UE_LOG(LogHMD, Log, TEXT("The following Extensions were disabled because of the ProblematicOpenXRApiLayerInfos:"));
+							UE_LOG(LogHMD, Log, TEXT("Successfully created OpenXR Instance with the following Extensions disabled because of the ProblematicOpenXRApiLayerInfos:"));
 							for (int i = 0; i < NumProblematicExtensions; ++i)
 							{
 								if (((Bitfield >> i) & 1) == 0)
 								{
-									UE_LOG(LogHMD, Log, TEXT("- %hs"), ProblematicExtensionList[i]);
+									UE_LOG(LogHMD, Log, TEXT("- %s"), StringCast<TCHAR>(ProblematicExtensionList[i]).Get());
 								}
-							}
-							UE_LOG(LogHMD, Log, TEXT("The following OpenXRExtensionPlugins were disabled because we disabled some or all of their required extensions:"));
-							for (IOpenXRExtensionPlugin* DisabledPlugin : LocallyDisabledExtensionPlugins)
-							{
-								UE_LOG(LogHMD, Log, TEXT("- %s"), *DisabledPlugin->GetDisplayName());
 							}
 						}
 
-						// Create!
-						for (IOpenXRExtensionPlugin* Module : LocalExtensionPlugins)
-						{
-							LocalInfo.next = Module->OnCreateInstance(this, LocalInfo.next);
-						}
-						XrResult Result2 = xrCreateInstance(&LocalInfo, &Instance);
-						if (XR_SUCCEEDED(Result2))
-						{
-							if (UE_LOG_ACTIVE(LogHMD, Log))
-							{
-								UE_LOG(LogHMD, Log, TEXT("Successfully created OpenXR Instance with the following Extensions disabled because of the ProblematicOpenXRApiLayerInfos:"));
-								for (int i = 0; i < NumProblematicExtensions; ++i)
-								{
-									if (((Bitfield >> i) & 1) == 0)
-									{
-										UE_LOG(LogHMD, Log, TEXT("- %s"), StringCast<TCHAR>(ProblematicExtensionList[i]).Get());
-									}
-								}
-							}
-
-							// Update External data, because we changed it.
-							Info = LocalInfo;
-							EnabledExtensions = LocalEnabledExtensions;
-							ExtensionPlugins = LocalExtensionPlugins;
-							return true;
-						}
-						else
-						{
-							UE_LOG(LogHMD, Log, TEXT("Failed to create an OpenXR instance with some extensions disabled. Result is %s."), OpenXRResultToString(Result));
-						}
-					} while (Bitfield > 0);					
+						// Update External data, because we changed it.
+						Info = LocalInfo;
+						EnabledExtensions = LocalEnabledExtensions;
+						ExtensionPlugins = LocalExtensionPlugins;
+						return true;
+					}
+					else
+					{
+						UE_LOG(LogHMD, Log, TEXT("Failed to create an OpenXR instance with some extensions disabled. Result is %s."), OpenXRResultToString(Result));
+					}
+				} while (Bitfield > 0);					
 					
-					UE_LOG(LogHMD, Log, TEXT("We did not find a combination of extensions that works using the ProblematicOpenXRApiLayerInfos.  Instance creation always failed."));
-				}
+				UE_LOG(LogHMD, Log, TEXT("We did not find a combination of extensions that works using the ProblematicOpenXRApiLayerInfos.  Instance creation always failed."));
 			}
 		}
+	}
 
-		UE_LOG(LogHMD, Log, TEXT("Failed to create an OpenXR instance, result is %s. Please check if you have an OpenXR runtime installed."), OpenXRResultToString(Result));
-		UE_LOG(LogHMD, Log, TEXT("The following extensions were enabled:"), OpenXRResultToString(Result));
+	if (XR_FAILED(Result))
+	{
+		UE_LOG(LogHMD, Warning, TEXT("Failed to create an OpenXR instance, result is %s. Please check if you have an OpenXR runtime installed."), OpenXRResultToString(Result));
+		UE_LOG(LogHMD, Warning, TEXT("The following OpenXR API versions were enabled (see project settings:plugins:OpenXR):"));
+		if (bIsOpenXR1_1Enabled)
+		{
+			UE_LOG(LogHMD, Warning, TEXT("- 1.1"));
+		}
+		if (bIsOpenXR1_0Enabled)
+		{
+			UE_LOG(LogHMD, Warning, TEXT("- 1.0"));
+		}
+		UE_LOG(LogHMD, Warning, TEXT("The following extensions were enabled:"));
 		for (const char* Extension : EnabledExtensions)
 		{
-			UE_LOG(LogHMD, Log, TEXT("- %S"), Extension);
+			UE_LOG(LogHMD, Warning, TEXT("- %S"), Extension);
 		}
-		UE_LOG(LogHMD, Log, TEXT("The following layers were enumerated:"), OpenXRResultToString(Result));
+		UE_LOG(LogHMD, Warning, TEXT("The following layers were enumerated:"));
 		TArray<XrApiLayerProperties> EnumeratedLayers;
 		EnumerateOpenXRApiLayers(EnumeratedLayers);
 		for (XrApiLayerProperties& Layer : EnumeratedLayers)
 		{
-			UE_LOG(LogHMD, Log, TEXT("- %S"), Layer.layerName);
+			UE_LOG(LogHMD, Warning, TEXT("- %S"), Layer.layerName);
 		}
 
 		return false;
 	}
 
-	UE_LOG(LogHMD, Verbose, TEXT("xrCreateInstance created: %llu"), Instance);
+	UE_LOG(LogHMD, Log, TEXT("xrCreateInstance created: %llu"), Instance);
 
 	return true;
 }

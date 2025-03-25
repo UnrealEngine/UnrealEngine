@@ -9,6 +9,8 @@
 #include "CoreMinimal.h"
 #include <openxr/openxr.h>
 
+enum class EOpenXRAPIVersion : uint32;
+
 class IOpenXRHMD
 {
 public:
@@ -25,6 +27,7 @@ public:
 	OPENXRHMD_API virtual XrSpace GetTrackedDeviceSpace(const int32 DeviceId) = 0;
 
 	OPENXRHMD_API virtual bool IsExtensionEnabled(const FString& Name) const = 0;
+	OPENXRHMD_API  virtual bool IsOpenXRAPIVersionMet(EOpenXRAPIVersion Version) const = 0;
 	OPENXRHMD_API virtual XrInstance GetInstance() = 0;
 	OPENXRHMD_API virtual XrSystemId GetSystem() = 0;
 	OPENXRHMD_API virtual XrSession GetSession() = 0;
