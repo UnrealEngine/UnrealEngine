@@ -147,7 +147,7 @@ private:
 
 	FText GetDisplayName() const;
 	FText GetToolTipText() const;
-	FReply OnGetSelectedClicked();
+	FReply OnToggleVisibilityClicked();
 
 };
 
