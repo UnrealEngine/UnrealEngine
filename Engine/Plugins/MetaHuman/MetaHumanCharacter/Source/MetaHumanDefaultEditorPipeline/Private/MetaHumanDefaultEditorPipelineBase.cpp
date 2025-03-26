@@ -152,7 +152,7 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCharacterPaletteForPlatform(
 						ESynthesisedTextureType::Normal_Animated_WM3,
 					};
 
-					if (bBakeMaterials)
+					if (bBakeMaterials && IsValid(MaterialBakingSettings))
 					{
 						// Output to the unpack folder of defined by palette
 						const FString TextureOutputFolder = FPackageName::GetLongPackagePath(CharacterPalette->GetUnpackFolder() / TEXT("Textures"));
@@ -719,6 +719,8 @@ bool UMetaHumanDefaultEditorPipelineBase::TryBakeFaceMaterials(
 	TNotNull<UObject*> GeneratedAssetOuter,
 	FMetaHumanCharacterGeneratedAssets& InOutGeneratedAssets) const
 {
+	check(MaterialBakingSettings);
+
 	FScopedSlowTask BakeTask{ 4, LOCTEXT("BakingFaceMaterialsTaskLabel", "Baking Face Materials") };
 	BakeTask.MakeDialog();
 
@@ -729,14 +731,14 @@ bool UMetaHumanDefaultEditorPipelineBase::TryBakeFaceMaterials(
 	};
 
 	TMap<FName, FGeneratedMaterialInstance> NewMaterialInstances;
-	NewMaterialInstances.Reserve(MaterialBakingProperties.BakedMaterials.Num());
+	NewMaterialInstances.Reserve(MaterialBakingSettings->BakedMaterials.Num());
 
 	BakeTask.EnterProgressFrame(1.0f, LOCTEXT("CreatingMaterialInstances", "Creating Material Instances"));
 
 	TArray<FSkeletalMaterial> FaceMeshMaterials = InOutGeneratedAssets.FaceMesh->GetMaterials();
 
 	// Create a new Material Instance for each of the specified materials
-	for (const FMetaHumanBakedMaterialProperties& BakedMaterial : MaterialBakingProperties.BakedMaterials)
+	for (const FMetaHumanBakedMaterialProperties& BakedMaterial : MaterialBakingSettings->BakedMaterials)
 	{
 		const FName NewMaterialName = MakeUniqueObjectName(GeneratedAssetOuter, BakedMaterial.Material->GetClass(), BakedMaterial.Material->GetFName());
 
@@ -770,7 +772,7 @@ bool UMetaHumanDefaultEditorPipelineBase::TryBakeFaceMaterials(
 
 	BakeTask.EnterProgressFrame(1.0f, LOCTEXT("RunningTextureGraphs", "Running Texture Graphs"));
 
-	for (const FMetaHumanTextureGraphOutputProperties& Graph : MaterialBakingProperties.TextureGraphs)
+	for (const FMetaHumanTextureGraphOutputProperties& Graph : MaterialBakingSettings->TextureGraphs)
 	{
 		if (!Graph.TextureGraphInstance)
 		{
@@ -779,7 +781,7 @@ bool UMetaHumanDefaultEditorPipelineBase::TryBakeFaceMaterials(
 
 		UTextureGraphInstance* TextureGraphInstance = DuplicateObject<UTextureGraphInstance>(Graph.TextureGraphInstance, GeneratedAssetOuter);
 		// If the user wants to keep the TGIs, generate metadata so that they get unpacked
-		if (MaterialBakingProperties.bGenerateTextureGraphInstanceAssets)
+		if (MaterialBakingSettings->bGenerateTextureGraphInstanceAssets)
 		{
 			FMetaHumanGeneratedAssetMetadata& Metadata = InOutGeneratedAssets.Metadata.AddDefaulted_GetRef();
 			Metadata.Object = TextureGraphInstance;
@@ -828,7 +830,7 @@ bool UMetaHumanDefaultEditorPipelineBase::TryBakeFaceMaterials(
 			UMaterialInterface* SourceMaterial = MaterialSlot->MaterialInterface;
 			if (SourceMaterial->GetOuter() == GeneratedAssetOuter)
 			{
-				if (!MaterialBakingProperties.bGenerateTextureGraphInstanceAssets)
+				if (!MaterialBakingSettings->bGenerateTextureGraphInstanceAssets)
 				{
 					// The user doesn't want to keep the source materials, so remove them from the list of assets to unpack
 					InOutGeneratedAssets.RemoveAssetMetadata(SourceMaterial);

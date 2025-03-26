@@ -11,6 +11,7 @@
 #include "TextureGraph.h"
 #include "UObject/ScriptInterface.h"
 #include "UObject/WeakObjectPtrFwd.h"
+#include "Engine/DataAsset.h"
 
 #include "MetaHumanDefaultEditorPipelineBase.generated.h"
 
@@ -88,13 +89,10 @@ public:
 	/** The Texture Graph Instance to use as a template for this bake */
 	UPROPERTY(EditAnywhere, Category = "Texture Baking")
 	TObjectPtr<UTextureGraphInstance> TextureGraphInstance;
-	
-	UPROPERTY(EditAnywhere, Category = "Texture Baking", meta = (DisplayName = "Input Textures (Deprecated)"))
-	TArray<FMetaHumanInputTextureProperties> InputTextures;
-		
+
 	UPROPERTY(EditAnywhere, Category = "Texture Baking")
 	TArray<FMetaHumanInputMaterialProperties> InputMaterials;
-	
+
 	UPROPERTY(EditAnywhere, Category = "Texture Baking")
 	TArray<FMetaHumanOutputTextureProperties> OutputTextures;
 };
@@ -142,12 +140,13 @@ public:
 	bool bMergeClothingIntoOutfit = false;
 };
 
-USTRUCT()
-struct FMetaHumanMaterialBakingProperties
+UCLASS()
+class UMetaHumanMaterialBakingSettings : public UDataAsset
 {
 	GENERATED_BODY()
 
 public:
+
 	/** The Texture Graphs to use for baking */
 	UPROPERTY(EditAnywhere, Category = "Texture Baking")
 	TArray<FMetaHumanTextureGraphOutputProperties> TextureGraphs;
@@ -157,7 +156,7 @@ public:
 	TArray<FMetaHumanBakedMaterialProperties> BakedMaterials;
 
 	/**
-	 * If this is enabled, the Texture Graph Instances and source textures for the bake will be 
+	 * If this is enabled, the Texture Graph Instances and source textures for the bake will be
 	 * generated as assets so that the user can inspect them and re-run the bake if they wish.
 	 */
 	UPROPERTY(EditAnywhere, Category = "Texture Baking")
@@ -249,8 +248,9 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Materials")
 	bool bBakeMaterials;
 
+	// Configure the material baking options for this pipeline
 	UPROPERTY(EditAnywhere, Category = "Materials", meta = (EditCondition = "bBakeMaterials", EditConditionHides))
-	FMetaHumanMaterialBakingProperties MaterialBakingProperties;
+	TObjectPtr<UMetaHumanMaterialBakingSettings> MaterialBakingSettings;
 
 	// Configure the maximum resolution for each of the generated textures when building the character
 	UPROPERTY(EditAnywhere, Category = "Textures")
