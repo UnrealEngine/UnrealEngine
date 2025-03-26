@@ -8,3 +8,9 @@ TUniquePtr<ISceneRenderBuilder> ISceneRenderBuilder::Create(FSceneInterface* Sce
 {
 	return GetRendererModule().CreateSceneRenderBuilder(SceneInterface);
 }
+
+ISceneRenderBuilder::FOnPreSceneRender& ISceneRenderBuilder::OnPreSceneRender()
+{
+	static ISceneRenderBuilder::FOnPreSceneRender OnSceneRenderDelegate;
+	return OnSceneRenderDelegate;
+}

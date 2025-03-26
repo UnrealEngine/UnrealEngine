@@ -56,6 +56,7 @@
 #include "SlatePostProcessor.h"
 #include "Stats/ThreadIdleStats.h"
 #include "VT/VirtualTextureFeedbackResource.h"
+#include "SceneRenderBuilderInterface.h"
 
 #if WITH_EDITORONLY_DATA
 #include "ShaderCompiler.h"
@@ -244,6 +245,11 @@ bool FSlateRHIRenderer::Initialize()
 
 	ElementBatcher = MakeUnique<FSlateElementBatcher>(RenderingPolicy.ToSharedRef());
 
+	DeferredUpdateDelegate = ISceneRenderBuilder::OnPreSceneRender().AddLambda([this] (FRDGBuilder& GraphBuilder)
+	{
+		UpdateDeferredWidgets(GraphBuilder);
+	});
+
 	CurrentSceneIndex = -1;
 	ActiveScenes.Empty();
 	return true;
@@ -277,6 +283,8 @@ void FSlateRHIRenderer::Destroy()
 
 	CurrentSceneIndex = -1;
 	ActiveScenes.Empty();
+
+	ISceneRenderBuilder::OnPreSceneRender().Remove(DeferredUpdateDelegate);
 }
 
 /** Returns a draw buffer that can be used by Slate windows to draw window elements */
@@ -1106,14 +1114,11 @@ void FSlateRHIRenderer::PrepareToTakeHDRScreenshot(const FIntRect& Rect, TArray<
 
 struct FSlateDrawWindowsCommand : public TConcurrentLinearObject<FSlateDrawWindowsCommand>
 {
-	bool IsEmpty() { return Windows.IsEmpty() && DeferredUpdates.IsEmpty(); }
-
 	TArray<FSlateDrawWindowPassInputs, FConcurrentLinearArrayAllocator> Windows;
 	TArray<FSlatePostProcessUpdateRequest, FConcurrentLinearArrayAllocator> PostProcessUpdates;
-	TArray<FRenderThreadUpdateContext, FConcurrentLinearArrayAllocator> DeferredUpdates;
 };
 
-void FSlateRHIRenderer::DrawWindows_RenderThread(FRHICommandListImmediate& RHICmdList, TConstArrayView<FSlateDrawWindowPassInputs> Windows, TConstArrayView<FRenderThreadUpdateContext> DeferredUpdates)
+void FSlateRHIRenderer::DrawWindows_RenderThread(FRHICommandListImmediate& RHICmdList, TConstArrayView<FSlateDrawWindowPassInputs> Windows)
 {
 	struct FWindowPresentCommand
 	{
@@ -1136,10 +1141,7 @@ void FSlateRHIRenderer::DrawWindows_RenderThread(FRHICommandListImmediate& RHICm
 		{
 			FRDGBuilder GraphBuilder(RHICmdList, RDG_EVENT_NAME("Slate"), ERDGBuilderFlags::ParallelSetup | ERDGBuilderFlags::ParallelExecute);
 
-			for (const FRenderThreadUpdateContext& DeferredUpdateContext : DeferredUpdates)
-			{
-				DeferredUpdateContext.Renderer->DrawWindowToTarget_RenderThread(GraphBuilder, DeferredUpdateContext);
-			}
+			UpdateDeferredWidgets(GraphBuilder);
 
 			// D3D12 can't handle more than 8 swap chains at a time, start a new batch if we hit this amount and continue with a new builder.
 			for (int32 NumWindows = 0; NumWindows < 8 && WindowIndex < Windows.Num(); ++NumWindows, ++WindowIndex)
@@ -1152,18 +1154,11 @@ void FSlateRHIRenderer::DrawWindows_RenderThread(FRHICommandListImmediate& RHICm
 			GraphBuilder.Execute();
 		}
 
-		for (const FRenderThreadUpdateContext& DeferredUpdateContext : DeferredUpdates)
-		{
-			DeferredUpdateContext.Renderer->ReleaseDrawBuffer(*DeferredUpdateContext.WindowDrawBuffer);
-		}
-
 		for (const FWindowPresentCommand& Command : WindowPresentCommands)
 		{
 			PresentWindow_RenderThread(RHICmdList, Command.Inputs, Command.Outputs);
 		}
 		WindowPresentCommands.Reset();
-
-		DeferredUpdates = {};
 
 	} while (WindowIndex < Windows.Num());
 }
@@ -1359,7 +1354,6 @@ void FSlateRHIRenderer::DrawWindows_Private(FSlateDrawBuffer& WindowDrawBuffer)
 
 	TUniquePtr<FSlateDrawWindowsCommand> DrawWindowsCommand = MakeUnique<FSlateDrawWindowsCommand>();
 	DrawWindowsCommand->Windows.Reserve(WindowsToRender.Num());
-	DrawWindowsCommand->DeferredUpdates = MoveTemp(DeferredUpdateContexts);
 	DrawWindowsCommand->PostProcessUpdates.Reserve(WindowsToRender.Num() * FMath::CountBits((int32)PostProcessAnyUsedBits));
 
 	bool bScreenshotProcessed = false;
@@ -1426,15 +1420,10 @@ void FSlateRHIRenderer::DrawWindows_Private(FSlateDrawBuffer& WindowDrawBuffer)
 		}
 	}
 
-	if (!DrawWindowsCommand->IsEmpty())
+	ENQUEUE_RENDER_COMMAND(SlateDrawWindowsCommand)([this, DrawWindowsCommand = MoveTemp(DrawWindowsCommand)](FRHICommandListImmediate& RHICmdList)
 	{
-		ENQUEUE_RENDER_COMMAND(SlateDrawWindowsCommand)([this, DrawWindowsCommand = MoveTemp(DrawWindowsCommand)](FRHICommandListImmediate& RHICmdList)
-		{
-			DrawWindows_RenderThread(RHICmdList, DrawWindowsCommand->Windows, DrawWindowsCommand->DeferredUpdates);
-		});
-
-		check(DeferredUpdateContexts.IsEmpty());
-	}
+		DrawWindows_RenderThread(RHICmdList, DrawWindowsCommand->Windows);
+	});
 
 	if (bScreenshotProcessed)
 	{
@@ -1795,17 +1784,35 @@ void FSlateRHIRenderer::RequestResize(const TSharedPtr<SWindow>& Window, uint32 
 
 void FSlateRHIRenderer::AddWidgetRendererUpdate(const FRenderThreadUpdateContext& Context, bool bDeferredRenderTargetUpdate)
 {
-	if (bDeferredRenderTargetUpdate)
+	ENQUEUE_RENDER_COMMAND(AddWidgetRendererUpdate)([this, Context, bDeferredRenderTargetUpdate](FRHICommandListImmediate& RHICmdList)
 	{
-		DeferredUpdateContexts.Add(Context);
-	}
-	else
-	{
-		ENQUEUE_RENDER_COMMAND(DrawWidgetRendererImmediate)([Context](FRHICommandListImmediate& RHICmdList)
+		if (bDeferredRenderTargetUpdate)
 		{
-			FRDGBuilder GraphBuilder(RHICmdList, RDG_EVENT_NAME("SlateWidgetRender"), ERDGBuilderFlags::ParallelSetup | ERDGBuilderFlags::ParallelExecute);
+			DeferredUpdateContexts.Add(Context);
+		}
+		else
+		{
+			FRDGBuilder GraphBuilder(RHICmdList, RDG_EVENT_NAME("SlateWidgetRender"));
 			Context.Renderer->DrawWindowToTarget_RenderThread(GraphBuilder, Context);
 			GraphBuilder.Execute();
-		});
+		}
+	});
+}
+
+void FSlateRHIRenderer::UpdateDeferredWidgets(FRDGBuilder& GraphBuilder)
+{
+	TArray<FRenderThreadUpdateContext, FConcurrentLinearArrayAllocator> Contexts = MoveTemp(DeferredUpdateContexts);
+
+	for (const FRenderThreadUpdateContext& DeferredUpdateContext : Contexts)
+	{
+		DeferredUpdateContext.Renderer->DrawWindowToTarget_RenderThread(GraphBuilder, DeferredUpdateContext);
 	}
+
+	GraphBuilder.AddPostExecuteCallback([Contexts = MoveTemp(Contexts)]
+	{
+		for (const FRenderThreadUpdateContext& DeferredUpdateContext : Contexts)
+		{
+			DeferredUpdateContext.Renderer->ReleaseDrawBuffer(*DeferredUpdateContext.WindowDrawBuffer);
+		}
+	});
 }

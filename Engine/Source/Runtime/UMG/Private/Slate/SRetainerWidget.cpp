@@ -54,19 +54,11 @@ static bool IsRetainedRenderingEnabled()
 	return GEnableRetainedRendering != 0;
 }
 
-/** Whether or not the platform should have deferred retainer widget render target updating enabled by default */
-#define PLATFORM_REQUIRES_DEFERRED_RETAINER_UPDATE PLATFORM_IOS || PLATFORM_ANDROID;
-
-/**
- * If this is true the retained rendering render thread work will happen during normal slate render thread rendering after the back buffer has been presented
- * in order to avoid extra render target switching in the middle of the frame. The downside is that the UI update will be a frame late
- */
-int32 GDeferRetainedRenderingRenderThread = PLATFORM_REQUIRES_DEFERRED_RETAINER_UPDATE;
+int32 GDeferRetainedRenderingRenderThread = 1;
 FAutoConsoleVariableRef DeferRetainedRenderingRT(
 	TEXT("Slate.DeferRetainedRenderingRenderThread"),
 	GDeferRetainedRenderingRenderThread,
-	TEXT("Whether or not to defer retained rendering to happen at the same time as the rest of slate render thread work"));
-
+	TEXT("Whether or not to defer retained rendering to happen at the same time as the rest of slate render thread work. This improves performance by merging RDG builders and reducing render target swaps."));
 
 class FRetainerWidgetRenderingResources : public FDeferredCleanupInterface, public FGCObject
 {
