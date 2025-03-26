@@ -107,6 +107,10 @@ namespace AutomationTool.Tasks
 			/// Snapshot stored as a file on disk.
 			/// </summary>
 			File,
+			/// <summary>
+			/// Snapshot stored in Unreal Cloud builds API.
+			/// </summary>
+			Builds,
 		}
 
 		/// <summary>
@@ -158,6 +162,12 @@ namespace AutomationTool.Tasks
 			/// For cloud snapshots, the key they are stored in.
 			/// </summary>
 			public string Key { get; set; }
+
+			/// <summary>
+			/// For builds snapshots, the builds ID that identifies them.
+			/// </summary>
+			[JsonPropertyName("builds-id")]
+			public string BuildsId { get; set; }
 
 			/// <summary>
 			/// For file snapshots, the directory it is stored in.
@@ -453,6 +463,12 @@ namespace AutomationTool.Tasks
 				case SnapshotStorageType.File:
 					oplogImportCommandLine.AppendFormat(" --file {0}", descriptor.Directory);
 					oplogImportCommandLine.AppendFormat(" --name {0}", descriptor.Filename);
+					break;
+				case SnapshotStorageType.Builds:
+					oplogImportCommandLine.AppendFormat(" --builds {0}", descriptor.Host);
+					oplogImportCommandLine.AppendFormat(" --builds-id {0}", descriptor.BuildsId);
+					oplogImportCommandLine.AppendFormat(" --namespace {0}", descriptor.Namespace);
+					oplogImportCommandLine.AppendFormat(" --bucket {0}", descriptor.Bucket);
 					break;
 				default:
 					break;
