@@ -1871,7 +1871,7 @@ namespace UnrealGameSyncCmd
 				ILogger logger = context.Logger;
 				if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
 				{
-					logger.LogError("This command is only available for Windows.");
+					logger.LogInformation("This command is only available for Windows.");
 					return;
 				}
 	
