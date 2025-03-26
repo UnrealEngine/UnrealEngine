@@ -102,6 +102,7 @@ struct FLevelEditorViewportInstanceSettings
 		, SubstrateVisualizationMode()
 		, GroomVisualizationMode()
 		, VirtualShadowMapVisualizationMode()
+		, RayTracingDebugVisualizationMode()
 		, GPUSkinCacheVisualizationMode()
 		, ExposureSettings()
 		, FOVAngle(EditorViewportDefs::DefaultPerspectiveFOVAngle)

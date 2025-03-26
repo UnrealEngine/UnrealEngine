@@ -29,16 +29,6 @@
 
 DECLARE_GPU_STAT(RayTracingDebug);
 
-static FName GRayTracingVisualizeMode = NAME_None;
-static FAutoConsoleVariableRef CVarRayTracingVisualize(
-	TEXT("r.RayTracing.Visualize"),
-	GRayTracingVisualizeMode,
-	TEXT("Sets the ray tracing debug visualization mode (default = None - Driven by viewport menu) .\n"),
-	ECVF_RenderThreadSafe
-);
-
-static FAutoConsoleVariableDeprecated CVarRayTracingDebugMode_Deprecated(TEXT("r.RayTracing.DebugVisualizationMode"), TEXT("r.RayTracing.Visualize"), TEXT("5.6"));
-
 TAutoConsoleVariable<int32> CVarRayTracingVisualizePickerDomain(
 	TEXT("r.RayTracing.Visualize.PickerDomain"),
 	0,
@@ -1540,30 +1530,25 @@ static void DrawInstanceOverlap(FRDGBuilder& GraphBuilder, const FScene& Scene, 
 	}
 }
 
-static uint32 GetRaytracingDebugViewMode(const FSceneView& View)
+static FName GetRaytracingDebugViewMode(const FSceneView& View)
 {
 	check(IsInParallelRenderingThread());
-	FName CurrentMode = GRayTracingVisualizeMode != NAME_None ? GRayTracingVisualizeMode : View.CurrentRayTracingDebugVisualizationMode;
-	if (CurrentMode != NAME_None)
-	{
-		return GetRayTracingVisualizationData().GetModeID(CurrentMode);
-	}
-	// Set useful default value
-	return RAY_TRACING_DEBUG_VIZ_BARYCENTRICS;
+	FRayTracingVisualizationData& RayTracingVisualizationData = GetRayTracingVisualizationData();
+	FName CurrentMode = RayTracingVisualizationData.ApplyOverrides(View.CurrentRayTracingDebugVisualizationMode);
+
+	// Use barycentrics as default when mode is not specified
+	return CurrentMode != NAME_None ? CurrentMode : TEXT("Barycentrics");
+}
+
+static uint32 GetRaytracingDebugViewModeID(const FSceneView& View)
+{
+	return GetRayTracingVisualizationData().GetModeID(GetRaytracingDebugViewMode(View));
 }
 
 bool RaytracingDebugViewModeNeedsTonemapping(const FSceneView& View)
 {
-	check(IsInParallelRenderingThread());
-	FName CurrentMode = GRayTracingVisualizeMode != NAME_None ? GRayTracingVisualizeMode : View.CurrentRayTracingDebugVisualizationMode;
-	if (CurrentMode != NAME_None)
-	{
-		return GetRayTracingVisualizationData().GetModeTonemapped(CurrentMode);
-	}
-	// unknown mode, assume no tone-mapping is needed
-	return false;
+	return GetRayTracingVisualizationData().GetModeTonemapped(GetRaytracingDebugViewMode(View));
 }
-
 
 bool HasRaytracingDebugViewModeRaytracedOverlay(const FSceneViewFamily& ViewFamily)
 {
@@ -1572,7 +1557,7 @@ bool HasRaytracingDebugViewModeRaytracedOverlay(const FSceneViewFamily& ViewFami
 
 	for (const FSceneView* View : ViewFamily.Views)
 	{
-		const uint32 Mode = View != nullptr ? GetRaytracingDebugViewMode(*View) : UINT32_MAX;
+		const uint32 Mode = View != nullptr ? GetRaytracingDebugViewModeID(*View) : UINT32_MAX;
 
 		bAnySubstrate |= Mode == RAY_TRACING_DEBUG_VIZ_SUBSTRATE_DATA;
 
@@ -1601,7 +1586,7 @@ void RenderRayTracingDebug(FRDGBuilder& GraphBuilder, const FScene& Scene, const
 	FSceneTextureParameters SceneTextureParameters = GetSceneTextureParameters(GraphBuilder, SceneTextures.UniformBuffer);
 	FRDGTextureRef SceneColorTexture = SceneTextures.Color.Target;
 
-	const uint32 DebugVisualizationMode = GetRaytracingDebugViewMode(View);
+	const uint32 DebugVisualizationMode = GetRaytracingDebugViewModeID(View);
 
 	if (DebugVisualizationMode == RAY_TRACING_DEBUG_VIZ_SUBSTRATE_DATA)
 	{
@@ -1918,7 +1903,7 @@ void RenderRayTracingDebug(FRDGBuilder& GraphBuilder, const FScene& Scene, const
 
 extern void RayTracingDebugDisplayOnScreenMessages(FScreenMessageWriter& Writer, const FViewInfo& View)
 {
-	const uint32 DebugVisualizationMode = GetRaytracingDebugViewMode(View);
+	const uint32 DebugVisualizationMode = GetRaytracingDebugViewModeID(View);
 
 	switch (DebugVisualizationMode)
 	{
@@ -2107,7 +2092,7 @@ void FDeferredShadingSceneRenderer::RayTracingDisplayPicking(const FRayTracingPi
 bool IsRayTracingInstanceDebugDataEnabled(const FViewInfo& View)
 {
 #if !UE_BUILD_SHIPPING
-	const uint32 Mode = GetRaytracingDebugViewMode(View);
+	const uint32 Mode = GetRaytracingDebugViewModeID(View);
 
 	return Mode == RAY_TRACING_DEBUG_VIZ_DYNAMIC_INSTANCES
 		|| Mode == RAY_TRACING_DEBUG_VIZ_PROXY_TYPE
@@ -2120,7 +2105,7 @@ bool IsRayTracingInstanceDebugDataEnabled(const FViewInfo& View)
 bool IsRayTracingInstanceOverlapEnabled(const FViewInfo& View)
 {
 #if !UE_BUILD_SHIPPING	
-	return GetRaytracingDebugViewMode(View) == RAY_TRACING_DEBUG_VIZ_INSTANCE_OVERLAP;
+	return GetRaytracingDebugViewModeID(View) == RAY_TRACING_DEBUG_VIZ_INSTANCE_OVERLAP;
 #else
 	return false;
 #endif

@@ -46,6 +46,7 @@
 #include "RayTracing/RayTracingScene.h"
 #include "RayTracing/RayTracingInstanceMask.h"
 #include "RayTracingDynamicGeometryUpdateManager.h"
+#include "RayTracingVisualizationData.h"
 #include "SceneTextureParameters.h"
 #include "ScreenSpaceDenoise.h"
 #include "ScreenSpaceRayTracing.h"
@@ -1444,6 +1445,16 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 	if (!ViewFamily.EngineShowFlags.Rendering)
 	{
 		return;
+	}
+
+	{
+		FRayTracingVisualizationData& RayTracingVisualizationData = GetRayTracingVisualizationData();
+
+		if (RayTracingVisualizationData.HasOverrides())
+		{
+			// When activating the view modes from the command line, automatically enable the RayTracingDebug show flag for convenience.
+			ViewFamily.EngineShowFlags.SetRayTracingDebug(true);
+		}
 	}
 
 	// If this is scene capture rendering depth pre-pass, we'll take the shortcut function RenderSceneCaptureDepth if optimization switch is on.

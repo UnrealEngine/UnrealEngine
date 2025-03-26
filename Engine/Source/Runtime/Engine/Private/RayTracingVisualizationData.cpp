@@ -9,6 +9,16 @@
 
 #define LOCTEXT_NAMESPACE "FRayTracingVisualizationData"
 
+static FName GRayTracingVisualizeMode = NAME_None;
+static FAutoConsoleVariableRef CVarRayTracingVisualize(
+	TEXT("r.RayTracing.Visualize"),
+	GRayTracingVisualizeMode,
+	TEXT("Sets the ray tracing debug visualization mode (default = None - Driven by viewport menu) .\n"),
+	ECVF_RenderThreadSafe
+);
+
+static FAutoConsoleVariableDeprecated CVarRayTracingDebugMode_Deprecated(TEXT("r.RayTracing.DebugVisualizationMode"), TEXT("r.RayTracing.Visualize"), TEXT("5.6"));
+
 FRayTracingVisualizationData::FRayTracingVisualizationData()
 {
 	const bool bRayTracingShadersSupported = FDataDrivenShaderPlatformInfo::GetSupportsRayTracingShaders(GMaxRHIShaderPlatform);
@@ -81,6 +91,8 @@ FRayTracingVisualizationData::FRayTracingVisualizationData()
 			AddVisualizationMode(TEXT("SubstrateMaterialProperties"), LOCTEXT("SubstrateMaterialProperties", "Substrate Material Properties"), FModeType::Other, RAY_TRACING_DEBUG_VIZ_SUBSTRATE_DATA, true);
 		}
 	}
+
+	ConfigureConsoleCommand();
 }
 
 void FRayTracingVisualizationData::AddVisualizationMode(
@@ -139,6 +151,33 @@ bool FRayTracingVisualizationData::GetModeTonemapped(const FName& InModeName) co
 	{
 		return false;
 	}
+}
+
+bool FRayTracingVisualizationData::HasOverrides() const
+{
+	return GRayTracingVisualizeMode != NAME_None && GetModeID(GRayTracingVisualizeMode) != INDEX_NONE;
+}
+
+FName FRayTracingVisualizationData::ApplyOverrides(const FName& InModeName) const
+{
+	check(IsInParallelRenderingThread());
+	return GRayTracingVisualizeMode != NAME_None ? GRayTracingVisualizeMode : InModeName;
+}
+
+void FRayTracingVisualizationData::ConfigureConsoleCommand()
+{
+	FString AvailableVisualizationModes;
+	for (TModeMap::TConstIterator It = ModeMap.CreateConstIterator(); It; ++It)
+	{
+		const FModeRecord& Record = It.Value();
+		AvailableVisualizationModes += FString(TEXT("\n  "));
+		AvailableVisualizationModes += Record.ModeString;
+	}
+
+	ConsoleDocumentationVisualizationMode = TEXT("When the viewport view-mode is set to 'Ray Tracing Debug', this command specifies which of the various modes to display. Values entered other than the allowed values shown below will be ignored.");
+	ConsoleDocumentationVisualizationMode += AvailableVisualizationModes;
+
+	CVarRayTracingVisualize->SetHelp(*ConsoleDocumentationVisualizationMode);
 }
 
 FRayTracingVisualizationData& GetRayTracingVisualizationData()

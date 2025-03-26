@@ -175,6 +175,7 @@ UnrealEngine.cpp: Implements the UEngine class and helpers.
 #include "BufferVisualizationData.h"
 #include "NaniteVisualizationData.h"
 #include "VirtualShadowMapVisualizationData.h"
+#include "RayTracingVisualizationData.h"
 #include "Misc/HotReloadInterface.h"
 #include "Widgets/Testing/STestSuite.h"
 #include "Engine/DemoNetDriver.h"
@@ -2266,6 +2267,7 @@ void UEngine::Init(IEngineLoop* InEngineLoop)
 	GetBufferVisualizationData().Initialize();
 	GetNaniteVisualizationData().Initialize();
 	GetVirtualShadowMapVisualizationData().Initialize();
+	GetRayTracingVisualizationData(); // force initialization
 
 	// Initialize Portal services
 	if (!IsRunningCommandlet() && !IsRunningDedicatedServer())

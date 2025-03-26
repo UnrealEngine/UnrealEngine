@@ -36,6 +36,9 @@ public:
 public:
 	FRayTracingVisualizationData();
 
+	ENGINE_API bool HasOverrides() const;
+	ENGINE_API FName ApplyOverrides(const FName& InModeName) const;
+
 	/** Get the display name of a named mode from the available mode map. **/
 	ENGINE_API FText GetModeDisplayName(const FName& InModeName) const;
 
@@ -58,6 +61,9 @@ private:
 		bool bTonemapped,
 		bool bHiddenInEditor = false
 	);
+
+	/** Internal helper function for creating the visualization system console commands. */
+	void ConfigureConsoleCommand();
 
 private:
 	/** The name->mode mapping table */
