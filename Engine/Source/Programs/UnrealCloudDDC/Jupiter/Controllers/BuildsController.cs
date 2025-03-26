@@ -41,6 +41,7 @@ using ContentHash = Jupiter.Implementation.ContentHash;
 using CbField = EpicGames.Serialization.CbField;
 using ILogger = Serilog.ILogger;
 using NotImplementedException = System.NotImplementedException;
+using EpicGames.Serialization.Converters;
 
 namespace Jupiter.Controllers
 {
@@ -1678,6 +1679,7 @@ namespace Jupiter.Controllers
 	{
 #pragma warning disable CA2227
 		[CbField("results")]
+		[CbConverter(typeof(CbUniformObjectListConverter<BuildSearchResult>))]
 		public List<BuildSearchResult> Results { get; set; }
 #pragma warning restore CA2227
 

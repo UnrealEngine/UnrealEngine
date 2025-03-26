@@ -1347,13 +1347,21 @@ namespace Jupiter.FunctionalTests.Builds
 				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
 				result.EnsureSuccessStatusCode();
 
-				SearchResult searchResult = await result.Content.ReadAsCompactBinaryAsync<SearchResult>();
+				byte[] b = await result.Content.ReadAsByteArrayAsync();
+				SearchResult searchResult = CbSerializer.Deserialize<SearchResult>(b);
 				Assert.AreEqual(4, searchResult.Results.Count);
 
 				Assert.AreEqual(_searchBuild5Id, searchResult.Results[0].BuildId);
 				Assert.AreEqual(_searchBuild4Id, searchResult.Results[1].BuildId);
 				Assert.AreEqual(_searchBuild3Id, searchResult.Results[2].BuildId);
 				Assert.AreEqual(_searchBuild2Id, searchResult.Results[3].BuildId);
+
+				CbObject searchResultObject = new CbObject(b);
+				CbField resultField = searchResultObject["results"];
+				Assert.AreNotEqual(CbField.Empty, resultField);
+				// check to see that we serialize this as a uniform array
+				Assert.IsTrue(resultField.IsArray());
+				Assert.IsTrue(CbFieldUtils.HasUniformFields(resultField.TypeWithFlags));
 			}
 
 			// Greater then search with max results

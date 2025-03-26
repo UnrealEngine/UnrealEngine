@@ -68,6 +68,67 @@ namespace EpicGames.Serialization.Converters
 	}
 
 	/// <summary>
+	/// Specialization that writes a list as a uniform array of objects - a more efficient representation if you know the elements are always of the same type
+	/// </summary>
+	/// <typeparam name="T"></typeparam>
+	public class CbUniformObjectListConverter<T> : CbConverter<List<T>>
+	{
+		/// <inheritdoc/>
+		public override List<T> Read(CbField field)
+		{
+			if (field.IsNull())
+			{
+				return null!;
+			}
+			else
+			{
+				List<T> list = [];
+				foreach (CbField elementField in field)
+				{
+					list.Add(CbSerializer.Deserialize<T>(elementField));
+				}
+				return list;
+			}
+		}
+
+		/// <inheritdoc/>
+		public override void Write(CbWriter writer, List<T> list)
+		{
+			if (list == null)
+			{
+				writer.WriteNullValue();
+			}
+			else
+			{
+				writer.BeginUniformArray(CbFieldType.Object);
+				foreach (T element in list)
+				{
+					CbSerializer.Serialize<T>(writer, element);
+				}
+				writer.EndUniformArray();
+			}
+		}
+
+		/// <inheritdoc/>
+		public override void WriteNamed(CbWriter writer, CbFieldName name, List<T> list)
+		{
+			if (list == null)
+			{
+				writer.WriteNull(name);
+			}
+			else
+			{
+				writer.BeginUniformArray(name, CbFieldType.Object);
+				foreach (T element in list)
+				{
+					CbSerializer.Serialize<T>(writer, element);
+				}
+				writer.EndUniformArray();
+			}
+		}
+	}
+	
+	/// <summary>
 	/// Specialization for serializing string lists
 	/// </summary>
 	sealed class CbStringListConverter : CbConverter<List<Utf8String>>
