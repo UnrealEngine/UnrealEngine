@@ -7,6 +7,7 @@
 #include "IStormSyncTransportLocalEndpoint.h"
 #include "MessageEndpoint.h"
 #include "Misc/CoreDelegates.h"
+#include "StormSyncCoreDelegates.h"
 #include "StormSyncTransportClientEndpoint.h"
 #include "StormSyncTransportClientLog.h"
 #include "StormSyncTransportMessages.h"
@@ -25,11 +26,14 @@ void FStormSyncTransportClientModule::StartupModule()
 	
 	// Register for engine initialization completed so we can broadcast presence over the network from this client to other clients
 	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FStormSyncTransportClientModule::OnPostEngineInit);
+
+	FStormSyncCoreDelegates::OnServiceDiscoveryReceivedWakeup.AddRaw(this, &FStormSyncTransportClientModule::OnWakeup);
 }
 
 void FStormSyncTransportClientModule::ShutdownModule()
 {
 	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
+	FStormSyncCoreDelegates::OnServiceDiscoveryReceivedWakeup.RemoveAll(this);
 	
 	if (ClientEndpoint.IsValid())
 	{
@@ -237,6 +241,17 @@ void FStormSyncTransportClientModule::PublishStatusPingMessage() const
 	UE_LOG(LogStormSyncClient, Display, TEXT("FStormSyncTransportClientModule::PublishStatusPingMessage - Publish Client Connect Message ..."));
 	FStormSyncTransportStatusPing* Message = FMessageEndpoint::MakeMessage<FStormSyncTransportStatusPing>();
 	MessageEndpoint->Publish(Message);
+}
+
+void FStormSyncTransportClientModule::OnWakeup()
+{
+	const FMessageEndpointSharedPtr MessageEndpoint = GetClientMessageEndpoint();
+	if (!MessageEndpoint.IsValid())
+	{
+		UE_LOG(LogStormSyncClient, Warning, TEXT("FStormSyncTransportClientModule::OnWakeup - Unable to get client message endpoint"));
+		return;
+	}
+	MessageEndpoint->Publish(FMessageEndpoint::MakeMessage<FStormSyncTransportPingMessage>());
 }
 
 void FStormSyncTransportClientModule::ExecuteStartClient(const TArray<FString>& InArgs)

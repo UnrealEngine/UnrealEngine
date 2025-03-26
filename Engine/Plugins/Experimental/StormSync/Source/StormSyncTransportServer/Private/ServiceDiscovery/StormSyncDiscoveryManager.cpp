@@ -23,7 +23,8 @@ FStormSyncDiscoveryManager::FStormSyncDiscoveryManager(double InHeartbeatTimeout
 	MessageEndpoint = FMessageEndpoint::Builder(TEXT("StormSyncMessageHeartbeatManager (StormSyncDiscoveryManager)"))
 		.ReceivingOnThread(ENamedThreads::GameThread)
 		.Handling<FStormSyncTransportConnectMessage>(this, &FStormSyncDiscoveryManager::HandleConnectMessage)
-		.Handling<FStormSyncTransportHeartbeatMessage>(this, &FStormSyncDiscoveryManager::HandleHeartbeatMessage);
+		.Handling<FStormSyncTransportHeartbeatMessage>(this, &FStormSyncDiscoveryManager::HandleHeartbeatMessage)
+		.Handling<FStormSyncTransportWakeupRequest>(this, &FStormSyncDiscoveryManager::HandleWakeupMessage);
 
 	bRunning = MessageEndpoint.IsValid();
 	if (bRunning)
@@ -166,6 +167,26 @@ void FStormSyncDiscoveryManager::PublishConnectMessage()
 	}
 }
 
+void FStormSyncDiscoveryManager::SendWakeUp()
+{
+	if (!MessageEndpoint.IsValid())
+	{
+		UE_LOG(LogStormSyncServer, Error, TEXT("FStormSyncDiscoveryManager::SendWakeUp - Unable to send Connect Message cause Message Endpoint is invalid"));
+		return;
+	}
+
+	UE_LOG(LogStormSyncServer, VeryVerbose, TEXT("FStormSyncTransportClientModule::SendWakeUp - Sending Wakeup Request to all connections."));
+	FStormSyncTransportWakeupRequest* Message = FMessageEndpoint::MakeMessage<FStormSyncTransportWakeupRequest>();
+
+	TArray<FMessageAddress> Connections;
+	{
+		FScopeLock ConnectionTimeLock(&ConnectionLastActiveSection);
+		ConnectedAddresses.GetKeys(Connections);
+	}
+	
+	MessageEndpoint->Send(Message, Connections);
+}
+
 TSharedPtr<FMessageEndpoint, ESPMode::ThreadSafe> FStormSyncDiscoveryManager::GetMessageEndpoint() const
 {
 	return MessageEndpoint;
@@ -197,14 +218,49 @@ void FStormSyncDiscoveryManager::HandleConnectMessage(const FStormSyncTransportC
 
 	UE_LOG(LogStormSyncServer, VeryVerbose, TEXT("FStormSyncDiscoveryManager::HandleConnectMessage - SenderMessageAddress: %s, MessageEndpointAddress: %s (Same: %s)"), *SenderMessageAddress.ToString(), *MessageEndpointAddress.ToString(), SenderMessageAddress == MessageEndpointAddress ? TEXT("true") : TEXT("false"));
 
-	if (SenderMessageAddress != MessageEndpointAddress && !ConnectedAddresses.Contains(SenderMessageAddress))
+	if (SenderMessageAddress != MessageEndpointAddress)
 	{
-		// Add this message address to our list of connected message bus addresses
-		RegisterConnection(InMessage, SenderMessageAddress);
+		if (!IsConnectionRegistered(SenderMessageAddress))
+		{
+			// Add this message address to our list of connected message bus addresses
+			RegisterConnection(SenderMessageAddress, !InMessage.StormSyncServerAddressId.IsEmpty());
+		}
+
+		bool bNotifyConnectionInfo = false;
+		{
+			FScopeLock ConnectionTimeLock(&ConnectionLastActiveSection);
+			if (FStormSyncConnectedMessageBusAddress* FoundConnection = ConnectedAddresses.Find(SenderMessageAddress))
+			{
+				bNotifyConnectionInfo = !FoundConnection->bReceivedConnectionInfo;
+				FoundConnection->bReceivedConnectionInfo = true;
+			}
+		}
+		
+		if (bNotifyConnectionInfo)
+		{
+			// Notify editor of incoming connection
+			FStormSyncConnectedDevice ConnectedDevice;
+			ConnectedDevice.State = EStormSyncConnectedDeviceState::State_Active;
+			ConnectedDevice.MessageAddressId = SenderMessageAddress.ToString();
+			ConnectedDevice.bIsServerRunning = !InMessage.StormSyncServerAddressId.IsEmpty();
+			ConnectedDevice.StormSyncServerAddressId = InMessage.StormSyncServerAddressId;
+			ConnectedDevice.StormSyncClientAddressId = InMessage.StormSyncClientAddressId;
+			ConnectedDevice.HostName = InMessage.HostName;
+			ConnectedDevice.ProjectName = InMessage.ProjectName;
+			ConnectedDevice.ProjectDir = InMessage.ProjectDir;
+			ConnectedDevice.InstanceType = InMessage.InstanceType;
+
+			FStormSyncCoreDelegates::OnServiceDiscoveryConnection.Broadcast(SenderMessageAddress.ToString(), ConnectedDevice);
+		}
 	}
 }
 
-void FStormSyncDiscoveryManager::RegisterConnection(const FStormSyncTransportConnectMessage& InMessage, const FMessageAddress& InMessageAddress)
+void FStormSyncDiscoveryManager::HandleWakeupMessage(const FStormSyncTransportWakeupRequest& InMessage, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& MessageContext)
+{
+	FStormSyncCoreDelegates::OnServiceDiscoveryReceivedWakeup.Broadcast();
+}
+
+void FStormSyncDiscoveryManager::RegisterConnection(const FMessageAddress& InMessageAddress, bool bInIsServerRunning)
 {
 	{
 		FScopeLock ConnectionTimeLock(&ConnectionLastActiveSection);
@@ -212,7 +268,7 @@ void FStormSyncDiscoveryManager::RegisterConnection(const FStormSyncTransportCon
 
 		FStormSyncConnectedMessageBusAddress ConnectedAddress;
 		ConnectedAddress.bIsValid = true;
-		ConnectedAddress.bIsServerRunning = !InMessage.StormSyncServerAddressId.IsEmpty();
+		ConnectedAddress.bIsServerRunning = bInIsServerRunning;
 		ConnectedAddress.LastActivityTime = FPlatformTime::Seconds();
 
 		ConnectedAddresses.Add(InMessageAddress, ConnectedAddress);
@@ -231,20 +287,6 @@ void FStormSyncDiscoveryManager::RegisterConnection(const FStormSyncTransportCon
 		Message->StormSyncClientAddressId = IStormSyncTransportClientModule::Get().GetClientEndpointMessageAddressId();
 		MessageEndpoint->Send(Message.Release(), InMessageAddress);
 	}
-
-	// Notify editor of incoming connection
-	FStormSyncConnectedDevice ConnectedDevice;
-	ConnectedDevice.State = EStormSyncConnectedDeviceState::State_Active;
-	ConnectedDevice.MessageAddressId = InMessageAddress.ToString();
-	ConnectedDevice.bIsServerRunning = !InMessage.StormSyncServerAddressId.IsEmpty();
-	ConnectedDevice.StormSyncServerAddressId = InMessage.StormSyncServerAddressId;
-	ConnectedDevice.StormSyncClientAddressId = InMessage.StormSyncClientAddressId;
-	ConnectedDevice.HostName = InMessage.HostName;
-	ConnectedDevice.ProjectName = InMessage.ProjectName;
-	ConnectedDevice.ProjectDir = InMessage.ProjectDir;
-	ConnectedDevice.InstanceType = InMessage.InstanceType;
-
-	FStormSyncCoreDelegates::OnServiceDiscoveryConnection.Broadcast(InMessageAddress.ToString(), ConnectedDevice);
 }
 
 void FStormSyncDiscoveryManager::HandleHeartbeatMessage(const FStormSyncTransportHeartbeatMessage& InMessage, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& MessageContext)
@@ -253,28 +295,14 @@ void FStormSyncDiscoveryManager::HandleHeartbeatMessage(const FStormSyncTranspor
 
 	UE_LOG(LogStormSyncServer, VeryVerbose, TEXT("FStormSyncDiscoveryManager::HandleHeartbeatMessage - Received Heartbeat Message from %s"), *MessageAddress.ToString());
 	
+	// Handle revive connection in case we receive heartbeats again, most likely meaning
+	// connection was marked here as inactive due to inactive timeout and cleaned up.
+	//
+	// This is likely caused by a debug session with breakpoints that are longer than the configured inactive timeout
+	
+	if (!IsConnectionRegistered(MessageAddress))
 	{
-		// Handle revive connection in case we receive heartbeats again, most likely meaning
-		// connection was marked here as inactive due to inactive timeout and cleaned up.
-		//
-		// This is likely caused by a debug session with breakpoints that are longer than the configured inactive timeout
-
-		bool bContainsAddress;
-		{
-			FScopeLock ConnectionTimeLock(&ConnectionLastActiveSection);
-			bContainsAddress = ConnectedAddresses.Contains(MessageAddress);
-		}
-
-		if (!bContainsAddress)
-		{
-			TUniquePtr<FStormSyncTransportConnectMessage> ReviveMessage(FMessageEndpoint::MakeMessage<FStormSyncTransportConnectMessage>());
-			if (ReviveMessage.IsValid())
-			{
-				ReviveMessage->StormSyncServerAddressId = IStormSyncTransportServerModule::Get().GetServerEndpointMessageAddressId();
-				ReviveMessage->StormSyncClientAddressId = IStormSyncTransportClientModule::Get().GetClientEndpointMessageAddressId();
-				RegisterConnection(*ReviveMessage.Release(), MessageAddress);
-			}
-		}
+		RegisterConnection(MessageAddress, InMessage.bIsServerRunning);
 	}
 
 	UpdateConnectionLastActive(MessageAddress);
@@ -290,32 +318,23 @@ void FStormSyncDiscoveryManager::HandleHeartbeatMessage(const FStormSyncTranspor
 void FStormSyncDiscoveryManager::UpdateConnectionLastActive(const FMessageAddress& InAddress)
 {
 	FScopeLock ConnectionTimeLock(&ConnectionLastActiveSection);
-
-	if (ConnectedAddresses.Contains(InAddress))
+	if (FStormSyncConnectedMessageBusAddress* ConnectedMessageBusAddress = ConnectedAddresses.Find(InAddress))
 	{
-		FStormSyncConnectedMessageBusAddress& ConnectedMessageBusAddress = ConnectedAddresses.FindChecked(InAddress);
-		ConnectedMessageBusAddress.LastActivityTime = FPlatformTime::Seconds();
+		ConnectedMessageBusAddress->LastActivityTime = FPlatformTime::Seconds();
 	}
 }
 
 bool FStormSyncDiscoveryManager::UpdateServerStatus(const FMessageAddress& InAddress, const bool bIsServerRunning)
 {
 	FScopeLock ConnectionTimeLock(&ConnectionLastActiveSection);
-
-	bool bServerStatusChanged = false;
-
-	if (ConnectedAddresses.Contains(InAddress))
+	if (FStormSyncConnectedMessageBusAddress* ConnectedMessageBusAddress = ConnectedAddresses.Find(InAddress))
 	{
-		FStormSyncConnectedMessageBusAddress& ConnectedMessageBusAddress = ConnectedAddresses.FindChecked(InAddress);
-
 		// Server status changed for this recipient
-		if (ConnectedMessageBusAddress.bIsServerRunning != bIsServerRunning)
+		if (ConnectedMessageBusAddress->bIsServerRunning != bIsServerRunning)
 		{
-			bServerStatusChanged = true;
+			ConnectedMessageBusAddress->bIsServerRunning = bIsServerRunning;
+			return true;
 		}
-
-		ConnectedMessageBusAddress.bIsServerRunning = bIsServerRunning;
 	}
-
-	return bServerStatusChanged;
+	return false;
 }

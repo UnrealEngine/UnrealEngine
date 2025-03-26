@@ -23,6 +23,9 @@ struct FStormSyncConnectedMessageBusAddress
 	/** Represents remote server local endpoint status. Whether it is currently running and able to receive incoming connections */
 	bool bIsServerRunning = false;
 
+	/** Indicate if a connection info has been received for this connection. */
+	bool bReceivedConnectionInfo = false;
+
 	/** Default constructor */
 	FStormSyncConnectedMessageBusAddress() = default;
 };
@@ -81,6 +84,8 @@ public:
 	/** Broadcasts / Publish a FStormSyncTransportConnectMessage over the network */
 	void PublishConnectMessage();
 
+	void SendWakeUp();
+	
 	/** Returns the underlying endpoint so that outside code could send message directly to it (w/o relying on publish) */
 	TSharedPtr<FMessageEndpoint, ESPMode::ThreadSafe> GetMessageEndpoint() const;
 
@@ -128,13 +133,21 @@ private:
 	/** Callback handler to receive FStormSyncTransportConnectMessage messages */
 	void HandleConnectMessage(const FStormSyncTransportConnectMessage& InMessage, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& MessageContext);
 
+	void HandleWakeupMessage(const FStormSyncTransportWakeupRequest& InMessage, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& MessageContext);
+	
+	bool IsConnectionRegistered(const FMessageAddress& InMessageAddress)
+	{
+		FScopeLock ConnectionTimeLock(&ConnectionLastActiveSection);
+		return ConnectedAddresses.Contains(InMessageAddress);
+	}
+	
 	/**
 	 * Handles an incoming connect message by registering a new connection internally (adding to ConnectedAddresses), starting heartbeats for this recipient
 	 * and sending back a connect message to original sender.
 	 *
 	 * You must ensure connection is not already registered before calling this method.
 	 */
-	void RegisterConnection(const FStormSyncTransportConnectMessage& InMessage, const FMessageAddress& InMessageAddress);
+	void RegisterConnection(const FMessageAddress& InMessageAddress, bool bInIsServerRunning);
 
 	/** Callback handler to receive FStormSyncTransportHeartbeatMessage messages */
 	void HandleHeartbeatMessage(const FStormSyncTransportHeartbeatMessage& InMessage, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& MessageContext);

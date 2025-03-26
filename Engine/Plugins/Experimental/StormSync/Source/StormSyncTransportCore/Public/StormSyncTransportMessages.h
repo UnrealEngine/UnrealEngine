@@ -80,6 +80,13 @@ struct FStormSyncTransportConnectMessage : public FStormSyncConnectionInfo
 	GENERATED_BODY()
 };
 
+/** Request sent by the discovery service to wake up the other endpoints in case they become inactive. */
+USTRUCT()
+struct FStormSyncTransportWakeupRequest
+{
+	GENERATED_BODY()
+};
+
 /**
  * FStormSyncTransportSyncRequest.
  *

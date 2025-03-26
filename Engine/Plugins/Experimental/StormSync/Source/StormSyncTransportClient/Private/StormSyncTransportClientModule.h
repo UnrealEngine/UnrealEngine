@@ -42,6 +42,9 @@ private:
 	/** Publish the client endpoint's ping message. */
 	void PublishStatusPingMessage() const;
 
+	/** Handler for wake up event. */
+	void OnWakeup();
+
 	/** Command handler for starting the client. */
 	void ExecuteStartClient(const TArray<FString>& InArgs);
 	

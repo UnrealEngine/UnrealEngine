@@ -200,11 +200,23 @@ void FStormSyncTransportServerModule::RegisterConsoleCommands()
 	ConsoleCommands.Add(IConsoleManager::Get().RegisterConsoleCommand(
 		TEXT("StormSync.Server.Debug"),
 		TEXT("Prints out server address enpoint id to the console"),
-		// FConsoleCommandWithArgsDelegate::CreateRaw(this, &FStormSyncTransportClientModule::ExecuteSyncPak),
 		FConsoleCommandWithArgsDelegate::CreateLambda([this](const TArray<FString>& Args)
 		{
 			const FString AddressId = GetServerEndpointMessageAddressId();
 			UE_LOG(LogStormSyncServer, Display, TEXT("StormSync.Server.Debug - EndpointId: %s"), *AddressId);
+		}),
+		ECVF_Default
+	));
+
+	ConsoleCommands.Add(IConsoleManager::Get().RegisterConsoleCommand(
+		TEXT("StormSync.Discovery.Wakeup"),
+		TEXT("Send a wakeup request through discovery manager."),
+		FConsoleCommandWithArgsDelegate::CreateLambda([this](const TArray<FString>& Args)
+		{
+			if (DiscoveryManager)
+			{
+				DiscoveryManager->SendWakeUp();
+			}
 		}),
 		ECVF_Default
 	));

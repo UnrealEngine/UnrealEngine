@@ -150,6 +150,12 @@ struct STORMSYNCCORE_API FStormSyncCoreDelegates
 	 */
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnServiceDiscoveryStateChange, const FString&, EStormSyncConnectedDeviceState);
 
+
+	/**
+	 * Wakeup event sent through the discovery service to re-active the other services.
+	 */
+	DECLARE_MULTICAST_DELEGATE(FOnServiceDiscoveryReceivedWakeup);
+
 	/**
 	 * Delegate type for when server status for a connection on storm sync network has changed (either running or stopped).
 	 *
@@ -213,6 +219,11 @@ struct STORMSYNCCORE_API FStormSyncCoreDelegates
 	 * Storm Sync network (might become unresponsive)
 	 */
 	static FOnServiceDiscoveryStateChange OnServiceDiscoveryStateChange;
+
+	/**
+	 * Called when the discovery service receives a wakeup request.
+	 */
+	static FOnServiceDiscoveryReceivedWakeup OnServiceDiscoveryReceivedWakeup;
 
 	/** Called when service discovery manager detects a state change for remote server endpoint on a connected device */
 	static FOnServiceDiscoveryServerStatusChange OnServiceDiscoveryServerStatusChange;
