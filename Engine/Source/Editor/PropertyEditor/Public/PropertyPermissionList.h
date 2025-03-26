@@ -8,10 +8,13 @@
 #include "UObject/WeakObjectPtr.h"
 #include "Misc/NamePermissionList.h"
 
+class FDetailTreeNode;
+
 DECLARE_LOG_CATEGORY_EXTERN(LogPropertyEditorPermissionList, Log, All);
 
 /** Struct, OwnerName */
 DECLARE_MULTICAST_DELEGATE_TwoParams(FPermissionListUpdated, TSoftObjectPtr<const UStruct>, FName);
+DECLARE_DELEGATE_RetVal_OneParam(TOptional<bool>, FCustomDetailTreeNodePermissionDelegate, TSharedRef<FDetailTreeNode> DetailTreeNode);
 
 /**
  * A hierarchical set of rules that can be used to PermissionList all properties of specific Structs without
@@ -72,6 +75,9 @@ public:
 	void AddToDenyList(TSoftObjectPtr<const UStruct> Struct, const FName PropertyName, const FName Owner);
 	/** Remove a specific property from a UStruct's DenyList */
 	void RemoveFromDenyList(TSoftObjectPtr<const UStruct> Struct, const FName PropertyName, const FName Owner);
+	/** Registers a delegate that is capable of handling more advanced use cases, such as details panel rows whose identifiers are created dynamically. */
+	void RegisterCustomDetailsTreeNodePermissionDelegate(TSoftObjectPtr<const UStruct> Struct, FCustomDetailTreeNodePermissionDelegate InDelegate);
+	void UnregisterCustomDetailsTreeNodePermissionDelegate(TSoftObjectPtr<const UStruct> Struct);
 
 	/** When the PermissionList or DenyList for any struct was added to or removed from. */
 	FPermissionListUpdated PermissionListUpdatedDelegate;
@@ -96,6 +102,9 @@ public:
 	 * This should be relatively fast as it maintains a flattened cache of all inherited PermissionLists for every UStruct (which is generated lazily).
 	 */
 	bool DoesPropertyPassFilter(const UStruct* ObjectStruct, FName PropertyName) const;
+	/** Checks if a given detail tree node passes the filters. This is more flexible than the above function but should only be considered for advanced use cases,
+	 * such as dynamically generated rows from customizations that don't fit the structure of simply checking against an FName. */
+	bool DoesDetailTreeNodePassFilter(const UStruct* ObjectStruct, TSharedRef<FDetailTreeNode> DetailTreeNode);
 
 	/** */
 	bool HasSpecificList(const UStruct* ObjectStruct) const;
@@ -128,10 +137,11 @@ private:
 
 	/** Stores assigned PermissionLists from AddPermissionList(), which are later flattened and stored in CachedPropertyPermissionList. */
 	TMap<TSoftObjectPtr<const UStruct>, FPropertyPermissionListEntry> RawPropertyPermissionList;
+	TMap<TSoftObjectPtr<const UStruct>, FCustomDetailTreeNodePermissionDelegate> CustomDetailTreeNodePermissionDelegates;;	
 
 	/** Handle for our tick function */
 	FTSTicker::FDelegateHandle OnTickHandle;
-
+	
 	struct FPermissionListUpdate
 	{
 		TSoftObjectPtr<const UStruct> ObjectStruct;

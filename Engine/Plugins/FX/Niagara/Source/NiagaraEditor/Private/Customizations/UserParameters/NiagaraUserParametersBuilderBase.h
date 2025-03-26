@@ -36,7 +36,9 @@ public:
 	void GenerateUserParameterRows(IDetailChildrenBuilder& ChildrenBuilder, UHierarchyRoot& UserParameterHierarchyRoot);
 	/** Generates a single row for a specific user parameter. */
 	void GenerateRowForUserParameter(IDetailChildrenBuilder& ChildrenBuilder, FNiagaraVariable UserParameter);
-	
+	/** Generates a category for a given hierarchy category. */
+	void GenerateCategory(IDetailChildrenBuilder& ChildrenBuilder, const UHierarchyCategory& HierarchyCategory);
+
 	void OnActiveSectionChanged(ECheckBoxState State, const UHierarchySection* NewSelection)
 	{
 		ActiveSection = NewSelection;
@@ -50,7 +52,8 @@ public:
 
 	static FText ResetUserParameterTransactionText;
 	static FText ChangedUserParameterTransactionText;	
-protected:	
+protected:
+
 	virtual UNiagaraSystem* GetSystem() const = 0;
 	virtual FNiagaraVariant GetCurrentParameterValue(const FNiagaraVariableBase& UserParameter) const = 0;
 	/** Allows the addition of right-click context actions for a specific user parameter */
@@ -93,7 +96,7 @@ protected:
 class FNiagaraUserParameterCategoryBuilder : public IDetailCustomNodeBuilder, public TSharedFromThis<FNiagaraUserParameterCategoryBuilder>
 {
 public:
-	FNiagaraUserParameterCategoryBuilder(const UHierarchyCategory* InNiagaraHierarchyCategory, FName InCustomBuilderRowName, FNiagaraUserParameterNodeBuilder& InNodeBuilder);
+	FNiagaraUserParameterCategoryBuilder(const UHierarchyCategory& InNiagaraHierarchyCategory, FName InCustomBuilderRowName, FNiagaraUserParameterNodeBuilder& InNodeBuilder);
 	
 	virtual void GenerateHeaderRowContent(FDetailWidgetRow& NodeRow) override;
 	

@@ -466,7 +466,7 @@ void FDetailItemNode::GenerateChildren( bool bUpdateFilteredNodes )
 		Child->SetParentNode(AsShared());
 		if (Child->GetNodeType() == EDetailNodeType::Object || Child->GetNodeType() == EDetailNodeType::Item)
 		{
-			if (!FPropertyEditorPermissionList::Get().DoesPropertyPassFilter(Child->GetParentBaseStructure(), Child->GetNodeName()))
+			if (!FPropertyEditorPermissionList::Get().DoesDetailTreeNodePassFilter(Child->GetParentBaseStructure(), Child))
 			{
 				Children.RemoveAt(Index);
 			}

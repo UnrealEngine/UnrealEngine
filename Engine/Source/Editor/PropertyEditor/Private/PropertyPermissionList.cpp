@@ -5,6 +5,7 @@
 #include "Editor.h"
 #include "Misc/CoreDelegates.h"
 #include "UObject/UnrealType.h"
+#include "DetailTreeNode.h"
 
 DEFINE_LOG_CATEGORY(LogPropertyEditorPermissionList);
 
@@ -200,6 +201,22 @@ void FPropertyPermissionList::RemoveFromDenyList(TSoftObjectPtr<const UStruct> S
 	}
 }
 
+void FPropertyPermissionList::RegisterCustomDetailsTreeNodePermissionDelegate(TSoftObjectPtr<const UStruct> Struct, FCustomDetailTreeNodePermissionDelegate InDelegate)
+{
+	if(Struct && InDelegate.IsBound())
+	{
+		CustomDetailTreeNodePermissionDelegates.Add(Struct, InDelegate);
+	}
+}
+
+void FPropertyPermissionList::UnregisterCustomDetailsTreeNodePermissionDelegate(TSoftObjectPtr<const UStruct> Struct)
+{
+	if(Struct && CustomDetailTreeNodePermissionDelegates.Contains(Struct))
+	{
+		CustomDetailTreeNodePermissionDelegates.Remove(Struct);
+	}
+}
+
 void FPropertyPermissionList::SetEnabled(bool bEnable, bool bAnnounce)
 {
 	if (bEnablePermissionList != bEnable)
@@ -228,6 +245,25 @@ bool FPropertyPermissionList::DoesPropertyPassFilter(const UStruct* ObjectStruct
 	{
 		return GetCachedPermissionListForStruct(ObjectStruct).PassesFilter(PropertyName);
 	}
+	return true;
+}
+
+bool FPropertyPermissionList::DoesDetailTreeNodePassFilter(const UStruct* ObjectStruct, TSharedRef<FDetailTreeNode> DetailTreeNode)
+{
+	if (bEnablePermissionList && ObjectStruct)
+	{
+		if(CustomDetailTreeNodePermissionDelegates.Contains(ObjectStruct) && CustomDetailTreeNodePermissionDelegates[ObjectStruct].IsBound())
+		{
+			TOptional<bool> CustomPermissionResult = CustomDetailTreeNodePermissionDelegates[ObjectStruct].Execute(DetailTreeNode);
+			if(CustomPermissionResult.IsSet())
+			{
+				return CustomPermissionResult.GetValue();
+			}
+		}
+
+		return GetCachedPermissionListForStruct(ObjectStruct).PassesFilter(DetailTreeNode->GetNodeName());
+	}
+	
 	return true;
 }
 

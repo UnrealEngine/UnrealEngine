@@ -1135,7 +1135,7 @@ void FDetailCategoryImpl::GenerateNodesFromCustomizations(const TArray<FDetailLa
 				// parent struct node (eg ShowOnlyInnerProperties). Both the node and it's container must pass the filter.
 				if (FPropertyEditorPermissionList::Get().IsEnabled() && (NewNode->GetNodeType() == EDetailNodeType::Object || NewNode->GetNodeType() == EDetailNodeType::Item))
 				{
-					if (!FPropertyEditorPermissionList::Get().DoesPropertyPassFilter(NewNode->GetParentBaseStructure(), NewNode->GetNodeName()) || !PassesInlineFilters(NewNode.Get()))
+					if (!FPropertyEditorPermissionList::Get().DoesDetailTreeNodePassFilter(NewNode->GetParentBaseStructure(), NewNode) || !PassesInlineFilters(NewNode.Get()))
 					{
 						continue;
 					}

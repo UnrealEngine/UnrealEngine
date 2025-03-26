@@ -267,7 +267,9 @@ void FNiagaraUserParameterNodeBuilder::GenerateUserParameterRows(IDetailChildren
 				]
 			];
 			
-			FDetailWidgetRow& Row = ChildrenBuilder.AddCustomRow(FText::FromString("Parameter Sections"));
+			FDetailWidgetRow& Row = ChildrenBuilder.AddCustomRow(FText::FromString("User Parameter Sections"));
+			Row.RowTag(FName("User Parameter Sections"));
+			
 			Row.WholeRowContent()
 			[
 				SectionsBox
@@ -282,8 +284,7 @@ void FNiagaraUserParameterNodeBuilder::GenerateUserParameterRows(IDetailChildren
 		{
 			if((ActiveSection == nullptr || HierarchyCategory->GetSection() == ActiveSection) && HierarchyCategory->DoesOneChildExist<UNiagaraHierarchyUserParameter>(true))
 			{
-				ChildrenBuilder.AddCustomBuilder(MakeShared<FNiagaraUserParameterCategoryBuilder>(HierarchyCategory, HierarchyCategory->GetCategoryName(), *this));
-			
+				GenerateCategory(ChildrenBuilder, *HierarchyCategory);
 			}
 		}
 		else if(const UNiagaraHierarchyUserParameter* UserParameter = Cast<UNiagaraHierarchyUserParameter>(Child))
@@ -329,6 +330,11 @@ void FNiagaraUserParameterNodeBuilder::GenerateUserParameterRows(IDetailChildren
 void FNiagaraUserParameterNodeBuilder::GenerateRowForUserParameter(IDetailChildrenBuilder& ChildrenBuilder, FNiagaraVariable UserParameter)
 {
 	GenerateRowForUserParameterInternal(ChildrenBuilder, UserParameter);
+}
+
+void FNiagaraUserParameterNodeBuilder::GenerateCategory(IDetailChildrenBuilder& ChildrenBuilder, const UHierarchyCategory& HierarchyCategory)
+{
+	ChildrenBuilder.AddCustomBuilder(MakeShared<FNiagaraUserParameterCategoryBuilder>(HierarchyCategory, HierarchyCategory.GetCategoryName(), *this));
 }
 
 void FNiagaraUserParameterNodeBuilder::AddCustomMenuActionsForParameter(FDetailWidgetRow& WidgetRow, FNiagaraVariable UserParameter)
@@ -450,9 +456,9 @@ FString FNiagaraUserParameterNodeBuilder::GetReferencerName() const
 	return "UserParametersBuilder";
 }
 
-FNiagaraUserParameterCategoryBuilder::FNiagaraUserParameterCategoryBuilder(const UHierarchyCategory* InNiagaraHierarchyCategory, FName InCustomBuilderRowName, FNiagaraUserParameterNodeBuilder& InNodeBuilder) : NodeBuilder(InNodeBuilder)
+FNiagaraUserParameterCategoryBuilder::FNiagaraUserParameterCategoryBuilder(const UHierarchyCategory& InNiagaraHierarchyCategory, FName InCustomBuilderRowName, FNiagaraUserParameterNodeBuilder& InNodeBuilder) : NodeBuilder(InNodeBuilder)
 {
-	HierarchyCategory = InNiagaraHierarchyCategory;
+	HierarchyCategory = &InNiagaraHierarchyCategory;
 	CustomBuilderRowName = InCustomBuilderRowName;
 }
 
@@ -494,7 +500,7 @@ void FNiagaraUserParameterCategoryBuilder::GenerateChildContent(IDetailChildrenB
 	{
 		if(Category->DoesOneChildExist<UNiagaraHierarchyUserParameter>(true))
 		{
-			ChildrenBuilder.AddCustomBuilder(MakeShared<FNiagaraUserParameterCategoryBuilder>(Category, Category->GetCategoryName(), NodeBuilder));
+			NodeBuilder.GenerateCategory(ChildrenBuilder, *Category);
 		}
 	}
 		
