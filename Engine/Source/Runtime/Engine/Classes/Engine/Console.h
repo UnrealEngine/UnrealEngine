@@ -82,9 +82,10 @@ class UConsole
 	/** Holds the scrollback buffer */
 	TArray<FString> Scrollback;
 
-	/**  Where in the scrollback buffer are we */
+	/** Index to the next slot to be filled in the scrollback buffer. NOTE: The most recent line is at (SBHead-1). */
 	int32 SBHead;
 
+	/** Scrollback position offset (0 = view newest entries, increases to view older entries) */
 	int32 SBPos;
 
 	/** Max number of command history entries */

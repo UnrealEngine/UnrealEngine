@@ -644,8 +644,8 @@ void UConsole::OutputTextLine(const FString& Text)
 	// If we are full, delete the first line
 	if (Scrollback.Num() >= ConsoleSettings->MaxScrollbackSize)
 	{
-		Scrollback.RemoveAt(0, 1);
-		SBHead = ConsoleSettings->MaxScrollbackSize - 1;
+		Scrollback.RemoveAt(0, Scrollback.Num() - ConsoleSettings->MaxScrollbackSize + 1);
+		SBHead = ConsoleSettings->MaxScrollbackSize;
 	}
 	else
 	{
@@ -682,7 +682,7 @@ void UConsole::OutputText(const FString& Text)
 		// Remove the line from the string.
 		RemainingText = (RemainingText).Mid(LineLength + 1, MAX_int32);
 		StringLength -= LineLength + 1;
-	};
+	}
 }
 
 
@@ -1346,7 +1346,7 @@ void UConsole::PostRender_Console_Open(UCanvas* Canvas)
 		ConsoleTileWhite.BlendMode = SE_BLEND_AlphaBlend;		// Preserve alpha to allow single-pass composite
 
 		// figure out which element of the scrollback buffer should appear first (at the bottom of the scrollback area)
-		int32 idx = SBHead - SBPos;
+		int32 idx = SBHead - SBPos - 1;
 
 		TArray<FString> SelectedLines;
 
