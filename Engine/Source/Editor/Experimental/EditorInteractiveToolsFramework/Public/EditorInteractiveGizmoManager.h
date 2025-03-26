@@ -215,4 +215,6 @@ private:
 
 	/** Returns the existing default Gizmo instance if any. */
 	UTransformGizmo* FindDefaultTransformGizmo() const;
+
+	void OnEditorModeChanged(const FName& InModeID, bool bInIsEnteringMode);
 };
