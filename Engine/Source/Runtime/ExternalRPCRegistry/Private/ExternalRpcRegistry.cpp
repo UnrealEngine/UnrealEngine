@@ -348,7 +348,7 @@ bool UExternalRpcRegistry::HttpSwaggerUI(const FHttpServerRequest& Request, cons
   <script>
     window.onload = () => {
       window.ui = SwaggerUIBundle({
-        url: 'https://{0}:{1}/swagger.json',
+        url: 'http://{0}:{1}/swagger.json',
         dom_id: '#swagger-ui',
       });
     };
