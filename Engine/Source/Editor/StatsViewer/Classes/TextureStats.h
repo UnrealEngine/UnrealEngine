@@ -67,9 +67,13 @@ class UTextureStats : public UObject
 	UPROPERTY(VisibleAnywhere, AssetRegistrySearchable, Category="Stats", meta=( ColumnWidth = "94" ) )
 	TEnumAsByte<TextureGroup> Group;
 
-	/** LOD Bias for this texture. (Texture LODBias + Texture group) */
-	UPROPERTY(VisibleAnywhere, AssetRegistrySearchable, Category="Stats", meta=( DisplayName = "LODBias", ColumnWidth = "70" ) )
-	int32 LODBias;
+	/** Combined LOD Bias for this texture. (Texture LODBias + Texture group) */
+	UPROPERTY(VisibleAnywhere, AssetRegistrySearchable, Category="Stats", meta=( DisplayName = "CombinedLODBias", ColumnWidth = "50" ) )
+	int32 CombinedLODBias;
+
+	/** LOD Bias for this texture. */
+	UPROPERTY(VisibleAnywhere, AssetRegistrySearchable, Category="Stats", meta=( DisplayName = "LODBias", ColumnWidth = "50" ) )
+	int32 TextureLODBias;
 
 	/** The memory used currently in KB */
 	UPROPERTY(VisibleAnywhere, AssetRegistrySearchable, Category="Stats", meta=( DisplayName = "Current Memory", ColumnWidth = "80", ShowTotal = "true", Unit = "KB" ) )
