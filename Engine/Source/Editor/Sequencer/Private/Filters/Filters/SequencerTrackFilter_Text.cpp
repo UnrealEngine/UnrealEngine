@@ -6,12 +6,16 @@
 #include "Filters/SequencerTrackFilterTextExpressionExtension.h"
 #include "Misc/TextFilterExpressionEvaluator.h"
 #include "MVVM/ViewModelPtr.h"
-#include "Filters/TextExpressions/SequencerTextFilterExpression_Keyed.h"
+#include "Filters/TextExpressions/SequencerTextFilterExpression_BindingName.h"
+#include "Filters/TextExpressions/SequencerTextFilterExpression_BindingType.h"
 #include "Filters/TextExpressions/SequencerTextFilterExpression_Condition.h"
 #include "Filters/TextExpressions/SequencerTextFilterExpression_ConditionClass.h"
 #include "Filters/TextExpressions/SequencerTextFilterExpression_ConditionFunc.h"
 #include "Filters/TextExpressions/SequencerTextFilterExpression_ConditionPasses.h"
+#include "Filters/TextExpressions/SequencerTextFilterExpression_CustomBinding.h"
+#include "Filters/TextExpressions/SequencerTextFilterExpression_EmptyBinding.h"
 #include "Filters/TextExpressions/SequencerTextFilterExpression_Group.h"
+#include "Filters/TextExpressions/SequencerTextFilterExpression_Keyed.h"
 #include "Filters/TextExpressions/SequencerTextFilterExpression_Level.h"
 #include "Filters/TextExpressions/SequencerTextFilterExpression_Locked.h"
 #include "Filters/TextExpressions/SequencerTextFilterExpression_Modified.h"
@@ -24,9 +28,6 @@
 #include "Filters/TextExpressions/SequencerTextFilterExpression_Time.h"
 #include "Filters/TextExpressions/SequencerTextFilterExpression_TrackClass.h"
 #include "Filters/TextExpressions/SequencerTextFilterExpression_Unbound.h"
-#include "Filters/TextExpressions/SequencerTextFilterExpression_BindingType.h"
-#include "Filters/TextExpressions/SequencerTextFilterExpression_CustomBinding.h"
-#include "Filters/TextExpressions/SequencerTextFilterExpression_EmptyBinding.h"
 #include "UObject/UObjectIterator.h"
 
 #define LOCTEXT_NAMESPACE "SequencerTrackFilter_Text"
@@ -61,6 +62,7 @@ FSequencerTrackFilter_Text::FSequencerTrackFilter_Text(ISequencerTrackFilters& I
 	TextFilterExpressionContexts.Add(MakeShared<FSequencerTextFilterExpression_Muted>(InFilterInterface));
 	TextFilterExpressionContexts.Add(MakeShared<FSequencerTextFilterExpression_Soloed>(InFilterInterface));
 	TextFilterExpressionContexts.Add(MakeShared<FSequencerTextFilterExpression_Tag>(InFilterInterface));
+	TextFilterExpressionContexts.Add(MakeShared<FSequencerTextFilterExpression_BindingName>(InFilterInterface));
 	TextFilterExpressionContexts.Add(MakeShared<FSequencerTextFilterExpression_BindingType>(InFilterInterface));
 	TextFilterExpressionContexts.Add(MakeShared<FSequencerTextFilterExpression_CustomBinding>(InFilterInterface));
 	TextFilterExpressionContexts.Add(MakeShared<FSequencerTextFilterExpression_EmptyBinding>(InFilterInterface));
