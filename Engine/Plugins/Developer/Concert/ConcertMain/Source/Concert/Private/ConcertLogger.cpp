@@ -274,7 +274,14 @@ namespace ConcertTransportEvents
 	
 	void SetLoggingEnabled(bool bEnabled)
 	{
-		return GetActiveLoggers().EnableLogging();
+		if (bEnabled)
+		{
+			 GetActiveLoggers().EnableLogging();
+		}
+		else
+		{
+			GetActiveLoggers().DisableLogging();
+		}
 	}
 }
 

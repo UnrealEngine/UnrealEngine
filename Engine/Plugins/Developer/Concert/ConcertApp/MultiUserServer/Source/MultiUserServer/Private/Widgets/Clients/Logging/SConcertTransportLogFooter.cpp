@@ -2,8 +2,11 @@
 
 #include "SConcertTransportLogFooter.h"
 
+#include "ConcertTransportEvents.h"
 #include "Framework/Views/TableViewMetadata.h"
 #include "Widgets/Clients/Logging/Filter/FilteredConcertLogList.h"
+
+#include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SComboBox.h"
 #include "Widgets/Input/SSpinBox.h"
 #include "Widgets/Layout/SSpacer.h"
@@ -34,7 +37,7 @@ namespace UE::MultiUserServer
 		ChildSlot
 		[
 			SNew(SHorizontalBox)
-			
+
 			// Page selection
 			+SHorizontalBox::Slot()
 			.AutoWidth()
@@ -103,6 +106,18 @@ namespace UE::MultiUserServer
 			.FillWidth(1.0)
 			[
 				SNew(SSpacer)
+			]
+			// Disable logging button
+			+SHorizontalBox::Slot()
+			.AutoWidth()
+			[
+				SNew(SButton)
+				.OnClicked_Lambda([](){ ConcertTransportEvents::SetLoggingEnabled(false); return FReply::Handled(); })
+				.ToolTipText(LOCTEXT("DisableLoggingVisibility.Button.Tooltip", "Executes Concert.DisableLogging"))
+				[
+					SNew(STextBlock)
+					.Text(LOCTEXT("DisableLoggingVisibility.Button.Text", "Disable Logging"))
+				]
 			]
 		];
 	}
