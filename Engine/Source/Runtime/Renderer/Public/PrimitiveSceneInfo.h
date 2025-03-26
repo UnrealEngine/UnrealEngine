@@ -434,6 +434,9 @@ public:
 	/** Refreshes a primitive's references to raster bins. To be called after changes that might have invalidated them. */
 	RENDERER_API void RefreshNaniteRasterBins();
 
+	/** Update the occlusion flags for this primitive. */
+	void UpdateOcclusionFlags();
+
 	/** 
 	 * Builds an array of all primitive scene info's in this primitive's attachment group. 
 	 * This only works on potential parents (!LightingAttachmentRoot.IsValid()) and will include the current primitive in the output array.

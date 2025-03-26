@@ -2602,6 +2602,12 @@ bool FGPUOcclusionPacket::OcclusionCullPrimitive(VisitorType& Visitor, FOcclusio
 		}
 	};
 
+	if (OcclusionFlags & EOcclusionFlags::IsForceHidden)
+	{
+		// Primitive is not visible and does not need to be occlusion tested
+		return false;
+	}
+
 	if ((OcclusionFlags & EOcclusionFlags::HasSubprimitiveQueries) && OcclusionState.bAllowSubQueries)
 	{
 		FPrimitiveSceneProxy* Proxy = Scene.PrimitiveSceneProxies[Index];

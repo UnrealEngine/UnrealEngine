@@ -1658,6 +1658,40 @@ void FPrimitiveSceneInfo::FreeGPUSceneInstances()
 	}
 }
 
+void FPrimitiveSceneInfo::UpdateOcclusionFlags()
+{
+	if (IsIndexValid())
+	{
+		uint8 OcclusionFlags = EOcclusionFlags::None;
+		// First person primitives potentially deform the geometry outside of its bounds in a view dependent way. They are very unlikely to be occluded anyways,
+		// so to avoid falsely culling them, it is better to simply don't occlusion cull them at all.
+		if (Proxy->CanBeOccluded() && !Proxy->IsFirstPerson())
+		{
+			OcclusionFlags |= EOcclusionFlags::CanBeOccluded;
+		}
+		if (Proxy->HasSubprimitiveOcclusionQueries())
+		{
+			OcclusionFlags |= EOcclusionFlags::HasSubprimitiveQueries;
+		}
+		if (Proxy->AllowApproximateOcclusion()
+			// Allow approximate occlusion if attached, even if the parent does not have bLightAttachmentsAsGroup enabled
+			|| LightingAttachmentRoot.IsValid())
+		{
+			OcclusionFlags |= EOcclusionFlags::AllowApproximateOcclusion;
+		}
+		if (Proxy->GetVisibilityId() >= 0)
+		{
+			OcclusionFlags |= EOcclusionFlags::HasPrecomputedVisibility;
+		}
+		if (Proxy->IsForceHidden())
+		{
+			OcclusionFlags |= EOcclusionFlags::IsForceHidden;
+		}
+
+		Scene->PrimitiveOcclusionFlags[PackedIndex] = OcclusionFlags;
+	}	
+}
+
 void FPrimitiveSceneInfo::AddToScene(FScene* Scene, TArrayView<FPrimitiveSceneInfo*> SceneInfos)
 {
 	check(IsInRenderingThread());
@@ -1803,28 +1837,7 @@ void FPrimitiveSceneInfo::AddToScene(FScene* Scene, TArrayView<FPrimitiveSceneIn
 			VisibilityId.BitMask = (1 << (VisibilityBitIndex & 0x7));
 
 			// Store occlusion flags.
-			uint8 OcclusionFlags = EOcclusionFlags::None;
-			// First person primitives potentially deform the geometry outside of its bounds in a view dependent way. They are very unlikely to be occluded anyways,
-			// so to avoid falsely culling them, it is better to simply don't occlusion cull them at all.
-			if (Proxy->CanBeOccluded() && !Proxy->IsFirstPerson())
-			{
-				OcclusionFlags |= EOcclusionFlags::CanBeOccluded;
-			}
-			if (Proxy->HasSubprimitiveOcclusionQueries())
-			{
-				OcclusionFlags |= EOcclusionFlags::HasSubprimitiveQueries;
-			}
-			if (Proxy->AllowApproximateOcclusion()
-				// Allow approximate occlusion if attached, even if the parent does not have bLightAttachmentsAsGroup enabled
-				|| SceneInfo->LightingAttachmentRoot.IsValid())
-			{
-				OcclusionFlags |= EOcclusionFlags::AllowApproximateOcclusion;
-			}
-			if (VisibilityBitIndex >= 0)
-			{
-				OcclusionFlags |= EOcclusionFlags::HasPrecomputedVisibility;
-			}
-			Scene->PrimitiveOcclusionFlags[PackedIndex] = OcclusionFlags;
+			SceneInfo->UpdateOcclusionFlags();
 
 			// Store occlusion bounds.
 			FBoxSphereBounds OcclusionBounds = BoxSphereBounds;

@@ -2498,6 +2498,8 @@ namespace EOcclusionFlags
 		HasPrecomputedVisibility = 0x8,
 		/** Indicates the primitive supports subprimitive occlusion queries. */
 		HasSubprimitiveQueries = 0x10,
+		/** Indicates that the primitive is forced hidden and does not need to be occlusion tested. */
+		IsForceHidden = 0x20,
 	};
 };
 

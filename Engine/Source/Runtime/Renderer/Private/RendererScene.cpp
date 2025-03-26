@@ -6502,6 +6502,11 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 				for (FPrimitiveSceneInfo* Primitive : *LevelPrimitives)
 				{
 					Primitive->Proxy->OnLevelAddedToWorld_RenderThread();
+
+					// Primitive was force hidden & excluded from the occlusion culling processing
+					// Now that it's going to be rendered, update it's occlusion flags so that it is considered.
+					Primitive->UpdateOcclusionFlags();
+
 					InvalidateNaniteGPUScene(Primitive);
 				}
 			}
@@ -6513,6 +6518,10 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 				for (FPrimitiveSceneInfo* Primitive : *LevelPrimitives)
 				{
 					Primitive->Proxy->OnLevelRemovedFromWorld_RenderThread();
+
+					// Primitive is now force hidden & should be excluded from the occlusion culling processing
+					Primitive->UpdateOcclusionFlags();
+
 					InvalidateNaniteGPUScene(Primitive);
 				}
 			}
