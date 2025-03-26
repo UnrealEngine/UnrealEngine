@@ -509,6 +509,7 @@ void SPCGEditorGraphDebugObjectTree::Tick(const FGeometry& AllottedGeometry, con
 {
 	SCompoundWidget::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
 
+	bool bRefreshDone = false;
 	if (bNeedsRefresh && InCurrentTime >= NextRefreshTime)
 	{
 		// Updating the tree while the inspected component is generating can be bad as the selection can
@@ -521,12 +522,38 @@ void SPCGEditorGraphDebugObjectTree::Tick(const FGeometry& AllottedGeometry, con
 
 			constexpr double RefreshCooldownTime = 0.25f;
 			NextRefreshTime = InCurrentTime + RefreshCooldownTime;
+			bRefreshDone = true;
 		}
 	}
 
 	if (!IsSetDebugObjectFromSelectionEnabled.IsSet())
 	{
 		UpdateIsSetDebugObjectFromSelectionEnabled();
+	}
+
+	if (bRefreshDone && bShouldSelectStackOnNextRefresh)
+	{
+		if (SelectedStack.GetStackFrames().IsEmpty())
+		{
+			if (IsSetDebugObjectFromSelectionEnabled.IsSet() && IsSetDebugObjectFromSelectionEnabled.GetValue())
+			{
+				SetDebugObjectFromSelection_OnClicked();
+			}
+			else // Select first occurrence otherwise
+			{
+				const UPCGGraph* CurrentGraph = PCGEditor.Pin()->GetPCGGraph();
+				for (const FPCGEditorGraphDebugObjectItemPtr& Item : AllGraphItems)
+				{
+					if (Item->GetPCGStack() && Item->GetPCGStack()->GetGraphForCurrentFrame() == CurrentGraph)
+					{
+						ExpandAndSelectDebugObject(Item);
+						break;
+					}
+				}
+			}
+		}
+
+		bShouldSelectStackOnNextRefresh = false;
 	}
 }
 
@@ -538,6 +565,11 @@ void SPCGEditorGraphDebugObjectTree::RequestRefresh()
 void SPCGEditorGraphDebugObjectTree::SetNodeBeingInspected(const UPCGNode* InPCGNode)
 {
 	PCGNodeBeingInspected = IsValid(InPCGNode) ? InPCGNode : nullptr;
+
+	if (PCGNodeBeingInspected && SelectedStack.GetStackFrames().IsEmpty())
+	{
+		bShouldSelectStackOnNextRefresh = true;
+	}
 
 	RequestRefresh();
 }

@@ -332,6 +332,7 @@ private:
 	TArray<FPCGEditorGraphDebugObjectItemPtr> AllGraphItems;
 
 	bool bNeedsRefresh = false;
+	bool bShouldSelectStackOnNextRefresh = false;
 
 	double NextRefreshTime = 0.0;
 
