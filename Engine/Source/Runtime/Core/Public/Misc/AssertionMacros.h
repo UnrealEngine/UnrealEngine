@@ -398,7 +398,7 @@ RetType UE_COLD UE_DEBUG_SECTION DispatchCheckVerify (InnerType&& Inner, ArgType
 	} // UE::Assert::Private
 
 	template <uint64 Uid>
-	UE_NODEBUG std::atomic<bool> bGEnsureHasExecuted = false;
+	std::atomic<bool> bGEnsureHasExecuted = false;
 
 	UE_NODEBUG constexpr uint32 FileHashForEnsure(const char* Filename)
 	{
