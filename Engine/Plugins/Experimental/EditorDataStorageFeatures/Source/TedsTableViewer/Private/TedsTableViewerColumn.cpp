@@ -115,8 +115,15 @@ namespace UE::Editor::DataStorage
 		}
 		if (!Widget.IsValid())
 		{
+			FText DefaultHeaderText = CellWidgetConstructor ? CellWidgetConstructor->CreateWidgetDisplayNameText(Storage) : FText::GetEmpty();
+
+			if (DefaultHeaderText.IsEmpty())
+			{
+				DefaultHeaderText = FText::FromString(ColumnName.ToString());
+			}
+			
 			Widget = SNew(STextBlock)
-				.Text(CellWidgetConstructor ? CellWidgetConstructor->CreateWidgetDisplayNameText(Storage) : FText::FromString(ColumnName.ToString()));
+				.Text(DefaultHeaderText);
 		}
 		
 		SHeaderRow::FColumn::FArguments Column = SHeaderRow::Column(ColumnName)

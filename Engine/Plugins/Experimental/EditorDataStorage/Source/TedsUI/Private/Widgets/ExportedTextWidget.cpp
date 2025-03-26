@@ -44,7 +44,7 @@ TConstArrayView<const UScriptStruct*> FExportedTextWidgetConstructor::GetAdditio
 const UE::Editor::DataStorage::Queries::FConditions* FExportedTextWidgetConstructor::GetQueryConditions(const UE::Editor::DataStorage::ICoreProvider* Storage) const
 {
 	// For the exported text widget, the query condition we are matched against is the column we are exporting text for
-	if(MatchedColumn.IsCompiled() && !MatchedColumn.IsEmpty())
+	if (MatchedColumn.IsCompiled() && !MatchedColumn.IsEmpty())
 	{
 		return &MatchedColumn;
 	}
@@ -59,10 +59,15 @@ FText FExportedTextWidgetConstructor::CreateWidgetDisplayNameText(UE::Editor::Da
 	{
 		return DescribeColumnType(TypeInfoColumn->TypeInfo.Get());
 	}
-	else
+	// The default behavior is to display the name of the column this widget matched against
+	// NOTE: This currently only works if CreateWidget has been called at least once because we rely on the TypeInfoColumn on the widget row
+	// to know which column we matched against
+	else if (MatchedColumn.IsCompiled() && !MatchedColumn.IsEmpty())
 	{
-		return DescribeColumnType(nullptr);
+		return DescribeColumnType(MatchedColumn.GetColumns()[0].Get());
 	}
+
+	return FText::GetEmpty();
 }
 
 TSharedPtr<SWidget> FExportedTextWidgetConstructor::CreateWidget(UE::Editor::DataStorage::ICoreProvider* DataStorage,
