@@ -78,15 +78,25 @@ void UPCGCopyPointsAnalysisDataProvider::Initialize(const UComputeDataInterface*
 
 	Settings = CastChecked<UPCGCopyPointsSettings>(DataInterface->ProducerKernel->GetSettings());
 
+	bCopyEachSourceOnEveryTarget = Settings->bCopyEachSourceOnEveryTarget;
+}
+
+bool UPCGCopyPointsAnalysisDataProvider::PrepareForExecute_GameThread(UPCGDataBinding* InBinding)
+{
+	if (!Super::PrepareForExecute_GameThread(InBinding))
+	{
+		return false;
+	}
+
 	// Resolve attribute IDs from incoming data.
 	const FName MatchAttributeName = Settings->MatchAttribute;
-	MatchAttributeId = Binding->GetAttributeId(MatchAttributeName, EPCGKernelAttributeType::Int);
+	MatchAttributeId = InBinding->GetAttributeId(MatchAttributeName, EPCGKernelAttributeType::Int);
 	ensure(MatchAttributeId != INDEX_NONE);
 
-	SelectedFlagAttributeId = Binding->GetAttributeId(PCGCopyPointsConstants::SelectedFlagAttributeName, EPCGKernelAttributeType::Bool);
+	SelectedFlagAttributeId = InBinding->GetAttributeId(PCGCopyPointsConstants::SelectedFlagAttributeName, EPCGKernelAttributeType::Bool);
 	ensure(SelectedFlagAttributeId != INDEX_NONE);
 
-	bCopyEachSourceOnEveryTarget = Settings->bCopyEachSourceOnEveryTarget;
+	return true;
 }
 
 FComputeDataProviderRenderProxy* UPCGCopyPointsAnalysisDataProvider::GetRenderProxy()

@@ -19,11 +19,9 @@ enum class EPCGComputeGraphExecutionPhase : uint8
 {
 	None,
 	GetComputeGraph,
-	InitializeDataBinding,
-	InitializeComputeGraphInstance,
+	InitializeDataBindingAndComputeGraph,
 	PreExecuteReadbacks,
-	SchedulePrimeDataDescriptionCache,
-	PerformDataValidation,
+	PrimeDataDescriptionsAndValidateData,
 	PrepareForExecute,
 	ValidateComputeGraphCompilation,
 	ScheduleComputeGraph,
@@ -53,9 +51,9 @@ public:
 	/** Whether the compute graph instance has been initialized (data providers created, etc). */
 	bool bComputeGraphInstanceInitialized = false;
 
-	/** Whether the task to prime the data description cache has been scheduled. */
-	bool bPrimeDataDescCacheScheduled = false;
-	UE::Tasks::TTask<void> PrimeDataDescCacheTask;
+	/** Whether the task to prime the data description cache and validate the input data has been scheduled. */
+	bool bDataDescrPrimeAndValidateScheduled = false;
+	UE::Tasks::TTask<void> DataDescrPrimeAndValidateTask;
 
 	/** Graph was enqueued but was invalid for some reason and the work could not be submitted. */
 	bool bGraphSubmitFailed = false;
@@ -71,6 +69,8 @@ public:
 	TSet<TObjectPtr<UComputeDataProvider>> ProvidersWithReadbacks;
 
 	EPCGComputeGraphExecutionPhase ExecutionSubPhase = EPCGComputeGraphExecutionPhase::GetComputeGraph;
+
+	std::atomic<bool> bGraphValid = false;
 };
 
 /** Executes a CF graph. Created by the compiler when collapsing GPU nodes rather than by a settings/node. */

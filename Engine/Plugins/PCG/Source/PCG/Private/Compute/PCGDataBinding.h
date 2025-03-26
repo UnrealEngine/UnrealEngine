@@ -63,16 +63,20 @@ class UPCGDataBinding : public UObject
 	GENERATED_BODY()
 
 public:
+	/** Pre-initialization, set up pointers and store input data. */
 	void Initialize(const UPCGComputeGraph* InComputeGraph, FPCGContext* InContext);
+
+	/** Initialization look up tables from input data. */
+	void InitializeTables(FPCGContext* InContext);
 
 	/** Clear state and release any handles to resources such as GPU buffers. */
 	void ReleaseTransientResources();
 
-	int32 GetAttributeId(const FPCGKernelAttributeKey& InAttribute) const { return AttributeTable.GetAttributeId(InAttribute); }
-	int32 GetAttributeId(FName InName, EPCGKernelAttributeType InType) const { return AttributeTable.GetAttributeId(InName, InType); }
+	int32 GetAttributeId(const FPCGKernelAttributeKey& InAttribute) const { ensure(bTablesInitialized); return AttributeTable.GetAttributeId(InAttribute); }
+	int32 GetAttributeId(FName InName, EPCGKernelAttributeType InType) const { ensure(bTablesInitialized); return AttributeTable.GetAttributeId(InName, InType); }
 
 	/** Get the set of all unique strings entering the compute graph. */
-	const TArray<FString>& GetStringTable() const { return StringTable; }
+	const TArray<FString>& GetStringTable() const { ensure(bTablesInitialized); return StringTable; }
 
 	/** Computes a description of data for every pin in the compute graph and caches it. */
 	void PrimeDataDescriptionCache();
@@ -108,8 +112,6 @@ public:
 	void DebugLogDataDescriptions() const;
 
 private:
-	void InitializeInputData(const FPCGDataCollection& InComputeGraphElementInputData);
-
 	/** Loop over all metadata attributes in all input data ensure all attributes are registered in attribute table. */
 	void AddInputDataAttributesToTable();
 	void AddInputDataStringsToTable();
@@ -154,4 +156,6 @@ protected:
 	/** Cache of data descriptions to amortize cost of computing them at runtime. */
 	TMap</*Binding index*/int32, FPCGDataCollectionDesc> DataDescriptionCache;
 	std::atomic<bool> bIsDataDescriptionCachePrimed = false;
+
+	std::atomic<bool> bTablesInitialized = false;
 };

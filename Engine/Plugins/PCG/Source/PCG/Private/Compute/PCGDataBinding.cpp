@@ -19,17 +19,42 @@ void UPCGDataBinding::Initialize(const UPCGComputeGraph* InComputeGraph, FPCGCon
 	check(InComputeGraph);
 	check(InContext);
 
-	ContextHandle = InContext->GetOrCreateHandle();
-
 	Graph = InComputeGraph;
 
-	AttributeTable = InComputeGraph->GetStaticAttributeTable();
+	ContextHandle = InContext->GetOrCreateHandle();
+
+	// Add compatible data objects from input collection.
+	InputDataCollection.TaggedData.Reserve(InContext->InputData.TaggedData.Num());
+	for (const FPCGTaggedData& InputData : InContext->InputData.TaggedData)
+	{
+		if (InputData.Data && PCGComputeHelpers::IsTypeAllowedAsInput(InputData.Data->GetDataType()))
+		{
+			InputDataCollection.TaggedData.Add(InputData);
+		}
+		else if (InputData.Data)
+		{
+			UE_LOG(LogPCG, Warning, TEXT("Stripped input data that is not currently supported by GPU execution: %s"), *InputData.Data->GetName());
+		}
+	}
+}
+
+void UPCGDataBinding::InitializeTables(FPCGContext* InContext)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGDataBinding::InitializeTables);
+	check(InContext);
+
+	AttributeTable = Graph->GetStaticAttributeTable();
 
 	// String table always contains empty string in index 0 (and string key attributes are 0-initialized), and then any strings known statically at compilation time.
 	StringTable = { FString() };
 	StringTable.Append(Graph->GetStaticStringTable());
 
-	InitializeInputData(InContext->InputData);
+	// Augment static tables with data incoming from CPU.
+	AddInputDataAttributesToTable();
+	AddInputDataStringsToTable();
+	AddInputDataTagsToTable();
+
+	bTablesInitialized = true;
 }
 
 void UPCGDataBinding::ReleaseTransientResources()
@@ -74,6 +99,8 @@ bool UPCGDataBinding::ComputeKernelPinDataDesc(const FPCGKernelPin& InKernelPin,
 {
 	// Uncomment to be notified when a kernel pin description is computed late:
 	//ensureAlwaysMsgf(!IsInGameThread(), TEXT("Data descriptions should only be computed when priming the cache, which takes place on a worker thread."));
+	ensure(!bIsDataDescriptionCachePrimed);
+	ensure(bTablesInitialized);
 
 	if (!ensure(Graph))
 	{
@@ -264,30 +291,6 @@ bool UPCGDataBinding::ReadbackInputDataToCPU(int32 InInputDataIndex)
 	return true;
 }
 
-void UPCGDataBinding::InitializeInputData(const FPCGDataCollection& InComputeGraphElementInputData)
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGDataBinding::InitializeInputData);
-
-	// Add compatible data objects from input collection.
-	InputDataCollection.TaggedData.Reserve(InComputeGraphElementInputData.TaggedData.Num());
-	for (const FPCGTaggedData& InputData : InComputeGraphElementInputData.TaggedData)
-	{
-		if (InputData.Data && PCGComputeHelpers::IsTypeAllowedAsInput(InputData.Data->GetDataType()))
-		{
-			InputDataCollection.TaggedData.Add(InputData);
-		}
-		else if (InputData.Data)
-		{
-			UE_LOG(LogPCG, Warning, TEXT("Stripped input data that is not currently supported by GPU execution: %s"), *InputData.Data->GetName());
-		}
-	}
-
-	// Augment static tables with data incoming from CPU.
-	AddInputDataAttributesToTable();
-	AddInputDataStringsToTable();
-	AddInputDataTagsToTable();
-}
-
 void UPCGDataBinding::AddInputDataAttributesToTable()
 {
 	for (const FPCGTaggedData& Data : InputDataCollection.TaggedData)
@@ -463,6 +466,8 @@ void UPCGDataBinding::AddInputDataTagsToTable()
 void UPCGDataBinding::DebugLogDataDescriptions() const
 {
 #if PCG_KERNEL_LOGGING_ENABLED
+	ensure(IsDataDescriptionCachePrimed());
+
 	if (Graph && Graph->bLogDataDescriptions)
 	{
 		UE_LOG(LogPCG, Display, TEXT("\n### METADATA ATTRIBUTE TABLE ###"));
