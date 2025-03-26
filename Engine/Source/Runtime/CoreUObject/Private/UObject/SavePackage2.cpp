@@ -1834,23 +1834,19 @@ void SavePreloadDependencies(FStructuredArchive::FRecord& StructuredArchiveRoot,
 				{
 					// Load inheritance chain and native methods before linking
 					Verse::VClass* Class = CastChecked<UVerseClass>(Export.Object)->Class.Get();
-					Verse::VArchetype& ClassArchetype = Class->GetArchetype();
-					for (Verse::VArchetype* Archetype = &ClassArchetype;
-						Archetype != nullptr;
-						Archetype = Archetype->NextArchetype.Get(Context).DynamicCast<Verse::VArchetype>())
+					for (Verse::TWriteBarrier<Verse::VClass>& Inherited : Class->GetInherited())
 					{
-						Verse::VClass* ArchetypeClass = Archetype->Class.Get(Context).Follow().DynamicCast<Verse::VClass>();
-						SerializationBeforeSerializationDependencies.Add(Linker->CellIndicesMap[ArchetypeClass]);
-						SerializationBeforeSerializationDependencies.Add(Linker->CellIndicesMap[Archetype]);
-
-						for (int32 Index = 0; Index < Archetype->NumEntries; ++Index)
+						SerializationBeforeSerializationDependencies.Add(Linker->CellIndicesMap[Inherited.Get()]);
+					}
+					Verse::VArchetype& Archetype = Class->GetArchetype();
+					SerializationBeforeSerializationDependencies.Add(Linker->CellIndicesMap[&Archetype]);
+					for (int32 Index = 0; Index < Archetype.NumEntries; ++Index)
+					{
+						Verse::VArchetype::VEntry& Entry = Archetype.Entries[Index];
+						SerializationBeforeSerializationDependencies.Add(Linker->CellIndicesMap[Entry.Name.Get()]);
+						if (Verse::VCell* Value = Entry.Value.Get().ExtractCell())
 						{
-							Verse::VArchetype::VEntry& Entry = Archetype->Entries[Index];
-							SerializationBeforeSerializationDependencies.Add(Linker->CellIndicesMap[Entry.Name.Get()]);
-							if (Verse::VCell* Value = Entry.Value.Get().ExtractCell())
-							{
-								SerializationBeforeSerializationDependencies.Add(Linker->CellIndicesMap[Value]);
-							}
+							SerializationBeforeSerializationDependencies.Add(Linker->CellIndicesMap[Value]);
 						}
 					}
 

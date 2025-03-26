@@ -1866,9 +1866,9 @@ class FInterpreter
 
 		auto Inherited = GetOperands(Op.Inherited);
 		TArray<VClass*> InheritedClasses = {};
-		const uint32 NumInherited = Inherited.Num();
+		int32 NumInherited = Inherited.Num();
 		InheritedClasses.Reserve(NumInherited);
-		for (uint32 Index = 0; Index < NumInherited; ++Index)
+		for (int32 Index = 0; Index < NumInherited; ++Index)
 		{
 			const VValue CurrentArg = GetOperand(Inherited[Index]);
 			REQUIRE_CONCRETE(CurrentArg);

@@ -152,7 +152,7 @@ void VClass::VisitReferencesImpl(TVisitor& Visitor)
 
 void VClass::SerializeLayout(FAllocationContext Context, VClass*& This, FStructuredArchiveVisitor& Visitor)
 {
-	uint32 NumInherited = 0;
+	int32 NumInherited = 0;
 	if (!Visitor.IsLoading())
 	{
 		NumInherited = This->NumInherited;
@@ -233,7 +233,7 @@ VClass::VClass(
 	  potentially same fields with different entry types).
 	*/
 
-	for (uint32 Index = 0; Index < NumInherited; ++Index)
+	for (int32 Index = 0; Index < NumInherited; ++Index)
 	{
 		new (&Inherited[Index]) TWriteBarrier<VClass>(Context, InInherited[Index]);
 	}
@@ -280,11 +280,11 @@ VClass::VClass(
 	Constructor.Set(Context, NewConstructorFunctionWithSuper);
 }
 
-VClass::VClass(FAllocationContext Context, uint32 InNumInherited)
+VClass::VClass(FAllocationContext Context, int32 InNumInherited)
 	: VNamedType(Context, &GlobalTrivialEmergentType.Get(Context), nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, false)
 	, NumInherited(InNumInherited)
 {
-	for (uint32 Index = 0; Index < NumInherited; ++Index)
+	for (int32 Index = 0; Index < NumInherited; ++Index)
 	{
 		new (&Inherited[Index]) TWriteBarrier<VClass>{};
 	}
@@ -427,7 +427,7 @@ void VClass::WalkArchetypeFields(
 	bool bIsClassArchetype = &InArchetype == &InArchetypeClass.GetArchetype();
 	if (bConstructBases && bIsClassArchetype && InArchetypeClass.NumInherited > 0)
 	{
-		uint32 Index = InArchetypeClass.Inherited[0]->GetKind() == VClass::EKind::Class;
+		int32 Index = InArchetypeClass.Inherited[0]->GetKind() == VClass::EKind::Class;
 		for (; Index < InArchetypeClass.NumInherited; ++Index)
 		{
 			WalkArchetypeFields(Context, InArchetypeClass.Inherited[Index]->GetArchetype(), BaseIndex, /*bConstructBases*/ true, FieldCallbackProc);
@@ -808,7 +808,7 @@ UStruct* VClass::CreateUEType(FAllocationContext Context)
 
 		// Also create UE classes for the superclass and for interfaces
 		UClass* SuperUClass;
-		uint32 FirstInterfaceIndex;
+		int32 FirstInterfaceIndex;
 		if (NumInherited > 0 && Inherited[0]->GetKind() == VClass::EKind::Class)
 		{
 			SuperUClass = Inherited[0]->GetOrCreateUEType<UClass>(Context);
@@ -822,9 +822,9 @@ UStruct* VClass::CreateUEType(FAllocationContext Context)
 		UeClass->SetSuperStruct(SuperUClass);
 		UeClass->PropertyLink = SuperUClass->PropertyLink;
 
-		uint32 NumDirectInterfaces = NumInherited - FirstInterfaceIndex;
+		int32 NumDirectInterfaces = NumInherited - FirstInterfaceIndex;
 		UeClass->Interfaces.Reserve(NumDirectInterfaces);
-		for (uint32 Index = FirstInterfaceIndex; Index < NumInherited; ++Index)
+		for (int32 Index = FirstInterfaceIndex; Index < NumInherited; ++Index)
 		{
 			VClass* SuperInterface = Inherited[Index].Get();
 			V_DIE_UNLESS(SuperInterface->GetKind() == VClass::EKind::Interface);

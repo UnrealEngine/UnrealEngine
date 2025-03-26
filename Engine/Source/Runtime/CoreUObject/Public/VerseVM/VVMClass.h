@@ -169,6 +169,7 @@ struct VClass : VNamedType
 	bool IsNativeStruct() const { return IsNativeRepresentation() && IsStruct(); }
 	bool IsNativeStructWithObjectReferences() const { return EnumHasAllFlags(Flags, EFlags::NativeStructWithObjectReferences); }
 
+	TArrayView<TWriteBarrier<VClass>> GetInherited() { return {Inherited, NumInherited}; }
 	VArchetype& GetArchetype() const { return *Archetype.Get(); }
 	VFunction& GetConstructor() const { return *Constructor.Get(); }
 
@@ -241,7 +242,7 @@ private:
 		VArchetype& InArchetype,
 		VProcedure& InConstructor);
 
-	COREUOBJECT_API VClass(FAllocationContext Context, uint32 NumInherited);
+	COREUOBJECT_API VClass(FAllocationContext Context, int32 NumInherited);
 
 	/// Walks a chain of archetypes recursively, calling FieldCallbackProc for each entry.
 	/// BaseIndex is added to the entry indices passed to FieldCallbackProc; initial callers probably just want 0.
@@ -279,7 +280,7 @@ private:
 	bool bUETypeHasBeenCreated;
 
 	// Super classes and interfaces. The single superclass is always first.
-	uint32 NumInherited;
+	int32 NumInherited;
 
 	/// Represents the fields in the class. May contain entries that point to other delegating archetypes (if this is a
 	/// subclass).
