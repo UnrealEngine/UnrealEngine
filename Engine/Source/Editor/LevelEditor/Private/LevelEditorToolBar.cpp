@@ -68,7 +68,7 @@
 namespace UE::Editor::Private
 {
 
-int32 CVarLevelEditorToolbarSettingsValue = 1;
+int32 CVarLevelEditorToolbarSettingsValue = 0;
 
 }
 
