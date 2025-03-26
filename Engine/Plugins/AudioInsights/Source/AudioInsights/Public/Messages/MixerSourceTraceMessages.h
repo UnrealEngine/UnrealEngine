@@ -137,6 +137,8 @@ namespace UE::Audio::Insights
 		TraceServices::TPagedArray<FMixerSourceStartMessage> StartCachedMessages;
 		TraceServices::TPagedArray<FMixerSourceStopMessage> StopCachedMessages;
 		TraceServices::TPagedArray<FMixerSourceVolumeMessage> VolumeCachedMessages;
+
+		TMap<uint32, FMixerSourceStartMessage> PlayOrderToStartMessageMap;
 	};
 #endif // !WITH_EDITOR
 
