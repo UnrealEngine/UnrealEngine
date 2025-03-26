@@ -817,6 +817,28 @@ FReply SBindingsList::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& In
 		return FReply::Handled();
 	}
 
+	else if (InKeyEvent.GetModifierKeys().IsControlDown())
+	{
+			if (UMVVMWidgetBlueprintExtension_View* MVVMExtensionPtr = MVVMExtension.Get())
+			{
+				UMVVMBlueprintView* BlueprintView = MVVMExtensionPtr->GetBlueprintView();
+				UWidgetBlueprint* WidgetBlueprint = MVVMExtensionPtr->GetWidgetBlueprint();
+				TArray<TSharedPtr<FBindingEntry>> Selection = TreeView->GetSelectedItems();
+
+				// Only support single selection for copy/paste behavior
+				if (InKeyEvent.GetKey() == EKeys::C)
+				{
+					BindingEntry::FRowHelper::CopyEntries(WidgetBlueprint, BlueprintView, Selection);
+				}
+				else if (InKeyEvent.GetKey() == EKeys::V)
+				{
+					BindingEntry::FRowHelper::PasteEntries(WidgetBlueprint, BlueprintView, Selection);
+				}
+			}
+			return FReply::Handled();
+		
+	}
+
 	return FReply::Unhandled();
 }
 

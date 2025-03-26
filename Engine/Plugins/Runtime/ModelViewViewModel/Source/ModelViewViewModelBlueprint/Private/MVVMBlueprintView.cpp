@@ -283,14 +283,19 @@ const FMVVMBlueprintViewBinding* UMVVMBlueprintView::GetBinding(FGuid Id) const
 UMVVMBlueprintViewEvent* UMVVMBlueprintView::AddDefaultEvent()
 {
 	UMVVMBlueprintViewEvent* Event = NewObject<UMVVMBlueprintViewEvent>(this);
+	AddEvent(Event);
+
+	return Event;
+}
+
+void UMVVMBlueprintView::AddEvent(UMVVMBlueprintViewEvent* Event)
+{
 	Events.Add(Event);
 
 	OnBindingsAdded.Broadcast();
 	OnBindingsUpdated.Broadcast();
 
 	FBlueprintEditorUtils::MarkBlueprintAsModified(GetOuterUMVVMWidgetBlueprintExtension_View()->GetWidgetBlueprint());
-
-	return Event;
 }
 
 void UMVVMBlueprintView::RemoveEvent(UMVVMBlueprintViewEvent* Event)
@@ -307,12 +312,7 @@ void UMVVMBlueprintView::RemoveEvent(UMVVMBlueprintViewEvent* Event)
 UMVVMBlueprintViewEvent* UMVVMBlueprintView::DuplicateEvent(UMVVMBlueprintViewEvent* Event)
 {
 	UMVVMBlueprintViewEvent* NewEvent = DuplicateObject<UMVVMBlueprintViewEvent>(Event, this);
-	Events.Add(NewEvent);
-
-	OnBindingsAdded.Broadcast();
-	OnBindingsUpdated.Broadcast();
-
-	FBlueprintEditorUtils::MarkBlueprintAsModified(GetOuterUMVVMWidgetBlueprintExtension_View()->GetWidgetBlueprint());
+	AddEvent(NewEvent);
 
 	return NewEvent;
 }
@@ -320,14 +320,19 @@ UMVVMBlueprintViewEvent* UMVVMBlueprintView::DuplicateEvent(UMVVMBlueprintViewEv
 UMVVMBlueprintViewCondition* UMVVMBlueprintView::AddDefaultCondition()
 {
 	UMVVMBlueprintViewCondition* Condition = NewObject<UMVVMBlueprintViewCondition>(this);
+	AddCondition(Condition);
+
+	return Condition;
+}
+
+void UMVVMBlueprintView::AddCondition(UMVVMBlueprintViewCondition* Condition)
+{
 	Conditions.Add(Condition);
 
 	OnBindingsAdded.Broadcast();
 	OnBindingsUpdated.Broadcast();
 
 	FBlueprintEditorUtils::MarkBlueprintAsModified(GetOuterUMVVMWidgetBlueprintExtension_View()->GetWidgetBlueprint());
-
-	return Condition;
 }
 
 void UMVVMBlueprintView::RemoveCondition(UMVVMBlueprintViewCondition* Condition)
@@ -344,12 +349,8 @@ void UMVVMBlueprintView::RemoveCondition(UMVVMBlueprintViewCondition* Condition)
 UMVVMBlueprintViewCondition* UMVVMBlueprintView::DuplicateCondition(UMVVMBlueprintViewCondition* Condition)
 {
 	UMVVMBlueprintViewCondition* NewCondition = DuplicateObject<UMVVMBlueprintViewCondition>(Condition, this);
-	Conditions.Add(NewCondition);
 
-	OnBindingsAdded.Broadcast();
-	OnBindingsUpdated.Broadcast();
-
-	FBlueprintEditorUtils::MarkBlueprintAsModified(GetOuterUMVVMWidgetBlueprintExtension_View()->GetWidgetBlueprint());
+	AddCondition(NewCondition);
 
 	return NewCondition;
 }

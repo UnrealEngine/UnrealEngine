@@ -28,6 +28,7 @@ public class ModelViewViewModelEditor : ModuleRules
 			new string[]
 			{
 				"AdvancedWidgets",
+				"ApplicationCore",
 				"AssetTools",
 				"EditorWidgets",
 				"GraphEditor",

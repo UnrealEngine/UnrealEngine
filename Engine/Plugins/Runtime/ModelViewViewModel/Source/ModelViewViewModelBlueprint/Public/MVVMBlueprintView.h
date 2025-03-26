@@ -136,6 +136,7 @@ public:
 	}
 
 	UMVVMBlueprintViewEvent* AddDefaultEvent();
+	void AddEvent(UMVVMBlueprintViewEvent* Event);
 	void RemoveEvent(UMVVMBlueprintViewEvent* Event);
 	UMVVMBlueprintViewEvent* DuplicateEvent(UMVVMBlueprintViewEvent* Event);
 
@@ -150,6 +151,7 @@ public:
 	}
 
 	UMVVMBlueprintViewCondition* AddDefaultCondition();
+	void AddCondition(UMVVMBlueprintViewCondition* Condition);
 	void RemoveCondition(UMVVMBlueprintViewCondition* Condition);
 	UMVVMBlueprintViewCondition* DuplicateCondition(UMVVMBlueprintViewCondition* Condition);
 
