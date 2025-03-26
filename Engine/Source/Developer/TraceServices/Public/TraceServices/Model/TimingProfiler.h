@@ -68,6 +68,20 @@ struct FTimingProfilerButterflyNode
 
 struct FCreateAggregationParams
 {
+	// whether to sort the created aggregation
+	enum class ESortBy
+	{
+		DontSort,
+		TotalInclusiveTime
+	};
+
+	enum class ESortOrder
+	{
+		DontSort,
+		Descending,
+		Ascending
+	};
+
 	// The start timestamp in seconds.
 	double IntervalStart = 0.0;
 
@@ -79,6 +93,15 @@ struct FCreateAggregationParams
 
 	// A boolean value to specify if aggregation should include the old GPU timeline.
 	bool bIncludeOldGpu2 = false;
+
+	// Whether to sort the table by a field
+	ESortBy SortBy = ESortBy::DontSort;
+
+	// Descending or ascending
+	ESortOrder SortOrder = ESortOrder::DontSort;
+
+	// Limit the entries in aggregation (e.g. "top 100")
+	int TableEntryLimit = 0;
 
 	// A function to filter the GPU queues to aggregate.
 	TFunction<bool(uint32)> GpuQueueFilter;

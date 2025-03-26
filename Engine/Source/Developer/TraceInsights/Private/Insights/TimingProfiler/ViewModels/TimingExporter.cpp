@@ -748,6 +748,44 @@ int32 FTimingExporter::ExportTimerStatisticsAsTextByRegions(const FString& Filen
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+namespace TimingExporter
+{
+
+TraceServices::FCreateAggregationParams::ESortBy MapTimerStatisticsParams(FTimingExporter::FExportTimerStatisticsParams::ESortBy Arg)
+{
+	switch(Arg)
+	{
+		default:
+			ensureMsgf(false, TEXT("Unmapped FExportTimerStatisticsParams::ESortBy value %d"), static_cast<int32>(Arg));
+			// intentional fall-through
+		case FTimingExporter::FExportTimerStatisticsParams::ESortBy::DontSort:
+			return TraceServices::FCreateAggregationParams::ESortBy::DontSort;
+
+		case FTimingExporter::FExportTimerStatisticsParams::ESortBy::TotalInclusiveTime:
+			return TraceServices::FCreateAggregationParams::ESortBy::TotalInclusiveTime;
+	}
+}
+
+TraceServices::FCreateAggregationParams::ESortOrder MapTimerStatisticsParams(FTimingExporter::FExportTimerStatisticsParams::ESortOrder Arg)
+{
+	switch (Arg)
+	{
+		default:
+			ensureMsgf(false, TEXT("Unmapped FExportTimerStatisticsParams::ESortOrder value %d"), static_cast<int32>(Arg));
+			// intentional fall-through
+		case FTimingExporter::FExportTimerStatisticsParams::ESortOrder::DontSort:
+			return TraceServices::FCreateAggregationParams::ESortOrder::DontSort;
+
+		case FTimingExporter::FExportTimerStatisticsParams::ESortOrder::Descending:
+			return TraceServices::FCreateAggregationParams::ESortOrder::Descending;
+
+		case FTimingExporter::FExportTimerStatisticsParams::ESortOrder::Ascending:
+			return TraceServices::FCreateAggregationParams::ESortOrder::Ascending;
+	}
+}
+
+} // namespace TimingExporter
+
 int32 FTimingExporter::ExportTimerStatisticsAsText(const FString& Filename, FExportTimerStatisticsParams& Params) const
 {
 	if (!Params.Region.IsEmpty())
@@ -773,6 +811,10 @@ int32 FTimingExporter::ExportTimerStatisticsAsText(const FString& Filename, FExp
 		CreateAggregationParams.bIncludeOldGpu2 = true;
 		CreateAggregationParams.GpuQueueFilter = [](uint32) { return true; };
 		CreateAggregationParams.CpuThreadFilter = Params.ThreadFilter;
+
+		CreateAggregationParams.SortBy = TimingExporter::MapTimerStatisticsParams(Params.SortBy);
+		CreateAggregationParams.SortOrder = TimingExporter::MapTimerStatisticsParams(Params.SortOrder);
+		CreateAggregationParams.TableEntryLimit = Params.MaxExportedEvents;
 
 		//@Todo: this does not yet handle the -column and -timers parameters.
 		StatsTable = TimingProfilerProvider->CreateAggregation(CreateAggregationParams);

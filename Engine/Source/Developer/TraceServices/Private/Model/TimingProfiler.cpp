@@ -669,6 +669,23 @@ ITable<FTimingProfilerAggregatedStats>* FTimingProfilerProvider::CreateAggregati
 		return Table;
 	}
 
+	if (Params.SortBy == FCreateAggregationParams::ESortBy::TotalInclusiveTime)
+	{
+		auto SortLambda = (Params.SortOrder == FCreateAggregationParams::ESortOrder::Descending) ?
+			[](const FAggregatedTimingStats& First, const FAggregatedTimingStats& Second) -> bool
+			{
+				return First.TotalInclusiveTime > Second.TotalInclusiveTime;
+			}
+			:
+			[](const FAggregatedTimingStats& First, const FAggregatedTimingStats& Second) -> bool
+			{
+				return First.TotalInclusiveTime < Second.TotalInclusiveTime;
+			};
+
+		Aggregation.ValueStableSort(SortLambda);
+	}
+
+	int EntryLimit = Params.TableEntryLimit;
 	for (const auto& KV : Aggregation)
 	{
 		FTimingProfilerAggregatedStats& Row = Table->AddRow();
@@ -685,6 +702,14 @@ ITable<FTimingProfilerAggregatedStats>* FTimingProfilerProvider::CreateAggregati
 		Row.MaxExclusiveTime = Stats.MaxExclusiveTime;
 		Row.AverageExclusiveTime = Stats.AverageExclusiveTime;
 		Row.MedianExclusiveTime = Stats.MedianExclusiveTime;
+
+		if (UNLIKELY(EntryLimit > 0))
+		{
+			if (UNLIKELY(--EntryLimit == 0))
+			{
+				break;
+			}
+		}
 	}
 	return Table;
 }

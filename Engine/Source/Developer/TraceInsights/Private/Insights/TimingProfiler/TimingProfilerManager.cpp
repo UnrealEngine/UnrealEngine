@@ -828,6 +828,9 @@ bool FTimingProfilerManager::Exec(const TCHAR* Cmd, FOutputDevice& Ar)
 				static constexpr TCHAR StartTimeToken[] = TEXT("-startTime=");
 				static constexpr TCHAR EndTimeToken[] = TEXT("-endTime=");
 				static constexpr TCHAR RegionToken[] = TEXT("-region=");
+				static constexpr TCHAR MaxTimerCountToken[] = TEXT("-maxTimerCount=");
+				static constexpr TCHAR SortByToken[] = TEXT("-sortBy=");
+				static constexpr TCHAR SortOrderToken[] = TEXT("-sortOrder=");
 
 				if (Token.StartsWith(ColumnsToken))
 				{
@@ -881,6 +884,57 @@ bool FTimingProfilerManager::Exec(const TCHAR* Cmd, FOutputDevice& Ar)
 					Token.RightChopInline(UE_ARRAY_COUNT(RegionToken) - 1);
 					Token.TrimQuotesInline();
 					Params.Region = TCHAR_TO_ANSI(*Token);
+				}
+				else if (Token.StartsWith(MaxTimerCountToken))
+				{
+					// Integer limiting the number of timers to export
+					// Example: -MaxTimerCount=100
+					Token.RightChopInline(UE_ARRAY_COUNT(MaxTimerCountToken) - 1);
+					Params.MaxExportedEvents = FCString::Atoi(*Token);
+				}
+				else if (Token.StartsWith(SortByToken))
+				{
+					static constexpr TCHAR TotalInclusiveTimeToken[] = TEXT("TotalInclusiveTime");
+
+					// Choice of field to sort the exported timers by
+					// Example: -sortBy=TotalInclusiveTime
+					Token.RightChopInline(UE_ARRAY_COUNT(SortByToken) - 1);
+					Token.TrimQuotesInline();
+					if (Token.Equals(TotalInclusiveTimeToken, ESearchCase::IgnoreCase))
+					{
+						Params.SortBy = FTimingExporter::FExportTimerStatisticsParams::ESortBy::TotalInclusiveTime;
+						// default to descending order to avoid needing to pass
+						if (Params.SortOrder == FTimingExporter::FExportTimerStatisticsParams::ESortOrder::DontSort)
+						{
+							Params.SortOrder = FTimingExporter::FExportTimerStatisticsParams::ESortOrder::Descending;
+						}
+					}
+					else
+					{
+						Ar.Logf(ELogVerbosity::Warning, TEXT("Unsupported sortBy value: %s"), *Token);
+					}
+				}
+				else if (Token.StartsWith(SortOrderToken))
+				{
+					static constexpr TCHAR DescendingToken[] = TEXT("Descending");
+					static constexpr TCHAR AscendingToken[] = TEXT("Ascending");
+
+					// Sorting order for the exported timers.
+					// Example: -sortOrder=Descending
+					Token.RightChopInline(UE_ARRAY_COUNT(SortOrderToken) - 1);
+					Token.TrimQuotesInline();
+					if (Token.Equals(DescendingToken, ESearchCase::IgnoreCase))
+					{
+						Params.SortOrder = FTimingExporter::FExportTimerStatisticsParams::ESortOrder::Descending;
+					}
+					else if (Token.Equals(AscendingToken, ESearchCase::IgnoreCase))
+					{
+						Params.SortOrder = FTimingExporter::FExportTimerStatisticsParams::ESortOrder::Ascending;
+					}
+					else
+					{
+						Ar.Logf(ELogVerbosity::Warning, TEXT("Unsupported sortOrder value: %s"), *Token);
+					}
 				}
 				else
 				{

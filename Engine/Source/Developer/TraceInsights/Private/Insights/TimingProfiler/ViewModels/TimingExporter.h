@@ -91,6 +91,39 @@ public:
 
 	struct FExportTimerStatisticsParams : public FExportTimingEventsParams
 	{
+		/**
+		 * Enum governing field to use for sorting of exported events
+		 */
+		enum class ESortBy
+		{
+			DontSort,
+			TotalInclusiveTime
+		};
+
+		/**
+		 * Enum governing sorting order of exported events
+		 */
+		enum class ESortOrder
+		{
+			DontSort,
+			Descending,
+			Ascending
+		};
+
+		/**
+		 * Whether to sort the exported timers by a field, and which one if so.
+		 */
+		ESortBy SortBy = ESortBy::DontSort;
+
+		/**
+		 * Sorting order of the exported timers, descending or ascending
+		 */
+		ESortOrder SortOrder = ESortOrder::DontSort;
+
+		/**
+		 * Whether to limit the exported timing events (e.g. "top 100"). 0 means none.
+		 */
+		int MaxExportedEvents = 0;
 	};
 
 	struct FExportTimerCalleesParams : private FExportTimingEventsParams
