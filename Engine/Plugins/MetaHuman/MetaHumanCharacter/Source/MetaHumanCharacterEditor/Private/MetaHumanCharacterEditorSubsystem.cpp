@@ -1032,14 +1032,21 @@ TArray<FVector3f> UMetaHumanCharacterEditorSubsystem::GetFaceGizmos(TNotNull<con
 	return CharacterData->FaceState->EvaluateGizmos(CharacterData->FaceState->Evaluate().Vertices);
 }
 
-TArray<FVector3f> UMetaHumanCharacterEditorSubsystem::TranslateFaceGizmo(TNotNull<const UMetaHumanCharacter*> InCharacter, int32 InGizmoIndex, const FVector3f& InDelta)
+TArray<FVector3f> UMetaHumanCharacterEditorSubsystem::TranslateFaceGizmo(
+	TNotNull<const UMetaHumanCharacter*> InCharacter,
+	TSharedRef<const FMetaHumanCharacterIdentity::FState> InState,
+	int32 InGizmoIndex,
+	const FVector3f& InDelta)
 {
 	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
 
+	CharacterData->FaceState = MakeShared<FMetaHumanCharacterIdentity::FState>(*InState); 
 	CharacterData->FaceState->TranslateGizmo(InGizmoIndex, InDelta);
 
 	const FMetaHumanRigEvaluatedState FaceVerticesAndVertexNormals = CharacterData->FaceState->Evaluate();
 	UpdateFaceMeshInternal(CharacterData, FaceVerticesAndVertexNormals, GetUpdateOptionForEditing(), /*bInUpdateVertexNormals*/ false);
+
+	CharacterData->OnFaceStateChangedDelegate.Broadcast();
 
 	return CharacterData->FaceState->EvaluateGizmos(FaceVerticesAndVertexNormals.Vertices);
 }

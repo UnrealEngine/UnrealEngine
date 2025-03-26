@@ -603,7 +603,7 @@ public:
 	 * Translates the given gizmo by a delta.
 	 * This function updates the character's Face mesh and returns the list of updated gizmo positions
 	 */
-	[[nodiscard]] TArray<FVector3f> TranslateFaceGizmo(TNotNull<const UMetaHumanCharacter*> InCharacter, int32 InLandmarkIndex, const FVector3f& InDelta);
+	[[nodiscard]] TArray<FVector3f> TranslateFaceGizmo(TNotNull<const UMetaHumanCharacter*> InCharacter, TSharedRef<const FMetaHumanCharacterIdentity::FState> InState, int32 InLandmarkIndex, const FVector3f& InDelta);
 
 	/**
 	 * Returns the list of Face Landmark positions from the Character's state

@@ -616,7 +616,7 @@ TArray<FVector3f> UMetaHumanCharacterEditorFaceMoveTool::GetManipulatorPositions
 TArray<FVector3f> UMetaHumanCharacterEditorFaceMoveTool::TranslateManipulator(int32 InGizmoIndex, const FVector3f& InDelta)
 {
 	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterEditorSubsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
-	return MetaHumanCharacterEditorSubsystem->TranslateFaceGizmo(MetaHumanCharacter, SelectedManipulator, PendingMoveDelta);
+	return MetaHumanCharacterEditorSubsystem->TranslateFaceGizmo(MetaHumanCharacter, BeginDragState.ToSharedRef(), SelectedManipulator, BeginDragMoveDelta);
 }
 
 // -----------------------------------------------------
