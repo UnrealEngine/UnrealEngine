@@ -23,6 +23,7 @@ public class ModelViewViewModelBlueprint : ModuleRules
 			new string[]
 			{
 				"BlueprintGraph",
+				"EnhancedInput",
 				"Kismet",
 				"KismetCompiler",
 				"PropertyEditor",
