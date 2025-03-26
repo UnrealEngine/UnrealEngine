@@ -116,7 +116,7 @@ public:
 
 	/** 
 	* Update the asset by re-evaluating the dataflow
-	* return true if the dataflow has been proeprly evaluated and the asset updated
+	* return true if the dataflow has been properly evaluated and the asset updated
 	*/
 	DATAFLOWENGINE_API bool UpdateOwnerAsset() const;
 
