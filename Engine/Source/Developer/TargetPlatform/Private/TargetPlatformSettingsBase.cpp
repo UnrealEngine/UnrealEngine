@@ -149,3 +149,12 @@ void FTargetPlatformSettingsBase::GetRayTracingShaderFormats(TArray<FName>& OutF
 		GetAllTargetedShaderFormats(OutFormats);
 	}
 }
+
+void FTargetPlatformSettingsBase::GetPossibleArchitectures(TArray<FString>& OutArchitectures) const
+{
+}
+
+FString FTargetPlatformSettingsBase::GetHostArchitecture() const
+{
+	return FString();
+}

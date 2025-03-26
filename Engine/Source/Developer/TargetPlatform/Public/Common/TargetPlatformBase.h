@@ -889,6 +889,14 @@ public:
 	{
 		TargetPlatformSettings->GetRayTracingShaderFormats(OutFormats);
 	}
+	virtual void GetPossibleArchitectures(TArray<FString>& OutArchitectures) const override
+	{
+		TargetPlatformSettings->GetPossibleArchitectures(OutArchitectures);
+	}
+	virtual FString GetHostArchitecture() const override
+	{
+		return TargetPlatformSettings->GetHostArchitecture();
+	}
 	virtual void GetPlatformSpecificProjectAnalytics(TArray<struct FAnalyticsEventAttribute>& AnalyticsParamArray) const override 
 	{
 		TargetPlatformControls->GetPlatformSpecificProjectAnalytics(AnalyticsParamArray);

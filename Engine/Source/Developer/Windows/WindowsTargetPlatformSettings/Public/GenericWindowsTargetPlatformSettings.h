@@ -11,6 +11,7 @@
 	#include "DataDrivenShaderPlatformInfo.h"
 #endif // WITH_ENGINE
 #include "HAL/IConsoleManager.h"
+#include "HAL/PlatformMisc.h"
 
 #define LOCTEXT_NAMESPACE "TGenericWindowsTargetPlatformSettings"
 
@@ -192,6 +193,20 @@ public:
 			OutFormats.AddUnique(FName(TEXT("PCD3D_SM6")));
 		}
 	}
+
+	virtual void GetPossibleArchitectures(TArray<FString>& OutArchitectures) const override
+	{
+		// @todo: add support for ini-driven 'project supported architectures' to filter this list
+		OutArchitectures.Add(TEXT("x64"));
+		OutArchitectures.Add(TEXT("arm64"));
+		OutArchitectures.Add(TEXT("arm64ec"));
+	}
+
+	virtual FString GetHostArchitecture() const override
+	{
+		return FPlatformMisc::GetHostArchitecture();
+	}
+
 
 #if WITH_ENGINE
 	virtual void GetReflectionCaptureFormats(TArray<FName>& OutFormats) const override

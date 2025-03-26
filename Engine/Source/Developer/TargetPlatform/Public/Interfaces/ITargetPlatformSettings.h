@@ -275,6 +275,20 @@ public:
 	 */
 	virtual bool SupportsFeature(ETargetPlatformFeatures Feature) const = 0;
 
+	/**
+	 * Get the possible architectures for the target platform
+	 *
+	 * @param OutArchitectures will contain supported architectures.
+	 */
+	virtual void GetPossibleArchitectures(TArray<FString>& OutArchitectures) const = 0;
+
+	/**
+	 * Get the host architectures for the target platform, if any
+	 *
+	 * @return host architecture, or an empty string if it is not relevant
+	 */
+	virtual FString GetHostArchitecture() const = 0;
+
 #if WITH_ENGINE
 	/**
 	 * Gets a list of modules that may contain the GetAllTargetedShaderFormats. This is optional -

@@ -676,6 +676,11 @@ bool FGenericPlatformMisc::NeedsNonoptionalCPUFeaturesCheck()
 	return false;
 }
 
+FString FGenericPlatformMisc::GetHostArchitecture()
+{
+	return FString();
+}
+
 FString FGenericPlatformMisc::GetPrimaryGPUBrand()
 {
 	// Not implemented cross-platform. Each platform may or may not choose to implement this.

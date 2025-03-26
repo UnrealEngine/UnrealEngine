@@ -4236,6 +4236,38 @@ FString FWindowsPlatformMisc::GetOperatingSystemId()
 	return Result;
 }
 
+FString FWindowsPlatformMisc::GetHostArchitecture()
+{
+#if defined(_M_ARM64EC) || defined(_M_ARM64)
+
+	// these build targets can only run on arm64 (assuming there's no emulation)
+	return TEXT("arm64");
+
+#else
+
+	// try to find new Windows 10+ API
+#pragma warning( push )
+#pragma warning( disable: 4191 )	// unsafe conversion from 'type of expression' to 'type required'
+#pragma warning( disable: 6387 )	// 'GetModuleHandleW("kernel32")' could be '0'
+	typedef BOOL( WINAPI *LPFN_IsWow64Process2)(HANDLE, USHORT*, USHORT*);
+	LPFN_IsWow64Process2 fnIsWow64Process2 = (LPFN_IsWow64Process2)GetProcAddress( GetModuleHandle(TEXT("kernel32")), "IsWow64Process2" );
+#pragma warning( pop )
+
+	USHORT ProcessMachine, NativeMachine;
+	if (fnIsWow64Process2 != nullptr && fnIsWow64Process2(::GetCurrentProcess(), &ProcessMachine, &NativeMachine) )
+	{
+		if (NativeMachine == IMAGE_FILE_MACHINE_ARM64)
+		{
+			return TEXT("arm64");
+		}
+	}
+
+	// assume normal x64 by default
+	return "x64";
+
+#endif
+}
+
 
 EConvertibleLaptopMode FWindowsPlatformMisc::GetConvertibleLaptopMode()
 {

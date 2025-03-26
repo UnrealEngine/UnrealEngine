@@ -398,6 +398,40 @@ public:
 		const ITargetPlatform* TargetPlatform = GetTargetPlatformManager()->FindTargetPlatform(PlatformInfo->Name);
 		TargetPlatform->GetPlatformSpecificProjectAnalytics( AnalyticsParamArray );
 
+
+		// append the architecture
+		FString Architecture = PlatformsSettings->GetArchitectureForPlatform(IniPlatformName);
+		if (!Architecture.IsEmpty())
+		{
+			// special case for host architecture for now : should eventually be handled by UBT
+			if (Architecture == TEXT("Host"))
+			{
+				Architecture = TargetPlatform->GetHostArchitecture();
+			}
+			
+			switch (BuildTargetInfo->Type)
+			{
+				case EBuildTargetType::Server:
+				{
+					BuildCookRunParams += FString::Printf(TEXT(" -serverarchitecture=%s"), *Architecture);
+				}
+				break;
+
+				case EBuildTargetType::Editor:
+				{
+					BuildCookRunParams += FString::Printf(TEXT(" -editorarchitecture=%s"), *Architecture);
+				}
+				break;
+
+				default:
+				{
+					BuildCookRunParams += FString::Printf(TEXT(" -clientarchitecture=%s"), *Architecture);
+				}
+				break;
+			}
+		}
+
+
 		// per mode settings
 		FText ContentPrepDescription;
 		FText ContentPrepTaskName;
@@ -741,6 +775,23 @@ public:
 	static bool SetActiveFlavorIsChecked(const PlatformInfo::FTargetPlatformInfo* Info)
 	{
 		return GetDefault<UPlatformsMenuSettings>()->GetTargetFlavorForPlatform(Info->IniPlatformName) == Info->Name;
+	}
+
+	static void SetActiveArchitecture(const PlatformInfo::FTargetPlatformInfo* VanillaInfo, FString Architecture)
+	{
+		UPlatformsMenuSettings* PlatformsSettings = GetMutableDefault<UPlatformsMenuSettings>();
+		PlatformsSettings->SetArchitectureForPlatform(VanillaInfo->IniPlatformName, Architecture);
+		PlatformsSettings->SaveConfig();
+	}
+
+	static bool CanSetActiveArchitecture(const PlatformInfo::FTargetPlatformInfo* Info, FString Architecture)
+	{
+		return true;
+	}
+
+	static bool SetActiveArchitectureIsChecked(const PlatformInfo::FTargetPlatformInfo* Info, FString Architecture)
+	{
+		return GetDefault<UPlatformsMenuSettings>()->GetArchitectureForPlatform(Info->IniPlatformName) == Architecture;
 	}
 
 	static void SetPackageBuildTarget(const PlatformInfo::FTargetPlatformInfo* Info, FString TargetName)
@@ -1186,6 +1237,8 @@ static void MakeTurnkeyPlatformMenu(UToolMenu* ToolMenu, FName IniPlatformName, 
 
 	const PlatformInfo::FTargetPlatformInfo* VanillaInfo = PlatformInfo::FindVanillaPlatformInfo(IniPlatformName);
 
+	const ITargetPlatform* TargetPlatform = GetTargetPlatformManager()->FindTargetPlatform(IniPlatformName);
+
 	if (VanillaInfo != nullptr)
 	{
 		FToolMenuSection& Section = ToolMenu->AddSection("ContentManagement", LOCTEXT("TurnkeySection_Content", "Content Management"));
@@ -1399,6 +1452,67 @@ static void MakeTurnkeyPlatformMenu(UToolMenu* ToolMenu, FName IniPlatformName, 
 				}
 			}
 		}
+
+
+		{
+			// gather all possible architectures
+			TArray<FString> Architectures;
+			TargetPlatform->GetPossibleArchitectures(Architectures);
+			
+			if (Architectures.Num() > 1)
+			{
+				FToolMenuSection& ArchitectureSection = ToolMenu->AddSection("ArchitectureSelection", LOCTEXT("TurnkeySection_ArchitectureSelection", "Architecture Selection"));
+
+				ArchitectureSection.AddMenuEntry(
+					NAME_None,
+					LOCTEXT("DefaultArchitectureName", "Project Default"),
+					FText(),
+					FSlateIcon(),
+					FUIAction(
+						FExecuteAction::CreateStatic(&FTurnkeySupportCallbacks::SetActiveArchitecture, VanillaInfo, FString()),
+						FCanExecuteAction::CreateStatic(&FTurnkeySupportCallbacks::CanSetActiveArchitecture, VanillaInfo, FString()),
+						FIsActionChecked::CreateStatic(&FTurnkeySupportCallbacks::SetActiveArchitectureIsChecked, VanillaInfo, FString())
+					),
+					EUserInterfaceActionType::RadioButton
+				);
+
+				FString HostArch = TargetPlatform->GetHostArchitecture();
+				if (!HostArch.IsEmpty())
+				{
+					const FString Host(TEXT("Host"));
+
+					ArchitectureSection.AddMenuEntry(
+						NAME_None,
+						FText::Format( LOCTEXT("HostArchitectureName", "Same As Host ({0})"), FText::FromString(HostArch) ),
+						FText(),
+						FSlateIcon(),
+						FUIAction(
+							FExecuteAction::CreateStatic(&FTurnkeySupportCallbacks::SetActiveArchitecture, VanillaInfo, Host),
+							FCanExecuteAction::CreateStatic(&FTurnkeySupportCallbacks::CanSetActiveArchitecture, VanillaInfo, Host),
+							FIsActionChecked::CreateStatic(&FTurnkeySupportCallbacks::SetActiveArchitectureIsChecked, VanillaInfo, Host)
+						),
+						EUserInterfaceActionType::RadioButton
+					);
+				}
+
+				for (const FString& Architecture : Architectures)
+				{
+					ArchitectureSection.AddMenuEntry(
+						NAME_None,
+						FText::FromString(Architecture),
+						FText(),
+						FSlateIcon(),
+						FUIAction(
+							FExecuteAction::CreateStatic(&FTurnkeySupportCallbacks::SetActiveArchitecture, VanillaInfo, Architecture),
+							FCanExecuteAction::CreateStatic(&FTurnkeySupportCallbacks::CanSetActiveArchitecture, VanillaInfo, Architecture),
+							FIsActionChecked::CreateStatic(&FTurnkeySupportCallbacks::SetActiveArchitectureIsChecked, VanillaInfo, Architecture)
+						),
+						EUserInterfaceActionType::RadioButton
+					);
+				}
+			}
+		}
+
 
 		FToolMenuSection& DevicesSection = ToolMenu->AddSection("AllDevices", LOCTEXT("TurnkeySection_AllDevices", "All Devices"));
 

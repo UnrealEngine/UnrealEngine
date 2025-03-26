@@ -36,6 +36,9 @@ class DEVELOPERTOOLSETTINGS_API UPlatformsMenuSettings
 	FName GetTargetFlavorForPlatform(FName PlatformName) const;
 	void SetTargetFlavorForPlatform(FName PlatformName, FName TargetFlavorName);
 
+	FString GetArchitectureForPlatform(FName PlatformName) const;
+	void SetArchitectureForPlatform(FName PlatformName, FString ArchitectureName);
+
 	FString GetBuildTargetForPlatform(FName PlatformName) const;
 	void SetBuildTargetForPlatform(FName PlatformName, FString BuildTargetName);
 
@@ -49,6 +52,10 @@ private:
 	/** Per platform flavor cooking target */
 	UPROPERTY(config)
 	TMap<FName, FName> PerPlatformTargetFlavorName;
+
+	/** Per platform architecture */
+	UPROPERTY(config, EditAnywhere, Category=Project)
+	TMap<FName, FString> PerPlatformArchitecture;
 
 	/** Per platform build target */
 	UPROPERTY(config, EditAnywhere, Category=Project)

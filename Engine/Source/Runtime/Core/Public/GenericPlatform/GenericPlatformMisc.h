@@ -737,6 +737,9 @@ struct FGenericPlatformMisc
 	/** @return whether to check for specific CPU compatibility or not */
 	static CORE_API bool NeedsNonoptionalCPUFeaturesCheck();
 
+	/** @return architecture of the host machine (x64, arm64 etc) **/
+	static CORE_API FString GetHostArchitecture();
+
 	/**
 	 * Uses cpuid instruction to get the CPU brand string
 	 *

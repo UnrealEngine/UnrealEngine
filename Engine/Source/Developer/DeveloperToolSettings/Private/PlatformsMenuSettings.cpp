@@ -59,6 +59,17 @@ void UPlatformsMenuSettings::SetTargetFlavorForPlatform(FName PlatformName, FNam
 	PerPlatformTargetFlavorName.Add(PlatformName, TargetFlavorName);
 }
 
+FString UPlatformsMenuSettings::GetArchitectureForPlatform(FName PlatformName) const
+{
+	const FString* Value = PerPlatformArchitecture.Find(PlatformName);
+	return Value == nullptr ? TEXT("") : *Value;
+}
+
+void UPlatformsMenuSettings::SetArchitectureForPlatform(FName PlatformName, FString ArchitectureName)
+{
+	PerPlatformArchitecture.Add(PlatformName, ArchitectureName);
+}
+
 FString UPlatformsMenuSettings::GetBuildTargetForPlatform(FName PlatformName) const
 {
 	const FString* Value = PerPlatformBuildTarget.Find(PlatformName);

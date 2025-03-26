@@ -41,6 +41,8 @@ public:
 	TARGETPLATFORM_API virtual bool UsesASTCHDR() const override;
 	TARGETPLATFORM_API virtual FName GetFallbackASTCHDR() const override;
 	TARGETPLATFORM_API virtual void GetRayTracingShaderFormats(TArray<FName>& OutFormats) const override;
+	TARGETPLATFORM_API virtual void GetPossibleArchitectures(TArray<FString>& OutArchitectures) const override;
+	TARGETPLATFORM_API virtual FString GetHostArchitecture() const override;
 
 #if WITH_ENGINE
 	virtual void GetShaderFormatModuleHints(TArray<FName>& OutModuleNames) const override

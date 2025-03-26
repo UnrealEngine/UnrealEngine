@@ -284,6 +284,9 @@ struct FWindowsPlatformMisc
 	/** @return whether this cpu has timed pause instruction support or not */
 	static CORE_API bool HasTimedPauseCPUFeature();
 
+	/** @return architecture of the host machine (x64, arm64) **/
+	static CORE_API FString GetHostArchitecture();
+
 	/** 
 	 * Provides a simpler interface for fetching and cleanup of registry value queries
 	 *
