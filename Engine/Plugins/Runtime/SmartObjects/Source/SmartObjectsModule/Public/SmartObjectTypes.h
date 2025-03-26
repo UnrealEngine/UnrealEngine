@@ -105,11 +105,25 @@ struct SMARTOBJECTSMODULE_API FSmartObjectUserHandle
 public:
 	FSmartObjectUserHandle() = default;
 
-	bool IsValid() const { return *this != Invalid; }
-	void Invalidate() { *this = Invalid; }
+	bool IsValid() const
+	{
+		return *this != Invalid;
+	}
 
-	bool operator==(const FSmartObjectUserHandle& Other) const { return ID == Other.ID; }
-	bool operator!=(const FSmartObjectUserHandle& Other) const { return !(*this == Other); }
+	void Invalidate()
+	{
+		*this = Invalid;
+	}
+
+	bool operator==(const FSmartObjectUserHandle& Other) const
+	{
+		return ID == Other.ID;
+	}
+
+	bool operator!=(const FSmartObjectUserHandle& Other) const
+	{
+		return !(*this == Other);
+	}
 
 	friend FString LexToString(const FSmartObjectUserHandle& UserHandle)
 	{
@@ -120,7 +134,9 @@ private:
 	/** Valid Id must be created by the subsystem */
 	friend class USmartObjectSubsystem;
 
-	explicit FSmartObjectUserHandle(const uint32 InID) : ID(InID) {}
+	explicit FSmartObjectUserHandle(const uint32 InID) : ID(InID)
+	{
+	}
 
 	UPROPERTY(VisibleAnywhere, Category = SmartObject)
 	uint32 ID = INDEX_NONE;
@@ -207,15 +223,26 @@ public:
 	 * Indicates that the handle was properly assigned but doesn't guarantee that the associated slot is still accessible.
 	 * This information requires a call to `USmartObjectSubsystem::IsSlotValid` using the handle.
 	 */
-	bool IsValid() const { return SmartObjectHandle.IsValid(); }
+	bool IsValid() const
+	{
+		return SmartObjectHandle.IsValid();
+	}
+
 	void Invalidate()
 	{
 		SmartObjectHandle = {};
 		SlotIndex = INDEX_NONE;
 	}
 
-	bool operator==(const FSmartObjectSlotHandle Other) const { return SmartObjectHandle == Other.SmartObjectHandle && SlotIndex == Other.SlotIndex; }
-	bool operator!=(const FSmartObjectSlotHandle Other) const { return !(*this == Other); }
+	bool operator==(const FSmartObjectSlotHandle Other) const
+	{
+		return SmartObjectHandle == Other.SmartObjectHandle && SlotIndex == Other.SlotIndex;
+	}
+
+	bool operator!=(const FSmartObjectSlotHandle Other) const
+	{
+		return !(*this == Other);
+	}
 	
 	/** Has meaning only for sorting purposes */
 	bool operator<(const FSmartObjectSlotHandle Other) const
@@ -237,8 +264,15 @@ public:
 		return LexToString(SlotHandle.SmartObjectHandle) + TEXT(":") + LexToString(SlotHandle.SlotIndex);
 	}
 
-	FSmartObjectHandle GetSmartObjectHandle() const { return SmartObjectHandle; }
-	int32 GetSlotIndex() const { return SlotIndex; }
+	FSmartObjectHandle GetSmartObjectHandle() const
+	{
+		return SmartObjectHandle;
+	}
+
+	int32 GetSlotIndex() const
+	{
+		return SlotIndex;
+	}
 	
 protected:
 	/** Do not expose the EntityHandle anywhere else than SlotView or the Subsystem. */
@@ -263,7 +297,7 @@ USTRUCT(meta=(Hidden))
 struct SMARTOBJECTSMODULE_API FSmartObjectDefinitionData
 {
 	GENERATED_BODY()
-	virtual ~FSmartObjectDefinitionData() {}
+	virtual ~FSmartObjectDefinitionData() = default;
 };
 
 using FSmartObjectSlotDefinitionData UE_DEPRECATED(5.4, "Deprecated struct. Please use FSmartObjectDefinitionData instead.") = FSmartObjectDefinitionData;
@@ -295,18 +329,27 @@ class SMARTOBJECTSMODULE_API USmartObjectSpacePartition : public UObject
 	GENERATED_BODY()
 
 public:
-	virtual void SetBounds(const FBox& Bounds) {}
+	virtual void SetBounds(const FBox& Bounds)
+	{
+	}
 	
-	virtual void Add(const FSmartObjectHandle Handle, const FBox& Bounds, FInstancedStruct& OutHandle) {}
-	virtual void Remove(const FSmartObjectHandle Handle, FStructView EntryData) {}
-	virtual void Find(const FBox& QueryBox, TArray<FSmartObjectHandle>& OutResults) {}
+	virtual void Add(const FSmartObjectHandle Handle, const FBox& Bounds, FInstancedStruct& OutHandle)
+	{
+	}
+
+	virtual void Remove(const FSmartObjectHandle Handle, FStructView EntryData)
+	{
+	}
+
+	virtual void Find(const FBox& QueryBox, TArray<FSmartObjectHandle>& OutResults)
+	{
+	}
 
 #if UE_ENABLE_DEBUG_DRAWING
-	virtual void Draw(FDebugRenderSceneProxy* DebugProxy) {}
+	virtual void Draw(FDebugRenderSceneProxy* DebugProxy)
+	{
+	}
 #endif
-
-	UE_DEPRECATED(5.4, "Use version of the Add that takes the instanced struct as parameter.")
-	virtual FInstancedStruct Add(const FSmartObjectHandle Handle, const FBox& Bounds) final { return FInstancedStruct(); }
 };
 
 
@@ -318,15 +361,34 @@ struct UE_DEPRECATED(5.3, "This type is deprecated and no longer being used.") S
 {
 	GENERATED_BODY()
 
-	explicit FSmartObjectSlotIndex(const int32 InSlotIndex = INDEX_NONE) : Index(InSlotIndex) {}
+	explicit FSmartObjectSlotIndex(const int32 InSlotIndex = INDEX_NONE) : Index(InSlotIndex)
+	{
+	}
 
-	bool IsValid() const { return Index != INDEX_NONE; }
-	void Invalidate() { Index = INDEX_NONE; }
+	bool IsValid() const
+	{
+		return Index != INDEX_NONE;
+	}
 
-	operator int32() const { return Index; }
+	void Invalidate()
+	{
+		Index = INDEX_NONE;
+	}
 
-	bool operator==(const FSmartObjectSlotIndex& Other) const { return Index == Other.Index; }
-	friend FString LexToString(const FSmartObjectSlotIndex& SlotIndex) { return FString::Printf(TEXT("[Slot:%d]"), SlotIndex.Index); }
+	operator int32() const
+	{
+		return Index;
+	}
+
+	bool operator==(const FSmartObjectSlotIndex& Other) const
+	{
+		return Index == Other.Index;
+	}
+
+	friend FString LexToString(const FSmartObjectSlotIndex& SlotIndex)
+	{
+		return FString::Printf(TEXT("[Slot:%d]"), SlotIndex.Index);
+	}
 
 private:
 	UPROPERTY(Transient)
@@ -344,9 +406,15 @@ struct SMARTOBJECTSMODULE_API FSmartObjectSlotReference
 
 	static constexpr uint8 InvalidValue = 0xff;
 
-	bool IsValid() const { return Index != InvalidValue; }
+	bool IsValid() const
+	{
+		return Index != InvalidValue;
+	}
 
-	int32 GetIndex() const { return Index == InvalidValue ? INDEX_NONE : Index; }
+	int32 GetIndex() const
+	{
+		return Index == InvalidValue ? INDEX_NONE : Index;
+	}
 	
 	void SetIndex(const int32 InIndex)
 	{
@@ -361,7 +429,10 @@ struct SMARTOBJECTSMODULE_API FSmartObjectSlotReference
 	}
 
 #if WITH_EDITORONLY_DATA
-	const FGuid& GetSlotID() const { return SlotID; }
+	const FGuid& GetSlotID() const
+	{
+		return SlotID;
+	}
 #endif
 	
 private:
@@ -504,19 +575,34 @@ struct FSmartObjectSlotValidationParams
 
 public:
 	/** @return navigation filter class to be used for navigation checks. */
-	TSubclassOf<UNavigationQueryFilter> GetNavigationFilter() const { return NavigationFilter; }
+	TSubclassOf<UNavigationQueryFilter> GetNavigationFilter() const
+	{
+		return NavigationFilter;
+	}
 
 	/** @return search extents used to define how far the validation can move the points. */
-	FVector GetSearchExtents() const { return SearchExtents; }
+	FVector GetSearchExtents() const
+	{
+		return SearchExtents;
+	}
 
 	/** @return trace parameters for finding ground location. */
-	const FSmartObjectTraceParams& GetGroundTraceParameters() const { return GroundTraceParameters; }
+	const FSmartObjectTraceParams& GetGroundTraceParameters() const
+	{
+		return GroundTraceParameters;
+	}
 
 	/** @return trace parameters for testing if there are collision transitioning from navigation location to slot location. */
-	const FSmartObjectTraceParams& GetTransitionTraceParameters() const { return TransitionTraceParameters; }
+	const FSmartObjectTraceParams& GetTransitionTraceParameters() const
+	{
+		return TransitionTraceParameters;
+	}
 
 	/** @return reference to user capsule parameters. */
-	const FSmartObjectUserCapsuleParams& GetUserCapsule() const { return UserCapsule; }
+	const FSmartObjectUserCapsuleParams& GetUserCapsule() const
+	{
+		return UserCapsule;
+	}
 
 	/**
 	 * Selects between specified NavigationCapsule size and capsule size defined in the params based on bUseNavigationCapsuleSize.

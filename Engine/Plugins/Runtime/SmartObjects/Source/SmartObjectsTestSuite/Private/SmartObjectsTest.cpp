@@ -107,7 +107,7 @@ struct FSmartObjectTestBase : FAITestBase
 			if (SO != nullptr)
 			{
 				SO->SetDefinition(Definition);
-				Subsystem->RegisterSmartObject(*SO);
+				Subsystem->RegisterSmartObject(SO);
 				NumCreatedSlots += Definition->GetSlots().Num();
 			}
 		}
@@ -131,7 +131,7 @@ struct FSmartObjectTestBase : FAITestBase
 			{
 				if (SO != nullptr)
 				{
-					Subsystem->UnregisterSmartObject(*SO);
+					Subsystem->UnregisterSmartObject(SO);
 				}
 			}
 		}
@@ -359,7 +359,7 @@ struct FFindAfterUseSmartObject : FSmartObjectTestBase
 		const FSmartObjectRequest Request(FSmartObjectTest::QueryBounds, TestFilter);
 
 		constexpr uint32 ExpectedNumRegisteredObjects = 2;
-		AITEST_EQUAL("Number of registerd smart objects", SOList.Num(), ExpectedNumRegisteredObjects);
+		AITEST_EQUAL("Number of registered smart objects", SOList.Num(), ExpectedNumRegisteredObjects);
 
 		// Find first candidate
 		const FSmartObjectRequestResult FirstFindResult = Subsystem->FindSmartObject(Request);
@@ -469,7 +469,7 @@ struct FDebugUnregister : FSmartObjectTestBase
 		// Simulate a call to EndPlay by calling UnregisterSmartObject after using DebugUnregisterAllSmartObjects
 		for (USmartObjectComponent* SmartObjectComponent : SOList)
 		{
-			Subsystem->UnregisterSmartObject(*SmartObjectComponent);
+			Subsystem->UnregisterSmartObject(SmartObjectComponent);
 			AITEST_FALSE("SmartObjectComponent is not bound to simulation after calling UnregisterSmartObject", SmartObjectComponent->IsBoundToSimulation());
 		}
 

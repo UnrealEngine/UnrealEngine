@@ -34,21 +34,47 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FSmartObjectCollectionEntry(const FSmartObjectHandle SmartObjectHandle, const USmartObjectComponent& SmartObjectComponent, const uint32 DefinitionIndex);
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-	const FSmartObjectHandle& GetHandle() const { return Handle; }
+	const FSmartObjectHandle& GetHandle() const
+	{
+		return Handle;
+	}
 
 #if WITH_EDITORONLY_DATA
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED(5.6, "Use GetComponent instead.")
-	const FSoftObjectPath& GetPath() const	{ return Path_DEPRECATED; }
+	const FSoftObjectPath& GetPath() const
+	{
+		return Path_DEPRECATED;
+	}
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif// WITH_EDITORONLY_DATA
 
 	USmartObjectComponent* GetComponent() const;
-	FTransform GetTransform() const { return Transform; }
-	const FBox& GetBounds() const { return Bounds; }
-	FBox GetWorldBounds() const { return Bounds.MoveTo(Transform.GetLocation()); }
-	uint32 GetDefinitionIndex() const { return DefinitionIdx; }
-	const FGameplayTagContainer& GetTags() const { return Tags; }
+
+	FTransform GetTransform() const
+	{
+		return Transform;
+	}
+
+	const FBox& GetBounds() const
+	{
+		return Bounds;
+	}
+
+	FBox GetWorldBounds() const
+	{
+		return Bounds.MoveTo(Transform.GetLocation());
+	}
+
+	uint32 GetDefinitionIndex() const
+	{
+		return DefinitionIdx;
+	}
+
+	const FGameplayTagContainer& GetTags() const
+	{
+		return Tags;
+	}
 
 	friend FString LexToString(const FSmartObjectCollectionEntry& CollectionEntry);
 
@@ -58,7 +84,10 @@ protected:
 	friend FSmartObjectContainer;
 
 #if WITH_EDITORONLY_DATA
-	void SetDefinitionIndex(const uint32 InDefinitionIndex) { DefinitionIdx = InDefinitionIndex; }
+	void SetDefinitionIndex(const uint32 InDefinitionIndex)
+	{
+		DefinitionIdx = InDefinitionIndex;
+	}
 
 	UE_DEPRECATED(5.6, "Use Component weak pointer instead.")
 	UPROPERTY()
@@ -101,15 +130,34 @@ struct SMARTOBJECTSMODULE_API FSmartObjectContainer
 	 * @param bOutAlreadyInCollection Output parameter to indicate if an existing entry was returned instead of a newly created one.
 	 * @return Pointer to the created or existing entry. An unset value indicates a registration error.
 	 */
-	FSmartObjectCollectionEntry* AddSmartObject(USmartObjectComponent& SOComponent, bool& bOutAlreadyInCollection);
-	bool RemoveSmartObject(USmartObjectComponent& SOComponent);
+	FSmartObjectCollectionEntry* AddSmartObject(TNotNull<USmartObjectComponent*> SOComponent, bool& bOutAlreadyInCollection);
+
+	UE_DEPRECATED(5.6, "Use the overload taking a pointer to the component instead.")
+	FSmartObjectCollectionEntry* AddSmartObject(USmartObjectComponent& SOComponent, bool& bOutAlreadyInCollection)
+	{
+		return AddSmartObject(&SOComponent, bOutAlreadyInCollection);
+	}
+
+	bool RemoveSmartObject(TNotNull<USmartObjectComponent*> SOComponent);
+
+	UE_DEPRECATED(5.6, "Use the overload taking a pointer to the component instead.")
+	bool RemoveSmartObject(USmartObjectComponent& SOComponent)
+	{
+		return RemoveSmartObject(&SOComponent);
+	}
 	
 #if WITH_EDITORONLY_DATA
 	/** 
 	 * If SOComponent is already contained by this FSmartObjectContainer instance then data relating to it will get updated 
 	 * @return whether this container instance contains SOComponent
 	 */
-	bool UpdateSmartObject(const USmartObjectComponent& SOComponent);
+	bool UpdateSmartObject(TNotNull<const USmartObjectComponent*> SOComponent);
+
+	UE_DEPRECATED(5.6, "Use the overload taking a pointer to the component instead.")
+	bool UpdateSmartObject(const USmartObjectComponent& SOComponent)
+	{
+		return UpdateSmartObject(&SOComponent);
+	}
 
 #endif // WITH_EDITORONLY_DATA
 
@@ -123,12 +171,25 @@ struct SMARTOBJECTSMODULE_API FSmartObjectContainer
 
 	const USmartObjectDefinition* GetDefinitionForEntry(const FSmartObjectCollectionEntry& Entry, TNotNull<UWorld*> World) const;
 
-	TConstArrayView<FSmartObjectCollectionEntry> GetEntries() const { return CollectionEntries; }
+	TConstArrayView<FSmartObjectCollectionEntry> GetEntries() const
+	{
+		return CollectionEntries;
+	}
 
-	void SetBounds(const FBox& InBounds) { Bounds = InBounds; }
-	const FBox& GetBounds() const { return Bounds; }
+	void SetBounds(const FBox& InBounds)
+	{
+		Bounds = InBounds;
+	}
 
-	bool IsEmpty() const { return CollectionEntries.Num() == 0; }
+	const FBox& GetBounds() const
+	{
+		return Bounds;
+	}
+
+	bool IsEmpty() const
+	{
+		return CollectionEntries.Num() == 0;
+	}
 
 	void Append(const FSmartObjectContainer& Other);
 	int32 Remove(const FSmartObjectContainer& Other);
@@ -144,7 +205,8 @@ protected:
 
 	// assumes SOComponent to not be part of the collection yet
 	FSmartObjectCollectionEntry* AddSmartObjectInternal(const FSmartObjectHandle Handle, TNotNull<USmartObjectComponent*> SOComponent);
-	UE_DEPRECATED(5.6, "Use the taking the pointer to the component instead.")
+
+	UE_DEPRECATED(5.6, "Use the overload taking a pointer to the component instead")
 	FSmartObjectCollectionEntry* AddSmartObjectInternal(const FSmartObjectHandle Handle, const USmartObjectDefinition&, const USmartObjectComponent& SOComponent)
 	{
 		return AddSmartObjectInternal(Handle, const_cast<USmartObjectComponent*>(&SOComponent));
@@ -171,7 +233,10 @@ protected:
 	TObjectPtr<const UObject> Owner;
 
 #if WITH_EDITORONLY_DATA
-	FString GetFullName() const { return Owner ? Owner->GetFullName() : TEXT("None"); }
+	FString GetFullName() const
+	{
+		return Owner ? Owner->GetFullName() : TEXT("None");
+	}
 
 	void ConvertDeprecatedDefinitionsToReferences();
 	void ConvertDeprecatedEntries();
@@ -190,18 +255,42 @@ class SMARTOBJECTSMODULE_API ASmartObjectPersistentCollection : public AActor
 	GENERATED_BODY()
 
 public:
-	const TArray<FSmartObjectCollectionEntry>& GetEntries() const { return SmartObjectContainer.CollectionEntries; }
-	void SetBounds(const FBox& InBounds) { SmartObjectContainer.Bounds = InBounds; }
-	const FBox& GetBounds() const { return SmartObjectContainer.Bounds;	}
+	const TArray<FSmartObjectCollectionEntry>& GetEntries() const
+	{
+		return SmartObjectContainer.CollectionEntries;
+	}
 
-	const FSmartObjectContainer& GetSmartObjectContainer() const { return SmartObjectContainer; };
-	FSmartObjectContainer& GetMutableSmartObjectContainer() { return SmartObjectContainer; };
+	void SetBounds(const FBox& InBounds)
+	{
+		SmartObjectContainer.Bounds = InBounds;
+	}
 
-	bool IsEmpty() const { return SmartObjectContainer.IsEmpty(); }
+	const FBox& GetBounds() const
+	{
+		return SmartObjectContainer.Bounds;
+	}
+
+	const FSmartObjectContainer& GetSmartObjectContainer() const
+	{
+		return SmartObjectContainer;
+	};
+
+	FSmartObjectContainer& GetMutableSmartObjectContainer()
+	{
+		return SmartObjectContainer;
+	};
+
+	bool IsEmpty() const
+	{
+		return SmartObjectContainer.IsEmpty();
+	}
 
 #if WITH_EDITORONLY_DATA
 	void ResetCollection(const int32 ExpectedNumElements = 0);
-	bool ShouldDebugDraw() const { return bEnableDebugDrawing; }
+	bool ShouldDebugDraw() const
+	{
+		return bEnableDebugDrawing;
+	}
 #endif // WITH_EDITORONLY_DATA
 
 protected:
@@ -231,14 +320,24 @@ protected:
 	 * the existing contents of SmartObjectContainer. Call ClearCollection or RebuildCollection if that is required. */
 	void AppendToCollection(const TConstArrayView<USmartObjectComponent*> InComponents);
 
-	void OnSmartObjectComponentChanged(const USmartObjectComponent& Instance);
+	void OnSmartObjectComponentChanged(TNotNull<const USmartObjectComponent*> Instance);
+
+	UE_DEPRECATED(5.6, "Use the overload taking a pointer to the component instead.")
+	void OnSmartObjectComponentChanged(const USmartObjectComponent& Instance)
+	{
+		OnSmartObjectComponentChanged(&Instance);
+	}
 #endif // WITH_EDITOR
 
 	virtual bool RegisterWithSubsystem(const FString& Context);
 	virtual bool UnregisterWithSubsystem(const FString& Context);
 
 	void OnRegistered();
-	bool IsRegistered() const { return bRegistered; }
+	bool IsRegistered() const
+	{
+		return bRegistered;
+	}
+
 	void OnUnregistered();
 
 	UPROPERTY(VisibleAnywhere, Category = SmartObject)

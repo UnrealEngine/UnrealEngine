@@ -56,7 +56,9 @@ class SMARTOBJECTSMODULE_API USmartObjectComponent : public USceneComponent
 	GENERATED_BODY()
 
 public:
+	UE_DEPRECATED(5.6, "Use the delegate taking a pointer to the component instead.")
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnSmartObjectChanged, const USmartObjectComponent& /*Instance*/);
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnSmartObjectComponentChanged, TNotNull<const USmartObjectComponent*> /*Instance*/);
 
 	explicit USmartObjectComponent(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
@@ -73,10 +75,21 @@ public:
 	UFUNCTION(BlueprintSetter)
 	void SetDefinition(USmartObjectDefinition* DefinitionAsset);
 
-	bool GetCanBePartOfCollection() const { return bCanBePartOfCollection; }
+	bool GetCanBePartOfCollection() const
+	{
+		return bCanBePartOfCollection;
+	}
 
-	ESmartObjectRegistrationType GetRegistrationType() const { return RegistrationType; }
-	FSmartObjectHandle GetRegisteredHandle() const { return RegisteredHandle; }
+	ESmartObjectRegistrationType GetRegistrationType() const
+	{
+		return RegistrationType;
+	}
+
+	FSmartObjectHandle GetRegisteredHandle() const
+	{
+		return RegisteredHandle;
+	}
+
 	void SetRegisteredHandle(const FSmartObjectHandle Value, const ESmartObjectRegistrationType InRegistrationType);
 	void InvalidateRegisteredHandle();
 
@@ -114,14 +127,32 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "SmartObject", meta=(DisplayName="Is SmartObject Enabled (for specific reason)", ReturnDisplayName="Enabled"))
 	bool IsSmartObjectEnabledForReason(FGameplayTag ReasonTag) const;
 
-	FSmartObjectComponentEventNativeSignature& GetOnSmartObjectEventNative() { return OnSmartObjectEventNative; }
+	FSmartObjectComponentEventNativeSignature& GetOnSmartObjectEventNative()
+	{
+		return OnSmartObjectEventNative;
+	}
 
 	/** Returns true if the Smart Object component is registered to the Smart Object subsystem. Depending on the update order, sometimes it is possible that the subsystem gets enabled after the component. */
 	UFUNCTION(BlueprintCallable, Category = "SmartObject")
-	bool IsBoundToSimulation() const { return EventDelegateHandle.IsValid(); }
+	bool IsBoundToSimulation() const
+	{
+		return EventDelegateHandle.IsValid();
+	}
 
 #if WITH_EDITORONLY_DATA
-	static FOnSmartObjectChanged& GetOnSmartObjectChanged() { return OnSmartObjectChanged; }
+	static FOnSmartObjectComponentChanged& GetOnSmartObjectComponentChanged()
+	{
+		return OnSmartObjectComponentChanged;
+	}
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_DEPRECATED(5.6, "Use OnSmartObjectComponentChanged instead.")
+	static FOnSmartObjectChanged& GetOnSmartObjectChanged()
+	{
+		return OnSmartObjectChanged;
+	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 #endif // WITH_EDITORONLY_DATA
 
 	const FSmartObjectDefinitionReference& GetDefinitionReference() const
@@ -206,7 +237,12 @@ protected:
 	bool bCanBePartOfCollection = false;
 
 #if WITH_EDITORONLY_DATA
+	static FOnSmartObjectComponentChanged OnSmartObjectComponentChanged;
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_DEPRECATED(5.6, "Use OnSmartObjectComponentChanged instead.")
 	static FOnSmartObjectChanged OnSmartObjectChanged;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif // WITH_EDITORONLY_DATA
 
 private:
@@ -264,7 +300,10 @@ public:
 	{
 	}
 
-	const FSmartObjectDefinitionReference& GetSmartObjectDefinitionReference() const { return SmartObjectDefinitionRef; }
+	const FSmartObjectDefinitionReference& GetSmartObjectDefinitionReference() const
+	{
+		return SmartObjectDefinitionRef;
+	}
 
 protected:
 	virtual bool ContainsData() const override;

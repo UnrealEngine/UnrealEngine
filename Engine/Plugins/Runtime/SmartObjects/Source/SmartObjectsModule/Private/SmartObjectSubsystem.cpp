@@ -118,10 +118,10 @@ namespace UE::SmartObject
 	} // UE::SmartObject::Debug
 #endif // WITH_SMARTOBJECT_DEBUG
 
-	FString DebugGetComponentName(const USmartObjectComponent& SmartObjectComponent)
+	FString DebugGetComponentName(const TNotNull<const USmartObjectComponent*> SmartObjectComponent)
 	{
-		const AActor* Owner = SmartObjectComponent.GetOwner();
-		return SmartObjectComponent.GetFullName(Owner != nullptr
+		const AActor* Owner = SmartObjectComponent->GetOwner();
+		return SmartObjectComponent->GetFullName(Owner != nullptr
 			? Owner->GetOwner() // Get path relative to the owner's owner to get a good compromise between not enough and too many details 
 			: nullptr); // Get fully qualified pathname
 	}
@@ -375,13 +375,13 @@ USmartObjectSubsystem* USmartObjectSubsystem::GetCurrent(const UWorld* World)
 }
 
 FSmartObjectRuntime* USmartObjectSubsystem::AddComponentToSimulationInternal(
-	USmartObjectComponent& SmartObjectComponent,
+	TNotNull<USmartObjectComponent*> SmartObjectComponent,
 	const FSmartObjectCollectionEntry& NewEntry
 	)
 {
-	checkf(SmartObjectComponent.GetDefinition() != nullptr, TEXT("Shouldn't reach this point with an invalid definition asset"));
+	checkf(SmartObjectComponent->GetDefinition() != nullptr, TEXT("Shouldn't reach this point with an invalid definition asset"));
 
-	FSmartObjectRuntime* SmartObjectRuntime = AddCollectionEntryToSimulationInternal(NewEntry, *SmartObjectComponent.GetDefinition(), &SmartObjectComponent);
+	FSmartObjectRuntime* SmartObjectRuntime = AddCollectionEntryToSimulationInternal(NewEntry, *SmartObjectComponent->GetDefinition(), SmartObjectComponent);
 	if (SmartObjectRuntime != nullptr)
 	{
 		BindComponentToSimulationInternal(SmartObjectComponent, *SmartObjectRuntime);
@@ -419,34 +419,34 @@ bool USmartObjectSubsystem::UpdateSmartObjectTransform(const FSmartObjectHandle 
 		}, __FUNCTION__);
 }
 
-void USmartObjectSubsystem::BindComponentToSimulationInternal(USmartObjectComponent& SmartObjectComponent, FSmartObjectRuntime& SmartObjectRuntime) const
+void USmartObjectSubsystem::BindComponentToSimulationInternal(const TNotNull<USmartObjectComponent*> SmartObjectComponent, FSmartObjectRuntime& SmartObjectRuntime) const
 {
-	ensureMsgf(SmartObjectComponent.GetRegisteredHandle().IsValid(), TEXT("%hs expects parameter SmartObjectComponent to be already registered."), __FUNCTION__);
+	ensureMsgf(SmartObjectComponent->GetRegisteredHandle().IsValid(), TEXT("%hs expects parameter SmartObjectComponent to be already registered."), __FUNCTION__);
 
-	if (!ensureMsgf(!SmartObjectComponent.IsBoundToSimulation(), TEXT("Component and runtime instance should only bound once")))
+	if (!ensureMsgf(!SmartObjectComponent->IsBoundToSimulation(), TEXT("Component and runtime instance should only bound once")))
 	{
 		return;
 	}
 
 	// It is possible that the component is already linked to the runtime instance when the collection entry was initially added.
 	const USmartObjectComponent* CurrentComponent = SmartObjectRuntime.GetOwnerComponent();
-	ensureMsgf(CurrentComponent == nullptr || CurrentComponent == &SmartObjectComponent,
+	ensureMsgf(CurrentComponent == nullptr || CurrentComponent == SmartObjectComponent,
 		TEXT("Different OwnerComponent (was %s) when binding SmartObjectComponent %s. This might indicate multiple objects using the same handle."),
-			*GetFullNameSafe(CurrentComponent), *SmartObjectComponent.GetFullName());
+			*GetFullNameSafe(CurrentComponent), *SmartObjectComponent->GetFullName());
 
-	SmartObjectRuntime.OwnerComponent = &SmartObjectComponent;
+	SmartObjectRuntime.OwnerComponent = SmartObjectComponent;
 	// Set the component's owner as the runtime owner if it is not already set (e.g. instance created by an instanced actor)
 	if (!SmartObjectRuntime.OwnerData.IsValid())
 	{
-		SmartObjectRuntime.OwnerData = FConstStructView::Make(FSmartObjectActorUserData(SmartObjectComponent.GetOwner()));
+		SmartObjectRuntime.OwnerData = FConstStructView::Make(FSmartObjectActorUserData(SmartObjectComponent->GetOwner()));
 	}
 
 	// Notify the component to bind to its runtime counterpart
-	SmartObjectComponent.OnRuntimeInstanceBound(SmartObjectRuntime);
+	SmartObjectComponent->OnRuntimeInstanceBound(SmartObjectRuntime);
 	UE_VLOG_UELOG(this, LogSmartObject, Verbose, TEXT("'%s' using definition '%s' bound to simulation instance with handle '%s'."),
 		*UE::SmartObject::DebugGetComponentName(SmartObjectComponent),
-		*SmartObjectComponent.GetDefinition()->GetPathName(),
-		*LexToString(SmartObjectComponent.GetRegisteredHandle()));
+		*SmartObjectComponent->GetDefinition()->GetPathName(),
+		*LexToString(SmartObjectComponent->GetRegisteredHandle()));
 
 	if (SmartObjectRuntime.OnEvent.IsBound())
 	{
@@ -457,9 +457,9 @@ void USmartObjectSubsystem::BindComponentToSimulationInternal(USmartObjectCompon
 	}
 }
 
-void USmartObjectSubsystem::UnbindComponentFromSimulationInternal(USmartObjectComponent& SmartObjectComponent, FSmartObjectRuntime& SmartObjectRuntime) const
+void USmartObjectSubsystem::UnbindComponentFromSimulationInternal(TNotNull<USmartObjectComponent*> SmartObjectComponent, FSmartObjectRuntime& SmartObjectRuntime) const
 {
-	if (!ensureMsgf(SmartObjectComponent.IsBoundToSimulation(), TEXT("Component and runtime instance should only bound once")))
+	if (!ensureMsgf(SmartObjectComponent->IsBoundToSimulation(), TEXT("Component and runtime instance should only bound once")))
 	{
 		return;
 	}
@@ -472,11 +472,11 @@ void USmartObjectSubsystem::UnbindComponentFromSimulationInternal(USmartObjectCo
 		SmartObjectRuntime.OnEvent.Broadcast(Data);
 	}
 
-	SmartObjectComponent.OnRuntimeInstanceUnbound(SmartObjectRuntime);
+	SmartObjectComponent->OnRuntimeInstanceUnbound(SmartObjectRuntime);
 	SmartObjectRuntime.OwnerComponent = nullptr;
 
 	UE_VLOG_UELOG(this, LogSmartObject, Verbose, TEXT("'%s' unbound from simulation instance '%s'."),
-		*GetNameSafe(SmartObjectComponent.GetOwner()),
+		*GetNameSafe(SmartObjectComponent->GetOwner()),
 		*LexToString(SmartObjectRuntime.GetRegisteredHandle()));
 }
 
@@ -501,7 +501,7 @@ FSmartObjectRuntime* USmartObjectSubsystem::AddCollectionEntryToSimulationIntern
 	return Runtime;
 }
 
-FSmartObjectRuntime* USmartObjectSubsystem::CreateRuntimeInstance(const FSmartObjectHandle Handle, const USmartObjectDefinition& Definition, const FBox Bounds, USmartObjectComponent* OwnerComponent)
+FSmartObjectRuntime* USmartObjectSubsystem::CreateRuntimeInstance(const FSmartObjectHandle Handle, const USmartObjectDefinition& Definition, const FBox& Bounds, USmartObjectComponent* OwnerComponent)
 {
 	UE_MT_SCOPED_INSTANCES_LIST_WRITE_ACCESS_DETECTOR();
 	ensure(IsInGameThread() || IsInParallelGameThread());
@@ -591,7 +591,7 @@ bool USmartObjectSubsystem::RemoveRuntimeInstanceFromSimulationInternal(FSmartOb
 
 	if (SmartObjectComponent != nullptr)
 	{
-		UnbindComponentFromSimulationInternal(*SmartObjectComponent, SmartObjectRuntime);
+		UnbindComponentFromSimulationInternal(SmartObjectComponent, SmartObjectRuntime);
 	}
 
 	DestroyRuntimeInstanceInternal(Handle, SmartObjectRuntime);
@@ -651,26 +651,26 @@ bool USmartObjectSubsystem::RemoveCollectionEntryFromSimulation(const FSmartObje
 	return DestroySmartObject(Entry.GetHandle());
 }
 
-void USmartObjectSubsystem::RemoveComponentFromSimulation(USmartObjectComponent& SmartObjectComponent)
+void USmartObjectSubsystem::RemoveComponentFromSimulation(TNotNull<USmartObjectComponent*> SmartObjectComponent)
 {
 	UE_MT_SCOPED_INSTANCES_LIST_WRITE_ACCESS_DETECTOR();
 
-	const FSmartObjectHandle Handle = SmartObjectComponent.GetRegisteredHandle();
+	const FSmartObjectHandle Handle = SmartObjectComponent->GetRegisteredHandle();
 	if (FSmartObjectRuntime* SmartObjectRuntime = GetRuntimeInstanceInternal(Handle))
 	{
-		if (RemoveRuntimeInstanceFromSimulationInternal(*SmartObjectRuntime, &SmartObjectComponent))
+		if (RemoveRuntimeInstanceFromSimulationInternal(*SmartObjectRuntime, SmartObjectComponent))
 		{
-			UE_VLOG_UELOG(this, LogSmartObject, Verbose, TEXT("%hs call succeeded for %s"), __FUNCTION__, *GetNameSafe(SmartObjectComponent.GetOwner()));
+			UE_VLOG_UELOG(this, LogSmartObject, Verbose, TEXT("%hs call succeeded for %s"), __FUNCTION__, *GetNameSafe(SmartObjectComponent->GetOwner()));
 		}
 		else
 		{
-			UE_VLOG_UELOG(this, LogSmartObject, Log, TEXT("%hs call failed for %s"), __FUNCTION__, *GetNameSafe(SmartObjectComponent.GetOwner()));
+			UE_VLOG_UELOG(this, LogSmartObject, Log, TEXT("%hs call failed for %s"), __FUNCTION__, *GetNameSafe(SmartObjectComponent->GetOwner()));
 		}
 	}
 	else
 	{
 #if WITH_SMARTOBJECT_DEBUG
-		ensureMsgf(false, TEXT("RemoveComponentFromSimulation is an internal call and should only be used for objects still part of the simulation"));
+		ensureAlwaysMsgf(false, TEXT("RemoveComponentFromSimulation is an internal call and should only be used for objects still part of the simulation"));
 #endif // WITH_SMARTOBJECT_DEBUG
 
 		UE_VLOG_UELOG(this, LogSmartObject, Error, TEXT("%hs called with %s handle and no corresponding SmartObjectRuntime")
@@ -717,11 +717,11 @@ void USmartObjectSubsystem::AbortAllInternal(const FSmartObjectHandle Handle, FS
 	}
 }
 
-bool USmartObjectSubsystem::RegisterSmartObject(USmartObjectComponent& SmartObjectComponent)
+bool USmartObjectSubsystem::RegisterSmartObject(const TNotNull<USmartObjectComponent*> SmartObjectComponent)
 {
 	UE_MT_SCOPED_INSTANCES_LIST_WRITE_ACCESS_DETECTOR();
 
-	const USmartObjectDefinition* Definition = SmartObjectComponent.GetDefinition();
+	const USmartObjectDefinition* Definition = SmartObjectComponent->GetDefinition();
 	if (Definition == nullptr)
 	{
 		UE_VLOG_UELOG(this, LogSmartObject, Log, TEXT("Attempting to register '%s' while its DefinitionAsset is not set. Bailing out."),
@@ -754,7 +754,7 @@ bool USmartObjectSubsystem::RegisterSmartObject(USmartObjectComponent& SmartObje
 		return false;
 	}
 
-	if (RegisteredSOComponents.Contains(&SmartObjectComponent))
+	if (RegisteredSOComponents.Contains(SmartObjectComponent))
 	{
 		UE_VLOG_UELOG(this, LogSmartObject, Log, TEXT("Failed to register '%s'. Already registered"), *UE::SmartObject::DebugGetComponentName(SmartObjectComponent));
 		return false;
@@ -764,22 +764,22 @@ bool USmartObjectSubsystem::RegisterSmartObject(USmartObjectComponent& SmartObje
 	// and process them in InitializeRuntime call.
 	if (bRuntimeInitialized)
 	{
-		if (SmartObjectComponent.GetRegisteredHandle().IsValid())
+		if (SmartObjectComponent->GetRegisteredHandle().IsValid())
 		{
 			// Components associated to persistent collection entries might be already bound
 			// to simulation from the registration of the collection container. In that case, we don't
 			// need to bind again from the component self registration flow.
-			if (!SmartObjectComponent.IsBoundToSimulation())
+			if (!SmartObjectComponent->IsBoundToSimulation())
 			{
-				const bool bInstanceFound = ExecuteOnValidatedMutableRuntime(SmartObjectComponent.GetRegisteredHandle(),
+				const bool bInstanceFound = ExecuteOnValidatedMutableRuntime(SmartObjectComponent->GetRegisteredHandle(),
 					[this, &SmartObjectComponent](FSmartObjectRuntime& SmartObjectRuntime)
 					{
 						BindComponentToSimulationInternal(SmartObjectComponent, SmartObjectRuntime);
 					}, __FUNCTION__);
 
 				ensureAlwaysMsgf(bInstanceFound, TEXT("Unable to bind %s using handle '%s' since an associated runtime doesn't exist."),
-					*SmartObjectComponent.GetFullName(),
-					*LexToString(SmartObjectComponent.GetRegisteredHandle()));
+					*SmartObjectComponent->GetFullName(),
+					*LexToString(SmartObjectComponent->GetRegisteredHandle()));
 			}
 		}
 		else
@@ -789,20 +789,20 @@ bool USmartObjectSubsystem::RegisterSmartObject(USmartObjectComponent& SmartObje
 			{
 				if (bAlreadyInCollection)
 				{
-					SmartObjectComponent.SetRegisteredHandle(Entry->GetHandle(), ESmartObjectRegistrationType::BindToExistingInstance);
-					const bool bInstanceFound = ExecuteOnValidatedMutableRuntime(SmartObjectComponent.GetRegisteredHandle(),
+					SmartObjectComponent->SetRegisteredHandle(Entry->GetHandle(), ESmartObjectRegistrationType::BindToExistingInstance);
+					const bool bInstanceFound = ExecuteOnValidatedMutableRuntime(SmartObjectComponent->GetRegisteredHandle(),
 						[this, &SmartObjectComponent](FSmartObjectRuntime& SmartObjectRuntime)
 						{
 							BindComponentToSimulationInternal(SmartObjectComponent, SmartObjectRuntime);
 						}, __FUNCTION__);
 
 					ensureAlwaysMsgf(bInstanceFound, TEXT("Unable to bind %s using handle '%s' since an associated runtime doesn't exist."),
-						*SmartObjectComponent.GetFullName(),
-						*LexToString(SmartObjectComponent.GetRegisteredHandle()));
+						*SmartObjectComponent->GetFullName(),
+						*LexToString(SmartObjectComponent->GetRegisteredHandle()));
 				}
 				else
 				{
-					SmartObjectComponent.SetRegisteredHandle(Entry->GetHandle(), ESmartObjectRegistrationType::Dynamic);
+					SmartObjectComponent->SetRegisteredHandle(Entry->GetHandle(), ESmartObjectRegistrationType::Dynamic);
 					AddComponentToSimulationInternal(SmartObjectComponent, *Entry);
 #if WITH_EDITOR
 					OnMainCollectionDirtied.Broadcast();
@@ -811,9 +811,9 @@ bool USmartObjectSubsystem::RegisterSmartObject(USmartObjectComponent& SmartObje
 			}
 		}
 
-		ensureMsgf(RegisteredSOComponents.Find(&SmartObjectComponent) == INDEX_NONE
+		ensureMsgf(RegisteredSOComponents.Find(SmartObjectComponent) == INDEX_NONE
 			, TEXT("Adding '%s' to list of registered components, but it has already been added. Missing unregister call?"), *UE::SmartObject::DebugGetComponentName(SmartObjectComponent));
-		RegisteredSOComponents.Add(&SmartObjectComponent);
+		RegisteredSOComponents.Add(SmartObjectComponent);
 
 #if UE_ENABLE_DEBUG_DRAWING
 		// Refresh debug draw
@@ -828,7 +828,7 @@ bool USmartObjectSubsystem::RegisterSmartObject(USmartObjectComponent& SmartObje
 		UE_VLOG_UELOG(this, LogSmartObject, VeryVerbose,
 			TEXT("'%s' not registered since InitializeRuntime has not been called yet. Storing component for registration during InitializeRuntime call.")
 			, *UE::SmartObject::DebugGetComponentName(SmartObjectComponent));
-		PendingSmartObjectRegistration.Add(&SmartObjectComponent);
+		PendingSmartObjectRegistration.Add(SmartObjectComponent);
 	}
 
 	return true;
@@ -870,7 +870,7 @@ bool USmartObjectSubsystem::DestroySmartObject(const FSmartObjectHandle Handle)
 	{
 		if (USmartObjectComponent* Component = SmartObjectRuntime->GetOwnerComponent())
 		{
-			RemoveSmartObject(*Component);
+			RemoveSmartObject(Component);
 		}
 		else
 		{
@@ -881,11 +881,11 @@ bool USmartObjectSubsystem::DestroySmartObject(const FSmartObjectHandle Handle)
 	return false;
 }
 
-bool USmartObjectSubsystem::RemoveSmartObject(USmartObjectComponent& SmartObjectComponent)
+bool USmartObjectSubsystem::RemoveSmartObject(const TNotNull<USmartObjectComponent*> SmartObjectComponent)
 {
 	UE_MT_SCOPED_INSTANCES_LIST_WRITE_ACCESS_DETECTOR();
 
-	if (RegisteredSOComponents.Contains(&SmartObjectComponent))
+	if (RegisteredSOComponents.Contains(SmartObjectComponent))
 	{
 		return UnregisterSmartObjectInternal(SmartObjectComponent, /*bDestroyRuntimeState=*/true);
 	}
@@ -896,14 +896,14 @@ bool USmartObjectSubsystem::RemoveSmartObject(USmartObjectComponent& SmartObject
 	return false;
 }
 
-bool USmartObjectSubsystem::UnregisterSmartObject(USmartObjectComponent& SmartObjectComponent)
+bool USmartObjectSubsystem::UnregisterSmartObject(const TNotNull<USmartObjectComponent*> SmartObjectComponent)
 {
 	UE_MT_SCOPED_INSTANCES_LIST_WRITE_ACCESS_DETECTOR();
 
-	if (RegisteredSOComponents.Contains(&SmartObjectComponent))
+	if (RegisteredSOComponents.Contains(SmartObjectComponent))
 	{
 		return UnregisterSmartObjectInternal(SmartObjectComponent,
-			/*bDestroyRuntimeState=*/SmartObjectComponent.GetRegistrationType() == ESmartObjectRegistrationType::Dynamic);
+			/*bDestroyRuntimeState=*/SmartObjectComponent->GetRegistrationType() == ESmartObjectRegistrationType::Dynamic);
 	}
 
 	UE_VLOG_UELOG(this, LogSmartObject, Log, TEXT("Failed to unregister '%s' since it doesn't seem registered or has already been unregistered."),
@@ -912,18 +912,18 @@ bool USmartObjectSubsystem::UnregisterSmartObject(USmartObjectComponent& SmartOb
 	return false;
 }
 
-bool USmartObjectSubsystem::UnregisterSmartObjectInternal(USmartObjectComponent& SmartObjectComponent, const bool bDestroyRuntimeState)
+bool USmartObjectSubsystem::UnregisterSmartObjectInternal(const TNotNull<USmartObjectComponent*> SmartObjectComponent, const bool bDestroyRuntimeState)
 {
 	UE_VLOG_UELOG(this, LogSmartObject, VeryVerbose, TEXT("Unregistering '%s' using definition '%s' associated to '%s'."),
-		*LexToString(SmartObjectComponent.GetRegisteredHandle()),
-		*GetNameSafe(SmartObjectComponent.GetDefinition()),
-		*GetNameSafe(SmartObjectComponent.GetOwner()));
+		*LexToString(SmartObjectComponent->GetRegisteredHandle()),
+		*GetNameSafe(SmartObjectComponent->GetDefinition()),
+		*GetNameSafe(SmartObjectComponent->GetOwner()));
 
 	if (bRuntimeInitialized)
 	{
-		ensure(SmartObjectComponent.GetRegisteredHandle().IsValid());
+		ensure(SmartObjectComponent->GetRegisteredHandle().IsValid());
 
-		if (SmartObjectComponent.IsBoundToSimulation())
+		if (SmartObjectComponent->IsBoundToSimulation())
 		{
 			if (bDestroyRuntimeState)
 			{
@@ -933,10 +933,10 @@ bool USmartObjectSubsystem::UnregisterSmartObjectInternal(USmartObjectComponent&
 			// otherwise we keep all the runtime entries in place - those will be removed along with the collection that has added them 
 			else
 			{
-				FSmartObjectRuntime* SmartObjectRuntime = GetRuntimeInstanceInternal(SmartObjectComponent.GetRegisteredHandle());
+				FSmartObjectRuntime* SmartObjectRuntime = GetRuntimeInstanceInternal(SmartObjectComponent->GetRegisteredHandle());
 				if (ensureAlwaysMsgf(SmartObjectRuntime != nullptr, TEXT("Unable to unbind '%s' using handle '%s' since an associated runtime doesn't exist."),
-						*SmartObjectComponent.GetFullName(),
-						*LexToString(SmartObjectComponent.GetRegisteredHandle())))
+						*SmartObjectComponent->GetFullName(),
+						*LexToString(SmartObjectComponent->GetRegisteredHandle())))
 				{
 					// Unbind the component from its associated runtime instance
 					UnbindComponentFromSimulationInternal(SmartObjectComponent, *SmartObjectRuntime);
@@ -944,11 +944,11 @@ bool USmartObjectSubsystem::UnregisterSmartObjectInternal(USmartObjectComponent&
 			}
 		}
 
-		RegisteredSOComponents.Remove(&SmartObjectComponent);
+		RegisteredSOComponents.Remove(SmartObjectComponent);
 	}
 	else
 	{
-		PendingSmartObjectRegistration.RemoveSingleSwap(&SmartObjectComponent);
+		PendingSmartObjectRegistration.RemoveSingleSwap(SmartObjectComponent);
 	}
 
 	return true;
@@ -964,7 +964,7 @@ bool USmartObjectSubsystem::RegisterSmartObjectActor(const AActor& SmartObjectAc
 	int32 NumSuccess = 0;
 	for (USmartObjectComponent* SOComponent : Components)
 	{
-		if (RegisterSmartObject(*SOComponent))
+		if (RegisterSmartObject(SOComponent))
 		{
 			NumSuccess++;
 		}
@@ -982,7 +982,7 @@ bool USmartObjectSubsystem::UnregisterSmartObjectActor(const AActor& SmartObject
 	int32 NumSuccess = 0;
 	for (USmartObjectComponent* SOComponent : Components)
 	{
-		if (UnregisterSmartObject(*SOComponent))
+		if (UnregisterSmartObject(SOComponent))
 		{
 			NumSuccess++;
 		}
@@ -1000,7 +1000,7 @@ bool USmartObjectSubsystem::RemoveSmartObjectActor(const AActor& SmartObjectActo
 	int32 NumSuccess = 0;
 	for (USmartObjectComponent* SOComponent : Components)
 	{
-		if (RemoveSmartObject(*SOComponent))
+		if (RemoveSmartObject(SOComponent))
 		{
 			NumSuccess++;
 		}
@@ -1188,7 +1188,7 @@ bool USmartObjectSubsystem::ActivateObjectPreconditionsInternal(const FWorldCond
 	return true;
 }
 
-bool USmartObjectSubsystem::ActivateSlotPreconditionsInternal(FWorldConditionContextData& ContextData, const FSmartObjectRuntimeSlot& Slot, const FSmartObjectSlotHandle SlotHandle) const
+bool USmartObjectSubsystem::ActivateSlotPreconditionsInternal(FWorldConditionContextData& ContextData, const FSmartObjectRuntimeSlot& Slot, const FSmartObjectSlotHandle& SlotHandle) const
 {
 	if (Slot.PreconditionState.GetNumConditions() == 0)
 	{
@@ -1284,7 +1284,7 @@ bool USmartObjectSubsystem::EvaluateObjectConditionsInternal(const FWorldConditi
 bool USmartObjectSubsystem::EvaluateSlotConditionsInternal(
 	FWorldConditionContextData& ConditionContextData,
 	const FSmartObjectRuntime& SmartObjectRuntime,
-	const FSmartObjectSlotHandle SlotHandle
+	const FSmartObjectSlotHandle& SlotHandle
 	) const
 {
 	FWorldConditionQueryState& QueryState = SmartObjectRuntime.Slots[SlotHandle.GetSlotIndex()].PreconditionState;
@@ -1318,7 +1318,7 @@ bool USmartObjectSubsystem::EvaluateSlotConditionsInternal(
 	return true;
 }
 
-FSmartObjectClaimHandle USmartObjectSubsystem::MarkSlotAsClaimed(const FSmartObjectSlotHandle SlotHandle, ESmartObjectClaimPriority ClaimPriority, const FConstStructView UserData)
+FSmartObjectClaimHandle USmartObjectSubsystem::MarkSlotAsClaimed(const FSmartObjectSlotHandle& SlotHandle, ESmartObjectClaimPriority ClaimPriority, const FConstStructView UserData)
 {
 	if (!SlotHandle.IsValid())
 	{
@@ -1376,7 +1376,7 @@ FSmartObjectClaimHandle USmartObjectSubsystem::MarkSlotAsClaimed(const FSmartObj
 	return OutClaimHandle;
 }
 
-bool USmartObjectSubsystem::CanBeClaimed(const FSmartObjectSlotHandle SlotHandle, ESmartObjectClaimPriority ClaimPriority) const
+bool USmartObjectSubsystem::CanBeClaimed(const FSmartObjectSlotHandle& SlotHandle, ESmartObjectClaimPriority ClaimPriority) const
 {
 	bool bOutCanBeClaimed = false;
 	ExecuteOnValidatedRuntimeAndSlot(SlotHandle,
@@ -1405,14 +1405,14 @@ bool USmartObjectSubsystem::IsClaimedSmartObjectValid(const FSmartObjectClaimHan
 	return ClaimHandle.IsValid() && IsSmartObjectValid(ClaimHandle.SmartObjectHandle);
 }
 
-bool USmartObjectSubsystem::IsSlotValidVerbose(const FSmartObjectSlotHandle SlotHandle, const ANSICHAR* CallingFunctionName) const
+bool USmartObjectSubsystem::IsSlotValidVerbose(const FSmartObjectSlotHandle& SlotHandle, const ANSICHAR* CallingFunctionName) const
 {
 	UE_CVLOG_UELOG(!SlotHandle.IsValid(), this, LogSmartObject, Log,
 		TEXT("%hs failed. SlotHandle is not set."), CallingFunctionName);
 	return IsSmartObjectSlotValid(SlotHandle);
 }
 
-bool USmartObjectSubsystem::IsSmartObjectSlotValid(const FSmartObjectSlotHandle SlotHandle) const
+bool USmartObjectSubsystem::IsSmartObjectSlotValid(const FSmartObjectSlotHandle& SlotHandle) const
 {
 	if (!SlotHandle.IsValid())
 	{
@@ -1459,7 +1459,7 @@ const USmartObjectBehaviorDefinition* USmartObjectSubsystem::GetBehaviorDefiniti
 
 const USmartObjectBehaviorDefinition* USmartObjectSubsystem::GetBehaviorDefinitionInternal(
 	const FSmartObjectRuntime& SmartObjectRuntime,
-	const FSmartObjectSlotHandle SlotHandle,
+	const FSmartObjectSlotHandle& SlotHandle,
 	TSubclassOf<USmartObjectBehaviorDefinition> DefinitionClass
 	)
 {
@@ -1484,7 +1484,7 @@ const USmartObjectBehaviorDefinition* USmartObjectSubsystem::MarkSlotAsOccupied(
 const USmartObjectBehaviorDefinition* USmartObjectSubsystem::MarkSlotAsOccupiedInternal(
 	FSmartObjectRuntime& SmartObjectRuntime,
 	const FSmartObjectClaimHandle& ClaimHandle,
-	const TSubclassOf<USmartObjectBehaviorDefinition> DefinitionClass
+	TSubclassOf<USmartObjectBehaviorDefinition> DefinitionClass
 	)
 {
 	checkf(ClaimHandle.IsValid(), TEXT("This is an internal method that should only be called with an assigned claim handle"));
@@ -1574,7 +1574,7 @@ TOptional<FVector> USmartObjectSubsystem::GetSlotLocation(const FSmartObjectRequ
 	return GetSlotLocation(Result.SlotHandle);
 }
 
-TOptional<FVector> USmartObjectSubsystem::GetSlotLocation(const FSmartObjectSlotHandle SlotHandle) const
+TOptional<FVector> USmartObjectSubsystem::GetSlotLocation(const FSmartObjectSlotHandle& SlotHandle) const
 {
 	TOptional<FVector> OutLocation;
 	ExecuteOnValidatedRuntimeAndSlot(SlotHandle,
@@ -1604,7 +1604,7 @@ bool USmartObjectSubsystem::GetSlotTransformFromRequestResult(const FSmartObject
 	return OptionalTransform.IsSet();
 }
 
-TOptional<FTransform> USmartObjectSubsystem::GetSlotTransform(const FSmartObjectSlotHandle SlotHandle) const
+TOptional<FTransform> USmartObjectSubsystem::GetSlotTransform(const FSmartObjectSlotHandle& SlotHandle) const
 {
 	TOptional<FTransform> OutTransform;
 	ExecuteOnValidatedRuntimeAndSlot(SlotHandle,
@@ -1615,7 +1615,7 @@ TOptional<FTransform> USmartObjectSubsystem::GetSlotTransform(const FSmartObject
 	return OutTransform;
 }
 
-FTransform USmartObjectSubsystem::GetSlotTransformChecked(const FSmartObjectSlotHandle SlotHandle) const
+FTransform USmartObjectSubsystem::GetSlotTransformChecked(const FSmartObjectSlotHandle& SlotHandle) const
 {
 	FTransform OutTransform;
 	verify(ExecuteOnValidatedRuntimeAndSlot(SlotHandle,
@@ -1641,7 +1641,7 @@ FConstStructView USmartObjectSubsystem::GetOwnerData(const FSmartObjectHandle Ha
 	return OutOwnerData;
 }
 
-bool USmartObjectSubsystem::GetValidatedMutableRuntimeAndSlotInternal(const FSmartObjectSlotHandle SlotHandle, FSmartObjectRuntime*& OutSmartObjectRuntime, FSmartObjectRuntimeSlot*& OutSlot, const ANSICHAR* CallingFunctionName) const
+bool USmartObjectSubsystem::GetValidatedMutableRuntimeAndSlotInternal(const FSmartObjectSlotHandle& SlotHandle, FSmartObjectRuntime*& OutSmartObjectRuntime, FSmartObjectRuntimeSlot*& OutSlot, const ANSICHAR* CallingFunctionName) const
 {
 	const FSmartObjectRuntime* ConstSmartObjectRuntime = nullptr;
 	const FSmartObjectRuntimeSlot* ConstSlot = nullptr;
@@ -1658,7 +1658,7 @@ bool USmartObjectSubsystem::GetValidatedMutableRuntimeAndSlotInternal(const FSma
 	return false;
 }
 
-bool USmartObjectSubsystem::ExecuteOnValidatedMutableRuntimeAndSlot(const FSmartObjectSlotHandle SlotHandle, TFunctionRef<void(FSmartObjectRuntime&, FSmartObjectRuntimeSlot&)> ExecFunction, const ANSICHAR* CallingFunctionName) const
+bool USmartObjectSubsystem::ExecuteOnValidatedMutableRuntimeAndSlot(const FSmartObjectSlotHandle& SlotHandle, TFunctionRef<void(FSmartObjectRuntime&, FSmartObjectRuntimeSlot&)> ExecFunction, const ANSICHAR* CallingFunctionName) const
 {
 	UE_MT_SCOPED_INSTANCES_LIST_READ_ACCESS_DETECTOR();
 
@@ -1674,7 +1674,7 @@ bool USmartObjectSubsystem::ExecuteOnValidatedMutableRuntimeAndSlot(const FSmart
 	return false;
 }
 
-bool USmartObjectSubsystem::GetValidatedRuntimeAndSlotInternal(const FSmartObjectSlotHandle SlotHandle, const FSmartObjectRuntime*& OutSmartObjectRuntime, const FSmartObjectRuntimeSlot*& OutSlot, const ANSICHAR* CallingFunctionName) const
+bool USmartObjectSubsystem::GetValidatedRuntimeAndSlotInternal(const FSmartObjectSlotHandle& SlotHandle, const FSmartObjectRuntime*& OutSmartObjectRuntime, const FSmartObjectRuntimeSlot*& OutSlot, const ANSICHAR* CallingFunctionName) const
 {
 	if (SlotHandle.IsValid())
 	{
@@ -1704,7 +1704,7 @@ bool USmartObjectSubsystem::GetValidatedRuntimeAndSlotInternal(const FSmartObjec
 	return false;
 }
 
-bool USmartObjectSubsystem::ExecuteOnValidatedRuntimeAndSlot(const FSmartObjectSlotHandle SlotHandle, TFunctionRef<void(const FSmartObjectRuntime&, const FSmartObjectRuntimeSlot&)> ExecFunction, const ANSICHAR* CallingFunctionName) const
+bool USmartObjectSubsystem::ExecuteOnValidatedRuntimeAndSlot(const FSmartObjectSlotHandle& SlotHandle, TFunctionRef<void(const FSmartObjectRuntime&, const FSmartObjectRuntimeSlot&)> ExecFunction, const ANSICHAR* CallingFunctionName) const
 {
 	UE_MT_SCOPED_INSTANCES_LIST_READ_ACCESS_DETECTOR();
 
@@ -1878,7 +1878,7 @@ bool USmartObjectSubsystem::SetSlotEnabled(const FSmartObjectSlotHandle SlotHand
 	return bOutPreviousValue;
 }
 
-bool USmartObjectSubsystem::SendSlotEvent(const FSmartObjectSlotHandle SlotHandle, const FGameplayTag EventTag, const FConstStructView Payload)
+bool USmartObjectSubsystem::SendSlotEvent(const FSmartObjectSlotHandle& SlotHandle, const FGameplayTag EventTag, const FConstStructView Payload)
 {
 	bool bOutEventSent = false;
 	ExecuteOnValidatedMutableRuntimeAndSlot(SlotHandle,
@@ -1929,7 +1929,7 @@ void USmartObjectSubsystem::RemoveTagFromInstanceInternal(FSmartObjectRuntime& S
 void USmartObjectSubsystem::OnSlotChangedInternal(
 	const FSmartObjectRuntime& SmartObjectRuntime,
 	const FSmartObjectRuntimeSlot& Slot,
-	const FSmartObjectSlotHandle SlotHandle,
+	const FSmartObjectSlotHandle& SlotHandle,
 	const ESmartObjectChangeReason Reason,
 	const FConstStructView Payload,
 	const FGameplayTag ChangedTag
@@ -1965,7 +1965,7 @@ void USmartObjectSubsystem::UnregisterSlotInvalidationCallback(const FSmartObjec
 		}, __FUNCTION__);
 }
 
-FOnSmartObjectEvent* USmartObjectSubsystem::GetSlotEventDelegate(const FSmartObjectSlotHandle SlotHandle)
+FOnSmartObjectEvent* USmartObjectSubsystem::GetSlotEventDelegate(const FSmartObjectSlotHandle& SlotHandle)
 {
 	FOnSmartObjectEvent* OutEventDelegate = nullptr;
 	ExecuteOnValidatedMutableRuntimeAndSlot(SlotHandle,
@@ -2019,7 +2019,7 @@ void USmartObjectSubsystem::AddSlotData(const FSmartObjectClaimHandle& ClaimHand
 		}, __FUNCTION__);
 }
 
-FSmartObjectSlotView USmartObjectSubsystem::GetSlotView(const FSmartObjectSlotHandle SlotHandle) const
+FSmartObjectSlotView USmartObjectSubsystem::GetSlotView(const FSmartObjectSlotHandle& SlotHandle) const
 {
 	FSmartObjectSlotView OutSlotView;
 	ExecuteOnValidatedMutableRuntimeAndSlot(SlotHandle,
@@ -2030,7 +2030,7 @@ FSmartObjectSlotView USmartObjectSubsystem::GetSlotView(const FSmartObjectSlotHa
 	return OutSlotView;
 }
 
-bool USmartObjectSubsystem::ReadSlotData(const FSmartObjectSlotHandle SlotHandle, TFunctionRef<void(FConstSmartObjectSlotView)> Function) const
+bool USmartObjectSubsystem::ReadSlotData(const FSmartObjectSlotHandle& SlotHandle, TFunctionRef<void(FConstSmartObjectSlotView)> Function) const
 {
 	bool bExecuted = false;
 	ExecuteOnValidatedRuntimeAndSlot(SlotHandle,
@@ -2047,7 +2047,7 @@ bool USmartObjectSubsystem::ReadSlotData(const FSmartObjectSlotHandle SlotHandle
 	return bExecuted;
 }
 
-bool USmartObjectSubsystem::MutateSlotData(const FSmartObjectSlotHandle SlotHandle, TFunctionRef<void(const FSmartObjectSlotView&)> Function) const
+bool USmartObjectSubsystem::MutateSlotData(const FSmartObjectSlotHandle& SlotHandle, TFunctionRef<void(const FSmartObjectSlotView&)> Function) const
 {
 	bool bExecuted = false;
 	ExecuteOnValidatedMutableRuntimeAndSlot(SlotHandle,
@@ -2090,7 +2090,7 @@ void USmartObjectSubsystem::GetAllSlots(const FSmartObjectHandle Handle, TArray<
 
 bool USmartObjectSubsystem::EvaluateConditionsForFilteringInternal(
 	const FSmartObjectRuntime& SmartObjectRuntime,
-	const FSmartObjectSlotHandle SlotHandle,
+	const FSmartObjectSlotHandle& SlotHandle,
 	FWorldConditionContextData& ContextData,
 	const FConstStructView UserData,
 	TPair<const FSmartObjectRuntime*, bool>& LastEvaluatedRuntime
@@ -2204,7 +2204,7 @@ TArray<FSmartObjectRequestResult> USmartObjectSubsystem::FilterResultsBySelectio
 	return MoveTemp(OutResults);
 }
 
-bool USmartObjectSubsystem::EvaluateSelectionConditions(const FSmartObjectSlotHandle SlotHandle, const FConstStructView UserData) const
+bool USmartObjectSubsystem::EvaluateSelectionConditions(const FSmartObjectSlotHandle& SlotHandle, const FConstStructView UserData) const
 {
 	FWorldConditionContextData ContextData;
 	TPair<const FSmartObjectRuntime*, bool> LastEvaluatedSmartObjectRuntime = {nullptr, false};
@@ -2220,19 +2220,19 @@ bool USmartObjectSubsystem::EvaluateSelectionConditions(const FSmartObjectSlotHa
 	return bOutConditionsPassed;
 }
 
-bool USmartObjectSubsystem::FindEntranceLocationForSlot(const FSmartObjectSlotHandle SlotHandle, const FSmartObjectSlotEntranceLocationRequest& Request, FSmartObjectSlotEntranceLocationResult& Result) const
+bool USmartObjectSubsystem::FindEntranceLocationForSlot(const FSmartObjectSlotHandle& SlotHandle, const FSmartObjectSlotEntranceLocationRequest& Request, FSmartObjectSlotEntranceLocationResult& Result) const
 {
 	return FindEntranceLocationInternal(SlotHandle, FSmartObjectSlotEntranceHandle(), Request, Result);
 }
 
-bool USmartObjectSubsystem::UpdateEntranceLocation(const FSmartObjectSlotEntranceHandle EntranceHandle, const FSmartObjectSlotEntranceLocationRequest& Request, FSmartObjectSlotEntranceLocationResult& Result) const
+bool USmartObjectSubsystem::UpdateEntranceLocation(const FSmartObjectSlotEntranceHandle& EntranceHandle, const FSmartObjectSlotEntranceLocationRequest& Request, FSmartObjectSlotEntranceLocationResult& Result) const
 {
 	return FindEntranceLocationInternal(EntranceHandle.GetSlotHandle(), EntranceHandle, Request, Result);
 }
 
 bool USmartObjectSubsystem::FindEntranceLocationInternal(
-	const FSmartObjectSlotHandle SlotHandle,
-	const FSmartObjectSlotEntranceHandle SlotEntranceHandle,
+	const FSmartObjectSlotHandle& SlotHandle,
+	const FSmartObjectSlotEntranceHandle& SlotEntranceHandle,
 	const FSmartObjectSlotEntranceLocationRequest& Request,
 	FSmartObjectSlotEntranceLocationResult& OutResult
 	) const
@@ -2308,10 +2308,10 @@ void USmartObjectSubsystem::QueryValidatedSlotEntranceLocationsInternal(
 	const UWorld* World,
 	FSmartObjectValidationContext& ValidationContext,
 	const FSmartObjectSlotEntranceLocationRequest& Request,
-	const FSmartObjectSlotHandle SlotHandle,
+	const FSmartObjectSlotHandle& SlotHandle,
 	const FSmartObjectSlotDefinition& SlotDefinition,
 	const FTransform& SlotTransform,
-	const FSmartObjectSlotEntranceHandle SlotEntranceHandle,
+	const FSmartObjectSlotEntranceHandle& SlotEntranceHandle,
 	TFunctionRef<bool(const FSmartObjectSlotEntranceLocationResult&)> ResultFunc
 	)
 {
@@ -2893,7 +2893,7 @@ void USmartObjectSubsystem::UnregisterCollection(ASmartObjectPersistentCollectio
 			{
 				if (USmartObjectComponent* SOComponent = SORuntime.GetOwnerComponent(ETrySpawnActorIfDehydrated::No))
 				{
-					UnbindComponentFromSimulationInternal(*SOComponent, SORuntime);
+					UnbindComponentFromSimulationInternal(SOComponent, SORuntime);
 				}
 				DestroyRuntimeInstanceInternal(Entry.GetHandle(), SORuntime);
 			}
@@ -2937,18 +2937,18 @@ void USmartObjectSubsystem::AddContainerToSimulation(const FSmartObjectContainer
 				UE_CVLOG_UELOG(ComponentDefinition != Definition, this, LogSmartObject, Warning,
 					TEXT("Definition '%s' specified in component for '%s' differs from '%s' specified in the collection entry. Collection should be rebuild."),
 					*ComponentDefinition->GetPathName(),
-					*UE::SmartObject::DebugGetComponentName(*Component),
+					*UE::SmartObject::DebugGetComponentName(Component),
 					*Definition->GetFullName());
 				
 				// When component is available we add it to the simulation along with its collection entry to create the runtime instance and bound them together.
 				Component->SetRegisteredHandle(Entry.GetHandle(), ESmartObjectRegistrationType::BindToExistingInstance);
-				AddComponentToSimulationInternal(*Component, Entry);
+				AddComponentToSimulationInternal(Component, Entry);
 				continue;
 			}
 
 			UE_VLOG_UELOG(Component->GetOwner(), LogSmartObject, Error,
 				TEXT("Component in '%s' doesn't have a valid definition. Adding based on the collection entry but collection should be rebuild."),
-				*UE::SmartObject::DebugGetComponentName(*Component));
+				*UE::SmartObject::DebugGetComponentName(Component));
 		}
 
 		// Otherwise we create the runtime instance based on the information from the collection and component will be bound later (e.g. on load)
@@ -3009,7 +3009,7 @@ void USmartObjectSubsystem::InitializeRuntime()
 		// ensure the SOComponent is still valid - things could have happened to it between adding to PendingSmartObjectRegistration and it being processed here
 		if (SOComponent && IsValid(SOComponent))
 		{
-			RegisterSmartObject(*SOComponent);
+			RegisterSmartObject(SOComponent);
 		}
 	}
 	PendingSmartObjectRegistration.Empty();
@@ -3033,7 +3033,7 @@ void USmartObjectSubsystem::CleanupRuntime()
 		// Make sure component was registered to simulation (e.g. Valid associated definition)
 		if (Component != nullptr && Component->IsBoundToSimulation())
 		{
-			RemoveComponentFromSimulation(*Component);
+			RemoveComponentFromSimulation(Component);
 		}
 	}
 
@@ -3297,7 +3297,7 @@ void USmartObjectSubsystem::DebugUnregisterAllSmartObjects()
 	{
 		if (Cmp != nullptr && GetRuntimeInstanceInternal(Cmp->GetRegisteredHandle()) != nullptr)
 		{
-			RemoveComponentFromSimulation(*Cmp);
+			RemoveComponentFromSimulation(Cmp);
 		}
 	}
 }
@@ -3321,7 +3321,7 @@ void USmartObjectSubsystem::DebugRegisterAllSmartObjects()
 			// We need to find associated collection entry and pass it back so the callbacks can be bound properly
 			if (Entry && GetRuntimeInstanceInternal(Entry->GetHandle()) == nullptr)
 			{
-				AddComponentToSimulationInternal(*Cmp, *Entry);
+				AddComponentToSimulationInternal(Cmp, *Entry);
 			}
 		}
 	}
@@ -3360,11 +3360,11 @@ void USmartObjectSubsystem::BindComponentToSimulation(USmartObjectComponent& Sma
 		[this, &SmartObjectComponent](FSmartObjectRuntime& SmartObjectRuntime)
 		{
 			// Simply bind the newly available component to its active runtime instance
-			BindComponentToSimulationInternal(SmartObjectComponent, SmartObjectRuntime);
+			BindComponentToSimulationInternal(&SmartObjectComponent, SmartObjectRuntime);
 		}, __FUNCTION__);
 
 	ensureAlwaysMsgf(bInstanceFound, TEXT("Unable to bind %s using handle '%s' since an associated runtime doesn't exist."),
-		*UE::SmartObject::DebugGetComponentName(SmartObjectComponent),
+		*UE::SmartObject::DebugGetComponentName(&SmartObjectComponent),
 		*LexToString(SmartObjectComponent.GetRegisteredHandle()));
 }
 
@@ -3373,11 +3373,11 @@ void USmartObjectSubsystem::UnbindComponentFromSimulation(USmartObjectComponent&
 	const bool bInstanceFound = ExecuteOnValidatedMutableRuntime(SmartObjectComponent.GetRegisteredHandle(),
 		[this, &SmartObjectComponent](FSmartObjectRuntime& SmartObjectRuntime)
 		{
-			UnbindComponentFromSimulationInternal(SmartObjectComponent, SmartObjectRuntime);
+			UnbindComponentFromSimulationInternal(&SmartObjectComponent, SmartObjectRuntime);
 		}, __FUNCTION__);
 
 	ensureAlwaysMsgf(bInstanceFound, TEXT("Unable to unbind %s using handle '%s' since an associated runtime doesn't exist."),
-		*UE::SmartObject::DebugGetComponentName(SmartObjectComponent),
+		*UE::SmartObject::DebugGetComponentName(&SmartObjectComponent),
 		*LexToString(SmartObjectComponent.GetRegisteredHandle()));
 }
 

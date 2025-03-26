@@ -15,7 +15,11 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SmartObjectComponent)
 
 #if WITH_EDITORONLY_DATA
+USmartObjectComponent::FOnSmartObjectComponentChanged USmartObjectComponent::OnSmartObjectComponentChanged;
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 USmartObjectComponent::FOnSmartObjectChanged USmartObjectComponent::OnSmartObjectChanged;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif // WITH_EDITORONLY_DATA
 
 USmartObjectComponent::USmartObjectComponent(const FObjectInitializer& ObjectInitializer)
@@ -268,8 +272,8 @@ void USmartObjectComponent::RegisterToSubsystem()
 		// in various scenarios (e.g. inactive world)
 		if (USmartObjectSubsystem* Subsystem = USmartObjectSubsystem::GetCurrent(World))
 		{
-			Subsystem->RegisterSmartObject(*this);
-		}	
+			Subsystem->RegisterSmartObject(this);
+		}
 	}
 }
 
@@ -299,11 +303,11 @@ void USmartObjectComponent::UnregisterFromSubsystem(const ESmartObjectUnregistra
 			{
 				// note that this case is really only expected in the editor when the component is being unregistered 
 				// as part of DestroyComponent (or from its owner destruction).
-				Subsystem->RemoveSmartObject(*this);
+				Subsystem->RemoveSmartObject(this);
 			}
 			else
 			{
-				Subsystem->UnregisterSmartObject(*this);
+				Subsystem->UnregisterSmartObject(this);
 			}
 		}
 	}
@@ -481,7 +485,7 @@ void USmartObjectComponent::PostEditUndo()
 	Super::PostEditUndo();
 	CachedDefinitionAssetVariation = nullptr;
 
-	OnSmartObjectChanged.Broadcast(*this);
+	OnSmartObjectComponentChanged.Broadcast(this);
 }
 
 void USmartObjectComponent::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
@@ -489,7 +493,7 @@ void USmartObjectComponent::PostEditChangeProperty(FPropertyChangedEvent& Proper
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 	CachedDefinitionAssetVariation = nullptr;
 
-	OnSmartObjectChanged.Broadcast(*this);
+	OnSmartObjectComponentChanged.Broadcast(this);
 }
 
 void USmartObjectComponent::PreSave(FObjectPreSaveContext SaveContext)

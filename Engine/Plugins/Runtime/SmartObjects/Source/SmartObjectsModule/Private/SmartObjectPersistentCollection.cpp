@@ -220,7 +220,7 @@ uint32 GetTypeHash(const FSmartObjectContainer& Container)
 	return Hash;
 }
 
-FSmartObjectCollectionEntry* FSmartObjectContainer::AddSmartObject(USmartObjectComponent& SOComponent, bool& bOutAlreadyInCollection)
+FSmartObjectCollectionEntry* FSmartObjectContainer::AddSmartObject(TNotNull<USmartObjectComponent*> SOComponent, bool& bOutAlreadyInCollection)
 {
 	// marking as `false` until an actual entry is found. 
 	bOutAlreadyInCollection = false;
@@ -229,44 +229,44 @@ FSmartObjectCollectionEntry* FSmartObjectContainer::AddSmartObject(USmartObjectC
 	if (World == nullptr)
 	{
 		UE_VLOG_UELOG(Owner, LogSmartObject, Error, TEXT("'%s' can't be registered to collection '%s': no associated world")
-			, *SOComponent.GetPathName(SOComponent.GetOwner()), *GetPathNameSafe(Owner));
+			, *SOComponent->GetPathName(SOComponent->GetOwner()), *GetPathNameSafe(Owner));
 		return nullptr;
 	}
 	
-	if (SOComponent.GetRegisteredHandle().IsValid())
+	if (SOComponent->GetRegisteredHandle().IsValid())
 	{
-		FSmartObjectCollectionEntry* Entry = CollectionEntries.FindByPredicate(UE::SmartObject::FEntryFinder(SOComponent.GetRegisteredHandle()));
+		FSmartObjectCollectionEntry* Entry = CollectionEntries.FindByPredicate(UE::SmartObject::FEntryFinder(SOComponent->GetRegisteredHandle()));
 		
 		UE_CVLOG_UELOG(Entry == nullptr, Owner, LogSmartObject, Warning, TEXT("%s: Attempting to add '%s' to collection '%s', but it already seems registered with a different container. Adding a single SmartObjectComponent to multiple collections is not supported.")
-			, ANSI_TO_TCHAR(__FUNCTION__), *SOComponent.GetPathName(SOComponent.GetOwner()), *GetPathNameSafe(Owner));
+			, ANSI_TO_TCHAR(__FUNCTION__), *SOComponent->GetPathName(SOComponent->GetOwner()), *GetPathNameSafe(Owner));
 
 		bOutAlreadyInCollection = (Entry != nullptr);
 		return Entry;
 	}
 
-	const FSmartObjectHandle Handle = FSmartObjectHandleFactory::CreateHandleFromComponent(&SOComponent);
+	const FSmartObjectHandle Handle = FSmartObjectHandleFactory::CreateHandleFromComponent(SOComponent);
 
 	if (TObjectPtr<USmartObjectComponent>* SmartObjectComponent = HandleToComponentMappings.Find(Handle))
 	{
-		ensureMsgf(*SmartObjectComponent == &SOComponent || !IsValid(*SmartObjectComponent)
+		ensureMsgf(*SmartObjectComponent == SOComponent || !IsValid(*SmartObjectComponent)
 			, TEXT("There's already an entry for a given handle that points to a different SmartObject. New SmartObject %s, Existing one %s")
-			, *SOComponent.GetPathName(), *GetPathNameSafe(*SmartObjectComponent));
+			, *SOComponent->GetPathName(), *GetPathNameSafe(*SmartObjectComponent));
 
-		*SmartObjectComponent = &SOComponent;
+		*SmartObjectComponent = SOComponent;
 
 		FSmartObjectCollectionEntry* Entry = CollectionEntries.FindByPredicate(UE::SmartObject::FEntryFinder(Handle));
 
 		if (ensureMsgf(Entry, TEXT("An Entry is expected to be found since the handle has already been found in the RegisteredIdToObjectMap")))
 		{
 			UE_VLOG_UELOG(Owner, LogSmartObject, VeryVerbose, TEXT("'%s[%s]' already registered to collection '%s'")
-				, *SOComponent.GetPathName(SOComponent.GetOwner()), *LexToString(Handle), *GetPathNameSafe(Owner));
+				, *SOComponent->GetPathName(SOComponent->GetOwner()), *LexToString(Handle), *GetPathNameSafe(Owner));
 
 			bOutAlreadyInCollection = true;
 			return Entry;
 		}
 	}
 
-	return AddSmartObjectInternal(Handle, &SOComponent);
+	return AddSmartObjectInternal(Handle, SOComponent);
 }
 
 FSmartObjectCollectionEntry* FSmartObjectContainer::AddSmartObjectInternal(const FSmartObjectHandle Handle, TNotNull<USmartObjectComponent*> SOComponent)
@@ -286,17 +286,17 @@ FSmartObjectCollectionEntry* FSmartObjectContainer::AddSmartObjectInternal(const
 	return &CollectionEntries[NewEntryIndex];
 }
 
-bool FSmartObjectContainer::RemoveSmartObject(USmartObjectComponent& SOComponent)
+bool FSmartObjectContainer::RemoveSmartObject(TNotNull<USmartObjectComponent*> SOComponent)
 {
-	FSmartObjectHandle Handle = SOComponent.GetRegisteredHandle();
+	FSmartObjectHandle Handle = SOComponent->GetRegisteredHandle();
 	if (!Handle.IsValid())
 	{
 		UE_VLOG_UELOG(Owner, LogSmartObject, Verbose, TEXT("Skipped removal of '%s[%s]' from collection '%s'. Handle is not valid"),
-			*SOComponent.GetPathName(SOComponent.GetOwner()), *LexToString(Handle), *GetPathNameSafe(Owner));
+			*SOComponent->GetPathName(SOComponent->GetOwner()), *LexToString(Handle), *GetPathNameSafe(Owner));
 		return false;
 	}
 
-	UE_VLOG_UELOG(Owner, LogSmartObject, Verbose, TEXT("Removing '%s[%s]' from collection '%s'"), *SOComponent.GetPathName(SOComponent.GetOwner()), *LexToString(Handle), *GetPathNameSafe(Owner));
+	UE_VLOG_UELOG(Owner, LogSmartObject, Verbose, TEXT("Removing '%s[%s]' from collection '%s'"), *SOComponent->GetPathName(SOComponent->GetOwner()), *LexToString(Handle), *GetPathNameSafe(Owner));
 	const int32 Index = CollectionEntries.IndexOfByPredicate(
 		[&Handle](const FSmartObjectCollectionEntry& Entry)
 		{
@@ -309,15 +309,15 @@ bool FSmartObjectContainer::RemoveSmartObject(USmartObjectComponent& SOComponent
 		HandleToComponentMappings.Remove(Handle);
 	}
 
-	SOComponent.InvalidateRegisteredHandle();
+	SOComponent->InvalidateRegisteredHandle();
 
 	return Index != INDEX_NONE;
 }
 
 #if WITH_EDITORONLY_DATA
-bool FSmartObjectContainer::UpdateSmartObject(const USmartObjectComponent& SOComponent)
+bool FSmartObjectContainer::UpdateSmartObject(TNotNull<const USmartObjectComponent*> SOComponent)
 {
-	const FSmartObjectHandle SOHandle = SOComponent.GetRegisteredHandle();
+	const FSmartObjectHandle SOHandle = SOComponent->GetRegisteredHandle();
 
 	if (HandleToComponentMappings.Contains(SOHandle) == false)
 	{
@@ -331,11 +331,11 @@ bool FSmartObjectContainer::UpdateSmartObject(const USmartObjectComponent& SOCom
 		return false;
 	}
 
-	const FSmartObjectDefinitionReference& DefinitionReference = SOComponent.GetDefinitionReference();
+	const FSmartObjectDefinitionReference& DefinitionReference = SOComponent->GetDefinitionReference();
 	if (!DefinitionReference.IsValid())
 	{
 		UE_VLOG_UELOG(Owner, LogSmartObject, Error, TEXT("Updating '%s[%s]' in collection '%s' while the SmartObjectDefinition is None. Maintaining the previous definition.")
-			, *SOComponent.GetPathName(SOComponent.GetOwner()), *LexToString(SOHandle), *GetPathNameSafe(Owner));
+			, *SOComponent->GetPathName(SOComponent->GetOwner()), *LexToString(SOHandle), *GetPathNameSafe(Owner));
 		return false;
 	}
 
@@ -559,7 +559,7 @@ void ASmartObjectPersistentCollection::PostLoad()
 	UWorld* World = GetWorld();
 	if (World && !World->IsGameWorld())
 	{
-		OnSmartObjectChangedDelegateHandle = USmartObjectComponent::GetOnSmartObjectChanged().AddUObject(this, &ASmartObjectPersistentCollection::OnSmartObjectComponentChanged);
+		OnSmartObjectChangedDelegateHandle = USmartObjectComponent::GetOnSmartObjectComponentChanged().AddUObject(this, &ASmartObjectPersistentCollection::OnSmartObjectComponentChanged);
 	}
 
 	SmartObjectContainer.ConvertDeprecatedDefinitionsToReferences();
@@ -570,7 +570,7 @@ void ASmartObjectPersistentCollection::PostLoad()
 void ASmartObjectPersistentCollection::Destroyed()
 {
 #if WITH_EDITORONLY_DATA
-	USmartObjectComponent::GetOnSmartObjectChanged().Remove(OnSmartObjectChangedDelegateHandle);
+	USmartObjectComponent::GetOnSmartObjectComponentChanged().Remove(OnSmartObjectChangedDelegateHandle);
 #endif // WITH_EDITORONLY_DATA
 
 	// Handle editor delete.
@@ -789,7 +789,7 @@ void ASmartObjectPersistentCollection::ResetCollection(const int32 ExpectedNumEl
 	SmartObjectContainer.DefinitionReferences.Reset();
 }
 
-void ASmartObjectPersistentCollection::OnSmartObjectComponentChanged(const USmartObjectComponent& Instance)
+void ASmartObjectPersistentCollection::OnSmartObjectComponentChanged(TNotNull<const USmartObjectComponent*> Instance)
 {
 	if (bUpdateCollectionOnSmartObjectsChange)
 	{

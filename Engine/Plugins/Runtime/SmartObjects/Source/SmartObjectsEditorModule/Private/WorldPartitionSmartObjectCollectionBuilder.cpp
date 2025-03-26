@@ -96,7 +96,7 @@ bool UWorldPartitionSmartObjectCollectionBuilder::PreRun(UWorld* World, FPackage
 	// manually register smart objects what we found via the meta data
 	for (USmartObjectComponent* SOComponent : ExistingSOComponents)
 	{
-		SmartObjectSubsystem->RegisterSmartObject(*SOComponent);
+		SmartObjectSubsystem->RegisterSmartObject(SOComponent);
 	}
 
 	return true;
