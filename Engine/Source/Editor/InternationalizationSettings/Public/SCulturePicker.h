@@ -26,6 +26,7 @@
 
 class FText;
 class ITableRow;
+class SComboButton;
 
 struct FCultureEntry
 {
@@ -148,4 +149,34 @@ private:
 
 	/* Flags that the selection callback shouldn't be called when selecting - useful for initial selection, for instance. */
 	bool SuppressSelectionCallback;
+};
+
+class INTERNATIONALIZATIONSETTINGS_API SCulturePickerCombo : public SCompoundWidget
+{
+public:
+	SLATE_BEGIN_ARGS(SCulturePickerCombo)
+		: _DisplayNameFormat(SCulturePicker::ECultureDisplayFormat::ActiveCultureDisplayName)
+		, _ViewMode(SCulturePicker::ECulturesViewMode::Hierarchical)
+		, _CanSelectNone(false)
+	{}
+		SLATE_ATTRIBUTE(FSlateFontInfo, Font)
+		SLATE_EVENT(SCulturePicker::FOnSelectionChanged, OnSelectionChanged)
+		SLATE_EVENT(SCulturePicker::FIsCulturePickable, IsCulturePickable)
+		SLATE_ATTRIBUTE(FCulturePtr, SelectedCulture)
+		SLATE_ARGUMENT(SCulturePicker::ECultureDisplayFormat, DisplayNameFormat)
+		SLATE_ARGUMENT(SCulturePicker::ECulturesViewMode, ViewMode)
+		SLATE_ARGUMENT(bool, CanSelectNone)
+	SLATE_END_ARGS()
+
+	void Construct(const FArguments& InArgs);
+
+private:
+	FText GetSelectedCultureDisplayName() const;
+	void OnSelectedCultureChanged(FCulturePtr NewSelectedCulture, ESelectInfo::Type SelectInfo);
+
+	TAttribute<FCulturePtr> SelectedCulture;
+	SCulturePicker::FOnSelectionChanged OnSelectionChanged;
+	SCulturePicker::ECultureDisplayFormat DisplayNameFormat;
+
+	TSharedPtr<SComboButton> ComboButton;
 };

@@ -90,27 +90,13 @@ void FUserGeneratedContentLocalizationDescriptorDetails::CustomizeNativeCulture(
 		]
 		.ValueContent()
 		[
-			SAssignNew(NativeCulture_ComboButton,SComboButton)
-			.ButtonContent()
-			[
-				SNew(STextBlock)
-				.Font(IPropertyTypeCustomizationUtils::GetRegularFont())
-				.Text(this, &FUserGeneratedContentLocalizationDescriptorDetails::NativeCulture_GetDisplayName)
-			]
-			.MenuContent()
-			[
-				SNew(SBox)
-				.MaxDesiredHeight(400.0f)
-				.MaxDesiredWidth(300.0f)
-				[
-					SNew(SCulturePicker)
-					.InitialSelection(NativeCulture_GetCulture())
-					.OnSelectionChanged(this, &FUserGeneratedContentLocalizationDescriptorDetails::NativeCulture_OnSelectionChanged)
-					.IsCulturePickable(this, &FUserGeneratedContentLocalizationDescriptorDetails::NativeCulture_IsCulturePickable)
-					.DisplayNameFormat(SCulturePicker::ECultureDisplayFormat::ActiveCultureDisplayName)
-					.ViewMode(SCulturePicker::ECulturesViewMode::Flat)
-				]
-			]
+			SNew(SCulturePickerCombo)
+			.Font(IPropertyTypeCustomizationUtils::GetRegularFont())
+			.SelectedCulture(this, &FUserGeneratedContentLocalizationDescriptorDetails::NativeCulture_GetCulture)
+			.OnSelectionChanged(this, &FUserGeneratedContentLocalizationDescriptorDetails::NativeCulture_OnSelectionChanged)
+			.IsCulturePickable(this, &FUserGeneratedContentLocalizationDescriptorDetails::NativeCulture_IsCulturePickable)
+			.DisplayNameFormat(SCulturePicker::ECultureDisplayFormat::ActiveCultureDisplayName)
+			.ViewMode(SCulturePicker::ECulturesViewMode::Flat)
 		];
 }
 
@@ -124,15 +110,6 @@ FCulturePtr FUserGeneratedContentLocalizationDescriptorDetails::NativeCulture_Ge
 		: FInternationalization::Get().GetCulture(NativeCultureName);
 }
 
-FText FUserGeneratedContentLocalizationDescriptorDetails::NativeCulture_GetDisplayName() const
-{
-	FCulturePtr NativeCulturePtr = NativeCulture_GetCulture();
-
-	return NativeCulturePtr
-		? FText::AsCultureInvariant(NativeCulturePtr->GetDisplayName())
-		: LOCTEXT("None", "None");
-}
-
 bool FUserGeneratedContentLocalizationDescriptorDetails::NativeCulture_IsCulturePickable(FCulturePtr Culture) const
 {
 	return AvailableCultures.Contains(Culture);
@@ -141,11 +118,6 @@ bool FUserGeneratedContentLocalizationDescriptorDetails::NativeCulture_IsCulture
 void FUserGeneratedContentLocalizationDescriptorDetails::NativeCulture_OnSelectionChanged(FCulturePtr SelectedCulture, ESelectInfo::Type SelectInfo)
 {
 	NativeCultureHandle->SetValue(SelectedCulture->GetName());
-
-	if (NativeCulture_ComboButton)
-	{
-		NativeCulture_ComboButton->SetIsOpen(false);
-	}
 }
 
 void FUserGeneratedContentLocalizationDescriptorDetails::CustomizeCulturesToGenerate(TSharedRef<IPropertyHandle> PropertyHandle, IDetailChildrenBuilder& StructBuilder, IPropertyTypeCustomizationUtils& StructCustomizationUtils)

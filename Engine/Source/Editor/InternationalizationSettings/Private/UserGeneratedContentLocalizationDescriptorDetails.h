@@ -7,8 +7,6 @@
 
 namespace ESelectInfo { enum Type : int; }
 
-class SComboButton;
-
 class FUserGeneratedContentLocalizationDescriptorDetails : public IPropertyTypeCustomization
 {
 public:
@@ -26,7 +24,6 @@ public:
 private:
 	void CustomizeNativeCulture(TSharedRef<IPropertyHandle> PropertyHandle, IDetailChildrenBuilder& StructBuilder, IPropertyTypeCustomizationUtils& StructCustomizationUtils);
 	FCulturePtr NativeCulture_GetCulture() const;
-	FText NativeCulture_GetDisplayName() const;
 	bool NativeCulture_IsCulturePickable(FCulturePtr Culture) const;
 	void NativeCulture_OnSelectionChanged(FCulturePtr SelectedCulture, ESelectInfo::Type SelectInfo);
 
@@ -35,16 +32,12 @@ private:
 	void CulturesToGenerate_OnPostBatchSelect();
 	void CulturesToGenerate_OnCultureSelectionChanged(bool IsSelected, FCulturePtr Culture);
 	bool CulturesToGenerate_IsCultureSelected(FCulturePtr Culture) const;
-	void CulturesToGenerate_AddCulture(const FString& CultureName);
-	void CulturesToGenerate_RemoveCulture(const FString& CultureName);
 	
 	TArray<FCulturePtr> AvailableCultures;
 
 	TSharedPtr<IPropertyHandle> NativeCultureHandle;
 
 	TSharedPtr<IPropertyHandle> CulturesToGenerateHandle;
-
-	TSharedPtr<SComboButton> NativeCulture_ComboButton;
 
 	bool CulturesToGenerate_IsInBatchSelectOperation = false;
 };

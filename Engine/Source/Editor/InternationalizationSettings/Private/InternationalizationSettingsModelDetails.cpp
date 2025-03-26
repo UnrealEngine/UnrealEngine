@@ -83,87 +83,62 @@ namespace
 			LocalizedCulturesFlyweight = InLocalizedCulturesFlyweight;
 
 			ChildSlot
-				[
-					SAssignNew(EditorCultureComboButton, SComboButton)
-					.ButtonContent()
-					[
-						SNew(STextBlock)
-						.Text(this, &SEditorLanguageComboButton::GetContentText)
-					]
-				];
-			EditorCultureComboButton->SetOnGetMenuContent(FOnGetContent::CreateSP(this, &SEditorLanguageComboButton::GetMenuContent));
+			[
+				SNew(SCulturePickerCombo)
+				.Font(IPropertyTypeCustomizationUtils::GetRegularFont())
+				.SelectedCulture(this, &SEditorLanguageComboButton::GetSelectedCulture)
+				.OnSelectionChanged(this, &SEditorLanguageComboButton::OnSelectionChanged)
+				.IsCulturePickable(this, &SEditorLanguageComboButton::IsCulturePickable)
+				.DisplayNameFormat(SCulturePicker::ECultureDisplayFormat::ActiveAndNativeCultureDisplayName)
+				.ViewMode(SCulturePicker::ECulturesViewMode::Flat)
+			];
 		}
 
 	private:
 		TWeakObjectPtr<UInternationalizationSettingsModel> SettingsModel;
 		TSharedPtr<FLocalizedCulturesFlyweight> LocalizedCulturesFlyweight;
-		TSharedPtr<SComboButton> EditorCultureComboButton;
 
 	private:
-		FText GetContentText() const
+		FCulturePtr GetSelectedCulture() const
 		{
-			FCulturePtr EditorLanguage = FInternationalization::Get().GetCurrentLanguage();
-			return EditorLanguage.IsValid() ? FText::FromString(EditorLanguage->GetNativeName()) : LOCTEXT("None", "None");
+			return FInternationalization::Get().GetCurrentLanguage();
 		}
 
-		TSharedRef<SWidget> GetMenuContent()
+		void OnSelectionChanged(FCulturePtr SelectedCulture, ESelectInfo::Type SelectInfo)
 		{
-			FCulturePtr EditorLanguage = FInternationalization::Get().GetCurrentLanguage();
-
-			const auto& OnSelectionChangedLambda = [this](const FCulturePtr& SelectedCulture, ESelectInfo::Type SelectInfo)
+			if (SettingsModel.IsValid())
 			{
-				if (SettingsModel.IsValid())
+				SettingsModel->SetEditorLanguage(SelectedCulture.IsValid() ? SelectedCulture->GetName() : TEXT(""));
+				if (SelectedCulture.IsValid())
 				{
-					SettingsModel->SetEditorLanguage(SelectedCulture.IsValid() ? SelectedCulture->GetName() : TEXT(""));
-					if (SelectedCulture.IsValid())
+					FInternationalization& I18N = FInternationalization::Get();
+					I18N.SetCurrentLanguage(SelectedCulture->GetName());
+
+					// Find all Schemas and force a visualization cache clear
+					for (TObjectIterator<UClass> ClassIt; ClassIt; ++ClassIt)
 					{
-						FInternationalization& I18N = FInternationalization::Get();
-						I18N.SetCurrentLanguage(SelectedCulture->GetName());
+						UClass* CurrentClass = *ClassIt;
 
-						// Find all Schemas and force a visualization cache clear
-						for (TObjectIterator<UClass> ClassIt; ClassIt; ++ClassIt)
+						if (UEdGraphSchema* Schema = Cast<UEdGraphSchema>(CurrentClass->GetDefaultObject()))
 						{
-							UClass* CurrentClass = *ClassIt;
-
-							if (UEdGraphSchema* Schema = Cast<UEdGraphSchema>(CurrentClass->GetDefaultObject()))
-							{
-								Schema->ForceVisualizationCacheClear();
-							}
+							Schema->ForceVisualizationCacheClear();
 						}
 					}
 				}
-				if (EditorCultureComboButton.IsValid())
-				{
-					EditorCultureComboButton->SetIsOpen(false);
-				}
-			};
+			}
+		}
 
-			const auto& IsCulturePickableLambda = [this](FCulturePtr Culture) -> bool
+		bool IsCulturePickable(FCulturePtr Culture)
+		{
+			TArray<FString> CultureNames = Culture->GetPrioritizedParentCultureNames();
+			for (const FString& CultureName : CultureNames)
 			{
-				TArray<FString> CultureNames = Culture->GetPrioritizedParentCultureNames();
-				for (const FString& CultureName : CultureNames)
+				if (LocalizedCulturesFlyweight->LocalizedCulturesForEditor.Contains(Culture))
 				{
-					if (LocalizedCulturesFlyweight->LocalizedCulturesForEditor.Contains(Culture))
-					{
-						return true;
-					}
+					return true;
 				}
-				return false;
-			};
-
-			const auto& CulturePicker = SNew(SCulturePicker)
-				.InitialSelection(EditorLanguage)
-				.OnSelectionChanged_Lambda(OnSelectionChangedLambda)
-				.IsCulturePickable_Lambda(IsCulturePickableLambda)
-				.DisplayNameFormat(SCulturePicker::ECultureDisplayFormat::ActiveAndNativeCultureDisplayName)
-				.ViewMode(SCulturePicker::ECulturesViewMode::Flat);
-
-			return SNew(SBox)
-				.MaxDesiredHeight(500.0f)
-				.WidthOverride(350.0f)
-				[
-					CulturePicker
-				];
+			}
+			return false;
 		}
 	};
 
@@ -179,78 +154,47 @@ namespace
 			LocalizedCulturesFlyweight = InLocalizedCulturesFlyweight;
 
 			ChildSlot
-				[
-					SAssignNew(EditorCultureComboButton, SComboButton)
-					.ButtonContent()
-					[
-						SNew(STextBlock)
-						.Text(this, &SEditorLocaleComboButton::GetContentText)
-					]
-				];
-			EditorCultureComboButton->SetOnGetMenuContent(FOnGetContent::CreateSP(this, &SEditorLocaleComboButton::GetMenuContent));
+			[
+				SNew(SCulturePickerCombo)
+				.Font(IPropertyTypeCustomizationUtils::GetRegularFont())
+				.SelectedCulture(this, &SEditorLocaleComboButton::GetSelectedCulture)
+				.OnSelectionChanged(this, &SEditorLocaleComboButton::OnSelectionChanged)
+				.DisplayNameFormat(SCulturePicker::ECultureDisplayFormat::ActiveAndNativeCultureDisplayName)
+			];
 		}
 
 	private:
 		TWeakObjectPtr<UInternationalizationSettingsModel> SettingsModel;
 		TSharedPtr<FLocalizedCulturesFlyweight> LocalizedCulturesFlyweight;
-		TSharedPtr<SComboButton> EditorCultureComboButton;
 
 	private:
-		FText GetContentText() const
+		FCulturePtr GetSelectedCulture() const
 		{
-			FCulturePtr EditorLocale = FInternationalization::Get().GetCurrentLocale();
-			return EditorLocale.IsValid() ? FText::FromString(EditorLocale->GetNativeName()) : LOCTEXT("None", "None");
+			return FInternationalization::Get().GetCurrentLocale();
 		}
 
-		TSharedRef<SWidget> GetMenuContent()
+		void OnSelectionChanged(FCulturePtr SelectedCulture, ESelectInfo::Type SelectInfo)
 		{
-			FCulturePtr EditorLocale = FInternationalization::Get().GetCurrentLocale();
-
-			const auto& OnSelectionChangedLambda = [this](const FCulturePtr& SelectedCulture, ESelectInfo::Type SelectInfo)
+			if (SettingsModel.IsValid())
 			{
-				if (SettingsModel.IsValid())
+				SettingsModel->SetEditorLocale(SelectedCulture.IsValid() ? SelectedCulture->GetName() : TEXT(""));
+				if (SelectedCulture.IsValid())
 				{
-					SettingsModel->SetEditorLocale(SelectedCulture.IsValid() ? SelectedCulture->GetName() : TEXT(""));
-					if (SelectedCulture.IsValid())
+					FInternationalization& I18N = FInternationalization::Get();
+					I18N.SetCurrentLocale(SelectedCulture->GetName());
+
+					// Find all Schemas and force a visualization cache clear
+					for (TObjectIterator<UClass> ClassIt; ClassIt; ++ClassIt)
 					{
-						FInternationalization& I18N = FInternationalization::Get();
-						I18N.SetCurrentLocale(SelectedCulture->GetName());
+						UClass* CurrentClass = *ClassIt;
 
-						// Find all Schemas and force a visualization cache clear
-						for (TObjectIterator<UClass> ClassIt; ClassIt; ++ClassIt)
+						if (UEdGraphSchema* Schema = Cast<UEdGraphSchema>(CurrentClass->GetDefaultObject()))
 						{
-							UClass* CurrentClass = *ClassIt;
-
-							if (UEdGraphSchema* Schema = Cast<UEdGraphSchema>(CurrentClass->GetDefaultObject()))
-							{
-								Schema->ForceVisualizationCacheClear();
-							}
+							Schema->ForceVisualizationCacheClear();
 						}
 					}
 				}
-				if (EditorCultureComboButton.IsValid())
-				{
-					EditorCultureComboButton->SetIsOpen(false);
-				}
-			};
-
-			const auto& IsCulturePickableLambda = [](FCulturePtr Culture) -> bool
-			{
-				return true;
-			};
-
-			const auto& CulturePicker = SNew(SCulturePicker)
-				.InitialSelection(EditorLocale)
-				.OnSelectionChanged_Lambda(OnSelectionChangedLambda)
-				.IsCulturePickable_Lambda(IsCulturePickableLambda)
-				.DisplayNameFormat(SCulturePicker::ECultureDisplayFormat::ActiveAndNativeCultureDisplayName);
-
-			return SNew(SBox)
-				.MaxDesiredHeight(500.0f)
-				.WidthOverride(350.0f)
-				[
-					CulturePicker
-				];
+			}
 		}
 	};
 
@@ -266,98 +210,64 @@ namespace
 			LocalizedCulturesFlyweight = InLocalizedCulturesFlyweight;
 
 			ChildSlot
-				[
-					SAssignNew(PreviewGameCultureComboButton, SComboButton)
-					.ButtonContent()
-					[
-						SNew(STextBlock)
-						.Text(this, &SPreviewGameLanguageComboButton::GetContentText)
-					]
-				];
-			PreviewGameCultureComboButton->SetOnGetMenuContent(FOnGetContent::CreateSP(this, &SPreviewGameLanguageComboButton::GetMenuContent));
+			[
+				SNew(SCulturePickerCombo)
+				.Font(IPropertyTypeCustomizationUtils::GetRegularFont())
+				.SelectedCulture(this, &SPreviewGameLanguageComboButton::GetSelectedCulture)
+				.OnSelectionChanged(this, &SPreviewGameLanguageComboButton::OnSelectionChanged)
+				.IsCulturePickable(this, &SPreviewGameLanguageComboButton::IsCulturePickable)
+				.DisplayNameFormat(SCulturePicker::ECultureDisplayFormat::ActiveAndNativeCultureDisplayName)
+				.ViewMode(SCulturePicker::ECulturesViewMode::Flat)
+			];
 		}
 
 	private:
 		TWeakObjectPtr<UInternationalizationSettingsModel> SettingsModel;
 		TSharedPtr<FLocalizedCulturesFlyweight> LocalizedCulturesFlyweight;
-		TSharedPtr<SComboButton> PreviewGameCultureComboButton;
 
 	private:
-		FText GetContentText() const
+		FCulturePtr GetSelectedCulture() const
 		{
-			bool IsConfigured = false;
 			FString PreviewGameLanguage;
 			if (SettingsModel.IsValid())
 			{
-				IsConfigured = SettingsModel->GetPreviewGameLanguage(PreviewGameLanguage);
+				SettingsModel->GetPreviewGameLanguage(PreviewGameLanguage);
 			}
+
 			FCulturePtr Culture;
 			if (!PreviewGameLanguage.IsEmpty())
 			{
-				FInternationalization& I18N = FInternationalization::Get();
-				Culture = I18N.GetCulture(PreviewGameLanguage);
+				Culture = FInternationalization::Get().GetCulture(PreviewGameLanguage);
 			}
-			return Culture.IsValid() ? FText::FromString(Culture->GetDisplayName()) : LOCTEXT("None", "None");
+
+			return Culture;
 		}
 
-		TSharedRef<SWidget> GetMenuContent()
+		void OnSelectionChanged(FCulturePtr SelectedCulture, ESelectInfo::Type SelectInfo)
 		{
-			FCulturePtr PreviewGameCulture;
+			if (SettingsModel.IsValid())
 			{
-				bool IsConfigured = false;
-				FString PreviewGameLanguage;
-				if (SettingsModel.IsValid())
+				SettingsModel->SetPreviewGameLanguage(SelectedCulture.IsValid() ? SelectedCulture->GetName() : TEXT(""));
+
+				if (FTextLocalizationManager::Get().ShouldGameLocalizationPreviewAutoEnable() || FTextLocalizationManager::Get().IsGameLocalizationPreviewEnabled())
 				{
-					IsConfigured = SettingsModel->GetPreviewGameLanguage(PreviewGameLanguage);
-				}
-				if (!PreviewGameLanguage.IsEmpty())
-				{
-					FInternationalization& I18N = FInternationalization::Get();
-					PreviewGameCulture = I18N.GetCulture(PreviewGameLanguage);
+					// Enable the preview again for the newly set culture
+					FTextLocalizationManager::Get().EnableGameLocalizationPreview();
 				}
 			}
+		}
 
-			const auto& CulturePickerSelectLambda = [this](const FCulturePtr& SelectedCulture, ESelectInfo::Type SelectInfo)
+		bool IsCulturePickable(FCulturePtr Culture)
+		{
+			TArray<FString> CultureNames = Culture->GetPrioritizedParentCultureNames();
+			for (const FString& CultureName : CultureNames)
 			{
-				if (SettingsModel.IsValid())
+				if (LocalizedCulturesFlyweight->LocalizedCulturesForGame.Contains(Culture))
 				{
-					SettingsModel->SetPreviewGameLanguage(SelectedCulture.IsValid() ? SelectedCulture->GetName() : TEXT(""));
-
-					if (FTextLocalizationManager::Get().ShouldGameLocalizationPreviewAutoEnable() || FTextLocalizationManager::Get().IsGameLocalizationPreviewEnabled())
-					{
-						// Enable the preview again for the newly set culture
-						FTextLocalizationManager::Get().EnableGameLocalizationPreview();
-					}
+					return true;
 				}
-				if (PreviewGameCultureComboButton.IsValid())
-				{
-					PreviewGameCultureComboButton->SetIsOpen(false);
-				}
-			};
-			const auto& CulturePickerIsPickableLambda = [this](FCulturePtr Culture) -> bool
-			{
-				TArray<FString> CultureNames = Culture->GetPrioritizedParentCultureNames();
-				for (const FString& CultureName : CultureNames)
-				{
-					if (LocalizedCulturesFlyweight->LocalizedCulturesForGame.Contains(Culture))
-					{
-						return true;
-					}
-				}
-				return false;
-			};
-			return SNew(SBox)
-				.MaxDesiredHeight(500.0f)
-				.WidthOverride(350.0f)
-				[
-					SNew(SCulturePicker)
-					.InitialSelection(PreviewGameCulture)
-					.OnSelectionChanged_Lambda(CulturePickerSelectLambda)
-					.IsCulturePickable_Lambda(CulturePickerIsPickableLambda)
-					.DisplayNameFormat(SCulturePicker::ECultureDisplayFormat::ActiveAndNativeCultureDisplayName)
-					.ViewMode(SCulturePicker::ECulturesViewMode::Flat)
-					.CanSelectNone(true)
-				];
+			}
+			return false;
 		}
 	};
 }

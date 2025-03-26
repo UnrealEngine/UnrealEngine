@@ -15,6 +15,7 @@
 #include "Styling/SlateColor.h"
 #include "Templates/Function.h"
 #include "Templates/Tuple.h"
+#include "Widgets/Input/SComboButton.h"
 #include "Widgets/Input/SSearchBox.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SToolTip.h"
@@ -24,6 +25,44 @@
 class ITableRow;
 
 #define LOCTEXT_NAMESPACE "CulturePicker"
+
+namespace UE::Internationalization::Private
+{
+
+FString GetCultureDisplayName(const FCultureRef& Culture, SCulturePicker::ECultureDisplayFormat DisplayNameFormat, const bool bIsRootItem)
+{
+	const FString DisplayName = Culture->GetDisplayName();
+	if (DisplayNameFormat == SCulturePicker::ECultureDisplayFormat::ActiveCultureDisplayName)
+	{
+		return DisplayName;
+	}
+
+	const FString NativeName = Culture->GetNativeName();
+	if (DisplayNameFormat == SCulturePicker::ECultureDisplayFormat::NativeCultureDisplayName)
+	{
+		return NativeName;
+	}
+
+	if (DisplayNameFormat == SCulturePicker::ECultureDisplayFormat::ActiveAndNativeCultureDisplayName)
+	{
+		// Only show both names if they're different (to avoid repetition), and we're a root item (to avoid noise)
+		return (bIsRootItem && !NativeName.Equals(DisplayName, ESearchCase::CaseSensitive))
+			? FString::Printf(TEXT("%s [%s]"), *DisplayName, *NativeName)
+			: DisplayName;
+	}
+
+	if (DisplayNameFormat == SCulturePicker::ECultureDisplayFormat::NativeAndActiveCultureDisplayName)
+	{
+		// Only show both names if they're different (to avoid repetition), and we're a root item (to avoid noise)
+		return (bIsRootItem && !NativeName.Equals(DisplayName, ESearchCase::CaseSensitive))
+			? FString::Printf(TEXT("%s [%s]"), *NativeName, *DisplayName)
+			: NativeName;
+	}
+
+	return DisplayName;
+}
+
+}
 
 void SCulturePicker::Construct( const FArguments& InArgs )
 {
@@ -326,35 +365,61 @@ void SCulturePicker::OnSelectionChanged(TSharedPtr<FCultureEntry> Entry, ESelect
 
 FString SCulturePicker::GetCultureDisplayName(const FCultureRef& Culture, const bool bIsRootItem) const
 {
-	const FString DisplayName = Culture->GetDisplayName();
-	if (DisplayNameFormat == ECultureDisplayFormat::ActiveCultureDisplayName)
-	{
-		return DisplayName;
-	}
+	return UE::Internationalization::Private::GetCultureDisplayName(Culture, DisplayNameFormat, bIsRootItem);
+}
 
-	const FString NativeName = Culture->GetNativeName();
-	if (DisplayNameFormat == ECultureDisplayFormat::NativeCultureDisplayName)
-	{
-		return NativeName;
-	}
+void SCulturePickerCombo::Construct(const FArguments& InArgs)
+{
+	SelectedCulture = InArgs._SelectedCulture;
+	OnSelectionChanged = InArgs._OnSelectionChanged;
+	DisplayNameFormat = InArgs._DisplayNameFormat;
 
-	if (DisplayNameFormat == ECultureDisplayFormat::ActiveAndNativeCultureDisplayName)
-	{
-		// Only show both names if they're different (to avoid repetition), and we're a root item (to avoid noise)
-		return (bIsRootItem && !NativeName.Equals(DisplayName, ESearchCase::CaseSensitive))
-			? FString::Printf(TEXT("%s [%s]"), *DisplayName, *NativeName)
-			: DisplayName;
-	}
+	ChildSlot
+	[
+		SAssignNew(ComboButton, SComboButton)
+		.ButtonContent()
+		[
+			SNew(STextBlock)
+			.Font(InArgs._Font)
+			.Text(this, &SCulturePickerCombo::GetSelectedCultureDisplayName)
+		]
+		.MenuContent()
+		[
+			SNew(SBox)
+			.MaxDesiredHeight(400.0f)
+			.MaxDesiredWidth(300.0f)
+			[
+				SNew(SCulturePicker)
+				.InitialSelection(SelectedCulture.Get(nullptr))
+				.OnSelectionChanged(this, &SCulturePickerCombo::OnSelectedCultureChanged)
+				.IsCulturePickable(InArgs._IsCulturePickable)
+				.DisplayNameFormat(DisplayNameFormat)
+				.ViewMode(InArgs._ViewMode)
+			]
+		]
+	];
+}
 
-	if (DisplayNameFormat == ECultureDisplayFormat::NativeAndActiveCultureDisplayName)
-	{
-		// Only show both names if they're different (to avoid repetition), and we're a root item (to avoid noise)
-		return (bIsRootItem && !NativeName.Equals(DisplayName, ESearchCase::CaseSensitive))
-			? FString::Printf(TEXT("%s [%s]"), *NativeName, *DisplayName)
-			: NativeName;
-	}
+FText SCulturePickerCombo::GetSelectedCultureDisplayName() const
+{
+	FCulturePtr SelectedCulturePtr = SelectedCulture.Get(nullptr);
+	return SelectedCulturePtr
+		? FText::AsCultureInvariant(UE::Internationalization::Private::GetCultureDisplayName(SelectedCulturePtr.ToSharedRef(), DisplayNameFormat, false))
+		: LOCTEXT("None", "None");
+}
 
-	return DisplayName;
+void SCulturePickerCombo::OnSelectedCultureChanged(FCulturePtr NewSelectedCulture, ESelectInfo::Type SelectInfo)
+{
+	if (!SelectedCulture.IsBound())
+	{
+		SelectedCulture = NewSelectedCulture;
+	}
+	OnSelectionChanged.ExecuteIfBound(NewSelectedCulture, SelectInfo);
+
+	if (ComboButton)
+	{
+		ComboButton->SetIsOpen(false);
+	}
 }
 
 #undef LOCTEXT_NAMESPACE
