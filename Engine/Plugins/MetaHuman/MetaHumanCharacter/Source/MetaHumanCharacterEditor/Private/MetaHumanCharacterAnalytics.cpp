@@ -30,13 +30,9 @@ namespace UE::MetaHuman::Analytics
 
 		void FinishRecordEvent(const FString& EventName, const TArray<FAnalyticsEventAttribute>& EventAttributes)
 		{
+			check(FEngineAnalytics::IsAvailable());
 			const FString FullEventName = EventNamePrefix + EventName;
 			FEngineAnalytics::GetProvider().RecordEvent(FullEventName, EventAttributes);
-			/*UE_LOGFMT(LogMetaHumanCharacterEditor, Display, "============== {EventName}:", FullEventName);
-			for (const FAnalyticsEventAttribute& AnalyticsEventAttribute : EventAttributes)
-			{
-				UE_LOGFMT(LogMetaHumanCharacterEditor, Display, "= {EventKey}:{EventValue}", AnalyticsEventAttribute.GetName(), AnalyticsEventAttribute.GetValue());
-			}*/
 		}
 
 		void RecordBodyTypeInformation(TArray<FAnalyticsEventAttribute>& EventAttributes, UMetaHumanCharacter* InMetaHumanCharacter)
@@ -64,8 +60,13 @@ namespace UE::MetaHuman::Analytics
 		}
 	}
 
+#define MH_CLOUD_CIRCUIT_BREAK_NO_ANALYTICS()\
+if (!FEngineAnalytics::IsAvailable()) return
+
 	void RecordNewCharacterEvent(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter)
 	{
+		MH_CLOUD_CIRCUIT_BREAK_NO_ANALYTICS();
+
 		TArray<FAnalyticsEventAttribute> EventAttributes;
 		StartRecordEvent(EventAttributes, InMetaHumanCharacter);
 		FinishRecordEvent(TEXT("New"), EventAttributes);
@@ -73,6 +74,8 @@ namespace UE::MetaHuman::Analytics
 
 	void RecordOpenCharacterEditorEvent(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter)
 	{
+		MH_CLOUD_CIRCUIT_BREAK_NO_ANALYTICS();
+
 		TArray<FAnalyticsEventAttribute> EventAttributes;
 		StartRecordEvent(EventAttributes, InMetaHumanCharacter);		
 		FinishRecordEvent(TEXT("OpenEditor"), EventAttributes);
@@ -80,12 +83,14 @@ namespace UE::MetaHuman::Analytics
 
 	void RecordBuildPipelineCharacterEvent(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, const TSubclassOf<UMetaHumanCharacterPipeline> InMaybePipeline)
 	{
+		MH_CLOUD_CIRCUIT_BREAK_NO_ANALYTICS();
+
 		TArray<FAnalyticsEventAttribute> EventAttributes;
 		StartRecordEvent(EventAttributes, InMetaHumanCharacter);
 		if (InMaybePipeline!=nullptr)
 		{
 			FSHA1 PrimaryAssetIdSha1;
-			PrimaryAssetIdSha1.UpdateWithString(*InMaybePipeline->GetName(), InMaybePipeline->GetName().Len());
+			PrimaryAssetIdSha1.UpdateWithString(*InMaybePipeline->GetPathName(), InMaybePipeline->GetPathName().Len());
 			EventAttributes.Add(FAnalyticsEventAttribute(TEXT("PipelineID"), PrimaryAssetIdSha1.Finalize().ToString()));
 		}
 		EventAttributes.Add(FAnalyticsEventAttribute(TEXT("HasSynthesisedTextures"), InMetaHumanCharacter->HasSynthesizedTextures()));
@@ -97,6 +102,8 @@ namespace UE::MetaHuman::Analytics
 
 	void RecordRequestAutorigEvent(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, UE::MetaHuman::ERigType RigType)
 	{
+		MH_CLOUD_CIRCUIT_BREAK_NO_ANALYTICS();
+
 		TArray<FAnalyticsEventAttribute> EventAttributes;
 		StartRecordEvent(EventAttributes, InMetaHumanCharacter);
 		EventAttributes.Add(FAnalyticsEventAttribute(TEXT("RigType"), static_cast<int32>(RigType)));
@@ -114,6 +121,8 @@ namespace UE::MetaHuman::Analytics
 
 	void RecordCreateMeshFromDnaEvent(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter)
 	{
+		MH_CLOUD_CIRCUIT_BREAK_NO_ANALYTICS();
+
 		TArray<FAnalyticsEventAttribute> EventAttributes;
 		StartRecordEvent(EventAttributes, InMetaHumanCharacter);
 		FinishRecordEvent(TEXT("CrateMeshFromDNA"), EventAttributes);
@@ -121,6 +130,8 @@ namespace UE::MetaHuman::Analytics
 
 	void RecordSaveFaceDNAEvent(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter)
 	{
+		MH_CLOUD_CIRCUIT_BREAK_NO_ANALYTICS();
+
 		TArray<FAnalyticsEventAttribute> EventAttributes;
 		StartRecordEvent(EventAttributes, InMetaHumanCharacter);
 		FinishRecordEvent(TEXT("SaveFaceDNA"), EventAttributes);
@@ -128,6 +139,8 @@ namespace UE::MetaHuman::Analytics
 
 	void RecordSaveBodyDNAEvent(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter)
 	{
+		MH_CLOUD_CIRCUIT_BREAK_NO_ANALYTICS();
+
 		TArray<FAnalyticsEventAttribute> EventAttributes;
 		StartRecordEvent(EventAttributes, InMetaHumanCharacter);
 		FinishRecordEvent(TEXT("SaveBodyDNA"), EventAttributes);
@@ -135,6 +148,8 @@ namespace UE::MetaHuman::Analytics
 
 	void RecordSaveHighResolutionTexturesEvent(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter)
 	{
+		MH_CLOUD_CIRCUIT_BREAK_NO_ANALYTICS();
+
 		TArray<FAnalyticsEventAttribute> EventAttributes;
 		StartRecordEvent(EventAttributes, InMetaHumanCharacter);
 		FinishRecordEvent(TEXT("SaveHighResolutionTextures"), EventAttributes);
