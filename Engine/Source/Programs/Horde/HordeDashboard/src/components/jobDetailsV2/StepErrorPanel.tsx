@@ -6,12 +6,13 @@ import { observer } from "mobx-react-lite";
 import React, { useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import backend from "../../backend";
-import { EventData, EventSeverity, JobStepState } from '../../backend/Api';
+import { DashboardPreference, EventData, EventSeverity, JobStepState } from '../../backend/Api';
 import { ISideRailLink } from "../../base/components/SideRail";
 import { getHordeStyling } from "../../styles/Styles";
 import { getHordeTheme } from "../../styles/theme";
 import { renderLine } from '../LogRender';
 import { JobDataView, JobDetailsV2 } from "./JobDetailsViewCommon";
+import dashboard from "horde/backend/Dashboard";
 
 const errorSideRail: ISideRailLink = { text: "Events", url: "rail_log_events" };
 
@@ -145,11 +146,14 @@ const getStyles = () => {
 
    const theme = getHordeTheme();
 
+   const warningColorPref = dashboard.getPreference(DashboardPreference.ColorWarning);
+   const errorColorPref = dashboard.getPreference(DashboardPreference.ColorError);
+
    const styles = _styles ?? mergeStyleSets({
       gutter: [
          {
             borderLeftStyle: 'solid',
-            borderLeftColor: "#EC4C47",
+            borderLeftColor: errorColorPref ? errorColorPref : "#EC4C47",
             borderLeftWidth: 6,
             padding: 0,
             margin: 0,
@@ -163,7 +167,7 @@ const getStyles = () => {
       gutterWarning: [
          {
             borderLeftStyle: 'solid',
-            borderLeftColor: "rgb(247, 209, 84)",
+            borderLeftColor: warningColorPref ? warningColorPref : "rgb(247, 209, 84)",
             borderLeftWidth: 6,
             padding: 0,
             margin: 0,

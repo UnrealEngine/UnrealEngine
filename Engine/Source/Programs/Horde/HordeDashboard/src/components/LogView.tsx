@@ -7,7 +7,7 @@ import moment from 'moment-timezone';
 import React, { useEffect, useId, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import backend from '../backend';
-import { ArtifactContextType, EventSeverity, GetChangeSummaryResponse, GetJobStepRefResponse, GetLogEventResponse, LogLevel } from '../backend/Api';
+import { ArtifactContextType, DashboardPreference, EventSeverity, GetChangeSummaryResponse, GetJobStepRefResponse, GetLogEventResponse, LogLevel } from '../backend/Api';
 import { CommitCache } from '../backend/CommitCache';
 import dashboard from '../backend/Dashboard';
 import { JobDetails } from '../backend/JobDetails';
@@ -29,6 +29,7 @@ import { getLogStyles, logMetricNormal, logMetricSmall } from "./LogStyle";
 import { PrintException } from './PrintException';
 import { StepRefStatusIcon } from './StatusIcon';
 import { TopNav } from './TopNav';
+import { isBright } from 'horde/base/utilities/colors';
 
 function getQueryLine(): number | undefined {
 
@@ -738,6 +739,12 @@ export const LogList: React.FC<{ logId: string }> = observer(({ logId }) => {
    const hordeTheme = getHordeTheme();
    const { hordeClasses, modeColors } = getHordeStyling();
 
+   const warningColorPref = dashboard.getPreference(DashboardPreference.ColorWarning);
+   const errorColorPref = dashboard.getPreference(DashboardPreference.ColorError);
+   const buttonNoneTextColor = dashboard.darktheme ? "#949898" : "#616e85";
+   const warningButtonTextColor = warningColorPref ? isBright(warningColorPref) ? "#2d3f5f" : "#F9F9FB" : dashboard.darktheme ? modeColors.text : buttonNoneTextColor;
+   const errorButtonTextColor = errorColorPref && isBright(errorColorPref) ? "#2d3f5f" : "#F9F9FB";
+
    if (!logId) {
       console.error("Bad log id settings up LogList");
       return <div>Error</div>;
@@ -874,7 +881,7 @@ export const LogList: React.FC<{ logId: string }> = observer(({ logId }) => {
             const href = `${location.pathname}?${query.toString()}`;
 
             const fontStyle = {
-               fontFamily: "Horde Open Sans SemiBold, sans-serif, sans-serif", color: error ? "#FFFFFF" : modeColors.text, fontSize: handler.fontSize, textDecoration: !item!.issue?.resolvedAt ? undefined : "line-through"
+               fontFamily: "Horde Open Sans SemiBold, sans-serif, sans-serif", color: error ? errorButtonTextColor: warningButtonTextColor, fontSize: handler.fontSize, textDecoration: !item!.issue?.resolvedAt ? undefined : "line-through"
             }
 
             return <Stack style={{width: 80}}>
@@ -1383,7 +1390,6 @@ export const LogList: React.FC<{ logId: string }> = observer(({ logId }) => {
       errorText = "No";
    }
 
-   const buttonNoneText = dashboard.darktheme ? "#949898" : "#616e85";
 
    let heightAdjust = 292;
    if (logTelemetry) {
@@ -1422,14 +1428,14 @@ export const LogList: React.FC<{ logId: string }> = observer(({ logId }) => {
                                     onClick={() => {
                                        nextError();
                                     }}
-                                    style={{ color: errors.length ? "#F9F9FB" : buttonNoneText, height: 30, fontSize: 19, paddingLeft: 12, borderRadius: '4px 0 0 4px' }}>
+                                    style={{ color: errors.length ? errorButtonTextColor : buttonNoneTextColor, height: 30, fontSize: 19, paddingLeft: errors.length ? 12 : 8, borderRadius: errors.length ? '4px 0 0 4px' : '4px' }}>
                                     {!!errors.length && <Icon style={{ fontSize: 19, paddingLeft: 4, paddingRight: 0 }} iconName='ChevronDown' />}
                                  </DefaultButton>
                               </TooltipHost>
-                              {!!errors.length && <div style={{backgroundColor: "#F9F9FB", height: 18, width: 1, position: 'absolute', right: -0.5, zIndex: 1 }} />}
+                              {!!errors.length && <div style={{backgroundColor: errorButtonTextColor, height: 18, width: 1, position: 'absolute', right: -0.5, zIndex: 1 }} />}
                            </Stack>
                            {!!errors.length && <TooltipHost content={'Navigate to previous error'}>
-                              <IconButton disabled={!prevErrorEnabled} className={prevErrorEnabled ? handler.style.errorButton : handler.style.errorButtonDisabled} style={{ color: "#F9F9FB", height: 30, fontSize: 19, padding: 2, borderRadius: '0 4px 4px 0' }} iconProps={{ iconName: 'ChevronUp' }} onClick={(event: any) => {
+                              <IconButton disabled={!prevErrorEnabled} className={prevErrorEnabled ? handler.style.errorButton : handler.style.errorButtonDisabled} style={{ color: errorButtonTextColor, height: 30, fontSize: 19, padding: 2, borderRadius: '0 4px 4px 0' }} iconProps={{ iconName: 'ChevronUp' }} onClick={(event: any) => {
                                  event?.stopPropagation();
                                  prevError();
                               }} />
@@ -1440,18 +1446,18 @@ export const LogList: React.FC<{ logId: string }> = observer(({ logId }) => {
                            <Stack horizontal verticalAlign='center' style={{position: 'relative'}}>
                               <TooltipHost content={'Skip to next block of errors or issue'}>
                                  <IconButton disabled={!nextErrorBlockEnabled} className={nextErrorBlockEnabled ? handler.style.errorButton : handler.style.errorButtonDisabled}
-                                    style={{ color: errors.length ? "#F9F9FB" : buttonNoneText, height: 30, fontSize: 19, padding: 9, borderRadius: '4px 0 0 4px' }}
+                                    style={{ color: errorButtonTextColor, height: 30, fontSize: 19, padding: 9, borderRadius: '4px 0 0 4px' }}
                                     styles={{rootPressed: {border: 'none', boxShadow: 'none'}}} 
                                     iconProps={{ iconName: 'DoubleChevronDown' }}
                                     onClick={() => {
                                        nextErrorBlock();
                                     }} />
                               </TooltipHost>
-                                 <div style={{backgroundColor: "#F9F9FB", height: 18, width: 1, position: 'absolute', right: -0.5, zIndex: 1 }}></div>
+                                 <div style={{backgroundColor: errorButtonTextColor, height: 18, width: 1, position: 'absolute', right: -0.5, zIndex: 1 }}></div>
                            </Stack>
                            <TooltipHost content={'Skip to previous block of errors or issue'}>
                               <IconButton disabled={!prevErrorBlockEnabled} className={prevErrorBlockEnabled ? handler.style.errorButton : handler.style.errorButtonDisabled}
-                                 style={{ color: errors.length ? "#F9F9FB" : buttonNoneText, height: 30, fontSize: 19, padding: 9,  borderRadius: '0 4px 4px 0'}} 
+                                 style={{ color: errorButtonTextColor, height: 30, fontSize: 19, padding: 9,  borderRadius: '0 4px 4px 0'}} 
                                  iconProps={{ iconName: 'DoubleChevronUp' }}
                                  onClick={(event: any) => {
                                     event?.stopPropagation();
@@ -1469,15 +1475,15 @@ export const LogList: React.FC<{ logId: string }> = observer(({ logId }) => {
                                     onClick={() => {
                                        nextWarning();
                                     }}
-                                    style={{ color: (dashboard.darktheme && nextWarningEnabled) ? "#F9F9FB" : buttonNoneText, height: 30, fontSize: 19, padding: 12, borderRadius: '4px 0 0 4px'}} >
+                                    style={{ color: warnings.length ? warningButtonTextColor : buttonNoneTextColor, height: 30, fontSize: 19, paddingLeft:  warnings.length ? 12 : 8, borderRadius: warnings.length ? '4px 0 0 4px': '4px' }} >
                                     {!!warnings.length && <Icon style={{ fontSize: 19, paddingLeft: 4, paddingRight: 0 }} iconName='ChevronDown' />}
                                  </DefaultButton>
                               </TooltipHost>     
-                              {!!warnings.length && <div style={{backgroundColor: (dashboard.darktheme && nextWarningEnabled) ? "#F9F9FB" : buttonNoneText, height: 18, width: 1, position: 'absolute', right: -0.5, zIndex: 1 }} />}
+                              {!!warnings.length && <div style={{backgroundColor: warningButtonTextColor, height: 18, width: 1, position: 'absolute', right: -0.5, zIndex: 1 }} />}
                            </Stack>
                            {!!warnings.length && <Stack>
                               <TooltipHost content={'Navigate to previous warning'}>
-                                 <IconButton disabled={!prevWarningEnabled} className={prevWarningEnabled ? handler.style.warningButton : handler.style.warningButtonDisabled} style={{ height: 30, fontSize: 19, padding: 2, color: (dashboard.darktheme && nextWarningEnabled) ? "#F9F9FB" : buttonNoneText, borderRadius: '0 4px 4px 0'}} iconProps={{ iconName: 'ChevronUp' }} onClick={(event: any) => {
+                                 <IconButton disabled={!prevWarningEnabled} className={prevWarningEnabled ? handler.style.warningButton : handler.style.warningButtonDisabled} style={{ height: 30, fontSize: 19, padding: 2, color: warningButtonTextColor, borderRadius: '0 4px 4px 0'}} iconProps={{ iconName: 'ChevronUp' }} onClick={(event: any) => {
                                     event?.stopPropagation();
                                     prevWarning();
                                  }} />
@@ -1489,18 +1495,18 @@ export const LogList: React.FC<{ logId: string }> = observer(({ logId }) => {
                            <Stack horizontal verticalAlign='center' style={{position: 'relative'}}>
                               <TooltipHost content={'Skip to next block of warnings or issue'}>
                                  <IconButton disabled={!nextWarningBlockEnabled} className={nextWarningBlockEnabled ? handler.style.warningButton : handler.style.warningButtonDisabled}
-                                    style={{ color: (dashboard.darktheme && nextWarningEnabled) ? "#F9F9FB" : buttonNoneText, height: 30, fontSize: 19, padding: 9, borderRadius: '4px 0 0 4px' }}
+                                    style={{ color: warningButtonTextColor, height: 30, fontSize: 19, padding: 9, borderRadius: '4px 0 0 4px' }}
                                     styles={{rootPressed: {border: 'none', boxShadow: 'none'}}} 
                                     iconProps={{ iconName: 'DoubleChevronDown' }}
                                     onClick={() => {
                                        nextWarningBlock();
                                     }} />
                               </TooltipHost>
-                                 <div style={{backgroundColor: (dashboard.darktheme && nextWarningEnabled) ? "#F9F9FB" : buttonNoneText, height: 18, width: 1, position: 'absolute', right: -0.5, zIndex: 1 }}></div>
+                                 <div style={{backgroundColor: warningButtonTextColor, height: 18, width: 1, position: 'absolute', right: -0.5, zIndex: 1 }}></div>
                            </Stack>
                            <TooltipHost content={'Skip to previous block of warnings or issue'}>
                               <IconButton disabled={!prevWarningBlockEnabled} className={prevWarningBlockEnabled ? handler.style.warningButton : handler.style.warningButtonDisabled}
-                                 style={{ color: (dashboard.darktheme && nextWarningEnabled) ? "#F9F9FB" : buttonNoneText, height: 30, fontSize: 19, padding: 9,  borderRadius: '0 4px 4px 0'}} 
+                                 style={{ color: warningButtonTextColor, height: 30, fontSize: 19, padding: 9,  borderRadius: '0 4px 4px 0'}} 
                                  iconProps={{ iconName: 'DoubleChevronUp' }}
                                  onClick={(event: any) => {
                                     event?.stopPropagation();

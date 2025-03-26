@@ -2,6 +2,8 @@
 
 import { mergeStyleSets } from "@fluentui/react";
 import dashboard from "../backend/Dashboard";
+import { DashboardPreference } from "horde/backend/Api";
+import { hexToRgb, isBright } from "horde/base/utilities/colors";
 
 export type LogMetricType = {
    lineHeight: number;
@@ -55,6 +57,11 @@ export const getLogStyles = () => {
       }
    });
 
+   const warningColorPref = dashboard.getPreference(DashboardPreference.ColorWarning);
+   const errorColorPref = dashboard.getPreference(DashboardPreference.ColorError);
+   const warningHighlight = warningColorPref ? isBright(warningColorPref) ? "brightness(0.9)" : "brightness(1.2)" : "";
+   const errorHighlight = errorColorPref ? isBright(errorColorPref) ? "brightness(0.9)" : "brightness(1.2)" : "";
+
    const logStyleBase = _logStyleBase ?? mergeStyleSets({
       container: {
          overflow: 'auto',         
@@ -69,17 +76,18 @@ export const getLogStyles = () => {
       },
       itemWarning: [
          {
-            background: dashboard.darktheme ? "#302402": "#FEF8E7"
+            background: warningColorPref ? `rgb(${hexToRgb(warningColorPref)}, 0.2)` : dashboard.darktheme ? "#302402": "#FEF8E7"
          }
       ],
       errorButton: {
-         backgroundColor: dashboard.darktheme ? "#9D1410" : "#EC4C47",
+         backgroundColor: errorColorPref ? errorColorPref : dashboard.darktheme ? "#9D1410" : "#EC4C47",
          borderStyle: "hidden",
          color: "#FFFFFF",
          selectors: {
             ':active,:hover': {
                color: "#FFFFFF",
-               backgroundColor: "#DC3C37"
+               backgroundColor: errorColorPref ? errorColorPref : "#DC3C37",
+               filter: errorHighlight
             }
          }
       },
@@ -88,11 +96,12 @@ export const getLogStyles = () => {
          backgroundColor: dashboard.darktheme ? "#1F2223" : "#f3f2f1"
       },
       warningButton: {
-         backgroundColor: dashboard.darktheme ? "#9D840E" : "#F7D154",
+         backgroundColor: warningColorPref ? warningColorPref : dashboard.darktheme ? "#9D840E" : "#F7D154",
          borderStyle: "hidden",
          selectors: {
             ':active,:hover': {
-               backgroundColor: "#E7C144"
+               backgroundColor: warningColorPref ? warningColorPref : "#E7C144",
+               filter: warningHighlight
             }
          }
       },
@@ -114,7 +123,7 @@ export const getLogStyles = () => {
       gutterError: [
          {
             borderLeftStyle: 'solid',
-            borderLeftColor: "#EC4C47",
+            borderLeftColor: errorColorPref ? errorColorPref : "#EC4C47",
             borderLeftWidth: 6,
             padding: 0,
             margin: 0,
@@ -128,7 +137,7 @@ export const getLogStyles = () => {
       gutterWarning: [
          {
             borderLeftStyle: 'solid',
-            borderLeftColor: "#F7D154",
+            borderLeftColor: warningColorPref ? warningColorPref : "#F7D154",
             borderLeftWidth: 6,
             padding: 0,
             margin: 0,
@@ -141,7 +150,7 @@ export const getLogStyles = () => {
       ],
       itemError: [
          {
-            background: dashboard.darktheme ? "#330606" : "#FEF6F6",
+           background: errorColorPref ? `rgb(${hexToRgb(errorColorPref)}, 0.2)` : dashboard.darktheme ? "#330606" : "#FEF6F6",
          }
       ]
    });
