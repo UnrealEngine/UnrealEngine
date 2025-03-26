@@ -14,6 +14,7 @@
 #include "ISettingsSection.h"
 #include "Modules/ModuleManager.h"
 #include "Settings/LiveLinkHubSettings.h"
+#include "Styling/ToolBarStyle.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/Input/SComboBox.h"
 #include "Widgets/SCompoundWidget.h"
@@ -51,14 +52,17 @@ public:
 			.SetDisplayName(LOCTEXT("LiveLinkHubSettingsTabLabel", "Settings"))
 			.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Details"));
 
+		const FToolBarStyle& ToolbarStyle = FAppStyle::Get().GetWidgetStyle<FToolBarStyle>("SlimToolbar");
+
 		ChildSlot
 			[
 				SNew(SBox)
 				.Padding(FMargin(0, 4.0f, 4.0f, 4.0f))
 				[
 					SNew(SComboButton)
-					.ContentPadding(0.f)
-					.ComboButtonStyle(&FAppStyle::Get().GetWidgetStyle<FComboButtonStyle>("ToolbarComboButton"))
+					.ContentPadding(FMargin(2.0, 4.0))
+					.ButtonStyle(&ToolbarStyle.ButtonStyle)
+					.ComboButtonStyle(&ToolbarStyle.ComboButtonStyle)
 					.ForegroundColor(FSlateColor::UseStyle())
 					.ToolTipText(LOCTEXT("SettingsToolTip", "Settings"))
 					.ButtonContent()

@@ -8,7 +8,6 @@
 #include "Features/IModularFeatures.h"
 #include "ILiveLinkClient.h"
 #include "ILiveLinkModule.h"
-#include "LiveLinkTimecodeProvider.h"
 
 const FName UE::LiveLinkHub::Private::LiveLinkHubProviderType = TEXT("LiveLinkHub");
 FName FLiveLinkHubMessageAnnotation::ProviderTypeAnnotation = TEXT("ProviderType");
@@ -70,6 +69,8 @@ void FLiveLinkHubCustomTimeStepSettings::AssignCustomTimeStepToEngine() const
 
 	ULiveLinkHubCustomTimeStep* NewCustomTimeStep = NewObject<ULiveLinkHubCustomTimeStep>(GEngine, ULiveLinkHubCustomTimeStep::StaticClass());
 	NewCustomTimeStep->LiveLinkDataRate = CustomTimeStepRate;
+	NewCustomTimeStep->bLockStepMode = bLockStepMode;
+	NewCustomTimeStep->FrameRateDivider = FrameRateDivider;
 
 	if (TOptional<FLiveLinkSubjectKey> Target = UE::LiveLinkHubMessages::Private::FindSubjectKey(LiveLinkClient, SubjectName))
 	{
@@ -77,7 +78,8 @@ void FLiveLinkHubCustomTimeStepSettings::AssignCustomTimeStepToEngine() const
 	}
 	else
 	{
-		NewCustomTimeStep->SubjectKey = FLiveLinkSubjectKey{};
+		// Note: We must set the subject name because the livelink custom time step will use it to try to match new subjects being added.
+		NewCustomTimeStep->SubjectKey = FLiveLinkSubjectKey{FGuid(), SubjectName};
 	}
 
 	// Override the custom timestep for the engine.
@@ -101,7 +103,7 @@ void FLiveLinkHubTimecodeSettings::AssignTimecodeSettingsAsProviderToEngine() co
 		FName ObjectName = MakeUniqueObjectName(GEngine, USystemTimeTimecodeProvider::StaticClass(), "DefaultTimecodeProvider");
 		USystemTimeTimecodeProvider* NewTimecodeProvider = NewObject<USystemTimeTimecodeProvider>(GEngine, ObjectName);
 		NewTimecodeProvider->FrameRate = DesiredFrameRate;
-		NewTimecodeProvider->FrameDelay = 0;
+		NewTimecodeProvider->FrameDelay = FrameDelay;
 		GEngine->SetTimecodeProvider(NewTimecodeProvider);
 		UE_LOG(LogLiveLinkHubMessages, Display, TEXT("System Time Timecode provider set."));
 	}
@@ -114,6 +116,10 @@ void FLiveLinkHubTimecodeSettings::AssignTimecodeSettingsAsProviderToEngine() co
 			FName ObjectName = MakeUniqueObjectName(GEngine, ULiveLinkTimecodeProvider::StaticClass(), "DefaultLiveLinkTimecodeProvider");
 			ULiveLinkTimecodeProvider* LiveLinkProvider = NewObject<ULiveLinkTimecodeProvider>(GEngine, ObjectName);
 			LiveLinkProvider->SetTargetSubjectKey(*Target);
+			LiveLinkProvider->OverrideFrameRate = DesiredFrameRate;
+			LiveLinkProvider->FrameDelay = FrameDelay;
+			LiveLinkProvider->BufferSize = BufferSize;
+
 			GEngine->SetTimecodeProvider(LiveLinkProvider);
 			UE_LOG(LogLiveLinkHubMessages, Display, TEXT("Live Link Timecode provider assigned to %s."), *SubjectName.ToString());
 		}

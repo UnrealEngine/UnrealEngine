@@ -31,6 +31,7 @@
 #include "Recording/LiveLinkHubRecordingListController.h"
 #include "Session/LiveLinkHubSessionManager.h"
 #include "Settings/LiveLinkHubSettings.h"
+#include "Settings/LiveLinkHubTimeAndSyncSettings.h"
 #include "Subjects/LiveLinkHubSubjectController.h"
 #include "UI/Window/LiveLinkHubWindowController.h"
 
@@ -188,6 +189,9 @@ void FLiveLinkHub::InitializePostEngineInit()
 	RegisterLiveLinkHubSettings();
 
 	PlaybackController->Start();
+
+	GetDefault<ULiveLinkHubTimeAndSyncSettings>()->ApplyTimecodeProvider();
+	GetDefault<ULiveLinkHubTimeAndSyncSettings>()->ApplyCustomTimeStep();
 
 	GIsRunning = true;
 }
@@ -453,6 +457,12 @@ void FLiveLinkHub::RegisterLiveLinkHubSettings()
 			LOCTEXT("LiveLinkHubDescription", "Configure Live Link Hub."),
 			GetMutableDefault<ULiveLinkHubSettings>()
 		);
+
+		SettingsModule->RegisterSettings("Project", "Application", "Timing & Sync",
+			LOCTEXT("LiveLinkHubTimeAndSyncName", "Timing & Sync"),
+			LOCTEXT("LiveLinkHubTimeAndSyncNameDescription", "Configure Live Link Hub timecode and genlock settings."),
+			GetMutableDefault<ULiveLinkHubTimeAndSyncSettings>()
+		);
 	}
 }
 
@@ -463,6 +473,7 @@ void FLiveLinkHub::UnregisterLiveLinkHubSettings()
 		SettingsModule->UnregisterSettings("Editor", "Plugins", "Live Link");
 		SettingsModule->UnregisterSettings("Project", "Plugins", "Live Link");
 		SettingsModule->UnregisterSettings("Project", "Plugins", "Live Link Hub");
+		SettingsModule->UnregisterSettings("Project", "Application", "Timing & Sync");
 	}
 }
 

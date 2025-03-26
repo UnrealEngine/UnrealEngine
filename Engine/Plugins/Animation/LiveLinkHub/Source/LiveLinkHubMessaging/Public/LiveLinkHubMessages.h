@@ -6,6 +6,7 @@
 #include "ILiveLinkHubMessagingModule.h"
 #include "ILiveLinkClient.h"
 #include "LiveLinkMessages.h"
+#include "LiveLinkTimecodeProvider.h"
 #include "LiveLinkTypes.h"
 #include "Misc/FrameRate.h"
 
@@ -62,19 +63,19 @@ struct LIVELINKHUBMESSAGING_API FLiveLinkHubCustomTimeStepSettings
 	bool bResetCustomTimeStep = false;
 
 	/** Corresponds to the lock step mode in ULiveLinkCustomTimeStep. */
-	UPROPERTY()
+	UPROPERTY(config, EditAnywhere, Category = "Frame Lock")
 	bool bLockStepMode = true;
 
 	/** Corresponds to the frame rate divider in ULiveLinkCustomTimeStep */
-	UPROPERTY()
+	UPROPERTY(config, EditAnywhere, Category = "Frame Lock")
 	uint32 FrameRateDivider = 1;
 
 	/** If we are locking the editor frame rate to the subject then this property holds that subject name. */
-	UPROPERTY()
-	FName SubjectName;
+	UPROPERTY(config, EditAnywhere, Category = "Frame Lock")
+	FLiveLinkSubjectName SubjectName;
 
 	/** Desired frame rate to lock the editor. This corresponds to the LiveLinkDataRate in ULiveLinkCustomTimeStep */
-	UPROPERTY()
+	UPROPERTY(config, EditAnywhere, Category = "Frame Lock")
 	FFrameRate CustomTimeStepRate = FFrameRate(60, 1);
 
 	/** Assign the frame lock settings to the engine. */
@@ -101,16 +102,31 @@ struct LIVELINKHUBMESSAGING_API FLiveLinkHubTimecodeSettings
 	GENERATED_BODY()
 
 	/** Source time code value.  If it is not defined then we use the default time code provider in the engine. */
-	UPROPERTY()
+	UPROPERTY(config, EditAnywhere, Category = "Timecode")
 	ELiveLinkHubTimecodeSource Source = ELiveLinkHubTimecodeSource::NotDefined;
 
 	/** Name of the subject to map timecode if Source == ELiveLinkHubTimecodeSource::UseSubjectName */
-	UPROPERTY()
-	FName SubjectName;
+	UPROPERTY(config, EditAnywhere, Category = "Timecode")
+	FLiveLinkSubjectName SubjectName;
 
 	/** Desired frame rate to set if Source == ELiveLinkHubTimecodeSource::SystemTimeEditor. */
-	UPROPERTY()
-	FFrameRate DesiredFrameRate;
+	UPROPERTY(config, EditAnywhere, Category = "Timecode", meta = (EditCondition = "Source==ELiveLinkHubTimecodeSource::SystemTimeEditor"))
+	FFrameRate DesiredFrameRate = FFrameRate(60, 1);
+
+	/**
+	 * Number of frames to subtract from the qualified frame time when GetDelayedQualifiedFrameTime or GetDelayedTimecode is called.
+	 * @see GetDelayedQualifiedFrameTime, GetDelayedTimecode
+	 */
+	UPROPERTY(config, EditAnywhere, Category = "Timecode")
+	float FrameDelay = 0.f;
+
+	/** The number of frame to keep in memory. The provider will not be synchronized until the buffer is full at least once. */
+	UPROPERTY(config, EditAnywhere, Category = "Timecode")
+	int32 BufferSize;
+
+	/** How timecode should be evaluated. */
+	UPROPERTY(config, EditAnywhere, Category = "Timecode")
+	ELiveLinkTimecodeProviderEvaluationType EvaluationType;
 
 	/** Assign the settings to a new timecode provider and override the current engine settings. */
 	void AssignTimecodeSettingsAsProviderToEngine() const;

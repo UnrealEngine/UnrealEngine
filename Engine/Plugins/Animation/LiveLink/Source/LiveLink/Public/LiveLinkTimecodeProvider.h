@@ -63,6 +63,7 @@ public:
 	{
 		SubjectKey = InKey;
 	}
+
 private:
 	FQualifiedFrameTime ConvertTo(FQualifiedFrameTime Value) const;
 
@@ -118,4 +119,6 @@ private:
 	TArray<FLiveLinkTime> SubjectFrameTimes;
 	mutable FCriticalSection SubjectFrameLock; // Only lock SubjectFrameTimes
 	FDelegateHandle RegisterForFrameDataReceivedHandle;
+
+	friend struct FLiveLinkHubTimecodeSettings;
 };

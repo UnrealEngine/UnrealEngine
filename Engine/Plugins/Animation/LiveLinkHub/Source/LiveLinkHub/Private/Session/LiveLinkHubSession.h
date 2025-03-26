@@ -5,19 +5,21 @@
 #include "Async/Async.h"
 #include "Clients/LiveLinkHubProvider.h"
 #include "Clients/LiveLinkHubUEClientInfo.h"
+#include "Engine/SystemTimeTimecodeProvider.h"
 #include "Features/IModularFeatures.h"
 #include "Framework/Application/SlateApplication.h"
 #include "LiveLinkClient.h"
 #include "LiveLinkHubModule.h"
 #include "LiveLinkHubSessionData.h"
+#include "LiveLinkTimecodeProvider.h"
 #include "LiveLinkTypes.h"
 #include "LiveLinkVirtualSubject.h"
 #include "Misc/ScopeLock.h"
 #include "Modules/ModuleManager.h"
+#include "Settings/LiveLinkHubTimeAndSyncSettings.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/UObjectGlobals.h"
-
 
 #define LOCTEXT_NAMESPACE "LiveLinkHubSession"
 
@@ -46,30 +48,6 @@ public:
 
 	/** Get the list of clients in this session (The list of clients that can receive data from the hub) */
 	virtual TArray<FLiveLinkHubClientId> GetSessionClients() const = 0;
-
-	/** Returns whether livelinkhub should be used as a timecode source for connected clients. */
-	virtual bool ShouldUseLiveLinkHubAsTimecodeSource() const = 0;
-
-	/** Set whether livelinkhub should be used as a timecode source for connected clients.  */
-	virtual void SetUseLiveLinkHubAsTimecodeSource(bool bUseLiveLinkHubAsTimecodeSource) = 0;
-
-	/** Get the timecode settings for the current session. */
-	virtual FLiveLinkHubTimecodeSettings GetTimecodeSettings() const = 0;
-
-	/** Set the timecode settings for the current session. */
-	virtual void SetTimecodeSettings(const FLiveLinkHubTimecodeSettings& TimecodeSettings) const = 0;
-
-	/** Returns whether livelinkhub should be used as a CustomTimeStep source for connected clients. */
-	virtual bool ShouldUseLiveLinkHubAsCustomTimeStepSource() const = 0;
-
-	/** Set whether livelinkhub should be used as a timecode source for connected clients.  */
-	virtual void SetShouldUseLiveLinkHubAsCustomTimeStepSource(bool bUseLiveLinkHubAsCustomTimeStepSource) = 0;
-
-	/** Get the CustomTimeStep settings for the current session. */
-	virtual FLiveLinkHubCustomTimeStepSettings GetCustomTimeStepSettings() const = 0;
-
-	/** Set the CustomTimeStep settings for the current session. */
-	virtual void SetCustomTimeStepSettings(const FLiveLinkHubCustomTimeStepSettings& CustomTimeStepSettings) const = 0;
 
 	/** Get the topology mode for this instance. */
 	virtual ELiveLinkTopologyMode GetTopologyMode() const = 0;
@@ -114,10 +92,16 @@ public:
 					CachedSessionClients.Add(Client);
 				}
 
-				if (ShouldUseLiveLinkHubAsTimecodeSource())
+				const ULiveLinkHubTimeAndSyncSettings* Settings = GetDefault<ULiveLinkHubTimeAndSyncSettings>();
+
+				if (Settings->bUseLiveLinkHubAsTimecodeSource)
 				{
-					LiveLinkProvider->UpdateTimecodeSettings(GetTimecodeSettings(), Client);
-					LiveLinkProvider->UpdateCustomTimeStepSettings(GetCustomTimeStepSettings(), Client);
+					LiveLinkProvider->UpdateTimecodeSettings(Settings->TimecodeSettings, Client);
+				}
+
+				if (Settings->bUseLiveLinkHubAsCustomTimeStepSource)
+				{
+					LiveLinkProvider->UpdateCustomTimeStepSettings(Settings->CustomTimeStepSettings, Client);
 				}
 			}
 		}
@@ -181,54 +165,6 @@ public:
 	{
 		FReadScopeLock Locker(SessionDataLock);
 		return CachedSessionClients.Contains(Client);
-	}
-
-	virtual bool ShouldUseLiveLinkHubAsTimecodeSource() const override
-	{
-		FReadScopeLock Locker(SessionDataLock);
-		return SessionData->bUseLiveLinkHubAsTimecodeSource;
-	}
-
-	virtual void SetUseLiveLinkHubAsTimecodeSource(bool bUseLiveLinkHubAsTimecodeSource) override
-	{
-		FWriteScopeLock Locker(SessionDataLock);
-		SessionData->bUseLiveLinkHubAsTimecodeSource = bUseLiveLinkHubAsTimecodeSource;
-	}
-
-	virtual FLiveLinkHubTimecodeSettings GetTimecodeSettings() const override
-	{
-		FReadScopeLock Locker(SessionDataLock);
-		return SessionData->TimecodeSettings;
-	}
-
-	virtual void SetTimecodeSettings(const FLiveLinkHubTimecodeSettings& TimecodeSettings) const override
-	{
-		FWriteScopeLock Locker(SessionDataLock);
-		SessionData->TimecodeSettings = TimecodeSettings;
-	}
-
-	virtual bool ShouldUseLiveLinkHubAsCustomTimeStepSource() const override
-	{
-		FReadScopeLock Locker(SessionDataLock);
-		return SessionData->bUseLiveLinkHubAsCustomTimeStepSource;
-	}
-
-	virtual void SetShouldUseLiveLinkHubAsCustomTimeStepSource(bool bUseLiveLinkHubAsCustomTimeStepSource) override
-	{
-		FWriteScopeLock Locker(SessionDataLock);
-		SessionData->bUseLiveLinkHubAsCustomTimeStepSource = bUseLiveLinkHubAsCustomTimeStepSource;
-	}
-
-	virtual FLiveLinkHubCustomTimeStepSettings GetCustomTimeStepSettings() const override
-	{
-		FReadScopeLock Locker(SessionDataLock);
-		return SessionData->CustomTimeStepSettings;
-	}
-
-	virtual void SetCustomTimeStepSettings(const FLiveLinkHubCustomTimeStepSettings& CustomTimeStepSettings) const override
-	{
-		FWriteScopeLock Locker(SessionDataLock);
-		SessionData->CustomTimeStepSettings = CustomTimeStepSettings;
 	}
 
 	virtual ELiveLinkTopologyMode GetTopologyMode() const override

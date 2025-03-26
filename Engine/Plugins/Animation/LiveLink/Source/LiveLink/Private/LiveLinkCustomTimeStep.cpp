@@ -247,8 +247,10 @@ void ULiveLinkCustomTimeStep::OnLiveLinkClientUnregistered(const FName& Type, cl
 
 void ULiveLinkCustomTimeStep::OnLiveLinkSubjectAdded(FLiveLinkSubjectKey InSubjectKey)
 {
-	if (InSubjectKey == SubjectKey)
+	if (InSubjectKey.SubjectName == SubjectKey.SubjectName)
 	{
+		// Update the subject key, it's possible we didn't save with the same source ID.
+		SubjectKey = InSubjectKey;
 		RegisterLiveLinkSubject();
 	}
 }
@@ -256,7 +258,7 @@ void ULiveLinkCustomTimeStep::OnLiveLinkSubjectAdded(FLiveLinkSubjectKey InSubje
 
 void ULiveLinkCustomTimeStep::OnLiveLinkSubjectRemoved(FLiveLinkSubjectKey InSubjectKey)
 {
-	if (InSubjectKey == RegisteredSubjectKey)
+	if (InSubjectKey.SubjectName == RegisteredSubjectKey.SubjectName)
 	{
 		State = ECustomTimeStepSynchronizationState::Error;
 		UnregisterLiveLinkSubject();

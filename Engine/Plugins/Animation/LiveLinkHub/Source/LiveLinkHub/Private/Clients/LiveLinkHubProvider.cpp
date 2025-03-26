@@ -407,16 +407,14 @@ void FLiveLinkHubProvider::HandleHubConnectMessage(const FLiveLinkHubConnectMess
 	}
 
 	// Update the timecode provider when a client establishes connection.
-	if (const TSharedPtr<ILiveLinkHubSessionManager> Manager = SessionManager.Pin())
+	if (GetDefault<ULiveLinkHubTimeAndSyncSettings>()->bUseLiveLinkHubAsTimecodeSource)
 	{
-		if (const TSharedPtr<ILiveLinkHubSession> ActiveSession = Manager->GetCurrentSession())
-		{
-			if (ActiveSession->ShouldUseLiveLinkHubAsTimecodeSource())
-			{
-				SendTimecodeSettings(ActiveSession->GetTimecodeSettings(), *UpdatedClient);
-				SendCustomTimeStepSettings(ActiveSession->GetCustomTimeStepSettings(), *UpdatedClient);
-			}
-		}
+		SendTimecodeSettings(GetDefault<ULiveLinkHubTimeAndSyncSettings>()->TimecodeSettings, *UpdatedClient);
+	}
+
+	if (GetDefault<ULiveLinkHubTimeAndSyncSettings>()->bUseLiveLinkHubAsCustomTimeStepSource)
+	{
+		SendCustomTimeStepSettings(GetDefault<ULiveLinkHubTimeAndSyncSettings>()->CustomTimeStepSettings, *UpdatedClient);
 	}
 }
 	
@@ -435,19 +433,18 @@ void FLiveLinkHubProvider::HandleClientInfoMessage(const FLiveLinkClientInfoMess
 		}
 	}
 
-	if (const TSharedPtr<ILiveLinkHubSessionManager> Manager = SessionManager.Pin())
-	{
-		if (const TSharedPtr<ILiveLinkHubSession> ActiveSession = Manager->GetCurrentSession())
-		{
-			if (ActiveSession->ShouldUseLiveLinkHubAsTimecodeSource() && ClientId.IsValid())
-			{
-				SendTimecodeSettings(ActiveSession->GetTimecodeSettings(), ClientId);
-			}
-		}
-	}
-
 	if (ClientId.IsValid())
 	{
+		if (GetDefault<ULiveLinkHubTimeAndSyncSettings>()->bUseLiveLinkHubAsTimecodeSource)
+		{
+			SendTimecodeSettings(GetDefault<ULiveLinkHubTimeAndSyncSettings>()->TimecodeSettings, ClientId);
+		}
+
+		if (GetDefault<ULiveLinkHubTimeAndSyncSettings>()->bUseLiveLinkHubAsCustomTimeStepSource)
+		{
+			SendCustomTimeStepSettings(GetDefault<ULiveLinkHubTimeAndSyncSettings>()->CustomTimeStepSettings, ClientId);
+		}
+
 		OnClientEventDelegate.Broadcast(ClientId, EClientEventType::Modified);
 	}
 }
@@ -701,32 +698,29 @@ void FLiveLinkHubProvider::SetClientEnabled(FLiveLinkHubClientId Client, bool bI
 
 	if (const TSharedPtr<ILiveLinkHubSessionManager> Manager = SessionManager.Pin())
 	{
-		if (const TSharedPtr<ILiveLinkHubSession> ActiveSession = Manager->GetCurrentSession())
+		if (GetDefault<ULiveLinkHubTimeAndSyncSettings>()->bUseLiveLinkHubAsTimecodeSource)
 		{
-			if (ActiveSession->ShouldUseLiveLinkHubAsTimecodeSource())
+			if (bInEnable)
 			{
-				if (bInEnable)
-				{
-					// Enabling client, send it up to date timecode and custom time step settings.
-					SendTimecodeSettings(ActiveSession->GetTimecodeSettings(), Client);
-				}
-				else
-				{
-					// Disabling it, so reset its timecode and custom time step.
-					ResetTimecodeSettings(Client);
-				}
+				// Enabling client, send it up to date timecode and custom time step settings.
+				SendTimecodeSettings(GetDefault<ULiveLinkHubTimeAndSyncSettings>()->TimecodeSettings, Client);
 			}
-
-			if (ActiveSession->ShouldUseLiveLinkHubAsCustomTimeStepSource())
+			else
 			{
-				if (bInEnable)
-				{
-					SendCustomTimeStepSettings(ActiveSession->GetCustomTimeStepSettings(), Client);
-				}
-				else
-				{
-					ResetCustomTimeStepSettings(Client);
-				}
+				// Disabling it, so reset its timecode and custom time step.
+				ResetTimecodeSettings(Client);
+			}
+		}
+
+		if (GetDefault<ULiveLinkHubTimeAndSyncSettings>()->bUseLiveLinkHubAsCustomTimeStepSource)
+		{
+			if (bInEnable)
+			{
+				SendCustomTimeStepSettings(GetDefault<ULiveLinkHubTimeAndSyncSettings>()->CustomTimeStepSettings, Client);
+			}
+			else
+			{
+				ResetCustomTimeStepSettings(Client);
 			}
 		}
 	}
