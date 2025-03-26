@@ -198,6 +198,12 @@ TTSMulticastDelegate<void(const TCHAR*, const FString&, int32&)>& FCoreDelegates
 	return Singleton;
 }
 
+TTSMulticastDelegate<void(const TCHAR*, bool&)>& FCoreDelegates::TSPreDeleteConfigFileDelegate()
+{
+	static TTSMulticastDelegate<void(const TCHAR*, bool&)> Singleton;
+	return Singleton;
+}
+
 TTSMulticastDelegate<void(const FConfigFile*)>& FCoreDelegates::TSOnFConfigCreated()
 {
 	static TTSMulticastDelegate<void(const FConfigFile*)> Singleton;

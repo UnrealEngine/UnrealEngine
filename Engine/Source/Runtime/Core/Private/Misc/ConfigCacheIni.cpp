@@ -668,6 +668,17 @@ static bool SaveConfigFileWrapper(const TCHAR* IniFile, const FString& Contents)
 	return SavedCount > 0 || bLocalWriteSucceeded;
 }
 
+static bool DeleteConfigFileWrapper(const TCHAR* IniFile)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(DeleteConfigFileWrapper);
+
+	bool bDeleted = false;
+	FCoreDelegates::TSPreDeleteConfigFileDelegate().Broadcast(IniFile, bDeleted);
+
+	bDeleted |= IFileManager::Get().Delete(IniFile);
+	return bDeleted;
+}
+
 static FConfigCommandStream CalculateDiff(const FConfigFile& First, const FConfigFile& Second, const FString& SingleSection=FString(), const FString& SingleProperty=FString())
 {
 	FConfigCommandStream Diff;
@@ -901,8 +912,6 @@ static bool SaveBranch(FConfigBranch& Branch)
 	if (bBuiltString && Output.Len() > 0)
 	{
 		Output = FString(TEXT(";METADATA=(Diff=true, UseCommands=true)" LINE_TERMINATOR_ANSI)) + Output;
-		
-	
 		return SaveConfigFileWrapper(*Branch.IniPath, Output);
 	}
 
@@ -2231,7 +2240,7 @@ bool FConfigFile::WriteInternal(const FString& Filename, bool bDoRemoteWrite, TM
 	// don't write out non-default configs that are only whitespace
 	if (!bIsADefaultIniWrite && Text.TrimStart().Len() == 0)
 	{
-		IFileManager::Get().Delete(*Filename);
+		DeleteConfigFileWrapper(*Filename);
 		return true;
 	}
 	
@@ -3543,6 +3552,12 @@ bool FConfigBranch::RemoveSection(const TCHAR* Section)
 	return NumRemoved > 0;
 }
 
+bool FConfigBranch::Delete()
+{
+	bool bDeleted = DeleteConfigFileWrapper(*IniPath);
+	return bDeleted;
+}
+
 void FConfigBranch::Shrink()
 {
 	RunOnEachFile([](FConfigFile& File, const FString& Name)
@@ -3812,12 +3827,13 @@ FConfigFile* FConfigCacheIni::FindConfigFile( const FString& Filename )
 		if (Result->bIsSafeUnloaded)
 		{
 			Result->SafeReload();
-		};
+		}
+
 		// track that this branch is being used, so re-set the time
 		if (Result && Result->InactiveTimer >= 0 && GTimeToUnloadConfig > 0)
-	{
+		{
 			Result->InactiveTimer = FPlatformTime::Seconds();
-			UE_LOG(LogConfig, VeryVerbose, TEXT("REsetting InactiveTimer for %s"), *Result->IniName.ToString());
+			UE_LOG(LogConfig, VeryVerbose, TEXT("Resetting InactiveTimer for %s"), *Result->IniName.ToString());
 		}
 		return &Result->InMemoryFile;
 	}
@@ -4463,7 +4479,7 @@ bool FConfigCacheIni::EmptySection( const TCHAR* Section, const FString& Filenam
 				}
 				else
 				{
-					IFileManager::Get().Delete(*Filename);	
+					DeleteConfigFileWrapper(*Filename);
 				}
 			}
 			return true;

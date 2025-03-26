@@ -26,6 +26,8 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GameUserSettings)
 
+DEFINE_LOG_CATEGORY_STATIC(LogGameUserSettings, Log, All);
+
 extern EWindowMode::Type GetWindowModeType(EWindowMode::Type WindowMode);
 
 static TAutoConsoleVariable<int32> CVar_GameUserSettings_WindowPositionsMaxSize(
@@ -392,7 +394,9 @@ void UGameUserSettings::ValidateSettings()
 				SetDynamicResolutionEnabled(GEngine->GetDynamicResolutionUserSetting());
 			}
 
-			IFileManager::Get().Delete(*GGameUserSettingsIni);
+			FConfigBranch* Branch = GConfig->FindBranch(FName("GameUserSettings"), FString());
+			Branch->Delete();
+
 			LoadSettings(true);
 		}
 	}
@@ -534,11 +538,11 @@ void UGameUserSettings::LoadSettings(bool bForceReload/*=false*/)
         if (OnUpdateGameUserSettingsFileFromCloud.IsBound())
         {
             FString IniFileLocation = FPaths::GeneratedConfigDir() + UGameplayStatics::GetPlatformName() + "/" +  GGameUserSettingsIni + ".ini";
-            UE_LOG(LogTemp, Verbose, TEXT("%s"), *IniFileLocation);
+            UE_LOG(LogGameUserSettings, Verbose, TEXT("%s"), *IniFileLocation);
 
             if (!OnUpdateGameUserSettingsFileFromCloud.Execute(FString(*IniFileLocation)))
             {
-                UE_LOG(LogTemp, Warning, TEXT("Failed to read the ini file from the Cloud interface %s"), *IniFileLocation);
+                UE_LOG(LogGameUserSettings, Warning, TEXT("Failed to read the ini file from the Cloud interface %s"), *IniFileLocation);
             }
         }
         
@@ -606,14 +610,14 @@ void UGameUserSettings::SaveSettings()
     if (OnUpdateCloudDataFromGameUserSettings.IsBound())
     {
         FString IniFileLocation = FPaths::GeneratedConfigDir() + UGameplayStatics::GetPlatformName() + "/" +  GGameUserSettingsIni + ".ini";
-        UE_LOG(LogTemp, Verbose, TEXT("%s"), *IniFileLocation);
+        UE_LOG(LogGameUserSettings, Verbose, TEXT("%s"), *IniFileLocation);
 
         bool bDidSucceed = false;
         bDidSucceed = OnUpdateCloudDataFromGameUserSettings.Execute(FString(*IniFileLocation));
         
         if (!bDidSucceed)
         {
-            UE_LOG(LogTemp, Warning, TEXT("Failed to load the ini file from the Cloud interface %s"), *IniFileLocation);
+            UE_LOG(LogGameUserSettings, Warning, TEXT("Failed to load the ini file from the Cloud interface %s"), *IniFileLocation);
         }
     }
 }
@@ -646,12 +650,12 @@ void UGameUserSettings::LoadConfigIni(bool bForceReload/*=false*/)
 					IFileManager::Get().GetTimeStampPair(*MediumIntegrityPath, *LowIntegrityPath, MediumIntegrityTimestamp, LowIntegrityTimestamp);
 					if (MediumIntegrityTimestamp > LowIntegrityTimestamp)
 					{
-						UE_LOG(LogTemp, Log, TEXT("Migrating config file to low integrity. %s to %s"), *MediumIntegrityPath, *LowIntegrityPath);
+						UE_LOG(LogGameUserSettings, Log, TEXT("Migrating config file to low integrity. %s to %s"), *MediumIntegrityPath, *LowIntegrityPath);
 						IFileManager::Get().Copy(*LowIntegrityPath, *MediumIntegrityPath, true);
 					}
 					else
 					{
-						UE_LOG(LogTemp, Log, TEXT("Skipping config file migration to low integrity. %s is newer than %s"), *LowIntegrityPath, *MediumIntegrityPath);
+						UE_LOG(LogGameUserSettings, Log, TEXT("Skipping config file migration to low integrity. %s is newer than %s"), *LowIntegrityPath, *MediumIntegrityPath);
 					}
 				}
 			}
@@ -805,7 +809,7 @@ void UGameUserSettings::SetWindowPosition(int32 WinX, int32 WinY, int32 SaveSlot
 	}
 	else
 	{
-		UE_LOG(LogEngine, Warning, TEXT("UGameUserSettings::SetWindowPosition attempted to save window position in invalid slot %d. Maximum slot index is %d."),
+		UE_LOG(LogGameUserSettings, Warning, TEXT("UGameUserSettings::SetWindowPosition attempted to save window position in invalid slot %d. Maximum slot index is %d."),
 			SaveSlotIndex, CVar_GameUserSettings_WindowPositionsMaxSize.GetValueOnAnyThread() - 1);
 	}
 }
@@ -1053,7 +1057,7 @@ void UGameUserSettings::EnableHDRDisplayOutputInternal(bool bEnable, int32 Displ
 	{
 		if (bEnable && !(GRHISupportsHDROutput && IsHDRAllowed()))
 		{
-			UE_LOG(LogConsoleResponse, Display, TEXT("Tried to enable HDR display output but unsupported or disallowed, forcing off."));
+			UE_LOG(LogGameUserSettings, Display, TEXT("Tried to enable HDR display output but unsupported or disallowed, forcing off."));
 			bEnable = false;
 		}
 
@@ -1090,4 +1094,3 @@ bool UGameUserSettings::IsHDREnabled() const
 {
 	return bUseHDRDisplayOutput;
 }
-

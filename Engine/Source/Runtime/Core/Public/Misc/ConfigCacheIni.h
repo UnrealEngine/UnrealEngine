@@ -111,7 +111,7 @@ enum class EKnownIniFile : uint8
 	// make an enum entry for each known ini above
 	ENUMERATE_KNOWN_INI_FILES(KNOWN_INI_ENUM)
 	
-	// conventient counter for the above list
+	// convenient counter for the above list
 	NumKnownFiles,
 };
 
@@ -1063,6 +1063,8 @@ enum class DynamicLayerPriority : uint16
 	Hotfix = 80,
 };
 
+// A set of config files with the same "base name" like Engine, Input, or GameUserSettings. Contains the hierarchy of
+// all possible files that will be searched for and the files that actually exist and can be loaded.
 class FConfigBranch
 {
 public:
@@ -1076,7 +1078,7 @@ public:
 	// base name of the branch, like "Engine"
 	FName IniName;
 	
-	// "final" path for the branch like "Saved/Config/WIndows/Engine.ini"
+	// "final" path for the branch like "Saved/Config/Windows/Engine.ini"
 	FString IniPath;
 	
 	FName Platform;
@@ -1097,7 +1099,6 @@ public:
 	TMap<FString, FConfigCommandStream> StaticLayers;
 	using DynamicLayerList = TDoubleLinkedList<FConfigCommandStream*>;
 	DynamicLayerList DynamicLayers;
-	//	TMap<FString, FConfigCommandStream> DynamicLayers;
 	FConfigCommandStream SavedLayer;
 	
 	// cache the static layers so when remaking dynamic layers after removing a dynamic layer it's faster
@@ -1123,7 +1124,7 @@ public:
 	CORE_API bool AddDynamicLayerToHierarchy(const FString& Filename, FConfigModificationTracker* ModificationTracker=nullptr, TSet<FString>* GlobalConfigFileCache=nullptr, TSet<FString>* PluginConfigFileCache=nullptr);
 	CORE_API bool AddDynamicLayersToHierarchy(const TArray<FDynamicLayerInfo>& Layers, FConfigModificationTracker* ModificationTracker=nullptr, TSet<FString>* GlobalConfigFileCache=nullptr, TSet<FString>* PluginConfigFileCache=nullptr, bool bForceFullDynamicLayerUpdate=false);
 
-		UE_DEPRECATED(5.6, "Use AddDynamicLayersToHierarchy that takes a FDynamicLayerInfo list")
+	UE_DEPRECATED(5.6, "Use AddDynamicLayersToHierarchy that takes a FDynamicLayerInfo list")
 	CORE_API bool AddDynamicLayersToHierarchy(const TArray<FString>& Filenames, FName Tag=NAME_None, DynamicLayerPriority Priority=DynamicLayerPriority::Unknown, FConfigModificationTracker* ModificationTracker =nullptr);
 	
 	// Add a preloaded string as a dynamic layer (useful for hotfixing)
@@ -1143,12 +1144,18 @@ public:
 	CORE_API void SafeReload();
 
 	/**
-	  * Removes the section completely from all layers of this branch 
-	  * This is destructive! It will not reload on demand (like SafeUnload does). Use this only when you know you will _never_ need
-	  * the values in the section again!
-	  * @return true if anything was removed
+	 * Removes the section completely from all layers of this branch 
+	 * This is destructive! It will not reload on demand (like SafeUnload does). Use this only when you know you will _never_ need
+	 * the values in the section again!
+	 * @return true if anything was removed
 	 */
 	CORE_API bool RemoveSection(const TCHAR* Section);
+
+	/**
+	 * Deletes the final saved branch file, such as "Saved/Config/Windows/Engine.ini".
+	 * @return Whether the file was successfully deleted.
+	 */
+	CORE_API bool Delete();
 
 	CORE_API void Flush();
 
@@ -1291,14 +1298,13 @@ public:
 
 	CORE_API FConfigFile& Add(const FString& Filename, const FConfigFile& File);
 
+	/** Finds an FConfigBranch, using base name or a filename (can pass in NAME_None or empty string as needed) */
+	CORE_API FConfigBranch* FindBranch(FName BaseIniName, const FString& Filename);
 
-    /** Finds an FConfigBranch, using base name or a filename (can pass in NAME_None or empty string as needed) */
-    CORE_API FConfigBranch* FindBranch(FName BaseIniName, const FString& Filename);
-
-	/** Same as FConfigBRanch, but this will not reload a formerly SafeUnload'd branch */
+	/** Same as FindBranch, but this will not reload a formerly SafeUnload'd branch */
 	CORE_API FConfigBranch* FindBranchWithNoReload(FName BaseIniName, const FString& Filename);
 
-    /** Create a new branch for FIlename, and return it */
+	/** Create a new branch for FIlename, and return it */
 	CORE_API FConfigBranch& AddNewBranch(const FString& Filename);
 	
 	CORE_API int32 Remove(const FString& Filename);
@@ -1317,13 +1323,15 @@ public:
 	CORE_API bool GetText( const TCHAR* Section, const TCHAR* Key, FText& Value, const FString& Filename );
 	CORE_API bool GetSection( const TCHAR* Section, TArray<FString>& Result, const FString& Filename );
 	CORE_API bool DoesSectionExist(const TCHAR* Section, const FString& Filename);
+
 	/**
 	 * @param Force Whether to create the Section on Filename if it did not exist previously.
 	 * @param Const If Const (and not Force), then it will not modify File->Dirty. If not Const (or Force is true), then File->Dirty will be set to true.
 	 */
-    UE_DEPRECATED(5.4, "Use GetSection instead, and/or use the new AddToSection, etc APIs to modify sections without retrieving the section. See top of ConfigCacheIni.h for more info.")
-    CORE_API FConfigSection* GetSectionPrivate( const TCHAR* Section, const bool Force, const bool Const, const FString& Filename );
-    CORE_API const FConfigSection* GetSection( const TCHAR* Section, const bool Force, const FString& Filename );
+	UE_DEPRECATED(5.4, "Use GetSection instead, and/or use the new AddToSection, etc APIs to modify sections without retrieving the section. See top of ConfigCacheIni.h for more info.")
+	CORE_API FConfigSection* GetSectionPrivate( const TCHAR* Section, const bool Force, const bool Const, const FString& Filename );
+
+	CORE_API const FConfigSection* GetSection( const TCHAR* Section, const bool Force, const FString& Filename );
 	CORE_API void SetString( const TCHAR* Section, const TCHAR* Key, const TCHAR* Value, const FString& Filename );
 	CORE_API void SetText( const TCHAR* Section, const TCHAR* Key, const FText& Value, const FString& Filename );
 	CORE_API bool RemoveKey( const TCHAR* Section, const TCHAR* Key, const FString& Filename );
