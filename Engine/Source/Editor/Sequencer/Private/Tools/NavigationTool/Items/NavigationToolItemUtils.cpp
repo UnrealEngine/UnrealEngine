@@ -167,7 +167,7 @@ FText SequenceDisplayNameWithModifyAndInactiveStatus(const TSharedPtr<FNavigatio
 	{
 		if (bIsDirty)
 		{
-			OutText = FText::Format(NSLOCTEXT("Sequencer", "ActiveDirtySequenceLabel", "{0}*"), NewSequenceName);
+			OutText = FText::Format(NSLOCTEXT("Sequencer", "ActiveDirtySequenceFormat", "{0}*"), NewSequenceName);
 		}
 	}
 	else
@@ -176,12 +176,12 @@ FText SequenceDisplayNameWithModifyAndInactiveStatus(const TSharedPtr<FNavigatio
 
 		if (bIsDirty)
 		{
-			OutText = FText::Format(NSLOCTEXT("Sequencer", "InactiveDirtySequenceLabel", "{0}* [{1}]")
+			OutText = FText::Format(NSLOCTEXT("Sequencer", "InactiveDirtySequenceFormat", "{0}* [{1}]")
 				, NewSequenceName, InactiveSequenceLabel);
 		}
 		else
 		{
-			OutText = FText::Format(NSLOCTEXT("Sequencer", "InactiveDirtySequenceLabel", "{0} [{1}]")
+			OutText = FText::Format(NSLOCTEXT("Sequencer", "InactiveSequenceFormat", "{0} [{1}]")
 				, NewSequenceName, InactiveSequenceLabel);
 		}
 	}

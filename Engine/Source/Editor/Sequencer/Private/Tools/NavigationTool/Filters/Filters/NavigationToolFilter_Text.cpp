@@ -57,7 +57,7 @@ FText FNavigationToolFilter_Text::GetDisplayName() const
 
 FText FNavigationToolFilter_Text::GetToolTipText() const
 {
-	return LOCTEXT("NavigationToolFilter_Text", "Show only items that match the input text");
+	return LOCTEXT("NavigationToolFilter_TextTooltip", "Show only items that match the input text");
 }
 
 FString FNavigationToolFilter_Text::GetName() const
