@@ -307,6 +307,7 @@ export type JobQuery = {
 	streamId?: string;
 	name?: string;
 	template?: string[];
+	t?: string[];
 	state?: string[];
 	outcome?: string[];
 	minChange?: number;
