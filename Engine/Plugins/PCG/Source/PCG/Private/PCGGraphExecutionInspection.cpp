@@ -105,9 +105,6 @@ void FPCGGraphExecutionInspection::StoreInspectionData(const FPCGStack* InStack,
 		return;
 	}
 
-	InInputData.MarkUsage(EPCGDataUsage::ComponentInspectionData);
-	InOutputData.MarkUsage(EPCGDataUsage::ComponentInspectionData);
-
 	// Notify component that this task executed. Useful for editor visualization.
 	NotifyNodeExecuted(InNode, InStack, InTimer, bUsedCache);
 
@@ -129,6 +126,9 @@ void FPCGGraphExecutionInspection::StoreInspectionData(const FPCGStack* InStack,
 
 	if (IsInspecting())
 	{
+		InInputData.MarkUsage(EPCGDataUsage::ComponentInspectionData);
+		InOutputData.MarkUsage(EPCGDataUsage::ComponentInspectionData);
+
 		auto StorePinInspectionDataFromNode = [](const FPCGStack* InStack, const TArray<TObjectPtr<UPCGPin>>& InPins, const FPCGDataCollection& InData, TMap<FPCGStack, FPCGDataCollection>& InOutInspectionCache)
 		{
 			for (const UPCGPin* Pin : InPins)
