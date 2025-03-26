@@ -18,6 +18,10 @@
 #include "ImageComparer.h"
 #endif
 
+#ifdef __APPLE__
+#include "TargetConditionals.h"
+#endif
+
 #include <cfloat>
 #include <memory>
 #include <exception>
@@ -92,9 +96,6 @@ void FCompareBasepassShaders::GetTests(TArray<FString>& OutBeautifiedNames, TArr
  */
 bool FCompareBasepassShaders::RunTest(const FString& Parameters)
 {
-#ifdef __APPLE__
-#include "TargetConditionals.h"
-#endif
 // Mac platforms have some bugs that prevent some of the angles from working correctly
 #if defined(__APPLE__)// && TARGET_OS_IPHONE
 #define NUM_CAMERAS 11
