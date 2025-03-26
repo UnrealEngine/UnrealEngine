@@ -247,7 +247,6 @@ namespace Jupiter.FunctionalTests.References
 	{
 		protected ReferencesTests(string namespaceSuffix)
 		{
-			NamespaceSuffix = namespaceSuffix;
 			TestNamespace = new NamespaceId($"test-namespace-{namespaceSuffix}");
 			TestNamespaceNoOverwrite = new NamespaceId($"test-namespace-no-overwrite-{namespaceSuffix}");
 			NamespaceToBeDeleted = new NamespaceId($"test-namespace-delete-{namespaceSuffix}");
@@ -261,7 +260,6 @@ namespace Jupiter.FunctionalTests.References
 		protected NamespaceId TestNamespace { get; init; }
 		protected NamespaceId TestNamespaceNoOverwrite { get; init; }
 		protected NamespaceId NamespaceToBeDeleted { get; init; }
-		private string NamespaceSuffix { get; }
 
 		[TestInitialize]
 		public async Task SetupAsync()

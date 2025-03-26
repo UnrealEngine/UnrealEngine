@@ -6,7 +6,6 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using EpicGames.Horde.Storage;
-using Jupiter.Common;
 using Jupiter.Implementation.Blob;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -22,8 +21,6 @@ namespace Jupiter.Implementation
 	public class RefStoreConsistencyCheckService : PollingService<ConsistencyState>
 	{
 		private readonly IOptionsMonitor<ConsistencyCheckSettings> _settings;
-		private readonly IOptionsMonitor<UnrealCloudDDCSettings> _unrealCloudDDCSettings;
-		private readonly IServiceProvider _provider;
 		private readonly ILeaderElection _leaderElection;
 		private readonly IRefService _refService;
 		private readonly IReferencesStore _referencesStore;
@@ -31,18 +28,15 @@ namespace Jupiter.Implementation
 		private readonly IBlobIndex _blobIndex;
 		private readonly Tracer _tracer;
 		private readonly ILogger _logger;
-		private readonly INamespacePolicyResolver _policyResolver;
 
 		protected override bool ShouldStartPolling()
 		{
 			return _settings.CurrentValue.EnableRefStoreChecks;
 		}
 
-		public RefStoreConsistencyCheckService(IOptionsMonitor<ConsistencyCheckSettings> settings, IOptionsMonitor<UnrealCloudDDCSettings> unrealCloudDDCSettings, IServiceProvider provider, ILeaderElection leaderElection, IRefService refService, IBlobIndex blobIndex, Tracer tracer, ILogger<RefStoreConsistencyCheckService> logger, INamespacePolicyResolver policyResolver, IReferencesStore referencesStore, IPeerStatusService peerStatusService) : base(serviceName: nameof(RefStoreConsistencyCheckService), TimeSpan.FromSeconds(settings.CurrentValue.ConsistencyCheckPollFrequencySeconds), new ConsistencyState(), logger)
+		public RefStoreConsistencyCheckService(IOptionsMonitor<ConsistencyCheckSettings> settings, ILeaderElection leaderElection, IRefService refService, IBlobIndex blobIndex, Tracer tracer, ILogger<RefStoreConsistencyCheckService> logger, IReferencesStore referencesStore, IPeerStatusService peerStatusService) : base(serviceName: nameof(RefStoreConsistencyCheckService), TimeSpan.FromSeconds(settings.CurrentValue.ConsistencyCheckPollFrequencySeconds), new ConsistencyState(), logger)
 		{
 			_settings = settings;
-			_unrealCloudDDCSettings = unrealCloudDDCSettings;
-			_provider = provider;
 			_leaderElection = leaderElection;
 			_refService = refService;
 			_referencesStore = referencesStore;
@@ -50,7 +44,6 @@ namespace Jupiter.Implementation
 			_blobIndex = blobIndex;
 			_tracer = tracer;
 			_logger = logger;
-			_policyResolver = policyResolver;
 		}
 
 		public override async Task<bool> OnPollAsync(ConsistencyState state, CancellationToken cancellationToken = default)

@@ -25,7 +25,6 @@ namespace Jupiter.Implementation
 		private readonly ILeaderElection _leaderElection;
 		private readonly IBlobIndex _blobIndex;
 		private readonly IBlobService _blobService;
-		private readonly INamespacePolicyResolver _namespacePolicyResolver;
 		private readonly Tracer _tracer;
 		private readonly ILogger _logger;
 
@@ -34,14 +33,13 @@ namespace Jupiter.Implementation
 			return _settings.CurrentValue.EnableBlobIndexChecks;
 		}
 
-		public BlobIndexConsistencyCheckService(IOptionsMonitor<ConsistencyCheckSettings> settings, IOptionsMonitor<JupiterSettings> jupiterSettings, ILeaderElection leaderElection, IBlobIndex blobIndex, IBlobService blobService, INamespacePolicyResolver namespacePolicyResolver, Tracer tracer, ILogger<BlobIndexConsistencyCheckService> logger) : base(serviceName: nameof(BlobIndexConsistencyCheckService), TimeSpan.FromSeconds(settings.CurrentValue.ConsistencyCheckPollFrequencySeconds), new BlobIndexConsistencyState(), logger)
+		public BlobIndexConsistencyCheckService(IOptionsMonitor<ConsistencyCheckSettings> settings, IOptionsMonitor<JupiterSettings> jupiterSettings, ILeaderElection leaderElection, IBlobIndex blobIndex, IBlobService blobService, Tracer tracer, ILogger<BlobIndexConsistencyCheckService> logger) : base(serviceName: nameof(BlobIndexConsistencyCheckService), TimeSpan.FromSeconds(settings.CurrentValue.ConsistencyCheckPollFrequencySeconds), new BlobIndexConsistencyState(), logger)
 		{
 			_settings = settings;
 			_jupiterSettings = jupiterSettings;
 			_leaderElection = leaderElection;
 			_blobIndex = blobIndex;
 			_blobService = blobService;
-			_namespacePolicyResolver = namespacePolicyResolver;
 			_tracer = tracer;
 			_logger = logger;
 		}

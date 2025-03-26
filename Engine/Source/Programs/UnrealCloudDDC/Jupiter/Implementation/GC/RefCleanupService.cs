@@ -23,15 +23,13 @@ namespace Jupiter.Implementation
 	{
 		private readonly IOptionsMonitor<GCSettings> _settings;
 		private readonly ILeaderElection _leaderElection;
-		private readonly IReferencesStore _referencesStore;
 		private volatile bool _alreadyPolling;
 		private readonly ILogger _logger;
 
-		public RefCleanupService(IOptionsMonitor<GCSettings> settings, IRefCleanup refCleanup, ILeaderElection leaderElection, IReferencesStore referencesStore, ILogger<RefCleanupService> logger) : base(serviceName: nameof(RefCleanupService), settings.CurrentValue.RefCleanupPollFrequency, new RefCleanupState(refCleanup), logger, startAtRandomTime: false)
+		public RefCleanupService(IOptionsMonitor<GCSettings> settings, IRefCleanup refCleanup, ILeaderElection leaderElection, ILogger<RefCleanupService> logger) : base(serviceName: nameof(RefCleanupService), settings.CurrentValue.RefCleanupPollFrequency, new RefCleanupState(refCleanup), logger, startAtRandomTime: false)
 		{
 			_settings = settings;
 			_leaderElection = leaderElection;
-			_referencesStore = referencesStore;
 			_logger = logger;
 		}
 
