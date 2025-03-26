@@ -53,6 +53,8 @@ struct FUploadParams
 	int32 MaxConcurrentUploads = 16;
 	int32 MaxTocListCount = 10000;
 	int32 MaxTocDownloadCount = 100;
+	EOnDemandTocFlags TocFlags = EOnDemandTocFlags::None;
+
 	bool bDeleteContainerFiles = true;
 	bool bDeletePakFiles = true;
 	bool bPerContainerTocs = false;
@@ -133,6 +135,24 @@ static FUploadParams BuildUploadParams(const FContext& Context)
 	Ret.MaxConcurrentUploads	= Context.Get<int32>(TEXT("-MaxConcurrentUploads"),			Ret.MaxConcurrentUploads);
 	Ret.MaxTocListCount			= Context.Get<int32>(TEXT("-MaxTocListCount"),				Ret.MaxTocListCount);
 	Ret.MaxTocDownloadCount		= Context.Get<int32>(TEXT("-MaxTocDownloadCount"),			Ret.MaxTocDownloadCount);
+
+	const bool bStreamOnDemand	= Context.Get<bool>(TEXT("-StreamOnDemand"),				false);
+	const bool bInstallOnDemand	= Context.Get<bool>(TEXT("-InstallOnDemand"),				false);
+
+	if (bStreamOnDemand)
+	{
+		Ret.TocFlags |= EOnDemandTocFlags::StreamOnDemand;
+	}
+	else if (bInstallOnDemand)
+	{
+		Ret.TocFlags |= EOnDemandTocFlags::InstallOnDemand;
+	}
+	else
+	{
+		const EOnDemandTocFlags FallbackFlags = EOnDemandTocFlags::StreamOnDemand;
+		UE_LOG(LogIas, Warning, TEXT("No TOC flags was specified, falling back to '%s'"), *LexToString(FallbackFlags));
+		Ret.TocFlags = FallbackFlags;
+	}
 
 	Ret.bDeleteContainerFiles	= !Context.Get<bool>(TEXT("-KeepContainerFiles"),			!Ret.bDeleteContainerFiles);
 	Ret.bDeletePakFiles			= !Context.Get<bool>(TEXT("-KeepPakFiles"),					!Ret.bDeletePakFiles);
@@ -546,6 +566,7 @@ static TIoStatusOr<FUploadResult> UploadContainerFiles(
 	uint64 TotalUploadedBytes = 0;
 
 	FOnDemandToc OnDemandToc;
+	OnDemandToc.Header.Flags = static_cast<uint32>(UploadParams.TocFlags);
 	OnDemandToc.Containers.Reserve(ContainerFiles.Num());
 
 	// Map of the .utoc paths that we have created ondemand containers for, indexed by their hash so that the paths can
@@ -822,6 +843,7 @@ static TIoStatusOr<FUploadResult> UploadContainerFiles(
 		UE_LOG(LogIas, Display, TEXT("%-15s: %s"), TEXT("TargetPlatform"), *UploadParams.TargetPlatform);
 		UE_LOG(LogIas, Display, TEXT("%-15s: %s"), TEXT("BuildVersion"), *UploadParams.BuildVersion);
 		UE_LOG(LogIas, Display, TEXT("%-15s: %s"), TEXT("TOC path"), *UploadResult.TocPath);
+		UE_LOG(LogIas, Display, TEXT("%-15s: %s"), TEXT("TOC flags"), *LexToString(UploadParams.TocFlags));
 		UE_LOG(LogIas, Display, TEXT("%-15s: %.2lf KiB"), TEXT("TOC size"), double(UploadResult.TocSize) / 1024.0);
 		UE_LOG(LogIas, Display, TEXT("%-15s: %.2lf second(s)"), TEXT("Duration"), Duration);
 		UE_LOG(LogIas, Display, TEXT(""));
@@ -938,6 +960,8 @@ static FCommand UploadCommand(
 		TArgument<bool>(TEXT("-WriteTocToDisk"),		TEXT("Output the TOC to disk as well as uploading")),
 		TArgument<bool>(TEXT("-PerContainerTocs"),		TEXT("Whether to generate TOC's for each container file(s)")),
 		TArgument<bool>(TEXT("-IgnoreContainerFlags"),	TEXT("Whether to ignore the OnDemand container flag")),
+		TArgument<bool>(TEXT("-StreamOnDemand"),		TEXT("Set the content to be streamed on-demand")),
+		TArgument<bool>(TEXT("-InstallOnDemand"),		TEXT("Set the content to be installed on-demand")),
 		TArgument<int32>(TEXT("-MaxConcurrentUploads"),	TEXT("Number of simultaneous uploads")),
 		TArgument<int32>(TEXT("-MaxTocListCount"),		TEXT("Maximum number of TOC file(s) to list from the bucket")),
 		TArgument<int32>(TEXT("-MaxTocDownloadCount"),	TEXT("Maximum number of TOC file(s) to download")),

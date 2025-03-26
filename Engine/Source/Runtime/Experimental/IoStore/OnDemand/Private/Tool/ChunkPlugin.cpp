@@ -247,7 +247,26 @@ static int32 ChunkPluginCommandEntry(const FContext& Context)
 	const FString IntermediateFolder	= FString(Context.Get<FStringView>(TEXT("-IntermediateFolder"), FString()));
 	FString SettingsFile				= FString(Context.Get<FStringView>(TEXT("-SettingsFile"), FString()));
 	FString OutputStatsJson				= FString(Context.Get<FStringView>(TEXT("-OutputStatsJson"), FString()));
-	
+
+	const bool bStreamOnDemand			= Context.Get<bool>(TEXT("-StreamOnDemand"), false);
+	const bool bInstallOnDemand			= Context.Get<bool>(TEXT("-InstallOnDemand"), false);
+
+	EOnDemandTocFlags TocFlags = EOnDemandTocFlags::None;
+	if (bStreamOnDemand)
+	{
+		TocFlags |= EOnDemandTocFlags::StreamOnDemand;
+	}
+	else if (bInstallOnDemand)
+	{
+		TocFlags |= EOnDemandTocFlags::InstallOnDemand;
+	}
+	else
+	{
+		const EOnDemandTocFlags FallbackFlags = EOnDemandTocFlags::InstallOnDemand;
+		UE_LOG(LogIoStore, Warning, TEXT("No TOC flags was specified, falling back to '%s'"), *LexToString(FallbackFlags));
+		TocFlags = FallbackFlags;
+	}
+
 	FS3Params S3Params(Context);
 
 	const bool bIncludeSigPak			= Context.Get<bool>(TEXT("-IncludeSigPak"), false);
@@ -274,6 +293,7 @@ static int32 ChunkPluginCommandEntry(const FContext& Context)
 	UE_LOG(LogIoStore, Display, TEXT("\tOutputStatsJson: %s"), *OutputStatsJson);
 	UE_LOG(LogIoStore, Display, TEXT("\tIncludeSigPak: %s"), bIncludeSigPak ? TEXT("true") : TEXT("false"));
 	UE_LOG(LogIoStore, Display, TEXT("\tDeleteContainerFiles: %s"), bDeleteContainerFiles ? TEXT("true") : TEXT("false"));
+	UE_LOG(LogIoStore, Display, TEXT("\tTOC flags: '%s'"), *LexToString(TocFlags));
 
 	IFileManager& FileMgr = IFileManager::Get();
 
@@ -358,6 +378,7 @@ static int32 ChunkPluginCommandEntry(const FContext& Context)
 	UE_LOG(LogIoStore, Display, TEXT("Found %d container files(s)"), ContainerFilenames.Num());
 
 	FOnDemandToc OnDemandToc;
+	OnDemandToc.Header.Flags = static_cast<uint32>(TocFlags);
 	//OnDemandToc.Header.ChunksDirectory = TODO 
 	OnDemandToc.Containers.Reserve(ContainerFilenames.Num());
 
@@ -737,6 +758,8 @@ static FCommand ChunkPluginCommand(
 		TArgument<FStringView>(TEXT("-OutputStatsJson"),	TEXT("Path to write a json file with statistics.")),
 		TArgument<bool>(TEXT("-IncludeSigPak"),				TEXT("Include .sig and .pak file in the uondemandtoc")),
 		TArgument<bool>(TEXT("-KeepContainerFiles"),		TEXT("Should we keep the container files after processing them.")),
+		TArgument<bool>(TEXT("-StreamOnDemand"),			TEXT("Set the content to be streamed on-demand")),
+		TArgument<bool>(TEXT("-InstallOnDemand"),			TEXT("Set the content to be installed on-demand")),
 		TArgument<FStringView>(TEXT("-BucketPrefix"),		TEXT("Path to prefix to bucket objects")),
 		TArgument<int32>(TEXT("-MaxConcurrentUploads"),		TEXT("Number of simultaneous uploads")),
 		S3Arguments,

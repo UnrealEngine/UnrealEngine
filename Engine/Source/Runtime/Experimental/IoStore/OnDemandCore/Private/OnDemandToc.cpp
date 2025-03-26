@@ -4,13 +4,14 @@
 
 #include "HAL/FileManager.h"
 #include "HAL/FileManagerGeneric.h"
+#include "Misc/EnumClassFlags.h"
 #include "Misc/Paths.h"
 #include "Misc/PathViews.h"
+#include "Misc/StringBuilder.h"
 #include "Serialization/Archive.h"
 #include "Serialization/CompactBinarySerialization.h"
 #include "Serialization/CompactBinaryWriter.h"
 #include "Serialization/CustomVersion.h"
-#include "Serialization/MemoryReader.h"
 
 namespace UE::IoStore
 {
@@ -106,10 +107,15 @@ FArchive& operator<<(FArchive& Ar, FOnDemandTocHeader& Header)
 		return Ar;
 	}
 
-	Ar << Header.ChunkVersion;
+	Ar << Header.Flags;
 	Ar << Header.BlockSize;
 	Ar << Header.CompressionFormat;
 	Ar << Header.ChunksDirectory;
+
+	if (Ar.IsLoading() && (Header.Version < uint32(EOnDemandTocVersion::TocFlags)))
+	{
+		Header.Flags = 0; 
+	}
 
 	return Ar;
 }
@@ -119,7 +125,7 @@ FCbWriter& operator<<(FCbWriter& Writer, const FOnDemandTocHeader& Header)
 	Writer.BeginObject();
 	Writer.AddInteger(UTF8TEXTVIEW("Magic"), Header.Magic);
 	Writer.AddInteger(UTF8TEXTVIEW("Version"), Header.Version);
-	Writer.AddInteger(UTF8TEXTVIEW("ChunkVersion"), Header.ChunkVersion);
+	Writer.AddInteger(UTF8TEXTVIEW("Flags"), Header.Flags);
 	Writer.AddInteger(UTF8TEXTVIEW("BlockSize"), Header.BlockSize);
 	Writer.AddString(UTF8TEXTVIEW("CompressionFormat"), Header.CompressionFormat);
 	Writer.AddString(UTF8TEXTVIEW("ChunksDirectory"), Header.ChunksDirectory);
@@ -134,7 +140,7 @@ bool LoadFromCompactBinary(FCbFieldView Field, FOnDemandTocHeader& OutTocHeader)
 	{
 		OutTocHeader.Magic = Obj["Magic"].AsUInt64();
 		OutTocHeader.Version = Obj["Version"].AsUInt32();
-		OutTocHeader.ChunkVersion = Obj["ChunkVersion"].AsUInt32();
+		OutTocHeader.Flags = Obj["Flags"].AsUInt32();
 		OutTocHeader.BlockSize = Obj["BlockSize"].AsUInt32();
 		OutTocHeader.CompressionFormat = FString(Obj["CompressionFormat"].AsString());
 		OutTocHeader.ChunksDirectory = FString(Obj["ChunksDirectory"].AsString());
@@ -656,3 +662,46 @@ TIoStatusOr<FOnDemandToc> FOnDemandToc::LoadFromFile(const FString& FilePath, bo
 }
 
 } // namespace UE::IoStore
+
+////////////////////////////////////////////////////////////////////////////////
+void LexToString(UE::IoStore::EOnDemandTocFlags TocFlags, FStringBuilderBase& Out)
+{
+	using namespace UE::IoStore;
+
+	static const TCHAR* FlagText[]
+	{
+		TEXT("None"),
+		TEXT("InstallOnDemand"),
+		TEXT("StreamOnDemand"),
+	};
+
+	if (TocFlags == EOnDemandTocFlags::None)
+	{
+		Out << FlagText[0];
+		return;
+	}
+
+	constexpr uint32 BitCount = 1 + FMath::CountTrailingZerosConstExpr(
+		static_cast<std::underlying_type_t<EOnDemandTocFlags>>(EOnDemandTocFlags::Last));
+	static_assert(UE_ARRAY_COUNT(FlagText) == BitCount + 1, "Please update flag text list");
+
+	for (int32 Idx = 0; Idx < BitCount; ++Idx)
+	{
+		const EOnDemandTocFlags FlagToTest = static_cast<EOnDemandTocFlags>(1 << Idx);
+		if (EnumHasAnyFlags(TocFlags, FlagToTest))
+		{
+			if (Out.Len())
+			{
+				Out << TEXT("|");
+			}
+			Out << FlagText[Idx + 1];
+		}
+	}
+}
+
+FString LexToString(UE::IoStore::EOnDemandTocFlags TocFlags)
+{
+	TStringBuilder<128> Sb;
+	LexToString(TocFlags, Sb);
+	return FString::ConstructFromPtrSize(Sb.ToString(), Sb.Len());
+}

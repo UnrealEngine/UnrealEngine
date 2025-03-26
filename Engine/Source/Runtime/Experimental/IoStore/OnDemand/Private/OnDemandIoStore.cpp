@@ -1314,13 +1314,21 @@ FIoStatus FOnDemandIoStore::TickMountRequest(FMountRequest& MountRequest)
 	{
 		if (EnumHasAnyFlags(Args.Options, EOnDemandMountOptions::StreamOnDemand))
 		{
-			EnumAddFlags(Container->Flags, EOnDemandContainerFlags::StreamOnDemand);
+			if (!EnumHasAnyFlags(Container->Flags, EOnDemandContainerFlags::StreamOnDemand))
+			{
+				UE_LOG(LogIoStoreOnDemand, Log, TEXT("Overriding container flag 'StreamOnDemand' from mount option"));
+				EnumAddFlags(Container->Flags, EOnDemandContainerFlags::StreamOnDemand);
+			}
 
 			Container->IasHostGroup = FHostGroupManager::Get().Find(FName("DefaultOnDemand"));
 		}
 		else if (EnumHasAnyFlags(Args.Options, EOnDemandMountOptions::InstallOnDemand))
 		{
-			EnumAddFlags(Container->Flags, EOnDemandContainerFlags::InstallOnDemand);
+			if (!EnumHasAnyFlags(Container->Flags, EOnDemandContainerFlags::InstallOnDemand))
+			{
+				UE_LOG(LogIoStoreOnDemand, Log, TEXT("Overriding container flag 'InstallOnDemand' from mount option"));
+				EnumAddFlags(Container->Flags, EOnDemandContainerFlags::InstallOnDemand);
+			}
 
 			if (EnumHasAnyFlags(Args.Options, EOnDemandMountOptions::WithSoftReferences))
 			{
@@ -1938,6 +1946,7 @@ void FOnDemandIoStore::CreateContainersFromToc(
 		}
 	}
 
+	const EOnDemandTocFlags TocFlags = static_cast<EOnDemandTocFlags>(Toc.Header.Flags);
 	for (FOnDemandTocContainerEntry& ContainerEntry : Toc.Containers)
 	{
 		if (ExistingContainers.Contains(ContainerEntry.ContainerName))
@@ -1963,6 +1972,14 @@ void FOnDemandIoStore::CreateContainersFromToc(
 		if (EnumHasAnyFlags(ContainerFlags, EIoContainerFlags::Encrypted))
 		{
 			EnumAddFlags(Container->Flags, EOnDemandContainerFlags::Encrypted);
+		}
+		if (EnumHasAnyFlags(TocFlags, EOnDemandTocFlags::InstallOnDemand))
+		{
+			EnumAddFlags(Container->Flags, EOnDemandContainerFlags::InstallOnDemand);
+		}
+		else if (EnumHasAnyFlags(TocFlags, EOnDemandTocFlags::StreamOnDemand))
+		{
+			EnumAddFlags(Container->Flags, EOnDemandContainerFlags::StreamOnDemand);
 		}
 
 		//TODO: Sort before uploading

@@ -2,10 +2,12 @@
 
 #pragma once
 
+#include "Containers/StringFwd.h"
 #include "IO/IoChunkId.h"
 #include "IO/IoContainerId.h"
 #include "IO/IoHash.h"
 #include "IO/IoStatus.h"
+#include "Misc/EnumClassFlags.h"
 
 #define UE_API IOSTOREONDEMANDCORE_API
 
@@ -30,20 +32,22 @@ enum class EOnDemandTocVersion : uint32
 	AdditionalFiles	= 7,
 	TagSets			= 8,
 	ContainerFlags	= 9,
+	TocFlags		= 10,
 
 	LatestPlusOne,
 	Latest			= (LatestPlusOne - 1)
 };
 
 ///////////////////////////////////////////////////////////////////////////////
-enum class EOnDemandChunkVersion : uint32
+enum class EOnDemandTocFlags : uint32
 {
-	Invalid			= 0,
-	Initial			= 1,
+	None			= 0,
+	InstallOnDemand	= (1 << 0),
+	StreamOnDemand	= (1 << 1),
 
-	LatestPlusOne,
-	Latest			= (LatestPlusOne - 1)
+	Last			= StreamOnDemand
 };
+ENUM_CLASS_FLAGS(EOnDemandTocFlags);
 
 ///////////////////////////////////////////////////////////////////////////////
 struct FTocMeta
@@ -65,7 +69,7 @@ struct FOnDemandTocHeader
 
 	uint64	Magic = ExpectedMagic;
 	uint32	Version = uint32(EOnDemandTocVersion::Latest);
-	uint32	ChunkVersion = uint32(EOnDemandChunkVersion::Latest);
+	uint32	Flags = uint32(EOnDemandTocFlags::None);
 	uint32	BlockSize = 0;
 	FString CompressionFormat;
 	FString ChunksDirectory;
@@ -192,5 +196,9 @@ struct FOnDemandToc
 UE_API bool LoadFromCompactBinary(FCbFieldView Field, FOnDemandToc& OutToc);
 
 } // namespace UE::IoStore
+
+////////////////////////////////////////////////////////////////////////////////
+UE_API void LexToString(UE::IoStore::EOnDemandTocFlags TocFlags, FStringBuilderBase& Out);
+UE_API FString LexToString(UE::IoStore::EOnDemandTocFlags TocFlags);
 
 #undef UE_API
