@@ -184,9 +184,8 @@ public:
 	 */
 	virtual void BuildObjectBindingContextMenu(FMenuBuilder& MenuBuilder, const TArray<FGuid>& ObjectBindings, const UClass* ObjectClass) {}
 
-
 	/**
-	 * Builds an edit widget for the outliner nodes which represent tracks which are edited by this editor.
+	 * Builds a widget for the add column for outliner nodes which represent tracks which are edited by this editor.
 	 * @param ObjectBinding The object binding associated with the track being edited by this editor.
 	 * @param Track The track being edited by this editor.
 	 * @param Params Parameter struct containing data relevant to the edit widget
@@ -194,6 +193,14 @@ public:
 	 */
 	virtual TSharedPtr<SWidget> BuildOutlinerEditWidget(const FGuid& ObjectBinding, UMovieSceneTrack* Track, const FBuildEditWidgetParams& Params) = 0;
 
+	/**
+	 * Builds a widget for the edit column for outliner nodes which represent tracks which are edited by this editor.
+	 * @param ObjectBinding The object binding associated with the track being edited by this editor.
+	 * @param Track The track being edited by this editor.
+	 * @param Params Parameter struct containing data relevant to the edit widget
+	 * @returns The the widget to display in the outliner, or an empty shared ptr if not widget is to be displayed.
+	 */
+	virtual TSharedPtr<SWidget> BuildOutlinerEditColumnWidget(const FGuid& ObjectBinding, UMovieSceneTrack* Track, const FBuildEditWidgetParams& Params) = 0;
 
 	/**
 	 * Builds an outliner column widget for the outliner nodes which represent tracks which are edited by this editor.

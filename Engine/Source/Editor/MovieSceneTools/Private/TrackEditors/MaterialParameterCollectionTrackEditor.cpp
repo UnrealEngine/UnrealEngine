@@ -33,6 +33,7 @@
 #include "MovieSceneSection.h"
 #include "MovieSceneSequence.h"
 #include "MovieSceneTrack.h"
+#include "PropertyCustomizationHelpers.h"
 #include "ScopedTransaction.h"
 #include "Sections/MovieSceneParameterSection.h"
 #include "Sections/ParameterSection.h"
@@ -109,69 +110,6 @@ TSharedRef<SWidget> CreateAssetPicker(FOnAssetSelected OnAssetSelected, FOnAsset
 			ContentBrowserModule.Get().CreateAssetPicker(AssetPickerConfig)
 		];
 }
-
-void FMaterialParameterCollectionTrackEditor::BuildTrackContextMenu(FMenuBuilder& MenuBuilder, UMovieSceneTrack* Track)
-{
-	UMovieSceneMaterialParameterCollectionTrack* MPCTrack = Cast<UMovieSceneMaterialParameterCollectionTrack>(Track);
-
-	auto AssignAsset = [MPCTrack](const FAssetData& InAssetData)
-	{
-		UMaterialParameterCollection* MPC = Cast<UMaterialParameterCollection>(InAssetData.GetAsset());
-
-		if (MPC)
-		{
-			FScopedTransaction Transaction(LOCTEXT("SetAssetTransaction", "Assign Material Parameter Collection"));
-			MPCTrack->Modify();
-			MPCTrack->SetDisplayName(FText::FromString(MPC->GetName()));
-			MPCTrack->MPC = MPC;
-		}
-
-		FSlateApplication::Get().DismissAllMenus();
-	};
-
-	auto AssignAssetEnterPressed = [AssignAsset](const TArray<FAssetData>& InAssetData)
-	{
-		if (InAssetData.Num() > 0)
-		{
-			AssignAsset(InAssetData[0].GetAsset());
-		}
-	};
-
-	auto SubMenuCallback = [this, AssignAsset, AssignAssetEnterPressed](FMenuBuilder& SubMenuBuilder)
-	{
-		SubMenuBuilder.AddWidget(CreateAssetPicker(FOnAssetSelected::CreateLambda(AssignAsset), FOnAssetEnterPressed::CreateLambda(AssignAssetEnterPressed), GetSequencer()), FText::GetEmpty(), true);
-	};
-
-	UMaterialParameterCollection* MPC = MPCTrack ? MPCTrack->MPC : nullptr;
-
-	MenuBuilder.AddMenuEntry(
-		FText::Format(LOCTEXT("SelectAssetFormat", "Select {0}"), MPC ? FText::FromString(MPC->GetName()) : FText::GetEmpty()),
-		FText::Format(LOCTEXT("SelectAssetTooltipFormat", "Select {0}"), MPC ? FText::FromString(MPC->GetName()) : FText::GetEmpty()),
-		FSlateIcon(),
-		FUIAction(FExecuteAction::CreateRaw(this, &FMaterialParameterCollectionTrackEditor::OnSelectMPC, MPC),
-				  FCanExecuteAction::CreateLambda([MPC] { return MPC != nullptr; }))
-	);
-
-	MenuBuilder.AddSubMenu(
-		LOCTEXT("SetAsset", "Set Asset"),
-		LOCTEXT("SetAsset_ToolTip", "Sets the Material Parameter Collection that this track animates."),
-		FNewMenuDelegate::CreateLambda(SubMenuCallback)
-	);
-}
-
-void FMaterialParameterCollectionTrackEditor::OnSelectMPC(UMaterialParameterCollection* MPC)
-{
-	if (!MPC)
-	{
-		return;
-	}
-
-	TArray<UObject*> ObjectsToFocus;
-	ObjectsToFocus.Add(MPC);
-
-	GEditor->SyncBrowserToObjects(ObjectsToFocus);
-}
-
 
 void FMaterialParameterCollectionTrackEditor::BuildAddTrackMenu(FMenuBuilder& MenuBuilder)
 {
@@ -271,6 +209,51 @@ TSharedPtr<SWidget> FMaterialParameterCollectionTrackEditor::BuildOutlinerEditWi
 	FOnGetContent MenuContent = FOnGetContent::CreateSP(this, &FMaterialParameterCollectionTrackEditor::OnGetAddParameterMenuContent, MPCTrack, Params.RowIndex, Params.TrackInsertRowIndex);
 
 	return UE::Sequencer::MakeAddButton(LOCTEXT("AddParameterButton", "Parameter"), MenuContent, Params.ViewModel);
+}
+
+TSharedPtr<SWidget> FMaterialParameterCollectionTrackEditor::BuildOutlinerEditColumnWidget(const FGuid& ObjectBinding, UMovieSceneTrack* Track, const FBuildEditWidgetParams& Params)
+{
+	UMovieSceneMaterialParameterCollectionTrack* MPCTrack = Cast<UMovieSceneMaterialParameterCollectionTrack>(Track);
+	FOnGetContent MenuContent = FOnGetContent::CreateSP(this, &FMaterialParameterCollectionTrackEditor::OnGetAddParameterMenuContent, MPCTrack, Params.RowIndex, Params.TrackInsertRowIndex);
+
+	auto OnSetObjectLambda = [MPCTrack](const FAssetData& Asset) mutable
+	{
+		UMaterialParameterCollection* MPC = Cast<UMaterialParameterCollection>(Asset.GetAsset());
+
+		FScopedTransaction Transaction(LOCTEXT("SetAssetTransaction", "Assign Material Parameter Collection"));
+		MPCTrack->Modify();
+		MPCTrack->SetDisplayName(MPC ? FText::FromString(MPC->GetName()) : FText::GetEmpty());
+		MPCTrack->MPC = MPC;
+	};
+
+	auto GetObjectPathLambda = [MPCTrack]() -> FString
+	{
+		UMaterialParameterCollection* MPC = MPCTrack->MPC;
+		return MPC ? MPC->GetPathName() : FString();
+	};
+
+	TArray<FAssetData> AssetDataArray;
+
+	UMovieSceneSequence* Sequence = GetSequencer()->GetFocusedMovieSceneSequence();
+	AssetDataArray.Add((FAssetData)Sequence);
+
+	return SNew(SHorizontalBox)
+
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		[
+			SNew(SBox)
+			.WidthOverride(100.f)
+			[
+				SNew(SObjectPropertyEntryBox)
+				.DisplayBrowse(true)
+				.DisplayUseSelected(false)
+				.ObjectPath_Lambda(GetObjectPathLambda)
+				.AllowedClass(UMaterialParameterCollection::StaticClass())
+				.OnObjectChanged_Lambda(OnSetObjectLambda)
+				.OwnerAssetDataArray(AssetDataArray)
+			]
+		];
 }
 
 TSharedRef<SWidget> FMaterialParameterCollectionTrackEditor::OnGetAddParameterMenuContent(UMovieSceneMaterialParameterCollectionTrack* MPCTrack, int32 RowIndex, int32 TrackInsertRowIndex)

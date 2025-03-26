@@ -259,6 +259,22 @@ TSharedPtr<SWidget> FMovieSceneTrackEditor::BuildOutlinerColumnWidget(const FBui
 		{
 			return SNew(SKeyAreaEditorSwitcher, TopLevelChannel, Editor);
 		}
+
+		TAttribute<bool> IsHovered = MakeAttributeSP(Params.TreeViewRow, &ISequencerTreeViewRow::IsHovered);
+
+		FBuildEditWidgetParams EditWidgetParams(Params);
+		EditWidgetParams.NodeIsHovered = IsHovered;
+		EditWidgetParams.RowIndex = Params.TrackModel->GetRowIndex();
+		if (Params.ViewModel->FindAncestorOfType<ITrackExtension>())
+		{
+			EditWidgetParams.TrackInsertRowIndex = Params.TrackModel->GetRowIndex();
+		}
+		else if (Track && Track->SupportsMultipleRows())
+		{
+			EditWidgetParams.TrackInsertRowIndex = Track->GetMaxRowIndex() + 1;
+		}
+		TViewModelPtr<IObjectBindingExtension> ObjectBinding = Params.ViewModel->FindAncestorOfType<IObjectBindingExtension>();
+		return BuildOutlinerEditColumnWidget(ObjectBinding ? ObjectBinding->GetObjectGuid() : FGuid(), Track, EditWidgetParams);
 	}
 
 	if (ColumnName == FCommonOutlinerNames::Add)
@@ -341,7 +357,12 @@ TSharedPtr<SWidget> FMovieSceneTrackEditor::BuildOutlinerEditWidget(const FGuid&
 	}
 }
 
-void FMovieSceneTrackEditor::BuildTrackContextMenu(FMenuBuilder& MenuBuilder, UMovieSceneTrack* Track) 
+TSharedPtr<SWidget> FMovieSceneTrackEditor::BuildOutlinerEditColumnWidget(const FGuid& ObjectBinding, UMovieSceneTrack* Track, const FBuildEditWidgetParams& Params)
+{
+	return TSharedPtr<SWidget>();
+}
+
+void FMovieSceneTrackEditor::BuildTrackContextMenu(FMenuBuilder& MenuBuilder, UMovieSceneTrack* Track)
 {
 }
 
