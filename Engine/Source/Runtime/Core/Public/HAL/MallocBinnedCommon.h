@@ -632,8 +632,8 @@ protected:
 
 					if (!Result)
 					{
-						FScopeUnlock TempUnlock(&Allocator.ExternalAllocMutex);
-						OutOfMemory(PoolArraySize);
+						Allocator.ExternalAllocMutex.Unlock();
+						OutOfMemory(PoolArraySize);  // OutOfMemory is fatal and does not return
 					}
 
 					DefaultConstructItems<PoolInfo>(Result, NumPools);

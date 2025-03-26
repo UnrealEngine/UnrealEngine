@@ -638,8 +638,8 @@ void* FMallocBinned2::MallocExternalLarge(SIZE_T Size, uint32 Alignment)
 		Result = CachedOSPageAllocator.Allocate(AlignedSize, 0, &ExternalAllocMutex);
 		if (!Result)
 		{
-			FScopeUnlock TempUnlock(&ExternalAllocMutex);
-			OutOfMemory(AlignedSize);
+			ExternalAllocMutex.Unlock();
+			OutOfMemory(AlignedSize);  // OutOfMemory is fatal and does not return
 		}
 
 		Pool = Internal::GetOrCreatePoolInfo(*this, Result, FPoolInfo::ECanary::FirstFreeBlockIsOSAllocSize);

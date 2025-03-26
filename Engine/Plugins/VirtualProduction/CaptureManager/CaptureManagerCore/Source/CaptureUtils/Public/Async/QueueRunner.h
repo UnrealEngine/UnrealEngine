@@ -57,17 +57,21 @@ protected:
 
 	virtual uint32 Run() override
 	{
+		T Elem;
+	
 		while (bRunning.load())
 		{
 			Event->Wait();
 
-			FScopeLock Lock(&Mutex);
-			while (!Queue.IsEmpty())
+			for (;;)
 			{
-				T Elem;
-				Queue.Dequeue(Elem);
-
-				FScopeUnlock Unlock(&Mutex);
+				{
+					FScopeLock Lock(&Mutex);
+					if (!Queue.Dequeue(Elem))
+					{
+						break;
+					}
+				}
 
 				OnProcess.ExecuteIfBound(MoveTemp(Elem));
 			}
