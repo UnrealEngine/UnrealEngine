@@ -91,6 +91,10 @@ void UMovieGraphVideoOutputNode::OnReceiveImageDataImpl(UMovieGraphPipeline* InP
 		FImagePixelData* RawRenderPassData = RenderPassData.Value.Get();
 		const UE::MovieGraph::FMovieGraphSampleState* Payload = RawRenderPassData->GetPayload<UE::MovieGraph::FMovieGraphSampleState>();
 
+		// We can have multiple shots in one file, so we find/add the shot in case this is a new shot, and the counter will start over at zero.
+		MovieRenderGraph::IVideoCodecWriter::FLightweightSourceData& LightweightData = OutputWriter->CodecWriter->LightweightSourceData.FindOrAdd(Payload->TraversalContext.ShotIndex);
+		LightweightData.SubmittedFrameCount++;
+
 		// Pixel data pointer for the cropped result to ensure it stays in memory while the image write is processed
 		TUniquePtr<FImagePixelData> CroppedPixelData;
 		const bool bIsCropRectValid = !Payload->CropRectangle.IsEmpty();

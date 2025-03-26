@@ -13,6 +13,7 @@
 #include "MoviePipelineTelemetry.h"
 #include "MovieRenderPipelineCoreModule.h"
 #include "Styling/AppStyle.h"
+#include "SampleBuffer.h"
 
 UMovieGraphAppleProResNode::UMovieGraphAppleProResNode()
 	: Quality(EAppleProResEncoderCodec::ProRes_422LT)
@@ -80,10 +81,10 @@ TUniquePtr<MovieRenderGraph::IVideoCodecWriter> UMovieGraphAppleProResNode::Init
 	Options.bDropFrameTimecode = OutputSetting->bDropFrameTimecode;
 
 	// If OCIO is enabled, don't do additional color conversion
-	Options.bConvertToSrgb = !(EvaluatedNode->bOverride_OCIOConfiguration && EvaluatedNode->OCIOConfiguration.bIsEnabled && InInitializationContext.bAllowOCIO);
 	
 	TUniquePtr<FProResWriter> NewWriter = MakeUnique<FProResWriter>();
 	NewWriter->Writer = MakeUnique<FAppleProResEncoder>(Options);
+	NewWriter->bSkipColorConversions = (EvaluatedNode->bOverride_OCIOConfiguration && EvaluatedNode->OCIOConfiguration.bIsEnabled && InInitializationContext.bAllowOCIO);
 
 	CachedPipeline = InInitializationContext.Pipeline;
 	
@@ -104,6 +105,14 @@ bool UMovieGraphAppleProResNode::Initialize_EncodeThread(MovieRenderGraph::IVide
 
 void UMovieGraphAppleProResNode::WriteFrame_EncodeThread(MovieRenderGraph::IVideoCodecWriter* InWriter, FImagePixelData* InPixelData, TArray<FMovieGraphPassData>&& InCompositePasses, TObjectPtr<UMovieGraphEvaluatedConfig> InEvaluatedConfig, const FString& InBranchName)
 {
+	FProResWriter* CodecWriter = static_cast<FProResWriter*>(InWriter);
+
+	// If the writer was not initialized, don't try to finalize anything.
+	if (!CodecWriter->Writer)
+	{
+		return;
+	}
+
 	bool bIncludeCDOs = false;
 	constexpr bool bExactMatch = true;
 	const UMovieGraphAppleProResNode* EvaluatedNode = Cast<UMovieGraphAppleProResNode>(
@@ -113,8 +122,6 @@ void UMovieGraphAppleProResNode::WriteFrame_EncodeThread(MovieRenderGraph::IVide
 	bIncludeCDOs = true;
 	const UMovieGraphGlobalOutputSettingNode* OutputSettingNode =
 		InEvaluatedConfig->GetSettingForBranch<UMovieGraphGlobalOutputSettingNode>(GlobalsPinName, bIncludeCDOs, bExactMatch);
-	
-	const FProResWriter* CodecWriter = static_cast<FProResWriter*>(InWriter);
 	
 	const UE::MovieGraph::FMovieGraphSampleState* GraphPayload = InPixelData->GetPayload<UE::MovieGraph::FMovieGraphSampleState>();
 	
@@ -135,8 +142,9 @@ void UMovieGraphAppleProResNode::WriteFrame_EncodeThread(MovieRenderGraph::IVide
 		ProResPayload->ReferenceFrameNumber = GraphPayload->TraversalContext.Time.RootFrameNumber.Value;
 	}
 
-	// ProRes can handle quantization internally but expects sRGB to be applied to the incoming data.
-	const TUniquePtr<FImagePixelData> QuantizedPixelData = UE::MoviePipeline::QuantizeImagePixelDataToBitDepth(InPixelData, 8, ProResPayload, CodecWriter->Writer->GetOptions().bConvertToSrgb);
+	// ProRes can handle quantization internally but expects sRGB to be applied to the incoming data (Rec 709)
+	const bool bConvertToSrgb = !CodecWriter->bSkipColorConversions;
+	const TUniquePtr<FImagePixelData> QuantizedPixelData = UE::MoviePipeline::QuantizeImagePixelDataToBitDepth(InPixelData, 8, ProResPayload, bConvertToSrgb);
 
 	TArray<FPixelPreProcessor> PixelPreProcessors;
 
@@ -176,8 +184,54 @@ void UMovieGraphAppleProResNode::WriteFrame_EncodeThread(MovieRenderGraph::IVide
 
 void UMovieGraphAppleProResNode::BeginFinalize_EncodeThread(MovieRenderGraph::IVideoCodecWriter* InWriter)
 {
-	return;
+	if (!CachedPipeline.IsValid())
+	{
+		return;
+	}
+
+	const MoviePipeline::FAudioState& AudioData = CachedPipeline->GetAudioRendererInstance()->GetAudioState();
+	FProResWriter* CodecWriter = static_cast<FProResWriter*>(InWriter);
+
+	// If the writer was not initialized, don't try to finalize anything.
+	if (!CodecWriter->Writer)
+	{
+		return;
+	}
+
+	if (!CodecWriter->Writer->IsInitialized())
+	{
+		return;
+	}
+
+	for (const TPair<int32, MovieRenderGraph::IVideoCodecWriter::FLightweightSourceData>& SourceData : CodecWriter->LightweightSourceData)
+	{
+		if (!AudioData.FinishedSegments.IsValidIndex(SourceData.Key))
+		{
+			UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Invalid shot index was requested for audio data, skipping audio writes."));
+			continue;
+		}
+
+		// Look up the audio segment for this shot
+		const MoviePipeline::FAudioState::FAudioSegment& AudioSegment = AudioData.FinishedSegments[SourceData.Key];
+
+		// Audio data isn't very sample accurate at this point, so we may have generated slightly more (or less) audio than we expect for
+		// the number of frames, so we're actually going to trim down the view of data we provide to match the number of frames rendered,
+		// to avoid any excess audio after the end of the video.
+		const int32 NumFrames = SourceData.Value.SubmittedFrameCount;
+
+		// ToDo: This is possibly dropping fractions of a sample (ie: 1/48,000th) if the audio sample rate can't be evenly divisible by
+		// the frame rate.
+		const int32 SamplesPerFrame = AudioSegment.SampleRate * CodecWriter->Writer->GetOptions().FrameRate.AsInterval();
+		int32 ExpectedSampleCount = NumFrames * SamplesPerFrame * AudioSegment.NumChannels;
+
+		ExpectedSampleCount = FMath::Min(ExpectedSampleCount, AudioSegment.SegmentData.Num());
+		Audio::TSampleBuffer<int16> SampleBuffer = Audio::TSampleBuffer<int16>(AudioSegment.SegmentData.GetData(), ExpectedSampleCount, AudioSegment.NumChannels, AudioSegment.SampleRate);
+
+		const TArrayView<int16> SampleData = SampleBuffer.GetArrayView();
+		CodecWriter->Writer->WriteAudioSample(SampleData);
+	}
 }
+
 
 void UMovieGraphAppleProResNode::Finalize_EncodeThread(MovieRenderGraph::IVideoCodecWriter* InWriter)
 {

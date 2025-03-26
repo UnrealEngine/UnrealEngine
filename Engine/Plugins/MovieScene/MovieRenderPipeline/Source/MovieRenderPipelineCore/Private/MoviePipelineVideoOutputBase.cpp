@@ -273,6 +273,10 @@ void UMoviePipelineVideoOutputBase::OnReceiveImageDataImpl(FMoviePipelineMergerO
 		UMoviePipelineColorSetting* ColorSetting = GetPipeline()->GetPipelinePrimaryConfig()->FindSetting<UMoviePipelineColorSetting>();
 		OutputWriter->Get<0>()->bConvertToSrgb = !(ColorSetting && ColorSetting->OCIOConfiguration.bIsEnabled);
 
+		// We can have multiple shots in one file, so we find/add the shot in case this is a new shot, and the counter will start over at zero.
+		MovieRenderPipeline::IVideoCodecWriter::FLightweightSourceData& LightweightData = OutputWriter->Get<0>()->LightweightSourceData.FindOrAdd(Payload->SampleState.OutputState.ShotIndex);
+		LightweightData.SubmittedFrameCount++;
+		
 		//FGraphEventRef Event = Task.Execute([this, OutputWriter, RawRenderPassData]
 		//	{
 			if (RenderPassData.Key.Name == TEXT("FinalImage"))

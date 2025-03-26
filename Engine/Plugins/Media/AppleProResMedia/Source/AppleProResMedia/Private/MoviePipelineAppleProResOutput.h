@@ -31,7 +31,7 @@ protected:
 	virtual void BeginFinalize_EncodeThread(MovieRenderPipeline::IVideoCodecWriter* InWriter);
 	virtual void Finalize_EncodeThread(MovieRenderPipeline::IVideoCodecWriter* InWriter);
 	virtual const TCHAR* GetFilenameExtension() const override { return TEXT("mov"); }
-	virtual bool IsAudioSupported() const { return false; }
+	virtual bool IsAudioSupported() const { return true; }
 	// ~UMoviePipelineVideoOutputBase Interface
 
 	// UMoviePipelineOutputBase Interface

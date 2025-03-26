@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -43,6 +43,7 @@ protected:
 protected:
 	struct FProResWriter : public MovieRenderGraph::IVideoCodecWriter
 	{
+		bool bSkipColorConversions = false;
 		TUniquePtr<FAppleProResEncoder> Writer;
 	};
 	

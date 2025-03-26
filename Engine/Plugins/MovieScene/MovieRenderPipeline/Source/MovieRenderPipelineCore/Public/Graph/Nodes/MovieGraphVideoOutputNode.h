@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
 #include "Async/AsyncWork.h"
@@ -20,6 +20,16 @@ namespace MovieRenderGraph
 		 * due to the file existing on disk after the first frame comes in, and then the next one de-duplicating to one more than that.
 		 */
 		FString StableFileName;
+
+		// This array contains the indexes of each shot that contributed to this writer. This is needed so that after a shot/render, when
+		// all we have is the completed blocks of audio samples, we can figure out which blocks go to which video clips. Because of how you can
+		// split videos up by either shot, or by the whole sequence, there isn't an obvious mapping, so this array will tell the audio writing
+		// system which audio blocks should be sent to the shot.
+		struct FLightweightSourceData
+		{
+			int32 SubmittedFrameCount;
+		};
+		TMap<int32, FLightweightSourceData> LightweightSourceData;
 	};
 }
 

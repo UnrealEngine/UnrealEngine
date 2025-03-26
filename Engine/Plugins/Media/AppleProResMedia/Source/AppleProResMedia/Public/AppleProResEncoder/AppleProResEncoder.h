@@ -69,6 +69,8 @@ struct FAppleProResEncoderOptions
 		, bWriteAlpha(false)
 		, bDropFrameTimecode(false)
 		, FrameNumberOffset(0)
+		, AudioSampleRate(48000)
+		, AudioChannelCount(2)
 	{}
 
 	/** The absolute path on disk to try and save the video file to. */
@@ -90,6 +92,7 @@ struct FAppleProResEncoderOptions
 	EAppleProResEncoderColorPrimaries ColorPrimaries;
 
 	/** Whether the data should be converted to sRGB before being sent to the encoder. Should not be used when OCIO is active. */
+	UE_DEPRECATED(5.6, "The encoder currently always assumes Rec 709 input, and never used this parameter.")
 	bool bConvertToSrgb;
 
 	/** Which scan mode do we use? Only Progressive is tested right now. */
@@ -106,6 +109,12 @@ struct FAppleProResEncoderOptions
 
 	/** The number of frames to offset the Timecode track by. */
 	int32 FrameNumberOffset;
+
+	/** The sample rate of the incoming audio data. Only tested with 48'000. */
+	uint32 AudioSampleRate;
+
+	/** The number of audio channels in the encoding data. Only tested with 2. */
+	uint32 AudioChannelCount;
 };
 
 class APPLEPRORESMEDIA_API FAppleProResEncoder
@@ -135,6 +144,8 @@ public:
 	/** Gets the options that the encoder was initialized with. */
 	const FAppleProResEncoderOptions& GetOptions() const;
 
+	bool IsInitialized() const { return bInitialized; }
+
 private:
 	bool InitializeVideoTrack();
 	bool InitializeTimecodeTrack();
@@ -160,8 +171,13 @@ private:
 	/** If valid, we own the memory and need to free it. */
 	PREncoderRef Encoder;
 
-	PRTime CurrentTime;
+	/** Time in the file for video tracks. Incremented by 1 frame for each new video sample. Video samples come in one at a time so this keeps track of how many have been added. */
+	PRTime CurrentVideoTime;
+	/** Time in the file for audio tracks. Uses a different timescale than Video, as it's in AudioSampleRate. */
+	PRTime CurrentAudioTime;
+
 
 	int32 MaxCompressedFrameSize;
 	int32 TargetCompressedFrameSize;
+	uint32 AudioSamplesPerFrame;
 };

@@ -14,6 +14,10 @@ namespace MovieRenderPipeline
 {
 	struct IVideoCodecWriter
 	{
+		IVideoCodecWriter()
+			: bConvertToSrgb(true)
+		{}
+
 		// The filename to actually write to disk with. This may include "de-duplication" numbers (MyFile (1).ext etc.)
 		FString FileName;
 		// The filename without de-duplication numbers, used to match up multiple incoming frames back to the same writer.
@@ -22,6 +26,16 @@ namespace MovieRenderPipeline
 		FString StableFileName;
 		FMoviePipelineFormatArgs FormatArgs;
 		bool bConvertToSrgb;
+
+		// This array contains the indexes of each shot that contributed to this writer. This is needed so that after a shot/render, when
+		// all we have is the completed blocks of audio samples, we can figure out which blocks go to which video clips. Because of how you can
+		// split videos up by either shot, or by the whole sequence, there isn't an obvious mapping, so this array will tell the audio writing
+		// system which audio blocks should be sent to the shot.
+		struct FLightweightSourceData
+		{
+			int32 SubmittedFrameCount;
+		};
+		TMap<int32, FLightweightSourceData> LightweightSourceData;
 	};
 }
 

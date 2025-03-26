@@ -66,8 +66,9 @@ void UMoviePipelineAppleProResOutput::WriteFrame_EncodeThread(MovieRenderPipelin
 	// This is the frame number on the global time, can have overlaps (between encoders) or repeats when using handle frames/slowmo.
 	ProResPayload->ReferenceFrameNumber = PipelinePayload->SampleState.OutputState.SourceFrameNumber;
 
-	// ProRes can handle quantization internally but expects sRGB to be applied to the incoming data.
-	TUniquePtr<FImagePixelData> QuantizedPixelData = UE::MoviePipeline::QuantizeImagePixelDataToBitDepth(InPixelData, 16, ProResPayload, InWriter->bConvertToSrgb);
+	// ProRes can handle either 16 or 8 bit input internally, but expects Rec709 input which has a sRGB curve applied.
+	constexpr bool bConvertTosRGB = true;
+	TUniquePtr<FImagePixelData> QuantizedPixelData = UE::MoviePipeline::QuantizeImagePixelDataToBitDepth(InPixelData, 16, ProResPayload, bConvertTosRGB);
 
 	// Do a quick composite of renders/burn-ins.
 	TArray<FPixelPreProcessor> PixelPreProcessors;
@@ -105,17 +106,44 @@ void UMoviePipelineAppleProResOutput::BeginFinalize_EncodeThread(MovieRenderPipe
 	const MoviePipeline::FAudioState& AudioData = GetPipeline()->GetAudioState();
 	FProResWriter* CodecWriter = static_cast<FProResWriter*>(InWriter);
 
-	// The AppleProResEncoder implementation does not currently support encoding audio.
-	/*for (const MoviePipeline::FAudioState::FAudioSegment& AudioSegment : AudioData.FinishedSegments)
+	// If the writer was not initialized, don't try to finalize anything.
+	if (!CodecWriter->Writer)
 	{
-		double StartTime = FPlatformTime::Seconds();
-		Audio::TSampleBuffer<int16> SampleBuffer = Audio::TSampleBuffer<int16>(AudioSegment.SegmentData.GetData(), AudioSegment.SegmentData.Num(), AudioSegment.NumChannels, AudioSegment.SampleRate);
-		UE_LOG(LogMovieRenderPipeline, Log, TEXT("Audio Segment took %f seconds to convert to a sample buffer."), (FPlatformTime::Seconds() - StartTime));
+		return;
+	}
 
-		const TArrayView<int16> SampleData = SampleBuffer.GetArrayView(); // MakeArrayView<int16>(SampleBuffer.GetData(), SampleBuffer.GetNumSamples());
+	if (!CodecWriter->Writer->IsInitialized())
+	{
+		return;
+	}
+
+	for (const TPair<int32, MovieRenderPipeline::IVideoCodecWriter::FLightweightSourceData>& SourceData : CodecWriter->LightweightSourceData)
+	{
+		if (!AudioData.FinishedSegments.IsValidIndex(SourceData.Key))
+		{
+			UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Invalid shot index was requested for audio data, skipping audio writes."));
+			continue;
+		}
+
+		// Look up the audio segment for this shot
+		const MoviePipeline::FAudioState::FAudioSegment& AudioSegment = AudioData.FinishedSegments[SourceData.Key];
+
+		// Audio data isn't very sample accurate at this point, so we may have generated slightly more (or less) audio than we expect for
+		// the number of frames, so we're actually going to trim down the view of data we provide to match the number of frames rendered,
+		// to avoid any excess audio after the end of the video.
+		const int32 NumFrames = SourceData.Value.SubmittedFrameCount;
+
+		// ToDo: This is possibly dropping fractions of a sample (ie: 1/48,000th) if the audio sample rate can't be evenly divisible by
+		// the frame rate.
+		const int32 SamplesPerFrame = AudioSegment.SampleRate * CodecWriter->Writer->GetOptions().FrameRate.AsInterval();
+		int32 ExpectedSampleCount = NumFrames * SamplesPerFrame * AudioSegment.NumChannels;
+
+		ExpectedSampleCount = FMath::Min(ExpectedSampleCount, AudioSegment.SegmentData.Num());
+		Audio::TSampleBuffer<int16> SampleBuffer = Audio::TSampleBuffer<int16>(AudioSegment.SegmentData.GetData(), ExpectedSampleCount, AudioSegment.NumChannels, AudioSegment.SampleRate);
+
+		const TArrayView<int16> SampleData = SampleBuffer.GetArrayView();
 		CodecWriter->Writer->WriteAudioSample(SampleData);
-	}*/
-	
+	}
 }
 
 void UMoviePipelineAppleProResOutput::Finalize_EncodeThread(MovieRenderPipeline::IVideoCodecWriter* InWriter)
