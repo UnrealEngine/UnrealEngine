@@ -7,7 +7,7 @@
 namespace UE::Online {
 
 FPrivilegesCommon::FPrivilegesCommon(FOnlineServicesCommon& InServices)
-	: TOnlineComponent(TEXT("Permission"), InServices)
+	: TOnlineComponent(TEXT("Privileges"), InServices)
 {
 }
 

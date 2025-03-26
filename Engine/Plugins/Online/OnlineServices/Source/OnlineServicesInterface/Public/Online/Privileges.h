@@ -100,9 +100,11 @@ class IPrivileges
 {
 public:
 	/**
-		* Queries about a given privilege for a user
-		*/
+	* Queries about a given privilege for a user
+	*/
 	virtual TOnlineAsyncOpHandle<FQueryUserPrivilege> QueryUserPrivilege(FQueryUserPrivilege::Params&& Params) = 0;
+
+	virtual ~IPrivileges() = default;
 };
 
 namespace Meta {

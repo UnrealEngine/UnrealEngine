@@ -16,11 +16,13 @@ public:
 
 	FPrivilegesCommon(FOnlineServicesCommon& InServices);
 
-	// TOnlineComponent
+	// Begin TOnlineComponent
 	virtual void RegisterCommands() override;
+	// End TOnlineComponent
 
-	// IPermission
+	// Begin IPrivileges
 	virtual TOnlineAsyncOpHandle<FQueryUserPrivilege> QueryUserPrivilege(FQueryUserPrivilege::Params&& Params) override;
+	// End IPrivileges
 };
 
 /* UE::Online */}
