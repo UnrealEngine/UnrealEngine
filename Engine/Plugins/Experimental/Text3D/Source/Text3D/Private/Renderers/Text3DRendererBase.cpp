@@ -19,7 +19,7 @@ void UText3DRendererBase::Create()
 	}
 
 	const UText3DComponent* Text3DComponent = GetText3DComponent();
-	if (!Text3DComponent || !Text3DComponent->IsRegistered())
+	if (!IsValid(Text3DComponent))
 	{
 		return;
 	}
@@ -37,7 +37,7 @@ void UText3DRendererBase::Update(EText3DRendererFlags InFlags)
 	}
 
 	const UText3DComponent* Text3DComponent = GetText3DComponent();
-	if (!Text3DComponent || !Text3DComponent->IsRegistered())
+	if (!IsValid(Text3DComponent))
 	{
 		return;
 	}

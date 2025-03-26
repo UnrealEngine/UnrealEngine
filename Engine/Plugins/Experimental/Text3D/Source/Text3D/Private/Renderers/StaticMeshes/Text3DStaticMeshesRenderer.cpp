@@ -309,6 +309,11 @@ bool UText3DStaticMeshesRenderer::AllocateGlyphs(int32 Num)
 
 int32 UText3DStaticMeshesRenderer::GetGlyphCount()
 {
+	if (!TextRoot)
+	{
+		return 0;
+	}
+
 	return TextRoot->GetNumChildrenComponents();
 }
 

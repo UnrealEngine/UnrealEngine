@@ -347,12 +347,12 @@ public:
 protected:
 	//~ Begin UActorComponent
 	virtual void OnComponentCreated() override;
+	virtual void OnComponentDestroyed(bool bInDestroyingHierarchy) override;
 	virtual void OnRegister() override;
 	virtual void OnUnregister() override;
 	//~ End UActorComponent
 	
 	//~ Begin UObject
-	virtual void BeginDestroy() override;
 	virtual void PostLoad() override;
 	virtual void PostEditImport() override;
 	virtual void PostDuplicate(EDuplicateMode::Type InDuplicateMode) override;
@@ -415,6 +415,7 @@ protected:
 	FText Text;
 
 	/** Original text formatted */
+	UPROPERTY(Transient)
 	TOptional<FText> FormattedText;
 
 	/** Text font defines the style of rendered characters */

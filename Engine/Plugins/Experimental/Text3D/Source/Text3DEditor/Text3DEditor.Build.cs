@@ -6,12 +6,13 @@ public class Text3DEditor : ModuleRules
 {
 	public Text3DEditor(ReadOnlyTargetRules Target) : base(Target)
 	{
-		PublicDependencyModuleNames.AddRange(new string[] {
+		PrivateDependencyModuleNames.AddRange(new string[] {
 			"Core",
 			"CoreUObject",
 			"EditorFramework",
 			"Projects",
 			"SlateCore",
+			"Slate",
 			"Text3D",
 			"UnrealEd",
 		});

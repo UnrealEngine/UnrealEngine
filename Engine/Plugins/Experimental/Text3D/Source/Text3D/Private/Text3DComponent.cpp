@@ -68,6 +68,16 @@ void UText3DComponent::OnComponentCreated()
 	OnTextRendererClassChanged();
 }
 
+void UText3DComponent::OnComponentDestroyed(bool bInDestroyingHierarchy)
+{
+	Super::OnComponentDestroyed(bInDestroyingHierarchy);
+
+	if (TextRenderer)
+	{
+		TextRenderer->Destroy();
+	}
+}
+
 void UText3DComponent::PostLoad()
 {
 	Super::PostLoad();
@@ -76,16 +86,6 @@ void UText3DComponent::PostLoad()
 	ModifyFlags = EText3DModifyFlags::All;
 
 	OnTextRendererClassChanged();
-}
-
-void UText3DComponent::BeginDestroy()
-{
-	Super::BeginDestroy();
-
-	if (TextRenderer)
-	{
-		TextRenderer->Destroy();
-	}
 }
 
 bool UText3DComponent::NeedsMeshRebuild() const
@@ -267,6 +267,11 @@ void UText3DComponent::PostEditChangeProperty(FPropertyChangedEvent& PropertyCha
 		GET_MEMBER_NAME_CHECKED(UText3DComponent, Typeface)
 	};
 
+	static const TSet<FName> TextPropertyNames
+	{
+		GET_MEMBER_NAME_CHECKED(UText3DComponent, Text)
+	};
+
 	static const TSet<FName> GeometryPropertyNames
 	{
 		GET_MEMBER_NAME_CHECKED(UText3DComponent, bOutline),
@@ -303,7 +308,7 @@ void UText3DComponent::PostEditChangeProperty(FPropertyChangedEvent& PropertyCha
 	{
 		OnTextRendererClassChanged();
 	}
-	if (MemberPropertyName == GET_MEMBER_NAME_CHECKED(UText3DComponent, Text))
+	if (TextPropertyNames.Contains(MemberPropertyName))
 	{
 		OnTextChanged();
 	}
