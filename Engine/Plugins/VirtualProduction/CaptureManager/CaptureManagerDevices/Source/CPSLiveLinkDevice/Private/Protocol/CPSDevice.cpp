@@ -414,7 +414,7 @@ void FCPSDevice::OnConnectTick()
 {
 	if (!bIsConnected.load())
 	{
-		UE_LOG(LogCPSProtocolDevice, Display, TEXT("Connecting to the CPS Device: %s:%d"), *DeviceIpAddress, DeviceControlPort);
+		UE_LOG(LogCPSProtocolDevice, Log, TEXT("Connecting to the CPS Device: %s:%d"), *DeviceIpAddress, DeviceControlPort);
 		ConnThread->Add(FEmpty()); // Initiate connect
 	}
 	else

@@ -366,10 +366,10 @@ void ULiveLinkFaceDevice::OnExportProgressReport(float InProgress,
 }
 
 void ULiveLinkFaceDevice::OnExportFinished(UE::CaptureManager::TProtocolResult<void> InResult,
-												 FString InTakeName,
-												 UE::CaptureManager::FTakeId InTakeId,
-												 TSharedPtr<UE::CaptureManager::FTaskProgress> InTaskProgress,
-												 TStrongObjectPtr<const UIngestCapability_Options> InIngestOptions)
+										   FString InTakeName,
+										   UE::CaptureManager::FTakeId InTakeId,
+										   TSharedPtr<UE::CaptureManager::FTaskProgress> InTaskProgress,
+										   TStrongObjectPtr<const UIngestCapability_Options> InIngestOptions)
 {
 	using namespace UE::CaptureManager;
 
@@ -387,22 +387,35 @@ void ULiveLinkFaceDevice::OnExportFinished(UE::CaptureManager::TProtocolResult<v
 			Lock.Unlock();
 
 			UpdateTake(InTakeId, MoveTemp(TakeMetadata.GetValue()));
-			Super::IngestTake(InTakeId, InIngestOptions.Get(), InTaskProgress);
+
+			// Free the current thread that is waiting on next download
+			TWeakObjectPtr<ULiveLinkFaceDevice> WeakThis(this);
+			AsyncTask(ENamedThreads::Type::AnyThread, [WeakThis = MoveTemp(WeakThis), TakeId = InTakeId, IngestOptions = MoveTemp(InIngestOptions), TaskProgress = MoveTemp(InTaskProgress)]()
+			{
+				TStrongObjectPtr<ULiveLinkFaceDevice> StrongThis = WeakThis.Pin();
+
+				if (!StrongThis.IsValid())
+				{
+					return;
+				}
+
+				StrongThis->Super::IngestTake(TakeId, IngestOptions.Get(), TaskProgress);
+				StrongThis->RemoveDownloadedTakeData(TakeId);
+			});	
 		}
 		else
 		{
 			TValueOrError<void, FIngestCapability_Error> Result = MakeError(FIngestCapability_Error::DownloaderError, TEXT("Failed to parse the take metadata"));
 			ExecuteProcessFinishedReporter(InTakeId, MoveTemp(Result));
+			IFileManager::Get().DeleteDirectory(*DownloadedTake, false, true);
 		}
 	}
 	else
 	{
 		TValueOrError<void, FIngestCapability_Error> Result = MakeError(FIngestCapability_Error::DownloaderError, InResult.GetError().GetMessage());
-
 		ExecuteProcessFinishedReporter(InTakeId, MoveTemp(Result));
+		IFileManager::Get().DeleteDirectory(*DownloadedTake, false, true);
 	}
-
-	IFileManager::Get().DeleteDirectory(*DownloadedTake, false, true);
 }
 
 TOptional<FTakeMetadata> ULiveLinkFaceDevice::ParseTake(const FString& InTakeDirectory, const FString& InTakeName)
@@ -486,4 +499,17 @@ void ULiveLinkFaceDevice::FetchThumbnails(TMap<FString, UE::CaptureManager::FTak
 	TUniquePtr<FCPSDataStream> DataStream = MakeUnique<FCPSDataStream>(MoveTemp(OnFileExportFinishedCallback));
 
 	Device->FetchThumbnails(MoveTemp(DataStream));
+}
+
+void ULiveLinkFaceDevice::RemoveDownloadedTakeData(const UE::CaptureManager::FTakeId InTakeId)
+{
+	FScopeLock Lock(&DownloadedTakesMutex);
+	FString* DownloadedTake = DownloadedTakes.Find(InTakeId);
+
+	if (!DownloadedTake)
+	{
+		return;
+	}
+
+	IFileManager::Get().DeleteDirectory(**DownloadedTake, false, true);
 }

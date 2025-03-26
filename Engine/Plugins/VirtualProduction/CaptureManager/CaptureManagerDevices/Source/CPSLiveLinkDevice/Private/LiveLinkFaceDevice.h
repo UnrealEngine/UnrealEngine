@@ -102,6 +102,8 @@ private:
 	void FetchThumbnail(const FString& InTakeName, UE::CaptureManager::FTakeId InTakeId);
 	void FetchThumbnails(TMap<FString, UE::CaptureManager::FTakeId> InNameToIdMap);
 
+	void RemoveDownloadedTakeData(const UE::CaptureManager::FTakeId InTakeId);
+
 	TSharedPtr<UE::CaptureManager::FCPSDevice> Device;
 
 	mutable FCriticalSection DownloadedTakesMutex;
