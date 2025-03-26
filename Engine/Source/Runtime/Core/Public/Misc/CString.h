@@ -980,10 +980,22 @@ int32 TCString<T>::Strnicmp( const CharType* String1, const CharType* String2, S
 	return FPlatformString::Strnicmp(String1, String2, Count);
 }
 
-template <typename T> FORCEINLINE
-int32 TCString<T>::Strlen( const CharType* String ) 
+namespace UE::Core::Private
 {
-	return FPlatformString::Strlen(String);
+	CORE_API int32 Strlen32(const UTF32CHAR* String);
+}
+
+template <typename T>
+UE_NODEBUG FORCEINLINE int32 TCString<T>::Strlen( const CharType* String ) 
+{
+	if constexpr (std::is_same_v<T, UTF32CHAR>)
+	{
+		return UE::Core::Private::Strlen32(String);
+	}
+	else
+	{
+		return FPlatformString::Strlen(String);
+	}
 }
 
 template <typename T> FORCEINLINE

@@ -102,6 +102,7 @@ public:
 	[[nodiscard]] CORE_API UE_STRING_CLASS(const WIDECHAR* Str);
 	[[nodiscard]] CORE_API UE_STRING_CLASS(const UTF8CHAR* Str);
 	[[nodiscard]] CORE_API UE_STRING_CLASS(const UCS2CHAR* Str);
+	[[nodiscard]] CORE_API UE_STRING_CLASS(const UTF32CHAR* Str);
 
 	/** Construct from null-terminated C substring or nullptr */
 	UE_STRING_DEPRECATED(5.4, "This constructor has been deprecated - please use " PREPROCESSOR_TO_STRING(UE_STRING_CLASS) "::ConstructFromPtrSize(Ptr, Size) instead.") [[nodiscard]] CORE_API UE_STRING_CLASS(int32 Len, const ANSICHAR* Str);
@@ -120,18 +121,21 @@ public:
 	[[nodiscard]] static CORE_API UE_STRING_CLASS ConstructWithSlack(const WIDECHAR* Str, int32 ExtraSlack);
 	[[nodiscard]] static CORE_API UE_STRING_CLASS ConstructWithSlack(const UTF8CHAR* Str, int32 ExtraSlack);
 	[[nodiscard]] static CORE_API UE_STRING_CLASS ConstructWithSlack(const UCS2CHAR* Str, int32 ExtraSlack);
+	[[nodiscard]] static CORE_API UE_STRING_CLASS ConstructWithSlack(const UTF32CHAR* Str, int32 ExtraSlack);
 
 	/** Construct from a buffer.  If the buffer contains zeros, these will be present in the constructed string. */
 	[[nodiscard]] static CORE_API UE_STRING_CLASS ConstructFromPtrSize(const ANSICHAR* Str, int32 Size);
 	[[nodiscard]] static CORE_API UE_STRING_CLASS ConstructFromPtrSize(const WIDECHAR* Str, int32 Size);
 	[[nodiscard]] static CORE_API UE_STRING_CLASS ConstructFromPtrSize(const UTF8CHAR* Str, int32 Size);
 	[[nodiscard]] static CORE_API UE_STRING_CLASS ConstructFromPtrSize(const UCS2CHAR* Str, int32 Size);
+	[[nodiscard]] static CORE_API UE_STRING_CLASS ConstructFromPtrSize(const UTF32CHAR* Str, int32 Size);
 
 	/** Construct from a buffer with extra slack on top of original string length.  If the buffer contains zeros, these will be present in the constructed string. */
 	[[nodiscard]] static CORE_API UE_STRING_CLASS ConstructFromPtrSizeWithSlack(const ANSICHAR* Str, int32 Size, int32 ExtraSlack);
 	[[nodiscard]] static CORE_API UE_STRING_CLASS ConstructFromPtrSizeWithSlack(const WIDECHAR* Str, int32 Size, int32 ExtraSlack);
 	[[nodiscard]] static CORE_API UE_STRING_CLASS ConstructFromPtrSizeWithSlack(const UTF8CHAR* Str, int32 Size, int32 ExtraSlack);
 	[[nodiscard]] static CORE_API UE_STRING_CLASS ConstructFromPtrSizeWithSlack(const UCS2CHAR* Str, int32 Size, int32 ExtraSlack);
+	[[nodiscard]] static CORE_API UE_STRING_CLASS ConstructFromPtrSizeWithSlack(const UTF32CHAR* Str, int32 Size, int32 ExtraSlack);
 
 	/** Construct from contiguous range of characters such as a string view or string builder */
 	template <
@@ -402,6 +406,7 @@ public:
 	CORE_API void AppendChars(const WIDECHAR* Str, int32 Count);
 	CORE_API void AppendChars(const UCS2CHAR* Str, int32 Count);
 	CORE_API void AppendChars(const UTF8CHAR* Str, int32 Count);
+	CORE_API void AppendChars(const UTF32CHAR* Str, int32 Count);
 
 	/** Append a string and return a reference to this */
 	template<class CharType>

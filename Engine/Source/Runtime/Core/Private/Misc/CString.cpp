@@ -183,3 +183,14 @@ bool FToBoolHelper::FromCStringUtf8( const UTF8CHAR* String )
 	return FToBoolHelper::FromCStringWide( StringCast<WIDECHAR>(String).Get() );
 #endif
 }
+
+int32 UE::Core::Private::Strlen32(const UTF32CHAR* String)
+{
+	int32 Result = 0;
+	while (*String)
+	{
+		++Result;
+		++String;
+	}
+	return Result;
+}
