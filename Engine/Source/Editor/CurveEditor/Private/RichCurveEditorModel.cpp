@@ -193,6 +193,12 @@ public:
 		} while (OldSize != InterpolatingPoints.Num());
 	}
 
+	virtual bool Evaluate(double InTime, double& OutValue) const override
+	{
+		OutValue = RichCurve.Eval(InTime);
+		return true;
+	}
+
 private:
 	FRichCurve RichCurve;
 };

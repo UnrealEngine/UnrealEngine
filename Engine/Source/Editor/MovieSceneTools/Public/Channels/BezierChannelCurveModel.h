@@ -43,6 +43,7 @@ public:
 		TArray<FKeyPosition>&& InKeyPositions, TArray<FKeyAttributes>&& InKeyAttributes, const FString& InLongDisplayName, const double InValueMin, const double InValueMax);
 
 	virtual void DrawCurve(const FCurveEditor& InCurveEditor, const FCurveEditorScreenSpace& InScreenSpace, TArray<TTuple<double, double>>& OutInterpolatingPoints) const override;
+	virtual bool Evaluate(double InTime, double& OutValue) const override;
 
 private:
 	ChannelType Channel;

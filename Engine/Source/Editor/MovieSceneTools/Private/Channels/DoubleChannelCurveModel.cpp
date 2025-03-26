@@ -2,6 +2,7 @@
 
 #include "Channels/DoubleChannelCurveModel.h"
 
+#include "Channels/CurveModelHelpers.h"
 #include "Channels/DoubleChannelKeyProxy.h"
 #include "Channels/MovieSceneChannelData.h"
 #include "Channels/MovieSceneChannelHandle.h"
@@ -62,6 +63,11 @@ public:
 
 			Channel.PopulateCurvePoints(StartTimeSeconds, EndTimeSeconds, TimeThreshold, ValueThreshold, TickResolution, OutInterpolatingPoints);
 		}
+	}
+
+	virtual bool Evaluate(double InTime, double& OutValue) const override
+	{
+		return UE::MovieSceneTools::CurveHelpers::Evaluate(InTime, OutValue, Channel, WeakSection);
 	}
 
 private:

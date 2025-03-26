@@ -3,6 +3,7 @@
 #include "Channels/IntegerChannelCurveModel.h"
 
 #include "Algo/BinarySearch.h"
+#include "Channels/CurveModelHelpers.h"
 #include "Channels/IntegerChannelKeyProxy.h"
 #include "Channels/MovieSceneChannelData.h"
 #include "Channels/MovieSceneChannelHandle.h"
@@ -126,6 +127,11 @@ public:
 
 			DrawCurveImpl(&Channel, InScreenSpace, DisplayRate, TickResolution, OutInterpolatingPoints);
 		}
+	}
+
+	virtual bool Evaluate(double InTime, double& OutValue) const override
+	{
+		return UE::MovieSceneTools::CurveHelpers::Evaluate(InTime, OutValue, Channel, WeakSection);
 	}
 
 private:

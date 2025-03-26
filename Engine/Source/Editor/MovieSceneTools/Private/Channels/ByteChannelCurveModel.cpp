@@ -3,6 +3,7 @@
 #include "Channels/ByteChannelCurveModel.h"
 
 #include "Algo/BinarySearch.h"
+#include "Channels/CurveModelHelpers.h"
 #include "Channels/ByteChannelKeyProxy.h"
 #include "Channels/MovieSceneChannelData.h"
 #include "Channels/MovieSceneChannelHandle.h"
@@ -73,6 +74,11 @@ public:
 				OutInterpolatingPoints.Add(MakeTuple(Times[KeyIndex] / TickResolution, double(Values[KeyIndex])));
 			}
 		}
+	}
+	
+	virtual bool Evaluate(double InTime, double& OutValue) const override
+	{
+		return UE::MovieSceneTools::CurveHelpers::Evaluate(InTime, OutValue, Channel, WeakSection);
 	}
 
 private:

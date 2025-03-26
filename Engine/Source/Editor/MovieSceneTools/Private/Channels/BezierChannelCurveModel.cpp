@@ -4,6 +4,7 @@
 
 #include "Cache/MovieSceneCachedCurve.h"
 #include "Cache/MovieSceneUpdateCachedCurveData.h"
+#include "Channels/CurveModelHelpers.h"
 #include "Channels/MovieSceneChannelData.h"
 #include "Channels/MovieSceneCurveChannelCommon.h"
 #include "Channels/MovieSceneDoubleChannel.h"
@@ -56,6 +57,12 @@ void FBezierChannelBufferedCurveModel<ChannelType>::DrawCurve(const FCurveEditor
 
 		Channel.PopulateCurvePoints(StartTimeSeconds, EndTimeSeconds, TimeThreshold, ValueThreshold, TickResolution, OutInterpolatingPoints);
 	}
+}
+
+template <typename ChannelType>
+bool FBezierChannelBufferedCurveModel<ChannelType>::Evaluate(double InTime, double& OutValue) const
+{
+	return UE::MovieSceneTools::CurveHelpers::Evaluate(InTime, OutValue, Channel, WeakSection);
 }
 
 template class FBezierChannelBufferedCurveModel<FMovieSceneFloatChannel>;

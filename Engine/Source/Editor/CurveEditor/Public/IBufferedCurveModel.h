@@ -28,6 +28,13 @@ public:
 
 	/** draws the curve into an array of (input, output) pairs with a given screen space */
 	virtual void DrawCurve(const FCurveEditor& CurveEditor, const FCurveEditorScreenSpace& ScreenSpace, TArray<TTuple<double, double>>& InterpolatingPoints) const = 0;
+
+	/**
+	 * @param InTime The time at which to evaluate the curve.
+	 * @param OutValue The evaluated curve value at InTime, if this function returned true.
+	 * @return Whether the curve was evaluated.
+	 */
+	virtual bool Evaluate(double InTime, double& OutValue) const = 0;
 	
 	/**
 	 * Retrieve all key positions stored in this buffered curve
