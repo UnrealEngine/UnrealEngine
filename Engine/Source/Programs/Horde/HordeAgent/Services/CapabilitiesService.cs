@@ -13,6 +13,7 @@ using Amazon.Util;
 using EpicGames.Core;
 using EpicGames.Horde.Agents;
 using EpicGames.Horde.Compute;
+using HordeAgent.Utility;
 using HordeCommon.Rpc.Messages;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -402,6 +403,11 @@ namespace HordeAgent.Services
 			capabilities.Properties.Add($"ProcessArch={RuntimeInformation.ProcessArchitecture.ToString().ToLowerInvariant()}");
 			capabilities.Properties.Add($"OsArch={RuntimeInformation.OSArchitecture.ToString().ToLowerInvariant()}");
 #pragma warning restore CA1308
+			
+			if (VersionInfo.ToolId != null)
+			{
+				capabilities.Properties.Add($"{KnownPropertyNames.ToolId}={VersionInfo.ToolId}");
+			}
 
 			// Add any additional properties from the config file
 			capabilities.Properties.AddRange(_settings.CurrentValue.Properties.Select(kvp => $"{kvp.Key}={kvp.Value}"));

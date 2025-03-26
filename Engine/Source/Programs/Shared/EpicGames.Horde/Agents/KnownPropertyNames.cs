@@ -36,6 +36,11 @@ public static class KnownPropertyNames
 	/// Whether the agent is a .NET self-contained app
 	/// </summary>
 	public const string SelfContained = "SelfContained";
+	
+	/// <summary>
+	/// Self-reported tool ID of an agent. Used by the server when pushing updates to select the correct tool package.
+	/// </summary>
+	public const string ToolId = "ToolId";
 
 	/// <summary>
 	/// Pools that this agent belongs to
