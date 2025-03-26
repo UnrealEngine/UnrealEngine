@@ -228,7 +228,14 @@ namespace UnrealConversionUtils
 			Section.BoneMap.Reserve(BoneCount);
 			for (int32 BoneMapIndex = 0; BoneMapIndex < BoneCount; ++BoneMapIndex, ++FirstBone)
 			{
-				Section.BoneMap.Add(BoneInfoMap[InBoneMap[FirstBone]].Value);
+				if (InBoneMap.IsValidIndex(FirstBone))
+				{
+					mu::FBoneName FirstBoneName = InBoneMap[FirstBone];
+					if (const TPair<FName, uint16>* Found = BoneInfoMap.Find(FirstBoneName))
+					{
+						Section.BoneMap.Add(Found->Value);
+					}
+				}
 			}
 		}
 	}
