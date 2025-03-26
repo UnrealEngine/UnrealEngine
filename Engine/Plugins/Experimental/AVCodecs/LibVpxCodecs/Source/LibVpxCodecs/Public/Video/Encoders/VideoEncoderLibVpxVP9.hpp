@@ -107,8 +107,8 @@ FAVResult TVideoEncoderLibVpxVP9<TResource>::ApplyConfig()
 					&& this->AppliedConfig.Height == PendingConfig.Height
 					&& this->AppliedConfig.KeyframeInterval == PendingConfig.KeyframeInterval
 					&& this->AppliedConfig.PixelFormat == PendingConfig.PixelFormat
-					&& this->AppliedConfig.MinQuality == PendingConfig.MinQuality
-					&& this->AppliedConfig.MaxQuality == PendingConfig.MaxQuality
+					&& this->AppliedConfig.MinQP == PendingConfig.MinQP
+					&& this->AppliedConfig.MaxQP == PendingConfig.MaxQP
 					&& this->AppliedConfig.NumberOfCores == PendingConfig.NumberOfCores
 					&& this->AppliedConfig.bDenoisingOn == PendingConfig.bDenoisingOn
 					&& this->AppliedConfig.bAdaptiveQpMode == PendingConfig.bAdaptiveQpMode
@@ -257,8 +257,8 @@ FAVResult TVideoEncoderLibVpxVP9<TResource>::ApplyConfig()
 				VpxConfig->rc_dropframe_thresh = 0;
 				VpxConfig->rc_end_usage = VPX_CBR;
 				VpxConfig->g_pass = VPX_RC_ONE_PASS;
-				VpxConfig->rc_min_quantizer = (1.0f - (PendingConfig.MaxQuality / 100.0f)) * 63.0f;
-				VpxConfig->rc_max_quantizer = (1.0f - (PendingConfig.MinQuality / 100.0f)) * 63.0f;
+				VpxConfig->rc_min_quantizer = PendingConfig.MinQP;
+				VpxConfig->rc_max_quantizer = PendingConfig.MaxQP;
 				VpxConfig->rc_undershoot_pct = 50;
 				VpxConfig->rc_overshoot_pct = 50;
 				VpxConfig->rc_buf_initial_sz = 500;

@@ -7,14 +7,14 @@
 
 using namespace UE::AVCodecCore::VP8;
 
-#define SAFECONTROL(Encoder, Setting, Value)                                                                                                                                                   \
-	{                                                                                                                                                                                          \
-		vpx_codec_err_t Res = ::vpx_codec_control(Encoder, Setting, Value);                                                                                                                    \
-		if (Res != VPX_CODEC_OK)                                                                                                                                                               \
-		{                                                                                                                                                                                      \
-			FString ErrorString(::vpx_codec_error_detail(Encoder));                                                                                                                            \
+#define SAFECONTROL(Encoder, Setting, Value)                                                                                                                                                         \
+	{                                                                                                                                                                                                \
+		vpx_codec_err_t Res = ::vpx_codec_control(Encoder, Setting, Value);                                                                                                                          \
+		if (Res != VPX_CODEC_OK)                                                                                                                                                                     \
+		{                                                                                                                                                                                            \
+			FString ErrorString(::vpx_codec_error_detail(Encoder));                                                                                                                                  \
 			FAVResult::Log(EAVResult::Success, FString::Printf(TEXT("Error executing ::vpx_codec_control. Setting %s, Error: %d, Details: %s"), TEXT(#Setting), Res, *ErrorString), TEXT("LibVpx")); \
-		}                                                                                                                                                                                      \
+		}                                                                                                                                                                                            \
 	}
 
 template <typename TResource>
@@ -82,15 +82,14 @@ FAVResult TVideoEncoderLibVpxVP8<TResource>::ApplyConfig()
 				}
 				else if (
 					this->AppliedConfig.TargetBitrate != PendingConfig.TargetBitrate
-					|| this->AppliedConfig.MaxQuality != PendingConfig.MaxQuality
-					|| this->AppliedConfig.MinQuality != PendingConfig.MinQuality
-					)
+					|| this->AppliedConfig.MaxQP != PendingConfig.MaxQP
+					|| this->AppliedConfig.MinQP != PendingConfig.MinQP)
 				{
 					bSendStream = PendingConfig.TargetBitrate > 0;
 					VpxConfig->rc_target_bitrate = PendingConfig.TargetBitrate / 1000;
 
-					VpxConfig->rc_min_quantizer = (1.0f - (PendingConfig.MaxQuality / 100.0f)) * 63.0f;
-					VpxConfig->rc_max_quantizer = (1.0f - (PendingConfig.MinQuality / 100.0f)) * 63.0f;
+					VpxConfig->rc_min_quantizer = PendingConfig.MinQP;
+					VpxConfig->rc_max_quantizer = PendingConfig.MaxQP;
 
 					RCMaxIntraTarget = MaxIntraTarget(VpxConfig->rc_buf_optimal_sz, PendingConfig.Framerate);
 
@@ -102,7 +101,7 @@ FAVResult TVideoEncoderLibVpxVP8<TResource>::ApplyConfig()
 					}
 				}
 				// Only change framerate if that is the only setting changed
-				else if (this->AppliedConfig.Framerate!= PendingConfig.Framerate)
+				else if (this->AppliedConfig.Framerate != PendingConfig.Framerate)
 				{
 					RCMaxIntraTarget = MaxIntraTarget(VpxConfig->rc_buf_optimal_sz, PendingConfig.Framerate);
 				}
@@ -156,8 +155,8 @@ FAVResult TVideoEncoderLibVpxVP8<TResource>::ApplyConfig()
 				VpxConfig->g_pass = VPX_RC_ONE_PASS;
 				// Handle resizing outside of libvpx.
 				VpxConfig->rc_resize_allowed = 0;
-				VpxConfig->rc_min_quantizer = (1.0f - (PendingConfig.MaxQuality / 100.0f)) * 63.0f;
-				VpxConfig->rc_max_quantizer = (1.0f - (PendingConfig.MinQuality / 100.0f)) * 63.0f;
+				VpxConfig->rc_min_quantizer = PendingConfig.MinQP;
+				VpxConfig->rc_max_quantizer = PendingConfig.MaxQP;
 				VpxConfig->rc_undershoot_pct = 100;
 				VpxConfig->rc_overshoot_pct = 15;
 				VpxConfig->rc_buf_initial_sz = 500;
@@ -466,14 +465,14 @@ typename TVideoEncoderLibVpxVP8<TResource>::EEncodeResult TVideoEncoderLibVpxVP8
 	{
 		switch (Packet->kind)
 		{
-		case VPX_CODEC_CX_FRAME_PKT:
-		{
-			FMemory::Memcpy(&Buffer.GetData()[EncodedPos], Packet->data.frame.buf, Packet->data.frame.sz);
-			EncodedPos += Packet->data.frame.sz;
-			break;
-		}
-		default:
-			break;
+			case VPX_CODEC_CX_FRAME_PKT:
+			{
+				FMemory::Memcpy(&Buffer.GetData()[EncodedPos], Packet->data.frame.buf, Packet->data.frame.sz);
+				EncodedPos += Packet->data.frame.sz;
+				break;
+			}
+			default:
+				break;
 		}
 		// End of frame
 
