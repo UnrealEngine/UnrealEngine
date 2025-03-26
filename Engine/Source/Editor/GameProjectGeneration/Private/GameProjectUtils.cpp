@@ -942,23 +942,9 @@ void GameProjectUtils::CheckForOutOfDateGameProjectFile()
 			}
 		}
 
-		// Get the current project descriptor
-		const FProjectDescriptor* Project = IProjectManager::Get().GetCurrentProject();
-
-		// Check if there are any installed plugins that need to be added as a reference
-		TArray<FPluginReferenceDescriptor> NewPluginReferences = Project->Plugins;
-		for(TSharedRef<IPlugin>& Plugin: IPluginManager::Get().GetEnabledPlugins())
-		{
-			if(Plugin->GetDescriptor().bInstalled && Project->FindPluginReferenceIndex(Plugin->GetName()) == INDEX_NONE)
-			{
-				FPluginReferenceDescriptor PluginReference(Plugin->GetName(), true);
-				NewPluginReferences.Add(PluginReference);
-				bRequiresUpdate = true;
-				UE_LOG(LogGameProjectGeneration, Log, TEXT("Project %s requires update. Installed plugin %s not found in project descriptor"), *ProjectStatus.Name, *Plugin->GetName());
-			}
-		}
-
 		// Check if there are any referenced plugins that do not have a matching supported plugins list
+		const FProjectDescriptor* Project = IProjectManager::Get().GetCurrentProject();
+		TArray<FPluginReferenceDescriptor> NewPluginReferences = Project->Plugins;
 		for(FPluginReferenceDescriptor& Reference: NewPluginReferences)
 		{
 			if(Reference.bEnabled)
