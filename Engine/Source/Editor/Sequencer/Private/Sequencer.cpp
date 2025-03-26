@@ -11970,6 +11970,22 @@ void FSequencer::BindCommands()
 		FExecuteAction::CreateSP(this, &FSequencer::AlignSelectionToPlayhead),
 		FCanExecuteAction::CreateSP(this, &FSequencer::CanAlignSelectionToPlayhead));
 
+	SequencerCommandBindings->MapAction(
+		Commands.ToggleTrackSelectionPin,
+		FExecuteAction::CreateSP(this, &FSequencer::ToggleTrackSelectionPin));
+
+	SequencerCommandBindings->MapAction(
+		Commands.ToggleTrackSelectionLock,
+		FExecuteAction::CreateSP(this, &FSequencer::ToggleTrackSelectionLock));
+
+	SequencerCommandBindings->MapAction(
+		Commands.ToggleTrackSelectionMute,
+		FExecuteAction::CreateSP(this, &FSequencer::ToggleTrackSelectionMute));
+
+	SequencerCommandBindings->MapAction(
+		Commands.ToggleTrackSelectionSolo,
+		FExecuteAction::CreateSP(this, &FSequencer::ToggleTrackSelectionSolo));
+
 	if (NavigationTool.IsValid())
 	{
 		const TSharedRef<UE::Sequencer::NavigationTool::FNavigationTool> NavigationToolRef = NavigationTool.ToSharedRef();
@@ -12721,14 +12737,94 @@ void FSequencer::SortSelectedOutlinerItems(const bool bInSortBySelectOrder, cons
 	SequencerHelpers::SortOutlinerItems(*this, OutlinerItems, bInSortBySelectOrder, bInDescending);
 }
 
-bool FSequencer::CanAlignSelectionToPlayhead()
+bool FSequencer::CanAlignSelectionToPlayhead() const
 {
 	return FSequencerSelectionAlignmentUtils::CanAlignSelection(*this);
 }
 
-void FSequencer::AlignSelectionToPlayhead()
+void FSequencer::AlignSelectionToPlayhead() const
 {
 	FSequencerSelectionAlignmentUtils::AlignSelectionToPlayhead(*this);
+}
+
+void FSequencer::ToggleTrackSelectionPin()
+{
+	using namespace UE::Sequencer;
+
+	FOutlinerSelection& OutlinerSelection = GetSelection().Outliner;
+
+	const bool bAllPinned = Algo::AllOf(OutlinerSelection, [](const FViewModelPtr& Selection)
+		{
+			const TViewModelPtr<IPinnableExtension> Pinnable = Selection.ImplicitCast();
+			return Pinnable.IsValid() && Pinnable->IsPinned();
+		});
+
+	const bool bNewPinState = !bAllPinned;
+
+	for (const TViewModelPtr Pinnable : OutlinerSelection.Filter<IPinnableExtension>())
+	{
+		Pinnable->SetPinned(bNewPinState);
+	}
+}
+
+void FSequencer::ToggleTrackSelectionLock()
+{
+	using namespace UE::Sequencer;
+
+	FOutlinerSelection& OutlinerSelection = GetSelection().Outliner;
+
+	const bool bAllLocked = Algo::AllOf(OutlinerSelection, [](const FViewModelPtr& Selection)
+		{
+			const TViewModelPtr<ILockableExtension> Lockable = Selection.ImplicitCast();
+			return Lockable.IsValid() && Lockable->GetLockState() != ELockableLockState::None;
+		});
+
+	const bool bNewLockState = !bAllLocked;
+
+	for (const TViewModelPtr Lockable : OutlinerSelection.Filter<ILockableExtension>())
+	{
+		Lockable->SetIsLocked(bNewLockState);
+	}
+}
+
+void FSequencer::ToggleTrackSelectionMute()
+{
+	using namespace UE::Sequencer;
+
+	FOutlinerSelection& OutlinerSelection = GetSelection().Outliner;
+
+	const bool bAllMuted = Algo::AllOf(OutlinerSelection, [](const FViewModelPtr& Selection)
+		{
+			const TViewModelPtr<IMutableExtension> Mutable = Selection.ImplicitCast();
+			return Mutable.IsValid() && Mutable->IsMuted();
+		});
+
+	const bool bNewMuteState = !bAllMuted;
+
+	for (const TViewModelPtr Mutable : OutlinerSelection.Filter<IMutableExtension>())
+	{
+		Mutable->SetIsMuted(bNewMuteState);
+	}
+}
+
+void FSequencer::ToggleTrackSelectionSolo()
+{
+	using namespace UE::Sequencer;
+
+	FOutlinerSelection& OutlinerSelection = GetSelection().Outliner;
+
+	const bool bAllSoloed = Algo::AllOf(OutlinerSelection, [](const FViewModelPtr& Selection)
+		{
+			const TViewModelPtr<ISoloableExtension> Soloable = Selection.ImplicitCast();
+			return Soloable.IsValid() && Soloable->IsSolo();
+		});
+
+	const bool bNewSoloState = !bAllSoloed;
+
+	for (const TViewModelPtr Soloable : OutlinerSelection.Filter<ISoloableExtension>())
+	{
+		Soloable->SetIsSoloed(bNewSoloState);
+	}
 }
 
 TSharedPtr<UE::Sequencer::NavigationTool::INavigationTool> FSequencer::GetNavigationTool() const

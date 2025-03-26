@@ -1295,8 +1295,13 @@ private:
 
 	void SortSelectedOutlinerItems(const bool bInSortBySelectOrder, const bool bInDescending);
 
-	bool CanAlignSelectionToPlayhead();
-	void AlignSelectionToPlayhead();
+	bool CanAlignSelectionToPlayhead() const;
+	void AlignSelectionToPlayhead() const;
+
+	void ToggleTrackSelectionPin();
+	void ToggleTrackSelectionLock();
+	void ToggleTrackSelectionMute();
+	void ToggleTrackSelectionSolo();
 
 	/** User-supplied settings object for this sequencer */
 	TObjectPtr<USequencerSettings> Settings;

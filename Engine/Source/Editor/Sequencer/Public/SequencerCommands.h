@@ -481,6 +481,18 @@ public:
 	/** Aligns layer bars, sections, or key selections to the current playhead location */
 	TSharedPtr< FUICommandInfo > AlignSelectionToPlayhead;
 
+	/** Toggle the pinned state of Sequencer track selection */
+	TSharedPtr< FUICommandInfo > ToggleTrackSelectionPin;
+
+	/** Toggle the locked state of Sequencer track selection */
+	TSharedPtr< FUICommandInfo > ToggleTrackSelectionLock;
+
+	/** Toggle the muted state of Sequencer track selection */
+	TSharedPtr< FUICommandInfo > ToggleTrackSelectionMute;
+
+	/** Toggle the soloed state of Sequencer track selection */
+	TSharedPtr< FUICommandInfo > ToggleTrackSelectionSolo;
+
 	/** Toggles whether or not the Navigation Tool should be visible. */
 	TSharedPtr< FUICommandInfo > ToggleNavigationToolVisible;
 
