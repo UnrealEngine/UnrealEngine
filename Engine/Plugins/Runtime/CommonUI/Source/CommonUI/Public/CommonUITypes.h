@@ -178,6 +178,19 @@ public:
 		check(this);
 		return !(*this == Other);
 	}
+
+	bool Serialize(FArchive& Ar);
+	void PostSerialize(const FArchive& Ar);
+};
+
+template<>
+struct TStructOpsTypeTraits<FCommonInputActionDataBase> : public TStructOpsTypeTraitsBase2<FCommonInputActionDataBase>
+{
+	enum
+	{
+		WithSerializer = true,
+		WithPostSerialize = true,
+	};
 };
 
 /** 

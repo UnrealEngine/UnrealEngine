@@ -64,6 +64,8 @@ public:
 
 	TObjectPtr<UCommonInputActionDomainTable> GetActionDomainTable() const { return ActionDomainTablePtr; }
 
+	const TMap<FName, FName>& GetPlatformNameUpgradeMap() const { return PlatformNameUpgrades; }
+
 public:
 
 	/** Static version of enhanced input support check, exists to hide based on edit condition */
@@ -119,6 +121,14 @@ private:
 	/** Create a derived asset from UCommonInputActionDomainTable to store ordered ActionDomain data for your game */
 	UPROPERTY(config, EditAnywhere, Category = "Action Domain")
 	TSoftObjectPtr<UCommonInputActionDomainTable> ActionDomainTable;
+	
+	/**
+	* A map of Common Input platform names to a new one, which you can use
+	* to upgrade your Input Action data tables if you add a new platform to your
+	* project and wish to copy from some existing data
+	*/
+	UPROPERTY(config, EditAnywhere, Category = "Input", meta = (ConfigRestartRequired = true))
+	TMap<FName, FName> PlatformNameUpgrades;
 
 private:
 	void LoadInputData();

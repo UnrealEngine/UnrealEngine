@@ -57,5 +57,8 @@ FORTNITE_RELEASE_VERSION(DynamicMeshAttributesSerializeBones, 15)
 // Add option for sanitizing output attribute names for all PCG data getters
 FORTNITE_RELEASE_VERSION(OptionSanitizeOutputAttributeNamesPCG, 16)
 
+// Add automatic platform naming fix up for CommonUI input action data tables
+FORTNITE_RELEASE_VERSION(CommonUIPlatformNamingUpgradeOption, 17)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef FORTNITE_RELEASE_VERSION
