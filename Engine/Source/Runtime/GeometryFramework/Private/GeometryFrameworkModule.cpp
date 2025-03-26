@@ -19,7 +19,7 @@ void FGeometryFrameworkModule::StartupModule()
 	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FGeometryFrameworkModule::OnPostEngineInit);
 
 #if WITH_EDITOR
-	if (!IsRunningGame())
+	if (!IsRunningGame() && !IsRunningDedicatedServer())
 	{
 		FLevelEditorModule& LevelEditorModule = FModuleManager::LoadModuleChecked<FLevelEditorModule>("LevelEditor");
 
