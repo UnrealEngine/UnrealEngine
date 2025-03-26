@@ -507,7 +507,7 @@ void USmartObjectComponent::PreSave(FObjectPreSaveContext SaveContext)
 
 		// In cooked build the ActorGuid is not available after component registration
 		// so we combine them to store the final one that will be used directly by CreateHandleForComponent.
-		if (SaveContext.IsCooking())
+		if (SaveContext.IsCooking() && GetCanBePartOfCollection())
 		{
 			ComponentGuid = FSmartObjectHandleFactory::CreateHandleGuidFromComponent(this);
 		}
