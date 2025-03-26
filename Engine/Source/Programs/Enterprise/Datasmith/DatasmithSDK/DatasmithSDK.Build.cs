@@ -8,6 +8,8 @@ namespace UnrealBuildTool.Rules
 		public DatasmithSDK(ReadOnlyTargetRules Target)
 			: base(Target)
 		{
+			CppStandard = CppStandardVersion.Cpp20;
+
 			PublicIncludePathModuleNames.Add("Launch");
 
 			PrivateDependencyModuleNames.AddRange(
