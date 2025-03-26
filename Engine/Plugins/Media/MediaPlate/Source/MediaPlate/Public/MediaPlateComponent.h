@@ -500,11 +500,8 @@ private:
 	};
 	TArray<Layer> TextureLayers;
 
-	/**
-	 * This accurately reflects the set of textures that are actively being used externally
-	 * through the IMediaPlayerProxyInterface's Get/ReleaseMediaTexture functions.
-	 */
-	TSet<int32> ProxiedMediaTextureIndices;
+	/** Determines if the given texture index is being proxied. */
+	bool IsMediaTextureProxied(int32 InTextureIndex) const;
 
 	/**
 	 * Plays a media source.
