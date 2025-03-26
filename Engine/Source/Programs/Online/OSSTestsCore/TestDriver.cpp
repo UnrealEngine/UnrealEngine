@@ -156,7 +156,10 @@ FTestDriver::~FTestDriver()
 
 bool FTestDriver::AddPipeline(FTestPipeline&& Pipeline, const FPipelineTestContext& TestContext)
 {
-	IOnlineSubsystem* OnlineSubsystem = IOnlineSubsystem::Get(TestContext.InitOptions.SubsystemType);
+	FString CompleteName = TestContext.InitOptions.InstanceName.IsEmpty()
+		? TestContext.InitOptions.SubsystemType
+		: TestContext.InitOptions.SubsystemType + TEXT(":") + TestContext.InitOptions.InstanceName;
+	IOnlineSubsystem* OnlineSubsystem = IOnlineSubsystem::Get(FName(CompleteName));
 	if (OnlineSubsystem == nullptr)
 	{
 		return false;

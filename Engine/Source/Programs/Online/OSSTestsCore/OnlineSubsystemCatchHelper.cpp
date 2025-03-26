@@ -193,7 +193,7 @@ FTestPipeline& FOnlineSubsystemTestBaseFixture::GetPipeline() const
 	return GetLoginPipeline(0);
 }
 
-void FOnlineSubsystemTestBaseFixture::RunToCompletion(bool bWaitBeforeLogout, const FTimespan TimeToWaitMilliseconds) const
+void FOnlineSubsystemTestBaseFixture::RunToCompletion(bool bWaitBeforeLogout, const FTimespan TimeToWaitMilliseconds, const FString SubsystemInstanceName) const
 {
 	bool bUseAutoLogin = false;
 	bool bUseImplicitLogin = false;
@@ -225,7 +225,7 @@ void FOnlineSubsystemTestBaseFixture::RunToCompletion(bool bWaitBeforeLogout, co
 	}
 	
 	FName SubsystemName = FName(GetSubsystem());
-	FPipelineTestContext TestContext = FPipelineTestContext(SubsystemName);
+	FPipelineTestContext TestContext = FPipelineTestContext(Subsystem, SubsystemInstanceName);
 	CHECK(Driver.AddPipeline(MoveTemp(Pipeline), TestContext));
 	REQUIRE(IOnlineSubsystem::IsEnabled(SubsystemName));
 	Driver.RunToCompletion();

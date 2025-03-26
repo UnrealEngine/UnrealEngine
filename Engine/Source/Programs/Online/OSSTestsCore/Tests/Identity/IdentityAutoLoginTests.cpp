@@ -35,7 +35,7 @@ IDENTITY_LEGACY_AUTOLOGIN_EOS_TEST("Verify calling Identity AutoLogin with valid
 		.EmplaceStep<FIdentityAutoLoginStep>(LocalUserNum)
 		.EmplaceStep<FIdentityLogoutStep>(LocalUserNum);
 
-	FPipelineTestContext TestContext = FPipelineTestContext(FName(GetSubsystem()));
+	FPipelineTestContext TestContext = FPipelineTestContext(GetSubsystem());
 	REQUIRE(LocalDriver.AddPipeline(MoveTemp(LocalPipeline), TestContext));
 	LocalDriver.RunToCompletion();
 }
@@ -58,7 +58,7 @@ IDENTITY_TEST_CASE("Verify calling Identity AutoLogin with valid inputs returns 
 		.EmplaceStep<FIdentityAutoLoginStep>(LocalUserNum)
 		.EmplaceStep<FIdentityLogoutStep>(LocalUserNum);
 
-	FPipelineTestContext TestContext = FPipelineTestContext(FName(GetSubsystem()));
+	FPipelineTestContext TestContext = FPipelineTestContext(GetSubsystem());
 	REQUIRE(LocalDriver.AddPipeline(MoveTemp(LocalPipeline), TestContext));
 	LocalDriver.RunToCompletion();
 }

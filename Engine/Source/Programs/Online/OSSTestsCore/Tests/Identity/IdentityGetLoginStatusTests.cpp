@@ -33,7 +33,7 @@ IDENTITY_TEST_CASE("Verify calling Identity GetLoginStatus by UserId with valid 
 		.EmplaceStep<FIdentityLogoutStep>(LocalUserNum)
 		.EmplaceStep<FIdentityGetLoginStatusByUserIdStep>(&LocalUserId, ExpectedLogoutStatus);
 
-	REQUIRE(LocalDriver.AddPipeline(MoveTemp(LocalPipeline), FName(GetSubsystem())));
+	REQUIRE(LocalDriver.AddPipeline(MoveTemp(LocalPipeline), GetSubsystem()));
 	LocalDriver.RunToCompletion();
 }
 
@@ -53,6 +53,6 @@ IDENTITY_TEST_CASE("Verify calling Identity GetLoginStatus by LocalUserNum with 
 		.EmplaceStep<FIdentityLogoutStep>(LocalUserNum)
 		.EmplaceStep<FIdentityGetLoginStatusByLocalUserNumStep>(LocalUserNum, ExpectedLogoutStatus);
 
-	REQUIRE(LocalDriver.AddPipeline(MoveTemp(LocalPipeline), FName(GetSubsystem())));
+	REQUIRE(LocalDriver.AddPipeline(MoveTemp(LocalPipeline), GetSubsystem()));
 	LocalDriver.RunToCompletion();
 }

@@ -21,7 +21,8 @@ class FTestDriver;
 
 struct FPipelineTestContextInitOptions
 {
-	FName SubsystemType;
+	FString SubsystemType;
+	FString InstanceName;
 };
 
 class FPipelineTestContext
@@ -30,9 +31,10 @@ class FPipelineTestContext
 public:
 	FPipelineTestContextInitOptions InitOptions;
 
-	FPipelineTestContext(const FName& SubsystemType)
+	FPipelineTestContext(const FString& SubsystemType, const FString& InstanceName = TEXT(""))
 	{
 		InitOptions.SubsystemType = SubsystemType;
+		InitOptions.InstanceName = InstanceName;
 	}
 
 };
@@ -245,7 +247,7 @@ public:
 		return FTestPipeline(*this, Forward<TArgs>(Args)...);
 	}
 
-	bool AddPipeline(FTestPipeline&& Pipeline, const FPipelineTestContext& TestContext = FPipelineTestContext(NULL_SUBSYSTEM));
+	bool AddPipeline(FTestPipeline&& Pipeline, const FPipelineTestContext& TestContext = FPipelineTestContext(NULL_SUBSYSTEM.ToString()));
 
 	void MarkComplete(IOnlineSubsystem* Key);
 
