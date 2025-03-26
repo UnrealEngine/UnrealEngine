@@ -37,18 +37,6 @@
 
 #define LOCTEXT_NAMESPACE "LiveLinkHubCreatorMode"
 
-namespace UE::LiveLinkHub
-{
-	static const FName LiveLinkStyleName = "LiveLinkStyle";
-
-	static const FName SourcesTabId = "SourcesTabId";
-	static const FName SourceDetailsTabId = "SourceDetailsTabId";
-	static const FName SubjectsTabId = "SubjectsTabId";
-	static const FName PlaybackTabId = "PlaybackTabId";
-	static const FName ClientsTabId = "ClientsTabId";
-	static const FName ClientDetailsTabId = "ClientDetailsTabId";
-}
-
 struct FLiveLinkHubSourcesTabSummoner : public FWorkflowTabFactory
 {
 public:
@@ -208,6 +196,30 @@ private:
 	TWeakPtr<FLiveLinkPanelController> WeakPanelController;
 };
 
+
+struct FLiveLinkHubRecordingListTabSummoner : public FWorkflowTabFactory
+{
+public:
+	FLiveLinkHubRecordingListTabSummoner(TSharedPtr<class FAssetEditorToolkit> InHostingApp)
+		: FWorkflowTabFactory(UE::LiveLinkHub::RecordingListTabId, MoveTemp(InHostingApp))
+	{
+		TabLabel = LOCTEXT("RecordingListTabLabel", "Recordings List");
+		TabIcon = FSlateIcon(UE::LiveLinkHub::LiveLinkStyleName, TEXT("LiveLinkHub.Playback.Icon"));
+
+		bIsSingleton = true;
+	}
+
+	virtual TSharedRef<SWidget> CreateTabBody(const FWorkflowTabSpawnInfo& Info) const override
+	{
+		return FLiveLinkHub::Get()->GetRecordingListController()->MakeRecordingList();
+	}
+
+	virtual FText GetTabToolTipText(const FWorkflowTabSpawnInfo& Info) const override
+	{
+		return LOCTEXT("RecordingListTabToolTip", "Hosts the LiveLink recordings list.");
+	}
+};
+
 struct FLiveLinkHubPlaybackTabSummoner : public FWorkflowTabFactory
 {
 public:
@@ -216,25 +228,14 @@ public:
 	{
 		TabLabel = LOCTEXT("PlaybackTabLabel", "Playback");
 		TabIcon = FSlateIcon(UE::LiveLinkHub::LiveLinkStyleName, TEXT("LiveLinkHub.Playback.Icon"));
+		bShouldAutosize = true;
 
 		bIsSingleton = true;
 	}
 
 	virtual TSharedRef<SWidget> CreateTabBody(const FWorkflowTabSpawnInfo& Info) const override
 	{
-		FLiveLinkHubModule& LiveLinkHubModule = FModuleManager::Get().GetModuleChecked<FLiveLinkHubModule>("LiveLinkHub");
-
-		return SNew(SVerticalBox)
-			+ SVerticalBox::Slot()
-			.FillHeight(1.0f)
-			[
-				LiveLinkHubModule.GetRecordingListController()->MakeRecordingList()
-			]
-			+ SVerticalBox::Slot()
-			.AutoHeight()
-			[
-				LiveLinkHubModule.GetPlaybackController()->MakePlaybackWidget()
-			];
+		return FLiveLinkHub::Get()->GetPlaybackController()->MakePlaybackWidget();
 	}
 
 	virtual FText GetTabToolTipText(const FWorkflowTabSpawnInfo& Info) const override
@@ -303,7 +304,7 @@ public:
 		: FLiveLinkHubApplicationMode("CreatorMode", LOCTEXT("CreatorModeLabel", "Creator Mode"), App)
 	{
 
-		TabLayout = FTabManager::NewLayout("LiveLinkHubCreatorMode_v1.0");
+		TabLayout = FTabManager::NewLayout("LiveLinkHubCreatorMode_v1.1");
 		const TSharedRef<FTabManager::FArea> MainWindowArea = FTabManager::NewPrimaryArea()->SetOrientation(Orient_Horizontal);
 
 		PanelController = MakeShared<FLiveLinkPanelController>(TAttribute<bool>::CreateRaw(this, &FLiveLinkHubCreatorAppMode::IsSourcePanelReadOnly));
@@ -347,7 +348,7 @@ public:
 						FTabManager::NewStack()
 						->SetSizeCoefficient(0.5f)
 						->AddTab(UE::LiveLinkHub::SubjectsTabId, ETabState::OpenedTab)
-						->AddTab(UE::LiveLinkHub::PlaybackTabId, ETabState::OpenedTab)
+						->AddTab(UE::LiveLinkHub::RecordingListTabId, ETabState::OpenedTab)
 						->SetForegroundTab(UE::LiveLinkHub::SubjectsTabId)
 					)
 				)
@@ -372,6 +373,12 @@ public:
 					)
 				)
 			)
+			->Split
+			(
+				FTabManager::NewStack()
+				->SetHideTabWell(true)
+				->AddTab(UE::LiveLinkHub::PlaybackTabId, ETabState::ClosedTab)
+			)
 		);
 		
 		ToolbarExtender->AddToolBarExtension("Asset", EExtensionHook::After, App->GetToolkitCommands(), FToolBarExtensionDelegate::CreateRaw(this, &FLiveLinkHubCreatorAppMode::AddRecordingInfoToolbarExtension));
@@ -380,6 +387,7 @@ public:
 		TabFactories.RegisterFactory(MakeShared<FLiveLinkHubSourceDetailsTabSummoner>(App, PanelController));
 		TabFactories.RegisterFactory(MakeShared<FLiveLinkHubSubjectsTabSummoner>(App, PanelController));
 		TabFactories.RegisterFactory(MakeShared<FLiveLinkHubPlaybackTabSummoner>(App));
+		TabFactories.RegisterFactory(MakeShared<FLiveLinkHubRecordingListTabSummoner>(App));
 		TabFactories.RegisterFactory(MakeShared<FLiveLinkHubClientsTabSummoner>(App));
 		TabFactories.RegisterFactory(MakeShared<FLiveLinkHubClientDetailsTabSummoner>(App));
 	}
@@ -413,22 +421,8 @@ public:
 	virtual TArray<TSharedRef<SWidget>> GetStatusBarWidgets_Impl() override
 	{
 		return {
-			SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			.VAlign(VAlign_Center)
-			.Padding(FMargin(2.0, 0.0, 4.0, 0.0))
-			[
-				FLiveLinkHub::Get()->GetPlaybackController()->MakePlaybackControlWidget()
-			]
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			.VAlign(VAlign_Center)
-			.Padding(2.0, 0.0)
-			[
-				SNew(STextBlock)
-				.Text_Raw(this, &FLiveLinkHubCreatorAppMode::GetLoadedConfigText)
-			]
+			SNew(STextBlock)
+			.Text_Raw(this, &FLiveLinkHubCreatorAppMode::GetLoadedConfigText)
 		};
 	}
 	//~ End FLiveLinkHubApplicationMode interface

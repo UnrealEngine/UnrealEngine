@@ -158,6 +158,15 @@ public:
 
 		StyleSet->Set("EditableTextBox", EditableTextStyle);
 
+		FButtonStyle EjectButtonStyle = FAppStyle::Get().GetWidgetStyle<FButtonStyle>("Animation.PlayControlsButton");
+
+		const FCheckBoxStyle& CheckBoxStyle = FAppStyle::Get().GetWidgetStyle<FCheckBoxStyle>("ToggleButtonCheckbox");
+		EjectButtonStyle.Normal = CheckBoxStyle.CheckedImage;
+		EjectButtonStyle.Hovered = CheckBoxStyle.CheckedHoveredImage;
+
+		StyleSet->Set("LiveLinkHub.EjectButton", EjectButtonStyle);
+
+
 		FSlateStyleRegistry::RegisterSlateStyle(*StyleSet.Get());
 
 		RegisterSettings();

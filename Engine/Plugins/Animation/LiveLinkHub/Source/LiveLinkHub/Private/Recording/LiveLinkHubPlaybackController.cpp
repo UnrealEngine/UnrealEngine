@@ -7,6 +7,7 @@
 #include "CoreGlobals.h"
 #include "ILiveLinkClient.h"
 #include "Implementations/LiveLinkUAssetRecordingPlayer.h"
+#include "LiveLinkHubCreatorAppMode.h"
 #include "LiveLinkHubLog.h"
 #include "LiveLinkRecording.h"
 #include "LiveLinkPreset.h"
@@ -19,7 +20,6 @@
 #include "LiveLinkHubModule.h"
 #include "Modules/ModuleManager.h"
 #include "PackageTools.h"
-#include "Recording/SLiveLinkHubPlaybackControl.h"
 #include "UI/Widgets/SLiveLinkHubPlaybackWidget.h"
 #include "UObject/Object.h"
 #include "UObject/Package.h"
@@ -95,7 +95,8 @@ FLiveLinkHubPlaybackController::~FLiveLinkHubPlaybackController()
 TSharedRef<SWidget> FLiveLinkHubPlaybackController::MakePlaybackWidget()
 {
 	return SNew(SLiveLinkHubPlaybackWidget)
-		.IsEnabled_Raw(this, &FLiveLinkHubPlaybackController::IsReady)
+		.Visibility_Lambda([this]() { return IsInPlayback() ? EVisibility::Visible : EVisibility::Collapsed; })
+		.IsPlaybackEnabled_Raw(this, &FLiveLinkHubPlaybackController::IsReady)
 		.OnPlayForward_Raw(this, &FLiveLinkHubPlaybackController::BeginPlayback, false)
 		.OnPlayReverse_Raw(this, &FLiveLinkHubPlaybackController::BeginPlayback, true)
 		.OnFirstFrame_Lambda([this]()
@@ -113,6 +114,10 @@ TSharedRef<SWidget> FLiveLinkHubPlaybackController::MakePlaybackWidget()
 		.OnNextFrame_Lambda([this]()
 		{
 			GoToTime(FQualifiedFrameTime(FFrameTime(GetCurrentFrame() + 1), GetFrameRate()));
+		})
+		.OnExitPlayback_Lambda([this]()
+		{
+			EjectAndUnload();
 		})
 		.SetCurrentTime_Raw(this, &FLiveLinkHubPlaybackController::GoToTime)
 		.GetViewRange_Lambda([this]()
@@ -136,17 +141,6 @@ TSharedRef<SWidget> FLiveLinkHubPlaybackController::MakePlaybackWidget()
 		.OnSetLooping_Raw(this, &FLiveLinkHubPlaybackController::SetLooping)
 		.GetFrameRate_Raw(this, &FLiveLinkHubPlaybackController::GetFrameRate);
 }
-
-TSharedRef<SWidget> FLiveLinkHubPlaybackController::MakePlaybackControlWidget()
-{
-	return SNew(SLiveLinkHubPlaybackControl)
-		.OnGetPlaybackState_Raw(this, &FLiveLinkHubPlaybackController::OnGetPlaybackState)
-		.OnResumePlayback_Raw(this, &FLiveLinkHubPlaybackController::OnResumePlayback)
-		.OnPausePlayback_Raw(this, &FLiveLinkHubPlaybackController::OnPausePlayback)
-		.OnExitPlayback_Raw(this, &FLiveLinkHubPlaybackController::OnExitPlayback)
-		.OnGetPlaybackTime_Raw(this, &FLiveLinkHubPlaybackController::OnGetPlaybackTime);
-}
-
 
 void FLiveLinkHubPlaybackController::StartPlayback()
 {
@@ -197,6 +191,8 @@ void FLiveLinkHubPlaybackController::PreparePlayback(ULiveLinkRecording* InLiveL
 				// Make sure PreparingPlayback is set to false when the scope exits.
 				TGuardValue<bool> PreparingPlaybackGuard(bIsPreparingPlayback, true);
 
+				FLiveLinkHub::Get()->GetTabManager()->TryInvokeTab(UE::LiveLinkHub::PlaybackTabId);
+
 				RecordingToPlay.Reset(RecordingStrongPtr.Get());
 				if (!RecordingPlayer->PreparePlayback(RecordingToPlay.Get()))
 				{
@@ -243,7 +239,8 @@ void FLiveLinkHubPlaybackController::PreparePlayback(ULiveLinkRecording* InLiveL
 
 		if (RecordingToPlay.IsValid())
 		{
-			EjectAndUnload(PreparePlaybackCallback);
+			constexpr bool bClosePlaybackTab = false;
+			EjectAndUnload(PreparePlaybackCallback, nullptr, bClosePlaybackTab);
 		}
 		else
 		{
@@ -369,11 +366,19 @@ void FLiveLinkHubPlaybackController::Eject(TFunction<void()> CompletionCallback)
 	}
 }
 
-void FLiveLinkHubPlaybackController::EjectAndUnload(TFunction<void()> EjectCompletionCallback, const ULiveLinkRecording* InRecording)
+void FLiveLinkHubPlaybackController::EjectAndUnload(TFunction<void()> EjectCompletionCallback, const ULiveLinkRecording* InRecording, bool bClosePlaybackTab)
 {
 	const ULiveLinkRecording* Recording = InRecording ? InRecording : RecordingToPlay.Get();
 	UPackage* Package = Recording ? Recording->GetPackage() : nullptr;
 	const bool bIsSavingRecordingData = Recording && Recording->IsSavingRecordingData();
+
+	if (bClosePlaybackTab)
+	{
+		if (TSharedPtr<SDockTab> PlaybackTab = FLiveLinkHub::Get()->GetTabManager()->FindExistingLiveTab(UE::LiveLinkHub::PlaybackTabId))
+		{
+			PlaybackTab->RequestCloseTab();
+		}
+	}
 
 	// Only eject if this is in reference to the current recording playing.
 	if (InRecording == nullptr || InRecording == RecordingToPlay.Get())
@@ -663,25 +668,6 @@ bool FLiveLinkHubPlaybackController::ShouldRestart() const
 		|| (!bIsReverse && CurrentFrame >= GetSelectionEndTime().Time.GetFrame()));
 }
 
-ELiveLinkHubPlaybackState FLiveLinkHubPlaybackController::OnGetPlaybackState() const
-{
-	ELiveLinkHubPlaybackState PlaybackState = ELiveLinkHubPlaybackState::NotInPlayback;
-
-	if (IsInPlayback())
-	{
-		if (IsPlaying() && !IsPaused())
-		{
-			PlaybackState = ELiveLinkHubPlaybackState::Playing;
-		}
-		else if (IsPaused())
-		{
-			PlaybackState = ELiveLinkHubPlaybackState::Paused;
-		}
-	}
-
-	return PlaybackState;
-}
-
 void FLiveLinkHubPlaybackController::OnResumePlayback()
 {
 	if (ensureAlways(IsInPlayback() && IsPaused()))
@@ -697,14 +683,4 @@ void FLiveLinkHubPlaybackController::OnPausePlayback()
 	{
 		PausePlayback();
 	}
-}
-
-void FLiveLinkHubPlaybackController::OnExitPlayback()
-{
-	EjectAndUnload();
-}
-
-FQualifiedFrameTime FLiveLinkHubPlaybackController::OnGetPlaybackTime() const
-{
-	return GetCurrentTime();
 }

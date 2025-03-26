@@ -131,7 +131,7 @@ FLiveLinkHubCaptureManagerMode::FLiveLinkHubCaptureManagerMode(TSharedPtr<FLiveL
 {
 	using namespace UE::CaptureManager;
 
-	TabLayout = FTabManager::NewLayout("LiveLinkCaptureManagerMode_v1.1");
+	TabLayout = FTabManager::NewLayout("LiveLinkCaptureManagerMode_v1.2");
 	
 	TOptional<FString> LocalIpAddressOpt = GetLocalIpAddress();
 
@@ -164,6 +164,12 @@ FLiveLinkHubCaptureManagerMode::FLiveLinkHubCaptureManagerMode(TSharedPtr<FLiveL
 				(
 					FTabManager::NewStack()
 					->SetSizeCoefficient(0.5f)
+					->AddTab("LiveLinkDevices", ETabState::OpenedTab)
+				)
+				->Split
+				(
+					FTabManager::NewStack()
+					->SetSizeCoefficient(0.5f)
 					->AddTab(TakeBrowserTabId, ETabState::OpenedTab)
 				)
 				->Split
@@ -184,6 +190,12 @@ FLiveLinkHubCaptureManagerMode::FLiveLinkHubCaptureManagerMode(TSharedPtr<FLiveL
 						->AddTab(JobDetailsTabId, ETabState::OpenedTab)
 					)
 				)
+			)
+			->Split
+			(
+				FTabManager::NewStack()
+				->SetHideTabWell(true)
+				->AddTab(UE::LiveLinkHub::PlaybackTabId, ETabState::ClosedTab)
 			)
 		);
 	

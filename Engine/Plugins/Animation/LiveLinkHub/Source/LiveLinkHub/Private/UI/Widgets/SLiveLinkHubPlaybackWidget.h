@@ -42,10 +42,14 @@ public:
 	SLATE_EVENT(FOnButtonPressed, OnPreviousFrame)
 	/** When next frame is pressed. */
 	SLATE_EVENT(FOnButtonPressed, OnNextFrame)
+	/** When the eject button is pressed. */
+	SLATE_EVENT(FOnButtonPressed, OnExitPlayback)
 	/** Is the recording looping? */
 	SLATE_EVENT(FOnGetChecked, IsLooping)
 	/** Set the loop state of the recording. */
 	SLATE_EVENT(FOnSetChecked, OnSetLooping)
+	/** Get if the playback widget should be enabled.*/
+	SLATE_EVENT(FOnGetChecked, IsPlaybackEnabled)
 	/** Is the recording paused? */
 	SLATE_EVENT(FOnGetChecked, IsPaused)
 	/** Is the recording playing in reverse? */
@@ -96,6 +100,8 @@ private:
 	FReply OnNextFramePressed();
 	/** When loop recording is pressed. */
 	FReply OnLoopPressed();
+	/** When recording is exited. */
+	FReply OnExitPlaybackPressed();
 
 	/** Sets the current playhead time. */
 	void SetCurrentTime(double InTime);
@@ -169,6 +175,9 @@ private:
 
 	/** Create the dropdown box for playback settings. */
 	TSharedRef<SWidget> MakePlaybackSettingsDropdown();
+
+	/** Returns whether the playback widgets should be enabled or not by calling the IsPlaybackEnabledDelegate delegate. */
+	bool IsPlaybackEnabled() const;
 private:
 	TWeakPtr<FLiveLinkHubPlaybackController> PlaybackController;
 	/** Delegate for pressing play forward. */
@@ -188,6 +197,12 @@ private:
 	
 	/** Delegate for going to the next frame. */
 	FOnButtonPressed OnNextFrameDelegate;
+
+	/** Delegate for exiting the current recording. */
+	FOnButtonPressed OnExitPlaybackDelegate;
+
+	/** Delegate checking if the recording playback is enabled */
+	FOnGetChecked IsPlaybackEnabledDelegate;
 
 	/** Delegate for checking if the recording playback is paused. */
 	FOnGetChecked OnGetPausedDelegate;
