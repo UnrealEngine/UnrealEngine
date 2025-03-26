@@ -18,7 +18,7 @@ namespace Chaos
 			Header.DataContext = DataContext;
 		}
 
-		void ReadElementDataIntoBuffer(FSerializedDataBuffer& TargetBuffer);
+		CHAOS_API void ReadElementDataIntoBuffer(FSerializedDataBuffer& TargetBuffer);
 
 		template<typename ElementType>
 		void AppendDataFromElement(ElementType& InElement)
@@ -33,7 +33,7 @@ namespace Chaos
 			Header.DataTagPerElementIndex.Emplace(DataTag);
 		}
 
-		void Serialize(FArchive& Ar);
+		CHAOS_API void Serialize(FArchive& Ar);
 
 		int32 GetSize() const
 		{

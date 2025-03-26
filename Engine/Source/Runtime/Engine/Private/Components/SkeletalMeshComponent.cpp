@@ -3960,14 +3960,14 @@ void USkeletalMeshComponent::ApplyMigratedPhysicsState(Chaos::FSerializedDataBuf
 		// If we received an Internal physics state, we want to apply it to both, Internal and External so it is available immediatly in the game thread API
 		Chaos::ESerializedDataContext SerializationDataContext = MigratedStateHeader.DataContext == Chaos::ESerializedDataContext::Internal ? Chaos::ESerializedDataContext::Both : MigratedStateHeader.DataContext;
 
-		for (FBodyInstance* BodyInstance : Bodies)
+		for (FBodyInstance* BodyInstanceIt : Bodies)
 		{
 			Chaos::FSerializedDataBufferPtr DataBuffer = MakeUnique<Chaos::FSerializedDataBuffer>();
 			MigratedState.ReadElementDataIntoBuffer(*DataBuffer);
 
-			if (ensure(BodyInstance))
+			if (ensure(BodyInstanceIt))
 			{
-				BodyInstance->ApplySerializedState(MoveTemp(DataBuffer), SerializationDataContext);
+				BodyInstanceIt->ApplySerializedState(MoveTemp(DataBuffer), SerializationDataContext);
 			}
 		}
 
