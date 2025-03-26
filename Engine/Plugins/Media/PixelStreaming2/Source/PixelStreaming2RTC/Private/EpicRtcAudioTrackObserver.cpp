@@ -2,54 +2,43 @@
 
 #include "EpicRtcAudioTrackObserver.h"
 
-#include "EpicRtcManager.h"
-
 namespace UE::PixelStreaming2
 {
-
-	FEpicRtcAudioTrackObserver::FEpicRtcAudioTrackObserver(TWeakPtr<FEpicRtcManager> Manager)
-		: Manager(Manager)
+	FEpicRtcAudioTrackObserver::FEpicRtcAudioTrackObserver(TObserverVariant<IPixelStreaming2AudioTrackObserver> UserObserver)
+		: UserObserver(UserObserver)
 	{
 	}
 
 	void FEpicRtcAudioTrackObserver::OnAudioTrackMuted(EpicRtcAudioTrackInterface* AudioTrack, EpicRtcBool bIsMuted)
 	{
-		if (!Manager.IsValid())
+		if (UserObserver)
 		{
-			return;
+			UserObserver->OnAudioTrackMuted(AudioTrack, bIsMuted);
 		}
-
-		Manager.Pin()->OnAudioTrackMuted.Broadcast(AudioTrack, bIsMuted);
 	}
 
 	void FEpicRtcAudioTrackObserver::OnAudioTrackFrame(EpicRtcAudioTrackInterface* AudioTrack, const EpicRtcAudioFrame& Frame)
 	{
-		if (!Manager.IsValid())
+		if (UserObserver)
 		{
-			return;
+			UserObserver->OnAudioTrackFrame(AudioTrack, Frame);
 		}
-
-		Manager.Pin()->OnAudioTrackFrame.Broadcast(AudioTrack, Frame);
 	}
 
 	void FEpicRtcAudioTrackObserver::OnAudioTrackRemoved(EpicRtcAudioTrackInterface* AudioTrack)
 	{
-		if (!Manager.IsValid())
+		if (UserObserver)
 		{
-			return;
+			UserObserver->OnAudioTrackRemoved(AudioTrack);
 		}
-
-		Manager.Pin()->OnAudioTrackRemoved.Broadcast(AudioTrack);
 	}
 
 	void FEpicRtcAudioTrackObserver::OnAudioTrackState(EpicRtcAudioTrackInterface* AudioTrack, const EpicRtcTrackState State)
 	{
-		if (!Manager.IsValid())
+		if (UserObserver)
 		{
-			return;
+			UserObserver->OnAudioTrackState(AudioTrack, State);
 		}
-
-		Manager.Pin()->OnAudioTrackState.Broadcast(AudioTrack, State);
 	}
 
 } // namespace UE::PixelStreaming2

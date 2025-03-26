@@ -54,16 +54,16 @@ namespace UE::PixelStreaming2
 			MockWebsocketConnection->OnMessage().Broadcast(R"({"type" : "identify"})");
 		});
 
-		Manager->GetSessionObserver() = MakeRefCount<FEpicRtcSessionObserver>(Manager);
-		Manager->GetRoomObserver() = MakeRefCount<FEpicRtcRoomObserver>(Manager);
-		Manager->GetAudioTrackObserverFactory() = MakeRefCount<FEpicRtcAudioTrackObserverFactory>(Manager);
-		Manager->GetDataTrackObserverFactory() = MakeRefCount<FEpicRtcDataTrackObserverFactory>(Manager);
-		Manager->GetVideoTrackObserverFactory() = MakeRefCount<FEpicRtcVideoTrackObserverFactory>(Manager);
+		Manager->GetSessionObserver() = MakeRefCount<FEpicRtcSessionObserver>(TObserver<IPixelStreaming2SessionObserver>(Manager));
+		Manager->GetRoomObserver() = MakeRefCount<FEpicRtcRoomObserver>(TObserver<IPixelStreaming2RoomObserver>(Manager));
+		Manager->GetAudioTrackObserverFactory() = MakeRefCount<FEpicRtcAudioTrackObserverFactory>(TObserver<IPixelStreaming2AudioTrackObserver>(Manager));
+		Manager->GetDataTrackObserverFactory() = MakeRefCount<FEpicRtcDataTrackObserverFactory>(TObserver<IPixelStreaming2DataTrackObserver>(Manager));
+		Manager->GetVideoTrackObserverFactory() = MakeRefCount<FEpicRtcVideoTrackObserverFactory>(TObserver<IPixelStreaming2VideoTrackObserver>(Manager));
 
 		EpicRtcSessionState SessionState = EpicRtcSessionState::Disconnected;
 		EpicRtcRoomState	RoomState = EpicRtcRoomState::Failed;
 
-		Manager->OnSessionStateUpdate.AddLambda([this, RoomId, Manager, &SessionState](const EpicRtcSessionState State) {
+		Manager->OnSessionStateUpdateNative.AddLambda([this, RoomId, Manager, &SessionState](const EpicRtcSessionState State) {
 			switch (State)
 			{
 				case EpicRtcSessionState::Connected:
@@ -100,11 +100,11 @@ namespace UE::PixelStreaming2
 			SessionState = State;
 		});
 
-		Manager->OnSessionErrorUpdate.AddLambda([](EpicRtcErrorCode Error) {
+		Manager->OnSessionErrorUpdateNative.AddLambda([](EpicRtcErrorCode Error) {
 			UE_LOG(LogPixelStreaming2RTC, Error, TEXT("Manager->OnSessionErrorUpdate() {%d}"), Error);
 		});
 
-		Manager->OnRoomStateUpdate.AddLambda([this, &RoomState](const EpicRtcRoomState State) {
+		Manager->OnRoomStateUpdateNative.AddLambda([this, &RoomState](const EpicRtcRoomState State) {
 			UE_LOG(LogPixelStreaming2RTC, Log, TEXT("Manager->OnRoomStateUpdate() Old State (%s), New State (%s)"), *ToString(RoomState), *ToString(State));
 			RoomState = State;
 		});

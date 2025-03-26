@@ -2,34 +2,34 @@
 
 #include "EpicRtcDataTrackObserver.h"
 
-#include "EpicRtcManager.h"
-
 namespace UE::PixelStreaming2
 {
-
-	FEpicRtcDataTrackObserver::FEpicRtcDataTrackObserver(TWeakPtr<FEpicRtcManager> Manager)
-		: Manager(Manager)
+	FEpicRtcDataTrackObserver::FEpicRtcDataTrackObserver(TObserverVariant<IPixelStreaming2DataTrackObserver> UserObserver)
+		: UserObserver(UserObserver)
 	{
 	}
 
 	void FEpicRtcDataTrackObserver::OnDataTrackState(EpicRtcDataTrackInterface* DataTrack, const EpicRtcTrackState State)
 	{
-		if (!Manager.IsValid())
+		if (UserObserver)
 		{
-			return;
+			UserObserver->OnDataTrackState(DataTrack, State);
 		}
-
-		Manager.Pin()->OnDataTrackState.Broadcast(DataTrack, State);
 	}
 
 	void FEpicRtcDataTrackObserver::OnDataTrackMessage(EpicRtcDataTrackInterface* DataTrack)
 	{
-		if (!Manager.IsValid())
+		if (UserObserver)
 		{
-			return;
+			UserObserver->OnDataTrackMessage(DataTrack);
 		}
-
-		Manager.Pin()->OnDataTrackMessage.Broadcast(DataTrack);
 	}
 
+	void FEpicRtcDataTrackObserver::OnDataTrackError(EpicRtcDataTrackInterface* DataTrack, const EpicRtcErrorCode Error)
+	{
+		if (UserObserver)
+		{
+			UserObserver->OnDataTrackError(DataTrack, Error);
+		}
+	}
 } // namespace UE::PixelStreaming2

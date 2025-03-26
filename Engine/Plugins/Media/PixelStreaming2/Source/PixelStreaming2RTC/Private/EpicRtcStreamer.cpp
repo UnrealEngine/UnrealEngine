@@ -33,17 +33,17 @@
 #include "VideoProducerMediaCapture.h"
 #include "RTCInputHandler.h"
 #include "PixelStreaming2Common.h"
+#include "EpicRtcAudioCapturer.h"
 
 namespace UE::PixelStreaming2
 {
-	FEpicRtcStreamer::FEpicRtcStreamer(const FString& InStreamerId, TRefCountPtr<EpicRtcConferenceInterface> Conference)
+	FEpicRtcStreamer::FEpicRtcStreamer(const FString& InStreamerId)
 		: StreamerId(InStreamerId)
 		, InputHandler(FRTCInputHandler::Create())
 		, Players(new TThreadSafeMap<FString, FPlayerContext>())
 		, VideoCapturer(FEpicRtcVideoCapturer::Create())
 		, VideoSourceGroup(FVideoSourceGroup::Create(VideoCapturer))
 		, FreezeFrame(FFreezeFrame::Create(Players, VideoCapturer, InputHandler))
-		, EpicRtcManager(MakeShared<FEpicRtcManager>())
 	{
 		ReconnectTimer = MakeShared<FStreamerReconnectTimer>();
 
@@ -52,15 +52,6 @@ namespace UE::PixelStreaming2
 				|| InputControllingId == INVALID_PLAYER_ID
 				|| PlayerId == InputControllingId;
 		});
-
-		EpicRtcManager->EpicRtcConference = Conference;
-
-		EpicRtcManager->SessionObserver = MakeRefCount<FEpicRtcSessionObserver>(EpicRtcManager);
-		EpicRtcManager->RoomObserver = MakeRefCount<FEpicRtcRoomObserver>(EpicRtcManager);
-
-		EpicRtcManager->AudioTrackObserverFactory = MakeRefCount<FEpicRtcAudioTrackObserverFactory>(EpicRtcManager);
-		EpicRtcManager->VideoTrackObserverFactory = MakeRefCount<FEpicRtcVideoTrackObserverFactory>(EpicRtcManager);
-		EpicRtcManager->DataTrackObserverFactory = MakeRefCount<FEpicRtcDataTrackObserverFactory>(EpicRtcManager);
 	}
 
 	FEpicRtcStreamer::~FEpicRtcStreamer()
@@ -70,13 +61,13 @@ namespace UE::PixelStreaming2
 		// Pin ref counted objects and clear the session if it is still alive.
 		// Session may still be alive if the manager was destroyed quickly after stopping the stream
 		// and the EpicRtcSessionState::Disconnected event did not have enough time to tick.
-		const TRefCountPtr<EpicRtcConferenceInterface> Conference = EpicRtcManager->EpicRtcConference;
-		const TRefCountPtr<EpicRtcSessionInterface> Session = EpicRtcManager->EpicRtcSession;
+		const TRefCountPtr<EpicRtcConferenceInterface> Conference = FPixelStreaming2RTCModule::GetModule()->GetEpicRtcConference();
+		const TRefCountPtr<EpicRtcSessionInterface>	   Session = EpicRtcSession;
 		if (Conference.IsValid() && Session.IsValid())
 		{
 			const FUtf8String Utf8StreamerId(StreamerId);
 			Conference->RemoveSession(ToEpicRtcStringView(Utf8StreamerId));
-			EpicRtcManager->EpicRtcSession = nullptr;
+			EpicRtcSession = nullptr;
 		}
 	}
 
@@ -84,6 +75,13 @@ namespace UE::PixelStreaming2
 	{
 		TSharedPtr<FEpicRtcStreamer> Streamer = AsShared();
 		TWeakPtr<FEpicRtcStreamer>	 WeakStreamer = Streamer;
+
+		SessionObserver = MakeRefCount<FEpicRtcSessionObserver>(TObserver<IPixelStreaming2SessionObserver>(WeakStreamer));
+		RoomObserver = MakeRefCount<FEpicRtcRoomObserver>(TObserver<IPixelStreaming2RoomObserver>(WeakStreamer));
+
+		AudioTrackObserverFactory = MakeRefCount<FEpicRtcAudioTrackObserverFactory>(TObserver<IPixelStreaming2AudioTrackObserver>(WeakStreamer));
+		VideoTrackObserverFactory = MakeRefCount<FEpicRtcVideoTrackObserverFactory>(TObserver<IPixelStreaming2VideoTrackObserver>(WeakStreamer));
+		DataTrackObserverFactory = MakeRefCount<FEpicRtcDataTrackObserverFactory>(TObserver<IPixelStreaming2DataTrackObserver>(WeakStreamer));
 
 		InputHandler->GetToStreamerProtocol()->OnProtocolUpdated().AddSP(Streamer.ToSharedRef(), &FEpicRtcStreamer::OnProtocolUpdated);
 		InputHandler->GetFromStreamerProtocol()->OnProtocolUpdated().AddSP(Streamer.ToSharedRef(), &FEpicRtcStreamer::OnProtocolUpdated);
@@ -173,34 +171,6 @@ namespace UE::PixelStreaming2
 		// Some special cases include when virtual gamepads are connected and a controller id needs to be transmitted.
 		InputHandler->OnSendMessage.AddSP(Streamer.ToSharedRef(), &FEpicRtcStreamer::OnSendMessage);
 
-		Streamer->EpicRtcManager->OnSessionStateUpdate.AddSP(Streamer.ToSharedRef(), &FEpicRtcStreamer::OnSessionStateUpdate);
-		Streamer->EpicRtcManager->OnSessionErrorUpdate.AddSP(Streamer.ToSharedRef(), &FEpicRtcStreamer::OnSessionErrorUpdate);
-		Streamer->EpicRtcManager->OnSessionRoomsAvailableUpdate.AddSP(Streamer.ToSharedRef(), &FEpicRtcStreamer::OnSessionRoomsAvailableUpdate);
-
-		Streamer->EpicRtcManager->OnRoomStateUpdate.AddSP(Streamer.ToSharedRef(), &FEpicRtcStreamer::OnRoomStateUpdate);
-		Streamer->EpicRtcManager->OnRoomJoinedUpdate.AddSP(Streamer.ToSharedRef(), &FEpicRtcStreamer::OnRoomJoinedUpdate);
-		Streamer->EpicRtcManager->OnRoomLeftUpdate.AddSP(Streamer.ToSharedRef(), &FEpicRtcStreamer::OnRoomLeftUpdate);
-		Streamer->EpicRtcManager->OnAudioTrackUpdate.AddSP(Streamer.ToSharedRef(), &FEpicRtcStreamer::OnAudioTrackUpdate);
-		Streamer->EpicRtcManager->OnVideoTrackUpdate.AddSP(Streamer.ToSharedRef(), &FEpicRtcStreamer::OnVideoTrackUpdate);
-		Streamer->EpicRtcManager->OnDataTrackUpdate.AddSP(Streamer.ToSharedRef(), &FEpicRtcStreamer::OnDataTrackUpdate);
-		Streamer->EpicRtcManager->OnLocalSdpUpdate.AddSP(Streamer.ToSharedRef(), &FEpicRtcStreamer::OnLocalSdpUpdate);
-		Streamer->EpicRtcManager->OnRemoteSdpUpdate.AddSP(Streamer.ToSharedRef(), &FEpicRtcStreamer::OnRemoteSdpUpdate);
-		Streamer->EpicRtcManager->OnRoomErrorUpdate.AddSP(Streamer.ToSharedRef(), &FEpicRtcStreamer::OnRoomErrorUpdate);
-
-		Streamer->EpicRtcManager->OnAudioTrackMuted.AddSP(Streamer.ToSharedRef(), &FEpicRtcStreamer::OnAudioTrackMuted);
-		Streamer->EpicRtcManager->OnAudioTrackFrame.AddSP(Streamer.ToSharedRef(), &FEpicRtcStreamer::OnAudioTrackFrame);
-		Streamer->EpicRtcManager->OnAudioTrackRemoved.AddSP(Streamer.ToSharedRef(), &FEpicRtcStreamer::OnAudioTrackRemoved);
-		Streamer->EpicRtcManager->OnAudioTrackState.AddSP(Streamer.ToSharedRef(), &FEpicRtcStreamer::OnAudioTrackState);
-
-		Streamer->EpicRtcManager->OnVideoTrackMuted.AddSP(Streamer.ToSharedRef(), &FEpicRtcStreamer::OnVideoTrackMuted);
-		Streamer->EpicRtcManager->OnVideoTrackFrame.AddSP(Streamer.ToSharedRef(), &FEpicRtcStreamer::OnVideoTrackFrame);
-		Streamer->EpicRtcManager->OnVideoTrackRemoved.AddSP(Streamer.ToSharedRef(), &FEpicRtcStreamer::OnVideoTrackRemoved);
-		Streamer->EpicRtcManager->OnVideoTrackState.AddSP(Streamer.ToSharedRef(), &FEpicRtcStreamer::OnVideoTrackState);
-
-		Streamer->EpicRtcManager->OnDataTrackRemoved.AddSP(Streamer.ToSharedRef(), &FEpicRtcStreamer::OnDataTrackRemoved);
-		Streamer->EpicRtcManager->OnDataTrackState.AddSP(Streamer.ToSharedRef(), &FEpicRtcStreamer::OnDataTrackState);
-		Streamer->EpicRtcManager->OnDataTrackMessage.AddSP(Streamer.ToSharedRef(), &FEpicRtcStreamer::OnDataTrackMessage);
-
 		VideoCapturer->OnFrameCapturerCreated.AddSP(Streamer.ToSharedRef(), &FEpicRtcStreamer::OnFrameCapturerCreated);
 
 		if (UPixelStreaming2PluginSettings::FDelegates* Delegates = UPixelStreaming2PluginSettings::Delegates())
@@ -289,10 +259,10 @@ namespace UE::PixelStreaming2
 		EpicRtcSessionConfig SessionConfig{
 			._id = ToEpicRtcStringView(Utf8StreamerId),
 			._url = ToEpicRtcStringView(Utf8CurrentSignallingServerURL),
-			._observer = EpicRtcManager->SessionObserver
+			._observer = SessionObserver
 		};
 
-		if (const EpicRtcErrorCode Result = EpicRtcManager->EpicRtcConference->CreateSession(SessionConfig, EpicRtcManager->EpicRtcSession.GetInitReference()); Result != EpicRtcErrorCode::Ok)
+		if (const EpicRtcErrorCode Result = FPixelStreaming2RTCModule::GetModule()->GetEpicRtcConference()->CreateSession(SessionConfig, EpicRtcSession.GetInitReference()); Result != EpicRtcErrorCode::Ok)
 		{
 			UE_LOGFMT(LogPixelStreaming2RTC, Error, "Failed to create EpicRtc session. CreateSession returned {0}", *ToString(Result));
 			StreamState = EStreamState::Disconnected;
@@ -300,7 +270,7 @@ namespace UE::PixelStreaming2
 		}
 
 		// TODO (william.belcher): This should move to OnSessionStateUpdate(EpicRtcSessionState::New) once EpicRtc starts broadcasting that state
-		if (const EpicRtcErrorCode Result = EpicRtcManager->EpicRtcSession->Connect(); Result != EpicRtcErrorCode::Ok)
+		if (const EpicRtcErrorCode Result = EpicRtcSession->Connect(); Result != EpicRtcErrorCode::Ok)
 		{
 			UE_LOGFMT(LogPixelStreaming2RTC, Error, "Failed to connect EpicRtcSession. Connect returned {0}", ToString(Result));
 			StreamState = EStreamState::Disconnected;
@@ -317,7 +287,7 @@ namespace UE::PixelStreaming2
 
 		StreamState = EStreamState::Disconnecting;
 
-		if (const TRefCountPtr<EpicRtcRoomInterface> Room = EpicRtcManager->EpicRtcRoom)
+		if (const TRefCountPtr<EpicRtcRoomInterface> Room = EpicRtcRoom)
 		{
 			Room->Leave();
 		}
@@ -1035,13 +1005,13 @@ namespace UE::PixelStreaming2
 					._id = ToEpicRtcStringView(Utf8StreamerId),
 					._connectionConfig = ConnectionConfig,
 					._ticket = EpicRtcStringView{ ._ptr = nullptr, ._length = 0 },
-					._observer = EpicRtcManager->RoomObserver,
-					._audioTrackObserverFactory = EpicRtcManager->AudioTrackObserverFactory,
-					._dataTrackObserverFactory = EpicRtcManager->DataTrackObserverFactory,
-					._videoTrackObserverFactory = EpicRtcManager->VideoTrackObserverFactory
+					._observer = RoomObserver,
+					._audioTrackObserverFactory = AudioTrackObserverFactory,
+					._dataTrackObserverFactory = DataTrackObserverFactory,
+					._videoTrackObserverFactory = VideoTrackObserverFactory
 				};
 
-				EpicRtcErrorCode Result = EpicRtcManager->EpicRtcSession->CreateRoom(RoomConfig, EpicRtcManager->EpicRtcRoom.GetInitReference());
+				EpicRtcErrorCode Result = EpicRtcSession->CreateRoom(RoomConfig, EpicRtcRoom.GetInitReference());
 				if (Result != EpicRtcErrorCode::Ok)
 				{
 					UE_LOGFMT(LogPixelStreaming2RTC, Error, "Failed to create EpicRtc room. CreateRoom returned {0}", ToString(Result));
@@ -1049,7 +1019,7 @@ namespace UE::PixelStreaming2
 				}
 
 				// TODO (william.belcher): This should move to OnRoomStateUpdate(EpicRtcRoomState::New) once EpicRtc starts broadcasting that state
-				EpicRtcManager->EpicRtcRoom->Join();
+				EpicRtcRoom->Join();
 				break;
 			}
 			case EpicRtcSessionState::Disconnected: // Indicates session is disconnected from the signalling server.
@@ -1075,11 +1045,11 @@ namespace UE::PixelStreaming2
 
 				// The session has been disconnected (either through a call to StopStreaming or by an error)
 				// so remove it
-				if (EpicRtcManager->EpicRtcConference)
+				if (FPixelStreaming2RTCModule::GetModule()->GetEpicRtcConference())
 				{
 					FUtf8String Utf8StreamerId(StreamerId);
-					EpicRtcManager->EpicRtcConference->RemoveSession(ToEpicRtcStringView(Utf8StreamerId));
-					EpicRtcManager->EpicRtcSession = nullptr;
+					FPixelStreaming2RTCModule::GetModule()->GetEpicRtcConference()->RemoveSession(ToEpicRtcStringView(Utf8StreamerId));
+					EpicRtcSession = nullptr;
 				}
 
 				// We are fully disconnect at this point so we update the state so we can StartStreaming again
@@ -1144,16 +1114,16 @@ namespace UE::PixelStreaming2
 			{
 				UE_LOGFMT(LogPixelStreaming2RTC, VeryVerbose, "FEpicRtcStreamer::OnRoomStateUpdate State=Left");
 
-				if (!EpicRtcManager->EpicRtcSession)
+				if (!EpicRtcSession)
 				{
 					break;
 				}
 
 				FUtf8String Utf8StreamerId(StreamerId);
-				EpicRtcManager->EpicRtcSession->RemoveRoom(ToEpicRtcStringView(Utf8StreamerId));
-				EpicRtcManager->EpicRtcRoom = nullptr;
+				EpicRtcSession->RemoveRoom(ToEpicRtcStringView(Utf8StreamerId));
+				EpicRtcRoom = nullptr;
 
-				const EpicRtcErrorCode Result = EpicRtcManager->EpicRtcSession->Disconnect(ToEpicRtcStringView("Streaming Session Removed"));
+				const EpicRtcErrorCode Result = EpicRtcSession->Disconnect(ToEpicRtcStringView("Streaming Session Removed"));
 				if (Result == EpicRtcErrorCode::SessionDisconnected)
 				{
 					UE_LOGFMT(LogPixelStreaming2RTC, VeryVerbose, "Session disconnected cleanly.");
@@ -1472,7 +1442,7 @@ namespace UE::PixelStreaming2
 		}
 	}
 
-	void FEpicRtcStreamer::OnLocalSdpUpdate(EpicRtcParticipantInterface* Participant, EpicRtcSdpInterface* Sdp)
+	[[nodiscard]] EpicRtcSdpInterface* FEpicRtcStreamer::OnLocalSdpUpdate(EpicRtcParticipantInterface* Participant, EpicRtcSdpInterface* Sdp)
 	{
 		FString ParticipantId = ToString(Participant->GetId());
 		FString SdpType = TEXT("");
@@ -1485,10 +1455,13 @@ namespace UE::PixelStreaming2
 				SdpType = TEXT("Answer");
 				break;
 		}
+
 		UE_LOG(LogPixelStreaming2RTC, Log, TEXT("FEpicRtcStreamer::OnLocalSdpUpdate(Participant [%s], Type [%s])"), *ParticipantId, *SdpType);
+
+		return nullptr;
 	}
 
-	void FEpicRtcStreamer::OnRemoteSdpUpdate(EpicRtcParticipantInterface* Participant, EpicRtcSdpInterface* Sdp)
+	[[nodiscard]] EpicRtcSdpInterface* FEpicRtcStreamer::OnRemoteSdpUpdate(EpicRtcParticipantInterface* Participant, EpicRtcSdpInterface* Sdp)
 	{
 		FString ParticipantId = ToString(Participant->GetId());
 		FString SdpType = TEXT("");
@@ -1501,7 +1474,10 @@ namespace UE::PixelStreaming2
 				SdpType = TEXT("Answer");
 				break;
 		}
+
 		UE_LOG(LogPixelStreaming2RTC, Log, TEXT("FEpicRtcStreamer::OnRemoteSdpUpdate(Participant [%s], Type [%s])"), *ParticipantId, *SdpType);
+
+		return nullptr;
 	}
 
 	void FEpicRtcStreamer::OnRoomErrorUpdate(const EpicRtcErrorCode Error)
@@ -1554,7 +1530,7 @@ namespace UE::PixelStreaming2
 
 	void FEpicRtcStreamer::OnAudioTrackRemoved(EpicRtcAudioTrackInterface* AudioTrack)
 	{
-		// TODO (Eden.Harris) OnAudioTrackRemoved is not hooked up in EpicRtc. 
+		// TODO (Eden.Harris) OnAudioTrackRemoved is not hooked up in EpicRtc.
 		UE_LOGFMT(LogPixelStreaming2RTC, Warning, "FEpicRtcStreamer::OnAudioTrackRemoved was called. Use OnAudioTrackState with State [EpicRtcTrackState::Stopped]");
 	}
 
@@ -1649,7 +1625,7 @@ namespace UE::PixelStreaming2
 
 	void FEpicRtcStreamer::OnVideoTrackRemoved(EpicRtcVideoTrackInterface* VideoTrack)
 	{
-		// TODO (Eden.Harris) OnVideoTrackRemoved is not hooked up in EpicRtc. 
+		// TODO (Eden.Harris) OnVideoTrackRemoved is not hooked up in EpicRtc.
 		UE_LOGFMT(LogPixelStreaming2RTC, Warning, "FEpicRtcStreamer::OnVideoTrackRemoved was called. Use OnAudioTrackState with State [EpicRtcTrackState::Stopped]");
 	}
 
@@ -1703,10 +1679,13 @@ namespace UE::PixelStreaming2
 		}
 	}
 
-	void FEpicRtcStreamer::OnDataTrackRemoved(EpicRtcDataTrackInterface* DataTrack)
+	void FEpicRtcStreamer::OnVideoTrackEncodedFrame(EpicRtcVideoTrackInterface* VideoTrack, const EpicRtcEncodedVideoFrame& EncodedFrame)
 	{
-		// As long as DataTrack emits `stopped` state when it removed, this should be enough.
-		// because OnDataTrackState(DataTrack, EpicRtcTrackState::Stopped) already calls `OnDataChannelClosed`.
+	}
+
+	EpicRtcBool FEpicRtcStreamer::Enabled() const
+	{
+		return true;
 	}
 
 	void FEpicRtcStreamer::OnDataTrackState(EpicRtcDataTrackInterface* DataTrack, const EpicRtcTrackState State)
@@ -1807,6 +1786,10 @@ namespace UE::PixelStreaming2
 		}
 	}
 
+	void FEpicRtcStreamer::OnDataTrackError(EpicRtcDataTrackInterface* DataTrack, const EpicRtcErrorCode Error)
+	{
+	}
+
 	bool FEpicRtcStreamer::FindPlayerByAudioTrack(EpicRtcAudioTrackInterface* AudioTrack, FString& OutPlayerId)
 	{
 		OutPlayerId = "";
@@ -1888,11 +1871,6 @@ namespace UE::PixelStreaming2
 		return !OutPlayerId.IsEmpty();
 	}
 
-	FRTCStreamerFactory::FRTCStreamerFactory(TRefCountPtr<EpicRtcConferenceInterface> Conference)
-		: Conference(Conference)
-	{
-	}
-
 	FString FRTCStreamerFactory::GetStreamType()
 	{
 		return RTC_STREAM_TYPE;
@@ -1900,7 +1878,7 @@ namespace UE::PixelStreaming2
 
 	TSharedPtr<IPixelStreaming2Streamer> FRTCStreamerFactory::CreateNewStreamer(const FString& StreamerId)
 	{
-		TSharedPtr<IPixelStreaming2Streamer> NewStreamer = MakeShared<FEpicRtcStreamer>(StreamerId, Conference);
+		TSharedPtr<IPixelStreaming2Streamer> NewStreamer = MakeShared<FEpicRtcStreamer>(StreamerId);
 
 		// default to the scene viewport if we have a game engine
 		if (UGameEngine* GameEngine = Cast<UGameEngine>(GEngine))

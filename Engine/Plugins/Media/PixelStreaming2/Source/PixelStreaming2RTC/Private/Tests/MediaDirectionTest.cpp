@@ -58,37 +58,28 @@ namespace UE::PixelStreaming2
 
 		TSharedPtr<bool> bLocalTrack = MakeShared<bool>(false);
 		TSharedPtr<bool> bRemoteTrack = MakeShared<bool>(false);
-		if (Media == EMediaType::Audio)
-		{
-			Player->EpicRtcManager->OnAudioTrackUpdate.AddLambda([bLocalTrack, bRemoteTrack](EpicRtcParticipantInterface* Particpant, EpicRtcAudioTrackInterface* AudioTrack) {
-				if (AudioTrack->IsRemote())
-				{
-					*bRemoteTrack.Get() = true;
-				}
-				else
-				{
-					*bLocalTrack.Get() = true;
-				}
-			});
-		}
-		else if (Media == EMediaType::Video)
-		{
-			Player->EpicRtcManager->OnVideoTrackUpdate.AddLambda([bLocalTrack, bRemoteTrack](EpicRtcParticipantInterface* Particpant, EpicRtcVideoTrackInterface* VideoTrack) {
-				if (VideoTrack->IsRemote())
-				{
-					*bRemoteTrack.Get() = true;
-				}
-				else
-				{
-					*bLocalTrack.Get() = true;
-				}
-			});
-		}
 
 		ADD_LATENT_AUTOMATION_COMMAND(FExecuteLambda([Streamer]() { Streamer->StartStreaming(); }))
 		ADD_LATENT_AUTOMATION_COMMAND(FWaitAndCheckStreamerBool(TEXT("Check streaming started"), 5.0, Streamer, bStreamingStarted, true))
 		ADD_LATENT_AUTOMATION_COMMAND(FExecuteLambda([Player, PlayerPort]() { Player->Connect(PlayerPort); }))
 		ADD_LATENT_AUTOMATION_COMMAND(FSubscribePlayerAfterStreamerConnectedOrTimeout(5.0, Streamer, Player, StreamerName))
+		// Wait 5 seconds to ensure connection is fully established
+		ADD_LATENT_AUTOMATION_COMMAND(FWaitSeconds(5.0))
+
+		if (Media == EMediaType::Audio)
+		{
+			ADD_LATENT_AUTOMATION_COMMAND(FExecuteLambda([Player, bLocalTrack, bRemoteTrack]() {
+				*(bLocalTrack.Get()) = Player->GetHasLocalAudioTrack();
+				*(bRemoteTrack.Get()) = Player->GetHasRemoteAudioTrack();
+			}))
+		}
+		else if (Media == EMediaType::Video)
+		{
+			ADD_LATENT_AUTOMATION_COMMAND(FExecuteLambda([Player, bLocalTrack, bRemoteTrack]() {
+				*(bLocalTrack.Get()) = Player->GetHasLocalVideoTrack();
+				*(bRemoteTrack.Get()) = Player->GetHasRemoteVideoTrack();
+			}))
+		}
 
 		if (Direction == EMediaDirection::SendOnly)
 		{

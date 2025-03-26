@@ -48,7 +48,7 @@ namespace UE::PixelStreaming2
 		}
 
 		// Initialize session requirements
-		Manager->GetSessionObserver() = MakeRefCount<FEpicRtcSessionObserver>(Manager);
+		Manager->GetSessionObserver() = MakeRefCount<FEpicRtcSessionObserver>(TObserver<IPixelStreaming2SessionObserver>(Manager));
 
 		// Create and validate session
 		EpicRtcSessionConfig SessionConfig = {

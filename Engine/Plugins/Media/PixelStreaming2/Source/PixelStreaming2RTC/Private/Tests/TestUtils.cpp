@@ -18,7 +18,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 namespace UE::PixelStreaming2
-{	
+{
 	int32 TestUtils::NextStreamerPort()
 	{
 		// Start of IANA un-registerable ports (49152 - 65535)
@@ -363,7 +363,7 @@ namespace UE::PixelStreaming2
 
 	TSharedPtr<FMockPlayer> CreatePlayer(FMockPlayerConfig Config)
 	{
-		TSharedPtr<FMockPlayer> OutPlayer = MakeShared<FMockPlayer>(Config);
+		TSharedPtr<FMockPlayer> OutPlayer = FMockPlayer::Create(Config);
 
 		return OutPlayer;
 	}

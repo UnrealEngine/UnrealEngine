@@ -3,19 +3,17 @@
 #include "EpicRtcDataTrackObserverFactory.h"
 
 #include "EpicRtcDataTrackObserver.h"
-#include "EpicRtcManager.h"
 
 namespace UE::PixelStreaming2
 {
-
-	FEpicRtcDataTrackObserverFactory::FEpicRtcDataTrackObserverFactory(TWeakPtr<FEpicRtcManager> Manager)
-		: Manager(Manager)
+	FEpicRtcDataTrackObserverFactory::FEpicRtcDataTrackObserverFactory(TObserverVariant<IPixelStreaming2DataTrackObserver> UserObserver)
+		: UserObserver(UserObserver)
 	{
 	}
 
 	EpicRtcErrorCode FEpicRtcDataTrackObserverFactory::CreateDataTrackObserver(const EpicRtcStringView ParticipantId, const EpicRtcStringView DataTrackId, EpicRtcDataTrackObserverInterface** OutDataTrackObserver)
 	{
-		EpicRtcDataTrackObserverInterface* DataTrackObserver = new FEpicRtcDataTrackObserver(Manager);
+		EpicRtcDataTrackObserverInterface* DataTrackObserver = new FEpicRtcDataTrackObserver(UserObserver);
 		// Because the ptr was created with new, we need to call AddRef ourself (ms spec compliant)
 		DataTrackObserver->AddRef();
 

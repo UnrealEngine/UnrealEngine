@@ -2,19 +2,19 @@
 
 #pragma once
 
-#include "Templates/SharedPointer.h"
+#include "EpicRtcObserver.h"
 
 #include "epic_rtc/core/video/video_track_observer.h"
 #include "epic_rtc_helper/memory/ref_count_impl_helper.h"
 
-namespace UE::PixelStreaming2
-{
-	class FEpicRtcManager;
+class IPixelStreaming2VideoTrackObserver;
 
+namespace UE::PixelStreaming2
+{	
 	class PIXELSTREAMING2RTC_API FEpicRtcVideoTrackObserverFactory : public EpicRtcVideoTrackObserverFactoryInterface
 	{
 	public:
-		FEpicRtcVideoTrackObserverFactory(TWeakPtr<FEpicRtcManager> Manager);
+		FEpicRtcVideoTrackObserverFactory(TObserverVariant<IPixelStreaming2VideoTrackObserver> UserObserver);
 		virtual ~FEpicRtcVideoTrackObserverFactory() = default;
 
 	public:
@@ -28,7 +28,7 @@ namespace UE::PixelStreaming2
 		// End EpicRtcRefCountInterface
 
 	private:
-		TWeakPtr<FEpicRtcManager> Manager;
+		TObserverVariant<IPixelStreaming2VideoTrackObserver> UserObserver;
 	};
 
 } // namespace UE::PixelStreaming2

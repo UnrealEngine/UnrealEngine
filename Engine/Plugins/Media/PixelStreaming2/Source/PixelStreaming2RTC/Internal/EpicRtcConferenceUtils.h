@@ -13,7 +13,7 @@ namespace UE::PixelStreaming2
 	class PIXELSTREAMING2RTC_API FEpicRtcTickConferenceTask : public FPixelStreamingTickableTask
 	{
 	public:
-		FEpicRtcTickConferenceTask(TRefCountPtr<EpicRtcConferenceInterface> EpicRtcConference, const FString& TaskName = TEXT("EpicRtcTickConferenceTask"))
+		FEpicRtcTickConferenceTask(TRefCountPtr<EpicRtcConferenceInterface>& EpicRtcConference, const FString& TaskName = TEXT("EpicRtcTickConferenceTask"))
 			: EpicRtcConference(EpicRtcConference)
 			, TaskName(TaskName)
 		{

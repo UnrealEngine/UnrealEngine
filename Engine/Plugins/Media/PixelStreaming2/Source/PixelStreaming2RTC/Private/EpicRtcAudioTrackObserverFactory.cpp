@@ -3,19 +3,18 @@
 #include "EpicRtcAudioTrackObserverFactory.h"
 
 #include "EpicRtcAudioTrackObserver.h"
-#include "EpicRtcManager.h"
 
 namespace UE::PixelStreaming2
 {
 
-	FEpicRtcAudioTrackObserverFactory::FEpicRtcAudioTrackObserverFactory(TWeakPtr<FEpicRtcManager> Manager)
-		: Manager(Manager)
+	FEpicRtcAudioTrackObserverFactory::FEpicRtcAudioTrackObserverFactory(TObserverVariant<IPixelStreaming2AudioTrackObserver> UserObserver)
+		: UserObserver(UserObserver)
 	{
 	}
 
 	EpicRtcErrorCode FEpicRtcAudioTrackObserverFactory::CreateAudioTrackObserver(const EpicRtcStringView ParticipantId, const EpicRtcStringView AudioTrackId, EpicRtcAudioTrackObserverInterface** OutAudioTrackObserver)
 	{
-		EpicRtcAudioTrackObserverInterface* AudioTrackObserver = new FEpicRtcAudioTrackObserver(Manager);
+		EpicRtcAudioTrackObserverInterface* AudioTrackObserver = new FEpicRtcAudioTrackObserver(UserObserver);
 		// Because the ptr was created with new, we need to call AddRef ourself (ms spec compliant)
 		AudioTrackObserver->AddRef();
 

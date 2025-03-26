@@ -2,44 +2,36 @@
 
 #include "EpicRtcSessionObserver.h"
 
-#include "EpicRtcManager.h"
-
 namespace UE::PixelStreaming2
 {
 
-	FEpicRtcSessionObserver::FEpicRtcSessionObserver(TWeakPtr<FEpicRtcManager> Manager)
-		: Manager(Manager)
+	FEpicRtcSessionObserver::FEpicRtcSessionObserver(TObserverVariant<IPixelStreaming2SessionObserver> UserObserver)
+		: UserObserver(UserObserver)
 	{
 	}
 
 	void FEpicRtcSessionObserver::OnSessionStateUpdate(const EpicRtcSessionState State)
 	{
-		if (!Manager.IsValid())
+		if (UserObserver)
 		{
-			return;
+			return UserObserver->OnSessionStateUpdate(State);
 		}
-
-		Manager.Pin()->OnSessionStateUpdate.Broadcast(State);
 	}
 
 	void FEpicRtcSessionObserver::OnSessionErrorUpdate(const EpicRtcErrorCode Error)
 	{
-		if (!Manager.IsValid())
+		if (UserObserver)
 		{
-			return;
+			return UserObserver->OnSessionErrorUpdate(Error);
 		}
-
-		Manager.Pin()->OnSessionErrorUpdate.Broadcast(Error);
 	}
 
 	void FEpicRtcSessionObserver::OnSessionRoomsAvailableUpdate(EpicRtcStringArrayInterface* RoomsList)
 	{
-		if (!Manager.IsValid())
+		if (UserObserver)
 		{
-			return;
+			return UserObserver->OnSessionRoomsAvailableUpdate(RoomsList);
 		}
-
-		Manager.Pin()->OnSessionRoomsAvailableUpdate.Broadcast(RoomsList);
 	}
 
 } // namespace UE::PixelStreaming2

@@ -2,19 +2,41 @@
 
 #pragma once
 
-#include "Templates/SharedPointer.h"
+#include "EpicRtcObserver.h"
 
 #include "epic_rtc/core/room_observer.h"
 #include "epic_rtc_helper/memory/ref_count_impl_helper.h"
 
+#include "EpicRtcRoomObserver.generated.h"
+
+UINTERFACE(MinimalAPI)
+class UPixelStreaming2RoomObserver : public UInterface
+{
+	GENERATED_BODY()
+};
+
+class PIXELSTREAMING2RTC_API IPixelStreaming2RoomObserver
+{
+	GENERATED_BODY()
+
+public:
+	virtual void							   OnRoomStateUpdate(const EpicRtcRoomState State) = 0;
+	virtual void							   OnRoomJoinedUpdate(EpicRtcParticipantInterface* Participant) = 0;
+	virtual void							   OnRoomLeftUpdate(const EpicRtcStringView ParticipantId) = 0;
+	virtual void							   OnAudioTrackUpdate(EpicRtcParticipantInterface* Participant, EpicRtcAudioTrackInterface* AudioTrack) = 0;
+	virtual void							   OnVideoTrackUpdate(EpicRtcParticipantInterface* Participant, EpicRtcVideoTrackInterface* VideoTrack) = 0;
+	virtual void							   OnDataTrackUpdate(EpicRtcParticipantInterface* Participant, EpicRtcDataTrackInterface* DataTrack) = 0;
+	[[nodiscard]] virtual EpicRtcSdpInterface* OnLocalSdpUpdate(EpicRtcParticipantInterface* Participant, EpicRtcSdpInterface* Sdp) = 0;
+	[[nodiscard]] virtual EpicRtcSdpInterface* OnRemoteSdpUpdate(EpicRtcParticipantInterface* Participant, EpicRtcSdpInterface* Sdp) = 0;
+	virtual void							   OnRoomErrorUpdate(const EpicRtcErrorCode Error) = 0;
+};
+
 namespace UE::PixelStreaming2
 {
-	class FEpicRtcManager;
-
 	class PIXELSTREAMING2RTC_API FEpicRtcRoomObserver : public EpicRtcRoomObserverInterface
 	{
 	public:
-		FEpicRtcRoomObserver(TWeakPtr<FEpicRtcManager> Manager);
+		FEpicRtcRoomObserver(TObserverVariant<IPixelStreaming2RoomObserver> UserObserver);
 		virtual ~FEpicRtcRoomObserver() = default;
 
 	private:
@@ -36,7 +58,7 @@ namespace UE::PixelStreaming2
 		// End EpicRtcRefCountInterface
 
 	private:
-		TWeakPtr<FEpicRtcManager> Manager;
+		TObserverVariant<IPixelStreaming2RoomObserver> UserObserver;
 	};
 
 } // namespace UE::PixelStreaming2

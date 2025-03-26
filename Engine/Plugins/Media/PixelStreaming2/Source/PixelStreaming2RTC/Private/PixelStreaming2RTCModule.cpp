@@ -123,7 +123,7 @@ namespace UE::PixelStreaming2
 				return;
 			}
 
-			StreamerFactory.Reset(new FRTCStreamerFactory(EpicRtcConference));
+			StreamerFactory.Reset(new FRTCStreamerFactory());
 
 			// Ensure we have ImageWrapper loaded, used in Freezeframes
 			verify(FModuleManager::Get().LoadModule(FName("ImageWrapper")));

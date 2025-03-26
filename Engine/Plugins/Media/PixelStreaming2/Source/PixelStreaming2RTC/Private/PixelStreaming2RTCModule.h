@@ -35,8 +35,8 @@ namespace UE::PixelStreaming2
 		// End IPixelStreaming2RTCModule
 
 		TSharedPtr<class FEpicRtcAudioCapturer>	 GetAudioCapturer();
-		TRefCountPtr<EpicRtcConferenceInterface> GetEpicRtcConference() { return EpicRtcConference; }
-		TRefCountPtr<FEpicRtcStatsCollector>	 GetStatsCollector() { return StatsCollector; }
+		TRefCountPtr<EpicRtcConferenceInterface>& GetEpicRtcConference() { return EpicRtcConference; }
+		TRefCountPtr<FEpicRtcStatsCollector>&	 GetStatsCollector() { return StatsCollector; }
 
 	private:
 		// Begin IModuleInterface

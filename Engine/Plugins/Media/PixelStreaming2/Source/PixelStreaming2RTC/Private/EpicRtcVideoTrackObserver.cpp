@@ -2,54 +2,61 @@
 
 #include "EpicRtcVideoTrackObserver.h"
 
-#include "EpicRtcManager.h"
-
 namespace UE::PixelStreaming2
 {
 
-	FEpicRtcVideoTrackObserver::FEpicRtcVideoTrackObserver(TWeakPtr<FEpicRtcManager> Manager)
-		: Manager(Manager)
+	FEpicRtcVideoTrackObserver::FEpicRtcVideoTrackObserver(TObserverVariant<IPixelStreaming2VideoTrackObserver> UserObserver)
+		: UserObserver(UserObserver)
 	{
 	}
 
 	void FEpicRtcVideoTrackObserver::OnVideoTrackMuted(EpicRtcVideoTrackInterface* VideoTrack, EpicRtcBool bIsMuted)
 	{
-		if (!Manager.IsValid())
+		if (UserObserver)
 		{
-			return;
+			return UserObserver->OnVideoTrackMuted(VideoTrack, bIsMuted);
 		}
-
-		Manager.Pin()->OnVideoTrackMuted.Broadcast(VideoTrack, bIsMuted);
 	}
 
 	void FEpicRtcVideoTrackObserver::OnVideoTrackFrame(EpicRtcVideoTrackInterface* VideoTrack, const EpicRtcVideoFrame& Frame)
 	{
-		if (!Manager.IsValid())
+		if (UserObserver)
 		{
-			return;
+			return UserObserver->OnVideoTrackFrame(VideoTrack, Frame);
 		}
-
-		Manager.Pin()->OnVideoTrackFrame.Broadcast(VideoTrack, Frame);
 	}
 
 	void FEpicRtcVideoTrackObserver::OnVideoTrackRemoved(EpicRtcVideoTrackInterface* VideoTrack)
 	{
-		if (!Manager.IsValid())
+		if (UserObserver)
 		{
-			return;
+			return UserObserver->OnVideoTrackRemoved(VideoTrack);
 		}
-
-		Manager.Pin()->OnVideoTrackRemoved.Broadcast(VideoTrack);
 	}
 
 	void FEpicRtcVideoTrackObserver::OnVideoTrackState(EpicRtcVideoTrackInterface* VideoTrack, const EpicRtcTrackState State)
 	{
-		if (!Manager.IsValid())
+		if (UserObserver)
 		{
-			return;
+			return UserObserver->OnVideoTrackState(VideoTrack, State);
 		}
+	}
 
-		Manager.Pin()->OnVideoTrackState.Broadcast(VideoTrack, State);
+	void FEpicRtcVideoTrackObserver::OnVideoTrackEncodedFrame(EpicRtcVideoTrackInterface* VideoTrack, const EpicRtcEncodedVideoFrame& EncodedFrame)
+	{
+		if (UserObserver)
+		{
+			return UserObserver->OnVideoTrackEncodedFrame(VideoTrack, EncodedFrame);
+		}
+	}
+
+	EpicRtcBool FEpicRtcVideoTrackObserver::Enabled() const
+	{
+		if (UserObserver)
+		{
+			return UserObserver->Enabled();
+		}
+		return false;
 	}
 
 } // namespace UE::PixelStreaming2

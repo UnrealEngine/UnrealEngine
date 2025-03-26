@@ -2,34 +2,33 @@
 
 #pragma once
 
-#include "EpicRtcAudioTrackObserver.h"
-#include "Templates/SharedPointer.h"
+#include "EpicRtcObserver.h"
 
 #include "epic_rtc/core/audio/audio_track_observer.h"
 #include "epic_rtc_helper/memory/ref_count_impl_helper.h"
 
-namespace UE::PixelStreaming2
-{
-	class FEpicRtcManager;
+class IPixelStreaming2AudioTrackObserver;
 
+namespace UE::PixelStreaming2
+{		
 	class PIXELSTREAMING2RTC_API FEpicRtcAudioTrackObserverFactory : public EpicRtcAudioTrackObserverFactoryInterface
 	{
 	public:
-		FEpicRtcAudioTrackObserverFactory(TWeakPtr<FEpicRtcManager> Manager);
+		FEpicRtcAudioTrackObserverFactory(TObserverVariant<IPixelStreaming2AudioTrackObserver> UserObserver);
 		virtual ~FEpicRtcAudioTrackObserverFactory() = default;
 
 	public:
-		// Begin EpicRtcAudioTrackObserverFactoryInterface 
+		// Begin EpicRtcAudioTrackObserverFactoryInterface
 		virtual EpicRtcErrorCode CreateAudioTrackObserver(const EpicRtcStringView ParticipantId, const EpicRtcStringView AudioTrackId, EpicRtcAudioTrackObserverInterface** OutAudioTrackObserver) override;
-		// End EpicRtcAudioTrackObserverFactoryInterface 
+		// End EpicRtcAudioTrackObserverFactoryInterface
 
 	public:
-		// Begin EpicRtcRefCountInterface 
+		// Begin EpicRtcRefCountInterface
 		EPICRTC_REFCOUNT_INTERFACE_IN_PLACE
-		// End EpicRtcRefCountInterface 
+		// End EpicRtcRefCountInterface
 
 	private:
-		TWeakPtr<FEpicRtcManager> Manager;
+		TObserverVariant<IPixelStreaming2AudioTrackObserver> UserObserver;
 	};
 
 } // namespace UE::PixelStreaming2

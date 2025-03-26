@@ -4,10 +4,18 @@
 
 #include "EpicRtcDataTrack.h"
 #include "HAL/ThreadSafeBool.h"
-#include "EpicRtcManager.h"
 #include "EpicRtcConferenceUtils.h"
 #include "IPixelStreaming2DataProtocol.h"
 #include "Containers/Utf8String.h"
+
+#include "EpicRtcAudioTrackObserver.h"
+#include "EpicRtcAudioTrackObserverFactory.h"
+#include "EpicRtcDataTrackObserver.h"
+#include "EpicRtcDataTrackObserverFactory.h"
+#include "EpicRtcVideoTrackObserver.h"
+#include "EpicRtcVideoTrackObserverFactory.h"
+#include "EpicRtcRoomObserver.h"
+#include "EpicRtcSessionObserver.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -53,37 +61,21 @@ namespace UE::PixelStreaming2
 		EMediaDirection VideoDirection;
 	};
 
-	class FMockPlayer : public TSharedFromThis<FMockPlayer>
+	class FMockPlayer :
+		public TSharedFromThis<FMockPlayer>,
+		public IPixelStreaming2SessionObserver,
+		public IPixelStreaming2RoomObserver,
+		public IPixelStreaming2AudioTrackObserver,
+		public IPixelStreaming2DataTrackObserver,
+		public IPixelStreaming2VideoTrackObserver
 	{
 	public:
-		FMockPlayer(FMockPlayerConfig Config = { .AudioDirection = EMediaDirection::RecvOnly, .VideoDirection = EMediaDirection::RecvOnly });
+		static TSharedPtr<FMockPlayer> Create(FMockPlayerConfig Config = { .AudioDirection = EMediaDirection::RecvOnly, .VideoDirection = EMediaDirection::RecvOnly });
 		virtual ~FMockPlayer();
 
 		void Connect(int StreamerPort);
 		void Disconnect(const FString& Reason);
 		bool Subscribe(const FString& StreamerId);
-
-		void OnVideoTrackUpdate(EpicRtcParticipantInterface* Participant, EpicRtcVideoTrackInterface* VideoTrack);
-		void OnVideoTrackFrame(EpicRtcVideoTrackInterface* VideoTrack, const EpicRtcVideoFrame& Frame);
-		void OnVideoTrackMuted(EpicRtcVideoTrackInterface* VideoTrack, EpicRtcBool bIsMuted);
-		void OnVideoTrackRemoved(EpicRtcVideoTrackInterface* VideoTrack);
-		void OnVideoTrackState(EpicRtcVideoTrackInterface* VideoTrack, const EpicRtcTrackState State);
-		void OnSessionRoomsAvailableUpdate(EpicRtcStringArrayInterface* RoomsList);
-		void OnSessionErrorUpdate(const EpicRtcErrorCode ErrorUpdate);
-		void OnRoomStateUpdate(const EpicRtcRoomState State);
-		void OnRoomJoinedUpdate(EpicRtcParticipantInterface* Participant);
-		void OnRoomLeftUpdate(const EpicRtcStringView ParticipantId);
-		void OnRoomErrorUpdate(const EpicRtcErrorCode Error);
-		void OnSessionStateUpdate(const EpicRtcSessionState StateUpdate);
-		void OnDataTrackMessage(EpicRtcDataTrackInterface*);
-		void OnDataTrackRemoved(EpicRtcDataTrackInterface*);
-		void OnDataTrackState(EpicRtcDataTrackInterface*, const EpicRtcTrackState);
-		void OnDataTrackUpdate(EpicRtcParticipantInterface*, EpicRtcDataTrackInterface*);
-		void OnAudioTrackUpdate(EpicRtcParticipantInterface* Particpant, EpicRtcAudioTrackInterface* AudioTrack);
-		void OnAudioTrackMuted(EpicRtcAudioTrackInterface* AudioTrack, EpicRtcBool bIsMuted);
-		void OnAudioTrackFrame(EpicRtcAudioTrackInterface* AudioTrack, const EpicRtcAudioFrame& Frame);
-		void OnAudioTrackRemoved(EpicRtcAudioTrackInterface* AudioTrack);
-		void OnAudioTrackState(EpicRtcAudioTrackInterface* AudioTrack, const EpicRtcTrackState);
 
 		template <typename... Args>
 		bool SendMessage(FString MessageType, Args... VarArgs)
@@ -101,12 +93,73 @@ namespace UE::PixelStreaming2
 		TSharedPtr<FMockVideoSink>				 GetVideoSink() { return VideoSink; };
 		TSharedPtr<IPixelStreaming2DataProtocol> GetToStreamerProtocol() { return ToStreamerProtocol; }
 
+		bool GetHasLocalAudioTrack() const { return bHasLocalAudioTrack; };
+		bool GetHasRemoteAudioTrack() const { return bHasRemoteAudioTrack; };
+		bool GetHasLocalVideoTrack() const { return bHasLocalVideoTrack; };
+		bool GetHasRemoteVideoTrack() const { return bHasRemoteVideoTrack; };
+
 		DECLARE_MULTICAST_DELEGATE_OneParam(FOnMessageReceived, const TArray<uint8>&);
 		FOnMessageReceived OnMessageReceived;
 
-		TSharedPtr<FEpicRtcManager> EpicRtcManager;
+	public:
+		// Begin IPixelStreaming2SessionObserver
+		virtual void OnSessionStateUpdate(const EpicRtcSessionState StateUpdate) override;
+		virtual void OnSessionErrorUpdate(const EpicRtcErrorCode ErrorUpdate) override;
+		virtual void OnSessionRoomsAvailableUpdate(EpicRtcStringArrayInterface* RoomsList) override;
+		// End IPixelStreaming2SessionObserver
+
+		// Begin IPixelStreaming2RoomObserver
+		virtual void							   OnRoomStateUpdate(const EpicRtcRoomState State) override;
+		virtual void							   OnRoomJoinedUpdate(EpicRtcParticipantInterface* Participant) override;
+		virtual void							   OnRoomLeftUpdate(const EpicRtcStringView ParticipantId) override;
+		virtual void							   OnAudioTrackUpdate(EpicRtcParticipantInterface* Participant, EpicRtcAudioTrackInterface* AudioTrack) override;
+		virtual void							   OnVideoTrackUpdate(EpicRtcParticipantInterface* Participant, EpicRtcVideoTrackInterface* VideoTrack) override;
+		virtual void							   OnDataTrackUpdate(EpicRtcParticipantInterface* Participant, EpicRtcDataTrackInterface* DataTrack) override;
+		[[nodiscard]] virtual EpicRtcSdpInterface* OnLocalSdpUpdate(EpicRtcParticipantInterface* Participant, EpicRtcSdpInterface* Sdp) override;
+		[[nodiscard]] virtual EpicRtcSdpInterface* OnRemoteSdpUpdate(EpicRtcParticipantInterface* Participant, EpicRtcSdpInterface* Sdp) override;
+		virtual void							   OnRoomErrorUpdate(const EpicRtcErrorCode Error) override;
+		// End IPixelStreaming2RoomObserver
+
+		// Begin IPixelStreaming2AudioTrackObserver
+		virtual void OnAudioTrackMuted(EpicRtcAudioTrackInterface* AudioTrack, EpicRtcBool bIsMuted) override;
+		virtual void OnAudioTrackFrame(EpicRtcAudioTrackInterface* AudioTrack, const EpicRtcAudioFrame& Frame) override;
+		virtual void OnAudioTrackRemoved(EpicRtcAudioTrackInterface* AudioTrack) override;
+		virtual void OnAudioTrackState(EpicRtcAudioTrackInterface* AudioTrack, const EpicRtcTrackState State) override;
+		// End IPixelStreaming2AudioTrackObserver
+
+		// Begin IPixelStreaming2VideoTrackObserver
+		virtual void		OnVideoTrackMuted(EpicRtcVideoTrackInterface* VideoTrack, EpicRtcBool bIsMuted) override;
+		virtual void		OnVideoTrackFrame(EpicRtcVideoTrackInterface* VideoTrack, const EpicRtcVideoFrame& Frame) override;
+		virtual void		OnVideoTrackRemoved(EpicRtcVideoTrackInterface* VideoTrack) override;
+		virtual void		OnVideoTrackState(EpicRtcVideoTrackInterface* VideoTrack, const EpicRtcTrackState State) override;
+		virtual void		OnVideoTrackEncodedFrame(EpicRtcVideoTrackInterface* VideoTrack, const EpicRtcEncodedVideoFrame& EncodedFrame) override;
+		virtual EpicRtcBool Enabled() const override;
+		// End IPixelStreaming2VideoTrackObserver
+
+		// Begin IPixelStreaming2DataTrackObserver
+		virtual void OnDataTrackState(EpicRtcDataTrackInterface* DataTrack, const EpicRtcTrackState State) override;
+		virtual void OnDataTrackMessage(EpicRtcDataTrackInterface* DataTrack) override;
+		virtual void OnDataTrackError(EpicRtcDataTrackInterface* DataTrack, const EpicRtcErrorCode Error) override;
+		// End IPixelStreaming2DataTrackObserver
 
 	private:
+		// Begin EpicRtc Classes
+		TRefCountPtr<EpicRtcConferenceInterface> EpicRtcConference;
+		TRefCountPtr<EpicRtcSessionInterface>	 EpicRtcSession;
+		TRefCountPtr<EpicRtcRoomInterface>		 EpicRtcRoom;
+		// End EpicRtc Classes
+
+		// Begin EpicRtc Observers
+		TRefCountPtr<FEpicRtcSessionObserver>			SessionObserver;
+		TRefCountPtr<FEpicRtcRoomObserver>				RoomObserver;
+		TRefCountPtr<FEpicRtcAudioTrackObserverFactory> AudioTrackObserverFactory;
+		TRefCountPtr<FEpicRtcVideoTrackObserverFactory> VideoTrackObserverFactory;
+		TRefCountPtr<FEpicRtcDataTrackObserverFactory>	DataTrackObserverFactory;
+		// End EpicRtc Observers
+
+	private:
+		FMockPlayer(FMockPlayerConfig Config);
+
 		TSharedPtr<FMockVideoSink>				   VideoSink;
 		TSharedPtr<FEpicRtcDataTrack>			   DataTrack;
 		TRefCountPtr<EpicRtcPlatformInterface>	   Platform;
@@ -124,6 +177,11 @@ namespace UE::PixelStreaming2
 
 		EMediaDirection AudioDirection;
 		EMediaDirection VideoDirection;
+
+		bool bHasLocalAudioTrack = false;
+		bool bHasRemoteAudioTrack = false;
+		bool bHasLocalVideoTrack = false;
+		bool bHasRemoteVideoTrack = false;
 	};
 } // namespace UE::PixelStreaming2
 

@@ -30,48 +30,29 @@ namespace UE::PixelStreaming2
 		VideoBuffer.SafeRelease();
 	}
 
-	FMockPlayer::FMockPlayer(FMockPlayerConfig Config)
-		: AudioDirection(Config.AudioDirection)
-		, VideoDirection(Config.VideoDirection)
+	TSharedPtr<FMockPlayer> FMockPlayer::Create(FMockPlayerConfig Config)
 	{
-		PlayerName = FUtf8String::Printf("MockPlayer%d", PlayerId++);
+		TSharedPtr<FMockPlayer> Player = MakeShareable(new FMockPlayer(Config));
+
+		TWeakPtr<FMockPlayer> WeakPlayer = Player;
+
+		Player->SessionObserver = MakeRefCount<FEpicRtcSessionObserver>(TObserver<IPixelStreaming2SessionObserver>(WeakPlayer));
+		Player->RoomObserver = MakeRefCount<FEpicRtcRoomObserver>(TObserver<IPixelStreaming2RoomObserver>(WeakPlayer));
+
+		Player->AudioTrackObserverFactory = MakeRefCount<FEpicRtcAudioTrackObserverFactory>(TObserver<IPixelStreaming2AudioTrackObserver>(WeakPlayer));
+		Player->VideoTrackObserverFactory = MakeRefCount<FEpicRtcVideoTrackObserverFactory>(TObserver<IPixelStreaming2VideoTrackObserver>(WeakPlayer));
+		Player->DataTrackObserverFactory = MakeRefCount<FEpicRtcDataTrackObserverFactory>(TObserver<IPixelStreaming2DataTrackObserver>(WeakPlayer));
+
+		Player->EpicRtcVideoEncoderInitializers = { new FEpicRtcVideoEncoderInitializer() };
+		Player->EpicRtcVideoDecoderInitializers = { new FEpicRtcVideoDecoderInitializer() };
+
 		FUtf8String ConferenceId = "test_conference";
 
-		EpicRtcVideoEncoderInitializers = { new FEpicRtcVideoEncoderInitializer() };
-		EpicRtcVideoDecoderInitializers = { new FEpicRtcVideoDecoderInitializer() };
-
-		EpicRtcManager = MakeShared<FEpicRtcManager>();
-
-		ToStreamerProtocol = UE::PixelStreaming2Input::GetDefaultToStreamerProtocol();
-
-		EpicRtcManager->OnSessionRoomsAvailableUpdate.AddRaw(this, &FMockPlayer::OnSessionRoomsAvailableUpdate);
-		EpicRtcManager->OnSessionErrorUpdate.AddRaw(this, &FMockPlayer::OnSessionErrorUpdate);
-		EpicRtcManager->OnRoomStateUpdate.AddRaw(this, &FMockPlayer::OnRoomStateUpdate);
-		EpicRtcManager->OnRoomJoinedUpdate.AddRaw(this, &FMockPlayer::OnRoomJoinedUpdate);
-		EpicRtcManager->OnRoomLeftUpdate.AddRaw(this, &FMockPlayer::OnRoomLeftUpdate);
-		EpicRtcManager->OnRoomErrorUpdate.AddRaw(this, &FMockPlayer::OnRoomErrorUpdate);
-		EpicRtcManager->OnSessionStateUpdate.AddRaw(this, &FMockPlayer::OnSessionStateUpdate);
-		EpicRtcManager->OnVideoTrackUpdate.AddRaw(this, &FMockPlayer::OnVideoTrackUpdate);
-		EpicRtcManager->OnVideoTrackFrame.AddRaw(this, &FMockPlayer::OnVideoTrackFrame);
-		EpicRtcManager->OnVideoTrackMuted.AddRaw(this, &FMockPlayer::OnVideoTrackMuted);
-		EpicRtcManager->OnVideoTrackRemoved.AddRaw(this, &FMockPlayer::OnVideoTrackRemoved);
-		EpicRtcManager->OnVideoTrackState.AddRaw(this, &FMockPlayer::OnVideoTrackState);
-		EpicRtcManager->OnAudioTrackUpdate.AddRaw(this, &FMockPlayer::OnAudioTrackUpdate);
-		EpicRtcManager->OnAudioTrackFrame.AddRaw(this, &FMockPlayer::OnAudioTrackFrame);
-		EpicRtcManager->OnAudioTrackMuted.AddRaw(this, &FMockPlayer::OnAudioTrackMuted);
-		EpicRtcManager->OnAudioTrackRemoved.AddRaw(this, &FMockPlayer::OnAudioTrackRemoved);
-		EpicRtcManager->OnAudioTrackState.AddRaw(this, &FMockPlayer::OnAudioTrackState);
-
-		EpicRtcManager->OnDataTrackMessage.AddRaw(this, &FMockPlayer::OnDataTrackMessage);
-		EpicRtcManager->OnDataTrackRemoved.AddRaw(this, &FMockPlayer::OnDataTrackRemoved);
-		EpicRtcManager->OnDataTrackState.AddRaw(this, &FMockPlayer::OnDataTrackState);
-		EpicRtcManager->OnDataTrackUpdate.AddRaw(this, &FMockPlayer::OnDataTrackUpdate);
-
-		EpicRtcErrorCode Result = GetOrCreatePlatform({}, Platform.GetInitReference());
+		EpicRtcErrorCode Result = GetOrCreatePlatform({}, Player->Platform.GetInitReference());
 
 		TRefCountPtr<FEpicRtcWebsocketFactory> WebsocketFactory = MakeRefCount<FEpicRtcWebsocketFactory>(false);
 
-		Result = Platform->CreateConference(ToEpicRtcStringView(ConferenceId),
+		Result = Player->Platform->CreateConference(ToEpicRtcStringView(ConferenceId),
 			{ ._websocketFactory = WebsocketFactory.GetReference(),
 				._signallingType = EpicRtcSignallingType::PixelStreaming,
 				._signingPlugin = nullptr,
@@ -83,31 +64,33 @@ namespace UE::PixelStreaming2
 					._audioDecoderInitializers = {},
 					._enableBuiltInAudioCodecs = true,
 				},
-				._videoConfig = { ._videoEncoderInitializers = { ._ptr = const_cast<const EpicRtcVideoEncoderInitializerInterface**>(EpicRtcVideoEncoderInitializers.GetData()), ._size = (uint64_t)EpicRtcVideoEncoderInitializers.Num() }, ._videoDecoderInitializers = { ._ptr = const_cast<const EpicRtcVideoDecoderInitializerInterface**>(EpicRtcVideoDecoderInitializers.GetData()), ._size = (uint64_t)EpicRtcVideoDecoderInitializers.Num() }, ._enableBuiltInVideoCodecs = false },
+				._videoConfig = { ._videoEncoderInitializers = { ._ptr = const_cast<const EpicRtcVideoEncoderInitializerInterface**>(Player->EpicRtcVideoEncoderInitializers.GetData()), ._size = (uint64_t)Player->EpicRtcVideoEncoderInitializers.Num() }, ._videoDecoderInitializers = { ._ptr = const_cast<const EpicRtcVideoDecoderInitializerInterface**>(Player->EpicRtcVideoDecoderInitializers.GetData()), ._size = (uint64_t)Player->EpicRtcVideoDecoderInitializers.Num() }, ._enableBuiltInVideoCodecs = false },
 				._fieldTrials = { ._fieldTrials = EpicRtcStringView{ ._ptr = nullptr, ._length = 0 }, ._isGlobal = 0 } },
-			EpicRtcManager->EpicRtcConference.GetInitReference());
+			Player->EpicRtcConference.GetInitReference());
 
-		TickConferenceTask = FPixelStreamingTickableTask::Create<FEpicRtcTickConferenceTask>(EpicRtcManager->EpicRtcConference, TEXT("FMockPlayer TickConferenceTask"));
+		Player->TickConferenceTask = FPixelStreamingTickableTask::Create<FEpicRtcTickConferenceTask>(Player->EpicRtcConference, TEXT("FMockPlayer TickConferenceTask"));
 
-		EpicRtcManager->SessionObserver = new FEpicRtcSessionObserver(EpicRtcManager);
-		EpicRtcManager->RoomObserver = new FEpicRtcRoomObserver(EpicRtcManager);
+		return Player;
+	}
 
-		EpicRtcManager->AudioTrackObserverFactory = new FEpicRtcAudioTrackObserverFactory(EpicRtcManager);
-		EpicRtcManager->VideoTrackObserverFactory = new FEpicRtcVideoTrackObserverFactory(EpicRtcManager);
-		EpicRtcManager->DataTrackObserverFactory = new FEpicRtcDataTrackObserverFactory(EpicRtcManager);
-
-		VideoSink = MakeShared<FMockVideoSink>();
+	FMockPlayer::FMockPlayer(FMockPlayerConfig Config)
+		: VideoSink(MakeShared<FMockVideoSink>())
+		, ToStreamerProtocol(UE::PixelStreaming2Input::GetDefaultToStreamerProtocol())
+		, PlayerName(FUtf8String::Printf("MockPlayer%d", PlayerId++))
+		, AudioDirection(Config.AudioDirection)
+		, VideoDirection(Config.VideoDirection)
+	{
 	}
 
 	FMockPlayer::~FMockPlayer()
 	{
 		Disconnect(TEXT("Mock player being destroyed"));
 
-		if (EpicRtcManager->EpicRtcConference)
+		if (EpicRtcConference)
 		{
-			EpicRtcManager->EpicRtcConference->RemoveSession(ToEpicRtcStringView(PlayerName));
+			EpicRtcConference->RemoveSession(ToEpicRtcStringView(PlayerName));
 
-			Platform->ReleaseConference(EpicRtcManager->EpicRtcConference->GetId());
+			Platform->ReleaseConference(EpicRtcConference->GetId());
 		}
 	}
 
@@ -119,17 +102,17 @@ namespace UE::PixelStreaming2
 		EpicRtcSessionConfig SessionConfig = {
 			._id = ToEpicRtcStringView(PlayerName),
 			._url = ToEpicRtcStringView(ConnectionUrl),
-			._observer = EpicRtcManager->SessionObserver.GetReference()
+			._observer = SessionObserver.GetReference()
 		};
 
-		EpicRtcErrorCode Result = EpicRtcManager->EpicRtcConference->CreateSession(SessionConfig, EpicRtcManager->EpicRtcSession.GetInitReference());
+		EpicRtcErrorCode Result = EpicRtcConference->CreateSession(SessionConfig, EpicRtcSession.GetInitReference());
 		if (Result != EpicRtcErrorCode::Ok)
 		{
 			UE_LOG(LogPixelStreaming2RTC, Error, TEXT("FMockPlayer Failed to create EpicRtc session"));
 			return;
 		}
 
-		Result = EpicRtcManager->EpicRtcSession->Connect();
+		Result = EpicRtcSession->Connect();
 		if (Result != EpicRtcErrorCode::Ok)
 		{
 			UE_LOG(LogPixelStreaming2RTC, Error, TEXT("FMockPlayer Failed to connect EpicRtcSession"));
@@ -160,20 +143,20 @@ namespace UE::PixelStreaming2
 			._id = ToEpicRtcStringView(SubscribedStream),
 			._connectionConfig = ConnectionConfig,
 			._ticket = EpicRtcStringView{ ._ptr = nullptr, ._length = 0 },
-			._observer = EpicRtcManager->RoomObserver,
-			._audioTrackObserverFactory = EpicRtcManager->AudioTrackObserverFactory,
-			._dataTrackObserverFactory = EpicRtcManager->DataTrackObserverFactory,
-			._videoTrackObserverFactory = EpicRtcManager->VideoTrackObserverFactory
+			._observer = RoomObserver,
+			._audioTrackObserverFactory = AudioTrackObserverFactory,
+			._dataTrackObserverFactory = DataTrackObserverFactory,
+			._videoTrackObserverFactory = VideoTrackObserverFactory
 		};
 
-		EpicRtcErrorCode Result = EpicRtcManager->EpicRtcSession->CreateRoom(RoomConfig, EpicRtcManager->EpicRtcRoom.GetInitReference());
+		EpicRtcErrorCode Result = EpicRtcSession->CreateRoom(RoomConfig, EpicRtcRoom.GetInitReference());
 		if (Result != EpicRtcErrorCode::Ok)
 		{
 			UE_LOG(LogPixelStreaming2RTC, Error, TEXT("Failed to create EpicRtc room"));
 			return false;
 		}
 
-		EpicRtcManager->EpicRtcRoom->Join();
+		EpicRtcRoom->Join();
 
 		return true;
 	}
@@ -182,7 +165,16 @@ namespace UE::PixelStreaming2
 	{
 		FString ParticipantId{ (int32)Participant->GetId()._length, Participant->GetId()._ptr };
 		FString VideoTrackId{ (int32)VideoTrack->GetId()._length, VideoTrack->GetId()._ptr };
-		UE_LOG(LogPixelStreaming2RTC, VeryVerbose, TEXT("FMockPlayer::OnVideoTrackUpdate(Participant [%s], VideoTrack [%s])"), *ParticipantId, *VideoTrackId);
+		UE_LOGFMT(LogPixelStreaming2RTC, VeryVerbose, "FMockPlayer::OnVideoTrackUpdate(Participant [{0}], VideoTrack [{1}], Remote [{2}])", ParticipantId, VideoTrackId, static_cast<bool>(VideoTrack->IsRemote()));
+
+		if (VideoTrack->IsRemote())
+		{
+			bHasRemoteVideoTrack = true;
+		}
+		else
+		{
+			bHasLocalVideoTrack = true;
+		}
 	}
 
 	void FMockPlayer::OnVideoTrackFrame(EpicRtcVideoTrackInterface* VideoTrack, const EpicRtcVideoFrame& Frame)
@@ -202,6 +194,15 @@ namespace UE::PixelStreaming2
 
 	void FMockPlayer::OnVideoTrackState(EpicRtcVideoTrackInterface* VideoTrack, const EpicRtcTrackState State)
 	{
+	}
+
+	void FMockPlayer::OnVideoTrackEncodedFrame(EpicRtcVideoTrackInterface* VideoTrack, const EpicRtcEncodedVideoFrame& EncodedFrame)
+	{
+	}
+
+	EpicRtcBool FMockPlayer::Enabled() const
+	{
+		return true;
 	}
 
 	void FMockPlayer::OnSessionRoomsAvailableUpdate(EpicRtcStringArrayInterface* RoomsList)
@@ -319,8 +320,6 @@ namespace UE::PixelStreaming2
 		});
 	}
 
-	void FMockPlayer::OnDataTrackRemoved(EpicRtcDataTrackInterface*) {}
-
 	void FMockPlayer::OnDataTrackState(EpicRtcDataTrackInterface*, const EpicRtcTrackState) {}
 
 	void FMockPlayer::OnDataTrackUpdate(EpicRtcParticipantInterface*, EpicRtcDataTrackInterface* InDataTrack)
@@ -328,8 +327,34 @@ namespace UE::PixelStreaming2
 		DataTrack = FEpicRtcDataTrack::Create(InDataTrack, ToStreamerProtocol);
 	}
 
-	void FMockPlayer::OnAudioTrackUpdate(EpicRtcParticipantInterface* Particpant, EpicRtcAudioTrackInterface* AudioTrack)
+	[[nodiscard]] EpicRtcSdpInterface* FMockPlayer::OnLocalSdpUpdate(EpicRtcParticipantInterface* Participant, EpicRtcSdpInterface* Sdp)
 	{
+		return nullptr;
+	}
+
+	[[nodiscard]] EpicRtcSdpInterface* FMockPlayer::OnRemoteSdpUpdate(EpicRtcParticipantInterface* Participant, EpicRtcSdpInterface* Sdp)
+	{
+		return nullptr;
+	}
+
+	void FMockPlayer::OnDataTrackError(EpicRtcDataTrackInterface* InDataTrack, const EpicRtcErrorCode Error)
+	{
+	}
+
+	void FMockPlayer::OnAudioTrackUpdate(EpicRtcParticipantInterface* Participant, EpicRtcAudioTrackInterface* AudioTrack)
+	{
+		FString ParticipantId{ (int32)Participant->GetId()._length, Participant->GetId()._ptr };
+		FString AudioTrackId{ (int32)AudioTrack->GetId()._length, AudioTrack->GetId()._ptr };
+		UE_LOGFMT(LogPixelStreaming2RTC, VeryVerbose, "FMockPlayer::OnAudioTrackUpdate(Participant [{0}], AudioTrack [{1}], Remote [{2}])", ParticipantId, AudioTrackId, static_cast<bool>(AudioTrack->IsRemote()));
+
+		if (AudioTrack->IsRemote())
+		{
+			bHasRemoteAudioTrack = true;
+		}
+		else
+		{
+			bHasLocalAudioTrack = true;
+		}
 	}
 
 	void FMockPlayer::OnAudioTrackMuted(EpicRtcAudioTrackInterface* AudioTrack, EpicRtcBool bIsMuted)
@@ -350,18 +375,18 @@ namespace UE::PixelStreaming2
 
 	void FMockPlayer::Disconnect(const FString& Reason)
 	{
-		if (!EpicRtcManager->EpicRtcSession)
+		if (!EpicRtcSession)
 		{
 			return;
 		}
 
-		if (EpicRtcManager->EpicRtcRoom)
+		if (EpicRtcRoom)
 		{
-			EpicRtcManager->EpicRtcRoom->Leave();
-			EpicRtcManager->EpicRtcSession->RemoveRoom(ToEpicRtcStringView(SubscribedStream));
+			EpicRtcRoom->Leave();
+			EpicRtcSession->RemoveRoom(ToEpicRtcStringView(SubscribedStream));
 		}
 
-		EpicRtcErrorCode Result = EpicRtcManager->EpicRtcSession->Disconnect(ToEpicRtcStringView(*Reason));
+		EpicRtcErrorCode Result = EpicRtcSession->Disconnect(ToEpicRtcStringView(*Reason));
 		if (Result != EpicRtcErrorCode::Ok)
 		{
 			UE_LOG(LogPixelStreaming2RTC, Error, TEXT("Failed to disconnect EpicRtcSession"));

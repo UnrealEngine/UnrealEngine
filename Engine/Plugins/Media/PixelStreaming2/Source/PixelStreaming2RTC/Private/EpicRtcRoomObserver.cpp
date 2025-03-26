@@ -2,108 +2,85 @@
 
 #include "EpicRtcRoomObserver.h"
 
-#include "EpicRtcManager.h"
-
 namespace UE::PixelStreaming2
 {
-
-	FEpicRtcRoomObserver::FEpicRtcRoomObserver(TWeakPtr<FEpicRtcManager> Manager)
-		: Manager(Manager)
+	FEpicRtcRoomObserver::FEpicRtcRoomObserver(TObserverVariant<IPixelStreaming2RoomObserver> UserObserver)
+		: UserObserver(UserObserver)
 	{
 	}
 
 	void FEpicRtcRoomObserver::OnRoomStateUpdate(const EpicRtcRoomState State)
 	{
-		if (!Manager.IsValid())
+		if (UserObserver)
 		{
-			return;
+			UserObserver->OnRoomStateUpdate(State);
 		}
-
-		Manager.Pin()->OnRoomStateUpdate.Broadcast(State);
 	}
 
 	void FEpicRtcRoomObserver::OnRoomJoinedUpdate(EpicRtcParticipantInterface* Participant)
 	{
-		if (!Manager.IsValid())
+		if (UserObserver)
 		{
-			return;
+			UserObserver->OnRoomJoinedUpdate(Participant);
 		}
-
-		Manager.Pin()->OnRoomJoinedUpdate.Broadcast(Participant);
 	}
 
 	void FEpicRtcRoomObserver::OnRoomLeftUpdate(const EpicRtcStringView ParticipantId)
 	{
-		if (!Manager.IsValid())
+		if (UserObserver)
 		{
-			return;
+			UserObserver->OnRoomLeftUpdate(ParticipantId);
 		}
-
-		Manager.Pin()->OnRoomLeftUpdate.Broadcast(ParticipantId);
 	}
 
 	void FEpicRtcRoomObserver::OnAudioTrackUpdate(EpicRtcParticipantInterface* Participant, EpicRtcAudioTrackInterface* AudioTrack)
 	{
-		if (!Manager.IsValid())
+		if (UserObserver)
 		{
-			return;
+			UserObserver->OnAudioTrackUpdate(Participant, AudioTrack);
 		}
-
-		Manager.Pin()->OnAudioTrackUpdate.Broadcast(Participant, AudioTrack);
 	}
 
 	void FEpicRtcRoomObserver::OnVideoTrackUpdate(EpicRtcParticipantInterface* Participant, EpicRtcVideoTrackInterface* VideoTrack)
 	{
-		if (!Manager.IsValid())
+		if (UserObserver)
 		{
-			return;
+			UserObserver->OnVideoTrackUpdate(Participant, VideoTrack);
 		}
-
-		Manager.Pin()->OnVideoTrackUpdate.Broadcast(Participant, VideoTrack);
 	}
 
 	void FEpicRtcRoomObserver::OnDataTrackUpdate(EpicRtcParticipantInterface* Participant, EpicRtcDataTrackInterface* DataTrack)
 	{
-		if (!Manager.IsValid())
+		if (UserObserver)
 		{
-			return;
+			UserObserver->OnDataTrackUpdate(Participant, DataTrack);
 		}
-
-		Manager.Pin()->OnDataTrackUpdate.Broadcast(Participant, DataTrack);
 	}
 
 	[[nodiscard]] EpicRtcSdpInterface* FEpicRtcRoomObserver::OnLocalSdpUpdate(EpicRtcParticipantInterface* Participant, EpicRtcSdpInterface* Sdp)
 	{
-		if (!Manager.IsValid())
+		if (UserObserver)
 		{
-			return nullptr;
+			return UserObserver->OnLocalSdpUpdate(Participant, Sdp);
 		}
-
-		Manager.Pin()->OnLocalSdpUpdate.Broadcast(Participant, Sdp);
-
-		return nullptr;
+		return Sdp;
 	}
 
 	[[nodiscard]] EpicRtcSdpInterface* FEpicRtcRoomObserver::OnRemoteSdpUpdate(EpicRtcParticipantInterface* Participant, EpicRtcSdpInterface* Sdp)
 	{
-		if (!Manager.IsValid())
+		if (UserObserver)
 		{
-			return nullptr;
+			return UserObserver->OnRemoteSdpUpdate(Participant, Sdp);
 		}
-
-		Manager.Pin()->OnRemoteSdpUpdate.Broadcast(Participant, Sdp);
-
-		return nullptr;
+		return Sdp;
 	}
 
 	void FEpicRtcRoomObserver::OnRoomErrorUpdate(const EpicRtcErrorCode Error)
 	{
-		if (!Manager.IsValid())
+		if (UserObserver)
 		{
-			return;
+			return UserObserver->OnRoomErrorUpdate(Error);
 		}
-
-		Manager.Pin()->OnRoomErrorUpdate.Broadcast(Error);
 	}
 
 } // namespace UE::PixelStreaming2

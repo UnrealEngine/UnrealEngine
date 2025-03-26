@@ -2,12 +2,20 @@
 
 #pragma once
 
-#include "EpicRtcManager.h"
 #include "EpicRtcWebsocketFactory.h"
 #include "IWebSocket.h"
 #include "Logging.h"
 #include "Misc/AutomationTest.h"
 #include "UtilsString.h"
+
+#include "EpicRtcAudioTrackObserver.h"
+#include "EpicRtcAudioTrackObserverFactory.h"
+#include "EpicRtcDataTrackObserver.h"
+#include "EpicRtcDataTrackObserverFactory.h"
+#include "EpicRtcVideoTrackObserver.h"
+#include "EpicRtcVideoTrackObserverFactory.h"
+#include "EpicRtcRoomObserver.h"
+#include "EpicRtcSessionObserver.h"
 
 #include "epic_rtc/common/common.h"
 #include "epic_rtc/core/conference.h"
@@ -15,53 +23,229 @@
 
 namespace UE::PixelStreaming2
 {
-	// A mock manager class for tests to receive callbacks from EpicRtc. Typically, the controlling class will inherit from FEpicRtcManager
+	// A mock manager class for tests to receive callbacks from EpicRtc. Typically, the controlling class will inherit from the relevant observer interfaces
 	// and implement the methods itself (see streamer.cpp). However, we can't force the tests to inherit the class, so instead we have the
-	// mock manager and the test bodies bind to the events they're interested in
-	class FMockManager : public FEpicRtcManager
+	// mock manager and the test bodies bind to the event delegates they're interested in
+	class FMockManager :
+		public TSharedFromThis<FMockManager>,
+		public IPixelStreaming2SessionObserver,
+		public IPixelStreaming2RoomObserver,
+		public IPixelStreaming2AudioTrackObserver,
+		public IPixelStreaming2DataTrackObserver,
+		public IPixelStreaming2VideoTrackObserver
 	{
 	public:
-		// Begin FEpicRtcAudioTrackObserver Callbacks
-		void OnAudioTrackMuted(EpicRtcAudioTrackInterface* AudioTrack, EpicRtcBool bIsMuted)
-		{
-		}
-		void OnAudioTrackFrame(EpicRtcAudioTrackInterface* AudioTrack, const EpicRtcAudioFrame& Frame)
-		{
-		}
-		void OnAudioTrackRemoved(EpicRtcAudioTrackInterface* AudioTrack)
-		{
-		}
-		void OnAudioTrackState(EpicRtcAudioTrackInterface* AudioTrack, const EpicRtcTrackState State)
-		{
-		}
-		// End FEpicRtcAudioTrackObserver Callbacks
+		// Begin IPixelStreaming2SessionObserver
+		DECLARE_TS_MULTICAST_DELEGATE_OneParam(FOnSessionStateUpdate, const EpicRtcSessionState);
+		FOnSessionStateUpdate OnSessionStateUpdateNative;
 
-		// Begin FEpicRtcVideoTrackObserver Callbacks
-		void OnVideoTrackMuted(EpicRtcVideoTrackInterface* VideoTrack, EpicRtcBool bIsMuted)
-		{
-		}
-		void OnVideoTrackFrame(EpicRtcVideoTrackInterface* VideoTrack, const EpicRtcVideoFrame& Frame)
-		{
-		}
-		void OnVideoTrackRemoved(EpicRtcVideoTrackInterface* VideoTrack)
-		{
-		}
-		void OnVideoTrackState(EpicRtcVideoTrackInterface* VideoTrack, const EpicRtcTrackState State)
-		{
-		}
-		// End FEpicRtcVideoTrackObserver Callbacks
+		DECLARE_TS_MULTICAST_DELEGATE_OneParam(FOnSessionErrorUpdate, const EpicRtcErrorCode);
+		FOnSessionErrorUpdate OnSessionErrorUpdateNative;
 
-		// Begin FEpicRtcDataTrackObserver Callbacks
-		void OnDataTrackRemoved(EpicRtcDataTrackInterface* DataTrack)
+		DECLARE_TS_MULTICAST_DELEGATE_OneParam(FOnSessionRoomsAvailableUpdate, EpicRtcStringArrayInterface*);
+		FOnSessionRoomsAvailableUpdate OnSessionRoomsAvailableUpdateNative;
+		// End IPixelStreaming2SessionObserver
+
+		// Begin IPixelStreaming2RoomObserver
+		DECLARE_TS_MULTICAST_DELEGATE_OneParam(FOnRoomStateUpdate, const EpicRtcRoomState);
+		FOnRoomStateUpdate OnRoomStateUpdateNative;
+
+		DECLARE_TS_MULTICAST_DELEGATE_OneParam(FOnRoomJoinedUpdate, EpicRtcParticipantInterface*);
+		FOnRoomJoinedUpdate OnRoomJoinedUpdateNative;
+
+		DECLARE_TS_MULTICAST_DELEGATE_OneParam(FOnRoomLeftUpdate, const EpicRtcStringView);
+		FOnRoomLeftUpdate OnRoomLeftUpdateNative;
+
+		DECLARE_TS_MULTICAST_DELEGATE_TwoParams(FOnAudioTrackUpdate, EpicRtcParticipantInterface*, EpicRtcAudioTrackInterface*);
+		FOnAudioTrackUpdate OnAudioTrackUpdateNative;
+
+		DECLARE_TS_MULTICAST_DELEGATE_TwoParams(FOnVideoTrackUpdate, EpicRtcParticipantInterface*, EpicRtcVideoTrackInterface*);
+		FOnVideoTrackUpdate OnVideoTrackUpdateNative;
+
+		DECLARE_TS_MULTICAST_DELEGATE_TwoParams(FOnDataTrackUpdate, EpicRtcParticipantInterface*, EpicRtcDataTrackInterface*);
+		FOnDataTrackUpdate OnDataTrackUpdateNative;
+
+		DECLARE_TS_MULTICAST_DELEGATE_TwoParams(FOnLocalSdpUpdate, EpicRtcParticipantInterface*, EpicRtcSdpInterface*);
+		FOnLocalSdpUpdate OnLocalSdpUpdateNative;
+
+		DECLARE_TS_MULTICAST_DELEGATE_TwoParams(FOnRemoteSdpUpdate, EpicRtcParticipantInterface*, EpicRtcSdpInterface*);
+		FOnRemoteSdpUpdate OnRemoteSdpUpdateNative;
+
+		DECLARE_TS_MULTICAST_DELEGATE_OneParam(FOnRoomErrorUpdate, const EpicRtcErrorCode);
+		FOnRoomErrorUpdate OnRoomErrorUpdateNative;
+		// End IPixelStreaming2RoomObserver
+
+		// Begin IPixelStreaming2AudioTrackObserver
+		DECLARE_TS_MULTICAST_DELEGATE_TwoParams(FOnAudioTrackMuted, EpicRtcAudioTrackInterface*, EpicRtcBool);
+		FOnAudioTrackMuted OnAudioTrackMutedNative;
+
+		DECLARE_TS_MULTICAST_DELEGATE_TwoParams(FOnAudioTrackFrame, EpicRtcAudioTrackInterface*, const EpicRtcAudioFrame&);
+		FOnAudioTrackFrame OnAudioTrackFrameNative;
+
+		DECLARE_TS_MULTICAST_DELEGATE_OneParam(FOnAudioTrackRemoved, EpicRtcAudioTrackInterface*);
+		FOnAudioTrackRemoved OnAudioTrackRemovedNative;
+
+		DECLARE_TS_MULTICAST_DELEGATE_TwoParams(FOnAudioTrackState, EpicRtcAudioTrackInterface*, const EpicRtcTrackState);
+		FOnAudioTrackState OnAudioTrackStateNative;
+		// End IPixelStreaming2AudioTrackObserver
+
+		// Begin IPixelStreaming2VideoTrackObserver
+		DECLARE_TS_MULTICAST_DELEGATE_TwoParams(FOnVideoTrackMuted, EpicRtcVideoTrackInterface*, EpicRtcBool);
+		FOnVideoTrackMuted OnVideoTrackMutedNative;
+
+		DECLARE_TS_MULTICAST_DELEGATE_TwoParams(FOnVideoTrackFrame, EpicRtcVideoTrackInterface*, const EpicRtcVideoFrame&);
+		FOnVideoTrackFrame OnVideoTrackFrameNative;
+
+		DECLARE_TS_MULTICAST_DELEGATE_OneParam(FOnVideoTrackRemoved, EpicRtcVideoTrackInterface*);
+		FOnVideoTrackRemoved OnVideoTrackRemovedNative;
+
+		DECLARE_TS_MULTICAST_DELEGATE_TwoParams(FOnVideoTrackState, EpicRtcVideoTrackInterface*, const EpicRtcTrackState);
+		FOnVideoTrackState OnVideoTrackStateNative;
+		// End IPixelStreaming2VideoTrackObserver
+
+		// Begin IPixelStreaming2DataTrackObserver
+		DECLARE_TS_MULTICAST_DELEGATE_TwoParams(FOnDataTrackState, EpicRtcDataTrackInterface*, const EpicRtcTrackState);
+		FOnDataTrackState OnDataTrackStateNative;
+
+		DECLARE_TS_MULTICAST_DELEGATE_OneParam(FOnDataTrackMessage, EpicRtcDataTrackInterface*);
+		FOnDataTrackMessage OnDataTrackMessageNative;
+
+		DECLARE_TS_MULTICAST_DELEGATE_TwoParams(FOnDataTrackError, EpicRtcDataTrackInterface*, const EpicRtcErrorCode);
+		FOnDataTrackError OnDataTrackErrorNative;
+		// End IPixelStreaming2DataTrackObserver
+
+	public:
+		// Begin IPixelStreaming2SessionObserver
+		virtual void OnSessionStateUpdate(const EpicRtcSessionState StateUpdate) override
+		{
+			OnSessionStateUpdateNative.Broadcast(StateUpdate);
+		}
+		virtual void OnSessionErrorUpdate(const EpicRtcErrorCode ErrorUpdate) override
+		{
+			OnSessionErrorUpdateNative.Broadcast(ErrorUpdate);
+		}
+		virtual void OnSessionRoomsAvailableUpdate(EpicRtcStringArrayInterface* RoomsList) override
+		{
+			OnSessionRoomsAvailableUpdateNative.Broadcast(RoomsList);
+		}
+		// End IPixelStreaming2SessionObserver
+
+		// Begin IPixelStreaming2RoomObserver
+		virtual void OnRoomStateUpdate(const EpicRtcRoomState State) override
+		{
+			OnRoomStateUpdateNative.Broadcast(State);
+		}
+		virtual void OnRoomJoinedUpdate(EpicRtcParticipantInterface* Participant) override
+		{
+			OnRoomJoinedUpdateNative.Broadcast(Participant);
+		}
+		virtual void OnRoomLeftUpdate(const EpicRtcStringView ParticipantId) override
+		{
+			OnRoomLeftUpdateNative.Broadcast(ParticipantId);
+		}
+		virtual void OnAudioTrackUpdate(EpicRtcParticipantInterface* Participant, EpicRtcAudioTrackInterface* AudioTrack) override
+		{
+			OnAudioTrackUpdateNative.Broadcast(Participant, AudioTrack);
+		}
+		virtual void OnVideoTrackUpdate(EpicRtcParticipantInterface* Participant, EpicRtcVideoTrackInterface* VideoTrack) override
+		{
+			OnVideoTrackUpdateNative.Broadcast(Participant, VideoTrack);
+		}
+		virtual void OnDataTrackUpdate(EpicRtcParticipantInterface* Participant, EpicRtcDataTrackInterface* DataTrack) override
+		{
+			OnDataTrackUpdateNative.Broadcast(Participant, DataTrack);
+		}
+		[[nodiscard]] virtual EpicRtcSdpInterface* OnLocalSdpUpdate(EpicRtcParticipantInterface* Participant, EpicRtcSdpInterface* Sdp) override
+		{
+			OnLocalSdpUpdateNative.Broadcast(Participant, Sdp);
+			return nullptr;
+		}
+		[[nodiscard]] virtual EpicRtcSdpInterface* OnRemoteSdpUpdate(EpicRtcParticipantInterface* Participant, EpicRtcSdpInterface* Sdp) override
+		{
+			OnRemoteSdpUpdateNative.Broadcast(Participant, Sdp);
+			return nullptr;
+		}
+		virtual void OnRoomErrorUpdate(const EpicRtcErrorCode Error) override
+		{
+			OnRoomErrorUpdateNative.Broadcast(Error);
+		}
+		// End IPixelStreaming2RoomObserver
+
+		// Begin IPixelStreaming2AudioTrackObserver
+		virtual void OnAudioTrackMuted(EpicRtcAudioTrackInterface* AudioTrack, EpicRtcBool bIsMuted) override
+		{
+			OnAudioTrackMutedNative.Broadcast(AudioTrack, bIsMuted);
+		}
+		virtual void OnAudioTrackFrame(EpicRtcAudioTrackInterface* AudioTrack, const EpicRtcAudioFrame& Frame) override
+		{
+			OnAudioTrackFrameNative.Broadcast(AudioTrack, Frame);
+		}
+		virtual void OnAudioTrackRemoved(EpicRtcAudioTrackInterface* AudioTrack) override
+		{
+			OnAudioTrackRemovedNative.Broadcast(AudioTrack);
+		}
+		virtual void OnAudioTrackState(EpicRtcAudioTrackInterface* AudioTrack, const EpicRtcTrackState State) override
+		{
+			OnAudioTrackStateNative.Broadcast(AudioTrack, State);
+		}
+		// End IPixelStreaming2AudioTrackObserver
+
+		// Begin IPixelStreaming2VideoTrackObserver
+		virtual void OnVideoTrackMuted(EpicRtcVideoTrackInterface* VideoTrack, EpicRtcBool bIsMuted) override
+		{
+			OnVideoTrackMutedNative.Broadcast(VideoTrack, bIsMuted);
+		}
+		virtual void OnVideoTrackFrame(EpicRtcVideoTrackInterface* VideoTrack, const EpicRtcVideoFrame& Frame) override
+		{
+			OnVideoTrackFrameNative.Broadcast(VideoTrack, Frame);
+		}
+		virtual void OnVideoTrackRemoved(EpicRtcVideoTrackInterface* VideoTrack) override
+		{
+			OnVideoTrackRemovedNative.Broadcast(VideoTrack);
+		}
+		virtual void OnVideoTrackState(EpicRtcVideoTrackInterface* VideoTrack, const EpicRtcTrackState State) override
+		{
+			OnVideoTrackStateNative.Broadcast(VideoTrack, State);
+		}
+		virtual void OnVideoTrackEncodedFrame(EpicRtcVideoTrackInterface* VideoTrack, const EpicRtcEncodedVideoFrame& EncodedFrame) override
 		{
 		}
-		void OnDataTrackState(EpicRtcDataTrackInterface* DataTrack, const EpicRtcTrackState State)
+
+		virtual EpicRtcBool Enabled() const override
 		{
+			return true;
 		}
-		void OnDataTrackMessage(EpicRtcDataTrackInterface* DataTrack)
+		// End IPixelStreaming2VideoTrackObserver
+
+		// Begin IPixelStreaming2DataTrackObserver
+		virtual void OnDataTrackState(EpicRtcDataTrackInterface* DataTrack, const EpicRtcTrackState State) override
 		{
+			OnDataTrackStateNative.Broadcast(DataTrack, State);
 		}
-		// End FEpicRtcDataTrackObserver Callbacks
+		virtual void OnDataTrackMessage(EpicRtcDataTrackInterface* DataTrack) override
+		{
+			OnDataTrackMessageNative.Broadcast(DataTrack);
+		}
+		virtual void OnDataTrackError(EpicRtcDataTrackInterface* DataTrack, const EpicRtcErrorCode Error) override
+		{
+			OnDataTrackErrorNative.Broadcast(DataTrack, Error);
+		}
+		// End IPixelStreaming2DataTrackObserver
+
+	private:
+		// Begin EpicRtc Classes
+		TRefCountPtr<EpicRtcConferenceInterface> EpicRtcConference;
+		TRefCountPtr<EpicRtcSessionInterface>	 EpicRtcSession;
+		TRefCountPtr<EpicRtcRoomInterface>		 EpicRtcRoom;
+		// End EpicRtc Classes
+
+		// Begin EpicRtc Observers
+		TRefCountPtr<FEpicRtcSessionObserver>			SessionObserver;
+		TRefCountPtr<FEpicRtcRoomObserver>				RoomObserver;
+		TRefCountPtr<FEpicRtcAudioTrackObserverFactory> AudioTrackObserverFactory;
+		TRefCountPtr<FEpicRtcVideoTrackObserverFactory> VideoTrackObserverFactory;
+		TRefCountPtr<FEpicRtcDataTrackObserverFactory>	DataTrackObserverFactory;
+		// End EpicRtc Observers
 
 	public:
 		TRefCountPtr<EpicRtcConferenceInterface>& GetEpicRtcConference()
