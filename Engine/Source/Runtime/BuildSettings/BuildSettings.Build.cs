@@ -66,8 +66,10 @@ public class BuildSettings : ModuleRules
 		}
 	}
 
-	private ulong ReadPersistentAllocatorReserveSize(ConfigHierarchyType ConfigHierarchy)
+	private ulong GetPersistentAllocatorReserveSize()
 	{
+		// We have to separate persistent allocator reserve into Editor and Engine as some platforms, like iOS have very limited VM by default, so we can't reserve a lot of vm just in case
+		ConfigHierarchyType ConfigHierarchy = Target.Type == TargetType.Editor ? ConfigHierarchyType.Editor : ConfigHierarchyType.Engine;
 		ConfigHierarchy Ini = ConfigCache.ReadHierarchy(ConfigHierarchy, DirectoryReference.FromFile(Target.ProjectFile), Target.Platform);
 		int SizeOfPermanentObjectPool = 0;
 		if (Ini.GetInt32("/Script/Engine.GarbageCollectionSettings", "gc.SizeOfPermanentObjectPool", out SizeOfPermanentObjectPool))
@@ -77,18 +79,5 @@ public class BuildSettings : ModuleRules
 		int PersistentAllocatorReserveSizeMB = 0;
 		Ini.GetInt32("MemoryPools", "PersistentAllocatorReserveSizeMB", out PersistentAllocatorReserveSizeMB);
 		return (ulong)PersistentAllocatorReserveSizeMB * 1024 * 1024;
-	}
-
-	private ulong GetPersistentAllocatorReserveSize()
-	{
-		ConfigHierarchyType ConfigHierarchy = Target.Type == TargetType.Editor ? ConfigHierarchyType.Editor : ConfigHierarchyType.Engine;
-		ulong PersistentAllocatorReserveSizeMB = ReadPersistentAllocatorReserveSize(ConfigHierarchy);
-		if (PersistentAllocatorReserveSizeMB == 0 && ConfigHierarchy == ConfigHierarchyType.Editor)
-		{
-			// if Editor doesn't define PersistentAllocatorReserveSizeMB, read the one from the Engine and simply double it
-			PersistentAllocatorReserveSizeMB = ReadPersistentAllocatorReserveSize(ConfigHierarchyType.Engine) * 2;
-		}
-
-		return PersistentAllocatorReserveSizeMB;
 	}
 }
