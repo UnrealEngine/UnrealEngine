@@ -66,6 +66,9 @@ namespace UE::Dataflow
 		/** Number of simulated frames */
 		std::atomic<int32>* NumSimulatedFrames = nullptr;
 
+		/** Simulation time of current frames */
+		std::atomic<int64>* RecentDateTimeTicks = nullptr;
+
 		/** Async cancel boolean */
 		std::atomic<bool>* bCancelled = nullptr;
 
@@ -81,6 +84,10 @@ namespace UE::Dataflow
 			if (NumSimulatedFrames)
 			{
 				++(*NumSimulatedFrames);
+			}
+			if (RecentDateTimeTicks)
+			{
+				RecentDateTimeTicks->store(FDateTime::UtcNow().GetTicks());
 			}
 		}
 	};
@@ -120,6 +127,9 @@ namespace UE::Dataflow
 		/** Number of simulated frames */
 		std::atomic<int32> NumSimulatedFrames = 0;
 		
+		/** Simulation time of current frames */
+		std::atomic<int64> RecentDateTimeTicks = 0;
+
 		/** Boolean to check if the simulation has been cancelled */
 		std::atomic<bool> bCancelled = false;
 		
