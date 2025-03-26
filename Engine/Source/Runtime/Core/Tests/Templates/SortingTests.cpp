@@ -3,6 +3,7 @@
 #if WITH_TESTS
 
 #include "Containers/Array.h"
+#include "Containers/UnrealString.h"
 #include "Templates/Sorting.h"
 #include "Tests/TestHarnessAdapter.h"
 
