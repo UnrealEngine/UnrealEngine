@@ -220,6 +220,10 @@ void FInsightsStyle::FStyle::Initialize()
 	Set("Icons.AddAllMemTagGraphs", new CORE_IMAGE_BRUSH_SVG("Starship/Common/plus-circle", Icon16x16));
 	Set("Icons.RemoveAllMemTagGraphs", new CORE_IMAGE_BRUSH_SVG("Starship/Common/Delete", Icon16x16));
 
+	Set("Icons.TagSet.Systems", new CORE_IMAGE_BRUSH_SVG("Starship/Common/File", Icon16x16)); 
+	Set("Icons.TagSet.Assets", new EDITOR_IMAGE_BRUSH_SVG("Starship/Common/FileLined", Icon16x16));
+	Set("Icons.TagSet.AssetClasses", new EDITOR_IMAGE_BRUSH_SVG("Starship/Common/Class", Icon16x16));
+
 	//////////////////////////////////////////////////
 	// Tasks
 

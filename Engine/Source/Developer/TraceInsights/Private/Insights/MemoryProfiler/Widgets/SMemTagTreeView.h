@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreTypes.h"
+#include "Widgets/Input/SSegmentedControl.h"
 
 // TraceInsights
 #include "Insights/Table/Widgets/SSessionTableTreeView.h"
@@ -140,9 +141,10 @@ public:
 	 */
 	void Construct(const FArguments& InArgs, TSharedPtr<SMemoryProfilerWindow> InProfilerWindow);
 
+	virtual void ConstructHeaderArea(TSharedRef<SVerticalBox> InHostBox) override;
+	virtual void ConstructFooterArea(TSharedRef<SVerticalBox> InHostBox) override;
 	virtual TSharedPtr<SWidget> ConstructFilterToolbar() override;
 	virtual TSharedPtr<SWidget> ConstructToolbar() override;
-	virtual TSharedPtr<SWidget> ConstructExtraToolbar() override;
 	virtual TSharedPtr<SWidget> ConstructFooter() override;
 
 	TSharedPtr<FMemTagTable> GetMemTagTable()
@@ -204,12 +206,14 @@ protected:
 	virtual void TreeView_OnSelectionChanged(FTableTreeNodePtr SelectedItem, ESelectInfo::Type SelectInfo) override;
 
 private:
+	TSharedPtr<SWidget> ConstructTopSettings();
 	TSharedRef<SButton> ConstructHideAllButton();
 	TSharedRef<SButton> ConstructShowAllButton();
 	TSharedRef<SWidget> ConstructTrackHeightControls();
-	TSharedRef<SWidget> ConstructBudgetSettingsToolbar();
-	TSharedRef<SWidget> ConstructTimeMarkerA();
-	TSharedRef<SWidget> ConstructTimeMarkerB();
+	TSharedRef<SWidget> ConstructBudgetSettings();
+	TSharedPtr<SWidget> ConstructTimeMarkers();
+	TSharedPtr<SWidget> ConstructTimeMarkerA();
+	TSharedPtr<SWidget> ConstructTimeMarkerB();
 
 	void UpdateSelectionStatsText();
 	FText GetNumSelectedTagsText() const { return NumSelectedTagsText; }
@@ -242,6 +246,7 @@ private:
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 	// Tag Set Selection
 
+	void UpdateAvailableTagSets();
 	void TagSet_OnSelectionChanged(TSharedPtr<FMemoryTagSetId> NewTagSet, ESelectInfo::Type SelectInfo);
 	TSharedRef<SWidget> TagSet_OnGenerateWidget(TSharedPtr<FMemoryTagSetId> InTagSet) const;
 	FText TagSet_GetSelectedText() const;
@@ -340,6 +345,7 @@ private:
 	/** Filter the LLM tags by tag set. */
 	FMemoryTagSetId TagSetFilter = FMemoryTagSet::DefaultTagSetId;
 	TArray<TSharedPtr<FMemoryTagSetId>> AvailableTagSets;
+	TSharedPtr<SSegmentedControl<FMemoryTagSetId>> TagSetsSegmentedControl;
 
 	//////////////////////////////////////////////////
 
