@@ -231,7 +231,6 @@ bool FPostProcessUtils::OverridePostProcessSettings(FPostProcessSettings& ThisFr
 		UE_SET_PP(PathTracingEnableEmissiveMaterials);
 		UE_SET_PP(PathTracingEnableReferenceDOF);
 		UE_SET_PP(PathTracingEnableReferenceAtmosphere);
-		UE_SET_PP(PathTracingEnableReferenceClouds);
 		UE_SET_PP(PathTracingEnableDenoiser);
 		UE_SET_PP(PathTracingIncludeEmissive);
 		UE_SET_PP(PathTracingIncludeDiffuse);
@@ -537,7 +536,6 @@ bool FPostProcessUtils::BlendPostProcessSettings(FPostProcessSettings& ThisFrom,
 		UE_SET_PP(PathTracingEnableEmissiveMaterials);
 		UE_SET_PP(PathTracingEnableReferenceDOF);
 		UE_SET_PP(PathTracingEnableReferenceAtmosphere);
-		UE_SET_PP(PathTracingEnableReferenceClouds);
 		UE_SET_PP(PathTracingEnableDenoiser);
 		UE_SET_PP(PathTracingIncludeEmissive);
 		UE_SET_PP(PathTracingIncludeDiffuse);

@@ -303,11 +303,10 @@ TAutoConsoleVariable<int32> CVarPathTracingEnableReferenceAtmosphere(
 
 TAutoConsoleVariable<int32> CVarPathTracingEnableReferenceClouds(
 	TEXT("r.PathTracing.EnableReferenceClouds"),
-	-1,
+	1,
 	TEXT("Should the path tracer use a volumetric calculation to represent volumetric clouds? (This requires Reference Atmosphere to be enabled)\n")
-	TEXT("-1: Inherit from PostProcess settings (default)\n")
 	TEXT(" 0: Disabled\n")
-	TEXT(" 1: Enabled\n"),
+	TEXT(" 1: Enabled (default)\n"),
 	ECVF_RenderThreadSafe
 );
 
@@ -803,17 +802,6 @@ namespace PathTracing
 	{
 		const int32 EnableReferenceAtmosphereCVar = CVarPathTracingEnableReferenceAtmosphere.GetValueOnRenderThread();
 		return EnableReferenceAtmosphereCVar < 0 ? View.FinalPostProcessSettings.PathTracingEnableReferenceAtmosphere != 0 : EnableReferenceAtmosphereCVar != 0;
-	}
-
-	bool UsesReferenceClouds(const FViewInfo& View)
-	{
-		// Reference Clouds are only available if reference atmosphere is on
-		if (UsesReferenceAtmosphere(View))
-		{
-			const int32 EnableReferenceCloudsCVar = CVarPathTracingEnableReferenceClouds.GetValueOnRenderThread();
-			return EnableReferenceCloudsCVar < 0 ? View.FinalPostProcessSettings.PathTracingEnableReferenceClouds != 0 : EnableReferenceCloudsCVar != 0;
-		}
-		return false;
 	}
 
 	bool UsesReferenceDOF(const FViewInfo& View)
@@ -1718,6 +1706,11 @@ void PreparePathTracingCloudMaterial(FRDGBuilder& GraphBuilder, FScene* Scene, T
 		return;
 	}
 
+	if (CVarPathTracingEnableReferenceClouds.GetValueOnRenderThread() == 0)
+	{
+		return;
+	}
+
 	FVolumetricCloudRenderSceneInfo* CloudRenderSceneInfo = Scene->GetVolumetricCloudSceneInfo();
 	if (CloudRenderSceneInfo == nullptr)
 	{
@@ -1751,10 +1744,9 @@ void PreparePathTracingCloudMaterial(FRDGBuilder& GraphBuilder, FScene* Scene, T
 
 	for (FViewInfo& View : Views)
 	{
-		if (!PathTracing::UsesReferenceClouds(View) ||
-			!ShouldRenderVolumetricCloud(Scene, View.Family->EngineShowFlags))
+		if (!PathTracing::UsesReferenceAtmosphere(View) || !ShouldRenderVolumetricCloud(Scene, View.Family->EngineShowFlags))
 		{
-			// reference cloud mode disabled for this view, or clouds disabled for this view
+			// reference atmosphere mode disabled for this view, or clouds disabled for this view
 			continue;
 		}
 
