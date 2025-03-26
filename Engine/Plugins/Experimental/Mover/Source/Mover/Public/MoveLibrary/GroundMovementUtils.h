@@ -20,52 +20,52 @@ struct MOVER_API FGroundMoveParams
 {
 	GENERATED_BODY()
 
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Mover)
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Mover)
 	EMoveInputType MoveInputType = EMoveInputType::DirectionalIntent;
 
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Mover)
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Mover)
 	FVector MoveInput = FVector::ZeroVector;
 
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Mover)
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Mover)
 	FRotator OrientationIntent = FRotator::ZeroRotator;
 
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Mover)
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Mover)
 	FVector PriorVelocity = FVector::ZeroVector;
 
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Mover)
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Mover)
 	FRotator PriorOrientation = FRotator::ZeroRotator;
 
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Mover)
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Mover)
 	float MaxSpeed = 800.f;
 
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Mover)
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Mover)
 	float Acceleration = 4000.f;
 
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Mover)
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Mover)
 	float Deceleration = 8000.f;
 
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Mover)
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Mover)
 	float Friction = 0.f;
 
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Mover)
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Mover)
 	float TurningRate = 500.f;
 
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Mover)
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Mover)
 	float TurningBoost = 8.f;
 
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Mover)
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Mover)
 	FVector GroundNormal = FVector::UpVector;
 
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Mover)
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Mover)
 	float DeltaSeconds = 0.f;
 
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Mover)
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Mover)
 	FVector UpDirection = FVector::UpVector;
 	
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Mover)
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Mover)
 	FQuat WorldToGravityQuat = FQuat::Identity;
 
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Mover)
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Mover)
 	bool bUseAccelerationForVelocityMove = true;
 };
 
@@ -93,7 +93,7 @@ public:
      *  Note: This modifies the normal and calls UMovementUtils::TryMoveToSlideAlongSurface
      */
     UFUNCTION(BlueprintCallable, Category=Mover)
-    static float TryWalkToSlideAlongSurface(const FMovingComponentSet& MovingComps, const FVector& Delta, float PctOfDeltaToMove, const FQuat Rotation, const FVector& Normal, FHitResult& Hit, bool bHandleImpact, FMovementRecord& MoveRecord, float MaxWalkSlopeCosine, float MaxStepHeight);
+    static float TryWalkToSlideAlongSurface(const FMovingComponentSet& MovingComps, const FVector& Delta, float PctOfDeltaToMove, const FQuat Rotation, const FVector& Normal, UPARAM(ref) FHitResult& Hit, bool bHandleImpact, UPARAM(ref) FMovementRecord& MoveRecord, float MaxWalkSlopeCosine, float MaxStepHeight);
 
 	/** Used to change a movement to be along a ramp's surface, typically to prevent slow movement when running up/down a ramp */
 	UFUNCTION(BlueprintCallable, Category = Mover)
@@ -111,7 +111,7 @@ public:
 	 * Returns the percent of time applied, with 0.0 meaning no movement would occur. 
 	 */
 	UFUNCTION(BlueprintCallable, Category = Mover)
-	static float TestGroundedMoveAlongHitSurface(const FMovingComponentSet& MovingComps, const FVector& OriginalMoveDelta, const FVector& LocationAtHit, const FQuat& TargetRotation, bool bHandleImpact, float MaxStepHeight, float MaxWalkSlopeCosine, FHitResult& InOutHit, FMovementRecord& InOutMoveRecord);
+	static float TestGroundedMoveAlongHitSurface(const FMovingComponentSet& MovingComps, const FVector& OriginalMoveDelta, const FVector& LocationAtHit, const FQuat& TargetRotation, bool bHandleImpact, float MaxStepHeight, float MaxWalkSlopeCosine, UPARAM(ref) FHitResult& InOutHit, UPARAM(ref) FMovementRecord& InOutMoveRecord);
 
 	/** Tests potential movement of a component up/down to adjust to a walkable floor. Intended for use while performing ground movement. 
 	 * Modifies InOutCurrentFloor to account for adjustments, if any was made
@@ -119,7 +119,7 @@ public:
 	 * Returns new location, including any adjustment if it was made
 	 */
 	UFUNCTION(BlueprintCallable, Category = Mover)
-	static FVector TestMoveToAdjustToFloor(const FMovingComponentSet& MovingComps, const FVector& Location, const FQuat& Rotation, float MaxWalkSlopeCosine, FFloorCheckResult& InOutCurrentFloor, FMovementRecord& InOutMoveRecord);
+	static FVector TestMoveToAdjustToFloor(const FMovingComponentSet& MovingComps, const FVector& Location, const FQuat& Rotation, float MaxWalkSlopeCosine, UPARAM(ref) FFloorCheckResult& InOutCurrentFloor, UPARAM(ref) FMovementRecord& InOutMoveRecord);
 
 	/** Tests potential up-and-over movement of a component to overcome a blocking obstacle hit, such as moving up steps or slope.
 	 * Sets OutFloorTestResult with final floor info (optional)

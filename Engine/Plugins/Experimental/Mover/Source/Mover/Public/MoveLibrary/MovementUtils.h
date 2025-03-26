@@ -43,38 +43,38 @@ struct MOVER_API FComputeVelocityParams
 {
 	GENERATED_BODY()
 	
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Mover)
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Mover)
 	float DeltaSeconds = 0.f;
 	
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Mover)
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Mover)
 	FVector InitialVelocity = FVector::ZeroVector;
 	
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Mover)
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Mover)
 	FVector MoveDirectionIntent = FVector::ZeroVector;
 
 	// AuxState variables
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Mover)
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Mover)
 	float MaxSpeed = 0.f;
 	
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Mover)
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Mover)
 	float TurningBoost = 0.f;
 	
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Mover)
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Mover)
 	float Friction = 0.f;
 	
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Mover)
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Mover)
 	float Deceleration = 0.f;
 	
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Mover)
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Mover)
 	float Acceleration = 0.f;
 	
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Mover)
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Mover)
 	FVector MoveInput = FVector::ZeroVector;
 	
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Mover)
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Mover)
 	EMoveInputType MoveInputType = EMoveInputType::DirectionalIntent;
 	
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Mover)
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Mover)
 	bool bUseAccelerationForVelocityMove = true;
 };
 
@@ -84,35 +84,35 @@ struct MOVER_API FComputeCombinedVelocityParams
 {
 	GENERATED_BODY()
 	
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Mover)
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Mover)
 	float DeltaSeconds = 0.f;
 	
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Mover)
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Mover)
 	FVector InitialVelocity = FVector::ZeroVector;
 	
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Mover)
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Mover)
 	FVector MoveDirectionIntent = FVector::ZeroVector;
 
 	// AuxState variables
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Mover)
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Mover)
 	float MaxSpeed = 0.f;
 	
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Mover)
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Mover)
 	float TurningBoost = 0.f;
 	
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Mover)
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Mover)
 	float Friction = 0.f;
 	
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Mover)
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Mover)
 	float Deceleration = 0.f;
 	
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Mover)
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Mover)
 	float Acceleration = 0.f;
 
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Mover)
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Mover)
 	FVector ExternalAcceleration = FVector::ZeroVector;
 	
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Mover)
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Mover)
 	float OverallMaxSpeed = 0.f;
 };
 
@@ -187,15 +187,72 @@ public:
 	/** Returns an alternative move delta when we are in contact with 2 surfaces */
 	static FVector ComputeTwoWallAdjustedDelta(const FMovingComponentSet& MovingComps, const FVector& MoveDelta, const FHitResult& Hit, const FVector& OldHitNormal);
 
-	/** Attempts to move a component along a surface. Returns the percent of time applied, with 0.0 meaning no movement occurred. */
-	UFUNCTION(BlueprintCallable, Category=Mover)
-	static float TryMoveToSlideAlongSurface(const FMovingComponentSet& MovingComps, const FVector& Delta, float PctOfDeltaToMove, const FQuat Rotation, const FVector& Normal, FHitResult& Hit, bool bHandleImpact, FMovementRecord& MoveRecord);
+	/**
+	 * Attempts to move a component along a surface. Returns the percent of time applied, with 0.0 meaning no movement occurred.
+	 * Note: This function takes a movement record that collects moves applied to the actor see @FMovementRecord
+	 */
+	UFUNCTION(BlueprintCallable, Category=Mover, meta=(DisplayName="Try Move To Slide Along Surface (Movement Record)"))
+	static float TryMoveToSlideAlongSurface(const FMovingComponentSet& MovingComps, const FVector& Delta, float PctOfDeltaToMove, const FQuat Rotation, const FVector& Normal, UPARAM(Ref) FHitResult& Hit, bool bHandleImpact, UPARAM(Ref) FMovementRecord& MoveRecord);
+
+	/**
+	 * Attempts to move a component along a surface. Returns the percent of time applied, with 0.0 meaning no movement occurred.
+	 * Note: This function doesn't update a movement record so velocity should be gathered/set using a different method
+	 */
+	UFUNCTION(BlueprintCallable, Category=Mover, meta=(DisplayName="Try Move To Slide Along Surface (No Movement Record)"))
+	static float TryMoveToSlideAlongSurfaceNoMovementRecord(const FMovingComponentSet& MovingComps, const FVector& Delta, float PctOfDeltaToMove, const FQuat Rotation, const FVector& Normal, UPARAM(Ref) FHitResult& Hit, bool bHandleImpact);
 
 	// Component movement
 
-	/** Attempts to move a component and resolve any penetration issues with the proposed move Delta */
-	UFUNCTION(BlueprintCallable, Category=Mover)
-	static bool TrySafeMoveUpdatedComponent(const FMovingComponentSet& MovingComps, const FVector& Delta, const FQuat& NewRotation, bool bSweep, FHitResult& OutHit, ETeleportType Teleport, FMovementRecord& MoveRecord);
+	/**
+	 * Attempts to move a component and resolve any penetration issues with the proposed move Delta.
+	 * This function handles blocking moves and slides along the surface or stops on impact. It uses @TryMoveToSlideAlongSurface to slide
+	 * along the surface on hit, so if other behavior is needed for sliding (like Falling based sliding) consider using
+	 * @TrySafeMoveUpdatedComponent and a slide function or setting @bSlideAlongSurface to false and then using a separate sliding function.
+	 * Note: This function takes a movement record that collects moves applied to the actor see @FMovementRecord.
+	 * @param MovingComps Encapsulates components involved in movement
+	 * @param Delta The desired location change in world space
+	 * @param NewRotation The new desired rotation in world space
+	 * @param bSweep Whether we sweep to the destination location
+	 * @param OutHit Optional output describing the blocking hit that stopped the move, if any
+	 * @param Teleport Whether we teleport the physics state (if physics collision is enabled for this object)
+	 * @param MoveRecord Move record to add moves to
+	 * @param bSlideAlongSurface If true the actor slides along a blocking surface. If false the actor will stop if the move was blocked
+	 * @return Returns the percent of the move applied 0 to 1, where 1 represents the whole move being applied
+	 */
+	UFUNCTION(BlueprintCallable, Category=Mover, meta=(DisplayName="Try Safe Move And Slide (Movement Record)"))
+	static float TrySafeMoveAndSlideUpdatedComponent(const FMovingComponentSet& MovingComps, const FVector& Delta, const FQuat& NewRotation, bool bSweep, UPARAM(Ref) FHitResult& OutHit, ETeleportType Teleport, UPARAM(Ref) FMovementRecord& MoveRecord, bool bSlideAlongSurface = true);
+
+	/**
+ 	 * Attempts to move a component and resolve any penetration issues with the proposed move Delta.
+ 	 * This function handles blocking moves and slides along the surface or stops on impact. It uses @TryMoveToSlideAlongSurface to slide
+ 	 * along the surface on hit, so if other behavior is needed for sliding (like Falling based sliding) consider using
+ 	 * @TrySafeMoveUpdatedComponent and a slide function or setting @bSlideAlongSurface to false and then using a separate sliding function.
+ 	 * Note: This function doesn't update a movement record so velocity should be gathered/set using a different method
+ 	 * @param MovingComps Encapsulates components involved in movement
+ 	 * @param Delta The desired location change in world space
+ 	 * @param NewRotation The new desired rotation in world space
+ 	 * @param bSweep Whether we sweep to the destination location
+ 	 * @param OutHit Optional output describing the blocking hit that stopped the move, if any
+ 	 * @param Teleport Whether we teleport the physics state (if physics collision is enabled for this object)
+ 	 * @param bSlideAlongSurface If true the actor slides along a blocking surface. If false the actor will stop if the move was blocked
+ 	 * @return Returns the percent of the move applied 0 to 1, where 1 represents the whole move being applied
+ 	 */
+	UFUNCTION(BlueprintCallable, Category=Mover, meta=(DisplayName="Try Safe Move And Slide (No Movement Record)"))
+	static float TrySafeMoveAndSlideUpdatedComponentNoMovementRecord(const FMovingComponentSet& MovingComps, const FVector& Delta, const FQuat& NewRotation, bool bSweep, UPARAM(Ref) FHitResult& OutHit, ETeleportType Teleport, bool bSlideAlongSurface = true);
+	
+	/**
+	 * Attempts to move a component and resolve any penetration issues with the proposed move Delta
+	 * Note: This function takes a movement record that collects moves applied to the actor see @FMovementRecord
+	 */
+	UFUNCTION(BlueprintCallable, Category=Mover, meta=(DisplayName="Try Safe Move Updated Component (Movement Record)"))
+	static bool TrySafeMoveUpdatedComponent(const FMovingComponentSet& MovingComps, const FVector& Delta, const FQuat& NewRotation, bool bSweep, UPARAM(Ref) FHitResult& OutHit, ETeleportType Teleport, UPARAM(Ref) FMovementRecord& MoveRecord);
+	
+	/**
+ 	 * Attempts to move a component and resolve any penetration issues with the proposed move Delta
+ 	 * Note: This function doesn't update a movement record so velocity should be gathered/set using a different method
+ 	 */
+	UFUNCTION(BlueprintCallable, Category=Mover, meta=(DisplayName="Try Safe Move Updated Component (No Movement Record)"))
+	static bool TrySafeMoveUpdatedComponentNoMovementRecord(const FMovingComponentSet& MovingComps, const FVector& Delta, const FQuat& NewRotation, bool bSweep, UPARAM(Ref) FHitResult& OutHit, ETeleportType Teleport);
 
 	/** Returns a movement step that should get the subject of the hit result out of an initial penetration condition */
 	static FVector ComputePenetrationAdjustment(const FHitResult& Hit);
@@ -222,12 +279,12 @@ public:
 	static bool IsAngularVelocityZero(const FRotator& AngularVelocity);
 
 	/**
-	 * Try to find an acceptable non-colliding location to place TestActor as close to possible to PlaceLocation. Expects PlaceLocation to be a valid location inside the level.
-	 * Returns true if a location without blocking collision is found, in which case PlaceLocation is overwritten with the new clear location.
-	 * Returns false if no suitable location could be found, in which case PlaceLocation is unmodified.
+	 * Try to find an acceptable non-colliding location to place TestActor as close to possible to TestLocation. Expects TestLocation to be a valid location inside the level.
+	 * Returns true if a location without blocking collision is found, in which case TestLocation is overwritten with the new clear location.
+	 * Returns false if no suitable location could be found, in which case TestLocation is unmodified.
 	 */
 	UFUNCTION(BlueprintCallable, Category = Mover)
-	static bool FindTeleportSpot(const UMoverComponent* MoverComp, FVector& TestLocation, FRotator TestRotation);
+	static bool FindTeleportSpot(const UMoverComponent* MoverComp, UPARAM(Ref) FVector& TestLocation, FRotator TestRotation);
 
 	/** Returns whether MoverComp's Actor would encroach at TestLocation on something that blocks it. */
 	UFUNCTION(BlueprintCallable, Category = Mover)

@@ -318,6 +318,44 @@ float UMovementUtils::TryMoveToSlideAlongSurface(const FMovingComponentSet& Movi
 	return 0.f;
 }
 
+float UMovementUtils::TryMoveToSlideAlongSurfaceNoMovementRecord(const FMovingComponentSet& MovingComps, const FVector& Delta, float PctOfDeltaToMove, const FQuat Rotation, const FVector& Normal, FHitResult& Hit, bool bHandleImpact)
+{
+	FMovementRecord TempMoveRecord;
+	return TryMoveToSlideAlongSurface(MovingComps, Delta, PctOfDeltaToMove, Rotation, Normal, Hit, bHandleImpact, TempMoveRecord);
+}
+
+float UMovementUtils::TrySafeMoveAndSlideUpdatedComponent(const FMovingComponentSet& MovingComps, const FVector& Delta, const FQuat& NewRotation, bool bSweep, FHitResult& OutHit, ETeleportType Teleport, FMovementRecord& MoveRecord, bool bSlideAlongSurface)
+{
+	TrySafeMoveUpdatedComponent(MovingComps, Delta, NewRotation, bSweep, OutHit, Teleport, MoveRecord);
+
+	float PercentMovementApplied = OutHit.Time;
+	
+	if (OutHit.IsValidBlockingHit())
+	{
+		if (bSlideAlongSurface)
+		{
+			UMoverComponent* MoverComponent = MovingComps.MoverComponent.Get();
+			FMoverOnImpactParams ImpactParams(DefaultModeNames::Flying, OutHit, Delta);
+			MoverComponent->HandleImpact(ImpactParams);
+			// Try to slide the remaining distance along the surface.
+			TryMoveToSlideAlongSurface(FMovingComponentSet(MoverComponent), Delta, 1.f - OutHit.Time, NewRotation, OutHit.Normal, OutHit, true, MoveRecord);
+			PercentMovementApplied = OutHit.Time;
+		}
+	}
+	else
+	{
+		PercentMovementApplied = 1.0f;
+	}
+
+	return PercentMovementApplied;
+}
+
+float UMovementUtils::TrySafeMoveAndSlideUpdatedComponentNoMovementRecord(const FMovingComponentSet& MovingComps, const FVector& Delta, const FQuat& NewRotation, bool bSweep, FHitResult& OutHit, ETeleportType Teleport, bool bSlideAlongSurface)
+{
+	FMovementRecord TempRecord;
+	return TrySafeMoveAndSlideUpdatedComponent(MovingComps, Delta, NewRotation, bSweep, OutHit, Teleport, TempRecord);
+}
+
 
 static const FName SafeMoveSubstepName = "SafeMove";
 
@@ -374,6 +412,12 @@ bool UMovementUtils::TrySafeMoveUpdatedComponent(const FMovingComponentSet& Movi
 
 
 	return bMoveResult;
+}
+
+bool UMovementUtils::TrySafeMoveUpdatedComponentNoMovementRecord(const FMovingComponentSet& MovingComps, const FVector& Delta, const FQuat& NewRotation, bool bSweep, FHitResult& OutHit, ETeleportType Teleport)
+{
+	FMovementRecord TempMovementRecord;
+	return TrySafeMoveUpdatedComponent(MovingComps, Delta, NewRotation, bSweep, OutHit, Teleport, TempMovementRecord);
 }
 
 FVector UMovementUtils::ComputePenetrationAdjustment(const FHitResult& Hit)

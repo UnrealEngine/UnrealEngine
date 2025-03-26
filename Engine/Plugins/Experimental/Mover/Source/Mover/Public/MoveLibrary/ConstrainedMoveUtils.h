@@ -15,7 +15,7 @@ struct MOVER_API FPlanarConstraint
 	GENERATED_BODY()
 
 	/** If true, movement will be constrained to a plane. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = PlanarMovement)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PlanarMovement)
 	bool bConstrainToPlane = false;
 
 	/**
@@ -23,11 +23,11 @@ struct MOVER_API FPlanarConstraint
 	 * If for example you wanted to constrain movement to the X-Z plane (so that Y cannot change), the normal would be set to X=0 Y=1 Z=0.
 	 * It is normalized once the component is registered with the game world.
 	 */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = PlanarMovement, meta = (editcondition = bConstrainToPlane))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PlanarMovement, meta = (editcondition = bConstrainToPlane))
 	FVector PlaneConstraintNormal = FVector::ForwardVector;
 
 	/** The origin of the plane that constrains movement, if plane constraint is enabled. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = PlanarMovement, meta = (editcondition = bConstrainToPlane))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PlanarMovement, meta = (editcondition = bConstrainToPlane))
 	FVector PlaneConstraintOrigin = FVector::ZeroVector;
 };
 

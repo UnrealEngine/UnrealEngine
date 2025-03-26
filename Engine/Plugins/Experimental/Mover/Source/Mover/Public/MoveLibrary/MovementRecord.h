@@ -41,8 +41,8 @@ struct MOVER_API FMovementRecord
 	void SetDeltaSeconds(float DeltaSeconds) { TotalDeltaSeconds = DeltaSeconds; }
 
 	const TArray<FMovementSubstep>& GetSubsteps() const { return Substeps; }
-	FVector GetTotalMoveDelta() const { return TotalMoveDelta; }
-	FVector GetRelevantMoveDelta() const { return RelevantMoveDelta; }
+	const FVector& GetTotalMoveDelta() const { return TotalMoveDelta; }
+	const FVector& GetRelevantMoveDelta() const { return RelevantMoveDelta; }
 	FVector GetRelevantVelocity() const { return ((TotalDeltaSeconds > 0.f) ? (RelevantMoveDelta / TotalDeltaSeconds) : FVector::ZeroVector); }
 
 	FString ToString() const;

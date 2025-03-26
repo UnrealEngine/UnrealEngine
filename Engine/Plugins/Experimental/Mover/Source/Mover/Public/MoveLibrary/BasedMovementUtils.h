@@ -17,23 +17,23 @@ struct MOVER_API FRelativeBaseInfo
 	GENERATED_BODY()
 
 	/** Component we are moving relative to */
-	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category="Mover")
+	UPROPERTY(VisibleInstanceOnly, BlueprintReadWrite, Category="Mover")
 	TWeakObjectPtr<UPrimitiveComponent> MovementBase = nullptr;
 
 	/** Bone name on component, for skeletal meshes. NAME_None if not a skeletal mesh or if bone is invalid. */
-	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = "Mover")
+	UPROPERTY(VisibleInstanceOnly, BlueprintReadWrite, Category = "Mover")
 	FName BoneName = NAME_None;
 
 	/** Last captured worldspace location of MovementBase / Bone */
-	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = "Mover")
+	UPROPERTY(VisibleInstanceOnly, BlueprintReadWrite, Category = "Mover")
 	FVector Location = FVector::ZeroVector;
 
 	/** Last captured worldspace orientation of MovementBase / Bone */
-	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = "Mover")
+	UPROPERTY(VisibleInstanceOnly, BlueprintReadWrite, Category = "Mover")
 	FQuat Rotation = FQuat::Identity;
 
 	/** Last captured location of the tethering point where the Mover actor is "attached", relative to the base. */
-	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = "Mover")
+	UPROPERTY(VisibleInstanceOnly, BlueprintReadWrite, Category = "Mover")
 	FVector ContactLocalPosition = FVector::ZeroVector;
 
 public:

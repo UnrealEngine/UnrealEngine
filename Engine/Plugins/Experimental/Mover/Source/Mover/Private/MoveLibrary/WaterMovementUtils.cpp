@@ -30,11 +30,11 @@ FProposedMove UWaterMovementUtils::ComputeControlledWaterMove(const FWaterMovePa
 	return OutMove;
 }
 
-void UWaterMovementUtils::UpdateWaterSplineData(const FUpdateWaterSplineDataParams& UpdateWaterSplineDataParams, FWaterCheckResult& OutWaterResult)
+void UWaterMovementUtils::UpdateWaterSplineData(const FUpdateWaterSplineDataParams& UpdateWaterSplineDataParams, FWaterCheckResult& WaterCheckResult)
 {
-	if(OutWaterResult.HitResult.Component.IsValid())
+	if(WaterCheckResult.HitResult.Component.IsValid())
 	{
-		if (AWaterBody* WaterBody = Cast<AWaterBody>(OutWaterResult.HitResult.Component->GetOwner()))
+		if (AWaterBody* WaterBody = Cast<AWaterBody>(WaterCheckResult.HitResult.Component->GetOwner()))
 		{
 			if (WaterBody->GetWaterBodyComponent())
 			{
@@ -45,7 +45,7 @@ void UWaterMovementUtils::UpdateWaterSplineData(const FUpdateWaterSplineDataPara
 						   | EWaterBodyQueryFlags::ComputeVelocity
 						   | EWaterBodyQueryFlags::ComputeImmersionDepth);
 		
-				FWaterFlowSplineData& WaterSplineData = OutWaterResult.WaterSplineData;
+				FWaterFlowSplineData& WaterSplineData = WaterCheckResult.WaterSplineData;
 		
 				// Immersion depth
 				WaterSplineData.ImmersionDepth = QueryResult.GetImmersionDepth();

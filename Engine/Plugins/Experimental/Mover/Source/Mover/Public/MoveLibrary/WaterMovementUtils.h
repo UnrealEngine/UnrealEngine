@@ -17,49 +17,49 @@ struct MOVER_API FWaterMoveParams
 {
 	GENERATED_BODY()
 
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Mover)
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Mover)
 	EMoveInputType MoveInputType = EMoveInputType::DirectionalIntent;
 
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Mover)
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Mover)
 	FVector MoveInput = FVector::ZeroVector;
 
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Mover)
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Mover)
 	FRotator OrientationIntent = FRotator::ZeroRotator;
 
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Mover)
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Mover)
 	FVector PriorVelocity = FVector::ZeroVector;
 
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Mover)
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Mover)
 	FRotator PriorOrientation = FRotator::ZeroRotator;
 
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Mover)
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Mover)
 	float MaxSpeed = 800.f;
 
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Mover)
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Mover)
 	float Acceleration = 4000.f;
 
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Mover)
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Mover)
 	float Deceleration = 8000.f;
 
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Mover)
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Mover)
 	float Friction = 0.f;
 
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Mover)
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Mover)
 	float TurningRate = 500.f;
 
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Mover)
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Mover)
 	float TurningBoost = 8.f;
 
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Mover)
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Mover)
 	float DeltaSeconds = 0.f;
 	
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Mover)
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Mover)
 	FVector MoveAcceleration = FVector::ZeroVector;
 
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Mover)
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Mover)
 	float MoveSpeed = 0.f;
 	
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Mover)
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Mover)
 	FQuat WorldToGravityQuat = FQuat::Identity;
 };
 
@@ -159,22 +159,22 @@ struct MOVER_API FUpdateWaterSplineDataParams
 {
 	GENERATED_BODY()
 
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Mover)
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Mover)
 	float TargetImmersionDepth = 0.f;
 	
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Mover)
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Mover)
 	float WaterVelocityDepthForMax = 0.f;
 	
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Mover)
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Mover)
 	float WaterVelocityMinMultiplier = 0.f;
 
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Mover)
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Mover)
 	FVector PlayerVelocity = FVector::ZeroVector;
 	
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Mover)
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Mover)
 	FVector PlayerLocation = FVector::ZeroVector;
 
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Mover)
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Mover)
 	float CapsuleHalfHeight = 0.f;	
 };
 
@@ -193,5 +193,5 @@ public:
 	
 	/** Updates the water spline data used in calculated swimming movement */
 	UFUNCTION(BlueprintCallable, Category=Mover)
-	static void UpdateWaterSplineData(const FUpdateWaterSplineDataParams& UpdateWaterSplineDataParams, FWaterCheckResult& OutWaterResult);
+	static void UpdateWaterSplineData(const FUpdateWaterSplineDataParams& UpdateWaterSplineDataParams, UPARAM(ref) FWaterCheckResult& WaterCheckResult);
 };

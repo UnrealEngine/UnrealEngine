@@ -482,7 +482,7 @@ public:	// Queries
    	 * @param TagsToAdd			Tags to add/append to the Mover Component
    	 */
 	UFUNCTION(BlueprintCallable, Category = Mover, meta = (Keywords = "Add Tag"))
-	void AddGameplayTags(UPARAM(Ref) const FGameplayTagContainer& TagsToAdd);
+	void AddGameplayTags(const FGameplayTagContainer& TagsToAdd);
 	
 	/**
    	 * Removes a gameplay tag from this Mover Component
@@ -496,7 +496,7 @@ public:	// Queries
 	 * @param TagsToRemove			Tags to remove from the Mover Component
 	 */
 	UFUNCTION(BlueprintCallable, Category = Mover, meta = (Keywords = "Remove Tag"))
-	void RemoveGameplayTags(UPARAM(Ref) const FGameplayTagContainer& TagsToRemove);
+	void RemoveGameplayTags(const FGameplayTagContainer& TagsToRemove);
 	
 protected:
 

@@ -25,27 +25,27 @@ struct MOVER_API FFloorCheckResult
 	* True if there was a blocking hit in the floor test that was NOT in initial penetration.
 	* The HitResult can give more info about other circumstances.
 	*/
-	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = CharacterFloor)
+	UPROPERTY(VisibleInstanceOnly, BlueprintReadWrite, Category = CharacterFloor)
 	uint32 bBlockingHit : 1;
 
 	/** True if the hit found a valid walkable floor. */
-	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = CharacterFloor)
+	UPROPERTY(VisibleInstanceOnly, BlueprintReadWrite, Category = CharacterFloor)
 	uint32 bWalkableFloor : 1;
 
 	/** True if the hit found a valid walkable floor using a line trace (rather than a sweep test, which happens when the sweep test fails to yield a walkable surface). */
-	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = CharacterFloor)
+	UPROPERTY(VisibleInstanceOnly, BlueprintReadWrite, Category = CharacterFloor)
 	uint32 bLineTrace : 1;
 
 	/** The distance to the floor, computed from the trace. Only valid if bLineTrace is true. */
-	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = CharacterFloor)
+	UPROPERTY(VisibleInstanceOnly, BlueprintReadWrite, Category = CharacterFloor)
     float LineDist;
 
 	/** The distance to the floor, computed from the swept capsule trace. */
-	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = CharacterFloor)
+	UPROPERTY(VisibleInstanceOnly, BlueprintReadWrite, Category = CharacterFloor)
 	float FloorDist;
 
 	/** Hit result of the test that found a floor. Includes more specific data about the point of impact and surface normal at that point. */
-	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = CharacterFloor)
+	UPROPERTY(VisibleInstanceOnly, BlueprintReadWrite, Category = CharacterFloor)
 	FHitResult HitResult;
 
 public:
@@ -116,7 +116,7 @@ public:
 	static bool FloorSweepTest(const FMovingComponentSet& MovingComps, FHitResult& OutHit, const FVector& Start, const FVector& End, ECollisionChannel TraceChannel, const struct FCollisionShape& CollisionShape, const struct FCollisionQueryParams& Params, const struct FCollisionResponseParams& ResponseParam);
 
 	UFUNCTION(BlueprintCallable, Category=Mover)
-	static bool IsHitSurfaceWalkable(const FHitResult& Hit, FVector UpDirection, float MaxWalkSlopeCosine);
+	static bool IsHitSurfaceWalkable(const FHitResult& Hit, const FVector& UpDirection, float MaxWalkSlopeCosine);
 
 	/**
 	 * Return true if the 2D distance to the impact point is inside the edge tolerance (CapsuleRadius minus a small rejection threshold).

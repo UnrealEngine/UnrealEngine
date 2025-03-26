@@ -153,7 +153,7 @@ bool UFloorQueryUtils::FloorSweepTest(const FMovingComponentSet& MovingComps, FH
 	return bBlockingHit;
 }
 
-bool UFloorQueryUtils::IsHitSurfaceWalkable(const FHitResult& Hit, FVector UpDirection, float MaxWalkSlopeCosine)
+bool UFloorQueryUtils::IsHitSurfaceWalkable(const FHitResult& Hit, const FVector& UpDirection, float MaxWalkSlopeCosine)
 {
 	if (!Hit.IsValidBlockingHit())
 	{
