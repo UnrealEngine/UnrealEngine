@@ -128,9 +128,6 @@ private:
 	TArray<TPair<FOnPluginBeingEdited, FPluginEditorExtensionHandle>> CustomizePluginEditingDelegates;
 	int32 EditorExtensionCounter = 0;
 
-	/** The spawned browser tab */
-	TWeakPtr<SDockTab> PluginBrowserTab;
-
 	/** List of plugins that are pending enable/disable */
 	TMap<FString, bool> PendingEnablePlugins;
 

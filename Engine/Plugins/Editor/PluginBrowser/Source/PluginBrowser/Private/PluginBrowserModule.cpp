@@ -365,7 +365,6 @@ TSharedRef<SDockTab> FPluginBrowserModule::HandleSpawnPluginBrowserTab(const FSp
 		})
 	);
 
-	PluginBrowserTab = MajorTab;
 	UpdatePreviousInstalledPlugins();
 
 	return MajorTab;
@@ -404,7 +403,6 @@ void FPluginBrowserModule::OnMainFrameLoaded(TSharedPtr<SWindow> InRootWindow, b
 	// Show a popup notification that allows the user to enable any new plugins
 	if(!bIsRunningStartupDialog 
 		&& NewlyInstalledPlugins.Num() > 0
-		&& !PluginBrowserTab.IsValid()
 		&& FGlobalTabmanager::Get()->GetTabPermissionList()->PassesFilter(PluginsEditorTabName))
 	{
 		FNotificationInfo Info(LOCTEXT("NewPluginsPopupTitle", "New plugins are available"));
