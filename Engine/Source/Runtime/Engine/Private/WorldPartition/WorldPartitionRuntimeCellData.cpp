@@ -53,6 +53,11 @@ void UWorldPartitionRuntimeCellData::ResetStreamingSourceInfo(const FWorldPartit
 DECLARE_CYCLE_STAT_WITH_FLAGS(TEXT("Append Streaming Source Info"), STAT_WorldPartitionAppendStreamingSourceInfo, STATGROUP_WorldPartition, EStatFlags::Verbose);
 void UWorldPartitionRuntimeCellData::AppendStreamingSourceInfo(const FWorldPartitionStreamingSource& Source, const FSphericalSector& SourceShape, const FWorldPartitionStreamingContext& Context) const
 {
+	AppendStreamingSourceInfo(Source, SourceShape, Context, false);
+}
+
+void UWorldPartitionRuntimeCellData::AppendStreamingSourceInfo(const FWorldPartitionStreamingSource& Source, const FSphericalSector& SourceShape, const FWorldPartitionStreamingContext& Context, bool bBlockOnSlowLoading) const
+{
 	SCOPE_CYCLE_COUNTER(STAT_WorldPartitionAppendStreamingSourceInfo);
 
 	if (CachedSourceInfoEpoch != Context.GetUpdateStreamingStateEpoch())
@@ -71,7 +76,7 @@ void UWorldPartitionRuntimeCellData::AppendStreamingSourceInfo(const FWorldParti
 
 	CachedMinSourcePriority = FMath::Min((uint8)Source.Priority, CachedMinSourcePriority);
 
-	if (Source.bBlockOnSlowLoading)
+	if (bBlockOnSlowLoading && Source.bBlockOnSlowLoading)
 	{
 		bCachedWasRequestedByBlockingSource = true;
 

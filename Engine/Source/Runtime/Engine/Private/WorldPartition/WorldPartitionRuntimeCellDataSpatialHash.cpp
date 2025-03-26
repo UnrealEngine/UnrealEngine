@@ -87,12 +87,17 @@ float UWorldPartitionRuntimeCellDataSpatialHash::ComputeSourceToCellAngleFactor(
 
 void UWorldPartitionRuntimeCellDataSpatialHash::AppendStreamingSourceInfo(const FWorldPartitionStreamingSource& Source, const FSphericalSector& SourceShape, const FWorldPartitionStreamingContext& Context) const
 {
-	Super::AppendStreamingSourceInfo(Source, SourceShape, Context);
+	Super::AppendStreamingSourceInfo(Source, SourceShape, Context, false);
+}
+
+void UWorldPartitionRuntimeCellDataSpatialHash::AppendStreamingSourceInfo(const FWorldPartitionStreamingSource& Source, const FSphericalSector& SourceShape, const FWorldPartitionStreamingContext& Context, bool bBlockOnSlowLoading) const
+{
+	Super::AppendStreamingSourceInfo(Source, SourceShape, Context, bBlockOnSlowLoading);
 
 	const double SquareDistance2D = FVector::DistSquared2D(SourceShape.GetCenter(), Position);
 
 	// Update cached values based on the 2D distance
-	if (Source.bBlockOnSlowLoading)
+	if (bBlockOnSlowLoading && Source.bBlockOnSlowLoading)
 	{
 		CachedMinSquareDistanceToBlockingSource2D = FMath::Min(SquareDistance2D, CachedMinSquareDistanceToBlockingSource2D);
 		CachedMinBlockOnSlowStreamingRatio2D = FMath::Min(CachedMinBlockOnSlowStreamingRatio2D, FMath::Sqrt(CachedMinSquareDistanceToBlockingSource2D) / SourceShape.GetRadius());
