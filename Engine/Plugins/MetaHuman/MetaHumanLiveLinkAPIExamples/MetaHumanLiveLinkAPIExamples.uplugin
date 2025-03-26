@@ -12,7 +12,7 @@
 	"SupportURL": "",
 	"EngineVersion": "",
 	"CanContainContent": true,
-	"IsExperimentalVersion" : true,
+	"IsExperimentalVersion" : false,
 	"Modules": [
 		{
 			"Name": "MetaHumanLiveLinkAPIExamples",
