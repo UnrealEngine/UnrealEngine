@@ -233,10 +233,7 @@ FText FCustomizableObjectPopulationClassEditor::GetBaseToolkitName() const
 
 FText FCustomizableObjectPopulationClassEditor::GetToolkitName() const
 {
-	FFormatNamedArguments Args;
-	Args.Add(TEXT("ObjectName"), FText::FromString(GetEditingObject()->GetName()));
-	Args.Add(TEXT("ToolkitName"), GetBaseToolkitName());
-	return FText::Format(LOCTEXT("AppLabelWithAssetName", "{ObjectName} - {ToolkitName}"), Args);
+	return FText::FromString(GetEditingObject()->GetName());
 }
 
 
