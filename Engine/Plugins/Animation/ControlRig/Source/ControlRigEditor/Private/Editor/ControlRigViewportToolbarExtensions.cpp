@@ -715,6 +715,10 @@ void CreateAdvancedSubMenu(UToolMenu* InSubMenu, UMotionTrailToolOptions* Settin
 		const FName ColorProperty("KeyColor");
 		ColorSettings.AddEntry(CreateTrailColor(Settings, ColorProperty));
 	}
+	{
+		const FName ColorProperty("SelectedKeyColor");
+		ColorSettings.AddEntry(CreateTrailColor(Settings, ColorProperty));
+	}
 
 
 }

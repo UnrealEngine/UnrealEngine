@@ -47,6 +47,7 @@ public:
 		, bShowKeys(true)
 		, bShowFrameNumber_DEPRECATED(false)
 		, KeyColor(1.0, 1.0, 1.0)
+		, SelectedKeyColor(0.8,0.8,0.0)
 		, KeySize(3.0f)
 		, bShowMarks(false)
 		, MarkColor(0.25,1.0,0.15)
@@ -117,6 +118,10 @@ public:
 	/** The color of the keys */
 	UPROPERTY(EditAnywhere, Category = Keys)
 	FLinearColor KeyColor;
+
+	/** The color of the selected keys */
+	UPROPERTY(EditAnywhere, Config, Category = AdvancedDisplay)
+	FLinearColor SelectedKeyColor;
 
 	/** The size of the keys */
 	UPROPERTY(EditAnywhere, Config, Category = Keys, Meta = (ClampMin = "0.0"))

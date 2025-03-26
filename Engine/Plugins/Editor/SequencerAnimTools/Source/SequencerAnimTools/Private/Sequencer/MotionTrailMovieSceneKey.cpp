@@ -55,7 +55,7 @@ void FMotionTraiMovieScenelKeyTool::Render(const FGuid& Guid, const FSceneView* 
 	{
 		if (CachedViewFrameRange.Contains(FrameKeyPair.Value->FrameNumber))
 		{
-			FLinearColor KeyColor = CachedSelection.Contains(FrameKeyPair.Value.Get()) ? FLinearColor(1.0,1.0,0.0f) :  UMotionTrailToolOptions::GetTrailOptions()->KeyColor;
+			FLinearColor KeyColor = CachedSelection.Contains(FrameKeyPair.Value.Get()) ? UMotionTrailToolOptions::GetTrailOptions()->SelectedKeyColor :  UMotionTrailToolOptions::GetTrailOptions()->KeyColor;
 			const FTransform Transform = FrameKeyPair.Value->Transform * OffsetTransform * ParentSpaceTransform;
 			if (bHitTesting)
 			{
@@ -175,9 +175,12 @@ bool FMotionTraiMovieScenelKeyTool::HandleClick(const FGuid& Guid, FEditorViewpo
 			}
 
 		}
-		else
+		else 
 		{
-			CachedSelection.Reset();
+			if (Click.bShiftIsDown == false && Click.bCtrlIsDown == false)
+			{
+				CachedSelection.Reset();
+			}
 			return false;
 		}
 		UpdateSelectedKeysTransform();
