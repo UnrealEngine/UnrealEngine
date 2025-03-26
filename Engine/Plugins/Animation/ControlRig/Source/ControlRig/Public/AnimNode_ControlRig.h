@@ -41,7 +41,8 @@ public:
 
 	virtual void InitializeProperties(const UObject* InSourceInstance, UClass* InTargetClass) override;
 	virtual void PropagateInputProperties(const UObject* InSourceInstance) override;
-	
+	void SetControlRigClass(TSubclassOf<UControlRig> InControlRigClass);
+
 private:
 	void HandleOnInitialized_AnyThread(URigVMHost*, const FName&);
 #if WITH_EDITOR
@@ -114,8 +115,7 @@ protected:
 	virtual UClass* GetTargetClass() const override;
 	virtual void UpdateInput(UControlRig* InControlRig, FPoseContext& InOutput) override;
 	virtual void UpdateOutput(UControlRig* InControlRig, FPoseContext& InOutput) override;
-
-	void SetControlRigClass(TSubclassOf<UControlRig> InControlRigClass);
+	
 	bool UpdateControlRigIfNeeded(const UAnimInstance* InAnimInstance, const FBoneContainer& InRequiredBones);
 
 	FControlRigVariableMappings ControlRigVariableMappings;
