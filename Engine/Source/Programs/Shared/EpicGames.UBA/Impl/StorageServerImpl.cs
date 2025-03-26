@@ -14,7 +14,7 @@ namespace EpicGames.UBA.Impl
 
 		#region DllImport
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
-		static extern nint StorageServer_Create(nint server, string rootDir, ulong casCapacityBytes, bool storeCompressed, nint logger, string zone);
+		static extern nint StorageServer_Create(nint server, string rootDir, ulong casCapacityBytes, byte storeCompressed, nint logger, string zone);
 
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
 		static extern void StorageServer_Destroy(nint server);
@@ -30,7 +30,7 @@ namespace EpicGames.UBA.Impl
 		{
 			_server = server;
 			_logger = logger;
-			_handle = StorageServer_Create(_server.GetHandle(), info.RootDirectory, info.CapacityBytes, info.StoreCompressed, _logger.GetHandle(), info.Zone);
+			_handle = StorageServer_Create(_server.GetHandle(), info.RootDirectory, info.CapacityBytes, (byte)(info.StoreCompressed?1:0), _logger.GetHandle(), info.Zone);
 			Utils.DisallowedPaths.ToList().ForEach(RegisterDisallowedPath);
 		}
 

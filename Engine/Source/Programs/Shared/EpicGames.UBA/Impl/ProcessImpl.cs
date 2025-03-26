@@ -16,7 +16,7 @@ namespace EpicGames.UBA.Impl
 
 		#region DllImport
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
-		static extern nint ProcessStartInfo_Create2(string application, string arguments, string workingDir, string description, uint priorityClass, ulong rootsHandle, bool trackInputs, string logFile, ExitCallback? exit);
+		static extern nint ProcessStartInfo_Create2(string application, string arguments, string workingDir, string description, uint priorityClass, ulong rootsHandle, byte trackInputs, string logFile, ExitCallback? exit);
 
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
 		static extern void ProcessStartInfo_Destroy(nint server);
@@ -29,7 +29,7 @@ namespace EpicGames.UBA.Impl
 				ExitCallbackDelegate = RaiseExited;
 			}
 
-			_handle = ProcessStartInfo_Create2(info.Application, info.Arguments, info.WorkingDirectory, info.Description, (uint)info.Priority, info.RootsHandle, info.TrackInputs, info.LogFile ?? String.Empty, ExitCallbackDelegate);
+			_handle = ProcessStartInfo_Create2(info.Application, info.Arguments, info.WorkingDirectory, info.Description, (uint)info.Priority, info.RootsHandle, (byte)(info.TrackInputs?1:0), info.LogFile ?? String.Empty, ExitCallbackDelegate);
 		}
 
 		void RaiseExited(nint userData, nint handle)
@@ -96,7 +96,7 @@ namespace EpicGames.UBA.Impl
 		static extern ulong ProcessHandle_GetHash(nint process);
 
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
-		static extern void ProcessHandle_Cancel(nint process, bool terminate);
+		static extern void ProcessHandle_Cancel(nint process, byte terminate);
 
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
 		static extern void DestroyProcessHandle(nint process);
@@ -168,7 +168,7 @@ namespace EpicGames.UBA.Impl
 
 		public object? UserData { get; }
 
-		public void Cancel(bool terminate) => ProcessHandle_Cancel(_handle, terminate);
+		public void Cancel(bool terminate) => ProcessHandle_Cancel(_handle, (byte)(terminate?1:0));
 		#endregion
 
 		internal void RaiseExited()
