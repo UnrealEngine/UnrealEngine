@@ -134,11 +134,14 @@ public:
 
 	void OnSessionChanged();
 
+	bool IsValidTimeSelection() const { return SelectionStartTime < SelectionEndTime; }
 	double GetSelectionStartTime() const { return SelectionStartTime; }
 	double GetSelectionEndTime() const { return SelectionEndTime; }
 	void SetSelectedTimeRange(double StartTime, double EndTime);
 
 	FTimerNodePtr GetTimerNode(uint32 TimerId) const;
+	static constexpr uint32 GetInvalidTimerId() { return InvalidTimerId; }
+	bool IsValidSelectedTimer() const { return SelectedTimerId != InvalidTimerId; }
 	uint32 GetSelectedTimer() const { return SelectedTimerId; }
 	void SetSelectedTimer(uint32 TimerId);
 	void ToggleTimingViewMainGraphEventSeries(uint32 InTimerId);

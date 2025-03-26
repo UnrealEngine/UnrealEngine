@@ -68,11 +68,12 @@ void FTimerButterflyAggregationWorker::DoWork(TSharedPtr<TraceServices::FCancell
 		TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
 		const TraceServices::ITimingProfilerProvider& TimingProfilerProvider = *TraceServices::ReadTimingProfilerProvider(*Session.Get());
 
-		if (StartTime <= Session->GetDurationSeconds())
+		const double AdjustedEndTime = FMath::Min(Session->GetDurationSeconds(), EndTime);
+		if (StartTime <= AdjustedEndTime)
 		{
 			TraceServices::FCreateButterflyParams Params;
 			Params.IntervalStart = StartTime;
-			Params.IntervalEnd = FMath::Min(Session->GetDurationSeconds(), EndTime);
+			Params.IntervalEnd = AdjustedEndTime;
 			Params.bIncludeOldGpu1 = bIncludeOldGpu1;
 			Params.bIncludeOldGpu2 = bIncludeOldGpu2;
 			Params.GpuQueueFilter = [this](uint32 QueueId) { return GpuQueues.Contains(QueueId); };
@@ -82,10 +83,10 @@ void FTimerButterflyAggregationWorker::DoWork(TSharedPtr<TraceServices::FCancell
 		}
 		else
 		{
-			// Exclude all GPU and CPU timelines, to receive empty results (in case infinite events are in the session).
+			// Generate empty results (invalid time range selection).
 			TraceServices::FCreateButterflyParams Params;
-			Params.IntervalStart = StartTime;
-			Params.IntervalEnd = EndTime;
+			Params.IntervalStart = 0.0;
+			Params.IntervalEnd = -1.0;
 
 			ResultButterfly.Reset(TimingProfilerProvider.CreateButterfly(Params));
 		}

@@ -125,51 +125,91 @@ void STimerTreeView::Construct(const FArguments& InArgs, const FText& InViewName
 
 	ChildSlot
 	[
-		SNew(SHorizontalBox)
+		SNew(SVerticalBox)
 
-		+ SHorizontalBox::Slot()
-		.FillWidth(1.0f)
+		// Tree view
+		+ SVerticalBox::Slot()
+		.FillHeight(1.0f)
 		.Padding(0.0f)
 		[
-			SNew(SOverlay)
+			SNew(SHorizontalBox)
 
-			+ SOverlay::Slot()
-			.HAlign(HAlign_Fill)
-			.VAlign(VAlign_Fill)
+			+ SHorizontalBox::Slot()
+			.FillWidth(1.0f)
+			.Padding(0.0f)
 			[
-				SAssignNew(TreeView, STreeView<FTimerNodePtr>)
-				.ExternalScrollbar(ExternalScrollbar)
-				.SelectionMode(ESelectionMode::Multi)
-				.TreeItemsSource(&TreeNodes)
-				.OnGetChildren(this, &STimerTreeView::TreeView_OnGetChildren)
-				.OnGenerateRow(this, &STimerTreeView::TreeView_OnGenerateRow)
-				//.OnSelectionChanged(this, &STimerTreeView::TreeView_OnSelectionChanged)
-				//.OnMouseButtonDoubleClick(this, &STimerTreeView::TreeView_OnMouseButtonDoubleClick)
-				.OnContextMenuOpening(FOnContextMenuOpening::CreateSP(this, &STimerTreeView::TreeView_GetMenuContent))
-				.HeaderRow
-				(
-					SAssignNew(TreeViewHeaderRow, SHeaderRow)
-					.Visibility(EVisibility::Visible)
-				)
+				SNew(SOverlay)
+
+				+ SOverlay::Slot()
+				.HAlign(HAlign_Fill)
+				.VAlign(VAlign_Fill)
+				[
+					SAssignNew(TreeView, STreeView<FTimerNodePtr>)
+					.ExternalScrollbar(ExternalScrollbar)
+					.SelectionMode(ESelectionMode::Multi)
+					.TreeItemsSource(&TreeNodes)
+					.OnGetChildren(this, &STimerTreeView::TreeView_OnGetChildren)
+					.OnGenerateRow(this, &STimerTreeView::TreeView_OnGenerateRow)
+					//.OnSelectionChanged(this, &STimerTreeView::TreeView_OnSelectionChanged)
+					//.OnMouseButtonDoubleClick(this, &STimerTreeView::TreeView_OnMouseButtonDoubleClick)
+					.OnContextMenuOpening(FOnContextMenuOpening::CreateSP(this, &STimerTreeView::TreeView_GetMenuContent))
+					.HeaderRow
+					(
+						SAssignNew(TreeViewHeaderRow, SHeaderRow)
+						.Visibility(EVisibility::Visible)
+					)
+				]
+
+				+ SOverlay::Slot()
+				.HAlign(HAlign_Right)
+				.VAlign(VAlign_Bottom)
+				.Padding(16.0f)
+				[
+					SAssignNew(AsyncOperationStatus, SAsyncOperationStatus, TimerButterflyAggregator)
+				]
 			]
 
-			+ SOverlay::Slot()
-			.HAlign(HAlign_Right)
-			.VAlign(VAlign_Bottom)
-			.Padding(16.0f)
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.Padding(0.0f)
 			[
-				SAssignNew(AsyncOperationStatus, SAsyncOperationStatus, TimerButterflyAggregator)
+				SNew(SBox)
+				.WidthOverride(FOptionalSize(13.0f))
+				[
+					ExternalScrollbar.ToSharedRef()
+				]
 			]
 		]
 
-		+ SHorizontalBox::Slot()
-		.AutoWidth()
+		// Status bar
+		+ SVerticalBox::Slot()
+		.AutoHeight()
 		.Padding(0.0f)
 		[
-			SNew(SBox)
-			.WidthOverride(FOptionalSize(13.0f))
+			SNew(SBorder)
+			.BorderImage(FAppStyle::Get().GetBrush("WhiteBrush"))
+			.BorderBackgroundColor(FLinearColor(0.05f, 0.1f, 0.2f, 1.0f))
+			.HAlign(HAlign_Center)
 			[
-				ExternalScrollbar.ToSharedRef()
+				SNew(STextBlock)
+				.Margin(FMargin(4.0f, 1.0f, 4.0f, 1.0f))
+				.Text(LOCTEXT("SelectionWarning", "Please select a time range and a timer!"))
+				.ColorAndOpacity(FLinearColor(1.0f, 0.75f, 0.5f, 1.0f))
+				.Visibility_Lambda([]()
+				{
+					TSharedPtr<FTimingProfilerManager> TimingProfilerManager = FTimingProfilerManager::Get();
+					if (!TimingProfilerManager.IsValid())
+					{
+						return EVisibility::Collapsed;
+					}
+					TSharedRef<FTimerButterflyAggregator> Aggregator = TimingProfilerManager->GetTimerButterflyAggregator();
+					if (Aggregator->IsRunning())
+					{
+						return EVisibility::Collapsed;
+					}
+					return !TimingProfilerManager->IsValidTimeSelection() || !TimingProfilerManager->IsValidSelectedTimer() ?
+						EVisibility::Visible : EVisibility::Collapsed;
+				})
 			]
 		]
 	];

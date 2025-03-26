@@ -358,6 +358,7 @@ void STimersView::Construct(const FArguments& InArgs)
 					[
 						SNew(STextBlock)
 						.Text(LOCTEXT("Mode", "Mode"))
+						.ToolTipText(LOCTEXT("ModeToolTip", "Aggregation Mode"))
 					]
 
 					+ SHorizontalBox::Slot()
@@ -449,9 +450,13 @@ void STimersView::Construct(const FArguments& InArgs)
 			[
 				SNew(STextBlock)
 				.Margin(FMargin(4.0f, 1.0f, 4.0f, 1.0f))
-				.Text(LOCTEXT("EmptyAggregationNote", "-- Select a time region to update the aggregated statistics! --"))
+				.Text(LOCTEXT("EmptyAggregationNote", "Please select a time range to update the aggregated statistics!"))
 				.ColorAndOpacity(FLinearColor(1.0f, 0.75f, 0.5f, 1.0f))
-				.Visibility_Lambda([this]() { return Aggregator->IsEmptyTimeInterval() && !Aggregator->IsRunning() ? EVisibility::Visible : EVisibility::Collapsed; })
+				.Visibility_Lambda([this]()
+				{
+					return Aggregator->IsEmptyTimeInterval() && !Aggregator->IsRunning() ?
+						EVisibility::Visible : EVisibility::Collapsed;
+				})
 			]
 		]
 	];
@@ -1959,11 +1964,11 @@ FText STimersView::Mode_GetTooltipText(ETraceFrameType InFrameType) const
 	switch (InFrameType)
 	{
 	case ETraceFrameType::TraceFrameType_Count:
-		return LOCTEXT("ModeInstanceTooltip", "Calculate the stats per event instance.");
+		return LOCTEXT("ModeInstanceTooltip", "'Instance' Aggregation Mode\nCalculates the stats per event instance.");
 	case ETraceFrameType::TraceFrameType_Game:
-		return LOCTEXT("ModeGameFrameTooltip", "Calculate the timer stats per game frame.");
+		return LOCTEXT("ModeGameFrameTooltip", "'Game Frame' Aggregation Mode\nCalculates the timer stats per game frame.");
 	case ETraceFrameType::TraceFrameType_Rendering:
-		return LOCTEXT("ModeRenderingFrameTooltip", "Calculate the timer stats per rendering frame.");
+		return LOCTEXT("ModeRenderingFrameTooltip", "'Rendering Frame' Aggregation Mode\nCalculates the timer stats per rendering frame.");
 	}
 
 	return FText();

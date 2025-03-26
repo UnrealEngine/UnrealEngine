@@ -355,9 +355,13 @@ void SStatsView::Construct(const FArguments& InArgs)
 			[
 				SNew(STextBlock)
 				.Margin(FMargin(4.0f, 1.0f, 4.0f, 1.0f))
-				.Text(LOCTEXT("EmptyAggregationNote", "-- Select a time region to update the aggregated statistics! --"))
+				.Text(LOCTEXT("EmptyAggregationNote", "Please select a time range to update the aggregated statistics!"))
 				.ColorAndOpacity(FLinearColor(1.0f, 0.75f, 0.5f, 1.0f))
-				.Visibility_Lambda([this]() { return Aggregator->IsEmptyTimeInterval() && !Aggregator->IsRunning() ? EVisibility::Visible : EVisibility::Collapsed; })
+				.Visibility_Lambda([this]()
+				{
+					return Aggregator->IsEmptyTimeInterval() && !Aggregator->IsRunning() ?
+						EVisibility::Visible : EVisibility::Collapsed;
+				})
 			]
 		]
 	];
