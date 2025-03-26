@@ -129,7 +129,7 @@ void InitServerId()
 	{
 		if (!FParse::Value(FCommandLine::Get(), TEXT("LocalPeerId="), ServerId))
 		{
-			RemoteServerId == FRemoteServerId(ERemoteServerIdConstants::FirstValid);
+			RemoteServerId = FRemoteServerId(ERemoteServerIdConstants::FirstValid);
 		}
 	}
 	if (!ServerId.IsEmpty())
