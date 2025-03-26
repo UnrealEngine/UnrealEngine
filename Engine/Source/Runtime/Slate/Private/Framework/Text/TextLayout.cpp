@@ -791,7 +791,7 @@ void FTextLayout::FlowLineLayout(const int32 LineModelIndex, const float Wrappin
 			}
 		}
 	}
-	if (!ApplyLineHeightToBottomLine)
+	if (!ApplyLineHeightToBottomLine && LineModelIndex == LineModels.Num() - 1)
 	{
 		TextLayoutSize.Height -= OverHeight;
 	}
@@ -2176,6 +2176,12 @@ bool FTextLayout::RemoveLine(int32 LineIndex)
 
 void FTextLayout::AddLine( const FNewLineData& NewLine )
 {
+	// Adjust the layout height to account for the last line OverHeight now that we're adding more lines to the layout
+	if (!LineModels.IsEmpty() && !ApplyLineHeightToBottomLine)
+	{
+		TextLayoutSize.Height += OverHeight;
+	}
+
 	{
 		FLineModel LineModel( NewLine.Text );
 		TransformLineText(LineModel);
@@ -2234,6 +2240,12 @@ void FTextLayout::AddLine( const FNewLineData& NewLine )
 
 void FTextLayout::AddLines( const TArray<FNewLineData>& NewLines )
 {
+	// Adjust the layout height to account for the last line OverHeight now that we're adding more lines to the layout
+	if (!LineModels.IsEmpty() && !ApplyLineHeightToBottomLine)
+	{
+		TextLayoutSize.Height += OverHeight;
+	}
+
 	LineModels.Reserve(NewLines.Num());
 	for (const auto& NewLine : NewLines)
 	{
