@@ -9325,6 +9325,17 @@ bool UEngine::HandleObjCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 		ParseObject<UClass>(Cmd, TEXT("CLASS="  ), CheckType, nullptr);
 		ParseObject<UObject>(Cmd, TEXT("OUTER="), CheckOuter, nullptr);
 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		FRemoteServerId ServerId;
+		{
+			FString ServerIdText;
+			if (FParse::Value(Cmd, TEXT("SERVERID="), ServerIdText))
+			{
+				ServerId = FRemoteServerId(ServerIdText);
+			}
+		}
+#endif
+
 		ParseObject<UPackage>(Cmd, TEXT("PACKAGE="), InsidePackage, nullptr);
 		if (InsidePackage == nullptr)
 		{
@@ -9356,7 +9367,8 @@ bool UEngine::HandleObjCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 		}
 
 		const bool bAll				= FParse::Param( Cmd, TEXT("ALL") );
-		const bool bShowMemory = !FParse::Param(Cmd, TEXT("SKIPMEMORYSIZE"));
+		// When listing objects with remote object handles enabled skip memory size calculation as the memory counting archive may accidentally attempt to resolve remote objects
+		const bool bShowMemory = !FParse::Param(Cmd, TEXT("SKIPMEMORYSIZE")) && !UE_WITH_REMOTE_OBJECT_HANDLE;
 
 		// if we specified a parameter in the command, but no objects of that parameter were found,
 		// and they didn't specify "all", then don't list all objects
@@ -9368,7 +9380,11 @@ bool UEngine::HandleObjCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 				&&	(InsideObject	||	!FCString::Strifind(Cmd,TEXT("INSIDE=")))
 				&&	(InsideClass || !FCString::Strifind(Cmd, TEXT("INSIDECLASS=")))))
 		{
-			const bool bTrackDetailedObjectInfo = bAll || (CheckType != NULL && CheckType != UObject::StaticClass()) || CheckOuter != nullptr || InsideObject != nullptr || InsidePackage != nullptr || InsideClass != nullptr || !ObjectName.IsEmpty();
+			const bool bTrackDetailedObjectInfo = bAll || (CheckType != NULL && CheckType != UObject::StaticClass()) || CheckOuter != nullptr || InsideObject != nullptr || InsidePackage != nullptr || InsideClass != nullptr || !ObjectName.IsEmpty() 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+				|| ServerId.IsValid()
+#endif
+				;
 			const bool bOnlyListGCObjects = FParse::Param(Cmd, TEXT("GCONLY"));
 			const bool bOnlyListGCObjectsNoClusters = FParse::Param(Cmd, TEXT("GCNOCLUSTERS"));
 			const bool bOnlyListRootObjects = FParse::Param(Cmd, TEXT("ROOTONLY"));
@@ -9477,6 +9493,17 @@ bool UEngine::HandleObjCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 					}
 				}
 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+				if (ServerId.IsValid())
+				{
+					FRemoteObjectId ObjectId(*It);
+					if (ObjectId.GetServerId() != ServerId)
+					{
+						continue;
+					}
+				}
+#endif
+
 				SIZE_T NumBytes = 0;
 				SIZE_T MaxBytes = 0;
 				FResourceSizeEx TrueResourceSize = FResourceSizeEx(EResourceSizeMode::Exclusive);
@@ -9559,8 +9586,15 @@ bool UEngine::HandleObjCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 			else
 			{
 				Ar.Logf(
-					TEXT("%140s %10s %10s %10s %15s %15s %15s"),
+					TEXT("%140s")
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+					TEXT("%23s")
+#endif // UE_WITH_REMOTE_OBJECT_HANDLE
+					TEXT("%10s %10s %10s %15s %15s %15s"),
 					TEXT("Object"),
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+					TEXT("RemoteId"),
+#endif // UE_WITH_REMOTE_OBJECT_HANDLE
 					TEXT("NumKB"),
 					TEXT("MaxKB"),
 					TEXT("ResExcKB"),
@@ -9589,8 +9623,15 @@ bool UEngine::HandleObjCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 				else
 				{
 					Ar.Logf(
-						TEXT("%140s %10.2f %10.2f %10.2f %15.2f %15.2f %15.2f"),
+						TEXT("%140s")
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+						TEXT("%23s")
+#endif // UE_WITH_REMOTE_OBJECT_HANDLE
+						TEXT("%10.2f %10.2f %10.2f %15.2f %15.2f %15.2f"),
 						*ObjItem.Object->GetFullName(),
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+						*FRemoteObjectId(ObjItem.Object).ToString(),
+#endif // UE_WITH_REMOTE_OBJECT_HANDLE
 						ObjItem.Num / 1024.0f,
 						ObjItem.Max / 1024.0f,
 						ObjItem.TrueResourceSize.GetTotalMemoryBytes() / 1024.0f,

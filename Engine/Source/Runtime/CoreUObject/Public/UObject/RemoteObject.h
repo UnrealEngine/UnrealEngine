@@ -46,8 +46,8 @@ namespace UE::RemoteObject::Handle
 		FRemoteServerId OwningServerId;
 
 		/** Server id of the which server the object should be on for physics
-			Physics ID = 0 (default) means physics ID should not be considered when migrating the object.   */
-		FRemoteServerId PhysicsOverrideServerId = FRemoteServerId(0);
+			Default (invalid) means physics ID should not be considered when migrating the object.   */
+		FRemoteServerId PhysicsOverrideServerId;
 
 		FRemoteObjectStub() = default;
 		COREUOBJECT_API explicit FRemoteObjectStub(UObject* Object);

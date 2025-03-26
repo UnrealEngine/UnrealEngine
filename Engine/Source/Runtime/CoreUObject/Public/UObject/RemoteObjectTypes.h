@@ -15,6 +15,7 @@ class FArchive;
 enum class ERemoteServerIdConstants : uint32
 {
 	Invalid = 0,
+	FirstValid,
 	Max = (1 << 10) - 1,
 
 	Database = Max,
@@ -40,6 +41,8 @@ struct FRemoteServerId
 	{
 		checkf(Id < (uint32)ERemoteServerIdConstants::FirstReserved, TEXT("Remote server id can not be greater than %u, got: %u"), (uint32)ERemoteServerIdConstants::FirstReserved - 1, Id);
 	}
+	explicit COREUOBJECT_API FRemoteServerId(const FString& InText);
+
 	uint32 GetIdNumber() const
 	{
 		return Id;

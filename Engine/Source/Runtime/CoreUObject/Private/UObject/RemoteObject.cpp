@@ -18,6 +18,7 @@
 #include "UObject/UObjectThreadContext.h"
 #include "Misc/CommandLine.h"
 #include "Misc/CoreDelegates.h"
+#include "String/LexFromString.h"
 #include <atomic>
 
 DEFINE_LOG_CATEGORY(LogRemoteObject);
@@ -121,20 +122,28 @@ public:
 };
 FRemoteObjectMaps* ObjectMaps = nullptr;
 
+void InitServerId()
+{
+	FString ServerId;
+	if (!FParse::Value(FCommandLine::Get(), TEXT("MultiServerLocalId="), ServerId))
+	{
+		if (!FParse::Value(FCommandLine::Get(), TEXT("LocalPeerId="), ServerId))
+		{
+			RemoteServerId == FRemoteServerId(ERemoteServerIdConstants::FirstValid);
+		}
+	}
+	if (!ServerId.IsEmpty())
+	{
+		RemoteServerId = FRemoteServerId(ServerId);
+	}
+	checkf(RemoteServerId.IsValid(), TEXT("Remote ServerId is not valid"));
+}
+
 void InitRemoteObjects()
 {
 	ObjectMaps = new FRemoteObjectMaps();
 
-	uint32 ServerIdNumber = 0;
-	if (!FParse::Value(FCommandLine::Get(), TEXT("MultiServerLocalId="), ServerIdNumber))
-	{
-		if (!FParse::Value(FCommandLine::Get(), TEXT("LocalPeerId="), ServerIdNumber))
-		{
-			ServerIdNumber = 1;
-		}
-	}
-	checkf(ServerIdNumber != (uint32)ERemoteServerIdConstants::Invalid, TEXT("Remote Server Id=%u is not valid"), ServerIdNumber);
-	RemoteServerId = FRemoteServerId(ServerIdNumber);
+	InitServerId();
 
 	UE::RemoteObject::Transfer::InitRemoteObjectTransfer();
 
@@ -648,6 +657,32 @@ FArchive& operator<<(FArchive& Ar, FRemoteObjectId& Id)
 {
 	Ar << Id.Id;
 	return Ar;
+}
+
+FRemoteServerId::FRemoteServerId(const FString& InText)
+{
+	if (InText == TEXT("Asset"))
+	{
+		Id = (uint32)ERemoteServerIdConstants::Asset;
+	}
+	else if (InText == TEXT("Database"))
+	{
+		Id = (uint32)ERemoteServerIdConstants::Database;
+	}
+	else
+	{
+		uint32 ServerIdNumber = (uint32)ERemoteServerIdConstants::Invalid;
+		LexFromString(ServerIdNumber, InText);
+		if (ensureMsgf(ServerIdNumber <= (uint32)ERemoteServerIdConstants::Max, TEXT("Parsed Remote Server Id value %u that is bigger than allowed max %u"), ServerIdNumber, (uint32)ERemoteServerIdConstants::Max))
+		{
+			Id = ServerIdNumber;
+		}
+		else
+		{
+			UE_LOG(LogRemoteObject, Warning, TEXT("Clamping ServerId number %u to the maximum allowed %u"), ServerIdNumber, (uint32)ERemoteServerIdConstants::Max);
+			Id = (uint32)ERemoteServerIdConstants::Max;
+		}		
+	}
 }
 
 FArchive& operator<<(FArchive& Ar, FRemoteServerId& Id)
