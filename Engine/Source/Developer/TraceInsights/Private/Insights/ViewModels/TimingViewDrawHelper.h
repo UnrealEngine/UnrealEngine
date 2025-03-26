@@ -184,6 +184,7 @@ public:
 	virtual FLinearColor GetValidAreaColor() const override { return ValidAreaColor; }
 	virtual FLinearColor GetInvalidAreaColor() const override { return InvalidAreaColor; }
 	virtual FLinearColor GetTrackNameTextColor(const FBaseTimingTrack& Track) const override;
+	virtual FLinearColor GetTrackNameBackgroundColor(const FBaseTimingTrack& Track) const override;
 	virtual int32 GetHeaderBackgroundLayerId() const override { return ReservedLayerId + ToInt32(EDrawLayer::HeaderBackground); }
 	virtual int32 GetHeaderTextLayerId() const override { return ReservedLayerId + ToInt32(EDrawLayer::HeaderText); }
 	virtual int32 GetRelationLayerId() const override {return ReservedLayerId + ToInt32(EDrawLayer::Relation); };
