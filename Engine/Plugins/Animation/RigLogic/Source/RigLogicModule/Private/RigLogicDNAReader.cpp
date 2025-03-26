@@ -568,7 +568,8 @@ dna::ConstArrayView<std::uint16_t> RigLogicDNAReader::getRBFPoseAnimatedMapOutpu
 }
 dna::ConstArrayView<float> RigLogicDNAReader::getRBFPoseJointOutputValues(std::uint16_t poseIndex) const
 {
-	return Reader->getRBFPoseJointOutputValues(poseIndex);
+	CacheRBFPoseJointOutputValues(poseIndex);
+	return {RBFValues.GetData(), static_cast<std::size_t>(RBFValues.Num())};
 }
 float RigLogicDNAReader::getRBFPoseScale(std::uint16_t poseIndex) const
 {
@@ -798,6 +799,39 @@ void RigLogicDNAReader::CacheJointGroup(std::uint16_t JointGroupIndex) const
 
 	Key = CachedDataKey::JointGroup;
 	Id = JointGroupIndex;
+}
+
+void RigLogicDNAReader::CacheRBFPoseJointOutputValues(std::uint16_t PoseIndex) const
+{
+	if ((Key == CachedDataKey::RBFPoseJointOutputValues) && (Id == PoseIndex))
+	{
+		// Already cached
+		return;
+	}
+
+	const auto OutputIndices = Reader->getRBFPoseJointOutputIndices(PoseIndex);
+	const auto OriginalValues = Reader->getRBFPoseJointOutputValues(PoseIndex);
+	const auto RowCount = OutputIndices.size();
+	const auto ColCount = (RowCount == 0) ? 0 : OriginalValues.size() / RowCount;
+
+	RBFValues.Reset(OriginalValues.size());
+	RBFValues.Append(OriginalValues.data(), OriginalValues.size());
+	for (std::size_t Row = 0; Row < RowCount; ++Row)
+	{
+		static constexpr auto JointAttrCount = 9;
+		const auto RelAttrIndex = OutputIndices[Row] % JointAttrCount;
+		// Translation Ys, Rotation Xs and Rotation Zs only need to be flipped
+		if ((RelAttrIndex == 1) || (RelAttrIndex == 3) || (RelAttrIndex == 5))
+		{
+			for (std::size_t Col = 0; Col < ColCount; ++Col)
+			{
+				RBFValues[Row * ColCount + Col] = -RBFValues[Row * ColCount + Col];
+			}
+		}
+	}
+
+	Key = CachedDataKey::RBFPoseJointOutputValues;
+	Id = PoseIndex;
 }
 
 void RigLogicDNAReader::CacheRBFSolverRawControlValues(std::uint16_t SolverIndex) const

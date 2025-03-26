@@ -6,7 +6,7 @@
 
 #include <dna/Reader.h>
 
-class RigLogicDNAReader : public dna::Reader {
+class RIGLOGICMODULE_API RigLogicDNAReader : public dna::Reader {
 public:
 	explicit RigLogicDNAReader(const dna::Reader* DNAReader);
 
@@ -202,6 +202,7 @@ private:
 	void CacheNeutralJointRotations() const;
 	void CacheJointGroup(std::uint16_t JointGroupIndex) const;
 	void CacheRBFSolverRawControlValues(std::uint16_t SolverIndex) const;
+	void CacheRBFPoseJointOutputValues(std::uint16_t PoseIndex) const;
 
 private:
 	enum class CachedDataKey
@@ -210,12 +211,14 @@ private:
 		NeutralJointTranslations,
 		NeutralJointRotations,
 		JointGroup,
-		RBFSolverRawControlValues
+		RBFSolverRawControlValues,
+		RBFPoseJointOutputValues
 	};
 
 private:
 	const dna::Reader* Reader;
 	mutable TArray<float> Values;
+	mutable TArray<float> RBFValues;
 	mutable CachedDataKey Key;
 	mutable std::uint16_t Id;
 };
