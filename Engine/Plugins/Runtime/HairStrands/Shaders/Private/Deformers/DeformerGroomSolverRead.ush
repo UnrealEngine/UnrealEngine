@@ -113,7 +113,7 @@ int ReadKinematicPointIndex_{DataInterfaceName}(uint PointIndex)
 
 int ReadDynamicCurveIndex_{DataInterfaceName}(uint CurveIndex)
 {
-	return (PointIndex < {DataInterfaceName}_NumDynamicCurves) ? {DataInterfaceName}_DynamicCurveIndices[PointIndex] : -1;
+	return (CurveIndex < {DataInterfaceName}_NumDynamicCurves) ? {DataInterfaceName}_DynamicCurveIndices[CurveIndex] : -1;
 }
 
 int ReadKinematicCurveIndex_{DataInterfaceName}(uint CurveIndex)
