@@ -6,6 +6,7 @@
 
 
 DECLARE_LOG_CATEGORY_EXTERN(LogSwitchboard, Verbose, All);
+DECLARE_LOG_CATEGORY_EXTERN(LogSwitchboardProtocol, Verbose, All);
 
 
 #if !defined(SBL_SLATE)

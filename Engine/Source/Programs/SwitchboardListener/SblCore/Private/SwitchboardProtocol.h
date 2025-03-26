@@ -6,14 +6,13 @@
 #include "Interfaces/IPv4/IPv4Endpoint.h"
 #include "JsonObjectConverter.h"
 #include "Logging/LogMacros.h"
+#include "SwitchboardListenerApp.h"
 
 
 struct FSwitchboardPacket;
 struct FSwitchboardTask;
 struct FSyncStatus;
 enum class ESyncStatusRequestFlags;
-
-DECLARE_LOG_CATEGORY_EXTERN(LogSwitchboardProtocol, Verbose, All);
 
 
 //~ Messages sent from Listener to Switchboard

@@ -549,6 +549,9 @@ TSharedRef<SWidget> FSwitchboardListenerMainWindow::CreateOutputLog()
 		return LogCategory == LogSwitchboard.GetCategoryName();
 	});
 
+	OutputLogCreationParams.DefaultCategorySelection.Emplace(LogSwitchboard.GetCategoryName(), true);
+	OutputLogCreationParams.DefaultCategorySelection.Emplace(LogSwitchboardProtocol.GetCategoryName(), false);
+
 	// Limit logging output to 10,000 so that we don't over consume on memory.
 	OutputLogCreationParams.LoggingLimit = 10000;
 	TSharedRef<SWidget> OutputLog = OutputLogModule.MakeOutputLogWidget(OutputLogCreationParams);
