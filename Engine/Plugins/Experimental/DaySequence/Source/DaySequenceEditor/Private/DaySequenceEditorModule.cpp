@@ -421,24 +421,13 @@ void FDaySequenceEditorModule::OnOpenRootSequence()
 				GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(LoadedObject);
 
 				// This iteration does work necessary to keep the viewport preview time consistent when opening/closing a sequence editor.
-				FDaySequenceEditorToolkit::IterateOpenToolkits([this, InitialGlobalTime, DayActor](FDaySequenceEditorToolkit& Toolkit)
+				FDaySequenceEditorToolkit::IterateOpenToolkits([InitialGlobalTime](FDaySequenceEditorToolkit& Toolkit)
 				{
 					if (!Toolkit.IsActorPreview())
 					{
-						const TSharedPtr<ISequencer> ToolkitSequencer = Toolkit.GetSequencer();
-						TWeakPtr<ISequencer> WeakToolkitSequencer = ToolkitSequencer;
-						float SequencerTimeConversionFactor = DayActor->GetDayLength() / DayActor->GetTimePerCycle();
-						
 						// One time propagation of preview actor time for initializing the sequence editor
+						const TSharedPtr<ISequencer> ToolkitSequencer = Toolkit.GetSequencer();
 						ToolkitSequencer->SetGlobalTime(InitialGlobalTime);
-
-						// Forward global time updates to the actor preview so the sequence editor time is preserved when closed
-						ToolkitSequencer->OnGlobalTimeChanged().AddWeakLambda(DayActor, [this, WeakToolkitSequencer, SequencerTimeConversionFactor, DayActor]()
-						{
-							const float SequencerTime = WeakToolkitSequencer.Pin()->GetGlobalTime().AsSeconds() / 3600.f;
-							const float PreviewTime = SequencerTime * SequencerTimeConversionFactor;
-							DayActor->ConditionalSetTimeOfDayPreview(PreviewTime);
-						});
 						
 						// Break out of iteration now that we found a sequence editor
 						return false;
@@ -494,7 +483,7 @@ void FDaySequenceEditorModule::OnRefreshDaySequenceActor()
 	const UDaySequenceSubsystem* DaySubsystem = GEditor->GetEditorWorldContext().World()->GetSubsystem<UDaySequenceSubsystem>();
 	if (ADaySequenceActor* DayActor = DaySubsystem->GetDaySequenceActor())
 	{
-		DayActor->UpdateRootSequence();
+		DayActor->UpdateRootSequence(ADaySequenceActor::EUpdateRootSequenceMode::Refresh);
 	}
 }
 

@@ -1452,7 +1452,7 @@ UDaySequence* ADaySequenceActor::GetRootSequence() const
 	return RootSequence;
 }
 
-void ADaySequenceActor::UpdateRootSequence()
+void ADaySequenceActor::UpdateRootSequence(EUpdateRootSequenceMode Mode)
 {
 #if WITH_EDITOR
 	FCoreUObjectDelegates::OnObjectModified.RemoveAll(this);
@@ -1464,20 +1464,28 @@ void ADaySequenceActor::UpdateRootSequence()
 		{
 			// We update on next tick because calling UpdateScalabilitySequence here
 			// is too early (our collection doesn't have the changes that triggered this invocation).
-			bUpdateRootSequenceOnTick = true;
+			UpdateRootSequenceOnTick(EUpdateRootSequenceMode::Refresh);
 		}
 	});
 #endif
-	
-	// Force rebuild the root sequence.
-	SubSections.Empty();
-	RootSequence = nullptr;
+
+	if (Mode == EUpdateRootSequenceMode::Refresh)
+	{
+		// Force rebuild the root sequence.
+		SubSections.Empty();
+		RootSequence = nullptr;
+	}
 	InitializeRootSequence();
 }
 
 #if WITH_EDITOR
-void ADaySequenceActor::UpdateRootSequenceOnTick()
+void ADaySequenceActor::UpdateRootSequenceOnTick(EUpdateRootSequenceMode Mode)
 {
+	if (Mode == EUpdateRootSequenceMode::Refresh)
+	{
+		SubSections.Empty();
+		RootSequence = nullptr;
+	}
 	bUpdateRootSequenceOnTick = true;
 }
 #endif

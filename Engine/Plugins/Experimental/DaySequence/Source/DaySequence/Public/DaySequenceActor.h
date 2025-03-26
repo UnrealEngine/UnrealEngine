@@ -314,9 +314,18 @@ public:
 	
 	UDaySequence* GetRootSequence() const;
 
-	virtual void UpdateRootSequence();
+	enum class EUpdateRootSequenceMode
+	{
+		// Compare the current sequence against the new sequence and only add/remove
+		// new/old sequences respectively.
+		Update,
+		// Reset and rebuild the root sequence from scratch.
+		Refresh
+	};
+	
+	virtual void UpdateRootSequence(EUpdateRootSequenceMode Mode = EUpdateRootSequenceMode::Update);
 #if WITH_EDITOR
-	void UpdateRootSequenceOnTick();
+	void UpdateRootSequenceOnTick(EUpdateRootSequenceMode Mode = EUpdateRootSequenceMode::Update);
 #endif
 
 	bool HasValidRootSequence() const;

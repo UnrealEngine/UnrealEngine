@@ -167,7 +167,7 @@ FDaySequenceEditorToolkit::~FDaySequenceEditorToolkit()
 		// the preview toolkit. We run the regeneration of the root sequence on tick to avoid this
 		// case.
 		RootActor->bForceDisableDayInterpCurve = false;
-		RootActor->UpdateRootSequenceOnTick();
+		RootActor->UpdateRootSequenceOnTick(ADaySequenceActor::EUpdateRootSequenceMode::Refresh);
 	}
 
 	OnDestroyed().Broadcast(*this);
@@ -786,8 +786,8 @@ void FDaySequenceEditorToolkit::OnGlobalTimeChanged()
 	{
 		// Convert sequencer time to equivalent game time.
 		
-		const FFrameNumber LowerBound = Sequencer->GetPlaybackRange().GetLowerBoundValue();
-		const FFrameNumber UpperBound = Sequencer->GetPlaybackRange().GetUpperBoundValue();
+		const FFrameNumber LowerBound = Sequencer->GetRootMovieSceneSequence()->GetMovieScene()->GetPlaybackRange().GetLowerBoundValue();
+		const FFrameNumber UpperBound = Sequencer->GetRootMovieSceneSequence()->GetMovieScene()->GetPlaybackRange().GetUpperBoundValue();
 		const int32 Range = UpperBound.Value - LowerBound.Value;
 		const int32 CurrentTimeOffset = Sequencer->GetGlobalTime().Time.FrameNumber.Value - LowerBound.Value;
 		const float NormalizedTime = static_cast<float>(CurrentTimeOffset) / Range;
