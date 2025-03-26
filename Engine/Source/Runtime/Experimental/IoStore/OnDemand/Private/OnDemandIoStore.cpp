@@ -360,51 +360,6 @@ static FIoStatus BuildInstallData(
 } // namespace UE::IoStore::Private
 
 ///////////////////////////////////////////////////////////////////////////////
-void LexToString(EOnDemandContainerFlags Flags, FStringBuilderBase& Out)
-{
-	static const TCHAR* Names[]
-	{
-		TEXT("None"),
-		TEXT("PendingEncryptionKey"),
-		TEXT("Mounted"),
-		TEXT("StreamOnDemand"),
-		TEXT("InstallOnDemand"),
-		TEXT("Encrypted"),
-		TEXT("WithSoftReferences")
-	};
-
-	if (Flags == EOnDemandContainerFlags::None)
-	{
-		Out << TEXT("None");
-		return;
-	}
-
-	constexpr uint32 BitCount = 1 + FMath::CountTrailingZerosConstExpr(
-		static_cast<std::underlying_type_t<EOnDemandContainerFlags>>(EOnDemandContainerFlags::Last));
-	static_assert(UE_ARRAY_COUNT(Names) == BitCount + 1, "Please update names list");
-
-	for (int32 Idx = 0; Idx < BitCount; ++Idx)
-	{
-		const EOnDemandContainerFlags FlagToTest = static_cast<EOnDemandContainerFlags>(1 << Idx);
-		if (EnumHasAnyFlags(Flags, FlagToTest))
-		{
-			if (Out.Len())
-			{
-				Out << TEXT("|");
-			}
-			Out << Names[Idx + 1];
-		}
-	}
-}
-
-FString LexToString(EOnDemandContainerFlags Flags)
-{
-	TStringBuilder<128> Sb;
-	LexToString(Flags, Sb);
-	return FString::ConstructFromPtrSize(Sb.ToString(), Sb.Len());
-}
-
-///////////////////////////////////////////////////////////////////////////////
 const FOnDemandChunkEntry FOnDemandChunkEntry::Null = {};
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -1401,7 +1356,7 @@ FIoStatus FOnDemandIoStore::TickMountRequest(FMountRequest& MountRequest)
 		}
 
 		TStringBuilder<128> Sb;
-		LexToString(Container->Flags, Sb);
+		Sb << Container->Flags;
 		UE_LOG(LogIoStoreOnDemand, Log, TEXT("Mounting container '%s', Entries=%d, Flags='%s'"),
 			*Container->Name, Container->ChunkEntries.Num(), Sb.ToString());
 		EnumAddFlags(Container->Flags, EOnDemandContainerFlags::Mounted);
@@ -2254,3 +2209,53 @@ TUniquePtr<IAnalyticsRecording> FOnDemandIoStore::StartAnalyticsRecording() cons
 }
 
 } // namespace UE::IoStore
+
+////////////////////////////////////////////////////////////////////////////////
+FStringBuilderBase& operator<<(FStringBuilderBase& Sb, UE::IoStore::EOnDemandContainerFlags Flags)
+{
+	using namespace UE::IoStore;
+
+	static const TCHAR* Names[]
+	{
+		TEXT("None"),
+		TEXT("PendingEncryptionKey"),
+		TEXT("Mounted"),
+		TEXT("StreamOnDemand"),
+		TEXT("InstallOnDemand"),
+		TEXT("Encrypted"),
+		TEXT("WithSoftReferences")
+	};
+
+	if (Flags == EOnDemandContainerFlags::None)
+	{
+		Sb << TEXT("None");
+		return Sb;
+	}
+
+	constexpr uint32 BitCount = 1 + FMath::CountTrailingZerosConstExpr(
+		static_cast<std::underlying_type_t<EOnDemandContainerFlags>>(EOnDemandContainerFlags::Last));
+	static_assert(UE_ARRAY_COUNT(Names) == BitCount + 1, "Please update names list");
+
+	for (int32 Idx = 0; Idx < BitCount; ++Idx)
+	{
+		const EOnDemandContainerFlags FlagToTest = static_cast<EOnDemandContainerFlags>(1 << Idx);
+		if (EnumHasAnyFlags(Flags, FlagToTest))
+		{
+			if (Sb.Len())
+			{
+				Sb << TEXT("|");
+			}
+			Sb << Names[Idx + 1];
+		}
+	}
+
+	return Sb;
+}
+
+FString LexToString(UE::IoStore::EOnDemandContainerFlags Flags)
+{
+	TStringBuilder<128> Sb;
+	Sb << Flags;
+	return FString::ConstructFromPtrSize(Sb.ToString(), Sb.Len());
+}
+

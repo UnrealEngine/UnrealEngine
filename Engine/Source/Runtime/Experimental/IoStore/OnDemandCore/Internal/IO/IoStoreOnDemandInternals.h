@@ -30,8 +30,6 @@ public:
 	FWeakOnDemandIoStore	IoStore;
 };
 
-UE_API FString LexToString(const FOnDemandInternalContentHandle& Handle);
-
 ////////////////////////////////////////////////////////////////////////////////
 class FOnDemandInternalInstallRequest
 {
@@ -69,8 +67,11 @@ public:
 	std::atomic<EIoErrorCode>	ErrorCode{EIoErrorCode::Unknown};
 };
 
-UE_API FString LexToString(const FOnDemandInternalInstallRequest& Request);
-
 } // namespace UE::IoStore
+
+////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+UE_API FString LexToString(const UE::IoStore::FOnDemandInternalContentHandle& Handle);
+UE_API FString LexToString(const UE::IoStore::FOnDemandInternalInstallRequest& Request);
+
 
 #undef UE_API

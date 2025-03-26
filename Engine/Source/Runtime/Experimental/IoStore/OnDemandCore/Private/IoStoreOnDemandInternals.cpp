@@ -14,11 +14,6 @@ FOnDemandInternalContentHandle::~FOnDemandInternalContentHandle()
 	}
 }
 
-FString LexToString(const FOnDemandInternalContentHandle& Handle)
-{
-	return FString::Printf(TEXT("Id=0x%llX DebugName='%s'"), Handle.HandleId(), *Handle.DebugName);
-}
-
 ///////////////////////////////////////////////////////////////////////////////
 FOnDemandContentHandle::FOnDemandContentHandle()
 {
@@ -49,18 +44,7 @@ FOnDemandContentHandle FOnDemandContentHandle::Create(FStringView DebugName)
 
 FString LexToString(const FOnDemandContentHandle& Handle)
 {
-	return Handle.IsValid() ? LexToString(*Handle.Handle) : TEXT("Invalid");
-}
-
-////////////////////////////////////////////////////////////////////////////////
-FString LexToString(const FOnDemandInternalInstallRequest& Request)
-{
-	return FString::Printf(TEXT("Id=0x%llX, DebugName='%s', ContentHandle='%s'"),
-		UPTRINT(&Request),
-		Request.Args.DebugName.IsEmpty()
-			? TEXT("NoName")
-			: *Request.Args.DebugName,
-		*LexToString(Request.Args.ContentHandle));
+	return Handle.IsValid() ? ::LexToString(*Handle.Handle) : TEXT("Invalid");
 }
 
 uint32 FOnDemandInternalInstallRequest::NextSeqNo = 0;
@@ -121,3 +105,20 @@ void FOnDemandInstallRequest::UpdatePriority(int32 NewPriority)
 }
 
 } // namespace UE::IoStore
+
+////////////////////////////////////////////////////////////////////////////////
+FString LexToString(const UE::IoStore::FOnDemandInternalContentHandle& Handle)
+{
+	return FString::Printf(TEXT("Id=0x%llX DebugName='%s'"), Handle.HandleId(), *Handle.DebugName);
+}
+
+FString LexToString(const UE::IoStore::FOnDemandInternalInstallRequest& Request)
+{
+	return FString::Printf(TEXT("Id=0x%llX, DebugName='%s', ContentHandle='%s'"),
+		UPTRINT(&Request),
+		Request.Args.DebugName.IsEmpty()
+			? TEXT("NoName")
+			: *Request.Args.DebugName,
+		*LexToString(Request.Args.ContentHandle));
+}
+

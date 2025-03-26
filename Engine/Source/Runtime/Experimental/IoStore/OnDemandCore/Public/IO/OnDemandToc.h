@@ -198,7 +198,7 @@ UE_API bool LoadFromCompactBinary(FCbFieldView Field, FOnDemandToc& OutToc);
 } // namespace UE::IoStore
 
 ////////////////////////////////////////////////////////////////////////////////
-UE_API void LexToString(UE::IoStore::EOnDemandTocFlags TocFlags, FStringBuilderBase& Out);
+UE_API FStringBuilderBase& operator<<(FStringBuilderBase& Sb, UE::IoStore::EOnDemandTocFlags TocFlags);
 UE_API FString LexToString(UE::IoStore::EOnDemandTocFlags TocFlags);
 
 #undef UE_API

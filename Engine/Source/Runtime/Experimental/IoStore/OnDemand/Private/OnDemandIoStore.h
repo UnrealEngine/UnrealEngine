@@ -48,9 +48,6 @@ enum class EOnDemandContainerFlags : uint8
 };
 ENUM_CLASS_FLAGS(EOnDemandContainerFlags);
 
-void LexToString(EOnDemandContainerFlags Flags, FStringBuilderBase& Out);
-FString LexToString(EOnDemandContainerFlags Flags);
-
 ///////////////////////////////////////////////////////////////////////////////
 struct FOnDemandChunkEntry
 {
@@ -351,3 +348,8 @@ private:
 };
 
 } // namespace UE::IoStore
+
+////////////////////////////////////////////////////////////////////////////////
+FStringBuilderBase& operator<<(FStringBuilderBase& Sb, UE::IoStore::EOnDemandContainerFlags Flags);
+FString LexToString(UE::IoStore::EOnDemandContainerFlags Flags);
+

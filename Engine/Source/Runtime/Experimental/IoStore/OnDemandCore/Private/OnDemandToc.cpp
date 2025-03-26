@@ -664,7 +664,7 @@ TIoStatusOr<FOnDemandToc> FOnDemandToc::LoadFromFile(const FString& FilePath, bo
 } // namespace UE::IoStore
 
 ////////////////////////////////////////////////////////////////////////////////
-void LexToString(UE::IoStore::EOnDemandTocFlags TocFlags, FStringBuilderBase& Out)
+FStringBuilderBase& operator<<(FStringBuilderBase& Sb, UE::IoStore::EOnDemandTocFlags TocFlags)
 {
 	using namespace UE::IoStore;
 
@@ -677,8 +677,8 @@ void LexToString(UE::IoStore::EOnDemandTocFlags TocFlags, FStringBuilderBase& Ou
 
 	if (TocFlags == EOnDemandTocFlags::None)
 	{
-		Out << FlagText[0];
-		return;
+		Sb << FlagText[0];
+		return Sb;
 	}
 
 	constexpr uint32 BitCount = 1 + FMath::CountTrailingZerosConstExpr(
@@ -690,18 +690,20 @@ void LexToString(UE::IoStore::EOnDemandTocFlags TocFlags, FStringBuilderBase& Ou
 		const EOnDemandTocFlags FlagToTest = static_cast<EOnDemandTocFlags>(1 << Idx);
 		if (EnumHasAnyFlags(TocFlags, FlagToTest))
 		{
-			if (Out.Len())
+			if (Sb.Len())
 			{
-				Out << TEXT("|");
+				Sb << TEXT("|");
 			}
-			Out << FlagText[Idx + 1];
+			Sb << FlagText[Idx + 1];
 		}
 	}
+
+	return Sb;
 }
 
 FString LexToString(UE::IoStore::EOnDemandTocFlags TocFlags)
 {
 	TStringBuilder<128> Sb;
-	LexToString(TocFlags, Sb);
+	Sb << TocFlags;
 	return FString::ConstructFromPtrSize(Sb.ToString(), Sb.Len());
 }
