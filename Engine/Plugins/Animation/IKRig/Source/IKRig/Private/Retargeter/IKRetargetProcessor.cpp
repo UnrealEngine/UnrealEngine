@@ -1181,7 +1181,7 @@ bool FIKRetargetProcessor::InitializeOpStack(
 		// create a copy of the op
 		int32 NewOpIndex = OpStack.Emplace(AssetOpStruct);
 		// apply the profile settings to the op (may be different than what was loaded from the asset)
-		InRetargetProfile.ApplyOpProfilesToOpStruct(OpStack[NewOpIndex], NewOpIndex, ECopyOpSettingsContext::PreInitialize);
+		InRetargetProfile.ApplyOpProfilesToOpStruct(OpStack[NewOpIndex], ECopyOpSettingsContext::PreInitialize);
 		
 		// initialize it
 		FIKRetargetOpBase& NewOp = OpStack[NewOpIndex].GetMutable<FIKRetargetOpBase>();
@@ -1680,9 +1680,9 @@ void FIKRetargetProcessor::SetNeedsInitialized()
 void FIKRetargetProcessor::ApplyProfileAtRuntime(const FRetargetProfile& Profile)
 {
 	// apply op settings from the profile
-	for (int32 OpIndex=0; OpIndex < OpStack.Num(); ++OpIndex)
+	for (FInstancedStruct& OpStruct : OpStack)
 	{
-		Profile.ApplyOpProfilesToOpStruct(OpStack[OpIndex], OpIndex, ECopyOpSettingsContext::Runtime);
+		Profile.ApplyOpProfilesToOpStruct(OpStruct, ECopyOpSettingsContext::Runtime);
 	}
 
 	// apply flag to force IK off

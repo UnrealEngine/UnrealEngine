@@ -12,17 +12,17 @@ void FIKRetargetOpBase::SetSettings(const FIKRetargetOpSettingsBase* InSettings)
 }
 
 #if WITH_EDITOR
-FText FIKRetargetOpBase::GetNiceName() const
+FName FIKRetargetOpBase::GetDefaultName() const
 {
 	// calls virtual GetType() to get the derived type
 	const UScriptStruct* ScriptStruct = GetType();
 
 	// try to get the "nice name" from metadata
 	FString TypeName;
-	if (ScriptStruct->HasMetaData(TEXT("DisplayName")))
-	{
-		TypeName = ScriptStruct->GetMetaData(TEXT("DisplayName"));
-	}
+    if (ScriptStruct->HasMetaData(TEXT("DisplayName")))
+    {
+    	TypeName = ScriptStruct->GetMetaData(TEXT("DisplayName"));
+    }
 
 	// if no "DisplayName" metadata is found, fall back to the struct name
 	if (TypeName.IsEmpty())
@@ -30,7 +30,7 @@ FText FIKRetargetOpBase::GetNiceName() const
 		TypeName = ScriptStruct->GetName();
 	}
 	
-	return FText::FromString(TypeName);
+	return FName(TypeName);
 }
 
 FText FIKRetargetOpBase::GetWarningMessage() const
@@ -52,6 +52,27 @@ UIKRetargetOpControllerBase* FIKRetargetOpBase::GetController(UObject* Outer)
 const UClass* FIKRetargetOpBase::GetControllerType() const
 {
 	return UIKRetargetOpControllerBase::StaticClass();
+}
+
+FName FIKRetargetOpBase::GetName() const
+{
+	return Name;
+}
+
+void FIKRetargetOpBase::SetName(const FName InName)
+{
+	ensure(InName != NAME_None);
+	Name = InName;
+}
+
+void FIKRetargetOpBase::SetParentOpName(const FName InName)
+{
+	ParentOpName = InName;
+}
+
+FName FIKRetargetOpBase::GetParentOpName() const
+{
+	return ParentOpName;
 }
 
 void FIKRetargetOpBase::CopySettingsRaw(const FIKRetargetOpSettingsBase* InSettings, const TArray<FName>& InPropertiesToIgnore)

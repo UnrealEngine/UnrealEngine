@@ -5,149 +5,715 @@
 #include "UObject/UObjectIterator.h"
 #include "SPositiveActionButton.h"
 #include "RetargetEditor/IKRetargetEditorController.h"
+#include "RetargetEditor/IKRetargetEditorStyle.h"
 #include "Retargeter/IKRetargetOps.h"
 #include "RigEditor/IKRigEditorStyle.h"
+#include "Widgets/Text/SInlineEditableTextBlock.h"
 
 #define LOCTEXT_NAMESPACE "SRetargetOpStack"
+
+float SRetargetOpItem::OpHorizontalPadding = 6.0f;;
+float SRetargetOpItem::OpVerticalPadding = 3.0f;
 
 TSharedRef<ITableRow> FRetargetOpStackElement::MakeListRowWidget(
 	const TSharedRef<STableViewBase>& InOwnerTable,
 	TSharedRef<FRetargetOpStackElement> InStackElement,
-	TSharedPtr<SRetargetOpStack> InOpStackWidget)
+	TSharedPtr<SRetargetOpList> InOpListWidget)
 {
-	return SNew(SRetargetOpStackItem, InOwnerTable, InStackElement, InOpStackWidget);
+	if (InStackElement.Get().bCanHaveChildren)
+	{
+		return SNew(SParentRetargetOpItem, InOwnerTable)
+			.InStackElement(InStackElement)
+			.InOpListWidget(InOpListWidget);	
+	}
+	
+	return SNew(SRetargetOpSingleItem, InOwnerTable)
+			.InStackElement(InStackElement)
+			.InOpListWidget(InOpListWidget);
 }
 
-void SRetargetOpStackItem::Construct(
-	const FArguments& InArgs,
-	const TSharedRef<STableViewBase>& OwnerTable,
-	TSharedRef<FRetargetOpStackElement> InStackElement,
-	TSharedPtr<SRetargetOpStack> InOpStackWidget)
+FName FRetargetOpStackElement::GetName() const
 {
-	StackElement = InStackElement;
-	OpStackWidget = InOpStackWidget;
+	FIKRetargetEditorController* EditorController = OpListWidget.Pin()->EditorController.Pin().Get();
+	return EditorController->AssetController->GetOpName(IndexInStack);
+}
+
+const UScriptStruct* FRetargetOpStackElement::GetType() const
+{
+	const FIKRetargetEditorController* EditorController = OpListWidget.Pin()->EditorController.Pin().Get();
+	const FInstancedStruct* OpStruct = EditorController->AssetController->GetRetargetOpStructAtIndex(IndexInStack);
+	return OpStruct ? OpStruct->GetScriptStruct() : nullptr;
+}
+
+void SRetargetOpItem::Construct(const FArguments& InArgs)
+{
+	ListView = InArgs._InOpListWidget;
+    Element = InArgs._InStackElement;
+
+    ChildSlot
+    [
+        SNew(SHorizontalBox)
+	    
+        // drag Icon
+        + SHorizontalBox::Slot()
+        .MaxWidth(18)
+        .AutoWidth()
+        .HAlign(HAlign_Left)
+        .VAlign(VAlign_Center)
+        .Padding(FMargin(OpHorizontalPadding, OpVerticalPadding))
+        [
+            SNew(SImage)
+            .Image(FIKRigEditorStyle::Get().GetBrush("IKRig.DragSolver"))
+        ]
+
+        // enable Checkbox
+        + SHorizontalBox::Slot()
+        .AutoWidth()
+        .HAlign(HAlign_Left)
+        .VAlign(VAlign_Center)
+        .Padding(FMargin(OpHorizontalPadding, OpVerticalPadding))
+        [
+            SNew(SCheckBox)
+            .IsChecked_Lambda([this]() -> ECheckBoxState
+            {
+                FIKRetargetEditorController* EditorController = ListView.Pin()->EditorController.Pin().Get();
+            	bool bEnabled = EditorController->AssetController->GetRetargetOpEnabled(Element.Pin()->GetIndexInStack());
+                return bEnabled ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+            })
+            .OnCheckStateChanged_Lambda([this](ECheckBoxState InCheckBoxState)
+            {
+            	FIKRetargetEditorController* EditorController = ListView.Pin()->EditorController.Pin().Get();
+            	const bool bIsChecked = InCheckBoxState == ECheckBoxState::Checked;
+            	EditorController->AssetController->SetRetargetOpEnabled( Element.Pin()->GetIndexInStack(), bIsChecked);
+				EditorController->ReinitializeRetargeterNoUIRefresh();
+            })
+        ]
+
+    	// display index
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.HAlign(HAlign_Left)
+		.VAlign(VAlign_Center)
+		.Padding(0, OpVerticalPadding)
+		[
+			SNew(STextBlock)
+			.Text(this, &SRetargetOpItem::GetIndexAsText)
+		]
+
+        // display Name
+        + SHorizontalBox::Slot()
+        .AutoWidth()
+        .HAlign(HAlign_Left)
+        .VAlign(VAlign_Center)
+        .Padding(FMargin(OpHorizontalPadding, OpVerticalPadding))
+        [
+			SAssignNew(EditNameWidget, SInlineEditableTextBlock)
+			.Text(this, &SRetargetOpItem::GetName)
+        	.OnVerifyTextChanged_Lambda([](const FText& InText, FText& OutErrorMessage)
+			{
+        		static FString IllegalNameCharacters = "^<>:\"/\\|?*";
+				return FName::IsValidXName(InText.ToString(), FString(IllegalNameCharacters), &OutErrorMessage);
+			})
+			.OnTextCommitted(this, &SRetargetOpItem::OnNameCommitted)
+			.MultiLine(false)
+        ]
+
+        // spacer
+        + SHorizontalBox::Slot()
+        .HAlign(HAlign_Fill)
+        .FillWidth(1.0f)
+        [
+            SNew(SSpacer)
+            .Size(FVector2D(0.0f, 1.0f))
+        ]
+
+    	// add sub-op button
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.HAlign(HAlign_Right)
+		.VAlign(VAlign_Center)
+		.Padding(FMargin(OpHorizontalPadding, OpVerticalPadding))
+		[
+			SNew(SPositiveActionButton)
+			.Visibility(Element.Pin()->GetCanHaveChildren() ? EVisibility::Visible : EVisibility::Collapsed)
+			.Icon(FAppStyle::Get().GetBrush("Icons.Plus"))
+			.ToolTipText(LOCTEXT("AddChildToolTip", "Add a child op to run before this op."))
+			.OnGetMenuContent_Lambda([this]()
+			{
+				return ListView.Pin()->CreateAddNewOpMenu();	
+			})
+		]
+
+        // spin Box
+        + SHorizontalBox::Slot()
+        .AutoWidth()
+        .HAlign(HAlign_Right)
+        .VAlign(VAlign_Center)
+        .Padding(FMargin(OpHorizontalPadding, OpVerticalPadding))
+        [
+            SNew(SSpinBox<double>)
+	        .Value_Lambda([this]() -> double
+	        {
+		        return 1.0f; // TODO add support for alpha value on op
+	        })
+	        .IsEnabled(false) // TODO enable this once alpha is supported
+            .MinValue(TOptional<double>())
+            .MaxValue(TOptional<double>())
+            .Style(&FAppStyle::Get().GetWidgetStyle<FSpinBoxStyle>("Sequencer.HyperlinkSpinBox"))
+        ]
+
+        // delete Button
+        + SHorizontalBox::Slot()
+        .AutoWidth()
+        .HAlign(HAlign_Right)
+        .VAlign(VAlign_Center)
+        .Padding(FMargin(OpHorizontalPadding, OpVerticalPadding))
+        [
+            SNew(SButton)
+            .ContentPadding(FMargin(0,0))
+            .ToolTipText(LOCTEXT("DeleteOp", "Delete retarget op and remove from stack."))
+            .OnClicked_Lambda([this]() -> FReply
+            {
+            	ListView.Pin()->DeleteRetargetOp(Element.Pin());
+                return FReply::Handled();
+            })
+            .Content()
+            [
+                SNew(SImage)
+                .Image(FAppStyle::Get().GetBrush("Icons.Delete"))
+                .ColorAndOpacity(FSlateColor::UseForeground())
+            ]
+        ]
+    ];
+
+	// bind the rename callback to enter text editing mode when item is slow double-clicked
+	Element.Pin()->OnRenameRequested.BindSP(EditNameWidget.Get(), &SInlineEditableTextBlock::EnterEditingMode);
+}
+
+void SRetargetOpItem::OnNameCommitted(const FText& InText, ETextCommit::Type InCommitType) const
+{
+	FName NewName = FName(InText.ToString());
+	FIKRetargetEditorController* EditorController = ListView.Pin()->EditorController.Pin().Get();
+	EditorController->AssetController->SetOpName(NewName, Element.Pin()->GetIndexInStack());
+	ListView.Pin()->RebuildList();
+}
+
+FText SRetargetOpItem::GetName() const
+{
+	FName OpName = ListView.Pin()->EditorController.Pin()->AssetController->GetOpName(Element.Pin()->GetIndexInStack());
+	return FText::FromName(OpName);
+}
+
+FText SRetargetOpItem::GetIndexAsText() const
+{
+	return FText::Format(FText::FromString(TEXT("{0}: ")), Element.Pin()->GetIndexInStack() + 1);
+}
+
+bool SRetargetOpItem::IsOpEnabled() const
+{
+	if (const FIKRetargetOpBase* Op = GetRetargetOp())
+	{
+		return Op->IsEnabled();
+	}
 	
-	STableRow<TSharedPtr<FRetargetOpStackElement>>::Construct(
-        STableRow<TSharedPtr<FRetargetOpStackElement>>::FArguments()
-        .OnDragDetected(InOpStackWidget.Get(), &SRetargetOpStack::OnDragDetected)
-        .OnCanAcceptDrop(InOpStackWidget.Get(), &SRetargetOpStack::OnCanAcceptDrop)
-        .OnAcceptDrop(InOpStackWidget.Get(), &SRetargetOpStack::OnAcceptDrop)
+	return false;
+}
+
+FIKRetargetOpBase* SRetargetOpItem::GetRetargetOp() const
+{
+	if (!(Element.IsValid() && ListView.IsValid()))
+	{
+		return nullptr;
+	}
+	FIKRetargetEditorController* EditorController = ListView.Pin()->EditorController.Pin().Get();
+	if (!EditorController)
+	{
+		return nullptr;
+	}
+	const int32 OpIndex = Element.Pin()->GetIndexInStack();
+	return EditorController->AssetController->GetOpAtIndex(OpIndex);
+}
+
+void SRetargetOpList::Construct(const FArguments& InArgs)
+{
+	EditorController = InArgs._InEditorController;
+	ParentElement = InArgs._InParentElement;
+
+	CacheOpTypeMetaData();
+	
+	SListView::FArguments SuperArgs;
+	SuperArgs.ListItemsSource(&Elements);
+	SuperArgs.SelectionMode(ESelectionMode::Single);
+	SuperArgs.OnGenerateRow(this, &SRetargetOpList::MakeListRowWidget);
+	SuperArgs.IsEnabled(this, &SRetargetOpList::IsEnabled);
+	SuperArgs.OnSelectionChanged(this, &SRetargetOpList::OnSelectionChanged);
+	SuperArgs.OnMouseButtonClick(this, &SRetargetOpList::OnItemClicked);
+	
+	SListView::Construct(SuperArgs);
+}
+
+void SRetargetOpList::CacheOpTypeMetaData()
+{
+	AllOpsMetaData.Reset();
+
+	// instantiate all types of ops to cache their meta data
+	TArray<FInstancedStruct> TempInstancedOps;
+	const UStruct* BaseStruct = FIKRetargetOpBase::StaticStruct();
+	for (TObjectIterator<UStruct> StructIt; StructIt; ++StructIt)
+	{
+		UStruct* Struct = *StructIt;
+		if (!Struct->IsChildOf(BaseStruct) || Struct == BaseStruct)
+		{
+			continue;
+		}
+
+		UScriptStruct* ScriptStruct = Cast<UScriptStruct>(Struct);
+		if (!ScriptStruct)
+		{
+			continue;
+		}
+		
+		TempInstancedOps.Emplace(ScriptStruct);
+	}
+
+	// what type of op is the parent of this list? (determines which type of children can be added)
+	// this is nullptr if we are the top level (top-level ops don't need a parent)
+	const UScriptStruct* ListType = ParentElement.IsValid() ? ParentElement.Pin()->GetType() : nullptr;
+
+	// store meta data for each type of op
+	for (const FInstancedStruct& TempOpStruct : TempInstancedOps)
+	{
+		const FIKRetargetOpBase* TempOp = TempOpStruct.GetPtr<FIKRetargetOpBase>();
+		const UScriptStruct* TempOpParentType = TempOp->GetParentOpType();
+
+		// filter ops from the sub-lists if they require a different parent type
+		if (ListType != nullptr && TempOpParentType != ListType)
+		{
+			continue;
+		}
+
+		// filter ops from main list if they require a special parent type
+		if (ListType == nullptr && TempOpParentType != nullptr)
+		{
+			continue;
+		}
+		
+		FIKRetargetOpMetaData OpMetaData;
+		OpMetaData.NiceName = TempOp->GetDefaultName();
+		OpMetaData.OpType = TempOpStruct.GetScriptStruct();
+		OpMetaData.ParentType = TempOp->GetParentOpType();
+		AllOpsMetaData.Add(OpMetaData);
+	}
+}
+
+TSharedRef<ITableRow> SRetargetOpList::MakeListRowWidget(
+	TSharedPtr<FRetargetOpStackElement> InElement,
+	const TSharedRef<STableViewBase>& OwnerTable)
+{
+	return InElement->MakeListRowWidget(OwnerTable,InElement.ToSharedRef(),SharedThis(this));
+}
+
+FReply SRetargetOpList::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
+{
+	TArray<TSharedPtr<FRetargetOpStackElement>> SelectedOps = GetSelectedItems();
+	if (!SelectedOps.IsEmpty() && InKeyEvent.GetKey() == EKeys::Delete)
+	{
+		DeleteRetargetOp(SelectedOps.Last());
+		return FReply::Handled();
+	}
+	
+	return SListView::OnKeyDown(MyGeometry, InKeyEvent);
+}
+
+FReply SRetargetOpList::OnDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+{
+	const TArray<TSharedPtr<FRetargetOpStackElement>> CurrentSelectedItems = GetSelectedItems();
+	if (CurrentSelectedItems.Num() != 1)
+	{
+		return FReply::Unhandled();
+	}
+	
+	if (MouseEvent.IsMouseButtonDown(EKeys::LeftMouseButton))
+	{
+		const TSharedPtr<FRetargetOpStackElement> DraggedElement = CurrentSelectedItems[0];
+		const TSharedRef<FRetargetOpStackDragDropOp> DragDropOp = FRetargetOpStackDragDropOp::New(DraggedElement);
+		return FReply::Handled().BeginDragDrop(DragDropOp);
+	}
+
+	return FReply::Unhandled();
+}
+
+TOptional<EItemDropZone> SRetargetOpList::OnCanAcceptDrop(
+	const FDragDropEvent& DragDropEvent,
+	EItemDropZone DropZone,
+	TSharedPtr<FRetargetOpStackElement> TargetElement)
+{
+	TOptional<EItemDropZone> ReturnedDropZone;
+	const TSharedPtr<FRetargetOpStackDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FRetargetOpStackDragDropOp>();
+	if (!DragDropOp.IsValid())
+	{
+		return ReturnedDropZone;
+	}
+
+	const TSharedPtr<FRetargetOpStackElement>& DraggedElement = DragDropOp.Get()->Element.Pin();
+	if (!DraggedElement)
+	{
+		return ReturnedDropZone;
+	}
+
+	// if this is child element, it can only be re-ordered with siblings
+	if (const FRetargetOpStackElement* ParentOfDraggedItem = DraggedElement->GetParent())
+	{
+		// only allow dropping a child element on a sibling
+		if (!ParentOfDraggedItem->GetChildren().Contains(TargetElement.Get()))
+		{
+			return ReturnedDropZone;
+		}
+	}
+	else
+	{
+		// only allow dropping a top-level element on another top-level element
+		if (TargetElement->GetParent() != nullptr)
+		{
+			return ReturnedDropZone;
+		}
+	}
+
+	// validate index to move to
+	const int32 IndexToMoveTo = FRetargetOpStackDragDropOp::GetIndexToMoveTo(DraggedElement, TargetElement, DropZone);
+
+	// GetIndexToMoveTo returns index none for invalid moves
+	if (IndexToMoveTo == INDEX_NONE)
+	{
+		return ReturnedDropZone;
+	}
+	
+	// all good!
+	ReturnedDropZone = DropZone;
+	return ReturnedDropZone;
+}
+
+FReply SRetargetOpList::OnAcceptDrop(
+	const FDragDropEvent& DragDropEvent,
+	EItemDropZone DropZone,
+	TSharedPtr<FRetargetOpStackElement> TargetElement)
+{
+	const TSharedPtr<FRetargetOpStackDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FRetargetOpStackDragDropOp>();
+	if (!DragDropOp.IsValid())
+	{
+		return FReply::Unhandled();
+	}
+	
+	const TSharedPtr<FIKRetargetEditorController> Controller = EditorController.Pin();
+	if (!Controller.IsValid())
+	{
+		return FReply::Handled();
+	}
+
+	const TSharedPtr<FRetargetOpStackElement>& DraggedElement = DragDropOp.Get()->Element.Pin();
+	const int32 IndexToMoveTo = FRetargetOpStackDragDropOp::GetIndexToMoveTo(DraggedElement, TargetElement, DropZone);
+	if (IndexToMoveTo == INDEX_NONE)
+	{
+		// don't do anything if the drop location is invalid
+		return FReply::Unhandled();
+	}
+	
+	const UIKRetargeterController* AssetController = Controller->AssetController;
+	const bool bWasReparented = AssetController->MoveRetargetOpInStack(DraggedElement->GetIndexInStack(),IndexToMoveTo);
+	if (bWasReparented)
+	{
+		RestoreSelectionAndRefreshList();
+	}
+	
+	return FReply::Handled();
+}
+
+FReply SRetargetOpList::OnFocusReceived(const FGeometry& MyGeometry, const FFocusEvent& InFocusEvent)
+{
+	LastClickCycles = FPlatformTime::Cycles();
+	return SListView::OnFocusReceived(MyGeometry, InFocusEvent);
+}
+
+void SRetargetOpList::OnSelectionChanged(TSharedPtr<FRetargetOpStackElement> InItem, ESelectInfo::Type SelectInfo) const
+{
+	if (!EditorController.IsValid())
+	{
+		return;
+	}
+	
+	if (SelectInfo != ESelectInfo::Direct && InItem.IsValid())
+	{
+		EditorController.Pin()->SetOpSelected(InItem->GetIndexInStack());
+		return;
+	}
+
+	EditorController.Pin()->SetDetailsObject(EditorController.Pin()->AssetController->GetAsset());
+}
+
+void SRetargetOpList::OnItemClicked(TSharedPtr<FRetargetOpStackElement> InItem)
+{
+	// to rename an item, you have to select it first, then click on it again within a time limit (slow double click)
+	const bool ClickedOnSameItem = LastSelectedElement.Pin().Get() == InItem.Get();
+	const uint32 CurrentCycles = FPlatformTime::Cycles();
+	const double SecondsPassed = static_cast<double>(CurrentCycles - LastClickCycles) * FPlatformTime::GetSecondsPerCycle();
+	if (ClickedOnSameItem && SecondsPassed > 0.25f && SecondsPassed < 0.75f)
+	{
+		RegisterActiveTimer(0.f,
+			FWidgetActiveTimerDelegate::CreateLambda([this](double, float)
+			{
+				RequestRenameSelectedOp();
+				return EActiveTimerReturnType::Stop;
+			}));
+	}
+
+	LastClickCycles = CurrentCycles;
+	LastSelectedElement = InItem;
+}
+
+bool SRetargetOpList::IsEnabled() const
+{
+	if (!EditorController.IsValid())
+	{
+		return false; 
+	}
+
+	if (const FIKRetargetProcessor* Processor = EditorController.Pin()->GetRetargetProcessor())
+	{
+		return Processor->IsInitialized();
+	}
+	
+	return false;
+}
+
+void SRetargetOpList::RestoreSelectionAndRefreshList()
+{
+	auto GetElementOfLastSelectedOp = [this]() -> TSharedPtr<FRetargetOpStackElement>
+	{
+		TSharedPtr<FRetargetOpStackElement> ElementToSelect;
+
+		if (!EditorController.IsValid())
+		{
+			return TSharedPtr<FRetargetOpStackElement>();
+		}
+		
+		const FName LastSelectedOpName = EditorController.Pin()->GetLastSelectedOpName();
+		if (LastSelectedOpName == NAME_None)
+		{
+			return TSharedPtr<FRetargetOpStackElement>();
+		}
+
+		for (TSharedPtr<FRetargetOpStackElement>& Element : Elements)
+		{
+			if (Element->GetName() == LastSelectedOpName)
+			{
+				return Element;
+			}
+		}
+
+		return TSharedPtr<FRetargetOpStackElement>();
+	};
+
+	// restore selection to the last selected element
+	TSharedPtr<FRetargetOpStackElement> ElementToRestore = GetElementOfLastSelectedOp();
+	if (ElementToRestore.IsValid())
+	{
+		// restore selection
+		SetSelection(ElementToRestore);
+		// 
+		EditorController.Pin()->SetOpSelected(ElementToRestore->GetIndexInStack());
+	}
+	else
+	{
+		// clear selection otherwise
+		ClearSelection();
+	}
+		
+	// refresh the list
+	RequestListRefresh();
+}
+
+void SRetargetOpList::RequestRenameSelectedOp() const
+{
+	if (!LastSelectedElement.IsValid())
+	{
+		return;
+	}
+
+	LastSelectedElement.Pin()->OnRenameRequested.ExecuteIfBound();
+}
+
+TSharedRef<SWidget> SRetargetOpList::CreateAddNewOpMenu()
+{
+	constexpr bool bCloseMenuAfterSelection = true;
+	FMenuBuilder MenuBuilder(bCloseMenuAfterSelection, nullptr);
+
+	MenuBuilder.BeginSection("AddNewRetargetOp", LOCTEXT("AddOperations", "Add New Retarget Op"));
+
+	// add menu option to create each retarget op type
+	for (FIKRetargetOpMetaData& OpMetaData : AllOpsMetaData)
+	{
+		FUIAction Action = FUIAction(FExecuteAction::CreateSP(this, &SRetargetOpList::AddNewRetargetOp, OpMetaData.OpType));
+		MenuBuilder.AddMenuEntry(FText::FromName(OpMetaData.NiceName), FText::GetEmpty(), FSlateIcon(), Action);
+	}
+	
+	MenuBuilder.EndSection();
+
+	return MenuBuilder.MakeWidget();
+}
+
+void SRetargetOpList::AddNewRetargetOp(const UScriptStruct* ScriptStruct)
+{
+	if (!EditorController.IsValid())
+	{
+		return; 
+	}
+
+	const UIKRetargeterController* AssetController = EditorController.Pin()->AssetController;
+	if (!AssetController)
+	{
+		return;
+	}
+
+	// add a new op to the stack
+	constexpr bool bAllowDuplicates = true;
+	constexpr bool bRunInitialSetup = true;
+	const FName ParentOpName = ParentElement.IsValid() ? ParentElement.Pin()->GetName() : NAME_None;
+	int32 NewOpIndex = AssetController->AddRetargetOp(ScriptStruct, ParentOpName, bAllowDuplicates, bRunInitialSetup);
+
+	RestoreSelectionAndRefreshList();
+}
+
+void SRetargetOpList::DeleteRetargetOp(TSharedPtr<FRetargetOpStackElement> OpToDelete)
+{
+	if (!OpToDelete.IsValid())
+	{
+		return;
+	}
+	
+	EditorController.Pin()->AssetController->RemoveRetargetOp(OpToDelete->GetIndexInStack());
+	
+	RestoreSelectionAndRefreshList();
+}
+
+void SParentRetargetOpItem::Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& OwnerTable)
+{
+	ParentStackElement = InArgs._InStackElement;
+	OpListWidget = InArgs._InOpListWidget;
+	
+	// create the list view ahead of time so it can be passed to the op item
+	ChildrenListView = MakeShared<SRetargetOpList>();
+	ChildrenListView->Construct(
+	SRetargetOpList::FArguments()
+		.InEditorController(OpListWidget.Pin()->EditorController)
+		.InParentElement(ParentStackElement));
+	
+	STableRow::Construct(
+		STableRow::FArguments()
+		.OnDragDetected(OpListWidget.Pin().Get(), &SRetargetOpList::OnDragDetected)
+		.OnCanAcceptDrop(OpListWidget.Pin().Get(), &SRetargetOpList::OnCanAcceptDrop)
+		.OnAcceptDrop(OpListWidget.Pin().Get(), &SRetargetOpList::OnAcceptDrop)
+		.Padding(FMargin(6.f, 3.f))
+		.Content()
+		[
+			SNew(SBorder)
+			.BorderImage(FIKRetargetEditorStyle::Get().GetBrush("IKRetarget.OpBorder"))
+			.Padding(FMargin(SRetargetOpItem::OpHorizontalPadding, SRetargetOpItem::OpVerticalPadding))
+			[
+				SNew(SVerticalBox)
+				+SVerticalBox::Slot()
+				.AutoHeight()
+				.VAlign(VAlign_Top)
+				.Padding(0.0f)
+				[
+					SNew(SRetargetOpItem)
+					.InOpListWidget(ChildrenListView)
+					.InStackElement(ParentStackElement)
+				]
+
+				+SVerticalBox::Slot()
+				.Padding(5.0f)
+				[
+					SNew(SBorder)
+					.Visibility_Lambda([this]()
+					{
+						return ChildrenListView->Elements.IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible;
+					})
+					.BorderImage(FIKRetargetEditorStyle::Get().GetBrush("IKRetarget.OpGroupBorder"))
+					.Padding(0.f, SRetargetOpItem::OpVerticalPadding)
+					[
+						ChildrenListView.ToSharedRef()
+					]
+				]
+			]
+			
+		], OwnerTable);
+
+	RefreshListView();
+}
+
+void SParentRetargetOpItem::RefreshListView() const
+{
+	const FIKRetargetEditorController* Controller = OpListWidget.Pin()->EditorController.Pin().Get();
+	if (!Controller)
+	{
+		return; 
+	}
+
+	// generate all list elements
+	ChildrenListView->Elements.Reset();
+	UIKRetargeterController* AssetController = Controller->AssetController;
+	TArray<int32> ChildIndices = AssetController->GetChildOpIndices(ParentStackElement.Pin()->GetIndexInStack());
+	for (int32 ChildOpIndex : ChildIndices)
+	{
+		// create a new op element for the child
+		constexpr bool bCanOpHaveChildren = false; // we only allow 1 level of nesting
+		TSharedPtr<FRetargetOpStackElement> ChildElement = FRetargetOpStackElement::Make(ChildOpIndex, bCanOpHaveChildren, ChildrenListView);
+		ChildrenListView->Elements.Add(ChildElement);
+		
+		// store pointer to parent element on child
+		ChildElement->SetParent(ParentStackElement.Pin().Get());
+		
+		// store pointer to child element on parent
+		ParentStackElement.Pin()->AddChild(ChildElement.Get());
+	}
+
+	ChildrenListView->RestoreSelectionAndRefreshList();
+}
+
+void SRetargetOpSingleItem::Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& OwnerTable)
+{
+	StackElement = InArgs._InStackElement;
+	OpListWidget = InArgs._InOpListWidget;
+	
+	STableRow::Construct(
+        STableRow::FArguments()
+        .OnDragDetected(OpListWidget.Pin().Get(), &SRetargetOpList::OnDragDetected)
+        .OnCanAcceptDrop(OpListWidget.Pin().Get(), &SRetargetOpList::OnCanAcceptDrop)
+        .OnAcceptDrop(OpListWidget.Pin().Get(), &SRetargetOpList::OnAcceptDrop)
+        .Padding(FMargin(6.f, 3.f))
         .Content()
         [
-            SNew(SHorizontalBox)
-            + SHorizontalBox::Slot()
-            .AutoWidth()
-            .HAlign(HAlign_Left)
-            .Padding(3)
-            [
-            	SNew(SHorizontalBox)
-	            + SHorizontalBox::Slot()
-	            .MaxWidth(18)
-				.FillWidth(1.0)
-				.HAlign(HAlign_Left)
-				.VAlign(VAlign_Center)
-	            [
-	                SNew(SImage)
-	                .Image(FIKRigEditorStyle::Get().GetBrush("IKRig.DragSolver"))
-	            ]
-
-	            + SHorizontalBox::Slot()
-	            .AutoWidth()
-				.HAlign(HAlign_Left)
-				.VAlign(VAlign_Center)
-				.Padding(3.0f, 1.0f)
-				[
-					SNew(SCheckBox)
-					.IsChecked_Lambda([InOpStackWidget, InStackElement]() -> ECheckBoxState
-					{
-						bool bEnabled = true;
-						if (InOpStackWidget.IsValid() &&
-							InOpStackWidget->EditorController.IsValid() &&
-							InOpStackWidget->EditorController.Pin().IsValid())
-						{
-							const TObjectPtr<UIKRetargeterController> AssetController = InOpStackWidget->EditorController.Pin()->AssetController;
-							bEnabled = AssetController->GetRetargetOpEnabled(InStackElement->IndexInStack);
-						}
-						return bEnabled ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
-					})
-					.OnCheckStateChanged_Lambda([InOpStackWidget, InStackElement](ECheckBoxState InCheckBoxState)
-					{
-						if (InOpStackWidget.IsValid() &&
-							InOpStackWidget->EditorController.IsValid() &&
-							InOpStackWidget->EditorController.Pin().IsValid())
-						{
-							const bool bIsChecked = InCheckBoxState == ECheckBoxState::Checked;
-							InOpStackWidget->EditorController.Pin()->AssetController->SetRetargetOpEnabled(InStackElement->IndexInStack, bIsChecked);
-							InOpStackWidget->EditorController.Pin()->ReinitializeRetargeterNoUIRefresh();
-						}
-					})
-				]
-	     
-				+ SHorizontalBox::Slot()
-				.AutoWidth()
-				.HAlign(HAlign_Left)
-				.VAlign(VAlign_Center)
-				.Padding(3.0f, 1.0f)
-	            [
-					SNew(STextBlock)
-					.Text(InStackElement->DisplayName)
-					.IsEnabled_Lambda([this]()
-					{
-						return IsOpEnabled();
-					})
-					.TextStyle(FAppStyle::Get(), "NormalText.Important")
-	            ]
-
-	            + SHorizontalBox::Slot()
-	            .AutoWidth()
-				.HAlign(HAlign_Left)
-				.VAlign(VAlign_Center)
-				.Padding(3.0f, 1.0f)
-				[
-					SNew(STextBlock)
-					.Text_Lambda([this]()
-					{
-						FText Message;
-						GetWarningMessage(Message);
-						return Message;
-					})
-					.TextStyle(FAppStyle::Get(), "NormalText.Subdued")
-				]
-            ]
-
-			+ SHorizontalBox::Slot()
-			.FillWidth(1)
-			.HAlign(HAlign_Right)
-			.VAlign(VAlign_Center)
-			.Padding(3)
+        	SNew(SBorder)
+			.BorderImage(FIKRetargetEditorStyle::Get().GetBrush("IKRetarget.OpBorder"))
+			.Padding(FMargin(SRetargetOpItem::OpHorizontalPadding, SRetargetOpItem::OpVerticalPadding))
 			[
-				SNew(SButton)
-				.ToolTipText(LOCTEXT("DeleteOp", "Delete retarget op and remove from stack."))
-				.OnClicked_Lambda([InOpStackWidget, InStackElement]() -> FReply
-				{
-					InOpStackWidget.Get()->DeleteRetargetOp(InStackElement);
-					return FReply::Handled();
-				})
-				.Content()
-				[
-					SNew(SImage)
-					.Image(FAppStyle::Get().GetBrush("Icons.Delete"))
-					.ColorAndOpacity(FSlateColor::UseForeground())
-				]
+				SNew(SRetargetOpItem)
+				.InOpListWidget(OpListWidget)
+				.InStackElement(StackElement)
 			]
         ], OwnerTable);	
 }
 
-bool SRetargetOpStackItem::GetWarningMessage(FText& Message) const
+bool SRetargetOpSingleItem::GetWarningMessage(FText& Message) const
 {
-	const FIKRetargetProcessor* Processor = OpStackWidget.Pin()->EditorController.Pin()->GetRetargetProcessor();
+	const FIKRetargetProcessor* Processor = OpListWidget.Pin()->EditorController.Pin()->GetRetargetProcessor();
 	if (!(Processor && Processor->IsInitialized()))
 	{
 		return false;
 	}
 
 	const TArray<FInstancedStruct>& RetargetOps = Processor->GetRetargetOps();
-	const int32 OpIndex = StackElement.Pin()->IndexInStack;
+	const int32 OpIndex = StackElement.Pin()->GetIndexInStack();
 	if (RetargetOps.IsValidIndex(OpIndex))
 	{
 		const FIKRetargetOpBase* Op = RetargetOps[OpIndex].GetPtr<FIKRetargetOpBase>();
@@ -158,7 +724,7 @@ bool SRetargetOpStackItem::GetWarningMessage(FText& Message) const
 	return false;
 }
 
-bool SRetargetOpStackItem::IsOpEnabled() const
+bool SRetargetOpSingleItem::IsOpEnabled() const
 {
 	if (const FIKRetargetOpBase* Op = GetRetargetOp())
 	{
@@ -168,18 +734,19 @@ bool SRetargetOpStackItem::IsOpEnabled() const
 	return false;
 }
 
-FIKRetargetOpBase* SRetargetOpStackItem::GetRetargetOp() const
+FIKRetargetOpBase* SRetargetOpSingleItem::GetRetargetOp() const
 {
-	if (!(StackElement.IsValid() && OpStackWidget.IsValid()))
+	if (!(StackElement.IsValid() && OpListWidget.IsValid()))
 	{
 		return nullptr;
 	}
-	if (!OpStackWidget.Pin()->EditorController.IsValid())
+	FIKRetargetEditorController* EditorController = OpListWidget.Pin()->EditorController.Pin().Get();
+	if (!EditorController)
 	{
 		return nullptr;
 	}
-	const int32 OpIndex = StackElement.Pin()->IndexInStack;
-	return OpStackWidget.Pin()->EditorController.Pin()->AssetController->GetRetargetOpAtIndex(OpIndex);
+	const int32 OpIndex = StackElement.Pin()->GetIndexInStack();
+	return EditorController->AssetController->GetOpAtIndex(OpIndex);
 }
 
 void SRetargetOpStack::Construct(
@@ -188,8 +755,6 @@ void SRetargetOpStack::Construct(
 {
 	EditorController = InEditorController;
 	EditorController.Pin()->SetOpStackView(SharedThis(this));
-	
-	CommandList = MakeShared<FUICommandList>();
 
 	ChildSlot
 	[
@@ -214,14 +779,16 @@ void SRetargetOpStack::Construct(
 					.VAlign(VAlign_Center)
 					.HAlign(HAlign_Left)
 					.FillWidth(1.f)
-					.Padding(3.0f, 1.0f)
+					.Padding(6.0f, 4.0f)
 					[
 						SNew(SPositiveActionButton)
 						.Icon(FAppStyle::Get().GetBrush("Icons.Plus"))
 						.Text(LOCTEXT("AddNewRetargetOpLabel", "Add New Retarget Op"))
 						.ToolTipText(LOCTEXT("AddNewToolTip", "Add a new operation to run as part of the retargeter."))
-						.IsEnabled(this, &SRetargetOpStack::IsAddOpEnabled)
-						.OnGetMenuContent(this, &SRetargetOpStack::CreateAddNewMenuWidget)
+						.OnGetMenuContent_Lambda([this]()
+						{
+							return ListView->CreateAddNewOpMenu();	
+						})
 					]
 				]
 			]
@@ -230,153 +797,16 @@ void SRetargetOpStack::Construct(
 		+SVerticalBox::Slot()
 		.Padding(0.0f)
 		[
-			SAssignNew( ListView, SOpStackViewListType )
-			.SelectionMode(ESelectionMode::Single)
-			.IsEnabled(this, &SRetargetOpStack::IsAddOpEnabled)
-			.ListItemsSource( &ListViewItems )
-			.OnGenerateRow( this, &SRetargetOpStack::MakeListRowWidget )
-			.OnSelectionChanged(this, &SRetargetOpStack::OnSelectionChanged)
+			SAssignNew( ListView, SRetargetOpList )
+			.InEditorController(EditorController)
+			.InParentElement(nullptr)
 		]
 	];
 
 	RefreshStackView();
 }
 
-int32 SRetargetOpStack::GetSelectedItemIndex() const
-{
-	if (!ListView.IsValid())
-	{
-		return INDEX_NONE;
-	}
-	
-	const TArray<TSharedPtr<FRetargetOpStackElement>>& SelectedItems = ListView.Get()->GetSelectedItems();
-	if (SelectedItems.IsEmpty())
-	{
-		return INDEX_NONE;
-	}
-
-	return SelectedItems[0]->IndexInStack;
-}
-
-TSharedRef<SWidget> SRetargetOpStack::CreateAddNewMenuWidget()
-{
-	constexpr bool bCloseMenuAfterSelection = true;
-	FMenuBuilder MenuBuilder(bCloseMenuAfterSelection, nullptr);
-
-	MenuBuilder.BeginSection("AddNewRetargetOp", LOCTEXT("AddOperations", "Add New Retarget Op"));
-
-	// add menu option to create each retarget op type
-	const UStruct* BaseStruct = FIKRetargetOpBase::StaticStruct();
-	for (TObjectIterator<UStruct> StructIt; StructIt; ++StructIt)
-	{
-		UStruct* Struct = *StructIt;
-		if (!Struct->IsChildOf(BaseStruct) || Struct == BaseStruct)
-		{
-			continue;
-		}
-
-		if (UScriptStruct* ScriptStruct = Cast<UScriptStruct>(Struct))
-		{
-			// try to get the "nice name" from metadata
-			FString TypeName = ScriptStruct->GetMetaData(TEXT("DisplayName"));
-		
-			// if no "DisplayName" metadata is found, fall back to the struct name
-			if (TypeName.IsEmpty())
-			{
-				TypeName = ScriptStruct->GetName();
-			}
-
-			FUIAction Action = FUIAction(FExecuteAction::CreateSP(this, &SRetargetOpStack::AddNewRetargetOp, ScriptStruct));
-			MenuBuilder.AddMenuEntry(FText::FromString(TypeName), FText::GetEmpty(), FSlateIcon(), Action);
-		}
-	}
-	
-	MenuBuilder.EndSection();
-
-	return MenuBuilder.MakeWidget();
-}
-
-bool SRetargetOpStack::IsAddOpEnabled() const
-{
-	if (!EditorController.IsValid())
-	{
-		return false; 
-	}
-
-	if (const FIKRetargetProcessor* Processor = EditorController.Pin()->GetRetargetProcessor())
-	{
-		return Processor->IsInitialized();
-	}
-	
-	return false;
-}
-
-void SRetargetOpStack::AddNewRetargetOp(UScriptStruct* ScriptStruct)
-{
-	if (!EditorController.IsValid())
-	{
-		return; 
-	}
-
-	const UIKRetargeterController* AssetController = EditorController.Pin()->AssetController;
-	if (!AssetController)
-	{
-		return;
-	}
-	
-	int32 NewOpIndex = AssetController->AddRetargetOp(ScriptStruct);
-	
-	// ops have a chance at initial setup when first added to a stack
-	FIKRetargetProcessor* Processor = EditorController.Pin()->GetRetargetProcessor();
-	FIKRetargetOpBase* NewOp = AssetController->GetRetargetOpAtIndex(NewOpIndex);
-	if (NewOp && Processor)
-	{
-		NewOp->RunInitialSetup(AssetController->GetAsset());
-		Processor->SetNeedsInitialized();
-	}
-
-	RefreshStackView();
-}
-
-void SRetargetOpStack::DeleteRetargetOp(TSharedPtr<FRetargetOpStackElement> OpToDelete)
-{
-	const TSharedPtr<FIKRetargetEditorController> Controller = EditorController.Pin();
-	if (!Controller.IsValid())
-	{
-		return; 
-	}
-	
-	if (!OpToDelete.IsValid())
-	{
-		return;
-	}
-	
-	Controller->AssetController->RemoveRetargetOp(OpToDelete->IndexInStack);
-	RefreshStackView();
-}
-
-void SRetargetOpStack::OnSelectionChanged(
-	TSharedPtr<FRetargetOpStackElement> InItem,
-	ESelectInfo::Type SelectInfo)
-{
-	if (SelectInfo != ESelectInfo::Direct && InItem.IsValid())
-	{
-		EditorController.Pin()->LastSelectedOpIndex = InItem->IndexInStack;
-		EditorController.Pin()->ShowDetailsForOp(InItem->IndexInStack);
-	}
-}
-
-TSharedRef<ITableRow> SRetargetOpStack::MakeListRowWidget(
-	TSharedPtr<FRetargetOpStackElement> InElement,
-	const TSharedRef<STableViewBase>& OwnerTable)
-{
-	return InElement->MakeListRowWidget(
-		OwnerTable,
-		InElement.ToSharedRef(),
-		SharedThis(this));
-}
-
-void SRetargetOpStack::RefreshStackView()
+void SRetargetOpStack::RefreshStackView() const
 {
 	const TSharedPtr<FIKRetargetEditorController> Controller = EditorController.Pin();
 	if (!Controller.IsValid())
@@ -384,36 +814,30 @@ void SRetargetOpStack::RefreshStackView()
 		return; 
 	}
 
-	// generate all list items
-	ListViewItems.Reset();
+	// empty old elements
+	ListView->Elements.Reset();
+
+	// rebuild list of top level elements
 	UIKRetargeterController* AssetController = Controller->AssetController;
 	const int32 NumOps = AssetController->GetNumRetargetOps();
 	for (int32 OpIndex=0; OpIndex<NumOps; ++OpIndex)
 	{
-		const FIKRetargetOpBase* Op = AssetController->GetRetargetOpAtIndex(OpIndex);
-		FString UniqueName =  FString::FromInt(OpIndex+1) + " - " + Op->GetNiceName().ToString();
-		TSharedPtr<FRetargetOpStackElement> StackElement = FRetargetOpStackElement::Make(FText::FromString(UniqueName), OpIndex);
-		ListViewItems.Add(StackElement);
+		// skip ops that are children of another op
+		const int32 ParentOpIndex = AssetController->GetParentOpIndex(OpIndex);
+		if (ParentOpIndex != INDEX_NONE)
+		{
+			continue;
+		}
+
+		// is this a group with children
+		const bool bCanOpHaveChildren = AssetController->GetCanOpHaveChildren(OpIndex);
+
+		// add op to main stack
+		TSharedPtr<FRetargetOpStackElement> StackElement = FRetargetOpStackElement::Make(OpIndex, bCanOpHaveChildren, ListView);
+		ListView->Elements.Add(StackElement);
 	}
 
-	if (NumOps && ListViewItems.IsValidIndex(EditorController.Pin()->LastSelectedOpIndex))
-	{
-		// restore selection
-		ListView->SetSelection(ListViewItems[EditorController.Pin()->LastSelectedOpIndex]);
-	}
-	else
-	{
-		// clear selection otherwise
-		ListView->ClearSelection();
-	}
-
-	ListView->RequestListRefresh();
-}
-
-FReply SRetargetOpStack::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
-{
-	// TODO delete here
-	return SCompoundWidget::OnKeyDown(MyGeometry, InKeyEvent);
+	ListView->RestoreSelectionAndRefreshList();
 }
 
 TSharedRef<FRetargetOpStackDragDropOp> FRetargetOpStackDragDropOp::New(TWeakPtr<FRetargetOpStackElement> InElement)
@@ -431,71 +855,47 @@ TSharedPtr<SWidget> FRetargetOpStackDragDropOp::GetDefaultDecorator() const
 		.BorderImage(FAppStyle::GetBrush("Menu.Background"))
 		[
 			SNew(STextBlock)
-			.Text(Element.Pin()->DisplayName)
+			.Text(FText::FromName(Element.Pin()->GetName()))
 		];
 }
 
-FReply SRetargetOpStack::OnDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+int32 FRetargetOpStackDragDropOp::GetIndexToMoveTo(
+	const TSharedPtr<FRetargetOpStackElement>& InDraggedElement,
+	const TSharedPtr<FRetargetOpStackElement>& InTargetElement,
+	const EItemDropZone InDropZone)
 {
-	const TArray<TSharedPtr<FRetargetOpStackElement>> SelectedItems = ListView.Get()->GetSelectedItems();
-	if (SelectedItems.Num() != 1)
+	// disallow dropping on self
+	const int32 DraggedItemIndex = InDraggedElement->GetIndexInStack();
+	const int32 TargetItemIndex = InTargetElement->GetIndexInStack();
+	if (DraggedItemIndex == TargetItemIndex)
 	{
-		return FReply::Unhandled();
-	}
-	
-	if (MouseEvent.IsMouseButtonDown(EKeys::LeftMouseButton))
-	{
-		const TSharedPtr<FRetargetOpStackElement> DraggedElement = SelectedItems[0];
-		const TSharedRef<FRetargetOpStackDragDropOp> DragDropOp = FRetargetOpStackDragDropOp::New(DraggedElement);
-		return FReply::Handled().BeginDragDrop(DragDropOp);
+		return INDEX_NONE;
 	}
 
-	return FReply::Unhandled();
-}
-
-TOptional<EItemDropZone> SRetargetOpStack::OnCanAcceptDrop(
-	const FDragDropEvent& DragDropEvent,
-	EItemDropZone DropZone,
-	TSharedPtr<FRetargetOpStackElement> TargetItem)
-{
-	TOptional<EItemDropZone> ReturnedDropZone;
-	
-	const TSharedPtr<FRetargetOpStackDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FRetargetOpStackDragDropOp>();
-	if (DragDropOp.IsValid())
+	// disallow dropping in a place that would not change the order (like below the one above, or above the one below)
+	int32 IndexToMoveDragItemTo = INDEX_NONE;
+	bool bDraggingDown = DraggedItemIndex <= TargetItemIndex;
+	switch (InDropZone)
 	{
-		ReturnedDropZone = DropZone;
+	case EItemDropZone::AboveItem:
+		IndexToMoveDragItemTo = bDraggingDown ? TargetItemIndex - 1 : TargetItemIndex;
+		break;
+	case EItemDropZone::BelowItem:
+		IndexToMoveDragItemTo = bDraggingDown ? TargetItemIndex : TargetItemIndex + 1;
+		break;
+	case EItemDropZone::OntoItem:
+		IndexToMoveDragItemTo = TargetItemIndex;
+		break;
+	default:
+		checkNoEntry();
 	}
 	
-	return ReturnedDropZone;
-}
-
-FReply SRetargetOpStack::OnAcceptDrop(
-	const FDragDropEvent& DragDropEvent,
-	EItemDropZone DropZone,
-	TSharedPtr<FRetargetOpStackElement> TargetItem)
-{
-	const TSharedPtr<FRetargetOpStackDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FRetargetOpStackDragDropOp>();
-	if (!DragDropOp.IsValid())
+	if (DraggedItemIndex == IndexToMoveDragItemTo)
 	{
-		return FReply::Unhandled();
-	}
-	
-	const TSharedPtr<FIKRetargetEditorController> Controller = EditorController.Pin();
-	if (!Controller.IsValid())
-	{
-		return FReply::Handled();
+		return INDEX_NONE;
 	}
 
-	const FRetargetOpStackElement& DraggedElement = *DragDropOp.Get()->Element.Pin().Get();
-	const UIKRetargeterController* AssetController = Controller->AssetController;
-	int32 TargetIndexOffset = DropZone == EItemDropZone::BelowItem ? 1 : -1;
-	const bool bWasReparented = AssetController->MoveRetargetOpInStack(DraggedElement.IndexInStack, TargetItem.Get()->IndexInStack + TargetIndexOffset);
-	if (bWasReparented)
-	{
-		RefreshStackView();
-	}
-	
-	return FReply::Handled();
+	return IndexToMoveDragItemTo;
 }
 
 #undef LOCTEXT_NAMESPACE

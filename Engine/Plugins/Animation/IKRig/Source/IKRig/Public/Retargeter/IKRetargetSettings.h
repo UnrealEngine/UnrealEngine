@@ -30,22 +30,31 @@ enum class EBasicAxis
 #if WITH_EDITOR
 enum class ERetargetSelectionType : uint8
 {
+	NONE,
 	BONE,
 	CHAIN,
 	MESH,
 	ROOT,
-	NONE
+	OP
 };
 
 struct FIKRetargetDebugDrawState
 {
 	// state of all things you can select in the retarget editor viewport
+
+	// what type of objects was last selected?
+	ERetargetSelectionType LastSelectedType = ERetargetSelectionType::NONE;
+	// BONE
 	bool bIsRootSelected = false;
-	UPrimitiveComponent* SelectedMesh = nullptr;
-	TArray<FName> SelectedChains;
-	TArray<FName> SelectedGoals;
 	TMap<ERetargetSourceOrTarget, TArray<FName>> SelectedBoneNames;
-	ERetargetSelectionType LastSelectedItem = ERetargetSelectionType::NONE;
+	// CHAINS
+	TArray<FName> SelectedChains;
+	// MESH
+	UPrimitiveComponent* SelectedMesh = nullptr;
+	// GOALS
+	TArray<FName> SelectedGoals;
+	// OPS
+	FName LastSelectedOpName;
 
 	// common viewport drawing color palette for selected things
 	static FLinearColor Muted;

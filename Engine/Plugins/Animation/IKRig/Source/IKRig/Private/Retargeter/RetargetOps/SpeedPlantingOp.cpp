@@ -6,6 +6,7 @@
 #include "Animation/AnimInstance.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Animation/AnimNodeBase.h"
+#include "Retargeter/RetargetOps/RunIKRigOp.h"
 
 #define LOCTEXT_NAMESPACE "SpeedPlantingOp"
 
@@ -137,6 +138,11 @@ const UScriptStruct* FIKRetargetSpeedPlantingOp::GetType() const
 const UClass* FIKRetargetSpeedPlantingOp::GetControllerType() const
 {
 	return UIKRetargetSpeedPlantingController::StaticClass();
+}
+
+const UScriptStruct* FIKRetargetSpeedPlantingOp::GetParentOpType() const
+{
+	return FIKRetargetRunIKRigOp::StaticStruct();
 }
 
 void FIKRetargetSpeedPlantingOp::OnPlaybackReset()

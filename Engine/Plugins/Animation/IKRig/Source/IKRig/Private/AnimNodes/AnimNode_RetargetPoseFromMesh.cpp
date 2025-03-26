@@ -292,8 +292,11 @@ void FAnimNode_RetargetPoseFromMesh::PreUpdate(const UAnimInstance* InAnimInstan
 	if (Processor.IsInitialized() && RetargetFrom != ERetargetSourceMode::SourcePosePin)
 	{
 		GetPoseToRetargetFromSourceMesh(TargetMeshComponent);
-		
-		Processor.OnAnimGraphPreUpdateMainThread(*SourceMeshComponent.Get(), *TargetMeshComponent);
+
+		if (SourceMeshComponent.IsValid() && TargetMeshComponent)
+		{
+			Processor.OnAnimGraphPreUpdateMainThread(*SourceMeshComponent.Get(), *TargetMeshComponent);
+		}
 	}
 }
 

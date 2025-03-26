@@ -137,9 +137,16 @@ public:
 	 * NOTE: this type will automatically be lazy instantiated when/if the user calls GetController() on the op. */
 	virtual const UClass* GetControllerType() const;
 
+	/** (optional) ops can optionally behave as a 'parent' where child ops must be executed first. */
+	virtual bool CanHaveChildOps() const { return false; };
+
+	/** (optional) ops can optionally behave as a 'child' where they can be parented to ops of the type returned by this function. */
+	virtual const UScriptStruct* GetParentOpType() const { return nullptr; };
+
 #if WITH_EDITOR
+	
 	/** get the nice name to display in the viewport (defaults to "DisplayName" UStruct metadata) */
-	FText GetNiceName() const;
+	FName GetDefaultName() const;
 	
 	/** (optional) override to automate initial setup after being added to the stack */
 	virtual void RunInitialSetup(const UIKRetargeter* InRetargetAsset) {};
@@ -161,6 +168,21 @@ public:
 	virtual bool AreChainSettingsAtDefault(const FName& InChainName) { return true; };
 #endif
 
+	/** Get the name of this op (may be customized by user) */
+	FName GetName() const;
+
+	/** Set the name of this op
+	 * NOTE: InName is assumed to be unique in the stack (this constraint is enforced when setting the name from the controller) */
+	void SetName(const FName InName);
+	
+	/** Set the name of the op this op is "parented" to. This enforces execution order.
+	 * NOTE: InName is assumed to refer to an op that exists.
+	 * NOTE: Renaming the parent op through the controller will auto-update this. */
+	void SetParentOpName(const FName InName);
+
+	/** Get the name of the op this op is parented to (None for root level ops)*/
+	FName GetParentOpName() const;
+
 	/** wholesale copy all settings from the input settings into this op.
 	 * NOTE: InSettings is assumed to be castable to the type returned by GetSettingsType()
 	 * NOTE: be careful calling this on an initialized op as it may invalidate it's runtime state (use SetSettings instead) */
@@ -169,7 +191,16 @@ public:
 private:
 	
 	/** when false, execution of this op is skipped */
+	UPROPERTY()
 	bool bIsEnabled = true;
+
+	/** the text label given to the op, used to refer to it from script */
+	UPROPERTY()
+	FName Name;
+
+	/** (optional) some ops are considered as a group, this is the name of the group parent */
+	UPROPERTY()
+	FName ParentOpName;
 
 protected:
 

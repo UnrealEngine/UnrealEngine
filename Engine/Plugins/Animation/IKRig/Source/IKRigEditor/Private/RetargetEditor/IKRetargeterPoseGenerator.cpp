@@ -608,7 +608,7 @@ bool FRetargetAutoPoseGenerator::CheckReadyToAlignBones() const
 	// we have to initialize a processor to "resolve" the retarget asset setup onto actual skeletons to do the alignment
 	USkeletalMesh* SourceSkeletalMesh = Controller->GetPreviewMesh(ERetargetSourceOrTarget::Source);
 	USkeletalMesh* TargetSkeletalMesh = Controller->GetPreviewMesh(ERetargetSourceOrTarget::Target);
-	UIKRetargeter* RetargeterAsset = Controller->GetAssetPtr();
+	UIKRetargeter* RetargeterAsset = Controller->GetAsset();
 	constexpr bool bSuppressWarnings = true;
 	FRetargetProfile RetargetProfile;
 	RetargetProfile.FillProfileWithAssetSettings(RetargeterAsset);

@@ -14,11 +14,11 @@ struct IKRIG_API FIKRetargetRunIKRigOpSettings : public FIKRetargetOpSettingsBas
 	GENERATED_BODY()
 
 	/** The IK Rig asset to run when this op is executed. */
-	UPROPERTY(EditAnywhere, Category = "IK Rig Asset", meta=(ReinitializeOnEdit))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "IK Rig Asset", meta=(ReinitializeOnEdit))
 	TObjectPtr<const UIKRigDefinition> IKRigAsset = nullptr;
 
 	/** Goals in this list will be excluded from the rig */
-	UPROPERTY(EditAnywhere, Category = "IK Rig Asset")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "IK Rig Asset")
 	TArray<FName> ExcludedGoals;
 	
 	// Draw IK goal locations. 
@@ -47,7 +47,7 @@ struct FRunIKRigOpGoalDebugData
 };
 #endif
 
-USTRUCT(BlueprintType, meta = (DisplayName = "Solve IK Goals"))
+USTRUCT(BlueprintType, meta = (DisplayName = "Run IK Rig"))
 struct IKRIG_API FIKRetargetRunIKRigOp : public FIKRetargetOpBase
 {
 	GENERATED_BODY()
@@ -73,6 +73,8 @@ struct IKRIG_API FIKRetargetRunIKRigOp : public FIKRetargetOpBase
 	virtual const UScriptStruct* GetType() const override;
 
 	virtual const UClass* GetControllerType() const override;
+	
+	virtual bool CanHaveChildOps() const override { return true; };
 
 	UPROPERTY()
 	FIKRetargetRunIKRigOpSettings Settings;

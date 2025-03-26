@@ -176,7 +176,6 @@ public:
     
 		return Results;
 	}
-
 	// Get read-only access to a retarget pose 
 	const FIKRetargetPose* GetCurrentRetargetPose(const ERetargetSourceOrTarget& SourceOrTarget) const;
 	// Get name of the current retarget pose 
@@ -358,11 +357,18 @@ public:
 
 private:
 
+#if WITH_EDITOR
 	// upgrade old assets to new data formats
 	void PostLoadOldSettingsToNew();
 	void PostLoadOldOpsToNewStructOps();
 	void PostLoadConvertEverythingToOps();
-	void CleanAndInitialize();
+#endif
+	void CleanRetargetPoses();
+	void CleanOpStack();
+	
+	// make the provided op name valid and unique
+	// NOTE: if InIndexOfOp is INDEX_None, then it assumes this is a new op
+	FName GetCleanAndUniqueOpName(const FName& InOpName, const int32 InIndexOfOp);
 	
 	// incremented by any edits that require re-initialization
 	UPROPERTY(Transient)

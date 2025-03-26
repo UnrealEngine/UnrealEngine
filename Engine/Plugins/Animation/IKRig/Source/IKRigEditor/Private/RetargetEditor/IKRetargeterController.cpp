@@ -4,12 +4,10 @@
 
 #include "ScopedTransaction.h"
 #include "Algo/LevenshteinDistance.h"
-#include "Engine/AssetManager.h"
 #include "Engine/SkeletalMesh.h"
 #include "Retargeter/IKRetargeter.h"
 #include "RigEditor/IKRigController.h"
 #include "IKRigEditor.h"
-#include "Components/Widget.h"
 #include "RetargetEditor/IKRetargeterPoseGenerator.h"
 #include "Retargeter/IKRetargetOps.h"
 #include "Retargeter/RetargetOps/FKChainsOp.h"
@@ -57,11 +55,6 @@ void UIKRetargeterController::PostInitProperties()
 }
 
 UIKRetargeter* UIKRetargeterController::GetAsset() const
-{
-	return Asset;
-}
-
-TObjectPtr<UIKRetargeter>& UIKRetargeterController::GetAssetPtr()
 {
 	return Asset;
 }
@@ -174,12 +167,8 @@ int32 UIKRetargeterController::AddRetargetOp(const FString InIKRetargetOpType, c
 		UE_LOG(LogIKRigEditor, Warning, TEXT("Specified retarget op type was not found, %s."), *InIKRetargetOpType);
 		return INDEX_NONE;
 	}
-	
-	FScopedTransaction Transaction(LOCTEXT("AddRetargetOp_Label", "Add Retarget Op"));
-	FScopedReinitializeIKRetargeter Reinitialize(this);
-	Asset->Modify();
 
-	return AddRetargetOp(OpType, bAllowDuplicates);
+	return AddRetargetOp(OpType, NAME_None, bAllowDuplicates, bRunInitialSetup);
 }
 
 bool UIKRetargeterController::RemoveRetargetOp(const int32 OpIndex) const
@@ -195,19 +184,126 @@ bool UIKRetargeterController::RemoveRetargetOp(const int32 OpIndex) const
 	FScopedTransaction Transaction(LOCTEXT("RemoveRetargetOp_Label", "Remove Retarget Op"));
 	FScopedReinitializeIKRetargeter Reinitialize(this);
 	Asset->Modify();
-	Asset->RetargetOps.RemoveAt(OpIndex);
+
+	TArray<int32> IndicesToRemove = GetChildOpIndices(OpIndex);
+	IndicesToRemove.Add(OpIndex);
+	Algo::Reverse(IndicesToRemove); // high to low (children are always before parent)
+	for (const int32 OpToRemove : IndicesToRemove)
+	{
+		Asset->RetargetOps.RemoveAt(OpToRemove);
+	}
+	
 	return true;
 }
 
 bool UIKRetargeterController::RemoveAllOps() const
 {
 	check(Asset)
+	if (Asset->RetargetOps.IsEmpty())
+	{
+		return false;
+	}
 
 	FScopedTransaction Transaction(LOCTEXT("RemoveAllRetargetOps_Label", "Remove All Retarget Ops"));
 	FScopedReinitializeIKRetargeter Reinitialize(this);
 	Asset->Modify();
 	Asset->RetargetOps.Empty();
 	return true;
+}
+
+FName UIKRetargeterController::SetOpName(const FName InName, const int32 InOpIndex) const
+{
+	FIKRetargetOpBase* Op = GetOpAtIndex(InOpIndex);
+	if (!Op)
+	{
+		return NAME_None;
+	}
+	
+	FScopedTransaction Transaction(LOCTEXT("SetOpName_Label", "Rename Retarget Op"));
+	FScopedReinitializeIKRetargeter Reinitialize(this);
+	Asset->Modify();
+
+	const FName OldOpName = GetOpName(InOpIndex);
+	FName UniqueName = GetUniqueOpName(InName, InOpIndex);
+	Op->SetName(UniqueName);
+	
+	// update any children pointing at the old name
+	if (OldOpName != NAME_None)
+	{
+		for (FInstancedStruct& OpStruct : Asset->RetargetOps)
+		{
+			FIKRetargetOpBase& OtherOp = OpStruct.GetMutable<FIKRetargetOpBase>();
+			if (OtherOp.GetParentOpName() == OldOpName)
+			{
+				OtherOp.SetParentOpName(UniqueName);
+			}
+		}
+	}
+	
+	return UniqueName;
+}
+
+FName UIKRetargeterController::GetOpName(const int32 InOpIndex) const
+{
+	const FIKRetargetOpBase* Op = GetOpAtIndex(InOpIndex);
+	if (!Op)
+	{
+		return NAME_None;
+	}
+	
+	return Op->GetName();
+}
+
+bool UIKRetargeterController::SetParentOpByName(
+	const FName InChildOpName,
+	const FName InParentOpName) const
+{
+	FIKRetargetOpBase* ChildOp = GetRetargetOpByName(InChildOpName);
+	if (!ChildOp)
+	{
+		return false; // child not found
+	}
+
+	FIKRetargetOpBase* ParentOp = GetRetargetOpByName(InParentOpName);
+	if (!ParentOp)
+	{
+		return false; // parent not found
+	}
+
+	if (ChildOp->GetParentOpType() != ParentOp->GetType())
+	{
+		return false; // wrong type of parent
+	}
+
+	FScopedTransaction Transaction(LOCTEXT("SetOpParent_Label", "Set Op Parent"));
+	FScopedReinitializeIKRetargeter Reinitialize(this);
+	Asset->Modify();
+	
+	ChildOp->SetParentOpName(InParentOpName);
+	
+	Asset->CleanOpStack();
+	
+	return true;
+}
+
+FName UIKRetargeterController::GetParentOpByName(const FName InOpName) const
+{
+	FIKRetargetOpBase* Op = GetRetargetOpByName(InOpName);
+	if (!Op)
+	{
+		return NAME_None; // child not found
+	}
+	
+	return Op->GetParentOpName();
+}
+
+int32 UIKRetargeterController::GetIndexOfOpByName(const FName InOpName) const
+{
+	return Asset->RetargetOps.IndexOfByPredicate([&](const FInstancedStruct& InOpStruct)
+	{
+		const FIKRetargetOpBase* Op = InOpStruct.GetPtr<FIKRetargetOpBase>();
+		return Op->GetName().IsEqual(InOpName, ENameCase::IgnoreCase); 
+	});
 }
 
 void UIKRetargeterController::AddDefaultOps(const bool bRunInitialSetup) const
@@ -218,16 +314,16 @@ void UIKRetargeterController::AddDefaultOps(const bool bRunInitialSetup) const
 
 	// add set of default ops for basic retargeting
 	constexpr bool bAllowDuplicateOps = false;
-	AddRetargetOp(FIKRetargetPelvisMotionOp::StaticStruct(), bAllowDuplicateOps, bRunInitialSetup);
-	AddRetargetOp(FIKRetargetFKChainsOp::StaticStruct(), bAllowDuplicateOps, bRunInitialSetup);
-	AddRetargetOp(FIKRetargetIKChainsOp::StaticStruct(), bAllowDuplicateOps, bRunInitialSetup);
-	AddRetargetOp(FIKRetargetRunIKRigOp::StaticStruct(), bAllowDuplicateOps, bRunInitialSetup);
-	AddRetargetOp(FIKRetargetRootMotionOp::StaticStruct(), bAllowDuplicateOps, bRunInitialSetup);
+	AddRetargetOp(FIKRetargetPelvisMotionOp::StaticStruct(), NAME_None, bAllowDuplicateOps, bRunInitialSetup);
+	AddRetargetOp(FIKRetargetFKChainsOp::StaticStruct(), NAME_None,bAllowDuplicateOps, bRunInitialSetup);
+	AddRetargetOp(FIKRetargetIKChainsOp::StaticStruct(), NAME_None,bAllowDuplicateOps, bRunInitialSetup);
+	AddRetargetOp(FIKRetargetRunIKRigOp::StaticStruct(), NAME_None,bAllowDuplicateOps, bRunInitialSetup);
+	AddRetargetOp(FIKRetargetRootMotionOp::StaticStruct(), NAME_None,bAllowDuplicateOps, bRunInitialSetup);
 }
 
 void UIKRetargeterController::RunOpInitialSetup(const int32 InOpIndex) const
 {
-	FIKRetargetOpBase* Op = GetRetargetOpAtIndex(InOpIndex);
+	FIKRetargetOpBase* Op = GetOpAtIndex(InOpIndex);
 	if (!Op)
 	{
 		UE_LOG(LogIKRigEditor, Warning, TEXT("Retarget Op initial setup skipped. Invalid index, %d."), InOpIndex);
@@ -240,16 +336,102 @@ void UIKRetargeterController::RunOpInitialSetup(const int32 InOpIndex) const
 	Op->RunInitialSetup(GetAsset());
 }
 
-FIKRetargetOpBase* UIKRetargeterController::GetRetargetOpAtIndex(int32 Index) const
+FIKRetargetOpBase* UIKRetargeterController::GetOpAtIndex(const int32 InOpIndex) const
 {
 	check(Asset)
 
-	if (Asset->RetargetOps.IsValidIndex(Index))
+	if (Asset->RetargetOps.IsValidIndex(InOpIndex))
 	{
-		return Asset->RetargetOps[Index].GetMutablePtr<FIKRetargetOpBase>();
+		return Asset->RetargetOps[InOpIndex].GetMutablePtr<FIKRetargetOpBase>();
 	}
 	
 	return nullptr;
+}
+
+FIKRetargetOpBase* UIKRetargeterController::GetRetargetOpByName(const FName InOpName) const
+{
+	return GetOpAtIndex(GetIndexOfOpByName(InOpName));
+}
+
+TArray<int32> UIKRetargeterController::GetChildOpIndices(const int32 InOpIndex) const
+{
+	check(Asset)
+	
+	if (!Asset->RetargetOps.IsValidIndex(InOpIndex))
+	{
+		return TArray<int32>{};
+	}
+
+	const FName InOpName = GetOpName(InOpIndex);
+
+	TArray<int32> ChildrenOpIndices;
+	for (int32 OtherOpIndex = 0; OtherOpIndex < Asset->RetargetOps.Num(); OtherOpIndex++)
+	{
+		const FIKRetargetOpBase* OtherOp = Asset->RetargetOps[OtherOpIndex].GetPtr<FIKRetargetOpBase>();
+		if (OtherOp->GetParentOpName() == InOpName)
+		{
+			ChildrenOpIndices.Add(OtherOpIndex);
+		}
+	}
+	
+	return MoveTemp(ChildrenOpIndices);
+}
+
+bool UIKRetargeterController::GetCanOpHaveChildren(const int32 InOpIndex) const
+{
+	if (FIKRetargetOpBase* Op = GetOpAtIndex(InOpIndex))
+	{
+		return Op->CanHaveChildOps();
+	}
+	return false;
+}
+
+int32 UIKRetargeterController::GetParentOpIndex(const int32 InOpIndex) const
+{
+	check(Asset)
+
+	if (FIKRetargetOpBase* Op = GetOpAtIndex(InOpIndex))
+	{
+		return GetIndexOfOpByName(Op->GetParentOpName());
+	}
+	
+	return INDEX_NONE;	
+}
+
+FName UIKRetargeterController::GetUniqueOpName(const FName InNameToMakeUnique, int32 InOpIndexToIgnore) const
+{
+	// check if any other op using name
+	auto OpNameInUse = [this, InOpIndexToIgnore](const FName InOpNameToCheck)
+	{
+		for (int32 OpIndex=0; OpIndex<Asset->RetargetOps.Num(); ++OpIndex)
+		{
+			if (OpIndex == InOpIndexToIgnore)
+			{
+				continue;
+			}
+		
+			const FIKRetargetOpBase* Op = Asset->RetargetOps[OpIndex].GetPtr<FIKRetargetOpBase>();
+			if (Op->GetName() == InOpNameToCheck)
+			{
+				return true;
+			}
+		}
+		return false;
+	};
+
+	if (!OpNameInUse(InNameToMakeUnique))
+	{
+		return InNameToMakeUnique;
+	}
+	
+	// keep concatenating an incremented integer suffix until name is unique
+	int32 Number = InNameToMakeUnique.GetNumber() + 1;
+	while(OpNameInUse(FName(InNameToMakeUnique, Number)))
+	{
+		Number++;
+	}
+
+	return FName(InNameToMakeUnique, Number);
 }
 
 int32 UIKRetargeterController::GetIndexOfRetargetOp(FIKRetargetOpBase* RetargetOp) const
@@ -292,11 +474,8 @@ int32 UIKRetargeterController::GetNumRetargetOps() const
 
 bool UIKRetargeterController::MoveRetargetOpInStack(int32 OpToMoveIndex, int32 TargetIndex) const
 {
-	// adjust TargetIndex if necessary (since RemoveAt shifts elements)
-	if (OpToMoveIndex < TargetIndex)
-	{
-		TargetIndex--;  // compensate for the removed element shifting indices down
-	}
+	// ensure target is within range
+	TargetIndex = FMath::Clamp(TargetIndex, 0, Asset->RetargetOps.Num() - 1);
 	
 	if (!Asset->RetargetOps.IsValidIndex(OpToMoveIndex))
 	{
@@ -322,13 +501,14 @@ bool UIKRetargeterController::MoveRetargetOpInStack(int32 OpToMoveIndex, int32 T
 
 	// extract the element to move
 	FInstancedStruct MovedOp = MoveTemp(Asset->RetargetOps[OpToMoveIndex]);
-
 	// Remove the element without shrinking the array
 	Asset->RetargetOps.RemoveAt(OpToMoveIndex, 1, EAllowShrinking::No);
-
 	// Insert at the corrected TargetIndex
 	Asset->RetargetOps.Insert(MoveTemp(MovedOp), TargetIndex);
 
+	// enforce ordering constraints
+	Asset->CleanOpStack();
+	
 	return true;
 }
 
@@ -343,7 +523,7 @@ bool UIKRetargeterController::SetRetargetOpEnabled(int32 RetargetOpIndex, bool b
 	FScopedTransaction Transaction(LOCTEXT("SetRetargetOpEnabled_Label", "Enable/Disable Op"));
 	FScopedReinitializeIKRetargeter Reinitialize(this);
 	Asset->Modify();
-	GetRetargetOpAtIndex(RetargetOpIndex)->SetEnabled(bIsEnabled);
+	GetOpAtIndex(RetargetOpIndex)->SetEnabled(bIsEnabled);
 	return true;
 }
 
@@ -355,12 +535,12 @@ bool UIKRetargeterController::GetRetargetOpEnabled(int32 RetargetOpIndex) const
 		return false;
 	}
 
-	return GetRetargetOpAtIndex(RetargetOpIndex)->IsEnabled();
+	return GetOpAtIndex(RetargetOpIndex)->IsEnabled();
 }
 
 UIKRetargetOpControllerBase* UIKRetargeterController::GetOpController(int32 OpIndex)
 {
-	if (FIKRetargetOpBase* OpAtIndex = GetRetargetOpAtIndex(OpIndex))
+	if (FIKRetargetOpBase* OpAtIndex = GetOpAtIndex(OpIndex))
 	{
 		return OpAtIndex->GetController(this);
 	}
@@ -397,7 +577,11 @@ bool UIKRetargeterController::ChainHasNonDefaultSettings(const FName InTargetCha
 	return false;
 }
 
-int32 UIKRetargeterController::AddRetargetOp(UScriptStruct* InRetargetOpType, const bool bAllowDuplicates, const bool bRunInitialSetup) const
+int32 UIKRetargeterController::AddRetargetOp(
+	const UScriptStruct* InRetargetOpType,
+	const FName InParentOpName,
+	const bool bAllowDuplicates,
+	const bool bRunInitialSetup) const
 {
 	check(Asset)
 
@@ -426,15 +610,32 @@ int32 UIKRetargeterController::AddRetargetOp(UScriptStruct* InRetargetOpType, co
 		}
 	}
 
+	FScopedTransaction Transaction(LOCTEXT("AddRetargetOp_Label", "Add Retarget Op"));
+	FScopedReinitializeIKRetargeter Reinitialize(this);
+	Asset->Modify();
+
 	// add the op
-	const int32 NewOpIndex = Asset->RetargetOps.Emplace(InRetargetOpType);
+	int32 NewOpIndex = Asset->RetargetOps.Emplace(InRetargetOpType);
+
+	// give a unique default name
+	FIKRetargetOpBase* NewOp = GetOpAtIndex(NewOpIndex);
+	const FName NewOpName = GetUniqueOpName(NewOp->GetDefaultName(), NewOpIndex);
+	NewOp->SetName(NewOpName);
+
+	// assign to parent
+	NewOp->SetParentOpName(InParentOpName);
+
+	// enforce correct execution order
+	Asset->CleanOpStack();
 
 	// optionally run the initial setup
 	if (bRunInitialSetup)
 	{
-		FIKRetargetOpBase* NewOp = GetRetargetOpAtIndex(NewOpIndex);
 		NewOp->RunInitialSetup(GetAsset());
 	}
+
+	// in the unlikely event that cleaning the op stack reshuffled the indices, get the index again
+	NewOpIndex = GetIndexOfOpByName(NewOpName);
 	
 	return NewOpIndex;
 }
@@ -462,18 +663,6 @@ FName UIKRetargeterController::GetRetargetRootBone(const ERetargetSourceOrTarget
 	FScopeLock Lock(&ControllerLock);
 	const UIKRigDefinition* IKRig = GetIKRig(SourceOrTarget);
 	return IKRig ? IKRig->GetRetargetRoot() : FName("None");
-}
-
-void UIKRetargeterController::GetChainNames(const ERetargetSourceOrTarget SourceOrTarget, TArray<FName>& OutNames) const
-{
-	if (const UIKRigDefinition* IKRig = GetIKRig(SourceOrTarget))
-	{
-		const TArray<FBoneChain>& Chains = IKRig->GetRetargetChains();
-		for (const FBoneChain& Chain : Chains)
-		{
-			OutNames.Add(Chain.ChainName);
-		}
-	}
 }
 
 void UIKRetargeterController::CleanPoseList(const ERetargetSourceOrTarget SourceOrTarget) const
@@ -518,6 +707,18 @@ UIKRigStructViewer* UIKRetargeterController::GetStructViewer()
 
 void UIKRetargeterController::AutoMapChains(const EAutoMapChainType AutoMapType, const bool bForceRemap) const
 {
+	auto GetChainNames = [this](const ERetargetSourceOrTarget SourceOrTarget, TArray<FName>& OutNames)
+	{
+		if (const UIKRigDefinition* IKRig = GetIKRig(SourceOrTarget))
+		{
+			const TArray<FBoneChain>& Chains = IKRig->GetRetargetChains();
+			for (const FBoneChain& Chain : Chains)
+			{
+				OutNames.Add(Chain.ChainName);
+			}
+		}
+	};
+	
 	FScopeLock Lock(&ControllerLock);
 	FScopedTransaction Transaction(LOCTEXT("AutoMapRetargetChains", "Auto-Map Retarget Chains"));
 	FScopedReinitializeIKRetargeter Reinitialize(this);

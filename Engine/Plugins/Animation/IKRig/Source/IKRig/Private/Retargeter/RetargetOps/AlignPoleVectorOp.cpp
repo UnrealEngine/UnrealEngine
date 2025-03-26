@@ -194,13 +194,10 @@ void FIKRetargetAlignPoleVectorOpSettings::MergePoleVectorSettings(const FRetarg
 	{
 		if (ChainToAlign.TargetChainName == InSettingsToMerge.TargetChainName)
 		{
-			// settings exist for that chain, so update them
 			ChainToAlign = InSettingsToMerge;
 			return;
 		}
 	}
-
-	// new settings, so add them
 	ChainsToAlign.Add(InSettingsToMerge);
 }
 

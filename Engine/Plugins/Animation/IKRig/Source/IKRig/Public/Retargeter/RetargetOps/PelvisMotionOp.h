@@ -182,7 +182,7 @@ private:
 	
 #if WITH_EDITOR
 public:
-	virtual void RunInitialSetup(const UIKRetargeter* InRetargetAsset);
+	virtual void RunInitialSetup(const UIKRetargeter* InRetargetAsset) override;
 	virtual FText GetWarningMessage() const override;
 	virtual void DebugDraw(
 		FPrimitiveDrawInterface* InPDI,

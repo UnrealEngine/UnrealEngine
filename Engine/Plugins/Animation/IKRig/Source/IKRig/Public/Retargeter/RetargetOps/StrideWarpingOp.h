@@ -115,6 +115,8 @@ struct IKRIG_API FIKRetargetStrideWarpingOp : public FIKRetargetOpBase
 	virtual const UScriptStruct* GetType() const override;
 
 	virtual const UClass* GetControllerType() const override;
+	
+	virtual const UScriptStruct* GetParentOpType() const override;
 
 	UPROPERTY()
 	FIKRetargetStrideWarpingOpSettings Settings;

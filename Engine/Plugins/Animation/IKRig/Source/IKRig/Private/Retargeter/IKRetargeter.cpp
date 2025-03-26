@@ -205,8 +205,6 @@ UIKRetargeter::UIKRetargeter(const FObjectInitializer& ObjectInitializer)
 	OpStack_DEPRECATED = CreateDefaultSubobject<UDEPRECATED_RetargetOpStack>(TEXT("PostSettings"));
 	OpStack_DEPRECATED->SetFlags(RF_Transactional);
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-	CleanAndInitialize();
 }
 
 const UIKRigDefinition* UIKRetargeter::GetIKRig(ERetargetSourceOrTarget SourceOrTarget) const
@@ -286,15 +284,20 @@ void UIKRetargeter::PostLoad()
 	// very early versions of the asset may not have been set as standalone
 	SetFlags(RF_Standalone);
 
+#if WITH_EDITOR
 	PostLoadOldSettingsToNew();
 	
 	PostLoadOldOpsToNewStructOps();
 
 	PostLoadConvertEverythingToOps();
+#endif
+
+	CleanRetargetPoses();
 	
-	CleanAndInitialize();
+	CleanOpStack();
 }
 
+#if WITH_EDITOR
 void UIKRetargeter::PostLoadOldSettingsToNew()
 {
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -422,6 +425,8 @@ void UIKRetargeter::PostLoadConvertEverythingToOps()
 	
 	int32 OpIndex = 0;
 
+	FName RunIKOpName = FIKRetargetRunIKRigOp().GetDefaultName();
+
 	// Source Scale Op from old "global" settings
 	{
 		if (!FMath::IsNearlyEqual(GlobalSettings_DEPRECATED->Settings.SourceScaleFactor, 1.0f))
@@ -479,6 +484,7 @@ void UIKRetargeter::PostLoadConvertEverythingToOps()
 		++OpIndex;
 		RetargetOps.EmplaceAt(OpIndex,FIKRetargetIKChainsOp::StaticStruct());
 		FIKRetargetOpBase* Op = RetargetOps[OpIndex].GetMutablePtr<FIKRetargetOpBase>();
+		Op->SetParentOpName(RunIKOpName);
 		Op->SetEnabled(GlobalSettings_DEPRECATED->Settings.bEnableIK);
 		FIKRetargetIKChainsOpSettings* Settings = reinterpret_cast<FIKRetargetIKChainsOpSettings*>(Op->GetSettings());
 		for (URetargetChainSettings* Chain : ChainSettings_DEPRECATED)
@@ -509,6 +515,7 @@ void UIKRetargeter::PostLoadConvertEverythingToOps()
 		++OpIndex;
 		RetargetOps.EmplaceAt(OpIndex,FIKRetargetStrideWarpingOp::StaticStruct());
 		FIKRetargetOpBase* Op = RetargetOps[OpIndex].GetMutablePtr<FIKRetargetOpBase>();
+		Op->SetParentOpName(RunIKOpName);
 		Op->SetEnabled(GlobalSettings_DEPRECATED->Settings.bWarping);
 		FIKRetargetStrideWarpingOpSettings* Settings = reinterpret_cast<FIKRetargetStrideWarpingOpSettings*>(Op->GetSettings());
 		Settings->DirectionSource = GlobalSettings_DEPRECATED->Settings.DirectionSource;
@@ -537,6 +544,7 @@ void UIKRetargeter::PostLoadConvertEverythingToOps()
 		++OpIndex;
 		RetargetOps.EmplaceAt(OpIndex,FIKRetargetSpeedPlantingOp::StaticStruct());
 		FIKRetargetOpBase* Op = RetargetOps[OpIndex].GetMutablePtr<FIKRetargetOpBase>();
+		Op->SetParentOpName(RunIKOpName);
 		FIKRetargetSpeedPlantingOpSettings* Settings = reinterpret_cast<FIKRetargetSpeedPlantingOpSettings*>(Op->GetSettings());
 		for (URetargetChainSettings* Chain : ChainSettings_DEPRECATED)
 		{
@@ -593,8 +601,56 @@ void UIKRetargeter::PostLoadConvertEverythingToOps()
 	
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
+#endif
 
-void UIKRetargeter::CleanAndInitialize()
+FName UIKRetargeter::GetCleanAndUniqueOpName(const FName& InOpName, const int32 InIndexOfOp)
+{
+	FName OutCleanedName = InOpName;
+
+	// if None, revert to default name for the op
+	if (InOpName == NAME_None)
+	{
+		#if WITH_EDITOR
+		OutCleanedName = RetargetOps[InIndexOfOp].GetPtr<FIKRetargetOpBase>()->GetDefaultName();
+		#else
+		OutCleanedName = FName("DefaultRetargetOpName");	
+		#endif
+	}
+
+	auto OpNameInUse = [this](const FName InOpNameToCheck, int32 InOpIndexToIgnore)
+	{
+		for (int32 OpIndex=0; OpIndex<RetargetOps.Num(); ++OpIndex)
+		{
+			if (InOpIndexToIgnore != INDEX_NONE && OpIndex == InOpIndexToIgnore)
+			{
+				continue;
+			}
+		
+			const FIKRetargetOpBase* Op = RetargetOps[OpIndex].GetPtr<FIKRetargetOpBase>();
+			if (Op->GetName() == InOpNameToCheck)
+			{
+				return true;
+			}
+		}
+		return false;
+	};
+
+	if (!OpNameInUse(OutCleanedName, InIndexOfOp))
+	{
+		return OutCleanedName;
+	}
+
+	// keep concatenating an incremented integer suffix until name is unique
+	int32 Number = OutCleanedName.GetNumber() + 1;
+	while(OpNameInUse(FName(OutCleanedName, Number), InIndexOfOp))
+	{
+		Number++;
+	}
+
+	return OutCleanedName;
+}
+
+void UIKRetargeter::CleanRetargetPoses()
 {
 	// use default pose as current pose unless set to something else
 	if (CurrentSourceRetargetPose == NAME_None)
@@ -625,6 +681,140 @@ void UIKRetargeter::CleanAndInitialize()
 	{
 		CurrentTargetRetargetPose = GetDefaultPoseName();
 	}
+}
+
+void UIKRetargeter::CleanOpStack()
+{
+	auto GetNamesOfTopLevelOps = [this]() -> TArray<FName>
+	{
+		TArray<FName> NamesOfTopLevelOps;
+		for (FInstancedStruct& OpStruct : RetargetOps)
+		{
+			const FIKRetargetOpBase& Op = OpStruct.Get<FIKRetargetOpBase>();
+			if (Op.GetParentOpName() == NAME_None)
+			{
+				NamesOfTopLevelOps.Add(Op.GetName());
+			}
+		}
+		return MoveTemp(NamesOfTopLevelOps);
+	};
+
+	auto GetChildOpNames = [this](const int32 InOpIndex) -> TArray<FName>
+	{
+		TArray<FName> ChildrenNames;
+		const FName InOpName = RetargetOps[InOpIndex].Get<FIKRetargetOpBase>().GetName();
+		for (FInstancedStruct& OpStruct : RetargetOps)
+		{
+			const FIKRetargetOpBase& Op = OpStruct.Get<FIKRetargetOpBase>();
+			if (Op.GetParentOpName() == InOpName)
+			{
+				ChildrenNames.Add(Op.GetName());
+			}
+		}
+		return MoveTemp(ChildrenNames);
+	};
+
+	auto GetIndexOfOpByName = [this](const FName InOpName) -> int32
+	{
+		for (int32 OpIndex=0; OpIndex<RetargetOps.Num(); ++OpIndex)
+		{
+			if (RetargetOps[OpIndex].Get<FIKRetargetOpBase>().GetName() == InOpName)
+			{
+				return OpIndex;
+			}
+		}
+		return INDEX_NONE;
+	};
+	
+	// enforce unique non-None names on all ops
+	for (int32 OpIndex=0; OpIndex<RetargetOps.Num(); ++OpIndex)
+	{
+		FIKRetargetOpBase* Op = RetargetOps[OpIndex].GetMutablePtr<FIKRetargetOpBase>();
+		FName OldOpName = Op->GetName();
+		FName CleanedOpName = GetCleanAndUniqueOpName(OldOpName, OpIndex);
+		Op->SetName(CleanedOpName);
+
+		// update any children pointing at the old name
+		if (OldOpName != NAME_None)
+		{
+			for (FInstancedStruct& OpStruct : RetargetOps)
+			{
+				FIKRetargetOpBase& OtherOp = OpStruct.GetMutable<FIKRetargetOpBase>();
+				if (OtherOp.GetParentOpName() == OldOpName)
+				{
+					OtherOp.SetParentOpName(CleanedOpName);
+				}
+			}
+		}	
+	}
+
+	// auto parent ops with missing or unset parent
+	for (FInstancedStruct& OpStruct : RetargetOps)
+	{
+		FIKRetargetOpBase& Op = OpStruct.GetMutable<FIKRetargetOpBase>();
+		const UScriptStruct* ParentType = Op.GetParentOpType();
+		if (ParentType == nullptr)
+		{
+			// op doesn't need a parent
+			continue;
+		}
+		
+		if (GetIndexOfOpByName(Op.GetParentOpName()) != INDEX_NONE)
+		{
+			// op already has a parent and it exists
+			continue;
+		}
+
+		// op needs a parent but doesn't have one
+		// find the first op of the correct type and parent it
+		for (FInstancedStruct& OtherOpStruct : RetargetOps)
+		{
+			if (OtherOpStruct.GetScriptStruct() == ParentType)
+			{
+				const FIKRetargetOpBase& OtherOp = OtherOpStruct.Get<FIKRetargetOpBase>();
+				Op.SetParentOpName(OtherOp.GetName());
+				break;
+			}
+		}
+	}
+
+	// enforce correct execution order of the ops according to the following constraints
+	// 1. all children must come BEFORE parent
+	// 2. compact
+	// 3. retain existing order of ops to the extent possible
+	// 4. no non-siblings between siblings
+
+	// get list of op names in the correct execution order
+	TArray<FName> TopLevelOpsNames = GetNamesOfTopLevelOps();
+	TArray<FName> CorrectedOpOrder;
+	for (const FName TopLevelOpName : TopLevelOpsNames)
+	{
+		const int32 OpIndex = GetIndexOfOpByName(TopLevelOpName);
+		CorrectedOpOrder.Append(GetChildOpNames(OpIndex));
+		CorrectedOpOrder.Add(TopLevelOpName);
+	}
+	
+	// re-order op stack accordingly
+	TArray<FInstancedStruct> TempOps = MoveTemp(RetargetOps);
+	for (const FName& NameOfNextOpToAdd : CorrectedOpOrder)
+	{
+		for (FInstancedStruct& TempOpStruct : TempOps)
+		{
+			if (!TempOpStruct.IsValid())
+			{
+				continue; // already moved
+			}
+			
+			FIKRetargetOpBase* TempOp = TempOpStruct.GetMutablePtr<FIKRetargetOpBase>();
+			if (TempOp->GetName() == NameOfNextOpToAdd)
+			{
+				RetargetOps.Add(MoveTemp(TempOpStruct));
+				break;
+			}
+		}
+	}
+	
+	ensureAlwaysMsgf(RetargetOps.Num() == TempOps.Num(), TEXT("Retarget ops were lost during cleaning."));
 };
 
 #if WITH_EDITORONLY_DATA

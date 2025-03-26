@@ -28,7 +28,7 @@ struct FRetargetOpProfile
 	FRetargetOpProfile() = default;
 
 	FRetargetOpProfile(
-		int32 InOpIndex,
+		const FName InOpName,
 		const UScriptStruct* InSettingsType,
 		const FIKRetargetOpSettingsBase* InOpSettings);
 
@@ -40,10 +40,10 @@ struct FRetargetOpProfile
 	 * @return true if the supplied op was compatible with the settings, false otherwise */
 	bool CopySettingsToOp(FInstancedStruct& InOutOpStruct, ECopyOpSettingsContext InApplyContext) const;
 	
-	/** The index of the op these settings should be applied to.
-	 * If left at -1, will apply to all ops that use the type of settings stored in 'SettingsToApply' */
+	/** The name of the op these settings should be applied to.
+	 * If left at None, will apply to all ops that use the type of settings stored in 'SettingsToApply' */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "IK Retarget Op Profile")
-	int32 OpToApplySettingsTo = INDEX_NONE;
+	FName OpToApplySettingsTo = NAME_None;
 
 	/** The settings to override for a specific op in the retargeter's op stack.
 	 * NOTE: all settings stored here will be applied to the op. However, at runtime each op independently
@@ -108,7 +108,7 @@ public:
 
 	FRetargetOpProfile* FindMatchingOpProfile(const FRetargetOpProfile& OtherOpProfile);
 
-	bool ApplyOpProfilesToOpStruct(FInstancedStruct& InOutOpStruct, const int32 InIndexOfOpInStack, const ECopyOpSettingsContext InCopyContext) const;
+	bool ApplyOpProfilesToOpStruct(FInstancedStruct& InOutOpStruct, const ECopyOpSettingsContext InCopyContext) const;
 	
 	// search all the op profiles and get an array of all the settings of a particular type
 	template <typename T>

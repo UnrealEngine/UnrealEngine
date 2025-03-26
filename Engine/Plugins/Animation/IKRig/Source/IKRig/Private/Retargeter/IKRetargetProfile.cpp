@@ -15,11 +15,11 @@
 
 
 FRetargetOpProfile::FRetargetOpProfile(
-	int32 InOpIndex,
+	const FName InOpName,
 	const UScriptStruct* InSettingsType,
 	const FIKRetargetOpSettingsBase* InOpSettings)
 {
-	OpToApplySettingsTo = InOpIndex;
+	OpToApplySettingsTo = InOpName;
 	SettingsToApply.InitializeAs(InSettingsType, reinterpret_cast<const uint8*>(InOpSettings));
 }
 
@@ -37,7 +37,7 @@ bool FRetargetOpProfile::CopySettingsToOp(FInstancedStruct& InOutOpStruct, ECopy
 	{
 		return false; // settings were wrong type
 	}
-	
+
 	switch (InApplyContext)
 	{
 		case ECopyOpSettingsContext::Runtime:
@@ -73,7 +73,7 @@ void FRetargetProfile::FillProfileWithAssetSettings(const UIKRetargeter* InAsset
 	for (int32 OpIndex=0; OpIndex<AssetOps.Num(); ++OpIndex)
 	{
 		FIKRetargetOpBase* Op = AssetOps[OpIndex].GetMutablePtr<FIKRetargetOpBase>();
-		RetargetOpProfiles.Emplace(OpIndex, Op->GetSettingsType(), Op->GetSettings());
+		RetargetOpProfiles.Emplace(Op->GetName(), Op->GetSettingsType(), Op->GetSettings());
 	}
 
 	// now override any settings in the asset's current profile
@@ -274,26 +274,16 @@ FRetargetOpProfile* FRetargetProfile::FindMatchingOpProfile(const FRetargetOpPro
 
 bool FRetargetProfile::ApplyOpProfilesToOpStruct(
 	FInstancedStruct& InOutOpStruct,
-	const int32 InIndexOfOpInStack,
 	const ECopyOpSettingsContext InCopyContext) const
 {
 	bool bOpSettingsApplied = true;
-	for (const FRetargetOpProfile& RetargetOpProfile : RetargetOpProfiles)
+	const FName OpName = InOutOpStruct.GetPtr<FIKRetargetOpBase>()->GetName();
+	for (const FRetargetOpProfile& OpProfile : RetargetOpProfiles)
 	{
-		if (RetargetOpProfile.OpToApplySettingsTo == INDEX_NONE)
+		if (OpProfile.OpToApplySettingsTo == NAME_None || OpProfile.OpToApplySettingsTo == OpName)
 		{
-			// no index was specified, so we apply the settings to all compatible types
-			bOpSettingsApplied &= RetargetOpProfile.CopySettingsToOp(InOutOpStruct, InCopyContext);
-		}
-		else if (RetargetOpProfile.OpToApplySettingsTo == InIndexOfOpInStack)
-		{
-			bOpSettingsApplied &= RetargetOpProfile.CopySettingsToOp(InOutOpStruct, InCopyContext);
-			if (!bOpSettingsApplied)
-			{
-				UE_LOG(LogTemp, Warning, TEXT("Retargeter profile found settings for a different op type at the same index. Op settings ignored."));
-			}
+			bOpSettingsApplied &= OpProfile.CopySettingsToOp(InOutOpStruct, InCopyContext);
 		}
 	}
-
 	return bOpSettingsApplied;
 }

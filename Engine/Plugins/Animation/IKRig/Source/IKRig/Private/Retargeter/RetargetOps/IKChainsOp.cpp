@@ -5,6 +5,7 @@
 #include "Retargeter/IKRetargetProcessor.h"
 #include "Retargeter/RetargetOps/FKChainsOp.h"
 #include "Retargeter/RetargetOps/PelvisMotionOp.h"
+#include "Retargeter/RetargetOps/RunIKRigOp.h"
 #include "Retargeter/RetargetOps/StrideWarpingOp.h"
 
 #if WITH_EDITOR
@@ -355,6 +356,11 @@ const UScriptStruct* FIKRetargetIKChainsOp::GetType() const
 const UClass* FIKRetargetIKChainsOp::GetControllerType() const
 {
 	return UIKRetargetIKChainsController::StaticClass();
+}
+
+const UScriptStruct* FIKRetargetIKChainsOp::GetParentOpType() const
+{
+	return FIKRetargetRunIKRigOp::StaticStruct();
 }
 
 #if WITH_EDITOR

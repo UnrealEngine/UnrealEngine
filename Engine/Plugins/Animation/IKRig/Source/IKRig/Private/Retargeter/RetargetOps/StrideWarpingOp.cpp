@@ -3,6 +3,7 @@
 #include "Retargeter/RetargetOps/StrideWarpingOp.h"
 
 #include "Retargeter/IKRetargetProcessor.h"
+#include "Retargeter/RetargetOps/RunIKRigOp.h"
 #include "Rig/Solvers/PointsToRotation.h"
 
 #if WITH_EDITOR
@@ -312,6 +313,11 @@ const UScriptStruct* FIKRetargetStrideWarpingOp::GetType() const
 const UClass* FIKRetargetStrideWarpingOp::GetControllerType() const
 {
 	return UIKRetargetStrideWarpingController::StaticClass();
+}
+
+const UScriptStruct* FIKRetargetStrideWarpingOp::GetParentOpType() const
+{
+	return FIKRetargetRunIKRigOp::StaticStruct();
 }
 
 #if WITH_EDITOR

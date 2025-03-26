@@ -209,13 +209,19 @@ public:
 
 	// ------------------------- SELECTION -----------------------------
 
+	// access to all selection state for the editor
+	const FIKRetargetDebugDrawState& GetSelectionState() const { return Selection; };
+
 	// SELECTION - BONES (viewport or hierarchy view)
 	void EditBoneSelection(
 		const TArray<FName>& InBoneNames,
 		ESelectionEdit EditMode,
 		const bool bFromHierarchyView = false);
 	const TArray<FName>& GetSelectedBones() const {return Selection.SelectedBoneNames[CurrentlyEditingSourceOrTarget]; };
-	const FIKRetargetDebugDrawState& GetSelectionState() const { return Selection; };
+	void SetRootSelected(const bool bIsSelected);
+	bool GetRootSelected() const { return Selection.bIsRootSelected; };
+	bool IsEditingPoseWithAnyBoneSelected() const;
+	TArray<FName> GetSelectedBonesAndChildren() const;
 	// END bone selection
 
 	// SELECTION - CHAINS (viewport or chains view)
@@ -226,23 +232,18 @@ public:
 	const TArray<FName>& GetSelectedChains() const {return Selection.SelectedChains; };
 	// END chain selection
 
-	void SetRootSelected(const bool bIsSelected);
-	bool GetRootSelected() const { return Selection.bIsRootSelected; };
-
-	void CleanSelection(ERetargetSourceOrTarget SourceOrTarget);
-	void ClearSelection(const bool bKeepBoneSelection=false);
-	ERetargetSelectionType GetLastSelectedItemType() const { return Selection.LastSelectedItem; };
-
-	// op stack selection
+	// SELECTION - OP STACK
+	void SetOpSelected(const int32 InOpIndex);
+	FName GetLastSelectedOpName() const;
 	FIKRetargetOpBase* GetSelectedOp() const;
 	int32 GetSelectedOpIndex() const;
-	int32 LastSelectedOpIndex = 0;
+	// END op selection
 
+	// GENERAL SELECTION
+	void CleanSelection(ERetargetSourceOrTarget SourceOrTarget);
+	void ClearSelection(const bool bKeepBoneSelection=false);
 	// to frame selection when pressing "f" in viewport
 	bool GetCameraTargetForSelection(FSphere& OutTarget) const;
-
-	// check if any bone is selected
-	bool IsEditingPoseWithAnyBoneSelected() const;
 
 	// ------------------------- END SELECTION -----------------------------
 
@@ -309,9 +310,7 @@ public:
 	void UpdateSkeletalMeshComponents() const;
 
 private:
-
-	TArray<FName> GetSelectedBonesAndChildren() const;
-
+	
 	// modal dialog to ask user if they want to fix root bones that are "on the ground"
 	bool PromptToFixRootHeight(ERetargetSourceOrTarget SourceOrTarget) const;
 	bool bAskedToFixRoot = false;

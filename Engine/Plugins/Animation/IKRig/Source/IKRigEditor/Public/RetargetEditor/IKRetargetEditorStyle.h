@@ -5,6 +5,8 @@
 #include "Styling/SlateStyle.h"
 #include "Styling/SlateStyleRegistry.h"
 #include "Styling/SlateStyleMacros.h"
+#include "Styling/StyleColors.h"
+#include "Styling/CoreStyle.h"
 
 class FIKRetargetEditorStyle final	: public FSlateStyleSet
 {
@@ -30,6 +32,13 @@ public:
 		Set("IKRetarget.EditRetargetPose", new IMAGE_BRUSH_SVG("Slate/EditRetargetPose", Icon64x64));
 		Set("IKRetarget.ShowRetargetPose", new IMAGE_BRUSH_SVG("Slate/ShowRetargetPose", Icon64x64));
 		Set("IKRetarget.AutoAlign", new IMAGE_BRUSH_SVG("Slate/AutoRetargetPose", Icon16x16));
+
+		FSlateColor OpOutlineColor = FSlateColor(FLinearColor(0.1843f, 0.1843f, 0.1843f, 0.5f));
+		Set("IKRetarget.OpBorder", new FSlateRoundedBoxBrush(
+			FStyleColors::Header, CoreStyleConstants::InputFocusRadius,
+			OpOutlineColor, CoreStyleConstants::InputFocusThickness));
+
+		Set("IKRetarget.OpGroupBorder", new FSlateRoundedBoxBrush(FStyleColors::Recessed, CoreStyleConstants::InputFocusRadius));
 
 		SetContentRoot(FPaths::EngineContentDir() / TEXT("Editor/Slate"));
 		Set( "IKRetarget.Viewport.Border", new BOX_BRUSH( "Old/Window/ViewportDebugBorder", 0.8f, FLinearColor(1.0f,1.0f,1.0f,1.0f) ) );

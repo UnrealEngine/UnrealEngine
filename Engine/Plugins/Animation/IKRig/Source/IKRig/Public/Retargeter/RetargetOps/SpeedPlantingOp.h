@@ -100,6 +100,8 @@ struct IKRIG_API FIKRetargetSpeedPlantingOp : public FIKRetargetOpBase
 	
 	virtual const UClass* GetControllerType() const override;
 
+	virtual const UScriptStruct* GetParentOpType() const override;
+
 	/** return array of names of all the speed curves referenced by this op. */
 	TArray<FName> GetRequiredSpeedCurves() const;
 

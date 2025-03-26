@@ -214,6 +214,8 @@ struct IKRIG_API FIKRetargetIKChainsOp : public FIKRetargetOpBase
 
 	virtual const UClass* GetControllerType() const override;
 
+	virtual const UScriptStruct* GetParentOpType() const override;
+
 	UPROPERTY()
 	FIKRetargetIKChainsOpSettings Settings;
 

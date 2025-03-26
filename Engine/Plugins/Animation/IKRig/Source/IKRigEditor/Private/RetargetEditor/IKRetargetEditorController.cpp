@@ -161,7 +161,7 @@ void FIKRetargetEditorController::Initialize(TSharedPtr<FIKRetargetEditor> InEdi
 
 	Selection.SelectedBoneNames.Add(ERetargetSourceOrTarget::Source);
 	Selection.SelectedBoneNames.Add(ERetargetSourceOrTarget::Target);
-	Selection.LastSelectedItem = ERetargetSelectionType::NONE;
+	Selection.LastSelectedType = ERetargetSelectionType::NONE;
 
 	// clean the asset before editing
 	AssetController->CleanAsset();
@@ -353,7 +353,7 @@ void FIKRetargetEditorController::UpdateSkeletalMeshComponents() const
 bool FIKRetargetEditorController::GetCameraTargetForSelection(FSphere& OutTarget) const
 {
 	// center the view on the last selected item
-	switch (GetLastSelectedItemType())
+	switch (Selection.LastSelectedType)
 	{
 	case ERetargetSelectionType::BONE:
 		{
@@ -453,6 +453,7 @@ bool FIKRetargetEditorController::GetCameraTargetForSelection(FSphere& OutTarget
 		}
 	case ERetargetSelectionType::ROOT:
 	case ERetargetSelectionType::MESH:
+	case ERetargetSelectionType::OP:
 	case ERetargetSelectionType::NONE:
 	default:
 		// frame both meshes
@@ -670,8 +671,8 @@ void FIKRetargetEditorController::RefreshDetailsView() const
 	// refresh the details panel, cannot assume tab is not closed
 	if (DetailsView.IsValid())
 	{
-		int32 SelectedOp = OpStackView->GetSelectedItemIndex();
-		ShowDetailsForOp(SelectedOp);
+		const int32 LastSelectedOpIndex = AssetController->GetIndexOfOpByName(Selection.LastSelectedOpName);
+		ShowDetailsForOp(LastSelectedOpIndex);
 	}
 }
 
@@ -735,7 +736,7 @@ void FIKRetargetEditorController::SetDetailsObjects(const TArray<UObject*>& Deta
 
 void FIKRetargetEditorController::ShowDetailsForOp(const int32 OpIndex) const
 {
-	if (AssetController->GetRetargetOpAtIndex(OpIndex) == nullptr)
+	if (AssetController->GetOpAtIndex(OpIndex) == nullptr)
 	{
 		DetailsView->SetObject(AssetController->GetAsset());
 		return;
@@ -745,7 +746,7 @@ void FIKRetargetEditorController::ShowDetailsForOp(const int32 OpIndex) const
 	auto MemoryProvider = [Asset, OpIndex]() -> uint8*
 	{
 		UIKRetargeterController* Controller = UIKRetargeterController::GetController(Asset);
-		if (FIKRetargetOpBase* OpToEdit = Controller->GetRetargetOpAtIndex(OpIndex))
+		if (FIKRetargetOpBase* OpToEdit = Controller->GetOpAtIndex(OpIndex))
 		{
 			return reinterpret_cast<uint8*>(OpToEdit->GetSettings());
 		}
@@ -806,7 +807,7 @@ void FIKRetargetEditorController::SetSourceOrTargetMode(ERetargetSourceOrTarget 
 	}
 
 	// make sure details panel updates with selected bone on OTHER skeleton
-	if (Selection.LastSelectedItem == ERetargetSelectionType::BONE)
+	if (Selection.LastSelectedType == ERetargetSelectionType::BONE)
 	{
 		const TArray<FName>& SelectedBones = GetSelectedBones();
 		EditBoneSelection(SelectedBones, ESelectionEdit::Replace);
@@ -828,7 +829,7 @@ void FIKRetargetEditorController::EditBoneSelection(
 		return;
 	}
 
-	Selection.LastSelectedItem = ERetargetSelectionType::BONE;
+	Selection.LastSelectedType = ERetargetSelectionType::BONE;
 	
 	SetRootSelected(false);
 	
@@ -897,7 +898,7 @@ void FIKRetargetEditorController::EditChainSelection(
 	// deselect others
 	SetRootSelected(false);
 
-	Selection.LastSelectedItem = ERetargetSelectionType::CHAIN;
+	Selection.LastSelectedType = ERetargetSelectionType::CHAIN;
 	
 	// update selection set based on edit mode
 	switch (EditMode)
@@ -953,7 +954,7 @@ void FIKRetargetEditorController::SetRootSelected(const bool bIsSelected)
 		return;
 	}
 
-	Selection.LastSelectedItem = ERetargetSelectionType::ROOT;
+	Selection.LastSelectedType = ERetargetSelectionType::ROOT;
 }
 
 void FIKRetargetEditorController::CleanSelection(ERetargetSourceOrTarget SourceOrTarget)
@@ -998,9 +999,26 @@ void FIKRetargetEditorController::ClearSelection(const bool bKeepBoneSelection)
 		Selection.SelectedBoneNames[ERetargetSourceOrTarget::Target].Reset();
 	}
 
-	Selection.LastSelectedItem = ERetargetSelectionType::NONE;
+	Selection.LastSelectedType = ERetargetSelectionType::NONE;
 
 	RefreshDetailsView();
+}
+
+void FIKRetargetEditorController::SetOpSelected(const int32 InOpIndex)
+{
+	const FName NameOfOp = AssetController->GetOpName(InOpIndex);
+	if (!ensureAlways(NameOfOp != NAME_None))
+	{
+		return;
+	}
+	Selection.LastSelectedType = ERetargetSelectionType::OP;
+	Selection.LastSelectedOpName = NameOfOp;
+	ShowDetailsForOp(InOpIndex);
+}
+
+FName FIKRetargetEditorController::GetLastSelectedOpName() const
+{
+	return Selection.LastSelectedOpName;
 }
 
 FIKRetargetOpBase* FIKRetargetEditorController::GetSelectedOp() const
@@ -1009,9 +1027,8 @@ FIKRetargetOpBase* FIKRetargetEditorController::GetSelectedOp() const
 	{
 		return nullptr;
 	}
-
-	const int32 SelectedOpIndex = OpStackView->GetSelectedItemIndex();
-	return AssetController->GetRetargetOpAtIndex(SelectedOpIndex);
+	
+	return AssetController->GetRetargetOpByName(Selection.LastSelectedOpName);
 }
 
 int32 FIKRetargetEditorController::GetSelectedOpIndex() const
@@ -1020,8 +1037,8 @@ int32 FIKRetargetEditorController::GetSelectedOpIndex() const
 	{
 		return INDEX_NONE;
 	}
-	
-	return OpStackView->GetSelectedItemIndex();
+
+	return AssetController->GetIndexOfOpByName(Selection.LastSelectedOpName);
 }
 
 void FIKRetargetEditorController::SetRetargeterMode(ERetargeterOutputMode Mode)
@@ -1416,8 +1433,7 @@ bool FIKRetargetEditorController::CanRenamePose() const
 {
 	// cannot rename default pose
 	const bool bNotUsingDefaultPose = AssetController->GetCurrentRetargetPoseName(GetSourceOrTarget()) != UIKRetargeter::GetDefaultPoseName();
-	// cannot rename pose while editing
-	return bNotUsingDefaultPose && !IsEditingPose();
+	return bNotUsingDefaultPose;
 }
 
 void FIKRetargetEditorController::AddReferencedObjects(FReferenceCollector& Collector)
