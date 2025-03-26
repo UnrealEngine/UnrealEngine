@@ -34,6 +34,9 @@ public:
 	/** Flush the cached physical pages of the virtual texture at the given world space bounds. */
 	void FlushDirtyPages();
 
+	/** Request preload of an area of the associated runtime virtual texture at a given mip level. */
+	void RequestPreload(FBoxSphereBounds const& Bounds, int32 Level);
+
 	/** Index in FScene::RuntimeVirtualTextures. */
 	int32 SceneIndex = -1;
 	
@@ -56,6 +59,8 @@ private:
 
 	/** Handle for the producer that this Proxy initialized. Used only for invalidation logic. */
 	FVirtualTextureProducerHandle ProducerHandle;
+	/** Allocated virtual texture that this Proxy initialized. Used only for preload logic. */
+	IAllocatedVirtualTexture* AllocatedVirtualTexture = nullptr;
 	/** Space ID used by the virtual texture. Used only for invalidation logic. */
 	int32 SpaceID = -1;
 

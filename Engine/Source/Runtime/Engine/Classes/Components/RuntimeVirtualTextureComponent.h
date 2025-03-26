@@ -156,6 +156,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category = VirtualTexture)
 	ENGINE_API void Invalidate(FBoxSphereBounds const& WorldBounds, EVTInvalidatePriority InvalidatePriority = EVTInvalidatePriority::High);
 
+	/** 
+	 * Request preload of an area of the runtime virtual texture at a given mip level. 
+	 * @param WorldBounds : The world space bounds of the pages to preload.
+	 * @param Level : The mip map level to preload.
+	 */
+	UFUNCTION(BlueprintCallable, Category = VirtualTexture)
+	ENGINE_API void RequestPreload(FBoxSphereBounds const& WorldBounds, int32 Level);
+
 	/** Set the runtime virtual texture object on this component. */
 	ENGINE_API void SetVirtualTexture(URuntimeVirtualTexture* InVirtualTexture);
 

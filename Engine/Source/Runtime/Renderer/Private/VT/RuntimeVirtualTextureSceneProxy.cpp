@@ -123,12 +123,13 @@ FRuntimeVirtualTextureSceneProxy::FRuntimeVirtualTextureSceneProxy(URuntimeVirtu
 			// The Initialize() call will allocate the virtual texture by spawning work on the render thread.
 			VirtualTexture->Initialize(Producer, ProducerDesc, Transform, Bounds);
 
-			// Store the ProducerHandle and SpaceID immediately after virtual texture is initialized.
+			// Store the ProducerHandle, SpaceID and AllocatedVirtualTexture immediately after virtual texture is initialized.
 			ENQUEUE_RENDER_COMMAND(GetProducerHandle)(
 				[this, VirtualTexturePtr = VirtualTexture](FRHICommandList& RHICmdList)
 				{
 					ProducerHandle = VirtualTexturePtr->GetProducerHandle();
-					SpaceID = VirtualTexturePtr->GetAllocatedVirtualTexture()->GetSpaceID();
+					AllocatedVirtualTexture = VirtualTexturePtr->GetAllocatedVirtualTexture();
+					SpaceID = AllocatedVirtualTexture->GetSpaceID();
 				});
 		}
 		else
@@ -156,18 +157,24 @@ void FRuntimeVirtualTextureSceneProxy::Release()
 	}
 }
 
-void FRuntimeVirtualTextureSceneProxy::Dirty(FBoxSphereBounds const& Bounds, EVTInvalidatePriority InvalidatePriority)
+/** Transform world bounds into Virtual Texture UV space. */
+static FBox2D GetUVRectFromWorldBounds(FTransform const& InTransform, FBoxSphereBounds const& InBounds)
 {
-	// Transform world bounds into Virtual Texture UV space
-	const FVector O = Transform.GetTranslation();
-	const FVector U = Transform.GetUnitAxis(EAxis::X) * 1.f / Transform.GetScale3D().X;
-	const FVector V = Transform.GetUnitAxis(EAxis::Y) * 1.f / Transform.GetScale3D().Y;
-	const FVector P = Bounds.GetSphere().Center - O;
+	const FVector O = InTransform.GetTranslation();
+	const FVector U = InTransform.GetUnitAxis(EAxis::X) * 1.f / InTransform.GetScale3D().X;
+	const FVector V = InTransform.GetUnitAxis(EAxis::Y) * 1.f / InTransform.GetScale3D().Y;
+	const FVector P = InBounds.GetSphere().Center - O;
 	const FVector2D UVCenter = FVector2D(FVector::DotProduct(P, U), FVector::DotProduct(P, V));
-	const float Scale = FMath::Max(1.f / Transform.GetScale3D().X, 1.f / Transform.GetScale3D().Y);
-	const float UVRadius = Bounds.GetSphere().W * Scale;
+	const float Scale = FMath::Max(1.f / InTransform.GetScale3D().X, 1.f / InTransform.GetScale3D().Y);
+	const float UVRadius = InBounds.GetSphere().W * Scale;
 	const FVector2D UVExtent(UVRadius, UVRadius);
-	const FBox2D UVRect = FBox2D(UVCenter - UVExtent, UVCenter + UVExtent);
+
+	return FBox2D(UVCenter - UVExtent, UVCenter + UVExtent);
+}
+
+void FRuntimeVirtualTextureSceneProxy::Dirty(FBoxSphereBounds const& InBounds, EVTInvalidatePriority InInvalidatePriority)
+{
+	const FBox2D UVRect = GetUVRectFromWorldBounds(Transform, InBounds);
 
 	// Convert to Texel coordinate space
 	const FIntRect TextureRect(0, 0, VirtualTextureSize.X, VirtualTextureSize.Y);
@@ -181,7 +188,7 @@ void FRuntimeVirtualTextureSceneProxy::Dirty(FBoxSphereBounds const& Bounds, EVT
 	// Only add rect if it has some area
 	if (TexelRect.Min != TexelRect.Max)
 	{
-		FDirtyRect DirtyRect{ .Rect = TexelRect, .InvalidatePriority = InvalidatePriority };
+		FDirtyRect DirtyRect{ .Rect = TexelRect, .InvalidatePriority = InInvalidatePriority };
 		const bool bFirst = DirtyRects.Add(DirtyRect) == 0;
 		if (bFirst)
 		{
@@ -230,6 +237,13 @@ void FRuntimeVirtualTextureSceneProxy::FlushDirtyPages()
 
 	DirtyRects.Reset();
 	CombinedDirtyRect = FDirtyRect();
+}
+
+void FRuntimeVirtualTextureSceneProxy::RequestPreload(FBoxSphereBounds const& InBounds, int32 InLevel)
+{
+	const FBox2D UVRect = GetUVRectFromWorldBounds(Transform, InBounds);
+
+	FVirtualTextureSystem::Get().RequestTiles(AllocatedVirtualTexture, FVector2D::One(), FVector2D::Zero(), FVector2D::One(), UVRect.Min, UVRect.Max, InLevel);
 }
 
 #undef LOCTEXT_NAMESPACE

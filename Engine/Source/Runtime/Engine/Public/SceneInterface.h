@@ -50,6 +50,7 @@ class ULightComponent;
 class UPlanarReflectionComponent;
 class UPrimitiveComponent;
 class UReflectionCaptureComponent;
+class URuntimeVirtualTextureComponent;
 class USkyLightComponent;
 class UStaticMeshComponent;
 class UTextureCube;
@@ -286,24 +287,25 @@ public:
 	virtual void RemovePrecomputedVolumetricLightmap(const class FPrecomputedVolumetricLightmap* Volume) {}
 
 	/** Add a runtime virtual texture object to the scene. */
-	virtual void AddRuntimeVirtualTexture(class URuntimeVirtualTextureComponent* Component) {}
-
+	virtual void AddRuntimeVirtualTexture(URuntimeVirtualTextureComponent* Component) {}
 	/** Removes a runtime virtual texture object from the scene. */
-	virtual void RemoveRuntimeVirtualTexture(class URuntimeVirtualTextureComponent* Component) {}
-
+	virtual void RemoveRuntimeVirtualTexture(URuntimeVirtualTextureComponent* Component) {}
 	/* Get the bitmasks describing which virtual texture objects will hide the associated primitives. */
 	virtual void GetRuntimeVirtualTextureHidePrimitiveMask(uint8& bHideMaskEditor, uint8& bHideMaskGame) const {}
-
-	UE_DEPRECATED(5.6, "Use the alternate prototype with the Priority param")
-	virtual void InvalidateRuntimeVirtualTexture(class URuntimeVirtualTextureComponent* Component, FBoxSphereBounds const& WorldBounds) {}
-
-	/** Invalidates pages in a runtime virtual texture object. 
+	
+	/** 
+	 * Invalidates pages in a runtime virtual texture object. 
 	 * @param Component RVT component containing the runtime virtual texture to invalidate
 	 * @param WorldBounds World-space bounds of the area of the runtime virtual texture to invalidate
 	 * @param InvalidatePriority Ensures the corresponding pages get processed in priority. This allows increased responsiveness when 
 	 *  there are more pages being updated than can be handled in a given frame (when throttling) 
 	 */
-	virtual void InvalidateRuntimeVirtualTexture(class URuntimeVirtualTextureComponent* Component, FBoxSphereBounds const& WorldBounds, EVTInvalidatePriority InvalidatePriority) {}
+	virtual void InvalidateRuntimeVirtualTexture(URuntimeVirtualTextureComponent* Component, FBoxSphereBounds const& WorldBounds, EVTInvalidatePriority InvalidatePriority) {}
+	UE_DEPRECATED(5.6, "Use the alternate prototype with the Priority param")
+	virtual void InvalidateRuntimeVirtualTexture(URuntimeVirtualTextureComponent* Component, FBoxSphereBounds const& WorldBounds) {}
+
+	/** Request preload of an area of a runtime virtual texture at a given mip level. */
+	virtual void RequestPreloadRuntimeVirtualTexture(class URuntimeVirtualTextureComponent* Component, FBoxSphereBounds const& WorldBounds, int32 Level) {}
 
 	/** Mark scene as needing to restart path tracer accumulation. */
 	virtual void InvalidatePathTracedOutput() {}

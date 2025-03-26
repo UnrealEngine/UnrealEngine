@@ -252,6 +252,14 @@ void URuntimeVirtualTextureComponent::Invalidate(FBoxSphereBounds const& InWorld
 	}
 }
 
+void URuntimeVirtualTextureComponent::RequestPreload(FBoxSphereBounds const& InWorldBounds, int32 InLevel)
+{
+	if (GetScene() != nullptr)
+	{
+		GetScene()->RequestPreloadRuntimeVirtualTexture(this, InWorldBounds, InLevel);
+	}
+}
+
 FBoxSphereBounds URuntimeVirtualTextureComponent::CalcBounds(const FTransform& LocalToWorld) const
 {
 	return FBoxSphereBounds(FBox(FVector(0.f, 0.f, 0.f), FVector(1.f, 1.f, 1.f))).TransformBy(LocalToWorld);

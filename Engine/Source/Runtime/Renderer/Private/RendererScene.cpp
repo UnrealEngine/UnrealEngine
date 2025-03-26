@@ -3699,6 +3699,19 @@ void FScene::FlushDirtyRuntimeVirtualTextures()
 	}
 }
 
+void FScene::RequestPreloadRuntimeVirtualTexture(class URuntimeVirtualTextureComponent* Component, FBoxSphereBounds const& WorldBounds, int32 Level)
+{
+	if (Component->SceneProxy != nullptr)
+	{
+		FRuntimeVirtualTextureSceneProxy* SceneProxy = Component->SceneProxy;
+		ENQUEUE_RENDER_COMMAND(PreloadRuntimeVirtualTextureCommand)(
+			[SceneProxy, WorldBounds, Level](FRHICommandListBase&)
+		{
+			SceneProxy->RequestPreload(WorldBounds, Level);
+		});
+	}
+}
+
 void FScene::InvalidatePathTracedOutput()
 {
 	// NOTE: this is an atomic, so this function is ok to call from any thread
