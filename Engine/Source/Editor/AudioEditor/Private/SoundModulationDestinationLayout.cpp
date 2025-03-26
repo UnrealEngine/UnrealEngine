@@ -611,6 +611,7 @@ void FSoundModulationDefaultRoutingSettingsLayoutCustomization::CustomizeChildre
 		if (!bEditingSourceBus)
 		{
 			ChildBuilder.AddProperty(PitchRouting);
+			ChildBuilder.AddProperty(PitchHandle).Visibility(ShowModSettings(PitchRouting));
 		}
 
 		ChildBuilder.AddProperty(HighpassRouting);
