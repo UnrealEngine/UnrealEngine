@@ -193,7 +193,7 @@ private:
 	/** Filters needed for filtering the assets */
 	TSharedPtr< FAssetFilterCollectionType > FilterCollection;
 	TSharedPtr<class FAssetTextFilter> TextFilter;
-	TSharedPtr<FFilter_HideOtherDevelopers> OtherDevelopersFilter;
+	TSharedPtr<FFilter_HideOtherDevelopers> HideOtherDevelopersFilter;
 
 	EAssetTypeCategories::Type DefaultFilterMenuExpansion;
 
