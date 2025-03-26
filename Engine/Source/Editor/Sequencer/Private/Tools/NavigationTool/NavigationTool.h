@@ -48,7 +48,7 @@ public:
 
 	void ForEachProvider(const TFunction<bool(const TSharedRef<FNavigationToolProvider>& InToolProvider)>& InPredicate);
 
-	void LoadAllProviderStates();
+	void LoadAllProviderStates(const bool bInRefreshTool = true);
 	void SaveAllProviderStates();
 
 	bool CanProcessSequenceSpawn(UMovieSceneSequence* const InSequence) const;

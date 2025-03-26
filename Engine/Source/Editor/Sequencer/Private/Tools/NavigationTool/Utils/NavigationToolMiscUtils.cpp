@@ -4,6 +4,7 @@
 #include "ISequencer.h"
 #include "ISourceControlModule.h"
 #include "ISourceControlProvider.h"
+#include "Evaluation/MovieSceneEvaluationTemplateInstance.h"
 #include "Sections/MovieSceneSubSection.h"
 #include "Tools/NavigationTool/INavigationTool.h"
 #include "UObject/Package.h"
@@ -11,7 +12,7 @@
 namespace UE::Sequencer::NavigationTool
 {
 
-FSourceControlStatePtr GetSourceControlState(UPackage* const InPackage)
+FSourceControlStatePtr FindSourceControlState(UPackage* const InPackage)
 {
 	if (!IsValid(InPackage))
 	{
@@ -33,9 +34,9 @@ FSourceControlStatePtr GetSourceControlState(UPackage* const InPackage)
 	return SourceControlProvider.GetState(InPackage, EStateCacheUsage::Use);
 }
 
-const FSlateBrush* GetSourceControlStatusBrush(UPackage* const InPackage)
+const FSlateBrush* FindSourceControlStatusBrush(UPackage* const InPackage)
 {
-	if (const FSourceControlStatePtr SourceControlState = GetSourceControlState(InPackage))
+	if (const FSourceControlStatePtr SourceControlState = FindSourceControlState(InPackage))
 	{
 		const FSlateIcon Icon = SourceControlState->GetIcon();
 		if (Icon.IsSet())
@@ -46,9 +47,9 @@ const FSlateBrush* GetSourceControlStatusBrush(UPackage* const InPackage)
 	return nullptr;
 }
 
-FText GetSourceControlStatusText(UPackage* const InPackage)
+FText FindSourceControlStatusText(UPackage* const InPackage)
 {
-	if (const FSourceControlStatePtr SourceControlState = GetSourceControlState(InPackage))
+	if (const FSourceControlStatePtr SourceControlState = FindSourceControlState(InPackage))
 	{
 		return SourceControlState->GetDisplayTooltip();
 	}
@@ -76,6 +77,26 @@ void FocusSequence(const INavigationTool& InTool, UMovieSceneSequence& InSequenc
 	{
 		Sequencer->FocusSequenceInstance(*SubSection);
 	}
+}
+
+FMovieSceneSequenceID ResolveSequenceID(ISequencer& InSequencer, UMovieSceneSequence* const InSequence)
+{
+	if (FMovieSceneEvaluationState* const EvaluationState = InSequencer.GetSharedPlaybackState()->FindCapability<FMovieSceneEvaluationState>())
+	{
+		return EvaluationState->FindSequenceId(InSequence);
+	}
+	return FMovieSceneSequenceID();
+}
+
+TArrayView<TWeakObjectPtr<>> ResolveBoundObjects(ISequencer& InSequencer
+	, UMovieSceneSequence* const InSequence, const FGuid& InBindingId)
+{
+	if (FMovieSceneEvaluationState* const EvaluationState = InSequencer.GetSharedPlaybackState()->FindCapability<FMovieSceneEvaluationState>())
+	{
+		const FMovieSceneSequenceIDRef SequenceID = EvaluationState->FindSequenceId(InSequence);
+		return InSequencer.FindBoundObjects(InBindingId, SequenceID);
+	}
+	return TArrayView<TWeakObjectPtr<>>();
 }
 
 }

@@ -18,6 +18,7 @@ public:
 	//~ Begin INavigationToolProvider
 
 	SEQUENCER_API virtual void OnExtendColumnViews(TSet<FNavigationToolColumnView>& OutColumnViews) override;
+	SEQUENCER_API virtual void OnExtendBuiltInFilters(TArray<FNavigationToolBuiltInFilterParams>& OutFilterParams) override;
 
 	SEQUENCER_API virtual bool ShouldLockTool() const override { return false; }
 	SEQUENCER_API virtual bool ShouldHideItem(const FNavigationToolItemPtr& InItem) const override { return false; }
@@ -36,9 +37,11 @@ public:
 	void EnsureToolViewCount(const INavigationTool& InTool, const int32 InToolViewId);
 
 	const TArray<FName>& GetExtendedColumnViewNames() const;
+	const TArray<FName>& GetExtendedBuiltInFilterNames() const;
 
 protected:
 	TArray<FName> ExtendedColumnViewNames;
+	TArray<FName> ExtendedBuiltInFilterNames;
 };
 
 }

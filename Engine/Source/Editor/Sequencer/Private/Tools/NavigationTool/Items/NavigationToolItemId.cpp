@@ -2,7 +2,7 @@
 
 #include "Tools/NavigationTool/Items/NavigationToolItemId.h"
 #include "MovieSceneSequence.h"
-#include "Sections/MovieSceneSubSection.h"
+#include "MovieSceneSection.h"
 #include "Tools/NavigationTool/Items/INavigationToolItem.h"
 #include "Tools/NavigationTool/Items/NavigationToolItem.h"
 
@@ -51,8 +51,9 @@ FNavigationToolItemId::FNavigationToolItemId(const FNavigationToolItemPtr& InPar
 
 FNavigationToolItemId::FNavigationToolItemId(const FNavigationToolItemPtr& InParentItem
 	, const UMovieSceneSequence* const InSequence
-	, const UMovieSceneSubSection* const InSubSection
-	, const int32 InSectionIndex)
+	, const UMovieSceneSection* const InSection
+	, const int32 InSectionIndex
+	, const FString& InReferenceId)
 {
 	check(InSequence);
 
@@ -63,10 +64,15 @@ FNavigationToolItemId::FNavigationToolItemId(const FNavigationToolItemPtr& InPar
 
 	AddSeparatedSegment(Id, GetObjectPath(InSequence));
 
-	if (InSubSection)
+	if (InSection)
 	{
-		AddSeparatedSegment(Id, GetObjectPath(InSubSection));
+		AddSeparatedSegment(Id, GetObjectPath(InSection));
 		AddSeparatedSegment(Id, FString::FromInt(InSectionIndex));
+	}
+
+	if (!InReferenceId.IsEmpty())
+	{
+		AddSeparatedSegment(Id, InReferenceId);
 	}
 }
 

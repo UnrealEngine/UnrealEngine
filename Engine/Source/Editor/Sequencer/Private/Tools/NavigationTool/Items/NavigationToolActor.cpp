@@ -12,6 +12,8 @@
 #include "Tools/NavigationTool/ItemProxies/NavigationToolComponentProxy.h"
 #include "Tools/NavigationTool/NavigationTool.h"
 #include "Tools/NavigationTool/NavigationToolSettings.h"
+#include "Tools/NavigationTool/Utils/NavigationToolMiscUtils.h"
+#include "Tools/NavigationTool/Utils/NavigationToolMovieSceneUtils.h"
 
 #define LOCTEXT_NAMESPACE "NavigationToolActor"
 
@@ -20,14 +22,9 @@ namespace UE::Sequencer::NavigationTool
 
 FNavigationToolActor::FNavigationToolActor(INavigationTool& InTool
 	, const FNavigationToolItemPtr& InParentItem
-	, const FMovieSceneBinding& InBinding
-	, UObject* const InObject
-	, const FNavigationToolItemPtr& InReferencingItem)
-	: Super(InTool
-	, InParentItem
-	, InBinding
-	, InObject
-	, InReferencingItem)
+	, const TSharedPtr<FNavigationToolSequence>& InParentSequenceItem
+	, const FMovieSceneBinding& InBinding)
+	: Super(InTool, InParentItem, InParentSequenceItem, InBinding)
 {
 }
 
@@ -35,19 +32,19 @@ void FNavigationToolActor::FindChildren(TArray<FNavigationToolItemPtr>& OutChild
 {
 	Super::FindChildren(OutChildren, bInRecursive);
 
-	AActor* const ThisBoundActor = GetActor();
-	if (!IsValid(ThisBoundActor))
+	const AActor* const ThisActor = GetActor();
+	if (!IsValid(ThisActor))
 	{
 		return;
 	}
 
-	const TSharedPtr<FNavigationToolSequence> SequenceParentItem = StaticCastSharedPtr<FNavigationToolSequence>(WeakReferencingItem.Pin());
-	if (!SequenceParentItem.IsValid())
+	const TSharedPtr<FNavigationToolSequence> ParentSequenceItem = WeakParentSequenceItem.Pin();
+	if (!ParentSequenceItem.IsValid())
 	{
 		return;
 	}
 
-	UMovieSceneSequence* const Sequence = SequenceParentItem->GetSequence();
+	UMovieSceneSequence* const Sequence = ParentSequenceItem->GetSequence();
 	if (!IsValid(Sequence))
 	{
 		return;
@@ -65,23 +62,23 @@ void FNavigationToolActor::FindChildren(TArray<FNavigationToolItemPtr>& OutChild
 		return;
 	}
 
-	const TSharedRef<FNavigationToolBinding> SharedThisRef = SharedThis(this);
+	const TSharedRef<FNavigationToolActor> SharedThisRef = SharedThis(this);
 
-	TArray<FMovieSceneBinding>& Bindings = MovieScene->GetBindings();
-	Bindings.Sort([](const FMovieSceneBinding& InA, const FMovieSceneBinding& InB)
-		{
-			return InA.GetSortingOrder() < InB.GetSortingOrder();
-		});
-
+	const TArray<FMovieSceneBinding> Bindings = ParentSequenceItem->GetSortedBindings();
 	for (const FMovieSceneBinding& CurrentBinding : Bindings)
 	{
-		UObject* const BoundObject = Sequencer->FindSpawnedObjectOrTemplate(CurrentBinding.GetObjectGuid());
-		if (IsValid(BoundObject))
+		const FGuid& CurrentBindingGuid = CurrentBinding.GetObjectGuid();
+		const UClass* const CurrentObjectClass = GetBindingObjectClass(*MovieScene, CurrentBindingGuid);
+		if (CurrentObjectClass && CurrentObjectClass->IsChildOf<UActorComponent>())
 		{
-			UActorComponent* const Component = Cast<UActorComponent>(BoundObject);
-			if (IsValid(Component) && Component->GetOwner() == ThisBoundActor)
+			const TArrayView<TWeakObjectPtr<>> WeakBoundObjects = ResolveBoundObjects(*Sequencer, Sequence, CurrentBindingGuid);
+			const TWeakObjectPtr<> CurrentBoundObject = WeakBoundObjects.IsEmpty() ? nullptr : WeakBoundObjects[0];
+
+			const UActorComponent* const CurrentBoundActorComponent = Cast<UActorComponent>(CurrentBoundObject);
+			if (IsValid(CurrentBoundActorComponent) && CurrentBoundActorComponent->GetOwner() == ThisActor)
 			{
-				const FNavigationToolItemPtr NewItem = Tool.FindOrAdd<FNavigationToolComponent>(GetProvider(), SharedThisRef, CurrentBinding, BoundObject, SharedThisRef);
+				const FNavigationToolItemPtr NewItem = Tool.FindOrAdd<FNavigationToolComponent>(GetProvider()
+					, SharedThisRef, WeakParentSequenceItem.Pin(), CurrentBinding);
 				OutChildren.Add(NewItem);
 				if (bInRecursive)
 				{
@@ -105,8 +102,17 @@ void FNavigationToolActor::GetItemProxies(TArray<TSharedPtr<FNavigationToolItemP
 bool FNavigationToolActor::IsAllowedInTool() const
 {
 	FNavigationTool& ToolPrivate = static_cast<FNavigationTool&>(Tool);
-	const bool bIsAllowed = ToolPrivate.IsObjectAllowedInTool(GetActor());
-	return bIsAllowed;
+
+	const AActor* const UnderlyingActor = GetActor();
+	if (!IsValid(UnderlyingActor))
+	{
+		// Always allow unbound binding items
+		return true;
+	}
+
+	const bool bActorAllowed = ToolPrivate.IsObjectAllowedInTool(UnderlyingActor);
+
+	return bActorAllowed;
 }
 
 ENavigationToolItemViewMode FNavigationToolActor::GetSupportedViewModes(const INavigationToolView& InToolView) const
@@ -114,18 +120,10 @@ ENavigationToolItemViewMode FNavigationToolActor::GetSupportedViewModes(const IN
 	return ENavigationToolItemViewMode::ItemTree | ENavigationToolItemViewMode::HorizontalItemList;
 }
 
-FText FNavigationToolActor::GetDisplayName() const
-{
-	if (const AActor* const UnderlyingActor = GetActor())
-	{
-		return FText::FromString(UnderlyingActor->GetActorLabel());
-	}
-	return FText::GetEmpty();
-}
-
 TArray<FName> FNavigationToolActor::GetTags() const
 {
-	if (AActor* const UnderlyingActor = GetActor())
+	const AActor* const UnderlyingActor = GetActor();
+	if (IsValid(UnderlyingActor))
 	{
 		return UnderlyingActor->Tags;
 	}
@@ -134,7 +132,8 @@ TArray<FName> FNavigationToolActor::GetTags() const
 
 bool FNavigationToolActor::GetVisibility() const
 {
-	if (const AActor* const UnderlyingActor = GetActor())
+	const AActor* const UnderlyingActor = GetActor();
+	if (IsValid(UnderlyingActor))
 	{
 		return !UnderlyingActor->IsTemporarilyHiddenInEditor(true);
 	}
@@ -143,7 +142,8 @@ bool FNavigationToolActor::GetVisibility() const
 
 void FNavigationToolActor::OnVisibilityChanged(const bool bInNewVisibility)
 {
-	if (AActor* const UnderlyingActor = GetActor())
+	AActor* const UnderlyingActor = GetActor();
+	if (IsValid(UnderlyingActor))
 	{
 		UnderlyingActor->SetIsTemporarilyHiddenInEditor(!bInNewVisibility);
 	}
@@ -177,7 +177,7 @@ bool FNavigationToolActor::Rename(const FString& InName)
 
 AActor* FNavigationToolActor::GetActor() const
 {
-	return WeakObject.IsValid() ? Cast<AActor>(WeakObject.Get(IsIgnoringPendingKill())) : nullptr;
+	return WeakBoundObject.IsValid() ? Cast<AActor>(GetCachedBoundObject()) : nullptr;
 }
 
 }

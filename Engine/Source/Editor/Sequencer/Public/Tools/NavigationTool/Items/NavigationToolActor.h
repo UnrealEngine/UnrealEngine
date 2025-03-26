@@ -21,9 +21,8 @@ public:
 
 	FNavigationToolActor(INavigationTool& InTool
 		, const FNavigationToolItemPtr& InParentItem
-		, const FMovieSceneBinding& InBinding
-		, UObject* const InObject
-		, const FNavigationToolItemPtr& InReferencingItem);
+		, const TSharedPtr<FNavigationToolSequence>& InParentSequenceItem
+		, const FMovieSceneBinding& InBinding);
 
 	//~ Begin INavigationToolItem
 
@@ -34,7 +33,6 @@ public:
 	virtual ENavigationToolItemViewMode GetSupportedViewModes(const INavigationToolView& InToolView) const override;
 	virtual bool CanReceiveParentVisibilityPropagation() const override { return true; }
 
-	virtual FText GetDisplayName() const override;
 	virtual TArray<FName> GetTags() const override;
 
 	virtual bool ShowVisibility() const override { return true; }

@@ -16,36 +16,15 @@ namespace UE::Sequencer::NavigationTool
 
 FNavigationToolComponent::FNavigationToolComponent(INavigationTool& InTool
 	, const FNavigationToolItemPtr& InParentItem
-	, const FMovieSceneBinding& InBinding
-	, UObject* const InObject
-	, const FNavigationToolItemPtr& InReferencingItem)
-	: Super(InTool
-	, InParentItem
-	, InBinding
-	, InObject
-	, InReferencingItem)
+	, const TSharedPtr<FNavigationToolSequence>& InParentSequenceItem
+	, const FMovieSceneBinding& InBinding)
+	: Super(InTool, InParentItem, InParentSequenceItem, InBinding)
 {
 }
 
 void FNavigationToolComponent::FindChildren(TArray<FNavigationToolItemPtr>& OutChildren, const bool bInRecursive)
 {
 	Super::FindChildren(OutChildren, bInRecursive);
-
-	/*const TSharedRef<FNavigationToolComponent> SharedThisRef = SharedThis(this);
-
-	for (UMovieSceneTrack* const Track : Binding.GetTracks())
-	{
-		const TArray<UMovieSceneSection*>& AllSections = Track->GetAllSections();
-		for (int32 SectionIndex = 0; SectionIndex < AllSections.Num(); ++SectionIndex)
-		{
-			const FNavigationToolItemPtr NewItem = Tool.FindOrAdd<FNavigationToolTrack>(GetProvider(), SharedThisRef, Track, Sequence, AllSections[SectionIndex], SectionIndex);
-			OutChildren.Add(NewItem);
-			if (bInRecursive)
-			{
-				NewItem->FindChildren(OutChildren, bInRecursive);
-			}
-		}
-	}*/
 }
 
 void FNavigationToolComponent::GetItemProxies(TArray<TSharedPtr<FNavigationToolItemProxy>>& OutItemProxies)
@@ -65,14 +44,17 @@ bool FNavigationToolComponent::IsAllowedInTool() const
 {
 	FNavigationTool& ToolPrivate = static_cast<FNavigationTool&>(Tool);
 
-	// Make sure Owner is Allowed (this also returns false if Owner is invalid)
 	const UActorComponent* const UnderlyingComponent = GetComponent();
-	if (!IsValid(UnderlyingComponent) || !ToolPrivate.IsObjectAllowedInTool(UnderlyingComponent->GetOwner()))
+	if (!IsValid(UnderlyingComponent))
 	{
-		return false;
+		// Always allow unbound binding items
+		return true;
 	}
 
-	return ToolPrivate.IsObjectAllowedInTool(UnderlyingComponent);
+	const bool bOwnerAllowed = ToolPrivate.IsObjectAllowedInTool(UnderlyingComponent->GetOwner());
+	const bool bComponentAllowed = ToolPrivate.IsObjectAllowedInTool(UnderlyingComponent);
+
+	return bOwnerAllowed && bComponentAllowed;
 }
 
 ENavigationToolItemViewMode FNavigationToolComponent::GetSupportedViewModes(const INavigationToolView& InToolView) const
@@ -151,7 +133,7 @@ bool FNavigationToolComponent::Rename(const FString& InName)
 
 UActorComponent* FNavigationToolComponent::GetComponent() const
 {
-	return WeakObject.IsValid() ? Cast<UActorComponent>(WeakObject.Get(IsIgnoringPendingKill())) : nullptr;
+	return WeakBoundObject.IsValid() ? Cast<UActorComponent>(GetCachedBoundObject()) : nullptr;
 }
 
 }

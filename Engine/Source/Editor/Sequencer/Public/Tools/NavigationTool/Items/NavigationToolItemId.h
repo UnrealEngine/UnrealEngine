@@ -6,7 +6,7 @@
 #include "UObject/SoftObjectPath.h"
 
 class UMovieSceneSequence;
-class UMovieSceneSubSection;
+class UMovieSceneSection;
 class UObject;
 
 namespace UE::Sequencer::NavigationTool
@@ -17,6 +17,8 @@ class INavigationToolItem;
 /** Struct to identify an item in the Navigation Tool */
 struct SEQUENCER_API FNavigationToolItemId
 {
+	static FString GetObjectPath(const UObject* const InObject);
+
 	static FNavigationToolItemId RootId;
 
 	static constexpr const TCHAR* Separator = TEXT(",");
@@ -30,7 +32,7 @@ struct SEQUENCER_API FNavigationToolItemId
 	/**
 	 * Ctor used for Objects that appear ONCE in the Navigation Tool (e.g. an Actor or Component), so only the Object itself is needed for the Id
 	 * for objects that can appear multiple times because they're referenced multiple times, see the ctor below that takes in a Referencing Item and Referencing Id
-	 * @param InObject the object that the item represents
+	 * @param InObject The object that the item represents
 	 */
 	FNavigationToolItemId(const UObject* InObject);
 
@@ -45,36 +47,44 @@ struct SEQUENCER_API FNavigationToolItemId
 	 * [Component Path], [Material Instance Dynamic Path], [Slot Index]
 	 * "/Game/World.World:PersistentLevel.StaticMeshActor_0.StaticMeshComponent,/Game/World.World:PersistentLevel.StaticMeshActor_0.StaticMeshComponent.MaterialInstanceDynamic_0,[Slot 0]"
 	 * 
-	 * @param InObject the Object being referenced multiple times (e.g. a Material)
-	 * @param InReferencingItem the Item holding a reference to the object (e.g. a Primitive Comp referencing a Material)
-	 * @param InReferencingId the Id to differentiate this reference from other references within the same object (e.g. can be slot or property name)
+	 * @param InObject The Object being referenced multiple times (e.g. a Material)
+	 * @param InReferencingItem The Item holding a reference to the object (e.g. a Primitive Comp referencing a Material)
+	 * @param InReferencingId The Id to differentiate this reference from other references within the same object (e.g. can be slot or property name)
 	 */
 	FNavigationToolItemId(const UObject* InObject
 		, const FNavigationToolItemPtr& InReferencingItem
 		, const FString& InReferencingId);
 
 	/**
-	 * Ctor used for making the Item Id for a item proxy that will be under the given Parent Item.
+	 * Ctor used for making the Item Id for an item proxy that will be under the given Parent Item.
 	 * Used when the actual Item Proxy is not created yet, but know it's factory and want to know whether the item proxy already exists
-	 * @param InParentItem the parent item holding the item proxy
-	 * @param InItemProxyFactory the factory responsible of creating the item proxy
+	 * @param InParentItem The parent item holding the item proxy
+	 * @param InItemProxyFactory The factory responsible for creating the item proxy
 	 */
 	FNavigationToolItemId(const FNavigationToolItemPtr& InParentItem
 		, const INavigationToolItemProxyFactory& InItemProxyFactory);
 
 	/**
-	 * Ctor used for making the Item Id for a Item Proxy under the given Parent Item.
-	 * @param InParentItem the parent item holding the item proxy
-	 * @param InItemProxy the item proxy under the parent item
+	 * Ctor used for making the Item Id for an Item Proxy under the given Parent Item.
+	 * @param InParentItem The parent item holding the item proxy
+	 * @param InItemProxy The item proxy under the parent item
 	 */
 	FNavigationToolItemId(const FNavigationToolItemPtr& InParentItem
 		, const INavigationToolItem& InItemProxy);
 
-	/**  */
+	/**
+	 * Ctor used for making the Item Id for most sequence items
+	 * @param InParentItem The parent item holding the item proxy
+	 * @param InSequence The parent sequence object
+	 * @param InSection The parent section this sequence belongs to, if any
+	 * @param InSectionIndex The parent section index, if any. Should be specified if InSection is used.
+	 * @param InReferenceId The optional additional reference string
+	 */
 	FNavigationToolItemId(const FNavigationToolItemPtr& InParentItem
 		, const UMovieSceneSequence* const InSequence
-		, const UMovieSceneSubSection* const InSubSection = nullptr
-		, const int32 InSectionIndex = 0);
+		, const UMovieSceneSection* const InSection = nullptr
+		, const int32 InSectionIndex = 0
+		, const FString& InReferenceId = FString());
 
 	FNavigationToolItemId(const FNavigationToolItemId& Other);
 	FNavigationToolItemId(FNavigationToolItemId&& Other) noexcept;
@@ -95,8 +105,6 @@ struct SEQUENCER_API FNavigationToolItemId
 	FString GetStringId() const;
 
 private:
-	static FString GetObjectPath(const UObject* const InObject);
-
 	static void AddSeparatedSegment(FString& OutString, const FString& InSegment);
 
 	void CalculateTypeHash();

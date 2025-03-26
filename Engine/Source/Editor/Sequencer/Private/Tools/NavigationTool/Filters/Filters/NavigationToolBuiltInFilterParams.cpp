@@ -172,19 +172,27 @@ FNavigationToolBuiltInFilterParams FNavigationToolBuiltInFilterParams::CreateSeq
 		, { ULevelSequence::StaticClass(), UMovieSceneSequence::StaticClass() }
 		, ENavigationToolFilterMode::MatchesType
 		, FSlateIconFinder::FindIconForClass(ALevelSequenceActor::StaticClass()).GetIcon()
-		, LOCTEXT("SequenceFilterDisplayName", "Level Sequence")
+		, LOCTEXT("LevelSequenceFilterDisplayName", "Level Sequence")
 		, LOCTEXT("LevelSequenceFilterTooltip", "Level Sequence"));
+}
+
+FNavigationToolBuiltInFilterParams FNavigationToolBuiltInFilterParams::CreateTrackFilter()
+{
+	return FNavigationToolBuiltInFilterParams(TEXT("Track")
+		, { UE::Sequencer::NavigationTool::FNavigationToolTrack::GetStaticTypeId() }
+		, { UMovieSceneTrack::StaticClass() }
+		, ENavigationToolFilterMode::MatchesType
+		, FSlateIconFinder::FindIconForClass(UMovieSceneTrack::StaticClass()).GetIcon()
+		, LOCTEXT("TrackFilterDisplayName", "Track")
+		, LOCTEXT("TrackFilterTooltip", "Track"));
 }
 
 FNavigationToolBuiltInFilterParams FNavigationToolBuiltInFilterParams::CreateBindingFilter()
 {
 	return FNavigationToolBuiltInFilterParams(TEXT("Binding")
-		, {
-			UE::Sequencer::NavigationTool::FNavigationToolBinding::GetStaticTypeId()
-			,
-			UE::Sequencer::NavigationTool::FNavigationToolActor::GetStaticTypeId()
-			,
-			UE::Sequencer::NavigationTool::FNavigationToolComponent::GetStaticTypeId() }
+		, { UE::Sequencer::NavigationTool::FNavigationToolBinding::GetStaticTypeId()
+			, UE::Sequencer::NavigationTool::FNavigationToolActor::GetStaticTypeId()
+			, UE::Sequencer::NavigationTool::FNavigationToolComponent::GetStaticTypeId() }
 		, { }
 		, ENavigationToolFilterMode::MatchesType
 		, nullptr

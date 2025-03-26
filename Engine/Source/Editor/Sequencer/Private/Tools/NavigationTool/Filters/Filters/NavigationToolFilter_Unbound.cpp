@@ -44,15 +44,14 @@ FString FNavigationToolFilter_Unbound::GetName() const
 
 bool FNavigationToolFilter_Unbound::PassesFilter(FNavigationToolFilterType InItem) const
 {
-	const FNavigationToolBinding* const BindingItem = InItem->CastTo<FNavigationToolBinding>();
+	FNavigationToolBinding* const BindingItem = InItem->CastTo<FNavigationToolBinding>();
 	if (!BindingItem)
 	{
 		return false;
 	}
 
-	UObject* const BoundObject = BindingItem->FindBoundObject();
-
-	return IsValid(BoundObject);
+	const UObject* const BoundObject = BindingItem->GetCachedBoundObject();
+	return !IsValid(BoundObject);
 }
 
 }

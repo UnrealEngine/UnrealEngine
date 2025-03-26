@@ -54,6 +54,9 @@ protected:
 	INavigationTool& OwnerTool;
 
 	FName NavigationToolTabId;
+
+	/** State variable to help the dock tab know when it should save its visibility */
+	bool bShuttingDown = false;
 };
 
 }

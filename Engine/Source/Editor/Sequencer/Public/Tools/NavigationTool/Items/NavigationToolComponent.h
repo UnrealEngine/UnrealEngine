@@ -21,9 +21,8 @@ public:
 
 	FNavigationToolComponent(INavigationTool& InTool
 		, const FNavigationToolItemPtr& InParentItem
-		, const FMovieSceneBinding& InBinding
-		, UObject* const InObject
-		, const FNavigationToolItemPtr& InReferencingItem);
+		, const TSharedPtr<FNavigationToolSequence>& InParentSequenceItem
+		, const FMovieSceneBinding& InBinding);
 
 	//~ Begin INavigationToolItem
 

@@ -11,27 +11,30 @@
 namespace UE::Sequencer::NavigationTool
 {
 
+class FNavigationToolSequence;
+
 /**
  * Navigation Tool Item representing a Sequence binding
  */
 class SEQUENCER_API FNavigationToolBinding
-	: public FNavigationToolObject
+	: public FNavigationToolItem
 	, public IRenameableExtension
 	//, public ISequenceLockableExtension
 {
 public:
 	UE_NAVIGATIONTOOL_INHERITS_WITH_SUPER(FNavigationToolBinding
-		, FNavigationToolObject
+		, FNavigationToolItem
 		, IRenameableExtension
 		/*, ISequenceLockableExtension*/);
 
 	FNavigationToolBinding(INavigationTool& InTool
 		, const FNavigationToolItemPtr& InParentItem
-		, const FMovieSceneBinding& InBinding
-		, UObject* const InObject
-		, const FNavigationToolItemPtr& InReferencingItem);
+		, const TSharedPtr<FNavigationToolSequence>& InParentSequenceItem
+		, const FMovieSceneBinding& InBinding);
 
 	//~ Begin INavigationToolItem
+
+	virtual bool IsItemValid() const override;
 
 	virtual void FindChildren(TArray<FNavigationToolItemPtr>& OutChildren, const bool bInRecursive) override;
 
@@ -39,15 +42,20 @@ public:
 	virtual bool ShouldSort() const override { return false; }
 
 	virtual FText GetDisplayName() const override;
-	virtual const FSlateBrush* GetDefaultIconBrush() const override;
+	virtual FText GetClassName() const override;
 	virtual FSlateIcon GetIcon() const override;
 	virtual FText GetIconTooltipText() const override;
+	virtual FLinearColor GetItemBrushColor() const override;
 
 	virtual bool IsSelected(const FNavigationToolScopedSelection& InSelection) const override;
 	virtual void Select(FNavigationToolScopedSelection& InSelection) const override;
+	virtual void OnSelect() override;
+	virtual void OnDoubleClick() override;
 
 	virtual bool CanDelete() const override;
 	virtual bool Delete() override;
+
+	virtual FNavigationToolItemId CalculateItemId() const override;
 
 	//~ End INavigationToolItem
 
@@ -61,14 +69,24 @@ public:
 	//virtual void SetIsLocked(const bool bInIsLocked) override;
 	//~ End ISequenceLockableExtension
 
+	const UClass* GetBoundObjectClass() const;
+
 	const FMovieSceneBinding& GetBinding() const;
 
-	UObject* FindBoundObject() const;
+	/** @return The cached object that is bound in sequencer. */
+	UObject* GetCachedBoundObject() const;
+
+	/** Caches the object if it's not already been cached and returns the result. */
+	UObject* CacheBoundObject();
 
 protected:
-	FSlateIcon Icon;
+	TWeakPtr<FNavigationToolSequence> WeakParentSequenceItem;
 
 	FMovieSceneBinding Binding;
+
+	TWeakObjectPtr<> WeakBoundObject;
+
+	FSlateIcon Icon;
 };
 
 }

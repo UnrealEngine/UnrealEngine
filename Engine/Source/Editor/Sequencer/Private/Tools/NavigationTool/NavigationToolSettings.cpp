@@ -120,6 +120,25 @@ FNavigationToolColumnView* UNavigationToolSettings::FindCustomColumnView(const F
 	return nullptr;
 }
 
+void UNavigationToolSettings::SetBuiltInFilterEnabled(const FName InFilterName, const bool bInEnabled)
+{
+	if (InFilterName.IsNone())
+	{
+		return;
+	}
+
+	if (bInEnabled)
+	{
+		EnabledBuiltInFilters.Add(InFilterName);
+	}
+	else
+	{
+		EnabledBuiltInFilters.Remove(InFilterName);
+	}
+
+	SaveConfig();
+}
+
 FSequencerFilterBarConfig& UNavigationToolSettings::FindOrAddFilterBar(const FName InIdentifier, const bool bInSaveConfig)
 {
 	FSequencerFilterBarConfig& FilterBarSettings = NavigationToolFilterBars.FindOrAdd(InIdentifier);

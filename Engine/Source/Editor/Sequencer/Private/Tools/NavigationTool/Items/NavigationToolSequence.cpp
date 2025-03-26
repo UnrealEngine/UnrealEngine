@@ -66,26 +66,23 @@ void FNavigationToolSequence::FindChildren(TArray<FNavigationToolItemPtr>& OutCh
 		return;
 	}
 
-	const TSharedPtr<ISequencer> Sequencer = Tool.GetSequencer();
-	if (!Sequencer.IsValid())
-	{
-		return;
-	}
-
 	const TSharedRef<FNavigationToolSequence> SharedThisRef = SharedThis(this);
 
-	for (UMovieSceneTrack* const Track : MovieScene->GetTracks())
+	const TArray<UMovieSceneTrack*> MovieSceneTracks = MovieScene->GetTracks();
+	for (UMovieSceneTrack* const Track : MovieSceneTracks)
 	{
 		FNavigationToolItemPtr NewItem;
 
 		UMovieSceneSubTrack* const SubTrack = Cast<UMovieSceneSubTrack>(Track);
 		if (IsValid(SubTrack))
 		{
-			NewItem = Tool.FindOrAdd<FNavigationToolSubTrack>(GetProvider(), SharedThisRef, SubTrack, Sequence, WeakSubSection, SubSectionIndex);
+			NewItem = Tool.FindOrAdd<FNavigationToolSubTrack>(GetProvider()
+				, SharedThisRef, SubTrack, Sequence, WeakSubSection, SubSectionIndex);
 		}
 		else if (IsValid(Track))
 		{
-			NewItem = Tool.FindOrAdd<FNavigationToolTrack>(GetProvider(), SharedThisRef, Track, Sequence, WeakSubSection, SubSectionIndex);
+			NewItem = Tool.FindOrAdd<FNavigationToolTrack>(GetProvider()
+				, SharedThisRef, Track, Sequence, WeakSubSection, SubSectionIndex);
 		}
 
 		if (NewItem.IsValid())
@@ -98,26 +95,20 @@ void FNavigationToolSequence::FindChildren(TArray<FNavigationToolItemPtr>& OutCh
 		}
 	}
 
-	TArray<FMovieSceneBinding>& Bindings = MovieScene->GetBindings();
-	Bindings.Sort([](const FMovieSceneBinding& InA, const FMovieSceneBinding& InB)
-		{
-			return InA.GetSortingOrder() < InB.GetSortingOrder();
-		});
-
 	// Only show actor bindings for a Sequence
+	const TArray<FMovieSceneBinding> Bindings = GetSortedBindings();
 	for (const FMovieSceneBinding& Binding : Bindings)
 	{
-		UObject* const BoundObject = Sequencer->FindSpawnedObjectOrTemplate(Binding.GetObjectGuid());
-		if (IsValid(BoundObject))
+		const FGuid& BindingObjectGuid = Binding.GetObjectGuid();
+		const UClass* const BoundObjectClass = GetBindingObjectClass(*MovieScene, BindingObjectGuid);
+		if (BoundObjectClass && BoundObjectClass->IsChildOf<AActor>())
 		{
-			if (AActor* const Actor = Cast<AActor>(BoundObject))
+			const FNavigationToolItemPtr NewItem = Tool.FindOrAdd<FNavigationToolActor>(GetProvider()
+				, SharedThisRef, SharedThisRef, Binding);
+			OutChildren.Add(NewItem);
+			if (bInRecursive)
 			{
-				const FNavigationToolItemPtr NewItem = Tool.FindOrAdd<FNavigationToolActor>(GetProvider(), SharedThisRef, Binding, BoundObject, SharedThisRef);
-				OutChildren.Add(NewItem);
-				if (bInRecursive)
-				{
-					NewItem->FindChildren(OutChildren, bInRecursive);
-				}
+				NewItem->FindChildren(OutChildren, bInRecursive);
 			}
 		}
 	}
@@ -187,26 +178,6 @@ FSlateIcon FNavigationToolSequence::GetIcon() const
 FText FNavigationToolSequence::GetIconTooltipText() const
 {
 	return FText::GetEmpty();
-}
-
-UMovieSceneSequence* FNavigationToolSequence::GetSequence() const
-{
-	return Cast<UMovieSceneSequence>(GetObject());
-}
-
-UMovieSceneSubSection* FNavigationToolSequence::GetSubSection() const
-{
-	return WeakSubSection.IsValid() ? WeakSubSection.Get() : nullptr;
-}
-
-UMovieScene* FNavigationToolSequence::GetSequenceMovieScene() const
-{
-	UMovieSceneSequence* const Sequence = GetSequence();
-	if (IsValid(Sequence))
-	{
-		return Sequence->GetMovieScene();
-	}
-	return nullptr;
 }
 
 void FNavigationToolSequence::OnSelect()
@@ -446,7 +417,7 @@ EItemRevisionControlState FNavigationToolSequence::GetRevisionControlState() con
 		return EItemRevisionControlState::None;
 	}
 
-	const FSourceControlStatePtr RevisionControlState = GetSourceControlState(WeakSubSection->GetPackage());
+	const FSourceControlStatePtr RevisionControlState = FindSourceControlState(WeakSubSection->GetPackage());
 	if (!RevisionControlState.IsValid())
 	{
 		return EItemRevisionControlState::None;
@@ -473,7 +444,7 @@ const FSlateBrush* FNavigationToolSequence::GetRevisionControlStatusIcon() const
 		return nullptr;
 	}
 
-	return GetSourceControlStatusBrush(WeakSubSection->GetPackage());
+	return FindSourceControlStatusBrush(WeakSubSection->GetPackage());
 }
 
 FText FNavigationToolSequence::GetRevisionControlStatusText() const
@@ -489,7 +460,56 @@ FText FNavigationToolSequence::GetRevisionControlStatusText() const
 		return FText::GetEmpty();
 	}
 
-	return GetSourceControlStatusText(WeakSubSection->GetPackage());
+	return FindSourceControlStatusText(WeakSubSection->GetPackage());
+}
+
+UMovieSceneSequence* FNavigationToolSequence::GetSequence() const
+{
+	return Cast<UMovieSceneSequence>(GetObject());
+}
+
+UMovieSceneSubSection* FNavigationToolSequence::GetSubSection() const
+{
+	return WeakSubSection.IsValid() ? WeakSubSection.Get() : nullptr;
+}
+
+int32 FNavigationToolSequence::GetSubSectionIndex() const
+{
+	return SubSectionIndex;
+}
+
+UMovieScene* FNavigationToolSequence::GetSequenceMovieScene() const
+{
+	UMovieSceneSequence* const Sequence = GetSequence();
+	if (IsValid(Sequence))
+	{
+		return Sequence->GetMovieScene();
+	}
+	return nullptr;
+}
+
+TArray<FMovieSceneBinding> FNavigationToolSequence::GetSortedBindings() const
+{
+	UMovieScene* const MovieScene = GetSequenceMovieScene();
+	if (!IsValid(MovieScene))
+	{
+		return {};
+	}
+
+	TArray<FMovieSceneBinding> Bindings = MovieScene->GetBindings();
+
+	Bindings.Sort([](const FMovieSceneBinding& InA, const FMovieSceneBinding& InB)
+		{
+			const int32 SortingOrderA = InA.GetSortingOrder();
+			const int32 SortingOrderB = InB.GetSortingOrder();
+			if (SortingOrderA == SortingOrderB)
+			{
+				return InA.GetName() < InB.GetName();
+			}
+			return SortingOrderA < SortingOrderB;
+		});
+
+	return MoveTemp(Bindings);
 }
 
 }

@@ -84,6 +84,9 @@ public:
 	TSet<FNavigationToolColumnView>& GetCustomColumnViews() { return CustomColumnViews; }
 	FNavigationToolColumnView* FindCustomColumnView(const FName InColumnId);
 
+	const TSet<FName>& GetEnabledBuiltInFilters() const { return EnabledBuiltInFilters; }
+	void SetBuiltInFilterEnabled(const FName InFilterName, const bool bInEnabled);
+
 	FSequencerFilterBarConfig& FindOrAddFilterBar(const FName InIdentifier, const bool bInSaveConfig);
 	FSequencerFilterBarConfig* FindFilterBar(const FName InIdentifier);
 	bool RemoveFilterBar(const FName InIdentifier);
@@ -134,6 +137,9 @@ private:
 
 	UPROPERTY(Config)
 	TSet<FNavigationToolColumnView> CustomColumnViews;
+
+	UPROPERTY(Config)
+	TSet<FName> EnabledBuiltInFilters;
 
 	/** Saved settings for each unique filter bar instance mapped by instance identifier */
 	UPROPERTY(config, EditAnywhere, Category = "Filtering")

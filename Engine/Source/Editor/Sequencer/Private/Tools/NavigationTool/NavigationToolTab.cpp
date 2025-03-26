@@ -22,6 +22,8 @@ FNavigationToolTab::FNavigationToolTab(INavigationTool& InOwnerTool)
 
 void FNavigationToolTab::Init()
 {
+	bShuttingDown = false;
+
 	RegisterToolTab();
 
 	USequencerSettings* const SequencerSettings = GetSequencerSettings();
@@ -36,6 +38,8 @@ void FNavigationToolTab::Init()
 
 void FNavigationToolTab::Shutdown()
 {
+	bShuttingDown = true;
+
 	CloseToolTab();
 	UnregisterToolTab();
 }
@@ -62,12 +66,6 @@ bool FNavigationToolTab::IsToolTabVisible() const
 
 void FNavigationToolTab::ShowHideToolTab(const bool bInVisible)
 {
-	USequencerSettings* const SequencerSettings = GetSequencerSettings();
-	if (ensure(IsValid(SequencerSettings)))
-	{
-		SequencerSettings->SetNavigationToolVisible(bInVisible);
-	}
-
 	if (bInVisible)
 	{
 		if (const TSharedPtr<FTabManager> TabManager = GetTabManager())
@@ -178,27 +176,25 @@ TSharedRef<SDockTab> FNavigationToolTab::SpawnToolTab(const FSpawnTabArgs& InArg
 	check(ToolWidget.IsValid());
 
 	const TSharedRef<SDockTab> ToolTab = SNew(SDockTab)
-		.OnTabClosed_Lambda([](TSharedRef<SDockTab> InDockTab)
+		.OnTabClosed_Lambda([this](const TSharedRef<SDockTab> InDockTab)
 			{
-				USequencerSettings* const Settings = GetMutableDefault<USequencerSettings>();
-				if (IsValid(Settings))
+				USequencerSettings* const Settings = GetSequencerSettings();
+				if (IsValid(Settings) && !bShuttingDown)
 				{
 					Settings->SetNavigationToolVisible(false);
-					Settings->SaveConfig();
 				}
 			})
 		[
 			ToolWidget.ToSharedRef()
 		];
 
-	OwnerTool.Refresh();
-
-	// Set the Navigation Tool last visible state to restore when Sequencer is opened
-	USequencerSettings* const SequencerSettings = GetMutableDefault<USequencerSettings>();
+	USequencerSettings* const SequencerSettings = GetSequencerSettings();
 	if (IsValid(SequencerSettings))
 	{
 		SequencerSettings->SetNavigationToolVisible(true);
 	}
+
+	OwnerTool.Refresh();
 
 	return ToolTab;
 }

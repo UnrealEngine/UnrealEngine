@@ -57,8 +57,6 @@ FName FLevelSequenceNavigationToolProvider::GetDefaultColumnView() const
 
 void FLevelSequenceNavigationToolProvider::OnExtendColumns(FNavigationToolColumnExtender& OutExtender)
 {
-	FNavigationToolProvider::OnExtendColumns(OutExtender);
-
 	OutExtender.AddColumn<FNavigationToolDeactiveStateColumn>();
 	OutExtender.AddColumn<FNavigationToolMarkerVisibilityColumn>();
 	OutExtender.AddColumn<FNavigationToolLockColumn>();
@@ -78,6 +76,8 @@ void FLevelSequenceNavigationToolProvider::OnExtendColumns(FNavigationToolColumn
 	{
 		OutExtender.AddColumn<FNavigationToolRevisionControlColumn>();
 	}
+
+	FNavigationToolProvider::OnExtendColumns(OutExtender);
 }
 
 void FLevelSequenceNavigationToolProvider::OnExtendColumnViews(TSet<FNavigationToolColumnView>& OutColumnViews)
@@ -94,6 +94,8 @@ void FLevelSequenceNavigationToolProvider::OnExtendColumnViews(TSet<FNavigationT
 			FNavigationToolOutTimeColumn::GetStaticTypeId().ToName(),
 			FNavigationToolHBiasColumn::GetStaticTypeId().ToName()
 		};
+
+	FNavigationToolProvider::OnExtendColumnViews(OutColumnViews);
 }
 
 void FLevelSequenceNavigationToolProvider::OnExtendItemChildren(INavigationTool& InTool
@@ -135,7 +137,10 @@ void FLevelSequenceNavigationToolProvider::OnExtendItemChildren(INavigationTool&
 void FLevelSequenceNavigationToolProvider::OnExtendBuiltInFilters(TArray<FNavigationToolBuiltInFilterParams>& OutFilterParams)
 {
 	OutFilterParams.Add(FNavigationToolBuiltInFilterParams::CreateSequenceFilter());
+	OutFilterParams.Add(FNavigationToolBuiltInFilterParams::CreateTrackFilter());
 	OutFilterParams.Add(FNavigationToolBuiltInFilterParams::CreateBindingFilter());
+
+	FNavigationToolProvider::OnExtendBuiltInFilters(OutFilterParams);
 }
 
 FMovieSceneEditorData* FLevelSequenceNavigationToolProvider::GetRootMovieSceneEditorData(const INavigationTool& InTool) const

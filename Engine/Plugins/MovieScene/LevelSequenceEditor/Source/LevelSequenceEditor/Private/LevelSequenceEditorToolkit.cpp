@@ -319,12 +319,12 @@ void FLevelSequenceEditorToolkit::Initialize(const EToolkitMode::Type Mode, cons
 		}
 	}
 
-	// using namespace UE::Sequencer::NavigationTool;
-	// if (const TSharedPtr<INavigationTool> Tool = Sequencer->GetNavigationTool())
-	// {
-	// 	NavigationToolProvider = MakeShared<FLevelSequenceNavigationToolProvider>();
-	// 	FNavigationToolExtender::RegisterOnlyToolProvider(Tool.ToSharedRef(), NavigationToolProvider.ToSharedRef());
-	// }
+	using namespace UE::Sequencer::NavigationTool;
+	if (const TSharedPtr<INavigationTool> Tool = Sequencer->GetNavigationTool())
+	{
+		NavigationToolProvider = MakeShared<FLevelSequenceNavigationToolProvider>();
+		FNavigationToolExtender::RegisterOnlyToolProvider(Tool.ToSharedRef(), NavigationToolProvider.ToSharedRef());
+	}
 }
 
 

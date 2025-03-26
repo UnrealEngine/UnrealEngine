@@ -382,6 +382,12 @@ void FNavigationToolToolbarMenu::OnToggleGlobalFilter(const TSharedRef<FNavigati
 
 	InFilter->SetActive(bNewActiveState);
 
+	UNavigationToolSettings* const ToolSettings = GetMutableDefault<UNavigationToolSettings>();
+	if (ensure(IsValid(ToolSettings)))
+	{
+		ToolSettings->SetBuiltInFilterEnabled(InFilter->GetFilterParams().GetFilterId(), bNewActiveState);
+	}
+
 	InTool->Refresh();
 }
 

@@ -17,6 +17,17 @@ void FNavigationToolProvider::OnExtendColumnViews(TSet<FNavigationToolColumnView
 	}
 }
 
+void FNavigationToolProvider::OnExtendBuiltInFilters(TArray<FNavigationToolBuiltInFilterParams>& OutFilterParams)
+{
+	INavigationToolProvider::OnExtendBuiltInFilters(OutFilterParams);
+
+	ExtendedBuiltInFilterNames.Reset(OutFilterParams.Num());
+	for (const FNavigationToolBuiltInFilterParams& FilterParams : OutFilterParams)
+	{
+		ExtendedBuiltInFilterNames.Add(FilterParams.GetFilterId());
+	}
+}
+
 void FNavigationToolProvider::UpdateItemIdContexts(const INavigationTool& InTool)
 {
 	FNavigationToolSaveState* const SaveState = GetSaveState(InTool);
@@ -107,6 +118,11 @@ void FNavigationToolProvider::EnsureToolViewCount(const INavigationTool& InTool,
 const TArray<FName>& FNavigationToolProvider::GetExtendedColumnViewNames() const
 {
 	return ExtendedColumnViewNames;
+}
+
+const TArray<FName>& FNavigationToolProvider::GetExtendedBuiltInFilterNames() const
+{
+	return ExtendedBuiltInFilterNames;
 }
 
 TOptional<EItemDropZone> FNavigationToolProvider::OnToolItemCanAcceptDrop(const FDragDropEvent& InDragDropEvent

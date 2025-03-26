@@ -13,6 +13,7 @@
 class UMovieScene;
 class UMovieSceneSequence;
 class UMovieSceneSubSection;
+struct FMovieSceneBinding;
 
 namespace UE::Sequencer
 {
@@ -66,10 +67,6 @@ public:
 	SEQUENCER_API virtual void OnDoubleClick() override;
 	//~ End INavigationToolItem
 
-	SEQUENCER_API UMovieSceneSequence* GetSequence() const;
-	SEQUENCER_API UMovieSceneSubSection* GetSubSection() const;
-	SEQUENCER_API UMovieScene* GetSequenceMovieScene() const;
-
 	//~ Begin IRenameableExtension
 	SEQUENCER_API virtual bool CanRename() const override;
 	SEQUENCER_API virtual bool Rename(const FString& InName) override;
@@ -101,6 +98,15 @@ public:
 	SEQUENCER_API virtual const FSlateBrush* GetRevisionControlStatusIcon() const override;
 	SEQUENCER_API virtual FText GetRevisionControlStatusText() const override;
 	//~ End IRevisionControlExtension
+
+	SEQUENCER_API UMovieSceneSequence* GetSequence() const;
+
+	SEQUENCER_API UMovieSceneSubSection* GetSubSection() const;
+	SEQUENCER_API int32 GetSubSectionIndex() const;
+
+	SEQUENCER_API UMovieScene* GetSequenceMovieScene() const;
+
+	SEQUENCER_API TArray<FMovieSceneBinding> GetSortedBindings() const;
 
 protected:
 	//~Begin FNavigationToolItem

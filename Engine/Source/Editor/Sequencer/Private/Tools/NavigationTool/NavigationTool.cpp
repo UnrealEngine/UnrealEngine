@@ -54,19 +54,6 @@ void FNavigationTool::Init()
 
 	LoadAllProviderStates();
 
-	//LoadAllProviderStates()
-	{
-		GlobalFilters.Reset();
-
-		ForEachProvider([this](const TSharedRef<FNavigationToolProvider>& InProvider)
-			{
-				LoadProviderState(InProvider);
-				return true;
-			});
-
-		Refresh();
-	}
-
 	if (const TSharedPtr<FSequencer> Sequencer = StaticCastSharedPtr<FSequencer>(WeakSequencer.Pin()))
 	{
 		Sequencer->OnChannelChanged().AddSPLambda(this, [this](const FMovieSceneChannelMetaData*, UMovieSceneSection*)
@@ -142,7 +129,7 @@ void FNavigationTool::ForEachProvider(const TFunction<bool(const TSharedRef<FNav
 	FNavigationToolExtender::ForEachToolProvider(*this, InPredicate);
 }
 
-void FNavigationTool::LoadAllProviderStates()
+void FNavigationTool::LoadAllProviderStates(const bool bInRefreshTool)
 {
 	GlobalFilters.Reset();
 
@@ -152,7 +139,10 @@ void FNavigationTool::LoadAllProviderStates()
 			return true;
 		});
 
-	Refresh();
+	if (bInRefreshTool)
+	{
+		Refresh();
+	}
 }
 
 void FNavigationTool::SaveAllProviderStates()
@@ -173,41 +163,48 @@ void FNavigationTool::OnProvidersChanged(const TSharedRef<INavigationTool>& InTo
 		return;
 	}
 
+	LoadAllProviderStates(false);
+
 	if (InChangeType == ENavigationToolProvidersChangeType::Add)
 	{
 		const UNavigationToolSettings* const ToolSettings = GetDefault<UNavigationToolSettings>();
-
-		LoadProviderState(InProvider);
-
-		ForEachToolView([&InProvider](const TSharedPtr<FNavigationToolView>& InToolView)
-			{
-				InToolView->LoadViewState(InProvider);
-
-				InToolView->CreateColumns(InProvider);
-				InToolView->CreateDefaultColumnViews(InProvider);
-			});
-
-		// We apply default views *after* all columns have been created for all providers
-		if (ToolSettings->ShouldApplyDefaultColumnView())
+		if (ensure(IsValid(ToolSettings)))
 		{
+			LoadProviderState(InProvider);
+
 			ForEachToolView([&InProvider](const TSharedPtr<FNavigationToolView>& InToolView)
 				{
-					InToolView->ApplyCustomColumnView(InProvider->GetDefaultColumnView());
+					InToolView->LoadViewState(InProvider);
+
+					InToolView->CreateColumns(InProvider);
+					InToolView->CreateDefaultColumnViews(InProvider);
 				});
+
+			// We apply default views *after* all columns have been created for all providers
+			if (ToolSettings->ShouldApplyDefaultColumnView())
+			{
+				ForEachToolView([&InProvider](const TSharedPtr<FNavigationToolView>& InToolView)
+					{
+						InToolView->ApplyCustomColumnView(InProvider->GetDefaultColumnView());
+					});
+			}
 		}
 	}
 	else if (InChangeType == ENavigationToolProvidersChangeType::Remove)
 	{
 		// Remove extended column views
 		UNavigationToolSettings* const ToolSettings = GetMutableDefault<UNavigationToolSettings>();
-		TSet<FNavigationToolColumnView>& CustomColumnViews = ToolSettings->GetCustomColumnViews();
-
-		for (const FName ColumnViewName : InProvider->GetExtendedColumnViewNames())
+		if (ensure(IsValid(ToolSettings)))
 		{
-			CustomColumnViews.Remove(ColumnViewName);
-		}
+			TSet<FNavigationToolColumnView>& CustomColumnViews = ToolSettings->GetCustomColumnViews();
 
-		ToolSettings->SaveConfig();
+			for (const FName ColumnViewName : InProvider->GetExtendedColumnViewNames())
+			{
+				CustomColumnViews.Remove(ColumnViewName);
+			}
+
+			ToolSettings->SaveConfig();
+		}
 	}
 
 	Refresh();
@@ -355,6 +352,12 @@ void FNavigationTool::SaveProviderState(const TSharedRef<FNavigationToolProvider
 
 void FNavigationTool::LoadProviderState(const TSharedRef<FNavigationToolProvider>& InProvider)
 {
+	const UNavigationToolSettings* const ToolSettings = GetDefault<UNavigationToolSettings>();
+	if (!ensure(IsValid(ToolSettings)))
+	{
+		return;
+	}
+
 	InProvider->UpdateItemIdContexts(*this);
 	
 	if (FNavigationToolSaveState* const SaveState = InProvider->GetSaveState(*this))
@@ -389,7 +392,9 @@ void FNavigationTool::LoadProviderState(const TSharedRef<FNavigationToolProvider
 		{
 			const TSharedPtr<FNavigationToolBuiltInFilter> NewFilter = MakeShared<FNavigationToolBuiltInFilter>(NewFilterParams);
 
-			if (!NewFilterParams.IsEnabledByDefault())
+			const TSet<FName>& EnabledBuiltInFilters = ToolSettings->GetEnabledBuiltInFilters();
+			if (!NewFilterParams.IsEnabledByDefault()
+				&& !EnabledBuiltInFilters.Contains(NewFilterParams.GetFilterId()))
 			{
 				NewFilter->SetActive(false);
 			}

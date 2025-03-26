@@ -34,29 +34,11 @@ FNavigationToolTrack::FNavigationToolTrack(INavigationTool& InTool
 
 FNavigationToolItemId FNavigationToolTrack::CalculateItemId() const
 {
-	UMovieSceneTrack* const Track = GetTrack();
-	check(IsValid(Track));
-
-	UMovieSceneSequence* const Sequence = WeakSequence.Get();
-	check(IsValid(Sequence));
-
-	const FNavigationToolItemPtr ParentItem = GetParent();
-
-	FString NewId = ParentItem.IsValid() ? ParentItem->GetFullPath() : FString();
-
-	if (WeakSection.IsValid())
-	{
-		NewId += FSoftObjectPath(WeakSection.Get()).ToString()
-			+ FNavigationToolItemId::Separator
-			+ FString::FromInt(SubSectionIndex)
-			+ FNavigationToolItemId::Separator;
-	}
-
-	NewId += /*FSoftObjectPath(Sequence).ToString()
-		+ FNavigationToolItemId::Separator
-		+ */FSoftObjectPath(Track).ToString();
-
-	return FNavigationToolItemId(NewId);
+	return FNavigationToolItemId(GetParent()
+		, WeakSequence.Get()
+		, WeakSection.Get()
+		, SubSectionIndex
+		, FNavigationToolItemId::GetObjectPath(GetTrack()));
 }
 
 void FNavigationToolTrack::FindChildren(TArray<FNavigationToolItemPtr>& OutChildren, const bool bInRecursive)
