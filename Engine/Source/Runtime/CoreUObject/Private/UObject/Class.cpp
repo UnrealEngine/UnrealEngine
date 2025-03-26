@@ -7919,9 +7919,21 @@ UScriptStruct* TBaseStructure<FRemoteObjectId>::Get()
 	return ScriptStruct;
 }
 
-UScriptStruct* TBaseStructure<FRemoteObjectPathName>::Get()
+UScriptStruct* TBaseStructure<FRemoteObjectTables>::Get()
 {
-	static UScriptStruct* ScriptStruct = StaticGetBaseStructureInternal(TEXT("RemoteObjectPathName"));
+	static UScriptStruct* ScriptStruct = StaticGetBaseStructureInternal(TEXT("RemoteObjectTables"));
+	return ScriptStruct;
+}
+
+UScriptStruct* TBaseStructure<FPackedRemoteObjectPathName>::Get()
+{
+	static UScriptStruct* ScriptStruct = StaticGetBaseStructureInternal(TEXT("PackedRemoteObjectPathName"));
+	return ScriptStruct;
+}
+
+UScriptStruct* TBaseStructure<FRemoteObjectBytes>::Get()
+{
+	static UScriptStruct* ScriptStruct = StaticGetBaseStructureInternal(TEXT("RemoteObjectBytes"));
 	return ScriptStruct;
 }
 

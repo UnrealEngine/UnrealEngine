@@ -3406,9 +3406,12 @@ struct FRemoteObjectId
 };
 
 USTRUCT(noexport, BlueprintType)
-struct FRemoteObjectPathName
+struct FPackedRemoteObjectPathName
 {
 	GENERATED_BODY()
+
+	UPROPERTY()
+	TArray<uint16> RemoteIds;
 
 	UPROPERTY()
 	TArray<uint16> Names;
@@ -3422,15 +3425,25 @@ struct FRemoteObjectBytes
 };
 
 USTRUCT(noexport, BlueprintType)
+struct FRemoteObjectTables
+{
+	UPROPERTY()
+	TArray<FName> Names;
+
+	UPROPERTY()
+	TArray<FRemoteObjectId> RemoteIds;
+};
+
+USTRUCT(noexport, BlueprintType)
 struct FRemoteObjectData
 {
 	GENERATED_BODY()
 
 	UPROPERTY()
-	TArray<FName> Names;
+	FRemoteObjectTables Tables;
 
 	UPROPERTY()
-	TArray<FRemoteObjectPathName> PathNames;
+	TArray<FPackedRemoteObjectPathName> PathNames;
 
 	UPROPERTY()
 	TArray<FRemoteObjectBytes> Bytes;

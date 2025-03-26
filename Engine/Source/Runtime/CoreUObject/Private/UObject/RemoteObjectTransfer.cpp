@@ -21,7 +21,7 @@
 
 namespace UE::RemoteObject::Transfer
 {
-const FRemoteServerId DatabaseId(0x3ff);
+const FRemoteServerId DatabaseId(ERemoteServerIdConstants::Database);
 static TAutoConsoleVariable<bool> CVarRemoveMissingMigratedComponents(TEXT("DSTM.RemoveMissingMigratedComponents"), false, TEXT("When we receive less SubObjects (Components) than we expect, remove the extras that we have locally (assume they were removed on purpose)"));
 
 UObject* MigrateObjectFromObjectData(FRemoteObjectData& ObjectData, const FUObjectMigrationContext& MigrationContext);
@@ -744,6 +744,29 @@ void StoreObjectToDatabase(UObject* Object)
 	using namespace UE::RemoteObject::Private;
 	using namespace UE::RemoteObject::Transfer;
 
+	FRemoteObjectId ObjectId(Object);
+	if (ObjectId.IsAsset())
+	{
+		// We don't need to store assets to database since they already exist on disk so we just store their pathname so that we can reload them if needed
+		StoreAssetPath(Object);
+		return;
+	}
+
+	FRemoteServerId LocalServerId = GetGlobalServerId();
+	FRemoteServerId OwnerServerId = UE::RemoteObject::Handle::GetOwnerServerId(Object);
+	if (LocalServerId != OwnerServerId)
+	{
+		// We don't own this, and it's definitely remotely owned, just don't save it to the database
+		if (UE::RemoteObject::Handle::IsRemote(Object))
+		{
+			return;
+		}
+
+		ensureMsgf(false, TEXT("%hs was about to store non-locally-owned Object %s to Server %s's Database; making it remote instead"), __func__, *GetNameSafe(Object), *LocalServerId.ToString());
+		MarkAsRemote(Object, OwnerServerId);
+		return;
+	}
+
 	do
 	{
 		// Object could be a subobject of its outer that is going to be destroyed later (and have this function invoked on)
@@ -757,20 +780,7 @@ void StoreObjectToDatabase(UObject* Object)
 		{
 			// Let's setup a fake migration context for storing this
 			FRemoteObjectId RootObjectId = FRemoteObjectId { OutermostUnreachableRemoteReference };
-			FRemoteServerId LocalServerId = GetGlobalServerId();
-			FRemoteServerId OwnerServerId = UE::RemoteObject::Handle::GetOwnerServerId(Object);
-			if (LocalServerId != OwnerServerId)
-			{
-				// We don't own this, and it's definitely remotely owned, just don't save it to the database
-				if (UE::RemoteObject::Handle::IsRemote(Object))
-				{
-					return;
-				}
 
-				ensureMsgf(false, TEXT("%hs was about to store non-locally-owned Object %s to Server %s's Database; making it remote instead"), __func__, *GetNameSafe(Object), *LocalServerId.ToString());
-				MarkAsRemote(Object, OwnerServerId); 
-				return;
-			}
 
 			// Setup a migration context for "push migrating to the new owner: the Database Server"
 			FUObjectMigrationContext StoreToDatabaseContext{ .ObjectId = RootObjectId, .RemoteServerId = DatabaseId, .OwnerServerId = DatabaseId, .PhysicsServerId = DatabaseId, .RequestId = PushMigrationRequestId, .MigrationSide = EObjectMigrationSide::Send };
@@ -784,12 +794,9 @@ void StoreObjectToDatabase(UObject* Object)
 
 		checkf(SentObjects.Num() > 0, TEXT("PeerId:%s unable to store object %s to DatabaseId:%s"), *GetGlobalServerId().ToString(), *FRemoteObjectId(Object).ToString(), *DatabaseId.ToString());
 
-		// At this point the entire leaked object tree should be remote with the exception that its current owner server is the database
-		for (UObject* SentObject : SentObjects)
-		{
-			// MarkAsRemote also clears EInternalObjectFlags::RemoteReference flag
-			MarkAsRemote(SentObject, DatabaseId);
-		}
+		// MarkAsRemote clears EInternalObjectFlags::RemoteReference flag which will prevent re-enetring this loop with the same outermost object but 
+		// we still want to separately process its subobjects (so that they're stored as separate entries in the database) so only mark the root object as remote
+		MarkAsRemote(OutermostUnreachableRemoteReference, DatabaseId);
 
 		// It's possible that OutermostUnreachableRemoteReference no longer referenced this Object and Object hasn't been stored to disk
 		// in which case we need to repeat this loop until Object is marked as remote (and is no longer marked as RemoteReference).
@@ -848,23 +855,25 @@ UObject* FRemoteObjectReference::Resolve() const
 
 bool FRemoteObjectReference::NetSerialize(FArchive& Ar, class UPackageMap* Map, bool& bOutSuccess)
 {
+	using namespace UE::RemoteObject::Serialization;
+
 	// Serialize remote object id
 	Ar << *this;
 
-	// Serialize the pathname of the object if possible which will then be used on the receiving end to find assets loaded by both servers in memory
-	FString PathName;
+	// Serialize the pathname of the object if possible which will then be used on the receiving end to find assets loaded by both servers in memory	
+	FRemoteObjectPathName PathName;
 	if (Ar.IsSaving() && ObjectId.IsValid())
 	{		
 		if (UObject* ExistingObject = StaticFindObjectFastInternal(ObjectId))
 		{
 			UE::RemoteObject::Private::RegisterSharedObject(ExistingObject);
-			PathName = ExistingObject->GetPathName();
+			PathName = FRemoteObjectPathName(ExistingObject);
 		}
 	}
 
 	Ar << PathName;
 
-	if (Ar.IsLoading() && PathName.Len())
+	if (Ar.IsLoading() && PathName.Num())
 	{
 		// We currently can't differentiate between assets that exist on both servers which we don't want to migrate
 		// so try to find the object in memory first by its id and if it doesn't exist try to find the object by pathname
@@ -872,7 +881,7 @@ bool FRemoteObjectReference::NetSerialize(FArchive& Ar, class UPackageMap* Map, 
 		UObject* ExistingObject = StaticFindObjectFastInternal(ObjectId);
 		if (!ExistingObject)
 		{
-			ExistingObject = StaticFindObject(UObject::StaticClass(), nullptr, *PathName);
+			ExistingObject = PathName.Resolve();
 			if (ExistingObject)
 			{
 				ObjectId = FRemoteObjectId(ExistingObject);

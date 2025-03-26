@@ -4,12 +4,39 @@
 
 #include "CoreTypes.h"
 #include "Misc/AssertionMacros.h"
-#include "UObject/RemoteObjectTypes.h"
-#include "UObject/Class.h"
+#include "UObject/RemoteObjectPathName.h"
 #include "Async/Async.h"
 #include "UObject/RemoteExecutor.h"
 
 struct FUObjectMigrationContext;
+
+/**
+* Structure that holds serialized remote object data chunk (< 64KB of data) (noexport type)
+*/
+struct FRemoteObjectBytes
+{
+	TArray<uint8> Bytes;
+};
+
+/**
+* Structure that holds remote object memory (noexport type)
+*/
+struct FRemoteObjectData
+{
+	FRemoteObjectTables Tables;
+	TArray<FPackedRemoteObjectPathName> PathNames;
+	TArray<FRemoteObjectBytes> Bytes;
+
+	inline int32 GetNumBytes() const
+	{
+		int32 Num = 0;
+		for (const FRemoteObjectBytes& Chunk : Bytes)
+		{
+			Num += Chunk.Bytes.Num();
+		}
+		return Num;
+	}
+};
 
 namespace UE::RemoteObject::Transfer
 {

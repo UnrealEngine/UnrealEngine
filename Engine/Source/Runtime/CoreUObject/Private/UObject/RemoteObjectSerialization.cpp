@@ -32,13 +32,8 @@ static FAutoConsoleVariableRef CVarResetBorrowedObjects(
 	GRemoteObjectsMigrateFullHierarchy,
 	TEXT("Whether remote objects that were borrowed should be reset upon returning to their owner server instead of being reconstructed"));
 
-using FNameIndexType = FRemoteObjectPathName::FNameIndexType;
+using FNameIndexType = FPackedRemoteObjectPathName::FNameIndexType;
 
-FArchive& operator<<(FArchive& Ar, FRemoteObjectPathName& PathName)
-{
-	Ar << PathName.Names;
-	return Ar;
-}
 
 FArchive& operator<<(FArchive& Ar, FRemoteObjectBytes& Chunk)
 {
@@ -51,27 +46,29 @@ namespace UE::RemoteObject::Serialization::Disk
 
 void SerializeNameTables(FArchive& Ar, const FRemoteObjectData& InObjectData)
 {
-	FNameIndexType NumNames = IntCastChecked<FNameIndexType>(InObjectData.Names.Num());
+	FNameIndexType NumNames = IntCastChecked<FNameIndexType>(InObjectData.Tables.Names.Num());
 	Ar << NumNames;
-	for (const FName& Name : InObjectData.Names)
+	for (const FName& Name : InObjectData.Tables.Names)
 	{
 		FString NameString = Name.ToString();
 		Ar << NameString;
 	}
-	Ar << const_cast<TArray<FRemoteObjectPathName>&>(InObjectData.PathNames);
+	Ar << const_cast<TArray<FRemoteObjectId>&>(InObjectData.Tables.RemoteIds);
+	Ar << const_cast<TArray<FPackedRemoteObjectPathName>&>(InObjectData.PathNames);
 }
 
 void DeserializeNameTables(FArchive& Ar, FRemoteObjectData& OutObjectData)
 {
-	OutObjectData.Names.Reset();
+	OutObjectData.Tables.Names.Reset();
 	FNameIndexType NumNames = 0;
 	Ar << NumNames;
 	for (FNameIndexType NameIndex = 0; NameIndex < NumNames; ++NameIndex)
 	{
 		FString NameString;
 		Ar << NameString;
-		OutObjectData.Names.Add(FName(NameString, FNAME_Add));
+		OutObjectData.Tables.Names.Add(FName(NameString, FNAME_Add));
 	}
+	Ar << OutObjectData.Tables.RemoteIds;
 	Ar << OutObjectData.PathNames;
 }
 
@@ -179,29 +176,6 @@ protected:
 	FString SerializationScope;
 	TMap<FString, TMap<FProperty*, FMigratedPropertyStats>> ObjectPropertyStats;
 
-	FString PathNameToString(const FRemoteObjectPathName& PathName) const
-	{
-		TStringBuilder<256> Result;
-		for (int32 PathSegment = PathName.Names.Num() - 1; PathSegment >= 0; --PathSegment)
-		{
-			ObjectData.Names[PathName.Names[PathSegment]].AppendString(Result);
-			if (PathSegment > 0)
-			{
-				if (PathSegment != (PathName.Names.Num() - 2))
-				{
-					Result << TEXT('.');
-				}
-				else
-				{
-					// at this point the constructed path consists of /Package/Name.ObjectName so we need to use the subobject delimiter
-					// see UObjectBaseUtility::GetPathName
-					Result << SUBOBJECT_DELIMITER_CHAR;
-				}
-			}
-		}
-		return Result.ToString();
-	}
-
 	void DumpStatsToLog()
 	{
 		int64 NameTableSize = 0;
@@ -215,12 +189,12 @@ protected:
 		const int64 TotalSize = NameTableSize + ObjectData.GetNumBytes();
 
 		UE_LOG(LogRemoteObject, Log, TEXT("%s Object Data stats for %s %s (Object Data toal: %d, total: %lld):"), *GetArchiveName(), *FRemoteObjectId(RootObject).ToString(), *GetFullNameSafe(RootObject), ObjectData.GetNumBytes(), TotalSize);
-		UE_LOG(LogRemoteObject, Log, TEXT("  Name Table total size: %lld (Names: %d, Paths: %d)"), NameTableSize, ObjectData.Names.Num(), ObjectData.PathNames.Num());
+		UE_LOG(LogRemoteObject, Log, TEXT("  Name Table total size: %lld (Names: %d, RemoteIds: %d, Paths: %d)"), NameTableSize, ObjectData.Tables.Names.Num(), ObjectData.Tables.RemoteIds.Num(), ObjectData.PathNames.Num());
 
 		TArray<FString> SortedPathNames;
-		for (const FRemoteObjectPathName& PathName : ObjectData.PathNames)
+		for (const FPackedRemoteObjectPathName& PathName : ObjectData.PathNames)
 		{
-			SortedPathNames.Add(PathNameToString(PathName));
+			SortedPathNames.Add(PathName.ToString(ObjectData.Tables));
 		}
 		SortedPathNames.Sort();
 		for (const FString& PathName : SortedPathNames)
@@ -362,12 +336,15 @@ protected:
 	TSet<UObject*> SerializedObjects;
 	TMap<FName, FNameIndexType> NameMap;
 	TMap<UObject*, FNameIndexType> PathNameMap;
+	TMap<FRemoteObjectId, FNameIndexType> RemoteIdMap;
 	TMap<UObject*, UObject*>* ObjectToArchetypeMap = nullptr;
 
 public:
 
 	static FRemoteObjectReferenceInfo GetReferenceInfo(const FObjectPtr& ObjPtr, UObject* InRootObject)
 	{
+		using namespace UE::RemoteObject;
+
 		FRemoteObjectReferenceInfo Info;
 		Info.Id = ObjPtr.GetRemoteId();
 		if (ObjPtr)
@@ -377,7 +354,7 @@ public:
 				Info.Object = ObjPtr.Get();
 				Info.bIsSubobject = Info.Object->IsIn(InRootObject);
 
-				if (Info.Object == InRootObject || Info.bIsSubobject || (Info.Id.GetServerId().IsValid() && Info.Id.GetServerId() != UE::RemoteObject::GetGlobalServerId()))
+				if (Info.Object == InRootObject || Info.bIsSubobject || (Info.Id.GetServerId().IsValid() && Info.Id.GetServerId() != GetGlobalServerId() && !Info.Id.IsAsset()))
 				{
 					Info.Type = ERemoteReferenceType::IdOnly;
 				}
@@ -433,18 +410,18 @@ private:
 				Info.Id = FRemoteObjectId(Info.Object);
 			}
 
-			const bool bGloballyKnownAsset = Info.Object->HasAnyFlags(EObjectFlags::RF_ClassDefaultObject | EObjectFlags::RF_ArchetypeObject);
-			if (!bGloballyKnownAsset)
-			{
-				Info.Object->SetInternalFlags(EInternalObjectFlags::RemoteReference);
-			}
+			// Anything can be marked as a remote reference, even assets in which case we rely on this flag to be set so that GC calls
+			// StoreObjectToDatabase for any remotely referenced asset (and only for remotely referenced assets) that's about to be GC'd
+			Info.Object->SetInternalFlags(EInternalObjectFlags::RemoteReference);
 		}
 
 		*this << Info.Type;
 		// Always serialize unique id as objects may not exist on the other server and then we may need to pull them from this server
+		FNameIndexType IdIndex = 0;
 		if (Info.Type != ERemoteReferenceType::None)
 		{
-			*this << Info.Id;
+			IdIndex = AddRemoteIdToIdMap(Info.Id);
+			*this << IdIndex;
 		}
 
 		if (Info.Type == ERemoteReferenceType::IdOnly)
@@ -467,7 +444,7 @@ public:
 	FArchiveRemoteObjectWriter(UObject* InRootObject, FRemoteObjectData& OutObjectData, const FUObjectMigrationContext* InMigrationContext, const TCHAR* ArchiveName = nullptr)
 		: TArchiveRemoteObjectBase<FMemoryWriter>(OutObjectData, InMigrationContext, ArchiveName ? ArchiveName : TEXT("RemoteObjectWriter"))
 	{
-		static_assert(sizeof(FNameIndexType) == sizeof(FRemoteObjectPathName::FNameIndexType), "Name Index type must match the type used for storing remote object path name indices");
+		static_assert(sizeof(FNameIndexType) == sizeof(FPackedRemoteObjectPathName::FNameIndexType), "Name Index type must match the type used for storing remote object path name indices");
 
 		SetRootObject(InRootObject);
 		ObjectsToSerialize.Add(InRootObject);
@@ -494,11 +471,27 @@ public:
 		}
 		else
 		{
-			int32 NewIndex = ObjectData.Names.Add(Name);
+			int32 NewIndex = ObjectData.Tables.Names.Add(Name);
 			NameIndex = IntCastChecked<FNameIndexType>(NewIndex);
 			NameMap.Add(Name, NameIndex);
 		}
 		return NameIndex;
+	}
+
+	FNameIndexType AddRemoteIdToIdMap(FRemoteObjectId RemoteId)
+	{
+		FNameIndexType IdIndex = TNumericLimits<FNameIndexType>::Max();
+		if (FNameIndexType* ExistingIdIndex = RemoteIdMap.Find(RemoteId))
+		{
+			IdIndex = *ExistingIdIndex;
+		}
+		else
+		{
+			int32 NewIndex = ObjectData.Tables.RemoteIds.Add(RemoteId);
+			IdIndex = IntCastChecked<FNameIndexType>(NewIndex);
+			RemoteIdMap.Add(RemoteId, IdIndex);
+		}
+		return IdIndex;
 	}
 
 	FNameIndexType AddPathNameToNameMap(UObject* Object)
@@ -513,10 +506,12 @@ public:
 			int32 NewPathNameIndex = ObjectData.PathNames.AddDefaulted();
 			PathNameIndex = IntCastChecked<FNameIndexType>(NewPathNameIndex);
 
-			FRemoteObjectPathName& NewPathName = ObjectData.PathNames[PathNameIndex];
+			FPackedRemoteObjectPathName& NewPathName = ObjectData.PathNames[PathNameIndex];
+
 			// Store individual indices of FNames of every object in this object's outer chain
 			for (UObject* OuterChain = Object; OuterChain; OuterChain = UE::CoreUObject::Private::FObjectHandleUtils::GetNonAccessTrackedOuterNoResolve(OuterChain))
 			{
+				NewPathName.RemoteIds.Add(AddRemoteIdToIdMap(FRemoteObjectId(OuterChain)));
 				NewPathName.Names.Add(AddNameToNameMap(OuterChain->GetFName()));
 			}
 			PathNameMap.Add(Object, PathNameIndex);
@@ -685,6 +680,7 @@ FArchive& operator<<(FArchive& Ar, FRemoteObjectHeader& Header)
 class FArchiveRemoteObjectReader : public TArchiveRemoteObjectBase<FMemoryReader>
 {
 	const TArray<FName>& Names;
+	const TArray<FRemoteObjectId>& RemoteIds;
 	const TArray<UObject*>& ResolvedPathNameObjects;
 	const ERemoteObjectSerializationFlags DeserializeFlags = ERemoteObjectSerializationFlags::None;
 
@@ -696,7 +692,11 @@ class FArchiveRemoteObjectReader : public TArchiveRemoteObjectBase<FMemoryReader
 		if (Type != ERemoteReferenceType::None)
 		{
 			FRemoteObjectId ObjId;
-			*this << ObjId;
+			{
+				FNameIndexType IdIndex;
+				*this << IdIndex;
+				ObjId = RemoteIds[IdIndex];
+			}
 
 			bool bNeedsResolvingWithId = true;
 			if (Type == ERemoteReferenceType::PathName)
@@ -750,7 +750,8 @@ public:
 	 */
 	FArchiveRemoteObjectReader(FRemoteObjectData& InObjectData, const TArray<UObject*>& InResolvedPathNames, const FUObjectMigrationContext* InMigrationContext, ERemoteObjectSerializationFlags InDeserializeFlags)
 		: TArchiveRemoteObjectBase<FMemoryReader>(InObjectData, InMigrationContext, TEXT("RemoteObjectReader"))
-		, Names(InObjectData.Names)
+		, Names(InObjectData.Tables.Names)
+		, RemoteIds(InObjectData.Tables.RemoteIds)
 		, ResolvedPathNameObjects(InResolvedPathNames)
 		, DeserializeFlags(InDeserializeFlags)
 	{
@@ -998,20 +999,10 @@ UObject* ConstructRemoteObject(const FRemoteObjectHeader& Header, FRemoteObjectC
 }
 
 void ResolvePathNames(const FRemoteObjectData& InObjectData, TArray<UObject*>& OutResolvedObjects)
-{
-	for (const FRemoteObjectPathName& PathName : InObjectData.PathNames)
+{	
+	for (const FPackedRemoteObjectPathName& PathName : InObjectData.PathNames)
 	{
-		UObject* Outer = nullptr;
-		UObject* Object = nullptr;
-		for (int32 PathNameIndex = PathName.Names.Num() - 1; PathNameIndex >= 0; --PathNameIndex)
-		{
-			Object = StaticFindObjectFast(UObject::StaticClass(), Outer, InObjectData.Names[PathName.Names[PathNameIndex]]);
-			if (!Object)
-			{
-				break;
-			}
-			Outer = Object;
-		}
+		UObject* Object = PathName.Resolve(InObjectData.Tables);
 		OutResolvedObjects.Add(Object);
 	}
 }

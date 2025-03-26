@@ -240,7 +240,7 @@ void FUObjectArray::AllocateUObjectIndex(UObjectBase* Object, EInternalObjectFla
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 	if (!RemoteId.IsValid())
 	{
-		RemoteId = FRemoteObjectId::Generate();
+		RemoteId = FRemoteObjectId::Generate(Object, InitialFlags);
 	}
 #endif
 

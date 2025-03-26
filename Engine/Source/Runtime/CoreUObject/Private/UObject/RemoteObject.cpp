@@ -15,6 +15,7 @@
 #include "UObject/ObjectHandlePrivate.h"
 #include "UObject/UObjectHash.h"
 #include "UObject/UObjectMigrationContext.h"
+#include "UObject/UObjectThreadContext.h"
 #include "Misc/CommandLine.h"
 #include "Misc/CoreDelegates.h"
 #include <atomic>
@@ -26,12 +27,14 @@ namespace UE::RemoteObject::Private
 
 FRemoteServerId RemoteServerId;
 std::atomic<uint64> RemoteObjectSerialNumber(1);
+std::atomic<uint64> AssetObjectSerialNumber(1);
 int32 UnsafeToMigrateObjects = 0; // This should go into TLS
 
 class FRemoteObjectMaps
 {
 	mutable FTransactionallySafeCriticalSection ObjectMapCritical;
 	TMap<FRemoteObjectId, UE::RemoteObject::Handle::FRemoteObjectStub*> RemoteObjects;
+	TMap<FRemoteObjectId, FRemoteObjectPathName> AssetPaths;
 
 public:
 
@@ -98,10 +101,22 @@ public:
 		{
 			if (Elem.Value)
 			{
-				Elem.Value->PhysicsOverrideServerId = FRemoteServerId(0);
+				Elem.Value->PhysicsOverrideServerId = FRemoteServerId();
 			}
 		}
 #endif
+	}
+
+	void StoreAssetPath(UObject* InObject)
+	{
+		FRemoteObjectId ObjectId(InObject);
+		FRemoteObjectPathName& Path = AssetPaths.FindOrAdd(ObjectId);
+		Path = FRemoteObjectPathName(InObject);
+	}
+
+	FRemoteObjectPathName* FindAssetPath(FRemoteObjectId ObjectId)
+	{
+		return AssetPaths.Find(ObjectId);
 	}
 };
 FRemoteObjectMaps* ObjectMaps = nullptr;
@@ -118,9 +133,8 @@ void InitRemoteObjects()
 			ServerIdNumber = 1;
 		}
 	}
-	checkf(ServerIdNumber != 0, TEXT("Remote Server Id=%u is not valid"), ServerIdNumber);
+	checkf(ServerIdNumber != (uint32)ERemoteServerIdConstants::Invalid, TEXT("Remote Server Id=%u is not valid"), ServerIdNumber);
 	RemoteServerId = FRemoteServerId(ServerIdNumber);
-	checkf(RemoteServerId != UE::RemoteObject::Transfer::DatabaseId, TEXT("Remote Server Id=%s is reserved for database"), *RemoteServerId.ToString());
 
 	UE::RemoteObject::Transfer::InitRemoteObjectTransfer();
 
@@ -185,6 +199,18 @@ void MarkAsLocal(UObject* Object)
 	ObjectItem->ClearFlags(EInternalObjectFlags::Remote);
 	ObjectItem->SetFlags(EInternalObjectFlags::RemoteReference);
 	ensureMsgf(!Object->HasAnyFlags(EObjectFlags::RF_ClassDefaultObject | EObjectFlags::RF_ArchetypeObject), TEXT("We're about to set an ArchetypeObject %s as remote reference"), *GetNameSafe(Object));
+}
+
+void StoreAssetPath(UObject* Object)
+{
+	// Make sure the asset has a stub and that the stub knows the owner if this asset is the asset server (disk / content)
+	ObjectMaps->FindOrAddRemoteObjectStub(Object, FRemoteServerId(ERemoteServerIdConstants::Asset));
+	ObjectMaps->StoreAssetPath(Object);
+}
+
+FRemoteObjectPathName* FindAssetPath(FRemoteObjectId RemoteId)
+{
+	return ObjectMaps->FindAssetPath(RemoteId);
 }
 
 UE::RemoteObject::Handle::FRemoteObjectStub* FindRemoteObjectStub(FRemoteObjectId ObjectId)
@@ -354,7 +380,7 @@ FRemoteServerId GetPhysicsServerId(const UObject* Object)
 	else
 	{
 		//If the object doesn't have stub, then the physics ID is invalid. It should not participate in push migration.
-		Result = FRemoteServerId(0);
+		Result = FRemoteServerId();
 	}
 #endif
 	return Result;
@@ -392,6 +418,15 @@ UObject* ResolveObject(const FRemoteObjectStub* Stub, ERemoteReferenceType RefTy
 
 	// This is a slightly faster version of IsRemote(FRemoteObjectId) because we already know a Stub exists and we are going to re-use the Object pointer
 	UObject* Object = StaticFindObjectFastInternal(Stub->Id);
+
+	if (!Object && Stub->OwningServerId == FRemoteServerId(ERemoteServerIdConstants::Asset))
+	{
+		if (FRemoteObjectPathName* AssetPath = FindAssetPath(Stub->Id))
+		{
+			Object = AssetPath->Resolve();
+		}
+	}
+
 	if (!IsSafeToMigrateObjects() && (Object || RefType == ERemoteReferenceType::Weak)) // Not a thread-safe test
 	{
 		// Begin/FinishDestroy overrides may attempt to access subobjects of objects that have been migrated in which case we
@@ -530,11 +565,78 @@ namespace UE::CoreUObject::Private
 
 } // namespace UE::CoreUObject::Private
 
-FRemoteObjectId FRemoteObjectId::Generate()
+#ifndef UE_WITH_REMOTE_ASSET_ID
+#define UE_WITH_REMOTE_ASSET_ID 1 // set this to 0 to disable remote asset IDs
+#endif
+
+FRemoteObjectId FRemoteObjectId::Generate(UObjectBase* InObject, EInternalObjectFlags InInitialFlags /*= EInternalObjectFlags::None*/)
 {
 	using namespace UE::RemoteObject::Private;
+	using namespace UE::CoreUObject::Private;
 
-	return FRemoteObjectId(RemoteServerId, RemoteObjectSerialNumber.fetch_add(1));
+	bool bIsAsset = false;
+#if UE_WITH_REMOTE_ASSET_ID
+	if (GIsInitialLoad || !UE::RemoteObject::GetGlobalServerId().IsValid() || !!(InInitialFlags & EInternalObjectFlags::Native) || !!(InObject->GetFlags() & RF_ArchetypeObject))
+	{
+		// Native objects (classes, CDOs etc) or objects loaded during initial load are always in memory and are considered assets any server can find locally
+		// Note that this first condition can not touch too much of UObject API because we might literarlly be constructing the first StaticClass() etc.
+		// Hopefull GIsInitialLoad and the Native flag will filter most of the initially created objects and most of the native objects will be constructed before we ever hit the 'else' block
+		bIsAsset = true;
+	}
+	else
+	{
+		FUObjectThreadContext& ThreadContext = FUObjectThreadContext::Get();
+		if (ThreadContext.AsyncPackageLoader || (ThreadContext.GetSerializeContext() && ThreadContext.GetSerializeContext()->GetBeginLoadCount() > 0) || !!(InObject->GetFlags() & RF_WasLoaded))
+		{
+			// If we're constructing this object when loading content then this object is an asset if:
+			// its class or any of its outers' class is NOT marked as MigratingAsset
+			// OR it's an archetype or subobject of an archetype 
+			// OR it's a subobject of a UStruct (class)
+			bool bIsMigratingAsset = false;
+			bool bIsClassOrArchetypeSubobject = false;
+
+			for (UObjectBase* OuterIt = InObject; OuterIt; OuterIt = FObjectHandleUtils::GetNonAccessTrackedOuterNoResolve(OuterIt))
+			{
+				UClass* Class = OuterIt->GetClass();
+				if (!!(OuterIt->GetFlags() & RF_ArchetypeObject) || Class->IsChildOf(UStruct::StaticClass()))
+				{
+					bIsClassOrArchetypeSubobject = true;
+					break;
+				}
+				if (Class->HasAnyClassFlags(CLASS_MigratingAsset))
+				{
+					bIsMigratingAsset = true;
+				}					
+			}
+
+			bIsAsset = bIsClassOrArchetypeSubobject || !bIsMigratingAsset;
+		}
+	}
+#endif // UE_WITH_REMOTE_ASSET_ID
+
+	FRemoteObjectId Result;
+	if (!bIsAsset)
+	{
+		Result = FRemoteObjectId(RemoteServerId, RemoteObjectSerialNumber.fetch_add(1));
+	}
+	else
+	{
+		Result = FRemoteObjectId(FRemoteServerId(ERemoteServerIdConstants::Asset), AssetObjectSerialNumber.fetch_add(1));
+	}
+
+	return Result;
+}
+
+FString FRemoteObjectId::ToString() const
+{
+	if (!IsAsset())
+	{
+		return FString::Printf(TEXT("%llu-%llu"), ServerId, SerialNumber);
+	}
+	else
+	{
+		return FString::Printf(TEXT("Asset-%llu"), SerialNumber);
+	}
 }
 
 FRemoteObjectId::FRemoteObjectId(const UObjectBase* Object)

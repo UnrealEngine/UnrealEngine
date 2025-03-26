@@ -6,19 +6,39 @@
 #include "Templates/TypeHash.h"
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
+#include "UObject/ObjectMacros.h"
 
+class UObjectBase;
 class UObject;
 class FArchive;
+
+enum class ERemoteServerIdConstants : uint32
+{
+	Invalid = 0,
+	Max = (1 << 10) - 1,
+
+	Database = Max,
+	Asset = Max - 1,
+
+	// Add new reserved server IDs above this line in a descending order (so the next would be Something = Max - 2)
+
+	FirstReservedPlusOne,
+	FirstReserved = FirstReservedPlusOne - 1
+};
 
 struct FRemoteServerId
 {
 	friend struct FRemoteObjectId;
 
 	FRemoteServerId() = default;
+	explicit FRemoteServerId(ERemoteServerIdConstants InId)
+		: Id((uint32)InId)
+	{
+	}
 	explicit FRemoteServerId(uint32 InId)
 		: Id(InId)
 	{
-		checkf(Id < (1 << 10), TEXT("Remote server id can only be a 10-bit value, got: %u"), Id);
+		checkf(Id < (uint32)ERemoteServerIdConstants::FirstReserved, TEXT("Remote server id can not be greater than %u, got: %u"), (uint32)ERemoteServerIdConstants::FirstReserved - 1, Id);
 	}
 	uint32 GetIdNumber() const
 	{
@@ -56,7 +76,16 @@ struct FRemoteServerId
 	friend COREUOBJECT_API FArchive& operator<<(FArchive& Ar, FRemoteServerId& Id);
 
 private:
-	uint32 Id = 0;
+
+	/** 
+	 * Constructor used exclusively by FRemoteObjectId::GetServerId() to bypass range changes in the other constructors 
+	 */
+	FRemoteServerId(uint32 InId, ERemoteServerIdConstants /*Unused*/)
+		: Id(InId)
+	{
+	}
+
+	uint32 Id = (uint32)ERemoteServerIdConstants::Invalid;
 };
 
 struct FRemoteObjectId
@@ -125,15 +154,17 @@ public:
 	
 	FORCEINLINE FRemoteServerId GetServerId() const
 	{
-		return FRemoteServerId(ServerId);
+		return FRemoteServerId(ServerId, ERemoteServerIdConstants::Invalid);
 	}
 
-	FORCEINLINE FString ToString() const
+	FORCEINLINE bool IsAsset() const
 	{
-		return FString::Printf(TEXT("%llu-%llu"), ServerId, SerialNumber);
+		return GetServerId() == FRemoteServerId(ERemoteServerIdConstants::Asset);
 	}
 
-	COREUOBJECT_API static FRemoteObjectId Generate();
+	COREUOBJECT_API FString ToString() const;
+
+	COREUOBJECT_API static FRemoteObjectId Generate(UObjectBase* InObject, EInternalObjectFlags InInitialFlags = EInternalObjectFlags::None);
 
 	friend COREUOBJECT_API FArchive& operator<<(FArchive& Ar, FRemoteObjectId& Id);
 };
@@ -142,40 +173,3 @@ FORCEINLINE uint32 GetTypeHash(const FRemoteObjectId& ObjectId)
 {
 	return ObjectId.GetTypeHash();
 }
-
-/**
-* Structure that represents remote object pathname (noexport type)
-*/
-struct FRemoteObjectPathName
-{
-	using FNameIndexType = uint16;
-	TArray<FNameIndexType> Names;
-};
-
-/**
-* Structure that holds serialized remote object data chunk (< 64KB of data) (noexport type)
-*/
-struct FRemoteObjectBytes
-{
-	TArray<uint8> Bytes;
-};
-
-/**
-* Structure that holds remote object memory (noexport type)
-*/
-struct FRemoteObjectData
-{
-	TArray<FName> Names;
-	TArray<FRemoteObjectPathName> PathNames;
-	TArray<FRemoteObjectBytes> Bytes;
-
-	inline int32 GetNumBytes() const
-	{
-		int32 Num = 0;
-		for (const FRemoteObjectBytes& Chunk : Bytes)
-		{
-			Num += Chunk.Bytes.Num();
-		}
-		return Num;
-	}
-};

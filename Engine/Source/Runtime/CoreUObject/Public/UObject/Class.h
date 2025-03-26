@@ -4559,11 +4559,25 @@ template<> struct TBaseStructure<FRemoteObjectId>
 	static COREUOBJECT_API UScriptStruct* Get();
 };
 
-template<> struct TBaseStructure<FRemoteObjectPathName>
+struct FRemoteObjectTables;
+template<> struct TBaseStructure<FRemoteObjectTables>
 {
 	static COREUOBJECT_API UScriptStruct* Get();
 };
 
+struct FPackedRemoteObjectPathName;
+template<> struct TBaseStructure<FPackedRemoteObjectPathName>
+{
+	static COREUOBJECT_API UScriptStruct* Get();
+};
+
+struct FRemoteObjectBytes;
+template<> struct TBaseStructure<FRemoteObjectBytes>
+{
+	static COREUOBJECT_API UScriptStruct* Get();
+};
+
+struct FRemoteObjectData;
 template<> struct TBaseStructure<FRemoteObjectData>
 {
 	static COREUOBJECT_API UScriptStruct* Get();

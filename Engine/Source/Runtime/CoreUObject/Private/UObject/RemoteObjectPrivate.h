@@ -10,6 +10,8 @@
 
 DECLARE_LOG_CATEGORY_EXTERN(LogRemoteObject, Display, All);
 
+struct FRemoteObjectPathName;
+
 namespace UE::RemoteObject::Private
 {
 	/**
@@ -47,6 +49,16 @@ namespace UE::RemoteObject::Private
 	*/
 	FName GetServerBaseNameForUniqueName(const UClass* Class);
 
+	/**
+	* Stores FRemoteObjectPath for a remotely referenced asset that's about to be destroyed so that the engine knows it should load the asset when something requests it
+	*/
+	void StoreAssetPath(UObject* Object);
+
+	/**
+	* Attempts to find an FRemoteObjectPath for an object id representing an asset
+	*/
+	FRemoteObjectPathName* FindAssetPath(FRemoteObjectId RemoteId);
+
 	struct FUnsafeToMigrateScope
 	{
 		FUnsafeToMigrateScope();
@@ -56,6 +68,8 @@ namespace UE::RemoteObject::Private
 
 namespace UE::RemoteObject::Transfer::Private
 {
+
+
 	/**
 	* Stores unreachable objects to database
 	*/
