@@ -1057,6 +1057,9 @@ protected:
 	virtual int32 TextureProperty(int32 TextureIndex, EMaterialExposedTextureProperty Property) override;
 	virtual int32 TextureFromCollection(int32 TextureCollectionCodeIndex, int32 IndexIntoCollection, EMaterialValueType ResultTextureType) override;
 
+	virtual int32 SampleMaterialCache(int32 TexCoordIndexLiteral) override;
+	virtual int32 GetMaterialCacheAttribute(int32 MaterialCacheIndex, const FGuid& Attribute) override;
+	
 	virtual int32 TextureDecalMipmapLevel(int32 TextureSizeInput) override;
 	virtual int32 TextureDecalDerivative(bool bDDY) override;
 
@@ -1142,7 +1145,7 @@ protected:
 	virtual int32 MeshPaintTextureDescriptor() override;
 	virtual int32 MeshPaintTextureReplace(int32 Invalid, int32 Valid) override;
 
-	virtual int32 MaterialCacheTextureDescriptor() override;
+	virtual int32 MaterialCacheTextureDescriptor(uint32 LayerIndex) override;
 
 	virtual int32 PreSkinnedPosition() override;
 	virtual int32 PreSkinnedNormal() override;

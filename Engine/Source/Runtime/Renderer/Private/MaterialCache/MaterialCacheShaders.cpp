@@ -12,7 +12,9 @@ IMPLEMENT_MATERIAL_SHADER_TYPE(template<>, FMaterialCacheUnwrapVS1, TEXT("/Engin
 
 IMPLEMENT_MATERIAL_SHADER_TYPE(, FMaterialCacheUnwrapPS,      TEXT("/Engine/Private/MaterialCache/MaterialCacheUnwrapPixelShader.usf"),  TEXT("Main"), SF_Pixel);
 IMPLEMENT_MATERIAL_SHADER_TYPE(, FMaterialCacheNaniteShadeCS, TEXT("/Engine/Private/MaterialCache/MaterialCacheUnwrapNaniteShade.usf"),  TEXT("Main"), SF_Compute);
-IMPLEMENT_MATERIAL_SHADER_TYPE(, FMaterialCacheShadeCS,       TEXT("/Engine/Private/MaterialCache/MaterialCacheUnwrapShade.usf"),        TEXT("Main"), SF_Compute);
+IMPLEMENT_MATERIAL_SHADER_TYPE(, FMaterialCacheShadeCS,       TEXT("/Engine/Private/MaterialCache/MaterialCacheShade.usf"),              TEXT("Main"), SF_Compute);
+
+IMPLEMENT_GLOBAL_SHADER(FMaterialCacheABufferWritePagesCS, "/Engine/Private/MaterialCache/MaterialCacheABufferPages.usf", "WritePagesMain", SF_Compute);
 
 template<bool bSupportsViewportFromVS>
 bool FMaterialCacheUnwrapVS<bSupportsViewportFromVS>::ShouldCompilePermutation(const FMeshMaterialShaderPermutationParameters& Parameters)
@@ -107,7 +109,6 @@ FMaterialCacheShadeCS::FMaterialCacheShadeCS(const ShaderMetaType::CompiledShade
 {
 	PassDataParam.Bind(Initializer.ParameterMap, TEXT("PassData"));
 	PageIndirectionsParam.Bind(Initializer.ParameterMap, TEXT("PageIndirections"));
-	ShadingBinDataParam.Bind(Initializer.ParameterMap, TEXT("ShadingBinData"));
 }
 
 void FMaterialCacheShadeCS::ModifyCompilationEnvironment(const FMeshMaterialShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -117,6 +118,7 @@ void FMaterialCacheShadeCS::ModifyCompilationEnvironment(const FMeshMaterialShad
 	OutEnvironment.SetDefine(TEXT("SUBSTRATE_INLINE_SHADING"), 1);
 	OutEnvironment.SetDefine(TEXT("SUBSTRATE_USE_FULLYSIMPLIFIED_MATERIAL"), 1);
 	OutEnvironment.SetDefine(TEXT("SCENE_TEXTURES_DISABLED"), 1);
+	OutEnvironment.SetDefine(TEXT("USE_ANALYTIC_DERIVATIVES"), 1);
 	OutEnvironment.SetDefine(TEXT("MATERIAL_CACHE"), 1);
 
 	// Force shader model 6.0+
@@ -126,11 +128,15 @@ void FMaterialCacheShadeCS::ModifyCompilationEnvironment(const FMeshMaterialShad
 	OutEnvironment.CompilerFlags.Add(CFLAG_CheckForDerivativeOps);
 }
 
-void FMaterialCacheShadeCS::SetPassParameters(FRHIBatchedShaderParameters& BatchedParameters, const FUintVector4& PassData, FRHIShaderResourceView* PageIndirections, FRHIShaderResourceView* ShadingBinData)
+void FMaterialCacheShadeCS::SetPassParameters(FRHIBatchedShaderParameters& BatchedParameters, const FUintVector4& PassData, FRHIShaderResourceView* PageIndirections)
 {
 	SetShaderValue(BatchedParameters, PassDataParam, PassData);
 	SetSRVParameter(BatchedParameters, PageIndirectionsParam, PageIndirections);
-	SetSRVParameter(BatchedParameters, ShadingBinDataParam, ShadingBinData);
+}
+
+bool FMaterialCacheABufferWritePagesCS::ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+{
+	return IsMaterialCacheSupported(Parameters.Platform);
 }
 
 /** Instantiations **/

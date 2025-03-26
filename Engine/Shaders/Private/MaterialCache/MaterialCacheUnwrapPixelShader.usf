@@ -1,30 +1,37 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "../Common.ush"
-#include "../BRDF.ush"
+#include "/Engine/Shared/MaterialCacheDefinitions.h"
+#include "/Engine/Private/Common.ush"
+#include "/Engine/Public/RootConstants.ush"
+#include "/Engine/Private/MaterialCache/MaterialCacheCommon.ush"
+#include "/Engine/Private/MaterialCache/MaterialCacheABuffer.ush"
  
 #define SceneTexturesStruct MaterialCachePass.SceneTextures 
 
 #include "/Engine/Generated/Material.ush"
 #include "/Engine/Generated/VertexFactory.ush"
+#include "/Engine/Generated/UniformBuffers/MaterialCachePass.ush"
+#include "/Engine/Private/MaterialCache/MaterialCacheShadeCommon.ush"
 
 struct FMaterialCacheInterpolantsVSToPS
 {
 
 };
 
-float3 Gamma(float3 Value)
-{
-	return pow(Value, MaterialCachePass.InvGamma);
-}
-
 void Main(
 	FVertexFactoryInterpolantsVSToPS Interpolants,
 	FMaterialCacheInterpolantsVSToPS PassInterpolants,
 	in INPUT_POSITION_QUALIFIERS float4 SvPosition : SV_Position
-	OPTIONAL_IsFrontFace,
-	out float4 OutTarget0 : SV_Target0)
+	OPTIONAL_IsFrontFace
+)
 {
+	const uint PageIndex = GetRootConstant0();
+	
+	const EMaterialCacheFlag    Flags   = (EMaterialCacheFlag)GetRootConstant2();
+	const FMaterialCacheBinData BinData = GetMaterialCacheShadingData(PageIndex);
+	
+	const uint2 PagePixelPos = uint2(SvPosition.xy) & MaterialCachePass.SvPagePositionModMask;
+	
 	ResolvedView = ResolveView();
 	
 	FMaterialPixelParameters MaterialParameters = GetMaterialPixelParameters(Interpolants, SvPosition);
@@ -35,16 +42,8 @@ void Main(
 	FPixelMaterialInputs PixelMaterialInputs;
 	CalcMaterialParametersEx(MaterialParameters, PixelMaterialInputs, SvPosition, ScreenPosition, bIsFrontFace, TranslatedWorldPosition, TranslatedWorldPosition);
 
-	// Handle opacity
-#if MATERIALBLENDING_ANY_TRANSLUCENT
-	clip(GetMaterialOpacity(PixelMaterialInputs) - 1e-2f);
-#elif MATERIALBLENDING_MASKED // MATERIALBLENDING_ANY_TRANSLUCENT
-	clip(GetMaterialMask(PixelMaterialInputs));
-#endif // MATERIALBLENDING_MASKED
+	FMaterialCacheABuffer Top = GetMaterialABuffer(MaterialParameters, PixelMaterialInputs);
+	clip(Top.Clipped ? -1 : 1);
 
-#if NUM_MATERIAL_OUTPUTS_GETMATERIALCACHE > 0
-	OutTarget0 = float4(Gamma(GetMaterialCache0(MaterialParameters).xyz), 1.0f);
-#else // NUM_MATERIAL_OUTPUTS_GETMATERIALCACHE > 0
-	OutTarget0 = float4(1, 0, 0, 1);
-#endif // NUM_MATERIAL_OUTPUTS_GETMATERIALCACHE > 0
+	StoreMaterialABufferPixel(Top, Flags, BinData.ABufferPhysicalPosition, PagePixelPos);
 }

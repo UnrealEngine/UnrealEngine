@@ -7,10 +7,10 @@
 #include "RenderUtils.h"
 
 static TAutoConsoleVariable CVarMaterialCacheSupported(
-	TEXT("r.MaterialCache"),
+	TEXT("r.MaterialCache.Support"),
 	false,
 	TEXT("Enable material cache support"),
-	ECVF_RenderThreadSafe | ECVF_Scalability
+	ECVF_ReadOnly
 );
 
 static TAutoConsoleVariable CVarMaterialCacheEnabled(

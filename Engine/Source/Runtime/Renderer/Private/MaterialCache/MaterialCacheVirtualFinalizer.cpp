@@ -25,7 +25,7 @@ FMaterialCacheVirtualFinalizer::FMaterialCacheVirtualFinalizer(FScene* InScene, 
 
 void FMaterialCacheVirtualFinalizer::AddTile(const FMaterialCacheTileEntry& InEntry)
 {
-	FBucket& Bucket = Buckets.FindOrAdd(InEntry.Target.PooledRenderTarget);
+	FBucket& Bucket = Buckets.FindOrAdd(InEntry.TargetLayers[0].PooledRenderTarget);
 	Bucket.TilesToRender.Add(InEntry);
 }
 
@@ -50,9 +50,12 @@ void FMaterialCacheVirtualFinalizer::Finalize(FRDGBuilder& GraphBuilder)
 			const FVector2f UVBorder = UVSize * ((float)ProducerDesc.TileBorderSize / (float)ProducerDesc.TileSize);
 			const FBox2f    UVRect(UV - UVBorder, UV + UVSize + UVBorder);
 
+			// Layers within the same space share the tile table, so just get the first one
+			FIntVector PageLocation = Tile.TargetLayers[0].pPageLocation;
+
 			// Physical tile location
 			const int32     TileSize = ProducerDesc.TileSize + 2 * ProducerDesc.TileBorderSize;
-			const FIntPoint DestinationPos(Tile.Target.pPageLocation.X * TileSize, Tile.Target.pPageLocation.Y * TileSize);
+			const FIntPoint DestinationPos(PageLocation.X * TileSize, PageLocation.Y * TileSize);
 			const FIntRect  DestRect(DestinationPos, DestinationPos + FIntPoint(TileSize, TileSize));
 
 			FMaterialCachePageEntry& Entry = Pages.Emplace_GetRef();
@@ -62,8 +65,14 @@ void FMaterialCacheVirtualFinalizer::Finalize(FRDGBuilder& GraphBuilder)
 	
 		FMaterialCacheSetup Setup;
 		Setup.PrimitiveComponentId = PrimitiveComponentId;
-		Setup.PhysicalRenderTarget = PhysicalRenderTarget;
 		Setup.TileSize             = ProducerDesc.TileSize + 2 * ProducerDesc.TileBorderSize;
+
+		// All tiles share the same targets in a bucket
+		for (int32 i = 0; i < Bucket.TilesToRender[0].TargetLayers.Num(); i++)
+		{
+			Setup.PhysicalRenderTargets.Add(Bucket.TilesToRender[0].TargetLayers[i].PooledRenderTarget);
+		}
+		
 		MaterialCacheEnqueuePages(GraphBuilder, Setup, Pages);
 	}
 

@@ -1,25 +1,25 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "/Engine/Shared/MaterialCacheDefinitions.h"
 #include "/Engine/Private/Common.ush"
-#include "/Engine/Private/GammaCorrectionCommon.ush"
-#include "/Engine/Private/MaterialCache/MaterialCacheCommon.ush"
+#include "/Engine/Private/Nanite/NaniteShadeCommon.ush"
+#include "/Engine/Private/MortonCode.ush"
+#include "/Engine/Public/RootConstants.ush"
+#include "/Engine/Private/MaterialCache/MaterialCacheABuffer.ush"
 
 #define SceneTexturesStruct MaterialCachePass.SceneTextures 
 #define EyeAdaptationStruct MaterialCachePass
 
 #include "/Engine/Generated/Material.ush"
 #include "/Engine/Generated/VertexFactory.ush"
-#include "/Engine/Private/Nanite/NaniteShadeCommon.ush"
-#include "/Engine/Private/MortonCode.ush"
-#include "/Engine/Public/RootConstants.ush"
-#include "/Engine/Public/BindlessResources.ush"
-#include "/Engine/Shared/MaterialCacheDefinitions.h"
+#include "/Engine/Generated/UniformBuffers/MaterialCachePass.ush"
+#include "/Engine/Private/MaterialCache/MaterialCacheShadeCommon.ush"
 
 COMPILER_ALLOW_CS_DERIVATIVES
 
 Buffer<uint> PageIndirections;
 
-float4 ShadeAttributes(in FPackedNaniteView PackedView, uint2 VisBufferPixelPos, uint ViewIndex)
+FMaterialCacheABuffer ShadeAttributes(in FPackedNaniteView PackedView, uint2 VisBufferPixelPos, uint ViewIndex)
 {
 	ResolvedView = ResolveView();
 
@@ -39,26 +39,7 @@ float4 ShadeAttributes(in FPackedNaniteView PackedView, uint2 VisBufferPixelPos,
 	FPixelMaterialInputs PixelMaterialInputs;
 	CalcMaterialParametersEx(MaterialParameters, PixelMaterialInputs, SvPosition, ScreenPosition, true, TranslatedWorldPosition, TranslatedWorldPosition);
 
-	// Handle opacity
-#if MATERIALBLENDING_ANY_TRANSLUCENT
-	bool bClipped = GetMaterialOpacity(PixelMaterialInputs) - 1e-2f < 0.0f;
-#elif MATERIALBLENDING_MASKED // MATERIALBLENDING_ANY_TRANSLUCENT
-	bool bClipped = GetMaterialMask(PixelMaterialInputs) < 0.0f;
-#else // MATERIALBLENDING_MASKED
-	bool bClipped = false;
-#endif // MATERIALBLENDING_MASKED
-
-	// If clipped, assume black
-	if (bClipped)
-	{
-		return 0.0f;
-	}
-
-#if NUM_MATERIAL_OUTPUTS_GETMATERIALCACHE > 0
-	return float4(GetMaterialCache0(MaterialParameters).xyz, 1.0f);
-#else // NUM_MATERIAL_OUTPUTS_GETMATERIALCACHE > 0
-	return float4(1, 0, 0, 1);
-#endif // NUM_MATERIAL_OUTPUTS_GETMATERIALCACHE > 0
+	return GetMaterialABuffer(MaterialParameters, PixelMaterialInputs);
 }
 
 [numthreads(64, 1, 1)]
@@ -68,13 +49,12 @@ void Main(uint3 DTid : SV_DispatchThreadID)
 	const uint ShadingBin	 = GetRootConstant1();
 	const uint MeshPassIndex = GetRootConstant2();
 
-	const FMaterialCacheFFBlend FFBlend    = (FMaterialCacheFFBlend)GetRootConstant3();
+	const EMaterialCacheFlag    Flags      = (EMaterialCacheFlag)GetRootConstant1();
 	const FPackedNaniteView     PackedView = NaniteShading.InViews[PageIndex];
 	const FMaterialCacheBinData BinData    = NaniteShading.ShadingBinData.Load<FMaterialCacheBinData>(sizeof(FMaterialCacheBinData) * PageIndex);
 	
 	// Tile width guaranteed to be power of two, Morton is fine
 	const uint2 PagePixelPos      = MortonDecode(DTid.x);
-	const uint2 PhysicalPixelPos  = BinData.PhysicalCoordinate + PagePixelPos;
 	const uint2 VisBufferPixelPos = PackedView.ViewRect.xy + PagePixelPos;
 	
 	uint DepthInt = 0;
@@ -97,21 +77,12 @@ void Main(uint3 DTid : SV_DispatchThreadID)
 		return;
 	}
 	
-	// Always uniform addressing
-	RWTexture2D<float4> PhysicalTarget = GetResourceFromHeap(RWTexture2D<float4>, BinData.PhysicalBindlessHandle);
-
 	// Shader against the current layer
-	float4 ShadedAttribute = ShadeAttributes(PackedView, VisBufferPixelPos, PageIndex);
-
-	// Development blending
-	switch (FFBlend)
+	FMaterialCacheABuffer Top = ShadeAttributes(PackedView, VisBufferPixelPos, PageIndex);
+	if (Top.Clipped)
 	{
-	case FMaterialCacheFFBlend::None:
-		break;
-	case FMaterialCacheFFBlend::Additive:
-		ShadedAttribute += PhysicalTarget[PhysicalPixelPos];
-		break;
+		return;
 	}
-	
-	PhysicalTarget[PhysicalPixelPos] = float4(LinearToSrgbBranchless(ShadedAttribute.xyz), 1.0f);
+
+	StoreMaterialABufferPixel(Top, Flags, BinData.ABufferPhysicalPosition, PagePixelPos);
 }

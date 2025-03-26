@@ -68,6 +68,7 @@
 #include "Engine/SubsurfaceProfile.h"
 #include "Materials/MaterialExpressionClearCoatNormalCustomOutput.h"
 #include "Materials/MaterialExpressionTangentOutput.h"
+#include "MaterialCache/MaterialCacheABuffer.h"
 
 #if WITH_EDITORONLY_DATA
 #include "Materials/MaterialExpressionSubstrate.h"
@@ -7596,7 +7597,16 @@ int32 FHLSLMaterialTranslator::TextureSample(
 	{
 		check(bVirtualTexture);
 
-		TextureName = TEXT("Scene.MaterialCache.PhysicalTexture, View.SharedBilinearClampedSampler");
+		FMaterialUniformExpression* UniformExpression = GetParameterUniformExpression(TextureIndex); 
+		if (!UniformExpression || !UniformExpression->GetTextureUniformExpression())
+		{
+			return Errorf(TEXT("Unable to find material cache uniform expression."));
+		}
+
+		TextureName = FString::Printf(
+			TEXT("Scene.MaterialCache.PhysicalTexture%d, View.SharedBilinearClampedSampler"),
+			UniformExpression->GetTextureUniformExpression()->GetTextureLayerIndex()
+		);
 
 		NumVtSamples++;
 	}
@@ -8213,6 +8223,50 @@ int32 FHLSLMaterialTranslator::TextureFromCollection(int32 TextureCollectionCode
 		*GetParameterCode(TextureCollectionCodeIndex),
 		*GetParameterCode(IndexIntoCollectionCodeIndex)
 	);
+}
+
+int32 FHLSLMaterialTranslator::SampleMaterialCache(int32 TexCoordIndexLiteral)
+{
+	int32 TexCoord = TextureCoordinate(TexCoordIndexLiteral, false, false);
+
+	int32 Layers[MaterialCacheMaxABuffers];
+	for (int32 i = 0; i < MaterialCacheMaxABuffers; i++)
+	{
+		Layers[i] = TextureSample(
+			MaterialCacheTextureDescriptor(i),
+			TexCoord,
+			SAMPLERTYPE_LinearColor,
+			INDEX_NONE,
+			INDEX_NONE,
+			TMVM_None,
+			SSM_FromTextureAsset,
+			TGM_None,
+			INDEX_NONE,
+			false,
+			false,
+			true
+		);
+	}
+
+	int32 Attributes = AddCodeChunk(
+		MCT_MaterialAttributes,
+		TEXT("(FMaterialAttributes)0")
+	);
+
+	Attributes = SetMaterialAttribute(Attributes, AddCodeChunk(MCT_Float3, TEXT("GetMaterialCacheBaseColor(%s)"),          *GetParameterCode(Layers[0])), FMaterialAttributeDefinitionMap::GetID(MP_BaseColor));
+	Attributes = SetMaterialAttribute(Attributes, AddCodeChunk(MCT_Float, TEXT("GetMaterialCacheRoughness(%s)"),           *GetParameterCode(Layers[0])), FMaterialAttributeDefinitionMap::GetID(MP_Roughness));
+	Attributes = SetMaterialAttribute(Attributes, AddCodeChunk(MCT_Float3, TEXT("GetMaterialCacheWorldNormal(%s)"),        *GetParameterCode(Layers[1])), FMaterialAttributeDefinitionMap::GetID(MP_Normal));
+	Attributes = SetMaterialAttribute(Attributes, AddCodeChunk(MCT_Float, TEXT("GetMaterialCacheSpecular(%s)"),            *GetParameterCode(Layers[1])), FMaterialAttributeDefinitionMap::GetID(MP_Specular));
+	Attributes = SetMaterialAttribute(Attributes, AddCodeChunk(MCT_Float, TEXT("GetMaterialCacheOpacity(%s)"),             *GetParameterCode(Layers[1])), FMaterialAttributeDefinitionMap::GetID(MP_Opacity));
+	Attributes = SetMaterialAttribute(Attributes, AddCodeChunk(MCT_Float, TEXT("GetMaterialCacheMetallic(%s)"),            *GetParameterCode(Layers[2])), FMaterialAttributeDefinitionMap::GetID(MP_Metallic));
+	//SetMaterialAttribute(Attributes, AddCodeChunk(MCT_Float3, TEXT("GetMaterialCacheWorldPositionOffset(%s)"), *GetParameterCode(Layers[2])), FMaterialAttributeDefinitionMap::GetID(MP_WorldPositionOffset));
+
+	return Attributes;
+}
+
+int32 FHLSLMaterialTranslator::GetMaterialCacheAttribute(int32 MaterialCacheIndex, const FGuid& Attribute)
+{
+	return AccessMaterialAttribute(MaterialCacheIndex, Attribute);
 }
 
 int32 FHLSLMaterialTranslator::TextureDecalMipmapLevel(int32 TextureSizeInput)
@@ -9306,9 +9360,12 @@ int32 FHLSLMaterialTranslator::MeshPaintTextureDescriptor()
 	return AddExternalCodeChunk(TEXT("MeshPaintTextureDescriptor"));
 }
 
-int32 FHLSLMaterialTranslator::MaterialCacheTextureDescriptor()
+int32 FHLSLMaterialTranslator::MaterialCacheTextureDescriptor(uint32 LayerIndex)
 {
-	return AddInlinedCodeChunkZeroDeriv(MCT_TextureMaterialCache, TEXT("GetMaterialCacheTextureDescriptor(GetPrimitiveData(Parameters))"));
+	int32 CodeIndex = AddInlinedCodeChunkZeroDeriv(MCT_TextureMaterialCache, TEXT("GetMaterialCacheTextureDescriptor(GetPrimitiveData(Parameters))"));
+
+	FAddUniformExpressionScope Scope(this);
+	return AddUniformExpression(Scope, new FMaterialUniformExpressionTexture(CodeIndex, LayerIndex, 0, SAMPLERTYPE_Color), MCT_TextureMaterialCache, TEXT(""));
 }
 
 int32 FHLSLMaterialTranslator::MeshPaintTextureReplace(int32 Invalid, int32 Valid)

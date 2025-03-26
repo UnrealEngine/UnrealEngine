@@ -12,24 +12,30 @@ namespace UE::HLSL
 struct FMaterialCacheBinData
 {
 	// DW0
-	uint2  PhysicalCoordinate;
-	uint   PhysicalBindlessHandle;
-	float  InvGamma;
+	uint3 ABufferPhysicalPosition;
+	uint  PrimitiveData;
 	// DW4
 	float4 UVMinAndThreadAdvance;
 	// DW8
-	uint4 PrimitiveData;
+	float4 UVMinAndInvSize;
 	// DW12
 	uint4 Pad16;
 };
-	
-enum class FMaterialCacheFFBlend
+
+struct FMaterialCachePageWriteData
 {
-	/** No blending, overwrite the contents */
-	None,
-	
-	/** This is purely a developmental thing, will be removed */
-	Additive
+	// DW0
+	uint3 ABufferPhysicalPosition;
+	uint  Pad;
+	// DW4
+	uint2 VTPhysicalPosition;
+	uint  Pad2;
+};
+
+enum EMaterialCacheFlag
+{
+	MatCache_None = 0u,
+	MatCache_DefaultBottomLayer = 1u << 0u,
 };
 
 #ifdef __cplusplus

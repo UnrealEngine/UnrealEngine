@@ -14,7 +14,9 @@ IMPLEMENT_SCENE_EXTENSION(FMaterialCacheSceneExtension);
 
 BEGIN_SHADER_PARAMETER_STRUCT(FMaterialCacheTextureParameters, RENDERER_API)
 	SHADER_PARAMETER_TEXTURE(Texture2D<uint4>, PageTableTexture)
-	SHADER_PARAMETER_TEXTURE(Texture2D<float4>, PhysicalTexture)
+	SHADER_PARAMETER_TEXTURE(Texture2D<float4>, PhysicalTexture0)
+	SHADER_PARAMETER_TEXTURE(Texture2D<float4>, PhysicalTexture1)
+	SHADER_PARAMETER_TEXTURE(Texture2D<float4>, PhysicalTexture2)
 	SHADER_PARAMETER(FUintVector4, PackedUniform)
 END_SHADER_PARAMETER_STRUCT()
 
@@ -87,7 +89,9 @@ public:
 			const float  PackedSignBit          = bPageTableExtraBits ? 1.0f : -1.0f;
 			
 			Parameters.PageTableTexture = Texture->GetPageTableTexture(0);
-			Parameters.PhysicalTexture  = Texture->GetPhysicalTexture(0);
+			Parameters.PhysicalTexture0 = Texture->GetPhysicalTexture(0);
+			Parameters.PhysicalTexture1 = Texture->GetPhysicalTexture(1);
+			Parameters.PhysicalTexture2 = Texture->GetPhysicalTexture(2);
 			Parameters.PackedUniform.X  = 0xFFFFFFFF;
 			Parameters.PackedUniform.Y  = FMath::AsUInt(static_cast<float>(PageSize) * RcpPhysicalTextureSize);
 			Parameters.PackedUniform.Z  = FMath::AsUInt(static_cast<float>(PageBorderSize) * RcpPhysicalTextureSize);
@@ -219,6 +223,8 @@ void FMaterialCacheSceneExtension::Unregister(FPrimitiveComponentId PrimitiveCom
 static void GetDefaultMaterialCacheParameters(FMaterialCacheTextureParameters& OutParameters, FRDGBuilder&)
 {
 	OutParameters.PageTableTexture = GBlackUintTexture->TextureRHI;
-	OutParameters.PhysicalTexture  = GBlackTextureWithSRV->TextureRHI;
+	OutParameters.PhysicalTexture0 = GBlackTextureWithSRV->TextureRHI;
+	OutParameters.PhysicalTexture1 = GBlackTextureWithSRV->TextureRHI;
+	OutParameters.PhysicalTexture2 = GBlackTextureWithSRV->TextureRHI;
 	OutParameters.PackedUniform       = FUintVector4(0, 0, 0, 0);
 }

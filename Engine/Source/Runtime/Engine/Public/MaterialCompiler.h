@@ -328,6 +328,9 @@ public:
 	virtual int32 TextureCollectionCount(int32 InTextureCollectionCodeIndex) = 0;
 	virtual int32 TextureFromCollection(int32 TextureCollectionCodeIndex, int32 IndexIntoCollectionCodeIndex, EMaterialValueType ResultTextureType) = 0;
 
+	virtual int32 SampleMaterialCache(int32 TexCoordIndexLiteral) = 0;
+	virtual int32 GetMaterialCacheAttribute(int32 MaterialCacheIndex, const FGuid& Attribute) = 0;
+	
 	virtual int32 VirtualTexture(URuntimeVirtualTexture* InTexture, int32 TextureLayerIndex, int32 PageTableLayerIndex, int32& TextureReferenceIndex, EMaterialSamplerType SamplerType) = 0;
 	virtual int32 VirtualTextureParameter(FName ParameterName, URuntimeVirtualTexture* DefaultValue, int32 TextureLayerIndex, int32 PageTableLayerIndex, int32& TextureReferenceIndex, EMaterialSamplerType SamplerType) = 0;
 	virtual int32 VirtualTextureUniform(int32 TextureIndex, int32 VectorIndex, UE::Shader::EValueType Type) = 0;
@@ -500,7 +503,7 @@ public:
 	virtual int32 MeshPaintTextureDescriptor() = 0;
 	virtual int32 MeshPaintTextureReplace(int32 Invalid, int32 Valid) = 0;
 
-	virtual int32 MaterialCacheTextureDescriptor() = 0;
+	virtual int32 MaterialCacheTextureDescriptor(uint32 LayerIndex) = 0;
 	
 	virtual int32 PreSkinnedPosition() = 0;
 	virtual int32 PreSkinnedNormal() = 0;
@@ -1030,6 +1033,16 @@ public:
 		return Compiler->TextureFromCollection(TextureCollectionCodeIndex, IndexIntoCollectionCodeIndex, ResultTextureType);
 	}
 
+	virtual int32 SampleMaterialCache(int32 TexCoordIndexLiteral)
+	{
+		return Compiler->SampleMaterialCache(TexCoordIndexLiteral);
+	}
+	
+	virtual int32 GetMaterialCacheAttribute(int32 MaterialCacheIndex, const FGuid& Attribute)
+	{
+		return Compiler->GetMaterialCacheAttribute(MaterialCacheIndex, Attribute);
+	}
+	
 	virtual int32 VirtualTexture(URuntimeVirtualTexture* InTexture, int32 TextureLayerIndex, int32 PageTableLayerIndex, int32& TextureReferenceIndex, EMaterialSamplerType SamplerType) override
 	{
 		return Compiler->VirtualTexture(InTexture, TextureLayerIndex, PageTableLayerIndex, TextureReferenceIndex, SamplerType);
@@ -1096,7 +1109,7 @@ public:
 	virtual int32 MeshPaintTextureDescriptor() override { return Compiler->MeshPaintTextureDescriptor(); }
 	virtual int32 MeshPaintTextureReplace(int32 Invalid, int32 Valid) override { return Compiler->MeshPaintTextureReplace(Invalid, Valid); }
 
-	virtual int32 MaterialCacheTextureDescriptor() override { return Compiler->MaterialCacheTextureDescriptor(); }
+	virtual int32 MaterialCacheTextureDescriptor(uint32 LayerIndex) override { return Compiler->MaterialCacheTextureDescriptor(LayerIndex); }
 
 	virtual int32 PreSkinnedPosition() override { return Compiler->PreSkinnedPosition(); }
 	virtual int32 PreSkinnedNormal() override { return Compiler->PreSkinnedNormal(); }

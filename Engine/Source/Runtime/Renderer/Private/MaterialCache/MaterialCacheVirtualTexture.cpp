@@ -13,6 +13,7 @@
 #include "VirtualTextureEnum.h"
 #include "VirtualTexturing.h"
 #include "MaterialCache/MaterialCache.h"
+#include "MaterialCache/MaterialCacheABuffer.h"
 #include "MaterialCache/MaterialCacheMeshProcessor.h"
 #include "MaterialCache/MaterialCachePrimitiveData.h"
 #include "MaterialCache/MaterialCacheSceneExtension.h"
@@ -34,6 +35,7 @@ public:
 		: Finalizer(Scene, InPrimitiveComponentId, InProducerDesc)
 		, Scene(Scene)
 		, PrimitiveComponentId(InPrimitiveComponentId)
+		, ProducerDesc(InProducerDesc)
 	{
 	
 	}
@@ -98,9 +100,14 @@ public: /** IVirtualTexture */
 	) override
 	{
 		FMaterialCacheTileEntry Tile;
-		Tile.Target = TargetLayers[0];
 		Tile.Address = vAddress;
 		Tile.Level = vLevel;
+
+		for (int32 LayerIndex = 0; LayerIndex < ProducerDesc.NumTextureLayers; LayerIndex++)
+		{
+			Tile.TargetLayers.Add(TargetLayers[LayerIndex]);
+		}
+		
 		Finalizer.AddTile(Tile);
 		
 		return &Finalizer;
@@ -115,6 +122,8 @@ private:
 
 	/** Owning component id, lifetime tied to the parent game virtual texture */
 	FPrimitiveComponentId PrimitiveComponentId;
+
+	FVTProducerDescription ProducerDesc;
 };
 
 class FMaterialCacheVirtualTextureResource : public FVirtualTexture2DResource
@@ -128,16 +137,21 @@ public:
 		, TileBorderSize(InTileBorderSize)
 	{
 		MaxLevel = FMath::CeilLogTwo(FMath::Max(InTileCount.X, InTileCount.Y));
+		
+		GetMaterialCacheABufferFormats({}, ABufferFormats);
+
+		// Share the page table across all physical textures
+		bSinglePhysicalSpace = true;
 	}
 
 	virtual uint32 GetNumLayers() const override
 	{
-		return 1;
+		return ABufferFormats.Num();
 	}
 	
 	virtual EPixelFormat GetFormat(uint32 LayerIndex) const override
 	{
-		return Format;
+		return ABufferFormats[LayerIndex];
 	}
 	
 	virtual uint32 GetTileSize() const override
@@ -188,10 +202,16 @@ public:
 		ProducerDesc.BlockHeightInTiles = TileCount.Y;
 		ProducerDesc.DepthInTiles       = 1u;
 		ProducerDesc.MaxLevel           = MaxLevel;
-		ProducerDesc.NumTextureLayers   = 1;
+		ProducerDesc.NumTextureLayers   = ABufferFormats.Num();
 		ProducerDesc.NumPhysicalGroups  = 1;
-		ProducerDesc.LayerFormat[0]     = Format;
 		ProducerDesc.Priority           = EVTProducerPriority::Normal;
+
+		for (int32 LayerIndex = 0; LayerIndex < ABufferFormats.Num(); LayerIndex++)
+		{
+			ProducerDesc.LayerFormat[LayerIndex] = ABufferFormats[LayerIndex];
+			ProducerDesc.PhysicalGroupIndex[LayerIndex] = 0;
+			ProducerDesc.bIsLayerSRGB[LayerIndex] = false;
+		}
 		
 		// Register producer on page feedback
 		FMaterialCacheVirtualProducer* Producer = new FMaterialCacheVirtualProducer(Scene->GetRenderScene(), PrimitiveComponentId, ProducerDesc);
@@ -205,8 +225,8 @@ private:
 	/** Owning component id, lifetime tied to the parent game virtual texture */
 	FPrimitiveComponentId PrimitiveComponentId;
 	
-	/** Physical format, hardcoded for now */
-	EPixelFormat Format = PF_B8G8R8A8;
+	/** Physical formats */
+	TArray<EPixelFormat, TInlineAllocator<MaterialCacheMaxABuffers>> ABufferFormats;
 
 	/** Tiled properties */
 	FIntPoint TileCount;

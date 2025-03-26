@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "MaterialCacheABuffer.h"
 #include "Engine/Texture2D.h"
 #include "VirtualTexturing.h"
 #include "RHIFwd.h"
@@ -10,8 +11,8 @@ class FScene;
 
 struct FMaterialCacheTileEntry
 {
-	/** Destination layer */
-	FVTProduceTargetLayer Target;
+	/** Destination layers */
+	TArray<FVTProduceTargetLayer, TInlineAllocator<MaterialCacheMaxABuffers>> TargetLayers;
 
 	/** Destination address (morton encoded page x/y) */
 	uint64 Address = 0;

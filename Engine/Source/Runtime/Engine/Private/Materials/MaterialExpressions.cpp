@@ -19865,62 +19865,70 @@ void UMaterialExpressionNaniteReplace::GetExpressionToolTip(TArray<FString>& Out
 //
 //	UMaterialExpressionMaterialCache
 //
+UMaterialExpressionMaterialCache::UMaterialExpressionMaterialCache(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+#if WITH_EDITOR
+	bShowOutputNameOnPin = true;
+	bShowMaskColorsOnPin = false;
+	
+	Outputs.Reset();
+	Outputs.Add(FExpressionOutput(TEXT("BaseColor"), 1, 1, 1, 1, 0));
+	Outputs.Add(FExpressionOutput(TEXT("Roughness"), 1, 1, 0, 0, 0));
+	Outputs.Add(FExpressionOutput(TEXT("Normal"), 1, 1, 1, 1, 0));
+	Outputs.Add(FExpressionOutput(TEXT("Specular"), 1, 1, 0, 0, 0));
+	Outputs.Add(FExpressionOutput(TEXT("Opacity"), 1, 1, 0, 0, 0));
+	Outputs.Add(FExpressionOutput(TEXT("Metallic"), 1, 1, 0, 0, 0));
+	//Outputs.Add(FExpressionOutput(TEXT("WorldPositionOffset"), 1, 1, 1, 1, 0));
+#endif // WITH_EDITOR
+}
+
 #if WITH_EDITOR
 int32 UMaterialExpressionMaterialCache::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
-	// Evaluate the value to be cached
-	// Non object-space permutations will DCE this
-	int32 MaterialCacheValue;
-	if (Value.GetTracedInput().Expression)
-	{
-		MaterialCacheValue = Value.Compile(Compiler);
-	}
-	else
-	{
-		MaterialCacheValue = Compiler->Constant4(0.0f, 0.0f, 0.0f, 0.0f);
-	}
-
-	// Evaluate the UV, default to the base texture coordinate if not supplied
-	int32 MaterialUV;
-	if (UV.GetTracedInput().Expression)
-	{
-		MaterialUV = UV.Compile(Compiler);
-	}
-	else
-	{
-		MaterialUV = Compiler->TextureCoordinate(0, false, false);
-	}
-
 	// If we're compiling the custom output, we emit the uv and output
+	// TODO: Remove the UV in/output and add support for attribute inputs
 	if (Compiler->GetTopCustomOutput() == this)
 	{
+		int32 ValueIndex;
+		if (Value.GetTracedInput().Expression)
+		{
+			ValueIndex = Value.Compile(Compiler);
+		}
+		else
+		{
+			ValueIndex = Compiler->Constant4(0, 0, 0, 0);
+		}
+		
+		// Evaluate the UV, default to the base texture coordinate if not supplied
+		int32 MaterialUV;
+		if (UV.GetTracedInput().Expression)
+		{
+			MaterialUV = UV.Compile(Compiler);
+		}
+		else
+		{
+			MaterialUV = Compiler->TextureCoordinate(0, false, false);
+		}
+		
 		(void) Compiler->CustomOutput(this, 1, MaterialUV);
-		return Compiler->CustomOutput(this, 0, MaterialCacheValue, EMaterialCustomOutputFlags::AllowAttributeConnection);
+		return Compiler->CustomOutput(this, 0, ValueIndex, EMaterialCustomOutputFlags::AllowAttributeConnection);
+	}
+	
+	int32 Attributes = Compiler->SampleMaterialCache(0);
+
+	switch (OutputIndex)
+	{
+		case 0: return Compiler->GetMaterialCacheAttribute(Attributes, FMaterialAttributeDefinitionMap::GetID(MP_BaseColor));
+		case 1: return Compiler->GetMaterialCacheAttribute(Attributes, FMaterialAttributeDefinitionMap::GetID(MP_Roughness));
+		case 2: return Compiler->GetMaterialCacheAttribute(Attributes, FMaterialAttributeDefinitionMap::GetID(MP_Normal));
+		case 3: return Compiler->GetMaterialCacheAttribute(Attributes, FMaterialAttributeDefinitionMap::GetID(MP_Specular));
+		case 4: return Compiler->GetMaterialCacheAttribute(Attributes, FMaterialAttributeDefinitionMap::GetID(MP_Opacity));
+		case 5: return Compiler->GetMaterialCacheAttribute(Attributes, FMaterialAttributeDefinitionMap::GetID(MP_Metallic));
+		//case 6: return Compiler->GetMaterialCacheAttribute(Attributes, FMaterialAttributeDefinitionMap::GetID(MP_WorldPositionOffset));
 	}
 
-	// Evaluation path
-	const int32 Descriptor = Compiler->MaterialCacheTextureDescriptor();
-
-	// TODO[MP]: Linear/SRGB selection
-	int32 Sample = Compiler->TextureSample(
-		Descriptor,
-		MaterialUV,
-		SAMPLERTYPE_LinearColor,
-		INDEX_NONE,
-		INDEX_NONE,
-		TMVM_None,
-		SSM_FromTextureAsset,
-		TGM_None,
-		INDEX_NONE,
-		false,
-		false,
-		true
-	);
-
-	// Downcast to the user type by default
-	Sample = Compiler->ForceCast(Sample, Compiler->GetType(MaterialCacheValue));
-	
-	return Compiler->MaterialCache(Sample, MaterialCacheValue);
+	return INDEX_NONE;
 }
 
 void UMaterialExpressionMaterialCache::GetCaption(TArray<FString>& OutCaptions) const

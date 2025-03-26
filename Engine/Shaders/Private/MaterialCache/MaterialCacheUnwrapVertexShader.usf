@@ -1,14 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "../Common.ush"
 #include "/Engine/Shared/MaterialCacheDefinitions.h"
-#include "MaterialCacheCommon.ush"
+#include "/Engine/Private/Common.ush"
+#include "/Engine/Public/RootConstants.ush"
+#include "/Engine/Private/MaterialCache/MaterialCacheCommon.ush"
 
 #define SceneTexturesStruct MaterialCachePass.SceneTextures
 
 #include "/Engine/Generated/Material.ush"
 #include "/Engine/Generated/VertexFactory.ush"
-#include "/Engine/Public/RootConstants.ush"
+#include "/Engine/Generated/UniformBuffers/MaterialCachePass.ush"
 
 struct FMaterialCacheInterpolantsVSToPS
 {
@@ -41,12 +42,13 @@ void Main(FVertexFactoryInput Input, out FMaterialCacheVSToPS Output)
 
 	Output.FactoryInterpolants = VertexFactoryGetInterpolantsVSToPS(Input, VFIntermediates, VertexParameters);
 
-	const uint PageIndex = GetRootConstant0();
-	
-	float4 UVMinAndInvSize = MaterialCachePass.PageData[PageIndex];
+	const uint PageIndex        = GetRootConstant0();
+	const uint ABufferPageIndex = GetRootConstant1();
+
+	const FMaterialCacheBinData BinData = GetMaterialCacheShadingData(PageIndex);
 
 #if SUPPORTS_VIEWPORT_FROM_VS
-	Output.PageIndex = PageIndex;
+	Output.PageIndex = ABufferPageIndex;
 #endif // SUPPORTS_VIEWPORT_FROM_VS
 	
 #if NUM_MATERIAL_OUTPUTS_GETMATERIALCACHE > 0
@@ -57,5 +59,5 @@ void Main(FVertexFactoryInput Input, out FMaterialCacheVSToPS Output)
 	float2 MaterialCacheUV = 0.0f;
 #endif // NUM_MATERIAL_TEXCOORDS_VERTEX > 0
 
-	Output.Position = GetMaterialCacheUnwrapClipPosition(MaterialCacheUV, UVMinAndInvSize);
+	Output.Position = GetMaterialCacheUnwrapClipPosition(MaterialCacheUV, BinData.UVMinAndInvSize);
 }

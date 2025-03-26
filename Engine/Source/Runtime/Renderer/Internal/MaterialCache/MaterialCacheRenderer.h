@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "MaterialCacheABuffer.h"
 #include "Math/Box2D.h"
 #include "Math/IntRect.h"
 #include "PrimitiveComponentId.h"
@@ -25,8 +26,8 @@ struct FMaterialCacheSetup
 	/** Persistent primitive id, must have a matching scene proxy */
 	FPrimitiveComponentId PrimitiveComponentId;
 
-	/** Destination render target, must be UAV compatible */
-	IPooledRenderTarget* PhysicalRenderTarget = nullptr;
+	/** Destination render targets, must be UAV compatible */
+	TArray<IPooledRenderTarget*, TInlineAllocator<MaterialCacheMaxABuffers>> PhysicalRenderTargets;
 
 	/** Page size, includes border */
 	FIntPoint TileSize = FIntPoint::ZeroValue;

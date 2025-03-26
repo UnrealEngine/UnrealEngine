@@ -3,6 +3,7 @@
 #pragma once
 
 #include "MeshMaterialShader.h"
+#include "ShaderParameterStruct.h"
 
 class FMaterialCacheUnwrapVSBase : public FMeshMaterialShader
 {
@@ -80,12 +81,32 @@ public:
 	static bool ShouldCompilePermutation(const FMeshMaterialShaderPermutationParameters& Parameters);
 	static void ModifyCompilationEnvironment(const FMeshMaterialShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment);
 
-	void SetPassParameters(FRHIBatchedShaderParameters& BatchedParameters, const FUintVector4& PassData, FRHIShaderResourceView* PageIndirections, FRHIShaderResourceView* ShadingBinData);
+	void SetPassParameters(FRHIBatchedShaderParameters& BatchedParameters, const FUintVector4& PassData, FRHIShaderResourceView* PageIndirections);
 
 private:
 	LAYOUT_FIELD(FShaderResourceParameter, PageIndirectionsParam);
-	LAYOUT_FIELD(FShaderResourceParameter, ShadingBinDataParam);
 	LAYOUT_FIELD(FShaderParameter, PassDataParam);
+};
+
+class FMaterialCacheABufferWritePagesCS : public FGlobalShader
+{
+	DECLARE_GLOBAL_SHADER(FMaterialCacheABufferWritePagesCS);
+	SHADER_USE_PARAMETER_STRUCT(FMaterialCacheABufferWritePagesCS, FGlobalShader);
+
+public:
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FMaterialCacheBinData>, PageWriteData)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, RWVTLayer0)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, RWVTLayer1)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, RWVTLayer2)
+		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2DArray<float4>, ABuffer0)
+		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2DArray<float4>, ABuffer1)
+		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2DArray<float4>, ABuffer2)
+	END_SHADER_PARAMETER_STRUCT()
+	
+	using FPermutationDomain = TShaderPermutationDomain<>;
+	
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters);
 };
 
 struct FNaniteMaterialCacheData
