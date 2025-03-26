@@ -9,6 +9,8 @@
 namespace UE::Sequencer
 {
 
+#define LOCTEXT_NAMESPACE "SPinColumnWidget"
+
 void SPinColumnWidget::OnToggleOperationComplete()
 {
 	// refresh the sequencer tree after operation is complete
@@ -17,6 +19,9 @@ void SPinColumnWidget::OnToggleOperationComplete()
 
 void SPinColumnWidget::Construct(const FArguments& InArgs, const TWeakPtr<IOutlinerColumn> InWeakOutlinerColumn, const FCreateOutlinerColumnParams& InParams)
 {
+	SetToolTipText(LOCTEXT("PinTooltip", "Pin this track and force it to always stay at the top of the list.\n\n"
+		"Saved with the asset."));
+
 	SColumnToggleWidget::Construct(
 		SColumnToggleWidget::FArguments(),
 		InWeakOutlinerColumn,
@@ -63,5 +68,7 @@ const FSlateBrush* SPinColumnWidget::GetActiveBrush() const
 	static const FName NAME_PinnedBrush = TEXT("Sequencer.Column.Unpinned");
 	return FAppStyle::Get().GetBrush(NAME_PinnedBrush);
 }
+
+#undef LOCTEXT_NAMESPACE
 
 } // namespace UE::Sequencer

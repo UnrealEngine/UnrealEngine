@@ -1300,6 +1300,7 @@ private:
 
 	void ToggleTrackSelectionPin();
 	void ToggleTrackSelectionLock();
+	void ToggleTrackSelectionDeactive();
 	void ToggleTrackSelectionMute();
 	void ToggleTrackSelectionSolo();
 

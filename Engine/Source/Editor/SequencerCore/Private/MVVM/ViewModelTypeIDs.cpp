@@ -12,6 +12,7 @@
 #include "MVVM/Extensions/IHoveredExtension.h"
 #include "MVVM/Extensions/IKeyExtension.h"
 #include "MVVM/Extensions/ILayerBarExtension.h"
+#include "MVVM/Extensions/IDeactivatableExtension.h"
 #include "MVVM/Extensions/IMutableExtension.h"
 #include "MVVM/Extensions/IObjectModelExtension.h"
 #include "MVVM/Extensions/IOutlinerExtension.h"
@@ -56,6 +57,7 @@ UE_SEQUENCER_DEFINE_VIEW_MODEL_TYPE_ID(IGroupableExtension);
 UE_SEQUENCER_DEFINE_VIEW_MODEL_TYPE_ID(IHotspotExtension);
 UE_SEQUENCER_DEFINE_VIEW_MODEL_TYPE_ID(IHoveredExtension);
 UE_SEQUENCER_DEFINE_VIEW_MODEL_TYPE_ID(ILayerBarExtension);
+UE_SEQUENCER_DEFINE_VIEW_MODEL_TYPE_ID(IDeactivatableExtension);
 UE_SEQUENCER_DEFINE_VIEW_MODEL_TYPE_ID(IMutableExtension);
 UE_SEQUENCER_DEFINE_VIEW_MODEL_TYPE_ID(ILockableExtension);
 UE_SEQUENCER_DEFINE_VIEW_MODEL_TYPE_ID(IOutlinerDropTargetOutlinerExtension);
@@ -82,6 +84,7 @@ UE_SEQUENCER_DEFINE_VIEW_MODEL_TYPE_ID(IKeyExtension);
 UE_SEQUENCER_DEFINE_VIEW_MODEL_TYPE_ID(IDynamicExtension);
 UE_SEQUENCER_DEFINE_VIEW_MODEL_TYPE_ID(FDynamicExtensionContainer);
 UE_SEQUENCER_DEFINE_VIEW_MODEL_TYPE_ID(FLinkedOutlinerExtension);
+UE_SEQUENCER_DEFINE_VIEW_MODEL_TYPE_ID(FDeactiveStateCacheExtension);
 UE_SEQUENCER_DEFINE_VIEW_MODEL_TYPE_ID(FMuteStateCacheExtension);
 UE_SEQUENCER_DEFINE_VIEW_MODEL_TYPE_ID(FSoloStateCacheExtension);
 UE_SEQUENCER_DEFINE_VIEW_MODEL_TYPE_ID(FLockStateCacheExtension);

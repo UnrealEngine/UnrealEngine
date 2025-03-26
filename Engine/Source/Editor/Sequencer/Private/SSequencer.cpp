@@ -2693,11 +2693,12 @@ void SSequencer::UpdateLayoutTree()
 			bool bAnyChanged = false;
 
 			TSharedPtr<FSharedViewModelData> SharedData = Sequencer->GetViewModel()->GetRootModel()->GetSharedData();
-			FOutlinerCacheExtension*     OutlinerCache  = SharedData->CastThis<FOutlinerCacheExtension>();
-			FMuteStateCacheExtension*    MuteState      = SharedData->CastThis<FMuteStateCacheExtension>();
-			FSoloStateCacheExtension*    SoloState      = SharedData->CastThis<FSoloStateCacheExtension>();
+			FOutlinerCacheExtension*           OutlinerCache = SharedData->CastThis<FOutlinerCacheExtension>();
+			FDeactiveStateCacheExtension* DeactiveState = SharedData->CastThis<FDeactiveStateCacheExtension>();
+			FMuteStateCacheExtension*          MuteState     = SharedData->CastThis<FMuteStateCacheExtension>();
+			FSoloStateCacheExtension*          SoloState     = SharedData->CastThis<FSoloStateCacheExtension>();
 
-			check(OutlinerCache && MuteState && SoloState);
+			check(OutlinerCache && DeactiveState && MuteState && SoloState);
 
 			// Hack - we shouldn't really not just forcibly update these here, but currently this function is getting forcibly called before
 			//        UpdateCachedFlags has a chance to naturally update itself in response to the signature change
@@ -2708,44 +2709,48 @@ void SSequencer::UpdateLayoutTree()
 			for (TViewModelPtr<ITrackExtension> TrackNode
 				: Sequencer->GetNodeTree()->GetRootNode()->GetDescendantsOfType<ITrackExtension>())
 			{
-				if (TrackNode->GetTrack())
+				UMovieSceneTrack* const Track = TrackNode->GetTrack();
+				if (!IsValid(Track))
 				{
-					ECachedMuteState MuteFlags = MuteState->GetCachedFlags(TrackNode.AsModel());
-					ECachedSoloState SoloFlags = SoloState->GetCachedFlags(TrackNode.AsModel());
+					continue;
+				}
 
-					UMovieSceneTrack* Track = TrackNode->GetTrack();
-					const bool bIsMuted  = EnumHasAnyFlags(MuteFlags, ECachedMuteState::Muted  | ECachedMuteState::ImplicitlyMutedByParent);
-					const bool bIsSoloed = EnumHasAnyFlags(SoloFlags, ECachedSoloState::Soloed | ECachedSoloState::ImplicitlySoloedByParent);
+				const ECachedMuteState MuteFlags = MuteState->GetCachedFlags(TrackNode);
+				const ECachedSoloState SoloFlags = SoloState->GetCachedFlags(TrackNode);
 
-					const bool bDisableEval = bIsMuted || (bAnySoloNodes && !bIsSoloed);
+				const bool bIsMuted = EnumHasAnyFlags(MuteFlags, ECachedMuteState::Muted | ECachedMuteState::ImplicitlyMutedByParent);
+				const bool bIsSoloed = EnumHasAnyFlags(SoloFlags, ECachedSoloState::Soloed | ECachedSoloState::ImplicitlySoloedByParent);
 
-					TViewModelPtr<FTrackRowModel> TrackRowModel = TrackNode.ImplicitCast();
-					if (TrackRowModel)
+				const bool bLocalEvalDisabled = bIsMuted || (bAnySoloNodes && !bIsSoloed);
+
+				if (const TViewModelPtr<FTrackRowModel> TrackRowModel = TrackNode.ImplicitCast())
+				{
+					// Mute/Solo state (local, non dirtying, mute/solo evaluation)
+					if (bLocalEvalDisabled != Track->IsLocalRowEvalDisabled(TrackNode->GetRowIndex()))
 					{
-						if (bDisableEval != Track->IsRowEvalDisabled(TrackNode->GetRowIndex()))
-						{
-							Track->Modify();
-							Track->SetRowEvalDisabled(bDisableEval, TrackNode->GetRowIndex());
-							bAnyChanged = true;
-						}
+						Track->MarkAsChanged();
+						Track->SetLocalRowEvalDisabled(bLocalEvalDisabled, TrackNode->GetRowIndex());
+						bAnyChanged = true;
 					}
-					else
+				}
+				else
+				{
+					// Mute/Solo state (local, non dirtying, mute/solo evaluation)
+					if (bLocalEvalDisabled != Track->IsLocalEvalDisabled())
 					{
-						if (bDisableEval != Track->IsEvalDisabled())
-						{
-							Track->Modify();
-							Track->SetEvalDisabled(bDisableEval);
-							bAnyChanged = true;
-						}	
+						Track->MarkAsChanged();
+						Track->SetLocalEvalDisabled(bLocalEvalDisabled);
+						bAnyChanged = true;
 					}
 				}
 			}
+
 			if (bAnyChanged)
 			{
 				Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::TrackValueChanged);
 			}
 		}
-		
+
 		if (NodeGroupManager.IsValid())
 		{
 			NodeGroupManager->RefreshNodeGroups();

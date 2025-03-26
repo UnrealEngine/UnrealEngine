@@ -60,6 +60,7 @@ void FSequenceModel::InitializeExtensions()
 
 	// Re-generate hierarchical caches when the sequence changes
 	ThisSharedData->AddDynamicExtension(FOutlinerCacheExtension::ID);
+	ThisSharedData->AddDynamicExtension(FDeactiveStateCacheExtension::ID);
 	ThisSharedData->AddDynamicExtension(FMuteStateCacheExtension::ID);
 	ThisSharedData->AddDynamicExtension(FSoloStateCacheExtension::ID);
 	ThisSharedData->AddDynamicExtension(FLockStateCacheExtension::ID);

@@ -12,6 +12,7 @@
 #include "Layout/Clipping.h"
 #include "Layout/Margin.h"
 #include "MVVM/Extensions/IDimmableExtension.h"
+#include "MVVM/Extensions/IDeactivatableExtension.h"
 #include "MVVM/Extensions/IMutableExtension.h"
 #include "MVVM/Extensions/IOutlinerExtension.h"
 #include "MVVM/Extensions/IRenameableExtension.h"
@@ -341,6 +342,12 @@ bool SOutlinerItemViewBase::IsDimmed() const
 	if (Dimmable)
 	{
 		return Dimmable->IsDimmed();
+	}
+
+	const TViewModelPtr<IDeactivatableExtension> Deactivatable = Outliner.ImplicitCast();
+	if (Deactivatable && Deactivatable->IsDeactivated())
+	{
+		return true;
 	}
 
 	// Otherwise, provide some simple default logic: dim the item if it's muted.

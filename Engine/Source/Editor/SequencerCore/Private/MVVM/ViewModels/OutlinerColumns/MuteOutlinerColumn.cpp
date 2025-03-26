@@ -16,7 +16,7 @@ FMuteOutlinerColumn::FMuteOutlinerColumn()
 {
 	Name     = FCommonOutlinerNames::Mute;
 	Label    = LOCTEXT("MuteColumnLabel", "Mute");
-	Position = FOutlinerColumnPosition{ 30, EOutlinerColumnGroup::LeftGutter };
+	Position = FOutlinerColumnPosition{ 0, EOutlinerColumnGroup::TransientToggles };
 	Layout   = FOutlinerColumnLayout{ 14, FMargin(4.f, 0.f), HAlign_Center, VAlign_Center, EOutlinerColumnSizeMode::Fixed, EOutlinerColumnFlags::None };
 }
 
@@ -35,8 +35,6 @@ TSharedPtr<SWidget> FMuteOutlinerColumn::CreateColumnWidget(const FCreateOutline
 	return SNew(SMuteColumnWidget, SharedThis(this), InParams);
 }
 
-
 } // namespace UE::Sequencer
-
 
 #undef LOCTEXT_NAMESPACE

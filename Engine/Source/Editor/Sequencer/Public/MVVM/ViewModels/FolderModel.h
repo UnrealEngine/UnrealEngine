@@ -12,6 +12,7 @@
 #include "MVVM/Extensions/IDraggableOutlinerExtension.h"
 #include "MVVM/Extensions/ISortableExtension.h"
 #include "MVVM/Extensions/IDeletableExtension.h"
+#include "MVVM/Extensions/IDeactivatableExtension.h"
 #include "MVVM/ViewModels/ViewModelHierarchy.h"
 
 #include "UObject/WeakObjectPtr.h"
@@ -30,7 +31,7 @@ class FSequenceModel;
 class FSequencerOutlinerDragDropOp;
 
 class FFolderModel
-	: public FMuteSoloOutlinerItemModel
+	: public FEvaluableOutlinerItemModel
 	, public IRenameableExtension
 	, public ITrackAreaExtension
 	, public IGroupableExtension
@@ -43,7 +44,7 @@ class FFolderModel
 public:
 
 	UE_SEQUENCER_DECLARE_CASTABLE(FFolderModel
-		, FMuteSoloOutlinerItemModel
+		, FEvaluableOutlinerItemModel
 		, IRenameableExtension
 		, ITrackAreaExtension
 		, IGroupableExtension

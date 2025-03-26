@@ -5,6 +5,7 @@
 #include "MVVM/ICastable.h"
 #include "MVVM/ViewModels/ViewModel.h"
 #include "MVVM/Extensions/ICurveEditorTreeItemExtension.h"
+#include "MVVM/Extensions/IDeactivatableExtension.h"
 #include "MVVM/Extensions/IDimmableExtension.h"
 #include "MVVM/Extensions/IGeometryExtension.h"
 #include "MVVM/Extensions/IHoveredExtension.h"
@@ -159,14 +160,19 @@ public:
 	UE_SEQUENCER_DECLARE_CASTABLE(FOutlinerItemModel, FViewModel, FOutlinerItemModelMixin);
 };
 
-class SEQUENCER_API FMuteSoloOutlinerItemModel
+class SEQUENCER_API FEvaluableOutlinerItemModel
 	: public FOutlinerItemModel
 	, public IMutableExtension
 	, public ISoloableExtension
+	, public IDeactivatableExtension
 {
 public:
 
-	UE_SEQUENCER_DECLARE_CASTABLE(FMuteSoloOutlinerItemModel, FOutlinerItemModel, IMutableExtension, ISoloableExtension);
+	UE_SEQUENCER_DECLARE_CASTABLE(FEvaluableOutlinerItemModel
+		, FOutlinerItemModel
+		, IMutableExtension
+		, ISoloableExtension
+		, IDeactivatableExtension);
 
 	/*~ ISoloableExtension */
 	bool IsSolo() const override;
@@ -175,8 +181,11 @@ public:
 	/*~ IMutableExtension */
 	bool IsMuted() const override;
 	void SetIsMuted(bool bIsMuted) override;
-};
 
+	/*~ IDeactivatableExtension */
+	virtual bool IsDeactivated() const override;
+	virtual void SetIsDeactivated(const bool bInIsDeactivated) override;
+};
 
 class SEQUENCER_API FOutlinerCacheExtension
 	: public FHierarchicalCacheExtension

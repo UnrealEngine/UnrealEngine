@@ -487,6 +487,9 @@ public:
 	/** Toggle the locked state of Sequencer track selection */
 	TSharedPtr< FUICommandInfo > ToggleTrackSelectionLock;
 
+	/** Toggle the deactived state of Sequencer track selection */
+    TSharedPtr< FUICommandInfo > ToggleTrackSelectionDeactive;
+
 	/** Toggle the muted state of Sequencer track selection */
 	TSharedPtr< FUICommandInfo > ToggleTrackSelectionMute;
 

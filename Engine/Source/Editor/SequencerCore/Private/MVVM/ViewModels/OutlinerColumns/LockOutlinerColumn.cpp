@@ -14,7 +14,7 @@ FLockOutlinerColumn::FLockOutlinerColumn()
 {
 	Name     = FCommonOutlinerNames::Lock;
 	Label    = LOCTEXT("LockColumnLabel", "Lock");
-	Position = FOutlinerColumnPosition{ 10, EOutlinerColumnGroup::LeftGutter };
+	Position = FOutlinerColumnPosition{ 10, EOutlinerColumnGroup::AssetToggles };
 	Layout   = FOutlinerColumnLayout{ 14, FMargin(4.f, 0.f), HAlign_Center, VAlign_Center, EOutlinerColumnSizeMode::Fixed, EOutlinerColumnFlags::None };
 }
 

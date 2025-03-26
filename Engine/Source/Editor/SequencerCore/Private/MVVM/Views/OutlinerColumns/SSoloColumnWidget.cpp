@@ -12,6 +12,8 @@
 namespace UE::Sequencer
 {
 
+#define LOCTEXT_NAMESPACE "SSoloColumnWidget"
+
 void SSoloColumnWidget::OnToggleOperationComplete()
 {
 	// refresh the sequencer tree after operation is complete
@@ -20,6 +22,9 @@ void SSoloColumnWidget::OnToggleOperationComplete()
 
 void SSoloColumnWidget::Construct(const FArguments& InArgs, const TWeakPtr<IOutlinerColumn> InWeakOutlinerColumn, const FCreateOutlinerColumnParams& InParams)
 {
+	SetToolTipText(LOCTEXT("SoloTooltip", "Solo this track and disable evaluation for all other tracks locally.\n\n"
+		"*Not* saved with the asset, but saved in memory until editor restart"));
+
 	SColumnToggleWidget::Construct(
 		SColumnToggleWidget::FArguments(),
 		InWeakOutlinerColumn,
@@ -48,7 +53,7 @@ void SSoloColumnWidget::SetIsActive(const bool bInIsActive)
 		return;
 	}
 
-	const FScopedTransaction Transaction(NSLOCTEXT("Sequencer", "SetNodeSoloed", "Set Node Soloed"));
+	const FScopedTransaction Transaction(LOCTEXT("SetNodeSoloed", "Set Node Soloed"));
 
 	if (OutlinerItem->GetSelectionState() == EOutlinerSelectionState::SelectedDirectly)
 	{
@@ -89,5 +94,7 @@ const FSlateBrush* SSoloColumnWidget::GetActiveBrush() const
 	static const FName NAME_SoloedBrush = TEXT("Sequencer.Column.Solo");
 	return FAppStyle::Get().GetBrush(NAME_SoloedBrush);
 }
+
+#undef LOCTEXT_NAMESPACE
 
 } // namespace UE::Sequencer

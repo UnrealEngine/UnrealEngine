@@ -261,6 +261,14 @@ void UMovieScene::Serialize( FArchive& Ar )
 			ObjectBindings.Sort();
 		}
 	}
+
+#if WITH_EDITORONLY_DATA
+	if (Ar.IsSaving())
+	{
+		MuteNodes_DEPRECATED.Empty();
+		SoloNodes_DEPRECATED.Empty();
+	}
+#endif
 }
 
 #if WITH_EDITOR

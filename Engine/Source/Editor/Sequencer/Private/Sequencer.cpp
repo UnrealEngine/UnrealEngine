@@ -7103,51 +7103,34 @@ void FSequencer::OnNodePathChanged(const FString& OldPath, const FString& NewPat
 		// Find any solo/muted nodes with a path that is a child of the renamed node, and rename their paths as well
 		FString PathPrefix = OldPath + '.';
 
-		TArray<FString> PathsToRename;
-		for (const FString& NodePath : MovieScene->GetSoloNodes())
+		auto RenamePathsInArray = [this, &NewPath, &PathPrefix](TArray<FString>& InArray)
 		{
-			if (NodePath.StartsWith(PathPrefix) && NodePath != NewPath)
+			TArray<FString> PathsToRename;
+			for (const FString& NodePath : InArray)
 			{
-				PathsToRename.Add(NodePath);
-			}
-		}
-
-		for (const FString& NodePath : PathsToRename)
-		{
-			FString NewNodePath = NodePath;
-			if (NewNodePath.RemoveFromStart(PathPrefix))
-			{
-				NewNodePath = NewPath + '.' + NewNodePath;
-				if (NodeTree->GetNodeAtPath(NewNodePath))
+				if (NodePath.StartsWith(PathPrefix) && NodePath != NewPath)
 				{
-					MovieScene->GetSoloNodes().Remove(NodePath);
-					MovieScene->GetSoloNodes().Add(NewNodePath);
+					PathsToRename.Add(NodePath);
 				}
 			}
-		}
 
-		PathsToRename.Empty();
-		for (const FString& NodePath : MovieScene->GetMuteNodes())
-		{
-			if (NodePath.StartsWith(PathPrefix) && NodePath != NewPath)
+			for (const FString& NodePath : PathsToRename)
 			{
-				PathsToRename.Add(NodePath);
-			}
-		}
-
-		for (const FString& NodePath : PathsToRename)
-		{
-			FString NewNodePath = NodePath;
-			if (NewNodePath.RemoveFromStart(PathPrefix))
-			{
-				NewNodePath = NewPath + '.' + NewNodePath;
-				if (NodeTree->GetNodeAtPath(NewNodePath))
+				FString NewNodePath = NodePath;
+				if (NewNodePath.RemoveFromStart(PathPrefix))
 				{
-					MovieScene->GetMuteNodes().Remove(NodePath);
-					MovieScene->GetMuteNodes().Add(NewNodePath);
+					NewNodePath = NewPath + '.' + NewNodePath;
+					if (NodeTree->GetNodeAtPath(NewNodePath))
+					{
+						InArray.Remove(NodePath);
+						InArray.Add(NewNodePath);
+					}
 				}
 			}
-		}
+		};
+
+		RenamePathsInArray(MovieScene->GetSoloNodes());
+		RenamePathsInArray(MovieScene->GetMuteNodes());
 	}
 }
 
@@ -11988,6 +11971,10 @@ void FSequencer::BindCommands()
 		FExecuteAction::CreateSP(this, &FSequencer::ToggleTrackSelectionLock));
 
 	SequencerCommandBindings->MapAction(
+		Commands.ToggleTrackSelectionDeactive,
+		FExecuteAction::CreateSP(this, &FSequencer::ToggleTrackSelectionDeactive));
+
+	SequencerCommandBindings->MapAction(
 		Commands.ToggleTrackSelectionMute,
 		FExecuteAction::CreateSP(this, &FSequencer::ToggleTrackSelectionMute));
 
@@ -12793,6 +12780,26 @@ void FSequencer::ToggleTrackSelectionLock()
 	for (const TViewModelPtr Lockable : OutlinerSelection.Filter<ILockableExtension>())
 	{
 		Lockable->SetIsLocked(bNewLockState);
+	}
+}
+
+void FSequencer::ToggleTrackSelectionDeactive()
+{
+	using namespace UE::Sequencer;
+
+	FOutlinerSelection& OutlinerSelection = GetSelection().Outliner;
+
+	const bool bAllDeactived = Algo::AllOf(OutlinerSelection, [](const FViewModelPtr& Selection)
+		{
+			const TViewModelPtr<IDeactivatableExtension> Deactivatable = Selection.ImplicitCast();
+			return Deactivatable.IsValid() && Deactivatable->IsDeactivated();
+		});
+
+	const bool bNewDeactiveState = !bAllDeactived;
+
+	for (const TViewModelPtr Deactivatable : OutlinerSelection.Filter<IDeactivatableExtension>())
+	{
+		Deactivatable->SetIsDeactivated(bNewDeactiveState);
 	}
 }
 

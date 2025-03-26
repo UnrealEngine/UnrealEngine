@@ -309,21 +309,31 @@ bool FOutlinerItemModelMixin::IsPinned() const
 
 bool FOutlinerItemModelMixin::IsDimmed() const
 {
-	const FViewModel* ViewModel = AsViewModel();
+	const FViewModel* const ViewModel = AsViewModel();
+	const TSharedPtr<FSharedViewModelData> SharedData = ViewModel->GetSharedData();
+	if (!SharedData.IsValid())
+	{
+		return false;
+	}
 
-	FMuteStateCacheExtension* MuteState = ViewModel->GetSharedData()->CastThis<FMuteStateCacheExtension>();
-	FSoloStateCacheExtension* SoloState = ViewModel->GetSharedData()->CastThis<FSoloStateCacheExtension>();
+	const FDeactiveStateCacheExtension* const DeactiveState = SharedData->CastThis<FDeactiveStateCacheExtension>();
+	const FMuteStateCacheExtension* const MuteState = SharedData->CastThis<FMuteStateCacheExtension>();
+	const FSoloStateCacheExtension* const SoloState = SharedData->CastThis<FSoloStateCacheExtension>();
 
-	check(MuteState && SoloState);
+	check(DeactiveState && MuteState && SoloState);
 
-	ECachedMuteState MuteFlags = MuteState->GetCachedFlags(ViewModel->GetModelID());
-	ECachedSoloState SoloFlags = SoloState->GetCachedFlags(ViewModel->GetModelID());
+	const uint32 ModelID = ViewModel->GetModelID();
 
+	const ECachedDeactiveState DeactiveFlags = DeactiveState->GetCachedFlags(ModelID);
+	const ECachedMuteState MuteFlags = MuteState->GetCachedFlags(ModelID);
+	const ECachedSoloState SoloFlags = SoloState->GetCachedFlags(ModelID);
+
+	const bool bIsDeactive   = EnumHasAnyFlags(DeactiveFlags, ECachedDeactiveState::Deactivated | ECachedDeactiveState::ImplicitlyDeactivatedByParent);
 	const bool bAnySoloNodes = EnumHasAnyFlags(SoloState->GetRootFlags(), ECachedSoloState::Soloed | ECachedSoloState::PartiallySoloedChildren);
 	const bool bIsMuted      = EnumHasAnyFlags(MuteFlags, ECachedMuteState::Muted  | ECachedMuteState::ImplicitlyMutedByParent);
 	const bool bIsSoloed     = EnumHasAnyFlags(SoloFlags, ECachedSoloState::Soloed | ECachedSoloState::ImplicitlySoloedByParent);
 
-	const bool bDisableEval = bIsMuted || (bAnySoloNodes && !bIsSoloed);
+	const bool bDisableEval = bIsDeactive || bIsMuted || (bAnySoloNodes && !bIsSoloed);
 	return bDisableEval;
 }
 
@@ -1144,7 +1154,7 @@ bool FOutlinerItemModelMixin::PassesFilter(const FCurveEditorTreeFilter* InFilte
 
 
 
-bool FMuteSoloOutlinerItemModel::IsSolo() const
+bool FEvaluableOutlinerItemModel::IsSolo() const
 {
 	TSharedPtr<FSequencerEditorViewModel> EditorViewModel = GetEditor();
 	TSharedPtr<FSequencer> Sequencer = EditorViewModel ? EditorViewModel->GetSequencerImpl() : nullptr;
@@ -1166,7 +1176,7 @@ bool FMuteSoloOutlinerItemModel::IsSolo() const
 	return false;
 }
 
-void FMuteSoloOutlinerItemModel::SetIsSoloed(bool bIsSoloed)
+void FEvaluableOutlinerItemModel::SetIsSoloed(bool bIsSoloed)
 {
 	FViewModel* ViewModel = AsViewModel();
 	TSharedPtr<FSequenceModel> SequenceModel = ViewModel->FindAncestorOfType<FSequenceModel>();
@@ -1180,8 +1190,6 @@ void FMuteSoloOutlinerItemModel::SetIsSoloed(bool bIsSoloed)
 		}
 
 		TArray<FString>& SoloNodes = MovieScene->GetSoloNodes();
-
-		MovieScene->Modify();
 
 		// Should be always called on the main thread, but thread_local for safety
 		static thread_local TStringBuilder<256> StaticBuffer;
@@ -1204,7 +1212,7 @@ void FMuteSoloOutlinerItemModel::SetIsSoloed(bool bIsSoloed)
 	}
 }
 
-bool FMuteSoloOutlinerItemModel::IsMuted() const
+bool FEvaluableOutlinerItemModel::IsMuted() const
 {
 	TSharedPtr<FSequencerEditorViewModel> EditorViewModel = GetEditor();
 	TSharedPtr<FSequencer> Sequencer = EditorViewModel ? EditorViewModel->GetSequencerImpl() : nullptr;
@@ -1226,7 +1234,7 @@ bool FMuteSoloOutlinerItemModel::IsMuted() const
 	return false;
 }
 
-void FMuteSoloOutlinerItemModel::SetIsMuted(bool bIsMuted)
+void FEvaluableOutlinerItemModel::SetIsMuted(bool bIsMuted)
 {
 	FViewModel* ViewModel = AsViewModel();
 	TSharedPtr<FSequenceModel> SequenceModel = ViewModel->FindAncestorOfType<FSequenceModel>();
@@ -1249,8 +1257,6 @@ void FMuteSoloOutlinerItemModel::SetIsMuted(bool bIsMuted)
 
 		const TCHAR* NodePath = StaticBuffer.ToString();
 
-		MovieScene->Modify();
-
 		if (bIsMuted)
 		{
 			// Mark Mute, being careful as we might be re-marking an already Mute node
@@ -1261,6 +1267,76 @@ void FMuteSoloOutlinerItemModel::SetIsMuted(bool bIsMuted)
 			// UnMute
 			MuteNodes.Remove(NodePath);
 		}
+	}
+}
+
+bool FEvaluableOutlinerItemModel::IsDeactivated() const
+{
+	for (const TViewModelPtr<ITrackExtension> TrackNode : GetDescendantsOfType<ITrackExtension>(true))
+	{
+		UMovieSceneTrack* const Track = TrackNode->GetTrack();
+		if (!IsValid(Track))
+		{
+			continue;
+		}
+
+		if (const TViewModelPtr<FTrackRowModel> TrackRowModel = TrackNode.ImplicitCast())
+		{
+			if (!Track->IsRowEvalDisabled(TrackNode->GetRowIndex(), /*bInCheckLocal=*/false))
+			{
+				return false;
+			}
+		}
+		else
+		{
+			// Deactive state (dirtying, saved with asset, evaluation)
+			if (!Track->IsEvalDisabled(/*bInCheckLocal=*/false))
+			{
+				return false;
+			}
+		}
+	}
+
+	return true;
+}
+
+void FEvaluableOutlinerItemModel::SetIsDeactivated(const bool bInIsDeactivated)
+{
+	bool bAnyChanged = false;
+
+	for (const TViewModelPtr<ITrackExtension> TrackNode : GetDescendantsOfType<ITrackExtension>(true))
+	{
+		UMovieSceneTrack* const Track = TrackNode->GetTrack();
+		if (!IsValid(Track))
+		{
+			continue;
+		}
+
+		if (const TViewModelPtr<FTrackRowModel> TrackRowModel = TrackNode.ImplicitCast())
+		{
+			// Deactive state (dirtying, saved with asset, evaluation)
+			if (bInIsDeactivated != Track->IsRowEvalDisabled(TrackNode->GetRowIndex(), /*bInCheckLocal=*/false))
+			{
+				Track->Modify();
+				Track->SetRowEvalDisabled(bInIsDeactivated, TrackNode->GetRowIndex());
+				bAnyChanged = true;
+			}
+		}
+		else
+		{
+			// Deactive state (dirtying, saved with asset, evaluation)
+			if (bInIsDeactivated != Track->IsEvalDisabled(/*bInCheckLocal=*/false))
+			{
+				Track->Modify();
+				Track->SetEvalDisabled(bInIsDeactivated);
+				bAnyChanged = true;
+			}
+		}
+	}
+
+	if (bAnyChanged)
+	{
+		GetEditor()->GetSequencer()->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::TrackValueChanged);
 	}
 }
 

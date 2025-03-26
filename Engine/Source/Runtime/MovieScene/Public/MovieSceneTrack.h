@@ -277,6 +277,18 @@ protected:
 	UPROPERTY()
 	TArray<int32> RowsDisabled;
 
+#if WITH_EDITORONLY_DATA
+
+	/** Whether evaluation of this track has been disabled locally (not serialized with the asset) */
+	UPROPERTY(Transient)
+	bool bIsLocalEvalDisabled;
+
+	/** Which rows have been disabled locally (not serialized with the asset) */
+	UPROPERTY(Transient)
+	TArray<int32> LocalRowsDisabled;
+
+#endif
+
 public:
 
 	/**
@@ -381,8 +393,8 @@ public:
 	virtual void RemoveAllAnimationData() { }
 
 	/**
-	* @return Whether or not this track supports multiple row indices.
-	*/
+	 * @return Whether or not this track supports multiple row indices.
+	 */
 	virtual bool SupportsMultipleRows() const
 	{
 		return SupportedBlendTypes.Num() != 0;
@@ -394,13 +406,13 @@ public:
 	}
 
 	/** Set This Section as the one to key. If track doesn't support layered blends then don't implement
-	* @param InSection		Section that we want to key
-	*/
+	 * @param InSection		Section that we want to key
+	 */
 	 virtual void SetSectionToKey(UMovieSceneSection* InSection) {};
 
 	/** Get the section we want to key. If track doesn't support layered blends it will return nulltpr.
-	* @return The section to key if one exists
-	*/
+	 * @return The section to key if one exists
+	 */
 	 virtual UMovieSceneSection* GetSectionToKey() const { return nullptr; }
 
 	/** Gets the greatest row index of all the sections owned by this track. */
@@ -416,30 +428,46 @@ public:
 	MOVIESCENE_API virtual void OnRowIndicesChanged(const TMap<int32, int32>& NewToOldRowIndices);
 
 	/**
-	* @return Whether evaluation of this track should be disabled due to mute/solo settings
-	*/
-	bool IsEvalDisabled() const { return bIsEvalDisabled; }
-	MOVIESCENE_API bool IsRowEvalDisabled(int32 RowIndex) const;
+	 * @return Whether evaluation of this track should be disabled due to deactive setting
+	 */
+	MOVIESCENE_API bool IsEvalDisabled(const bool bInCheckLocal = true) const;
+	MOVIESCENE_API bool IsRowEvalDisabled(const int32 InRowIndex, const bool bInCheckLocal = true) const;
 
 	/**
-	* Called by Sequencer to set whether evaluation of this track should be disabled due to mute/solo settings
-	*/
-	void SetEvalDisabled(bool bEvalDisabled) { bIsEvalDisabled = bEvalDisabled; }
-	MOVIESCENE_API void SetRowEvalDisabled(bool bEvalDisabled, int32 RowIndex);
+	 * Called by Sequencer to set whether evaluation of this track should be disabled due to deactive setting
+	 */
+	void SetEvalDisabled(const bool bInEvalDisabled) { bIsEvalDisabled = bInEvalDisabled; }
+	MOVIESCENE_API void SetRowEvalDisabled(const bool bInEvalDisabled, const int32 InRowIndex);
+
+#if WITH_EDITOR
+
+	/**
+	 * @return Whether evaluation of this track should be disabled due to local muting/soloing (not serialized with the asset)
+	 */
+	bool IsLocalEvalDisabled() const { return bIsLocalEvalDisabled; }
+	MOVIESCENE_API bool IsLocalRowEvalDisabled(const int32 InRowIndex) const;
+
+	/**
+	 * Called by Sequencer to set whether evaluation of this track should be disabled due to local muting/soloing (not serialized with the asset)
+	 */
+	void SetLocalEvalDisabled(const bool bInEvalDisabled) { bIsLocalEvalDisabled = bInEvalDisabled; }
+	MOVIESCENE_API void SetLocalRowEvalDisabled(const bool bInEvalDisabled, int32 InRowIndex);
+
+#endif
 
 	/*
-	* Returns a pointer to optional track row metadata at the given RowIndex, or nullptr if none exists.
-	*/
+	 * Returns a pointer to optional track row metadata at the given RowIndex, or nullptr if none exists.
+	 */
 	MOVIESCENE_API const FMovieSceneTrackRowMetadata* FindTrackRowMetadata(int32 RowIndex) const;
 
 	/*
-	* Returns a pointer to optional track row metadata at the given RowIndex, or nullptr if none exists;
-	*/
+	 * Returns a pointer to optional track row metadata at the given RowIndex, or nullptr if none exists;
+	 */
 	MOVIESCENE_API FMovieSceneTrackRowMetadata* FindTrackRowMetadata(int32 RowIndex);
 
 	/*
-	* Returns a pointer to optional track row metadata at the given RowIndex, or nullptr if none exists;
-	*/
+	 * Returns a pointer to optional track row metadata at the given RowIndex, or nullptr if none exists;
+	 */
 	MOVIESCENE_API FMovieSceneTrackRowMetadata& FindOrAddTrackRowMetadata(int32 RowIndex);
 
 public:

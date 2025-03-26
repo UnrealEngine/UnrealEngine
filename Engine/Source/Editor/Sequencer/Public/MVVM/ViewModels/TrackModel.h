@@ -37,7 +37,7 @@ namespace Sequencer
 class FSectionModel;
 
 class SEQUENCER_API FTrackModel
-	: public FMuteSoloOutlinerItemModel
+	: public FEvaluableOutlinerItemModel
 	, public IRenameableExtension
 	, public IResizableExtension
 	, public ITrackExtension
@@ -54,7 +54,7 @@ class SEQUENCER_API FTrackModel
 public:
 
 	UE_SEQUENCER_DECLARE_CASTABLE(FTrackModel
-		, FMuteSoloOutlinerItemModel
+		, FEvaluableOutlinerItemModel
 		, IRenameableExtension
 		, IResizableExtension
 		, ITrackExtension

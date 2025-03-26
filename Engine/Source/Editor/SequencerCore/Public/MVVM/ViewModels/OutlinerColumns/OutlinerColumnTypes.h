@@ -23,12 +23,19 @@ ENUM_CLASS_FLAGS(EOutlinerColumnFlags)
 
 enum class EOutlinerColumnGroup : uint8
 {
-	FarLeftGutter,
-
+	/** Far left gutter area: Indicators */
 	LeftGutter,
 
+	/** Asset state toggles area: Pin, Lock, Deactivate (states saved to the asset) */
+	AssetToggles,
+
+	/** Editor transient state toggles area: Mute, Solo (states NOT saved to the asset) */
+	TransientToggles,
+
+	/** Main center area: Add, Edit, Label */
 	Center,
 
+	/** Far right gutter area: Key Frame, Key Nav, Color Picker, etc. */
 	RightGutter,
 };
 
@@ -68,6 +75,7 @@ struct FCommonOutlinerNames
 	static SEQUENCERCORE_API FName Indicator;
 	static SEQUENCERCORE_API FName Pin;
 	static SEQUENCERCORE_API FName Lock;
+	static SEQUENCERCORE_API FName Deactivate;
 	static SEQUENCERCORE_API FName Mute;
 	static SEQUENCERCORE_API FName Solo;
 	static SEQUENCERCORE_API FName Label;

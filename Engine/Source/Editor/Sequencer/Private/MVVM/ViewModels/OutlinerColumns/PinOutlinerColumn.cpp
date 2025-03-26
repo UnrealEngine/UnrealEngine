@@ -19,7 +19,7 @@ FPinOutlinerColumn::FPinOutlinerColumn()
 {
 	Name     = FCommonOutlinerNames::Pin;
 	Label    = LOCTEXT("PinColumnLabel", "Pin");
-	Position = FOutlinerColumnPosition{ 0, EOutlinerColumnGroup::LeftGutter };
+	Position = FOutlinerColumnPosition{ 0, EOutlinerColumnGroup::AssetToggles };
 	Layout   = FOutlinerColumnLayout{ 14, FMargin(4.f, 0.f), HAlign_Center, VAlign_Center, EOutlinerColumnSizeMode::Fixed, EOutlinerColumnFlags::None };
 }
 

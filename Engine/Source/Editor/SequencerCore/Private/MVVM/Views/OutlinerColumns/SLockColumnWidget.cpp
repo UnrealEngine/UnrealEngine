@@ -13,8 +13,13 @@
 namespace UE::Sequencer
 {
 
+#define LOCTEXT_NAMESPACE "SLockColumnWidget"
+
 void SLockColumnWidget::Construct(const FArguments& InArgs, const TWeakPtr<IOutlinerColumn> InWeakOutlinerColumn, const FCreateOutlinerColumnParams& InParams)
 {
+	SetToolTipText(LOCTEXT("LockTooltip", "Lock this track and disable editing.\n\n"
+		"Saved with the asset."));
+
 	SColumnToggleWidget::Construct(
 		SColumnToggleWidget::FArguments(),
 		InWeakOutlinerColumn,
@@ -43,7 +48,7 @@ void SLockColumnWidget::SetIsActive(const bool bInIsActive)
 		return;
 	}
 
-	const FScopedTransaction Transaction(NSLOCTEXT("Sequencer", "SetNodeLocked", "Set Node Locked"));
+	const FScopedTransaction Transaction(LOCTEXT("SetNodeLocked", "Set Node Locked"));
 
 	if (OutlinerItem->GetSelectionState() == EOutlinerSelectionState::SelectedDirectly)
 	{
@@ -82,5 +87,7 @@ const FSlateBrush* SLockColumnWidget::GetActiveBrush() const
 	static const FName NAME_LockBrush = TEXT("Sequencer.Column.Locked");
 	return FAppStyle::Get().GetBrush(NAME_LockBrush);
 }
+
+#undef LOCTEXT_NAMESPACE
 
 } // namespace UE::Sequencer

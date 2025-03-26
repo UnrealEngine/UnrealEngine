@@ -14,7 +14,7 @@ FSoloOutlinerColumn::FSoloOutlinerColumn()
 {
 	Name     = FCommonOutlinerNames::Solo;
 	Label    = LOCTEXT("SoloColumnLabel", "Solo");
-	Position = FOutlinerColumnPosition{ 20, EOutlinerColumnGroup::LeftGutter };
+	Position = FOutlinerColumnPosition{ 10, EOutlinerColumnGroup::TransientToggles };
 	Layout   = FOutlinerColumnLayout{ 14, FMargin(4.f, 0.f), HAlign_Center, VAlign_Center, EOutlinerColumnSizeMode::Fixed, EOutlinerColumnFlags::None };
 }
 

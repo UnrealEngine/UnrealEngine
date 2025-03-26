@@ -41,7 +41,7 @@ enum class EObjectBindingType
 };
 
 class SEQUENCER_API FObjectBindingModel
-	: public FMuteSoloOutlinerItemModel
+	: public FEvaluableOutlinerItemModel
 	, public IObjectBindingExtension
 	, public IDraggableOutlinerExtension
 	, public ITrackAreaExtension
@@ -53,7 +53,7 @@ class SEQUENCER_API FObjectBindingModel
 public:
 
 	UE_SEQUENCER_DECLARE_CASTABLE(FObjectBindingModel
-		, FMuteSoloOutlinerItemModel
+		, FEvaluableOutlinerItemModel
 		, IObjectBindingExtension
 		, IDraggableOutlinerExtension
 		, ITrackAreaExtension

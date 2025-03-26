@@ -27,7 +27,7 @@ namespace Sequencer
 class FSectionModel;
 
 class SEQUENCER_API FTrackRowModel
-	: public FMuteSoloOutlinerItemModel
+	: public FEvaluableOutlinerItemModel
 	, public ITrackAreaExtension
 	, public ILockableExtension
 	, public ITrackExtension
@@ -38,7 +38,15 @@ class SEQUENCER_API FTrackRowModel
 {
 public:
 
-	UE_SEQUENCER_DECLARE_CASTABLE(FTrackRowModel, FMuteSoloOutlinerItemModel, ITrackAreaExtension, ILockableExtension, ITrackExtension, IDeletableExtension, IMutableExtension, ISoloableExtension, IRenameableExtension, IConditionableExtension);
+	UE_SEQUENCER_DECLARE_CASTABLE(FTrackRowModel
+		, FEvaluableOutlinerItemModel
+		, ITrackAreaExtension
+		, ILockableExtension
+		, ITrackExtension
+		, IRenameableExtension
+		, IResizableExtension
+		, IDeletableExtension
+		, IConditionableExtension);
 
 	explicit FTrackRowModel(UMovieSceneTrack* InTrack, int32 InRowIndex);
 	~FTrackRowModel();

@@ -475,22 +475,56 @@ TArray<UMovieSceneCondition*> UMovieSceneTrack::GetAllConditions()
 
 #endif
 
-bool UMovieSceneTrack::IsRowEvalDisabled(int32 RowIndex) const
+bool UMovieSceneTrack::IsEvalDisabled(const bool bInCheckLocal) const
 {
-	return RowsDisabled.Contains(RowIndex);
+	return bIsEvalDisabled
+#if WITH_EDITORONLY_DATA
+		|| (bInCheckLocal && bIsLocalEvalDisabled)
+#endif
+	;
 }
 
-void UMovieSceneTrack::SetRowEvalDisabled(bool bEvalDisabled, int32 RowIndex)
+bool UMovieSceneTrack::IsRowEvalDisabled(const int32 InRowIndex, const bool bInCheckLocal) const
 {
-	if (bEvalDisabled)
+	return RowsDisabled.Contains(InRowIndex)
+#if WITH_EDITORONLY_DATA
+		|| (bInCheckLocal && LocalRowsDisabled.Contains(InRowIndex))
+#endif
+		;
+}
+
+void UMovieSceneTrack::SetRowEvalDisabled(const bool bInEvalDisabled, const int32 InRowIndex)
+{
+	if (bInEvalDisabled)
 	{
-		RowsDisabled.AddUnique(RowIndex);
+		RowsDisabled.AddUnique(InRowIndex);
 	}
 	else
 	{
-		RowsDisabled.Remove(RowIndex);
+		RowsDisabled.Remove(InRowIndex);
 	}
 }
+
+#if WITH_EDITOR
+
+bool UMovieSceneTrack::IsLocalRowEvalDisabled(const int32 InRowIndex) const
+{
+	return LocalRowsDisabled.Contains(InRowIndex);
+}
+
+void UMovieSceneTrack::SetLocalRowEvalDisabled(const bool bInEvalDisabled, const int32 InRowIndex)
+{
+	if (bInEvalDisabled)
+	{
+		LocalRowsDisabled.AddUnique(InRowIndex);
+	}
+	else
+	{
+		LocalRowsDisabled.Remove(InRowIndex);
+	}
+}
+
+#endif
 
 const FMovieSceneTrackRowMetadata* UMovieSceneTrack::FindTrackRowMetadata(int32 RowIndex) const
 {

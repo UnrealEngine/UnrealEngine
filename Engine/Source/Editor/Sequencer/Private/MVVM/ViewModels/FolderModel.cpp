@@ -43,8 +43,7 @@ TMap<TWeakObjectPtr<UMovieSceneFolder>, FColor> FFolderModel::InitialFolderColor
 bool FFolderModel::bFolderPickerWasCancelled = false;
 
 FFolderModel::FFolderModel(UMovieSceneFolder* Folder)
-	: FMuteSoloOutlinerItemModel()
-	, TrackAreaList(EViewModelListType::TrackArea)
+	: TrackAreaList(EViewModelListType::TrackArea)
 	, WeakFolder(Folder)
 	, OwnerModel(nullptr)
 {
@@ -820,7 +819,6 @@ void FFolderModel::Delete()
 		MovieScene->RemoveRootFolder(GetFolder());
 	}
 }
-
 
 } // namespace UE::Sequencer
 

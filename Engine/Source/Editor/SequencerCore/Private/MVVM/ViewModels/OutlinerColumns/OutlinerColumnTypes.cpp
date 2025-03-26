@@ -8,6 +8,7 @@ namespace UE::Sequencer
 FName FCommonOutlinerNames::Indicator("Indicator");
 FName FCommonOutlinerNames::Pin("Pin");
 FName FCommonOutlinerNames::Lock("Lock");
+FName FCommonOutlinerNames::Deactivate("Deactivate");
 FName FCommonOutlinerNames::Mute("Mute");
 FName FCommonOutlinerNames::Solo("Solo");
 FName FCommonOutlinerNames::Label("Label");

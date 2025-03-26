@@ -10,9 +10,10 @@
 #include "MVVM/ViewModels/EditorViewModel.h"
 #include "MVVM/ViewModels/OutlinerColumns/IOutlinerColumn.h"
 
-
 namespace UE::Sequencer
 {
+
+#define LOCTEXT_NAMESPACE "SMuteColumnWidget"
 
 void SMuteColumnWidget::OnToggleOperationComplete()
 {
@@ -22,6 +23,9 @@ void SMuteColumnWidget::OnToggleOperationComplete()
 
 void SMuteColumnWidget::Construct(const FArguments& InArgs, const TWeakPtr<IOutlinerColumn> InWeakOutlinerColumn, const FCreateOutlinerColumnParams& InParams)
 {
+	SetToolTipText(LOCTEXT("MuteTooltip", "Mute this track and disable evaluation locally.\n\n"
+		"*Not* saved with the asset, but saved in memory until editor restart"));
+
 	SColumnToggleWidget::Construct(
 		SColumnToggleWidget::FArguments(),
 		InWeakOutlinerColumn,
@@ -50,28 +54,26 @@ void SMuteColumnWidget::SetIsActive(const bool bInIsActive)
 		return;
 	}
 
-	const FScopedTransaction Transaction(NSLOCTEXT("Sequencer", "SetNodeMuted", "Set Node Muted"));
+	const FScopedTransaction Transaction(LOCTEXT("SetNodeMuted", "Set Node Muted"));
 
 	if (OutlinerItem->GetSelectionState() == EOutlinerSelectionState::SelectedDirectly)
 	{
 		// If selected, modify all selected items
 		for (FViewModelPtr Selected : *Editor->GetSelection()->GetOutlinerSelection())
 		{
-			SetIsActive(Selected, bInIsActive);
+			SetIsActive_Internal(Selected, bInIsActive);
 		}
 	}
 	else
 	{
-		SetIsActive(OutlinerItem.AsModel(), bInIsActive);
+		SetIsActive_Internal(OutlinerItem.AsModel(), bInIsActive);
 	}
 }
 
-void SMuteColumnWidget::SetIsActive(const FViewModelPtr& ViewModel, const bool bInIsActive)
+void SMuteColumnWidget::SetIsActive_Internal(const FViewModelPtr& ViewModel, const bool bInIsActive)
 {
-	TViewModelPtr<IMutableExtension> Mutable = ViewModel.ImplicitCast();
-
 	// If this is mutable, mute only this
-	if (Mutable)
+	if (const TViewModelPtr<IMutableExtension> Mutable = ViewModel.ImplicitCast())
 	{
 		Mutable->SetIsMuted(bInIsActive);
 	}
@@ -107,8 +109,10 @@ bool SMuteColumnWidget::IsImplicitlyActive() const
 
 const FSlateBrush* SMuteColumnWidget::GetActiveBrush() const
 {
-	static const FName NAME_MutedBrush = TEXT("Sequencer.Column.Mute");
+	static const FName NAME_MutedBrush = TEXT("Level.NotVisibleIcon16x");
 	return FAppStyle::Get().GetBrush(NAME_MutedBrush);
 }
+
+#undef LOCTEXT_NAMESPACE
 
 } // namespace UE::Sequencer

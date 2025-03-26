@@ -134,6 +134,14 @@ struct FMovieSceneEditorData
 	/** Saved Navigation Tool state to restore */
 	UPROPERTY()
 	FNavigationToolSaveState NavigationToolState;
+
+	/** Nodes currently marked Solo, stored as node tree paths */
+	UPROPERTY(Transient)
+	TArray<FString> SoloNodes;
+
+	/** Nodes currently marked Mute, stored as node tree paths */
+	UPROPERTY(Transient)
+	TArray<FString> MuteNodes;
 };
 
 
@@ -963,14 +971,14 @@ public:
 	MOVIESCENE_API void EmptyRootFolders();
 
 	/**
-	 * Gets the nodes marked as solo in the editor, as node tree paths
+	 * Gets the nodes marked as transient solo in the editor, as node tree paths
 	 */
-	TArray<FString>& GetSoloNodes() { return SoloNodes; }
+	TArray<FString>& GetSoloNodes() { return EditorData.SoloNodes; }
 
 	/**
-	 * Gets the nodes marked as muted in the editor, as node tree paths
+	 * Gets the nodes marked as transient muted in the editor, as node tree paths
 	 */
-	TArray<FString>& GetMuteNodes() { return MuteNodes; }
+	TArray<FString>& GetMuteNodes() { return EditorData.MuteNodes; }
 	
 	//WIP Set of Delegates
 	/** Gets a multicast delegate which is executed whenever a channel is changed, currently only set by Python/BP actions.
@@ -1361,12 +1369,12 @@ private:
 	TArray<TObjectPtr<UMovieSceneFolder>> RootFolders;
 
 	/** Nodes currently marked Solo, stored as node tree paths */
-	UPROPERTY()
-	TArray<FString> SoloNodes;
-	
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Solo nodes are now saved in FMovieSceneEditorData as transient"))
+	TArray<FString> SoloNodes_DEPRECATED;
+
 	/** Nodes currently marked Mute, stored as node tree paths */
-	UPROPERTY()
-	TArray<FString> MuteNodes;
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Mute nodes are now saved in FMovieSceneEditorData as transient"))
+	TArray<FString> MuteNodes_DEPRECATED;
 
 	/** Groups of sections which should maintain the same relative offset */
 	UPROPERTY()

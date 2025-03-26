@@ -20,7 +20,7 @@ FOutlinerIndicatorColumn::FOutlinerIndicatorColumn()
 {
 	Name = FCommonOutlinerNames::Indicator;
 	Label = LOCTEXT("IndicatorColumnLabel", "Indicators");
-	Position = FOutlinerColumnPosition{ 0, EOutlinerColumnGroup::FarLeftGutter };
+	Position = FOutlinerColumnPosition{ 0, EOutlinerColumnGroup::LeftGutter };
 	Layout = FOutlinerColumnLayout{ 14, FMargin(0.f, 0.f), HAlign_Fill, VAlign_Fill, EOutlinerColumnSizeMode::Fixed, EOutlinerColumnFlags::None };
 }
 
