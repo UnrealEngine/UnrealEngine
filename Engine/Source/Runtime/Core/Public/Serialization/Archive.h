@@ -36,6 +36,8 @@ class UObject;
 namespace Verse { struct VCell; }
 namespace UE::Serialization{ class FEditorBulkData; }
 struct FArchiveSerializedPropertyChain;
+struct FBulkDataSerializationParams;
+struct FCompressedChunk;
 template <typename TEnum> class TEnumAsByte;
 template <typename FuncType> class TFunction;
 template <typename T> struct TObjectPtr;
@@ -1732,7 +1734,7 @@ public:
 	 *
 	 * @return true if the bulk data was serialized, false to fallback to default serialization (inline)
 	 */
-	virtual bool SerializeBulkData(FBulkData& BulkData, const struct FBulkDataSerializationParams& Params)
+	virtual bool SerializeBulkData(FBulkData& BulkData, const FBulkDataSerializationParams& Params)
 	{ 
 		return false;
 	}
@@ -1785,7 +1787,7 @@ public:
 	 *
 	 * @return true if archive supports translating offsets & uncompressing on read, false otherwise
 	 */
-	virtual bool SetCompressionMap(TArray<struct FCompressedChunk>* CompressedChunks, ECompressionFlags CompressionFlags)
+	virtual bool SetCompressionMap(TArray<FCompressedChunk>* CompressedChunks, ECompressionFlags CompressionFlags)
 	{
 		return false;
 	}

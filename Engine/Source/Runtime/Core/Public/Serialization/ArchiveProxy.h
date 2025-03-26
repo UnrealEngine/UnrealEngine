@@ -6,6 +6,10 @@
 #include "Internationalization/TextNamespaceFwd.h"
 #include "Serialization/Archive.h"
 
+class FBulkData;
+struct FBulkDataSerializationParams;
+struct FCompressedChunk;
+
 /**
  * Base class for archive proxies.
  *
@@ -154,7 +158,7 @@ public:
 		InnerArchive.DetachBulkData(BulkData, bEnsureBulkDataIsLoaded);
 	}
 
-	virtual bool SerializeBulkData(class FBulkData& BulkData, const struct FBulkDataSerializationParams& Params) override
+	virtual bool SerializeBulkData(FBulkData& BulkData, const FBulkDataSerializationParams& Params) override
 	{
 		return InnerArchive.SerializeBulkData(BulkData, Params);
 	}

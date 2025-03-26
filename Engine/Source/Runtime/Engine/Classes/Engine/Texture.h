@@ -37,6 +37,7 @@ class ITargetPlatform;
 class ITargetPlatformSettings;
 class UAssetUserData;
 struct FPropertyChangedEvent;
+struct FTextureBuildSettings;
 
 #if WITH_EDITORONLY_DATA
 namespace UE::DerivedData { struct FValueId; }
@@ -1088,8 +1089,8 @@ public:
 	// in the ddc, it is used, otherwise it is built.
 	void Cache(
 		class UTexture& InTexture,
-		const struct FTextureBuildSettings* InSettingsPerLayerFetchFirst,
-		const struct FTextureBuildSettings* InSettingsPerLayerFetchOrBuild,
+		const FTextureBuildSettings* InSettingsPerLayerFetchFirst,
+		const FTextureBuildSettings* InSettingsPerLayerFetchOrBuild,
 		const FTexturePlatformData::FTextureEncodeResultMetadata* OutResultMetadataPerLayerFetchFirst,
 		const FTexturePlatformData::FTextureEncodeResultMetadata* OutResultMetadataPerLayerFetchOrBuild,
 		uint32 InFlags,
