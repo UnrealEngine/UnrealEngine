@@ -820,7 +820,8 @@ namespace UnrealBuildTool
 				Arguments.Add(" -ld_classic");
 			}
 
-			Arguments.Add($"-L{NormalizeCommandLinePath(ApplePlatformSDK.GetToolchainDirectory(), LinkEnvironment.RootPaths)}/../lib/swift/{Settings.PlatformDirName}");
+			DirectoryReference dir = DirectoryReference.Combine(ApplePlatformSDK.GetToolchainDirectory(), "../lib/swift", Settings.PlatformDirName);
+			Arguments.Add($"-L{dir}");
 			Arguments.Add("-L/usr/lib/swift");
 		}
 
