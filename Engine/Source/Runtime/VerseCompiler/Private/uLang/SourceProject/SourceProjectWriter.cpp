@@ -9,7 +9,6 @@
 
 namespace uLang
 {
-
 bool ToJSON(const SWorkspacePackageRef& Value, JSONValue* JSON, JSONMemoryPoolAllocator& Allocator)
 {
     if (!JSON)
@@ -19,8 +18,28 @@ bool ToJSON(const SWorkspacePackageRef& Value, JSONValue* JSON, JSONMemoryPoolAl
 
     JSON->SetObject();
 
-    return ToJSON(Value._Name, "name", JSON, Allocator)
-        && ToJSON(Value._DirPath, "path", JSON, Allocator);
+    // NOTE: (yiliang.siew) We're writing the Verse path of the package as the `name` entry in the workspace,
+    // because we want the workspace (whether for VS Code or otherwise) to contain a human-readable name rather
+    // than the project UUID - in order to disambiguate between multiple Verse packages with the same name
+    // published at different Verse paths, using the Verse path consistently here to disambiguate is the best
+    // option.
+    CUTF8StringBuilder DisplayName(Value._VersePath.IsFilled() ? Value._VersePath : Value._Name);
+    // We also distinguish between the source code versus the implicitly-created `Assets` package for asset reflection,
+    // since they would otherwise have the same Verse path in VS Code and potentially confuse creators.
+    // TODO: (yiliang.siew) This HACK should just use `GetPackageType`, but right now this is split between `uLang` and
+    // the rest of the UE codebase.
+    static constexpr char AssetsPackageSuffix[] = "/Assets";
+    if (Value._Name.IsFilled() &&
+        ULANG_ENSUREF(Value._Name != AssetsPackageSuffix,
+                      "A Verse package should not be able to be given the name of `/Assets`! This indicates an issue "
+                      "with the way the package was created! (Verse path: %s)",
+                      Value._VersePath.AsCString()) &&
+        Value._Name.ToStringView().EndsWith(AssetsPackageSuffix))
+    {
+        DisplayName.Append(" (Assets)");
+    }
+    return ToJSON(DisplayName.MoveToString(), "name", JSON, Allocator) &&
+           ToJSON(Value._DirPath, "path", JSON, Allocator);
 }
 
 bool ToJSON(const SWorkspaceDesc& Value, JSONDocument* JSON)
@@ -40,7 +59,7 @@ bool ToJSON(const SWorkspaceDesc& Value, JSONDocument* JSON)
     
     if (Value._AddSettingsFunc && !Value._AddSettingsFunc(JSON, Value._WorkspaceFilePath))
     {
-        return false;   
+        return false;
     }
 
     return true;
@@ -356,7 +375,9 @@ SWorkspaceDesc CSourceProjectWriter::GetWorkspaceDesc(const CSourceProject& Proj
     {
         if (Package._Package->GetSettings()._Role != ConstraintPackageRole)
         {
-            WorkspaceDesc._Folders.Add({ Package._Package->GetName(), Package._Package->GetDirPath() });
+            WorkspaceDesc._Folders.Add({._Name = Package._Package->GetName(),
+                                        ._DirPath = Package._Package->GetDirPath(),
+                                        ._VersePath = Package._Package->GetSettings()._VersePath});
         }
     }
 

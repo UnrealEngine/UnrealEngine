@@ -41,6 +41,7 @@ struct SWorkspacePackageRef
 {
     CUTF8String _Name;
     CUTF8String _DirPath;
+    CUTF8String _VersePath;
 };
 
 // A VSCode workspace
