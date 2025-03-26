@@ -88,41 +88,46 @@ void FAutomationTestPresetManager::RemovePreset( const AutomationPresetRef Prese
 	}
 }
 
-void FAutomationTestPresetManager::SavePreset( const AutomationPresetRef Preset )
+bool FAutomationTestPresetManager::SavePreset(const AutomationPresetRef Preset)
 {
 	FString JsonString;
-	if(FJsonObjectConverter::UStructToJsonObjectString(Preset.Get(), JsonString))
+	if (!FJsonObjectConverter::UStructToJsonObjectString(Preset.Get(), JsonString))
 	{
-		FString PresetFileName = GetPresetFolder() / Preset->GetID().ToString() + TEXT(".json");
+		UE_LOG(LogAutomationPreset, Error, TEXT("Could not convert preset file '%s' to JSON string"), *Preset->GetName().ToString());
+		return false;
+	}
 
-		bool bShouldMarkForAdd = false;
-		if (IFileManager::Get().FileExists(*PresetFileName))
-		{
-			if (USourceControlHelpers::IsEnabled())
-			{
-				// Checkout (or add in case file exists locally but not in source control).
-				USourceControlHelpers::CheckOutOrAddFile(PresetFileName);
-			}
-		}
-		else
-		{
-			bShouldMarkForAdd = true;
-		}
+	const FString PresetFileName = GetPresetFolder() / Preset->GetID().ToString() + TEXT(".json");
+	bool bShouldMarkForAdd = false;
 
-		if (!FFileHelper::SaveStringToFile(JsonString, *PresetFileName, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
+	if (IFileManager::Get().FileExists(*PresetFileName))
+	{
+		if (USourceControlHelpers::IsEnabled())
 		{
-			UE_LOG(LogAutomationPreset, Error, TEXT("Could not save preset file '%s'"), *Preset->GetID().ToString());
-		}
-
-		if (bShouldMarkForAdd)
-		{
-			if (USourceControlHelpers::IsEnabled())
-			{
-				// Mark for add (or checkout in case file already exists in source control).
-				USourceControlHelpers::CheckOutOrAddFile(PresetFileName);
-			}
+			// Checkout (or add in case file exists locally but not in source control).
+			USourceControlHelpers::CheckOutOrAddFile(PresetFileName);
 		}
 	}
+	else
+	{
+		bShouldMarkForAdd = true;
+	}
+
+	if (!FFileHelper::SaveStringToFile(JsonString, *PresetFileName, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
+	{
+		UE_LOG(LogAutomationPreset, Error, TEXT("Could not save preset file '%s'"), *Preset->GetID().ToString());
+		return false;
+	}
+
+	if (bShouldMarkForAdd)
+	{
+		if (USourceControlHelpers::IsEnabled())
+		{
+			// Mark for add (or checkout in case file already exists in source control).
+			USourceControlHelpers::CheckOutOrAddFile(PresetFileName);
+		}
+	}
+	return true;
 }
 
 void FAutomationTestPresetManager::LoadPresets()

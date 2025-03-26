@@ -143,7 +143,7 @@ public:
 	 * @param Preset The preset to save.
 	 * @see RemovePreset, LoadPresets
 	 */
-	void SavePreset( const AutomationPresetRef Preset);
+	bool SavePreset( const AutomationPresetRef Preset);
 
 	/**
 	 * Load all Presets from disk.

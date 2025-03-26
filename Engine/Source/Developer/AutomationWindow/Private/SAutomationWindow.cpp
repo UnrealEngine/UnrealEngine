@@ -45,6 +45,7 @@
 #include "Internationalization/Regex.h"
 #include "AutomationWindowStyle.h"
 #include "AutomationControllerSettings.h"
+#include "Framework/Notifications/NotificationManager.h"
 
 
 #define LOCTEXT_NAMESPACE "AutomationTest"
@@ -1169,12 +1170,28 @@ void SAutomationWindow::ExpandEnabledTests( TSharedPtr< IAutomationReport > InRe
 
 FReply SAutomationWindow::HandleSavePresetClicked()
 {
-	if(SelectedPreset.IsValid())
+	FText PresetSaveStatusText;
+	bool bSavedSuccessfully = false;
+	if (SelectedPreset.IsValid())
 	{
 		TArray<FString> EnabledTests;
 		AutomationController->GetEnabledTestNames(EnabledTests);
 		SelectedPreset->SetEnabledTests(EnabledTests);
-		TestPresetManager->SavePreset(SelectedPreset.ToSharedRef());
+		bSavedSuccessfully = TestPresetManager->SavePreset(SelectedPreset.ToSharedRef());
+		if (bSavedSuccessfully)
+		{
+			PresetSaveStatusText = FText::Format(LOCTEXT("AutomationPresetSaveSucceeded", "Preset '{0}' saved successfully."), SelectedPreset->GetName());
+		}
+		else
+		{
+			PresetSaveStatusText = FText::Format(LOCTEXT("AutomationPresetSaveFailed", "Failed to save preset '{0}'."), SelectedPreset->GetName());
+		}
+	}
+	const FNotificationInfo SaveNotificationInfo = FNotificationInfo(PresetSaveStatusText);
+	TSharedPtr<SNotificationItem> NotificationPtr = FSlateNotificationManager::Get().AddNotification(SaveNotificationInfo);
+	if (NotificationPtr)
+	{
+		NotificationPtr->SetCompletionState(bSavedSuccessfully ? SNotificationItem::CS_Success : SNotificationItem::CS_Fail);
 	}
 	return FReply::Handled();
 }
