@@ -160,7 +160,7 @@ namespace Audio
 		return true;
 	}
 
-	bool FSoundWavePCMWriter::BeginWriteToSoundWave(const FString& FileName, const TSampleBuffer<>& InSampleBuffer, FString InPath, TFunction<void(const USoundWave*)> OnSuccess)
+	bool FSoundWavePCMWriter::BeginWriteToSoundWave(const FString& FileName, const TSampleBuffer<>& InSampleBuffer, FString InPath, TFunction<void(const USoundWave*)> OnSuccess, TObjectPtr<USoundWave> InSoundWaveTransformationTarget)
 	{
 		if (!IsDone())
 		{
@@ -198,6 +198,14 @@ namespace Audio
 		// Create a new USoundWave.
 		CurrentSoundWave = NewObject<USoundWave>(CurrentPackage, *FileName, RF_Public | RF_Standalone);
 		CurrentSoundWave->AddToRoot();
+
+#if WITH_EDITOR
+		if (InSoundWaveTransformationTarget != nullptr)
+		{
+			InSoundWaveTransformationTarget->OverwriteSoundWaveDataWithTransformationData();
+			CurrentSoundWave->SetSoundWaveCuePoints(InSoundWaveTransformationTarget->GetSoundWaveCuePoints());
+		}
+#endif //WITH_EDITOR
 
 		CurrentBuffer = InSampleBuffer;
 

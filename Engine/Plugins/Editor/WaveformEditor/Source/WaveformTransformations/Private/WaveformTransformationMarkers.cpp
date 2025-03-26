@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "WaveformTransformationMarkers.h"
+#include "Sound/SoundWave.h"
 
 UWaveformTransformationMarkers::UWaveformTransformationMarkers(const FObjectInitializer& ObjectInitializer) : Super(ObjectInitializer)
 {
@@ -28,6 +29,42 @@ void UWaveformTransformationMarkers::OverwriteTransformation()
 }
 
 #if WITH_EDITOR
+void UWaveformTransformationMarkers::OverwriteSoundWaveData(USoundWave& InOutSoundWave)
+{
+	uint32 TransformationMarkerCount = 0;
+	uint32 ThisTransformationNumber = 0;
+
+	for (TObjectPtr<UWaveformTransformationBase> Transformation : InOutSoundWave.Transformations)
+	{
+		TObjectPtr<UWaveformTransformationMarkers> MarkersTransformation = Cast<UWaveformTransformationMarkers>(Transformation);
+		if (MarkersTransformation)
+		{
+			TransformationMarkerCount++;
+			if (this == MarkersTransformation)
+			{
+				ThisTransformationNumber = TransformationMarkerCount;
+				break;
+			}
+		}
+	}
+
+	check(ThisTransformationNumber > 0);
+
+	// If this is the first Marker transformation, overwrite the soundwave original SoundWaveCuePoints
+	if (ThisTransformationNumber == 1)
+	{
+		InOutSoundWave.SetSoundWaveCuePoints(Markers->WaveCues);
+	}
+	// Handles the case if there are multiple marker transformations to preserve all marker "tracks"
+	else
+	{
+		TArray<FSoundWaveCuePoint> SoundWaveCuePoints(InOutSoundWave.GetSoundWaveCuePoints());
+		SoundWaveCuePoints.Append(Markers->WaveCues);
+		
+		InOutSoundWave.SetSoundWaveCuePoints(SoundWaveCuePoints);
+	}
+}
+
 void UWaveCueArray::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);

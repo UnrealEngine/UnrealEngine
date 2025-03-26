@@ -982,6 +982,7 @@ public:
 	/** Wave Chunk Id utils */
 	ENGINE_API static const TArray<uint32>& GetRequiredWaveChunkIds();
 	ENGINE_API static const TArray<uint32>& GetOptionalWaveChunkIds();
+	ENGINE_API static const uint32 GetChunkId(const char ChunkID[4]);
 
 	// Read headers and load all info pointers in WaveModInfo. 
 	// Returns 0 if invalid data encountered.

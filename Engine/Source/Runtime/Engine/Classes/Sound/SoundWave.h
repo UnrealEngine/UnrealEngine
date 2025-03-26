@@ -477,6 +477,12 @@ public:
 	/** Filters for the cue points that are _not_ loop regions and returns those as a new array */
 	UFUNCTION(BlueprintCallable, Category = "Audio")
 	ENGINE_API TArray<FSoundWaveCuePoint> GetCuePoints() const;
+	ENGINE_API void SetAllCuePoints(TArray<FSoundWaveCuePoint> InCuePoints) const;
+
+#if WITH_EDITOR
+	ENGINE_API TArray<FSoundWaveCuePoint> GetSoundWaveCuePoints() const;
+	ENGINE_API void SetSoundWaveCuePoints(const TArray<FSoundWaveCuePoint>& InCuePoints);
+#endif //WITH_EDITOR
 
 	/** Filters for the cue points that _are_ loop regions and returns those as a new array */
 	UFUNCTION(BlueprintCallable, Category = "Audio")
@@ -598,6 +604,9 @@ public:
 #if WITH_EDITOR
 	ENGINE_API const FWaveTransformUObjectConfiguration& GetTransformationChainConfig() const;
 	ENGINE_API const FWaveTransformUObjectConfiguration& UpdateTransformations();
+	ENGINE_API TArray<uint8> CreateNewCueData(const char ChunkName[4]);
+	ENGINE_API void OverwriteSoundWaveDataWithTransformationData();
+
 #endif
 
 private:
@@ -896,6 +905,12 @@ public:
 		// resulting in the bulk data not being correlated with our asset.
 		USoundWave* SoundWave;
 
+		enum class EPayloadFlags : uint8
+		{
+			None,
+			ReturnCopyWithTransformationData = 0x01
+		};
+
 		FEditorAudioBulkData()
 			: RawData()
 			, SoundWave()
@@ -909,7 +924,7 @@ public:
 
 		ENGINE_API void CreateFromBulkData(FBulkData& InBulkData, const FGuid& InGuid, UObject* Owner);
 		ENGINE_API void Serialize(FArchive& Ar, UObject* Owner, bool bAllowRegister=true);
-		ENGINE_API TFuture<FSharedBuffer> GetPayload() const;
+		ENGINE_API TFuture<FSharedBuffer> GetPayload(const EPayloadFlags Flags = EPayloadFlags::None) const;
 		ENGINE_API bool HasPayloadData() const;
 		ENGINE_API void UpdatePayload(FSharedBuffer InPayload, UObject* Owner = nullptr);
 

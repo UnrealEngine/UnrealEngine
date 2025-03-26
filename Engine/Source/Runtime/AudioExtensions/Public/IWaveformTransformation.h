@@ -14,6 +14,8 @@
 
 #include "IWaveformTransformation.generated.h"
 
+class USoundWave;
+
 namespace Audio
 {
 	// information about the current state of the wave file we are transforming
@@ -111,6 +113,10 @@ public:
 	virtual void UpdateConfiguration(FWaveTransformUObjectConfiguration& InOutConfiguration) {};
 	virtual void OverwriteTransformation() {};
 	
+#if WITH_EDITOR
+	virtual void OverwriteSoundWaveData(USoundWave& InOutSoundWave) {};
+#endif //WITH_EDITOR
+
 	virtual bool IsEditorOnly() const override { return true; }
 };
 

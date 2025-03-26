@@ -1588,6 +1588,11 @@ const TArray<uint32>& FWaveModInfo::GetOptionalWaveChunkIds()
 	return OptionalChunkIds;
 }
 
+const uint32 FWaveModInfo::GetChunkId(const char ChunkID[4])
+{
+	return UE_mmioFOURCC(ChunkID[0], ChunkID[1], ChunkID[2], ChunkID[3]);
+}
+
 bool IsKnownChunkId(uint32 ChunkId)
 {
 	bool bIsKnown = FWaveModInfo::GetRequiredWaveChunkIds().Contains(ChunkId) ||

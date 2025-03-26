@@ -190,7 +190,7 @@ bool USoundExporterWAV::ExportBinary( UObject* Object, const TCHAR* Type, FArchi
 	// Assert that's the case
 	if(ensure(Ar.IsSaving()))
 	{	
-		TFuture<FSharedBuffer> FutureBuffer = Sound->RawData.GetPayload(); // This will block, but for now that's ok.
+		TFuture<FSharedBuffer> FutureBuffer = Sound->RawData.GetPayload(USoundWave::FEditorAudioBulkData::EPayloadFlags::ReturnCopyWithTransformationData); // This will block, but for now that's ok.
 		void* RawWaveData = (void*)FutureBuffer.Get().GetData();
 		Ar.Serialize(RawWaveData, FutureBuffer.Get().GetSize());
 	}
@@ -298,7 +298,7 @@ bool USoundSurroundExporterWAV::ExportBinary( UObject* Object, const TCHAR* Type
 		if (ensure(Ar.IsSaving()))
 		{
 			// Non-const pointer for the sake of calling serialize, so assert that we are writing an archive.
-			TFuture<FSharedBuffer> FutureBuffer = Sound->RawData.GetPayload();
+			TFuture<FSharedBuffer> FutureBuffer = Sound->RawData.GetPayload(USoundWave::FEditorAudioBulkData::EPayloadFlags::ReturnCopyWithTransformationData);
 			uint8* RawWaveData = (uint8*) FutureBuffer.Get().GetData();
 
 			if( Sound->ChannelSizes[ FileIndex ] )

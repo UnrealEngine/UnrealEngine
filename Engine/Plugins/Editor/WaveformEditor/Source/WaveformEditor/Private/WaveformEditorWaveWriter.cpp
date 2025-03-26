@@ -57,8 +57,11 @@ void FWaveformEditorWaveWriter::ExportTransformedWaveform()
 			}
 		}
 	};
+	
+	//Duplicate the SourceSoundWave so we do not overwrite the original file with the transformations on export
+	TObjectPtr<USoundWave> ExportSoundWave = DuplicateObject<USoundWave>(SourceSoundWave, SourceSoundWave->GetOuter());
 
-	if (!WaveWriter->BeginWriteToSoundWave(AssetName, BufferToWrite, AssetPath, OnSoundWaveWritten))
+	if (!WaveWriter->BeginWriteToSoundWave(AssetName, BufferToWrite, AssetPath, OnSoundWaveWritten, ExportSoundWave))
 	{
 		UE_LOG(LogWaveformEditor, Log, TEXT("Exporting edited soundwave to %s/%s failed"), *AssetPath, *AssetName);
 	}

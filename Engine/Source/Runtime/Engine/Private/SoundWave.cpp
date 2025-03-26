@@ -37,6 +37,8 @@
 #include "Templates/UnrealTemplate.h"
 #include "UObject/ObjectSaveContext.h"
 #include "ISoundWaveCloudStreaming.h"
+#include "SoundFileIO/SoundFileIO.h"
+
 #if WITH_EDITORONLY_DATA
 #include "uewav.h"
 #endif
@@ -1451,6 +1453,24 @@ TArray<FSoundWaveCuePoint> USoundWave::GetCuePoints() const
 {
 	return SoundWaveDataPtr->GetCuePoints();
 }
+
+void USoundWave::SetAllCuePoints(TArray<FSoundWaveCuePoint> InCuePoints) const
+{
+	SoundWaveDataPtr->SetAllCuePoints(InCuePoints);
+}
+
+#if WITH_EDITOR
+TArray<FSoundWaveCuePoint> USoundWave::GetSoundWaveCuePoints() const
+{
+	return CuePoints;
+}
+
+void USoundWave::SetSoundWaveCuePoints(const TArray<FSoundWaveCuePoint>& InCuePoints)
+{
+	CuePoints = InCuePoints;
+	SetAllCuePoints(InCuePoints);
+}
+#endif //WITH_EDITOR
 
 TArray<FSoundWaveCuePoint> USoundWave::GetLoopRegions() const
 {
@@ -4601,6 +4621,63 @@ const FWaveTransformUObjectConfiguration& USoundWave::UpdateTransformations()
 	return TransformationChainConfig;
 }
 
+void USoundWave::OverwriteSoundWaveDataWithTransformationData()
+{
+	for (TObjectPtr<UWaveformTransformationBase>& Transformation : Transformations)
+	{
+		if (Transformation)
+		{
+			Transformation->OverwriteSoundWaveData(*this);
+		}
+	}
+
+	//Overwrite the wave data for cue points and sample loops
+	TArray<FWaveCue> WaveCues;
+	TArray<FWaveSampleLoop> WaveSampleLoops;
+
+	for (const FSoundWaveCuePoint& CuePoint : CuePoints)
+	{
+		FWaveCue WaveCue;
+		WaveCue.CuePointID = CuePoint.CuePointID;
+		WaveCue.Position = CuePoint.FramePosition;
+		WaveCue.Label = CuePoint.Label;
+		WaveCue.SampleLength = CuePoint.FrameLength;
+
+		WaveCues.Emplace(WaveCue);
+		
+		if (CuePoint.IsLoopRegion())
+		{
+			FWaveSampleLoop WaveSampleLoop;
+			WaveSampleLoop.LoopID = CuePoint.CuePointID;
+			WaveSampleLoop.StartFrame = CuePoint.FramePosition;
+			WaveSampleLoop.EndFrame = CuePoint.FramePosition + CuePoint.FrameLength;
+
+			WaveSampleLoops.Emplace(WaveSampleLoop);
+		}
+	}
+
+	// Some DAWs require the Cues and SampleLoops to be sorted by frame position and not CueID.
+	Algo::Sort(WaveCues, [](const FWaveCue& WaveCueA, const FWaveCue& WaveCueB)
+		{
+			return WaveCueA.Position < WaveCueB.Position;
+		});
+	Algo::Sort(WaveSampleLoops, [](const FWaveSampleLoop& LoopA, const FWaveSampleLoop& LoopB)
+		{
+			return LoopA.StartFrame < LoopB.StartFrame;
+		});
+
+	TArray<uint8> WaveFileData;
+	TFuture<FSharedBuffer> FutureBuffer = RawData.GetPayload();
+	TArray<uint8> InWaveFileData;
+	InWaveFileData.Append((uint8*)FutureBuffer.Get().GetData(), FutureBuffer.Get().GetSize());
+
+	Audio::SoundFileUtils::CreateCueAndSampleChunks(InWaveFileData, WaveFileData, WaveCues, WaveSampleLoops);
+
+	// Update the RawData with the new payload
+	FSharedBuffer Buffer = FSharedBuffer::Clone(WaveFileData.GetData(), WaveFileData.Num());
+	RawData.UpdatePayload(Buffer);
+}
+
 #endif // #if WITH_EDITOR
 
 void USoundWave::CacheInheritedLoadingBehavior() const
@@ -5070,7 +5147,7 @@ bool USoundWave::HasError() const
 }
 
 #if WITH_EDITORONLY_DATA
-TFuture<FSharedBuffer> USoundWave::FEditorAudioBulkData::GetPayload() const
+TFuture<FSharedBuffer> USoundWave::FEditorAudioBulkData::GetPayload(const EPayloadFlags Flags) const
 {
 	if (SoundWave == nullptr)
 	{
@@ -5085,7 +5162,18 @@ TFuture<FSharedBuffer> USoundWave::FEditorAudioBulkData::GetPayload() const
 	// sound wave wanders off and then drop all of this is a task.
 
 	// Here's our blockage on a potential rehydration.
-	FSharedBuffer BulkDataBuffer = RawData.GetPayload().Get();
+	FSharedBuffer BulkDataBuffer;
+	if (Flags == EPayloadFlags::ReturnCopyWithTransformationData)
+	{
+		TObjectPtr<USoundWave> DuplicateSoundWave = DuplicateObject<USoundWave>(SoundWave, SoundWave->GetOuter());
+
+		DuplicateSoundWave->OverwriteSoundWaveDataWithTransformationData();
+		BulkDataBuffer = DuplicateSoundWave->RawData.RawData.GetPayload().Get();
+	}
+	else
+	{
+		BulkDataBuffer = RawData.GetPayload().Get();
+	}
 
 	// We need it mutable. Unless the bulk data system holds a copy this should be a steal.
 	FUniqueBuffer MutablePayloadBuffer = BulkDataBuffer.MoveToUnique();

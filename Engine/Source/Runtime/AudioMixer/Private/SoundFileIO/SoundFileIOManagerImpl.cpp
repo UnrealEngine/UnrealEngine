@@ -43,7 +43,9 @@ namespace Audio
 	static const int32 SET_ENCODING_QUALITY = 0x1300;
 	static const int32 SET_CHANNEL_MAP_INFO = 0x1101;
 	static const int32 GET_CHANNEL_MAP_INFO = 0x1100;
-	static const int32 UPDATE_HEADER_NOW = 0x1060;
+	static const int32 UPDATE_HEADER_NOW = 0x1060; // Always returns 0, ignore return value.
+	static const int32 SET_INSTRUMENT = 0x10D1;
+	static const int32 SET_CUE = 0x10CF; // Returns TRUE if the markers are written to file.
 
 	// Exported SoundFile Functions
 	typedef LibSoundFileHandle*(*SoundFileOpenFuncPtr)(const char* Path, int32 Mode, FSoundFileDescription* Description);
@@ -383,7 +385,7 @@ namespace Audio
 		return ESoundFileError::Type::NONE;
 	}
 
-	static ESoundFileError::Type GetOptionalChunksInternal(LibSoundFileHandle* FileHandle, FSoundFileChunkArray& OutChunkInfoArray)
+	static ESoundFileError::Type GetOptionalChunksInternal(LibSoundFileHandle* FileHandle, FSoundFileChunkArray& OutChunkInfoArray, const TSet<uint32>& ChunkIdsToSkip = {})
 	{
 		// Verify that the necessary library function pointers have been properly set
 		if (SoundFileGetChunkIterator != nullptr && SoundFileGetChunkSize != nullptr &&
@@ -393,6 +395,10 @@ namespace Audio
 
 			for (const uint32 Id : OptionalChunkIds)
 			{
+				if (ChunkIdsToSkip.Contains(Id))
+				{
+					continue;
+				}
 				FSoundFileChunkInfo ChunkLookup;				
 				// Copy chunk ID over. DWORD (4 bytes, each is ANSI char)
 				*reinterpret_cast<uint32*>(ChunkLookup.ChunkId) = Id;
@@ -458,19 +464,100 @@ namespace Audio
 				{
 					UE_LOG(LogAudioMixer, VeryVerbose, TEXT("Wrote ChunkId: %s, chunk DataLength: %d"), *FString((ANSICHAR*)ChunkInfo.GetPtr()->ChunkId), ChunkInfo.GetPtr()->DataLength);
 
-					// Update file header after adding a new chunk
-					Result = SoundFileCommand(FileHandle, UPDATE_HEADER_NOW, nullptr, 0);
-					if (Result)
-					{
-						UE_LOG(LogAudioMixer, Error, TEXT("LibSoundFile failed to update file header; Result = %d"), Result);
-						return ESoundFileError::Type::INVALID_STATE;
-					}
+					// Update file header after adding a new chunk - UPDATE_HEADER_NOW command always returns 0
+					SoundFileCommand(FileHandle, UPDATE_HEADER_NOW, nullptr, 0);
 				}
 			}
 		}
 		else
 		{
 			UE_LOG(LogAudioMixer, Error, TEXT("LibSoundFile wasn't properly loaded with symbols for accessing wav chunk data."));
+		}
+
+		return ESoundFileError::Type::NONE;
+	}
+
+	static ESoundFileError::Type WriteByteArrayChunkInternal(LibSoundFileHandle* FileHandle, TArray<uint8>& InSoundFileChunk)
+	{
+		// Verify that the necessary library function pointers have been properly set
+		if (SoundFileCommand != nullptr && SoundFileSetChunk != nullptr)
+		{
+			check(InSoundFileChunk.Num() > 8)
+			uint8* SoundFileChunk = InSoundFileChunk.GetData();
+			check(SoundFileChunk);
+
+			FSoundFileChunkArray ChunkInfoArray;
+			FSoundFileChunkInfo ChunkInfo;
+
+			ChunkInfo.ChunkId[0] = InSoundFileChunk[0];
+			ChunkInfo.ChunkId[1] = InSoundFileChunk[1];
+			ChunkInfo.ChunkId[2] = InSoundFileChunk[2];
+			ChunkInfo.ChunkId[3] = InSoundFileChunk[3];
+			ChunkInfo.ChunkIdSize = sizeof(uint32);
+
+			ChunkInfo.DataLength = 
+				((uint32)InSoundFileChunk[4] << 0) |
+				((uint32)InSoundFileChunk[5] << 8) |
+				((uint32)InSoundFileChunk[6] << 16)|
+				((uint32)InSoundFileChunk[7] << 24);
+
+			ChunkInfo.DataPtr = SoundFileChunk + 8;
+			
+			// Note, libsndfile uses 4-byte pad when writing chunk data
+			int32 Result = SoundFileSetChunk(FileHandle, &ChunkInfo);
+			if (Result)
+			{
+				UE_LOG(LogAudioMixer, Error, TEXT("LibSoundFile failed to write chunk data; Result = %d"), Result);
+
+				return ESoundFileError::Type::INVALID_STATE;
+			}
+			else
+			{
+				int32 DataLength = ChunkInfo.DataLength;
+				UE_LOG(LogAudioMixer, VeryVerbose, TEXT("Wrote ChunkId: %s, chunk DataLength: %d"), *FString((ANSICHAR*)&ChunkInfo.ChunkId), &DataLength);
+
+				// Update file header after adding a new chunk - UPDATE_HEADER_NOW command always returns 0
+				SoundFileCommand(FileHandle, UPDATE_HEADER_NOW, nullptr, 0);
+			}
+		}
+		else
+		{
+			UE_LOG(LogAudioMixer, Error, TEXT("LibSoundFile wasn't properly loaded with symbols for accessing wav data."));
+
+			return ESoundFileError::Type::INVALID_STATE;
+		}
+
+		return ESoundFileError::Type::NONE;
+	}
+
+	// Only works for SoundFile Commands that return a bool (ex. SET_CUE)
+	static ESoundFileError::Type WriteCommandDataInternal(LibSoundFileHandle* FileHandle, const int32 Command, void* InSoundFileData, size_t InSoundFileDataLength)
+	{
+		// Verify that the necessary library function pointers have been properly set
+		if (SoundFileCommand != nullptr)
+		{
+			check(InSoundFileData);
+
+			if (SoundFileCommand(FileHandle, Command, InSoundFileData, sizeof(FSoundFileCues)))
+			{
+				int32 DataLength = 0;
+				UE_LOG(LogAudioMixer, VeryVerbose, TEXT("SoundFileCommand Completed... Updating Header Now"));
+
+				// Update file header after adding a new chunk - UPDATE_HEADER_NOW command always returns 0
+				SoundFileCommand(FileHandle, UPDATE_HEADER_NOW, nullptr, 0);
+			}
+			else
+			{
+				UE_LOG(LogAudioMixer, Error, TEXT("LibSoundFile failed to write command data; Result = %hs"), SoundFileStrError(FileHandle));
+
+				return ESoundFileError::Type::INVALID_STATE;
+			}
+		}
+		else
+		{
+			UE_LOG(LogAudioMixer, Error, TEXT("LibSoundFile wasn't properly loaded with symbols for accessing wav data."));
+
+			return ESoundFileError::Type::INVALID_STATE;
 		}
 
 		return ESoundFileError::Type::NONE;
@@ -769,9 +856,9 @@ namespace Audio
 			return ESoundFileError::Type::NONE;
 		}
 
-		ESoundFileError::Type GetOptionalChunks(FSoundFileChunkArray& OutChunkInfoArray) override
+		ESoundFileError::Type GetOptionalChunks(FSoundFileChunkArray& OutChunkInfoArray, const TSet<uint32>& ChunkIdsToSkip = {}) override
 		{
-			return GetOptionalChunksInternal(FileHandle, OutChunkInfoArray);
+			return GetOptionalChunksInternal(FileHandle, OutChunkInfoArray, ChunkIdsToSkip);
 		}
 
 	private:
@@ -1232,9 +1319,9 @@ namespace Audio
 			return ESoundFileError::Type::NONE;
 		}
 
-		ESoundFileError::Type GetOptionalChunks(FSoundFileChunkArray& OutChunkInfoArray) override
+		ESoundFileError::Type GetOptionalChunks(FSoundFileChunkArray& OutChunkInfoArray, const TSet<uint32>& ChunkIdsToSkip = {}) override
 		{
-			return GetOptionalChunksInternal(FileHandle, OutChunkInfoArray);
+			return GetOptionalChunksInternal(FileHandle, OutChunkInfoArray, ChunkIdsToSkip);
 		}
 
 	private:
@@ -1575,6 +1662,16 @@ namespace Audio
 		ESoundFileError::Type WriteOptionalChunks(const FSoundFileChunkArray& ChunkInfoArray) override
 		{
 			return WriteOptionalChunksInternal(FileHandle, ChunkInfoArray);
+		}
+
+		ESoundFileError::Type WriteByteArrayChunk(TArray<uint8>& InSoundFileChunk) override
+		{
+			return WriteByteArrayChunkInternal(FileHandle, InSoundFileChunk);
+		}
+
+		ESoundFileError::Type WriteCueCommandData(FSoundFileCues& InSoundFileData) override
+		{
+			return WriteCommandDataInternal(FileHandle, SET_CUE, &InSoundFileData, sizeof(InSoundFileData));
 		}
 
 	private:

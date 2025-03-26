@@ -84,6 +84,90 @@ namespace Audio
 	};
 
 	/**
+	 * FSoundFileCuePoint which maps to libsndfile SF_CUE_POINT struct.
+	 */
+	struct FSoundFileCuePoint
+	{
+		int32 CueId = 0;        
+		uint32 Position = 0;    
+		int32 ChunkId = 0;      
+		int32 ChunkStart = 0;   
+		int32 BlockStart = 0;   
+		uint32 SampleOffset = 0;
+		char Name[256];         
+	};
+
+	/**
+	 * FSoundFileCues which maps to libsndfile SF_CUES struct.
+	 */
+	struct FSoundFileCues
+	{
+		uint32 CueCount = 0;
+		FSoundFileCuePoint CuePoints[100];
+	};
+	
+	// ChunkID: 'cue ' 
+	// A cue chunk specifies one or more sample offsets which are often used to mark noteworthy sections of audio. For example, 
+	// the beginning and end of a verse in a song may have cue points to make them easier to find. The cue chunk is optional and 
+	// if included, a single cue chunk should specify all cue points for the "WAVE" chunk. 
+	// No more than one cue chunk is allowed in a "WAVE" chunk.
+	struct FRiffCueChunk
+	{
+		uint32 ChunkID;			// 'cue '
+		uint32 ChunkDataSize;	// Depends on the number of cue points
+		uint32 NumCuePoints;	// Number of cue points in the list
+	};
+	
+	struct FRiffCuePointChunk
+	{
+		uint32 CueID;			// Unique ID value for the cue point
+		uint32 Position;		// Play order position
+		uint32 DataChunkID;		// RIFF ID of corresponding data chunk
+		uint32 ChunkStart;		// Byte offset of data chunk
+		uint32 BlockStart;		// Byte offset of sample of first channel
+		uint32 SampleOffset;	// Byte offset to sample byte of first channel
+	};
+	
+	struct FRiffSampleChunk
+	{
+		uint32 ChunkID;				// 'smpl'
+		uint32 ChunkDataSize;		// Depends on the number of sample loops
+		uint32 ManufacturerCode;	// The MIDI Manufacturers Association manufacturer code
+		uint32 Product;				// The Product / Model ID of the target device, specific to the manufacturer
+		uint32 SamplePeriod;		// The period of one sample in nanoseconds.
+		uint32 MidiUnityNote;		// The MIDI note that will play when this sample is played at its current pitch
+		uint32 MidiPitchFraction;	// The fraction of a semitone up from the specified note. 
+		uint32 SmpteFormat;			// The SMPTE format. Possible values: 0, 24, 25, 29, 30
+		uint32 SmpteOffset;			// Specifies a time offset for the sample, if the sample should start at a later time and not immediately.
+		uint32 NumSampleLoops;		// Number of sample loops contained in this chunks data
+		uint32 NumSampleDataBytes;	// Number of bytes of optional sampler specific data that follows the sample loops. zero if there is no such data.
+	};
+	
+	struct FRiffSampleLoopChunk
+	{
+		uint32 LoopID;			// A unique ID of the loop, which could be a cue point
+		uint32 LoopType;		// The loop type. 0: Forward Looping, 1: Ping-Pong, 2: Backward, 3-31: future standard types. >=32: manufacturer specific types
+		uint32 StartFrame;		// Start point of the loop in samples
+		uint32 EndFrame;		// End point of the loop in samples. The end sample is also played.
+		uint32 Fraction;		// The resolution at which this loop should be fine tuned.
+		uint32 NumPlayTimes;	// The number of times to play the loop. A value of zero means inifity. In a Midi sampler, that may mean infinite sustain.
+	};
+	
+	struct FRiffListChunk
+	{
+		uint32 ChunkID;			// 'list'
+		uint32 ChunkDataSize;	// Depends on contained text
+		uint32 TypeID;			// always 'adtl'
+	};
+	
+	struct FRiffLabelChunk
+	{
+		uint32 ChunkID;			// 'labl'
+		uint32 ChunkDataSize;	// depends on contained text
+		uint32 CuePointID;		// Cue Point ID associated with the label
+	};
+
+	/**
 	 * FSoundFileChunkInfoWrapper wraps FSoundFileChunkInfo and manages
 	 * chunk data memory.
 	 */
@@ -180,7 +264,7 @@ namespace Audio
 		virtual ESoundFileError::Type ReadSamples(float* DataPtr, SoundFileCount NumSamples, SoundFileCount& OutNumSamplesRead) = 0;
 		virtual ESoundFileError::Type ReadSamples(double* DataPtr, SoundFileCount NumSamples, SoundFileCount& OutNumSamplesRead) = 0;
 		virtual ESoundFileError::Type GetDescription(FSoundFileDescription& OutputDescription, TArray<ESoundFileChannelMap::Type>& OutChannelMap) = 0;
-		virtual ESoundFileError::Type GetOptionalChunks(FSoundFileChunkArray& OutChunkInfoArray) = 0;
+		virtual ESoundFileError::Type GetOptionalChunks(FSoundFileChunkArray& OutChunkInfoArray, const TSet<uint32>& ChunkIdsToSkip = {}) = 0;
 	};
 
 	class ISoundFileWriter
@@ -197,5 +281,7 @@ namespace Audio
 		virtual ESoundFileError::Type WriteSamples(const double* DataPtr, SoundFileCount NumSamples, SoundFileCount& OutNumSampleWritten) = 0;
 		virtual ESoundFileError::Type GetData(TArray<uint8>** OutData) = 0;
 		virtual ESoundFileError::Type WriteOptionalChunks(const FSoundFileChunkArray& ChunkInfoArray) = 0;
+		virtual ESoundFileError::Type WriteByteArrayChunk(TArray<uint8>& InSoundFileChunk) = 0;
+		virtual ESoundFileError::Type WriteCueCommandData(FSoundFileCues& InSoundFileData) = 0;
 	};
 } // namespace Audio

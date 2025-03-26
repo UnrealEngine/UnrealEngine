@@ -6,6 +6,8 @@
 
 #include "WaveformTransformationMarkers.generated.h"
 
+class USoundWave;
+
 //Used to make CuePoints work with PropertyHandles
 UCLASS(BlueprintType, DefaultToInstanced)
 class WAVEFORMTRANSFORMATIONS_API UWaveCueArray : public UObject
@@ -23,6 +25,7 @@ public:
 	TArray<FSoundWaveCuePoint> WaveCues;
 
 private:
+	UPROPERTY()
 	bool bIsInitialized = false;
 };
 
@@ -46,4 +49,8 @@ public:
 
 	void UpdateConfiguration(FWaveTransformUObjectConfiguration& InOutConfiguration) override;
 	void OverwriteTransformation() override;
+
+#if WITH_EDITOR
+	void OverwriteSoundWaveData(USoundWave& InOutSoundWave) override;
+#endif //WITH_EDITOR
 };
