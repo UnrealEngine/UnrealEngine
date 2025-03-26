@@ -25,6 +25,7 @@
 #include "TextStyleDecorator.h"
 #include "Framework/Application/SlateApplication.h"
 #include "StateTreeBindingExtension.h"
+#include "StateTreeScopedEditorDataFixer.h"
 
 #define LOCTEXT_NAMESPACE "StateTreeEditor"
 
@@ -354,7 +355,16 @@ void FStateTreeTransitionDetails::OnDeleteTransition() const
 	{
 		if (const TSharedPtr<IPropertyHandleArray> ArrayHandle = ParentHandle->AsArray())
 		{
-			ArrayHandle->DeleteItem(Index);
+			if (UStateTreeEditorData* EditorData = GetEditorData())
+			{
+				FScopedTransaction Transaction(LOCTEXT("DeleteTransition", "Delete Transition"));
+				EditorData->Modify();
+
+				ArrayHandle->DeleteItem(Index);
+
+				UE::StateTreeEditor::FScopedEditorDataFixer DataFixer(EditorData);
+				DataFixer.bRemoveInvalidBindings = true;
+			}
 		}
 	}
 }
@@ -365,19 +375,61 @@ void FStateTreeTransitionDetails::OnDeleteAllTransitions() const
 	{
 		if (const TSharedPtr<IPropertyHandleArray> ArrayHandle = ParentHandle->AsArray())
 		{
-			ArrayHandle->EmptyArray();
+			if (UStateTreeEditorData* EditorData = GetEditorData())
+			{
+				FScopedTransaction Transaction(LOCTEXT("DeleteAllTransitions", "Delete All Transitions"));
+				EditorData->Modify();
+
+				ArrayHandle->EmptyArray();
+
+				UE::StateTreeEditor::FScopedEditorDataFixer DataFixer(EditorData);
+				DataFixer.bRemoveInvalidBindings = true;
+			}
 		}
 	}
 }
 
 void FStateTreeTransitionDetails::OnDuplicateTransition() const
 {
-	const int32 Index = StructProperty->GetArrayIndex();
+	TArray<UObject*> OuterObjects;
+	StructProperty->GetOuterObjects(OuterObjects);
+	if (OuterObjects.IsEmpty())
+	{
+		return;
+	}
+
+	const int32 ArrayIndex = StructProperty->GetArrayIndex();
 	if (const TSharedPtr<IPropertyHandle> ParentHandle = StructProperty->GetParentHandle())
 	{
 		if (const TSharedPtr<IPropertyHandleArray> ArrayHandle = ParentHandle->AsArray())
 		{
-			ArrayHandle->DuplicateItem(Index);
+			if (UStateTreeEditorData* EditorData = GetEditorData())
+			{
+				FScopedTransaction Transaction(LOCTEXT("DuplicateTransition", "Duplicate Transition"));
+
+				EditorData->Modify();
+
+				ArrayHandle->DuplicateItem(ArrayIndex);
+
+				TSharedRef<IPropertyHandle> DuplicatedStructHandle = ArrayHandle->GetElement(ArrayIndex);
+
+				{
+					UE::StateTreeEditor::FScopedEditorDataFixer DataFixer(EditorData);
+
+					TArray<void*> RawNodeData;
+					StructProperty->AccessRawData(RawNodeData);
+					for (int32 Index = 0; Index < RawNodeData.Num(); ++Index)
+					{
+						if (FStateTreeTransition* Transition = static_cast<FStateTreeTransition*>(RawNodeData[Index]))
+						{
+							constexpr bool bShouldCopyBindings = true;
+							constexpr bool bShouldReinstantiateInstanceObjects = false; // ArrayHandle has already deep copied UObjects
+							constexpr bool bShouldRegenerateGUID = true;
+							DataFixer.TransitionsToFix.Emplace(OuterObjects[Index], *Transition, bShouldCopyBindings, bShouldReinstantiateInstanceObjects, bShouldRegenerateGUID);
+						}
+					}
+				}
+			}
 		}
 	}
 }
@@ -448,13 +500,9 @@ UStateTreeEditorData* FStateTreeTransitionDetails::GetEditorData() const
 
 void FStateTreeTransitionDetails::OnPasteTransition() const
 {
-	UStateTreeEditorData* EditorData = GetEditorData();
-	if (!EditorData)
-	{
-		return;
-	}
-	FStateTreeEditorPropertyBindings* Bindings = EditorData->GetPropertyEditorBindings();
-	if (!Bindings)
+	TArray<UObject*> OuterObjects;
+	StructProperty->GetOuterObjects(OuterObjects);
+	if (OuterObjects.IsEmpty())
 	{
 		return;
 	}
@@ -467,36 +515,38 @@ void FStateTreeTransitionDetails::OnPasteTransition() const
 		return;
 	}
 
-	FScopedTransaction Transaction(LOCTEXT("PasteTransition", "Paste Transition"));
-
-	StructProperty->NotifyPreChange();
-
-	// Make sure we instantiate new objects when setting the value.
-	StructProperty->SetValueFromFormattedString(PastedText, EPropertyValueSetFlags::InstanceObjects);
-
-	// Reset GUIDs on paste
-	TArray<void*> RawData;
-	StructProperty->AccessRawData(RawData);
-	for (int32 Index = 0; Index < RawData.Num(); Index++)
+	if (UStateTreeEditorData* EditorData = GetEditorData())
 	{
-		if (FStateTreeTransition* Transition = static_cast<FStateTreeTransition*>(RawData[Index]))
-		{
-			Transition->ID = FGuid::NewGuid();
+		FScopedTransaction Transaction(LOCTEXT("PasteTransition", "Paste Transition"));
 
-			for (FStateTreeEditorNode& Condition : Transition->Conditions)
+		TArray<void*> RawData;
+		StructProperty->AccessRawData(RawData);
+
+		// Might modify the bindings
+		EditorData->Modify();
+
+		// Make sure we instantiate new objects when setting the value.
+		// Calls NotifyPreChange for us, will also call NotifyFinishedChangingProperties
+		StructProperty->SetValueFromFormattedString(PastedText, EPropertyValueSetFlags::InstanceObjects);
+
+		{
+			UE::StateTreeEditor::FScopedEditorDataFixer DataFixer(EditorData);
+
+			for (int32 Index = 0; Index < RawData.Num(); Index++)
 			{
-				const FGuid OldStructID = Condition.ID;
-				Condition.ID = FGuid::NewGuid();
-				if (OldStructID.IsValid())
+				if (FStateTreeTransition* Transition = static_cast<FStateTreeTransition*>(RawData[Index]))
 				{
-					Bindings->CopyBindings(OldStructID, Condition.ID);
+					constexpr bool bShouldCopyBindings = true;
+					constexpr bool bShouldReinstantiateInstanceData = false; // StructProperty has already done UObject deep copies
+					constexpr bool bShouldRegenerateGUID = true;
+					DataFixer.TransitionsToFix.Emplace(OuterObjects[Index], *Transition, bShouldCopyBindings, bShouldReinstantiateInstanceData, bShouldRegenerateGUID);
 				}
 			}
 		}
-	}
 
-	StructProperty->NotifyPostChange(EPropertyChangeType::ValueSet);
-	StructProperty->NotifyFinishedChangingProperties();
+		StructProperty->NotifyPostChange(EPropertyChangeType::ValueSet);
+		StructProperty->NotifyFinishedChangingProperties();
+	}
 
 	if (PropUtils)
 	{

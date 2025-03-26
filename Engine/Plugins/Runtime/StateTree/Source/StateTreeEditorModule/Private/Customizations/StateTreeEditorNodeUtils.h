@@ -6,6 +6,7 @@
 #include "Textures/SlateIcon.h"
 #include "Styling/SlateColor.h"
 
+class UStateTreeEditorData;
 enum class EStateTreeConditionEvaluationMode : uint8;
 struct FStateTreeEditorNode;
 struct FStructView;
@@ -159,4 +160,12 @@ IDetailCategoryBuilder& MakeArrayCategory(
 	const FText& AddButtonTooltipText,
 	int32 SortOrder);
 
+/**
+ * Import the text from clipboard as an Editor Node
+ * @param BaseScriptStruct the Base Struct of the Editor Node's Node
+ * @param EditorData Editor Data of the Node
+ * @param OutEditorNode Editor Node reference to which the text will be imported
+ * @return Import succeeded or not
+ */
+bool ImportTextAsNode(const UScriptStruct* BaseScriptStruct, const UStateTreeEditorData* EditorData, FStateTreeEditorNode& OutEditorNode);
 }; // UE::StateTreeEditor::EditorNodeUtils

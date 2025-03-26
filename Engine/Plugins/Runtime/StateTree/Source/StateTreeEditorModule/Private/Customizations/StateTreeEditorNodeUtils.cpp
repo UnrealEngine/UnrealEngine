@@ -13,6 +13,7 @@
 #include "StateTreeEditorData.h"
 #include "StateTreeEditorNode.h"
 #include "StateTreeEditorSettings.h"
+#include "HAL/PlatformApplicationMisc.h"
 #include "StateTreeEditorStyle.h"
 #include "StateTreeTaskBase.h"
 #include "Blueprint/StateTreeConditionBlueprintBase.h"
@@ -23,11 +24,28 @@
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/Input/SButton.h"
 #include "Editor.h"
+#include "Framework/Notifications/NotificationManager.h"
+#include "Widgets/Notifications/SNotificationList.h"
 
 #define LOCTEXT_NAMESPACE "StateTreeEditor"
 
 namespace UE::StateTreeEditor::EditorNodeUtils
 {
+
+/** Helper class to detect if there were issues when calling ImportText() */
+class FDefaultValueImportErrorContext : public FOutputDevice
+{
+public:
+
+	int32 NumErrors = 0;
+
+	FDefaultValueImportErrorContext() = default;
+
+	virtual void Serialize(const TCHAR* V, ELogVerbosity::Type Verbosity, const class FName& Category) override
+	{
+		++NumErrors;
+	}
+};
 
 EStateTreeConditionEvaluationMode GetConditionEvaluationMode(const TSharedPtr<IPropertyHandle>& StructProperty)
 {
@@ -852,6 +870,71 @@ IDetailCategoryBuilder& MakeArrayCategory(
 	return Category;
 }
 
+bool ImportTextAsNode(const UScriptStruct* BaseScriptStruct, const UStateTreeEditorData* EditorData, FStateTreeEditorNode& OutEditorNode)
+{
+	FString PastedText;
+	FPlatformApplicationMisc::ClipboardPaste(PastedText);
+
+	if (PastedText.IsEmpty())
+	{
+		return false;
+	}
+
+	UScriptStruct* NodeScriptStruct = TBaseStructure<FStateTreeEditorNode>::Get();
+	FDefaultValueImportErrorContext ErrorPipe;
+	NodeScriptStruct->ImportText(*PastedText, &OutEditorNode, nullptr, PPF_None, &ErrorPipe, NodeScriptStruct->GetName());
+
+	const UStruct* NodeTypeStruct = OutEditorNode.Node.GetScriptStruct();
+	// Only allow valid node types for this property (e.g. do not mix task with conditions).
+	if (ErrorPipe.NumErrors > 0 || !NodeTypeStruct || !NodeTypeStruct->IsChildOf(BaseScriptStruct))
+	{
+		FNotificationInfo NotificationInfo(FText::GetEmpty());
+		NotificationInfo.Text = FText::Format(LOCTEXT("NotSupportedByType", "This property only accepts nodes of type {0}."), BaseScriptStruct->GetDisplayNameText());
+		NotificationInfo.ExpireDuration = 5.0f;
+		FSlateNotificationManager::Get().AddNotification(NotificationInfo);
+		return false;
+	}
+
+	const UStateTreeSchema* Schema = EditorData ? EditorData->Schema : nullptr;
+	if (Schema)
+	{
+		bool bNodeIsAllowed = false;
+
+		// BP nodes are identified by the instance type.
+		if (NodeTypeStruct->IsChildOf(FStateTreeBlueprintEvaluatorWrapper::StaticStruct())
+			|| NodeTypeStruct->IsChildOf(FStateTreeBlueprintTaskWrapper::StaticStruct())
+			|| NodeTypeStruct->IsChildOf(FStateTreeBlueprintConditionWrapper::StaticStruct())
+			|| NodeTypeStruct->IsChildOf(FStateTreeBlueprintConsiderationWrapper::StaticStruct()))
+		{
+			if (const FStateTreeNodeBase* Node = OutEditorNode.Node.GetPtr<FStateTreeNodeBase>())
+			{
+				NodeTypeStruct = Node->GetInstanceDataType(); // Report error with the BP node type, as that is what the user expects to see.
+				if (const UClass* InstanceClass = Cast<UClass>(NodeTypeStruct))
+				{
+					bNodeIsAllowed = Schema->IsClassAllowed(InstanceClass);
+				}
+			}
+		}
+		else
+		{
+			bNodeIsAllowed = Schema->IsStructAllowed(OutEditorNode.Node.GetScriptStruct());
+		}
+
+		if (!bNodeIsAllowed)
+		{
+
+			FNotificationInfo NotificationInfo(FText::GetEmpty());
+			NotificationInfo.Text = FText::Format(LOCTEXT("NotSupportedBySchema", "Node {0} is not supported by {1} schema."),
+												  NodeTypeStruct->GetDisplayNameText(), Schema->GetClass()->GetDisplayNameText());
+			NotificationInfo.ExpireDuration = 5.0f;
+			FSlateNotificationManager::Get().AddNotification(NotificationInfo);
+			return false;
+		}
+	}
+
+	// No schema, any types would be accepted
+	return true;
+}
 } // namespace UE::StateTreeEditor::EditorNodeUtils
 
 #undef LOCTEXT_NAMESPACE

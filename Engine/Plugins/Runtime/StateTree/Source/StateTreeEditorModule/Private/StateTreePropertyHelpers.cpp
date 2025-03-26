@@ -2,8 +2,11 @@
 
 #include "StateTreePropertyHelpers.h"
 #include "StateTreeEditorNode.h"
+#include "ScopedTransaction.h"
 #include "Hash/Blake3.h"
+#include "Misc/EnumerateRange.h"
 #include "Misc/StringBuilder.h"
+#include "String/ParseTokens.h"
 #include "UObject/Field.h"
 #include "StateTreePropertyBindings.h"
 #include "StateTreeEditorData.h"
@@ -217,6 +220,41 @@ void DispatchPostEditToNodes(UObject& Owner, FPropertyChangedChainEvent& InPrope
 	}
 }
 
+void ModifyStateInPreAndPostEdit(
+	const FText& TransactionDescription, 
+	TNotNull<UStateTreeState*> State,
+	TNotNull<UStateTreeEditorData*> EditorData,
+	FStringView RelativeNodePath, 
+	TFunctionRef<void(TNotNull<UStateTreeState*> OwnerState, TNotNull<UStateTreeEditorData*> EditorData, const FStateTreeEditPropertyPath& PropertyPath)> Func,
+	int32 ArrayIndex, 
+	EPropertyChangeType::Type ChangeType)
+{
+	FScopedTransaction ScopedTransaction(TransactionDescription);
+
+	FEditPropertyChain PropertyChain;
+
+	FStateTreeEditPropertyPath PropertyPath = FStateTreeEditPropertyPath(State->GetClass(), RelativeNodePath);
+	PropertyPath.MakeEditPropertyChain(PropertyChain);
+
+	State->PreEditChange(PropertyChain);
+
+	Func(State, EditorData, PropertyPath);
+
+	FProperty* ActiveNode = PropertyChain.GetActiveNode()->GetValue();
+	TArray<TMap<FString, int32>> ArrayIndicesPerObject;
+
+	if (ArrayIndex != INDEX_NONE)
+	{
+		ArrayIndicesPerObject.Add(TMap<FString, int32>());
+		ArrayIndicesPerObject[0].Add(ActiveNode->GetName(), ArrayIndex);
+	}
+
+	FPropertyChangedEvent ChangedEvent(PropertyChain.GetActiveNode()->GetValue(), ChangeType);
+	ChangedEvent.SetArrayIndexPerObject(ArrayIndicesPerObject);
+
+	FPropertyChangedChainEvent ChainEvent(PropertyChain, ChangedEvent);
+	State->PostEditChangeChainProperty(ChainEvent);
+}
 
 FGuid MakeDeterministicID(const UObject& Owner, const FString& PropertyPath, const uint64 Seed)
 {
@@ -250,16 +288,16 @@ bool HasOptionalMetadata(const FProperty& Property)
 // ------------------------------------------------------------------------------
 // FStateTreeEditPropertyPath
 // ------------------------------------------------------------------------------
-FStateTreeEditPropertyPath::FStateTreeEditPropertyPath(const UStruct* BaseStruct, const FString& InPath)
+FStateTreeEditPropertyPath::FStateTreeEditPropertyPath(const UStruct* BaseStruct, FStringView InPath)
 {
-	TArray<FString> PathSegments;
-	InPath.ParseIntoArray(PathSegments, TEXT("."));
+	TArray<FStringView> PathSegments;
+	UE::String::ParseTokens(InPath, TEXT("."), PathSegments, UE::String::EParseTokensOptions::SkipEmpty);
 
 	const UStruct* CurrBase = BaseStruct;
-	for (const FString& Segment : PathSegments)
+	for (FStringView Segment : PathSegments)
 	{
 		const FName PropertyName(Segment);
-		if (const FProperty* Property = CurrBase->FindPropertyByName(PropertyName))
+		if (FProperty* Property = CurrBase->FindPropertyByName(PropertyName))
 		{
 			Path.Emplace(Property, PropertyName);
 
@@ -279,7 +317,7 @@ FStateTreeEditPropertyPath::FStateTreeEditPropertyPath(const UStruct* BaseStruct
 		}
 		else
 		{
-			checkf(false, TEXT("Path %s id not part of type %s."), *InPath, *GetNameSafe(BaseStruct));
+			checkf(false, TEXT("Path %s id not part of type %s."), InPath.GetData(), *GetNameSafe(BaseStruct));
 			Path.Reset();
 			break;
 		}
@@ -313,6 +351,18 @@ FStateTreeEditPropertyPath::FStateTreeEditPropertyPath(const FEditPropertyChain&
 		}
 		PropertyNode = PropertyNode->GetNextNode();
 	}
+}
+
+void FStateTreeEditPropertyPath::MakeEditPropertyChain(FEditPropertyChain& OutPropertyChain) const
+{
+	OutPropertyChain.Empty();
+
+	for (const FStateTreeEditPropertySegment& Segment : Path)
+	{
+		OutPropertyChain.AddTail(Segment.Property);
+	}
+
+	OutPropertyChain.SetActiveMemberPropertyNode(Path[0].Property);
 }
 
 bool FStateTreeEditPropertyPath::ContainsPath(const FStateTreeEditPropertyPath& InPath) const

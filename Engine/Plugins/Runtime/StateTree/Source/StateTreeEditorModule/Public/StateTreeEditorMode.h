@@ -52,9 +52,26 @@ protected:
 	void HandleModelSelectionChanged(const TArray<TWeakObjectPtr<UStateTreeState>>& SelectedStates) const;
 	void HandleModelBringNodeToFocus(const UStateTreeState* State, const FGuid NodeID) const;
 
-	void HandleStateAdded(UStateTreeState* , UStateTreeState*) { UpdateAsset(); }
-	void HandleStatesRemoved(const TSet<UStateTreeState*>&) { UpdateAsset(); }
-	void HandleOnStatesMoved(const TSet<UStateTreeState*>&, const TSet<UStateTreeState*>&) { UpdateAsset(); }
+	void HandleStateAdded(UStateTreeState* , UStateTreeState*)
+	{
+		UpdateAsset();
+	}
+
+	void HandleStatesRemoved(const TSet<UStateTreeState*>&)
+	{
+		UpdateAsset();
+	}
+
+	void HandleOnStatesMoved(const TSet<UStateTreeState*>&, const TSet<UStateTreeState*>&)
+	{
+		UpdateAsset();
+	}
+
+	void HandleOnStateNodesChanged(const UStateTreeState*)
+	{
+		UpdateAsset();
+	}
+
 	/** Resolve the internal editor data and fixup the StateTree nodes. */
 	void UpdateAsset();
 

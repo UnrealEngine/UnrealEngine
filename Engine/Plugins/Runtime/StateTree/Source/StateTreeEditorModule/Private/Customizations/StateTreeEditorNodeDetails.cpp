@@ -13,7 +13,6 @@
 #include "StateTreePropertyRef.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SComboButton.h"
-#include "Widgets/Notifications/SNotificationList.h"
 #include "Widgets/Text/SInlineEditableTextBlock.h"
 #include "Widgets/Text/SRichTextBlock.h"
 #include "Widgets/Layout/SWidgetSwitcher.h"
@@ -34,7 +33,6 @@
 #include "HAL/PlatformApplicationMisc.h"
 #include "ScopedTransaction.h"
 #include "StateTreeEditorNodeUtils.h"
-#include "Framework/Notifications/NotificationManager.h"
 #include "Debugger/StateTreeDebuggerUIExtensions.h"
 #include "StateTreeEditingSubsystem.h"
 #include "StateTreePropertyBindings.h"
@@ -43,27 +41,9 @@
 #include "TextStyleDecorator.h"
 #include "Framework/Application/SlateApplication.h"
 #include "StateTreeDelegate.h"
+#include "StateTreeScopedEditorDataFixer.h"
 
 #define LOCTEXT_NAMESPACE "StateTreeEditor"
-
-/** Helper class to detect if there were issues when calling ImportText() */
-class FStateTreeDefaultValueImportErrorContext : public FOutputDevice
-{
-public:
-
-	int32 NumErrors;
-
-	FStateTreeDefaultValueImportErrorContext()
-		: FOutputDevice()
-		, NumErrors(0)
-	{
-	}
-
-	virtual void Serialize(const TCHAR* V, ELogVerbosity::Type Verbosity, const class FName& Category) override
-	{
-		NumErrors++;
-	}
-};
 
 namespace UE::StateTreeEditor::Internal
 {
@@ -821,125 +801,55 @@ void FStateTreeEditorNodeDetails::OnCopyNode()
 
 void FStateTreeEditorNodeDetails::OnPasteNode()
 {
-	FString PastedText;
-	FPlatformApplicationMisc::ClipboardPaste(PastedText);
-
-	if (PastedText.IsEmpty())
-	{
-		return;
-	}
-	
-	// Create node from the clipboard data to figure out the node type. 
-	FStateTreeEditorNode TempNode;
-	UScriptStruct* NodeScriptStruct = TBaseStructure<FStateTreeEditorNode>::Get();
-
-	TArray<UObject*> OuterObjects; 
+	TArray<UObject*> OuterObjects;
 	StructProperty->GetOuterObjects(OuterObjects);
 	if (OuterObjects.IsEmpty())
 	{
 		return;
 	}
 
-	FStateTreeDefaultValueImportErrorContext ErrorPipe;
-	NodeScriptStruct->ImportText(*PastedText, &TempNode, nullptr, PPF_None, &ErrorPipe, NodeScriptStruct->GetName());
-	
-	const UStruct* NodeTypeStruct = TempNode.Node.GetScriptStruct(); 
-	// Only allow valid node types for this property (e.g. do not mix task with conditions).
-	if (ErrorPipe.NumErrors > 0 || !NodeTypeStruct || !NodeTypeStruct->IsChildOf(BaseScriptStruct.Get()))
+	FStateTreeEditorNode TempNode;
+	bool bSuccess = UE::StateTreeEditor::EditorNodeUtils::ImportTextAsNode(BaseScriptStruct.Get(), EditorData.Get(), TempNode);
+
+	if (!bSuccess)
 	{
-		FNotificationInfo NotificationInfo(FText::GetEmpty());
-		NotificationInfo.Text = FText::Format(LOCTEXT("NotSupportedByType", "This property only accepts nodes of type {0}."), BaseScriptStruct->GetDisplayNameText());
-		NotificationInfo.ExpireDuration = 5.0f;
-		FSlateNotificationManager::Get().AddNotification(NotificationInfo);
 		return;
 	}
-	
-	// Reject nodes that are not allowed by the schema.
-	UStateTreeEditorData* EditorDataPtr = EditorData.Get();
-	const UStateTreeSchema* Schema = EditorDataPtr ? EditorDataPtr->Schema : nullptr;
-	if (Schema)
-	{
-		bool bNodeIsAllowed = false;
-		
-		// BP nodes are identified by the instance type.
-		if (NodeTypeStruct->IsChildOf(FStateTreeBlueprintEvaluatorWrapper::StaticStruct())
-			|| NodeTypeStruct->IsChildOf(FStateTreeBlueprintTaskWrapper::StaticStruct())
-			|| NodeTypeStruct->IsChildOf(FStateTreeBlueprintConditionWrapper::StaticStruct())
-			|| NodeTypeStruct->IsChildOf(FStateTreeBlueprintConsiderationWrapper::StaticStruct()))
-		{
-			if (const FStateTreeNodeBase* Node = TempNode.Node.GetPtr<FStateTreeNodeBase>())
-			{
-				NodeTypeStruct = Node->GetInstanceDataType(); // Report error with the BP node type, as that is what the user expects to see.
-				if (const UClass* InstanceClass = Cast<UClass>(NodeTypeStruct))
-				{
-					bNodeIsAllowed = Schema->IsClassAllowed(InstanceClass);
-				}
-			}
-		}
-		else
-		{
-			bNodeIsAllowed = Schema->IsStructAllowed(TempNode.Node.GetScriptStruct());
-		}
-		
-		if (!bNodeIsAllowed)
-		{
 
-			FNotificationInfo NotificationInfo(FText::GetEmpty());
-			NotificationInfo.Text = FText::Format(LOCTEXT("NotSupportedBySchema", "Node {0} is not supported by {1} schema."),
-										NodeTypeStruct->GetDisplayNameText(), Schema->GetClass()->GetDisplayNameText());
-			NotificationInfo.ExpireDuration = 5.0f;
-			FSlateNotificationManager::Get().AddNotification(NotificationInfo);
-			return;
-		}
-	}
-	
-	FScopedTransaction Transaction(LOCTEXT("PasteNode", "Paste Node"));
-
-	StructProperty->NotifyPreChange();
-
-	// Reset GUIDs on paste
 	TArray<void*> RawNodeData;
 	StructProperty->AccessRawData(RawNodeData);
 	if (OuterObjects.Num() == RawNodeData.Num())
 	{
-		for (int32 Index = 0; Index < RawNodeData.Num(); Index++)
+		if (UStateTreeEditorData* EditorDataPtr = EditorData.Get())
 		{
-			UObject* OuterObject = OuterObjects[Index];
-			FStateTreeEditorNode* EditorNode = static_cast<FStateTreeEditorNode*>(RawNodeData[Index]);
-			if (EditorNode && OuterObject)
+			FScopedTransaction Transaction(LOCTEXT("PasteNode", "Paste Node"));
+
+			StructProperty->NotifyPreChange();
+
+			// we will likely change the bindings on the Editor Data or the editor node could be global, so record
+			EditorDataPtr->Modify();
+
 			{
-				// Copy
-				*EditorNode = TempNode;
+				UE::StateTreeEditor::FScopedEditorDataFixer DataFixer(EditorDataPtr);
 
-				// Ensure unique instance value
-				UE::StateTreeEditor::EditorNodeUtils::InstantiateStructSubobjects(*OuterObject, EditorNode->Node);
-				if (EditorNode->InstanceObject)
+				for (int32 Index = 0; Index < RawNodeData.Num(); Index++)
 				{
-					EditorNode->InstanceObject = DuplicateObject(EditorNode->InstanceObject, OuterObject);
-				}
-				else
-				{
-					UE::StateTreeEditor::EditorNodeUtils::InstantiateStructSubobjects(*OuterObject, EditorNode->Instance);
-				}
-				
-				const FGuid OldStructID = EditorNode->ID; 
-				EditorNode->ID = FGuid::NewGuid();
-
-				// Copy bindings from the copied node.
-				if (OldStructID.IsValid() && EditorDataPtr)
-				{
-					if (FStateTreeEditorPropertyBindings* Bindings = EditorDataPtr->GetPropertyEditorBindings())
+					if (FStateTreeEditorNode* EditorNode = static_cast<FStateTreeEditorNode*>(RawNodeData[Index]))
 					{
-						Bindings->CopyBindings(OldStructID, EditorNode->ID);
+						*EditorNode = TempNode;
+
+						constexpr bool bShouldCopyBindings = true;
+						constexpr bool bShouldReinstantiateObjects = true;
+						constexpr bool bShouldRegenerateGUID = true;
+						DataFixer.EditorNodesToFix.Emplace(OuterObjects[Index], *EditorNode, bShouldCopyBindings, bShouldReinstantiateObjects, bShouldRegenerateGUID);
 					}
 				}
-
 			}
+
+			StructProperty->NotifyPostChange(EPropertyChangeType::ValueSet);
+			StructProperty->NotifyFinishedChangingProperties();
 		}
 	}
-
-	StructProperty->NotifyPostChange(EPropertyChangeType::ValueSet);
-	StructProperty->NotifyFinishedChangingProperties();
 
 	if (PropUtils)
 	{
@@ -1910,7 +1820,7 @@ TSharedRef<SWidget> FStateTreeEditorNodeDetails::GenerateOptionsMenu()
 			FCanExecuteAction()
 		));
 
-	// Delete
+	// Delete All
 	MenuBuilder.AddMenuEntry(
 		LOCTEXT("DeleteAllItems", "Delete all"),
 		LOCTEXT("DeleteAllItemsTooltip", "Delete all items"),
@@ -1945,7 +1855,17 @@ void FStateTreeEditorNodeDetails::OnDeleteNode() const
 	{
 		if (const TSharedPtr<IPropertyHandleArray> ArrayHandle = ParentHandle->AsArray())
 		{
-			ArrayHandle->DeleteItem(Index);
+			if (UStateTreeEditorData* EditorDataPtr = EditorData.Get())
+			{
+				FScopedTransaction Transaction(LOCTEXT("DeleteNode", "Delete Node"));
+
+				EditorDataPtr->Modify();
+
+				ArrayHandle->DeleteItem(Index);
+
+				UE::StateTreeEditor::FScopedEditorDataFixer DataFixer(EditorDataPtr);
+				DataFixer.bRemoveInvalidBindings = true;
+			}
 		}
 	}
 }
@@ -1956,19 +1876,61 @@ void FStateTreeEditorNodeDetails::OnDeleteAllNodes() const
 	{
 		if (const TSharedPtr<IPropertyHandleArray> ArrayHandle = ParentHandle->AsArray())
 		{
-			ArrayHandle->EmptyArray();
+			if (UStateTreeEditorData* EditorDataPtr = EditorData.Get())
+			{
+				FScopedTransaction Transaction(LOCTEXT("DeleteAllNodes", "Delete All Nodes"));
+
+				EditorDataPtr->Modify();
+
+				ArrayHandle->EmptyArray();
+
+				UE::StateTreeEditor::FScopedEditorDataFixer DataFixer(EditorDataPtr);
+				DataFixer.bRemoveInvalidBindings = true;
+			}
 		}
 	}
 }
 
 void FStateTreeEditorNodeDetails::OnDuplicateNode() const
 {
-	const int32 Index = StructProperty->GetArrayIndex();
+	TArray<UObject*> OuterObjects;
+	StructProperty->GetOuterObjects(OuterObjects);
+	if (OuterObjects.IsEmpty())
+	{
+		return;
+	}
+
+	const int32 ArrayIndex = StructProperty->GetArrayIndex();
 	if (const TSharedPtr<IPropertyHandle> ParentHandle = StructProperty->GetParentHandle())
 	{
 		if (const TSharedPtr<IPropertyHandleArray> ArrayHandle = ParentHandle->AsArray())
 		{
-			ArrayHandle->DuplicateItem(Index);
+			if (UStateTreeEditorData* EditorDataPtr = EditorData.Get())
+			{
+				FScopedTransaction Transaction(LOCTEXT("DuplicateNode", "Duplicate Node"));
+
+				// Might modify the bindings data
+				EditorDataPtr->Modify();
+
+				ArrayHandle->DuplicateItem(ArrayIndex);
+				
+				TSharedRef<IPropertyHandle> DuplicatedStructHandle = ArrayHandle->GetElement(ArrayIndex);
+
+				UE::StateTreeEditor::FScopedEditorDataFixer DataFixer(EditorDataPtr);
+
+				TArray<void*> RawNodeData;
+				StructProperty->AccessRawData(RawNodeData);
+				for (int32 Index = 0; Index < RawNodeData.Num(); ++Index)
+				{
+					if (FStateTreeEditorNode* EditorNode = static_cast<FStateTreeEditorNode*>(RawNodeData[Index]))
+					{
+						constexpr bool bShouldCopyBindings = true;
+						constexpr bool bShouldRegenerateGUID = true;
+						constexpr bool bShouldRenstantiateSubObjects = false; // ArrayHandle Duplication has done deep copies for us
+						DataFixer.EditorNodesToFix.Emplace(OuterObjects[Index], *EditorNode, bShouldCopyBindings, bShouldRenstantiateSubObjects, bShouldRegenerateGUID);
+					}
+				}
+			}
 		}
 	}
 }
@@ -1989,6 +1951,7 @@ void FStateTreeEditorNodeDetails::OnRenameNode() const
 	}
 }
 
+// @todo: refactor it to use FStateTreeEditorDataFixer
 void FStateTreeEditorNodeDetails::OnNodePicked(const UStruct* InStruct) const
 {
 	GEditor->BeginTransaction(LOCTEXT("SelectNode", "Select Node"));

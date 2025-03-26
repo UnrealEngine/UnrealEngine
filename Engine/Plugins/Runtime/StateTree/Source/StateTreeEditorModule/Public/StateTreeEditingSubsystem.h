@@ -31,6 +31,7 @@ public:
 	
 	/**
 	 * Validates and applies the schema restrictions on the StateTree.
+	 * Also serves as the "safety net" of fixing up editor data following an editor operation.
 	 * Updates state's link, removes the unused node while validating the StateTree asset.
 	 */
 	static void ValidateStateTree(TNotNull<UStateTree*> InStateTree);

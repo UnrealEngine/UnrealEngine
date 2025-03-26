@@ -22,6 +22,7 @@
 #include "Widgets/Views/SListView.h"
 #include "TextStyleDecorator.h"
 #include "Customizations/StateTreeEditorNodeUtils.h"
+#include "Customizations/Widgets/SStateTreeContextMenuButton.h"
 #include "Widgets/Layout/SWrapBox.h"
 #include "Widgets/Text/SRichTextBlock.h"
 #include "Widgets/Input/SButton.h"
@@ -465,14 +466,9 @@ TSharedRef<SWidget> SStateTreeViewRow::MakeTasksWidget(const TSharedPtr<SScrollB
 			TasksBox->AddSlot()
 				.Padding(FMargin(0, 0, 6, 0))
 				[
-					SNew(SButton)
+					SNew(SStateTreeContextMenuButton, StateTreeViewModel.ToSharedRef(), WeakState, TaskId)
 					.ButtonStyle(FAppStyle::Get(), "SimpleButton")
 					.ContentPadding(FMargin(0, 0))
-					.OnClicked_Lambda([StateTreeViewModel = StateTreeViewModel, WeakState = WeakState, TaskId]()
-					{
-						StateTreeViewModel->BringNodeToFocus(WeakState.Get(), TaskId);
-						return FReply::Handled();
-					})
 					[
 						SNew(SBorder)
 						.VAlign(VAlign_Center)
@@ -746,14 +742,9 @@ TSharedRef<SWidget> SStateTreeViewRow::MakeConditionsWidget(const TSharedPtr<SSc
 									+ SOverlay::Slot()
 									[
 
-										SNew(SButton)
+										SNew(SStateTreeContextMenuButton, StateTreeViewModel.ToSharedRef(), WeakState, ConditionId)
 										.ButtonStyle(FAppStyle::Get(), "SimpleButton")
 										.ContentPadding(FMargin(2.f, 0.f))
-										.OnClicked_Lambda([StateTreeViewModel = StateTreeViewModel, WeakState = WeakState, ConditionId]()
-										{
-											StateTreeViewModel->BringNodeToFocus(WeakState.Get(), ConditionId);
-											return FReply::Handled();
-											})
 										[
 											SNew(SHorizontalBox)
 										
@@ -1107,22 +1098,15 @@ TSharedRef<SWidget> SStateTreeViewRow::MakeTransitionWidgetInternal(const EState
 				.TextStyle(&FStateTreeEditorStyle::Get().GetWidgetStyle<FTextBlockStyle>("Transition.Subdued"))
 			];
 		}
-		
+
+		constexpr bool bIsTransition = true;
 		TransitionContainer->AddSlot()
 		.AutoWidth()
 		.VAlign(VAlign_Center)
 		[
-			SNew(SButton)
-			.ButtonStyle(FAppStyle::Get(), "SimpleButton")
-			.ContentPadding(FMargin(0, 0))
-			.OnClicked_Lambda([StateTreeViewModel = StateTreeViewModel, WeakState = WeakState, Item]()
-			{
-				if (StateTreeViewModel)
-				{
-					StateTreeViewModel->BringNodeToFocus(WeakState.Get(), Item.NodeID);
-				}
-				return FReply::Handled();
-			})
+			SNew(SStateTreeContextMenuButton, StateTreeViewModel.ToSharedRef(), WeakState, Item.NodeID, bIsTransition)
+				.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+				.ContentPadding(FMargin(0, 0))
 			[
 				SNew(SBorder)
 				.VAlign(VAlign_Center)

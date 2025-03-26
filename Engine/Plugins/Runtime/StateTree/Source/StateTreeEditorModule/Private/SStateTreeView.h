@@ -47,6 +47,7 @@ private:
 	void HandleModelStatesMoved(const TSet<UStateTreeState*>& AffectedParents, const TSet<UStateTreeState*>& MovedStates);
 	void HandleModelStateAdded(UStateTreeState* ParentState, UStateTreeState* NewState);
 	void HandleModelStatesChanged(const TSet<UStateTreeState*>& AffectedStates, const FPropertyChangedEvent& PropertyChangedEvent);
+	void HandleModelStateNodesChanged(const UStateTreeState* AffectedState);
 	void HandleModelSelectionChanged(const TArray<TWeakObjectPtr<UStateTreeState>>& SelectedStates);
 
 	//~ Treeview handlers

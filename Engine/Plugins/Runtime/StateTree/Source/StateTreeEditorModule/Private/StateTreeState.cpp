@@ -117,22 +117,7 @@ void UStateTreeState::PostEditChangeChainProperty(FPropertyChangedChainEvent& Pr
 	Super::PostEditChangeChainProperty(PropertyChangedEvent);
 
 	const FStateTreeEditPropertyPath ChangePropertyPath(PropertyChangedEvent);
-	
-	auto CopyBindings = [this](const FGuid FromStructID, const FGuid ToStructID)
-	{
-		if (UStateTreeEditorData* EditorData = GetTypedOuter<UStateTreeEditorData>())
-		{
-		    if (FromStructID.IsValid())
-            {
-                if (FStateTreeEditorPropertyBindings* Bindings = EditorData->GetPropertyEditorBindings())
-                {
-                	Bindings->CopyBindings(FromStructID, ToStructID);
-                }
-            }
-		}
-	};
 
-	
 	static const FStateTreeEditPropertyPath StateNamePath(UStateTreeState::StaticClass(), TEXT("Name"));
 	static const FStateTreeEditPropertyPath StateTypePath(UStateTreeState::StaticClass(), TEXT("Type"));
 	static const FStateTreeEditPropertyPath SelectionBehaviorPath(UStateTreeState::StaticClass(), TEXT("SelectionBehavior"));
@@ -248,84 +233,6 @@ void UStateTreeState::PostEditChangeChainProperty(FPropertyChangedChainEvent& Pr
 		}
 	}
 
-	// Ensure unique ID on duplicated items.
-	if (PropertyChangedEvent.ChangeType == EPropertyChangeType::Duplicate)
-	{
-		
-		// Tasks
-		if (ChangePropertyPath.IsPathExact(StateTasksPath))
-		{
-			const int32 ArrayIndex = ChangePropertyPath.GetPropertyArrayIndex(StateTasksPath);
-			if (Tasks.IsValidIndex(ArrayIndex))
-			{
-				const FGuid OldStructID = Tasks[ArrayIndex].ID; 
-				Tasks[ArrayIndex].ID = FGuid::NewGuid();
-				CopyBindings(OldStructID, Tasks[ArrayIndex].ID);
-			}
-		}
-
-		// Enter conditions
-		if (ChangePropertyPath.IsPathExact(StateEnterConditionsPath))
-		{
-			const int32 ArrayIndex = ChangePropertyPath.GetPropertyArrayIndex(StateEnterConditionsPath);
-			if (EnterConditions.IsValidIndex(ArrayIndex))
-			{
-				const FGuid OldStructID = EnterConditions[ArrayIndex].ID; 
-				EnterConditions[ArrayIndex].ID = FGuid::NewGuid();
-				CopyBindings(OldStructID, EnterConditions[ArrayIndex].ID);
-			}
-		}
-
-		// Utility Considerations
-		if (ChangePropertyPath.IsPathExact(StateConsiderationsPath))
-		{
-			const int32 ArrayIndex = ChangePropertyPath.GetPropertyArrayIndex(StateConsiderationsPath);
-			if (Considerations.IsValidIndex(ArrayIndex))
-			{
-				const FGuid OldStructID = Considerations[ArrayIndex].ID;
-				Considerations[ArrayIndex].ID = FGuid::NewGuid();
-				CopyBindings(OldStructID, Considerations[ArrayIndex].ID);
-			}
-		}
-
-		// Transitions
-		if (ChangePropertyPath.IsPathExact(StateTransitionsPath))
-		{
-			const int32 TransitionsIndex = ChangePropertyPath.GetPropertyArrayIndex(StateTransitionsPath);
-			if (Transitions.IsValidIndex(TransitionsIndex))
-			{
-				FStateTreeTransition& Transition = Transitions[TransitionsIndex];
-				Transition.ID = FGuid::NewGuid();
-
-				// Update conditions
-				for (FStateTreeEditorNode& Condition : Transition.Conditions)
-				{
-					const FGuid OldStructID = Condition.ID;
-					Condition.ID = FGuid::NewGuid();
-					CopyBindings(OldStructID, Condition.ID);
-				}
-			}
-		}
-
-		// Transition conditions
-		if (ChangePropertyPath.IsPathExact(StateTransitionsConditionsPath))
-		{
-			const int32 TransitionsIndex = ChangePropertyPath.GetPropertyArrayIndex(StateTransitionsPath);
-			const int32 ConditionsIndex = ChangePropertyPath.GetPropertyArrayIndex(StateTransitionsConditionsPath);
-
-			if (Transitions.IsValidIndex(TransitionsIndex))
-			{
-				FStateTreeTransition& Transition = Transitions[TransitionsIndex];
-				if (Transition.Conditions.IsValidIndex(ConditionsIndex))
-				{
-					const FGuid OldStructID = Transition.Conditions[ConditionsIndex].ID;
-					Transition.Conditions[ConditionsIndex].ID = FGuid::NewGuid();
-					CopyBindings(OldStructID, Transition.Conditions[ConditionsIndex].ID);
-				}
-			}
-		}
-	}
-	
 	// Set default state to root and Id on new transitions.
 	if (PropertyChangedEvent.ChangeType == EPropertyChangeType::ArrayAdd)
 	{
@@ -339,26 +246,6 @@ void UStateTreeState::PostEditChangeChainProperty(FPropertyChangedChainEvent& Pr
 				const UStateTreeState* RootState = GetRootState();
 				Transition.State = RootState->GetLinkToState();
 				Transition.ID = FGuid::NewGuid();
-			}
-		}
-	}
-
-	// Remove bindings when bindable nodes are removed.
-	if (PropertyChangedEvent.ChangeType == EPropertyChangeType::ArrayRemove)
-	{
-		if (ChangePropertyPath.IsPathExact(StateTasksPath)
-			|| ChangePropertyPath.IsPathExact(StateEnterConditionsPath)
-			|| ChangePropertyPath.IsPathExact(StateConsiderationsPath)
-			|| ChangePropertyPath.IsPathExact(StateTransitionsConditionsPath))
-		{
-			if (UStateTreeEditorData* TreeData = GetTypedOuter<UStateTreeEditorData>())
-			{
-				TreeData->Modify();
-				FStateTreeEditorPropertyBindings* Bindings = TreeData->GetPropertyEditorBindings();
-				check(Bindings);
-				TMap<FGuid, const FPropertyBindingDataView> AllStructValues;
-				TreeData->GetAllStructValues(AllStructValues);
-				Bindings->RemoveInvalidBindings(AllStructValues);
 			}
 		}
 	}

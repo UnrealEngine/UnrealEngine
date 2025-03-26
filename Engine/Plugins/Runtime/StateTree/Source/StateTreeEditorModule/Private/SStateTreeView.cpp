@@ -45,6 +45,7 @@ SStateTreeView::~SStateTreeView()
 			StateTreeViewModel->GetOnStateAdded().RemoveAll(this);
 			StateTreeViewModel->GetOnStatesChanged().RemoveAll(this);
 			StateTreeViewModel->GetOnSelectionChanged().RemoveAll(this);
+			StateTreeViewModel->GetOnStateNodesChanged().RemoveAll(this);
 		}
 	}
 }
@@ -59,6 +60,7 @@ void SStateTreeView::Construct(const FArguments& InArgs, TSharedRef<FStateTreeVi
 	StateTreeViewModel->GetOnStateAdded().AddSP(this, &SStateTreeView::HandleModelStateAdded);
 	StateTreeViewModel->GetOnStatesChanged().AddSP(this, &SStateTreeView::HandleModelStatesChanged);
 	StateTreeViewModel->GetOnSelectionChanged().AddSP(this, &SStateTreeView::HandleModelSelectionChanged);
+	StateTreeViewModel->GetOnStateNodesChanged().AddSP(this, &SStateTreeView::HandleModelStateNodesChanged);
 
 	SettingsChangedHandle = GetMutableDefault<UStateTreeEditorUserSettings>()->OnSettingsChanged.AddSP(this, &SStateTreeView::HandleUserSettingsChanged);
 
@@ -417,7 +419,11 @@ void SStateTreeView::HandleUserSettingsChanged()
 
 void SStateTreeView::HandleModelAssetChanged()
 {
-	bItemsDirty = true;
+	// this only refresh the list. i.e. each row widget will not be refreshed
+	// bItemsDirty = true;
+
+	// we need to rebuild the list to update each row widget
+	TreeView->RebuildList();
 }
 
 void SStateTreeView::HandleModelStatesRemoved(const TSet<UStateTreeState*>& AffectedParents)
@@ -456,6 +462,11 @@ void SStateTreeView::HandleModelStatesChanged(const TSet<UStateTreeState*>& Affe
 	{
 		TreeView->RebuildList();
 	}
+}
+
+void SStateTreeView::HandleModelStateNodesChanged(const UStateTreeState* AffectedState)
+{
+	TreeView->RebuildList();
 }
 
 void SStateTreeView::HandleModelSelectionChanged(const TArray<TWeakObjectPtr<UStateTreeState>>& SelectedStates)

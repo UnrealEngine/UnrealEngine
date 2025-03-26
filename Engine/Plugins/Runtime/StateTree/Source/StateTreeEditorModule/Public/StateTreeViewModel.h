@@ -20,7 +20,14 @@ struct FStateTreeDebuggerBreakpoint;
 struct FStateTreeEditorBreakpoint;
 struct FStateTreePropertyPathBinding;
 
-enum class FStateTreeViewModelInsert : uint8
+enum class EStateTreeViewModelInsert : uint8
+{
+	Before,
+	After,
+	Into,
+};
+
+enum class UE_DEPRECATED(5.6, "Use the enum with the E prefix") FStateTreeViewModelInsert : uint8
 {
 	Before,
 	After,
@@ -39,8 +46,9 @@ public:
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnStateAdded, UStateTreeState* /*ParentState*/, UStateTreeState* /*NewState*/);
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnStatesRemoved, const TSet<UStateTreeState*>& /*AffectedParents*/);
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnStatesMoved, const TSet<UStateTreeState*>& /*AffectedParents*/, const TSet<UStateTreeState*>& /*MovedStates*/);
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnStateNodesChanged, const UStateTreeState* /*AffectedState*/);
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnSelectionChanged, const TArray<TWeakObjectPtr<UStateTreeState>>& /*SelectedStates*/);
-	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnBringNodeToFocus, const UStateTreeState* /*State*/, const FGuid /*TaskID*/);
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnBringNodeToFocus, const UStateTreeState* /*State*/, const FGuid /*NodeID*/);
 
 	FStateTreeViewModel();
 	virtual ~FStateTreeViewModel() override;
@@ -83,7 +91,7 @@ public:
 	void SetPersistentExpandedStates(TSet<TWeakObjectPtr<UStateTreeState>>& InExpandedStates);
 	void GetPersistentExpandedStates(TSet<TWeakObjectPtr<UStateTreeState>>& OutExpandedStates);
 
-	// State manipulation commands
+	// State manipulation
 	void AddState(UStateTreeState* AfterState);
 	void AddChildState(UStateTreeState* ParentState);
 	void RenameState(UStateTreeState* State, FName NewName);
@@ -99,7 +107,15 @@ public:
 	bool CanEnableStates() const;
 	bool CanDisableStates() const;
 	void SetSelectedStatesEnabled(bool bEnable);
-	
+
+	// EditorNode and Transition manipulation
+	// @todo: support Add, ReplaceWith and Rename
+	void DeleteNode(TWeakObjectPtr<UStateTreeState> State, const FGuid& ID);
+	void DeleteAllNodes(TWeakObjectPtr<UStateTreeState> State, const FGuid& ID);
+	void CopyNode(TWeakObjectPtr<UStateTreeState> State, const FGuid& ID);
+	void PasteNode(TWeakObjectPtr<UStateTreeState> State, const FGuid& ID);
+	void DuplicateNode(TWeakObjectPtr<UStateTreeState> State, const FGuid& ID);
+
 	// Force to update the view externally.
 	void NotifyAssetChangedExternally() const;
 	void NotifyStatesChangedExternally(const TSet<UStateTreeState*>& ChangedStates, const FPropertyChangedEvent& PropertyChangedEvent) const;
@@ -120,28 +136,56 @@ public:
 	bool IsStateActiveInDebugger(const UStateTreeState& State) const;
 
 	// Called when the whole asset is updated (i.e. undo/redo).
-	FOnAssetChanged& GetOnAssetChanged() { return OnAssetChanged; }
+	FOnAssetChanged& GetOnAssetChanged()
+	{
+		return OnAssetChanged;
+	}
 	
 	// Called when States are changed (i.e. change name or properties).
-	FOnStatesChanged& GetOnStatesChanged() { return OnStatesChanged; }
+	FOnStatesChanged& GetOnStatesChanged()
+	{
+		return OnStatesChanged;
+	}
 	
 	// Called each time a state is added.
-	FOnStateAdded& GetOnStateAdded() { return OnStateAdded; }
+	FOnStateAdded& GetOnStateAdded()
+	{
+		return OnStateAdded;
+	}
 
 	// Called each time a states are removed.
-	FOnStatesRemoved& GetOnStatesRemoved() { return OnStatesRemoved; }
+	FOnStatesRemoved& GetOnStatesRemoved()
+	{
+		return OnStatesRemoved;
+	}
 
 	// Called each time a state is removed.
-	FOnStatesMoved& GetOnStatesMoved() { return OnStatesMoved; }
+	FOnStatesMoved& GetOnStatesMoved()
+	{
+		return OnStatesMoved;
+	}
+
+	// Called each time a state's Editor nodes or transitions are changed except from the DetailsView.
+	FOnStateNodesChanged& GetOnStateNodesChanged()
+	{
+		return OnStateNodesChanged;
+	}
 
 	// Called each time the selection changes.
-	FOnSelectionChanged& GetOnSelectionChanged() { return OnSelectionChanged; }
+	FOnSelectionChanged& GetOnSelectionChanged()
+	{
+		return OnSelectionChanged;
+	}
 
-	FOnBringNodeToFocus& GetOnBringNodeToFocus() { return OnBringNodeToFocus; }
-	
+	FOnBringNodeToFocus& GetOnBringNodeToFocus()
+	{
+		return OnBringNodeToFocus;
+	}
+	 
 protected:
 	void GetExpandedStatesRecursive(UStateTreeState* State, TSet<TWeakObjectPtr<UStateTreeState>>& ExpandedStates);
-	void MoveSelectedStates(UStateTreeState* TargetState, const FStateTreeViewModelInsert RelativeLocation);
+
+	void MoveSelectedStates(UStateTreeState* TargetState, const EStateTreeViewModelInsert RelativeLocation);
 
 	void PasteStatesAsChildrenFromText(const FString& TextToImport, UStateTreeState* ParentState, const int32 IndexToInsertAt);
 
@@ -165,6 +209,7 @@ protected:
 	FOnStateAdded OnStateAdded;
 	FOnStatesRemoved OnStatesRemoved;
 	FOnStatesMoved OnStatesMoved;
+	FOnStateNodesChanged OnStateNodesChanged;
 	FOnSelectionChanged OnSelectionChanged;
 	FOnBringNodeToFocus OnBringNodeToFocus;
 };

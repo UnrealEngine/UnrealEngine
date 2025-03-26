@@ -217,6 +217,7 @@ void UStateTreeEditorMode::Exit()
 				ViewModel->GetOnStateAdded().RemoveAll(this);
 				ViewModel->GetOnStatesRemoved().RemoveAll(this);
 				ViewModel->GetOnStatesMoved().RemoveAll(this);
+				ViewModel->GetOnStateNodesChanged().RemoveAll(this);
 				ViewModel->GetOnSelectionChanged().RemoveAll(this);
 				ViewModel->GetOnBringNodeToFocus().RemoveAll(this);
 			}
@@ -278,6 +279,7 @@ void UStateTreeEditorMode::OnStateTreeChanged()
 					NewViewModel->GetOnStateAdded().AddUObject(this, &UStateTreeEditorMode::HandleStateAdded);
 					NewViewModel->GetOnStatesRemoved().AddUObject(this, &UStateTreeEditorMode::HandleStatesRemoved);
 					NewViewModel->GetOnStatesMoved().AddUObject(this, &UStateTreeEditorMode::HandleOnStatesMoved);
+					NewViewModel->GetOnStateNodesChanged().AddUObject(this, &UStateTreeEditorMode::HandleOnStateNodesChanged);
 					NewViewModel->GetOnSelectionChanged().AddUObject(this, &UStateTreeEditorMode::HandleModelSelectionChanged);
 					NewViewModel->GetOnBringNodeToFocus().AddUObject(this, &UStateTreeEditorMode::HandleModelBringNodeToFocus);
 				}
@@ -481,7 +483,7 @@ void UStateTreeEditorMode::HandleModelSelectionChanged(const TArray<TWeakObjectP
 
 void UStateTreeEditorMode::HandleModelBringNodeToFocus(const UStateTreeState* State, const FGuid NodeID) const
 {
-	auto BingToFocus = [Self = this](const FPropertyPath& HighlightPath, TSharedPtr<IDetailsView>& DetailsView)
+	auto BringToFocus = [Self = this](const FPropertyPath& HighlightPath, TSharedPtr<IDetailsView>& DetailsView)
 		{
 			if (HighlightPath.IsValid())
 			{
@@ -570,7 +572,7 @@ void UStateTreeEditorMode::HandleModelBringNodeToFocus(const UStateTreeState* St
 			}
 		}
 
-		BingToFocus(HighlightPath, DetailsView);
+		BringToFocus(HighlightPath, DetailsView);
 	}
 	else
 	{
@@ -619,7 +621,7 @@ void UStateTreeEditorMode::HandleModelBringNodeToFocus(const UStateTreeState* St
 			}
 		}
 
-		BingToFocus(HighlightPath, DetailsView);
+		BringToFocus(HighlightPath, DetailsView);
 	}
 }
 
