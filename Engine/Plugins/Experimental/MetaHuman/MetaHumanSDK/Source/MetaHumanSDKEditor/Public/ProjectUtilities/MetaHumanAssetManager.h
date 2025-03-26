@@ -129,6 +129,12 @@ struct METAHUMANSDKEDITOR_API FMetaHumanAssetDescription
 	bool bHasSquareTextures = false;
 
 	/**
+	 * The total size of all assets
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="AssetDescription")
+	int TotalSize = 0;
+
+	/**
 	 * If present, the verification report for this Asset
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Verification")

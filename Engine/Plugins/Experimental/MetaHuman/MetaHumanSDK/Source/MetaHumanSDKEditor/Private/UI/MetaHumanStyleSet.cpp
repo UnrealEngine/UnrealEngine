@@ -53,5 +53,12 @@ FMetaHumanStyleSet::FMetaHumanStyleSet()
 	Set("MetaHumanManager.ItemDetails.TitleIconMargin", FMargin{0.f, 0.f, 6.f, 0.f});
 	Set("MetaHumanManager.ItemDetails.PackageButtonPadding", FMargin{0.f, 6.f, 4.f, 6.f});
 	Set("MetaHumanManager.ItemDetails.VerifyButtonPadding", FMargin{4.f, 6.f, 0.f, 6.f});
+	Set("MetaHumanManager.ItemDetails.DetailRowPadding", 6.f);
+	Set("MetaHumanManager.ItemDetails.DetailsTextMargin", FMargin{0.f, 0.f, 0.f, 6.f});
+	Set("MetaHumanManager.ItemDetails.DetailFileIcon", new IMAGE_BRUSH_SVG(TEXT("File"), Icon16x16));
+	Set("MetaHumanManager.ItemDetails.DetailIconMargin", FMargin{0.f, 0.f, 4.f, 0.f});
+	Set("MetaHumanManager.ItemDetails.DetailColumnMargin", FMargin{8.f, 0.f, 8.f, 0.f});
+	Set("MetaHumanManager.ItemDetails.NormalTextSize", 10.f);
+	Set("MetaHumanManager.ItemDetails.LargeTextSize", 12.f);
 }
 } // namespace UE::MetaHuman

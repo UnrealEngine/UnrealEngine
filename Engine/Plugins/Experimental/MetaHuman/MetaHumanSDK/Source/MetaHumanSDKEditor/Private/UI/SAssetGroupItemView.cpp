@@ -5,9 +5,13 @@
 #include "ProjectUtilities/MetaHumanAssetManager.h"
 #include "UI/MetaHumanStyleSet.h"
 
+#include "AssetDefinition.h"
+#include "AssetDefinitionRegistry.h"
 #include "Application/SlateApplicationBase.h"
 #include "AssetThumbnail.h"
+#include "AssetRegistry/IAssetRegistry.h"
 #include "Components/VerticalBox.h"
+#include "HAL/FileManager.h"
 #include "Styling/StyleColors.h"
 #include "Widgets/SOverlay.h"
 #include "Widgets/Images/SImage.h"
@@ -15,6 +19,7 @@
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SWidgetSwitcher.h"
 #include "Widgets/Text/STextBlock.h"
+#include "Widgets/Views/SListView.h"
 
 #define LOCTEXT_NAMESPACE "AssetGroupItemView"
 
@@ -70,6 +75,116 @@ class SAssetGroupItemPreview : public SCompoundWidget
 		];
 	}
 };
+
+// The display information about an asset that is part of the AssetGroup
+class FAssetDetails
+{
+public:
+	explicit FAssetDetails(const FName& PackageName)
+	{
+		Name = FPaths::GetBaseFilename(PackageName.ToString());
+
+		// We want the size on disk for the asset size
+		const FString Filename = FPackageName::LongPackageNameToFilename(PackageName.ToString(), FPackageName::GetAssetPackageExtension());
+		Size = IFileManager::Get().FileSize(*Filename);
+
+		TArray<FAssetData> PackagedAssets;
+		IAssetRegistry::GetChecked().GetAssetsByPackageName(PackageName, PackagedAssets);
+		if (PackagedAssets.Num()) // If somehow we have an empty package in the list, then it will show as type "Unknown"
+		{
+			if (const UAssetDefinitionRegistry* AssetDefinitionRegistry = UAssetDefinitionRegistry::Get())
+			{
+				if (const UAssetDefinition* AssetDefinition = AssetDefinitionRegistry->GetAssetDefinitionForAsset(PackagedAssets[0]))
+				{
+					Type = AssetDefinition->GetAssetDisplayName();
+					TypeColor = AssetDefinition->GetAssetColor();
+				}
+			}
+		}
+	}
+
+	FString Name;
+	FText Type = LOCTEXT("UnknownType", "Unknown");
+	FLinearColor TypeColor = FLinearColor::White;
+	int Size = 0;
+};
+
+// Represents a row in the details table
+class SAssetDetailsRow : public SMultiColumnTableRow<TSharedPtr<FAssetDetails>>
+{
+public:
+	SLATE_BEGIN_ARGS(SAssetDetailsRow)
+		{
+		}
+		SLATE_ARGUMENT(TSharedPtr<FAssetDetails>, Item)
+	SLATE_END_ARGS()
+
+	void Construct(const FArguments& Args, const TSharedRef<STableViewBase>& OwnerTableView)
+	{
+		RowData = Args._Item;
+
+		FSuperRowType::Construct(
+			FSuperRowType::FArguments()
+			.Padding(FMetaHumanStyleSet::Get().GetFloat("MetaHumanManager.ItemDetails.DetailRowPadding")),
+			OwnerTableView
+		);
+	}
+
+	virtual TSharedRef<SWidget> GenerateWidgetForColumn(const FName& ColumnName) override
+	{
+		if (ColumnName == NameColumn)
+		{
+			return SNew(SBox)
+				.Padding(FMetaHumanStyleSet::Get().GetMargin("MetaHumanManager.ItemDetails.DetailColumnMargin"))
+				[
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot()
+					.VAlign(VAlign_Center)
+					.Padding(FMetaHumanStyleSet::Get().GetMargin("MetaHumanManager.ItemDetails.DetailIconMargin"))
+					.AutoWidth()
+					[
+						SNew(SImage)
+						.Image(FMetaHumanStyleSet::Get().GetBrush("MetaHumanManager.ItemDetails.DetailFileIcon"))
+						.ColorAndOpacity(RowData->TypeColor)
+					]
+					+ SHorizontalBox::Slot()
+					.FillContentWidth(1)
+					[
+						SNew(STextBlock)
+						.Font(FCoreStyle::GetDefaultFontStyle("Normal", FMetaHumanStyleSet::Get().GetFloat("MetaHumanManager.ItemDetails.NormalTextSize")))
+						.Text(FText::FromString(RowData->Name))
+					]
+				];
+		}
+		if (ColumnName == TypeColumn)
+		{
+			return SNew(STextBlock)
+				.Margin(FMetaHumanStyleSet::Get().GetMargin("MetaHumanManager.ItemDetails.DetailColumnMargin"))
+				.Font(FCoreStyle::GetDefaultFontStyle("Normal", FMetaHumanStyleSet::Get().GetFloat("MetaHumanManager.ItemDetails.NormalTextSize")))
+				.Text(RowData->Type);
+		}
+		if (ColumnName == SizeColumn)
+		{
+			return SNew(STextBlock)
+				.Margin(FMetaHumanStyleSet::Get().GetMargin("MetaHumanManager.ItemDetails.DetailColumnMargin"))
+				.Font(FCoreStyle::GetDefaultFontStyle("Normal", FMetaHumanStyleSet::Get().GetFloat("MetaHumanManager.ItemDetails.NormalTextSize")))
+				.Text(FText::AsMemory(RowData->Size));
+		}
+
+		return SNullWidget::NullWidget;
+	}
+
+	static const FName NameColumn;
+	static const FName TypeColumn;
+	static const FName SizeColumn;
+
+private:
+	TSharedPtr<FAssetDetails> RowData;
+};
+
+const FName SAssetDetailsRow::NameColumn = "Name";
+const FName SAssetDetailsRow::TypeColumn = "Type";
+const FName SAssetDetailsRow::SizeColumn = "Size";
 
 // Handles the display of the asset preview and details
 class SAssetGroupItemDetails : public SCompoundWidget
@@ -142,7 +257,7 @@ class SAssetGroupItemDetails : public SCompoundWidget
 						.FillContentWidth(1)
 						[
 							SNew(STextBlock)
-							.Font(FCoreStyle::GetDefaultFontStyle("Bold", 12))
+							.Font(FCoreStyle::GetDefaultFontStyle("Bold", FMetaHumanStyleSet::Get().GetFloat("MetaHumanManager.ItemDetails.LargeTextSize")))
 							.Text(this, &SAssetGroupItemDetails::GetItemName)
 						]
 					]
@@ -150,15 +265,81 @@ class SAssetGroupItemDetails : public SCompoundWidget
 					.Padding(FMetaHumanStyleSet::Get().GetMargin("MetaHumanManager.ItemDetails.TitleTextMargin"))
 					[
 						SNew(STextBlock)
-						.Font(FCoreStyle::GetDefaultFontStyle("Normal", 10))
+						.Font(FCoreStyle::GetDefaultFontStyle("Normal", FMetaHumanStyleSet::Get().GetFloat("MetaHumanManager.ItemDetails.NormalTextSize")))
 						.Text(this, &SAssetGroupItemDetails::GetItemAssetType)
+					]
+				]
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				.Padding(FMetaHumanStyleSet::Get().GetMargin("MetaHumanManager.ItemDetails.DetailsSectionMargin"))
+				[
+					SNew(SBorder)
+					[
+						SNew(STextBlock)
+						.Text(INVTEXT("Verification Report Goes Here..."))
+					]
+				]
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				.Padding(FMetaHumanStyleSet::Get().GetMargin("MetaHumanManager.ItemDetails.DetailsSectionMargin"))
+				[
+					SNew(SVerticalBox)
+					+ SVerticalBox::Slot()
+					.Padding(FMetaHumanStyleSet::Get().GetMargin("MetaHumanManager.ItemDetails.DetailsTextMargin"))
+					[
+						SNew(STextBlock)
+						.Font(FCoreStyle::GetDefaultFontStyle("Bold", FMetaHumanStyleSet::Get().GetFloat("MetaHumanManager.ItemDetails.NormalTextSize")))
+						.Text(LOCTEXT("AssetDetailsTitle", "Asset Details"))
+					]
+					+ SVerticalBox::Slot()
+					.Padding(FMetaHumanStyleSet::Get().GetMargin("MetaHumanManager.ItemDetails.DetailsTextMargin"))
+					[
+						SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
+						[
+							SNew(STextBlock)
+							.Font(FCoreStyle::GetDefaultFontStyle("Normal", FMetaHumanStyleSet::Get().GetFloat("MetaHumanManager.ItemDetails.NormalTextSize")))
+							.Text(LOCTEXT("TotalSizeHeading", "Total Size: "))
+						]
+						+ SHorizontalBox::Slot()
+						.FillContentWidth(1)
+						[
+							SNew(STextBlock)
+							.Font(FCoreStyle::GetDefaultFontStyle("Bold", FMetaHumanStyleSet::Get().GetFloat("MetaHumanManager.ItemDetails.NormalTextSize")))
+							.Text(this, &SAssetGroupItemDetails::GetItemTotalSize)
+						]
+					]
+					+ SVerticalBox::Slot()
+					[
+						SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
+						[
+							SNew(STextBlock)
+							.Font(FCoreStyle::GetDefaultFontStyle("Normal", FMetaHumanStyleSet::Get().GetFloat("MetaHumanManager.ItemDetails.NormalTextSize")))
+							.Text(LOCTEXT("NumAssetsHeading", "Number of referenced assets: "))
+						]
+						+ SHorizontalBox::Slot()
+						.FillContentWidth(1)
+						[
+							SNew(STextBlock)
+							.Font(FCoreStyle::GetDefaultFontStyle("Bold", FMetaHumanStyleSet::Get().GetFloat("MetaHumanManager.ItemDetails.NormalTextSize")))
+							.Text(this, &SAssetGroupItemDetails::GetItemNumAssets)
+						]
 					]
 				]
 				+ SVerticalBox::Slot()
 				.FillContentHeight(1)
 				[
-					SNew(SBorder)
-					// TODO: Report and details pane go here
+					SAssignNew(ListView, SListView<TSharedPtr<FAssetDetails>>)
+					.HeaderRow(SNew(SHeaderRow)
+						+ SHeaderRow::Column(SAssetDetailsRow::NameColumn).DefaultLabel(LOCTEXT("AssetNameHeader", "Name")).FillWidth(1.0f)
+						+ SHeaderRow::Column(SAssetDetailsRow::TypeColumn).DefaultLabel(LOCTEXT("AssetTypeHeader", "Type")).FillWidth(0.6f)
+						+ SHeaderRow::Column(SAssetDetailsRow::SizeColumn).DefaultLabel(LOCTEXT("AssetSizeHeader", "Disk Size")).FillWidth(0.6f)
+					)
+					.ListItemsSource(&AssetDetails)
+					.OnGenerateRow(this, &SAssetGroupItemDetails::GetDetailsRowForItem)
 				]
 			]
 
@@ -169,14 +350,39 @@ class SAssetGroupItemDetails : public SCompoundWidget
 	{
 		CurrentAssetGroup = AssetDescription;
 		bIsPreviewMaximized = false;
+		AssetDetails.Reset();
 		if (CurrentAssetGroup.IsValid())
 		{
 			AssetThumbnail->SetAsset(CurrentAssetGroup->AssetData);
 			LargeAssetThumbnail->SetAsset(CurrentAssetGroup->AssetData);
+
+			for (const FName& Package : AssetDescription->DependentPackages)
+			{
+				AssetDetails.Emplace(MakeShared<FAssetDetails>(Package));
+			}
+
+			// Sort, first by type, then by asset name
+			AssetDetails.Sort([](const TSharedPtr<FAssetDetails> &A, const TSharedPtr<FAssetDetails> &B)
+			{
+				// We can assume types have consistent capitalisation
+				const int Comp = A->Type.ToString().Compare(B->Type.ToString());
+				if( Comp == 0)
+				{
+					return A->Name.ToLower().Compare(B->Name.ToLower()) <= 0;
+				}
+				return Comp < 0;
+			});
 		}
+		ListView->RebuildList();
 	}
 
 private:
+	TSharedRef<ITableRow> GetDetailsRowForItem(TSharedPtr<FAssetDetails> DetailsItem, const TSharedRef<STableViewBase>& Owner)
+	{
+		return SNew(SAssetDetailsRow, Owner)
+			.Item(DetailsItem);
+	}
+
 	int32 GetPreviewSwitcherIndex() const
 	{
 		return bIsPreviewMaximized ? 0 : 1;
@@ -184,7 +390,7 @@ private:
 
 	FText GetItemName() const
 	{
-		if (CurrentAssetGroup)
+		if (CurrentAssetGroup.IsValid())
 		{
 			return FText::FromName(CurrentAssetGroup->Name);
 		}
@@ -192,7 +398,7 @@ private:
 	}
 	FText GetItemAssetType() const
 	{
-		if (CurrentAssetGroup)
+		if (CurrentAssetGroup.IsValid())
 		{
 			if (CurrentAssetGroup->AssetType == EMetaHumanAssetType::Groom)
 			{
@@ -210,9 +416,21 @@ private:
 		return INVTEXT("Unknown");
 	}
 
+	FText GetItemTotalSize() const
+	{
+		const int Size = CurrentAssetGroup.IsValid() ? CurrentAssetGroup->TotalSize : 0;
+		return FText::AsMemory(Size);
+	}
+
+	FText GetItemNumAssets() const
+	{
+		const int NumAssets = CurrentAssetGroup.IsValid() ? CurrentAssetGroup->DependentPackages.Num() : 0;
+		return FText::AsNumber(NumAssets);
+	}
+
 	const FSlateBrush* GetItemAssetTypeIcon() const
 	{
-		if (CurrentAssetGroup)
+		if (CurrentAssetGroup.IsValid())
 		{
 			if (CurrentAssetGroup->AssetType == EMetaHumanAssetType::Groom)
 			{
@@ -235,6 +453,9 @@ private:
 		bIsPreviewMaximized = !bIsPreviewMaximized;
 	}
 
+	// UI Elements
+	TSharedPtr<SListView<TSharedPtr<FAssetDetails>>> ListView;
+
 	// Thumbnail handling
 	TSharedPtr<FAssetThumbnailPool> ThumbnailPool;
 	TSharedPtr<FAssetThumbnail> AssetThumbnail;
@@ -242,6 +463,7 @@ private:
 
 	// Data
 	TSharedPtr<FMetaHumanAssetDescription> CurrentAssetGroup;
+	TArray<TSharedPtr<FAssetDetails>> AssetDetails;
 	bool bIsPreviewMaximized = false;
 };
 

@@ -37,6 +37,7 @@ public class MetaHumanSDKEditor : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
+				"AssetDefinition",
 				"ApplicationCore",
 				"ContentBrowser",
 				"ControlRig",

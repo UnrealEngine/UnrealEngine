@@ -14,15 +14,14 @@
 #include "Developer/FileUtilities/Public/FileUtilities/ZipArchiveReader.h"
 #include "Developer/FileUtilities/Public/FileUtilities/ZipArchiveWriter.h"
 #include "EditorAssetLibrary.h"
-#include "Framework/Text/ISlateRun.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/Texture2D.h"
 #include "GroomAsset.h"
 #include "GroomBindingAsset.h"
 #include "HAL/PlatformFileManager.h"
 #include "IO/PackageStore.h"
 #include "JsonObjectConverter.h"
 #include "K2Node_Variable.h"
-#include "Engine/StaticMesh.h"
-#include "Engine/Texture2D.h"
 #include "Logging/StructuredLog.h"
 #include "Misc/FileHelper.h"
 
@@ -170,9 +169,21 @@ FMetaHumanAssetDescription& UMetaHumanAssetManager::UpdateAssetDetails(FMetaHuma
 	bool bAllTexturesSquare = true;
 	static constexpr int LodZeroIndex = 0; // We will get all statistics for Lod 0 only
 
+	// Reset details data
+	// TODO - spin off into own struct
+	Asset.Bounds = FBox();
+	Asset.TotalSize = 0;
+	Asset.TextureCount = 0;
+	Asset.UniqueMeshes = 0;
+	Asset.TriangleCount = 0;
+	Asset.VertexCount = 0;
+
 	const IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
 	for (const FName& Package : Asset.DependentPackages)
 	{
+		FString FileName = FPackageName::LongPackageNameToFilename(Package.ToString(), FPackageName::GetAssetPackageExtension());
+		Asset.TotalSize += IFileManager::Get().FileSize(*FileName);
+
 		TArray<FAssetData> PackagedAssets;
 		AssetRegistry.GetAssetsByPackageName(Package, PackagedAssets);
 		for (const FAssetData& AssetData : PackagedAssets)

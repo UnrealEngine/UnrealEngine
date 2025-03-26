@@ -70,6 +70,16 @@ public:
 private:
 	void SelectItem(TSharedPtr<FMetaHumanAssetDescription> SelectedItem) const
 	{
+		if (SelectedItem.IsValid())
+		{
+			FScopedSlowTask LoadingTask(2, LOCTEXT("UpdatingAssetTask", "Updating asset details..."));
+			LoadingTask.MakeDialog();
+			LoadingTask.EnterProgressFrame();
+			// Ensure that all asset info is up to date
+			UMetaHumanAssetManager::UpdateAssetDependencies(*SelectedItem.Get());
+			LoadingTask.EnterProgressFrame();
+			UMetaHumanAssetManager::UpdateAssetDetails(*SelectedItem.Get());
+		}
 		ItemView->SetItem(SelectedItem);
 	}
 
