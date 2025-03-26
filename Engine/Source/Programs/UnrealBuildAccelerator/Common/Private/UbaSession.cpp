@@ -3954,14 +3954,13 @@ namespace uba
 		if (!at)
 			return;
 
-		auto CreateFileFunc = [this, ph = ProcessHandle(&process), rules = startInfo.rules](const StringView& fileName, const DependencyCrawler::AccessFileFunc& func)
+		auto CreateFileFunc = [this, ph = ProcessHandle(&process), rules = startInfo.rules](TrackWorkScope& tracker, const StringView& fileName, const DependencyCrawler::AccessFileFunc& func)
 			{
 				CreateFileResponse out;
 				{
-					TrackWorkScope tws(m_workManager, AsView(TC("CrawlFile")), ColorWork);
-					tws.AddHint(fileName);
+					tracker.AddHint(fileName);
 
-					if (!CreateFileForRead(out, tws, fileName, ToStringKey(fileName), *static_cast<ProcessImpl*>(ph.m_process), *rules))
+					if (!CreateFileForRead(out, tracker, fileName, ToStringKey(fileName), *static_cast<ProcessImpl*>(ph.m_process), *rules))
 						return false;
 				}
 
