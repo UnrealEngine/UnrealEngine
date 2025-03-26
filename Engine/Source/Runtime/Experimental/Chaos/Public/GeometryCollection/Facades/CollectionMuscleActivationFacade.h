@@ -19,8 +19,9 @@ namespace GeometryCollection::Facades
 		float OriginInsertionRestLength; //Muscle origin-insertion rest length
 		TArray<Chaos::PMatrix33d> FiberDirectionMatrix; //Per-element fiber direction orthogonal matrix: [v, w1, w2], v is the fiber direction
 		TArray<float> ContractionVolumeScale; // Per-element volume scale for muscle contraction. Muscles gain volume during contraction if > 1. Volume-preserving if 1.
-		float FiberLengthRatioAtMaxActivation; // How much muscle fibers shorten at max activation 1. A smaller value means more contraction in the fiber direction.
-		float MuscleLengthRatioThresholdForMaxActivation; // Muscle length ratio (defined by origin-insertion distance) below this threshold is considered to reach max activation 1.
+		float FiberLengthRatioAtMaxActivation = 0.5f; // How much muscle fibers shorten at max activation 1. A smaller value means more contraction in the fiber direction.
+		float MuscleLengthRatioThresholdForMaxActivation = 0.75f; // Muscle length ratio (defined by origin-insertion distance) below this threshold is considered to reach max activation 1.
+		float InflationVolumeScale = 1.f; // Increases muscle rest volume if > 1 and decreases muscle rest volume if < 1.
 		TArray<TArray<FVector3f>> FiberStreamline; //Fiber streamline(s) for inverse dynamics
 		TArray<float> FiberStreamlineRestLength; //Fiber streamline rest length(s)
 	};
@@ -38,6 +39,7 @@ namespace GeometryCollection::Facades
 		static CHAOS_API const FName ContractionVolumeScale;
 		static CHAOS_API const FName FiberLengthRatioAtMaxActivation;
 		static CHAOS_API const FName MuscleLengthRatioThresholdForMaxActivation;
+		static CHAOS_API const FName InflationVolumeScale;
 		static CHAOS_API const FName FiberStreamline;
 		static CHAOS_API const FName FiberStreamlineRestLength;
 		static CHAOS_API const FName MuscleActivationCurveName;
@@ -70,17 +72,18 @@ namespace GeometryCollection::Facades
 		CHAOS_API int32 FindMuscleIndexByName(const FString MuscleName) const;
 		CHAOS_API int32 FindMuscleGeometryIndex(const int32 MuscleIndex) const;
 		CHAOS_API int32 RemoveInvalidMuscles();
-		CHAOS_API bool SetUpMuscleActivation(const TArray<int32>& Origin, const TArray<int32>& Insertion);
-		CHAOS_API bool SetUpMuscleActivation(const TArray<int32>& Origin, const TArray<int32>& Insertion, float ContractionVolumeScale);
+		CHAOS_API bool SetUpMuscleActivation(const TArray<int32>& Origin, const TArray<int32>& Insertion, float ContractionVolumeScale = 1.f);
 		CHAOS_API void UpdateGlobalMuscleActivationParameters(
-			float InContractionVolumeScale,
+			float InGlobalContractionVolumeScale,
 			float InGlobalFiberLengthRatioAtMaxActivation,
-			float InGlobalMuscleLengthRatioThresholdForMaxActivation);
+			float InGlobalMuscleLengthRatioThresholdForMaxActivation,
+			float InGlobalInflationVolumeScale);
 		CHAOS_API bool UpdateMuscleActivationParameters(
 			int32 MuscleIndex,
 			float InContractionVolumeScale,
-			float InGlobalFiberLengthRatioAtMaxActivation,
-			float InGlobalMuscleLengthRatioThresholdForMaxActivation);
+			float InFiberLengthRatioAtMaxActivation,
+			float InMuscleLengthRatioThresholdForMaxActivation,
+			float InInflationVolumeScale);
 		CHAOS_API TArray<TArray<TArray<FVector3f>>> BuildStreamlines(const TArray<int32>& Origin, const TArray<int32>& Insertion,
 			 int32 NumLinesMultiplier, int32 MaxStreamlineIterations, int32 MaxPointsPerLine);
 		CHAOS_API int32 AssignCurveName(const FString& CurveName, const FString& MuscleName);
@@ -96,6 +99,7 @@ namespace GeometryCollection::Facades
 		TManagedArrayAccessor<TArray<float>> ContractionVolumeScaleAttribute;
 		TManagedArrayAccessor<float> FiberLengthRatioAtMaxActivationAttribute;
 		TManagedArrayAccessor<float> MuscleLengthRatioThresholdForMaxActivationAttribute;
+		TManagedArrayAccessor<float> InflationVolumeScaleAttribute;
 		TManagedArrayAccessor<TArray<TArray<FVector3f>>> FiberStreamlineAttribute;
 		TManagedArrayAccessor<TArray<float>> FiberStreamlineRestLengthAttribute;
 		TManagedArrayAccessor<FString> MuscleActivationCurveNameAttribute;

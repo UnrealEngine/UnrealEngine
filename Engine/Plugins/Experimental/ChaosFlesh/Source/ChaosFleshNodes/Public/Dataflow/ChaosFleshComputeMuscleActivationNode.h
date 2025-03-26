@@ -89,12 +89,14 @@ struct FPerMuscleParameter
 	bool bCanEditMuscleName;
 	UPROPERTY(EditAnywhere, meta = (EditCondition = "bCanEditMuscleName"), Category = "Muscle Activation Parameters")
 	FString MuscleName;
-	UPROPERTY(EditAnywhere, Category = "Muscle Activation Parameters")
-	float ContractionVolumeScale;
-	UPROPERTY(EditAnywhere, Category = "Muscle Activation Parameters")
-	float FiberLengthRatioAtMaxActivation;
-	UPROPERTY(EditAnywhere, Category = "Muscle Activation Parameters")
-	float MuscleLengthRatioThresholdForMaxActivation;
+	UPROPERTY(EditAnywhere, Category = "Muscle Activation Parameters", meta = (ClampMin = "0"))
+	float ContractionVolumeScale = 1.f;
+	UPROPERTY(EditAnywhere, Category = "Muscle Activation Parameters", meta = (ClampMin = "0", ClampMax = "1"))
+	float FiberLengthRatioAtMaxActivation = 0.5f;
+	UPROPERTY(EditAnywhere, Category = "Muscle Activation Parameters", meta = (ClampMin = "0", ClampMax = "1"))
+	float MuscleLengthRatioThresholdForMaxActivation = 0.75f;
+	UPROPERTY(EditAnywhere, Category = "Muscle Activation Parameters", meta = (ClampMin = "0"))
+	float InflationVolumeScale = 1.f;
 };
 
 UENUM()
@@ -126,17 +128,21 @@ public:
 	FDataflowFunctionProperty ApplyGlobalParameters;
 
 	/* Muscles gain volume during contraction if > 1. Volume-preserving if 1. Default: 1*/
-	UPROPERTY(EditAnywhere, Category = "Global Parameters", DisplayName = "Global Contraction Volume Scale")
+	UPROPERTY(EditAnywhere, Category = "Global Parameters", DisplayName = "Global Contraction Volume Scale", meta = (ClampMin = "0"))
 	float ContractionVolumeScale = 1.f;
 
 	/* How much muscle fibers shorten at max activation 1. A smaller value means more contraction in the fiber direction. Default: 0.5 */
-	UPROPERTY(EditAnywhere, Category = "Global Parameters")
+	UPROPERTY(EditAnywhere, Category = "Global Parameters", meta = (ClampMin = "0", ClampMax = "1"))
 	float GlobalFiberLengthRatioAtMaxActivation = 0.5f;
 
 	/* Muscle length ratio (defined by origin-insertion distance) below this threshold is considered to reach max activation 1. Default: 0.75 */
-	UPROPERTY(EditAnywhere, Category = "Global Parameters")
+	UPROPERTY(EditAnywhere, Category = "Global Parameters", meta = (ClampMin = "0", ClampMax = "1"))
 	float GlobalMuscleLengthRatioThresholdForMaxActivation = 0.75f;
 
+	/* Inflates muscle rest volume if > 1 and deflates muscle rest volume if < 1. Default: 1*/
+	UPROPERTY(EditAnywhere, Category = "Global Parameters", meta = (ClampMin = "0"))
+	float GlobalInflationVolumeScale = 1.f;
+	
 	/** Click on this button to import muscle bone names (in the Transform group) from the collection. */
 	UPROPERTY(EditAnywhere, Category = "Custom Parameters", meta = (ButtonImage = "Icons.Import"))
 	FDataflowFunctionProperty ImportAllMuscleNames;

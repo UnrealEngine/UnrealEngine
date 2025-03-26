@@ -406,25 +406,44 @@ namespace Chaos::Softs
 			return dC2;
 		}
 
-		void ModifyDmInverseFromMuscleLength(const int32 e, const T FiberLengthRatio, const PMatrix<T, 3, 3>& MFiberDir, const T ContractionVolumeScale) const
+		void ModifyDmInverseFromMuscleLength(const int32 ElemIdx, const T FiberLengthRatio, const PMatrix<T, 3, 3>& FiberDir, const T ContractionVolumeScale) const
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(STAT_ChaosXPBDCorotatedModifyDmInverseFromMuscleLength);
-			PMatrix<T, 3, 3> DmInv = ElementDmInvSave(e);
+			PMatrix<T, 3, 3> DmInv = ElementDmInvSave(ElemIdx);
 			if (FiberLengthRatio < 1)
 			{
 				PMatrix<T, 3, 3> D(1 / FiberLengthRatio, FMath::Pow(FiberLengthRatio, ContractionVolumeScale/T(2)), FMath::Pow(FiberLengthRatio, ContractionVolumeScale/T(2)));
-				PMatrix<T, 3, 3> Factor = MFiberDir * D * MFiberDir.GetTransposed();
+				PMatrix<T, 3, 3> Factor = FiberDir * D * FiberDir.GetTransposed();
 				DmInv = Factor * DmInv; //Matrix multiplication convention: AB = B*A
 			}
-			for (int r = 0; r < 3; r++) 
+			for (int Row = 0; Row < 3; Row++)
 			{
-				for (int c = 0; c < 3; c++) 
+				for (int Column = 0; Column < 3; Column++)
 				{
-					DmInverse[(3 * 3) * e + 3 * r + c] = DmInv.GetAt(r, c);
+					DmInverse[(3 * 3) * ElemIdx + 3 * Row + Column] = DmInv.GetAt(Row, Column);
 				}
 			}
 		}
 
+		void ModifyDmInverseSaveFromInflationVolumeScale(const int32 ElemIdx, const T InflationVolumeScale, const PMatrix<T, 3, 3>& FiberDir)
+		{
+			PMatrix<T, 3, 3> DmInv = ElementDmInvSave(ElemIdx);
+			if (FMath::Abs(InflationVolumeScale - 1) > UE_SMALL_NUMBER)
+			{
+				T InvSqrt = FMath::InvSqrt(InflationVolumeScale);
+				PMatrix<T, 3, 3> D(1, InvSqrt, InvSqrt);
+				PMatrix<T, 3, 3> Factor = FiberDir * D * FiberDir.GetTransposed();
+				DmInv = Factor * DmInv; //Matrix multiplication convention: AB = B*A
+			}
+			for (int Row = 0; Row < 3; Row++)
+			{
+				for (int Column = 0; Column < 3; Column++)
+				{
+					DmInverseSave[(3 * 3) * ElemIdx + 3 * Row + Column] = DmInv.GetAt(Row, Column);
+					DmInverse[(3 * 3) * ElemIdx + 3 * Row + Column] = DmInv.GetAt(Row, Column);
+				}
+			}
+		}
 	protected:
 
 		void InitColor(const ParticleType& Particles)

@@ -219,7 +219,7 @@ namespace Chaos::Softs
 	{
 		int32 XPBDCorotatedBatchSize = 5;
 		int32 XPBDCorotatedBatchThreshold = 5;
-
+		int32 NumLogExtremeParticle = 0;
 	};
 
 

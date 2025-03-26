@@ -62,6 +62,7 @@ FSetMuscleActivationParameterNode::FSetMuscleActivationParameterNode(const UE::D
 					ParameterArray[MuscleIdx].ContractionVolumeScale = ContractionVolumeScale;
 					ParameterArray[MuscleIdx].FiberLengthRatioAtMaxActivation = GlobalFiberLengthRatioAtMaxActivation;
 					ParameterArray[MuscleIdx].MuscleLengthRatioThresholdForMaxActivation = GlobalMuscleLengthRatioThresholdForMaxActivation;
+					ParameterArray[MuscleIdx].InflationVolumeScale = GlobalInflationVolumeScale;
 				}
 			}))
 	, ResetToGlobalParameters(
@@ -72,6 +73,7 @@ FSetMuscleActivationParameterNode::FSetMuscleActivationParameterNode(const UE::D
 					ParameterArray[Idx].ContractionVolumeScale = ContractionVolumeScale;
 					ParameterArray[Idx].FiberLengthRatioAtMaxActivation = GlobalFiberLengthRatioAtMaxActivation;
 					ParameterArray[Idx].MuscleLengthRatioThresholdForMaxActivation = GlobalMuscleLengthRatioThresholdForMaxActivation;
+					ParameterArray[Idx].InflationVolumeScale = GlobalInflationVolumeScale;
 				}
 			}))
 	, ApplyCustomParameters(
@@ -96,7 +98,8 @@ void FSetMuscleActivationParameterNode::Evaluate(UE::Dataflow::FContext& Context
 			FMuscleActivation.UpdateGlobalMuscleActivationParameters(
 					ContractionVolumeScale,
 					GlobalFiberLengthRatioAtMaxActivation,
-					GlobalMuscleLengthRatioThresholdForMaxActivation);
+					GlobalMuscleLengthRatioThresholdForMaxActivation,
+					GlobalInflationVolumeScale);
 			if (ParameterMethod == EParameterMethod::Custom)
 			{
 				// match muscle names and override parameters
@@ -110,7 +113,8 @@ void FSetMuscleActivationParameterNode::Evaluate(UE::Dataflow::FContext& Context
 							MuscleIndex,
 							Params.ContractionVolumeScale,
 							Params.FiberLengthRatioAtMaxActivation,
-							Params.MuscleLengthRatioThresholdForMaxActivation);
+							Params.MuscleLengthRatioThresholdForMaxActivation,
+							Params.InflationVolumeScale);
 					}
 				}
 			}

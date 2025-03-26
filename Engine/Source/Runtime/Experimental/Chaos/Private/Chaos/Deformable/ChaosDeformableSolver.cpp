@@ -96,6 +96,7 @@ namespace Chaos::Softs
 	FDeformableXPBDCorotatedParams GDeformableXPBDCorotatedParams;
 	FAutoConsoleVariableRef CVarDeformableXPBDCorotatedBatchSize(TEXT("p.Chaos.Deformable.XPBDBatchSize"), GDeformableXPBDCorotatedParams.XPBDCorotatedBatchSize, TEXT("Batch size for physics parallel for. [def: 5]"));
 	FAutoConsoleVariableRef CVarDeformableXPBDCorotatedBatchThreshold(TEXT("p.Chaos.Deformable.XPBDBatchThreshold"), GDeformableXPBDCorotatedParams.XPBDCorotatedBatchThreshold, TEXT("Batch threshold for physics parallel for. [def: 5]"));
+	FAutoConsoleVariableRef CVarDeformableXPBDCorotatedBatchNumLogExtremeParticle (TEXT("p.Chaos.Deformable.NumLogExtremeParticle "), GDeformableXPBDCorotatedParams.NumLogExtremeParticle, TEXT("Number of most deformed particles logged. [def: 0]"));
 
 	FDeformableXPBDWeakConstraintParams GDeformableXPBDWeakConstraintParams;
 	FAutoConsoleVariableRef CVarDeformableXPBDWeakConstraintLineWidth(TEXT("p.Chaos.Deformable.XPBDWeakConstraintLineWidth"), GDeformableXPBDWeakConstraintParams.DebugLineWidth, TEXT("Line width for visualizing the double bindings in XPBD weak constraints. [def: 5]"));
@@ -424,10 +425,7 @@ namespace Chaos::Softs
 					{
 						InitializeGaussSeidelConstraintVariables();
 					}
-					if (Property.bDoLengthBasedMuscleActivation || Property.bOverrideMuscleActivationWithAnimatedCurves)
-					{
-						InitializeMuscleActivationVariables();
-					}
+					InitializeMuscleActivationVariables();
 				}
 				UninitializedProxys_Internal.SetNum(0, EAllowShrinking::Yes);
 			}
@@ -1913,6 +1911,7 @@ namespace Chaos::Softs
 
 	void FDeformableSolver::InitializeMuscleActivationVariables()
 	{
+		// Apply muscle activation lambda
 		int32 InitIndex = Evolution->AddConstraintInitRange(1, true);
 		Evolution->ConstraintInits()[InitIndex] = [this](FSolverParticles& InParticles, const FSolverReal Dt)
 		{
@@ -1987,24 +1986,42 @@ namespace Chaos::Softs
 				UE_LOG(LogChaosDeformableSolver, Warning, TEXT("Muscle activation is not supported for XPBD now, please switch to Gauss-Seidel."));
 			}
 		};
+
+		//Adjust muscle rest volume
+		if (MuscleActivationConstraints->NumMuscles())
+		{
+			if (Property.bUseGaussSeidelConstraints)
+			{
+				if (Property.bUseGSNeohookean)
+				{
+					MuscleActivationConstraints->ApplyInflationVolumeScale(*GSNeohookeanConstraints);
+				}
+				else
+				{
+					MuscleActivationConstraints->ApplyInflationVolumeScale(*GSCorotatedConstraints);
+				}
+			}
+			else
+			{
+				// TODO(flesh): Support muscle activation with XPBD, use an array for GSConstraints
+				UE_LOG(LogChaosDeformableSolver, Warning, TEXT("Inflation volume scale is only supported for the Gauss-Seidel solver."));
+			}
+		}
 	}
 
 	void FDeformableSolver::InitializeMuscleActivation(FFleshThreadingProxy& Proxy)
 	{
 		PERF_SCOPE(STAT_ChaosDeformableSolver_InitializeMuscleActivation);
-		if (Property.bUseGaussSeidelConstraints && (Property.bDoLengthBasedMuscleActivation || Property.bOverrideMuscleActivationWithAnimatedCurves))
+		//Grab MuscleActivationElements, OriginInsertion, FiberDirectionMatrix
+		const FManagedArrayCollection& Rest = Proxy.GetRestCollection();
+		GeometryCollection::Facades::FMuscleActivationFacade MuscleActivationFacade(Rest);
+		if (MuscleActivationFacade.IsValid())
 		{
-			//Grab MuscleActivationElements, OriginInsertion, FiberDirectionMatrix
-			const FManagedArrayCollection& Rest = Proxy.GetRestCollection();
-			GeometryCollection::Facades::FMuscleActivationFacade MuscleActivationFacade(Rest);
-			if (MuscleActivationFacade.IsValid())
-			{
-				int32 VertexOffset = Proxy.GetSolverParticleRange().Start;
-				// Only supports Gauss Seidel for now because we are using AllElements
-				int32 ElementOffset = AllElements->Num(); //InitializeMuscleActivation has to go before adding tetrahedrons
-				MuscleIndexOffset.Add(Proxy.GetOwner(), MuscleActivationConstraints->NumMuscles()); 
-				MuscleActivationConstraints->AddMuscles(Evolution->Particles(), MuscleActivationFacade, VertexOffset, ElementOffset);
-			}
+			int32 VertexOffset = Proxy.GetSolverParticleRange().Start;
+			// Only supports Gauss Seidel for now because we are using AllElements
+			int32 ElementOffset = AllElements->Num(); //InitializeMuscleActivation has to go before adding tetrahedrons
+			MuscleIndexOffset.Add(Proxy.GetOwner(), MuscleActivationConstraints->NumMuscles()); 
+			MuscleActivationConstraints->AddMuscles(Evolution->Particles(), MuscleActivationFacade, VertexOffset, ElementOffset);
 		}
 	}
 
@@ -2423,6 +2440,81 @@ namespace Chaos::Softs
 						}
 					}
 				});
+		}
+
+		// p.Chaos.Deformable.NumLogExtremeParticle 
+		if (GDeformableXPBDCorotatedParams.NumLogExtremeParticle > 0)
+		{
+			auto RestPosition = [this](int32 VertIdx, FVector3f& OutPosition)
+				{
+					if (const UObject* Owner = this->MObjects[VertIdx])
+					{
+						if (const FFleshThreadingProxy* Proxy = Proxies[Owner]->As<FFleshThreadingProxy>())
+						{
+							const FManagedArrayCollection& Rest = Proxy->GetRestCollection();
+							const Chaos::FRange& Range = Proxy->GetSolverParticleRange();
+							if (const TManagedArray<FVector3f>* Vertex = Rest.FindAttributeTyped<FVector3f>("Vertex", FGeometryCollection::VerticesGroup))
+							{
+								OutPosition = (*Vertex)[VertIdx - Range.Start];
+								return true;
+							}
+						}
+					}
+					return false;
+				};
+			TArray<float> DistRatio;
+			DistRatio.Init(0, AllIncidentElements->Num());
+			TArray<int32> DistIndices;
+			DistIndices.SetNum(AllIncidentElements->Num());
+			for (int32 VertIdx = 0; VertIdx < AllIncidentElements->Num(); ++VertIdx)
+			{
+				DistIndices[VertIdx] = VertIdx;
+				FVector3f VertPosition;
+				if (!RestPosition(VertIdx, VertPosition))
+				{
+					continue;
+				}
+
+				TSet<int32> Neighbors;
+				for (int32 IncidentIdx = 0; IncidentIdx < (*AllIncidentElements)[VertIdx].Num(); ++IncidentIdx)
+				{
+					for (int32 LocalTetIdx = 0; LocalTetIdx < 4; ++LocalTetIdx)
+					{
+						int32 Neighbor = (*AllElements)[(*AllIncidentElements)[VertIdx][IncidentIdx]][LocalTetIdx];
+						if (Neighbor != VertIdx)
+						{
+							Neighbors.Add(Neighbor);
+						}
+					}
+				}
+
+				float TotalDist = 0;
+				float TotalRest = 0;
+				for (int32 NeighborIdx : Neighbors)
+				{
+					FVector3f NeighborPosition;
+					if (!RestPosition(NeighborIdx, NeighborPosition))
+					{
+						continue;
+					}
+					float Dist = (Evolution->Particles().GetX(VertIdx) - Evolution->Particles().GetX(NeighborIdx)).Size();
+					TotalDist += Dist;
+					float Rest = (VertPosition - NeighborPosition).Size();
+					TotalRest += Rest;
+				}
+				if (TotalRest > UE_SMALL_NUMBER)
+				{
+					DistRatio[VertIdx] = TotalDist / TotalRest;
+				}
+			}
+			DistIndices.Sort([&DistRatio](int32 A, int32 B)
+				{
+					return DistRatio[A] > DistRatio[B]; // Descending order
+				});
+			for (int32 i = 0; i < FMath::Min(GDeformableXPBDCorotatedParams.NumLogExtremeParticle, DistIndices.Num()); ++i)
+			{
+				UE_LOG(LogChaosDeformableSolver, Warning, TEXT("Particle index %d has average deformation ratio %f"), DistIndices[i], DistRatio[DistIndices[i]]);
+			}
 		}
 #endif
 	}

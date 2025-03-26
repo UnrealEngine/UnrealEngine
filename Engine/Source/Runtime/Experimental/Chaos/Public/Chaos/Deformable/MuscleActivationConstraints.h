@@ -39,7 +39,9 @@ namespace Chaos::Softs
 						ensureMsgf(MuscleActivationData.FiberLengthRatioAtMaxActivation > 0 &&
 							MuscleActivationData.FiberLengthRatioAtMaxActivation < 1,
 							TEXT("FiberLengthRatioAtMaxActivation %f of muscle indexed %d is out of range (0,1), please check your setup."), MuscleActivationData.FiberLengthRatioAtMaxActivation, MuscleIdx)
-						)
+						&&
+						ensureMsgf(MuscleActivationData.InflationVolumeScale > 0,
+							TEXT("FiberLengthRatioAtMaxActivation %f of muscle indexed %d is <= 0, please check your setup."), MuscleActivationData.InflationVolumeScale, MuscleIdx))
 					{
 						const int32 OldSize = MuscleActivationElement.AddDefaulted(1);
 						FiberDirectionMatrix.AddDefaulted(1);
@@ -55,6 +57,7 @@ namespace Chaos::Softs
 						}
 						FiberLengthRatioAtMaxActivation.Add(MuscleActivationData.FiberLengthRatioAtMaxActivation);
 						MuscleLengthRatioThresholdForMaxActivation.Add(MuscleActivationData.MuscleLengthRatioThresholdForMaxActivation);
+						InflationVolumeScale.Add(MuscleActivationData.InflationVolumeScale);
 						MuscleActivationData.OriginInsertionPair[0] += VertexOffset;
 						MuscleActivationData.OriginInsertionPair[1] += VertexOffset;
 						OriginInsertionPair.Add(MuscleActivationData.OriginInsertionPair);
@@ -110,6 +113,23 @@ namespace Chaos::Softs
 			}
 		}
 
+		void ApplyInflationVolumeScale(FXPBDCorotatedConstraints<T, ParticleType>& Constraints) const
+		{
+			for (int32 MuscleIdx = 0; MuscleIdx < MuscleActivationElement.Num(); MuscleIdx++)
+			{
+				if (ensureMsgf(MuscleActivationElement[MuscleIdx].Num() == FiberDirectionMatrix[MuscleIdx].Num(),
+					TEXT("MuscleActivationElement[%d].Num() = %d, not equal to FiberDirectionMatrix[%d].Num() = %d"), MuscleIdx, MuscleActivationElement[MuscleIdx].Num(), MuscleIdx, FiberDirectionMatrix[MuscleIdx].Num())
+					&& ensureMsgf(InflationVolumeScale[MuscleIdx] > 0,
+						TEXT("InflationVolumeScale %f of muscle indexed %d is <= 0, please check your setup."), InflationVolumeScale[MuscleIdx], MuscleIdx))
+				{
+					for (int32 ElemIdx = 0; ElemIdx < MuscleActivationElement[MuscleIdx].Num(); ElemIdx++)
+					{
+						Constraints.ModifyDmInverseSaveFromInflationVolumeScale(MuscleActivationElement[MuscleIdx][ElemIdx], InflationVolumeScale[MuscleIdx], FiberDirectionMatrix[MuscleIdx][ElemIdx]);
+					}
+				}
+			}
+		}
+
 		int32 NumMuscles() { return MuscleActivationElement.Num(); };
 		int32 GetMuscleVertexOffset(int32 MuscleIndex) { return MuscleVertexOffset[MuscleIndex]; };
 		int32 GetMuscleVertexCount(int32 MuscleIndex) { return MuscleVertexCount[MuscleIndex]; };
@@ -143,6 +163,7 @@ namespace Chaos::Softs
 		TArray<TArray<float>> ContractionVolumeScale;
 		TArray<float> FiberLengthRatioAtMaxActivation;
 		TArray<float> MuscleLengthRatioThresholdForMaxActivation;
+		TArray<float> InflationVolumeScale;
 		TArray<int32> MuscleVertexOffset;
 		TArray<int32> MuscleVertexCount;
 	};
