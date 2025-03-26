@@ -2,34 +2,16 @@
 
 #include "MuCO/CustomizableObjectSkeletalMesh.h"
 
-#include "MuCO/CustomizableObjectSystem.h"
 #include "MuCO/CustomizableObjectSystemPrivate.h"
 
 #include "MuCO/CustomizableObject.h"
-#include "MuCO/CustomizableObjectInstance.h"
 #include "MuCO/CustomizableObjectInstancePrivate.h"
 #include "MuCO/CustomizableObjectMeshUpdate.h"
 
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "Animation/SkinWeightProfile.h"
 
-FName GenerateUniqueNameFromCOInstance(const UCustomizableObjectInstance& Instance, FName ComponentName)
-{
-	FString BaseName = FString("SK_") + Instance.GetCustomizableObject()->GetName()+ FString("_") + ComponentName.ToString();
-	FName SkeletalMeshName = MakeUniqueObjectName(GetTransientPackage(), USkeletalMesh::StaticClass(), FName(BaseName), 
-							                      EUniqueObjectNameOptions::GloballyUnique);
 
-	return SkeletalMeshName;
-}
-
-
-UCustomizableObjectSkeletalMesh* UCustomizableObjectSkeletalMesh::CreateSkeletalMesh(const UCustomizableObjectInstance& Instance, FName ComponentName)
-{
-	FName SkeletalMeshName = GenerateUniqueNameFromCOInstance(Instance, ComponentName);
-	UCustomizableObjectSkeletalMesh* OutSkeletalMesh = NewObject<UCustomizableObjectSkeletalMesh>(GetTransientPackage(), SkeletalMeshName, RF_Transient);
-	
-	return OutSkeletalMesh;
-}
 
 
 void UCustomizableObjectSkeletalMesh::InitMutableStreamingData(const TSharedRef<FUpdateContextPrivate>& InOperationData, const FName& ComponentName, const int32 FirstLOD, const int32 LODCount)

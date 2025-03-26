@@ -57,6 +57,7 @@
 #include "HAL/PlatformFileManager.h"
 
 #include "MuCO/Plugins/IMutableClothingModule.h"
+#include "Rendering/SkeletalMeshModel.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectInstance)
 
@@ -189,11 +190,11 @@ uint32 GetTypeHash(const FMutableMaterialPlaceholder& PlaceHolder)
 }
 
 
-UTexture2D* UCustomizableInstancePrivate::CreateTexture()
+UTexture2D* UCustomizableInstancePrivate::CreateTexture(const FString& TextureName)
 {
 	UTexture2D* NewTexture = NewObject<UTexture2D>(
 		GetTransientPackage(),
-		NAME_None,
+		GetData(TextureName),
 		RF_Transient
 		);
 	UCustomizableObjectSystem::GetInstance()->GetPrivate()->LogBenchmarkUtil.AddTexture(*NewTexture);
@@ -1316,6 +1317,10 @@ USkeleton* UCustomizableInstancePrivate::MergeSkeletons(UCustomizableObject& Cus
 	}
 	else
 	{
+#if WITH_EDITOR
+		uint32 CombinedSkeletonHash = INDEX_NONE;
+#endif
+		
 		// Make the final skeleton compatible with all the merged skeletons and their compatible skeletons.
 		for (USkeleton* Skeleton : Params.SkeletonsToMerge)
 		{
@@ -1328,9 +1333,19 @@ USkeleton* UCustomizableInstancePrivate::MergeSkeletons(UCustomizableObject& Cus
 				{
 					FinalSkeleton->AddCompatibleSkeletonSoft(CompatibleSkeleton);
 				}
+
+#if WITH_EDITOR
+				const uint32 SkeletonHash = GetTypeHash(Skeleton->GetName());
+				CombinedSkeletonHash = HashCombine(CombinedSkeletonHash, SkeletonHash);
+#endif
 			}
 		}
 
+		// Add the hash based on the sources for the merged skeleton to make its name unique
+#if WITH_EDITOR
+		FinalSkeleton->Rename(*FString::Printf(TEXT("%s_%lu"), *FinalSkeleton->GetName(), CombinedSkeletonHash));
+#endif
+		
 		// Add Skeleton to the cache
 		CustomizableObject.GetPrivate()->SkeletonCache.Add(ReferencedSkeletons.SkeletonIds, FinalSkeleton);
 		ReferencedSkeletons.SkeletonIds.Empty();
@@ -2332,9 +2347,11 @@ bool UCustomizableInstancePrivate::UpdateSkeletalMesh_PostBeginUpdate0(UCustomiz
 
 		// We need the first valid mesh. get it from the component, considering that some LOSs may have been skipped.
 		TSharedPtr<const mu::FMesh> ComponentMesh;
+		uint32 MeshHash = INDEX_NONE;
 		for (int32 FirstValidLODIndex = Component->FirstLOD; FirstValidLODIndex < OperationData->InstanceUpdateData.LODs.Num() && !ComponentMesh; ++FirstValidLODIndex)
 		{
 			ComponentMesh = OperationData->InstanceUpdateData.LODs[FirstValidLODIndex].Mesh;
+			MeshHash = HashCombine(MeshHash,GetTypeHash(OperationData->InstanceUpdateData.LODs[FirstValidLODIndex].MeshID));
 		}
 		
 		if (!ComponentMesh)
@@ -2383,18 +2400,19 @@ bool UCustomizableInstancePrivate::UpdateSkeletalMesh_PostBeginUpdate0(UCustomiz
 		MUTABLE_CPUPROFILER_SCOPE(ConstructMesh);
 
 		USkeletalMesh* SkeletalMesh = nullptr;
-
+		
+		FString SkeletalMeshName = FString::Printf (TEXT("SK_%s_%s_%lu"), *Public->GetCustomizableObject()->GetName(), *ComponentName.ToString(), MeshHash);
+		SkeletalMeshName = MakeUniqueObjectName(GetTransientPackage(), USkeletalMesh::StaticClass(), *SkeletalMeshName, EUniqueObjectNameOptions::GloballyUnique).ToString();
 		if (OperationData->bStreamMeshLODs)
 		{
-			SkeletalMesh = UCustomizableObjectSkeletalMesh::CreateSkeletalMesh(*Public, ComponentName);
+			SkeletalMesh = NewObject<UCustomizableObjectSkeletalMesh>(GetTransientPackage(), FName(*SkeletalMeshName), RF_Transient);
 		}
 		else
 		{
-			FName SkeletalMeshName = GenerateUniqueNameFromCOInstance(*Public, ComponentName);
-			SkeletalMesh = NewObject<USkeletalMesh>(GetTransientPackage(), SkeletalMeshName, RF_Transient);
+			SkeletalMesh = NewObject<USkeletalMesh>(GetTransientPackage(), FName(*SkeletalMeshName), RF_Transient);
 		}
 		
-		check(SkeletalMesh);		
+		check(SkeletalMesh);
 		SkeletalMeshes.Add(ComponentName, SkeletalMesh);
 		
 		const FMutableRefSkeletalMeshData& RefSkeletalMeshData = ModelResources.ReferenceSkeletalMeshesData[ObjectComponentIndex.GetValue()];
@@ -6164,6 +6182,11 @@ void UCustomizableInstancePrivate::BuildMaterials(const TSharedRef<FUpdateContex
 								// and delete it automatically
 								TSharedPtr<FTexturePlatformData, ESPMode::ThreadSafe> ReusedTexturePlatformData;
 
+								// Ensure the name of the texture is unique (prevents black textures in editor previews)
+								FString MutableTextureName = FString::Printf(TEXT("T_%s_%llu"), *Props.TextureParameterName, Image.ImageID);
+								MutableTextureName.ReplaceInline(TEXT(" "), TEXT("_"));
+								MutableTextureName = MakeUniqueObjectName(GetTransientPackage(), UTexture2D::StaticClass(), *MutableTextureName, EUniqueObjectNameOptions::GloballyUnique).ToString();
+									
 								if (ReusedTexture && (*ReusedTexture).IsValid() && !(*ReusedTexture)->HasAnyFlags(RF_BeginDestroyed))
 								{
 									// Only uncompressed textures can be reused. This also fixes an issue in the editor where textures supposedly 
@@ -6179,8 +6202,7 @@ void UCustomizableInstancePrivate::BuildMaterials(const TSharedRef<FUpdateContex
 									else
 									{
 										ReusedTexture = nullptr;
-										MutableTexture = CreateTexture();
-
+										MutableTexture = CreateTexture(MutableTextureName);
 #if WITH_EDITOR
 										UE_LOG(LogMutable, Warning,
 											TEXT("Tried to reuse an uncompressed texture with name %s. Make sure the selected Mutable state disables texture compression/streaming, that one of the state's runtime parameters affects the texture and that the CO is compiled with max. optimization settings."),
@@ -6191,7 +6213,7 @@ void UCustomizableInstancePrivate::BuildMaterials(const TSharedRef<FUpdateContex
 								else
 								{
 									ReusedTexture = nullptr;
-									MutableTexture = CreateTexture();
+									MutableTexture = CreateTexture(MutableTextureName);
 								}
 
 								if (MutableTexture)
@@ -6383,7 +6405,7 @@ void UCustomizableInstancePrivate::BuildMaterials(const TSharedRef<FUpdateContex
 #endif
 
 					UMaterialInstanceDynamic* MaterialInstance = nullptr;
-					
+
 					if (const int32 OldMaterialIndex = OldGeneratedMaterials.Find(Material); bReuseMaterials && OldMaterialIndex != INDEX_NONE)
 					{
 						const FGeneratedMaterial& OldMaterial = OldGeneratedMaterials[OldMaterialIndex];
@@ -6393,7 +6415,37 @@ void UCustomizableInstancePrivate::BuildMaterials(const TSharedRef<FUpdateContex
 					
 					if (!MaterialInstance && MutableMaterialPlaceholder.GetParams().Num() != 0)
 					{
+#if WITH_EDITOR
+						// Remove the MI_ or M_ prefixes from the material string so we use it as the name of the MID
+						FString MIDName = MaterialTemplate->GetName();
+						{
+							const FString MaterialPrefix = TEXT("M_");						// Material
+							const FString MaterialInstancePrefix = TEXT("MI_");				// Material Instance
+							const FString MaterialInstanceConstantPrefix = TEXT("MIC_");	// Material Instance Constant
+							
+							if (MIDName.Find(MaterialInstancePrefix, ESearchCase::CaseSensitive) == 0)
+							{
+								MIDName = MIDName.RightChop(MaterialInstancePrefix.Len());
+							}
+							else if (MIDName.Find(MaterialPrefix, ESearchCase::CaseSensitive) == 0)
+							{
+								MIDName = MIDName.RightChop(MaterialPrefix.Len());
+							}
+							else if (MIDName.Find(MaterialInstanceConstantPrefix, ESearchCase::CaseSensitive) == 0)
+							{
+								MIDName = MIDName.RightChop(MaterialInstanceConstantPrefix.Len());
+							}
+
+							const uint32 MaterialPlaceHolderHash = GetTypeHash(MutableMaterialPlaceholder);
+							MIDName = FString::Printf(TEXT("%s%s_%u"),TEXT("MID_"),*MIDName, MaterialPlaceHolderHash);
+							MIDName = MakeUniqueObjectName(GetTransientPackage(), UMaterialInstanceDynamic::StaticClass(), *MIDName).ToString();
+						}
+						
+						MaterialInstance = UMaterialInstanceDynamic::Create(MaterialTemplate, GetTransientPackage(), FName(MIDName));
+#else
 						MaterialInstance = UMaterialInstanceDynamic::Create(MaterialTemplate, GetTransientPackage());
+#endif
+						
 						Material.MaterialInterface = MaterialInstance;
 					}
 
