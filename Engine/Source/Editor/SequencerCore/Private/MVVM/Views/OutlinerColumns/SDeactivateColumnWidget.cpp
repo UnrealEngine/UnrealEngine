@@ -77,7 +77,7 @@ void SDeactivateColumnWidget::SetIsActive_Internal(const FViewModelPtr& ViewMode
 		Deactivatable->SetIsDeactivated(bInIsActive);
 	}
 	// Otherwise deactivate deactivatable children of this (if any)
-	else for (const TViewModelPtr<IDeactivatableExtension> Child : ViewModel->GetDescendantsOfType<IDeactivatableExtension>())
+	else for (const TViewModelPtr<IDeactivatableExtension>& Child : ViewModel->GetDescendantsOfType<IDeactivatableExtension>())
 	{
 		if (Child->IsInheritable())
 		{

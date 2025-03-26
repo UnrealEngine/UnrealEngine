@@ -1272,9 +1272,9 @@ void FEvaluableOutlinerItemModel::SetIsMuted(bool bIsMuted)
 
 bool FEvaluableOutlinerItemModel::IsDeactivated() const
 {
-	for (const TViewModelPtr<ITrackExtension> TrackNode : GetDescendantsOfType<ITrackExtension>(true))
+	for (const TViewModelPtr<ITrackExtension>& TrackNode : GetDescendantsOfType<ITrackExtension>(true))
 	{
-		UMovieSceneTrack* const Track = TrackNode->GetTrack();
+		const UMovieSceneTrack* const Track = TrackNode->GetTrack();
 		if (!IsValid(Track))
 		{
 			continue;
@@ -1304,7 +1304,7 @@ void FEvaluableOutlinerItemModel::SetIsDeactivated(const bool bInIsDeactivated)
 {
 	bool bAnyChanged = false;
 
-	for (const TViewModelPtr<ITrackExtension> TrackNode : GetDescendantsOfType<ITrackExtension>(true))
+	for (const TViewModelPtr<ITrackExtension>& TrackNode : GetDescendantsOfType<ITrackExtension>(true))
 	{
 		UMovieSceneTrack* const Track = TrackNode->GetTrack();
 		if (!IsValid(Track))
