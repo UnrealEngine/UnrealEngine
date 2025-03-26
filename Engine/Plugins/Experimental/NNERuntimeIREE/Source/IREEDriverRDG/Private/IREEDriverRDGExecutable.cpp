@@ -66,12 +66,6 @@ public:
 		iree_hal_unreal_UnrealShaderDef_vec_t UnrealShaderVec = iree_hal_unreal_ExecutableDef_unreal_shaders_get(ExecutableDef);
 		iree_host_size_t UnrealShaderCount = iree_hal_unreal_UnrealShaderDef_vec_len(UnrealShaderVec);
 
-		const ERHIFeatureLevel::Type CacheFeatureLevel = GMaxRHIFeatureLevel;
-		const EShaderPlatform ShaderPlatform = GShaderPlatformForFeatureLevel[CacheFeatureLevel];
-		const FString ShaderPlatformName = LexToString(ShaderPlatform);
-
-		const FString ShaderMapSubDir = FPaths::Combine(BasePath, ShaderPlatformName);
-
 		for (iree_host_size_t i = 0; i < UnrealShaderCount; i++)
 		{
 			iree_hal_unreal_UnrealShaderDef_table_t UnrealShaderDef = iree_hal_unreal_UnrealShaderDef_vec_at(UnrealShaderVec, i);
@@ -81,7 +75,7 @@ public:
 		
 			const FString ShaderMapFileNameNoExt(ANSI_TO_TCHAR(SourceFileName));
 			const FString ShaderMapFileName = ShaderMapFileNameNoExt + TEXT(".ireeshadermap");
-			const FString ShaderMapFullPath = FPaths::Combine(ShaderMapSubDir, ShaderMapFileName);
+			const FString ShaderMapFullPath = FPaths::Combine(BasePath, ShaderMapFileName);
 
 			Executable->DebugShaderInfos.Add(ShaderMapFileNameNoExt);
 
@@ -101,7 +95,7 @@ public:
 
 			TUniquePtr<FNNERuntimeIREEResource> KernelResource = MakeUnique<FNNERuntimeIREEResource>();
 			KernelResource->SetupResource(
-				CacheFeatureLevel,
+				GMaxRHIFeatureLevel,
 				ShaderMapFileNameNoExt,
 				FString(),
 				FString(),

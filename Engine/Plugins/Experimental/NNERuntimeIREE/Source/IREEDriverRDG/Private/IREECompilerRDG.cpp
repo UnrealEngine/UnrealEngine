@@ -35,6 +35,16 @@ namespace UE::IREE::Compiler
 	{
 		namespace Private
 		{
+			FString GetOnnxFilePath(const FString& InModelName, const FString& InOutputDir)
+			{
+				return FPaths::Combine(InOutputDir, InModelName) + ".onnx";
+			}
+
+			FString GetMlirFilePath(const FString& InModelName, const FString& InOutputDir)
+			{
+				return FPaths::Combine(InOutputDir, InModelName) + ".mlir";
+			}
+
 			bool ResolveEnvironmentVariables(FString& String)
 			{
 				const FString StartString = "$ENV{";
@@ -183,7 +193,7 @@ namespace UE::IREE::Compiler
 			}
 		} // Private
 
-		FCompiler::FCompiler(const ITargetPlatform* InTargetPlatform, const FString& InCompilerCommand, const FString& InLinkerCommand, const FString& InSharedLibExt, TConstArrayView<FBuildTarget> InBuildTargets) : TargetPlatform(InTargetPlatform), CompilerCommand(InCompilerCommand), LinkerCommand(InLinkerCommand), SharedLibExt(InSharedLibExt), BuildTargets(InBuildTargets)
+		FCompiler::FCompiler(const ITargetPlatform* InTargetPlatform, const FString& InImporterCommand, const FString& InImporterArguments, const FString& InCompilerCommand, const FString& InSharedLibExt, TConstArrayView<FBuildTarget> InBuildTargets) : TargetPlatform(InTargetPlatform), ImporterCommand(InImporterCommand), ImporterArguments(InImporterArguments), CompilerCommand(InCompilerCommand), BuildTargets(InBuildTargets)
 		{
 			
 		}
@@ -195,7 +205,7 @@ namespace UE::IREE::Compiler
 			const FString TargetPlatformName = TargetPlatform ? TargetPlatform->IniPlatformName() : UGameplayStatics::GetPlatformName();
 
 			FString PluginDir = FPaths::ConvertRelativePathToFull(*IPluginManager::Get().FindPlugin(UE_PLUGIN_NAME)->GetBaseDir());
-			FString BuildConfigFileName = FString("IREE_") + UGameplayStatics::GetPlatformName() + "_To_" + TargetPlatformName + ".json";
+			FString BuildConfigFileName = FString("IREERDG_") + UGameplayStatics::GetPlatformName() + "_To_" + TargetPlatformName + ".json";
 			TArray<FString> BuildConfigFilePaths =
 			{
 				FPaths::Combine(FPaths::ConvertRelativePathToFull(*FPaths::ProjectConfigDir()), BuildConfigFileName),
@@ -204,8 +214,9 @@ namespace UE::IREE::Compiler
 				FPaths::Combine(FPaths::ConvertRelativePathToFull(*FPaths::EngineDir()), "Platforms", TargetPlatformName, "Plugins", "Experimental", UE_PLUGIN_NAME, "Config", BuildConfigFileName)
 			};
 
+			FString ImporterCommand;
+			FString ImporterArguments;
 			FString CompilerCommand;
-			FString LinkerCommand;
 			FString SharedLibExt;
 			TArray<FBuildTarget> BuildTargets;
 			IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
@@ -224,6 +235,30 @@ namespace UE::IREE::Compiler
 							if (BuildConfig.BuildTargets.IsEmpty())
 							{
 								UE_LOG(LogIREEDriverRDG, Warning, TEXT("IREECompilerRDG could not find targets in %s"), *BuildConfigFilePath);
+								continue;
+							}
+
+							FString TmpImporterCommand;
+							for (int32 i = 0; i < BuildConfig.ImporterCommand.Num(); i++)
+							{
+								if (ResolveEnvironmentVariables(BuildConfig.ImporterCommand[i]))
+								{
+									BuildConfig.ImporterCommand[i].ReplaceInline(*FString("${PLUGIN_DIR}"), *PluginDir);
+									BuildConfig.ImporterCommand[i].ReplaceInline(*FString("${PROJECT_DIR}"), *FPaths::ProjectDir());
+									if (PlatformFile.FileExists(*BuildConfig.ImporterCommand[i]))
+									{
+										TmpImporterCommand = BuildConfig.ImporterCommand[i];
+										break;
+									}
+								}
+								else
+								{
+									UE_LOG(LogIREEDriverRDG, Warning, TEXT("IREECompilerRDG could not replace environment variables in %s"), *BuildConfig.ImporterCommand[i]);
+								}
+							}
+							if (TmpImporterCommand.IsEmpty())
+							{
+								UE_LOG(LogIREEDriverRDG, Warning, TEXT("IREECompilerRDG could not find the importer executable in %s"), *BuildConfigFilePath);
 								continue;
 							}
 
@@ -251,33 +286,9 @@ namespace UE::IREE::Compiler
 								continue;
 							}
 
-							FString TmpLinkerCommand;
-							for (int32 i = 0; i < BuildConfig.LinkerCommand.Num(); i++)
-							{
-								if (ResolveEnvironmentVariables(BuildConfig.LinkerCommand[i]))
-								{
-									BuildConfig.LinkerCommand[i].ReplaceInline(*FString("${PLUGIN_DIR}"), *PluginDir);
-									BuildConfig.LinkerCommand[i].ReplaceInline(*FString("${PROJECT_DIR}"), *FPaths::ProjectDir());
-									if (PlatformFile.FileExists(*BuildConfig.LinkerCommand[i]))
-									{
-										TmpLinkerCommand = BuildConfig.LinkerCommand[i];
-										break;
-									}
-								}
-								else
-								{
-									UE_LOG(LogIREEDriverRDG, Warning, TEXT("IREECompilerRDG could not replace environment variables in %s"), *BuildConfig.LinkerCommand[i]);
-								}
-							}
-							if (TmpLinkerCommand.IsEmpty())
-							{
-								UE_LOG(LogIREEDriverRDG, Warning, TEXT("IREECompilerRDG could not find the linker executable in %s"), *BuildConfigFilePath);
-								continue;
-							}
-
+							ImporterCommand = TmpImporterCommand;
+							ImporterArguments = BuildConfig.ImporterArguments;
 							CompilerCommand = TmpCompilerCommand;
-							LinkerCommand = TmpLinkerCommand;
-							SharedLibExt = BuildConfig.SharedLibExt;
 							BuildTargets = BuildConfig.BuildTargets;
 							break;
 						}
@@ -292,14 +303,70 @@ namespace UE::IREE::Compiler
 					}
 				}
 			}
-			if (CompilerCommand.IsEmpty() || LinkerCommand.IsEmpty() || BuildTargets.IsEmpty())
+			if (CompilerCommand.IsEmpty() || BuildTargets.IsEmpty())
 			{
 				return TUniquePtr<FCompiler>();
 			}
-			return TUniquePtr<FCompiler>(new FCompiler(TargetPlatform, CompilerCommand, LinkerCommand, SharedLibExt, BuildTargets));
+			return TUniquePtr<FCompiler>(new FCompiler(TargetPlatform, ImporterCommand, ImporterArguments, CompilerCommand, SharedLibExt, BuildTargets));
 		}
 
-		bool FCompiler::CompileMlir(TConstArrayView<uint8> InFileData, const FString& InModelName, const FString& InOutputDir, FIREECompilerRDGResult& OutCompilerResult)
+		bool FCompiler::ImportOnnx(TConstArrayView<uint8> InFileData, const FString& InModelName, const FString& InOutputDir, TArray64<uint8>& OutMlirData)
+		{
+			SCOPED_NAMED_EVENT_TEXT("FCompiler::ImportOnnx", FColor::Magenta);
+
+			using namespace Private;
+
+			IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
+
+			FString InputFilePath = GetOnnxFilePath(InModelName, InOutputDir);
+			if (!PlatformFile.FileExists(*InputFilePath))
+			{
+				SCOPED_NAMED_EVENT_TEXT("InputFile", FColor::Magenta);
+
+				if(!FFileHelper::SaveArrayToFile(InFileData, *InputFilePath))
+				{
+					UE_LOG(LogIREEDriverRDG, Warning, TEXT("IREECompilerRDG failed to save ONNX model \"%s\""), *InputFilePath);
+					return false;
+				}
+			}
+
+			FString OutputFilePath = GetMlirFilePath(InModelName, InOutputDir);
+			FString IntermediateFilePathNoExt = FPaths::Combine(InOutputDir, InModelName);
+
+			if (!ResolveEnvironmentVariables(ImporterArguments))
+			{
+				UE_LOG(LogIREEDriverRDG, Warning, TEXT("IREECompilerRDG could not replace environment variables in %s"), *ImporterArguments);
+				return false;
+			}
+			ImporterArguments.ReplaceInline(*FString("${INPUT_PATH}"), *(FString("\"") + InputFilePath + "\""));
+			ImporterArguments.ReplaceInline(*FString("${OUTPUT_PATH}"), *(FString("\"") + OutputFilePath + "\""));
+
+			{
+				SCOPED_NAMED_EVENT_TEXT("Import", FColor::Magenta);
+
+				RunCommand(ImporterCommand, ImporterArguments, IntermediateFilePathNoExt + "_import-log.txt");
+			}
+
+			if (!PlatformFile.FileExists(*OutputFilePath))
+			{
+				UE_LOG(LogIREEDriverRDG, Warning, TEXT("IREECompilerRDG failed to import the model \"%s\" using the command:"), *InputFilePath);
+				UE_LOG(LogIREEDriverRDG, Warning, TEXT("\"%s\" %s"), *ImporterCommand, *ImporterArguments);
+				return false;
+			}
+
+			{
+				SCOPED_NAMED_EVENT_TEXT("Load", FColor::Magenta);
+				if(!FFileHelper::LoadFileToArray(OutMlirData, *OutputFilePath))
+				{
+					UE_LOG(LogIREEDriverRDG, Warning, TEXT("IREECompilerRDG failed to load imported model \"%s\""), *OutputFilePath);
+					return false;
+				}
+			}
+
+			return true;
+		}
+
+		bool FCompiler::CompileMlir(TConstArrayView<uint8> InFileData, const FString& InModelName, const FString& InOutputDir, TConstArrayView<EShaderPlatform> ShaderPlatforms, FIREECompilerRDGResult& OutCompilerResult)
 		{
 			using namespace Private;
 
@@ -315,34 +382,32 @@ namespace UE::IREE::Compiler
 				FFileHelper::SaveArrayToFile(InFileData, *InputFilePath);
 			}
 
-			TArray<EShaderPlatform> ShaderPlatforms;
-			if (TargetPlatform)
-			{
-				TArray<FName> DesiredShaderFormats;
-				TargetPlatform->GetAllTargetedShaderFormats(DesiredShaderFormats);
-
-				for (const FName& ShaderFormatName : DesiredShaderFormats)
-				{
-					ShaderPlatforms.Add(ShaderFormatToLegacyShaderPlatform(ShaderFormatName));
-				}
-			}
-			else
-			{
-				const ERHIFeatureLevel::Type CacheFeatureLevel = GMaxRHIFeatureLevel;
-				const EShaderPlatform ShaderPlatform = GShaderPlatformForFeatureLevel[CacheFeatureLevel];
-
-				ShaderPlatforms.Add(ShaderPlatform);
-			}
-
 			bool bResult = true;
-			for (int32 i = 0; i < BuildTargets.Num(); i++)
+			for (EShaderPlatform ShaderPlatform : ShaderPlatforms)
 			{
-				FString IntermediateDirPath = FPaths::Combine(InOutputDir, BuildTargets[i].Architecture);
+				const FString ShaderPlatformName = LexToString(ShaderPlatform);
+
+				const FBuildTarget *Target = BuildTargets.FindByPredicate([ShaderPlatformName] (const FBuildTarget &Element) { return Element.ShaderPlatform == ShaderPlatformName; });
+				if (!Target)
+				{
+					UE_LOG(LogIREEDriverRDG, Warning, TEXT("IREECompilerRDG could not find build target for shader platform %s"), *ShaderPlatformName);
+					// Don't fail, model data will not be available...
+					// bResult = false;
+					continue;
+				}
+
+				FString IntermediateDirPath = FPaths::Combine(InOutputDir, Target->ShaderPlatform);
 				PlatformFile.CreateDirectoryTree(*IntermediateDirPath);
 				FString IntermediateFilePathNoExt = FPaths::Combine(IntermediateDirPath, InModelName);
 				FString VmfbFilePath = IntermediateFilePathNoExt + ".vmfb";
 
-				FString CompilerArguments = TEXT("--iree-hal-target-backends=unreal-shader --iree-unreal-target=sm_75 --iree-hal-dump-executable-binaries-to=${BINARIES_PATH} -o ${VMFB_PATH} ${INPUT_PATH}");
+				FString CompilerArguments = Target->CompilerArguments;
+				if (!ResolveEnvironmentVariables(CompilerArguments))
+				{
+					UE_LOG(LogIREEDriverRDG, Warning, TEXT("IREECompilerRDG could not replace environment variables in %s"), *Target->CompilerArguments);
+					bResult = false;
+					continue;
+				}
 				CompilerArguments.ReplaceInline(*FString("${BINARIES_PATH}"), *(FString("\"") + IntermediateDirPath + "\""));
 				CompilerArguments.ReplaceInline(*FString("${VMFB_PATH}"), *(FString("\"") + VmfbFilePath + "\""));
 				CompilerArguments.ReplaceInline(*FString("${INPUT_PATH}"), *(FString("\"") + InputFilePath + "\""));
@@ -364,67 +429,64 @@ namespace UE::IREE::Compiler
 					UE_LOG(LogIREEDriverRDG, Warning, TEXT("No HLSL shader files generated!"));
 				}
 
-				TArray<FString> ShaderMapFilenames;
-				for (EShaderPlatform ShaderPlatform : ShaderPlatforms)
+				const FStaticFeatureLevel FeatureLevel = GetMaxSupportedFeatureLevel(ShaderPlatform);
+				ERHIFeatureLevel::Type FeatureLevelType = FeatureLevel.operator ERHIFeatureLevel::Type();
+
+				if (FeatureLevelType != ERHIFeatureLevel::Type::SM6)
 				{
-					const FString ShaderPlatformName = LexToString(ShaderPlatform);
-					const FString OutDir = FPaths::Combine(IntermediateDirPath, ShaderPlatformName);
-
-					const FStaticFeatureLevel FeatureLevel = GetMaxSupportedFeatureLevel(ShaderPlatform);
-					ERHIFeatureLevel::Type FeatureLevelType = FeatureLevel.operator ERHIFeatureLevel::Type();
-
-					if (FeatureLevelType != ERHIFeatureLevel::Type::SM6)
-					{
-						const FString FeatureLevelName = LexToString(FeatureLevelType);
-						UE_LOG(LogIREEDriverRDG, Warning, TEXT("Shader platform %s: Minimum RHI Feature level is SM6 (desired feature level %s)!"), *ShaderPlatformName, *FeatureLevelName);
-
-						continue;
-					}
-
-					if (FDataDrivenShaderPlatformInfo::GetSupportsRealTypes(ShaderPlatform) == ERHIFeatureSupport::Unsupported)
-					{
-						UE_LOG(LogIREEDriverRDG, Warning, TEXT("Shader platform %s does not support 16-bit types!"), *ShaderPlatformName);
-
-						continue;
-					}
-
-					for (const FString& HlslFilename : HlslFilenames)
-					{
-						UE_LOG(LogIREEDriverRDG, Log, TEXT("Process %s"), *HlslFilename);
-
-						CompileAndSerializeShaderFromHLSLSource(HlslFilename, ShaderPlatform, TargetPlatform, OutDir, true);
-					}
-
-					TArray<FString> ShaderPlatformShaderMapFilenames;
-					PlatformFile.FindFiles(ShaderPlatformShaderMapFilenames, *OutDir, TEXT(".ireeshadermap"));
+					const FString FeatureLevelName = LexToString(FeatureLevelType);
+					UE_LOG(LogIREEDriverRDG, Warning, TEXT("Shader platform %s: Minimum RHI Feature level is SM6 (desired feature level %s)!"), *ShaderPlatformName, *FeatureLevelName);
 					
-					if (ShaderPlatformShaderMapFilenames.Num() != HlslFilenames.Num())
-					{
-						UE_LOG(LogIREEDriverRDG, Warning, TEXT("Not all shaders could be generated!"));
+					continue;
+				}
 
-						continue;
-					}
+				if (FDataDrivenShaderPlatformInfo::GetSupportsRealTypes(ShaderPlatform) == ERHIFeatureSupport::Unsupported)
+				{
+					UE_LOG(LogIREEDriverRDG, Warning, TEXT("Shader platform %s does not support 16-bit types!"), *ShaderPlatformName);
 
-					for (const FString& ShaderMapFilepath : ShaderPlatformShaderMapFilenames)
+					continue;
+				}
+
+				for (const FString& HlslFilename : HlslFilenames)
+				{
+					UE_LOG(LogIREEDriverRDG, Log, TEXT("Process %s"), *HlslFilename);
+
+					if (!CompileAndSerializeShaderFromHLSLSource(HlslFilename, ShaderPlatform, TargetPlatform, IntermediateDirPath, true))
 					{
-						ShaderMapFilenames.Add(FPaths::Combine(ShaderPlatformName, FPaths::GetCleanFilename(ShaderMapFilepath)));
+						bResult = false;
 					}
 				}
 
+				TArray<FString> ShaderPlatformShaderMapFilenames;
+				PlatformFile.FindFiles(ShaderPlatformShaderMapFilenames, *IntermediateDirPath, TEXT(".ireeshadermap"));
+				
+				if (ShaderPlatformShaderMapFilenames.Num() != HlslFilenames.Num())
+				{
+					UE_LOG(LogIREEDriverRDG, Warning, TEXT("Not all shaders could be generated!"));
+					bResult = false;
+					continue;
+				}
+
+				TArray<FString> ShaderMapFilenames;
+				for (const FString& ShaderMapFilepath : ShaderPlatformShaderMapFilenames)
+				{
+					ShaderMapFilenames.Add(FPaths::GetCleanFilename(ShaderMapFilepath));
+				}
+
 				FIREECompilerRDGBuildTargetResult ArchitectureInfo;
-				ArchitectureInfo.Architecture = BuildTargets[i].Architecture;
-				ArchitectureInfo.RelativeDirPath = BuildTargets[i].Architecture;
+				ArchitectureInfo.ShaderPlatform = Target->ShaderPlatform;
+				ArchitectureInfo.RelativeDirPath = Target->ShaderPlatform;
 				ArchitectureInfo.VmfbFileName = InModelName + ".vmfb";
 				ArchitectureInfo.SharedLibraryFileNames = ShaderMapFilenames;
 			
-				OutCompilerResult.ArchitectureInfos.Add(MoveTemp(ArchitectureInfo));
+				OutCompilerResult.BuildTargetResult.Add(MoveTemp(ArchitectureInfo));
 			}
 
-			bResult &= !OutCompilerResult.ArchitectureInfos.IsEmpty();
+			bResult &= !OutCompilerResult.BuildTargetResult.IsEmpty();
 			
 			if (!bResult)
 			{
-				OutCompilerResult.ArchitectureInfos.Empty();
+				OutCompilerResult.BuildTargetResult.Empty();
 			}
 			
 			return bResult;
