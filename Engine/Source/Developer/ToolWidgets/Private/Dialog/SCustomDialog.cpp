@@ -162,6 +162,8 @@ TSharedRef<SWidget> SCustomDialog::CreateButtonBox(const FArguments& InArgs)
 				&FAppStyle::Get().GetWidgetStyle< FButtonStyle >("Button");
 		
 		TSharedRef<SButton> ButtonWidget = SNew(SButton)
+			.IsEnabled(Button.ButtonIsEnabled)
+			.ToolTipText(Button.ButtonToolTipText)
 			.OnClicked(FOnClicked::CreateSP(this, &SCustomDialog::OnButtonClicked, Button.OnClicked, ButtonIndex))
 			.ButtonStyle(ButtonStyle)
 			[

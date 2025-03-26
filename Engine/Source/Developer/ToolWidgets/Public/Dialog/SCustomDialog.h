@@ -34,10 +34,17 @@ public:
 	
 	struct FButton
 	{
-		FButton(const FText& InButtonText, const FSimpleDelegate& InOnClicked = FSimpleDelegate())
-			: ButtonText(InButtonText)
-			, OnClicked(InOnClicked)
+		FButton(TAttribute<FText> InButtonText, FSimpleDelegate InOnClicked = FSimpleDelegate())
+			: ButtonText(MoveTemp(InButtonText))
+			, ButtonIsEnabled(true)
+			, OnClicked(MoveTemp(InOnClicked))
 		{}
+
+		/** Set whether this button enabled */
+		FButton& SetIsEnabled(TAttribute<bool> InButtonIsEnabled) { ButtonIsEnabled = MoveTemp(InButtonIsEnabled); return *this; }
+
+		/** Set the tooltip text to use for this button */
+		FButton& SetToolTipText(TAttribute<FText> InButtonToolTipText) { ButtonToolTipText = MoveTemp(InButtonToolTipText); return *this; }
 
 		/** Primary buttons are highlighted */
 		FButton& SetPrimary(bool bValue) { bIsPrimary = bValue; return *this; }
@@ -49,11 +56,13 @@ public:
 		 * Whether to focus this button. Focus rules:
 		 *  1: If a button has SetFocus(), use the last one
 		 *  2: If a button is marked primary, use the last one
-		 *  3: Otherwise, ise the last button
+		 *  3: Otherwise, use the last button
 		 */
 		FButton& SetFocus() { bShouldFocus = true; return *this; }
 		
-		FText ButtonText;
+		TAttribute<FText> ButtonText;
+		TAttribute<FText> ButtonToolTipText;
+		TAttribute<bool> ButtonIsEnabled;
 		FSimpleDelegate OnClicked;
 		bool bIsPrimary = false;
 		bool bShouldFocus = false;
