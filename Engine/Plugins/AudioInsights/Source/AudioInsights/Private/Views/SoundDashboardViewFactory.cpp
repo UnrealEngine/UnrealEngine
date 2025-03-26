@@ -206,7 +206,6 @@ namespace UE::Audio::Insights
 
 			SAssignNew(SoundsFilterBar, SAudioFilterBar<ESoundDashboardFilterFlags>)
 			.CustomFilters(Filters)
-			// @TODO UE-220744: OnFilterChanged_Lambda not getting invoked, pending to investigate
 			.OnFilterChanged_Lambda([this, Filters]()
 			{
 				SelectedFilterFlags = ESoundDashboardFilterFlags::None;
