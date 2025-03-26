@@ -89,7 +89,7 @@ bool UMetaHumanCharacterPaletteActorFactory::CanCreateActorFrom(const FAssetData
 
 	if (!Character->GetPipeline())
 	{
-        OutErrorMsg = LOCTEXT("NoValidAsset", "The Character Palette doesn't have an associated Character Pipeline");
+        OutErrorMsg = LOCTEXT("NoValidPipeline", "The Character Palette doesn't have an associated Character Pipeline");
 		return false;
 	}
 

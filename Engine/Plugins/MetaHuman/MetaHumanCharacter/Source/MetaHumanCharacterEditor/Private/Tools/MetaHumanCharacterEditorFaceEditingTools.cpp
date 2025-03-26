@@ -583,7 +583,7 @@ const FText UMetaHumanCharacterEditorFaceMoveTool::GetDescription() const
 
 const FText UMetaHumanCharacterEditorFaceMoveTool::GetCommandChangeDescription() const
 {
-	return LOCTEXT("FaceSculptToolCommandChange", "Face Move Tool");
+	return LOCTEXT("FaceMoveToolCommandChange", "Face Move Tool");
 }
 
 const FText UMetaHumanCharacterEditorFaceMoveTool::GetCommandChangeIntermediateDescription() const

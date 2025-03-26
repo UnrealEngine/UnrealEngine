@@ -111,7 +111,7 @@ void UMetaHumanCharacterImportDNAProperties::Import()
 		FFormatNamedArguments{ {TEXT("FilePath"), FText::FromString(DNAFile.FilePath)} });
 
 	const float ImportWorkProgress = 2.0f;
-	FScopedSlowTask ImportDnaTask(ImportWorkProgress, LOCTEXT("ImportIdentityTaskMessage", "Importing face from DNA"));
+	FScopedSlowTask ImportDnaTask(ImportWorkProgress, LOCTEXT("ImportDnaTaskMessage", "Importing face from DNA"));
 	ImportDnaTask.MakeDialog();
 
 	UMetaHumanCharacterEditorConformTool* OwnerTool = GetTypedOuter<UMetaHumanCharacterEditorConformTool>();
