@@ -830,6 +830,9 @@ namespace Chaos
 		return Serializer;
 	}
 
+	bool bResimDelayDestroyObject = false;
+	FAutoConsoleVariableRef CVarResimDelayDestroyObject(TEXT("p.Resim.DelayDestroyObject"), bResimDelayDestroyObject, TEXT("Keep physics objects and physics proxy available until after they go out of rewind history. Disabled by default due to not fully implemented."));
+
 	void FPBDRigidsSolver::UnregisterObject(FSingleParticlePhysicsProxy* Proxy)
 	{
 		UE_CHAOS_ASYNC_INITBODY_WRITESCOPELOCK(GetExternalDataLock_External());
@@ -889,7 +892,7 @@ namespace Chaos
 			}
 			
 			Proxy->SetHandle(nullptr);
-			const int32 OffsetForRewind = MRewindData ? MRewindData->Capacity() : 0;
+			const int32 OffsetForRewind = (bResimDelayDestroyObject && MRewindData) ? MRewindData->Capacity() : 0;
 			PendingDestroyPhysicsProxy.Add(FPendingDestroyInfo{Proxy, GetCurrentFrame() + OffsetForRewind, Handle, UniqueIdx});
 			
 			//If particle was created and destroyed before commands were enqueued just skip. I suspect we can skip entire lambda, but too much code to verify right now
@@ -1792,6 +1795,9 @@ namespace Chaos
 		QUICK_SCOPE_CYCLE_COUNTER(ChaosPushData);
 		ensure(PushData.InternalStep == CurrentFrame);	//push data was generated for this specific frame
 
+		// Set the current PushData being used on the internal thread
+		MarshallingManager.SetConsumerData_Internal(&PushData);
+
 		//update callbacks
 		SimCallbackObjects.Reserve(SimCallbackObjects.Num() + PushData.SimCallbackObjectsToAdd.Num());
 		for(ISimCallbackObject* SimCallbackObject : PushData.SimCallbackObjectsToAdd)
@@ -2019,6 +2025,7 @@ namespace Chaos
 					SetIsResimming(true);
 					CurrentFrame = ResimStep;
 
+					FPushPhysicsData* ConsumerData = MarshallingManager.GetConsumerData_Internal();
 					TArray<FPushPhysicsData*> RecordedPushData = MarshallingManager.StealHistory_Internal(NumResimSteps);
 					bool bFirst = true;
 
@@ -2084,6 +2091,8 @@ namespace Chaos
 							bFirst = false;
 						}
 					}
+
+					MarshallingManager.SetConsumerData_Internal(ConsumerData);
 					GetEvolution()->GetIslandManager().ResetParticleResimFrame();
 
 					SetIsResimming(false);

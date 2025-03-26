@@ -1266,11 +1266,13 @@ const float UNetworkPhysicsComponent::GetCurrentInputDecay(FNetworkPhysicsData* 
 
 bool UNetworkPhysicsComponent::HasServerWorld() const
 {
+	Chaos::EnsureIsInGameThreadContext();
 	return GetWorld()->IsNetMode(NM_DedicatedServer) || GetWorld()->IsNetMode(NM_ListenServer);
 }
 
 bool UNetworkPhysicsComponent::IsLocallyControlled() const
 {
+	Chaos::EnsureIsInGameThreadContext();
 	if (bIsRelayingLocalInputs)
 	{
 		return true;
@@ -1285,6 +1287,7 @@ bool UNetworkPhysicsComponent::IsLocallyControlled() const
 
 bool UNetworkPhysicsComponent::IsNetworkPhysicsTickOffsetAssigned() const
 {
+	Chaos::EnsureIsInGameThreadContext();
 	if (APlayerController* PlayerController = GetPlayerController())
 	{
 		return PlayerController->GetNetworkPhysicsTickOffsetAssigned();
@@ -1320,6 +1323,7 @@ void UNetworkPhysicsComponent::SetCompareInputToTriggerRewind(const bool bInComp
 
 APlayerController* UNetworkPhysicsComponent::GetPlayerController() const
 {
+	Chaos::EnsureIsInGameThreadContext();
 	if (APlayerController* PC = Cast<APlayerController>(GetOwner()))
 	{
 		return PC;

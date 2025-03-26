@@ -46,6 +46,11 @@ struct FDirtyProxy
 			ShapesData[ShapeDataIdx].Clear(Manager,ShapeDataIdx);
 		}
 	}
+
+	void MoveData(FDirtyPropertiesManager& Manager, int32 FromIdx, int32 ToIdx)
+	{
+		PropertyData.MoveData(Manager, FromIdx, ToIdx);
+	}
 };
 
 struct FDirtyProxiesBucket
@@ -117,6 +122,43 @@ public:
 			}
 
 			Base->ResetDirtyIdx();
+		}
+	}
+
+	/** Forcefully removes the proxy from being dirty without relying on DirtyIdx
+	* NOTE: Does not reset IPhysicsProxyBase::DirtyIdx and also doesn't update the DirtyIdx for a moved entries IPhysicsProxyBase, both of which FDirtySet::Remove does */
+	void RemoveWithoutDirtyIdx(IPhysicsProxyBase* Base, FDirtyPropertiesManager& Manager)
+	{
+		FDirtyProxiesBucket& Bucket = DirtyProxyBuckets[(uint32)Base->GetType()];
+		for (int32 Idx = Bucket.ProxiesData.Num() - 1; Idx >= 0; Idx--)
+		{
+			if (Bucket.ProxiesData[Idx].Proxy == Base)
+			{
+				const int32 LastIdx = Bucket.ProxiesData.Num() - 1;
+
+				// Clear data from manager
+				Bucket.ProxiesData[Idx].Clear(Manager, Idx, GetShapesDirtyData());
+
+				if (Idx == LastIdx)
+				{
+					// Last element, pop to remove it
+					Bucket.ProxiesData.Pop(EAllowShrinking::No);
+				}
+				else
+				{
+					// Remove and swap with last element, update moved proxy's idx
+					Bucket.ProxiesData.RemoveAtSwap(Idx);
+
+					// Move data in manager for the swapped element
+					Bucket.ProxiesData[Idx].MoveData(Manager, /*FromIdx*/LastIdx, /*ToIdx*/Idx);
+				}
+
+				--DirtyProxyBucketInfo.Num[(uint32)Base->GetType()];
+				--DirtyProxyBucketInfo.TotalNum;
+
+				// There is only one entry per proxy
+				break;
+			}
 		}
 	}
 
@@ -279,6 +321,18 @@ public:
 		return ProducerData;
 	}
 
+	/** Grabs the consumer data to read from. Should only be called by internal thread */
+	FPushPhysicsData* GetConsumerData_Internal()
+	{
+		return ConsumerData;
+	}
+
+	/** Sets a new internal consumer data to read from. Should only be called by internal thread */
+	void SetConsumerData_Internal(FPushPhysicsData* InPushData)
+	{
+		ConsumerData = InPushData;
+	}
+
 	void AddDirtyProxy(IPhysicsProxyBase* ProxyBaseIn)
 	{
 		UE_CHAOS_ASYNC_INITBODY_WRITESCOPELOCK(MarshallingManagerLock);
@@ -289,6 +343,25 @@ public:
 	{
 		UE_CHAOS_ASYNC_INITBODY_WRITESCOPELOCK(MarshallingManagerLock);
 		ProducerData->DirtyProxiesDataBuffer.Remove(ProxyBaseIn);
+	}
+
+	void RemoveDirtyProxyFromHistory_Internal(IPhysicsProxyBase* ProxyBaseIn)
+	{
+		// Clear any dirty data from push data in history since we can't recreate a deleted physics proxy or particle during resimulation
+		if (HistoryQueue_Internal.Num() > 0)
+		{
+			if (ConsumerData)
+			{
+				// Remove from current PushData not yet put into history
+				ConsumerData->DirtyProxiesDataBuffer.RemoveWithoutDirtyIdx(ProxyBaseIn, ConsumerData->DirtyPropertiesManager);
+			}
+
+			// Remove from history PusData
+			for (FPushPhysicsData* PushDataHistoryEntry : HistoryQueue_Internal)
+			{
+				PushDataHistoryEntry->DirtyProxiesDataBuffer.RemoveWithoutDirtyIdx(ProxyBaseIn, PushDataHistoryEntry->DirtyPropertiesManager);
+			}
+		}
 	}
 
 	void RemoveDirtyProxyIfNoShapesAreDirty(IPhysicsProxyBase* ProxyBaseIn)
@@ -411,7 +484,8 @@ private:
 	std::atomic<int32> InternalStep_External; //the current internal step we are pushing work into. This is not synced with external timestamp as we may sub-step. This should match the solver step
 	
 	//push
-	FPushPhysicsData* ProducerData;
+	FPushPhysicsData* ConsumerData; // The current internal PushData 
+	FPushPhysicsData* ProducerData; // The external PushData before it's handed over to ExternalQueue
 	TArray<FPushPhysicsData*> ExternalQueue;	//the data pushed from external thread with a time stamp
 	TSpscQueue<FPushPhysicsData*> PushDataPool;	//pool to grab more push data from to avoid expensive reallocs
 	TArray<TUniquePtr<FPushPhysicsData>> BackingBuffer;	//all push data is cleaned up by this

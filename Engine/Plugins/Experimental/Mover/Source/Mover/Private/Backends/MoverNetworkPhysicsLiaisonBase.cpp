@@ -647,9 +647,9 @@ void UMoverNetworkPhysicsLiaisonComponentBase::ProcessInputs_Internal(int32 Phys
 
 	if (CanProcessInputs_Internal(Input))
 	{
-		if (NetworkPhysicsComponent)
+		if (NetworkPhysicsComponent && NetworkPhysicsComponent->GetNetworkPhysicsComponent_Internal())
 		{
-			const bool bIsInputGenerator = NetworkPhysicsComponent->IsLocallyControlled();
+			const bool bIsInputGenerator = NetworkPhysicsComponent->GetNetworkPhysicsComponent_Internal()->IsLocallyControlled();
 			if (!bIsInputGenerator)
 			{
 				// If this instance is not generating input for the owning actor, the NPC will have written our LatestInputCmd (via FNetworkPhysicsMoverInputs::ApplyData)
@@ -660,7 +660,7 @@ void UMoverNetworkPhysicsLiaisonComponentBase::ProcessInputs_Internal(int32 Phys
 			// Unlike inputs, there's no case where the server isn't the authority on the sync state. By default, the LatestSyncState is
 			// only set by NPC replication when resimulating (via FNetworkPhysicsMoverState::ApplyData), but that setting can be adjusted.
 			// So to account for all possible configs, always establish the initial sync state of the frame based on LatestSyncState on clients (it'd be redundant on servers).
-			if (!NetworkPhysicsComponent->HasServerWorld())
+			if (!NetworkPhysicsComponent->GetNetworkPhysicsComponent_Internal()->IsServer())
 			{
 				Chaos::FPBDRigidsEvolution* RigidsEvolution = GetPhysicsSolver()->GetEvolution();
 				const bool bIsSolverResim = RigidsEvolution->IsResimming();
@@ -871,9 +871,10 @@ void UMoverNetworkPhysicsLiaisonComponentBase::WakeParticleIfSleeping(Chaos::FGe
 
 int32 UMoverNetworkPhysicsLiaisonComponentBase::GetNetworkPhysicsTickOffset_Internal() const
 {
-	if (NetworkPhysicsComponent && !NetworkPhysicsComponent->HasServerWorld())
+	if (NetworkPhysicsComponent)
 	{
-		if (const FAsyncNetworkPhysicsComponent* NPCPhysicsThreadAPI = NetworkPhysicsComponent->GetNetworkPhysicsComponent_Internal())
+		const FAsyncNetworkPhysicsComponent* NPCPhysicsThreadAPI = NetworkPhysicsComponent->GetNetworkPhysicsComponent_Internal();
+		if (NPCPhysicsThreadAPI && !NPCPhysicsThreadAPI->IsServer())
 		{
 			return NPCPhysicsThreadAPI->GetNetworkPhysicsTickOffset();
 		}

@@ -1144,6 +1144,13 @@ public:
 		return Flags.IsDirty(InBits);
 	}
 
+	void MoveData(FDirtyPropertiesManager& Manager, int32 FromIdx, int32 ToIdx)
+	{
+#define CHAOS_PROPERTY(PropName, Type, ProxyType) MoveDataHelper<Type, EChaosProperty::PropName>(Manager, FromIdx, ToIdx);
+#include "ParticleProperties.inl"
+#undef CHAOS_PROPERTY
+	}
+
 #define CHAOS_PROPERTY(PropName, Type, ProxyType)\
 Type const & Get##PropName(const FDirtyPropertiesManager& Manager, int32 Idx) const { return ReadImp<Type, EChaosProperty::PropName>(Manager, Idx); }\
 bool Has##PropName() const { return Flags.IsDirty(ChaosPropertyToFlag(EChaosProperty::PropName)); }\
@@ -1169,6 +1176,16 @@ private:
 		if(Flags.IsDirty(ChaosPropertyToFlag(PropName)))
 		{
 			Manager.GetChaosPropertyPool<T, PropName>().Reset(Idx);
+		}
+	}
+
+	template <typename T, EChaosProperty PropName>
+	void MoveDataHelper(FDirtyPropertiesManager& Manager, int32 FromIdx, int32 ToIdx)
+	{
+		if (Flags.IsDirty(ChaosPropertyToFlag(PropName)))
+		{
+			Manager.GetChaosPropertyPool<T, PropName>().GetElement(ToIdx) = Manager.GetChaosPropertyPool<T, PropName>().GetElement(FromIdx);
+			Manager.GetChaosPropertyPool<T, PropName>().Reset(FromIdx);
 		}
 	}
 };

@@ -134,6 +134,10 @@ FPushPhysicsData* FChaosMarshallingManager::StepInternalTime_External()
 void FChaosMarshallingManager::FreeData_Internal(FPushPhysicsData* PushData)
 {
 	UE_CHAOS_ASYNC_INITBODY_WRITESCOPELOCK(MarshallingManagerLock);
+	if (PushData == ConsumerData)
+	{
+		ConsumerData = nullptr;
+	}
 	PushData->ResetDirtyProxiesBuffer();
 	PushData->Reset();
 	PushDataPool.Enqueue(PushData);
@@ -220,6 +224,11 @@ void FPushPhysicsData::ClearAsyncInputForCallback(ISimCallbackObject* Callback)
 
 void FChaosMarshallingManager::FreeDataToHistory_Internal(FPushPhysicsData* PushData)
 {
+	if (PushData == ConsumerData)
+	{
+		ConsumerData = nullptr;
+	}
+
 	if (HistoryLength == 0)
 	{
 		FreeData_Internal(PushData);

@@ -32,8 +32,9 @@ namespace RenderInterpolationCVars
 
 IPhysicsProxyBase::~IPhysicsProxyBase()
 {
-	if(GetSolver<Chaos::FPhysicsSolverBase>())
+	if (GetSolver<Chaos::FPhysicsSolverBase>())
 	{
+		GetSolver<Chaos::FPhysicsSolverBase>()->RemoveDirtyProxyFromHistory_Internal(this);
 		GetSolver<Chaos::FPhysicsSolverBase>()->RemoveDirtyProxy(this);
 	}
 }

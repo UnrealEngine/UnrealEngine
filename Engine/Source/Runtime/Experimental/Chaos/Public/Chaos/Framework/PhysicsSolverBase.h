@@ -335,6 +335,11 @@ namespace Chaos
 			MarshallingManager.RemoveDirtyProxy(ProxyBaseIn);
 		}
 
+		void RemoveDirtyProxyFromHistory_Internal(IPhysicsProxyBase* ProxyBaseIn)
+		{
+			MarshallingManager.RemoveDirtyProxyFromHistory_Internal(ProxyBaseIn);
+		}
+
 		void RemoveDirtyProxyIfNoShapesAreDirty(IPhysicsProxyBase* ProxyBaseIn)
 		{
 			MarshallingManager.RemoveDirtyProxyIfNoShapesAreDirty(ProxyBaseIn);

@@ -1415,6 +1415,7 @@ class FAsyncNetworkPhysicsComponent : public Chaos::TSimCallbackObject<
 	FAsyncNetworkPhysicsComponentOutput,
 	Chaos::ESimCallbackOptions::PhysicsObjectUnregister>
 {
+	friend UNetworkPhysicsComponent;
 
 public:
 	FAsyncNetworkPhysicsComponent();
@@ -1493,8 +1494,6 @@ private:
 	void UpdateDynamicInputScaling();
 
 private:
-	friend UNetworkPhysicsComponent;
-
 	bool bIsLocallyControlled;
 	ENetMode NetMode;
 	ENetRole NetRole;
