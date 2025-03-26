@@ -13,7 +13,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Modifiers/ActorModifierCoreStack.h"
 
-#define LOCTEXT_NAMESPACE "AvaMask2DModifier"
+#define LOCTEXT_NAMESPACE "AvaMask2DWriteModifier"
 
 #if WITH_EDITOR
 const TAvaPropertyChangeDispatcher<UAvaMask2DWriteModifier> UAvaMask2DWriteModifier::PropertyChangeDispatcher =
