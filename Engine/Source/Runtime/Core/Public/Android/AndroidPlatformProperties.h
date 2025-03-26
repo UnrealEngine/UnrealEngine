@@ -131,7 +131,9 @@ struct FAndroidPlatformProperties
 
 	static FORCEINLINE int64 GetMemoryMappingAlignment()
 	{
-		return 4096;
+		// Cook for largest page size available.
+		// Data cooked for 16kb page size will work for 4kb page size firmware.
+		return 16384;
 	}
 
 	static FORCEINLINE bool SupportsVirtualTextureStreaming()
