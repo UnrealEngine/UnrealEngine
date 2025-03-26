@@ -1279,7 +1279,7 @@ void SAvaRundownPageList::OnActiveTabChanged(TSharedPtr<SDockTab> InPreviouslyAc
 {
 	if (const TSharedPtr<FAvaRundownEditor> RundownEditor = RundownEditorWeak.Pin())
 	{
-		if (RundownEditor->GetAssociatedTabManager() == InNewlyActivated->GetTabManagerPtr())
+		if (InNewlyActivated && RundownEditor->GetAssociatedTabManager() == InNewlyActivated->GetTabManagerPtr())
 		{
 			const TSharedPtr<SWidget> Content = InNewlyActivated->GetContent();
 			if (Content.Get() == this)
