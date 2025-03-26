@@ -161,7 +161,8 @@ namespace uba
 			sendCount = sendCountCapacity;
 		else if (sendCount < sendCountCapacity && (left - sendCount * messageMaxSize) > 0)
 			++sendCount;
-
+		
+		UBA_ASSERT(sendCount);
 
 		u64 entriesMem[sizeof(Entry) * 8];
 		UBA_ASSERT(sizeof(Entry)*sendCount <= sizeof(entriesMem));
@@ -626,6 +627,10 @@ namespace uba
 			u64 leftCompressed = fileSize - responseSize;
 			do
 			{
+				// There is a risk the compressed file we download is larger than half buffer
+				u8* extraBuffer = nullptr;
+				auto ebg = MakeGuard([&]() { delete[] extraBuffer; });
+
 				// First read in a full decompressable block
 				bool isFirstInBlock = true;
 				u32 compressedSize = ~u32(0);
@@ -638,9 +643,30 @@ namespace uba
 					{
 						if (fetchId == u16(~0))
 							return logger.Error(TC("Cas content error (2). Server believes %s was only one segment but client sees more. UncompressedSize: %llu LeftUncompressed: %llu Size: %llu Left to read: %llu ResponseSize: %u. (%s)"), destination, actualSize, leftUncompressed, fileSize, left, responseSize, CasKeyString(casKey).str);
+						
+						u64 capacity = maxReadSize - u64(readPosition - readBuffer);
+						u64 writeCapacity = capacity;
+						u8* writeDest = readPosition;
+						if (capacity < sizeOfFirstMessage) // capacity left is less than the last message
+						{
+							UBA_ASSERT(!extraBuffer);
+							extraBuffer = new u8[sizeOfFirstMessage];
+							writeDest = extraBuffer;
+							writeCapacity = sizeOfFirstMessage;
+						}
+					
 						u32 error;
-						if (!SendBatchMessages(logger, client, fetchId, readPosition, maxReadSize - u32(readPosition - readBuffer), leftCompressed, sizeOfFirstMessage, readIndex, responseSize, tryWriteDecompressed, destination, &error))
+						if (!SendBatchMessages(logger, client, fetchId, writeDest, writeCapacity, leftCompressed, sizeOfFirstMessage, readIndex, responseSize, tryWriteDecompressed, destination, &error))
 							return logger.Error(TC("Failed to send batched messages to server while retrieving and decompressing cas %s to %s. Error: %u"), CasKeyString(casKey).str, destination, error);
+
+						if (extraBuffer)
+						{
+							memcpy(readPosition, extraBuffer, left);
+							memmove(extraBuffer, extraBuffer + left, u32(responseSize - left));
+							if (isFirstInBlock)
+								return logger.Error(TC("Make static analysis happy. This should not be possible to happen (%s)"), CasKeyString(casKey).str);
+						}
+
 						leftCompressed -= responseSize;
 					}
 					else
@@ -734,12 +760,29 @@ namespace uba
 				// Move overflow back to the beginning of the buffer and start the next block (if there is one)
 				readBuffer = slot;
 				maxReadSize = BufferSlotHalfSize;
-				UBA_ASSERTF(readPosition - overflow >= readBuffer, TC("ReadPosition - overflow is before beginning of buffer (overflow: %u) for file %s"), overflow, destination);
-				UBA_ASSERTF(readPosition <= readBuffer + BufferSlotHalfSize, TC("ReadPosition is outside readBuffer size (pos: %llu, overflow: %u) for file %s"), readPosition - readBuffer, overflow, destination);
-				memmove(readBuffer, readPosition - overflow, overflow);
+
+				if (extraBuffer)
+				{
+					memcpy(readBuffer, extraBuffer, overflow);
+					delete[] extraBuffer;
+					extraBuffer = nullptr;
+				}
+				else
+				{
+					// Move overflow back to the beginning of the buffer and start the next block (if there is one)
+					UBA_ASSERTF(readPosition - overflow >= readBuffer, TC("ReadPosition - overflow is before beginning of buffer (overflow: %u) for file %s"), overflow, destination);
+					UBA_ASSERTF(readPosition <= readBuffer + BufferSlotHalfSize, TC("ReadPosition is outside readBuffer size (pos: %llu, overflow: %u) for file %s"), readPosition - readBuffer, overflow, destination);
+					memmove(readBuffer, readPosition - overflow, overflow);
+				}
+
 				readPosition = readBuffer + overflow;
 				if (overflow)
-					responseSize = 0;
+				{
+					if (overflow < sizeof(u32) * 2) // Must always have the compressed and uncompressed size to be able to move on with logic above
+						sendSegmentMessage = true;
+					else
+						responseSize = 0;
+				}
 			} while (leftUncompressed);
 
 			if (!tryWriteDecompressed())

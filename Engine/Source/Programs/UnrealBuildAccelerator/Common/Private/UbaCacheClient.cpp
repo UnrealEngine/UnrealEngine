@@ -254,8 +254,12 @@ namespace uba
 					return false;
 				}
 			}
-			else
 			#endif
+
+			// Ignore cmd.exe or sh as input. It should always exist but can be different between windows versions
+			if (!isOutput && path.EndsWith(IsWindows ? TCV("\\cmd.exe") : TCV("/sh")))
+				continue;
+
 			if (ShouldNormalize(path)) // Paths can be absolute in rsp files so we need to normalize those paths
 			{
 				casKey = rootPaths.NormalizeAndHashFile(m_logger, path.data);
@@ -265,12 +269,6 @@ namespace uba
 					continue;
 				}
 				casKey = IsNormalized(casKey) ? AsCompressed(casKey, true) : CasKeyZero;
-			}
-			else if (path[path.count-1] == ':')
-			{
-				m_logger.Info(TC("GOT UNKNOWN RELATIVE PATH: %s (%s)"), path.data, info.GetDescription());
-				success = false;
-				continue;
 			}
 
 			// Handle path hashes.

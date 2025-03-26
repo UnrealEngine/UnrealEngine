@@ -605,7 +605,15 @@ namespace uba
 								success = false;
 							if (!client.storageClient->RetrieveCasFile(res, casKey, TC("")))
 								success = false;
-						}, 1, TC(""));
+
+							#if 0
+							StorageStats storageStats;
+							FileFetcher fetcher { client.storageClient->m_bufferSlots, storageStats };
+							bool destinationIsCompressed = false;
+							if (!fetcher.RetrieveFile(logger, *client.networkClient, casKey, TC("e:\\temp\\foo"), destinationIsCompressed))
+								success = false;
+							#endif
+						}, 1, TC("CheckCas2"));
 				});
 			workManager.FlushWork();
 			if (!success)
