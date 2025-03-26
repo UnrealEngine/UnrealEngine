@@ -457,8 +457,14 @@ namespace LumenScreenProbeGather
 
 		const int32 UnclampedDownsampleFactor = GLumenScreenProbeDownsampleFactor / (View.FinalPostProcessSettings.LumenFinalGatherQuality >= 6.0f ? 2 : 1);
 
+		FIntPoint MaxScreenProbeAtlasSize = SceneTextures.Config.Extent;
+		MaxScreenProbeAtlasSize.Y += FMath::TruncToInt(MaxScreenProbeAtlasSize.Y * GLumenScreenProbeGatherAdaptiveProbeAllocationFraction);
+
+		// Includes probe border for filtering
+		FIntPoint MaxScreenProbeResolution = LumenScreenProbeGather::GetTracingOctahedronResolution(View) + 2 * (1 << (GLumenScreenProbeGatherNumMips - 1));
+
 		// Clamp screen probe downsample factor so the trace atlas doesn't overflow the maximum texture resolution, which can happen with high screen percentage + high res screenshot
-		const FIntPoint MinDownsampleFactorVector = SceneTextures.Config.Extent * LumenScreenProbeGather::GetTracingOctahedronResolution(View) / FIntPoint(GetMax2DTextureDimension(), GetMax2DTextureDimension());
+		const FIntPoint MinDownsampleFactorVector = FIntPoint::DivideAndRoundUp(MaxScreenProbeAtlasSize * MaxScreenProbeResolution, FIntPoint(GetMax2DTextureDimension(), GetMax2DTextureDimension()));
 		const int32 MinDownsampleFactor = FMath::Max(4, (int32)FMath::RoundUpToPowerOfTwo(FMath::Max(MinDownsampleFactorVector.X, MinDownsampleFactorVector.Y)));
 
 		if (MinDownsampleFactor > 4 && UnclampedDownsampleFactor < MinDownsampleFactor)
