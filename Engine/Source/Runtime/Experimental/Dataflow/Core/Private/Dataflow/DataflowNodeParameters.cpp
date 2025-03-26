@@ -149,6 +149,12 @@ namespace UE::Dataflow
 		return DataStore.IsEmpty();
 	}
 
+	void FContext::ClearAllData()
+	{
+		FScopedOptionalLock Lock(DataLock.Get());
+		DataStore.Reset();
+	}
+
 	FTimestamp FContext::GetTimestamp(FContextCacheKey Key) const
 	{
 		if (const TUniquePtr<FContextCacheElementBase>* const Cache = const_cast<FContext*>(this)->GetDataImpl(Key))

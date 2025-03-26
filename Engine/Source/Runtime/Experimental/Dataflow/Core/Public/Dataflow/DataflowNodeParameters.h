@@ -178,6 +178,8 @@ namespace UE::Dataflow
 		DATAFLOWCORE_API virtual void Evaluate(const FDataflowNode* Node, const FDataflowOutput* Output);
 		DATAFLOWCORE_API virtual bool Evaluate(const FDataflowOutput& Connection);
 
+		DATAFLOWCORE_API void ClearAllData();
+
 		template<typename T>
 		void SetData(FContextCacheKey InKey, const FProperty* InProperty, T&& InValue, const FGuid& InNodeGuid, uint32 InNodeHash, const FTimestamp& InTimestamp)
 		{
