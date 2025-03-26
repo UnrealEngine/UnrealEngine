@@ -516,9 +516,11 @@ FLinearColor UMovieGraphSchema::GetTypeColor(const FName& InPinCategory, const F
 
 	if (InPinCategory == PC_Double)
 	{
-		return Settings->DoublePinTypeColor;
+		return Settings->FloatPinTypeColor;
 	}
 
+	// Use the same pin color for floats and doubles. These types can be used interchangeably within the graph, and it's confusing to have them
+	// be different colors (because it implies that they cannot be used together).
 	if (InPinCategory == PC_Real)
 	{
 		if (InPinSubCategory == PC_Float)
@@ -528,7 +530,7 @@ FLinearColor UMovieGraphSchema::GetTypeColor(const FName& InPinCategory, const F
 
 		if (InPinSubCategory == PC_Double)
 		{
-			return Settings->DoublePinTypeColor;
+			return Settings->FloatPinTypeColor;
 		}
 	}
 

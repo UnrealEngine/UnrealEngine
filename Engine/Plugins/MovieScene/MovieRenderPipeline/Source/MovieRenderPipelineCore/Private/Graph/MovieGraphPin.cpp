@@ -134,7 +134,7 @@ FPinConnectionResponse UMovieGraphPin::CanCreateConnection_PinConnectionResponse
 	const bool bBothPinsAreSameType = bPinIsWildcard ||					// Any connection can be made to a wildcard pin or
 		bBothPinsAreBranch ||											// Both are branches or
 		(!Properties.bIsBranch && !InOtherPin->Properties.bIsBranch &&	// Neither is branch and
-		Properties.Type == InOtherPin->Properties.Type &&				// They have the same property type and
+		IsTypeCompatibleWith(InOtherPin) &&								// They have compatible types and
 		Properties.TypeObject == InOtherPin->Properties.TypeObject);	// They have the same type object (for enums, structs, objects, classes)
 
 	// Pins need to be the same type
@@ -431,6 +431,15 @@ bool UMovieGraphPin::IsConnectionToBranchAllowed(const UMovieGraphPin* OtherPin,
 bool UMovieGraphPin::IsPinDirectionCompatibleWith(const UMovieGraphPin* OtherPin) const
 {
 	return IsInputPin() != OtherPin->IsInputPin();
+}
+
+bool UMovieGraphPin::IsTypeCompatibleWith(const UMovieGraphPin* InOtherPin) const
+{
+	// There's one exception to the pin-types-must-match rule. Float and double are compatible with each other.
+	const bool bFirstPinIsFloatOrDouble = (Properties.Type == EMovieGraphValueType::Float) || (Properties.Type == EMovieGraphValueType::Double);
+	const bool bSecondPinIsFloatOrDouble = (InOtherPin->Properties.Type == EMovieGraphValueType::Float) || (InOtherPin->Properties.Type == EMovieGraphValueType::Double);
+
+	return (Properties.Type == InOtherPin->Properties.Type) || (bFirstPinIsFloatOrDouble && bSecondPinIsFloatOrDouble);
 }
 
 void UMovieGraphPin::PropagatePinType(const UMovieGraphPin* InInputPin, const UMovieGraphPin* InOutputPin)

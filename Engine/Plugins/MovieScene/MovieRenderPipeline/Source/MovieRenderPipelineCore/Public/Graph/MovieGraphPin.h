@@ -161,8 +161,16 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
 	bool IsConnectionToBranchAllowed(const UMovieGraphPin* OtherPin, FText& OutError) const;
 
+	/** Determines if this pin's direction is compatible with another pin's direction. One needs to be an input, and the other an output. */
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
 	bool IsPinDirectionCompatibleWith(const UMovieGraphPin* OtherPin) const;
+
+	/**
+	 * Determines if this pin's type is compatible with another pin's type. Generally the types have to match exactly in order to be compatible, but
+	 * there may be cases where different types can be used interchangeably.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
+	bool IsTypeCompatibleWith(const UMovieGraphPin* InOtherPin) const;
 
 public:
 	// The node that this pin belongs to.

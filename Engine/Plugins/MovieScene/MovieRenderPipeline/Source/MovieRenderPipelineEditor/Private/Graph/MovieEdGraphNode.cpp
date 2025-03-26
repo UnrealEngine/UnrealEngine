@@ -513,6 +513,16 @@ FString UMoviePipelineEdGraphNodeBase::GetPinTooltip(const UMovieGraphPin* InPin
 	{
 		TypeText = LOCTEXT("PinTypeTooltip_Wildcard", "Any");
 	}
+	else if (InPin->Properties.Type == EMovieGraphValueType::Float)
+	{
+		// Floats and doubles are compatible with each other in MRG, so to the user, make them both appear as "float" (and give the extra hint about
+		// precision for the people who really care)
+		TypeText = LOCTEXT("PinTypeTooltip_Float", "Float (single-precision)");
+	}
+	else if (InPin->Properties.Type == EMovieGraphValueType::Double)
+	{
+		TypeText = LOCTEXT("PinTypeTooltip_Double", "Float (double-precision)");
+	}
 	else
 	{
 		TypeText = StaticEnum<EMovieGraphValueType>()->GetDisplayNameTextByValue(static_cast<int64>(PinType));

@@ -1721,8 +1721,8 @@ void UMovieGraphConfig::CopyOverriddenProperties(UMovieGraphNode* FromNode, UMov
 						break;
 					}
 
-					// For the connected value to be used, the type must match and the node the value is originating from must be enabled
-					if ((ConnectedValuePin->Properties.Type == InputPin->Properties.Type) && ConnectedValuePin->Node && !ConnectedValuePin->Node->IsDisabled())
+					// For the connected value to be used, the types must be compatible and the node the value is originating from must be enabled
+					if (InputPin->IsTypeCompatibleWith(ConnectedValuePin) && ConnectedValuePin->Node && !ConnectedValuePin->Node->IsDisabled())
 					{
 						ConnectionPath.Add(ConnectedValuePin);
 					}
