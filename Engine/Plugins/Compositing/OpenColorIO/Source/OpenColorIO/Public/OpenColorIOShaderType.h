@@ -93,6 +93,9 @@ public:
 #endif // WITH_EDITOR
 		uint32 InTypeSize,
 		const FShaderParametersMetadata* InRootParametersMetadata = nullptr
+#if WITH_EDITOR
+		, GetPermutationIdStringType InGetPermutationIdStringRef = nullptr
+#endif // WITH_EDITOR
 		):
 		FShaderType(EShaderTypeForDynamicCast::OCIO, InTypeLayout, InName, InSourceFilename, InFunctionName, SF_Pixel, InTotalPermutationCount,
 			InConstructSerializedRef,
@@ -107,7 +110,11 @@ public:
 			InGetOverrideJobPriorityRef,
 #endif // WITH_EDITOR
 			InTypeSize,
-			InRootParametersMetadata)
+			InRootParametersMetadata
+#if WITH_EDITOR
+			, InGetPermutationIdStringRef
+#endif // WITH_EDITOR
+		)
 	{
 		check(InTotalPermutationCount == 1);
 	}

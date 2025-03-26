@@ -42,6 +42,7 @@
 #include "ShaderParameterMetadata.h"
 #include "ShaderParameters.h"
 #include "ShaderPermutation.h"
+#include "ShaderPermutationUtils.h"
 #include "Templates/RefCounting.h"
 #include "Templates/TypeHash.h"
 #include "Templates/UniquePtr.h"
@@ -811,14 +812,6 @@ inline int16 GetParameterIndex(const FShaderParameterBindings::FResourceParamete
 inline int16 GetParameterIndex(const FShaderParameterBindings::FBindlessResourceParameter& Parameter) { return Parameter.GlobalConstantOffset; }
 inline int16 GetParameterIndex(const FShaderParameterBindings::FParameterStructReference& Parameter) { return Parameter.BufferIndex; }
 
-// Flags that can specialize shader permutations compiled for specific platforms
-enum class EShaderPermutationFlags : uint32
-{
-	None = 0u,
-	HasEditorOnlyData = (1u << 0),
-};
-ENUM_CLASS_FLAGS(EShaderPermutationFlags);
-
 enum class EShaderPermutationPrecacheRequest : uint8
 {
 	Precached,			//< Permutation should be precached because it can be used at runtime
@@ -827,25 +820,6 @@ enum class EShaderPermutationPrecacheRequest : uint8
 };
 
 RENDERCORE_API EShaderPermutationFlags GetShaderPermutationFlags(const FPlatformTypeLayoutParameters& LayoutParams);
-
-struct FShaderPermutationParameters
-{
-	// Shader platform to compile to.
-	const EShaderPlatform Platform;
-
-	// Unique permutation identifier of the material shader type.
-	const int32 PermutationId;
-
-	// Flags that describe the permutation
-	const EShaderPermutationFlags Flags;
-
-	// Default to include editor-only shaders, to maintain backwards-compatibility
-	explicit FShaderPermutationParameters(EShaderPlatform InPlatform, int32 InPermutationId = 0, EShaderPermutationFlags InFlags = EShaderPermutationFlags::HasEditorOnlyData)
-		: Platform(InPlatform)
-		, PermutationId(InPermutationId)
-		, Flags(InFlags)
-	{}
-};
 
 namespace Freeze
 {
@@ -1297,6 +1271,7 @@ public:
 	typedef void (*ModifyCompilationEnvironmentType)(const FShaderPermutationParameters&, FShaderCompilerEnvironment&);
 	typedef bool (*ValidateCompiledResultType)(EShaderPlatform, const FShaderParameterMap&, TArray<FString>&);
 	typedef EShaderCompileJobPriority(*GetOverrideJobPriorityType)();
+	typedef void (*GetPermutationIdStringType)(int32 PermutationId, FString&, bool);
 #endif // WITH_EDITOR
 
 	/** @return The global shader factory list. */
@@ -1338,6 +1313,10 @@ public:
 #endif // WITH_EDITOR
 		uint32 InTypeSize,
 		const FShaderParametersMetadata* InRootParametersMetadata
+#if WITH_EDITOR
+		, GetPermutationIdStringType InGetPermutationIdStringRef = nullptr
+#endif
+
 	);
 
 	RENDERCORE_API virtual ~FShaderType();
@@ -1363,6 +1342,13 @@ public:
 
 	/** Returns a custom compile job priority or EShaderCompileJobPriority::None to ignore the customization. */
 	RENDERCORE_API EShaderCompileJobPriority GetOverrideJobPriority() const;
+
+	/**
+	 * Returns a string representation for the specified permutation Id.
+	 * @param PermutationId Zero based index in the half-open range [0, GetPermutationCount()).
+	 * @param bFullNames Specifies whether the full shader defines are meant to be included. If false, a short form is returned as comma-separated integers.
+	 */
+	RENDERCORE_API FString GetPermutationIdString(int32 PermutationId, bool bFullNames) const;
 #endif // WITH_EDITOR
 
 	RENDERCORE_API ERayTracingPayloadType GetRayTracingPayloadType(const int32 PermutationId) const;
@@ -1573,6 +1559,7 @@ private:
 	ModifyCompilationEnvironmentType ModifyCompilationEnvironmentRef;
 	ValidateCompiledResultType ValidateCompiledResultRef;
 	GetOverrideJobPriorityType GetOverrideJobPriorityRef;
+	GetPermutationIdStringType GetPermutationIdStringRef;
 #endif
 	const FShaderParametersMetadata* const RootParametersMetadata;
 
@@ -1654,6 +1641,11 @@ struct FShaderCompiledShaderInitializerType
 			const typename ShaderClass::FPermutationDomain PermutationVector(Parameters.PermutationId); \
 			PermutationVector.ModifyCompilationEnvironment(OutEnvironment); \
 			ShaderClass::ModifyCompilationEnvironment(static_cast<const typename ShaderClass::FPermutationParameters&>(Parameters), OutEnvironment); \
+		} \
+		static void GetPermutationIdStringImpl(int32 PermutationId, FString& OutString, bool bFullNames) \
+		{ \
+			const typename ShaderClass::FPermutationDomain PermutationVector(PermutationId); \
+			UE::ShaderPermutationUtils::FormatPermutationDomain(PermutationVector, OutString, bFullNames, nullptr); \
 		}
 #else
 	#define SHADER_DECLARE_EDITOR_VTABLE(ShaderClass)
@@ -1702,12 +1694,20 @@ struct FShaderCompiledShaderInitializerType
 	public:
 
 #if WITH_EDITOR
+
 #define SHADER_TYPE_EDITOR_VTABLE(ShaderClass) \
 	, ShaderClass::ModifyCompilationEnvironmentImpl \
 	, ShaderClass::ValidateCompiledResult \
 	, ShaderClass::GetOverrideJobPriority
+
+#define SHADER_TYPE_EDITOR_PERMUTATION_METADATA(ShaderClass) \
+	, ShaderClass::GetPermutationIdStringImpl
+
 #else
+
 #define SHADER_TYPE_EDITOR_VTABLE(ShaderClass)
+#define SHADER_TYPE_EDITOR_PERMUTATION_METADATA(ShaderClass)
+
 #endif
 
 #define SHADER_TYPE_VTABLE(ShaderClass) \
@@ -1736,6 +1736,7 @@ struct FShaderCompiledShaderInitializerType
 			SHADER_TYPE_VTABLE(ShaderClass), \
 			sizeof(ShaderClass), \
 			ShaderClass::GetRootParametersMetadata() \
+			SHADER_TYPE_EDITOR_PERMUTATION_METADATA(ShaderClass) \
 		); \
 		return StaticType; \
 	} \
@@ -1757,6 +1758,7 @@ struct FShaderCompiledShaderInitializerType
 			SHADER_TYPE_VTABLE(ShaderClass), \
 			sizeof(ShaderClass), \
 			ShaderClass::GetRootParametersMetadata() \
+			SHADER_TYPE_EDITOR_PERMUTATION_METADATA(ShaderClass) \
 		); \
 		return StaticType; \
 	} \
@@ -1778,6 +1780,7 @@ struct FShaderCompiledShaderInitializerType
 			SHADER_TYPE_VTABLE(ShaderClass), \
 			sizeof(ShaderClass), \
 			ShaderClass::GetRootParametersMetadata() \
+			SHADER_TYPE_EDITOR_PERMUTATION_METADATA(ShaderClass) \
 		); \
 		return StaticType; \
 	} \
@@ -1801,6 +1804,7 @@ struct FShaderCompiledShaderInitializerType
 			SHADER_TYPE_VTABLE(ShaderClass), \
 			sizeof(ShaderClass), \
 			ShaderClass::GetRootParametersMetadata() \
+			SHADER_TYPE_EDITOR_PERMUTATION_METADATA(ShaderClass) \
 		); \
 		return StaticType; \
 	} \
@@ -1822,10 +1826,105 @@ struct FShaderCompiledShaderInitializerType
 			SHADER_TYPE_VTABLE(ShaderClass), \
 			sizeof(ShaderClass), \
 			ShaderClass::GetRootParametersMetadata() \
+			SHADER_TYPE_EDITOR_PERMUTATION_METADATA(ShaderClass) \
 		); \
 		return StaticType; \
 	} \
 	TemplatePrefix FShaderTypeRegistration ShaderClass::ShaderTypeRegistration{TFunctionRef<::FShaderType&()>{ShaderClass::GetStaticType}};
+
+#if WITH_EDITOR
+
+#define IMPLEMENT_SHADER_TYPE_CONSTRUCTOR(ShaderClass, InShaderTypeForDynamicCast, InShaderClassUserFriendlyName) \
+	ShaderClass( \
+		FTypeLayoutDesc& InTypeLayout, \
+		const TCHAR* InName, \
+		const TCHAR* InSourceFilename, \
+		const TCHAR* InFunctionName, \
+		uint32 InFrequency, \
+		int32 InTotalPermutationCount, \
+		ConstructSerializedType InConstructSerializedRef, \
+		ConstructCompiledType InConstructCompiledRef, \
+		ShouldCompilePermutationType InShouldCompilePermutationRef, \
+		ShouldPrecachePermutationType InShouldPrecachePermutationRef, \
+		GetRayTracingPayloadTypeType InGetRayTracingPayloadTypeRef, \
+		GetShaderBindingLayoutType InGetShaderBindingLayoutTypeRef, \
+		ModifyCompilationEnvironmentType InModifyCompilationEnvironmentRef, \
+		ValidateCompiledResultType InValidateCompiledResultRef, \
+		GetOverrideJobPriorityType InGetOverrideJobPriorityRef, \
+		uint32 InTypeSize, \
+		const FShaderParametersMetadata* InRootParametersMetadata = nullptr, \
+		GetPermutationIdStringType InGetPermutationIdStringRef = nullptr \
+		): \
+		FShaderType( \
+			InShaderTypeForDynamicCast, \
+			InTypeLayout, \
+			InName, \
+			InSourceFilename, \
+			InFunctionName, \
+			InFrequency, \
+			InTotalPermutationCount, \
+			InConstructSerializedRef, \
+			InConstructCompiledRef, \
+			InShouldCompilePermutationRef, \
+			InShouldPrecachePermutationRef, \
+			InGetRayTracingPayloadTypeRef, \
+			InGetShaderBindingLayoutTypeRef, \
+			InModifyCompilationEnvironmentRef, \
+			InValidateCompiledResultRef, \
+			InGetOverrideJobPriorityRef, \
+			InTypeSize, \
+			InRootParametersMetadata, \
+			InGetPermutationIdStringRef \
+		) \
+	{ \
+		checkf(FPaths::GetExtension(InSourceFilename) == TEXT("usf"), \
+			TEXT("Incorrect virtual shader path extension for %s '%s': Only .usf files should be compiled."), \
+			InShaderClassUserFriendlyName, InSourceFilename); \
+	}
+
+#else
+
+#define IMPLEMENT_SHADER_TYPE_CONSTRUCTOR(ShaderClass, InShaderTypeForDynamicCast, InShaderClassUserFriendlyName) \
+	ShaderClass( \
+		FTypeLayoutDesc& InTypeLayout, \
+		const TCHAR* InName, \
+		const TCHAR* InSourceFilename, \
+		const TCHAR* InFunctionName, \
+		uint32 InFrequency, \
+		int32 InTotalPermutationCount, \
+		ConstructSerializedType InConstructSerializedRef, \
+		ConstructCompiledType InConstructCompiledRef, \
+		ShouldCompilePermutationType InShouldCompilePermutationRef, \
+		ShouldPrecachePermutationType InShouldPrecachePermutationRef, \
+		GetRayTracingPayloadTypeType InGetRayTracingPayloadTypeRef, \
+		GetShaderBindingLayoutType InGetShaderBindingLayoutTypeRef, \
+		uint32 InTypeSize, \
+		const FShaderParametersMetadata* InRootParametersMetadata = nullptr \
+		): \
+		FShaderType( \
+			InShaderTypeForDynamicCast, \
+			InTypeLayout, \
+			InName, \
+			InSourceFilename, \
+			InFunctionName, \
+			InFrequency, \
+			InTotalPermutationCount, \
+			InConstructSerializedRef, \
+			InConstructCompiledRef, \
+			InShouldCompilePermutationRef, \
+			InShouldPrecachePermutationRef, \
+			InGetRayTracingPayloadTypeRef, \
+			InGetShaderBindingLayoutTypeRef, \
+			InTypeSize, \
+			InRootParametersMetadata \
+		) \
+	{ \
+		checkf(FPaths::GetExtension(InSourceFilename) == TEXT("usf"), \
+			TEXT("Incorrect virtual shader path extension for %s '%s': Only .usf files should be compiled."), \
+			InShaderClassUserFriendlyName, InSourceFilename); \
+	}
+
+#endif // WITH_EDITOR
 
 // Binding of a set of shader stages in a single pipeline
 class FShaderPipelineType

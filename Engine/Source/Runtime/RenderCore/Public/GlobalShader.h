@@ -90,48 +90,7 @@ public:
 
 	typedef FShader::CompiledShaderInitializerType CompiledShaderInitializerType;
 
-	FGlobalShaderType(
-		FTypeLayoutDesc& InTypeLayout,
-		const TCHAR* InName,
-		const TCHAR* InSourceFilename,
-		const TCHAR* InFunctionName,
-		uint32 InFrequency,
-		int32 InTotalPermutationCount,
-		ConstructSerializedType InConstructSerializedRef,
-		ConstructCompiledType InConstructCompiledRef,
-		ShouldCompilePermutationType InShouldCompilePermutationRef,
-		ShouldPrecachePermutationType InShouldPrecachePermutationRef,
-		GetRayTracingPayloadTypeType InGetRayTracingPayloadTypeRef,
-		GetShaderBindingLayoutType InGetShaderBindingLayoutTypeRef,
-#if WITH_EDITOR
-		ModifyCompilationEnvironmentType InModifyCompilationEnvironmentRef,
-		ValidateCompiledResultType InValidateCompiledResultRef,
-		GetOverrideJobPriorityType InGetOverrideJobPriorityRef,
-#endif // WITH_EDITOR
-		uint32 InTypeSize,
-		const FShaderParametersMetadata* InRootParametersMetadata = nullptr
-		):
-		FShaderType(EShaderTypeForDynamicCast::Global, InTypeLayout, InName, InSourceFilename, InFunctionName, InFrequency, InTotalPermutationCount,
-			InConstructSerializedRef,
-			InConstructCompiledRef,
-			InShouldCompilePermutationRef,
-			InShouldPrecachePermutationRef,
-			InGetRayTracingPayloadTypeRef,
-			InGetShaderBindingLayoutTypeRef,
-#if WITH_EDITOR
-			InModifyCompilationEnvironmentRef,
-			InValidateCompiledResultRef,
-			InGetOverrideJobPriorityRef,
-#endif // WITH_EDITOR
-			InTypeSize,
-			InRootParametersMetadata
-		)
-	{
-		checkf(FPaths::GetExtension(InSourceFilename) == TEXT("usf"),
-			TEXT("Incorrect virtual shader path extension for global shader '%s': Only .usf files should be "
-			     "compiled."),
-			InSourceFilename);
-	}
+	IMPLEMENT_SHADER_TYPE_CONSTRUCTOR(FGlobalShaderType, EShaderTypeForDynamicCast::Global, TEXT("global shader"));
 
 	/**
 	 * Checks if the shader type should be cached for a particular platform.

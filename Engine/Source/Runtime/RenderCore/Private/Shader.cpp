@@ -255,31 +255,35 @@ FShaderType::FShaderType(
 #endif // WITH_EDITOR
 	uint32 InTypeSize,
 	const FShaderParametersMetadata* InRootParametersMetadata
-):
-	ShaderTypeForDynamicCast(InShaderTypeForDynamicCast),
-	TypeLayout(&InTypeLayout),
-	Name(InName),
-	TypeName(InName),
-	HashedName(TypeName),
-	HashedSourceFilename(InSourceFilename),
-	SourceFilename(InSourceFilename),
-	FunctionName(InFunctionName),
-	Frequency(InFrequency),
-	TypeSize(InTypeSize),
-	TotalPermutationCount(InTotalPermutationCount),
-	ConstructSerializedRef(InConstructSerializedRef),
-	ConstructCompiledRef(InConstructCompiledRef),
-	ShouldCompilePermutationRef(InShouldCompilePermutationRef),
-	ShouldPrecachePermutationRef(InShouldPrecachePermutationRef),
-	GetRayTracingPayloadTypeRef(InGetRayTracingPayloadTypeRef),
-	GetShaderBindingLayoutTypeRef(InGetShaderBindingLayoutTypeRef),
 #if WITH_EDITOR
-	ModifyCompilationEnvironmentRef(InModifyCompilationEnvironmentRef),
-	ValidateCompiledResultRef(InValidateCompiledResultRef),
-	GetOverrideJobPriorityRef(InGetOverrideJobPriorityRef),
+	, GetPermutationIdStringType InGetPermutationIdStringRef
+#endif
+)
+	: ShaderTypeForDynamicCast(InShaderTypeForDynamicCast)
+	, TypeLayout(&InTypeLayout)
+	, Name(InName)
+	, TypeName(InName)
+	, HashedName(TypeName)
+	, HashedSourceFilename(InSourceFilename)
+	, SourceFilename(InSourceFilename)
+	, FunctionName(InFunctionName)
+	, Frequency(InFrequency)
+	, TypeSize(InTypeSize)
+	, TotalPermutationCount(InTotalPermutationCount)
+	, ConstructSerializedRef(InConstructSerializedRef)
+	, ConstructCompiledRef(InConstructCompiledRef)
+	, ShouldCompilePermutationRef(InShouldCompilePermutationRef)
+	, ShouldPrecachePermutationRef(InShouldPrecachePermutationRef)
+	, GetRayTracingPayloadTypeRef(InGetRayTracingPayloadTypeRef)
+	, GetShaderBindingLayoutTypeRef(InGetShaderBindingLayoutTypeRef)
+#if WITH_EDITOR
+	, ModifyCompilationEnvironmentRef(InModifyCompilationEnvironmentRef)
+	, ValidateCompiledResultRef(InValidateCompiledResultRef)
+	, GetOverrideJobPriorityRef(InGetOverrideJobPriorityRef)
+	, GetPermutationIdStringRef(InGetPermutationIdStringRef)
 #endif // WITH_EDITOR
-	RootParametersMetadata(InRootParametersMetadata),
-	GlobalListLink(this)
+	, RootParametersMetadata(InRootParametersMetadata)
+	, GlobalListLink(this)
 {
 	FTypeLayoutDesc::Register(InTypeLayout);
 
@@ -529,6 +533,18 @@ void FShaderType::UpdateReferencedUniformBufferNames(const TMap<FString, TArray<
 {
 	ReferencedUniformBuffers.Empty();
 	GenerateReferencedUniformBuffers(SourceFilename, Name, ShaderFileToUniformBufferVariables, ReferencedUniformBuffers);
+}
+
+FString FShaderType::GetPermutationIdString(int32 PermutationId, bool bFullNames) const
+{
+	// This function is for diagnostics only, so ignore it if the shader type did not initialize its format string
+	if (GetPermutationIdStringRef)
+	{
+		FString PermutationIdentifier;
+		(*GetPermutationIdStringRef)(PermutationId, PermutationIdentifier, bFullNames);
+		return PermutationIdentifier;
+	}
+	return FString();
 }
 #endif // WITH_EDITOR
 
