@@ -18,7 +18,7 @@ class FMemTagTableViewPresets
 public:
 	static TSharedRef<ITableTreeViewPreset> CreateDefaultViewPreset(SMemTagTreeView& TableTreeView);
 	static TSharedRef<ITableTreeViewPreset> CreateDiffViewPreset(SMemTagTreeView& TableTreeView);
-	static TSharedRef<ITableTreeViewPreset> CreateMinMaxViewPreset(SMemTagTreeView& TableTreeView);
+	static TSharedRef<ITableTreeViewPreset> CreateTimeRangeViewPreset(SMemTagTreeView& TableTreeView);
 };
 
 } // namespace UE::Insights::MemoryProfiler

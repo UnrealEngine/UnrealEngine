@@ -8,7 +8,9 @@
 
 // TraceInsights
 #include "Insights/MemoryProfiler/ViewModels/MemTagTable.h"
+#include "Insights/MemoryProfiler/Widgets/SMemoryProfilerWindow.h"
 #include "Insights/MemoryProfiler/Widgets/SMemTagTreeView.h"
+#include "Insights/TimingProfiler/ViewModels/TimeMarker.h"
 
 #define LOCTEXT_NAMESPACE "UE::Insights::MemoryProfiler::SMemTagTableTreeView"
 
@@ -25,11 +27,11 @@ TSharedRef<ITableTreeViewPreset> FMemTagTableViewPresets::CreateDefaultViewPrese
 	public:
 		virtual FText GetName() const override
 		{
-			return LOCTEXT("Default_PresetName", "Default");
+			return LOCTEXT("Default_PresetName", "Time A");
 		}
 		virtual FText GetToolTip() const override
 		{
-			return LOCTEXT("Default_PresetToolTip", "Default View\nConfigure the tree view to show the default LLM tags info.");
+			return LOCTEXT("Default_PresetToolTip", "Time A View\nConfigure the tree view to show the LLM tags and their values at time A.");
 		}
 		virtual FName GetSortColumn() const override
 		{
@@ -51,6 +53,18 @@ TSharedRef<ITableTreeViewPreset> FMemTagTableViewPresets::CreateDefaultViewPrese
 			InOutConfigSet.Add({ FTable::GetHierarchyColumnId(),          true, 400.0f });
 			InOutConfigSet.Add({ FMemTagTableColumns::SizeAColumnId,      true, 100.0f });
 			InOutConfigSet.Add({ FMemTagTableColumns::SizeBudgetColumnId, true, 100.0f });
+		}
+		virtual void OnAppliedToView(STableTreeView& TableTreeView) const override
+		{
+			SMemTagTreeView& MemTagTreeView = (SMemTagTreeView&)TableTreeView;
+			TSharedPtr<SMemoryProfilerWindow> ProfilerWindow = MemTagTreeView.GetProfilerWindow();
+			if (ProfilerWindow.IsValid())
+			{
+				const TSharedRef<TimingProfiler::FTimeMarker>& MarkerA = ProfilerWindow->GetCustomTimeMarker(0);
+				MarkerA->SetVisibility(true);
+				const TSharedRef<TimingProfiler::FTimeMarker>& MarkerB = ProfilerWindow->GetCustomTimeMarker(1);
+				MarkerB->SetVisibility(false);
+			}
 		}
 	};
 	return MakeShared<FDefaultViewPreset>();
@@ -95,25 +109,37 @@ TSharedRef<ITableTreeViewPreset> FMemTagTableViewPresets::CreateDiffViewPreset(S
 			InOutConfigSet.Add({ FMemTagTableColumns::SizeDiffColumnId,   true, 80.0f });
 			InOutConfigSet.Add({ FMemTagTableColumns::SizeBudgetColumnId, true, 80.0f });
 		}
+		virtual void OnAppliedToView(STableTreeView& TableTreeView) const override
+		{
+			SMemTagTreeView& MemTagTreeView = (SMemTagTreeView&)TableTreeView;
+			TSharedPtr<SMemoryProfilerWindow> ProfilerWindow = MemTagTreeView.GetProfilerWindow();
+			if (ProfilerWindow.IsValid())
+			{
+				const TSharedRef<TimingProfiler::FTimeMarker>& MarkerA = ProfilerWindow->GetCustomTimeMarker(0);
+				MarkerA->SetVisibility(true);
+				const TSharedRef<TimingProfiler::FTimeMarker>& MarkerB = ProfilerWindow->GetCustomTimeMarker(1);
+				MarkerB->SetVisibility(true);
+			}
+		}
 	};
 	return MakeShared<FDiffViewPreset>();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
-// Min-Max View
+// Time Range View
 
-TSharedRef<ITableTreeViewPreset> FMemTagTableViewPresets::CreateMinMaxViewPreset(SMemTagTreeView& TableTreeView)
+TSharedRef<ITableTreeViewPreset> FMemTagTableViewPresets::CreateTimeRangeViewPreset(SMemTagTreeView& TableTreeView)
 {
-	class FMinMaxViewPreset : public ITableTreeViewPreset
+	class FTimeRangeViewPreset : public ITableTreeViewPreset
 	{
 	public:
 		virtual FText GetName() const override
 		{
-			return LOCTEXT("MinMax_PresetName", "Min-Max");
+			return LOCTEXT("TimeRange_PresetName", "Time Range");
 		}
 		virtual FText GetToolTip() const override
 		{
-			return LOCTEXT("MinMax_PresetToolTip", "Min-Max View\nConfigure the tree view to investigate the aggregated LLM stats for the selected time region.");
+			return LOCTEXT("TimeRange_PresetToolTip", "Time Range View\nConfigure the tree view to investigate the aggregated LLM stats for the selected time range.");
 		}
 		virtual FName GetSortColumn() const override
 		{
@@ -138,8 +164,20 @@ TSharedRef<ITableTreeViewPreset> FMemTagTableViewPresets::CreateMinMaxViewPreset
 			InOutConfigSet.Add({ FMemTagTableColumns::SizeAverageColumnId, true, 80.0f });
 			InOutConfigSet.Add({ FMemTagTableColumns::SizeBudgetColumnId,  true, 80.0f });
 		}
+		virtual void OnAppliedToView(STableTreeView& TableTreeView) const override
+		{
+			SMemTagTreeView& MemTagTreeView = (SMemTagTreeView&)TableTreeView;
+			TSharedPtr<SMemoryProfilerWindow> ProfilerWindow = MemTagTreeView.GetProfilerWindow();
+			if (ProfilerWindow.IsValid())
+			{
+				const TSharedRef<TimingProfiler::FTimeMarker>& MarkerA = ProfilerWindow->GetCustomTimeMarker(0);
+				MarkerA->SetVisibility(false);
+				const TSharedRef<TimingProfiler::FTimeMarker>& MarkerB = ProfilerWindow->GetCustomTimeMarker(1);
+				MarkerB->SetVisibility(false);
+			}
+		}
 	};
-	return MakeShared<FMinMaxViewPreset>();
+	return MakeShared<FTimeRangeViewPreset>();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

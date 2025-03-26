@@ -3929,6 +3929,8 @@ void STableTreeView::ApplyViewPreset(const ITableTreeViewPreset& InPreset)
 	TArray<FTableColumnConfig > ColumnConfigSet;
 	InPreset.GetColumnConfigSet(ColumnConfigSet);
 	ApplyColumnConfig(ColumnConfigSet);
+
+	InPreset.OnAppliedToView(*this);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -3997,7 +3999,7 @@ FText STableTreeView::ViewPreset_GetSelectedToolTipText() const
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
-void STableTreeView::ConstructViewPreset(TSharedPtr<SHorizontalBox> Box)
+void STableTreeView::ConstructViewPreset(TSharedPtr<SHorizontalBox> Box, float MinDesiredWidth)
 {
 	Box->AddSlot()
 		.AutoWidth()
@@ -4005,7 +4007,7 @@ void STableTreeView::ConstructViewPreset(TSharedPtr<SHorizontalBox> Box)
 		.Padding(0.0f, 0.0f, 4.0f, 0.0f)
 		[
 			SNew(STextBlock)
-			.Text(LOCTEXT("Preset", "Preset:"))
+			.Text(LOCTEXT("View", "View:"))
 		];
 
 	Box->AddSlot()
@@ -4013,6 +4015,7 @@ void STableTreeView::ConstructViewPreset(TSharedPtr<SHorizontalBox> Box)
 		.VAlign(VAlign_Center)
 		[
 			SNew(SBox)
+			.MinDesiredWidth(MinDesiredWidth)
 			[
 				SAssignNew(PresetComboBox, SComboBox<TSharedRef<ITableTreeViewPreset>>)
 				.ToolTipText(this, &STableTreeView::ViewPreset_GetSelectedToolTipText)

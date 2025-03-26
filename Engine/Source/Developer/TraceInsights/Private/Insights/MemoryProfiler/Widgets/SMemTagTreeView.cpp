@@ -1067,7 +1067,7 @@ void SMemTagTreeView::InitAvailableViewPresets()
 {
 	AvailableViewPresets.Add(FMemTagTableViewPresets::CreateDefaultViewPreset(*this));
 	AvailableViewPresets.Add(FMemTagTableViewPresets::CreateDiffViewPreset(*this));
-	AvailableViewPresets.Add(FMemTagTableViewPresets::CreateMinMaxViewPreset(*this));
+	AvailableViewPresets.Add(FMemTagTableViewPresets::CreateTimeRangeViewPreset(*this));
 
 	SelectedViewPreset = AvailableViewPresets[0];
 }

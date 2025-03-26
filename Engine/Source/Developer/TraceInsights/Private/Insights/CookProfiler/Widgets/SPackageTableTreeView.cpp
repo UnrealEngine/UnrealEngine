@@ -189,44 +189,8 @@ BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
 TSharedPtr<SWidget> SPackageTableTreeView::ConstructToolbar()
 {
 	TSharedPtr<SHorizontalBox> Box = SNew(SHorizontalBox);
-
-	Box->AddSlot()
-		.AutoWidth()
-		.VAlign(VAlign_Center)
-		.Padding(0.0f, 0.0f, 4.0f, 0.0f)
-		[
-			SNew(STextBlock)
-			.Text(LOCTEXT("Preset", "Preset:"))
-		];
-
-	Box->AddSlot()
-		.AutoWidth()
-		.VAlign(VAlign_Center)
-		[
-			SNew(SBox)
-			.MinDesiredWidth(150.0f)
-			[
-				SAssignNew(PresetComboBox, SComboBox<TSharedRef<ITableTreeViewPreset>>)
-				.ToolTipText(this, &SPackageTableTreeView::ViewPreset_GetSelectedToolTipText)
-				.OptionsSource(GetAvailableViewPresets())
-				.OnSelectionChanged(this, &SPackageTableTreeView::ViewPreset_OnSelectionChanged)
-				.InitiallySelectedItem(SelectedViewPreset)
-				.OnGenerateWidget(this, &SPackageTableTreeView::ViewPreset_OnGenerateWidget)
-				[
-					SNew(STextBlock)
-					.Text(this, &SPackageTableTreeView::ViewPreset_GetSelectedText)
-				]
-			]
-		];
-
+	ConstructViewPreset(Box, 128.0f);
 	return Box;
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-TSharedPtr<SWidget> SPackageTableTreeView::ConstructFooter()
-{
-	return nullptr;
 }
 END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 

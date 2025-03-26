@@ -66,6 +66,8 @@ struct TRACEINSIGHTSCORE_API FTableColumnConfig
 	float Width;
 };
 
+class STableTreeView;
+
 class TRACEINSIGHTSCORE_API ITableTreeViewPreset
 {
 public:
@@ -75,6 +77,7 @@ public:
 	virtual EColumnSortMode::Type GetSortMode() const = 0;
 	virtual void SetCurrentGroupings(const TArray<TSharedPtr<FTreeNodeGrouping>>& InAvailableGroupings, TArray<TSharedPtr<FTreeNodeGrouping>>& InOutCurrentGroupings) const = 0;
 	virtual void GetColumnConfigSet(TArray<FTableColumnConfig>& InOutConfigSet) const = 0;
+	virtual void OnAppliedToView(STableTreeView& TableTreeView) const {}
 };
 
 class TRACEINSIGHTSCORE_API FTableTaskCancellationToken
@@ -475,7 +478,7 @@ protected:
 	TSharedRef<SWidget> ViewPreset_OnGenerateWidget(TSharedRef<ITableTreeViewPreset> InPreset);
 	FText ViewPreset_GetSelectedText() const;
 	FText ViewPreset_GetSelectedToolTipText() const;
-	void ConstructViewPreset(TSharedPtr<SHorizontalBox> InHorizontalBox);
+	void ConstructViewPreset(TSharedPtr<SHorizontalBox> InHorizontalBox, float InMinDesiredWidth = 50.0f);
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 

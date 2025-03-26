@@ -37,7 +37,6 @@ public:
 	void Construct(const FArguments& InArgs, TSharedPtr<FPackageTable> InTablePtr);
 
 	virtual TSharedPtr<SWidget> ConstructToolbar() override;
-	virtual TSharedPtr<SWidget> ConstructFooter() override;
 
 	TSharedPtr<FPackageTable> GetPackageTable() { return StaticCastSharedPtr<FPackageTable>(GetTable()); }
 	const TSharedPtr<FPackageTable> GetPackageTable() const { return StaticCastSharedPtr<FPackageTable>(GetTable()); }
