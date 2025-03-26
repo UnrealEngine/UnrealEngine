@@ -113,6 +113,12 @@ const FSlateBrush* SMuteColumnWidget::GetActiveBrush() const
 	return FAppStyle::Get().GetBrush(NAME_MutedBrush);
 }
 
+const FSlateBrush* SMuteColumnWidget::GetInactiveBrush() const
+{
+	static const FName NAME_NotMutedBrush = TEXT("Level.VisibleIcon16x");
+	return FAppStyle::Get().GetBrush(NAME_NotMutedBrush);
+}
+
 #undef LOCTEXT_NAMESPACE
 
 } // namespace UE::Sequencer

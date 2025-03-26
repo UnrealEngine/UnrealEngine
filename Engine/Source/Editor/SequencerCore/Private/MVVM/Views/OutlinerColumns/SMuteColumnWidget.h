@@ -42,6 +42,9 @@ protected:
 	/** Returns the brush to display when this item is muted. */
 	virtual const FSlateBrush* GetActiveBrush() const override;
 
+	/** Returns the brush to display when this item is not muted. */
+	virtual const FSlateBrush* GetInactiveBrush() const override;
+
 private:
 
 	void SetIsActive_Internal(const FViewModelPtr& ViewModel, const bool bInIsActive);

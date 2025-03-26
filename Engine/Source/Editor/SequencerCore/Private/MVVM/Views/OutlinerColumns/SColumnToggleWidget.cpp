@@ -78,6 +78,8 @@ void SColumnToggleWidget::Construct(
 	bIsImplicitlyActive = false;
 
 	ActiveBrush = GetActiveBrush();
+	InactiveBrush = GetInactiveBrush();
+
 	SetCanTick(true);
 
 	static const FName NAME_ChildActiveBrush = TEXT("Sequencer.Column.CheckBoxIndeterminate");
@@ -149,16 +151,25 @@ FSlateColor SColumnToggleWidget::GetImageColorAndOpacity() const
 
 const FSlateBrush* SColumnToggleWidget::GetBrush() const
 {
-	if (bIsChildActive
-		&& !bIsActive
-		&& !bIsMouseOverWidget)
+	if (!bIsActive && !bIsImplicitlyActive)
 	{
-		return ChildActiveBrush;
+		if (bIsChildActive)
+		{
+			if (bIsMouseOverWidget)
+			{
+				return ActiveBrush;
+			}
+
+			return ChildActiveBrush;
+		}
+
+		if (InactiveBrush)
+		{
+			return InactiveBrush;
+		}
 	}
-	else
-	{
-		return ActiveBrush;
-	}
+
+	return ActiveBrush;
 }
 
 FReply SColumnToggleWidget::OnDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)

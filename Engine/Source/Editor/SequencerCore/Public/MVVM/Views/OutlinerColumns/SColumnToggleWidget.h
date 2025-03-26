@@ -65,6 +65,9 @@ protected:
 	/** Returns the brush to be used to represent a widget is active. */
 	virtual const FSlateBrush* GetActiveBrush() const = 0;
 
+	/** Returns the brush to be used to represent a widget is inactive. If Null, will use the active brush. */
+	virtual const FSlateBrush* GetInactiveBrush() const { return nullptr; }
+
 protected:
 	
 
@@ -121,8 +124,9 @@ protected:
 private:
 
 	/** Brushes for the various states of active widgets. */
-	const FSlateBrush* ActiveBrush;
-	const FSlateBrush* ChildActiveBrush;
+	const FSlateBrush* ActiveBrush = nullptr;
+	const FSlateBrush* InactiveBrush = nullptr;
+	const FSlateBrush* ChildActiveBrush = nullptr;
 
 	/** Scoped undo transaction. */
 	TUniquePtr<FScopedTransaction> UndoTransaction;
