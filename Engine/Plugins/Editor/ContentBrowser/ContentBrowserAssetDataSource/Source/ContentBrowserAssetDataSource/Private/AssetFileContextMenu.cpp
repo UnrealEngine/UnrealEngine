@@ -156,7 +156,7 @@ bool FAssetFileContextMenu::AddImportedAssetMenuOptions(UToolMenu* Menu)
 								NAME_None,
 								ReimportLabel,
 								ReimportLabelTooltip,
-								FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Import"),
+								FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Reimport"),
 								FUIAction(
 									FExecuteAction::CreateSP(this, &FAssetFileContextMenu::ExecuteReimportWithNewFile, SourceFileIndex),
 									FCanExecuteAction()
@@ -169,7 +169,7 @@ bool FAssetFileContextMenu::AddImportedAssetMenuOptions(UToolMenu* Menu)
 								NAME_None,
 								ReimportLabel,
 								ReimportLabelTooltip,
-								FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Import"),
+								FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Reimport"),
 								FUIAction(
 									FExecuteAction::CreateSP(this, &FAssetFileContextMenu::ExecuteReimport, SourceFileIndex),
 									FCanExecuteAction()
@@ -195,7 +195,7 @@ bool FAssetFileContextMenu::AddImportedAssetMenuOptions(UToolMenu* Menu)
 					FText(),
 					FNewToolMenuDelegate::CreateLambda(CreateSubMenu, false),
 					false,
-					FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Import"));
+					FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Reimport"));
 				//With new file
 				Section.AddSubMenu(
 					"ReimportWithNewFile",
@@ -203,7 +203,7 @@ bool FAssetFileContextMenu::AddImportedAssetMenuOptions(UToolMenu* Menu)
 					FText(),
 					FNewToolMenuDelegate::CreateLambda(CreateSubMenu, true),
 					false,
-					FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Import"));
+					FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Reimport"));
 			}
 			else
 			{
@@ -211,7 +211,7 @@ bool FAssetFileContextMenu::AddImportedAssetMenuOptions(UToolMenu* Menu)
 					"Reimport",
 					LOCTEXT("Reimport", "Reimport"),
 					LOCTEXT("ReimportTooltip", "Reimport the selected asset(s) from the source file on disk."),
-					FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Import"),
+					FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Reimport"),
 					FUIAction(
 						FExecuteAction::CreateSP(this, &FAssetFileContextMenu::ExecuteReimport, (int32)INDEX_NONE),
 						FCanExecuteAction::CreateSP(this, &FAssetFileContextMenu::CanExecuteReimportAssetActions, ResolvedFilePaths)
@@ -224,7 +224,7 @@ bool FAssetFileContextMenu::AddImportedAssetMenuOptions(UToolMenu* Menu)
 						"ReimportWithNewFile",
 						LOCTEXT("ReimportWithNewFile", "Reimport With New File"),
 						LOCTEXT("ReimportWithNewFileTooltip", "Reimport the selected asset from a new source file on disk."),
-						FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Import"),
+						FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Reimport"),
 						FUIAction(
 							FExecuteAction::CreateSP(this, &FAssetFileContextMenu::ExecuteReimportWithNewFile, (int32)INDEX_NONE),
 							FCanExecuteAction::CreateSP(this, &FAssetFileContextMenu::CanExecuteReimportAssetActions, ResolvedFilePaths)

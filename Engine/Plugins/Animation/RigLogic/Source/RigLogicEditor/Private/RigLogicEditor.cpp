@@ -86,7 +86,7 @@ void FRigLogicEditor::GetDNAMenu(FMenuBuilder& MenuBuilder, const TArray<FAssetD
 	MenuBuilder.AddMenuEntry(
 		LOCTEXT("Reimport DNA", "Reimport existing DNA File"),
 		LOCTEXT("ReimportDNA_Tooltip ", "Reimport DNA"),
-		FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Import"),
+		FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Reimport"),
 		FUIAction(FExecuteAction::CreateStatic(&FRigLogicEditor::ExecuteDNAReimport, static_cast<UObject*>(Mesh)))
 	);
 }

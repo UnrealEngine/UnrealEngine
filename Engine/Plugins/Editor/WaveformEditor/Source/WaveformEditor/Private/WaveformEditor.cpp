@@ -530,7 +530,7 @@ bool FWaveformEditor::RegisterToolbar()
 					Commands.ReimportAsset,
 					FText(),
 					TAttribute< FText >::CreateRaw(LockedObserver.Get(), &FWaveformEditor::GetReimportButtonToolTip),
-					FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Import"));
+					FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Reimport"));
 
 				InSection.AddEntry(ReimportEntry);
 			}
@@ -548,7 +548,7 @@ bool FWaveformEditor::RegisterToolbar()
 					FNewToolMenuChoice(FOnGetContent::CreateSP(LockedObserver.Get(), &FWaveformEditor::GenerateImportOptionsMenu)),
 					LOCTEXT("ReimportOptions_Label", "Reimport Options"),
 					LOCTEXT("ReimportOptions_ToolTip", "Reimport options for this USoundWave"),
-					FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Import"),
+					FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Reimport"),
 					true
 				);
 

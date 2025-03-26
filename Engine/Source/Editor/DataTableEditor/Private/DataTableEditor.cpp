@@ -573,7 +573,7 @@ void FDataTableEditor::FillToolbar(FToolBarBuilder& ToolbarBuilder)
 			NAME_None,
 			LOCTEXT("ReimportText", "Reimport"),
 			LOCTEXT("ReimportTooltip", "Reimport this DataTable"),
-			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Import"));
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Reimport"));
 
 		ToolbarBuilder.AddSeparator();
 
