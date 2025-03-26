@@ -829,34 +829,40 @@ namespace UnrealConversionUtils
 	}
 
 
-	void ConvertSkeletalMeshFromRuntimeData(USkeletalMesh& SkeletalMesh, int32 LODIndex, int32 SectionIndex, UModelResources* ModelResources, mu::FMesh& Result)
+	UE::Tasks::FTask ConvertSkeletalMeshFromRuntimeData(USkeletalMesh* SkeletalMesh, int32 LODIndex, int32 SectionIndex, UModelResources* ModelResources, mu::FMesh* Result)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(ConvertSkeletalMeshFromRuntimeData);
 
-		FSkeletalMeshRenderData* Data = SkeletalMesh.GetResourceForRendering();
+		if (!SkeletalMesh || !Result)
+		{
+			ensure(false);
+			return UE::Tasks::MakeCompletedTask<void>();
+		}
+
+		FSkeletalMeshRenderData* Data = SkeletalMesh->GetResourceForRendering();
 
 		if (!Data->LODRenderData.IsValidIndex(LODIndex))
 		{
 			// This may happen if we are requesting a LOD that is not present in the provided mesh.
 			// TODO: an empty mesh is returned, but should we use the last LOD instead?
 			UE_LOG(LogMutable, Warning, TEXT("Trying to convert mesh [%s] LOD %d but it only has %d LODs"), 
-				*SkeletalMesh.GetName(), LODIndex, Data->LODRenderData.Num() );
+				*SkeletalMesh->GetName(), LODIndex, Data->LODRenderData.Num() );
 
-			return;
+			return UE::Tasks::MakeCompletedTask<void>();
 		}
 
-		FSkeletalMeshLODRenderData& LOD = Data->LODRenderData[LODIndex];
+		FSkeletalMeshLODRenderData* LOD = &Data->LODRenderData[LODIndex];
 
-		if (!LOD.RenderSections.IsValidIndex(SectionIndex))
+		if (!LOD->RenderSections.IsValidIndex(SectionIndex))
 		{
 			// This may happen in the provided mesh in the parameter value doesn't have the expected number of sections
 			UE_LOG(LogMutable, Warning, TEXT("Trying to convert mesh [%s] section %d in LOD %d but it only has %d sections"),
-				*SkeletalMesh.GetName(), SectionIndex, LODIndex, LOD.RenderSections.Num());
+				*SkeletalMesh->GetName(), SectionIndex, LODIndex, LOD->RenderSections.Num());
 
-			return;
+			return UE::Tasks::MakeCompletedTask<void>();
 		}
 
-		const FSkelMeshRenderSection& Section = LOD.RenderSections[SectionIndex];
+		const FSkelMeshRenderSection& Section = LOD->RenderSections[SectionIndex];
 
 		// Skeleton data
 		bool bBoneMapModified = false;
@@ -866,21 +872,21 @@ namespace UnrealConversionUtils
 		bool bIgnoreSkeleton = false;
 		if (!bIgnoreSkeleton)
 		{
-			USkeleton* Skeleton = SkeletalMesh.GetSkeleton();
+			USkeleton* Skeleton = SkeletalMesh->GetSkeleton();
 			if (!Skeleton)
 			{
 				ensure(false);
-				return;
+				return UE::Tasks::MakeCompletedTask<void>();
 			}
 
 			// Add the skeleton to the list of referenced skeletons and add its index to the mesh
 			if (ModelResources)
 			{
 				const int32 SkeletonID = ModelResources->Skeletons.AddUnique(Skeleton);
-				Result.AddSkeletonID(SkeletonID);
+				Result->AddSkeletonID(SkeletonID);
 			}
 
-			const TArray<uint16>& SourceRequiredBones = LOD.RequiredBones;
+			const TArray<uint16>& SourceRequiredBones = LOD->RequiredBones;
 
 			// Build RequiredBones array
 			TArray<FBoneIndexType> RequiredBones;
@@ -907,10 +913,10 @@ namespace UnrealConversionUtils
 
 			// Create the skeleton, poses, and BoneMap for this mesh
 			TSharedPtr<mu::FSkeleton> MutableSkeleton = MakeShared<mu::FSkeleton>();
-			Result.SetSkeleton(MutableSkeleton);
+			Result->SetSkeleton(MutableSkeleton);
 
 			const int32 NumRequiredBones = RequiredBones.Num();
-			Result.SetBonePoseCount(NumRequiredBones);
+			Result->SetBonePoseCount(NumRequiredBones);
 			MutableSkeleton->SetBoneCount(NumRequiredBones);
 
 			// MutableBoneMap will not keep an index to the Skeleton, but to the BoneName
@@ -920,7 +926,7 @@ namespace UnrealConversionUtils
 			TArray<FMatrix> ComposedRefPoseMatrices;
 			ComposedRefPoseMatrices.SetNum(NumRequiredBones);
 
-			const TArray<FMeshBoneInfo>& RefBoneInfo = SkeletalMesh.GetRefSkeleton().GetRefBoneInfo();
+			const TArray<FMeshBoneInfo>& RefBoneInfo = SkeletalMesh->GetRefSkeleton().GetRefBoneInfo();
 			for (int32 BoneIndex = 0; BoneIndex < NumRequiredBones; ++BoneIndex)
 			{
 				const int32 RefSkeletonBoneIndex = RequiredBones[BoneIndex];
@@ -989,11 +995,11 @@ namespace UnrealConversionUtils
 
 				if (ParentBoneIndex >= 0)
 				{
-					ComposedRefPoseMatrices[BoneIndex] = SkeletalMesh.GetRefPoseMatrix(RefSkeletonBoneIndex) * ComposedRefPoseMatrices[ParentBoneIndex];
+					ComposedRefPoseMatrices[BoneIndex] = SkeletalMesh->GetRefPoseMatrix(RefSkeletonBoneIndex) * ComposedRefPoseMatrices[ParentBoneIndex];
 				}
 				else
 				{
-					ComposedRefPoseMatrices[BoneIndex] = SkeletalMesh.GetRefPoseMatrix(RefSkeletonBoneIndex);
+					ComposedRefPoseMatrices[BoneIndex] = SkeletalMesh->GetRefPoseMatrix(RefSkeletonBoneIndex);
 				}
 
 				// Set bone pose
@@ -1004,194 +1010,265 @@ namespace UnrealConversionUtils
 				EnumAddFlags(BoneUsageFlags, BoneMapIndex != INDEX_NONE ? mu::EBoneUsageFlags::Skinning : mu::EBoneUsageFlags::None);
 				EnumAddFlags(BoneUsageFlags, ParentBoneIndex == INDEX_NONE ? mu::EBoneUsageFlags::Root : mu::EBoneUsageFlags::None);
 
-				Result.SetBonePose(BoneIndex, BoneName, BoneTransform, BoneUsageFlags);
+				Result->SetBonePose(BoneIndex, BoneName, BoneTransform, BoneUsageFlags);
 			}
 
-			Result.SetBoneMap(MutableBoneMap);
+			Result->SetBoneMap(MutableBoneMap);
 		}
 
 
+		const bool bUseStreaming = !LOD->bStreamedDataInlined;
+		
+		UE::Tasks::FTaskEvent LoadedEvent(TEXT("MutableMeshParamLoadCompleted"));
 
-		// Mesh data
-		int32 FirstVertexIndex = LOD.RenderSections[SectionIndex].BaseVertexIndex;
-		int32 VertexCount = Section.GetNumVertices();
-
-		mu::FMeshBufferSet& Vertices = Result.GetVertexBuffers();
-		Vertices.SetElementCount(VertexCount, mu::EMemoryInitPolicy::Zeroed);
-		Vertices.SetBufferCount(5);
-
-		// Position buffer
-		int32 CurrentVertexBuffer = 0;
+		// This context stores the information that travels between tasks.
+		struct FMeshConversionContext
 		{
-			MutableMeshBufferUtils::SetupVertexPositionsBuffer(CurrentVertexBuffer, Vertices);
+			FSkeletalMeshLODRenderData StreamedLOD;
+			FSkeletalMeshLODRenderData* OriginalLOD = nullptr;
+			FSkeletalMeshLODRenderData* DataLOD = nullptr;
+			TUniquePtr<IBulkDataIORequest> Request;
 
-			int32 ElementSize = Vertices.Buffers[CurrentVertexBuffer].ElementSize;
-			const uint8* SourceVertexData = ((const uint8*)LOD.StaticVertexBuffers.PositionVertexBuffer.GetVertexData()) + FirstVertexIndex * ElementSize;
-
-			check(ElementSize * (FirstVertexIndex+VertexCount) <= LOD.StaticVertexBuffers.PositionVertexBuffer.GetAllocatedSize());
-			FMemory::Memcpy(Vertices.GetBufferData(CurrentVertexBuffer), SourceVertexData, ElementSize * VertexCount);
-
-			++CurrentVertexBuffer;
-		}
-
-		// Tangent buffer
-		{
-			bool bIsHighPrecision = LOD.StaticVertexBuffers.StaticMeshVertexBuffer.GetUseHighPrecisionTangentBasis();
-
-			const mu::EMeshBufferSemantic Semantics[2] = { mu::EMeshBufferSemantic::Tangent, mu::EMeshBufferSemantic::Normal };
-			const int32 SemanticIndices[2] = { 0, 0 };
-			const int32 Components[2] = { 4, 4 };
-			mu::EMeshBufferFormat Formats[2] = { mu::EMeshBufferFormat::PackedDirS8, mu::EMeshBufferFormat::PackedDirS8_W_TangentSign };
-			int32 Offsets[2] = { 0, 4 };
-			int32 ElementSize = 8;
-
-			if (bIsHighPrecision)
+			FMeshConversionContext()
+				: StreamedLOD(false)
 			{
-				// Not really supported
-				ensure(false);
-				Formats[0] = mu::EMeshBufferFormat::Int16;
-				Formats[1] = mu::EMeshBufferFormat::Int16;
-				Offsets[1] = 8;
-				ElementSize = 16;
 			}
-			Vertices.SetBuffer(CurrentVertexBuffer, ElementSize, 2, Semantics, SemanticIndices, Formats, Components, Offsets);
+		};
 
-			const uint8* SourceVertexData = ((const uint8*)LOD.StaticVertexBuffers.StaticMeshVertexBuffer.GetTangentData()) + FirstVertexIndex * ElementSize;
-
-			check((int32)ElementSize * (FirstVertexIndex + VertexCount) <= LOD.StaticVertexBuffers.StaticMeshVertexBuffer.GetTangentSize());
-			FMemory::Memcpy(Vertices.GetBufferData(CurrentVertexBuffer), SourceVertexData, ElementSize * VertexCount);
-
-			++CurrentVertexBuffer;
-		}
-
-		// Texture coords buffer
+		TSharedPtr<FMeshConversionContext> Context = MakeShared<FMeshConversionContext>();
+		Context->OriginalLOD = LOD;
+		Context->DataLOD = LOD;
+		
+		if (!bUseStreaming)
 		{
-			int32 NumTexCoords = LOD.GetNumTexCoords();
-
-			constexpr int32 MaxChannelCount = 4;
-			mu::EMeshBufferSemantic Semantics[MaxChannelCount];
-			int32 SemanticIndices[MaxChannelCount];
-			mu::EMeshBufferFormat Formats[MaxChannelCount];
-			int32 Components[MaxChannelCount];
-			int32 Offsets[MaxChannelCount];
-
-			int32 UVSize = LOD.StaticVertexBuffers.StaticMeshVertexBuffer.GetUseFullPrecisionUVs() ? 8 : 4;
-			const int32 ElementSize = UVSize * NumTexCoords;
-
-			for (int32 UV = 0; UV < NumTexCoords; ++UV)
-			{
-				Semantics[UV] = mu::EMeshBufferSemantic::TexCoords;
-				SemanticIndices[UV] = UV;
-				Formats[UV] = (UVSize == 8) ? mu::EMeshBufferFormat::Float32 : mu::EMeshBufferFormat::Float16;
-				Components[UV] = 2;
-				Offsets[UV] = UVSize * UV;
-			}
-			Vertices.SetBuffer(CurrentVertexBuffer, ElementSize, NumTexCoords, Semantics, SemanticIndices, Formats, Components, Offsets);
-
-			const uint8* SourceVertexData = ((const uint8*)LOD.StaticVertexBuffers.StaticMeshVertexBuffer.GetTexCoordData()) + FirstVertexIndex * UVSize * NumTexCoords;
-			check(UVSize * NumTexCoords * (FirstVertexIndex + VertexCount) <= LOD.StaticVertexBuffers.StaticMeshVertexBuffer.GetTexCoordSize());
-
-			FMemory::Memcpy(Vertices.GetBufferData(CurrentVertexBuffer), SourceVertexData, Vertices.Buffers[CurrentVertexBuffer].ElementSize * VertexCount);
-
-			++CurrentVertexBuffer;
+			LoadedEvent.Trigger();
 		}
-
-		// Skin buffer
-		if (Section.MaxBoneInfluences > 0)
+		else
 		{
-			const FSkinWeightVertexBuffer* SkinBuffer = LOD.GetSkinWeightVertexBuffer();
-			const int32 MaxBoneIndexTypeSizeBytes = SkinBuffer->GetBoneIndexByteSize();
-			const int32 MaxBoneWeightTypeSizeBytes = SkinBuffer->GetBoneWeightByteSize();
-			const int32 MaxBonesPerVertex = SkinBuffer->GetMaxBoneInfluences();
-			MutableMeshBufferUtils::SetupSkinBuffer(CurrentVertexBuffer, MaxBoneIndexTypeSizeBytes, MaxBoneWeightTypeSizeBytes, MaxBonesPerVertex, Vertices);
+			MUTABLE_CPUPROFILER_SCOPE(MeshStreaming);
 
-			int32 ElementSize = Vertices.Buffers[CurrentVertexBuffer].ElementSize;
-			const uint8* SourceVertexData = ((const uint8*)SkinBuffer->GetDataVertexBuffer()->GetWeightData()) + FirstVertexIndex * ElementSize;
-
-			check(ElementSize * (FirstVertexIndex + VertexCount) <= (int32)SkinBuffer->GetVertexDataSize());
-
-			FMemory::Memcpy(Vertices.GetBufferData(CurrentVertexBuffer), SourceVertexData, ElementSize * VertexCount);
-
-			++CurrentVertexBuffer;
-		}
-
-		// Colour buffer
-		if (LOD.StaticVertexBuffers.ColorVertexBuffer.GetNumVertices() > 0)
-		{			
-			const FColorVertexBuffer& ColorBuffer = LOD.StaticVertexBuffers.ColorVertexBuffer;
-
-			MutableMeshBufferUtils::SetupVertexColorBuffer(CurrentVertexBuffer, Vertices);
-
-			int32 ElementSize = Vertices.Buffers[CurrentVertexBuffer].ElementSize;
-			const uint8* SourceVertexData = ((const uint8*)ColorBuffer.GetVertexData()) + FirstVertexIndex * ElementSize;
-
-			check(ElementSize * (FirstVertexIndex + VertexCount) <= (int32)ColorBuffer.GetAllocatedSize());
-			check(ElementSize == ColorBuffer.GetStride());
-
-			FMemory::Memcpy(Vertices.GetBufferData(CurrentVertexBuffer), SourceVertexData, ElementSize * VertexCount);
-
-			++CurrentVertexBuffer;
-		}
-
-		// Indices
-		{
-			int32 FirstIndexIndex = LOD.RenderSections[SectionIndex].BaseIndex;
-			int32 IndexCount = Section.NumTriangles*3;
-			int32 ElementSize = LOD.MultiSizeIndexContainer.GetDataTypeSize();
-
-			mu::FMeshBufferSet& Indices = Result.GetIndexBuffers();
-			Indices.SetBufferCount(1);
-			Indices.SetElementCount(IndexCount);
-			constexpr int32 ChannelCount = 1;
-			const mu::EMeshBufferSemantic Semantics[ChannelCount] = { mu::EMeshBufferSemantic::VertexIndex };
-			const int32 SemanticIndices[ChannelCount] = { 0 };
-			mu::EMeshBufferFormat Formats[ChannelCount] = { ElementSize == 4 ? mu::EMeshBufferFormat::UInt32 : mu::EMeshBufferFormat::UInt16 };
-			const int32 Components[ChannelCount] = { 1 };
-			const int32 Offsets[ChannelCount] = { 0 };
-			Indices.SetBuffer(0, ElementSize, ChannelCount, Semantics, SemanticIndices, Formats, Components, Offsets);
-
-			const uint8* SourceData = (const uint8*)LOD.MultiSizeIndexContainer.GetIndexBuffer()->GetPointerTo(FirstIndexIndex);
-			uint8* TargetData = Indices.GetBufferData(0);
-
-			if (FirstVertexIndex == 0)
-			{
-				FMemory::Memcpy(TargetData, SourceData, IndexCount* ElementSize);
-			}
-			else
-			{
-				// Apply vertex offset
-				switch (ElementSize)
+			FBulkDataIORequestCallBack RequestCallback = [LoadedEvent, SkeletalMesh, Context, LODIndex](bool bWasCancelled, IBulkDataIORequest* IORequest) mutable
 				{
-				case 2:
-					for (int32 Index=0;Index<IndexCount; ++Index)
+					if (!bWasCancelled)
 					{
-						const uint16* Source = ((const uint16*)SourceData) + Index;
-						uint16* Target = ((uint16*)TargetData) + Index;
-						check(*Source>=FirstVertexIndex);
-						*Target = *Source - FirstVertexIndex;
+						uint8* BulkData = IORequest->GetReadResults();
+						check(BulkData != nullptr);
+
+						{
+							MUTABLE_CPUPROFILER_SCOPE(MeshStreamingSerialization);
+
+							FMemoryReaderView Ar(TArrayView<uint8>(BulkData, IORequest->GetSize()), true);
+
+							constexpr uint8 DummyStripFlags = 0;
+							const bool bForceKeepCPUResources = true;
+							const bool bNeedsCPUAccess = true;
+							Context->StreamedLOD.SerializeStreamedData(Ar, const_cast<USkeletalMesh*>(SkeletalMesh), LODIndex, DummyStripFlags, bNeedsCPUAccess, bForceKeepCPUResources);
+
+							Context->DataLOD = &Context->StreamedLOD;
+						}
 					}
-					break;
-				case 4:
-					for (int32 Index = 0; Index < IndexCount; ++Index)
+					else
 					{
-						const uint32* Source = ((const uint32*)SourceData) + Index;
-						uint32* Target = ((uint32*)TargetData) + Index;
-						check(*Source >= uint32(FirstVertexIndex));
-						*Target = *Source - FirstVertexIndex;
+						// Can this happen even if we don't cancel ourselves?
+						check(false);
 					}
-					break;
-				default:
-					// Index size not implemented
-					break;
-				}
-			}
+
+					LoadedEvent.Trigger();
+				};
+
+			 Context->Request.Reset( LOD->StreamingBulkData.CreateStreamingRequest( EAsyncIOPriorityAndFlags::AIOP_High, &RequestCallback, nullptr) );
 		}
 
-		//FString DebugLog;
-		//Result.Log(DebugLog, 8);
-		//UE_LOG(LogMutable, Warning, TEXT("[%s]"), *DebugLog);
+		UE::Tasks::FTask FinalConversionTask = UE::Tasks::Launch( TEXT("MutableRuntimeMeshConversionFinal"),
+			[Context, SectionIndex, Result]()
+			{
+				MUTABLE_CPUPROFILER_SCOPE(MeshConversion);
 
-		Result.EnsureSurfaceData();
+				const FSkelMeshRenderSection& Section = Context->OriginalLOD->RenderSections[SectionIndex];
+
+				// Mesh data
+				int32 FirstVertexIndex = Context->OriginalLOD->RenderSections[SectionIndex].BaseVertexIndex;
+				int32 VertexCount = Section.GetNumVertices();
+
+				mu::FMeshBufferSet& Vertices = Result->GetVertexBuffers();
+				Vertices.SetElementCount(VertexCount, mu::EMemoryInitPolicy::Zeroed);
+				Vertices.SetBufferCount(5);
+
+				// Position buffer
+				int32 CurrentVertexBuffer = 0;
+				{
+					MutableMeshBufferUtils::SetupVertexPositionsBuffer(CurrentVertexBuffer, Vertices);
+
+					int32 ElementSize = Vertices.Buffers[CurrentVertexBuffer].ElementSize;
+					const uint8* SourceVertexData = ((const uint8*)Context->DataLOD->StaticVertexBuffers.PositionVertexBuffer.GetVertexData()) + FirstVertexIndex * ElementSize;
+
+					check(ElementSize * (FirstVertexIndex + VertexCount) <= Context->DataLOD->StaticVertexBuffers.PositionVertexBuffer.GetAllocatedSize());
+					FMemory::Memcpy(Vertices.GetBufferData(CurrentVertexBuffer), SourceVertexData, ElementSize * VertexCount);
+
+					++CurrentVertexBuffer;
+				}
+
+				// Tangent buffer
+				{
+					bool bIsHighPrecision = Context->DataLOD->StaticVertexBuffers.StaticMeshVertexBuffer.GetUseHighPrecisionTangentBasis();
+
+					const mu::EMeshBufferSemantic Semantics[2] = { mu::EMeshBufferSemantic::Tangent, mu::EMeshBufferSemantic::Normal };
+					const int32 SemanticIndices[2] = { 0, 0 };
+					const int32 Components[2] = { 4, 4 };
+					mu::EMeshBufferFormat Formats[2] = { mu::EMeshBufferFormat::PackedDirS8, mu::EMeshBufferFormat::PackedDirS8_W_TangentSign };
+					int32 Offsets[2] = { 0, 4 };
+					int32 ElementSize = 8;
+
+					if (bIsHighPrecision)
+					{
+						// Not really supported
+						ensure(false);
+						Formats[0] = mu::EMeshBufferFormat::Int16;
+						Formats[1] = mu::EMeshBufferFormat::Int16;
+						Offsets[1] = 8;
+						ElementSize = 16;
+					}
+					Vertices.SetBuffer(CurrentVertexBuffer, ElementSize, 2, Semantics, SemanticIndices, Formats, Components, Offsets);
+
+					const uint8* SourceVertexData = ((const uint8*)Context->DataLOD->StaticVertexBuffers.StaticMeshVertexBuffer.GetTangentData()) + FirstVertexIndex * ElementSize;
+
+					check((int32)ElementSize * (FirstVertexIndex + VertexCount) <= Context->DataLOD->StaticVertexBuffers.StaticMeshVertexBuffer.GetTangentSize());
+					FMemory::Memcpy(Vertices.GetBufferData(CurrentVertexBuffer), SourceVertexData, ElementSize * VertexCount);
+
+					++CurrentVertexBuffer;
+				}
+
+				// Texture coords buffer
+				{
+					int32 NumTexCoords = Context->OriginalLOD->GetNumTexCoords();
+
+					constexpr int32 MaxChannelCount = 4;
+					mu::EMeshBufferSemantic Semantics[MaxChannelCount];
+					int32 SemanticIndices[MaxChannelCount];
+					mu::EMeshBufferFormat Formats[MaxChannelCount];
+					int32 Components[MaxChannelCount];
+					int32 Offsets[MaxChannelCount];
+
+					int32 UVSize = Context->DataLOD->StaticVertexBuffers.StaticMeshVertexBuffer.GetUseFullPrecisionUVs() ? 8 : 4;
+					const int32 ElementSize = UVSize * NumTexCoords;
+
+					for (int32 UV = 0; UV < NumTexCoords; ++UV)
+					{
+						Semantics[UV] = mu::EMeshBufferSemantic::TexCoords;
+						SemanticIndices[UV] = UV;
+						Formats[UV] = (UVSize == 8) ? mu::EMeshBufferFormat::Float32 : mu::EMeshBufferFormat::Float16;
+						Components[UV] = 2;
+						Offsets[UV] = UVSize * UV;
+					}
+					Vertices.SetBuffer(CurrentVertexBuffer, ElementSize, NumTexCoords, Semantics, SemanticIndices, Formats, Components, Offsets);
+
+					const uint8* SourceVertexData = ((const uint8*)Context->DataLOD->StaticVertexBuffers.StaticMeshVertexBuffer.GetTexCoordData()) + FirstVertexIndex * UVSize * NumTexCoords;
+					check(UVSize * NumTexCoords * (FirstVertexIndex + VertexCount) <= Context->DataLOD->StaticVertexBuffers.StaticMeshVertexBuffer.GetTexCoordSize());
+
+					FMemory::Memcpy(Vertices.GetBufferData(CurrentVertexBuffer), SourceVertexData, Vertices.Buffers[CurrentVertexBuffer].ElementSize * VertexCount);
+
+					++CurrentVertexBuffer;
+				}
+
+				// Skin buffer
+				if (Section.MaxBoneInfluences > 0)
+				{
+					const FSkinWeightVertexBuffer* SkinBuffer = Context->DataLOD->GetSkinWeightVertexBuffer();
+					const int32 MaxBoneIndexTypeSizeBytes = SkinBuffer->GetBoneIndexByteSize();
+					const int32 MaxBoneWeightTypeSizeBytes = SkinBuffer->GetBoneWeightByteSize();
+					const int32 MaxBonesPerVertex = SkinBuffer->GetMaxBoneInfluences();
+					MutableMeshBufferUtils::SetupSkinBuffer(CurrentVertexBuffer, MaxBoneIndexTypeSizeBytes, MaxBoneWeightTypeSizeBytes, MaxBonesPerVertex, Vertices);
+
+					int32 ElementSize = Vertices.Buffers[CurrentVertexBuffer].ElementSize;
+					const uint8* SourceVertexData = ((const uint8*)SkinBuffer->GetDataVertexBuffer()->GetWeightData()) + FirstVertexIndex * ElementSize;
+
+					check(ElementSize * (FirstVertexIndex + VertexCount) <= (int32)SkinBuffer->GetVertexDataSize());
+
+					FMemory::Memcpy(Vertices.GetBufferData(CurrentVertexBuffer), SourceVertexData, ElementSize * VertexCount);
+
+					++CurrentVertexBuffer;
+				}
+
+				// Colour buffer
+				if (Context->DataLOD->StaticVertexBuffers.ColorVertexBuffer.GetNumVertices() > 0)
+				{
+					const FColorVertexBuffer& ColorBuffer = Context->DataLOD->StaticVertexBuffers.ColorVertexBuffer;
+
+					MutableMeshBufferUtils::SetupVertexColorBuffer(CurrentVertexBuffer, Vertices);
+
+					int32 ElementSize = Vertices.Buffers[CurrentVertexBuffer].ElementSize;
+					const uint8* SourceVertexData = ((const uint8*)ColorBuffer.GetVertexData()) + FirstVertexIndex * ElementSize;
+
+					check(ElementSize * (FirstVertexIndex + VertexCount) <= (int32)ColorBuffer.GetAllocatedSize());
+					check(ElementSize == ColorBuffer.GetStride());
+
+					FMemory::Memcpy(Vertices.GetBufferData(CurrentVertexBuffer), SourceVertexData, ElementSize * VertexCount);
+
+					++CurrentVertexBuffer;
+				}
+
+				// Indices
+				{
+					int32 FirstIndexIndex = Section.BaseIndex;
+					int32 IndexCount = Section.NumTriangles * 3;
+					int32 ElementSize = Context->DataLOD->MultiSizeIndexContainer.GetDataTypeSize();
+
+					mu::FMeshBufferSet& Indices = Result->GetIndexBuffers();
+					Indices.SetBufferCount(1);
+					Indices.SetElementCount(IndexCount);
+					constexpr int32 ChannelCount = 1;
+					const mu::EMeshBufferSemantic Semantics[ChannelCount] = { mu::EMeshBufferSemantic::VertexIndex };
+					const int32 SemanticIndices[ChannelCount] = { 0 };
+					mu::EMeshBufferFormat Formats[ChannelCount] = { ElementSize == 4 ? mu::EMeshBufferFormat::UInt32 : mu::EMeshBufferFormat::UInt16 };
+					const int32 Components[ChannelCount] = { 1 };
+					const int32 Offsets[ChannelCount] = { 0 };
+					Indices.SetBuffer(0, ElementSize, ChannelCount, Semantics, SemanticIndices, Formats, Components, Offsets);
+
+					const uint8* SourceData = (const uint8*)Context->DataLOD->MultiSizeIndexContainer.GetIndexBuffer()->GetPointerTo(FirstIndexIndex);
+					uint8* TargetData = Indices.GetBufferData(0);
+
+					if (FirstVertexIndex == 0)
+					{
+						FMemory::Memcpy(TargetData, SourceData, IndexCount * ElementSize);
+					}
+					else
+					{
+						// Apply vertex offset
+						switch (ElementSize)
+						{
+						case 2:
+							for (int32 Index = 0; Index < IndexCount; ++Index)
+							{
+								const uint16* Source = ((const uint16*)SourceData) + Index;
+								uint16* Target = ((uint16*)TargetData) + Index;
+								check(*Source >= FirstVertexIndex);
+								*Target = *Source - FirstVertexIndex;
+							}
+							break;
+						case 4:
+							for (int32 Index = 0; Index < IndexCount; ++Index)
+							{
+								const uint32* Source = ((const uint32*)SourceData) + Index;
+								uint32* Target = ((uint32*)TargetData) + Index;
+								check(*Source >= uint32(FirstVertexIndex));
+								*Target = *Source - FirstVertexIndex;
+							}
+							break;
+						default:
+							// Index size not implemented
+							break;
+						}
+					}
+				}
+
+				Result->EnsureSurfaceData();
+			},
+
+			// Dependencies
+			LoadedEvent
+			);
+
+		return FinalConversionTask;
 	}
 
 }

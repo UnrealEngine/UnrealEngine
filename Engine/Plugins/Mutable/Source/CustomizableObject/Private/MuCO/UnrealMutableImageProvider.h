@@ -53,14 +53,22 @@ public:
 	/** List of actual image providers that have been registered to the CustomizableObjectSystem. */
 	TArray< TWeakObjectPtr<class UCustomizableSystemImageProvider> > ImageProviders;
 
+	// Register and unregister the current CO that we are working on. This is called by internal code when building instances.
+	void SetCurrentObject(const TWeakObjectPtr<UCustomizableObject>&);
+
+	struct FReferencedSkeletalMesh
+	{
+		TObjectPtr<class USkeletalMesh> SkeletalMesh;
+		uint32 ReferenceCount = 0;
+	};
+	TArray<FReferencedSkeletalMesh> ReferencedSkeletalMeshes;
+
+	// FGCObject interface
 	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 	virtual FString GetReferencerName() const override
 	{
 		return TEXT("FUnrealMutableImageProvider");
 	}
-
-	// Register and unregister the current CO that we are working on. This is called by internal code when building instances.
-	void SetCurrentObject( const TWeakObjectPtr<UCustomizableObject>& );
 
 private:
 	struct FUnrealMutableImageInfo

@@ -2808,11 +2808,18 @@ namespace
 			USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(FSoftObjectPath(Id.ToString()).TryLoad());
 			check(SkeletalMesh);
 
-			UnrealConversionUtils::ConvertSkeletalMeshFromRuntimeData(*SkeletalMesh, LODIndex, SectionIndex, nullptr, *Result.Get());
+			UE::Tasks::FTask ConversionTask = UnrealConversionUtils::ConvertSkeletalMeshFromRuntimeData(SkeletalMesh, LODIndex, SectionIndex, nullptr, Result.Get());
 
-			ResultCallback(Result);
-
-			return MakeTuple(UE::Tasks::MakeCompletedTask<void>(), []() -> void {});
+			return MakeTuple(
+				UE::Tasks::Launch( TEXT("FinalizeGetMesh"),
+					[Result, ResultCallback]()
+					{
+						ResultCallback(Result);
+					}, 
+					ConversionTask)
+				, 
+				[]() -> void {}
+			);
 		}
 	};
 }

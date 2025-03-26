@@ -10,6 +10,7 @@
 #include "MuR/Ptr.h"
 #include "Containers/Array.h"
 #include "Containers/Map.h"
+#include "Tasks/Task.h"
 
 struct FMorphTargetMeshData;
 
@@ -22,7 +23,6 @@ namespace mu
 struct FReferenceSkeleton;
 struct FMutableSurfaceMetadata;
 class UModelResources;
-
 class FSkeletalMeshLODRenderData;
 class USkeletalMesh;
 class USkeleton;
@@ -136,6 +136,6 @@ namespace UnrealConversionUtils
 
 	void MorphTargetVertexInfoBuffers(FSkeletalMeshLODRenderData& LODResource, const USkeletalMesh& Owner, const mu::FMesh& MutableMesh, const TMap<uint32, FMorphTargetMeshData>& MorphTargetMeshData, int32 LODIndex);
 
-	CUSTOMIZABLEOBJECT_API void ConvertSkeletalMeshFromRuntimeData(USkeletalMesh& SkeletalMesh, int32 LODIndex, int32 SectionIndex, UModelResources* ModelResources, mu::FMesh& Result);
+	CUSTOMIZABLEOBJECT_API UE::Tasks::FTask ConvertSkeletalMeshFromRuntimeData(USkeletalMesh* SkeletalMesh, int32 LODIndex, int32 SectionIndex, UModelResources* ModelResources, mu::FMesh* Result);
 
 }

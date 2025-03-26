@@ -491,42 +491,98 @@ TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetM
 	TSharedPtr<mu::FMesh> Result = MakeShared<mu::FMesh>();
 
 	UE::Tasks::FTaskEvent Completion(TEXT("MutableMeshParameterLoadInGameThread"));
+
+	auto MeshLoadCallback = [Id, LODIndex, SectionIndex, Result, Completion, Provider = this](const FSoftObjectPath&, UObject* LoadedObject) mutable
+		{
+			check(IsInGameThread());
+
+			MUTABLE_CPUPROFILER_SCOPE(ActualLoad);
+
+			USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(LoadedObject);
+			if (!SkeletalMesh)
+			{
+				UE_LOG(LogMutable, Error, TEXT("Failed to load the skeletal mesh [%s] set for a mesh parameter. Please check that it was packaged."), *Id.ToString());
+				Completion.Trigger();
+				return;
+			}
+
+			// Add a reference to the skeletalmesh
+			{
+				bool bFound = false;
+				for (FReferencedSkeletalMesh& Entry : Provider->ReferencedSkeletalMeshes)
+				{
+					if (Entry.SkeletalMesh == SkeletalMesh)
+					{
+						bFound = true;
+						++Entry.ReferenceCount;
+						break;
+					}
+				}
+
+				if (!bFound)
+				{
+					Provider->ReferencedSkeletalMeshes.Add({ SkeletalMesh,1 });
+				}
+			}
+
+			UModelResources* ModelResources = nullptr;
+
+			TStrongObjectPtr<UCustomizableObject> CO = Provider->CurrentCustomizableObject.Pin();
+			if (CO)
+			{
+				ModelResources = CO->GetPrivate()->GetModelResources();
+			}
+
+			// It is valid not to have a CO or MutableStreamedResources. It is only used for skeleton data. 
+			// This may happen when updating mips, and for those operations we don't need skeleton data.
+			//ensure(ModelResources);
+
+			UE::Tasks::FTask ConversionTask = UnrealConversionUtils::ConvertSkeletalMeshFromRuntimeData(SkeletalMesh, LODIndex, SectionIndex, ModelResources, Result.Get());
+
+			// The rest of the conversion may happen in a worker thread.
+			UE::Tasks::Launch(TEXT("MeshParameterLoadFinalize"),
+				[Completion, Provider, SkeletalMesh]() mutable
+				{					
+					// Signal
+					Completion.Trigger();
+
+					// Remove a reference to the skeletalmesh
+					ExecuteOnGameThread(TEXT("MeshParameterLoadReleaseMesh"),
+						[Provider, SkeletalMesh]() mutable
+						{
+							bool bFound = false;
+							for (int32 RefIndex = 0; RefIndex < Provider->ReferencedSkeletalMeshes.Num(); ++RefIndex)
+							{
+								FReferencedSkeletalMesh& Entry = Provider->ReferencedSkeletalMeshes[RefIndex];
+								if (Entry.SkeletalMesh == SkeletalMesh)
+								{
+									bFound = true;
+									--Entry.ReferenceCount;
+									if (Entry.ReferenceCount == 0)
+									{
+										Provider->ReferencedSkeletalMeshes.RemoveAtSwap(RefIndex);
+									}
+									break;
+								}
+							}
+
+							check(bFound);
+						});
+				},
+				// Dependencies
+				ConversionTask
+			);
+		};
+
+	// LoadAsync is only thread-safe when using the zenloader
 	ExecuteOnGameThread(TEXT("MeshParameterLoad"),
-		[Id, Completion, LODIndex, SectionIndex, Result, CustomizableObject=CurrentCustomizableObject] () mutable
+		[Id, MeshLoadCallback]() mutable
 		{
 			check(IsInGameThread());
 
 			MUTABLE_CPUPROFILER_SCOPE(MutableMeshParameterLoadInGameThread);
-
-			// TODO: Do it async
-			USkeletalMesh* SkeletalMesh = nullptr;
-			{
-				MUTABLE_CPUPROFILER_SCOPE(ActualLoad);
-				SkeletalMesh = Cast<USkeletalMesh>(FSoftObjectPath(Id.ToString()).TryLoad());
-			}
-
-			if (!SkeletalMesh)
-			{
-				UE_LOG(LogMutable, Error, TEXT("Failed to load the skeletal mesh [%s] set for a mesh parameter. Please check that it was packaged."), *Id.ToString());
-			}
-			else
-			{
-				UModelResources* ModelResources = nullptr;
-
-				TStrongObjectPtr<UCustomizableObject> CO = CustomizableObject.Pin();
-				if (CO)
-				{
-					ModelResources = CO->GetPrivate()->GetModelResources();
-				}
-
-				// It is valid not to have a CO or MutableStreamedResources. It is only used for skeleton data. 
-				// This may happen when updating mips, and for those operations we don't need skeleton data.
-				//ensure(ModelResources);
-				UnrealConversionUtils::ConvertSkeletalMeshFromRuntimeData(*SkeletalMesh, LODIndex, SectionIndex, ModelResources, *Result.Get());
-			}
-
-			// Signal
-			Completion.Trigger();
+		
+			FSoftObjectPath(Id.ToString()).LoadAsync( FLoadSoftObjectPathAsyncDelegate::CreateLambda( MeshLoadCallback ));
 		}
 	);
 
@@ -877,6 +933,11 @@ void FUnrealMutableResourceProvider::AddReferencedObjects(FReferenceCollector& C
 		ExternalImagesLock.Unlock();
 	}
 #endif
+
+	for (FReferencedSkeletalMesh& Mesh : ReferencedSkeletalMeshes)
+	{
+		Collector.AddReferencedObject(Mesh.SkeletalMesh);
+	}
 }
 
 
