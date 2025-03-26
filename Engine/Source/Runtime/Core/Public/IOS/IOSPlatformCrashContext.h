@@ -87,10 +87,14 @@ struct CORE_API FIOSCrashContext : public FApplePlatformCrashContext
 
 	/** Converts the PLCrashReporter minidump */
 	static void ConvertMinidump(char const* OutputPath, char const* InputPath);
+    
+    static void SetGenerateScreenshotFunc(const TFunction<void(char const* const InfoFolder)>& InGenerateScreenshotFunc);
 	
 private:
 	/** Serializes platform specific properties to the buffer. */
 	virtual void AddPlatformSpecificProperties() const;
+
+    static TFunction<void(char const* const InfoFolder)> GenerateScreenshotFunc;
 };
 
 //Single global FIOSApplicationInfo to store our App's information

@@ -26,6 +26,7 @@ PLCrashReporter* FIOSApplicationInfo::CrashReporter;
 #endif
 FIOSMallocCrashHandler* FIOSApplicationInfo::CrashMalloc;
 
+TFunction<void(char const* const InfoFolder)> FIOSCrashContext::GenerateScreenshotFunc = nullptr;
 
 FIOSCrashContext::FIOSCrashContext(ECrashContextType InType, const TCHAR* InErrorMessage)
 	: FApplePlatformCrashContext(InType, InErrorMessage)
@@ -120,6 +121,10 @@ void FIOSCrashContext::ConvertMinidump(char const* OutputPath, char const* Input
 #endif
 }
 
+void FIOSCrashContext::SetGenerateScreenshotFunc(const TFunction<void (const char *const)>& InGenerateScreenshotFunc)
+{
+    FIOSCrashContext::GenerateScreenshotFunc = InGenerateScreenshotFunc;
+}
 
 void FIOSCrashContext::GenerateInfoInFolder(char const* const InfoFolder, bool bIsEnsure) const
 {
@@ -241,6 +246,7 @@ void FIOSCrashContext::GenerateCrashInfo() const
         
     const bool bIsEnsure = false;
     GenerateInfoInFolder(CrashInfoFolder, bIsEnsure);
+    if (FIOSCrashContext::GenerateScreenshotFunc) FIOSCrashContext::GenerateScreenshotFunc(CrashInfoFolder);
         
     // for IOS we will need to send the report on the next run
     
