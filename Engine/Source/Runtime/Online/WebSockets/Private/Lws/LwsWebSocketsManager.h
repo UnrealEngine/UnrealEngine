@@ -118,9 +118,13 @@ private:
 	 * If true (default), our thread will explicitly sleep (according to ThreadTargetFrameTimeInSeconds & ThreadMinimumSleepTimeInSeconds) in
 	 * between calls to lws_service with 0 timeout.
 	 * 
-	 * If false, lws_service will use a MAX_int32 timeout, allowing lws to block and handle wake / sleep on activity internally itself.
+	 * If false, lws_service will use a ServiceTimoutMs timeout, allowing lws to block and handle wake / sleep on activity internally itself.
 	 */
 	bool bPollService = true;
+	
+	/** Timeout value in milliseconds to be used by lws_service when bPollService is false */
+	int32 ServiceTimeoutMs = MAX_int32;
+
 	/** Target frame time for our thread's tick */
 	double ThreadTargetFrameTimeInSeconds = 1.0f / 30.0f; // 30Hz;
 	/** Minimum time to sleep in our thread's tick, even if the sleep makes us exceed our target frame time */
