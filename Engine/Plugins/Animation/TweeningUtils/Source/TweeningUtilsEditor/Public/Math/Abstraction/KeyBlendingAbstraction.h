@@ -20,12 +20,16 @@ namespace UE::TweeningUtilsEditor
 /** Util enum which is useful for UI code to abstract functions.*/
 enum class EBlendFunction : uint8
 {
+	// Simple blends, i.e. signature: double(const FKeyBlendInfo&).
 	BlendNeighbor,
 	PushPull,
 	BlendEase,
 	ControlsToTween,
 	BlendRelative,
 	SmoothRough,
+
+	// Complex blends
+	TimeOffset,
 
 	// Steps for adding a new function:
 	// 1. Add the function to KeyBlendingFunctions.h (consider splitting implementation to KeyBlendingFunctions_[YourFunc].cpp).

@@ -25,13 +25,15 @@ double TweenRange(
 	double InBlendValue,
 	const FBlendRangesData& AllBlendedKeys, const FContiguousKeys& CurrentBlendRange,
 	int32 InCurrentKeyIndex
-); // Intentionally not implemented. This function is supposed to be specialiyed with the EBlendFunction types that support it.
+); // Intentionally not implemented. This function is supposed to be specialized with the EBlendFunction types that support it.
 
 /**
  * @return Whether this EBlendFunction supports simple tweening by using TweenRange.
  * Some blend functions require more arguments, like a cached curve, etc.
  */
 constexpr bool SupportsTweenRange(EBlendFunction BlendFunction);
+/** @return Number of functions for which SupportsTweenRange returns true.  */
+constexpr int32 NumBlendFunctionsSupportingTweenRange();
 	
 /**
  * Invokes InCallback for each EBlendFunction that TCurveTweener can be instantiated with.
@@ -47,7 +49,7 @@ constexpr bool SupportsTweenRange(EBlendFunction BlendFunction)
 {
 	// This function could use SFINAE but this way is easier to generate static_assert and remind developers to implement TweenRange with.
 	static_assert(
-		static_cast<int32>(EBlendFunction::Num) == 6,
+		static_cast<int32>(EBlendFunction::Num) == 7,
 		"Does the blend function you added support TweenRange? If so, specialize TweenRange and update this function."
 		); // TweenRange is supported if all inputs to your tween function can be determined by one of the FContiguousKeyRanges::GetX functions.
 
@@ -62,6 +64,19 @@ constexpr bool SupportsTweenRange(EBlendFunction BlendFunction)
 		return true;
 	default: return false;
 	}
+}
+
+constexpr int32 NumBlendFunctionsSupportingTweenRange()
+{
+	int32 Num = 0;
+	for (int32 FuncIdx = 0; FuncIdx < static_cast<int32>(EBlendFunction::Num); ++FuncIdx)
+	{
+		if (SupportsTweenRange(static_cast<EBlendFunction>(FuncIdx)))
+		{
+			++Num;
+		}
+	}
+	return Num;
 }
 
 template<>
@@ -152,25 +167,16 @@ inline double TweenRange<EBlendFunction::SmoothRough>(
 		AllBlendedKeys.GetAfterCurrent(CurrentBlendRange, InCurrentKeyIndex)
 		);
 }
-	
-namespace Private
-{
-template <typename TCallback, int32... Indices>
-constexpr void ForEachCurveTweenableImpl(TCallback&& InCallback, TIntegerSequence<int32, Indices...>)
-{
-	// Fold expression... substitutes Indices for 1, 2, 3, etc., i.e. for each EBlendFunction entry.
-	((SupportsTweenRange(static_cast<EBlendFunction>(Indices))
-		? InCallback.template operator()<static_cast<EBlendFunction>(Indices)>() : void())
-	, ...);
-}
-}
 
 template <typename TCallback>
 constexpr void ForEachCurveTweenable(TCallback&& InCallback)
 {
-	Private::ForEachCurveTweenableImpl(
-		Forward<TCallback>(InCallback),
-		TMakeIntegerSequence<int32, static_cast<int32>(EBlendFunction::Num)>{}
-		);
+	static_assert(NumBlendFunctionsSupportingTweenRange() == 6, "Extend this function with the enum entry you added.");
+	InCallback.template operator()<EBlendFunction::BlendNeighbor>();
+	InCallback.template operator()<EBlendFunction::PushPull>();
+	InCallback.template operator()<EBlendFunction::BlendEase>();
+	InCallback.template operator()<EBlendFunction::ControlsToTween>();
+	InCallback.template operator()<EBlendFunction::BlendRelative>();
+	InCallback.template operator()<EBlendFunction::SmoothRough>();
 }
 }

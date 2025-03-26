@@ -16,6 +16,7 @@ public:
 	TSharedPtr<FUICommandInfo> SetTweenBlendRelative;
 	TSharedPtr<FUICommandInfo> SetTweenBlendEase;
 	TSharedPtr<FUICommandInfo> SetTweenSmoothRough;
+	TSharedPtr<FUICommandInfo> SetTweenTimeOffset;
 	TSharedPtr<FUICommandInfo> ToggleOvershootMode;
 
 	TSharedPtr<FUICommandInfo> DragAnimSliderTool;

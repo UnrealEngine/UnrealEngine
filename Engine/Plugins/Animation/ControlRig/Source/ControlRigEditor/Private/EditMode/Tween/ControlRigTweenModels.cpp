@@ -4,6 +4,7 @@
 
 #include "ControlRigTweenModel.h"
 #include "Math/Abstraction/TweenRangeTemplates.h"
+#include "Math/Models/CurveTimeOffsetTweenModel.h"
 #include "Math/Models/EditorTweenModel.h"
 #include "Misc/SequencerUtils.h"
 
@@ -37,6 +38,14 @@ static TArray<TweeningUtilsEditor::FTweenModelUIEntry> MakeTweenModels(
 			);
 		Result.Emplace(MoveTemp(TweenModel), FTweenModelDisplayInfo(BlendFunction));
 	});
+
+	Result.Emplace(
+		MakeUnique<TEditorTweenModel<FCurveTimeOffsetTweenModel>>(
+			CurveEditorAttr,		// TTangentFlatteningTweenProxy arg
+			CurveEditorAttr			// FCurveTimeOffsetTweenModel args
+			),
+		FTweenModelDisplayInfo(EBlendFunction::TimeOffset)
+	);
 
 	return Result;
 }

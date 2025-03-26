@@ -60,7 +60,7 @@ struct FStaticBlendFunctionData
 
 static FStaticBlendFunctionData& GetFunctionData(EBlendFunction InFunction)
 {
-	static_assert(static_cast<int32>(EBlendFunction::Num) == 6, "Extend this array");
+	static_assert(static_cast<int32>(EBlendFunction::Num) == 7, "Extend this array");
 	constexpr int32 Num = static_cast<int32>(EBlendFunction::Num);
 	static FStaticBlendFunctionData Data[Num] =
 	{
@@ -103,8 +103,15 @@ static FStaticBlendFunctionData& GetFunctionData(EBlendFunction InFunction)
 			EBlendFunction::SmoothRough, FTweeningUtilsCommands::Get().SetTweenSmoothRough,
 			LOCTEXT("SmoothRough.Label", "Smooth Rough"),
 			LOCTEXT("SmoothRough.Abbreviation", "SR"),
-			LOCTEXT("SmoothRough.Description", "Make selected keys smooth or rough"),
+			LOCTEXT("SmoothRough.Description", "Push adjacent blended keys further together or apart. Smooth is useful for softening noise, like in mocap animations."),
 			TEXT("SmoothRough")
+		),
+		FStaticBlendFunctionData(
+			EBlendFunction::TimeOffset, FTweeningUtilsCommands::Get().SetTweenTimeOffset,
+			LOCTEXT("TimeOffset.Label", "Time Offset"),
+			LOCTEXT("TimeOffset.Abbreviation", "TO"),
+			LOCTEXT("TimeOffset.Description", "Shifts the curve to the left / right by changing the keys' Y values and maintaining frame position."),
+			TEXT("TimeOffset")
 		)
 	};
 

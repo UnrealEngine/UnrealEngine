@@ -3,6 +3,7 @@
 #include "CurveEditorTweenModels.h"
 
 #include "ContextAwareTweeningModel.h"
+#include "Math/Models/CurveTimeOffsetTweenModel.h"
 #include "Math/Models/EditorTweenModel.h"
 
 namespace UE::CurveEditorTools
@@ -16,6 +17,11 @@ static TArray<TweeningUtilsEditor::FTweenModelUIEntry> MakeTweenModels(TWeakPtr<
 	TArray<FTweenModelUIEntry> Result;
 	ForEachCurveTweenable([&InCurveEditor, &Result]<EBlendFunction TBlendFunction>
 	{
+		if constexpr (!SupportsTweenRange(TBlendFunction))
+		{
+			return;
+		}
+		
 		using FModel = TEditorTweenModel<TContextAwareTweeningModel<TBlendFunction>>;
 
 		TUniquePtr<FModel> TweenModel = MakeUnique<FModel>(
@@ -24,6 +30,15 @@ static TArray<TweeningUtilsEditor::FTweenModelUIEntry> MakeTweenModels(TWeakPtr<
 			);
 		Result.Emplace(MoveTemp(TweenModel), FTweenModelDisplayInfo(TBlendFunction));
 	});
+	static_assert(!SupportsTweenRange(EBlendFunction::TimeOffset));
+	
+	Result.Emplace(
+		MakeUnique<TEditorTweenModel<FCurveTimeOffsetTweenModel>>(
+			InCurveEditor,		// TTangentFlatteningTweenProxy arg
+			InCurveEditor		// FCurveTimeOffsetTweenModel args
+			),
+		FTweenModelDisplayInfo(EBlendFunction::TimeOffset)
+	);
 
 	return Result;
 }

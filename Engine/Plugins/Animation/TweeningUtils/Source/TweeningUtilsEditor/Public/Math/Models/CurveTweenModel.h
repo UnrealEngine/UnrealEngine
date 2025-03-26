@@ -14,11 +14,12 @@ class FCurveEditor;
 namespace UE::TweeningUtilsEditor
 {
 /** Tweens the curves of the curve editor's selection. */
-template<EBlendFunction>
+template<EBlendFunction Func>
 class TCurveTweenModel : public FTweenModel
 {
+	static_assert(SupportsTweenRange(Func), "This EBlendFunction does not support TweenRange<EBlendFunction>");
 public:
-
+	
 	explicit TCurveTweenModel(TWeakPtr<FCurveEditor> InWeakCurveEditor);
 
 	/** @return Whether it makes sense to call StartBlendOperation, etc. */
