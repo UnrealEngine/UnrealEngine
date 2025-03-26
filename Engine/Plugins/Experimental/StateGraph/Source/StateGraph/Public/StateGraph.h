@@ -48,9 +48,9 @@ public:
 		return Name;
 	}
 
-	const FString& GetContextName() const
+	const FString& GetLogName() const
 	{
-		return ContextName;
+		return LogName;
 	}
 
 	enum class EStatus : uint8
@@ -151,7 +151,7 @@ private:
 	void SetStatus(EStatus NewStatus);
 
 	FName Name;
-	FString ContextName;
+	FString LogName;
 	FString ConfigSectionName;
 	EStatus Status = EStatus::NotStarted;
 	FStateGraphWeakPtr StateGraphWeakPtr;
@@ -206,6 +206,11 @@ public:
 	const FString& GetContextName() const
 	{
 		return ContextName;
+	}
+
+	const FString& GetLogName() const
+	{
+		return LogName;
 	}
 
 	enum class EStatus : uint8
@@ -268,6 +273,12 @@ public:
 
 	/** Remove all nodes from the state graph that exist when this function is started. It's possible for nodes to be added back before this function returns if Node->Removed() adds nodes. */
 	void RemoveAllNodes();
+
+	/** Get map of all nodes in the state graph. References should not be cached in case the node is destroyed. */
+	TMap<FName, FStateGraphNodeRef>& GetNodes()
+	{
+		return Nodes;
+	}
 
 	/** Get a node from the state graph. References should not be cached in case the node is destroyed. */
 	FStateGraphNodeRef* GetNodeRef(FName NodeName)
@@ -377,6 +388,7 @@ protected:
 
 	FName Name;
 	FString ContextName;
+	FString LogName;
 	FString ConfigSectionName;
 	EStatus Status = EStatus::NotStarted;
 	double StartTime = 0.f;
@@ -397,7 +409,7 @@ TSharedPtr<NodeType, ESPMode::ThreadSafe> FStateGraphNode::Next(ArgsTypes&&... A
 	FStateGraphPtr StateGraphPtr = GetStateGraph();
 	if (!StateGraphPtr)
 	{
-		UE_LOG(LogStateGraph, Warning, TEXT("[%s] Node attempted to be created with invalid state graph"), *ContextName);
+		UE_LOG(LogStateGraph, Warning, TEXT("[%s] Node attempted to be created with invalid state graph"), *LogName);
 		return TSharedPtr<NodeType, ESPMode::ThreadSafe>();
 	}
 
@@ -412,7 +424,7 @@ FStateGraphNodeFunctionPtr FStateGraphNode::Next(ArgsTypes&&... Args) const
 	FStateGraphPtr StateGraphPtr = GetStateGraph();
 	if (!StateGraphPtr)
 	{
-		UE_LOG(LogStateGraph, Warning, TEXT("[%s] Node attempted to be created with invalid state graph"), *ContextName);
+		UE_LOG(LogStateGraph, Warning, TEXT("[%s] Node attempted to be created with invalid state graph"), *LogName);
 		return FStateGraphNodeFunctionPtr();
 	}
 

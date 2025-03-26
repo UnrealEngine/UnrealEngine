@@ -46,4 +46,38 @@ UE::FStateGraphPtr FStateGraphManager::Create(const FString& ContextName)
 	return StateGraph;
 }
 
+FStateGraphManagerTracked::~FStateGraphManagerTracked()
+{
+}
+
+UE::FStateGraphPtr FStateGraphManagerTracked::Create(const FString& ContextName)
+{
+	if (StateGraphs.Find(ContextName))
+	{
+		UE_LOG(LogStateGraph, Warning, TEXT("Failed to add duplicate state graph for context: %s"), *ContextName);
+		return nullptr;
+	}
+
+	return StateGraphs.Emplace(ContextName, UE::FStateGraphManager::Create(ContextName).ToSharedRef());
+}
+
+UE::FStateGraphPtr FStateGraphManagerTracked::Find(const FString& ContextName) const
+{
+	const UE::FStateGraphRef* StateGraph = StateGraphs.Find(ContextName);
+	if (StateGraph)
+	{
+		return *StateGraph;
+	}
+
+	return nullptr;
+}
+
+void FStateGraphManagerTracked::Remove(const FString& ContextName)
+{
+	if (StateGraphs.Remove(ContextName) == 0)
+	{
+		UE_LOG(LogStateGraph, Warning, TEXT("Failed to remove state graph for context: %s"), *ContextName);
+	}
+}
+
 } // UE
