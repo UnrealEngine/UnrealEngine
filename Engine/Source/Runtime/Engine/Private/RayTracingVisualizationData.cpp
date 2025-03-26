@@ -21,12 +21,9 @@ static FAutoConsoleVariableDeprecated CVarRayTracingDebugMode_Deprecated(TEXT("r
 
 FRayTracingVisualizationData::FRayTracingVisualizationData()
 {
-	const bool bRayTracingShadersSupported = FDataDrivenShaderPlatformInfo::GetSupportsRayTracingShaders(GMaxRHIShaderPlatform);
-
 	// always supported (as long as either inline RT or RT shaders work)
 	AddVisualizationMode(TEXT("Barycentrics"), LOCTEXT("Barycentrics", "Barycentrics"), FModeType::Standard, RAY_TRACING_DEBUG_VIZ_BARYCENTRICS, false);
 
-	if (bRayTracingShadersSupported)
 	{
 		// runs basic lighting calculations on hits
 		AddVisualizationMode(TEXT("PrimaryRays"), LOCTEXT("PrimaryRays", "Primary Rays"), FModeType::Standard, RAY_TRACING_DEBUG_VIZ_PRIMARY_RAYS, true);
@@ -104,6 +101,11 @@ void FRayTracingVisualizationData::AddVisualizationMode(
 	bool bHiddenInEditor
 )
 {
+	if (!GRHIGlobals.RayTracing.SupportsShaders && !(GRHIGlobals.RayTracing.SupportsInlineRayTracing && RayTracingDebugModeSupportsInline(ModeID)))
+	{
+		return;
+	}
+
 	const FName ModeName = FName(ModeString);
 
 	FModeRecord& Record	= ModeMap.Emplace(ModeName);

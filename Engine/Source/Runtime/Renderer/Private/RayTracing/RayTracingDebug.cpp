@@ -917,39 +917,6 @@ static void BindRayTracingDebugCHSMaterialBindings(
 		bCopyDataToInlineStorage);
 }
 
-static bool RequiresRayTracingDebugCHS(uint32 DebugVisualizationMode)
-{
-	return DebugVisualizationMode == RAY_TRACING_DEBUG_VIZ_INSTANCES
-		|| DebugVisualizationMode == RAY_TRACING_DEBUG_VIZ_TRIANGLES
-		|| DebugVisualizationMode == RAY_TRACING_DEBUG_VIZ_DYNAMIC_INSTANCES
-		|| DebugVisualizationMode == RAY_TRACING_DEBUG_VIZ_PROXY_TYPE
-		|| DebugVisualizationMode == RAY_TRACING_DEBUG_VIZ_PICKER
-		|| DebugVisualizationMode == RAY_TRACING_DEBUG_VIZ_INSTANCE_OVERLAP
-		|| DebugVisualizationMode == RAY_TRACING_DEBUG_VIZ_TRIANGLE_HITCOUNT
-		|| DebugVisualizationMode == RAY_TRACING_DEBUG_VIZ_HITCOUNT_PER_INSTANCE;
-}
-
-static bool RayTracingDebugModeSupportsInline(uint32 DebugVisualizationMode)
-{
-	return RequiresRayTracingDebugCHS(DebugVisualizationMode)
-		&& (DebugVisualizationMode != RAY_TRACING_DEBUG_VIZ_TRIANGLE_HITCOUNT)
-		&& (DebugVisualizationMode != RAY_TRACING_DEBUG_VIZ_HITCOUNT_PER_INSTANCE);
-}
-
-static bool IsRayTracingDebugTraversalMode(uint32 DebugVisualizationMode)
-{
-	return DebugVisualizationMode == RAY_TRACING_DEBUG_VIZ_TRAVERSAL_PRIMARY_NODE 
-		|| DebugVisualizationMode == RAY_TRACING_DEBUG_VIZ_TRAVERSAL_PRIMARY_CLUSTER
-		|| DebugVisualizationMode == RAY_TRACING_DEBUG_VIZ_TRAVERSAL_PRIMARY_TRIANGLE
-		|| DebugVisualizationMode == RAY_TRACING_DEBUG_VIZ_TRAVERSAL_PRIMARY_ALL
-		|| DebugVisualizationMode == RAY_TRACING_DEBUG_VIZ_TRAVERSAL_PRIMARY_STATISTICS
-		|| DebugVisualizationMode == RAY_TRACING_DEBUG_VIZ_TRAVERSAL_SECONDARY_NODE
-		|| DebugVisualizationMode == RAY_TRACING_DEBUG_VIZ_TRAVERSAL_SECONDARY_CLUSTER
-		|| DebugVisualizationMode == RAY_TRACING_DEBUG_VIZ_TRAVERSAL_SECONDARY_TRIANGLE
-		|| DebugVisualizationMode == RAY_TRACING_DEBUG_VIZ_TRAVERSAL_SECONDARY_ALL
-		|| DebugVisualizationMode == RAY_TRACING_DEBUG_VIZ_TRAVERSAL_SECONDARY_STATISTICS;
-}
-
 static bool IsRayTracingPickingEnabled(uint32 DebugVisualizationMode)
 {
 	return DebugVisualizationMode == RAY_TRACING_DEBUG_VIZ_PICKER;
