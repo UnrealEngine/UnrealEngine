@@ -722,7 +722,10 @@ bool UPCGStaticMeshSpawnerDataProvider::SetupPrimitives(FPCGContext* InContext, 
 	}
 
 	FPCGSpawnerPrimitives* Primitives = InBinding->MeshSpawnersToPrimitives.Find(ProducerKernel);
-	check(Primitives);
+	if (!Primitives)
+	{
+		return true;
+	}
 
 	while (NumPrimitivesSetup < PrimitiveDescriptors.Num())
 	{
