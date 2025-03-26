@@ -344,7 +344,7 @@ struct CONTROLRIG_API FRigUnit_PositionConstraint : public FRigUnit_HighlevelBas
 * Constrains an item's position to multiple items' positions 
 */
 USTRUCT(meta=(DisplayName="Position Constraint", Category="Constraints", Keywords = "Parent,Translation"))
-struct FRigUnit_PositionConstraintLocalSpaceOffset : public FRigUnit_HighlevelBaseMutable
+struct CONTROLRIG_API FRigUnit_PositionConstraintLocalSpaceOffset : public FRigUnit_HighlevelBaseMutable
 {
 	GENERATED_BODY()
 
