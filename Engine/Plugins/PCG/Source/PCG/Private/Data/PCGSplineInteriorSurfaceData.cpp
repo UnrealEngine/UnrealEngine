@@ -184,7 +184,17 @@ bool UPCGSplineInteriorSurfaceData::PointInsidePolygon(const FTransform& InTrans
 	check(!bNeedsToCache);
 #endif
 
-	const FBox TransformedBounds = InBounds.TransformBy(InTransform);
+	FBox TransformedBounds;
+	if (InTransform.IsRotationNormalized())
+	{
+		TransformedBounds = InBounds.TransformBy(InTransform);
+	}
+	else
+	{
+		FTransform TranslationAndScale = InTransform;
+		TranslationAndScale.SetRotation(FQuat::Identity);
+		TransformedBounds = InBounds.TransformBy(TranslationAndScale);
+	}
 
 	// Test point bounds against the spline bounds.
 	if (CachedBounds.ComputeSquaredDistanceToBox(TransformedBounds) > 0.0)

@@ -37,7 +37,16 @@ namespace PCGPointHelpers
 
 	FORCEINLINE FBoxSphereBounds GetDensityBounds(const FTransform& InTransform, float InSteepness, const FVector& InBoundsMin, const FVector& InBoundsMax)
 	{
-		return FBoxSphereBounds(PCGPointHelpers::GetLocalDensityBounds(InSteepness, InBoundsMin, InBoundsMax).TransformBy(InTransform));
+		if (InTransform.IsRotationNormalized())
+		{
+			return FBoxSphereBounds(PCGPointHelpers::GetLocalDensityBounds(InSteepness, InBoundsMin, InBoundsMax).TransformBy(InTransform));
+		}
+		else
+		{
+			FTransform TranslationAndScale = InTransform;
+			TranslationAndScale.SetRotation(FQuat::Identity);
+			return FBoxSphereBounds(PCGPointHelpers::GetLocalDensityBounds(InSteepness, InBoundsMin, InBoundsMax).TransformBy(TranslationAndScale));
+		}
 	}
 	
 	FORCEINLINE void SetExtents(const FVector& InExtents, FVector& InOutBoundsMin, FVector& InOutBoundsMax)
