@@ -14,7 +14,7 @@
 
 namespace UE::CaptureManager::Private
 {
-constexpr FStringView DefaultMediaDirectory = TEXTVIEW("CaptureManager/Media/{project}/{device}/{slate}");
+constexpr FStringView DefaultMediaDirectory = TEXTVIEW("CaptureManager/Media/{project}/{device}/{slate}_{take}");
 constexpr FStringView DefaultImportDirectory = TEXTVIEW("CaptureManager/Imports/{device}/{slate}_{take}");
 
 constexpr FStringView DefaultCaptureDataAssetName = TEXTVIEW("CD_{slate}_{take}");
