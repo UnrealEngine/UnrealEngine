@@ -1,0 +1,10 @@
+<?xml version='1.0' ?>
+<BuildGraph xmlns="http://www.epicgames.com/BuildGraph" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.epicgames.com/BuildGraph ../../../../Engine/Build/Graph/Schema.xsd" >
+
+	<Property Name="AllTestConfigs" Value=""/>
+	
+	<Macro Name="AddTestConfig" Arguments="TestPlatform;TestConfigName;ArtifactPostfix;AdditionalArguments;AgentType">
+		<Property Name="AllTestConfigs" Value="$(AllTestConfigs);$(TestPlatform)|$(TestConfigName)|$(ArtifactPostfix)|$(AdditionalArguments)|$(AgentType);"/>
+	</Macro>
+
+</BuildGraph>

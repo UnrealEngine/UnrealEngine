@@ -170,6 +170,8 @@
 		<Include Script="$(PreStepsExtendFile)"/>
 	</Do>
 
+	<Option Name="UseTestConfigs" DefaultValue="false" Description="Use Test Configs (see RunTestConfigs.xml) instead of the standard test node generation"/>
+
 	<!-- At this point we have all options so calculate a few things -->
 
 	<!-- Validate that the project exists-->
@@ -522,6 +524,14 @@
 		<Label Category="Editors" Name="$(PreLabelName)CookedEditor $(EditorPlatform)" Requires="$(GeneratedCookedEditorNodes)" />
 	</ForEach>
 
+	<ForEach Name="TargetPlatform" Values="$(TargetPlatforms)" Separator="+">
+		<!-- We cannot have an inner loop or these won't be added to the parent scope -->
+		<Property Name="TestPrerequisites$(TargetPlatform)Shipping" Value="" CreateInParentScope="true"/>
+		<Property Name="TestPrerequisites$(TargetPlatform)Test" Value="" CreateInParentScope="true" />
+		<Property Name="TestPrerequisites$(TargetPlatform)Development" Value="" CreateInParentScope="true" />
+		<Property Name="TestPrerequisites$(TargetPlatform)Debug" Value="" CreateInParentScope="true" />
+	</ForEach>
+
 	<!-- Now, for each platform we build, cook, stage, package, publish, and test -->
 	<ForEach Name="TargetPlatform" Values="$(TargetPlatforms)" Separator="+">
 
@@ -828,29 +838,32 @@
 		<Property Name="AllPlatformInstallNodes" Value="" />
 		<Property Name="AllPlatformBootTestNodes" Value="" />
 		<Property Name="AllPlatformTestNodes" Value="" />
+
+		<Property Name="UsePackaged" Value="(ContainsItem('$(PlatformsThatRequirePackaging)', '$(TargetPlatform)', '+') Or !ContainsItem('$(PlatformsToSkipPackaging)', '$(TargetPlatform)', '+'))" />
+
+		<!-- Create the -build argument for Gauntlet based on whether builds are local or on the network-->
+		<Property Name="GauntletBuildArg" Value="-build=&quot;$(ProjectOutputDirectory)/$(StagedPlatformFolder)&quot;" />
+		<Property Name="GauntletBuildArg" Value="-build=&quot;$(ProjectOutputDirectory)/Packages/$(StagedPlatformFolder)&quot; -packaged" If="$(UsePackaged)" />
+
+		<Do If="!$(Horde) And ('$(NetworkOutputDirectory)' != '' Or '$(GeneratedBuildVersion)' != '')">
+			<Property Name="TestDirectory" Value="$(NetworkOutputDirectory)" />
+			<Property Name="TestDirectory" Value="$(GeneratedBuildDir)" If="'$(GeneratedBuildVersion)' != ''"/>
+			<Property Name="GauntletBuildArg" Value="-build=&quot;$(TestDirectory)&quot;" />
+			<Property Name="GauntletBuildArg" Value="$(GauntletBuildArg) -packaged" If="$(UsePackaged)" />
+			<Property Name="GauntletBuildArg" Value="$(GauntletBuildArg) -destlocalinstalldir=&quot;$(LocalInstallDirectory)&quot;" If="!$(IsLocalPlatform) And $(WithDeviceReservation)"/>
+		</Do>
+
+		<Property Name="GauntletBuildArg$(TargetPlatform)" Value="$(GauntletBuildArg)" CreateInParentScope="true"/>
+
 		<Agent Name="Test $(PlatformAgentName)" Type="$(TestAgentType)">
 			<!-- Run through all configs -->
 			<ForEach Name="TestConfiguration" Values="$(TestConfigurations)" Separator="+">
 				<Property Name="NodeAnnotations" Value=""/>
-
 				<!-- Prerequisites for the test to run -->
-				<Property Name="UsePackaged" Value="(ContainsItem('$(PlatformsThatRequirePackaging)', '$(TargetPlatform)', '+') Or !ContainsItem('$(PlatformsToSkipPackaging)', '$(TargetPlatform)', '+'))" />
 				<Property Name="TestPrerequisites" Value="$(RequirePlatformStaged)" />
 				<Property Name="TestPrerequisites" Value="$(RequirePlatformPackaged)" If="$(UsePackaged)"/>
 				<Property Name="TestPrerequisites" Value="$(PlatformToolsNodeName)" If="'$(GeneratedBuildVersion)' != ''"/>
 				<Property Name="TestPrerequisites" Value="$(PlatformToolsNodeName);$(PlatformEditorNodeName)" If="'$(GeneratedBuildVersion)' != '' and $(TestsRequireEditor)"/>
-				
-				<!-- Create the -build argument for Gauntlet based on whether builds are local or on the network-->
-				<Property Name="GauntletBuildArg" Value="-build=&quot;$(ProjectOutputDirectory)/$(StagedPlatformFolder)&quot;" />
-				<Property Name="GauntletBuildArg" Value="-build=&quot;$(ProjectOutputDirectory)/Packages/$(StagedPlatformFolder)&quot; -packaged" If="$(UsePackaged)" />
-
-				<Do If="!$(Horde) And ('$(NetworkOutputDirectory)' != '' Or '$(GeneratedBuildVersion)' != '')">
-					<Property Name="TestDirectory" Value="$(NetworkOutputDirectory)" />
-					<Property Name="TestDirectory" Value="$(GeneratedBuildDir)" If="'$(GeneratedBuildVersion)' != ''"/>
-					<Property Name="GauntletBuildArg" Value="-build=&quot;$(TestDirectory)&quot;" />
-					<Property Name="GauntletBuildArg" Value="$(GauntletBuildArg) -packaged" If="$(UsePackaged)" />
-					<Property Name="GauntletBuildArg" Value="$(GauntletBuildArg) -destlocalinstalldir=&quot;$(LocalInstallDirectory)&quot;" If="!$(IsLocalPlatform) And $(WithDeviceReservation)"/>
-				</Do>
 
 				<Do If="$(Horde) and '$(RetrieveUsingCloudArtifacts)' == 'false'">
 					<Property Name="HordeArtifactPlatformRetrieveWithConfig" Value="$(HordeArtifactPlatformRetrieve) $(TestConfiguration) (Horde)"/>
@@ -929,36 +942,39 @@
 					<Property Name="TestPrerequisites" Value="$(TestPrerequisites);$(BootTestName)" />
 					<Property Name="AllPlatformBootTestNodes" Value="$(AllPlatformBootTestNodes);$(BootTestName)"/>
 				</Do>
-				<!-- Go through the list of tests -->	
-				<ForEach Name="TestName" Values="$(TargetTestList)" Separator="+">
-					<Property Name="TestNameTitle" Value="$(TestName)"/>
-					<Expand Name="SanitizeTestNameTitle"/>
-					<!-- Run and report on the test-->
-					<Do If="'$(AutomationReportOutputDirectory)' != ''">
-						<Property Name="OutputFragmentPath" Value="$(TargetPlatform)/$(TestConfiguration)/$(TestNameTitle)" />
-						<Property Name="OutputReportPath" Value="$(AutomationReportOutputDirectory)/$(OutputFragmentPath)" />
-						<Property Name="GauntletReportArgs" Value="-logdir=&quot;$(OutputReportPath)&quot; -artifactname=Gauntlet -ReportExportPath=&quot;$(OutputReportPath)&quot;" />
-						<Property Name="GauntletReportArgs" Value="$(GauntletReportArgs) -ReportURL=&quot;$(AutomationReportUrl)/$(OutputFragmentPath)/&quot;" If="'$(AutomationReportUrl)' != ''" />
-					</Do>
-					<Property Name="TestNodeName" Value="$(PreNodeName)$(TargetPlatform) $(TestConfiguration) $(TestNameTitle)" />
-					<Property Name="NodeAnnotations" Value=""/>
-					<Property Name="NodeAnnotations" Value="Workflow=$(AnnotationsTarget)" If="ContainsItem('$(AnnotationsPlatforms)', '$(TargetPlatform)', ';') and ContainsItem('$(AnnotationsTests)', '$(TestName)', ';')"/>
-					<!-- Run the test. No 'Requires' as we run on the same machine locally and use the publish folder otherwise -->
-					<Property Name="TestNameBeforeParentheses" Value="$(TestName)"/>
-					<Property Name="TestArgumentsWithinParentheses" Value=""/>
-					<Expand Name="SplitCombinedTestNameAndArgs"/>
-					<Node Name="$(TestNodeName)" Requires="$(TestPrerequisites)" Annotations="$(NodeAnnotations)">
-						<Command Name="RunUnreal" Arguments="-project=$(TargetProject) -test=&quot;$(TestNameBeforeParentheses)&quot; -platform=$(TargetPlatform) -configuration=$(TestConfiguration) -target=$(TargetName) $(GauntletBuildArg) $(GauntletTestArgs) $(TestArgumentsWithinParentheses) $(GauntletReportArgs)"/>
-					</Node>
-					<!-- Add it to our list -->
-					<Do If="!ContainsItem('$(TargetPlatformsToSkipTests)', '$(TargetPlatform)', '+')">
-						<Property Name="AllPlatformTestNodes" Value="$(AllPlatformTestNodes);$(TestNodeName)"/>
-					</Do>
-				</ForEach>
-				
+
+				<Property Name="TestPrerequisites$(TargetPlatform)$(TestConfiguration)" Value="$(TestPrerequisites)" />
+
+				<Do If="!$(UseTestConfigs)">
+					<!-- Go through the list of tests -->	
+					<ForEach Name="TestName" Values="$(TargetTestList)" Separator="+">
+						<Property Name="TestNameTitle" Value="$(TestName)"/>
+						<Expand Name="SanitizeTestNameTitle"/>
+						<!-- Run and report on the test-->
+						<Do If="'$(AutomationReportOutputDirectory)' != ''">
+							<Property Name="OutputFragmentPath" Value="$(TargetPlatform)/$(TestConfiguration)/$(TestNameTitle)" />
+							<Property Name="OutputReportPath" Value="$(AutomationReportOutputDirectory)/$(OutputFragmentPath)" />
+							<Property Name="GauntletReportArgs" Value="-logdir=&quot;$(OutputReportPath)&quot; -artifactname=Gauntlet -ReportExportPath=&quot;$(OutputReportPath)&quot;" />
+							<Property Name="GauntletReportArgs" Value="$(GauntletReportArgs) -ReportURL=&quot;$(AutomationReportUrl)/$(OutputFragmentPath)/&quot;" If="'$(AutomationReportUrl)' != ''" />
+						</Do>
+						<Property Name="TestNodeName" Value="$(PreNodeName)$(TargetPlatform) $(TestConfiguration) $(TestNameTitle)" />
+						<Property Name="NodeAnnotations" Value=""/>
+						<Property Name="NodeAnnotations" Value="Workflow=$(AnnotationsTarget)" If="ContainsItem('$(AnnotationsPlatforms)', '$(TargetPlatform)', ';') and ContainsItem('$(AnnotationsTests)', '$(TestName)', ';')"/>
+						<!-- Run the test. No 'Requires' as we run on the same machine locally and use the publish folder otherwise -->
+						<Property Name="TestNameBeforeParentheses" Value="$(TestName)"/>
+						<Property Name="TestArgumentsWithinParentheses" Value=""/>
+						<Expand Name="SplitCombinedTestNameAndArgs"/>
+						<Node Name="$(TestNodeName)" Requires="$(TestPrerequisites)" Annotations="$(NodeAnnotations)">
+							<Command Name="RunUnreal" Arguments="-project=$(TargetProject) -test=&quot;$(TestNameBeforeParentheses)&quot; -platform=$(TargetPlatform) -configuration=$(TestConfiguration) -target=$(TargetName) $(GauntletBuildArg) $(GauntletTestArgs) $(TestArgumentsWithinParentheses) $(GauntletReportArgs)"/>
+						</Node>
+						<!-- Add it to our list -->
+						<Do If="!ContainsItem('$(TargetPlatformsToSkipTests)', '$(TargetPlatform)', '+')">
+							<Property Name="AllPlatformTestNodes" Value="$(AllPlatformTestNodes);$(TestNodeName)"/>
+						</Do>
+					</ForEach>
+				</Do>
 				<!-- Expand the tests here -->
 				<Expand Name="AdditionalTestNodes"/>
-				
 			</ForEach>
 		</Agent>
 		
@@ -982,10 +998,24 @@
 
 		<Property Name="GeneratedTargetNodes" Value="$(GeneratedTargetNodes);$(PlatformTasks)"/>
 		<Property Name="GeneratedTargetTestNodes" Value="$(GeneratedTargetTestNodes);$(AllPlatformBootTestNodes);$(AllPlatformTestNodes)"/>
+
+		<Property Name="GeneratedTargetTestNodes$(TargetPlatform)" Value="$(GeneratedTargetTestNodes)" CreateInParentScope="true"/>
 	</ForEach>
+
+	<Do If="$(UseTestConfigs)">
+		<Include Script="RunTestConfigs.xml"/>
+		<!-- If you have test configs set and you don't have any, include the default one. If this has issues. we can stop it doing -->
+		<Do If="'$(AllTestConfigs)' == ''">
+			<Include Script="TestConfigs/DefaultTestConfig.xml"/>
+		</Do>
+		<ForEach Name="TargetPlatform" Values="$(TargetPlatforms)" Separator="+">
+			<Property Name="GeneratedTargetTestNodes" Value="$(GeneratedTargetTestNodes);$(GeneratedTargetTestNodes$(TargetPlatform))"/>
+		</ForEach>
+	</Do>
 
 	<!-- Create an aggregate with all the generated nodes -->
 	<Aggregate Name="BuildAndTest $(ProjectName)" Requires="$(GeneratedToolNodes);$(GeneratedCookedEditorNodes);$(GeneratedEditorTestNodes);$(GeneratedCookedEditorTestNodes);$(GeneratedTargetNodes);$(GeneratedTargetTestNodes)"/>
 	<Aggregate Name="OnlyTest $(ProjectName)" Requires="$(GeneratedEditorTestNodes);$(GeneratedCookedEditorTestNodes);$(GeneratedTargetTestNodes)"/>
+
 	
 </BuildGraph>

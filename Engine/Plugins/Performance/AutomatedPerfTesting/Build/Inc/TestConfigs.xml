@@ -3,36 +3,8 @@
 
 	<Property Name="AllTestConfigs" Value=""/>
 	
-	<Macro Name="AddTestConfig" Arguments="TestPlatform;TestConfigName;ArtifactPostfix;AdditionalArguments">
-		<Property Name="AllTestConfigs" Value="$(AllTestConfigs);$(TestPlatform)|$(TestConfigName)|$(ArtifactPostfix)|$(AdditionalArguments);"/>
+	<Macro Name="AddTestConfig" Arguments="TestPlatform;TestConfigName;ArtifactPostfix;AdditionalArguments;AgentType">
+		<Property Name="AllTestConfigs" Value="$(AllTestConfigs);$(TestPlatform)|$(TestConfigName)|$(ArtifactPostfix)|$(AdditionalArguments)"/>
 	</Macro>
-
-	<Expand Name="AddTestConfig" 
-		TestPlatform="Win64"
-		TestConfigName="Vulkan SM6"
-		ArtifactPostfix="vulkan_sm6"
-		AdditionalArguments="-vulkan -sm6"
-	/>
-
-	<Expand Name="AddTestConfig" 
-		TestPlatform="Linux"
-		TestConfigName="Vulkan SM5"
-		ArtifactPostfix="vulkan_sm5"
-		AdditionalArguments="-vulkan -sm5"
-	/>
-
-	<Expand Name="AddTestConfig" 
-		TestPlatform="Win64"
-		TestConfigName="Vulkan SM5"
-		ArtifactPostfix="vulkan_sm5"
-		AdditionalArguments="-vulkan -sm5"
-	/>
-
-	<Expand Name="AddTestConfig" 
-		TestPlatform="Linux"
-		TestConfigName="Vulkan ES31"
-		ArtifactPostfix="vulkan_es31"
-		AdditionalArguments="-vulkan -es31"
-	/>
 
 </BuildGraph>
