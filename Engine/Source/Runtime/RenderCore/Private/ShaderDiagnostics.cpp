@@ -70,6 +70,13 @@ int32 FShaderDiagnosticInfo::AddAndProcessErrorsForFailedJobFiltered(FShaderComp
 				check(CurrentJob.Key.VFType);
 				CurrentError.ErrorVirtualFilePath = FString(CurrentJob.Key.VFType->GetShaderFilename());
 			}
+			else if (CurrentError.ErrorVirtualFilePath == TEXT("/Engine/Generated/VertexFactoryFwd.ush"))
+			{
+				// VertexFactoryFwd.usf is dynamically included from whichever vertex factory the shader was compiled with.
+				check(CurrentJob.Key.VFType);
+				check(CurrentJob.Key.VFType->IncludesFwdShaderFile());
+				CurrentError.ErrorVirtualFilePath = FString(CurrentJob.Key.VFType->GetShaderFwdFilename());
+			}
 			else if (CurrentError.ErrorVirtualFilePath == TEXT("") && CurrentJob.Key.ShaderType)
 			{
 				// Some shader compiler errors won't have a file and line number, so we just assume the error happened in file containing the entrypoint function.

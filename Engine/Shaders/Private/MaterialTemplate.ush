@@ -12,6 +12,14 @@
 #define UE_DF_FORCE_FP32_OPS 1
 #endif
 
+#ifndef USE_VERTEX_FACTORY_FWD
+#define USE_VERTEX_FACTORY_FWD 0
+#endif
+
+#if USE_VERTEX_FACTORY_FWD
+#include "/Engine/Generated/VertexFactoryFwd.ush"
+#endif
+
 #include "/Engine/Private/WorldSpaceMath.ush"
 #include "/Engine/Private/SceneTexturesCommon.ush"
 #include "/Engine/Private/EyeAdaptationCommon.ush"

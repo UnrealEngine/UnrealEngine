@@ -74,6 +74,10 @@ void FVertexFactoryType::UpdateReferencedUniformBufferNames(const TMap<FString, 
 {
 	ReferencedUniformBuffers.Empty();
 	GenerateReferencedUniformBuffers(ShaderFilename, Name, ShaderFileToUniformBufferVariables, ReferencedUniformBuffers);
+	if (IncludesFwdShaderFile())
+	{
+		GenerateReferencedUniformBuffers(GetShaderFwdFilename(), Name, ShaderFileToUniformBufferVariables, ReferencedUniformBuffers);
+	}
 }
 #endif
 
@@ -131,6 +135,12 @@ FVertexFactoryType::FVertexFactoryType(
 	checkf(FPaths::GetExtension(InShaderFilename) == TEXT("ush"),
 		TEXT("Incorrect virtual shader path extension for vertex factory shader header '%s': Only .ush files should be included."),
 		InShaderFilename);
+
+	if (IncludesFwdShaderFile())
+	{
+		ShaderFwdFilename = FPaths::GetBaseFilename(InShaderFilename, false) + TEXT("Fwd.ush");
+		check(CheckVirtualShaderFilePath(ShaderFwdFilename));
+	}
 
 	// This will trigger if an IMPLEMENT_VERTEX_FACTORY_TYPE was in a module not loaded before InitializeShaderTypes
 	// Vertex factory types need to be implemented in modules that are loaded before that

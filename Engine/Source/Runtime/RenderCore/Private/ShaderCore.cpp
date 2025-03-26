@@ -1983,6 +1983,10 @@ void GetAllVirtualShaderSourcePaths(TArray<FString>& OutVirtualFilePaths, EShade
 		{
 			FString ShaderFilename(VertexFactoryType->GetShaderFilename());
 			AddShaderSourceFileEntry(OutVirtualFilePaths, ShaderFilename, ShaderPlatform, ShaderPlatformName);
+			if (VertexFactoryType->IncludesFwdShaderFile())
+			{
+				AddShaderSourceFileEntry(OutVirtualFilePaths, VertexFactoryType->GetShaderFwdFilename(), ShaderPlatform, ShaderPlatformName);
+			}
 		}
 	}
 	for( TLinkedList<FShaderType*>::TIterator ShaderIt(FShaderType::GetTypeList()); ShaderIt; ShaderIt.Next() )

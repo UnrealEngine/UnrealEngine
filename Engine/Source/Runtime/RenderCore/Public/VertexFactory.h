@@ -154,6 +154,7 @@ enum class EVertexFactoryFlags : uint32
 	SupportsComputeShading                = 1u << 17,
 	SupportsLumenMeshCards                = 1u << 18,
 	SupportsLandscape                     = 1u << 19,
+	IncludesFwdShader                     = 1u << 20,
 };
 ENUM_CLASS_FLAGS(EVertexFactoryFlags);
 
@@ -372,6 +373,7 @@ public:
 	FName GetFName() const { return TypeName; }
 	const FHashedName& GetHashedName() const { return HashedName; }
 	const TCHAR* GetShaderFilename() const { return ShaderFilename; }
+	const TCHAR* GetShaderFwdFilename() const { return *ShaderFwdFilename; }
 
 	FVertexFactoryShaderParameters* CreateShaderParameters(EShaderFrequency ShaderFrequency, const class FShaderParameterMap& ParameterMap) const { return (*ConstructParameters)(ShaderFrequency, ParameterMap); }
 	const FTypeLayoutDesc* GetShaderParameterLayout(EShaderFrequency ShaderFrequency) const { return (*GetParameterTypeLayout)(ShaderFrequency); }
@@ -417,6 +419,7 @@ public:
 	bool SupportsComputeShading() const                { return HasFlags(EVertexFactoryFlags::SupportsComputeShading); }
 	bool SupportsLumenMeshCards() const                { return HasFlags(EVertexFactoryFlags::SupportsLumenMeshCards); }
 	bool SupportsLandscape() const                     { return HasFlags(EVertexFactoryFlags::SupportsLandscape); }
+	bool IncludesFwdShaderFile() const                 { return HasFlags(EVertexFactoryFlags::IncludesFwdShader); }
 
 	bool SupportsManualVertexFetch(ERHIFeatureLevel::Type InFeatureLevel) const 
 	{
@@ -452,6 +455,17 @@ public:
 		// Set up the mapping from VertexFactory.usf to the vertex factory type's source code.
 		FString VertexFactoryIncludeString = FString::Printf( TEXT("#include \"%s\""), GetShaderFilename() );
 		OutEnvironment.IncludeVirtualPathToContentsMap.Add(TEXT("/Engine/Generated/VertexFactory.ush"), VertexFactoryIncludeString);
+
+		if (IncludesFwdShaderFile())
+		{
+			FString VertexFactoryFwdIncludeString = FString::Printf(TEXT("#include \"%s\""), GetShaderFwdFilename());
+			OutEnvironment.IncludeVirtualPathToContentsMap.Add(TEXT("/Engine/Generated/VertexFactoryFwd.ush"), VertexFactoryFwdIncludeString);
+			OutEnvironment.SetDefine(TEXT("USE_VERTEX_FACTORY_FWD"), 1);
+		}
+		else
+		{
+			OutEnvironment.IncludeVirtualPathToContentsMap.Add(TEXT("/Engine/Generated/VertexFactoryFwd.ush"), TEXT("#include \"/Engine/Private/VertexFactoryDefaultFwd.ush\""));
+		}
 
 		OutEnvironment.SetDefine(TEXT("HAS_PRIMITIVE_UNIFORM_BUFFER"), 1);
 
@@ -489,6 +503,7 @@ private:
 
 	const TCHAR* Name;
 	const TCHAR* ShaderFilename;
+	FString ShaderFwdFilename;
 	FName TypeName;
 	FHashedName HashedName;
 	EVertexFactoryFlags Flags;

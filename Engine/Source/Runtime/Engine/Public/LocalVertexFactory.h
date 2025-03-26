@@ -207,7 +207,7 @@ protected:
 /**
  * Shader parameters for all LocalVertexFactory derived classes.
  */
-class FLocalVertexFactoryShaderParametersBase : public FVertexFactoryShaderParameters
+class ENGINE_API FLocalVertexFactoryShaderParametersBase : public FVertexFactoryShaderParameters
 {
 	DECLARE_TYPE_LAYOUT(FLocalVertexFactoryShaderParametersBase, NonVirtual);
 public:
