@@ -9,6 +9,8 @@
 
 #include "ChaosFleshSetVertexTrianglePositionTargetBindingNode.generated.h"
 
+class UDynamicMesh;
+
 /**
  * Create point-triangle weak constraints (springs) between different geometries based on search radius.
  */
@@ -20,8 +22,6 @@ struct FSetVertexTrianglePositionTargetBindingDataflowNode : public FDataflowNod
 	DATAFLOW_NODE_RENDER_TYPE("SurfaceRender",FGeometryCollection::StaticType(),  "Collection")
 
 public:
-	typedef FManagedArrayCollection DataType;
-
 	UPROPERTY(meta = (DataflowInput, DataflowOutput, DisplayName = "Collection", DataflowPassthrough = "Collection"))
 	FManagedArrayCollection Collection;
 
@@ -68,8 +68,6 @@ public:
 	}
 
 private:
-	typedef FManagedArrayCollection DataType;
-
 	UPROPERTY(meta = (DataflowInput, DataflowIntrinsic, DataflowOutput, DisplayName = "Collection", DataflowPassthrough = "Collection"))
 	FManagedArrayCollection Collection;
 
@@ -105,14 +103,58 @@ public:
 	}
 
 private:
-	typedef FManagedArrayCollection DataType;
-
 	UPROPERTY(meta = (DataflowInput, DataflowIntrinsic, DataflowOutput, DisplayName = "Collection", DataflowPassthrough = "Collection"))
 	FManagedArrayCollection Collection;
 
 	/* Vertices selected to be able to collide with others. Unselected vertices will not collide with unselected vertices*/
 	UPROPERTY(meta = (DataflowInput, DataflowIntrinsic, DisplayName = "Collision Vertex Selection"))
 	FDataflowVertexSelection VertexSelection;
+
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+};
+
+/**
+ * Create air tetrahedral constraint between point-triangle pair from different geometries based on search radius. 
+ * The added tetrahedra help to maintain distance between geometries.
+ * This node renders the boundary of the added tetrahedral mesh.
+ */
+USTRUCT(meta = (DataflowFlesh))
+struct FCreateAirTetrahedralConstraintDataflowNode : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FCreateAirTetrahedralConstraintDataflowNode, "CreateAirTetrahedralConstraint", "Flesh", "")
+	DATAFLOW_NODE_RENDER_TYPE("SurfaceRender", FName("FDynamicMesh3"), "DynamicMesh")
+
+public:
+	FCreateAirTetrahedralConstraintDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid())
+		: FDataflowNode(InParam, InGuid)
+	{
+		RegisterInputConnection(&Collection);
+		RegisterInputConnection(&VertexSelection);
+		RegisterOutputConnection(&Collection, &Collection);
+		RegisterOutputConnection(&DynamicMesh)
+			.SetCanHidePin(true)
+			.SetPinIsHidden(true);
+	}
+
+private:
+	UPROPERTY(meta = (DataflowInput, DataflowOutput, DisplayName = "Collection", DataflowPassthrough = "Collection"))
+	FManagedArrayCollection Collection;
+
+	/* (optional) only create tetrahedral constraints from vertices in VertexSelection to triangles in other geometries.
+	* For example, if the VertexSelection contains only one geometry, only this geometry will bind to other geometries.
+	* No constraints will be created between two geometries that are not in the VertexSelection.
+	*/
+	UPROPERTY(meta = (DataflowInput, DisplayName = "(Optional) VertexSelection"))
+	FDataflowVertexSelection VertexSelection;
+
+	/* tetrahedral constraint search radius*/
+	UPROPERTY(EditAnywhere, Category = "Dataflow", meta = (ClampMin = "0.0"))
+	float SearchRadius = 0.f;
+
+	/** Render dynamic mesh of the boundary mesh of added tetrahedra*/
+	UPROPERTY(meta = (DataflowOutput))
+	TObjectPtr<UDynamicMesh> DynamicMesh;
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 };
