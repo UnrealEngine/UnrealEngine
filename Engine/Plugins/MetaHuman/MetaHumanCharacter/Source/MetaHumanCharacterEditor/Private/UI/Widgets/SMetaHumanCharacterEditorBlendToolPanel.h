@@ -87,6 +87,6 @@ public:
 	TArray<FAssetData> GetBlendableItems() const;
 
 private:
-	/** The array of available thumbails in this panel. */
+	/** The array of available thumbnails in this panel. */
 	TArray<TSharedPtr<SMetaHumanCharacterEditorBlendToolThumbnail>> BlendToolThumbnails;
 };

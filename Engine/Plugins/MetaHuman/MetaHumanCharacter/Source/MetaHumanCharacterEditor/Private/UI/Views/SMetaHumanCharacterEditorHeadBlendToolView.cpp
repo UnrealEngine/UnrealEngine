@@ -44,6 +44,9 @@ void SMetaHumanCharacterEditorHeadBlendToolView::MakeToolView()
 
 TSharedRef<SWidget> SMetaHumanCharacterEditorHeadBlendToolView::CreateHeadBlendToolViewBlendPanelSection()
 {
+	UMetaHumanCharacterEditorFaceBlendToolProperties* FaceBlendToolProperties = Cast<UMetaHumanCharacterEditorFaceBlendToolProperties>(GetToolProperties());
+	FProperty* BlendAllRegionsProperty = UMetaHumanCharacterEditorFaceBlendToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorFaceBlendToolProperties, bBlendAllRegions));
+
 	const TSharedRef<SWidget> BlendToolSectionWidget =
 		SNew(SMetaHumanCharacterEditorToolPanel)
 		.Label(LOCTEXT("BlendSectionLabel", "Blend Preset Selection"))
@@ -60,6 +63,15 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorHeadBlendToolView::CreateHeadBlendT
 			[
 				SAssignNew(BlendToolPanel, SMetaHumanCharacterEditorBlendToolPanel)
 				.OnItemDropped(this, &SMetaHumanCharacterEditorHeadBlendToolView::OnBlendToolItemDropped)
+			]
+
+			// Blend all regions check box section
+			+ SVerticalBox::Slot()
+			.MinHeight(24.f)
+			.Padding(2.f, 0.f)
+			.AutoHeight()
+			[
+				CreatePropertyCheckBoxWidget(TEXT("Blend all regions"), BlendAllRegionsProperty, FaceBlendToolProperties)
 			]
 		];
 

@@ -896,6 +896,9 @@ void UMetaHumanCharacterEditorFaceBlendTool::Setup()
 	Super::Setup();
 	BlendProperties = NewObject<UMetaHumanCharacterEditorFaceBlendToolProperties>(this);
 	AddToolPropertySource(BlendProperties);
+
+	BlendProperties->RestoreProperties(this, GetCommandChangeDescription().ToString());
+
 }
 
 const FText UMetaHumanCharacterEditorFaceBlendTool::GetDescription() const
@@ -926,7 +929,8 @@ TArray<FVector3f> UMetaHumanCharacterEditorFaceBlendTool::TranslateManipulator(i
 		TArray<float> Weights;
 		if (CalculateWeights(ManipulatorComponents[SelectedManipulator]->GetComponentLocation(), PresetWidgetPositions, Weights))
 		{
-			return MetaHumanCharacterEditorSubsystem->BlendFaceRegion(MetaHumanCharacter, InGizmoIndex, BeginDragState, PresetStates, Weights);
+			int32 GizmoIndex = BlendProperties->bBlendAllRegions ? INDEX_NONE : InGizmoIndex;
+			return MetaHumanCharacterEditorSubsystem->BlendFaceRegion(MetaHumanCharacter, GizmoIndex, BeginDragState, PresetStates, Weights);
 		}
 	}
 	return {};

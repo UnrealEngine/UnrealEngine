@@ -271,7 +271,8 @@ class UMetaHumanCharacterEditorFaceBlendToolProperties : public UInteractiveTool
 	GENERATED_BODY()
 
 public:
-
+	UPROPERTY(EditAnywhere, Category = "BlendTool")
+	bool bBlendAllRegions = true;
 };
 
 UCLASS()
@@ -301,6 +302,10 @@ protected:
 	virtual TArray<FVector3f> TranslateManipulator(int32 InManipulatorIndex, const FVector3f& InDelta) override;
 	//~End UMetaHumanCharacterEditorFaceEditingTool interface
 
+	/** Properties of the Face Blend Tool. These are displayed in the details panel when the tool is activated. */
+	UPROPERTY()
+	TObjectPtr<UMetaHumanCharacterEditorFaceBlendToolProperties> BlendProperties;
+
 	/** An array of static mesh components that represents the preset widgets for every manipulator in the viewport. */
 	TArray<TObjectPtr<class UStaticMeshComponent>> PresetWidgetComponents;
 
@@ -308,10 +313,6 @@ protected:
 	TArray<TSharedPtr<FMetaHumanCharacterIdentity::FState>> PresetStates;
 
 private:
-	/** Properties of the Face Blend Tool. These are displayed in the details panel when the tool is activated. */
-	UPROPERTY()
-	TObjectPtr<UMetaHumanCharacterEditorFaceBlendToolProperties> BlendProperties;
-
 	/** Positions of the active gizmo preset widgets */
 	TArray<FVector> PresetWidgetPositions;
 
