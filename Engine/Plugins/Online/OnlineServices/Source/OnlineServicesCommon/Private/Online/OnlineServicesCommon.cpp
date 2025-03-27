@@ -12,7 +12,7 @@ struct FOnlineServicesCommonConfig
 {
 	int32 MaxConcurrentOperations = 16;
 	float SecondsToSleepForOutstandingOperations = 0.01;
-	float SecondsToFlushForOutstandingOperations = 60;
+	float SecondsToFlushForOutstandingOperations = 0;
 };
 
 namespace Meta {
@@ -95,6 +95,12 @@ void FOnlineServicesCommon::Flush(EAsyncOpFlushReason FlushReason)
 void FOnlineServicesCommon::FlushTick(float DeltaSeconds)
 {
 	Tick(DeltaSeconds);
+
+	// In case any AsyncOp relies on CoreTicker
+	FTSTicker::GetCoreTicker().Tick(DeltaSeconds);
+
+	// TaskGraph also needs to be ticked to process messages that come back to the game thread
+	FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
 }
 
 void FOnlineServicesCommon::Destroy()

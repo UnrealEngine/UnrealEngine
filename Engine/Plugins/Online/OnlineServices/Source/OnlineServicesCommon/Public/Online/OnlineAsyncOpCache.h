@@ -260,8 +260,12 @@ public:
 		Op->OpCacheHandle = Op->OnComplete().Add(GetSharedThis(), [this](const TOnlineAsyncOp<OpType>& ThisOp, const TOnlineResult<OpType>& Result) {
 			const TOnlineAsyncOp<OpType>* ThisOpPtr = &ThisOp;
 			IndependentOperations.RemoveAll([ThisOpPtr](const TUniquePtr<IWrappedOperation>& WrappedOp) {
-				const TOnlineAsyncOp<OpType>* Op = WrappedOp->Get<TOnlineAsyncOp<OpType>>();
-				return ThisOpPtr == Op;
+				const TSharedRef<TOnlineAsyncOp<OpType>>* Op = WrappedOp->Get<TSharedRef<TOnlineAsyncOp<OpType>>>();
+				if (Op)
+				{
+					return ThisOpPtr == &(*Op).Get();
+				}
+				return false;
 			});
 		});
 
