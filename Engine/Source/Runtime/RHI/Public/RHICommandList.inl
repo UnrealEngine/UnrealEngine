@@ -111,6 +111,24 @@ private:
 #endif
 };
 
+inline FRHICommandListScopedFence::FRHICommandListScopedFence(FRHICommandListBase& RHICmdList)
+    : RHICmdList(RHICmdList)
+    , Previous(RHICmdList.PersistentState.CurrentFenceScope)
+{
+    RHICmdList.PersistentState.CurrentFenceScope = this;
+}
+
+inline FRHICommandListScopedFence::~FRHICommandListScopedFence()
+{
+    if (bFenceRequested)
+    {
+        RHICmdList.PersistentState.CurrentFenceScope = nullptr;
+        RHICmdList.RHIThreadFence(true);
+    }
+
+    RHICmdList.PersistentState.CurrentFenceScope = Previous;
+}
+
 inline FRHICommandListScopedPipelineGuard::FRHICommandListScopedPipelineGuard(FRHICommandListBase& RHICmdList)
 	: RHICmdList(RHICmdList)
 {

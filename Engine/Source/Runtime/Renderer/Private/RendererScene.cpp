@@ -6851,6 +6851,7 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 		GraphBuilder.AddCommandListSetupTask([this, ProxiesToUpdate = MoveTemp(ProxiesToUpdate)](FRHICommandList& RHICmdList)
 		{
 			SCOPED_NAMED_EVENT(AsyncUpdateUniformBuffers, FColor::Emerald);
+			FRHICommandListScopedFence ScopedFence(RHICmdList);
 
 			for (FPrimitiveSceneProxy* Proxy : ProxiesToUpdate)
 			{

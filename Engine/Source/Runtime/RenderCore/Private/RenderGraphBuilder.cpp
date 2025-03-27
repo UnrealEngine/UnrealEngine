@@ -2657,6 +2657,7 @@ void FRDGBuilder::CompilePassOps(FRDGPass* Pass)
 void FRDGBuilder::SubmitBufferUploads(FRHICommandListBase& RHICmdListUpload, UE::Tasks::FTaskEvent* AllocateUploadBuffersTask)
 {
 	SCOPED_NAMED_EVENT_TEXT("FRDGBuilder::SubmitBufferUploads", FColor::Magenta);
+	FRHICommandListScopedFence ScopedFence(RHICmdListUpload);
 
 	{
 		SCOPED_NAMED_EVENT_TEXT("Allocate", FColor::Magenta);

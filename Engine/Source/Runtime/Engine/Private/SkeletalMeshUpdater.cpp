@@ -288,10 +288,14 @@ struct FSkeletalMeshUpdater::FTaskData
 		{
 			RHICmdList->SwitchPipeline(ERHIPipeline::Graphics);
 		}
+
+		RHICmdListScopedFence.Emplace(*RHICmdList);
 	}
 
 	void End()
 	{
+		RHICmdListScopedFence.Reset();
+
 		if (bAsyncCommandList)
 		{
 			RHICmdList->FinishRecording();
@@ -342,6 +346,7 @@ struct FSkeletalMeshUpdater::FTaskData
 	}
 
 	TArray<TUniquePtr<FSkeletalMeshUpdatePacket>, FConcurrentLinearArrayAllocator> Packets;
+	TOptional<FRHICommandListScopedFence> RHICmdListScopedFence;
 	FRHICommandList* RHICmdList;
 	const ERHIPipeline GPUSkinCachePipeline;
 	const bool bAsyncCommandList;

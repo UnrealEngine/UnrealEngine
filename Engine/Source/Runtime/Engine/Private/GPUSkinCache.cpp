@@ -1606,10 +1606,14 @@ struct FGPUSkinCache::FTaskData
 	void Begin()
 	{
 		OriginalPipeline = RHICmdList->SwitchPipeline(Pipeline);
+
+		RHICmdListScopedFence.Emplace(*RHICmdList);
 	}
 
 	void End()
 	{
+		RHICmdListScopedFence.Reset();
+
 		if (bAsyncCommandList)
 		{
 			RHICmdList->FinishRecording();
@@ -1622,6 +1626,7 @@ struct FGPUSkinCache::FTaskData
 
 	TArray<FDispatchEntry> TangentDispatches;
 	TArray<FSortedDispatchEntry> SortedDispatches;
+	TOptional<FRHICommandListScopedFence> RHICmdListScopedFence;
 	FRHICommandList* RHICmdList = nullptr;
 
 	struct

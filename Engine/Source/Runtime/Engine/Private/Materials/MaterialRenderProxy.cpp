@@ -128,17 +128,21 @@ public:
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE(FUniformExpressionCacheAsyncUpdater::Update);
 				FTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
-				FMemMark Mark(FMemStack::Get());
 
-				for (const FItem& Item : Items)
 				{
-					uint8* TempBuffer = FMemStack::Get().PushBytes(Item.UniformBufferLayout->ConstantBufferSize, SHADER_PARAMETER_STRUCT_ALIGNMENT);
+					FRHICommandListScopedFence ScopedFence(RHICmdList);
+					FMemMark Mark(FMemStack::Get());
 
-					FMaterialRenderContext Context(Item.MaterialRenderProxy, *Item.Material, Item.bShowSelection);
+					for (const FItem& Item : Items)
+					{
+						uint8* TempBuffer = FMemStack::Get().PushBytes(Item.UniformBufferLayout->ConstantBufferSize, SHADER_PARAMETER_STRUCT_ALIGNMENT);
 
-					Item.UniformExpressionSet->FillUniformBuffer(Context, Item.AllocatedVTs, Item.UniformBufferLayout, TempBuffer, Item.UniformBufferLayout->ConstantBufferSize);
+						FMaterialRenderContext Context(Item.MaterialRenderProxy, *Item.Material, Item.bShowSelection);
 
-					RHICmdList.UpdateUniformBuffer(Item.UniformBuffer, TempBuffer);
+						Item.UniformExpressionSet->FillUniformBuffer(Context, Item.AllocatedVTs, Item.UniformBufferLayout, TempBuffer, Item.UniformBufferLayout->ConstantBufferSize);
+
+						RHICmdList.UpdateUniformBuffer(Item.UniformBuffer, TempBuffer);
+					}
 				}
 
 				RHICmdList.FinishRecording();

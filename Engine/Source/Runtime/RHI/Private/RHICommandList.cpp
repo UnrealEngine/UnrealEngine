@@ -189,6 +189,14 @@ void FRHICommandListBase::AddDispatchPrerequisite(const FGraphEventRef& Prereq)
 
 void FRHICommandListBase::FinishRecording()
 {
+	checkf(IsImmediate() || PersistentState.CurrentFenceScope == nullptr, TEXT("Finished recording with an open RHI fence scope."));
+
+	if (PersistentState.CurrentFenceScope && PersistentState.CurrentFenceScope->bFenceRequested)
+	{
+		PersistentState.CurrentFenceScope->bFenceRequested = false;
+		RHIThreadFence(true);
+	}
+
 	if (PendingBufferUploads.Num() > 0)
 	{
 		FStringBuilderBase BufferList;
@@ -1407,6 +1415,12 @@ RHI_API void FRHICommandListImmediate::QueueAsyncCommandListSubmit(TArrayView<FQ
 FGraphEventRef FRHICommandListBase::RHIThreadFence(bool bSetLockFence)
 {
 	checkf(IsTopOfPipe() || Bypass(), TEXT("RHI thread fences only work when recording RHI commands (or in bypass mode)."));
+
+	if (PersistentState.CurrentFenceScope && bSetLockFence)
+	{
+		PersistentState.CurrentFenceScope->bFenceRequested = true;
+		return nullptr;
+	}
 
 	bUsesLockFence |= bSetLockFence;
 

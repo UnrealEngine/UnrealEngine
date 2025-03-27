@@ -439,6 +439,20 @@ struct TRHILambdaCommandMultiPipe final : public FRHICommandBase
 // This controls if the cmd list bypass can be toggled at runtime. It is quite expensive to have these branches in there.
 #define CAN_TOGGLE_COMMAND_LIST_BYPASS (!UE_BUILD_SHIPPING && !UE_BUILD_TEST)
 
+// Issues a single fence at the end of the scope if an RHI fence is requested by commands within the scope. Can
+// reduce overhead of RHIThreadFence when batch updating resources that would otherwise issue N fences.
+class FRHICommandListScopedFence
+{
+	friend class FRHICommandListBase;
+	FRHICommandListBase& RHICmdList;
+    FRHICommandListScopedFence* Previous;
+    bool bFenceRequested = false;
+
+public:
+	FRHICommandListScopedFence(FRHICommandListBase& RHICmdList);
+    ~FRHICommandListScopedFence();
+};
+
 class FRHICommandListScopedPipelineGuard
 {
 	FRHICommandListBase& RHICmdList;
@@ -1454,6 +1468,7 @@ protected:
 		FBoundShaderStateInput BoundShaderInput;
 		FRHIComputeShader* BoundComputeShaderRHI = nullptr;
 		FRHIWorkGraphShader* BoundWorkGraphShaderRHI = nullptr;
+		FRHICommandListScopedFence* CurrentFenceScope = nullptr;
 
 #if WITH_RHI_BREADCRUMBS
 		FRHIBreadcrumbNode* LocalBreadcrumb = FRHIBreadcrumbNode::Sentinel;
@@ -1540,6 +1555,7 @@ private:
 	friend class FRHICommandListExecutor;
 	friend class FRHICommandListIterator;
 	friend class FRHICommandListScopedFlushAndExecute;
+	friend class FRHICommandListScopedFence;
 	friend class FRHIComputeCommandList;
 	friend class FRHICommandListImmediate;
 	friend class FRHICommandList_RecursiveHazardous;
