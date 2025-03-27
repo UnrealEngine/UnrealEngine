@@ -42,12 +42,34 @@ static msdfgen::Point2 DecompressPoint(const int16* Coordinates)
 	return msdfgen::Point2(DecompressCoordinate(Coordinates[0]), DecompressCoordinate(Coordinates[1]));
 }
 
+FPreprocessedGlyphGeometryView::FPreprocessedGlyphGeometryView(
+	uint8 InFlags,
+	int32 InContourCount,
+	const uint8* InContourDataPtr,
+	const int16* InCoordinateDataPtr,
+	int32 InContourDataLength,
+	int32 InCoordinateDataLength
+)
+	: Flags(InFlags)
+	, ContourCount(InContourCount)
+	, ContourDataPtr(InContourDataPtr)
+	, CoordinateDataPtr(InCoordinateDataPtr)
+	, ContourDataLength(InContourDataLength)
+	, CoordinateDataLength(InCoordinateDataLength)
+{
+	uint8 FilteredValue = (Flags & (FPreprocessedGlyphGeometry::FLAG_REVERSE_WINDINGS | FPreprocessedGlyphGeometry::FLAG_CONTOUR_WINDINGS | FPreprocessedGlyphGeometry::FLAG_FULL_GEOMETRY));
+	bool bHasSingleBit = FilteredValue != 0 && (FilteredValue & (FilteredValue - 1)) == 0;
+	check(FilteredValue == 0 || bHasSingleBit); //Ensure we have no invalid combination of flags (FLAG_REVERSE_WINDINGS, FLAG_CONTOUR_WINDINGS and FLAG_FULL_GEOMETRY are mutually exclusive)
+}
+
 bool FPreprocessedGlyphGeometryView::UpdateGeometry(msdfgen::Shape& OutMsdfgenShape) const
 {
-	if (!(Flags&FPreprocessedGlyphGeometry::FLAG_FULL_GEOMETRY))
+	const bool bIsFullGeometry = (Flags & FPreprocessedGlyphGeometry::FLAG_FULL_GEOMETRY);
+	if (!bIsFullGeometry)
 	{
 		return false;
 	}
+
 	check(!(Flags&(FPreprocessedGlyphGeometry::FLAG_REVERSE_WINDINGS|FPreprocessedGlyphGeometry::FLAG_CONTOUR_WINDINGS)));
 	OutMsdfgenShape.inverseYAxis = (Flags&FPreprocessedGlyphGeometry::FLAG_INVERSE_Y_AXIS) != 0;
 	OutMsdfgenShape.contours.clear();
@@ -163,7 +185,7 @@ bool FPreprocessedGlyphGeometryView::UpdateWindings(msdfgen::Shape& InOutMsdfgen
 	return ContourIndex == ContourCount;
 }
 
-bool FPreprocessedGlyphGeometryView::ReversedWindings() const
+bool FPreprocessedGlyphGeometryView::HasAllContoursReversedWindings() const
 {
 	return (Flags&FPreprocessedGlyphGeometry::FLAG_REVERSE_WINDINGS) != 0;
 }

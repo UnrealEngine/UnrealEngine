@@ -44,14 +44,7 @@ public:
 		const int16* InCoordinateDataPtr,
 		int32 InContourDataLength,
 		int32 InCoordinateDataLength
-	)
-		: Flags(InFlags)
-		, ContourCount(InContourCount)
-		, ContourDataPtr(InContourDataPtr)
-		, CoordinateDataPtr(InCoordinateDataPtr)
-		, ContourDataLength(InContourDataLength)
-		, CoordinateDataLength(InCoordinateDataLength)
-	{ }
+	);
 
 	/** If full geometry data is available, OutMsdfgenShape will be overwritten with this data. Otherwise, false is returned. */
 	bool UpdateGeometry(SlateMsdfgen::FShape& OutMsdfgenShape) const;
@@ -60,7 +53,7 @@ public:
 	bool UpdateWindings(SlateMsdfgen::FShape& InOutMsdfgenShape) const;
 
 	/** Returns true if all contours have reversed windings. */
-	bool ReversedWindings() const;
+	bool HasAllContoursReversedWindings() const;
 
 private:
 	/** A bitfield of glyph flags (see FLAG_ constants in FPreprocessedGlyphGeometry) */

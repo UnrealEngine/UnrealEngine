@@ -196,7 +196,11 @@ void UFontFace::CookAdditionalFilesOverride(const TCHAR* PackageFilename, const 
 		// We replace the package name with the cooked font face name
 		// Note: This must match the replacement logic in UFontFace::GetCookedFilename
 		const FString CookedFontFilename = FPaths::GetPath(PackageFilename) / GetName() + TEXT(".ufont");
-		const TArray<uint8>& Data = FontFaceData->GetData();
+		
+		TArray<uint8> Data;
+		FMemoryWriter Ar(Data, true);
+		FontFaceData->Serialize(Ar);
+		
 		const int32 NumBytes = Data.Num() * Data.GetTypeSize();
 		WriteAdditionalFile(*CookedFontFilename, (void*)Data.GetData(), NumBytes);
 	}

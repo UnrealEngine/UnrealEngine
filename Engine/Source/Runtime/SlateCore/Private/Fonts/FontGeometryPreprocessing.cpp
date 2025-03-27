@@ -126,7 +126,7 @@ bool PreprocessFontGeometry(FPreprocessedFontGeometry& OutPreprocessedFontGeomet
 			// Restore MsdfgenShape to its initial state by re-applying contour reversals
 			PreprocessedGlyphGeometryView.UpdateWindings(MsdfgenShape);
 			// If contour windings are fully reversed, do not store individual glyph preprocessing data yet in case this is true for the majority of glyphs
-			if (PreprocessedGlyphGeometryView.ReversedWindings())
+			if (PreprocessedGlyphGeometryView.HasAllContoursReversedWindings())
 			{
 				bReversedWindings = true;
 			}
