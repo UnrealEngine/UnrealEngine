@@ -11,6 +11,9 @@ namespace UE::MovieScene
 {
 
 	const UE::Anim::FAttributeId FAnimMixerComponentTypes::RootTransformAttributeId(TEXT("RootTransform"), FCompactPoseBoneIndex(0));
+	const UE::Anim::FAttributeId FAnimMixerComponentTypes::RootTransformBaseAttributeId(TEXT("RootTransformBase"), FCompactPoseBoneIndex(0));
+	const UE::Anim::FAttributeId FAnimMixerComponentTypes::RootTransformWeightAttributeId(TEXT("RootTransformWeight"), FCompactPoseBoneIndex(0));
+	const UE::Anim::FAttributeId FAnimMixerComponentTypes::LegacySwapRootBoneAttributeId(TEXT("LegacySwapRootBone"), FCompactPoseBoneIndex(0));
 
 	static TUniquePtr<FAnimMixerComponentTypes> GAnimMixerComponentTypes;
 	static bool GAnimMixerComponentTypesDestroyed = false;
@@ -43,6 +46,8 @@ namespace UE::MovieScene
 		ComponentRegistry->NewComponentType(&RootMotionSettings, TEXT("Root Motion Settings"));
 		ComponentRegistry->NewComponentType(&MeshComponent, TEXT("Mixed Animation Mesh Component"));
 		ComponentRegistry->NewComponentType(&MixerRootMotion, TEXT("Root Motion"));
+		ComponentRegistry->NewComponentType(&MixerEntry, TEXT("MixerEntry"));
+		ComponentRegistry->NewComponentType(&RootDestination, TEXT("Root Destination"));
 
 
 		Tags.RequiresBlending = ComponentRegistry->NewTag(TEXT("Requires Blending"));
@@ -54,6 +59,10 @@ namespace UE::MovieScene
 		ComponentRegistry->Factories.DuplicateChildComponent(RootMotionSettings);
 		ComponentRegistry->Factories.DuplicateChildComponent(MeshComponent);
 		ComponentRegistry->Factories.DuplicateChildComponent(MixerRootMotion);
+		ComponentRegistry->Factories.DuplicateChildComponent(RootDestination);
+
+		ComponentRegistry->Factories.DefineChildComponent(RootDestination, MixerRootMotion);
+		ComponentRegistry->Factories.DefineChildComponent(Task, MixerEntry);
 
 		ComponentRegistry->Factories.DefineChildComponent(Tags.RequiresBlending, Tags.RequiresBlending);
 

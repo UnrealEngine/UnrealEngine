@@ -99,12 +99,14 @@ void UMovieSceneTrack::AddSection(FSectionParameter Section)
 {
 	CallAddSection(*Section.Section);
 	Section.Section->OnAddedToTrack(this);
+	OnSectionAddedImpl(Section.Section);
 }
 
 void UMovieSceneTrack::RemoveSection(FSectionParameter Section)
 {
 	CallRemoveSection(*Section.Section);
 	Section.Section->OnRemovedFromTrack();
+	OnSectionRemovedImpl(Section.Section);
 }
 
 void UMovieSceneTrack::RemoveSectionAt(FSectionIndexParameter SectionIndex)
@@ -114,7 +116,10 @@ void UMovieSceneTrack::RemoveSectionAt(FSectionIndexParameter SectionIndex)
 	{
 		UMovieSceneSection* Section = Sections[SectionIndex.SectionIndex];
 		CallRemoveSectionAt(SectionIndex.SectionIndex);
-		Section->OnRemovedFromTrack();
+		if (Section)
+		{
+			Section->OnRemovedFromTrack();
+		}
 	}
 }
 

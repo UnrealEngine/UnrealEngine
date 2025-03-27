@@ -13,6 +13,10 @@
 #include "AnimSequencerInstanceProxy.h"
 #include "Systems/MovieSceneRootMotionSystem.h"
 
+enum class EMovieSceneRootMotionDestination : uint8;
+
+struct FMovieSceneAnimMixerEntry;
+
 namespace UE::MovieScene
 {
 	struct FAnimMixerComponentTypes
@@ -22,12 +26,17 @@ namespace UE::MovieScene
 
 		// A root motion transform in animation space to be applied (after space conversion)
 		MOVIESCENEANIMMIXER_API static const UE::Anim::FAttributeId RootTransformAttributeId;
+		MOVIESCENEANIMMIXER_API static const UE::Anim::FAttributeId RootTransformBaseAttributeId;
+		MOVIESCENEANIMMIXER_API static const UE::Anim::FAttributeId RootTransformWeightAttributeId;
+		MOVIESCENEANIMMIXER_API static const UE::Anim::FAttributeId LegacySwapRootBoneAttributeId;
 
 		TComponentTypeID<int32> Priority;
 		TComponentTypeID<TInstancedStruct<FMovieSceneMixedAnimationTarget>> Target;
 		TComponentTypeID<TSharedPtr<FAnimNextEvaluationTask>> Task;
 		TComponentTypeID<TSharedPtr<FAnimNextEvaluationTask>> MixerTask;
+		TComponentTypeID<TSharedPtr<FMovieSceneAnimMixerEntry>> MixerEntry;
 		TComponentTypeID<FMovieSceneRootMotionSettings> RootMotionSettings;
+		TComponentTypeID<EMovieSceneRootMotionDestination> RootDestination;
 		TComponentTypeID<FObjectComponent> MeshComponent;
 		TComponentTypeID<TSharedPtr<FMovieSceneMixerRootMotionComponentData>> MixerRootMotion;
 

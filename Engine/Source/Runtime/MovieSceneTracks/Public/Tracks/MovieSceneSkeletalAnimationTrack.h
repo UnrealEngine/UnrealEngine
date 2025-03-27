@@ -6,6 +6,7 @@
 #include "UObject/ObjectMacros.h"
 #include "MovieSceneNameableTrack.h"
 #include "Sections/MovieSceneSkeletalAnimationSection.h"
+#include "Tracks/MovieSceneCommonAnimationTrack.h"
 #include "MovieSceneSkeletalAnimationTrack.generated.h"
 
 enum class ESwapRootBone : uint8;
@@ -39,17 +40,11 @@ struct FMovieSceneSkeletalAnimRootMotionTrackParams
  */
 UCLASS(MinimalAPI)
 class UMovieSceneSkeletalAnimationTrack
-	: public UMovieSceneNameableTrack
+	: public UMovieSceneCommonAnimationTrack
 {
 	GENERATED_UCLASS_BODY()
 
 public:
-
-	/** Adds a new animation to this track */
-	MOVIESCENETRACKS_API virtual UMovieSceneSection* AddNewAnimationOnRow(FFrameNumber KeyTime, class UAnimSequenceBase* AnimSequence, int32 RowIndex);
-
-	/** Adds a new animation to this track on the next available/non-overlapping row */
-	virtual UMovieSceneSection* AddNewAnimation(FFrameNumber KeyTime, class UAnimSequenceBase* AnimSequence) { return AddNewAnimationOnRow(KeyTime, AnimSequence, INDEX_NONE); }
 
 	/** Gets the animation sections at a certain time */
 	MOVIESCENETRACKS_API TArray<UMovieSceneSection*> GetAnimSectionsAtTime(FFrameNumber Time);
@@ -66,17 +61,10 @@ public:
 
 #endif
 
-	virtual void RemoveAllAnimationData() override;
-	virtual bool HasSection(const UMovieSceneSection& Section) const override;
 	virtual void AddSection(UMovieSceneSection& Section) override;
 	virtual void RemoveSection(UMovieSceneSection& Section) override;
 	virtual void RemoveSectionAt(int32 SectionIndex) override;
-	virtual bool IsEmpty() const override;
-	virtual const TArray<UMovieSceneSection*>& GetAllSections() const override;
-	virtual bool SupportsType(TSubclassOf<UMovieSceneSection> SectionClass) const override;
-	virtual UMovieSceneSection* CreateNewSection() override;
 	virtual bool PopulateEvaluationTree(TMovieSceneEvaluationTree<FMovieSceneTrackEvaluationData>& OutData) const override;
-	virtual bool SupportsMultipleRows() const override;
 	virtual void UpdateEasing() override;
 
 #if WITH_EDITORONLY_DATA
@@ -106,10 +94,6 @@ private:
 	//Not called yet, will be used to automatch a section when it's added to another
 	void AutoMatchSectionRoot(UMovieSceneSkeletalAnimationSection* AnimSection);
 public:
-
-	/** List of all animation sections */
-	UPROPERTY()
-	TArray<TObjectPtr<UMovieSceneSection>> AnimationSections;
 
 	UPROPERTY()
 	bool bUseLegacySectionIndexBlend;

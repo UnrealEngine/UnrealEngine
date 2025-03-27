@@ -52,7 +52,7 @@ UMovieSceneSkeletalAnimationTrack::UMovieSceneSkeletalAnimationTrack(const FObje
 /* UMovieSceneSkeletalAnimationTrack interface
  *****************************************************************************/
 
-UMovieSceneSection* UMovieSceneSkeletalAnimationTrack::AddNewAnimationOnRow(FFrameNumber KeyTime, UAnimSequenceBase* AnimSequence, int32 RowIndex)
+UMovieSceneSection* UMovieSceneCommonAnimationTrack::AddNewAnimationOnRow(FFrameNumber KeyTime, UAnimSequenceBase* AnimSequence, int32 RowIndex)
 {
 	UMovieSceneSkeletalAnimationSection* NewSection = Cast<UMovieSceneSkeletalAnimationSection>(CreateNewSection());
 	{
@@ -191,42 +191,10 @@ void UMovieSceneSkeletalAnimationTrack::PostEditChangeProperty(FPropertyChangedE
 
 #endif
 
-
-const TArray<UMovieSceneSection*>& UMovieSceneSkeletalAnimationTrack::GetAllSections() const
-{
-	return AnimationSections;
-}
-
-
-bool UMovieSceneSkeletalAnimationTrack::SupportsMultipleRows() const
-{
-	return true;
-}
-
-bool UMovieSceneSkeletalAnimationTrack::SupportsType(TSubclassOf<UMovieSceneSection> SectionClass) const
-{
-	return SectionClass == UMovieSceneSkeletalAnimationSection::StaticClass();
-}
-
-UMovieSceneSection* UMovieSceneSkeletalAnimationTrack::CreateNewSection()
-{
-	return NewObject<UMovieSceneSkeletalAnimationSection>(this, NAME_None, RF_Transactional);
-}
-
-void UMovieSceneSkeletalAnimationTrack::RemoveAllAnimationData()
-{
-	AnimationSections.Empty();
-
-}
-
-bool UMovieSceneSkeletalAnimationTrack::HasSection(const UMovieSceneSection& Section) const
-{
-	return AnimationSections.Contains(&Section);
-}
-
 void UMovieSceneSkeletalAnimationTrack::AddSection(UMovieSceneSection& Section)
 {
-	AnimationSections.Add(&Section);
+	Super::AddSection(Section);
+
 	UMovieSceneSkeletalAnimationSection* AnimSection = Cast< UMovieSceneSkeletalAnimationSection>(&Section);
 	if (AnimSection)
 	{
@@ -243,19 +211,14 @@ void UMovieSceneSkeletalAnimationTrack::UpdateEasing()
 
 void UMovieSceneSkeletalAnimationTrack::RemoveSection(UMovieSceneSection& Section)
 {
-	AnimationSections.Remove(&Section);
+	Super::RemoveSection(Section);
 	SetUpRootMotions(true);
 }
 
 void UMovieSceneSkeletalAnimationTrack::RemoveSectionAt(int32 SectionIndex)
 {
-	AnimationSections.RemoveAt(SectionIndex);
+	Super::RemoveSectionAt(SectionIndex);
 	SetUpRootMotions(true);
-}
-
-bool UMovieSceneSkeletalAnimationTrack::IsEmpty() const
-{
-	return AnimationSections.Num() == 0;
 }
 
 #if WITH_EDITORONLY_DATA

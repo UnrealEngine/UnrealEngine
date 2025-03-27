@@ -1003,6 +1003,17 @@ public:
 	FCommonEntityTaskParams CommonParams;
 };
 
+struct FNoopTask
+{
+	template<typename... T>
+	FORCEINLINE static void ForEachAllocation(T&&...)
+	{}
+
+	template<typename... T>
+	FORCEINLINE static void ForEachEntity(T&&...)
+	{}
+};
+
 
 /**
  * Main entry point utility for create tasks that run over component data

@@ -180,8 +180,6 @@ namespace UE::MovieScene
 					AnimTask->InitialTime = PreviousTimeSeconds;
 					AnimTask->SequenceTransformOrigin = GetTransformOrigin(InstanceHandle);
 
-					FTransform InitialComponentTransform = FTransform::Identity;
-
 					const AActor* Actor = Cast<AActor>(BoundObject);
 					if (!Actor)
 					{
@@ -199,21 +197,15 @@ namespace UE::MovieScene
 
 					AnimTask->ContextObject = GetContextObject(Targets[Index], BoundObject);
 
-					if (Actor && StitchAnim.SwapRootBone == ESwapRootBone::SwapRootBone_Actor)
+					if (Actor)
 					{
-						InitialComponentTransform = Actor->GetRootComponent()->GetRelativeTransform();
+						AnimTask->InitialRootTransform = Actor->GetRootComponent()->GetRelativeTransform();
 
 						if (SkeletalMeshComponent)
 						{
 							AnimTask->InverseMeshToActorRotation = Actor->GetRootComponent()->GetComponentTransform().GetRelativeTransformReverse(SkeletalMeshComponent->GetComponentTransform()).GetRotation();
 						}
 					}
-					else if (SkeletalMeshComponent && StitchAnim.SwapRootBone == ESwapRootBone::SwapRootBone_Component)
-					{
-						InitialComponentTransform = SkeletalMeshComponent->GetRelativeTransform();
-					}
-
-					AnimTask->InitialRootTransform = InitialComponentTransform;
 				}
 				AnimTask->PreviousTime = PreviousTimeSeconds;
 				AnimTask->CurrentTime = CurrentTimeSeconds;

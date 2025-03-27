@@ -27,7 +27,6 @@
 
 #define LOCTEXT_NAMESPACE "MovieSceneStitchAnimSection"
 
-
 void FMovieSceneStitchAnimEvaluationTask::Execute(UE::AnimNext::FEvaluationVM& VM) const
 {
 	using namespace UE::AnimNext;
@@ -133,44 +132,47 @@ void FMovieSceneStitchAnimEvaluationTask::Execute(UE::AnimNext::FEvaluationVM& V
 	// We do this by aligning and projecting the matched animation asset twice,
 	// first to the 'initial' transform, and then to the 'target' transform, and blending the results based on time proximity.
 
-	FTransform InitialAnimSpaceRootTransform = AnimSequence->ExtractRootTrackTransform(FAnimExtractContext((double)MatchedAssetTime), nullptr);
-	FTransform CurrentAnimSpaceRootTransform = AnimSequence->ExtractRootTrackTransform(FAnimExtractContext((double)AnimationTime), nullptr);
-	FTransform TargetAnimSpaceRootTransform = AnimSequence->ExtractRootTrackTransform(FAnimExtractContext((double)(AnimationTime + (TimeToTarget * MatchedAssetPlayRate))), nullptr);
+	struct
+	{
+		FTransform Initial;
+		FTransform Current;
+		FTransform Target;
+	} AnimSpace;
+
+	AnimSpace.Initial = AnimSequence->ExtractRootTrackTransform(FAnimExtractContext((double)MatchedAssetTime), nullptr);
+	AnimSpace.Current = AnimSequence->ExtractRootTrackTransform(FAnimExtractContext((double)AnimationTime), nullptr);
+	AnimSpace.Target = AnimSequence->ExtractRootTrackTransform(FAnimExtractContext((double)(AnimationTime + (TimeToTarget * MatchedAssetPlayRate))), nullptr);
 
 	if (InverseMeshToActorRotation)
 	{
-		InitialAnimSpaceRootTransform.SetTranslation(InverseMeshToActorRotation.GetValue() * InitialAnimSpaceRootTransform.GetTranslation());
-		CurrentAnimSpaceRootTransform.SetTranslation(InverseMeshToActorRotation.GetValue() * CurrentAnimSpaceRootTransform.GetTranslation());
-		TargetAnimSpaceRootTransform.SetTranslation(InverseMeshToActorRotation.GetValue() * TargetAnimSpaceRootTransform.GetTranslation());
+		AnimSpace.Initial.SetTranslation(InverseMeshToActorRotation.GetValue() * AnimSpace.Initial.GetTranslation());
+		AnimSpace.Current.SetTranslation(InverseMeshToActorRotation.GetValue() * AnimSpace.Current.GetTranslation());
+		AnimSpace.Target.SetTranslation(InverseMeshToActorRotation.GetValue() * AnimSpace.Target.GetTranslation());
 	}
 
 	FTransform TargetTransformWorldSpace = StitchData.TargetTransform * SequenceTransformOrigin;
 
-	FTransform WorldSpaceProjectedFromStart = CurrentAnimSpaceRootTransform.GetRelativeTransform(InitialAnimSpaceRootTransform) * InitialRootTransform;
-	FTransform WorldSpaceProjectedFromTarget = CurrentAnimSpaceRootTransform.GetRelativeTransform(TargetAnimSpaceRootTransform) * TargetTransformWorldSpace;
+	FTransform WorldSpaceProjectedFromStart = AnimSpace.Current.GetRelativeTransform(AnimSpace.Initial) * InitialRootTransform;
+	FTransform WorldSpaceProjectedFromTarget = AnimSpace.Current.GetRelativeTransform(AnimSpace.Target) * TargetTransformWorldSpace;
 
 	FTransform RootTransformWorldSpace;
 	// TODO: Protect against division by 0
 	float BlendWeight = ((CurrentTime - InitialTime) / (TimeToTarget + CurrentTime - InitialTime));
 	RootTransformWorldSpace.Blend(WorldSpaceProjectedFromStart, WorldSpaceProjectedFromTarget, BlendWeight);
 
+	FQuat NewRotation = FQuat::Slerp(WorldSpaceProjectedFromStart.GetRotation(), WorldSpaceProjectedFromTarget.GetRotation(), BlendWeight);
+	RootTransformWorldSpace.SetRotation(NewRotation);
+
 	FDeltaTimeRecord DeltaTime;
 	DeltaTime.Set(PreviousAnimationTime, AnimationTime-PreviousAnimationTime);
 	const FAnimExtractContext ExtractionContext((double)AnimationTime, false, DeltaTime, false);
-		
+
 	if (EnumHasAnyFlags(VM.GetFlags(), EEvaluationFlags::Bones))
 	{
 		FDecompressionTools::GetAnimationPose(AnimSequence, ExtractionContext, Keyframe.Pose, bUseRawData);
 
-		int32 RootIndex = Keyframe.Pose.GetRefPose().GetLODBoneIndexFromSkeletonBoneIndex(0);
-		if (StitchData.SwapRootBone == ESwapRootBone::SwapRootBone_None)
-		{
-			Keyframe.Pose.LocalTransformsView[RootIndex] = RootTransformWorldSpace;
-		}
-		else
-		{
-			Keyframe.Pose.LocalTransformsView[RootIndex] = FTransform::Identity;
-		}
+		const int32 RootIndex = Keyframe.Pose.GetRefPose().GetLODBoneIndexFromSkeletonBoneIndex(0);
+		Keyframe.Pose.LocalTransformsView[RootIndex] = FTransform::Identity;
 	}
 
 	if (EnumHasAnyFlags(VM.GetFlags(), EEvaluationFlags::Curves))
@@ -187,6 +189,9 @@ void FMovieSceneStitchAnimEvaluationTask::Execute(UE::AnimNext::FEvaluationVM& V
 	{
 		FTransformAnimationAttribute* RootMotionAttribute = Keyframe.Attributes.FindOrAdd<FTransformAnimationAttribute>(AnimMixerComponents->RootTransformAttributeId);
 		RootMotionAttribute->Value = RootTransformWorldSpace;
+
+		FFloatAnimationAttribute* RootMotionWeightAttribute = Keyframe.Attributes.FindOrAdd<FFloatAnimationAttribute>(AnimMixerComponents->RootTransformWeightAttributeId);
+		RootMotionWeightAttribute->Value = 1.f;
 	}
 
 	VM.PushValue(KEYFRAME_STACK_NAME, MakeUnique<FKeyframeState>(MoveTemp(Keyframe)));
@@ -254,7 +259,6 @@ void UMovieSceneStitchAnimSection::ImportEntityImpl(UMovieSceneEntitySystemLinke
 	StitchData.TargetTransform = TargetTransform;
 	StitchData.StartFrame = GetInclusiveStartFrame();
 	StitchData.EndFrame = GetExclusiveEndFrame();
-	StitchData.SwapRootBone = SwapRootBone;
 	
 	// Make a default eval task. This will be filled out more by the stitch system
 	TSharedPtr<FMovieSceneStitchAnimEvaluationTask> EvalTask = MakeShared<FMovieSceneStitchAnimEvaluationTask>();
@@ -270,7 +274,7 @@ void UMovieSceneStitchAnimSection::ImportEntityImpl(UMovieSceneEntitySystemLinke
 		.Add(AnimMixerComponents->Priority, MixedAnimationPriority)
 		.Add(AnimMixerComponents->Target, MixedAnimationTarget)
 		.Add(AnimMixerComponents->Task, EvalTask)
-		.Add(AnimMixerComponents->RootMotionSettings, FMovieSceneRootMotionSettings{StitchData.SwapRootBone, EMovieSceneRootMotionSpace::WorldSpace})
+		.Add(AnimMixerComponents->RootMotionSettings, FMovieSceneRootMotionSettings{TOptional<FSkeletalAnimationRootMotionOverride>(), EMovieSceneRootMotionSpace::WorldSpace})
 		.AddTag(AnimMixerComponents->Tags.RequiresBlending)
 	);
 }
@@ -280,5 +284,5 @@ double FMovieSceneStitchAnimComponentData::MapTimeToSectionSeconds(FFrameTime In
 	return InFrameRate.AsSeconds(InPosition - StartFrame);
 }
 
-#undef LOCTEXT_NAMESPACE 
+#undef LOCTEXT_NAMESPACE
 

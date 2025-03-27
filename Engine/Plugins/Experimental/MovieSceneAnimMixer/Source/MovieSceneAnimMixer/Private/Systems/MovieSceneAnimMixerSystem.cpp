@@ -2,6 +2,8 @@
 
 #include "Systems/MovieSceneAnimMixerSystem.h"
 
+#include "MovieSceneRootMotionSection.h"
+
 #include "EntitySystem/BuiltInComponentTypes.h"
 #include "AnimMixerComponentTypes.h"
 #include "EntitySystem/MovieSceneEntityIDs.h"
@@ -35,6 +37,8 @@
 #include "Systems/MovieSceneAnimInstanceTargetSystem.h"
 #include "Systems/MovieSceneAnimNextTargetSystem.h"
 #include "Systems/MovieSceneAnimBlueprintTargetSystem.h"
+#include "Systems/MovieSceneComponentTransformSystem.h"
+#include "Systems/MovieSceneRootMotionSystem.h"
 #include "AnimSubsystem_SequencerMixer.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneAnimMixerSystem)
@@ -44,204 +48,203 @@ namespace UE::MovieScene
 {
 	struct FUpdateTaskEntities
 	{
-		FUpdateTaskEntities(UMovieSceneAnimMixerSystem* InSystem)
-			:System(InSystem)
-
-		{
-
-		}
-		void ForEachEntity(FMovieSceneEntityID EntityID,
-			FObjectKey BoundObjectKey,
-			const TInstancedStruct<FMovieSceneMixedAnimationTarget>& Target,
+		static void ForEachEntity(
 			TSharedPtr<FAnimNextEvaluationTask> Task,
-			const double* WeightAndEasings) const
+			TSharedPtr<FMovieSceneAnimMixerEntry> MixerEntry,
+			const double* WeightAndEasings)
 		{
-			FMovieSceneAnimMixerKey Key({ BoundObjectKey, Target });
-			if (FMovieSceneAnimMixer* Mixer = System->Mixers.Find(Key))
-			{
-				// Find the entry in question
-				if (FMovieSceneAnimMixerEntry* Entry = Mixer->Entries.FindByPredicate([EntityID](const FMovieSceneAnimMixerEntry& TestEntry) { return TestEntry.EntityID == EntityID; }))
-				{
-					Entry->EvalTask = Task;
-					Entry->PoseWeight = WeightAndEasings ? *WeightAndEasings : 1.0;
-				}
-			}
+			MixerEntry->EvalTask = Task;
+			MixerEntry->PoseWeight = WeightAndEasings ? *WeightAndEasings : 1.0;
 		}
-
-		TObjectPtr<UMovieSceneAnimMixerSystem> System;
 	};
 
 	struct FEvaluateAnimMixers
 	{
-		FEvaluateAnimMixers(UMovieSceneAnimMixerSystem* InSystem)
-			:System(InSystem)
-		{
+		TMap<FMovieSceneAnimMixerKey, TSharedPtr<FMovieSceneAnimMixer>>* Mixers;
 
+		FEvaluateAnimMixers(TMap<FMovieSceneAnimMixerKey, TSharedPtr<FMovieSceneAnimMixer>>* InMixers)
+			: Mixers(InMixers)
+		{
 		}
 
-		void ForEachEntity(FMovieSceneEntityID EntityID,
+		void ForEachEntity(
 			FObjectComponent MeshComponent,
 			const TInstancedStruct<FMovieSceneMixedAnimationTarget>& Target,
 			TSharedPtr<FAnimNextEvaluationTask>& MixerTask) const
 		{
-			if (FMovieSceneAnimMixer* Mixer = System->Mixers.Find(FMovieSceneAnimMixerKey({ MeshComponent.GetObject(), Target })))
+			TSharedPtr<FMovieSceneAnimMixer> Mixer = Mixers->FindRef(FMovieSceneAnimMixerKey({ MeshComponent.GetObject(), Target }));
+			if (!Mixer)
 			{
-				// Create a new eval program
-				Mixer->EvaluationProgram = MakeShared<UE::AnimNext::FEvaluationProgram>();
+				return;
+			}
 
-				if (!MixerTask.IsValid())
+			// Create a new eval program
+			Mixer->EvaluationProgram = MakeShared<UE::AnimNext::FEvaluationProgram>();
+
+			if (!MixerTask.IsValid())
+			{
+				MixerTask = MakeShared<FAnimNextExecuteProgramTask>();
+			}
+			TSharedPtr<FAnimNextExecuteProgramTask> EvalProgramTask = StaticCastSharedPtr<FAnimNextExecuteProgramTask>(MixerTask);
+			EvalProgramTask->Program = Mixer->EvaluationProgram;
+
+			// From lowest to highest priority, add the tasks to the program, grouped by their priority.
+			// Tasks within the same priority are blending using a weighted average, which is then collapsed into a single pose, and blended with the
+			//      subsequnt priority based on its total accumulated PoseWeight.
+			//
+			// For example, 5 animations with a structure of:
+			// Priority 0: (A, w:0.5), (B, w:0.5), (C, w:0.5)
+			// Priority 2: (D, w:0.25), (E, w:0.5)
+			//
+			// Would result in a blend stack equivalent to the following operation:
+			// P1 = A*(0.5/1.5) + B*(0.5/1.5) + C(0.5/1.5)
+			// P2 = D*(0.25/0.75) + B*(0.5/0.75)
+			//
+			// FinalPose = (0.25*P1) + (0.75*P2)
+			//
+			// Note that we assume here that the target will push some kind of 'base pose' to the VM before evaluating the task. This allows us to blend in/out from gameplay for example.
+
+			const int32 NumMixerEntries = Mixer->WeakEntries.Num();
+
+			// Function that performs a lookahead accumulation of the total number of absolute weights for the specified start index's priority,
+			//  and returns a value indicating whether the entries need a separate blend stack (true) or whether they can be blended as a single operation
+			auto LookaheadComputeAccumulatedWeight = [&Mixer, NumMixerEntries](int32 StartAtIndex, int32 Priority, float& OutAccumulatedWeight) -> bool
+			{
+				int32 NumAbsoluteBlends = 0;
+				int32 NumSkippedBlends = 0;
+				float AccumulatedWeight = 0.f;
+				for (int32 NextIndex = StartAtIndex; NextIndex < NumMixerEntries; ++NextIndex)
 				{
-					MixerTask = MakeShared<FAnimNextExecuteProgramTask>();
-				}
-				TSharedPtr<FAnimNextExecuteProgramTask> EvalProgramTask = StaticCastSharedPtr<FAnimNextExecuteProgramTask>(MixerTask);
-				EvalProgramTask->Program = Mixer->EvaluationProgram;
-
-				// From lowest to highest priority, add the tasks to the program, grouped by their priority.
-				// Tasks within the same priority are blending using a weighted average, which is then collapsed into a single pose, and blended with the
-				//      subsequnt priority based on its total accumulated PoseWeight.
-				//
-				// For example, 5 animations with a structure of:
-				// Priority 0: (A, w:0.5), (B, w:0.5), (C, w:0.5)
-				// Priority 2: (D, w:0.25), (E, w:0.5)
-				//
-				// Would result in a blend stack equivalent to the following operation:
-				// P1 = A*(0.5/1.5) + B*(0.5/1.5) + C(0.5/1.5)
-				// P2 = D*(0.25/0.75) + B*(0.5/0.75)
-				//
-				// FinalPose = (0.25*P1) + (0.75*P2)
-				//
-				// Note that we assume here that the target will push some kind of 'base pose' to the VM before evaluating the task. This allows us to blend in/out from gameplay for example.
-
-				int32 LastAbsoluteBlendPriority = MIN_int32;
-				float AccumulatedAbsoluteBlendPriortyGroupWeight = 0.f;
-
-				const int32 NumMixerEntries = Mixer->Entries.Num();
-
-				// Function that performs a lookahead accumulation of the total number of absolute weights for the specified start index's priority,
-				//  and returns a value indicating whether the entries need a separate blend stack (true) or whether they can be blended as a single operation
-				auto LookaheadComputeAccumulatedWeight = [&Mixer, NumMixerEntries](int32 StartAtIndex, int32 Priority, float& OutAccumulatedWeight) -> bool
-				{
-					int32 NumAbsoluteBlends = 0;
-					int32 NumSkippedBlends = 0;
-					float AccumulatedWeight = 0.f;
-					for (int32 NextIndex = StartAtIndex; NextIndex < NumMixerEntries; ++NextIndex)
+					TSharedPtr<FMovieSceneAnimMixerEntry> NextMixerEntry = Mixer->WeakEntries[NextIndex].Pin();
+					if (!ensure(NextMixerEntry))
 					{
-						const FMovieSceneAnimMixerEntry& NextMixerEntry = Mixer->Entries[NextIndex];
-						if (NextMixerEntry.Priority != Priority || NextMixerEntry.bAdditive)
-						{
-							break;
-						}
-						else if (NextMixerEntry.bRequiresBlend && !NextMixerEntry.bAdditive)
-						{
-							if (!FMath::IsNearlyEqual(AccumulatedWeight, AccumulatedWeight + NextMixerEntry.PoseWeight, KINDA_SMALL_NUMBER))
-							{
-								++NumAbsoluteBlends;
-								AccumulatedWeight += NextMixerEntry.PoseWeight;
-							}
-							else
-							{
-								++NumSkippedBlends;
-							}
-						}
+						continue;
 					}
-
-					// When skipping blends, the accumulated weight still needs to be factored in for the absolute blends that aren't skipped,
-					// so if the total is greater than one, use a separate blend stack, and the accumulated weight.
-					if (NumAbsoluteBlends + NumSkippedBlends > 1 && !FMath::IsNearlyZero(AccumulatedWeight, KINDA_SMALL_NUMBER))
+					if (NextMixerEntry->Priority != Priority || NextMixerEntry->bAdditive)
 					{
-						OutAccumulatedWeight = AccumulatedWeight;
-						return true;
+						break;
 					}
-					return false;
-				};
-
-				for (int32 Index = 0; Index < NumMixerEntries; )
-				{
-					const int32 Priority = Mixer->Entries[Index].Priority;
-
-					// Recompute the accumulated weights for this priority group
-					float AccumulatedPriorityWeight = 1.f;
-					// If there is more than one pose in this priority with an absolute weight, we need to blend those together using a weighted average before applying additives and blending with the next priority or the base pose
-					const bool bNeedsSeparateWeightStack = LookaheadComputeAccumulatedWeight(Index, Priority, AccumulatedPriorityWeight);
-
-					bool bIsFirstAbsoluteBlend = true;
-					for ( ; Index < NumMixerEntries; ++Index)
+					else if (NextMixerEntry->bRequiresBlend && !NextMixerEntry->bAdditive)
 					{
-						const FMovieSceneAnimMixerEntry& MixerEntry = Mixer->Entries[Index];
-						if (MixerEntry.Priority != Priority)
+						if (!FMath::IsNearlyEqual(AccumulatedWeight, AccumulatedWeight + NextMixerEntry->PoseWeight, KINDA_SMALL_NUMBER))
 						{
-							// Break and continue with the outer loop
-							break;
+							++NumAbsoluteBlends;
+							AccumulatedWeight += NextMixerEntry->PoseWeight;
 						}
-
-						if (!MixerEntry.EvalTask.IsValid())
+						else
 						{
-							continue;
+							++NumSkippedBlends;
 						}
-
-						if (bNeedsSeparateWeightStack && FMath::IsNearlyZero(MixerEntry.PoseWeight, KINDA_SMALL_NUMBER))
-						{
-							continue;
-						}
-
-						// Evaluate the pose itself
-						Mixer->EvaluationProgram->AppendTaskPtr(MixerEntry.EvalTask);
-
-						if (Mixer->RootMotion && MixerEntry.RootMotionSettings && MixerEntry.RootMotionSettings->RootMotionSpace == EMovieSceneRootMotionSpace::AnimationSpace)
-						{
-							// Need to convert root motion attribute to world space for blending, insert task to do that
-							Mixer->EvaluationProgram->AppendTask(FAnimNextConvertRootMotionToWorldSpaceTask::Make(Mixer->RootMotion));
-						}
-
-						if (MixerEntry.bRequiresBlend)
-						{
-							if (MixerEntry.bAdditive)
-							{
-								// Add additive blend task.
-								Mixer->EvaluationProgram->AppendTask(FAnimNextApplyAdditiveKeyframeTask::Make(MixerEntry.PoseWeight));
-							}
-							else if (bNeedsSeparateWeightStack)
-							{
-								// Add absolute blend task. The first absolute task within a priority level needs to overwrite the pose with its weighted average,
-								//     subsequent poses are added to this. This in effect leaves us with a single pose on the stack at the end of this priority level
-								//     that includes the weighted average of all absolutes within this priority level, plus all absolutes
-								if (bIsFirstAbsoluteBlend)
-								{
-									bIsFirstAbsoluteBlend = false;
-									Mixer->EvaluationProgram->AppendTask(FAnimNextBlendOverwriteKeyframeWithScaleTask::Make(MixerEntry.PoseWeight / AccumulatedPriorityWeight));
-								}
-								else
-								{
-									Mixer->EvaluationProgram->AppendTask(FMovieSceneAccumulateAbsoluteBlendTask::Make(MixerEntry.PoseWeight / AccumulatedPriorityWeight));
-								}
-							}
-							else
-							{
-								Mixer->EvaluationProgram->AppendTask(FAnimNextBlendTwoKeyframesTask::Make(MixerEntry.PoseWeight));
-							}
-						}
-					}
-					// If we have a previous amount to blend with the last priority, add the tasks to ensure that happens
-					if (bNeedsSeparateWeightStack)
-					{
-						Mixer->EvaluationProgram->AppendTask(FAnimNextNormalizeKeyframeRotationsTask());
-
-						// For now we always blend weighted averages with the next pose with a weight of 1.
-						//    Ultimately this should be controlled by its own weight within an anim mixer layer track.
-						constexpr float WeightedAverageBlendWeight = 1.f;
-						Mixer->EvaluationProgram->AppendTask(FAnimNextBlendTwoKeyframesTask::Make(WeightedAverageBlendWeight));
 					}
 				}
 
-				if (Mixer->RootMotion)
+				// When skipping blends, the accumulated weight still needs to be factored in for the absolute blends that aren't skipped,
+				// so if the total is greater than one, use a separate blend stack, and the accumulated weight.
+				if (NumAbsoluteBlends + NumSkippedBlends > 1 && !FMath::IsNearlyZero(AccumulatedWeight, KINDA_SMALL_NUMBER))
 				{
-					// Add task to store the final root motion result
-					Mixer->EvaluationProgram->AppendTask(FAnimNextStoreRootTransformTask::Make(Mixer->RootMotion));
+					OutAccumulatedWeight = AccumulatedWeight;
+					return true;
+				}
+				return false;
+			};
+
+			TSharedPtr<FMovieSceneMixerRootMotionComponentData> RootMotion = Mixer->WeakRootMotion.Pin();
+
+			for (int32 Index = 0; Index < NumMixerEntries; )
+			{
+				TSharedPtr<FMovieSceneAnimMixerEntry> PeekEntry = Mixer->WeakEntries[Index].Pin();
+				if (!ensure(PeekEntry))
+				{
+					continue;
+				}
+
+				const int32 Priority = PeekEntry->Priority;
+
+				// Recompute the accumulated weights for this priority group
+				float AccumulatedPriorityWeight = 1.f;
+				// If there is more than one pose in this priority with an absolute weight, we need to blend those together using a weighted average before applying additives and blending with the next priority or the base pose
+				const bool bNeedsSeparateWeightStack = LookaheadComputeAccumulatedWeight(Index, Priority, AccumulatedPriorityWeight);
+
+				bool bIsFirstAbsoluteBlend = true;
+				for ( ; Index < NumMixerEntries; ++Index)
+				{
+					const TSharedPtr<FMovieSceneAnimMixerEntry>& MixerEntry = Mixer->WeakEntries[Index].Pin();
+					if (!MixerEntry)
+					{
+						continue;
+					}
+
+					if (MixerEntry->Priority != Priority)
+					{
+						// Break and continue with the outer loop
+						break;
+					}
+
+					if (!MixerEntry->EvalTask.IsValid())
+					{
+						continue;
+					}
+
+					if (bNeedsSeparateWeightStack && FMath::IsNearlyZero(MixerEntry->PoseWeight, KINDA_SMALL_NUMBER))
+					{
+						continue;
+					}
+
+					// Evaluate the pose itself
+					Mixer->EvaluationProgram->AppendTaskPtr(MixerEntry->EvalTask);
+
+					if (RootMotion && MixerEntry->RootMotionSettings && MixerEntry->RootMotionSettings->RootMotionSpace == EMovieSceneRootMotionSpace::AnimationSpace)
+					{
+						// Need to convert root motion attribute to world space for blending, insert task to do that
+						Mixer->EvaluationProgram->AppendTask(FAnimNextConvertRootMotionToWorldSpaceTask::Make(RootMotion));
+					}
+
+					if (MixerEntry->bRequiresBlend)
+					{
+						if (MixerEntry->bAdditive)
+						{
+							// Add additive blend task.
+							Mixer->EvaluationProgram->AppendTask(FAnimNextApplyAdditiveKeyframeTask::Make(MixerEntry->PoseWeight));
+						}
+						else if (bNeedsSeparateWeightStack)
+						{
+							// Add absolute blend task. The first absolute task within a priority level needs to overwrite the pose with its weighted average,
+							//     subsequent poses are added to this. This in effect leaves us with a single pose on the stack at the end of this priority level
+							//     that includes the weighted average of all absolutes within this priority level, plus all absolutes
+							if (bIsFirstAbsoluteBlend)
+							{
+								bIsFirstAbsoluteBlend = false;
+								Mixer->EvaluationProgram->AppendTask(FAnimNextBlendOverwriteKeyframeWithScaleTask::Make(MixerEntry->PoseWeight / AccumulatedPriorityWeight));
+							}
+							else
+							{
+								Mixer->EvaluationProgram->AppendTask(FMovieSceneAccumulateAbsoluteBlendTask::Make(MixerEntry->PoseWeight / AccumulatedPriorityWeight));
+							}
+						}
+						else
+						{
+							Mixer->EvaluationProgram->AppendTask(FAnimNextBlendTwoKeyframesTask::Make(MixerEntry->PoseWeight));
+						}
+					}
+				}
+				// If we have a previous amount to blend with the last priority, add the tasks to ensure that happens
+				if (bNeedsSeparateWeightStack)
+				{
+					Mixer->EvaluationProgram->AppendTask(FAnimNextNormalizeKeyframeRotationsTask());
+
+					// For now we always blend weighted averages with the next pose with a weight of 1.
+					//    Ultimately this should be controlled by its own weight within an anim mixer layer track.
+					constexpr float WeightedAverageBlendWeight = 1.f;
+					Mixer->EvaluationProgram->AppendTask(FAnimNextBlendTwoKeyframesTask::Make(WeightedAverageBlendWeight));
 				}
 			}
-		}
 
-		TObjectPtr<UMovieSceneAnimMixerSystem> System;
+			if (RootMotion)
+			{
+				// Add task to store the final root motion result
+				Mixer->EvaluationProgram->AppendTask(FAnimNextStoreRootTransformTask::Make(RootMotion));
+			}
+		}
 	};
 }
 
@@ -311,6 +314,7 @@ UMovieSceneAnimMixerSystem::UMovieSceneAnimMixerSystem(const FObjectInitializer&
 		DefineImplicitPrerequisite(UMovieSceneGenericBoundObjectInstantiator::StaticClass(), GetClass());
 		DefineImplicitPrerequisite(UMovieSceneBoundSceneComponentInstantiator::StaticClass(), GetClass());
 		DefineImplicitPrerequisite(UWeightAndEasingEvaluatorSystem::StaticClass(), GetClass());
+		DefineImplicitPrerequisite(UMovieSceneComponentTransformSystem::StaticClass(), GetClass());
 		DefineComponentConsumer(GetClass(), BuiltInComponents->BoundObjectKey);
 		DefineComponentConsumer(GetClass(), BuiltInComponents->BoundObject);
 		DefineComponentConsumer(GetClass(), AnimMixerComponents->Task);
@@ -318,6 +322,52 @@ UMovieSceneAnimMixerSystem::UMovieSceneAnimMixerSystem(const FObjectInitializer&
 		DefineComponentConsumer(GetClass(), AnimMixerComponents->Priority);
 		DefineComponentProducer(GetClass(), AnimMixerComponents->MixerTask);
 	}
+}
+
+TSharedPtr<FMovieSceneMixerRootMotionComponentData> UMovieSceneAnimMixerSystem::FindRootMotion(FMovieSceneAnimMixerKey InMixerKey) const
+{
+	TSharedPtr<FMovieSceneAnimMixer> Mixer = Mixers.FindRef(InMixerKey);
+
+	return Mixer ? Mixer->WeakRootMotion.Pin() : TSharedPtr<FMovieSceneMixerRootMotionComponentData>();
+}
+
+void UMovieSceneAnimMixerSystem::AssignRootMotion(FMovieSceneAnimMixerKey InMixerKey, TSharedPtr<FMovieSceneMixerRootMotionComponentData> RootMotion)
+{
+	TSharedPtr<FMovieSceneAnimMixer> Mixer = Mixers.FindRef(InMixerKey);
+
+	if (!Mixer && RootMotion)
+	{
+		Mixer = MakeShared<FMovieSceneAnimMixer>();
+		Mixers.Add(InMixerKey, Mixer);
+	}
+	if (Mixer)
+	{
+		Mixer->bNeedsResort |= (Mixer->WeakRootMotion.Pin() != RootMotion);
+		Mixer->WeakRootMotion = RootMotion;
+	}
+}
+
+void UMovieSceneAnimMixerSystem::InitializeAllRootMotion()
+{
+	for (auto It = Mixers.CreateIterator(); It; ++It)
+	{
+		TSharedPtr<FMovieSceneMixerRootMotionComponentData> RootMotion = It.Value()->WeakRootMotion.Pin();;
+		if (RootMotion)
+		{
+			RootMotion->Initialize();
+		}
+	}
+}
+
+bool UMovieSceneAnimMixerSystem::IsRelevantImpl(UMovieSceneEntitySystemLinker* InLinker) const
+{
+	return Mixers.Num() != 0;
+}
+
+void UMovieSceneAnimMixerSystem::OnLink()
+{
+	RootMotionSystem = Linker->LinkSystem<UMovieSceneRootMotionSystem>();
+	Linker->SystemGraph.AddReference(this, RootMotionSystem);
 }
 
 void UMovieSceneAnimMixerSystem::OnRun(FSystemTaskPrerequisites& InPrerequisites, FSystemSubsequentTasks& Subsequents)
@@ -334,19 +384,23 @@ void UMovieSceneAnimMixerSystem::OnRun(FSystemTaskPrerequisites& InPrerequisites
 
 		// ----------------------------------------------------------------------------------------------------------------------------------------
 		// Step 1 - Remove expired mixer entries.
-
 		FEntityTaskBuilder()
-			.ReadEntityIDs()
-			.Read(BuiltInComponents->BoundObjectKey)
-			.Read(AnimMixerComponents->Target)
-			.FilterAll({ BuiltInComponents->Tags.NeedsUnlink, AnimMixerComponents->Task})
-			.Iterate_PerEntity(&Linker->EntityManager, [this](FMovieSceneEntityID EntityID, FObjectKey BoundObjectKey, const TInstancedStruct<FMovieSceneMixedAnimationTarget>& Target)
+		.Read(BuiltInComponents->BoundObjectKey)
+		.Write(AnimMixerComponents->MixerEntry)
+		.FilterAll({ BuiltInComponents->Tags.NeedsUnlink, AnimMixerComponents->Task })
+		.Iterate_PerEntity(&Linker->EntityManager,
+			[this](FObjectKey BoundObjectKey, TSharedPtr<FMovieSceneAnimMixerEntry>& MixerEntry)
+			{
+				if (MixerEntry)
 				{
-					if (FMovieSceneAnimMixer* Mixer = Mixers.Find(FMovieSceneAnimMixerKey({ BoundObjectKey, Target })))
+					if (TSharedPtr<FMovieSceneAnimMixer> Mixer = MixerEntry->WeakMixer.Pin())
 					{
-						Mixer->Entries.RemoveAll([&EntityID](const FMovieSceneAnimMixerEntry& Entry) { return Entry.EntityID == EntityID;});
+						Mixer->bNeedsResort = true;
 					}
-				});
+				}
+				MixerEntry = nullptr;
+			}
+		);
 
 		// ----------------------------------------------------------------------------------------------------------------------------------------
 		// Step 2 - Create new mixer entries for new anim tasks, gathering any new mixer entities that need to be created
@@ -356,6 +410,7 @@ void UMovieSceneAnimMixerSystem::OnRun(FSystemTaskPrerequisites& InPrerequisites
 		.ReadEntityIDs()
 		.Read(BuiltInComponents->BoundObjectKey)
 		.Write(AnimMixerComponents->Target)
+		.Write(AnimMixerComponents->MixerEntry)
 		.Read(AnimMixerComponents->Task)
 		.Read(AnimMixerComponents->Priority)
 		.ReadOptional(AnimMixerComponents->RootMotionSettings)
@@ -366,6 +421,7 @@ void UMovieSceneAnimMixerSystem::OnRun(FSystemTaskPrerequisites& InPrerequisites
 			FMovieSceneEntityID EntityID,
 			FObjectKey BoundObjectKey,
 			TInstancedStruct<FMovieSceneMixedAnimationTarget>& Target,
+			TSharedPtr<FMovieSceneAnimMixerEntry>& InOutMixerEntry,
 			TSharedPtr<FAnimNextEvaluationTask> Task,
 			int32 Priority,
 			const FMovieSceneRootMotionSettings* RootMotionSettings)
@@ -373,111 +429,141 @@ void UMovieSceneAnimMixerSystem::OnRun(FSystemTaskPrerequisites& InPrerequisites
 				// For new entities, we 'resolve' the animation target so if 'Automatic' is picked we choose the right one automatically.
 				Target = ResolveAnimationTarget(BoundObjectKey, Target);
 				FMovieSceneAnimMixerKey Key({ BoundObjectKey, Target });
-				FMovieSceneAnimMixer* Mixer = Mixers.Find(Key);
+				TSharedPtr<FMovieSceneAnimMixer> Mixer = Mixers.FindRef(Key);
 				if (!Mixer)
 				{
-					Mixer = &Mixers.Add({ Key, FMovieSceneAnimMixer()});
+					Mixer = MakeShared<FMovieSceneAnimMixer>();
+					Mixers.Add(Key, Mixer);
 					NewMixers.Add(Key);
 				}
-				if (Mixer)
+				else if (Mixer->WeakEntries.Num() == 0)
 				{
-					checkSlow(!Mixer->Entries.ContainsByPredicate([EntityID](const FMovieSceneAnimMixerEntry& Entry) { return Entry.EntityID == EntityID;}));
-					
-					const FComponentMask& Type = Linker->EntityManager.GetEntityType(EntityID);
-					FMovieSceneAnimMixerEntry NewEntry;
-					NewEntry.EntityID = EntityID;
-					NewEntry.EvalTask = Task;
-					NewEntry.Priority = Priority;
-					NewEntry.PoseWeight = 0;
-					if (RootMotionSettings)
-					{
-						NewEntry.RootMotionSettings = *RootMotionSettings;
-					}
-					NewEntry.bAdditive = Type.ContainsAny({BuiltInComponents->Tags.AdditiveBlend, BuiltInComponents->Tags.AdditiveFromBaseBlend});
-					NewEntry.bRequiresBlend = Type.Contains(AnimMixerComponents->Tags.RequiresBlending);
-					int32 EntryIndex = Algo::LowerBound(Mixer->Entries, NewEntry);
-					Mixer->Entries.Insert(NewEntry, EntryIndex);
+					NewMixers.Add(Key);
 				}
+
+				// Create a new mixer entry if necessary
+				if (!InOutMixerEntry)
+				{
+					InOutMixerEntry = MakeShared<FMovieSceneAnimMixerEntry>();
+				}
+
+				FMovieSceneAnimMixerEntry* Entry = InOutMixerEntry.Get();
+
+				Entry->EntityID = EntityID;
+				Entry->EvalTask = Task;
+				Entry->Priority = Priority;
+				Entry->PoseWeight = 0;
+				if (RootMotionSettings)
+				{
+					Entry->RootMotionSettings = *RootMotionSettings;
+
+					// If we know we'll need root motion, ensure it is set up correctly with a lifetime reference that keeps it
+					//     alive as long as this entry
+					TSharedPtr<FMovieSceneMixerRootMotionComponentData> RootMotion = Mixer->WeakRootMotion.Pin();
+					if (!RootMotion)
+					{
+						RootMotion = MakeShared<FMovieSceneMixerRootMotionComponentData>();
+						RootMotion->RootDestination = EMovieSceneRootMotionDestination::RootBone;
+
+						Mixer->WeakRootMotion = RootMotion;
+					}
+					Entry->RootMotionLifetimeReference = RootMotion;
+				}
+
+				const FComponentMask& Type = Linker->EntityManager.GetEntityType(EntityID);
+				Entry->bAdditive = Type.ContainsAny({BuiltInComponents->Tags.AdditiveBlend, BuiltInComponents->Tags.AdditiveFromBaseBlend});
+				Entry->bRequiresBlend = Type.Contains(AnimMixerComponents->Tags.RequiresBlending);
+
+				TSharedPtr<FMovieSceneAnimMixer> ExistingMixer = Entry->WeakMixer.Pin();
+				if (ExistingMixer)
+				{
+					if (ExistingMixer != Mixer)
+					{
+						ExistingMixer->WeakEntries.Remove(InOutMixerEntry);
+						Entry->WeakMixer = nullptr;
+
+						Mixer->WeakEntries.Emplace(InOutMixerEntry);
+						Entry->WeakMixer = Mixer;
+					}
+				}
+				else
+				{
+					Mixer->WeakEntries.Emplace(InOutMixerEntry);
+					Entry->WeakMixer = Mixer;
+				}
+
+				Mixer->bNeedsResort = true;
 			});
 
 		// ----------------------------------------------------------------------------------------------------------------------------------------
 		// Step 3 - Create new mixer entities
-		for (FMovieSceneAnimMixerKey NewMixerKey : NewMixers)
+		for (const FMovieSceneAnimMixerKey& NewMixerKey : NewMixers)
 		{
-			FMovieSceneAnimMixer& NewMixer = Mixers.FindChecked(NewMixerKey);
-			NewMixer.MixerEntityID = FEntityBuilder()
+			TSharedPtr<FMovieSceneAnimMixer> NewMixer = Mixers.FindChecked(NewMixerKey);
+			NewMixer->MixerEntityID = FEntityBuilder()
 				.Add(AnimMixerComponents->MeshComponent, FObjectComponent::Weak(NewMixerKey.BoundObjectKey.ResolveObjectPtr()))
 				.Add(AnimMixerComponents->Target, NewMixerKey.Target)
 				.Add(AnimMixerComponents->MixerTask, nullptr)
+				.AddConditional(AnimMixerComponents->MixerRootMotion, NewMixer->WeakRootMotion.Pin(), NewMixer->WeakRootMotion.Pin().IsValid())
 				.AddTag(BuiltInComponents->Tags.RestoreState) // TODO: For now we always restore state on the mixer when it gets unlinked.
 				.CreateEntity(&Linker->EntityManager);
 		}
 
+		auto SortPredicate = [](const TWeakPtr<FMovieSceneAnimMixerEntry>& A, const TWeakPtr<FMovieSceneAnimMixerEntry>& B)
+		{
+			return *A.Pin() < *B.Pin();
+		};
 
 		// ----------------------------------------------------------------------------------------------------------------------------------------
 		// Step 4 - Update mixer entities, and remove stale ones. 
-		// We also add/remove root motion components from the mixer entities depending on the entries present in them.
-		TArray<FMovieSceneAnimMixerKey> StaleMixers;
-		TArray<FObjectKey> StaleRootMotion;
-		TArray<TSharedPtr<FMovieSceneMixerRootMotionComponentData>> NewRootMotion;
-		for (TPair<FMovieSceneAnimMixerKey, FMovieSceneAnimMixer>& MixerPair : Mixers)
+		for (auto It = Mixers.CreateIterator(); It; ++It)
 		{
-			ESwapRootBone SwapRootBone = ESwapRootBone::SwapRootBone_None;
-			FMovieSceneAnimMixer& Mixer = MixerPair.Value;
-			const FMovieSceneAnimMixerEntry* MaxEntry = Algo::MaxElementBy(Mixer.Entries, [](const FMovieSceneAnimMixerEntry& Entry) { return Entry.RootMotionSettings ? Entry.RootMotionSettings->SwapRootBone : ESwapRootBone::SwapRootBone_None; });
-			if (MaxEntry)
-			{
-				SwapRootBone = MaxEntry->RootMotionSettings ? MaxEntry->RootMotionSettings->SwapRootBone : ESwapRootBone::SwapRootBone_None;
-			}
+			TSharedPtr<FMovieSceneAnimMixer> Mixer = It.Value();
 
-			bool bHasRootMotionComponent = Linker->EntityManager.GetEntityType(Mixer.MixerEntityID).Contains(AnimMixerComponents->MixerRootMotion);
+			if (Mixer->bNeedsResort)
+			{
+				bool bNeedsRootMotion = false;
 
-			if (Mixer.Entries.IsEmpty())
-			{
-				StaleMixers.Add(MixerPair.Key);
-				Linker->EntityManager.AddComponent(Mixer.MixerEntityID, BuiltInComponents->Tags.NeedsUnlink, EEntityRecursion::Full);
-			}
-			else if (SwapRootBone != ESwapRootBone::SwapRootBone_None)
-			{
-				if (!Mixer.RootMotion.IsValid())
+				// Remove nullptrs
+				for (int32 Index = Mixer->WeakEntries.Num()-1; Index >= 0; --Index)
 				{
-					Mixer.RootMotion = MakeShared<FMovieSceneMixerRootMotionComponentData>();
+					if (Mixer->WeakEntries[Index].Pin() == nullptr)
+					{
+						Mixer->WeakEntries.RemoveAtSwap(Index, 1, EAllowShrinking::No);
+					}
 				}
-				Mixer.RootMotion->MixerEntityID = Mixer.MixerEntityID;
-				
-				// Ensure actor matches
-				USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(MixerPair.Key.BoundObjectKey.ResolveObjectPtr());
-				USceneComponent* RootMotionTarget = SkeletalMeshComponent;
-				if (SwapRootBone == ESwapRootBone::SwapRootBone_Actor)
-				{
-					RootMotionTarget = SkeletalMeshComponent ? SkeletalMeshComponent->GetOwner()->GetRootComponent() : nullptr;
-				}
-				Mixer.RootMotion->Target = RootMotionTarget;
 
-				if (Mixer.RootMotion->Target.IsValid() && !bHasRootMotionComponent)
-				{ 
-					// Add this root motion to the mixer entity
-					FEntityBuilder()
-						.Add(AnimMixerComponents->MixerRootMotion, Mixer.RootMotion)
-						.AddTag(BuiltInComponents->Tags.NeedsLink)
-						.MutateExisting(&Linker->EntityManager, Mixer.MixerEntityID);
+				Algo::Sort(Mixer->WeakEntries, SortPredicate);
+				Mixer->bNeedsResort = false;
+
+				if (Mixer->MixerEntityID)
+				{
+					if (TSharedPtr<FMovieSceneMixerRootMotionComponentData> RootMotion = Mixer->WeakRootMotion.Pin())
+					{
+						Linker->EntityManager.AddComponent(Mixer->MixerEntityID, AnimMixerComponents->MixerRootMotion, RootMotion);
+					}
+					else
+					{
+						Linker->EntityManager.RemoveComponent(Mixer->MixerEntityID, AnimMixerComponents->MixerRootMotion);
+					}
 				}
 			}
-			else if (SwapRootBone == ESwapRootBone::SwapRootBone_None && bHasRootMotionComponent)
-			{
-				Mixer.RootMotion = nullptr;
 
-				// Remove root motion from the mixer entity
-				FTypelessMutation Mutation;
-				Mutation.Remove({ AnimMixerComponents->MixerRootMotion });
-				FEntityBuilder()
-					.AddTag(BuiltInComponents->Tags.NeedsLink)
-					.MutateExisting(&Linker->EntityManager, Mixer.MixerEntityID, Mutation);
+			if (Mixer->WeakEntries.IsEmpty())
+			{
+				if (Mixer->MixerEntityID)
+				{
+					Linker->EntityManager.AddComponent(Mixer->MixerEntityID, BuiltInComponents->Tags.NeedsUnlink, EEntityRecursion::Full);
+					Mixer->MixerEntityID = FMovieSceneEntityID();
+				}
+
+				// If we don't have any root motion then we can clean this up as well
+				if (Mixer->WeakRootMotion.Pin() == nullptr)
+				{
+					It.RemoveCurrent();
+				}
 			}
 		}
-
-		// Remove stale mixers
-		Algo::ForEach(StaleMixers, [this](const FMovieSceneAnimMixerKey& MixerKey) { Mixers.Remove(MixerKey); });
 	}
 }
 
@@ -495,23 +581,19 @@ void UMovieSceneAnimMixerSystem::OnSchedulePersistentTasks(UE::MovieScene::IEnti
 	// Update mixer entry tasks- todo this is slow with the current data hierarchy
 	// Maybe we want a flat map of entity id to entry, and then put indices into that into the mixer or something similar.
 	FTaskID UpdateTask = FEntityTaskBuilder()
-		.ReadEntityIDs()
-		.Read(BuiltInComponents->BoundObjectKey)
-		.Read(AnimMixerComponents->Target)
 		.Read(AnimMixerComponents->Task)
+		.Write(AnimMixerComponents->MixerEntry)
 		.ReadOptional(BuiltInComponents->WeightAndEasingResult)
 		.FilterNone({BuiltInComponents->Tags.NeedsUnlink})
-		.Schedule_PerEntity<FUpdateTaskEntities>(&Linker->EntityManager, TaskScheduler, this );
+		.Schedule_PerEntity<FUpdateTaskEntities>(&Linker->EntityManager, TaskScheduler);
 
 
 	// For each mixer, build the evaluation program task list.
 	FTaskID MixTask = FEntityTaskBuilder()
-		.ReadEntityIDs()
 		.Read(AnimMixerComponents->MeshComponent)
 		.Read(AnimMixerComponents->Target)
 		.Write(AnimMixerComponents->MixerTask)
-		.FilterAll({ AnimMixerComponents->MixerTask })
-		.Schedule_PerEntity<FEvaluateAnimMixers>(&Linker->EntityManager, TaskScheduler, this);
+		.Schedule_PerEntity<FEvaluateAnimMixers>(&Linker->EntityManager, TaskScheduler, &Mixers);
 
 	TaskScheduler->AddPrerequisite(UpdateTask, MixTask);
 }
@@ -524,33 +606,37 @@ void UMovieSceneAnimMixerSystem::OnCleanTaggedGarbage()
 	FAnimMixerComponentTypes* AnimMixerComponents = FAnimMixerComponentTypes::Get();
 
 	FEntityTaskBuilder()
-		.ReadEntityIDs()
-		.Read(BuiltInComponents->BoundObjectKey)
-		.Read(AnimMixerComponents->Target)
-		.FilterAll({ BuiltInComponents->Tags.NeedsUnlink, AnimMixerComponents->Task })
-		.Iterate_PerEntity(&Linker->EntityManager, [this](FMovieSceneEntityID EntityID, FObjectKey BoundObjectKey, const TInstancedStruct<FMovieSceneMixedAnimationTarget>& Target)
+	.Read(BuiltInComponents->BoundObjectKey)
+	.Write(AnimMixerComponents->MixerEntry)
+	.FilterAll({ BuiltInComponents->Tags.NeedsUnlink, AnimMixerComponents->Task })
+	.Iterate_PerEntity(&Linker->EntityManager,
+		[this](FObjectKey BoundObjectKey, TSharedPtr<FMovieSceneAnimMixerEntry>& MixerEntry)
+		{
+			if (MixerEntry)
 			{
-				if (FMovieSceneAnimMixer* Mixer = Mixers.Find(FMovieSceneAnimMixerKey({ BoundObjectKey, Target })))
+				TSharedPtr<FMovieSceneAnimMixer> Mixer = MixerEntry->WeakMixer.Pin();
+				if (Mixer)
 				{
-					Mixer->Entries.RemoveAll([&EntityID](const FMovieSceneAnimMixerEntry& Entry) { return Entry.EntityID == EntityID; });
+					Mixer->bNeedsResort = true;
 				}
-			});
+			}
+			MixerEntry = nullptr;
+		}
+	);
 
 	FEntityTaskBuilder()
-		.ReadEntityIDs()
-		.Read(AnimMixerComponents->MeshComponent)
-		.Read(AnimMixerComponents->Target)
-		.FilterAll({ BuiltInComponents->Tags.NeedsUnlink, AnimMixerComponents->MixerTask })
-		.Iterate_PerEntity(&Linker->EntityManager, [this]
-			(FMovieSceneEntityID EntityID,
-			FObjectComponent MeshComponent,
-			const TInstancedStruct<FMovieSceneMixedAnimationTarget>& Target)
-			{
-				Mixers.Remove(FMovieSceneAnimMixerKey({ MeshComponent.GetObject(), Target }));
-			});
+	.Read(AnimMixerComponents->MeshComponent)
+	.Read(AnimMixerComponents->Target)
+	.FilterAll({ BuiltInComponents->Tags.NeedsUnlink, AnimMixerComponents->MixerTask })
+	.Iterate_PerEntity(&Linker->EntityManager,
+		[this](FObjectComponent MeshComponent, const TInstancedStruct<FMovieSceneMixedAnimationTarget>& Target)
+		{
+			Mixers.Remove(FMovieSceneAnimMixerKey({ MeshComponent.GetObject(), Target }));
+		}
+	);
 }
 
-const TInstancedStruct<FMovieSceneMixedAnimationTarget> UMovieSceneAnimMixerSystem::ResolveAnimationTarget(FObjectKey ObjectKey, const TInstancedStruct<FMovieSceneMixedAnimationTarget> InTarget)
+TInstancedStruct<FMovieSceneMixedAnimationTarget> UMovieSceneAnimMixerSystem::ResolveAnimationTarget(FObjectKey ObjectKey, const TInstancedStruct<FMovieSceneMixedAnimationTarget>& InTarget)
 {
 	// If user has selected the default 'automatic' target, attempt to choose one automatically for them.
 	if (!InTarget.IsValid() || InTarget.GetScriptStruct() == FMovieSceneMixedAnimationTarget::StaticStruct())

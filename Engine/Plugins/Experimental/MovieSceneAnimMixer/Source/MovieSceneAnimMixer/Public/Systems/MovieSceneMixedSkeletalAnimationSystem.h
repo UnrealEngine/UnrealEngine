@@ -34,10 +34,10 @@ struct FMixedAnimSkeletalAnimationData
 	double ToPosition = -1.0f;
 
 	UPROPERTY()
-	bool bFireNotifies = true;
+	ESwapRootBone LegacySwapRootBone = ESwapRootBone::SwapRootBone_None;
 
 	UPROPERTY()
-	ESwapRootBone SwapRootBone = ESwapRootBone::SwapRootBone_None;
+	bool bFireNotifies = true;
 
 	UPROPERTY()
 	bool bAdditive = false;
@@ -55,6 +55,9 @@ struct FMovieSceneSkeletalAnimationEvaluationTask : public FAnimNextEvaluationTa
 
 	UPROPERTY()
 	FMixedAnimSkeletalAnimationData AnimationData;
+
+	UPROPERTY()
+	FTransform RootBaseTransform;
 };
 
 // System to handle creating evaluation tasks from skeletal animation track sections for the anim mixer.

@@ -2,6 +2,7 @@
 
 #include "Sections/MovieSceneSkeletalAnimationSection.h"
 #include "Channels/MovieSceneChannelProxy.h"
+#include "Decorations/IMovieSceneChannelDecoration.h"
 #include "Animation/AnimSequence.h"
 #include "AnimSequencerInstanceProxy.h"
 #include "Logging/MessageLog.h"
@@ -156,6 +157,16 @@ EMovieSceneChannelProxyType UMovieSceneSkeletalAnimationSection::CacheChannelPro
 			Custom->PopulateChannelProxy(Channels, UMovieSceneTimeWarpGetter::EAllowTopLevelChannels::No);
 		}
 	}
+
+	for (UObject* Decoration : GetDecorations())
+	{
+		if (IMovieSceneChannelDecoration* ChannelDecoration = Cast<IMovieSceneChannelDecoration>(Decoration))
+		{
+			// Result doesn't matter because we always return EMovieSceneChannelProxyType::Dynamic anyway
+			ChannelDecoration->PopulateChannelProxy(Channels);
+		}
+	}
+
 
 
 #if WITH_EDITOR

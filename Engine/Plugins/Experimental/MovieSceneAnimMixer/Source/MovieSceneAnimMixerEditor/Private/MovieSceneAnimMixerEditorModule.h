@@ -14,6 +14,9 @@ namespace UE::MovieScene
 		// IModuleInterface interface
 		virtual void StartupModule() override;
 		virtual void ShutdownModule() override;
+
+	private:
+		FDelegateHandle AnimationTrackEditorHandle;
 	};
 }
 

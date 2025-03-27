@@ -422,7 +422,7 @@ public:
 	 * Updates the row indices of sections owned by this track so that all row indices which are used are consecutive with no gaps. 
 	 * @return Whether or not fixes were made. 
 	 */
-	MOVIESCENE_API bool FixRowIndices();
+	MOVIESCENE_API virtual bool FixRowIndices();
 
 	/** Called when row indices have been fixed up */
 	MOVIESCENE_API virtual void OnRowIndicesChanged(const TMap<int32, int32>& NewToOldRowIndices);
@@ -535,6 +535,18 @@ public:
 	 * @return True if the section is in this track.
 	 */
 	virtual bool HasSection(const UMovieSceneSection& Section) const PURE_VIRTUAL(UMovieSceneTrack::HasSection, return false;);
+
+private:
+
+	virtual void OnSectionAddedImpl(UMovieSceneSection* Section)
+	{
+	}
+
+	virtual void OnSectionRemovedImpl(UMovieSceneSection* Section)
+	{
+	}
+
+public:
 
 #if WITH_EDITOR
 

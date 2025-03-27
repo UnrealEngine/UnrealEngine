@@ -9,6 +9,11 @@
 #include "Tickable.h"
 #include "MovieSceneRootMotionSystem.generated.h"
 
+enum class EMovieSceneRootMotionDestination : uint8;
+
+class UMovieSceneAnimMixerSystem;
+class UMovieSceneRootMotionSystem;
+
 // Enum describing what space that root motion should be applied in.
 UENUM()
 enum class EMovieSceneRootMotionSpace : uint8
@@ -23,31 +28,30 @@ USTRUCT()
 struct FSkeletalAnimationRootMotionOverride
 {
 	GENERATED_BODY()
-
-	/** If true we use the ChildBoneIndex otherwise we use the root*/
-	UPROPERTY()
-	bool bBlendFirstChildOfRoot = false;
-	
-	UPROPERTY()
-	int32 ChildBoneIndex = INDEX_NONE;
 	
 	UPROPERTY()
 	FTransform RootMotion = FTransform::Identity;
 	
 	UPROPERTY()
 	FTransform PreviousTransform = FTransform::Identity;
+	
+	UPROPERTY()
+	int32 ChildBoneIndex = INDEX_NONE;
+
+	/** If true we use the ChildBoneIndex otherwise we use the root*/
+	UPROPERTY()
+	bool bBlendFirstChildOfRoot = false;
 };
 
 // Structure used for animation tracks to communicate to the mixer how they would like root motion handled if at all.
 struct FMovieSceneRootMotionSettings
 {
-	// Whether to apply root motion to the component or the actor.
-	ESwapRootBone SwapRootBone = ESwapRootBone::SwapRootBone_None;
+	TOptional<FSkeletalAnimationRootMotionOverride> RootMotionOverride;
 
 	// What space to apply root motion in. Defaults to animation space.
 	EMovieSceneRootMotionSpace RootMotionSpace = EMovieSceneRootMotionSpace::AnimationSpace;
 
-	TOptional<FSkeletalAnimationRootMotionOverride> RootMotionOverride;
+	ESwapRootBone LegacySwapRootBone = ESwapRootBone::SwapRootBone_None;
 };
 
 // Structure that is shared between entities for handling the mixer's root motion result. 
@@ -59,20 +63,23 @@ public:
 	void SetSequenceAnimationTransform(const FTransform& InTransform);
 
 	TOptional<FQuat> GetInverseMeshToActorRotation() const;
-	void SetInverseMeshToActorRotation(const FQuat& InInverseMeshToActorRotation);
 
-	TOptional<FTransform> GetRootTransform() const;
-	bool ConsumeRootTransform(FTransform& OutTransform);
-	void SetRootTransform(const FTransform& InTransform);
-
-	void Reset();
+	void Initialize();
 
 public:
-		// Where to apply the root motion
-		TWeakObjectPtr<USceneComponent> Target;
 
-		// EntityID for the anim mixer
-		UE::MovieScene::FMovieSceneEntityID MixerEntityID;
+	TWeakObjectPtr<USceneComponent> OriginalBoundObject;
+
+	// Where to apply the root motion
+	TWeakObjectPtr<USceneComponent> Target;
+
+	// EntityID for the anim mixer
+	UE::MovieScene::FMovieSceneEntityID MixerEntityID;
+
+	EMovieSceneRootMotionDestination RootDestination;
+
+	FTransform ActorTransform;
+	FTransform ComponentTransform;
 
 private:
 	// Blend output result of transform track calculations
@@ -80,9 +87,6 @@ private:
 
 	// Optional inverse mesh component to actor rotation used to offset any mesh component rotation where applicable.
 	TOptional<FQuat> InverseMeshToActorRotation;
-	
-	// Final mixed root transform
-	TOptional<FTransform> RootTransform;
 
 	mutable FTransactionallySafeRWLock RootMotionLock;
 };
@@ -125,6 +129,7 @@ struct FAnimNextStoreRootTransformTask : public FAnimNextEvaluationTask
 	TSharedPtr<FMovieSceneMixerRootMotionComponentData> RootMotionData;
 };
 
+
 // Takes in evaluation tasks on mixers.
 // Mixes just the root motion attributes.
 // Converts it from animation space to either additive actor or component space (based on which attribute used).
@@ -132,7 +137,6 @@ struct FAnimNextStoreRootTransformTask : public FAnimNextEvaluationTask
 UCLASS(MinimalAPI)
 class UMovieSceneRootMotionSystem
 	: public UMovieSceneEntitySystem
-	, public FTickableGameObject
 {
 public:
 
@@ -140,40 +144,9 @@ public:
 
 	UMovieSceneRootMotionSystem(const FObjectInitializer& ObjInit);
 
-	TMap<FObjectKey, TSharedPtr<FMovieSceneMixerRootMotionComponentData>>& GetData() { return RootMotionData; }
-
 private:
 
+	virtual void OnLink() override;
 	virtual void OnRun(FSystemTaskPrerequisites& InPrerequisites, FSystemSubsequentTasks& Subsequents) override;
 	virtual void OnSchedulePersistentTasks(UE::MovieScene::IEntitySystemScheduler* TaskScheduler) override;
-	void FinishDestroy() override;
-
-	/** FTickableGameObject interface */
-	virtual UWorld* GetTickableGameObjectWorld() const override { return GetWorld(); }
-	virtual bool IsTickableInEditor() const override { return true; }
-	virtual bool IsTickable() const override { return !RootMotionData.IsEmpty(); }
-	virtual TStatId GetStatId() const override { RETURN_QUICK_DECLARE_CYCLE_STAT(UMovieSceneRootMotionSystem, STATGROUP_Tickables); }
-	virtual void Tick(float DeltaSeconds) override { ApplyRootMotion(); }
-
-	// Called by the Tick function to apply root motion after animation evaluation on the game thread
-	void ApplyRootMotion();
-
-	TMap<FObjectKey, TSharedPtr<FMovieSceneMixerRootMotionComponentData>> RootMotionData;
-
-#if WITH_EDITOR
-	void OnLink() override;
-	void OnUnlink() override;
-#endif
-
-#if WITH_EDITORONLY_DATA
-	FDelegateHandle OnBeginActorMovementHandle;
-	FDelegateHandle OnEndActorMovementHandle;
-	bool bActorBeingMoved = false;
-#endif
-
-	friend class FMovieSceneRootMotionHelper;
-
-
-protected:
-
 };

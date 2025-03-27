@@ -9,6 +9,7 @@
 #include "EntitySystem/IMovieSceneEntityProvider.h"
 #include "StructUtils/InstancedStruct.h"
 #include "MovieSceneMixedAnimationTarget.h"
+#include "MovieSceneAnimationMixerTrack.h"
 #include "Animation/AnimationAsset.h"
 #include "EvaluationVM/EvaluationTask.h"
 #include "AnimSequencerInstanceProxy.h"
@@ -36,9 +37,6 @@ struct FMovieSceneStitchAnimComponentData
 
 	UPROPERTY()
 	FFrameNumber EndFrame;
-
-	UPROPERTY()
-	ESwapRootBone SwapRootBone = ESwapRootBone::SwapRootBone_None;
 
 	double MapTimeToSectionSeconds(FFrameTime InPosition, FFrameRate InFrameRate) const;
 };
@@ -99,10 +97,11 @@ struct FMovieSceneStitchAnimEvaluationTask : public FAnimNextEvaluationTask
 /**
  * Handles generating and playing back transitional skeletal animations from a stitch database.
  */
-UCLASS( MinimalAPI )
+UCLASS( MinimalAPI, DisplayName="Animation Stitch")
 class UMovieSceneStitchAnimSection
 	: public UMovieSceneSection
 	, public IMovieSceneEntityProvider
+	, public IMovieSceneAnimationSectionInterface
 {
 	GENERATED_BODY()
 
@@ -123,16 +122,6 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Stitch")
 	FTransform TargetTransform;
 
-	// TODO: Would be nice to standardize these properties across multiple anim tracks
-	UPROPERTY(EditAnywhere, Category = "Root Motion")
-	bool bBlendFirstChildOfRoot = false;
-	
-	UPROPERTY(EditAnywhere, Category = "Root Motion")
-	int32 ChildBoneIndex = INDEX_NONE;
-
-	UPROPERTY(EditAnywhere, Category = "Root Motion")
-	ESwapRootBone SwapRootBone = ESwapRootBone::SwapRootBone_Actor;
-
 	UPROPERTY(EditAnywhere, Category = "Mixed Animation")
 	TInstancedStruct<FMovieSceneMixedAnimationTarget> MixedAnimationTarget;
 
@@ -146,6 +135,11 @@ public:
 	//~ UMovieSceneSection interface
 	virtual EMovieSceneChannelProxyType CacheChannelProxy() override;
 	virtual UObject* GetSourceObject() const override;
+
+	virtual int32 GetRowSortOrder() const override
+	{
+		return 0;
+	}
 
 protected:
 

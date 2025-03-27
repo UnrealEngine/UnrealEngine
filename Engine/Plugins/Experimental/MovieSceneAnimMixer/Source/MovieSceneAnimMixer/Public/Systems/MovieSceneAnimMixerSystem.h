@@ -22,15 +22,25 @@ namespace UE
 	}
 }
 
+struct FMovieSceneAnimMixer;
+
 struct FMovieSceneAnimMixerEntry
 {
-	UE::MovieScene::FMovieSceneEntityID EntityID;
+	
+	TWeakPtr<FMovieSceneAnimMixer> WeakMixer;
 	TSharedPtr<FAnimNextEvaluationTask> EvalTask;
+	/** Shared pointer to the root motion for this entry if it came from a FMovieSceneRootMotionSettings on a mixer
+	 * @note: Only to be used for lifetime management to keep FMovieSceneAnimMixer::WeakRootMotion alive!
+	 *        This may be null even if the result of the mix still has root motion */
+	TSharedPtr<FMovieSceneMixerRootMotionComponentData> RootMotionLifetimeReference;
+	TOptional<FMovieSceneRootMotionSettings> RootMotionSettings;
 	double PoseWeight = 1.0;
 	int32 Priority = 0;
 	bool bAdditive = false;
 	bool bRequiresBlend = true;
-	TOptional<FMovieSceneRootMotionSettings> RootMotionSettings;
+	UE::MovieScene::FMovieSceneEntityID EntityID;
+
+
 	FORCEINLINE bool operator<(const FMovieSceneAnimMixerEntry& RHS) const
 	{
 		if (Priority == RHS.Priority)
@@ -51,7 +61,7 @@ struct FMovieSceneAnimMixerEntry
 struct FMovieSceneAnimMixerKey
 {
 	FObjectKey BoundObjectKey;
-	TInstancedStruct<FMovieSceneMixedAnimationTarget> Target;		
+	TInstancedStruct<FMovieSceneMixedAnimationTarget> Target;
 
 	/** Equality operator */
 	friend bool operator==(const FMovieSceneAnimMixerKey& A, const FMovieSceneAnimMixerKey& B)
@@ -71,9 +81,11 @@ struct FMovieSceneAnimMixerKey
 struct FMovieSceneAnimMixer
 {
 	UE::MovieScene::FMovieSceneEntityID MixerEntityID;
-	TArray<FMovieSceneAnimMixerEntry> Entries;
+	TArray<TWeakPtr<FMovieSceneAnimMixerEntry>> WeakEntries;
 	TSharedPtr<UE::AnimNext::FEvaluationProgram> EvaluationProgram;
-	TSharedPtr<FMovieSceneMixerRootMotionComponentData> RootMotion;
+	TWeakPtr<FMovieSceneMixerRootMotionComponentData> WeakRootMotion;
+
+	bool bNeedsResort = false;
 };
 
 
@@ -119,17 +131,24 @@ public:
 
 	UMovieSceneAnimMixerSystem(const FObjectInitializer& ObjInit);
 
-	// Map of animation mixers
-	TMap<FMovieSceneAnimMixerKey, FMovieSceneAnimMixer> Mixers;
+	static TInstancedStruct<FMovieSceneMixedAnimationTarget> ResolveAnimationTarget(FObjectKey ObjectKey, const TInstancedStruct<FMovieSceneMixedAnimationTarget>& InTarget);
 
+	TSharedPtr<FMovieSceneMixerRootMotionComponentData> FindRootMotion(FMovieSceneAnimMixerKey InMixerKey) const;
+	void AssignRootMotion(FMovieSceneAnimMixerKey InMixerKey, TSharedPtr<FMovieSceneMixerRootMotionComponentData> RootMotion);
+
+	void InitializeAllRootMotion();
 
 private:
 
+	// Map of animation mixers
+	TMap<FMovieSceneAnimMixerKey, TSharedPtr<FMovieSceneAnimMixer>> Mixers;
+
+	virtual void OnLink() override;
+	virtual bool IsRelevantImpl(UMovieSceneEntitySystemLinker* InLinker) const override;
 	virtual void OnRun(FSystemTaskPrerequisites& InPrerequisites, FSystemSubsequentTasks& Subsequents) override;
 	virtual void OnSchedulePersistentTasks(UE::MovieScene::IEntitySystemScheduler* TaskScheduler) override;
-	virtual void OnCleanTaggedGarbage() override; 
-	
-	const TInstancedStruct<FMovieSceneMixedAnimationTarget> ResolveAnimationTarget(FObjectKey ObjectKey, const TInstancedStruct<FMovieSceneMixedAnimationTarget> InTarget);
+	virtual void OnCleanTaggedGarbage() override;
 
-	
+	UPROPERTY()
+	TObjectPtr<UMovieSceneRootMotionSystem> RootMotionSystem;
 };

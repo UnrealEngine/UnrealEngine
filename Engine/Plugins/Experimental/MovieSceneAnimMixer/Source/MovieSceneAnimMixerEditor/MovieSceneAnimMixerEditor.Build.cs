@@ -9,21 +9,29 @@ namespace UnrealBuildTool.Rules
 			PublicDependencyModuleNames.AddRange(
 				new string[]
 				{
+					"AnimationCore",
+					"AnimGraph",
+					"AnimGraphRuntime", 
 					"Core",
 					"CoreUObject",
-					"Engine",
-					"MovieScene",
-					"AnimGraph",
-					"AnimationCore",
-					"AnimGraphRuntime", 
-					"MovieSceneAnimMixer",
 				}
 			);
 			
 			PrivateDependencyModuleNames.AddRange(
 				new string[]
 				{
-					"BlueprintGraph"
+					"AssetRegistry",
+					"BlueprintGraph",
+					"Engine",
+					"MovieScene",
+					"MovieSceneAnimMixer",
+					"MovieSceneTracks",
+					"MovieSceneTools",
+					"Sequencer",
+					"SequencerCore",
+					"Slate",
+					"SlateCore",
+					"UnrealEd",
 				}
 			);
 		}

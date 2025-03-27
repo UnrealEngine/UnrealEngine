@@ -109,7 +109,7 @@ namespace UE::MovieScene
 		void RestorePreAnimatedValue(const KeyType& Object, FSkeletalMeshEditorParams& InOutCachedValue, const FRestoreStateParams& Params)
 		{
 			USkeletalMeshComponent* SkelMeshComp = Cast<USkeletalMeshComponent>(Object.ResolveObjectPtr());
-			if (SkelMeshComp != nullptr)
+			if (SkelMeshComp != nullptr && SkelMeshComp->GetSceneProxy())
 			{
 				SkelMeshComp->GetSceneProxy()->SetCanSkipRedundantTransformUpdates(true);
 				InOutCachedValue.RestoreState();

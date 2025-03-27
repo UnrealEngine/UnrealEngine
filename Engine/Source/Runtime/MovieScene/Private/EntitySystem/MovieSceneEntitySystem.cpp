@@ -785,9 +785,9 @@ void UMovieSceneEntitySystem::Link(UMovieSceneEntitySystemLinker* InLinker)
 	check(GraphID != TNumericLimits<uint16>::Max());
 
 	Linker = InLinker;
-	OnLink();
-
 	Linker->SystemLinked(this);
+
+	OnLink();
 }
 
 void UMovieSceneEntitySystem::Unlink()
