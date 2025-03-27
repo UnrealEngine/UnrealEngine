@@ -355,9 +355,13 @@ TSharedRef<SWidget> FMetaHumanCharacterEditorModeToolkit::MakeFaceEditingToolsOv
 
 	const FMetaHumanCharacterEditorToolCommands& Commands = FMetaHumanCharacterEditorToolCommands::Get();
 
+	ToolbarBuilder.AddToolBarButton(Commands.BeginFaceBlendTool);
+	ToolbarBuilder.AddWidget(SNew(SSpacer).Size(FVector2D(1, 1)));
 	ToolbarBuilder.AddToolBarButton(Commands.BeginFaceMoveTool);
 	ToolbarBuilder.AddWidget(SNew(SSpacer).Size(FVector2D(1, 1)));
 	ToolbarBuilder.AddToolBarButton(Commands.BeginFaceSculptTool);
+
+	
 
 	return SAssignNew(FaceEditingToolsOverlayWidget, SVerticalBox)
 		+ SVerticalBox::Slot()

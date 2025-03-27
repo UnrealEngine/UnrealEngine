@@ -310,7 +310,7 @@ protected:
 	TObjectPtr<UMetaHumanCharacterEditorFaceBlendToolProperties> BlendProperties;
 
 	/** An array of static mesh components that represents the preset widgets for every manipulator in the viewport. */
-	TArray<TObjectPtr<class UStaticMeshComponent>> PresetWidgetComponents;
+	TArray<TObjectPtr<class UStaticMeshComponent>> PresetItemComponents;
 
 	class UStaticMeshComponent* AncestryCircleComponent;
 
@@ -319,7 +319,7 @@ protected:
 
 private:
 	/** Positions of the active gizmo preset widgets */
-	TArray<FVector> PresetWidgetPositions;
+	TArray<FVector> PresetItemPositions;
 
 	/** Creates preset manipulator widget for the selected manipulator in the viewport. */
 	void CreatePresetItem(UStaticMesh* ManipulatorMesh, const float GizmoScale, const FVector WidgetPosition, UMaterialInterface* ManipulatorMaterial);
@@ -327,6 +327,15 @@ private:
 	/** Uses RBF function to calculate weights for presets on a given region. */
 	bool CalculateWeights(const FVector& InputPosition, const TArray<FVector>& Targets, TArray<float>& OutResult);	
 
-	/** Function for getting the radius of an ancestory circle*/
+	/** Getting the radius of an ancestory circle*/
 	float GetAncestryCircleRadius() const;
+
+	/** Mesh used for Drag state of the tool */
+	UStaticMesh* GetManipulatorDragHandleMesh() const;
+
+	/** Material used for Drag state of the tool */
+	UMaterialInterface* GetManipulatorDragHandleMaterial() const;
+
+	/** Change material weight property based on handle position*/
+	void SetWeightOnPresetMaterials();
 };
