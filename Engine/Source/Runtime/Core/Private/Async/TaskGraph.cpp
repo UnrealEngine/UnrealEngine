@@ -1593,7 +1593,7 @@ private:
 			{
 				if (RemainingTasks[TaskIndex]->IsCompleted())
 				{
-					RemainingTasks.RemoveAtSwap(TaskIndex);
+					RemainingTasks.RemoveAtSwap(TaskIndex, EAllowShrinking::No);
 				}
 			}
 
