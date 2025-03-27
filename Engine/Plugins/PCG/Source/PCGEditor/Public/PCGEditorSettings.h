@@ -224,6 +224,10 @@ public:
 	UPROPERTY(EditAnywhere, config, Category = Workflow)
 	bool bConfirmLocalGraphParameterNameChanges = true;
 
+	/** Allow selecting PCG partition actors in the viewport/outliner. */
+	UPROPERTY(EditAnywhere, config, Category = "Workflow")
+	bool bCanSelectPartitionActors = true;
+
 	/** Specify if we want to disable CPU Throttling when a PCG Graph is executing, this will improve execution time when app is out of focus/minimized */
 	UPROPERTY(EditAnywhere, config, Category = "Editor Performance", meta = (DisplayName = "Disable CPU throttling during graph execution"))
 	bool bDisableCPUThrottlingDuringGraphExecution = false;

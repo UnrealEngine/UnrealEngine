@@ -44,6 +44,7 @@ public:
 	virtual bool ShouldExport() override { return false; }
 	virtual bool ShouldImport(FStringView ActorPropString, bool IsMovingLevel) override { return false; }
 	virtual bool CanEditChange(const FProperty* InProperty) const override;
+	virtual bool IsSelectable() const override;
 #endif
 	//~End AActor Interface
 

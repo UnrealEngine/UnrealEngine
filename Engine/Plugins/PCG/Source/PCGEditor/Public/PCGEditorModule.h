@@ -33,6 +33,7 @@ public:
 	virtual void SetOutlinerUIRefreshDelay(float InDelay) override;
 	virtual const FPCGNodeVisualLogs& GetNodeVisualLogs() const { return NodeVisualLogs; }
 	virtual FPCGNodeVisualLogs& GetNodeVisualLogsMutable() { return NodeVisualLogs; }
+	virtual bool CanSelectPartitionActors() const override;
 
 protected:
 	virtual void OnScheduleGraph(const FPCGStackContext& StackContext);

@@ -6,6 +6,7 @@
 #include "PCGModule.h"
 #include "PCGSubsystem.h"
 #include "PCGWorldActor.h"
+#include "Editor/IPCGEditorModule.h"
 #include "Helpers/PCGActorHelpers.h"
 #include "Helpers/PCGHelpers.h"
 
@@ -637,6 +638,11 @@ bool APCGPartitionActor::CanEditChange(const FProperty* InProperty) const
 	}
 
 	return true;
+}
+
+bool APCGPartitionActor::IsSelectable() const
+{
+	return IPCGEditorModule::Get() ? IPCGEditorModule::Get()->CanSelectPartitionActors() : true;
 }
 #endif // WITH_EDITOR
 

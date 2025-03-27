@@ -23,6 +23,7 @@ public:
 #if WITH_EDITOR
 	virtual const FPCGNodeVisualLogs& GetNodeVisualLogs() const = 0;
 	virtual FPCGNodeVisualLogs& GetNodeVisualLogsMutable() = 0;
+	virtual bool CanSelectPartitionActors() const = 0;
 #endif
 
 protected:
