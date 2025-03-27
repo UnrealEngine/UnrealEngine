@@ -180,3 +180,26 @@ void FMoverLaunchInputs::ToString(FAnsiStringBuilderBase& Out) const
 	Out.Appendf("LaunchVelocity: X=%.2f Y=%.2f Z=%.2f\n", LaunchVelocity.X, LaunchVelocity.Y, LaunchVelocity.Z);
 	Out.Appendf("Mode: %u\n", Mode);
 }
+
+bool FMoverLaunchInputs::ShouldReconcile(const FMoverDataStructBase& AuthorityState) const
+{
+	const FMoverLaunchInputs& TypedAuthority = static_cast<const FMoverLaunchInputs&>(AuthorityState);
+	return Mode != TypedAuthority.Mode || LaunchVelocity != TypedAuthority.LaunchVelocity;
+}
+
+void FMoverLaunchInputs::Interpolate(const FMoverDataStructBase& From, const FMoverDataStructBase& To, float Pct)
+{
+	if (Pct < .5f)
+	{
+		*this = static_cast<const FMoverLaunchInputs&>(From);
+	}
+	else
+	{
+		*this = static_cast<const FMoverLaunchInputs&>(To);
+	}
+}
+
+void FMoverLaunchInputs::Merge(const FMoverDataStructBase& From)
+{
+	
+}

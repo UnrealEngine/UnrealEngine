@@ -217,30 +217,19 @@ struct MOVER_API FMoverLaunchInputs : public FMoverDataStructBase
 
 public:
 	// Launch velocity in cm/s
-	UPROPERTY(BlueprintReadWrite, Category = Mover)
-	FVector LaunchVelocity;
+	UPROPERTY(BlueprintReadWrite, Category = Mover, meta = (Units = "cm/s"))
+	FVector LaunchVelocity = FVector::ZeroVector;
 
 	UPROPERTY(BlueprintReadWrite, Category = Mover)
-	EMoverLaunchVelocityMode Mode;
+	EMoverLaunchVelocityMode Mode = EMoverLaunchVelocityMode::Additive;
 
-	FMoverLaunchInputs()
-		: LaunchVelocity(FVector::ZeroVector)
-		, Mode(EMoverLaunchVelocityMode::Additive)
-	{
-	}
-
-	virtual ~FMoverLaunchInputs() {}
-
-	// @return newly allocated copy of this FMovementSettingsInputs. Must be overridden by child classes
 	virtual FMoverDataStructBase* Clone() const override;
-
 	virtual bool NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess) override;
-
 	virtual UScriptStruct* GetScriptStruct() const override { return StaticStruct(); }
-
 	virtual void ToString(FAnsiStringBuilderBase& Out) const override;
-
-	virtual void AddReferencedObjects(FReferenceCollector& Collector) override { Super::AddReferencedObjects(Collector); }
+	virtual bool ShouldReconcile(const FMoverDataStructBase& AuthorityState) const override;
+	virtual void Interpolate(const FMoverDataStructBase& From, const FMoverDataStructBase& To, float Pct) override;
+	virtual void Merge(const FMoverDataStructBase& From) override;
 };
 
 template<>
