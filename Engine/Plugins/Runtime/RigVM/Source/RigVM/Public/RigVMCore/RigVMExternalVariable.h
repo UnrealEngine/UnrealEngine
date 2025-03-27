@@ -110,12 +110,9 @@ struct RIGVM_API FRigVMExternalVariable : public FRigVMExternalVariableDef
 			ExternalVariable.Memory = (uint8*)Property->ContainerPtrToValuePtr<uint8>(InContainer);
 		}
 
-		FString TypePrefix, TypeSuffix;
 		if (const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property))
 		{
 			ExternalVariable.bIsArray = true;
-			TypePrefix = TEXT("TArray<");
-			TypeSuffix = TEXT(">");
 			Property = ArrayProperty->Inner;
 		}
 
