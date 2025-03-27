@@ -2103,6 +2103,9 @@ FToolMenuEntry CreatePerformanceAndScalabilitySubmenu()
 					{
 						UnnamedSection.AddEntry(UE::UnrealEd::CreateRemoveRealtimeOverrideEntry(Context->Viewport));
 					}
+
+					FToolMenuEntry& MenuEntry = UnnamedSection.AddMenuEntry(FLevelViewportCommands::Get().ToggleAllowConstrainedAspectRatioInPreview);
+					MenuEntry.SetShowInToolbarTopLevel(true);
 				}
 
 				{
