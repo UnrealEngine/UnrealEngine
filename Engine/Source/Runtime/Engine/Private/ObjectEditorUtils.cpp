@@ -174,6 +174,38 @@ namespace FObjectEditorUtils
 		bIsEarlyAccess = DevelopmentStatus == EarlyAccessValue;
 	}
 
+	bool IsStructExperimentalForValkyrie(const UStruct& Struct)
+	{
+		if (const UValkyrieMetaData* DefaultValkyrieMetaData = GetDefault<UValkyrieMetaData>())
+		{
+			if (const UStruct* MostDerivedStruct = Struct.HasMetaDataHierarchical(DefaultValkyrieMetaData->DevelopmentStatusKey))
+			{
+				const FString DevelopmentStatus = MostDerivedStruct->GetMetaData(DefaultValkyrieMetaData->DevelopmentStatusKey);
+				if (DevelopmentStatus == DefaultValkyrieMetaData->DevelopmentStatusValue_Experimental)
+				{
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	bool IsStructValkyrieDeprecatedForValkyrie(const UStruct& Struct)
+	{
+		if (const UValkyrieMetaData* DefaultValkyrieMetaData = GetDefault<UValkyrieMetaData>())
+		{
+			if (const UStruct* MostDerivedStruct = Struct.HasMetaDataHierarchical(DefaultValkyrieMetaData->DeprecationStatusKey))
+			{
+				const FString DeprecationStatus = MostDerivedStruct->GetMetaData(DefaultValkyrieMetaData->DeprecationStatusKey);
+				if (DeprecationStatus == DefaultValkyrieMetaData->DeprecationStatusValue_Deprecated)
+				{
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
 	static void CopySinglePropertyRecursive(UObject* SourceObject, const void* const InSourcePtr, FProperty* InSourceProperty, void* const InTargetPtr, UObject* InDestinationObject, FProperty* InDestinationProperty)
 	{
 		bool bNeedsShallowCopy = true;

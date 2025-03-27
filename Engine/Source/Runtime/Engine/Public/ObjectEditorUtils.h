@@ -5,6 +5,8 @@
 #include "CoreMinimal.h"
 #include "UObject/UnrealType.h"
 
+#include "ObjectEditorUtils.generated.h"
+
 #if WITH_EDITOR
 class FField;
 class FProperty;
@@ -100,6 +102,20 @@ namespace FObjectEditorUtils
 	ENGINE_API void GetClassDevelopmentStatus(UClass* Class, bool& bIsExperimental, bool& bIsEarlyAccess, FString& MostDerivedClassName);
 
 	/**
+	 * Check if this struct is experimental for Valkyrie
+	 * @param Struct the struct to inspect
+	 * @return true if it is experimental, otherwise false
+	 */
+	ENGINE_API bool IsStructExperimentalForValkyrie(const UStruct& Struct);
+
+	/**
+	 * Check if this struct is deprecated for Valkyrie
+	 * @param Struct the struct to inspect
+	 * @return true if it is deprecated, otherwise false
+	 */
+	ENGINE_API bool IsStructValkyrieDeprecatedForValkyrie(const UStruct& Struct);
+
+	/**
 	 * Copy the value of a property from source object to a destination object.
 	 *
 	 * @param	SourceObject		The object to copy the property value from.
@@ -188,3 +204,19 @@ namespace FObjectEditorUtils
 };
 
 #endif // WITH_EDITOR
+
+UCLASS(Config = Editor, DefaultConfig)
+class ENGINE_API UValkyrieMetaData : public UObject
+{
+	GENERATED_BODY()
+
+public:
+
+	UPROPERTY(config)
+	FName DevelopmentStatusKey{TEXT("Valkyrie_DevelopmentStatus")};
+	FString DevelopmentStatusValue_Experimental{TEXT("Experimental")};
+
+	UPROPERTY(config)
+	FName DeprecationStatusKey{TEXT("Valkyrie_DeprecationStatus")};
+	FString DeprecationStatusValue_Deprecated{TEXT("Deprecated")};
+};
