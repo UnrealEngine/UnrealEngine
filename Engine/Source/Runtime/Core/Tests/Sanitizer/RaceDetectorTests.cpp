@@ -137,321 +137,338 @@ namespace UE { namespace TasksTests
 	void Test();
 	void TestLockFree(int32 OuterIters = 3);
 
-	TEST_CASE_NAMED(FRaceDetectorThreadTest, "System::Core::Sanitizer::RaceDetector::Threads", "[ApplicationContextMask][EngineFilter]")
+	TEST_CASE_NAMED(FRaceDetectorTasksWithPrereqTest, "System::Core::Sanitizer::RaceDetector::TasksWithPrereq", "[ApplicationContextMask][EngineFilter]")
 	{
 		CHECK(UE::Sanitizer::RaceDetector::Initialize());
 
-		SECTION("Manual test")
+		ToggleRaceDetection(false);
+		FThreadRaceCollector Collector;
+
+		for (uint32 i = 0; i < 100; ++i)
 		{
-			//Test();
-		}
-
-		SECTION("Task with prerequisite")
-		{
-			ToggleRaceDetection(false);
-			FThreadRaceCollector Collector;
-
-			for (uint32 i = 0; i < 100; ++i)
-			{
-				Collector.Reset();
-				ToggleRaceDetection(true);
-
-				int x = 0, y = 0;
-
-				FGraphEventRef LegacyTask = FFunctionGraphTask::CreateAndDispatchWhenReady([&]
-				{
-					x = 1;
-					y = 1;
-				}, TStatId(), nullptr, ENamedThreads::AnyHiPriThreadHiPriTask);
-
-				{
-					FGraphEventArray Prereqs;
-					Prereqs.Add(LegacyTask);
-					LegacyTask = FFunctionGraphTask::CreateAndDispatchWhenReady([&]
-					{
-						x = 2;
-						y = 2;
-					}, TStatId(), &Prereqs, ENamedThreads::AnyHiPriThreadHiPriTask);
-				}
-
-				LegacyTask->Wait();
-
-				ToggleRaceDetection(false);
-
-				CHECK(!Collector.Contains(&x));
-				CHECK(!Collector.Contains(&y));
-			}
-			
-			ToggleRaceDetection(false);
-		}
-
-		SECTION("Standard threads (race)")
-		{
-			ToggleRaceDetection(false);
-
-			FThreadRaceCollector Collector;
-
+			Collector.Reset();
 			ToggleRaceDetection(true);
 
-			int x = 0, y = 0, z = 0, w = 0;
-			std::atomic<int> sync = 0;
-			std::thread t1{ [&]() {
+			int x = 0, y = 0;
+
+			FGraphEventRef LegacyTask = FFunctionGraphTask::CreateAndDispatchWhenReady([&]
+			{
 				x = 1;
 				y = 1;
-				z = 1;
-			} };
+			}, TStatId(), nullptr, ENamedThreads::AnyHiPriThreadHiPriTask);
 
-			w = 2;
-
-			std::thread t2{ [&]() {
-				w = 3;
-				z = 3;
-			} };
-
-			x = 2;
-
-			t1.join();
-			t2.join();
-
-			y = 2;
-
-			ToggleRaceDetection(false);
-
-			CHECK(Collector.Contains(&x));
-			CHECK(!Collector.Contains(&y));
-			CHECK(Collector.Contains(&z));
-			CHECK(!Collector.Contains(&w));	
-		}
-
-		SECTION("Standard threads (atomic synchronization)")
-		{
-			ToggleRaceDetection(false);
-			FThreadRaceCollector Collector;
-
-			ToggleRaceDetection(true);
-
-			int x = 0, y = 0, result = 0;
-			std::atomic<int> sync = 0;
-			std::thread t1{ [&]() {
-				x = 10;
-
-				int expected = 0;
-				if (!sync.compare_exchange_strong(expected, 1))
+			{
+				FGraphEventArray Prereqs;
+				Prereqs.Add(LegacyTask);
+				LegacyTask = FFunctionGraphTask::CreateAndDispatchWhenReady([&]
 				{
-					result = y;
-				}
-			}};
+					x = 2;
+					y = 2;
+				}, TStatId(), &Prereqs, ENamedThreads::AnyHiPriThreadHiPriTask);
+			}
 
-			y = 20;
+			LegacyTask->Wait();
+
+			ToggleRaceDetection(false);
+
+			CHECK(!Collector.Contains(&x));
+			CHECK(!Collector.Contains(&y));
+		}
+	}
+
+	TEST_CASE_NAMED(FRaceDetectorStdThreadRacesTest, "System::Core::Sanitizer::RaceDetector::StdThreadRaces", "[ApplicationContextMask][EngineFilter]")
+	{
+		CHECK(UE::Sanitizer::RaceDetector::Initialize());
+
+		ToggleRaceDetection(false);
+
+		FThreadRaceCollector Collector;
+
+		ToggleRaceDetection(true);
+
+		int x = 0, y = 0, z = 0, w = 0;
+		std::atomic<int> sync = 0;
+		std::thread t1{ [&]() {
+			x = 1;
+			y = 1;
+			z = 1;
+		} };
+
+		w = 2;
+
+		std::thread t2{ [&]() {
+			w = 3;
+			z = 3;
+		} };
+
+		x = 2;
+
+		t1.join();
+		t2.join();
+
+		y = 2;
+
+		ToggleRaceDetection(false);
+
+		CHECK(Collector.Contains(&x));
+		CHECK(!Collector.Contains(&y));
+		CHECK(Collector.Contains(&z));
+		CHECK(!Collector.Contains(&w));
+	}
+
+	TEST_CASE_NAMED(FRaceDetectorStdThreadAtomicSyncTest, "System::Core::Sanitizer::RaceDetector::StdThreadAtomicSync", "[ApplicationContextMask][EngineFilter]")
+	{
+		CHECK(UE::Sanitizer::RaceDetector::Initialize());
+
+		ToggleRaceDetection(false);
+		FThreadRaceCollector Collector;
+
+		ToggleRaceDetection(true);
+
+		int x = 0, y = 0, result = 0;
+		std::atomic<int> sync = 0;
+		std::thread t1{ [&]() {
+			x = 10;
 
 			int expected = 0;
 			if (!sync.compare_exchange_strong(expected, 1))
 			{
-				result = x;
+				result = y;
 			}
+		} };
 
-			t1.join();
+		y = 20;
 
-			ToggleRaceDetection(false);
-
-			CHECK(!Collector.Contains(&x));
-			CHECK(!Collector.Contains(&y));
-			CHECK(!Collector.Contains(&result));
-		}
-
-		SECTION("Standard threads (event synchronization)")
+		int expected = 0;
+		if (!sync.compare_exchange_strong(expected, 1))
 		{
-			ToggleRaceDetection(false);
-
-			FThreadRaceCollector Collector;
-
-			ToggleRaceDetection(true);
-
-			FEvent* Event = FPlatformProcess::GetSynchEventFromPool(false);
-			Event->Reset();
-
-			int x = 0, y= 0, result = 0;
-			std::thread t1{ [&]() {
-				x = 10;
-				Event->Trigger();
-				y = 20;
-			} };
-
-			Event->Wait();
 			result = x;
-			result += y;
-			
-			t1.join();
-
-			ToggleRaceDetection(false);
-
-			CHECK(!Collector.Contains(&x));
-			CHECK(Collector.Contains(&y));
-			CHECK(result); // avoid the result and its operations to be optimized out.
 		}
 
-		SECTION("Standard threads (manual reset event synchronization)")
+		t1.join();
+
+		ToggleRaceDetection(false);
+
+		CHECK(!Collector.Contains(&x));
+		CHECK(!Collector.Contains(&y));
+		CHECK(!Collector.Contains(&result));
+	}
+
+	TEST_CASE_NAMED(FRaceDetectorStdThreadSynchEventTest, "System::Core::Sanitizer::RaceDetector::StdThreadSynchEvent", "[ApplicationContextMask][EngineFilter]")
+	{
+		CHECK(UE::Sanitizer::RaceDetector::Initialize());
+
+		ToggleRaceDetection(false);
+
+		FThreadRaceCollector Collector;
+
+		ToggleRaceDetection(true);
+
+		FEvent* Event = FPlatformProcess::GetSynchEventFromPool(false);
+		Event->Reset();
+
+		int x = 0, y = 0, result = 0;
+
+		ToggleFilterDetailedLogOnAddress(&y);
+		ToggleGlobalDetailedLog(true);
+
+		std::thread t1{ [&]() {
+			x = 10;
+			Event->Trigger();
+			y = 20;
+		} };
+
+		Event->Wait();
+		result = x;
+		result += y;
+
+		t1.join();
+
+		ToggleFilterDetailedLogOnAddress(nullptr);
+		ToggleGlobalDetailedLog(false);
+
+		ToggleRaceDetection(false);
+
+		CHECK(!Collector.Contains(&x));
+		CHECK(Collector.Contains(&y));
+		CHECK(result); // avoid the result and its operations to be optimized out.
+	}
+
+	TEST_CASE_NAMED(FRaceDetectorStdThreadManualResetEventTest, "System::Core::Sanitizer::RaceDetector::StdThreadManualResetEvent", "[ApplicationContextMask][EngineFilter]")
+	{
+		CHECK(UE::Sanitizer::RaceDetector::Initialize());
+
+		ToggleRaceDetection(false);
+		FThreadRaceCollector Collector;
+
+		ToggleRaceDetection(true);
+
+		UE::FPlatformManualResetEvent Event;
+		Event.Reset();
+
+		int x = 0, y = 0, result = 0;
+		std::thread t1{ [&]() {
+			x = 10;
+			Event.Notify();
+			y = 20;
+		} };
+
+		Event.Wait();
+		result = x;
+		result += y;
+
+		t1.join();
+
+		ToggleRaceDetection(false);
+
+		CHECK(!Collector.Contains(&x));
+		CHECK(Collector.Contains(&y));
+		CHECK(result); // avoid the result and its operations to be optimized out.
+	}
+
+	TEST_CASE_NAMED(FRaceDetectorModernTasksTest, "System::Core::Sanitizer::RaceDetector::ModernTasks", "[ApplicationContextMask][EngineFilter]")
+	{
+		CHECK(UE::Sanitizer::RaceDetector::Initialize());
+
+		ToggleRaceDetection(false);
+
+		FThreadRaceCollector Collector;
+
+		ToggleRaceDetection(true);
+
+		int x = 0, y = 0;
+		FTask TaskA = UE::Tasks::Launch(TEXT("A"), [&]() {
+			x = 3;
+			y = 3;
+		});
+		x = 5;
+		TestWait(TaskA);
+
+		y = 5;
+
+		ToggleRaceDetection(false);
+		CHECK(Collector.Contains(&x));
+		CHECK(!Collector.Contains(&y));
+	}
+
+	TEST_CASE_NAMED(FRaceDetectorLegacyTasksTest, "System::Core::Sanitizer::RaceDetector::LegacyTasks", "[ApplicationContextMask][EngineFilter]")
+	{
+		CHECK(UE::Sanitizer::RaceDetector::Initialize());
+
+		ToggleRaceDetection(false);
+
+		FThreadRaceCollector Collector;
+
+		ToggleRaceDetection(true);
+
+		int x = 0, y = 0;
+		FGraphEventRef LegacyTask = FFunctionGraphTask::CreateAndDispatchWhenReady([&]
 		{
-			ToggleRaceDetection(false);
-			FThreadRaceCollector Collector;
+			x = 3;
+			y = 3;
+		}, TStatId(), nullptr, ENamedThreads::AnyHiPriThreadHiPriTask);
 
+		x = 5;
+
+		TestWait(LegacyTask);
+
+		y = 5;
+
+		ToggleRaceDetection(false);
+
+		CHECK(Collector.Contains(&x));
+		CHECK(!Collector.Contains(&y));
+	}
+
+	TEST_CASE_NAMED(FRaceDetectorTwoAsyncThreadRaceTest, "System::Core::Sanitizer::RaceDetector::TwoAsyncThreadRace", "[ApplicationContextMask][EngineFilter]")
+	{
+		CHECK(UE::Sanitizer::RaceDetector::Initialize());
+
+		ToggleRaceDetection(false);
+
+		FThreadRaceCollector Collector;
+
+		ToggleRaceDetection(true);
+
+		int x = 0;
+		TFuture<void> FutureA = AsyncThread([&x]() {
+			x = 1;
+		});
+
+		x = 2;
+
+		FutureA.Get();
+
+		ToggleRaceDetection(false);
+
+		CHECK(Collector.Contains(&x));
+	}
+
+	TEST_CASE_NAMED(FRaceDetectorAsyncThreadAtomicSyncTest, "System::Core::Sanitizer::RaceDetector::AsyncThreadAtomicSync", "[ApplicationContextMask][EngineFilter]")
+	{
+		CHECK(UE::Sanitizer::RaceDetector::Initialize());
+
+		ToggleRaceDetection(false);
+
+		FThreadRaceCollector Collector;
+
+		int x = 0;
+		std::atomic<bool> sync = false;
+		TFuture<void> FutureA = AsyncThread([&x, &sync]() {
 			ToggleRaceDetection(true);
-
-			UE::FPlatformManualResetEvent Event;
-			Event.Reset();
-
-			int x = 0, y = 0, result = 0;
-			std::thread t1{ [&]() {
-				x = 10;
-				Event.Notify();
-				y = 20;
-			} };
-
-			Event.Wait();
-			result = x;
-			result += y;
-
-			t1.join();
-
+			x = 1;
+			sync.store(true);
 			ToggleRaceDetection(false);
+		});
 
-			CHECK(!Collector.Contains(&x));
-			CHECK(Collector.Contains(&y));
-			CHECK(result); // avoid the result and its operations to be optimized out.
-		}
-		
-		SECTION("Modern tasks")
-		{
-			ToggleRaceDetection(false);
+		FutureA.Get();
 
-			FThreadRaceCollector Collector;
-
+		TFuture<void> FutureB = AsyncThread([&x, &sync]() {
 			ToggleRaceDetection(true);
-
-			int x = 0, y = 0;
-			FTask TaskA = UE::Tasks::Launch(TEXT("A"), [&]() {
-				x = 3;
-				y = 3;
-			});
-			x = 5;
-			TestWait(TaskA);
-
-			y = 5;
-
-			ToggleRaceDetection(false);
-			CHECK(Collector.Contains(&x));
-			CHECK(!Collector.Contains(&y));
-		}
-		
-		SECTION("Legacy tasks")
-		{
-			ToggleRaceDetection(false);
-
-			FThreadRaceCollector Collector;
-
-			ToggleRaceDetection(true);
-
-			int x = 0, y = 0;
-			FGraphEventRef LegacyTask = FFunctionGraphTask::CreateAndDispatchWhenReady([&]
+			if (sync.load())
 			{
-				x = 3;
-				y = 3;
-			}, TStatId(), nullptr, ENamedThreads::AnyHiPriThreadHiPriTask);
-
-			x = 5;
-
-			TestWait(LegacyTask);
-
-			y = 5;
-
-			ToggleRaceDetection(false);
-
-			CHECK(Collector.Contains(&x));
-			CHECK(!Collector.Contains(&y));
-		}
-
-		SECTION("Two async threads (race)")
-		{
-			ToggleRaceDetection(false);
-
-			FThreadRaceCollector Collector;
-
-			ToggleRaceDetection(true);
-
-			int x = 0;
-			TFuture<void> FutureA = AsyncThread([&x]() {
-				x = 1;
-			});
-
-			x = 2;
-
-			FutureA.Get();
-
-			ToggleRaceDetection(false);
-
-			CHECK(Collector.Contains(&x));
-		}
-
-		SECTION("Async threads (atomic synchronization)")
-		{
-			ToggleRaceDetection(false);
-
-			FThreadRaceCollector Collector;
-
-			int x = 0;
-			std::atomic<bool> sync = false;
-			TFuture<void> FutureA = AsyncThread([&x, &sync]() {
-				ToggleRaceDetection(true);
-				x = 1;
-				sync.store(true);
-				ToggleRaceDetection(false);
-			});
-
-			FutureA.Get();
-
-			TFuture<void> FutureB = AsyncThread([&x, &sync]() {
-				ToggleRaceDetection(true);
-				if (sync.load())
-				{
-					x = 2;
-				}
-				ToggleRaceDetection(false);
-			});
-
-			
-			FutureB.Get();
-
-			CHECK(!Collector.Contains(&x));
-		}
-
-		SECTION("Async threads (atomic access)")
-		{
-			ToggleRaceDetection(false);
-
-			FThreadRaceCollector Collector;
-
-			ToggleRaceDetection(true);
-
-			std::atomic<uint32> x = 0;
-			TFuture<void> FutureA = AsyncThread([&x]() {
-				x = 1;
-			});
-
-			TFuture<void> FutureB = AsyncThread([&x]() {
 				x = 2;
-			});
-
-			FutureA.Get();
-			FutureB.Get();
-
+			}
 			ToggleRaceDetection(false);
+		});
 
-			CHECK(!Collector.Contains(&x));
-		}
+
+		FutureB.Get();
+
+		CHECK(!Collector.Contains(&x));
+	}
+
+	TEST_CASE_NAMED(FRaceDetectorAsyncThreadAtomicAccessTest, "System::Core::Sanitizer::RaceDetector::AsyncThreadAtomicAccess", "[ApplicationContextMask][EngineFilter]")
+	{
+		CHECK(UE::Sanitizer::RaceDetector::Initialize());
+
+		ToggleRaceDetection(false);
+
+		FThreadRaceCollector Collector;
+
+		ToggleRaceDetection(true);
+
+		std::atomic<uint32> x = 0;
+		TFuture<void> FutureA = AsyncThread([&x]() {
+			x = 1;
+		});
+
+		TFuture<void> FutureB = AsyncThread([&x]() {
+			x = 2;
+		});
+
+		FutureA.Get();
+		FutureB.Get();
+
+		ToggleRaceDetection(false);
+
+		CHECK(!Collector.Contains(&x));
 	}
 
 	TEST_CASE_NAMED(FRaceDetectorVirtualPointerHarmfulTest, "System::Core::Sanitizer::RaceDetector::VirtualPointerHarmful", "[ApplicationContextMask][EngineFilter]")
 	{
+		CHECK(UE::Sanitizer::RaceDetector::Initialize());
+
 		ToggleRaceDetection(false);
 
 		FThreadRaceCollector Collector;
@@ -495,6 +512,8 @@ namespace UE { namespace TasksTests
 
 	TEST_CASE_NAMED(FRaceDetectorVirtualPointerBenignTest, "System::Core::Sanitizer::RaceDetector::VirtualPointerBenign", "[ApplicationContextMask][EngineFilter]")
 	{
+		CHECK(UE::Sanitizer::RaceDetector::Initialize());
+
 		ToggleRaceDetection(false);
 
 		FThreadRaceCollector Collector;

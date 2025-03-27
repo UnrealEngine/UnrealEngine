@@ -730,11 +730,12 @@ namespace UE::Sanitizer::RaceDetector {
 			// If we already have a slot, upgrade it if possible to avoid spilling to too many slots.
 			if (PreviousAccess.ContextId == CurrentAccess.ContextId)
 			{
-				// Ultimately, what we want in the slot is what is most susceptible to cause a race.
+				// Most recent clock first, then what we want in the slot is what is most susceptible to cause a race.
 				// We try to keep non-atomic first, then write first.. then finally reads.
 				if (bSaveNeeded &&
-					(PreviousAccess.bIsAtomic > CurrentAccess.bIsAtomic ||
-						CurrentAccess.bIsWrite > PreviousAccess.bIsWrite))
+					(CurrentAccess.Clock > PreviousAccess.Clock ||
+					 PreviousAccess.bIsAtomic > CurrentAccess.bIsAtomic ||
+					 CurrentAccess.bIsWrite > PreviousAccess.bIsWrite))
 				{
 					RawValue = CurrentAccess.RawValue;
 					bSaveNeeded = false;
