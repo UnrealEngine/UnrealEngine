@@ -821,7 +821,7 @@ namespace UnrealConversionUtils
 
 		// Reconstruct the final Morph Targets using the global names.
 		TArray<FMorphTargetLODModel> MorphTargetLODs;
-		ReconstructMorphTargets(MutableMesh, GlobalNames, GlobalMorphTargets, MorphTargetLODs);
+		ReconstructMorphTargets(MutableMesh, GlobalNames, GlobalMorphTargets, MorphTargetLODs); // FMorphTargetLODModel::SectionIndices not initialized here
 
 		TArray<const FMorphTargetLODModel*> MorphsToInit;
 		MorphsToInit.Reserve(MorphTargetLODs.Num());

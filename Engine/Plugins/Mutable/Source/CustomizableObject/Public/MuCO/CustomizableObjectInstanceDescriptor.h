@@ -73,9 +73,9 @@ struct CUSTOMIZABLEOBJECT_API FCustomizableObjectInstanceDescriptor
 	/** Update all parameters to be up to date with the Mutable Core parameters. */
 	void ReloadParameters();
 	
-	void SetRequestedLODLevels(const TMap<FName, uint8>& InRequestedLODLevels);
+	void SetFirstRequestedLOD(const TMap<FName, uint8>& FirstRequestedLOD);
 
-	const TMap<FName, uint8>& GetRequestedLODLevels() const;
+	const TMap<FName, uint8>& GetFirstRequestedLOD() const;
 
 	// ------------------------------------------------------------
 	// FParameters
@@ -343,8 +343,7 @@ struct CUSTOMIZABLEOBJECT_API FCustomizableObjectInstanceDescriptor
 
 	/** RequestedLODs per component to generate.
 	 * Key is the Component name. Value represents the first LOD to generate. Zero means all LODs. */
-	TMap<FName, uint8> RequestedLODLevels;
-	
+	TMap<FName, uint8> FirstRequestedLOD;
 	
 	// Friends
 	friend FDescriptorHash;

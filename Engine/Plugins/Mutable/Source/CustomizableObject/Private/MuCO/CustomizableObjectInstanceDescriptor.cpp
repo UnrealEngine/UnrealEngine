@@ -827,7 +827,7 @@ void FCustomizableObjectInstanceDescriptor::ReloadParameters()
 
 	SetState(FMath::Clamp(GetState(), 0, CustomizableObject->GetStateCount() - 1));
 
-	RequestedLODLevels.Empty();
+	FirstRequestedLOD.Empty();
 
 	TArray<FCustomizableObjectBoolParameterValue> OldBoolParameters = BoolParameters;
 	TArray<FCustomizableObjectIntParameterValue> OldIntParameters = IntParameters;
@@ -1301,15 +1301,15 @@ void FCustomizableObjectInstanceDescriptor::ReloadParameters()
 }
 
 
-void FCustomizableObjectInstanceDescriptor::SetRequestedLODLevels(const TMap<FName, uint8>& InRequestedLODLevels)
+void FCustomizableObjectInstanceDescriptor::SetFirstRequestedLOD(const TMap<FName, uint8>& InFirstRequestedLOD)
 {
-	RequestedLODLevels = InRequestedLODLevels;
+	FirstRequestedLOD = InFirstRequestedLOD;
 }
 
 
-const TMap<FName, uint8>& FCustomizableObjectInstanceDescriptor::GetRequestedLODLevels() const
+const TMap<FName, uint8>& FCustomizableObjectInstanceDescriptor::GetFirstRequestedLOD() const
 {
-	return RequestedLODLevels;
+	return FirstRequestedLOD;
 }
 
 

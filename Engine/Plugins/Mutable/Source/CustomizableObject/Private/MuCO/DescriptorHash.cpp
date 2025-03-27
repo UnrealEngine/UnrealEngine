@@ -59,7 +59,7 @@ FDescriptorHash::FDescriptorHash(const FCustomizableObjectInstanceDescriptor& De
 	
 	MinLODs = Descriptor.MinLOD;
 	QualitySettingMinLODs = Descriptor.QualitySettingMinLODs;
-	RequestedLODsPerComponent = Descriptor.RequestedLODLevels;
+	FirstRequestedLOD = Descriptor.FirstRequestedLOD;
 }
 
 
@@ -90,14 +90,14 @@ bool FDescriptorHash::IsSubset(const FDescriptorHash& Other) const
 		return false;
 	}
 
-	if (RequestedLODsPerComponent.Num() != Other.RequestedLODsPerComponent.Num())
+	if (FirstRequestedLOD.Num() != Other.FirstRequestedLOD.Num())
 	{
 		return false;
 	}
 	
-	for (const TTuple<FName, uint8>& Pair : RequestedLODsPerComponent)
+	for (const TTuple<FName, uint8>& Pair : FirstRequestedLOD)
 	{
-		const uint8* PairOther = Other.RequestedLODsPerComponent.Find(Pair.Key);
+		const uint8* PairOther = Other.FirstRequestedLOD.Find(Pair.Key);
 		if (!PairOther)
 		{
 			return false;
@@ -133,8 +133,8 @@ FString FDescriptorHash::ToString() const
 	}
 	Builder.Appendf(TEXT("])"));
 
-	Builder.Appendf(TEXT("RequestedLODLevels=["));
-	for (const TTuple<FName, uint8>& RequestedLODs : RequestedLODsPerComponent)
+	Builder.Appendf(TEXT("FirstRequestedLOD=["));
+	for (const TTuple<FName, uint8>& RequestedLODs : FirstRequestedLOD)
 	{
 		Builder.Appendf(TEXT("(%s, %i),"), *RequestedLODs.Key.ToString(), RequestedLODs.Value);
 	}

@@ -30,5 +30,5 @@ public:
 	TMap<FName, uint8> QualitySettingMinLODs;
 	
 	// Array of bitmasks that indicate which LODs of each component have been requested
-	TMap<FName, uint8> RequestedLODsPerComponent;
+	TMap<FName, uint8> FirstRequestedLOD;
 };
