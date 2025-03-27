@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Internationalization/Text.h"
+#include "Misc/Optional.h"
 
 // Kinds of Blueprint exceptions
 namespace EBlueprintExceptionType
@@ -43,9 +44,20 @@ public:
 
 	const FText& GetDescription() const
 	{
-		return Description;
+		if (!Description.IsSet())
+		{
+			Description = FText();
+		}
+		return Description.GetValue();
 	}
-protected:
+
+private:
 	EBlueprintExceptionType::Type EventType;
-	FText Description;
+	
+	// We use TOptional<FText> here as an optimization for the common case of an exception with no text.
+	// For instance, every tracepoint in the code creates a FBlueprintExceptionInfo with no description.
+	// Constructing an empty FText will take a reference on the shared FText::GetEmpty() string, which
+	// is especially expensive in AutoRTFM because we need to track reference-count updates in order to
+	// undo them. If the caller actually inspects the empty description, we synthesize it on demand.
+	mutable TOptional<FText> Description;
 };

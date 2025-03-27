@@ -7,6 +7,7 @@
 #include "Async/ParallelFor.h"
 #include "AssetRegistry/AssetDataTagMap.h"
 #include "AutoRTFMTesting.h"
+#include "Blueprint/BlueprintExceptionInfo.h"
 #include "Delegates/IDelegateInstance.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/MallocLeakDetection.h"
@@ -3030,5 +3031,21 @@ TEST_CASE("UECore.GetOSVersion")
 	AutoRTFM::Testing::Commit([&]
 	{
 		Version = FPlatformMisc::GetOSVersion();
+	});
+}
+
+TEST_CASE("BlueprintExceptionInfo.Tracepoint")
+{
+	AutoRTFM::Testing::Commit([&]
+	{
+		// We should be able to construct millions of tracepoints within a transaction without causing 
+		// the task array to overflow.
+		for (int Count = 0; Count < 50'000'000; ++Count)
+		{
+			FBlueprintExceptionInfo TracepointExceptionInfo(EBlueprintExceptionType::Tracepoint);
+			
+			// REQUIRE is actually too slow here, as it goes into the open and back.
+			check(TracepointExceptionInfo.GetType() == EBlueprintExceptionType::Tracepoint);
+		}
 	});
 }
