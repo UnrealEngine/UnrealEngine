@@ -24,10 +24,10 @@ class MUSICENVIRONMENT_API IMusicEnvironmentClockSource
 	GENERATED_BODY()
 
 public:
-	virtual FMusicalTime GetMusicalTime() const = 0;
-	virtual int32 GetAbsoluteTickPosition() const = 0;
-	virtual FMusicalTime GetMusicalTimeWithSourceSpaceOffset(const FMusicalTime& Offset) const = 0;
-	virtual int32 GetAbsoluteTickPositionWithSourceSpaceOffset(const FMusicalTime& SourceOffset) const = 0;
+	virtual FMusicalTime GetMusicalTime() = 0;
+	virtual int32 GetAbsoluteTickPosition() = 0;
+	virtual FMusicalTime GetMusicalTimeWithSourceSpaceOffset(const FMusicalTime& Offset) = 0;
+	virtual int32 GetAbsoluteTickPositionWithSourceSpaceOffset(const FMusicalTime& SourceOffset) = 0;
 	virtual FMusicalTime Quantize(const FMusicalTime& MusicalTime, int32 QuantizationInterval, UFrameBasedMusicMap::EQuantizeDirection Direction = UFrameBasedMusicMap::EQuantizeDirection::Nearest) const = 0;
 	virtual bool CanAuditionInEditor() const = 0;
 };

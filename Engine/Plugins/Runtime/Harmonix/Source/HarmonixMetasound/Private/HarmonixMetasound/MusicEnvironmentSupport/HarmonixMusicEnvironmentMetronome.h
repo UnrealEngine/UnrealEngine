@@ -39,10 +39,10 @@ public:
 
 
 	// vvv BEGIN  IMusicEnvironmentClockSource Implementation vvv
-	virtual FMusicalTime GetMusicalTime() const override;
-	virtual int32 GetAbsoluteTickPosition() const override;
-	virtual FMusicalTime GetMusicalTimeWithSourceSpaceOffset(const FMusicalTime& Offset) const override;
-	virtual int32 GetAbsoluteTickPositionWithSourceSpaceOffset(const FMusicalTime& Offset) const override;
+	virtual FMusicalTime GetMusicalTime() override;
+	virtual int32 GetAbsoluteTickPosition() override;
+	virtual FMusicalTime GetMusicalTimeWithSourceSpaceOffset(const FMusicalTime& Offset) override;
+	virtual int32 GetAbsoluteTickPositionWithSourceSpaceOffset(const FMusicalTime& Offset) override;
 	virtual FMusicalTime Quantize(const FMusicalTime& MusicalTime, int32 QuantizationInterval, UFrameBasedMusicMap::EQuantizeDirection Direction = UFrameBasedMusicMap::EQuantizeDirection::Nearest) const override;
 	virtual bool CanAuditionInEditor() const override { return true; }
 	// ^^^ END IMusicEnvironmentClockSource Implementation ^^^
@@ -73,6 +73,7 @@ private:
 
 	bool bMetasoundIsPlaying = false;
 	float CurrentTempo = 120.0f;
+	FMusicalTime MusicalTimeWhenStarted;
 	
 	bool BuildAndStartMetasound(UWorld* InWorld);
 	bool RebuildMidiFile();

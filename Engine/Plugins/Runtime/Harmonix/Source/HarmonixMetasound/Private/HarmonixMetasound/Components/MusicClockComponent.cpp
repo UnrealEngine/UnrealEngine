@@ -806,7 +806,7 @@ const FMidiSongPos& UMusicClockComponent::GetPreviousSongPosInternal(ECalibrated
 	return PosZero;
 }
 
-FMusicalTime UMusicClockComponent::GetMusicalTime() const
+FMusicalTime UMusicClockComponent::GetMusicalTime()
 {
 	FMusicalTime Result;
 	if (!ClockDriver)
@@ -827,7 +827,7 @@ FMusicalTime UMusicClockComponent::GetMusicalTime() const
 	return Result;
 }
 
-int32 UMusicClockComponent::GetAbsoluteTickPosition() const
+int32 UMusicClockComponent::GetAbsoluteTickPosition()
 {
 	// Note: Since this is an override of a function in the music environment system we need to
 	// be sure we are using its standard ticks per quarter note units.
@@ -837,7 +837,7 @@ int32 UMusicClockComponent::GetAbsoluteTickPosition() const
 }
 
 
-FMusicalTime UMusicClockComponent::GetMusicalTimeWithSourceSpaceOffset(const FMusicalTime& Offset) const
+FMusicalTime UMusicClockComponent::GetMusicalTimeWithSourceSpaceOffset(const FMusicalTime& Offset)
 {
 	FMusicalTime Result;
 	const ISongMapEvaluator& MapEvaluator = GetSongMaps();
@@ -855,7 +855,7 @@ FMusicalTime UMusicClockComponent::GetMusicalTimeWithSourceSpaceOffset(const FMu
 	return Result;
 }
 
-int32 UMusicClockComponent::GetAbsoluteTickPositionWithSourceSpaceOffset(const FMusicalTime& Offset) const
+int32 UMusicClockComponent::GetAbsoluteTickPositionWithSourceSpaceOffset(const FMusicalTime& Offset)
 {
 	// Note: Since this is an override of a function in the music environment system we need to
 	// be sure we are using its standard ticks per quarter note units.
