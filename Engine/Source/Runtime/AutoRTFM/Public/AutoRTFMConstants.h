@@ -41,10 +41,13 @@ namespace AutoRTFM::Constants
 	inline constexpr uint32_t Minor = 2;
 	inline constexpr uint32_t Patch = 0;
 
-	// The Magic Mike constant - shared with the compiler implementation.
-	// Used to ensure that prefix data pointers are what they claim to be
-	// and were definitely injected by us.
-	inline constexpr uint64_t MagicMike = 0xa273000000000000;
+	// The Magic Prefix constant - an arbitrarily chosen address prefix, shared
+	// between the AutoRTFM compiler and runtime.
+	// We add this prefix value to open function pointer addresses in our custom 
+	// LLVM pass. At runtime, if we detect the Magic Prefix in the the top 16 bits
+	// of an open function pointer address, we assume that we can find a closed
+	// variant pointer residing 8 bytes before the function address.
+	inline constexpr uint64_t MagicPrefix = 0xa273'0000'0000'0000;
 
 } // namespace AutoRTFM::Constants
 #endif
