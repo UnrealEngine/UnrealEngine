@@ -576,6 +576,7 @@ UEditorEngine::UEditorEngine(const FObjectInitializer& ObjectInitializer)
 	CurrentPlayWorldDestination = -1;
 	bIsRebuildingAlteredBSP = false;
 	bDisableDeltaModification = false;
+	bAllowConstrainedAspectRatioInPreview = true;
 	bAllowMultiplePIEWorlds = true;
 	bIsEndingPlay = false;
 	DefaultWorldFeatureLevel = GMaxRHIFeatureLevel;

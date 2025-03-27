@@ -64,6 +64,17 @@ void UEditorEngine::GridSizeDecrement( )
 	SetGridSize(ViewportSettings->CurrentPosGridSize - 1);
 }
 
+void UEditorEngine::ToggleAllowConstrainedAspectRatioInPreview()
+{
+	bAllowConstrainedAspectRatioInPreview ^= true;
+	FEditorSupportDelegates::RedrawAllViewports.Broadcast();
+}
+
+bool UEditorEngine::GetAllowConstrainedAspectRatioInPreview()
+{
+	return bAllowConstrainedAspectRatioInPreview;
+}
+
 const TArray<float>& UEditorEngine::GetCurrentPositionGridArray() const
 {
 	const ULevelEditorViewportSettings* ViewportSettings = GetDefault<ULevelEditorViewportSettings>();

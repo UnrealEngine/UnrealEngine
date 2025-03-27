@@ -494,7 +494,7 @@ void SLevelViewportToolBar::FillOptionsMenu(UToolMenu* Menu)
 				Section.AddEntry(UE::LevelEditor::CreateShowStatsSubmenu());
 			}
 #endif
-
+			Section.AddMenuEntry(LevelViewportActions.ToggleAllowConstrainedAspectRatioInPreview);
 			Section.AddMenuEntry(LevelViewportActions.ToggleViewportToolbar);
 
 			if( bIsPerspective )

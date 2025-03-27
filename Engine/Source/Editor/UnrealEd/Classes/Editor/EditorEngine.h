@@ -2301,6 +2301,16 @@ public:
 	UNREALED_API void GridSizeDecrement();
 
 	/** 
+	 * Toggle on/off the ability of the Editor Viewport to apply a Constrained Aspect Ratio in the preview.
+	 */
+	UNREALED_API void ToggleAllowConstrainedAspectRatioInPreview();
+	
+	/** 
+	 * @return  returns if the Editor allows Constrained Aspect Ratio in the preview
+	 */
+	UNREALED_API bool GetAllowConstrainedAspectRatioInPreview();
+
+	/** 
 	 * Accesses the array of snap grid position options
 	 */
 	UNREALED_API const TArray<float>& GetCurrentPositionGridArray() const;
@@ -2839,6 +2849,9 @@ private:
 
 	/** True if we should disable actor/component modification on delta movement */
 	bool bDisableDeltaModification;
+
+	/** True if we allow Constrained Aspect Ratio in the Preview */
+	bool bAllowConstrainedAspectRatioInPreview;
 
 	/** List of editors who want to receive undo/redo events */
 	TSet< class FEditorUndoClient* > UndoClients;

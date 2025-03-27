@@ -1022,7 +1022,7 @@ FSceneView* FEditorViewportClient::CalcSceneView(FSceneViewFamily* ViewFamily, c
 	TimeForForceRedraw = 0.0;
 
 	bool bConstrainAspectRatio = bUseControllingActorViewInfo && ControllingActorViewInfo.bConstrainAspectRatio;
-	if (GEditor->IsFeatureLevelPreviewActive())
+	if (GEditor->IsFeatureLevelPreviewActive() && GEditor->GetAllowConstrainedAspectRatioInPreview())
 	{
 		if (GEditor->PreviewPlatform.GetConstrainedAspectRatio() != 0.0f)
 		{

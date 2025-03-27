@@ -1224,7 +1224,7 @@ bool ULocalPlayer::GetProjectionData(FViewport* Viewport, FSceneViewProjectionDa
 	GetViewPoint(/*out*/ ViewInfo);
 
 #if WITH_EDITOR
-	if (GEditor != nullptr && GEditor->IsFeatureLevelPreviewActive())
+	if (GEditor != nullptr && GEditor->IsFeatureLevelPreviewActive() && GEditor->GetAllowConstrainedAspectRatioInPreview())
 	{
 		if (GEditor->PreviewPlatform.GetConstrainedAspectRatio() != 0.0f)
 		{
