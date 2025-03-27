@@ -33,6 +33,7 @@ private:
 	virtual void SetWorldPriority() override;
 	virtual void ResetAllState() override;
 
+	virtual void ReservePoints(int32 NumAdditionalPoints) override;
 	virtual void DrawPoint(const FVector& Position) override;
 	virtual void DrawLine(const FVector& Start, const FVector& End) const override;
 	virtual void DrawMesh(const IDebugDrawMesh& Mesh) const override;

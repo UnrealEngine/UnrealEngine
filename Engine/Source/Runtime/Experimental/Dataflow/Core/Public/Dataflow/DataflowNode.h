@@ -24,6 +24,7 @@ namespace UE::Dataflow {
 	class FGraph;
 }
 class IDataflowDebugDrawInterface;
+class IDataflowConstructionViewMode;
 
 /** Empty class for the freeze UI customization. */
 USTRUCT()
@@ -111,15 +112,29 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED(5.4, "FDataflowNode::IsExperimental is deprecated.")
 	virtual bool IsExperimental() { return false; }
 
+#if WITH_EDITOR
 	struct FDebugDrawParameters
 	{
 		bool bNodeIsSelected;
 		bool bNodeIsPinned;
+		FName CurrentViewMode;
 	};
 
+	/** Override if DebugDraw has been implemented.*/
+	DATAFLOWCORE_API virtual bool CanDebugDraw() const
+	{
+		return false;
+	}
+	/** Specify whether or not DebugDraw supports this ViewMode */
+	DATAFLOWCORE_API virtual bool CanDebugDrawViewMode(const FName& ViewModeName) const
+	{
+		return false;
+	}
+	/** Debug drawing callback. This will only be called for nodes which CanDebugDrawViewMode for the current view mode.*/
 	DATAFLOWCORE_API virtual void DebugDraw(UE::Dataflow::FContext& Context,
 		IDataflowDebugDrawInterface& DataflowRenderingInterface,
 		const FDebugDrawParameters& DebugDrawParameters) const {}
+#endif
 
 	//
 	// Connections
@@ -490,6 +505,15 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	template<class T> const T& GetValue(UE::Dataflow::FContext& Context, const T* Reference, const T& Default) const
 	{
 		return GetValue(Context, UE::Dataflow::TConnectionReference<T>(Reference), Default);
+	}
+
+	template<class T> const T& GetOutputValue(UE::Dataflow::FContext& Context, const T* Reference, const T& Default) const
+	{
+		if (const FDataflowOutput* Output = FindOutput(Reference))
+		{
+			return Output->GetValue(Context, Default);
+		}
+		return Default;
 	}
 
 	/**

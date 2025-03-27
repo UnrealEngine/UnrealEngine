@@ -10,6 +10,7 @@
 #include "Dataflow/DataflowInstance.h"
 #include "Dataflow/DataflowObject.h"
 #include "Dataflow/DataflowRenderingFactory.h"
+#include "Dataflow/DataflowRenderingViewMode.h"
 #include "DynamicMesh/MeshNormals.h"
 #include "Engine/SkeletalMesh.h"
 #include "Animation/Skeleton.h"
@@ -129,6 +130,10 @@ namespace UE::Dataflow
 							return true;
 						}
 					}
+				}
+				if (NodeTarget->CanDebugDrawViewMode(ViewMode.GetName()))
+				{
+					return true;
 				}
 			}
 		}

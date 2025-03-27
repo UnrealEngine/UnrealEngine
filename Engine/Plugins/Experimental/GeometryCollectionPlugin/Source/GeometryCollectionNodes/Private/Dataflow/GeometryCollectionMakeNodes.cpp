@@ -2,6 +2,9 @@
 
 #include "Dataflow/GeometryCollectionMakeNodes.h"
 #include "Dataflow/DataflowCore.h"
+#if WITH_EDITOR
+#include "Dataflow/DataflowRenderingViewMode.h"
+#endif
 
 #include "Engine/Engine.h"
 #include "Engine/StaticMesh.h"
@@ -106,6 +109,12 @@ void FMakeLiteralStringDataflowNode_v2::Evaluate(UE::Dataflow::FContext& Context
 
 /*--------------------------------------------------------------------------------------------------------*/
 
+#if WITH_EDITOR
+bool FMakePointsDataflowNode::CanDebugDrawViewMode(const FName& ViewModeName) const
+{
+	return ViewModeName == UE::Dataflow::FDataflowConstruction3DViewMode::Name;
+}
+
 void FMakePointsDataflowNode::DebugDraw(UE::Dataflow::FContext& Context, IDataflowDebugDrawInterface& DataflowRenderingInterface, const FDebugDrawParameters& DebugDrawParameters) const
 {
 	if ((DebugDrawParameters.bNodeIsSelected || DebugDrawParameters.bNodeIsPinned))
@@ -128,6 +137,7 @@ void FMakePointsDataflowNode::DebugDraw(UE::Dataflow::FContext& Context, IDatafl
 		DataflowRenderingInterface.DrawBox(0.5 * FVector(Max - Min), FQuat::Identity, 0.5 * FVector(Min + Max), 1.0);
 	}
 }
+#endif
 
 void FMakePointsDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
@@ -173,6 +183,12 @@ void FMakeSphereDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FD
 	}
 }
 
+#if WITH_EDITOR
+bool FMakeSphereDataflowNode::CanDebugDrawViewMode(const FName& ViewModeName) const
+{
+	return ViewModeName == UE::Dataflow::FDataflowConstruction3DViewMode::Name;
+}
+
 void FMakeSphereDataflowNode::DebugDraw(UE::Dataflow::FContext& Context, IDataflowDebugDrawInterface& DataflowRenderingInterface, const FDebugDrawParameters& DebugDrawParameters) const
 {
 	if ((DebugDrawParameters.bNodeIsSelected || DebugDrawParameters.bNodeIsPinned))
@@ -188,6 +204,7 @@ void FMakeSphereDataflowNode::DebugDraw(UE::Dataflow::FContext& Context, IDatafl
 		DataflowRenderingInterface.DrawBox(0.5 * FVector(Max - Min), FQuat::Identity, 0.5 * FVector(Min + Max), 1.0);
 	}
 }
+#endif
 
 /*--------------------------------------------------------------------------------------------------------*/
 
@@ -562,6 +579,12 @@ void FMakePlaneDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDa
 	}
 }
 
+#if WITH_EDITOR
+bool FMakePlaneDataflowNode::CanDebugDrawViewMode(const FName& ViewModeName) const
+{
+	return ViewModeName == UE::Dataflow::FDataflowConstruction3DViewMode::Name;
+}
+
 void FMakePlaneDataflowNode::DebugDraw(UE::Dataflow::FContext& Context, IDataflowDebugDrawInterface& DataflowRenderingInterface, const FDebugDrawParameters& DebugDrawParameters) const
 {
 	if ((DebugDrawParameters.bNodeIsSelected || DebugDrawParameters.bNodeIsPinned))
@@ -593,6 +616,7 @@ void FMakePlaneDataflowNode::DebugDraw(UE::Dataflow::FContext& Context, IDataflo
 		DataflowRenderingInterface.DrawLine(InBasePoint, InBasePoint + InNormal * 2.f);
 	}
 }
+#endif
 
 /* -------------------------------------------------------------------------------- */
 

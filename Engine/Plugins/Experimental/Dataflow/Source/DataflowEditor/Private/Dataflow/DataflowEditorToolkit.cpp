@@ -1004,16 +1004,30 @@ void FDataflowEditorToolkit::UpdateDebugDraw()
 	{
 		if (const TSharedPtr<UE::Dataflow::FEngineContext> DataflowContext = EditorContent->GetDataflowContext())
 		{
+			FName CurrentViewMode;
+			if (UDataflowEditorMode* const DataflowMode = Cast<UDataflowEditorMode>(EditorModeManager->GetActiveScriptableMode(UDataflowEditorMode::EM_DataflowEditorModeId)))
+			{
+				if (const UE::Dataflow::IDataflowConstructionViewMode* const ConstructionViewMode = DataflowMode->GetConstructionViewMode())
+				{
+					CurrentViewMode = ConstructionViewMode->GetName();
+				}
+			}
+
 			if (const UDataflowEdNode* const SelectedNode = EditorContent->GetSelectedNode())
 			{
 				if (const TSharedPtr<const FDataflowNode> SelectedDataflowNode = SelectedNode->GetDataflowNode())
 				{
-					DebugDrawObject->ResetAllState();
+					if (SelectedDataflowNode->CanDebugDrawViewMode(CurrentViewMode))
+					{
+						DebugDrawObject->ResetAllState();
 
-					FDataflowNode::FDebugDrawParameters DebugDrawParameters;
-					DebugDrawParameters.bNodeIsSelected = true;
-					DebugDrawParameters.bNodeIsPinned = false;
-					SelectedDataflowNode->DebugDraw(*DataflowContext, *DebugDrawObject, DebugDrawParameters);
+						FDataflowNode::FDebugDrawParameters DebugDrawParameters;
+						DebugDrawParameters.bNodeIsSelected = true;
+						DebugDrawParameters.bNodeIsPinned = false;
+						DebugDrawParameters.CurrentViewMode = CurrentViewMode;
+
+						SelectedDataflowNode->DebugDraw(*DataflowContext, *DebugDrawObject, DebugDrawParameters);
+					}
 				}
 			}
 
@@ -1021,12 +1035,16 @@ void FDataflowEditorToolkit::UpdateDebugDraw()
 			{
 				if (const TSharedPtr<const FDataflowNode> PinnedDataflowNode = PinnedNode->GetDataflowNode())
 				{
-					DebugDrawObject->ResetAllState();
+					if (PinnedDataflowNode->CanDebugDrawViewMode(CurrentViewMode))
+					{
+						DebugDrawObject->ResetAllState();
 
-					FDataflowNode::FDebugDrawParameters DebugDrawParameters;
-					DebugDrawParameters.bNodeIsSelected = false;
-					DebugDrawParameters.bNodeIsPinned = true;
-					PinnedDataflowNode->DebugDraw(*DataflowContext, *DebugDrawObject, DebugDrawParameters);
+						FDataflowNode::FDebugDrawParameters DebugDrawParameters;
+						DebugDrawParameters.bNodeIsSelected = false;
+						DebugDrawParameters.bNodeIsPinned = true;
+						DebugDrawParameters.CurrentViewMode = CurrentViewMode;
+						PinnedDataflowNode->DebugDraw(*DataflowContext, *DebugDrawObject, DebugDrawParameters);
+					}
 				}
 			}
 		}
@@ -1372,23 +1390,17 @@ void FDataflowEditorToolkit::OnNodeSelectionChanged(const TSet<UObject*>& InNewS
 			// Get the first view mode that this node can use
 			auto FindAnyValidViewMode = [&](FName& OutViewModeName) -> bool
 			{
-				const TArray<UE::Dataflow::FRenderingParameter> RenderingParameters = PrimarySelection->GetRenderParameters();
-				for (const UE::Dataflow::FRenderingParameter& Param : RenderingParameters)
+				for (const TPair<FName, TUniquePtr<UE::Dataflow::IDataflowConstructionViewMode>>& ViewMode : UE::Dataflow::FRenderingViewModeFactory::GetInstance().GetViewModes())
 				{
-					const FName NodeOutputTypeName = Param.Type;
-
-					for (const TPair<FName, TUniquePtr<UE::Dataflow::IDataflowConstructionViewMode>>& ViewMode : UE::Dataflow::FRenderingViewModeFactory::GetInstance().GetViewModes())
+					check(ViewMode.Value.IsValid());
+					const bool bCanRender = UE::Dataflow::CanRenderNodeOutput(*PrimarySelection, *GetEditorContent(), *ViewMode.Value);
+					if (bCanRender)
 					{
-						check(ViewMode.Value.IsValid());
-						const bool bCanRender = UE::Dataflow::CanRenderNodeOutput(*PrimarySelection, *GetEditorContent(), *ViewMode.Value);
-
-						if (bCanRender)
-						{
-							OutViewModeName = ViewMode.Key;
-							return true;
-						}
+						OutViewModeName = ViewMode.Key;
+						return true;
 					}
 				}
+			
 				return false;
 			};
 

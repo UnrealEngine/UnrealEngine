@@ -109,6 +109,11 @@ void FDataflowDebugDraw::ResetAllState()
 	ColorWithTranslucency = Color;
 }
 
+void FDataflowDebugDraw::ReservePoints(int32 NumAdditionalPoints)
+{
+	DebugRenderSceneProxy->ReservePoints(NumAdditionalPoints);
+}
+
 void FDataflowDebugDraw::DrawPoint(const FVector& Position)
 {
 	FDataflowDebugRenderSceneProxy::FDebugPoint NewPoint

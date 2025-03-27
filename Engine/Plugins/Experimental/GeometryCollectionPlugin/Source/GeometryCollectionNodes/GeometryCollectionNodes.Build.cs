@@ -38,6 +38,16 @@ namespace UnrealBuildTool.Rules
 					"FractureEngine"
 				}
 			);
+
+			if (Target.bCompileAgainstEditor)
+			{
+				PrivateDependencyModuleNames.AddRange(
+					new string[]
+					{
+					"DataflowEditor",
+					}
+					);
+			}
 		}
 	}
 }

@@ -32,6 +32,7 @@ public:
 		FLinearColor Color = FLinearColor::White;
 	};
 
+	void ReservePoints(int32 NumAdditionalPoints);
 	void AddPoint(const FDebugPoint& Point);
 
 private:

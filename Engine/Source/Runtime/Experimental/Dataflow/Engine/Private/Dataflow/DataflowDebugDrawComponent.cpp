@@ -124,6 +124,11 @@ FPrimitiveViewRelevance FDataflowDebugRenderSceneProxy::GetViewRelevance(const F
 	return Result;
 }
 
+void FDataflowDebugRenderSceneProxy::ReservePoints(int32 NumAdditionalPoints)
+{
+	Points.Reserve(Points.Num() + NumAdditionalPoints);
+}
+
 void FDataflowDebugRenderSceneProxy::AddPoint(const FDebugPoint& Point)
 {
 	Points.Add(Point);

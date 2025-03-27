@@ -23,6 +23,7 @@ public:
 	DATAFLOWCORE_API virtual void SetWorldPriority() = 0;
 	DATAFLOWCORE_API virtual void ResetAllState() = 0;
 
+	DATAFLOWCORE_API virtual void ReservePoints(int32 NumAdditionalPoints) = 0;
 	DATAFLOWCORE_API virtual void DrawPoint(const FVector& Position) = 0;
 	DATAFLOWCORE_API virtual void DrawLine(const FVector& Start, const FVector& End) const = 0;
 

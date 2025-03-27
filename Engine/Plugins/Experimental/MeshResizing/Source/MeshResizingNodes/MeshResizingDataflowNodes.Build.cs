@@ -32,5 +32,15 @@ public class MeshResizingDataflowNodes : ModuleRules
 				"DynamicMesh"
 			}
 			);
+
+		if(Target.bCompileAgainstEditor)
+		{
+			PrivateDependencyModuleNames.AddRange(
+				new string[]
+				{
+					"DataflowEditor",
+				}
+				);
+		}
 	}
 }
