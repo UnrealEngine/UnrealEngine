@@ -56,6 +56,10 @@ public:
 	 static void UpdateToolCommandBinding(UInteractiveTool* Tool, TSharedPtr<FUICommandList> UICommandList, bool bUnbind = false);
 	
 	TSharedPtr<FUICommandInfo> EvaluateNode;
+	TSharedPtr<FUICommandInfo> EvaluateGraph;
+	TSharedPtr<FUICommandInfo> EvaluateGraphAutomatic;
+	TSharedPtr<FUICommandInfo> EvaluateGraphManual;
+	TSharedPtr<FUICommandInfo> ClearGraphCache;
 	TSharedPtr<FUICommandInfo> FreezeNodes;
 	TSharedPtr<FUICommandInfo> UnfreezeNodes;
 	TSharedPtr<FUICommandInfo> CreateComment;

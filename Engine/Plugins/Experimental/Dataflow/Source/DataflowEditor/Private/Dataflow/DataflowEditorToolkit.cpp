@@ -596,6 +596,8 @@ void FDataflowEditorToolkit::PostInitAssetEditor()
 	UToolMenu* const AssetToolbar = UToolMenus::Get()->ExtendMenu(ToolBarName);
 	FToolMenuSection& Section = AssetToolbar->FindOrAddSection("DataflowTools");
 
+	AddEValuationWidget(Section);
+
 	for (const TPair<FName, TSharedPtr<const FUICommandInfo>>& NodeAndAddCommand : DataflowMode->NodeTypeToAddNodeCommandMap)
 	{
 		ToolkitCommands->MapAction(NodeAndAddCommand.Value,
@@ -605,9 +607,130 @@ void FDataflowEditorToolkit::PostInitAssetEditor()
 		Section.AddEntry(FToolMenuEntry::InitToolBarButton(NodeAndAddCommand.Value));
 	}
 
-
 	// Force scenes to update loaded asset viewer settings
 	UAssetViewerSettings::Get()->OnAssetViewerSettingsChanged().Broadcast(NAME_None);
+}
+
+void FDataflowEditorToolkit::SetEvaluateGraphMode(FDataflowEditorToolkit::EEvaluationMode Mode)
+{
+	EvaluationMode = Mode;
+}
+
+void FDataflowEditorToolkit::ClearGraphCache()
+{
+	if (TObjectPtr<UDataflowBaseContent>& EditorContent = GetEditorContent())
+	{
+		if (TSharedPtr<UE::Dataflow::FEngineContext> DataflowContext = EditorContent->GetDataflowContext())
+		{
+			DataflowContext->ClearAllData();
+		}
+	}
+}
+
+bool FDataflowEditorToolkit::CanClearGraphCache() const
+{
+	if (const TObjectPtr<UDataflowBaseContent>& EditorContent = GetEditorContent())
+	{
+		if (TSharedPtr<UE::Dataflow::FEngineContext> DataflowContext = EditorContent->GetDataflowContext())
+		{
+			return !DataflowContext->IsEmpty();
+		}
+	}
+	return false;
+}
+
+FSlateIcon FDataflowEditorToolkit::GetEvaluationStatusImage() const
+{
+	static const FName CompileStatusBackground("Blueprint.CompileStatus.Background");
+	static const FName CompileStatusUnknown("Blueprint.CompileStatus.Overlay.Unknown");
+	static const FName CompileStatusGood("Blueprint.CompileStatus.Overlay.Good");
+	static const FName CompileStatusWarning("Blueprint.CompileStatus.Overlay.Warning");
+	static const FName CompileStatusError("Blueprint.CompileStatus.Overlay.Error");
+
+	bool bHasWarning = false;
+	bool bHasError = false;
+	if (const TObjectPtr<UDataflowBaseContent>& EditorContent = GetEditorContent())
+	{
+		if (TSharedPtr<UE::Dataflow::FEngineContext> DataflowContext = EditorContent->GetDataflowContext())
+		{
+			bHasWarning = (DataflowContext->GetNumWarnings() > 0);
+			bHasError = (DataflowContext->GetNumErrors() > 0);
+		}
+	}
+
+	FName OverlayIcon;
+	if (IsGraphDirty())
+	{
+		OverlayIcon = CompileStatusUnknown;
+	}
+	else
+	{
+		if (bHasError)
+		{
+			OverlayIcon = CompileStatusError;
+		}
+		else if (bHasWarning)
+		{
+			OverlayIcon = CompileStatusWarning;
+		}
+		else
+		{
+			OverlayIcon = CompileStatusGood;
+		}
+	}
+	return FSlateIcon(FAppStyle::GetAppStyleSetName(), CompileStatusBackground, NAME_None, OverlayIcon);
+}
+
+void FDataflowEditorToolkit::AddEValuationWidget(FToolMenuSection& InSection)
+{
+	ToolkitCommands->MapAction(FDataflowEditorCommands::Get().EvaluateGraph,
+		FExecuteAction::CreateSP(this, &FDataflowEditorToolkit::EvaluateGraph)
+	);
+	ToolkitCommands->MapAction(FDataflowEditorCommands::Get().EvaluateGraphAutomatic,
+		FExecuteAction::CreateSP(this, &FDataflowEditorToolkit::SetEvaluateGraphMode, EEvaluationMode::Automatic),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateLambda([this]() { return EvaluationMode == EEvaluationMode::Automatic; })
+	);
+	ToolkitCommands->MapAction(FDataflowEditorCommands::Get().EvaluateGraphManual,
+		FExecuteAction::CreateSP(this, &FDataflowEditorToolkit::SetEvaluateGraphMode, EEvaluationMode::Manual),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateLambda([this]() { return EvaluationMode == EEvaluationMode::Manual; })
+	);
+	ToolkitCommands->MapAction(FDataflowEditorCommands::Get().ClearGraphCache,
+		FExecuteAction::CreateSP(this, &FDataflowEditorToolkit::ClearGraphCache),
+		FCanExecuteAction::CreateSP(this, &FDataflowEditorToolkit::CanClearGraphCache)
+	);
+
+	InSection.AddEntry(FToolMenuEntry::InitToolBarButton(
+		FDataflowEditorCommands::Get().EvaluateGraph,
+		TAttribute<FText>(),
+		TAttribute<FText>(),
+		TAttribute<FSlateIcon>(this, &FDataflowEditorToolkit::GetEvaluationStatusImage)
+	));
+
+	FToolMenuEntry EvaluationOptions = FToolMenuEntry::InitComboButton(
+		"DataflowEvaluationOptions",
+		FUIAction(),
+		FOnGetContent::CreateSP(this, &FDataflowEditorToolkit::GenerateEvaluationOptionsMenu),
+		LOCTEXT("DataflowEvaluationOptions", ""),
+		LOCTEXT("DataflowEvaluationOptions_ToolbarTooltip", "Options to customize how Dataflow evaluate"),
+		TAttribute<FSlateIcon>(),
+		true
+	);
+	EvaluationOptions.StyleNameOverride = "SlimToolBar";
+	InSection.AddEntry(EvaluationOptions);
+}
+
+TSharedRef<SWidget> FDataflowEditorToolkit::GenerateEvaluationOptionsMenu()
+{
+	FMenuBuilder MenuBuilder(true, GetToolkitCommands());
+	MenuBuilder.BeginSection(TEXT("Section"));
+	MenuBuilder.AddMenuEntry(FDataflowEditorCommands::Get().EvaluateGraphAutomatic);
+	MenuBuilder.AddMenuEntry(FDataflowEditorCommands::Get().EvaluateGraphManual);
+	MenuBuilder.AddSeparator();
+	MenuBuilder.AddMenuEntry(FDataflowEditorCommands::Get().ClearGraphCache);
+	MenuBuilder.EndSection();
+	return MenuBuilder.MakeWidget();
 }
 
 void FDataflowEditorToolkit::InitializeEdMode(UBaseCharacterFXEditorMode* EdMode)
@@ -1293,17 +1416,78 @@ void FDataflowEditorToolkit::OnNodeSelectionChanged(const TSet<UObject*>& InNewS
 	}
 }
 
-void FDataflowEditorToolkit::OnNodeInvalidated(UDataflow& DataflowAsset, FDataflowNode& Node)
+bool FDataflowEditorToolkit::IsGraphDirty() const
+{
+	using namespace UE::Dataflow;
+
+	if (const TObjectPtr<UDataflowBaseContent>& EditorContent = GetEditorContent())
+	{
+		if (TSharedPtr<UE::Dataflow::FEngineContext> DataflowContext = EditorContent->GetDataflowContext())
+		{
+			if (UDataflow* DataflowAsset = EditorContent->GetDataflowAsset())
+			{
+				if (TSharedPtr<UE::Dataflow::FGraph> DataflowGraph = DataflowAsset->GetDataflow())
+				{
+					const FTimestamp LastModifiedTimestamp = EditorContent->GetLastModifiedTimestamp();
+
+					for (TSharedPtr<FDataflowNode> Node : DataflowGraph->GetNodes())
+					{
+						if (Node)
+						{
+							if (FDataflowTerminalNode* TerminalNode = Node->AsType<FDataflowTerminalNode>())
+							{
+								if (LastModifiedTimestamp < TerminalNode->GetTimestamp())
+								{
+									return true;
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+	return false;
+}
+
+void FDataflowEditorToolkit::EvaluateGraph()
 {
 	if (const TObjectPtr<UDataflowBaseContent>& EditorContent = GetEditorContent())
 	{
-		if (EditorContent->GetDataflowAsset() == &DataflowAsset)
+		if (UDataflow* DataflowAsset = EditorContent->GetDataflowAsset())
 		{
-			// evaluate only active terminals nodes 
-			if (FDataflowTerminalNode* TerminalNode = Node.AsType<FDataflowTerminalNode>())
+			if (TSharedPtr<UE::Dataflow::FGraph> DataflowGraph = DataflowAsset->GetDataflow())
 			{
-				EvaluateTerminalNode(*TerminalNode);
-				bViewsNeedRefresh = true;
+				for (TSharedPtr<FDataflowNode> Node : DataflowGraph->GetNodes())
+				{
+					if (Node)
+					{
+						if (FDataflowTerminalNode* TerminalNode = Node->AsType<FDataflowTerminalNode>())
+						{
+							EvaluateTerminalNode(*TerminalNode);
+							bViewsNeedRefresh = true;
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+void FDataflowEditorToolkit::OnNodeInvalidated(UDataflow& DataflowAsset, FDataflowNode& Node)
+{
+	if (EvaluationMode == EEvaluationMode::Automatic)
+	{
+		if (const TObjectPtr<UDataflowBaseContent>& EditorContent = GetEditorContent())
+		{
+			if (EditorContent->GetDataflowAsset() == &DataflowAsset)
+			{
+				// evaluate only active terminals nodes 
+				if (FDataflowTerminalNode* TerminalNode = Node.AsType<FDataflowTerminalNode>())
+				{
+					EvaluateTerminalNode(*TerminalNode);
+					bViewsNeedRefresh = true;
+				}
 			}
 		}
 	}

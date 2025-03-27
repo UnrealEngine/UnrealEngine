@@ -45,6 +45,12 @@ class DATAFLOWEDITOR_API FDataflowEditorToolkit final : public FBaseCharacterFXE
 {
 	using FBaseCharacterFXEditorToolkit::ObjectScene;
 
+	enum class EEvaluationMode: uint8
+	{
+		Automatic,
+		Manual,
+	};
+
 public:
 
 	explicit FDataflowEditorToolkit(UAssetEditor* InOwningAssetEditor);
@@ -124,6 +130,7 @@ protected:
 	// Node evaluation
 	void EvaluateTerminalNode(const FDataflowTerminalNode& TerminalNode);
 	void EvaluateNode(const FDataflowNode* Node, const FDataflowOutput* Output, UE::Dataflow::FTimestamp& InOutTimestamp);
+	void EvaluateGraph();
 	void RefreshViewsIfNeeded(bool bForce = false);
 	void OnNodeBeginEvaluate(const FDataflowNode* Node, const FDataflowOutput* Output);
 	void OnNodeFinishEvaluate(const FDataflowNode* Node, const FDataflowOutput* Output);
@@ -227,6 +234,15 @@ private:
 	TSharedPtr<SDataflowMembersWidget> CreateDataflowMembersWidget();
 	TSharedRef<SGraphEditor> CreateSubGraphEditorWidget(TSharedRef<FTabInfo> InTabInfo, UDataflowSubGraph* InGraph);
 
+	void AddEValuationWidget(FToolMenuSection& Section);
+	TSharedRef<SWidget> GenerateEvaluationOptionsMenu();
+	FSlateIcon GetEvaluationStatusImage() const;
+	bool IsGraphDirty() const;
+
+	void SetEvaluateGraphMode(EEvaluationMode Mode);
+	void ClearGraphCache();
+	bool CanClearGraphCache() const;
+
 	/** Create the simulation viewport client */
 	void CreateSimulationViewportClient();
 
@@ -301,6 +317,8 @@ private:
 
 	/** Cached value of the p.Dataflow.EnableGraphEval cvar, to avoid calling FindConsoleVariable too often */
 	bool bDataflowEnableGraphEval;
+
+	EEvaluationMode EvaluationMode = EEvaluationMode::Automatic;
 
 	/** Delegate for updating the cached value of p.Dataflow.EnableGraphEval */
 	FDelegateHandle GraphEvalCVarChangedDelegateHandle;
