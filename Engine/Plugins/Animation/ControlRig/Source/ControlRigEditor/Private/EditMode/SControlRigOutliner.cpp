@@ -1754,7 +1754,7 @@ void SControlRigOutliner::HandleControlSelected(UControlRig* Subject, FRigContro
 			bool bScrollToElement = !bIsChangingRigHierarchy && UControlRigEditorSettings::Get()->bFocusOnSelection;
 			if (!bIsChangingRigHierarchy)
 			{
-				HierarchyTreeView->GetTreeView()->ClearSelection();
+				//mz nope HierarchyTreeView->GetTreeView()->ClearSelection();
 			}
 			TGuardValue<bool> GuardRigHierarchyChanges(bIsChangingRigHierarchy, true);
 
