@@ -661,17 +661,20 @@ void FMetaHumanCharacterIdentity::FState::Serialize(FSharedBuffer& OutArchive) c
 {
 	check(Impl->MHCState);
 
+	// serialize state
+	pma::ScopedPtr<dna::MemoryStream> MemStream = pma::makeScoped<dna::MemoryStream>();
+	Impl->MHCState->Serialize(MemStream.get());
+	MemStream->seek(0);
+
+	// create bytearray from serialized state, and append rest of the data
 	TArray<uint8> ByteArray;
-	FMemoryWriter Writer(ByteArray, /* bIsPersistent */ true);
-
-	std::string Out;
-	ensure(Impl->MHCState->Serialize(Out));
-
-	Writer << Out;
+	ByteArray.AddUninitialized(MemStream->size());
+	MemStream->read((char*)ByteArray.GetData(), MemStream->size());
+			
+	FMemoryWriter Writer(ByteArray, /* bIsPersistent */ true, /* bSetOffset */ true);
 	Writer << Impl->InputDatabaseOrient;
 	Writer << Impl->BodyVertexNormals;
 	Writer << Impl->BodyNumVerticesPerLod;
-
 	OutArchive = FSharedBuffer::Clone(ByteArray.GetData(), ByteArray.Num());
 }
 
@@ -679,31 +682,64 @@ bool FMetaHumanCharacterIdentity::FState::Deserialize(const FSharedBuffer& InArc
 {
 	check(Impl->MHCState);
 
-
 	if (!InArchive.GetSize())
 	{
 		return false;
 	}
 
 	const int32 BufferSize = InArchive.GetSize();
-	// Create a TArray of the appropriate size
-	TArray<uint8> ByteArray;
-	ByteArray.SetNumUninitialized(BufferSize);
 
-	FMemoryReader Reader(ByteArray, /* bIsPersistent */ true);
-	FMemory::Memcpy(ByteArray.GetData(), InArchive.GetData(), BufferSize);
+	pma::ScopedPtr<dna::MemoryStream> MemStream = pma::makeScoped<dna::MemoryStream>();
+	MemStream->write((char*)InArchive.GetData(), InArchive.GetSize());
+	MemStream->seek(0);
 
-	std::string StdStringValue;
-	Reader << StdStringValue;
 	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorAPI::State> NewMHCState = Impl->MHCState->Clone();
-	bool bOk = NewMHCState->Deserialize(StdStringValue);
-	Impl->MHCState = NewMHCState;
+	if (NewMHCState->Deserialize(MemStream.get()))
+	{
+		uint64 MemPos = MemStream->tell();
 
-	Reader << Impl->InputDatabaseOrient;
-	Reader << Impl->BodyVertexNormals;
-	Reader << Impl->BodyNumVerticesPerLod;
+		TArray<uint8> ByteArray;
+		ByteArray.SetNumUninitialized(BufferSize - MemPos);
 
-	return bOk && !Reader.IsError();
+		FMemoryReader Reader(ByteArray, /* bIsPersistent */ true);
+		FMemory::Memcpy(ByteArray.GetData(), (const uint8*)InArchive.GetData() + MemPos, BufferSize - MemPos);
+
+		Reader << Impl->InputDatabaseOrient;
+		Reader << Impl->BodyVertexNormals;
+		Reader << Impl->BodyNumVerticesPerLod;
+
+		bool bOk = !Reader.IsError();
+
+		if (bOk)
+		{
+			Impl->MHCState = NewMHCState;
+		}
+		return bOk;
+	}
+	else
+	{
+		// revert back to string
+		TArray<uint8> ByteArray;
+		ByteArray.SetNumUninitialized(BufferSize);
+
+		FMemoryReader Reader(ByteArray, /* bIsPersistent */ true);
+		FMemory::Memcpy(ByteArray.GetData(), InArchive.GetData(), BufferSize);
+
+		std::string StdStringValue;
+		Reader << StdStringValue;
+		bool bOk = NewMHCState->Deserialize(StdStringValue);
+		
+		Reader << Impl->InputDatabaseOrient;
+		Reader << Impl->BodyVertexNormals;
+		Reader << Impl->BodyNumVerticesPerLod;
+		bOk = bOk && !Reader.IsError();
+
+		if (bOk)
+		{
+			Impl->MHCState = NewMHCState;
+		}
+		return bOk;
+	}
 }
 
 FMetaHumanCharacterIdentity::FSettings FMetaHumanCharacterIdentity::FState::GetSettings() const
