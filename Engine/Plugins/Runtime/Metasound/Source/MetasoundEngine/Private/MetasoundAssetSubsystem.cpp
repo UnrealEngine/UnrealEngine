@@ -220,7 +220,7 @@ namespace Metasound::Engine
 		return AssetSubsystemPrivate::AddClassInfo(TagDataMapCriticalSection, ClassInfoMap, FMetaSoundAssetClassInfo (DocInterface));
 	}
 
-	void  FMetaSoundAssetManager::AddOrLoadAndUpdateFromObjectAsync(const FAssetData& InAssetData, TUniqueFunction<void(FMetaSoundAssetKey, UObject&)>&& OnAssetRegistered)
+	void FMetaSoundAssetManager::AddOrLoadAndUpdateFromObjectAsync(const FAssetData& InAssetData, TUniqueFunction<void(FMetaSoundAssetKey, UObject&)>&& OnAssetRegistered)
 	{
 		using namespace Frontend;
 
@@ -1241,7 +1241,7 @@ namespace Metasound::Engine
 	}
 
 #if WITH_EDITORONLY_DATA
-	FMetaSoundAssetManager::FVersionDocumentResults FMetaSoundAssetManager::VersionDocumentsInFolders(const TArray<FString>& FolderPaths) const
+	FMetaSoundAssetManager::FVersionAssetResults FMetaSoundAssetManager::VersionAssetsInFolders(const TArray<FString>& FolderPaths, bool bRecursePaths) const
 	{
 		TArray<FTopLevelAssetPath> ClassNames;
 		IMetasoundUObjectRegistry::Get().IterateRegisteredUClasses([&ClassNames](UClass& InClass)
@@ -1251,45 +1251,59 @@ namespace Metasound::Engine
 
 		FARFilter Filter;
 		Filter.ClassPaths = ClassNames;
-		Filter.bRecursivePaths = true;
+		Filter.bRecursivePaths = bRecursePaths;
 		Filter.bRecursiveClasses = true;
 		Algo::Transform(FolderPaths, Filter.PackagePaths, [](const FString& PackagePath)
 		{
 			return FName(*PackagePath);
 		});
 
-		FVersionDocumentResults Results;
+		FVersionAssetResults Results;
 		FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
 		AssetRegistryModule.Get().EnumerateAssets(Filter, [&Results](const FAssetData& AssetData)
 		{
 			using namespace Frontend;
 
-			if (UObject* MetaSound = AssetData.GetAsset())
+			const FTopLevelAssetPath PackagePath(AssetData.PackageName, AssetData.AssetName);
+			const FMetaSoundAssetClassInfo ClassInfo(AssetData);
+			if (ClassInfo.bIsValid)
 			{
-				if (FMetasoundAssetBase* MetaSoundAsset = IMetasoundUObjectRegistry::Get().GetObjectAsAssetBase(MetaSound))
+				if (ClassInfo.DocInfo.DocumentVersion >= FMetasoundFrontendDocument::GetMaxVersion())
 				{
-					UMetaSoundBuilderBase& Builder = FDocumentBuilderRegistry::GetChecked().FindOrBeginBuilding(*MetaSound);
-					FMetaSoundFrontendDocumentBuilder& DocBuilder = Builder.GetBuilder();
-					const FString MetaSoundName = DocBuilder.GetDebugName();
-					const bool bVersionedOnLoad = MetaSoundAsset->GetVersionedOnLoad();
-					const FMetasoundFrontendDocumentMetadata& DocMetadata = DocBuilder.GetConstDocumentChecked().Metadata;
-					if (bVersionedOnLoad || MetaSoundAsset->VersionAsset(DocBuilder))
-					{
-						const FString DocVersion = DocMetadata.Version.Number.ToString();
-						constexpr bool bAlwaysMarkDirty = true;
-						MetaSound->Modify(bAlwaysMarkDirty);
-						MetaSoundAsset->SetVersionedOnLoad();
-						Results.VersionedPackages.Add(MetaSound->GetPackage());
-						UE_LOG(LogMetaSound, Display, TEXT("MetaSound asset '%s' document versioned to %s."), *MetaSoundName, *DocVersion);
-					}
-					else
-					{
-						const FString DocVersion = DocMetadata.Version.Number.ToString();
-						Results.UnversionedPackages.Add(MetaSound->GetPackage());
-						UE_LOG(LogMetaSound, Display, TEXT("MetaSound asset '%s' document not versioned (already version %s)."), *MetaSoundName, *DocVersion);
-					}
+					Results.UnversionedPackages.Add(PackagePath);
+					return true;
 				}
 			}
+
+			UObject* MetaSoundObject = AssetData.GetAsset();
+			FMetasoundAssetBase* MetaSound = IMetasoundUObjectRegistry::Get().GetObjectAsAssetBase(MetaSoundObject);
+			if (MetaSound)
+			{
+				FMetaSoundFrontendDocumentBuilder& DocBuilder = FDocumentBuilderRegistry::GetChecked().FindOrBeginBuilding(MetaSoundObject);
+				const bool bVersioned = MetaSound->GetVersionedOnLoad() || MetaSound->VersionAsset(DocBuilder);
+				const FMetasoundFrontendDocumentMetadata& DocMetadata = DocBuilder.GetConstDocumentChecked().Metadata;
+				const FString DocVersion = DocMetadata.Version.Number.ToString();
+				constexpr bool bAlwaysMarkDirty = true;
+				MetaSoundObject->Modify(bAlwaysMarkDirty);
+				MetaSound->SetVersionedOnLoad();
+
+				Results.VersionedPackages.Add(AssetData.GetPackage());
+
+				if (bVersioned)
+				{
+					UE_LOG(LogMetaSound, Display, TEXT("MetaSound '%s' document versioned to %s."), *AssetData.GetFullName(), *DocVersion);
+				}
+
+				if (!ClassInfo.bIsValid)
+				{
+					UE_LOG(LogMetaSound, Display, TEXT("MetaSound '%s' asset tags updated."), *AssetData.GetFullName());
+				}
+
+				return true;
+			}
+
+			Results.UnversionedPackages.Add(PackagePath);
+			UE_LOG(LogMetaSound, Error, TEXT("MetaSound asset '%s' failed to load: asset document not versioned/tags updated."), *AssetData.GetFullName());
 			return true;
 		});
 

@@ -45,7 +45,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		using FNodeRegistryKey = Frontend::FNodeRegistryKey;
 
 #if WITH_EDITORONLY_DATA
-		using FVersionDocumentResults = Frontend::IMetaSoundAssetManager::FVersionDocumentResults;
+		using FVersionAssetResults = Frontend::IMetaSoundAssetManager::FVersionAssetResults;
 #endif // WITH_EDITORONLY_DATA
 
 		FMetaSoundAssetManager() = default;
@@ -143,7 +143,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		virtual bool TryGetAssetIDFromClassName(const FMetasoundFrontendClassName& InClassName, FGuid& OutGuid) const override;
 		virtual bool TryLoadReferencedAssets(const FMetasoundAssetBase& InAssetBase, TArray<FMetasoundAssetBase*>& OutReferencedAssets) const override;
 #if WITH_EDITORONLY_DATA
-		virtual FVersionDocumentResults VersionDocumentsInFolders(const TArray<FString>& FolderPaths) const override;
+		virtual FVersionAssetResults VersionAssetsInFolders(const TArray<FString>& FolderPaths, bool bRecursePaths = true) const override;
 #endif // WITH_EDITORONLY_DATA
 
 		virtual void WaitUntilAsyncLoadReferencedAssetsComplete(FMetasoundAssetBase& InAssetBase) override;

@@ -123,16 +123,16 @@ namespace Metasound::Frontend
 	/** At runtime, contains a minimal set of information needed to further query additional
 	  * class data from the Node Class Registries. At edit-time, contains this plus additional
 	  * data useful for informing user of applicable asset classes within given edit contexts
-	  * (see 'FMetaSoundEditorGraphSchema' for usage).
+	  * (see 'FMetaSoundEditorGraphSchema').
 	  */
 	struct METASOUNDFRONTEND_API FMetaSoundAssetClassInfo : public FMetaSoundClassInfo
 	{
 		FMetaSoundAssetClassInfo() = default;
 		FMetaSoundAssetClassInfo(const IMetaSoundDocumentInterface& InDocInterface);
 
-		// Attempts to return tag data from the given AssetData, which may or may not be loaded.
-		// Invalid tag constructed if object isn't loaded and any fields fail to load/are not serialized
-		// (i.e. tags are out-of-date).
+		// Attempts to transform AssetTag data from the given AssetData to this class info (asset may or
+		// may not be loaded). bIsValid set to false if object isn't loaded and any fields fail to load/are
+		// not serialized (i.e. tags are out-of-date).
 		FMetaSoundAssetClassInfo(const FAssetData& InAssetData);
 
 		// Exports tag data to the given RegistryContext
@@ -213,10 +213,10 @@ namespace Metasound::Frontend
 		};
 
 #if WITH_EDITORONLY_DATA
-		struct FVersionDocumentResults
+		struct FVersionAssetResults
 		{
 			TArray<UPackage*> VersionedPackages;
-			TArray<UPackage*> UnversionedPackages;
+			TArray<FTopLevelAssetPath> UnversionedPackages;
 
 			// Returns whether or not documents were found and loaded/attempted to version
 			bool DocumentsFoundInPackages() const
@@ -340,10 +340,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		virtual void RenameAsset(const FAssetData& InAssetData, const FString& InOldObjectPath) = 0;
 
 #if WITH_EDITORONLY_DATA
-		// Versions all MetaSound documents found recursively within the given folder paths. Populates the provided array with MetaSound
-		// packages whose document versions were out-of-date and consequently updated. Returns true if MetaSounds were found in the given
-		// directories, false if not.
-		virtual FVersionDocumentResults VersionDocumentsInFolders(const TArray<FString>& FolderPaths) const = 0;
+		// Versions all MetaSound asset tags & documents found within the given folder paths. Optionally, recurses the given paths.
+		// Populates the provided array with MetaSound packages whose document versions were out-of-date and consequently updated.
+		// Returns resulting versioned and unversioned paths.
+		virtual FVersionAssetResults VersionAssetsInFolders(const TArray<FString>& FolderPaths, bool bRecursePaths = true) const = 0;
 #endif // WITH_EDITORONLY_DATA
 
 		// Waits until all async load requests related to this asset are complete.

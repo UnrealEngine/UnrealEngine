@@ -120,12 +120,10 @@ namespace Metasound::Editor
 				return;
 			}
 
-			Menu->AddMenuEntry("MetaSounds", FToolMenuEntry::InitMenuEntry(
-				"VersionMetaSounds",
-				LOCTEXT("ResaveMetaSoundAssetsMenuEntry", "Version MetaSounds"),
-				LOCTEXT("ResaveMetaSoundAssetsMenuEntryTooltip", "Load, version MetaSound asset document (if necessary), and resave all MetaSounds in the given folder context. Does not replace deprecated node classes with newer major versions."),
-				FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Save"),
-				FToolUIActionChoice(FExecuteAction::CreateLambda([FolderPaths = Context->GetSelectedPackagePaths()]()
+			bool bRecursePaths = false;
+			auto CreateVersioningExecutionLambda = [&Context](bool bRecursePaths) -> FExecuteAction
+			{
+				return FExecuteAction::CreateLambda([FolderPaths = Context->GetSelectedPackagePaths(), bRecursePaths]()
 				{
 					using namespace Frontend;
 
@@ -139,12 +137,12 @@ namespace Metasound::Editor
 						Notify->SetCompletionState(SNotificationItem::CS_Pending);
 					}
 
-					IMetaSoundAssetManager::FVersionDocumentResults Results;
+					IMetaSoundAssetManager::FVersionAssetResults Results;
 					{
 						FGCScopeGuard Guard;
-						UE::Tasks::FTask ProcessDocuments = UE::Tasks::Launch(UE_SOURCE_LOCATION, [&Results, FolderPaths]()
+						UE::Tasks::FTask ProcessDocuments = UE::Tasks::Launch(UE_SOURCE_LOCATION, [&Results, FolderPaths, bRecursePaths]()
 						{
-							Results = IMetaSoundAssetManager::GetChecked().VersionDocumentsInFolders(FolderPaths);
+							Results = IMetaSoundAssetManager::GetChecked().VersionAssetsInFolders(FolderPaths, bRecursePaths);
 						});
 
 						// TODO: Report progress and tick instead of immediate wait.
@@ -156,7 +154,7 @@ namespace Metasound::Editor
 					{
 						if (Notify.IsValid())
 						{
-							Notify->SetCompletionState(SNotificationItem::CS_Fail);
+							Notify->SetCompletionState(SNotificationItem::CS_None);
 						}
 						UE_LOG(LogMetasoundEditor, Display, TEXT("No MetaSound(s) Versioned: Folder/child folder(s) contain(s) no MetaSound asset(s)."));
 					}
@@ -164,7 +162,7 @@ namespace Metasound::Editor
 					{
 						if (Notify.IsValid())
 						{
-							Notify->SetCompletionState(SNotificationItem::CS_Fail);
+							Notify->SetCompletionState(SNotificationItem::CS_None);
 						}
 						UE_LOG(LogMetasoundEditor, Display, TEXT("No MetaSound(s) Versioned: Folder/child folder(s) contain(s) no MetaSound asset(s) requiring versioning."));
 					}
@@ -182,7 +180,28 @@ namespace Metasound::Editor
 					{
 						Notify->ExpireAndFadeout();
 					}
-				}))
+				});
+			};
+
+			const FText ResaveEntryWarning = LOCTEXT("ResaveMetaSoundAssetsMenuEntry_Warning", "Does not resave if replace deprecated node classes are found with newer major versions.");
+			const FText ResaveContext = LOCTEXT("ResaveMetaSoundAssetMenuEntry_Context", "Load, version MetaSound asset document and update asset tags if either are necessary.");
+
+			const FText ResaveContextFlat = LOCTEXT("ResaveMetaSoundAssetsMenuEntry_ContextFlat", "Resaves all MetaSounds in the given folder.");
+			Menu->AddMenuEntry("MetaSounds", FToolMenuEntry::InitMenuEntry(
+				"VersionMetaSoundsFlat",
+				LOCTEXT("ResaveMetaSoundAssetsMenuEntry", "Version MetaSounds"),
+				FText::Format(LOCTEXT("ResaveMetaSoundAssetsMenuEntryTooltip", "{0} {1} {2}"), ResaveContext, ResaveContextFlat, ResaveEntryWarning),
+				FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Save"),
+				FToolUIActionChoice(CreateVersioningExecutionLambda(false /* bRecursePaths */))
+			));
+
+			const FText ResaveContextRecursive = LOCTEXT("ResaveMetaSoundAssetsMenuEntry_RecurseContext", "Resaves all MetaSounds in the given folder and all sub-folders.");
+			Menu->AddMenuEntry("MetaSounds", FToolMenuEntry::InitMenuEntry(
+				"VersionMetaSoundsRecursively",
+				LOCTEXT("ResaveMetaSoundAssetsMenuEntry_Recursive", "Version MetaSounds (Recursive)"),
+				FText::Format(LOCTEXT("ResaveMetaSoundAssetsMenuEntryTooltip", "{0} {1} {2}"), ResaveContextRecursive, ResaveContextFlat, ResaveEntryWarning),
+				FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Save"),
+				FToolUIActionChoice(CreateVersioningExecutionLambda(true /* bRecursePaths */))
 			));
 		}
 	} // namespace ModulePrivate
