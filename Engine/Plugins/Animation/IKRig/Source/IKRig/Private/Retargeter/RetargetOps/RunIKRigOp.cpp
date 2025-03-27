@@ -58,13 +58,6 @@ void FIKRetargetRunIKRigOp::Run(
 	}
 #endif
 
-	
-#if WITH_EDITOR
-	// store initial goals transforms
-	// (must be before the IK solve changes the bone transforms)
-	SaveInitialGoalTransformsIntoDebugData(InProcessor, OutTargetGlobalPose);
-#endif
-	
 	// set the goals
 	IKRigProcessor.ApplyGoalsFromOtherContainer(InProcessor.GetIKRigGoalContainer());
 	// trigger reinitialization if the goal container was modified such that it needs it
@@ -73,6 +66,13 @@ void FIKRetargetRunIKRigOp::Run(
 		const USkeletalMesh* TargetSkeletalMesh = InProcessor.GetSkeleton(ERetargetSourceOrTarget::Target).SkeletalMesh;
 		IKRigProcessor.Initialize(Settings.IKRigAsset, TargetSkeletalMesh, InProcessor.GetIKRigGoalContainer());
 	}
+	
+#if WITH_EDITOR
+	// store initial goals transforms
+	// (must be before the IK solve changes the bone transforms)
+	SaveInitialGoalTransformsIntoDebugData(InProcessor, OutTargetGlobalPose);
+#endif
+	
 	// copy input pose to start IK solve from
 	IKRigProcessor.SetInputPoseGlobal(OutTargetGlobalPose);
 	// run IK solve
