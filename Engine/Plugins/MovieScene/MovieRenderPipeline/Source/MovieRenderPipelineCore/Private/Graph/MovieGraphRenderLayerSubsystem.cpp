@@ -247,9 +247,17 @@ void UMovieGraphRenderPropertyModifier::ApplyModifier(const UWorld* World)
 
 	auto CacheActorState = [this](AActor* InActor)
 	{
+		bool bIsActorHidden = InActor->IsHidden();
+
+		// PPV actors use the "enabled" flag for visibility
+		if (const APostProcessVolume* PpvActor = Cast<APostProcessVolume>(InActor))
+		{
+			bIsActorHidden = !PpvActor->bEnabled;
+		}
+		
 		FActorState& CachedState = CachedActorState.AddDefaulted_GetRef();
 		CachedState.Actor = InActor;
-		CachedState.bIsHidden = InActor->IsHidden();
+		CachedState.bIsHidden = bIsActorHidden;
 	};
 	
 	CachedActorState.Empty();
@@ -393,6 +401,12 @@ void UMovieGraphRenderPropertyModifier::SetActorAndComponentState(const TArray<F
 		if (VolumetricComponentsWithAffectIndirect.Contains(InActor))
 		{
 			return;
+		}
+
+		// Post-process volumes have an "enabled" flag that we'll use to hide/un-hide them
+		if (APostProcessVolume* PpvActor = Cast<APostProcessVolume>(InActor))
+		{
+			PpvActor->bEnabled = !InNewActorState.bIsHidden;
 		}
 
 		InActor->SetActorHiddenInGame(InNewActorState.bIsHidden);
