@@ -2562,11 +2562,11 @@ bool UMetaHumanCharacterEditorSubsystem::ImportFromIdentity(TNotNull<UMetaHumanC
 				}
 
 				// we always adapt the neck for Identity fitting
-				FFitToTargetOptions FitToTargetOptions{ EAlignmentOptions::RotationTranslation, /*bAdaptNeck*/ true };
+				FFitToTargetOptions FitToTargetOptions{ EAlignmentOptions::ScalingRotationTranslation, /*bAdaptNeck*/ true };
 
 				if (InImportParams.bUseMetricScale)
 				{
-					FitToTargetOptions.AlignmentOptions = EAlignmentOptions::ScalingRotationTranslation;
+					FitToTargetOptions.AlignmentOptions = EAlignmentOptions::RotationTranslation;
 				}
 
 				const bool bFitted = FitStateToTargetVertices(InMetaHumanCharacter, ConformalVerticesToUse, FitToTargetOptions);
