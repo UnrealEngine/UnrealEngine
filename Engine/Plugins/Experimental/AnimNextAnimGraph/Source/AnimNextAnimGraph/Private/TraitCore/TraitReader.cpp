@@ -177,6 +177,8 @@ namespace UE::AnimNext
 						if (Metadata.RigVMIndex != MAX_uint16)
 						{
 							const FTraitLatentPropertyMemoryLayout PropertyMemoryLayout = Trait->GetLatentPropertyMemoryLayout(*SharedData, Metadata.Name, LatentPropertyIndex);
+							check(PropertyMemoryLayout.Size != 0);
+							check(PropertyMemoryLayout.Alignment != 0 && FMath::IsPowerOfTwo(PropertyMemoryLayout.Alignment));
 
 							// Align our property
 							LatentPropertyOffset = Align(LatentPropertyOffset, PropertyMemoryLayout.Alignment);

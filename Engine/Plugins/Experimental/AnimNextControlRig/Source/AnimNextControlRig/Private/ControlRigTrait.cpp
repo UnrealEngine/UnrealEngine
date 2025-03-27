@@ -408,7 +408,10 @@ void FControlRigTrait::SerializeTraitSharedData(FArchive& Ar, FAnimNextTraitShar
 						}
 					}
 				}
+			}
 
+			if (ControlRigSharedData.ExposedPropertyControlNames.Num() > 0)
+			{
 				// Here I can not get the controls list, so I just use the exposed control names and types
 				const int32 NumControls = ControlRigSharedData.ExposedPropertyControlNames.Num();
 				check(NumControls == ControlRigSharedData.ExposedPropertyControlTypes.Num());
