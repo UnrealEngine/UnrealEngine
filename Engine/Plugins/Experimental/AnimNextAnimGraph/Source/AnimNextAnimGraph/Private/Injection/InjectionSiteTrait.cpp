@@ -309,7 +309,10 @@ namespace UE::AnimNext
 				const FAnimNextInjectionRequestArgs& RequestArgs = ActiveInjectionTracker.Request->GetArgs();
 
 				const float BlendOutTime = RequestArgs.BlendOutSettings.Blend.BlendTime;
-				if (CurrentRequestTimeLeft <= BlendOutTime)
+
+				// Only do this if we are automatically blending out
+				if (ActiveInjectionTracker.Request->GetArgs().LifetimeType == EAnimNextInjectionLifetimeType::Auto &&
+					CurrentRequestTimeLeft <= BlendOutTime)
 				{
 					// We are ready to start blending out
 					{

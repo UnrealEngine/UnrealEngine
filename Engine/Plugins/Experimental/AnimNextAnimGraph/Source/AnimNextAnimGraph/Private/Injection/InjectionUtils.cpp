@@ -47,24 +47,46 @@ namespace UE::AnimNext
 		const FInjectionBlendSettings& InBlendOutSettings,
 		FInjectionLifetimeEvents&& InLifetimeEvents)
 	{
-		return PlayAnim(
+		return PlayAnimHandle(
 			InComponent,
 			InComponent->GetModuleHandle(),
 			InSite,
 			InAnimSequence,
-			InPlayRate,
-			InStartPosition,
+			{
+				.PlayRate = InPlayRate,
+				.StartPosition = InStartPosition
+			},
 			InBlendInSettings,
 			InBlendOutSettings,
 			MoveTemp(InLifetimeEvents));
 	}
 
 	FInjectionRequestPtr FInjectionUtils::PlayAnim(
+		UAnimNextComponent* InComponent,
+		const FInjectionSite& InSite,
+		UAnimSequence* InAnimSequence,
+		const FPlayAnimArgs& InArgs,
+		const FInjectionBlendSettings& InBlendInSettings,
+		const FInjectionBlendSettings& InBlendOutSettings,
+		FInjectionLifetimeEvents&& InLifetimeEvents)
+	{
+		return PlayAnimHandle(
+			InComponent,
+			InComponent->GetModuleHandle(),
+			InSite,
+			InAnimSequence,
+			InArgs,
+			InBlendInSettings,
+			InBlendOutSettings,
+			MoveTemp(InLifetimeEvents));
+	}
+
+	FInjectionRequestPtr FInjectionUtils::PlayAnimHandle(
 		UObject* InHost,
 		FModuleHandle InModuleHandle,
 		const FInjectionSite& InSite,
 		UAnimSequence* InAnimSequence,
-		float InPlayRate, float InStartPosition,
+		const FPlayAnimArgs& InArgs,
 		const FInjectionBlendSettings& InBlendInSettings,
 		const FInjectionBlendSettings& InBlendOutSettings,
 		FInjectionLifetimeEvents&& InLifetimeEvents)
@@ -75,9 +97,20 @@ namespace UE::AnimNext
 		Payload.InitializeAs<FAnimNextNativeDataInterface_AnimSequencePlayer>();
 		FAnimNextNativeDataInterface_AnimSequencePlayer& PlayNativeInterface = Payload.GetMutable<FAnimNextNativeDataInterface_AnimSequencePlayer>();
 		PlayNativeInterface.AnimSequence = InAnimSequence;
-		PlayNativeInterface.PlayRate = InPlayRate;
-		PlayNativeInterface.StartPosition = InStartPosition;
-		PlayNativeInterface.Loop = InAnimSequence->bLoop;
+		PlayNativeInterface.PlayRate = InArgs.PlayRate;
+		PlayNativeInterface.StartPosition = InArgs.StartPosition;
+		switch (InArgs.LoopMode)
+		{
+		case ELoopMode::Auto:
+			PlayNativeInterface.Loop = InAnimSequence->bLoop;
+			break;
+		case ELoopMode::ForceLoop:
+			PlayNativeInterface.Loop = true;
+			break;
+		case ELoopMode::ForceNonLoop:
+			PlayNativeInterface.Loop = false;
+			break;
+		}
 
 		FInjectionRequestArgs RequestArgs;
 		RequestArgs.Site = InSite;
@@ -86,6 +119,7 @@ namespace UE::AnimNext
 		RequestArgs.BlendInSettings = InBlendInSettings;
 		RequestArgs.BlendOutSettings = InBlendOutSettings;
 		RequestArgs.Payload.AddNative(MoveTemp(Payload));
+		RequestArgs.LifetimeType = InArgs.LifetimeType;
 
 		return Inject(InHost, InModuleHandle, MoveTemp(RequestArgs), MoveTemp(InLifetimeEvents));
 	}

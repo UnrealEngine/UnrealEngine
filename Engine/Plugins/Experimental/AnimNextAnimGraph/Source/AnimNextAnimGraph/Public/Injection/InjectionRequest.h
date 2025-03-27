@@ -77,6 +77,20 @@ enum class EAnimNextInjectionType : uint8
 	EvaluationModifier,
 };
 
+// Lifetime behavior for injection requests
+UENUM()
+enum class EAnimNextInjectionLifetimeType : uint8
+{
+	// Automatically un-inject this request when the timeline of the injection request expires.
+	// Looping/infinite timelines will never auto-expire and must be uninjected manually.
+	Auto,
+
+	// Injection request persists and must be un-injected manually.
+	// Blending out to the source animation at the injection site does not occur.
+	// Useful when you want to just push a chain of animations to an injection site, never seeing the source/passthrough pose.
+	ForcePersistent,
+};
+
 /**
  * Injection Request Arguments
  *
@@ -120,6 +134,10 @@ private:
 
 	UPROPERTY()
 	EAnimNextInjectionType Type = EAnimNextInjectionType::InjectObject;
+
+	// Lifetime behavior for the request
+	UPROPERTY()
+	EAnimNextInjectionLifetimeType LifetimeType = EAnimNextInjectionLifetimeType::Auto;
 
 	// Payload that will be applied to the animation graph's variables via its data interfaces.
 	UPROPERTY()

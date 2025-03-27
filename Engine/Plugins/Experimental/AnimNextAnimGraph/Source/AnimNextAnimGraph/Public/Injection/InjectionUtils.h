@@ -19,18 +19,7 @@ namespace UE::AnimNext
 	// A collection of wrapper functions for common injection operations
 	struct FInjectionUtils
 	{
-		// Injects an animation sequence into a running AnimNext module
-		// @param InComponent          The UAnimNextComponent that hosts the module being played on
-		// @param InHost               The object that hosts the module (e.g. UAnimNextComponent) being played on
-		// @param InModuleHandle       The module handle being injected into
-		// @param InSite               The injection site to 'play' the animation sequence on
-		// @param InAnimSequence       The animation sequence to play
-		// @param InPlayRate           The play rate multiplier to use
-		// @param InStartPosition      The start position to use
-		// @param InBlendInSettings    The blend in settings
-		// @param InBlendOutSettings   The blend in settings
-		// @param InLifetimeEvents     Delegates called for various request lifetime events
-		// @return the new injection request for tracking, or an invalid request if injection failed. This can be discarded for fire-and-forget style behavior.
+		UE_DEPRECATED(5.6, "Use PlayAnim that takes FPlayAnimArgs")
 		ANIMNEXTANIMGRAPH_API static FInjectionRequestPtr PlayAnim(
 			UAnimNextComponent* InComponent,
 			const FInjectionSite& InSite,
@@ -41,14 +30,57 @@ namespace UE::AnimNext
 			const FInjectionBlendSettings& InBlendOutSettings = FInjectionBlendSettings(),
 			FInjectionLifetimeEvents&& InLifetimeEvents = FInjectionLifetimeEvents());
 
-		// @see PlayAnim
+		// How to loop an animation when playing back
+		enum class ELoopMode : uint8
+		{
+			// Use looping flag on the animation
+			Auto,
+
+			// Force looping
+			ForceLoop,
+
+			// Force non-looping
+			ForceNonLoop,
+
+			// TODO: Specific fractional loop count
+		};
+
+		// Optional arguments to PlayAnim
+		struct FPlayAnimArgs
+		{
+			float PlayRate = 1.0f;
+			float StartPosition = 0.0f;
+			ELoopMode LoopMode = ELoopMode::Auto;
+			EAnimNextInjectionLifetimeType LifetimeType = EAnimNextInjectionLifetimeType::Auto;
+		};
+
+		// Injects an animation sequence into a running AnimNext module
+		// @param InComponent          The UAnimNextComponent that hosts the module being played on
+		// @param InHost               The object that hosts the module (e.g. UAnimNextComponent) being played on
+		// @param InModuleHandle       The module handle being injected into
+		// @param InSite               The injection site to 'play' the animation sequence on
+		// @param InAnimSequence       The animation sequence to play
+		// @param InArgs               Optional args to use
+		// @param InBlendInSettings    The blend in settings
+		// @param InBlendOutSettings   The blend in settings
+		// @param InLifetimeEvents     Delegates called for various request lifetime events
+		// @return the new injection request for tracking, or an invalid request if injection failed. This can be discarded for fire-and-forget style behavior.
 		ANIMNEXTANIMGRAPH_API static FInjectionRequestPtr PlayAnim(
+			UAnimNextComponent* InComponent,
+			const FInjectionSite& InSite,
+			UAnimSequence* InAnimSequence,
+			const FPlayAnimArgs& InArgs = FPlayAnimArgs(),
+			const FInjectionBlendSettings& InBlendInSettings = FInjectionBlendSettings(),
+			const FInjectionBlendSettings& InBlendOutSettings = FInjectionBlendSettings(),
+			FInjectionLifetimeEvents&& InLifetimeEvents = FInjectionLifetimeEvents());
+
+		// @see PlayAnim
+		ANIMNEXTANIMGRAPH_API static FInjectionRequestPtr PlayAnimHandle(
 			UObject* InHost,
 			FModuleHandle InModuleHandle,
 			const FInjectionSite& InSite,
 			UAnimSequence* InAnimSequence,
-			float InPlayRate = 1.0f,
-			float InStartPosition = 0.0f,
+			const FPlayAnimArgs& InArgs = FPlayAnimArgs(),
 			const FInjectionBlendSettings& InBlendInSettings = FInjectionBlendSettings(),
 			const FInjectionBlendSettings& InBlendOutSettings = FInjectionBlendSettings(),
 			FInjectionLifetimeEvents&& InLifetimeEvents = FInjectionLifetimeEvents());

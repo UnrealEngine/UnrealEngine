@@ -48,12 +48,17 @@ bool UPlayAnimCallbackProxy::Play(
 		LifetimeEvents.OnInterrupted.BindUObject(this, &UPlayAnimCallbackProxy::OnPlayAnimInterrupted);
 		LifetimeEvents.OnBlendingOut.BindUObject(this, &UPlayAnimCallbackProxy::OnPlayAnimBlendingOut);
 
+		UE::AnimNext::FInjectionUtils::FPlayAnimArgs Args;
+		Args.StartPosition = StartPosition;
+		Args.PlayRate = PlayRate;
 		PlayingRequest = UE::AnimNext::FInjectionUtils::PlayAnim(
 			AnimNextComponent,
 			UE::AnimNext::FInjectionSite(SiteName),
 			AnimSequence,
-			PlayRate,
-			StartPosition,
+			{ 
+				.PlayRate = PlayRate,
+				.StartPosition = StartPosition
+			},
 			BlendInSettings,
 			BlendOutSettings,
 			MoveTemp(LifetimeEvents));
