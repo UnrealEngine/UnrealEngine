@@ -24,6 +24,9 @@ AWaterBodyExclusionVolume::AWaterBodyExclusionVolume(const FObjectInitializer& O
 {
 #if WITH_EDITOR
 	ActorIcon = FWaterIconHelper::EnsureSpriteComponentCreated(this, TEXT("/Water/Icons/WaterBodyExclusionVolumeSprite"));
+	// By default, exclusion volume are not spatially loaded to avoid recomputing water body collision at runtime when the actor is streamed in,
+	//  which is allowed, but tends to be expensive
+	bIsSpatiallyLoaded = false;
 #endif
 }
 
