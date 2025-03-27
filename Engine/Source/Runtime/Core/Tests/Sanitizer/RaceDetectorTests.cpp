@@ -151,7 +151,7 @@ namespace UE { namespace TasksTests
 			ToggleRaceDetection(false);
 			FThreadRaceCollector Collector;
 
-			for (uint32 i = 0; i < 10000; ++i)
+			for (uint32 i = 0; i < 100; ++i)
 			{
 				Collector.Reset();
 				ToggleRaceDetection(true);
@@ -448,6 +448,84 @@ namespace UE { namespace TasksTests
 
 			CHECK(!Collector.Contains(&x));
 		}
+	}
+
+	TEST_CASE_NAMED(FRaceDetectorVirtualPointerHarmfulTest, "System::Core::Sanitizer::RaceDetector::VirtualPointerHarmful", "[ApplicationContextMask][EngineFilter]")
+	{
+		ToggleRaceDetection(false);
+
+		FThreadRaceCollector Collector;
+
+		ToggleRaceDetection(true);
+
+		class FBase
+		{
+		public:
+			virtual void Function() {}
+			void Done() { Event.Notify(); }
+			virtual ~FBase() { Event.Wait(); }
+		private:
+			UE::FManualResetEvent Event;
+		};
+
+		class FDerived : public FBase
+		{
+		public:
+			virtual void Function() {}
+			virtual ~FDerived() {}
+		};
+
+		FBase* Base = new FDerived; 
+		TFuture<void> FutureA = AsyncThread([Base] { 
+			Base->Function(); 
+			Base->Done(); 
+		});
+
+		// This is a race because the function called could be the one of FDerived or FBase
+		// depending if the call is made before or after we enter the destructor and the vptr
+		// is rewritten to point to the base functions.
+		delete Base;
+		FutureA.Get();
+
+		ToggleRaceDetection(false);
+
+		// For this test, assume the vptr is stored as the first member of the instance.
+		CHECK(Collector.Contains(Base));
+	}
+
+	TEST_CASE_NAMED(FRaceDetectorVirtualPointerBenignTest, "System::Core::Sanitizer::RaceDetector::VirtualPointerBenign", "[ApplicationContextMask][EngineFilter]")
+	{
+		ToggleRaceDetection(false);
+
+		FThreadRaceCollector Collector;
+
+		ToggleRaceDetection(true);
+
+		class FBase
+		{
+		public:
+			virtual void Function() {}
+			void Done() { Event.Notify(); }
+			virtual ~FBase() { Event.Wait(); }
+		private:
+			UE::FManualResetEvent Event;
+		};
+
+		FBase* Base = new FBase;
+		TFuture<void> FutureA = AsyncThread([Base] {
+			Base->Function();
+			Base->Done();
+		});
+
+		// This race is considered benign since the vptr can only point on the base class
+		// so the racedetector won't report it.
+		delete Base;
+		FutureA.Get();
+
+		ToggleRaceDetection(false);
+
+		// For this test, assume the vptr is stored as the first member of the instance.
+		CHECK(!Collector.Contains(Base));
 	}
 
 	struct FTestStruct

@@ -400,6 +400,15 @@ void CustomMemoryInstrumentationPass::cacheInstrumentationFunctions(Module &M) {
   InstrumentFunctions.push_back(&FuncEntryInstrumentFunction);
   InstrumentFunctions.push_back(&FuncExitInstrumentFunction);
 
+  // Virtual Ptr Load and Store
+  StoreVPtrInstrumentFunction =
+      M.getOrInsertFunction("__Instrument_VPtr_Store", Attrs, Builder.getVoidTy(), 
+		  Builder.getPtrTy(), Builder.getPtrTy());
+
+  LoadVPtrInstrumentFunction =
+      M.getOrInsertFunction("__Instrument_VPtr_Load", Attrs, Builder.getVoidTy(),
+                            Builder.getPtrTy());
+
   // Non-atomic loads/stores.
   StoreInstrumentFunction =
       M.getOrInsertFunction("__Instrument_Store", Attrs, Builder.getVoidTy(),
@@ -775,11 +784,22 @@ bool CustomMemoryInstrumentationPass::instrumentStore(StoreInst *Inst,
   InstrumentationIRBuilder Builder(Inst);
 
   Value *Addr = Inst->getPointerOperand();
-  // swifterror memory addresses are mem2reg promoted by instruction selection.
-  // As such they cannot have regular uses like an instrumentation function and
-  // it makes no sense to track them as memory.
-  if (Addr->isSwiftError())
-    return false;
+
+  // Special case for virtual table pointer updates.
+  if (MDNode *Metadata = Inst->getMetadata(LLVMContext::MD_tbaa)) {
+    if (Metadata->isTBAAVtableAccess()) {
+      Value *ValueOperand = Inst->getValueOperand();
+      if (isa<VectorType>(ValueOperand->getType()))
+        ValueOperand = Builder.CreateExtractElement(
+            ValueOperand, ConstantInt::get(Builder.getInt32Ty(), 0));
+
+      if (ValueOperand->getType()->isIntegerTy())
+        ValueOperand = Builder.CreateIntToPtr(ValueOperand, Builder.getPtrTy());
+
+	  Builder.CreateCall(StoreVPtrInstrumentFunction, {Addr, ValueOperand});
+      return true;
+    }
+  }
 
   Value *Ptr =
       Builder.CreateCast(Instruction::CastOps::PtrToInt,
@@ -808,6 +828,14 @@ bool CustomMemoryInstrumentationPass::instrumentStore(StoreInst *Inst,
 bool CustomMemoryInstrumentationPass::instrumentLoad(LoadInst *Inst,
                                                      bool SkipNonAtomics) {
   InstrumentationIRBuilder Builder(Inst);
+  
+  // Special case for virtual table pointer reads.
+  if (MDNode *Metadata = Inst->getMetadata(LLVMContext::MD_tbaa)) {
+    if (Metadata->isTBAAVtableAccess()) {
+      Builder.CreateCall(LoadVPtrInstrumentFunction, Inst->getPointerOperand());
+      return true;
+    }
+  }
 
   Value *Ptr =
       Builder.CreateCast(Instruction::CastOps::PtrToInt,

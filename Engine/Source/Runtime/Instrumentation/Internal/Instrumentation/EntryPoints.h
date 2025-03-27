@@ -14,6 +14,8 @@ extern "C"
 	INSTRUMENTATION_API void __Thunk__Instrument_FuncExit();
 	INSTRUMENTATION_API void __Thunk__Instrument_Store(uint64 Address, uint32 Size);
 	INSTRUMENTATION_API void __Thunk__Instrument_Load(uint64 Address, uint32 Size);
+	INSTRUMENTATION_API void __Thunk__Instrument_VPtr_Store(void** Address, void* Value);
+	INSTRUMENTATION_API void __Thunk__Instrument_VPtr_Load(void** Address);
 	INSTRUMENTATION_API void __Thunk__Instrument_StoreRange(uint64 Address, uint32 Size);
 	INSTRUMENTATION_API void __Thunk__Instrument_LoadRange(uint64 Address, uint32 Size);
 

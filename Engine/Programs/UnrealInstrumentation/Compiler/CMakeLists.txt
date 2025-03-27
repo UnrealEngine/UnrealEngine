@@ -11,6 +11,14 @@ if(DEFINED CMAKE_CONFIGURATION_TYPES)
   message(FATAL_ERROR "Cannot use multi-configuration generator '${CMAKE_GENERATOR}' with the LLVM builds (recommend you use 'Ninja')!")
 endif()
 
+set(BUILD_TYPE_TO_USE "RELEASE")
+
+if(NOT "${CMAKE_BUILD_TYPE}" STREQUAL "${BUILD_TYPE_TO_USE}")
+  message(WARNING "CMAKE_BUILD_TYPE was '${CMAKE_BUILD_TYPE}'. Overriding to '${BUILD_TYPE_TO_USE}'!")
+
+  set(CMAKE_BUILD_TYPE "${BUILD_TYPE_TO_USE}" CACHE STRING "" FORCE)
+endif()
+
 cmake_minimum_required(VERSION 3.19)
 project(BuildLLVMs)
 
@@ -46,11 +54,17 @@ include(FetchContent)
 # directory layout on disk.
 set_property(DIRECTORY PROPERTY EP_BASE "${CMAKE_CURRENT_BINARY_DIR}")
 
-set(CAREFULLY_REDIST_DIR "$ENV{UE_SDKS_ROOT}/HostWin64")
+set(UE_SDKS_ROOT $ENV{UE_SDKS_ROOT})
+
+if("${UE_SDKS_ROOT}" STREQUAL "")
+  message(FATAL_ERROR "The environment variable 'UE_SDKS_ROOT' was not set!")
+endif()
+
+set(CAREFULLY_REDIST_DIR "${UE_SDKS_ROOT}/HostWin64")
 set(CAREFULLY_REDIST_WIN64_DIR "${CAREFULLY_REDIST_DIR}/Win64")
 file(TO_CMAKE_PATH "${CAREFULLY_REDIST_WIN64_DIR}" CAREFULLY_REDIST_WIN64_DIR)
 
-set(BOOTSTRAP_DIR $ENV{UE_SDKS_ROOT}/HostWin64/Win64/LLVM/18.1.8)
+set(BOOTSTRAP_DIR ${UE_SDKS_ROOT}/HostWin64/Win64/LLVM/18.1.8)
 file(TO_CMAKE_PATH "${BOOTSTRAP_DIR}" BOOTSTRAP_DIR)
 
 if(WIN32)
@@ -132,7 +146,7 @@ function(build)
     SOURCE_SUBDIR "llvm"
     CMAKE_ARGS
       -DUNREALINSTRUMENTATION_DIR=${UNREALINSTRUMENTATION_DIR}
-      -DCMAKE_BUILD_TYPE=RELEASE
+      -DCMAKE_BUILD_TYPE:STRING=${CMAKE_BUILD_TYPE}
       -DCMAKE_INSTALL_PREFIX=${CMAKE_CURRENT_BINARY_DIR}/Install/llvm-${NAME}
       -DLLVM_ENABLE_PROJECTS=clang$<SEMICOLON>lld
       -DLLVM_TARGETS_TO_BUILD=X86
@@ -145,7 +159,7 @@ function(build)
       -DLLVM_ENABLE_PDB=OFF
 
       # Always statically link the CRT on Windows.
-      -DLLVM_USE_CRT_RELEASE=MT
+      -DLLVM_USE_CRT_${CMAKE_BUILD_TYPE}=MT
       -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
 
       # Force C++17
@@ -241,7 +255,7 @@ set(DEPLOY_VERSION "18")
 
 option(DO_LTO "Should we do LTO or not?" OFF)
 
-build(NAME "llvm18" GIT_VERSION "${LLVM18_TAG}")
+build(NAME "llvm18" GIT_VERSION "${LLVM18_TAG}" PATCH_PROJECT_TO_USE "llvm${DEPLOY_VERSION}")
 
 # Deploy only this version to the P4 location!
 deploy(NAME "llvm${DEPLOY_VERSION}" VERSION "${DEPLOY_VERSION}")

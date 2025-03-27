@@ -207,6 +207,8 @@ private:
 
   FunctionCallee StoreInstrumentFunction;
   FunctionCallee LoadInstrumentFunction;
+  FunctionCallee StoreVPtrInstrumentFunction;
+  FunctionCallee LoadVPtrInstrumentFunction;
   FunctionCallee StoreRangeInstrumentFunction;
   FunctionCallee LoadRangeInstrumentFunction;
   

@@ -38,6 +38,16 @@ extern "C" {
 		__Thunk__Instrument_FuncExit();
 	}
 
+	INSTRUMENTATION_PERMODULE_FUNCTION_ATTRIBUTES void __Instrument_VPtr_Store(void** Address, void* Value)
+	{
+		__Thunk__Instrument_VPtr_Store(Address, Value);
+	}
+
+	INSTRUMENTATION_PERMODULE_FUNCTION_ATTRIBUTES void __Instrument_VPtr_Load(void** Address)
+	{
+		__Thunk__Instrument_VPtr_Load(Address);
+	}
+
 	INSTRUMENTATION_PERMODULE_FUNCTION_ATTRIBUTES void __Instrument_Store(uint64 Address, uint32 Size)
 	{
 		__Thunk__Instrument_Store(Address, Size);

@@ -30,6 +30,7 @@ namespace UE::Sanitizer::RaceDetector {
 	extern void SanitizerThreadRun(volatile bool& bContinue);
 	extern volatile bool bIsResettingShadow;
 	extern void WriteToLog(FString&& Message);
+	extern bool bRuntimeInitialized;
 }
 
 #define START_WINAPI_INSTRUMENTATION(DoIfNotInstrumenting) \
@@ -86,6 +87,14 @@ struct FLastErrorPreservationScope
 // Must be called from thread about to end.
 INSTRUMENTATION_FUNCTION_ATTRIBUTES void InstrumentEndThread()
 {
+	// Important to guard against trying to access TLS if the runtime has shut down
+	// otherwise we might end up with use-after-free during some thread cleanup 
+	// at application exit.
+	if (!bRuntimeInitialized)
+	{
+		return;
+	}
+
 	HANDLE Handle = nullptr;
 	if (FContext* ContextPtr = GetThreadContext(); FContext::IsValid(ContextPtr))
 	{

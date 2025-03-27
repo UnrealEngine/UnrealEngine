@@ -131,6 +131,7 @@ namespace UE::Sanitizer::RaceDetector {
 	volatile bool bIsResettingShadow = false;
 	volatile bool bIsDebuggerPresent = false;
 	volatile bool bDetailedLogGlobal = false;
+	volatile void* DetailedLogAddress = nullptr;
 
 	// Can't be an atomic as it might cause infinite recursion in debug when atomics
 	// are unoptimized and we end up with a function call to an instrumented function
@@ -547,14 +548,15 @@ namespace UE::Sanitizer::RaceDetector {
 			Report.Appendf(
 				TEXT("=========================================") LINE_TERMINATOR
 				TEXT("WARNING: RaceDetector: data race detected") LINE_TERMINATOR
-				TEXT("%s of size %d at %p %smade at clock %lu by thread %s (%d) which is now at clock %lu:") LINE_TERMINATOR 
+				TEXT("%s%s of size %d at %p %smade at clock %lu by thread %s (%d) which is now at clock %lu:") LINE_TERMINATOR 
 				TEXT("%s") LINE_TERMINATOR
-				TEXT("Previous %s of size %d at %p at clock %lu by thread %s (%d %s) which is now at clock %lu:") LINE_TERMINATOR
+				TEXT("Previous %s%s of size %d at %p at clock %lu by thread %s (%d %s) which is now at clock %lu:") LINE_TERMINATOR
 				TEXT("%s") LINE_TERMINATOR
 				TEXT("Last known sync clock between both threads is %lu:") LINE_TERMINATOR
 				TEXT("%s") LINE_TERMINATOR
 				TEXT("=========================================") LINE_TERMINATOR,
 				AccessTypeToString(CurrentAccess.AccessType),
+				(CurrentAccess.AccessType & EMemoryAccessType::ACCESS_TYPE_VPTR) ? TEXT(" (vptr)") : TEXT(""),
 				CurrentAccess.GetSize(),
 				(void*)((UPTRINT)AlignedPointer + CurrentAccess.GetOffset()),
 				bIsRaceOnStack ? TEXT("(Stack) ") : TEXT(""),
@@ -564,6 +566,7 @@ namespace UE::Sanitizer::RaceDetector {
 				Context.CurrentClock(),
 				*FirstFullLocation.ToString(Alignment),
 				AccessTypeToString(RacingAccess.AccessType),
+				(RacingAccess.AccessType& EMemoryAccessType::ACCESS_TYPE_VPTR) ? TEXT(" (vptr)") : TEXT(""),
 				RacingAccess.GetSize(),
 				(void*)((UPTRINT)AlignedPointer + RacingAccess.GetOffset()),
 				RacingAccess.Clock,
@@ -635,8 +638,8 @@ namespace UE::Sanitizer::RaceDetector {
 		// exactly what's going on inside.
 		if (UNLIKELY(Context.DetailedLogDepth || bDetailedLogGlobal))
 		{
-			if (Context.DetailedLogAddress == nullptr ||
-				Context.DetailedLogAddress == Ptr)
+			if (DetailedLogAddress == nullptr ||
+				DetailedLogAddress == Ptr)
 			{
 				FPlatformMisc::LowLevelOutputDebugStringf(
 					TEXT("[%d] %s / %s of size %d offset %d (%s) at %p (ctx:%d clk:%u)")
@@ -919,7 +922,7 @@ namespace UE::Sanitizer::RaceDetector {
 			}
 		}
 	}
-	
+
 	INSTRUMENTATION_FUNCTION_ATTRIBUTES void UnhookInstrumentation();
 	INSTRUMENTATION_FUNCTION_ATTRIBUTES void HookInstrumentation();
 
@@ -1227,7 +1230,23 @@ namespace UE::Sanitizer::RaceDetector {
 
 		// FMalloc interface end
 	};
-	
+
+	INSTRUMENTATION_FUNCTION_ATTRIBUTES FInstrumentationScope::FInstrumentationScope()
+	{
+		// This is important since we're never unregistering the malloc instrumentation so we need to avoid
+		// handling context once the runtime is shut down otherwise we can end up with use-after-free on the
+		// TLS during application exit.
+		if (bRuntimeInitialized)
+		{
+			FContext* Context = GetThreadContext();
+			if (FContext::IsValid(Context))
+			{
+				Context->WinInstrumentationDepth++;
+				bNeedDecrement = true;
+			}
+		}
+	}
+
 	INSTRUMENTATION_FUNCTION_ATTRIBUTES void InitMemoryAllocator()
 	{
 		while (true)
@@ -1308,6 +1327,11 @@ namespace UE::Sanitizer::RaceDetector {
 		{
 			// Mark ContextTLS as invalid to prevent any further usage / detection for this thread
 			Platform::SetTlsValue(ContextTLSIndex, (void*)-1);
+
+			// We don't care about the depth we're currently in when releasing the current context 
+			// since this only happens during shutdown and thread cleanup.
+			Context->InstrumentationDepth = 0;
+
 			ReleaseContext(Context);
 		}
 	}
@@ -1412,8 +1436,7 @@ namespace UE::Sanitizer::RaceDetector {
 
 	INSTRUMENTATION_FUNCTION_ATTRIBUTES void ToggleFilterDetailedLogOnAddress(void* Address)
 	{
-		FContext& Context = EnsureCurrentContext();
-		Context.DetailedLogAddress = Address;
+		DetailedLogAddress = Address;
 	}
 
 
@@ -1501,6 +1524,34 @@ extern "C" {
 
 		AddCallstackFrame(Context, _ReturnAddress());
 		InstrumentAccessPreamble(Context, Address, Size, EMemoryAccessType::ACCESS_TYPE_READ, FAtomicMemoryOrder::MEMORY_ORDER_RELAXED, _ReturnAddress(), TEXT("Load"));
+		RemoveCallstackFrame(Context);
+
+		FINISH_HANDLE_INSTRUMENTATION();
+	}
+
+	INSTRUMENTATION_CORE_FUNCTION_PREFIX void __RaceDetector__Instrument_VPtr_Store(void** Address, void* Value)
+	{
+		BEGIN_HANDLE_INSTRUMENTATION(return);
+
+		// For virtual table pointers, there is no race if the store is simply rewriting the same value as this will generally happen
+		// when entering a destructor of a base class that wasn't subclassed.
+		// See FRaceDetectorVirtualPointerBenignTest in RaceDetectorTests.cpp for an example.
+		if (*Address != Value)
+		{
+			AddCallstackFrame(Context, _ReturnAddress());
+			InstrumentAccessPreamble(Context, (UPTRINT)Address, sizeof(void*), EMemoryAccessType::ACCESS_TYPE_WRITE | EMemoryAccessType::ACCESS_TYPE_VPTR, FAtomicMemoryOrder::MEMORY_ORDER_RELAXED, _ReturnAddress(), TEXT("VPtr Store"));
+			RemoveCallstackFrame(Context);
+		}
+
+		FINISH_HANDLE_INSTRUMENTATION();
+	}
+
+	INSTRUMENTATION_CORE_FUNCTION_PREFIX void __RaceDetector__Instrument_VPtr_Load(void** Address)
+	{
+		BEGIN_HANDLE_INSTRUMENTATION(return);
+
+		AddCallstackFrame(Context, _ReturnAddress());
+		InstrumentAccessPreamble(Context, (UPTRINT)Address, sizeof(void*), EMemoryAccessType::ACCESS_TYPE_READ | EMemoryAccessType::ACCESS_TYPE_VPTR, FAtomicMemoryOrder::MEMORY_ORDER_RELAXED, _ReturnAddress(), TEXT("VPtr Load"));
 		RemoveCallstackFrame(Context);
 
 		FINISH_HANDLE_INSTRUMENTATION();
@@ -1772,6 +1823,8 @@ extern "C" {
 	void __Instrument_LoadRange(uint64 Address, uint32 Size);
 	void __Instrument_Store(uint64 Address, uint32 Size);
 	void __Instrument_Load(uint64 Address, uint32 Size);
+	void __Instrument_VPtr_Store(void** Address, void* Value);
+	void __Instrument_VPtr_Load(void** Address);
 }
 
 namespace UE::Sanitizer::RaceDetector {
@@ -1801,6 +1854,8 @@ INSTRUMENTATION_FUNCTION_ATTRIBUTES void PopulateHotPatchFunctions()
 	HotpatchInstrumentationFunctionsFast.Emplace(__Thunk__Instrument_LoadRange, __RaceDetector__Instrument_LoadRange);
 	HotpatchInstrumentationFunctionsFast.Emplace(__Thunk__Instrument_Store, __RaceDetector__Instrument_Store);
 	HotpatchInstrumentationFunctionsFast.Emplace(__Thunk__Instrument_Load, __RaceDetector__Instrument_Load);
+	HotpatchInstrumentationFunctionsFast.Emplace(__Thunk__Instrument_VPtr_Store, __RaceDetector__Instrument_VPtr_Store);
+	HotpatchInstrumentationFunctionsFast.Emplace(__Thunk__Instrument_VPtr_Load, __RaceDetector__Instrument_VPtr_Load);
 
 	// In non-monolithic, we also hook the core functions directly instead of via the thunks to save on another set of JMPs
 #if !IS_MONOLITHIC
@@ -1813,6 +1868,8 @@ INSTRUMENTATION_FUNCTION_ATTRIBUTES void PopulateHotPatchFunctions()
 	HotpatchInstrumentationFunctionsFast.Emplace(__Instrument_LoadRange, __RaceDetector__Instrument_LoadRange);
 	HotpatchInstrumentationFunctionsFast.Emplace(__Instrument_Store, __RaceDetector__Instrument_Store);
 	HotpatchInstrumentationFunctionsFast.Emplace(__Instrument_Load, __RaceDetector__Instrument_Load);
+	HotpatchInstrumentationFunctionsFast.Emplace(__Instrument_VPtr_Store, __RaceDetector__Instrument_VPtr_Store);
+	HotpatchInstrumentationFunctionsFast.Emplace(__Instrument_VPtr_Load, __RaceDetector__Instrument_VPtr_Load);
 #endif
 
 #define HOTPATCH_FUNC(Type) \

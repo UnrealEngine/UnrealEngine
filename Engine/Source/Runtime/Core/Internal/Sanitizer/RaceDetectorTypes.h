@@ -101,6 +101,7 @@ namespace UE::Sanitizer::RaceDetector {
 		ACCESS_TYPE_READ = 0b1,
 		ACCESS_TYPE_WRITE = 0b10,
 		ACCESS_TYPE_ATOMIC = 0b100,
+		ACCESS_TYPE_VPTR = 0b1000,
 
 		ACCESS_TYPE_ATOMIC_READ = ACCESS_TYPE_ATOMIC | ACCESS_TYPE_READ,
 		ACCESS_TYPE_ATOMIC_WRITE = ACCESS_TYPE_ATOMIC | ACCESS_TYPE_WRITE,
@@ -109,7 +110,7 @@ namespace UE::Sanitizer::RaceDetector {
 	ENUM_CLASS_FLAGS(EMemoryAccessType);
 	INSTRUMENTATION_FUNCTION_ATTRIBUTES inline const TCHAR* AccessTypeToString(EMemoryAccessType AccessType)
 	{
-		switch (AccessType)
+		switch (AccessType & ACCESS_TYPE_ATOMIC_READ_WRITE)
 		{
 		case ACCESS_TYPE_READ:
 			return TEXT("Read");
@@ -179,8 +180,9 @@ namespace UE::Sanitizer::RaceDetector {
 						uint8 bIsRead : 1;
 						uint8 bIsWrite : 1;
 						uint8 bIsAtomic : 1;
+						uint8 bIsVPtr : 1;
 					};
-					EMemoryAccessType AccessType : 3;
+					EMemoryAccessType AccessType : 4;
 				};
 				uint8 bHasSyncObjectAttached : 1;
 			};
@@ -247,8 +249,6 @@ namespace UE::Sanitizer::RaceDetector {
 		uint32 ThreadCreationDepth = 0; 
 		// When we want detailed logging for diagnostic purpose
 		uint32 DetailedLogDepth = 0;
-		// When we want detailed log only on a single address
-		void* DetailedLogAddress = nullptr; 
 		// Clock used while waiting to get a context id assigned.
 		FClock StandbyClock;
 		// Each thread holds a bank of clocks to synchronize with every other context.
@@ -291,16 +291,7 @@ namespace UE::Sanitizer::RaceDetector {
 	struct FInstrumentationScope
 	{
 		bool bNeedDecrement = false;
-		INSTRUMENTATION_FUNCTION_ATTRIBUTES FInstrumentationScope()
-		{
-			FContext* Context = GetThreadContext();
-			if (FContext::IsValid(Context))
-			{
-				Context->WinInstrumentationDepth++;
-				bNeedDecrement = true;
-			}
-		}
-
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES FInstrumentationScope();
 		INSTRUMENTATION_FUNCTION_ATTRIBUTES ~FInstrumentationScope()
 		{
 			if (bNeedDecrement)

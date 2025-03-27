@@ -37,6 +37,14 @@ INSTRUMENTATION_THUNK_ATTRIBUTES void __Thunk__Instrument_Load(uint64 Address, u
 {
 }
 
+INSTRUMENTATION_THUNK_ATTRIBUTES void __Thunk__Instrument_VPtr_Store(void** Address, void* Value)
+{
+}
+
+INSTRUMENTATION_THUNK_ATTRIBUTES void __Thunk__Instrument_VPtr_Load(void** Address)
+{
+}
+
 INSTRUMENTATION_THUNK_ATTRIBUTES void __Thunk__Instrument_StoreRange(uint64 Address, uint32 Size)
 {
 }
