@@ -584,6 +584,9 @@ void FMobileSceneRenderer::InitViews(
 
 	bShouldRenderHZB = ShouldRenderHZB(Views) && bRendererOutputFinalSceneColor;
 
+	// Wait for visibilityTaskData to finish as IsMobileSeparateTranslucencyActive depends on results from SetupMeshPasses.
+	TaskDatas.VisibilityTaskData->Finish();
+	
 	bool bUsingOcclusionFeedback = Views[0].ViewState && Views[0].ViewState->OcclusionFeedback.IsInitialized();
 	bAdrenoOcclusionMode = (DoOcclusionQueries() && !bUsingOcclusionFeedback && !Views[0].bDisableQuerySubmissions && CVarMobileAdrenoOcclusionMode.GetValueOnAnyThread() != 0);
 
@@ -713,9 +716,6 @@ void FMobileSceneRenderer::InitViews(
 			Scene->GPUScene.DebugRender(GraphBuilder, GetSceneUniforms(), View);
 		}
 	}
-
-	// Trigger shadow tasks after the main visibility tasks are fully executed. Projection stencil shadows reference the main view dynamic elements result.
-	TaskDatas.VisibilityTaskData->Finish();
 
 	if (bRendererOutputFinalSceneColor)
 	{
