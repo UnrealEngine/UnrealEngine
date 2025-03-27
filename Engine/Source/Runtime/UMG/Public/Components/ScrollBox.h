@@ -284,6 +284,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Widget")
 	UMG_API void ScrollWidgetIntoView(UWidget* WidgetToFind, bool AnimateScroll = true, EDescendantScrollDestination ScrollDestination = EDescendantScrollDestination::IntoView, float Padding = 0);
 
+	/** Returns true when the widget is currently inertial scrolling */
+	UFUNCTION(BlueprintPure, Category="Widget")
+	UMG_API bool GetIsScrolling() const;
+
 	//~ Begin UWidget Interface
 	UMG_API virtual void SynchronizeProperties() override;
 	//~ End UWidget Interface

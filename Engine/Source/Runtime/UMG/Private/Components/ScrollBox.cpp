@@ -255,6 +255,11 @@ void UScrollBox::ScrollWidgetIntoView(UWidget* WidgetToFind, bool AnimateScroll,
 	}
 }
 
+bool UScrollBox::GetIsScrolling() const
+{
+	return MyScrollBox.IsValid() && MyScrollBox->GetIsScrolling();
+}
+
 #if WITH_EDITORONLY_DATA
 
 void UScrollBox::Serialize(FArchive& Ar)

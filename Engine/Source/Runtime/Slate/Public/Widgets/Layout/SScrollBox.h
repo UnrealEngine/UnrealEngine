@@ -292,6 +292,8 @@ public:
 	/** Gets the scroll offset of the bottom of the ScrollBox in Slate Units. */
 	SLATE_API float GetScrollOffsetOfEnd() const;
 
+	SLATE_API bool GetIsScrolling() const { return bIsScrolling; }
+
 	SLATE_API void SetScrollOffset( float NewScrollOffset );
 
 	SLATE_API void ScrollToStart();
