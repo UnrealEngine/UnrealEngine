@@ -1243,6 +1243,11 @@ void FPCGEditor::OnDeterminismGraphTest()
 
 void FPCGEditor::OnEditGraphSettings()
 {
+	check(GraphEditorWidget)
+
+	// Clear any selected nodes.
+	GraphEditorWidget->ClearSelectionSet();
+
 	for (TSharedPtr<SPCGEditorGraphDetailsView> PropertyDetailsWidget : PropertyDetailsWidgets)
 	{
 		PropertyDetailsWidget->SetObject(PCGGraphBeingEdited);
