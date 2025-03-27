@@ -196,7 +196,7 @@ protected:
 
 	// Check if this row can be displayed in this table viewer
 	bool CanDisplayRow(DataStorage::RowHandle ItemRowHandle) const;
-	
+
 protected:
 	// TEDS Storage Constructs
 	DataStorage::ICoreProvider* Storage{ nullptr };
@@ -256,5 +256,8 @@ protected:
 
 	// Delegate to check if an item is compatible with this table viewer
 	FIsItemCompatible IsItemCompatibleWithTeds;
+
+	// Whether the row query is using the FConditions syntax (TColumn<FMyColumn>()) or the old syntax (.All().Any().None())
+	bool bUsingQueryConditionsSyntax = false;
 };
 } // namsepace UE::Editor::Outliner
