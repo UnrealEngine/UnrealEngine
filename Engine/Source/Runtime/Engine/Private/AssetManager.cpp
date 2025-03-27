@@ -1951,7 +1951,7 @@ TSharedPtr<FStreamableHandle> UAssetManager::ChangeBundleStateForPrimaryAssets(
 
 				FAssetManagerLoadParams AssetListLoadParams;
 				AssetListLoadParams.Priority = LoadParams.Priority;
-				if (AssetListLoadParams.DownloadParams)
+				if (LoadParams.DownloadParams)
 				{
 					AssetListLoadParams.DownloadParams = CopyTemp(*LoadParams.DownloadParams);
 				}
