@@ -894,7 +894,10 @@ namespace uba
 			});
 
 			if (xcodeDirectories.empty())
-				terminationReason.Append("Unable to populate from any Xcodes. Agent is unusable.");
+			{
+				//terminationReason.Append("Unable to populate from any Xcodes. Agent is unusable.");
+				logger.Warning(TC("Unable to populate from any Xcodes and host might not be able to share sdk files"));
+			}
 		}
 		// if we didn't want a single version, or all xcodes, then use active xcode (useful for user running their own agents)
 		else
@@ -1299,6 +1302,8 @@ namespace uba
 						bool timedOut = false;
 						if (client->Connect(*networkBackend, host.data, port, &timedOut))
 							++connectionCount;
+						else
+							logger.Warning(TC("Failed to connect secondary connection number %u"), connectionCount);
 					}
 				}
 
