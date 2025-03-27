@@ -58,7 +58,7 @@ namespace UE::PixelStreaming2
 		virtual bool	IsConnected() override { return StreamState == EStreamState::Connected; }
 		virtual void	StartStreaming() override;
 		virtual void	StopStreaming() override;
-		virtual bool	IsStreaming() const override { return StreamState == EStreamState::Connected; }
+		virtual bool	IsStreaming() const override { return StreamState != EStreamState::Disconnected; }
 
 		virtual FPreConnectionEvent&	OnPreConnection() override;
 		virtual FStreamingStartedEvent& OnStreamingStarted() override;

@@ -435,7 +435,7 @@ namespace UE::PixelStreamingVCam
 		FMediaCaptureOptions Options;
 		Options.bSkipFrameWhenRunningExpensiveTasks = false;
 		Options.OverrunAction = EMediaCaptureOverrunAction::Skip;
-		Options.ResizeMethod = EMediaCaptureResizeMethod::ResizeInCapturePass;
+		Options.ResizeMethod = EMediaCaptureResizeMethod::ResizeSource;
 
 		// If we are rendering from a ComposureOutputProvider, get the requested render target and use that instead of the viewport
 		if (UVCamOutputComposure* ComposureProvider = Cast<UVCamOutputComposure>(WeakThisUObjectPtr->GetOtherOutputProviderByIndex(WeakThisUObjectPtr->FromComposureOutputProviderIndex)))
@@ -636,7 +636,16 @@ namespace UE::PixelStreamingVCam
 			}
 			break;
 		case EMediaCaptureState::Error:
-			UE_LOG(LogPixelStreamingVCam, Log, TEXT("Pixel Streaming VCam capture hit an error, capturing will stop."));
+			if (MediaCapture->WasViewportResized())
+			{
+				UE_LOG(LogPixelStreamingVCam, Log, TEXT("Pixel Streaming VCam capture hit an error due to resize, going to restart capture."));
+				// If it was stopped and viewport resized we assume resize caused the error, so try a restart of capture here.
+				SetupCapture(WeakThisUObjectPtr);
+			}
+			else
+			{
+				UE_LOG(LogPixelStreamingVCam, Error, TEXT("Pixel Streaming VCam capture hit an error, capturing will stop."));
+			}
 			break;
 		default:
 			break;

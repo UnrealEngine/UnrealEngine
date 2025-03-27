@@ -191,6 +191,8 @@ bool UPixelStreaming2MediaIOCapture::PostInitializeCaptureViewport(TSharedPtr<FS
 
 void UPixelStreaming2MediaIOCapture::ViewportResized(FViewport* Viewport, uint32 ResizeCode)
 {
+	bViewportResized = true;
+	
 	// If we have not captured a frame yet, we don't care about stopping the capture due to capture size mismatch
 	if (!CaptureResolution)
 	{
@@ -203,7 +205,6 @@ void UPixelStreaming2MediaIOCapture::ViewportResized(FViewport* Viewport, uint32
 		return;
 	}
 
-	bViewportResized = true;
 	if (GetState() == EMediaCaptureState::Capturing)
 	{
 		UE_LOG(LogPixelStreaming2, Warning, TEXT("Stopping PixelStreaming MediaIO capture because viewport was resized."));
