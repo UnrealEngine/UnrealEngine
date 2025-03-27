@@ -1,3 +1,5 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
 #include <rigcalibration/RigCalibrationCore.h>
 #include <rigcalibration/RigCalibrationParams.h>
 #include <nrr/VertexWeights.h>
