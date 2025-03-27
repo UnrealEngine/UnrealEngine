@@ -32,7 +32,10 @@ struct FPoseSearchResultEmulatorTraitSharedData : public FAnimNextTraitSharedDat
 	bool bLoop = false;
 	
 	UPROPERTY(EditAnywhere, Category = Default)
-	FVector BlendParameters = FVector::ZeroVector;
+	float XAxisSamplePoint = 0.0f;
+
+	UPROPERTY(EditAnywhere, Category = Default)
+	float YAxisSamplePoint = 0.0f;
 
 	UPROPERTY(EditAnywhere, Category = Default)
 	FName Role;
@@ -53,7 +56,8 @@ struct FPoseSearchResultEmulatorTraitSharedData : public FAnimNextTraitSharedDat
 		GeneratorMacro(SelectedTime) \
 		GeneratorMacro(WantedPlayRate) \
 		GeneratorMacro(bLoop) \
-		GeneratorMacro(BlendParameters) \
+		GeneratorMacro(XAxisSamplePoint) \
+		GeneratorMacro(YAxisSamplePoint) \
 		GeneratorMacro(Role) \
 		GeneratorMacro(BlendArguments) \
 		GeneratorMacro(MaxTimeDeltaAllowed) \
