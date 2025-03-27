@@ -42,19 +42,32 @@ public:
 	/** Returns whether the request has been cancelled. */
 	bool IsCancelled() const
 	{
-		return bCancelled;
+		return LastBackendError == EIoErrorCode::Cancelled;
 	}
 
 	/** Returns whether the request failed. */
 	bool IsFailed() const
 	{
-		return bFailed;
+		return 
+			LastBackendError != EIoErrorCode::Ok &&
+			LastBackendError != EIoErrorCode::Cancelled;
 	}
 
-	/** Mark the request as failed. */
+	/** Mark the request as failed (EIoErrorCode::ReadError). */
 	void SetFailed()
 	{
-		bFailed = true;
+		if (!IsCancelled())
+		{
+			LastBackendError = EIoErrorCode::ReadError;
+		}
+	}
+
+	void SetLastBackendError(EIoErrorCode InError)
+	{
+		if (!IsCancelled())
+		{
+			LastBackendError = InError;
+		}
 	}
 
 	/** Returns whether request has a valid buffer. */
@@ -118,8 +131,7 @@ private:
 	FIoReadCallback Callback;
 	TAtomic<uint32> RefCount{ 0 };
 	TAtomic<EIoErrorCode> ErrorCode{ EIoErrorCode::Unknown };
-	bool bCancelled = false;
-	bool bFailed = false;
+	EIoErrorCode LastBackendError = EIoErrorCode::Ok;
 };
 
 namespace UE::Private

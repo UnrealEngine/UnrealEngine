@@ -4,7 +4,6 @@
 
 #include "Containers/StringView.h"
 #include "Containers/UnrealString.h"
-#include "Experimental/UnifiedError/UnifiedError.h"
 
 template <typename CharType> class TStringBuilderBase;
 
@@ -33,7 +32,8 @@ enum class EIoErrorCode
 	CompressionError,
 	PendingFork,
 	PendingEncryptionKey,
-	Disabled
+	Disabled,
+	NotInstalled
 };
 
 /** Get I/O error code description. */

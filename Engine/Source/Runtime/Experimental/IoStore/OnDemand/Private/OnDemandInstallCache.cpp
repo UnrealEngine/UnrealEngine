@@ -1253,7 +1253,7 @@ private:
 													FCasBlockInfoMap& BlockInfo) const;
 	FIoStatus									Purge(const FCasBlockInfoMap& BlockInfo, uint64 TotalBytesToPurge, uint64& OutTotalPurgedBytes);
 	bool										Resolve(FIoRequestImpl* Request);
-	void										CompleteRequest(FIoRequestImpl* Request, bool bFileReadWasCancelled);
+	void										CompleteRequest(FIoRequestImpl* Request, EIoErrorCode Status);
 	FIoStatus									FlushPendingChunks(FPendingChunks& Chunks);
 	FIoStatus									FlushPendingChunksImpl(FPendingChunks& Chunks);
 	FString										GetJournalFilename() const { return CacheDirectory / TEXT("cas.jrn"); }
@@ -1556,7 +1556,8 @@ bool FOnDemandInstallCache::Resolve(FIoRequestImpl* Request)
 	const FCasLocation CasLoc = Cas.FindChunk(ChunkInfo.Hash());
 	if (CasLoc.IsValid() == false)
 	{
-		return false;
+		CompleteRequest(Request, EIoErrorCode::NotInstalled);
+		return true;
 	}
 
 	const uint64 RequestSize = FMath::Min<uint64>(
@@ -1573,7 +1574,8 @@ bool FOnDemandInstallCache::Resolve(FIoRequestImpl* Request)
 	if (ChunkRange.IsOk() == false)
 	{
 		UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to get chunk range"));
-		return false;
+		CompleteRequest(Request, ChunkRange.Status().GetErrorCode());
+		return true;
 	}
 
 	TRACE_IOSTORE_BACKEND_REQUEST_STARTED(Request, this);
@@ -1630,10 +1632,10 @@ bool FOnDemandInstallCache::Resolve(FIoRequestImpl* Request)
 					*Filename, *FileOpenResult.GetError().GetMessage());
 			}
 
-			const bool bWasCancelled = bOk == false;
-			UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, Request, bWasCancelled]
+			UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, Request, bOk]
 			{
-				CompleteRequest(Request, bWasCancelled);
+				const EIoErrorCode Status = bOk ? EIoErrorCode::Ok : EIoErrorCode::ReadError;
+				CompleteRequest(Request, Status);
 			});
 		}, UE::Tasks::ETaskPriority::BackgroundHigh);
 
@@ -1647,7 +1649,8 @@ bool FOnDemandInstallCache::Resolve(FIoRequestImpl* Request)
 		const FString Filename = Cas.GetBlockFilename(CasLoc.BlockId);
 		UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to open CAS block '%s' for async reading, reason '%s'"), *Filename, *FileOpenResult.GetError().GetMessage());
 		TUniquePtr<FChunkRequest> Detached = FChunkRequest::Detach(*Request);
-		return false;
+		CompleteRequest(Request, EIoErrorCode::FileOpenFailed);
+		return true;
 	}
 	
 	FSharedAsyncFileHandle FileHandle(FileOpenResult.StealValue());
@@ -1665,7 +1668,8 @@ bool FOnDemandInstallCache::Resolve(FIoRequestImpl* Request)
 	{
 		UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, Request, bWasCancelled]
 		{
-			CompleteRequest(Request, bWasCancelled);
+			const EIoErrorCode Status = bWasCancelled ? EIoErrorCode::ReadError : EIoErrorCode::Ok;
+			CompleteRequest(Request, Status);
 		});
 	};
 
@@ -1680,7 +1684,8 @@ bool FOnDemandInstallCache::Resolve(FIoRequestImpl* Request)
 	{
 		TRACE_IOSTORE_BACKEND_REQUEST_FAILED(Request);
 		TUniquePtr<FChunkRequest> Detached = FChunkRequest::Detach(*Request);
-		return false;
+		CompleteRequest(Request, EIoErrorCode::ReadError);
+		return true;
 	}
 
 	return true;
@@ -2049,36 +2054,44 @@ FIoStatus FOnDemandInstallCache::FlushPendingChunksImpl(FPendingChunks& Chunks)
 	return FIoStatus::Ok;
 }
 
-void FOnDemandInstallCache::CompleteRequest(FIoRequestImpl* Request, bool bFileReadWasCancelled)
+void FOnDemandInstallCache::CompleteRequest(FIoRequestImpl* Request, EIoErrorCode Status)
 {
-	FChunkRequest& ChunkRequest			= FChunkRequest::GetRef(*Request);
-	const FOnDemandChunkInfo& ChunkInfo	= ChunkRequest.ChunkInfo;
-	FIoBuffer EncodedChunk				= MoveTemp(ChunkRequest.EncodedChunk);
-	bool bSucceeded						= EncodedChunk.GetSize() > 0 && !bFileReadWasCancelled && !Request->IsCancelled();
-
-	if (bSucceeded)
+	bool bSucceeded	= false;
+	if (Status == EIoErrorCode::Ok && !Request->IsCancelled())
 	{
-		FIoChunkDecodingParams Params;
-		Params.CompressionFormat	= ChunkInfo.CompressionFormat();
-		Params.EncryptionKey		= ChunkInfo.EncryptionKey();
-		Params.BlockSize			= ChunkInfo.BlockSize();
-		Params.TotalRawSize			= ChunkInfo.RawSize();
-		Params.RawOffset			= Request->Options.GetOffset();
-		Params.EncodedOffset		= ChunkRequest.ChunkRange.GetOffset();
-		Params.EncodedBlockSize		= ChunkInfo.Blocks();
-		Params.BlockHash			= ChunkInfo.BlockHashes();
+		FChunkRequest& ChunkRequest = FChunkRequest::GetRef(*Request);
+		const FOnDemandChunkInfo& ChunkInfo = ChunkRequest.ChunkInfo;
+		FIoBuffer EncodedChunk = MoveTemp(ChunkRequest.EncodedChunk);
 
-		Request->CreateBuffer(ChunkRequest.RawSize);
-		FMutableMemoryView RawChunk = Request->GetBuffer().GetMutableView();
+		if (EncodedChunk.GetSize() > 0)
+		{
+			FIoChunkDecodingParams Params;
+			Params.CompressionFormat = ChunkInfo.CompressionFormat();
+			Params.EncryptionKey = ChunkInfo.EncryptionKey();
+			Params.BlockSize = ChunkInfo.BlockSize();
+			Params.TotalRawSize = ChunkInfo.RawSize();
+			Params.RawOffset = Request->Options.GetOffset();
+			Params.EncodedOffset = ChunkRequest.ChunkRange.GetOffset();
+			Params.EncodedBlockSize = ChunkInfo.Blocks();
+			Params.BlockHash = ChunkInfo.BlockHashes();
 
-		bSucceeded = FIoChunkEncoding::Decode(Params, EncodedChunk.GetView(), RawChunk);
-		UE_CLOG(!bSucceeded, LogIoStoreOnDemand, Error, TEXT("Failed to decode chunk, ChunkId='%s'"), *LexToString(Request->ChunkId));
+			Request->CreateBuffer(ChunkRequest.RawSize);
+			FMutableMemoryView RawChunk = Request->GetBuffer().GetMutableView();
+
+			bSucceeded = FIoChunkEncoding::Decode(Params, EncodedChunk.GetView(), RawChunk);
+			UE_CLOG(!bSucceeded, LogIoStoreOnDemand, Error, TEXT("Failed to decode chunk, ChunkId='%s'"), *LexToString(Request->ChunkId));
+		}
 	}
 
 	if (bSucceeded == false)
 	{
+		if (Status == EIoErrorCode::Ok)
+		{
+			Status = EIoErrorCode::ReadError;
+		}
+		Request->SetLastBackendError(Status);
+
 		Request->SetResult(FIoBuffer());
-		Request->SetFailed();
 		TRACE_IOSTORE_BACKEND_REQUEST_FAILED(Request);
 	}
 	else

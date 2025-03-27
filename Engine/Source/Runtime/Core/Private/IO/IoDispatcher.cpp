@@ -56,7 +56,8 @@ static const TCHAR* const GetIoErrorText_ErrorCodeTextArray[] =
 	TEXT("Compression Error"),
 	TEXT("Pending Fork"),
 	TEXT("Pending Encryption Key"),
-	TEXT("Disabled")
+	TEXT("Disabled"),
+	TEXT("Not Installed")
 };
 
 CORE_API const TCHAR* const* GetIoErrorText_ErrorCodeText = GetIoErrorText_ErrorCodeTextArray;
@@ -715,13 +716,9 @@ private:
 			while (CompletedRequestsHead)
 			{
 				FIoRequestImpl* NextRequest = CompletedRequestsHead->NextRequest;
-				if (CompletedRequestsHead->bCancelled)
+				if (CompletedRequestsHead->LastBackendError != EIoErrorCode::Ok)
 				{
-					CompleteRequest(CompletedRequestsHead, EIoErrorCode::Cancelled);
-				}
-				else if (CompletedRequestsHead->bFailed)
-				{
-					CompleteRequest(CompletedRequestsHead, EIoErrorCode::ReadError);
+					CompleteRequest(CompletedRequestsHead, CompletedRequestsHead->LastBackendError);
 				}
 				else
 				{
@@ -810,9 +807,9 @@ private:
 			}
 			for (FIoRequestImpl* RequestToCancel : LocalRequestsToCancel)
 			{
-				if (!RequestToCancel->bCancelled)
+				if (!RequestToCancel->IsCancelled())
 				{
-					RequestToCancel->bCancelled = true;
+					RequestToCancel->SetLastBackendError(EIoErrorCode::Cancelled);
 					if (RequestToCancel->Backend)
 					{
 						RequestToCancel->Backend->CancelIoRequest(RequestToCancel);
@@ -840,7 +837,7 @@ private:
 				check(Request->NextRequest == nullptr);
 				RequestStats.OnRequestStarted(*Request);
 
-				if (Request->bCancelled)
+				if (Request->IsCancelled())
 				{
 					CompleteRequest(Request, EIoErrorCode::Cancelled);
 					Request->ReleaseRef();
