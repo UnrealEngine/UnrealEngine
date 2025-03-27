@@ -35,10 +35,23 @@ namespace UE::AnimNext::Editor
 const FSlateBrush* FAnimNextAssetItemDetails::GetItemIcon(const FWorkspaceOutlinerItemExport& Export) const
 {
 	const FSoftObjectPath& AssetPath = Export.GetTopLevelAssetPath();
-	IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
-	const FAssetData AssetData = AssetRegistry.GetAssetByObjectPath(AssetPath);
-	const UClass* AssetClass = FClassIconFinder::GetIconClassForAssetData(AssetData);
-	return FSlateIconFinder::FindIconForClass(AssetClass).GetIcon();
+
+	// Deal with in-memory objects directly
+	if (UObject* LoadedObject = AssetPath.ResolveObject())
+	{
+		return FSlateIconFinder::FindIconForClass(LoadedObject->GetClass()).GetIcon();
+	}
+
+	// Otherwise force on-disk only query of cached AssetRegistry state
+	IAssetRegistry& AssetRegistry = FModuleManager::GetModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
+	FAssetData AssetData;
+	if (AssetRegistry.TryGetAssetByObjectPath(AssetPath, AssetData) == UE::AssetRegistry::EExists::Exists)
+	{
+		const UClass* AssetClass = FClassIconFinder::GetIconClassForAssetData(AssetData);
+		return FSlateIconFinder::FindIconForClass(AssetClass).GetIcon();
+	}
+
+	return nullptr;
 }
 
 void FAnimNextAssetItemDetails::RegisterToolMenuExtensions()

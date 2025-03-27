@@ -11,9 +11,9 @@ class FAnimNextAnimationGraphItemDetails : public FAnimNextAssetItemDetails
 {
 public:
 	FAnimNextAnimationGraphItemDetails() = default;
+	
+	ANIMNEXTANIMGRAPHEDITOR_API virtual const FSlateBrush* GetItemIcon(const FWorkspaceOutlinerItemExport& Export) const override;
 
-	static void RegisterToolMenuExtensions();
-	static void UnregisterToolMenuExtensions();
 };
 
 }
