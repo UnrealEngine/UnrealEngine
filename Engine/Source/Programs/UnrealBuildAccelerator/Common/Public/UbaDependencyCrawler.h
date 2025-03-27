@@ -336,22 +336,29 @@ namespace uba
 							if (CaseInsensitiveFs)
 								fixedFile.MakeLower();
 
-							StringKey key = ToStringKey(fixedFile);
-							SCOPED_FUTEX(m_handledFiles.lookupLock, lock);
-							auto insres = m_handledFiles.lookup.try_emplace(key);
-							lock.Leave();
-
-							HandledFile& handledFile = insres.first->second;
-							SCOPED_FUTEX(handledFile.lock, fileLock);
-							if (!handledFile.handled)
+							if (fixedFile.Contains(TC("\\Definitions.")))
 							{
-								handledFile.handled = true;
+								AddCodeFile(fixedFile, true, false);
+							}
+							else
+							{
+								StringKey key = ToStringKey(fixedFile);
+								SCOPED_FUTEX(m_handledFiles.lookupLock, lock);
+								auto insres = m_handledFiles.lookup.try_emplace(key);
+								lock.Leave();
 
-								fixedFile.Append(TCV(".pch"));
+								HandledFile& handledFile = insres.first->second;
+								SCOPED_FUTEX(handledFile.lock, fileLock);
+								if (!handledFile.handled)
+								{
+									handledFile.handled = true;
 
-								u32 attributes = 0;
-								bool hasPch = m_fileExistsFunc(fixedFile, attributes);
-								AddCodeFile(StringView(sb).Skip(3), true, hasPch);
+									fixedFile.Append(TCV(".pch"));
+
+									u32 attributes = 0;
+									bool hasPch = m_fileExistsFunc(fixedFile, attributes);
+									AddCodeFile(StringView(sb).Skip(3), true, hasPch);
+								}
 							}
 
 							prevArg.Clear();
