@@ -361,7 +361,7 @@ struct FMaterialIRModuleBuilderImpl
 				}
 
 				// Before analyzing this value, make sure all used values are analyzed first.
-				for (MIR::FValue* Use : Value->GetUses())
+				for (MIR::FValue* Use : Value->GetUsesForStage(CurrentStage))
 				{
 					if (Use && !Use->IsAnalyzed(CurrentStage))
 					{
@@ -379,7 +379,7 @@ struct FMaterialIRModuleBuilderImpl
 				ValueStack.Pop();
 
 				// Go through each use instruction and increment its counter of users (this instruction).
-				for (MIR::FValue* Use : Value->GetUses())
+				for (MIR::FValue* Use : Value->GetUsesForStage(CurrentStage))
 				{
 					// If this used value is an instruction, update its counter of users (in current stage).
 					if (MIR::FInstruction* UseInstr = MIR::AsInstruction(Use))
@@ -447,7 +447,7 @@ struct FMaterialIRModuleBuilderImpl
 				Instr->Next[StageIndex] = Instr->Block[StageIndex] ->Instructions;
 				Instr->Block[StageIndex]->Instructions = Instr;
 
-				TConstArrayView<MIR::FValue*> Uses = Instr->GetUses();
+				TConstArrayView<MIR::FValue*> Uses = Instr->GetUsesForStage((MIR::EStage)StageIndex);
 				for (int32 UseIndex = 0; UseIndex < Uses.Num(); ++UseIndex)
 				{
 					MIR::FValue* Use = Uses[UseIndex];
@@ -489,21 +489,6 @@ struct FMaterialIRModuleBuilderImpl
 
 	void Step_Finalize()
 	{
-		/* Produce the module statistics */
-		for (int TexCoordIndex = 0; TexCoordIndex < MIR::TexCoordMaxNum; ++TexCoordIndex)
-		{
-			MIR::EExternalInput TexCoordInput = MIR::TexCoordIndexToExternalInput(TexCoordIndex);
-			if (Module->Statistics.ExternalInputUsedMask[MIR::Stage_Vertex][(int)TexCoordInput])
-			{
-				Module->Statistics.NumVertexTexCoords = TexCoordIndex + 1;
-			}
-			if (Module->Statistics.ExternalInputUsedMask[MIR::Stage_Pixel][(int)TexCoordInput])
-			{
-				Module->Statistics.NumPixelTexCoords = TexCoordIndex + 1;
-			}
-		}
-
-		/* Configure the compilation output */
 		FMaterialCompilationOutput& CompilationOutput = Module->CompilationOutput;
 		CompilationOutput.NumUsedUVScalars = Module->Statistics.NumPixelTexCoords * 2;
 	}

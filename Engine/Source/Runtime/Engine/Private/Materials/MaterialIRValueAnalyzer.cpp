@@ -19,8 +19,16 @@
 
 static void AnalyzeExternalInput(FMaterialIRValueAnalyzer& Analyzer, MIR::FExternalInput* ExternalInput)
 {
-	 Analyzer.Module->GetStatistics().ExternalInputUsedMask[MIR::Stage_Vertex][(int)ExternalInput->Id] = true;
-	 Analyzer.Module->GetStatistics().ExternalInputUsedMask[MIR::Stage_Pixel][(int)ExternalInput->Id] = true;
+	FMaterialIRModule::FStatistics& Statistics = Analyzer.Module->GetStatistics();
+	Statistics.ExternalInputUsedMask[MIR::Stage_Vertex][(int)ExternalInput->Id] = true;
+	Statistics.ExternalInputUsedMask[MIR::Stage_Pixel][(int)ExternalInput->Id] = true;
+
+	int32 TexCoordIndex = MIR::ExternalInputToTexCoordIndex(ExternalInput->Id);
+	if (TexCoordIndex < MIR::TexCoordMaxNum)
+	{
+		Statistics.NumVertexTexCoords = FMath::Max(Statistics.NumVertexTexCoords, TexCoordIndex + 1);
+		Statistics.NumPixelTexCoords = FMath::Max(Statistics.NumPixelTexCoords, TexCoordIndex + 1);
+	}
 }
 
 static EMaterialShaderFrequency MapToMaterialShaderFrequencyOrAny(MIR::EStage Stage)

@@ -75,7 +75,7 @@ struct FDebugDumpIRUseGraphState
 		}
 
 		int32 UseIndex = -1;
-		for (const FValue* Use : Value->GetUses())
+		for (const FValue* Use : Value->GetUsesForStage(Stage))
 		{
 			++UseIndex;
 
@@ -188,6 +188,15 @@ void DebugDumpIRUseGraph(const FMaterialIRModule& Module)
 
 /* Module IR to textual representation dumping */
 
+/**
+ * Returns whether given instruction kind has a dynamic number of arguments, such as the
+ * Operator instruction which can have one, two or three arguments.
+ */
+static bool InstrHasVariableArgCount(MIR::EValueKind Kind)
+{
+	return Kind == MIR::VK_Operator;
+}
+
 /// Helper struct to wrap the state used during IR to text dumping.
 struct FDebugDumpIRState
 {
@@ -235,16 +244,21 @@ struct FDebugDumpIRState
 			Out.Append(TEXT(" ("));
 
 			bool bAddComma = false;
-			TConstArrayView<FValue*> Uses = Instr->GetUses();
+			TConstArrayView<FValue*> Uses = Instr->GetUsesForStage(CurrentStage);
 			for (int32 UseIndex = 0; UseIndex < Uses.Num(); ++UseIndex)
 			{
+				const FValue* Use = Uses[UseIndex];
+				if (!Use && InstrHasVariableArgCount(Instr->Kind))
+				{
+					continue;
+				}
+
 				if (bAddComma)
 				{
 					Out.Append(TEXT(", "));
 				}
 				bAddComma = true;
 				
-				const FValue* Use = Uses[UseIndex];
 				if (!Use)
 				{
 					Out.Append(TEXT("null"));
@@ -318,6 +332,10 @@ struct FDebugDumpIRState
 			{
 				Out.Appendf(TEXT(" \"%s\""), *InlineHLSL->ExternalCodeDeclaration->Definition);
 			}
+		}
+		else if (const FHardwarePartialDerivative* Derivative = Instr->As<FHardwarePartialDerivative>())
+		{
+			Out.Append(Derivative->Axis == MIR::EDerivativeAxis::X ? TEXT(" \"ddx\"") : TEXT(" \"ddy\""));
 		}
 	}
 
@@ -453,7 +471,7 @@ FString DebugDumpIR(FStringView MaterialName, const FMaterialIRModule& Module)
 	for (int32 StageIndex = 0; StageIndex < MIR::NumStages; ++StageIndex)
 	{
 		State.CurrentStage = (MIR::EStage)StageIndex;
-		State.Out.Appendf(TEXT("\n; Stage %d\n"), StageIndex);
+		State.Out.Appendf(TEXT("\n; Stage %d \"%s\"\n"), StageIndex, MIR::LexToString(State.CurrentStage));
 		State.AppendBlock(Module.GetRootBlock((MIR::EStage)StageIndex), 0);
 	}
 

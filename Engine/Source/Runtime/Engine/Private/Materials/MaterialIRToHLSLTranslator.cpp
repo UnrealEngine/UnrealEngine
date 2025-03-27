@@ -214,9 +214,6 @@ static bool IsOperatorInfix(MIR::EOperator Op)
 		case MIR::BO_Fmod:
 		case MIR::BO_Max:
 		case MIR::BO_Min:
-		case MIR::BO_Or:
-		case MIR::BO_And:
-		case MIR::BO_Xor:
 			return true;
 		default: return false;
 	}
@@ -230,15 +227,15 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 	FHLSLPrinter Printer;
 	FString PixelAttributesHLSL;
 	FString WorldPositionOffsetHLSL;
-	FString EvaluateNormalMaterialAttributeHLSL;
-	FString EvaluateOtherMaterialAttributesHLSL;
+	FString EvaluateNormalMaterialAttributeHLSL[MIR::NumStages];
+	FString EvaluateOtherMaterialAttributesHLSL[MIR::NumStages];
 
 	void GeneratePixelAttributesHLSL()
 	{
 		for (int32 PropertyIndex = 0; PropertyIndex < MP_MAX; ++PropertyIndex)
 		{
 			EMaterialProperty Property = (EMaterialProperty)PropertyIndex;
-			if (!MIR::Internal::IsMaterialPropertyEnabled(Property) || MIR::GetMaterialOutputStage(Property) != MIR::Stage_Pixel)
+			if (!MIR::Internal::IsMaterialPropertyEnabled(Property) || !MIR::MaterialOutputEvaluatesInStage(Property, MIR::Stage_Pixel))
 			{
 				continue;
 			}
@@ -263,18 +260,18 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 		WorldPositionOffsetHLSL = MoveTemp(Printer.Buffer);
 	}
 
-	void GenerateFragmentStageHLSL()
+	void GenerateOtherStageHLSL(MIR::EStage Stage)
 	{
-		BeginStage(MIR::Stage_Pixel);
+		BeginStage(Stage);
 
 		LowerBlock(Module->GetRootBlock(CurrentStage));
 
-			Printer << TEXT("PixelMaterialInputs.FrontMaterial = GetInitialisedSubstrateData()") << EndOfStatement;
-			Printer << TEXT("PixelMaterialInputs.Subsurface = 0") << EndOfStatement;
+		Printer << TEXT("PixelMaterialInputs.FrontMaterial = GetInitialisedSubstrateData()") << EndOfStatement;
+		Printer << TEXT("PixelMaterialInputs.Subsurface = 0") << EndOfStatement;
 
-		EvaluateOtherMaterialAttributesHLSL = MoveTemp(Printer.Buffer);
+		EvaluateOtherMaterialAttributesHLSL[CurrentStage] = MoveTemp(Printer.Buffer);
 	}
-
+	
 	void BeginStage(MIR::EStage Stage)
 	{
 		Printer = {};
@@ -323,7 +320,7 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 			const MIR::FSetMaterialOutput* SetMaterialOutput = MIR::As<MIR::FSetMaterialOutput>(Instr);
 			if (SetMaterialOutput && SetMaterialOutput->Property == MP_Normal) 
 			{
-				EvaluateNormalMaterialAttributeHLSL = MoveTemp(Printer.Buffer);
+				EvaluateNormalMaterialAttributeHLSL[CurrentStage] = MoveTemp(Printer.Buffer);
 			}
         }
 
@@ -371,9 +368,9 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 			case MIR::VK_Subscript: LowerSubscript(static_cast<MIR::FSubscript*>(Instr)); break;
 			case MIR::VK_TextureSample: LowerTextureSample(static_cast<MIR::FTextureSample*>(Instr)); break;
 			case MIR::VK_InlineHLSL: LowerInlineHLSL(static_cast<const MIR::FInlineHLSL*>(Instr)); break;
-
-			default:
-				UE_MIR_UNREACHABLE();
+			case MIR::VK_StageSwitch: LowerStageSwitch(static_cast<const MIR::FStageSwitch*>(Instr)); break;
+			case MIR::VK_HardwarePartialDerivative: LowerHardwarePartialDerivative(static_cast<const MIR::FHardwarePartialDerivative*>(Instr)); break;
+			default: UE_MIR_UNREACHABLE();
 		}
 	
 		return NoOp;
@@ -563,42 +560,38 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 	{
 		if (IsOperatorInfix(Operator->Op))
 		{
-			Printer << "(";
-
-			LowerValue(Operator->AArg);
-
 			const TCHAR* OpString;
 			switch (Operator->Op)
 			{
-				case MIR::BO_Add: OpString = TEXT(" + "); break;
-				case MIR::BO_Divide: OpString = TEXT(" / "); break;
+				case MIR::BO_Add: OpString = TEXT("+"); break;
+				case MIR::BO_Divide: OpString = TEXT("/"); break;
 				case MIR::BO_Equals: OpString = TEXT("=="); break;
 				case MIR::BO_GreaterThan: OpString = TEXT(">"); break;
 				case MIR::BO_GreaterThanOrEquals: OpString = TEXT(">="); break;
 				case MIR::BO_LessThan: OpString = TEXT("<"); break;
 				case MIR::BO_LessThanOrEquals: OpString = TEXT("<="); break;
-				case MIR::BO_Multiply: OpString = TEXT(" * "); break;
+				case MIR::BO_Multiply: OpString = TEXT("*"); break;
 				case MIR::BO_NotEquals: OpString = TEXT("!="); break;
-				case MIR::BO_Subtract: OpString = TEXT(" - "); break;
+				case MIR::BO_Subtract: OpString = TEXT("-"); break;
 				default: UE_MIR_UNREACHABLE();
 			}
-			Printer << OpString;
 
-			LowerValue(Operator->BArg);
-
-			Printer << ")";
+			Printer << "(" << LowerValue(Operator->AArg) << " " << OpString << " " << LowerValue(Operator->BArg) << ")";
 		}
 		else
 		{
 			const TCHAR* OpString;
 			switch (Operator->Op)
 			{
-				case MIR::TO_Clamp: OpString = TEXT("clamp"); break;
+				case MIR::BO_And: OpString = TEXT("and"); break;
 				case MIR::BO_Cross: OpString = TEXT("cross"); break;
 				case MIR::BO_Dot: OpString = TEXT("dot"); break;
 				case MIR::BO_Fmod: OpString = TEXT("fmod"); break;
 				case MIR::BO_Max: OpString = TEXT("max"); break;
 				case MIR::BO_Min: OpString = TEXT("min"); break;
+				case MIR::BO_Or: OpString = TEXT("or"); break;
+				case MIR::BO_Xor: OpString = TEXT("xor"); break;
+				case MIR::TO_Clamp: OpString = TEXT("clamp"); break;
 				case MIR::TO_Lerp: OpString = TEXT("lerp"); break;
 				case MIR::TO_Select: OpString = TEXT("select"); break;
 				case MIR::TO_Smoothstep: OpString = TEXT("smoothstep"); break;
@@ -641,6 +634,7 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 				check(MIR::IsTernaryOperator(Operator->Op));
 				Printer << ", " << LowerValue(Operator->CArg);
 			}
+
 			Printer << ")";
 		}
 	}
@@ -680,7 +674,7 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 		}
 	}
 
-	void LowerTextureSample(MIR::FTextureSample* TextureSample)
+	void LowerTextureSample(const MIR::FTextureSample* TextureSample)
 	{
 		bool bSamplerNeedsBrackets = LowerSamplerType(TextureSample->SamplerType);
 		if (bSamplerNeedsBrackets)
@@ -811,6 +805,16 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 		return NoOp;
 	}
 	
+	void LowerStageSwitch(const MIR::FStageSwitch* StageSwitch)
+	{
+		LowerValue(StageSwitch->Args[CurrentStage]);
+	}
+
+	void LowerHardwarePartialDerivative(const MIR::FHardwarePartialDerivative* StageSwitch)
+	{
+		Printer << (StageSwitch->Axis == MIR::EDerivativeAxis::X ? "ddx(" : "ddy(") << LowerValue(StageSwitch->Arg) << ")";
+	}
+
 	/* Finalization */
 
 	void GenerateTemplateStringParameters(TMap<FString, FString>& Params)
@@ -831,12 +835,12 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 
 		// "Normal" is treated in a special way because the rest of the attributes may lead back to reading it.
 		// Therefore, in the way MaterialTemplate.ush is structured, it needs to be evaluated before other attributes.
-		Params.Add(TEXT("calc_pixel_material_inputs_analytic_derivatives_normal"), EvaluateNormalMaterialAttributeHLSL);
-		Params.Add(TEXT("calc_pixel_material_inputs_normal"), EvaluateNormalMaterialAttributeHLSL);
+		Params.Add(TEXT("calc_pixel_material_inputs_analytic_derivatives_normal"), EvaluateNormalMaterialAttributeHLSL[MIR::Stage_Compute]);
+		Params.Add(TEXT("calc_pixel_material_inputs_normal"), EvaluateNormalMaterialAttributeHLSL[MIR::Stage_Pixel]);
 
 		// Then the other other attributes.
-		Params.Add(TEXT("calc_pixel_material_inputs_analytic_derivatives_other_inputs"), EvaluateOtherMaterialAttributesHLSL);
-		Params.Add(TEXT("calc_pixel_material_inputs_other_inputs"), EvaluateOtherMaterialAttributesHLSL);
+		Params.Add(TEXT("calc_pixel_material_inputs_analytic_derivatives_other_inputs"), EvaluateOtherMaterialAttributesHLSL[MIR::Stage_Compute]);
+		Params.Add(TEXT("calc_pixel_material_inputs_other_inputs"), EvaluateOtherMaterialAttributesHLSL[MIR::Stage_Pixel]);
 		
 		// MaterialAttributes
 		TArray<FGuid> OrderedVisibleAttributes = FMaterialAttributeDefinitionMap::GetOrderedVisibleAttributeList();
@@ -1058,7 +1062,8 @@ void FMaterialIRToHLSLTranslation::Run(TMap<FString, FString>& OutParameters, FS
 	FTranslator Translator{ *this };
 	Translator.GeneratePixelAttributesHLSL();
 	Translator.GenerateVertexStageHLSL();
-	Translator.GenerateFragmentStageHLSL();
+	Translator.GenerateOtherStageHLSL(MIR::Stage_Pixel);
+	Translator.GenerateOtherStageHLSL(MIR::Stage_Compute);
 	Translator.GenerateTemplateStringParameters(OutParameters);
 	Translator.GetShaderCompilerEnvironment(OutEnvironment);
 }

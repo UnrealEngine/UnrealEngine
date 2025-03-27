@@ -902,7 +902,7 @@ static void BuildTextureSampleExpression(MIR::FValue* Texture, UMaterialExpressi
 			MipValue = Emitter.EmitOperator(MIR::BO_Add, MipValue, Emitter.EmitExternalInput(MIR::EExternalInput::ViewMaterialTextureMipBias));
 		}
 	}
-	else
+	else if (Expr->MipValueMode == TMVM_Derivative)
 	{
 		check(Expr->MipValueMode = TMVM_Derivative);
 		TexCoordsDdx = Emitter.EmitConstruct(TexCoords->Type, Emitter.Input(&Expr->CoordinatesDX));
@@ -1227,6 +1227,16 @@ void UMaterialExpressionPixelNormalWS::Build(MIR::FEmitter& Emitter)
 {
 	MIR::FValue* Output = Emitter.EmitInlineHLSL(MIR::FPrimitiveType::GetFloat3(), "Parameters.WorldNormal", {}, MIR::EGraphProperties::ReadsPixelNormal);
 	Emitter.Output(0, Output);
+}
+
+void UMaterialExpressionDDX::Build(MIR::FEmitter& Emitter)
+{
+	Emitter.Output(0, Emitter.EmitPartialDerivative(Emitter.Input(&Value), MIR::EDerivativeAxis::X));
+}
+
+void UMaterialExpressionDDY::Build(MIR::FEmitter& Emitter)
+{
+	Emitter.Output(0, Emitter.EmitPartialDerivative(Emitter.Input(&Value), MIR::EDerivativeAxis::Y));
 }
 
 #endif // WITH_EDITOR

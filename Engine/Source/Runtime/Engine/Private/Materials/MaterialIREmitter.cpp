@@ -481,6 +481,24 @@ FValue* FEmitter::EmitConstantFloatScalar(TFloat InX)
 	return EmitPrototype(this, Scalar);
 }
 
+FValue* FEmitter::EmitConstantIntScalar(TInteger InX)
+{
+	FConstant Scalar = MakePrototype<FConstant>(FPrimitiveType::GetScalar(ScalarKind_Int));
+	Scalar.Integer = InX;
+	return EmitPrototype(this, Scalar);
+}
+
+FValue* FEmitter::EmitConstantScalar(EScalarKind Kind, TFloat FromFloat)
+{
+	switch (Kind)
+	{
+		case ScalarKind_Bool: return EmitConstantBoolScalar(FromFloat != 0.0f);
+		case ScalarKind_Int: return EmitConstantIntScalar(TInteger(FromFloat));
+		case ScalarKind_Float: return EmitConstantFloatScalar(FromFloat);
+		default: UE_MIR_UNREACHABLE();
+	}
+}
+
 FValue* FEmitter::EmitConstantFloat2(const FVector2f& InValue)
 {
 	FValue* X = EmitConstantFloatScalar(InValue.X);
@@ -503,13 +521,6 @@ FValue* FEmitter::EmitConstantFloat4(const FVector4f& InValue)
 	FValue* Z = EmitConstantFloatScalar(InValue.Z);
 	FValue* W = EmitConstantFloatScalar(InValue.W);
 	return EmitVector4(X, Y, Z, W);
-}
-
-FValue* FEmitter::EmitConstantIntScalar(TInteger InX)
-{
-	FConstant Scalar = MakePrototype<FConstant>(FPrimitiveType::GetScalar(ScalarKind_Int));
-	Scalar.Integer = InX;
-	return EmitPrototype(this, Scalar);
 }
 
 FValue* FEmitter::EmitConstantInt2(const FIntVector2& InValue)
@@ -820,17 +831,43 @@ FValue* FEmitter::EmitCustomPrimitiveData(uint32 PrimitiveDataIndex)
 	return nullptr;
 }
 
+FValue* FEmitter::EmitStageSwitch(const FType* Type, TConstArrayView<FValue*> ValuePerStage)
+{
+	check(ValuePerStage.Num() <= NumStages);
+	FStageSwitch Prototype = MakePrototype<FStageSwitch>(Type);
+	for (int i = 0; i < ValuePerStage.Num(); ++i)
+	{
+		Prototype.Args[i] = ValuePerStage[i];
+	}
+	return EmitPrototype(this, Prototype);
+}
+
 FSetMaterialOutput* FEmitter::EmitSetMaterialOutput(EMaterialProperty InProperty, FValue* Arg)
 {
-	EStage PropertyStage = GetMaterialOutputStage(InProperty);
-
 	FSetMaterialOutput Proto = MakePrototype<FSetMaterialOutput>(nullptr);
-	Proto.Block[PropertyStage]	= Module->RootBlock[PropertyStage];
 	Proto.Property  			= InProperty;
 	Proto.Arg 					= Arg;
 
+	// Initialize the instruction block to the root of each stage it is evaluated in.
+	for (int i = 0; i < NumStages; ++i)
+	{
+		if (MaterialOutputEvaluatesInStage(InProperty, (EStage)i))
+		{
+			Proto.Block[i]	= Module->RootBlock[i];
+		}
+	}
+
+	// Make the instruction
 	FSetMaterialOutput* Instr = static_cast<FSetMaterialOutput*>(EmitPrototype(this, Proto));
-	Module->Outputs[PropertyStage].Add(Instr);
+
+	// Add the instruction to list of outputs of the stages it is evaluated in.
+	for (int i = 0; i < NumStages; ++i)
+	{
+		if (MaterialOutputEvaluatesInStage(InProperty, (EStage)i))
+		{
+			Module->Outputs[i].Add(Instr);
+		}
+	}
 
 	return Instr;
 }
@@ -1205,8 +1242,8 @@ static const FOperatorSignature* GetOperatorSignature(EOperator Op)
 		const FOperatorSignature UnaryArithmetic = { { OPTF_Arithmetic }, ORT_FirstArgumentType };
 		const FOperatorSignature BinaryArithmetic = { { OPTF_CastToCommonArithmetic, OPTF_CastToCommonArithmetic }, ORT_FirstArgumentType };
 		const FOperatorSignature TernaryArithmetic = { { OPTF_CastToCommonArithmetic, OPTF_CastToCommonArithmetic, OPTF_CastToCommonArithmetic }, ORT_FirstArgumentType };
-		const FOperatorSignature BinaryComparison = { { OPTF_Any, OPTF_AsFirstArgument }, ORT_BooleanWithFirstArgumentDimensions };
-		const FOperatorSignature BinaryLogical = { { OPTF_Boolean, OPTF_AsFirstArgument }, ORT_FirstArgumentType };
+		const FOperatorSignature BinaryArithmeticComparison = { { OPTF_CastToCommonArithmetic, OPTF_CastToCommonArithmetic }, ORT_BooleanWithFirstArgumentDimensions };
+		const FOperatorSignature BinaryLogical = { { OPTF_Boolean | OPTF_CastToCommon, OPTF_Boolean | OPTF_CastToCommon }, ORT_FirstArgumentType };
 
 		static FOperatorSignature S[MIR::OperatorCount];
 		S[UO_Negate] 				= UnaryArithmetic;
@@ -1231,12 +1268,12 @@ static const FOperatorSignature* GetOperatorSignature(EOperator Op)
 		S[UO_Sqrt]					= UnaryArithmetic;
 		S[UO_Tan] 					= UnaryArithmetic;
 		S[UO_Truncate] 				= UnaryArithmetic;
-		S[BO_GreaterThan] 			= BinaryComparison;
-		S[BO_GreaterThanOrEquals]	= BinaryComparison;
-		S[BO_LessThan]				= BinaryComparison;
-		S[BO_LessThanOrEquals]		= BinaryComparison;
-		S[BO_Equals]				= BinaryComparison;
-		S[BO_NotEquals]				= BinaryComparison;
+		S[BO_GreaterThan] 			= BinaryArithmeticComparison;
+		S[BO_GreaterThanOrEquals]	= BinaryArithmeticComparison;
+		S[BO_LessThan]				= BinaryArithmeticComparison;
+		S[BO_LessThanOrEquals]		= BinaryArithmeticComparison;
+		S[BO_Equals]				= { { OPTF_CastToCommon, OPTF_CastToCommon }, ORT_BooleanWithFirstArgumentDimensions };
+		S[BO_NotEquals]				= { { OPTF_CastToCommon, OPTF_CastToCommon }, ORT_BooleanWithFirstArgumentDimensions };
 		S[BO_Add] 					= BinaryArithmetic;
 		S[BO_Subtract] 				= BinaryArithmetic;
 		S[BO_Multiply] 				= BinaryArithmetic;
@@ -1998,6 +2035,329 @@ const FType* FEmitter::TryGetCommonType(const FType* A, const FType* B)
 	EScalarKind ScalarKind = FMath::Max(PrimitiveA->ScalarKind, PrimitiveB->ScalarKind);
 	int32 NumRows = FMath::Max(PrimitiveA->NumRows, PrimitiveB->NumRows);
 	return FPrimitiveType::Get(ScalarKind, NumRows, 1);
+}
+
+FValue* FEmitter::EmitPartialDerivative(FValue* Value, EDerivativeAxis Axis)
+{
+	// Any operation on poison arguments is a poison.
+	if (Value->IsPoison())
+	{
+		return FPoison::Get();
+	}
+
+	// Differentiation is only valid on primitive types.
+	const MIR::FPrimitiveType* ValuePrimitiveType = Value->Type->AsPrimitive();
+	if (!ValuePrimitiveType || !ScalarKindIsAnyFloat(ValuePrimitiveType->ScalarKind))
+	{
+		Errorf(TEXT("Trying to differentiate a value of type `%s` is invalid. Expected a float type."), Value->Type->GetSpelling().GetData());
+		return FPoison::Get();
+	}
+
+	// Make the hardware derivative instruction.
+	FHardwarePartialDerivative HwDerivativeProto = MakePrototype<FHardwarePartialDerivative>(Value->Type);
+	HwDerivativeProto.Arg = Value;
+	HwDerivativeProto.Axis = Axis;
+	FValue* HwDerivative = EmitPrototype(this, HwDerivativeProto);
+
+	// Compute the analytical derivative for stages that don't support hardware derivatives.
+	FValue* AnalyticalDerivative = EmitAnalyticalPartialDerivative(Value, Axis);
+
+	// Emit the stage switch instruction so that hardware derivatives are used on stages
+	// that support it and analytical deriatives in the other stages.
+	FValue* StageValues[NumStages] = {};
+	for (int i = 0; i < NumStages; ++i)
+	{
+		StageValues[i] = (i == Stage_Pixel) ? HwDerivative : AnalyticalDerivative;
+	}
+	return EmitStageSwitch(Value->Type, StageValues);
+}
+
+static FValue* DifferentiateExternalInput(FEmitter& Emitter, FExternalInput* ExternalInput, EDerivativeAxis Axis)
+{
+	// Texture coordinate external inputs have their own matching DDX/DDY inputs.
+	int32 TexCoordIndex = ExternalInputToTexCoordIndex(ExternalInput->Id);
+	if (TexCoordIndex < TexCoordMaxNum)
+	{
+		EExternalInput PartialDerivativeExternalInput = (Axis == EDerivativeAxis::X) 
+			? EExternalInput((int32)EExternalInput::TexCoord0_Ddx + TexCoordIndex)
+			: EExternalInput((int32)EExternalInput::TexCoord0_Ddy + TexCoordIndex);
+
+		return Emitter.EmitExternalInput(PartialDerivativeExternalInput);
+	}
+
+	// All other inputs are assumed constant.
+	const MIR::FPrimitiveType* PrimType = static_cast<const MIR::FPrimitiveType*>(ExternalInput->Type);
+	return Emitter.EmitConstruct(PrimType, Emitter.EmitConstantScalarZero(PrimType->ScalarKind));
+}
+
+static FValue* DifferentiateOperator(FEmitter& Emitter, FOperator* Op, EDerivativeAxis Axis)
+{
+	const MIR::FPrimitiveType* PrimType = static_cast<const MIR::FPrimitiveType*>(Op->Type);
+
+	// Considering an operator acting on f(x), g(x) and h(x) arguments (e.g. "f(x) + g(x)"),
+	// calculate base terms and 
+	FValue* F = Op->AArg;
+	FValue* G = Op->BArg;
+	FValue* H = Op->CArg;
+	FValue* dF = F && !F->Type->IsBoolean() ? Emitter.EmitAnalyticalPartialDerivative(F, Axis) : nullptr; // Note: select's first argument is a boolean, avoid making the derivative then
+	FValue* dG = G ? Emitter.EmitAnalyticalPartialDerivative(G, Axis) : nullptr;
+	FValue* dH = H ? Emitter.EmitAnalyticalPartialDerivative(H, Axis) : nullptr;
+
+	// Convenience local functions as multiplications and division operations are common in derivatives.
+	auto Zero = [&Emitter, PrimType] () { return Emitter.EmitConstantScalarZero(PrimType->ScalarKind); };
+	auto One = [&Emitter, PrimType] () { return Emitter.EmitConstantScalarOne(PrimType->ScalarKind); };
+	auto Constant = [&Emitter, PrimType] (TFloat FromFloat) { return Emitter.EmitConstantScalar(PrimType->ScalarKind, FromFloat); };
+	auto Neg = [&Emitter] (FValue* A) { return Emitter.EmitOperator(UO_Negate, A); };
+	auto Add = [&Emitter] (FValue* A, FValue* B) { return Emitter.EmitOperator(BO_Add, A, B); };
+	auto Sub = [&Emitter] (FValue* A, FValue* B) { return Emitter.EmitOperator(BO_Subtract, A, B); };
+	auto Mul = [&Emitter] (FValue* A, FValue* B) { return Emitter.EmitOperator(BO_Multiply, A, B); };
+	auto Div = [&Emitter] (FValue* A, FValue* B) { return Emitter.EmitOperator(BO_Divide, A, B); };
+	auto Sqrt = [&Emitter] (FValue* A) { return Emitter.EmitOperator(UO_Sqrt, A); };
+	
+	// Some constants
+	constexpr TFloat Ln2 = 0.69314718055994530941723212145818;
+	constexpr TFloat Ln10 = 2.3025850929940456840179914546844;
+	
+	switch (Op->Op)
+	{
+		// d/dx -f(x) = -f'(x)
+		case UO_Negate:
+			return Neg(dF);
+
+		// d/dx |f(x)| = f(x) f'(x) / |f(x)|
+		case UO_Abs:
+			return Div(Mul(F, dF), Op);
+
+		// d/dx arccos(f(x)) = -1 / sqrt(1 - f(x)^2) * f'(x)
+		case UO_ACos:
+			return Neg(Div(dF, Sqrt(Sub(One(), Mul(F, F)))));
+
+		// d/dx arcsin(f(x)) = 1 / sqrt(1 - f(x)^2) * f'(x)
+		case UO_ASin:
+			return Div(dF, Sqrt(Sub(One(), Mul(F, F))));
+
+		// d/dx arctan(f(x)) = 1 / (1 + f(x)^2) * f'(x)
+		case UO_ATan:
+			return Div(dF, Add(One(), Mul(F, F)));
+
+		// d/dx cos(f(x)) = -sin(f(x)) * f'(x)
+		case UO_Cos:
+			return Neg(Mul(Emitter.EmitOperator(UO_Sin, F), dF));
+
+		// d/dx e^f(x) = e^f(x) * f'(x)
+		case UO_Exponential:
+			return Mul(Op, dF);
+
+		// d/dx 2^f(x) = ln(2) * 2^f(x) * f'(x)
+		case UO_Exponential2:
+			return Mul(Mul(Constant(Ln2), Op), dF);
+
+		// d/dx frac(f(x)) = f'(x), since frac(x) = x - floor(x)
+		case UO_Frac:
+			return dF;
+
+		// d/dx |f(x)| (length in vector case) = f(x) f'(x) / |f(x)|
+		case UO_Length:
+			return Div(Mul(F, dF), Op);
+
+		// d/dx log(f(x)) = 1 / f(x) * f'(x)
+		case UO_Logarithm:
+			return Div(dF, F);
+
+		// d/dx log2(f(x)) = 1 / (f(x) * ln(2)) * f'(x)
+		case UO_Logarithm2:
+			return Div(dF, Mul(F, Constant(Ln2)));
+
+		// d/dx log10(f(x)) = 1 / (f(x) * ln(10)) * f'(x)
+		case UO_Logarithm10:
+			return Div(dF, Mul(F, Constant(Ln10)));
+
+		// d/dx saturate(f(x)) = f'(x) if f(x) is inside (0-1) range, 0 otherwise
+		case UO_Saturate:
+			return Emitter.EmitOperator(TO_Select,
+						Emitter.EmitOperator(BO_And,
+							Emitter.EmitOperator(BO_LessThan, Zero(), F), // 0 < f(x)
+							Emitter.EmitOperator(BO_LessThan, F, One())), // f(x) < 1
+						dF, Zero());
+
+		// d/dx sin(f(x)) = cos(f(x)) * f'(x)
+		case UO_Sin:
+			return Mul(Emitter.EmitOperator(UO_Cos, F), dF);
+
+		// d/dx sqrt(f(x)) = 1 / (2 * sqrt(f(x))) * f'(x)
+		case UO_Sqrt:
+			return Div(dF, Mul(Emitter.EmitConstantScalar(PrimType->ScalarKind, 2), Sqrt(F)));
+
+		// d/dx tan(f(x)) = 1 / cos^2(f(x)) * f'(x)
+		case UO_Tan:
+		{
+			FValue* CosVal = Emitter.EmitOperator(UO_Cos, F);
+			return Div(dF, Mul(CosVal, CosVal));
+		}
+
+		// These functions are piecewise constant, that is mostly constant with some
+		// discontinuities. We assume they're always constant, as they're not differentiable
+		// at the discontinuities.
+		case UO_Ceil:
+		case UO_Floor:
+		case UO_Round:
+		case UO_Truncate:
+			return Zero();
+
+		// d/dx (f(x) + g(x)) = f'(x) + g'(x)
+		case BO_Add:
+			return Add(dF, dG);
+
+		// d/dx (f(x) - g(x)) = f'(x) - g'(x)
+		case BO_Subtract:
+			return Sub(dF, dG);
+
+		// d/dx (f(x) * g(x)) = f'(x) * g(x) + f(x) * g'(x)
+		case BO_Multiply:
+			return Add(Mul(dF, G), Mul(F, dG));
+
+		// d/dx (f(x) / g(x)) = (f'(x) * g(x) - f(x) * g'(x)) / g(x)^2
+		case BO_Divide:
+			return Div(Sub(Mul(dF, G), Mul(F, dG)), Mul(G, G));
+
+		// fmod(f(x), g(x)) = f(x) - g(x) * floor(f(x) / g(x)).
+		// Thus:
+		//     d/dx fmod(f(x), g(x)) = f'(x) - g(x) * floor(f(x) / g(x))
+		// since `floor` is piecewise constant.
+		case BO_Fmod:
+			return Sub(dF, Mul(dG, Emitter.EmitOperator(UO_Floor, Div(F, G))));
+
+		// d/dx max(f(x), g(x)) = f'(x) if f(x) > g(x), else g'(x)
+		case BO_Max:
+			return Emitter.EmitOperator(TO_Select,
+						Emitter.EmitOperator(BO_GreaterThan, F, G),
+						dF,
+						dG);
+
+		// d/dx min(f(x), g(x)) = f'(x) if f(x) < g(x), else g'(x)
+		case BO_Min:
+			return Emitter.EmitOperator(TO_Select,
+						Emitter.EmitOperator(BO_LessThan, F, G),
+						dF,
+						dG);
+
+		// The multiplication rule applies for the dot product too.
+		// d/dx (f(x) • g(x)) = f'(x) • g(x) + f(x) • g'(x)
+		case BO_Dot:
+			return Add(Emitter.EmitOperator(BO_Dot, dF, G), 
+					   Emitter.EmitOperator(BO_Dot, F, dG));
+
+		
+		// The multiplication rule applies for the cross product too.
+		// d/dx (f(x) × g(x)) = f'(x) × g(x) + f(x) × g'(x)
+		case BO_Cross:
+			return Add(Emitter.EmitOperator(BO_Cross, dF, G), 
+					   Emitter.EmitOperator(BO_Cross, F, dG));
+
+		// clamp(x, min, max) (F=x, min=G, max=H)
+		// The derivative is defined when x is between min and max (f'(x)). At and outside
+		// bounds, the clamp result is constant and thus the derivative is zero.
+		case TO_Clamp:
+			return Emitter.EmitOperator(TO_Select,
+				Emitter.EmitOperator(BO_And,
+					Emitter.EmitOperator(BO_LessThan, G, F),
+					Emitter.EmitOperator(BO_LessThan, F, H)),
+				dF, Zero());
+
+
+		// lerp(a, b, t) = a + t * (b - a)
+		// d/dx lerp(f(x), g(x), h(x)) = f'(x) + d/dx (h(x) * ((g(x) - f(x)))
+		// d/dx (h(x) * ((g(x) - f(x))) = h'(x) * ((g(x) - f(x))) + h(x) * (g'(x) - f'(x))
+		case TO_Lerp:
+			return Add(dF, 
+					   Add(Mul(dH, Sub(G, F)), 
+						   Mul(H, Sub(dG, dF))));
+
+		// d/dx select(cond, g(x), h(x)) ≈ select(cond, g'(x), h'(x))
+		case TO_Select:
+			return Emitter.EmitOperator(TO_Select, dG, dH);
+
+
+		// smoothstep(f(x), g(x), h(x)) = 3 z^2 - 2 z^3  with z = saturate((h - f) / (g - f))
+		case TO_Smoothstep:
+		{
+			FValue* Z  = Emitter.EmitOperator(UO_Saturate, Div(Sub(H, F), Sub(G, F)));
+			FValue* dZ = Emitter.EmitAnalyticalPartialDerivative(Z, Axis);
+			// d/dx 3 z(x)^2 - 2 z(x)^3 = 6 * z(x) * z'(x) - 6 * z(x)^2 * z'(x) = 6 * (z(x) - z(x)^2) * z'(x)
+			return Mul(dZ, Mul(Constant(6), Sub(Z, Mul(Z, Z))));
+		}
+
+		default:
+			UE_MIR_UNREACHABLE();
+	}
+}
+
+FValue* FEmitter::EmitAnalyticalPartialDerivative(FValue* Value, EDerivativeAxis Axis)
+{
+	// Any operation on poison arguments is a poison.
+	if (Value->IsPoison())
+	{
+		return FPoison::Get();
+	}
+
+	// Differentiation is only valid on primitive types.
+	const MIR::FPrimitiveType* ValuePrimitiveType = Value->Type->AsPrimitive();
+	if (!ValuePrimitiveType || !ScalarKindIsAnyFloat(ValuePrimitiveType->ScalarKind))
+	{
+		Errorf(TEXT("Trying to differentiate a value of type `%s` is invalid. Expected a float type."), Value->Type->GetSpelling().GetData());
+		return FPoison::Get();
+	}
+
+	switch (Value->Kind)
+	{
+		case MIR::VK_ExternalInput:
+			return DifferentiateExternalInput(*this, static_cast<FExternalInput*>(Value), Axis);
+
+		case MIR::VK_Dimensional:
+		{
+			TConstArrayView<FValue*> ValueComponents = Value->As<FDimensional>()->GetComponents();
+			FDimensional* Derivative = NewDimensionalValue(this, ValuePrimitiveType);
+			TArrayView<FValue*> DerivativeComponents = Derivative->GetMutableComponents();
+			for (int32 i = 0; i < ValueComponents.Num(); ++i)
+			{
+				DerivativeComponents[i] = EmitAnalyticalPartialDerivative(ValueComponents[i], Axis);
+			}
+			return Derivative;
+		}
+
+		case MIR::VK_Operator:
+			return DifferentiateOperator(*this, static_cast<FOperator*>(Value), Axis);
+		
+		case MIR::VK_Branch:
+		{
+			FBranch* Branch = Value->As<FBranch>();
+			return EmitBranch(Branch->ConditionArg,
+				EmitAnalyticalPartialDerivative(Branch->TrueArg, Axis),
+				EmitAnalyticalPartialDerivative(Branch->FalseArg, Axis));
+		}
+
+		case MIR::VK_Subscript:
+		{
+			FSubscript* Subscript = Value->As<FSubscript>();
+			return EmitSubscript(EmitAnalyticalPartialDerivative(Subscript->Arg, Axis), Subscript->Index);
+		}
+
+		case MIR::VK_Cast:
+		{
+			FCast* Cast = Value->As<FCast>();
+			return EmitConstruct(Cast->Type, EmitAnalyticalPartialDerivative(Cast->Arg, Axis));
+		}
+
+		// These values are uniform (constant), thus their value is always zero.
+		case MIR::VK_Constant:
+		case MIR::VK_UniformParameter:
+		case MIR::VK_TextureSample:
+		case MIR::VK_InlineHLSL:
+			return EmitConstruct(ValuePrimitiveType, EmitConstantScalarZero(ValuePrimitiveType->ScalarKind));
+
+		default:
+			UE_MIR_UNREACHABLE();
+	}
 }
 
 const FType* FEmitter::GetCommonType(const FType* A, const FType* B)

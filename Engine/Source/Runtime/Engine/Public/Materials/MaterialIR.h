@@ -19,13 +19,19 @@ enum EStage
 {
 	Stage_Vertex,
 	Stage_Pixel,
+	Stage_Compute,
 	NumStages
 };
 
 /**
- * @brief Returns the stage in which specified material property shall be evaluated.
+ * Returns the string representation of given stage.
  */
-EStage GetMaterialOutputStage(EMaterialProperty Property);
+const TCHAR* LexToString(EStage Stage);
+
+/**
+ * @brief Returns whether specified property is evaluated in specified stage.
+ */
+bool MaterialOutputEvaluatesInStage(EMaterialProperty Property, EStage Stage);
 
 /**
  * @brief A collection of bit flags for a specific Value instance.
@@ -40,14 +46,17 @@ enum class EValueFlags : uint8
 	/** Value has been analyzed for the pixel stage. */
 	AnalyzedForStagePixel = 1 << 1,
 
+	/** Value has been analyzed for the compute stage. */
+	AnalyzedForStageCompute = 1 << 2,
+
 	/** Mask that includes all "analyzed in stage" flags. */
-	AnalyzedInAnyStageMask = AnalyzedForStageVertex | AnalyzedForStagePixel,
+	AnalyzedInAnyStageMask = AnalyzedForStageVertex | AnalyzedForStagePixel | AnalyzedForStageCompute,
 
 	/** Whether to skip substution of abstract tokens like "<PREV>". Only true for custom nodes. */
-	SubstituteTagsInInlineHLSL = 1 << 2,
+	SubstituteTagsInInlineHLSL = 1 << 3,
 
 	/** Whether 'FInlineHLSL::Code' field is used. Otherwise, 'ExternalCodeDeclaration' is used. */
-	HasDynamicHLSLCode = 1 << 3, 
+	HasDynamicHLSLCode = 1 << 4, 
 };
 
 ENUM_CLASS_FLAGS(EValueFlags);
@@ -99,6 +108,8 @@ enum EValueKind
 	VK_Cast,
 	VK_TextureSample,
 	VK_InlineHLSL,
+	VK_StageSwitch,
+	VK_HardwarePartialDerivative,
 
 	VK_InstructionEnd,
 };
@@ -172,13 +183,20 @@ struct FValue
 	bool IsA(EValueKind InKind) const;
 
 	/**
-	 * Gets the immutable array of this value uses.
+	 * Gets the immutable array of all this value uses.
 	 * 
 	 * An use is another value referenced by this one (e.g. the operands of a binary expression).
 	 * 
 	 * @return The immutable array of uses.
 	 */
 	TConstArrayView<FValue*> GetUses() const;
+	
+	/**
+	 * Gets the immutable array of this value uses filtered for a specific stage stage.
+	 * 
+	 * @return The immutable array of uses.
+	 */
+	TConstArrayView<FValue*> GetUsesForStage(MIR::EStage Stage) const;
 
 	/** @return Whether this value is poison. */
 	bool IsPoison() const;
@@ -357,6 +375,9 @@ struct FConstant : TValue<VK_Constant>
 	}
 };
 
+/**
+ * @brief Enumeration of all supported material external inputs.
+ */
 enum class EExternalInput
 {
 	None,
@@ -393,8 +414,11 @@ enum class EExternalInput
 	Count,
 };
 
+/** The number of texcoord external input groups (uv, ddx, ddy). */
+static constexpr int32 TexCoordGroups = 3;
+
 /** Maximum number of supported texture coordinates. */
-static constexpr int TexCoordMaxNum = 8;
+static constexpr int32 TexCoordMaxNum = 8;
 
 /** @return The string representation of given given external input. */
 const TCHAR* LexToString(EExternalInput Input);
@@ -403,10 +427,13 @@ const TCHAR* LexToString(EExternalInput Input);
 const FType* GetExternalInputType(EExternalInput Id);
 
 /** Converts the given texture coordinate index to its corresponding external input mapping. */
-MIR::EExternalInput TexCoordIndexToExternalInput(int TexCoordIndex);
+MIR::EExternalInput TexCoordIndexToExternalInput(int32 TexCoordIndex);
 
 /** @return Whether the given external is a texture coordinate. */
 bool IsExternalInputTexCoord(EExternalInput Id);
+
+/** @return The index of the specified texture coordinates external input.  */
+int32 ExternalInputToTexCoordIndex(EExternalInput Id);
 
 /** @return Whether the given external is a texture coordinate ddx. */
 bool IsExternalInputTexCoordDdx(EExternalInput Id);
@@ -415,7 +442,7 @@ bool IsExternalInputTexCoordDdx(EExternalInput Id);
 bool IsExternalInputTexCoordDdy(EExternalInput Id);
 
 /**
- * It represents an external input (like texture coordinates) value.
+ * @brief It represents an external input (like texture coordinates) value.
  */
 struct FExternalInput : TValue<VK_ExternalInput>
 {
@@ -423,7 +450,7 @@ struct FExternalInput : TValue<VK_ExternalInput>
 };
 
 /**
- * It represents a texture object value. 
+ * @brief It represents a texture object value. 
  */
 struct FTextureObject : TValue<VK_TextureObject>
 {
@@ -439,7 +466,7 @@ struct FTextureObject : TValue<VK_TextureObject>
 };
 
 /**
- * It represents a material uniform parameter.
+ * @brief It represents a material uniform parameter.
  */
 struct FUniformParameter: TValue<VK_UniformParameter>
 {
@@ -454,11 +481,10 @@ struct FUniformParameter: TValue<VK_UniformParameter>
 	uint32 Analysis_UniformParameterIndex;
 };
 
-
-/* Instructions */
+/*------------------------------------ Instructions ------------------------------------*/
 
 /**
- * A block of instructions.
+ * @brief A block of instructions.
  * 
  * A block is a sequence of instructions in order of execution. Blocks are organized in a
  * tree-like structure, used to model blocks nested inside other blocks.
@@ -548,7 +574,7 @@ struct TDimensional : FDimensional
 };
 
 /**
- * This instruction sets material attribute (i.e., "BaseColor") to its value.
+ * @brief Instruction that sets material attribute (i.e., "BaseColor") to its value.
  */
 struct FSetMaterialOutput : TInstruction<VK_SetMaterialOutput, 1>
 {
@@ -773,6 +799,41 @@ struct FTextureSample : TInstruction<VK_TextureSample, 5>
 
 	/** The sampler type to use for sampling. */
 	EMaterialSamplerType SamplerType;
+};
+
+/**
+ * @brief Utility value for selecting a different value based on the execution stage.
+ */
+struct FStageSwitch : TInstruction<VK_StageSwitch, 1>
+{
+	FValue* Args[NumStages];
+};
+
+/**
+ * @brief Specifies the axis for computing screen-space derivatives.
+ *
+ * This enum is used to indicate whether a partial derivative should be taken 
+ * along the X or Y screen-space direction, corresponding to HLSL's ddx and ddy
+ * functions.
+ */
+enum class EDerivativeAxis
+{
+	X, // Corresponding to d/dx
+	Y, // Corresponding to d/dy
+};
+
+/**
+ * @brief Instruction that maps to hardware ddx()/ddy().
+ * 
+ * @remark This is only available in stages that support hardware derivatives (e.g. pixel shader)
+ */
+struct FHardwarePartialDerivative : TInstruction<VK_HardwarePartialDerivative, 1>
+{
+	/** The value argument of ddx()/ddy() */
+	FValue* Arg;
+
+	/** The direction of partial derivative */
+	EDerivativeAxis Axis;
 };
 
 } // namespace MIR

@@ -9,18 +9,37 @@
 namespace MIR
 {
 
-EStage GetMaterialOutputStage(EMaterialProperty Property)
+const TCHAR* LexToString(EStage Stage)
 {
-	return Property == MP_WorldPositionOffset ? MIR::Stage_Vertex : MIR::Stage_Pixel;
+	switch (Stage)
+	{
+		case Stage_Vertex:	return TEXT("Vertex");
+		case Stage_Pixel: 	return TEXT("Pixel");
+		case Stage_Compute: return TEXT("Compute");
+		case NumStages: UE_MIR_UNREACHABLE();
+	}
+	return nullptr;
+}
+
+bool MaterialOutputEvaluatesInStage(EMaterialProperty Property, EStage Stage)
+{
+	if (Property == MP_WorldPositionOffset)
+	{
+		return Stage == Stage_Vertex;
+	}
+	else
+	{
+		return Stage != Stage_Vertex;
+	}
 }
 
 const TCHAR* LexToString(EValueKind Kind)
 {
 	switch (Kind)
 	{
+		case VK_Poison: return TEXT("Poison");
 		case VK_Constant: return TEXT("Constant");
 		case VK_ExternalInput: return TEXT("ExternalInput");
-		case VK_InlineHLSL: return TEXT("ExternalCode");
 		case VK_TextureObject: return TEXT("TextureObject");
 		case VK_UniformParameter: return TEXT("UniformParameter");
 		case VK_Dimensional: return TEXT("Dimensional");
@@ -30,8 +49,15 @@ const TCHAR* LexToString(EValueKind Kind)
 		case VK_Subscript: return TEXT("Subscript");
 		case VK_Cast: return TEXT("Cast");
 		case VK_TextureSample: return TEXT("TextureSample");
-		default: UE_MIR_UNREACHABLE();
-	};
+		case VK_InlineHLSL: return TEXT("ExternalCode");
+		case VK_StageSwitch: return TEXT("StageSwitch");
+		case VK_HardwarePartialDerivative: return TEXT("HardwarePartialDerivative");
+		/* invalid entries */
+		case VK_InstructionBegin:
+		case VK_InstructionEnd:
+			UE_MIR_UNREACHABLE();
+	}
+	return nullptr;
 }
 
 bool FValue::IsAnalyzed(EStage Stage) const
@@ -68,20 +94,27 @@ uint32 FValue::GetSizeInBytes() const
 {
 	switch (Kind)
 	{
+		case VK_Poison: return sizeof(FPoison);
 		case VK_Constant: return sizeof(FConstant);
 		case VK_ExternalInput: return sizeof(FExternalInput);
-		case VK_InlineHLSL: return sizeof(FInlineHLSL);
 		case VK_TextureObject: return sizeof(FTextureObject);
 		case VK_UniformParameter: return sizeof(FUniformParameter);
+		case VK_Dimensional: return sizeof(FDimensional) + sizeof(FValue*) * static_cast<const FDimensional*>(this)->GetComponents().Num();
 		case VK_SetMaterialOutput: return sizeof(FSetMaterialOutput);
 		case VK_Operator: return sizeof(FOperator);
-		case VK_Dimensional: return sizeof(FDimensional) + sizeof(FValue*) * static_cast<const FDimensional*>(this)->GetComponents().Num();
 		case VK_Branch: return sizeof(FBranch);
 		case VK_Subscript: return sizeof(FSubscript);
 		case VK_Cast: return sizeof(FCast);
 		case VK_TextureSample: return sizeof(FTextureSample);
-		default: UE_MIR_UNREACHABLE();
+		case VK_InlineHLSL: return sizeof(FInlineHLSL);
+		case VK_StageSwitch: return sizeof(FStageSwitch);
+		case VK_HardwarePartialDerivative: return sizeof(FHardwarePartialDerivative);
+		/* invalid entries */
+		case VK_InstructionBegin:
+		case VK_InstructionEnd:
+			UE_MIR_UNREACHABLE();
 	}
+	return 0;
 }
 
 bool FValue::IsA(EValueKind InKind) const
@@ -163,8 +196,29 @@ TConstArrayView<FValue*> FValue::GetUses() const
 			return {}; // @todo-laura.hermanns - Add input arguments as soon as external code expressions support parameters
 		}
 
+		case VK_StageSwitch:
+		{
+			auto This = static_cast<const FStageSwitch*>(this);
+			return { This->Args, FStageSwitch::NumUses * NumStages };
+		}
+
+		case VK_HardwarePartialDerivative:
+		{
+			auto This = static_cast<const FHardwarePartialDerivative*>(this);
+			return { &This->Arg, FHardwarePartialDerivative::NumUses };
+		}
+
 		default: UE_MIR_UNREACHABLE();
 	}
+}
+
+TConstArrayView<FValue*> FValue::GetUsesForStage(MIR::EStage Stage) const
+{
+	if (const FStageSwitch* This = As<FStageSwitch>())
+	{
+		return { &This->Args[int32(Stage)], FStageSwitch::NumUses };
+	}
+	return GetUses();
 }
 
 bool FValue::IsScalar() const
@@ -390,7 +444,7 @@ const FType* GetExternalInputType(EExternalInput Id)
 	}
 }
 
-MIR::EExternalInput TexCoordIndexToExternalInput(int TexCoordIndex)
+MIR::EExternalInput TexCoordIndexToExternalInput(int32 TexCoordIndex)
 {
 	check(TexCoordIndex < TexCoordMaxNum);
 	return (MIR::EExternalInput)((int)MIR::EExternalInput::TexCoord0 + TexCoordIndex);
@@ -399,6 +453,16 @@ MIR::EExternalInput TexCoordIndexToExternalInput(int TexCoordIndex)
 bool IsExternalInputTexCoord(EExternalInput Id)
 {
 	return Id >= EExternalInput::TexCoord0 && Id <= EExternalInput::TexCoord7;
+}
+
+int32 ExternalInputToTexCoordIndex(EExternalInput Id)
+{
+	int32 IntId = int32(Id) - 1;
+	if (IntId < 0 || IntId > TexCoordMaxNum * TexCoordGroups)
+	{
+		return UINT32_MAX;
+	}
+	return IntId % TexCoordMaxNum;
 }
 
 bool IsExternalInputTexCoordDdx(EExternalInput Id)

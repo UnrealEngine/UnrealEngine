@@ -140,11 +140,12 @@ public:
 	FValue* EmitConstantTrue();
 	FValue* EmitConstantFalse();
 	FValue* EmitConstantBoolScalar(bool InX);
+	FValue* EmitConstantIntScalar(TInteger InX);
 	FValue* EmitConstantFloatScalar(TFloat InX);
+	FValue* EmitConstantScalar(EScalarKind Kind, TFloat FromFloat);
 	FValue* EmitConstantFloat2(const FVector2f& InValue);
 	FValue* EmitConstantFloat3(const FVector3f& InValue);
 	FValue* EmitConstantFloat4(const FVector4f& InValue);
-	FValue* EmitConstantIntScalar(TInteger InX);
 	FValue* EmitConstantInt2(const FIntVector2& InValue);
 	FValue* EmitConstantInt3(const FIntVector3& InValue);
 	FValue* EmitConstantInt4(const FIntVector4& InValue);
@@ -160,6 +161,16 @@ public:
 	FValue* EmitTextureObject(UTexture* Texture, EMaterialSamplerType SamplerType);
 	FValue* EmitParameter(FName Name, FMaterialParameterMetadata& Metadata, EMaterialSamplerType SamplerType = SAMPLERTYPE_Color);
 	FValue* EmitCustomPrimitiveData(uint32 PrimitiveDataIndex);
+
+	/**
+	 * Emits a StageSwitch value.
+	 * 
+	 * @param Type the type of the emitted value.
+	 * @param ValuePerStage the array of values for each MIR::EStage entry.
+	 * 
+	 * @remark ValuePerStage must have no more than MIR::NumStages elements.
+	 */
+	FValue* EmitStageSwitch(const FType* Type, TConstArrayView<FValue*> ValuePerStage);
 
 	/* Instructions */
 
@@ -187,10 +198,58 @@ public:
 	FValue* EmitInlineHLSL(const FType* Type, FString Code, EValueFlags ValueFlags = EValueFlags::None, EGraphProperties UsedGraphProperties = EGraphProperties::None);
 	FValue* EmitInlineHLSL(const FMaterialExternalCodeDeclaration* InExternalCodeDeclaration, EGraphProperties UsedGraphProperties = EGraphProperties::None);
 
+	/**
+	 * @brief Emits the partial derivative of given value.
+	 * 
+	 * This function differentiates the specified value with respect to the given axis.
+	 * If differentiation is not possible, it returns a poison value to indicate an error.
+	 * 
+	 * This API can be used regardless of the stages value will execute in. Hardware partial
+	 * derivatives will be used by default where available. If not available, the analytical
+	 * derivative will be computed instead.
+	 * 
+	 * @param Value The value to differentiate.
+	 * @param Axis The axis along which to compute the partial derivative (X for ddx, Y for ddy).
+	 * 
+	 * @return A new FValue* representing the partial derivative, or a poison value if invalid.
+	 */
+	FValue* EmitPartialDerivative(FValue* Value, EDerivativeAxis Axis);
+
+	/**
+	 * @brief Computes and emits the analytical partial derivative of a give value.
+	 * 
+	 * @param Value The value to differentiate.
+	 * @param Axis The axis along which to compute the partial derivative (X for ddx, Y for ddy).
+	 * 
+	 * @return A new FValue* representing the analytical derivative, or a poison value if invalid.
+	 */
+	FValue* EmitAnalyticalPartialDerivative(FValue* Value, EDerivativeAxis Axis);
+
 	/* Types */
 
+	/**
+	 * Tries to find a common type between A and B.
+	 * 
+	 * The trivial case is when A and B are the same type, in which case that type is
+	 * the common type. When A and B are primitive, the common type is defined as the type
+	 * with the highest dimensions between the two and with a scalar kind that follows the
+	 * progression:
+	 * 
+	 * 	bool -> int -> float
+	 * 
+	 * As an example, the common type between a float3 and a bool4 will be a float4.
+	 * 
+	 * Note that this may cause a loss of data when casting from int to float.
+	 */
 	const FType* TryGetCommonType(const FType* A, const FType* B);
+
+	/**
+	 * Gets the common type between A and B and reports an error if no such type exists.
+	 * 
+	 * @remarks See `TryGetCommonType()`.
+	 */
 	const FType* GetCommonType(const FType* A, const FType* B);
+
 
 	/* Error reporting */
 

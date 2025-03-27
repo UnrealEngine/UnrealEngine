@@ -36,10 +36,10 @@ public:
 		TBitArray<> ExternalInputUsedMask[MIR::NumStages]; 
 
 		// Number of vertex texture coordinates used.
-		int NumVertexTexCoords;
+		int32 NumVertexTexCoords;
 
 		// Number of pixel texture coordinates used.
-		int NumPixelTexCoords;
+		int32 NumPixelTexCoords;
 	};
 
 public:
