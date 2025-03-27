@@ -9,6 +9,8 @@ namespace UE::Geometry { class FDynamicMesh3; }
 
 namespace UE::Chaos::ClothAsset
 {
+	class FCollectionClothFacade;
+
 	/**
 	 * Geometry tools operating on cloth collections.
 	 */
@@ -146,6 +148,11 @@ namespace UE::Chaos::ClothAsset
 		static bool ConvertSelectionToNewGroupType(const TSharedRef<const FManagedArrayCollection>& ClothCollection, const FName& SelectionName, const FName& GroupName, TSet<int32>& OutSelectionSet);
 
 		/**
+		* Create a selection set that selects all members of a group. 
+		*/
+		static void SelectAllInGroupType(const TSharedRef<FManagedArrayCollection>& ClothCollection, const FName& SelectionName, const FName& GroupName);
+
+		/**
 		 * Transfer a vertex weight map from a source to target mesh
 		 */
 		static void TransferWeightMap(
@@ -161,5 +168,11 @@ namespace UE::Chaos::ClothAsset
 		 * Generate KinematicVertices3D set from the given MaxDistance weight map, MaxDistance values, and any additional kinematic vertices.
 		 */
 		static TSet<int32> GenerateKinematicVertices3D(const TSharedRef<FManagedArrayCollection>& ClothCollection, const FName& MaxDistanceMap, const FVector2f& MaxDistanceValues, const FName& InputKinematicVertices, float KinematicDistanceThreshold = 0.1f);
+
+		/**
+		 * Update the render mesh by applying the proxy deformer.
+		 */
+		static void ApplyProxyDeformer(const TSharedRef<FManagedArrayCollection>& ClothCollection, bool bIgnoreSkinningBlend);
+		static void ApplyProxyDeformer(FCollectionClothFacade& ClothFacade, bool bIgnoreSkinningBlend, const TConstArrayView<FVector3f>& SimPositions, const TConstArrayView<FVector3f>& SimNormals);
 	};
 }  // End namespace UE::Chaos::ClothAsset

@@ -1548,6 +1548,21 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
+	void FClothGeometryTools::SelectAllInGroupType(const TSharedRef<FManagedArrayCollection>& ClothCollection, const FName& SelectionName, const FName& GroupName)
+	{
+		FCollectionClothSelectionFacade SelectionFacade(ClothCollection);
+		SelectionFacade.DefineSchema();
+		if (ClothCollection->HasGroup(GroupName))
+		{
+			const int32 GroupSize = ClothCollection->NumElements(GroupName);
+			TSet<int32>& NewSelectionSet = SelectionFacade.FindOrAddSelectionSet(SelectionName, GroupName);
+			NewSelectionSet.Reserve(GroupSize);
+			for (int32 Index = 0; Index < GroupSize; ++Index)
+			{
+				NewSelectionSet.Add(Index);
+			}
+		}
+	}
 
 	void FClothGeometryTools::TransferWeightMap(
 		const TConstArrayView<FVector3f>& SourcePositions,
@@ -1651,5 +1666,128 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 		}
 		return KinematicVertices;
+	}
+
+	void FClothGeometryTools::ApplyProxyDeformer(const TSharedRef<FManagedArrayCollection>& ClothCollection, bool bIgnoreSkinningBlend)
+	{
+		FCollectionClothFacade ClothFacade(ClothCollection);
+		if (ClothFacade.IsValid(EClothCollectionOptionalSchemas::RenderDeformer))
+		{
+			return ApplyProxyDeformer(ClothFacade, bIgnoreSkinningBlend, ClothFacade.GetSimPosition3D(), ClothFacade.GetSimNormal());
+		}
+	}
+
+	void FClothGeometryTools::ApplyProxyDeformer(FCollectionClothFacade& ClothFacade, bool bIgnoreSkinningBlend, const TConstArrayView<FVector3f>& SimPositions, const TConstArrayView<FVector3f>& SimNormals)
+	{
+		if (ClothFacade.IsValid(EClothCollectionOptionalSchemas::RenderDeformer))
+		{
+			// This follows GpuSkinVertexFactor.ush
+			for (int32 SectionIndex = 0; SectionIndex < ClothFacade.GetNumRenderPatterns(); ++SectionIndex)
+			{
+				FCollectionClothRenderPatternFacade RenderPatternFacade = ClothFacade.GetRenderPattern(SectionIndex);
+				const int32 RenderDeformerNumInfluences = RenderPatternFacade.GetRenderDeformerNumInfluences();
+				if (RenderDeformerNumInfluences > 0)
+				{
+					TArrayView<FVector3f> RenderPositions = RenderPatternFacade.GetRenderPosition();
+					TArrayView<FVector3f> RenderNormal = RenderPatternFacade.GetRenderNormal();
+					TArrayView<FVector3f> RenderTangentU = RenderPatternFacade.GetRenderTangentU();
+					TArrayView<FVector3f> RenderTangentV = RenderPatternFacade.GetRenderTangentV();
+
+					TConstArrayView<TArray<FVector4f>> PositionBaryCoordsAndDist = RenderPatternFacade.GetRenderDeformerPositionBaryCoordsAndDist();
+					TConstArrayView<TArray<FVector4f>> NormalBaryCoordsAndDist = RenderPatternFacade.GetRenderDeformerNormalBaryCoordsAndDist();
+					TConstArrayView<TArray<FVector4f>> TangentBaryCoordsAndDist = RenderPatternFacade.GetRenderDeformerTangentBaryCoordsAndDist();
+					TConstArrayView<TArray<FIntVector3>> SimIndices3D = RenderPatternFacade.GetRenderDeformerSimIndices3D();
+					TConstArrayView<TArray<float>> DeformerWeight = RenderPatternFacade.GetRenderDeformerWeight();
+					TConstArrayView<float> SkinningBlend = RenderPatternFacade.GetRenderDeformerSkinningBlend();
+
+					for (int32 Index = 0; Index < RenderPatternFacade.GetNumRenderVertices(); ++Index)
+					{
+						const float SkinningBlendValue = bIgnoreSkinningBlend ? 0.f : SkinningBlend[Index];
+						if (SkinningBlendValue < 1)
+						{
+							FVector3f AveragedSimPosition(0.f);
+							FVector3f NormalPosition(0.f);
+							FVector3f TangentPosition(0.f);
+
+							float SumWeights = 0.f;
+							float SimulWeight = 0.f;
+							for (int32 Influence = 0; Influence < RenderDeformerNumInfluences; ++Influence)
+							{
+								const FVector3f& SimPosA = SimPositions[SimIndices3D[Index][Influence].X];
+								const FVector3f& SimPosB = SimPositions[SimIndices3D[Index][Influence].Y];
+								const FVector3f& SimPosC = SimPositions[SimIndices3D[Index][Influence].Z];
+
+								const FVector3f& SimNormalA = SimNormals[SimIndices3D[Index][Influence].X];
+								const FVector3f& SimNormalB = SimNormals[SimIndices3D[Index][Influence].Y];
+								const FVector3f& SimNormalC = SimNormals[SimIndices3D[Index][Influence].Z];
+
+								SimulWeight += 1.f - SkinningBlendValue;
+
+								float Weight = 1.f;
+								if (RenderDeformerNumInfluences > 1)
+								{
+									Weight = DeformerWeight[Index][Influence];
+									SumWeights += Weight;
+								}
+								else
+								{
+									Weight = 1.f;
+									SumWeights = 1.f;
+								}
+
+								auto InterpolatePosition = [Weight, &SimPosA, &SimPosB, &SimPosC, &SimNormalA, &SimNormalB, &SimNormalC](const FVector4f& BaryCoord)->FVector3f
+									{
+										// Note: coordinates are calculated with inverted normals, so subtract them here.
+										return Weight * (
+											BaryCoord.X * (SimPosA - SimNormalA * BaryCoord.W) +
+											BaryCoord.Y * (SimPosB - SimNormalB * BaryCoord.W) +
+											BaryCoord.Z * (SimPosC - SimNormalC * BaryCoord.W));
+									};
+
+								const FVector4f& BaryCoordPos = PositionBaryCoordsAndDist[Index][Influence];
+								AveragedSimPosition += InterpolatePosition(BaryCoordPos);
+
+								const FVector4f& BaryCoordNormal = NormalBaryCoordsAndDist[Index][Influence];
+								NormalPosition += InterpolatePosition(BaryCoordNormal);
+
+								const FVector4f& BaryCoordTangent = TangentBaryCoordsAndDist[Index][Influence];
+								TangentPosition += InterpolatePosition(BaryCoordTangent);
+							}
+
+
+							FVector3f Normal(0.f);
+							FVector3f TangentU(0.f);
+							FVector3f TangentV(0.f);
+							if (SumWeights > UE_KINDA_SMALL_NUMBER)
+							{
+								float InvWeight = 1.f / SumWeights;
+								AveragedSimPosition *= InvWeight;
+								TangentPosition *= InvWeight;
+								NormalPosition *= InvWeight;
+
+								TangentU = (TangentPosition - AveragedSimPosition).GetSafeNormal();
+								Normal = (NormalPosition - AveragedSimPosition).GetSafeNormal();
+
+								TangentV = FVector3f::CrossProduct(TangentU, Normal).GetSafeNormal();
+							}
+							else
+							{
+								SimulWeight = 0.f; // Fallback to skinned pos
+							}
+
+							if (RenderDeformerNumInfluences > 1)
+							{
+								SimulWeight /= RenderDeformerNumInfluences;
+							}
+
+							RenderPositions[Index] = FMath::Lerp(RenderPositions[Index], AveragedSimPosition, SimulWeight);
+							RenderNormal[Index] = FMath::Lerp(RenderNormal[Index], Normal, SimulWeight).GetSafeNormal();
+							RenderTangentU[Index] = FMath::Lerp(RenderTangentU[Index], TangentU, SimulWeight).GetSafeNormal();
+							RenderTangentV[Index] = FMath::Lerp(RenderTangentV[Index], TangentV, SimulWeight).GetSafeNormal();
+						}
+					}
+				}
+			}
+		}
 	}
 }  // End namespace UE::Chaos::ClothAsset

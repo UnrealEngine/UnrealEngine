@@ -77,6 +77,10 @@ private:
 	UPROPERTY(EditAnywhere, Category = "DynamicMesh To Cloth Collection")
 	bool bCopyToRenderPositions = false;
 
+	/** Copy DynamicMesh Vertex Normals and Tangents to Render Normals and Tangents */
+	UPROPERTY(EditAnywhere, Category = "DynamicMesh To Cloth Collection")
+	bool bCopyToRendeNormalsAndTangents = false;
+
 	/** Copy DynamicMesh UVs to Render UVs */
 	UPROPERTY(EditAnywhere, Category = "DynamicMesh To Cloth Collection")
 	bool bCopyUVsToRenderUVs = false;
@@ -84,6 +88,10 @@ private:
 	/** Copy DynamicMesh Vertex Positions to Sim3D Positions */
 	UPROPERTY(EditAnywhere, Category = "DynamicMesh To Cloth Collection")
 	bool bCopyToSim3DPositions = false;
+
+	/** Copy DynamicMesh Vertex Normals to Sim Normals */
+	UPROPERTY(EditAnywhere, Category = "DynamicMesh To Cloth Collection")
+	bool bCopyToSimNormals = false;
 
 	/** Copy DynamicMesh UVs to Sim2D Positions */
 	UPROPERTY(EditAnywhere, Category = "DynamicMesh To Cloth Collection")

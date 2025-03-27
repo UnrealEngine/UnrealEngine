@@ -101,6 +101,32 @@ void FChaosClothAssetUpdateClothFromDynamicMeshNode::Evaluate(UE::Dataflow::FCon
 				const UE::Geometry::FDynamicMesh3& DynMesh = InMesh->GetMeshRef();
 				FClothPatternToDynamicMeshMappingSupport ClothMapping(DynMesh);
 
+				auto CopyNormals = [&DynMesh, &ClothMapping](const UE::Geometry::FDynamicMeshNormalOverlay* const NormalOverlay, const TConstArrayView<FIntVector>& TriangleIndices, TArrayView<FVector3f> Normals)
+					{
+						for (int32 VertexID : DynMesh.VertexIndicesItr())
+						{
+							const int32 ClothVertexID = ClothMapping.GetOriginalVertexID(VertexID);
+							if (Normals.IsValidIndex(ClothVertexID))
+							{
+								// Get the UV values corresponding to VertexID in the dynamic mesh
+								NormalOverlay->EnumerateVertexElements(VertexID,
+									[&Normals, &ClothMapping, &TriangleIndices, ClothVertexID](int32 TriangleID, int32 ElementID, const FVector3f& NormalValue)->bool
+									{
+										const int32 ClothMeshTriID = ClothMapping.GetOriginalTriangleID(TriangleID);
+										const FIntVector& ClothTri = TriangleIndices[ClothVertexID];
+										for (int32 LocalIndex = 0; LocalIndex < 3; ++LocalIndex)
+										{
+											if (ClothTri[LocalIndex] == ClothVertexID)
+											{
+												Normals[ClothTri[LocalIndex]] = NormalValue;
+											}
+										}
+										return true;
+									});
+							}
+						}
+					};
+
 				if (bCopyToRenderPositions)
 				{
 					TArrayView<FVector3f> RenderPositions = ClothFacade.GetRenderPosition();
@@ -110,6 +136,26 @@ void FChaosClothAssetUpdateClothFromDynamicMeshNode::Evaluate(UE::Dataflow::FCon
 						if (RenderPositions.IsValidIndex(RenderMeshID))
 						{
 							RenderPositions[RenderMeshID] = FVector3f(DynMesh.GetVertexRef(VertexID));
+						}
+					}
+				}
+				if (bCopyToRendeNormalsAndTangents)
+				{
+					if (const UE::Geometry::FDynamicMeshAttributeSet* const AttributeSet = DynMesh.Attributes())
+					{
+						TConstArrayView<FIntVector> RenderTriangles = ClothFacade.GetRenderIndices();
+
+						if (const UE::Geometry::FDynamicMeshNormalOverlay* const NormalOverlay = AttributeSet->PrimaryNormals())
+						{
+							CopyNormals(NormalOverlay, RenderTriangles, ClothFacade.GetRenderNormal());
+						}
+						if (const UE::Geometry::FDynamicMeshNormalOverlay* const TangentOverlay = AttributeSet->PrimaryTangents())
+						{
+							CopyNormals(TangentOverlay, RenderTriangles, ClothFacade.GetRenderTangentU());
+						}
+						if (const UE::Geometry::FDynamicMeshNormalOverlay* const TangentOverlay = AttributeSet->PrimaryBiTangents())
+						{
+							CopyNormals(TangentOverlay, RenderTriangles, ClothFacade.GetRenderTangentV());
 						}
 					}
 				}
@@ -155,6 +201,16 @@ void FChaosClothAssetUpdateClothFromDynamicMeshNode::Evaluate(UE::Dataflow::FCon
 						if (SimPositions.IsValidIndex(SimMeshID))
 						{
 							SimPositions[SimMeshID] = FVector3f(DynMesh.GetVertexRef(VertexID));
+						}
+					}
+				}
+				if (bCopyToSimNormals)
+				{
+					if (const UE::Geometry::FDynamicMeshAttributeSet* const AttributeSet = DynMesh.Attributes())
+					{
+						if (const UE::Geometry::FDynamicMeshNormalOverlay* const NormalOverlay = AttributeSet->PrimaryNormals())
+						{
+							CopyNormals(NormalOverlay, ClothFacade.GetSimIndices3D(), ClothFacade.GetSimNormal());
 						}
 					}
 				}
