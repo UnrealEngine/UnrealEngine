@@ -81,11 +81,20 @@ void FLastResortPropertyNetSerializer::Serialize(FNetSerializationContext& Conte
 	const ConfigType* Config = static_cast<const ConfigType*>(Args.NetSerializerConfig);
 	const QuantizedType& Value = *reinterpret_cast<const QuantizedType*>(Args.Source);
 	FNetBitStreamWriter* Writer = Context.GetBitStreamWriter();
-
-	// For now we ignore this in default state hash if it has exported NetTokens as they will differ
-	if (Context.IsInitializingDefaultState() && (Value.QuantizedExports.NetTokenStorage.Num() > 0U))
+	
+	if (Context.IsInitializingDefaultState())
 	{
-		return;
+		// If the config indicates that we should not be included in the default state hash write nothing
+		if (Config->bExcludeFromDefaultStateHash)
+		{
+			return;
+		}
+
+		// For now we ignore this in default state hash if it has exported NetTokens as they will differ
+		if (Value.QuantizedExports.NetTokenStorage.Num() > 0U)
+		{
+			return;
+		}
 	}
 
 	UE_NET_TRACE_DYNAMIC_NAME_SCOPE(Config->Property.Get()->GetName(), *Writer, Context.GetTraceCollector(), ENetTraceVerbosity::VeryVerbose);

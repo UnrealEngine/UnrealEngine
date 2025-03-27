@@ -109,6 +109,8 @@ FNetSerializerConfig* FLastResortPropertyNetSerializerInfo::BuildNetSerializerCo
 {
 	FLastResortPropertyNetSerializerConfig* Config = new (NetSerializerConfigBuffer) FLastResortPropertyNetSerializerConfig();
 	InitLastResortPropertyNetSerializerConfigFromProperty(*Config, Property);
+	Config->bExcludeFromDefaultStateHash = bExcludeFromDefaultStateHash;
+
 	return Config;
 }
 UE_NET_IMPLEMENT_NETSERIALIZER_INFO(FLastResortPropertyNetSerializerInfo);

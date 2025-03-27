@@ -73,6 +73,9 @@ struct FLastResortPropertyNetSerializerConfig : public FNetSerializerConfig
 public:
 	UPROPERTY()
 	TFieldPath<FProperty> Property;
+
+	UPROPERTY()
+	bool bExcludeFromDefaultStateHash = false;
 };
 
 // ENetRole. With role swapping at deserialization

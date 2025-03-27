@@ -59,4 +59,15 @@ public:
 	FName NameFromServerRPC;
 };
 
+UCLASS()
+class UTextProperty_TestObject : public UReplicatedTestObject
+{
+	GENERATED_BODY()
+public:
+	UTextProperty_TestObject();
 
+	void RegisterReplicationFragments(UE::Net::FFragmentRegistrationContext& Fragments, UE::Net::EFragmentRegistrationFlags RegistrationFlags) override;
+
+	UPROPERTY(Replicated)
+	FText TextProperty;
+};

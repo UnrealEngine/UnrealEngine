@@ -170,7 +170,7 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestFName)
 	Server->UpdateAndSend({Client});
 
 	// Verify that object has been spawned on client
-	auto ClientObject = Client->GetObjectAs<UTestNameNetSerializer_TestObject>(ServerObject->NetRefHandle);
+	UTestNameNetSerializer_TestObject* ClientObject = Client->GetObjectAs<UTestNameNetSerializer_TestObject>(ServerObject->NetRefHandle);
 
 	// Verify that created server handle now also exists on client
 	UE_NET_ASSERT_NE(ClientObject, nullptr);	
@@ -199,7 +199,7 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestFName_Replica
 	Server->UpdateAndSend({Client});
 
 	// Verify that object has been spawned on client
-	auto ClientObject = Client->GetObjectAs<UTestNameNetSerializer_TestObject>(ServerObject->NetRefHandle);
+	UTestNameNetSerializer_TestObject* ClientObject = Client->GetObjectAs<UTestNameNetSerializer_TestObject>(ServerObject->NetRefHandle);
 
 	// Verify that created server handle now also exists on client
 	UE_NET_ASSERT_NE(ClientObject, nullptr);	
@@ -281,6 +281,34 @@ UE_NET_TEST_FIXTURE(FRPCTestFixture, TestFNameServerRPCCanExportsName)
 	// Verify that created server handle now also exists on client
 	UE_NET_ASSERT_EQ(ExpectedName, ServerObject->NameFromServerRPC);
 }
+
+UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestFText)
+{
+	// Add a client
+	FReplicationSystemTestClient* Client = CreateClient();
+
+	// Spawn objects on server
+	UTextProperty_TestObject* ServerObject = Server->CreateObject<UTextProperty_TestObject>();
+
+	Server->UpdateAndSend({Client});
+
+	// Verify that object has been spawned on client
+	UTextProperty_TestObject* ClientObject = Client->GetObjectAs<UTextProperty_TestObject>(ServerObject->NetRefHandle);
+	UE_NET_ASSERT_NE(ClientObject, nullptr);	
+
+	// Verify that we managed to replicate the expected name
+	UE_NET_ASSERT_TRUE(ServerObject->TextProperty.EqualTo(ClientObject->TextProperty));
+
+	FText Modified = FText::FromString(TEXT("ModifiedText"));
+
+	ServerObject->TextProperty = Modified;
+
+	Server->UpdateAndSend({Client});
+
+	// Verify that we managed to replicate the expected name
+	UE_NET_ASSERT_TRUE(ServerObject->TextProperty.EqualTo(ClientObject->TextProperty));	
+}
+
 
 }
 
@@ -406,5 +434,28 @@ void UTestNameNetSerializer_TestObjectWithRPC::ServerRPCWithName_Implementation(
 {
 	NameFromServerRPC = Name;
 }
+
+//////////////////////////////////////////////////////////////////////////
+// Implementation for UTextProperty_TestObject
+//////////////////////////////////////////////////////////////////////////
+UTextProperty_TestObject::UTextProperty_TestObject()
+: UReplicatedTestObject()
+{
+	TextProperty = FText::FromString("DefaultText");
+}
+
+void UTextProperty_TestObject::GetLifetimeReplicatedProps(TArray<class FLifetimeProperty>& OutLifetimeProps) const
+{
+	FDoRepLifetimeParams Params;
+	Params.bIsPushBased = false;
+
+	DOREPLIFETIME_WITH_PARAMS_FAST(UTextProperty_TestObject, TextProperty, Params);
+}
+
+void UTextProperty_TestObject::RegisterReplicationFragments(UE::Net::FFragmentRegistrationContext& Context, UE::Net::EFragmentRegistrationFlags RegistrationFlags)
+{
+	UE::Net::FReplicationFragmentUtil::CreateAndRegisterFragmentsForObject(this, Context, RegistrationFlags);
+}
+
 
 

@@ -6,6 +6,7 @@
 #include "Iris/Serialization/NetSerializers.h"
 #include "Iris/Serialization/InternalNetSerializers.h"
 #include "Iris/Serialization/DateTimeNetSerializer.h"
+#include "UObject/TextProperty.h"
 
 namespace UE::Net::Private
 {
@@ -138,6 +139,23 @@ struct FScriptInterfacePropertyNetSerializerInfo : public FPropertyNetSerializer
 };
 UE_NET_IMPLEMENT_NETSERIALIZER_INFO(FScriptInterfacePropertyNetSerializerInfo);
 
+/**
+ * FText NetSerializerInfo, special forwarding to LastResortNetSerializer excluding default state hash.
+ */
+struct FTextPropertyNetSerializerInfo : public FLastResortPropertyNetSerializerInfo
+{
+	FTextPropertyNetSerializerInfo() : FLastResortPropertyNetSerializerInfo()
+	{
+		bExcludeFromDefaultStateHash = true;
+	}
+
+	virtual const FFieldClass* GetPropertyTypeClass() const override
+	{
+		return FTextProperty::StaticClass();
+	}
+};
+UE_NET_IMPLEMENT_NETSERIALIZER_INFO(FTextPropertyNetSerializerInfo);
+
 // $TODO: Investigate automatic registration by binding all infos in static chain and auto-register when we freeze the registry
 /**
  * Apart from the specialized serializer we register here we support the following:
@@ -179,6 +197,9 @@ void RegisterDefaultPropertyNetSerializerInfos()
 	// String types
 	UE_NET_REGISTER_NETSERIALIZER_INFO(FNameProperty);
 	UE_NET_REGISTER_NETSERIALIZER_INFO(FStrProperty);
+
+	// FTextProperty is using a special variant of LastResortNetSerializer that does not serialize defaultstatehash.
+	UE_NET_REGISTER_NETSERIALIZER_INFO(FTextPropertyNetSerializerInfo);
 
 	// Special types
 	UE_NET_REGISTER_NETSERIALIZER_INFO(FNativeBoolPropertyNetSerializerInfo);
