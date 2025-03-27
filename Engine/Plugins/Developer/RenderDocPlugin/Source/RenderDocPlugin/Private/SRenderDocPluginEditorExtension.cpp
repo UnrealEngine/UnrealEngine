@@ -139,7 +139,7 @@ void FRenderDocPluginEditorExtension::AddToolbarExtension(FToolBarBuilder& Toolb
 {
 #define LOCTEXT_NAMESPACE "LevelEditorToolBar"
 
-	UE_LOG(RenderDocPlugin, Log, TEXT("Attaching toolbar extension..."));
+	UE_LOG(RenderDocPlugin, Verbose, TEXT("Attaching toolbar extension..."));
 	ToolbarBuilder.AddSeparator();
 
 	ToolbarBuilder.BeginSection("RenderdocPlugin");

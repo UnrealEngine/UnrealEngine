@@ -163,7 +163,7 @@ void FXcodeGPUDebuggerPluginEditorExtension::AddToolbarExtension(FToolBarBuilder
 {
 #define LOCTEXT_NAMESPACE "LevelEditorToolBar"
 
-	UE_LOG(XcodeGPUDebuggerPlugin, Log, TEXT("Attaching toolbar extension..."));
+	UE_LOG(XcodeGPUDebuggerPlugin, Verbose, TEXT("Attaching toolbar extension..."));
 	ToolbarBuilder.AddSeparator();
 
 	ToolbarBuilder.BeginSection("XcodeGPUDebuggerPlugin");

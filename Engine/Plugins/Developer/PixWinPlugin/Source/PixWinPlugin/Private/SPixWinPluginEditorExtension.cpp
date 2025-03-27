@@ -131,7 +131,7 @@ void FPixWinPluginEditorExtension::AddToolbarExtension(FToolBarBuilder& ToolbarB
 {
 #define LOCTEXT_NAMESPACE "LevelEditorToolBar"
 
-	UE_LOG(PixWinPlugin, Log, TEXT("Attaching toolbar extension..."));
+	UE_LOG(PixWinPlugin, Verbose, TEXT("Attaching toolbar extension..."));
 	ToolbarBuilder.AddSeparator();
 
 	ToolbarBuilder.BeginSection("PixWinPlugin");
