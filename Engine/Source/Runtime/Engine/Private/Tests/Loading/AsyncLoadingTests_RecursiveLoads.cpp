@@ -32,7 +32,10 @@ bool FLoadingTests_RecursiveLoads_FromSerialize::RunTest(const FString& Paramete
 				if (UObject* Obj = Object->SoftReference.LoadSynchronous())
 				{
 					TestTrue(TEXT("Recursive loads in serialize should be deserialized"), !Obj->HasAnyFlags(RF_NeedLoad));
-					TestTrue(TEXT("Recursive loads in serialize should have their postload delayed until the caller is also ready to postload"), Obj->HasAnyFlags(RF_NeedPostLoad));
+					if (!IsInGameThread())
+					{
+						TestTrue(TEXT("Recursive loads in serialize skip thread-unsafe postloads when run from the ALT"), Obj->HasAnyFlags(RF_NeedPostLoad));
+					}
 				}
 			}
 		}
@@ -236,6 +239,92 @@ bool FLoadingTests_RecursiveLoads_FullFlushFrom_PostLoad::RunTest(const FString&
 	RequestId = LoadPackageAsync(FLoadingTestsScope::PackagePath2);
 
 	LoadingTestScope.LoadObjects();
+
+	return true;
+}
+
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(
+	FLoadingTests_RecursiveLoads_FromBothSerializeAndPostLoad,
+	FLoadingTests_RecursiveLoads_Base,
+	TEXT("System.Engine.Loading.RecursiveLoads.FromBothSerializeAndPostLoad"),
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter
+)
+
+bool FLoadingTests_RecursiveLoads_FromBothSerializeAndPostLoad::RunTest(const FString& Parameters)
+{
+	FLoadingTestsScope LoadingTestScope(this,
+		[](FLoadingTestsScope& TestScope)
+		{
+			TestScope.DefaultMutateObjects();
+		}
+	);
+
+	std::atomic<bool> PartialLoadAchieved = false;
+	UE::FManualResetEvent Event;
+	int32 SerializeCount = 0;
+	// On serialize we try to force load, this should add the newly loaded package as a dynamic import of the package that requested them.
+	UAsyncLoadingTests_Shared::OnSerialize.BindLambda(
+		[this, &LoadingTestScope, &PartialLoadAchieved, &Event, &SerializeCount](FArchive& Ar, UAsyncLoadingTests_Shared* Object)
+		{
+			if (Ar.IsLoading() && Object->GetPathName() == FLoadingTestsScope::ObjectPath1)
+			{
+				SerializeCount++;
+				check(SerializeCount == 1);
+
+				// Loading Object2 while being in Object1 serialize should trigger partial load of Object2
+				if (UObject* Obj = Object->SoftReference.LoadSynchronous())
+				{
+					TestTrue(TEXT("Recursive loads in serialize should be deserialized"), !Obj->HasAnyFlags(RF_NeedLoad));
+					if (!IsInGameThread())
+					{
+						TestTrue(TEXT("Recursive loads in serialize skip thread-unsafe postloads when run from the ALT"), Obj->HasAnyFlags(RF_NeedPostLoad));
+					}
+
+					PartialLoadAchieved = true;
+
+					// When everything runs on GT, we will have no choice but to use the whole time
+					// but when running with ALT, we will be able to resolve earlier as the GT will
+					// unlock us sooner.
+					Event.WaitFor(UE::FMonotonicTimeSpan::FromSeconds(1.0f)); 
+				}
+			}
+		}
+	);
+
+	// Once in postload of object3, we now force load the same softref a second time, expecting to be able to postload it without deadlocking because of the merged postload groups.
+	UAsyncLoadingTests_Shared::OnPostLoad.BindLambda(
+		[this, &LoadingTestScope](UAsyncLoadingTests_Shared* Object)
+		{
+			if (Object->GetPathName() == FLoadingTestsScope::ObjectPath3)
+			{
+				// Trying to load Package2 completely while being in package 3 postload should be able to succeed
+				// even if the Package2 is now a dynamic import of Package1.
+				if (UObject* Obj = LoadObject<UObject>(nullptr, LoadingTestScope.ObjectPath2))
+				{
+					TestTrue(TEXT("Recursive loads in postload should be deserialized"), !Obj->HasAnyFlags(RF_NeedLoad));
+					TestTrue(TEXT("Recursive loads in postload should be able to postload"), !Obj->HasAnyFlags(RF_NeedPostLoad));
+				}
+			}
+		}
+	);
+
+	int32 Request1 = LoadPackageAsync(LoadingTestScope.PackagePath1);
+
+	// Let the first package run until we reach the serialization part then we'll 
+	// back-off to start another package and finish it.
+	while (!PartialLoadAchieved)
+	{
+		ProcessAsyncLoadingUntilComplete([&PartialLoadAchieved](){ return PartialLoadAchieved.load(); }, 0.1f);
+	}
+
+	// Hopefully, the Object1 and Object2 are still being loaded when we reach this point.
+	int32 Request2 = LoadPackageAsync(LoadingTestScope.PackagePath3);
+
+	// Unlock the loading thread faster than the timeout if we reach here first.
+	Event.Notify();
+
+	FlushAsyncLoading(Request2);
+	FlushAsyncLoading(Request1);
 
 	return true;
 }

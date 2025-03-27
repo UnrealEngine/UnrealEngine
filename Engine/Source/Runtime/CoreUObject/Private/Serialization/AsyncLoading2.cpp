@@ -3624,6 +3624,11 @@ private:
 	FAsyncPackageData Data;
 	FAsyncPackageHeaderData HeaderData;
 	FAsyncPackageSerializationState SerializationState;
+
+#if WITH_PARTIAL_REQUEST_DURING_RECURSION
+	TSet<FAsyncPackage2*> AdditionalImportedAsyncPackages;
+#endif
+
 #if WITH_EDITOR
 	TOptional<FAsyncPackageHeaderData> OptionalSegmentHeaderData;
 	TOptional<FAsyncPackageSerializationState> OptionalSegmentSerializationState;
@@ -5079,6 +5084,14 @@ void FAsyncLoadingThread2::UpdatePackagePriorityRecursive(FAsyncLoadingThreadSta
 			UpdatePackagePriorityRecursive(ThreadState, ImportedPackage, NewPriority);
 		}
 	}
+
+#if WITH_PARTIAL_REQUEST_DURING_RECURSION
+	for (FAsyncPackage2* ImportedPackage : Package->AdditionalImportedAsyncPackages)
+	{
+		UpdatePackagePriorityRecursive(ThreadState, ImportedPackage, NewPriority);
+	}
+#endif
+
 	UpdatePackagePriority(ThreadState, Package);
 }
 
@@ -5290,11 +5303,6 @@ void FAsyncLoadingThread2::IncludePackageInSyncLoadContextRecursive(FAsyncLoadin
 
 	Package->SyncLoadContextId = ContextId;
 
-	// When using the partial loading feature, don't try to upgrade postload groups into higher priority sync context as
-	// this is exactly what we're trying to prevent. Package that are merged together into a postload group are supposed
-	// to stay at the lower syncloadcontextid, that way, it allows to exit the flush when serialization is done and let
-	// postload run with the ones of the caller.
-#if !WITH_PARTIAL_REQUEST_DURING_RECURSION
 	FAsyncLoadingPostLoadGroup* PostLoadGroup = Package->PostLoadGroup ? Package->PostLoadGroup : Package->DeferredPostLoadGroup;
 	if (PostLoadGroup && PostLoadGroup->SyncLoadContextId < ContextId)
 	{
@@ -5307,7 +5315,7 @@ void FAsyncLoadingThread2::IncludePackageInSyncLoadContextRecursive(FAsyncLoadin
 			}
 		}
 	}
-#endif
+
 	for (FAsyncPackage2* ImportedPackage : Package->Data.ImportedAsyncPackages)
 	{
 		if (ImportedPackage && ImportedPackage->SyncLoadContextId < ContextId)
@@ -5315,6 +5323,17 @@ void FAsyncLoadingThread2::IncludePackageInSyncLoadContextRecursive(FAsyncLoadin
 			IncludePackageInSyncLoadContextRecursive(ThreadState, ContextId, ImportedPackage);
 		}
 	}
+
+#if WITH_PARTIAL_REQUEST_DURING_RECURSION
+	for (FAsyncPackage2* ImportedPackage : Package->AdditionalImportedAsyncPackages)
+	{
+		if (ImportedPackage->SyncLoadContextId < ContextId)
+		{
+			IncludePackageInSyncLoadContextRecursive(ThreadState, ContextId, ImportedPackage);
+		}
+	}
+#endif
+
 	if (Package->Desc.Priority < MAX_int32)
 	{
 		Package->Desc.Priority = MAX_int32;
@@ -6318,6 +6337,12 @@ void FAsyncPackage2::ImportPackagesRecursive(FAsyncLoadingThreadState2& ThreadSt
 		return;
 	}
 	bHasStartedImportingPackages = true;
+
+#if WITH_PARTIAL_REQUEST_DURING_RECURSION
+	// No additional imports should be present when ImportPackagesRecursive is called since this should only be called during
+	// the early phases of loading.
+	check(AdditionalImportedAsyncPackages.IsEmpty());
+#endif
 
 	if (Data.ImportedAsyncPackages.IsEmpty())
 	{
@@ -8292,25 +8317,36 @@ void FAsyncPackage2::ConditionalReleasePartialRequests(FAsyncLoadingThreadState2
 				AsyncLoadingThread.RemovePendingRequests(ThreadState, { RequestId });
 			}
 
-			// We want to skip postloads inside recursive loads that happens during serialization and preload
-			// since it is mostly what BP expects and how the old LinkerLoad was implemented.
-			// In some cases, trying to postload right away during recursion could end-up in data loss (i.e. UE-190649).
-			// The expectation is that postload should be run as part of the package causing this load to occur.
-			// As a more general rule, we want any synchronous load during deserialization to act like
-			// an import. We want the deserialization steps done before returning from the load but
-			// we keep postload for after deserialization is done on the referencer too so that postload 
-			// sees everything initialized in the case where it also has a reference back to the referencer.
-			// Using a partial request flag allows the flush to return as soon as exports are done which
-			// gives the opportunity to the caller to get a pointer to an object inside the package even if it's not fully loaded yet.
-			if (AsyncPackageLoadingState == EAsyncPackageLoadingState2::ExportsDone && CurrentSyncLoadContext->RequestingPackage->PostLoadGroup)
+			switch (AsyncPackageLoadingState)
 			{
-				UE_LOG(LogStreaming, Log, TEXT("Merging postload groups of package %s with requester package %s"),
-					*Desc.UPackageName.ToString(),
-					*CurrentSyncLoadContext->RequestingPackage->Desc.UPackageName.ToString());
+				case EAsyncPackageLoadingState2::ExportsDone:
+				{
+					// As a general rule, we want any synchronous load during deserialization to act like an import in order
+					// to make sure the requested package is part of the loading of the requesting package even if the
+					// sync load was released to avoid a deadlock. This will make sure that by the time the requesting package
+					// finishes loading, the requested package will be done too.
+					bool bIsAlreadyInSet = false;
+					CurrentSyncLoadContext->RequestingPackage->AdditionalImportedAsyncPackages.FindOrAdd(this, &bIsAlreadyInSet);
+					if (!bIsAlreadyInSet)
+					{
+						this->AddRef();
 
-				// Do not adjust sync load context, we want to be able to exit the current one even if the caller has not finished yet.
-				const bool bUpdateSyncLoadContext = false;
-				AsyncLoadingThread.MergePostLoadGroups(ThreadState, PostLoadGroup, CurrentSyncLoadContext->RequestingPackage->PostLoadGroup, bUpdateSyncLoadContext);
+						UE_LOG(LogStreaming, Display, TEXT("Package %s is adding a dynamic import to package %s because of a recursive sync load"),
+							*CurrentSyncLoadContext->RequestingPackage->Desc.UPackageName.ToString(),
+							*Desc.UPackageName.ToString()
+						);
+					}
+				}
+				break;
+				case EAsyncPackageLoadingState2::PostLoad:
+					[[fallthrough]];
+				case EAsyncPackageLoadingState2::DeferredPostLoad:
+					// We don't need to add a dynamic import if the package is already in postload since it wouldn't provide any benefits...
+				break;
+				default:
+					// If anything else begins to call ConditionalReleasePartialRequests, we'll need to consider what needs to be done here
+					checkNoEntry();
+				break;
 			}
 		}
 	}
@@ -8463,52 +8499,78 @@ FAsyncPackage2* FAsyncPackage2::UpdateDependenciesStateRecursive(FAsyncLoadingTh
 	Context.S.Push(this);
 	Context.P.Push(this);
 
+	auto ProcessImportedPackage = 
+		[&ThreadState, &Context, &WaitingForPackage](FAsyncPackage2* ImportedPackage) -> bool
+		{
+			if (!ImportedPackage)
+			{
+				return true;
+			}
+
+			if (ThreadState.PackagesOnStack.Contains(ImportedPackage))
+			{
+				return true;
+			}
+
+			FAllDependenciesState& ImportedPackageState = ImportedPackage->*Context.StateMemberPtr;
+			if (ImportedPackageState.bAllDone)
+			{
+				return true;
+			}
+
+			if (ImportedPackage->AsyncPackageLoadingState < Context.WaitForPackageState)
+			{
+				WaitingForPackage = ImportedPackage;
+				return false;
+			}
+
+			ImportedPackageState.UpdateTick(Context.CurrentTick);
+			if (ImportedPackageState.PreOrderNumber < 0)
+			{
+				WaitingForPackage = ImportedPackage->UpdateDependenciesStateRecursive(ThreadState, Context);
+				if (WaitingForPackage)
+				{
+					return false;
+				}
+			}
+			else if (!ImportedPackageState.bAssignedToStronglyConnectedComponent)
+			{
+				while ((Context.P.Top()->*Context.StateMemberPtr).PreOrderNumber > ImportedPackageState.PreOrderNumber)
+				{
+					Context.P.Pop();
+				}
+			}
+			if (ImportedPackageState.WaitingForPackage)
+			{
+				WaitingForPackage = ImportedPackageState.WaitingForPackage;
+				return false;
+			}
+
+			return true;
+		};
+		
+	bool bContinueToProcessPackage = true;
 	for (FAsyncPackage2* ImportedPackage : Data.ImportedAsyncPackages)
 	{
-		if (!ImportedPackage)
+		if (!ProcessImportedPackage(ImportedPackage))
 		{
-			continue;
-		}
-
-		if (ThreadState.PackagesOnStack.Contains(ImportedPackage))
-		{
-			continue;
-		}
-
-		FAllDependenciesState& ImportedPackageState = ImportedPackage->*Context.StateMemberPtr;
-		if (ImportedPackageState.bAllDone)
-		{
-			continue;
-		}
-
-		if (ImportedPackage->AsyncPackageLoadingState < Context.WaitForPackageState)
-		{
-			WaitingForPackage = ImportedPackage;
+			bContinueToProcessPackage = false;
 			break;
 		}
+	}
 
-		ImportedPackageState.UpdateTick(Context.CurrentTick);
-		if (ImportedPackageState.PreOrderNumber < 0)
+#if WITH_PARTIAL_REQUEST_DURING_RECURSION
+	if (bContinueToProcessPackage)
+	{
+		for (FAsyncPackage2* ImportedPackage : AdditionalImportedAsyncPackages)
 		{
-			WaitingForPackage = ImportedPackage->UpdateDependenciesStateRecursive(ThreadState, Context);
-			if (WaitingForPackage)
+			if (!ProcessImportedPackage(ImportedPackage))
 			{
 				break;
 			}
 		}
-		else if (!ImportedPackageState.bAssignedToStronglyConnectedComponent)
-		{
-			while ((Context.P.Top()->*Context.StateMemberPtr).PreOrderNumber > ImportedPackageState.PreOrderNumber)
-			{
-				Context.P.Pop();
-			}
-		}
-		if (ImportedPackageState.WaitingForPackage)
-		{
-			WaitingForPackage = ImportedPackageState.WaitingForPackage;
-			break;
-		}
 	}
+#endif
 
 	if (Context.P.Top() == this)
 	{
@@ -10268,6 +10330,14 @@ void FAsyncPackage2::ClearImportedPackages()
 			ImportedAsyncPackage->ReleaseRef();
 		}
 	}
+
+#if WITH_PARTIAL_REQUEST_DURING_RECURSION
+	TSet<FAsyncPackage2*> LocalAdditionalImportedAsyncPackages = MoveTemp(AdditionalImportedAsyncPackages);
+	for (FAsyncPackage2* ImportedAsyncPackage : LocalAdditionalImportedAsyncPackages)
+	{
+		ImportedAsyncPackage->ReleaseRef();
+	}
+#endif
 }
 
 void FAsyncPackage2::MoveConstructedObjectsToPhase2()
@@ -11321,9 +11391,19 @@ void FAsyncPackage2::DumpStateImpl(TSet<FAsyncPackage2*>& Set, int32 Indent, TMu
 	{
 		if (Import && Import->AsyncPackageLoadingState < EAsyncPackageLoadingState2::DeferredDelete)
 		{
-			UE_LOG(LogStreaming, Warning, TEXT(" %s Imports %s package %s state %s"), FCString::Spc(Indent), GetPackageType(Import), *Import->Desc.UPackageName.ToString(), LexToString(Import->AsyncPackageLoadingState));
+			UE_LOG(LogStreaming, Warning, TEXT(" %s imports %s package %s state %s"), FCString::Spc(Indent), GetPackageType(Import), *Import->Desc.UPackageName.ToString(), LexToString(Import->AsyncPackageLoadingState));
 		}
 	}
+
+#if WITH_PARTIAL_REQUEST_DURING_RECURSION
+	for (FAsyncPackage2* Import : AdditionalImportedAsyncPackages)
+	{
+		if (Import->AsyncPackageLoadingState < EAsyncPackageLoadingState2::DeferredDelete)
+		{
+			UE_LOG(LogStreaming, Warning, TEXT(" %s dynamically imports %s package %s state %s"), FCString::Spc(Indent), GetPackageType(Import), *Import->Desc.UPackageName.ToString(), LexToString(Import->AsyncPackageLoadingState));
+		}
+	}
+#endif
 
 	if (AllDependenciesSetupState.WaitingForPackage)
 	{
@@ -11351,6 +11431,21 @@ void FAsyncPackage2::DumpStateImpl(TSet<FAsyncPackage2*>& Set, int32 Indent, TMu
 			}
 		}
 	}
+
+#if WITH_PARTIAL_REQUEST_DURING_RECURSION
+	for (FAsyncPackage2* Import : AdditionalImportedAsyncPackages)
+	{
+		if (Import && Import->AsyncPackageLoadingState < EAsyncPackageLoadingState2::DeferredDelete)
+		{
+			if (!Set.Contains(Import))
+			{
+				UE_LOG(LogStreaming, Warning, TEXT(""));
+				Import->DumpStateImpl(Set, 0, MappedNodes);
+			}
+		}
+	}
+#endif
+
 }
 
 #endif // ALT2_DUMP_STATE_ON_HANG
