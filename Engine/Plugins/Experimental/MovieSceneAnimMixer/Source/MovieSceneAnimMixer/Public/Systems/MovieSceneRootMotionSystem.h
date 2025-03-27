@@ -114,7 +114,7 @@ struct FAnimNextStoreRootTransformTask : public FAnimNextEvaluationTask
 
 	virtual void Execute(UE::AnimNext::FEvaluationVM& VM) const override;
 
-	TSharedPtr<FMovieSceneMixerRootMotionComponentData> RootMotionData;
+	TWeakPtr<FMovieSceneMixerRootMotionComponentData> WeakRootMotionData;
 	bool bComponentHasKeyedTransform = false;
 	bool bRootComponentHasKeyedTransform = false;
 };

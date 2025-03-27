@@ -86,6 +86,13 @@ namespace UE::MovieScene
 				return;
 			}
 
+			if (Mixer->WeakEntries.Num() == 0)
+			{
+				MixerTask = nullptr;
+				Mixer->EvaluationProgram = nullptr;
+				return;
+			}
+
 			// Create a new eval program
 			Mixer->EvaluationProgram = MakeShared<UE::AnimNext::FEvaluationProgram>();
 
@@ -540,7 +547,6 @@ void UMovieSceneAnimMixerSystem::OnRun(FSystemTaskPrerequisites& InPrerequisites
 				.Add(AnimMixerComponents->MeshComponent, FObjectComponent::Weak(NewMixerKey.BoundObjectKey.ResolveObjectPtr()))
 				.Add(AnimMixerComponents->Target, NewMixerKey.Target)
 				.Add(AnimMixerComponents->MixerTask, nullptr)
-				.AddConditional(AnimMixerComponents->MixerRootMotion, NewMixer->WeakRootMotion.Pin(), NewMixer->WeakRootMotion.Pin().IsValid())
 				.AddTag(BuiltInComponents->Tags.RestoreState) // TODO: For now we always restore state on the mixer when it gets unlinked.
 				.CreateEntity(&Linker->EntityManager);
 		}
@@ -571,22 +577,12 @@ void UMovieSceneAnimMixerSystem::OnRun(FSystemTaskPrerequisites& InPrerequisites
 
 				Algo::Sort(Mixer->WeakEntries, SortPredicate);
 				Mixer->bNeedsResort = false;
-
-				if (Mixer->MixerEntityID)
-				{
-					if (TSharedPtr<FMovieSceneMixerRootMotionComponentData> RootMotion = Mixer->WeakRootMotion.Pin())
-					{
-						Linker->EntityManager.AddComponent(Mixer->MixerEntityID, AnimMixerComponents->MixerRootMotion, RootMotion);
-					}
-					else
-					{
-						Linker->EntityManager.RemoveComponent(Mixer->MixerEntityID, AnimMixerComponents->MixerRootMotion);
-					}
-				}
 			}
 
 			if (Mixer->WeakEntries.IsEmpty())
 			{
+				Mixer->EvaluationProgram = nullptr;
+
 				if (Mixer->MixerEntityID)
 				{
 					Linker->EntityManager.AddComponent(Mixer->MixerEntityID, BuiltInComponents->Tags.NeedsUnlink, EEntityRecursion::Full);

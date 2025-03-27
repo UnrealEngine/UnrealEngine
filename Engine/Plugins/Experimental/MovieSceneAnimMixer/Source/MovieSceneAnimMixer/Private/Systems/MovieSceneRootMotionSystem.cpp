@@ -24,6 +24,7 @@
 #include "EntitySystem/Interrogation/MovieSceneInterrogationLinker.h"
 #include "Systems/MovieScenePiecewiseDoubleBlenderSystem.h"
 #include "Systems/DoubleChannelEvaluatorSystem.h"
+#include "Systems/ByteChannelEvaluatorSystem.h"
 #include "Misc/MemStack.h"
 #include "EntitySystem/MovieSceneEntitySystemTask.h"
 #include "EntitySystem/MovieSceneEntitySystemLinker.h"
@@ -218,7 +219,7 @@ void FAnimNextConvertRootMotionToWorldSpaceTask::Execute(UE::AnimNext::FEvaluati
 }
 
 FAnimNextStoreRootTransformTask::FAnimNextStoreRootTransformTask(const TSharedPtr<FMovieSceneMixerRootMotionComponentData>& InRootMotionData, bool bInComponentHasKeyedTransform, bool bInRootComponentHasKeyedTransform)
-	: RootMotionData(InRootMotionData)
+	: WeakRootMotionData(InRootMotionData)
 	, bComponentHasKeyedTransform(bInComponentHasKeyedTransform)
 	, bRootComponentHasKeyedTransform(bInRootComponentHasKeyedTransform)
 {
@@ -238,6 +239,7 @@ void FAnimNextStoreRootTransformTask::Execute(UE::AnimNext::FEvaluationVM& VM) c
 
 	FAnimMixerComponentTypes* AnimMixerComponents = FAnimMixerComponentTypes::Get();
 
+	TSharedPtr<FMovieSceneMixerRootMotionComponentData> RootMotionData = WeakRootMotionData.Pin();
 	if (!RootMotionData.IsValid() || !EnumHasAnyFlags(VM.GetFlags(), EEvaluationFlags::Attributes | EEvaluationFlags::Trajectory))
 	{
 		return;
@@ -402,6 +404,7 @@ UMovieSceneRootMotionSystem::UMovieSceneRootMotionSystem(const FObjectInitialize
 		// This must be run before the anim mixer to ensure that the anim mixer sets up its program correctly with root motion
 		DefineImplicitPrerequisite(GetClass(), UMovieSceneAnimMixerSystem::StaticClass());
 
+		DefineImplicitPrerequisite(UByteChannelEvaluatorSystem::StaticClass(), GetClass());
 		DefineImplicitPrerequisite(UDoubleChannelEvaluatorSystem::StaticClass(), GetClass());
 		DefineImplicitPrerequisite(UMovieScenePiecewiseDoubleBlenderSystem::StaticClass(), GetClass());
 		DefineImplicitPrerequisite(UMovieSceneComponentTransformSystem::StaticClass(), GetClass());
@@ -442,7 +445,7 @@ void UMovieSceneRootMotionSystem::OnRun(FSystemTaskPrerequisites& InPrerequisite
 		// Remove expiring root motions
 		FEntityTaskBuilder()
 		.Write(AnimMixerComponents->MixerRootMotion)
-		.FilterAll({ AnimMixerComponents->RootDestination, BuiltInComponents->Tags.NeedsUnlink })
+		.FilterAll({ BuiltInComponents->Tags.NeedsUnlink })
 		.Iterate_PerEntity( &Linker->EntityManager,
 			[](TSharedPtr<FMovieSceneMixerRootMotionComponentData>& OutRootMotion)
 			{
