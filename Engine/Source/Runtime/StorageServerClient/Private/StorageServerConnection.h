@@ -73,6 +73,10 @@ public:
 
 	TIoStatusOr<Workspaces> GetWorkspaces();
 	TIoStatusOr<FString> CreateShare(const FString& WorkspaceId, const FString& SharePath, const FString& Alias);
+	bool IsConnectedToWorkspace() const
+	{
+		return bIsUsingZenWorkspace;
+	}
 
 	void PackageStoreRequest(TFunctionRef<void(FPackageStoreEntryResource&&)> Callback);
 	void FileManifestRequest(TFunctionRef<void(FIoChunkId Id, FStringView Path, int64 RawSize)> Callback);
