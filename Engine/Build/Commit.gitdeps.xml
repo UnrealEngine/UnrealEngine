@@ -83628,6 +83628,8 @@
     <File Name="Engine/Plugins/Runtime/USDCore/Content/Textures/DefaultLinearColorVT.uasset" Hash="75463dc43d2dac270f65b671dc9f9756891420d6" />
     <File Name="Engine/Plugins/Runtime/USDCore/Content/Textures/DefaultNormalVT.uasset" Hash="2fc2c112d7fa6e7479fe9a8810b090d5e9e01a52" />
     <File Name="Engine/Plugins/Runtime/USDCore/Content/USDDefaultAttenuation.uasset" Hash="823d42ad1e93991d0428e980530604fb315de841" />
+    <File Name="Engine/Plugins/Runtime/USDCore/Resources/UsdResources/Linux/plugins/ueCloth/clothSchema.usda" Hash="eb4ad8ab1e19a38406a65edafa395a7372e78485" />
+    <File Name="Engine/Plugins/Runtime/USDCore/Resources/UsdResources/Linux/plugins/ueCloth/resources/generatedSchema.usda" Hash="d404c9ef3b31117f1639d96935dcf723d948ce76" />
     <File Name="Engine/Plugins/Runtime/USDCore/Resources/UsdResources/Linux/plugins/unreal/resources/generatedSchema.usda" Hash="30d783a6a396c9fe24faaed2f9ec71a6248285df" />
     <File Name="Engine/Plugins/Runtime/USDCore/Resources/UsdResources/Linux/plugins/unreal/resources/unreal/schema.usda" Hash="24c930d733d2303d13b38ec2c2b7da412900e9f2" />
     <File Name="Engine/Plugins/Runtime/USDCore/Resources/UsdResources/Linux/plugins/usd/resources/generatedSchema.usda" Hash="06bd3d612b85acb67eb1f13109159b34e1e805ab" />
@@ -83718,6 +83720,8 @@
     <File Name="Engine/Plugins/Runtime/USDCore/Resources/UsdResources/Mac/plugins/hdx/resources/shaders/visualize.glslfx" Hash="d63eb34ebf7009a07e75ccd127c88ce8a5870c13" />
     <File Name="Engine/Plugins/Runtime/USDCore/Resources/UsdResources/Mac/plugins/hdx/resources/textures/StinsonBeach.hdr" Hash="43e97165381fc7b53cb32be2fb009a57f55538b2" />
     <File Name="Engine/Plugins/Runtime/USDCore/Resources/UsdResources/Mac/plugins/hdx/resources/textures/StinsonBeach.tex" Hash="99ae9ba50a4e0c10b4901ae8f64cbcc668cfff2c" />
+    <File Name="Engine/Plugins/Runtime/USDCore/Resources/UsdResources/Mac/plugins/ueCloth/clothSchema.usda" Hash="eb4ad8ab1e19a38406a65edafa395a7372e78485" />
+    <File Name="Engine/Plugins/Runtime/USDCore/Resources/UsdResources/Mac/plugins/ueCloth/resources/generatedSchema.usda" Hash="d404c9ef3b31117f1639d96935dcf723d948ce76" />
     <File Name="Engine/Plugins/Runtime/USDCore/Resources/UsdResources/Mac/plugins/unreal/resources/generatedSchema.usda" Hash="30d783a6a396c9fe24faaed2f9ec71a6248285df" />
     <File Name="Engine/Plugins/Runtime/USDCore/Resources/UsdResources/Mac/plugins/unreal/resources/unreal/schema.usda" Hash="24c930d733d2303d13b38ec2c2b7da412900e9f2" />
     <File Name="Engine/Plugins/Runtime/USDCore/Resources/UsdResources/Mac/plugins/usd/resources/generatedSchema.usda" Hash="06bd3d612b85acb67eb1f13109159b34e1e805ab" />
@@ -83810,6 +83814,8 @@
     <File Name="Engine/Plugins/Runtime/USDCore/Resources/UsdResources/Win64/plugins/hdx/resources/shaders/visualize.glslfx" Hash="d63eb34ebf7009a07e75ccd127c88ce8a5870c13" />
     <File Name="Engine/Plugins/Runtime/USDCore/Resources/UsdResources/Win64/plugins/hdx/resources/textures/StinsonBeach.hdr" Hash="43e97165381fc7b53cb32be2fb009a57f55538b2" />
     <File Name="Engine/Plugins/Runtime/USDCore/Resources/UsdResources/Win64/plugins/hdx/resources/textures/StinsonBeach.tex" Hash="99ae9ba50a4e0c10b4901ae8f64cbcc668cfff2c" />
+    <File Name="Engine/Plugins/Runtime/USDCore/Resources/UsdResources/Win64/plugins/ueCloth/clothSchema.usda" Hash="eb4ad8ab1e19a38406a65edafa395a7372e78485" />
+    <File Name="Engine/Plugins/Runtime/USDCore/Resources/UsdResources/Win64/plugins/ueCloth/resources/generatedSchema.usda" Hash="d404c9ef3b31117f1639d96935dcf723d948ce76" />
     <File Name="Engine/Plugins/Runtime/USDCore/Resources/UsdResources/Win64/plugins/unreal/resources/generatedSchema.usda" Hash="30d783a6a396c9fe24faaed2f9ec71a6248285df" />
     <File Name="Engine/Plugins/Runtime/USDCore/Resources/UsdResources/Win64/plugins/unreal/resources/unreal/schema.usda" Hash="24c930d733d2303d13b38ec2c2b7da412900e9f2" />
     <File Name="Engine/Plugins/Runtime/USDCore/Resources/UsdResources/Win64/plugins/usd/resources/generatedSchema.usda" Hash="06bd3d612b85acb67eb1f13109159b34e1e805ab" />
@@ -163905,6 +163911,7 @@
     <Blob Hash="d40088f4b1daa3fb1d1cd0804af30095399a1983" Size="329744" PackHash="e681fe400c85f669c32b404a58041c0558320ba8" PackOffset="1302099" />
     <Blob Hash="d401a9dbe7cdd092fae750efe2c228ce7bcb4778" Size="88" PackHash="0ccd492cfbb896cad3c6f4a248652badfd7a1c7c" PackOffset="1782032" />
     <Blob Hash="d4044384ed55b79054311fc57e1e2267ee09187e" Size="542290" PackHash="bdaa2f7b49c5a4ebb08ed7940b99cc10defff5a2" PackOffset="8" />
+    <Blob Hash="d404c9ef3b31117f1639d96935dcf723d948ce76" Size="7942" PackHash="0f03095b7511496bdc0582a6f05da8daf70e895f" PackOffset="11303" />
     <Blob Hash="d4051d9fb15c4b8f7b39231339c5925247330ff1" Size="1332" PackHash="38e1d0294c8cd840e02165b47123991b973155a7" PackOffset="2093523" />
     <Blob Hash="d405be0333463390050a22517e72706e599594e5" Size="346316" PackHash="cadaaf350efe09c59ed0cff7b2eb06a756936fa0" PackOffset="1490684" />
     <Blob Hash="d40634852777a719704b5c1e40df4359867c16d7" Size="3650" PackHash="4fd5e6b3e5968fbc7d109a13f1a108502536b346" PackOffset="500542" />
@@ -170122,6 +170129,7 @@
     <Blob Hash="eb473305d5d611e15ce3c90b5209c3e9b4a38c5e" Size="7122" PackHash="242d288ffca7ff8b7dc9fced709a65c132904c1a" PackOffset="381819" />
     <Blob Hash="eb491eec99b2a63ccf4d29908935a15b333dd17b" Size="88820" PackHash="d7531f2a9f44a9d265249e21f08f5728640436f9" PackOffset="664766" />
     <Blob Hash="eb4a1e2863842563abf0f1b39834f57263779069" Size="55296" PackHash="e4b0c119a0931b13aa3c9b7dd2927aca3eb6cccb" PackOffset="2034184" />
+    <Blob Hash="eb4ad8ab1e19a38406a65edafa395a7372e78485" Size="11295" PackHash="0f03095b7511496bdc0582a6f05da8daf70e895f" PackOffset="8" />
     <Blob Hash="eb4bb07dc531d29711da89be06a5cdf6f6da6ad3" Size="1530136" PackHash="30c8379107e1e132deb5e6f33f5fb81edca815da" PackOffset="8" />
     <Blob Hash="eb4c5193a8a2b95e71009bc7616e455b0c97652f" Size="112" PackHash="3c0eb55cab21fb0de68d5d284f448a0f0bdc2805" PackOffset="2096812" />
     <Blob Hash="eb4c883ed7d3fb32f67d86f2ae619abb9921b19a" Size="848742" PackHash="ddffea76154050032a408a3890c07633f1ba3b0b" PackOffset="8" />
@@ -176132,6 +176140,7 @@
     <Pack Hash="0eeeb4dc9c08c268483c0f4b4d9eaa0156d57397" Size="16118" CompressedSize="6089" RemotePath="UnrealEngine-35010351" />
     <Pack Hash="0ef5523bdd13822cf53a60edc00338bac2639a01" Size="10064" CompressedSize="5173" RemotePath="UnrealEngine-25357016" />
     <Pack Hash="0efd4ff94eaa4f6e70c4e8264a929bf91557e2e8" Size="13300495" CompressedSize="1580915" RemotePath="UnrealEngine-41057722" />
+    <Pack Hash="0f03095b7511496bdc0582a6f05da8daf70e895f" Size="19245" CompressedSize="2696" RemotePath="UnrealEngine-41104240" />
     <Pack Hash="0f08b0f1cc537b36a3563b11257ba2483af3875d" Size="23412396" CompressedSize="2131288" RemotePath="UnrealEngine-41057722" />
     <Pack Hash="0f095d36e2ed6cf68127c454b550d3a2a1df0024" Size="83068448" CompressedSize="40627703" RemotePath="UnrealEngine-25328963" />
     <Pack Hash="0f0aa6a7f7c59abc8f5534a1b706838a17916d09" Size="131987" CompressedSize="132057" RemotePath="UnrealEngine-25357016" />
