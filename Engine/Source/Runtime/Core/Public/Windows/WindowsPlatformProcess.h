@@ -159,6 +159,7 @@ public:
 	static CORE_API const TCHAR* ExecutablePath();
 	static CORE_API const TCHAR* ExecutableName(bool bRemoveExtension = true);
 	static CORE_API FString GenerateApplicationPath( const FString& AppName, EBuildConfiguration BuildConfiguration);
+	static CORE_API const TCHAR* GetArchitectureSuffix();
 	static CORE_API const TCHAR* GetModuleExtension();
 	static CORE_API const TCHAR* GetBinariesSubdirectory();
 	static CORE_API const FString GetModulesDirectory();

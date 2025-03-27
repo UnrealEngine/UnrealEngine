@@ -379,6 +379,15 @@ struct FGenericPlatformProcess
 	static CORE_API FString GenerateApplicationPath( const FString& AppName, EBuildConfiguration BuildConfiguration);
 
 	/**
+	 * Get the architecture suffix, if any
+	 * 
+	 * Relates to UnrealArchitectureConfig.RequiresArchitectureFilenames in UnrealBuildTool
+	 * 
+	 * @return The platform's architecture suffix, or null if it isn't required
+	 */
+	static CORE_API const TCHAR* GetArchitectureSuffix();
+
+	/**
 	 * Return the prefix of dynamic library (e.g. lib)
 	 *
 	 * @return The prefix string.

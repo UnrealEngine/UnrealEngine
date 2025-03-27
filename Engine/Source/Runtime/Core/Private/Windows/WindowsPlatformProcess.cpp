@@ -269,6 +269,17 @@ FString FWindowsPlatformProcess::GenerateApplicationPath( const FString& AppName
 	return ExecutablePath;
 }
 
+const TCHAR* FWindowsPlatformProcess::GetArchitectureSuffix()
+{
+#if defined(_M_ARM64EC)
+	return TEXT("arm64ec");
+#elif defined(_M_ARM64)
+	return TEXT("arm64");
+#else
+	return nullptr;
+#endif
+}
+
 void* FWindowsPlatformProcess::GetDllExport( void* DllHandle, const TCHAR* ProcName )
 {
 	check(DllHandle);

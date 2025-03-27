@@ -211,6 +211,11 @@ FString FGenericPlatformProcess::GenerateApplicationPath( const FString& AppName
 	return FString();
 }
 
+const TCHAR* FGenericPlatformProcess::GetArchitectureSuffix()
+{
+	return nullptr;
+}
+
 const TCHAR* FGenericPlatformProcess::GetModulePrefix()
 {
 	return TEXT("");

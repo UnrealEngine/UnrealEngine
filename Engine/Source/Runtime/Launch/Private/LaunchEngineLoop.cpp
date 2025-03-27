@@ -6234,14 +6234,16 @@ bool FEngineLoop::AppInit( )
 		{
 			if (Target.Type == EBuildTargetType::Editor)
 			{
+				const TCHAR* ArchitectureSuffix = FPlatformProcess::GetArchitectureSuffix();
+
 				FString ScratchEditorTargetFileName;
 				if (FPaths::IsUnderDirectory(Target.Path, FPlatformMisc::ProjectDir()))
 				{
-					ScratchEditorTargetFileName = FTargetReceipt::GetDefaultPath(FPlatformMisc::ProjectDir(), *Target.Name, FPlatformProcess::GetBinariesSubdirectory(), FApp::GetBuildConfiguration(), nullptr);
+					ScratchEditorTargetFileName = FTargetReceipt::GetDefaultPath(FPlatformMisc::ProjectDir(), *Target.Name, FPlatformProcess::GetBinariesSubdirectory(), FApp::GetBuildConfiguration(), ArchitectureSuffix);
 				}
 				else if (FPaths::IsUnderDirectory(Target.Path, FPaths::EngineDir()))
 				{
-					ScratchEditorTargetFileName = FTargetReceipt::GetDefaultPath(*FPaths::EngineDir(), *Target.Name, FPlatformProcess::GetBinariesSubdirectory(), FApp::GetBuildConfiguration(), nullptr);
+					ScratchEditorTargetFileName = FTargetReceipt::GetDefaultPath(*FPaths::EngineDir(), *Target.Name, FPlatformProcess::GetBinariesSubdirectory(), FApp::GetBuildConfiguration(), ArchitectureSuffix);
 				}
 
 				if (DoesCurrentExecutableMatch(ScratchEditorTargetFileName))
