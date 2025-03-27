@@ -518,7 +518,18 @@ void SMovieGraphMembersTabContent::RefreshMemberActions(UMovieGraphMember* Updat
 	// automatically based on action name, but the member may have been renamed (so an explicit re-select is needed).
 	if (SelectedMember && (SelectedMember == UpdatedMember))
 	{
-		ActionMenu->SelectItemByName(FName(SelectedMember->GetMemberName()));
+		// Members can potentially have the same name (in different sections), so when re-selecting, make sure the right section is used.
+		int32 SectionId = static_cast<int32>(EActionSection::Variables);
+		if (SelectedMember->IsA<UMovieGraphInput>())
+		{
+			SectionId = static_cast<int32>(EActionSection::Inputs);
+		}
+		else if (SelectedMember->IsA<UMovieGraphOutput>())
+		{
+			SectionId = static_cast<int32>(EActionSection::Outputs);
+		}
+		
+		ActionMenu->SelectItemByName(FName(SelectedMember->GetMemberName()), ESelectInfo::Direct, SectionId);
 	}
 }
 

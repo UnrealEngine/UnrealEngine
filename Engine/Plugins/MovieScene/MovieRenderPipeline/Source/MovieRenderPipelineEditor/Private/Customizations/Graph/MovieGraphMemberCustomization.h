@@ -135,14 +135,21 @@ protected:
 			// Note: The graph members inherit the Value property from a base class, so the enable/disable state cannot
 			// be driven by UPROPERTY metadata. Hence why this needs to be done w/ a details customization.
 			
-			// Enable/disable the value property for inputs/outputs based on whether it is specified as a branch or not
 			const UMovieGraphInterfaceBase* InterfaceBase = Cast<UMovieGraphInterfaceBase>(CustomizedObject);
+			TWeakObjectPtr WeakInterfaceBase(InterfaceBase);
+			
+			// Enable/disable the value property for inputs/outputs based on whether it is specified as a branch or not
 			if (InterfaceBase)
 			{
 				const TSharedRef<IPropertyHandle> ValueProperty = DetailBuilder.GetProperty("Value", UMovieGraphValueContainer::StaticClass());
 				if (ValueProperty->IsValidHandle())
 				{
-					DetailBuilder.EditDefaultProperty(ValueProperty)->IsEnabled(!InterfaceBase->bIsBranch);
+					const TAttribute<bool> IsEnabledAttribute = TAttribute<bool>::CreateLambda([WeakInterfaceBase]()
+					{
+						return WeakInterfaceBase.IsValid() ? !WeakInterfaceBase->bIsBranch : false;
+					});
+					
+					DetailBuilder.EditDefaultProperty(ValueProperty)->IsEnabled(IsEnabledAttribute);
 				}
 			}
 
@@ -214,18 +221,30 @@ protected:
 					.Font(IDetailLayoutBuilder::GetDetailFont())
 				];
 			}
+			
+			TWeakObjectPtr<UMovieGraphMember> WeakMemberObject = MakeWeakObjectPtr(MemberObject);
 
 			// If this is an interface (eg, input/output) only enable the type selector if it's not a branch and editable.
 			// Otherwise, editability is the only factor in enable state.
-			const bool bIsTypeRowEnabled = InterfaceBase ? (!InterfaceBase->bIsBranch && MemberObject->IsEditable()) : MemberObject->IsEditable();
+			TAttribute<bool> IsEnabledAttribute = TAttribute<bool>::CreateLambda([WeakInterfaceBase, WeakMemberObject]()
+			{
+				if (WeakInterfaceBase.IsValid() && WeakMemberObject.IsValid())
+				{
+					return !WeakInterfaceBase->bIsBranch && WeakMemberObject->IsEditable();
+				}
+				if (WeakMemberObject.IsValid())
+				{
+					return WeakMemberObject->IsEditable();
+				}
 
-			TWeakObjectPtr<UMovieGraphMember> WeakMemberObject = MakeWeakObjectPtr(MemberObject);
+				return false;
+			});
 
 			// Add a PinTypeSelector widget to pick the data type the member uses
 			IDetailCategoryBuilder& ValueCategory = DetailBuilder.EditCategory("Value");
 			ValueCategory.AddCustomRow(FText::GetEmpty())
 			.FilterString(TypeLabel)
-			.IsEnabled(bIsTypeRowEnabled)
+			.IsEnabled(IsEnabledAttribute)
 			.NameContent()
 			[
 				SNew(STextBlock)
