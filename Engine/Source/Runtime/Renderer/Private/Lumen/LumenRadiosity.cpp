@@ -1009,8 +1009,6 @@ void FDeferredShadingSceneRenderer::RenderRadiosityForLumenScene(
 
 	FLumenSceneData& LumenSceneData = *Scene->GetLumenSceneData(Views[0]);
 
-	extern int32 GLumenSceneRecaptureLumenSceneEveryFrame;
-
 	if (LumenRadiosity::IsEnabled(ViewFamily)
 		&& LumenSceneData.bFinalLightingAtlasContentsValid
 		&& CardUpdateContext.MaxUpdateTiles > 0)
