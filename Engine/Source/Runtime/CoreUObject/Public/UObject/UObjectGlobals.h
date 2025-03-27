@@ -978,15 +978,37 @@ ENUM_CLASS_FLAGS(EUniqueObjectNameOptions);
 COREUOBJECT_API FName MakeUniqueObjectName( UObject* Outer, const UClass* Class, FName BaseName = NAME_None, EUniqueObjectNameOptions Options = EUniqueObjectNameOptions::None);
 
 /**
+ * Generator class that can be used as a session to generate universally unique object names.
+ */
+struct FUniversallyUniqueObjectNameGenerator
+{
+	COREUOBJECT_API FUniversallyUniqueObjectNameGenerator(const FGuid& Seed);
+	COREUOBJECT_API uint32 GetNewValue() const;
+
+	TCHAR SessionIdBase36[14];
+	mutable std::atomic<uint32> Seed;
+};
+
+/**
  * Create a universally unique name by combining a base name, a GUID and a timestamp.
  * The object name returned is guaranteed not to locally and globally exist.
  *
  * @param	Outer		the outer for the object that needs to be named
  * @param	BaseName	optional base name to use when generating the globally unique object name.
+ * @param	Generator	optional generator session that can be passed to not use instead of the global one.
  * 
  * @return	name is the form BaseName_##, where ## a universally unique identifier making sure that name is universally unique.
+ */
+COREUOBJECT_API FName MakeUniversallyUniqueObjectName(UObject* Outer, FName InBaseName = NAME_None, FUniversallyUniqueObjectNameGenerator const* Generator = nullptr);
+
+/**
+ * Checks if the given FName is marked as a Universally Unique Object Name.
+ * Note: This is an early out check. This function may return true for FNames that are not Universally Unique Object Names.
+ *
+ * @param	Name	The name to check.
+ * @return	True if the FName is marked as a Universally Unique Object Name, otherwise false.
   */
-COREUOBJECT_API FName MakeUniversallyUniqueObjectName(UObject* Outer, FName InBaseName = NAME_None);
+COREUOBJECT_API bool HasUniversallyUniqueObjectNameIdentifier(FName Name);
 
 /**
  * Given a display label string, generates an FName slug that is a valid FName for that label.

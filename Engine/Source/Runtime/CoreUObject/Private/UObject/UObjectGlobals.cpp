@@ -2954,47 +2954,45 @@ FName MakeUniqueObjectName(UObject* Parent, const UClass* Class, FName InBaseNam
 	return TestName;
 }
 
-FName MakeUniversallyUniqueObjectName(UObject* InOuter, FName InBaseName)
+FUniversallyUniqueObjectNameGenerator::FUniversallyUniqueObjectNameGenerator(const FGuid& Guid)
+{
+	uint64 Value = ((uint64)Guid.A << 32) | Guid.C;
+	uint32 Index = 0;
+
+	while (Value)
+	{
+		const uint8 Remainder = uint8(Value % 36);
+		SessionIdBase36[Index++] = NibbleToTCharLower(Remainder);
+		check(Index < (sizeof(SessionIdBase36) / sizeof(SessionIdBase36[0])));
+		Value /= 36;
+	}
+
+	SessionIdBase36[Index] = 0;
+
+	Seed = Guid.D;
+}
+
+uint32 FUniversallyUniqueObjectNameGenerator::GetNewValue() const
+{
+	for (uint32 CurValue = Seed.load(std::memory_order_relaxed);;)
+	{
+		const uint32 NewValue = CurValue * 1664525 + 1013904223;
+		if (Seed.compare_exchange_weak(CurValue, NewValue))
+		{
+			return NewValue;
+		}
+	}
+}
+
+FName MakeUniversallyUniqueObjectName(UObject* InOuter, FName InBaseName, FUniversallyUniqueObjectNameGenerator const* Generator)
 {
 	// Generate a unique generation context for this session.
-	static struct FContext
+	static FUniversallyUniqueObjectNameGenerator const Context(FGuid::NewGuid());
+	if (!Generator)
 	{
-		FContext()
-		{
-			const FGuid Guid = FGuid::NewGuid();
-			
-			uint64 Value = ((uint64)Guid.A << 32) | Guid.C;
-			uint32 Index = 0;
+		Generator = &Context;
+	}
 
-			while (Value)
-			{
-				const uint8 Remainder = uint8(Value % 36);
-				SessionIdBase36[Index++] = NibbleToTCharLower(Remainder);
-				check(Index < (sizeof(SessionIdBase36) / sizeof(SessionIdBase36[0])));
-				Value /= 36;
-			}
-
-			SessionIdBase36[Index] = 0;
-
-			Seed = Guid.D;
-		}
-
-		uint32 GetNewValue() const
-		{
-			for (uint32 CurValue = Seed.load(std::memory_order_relaxed);;)
-			{
-				const uint32 NewValue = CurValue * 1664525 + 1013904223;
-				if (Seed.compare_exchange_weak(CurValue, NewValue))
-				{
-					return NewValue;
-				}
-			}
-		}
-
-		TCHAR SessionIdBase36[14];
-		mutable std::atomic<uint32> Seed;
-	} const Context;
-	
 	TStringBuilder<NAME_SIZE> StringBuilder;
 
 	// Append the provided base name if present.
@@ -3004,20 +3002,27 @@ FName MakeUniversallyUniqueObjectName(UObject* InOuter, FName InBaseName)
 		StringBuilder.AppendChar(TEXT('_'));
 	}
 
-	StringBuilder += Context.SessionIdBase36;
+	StringBuilder += Generator->SessionIdBase36;
 
 	FName OutObjectName;
 	do
 	{
 		// Store the random part in the lowest 31 bits of the name number below. This is to minimize the total names 
 		// generated for globally unique names. The name number bit 31 is reserved to preserve the fast path names
-		// generation (see GFastPathUniqueNameGeneration).
-		int32 OutObjectIndex = Context.GetNewValue() & 0x7fffffff;
-		OutObjectName = FName(*StringBuilder, OutObjectIndex);		
+		// generation (see GFastPathUniqueNameGeneration). We also set bit 30 as an indicator of a universally unique
+		// object name.
+		const int32 OutObjectIndex = (Generator->GetNewValue() & 0x3fffffff) | 0x40000000;
+		OutObjectName = FName(*StringBuilder, OutObjectIndex);
 	}
 	while (StaticFindObjectFast(nullptr, InOuter, OutObjectName));
 
 	return OutObjectName;
+}
+
+bool HasUniversallyUniqueObjectNameIdentifier(FName Name)
+{
+	const int32 Number = Name.GetNumber();
+	return (Number & 0x40000000) != 0;
 }
 
 FName MakeObjectNameFromDisplayLabel(const FString& DisplayLabel, const FName CurrentObjectName)
