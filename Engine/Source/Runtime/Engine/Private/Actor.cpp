@@ -1393,6 +1393,12 @@ void AActor::PostMigrate(const FUObjectMigrationContext& MigrationContext)
 		}
 	}
 }
+
+bool AActor::IsMigrationRoot() const
+{
+	return true;
+}
+
 #endif // UE_WITH_REMOTE_OBJECT_HANDLE
 
 void AActor::ProcessEvent(UFunction* Function, void* Parameters)

@@ -48,6 +48,9 @@ namespace UE::RemoteObject::Transfer
 
 		/** The serialized data of the object being sent */
 		FRemoteObjectData ObjectData;
+
+		/** Whether this migration is part of a multi-server commit */
+		bool bForMultiServerCommit = false;
 	};
 
 	constexpr FRemoteTransactionId PushMigrationRequestId = FRemoteTransactionId(0xFFFFFFFFu);
@@ -134,7 +137,7 @@ namespace UE::RemoteObject::Transfer
 	COREUOBJECT_API void InitRemoteObjectTransfer();
 
 	/** Delegate that transfers object data to another server */
-	extern COREUOBJECT_API TDelegate<void(const FMigrateSendParams& Params)> RemoteObjectTransferDelegate;
+	extern COREUOBJECT_API TDelegate<void(const FMigrateSendParams& /*Params*/)> RemoteObjectTransferDelegate;
 
 	/** Delegate that handles an object request being denied */
 	extern COREUOBJECT_API TDelegate<void(FRemoteTransactionId /*RequestId*/, FRemoteObjectId /*ObjectId*/, FRemoteServerId /*DestinationServerId*/)> RemoteObjectDeniedTransferDelegate;

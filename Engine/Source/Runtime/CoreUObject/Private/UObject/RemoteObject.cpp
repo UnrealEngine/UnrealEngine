@@ -176,7 +176,7 @@ void InitRemoteObjects()
 
 	if (!UE::RemoteExecutor::FetchNextDeferredRPCDelegate.IsBound())
 	{
-		UE::RemoteExecutor::FetchNextDeferredRPCDelegate.BindStatic([]() { return TTuple<FName, FRemoteWorkPriority, TFunction<void(void)>>(); });
+		UE::RemoteExecutor::FetchNextDeferredRPCDelegate.BindStatic([]() { return TOptional<TTuple<FName, FRemoteWorkPriority, bool, TFunction<void(void)>>>(); });
 	}
 }
 
@@ -289,14 +289,17 @@ bool IsRemote(FRemoteObjectId ObjectId)
 	{
 		return false;
 	}
+
 	if (UObject* Object = StaticFindObjectFastInternal(ObjectId))
 	{
 		return IsRemote(Object);
 	}
+
 	if (FindRemoteObjectStub(ObjectId))
 	{
 		return true;
 	}
+
 	const FRemoteServerId ServerId = ObjectId.GetServerId();
 	// Invalid server Id means local native classes which are created before a server has a chance to have an id assigned
 	return ServerId.IsValid() && ServerId != UE::RemoteObject::GetGlobalServerId();

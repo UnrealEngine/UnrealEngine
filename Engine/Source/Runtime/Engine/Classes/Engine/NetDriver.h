@@ -2342,6 +2342,16 @@ public:
 		return bReplicateTransactionally;
 	}
 
+	void SetDeferTransactionalSend(bool bInDeferTransactionalSend)
+	{
+		bDeferTransactionalSend = bInDeferTransactionalSend;
+	}
+
+	bool ShouldDeferTransactionalSend() const
+	{
+		return bDeferTransactionalSend;
+	}
+
 	/** Returns true if references to UObjects should be serialized as FRemoteObjectReference */
 	bool IsUsingRemoteObjectReferences() const { return bUseRemoteObjectRefs; }
 
@@ -2507,6 +2517,9 @@ private:
 
 	/** When using remote objects with UE_WITH_REMOTE_OBJECT_HANDLE, determines whether or not references to UObjects (either from TObjectPtr or TWeakObjectPtr) are serialized as FRemoteObjectReference */
 	bool bUseRemoteObjectRefs = false;
+	
+	/** When using remote objects with UE_WITH_REMOTE_OBJECT_HANDLE, determines whether or not we defer the actual network send until the transaction commits */
+	bool bDeferTransactionalSend = true;
 
 	/** Server support for NMT_JoinNoPawn and NMT_JoinNoPawnSplit. */
 	bool bSupportNoPawnConnection = false;

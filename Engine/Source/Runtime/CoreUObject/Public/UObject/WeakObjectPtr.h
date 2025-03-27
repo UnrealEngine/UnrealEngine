@@ -377,6 +377,13 @@ protected:
 private:
 	FORCEINLINE int32 GetObjectIndex_Private() const
 	{
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		using namespace UE::Core::Private;
+		if ((ObjectIndex == InvalidWeakObjectIndex) && ObjectRemoteId.IsValid())
+		{
+			TryResolveRemoteObject();
+		}
+#endif
 		return ObjectIndex;
 	}
 

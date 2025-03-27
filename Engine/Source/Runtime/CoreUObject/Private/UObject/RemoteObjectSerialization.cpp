@@ -338,6 +338,7 @@ protected:
 	TMap<UObject*, FNameIndexType> PathNameMap;
 	TMap<FRemoteObjectId, FNameIndexType> RemoteIdMap;
 	TMap<UObject*, UObject*>* ObjectToArchetypeMap = nullptr;
+	TSet<UObject*>* ReferencedObjectsSet = nullptr;
 
 public:
 
@@ -412,7 +413,16 @@ private:
 
 			// Anything can be marked as a remote reference, even assets in which case we rely on this flag to be set so that GC calls
 			// StoreObjectToDatabase for any remotely referenced asset (and only for remotely referenced assets) that's about to be GC'd
-			Info.Object->SetInternalFlags(EInternalObjectFlags::RemoteReference);
+			if (!Info.Object->HasAnyInternalFlags(EInternalObjectFlags::RemoteReference))
+			{
+				if (ReferencedObjectsSet)
+				{
+					UE_AUTORTFM_OPEN
+					{
+						ReferencedObjectsSet->Add(Info.Object);
+					};
+				}
+			}
 		}
 
 		*this << Info.Type;
@@ -441,13 +451,15 @@ private:
 
 public:
 
-	FArchiveRemoteObjectWriter(UObject* InRootObject, FRemoteObjectData& OutObjectData, const FUObjectMigrationContext* InMigrationContext, const TCHAR* ArchiveName = nullptr)
+	FArchiveRemoteObjectWriter(UObject* InRootObject, FRemoteObjectData& OutObjectData, const FUObjectMigrationContext* InMigrationContext, const TCHAR* ArchiveName = nullptr, TSet<UObject*>* OutReferencedObjectsSet = nullptr)
 		: TArchiveRemoteObjectBase<FMemoryWriter>(OutObjectData, InMigrationContext, ArchiveName ? ArchiveName : TEXT("RemoteObjectWriter"))
 	{
 		static_assert(sizeof(FNameIndexType) == sizeof(FPackedRemoteObjectPathName::FNameIndexType), "Name Index type must match the type used for storing remote object path name indices");
 
 		SetRootObject(InRootObject);
 		ObjectsToSerialize.Add(InRootObject);
+
+		ReferencedObjectsSet = OutReferencedObjectsSet;
 	}
 
 	virtual UObject* GetArchetypeFromLoader(const UObject* Obj) override
@@ -1062,7 +1074,7 @@ void SerializeObjectDataInternal(FArchiveRemoteObjectWriter& Ar, UObject* Reques
 	}
 }
 
-FRemoteObjectData SerializeObjectData(UObject* InObject, TSet<UObject*>& OutObjects, const FUObjectMigrationContext* MigrationContext)
+FRemoteObjectData SerializeObjectData(UObject* InObject, TSet<UObject*>& OutObjects, TSet<UObject*>& OutReferencedObjects, const FUObjectMigrationContext* MigrationContext)
 {
 	UObject* Object = InObject;
 	if (GRemoteObjectsMigrateFullHierarchy)
@@ -1074,7 +1086,7 @@ FRemoteObjectData SerializeObjectData(UObject* InObject, TSet<UObject*>& OutObje
 	FRemoteObjectId RequestedObjectId(InObject);
 
 	{
-		FArchiveRemoteObjectWriter Ar(Object, ObjectData, MigrationContext);
+		FArchiveRemoteObjectWriter Ar(Object, ObjectData, MigrationContext, nullptr, &OutReferencedObjects);
 		Ar.SetMigratingRemoteObjects(true);
 		SerializeObjectDataInternal(Ar, InObject, RequestedObjectId, OutObjects);
 	}
@@ -1281,15 +1293,30 @@ int32 DeserializeObjectData(FRemoteObjectData& ObjectData,
 
 UObject* FindCanonicalRootObjectForSerialization(UObject* Object)
 {
-	while (Object && Object->IsDefaultSubobject())
+	// find the outermost migration root
+	UObject* Cursor = Object;
+
+	// if we walk the outer chain and don't happen to find 
+	// any migration roots, default to using the object itself
+	UObject* Result = Object;
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	// walk the cursor up the entire Outer chain and update
+	// Result with the outermost Outer that is a migration root
+	// (this covers the case where we find a migration root
+	// nested in another, we pick the outermost one)
+	while (Cursor)
 	{
-		Object = Object->GetOuter();
+		if (Cursor->IsMigrationRoot())
+		{
+			Result = Cursor;
+		}
+
+		Cursor = Cursor->GetOuter();
 	}
+#endif
 
-	// Sanity check because by definition default subobjects should always have an outer
-	checkf(Object, TEXT("Attempted to migrate default subobject (%s) hierarchy but it doesn't have an outer or all outers are also default subobjects"), *GetPathNameSafe(Object));
-
-	return Object;
+	return Result;
 }
 
 } // namespace UE::RemoteObject::Serialization

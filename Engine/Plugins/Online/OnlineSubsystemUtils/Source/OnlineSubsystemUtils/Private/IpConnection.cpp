@@ -412,7 +412,7 @@ void UIpConnection::LowLevelSend(void* Data, int32 CountBits, FOutPacketTraits& 
 		return;
 	}
 
-	if (AutoRTFM::IsTransactional())
+	if (AutoRTFM::IsTransactional() && Driver->ShouldDeferTransactionalSend())
 	{
 		// Inside an AutoRTFM transaction, we must postpone network sends until commit time, to account for the
 		// possibility of aborting the transaction. (An abort will prevent any network traffic from occurring.)

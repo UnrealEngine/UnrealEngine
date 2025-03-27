@@ -31,14 +31,18 @@ void FWeakObjectPtr::operator=(FObjectPtr ObjectPtr)
 	if (ObjectPtr // && UObjectInitialized() we might need this at some point, but it is a speed hit we would prefer to avoid
 		)
 	{
-		const UObject* Object = ObjectPtr.Get();
-		ObjectIndex = GUObjectArray.ObjectToIndex((UObjectBase*)Object);
-		ObjectSerialNumber = GUObjectArray.AllocateSerialNumber(ObjectIndex);
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-		ObjectRemoteId = GUObjectArray.GetRemoteId(ObjectIndex);
-#endif
+		ObjectRemoteId = ObjectPtr.GetRemoteId();
 
-		checkSlow(SerialNumbersMatch());
+		// if the object is local, fill in the index and serial number immediately
+		if (!ObjectPtr.IsRemote())
+#endif
+		{
+			const UObject* Object = ObjectPtr.Get();
+			ObjectIndex = GUObjectArray.ObjectToIndex((UObjectBase*)Object);
+			ObjectSerialNumber = GUObjectArray.AllocateSerialNumber(ObjectIndex);
+			checkSlow(SerialNumbersMatch());
+		}
 	}
 	else
 	{

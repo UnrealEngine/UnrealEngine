@@ -51,8 +51,15 @@ public:
 	FRemoteTransactionId RequestId;
 	FRemoteWorkPriority Priority;
 
+	// this array fills up with object ids that we have ever touched
+	// while running the transaction
 	TArray<FRemoteObjectId> RequiredObjects;
 	TArray<FRemoteObjectId> RequiredObjectsCanonicalRoot;
+
+	// this array gets cleared before running the 
+	// transaction and only tracks the objects touched 
+	// during the most recent run
+	TArray<FRemoteObjectId> UsedObjects;
 
 	FRemoteTransactionId GetRequestId() const { return RequestId; }
 	FRemoteWorkPriority GetPriority() const { return Priority; }
@@ -63,7 +70,12 @@ class FRemoteObjectTransferQueue : public FRemoteSubsystem<FRemoteObjectRequest>
 	// these are objects that we have outstanding requests for (across all requests)
 	TArray<FRemoteObjectId> PendingObjectRequests;
 
+	TSet<UObject*> MultiServerCommitSentObjects;
+	TSet<UObject*> MultiServerCommitReferencedObjects;
+
 public:
+	bool bInMultiServerCommit = false;
+
 	const TCHAR* NameForDebug() final { return TEXT("RemoteObjectTransferQueue"); }
 
 	void BeginRequest() final
@@ -77,6 +89,9 @@ public:
 		using namespace UE::RemoteObject::Serialization;
 
 		check(ActiveRequest->RequiredObjects.Num() == ActiveRequest->RequiredObjectsCanonicalRoot.Num());
+
+		// reset the list of used objects each time before we run
+		ActiveRequest->UsedObjects.SetNum(0, EAllowShrinking::No);
 
 		UE_LOG(LogRemoteObject, VeryVerbose, TEXT("\t%d required objs (%d pending requests):"), ActiveRequest->RequiredObjects.Num(), PendingObjectRequests.Num());
 		for (int32 RequiredObjectIndex = 0; RequiredObjectIndex < ActiveRequest->RequiredObjects.Num(); RequiredObjectIndex++)
@@ -166,6 +181,165 @@ public:
 		UE_LOG(LogRemoteObject, VeryVerbose, TEXT("\tREADY: all %d required objects are local"), ActiveRequest->RequiredObjects.Num());
 
 		return true;
+	}
+
+	void BeginMultiServerCommit(TArray<FRemoteServerId>& OutMultiServerCommitRemoteServers) final
+	{
+		check(ActiveRequest);
+		check(!bInMultiServerCommit);
+		bInMultiServerCommit = true;
+
+		UE_LOG(LogRemoteObject, VeryVerbose, TEXT("FRemoteObjectTransferQueue: BeginMultiServerCommit has %d used objects"), ActiveRequest->UsedObjects.Num());
+
+		// are any of our used objects borrowed?
+		for (FRemoteObjectId UsedObjectId : ActiveRequest->UsedObjects)
+		{
+			UE_LOG(LogRemoteObject, VeryVerbose, TEXT("FRemoteObjectTransferQueue: used obj: %s remote: %d"), *UsedObjectId.ToString(), Handle::IsRemote(UsedObjectId));
+
+			// if we used it this run and we're about to commit, we expect that the object is local
+			check(!Handle::IsRemote(UsedObjectId));
+
+			UObject* UsedObject = StaticFindObjectFastInternal(UsedObjectId);
+			check(UsedObject);
+
+			FRemoteServerId OwnerServerId = Handle::GetOwnerServerId(UsedObject);
+			if (OwnerServerId != GetGlobalServerId())
+			{
+				if (OutMultiServerCommitRemoteServers.Find(OwnerServerId) == INDEX_NONE)
+				{
+					OutMultiServerCommitRemoteServers.Add(OwnerServerId);
+				}
+			}
+		}
+	}
+
+	void ExecuteMultiServerCommit() final
+	{
+		using namespace UE::RemoteObject::Serialization;
+		
+		check(MultiServerCommitSentObjects.Num() == 0);
+		check(MultiServerCommitReferencedObjects.Num() == 0);
+		check(bInMultiServerCommit);
+
+		TSet<UObject*> BorrowedObjectsToReturn;
+
+		// are any of our used objects borrowed?
+		for (FRemoteObjectId ObjectId : ActiveRequest->UsedObjects)
+		{
+			if (Handle::IsRemote(ObjectId))
+			{
+				UE_LOG(LogRemoteObject, VeryVerbose, TEXT("FRemoteObjectTransferQueue: ExecuteMultiServerCommit UNEXPECTED: object %s is remote"), *ObjectId.ToString());
+			}
+
+			// if we used it this run and we're about to commit, we expect that the object is local
+			check(!Handle::IsRemote(ObjectId));
+
+			UObject* Object = StaticFindObjectFastInternal(ObjectId);
+			UObject* RootObject = FindCanonicalRootObjectForSerialization(Object);
+			
+			FRemoteServerId RootOwnerServerId = Handle::GetOwnerServerId(RootObject);
+			if (RootOwnerServerId != GetGlobalServerId())
+			{
+				FRemoteObjectId RootObjectId = UE::CoreUObject::Private::FObjectHandleUtils::GetRemoteId(RootObject);
+
+				UE_LOG(LogRemoteObject, VeryVerbose, TEXT("FRemoteObjectTransferQueue: ExecuteMultiServerCommit found borrowed object %s (root %s)"), *ObjectId.ToString(), *RootObjectId.ToString());
+				BorrowedObjectsToReturn.Add(RootObject);
+			}
+		}
+
+		for (UObject* Object : BorrowedObjectsToReturn)
+		{
+			FRemoteObjectId ObjectId = UE::CoreUObject::Private::FObjectHandleUtils::GetRemoteId(Object);
+			FRemoteServerId OwnerServerId = Handle::GetOwnerServerId(Object);
+
+			UE_LOG(LogRemoteObject, VeryVerbose, TEXT("FRemoteObjectTransferQueue: ExecuteMultiServerCommit sending root object %s back to %s"), *ObjectId.ToString(), *OwnerServerId.ToString());
+
+			// NOTE: we need to run SerializeObjectData in the CLOSED because it turns out some of the
+			// serialization code ends up mutating the object, so we need to be able to undo those
+			// mutations if we need to abort past this point
+			FUObjectMigrationContext MigrationContext
+			{
+				.ObjectId = ObjectId,
+				.RemoteServerId = OwnerServerId,
+				.OwnerServerId = OwnerServerId,
+				.PhysicsServerId = OwnerServerId,
+				.RequestId = ActiveRequest->RequestId,
+				.MigrationSide = EObjectMigrationSide::Send
+			};
+
+			TSet<UObject*> SentObjects;
+			FRemoteObjectData ObjectData = SerializeObjectData(Object, SentObjects, MultiServerCommitReferencedObjects, &MigrationContext);
+			FMigrateSendParams SendRemoteObjectParams = { .MigrationContext = MigrationContext, .ObjectData = ObjectData, .bForMultiServerCommit = true };
+
+			UE_AUTORTFM_OPEN
+			{
+				SendRemoteObject(SendRemoteObjectParams);
+
+				for (UObject* SO : SentObjects)
+				{
+					FRemoteObjectId SOId = UE::CoreUObject::Private::FObjectHandleUtils::GetRemoteId(SO);
+					UE_LOG(LogRemoteObject, VeryVerbose, TEXT("FRemoteObjectTransferQueue: ExecuteMultiServerCommit sent object %s (subobject %s %s)"), *ObjectId.ToString(), *SOId.ToString(), *SO->GetName());
+				}
+
+				MultiServerCommitSentObjects.Append(SentObjects);
+			};
+		}
+	}
+
+	void AbortMultiServerCommit() final
+	{
+		UE_AUTORTFM_OPEN
+		{
+			MultiServerCommitSentObjects.Reset();
+			MultiServerCommitReferencedObjects.Reset();
+		};
+
+		bInMultiServerCommit = false;
+	}
+
+	void CommitMultiServerCommit() final
+	{
+		using namespace UE::RemoteObject::Serialization;
+		using namespace UE::RemoteObject::Private;
+
+		UE_LOG(LogRemoteObject, VeryVerbose, TEXT("FRemoteObjectTransferQueue: CommitMultiServerCommit"));
+
+		for (UObject* ReferencedObject : MultiServerCommitReferencedObjects)
+		{
+			FRemoteObjectId ReferencedObjectId = UE::CoreUObject::Private::FObjectHandleUtils::GetRemoteId(ReferencedObject);
+			UE_LOG(LogRemoteObject, VeryVerbose, TEXT("FRemoteObjectTransferQueue: CommitMultiServerCommit setting RemoteReference %s"), *ReferencedObjectId.ToString());
+
+			ReferencedObject->SetInternalFlags(EInternalObjectFlags::RemoteReference);
+		}
+
+		UE_AUTORTFM_OPEN
+		{
+			MultiServerCommitReferencedObjects.Reset();
+		};
+
+		FUnsafeToMigrateScope UnsafeToMigrateScope;
+		for (UObject* SentObject : MultiServerCommitSentObjects)
+		{
+			FRemoteServerId OwnerServerId = Handle::GetOwnerServerId(SentObject);
+			FRemoteServerId PhysicsServerId = Handle::GetPhysicsServerId(SentObject);
+			FRemoteObjectId SentObjectId = UE::CoreUObject::Private::FObjectHandleUtils::GetRemoteId(SentObject);
+
+			FUObjectMigrationContext MigrationContext{ .ObjectId = SentObjectId, .RemoteServerId = OwnerServerId, .OwnerServerId = OwnerServerId, .PhysicsServerId = PhysicsServerId, .RequestId = ActiveRequest->RequestId, .MigrationSide = EObjectMigrationSide::Send };
+
+			UE_LOG(LogRemoteObject, VeryVerbose, TEXT("FRemoteObjectTransferQueue: CommitMultiServerCommit postmigrate %s"), *SentObjectId.ToString());
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+			SentObject->PostMigrate(MigrationContext);
+#endif
+			MarkAsRemote(SentObject, OwnerServerId);
+		}
+
+		UE_AUTORTFM_OPEN
+		{
+			MultiServerCommitSentObjects.Reset();
+		};
+
+		bInMultiServerCommit = false;
 	}
 
 	void EndRequest(bool bTransactionCommitted) final
@@ -371,6 +545,13 @@ void MigrateObjectFromRemoteServer(FRemoteObjectId ObjectId, FRemoteServerId Cur
 	// ensure the request is added in the Open so after we abort it is preserved
 	UE_AUTORTFM_OPEN
 	{
+		// check bInMultiServerCommit here to ensure the UsedObjects list doesn't 
+		// accidentally mutate during the actual multi-server commit process
+		if (!GTransferQueue.bInMultiServerCommit && GTransferQueue.ActiveRequest->UsedObjects.Find(ObjectId) == INDEX_NONE)
+		{
+			GTransferQueue.ActiveRequest->UsedObjects.Add(ObjectId);
+		}
+
 		// add it to the active request's list of required objects
 		if (GTransferQueue.ActiveRequest->RequiredObjects.Find(ObjectId) == INDEX_NONE)
 		{
@@ -396,6 +577,8 @@ void MigrateObjectFromRemoteServer(FRemoteObjectId ObjectId, FRemoteServerId Cur
 
 			GTransferQueue.ActiveRequest->RequiredObjects.Add(ObjectId);
 			GTransferQueue.ActiveRequest->RequiredObjectsCanonicalRoot.Add(CanonicalRootObjectId);
+
+			GTransferQueue.ActiveRequest->UsedObjects.Add(ObjectId);
 
 			OnObjectTouchedDelegate.Broadcast(GTransferQueue.ActiveRequest->RequestId, ObjectId);
 		}
@@ -424,11 +607,23 @@ void TouchResidentObject(UObject* Object)
 		return;
 	}
 
+	// check bInMultiServerCommit here to ensure the UsedObjects list doesn't 
+	// accidentally mutate during the actual multi-server commit process
+	if (GTransferQueue.bInMultiServerCommit)
+	{
+		return;
+	}
+
 	if (AutoRTFM::IsClosed() && GTransferQueue.ActiveRequest)
 	{
 		UE_AUTORTFM_OPEN
 		{
 			const FRemoteObjectId ObjectId = UE::CoreUObject::Private::FObjectHandleUtils::GetRemoteId(Object);
+
+			if (GTransferQueue.ActiveRequest->UsedObjects.Find(ObjectId) == INDEX_NONE)
+			{
+				GTransferQueue.ActiveRequest->UsedObjects.Add(ObjectId);
+			}
 
 			// add it to the active request's list of required objects
 			if (GTransferQueue.ActiveRequest->RequiredObjects.Find(ObjectId) == INDEX_NONE)
@@ -568,11 +763,17 @@ void MigrateObjectToRemoteServerWithExplicitPriority(FRemoteTransactionId Reques
 
 		// send the object
 		TSet<UObject*> SentObjects;
-		FRemoteObjectData ObjectData = SerializeObjectData(Object, SentObjects, &MigrationContext);
+		TSet<UObject*> ReferencedObjects;
+		FRemoteObjectData ObjectData = SerializeObjectData(Object, SentObjects, ReferencedObjects, &MigrationContext);
 
 		UE_LOG(LogRemoteObject, VeryVerbose, TEXT("     : MigrateObjectToRemoteServer(%s) serialization complete obj %s (%d bytes)"), *RequestId.ToString(), *ObjectId.ToString(), ObjectData.GetNumBytes());
 
-		for(UObject* SO : SentObjects)
+		for (UObject* RO : ReferencedObjects)
+		{
+			RO->SetInternalFlags(EInternalObjectFlags::RemoteReference);
+		}
+
+		for (UObject* SO : SentObjects)
 		{
 			FRemoteObjectId SubObjectId = UE::CoreUObject::Private::FObjectHandleUtils::GetRemoteId(SO);
 			UE_LOG(LogRemoteObject, VeryVerbose, TEXT("         sent subobject : %s [%s]"), *SubObjectId.ToString(), *GetNameSafe(SO));
@@ -697,6 +898,13 @@ void PrefetchRemoteObject(FRemoteObjectId ObjectId, UObject* DestinationOuter)
 	
 	UE_AUTORTFM_OPEN
 	{
+		// check bInMultiServerCommit here to ensure the UsedObjects list doesn't 
+		// accidentally mutate during the actual multi-server commit process
+		if (!GTransferQueue.bInMultiServerCommit && GTransferQueue.ActiveRequest->UsedObjects.Find(ObjectId) == INDEX_NONE)
+		{
+			GTransferQueue.ActiveRequest->UsedObjects.Add(ObjectId);
+		}
+
 		// it's possible a previous prefetch or strong fetch already added this to the RequiredObjects list
 		bAdded = (GTransferQueue.ActiveRequest->RequiredObjects.Find(ObjectId) == INDEX_NONE);
 
@@ -778,6 +986,7 @@ void StoreObjectToDatabase(UObject* Object)
 		UObject* OutermostUnreachableRemoteReference = GetOutermostUnreachableRemoteReference(Object);
 
 		TSet<UObject*> SentObjects;
+		TSet<UObject*> ReferencedObjects;
 		{
 			// Let's setup a fake migration context for storing this
 			FRemoteObjectId RootObjectId = FRemoteObjectId { OutermostUnreachableRemoteReference };
@@ -787,13 +996,18 @@ void StoreObjectToDatabase(UObject* Object)
 			FUObjectMigrationContext StoreToDatabaseContext{ .ObjectId = RootObjectId, .RemoteServerId = DatabaseId, .OwnerServerId = DatabaseId, .PhysicsServerId = DatabaseId, .RequestId = PushMigrationRequestId, .MigrationSide = EObjectMigrationSide::Send };
 
 			// Do the actual serialization
-			FRemoteObjectData ObjectData = SerializeObjectData(OutermostUnreachableRemoteReference, SentObjects, &StoreToDatabaseContext);
+			FRemoteObjectData ObjectData = SerializeObjectData(OutermostUnreachableRemoteReference, SentObjects, ReferencedObjects, &StoreToDatabaseContext);
 
 			const FMigrateSendParams Params { .MigrationContext = StoreToDatabaseContext, .ObjectData = ObjectData };
 			StoreRemoteObjectDataDelegate.Execute(Params);
 		}
 
 		checkf(SentObjects.Num() > 0, TEXT("PeerId:%s unable to store object %s to DatabaseId:%s"), *GetGlobalServerId().ToString(), *FRemoteObjectId(Object).ToString(), *DatabaseId.ToString());
+
+		for (UObject* ReferencedObject : ReferencedObjects)
+		{
+			ReferencedObject->SetInternalFlags(EInternalObjectFlags::RemoteReference);
+		}
 
 		// MarkAsRemote clears EInternalObjectFlags::RemoteReference flag which will prevent re-enetring this loop with the same outermost object but 
 		// we still want to separately process its subobjects (so that they're stored as separate entries in the database) so only mark the root object as remote
