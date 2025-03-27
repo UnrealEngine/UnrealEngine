@@ -501,8 +501,10 @@ private:
 	friend class FSkeletalMeshDeformerHelpers;
 	
 	friend class FSkeletalMeshObjectNanite;
-	static void CreateVertexFactory(TArray<TUniquePtr<FGPUBaseSkinVertexFactory>>& VertexFactories,
-		TArray<TUniquePtr<FGPUSkinPassthroughVertexFactory>>* PassthroughVertexFactories,
+	static void CreateVertexFactory(
+		FRHICommandList& RHICmdList,
+		TArray<TUniquePtr<FGPUBaseSkinVertexFactory>>& VertexFactories,
+		TUniquePtr<FGPUSkinPassthroughVertexFactory>* PassthroughVertexFactory,
 		const FSkeletalMeshObjectGPUSkin::FVertexFactoryBuffers& VertexBuffers,
 		ERHIFeatureLevel::Type FeatureLevel,
 		FGPUSkinPassthroughVertexFactory::EVertexAttributeFlags VertexAttributeMask,
@@ -526,7 +528,7 @@ private:
 		TArray<TUniquePtr<FGPUBaseSkinVertexFactory>> VertexFactories;
 
 		/** one passthrough vertex factory for each chunk */
-		TArray<TUniquePtr<FGPUSkinPassthroughVertexFactory>> PassthroughVertexFactories;
+		TUniquePtr<FGPUSkinPassthroughVertexFactory> PassthroughVertexFactory;
 
 		/**
 		 * Init default vertex factory resources for this LOD 
@@ -536,6 +538,7 @@ private:
 		 * @param VertexAttributeMask - the mask of vertex attributes that can be written to by the passthrough vertex factory
 		 */
 		void InitVertexFactories(
+			FRHICommandList& RHICmdList,
 			const FVertexFactoryBuffers& VertexBuffers,
 			const TArray<FSkelMeshRenderSection>& Sections,
 			ERHIFeatureLevel::Type FeatureLevel,
@@ -549,7 +552,7 @@ private:
 
 		uint64 GetResourceSize() const
 		{
-			return VertexFactories.GetAllocatedSize() + PassthroughVertexFactories.GetAllocatedSize();
+			return VertexFactories.GetAllocatedSize();
 		}
 
 	private:

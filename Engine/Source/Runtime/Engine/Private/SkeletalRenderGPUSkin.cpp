@@ -1007,7 +1007,7 @@ void FSkeletalMeshObjectGPUSkin::ProcessUpdatedDynamicData(FRHICommandList& RHIC
 				Mode,
 				RHICmdList,
 				VertexFactory,
-				VertexFactoryData.PassthroughVertexFactories[SectionIdx].Get(),
+				VertexFactoryData.PassthroughVertexFactory.Get(),
 				Section,
 				this,
 				MorphVertexBuffer,
@@ -1795,9 +1795,9 @@ const FVertexFactory* FSkeletalMeshObjectGPUSkin::GetSkinVertexFactory(const FSc
 	// If a mesh deformer cache was used, return the passthrough vertex factory
 	if (DynamicData->GPUSkinTechnique == ESkeletalMeshGPUSkinTechnique::MeshDeformer)
 	{
-		if (LOD.GPUSkinVertexFactories.PassthroughVertexFactories.IsValidIndex(ChunkIdx))
+		if (LOD.GPUSkinVertexFactories.PassthroughVertexFactory)
 		{
-			return LOD.GPUSkinVertexFactories.PassthroughVertexFactories[ChunkIdx].Get();
+			return LOD.GPUSkinVertexFactories.PassthroughVertexFactory.Get();
 		}
 		return nullptr;
 	}
@@ -1809,14 +1809,14 @@ const FVertexFactory* FSkeletalMeshObjectGPUSkin::GetSkinVertexFactory(const FSc
 		check(GetSkinCacheEntryForRayTracing());
 		check(FGPUSkinCache::IsEntryValid(GetSkinCacheEntryForRayTracing(), ChunkIdx));
 
-		return LOD.GPUSkinVertexFactories.PassthroughVertexFactories[ChunkIdx].Get();
+		return LOD.GPUSkinVertexFactories.PassthroughVertexFactory.Get();
 	}
 #endif
 
 	// Skin cache can fall back to the base vertex factory if it gets too full.
 	if (DynamicData->GPUSkinTechnique == ESkeletalMeshGPUSkinTechnique::GPUSkinCache && FGPUSkinCache::IsEntryValid(SkinCacheEntry, ChunkIdx))
 	{
-		return LOD.GPUSkinVertexFactories.PassthroughVertexFactories[ChunkIdx].Get();
+		return LOD.GPUSkinVertexFactories.PassthroughVertexFactory.Get();
 	}
 
 	// If we have not compiled GPU Skin vertex factory variants
@@ -1824,7 +1824,7 @@ const FVertexFactory* FSkeletalMeshObjectGPUSkin::GetSkinVertexFactory(const FSc
 	if (FeatureLevel != ERHIFeatureLevel::ES3_1 && CVar && CVar->GetBool() == true)
 	{
 		UE_LOG(LogSkeletalMesh, Display, TEXT("We are attempting to render with a GPU Skin Vertex Factory, but r.SkinCache.SkipCompilingGPUSkinVF=1 so we don't have shaders.  Skeletal meshes will draw in ref pose.  Either disable r.SkinCache.SkipCompilingGPUSkinVF or increase the r.SkinCache.SceneMemoryLimitInMB size."));
-		return LOD.GPUSkinVertexFactories.PassthroughVertexFactories[ChunkIdx].Get();
+		return LOD.GPUSkinVertexFactories.PassthroughVertexFactory.Get();
 	}
 
 	// No passthrough usage so return the base skin vertex factory.
@@ -1837,9 +1837,9 @@ const FVertexFactory* FSkeletalMeshObjectGPUSkin::GetStaticSkinVertexFactory(int
 
 	if (LOD.GPUSkinTechnique != ESkeletalMeshGPUSkinTechnique::Inline || VFMode == ESkinVertexFactoryMode::RayTracing)
 	{
-		if (LOD.GPUSkinVertexFactories.PassthroughVertexFactories.IsValidIndex(ChunkIdx))
+		if (LOD.GPUSkinVertexFactories.PassthroughVertexFactory)
 		{
-			return LOD.GPUSkinVertexFactories.PassthroughVertexFactories[ChunkIdx].Get();
+			return LOD.GPUSkinVertexFactories.PassthroughVertexFactory.Get();
 		}
 		return nullptr;
 	}
@@ -2036,33 +2036,20 @@ static FPSOPrecacheVertexFactoryData GetVertexFactoryData(FSkeletalMeshLODRender
 	return FPSOPrecacheVertexFactoryData(VertexFactoryType, VertexElements);
 }
 
-static FGPUSkinPassthroughVertexFactory* AllocatePassthroughVertexFactory(
-	TArray<TUniquePtr<FGPUSkinPassthroughVertexFactory>>* PassthroughVertexFactories,
-	ERHIFeatureLevel::Type InFeatureLevel,
+static void InitPassthroughVertexFactory_RenderThread(
+	FRHICommandList& RHICmdList,
+	TUniquePtr<FGPUSkinPassthroughVertexFactory>* PassthroughVertexFactory,
+	FGPUBaseSkinVertexFactory* SourceVertexFactory,
+	ERHIFeatureLevel::Type FeatureLevel,
 	FGPUSkinPassthroughVertexFactory::EVertexAttributeFlags VertexAttributeMask)
 {
-	FGPUSkinPassthroughVertexFactory* NewPassthroughVertexFactory = nullptr;
-
-	if (PassthroughVertexFactories)
-	{
-		NewPassthroughVertexFactory = new FGPUSkinPassthroughVertexFactory(InFeatureLevel, VertexAttributeMask);
-		PassthroughVertexFactories->Add(TUniquePtr<FGPUSkinPassthroughVertexFactory>(NewPassthroughVertexFactory));
-	}
-
-	return NewPassthroughVertexFactory;
-}
-
-static void InitPassthroughVertexFactory_RenderThread(
-	FGPUSkinPassthroughVertexFactory* NewPassthroughVertexFactory,
-	FGPUBaseSkinVertexFactory* SourceVertexFactory,
-	FRHICommandList& RHICmdList)
-{
-	if (NewPassthroughVertexFactory)
+	if (PassthroughVertexFactory && !*PassthroughVertexFactory)
 	{
 		FLocalVertexFactory::FDataType Data;
 		SourceVertexFactory->CopyDataTypeForLocalVertexFactory(Data);
-		NewPassthroughVertexFactory->SetData(RHICmdList, Data);
-		NewPassthroughVertexFactory->InitResource(RHICmdList);
+		*PassthroughVertexFactory = MakeUnique<FGPUSkinPassthroughVertexFactory>(FeatureLevel, VertexAttributeMask);
+		(*PassthroughVertexFactory)->SetData(RHICmdList, Data);
+		(*PassthroughVertexFactory)->InitResource(RHICmdList);
 	}
 }
 
@@ -2070,8 +2057,9 @@ static void InitPassthroughVertexFactory_RenderThread(
  * Creates a vertex factory entry for the given type and initialize it on the render thread
  */
 void FSkeletalMeshObjectGPUSkin::CreateVertexFactory(
+	FRHICommandList& RHICmdList,
 	TArray<TUniquePtr<FGPUBaseSkinVertexFactory>>& VertexFactories,
-	TArray<TUniquePtr<FGPUSkinPassthroughVertexFactory>>* PassthroughVertexFactories,
+	TUniquePtr<FGPUSkinPassthroughVertexFactory>* PassthroughVertexFactory,
 	const FSkeletalMeshObjectGPUSkin::FVertexFactoryBuffers& VertexBuffers,
 	ERHIFeatureLevel::Type FeatureLevel,
 	FGPUSkinPassthroughVertexFactory::EVertexAttributeFlags VertexAttributeMask,
@@ -2091,24 +2079,14 @@ void FSkeletalMeshObjectGPUSkin::CreateVertexFactory(
 	}
 	VertexFactories.Add(TUniquePtr<FGPUBaseSkinVertexFactory>(VertexFactory));
 
-	// Allocate optional passthrough vertex factory, if PassthroughVertexFactories is non-null
-	FGPUSkinPassthroughVertexFactory* NewPassthroughVertexFactory = AllocatePassthroughVertexFactory(PassthroughVertexFactories, FeatureLevel, VertexAttributeMask);
-
-	// Setup the update data for enqueue
 	FDynamicUpdateVertexFactoryData VertexUpdateData(VertexFactory, VertexBuffers);
 
-	// update vertex factory components and sync it
-	ENQUEUE_RENDER_COMMAND(InitGPUSkinVertexFactory)(UE::RenderCommandPipe::SkeletalMesh,
-		[VertexUpdateData, NewPassthroughVertexFactory](FRHICommandList& RHICmdList)
-		{
-			FGPUSkinDataType Data;
-			InitGPUSkinVertexFactoryComponents(&Data, VertexUpdateData.VertexBuffers, VertexUpdateData.VertexFactory);
-			VertexUpdateData.VertexFactory->SetData(RHICmdList, &Data);
-			VertexUpdateData.VertexFactory->InitResource(RHICmdList);
+	FGPUSkinDataType Data;
+	InitGPUSkinVertexFactoryComponents(&Data, VertexUpdateData.VertexBuffers, VertexUpdateData.VertexFactory);
+	VertexUpdateData.VertexFactory->SetData(RHICmdList, &Data);
+	VertexUpdateData.VertexFactory->InitResource(RHICmdList);
 
-			InitPassthroughVertexFactory_RenderThread(NewPassthroughVertexFactory, VertexUpdateData.VertexFactory, RHICmdList);
-		}
-	);
+	InitPassthroughVertexFactory_RenderThread(RHICmdList, PassthroughVertexFactory, VertexUpdateData.VertexFactory, FeatureLevel, VertexAttributeMask);
 }
 
 void UpdateVertexFactory(
@@ -2162,8 +2140,9 @@ static FPSOPrecacheVertexFactoryData GetVertexFactoryDataCloth(FSkeletalMeshLODR
  * Creates a vertex factory entry for the given type and initialize it on the render thread
  */
 static void CreateVertexFactoryCloth(
+	FRHICommandList& RHICmdList,
 	TArray<TUniquePtr<FGPUBaseSkinVertexFactory>>& VertexFactories,
-	TArray<TUniquePtr<FGPUSkinPassthroughVertexFactory>>* PassthroughVertexFactories,
+	TUniquePtr<FGPUSkinPassthroughVertexFactory>* PassthroughVertexFactory,
 	const FSkeletalMeshObjectGPUSkin::FVertexFactoryBuffers& VertexBuffers,
 	ERHIFeatureLevel::Type FeatureLevel,
 	FGPUSkinPassthroughVertexFactory::EVertexAttributeFlags VertexAttributeMask,
@@ -2184,25 +2163,16 @@ static void CreateVertexFactoryCloth(
 	}
 	VertexFactories.Add(TUniquePtr<FGPUBaseSkinVertexFactory>(VertexFactory));
 
-	// Allocate optional passthrough vertex factory, if PassthroughVertexFactories is non-null
-	FGPUSkinPassthroughVertexFactory* NewPassthroughVertexFactory = AllocatePassthroughVertexFactory(PassthroughVertexFactories, FeatureLevel, VertexAttributeMask);
-
-	// Setup the update data for enqueue
 	FDynamicUpdateVertexFactoryData VertexUpdateData(VertexFactory, VertexBuffers);
 
 	// update vertex factory components and sync it
-	ENQUEUE_RENDER_COMMAND(InitGPUSkinAPEXClothVertexFactory)(UE::RenderCommandPipe::SkeletalMesh,
-		[VertexUpdateData, NewPassthroughVertexFactory](FRHICommandList& RHICmdList)
-		{
-			FGPUSkinAPEXClothDataType Data;
-			InitGPUSkinVertexFactoryComponents(&Data, VertexUpdateData.VertexBuffers, VertexUpdateData.VertexFactory);
-			InitAPEXClothVertexFactoryComponents(&Data, VertexUpdateData.VertexBuffers);
-			VertexUpdateData.VertexFactory->SetData(RHICmdList, &Data);
-			VertexUpdateData.VertexFactory->InitResource(RHICmdList);
+	FGPUSkinAPEXClothDataType Data;
+	InitGPUSkinVertexFactoryComponents(&Data, VertexUpdateData.VertexBuffers, VertexUpdateData.VertexFactory);
+	InitAPEXClothVertexFactoryComponents(&Data, VertexUpdateData.VertexBuffers);
+	VertexUpdateData.VertexFactory->SetData(RHICmdList, &Data);
+	VertexUpdateData.VertexFactory->InitResource(RHICmdList);
 
-			InitPassthroughVertexFactory_RenderThread(NewPassthroughVertexFactory, VertexUpdateData.VertexFactory, RHICmdList);
-		}
-	);
+	InitPassthroughVertexFactory_RenderThread(RHICmdList, PassthroughVertexFactory, VertexUpdateData.VertexFactory, FeatureLevel, VertexAttributeMask);
 }
 
 void FSkeletalMeshObjectGPUSkin::GetUsedVertexFactoryData(
@@ -2295,6 +2265,7 @@ void FSkeletalMeshObjectGPUSkin::FSkeletalMeshObjectLOD::GetVertexBuffers(FVerte
  * @param Chunks - relevant chunk information (either original or from swapped influence)
  */
 void FSkeletalMeshObjectGPUSkin::FVertexFactoryData::InitVertexFactories(
+	FRHICommandList& RHICmdList,
 	const FVertexFactoryBuffers& VertexBuffers,
 	const TArray<FSkelMeshRenderSection>& Sections,
 	ERHIFeatureLevel::Type InFeatureLevel,
@@ -2309,11 +2280,11 @@ void FSkeletalMeshObjectGPUSkin::FVertexFactoryData::InitVertexFactories(
 	VertexFactories.Empty(Sections.Num());
 
 	// Optionally create passthrough VFs
-	TArray<TUniquePtr<FGPUSkinPassthroughVertexFactory>>* Passthroughs = nullptr;
+	TUniquePtr<FGPUSkinPassthroughVertexFactory>* Passthrough = nullptr;
 	if (bCreatePassthroughVFs)
 	{
-		PassthroughVertexFactories.Empty(Sections.Num());
-		Passthroughs = &PassthroughVertexFactories;
+		PassthroughVertexFactory = nullptr;
+		Passthrough = &PassthroughVertexFactory;
 	}
 
 	for (const FSkelMeshRenderSection& Section : Sections)
@@ -2326,29 +2297,25 @@ void FSkeletalMeshObjectGPUSkin::FVertexFactoryData::InitVertexFactories(
 			// NumInfluencesPerVertex should be a whole integer
 			check(NumClothWeights % NumPositionVertices == 0);
 			const uint32 NumInfluencesPerVertex = NumClothWeights / NumPositionVertices;
-			CreateVertexFactoryCloth(VertexFactories, Passthroughs, VertexBuffers, InFeatureLevel, VertexAttributeMask, Section.BoneMap.Num(), Section.BaseVertexIndex, NumInfluencesPerVertex, bUsedForPassthroughVertexFactory);
+			CreateVertexFactoryCloth(RHICmdList, VertexFactories, Passthrough, VertexBuffers, InFeatureLevel, VertexAttributeMask, Section.BoneMap.Num(), Section.BaseVertexIndex, NumInfluencesPerVertex, bUsedForPassthroughVertexFactory);
 		}
 		else
 		{
-			CreateVertexFactory(VertexFactories, Passthroughs, VertexBuffers, InFeatureLevel, VertexAttributeMask, Section.BoneMap.Num(), Section.BaseVertexIndex, bUsedForPassthroughVertexFactory);
+			CreateVertexFactory(RHICmdList, VertexFactories, Passthrough, VertexBuffers, InFeatureLevel, VertexAttributeMask, Section.BoneMap.Num(), Section.BaseVertexIndex, bUsedForPassthroughVertexFactory);
 		}
 	}
 }
 
-/** 
- * Release vertex factory resources for this LOD 
- */
 void FSkeletalMeshObjectGPUSkin::FVertexFactoryData::ReleaseVertexFactories()
 {
-	// Default factories
 	for( int32 FactoryIdx=0; FactoryIdx < VertexFactories.Num(); FactoryIdx++)
 	{
-		BeginReleaseResource(VertexFactories[FactoryIdx].Get(), &UE::RenderCommandPipe::SkeletalMesh);
+		VertexFactories[FactoryIdx]->ReleaseResource();
 	}
 
-	for (int32 FactoryIdx = 0; FactoryIdx < PassthroughVertexFactories.Num(); FactoryIdx++)
+	if (PassthroughVertexFactory)
 	{
-		BeginReleaseResource(PassthroughVertexFactories[FactoryIdx].Get(), &UE::RenderCommandPipe::SkeletalMesh);
+		PassthroughVertexFactory->ReleaseResource();
 	}
 }
 
@@ -2375,17 +2342,20 @@ void FSkeletalMeshObjectGPUSkin::FSkeletalMeshObjectLOD::InitResources(
 	FVertexFactoryBuffers VertexBuffers;
 	GetVertexBuffers(VertexBuffers, LODData);
 
-	// init gpu skin factories
-	GPUSkinVertexFactories.InitVertexFactories(VertexBuffers, LODData.RenderSections, InFeatureLevel, VertexAttributeMask, GPUSkinTechnique);
+	ENQUEUE_RENDER_COMMAND(FSkeletalMeshObjectLOD_InitResources)(UE::RenderCommandPipe::SkeletalMesh,
+		[this, VertexBuffers, &LODData, InFeatureLevel, VertexAttributeMask](FRHICommandList& RHICmdList)
+	{
+		GPUSkinVertexFactories.InitVertexFactories(RHICmdList, VertexBuffers, LODData.RenderSections, InFeatureLevel, VertexAttributeMask, GPUSkinTechnique);
+	});
 }
 
-/** 
- * Release rendering resources for this LOD 
- */
 void FSkeletalMeshObjectGPUSkin::FSkeletalMeshObjectLOD::ReleaseResources()
 {
-	// Release gpu skin vertex factories
-	GPUSkinVertexFactories.ReleaseVertexFactories();
+	ENQUEUE_RENDER_COMMAND(FSkeletalMeshObjectLOD_ReleaseResources)(UE::RenderCommandPipe::SkeletalMesh,
+		[this](FRHICommandList& RHICmdList)
+	{
+		GPUSkinVertexFactories.ReleaseVertexFactories();
+	});
 }
 
 void FSkeletalMeshObjectGPUSkin::FSkeletalMeshObjectLOD::InitMorphResources(const FSkelMeshObjectLODInfo& MeshLODInfo, ERHIFeatureLevel::Type InFeatureLevel)
@@ -2448,7 +2418,7 @@ bool FSkeletalMeshObjectGPUSkin::GetCachedGeometry(FRDGBuilder& GraphBuilder, FC
 	const uint32 SectionCount = LODRenderData.RenderSections.Num();
 
 	FVertexFactoryData const& VertexFactories = LODs[LodIndex].GPUSkinVertexFactories;
-	if (VertexFactories.PassthroughVertexFactories.Num() != SectionCount)
+	if (VertexFactories.VertexFactories.Num() != SectionCount)
 	{
 		return false;
 	}

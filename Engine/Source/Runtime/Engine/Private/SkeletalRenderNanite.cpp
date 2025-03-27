@@ -385,7 +385,7 @@ void FSkeletalMeshObjectNanite::InitResources(const FSkinnedMeshSceneProxyDesc& 
 	if (IsRayTracingAllowed() && bSupportRayTracing)
 	{
 		BeginInitResource(&RayTracingGeometry, &UE::RenderCommandPipe::SkeletalMesh);
-	}	
+	}
 #endif
 }
 
@@ -393,27 +393,19 @@ void FSkeletalMeshObjectNanite::ReleaseResources()
 {
 	UpdateHandle.Release();
 
-	for (int32 LODIndex = 0; LODIndex < LODs.Num(); ++LODIndex)
+	ENQUEUE_RENDER_COMMAND(FSkeletalMeshObjectNanite_ReleaseResources)(UE::RenderCommandPipe::SkeletalMesh,
+		[this](FRHICommandList& RHICmdList)
 	{
-		FSkeletalMeshObjectLOD& LOD = LODs[LODIndex];
-		LOD.ReleaseResources();
-	}
+		for (FSkeletalMeshObjectLOD& LOD : LODs)
+		{
+			LOD.ReleaseResources();
+		}
 
 #if RHI_RAYTRACING
-	BeginReleaseResource(&RayTracingGeometry, &UE::RenderCommandPipe::SkeletalMesh);
-
-	FSkeletalMeshObjectNanite* MeshObject = this;
-	FGPUSkinCacheEntry** PtrSkinCacheEntry = &SkinCacheEntryForRayTracing;
-	ENQUEUE_RENDER_COMMAND(ReleaseSkeletalMeshSkinCacheResources)(UE::RenderCommandPipe::SkeletalMesh,
-		[MeshObject, PtrSkinCacheEntry](FRHICommandList& RHICmdList)
-		{
-			FGPUSkinCacheEntry*& LocalSkinCacheEntry = *PtrSkinCacheEntry;
-			FGPUSkinCache::Release(LocalSkinCacheEntry);
-
-			*PtrSkinCacheEntry = nullptr;
-		}
-	);
+		RayTracingGeometry.ReleaseResource();
+		FGPUSkinCache::Release(SkinCacheEntryForRayTracing);
 #endif
+	});
 }
 
 void FSkeletalMeshObjectNanite::Update(
@@ -488,7 +480,7 @@ void FSkeletalMeshObjectNanite::ProcessUpdatedDynamicData(FRHICommandList& RHICm
 			EGPUSkinCacheEntryMode::RayTracing,
 			RHICmdList,
 			VertexFactory,
-			LOD.PassthroughVertexFactories[SectionIdx].Get(),
+			LOD.PassthroughVertexFactory.Get(),
 			Section,
 			this,
 			nullptr,
@@ -555,7 +547,7 @@ const FVertexFactory* FSkeletalMeshObjectNanite::GetSkinVertexFactory(const FSce
 
 	if (VFMode == ESkinVertexFactoryMode::RayTracing)
 	{
-		return LODs[LODIndex].PassthroughVertexFactories[ChunkIdx].Get();
+		return LODs[LODIndex].PassthroughVertexFactory.Get();
 	}
 
 	return LODs[LODIndex].VertexFactories[ChunkIdx].Get();
@@ -567,7 +559,7 @@ const FVertexFactory* FSkeletalMeshObjectNanite::GetStaticSkinVertexFactory(int3
 
 	if (VFMode == ESkinVertexFactoryMode::RayTracing)
 	{
-		return LODs[LODIndex].PassthroughVertexFactories[ChunkIdx].Get();
+		return LODs[LODIndex].PassthroughVertexFactory.Get();
 	}
 
 	return LODs[LODIndex].VertexFactories[ChunkIdx].Get();
@@ -692,23 +684,28 @@ void FSkeletalMeshObjectNanite::FSkeletalMeshObjectLOD::InitResources(const FSke
 		VertexBuffers.APEXClothVertexBuffer = &LODData.ClothVertexBuffer;
 		VertexBuffers.NumVertices = LODData.GetNumVertices();
 
-		const bool bUsedForPassthroughVertexFactory = true;
-		FGPUSkinPassthroughVertexFactory::EVertexAttributeFlags VertexAttributeMask = FGPUSkinPassthroughVertexFactory::EVertexAttributeFlags::Position | FGPUSkinPassthroughVertexFactory::EVertexAttributeFlags::Tangent;
-
-		VertexFactories.Empty(LODData.RenderSections.Num());
-		PassthroughVertexFactories.Empty(LODData.RenderSections.Num());
-
-		for (const FSkelMeshRenderSection& Section : LODData.RenderSections)
+		ENQUEUE_RENDER_COMMAND(FSkeletalMeshObjectLOD_InitResources)(UE::RenderCommandPipe::SkeletalMesh,
+			[this, &LODData, VertexBuffers = MoveTemp(VertexBuffers), InFeatureLevel](FRHICommandList& RHICmdList)
 		{
-			FSkeletalMeshObjectGPUSkin::CreateVertexFactory(VertexFactories,
-				&PassthroughVertexFactories,
-				VertexBuffers,
-				InFeatureLevel,
-				VertexAttributeMask,
-				Section.BoneMap.Num(),
-				Section.BaseVertexIndex,
-				bUsedForPassthroughVertexFactory);
-		}
+			VertexFactories.Empty(LODData.RenderSections.Num());
+
+			const bool bUsedForPassthroughVertexFactory = true;
+			const FGPUSkinPassthroughVertexFactory::EVertexAttributeFlags VertexAttributeMask = FGPUSkinPassthroughVertexFactory::EVertexAttributeFlags::Position | FGPUSkinPassthroughVertexFactory::EVertexAttributeFlags::Tangent;
+
+			for (const FSkelMeshRenderSection& Section : LODData.RenderSections)
+			{
+				FSkeletalMeshObjectGPUSkin::CreateVertexFactory(
+					RHICmdList,
+					VertexFactories,
+					&PassthroughVertexFactory,
+					VertexBuffers,
+					InFeatureLevel,
+					VertexAttributeMask,
+					Section.BoneMap.Num(),
+					Section.BaseVertexIndex,
+					bUsedForPassthroughVertexFactory);
+			}
+		});
 	}
 
 	bInitialized = true;
@@ -718,14 +715,17 @@ void FSkeletalMeshObjectNanite::FSkeletalMeshObjectLOD::ReleaseResources()
 {
 	bInitialized = false;
 
-	for (int32 FactoryIdx = 0; FactoryIdx < VertexFactories.Num(); FactoryIdx++)
+	for (auto& VertexFactory : VertexFactories)
 	{
-		BeginReleaseResource(VertexFactories[FactoryIdx].Get(), &UE::RenderCommandPipe::SkeletalMesh);
+		if (VertexFactory)
+		{
+			VertexFactory->ReleaseResource();
+		}
 	}
 
-	for (int32 FactoryIdx = 0; FactoryIdx < PassthroughVertexFactories.Num(); FactoryIdx++)
+	if (PassthroughVertexFactory)
 	{
-		BeginReleaseResource(PassthroughVertexFactories[FactoryIdx].Get(), &UE::RenderCommandPipe::SkeletalMesh);
+		PassthroughVertexFactory->ReleaseResource();
 	}
 }
 

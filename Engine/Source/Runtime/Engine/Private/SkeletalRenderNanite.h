@@ -190,7 +190,7 @@ private:
 		
 		// Needed for skin cache update for ray tracing
 		TArray<TUniquePtr<FGPUBaseSkinVertexFactory>> VertexFactories;
-		TArray<TUniquePtr<FGPUSkinPassthroughVertexFactory>> PassthroughVertexFactories;
+		TUniquePtr<FGPUSkinPassthroughVertexFactory> PassthroughVertexFactory;
 
 		FSkinWeightVertexBuffer* MeshObjectWeightBuffer = nullptr;
 

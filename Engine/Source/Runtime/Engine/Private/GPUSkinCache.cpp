@@ -679,12 +679,15 @@ public:
 
 		void UpdateVertexFactoryDeclaration(FRHICommandListBase& RHICmdList)
 		{
+			FRHIShaderResourceView* CurrentPositionSRV = PositionBuffer->Buffer.SRV;
+			FRHIShaderResourceView* PreviousPositionSRV = PreviousPositionBuffer ? PreviousPositionBuffer->Buffer.SRV.GetReference() : CurrentPositionSRV;
+
 			FGPUSkinPassthroughVertexFactory::FAddVertexAttributeDesc Desc;
 			Desc.FrameNumber = SourceVertexFactory->GetShaderData().UpdatedFrameNumber;
-			Desc.StreamBuffers[FGPUSkinPassthroughVertexFactory::EVertexAttribute::VertexPosition] = GetPositionRWBuffer()->Buffer.Buffer;
+			Desc.StreamBuffers[FGPUSkinPassthroughVertexFactory::EVertexAttribute::VertexPosition] = PositionBuffer->Buffer.Buffer;
 			Desc.StreamBuffers[FGPUSkinPassthroughVertexFactory::EVertexAttribute::VertexTangent] = TangentBuffer->Buffer.Buffer;
-			Desc.SRVs[FGPUSkinPassthroughVertexFactory::EShaderResource::Position] = GetPositionRWBuffer()->Buffer.SRV;
-			Desc.SRVs[FGPUSkinPassthroughVertexFactory::EShaderResource::PreviousPosition] = GetPreviousPositionRWBuffer()->Buffer.SRV;
+			Desc.SRVs[FGPUSkinPassthroughVertexFactory::EShaderResource::Position] = CurrentPositionSRV;
+			Desc.SRVs[FGPUSkinPassthroughVertexFactory::EShaderResource::PreviousPosition] = PreviousPositionSRV;
 			Desc.SRVs[FGPUSkinPassthroughVertexFactory::EShaderResource::Tangent] = TangentBuffer->Buffer.SRV;
 			TargetVertexFactory->SetVertexAttributes(RHICmdList, SourceVertexFactory, Desc);
 		}
@@ -692,7 +695,11 @@ public:
 
 	void UpdateVertexFactoryDeclaration(FRHICommandListBase& RHICmdList, int32 Section)
 	{
-		DispatchData[Section].UpdateVertexFactoryDeclaration(RHICmdList);
+		// Inline ray tracing can skip building this uniform buffer for ray tracing entries.
+		if (GRHISupportsRayTracingShaders || Mode == EGPUSkinCacheEntryMode::Raster)
+		{
+			DispatchData[Section].UpdateVertexFactoryDeclaration(RHICmdList);
+		}
 	}
 
 	inline FCachedGeometry::Section GetCachedGeometry(int32 SectionIndex) const
@@ -1913,13 +1920,9 @@ void FGPUSkinCache::DispatchPassExecute(FTaskData& TaskData)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(UpdateVertexFactoryDeclarations);
 
-		for (int32 i = 0; i < BatchCount; ++i)
+		for (FDispatchEntry& DispatchItem : BatchDispatches)
 		{
-			FDispatchEntry& DispatchItem = BatchDispatches[i];
-			if (DispatchItem.SkinCacheEntry->Mode == EGPUSkinCacheEntryMode::Raster)
-			{
-				DispatchItem.SkinCacheEntry->UpdateVertexFactoryDeclaration(*TaskData.RHICmdList, DispatchItem.Section);
-			}
+			DispatchItem.SkinCacheEntry->UpdateVertexFactoryDeclaration(*TaskData.RHICmdList, DispatchItem.Section);
 		}
 	}
 

@@ -369,17 +369,13 @@ void FSkeletalMeshDeformerHelpers::UpdateVertexFactoryBufferOverrides(FRHIComman
 	}
 
 	const FSkeletalMeshObjectGPUSkin::FSkeletalMeshObjectLOD& LOD = MeshObjectGPU->LODs[InLodIndex];
-	const int32 NumSections = MeshObjectGPU->GetRenderSections(InLodIndex).Num();
-	for (int32 SectionIndex = 0; SectionIndex < NumSections; ++SectionIndex)
-	{
-		FGPUBaseSkinVertexFactory const* BaseVertexFactory = MeshObjectGPU->GetBaseSkinVertexFactory(InLodIndex, SectionIndex);
-		FGPUSkinPassthroughVertexFactory* TargetVertexFactory = LOD.GPUSkinVertexFactories.PassthroughVertexFactories[SectionIndex].Get();
+	FGPUBaseSkinVertexFactory const* BaseVertexFactory = MeshObjectGPU->GetBaseSkinVertexFactory(InLodIndex, 0);
+	FGPUSkinPassthroughVertexFactory* TargetVertexFactory = LOD.GPUSkinVertexFactories.PassthroughVertexFactory.Get();
 
-		// The passthrough vertex factory should exist if we got this far, but prefer skipping the update to crashing if that assumption fails.
-		if (ensure(TargetVertexFactory))
-		{
-			TargetVertexFactory->SetVertexAttributes(RHICmdList, BaseVertexFactory, Desc);
-		}
+	// The passthrough vertex factory should exist if we got this far, but prefer skipping the update to crashing if that assumption fails.
+	if (ensure(TargetVertexFactory))
+	{
+		TargetVertexFactory->SetVertexAttributes(RHICmdList, BaseVertexFactory, Desc);
 	}
 }
 
@@ -429,16 +425,12 @@ void FSkeletalMeshDeformerHelpers::ResetVertexFactoryBufferOverrides(FSkeletalMe
 
 	// Reset vertex factories.
 	const FSkeletalMeshObjectGPUSkin::FSkeletalMeshObjectLOD& LOD = MeshObjectGPU->LODs[LODIndex];
-	const int32 NumSections = InMeshObject->GetRenderSections(LODIndex).Num();
-	for (int32 SectionIndex = 0; SectionIndex < NumSections; ++SectionIndex)
-	{
-		FGPUSkinPassthroughVertexFactory* TargetVertexFactory = LOD.GPUSkinVertexFactories.PassthroughVertexFactories[SectionIndex].Get();
+	FGPUSkinPassthroughVertexFactory* TargetVertexFactory = LOD.GPUSkinVertexFactories.PassthroughVertexFactory.Get();
 
-		// The passthrough vertex factory should exist if we got this far, but prefer skipping the update to crashing if that assumption fails.
-		if (ensure(TargetVertexFactory))
-		{
-			TargetVertexFactory->ResetVertexAttributes(RHICmdList);
-		}
+	// The passthrough vertex factory should exist if we got this far, but prefer skipping the update to crashing if that assumption fails.
+	if (ensure(TargetVertexFactory))
+	{
+		TargetVertexFactory->ResetVertexAttributes(RHICmdList);
 	}
 
 #if RHI_RAYTRACING
@@ -448,6 +440,7 @@ void FSkeletalMeshDeformerHelpers::ResetVertexFactoryBufferOverrides(FSkeletalMe
 	FBufferRHIRef VertexBuffer = LODModel.StaticVertexBuffers.PositionVertexBuffer.VertexBufferRHI;
 
 	TArray<FBufferRHIRef> VertexBuffers;
+	const int32 NumSections = InMeshObject->GetRenderSections(LODIndex).Num();
 	VertexBuffers.Init(VertexBuffer, NumSections);
 	MeshObjectGPU->UpdateRayTracingGeometry(RHICmdList, LODModel, LODIndex, VertexBuffers);
 #endif // RHI_RAYTRACING
