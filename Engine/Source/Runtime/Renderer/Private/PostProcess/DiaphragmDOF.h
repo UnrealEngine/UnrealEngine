@@ -190,4 +190,26 @@ RENDERER_API bool AddPasses(
 	const FTranslucencyPassResources& TranslucencyViewResources,
 	FRDGTextureRef& OutputColor);
 
+
+BEGIN_SHADER_PARAMETER_STRUCT(FDOFCocModelShaderParameters, )
+	SHADER_PARAMETER(float, CocInfinityRadius)
+	SHADER_PARAMETER(float, CocInFocusRadius)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, DynamicRadiusOffsetLUT)
+	SHADER_PARAMETER_SAMPLER(SamplerState, DynamicRadiusOffsetLUTSampler)
+	SHADER_PARAMETER(uint32, bCocEnableDynamicRadiusOffset)
+	SHADER_PARAMETER(float, CocMinRadius)
+	SHADER_PARAMETER(float, CocMaxRadius)
+	SHADER_PARAMETER(float, CocSqueeze)
+	SHADER_PARAMETER(float, CocInvSqueeze)
+	SHADER_PARAMETER(float, DepthBlurRadius)
+	SHADER_PARAMETER(float, DepthBlurExponent)
+END_SHADER_PARAMETER_STRUCT()
+
+void SetCocModelParameters(
+	FRDGBuilder& GraphBuilder,
+	FDOFCocModelShaderParameters* OutParameters,
+	const FPhysicalCocModel& CocModel,
+	float CocRadiusBasis = 1.0f);
+
 } // namespace DiaphragmDOF
+

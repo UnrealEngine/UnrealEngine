@@ -122,10 +122,10 @@ struct FNextVirtualShadowMapData
 	int _Padding;
 };
 
-
-inline uint GetMipLevelLocal(float Footprint, uint MipMode, float ShadowMapResolutionLodBias, float GlobalResolutionLodBias)
+//ExtraBias must >= 0
+inline uint GetMipLevelLocal(float Footprint, uint MipMode, float ShadowMapResolutionLodBias, float GlobalResolutionLodBias, float ExtraBias = 0.0f)
 {
-	float MipLevelFloat = log2(Footprint) + ShadowMapResolutionLodBias + GlobalResolutionLodBias;
+	float MipLevelFloat = log2(Footprint) + ShadowMapResolutionLodBias + GlobalResolutionLodBias + ExtraBias;
 	uint MipLevel = uint(max(floor(MipLevelFloat), 0.0f));
 	MipLevel = min(MipLevel, (VSM_MAX_MIP_LEVELS - 1U));
 

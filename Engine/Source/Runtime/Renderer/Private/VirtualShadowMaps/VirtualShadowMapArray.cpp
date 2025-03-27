@@ -25,6 +25,7 @@
 #include "SceneCulling/SceneCullingRenderer.h"
 #include "Shadows/ShadowSceneRenderer.h"
 #include "Froxel/Froxel.h"
+#include "PostProcess/DiaphragmDOF.h"
 
 #define DEBUG_ALLOW_STATIC_SEPARATE_WITHOUT_CACHING 0
 
@@ -144,6 +145,15 @@ static TAutoConsoleVariable<int32> CVarFirstPersonPixelRequestLevelClamp(
 	TEXT("Clamp to avoid high-resolution requests from first-person geometry close to the camera, while still allowing more distant first-person geometry to request full resolution from the environment.\n")
 	TEXT("  Note that this interacts with r.Shadow.Virtual.Clipmap.FirstLevel (as this is what is being clamped) and so may need to be configured in scalability settings."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<float> CVarMaxDOFResolutionBias(
+	TEXT("r.Shadow.Virtual.MaxDOFResolutionBias"),
+	1.0f,
+	TEXT("Determine which pixels are out of focus, and request a lower VSM resolution in those areas.\n")
+	TEXT("Since DOF will blur these anyway, the lowered resolution should not be noticable.\n")
+	TEXT("Set to 0 to turn off this feature. A higher value more aggressively lowers resolution."),
+	ECVF_RenderThreadSafe
 );
 
 static TAutoConsoleVariable<float> CVarPageDilationBorderSizeLocal(
@@ -939,6 +949,8 @@ BEGIN_SHADER_PARAMETER_STRUCT(FBaseGeneratePageFlagsParameters, )
 	SHADER_PARAMETER(uint32, MipModeLocal)
 	SHADER_PARAMETER(float, FirstPersonPixelRequestBias)	
 	SHADER_PARAMETER(uint32, FirstPersonPixelRequestLevelClamp)	
+	SHADER_PARAMETER(float, DOFBiasStrength)
+	SHADER_PARAMETER_STRUCT_INCLUDE(DiaphragmDOF::FDOFCocModelShaderParameters, CocModel)
 END_SHADER_PARAMETER_STRUCT()
 
 class FGeneratePageFlagsFromPixelsCS : public FVirtualShadowMapPageManagementShader
@@ -2177,6 +2189,11 @@ void FVirtualShadowMapArray::BuildPageAllocations(
 				BaseParameters.MipModeLocal = CVarMarkPixelPagesMipModeLocal.GetValueOnRenderThread();
 				BaseParameters.FirstPersonPixelRequestBias = CVarFirstPersonPixelRequestBias.GetValueOnRenderThread();
 				BaseParameters.FirstPersonPixelRequestLevelClamp = CVarFirstPersonPixelRequestLevelClamp.GetValueOnRenderThread();
+
+				DiaphragmDOF::FPhysicalCocModel CocModel;
+				CocModel.Compile(View);
+				DiaphragmDOF::SetCocModelParameters(GraphBuilder, &BaseParameters.CocModel, CocModel, View.ViewRect.Size().X);
+				BaseParameters.DOFBiasStrength = FMath::Max(0.0f, DiaphragmDOF::IsEnabled(View) ? CVarMaxDOFResolutionBias.GetValueOnRenderThread() : 0.0f);
 
 				auto GeneratePageFlags = [&](const EVirtualShadowMapProjectionInputType InputType)
 				{

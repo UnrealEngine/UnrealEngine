@@ -22,6 +22,7 @@
 #include "../ShaderPrint.ush"
 #include "../Froxel/Froxel.ush"
 #include "../Nanite/NaniteHZBCull.ush"
+#include "../DiaphragmDOF/DOFCommon.ush"
 
 // Type of input data consume by the page allocation (i.e., data read from the source buffer: Gbuffer, HairStrands data, ...)
 #define INPUT_TYPE_GBUFFER 0
@@ -40,6 +41,8 @@ uint bCullBackfacingPixels;
 uint NumDirectionalLightSmInds;
 uint MipModeLocal;
 
+float DOFBiasStrength;
+
 #ifdef GeneratePageFlagsFromFroxelsCS
 int PassId;
 #endif
@@ -50,19 +53,19 @@ int GetBiasedClipmapLevel(FVirtualShadowMapProjectionShaderData BaseProjectionDa
 	return int(floor(BiasedLevel));
 }
 
-uint GetMipLevelLocal(FVirtualShadowMapProjectionShaderData ProjectionData, float3 TranslatedWorldPosition, float SceneDepth)
+uint GetMipLevelLocal(FVirtualShadowMapProjectionShaderData ProjectionData, float3 TranslatedWorldPosition, float SceneDepth, /* >= 0 */ float ExtraBias = 0.0f)
 {
 	// If local lights are near the primary view the combined offset should be small
 	float3 ViewToShadowTranslation = DFFastLocalSubtractDemote(ProjectionData.PreViewTranslation, PrimaryView.PreViewTranslation);
 	float3 ShadowTranslatedWorldPosition = TranslatedWorldPosition + ViewToShadowTranslation;
 
 	float Footprint = VirtualShadowMapCalcPixelFootprintLocal(ProjectionData, ShadowTranslatedWorldPosition, SceneDepth);
-	return GetMipLevelLocal(Footprint, MipModeLocal, ProjectionData.ResolutionLodBias, VirtualShadowMap.GlobalResolutionLodBias);
+	return GetMipLevelLocal(Footprint, MipModeLocal, ProjectionData.ResolutionLodBias, VirtualShadowMap.GlobalResolutionLodBias, ExtraBias);
 }
 
-uint GetMipLevelLocal(int VirtualShadowMapId, float3 TranslatedWorldPosition, float SceneDepth)
+uint GetMipLevelLocal(int VirtualShadowMapId, float3 TranslatedWorldPosition, float SceneDepth, /* >= 0 */ float ExtraBias = 0.0f)
 {
-	return GetMipLevelLocal(GetVirtualShadowMapProjectionData(VirtualShadowMapId), TranslatedWorldPosition, SceneDepth);
+	return GetMipLevelLocal(GetVirtualShadowMapProjectionData(VirtualShadowMapId), TranslatedWorldPosition, SceneDepth, ExtraBias);
 }
 
 void MarkPageAddress(FVSMPageOffset PageOffset, uint Flags)
@@ -417,6 +420,22 @@ FPositionData InitPositionData(uint2 PixelPos, float DeviceZ, bool bIsValid)
 	return Out;
 }
 
+// Areas that are out of focus get a lower VSM resolution, as the resulting image will get blurred anyway
+float CalculateResolutionBiasFromDepthOfField(float SceneDepth)
+{
+	bool bApplyBiasFromDOFCoCRadius = DOFBiasStrength != 0.0f;
+	if (bApplyBiasFromDOFCoCRadius)
+	{
+		float AbsCocRadius = abs(SceneDepthToCocRadius(SceneDepth));
+		const float BiasRampUpDistance = 8.0f;
+		return min(DOFBiasStrength, lerp(0.0f, DOFBiasStrength, AbsCocRadius / BiasRampUpDistance));
+	}
+	else
+	{
+		return 0.0f;
+	}
+}
+
 // Bias applied to pixels originating from first-person geometry, if negative marking is skipped for these
 float FirstPersonPixelRequestBias;
 int FirstPersonPixelRequestLevelClamp;
@@ -595,6 +614,11 @@ void GeneratePageFlagsFromPixels(
 	// We can't outright skip the pixels as we want environment shadow cast onto the FP geometry.
 	float PrimaryExtraBias = bIsFirstPersonPixel ? FirstPersonPixelRequestBias : 0.0f;
 	int PrimaryMinLevelClamp = bIsFirstPersonPixel ? FirstPersonPixelRequestLevelClamp : 0;
+	float LocalExtraBias = 0.0f;
+	
+	float DOFResolutionBias = CalculateResolutionBiasFromDepthOfField(Primary.SceneDepth);
+	PrimaryExtraBias += DOFResolutionBias;
+	LocalExtraBias += DOFResolutionBias;
 
 	bool bMarkFirstPersonPixels = FirstPersonPixelRequestBias >= 0.0f;
 	// Directional lights
@@ -713,7 +737,7 @@ void GeneratePageFlagsFromPixels(
 				VirtualShadowMapId += VirtualShadowMapGetCubeFace(-ToLight);
 			}
 
-			uint MipLevel = GetMipLevelLocal(VirtualShadowMapId, Primary.TranslatedWorldPosition, Primary.SceneDepth);
+			uint MipLevel = GetMipLevelLocal(VirtualShadowMapId, Primary.TranslatedWorldPosition, Primary.SceneDepth, LocalExtraBias);
 			MarkPage(VirtualShadowMapId, MipLevel, Primary.TranslatedWorldPosition, bUsePageDilation, PageDilationOffset);
 		}
 	}
@@ -806,6 +830,13 @@ void GeneratePageFlagsFromFroxelsCS(uint FroxelIndex : SV_DispatchThreadID)
 	const float2 PageDilationDither = float2(
 		(FroxelIndex & 1) ? 1.0f : -1.0f,
 		(FroxelIndex & 2) ? 1.0f : -1.0f);
+
+	float PrimaryExtraBias = 0.0f;
+	float LocalExtraBias = 0.0f;
+	
+	float DOFResolutionBias = CalculateResolutionBiasFromDepthOfField(FroxelCenterView.z);
+	PrimaryExtraBias += DOFResolutionBias;
+	LocalExtraBias += DOFResolutionBias;
 		
 	// Directional lights
 	{
@@ -817,7 +848,7 @@ void GeneratePageFlagsFromFroxelsCS(uint FroxelIndex : SV_DispatchThreadID)
 			int VirtualShadowMapId = DirectionalLightIds[Index];
 			FVirtualShadowMapProjectionShaderData ProjectionData = GetVirtualShadowMapProjectionData(VirtualShadowMapId);
 
-			MarkPageClipmapFroxel(ProjectionData, bUsePageDilation, PageDilationOffset, FroxelCenterTranslatedWorld, FroxelViewAabb, DebugDrawSetup);
+			MarkPageClipmapFroxel(ProjectionData, bUsePageDilation, PageDilationOffset, FroxelCenterTranslatedWorld, FroxelViewAabb, DebugDrawSetup, PrimaryExtraBias);
 		}
 	}
 
@@ -883,7 +914,7 @@ void GeneratePageFlagsFromFroxelsCS(uint FroxelIndex : SV_DispatchThreadID)
 			}
 
 			FVirtualShadowMapProjectionShaderData ProjectionData = GetVirtualShadowMapProjectionData(VirtualShadowMapId);
-			uint MipLevel = GetMipLevelLocal(ProjectionData, FroxelCenterTranslatedWorld, FroxelCenterView.z);
+			uint MipLevel = GetMipLevelLocal(ProjectionData, FroxelCenterTranslatedWorld, FroxelCenterView.z, LocalExtraBias);
 
 			MarkPageFroxel(ProjectionData, bUsePageDilation, PageDilationOffset, FroxelCenterTranslatedWorld, FroxelViewAabb, MipLevel, false, DebugDrawSetup);
 		}
