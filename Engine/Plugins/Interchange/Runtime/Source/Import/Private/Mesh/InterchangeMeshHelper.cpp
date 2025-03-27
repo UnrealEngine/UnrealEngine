@@ -417,6 +417,7 @@ namespace UE::Interchange::Private::MeshHelper
 							FMeshMaterialViewer<MaterialType>& ExistingSkeletalMaterial = ExistMaterialArrayViewer[ExistingMaterialIndex];
 							ExistingSkeletalMaterial.SetMaterialSlotName(MaterialSlotName);
 							ExistingSkeletalMaterial.SetImportedMaterialSlotName(MaterialSlotName);
+							ExistingSkeletalMaterial.SetMaterialInterface(NewMaterial);
 							ExistingMaterialMatchImportedMaterialIndex[ExistingMaterialIndex] = ImportedMaterialIndex;
 							ImportedMaterialMatchExistingMaterialIndex[ImportedMaterialIndex] = ExistingMaterialIndex;
 							break;
