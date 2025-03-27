@@ -9,14 +9,11 @@
 #include "BoneWeights.h"
 #include "Materials/Material.h"
 #include "MaterialDomain.h"
-#include "Async/Async.h"
 #include "Misc/FileHelper.h"
 
 #include "InterchangeManager.h"
 #include "InterchangeMeshNode.h"
 #include "InterchangeSceneNode.h"
-#include "InterchangeShaderGraphNode.h"
-#include "InterchangeTranslatorHelper.h"
 
 DEFINE_LOG_CATEGORY(InterchangeDNATranslator);
 #define LOCTEXT_NAMESPACE "InterchangeDNATranslator"
@@ -484,78 +481,85 @@ void UInterchangeDnaTranslator::PopulateStaticMeshDescription(FMeshDescription& 
 	OutMeshDescription.SuspendPolygonGroupIndexing();
 	OutMeshDescription.SuspendUVIndexing();
 
-	TVertexAttributesRef<FVector3f> VertexPositions = Attributes.GetVertexPositions();
-	TVertexInstanceAttributesRef<FVector3f> VertexInstanceNormals = Attributes.GetVertexInstanceNormals();
-	TVertexInstanceAttributesRef<FVector2f> VertexInstanceUVs = Attributes.GetVertexInstanceUVs();
+	// TODO: Remove the duplication between MetaHumanInterchangeDNATranslator and InterchangeDNATranslator
+	// taking into account different material name required by 2 systems
 
-	// Create verts
+	TArray<int32> VertexIndexMapping;
+	const int32 VertexIndexMappingNum = InDNAReader.GetVertexPositionCount(InMeshIndex);
+	VertexIndexMapping.Init(0, VertexIndexMappingNum);
+	for (int32 i = 0; i < VertexIndexMappingNum; i++) {	VertexIndexMapping[i] = i;	}
 
-	int32 NumOfVerts = InDNAReader.GetVertexPositionCount(InMeshIndex);
-	OutMeshDescription.ReserveNewVertices(NumOfVerts);
-	for (int32 VertexIndex = 0; VertexIndex < NumOfVerts; ++VertexIndex)
+	TVertexAttributesRef<FVector3f> MeshPositions = Attributes.GetVertexPositions();
+	OutMeshDescription.ReserveNewVertices(VertexIndexMapping.Num());
+	for (int32 ObjVertexIndex : VertexIndexMapping)
 	{
-		int32 RealVertexIndex = VertexIndex;
-		FVector VertPosition = InDNAReader.GetVertexPosition(InMeshIndex, VertexIndex);
-		FVector3f VertexPosition = FVector3f(VertPosition);
-
-		FVertexID AddedVertexId = OutMeshDescription.CreateVertex();
-		VertexPositions[AddedVertexId] = VertexPosition;
-
-		OutMeshDescription.CreateVertexInstance(AddedVertexId);
+		FVertexID VertexIndex = OutMeshDescription.CreateVertex();
+		if (MeshPositions.GetRawArray().IsValidIndex(VertexIndex))
+		{
+			FVector3f& Position = Attributes.GetVertexPositions()[VertexIndex];
+			Position = FVector3f(InDNAReader.GetVertexPosition(InMeshIndex, ObjVertexIndex));
+		}
 	}
-
-	// Create UVs and initialize values
-
-	int32 NumOfUVIndexes = InDNAReader.GetVertexTextureCoordinateCount(InMeshIndex);
-	int32 VertexInstanceOffset = OutMeshDescription.VertexInstances().Num();
 
 	OutMeshDescription.SetNumUVChannels(1);
-	OutMeshDescription.ReserveNewUVs(NumOfUVIndexes);
+	TArray<int32> UVIndexMapping;
+	const int32 UVIndexMappingNum = InDNAReader.GetVertexTextureCoordinateCount(InMeshIndex);
+	UVIndexMapping.Init(0, UVIndexMappingNum);
+	for (int32 i = 0; i < UVIndexMappingNum; i++) { UVIndexMapping[i] = i; }
 
-	int32 UVLayerIndex = 0;
-	TUVAttributesRef<FVector2f> UVCoordinates = OutMeshDescription.UVAttributes(UVLayerIndex).GetAttributesRef<FVector2f>(MeshAttribute::UV::UVCoordinate);
-
-	TArray<FVertexLayout> MeshVertexLayout;
-
-	for (int32 UVIndex = 0; UVIndex < NumOfUVIndexes; ++UVIndex)
+	const int32 UVChannel = 0;
+	OutMeshDescription.ReserveNewUVs(UVIndexMapping.Num());
+	for (int32 ObjUVIndex : UVIndexMapping)
 	{
-		int32 UVID = OutMeshDescription.CreateUV(UVLayerIndex);
-		auto UVPos = InDNAReader.GetVertexTextureCoordinate(InMeshIndex, UVIndex);
-		UVCoordinates[UVID] = FVector2f(UVPos.U, UVPos.V);
-
-		MeshVertexLayout.Add(InDNAReader.GetVertexLayout(InMeshIndex, UVIndex));
+		FUVID UVIndex = OutMeshDescription.CreateUV(UVChannel);
+		FTextureCoordinate ObjUV = InDNAReader.GetVertexTextureCoordinate(InMeshIndex, ObjUVIndex);
+		Attributes.GetUVCoordinates(UVChannel)[UVIndex] = FVector2f(ObjUV.U, ObjUV.V);
 	}
-
-	// Create Faces & polygons and link faces with relevant UV instances
 
 	FPolygonGroupID PolygonGroupIndex = OutMeshDescription.CreatePolygonGroup();
 	const FString MaterialName = UMaterial::GetDefaultMaterial(MD_Surface)->GetName();
 	Attributes.GetPolygonGroupMaterialSlotNames()[PolygonGroupIndex] = FName(MaterialName);
+
+	const int32 NumOfFaces = InDNAReader.GetFaceCount(InMeshIndex);
+	OutMeshDescription.ReserveNewTriangles(NumOfFaces);
+	OutMeshDescription.ReserveNewPolygons(NumOfFaces);
+	TArray<FVertexInstanceID, TInlineAllocator<8>> VertexInstanceIDs;
 
 	auto UVToUEBasis = [](const FVector2f& InVector)
 	{
 		return FVector2f(InVector.X, 1.0f - InVector.Y);
 	};
 
-	const int32 NumOfFaces = InDNAReader.GetFaceCount(InMeshIndex);
-	OutMeshDescription.ReserveNewPolygons(NumOfFaces);
-
 	for (int32 FaceIndex = 0; FaceIndex < NumOfFaces; ++FaceIndex)
 	{
-		TArrayView<const uint32> FaceLayout = InDNAReader.GetFaceVertexLayoutIndices(InMeshIndex, FaceIndex);
+		VertexInstanceIDs.Reset();
 		TArray<FVertexInstanceID> VertexInstanceIds;
+
+		TArrayView<const uint32> FaceLayout = InDNAReader.GetFaceVertexLayoutIndices(InMeshIndex, FaceIndex);		
+		OutMeshDescription.ReserveNewVertexInstances(FaceLayout.Num());
+
 		for (uint32 FaceLayoutIndex : FaceLayout)
 		{
-			auto VertInstID = InDNAReader.GetVertexLayout(InMeshIndex, FaceLayoutIndex).Position;
+			FVertexLayout VertexData = InDNAReader.GetVertexLayout(InMeshIndex, FaceLayoutIndex);
 
-			int32 UVForConerIndex = MeshVertexLayout[FaceLayoutIndex].TextureCoordinate;
-			FTextureCoordinate CurrentUV = InDNAReader.GetVertexTextureCoordinate(InMeshIndex, UVForConerIndex);
-			FVector2f UVFvector = UVToUEBasis(FVector2f(CurrentUV.U, CurrentUV.V));
+			FVertexID VertexID = Algo::BinarySearch(VertexIndexMapping, VertexData.Position);
+			FVertexInstanceID VertexInstanceID = OutMeshDescription.CreateVertexInstance(VertexID);
+			VertexInstanceIDs.Add(VertexInstanceID);
 
-			VertexInstanceIds.Add(VertInstID);
-			VertexInstanceUVs.Set(VertInstID, UVLayerIndex, UVFvector);
+			if (VertexData.Normal != INDEX_NONE)
+			{
+				FVector3f& Normal = Attributes.GetVertexInstanceNormals()[VertexInstanceID];
+				Normal = FVector3f(InDNAReader.GetVertexNormal(InMeshIndex, VertexData.Normal));
+			}
+
+			if (VertexData.TextureCoordinate != INDEX_NONE)
+			{
+				auto ObjUVVal = InDNAReader.GetVertexTextureCoordinate(InMeshIndex, VertexData.TextureCoordinate);
+				Attributes.GetVertexInstanceUVs()[VertexInstanceID] = UVToUEBasis(FVector2f(ObjUVVal.U, ObjUVVal.V));
+			}
 		}
-		OutMeshDescription.CreatePolygon(PolygonGroupIndex, VertexInstanceIds);
+
+		OutMeshDescription.CreatePolygon(PolygonGroupIndex, VertexInstanceIDs);
 	}
 
 	OutMeshDescription.ResumeVertexInstanceIndexing();
