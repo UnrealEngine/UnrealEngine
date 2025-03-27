@@ -9,13 +9,18 @@
 #include "VerseVM/VVMVerseEffectSet.h"
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 #include "UObject/GarbageCollection.h"
-#include "VerseVM/VVMEmergentType.h"
+#include "VerseVM/VVMWriteBarrier.h"
 #endif
 
 #include "VVMVerseStruct.generated.h"
 
 class UStructCookedMetaData;
 class UVerseClass;
+namespace Verse
+{
+struct VClass;
+struct VShape;
+} // namespace Verse
 
 UCLASS()
 class COREUOBJECT_API UVerseStruct : public UScriptStruct
@@ -78,7 +83,10 @@ public:
 	static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 	void AssembleReferenceTokenStream(bool bForce = false);
 
-	Verse::TWriteBarrier<Verse::VEmergentType> EmergentType;
+	UPROPERTY()
+	Verse::TWriteBarrier<Verse::VClass> Class;
+
+	Verse::TWriteBarrier<Verse::VShape> Shape;
 
 	/** GC schema if needed, finalized in AssembleReferenceTokenStream */
 	UE::GC::FSchemaOwner ReferenceSchema;

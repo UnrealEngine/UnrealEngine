@@ -51,8 +51,7 @@ inline bool VValueObject::CreateField(const VUniqueString& Name)
 	// TODO: (yiliang.siew) We shouldn't be able to hit this today, but in the future when we allow adding fields dynamically
 	// to objects, we should just return `false` if we don't have the field yet.
 	V_DIE_UNLESS(Field);
-	V_DIE_IF_MSG(DynamicCast<const VNativeStruct>(), "Cannot check if the field: %s is uninitialized on the native object directly; this should be called on the wrapper around the native object instead!", *Name.AsString());
-	V_DIE_IF_MSG(Field->IsProperty(), "`VObject::IsFieldUninitialized` was called for a native property: %s! This should be done through `VNativeConstructorWrapper::IsUninitialized` instead!", *Name.AsString());
+	V_DIE_IF_MSG(Field->IsProperty(), "`VValueObject::CreateField` was called for a native property: %s! This should be done through `VNativeConstructorWrapper::CreateField` instead!", *Name.AsString());
 	if (Field->Type == EFieldType::Constant) // Field data lives in the shape, so we shouldn't bother running any initialization code here.
 	{
 		V_DIE_IF(Field->Value.Get().IsUninitialized());

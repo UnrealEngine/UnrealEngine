@@ -168,21 +168,6 @@ inline VNativeStruct& VClass::NewNativeStruct(FAllocationContext Context, CppStr
 	return VNativeStruct::New(Context, EmergentType, Forward<CppStructType>(Struct));
 }
 
-inline VEmergentType& VClass::GetOrCreateEmergentTypeForNativeStruct(FAllocationContext Context)
-{
-	V_DIE_UNLESS(IsNativeStruct());
-	V_DIE_UNLESS(HasUEType());
-
-	// Get the singleton emergent type for this native struct
-	if (UVerseStruct* VerseStruct = GetUEType<UVerseStruct>())
-	{
-		return *VerseStruct->EmergentType;
-	}
-
-	// None found, that means this is an imported native struct
-	return GetOrCreateEmergentTypeForImportedNativeStruct(Context);
-}
-
 inline VClass& VClass::New(
 	FAllocationContext InContext,
 	VPackage* InPackage,
@@ -214,33 +199,5 @@ inline VClass& VClass::New(
 		InArchetype,
 		InConstructor);
 }
-
-template <class SubTypeOfUStruct>
-inline SubTypeOfUStruct* VClass::GetOrCreateUEType(FAllocationContext Context)
-{
-	if (HasUEType())
-	{
-		if (!bUETypeHasBeenCreated)
-		{
-			// TEMPORARY: Ignore any non-verse imports
-			const UVerseClass* UeClass = GetUEType<UVerseClass>();
-			const UVerseStruct* UeStruct = GetUEType<UVerseStruct>();
-			if ((UeClass && UeClass->Shape.Get() == nullptr) || (UeStruct && UeStruct->EmergentType.Get() == nullptr))
-			{
-				// this is an @import_as which needs validation and possibly a shape
-				ValidateImportAs(Context);
-				if (bool bIsUHTVerseClass = UeClass ? (UeClass->SolClassFlags & VCLASS_UHTNative) != 0 : (UeStruct->VerseClassFlags & VCLASS_UHTNative) != 0)
-				{
-					CreateShapeForExistingUStruct(Context);
-					ValidateShape();
-				}
-			}
-			bUETypeHasBeenCreated = true;
-		}
-		return GetUETypeChecked<SubTypeOfUStruct>();
-	}
-	return CastChecked<SubTypeOfUStruct>(CreateUEType(Context));
-}
-
 } // namespace Verse
 #endif // WITH_VERSE_VM

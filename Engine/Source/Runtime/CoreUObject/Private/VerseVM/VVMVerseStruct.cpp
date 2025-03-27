@@ -5,6 +5,7 @@
 #include "Logging/LogMacros.h"
 #include "Templates/TypeHash.h"
 #include "UObject/ObjectSaveContext.h"
+#include "VerseVM/VVMClass.h"
 #include "VerseVM/VVMEngineEnvironment.h"
 #include "VerseVM/VVMExecutionContext.h"
 #include "VerseVM/VVMVerse.h"
@@ -81,7 +82,7 @@ void UVerseStruct::Link(FArchive& Ar, bool bRelinkExistingProperties)
 			Environment->TryBindVniType(this);
 #endif
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
-			Environment->TryBindVniType(&EmergentType->Type->StaticCast<Verse::VNamedType>().GetPackage(), this);
+			Environment->TryBindVniType(&Class->GetPackage(), this);
 #endif
 		}
 	}
@@ -172,7 +173,7 @@ void UVerseStruct::AddReferencedObjects(UObject* InThis, FReferenceCollector& Co
 {
 	Super::AddReferencedObjects(InThis, Collector);
 	UVerseStruct* This = static_cast<UVerseStruct*>(InThis);
-	Collector.AddReferencedVerseValue(This->EmergentType);
+	Collector.AddReferencedVerseValue(This->Shape);
 }
 
 void UVerseStruct::AssembleReferenceTokenStream(bool bForce /*= false*/)

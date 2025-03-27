@@ -32,41 +32,41 @@ inline void VNativeConstructorWrapper::MarkFieldAsInitialized(FAllocationContext
 	 */
 	if (VNativeStruct* NativeStruct = WrappedObject().DynamicCast<VNativeStruct>())
 	{
-		const VEmergentType* EmergentType = NativeStruct->GetEmergentType();
-		VShape* Shape = EmergentType->Shape.Get();
-		V_DIE_UNLESS(Shape != nullptr);
-		const VShape::VEntry* Field = Shape->GetField(FieldName);
-		if (Field->Type == EFieldType::FVerseProperty)
+		VEmergentType* EmergentType = NativeStruct->GetEmergentType();
+		if (VShape* Shape = EmergentType->Shape.Get())
 		{
-			Field->UProperty->ContainerPtrToValuePtr<VRestValue>(NativeStruct->GetData(*EmergentType->CppClassInfo))->Reset(0);
+			const VShape::VEntry* Field = Shape->GetField(FieldName);
+			if (Field->Type == EFieldType::FVerseProperty)
+			{
+				Field->UProperty->ContainerPtrToValuePtr<VRestValue>(NativeStruct->GetData(*EmergentType->CppClassInfo))->Reset(0);
+			}
+		}
+		else
+		{
+			V_DIE("Cannot initialize a field of an imported struct");
 		}
 	}
 	else if (UObject* UEObject = WrappedObject().ExtractUObject(); UEObject)
 	{
-		const UVerseClass* VerseClass = Cast<UVerseClass>(UEObject->GetClass());
-		V_DIE_UNLESS_MSG(VerseClass, "Encountered a `UObject` without a corresponding `UVerseClass` created for it; this should have been created as part of `NewObject`!");
-		const VShape* Shape = VerseClass->Shape.Get();
-		V_DIE_UNLESS_MSG(Shape, "Encountered a `UVerseClass` that did not have a shape set; this should have been created as part of `NewObject`!");
-		const VEmergentType* EmergentType = Shape->GetEmergentType();
-		V_DIE_UNLESS_MSG(EmergentType, "Encountered a `UVerseClass` that did not have an emergent type set; this should have been created as part of `NewObject`!");
-		const VShape::VEntry* Field = Shape->GetField(FieldName);
-		V_DIE_UNLESS(Field);
-		if (Field->Type == EFieldType::FVerseProperty)
+		if (UVerseClass* VerseClass = Cast<UVerseClass>(UEObject->GetClass()))
 		{
-			Field->UProperty->ContainerPtrToValuePtr<VRestValue>(UEObject)->Reset(0);
+			const VShape::VEntry* Field = VerseClass->Shape.Get()->GetField(FieldName);
+			if (Field->Type == EFieldType::FVerseProperty)
+			{
+				Field->UProperty->ContainerPtrToValuePtr<VRestValue>(UEObject)->Reset(0);
+			}
+		}
+		else
+		{
+			V_DIE("Cannot initialize a field of an imported class");
 		}
 	}
 }
 
-inline bool VNativeConstructorWrapper::IsFieldUninitialized(FAllocationContext Context, VUniqueString& FieldName) const
-{
-	const VValue Entry = FieldsInitialized->Find(Context, FieldName);
-	return Entry.IsUninitialized();
-}
-
 inline bool VNativeConstructorWrapper::CreateField(FAllocationContext Context, VUniqueString& FieldName)
 {
-	if (IsFieldUninitialized(Context, FieldName))
+	VValue Entry = FieldsInitialized->Find(Context, FieldName);
+	if (Entry.IsUninitialized())
 	{
 		MarkFieldAsInitialized(Context, FieldName);
 		return true;
@@ -78,6 +78,5 @@ inline VValue VNativeConstructorWrapper::WrappedObject() const
 {
 	return NativeObject.Get();
 }
-
 } // namespace Verse
 #endif // WITH_VERSE_VM

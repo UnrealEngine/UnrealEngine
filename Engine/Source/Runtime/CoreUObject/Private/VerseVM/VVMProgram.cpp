@@ -28,7 +28,7 @@ void VProgram::AddPackage(FAllocationContext Context, VUniqueString& Name, VPack
 
 		// Register imports used by the added package
 		Package.ForEachUsedImport([Context, this](VNamedType* TypeWithImport) {
-			AddImport(Context, *TypeWithImport); // Will overwrite existing entry if exists
+			AddImport(Context, *TypeWithImport, TypeWithImport->GetUETypeChecked<UField>()); // Will overwrite existing entry if exists
 		});
 	}
 }
@@ -82,14 +82,14 @@ void VProgram::Reset(FAllocationContext Context)
 	ImportMap.Reset();
 }
 
-void VProgram::AddImport(FAllocationContext Context, VNamedType& TypeWithImport)
+void VProgram::AddImport(FAllocationContext Context, VNamedType& TypeWithImport, UField* ImportedType)
 {
 	if (!ImportMap)
 	{
 		ImportMap.Set(Context, &VMapBase::New<VMutableMap>(Context, 32));
 	}
 
-	ImportMap->Add(Context, VValue(TypeWithImport.GetUETypeChecked<UField>()), VValue(TypeWithImport));
+	ImportMap->Add(Context, VValue(ImportedType), VValue(TypeWithImport));
 }
 
 VNamedType* VProgram::LookupImport(FAllocationContext Context, UField* ImportedType) const

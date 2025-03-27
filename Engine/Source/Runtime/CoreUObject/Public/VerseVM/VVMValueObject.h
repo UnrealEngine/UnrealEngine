@@ -17,7 +17,6 @@ struct VValueObject : VObject
 	/// Allocate a new object with the given shape, populated with placeholders
 	static VValueObject& NewUninitialized(FAllocationContext Context, VEmergentType& InEmergentType);
 
-	/// This only handles non-native objects - native objects should use `VNativeConstructorWrapper::IsFieldUninitialized` instead.
 	bool CreateField(const VUniqueString& Name);
 
 protected:

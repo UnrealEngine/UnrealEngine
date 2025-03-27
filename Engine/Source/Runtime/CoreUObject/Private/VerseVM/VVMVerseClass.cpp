@@ -32,8 +32,6 @@
 #include "VerseVM/Inline/VVMEnterVMInline.h"
 #include "VerseVM/Inline/VVMNativeConstructorWrapperInline.h"
 #include "VerseVM/VVMFunction.h"
-#include "VerseVM/VVMGlobalHeapRoot.h"
-#include "VerseVM/VVMNeverDestroyed.h"
 #endif
 
 #if WITH_EDITORONLY_DATA
@@ -96,26 +94,6 @@ UE::Core::FVersePath UVerseClass::GetVersePath() const
 	ensure(UE::Core::FVersePath::TryMake(Result, MoveTemp(VersePath)));
 	return Result;
 }
-
-#if WITH_VERSE_VM || defined(__INTELLISENSE__)
-struct FVerseDisregardForGC : Verse::FGlobalHeapRoot
-{
-	virtual void Visit(Verse::FMarkStackVisitor& Visitor) override
-	{
-		UE::TUniqueLock Lock(Mutex);
-		Visitor.Visit(Items, TEXT("Items"));
-	}
-
-	void Add(Verse::FAllocationContext Context, Verse::VCell* Cell)
-	{
-		UE::TUniqueLock Lock(Mutex);
-		Items.Add({Context, Cell});
-	}
-
-	UE::FMutex Mutex;
-	TArray<Verse::TWriteBarrier<Verse::VCell>> Items;
-};
-#endif
 
 void UVerseClass::Link(FArchive& Ar, bool bRelinkExistingProperties)
 {
@@ -189,13 +167,6 @@ void UVerseClass::Link(FArchive& Ar, bool bRelinkExistingProperties)
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 		Verse::FAllocationContext Context = Verse::FAllocationContextPromise{};
 		Class->CreateShapeForExistingUStruct(Context);
-		Class->ValidateShape();
-
-		if (GUObjectArray.IsDisregardForGC(this))
-		{
-			static Verse::TNeverDestroyed<FVerseDisregardForGC> GVerseDisregardForGC;
-			GVerseDisregardForGC->Add(Context, Shape.Get());
-		}
 #endif
 
 		// For native classes, we need to bind them explicitly here -- we need to do it

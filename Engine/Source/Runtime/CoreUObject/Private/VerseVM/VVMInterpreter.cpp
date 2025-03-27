@@ -1897,6 +1897,10 @@ class FInterpreter
 			InheritedClasses,
 			*Op.Archetype,
 			*Op.ConstructorBody);
+		if (ImportStruct)
+		{
+			GlobalProgram->AddImport(Context, NewClass, ImportStruct);
+		}
 
 		DEF(Op.ClassDest, NewClass);
 		DEF(Op.ArchetypeDest, NewClass.GetArchetype());
@@ -2059,10 +2063,7 @@ class FInterpreter
 			}
 			else
 			{
-				FOpResult Result = ObjectClass.NewNativeStruct(Context);
-				OP_RESULT_HELPER(Result);
-
-				NewObject = Result.Value;
+				NewObject = ObjectClass.NewNativeStruct(Context);
 			}
 		}
 		else
@@ -2442,33 +2443,22 @@ class FInterpreter
 	template <typename OpType>
 	FOpResult CreateFieldImpl(OpType& Op)
 	{
-		/*
-		  This helps implements the archetype map for constructors.
-		  It returns `true`/`false` depending on whether the field requested has already been initialized in
-		  prior bytecode so that future initializers being run do not attempt to unify the field to any other value.
-
-		  Additionally, if the field is also as constant in the object's shape, this function also returns `true`,
-		  since that means that an initializer doesn't need to run to store the data in the object.
-
-		  It looks weird, but `JumpIfInitialized` checks whether or not the value is initialized, So we return a null
-		  `VValue` when we mean "initialize the field" and `GlobalFalse` to mean "don't initialize the field".
-
-		  For native objects, we would have previously wrapped them in a `VNativeConstructorWrapper` object that stores
-		  a pointer to the object, along with a map of the fields that have already been initialized on it (since native
-		  objects may store their values directly on the `UObject` itself and thus there is no `VValue`'s initialization
-		  state to check against), so we just flip the bit in that map when we encounter it.
-		 */
-		const VValue ObjectOperand = GetOperand(Op.Object);
+		VValue ObjectOperand = GetOperand(Op.Object);
 		REQUIRE_CONCRETE(ObjectOperand);
+
+		// The result of CreateField indicates whether the field has already been created, either
+		// by a previous initializer or as a constant entry in the object's shape.
+		//
+		// For VValueObjects, this state is currently tracked in the fields themselves, using the
+		// uninitialized `VValue()`. Native types don't have sentinel values like this, so they are
+		// wrapped in VNativeConstructorWrapper which uses a separate map.
+		//
+		// Constructors and class bodies use JumpIfInitialized on this result to skip overridden
+		// initializers, so the uninitialized `VValue()` indicates that the field is new.
 		VUniqueString& FieldName = *Op.Name.Get();
-		V_DIE_IF_MSG(FieldName.AsStringView().IsEmpty(), "`CreateField` was called with an empty field name!");
-		if (VNativeConstructorWrapper* WrappedObject = ObjectOperand.DynamicCast<VNativeConstructorWrapper>(); WrappedObject)
+		if (VNativeConstructorWrapper* WrappedObject = ObjectOperand.DynamicCast<VNativeConstructorWrapper>())
 		{
-			if (WrappedObject->IsConstantField(FieldName))
-			{
-				DEF(Op.Dest, GlobalFalse());
-			}
-			else if (WrappedObject->CreateField(Context, FieldName))
+			if (WrappedObject->CreateField(Context, FieldName))
 			{
 				DEF(Op.Dest, VValue());
 			}
@@ -2477,29 +2467,11 @@ class FInterpreter
 				DEF(Op.Dest, GlobalFalse());
 			}
 		}
-		else if (VNativeStruct* NativeStruct = ObjectOperand.DynamicCast<VNativeStruct>(); NativeStruct)
+		else if (VValueObject* Object = ObjectOperand.DynamicCast<VValueObject>())
 		{
-			V_DIE("Native objects should have been previously wrapped in a `VNativeConstructorWrapper` object before calling `CreateField`!");
-		}
-		else if (UObject* UEObject = ObjectOperand.ExtractUObject(); UEObject)
-		{
-			V_DIE("Native objects should have been previously in a `VNativeConstructorWrapper` object before calling `CreateField`!");
-		}
-		else if (VObject* Object = ObjectOperand.DynamicCast<VObject>(); Object)
-		{
-			V_DIE_UNLESS(Object->GetEmergentType() && Object->GetEmergentType()->Shape);
-			const VShape::VEntry* Entry = Object->GetEmergentType()->Shape->GetField(FieldName);
-			V_DIE_UNLESS(Entry);
-			if (Entry->Type == EFieldType::Constant)
+			if (Object->CreateField(FieldName))
 			{
-				DEF(Op.Dest, GlobalFalse());
-			}
-			else if (VValueObject* ValueObject = ObjectOperand.DynamicCast<VValueObject>(); ValueObject)
-			{
-				// TODO: (yiliang.siew) In the future if we decide to implement emergent type transitions,
-				// this will also need to transition the emergent type at this point for the object.
-				const bool bFieldCreated = ValueObject->CreateField(FieldName);
-				DEF(Op.Dest, bFieldCreated ? VValue() : GlobalFalse());
+				DEF(Op.Dest, VValue());
 			}
 			else
 			{

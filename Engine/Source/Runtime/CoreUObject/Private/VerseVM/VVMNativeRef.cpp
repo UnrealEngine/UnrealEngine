@@ -96,42 +96,39 @@ FOpResult VNativeRef::Get(FAllocationContext Context, void* Container, FProperty
 	else if (FStructProperty* StructProperty = CastField<FStructProperty>(Property))
 	{
 		void* NativeValue = StructProperty->ContainerPtrToValuePtr<void>(Container);
-		UVerseStruct* UeStruct = Cast<UVerseStruct>(StructProperty->Struct);
-		VEmergentType* EmergentType;
-		if (UeStruct)
+		VClass* Class = nullptr;
+		if (UVerseStruct* UeStruct = Cast<UVerseStruct>(StructProperty->Struct))
 		{
-			EmergentType = UeStruct->EmergentType.Get();
+			if ((UeStruct->VerseClassFlags & VCLASS_Tuple) != 0)
+			{
+				uint32 NumElements = 0;
+				for (TFieldIterator<FProperty> Counter(UeStruct); Counter; ++Counter)
+				{
+					++NumElements;
+				}
+				TFieldIterator<FProperty> Iterator(UeStruct);
+				// We assume here that the element initializer gets invoked in ascending index order
+				VArray& Array = VArray::New(Context, NumElements, [Context, NativeValue, &Iterator](uint32 Index) {
+					FOpResult TupleElem = VNativeRef::Get(Context, NativeValue, *Iterator);
+					++Iterator;
+					V_DIE_UNLESS(TupleElem.IsReturn()); // TODO(johnstiles): propagate exceptions here  #jira SOL-6023
+					return TupleElem.Value;
+				});
+				V_RETURN(Array);
+			}
+
+			Class = UeStruct->Class.Get();
 		}
 		else
 		{
 			VNamedType* ImportedType = GlobalProgram->LookupImport(Context, StructProperty->Struct);
 			V_DIE_UNLESS(ImportedType);
-			VClass& ImportedClass = ImportedType->StaticCast<VClass>();
-			EmergentType = &ImportedClass.GetOrCreateEmergentTypeForNativeStruct(Context);
+			Class = &ImportedType->StaticCast<VClass>();
 		}
-		if (EmergentType)
-		{ // It's a native struct
-			VNativeStruct& Struct = VNativeStruct::NewUninitialized(Context, *EmergentType);
-			StructProperty->CopyCompleteValue(Struct.GetStruct(), NativeValue);
-			V_RETURN(Struct);
-		}
-		else
-		{ // It's a tuple
-			uint32 NumElements = 0;
-			for (TFieldIterator<FProperty> Counter(UeStruct); Counter; ++Counter)
-			{
-				++NumElements;
-			}
-			TFieldIterator<FProperty> Iterator(UeStruct);
-			// We assume here that the element initializer gets invoked in ascending index order
-			VArray& Array = VArray::New(Context, NumElements, [Context, NativeValue, &Iterator](uint32 Index) {
-				FOpResult TupleElem = VNativeRef::Get(Context, NativeValue, *Iterator);
-				++Iterator;
-				V_DIE_UNLESS(TupleElem.IsReturn()); // TODO(johnstiles): propagate exceptions here  #jira SOL-6023
-				return TupleElem.Value;
-			});
-			V_RETURN(Array);
-		}
+		VEmergentType& EmergentType = Class->GetOrCreateEmergentTypeForNativeStruct(Context);
+		VNativeStruct& Struct = VNativeStruct::NewUninitialized(Context, EmergentType);
+		StructProperty->CopyCompleteValue(Struct.GetStruct(), NativeValue);
+		V_RETURN(Struct);
 	}
 	else if (FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property))
 	{
@@ -323,44 +320,41 @@ FOpResult VNativeRef::Set(FAllocationContext Context, BaseType Base, void* Conta
 	{
 		V_REQUIRE_CONCRETE(Value);
 
-		UVerseStruct* VerseStruct = Cast<UVerseStruct>(StructProperty->Struct);
-		// Note: A null VerseStruct here means this is an imported struct type that has no UVerseStruct representation
-		if (VerseStruct == nullptr || VerseStruct->EmergentType)
-		{ // It's a native struct
-			V_DIE_UNLESS(Value.IsCellOfType<VNativeStruct>());
-			VNativeStruct& Struct = Value.StaticCast<VNativeStruct>();
-			checkSlow(VerseStruct == nullptr || VNativeStruct::GetUScriptStruct(*Struct.GetEmergentType()) == VerseStruct);
-
-			return WriteImpl<bTransactional>(Context, Base, [StructProperty, Container, &Struct] {
-				void* ValuePtr = StructProperty->ContainerPtrToValuePtr<void>(Container);
-				StructProperty->CopyCompleteValue(ValuePtr, Struct.GetStruct());
-			});
-		}
-		else
-		{ // It's a tuple
-			V_DIE_UNLESS(Value.IsCellOfType<VArrayBase>());
-			VArrayBase& Array = Value.StaticCast<VArrayBase>();
-			// Unpack to temporary storage first
-			TArray<std::byte, TInlineAllocator<64>> TempStorage;
-			TempStorage.AddUninitialized(VerseStruct->GetStructureSize() + VerseStruct->GetMinAlignment() - 1); // Uses heap memory if inline storage is exceeded
-			std::byte* AlignedTempStorage = Align(TempStorage.GetData(), VerseStruct->GetMinAlignment());       // Make sure the buffer is properly aligned
-			FOpResult Result = WriteImpl<bTransactional>(Context, nullptr, [&] {
-				StructProperty->InitializeValue(AlignedTempStorage);
-			});
-			OP_RESULT_HELPER(Result);
-			TFieldIterator<FProperty> Iterator(VerseStruct);
-			for (int32 Index = 0; Index < Array.Num(); ++Index, ++Iterator)
+		if (UVerseStruct* VerseStruct = Cast<UVerseStruct>(StructProperty->Struct))
+		{
+			if ((VerseStruct->VerseClassFlags & VCLASS_Tuple) != 0)
 			{
-				FOpResult ElemResult = VNativeRef::Set<false>(Context, nullptr, AlignedTempStorage, *Iterator, Array.GetValue(Index));
-				OP_RESULT_HELPER(ElemResult);
+				VArrayBase& Array = Value.StaticCast<VArrayBase>();
+				// Unpack to temporary storage first
+				TArray<std::byte, TInlineAllocator<64>> TempStorage;
+				TempStorage.AddUninitialized(VerseStruct->GetStructureSize() + VerseStruct->GetMinAlignment() - 1); // Uses heap memory if inline storage is exceeded
+				std::byte* AlignedTempStorage = Align(TempStorage.GetData(), VerseStruct->GetMinAlignment());       // Make sure the buffer is properly aligned
+				FOpResult Result = WriteImpl<bTransactional>(Context, nullptr, [&] {
+					StructProperty->InitializeValue(AlignedTempStorage);
+				});
+				OP_RESULT_HELPER(Result);
+				TFieldIterator<FProperty> Iterator(VerseStruct);
+				for (int32 Index = 0; Index < Array.Num(); ++Index, ++Iterator)
+				{
+					FOpResult ElemResult = VNativeRef::Set<false>(Context, nullptr, AlignedTempStorage, *Iterator, Array.GetValue(Index));
+					OP_RESULT_HELPER(ElemResult);
+				}
+				// Upon success, copy temporary storage to final destination
+				return WriteImpl<bTransactional>(Context, Base, [StructProperty, Container, AlignedTempStorage] {
+					void* ValuePtr = StructProperty->ContainerPtrToValuePtr<void>(Container);
+					StructProperty->CopyCompleteValue(ValuePtr, AlignedTempStorage);
+					StructProperty->DestroyValue(AlignedTempStorage);
+				});
 			}
-			// Upon success, copy temporary storage to final destination
-			return WriteImpl<bTransactional>(Context, Base, [StructProperty, Container, AlignedTempStorage] {
-				void* ValuePtr = StructProperty->ContainerPtrToValuePtr<void>(Container);
-				StructProperty->CopyCompleteValue(ValuePtr, AlignedTempStorage);
-				StructProperty->DestroyValue(AlignedTempStorage);
-			});
 		}
+
+		VNativeStruct& Struct = Value.StaticCast<VNativeStruct>();
+		checkSlow(VNativeStruct::GetUScriptStruct(*Struct.GetEmergentType()) == StructProperty->Struct);
+
+		return WriteImpl<bTransactional>(Context, Base, [StructProperty, Container, &Struct] {
+			void* ValuePtr = StructProperty->ContainerPtrToValuePtr<void>(Container);
+			StructProperty->CopyCompleteValue(ValuePtr, Struct.GetStruct());
+		});
 	}
 	else if (FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property))
 	{

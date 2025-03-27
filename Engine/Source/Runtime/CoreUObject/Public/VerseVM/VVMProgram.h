@@ -31,7 +31,7 @@ struct VProgram : VCell
 	COREUOBJECT_API VTupleType* LookupTupleType(FAccessContext Context, VUniqueString& MangledName) const;
 
 	// Will overwrite existing entry if exists
-	COREUOBJECT_API void AddImport(FAllocationContext Context, VNamedType& TypeWithImport);
+	COREUOBJECT_API void AddImport(FAllocationContext Context, VNamedType& TypeWithImport, UField* ImportedType);
 	COREUOBJECT_API VNamedType* LookupImport(FAllocationContext Context, UField* ImportedType) const;
 	VPackage* LookupPackage(FAllocationContext Context, UPackage* Package);
 

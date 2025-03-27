@@ -1861,7 +1861,7 @@ void SavePreloadDependencies(FStructuredArchive::FRecord& StructuredArchiveRoot,
 				}
 				if (Export.Object->IsA(UVerseStruct::StaticClass()))
 				{
-					Verse::VClass* Class = &CastChecked<UVerseStruct>(Export.Object)->EmergentType->Type->StaticCast<Verse::VClass>();
+					Verse::VClass* Class = CastChecked<UVerseStruct>(Export.Object)->Class.Get();
 					if (Class->IsNativeBound())
 					{
 						Verse::VPackage* VersePackage = &Class->GetPackage();

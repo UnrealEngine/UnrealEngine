@@ -93,24 +93,14 @@ struct VArchetype : VCell
 		EArchetypeEntryFlags Flags;
 	};
 
-	/*
-	  This only gets initialized at the time of calling `NewClass` at runtime, since that's when the class definition is
-	  actually concrete and we don't know it beforehand when creating the archetype with the entries for the class.
-	  This is a placeholder since it might not yet be concrete until the module top-level procedures have finished executing.
-	 */
+	/// The class that this archetype initializes.
+	/// If `this == Class->Archetype`, then this archetype describes the class body itself.
+	/// This is a VRestValue because it can be non-concrete during module top-level initialization.
 	VRestValue Class;
 
-	/*
-	  For an archetype of a class, this represents (if any) the superclass archetype, or for a base class, this will be
-	  set to an uninitialized `VRestValue`.
-
-	  For a constructor function's archetype, if specified, this represents the archetype for a nested constructor call
-	  within the body of an existing constructor function.
-
-	  Currently, in Verse, archetype instantiation may have no more than one constructor invocation.
-
-	  This is also a placeholder since it might not yet be concrete until the module top-level procedures have finished executing.
-	 */
+	/// The remaining chain of archetypes that this archetype overrides.
+	/// If this archetype describes a class body, then this is the archetype of the superclass.
+	/// This is a VRestValue because it can be non-concrete during module top-level initialization.
 	VRestValue NextArchetype;
 
 	/// The number of entries in this constructor object.
@@ -176,19 +166,17 @@ struct VClass : VNamedType
 	/// Allocates a new `VValueObject` that has enough space to accomodate the entries in the archetype.
 	COREUOBJECT_API VValueObject& NewVObject(FAllocationContext Context, VArchetype& InArchetype);
 
-	COREUOBJECT_API FOpResult NewNativeStruct(FAllocationContext Context);
+	COREUOBJECT_API VNativeConstructorWrapper& NewNativeStruct(FAllocationContext Context);
 
 	/// Allocate a new VNativeStruct and move an existing struct into it
 	template <class CppStructType>
 	VNativeStruct& NewNativeStruct(FAllocationContext Context, CppStructType&& Struct);
 
-	/// Allocate a new `UObject`. This is returned wrapped in a data structure that allows us to know which fields
-	/// for it have already been initialized.
+	/// Allocate a new `UObject`, wrapped in a data structure that tracks which fields have been initialized.
 	COREUOBJECT_API VNativeConstructorWrapper& NewUObject(FAllocationContext Context);
 
 	COREUOBJECT_API VEmergentType& GetOrCreateEmergentTypeForVObject(FAllocationContext Context, VCppClassInfo* CppClassInfo, VArchetype& InArchetype);
-	VEmergentType& GetOrCreateEmergentTypeForNativeStruct(FAllocationContext Context);
-
+	COREUOBJECT_API VEmergentType& GetOrCreateEmergentTypeForNativeStruct(FAllocationContext Context);
 	template <class SubTypeOfUStruct>
 	SubTypeOfUStruct* GetOrCreateUEType(FAllocationContext Context);
 
@@ -223,6 +211,8 @@ struct VClass : VNamedType
 		VArchetype& InArchetype,
 		VProcedure& InConstructor);
 
+	bool SubsumesImpl(FAllocationContext, VValue);
+
 	static void SerializeLayout(FAllocationContext Context, VClass*& This, FStructuredArchiveVisitor& Visitor);
 	void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
 
@@ -256,31 +246,21 @@ private:
 	/// Creates an associated UClass or UScriptStruct for this VClass
 	COREUOBJECT_API UStruct* CreateUEType(FAllocationContext Context);
 
-	COREUOBJECT_API VEmergentType& GetOrCreateEmergentTypeForImportedNativeStruct(FAllocationContext Context);
-
-	/// Initialize an instance using the constructor
-	FOpResult InitInstance(FAllocationContext Context, VShape& Shape, void* Data) const;
-
-	bool SubsumesImpl(FAllocationContext, VValue);
-
 	void CreateShapeForUStruct(
 		FAllocationContext Context,
 		TFunction<FProperty*(VArchetype::VEntry&, int32)>&& CreateProperty,
 		TFunction<UFunction*(VArchetype::VEntry&)>&& CreateFunction);
 	COREUOBJECT_API void ValidateImportAs(FAllocationContext Context);
-	COREUOBJECT_API void ValidateShape();
 	COREUOBJECT_API void CreateShapeForExistingUStruct(FAllocationContext Context);
 	UFunction* MaybeCreateUFunctionForCallee(Verse::FAllocationContext Context, VValue Callee);
 
 	EKind Kind;
 	EFlags Flags;
 
-	// TODO: Re-work @import_as to be a custom attribute that is then stored in `Attributes`
-	//		 This will allow us to not have special flags like this for handling
-	bool bUETypeHasBeenCreated;
-
 	// Super classes and interfaces. The single superclass is always first.
 	int32 NumInherited;
+
+	TWriteBarrier<VValue> ImportStruct;
 
 	/// Represents the fields in the class. May contain entries that point to other delegating archetypes (if this is a
 	/// subclass).
@@ -299,9 +279,15 @@ private:
 
 	friend class FInterpreter;
 	friend ::UVerseClass;
+	friend ::UVerseStruct;
 };
 
 ENUM_CLASS_FLAGS(VClass::EFlags)
 
+template <class SubTypeOfUStruct>
+inline SubTypeOfUStruct* VClass::GetOrCreateUEType(FAllocationContext Context)
+{
+	return HasUEType() ? GetUETypeChecked<SubTypeOfUStruct>() : CastChecked<SubTypeOfUStruct>(CreateUEType(Context));
+}
 } // namespace Verse
 #endif // WITH_VERSE_VM

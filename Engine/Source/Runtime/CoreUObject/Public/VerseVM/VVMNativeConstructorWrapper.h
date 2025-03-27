@@ -43,11 +43,7 @@ struct VNativeConstructorWrapper : VCell
 
 	void MarkFieldAsInitialized(FAllocationContext Context, VUniqueString& FieldName);
 
-	bool IsFieldUninitialized(FAllocationContext Context, VUniqueString& FieldName) const;
-
 	bool CreateField(FAllocationContext Context, VUniqueString& FieldName);
-
-	bool IsConstantField(const VUniqueString& FieldName) const;
 
 	VValue WrappedObject() const;
 

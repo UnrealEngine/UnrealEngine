@@ -141,6 +141,7 @@ TGlobalTrivialEmergentTypePtr<&VClass::StaticCppClassInfo> VClass::GlobalTrivial
 template <typename TVisitor>
 void VClass::VisitReferencesImpl(TVisitor& Visitor)
 {
+	Visitor.Visit(ImportStruct, TEXT("ImportStruct"));
 	Visitor.Visit(Archetype, TEXT("Archetype"));
 	Visitor.Visit(Constructor, TEXT("Constructor"));
 	Visitor.Visit(Inherited, NumInherited, TEXT("Inherited"));
@@ -171,6 +172,7 @@ void VClass::SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor
 	VNamedType::SerializeImpl(Context, Visitor);
 	Visitor.Visit(reinterpret_cast<std::underlying_type_t<EKind>&>(Kind), TEXT("Kind"));
 	Visitor.Visit(reinterpret_cast<std::underlying_type_t<EFlags>&>(Flags), TEXT("Flags"));
+	Visitor.Visit(ImportStruct, TEXT("ImportStruct"));
 	Visitor.Visit(Archetype, TEXT("Archetype"));
 	Visitor.Visit(Constructor, TEXT("Constructor"));
 	Visitor.Visit(Inherited, NumInherited, TEXT("Inherited"));
@@ -198,86 +200,52 @@ VClass::VClass(
 		InClassName,
 		InAttributeIndices,
 		InAttributes,
-		InImportStruct,
+		nullptr,
 		bInNativeBound)
 	, Kind(InKind)
 	, Flags(InFlags)
-	, bUETypeHasBeenCreated(false)
 	, NumInherited(InInherited.Num())
 {
 	checkSlow(!IsNativeBound() || IsNativeRepresentation());
-	/*
-	  We stuff the `(super:)` information into the constant functions for this class pointing directly to the
-	  superclass, since that is the same for all instances. We're doing it here since this is the first occurrence where
-	  the function entries first gets associated with the class by virtue of the constructor being passed
-	  here. Additionally, we only run this for the entries of the current constructor being passed in since the base
-	  classes don't need to have their entries updated. (They should be updated when they themselves are being
-	  constructed.)
 
-	  For every entry in the archetype that is a procedure, it's only when we create the `VClass` at runtime that we know
-	  the superclass. We therefore create a single `VScope` object for each class that contains its superclass information
-	  (if any), and rebind each procedure in the class's archetype into a function that points to said scope; thus we only
-	  need to allocate a single scope per-class that is shared between all the methods of the class.
-
-	  If we get a procedure, we wrap it in a function that can store the given scope - we differentiate between _actual_
-	  functions that are in entries (e.g. if a field points to a free function, for example), whose scopes we _don't_
-	  want to modify (since they already presumably capture whatever their lexical scope is outside of the fact that
-	  this class field is pointing to said function.)
-
-	  The constructor being passed in shouldn't be responsible for filling in the `(super:)` since it doesn't know what
-	  class it's creating it for - it's only here, when we construct the class, that we know.
-
-	  The reason we do all this on a copy of the constructor being passed in, and not the constructor itself, is because
-	  the constructor that's passed in is the "template" constructor for this class, and we want to be able to re-use it
-	  in the future for other things (such as parametric classes that will also need to have their own constructor with
-	  potentially same fields with different entry types).
-	*/
+	if (InImportStruct != nullptr)
+	{
+		ImportStruct.Set(Context, InImportStruct);
+		Package->NotifyUsedImport(Context, this);
+	}
 
 	for (int32 Index = 0; Index < NumInherited; ++Index)
 	{
 		new (&Inherited[Index]) TWriteBarrier<VClass>(Context, InInherited[Index]);
 	}
 
+	// `InArchetype` is an immutable template, typically part of a module's top-level bytecode.
+	// Clone it to fill out the parts that need to refer to this VClass or its superclass, which
+	// generally do not exist yet during compilation when the template is produced.
 	Archetype.Set(Context, VArchetype::NewUninitialized(Context, InArchetype.NumEntries));
 
-	// We only link the archetypes of base-classes as we rely on them to run ctors correctly
-	// For inherited interfaces we look directly at our `Inherited` array when walking archetype fields as we have no ctor ordering to worry about
-	VClass* BaseClass = nullptr;
-	if (NumInherited > 0 && Inherited[0]->GetKind() == VClass::EKind::Class)
-	{
-		// `(super:)` only refers to the first superclass in the inheritance hierarchy - `(super:)` can't be chained.
-		// There are no captures here because anything that the class can capture right now (e.g. module-level variables)
-		// are going to be available in the frame.
-		BaseClass = Inherited[0].Get();
-
-		// Also point the current class's delegating archetype to point to the superclass's archetype,
-		// since after we finish construction of this class, we should be continuing with the immediate superclass.
-		Archetype->NextArchetype.Set(Context, *BaseClass->Archetype.Get());
-	}
-
-	VScope& ClassScope = VScope::New(Context, BaseClass);
-
-	// NOTE: (yiliang.siew) We mark the constructor with a backpointer to the current class it was used to construct with
-	// since we need this information in constructor functions.
 	Archetype->Class.Set(Context, *this);
 
-	for (uint32 Index = 0; Index < InArchetype.NumEntries; ++Index)
+	VClass* SuperClass = nullptr;
+	if (NumInherited > 0 && Inherited[0]->GetKind() == VClass::EKind::Class)
 	{
-		new (&Archetype->Entries[Index]) VArchetype::VEntry(InArchetype.Entries[Index]); // Copy the entry over from the template archetype to the current class.
-		VArchetype::VEntry& CurrentEntry = Archetype->Entries[Index];
-		// We put `VProcedure`s in the constructors for methods during codegen time.
-		// Unless it's a native function, in which case the full `VNativeFunction` is put in the constructor entry.
-		if (VProcedure* CurrentProcedure = CurrentEntry.Value.Get().DynamicCast<VProcedure>())
-		{
-			VFunction& NewFunctionWithSuper = VFunction::NewUnbound(Context, *CurrentProcedure, ClassScope);
-			CurrentEntry.Value.Set(Context, NewFunctionWithSuper);
-		}
+		SuperClass = Inherited[0].Get();
+		Archetype->NextArchetype.Set(Context, *SuperClass->Archetype.Get());
 	}
 
-	// For the class body procedure itself, we also need to wrap it with a scope that contains `(super:)` since class fields
-	// can also reference the superclass.
-	VFunction& NewConstructorFunctionWithSuper = VFunction::NewUnbound(Context, InConstructor, ClassScope);
-	Constructor.Set(Context, NewConstructorFunctionWithSuper);
+	// The class body, and methods defined within it, are bare `VProcedure`s with no `VScope` yet.
+	// Give them access to the lexical scope of the class definition (currently just `(super:)`).
+	// When they are eventually invoked, they will be further augmented with a `Self` value.
+	VScope& ClassScope = VScope::New(Context, SuperClass);
+	Constructor.Set(Context, VFunction::NewUnbound(Context, InConstructor, ClassScope));
+	for (uint32 Index = 0; Index < InArchetype.NumEntries; ++Index)
+	{
+		VArchetype::VEntry& CurrentEntry = *new (&Archetype->Entries[Index]) VArchetype::VEntry(InArchetype.Entries[Index]);
+		if (VProcedure* CurrentProcedure = CurrentEntry.Value.Get().DynamicCast<VProcedure>())
+		{
+			CurrentEntry.Value.Set(Context, VFunction::NewUnbound(Context, *CurrentProcedure, ClassScope));
+		}
+	}
 }
 
 VClass::VClass(FAllocationContext Context, int32 InNumInherited)
@@ -295,36 +263,30 @@ VValueObject& VClass::NewVObject(FAllocationContext Context, VArchetype& InArche
 	V_DIE_IF(IsNativeRepresentation());
 
 	VEmergentType& NewEmergentType = GetOrCreateEmergentTypeForVObject(Context, &VValueObject::StaticCppClassInfo, InArchetype);
-	VValueObject* NewObject = &VValueObject::NewUninitialized(Context, NewEmergentType);
+	VValueObject& NewObject = VValueObject::NewUninitialized(Context, NewEmergentType);
 
 	if (Kind == EKind::Struct)
 	{
-		NewObject->SetIsStruct();
+		NewObject.SetIsStruct();
 	}
 
 	// TODO(SOL-7928): Remove this check. It is a hack for BPVM compatibility.
 	if (EnumHasAllFlags(FInstantiationScope::Context.Flags, RF_ArchetypeObject))
 	{
-		NewObject->Misc2 |= VCell::ArchetypeTag;
+		NewObject.Misc2 |= VCell::ArchetypeTag;
 	}
 
-	return *NewObject;
+	return NewObject;
 }
 
-FOpResult VClass::NewNativeStruct(FAllocationContext Context)
+VNativeConstructorWrapper& VClass::NewNativeStruct(FAllocationContext Context)
 {
 	V_DIE_UNLESS(IsNativeStruct());
 
-	VEmergentType& ExistingEmergentType = *GetUETypeChecked<UVerseStruct>()->EmergentType;
-	VNativeStruct* NewObject = &VNativeStruct::NewUninitialized(Context, ExistingEmergentType);
-	FOpResult Result = InitInstance(Context, *ExistingEmergentType.Shape, NewObject->GetData(*ExistingEmergentType.CppClassInfo));
-	if (!Result.IsReturn())
-	{
-		return Result;
-	}
+	VEmergentType& EmergentType = GetOrCreateEmergentTypeForNativeStruct(Context);
+	VNativeStruct& NewObject = VNativeStruct::NewUninitialized(Context, EmergentType);
 
-	VNativeConstructorWrapper& ObjectWrapper = VNativeConstructorWrapper::New(Context, *NewObject);
-	V_RETURN(ObjectWrapper);
+	return VNativeConstructorWrapper::New(Context, NewObject);
 }
 
 VNativeConstructorWrapper& VClass::NewUObject(FAllocationContext Context)
@@ -338,7 +300,7 @@ VNativeConstructorWrapper& VClass::NewUObject(FAllocationContext Context)
 		Outer = GetTransientPackage();
 	}
 
-	UVerseClass* ObjectUClass = GetOrCreateUEType<UVerseClass>(Context);
+	UClass* ObjectUClass = GetOrCreateUEType<UClass>(Context);
 	FStaticConstructObjectParameters Parameters(ObjectUClass);
 	// Note: Object will get a default name based on class name
 	// TODO: Set instancing graph properly
@@ -351,8 +313,7 @@ VNativeConstructorWrapper& VClass::NewUObject(FAllocationContext Context)
 	V_DIE_UNLESS(NewObject);
 	NewObject->ClearFlags(RF_BeingRegenerated); // No longer needed once the object has been created
 
-	VNativeConstructorWrapper& WrappedObject = VNativeConstructorWrapper::New(Context, *NewObject);
-	return WrappedObject;
+	return VNativeConstructorWrapper::New(Context, *NewObject);
 }
 
 void VClass::WalkArchetypeFields(
@@ -486,7 +447,7 @@ VEmergentType& VClass::GetOrCreateEmergentTypeForVObject(FAllocationContext Cont
 	return *NewEmergentType;
 }
 
-VEmergentType& VClass::GetOrCreateEmergentTypeForImportedNativeStruct(FAllocationContext Context)
+VEmergentType& VClass::GetOrCreateEmergentTypeForNativeStruct(FAllocationContext Context)
 {
 	V_DIE_UNLESS(IsNativeStruct());
 
@@ -497,12 +458,17 @@ VEmergentType& VClass::GetOrCreateEmergentTypeForImportedNativeStruct(FAllocatio
 		return *ExistingEmergentType->Get();
 	}
 
-	// Make sure alignment holds for this native struct
-	UScriptStruct::ICppStructOps* CppStructOps = GetUETypeChecked<UScriptStruct>()->GetCppStructOps();
+	VShape* Shape = nullptr;
+	UScriptStruct* Struct = GetOrCreateUEType<UScriptStruct>(Context);
+	if (UVerseStruct* VerseStruct = Cast<UVerseStruct>(Struct))
+	{
+		Shape = VerseStruct->Shape.Get();
+	}
+
+	UScriptStruct::ICppStructOps* CppStructOps = Struct->GetCppStructOps();
 	V_DIE_UNLESS(CppStructOps->GetAlignment() <= VObject::DataAlignment);
 
-	// Imported structs have no shape since their internals are opaque
-	VEmergentType* NewEmergentType = VEmergentType::New(Context, nullptr, this, &VNativeStruct::StaticCppClassInfo);
+	VEmergentType* NewEmergentType = VEmergentType::New(Context, Shape, this, &VNativeStruct::StaticCppClassInfo);
 
 	UE::FExternalMutex ExternalMutex(Mutex);
 	UE::TUniqueLock Lock(ExternalMutex);
@@ -531,7 +497,6 @@ void VClass::CreateShapeForUStruct(
 
 	VShape::FieldsMap ShapeFields;
 	ShapeFields.Reserve(Archetype->NumEntries);
-
 	WalkArchetypeFields(Context, *Archetype.Get(), 0, /*bConstructBases*/ true,
 		[this, Context, &CreateProperty, &CreateFunction, SuperShape, &ShapeFields](VArchetype::VEntry& Entry, int32 Index) {
 			// UObjects store data fields as properties in the object, and methods in the function map.
@@ -569,53 +534,36 @@ void VClass::CreateShapeForUStruct(
 				ShapeFields.FindOrAdd({Context, *Entry.Name}, VShape::VEntry::Constant(Context, Entry.Value.Get()));
 			}
 		});
+
 	VShape* Shape = VShape::New(Context, MoveTemp(ShapeFields));
 	if (UVerseClass* UeClass = Cast<UVerseClass>(UeClassOrStruct))
 	{
-		UeClass->Shape.Set(Context, *Shape);
+		UeClass->Shape.Set(Context, Shape);
+		if (GUObjectArray.IsDisregardForGC(UeClass))
+		{
+			UeClass->Shape->AddRef(Context);
+		}
 	}
 	else if (UVerseStruct* UeStruct = Cast<UVerseStruct>(UeClassOrStruct))
 	{
-		UeStruct->EmergentType.Set(Context, VEmergentType::New(Context, Shape, this, &VNativeStruct::StaticCppClassInfo));
-	}
-}
-
-void VClass::ValidateShape()
-{
-	UStruct* UeClassOrStruct = GetUETypeChecked<UStruct>(); // will fail if not set, must be set
-
-	if (UVerseStruct* UeStruct = Cast<UVerseStruct>(UeClassOrStruct))
-	{
-		UScriptStruct::ICppStructOps* CppStructOps = UeStruct->GetCppStructOps();
-		V_DIE_UNLESS(CppStructOps->GetAlignment() <= VObject::DataAlignment);
-
-		for (auto It = UeStruct->EmergentType->Shape->CreateFieldsIterator(); It; ++It)
+		UeStruct->Shape.Set(Context, Shape);
+		if (GUObjectArray.IsDisregardForGC(UeStruct))
 		{
-			switch (It->Value.Type)
-			{
-				case EFieldType::FProperty:
-				case EFieldType::FVerseProperty:
-					// These are traced by VNativeStruct.
-					break;
-				case EFieldType::Offset:
-				case EFieldType::FPropertyVar:
-				case EFieldType::Constant:
-					V_DIE("Unexpected field type in a native struct");
-					break;
-			}
+			UeStruct->Shape->AddRef(Context);
 		}
 	}
 }
 
 void VClass::CreateShapeForExistingUStruct(FAllocationContext Context)
 {
-	UStruct* UeType = GetUEType<UStruct>();
-	auto CreateProperty = [this, UeType](VArchetype::VEntry& Entry, int32) {
+	UStruct* Struct = GetOrCreateUEType<UStruct>(Context);
+
+	auto CreateProperty = [this, Struct](VArchetype::VEntry& Entry, int32) {
 		FString Name = Entry.Name.Get()->AsString();
 		FStringView PropName = Verse::Names::RemoveQualifier(Name);
 		FStringView CrcPropName = Entry.UseCRCName() ? Name : PropName;
 		FName UePropName = Verse::Names::VersePropToUEFName(PropName, CrcPropName);
-		FProperty* FieldProperty = UeType->FindPropertyByName(UePropName);
+		FProperty* FieldProperty = Struct->FindPropertyByName(UePropName);
 		check(FieldProperty); // should have been verified at script compile time
 		return FieldProperty;
 	};
@@ -729,9 +677,34 @@ void VClass::ValidateImportAs(FAllocationContext Context)
 
 UStruct* VClass::CreateUEType(FAllocationContext Context)
 {
-	ensure(!HasUEType());           // Caller must ensure that this is not already set
-	ensure(!bUETypeHasBeenCreated); // We should only get here through `GetOrCreateUEType`, and this should be false
-	bUETypeHasBeenCreated = true;
+	ensure(!HasUEType()); // Caller must ensure that this is not already set
+
+	// Imported types only need to do validation and create a shape.
+	if (UStruct* Struct = Cast<UStruct>(ImportStruct.Get().ExtractUObject()))
+	{
+		AssociatedUEType.Set(Context, Struct);
+
+		// TEMPORARY: Don't validate non-Verse imports
+		auto Validate = [this, Context](bool bUHTNative) {
+			ValidateImportAs(Context);
+			if (bUHTNative)
+			{
+				CreateShapeForExistingUStruct(Context);
+			}
+		};
+		if (UVerseClass* UeClass = Cast<UVerseClass>(Struct))
+		{
+			UeClass->Class.Set(Context, this);
+			Validate((UeClass->SolClassFlags & VCLASS_UHTNative) != 0);
+		}
+		else if (UVerseStruct* UeStruct = Cast<UVerseStruct>(Struct))
+		{
+			UeStruct->Class.Set(Context, this);
+			Validate((UeStruct->VerseClassFlags & VCLASS_UHTNative) != 0);
+		}
+
+		return Struct;
+	}
 
 	// Create the new UClass/UScriptStruct object
 
@@ -763,6 +736,8 @@ UStruct* VClass::CreateUEType(FAllocationContext Context)
 
 		UeClassOrStruct = UeStruct = NewObject<UVerseStruct>(UePackage, FName(UeName), RF_Public /* | RF_Transient*/);
 		UeStruct->QualifiedName = MoveTemp(QualifiedName);
+
+		UeStruct->Class.Set(Context, this);
 		AssociatedUEType.Set(Context, UeStruct);
 
 		if (IsNativeBound())
@@ -933,8 +908,6 @@ UStruct* VClass::CreateUEType(FAllocationContext Context)
 		Environment->TryBindVniType(Package.Get(), UeClassOrStruct);
 	}
 
-	ValidateShape();
-
 	if (Attributes)
 	{
 		TArray<FString> Errors;
@@ -992,29 +965,6 @@ UStruct* VClass::CreateUEType(FAllocationContext Context)
 	}
 
 	return UeClassOrStruct;
-}
-
-FOpResult VClass::InitInstance(FAllocationContext Context, VShape& Shape, void* Data) const
-{
-	for (uint32 Index = 0; Index < Archetype->NumEntries; ++Index)
-	{
-		VArchetype::VEntry& Entry = Archetype->Entries[Index];
-		if (const VUniqueString* FieldName = Entry.Name.Get())
-		{
-			// NOTE: (yiliang.siew) Methods which are already-bound (i.e. with `Self` initialized) are stored in the object,
-			// while unbound methods/functions stay in the shape (since they don't change).
-			// If the entry has a default value initializer for it, this is where we set it in the object that's being created.
-			if (Entry.IsConstant() && !Entry.IsMethod())
-			{
-				FOpResult Result = VObject::SetField(Context, Shape, *FieldName, Data, Entry.Value.Follow());
-				if (!Result.IsReturn())
-				{
-					return Result;
-				}
-			}
-		}
-	}
-	return {FOpResult::Return};
 }
 
 bool VClass::SubsumesImpl(FAllocationContext Context, VValue Value)

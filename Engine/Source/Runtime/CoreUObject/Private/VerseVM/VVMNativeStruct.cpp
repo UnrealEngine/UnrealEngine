@@ -109,30 +109,34 @@ VValue VNativeStruct::MeltImpl(FAllocationContext Context)
 	VNativeStruct& NewObject = Duplicate(Context);
 
 	// Now, do a second pass where we individually melt each VValue
+	// Imported native structs may not have a shape, in which case Duplicate is sufficient.
 	VEmergentType* EmergentType = GetEmergentType();
 	void* Data = GetData(*EmergentType->CppClassInfo);
 	void* NewData = NewObject.GetData(*EmergentType->CppClassInfo);
-	for (auto It = EmergentType->Shape->CreateFieldsIterator(); It; ++It)
+	if (EmergentType->Shape)
 	{
-		VValue MeltResult;
-		switch (It->Value.Type)
+		for (auto It = EmergentType->Shape->CreateFieldsIterator(); It; ++It)
 		{
-			case EFieldType::FProperty:
-				// C++ copy constructor is responsible for melting native fields.
-				break;
-			case EFieldType::FVerseProperty:
-				MeltResult = VValue::Melt(Context, It->Value.UProperty->ContainerPtrToValuePtr<VRestValue>(Data)->Get(Context));
-				if (MeltResult.IsPlaceholder())
-				{
-					return MeltResult;
-				}
-				It->Value.UProperty->ContainerPtrToValuePtr<VRestValue>(NewData)->Set(Context, MeltResult);
-				break;
-			case EFieldType::Offset:
-			case EFieldType::FPropertyVar:
-			case EFieldType::Constant:
-				VERSE_UNREACHABLE();
-				break;
+			VValue MeltResult;
+			switch (It->Value.Type)
+			{
+				case EFieldType::FProperty:
+					// C++ copy constructor is responsible for melting native fields.
+					break;
+				case EFieldType::FVerseProperty:
+					MeltResult = VValue::Melt(Context, It->Value.UProperty->ContainerPtrToValuePtr<VRestValue>(Data)->Get(Context));
+					if (MeltResult.IsPlaceholder())
+					{
+						return MeltResult;
+					}
+					It->Value.UProperty->ContainerPtrToValuePtr<VRestValue>(NewData)->Set(Context, MeltResult);
+					break;
+				case EFieldType::Offset:
+				case EFieldType::FPropertyVar:
+				case EFieldType::Constant:
+					VERSE_UNREACHABLE();
+					break;
+			}
 		}
 	}
 
@@ -145,28 +149,32 @@ FOpResult VNativeStruct::FreezeImpl(FAllocationContext Context)
 	VNativeStruct& NewObject = Duplicate(Context);
 
 	// Now, do a second pass where we individually freeze each VValue
+	// Imported native structs may not have a shape, in which case Duplicate is sufficient.
 	VEmergentType* EmergentType = GetEmergentType();
 	void* Data = GetData(*EmergentType->CppClassInfo);
 	void* NewData = NewObject.GetData(*EmergentType->CppClassInfo);
-	for (auto It = EmergentType->Shape->CreateFieldsIterator(); It; ++It)
+	if (EmergentType->Shape)
 	{
-		switch (It->Value.Type)
+		for (auto It = EmergentType->Shape->CreateFieldsIterator(); It; ++It)
 		{
-			case EFieldType::FProperty:
-				// C++ copy constructor is responsible for freezing native fields.
-				break;
-			case EFieldType::FVerseProperty:
+			switch (It->Value.Type)
 			{
-				FOpResult FreezeResult = VValue::Freeze(Context, It->Value.UProperty->ContainerPtrToValuePtr<VRestValue>(Data)->Get(Context));
-				V_DIE_UNLESS(FreezeResult.IsReturn()); // Verse properties should always contain valid data.
-				It->Value.UProperty->ContainerPtrToValuePtr<VRestValue>(NewData)->Set(Context, FreezeResult.Value);
-				break;
+				case EFieldType::FProperty:
+					// C++ copy constructor is responsible for freezing native fields.
+					break;
+				case EFieldType::FVerseProperty:
+				{
+					FOpResult FreezeResult = VValue::Freeze(Context, It->Value.UProperty->ContainerPtrToValuePtr<VRestValue>(Data)->Get(Context));
+					V_DIE_UNLESS(FreezeResult.IsReturn()); // Verse properties should always contain valid data.
+					It->Value.UProperty->ContainerPtrToValuePtr<VRestValue>(NewData)->Set(Context, FreezeResult.Value);
+					break;
+				}
+				case EFieldType::Offset:
+				case EFieldType::FPropertyVar:
+				case EFieldType::Constant:
+					VERSE_UNREACHABLE();
+					break;
 			}
-			case EFieldType::Offset:
-			case EFieldType::FPropertyVar:
-			case EFieldType::Constant:
-				VERSE_UNREACHABLE();
-				break;
 		}
 	}
 
