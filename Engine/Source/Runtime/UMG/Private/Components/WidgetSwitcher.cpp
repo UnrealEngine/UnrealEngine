@@ -106,6 +106,11 @@ void UWidgetSwitcher::OnSlotAdded(UPanelSlot* InSlot)
 	if ( MyWidgetSwitcher.IsValid() )
 	{
 		CastChecked<UWidgetSwitcherSlot>(InSlot)->BuildSlot(MyWidgetSwitcher.ToSharedRef());
+
+		// Adding the slot might have changed the active widget index.
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		ActiveWidgetIndex = MyWidgetSwitcher->GetActiveWidgetIndex();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 }
 
@@ -118,6 +123,11 @@ void UWidgetSwitcher::OnSlotRemoved(UPanelSlot* InSlot)
 		if ( Widget.IsValid() )
 		{
 			MyWidgetSwitcher->RemoveSlot(Widget.ToSharedRef());
+
+			// Removing the slot might have changed the active widget index.
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			ActiveWidgetIndex = MyWidgetSwitcher->GetActiveWidgetIndex();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 	}
 }
