@@ -3,6 +3,7 @@
 #include "Systems/MovieSceneAnimMixerSystem.h"
 
 #include "MovieSceneRootMotionSection.h"
+#include "Systems/ByteChannelEvaluatorSystem.h"
 
 #include "EntitySystem/BuiltInComponentTypes.h"
 #include "AnimMixerComponentTypes.h"
@@ -51,19 +52,26 @@ namespace UE::MovieScene
 		static void ForEachEntity(
 			TSharedPtr<FAnimNextEvaluationTask> Task,
 			TSharedPtr<FMovieSceneAnimMixerEntry> MixerEntry,
+			const FMovieSceneRootMotionSettings* RootMotionSettings,
 			const double* WeightAndEasings)
 		{
 			MixerEntry->EvalTask = Task;
 			MixerEntry->PoseWeight = WeightAndEasings ? *WeightAndEasings : 1.0;
+			if (RootMotionSettings)
+			{
+				MixerEntry->RootMotionSettings = *RootMotionSettings;
+			}
 		}
 	};
 
 	struct FEvaluateAnimMixers
 	{
 		TMap<FMovieSceneAnimMixerKey, TSharedPtr<FMovieSceneAnimMixer>>* Mixers;
+		UMovieSceneRootMotionSystem* RootMotionSystem;
 
-		FEvaluateAnimMixers(TMap<FMovieSceneAnimMixerKey, TSharedPtr<FMovieSceneAnimMixer>>* InMixers)
+		FEvaluateAnimMixers(TMap<FMovieSceneAnimMixerKey, TSharedPtr<FMovieSceneAnimMixer>>* InMixers, UMovieSceneRootMotionSystem* InRootMotionSystem)
 			: Mixers(InMixers)
+			, RootMotionSystem(InRootMotionSystem)
 		{
 		}
 
@@ -241,8 +249,14 @@ namespace UE::MovieScene
 
 			if (RootMotion)
 			{
+				USceneComponent* Component = Cast<USceneComponent>(MeshComponent.GetObject());
+				USceneComponent* Root      = Component ? Component->GetOwner()->GetRootComponent() : nullptr;
+
+				const bool bComponentHasKeyedTransform     = (Component && RootMotionSystem->IsTransformKeyed(Component));
+				const bool bRootComponentHasKeyedTransform = (Root      && RootMotionSystem->IsTransformKeyed(Root));
+
 				// Add task to store the final root motion result
-				Mixer->EvaluationProgram->AppendTask(FAnimNextStoreRootTransformTask::Make(RootMotion));
+				Mixer->EvaluationProgram->AppendTask(FAnimNextStoreRootTransformTask::Make(RootMotion, bComponentHasKeyedTransform, bRootComponentHasKeyedTransform));
 			}
 		}
 	};
@@ -315,6 +329,7 @@ UMovieSceneAnimMixerSystem::UMovieSceneAnimMixerSystem(const FObjectInitializer&
 		DefineImplicitPrerequisite(UMovieSceneBoundSceneComponentInstantiator::StaticClass(), GetClass());
 		DefineImplicitPrerequisite(UWeightAndEasingEvaluatorSystem::StaticClass(), GetClass());
 		DefineImplicitPrerequisite(UMovieSceneComponentTransformSystem::StaticClass(), GetClass());
+		DefineImplicitPrerequisite(UByteChannelEvaluatorSystem::StaticClass(), GetClass());
 		DefineComponentConsumer(GetClass(), BuiltInComponents->BoundObjectKey);
 		DefineComponentConsumer(GetClass(), BuiltInComponents->BoundObject);
 		DefineComponentConsumer(GetClass(), AnimMixerComponents->Task);
@@ -463,11 +478,32 @@ void UMovieSceneAnimMixerSystem::OnRun(FSystemTaskPrerequisites& InPrerequisites
 					if (!RootMotion)
 					{
 						RootMotion = MakeShared<FMovieSceneMixerRootMotionComponentData>();
+
 						RootMotion->RootDestination = EMovieSceneRootMotionDestination::RootBone;
+						RootMotion->OriginalBoundObject = Cast<USceneComponent>(BoundObjectKey.ResolveObjectPtr());
 
 						Mixer->WeakRootMotion = RootMotion;
 					}
+
+					// Overwrite the RootDestination for the root motion if we have a legacy setting.
+					//   If any actual RootDestination components exist, they will simply override this on eval
+					switch (RootMotionSettings->LegacySwapRootBone)
+					{
+					case ESwapRootBone::SwapRootBone_None:
+						break;
+					case ESwapRootBone::SwapRootBone_Component:
+						RootMotion->RootDestination = EMovieSceneRootMotionDestination::Component;
+						break;
+					case ESwapRootBone::SwapRootBone_Actor:
+						RootMotion->RootDestination = EMovieSceneRootMotionDestination::Actor;
+						break;
+					}
+
 					Entry->RootMotionLifetimeReference = RootMotion;
+				}
+				else
+				{
+					Entry->RootMotionLifetimeReference = nullptr;
 				}
 
 				const FComponentMask& Type = Linker->EntityManager.GetEntityType(EntityID);
@@ -583,6 +619,7 @@ void UMovieSceneAnimMixerSystem::OnSchedulePersistentTasks(UE::MovieScene::IEnti
 	FTaskID UpdateTask = FEntityTaskBuilder()
 		.Read(AnimMixerComponents->Task)
 		.Write(AnimMixerComponents->MixerEntry)
+		.ReadOptional(AnimMixerComponents->RootMotionSettings)
 		.ReadOptional(BuiltInComponents->WeightAndEasingResult)
 		.FilterNone({BuiltInComponents->Tags.NeedsUnlink})
 		.Schedule_PerEntity<FUpdateTaskEntities>(&Linker->EntityManager, TaskScheduler);
@@ -593,7 +630,7 @@ void UMovieSceneAnimMixerSystem::OnSchedulePersistentTasks(UE::MovieScene::IEnti
 		.Read(AnimMixerComponents->MeshComponent)
 		.Read(AnimMixerComponents->Target)
 		.Write(AnimMixerComponents->MixerTask)
-		.Schedule_PerEntity<FEvaluateAnimMixers>(&Linker->EntityManager, TaskScheduler, &Mixers);
+		.Schedule_PerEntity<FEvaluateAnimMixers>(&Linker->EntityManager, TaskScheduler, &Mixers, Linker->FindSystem<UMovieSceneRootMotionSystem>());
 
 	TaskScheduler->AddPrerequisite(UpdateTask, MixTask);
 }

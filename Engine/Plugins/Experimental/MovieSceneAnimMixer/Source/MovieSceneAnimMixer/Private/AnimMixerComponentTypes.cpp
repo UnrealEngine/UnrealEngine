@@ -11,7 +11,6 @@ namespace UE::MovieScene
 {
 
 	const UE::Anim::FAttributeId FAnimMixerComponentTypes::RootTransformAttributeId(TEXT("RootTransform"), FCompactPoseBoneIndex(0));
-	const UE::Anim::FAttributeId FAnimMixerComponentTypes::RootTransformBaseAttributeId(TEXT("RootTransformBase"), FCompactPoseBoneIndex(0));
 	const UE::Anim::FAttributeId FAnimMixerComponentTypes::RootTransformWeightAttributeId(TEXT("RootTransformWeight"), FCompactPoseBoneIndex(0));
 	const UE::Anim::FAttributeId FAnimMixerComponentTypes::LegacySwapRootBoneAttributeId(TEXT("LegacySwapRootBone"), FCompactPoseBoneIndex(0));
 

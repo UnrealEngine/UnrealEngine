@@ -4,6 +4,7 @@
 
 #include "CoreTypes.h"
 #include "Channels/MovieSceneDoubleChannel.h"
+#include "Channels/MovieSceneByteChannel.h"
 #include "Decorations/IMovieSceneChannelDecoration.h"
 #include "Decorations/IMovieSceneSectionDecoration.h"
 #include "EntitySystem/IMovieSceneEntityDecorator.h"
@@ -12,6 +13,17 @@
 #include "StructUtils/InstancedStruct.h"
 #include "Tracks/MovieSceneCommonAnimationTrack.h"
 #include "MovieSceneAnimationMixerTrack.generated.h"
+
+
+// Enum describing what space that root motion should be applied in.
+UENUM()
+enum class EMovieSceneRootMotionSpace : uint8
+{
+	// Root motion should be applied in animation space, meaning that it will be applied on top of the blended transform track and transform origin.
+	AnimationSpace,
+	// Root motion should be applied in world space, meaning that it will override any transform track or transform origin.
+	WorldSpace
+};
 
 UINTERFACE(MinimalAPI)
 class UMovieSceneAnimationSectionInterface : public UInterface
@@ -63,6 +75,9 @@ class UMovieSceneAnimationBaseTransformDecoration
 
 	UPROPERTY()
 	FMovieSceneDoubleChannel Rotation[3];
+
+	UPROPERTY()
+	FMovieSceneByteChannel RootMotionSpace;
 };
 
 

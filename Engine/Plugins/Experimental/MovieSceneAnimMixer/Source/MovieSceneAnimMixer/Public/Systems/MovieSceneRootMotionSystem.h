@@ -4,6 +4,7 @@
 
 #include "EntitySystem/MovieSceneEntitySystem.h"
 #include "EntitySystem/MovieSceneEntityIDs.h"
+#include "MovieSceneAnimationMixerTrack.h"
 #include "AnimSequencerInstanceProxy.h"
 #include "EvaluationVM/EvaluationTask.h"
 #include "Tickable.h"
@@ -14,15 +15,6 @@ enum class EMovieSceneRootMotionDestination : uint8;
 class UMovieSceneAnimMixerSystem;
 class UMovieSceneRootMotionSystem;
 
-// Enum describing what space that root motion should be applied in.
-UENUM()
-enum class EMovieSceneRootMotionSpace : uint8
-{
-	// Root motion should be applied in animation space, meaning that it will be applied on top of the blended transform track and transform origin.
-	AnimationSpace,
-	// Root motion should be applied in world space, meaning that it will override any transform track or transform origin.
-	WorldSpace
-};
 
 USTRUCT()
 struct FSkeletalAnimationRootMotionOverride
@@ -59,8 +51,6 @@ struct FMovieSceneRootMotionSettings
 struct FMovieSceneMixerRootMotionComponentData
 {
 public:
-	TOptional<FTransform> GetSequenceAnimationTransform() const;
-	void SetSequenceAnimationTransform(const FTransform& InTransform);
 
 	TOptional<FQuat> GetInverseMeshToActorRotation() const;
 
@@ -79,11 +69,9 @@ public:
 	EMovieSceneRootMotionDestination RootDestination;
 
 	FTransform ActorTransform;
-	FTransform ComponentTransform;
+	FTransform ComponentToWorldTransform;
 
 private:
-	// Blend output result of transform track calculations
-	TOptional<FTransform> SequenceAnimationTransform;
 
 	// Optional inverse mesh component to actor rotation used to offset any mesh component rotation where applicable.
 	TOptional<FQuat> InverseMeshToActorRotation;
@@ -106,7 +94,7 @@ struct FAnimNextConvertRootMotionToWorldSpaceTask : public FAnimNextEvaluationTa
 
 	virtual void Execute(UE::AnimNext::FEvaluationVM& VM) const override;
 
-	TSharedPtr<FMovieSceneMixerRootMotionComponentData> RootMotionData;
+	TWeakPtr<FMovieSceneMixerRootMotionComponentData> WeakRootMotionData;
 };
 
 // Task that gets the final mixed root transform and stores it in the root motion data for later application.
@@ -120,13 +108,15 @@ struct FAnimNextStoreRootTransformTask : public FAnimNextEvaluationTask
 	DECLARE_ANIM_EVALUATION_TASK(FAnimNextStoreRootTransformTask)
 
 	FAnimNextStoreRootTransformTask() = default;
-	FAnimNextStoreRootTransformTask(const TSharedPtr<FMovieSceneMixerRootMotionComponentData>& InRootMotionData);
+	FAnimNextStoreRootTransformTask(const TSharedPtr<FMovieSceneMixerRootMotionComponentData>& InRootMotionData, bool bInComponentHasKeyedTransform, bool bInRootComponentHasKeyedTransform);
 
-	static FAnimNextStoreRootTransformTask Make(const TSharedPtr<FMovieSceneMixerRootMotionComponentData>& InRootMotionData);
+	static FAnimNextStoreRootTransformTask Make(const TSharedPtr<FMovieSceneMixerRootMotionComponentData>& InRootMotionData, bool bInComponentHasKeyedTransform, bool bInRootComponentHasKeyedTransform);
 
 	virtual void Execute(UE::AnimNext::FEvaluationVM& VM) const override;
 
 	TSharedPtr<FMovieSceneMixerRootMotionComponentData> RootMotionData;
+	bool bComponentHasKeyedTransform = false;
+	bool bRootComponentHasKeyedTransform = false;
 };
 
 
@@ -144,9 +134,13 @@ public:
 
 	UMovieSceneRootMotionSystem(const FObjectInitializer& ObjInit);
 
+	bool IsTransformKeyed(const FObjectKey& Object) const;
+
 private:
 
 	virtual void OnLink() override;
 	virtual void OnRun(FSystemTaskPrerequisites& InPrerequisites, FSystemSubsequentTasks& Subsequents) override;
 	virtual void OnSchedulePersistentTasks(UE::MovieScene::IEntitySystemScheduler* TaskScheduler) override;
+
+	TSet<FObjectKey> ObjectsWithTransforms;
 };

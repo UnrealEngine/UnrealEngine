@@ -16,6 +16,9 @@ UMovieSceneAnimationBaseTransformDecoration::UMovieSceneAnimationBaseTransformDe
 	Rotation[0].SetDefault(0.0);
 	Rotation[1].SetDefault(0.0);
 	Rotation[2].SetDefault(0.0);
+
+	RootMotionSpace.SetEnum(StaticEnum<EMovieSceneRootMotionSpace>());
+	RootMotionSpace.SetDefault((uint8)EMovieSceneRootMotionSpace::AnimationSpace);
 }
 
 EMovieSceneChannelProxyType UMovieSceneAnimationBaseTransformDecoration::PopulateChannelProxy(FMovieSceneChannelProxyData& OutProxyData)
@@ -73,6 +76,13 @@ EMovieSceneChannelProxyType UMovieSceneAnimationBaseTransformDecoration::Populat
 		ChannelMetaData.SortOrder = 5;
 		OutProxyData.Add(Rotation[2], ChannelMetaData, TMovieSceneExternalValue<double>());
 	}
+	{
+		FMovieSceneChannelMetaData ChannelMetaData;
+		ChannelMetaData.SetIdentifiers("Space", NSLOCTEXT("BaseTransformDecoration", "Space", "Space"));
+		ChannelMetaData.WeakOwningObject = this;
+		ChannelMetaData.SortOrder = 6;
+		OutProxyData.Add(RootMotionSpace, ChannelMetaData, TMovieSceneExternalValue<uint8>());
+	}
 
 #else
 
@@ -83,6 +93,8 @@ EMovieSceneChannelProxyType UMovieSceneAnimationBaseTransformDecoration::Populat
 	OutProxyData.Add(Rotation[0]);
 	OutProxyData.Add(Rotation[1]);
 	OutProxyData.Add(Rotation[2]);
+
+	OutProxyData.Add(RootMotionSpace);
 
 #endif
 
@@ -102,6 +114,7 @@ void UMovieSceneAnimationBaseTransformDecoration::ExtendEntityImpl(UMovieSceneEn
 		.Add(BuiltInComponents->DoubleChannel[3], &Rotation[0])
 		.Add(BuiltInComponents->DoubleChannel[4], &Rotation[1])
 		.Add(BuiltInComponents->DoubleChannel[5], &Rotation[2])
+		.Add(BuiltInComponents->ByteChannel, &RootMotionSpace)
 	);
 }
 
