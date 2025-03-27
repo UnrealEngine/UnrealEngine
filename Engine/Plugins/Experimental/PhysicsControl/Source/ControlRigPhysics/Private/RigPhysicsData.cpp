@@ -207,7 +207,12 @@ FArchive& operator <<(FArchive& Ar, FRigPhysicsSimulationSpaceSettings& Data)
 		Ar << Data.PositionChangeThresholdForTeleport;
 		Ar << Data.OrientationChangeThresholdForTeleport;
 	}
-	Ar << Data.ExternalLinearDragV;
+	if (Ar.CustomVer(FPhysicsControlObjectVersion::GUID) >= FPhysicsControlObjectVersion::ControlRigDetectTeleportFromDistanceChange)
+	{
+		Ar << Data.LinearDragMultiplier;
+		Ar << Data.AngularDragMultiplier;
+	}
+	Ar << Data.ExternalLinearDrag;
 	Ar << Data.ExternalLinearVelocity;
 	Ar << Data.ExternalAngularVelocity;
 	return Ar;

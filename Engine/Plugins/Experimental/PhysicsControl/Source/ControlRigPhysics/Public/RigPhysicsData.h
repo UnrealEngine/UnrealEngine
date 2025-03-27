@@ -361,14 +361,26 @@ struct FRigPhysicsSimulationSpaceSettings
 	UPROPERTY(EditAnywhere, Category = Settings, meta = (ClampMin = "0.0"))
 	float OrientationChangeThresholdForTeleport = 45;
 
-	// Additional linear drag applied to every body in addition to linear drag specified on them in
-	// the physics asset. When combined with ExternalLinearVelocity, this can be used to add a
-	// temporary wind-blown effect without having to tune linear drag on all the bodies in the
-	// physics asset. The result is that each body has a force equal to -ExternalLinearDragV *
-	// ExternalLinearVelocity applied to it, in addition to all other forces. The vector is in
-	// simulation local space.
+	// How much of the simulation frame's linear velocity to pass onto the bodies (linear ether
+	// drag). This relies on there being drag authored on the bodies. If set to zero, the only drag
+	// will be from the body's local movement (in the simulation space).
+	UPROPERTY(EditAnywhere, Category = Settings, meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float LinearDragMultiplier = 1.0;
+
+	// How much of the simulation frame's angular velocity to pass onto the bodies (angular ether
+	// drag). This relies on there being drag authored on the bodies. If set to zero, the only drag
+	// will be from the body's local movement (in the simulation space).
+	UPROPERTY(EditAnywhere, Category = Settings, meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float AngularDragMultiplier = 1.0f;
+
+	// Additional linear drag from movement of the simulation space, applied to every body in
+	// addition to linear drag specified on them in the physics asset. When combined with
+	// ExternalLinearVelocity, this can be used to add a temporary wind-blown effect without having
+	// to tune linear drag on all the bodies in the physics asset. The result is that each body has
+	// a force equal to -ExternalLinearDrag * ExternalLinearVelocity applied to it, in addition to
+	// all other forces. The vector is in simulation local space.
 	UPROPERTY(EditAnywhere, Category = Settings)
-	FVector ExternalLinearDragV = FVector::ZeroVector;
+	FVector ExternalLinearDrag = FVector::ZeroVector;
 
 	// Additional velocity that is added to the component velocity so the simulation acts as if the
 	// actor is moving at speed, even when stationary. The vector is in world space. This could be
@@ -474,7 +486,7 @@ struct CONTROLRIGPHYSICS_API FRigPhysicsSolverSettings
 	 * which increases the cost.
 	 */
 	UPROPERTY(EditAnywhere, Category = SolverSettings, meta = (ClampMin = 0))
-	float FixedTimeStep = 0.01666667f;
+	float FixedTimeStep = 0.02f;
 
 	// The maximum number of solver steps that can be made
 	UPROPERTY(EditAnywhere, Category = SolverSettings, meta = (ClampMin = 1))
@@ -485,7 +497,7 @@ struct CONTROLRIGPHYSICS_API FRigPhysicsSolverSettings
 	 * requested total delta time then multiple steps will be used.
 	 */
 	UPROPERTY(EditAnywhere, Category = SolverSettings, meta = (ClampMin = 0))
-	float MaxDeltaTime = 1.f / 30.f;
+	float MaxDeltaTime = 0.02f;
 
 	/**
 	 * Whether to use the linear or non-linear solver for RBAN Joints. The linear solver is significantly cheaper than
