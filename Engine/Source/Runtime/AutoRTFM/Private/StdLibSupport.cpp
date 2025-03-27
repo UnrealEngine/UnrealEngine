@@ -603,6 +603,7 @@ UE_AUTORTFM_REGISTER_OPEN_TO_CLOSED_FUNCTIONS(
 #if AUTORTFM_ASAN_ENABLED
 	UE_AUTORTFM_MAP_OPEN_TO_SELF(__asan_addr_is_in_fake_stack),
 	UE_AUTORTFM_MAP_OPEN_TO_SELF(__asan_get_current_fake_stack),
+	UE_AUTORTFM_MAP_OPEN_TO_SELF(__asan_poison_memory_region),
 #endif
 
 #if AUTORTFM_PLATFORM_WINDOWS
