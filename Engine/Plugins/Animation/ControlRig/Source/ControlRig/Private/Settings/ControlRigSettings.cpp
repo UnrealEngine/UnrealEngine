@@ -35,6 +35,7 @@ UControlRigEditorSettings::UControlRigEditorSettings(const FObjectInitializer& O
 	bUseShortName = false;
 	bArrangeByModules = true;
 	bShowAnimationChannels = true;
+	bFocusOnSelection = true;
 #endif
 }
 

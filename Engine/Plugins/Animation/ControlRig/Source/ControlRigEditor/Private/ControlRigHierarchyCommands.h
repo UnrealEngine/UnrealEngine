@@ -138,6 +138,9 @@ public:
 	/** Whether to tint the icons with the element color */
 	TSharedPtr< FUICommandInfo > ShowIconColors;
 
+	/* Scroll to selection when it changes */
+	TSharedPtr< FUICommandInfo > FocusOnSelection;
+
 	/**
 	 * Initialize commands
 	 */

@@ -123,22 +123,35 @@ public:
 	ERigTreeFilterResult FilterResult;
 
 	/** The brush to use when rendering an icon */
-	const FSlateBrush* IconBrush;;
+	const FSlateBrush* IconBrush;
 
 	/** The color to use when rendering an icon */
 	FSlateColor IconColor;
 
 	/** The color to use when rendering the label text */
 	FSlateColor TextColor;
+
+	/** Whether or not the controls of this element are visible */
+	bool bAreControlsVisible = true;
+
+	/** Whether or not this row is being hovered */
+	bool bIsRowHovered = false;
+
+	/** Whether or not the eyeball icon is being hovered */
+	bool bIsEyeballIconHovered = false;
+
 };
 
-class SMultiRigHierarchyItem : public STableRow<TSharedPtr<FMultiRigTreeElement>>
+class SMultiRigHierarchyItem : public SMultiColumnTableRow<TSharedPtr<FMultiRigTreeElement>>
 {
 public:
 
 	void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& OwnerTable, TSharedRef<FMultiRigTreeElement> InRigTreeElement, TSharedPtr<SMultiRigHierarchyTreeView> InTreeView, const FRigTreeDisplaySettings& InSettings, bool bPinned);
 	static TPair<const FSlateBrush*, FSlateColor> GetBrushForElementType(const URigHierarchy* InHierarchy, const FMultiRigData& InData);
 	virtual const FSlateBrush* GetBorder() const override;
+	virtual TSharedRef<SWidget> GenerateWidgetForColumn( const FName& InColumnName ) override;
+	virtual void OnMouseEnter(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	virtual void OnMouseLeave(const FPointerEvent& MouseEvent) override;
 
 private:
 	TWeakPtr<FMultiRigTreeElement> WeakRigTreeElement;
@@ -148,6 +161,8 @@ private:
 	FText GetDisplayName() const;
 	FText GetToolTipText() const;
 	FReply OnToggleVisibilityClicked();
+
+	static TMap<FSoftObjectPath, TSharedPtr<FSlateBrush>> IconPathToBrush;
 
 };
 
@@ -270,6 +285,8 @@ public:
 	void ToggleShortNames();
 	void ToggleModuleManipulators();
 	bool CanToggleModuleManipulators() const;
+	bool IsFocusingOnSelection() const;
+	void ToggleFocusOnSelection();
 
 private:
 

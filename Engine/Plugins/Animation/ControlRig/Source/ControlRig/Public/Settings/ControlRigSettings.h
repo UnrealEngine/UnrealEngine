@@ -150,6 +150,12 @@ public:
 	UPROPERTY(EditAnywhere, config, Category = Outliner)
 	bool bUseShortName;
 
+	/**
+	 * If turned on the Anim Outliner will focus on the selection.
+	 */
+	UPROPERTY(EditAnywhere, config, Category = Outliner)
+	bool bFocusOnSelection;
+
 #endif
 #if WITH_EDITOR
 	void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent)
