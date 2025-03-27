@@ -113,9 +113,9 @@ void FWorkerRequestsRemote::OnRemoveSessionPlatform(const ITargetPlatform* Targe
 	ExternalRequests.OnRemoveSessionPlatform(TargetPlatform);
 }
 
-void FWorkerRequestsRemote::ReportDemoteToIdle(UE::Cook::FPackageData& PackageData, ESuppressCookReason Reason)
+void FWorkerRequestsRemote::ReportDemotion(UE::Cook::FPackageData& PackageData, ESuppressCookReason Reason)
 {
-	CookWorkerClient.ReportDemoteToIdle(PackageData, Reason);
+	CookWorkerClient.ReportDemotion(PackageData, Reason);
 }
 
 void FWorkerRequestsRemote::ReportPromoteToSaveComplete(UE::Cook::FPackageData& PackageData)

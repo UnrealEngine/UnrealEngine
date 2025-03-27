@@ -194,7 +194,8 @@ private:
  * reason, and additionally because reachability might be discovered for one platform after the save already started
  * for another platform, and we would need to handle the state transition to restart the generation with the new
  * platform accommodated. We will eventually need to implement both per-platform incremental cooks and per-platform
- * reachability to fully support per-platform customization of the cook graph.
+ * reachability to fully support per-platform customization of the cook graph. See TODO_COOKGENERATIONHELPER for
+ * code blocks where we implement the workarounds for this todo.
  */
 struct FGenerationHelper : public FThreadSafeRefCountedObject
 {

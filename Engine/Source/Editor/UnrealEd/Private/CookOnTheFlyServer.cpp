@@ -2653,7 +2653,7 @@ void UCookOnTheFlyServer::PumpRequests(UE::Cook::FTickStackData& StackData, int3
 
 	OutNumPushed = 0;
 	FRequestQueue& RequestQueue = PackageDatas->GetRequestQueue();
-	FPackageDataSet& RestartedRequests = RequestQueue.GetRestartedRequests();
+	TPackageDataMap<ESuppressCookReason>& RestartedRequests = RequestQueue.GetRestartedRequests();
 	TRingBuffer<FDiscoveryQueueElement>& DiscoveryQueue = RequestQueue.GetDiscoveryQueue();
 	TRingBuffer<FPackageData*>& BuildDependencyDiscoveryQueue = RequestQueue.GetBuildDependencyDiscoveryQueue();
 	TRingBuffer<TUniquePtr<FRequestCluster>>& RequestClusters = RequestQueue.GetRequestClusters();
@@ -2885,7 +2885,7 @@ void UCookOnTheFlyServer::DemoteToIdle(UE::Cook::FPackageData& PackageData, UE::
 
 	if (PackageData.IsInProgress())
 	{
-		WorkerRequests->ReportDemoteToIdle(PackageData, Reason);
+		WorkerRequests->ReportDemotion(PackageData, Reason);
 
 		bool bHasCookResult = PackageData.HasAllCookedPlatforms(PlatformManager->GetSessionPlatforms(), true /* bIncludeFailed */);
 
@@ -2937,6 +2937,32 @@ void UCookOnTheFlyServer::DemoteToIdle(UE::Cook::FPackageData& PackageData, UE::
 		}
 	}
 	PackageData.SendToState(UE::Cook::EPackageState::Idle, SendFlags, ConvertToStateChangeReason(Reason));
+}
+
+void UCookOnTheFlyServer::DemoteToRequest(UE::Cook::FPackageData& PackageData, UE::Cook::ESendFlags SendFlags,
+	UE::Cook::ESuppressCookReason Reason)
+{
+	using namespace UE::Cook;
+
+	if (!PackageData.IsInProgress())
+	{
+		return;
+	}
+
+	UE_LOG(LogCook, Display, TEXT("DemoteToRequest: Package %s was sent back to request state, with reason %s."),
+		*WriteToString<256>(PackageData.GetPackageName()), LexToString(Reason));
+	WorkerRequests->ReportDemotion(PackageData, Reason);
+	if (CookWorkerClient)
+	{
+		PackageData.SendToState(UE::Cook::EPackageState::Idle, SendFlags, ConvertToStateChangeReason(Reason));
+	}
+	else
+	{
+		EnumRemoveFlags(SendFlags, ESendFlags::QueueAdd);
+		TPackageDataMap<ESuppressCookReason>& RestartedRequests = PackageDatas->GetRequestQueue().GetRestartedRequests();
+		PackageData.SendToState(UE::Cook::EPackageState::Request, SendFlags, ConvertToStateChangeReason(Reason));
+		RestartedRequests.Add(&PackageData, Reason);
+	}
 }
 
 void UCookOnTheFlyServer::PromoteToSaveComplete(UE::Cook::FPackageData& PackageData, UE::Cook::ESendFlags SendFlags)
@@ -3994,11 +4020,12 @@ UE::Cook::EPollStatus UCookOnTheFlyServer::TryPopulateGeneratedPackage(UE::Cook:
 }
 
 UE::Cook::EPollStatus UCookOnTheFlyServer::PrepareSave(UE::Cook::FPackageData& PackageData,
-	UE::Cook::FCookerTimer& Timer, bool bPrecaching)
+	UE::Cook::FCookerTimer& Timer, bool bPrecaching, UE::Cook::ESuppressCookReason& OutDemotionRequestedReason)
 {
 	using namespace UE::Cook;
 
 	EPollStatus Result = EPollStatus::Incomplete;
+	OutDemotionRequestedReason = ESuppressCookReason::NotSuppressed;
 	if (PackageData.GetSaveSubState() == ESaveSubState::ReadyForSave)
 	{
 		Result = EPollStatus::Success;
@@ -4010,7 +4037,7 @@ UE::Cook::EPollStatus UCookOnTheFlyServer::PrepareSave(UE::Cook::FPackageData& P
 	else
 	{
 		UE_SCOPED_HIERARCHICAL_COOKTIMER_AND_DURATION(PrepareSave, DetailedCookStats::TickCookOnTheSidePrepareSaveTimeSec);
-		Result = PrepareSaveInternal(PackageData, Timer, bPrecaching);
+		Result = PrepareSaveInternal(PackageData, Timer, bPrecaching, OutDemotionRequestedReason);
 		if (Result == EPollStatus::Error)
 		{
 			PackageData.SetHasPrepareSaveFailed(true);
@@ -4036,7 +4063,7 @@ UE::Cook::EPollStatus UCookOnTheFlyServer::PrepareSave(UE::Cook::FPackageData& P
 }
 
 UE::Cook::EPollStatus UCookOnTheFlyServer::PrepareSaveInternal(UE::Cook::FPackageData& PackageData,
-	UE::Cook::FCookerTimer& Timer, bool bPrecaching)
+	UE::Cook::FCookerTimer& Timer, bool bPrecaching, UE::Cook::ESuppressCookReason& OutDemotionRequestedReason)
 {
 	using namespace UE::Cook;
 
@@ -4165,6 +4192,18 @@ UE::Cook::EPollStatus UCookOnTheFlyServer::PrepareSaveInternal(UE::Cook::FPackag
 							*PackageData.GetPackageName().ToString());
 						return EPollStatus::Error;
 					}
+					// TODO_COOKGENERATIONHELPER: We don't currently support separate cooking for one platform but not
+					// another for a generated package, see the class comment on FGenerationHelper. Therefore if any
+					// platform is unreachable, send this package back to the request state to add the other platforms.
+					TConstArrayView<const ITargetPlatform*> SessionPlatforms = PlatformManager->GetSessionPlatforms();
+					EReachability CurrentReachability = GetCookPhase() == ECookPhase::Cook
+						? EReachability::Runtime : EReachability::Build;
+					if (!PackageData.HasReachablePlatforms(CurrentReachability, SessionPlatforms))
+					{
+						OutDemotionRequestedReason = ESuppressCookReason::GeneratedPackageNeedsRequestUpdate;
+						return EPollStatus::Incomplete;
+					}
+
 					if (!GenerationHelper->TryGenerateList())
 					{
 						return EPollStatus::Error;
@@ -4260,7 +4299,7 @@ UE::Cook::EPollStatus UCookOnTheFlyServer::PrepareSaveInternal(UE::Cook::FPackag
 					PackageData.SetSaveSubState(ESaveSubState::LastCookedPlatformData_CallingBegin);
 					// Call this function recursively to immediately reexecute CallBeginCacheOnObjects.
 					// Note that RefreshObjectCache checked for too many recursive calls and ErrorExited if so.
-					return PrepareSaveInternal(PackageData, Timer, bPrecaching);
+					return PrepareSaveInternal(PackageData, Timer, bPrecaching, OutDemotionRequestedReason);
 				}
 				else
 				{
@@ -4828,7 +4867,8 @@ void UCookOnTheFlyServer::PumpRuntimeSaves(UE::Cook::FTickStackData& StackData, 
 		}
 
 		// If BeginCacheCookPlatformData is not ready then postpone the package, exit, or wait for it as appropriate
-		EPollStatus PrepareSaveStatus = PrepareSave(PackageData, StackData.Timer, false /* bPrecaching */);
+		ESuppressCookReason DemotionReason;
+		EPollStatus PrepareSaveStatus = PrepareSave(PackageData, StackData.Timer, false /* bPrecaching */, DemotionReason);
 		if (PrepareSaveStatus != EPollStatus::Success)
 		{
 			if (PrepareSaveStatus == EPollStatus::Error)
@@ -4837,6 +4877,12 @@ void UCookOnTheFlyServer::PumpRuntimeSaves(UE::Cook::FTickStackData& StackData, 
 				ReleaseCookedPlatformData(PackageData, EStateChangeReason::SaveError, EPackageState::Idle);
 				PackageData.SetPlatformsCooked(PlatformsForPackage, ECookResult::Failed);
 				DemoteToIdle(PackageData, ESendFlags::QueueAdd, ESuppressCookReason::SaveError);
+				++OutNumPushed;
+				continue;
+			}
+			if (DemotionReason != ESuppressCookReason::NotSuppressed)
+			{
+				DemoteToRequest(PackageData, ESendFlags::QueueAdd, DemotionReason);
 				++OutNumPushed;
 				continue;
 			}
@@ -4879,8 +4925,10 @@ void UCookOnTheFlyServer::PumpRuntimeSaves(UE::Cook::FTickStackData& StackData, 
 					FPlatformProcess::Sleep(0.0f);
 					// Poll the results again and check whether we are now done
 					PackageDatas->PollPendingCookedPlatformDatas(true, LastCookableObjectTickTime);
-					PrepareSaveStatus = PrepareSave(PackageData, StackData.Timer, false /* bPrecaching */);
+					PrepareSaveStatus = PrepareSave(PackageData, StackData.Timer, false /* bPrecaching */,
+						DemotionReason);
 				} while (!StackData.Timer.IsActionTimeUp() && PrepareSaveStatus == EPollStatus::Incomplete
+					&& DemotionReason == ESuppressCookReason::NotSuppressed
 					&& PackageData.GetUrgency() == EUrgency::Blocking);
 			}
 			// If we couldn't postpone or wait, then we need to exit and try again later
@@ -4908,7 +4956,7 @@ void UCookOnTheFlyServer::PumpRuntimeSaves(UE::Cook::FTickStackData& StackData, 
 				}
 
 				--LeftToPrecache;
-				PrepareSave(*NextData, StackData.Timer, /*bPrecaching*/ true);
+				PrepareSave(*NextData, StackData.Timer, /*bPrecaching*/ true, DemotionReason);
 			}
 
 			// If we're in RealTimeMode, check whether the precaching overflowed our timer and if so exit before we do the potentially expensive SavePackage
@@ -10066,9 +10114,9 @@ void UCookOnTheFlyServer::CancelAllQueues()
 	{
 		DatasInStatesWithTSet.Add(PackageData);
 	}
-	for (FPackageData* PackageData : RequestQueue.GetRestartedRequests())
+	for (TPair<FPackageData*, ESuppressCookReason>& Pair : RequestQueue.GetRestartedRequests())
 	{
-		DatasInStatesWithTSet.Add(PackageData);
+		DatasInStatesWithTSet.Add(Pair.Key);
 	}
 	for (FPackageData* PackageData : DatasInStatesWithTSet)
 	{

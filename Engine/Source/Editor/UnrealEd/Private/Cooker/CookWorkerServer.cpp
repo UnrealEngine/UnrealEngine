@@ -1072,9 +1072,22 @@ void FCookWorkerServer::RecordResults(FPackageResultsMessage& Message)
 		}
 		bRetiredAnyPackages = true;
 
+		bool bResultIsSaveResult = Result.GetSuppressCookReason() == ESuppressCookReason::NotSuppressed;
+		EStateChangeReason StateChangeReason;
+		bool bTerminalStateChange;
+		if (bResultIsSaveResult)
+		{
+			StateChangeReason = EStateChangeReason::Saved;
+			bTerminalStateChange = true;
+		}
+		else
+		{
+			StateChangeReason = ConvertToStateChangeReason(Result.GetSuppressCookReason());
+			bTerminalStateChange = IsTerminalStateChange(StateChangeReason);
+		}
+
 		// MPCOOKTODO: Refactor FSaveCookedPackageContext::FinishPlatform and ::FinishPackage so we can call them from
 		// here to reduce duplication
-		bool bResultIsSaveResult = Result.GetSuppressCookReason() == ESuppressCookReason::NotSuppressed;
 		if (bResultIsSaveResult)
 		{
 			HandleReceivedPackagePlatformMessages(*PackageData, nullptr, Result.ReleaseMessages());
@@ -1120,7 +1133,7 @@ void FCookWorkerServer::RecordResults(FPackageResultsMessage& Message)
 			COTFS.RecordExternalActorDependencies(Result.GetExternalActorDependencies());
 		}
 
-		// For generator and generated packages, after we handle all of their messages above, execute their state
+		// For generator and generated packages, after we handle all of their save recording above, execute their state
 		// changes in the required order:
 		// *) Defer the GenerationHelper's events so that we don't yet complete it if this was the last save.
 		// *) Mark saved on the generator, so that the generator has full context for the save.
@@ -1129,8 +1142,8 @@ void FCookWorkerServer::RecordResults(FPackageResultsMessage& Message)
 		// *) Unfreeze the GenerationHelper's events and call OnAllSavesCompleted if necessary.
 		TOptional<FGenerationHelper::FScopeDeferEvents> DeferGenerationHelperEvents;
 
-		// If generated or generator, defer events and mark saved
-		if (PackageData->IsGenerated())
+		// If generated or generator, and this is a save or other end-of-cook signal, defer events and mark saved
+		if (PackageData->IsGenerated() && bTerminalStateChange)
 		{
 			TRefCountPtr<FGenerationHelper> ParentGenerationHelper = PackageData->GetOrFindParentGenerationHelper();
 			if (!ParentGenerationHelper)
@@ -1151,10 +1164,6 @@ void FCookWorkerServer::RecordResults(FPackageResultsMessage& Message)
 						ParentGenerationHelper->MarkPackageSavedRemotely(COTFS, *PackageData, TargetPlatform, GetWorkerId());
 					}
 				}
-				EStateChangeReason StateChangeReason =
-					Result.GetSuppressCookReason() == ESuppressCookReason::NotSuppressed
-					? EStateChangeReason::Saved
-					: ConvertToStateChangeReason(Result.GetSuppressCookReason());
 				PackageData->SetParentGenerationHelper(nullptr, StateChangeReason);
 			}
 		}
@@ -1162,21 +1171,24 @@ void FCookWorkerServer::RecordResults(FPackageResultsMessage& Message)
 		if (GenerationHelper)
 		{
 			DeferGenerationHelperEvents.Emplace(GenerationHelper);
-			for (int32 PlatformIndex = 0; PlatformIndex < NumPlatforms; ++PlatformIndex)
+			if (bTerminalStateChange)
 			{
-				ITargetPlatform* TargetPlatform = OrderedSessionPlatforms[PlatformIndex];
-				FPackageRemoteResult::FPlatformResult& PlatformResult = Result.GetPlatforms()[PlatformIndex];
-				if (!bResultIsSaveResult || PlatformResult.WasCommitted())
+				for (int32 PlatformIndex = 0; PlatformIndex < NumPlatforms; ++PlatformIndex)
 				{
-					GenerationHelper->MarkPackageSavedRemotely(COTFS, *PackageData, TargetPlatform, GetWorkerId());
+					ITargetPlatform* TargetPlatform = OrderedSessionPlatforms[PlatformIndex];
+					FPackageRemoteResult::FPlatformResult& PlatformResult = Result.GetPlatforms()[PlatformIndex];
+					if (!bResultIsSaveResult || PlatformResult.WasCommitted())
+					{
+						GenerationHelper->MarkPackageSavedRemotely(COTFS, *PackageData, TargetPlatform, GetWorkerId());
+					}
 				}
 			}
 			GenerationHelper.SafeRelease();
 		}
 
-		// For all packages, transition them to idle
+		// For all packages, transition them to their next state
 		PackageData->SetWorkerAssignment(FWorkerId::Invalid(), ESendFlags::QueueNone);
-		if (Result.GetSuppressCookReason() == ESuppressCookReason::NotSuppressed)
+		if (bResultIsSaveResult)
 		{
 			ECookPhase CookPhase = COTFS.GetCookPhase();
 			if (PackageData->GetPlatformsNeedingCommitNum(CookPhase) > 0)
@@ -1205,8 +1217,16 @@ void FCookWorkerServer::RecordResults(FPackageResultsMessage& Message)
 				PackageData->SendToState(EPackageState::Request, ESendFlags::QueueAddAndRemove, EStateChangeReason::Retraction);
 			}
 		}
+		else if (!bTerminalStateChange)
+		{
+			// Non-terminal SuppressCookReasons send it back to request via COTFS.DemoteToRequest. 
+			// DemoteToRequest will also handle any request data changes indicated by the SuppressCookReason
+			COTFS.DemoteToRequest(*PackageData, ESendFlags::QueueAddAndRemove, Result.GetSuppressCookReason());
+		}
 		else
 		{
+			// Terminal SuppressCookReasons send it to idle via DemoteToIdle.
+			// DemoteToIdle will also handle any required logging.
 			COTFS.DemoteToIdle(*PackageData, ESendFlags::QueueAddAndRemove, Result.GetSuppressCookReason());
 		}
 

@@ -577,6 +577,11 @@ private:
 
 	/** Called when a package is cancelled and returned to idle. Notifies CookDirector when on a CookWorker. */
 	void DemoteToIdle(UE::Cook::FPackageData& PackageData, UE::Cook::ESendFlags SendFlags, UE::Cook::ESuppressCookReason Reason);
+	/**
+	 * Called when a package is sent back to requestcluster for a change in request data. Notifies CookDirector when
+	 * on a CookWorker.
+	 */
+	void DemoteToRequest(UE::Cook::FPackageData& PackageData, UE::Cook::ESendFlags SendFlags, UE::Cook::ESuppressCookReason Reason);
 	/** Called when a package completes its save and returns to idle. Notifies the CookDirector when on a CookWorker. */
 	void PromoteToSaveComplete(UE::Cook::FPackageData& PackageData, UE::Cook::ESendFlags SendFlags);
 
@@ -1227,12 +1232,17 @@ private:
 	 *
 	 * @param PackageData the PackageData used to gather all uobjects from
 	 * @param bIsPrecaching true if called for precaching
+	 * @param OutDemotionRequestedReason Value is ESuppressCookReason::NotSuppressed if no suppression is requested,
+	 *        or if returned PollStatus is not InComplete. It can be set to a different value, requesting suppression,
+	 *        and returned PollStatus will be InComplete. If caller handles demotion, the caller should
+	 *        demote the package with the given reason. It is valid to call PrepareSave again later if caller does not
+	 *        handle demotion.
 	 * @return false if time slice was reached, true if all objects have had BeginCacheForCookedPlatformData called
 	 */
 	UE::Cook::EPollStatus PrepareSave(UE::Cook::FPackageData& PackageData, UE::Cook::FCookerTimer& Timer,
-		bool bPrecaching);
+		bool bPrecaching, UE::Cook::ESuppressCookReason& OutDemotionRequestedReason);
 	UE::Cook::EPollStatus PrepareSaveInternal(UE::Cook::FPackageData& PackageData, UE::Cook::FCookerTimer& Timer,
-		bool bPrecaching);
+		bool bPrecaching, UE::Cook::ESuppressCookReason& OutDemotionRequestedReason);
 	/** Call BeginCacheForCookedPlatformData on all objects currently found in the PackageData. */
 	UE::Cook::EPollStatus CallBeginCacheOnObjects(UE::Cook::FPackageData& PackageData, UPackage* Package,
 		TArray<UE::Cook::FCachedObjectInOuter>& Objects, int32& NextIndex, UE::Cook::FCookerTimer& Timer);

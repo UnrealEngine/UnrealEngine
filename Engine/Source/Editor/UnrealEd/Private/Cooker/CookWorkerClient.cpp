@@ -173,7 +173,7 @@ void FCookWorkerClient::DoneWithInitialSettings()
 	HandleReceiveMessages(MoveTemp(DeferredInitializationMessages));
 }
 
-void FCookWorkerClient::ReportDemoteToIdle(const FPackageData& PackageData, ESuppressCookReason Reason)
+void FCookWorkerClient::ReportDemotion(const FPackageData& PackageData, ESuppressCookReason Reason)
 {
 	if (Reason == ESuppressCookReason::RetractedByCookDirector)
 	{

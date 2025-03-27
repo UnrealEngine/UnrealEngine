@@ -154,13 +154,15 @@ FRequestCluster::FRequestCluster(UCookOnTheFlyServer& InCOTFS, TArray<FFilePlatf
 	InRequests.Empty();
 }
 
-FRequestCluster::FRequestCluster(UCookOnTheFlyServer& InCOTFS, FPackageDataSet&& InRequests,
+FRequestCluster::FRequestCluster(UCookOnTheFlyServer& InCOTFS, TPackageDataMap<ESuppressCookReason>&& InRequests,
 	EReachability InExploreReachability)
 	: FRequestCluster(InCOTFS, InExploreReachability)
 {
 	ReserveInitialRequests(InRequests.Num());
-	for (FPackageData* PackageData : InRequests)
+	for (TPair<FPackageData*, ESuppressCookReason>& Pair : InRequests)
 	{
+		FPackageData* PackageData = Pair.Key;
+		ESuppressCookReason SuppressCookReason = Pair.Value;
 		check(PackageData);
 		FVertexData& Vertex = FindOrAddVertex(*PackageData);
 		// Setting bNeedsStateChange=false is important to avoid a crash: changing the state will try to remove it
@@ -168,6 +170,27 @@ FRequestCluster::FRequestCluster(UCookOnTheFlyServer& InCOTFS, FPackageDataSet&&
 		// accomplish what bNeedsStateChange=true would have tried to do more slowly.
 		check(PackageData->GetState() == EPackageState::Request);
 		SetOwnedByCluster(Vertex, true /* bOwnedByCluster */, false /* bNeedsStateChange */);
+
+		// Some restartedrequests need reachability changes, and reachability changes can only be made by a
+		// RequestCluster, so do them here.
+		switch (SuppressCookReason)
+		{
+		case ESuppressCookReason::GeneratedPackageNeedsRequestUpdate:
+		{
+			// TODO_COOKGENERATIONHELPER: We don't currently support separate cooking for one platform but not
+			// another for a generated package, see the class comment on FGenerationHelper. Therefore if any platform
+			// was found to be reachable, then mark the other platforms as reachable.
+			TConstArrayView<const ITargetPlatform*> SessionPlatforms = InCOTFS.PlatformManager->GetSessionPlatforms();
+			if (PackageData->HasReachablePlatforms(InExploreReachability, SessionPlatforms))
+			{
+				PackageData->AddReachablePlatforms(*this, InExploreReachability, SessionPlatforms,
+					FInstigator(EInstigator::GeneratedPackage, PackageData->GetPackageName()));
+			}
+			break;
+		}
+		default:
+			break;
+		}
 	}
 	InRequests.Empty();
 }
@@ -1278,6 +1301,22 @@ void FRequestCluster::FGraphSearch::VisitVertex(FVertexData& Vertex)
 		}
 	}
 
+	// TODO_COOKGENERATIONHELPER: We don't currently support separate cooking for one platform but not
+	// another for a generated package, see the class comment on FGenerationHelper. Therefore if any platform
+	// was found to be reachable, then mark the other platforms as reachable.
+	if (PackageData.GetGenerationHelper() && FirstReachableSessionPlatform != nullptr)
+	{
+		TConstArrayView<const ITargetPlatform*> SessionPlatforms = Cluster.COTFS.PlatformManager->GetSessionPlatforms();
+		if (!PackageData.HasReachablePlatforms(ClusterReachability, SessionPlatforms))
+		{
+			PackageData.AddReachablePlatforms(Cluster, ClusterReachability, SessionPlatforms,
+				FInstigator(EInstigator::GeneratedPackage, PackageData.GetPackageName()));
+			// Restart the visit with a recursive call. We will not come in here again, because HasReachablePlatforms will
+			// return true.
+			return VisitVertex(Vertex);
+		}
+	}
+
 	if (Cluster.TraversalMarkCookable())
 	{
 		bool bAnyCookable = (FirstReachableSessionPlatform == nullptr) | !bAllReachablesUncookable;
@@ -1673,9 +1712,9 @@ bool FRequestCluster::FGraphSearch::FExploreEdgesContext::TryCalculateIterativel
 
 	if (GenerationHelper && !PackageData->IsGenerated())
 	{
-		// We don't currently support separate incrementally skippable results per platform for a generator, see the
-		// class comment on FGenerationHelper. Therefore if any platform was found to be incrementally modified, then
-		// set all platforms to modified.
+		// TODO_COOKGENERATIONHELPER: We don't currently support separate incrementally skippable results per platform
+		// for a generator, see the class comment on FGenerationHelper. Therefore if any platform was found to be
+		// incrementally modified, then set all platforms to modified.
 		bool bAllUnmodified = true;
 		for (int32 PlatformIndex : PlatformsToProcess)
 		{

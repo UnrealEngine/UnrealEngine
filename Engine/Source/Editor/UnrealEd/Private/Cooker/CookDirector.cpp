@@ -2195,7 +2195,7 @@ FCookDirector::FRetractionHandler::ReassignPackages(const FWorkerId& FromWorker,
 	if (WorkersToSplitOver.IsEmpty())
 	{
 		// Send the packages back to the Director for reassignment
-		FPackageDataSet& RestartedRequests = Director.COTFS.PackageDatas->GetRequestQueue().GetRestartedRequests();
+		TPackageDataMap<ESuppressCookReason>& RestartedRequests = Director.COTFS.PackageDatas->GetRequestQueue().GetRestartedRequests();
 		for (FPackageData* PackageData : AssignmentPackages)
 		{
 			// UnStall the package to handle the case where it was previously in the save state on the LocalWorker
@@ -2206,7 +2206,7 @@ FCookDirector::FRetractionHandler::ReassignPackages(const FWorkerId& FromWorker,
 			if (PackageData->GetState() != EPackageState::SaveActive)
 			{
 				PackageData->SendToState(EPackageState::Request, ESendFlags::QueueRemove, EStateChangeReason::Retraction);
-				RestartedRequests.Add(PackageData);
+				RestartedRequests.Add(PackageData, ESuppressCookReason::RetractedByCookDirector);
 			}
 		}
 		// MPCOOKTODO: Add a method to PumpRequests long enough to assign the packages

@@ -369,6 +369,10 @@ void FPackageData::ClearInProgressData(EStateChangeReason StateChangeReason)
 	CompletionCallback = FCompletionCallback();
 	if (GenerationHelper)
 	{
+		// ClearKeepForGeneratorSaveAllPlatforms might drop the last reference to the GenerationHelper, and delete
+		// it out from under the ClearKeepForGeneratorSaveAllPlatforms, which is not supported by
+		// ClearKeepForGeneratorSaveAllPlatforms, so keep it referenced across that call.
+		TRefCountPtr<FGenerationHelper> KeepReferenced = GenerationHelper;
 		// ClearKeepForGeneratorSave is called when finishing the save state, but not when demoting out of the save
 		// state after a garbage collect. Call it here in case we cancel the save of the packagedata after demotion.
 		// The other self-references (iterative, queued packages) should persist even when the packagedata is not

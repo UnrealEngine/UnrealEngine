@@ -51,7 +51,7 @@ class FRequestCluster
 public:
 	~FRequestCluster();
 	FRequestCluster(UCookOnTheFlyServer& COTFS, TArray<FFilePlatformRequest>&& InRequests);
-	FRequestCluster(UCookOnTheFlyServer& COTFS, FPackageDataSet&& InRequests, EReachability InExploreReachability);
+	FRequestCluster(UCookOnTheFlyServer& COTFS, TPackageDataMap<ESuppressCookReason>&& InRequests, EReachability InExploreReachability);
 	FRequestCluster(UCookOnTheFlyServer& COTFS, TRingBuffer<FDiscoveryQueueElement>& DiscoveryQueue);
 	FRequestCluster(FRequestCluster&&) = delete; // Has internal pointers, would have to write manually
 	FRequestCluster(const FRequestCluster&) = delete;

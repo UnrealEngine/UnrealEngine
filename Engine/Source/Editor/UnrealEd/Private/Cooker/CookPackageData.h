@@ -1061,7 +1061,7 @@ public:
 	uint32 RemoveRequestExceptFromCluster(FPackageData* PackageData, FRequestCluster* ExceptFromCluster);
 	void UpdateUrgency(FPackageData* PackageData, EUrgency bOldUrgency, EUrgency NewUrgency);
 
-	FPackageDataSet& GetRestartedRequests();
+	TPackageDataMap<ESuppressCookReason>& GetRestartedRequests();
 	/**
 	 * Unlike non-discovery containers on PackageData, GetDiscoveryQueue and GetBuildDependencyDiscoveryQueue
 	 * are not ownership containers.
@@ -1082,7 +1082,7 @@ public:
 	void NotifyRequestFencePassed(FPackageDatas& PackageDatas);
 
 private:
-	FPackageDataSet RestartedRequests;
+	TPackageDataMap<ESuppressCookReason> RestartedRequests;
 	TRingBuffer<FDiscoveryQueueElement> DiscoveryQueue;
 	TRingBuffer<FPackageData*> BuildDependencyDiscoveryQueue;
 	TRingBuffer<TUniquePtr<FRequestCluster>> RequestClusters; // Not trivially relocatable, so must be TUniquePtr
@@ -1887,7 +1887,7 @@ inline void FPackageData::UpdateUpEdge(bool bOld, bool bNew, const FEdgeFunction
 	}
 }
 
-inline FPackageDataSet& FRequestQueue::GetRestartedRequests()
+inline TPackageDataMap<ESuppressCookReason>& FRequestQueue::GetRestartedRequests()
 {
 	return RestartedRequests;
 }

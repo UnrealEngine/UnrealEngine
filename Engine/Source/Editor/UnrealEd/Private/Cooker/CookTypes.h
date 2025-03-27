@@ -108,6 +108,11 @@ namespace UE::Cook
 	{
 		using TFastPointerSet<FPackageData*>::TFastPointerSet;
 	};
+	template <typename ValueType>
+	class TPackageDataMap : public TFastPointerMap<FPackageData*, ValueType>
+	{
+		using TFastPointerMap<FPackageData*, ValueType>::TFastPointerMap;
+	};
 
 	/**
 	 * External Requests to the cooker can either by cook requests for a specific file, or arbitrary callbacks that
@@ -173,6 +178,7 @@ namespace UE::Cook
 		RetractedByCookDirector,
 		CookFilter,
 		NotYetReadyForRequest,
+		GeneratedPackageNeedsRequestUpdate,
 		Count,
 		BitCount = FPlatformMath::ConstExprCeilLogTwo(Count),
 	};

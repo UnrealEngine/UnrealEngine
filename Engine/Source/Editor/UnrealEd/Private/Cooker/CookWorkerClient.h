@@ -64,7 +64,7 @@ public:
 	void SetHasRunFinished(bool Value) { bHasRunFinished = Value; }
 
 	/** Queue a message to the server that the Package was cook-suppressed. Will be sent during Tick. */
-	void ReportDemoteToIdle(const FPackageData& PackageData, ESuppressCookReason Reason);
+	void ReportDemotion(const FPackageData& PackageData, ESuppressCookReason Reason);
 	/** Queue a message to the server that the Package was saved. Will be sent during Tick. */
 	void ReportPromoteToSaveComplete(FPackageData& PackageData);
 	/** Queue a message to the server that a package was discovered as needed in the cook. Will be sent during Tick. */
