@@ -2541,8 +2541,14 @@ void FEditorViewportClient::InputAxisForOrbit(FViewport* InViewport, const FVect
 {
 	FVector OrbitPoint;
 	bool bHasCustomOrbitPivot = GetPivotForOrbit(OrbitPoint);
-	if ( GetDefault<ULevelEditorViewportSettings>()->bOrbitCameraAroundSelection && IsOrbitRotationMode( InViewport ) && bHasCustomOrbitPivot )
+
+	if ( GetDefault<ULevelEditorViewportSettings>()->bOrbitCameraAroundSelection && IsOrbitRotationMode( InViewport ))
 	{
+		if (bHasCustomOrbitPivot)
+		{
+			DefaultOrbitLocation = OrbitPoint;
+		}
+		
 		// Override the default orbit behavior to allow orbiting around a given pivot
 		// This uses different computations from the default orbit behavior so it must not ToggleOrbitCamera
 		const bool bEnable = false;
@@ -2553,8 +2559,8 @@ void FEditorViewportClient::InputAxisForOrbit(FViewport* InViewport, const FVect
 		const FRotator ViewRotation = GetViewRotation();
 
 		// Compute the look-at and view location centered on the orbit point
-		const FVector LookAtOffset = GetLookAtLocation() - OrbitPoint;
-		const FVector ViewLocationOffset = GetViewLocation() - OrbitPoint;
+		const FVector LookAtOffset = GetLookAtLocation() - DefaultOrbitLocation;
+		const FVector ViewLocationOffset = GetViewLocation() - DefaultOrbitLocation;
 
 		// When the roll is at 180 degrees, it means the view is upside down, so invert the yaw rotation
 		if (ViewRotation.Roll == 180.f)
@@ -2598,12 +2604,12 @@ void FEditorViewportClient::InputAxisForOrbit(FViewport* InViewport, const FVect
 
 		// Set the new rotated look-at
 		FVector RotatedLookAtOffset = DeltaRotationTransform.TransformVector(LookAtOffset);
-		FVector RotatedLookAt = OrbitPoint + RotatedLookAtOffset;
+		FVector RotatedLookAt = DefaultOrbitLocation + RotatedLookAtOffset;
 		SetLookAtLocation(RotatedLookAt);
 
 		// Set the new rotated view location
 		FVector RotatedViewOffset = DeltaRotationTransform.TransformVector(ViewLocationOffset);
-		FVector RotatedViewLocation = OrbitPoint + RotatedViewOffset;
+		FVector RotatedViewLocation = DefaultOrbitLocation + RotatedViewOffset;
 		SetViewLocation(RotatedViewLocation);
 
 		FEditorViewportStats::Using(IsPerspective() ? FEditorViewportStats::CAT_PERSPECTIVE_MOUSE_ORBIT_ROTATION : FEditorViewportStats::CAT_ORTHOGRAPHIC_MOUSE_ORBIT_ROTATION);

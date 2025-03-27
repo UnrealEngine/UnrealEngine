@@ -1375,11 +1375,13 @@ FVector FControlRigEditMode::GetWidgetLocation() const
 
 bool FControlRigEditMode::GetPivotForOrbit(FVector& OutPivot) const
 {
-	if (UsesTransformWidget())
+	constexpr bool bUseShape = true;
+	if (IsControlSelected(bUseShape))
 	{
 		OutPivot = GetWidgetLocation();
 		return true;
 	}
+
 	return FEdMode::GetPivotForOrbit(OutPivot);
 }
 
@@ -2998,19 +3000,42 @@ void FControlRigEditMode::BindCommands()
 		FExecuteAction::CreateRaw(this, &FControlRigEditMode::OpenSpacePickerWidget));
 }
 
-bool FControlRigEditMode::IsControlSelected() const
+bool FControlRigEditMode::IsControlSelected(const bool bUseShapes) const
 {
-	static uint32 TypeFlag = (uint32)ERigElementType::Control;
-	for (const TWeakObjectPtr<UControlRig>& RuntimeRigPtr : RuntimeControlRigs)
+	static constexpr uint32 ControlType = static_cast<uint32>(ERigElementType::Control);
+	
+	if (bUseShapes)
 	{
-		if (UControlRig* ControlRig = RuntimeRigPtr.Get())
+		for (const auto& [ControlRig, Shapes] : ControlRigShapeActors)
 		{
-			if (AreRigElementsSelected(TypeFlag,ControlRig))
+			for (const AControlRigShapeActor* ShapeActor : Shapes)
+			{
+				if (ShapeActor && ShapeActor->IsSelected())
+				{
+					return true;
+				}
+			}
+
+			if (ControlRig && AreRigElementsSelected(ControlType,ControlRig))
 			{
 				return true;
 			}
 		}
 	}
+	else
+	{
+		for (const TWeakObjectPtr<UControlRig>& RuntimeRigPtr : RuntimeControlRigs)
+		{
+			if (UControlRig* ControlRig = RuntimeRigPtr.Get())
+			{
+				if (AreRigElementsSelected(ControlType,ControlRig))
+				{
+					return true;
+				}
+			}
+		}
+	}
+	
 	return false;
 }
 

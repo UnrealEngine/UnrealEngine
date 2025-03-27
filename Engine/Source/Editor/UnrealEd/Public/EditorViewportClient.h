@@ -2005,10 +2005,10 @@ protected:
 	FPreviewScene* PreviewScene;
 
 	/** default set up for toggling back **/
-	FRotator DefaultOrbitRotation;
-	FVector DefaultOrbitLocation;
-	FVector DefaultOrbitZoom;
-	FVector DefaultOrbitLookAt;
+	FRotator DefaultOrbitRotation = FRotator::ZeroRotator;
+	FVector DefaultOrbitLocation = FVector::ZeroVector;
+	FVector DefaultOrbitZoom = FVector::ZeroVector;
+	FVector DefaultOrbitLookAt = FVector::ZeroVector;
 
 	/** 
 	 * Temporary realtime overrides and user messages that are not saved between editor sessions.

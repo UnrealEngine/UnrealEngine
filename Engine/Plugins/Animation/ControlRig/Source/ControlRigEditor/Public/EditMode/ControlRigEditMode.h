@@ -440,7 +440,7 @@ protected:
 	TObjectPtr<UControlRigDetailPanelControlProxies> ControlProxy;
 
 	/** Utility functions for UI/Some other viewport manipulation*/
-	bool IsControlSelected() const;
+	bool IsControlSelected(const bool bUseShapes = false) const;
 	bool AreRigElementSelectedAndMovable(UControlRig* InControlRig) const;
 	
 	/** Set initial transform handlers */
