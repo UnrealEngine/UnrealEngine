@@ -1268,7 +1268,7 @@ namespace ImmediatePhysics_Chaos
 		TFunction<void(const FCollisionData&)> Visitor, Chaos::ECollisionVisitorFlags VisitorFlags) const
 	{
 		using namespace Chaos;
-		const Private::FCollisionConstraintAllocator& ConstraintAllocator = Implementation->Collisions.GetConstraintAllocator();
+		const Chaos::Private::FCollisionConstraintAllocator& ConstraintAllocator = Implementation->Collisions.GetConstraintAllocator();
 		ConstraintAllocator.VisitConstCollisions(
 			[&](const FPBDCollisionConstraint& Collision)
 			{
@@ -1276,7 +1276,6 @@ namespace ImmediatePhysics_Chaos
 				return ECollisionVisitorResult::Continue;
 			}, VisitorFlags);
 	}
-
 
 	void FSimulation::DebugDrawConstraints()
 	{
