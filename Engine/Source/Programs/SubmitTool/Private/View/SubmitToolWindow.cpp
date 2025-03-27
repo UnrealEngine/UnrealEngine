@@ -20,7 +20,6 @@ TSharedRef<SDockTab> SubmitToolWindow::BuildMainTab(TSharedPtr<SWindow> InParent
 	// Create a submit files window
 	MainTab = SNew(SDockTab)
 		.TabRole(ETabRole::MajorTab)
-		.CanEverClose(false)
 		.OnCanCloseTab(SDockTab::FCanCloseTab::CreateRaw(this, &SubmitToolWindow::OnCanCloseTab))
 		.OnTabClosed_Lambda([](TSharedRef<SDockTab> Tab){
 							if(!Tab->GetParentWindow()->IsWindowMaximized())
