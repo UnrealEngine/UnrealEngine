@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "BoxTypes.h"
 #include "InterpolationPolicies.h"
 #include "SplineMath.h"
 DEFINE_LOG_CATEGORY_STATIC(LogSpline, Log, All);
@@ -35,18 +36,16 @@ protected:
 	/** whether the spline is closed */
 	bool bClosedLoop = false;
 	
-	/** Start point in parent space */
-	float ParentStart = 0.0f;
+	/** Parameter range in parent space */
+	FInterval1f ParentSpaceRange;
     
-	/** End point in parent space */
-	float ParentEnd = 1.0f;
-
 	/** How to handle parameters outside the mapped range */
 	EOutOfBoundsHandlingMode PreInfinityMode = EOutOfBoundsHandlingMode::Zero;
 	EOutOfBoundsHandlingMode PostInfinityMode = EOutOfBoundsHandlingMode::Zero;
 
 public:
-	TBaseEvaluator()
+	TBaseEvaluator():
+		ParentSpaceRange(0.0f, 1.0f)
 	{
 	}
 	virtual ~TBaseEvaluator() = default;
@@ -60,9 +59,11 @@ public:
 		Ar << bClosedLoop;
 
 		// Serialize parameter range
-		Ar << ParentStart;
-		Ar << ParentEnd;
-
+		float Min = ParentSpaceRange.Min;
+		float Max = ParentSpaceRange.Max;
+		Ar << Min;
+		Ar << Max;
+		
 		// Serialize infinity modes
 		uint8 PreMode = static_cast<uint8>(PreInfinityMode);
 		uint8 PostMode = static_cast<uint8>(PostInfinityMode);
@@ -73,6 +74,7 @@ public:
 		{
 			PreInfinityMode = static_cast<EOutOfBoundsHandlingMode>(PreMode);
 			PostInfinityMode = static_cast<EOutOfBoundsHandlingMode>(PostMode);
+			ParentSpaceRange = FInterval1f(Min, Max);
 		}
 	}
 	friend FArchive& operator<<(FArchive& Ar, TBaseEvaluator& Evaluator)
@@ -80,6 +82,58 @@ public:
 		Evaluator.Serialize(Ar);
 		return Ar;	
 	}
+
+	/**
+	 * Checks if this evaluator is equal to another evaluator
+	 * @param Other - The other evaluator to compare with
+	 * @return True if evaluators are considered equal
+	 */
+	virtual bool IsEqual(const TBaseEvaluator& Other) const
+	{
+		// Compare essential properties
+		if (bClosedLoop != Other.bClosedLoop)
+		{
+			return false;
+		}
+
+		// Compare parameter range
+		if (!FMath::IsNearlyEqual(ParentSpaceRange.Min, Other.ParentSpaceRange.Min) ||
+			!FMath::IsNearlyEqual(ParentSpaceRange.Max, Other.ParentSpaceRange.Max))
+		{
+			return false;
+		}
+
+		// Compare infinity modes
+		if (PreInfinityMode != Other.PreInfinityMode ||
+			PostInfinityMode != Other.PostInfinityMode)
+		{
+			return false;
+		}
+
+		// Compare polynomial degree (if derived classes override this)
+		if (GetDegree() != Other.GetDegree())
+		{
+			return false;
+		}
+
+		return true;
+	}
+
+	/**
+     * Equality operator for TBaseEvaluator
+     */
+    bool operator==(const TBaseEvaluator& Other) const
+    {
+        return IsEqual(Other);
+    }
+    
+    /**
+     * Inequality operator for TBaseEvaluator
+     */
+    bool operator!=(const TBaseEvaluator& Other) const
+    {
+        return !IsEqual(Other);
+    }
 	
 	/** Get the polynomial degree of the evaluator */
 	virtual int32 GetDegree() const{ return 1; }
@@ -169,26 +223,24 @@ public:
 		return MakeUnique<TBaseEvaluator>(*this);
 	}
 	
-	/** Convert from normalized [0,1] to parent space with bounds handling */
-	virtual float MapToParentSpace(float NormalizedParam) const
+	/** Convert from child space to parent space with bounds handling */
+	virtual float MapToParentSpace(float ChildParam) const
 	{
-		const float BoundedParam = HandleOutOfBounds(NormalizedParam);
-		const float Result = GetParentSpaceMapping(BoundedParam);
+		const float Result = GetParentSpaceMapping(ChildParam);
 
-		UE_LOG(LogSpline, VeryVerbose, TEXT("MapToParentSpace: %f -> Bounded: %f -> Result: %f"), 
-			NormalizedParam, BoundedParam, Result);
+		UE_LOG(LogSpline, VeryVerbose, TEXT("MapToParentSpace: %f -> Result: %f"), 
+			ChildParam, Result);
 		return Result;
 	}
 
-	/** Convert from parent space back to normalized [0,1] with bounds handling */
+	/** Convert from parent space back to channel space */
 	virtual float MapFromParentSpace(float ParentParam) const
 	{
-		const float LocalParam = GetNormalizedSpaceMapping(ParentParam);
-		const float Result = HandleOutOfBounds(LocalParam);
-    
-		UE_LOG(LogSpline, VeryVerbose, TEXT("MapFromParentSpace: %f -> Local: %f -> Result: %f"), 
-			ParentParam, LocalParam, Result);
-		return Result;
+		const float ChildSpaceParam = GetChildSpaceMapping(ParentParam);
+		   
+		UE_LOG(LogSpline, VeryVerbose, TEXT("MapFromParentSpace: %f -> ChildSpaceParam: %f"), 
+			ParentParam, ChildSpaceParam);
+		return ChildSpaceParam;
 	}
 
 	// Virtual function to update parent reference if this is an attribute evaluator
@@ -213,20 +265,11 @@ public:
 	bool IsClosedLoop() const { return bClosedLoop; }
 
 	/** Set the mapping range in parent space */
-	virtual void SetParentSpaceRange(float InStart, float InEnd)
+	virtual void SetParentSpaceRange(FInterval1f InRange)
 	{
-		ParentStart = InStart;
-		ParentEnd = InEnd;
+		ParentSpaceRange = InRange;
 	}
-
-	// Auto-expands parameter range for parameters outside current bounds
-	void ExpandRangeToInclude(float Parameter)
-	{
-		// Expand range if parameter lies outside current bounds
-		ParentStart = FMath::Min(ParentStart, Parameter);
-		ParentEnd = FMath::Max(ParentEnd, Parameter);
-	}
-
+	
 	/** Set Pre-Infinity handling mode when out of bounds*/ 
 	void SetPreInfinityMode(EOutOfBoundsHandlingMode InMode)
 	{
@@ -252,82 +295,65 @@ public:
 	}
 
 	/** Get the current parent space range */
-	void GetParentSpaceRange(float& OutStart, float& OutEnd) const
+	FInterval1f GetParentSpaceRange() const
 	{
-		OutStart = ParentStart;
-		OutEnd = ParentEnd;
+		return ParentSpaceRange;
 	}
 
 	virtual FArchive& operator<<(FArchive& Ar)
 	{
-		Ar << ParentStart;
-		Ar << ParentEnd;
-        
-		uint8 PreMode = static_cast<uint8>(PreInfinityMode);
-		uint8 PostMode = static_cast<uint8>(PostInfinityMode);
-        
-		Ar << PreMode;
-		Ar << PostMode;
-		Ar << bClosedLoop;
-        
-		if (Ar.IsLoading())
-		{
-			PreInfinityMode = static_cast<EOutOfBoundsHandlingMode>(PreMode);
-			PostInfinityMode = static_cast<EOutOfBoundsHandlingMode>(PostMode);
-		}
-        
+		Serialize(Ar);
 		return Ar;
 	}
-	
-protected:
-	/** Override to implement specific parent space mapping */
-	virtual float GetParentSpaceMapping(float NormalizedParam) const
-	{
-		return NormalizedParam;
-	}
-
-	/** Override to implement specific normalized space mapping */
-	virtual float GetNormalizedSpaceMapping(float ParentParam) const
-	{
-		return ParentParam;
-	}
-private:
 	/** Apply out-of-bounds handling to parameter */
 	float HandleOutOfBounds(float Parameter) const
 	{
-		if (Parameter < ParentStart)
+		if (Parameter < ParentSpaceRange.Min)
 		{
 			switch (PreInfinityMode)
 			{
 			case EOutOfBoundsHandlingMode::Zero:
 				return 0.0f;
 			case EOutOfBoundsHandlingMode::Constant:
-				return ParentStart;
+				return ParentSpaceRange.Min;
 			case EOutOfBoundsHandlingMode::Cycle:
 				{
-					const float Range = ParentEnd - ParentStart;
-					return FMath::Fmod(Parameter - ParentStart, Range) + ParentStart;
+					const float Range = ParentSpaceRange.Length();
+					return FMath::Fmod(Parameter - ParentSpaceRange.Min, Range) + ParentSpaceRange.Min;
 				}
 			}
 		}
-		else if (Parameter > ParentEnd)
+		else if (Parameter > ParentSpaceRange.Max)
 		{
 			switch (PostInfinityMode)
 			{
 			case EOutOfBoundsHandlingMode::Zero:
 				return 0.0f;
 			case EOutOfBoundsHandlingMode::Constant:
-				return ParentEnd;
+				return ParentSpaceRange.Max;
 			case EOutOfBoundsHandlingMode::Cycle:
 				{
-					const float Range = ParentEnd - ParentStart;
-					return FMath::Fmod(Parameter - ParentStart, Range) + ParentStart;
+					const float Range = ParentSpaceRange.Length();
+					return FMath::Fmod(Parameter - ParentSpaceRange.Min, Range) + ParentSpaceRange.Min;
 				}
 			}
 		}
 		
 		return Parameter;
 	}
+protected:
+	/** Override to implement specific parent space mapping */
+	virtual float GetParentSpaceMapping(float ChildSpaceParam) const
+	{
+		return ChildSpaceParam;
+	}
+
+	/** Override to implement specific child space mapping */
+	virtual float GetChildSpaceMapping(float ParentParam) const
+	{
+		return ParentParam;
+	}
+	
 };
 } // end namespace UE::Geometry::Spline
 } // end namespace UE::Geometry

@@ -94,9 +94,26 @@ public:
 	 * Sets the parameter value at the given index
 	 * @param Index - Index of the parameter to set
 	 * @param Param - New parameter value
-	 * @return The new parameter value
+	 * @return New index of the attribute originally at the given index after any reordering
 	 */
-	virtual float SetParameter(int32 Index, float Param) = 0;
+	virtual int32 SetParameter(int32 Index, float Param) = 0;
+
+	/**
+	 * Removes the value at the given index
+	 * @param Index - Index of the value to remove
+	 * @return true if the value was removed
+	 */
+	virtual bool RemoveValue(int32 Index) = 0;
+
+	/**
+     * Compare this channel to another channel of the same type
+     * @param Other - Channel to compare against
+     * @return true if the channels have identical contents
+     */
+    virtual bool IsEqual(const IAttributeChannelBase& Other) const = 0;
+
+	virtual float MapToParentSpace(float Parameter) const = 0;
+	virtual float MapFromParentSpace(float Parameter) const = 0;
 };
 
 /**
@@ -109,14 +126,14 @@ class TAttributeChannel : public IAttributeChannelBase
 	static FName TypeName;
 
 	/** Storage for channel values */
-    TAttributeStorage<ValueType> Storage;
+	TAttributeStorage<ValueType> Storage;
 
 	/** Evaluator for interpolation */
-    TUniquePtr<TBaseEvaluator<ValueType>> Evaluator;
+	TUniquePtr<TBaseEvaluator<ValueType>> Evaluator;
 
-    // Optional overrides:
-    TFunction<TArray<const ValueType*>(TArrayView<const TStorageEntry<ValueType>>, float)> FindWindowOverride;
-    TFunction<ValueType(TArrayView<const ValueType* const>, float)> InterpolateOverride;
+	// Optional overrides:
+	TFunction<TArray<const ValueType*>(TArrayView<const TStorageEntry<ValueType>>, float)> FindWindowOverride;
+	TFunction<ValueType(TArrayView<const ValueType* const>, float)> InterpolateOverride;
 
 public:
 	/** Default constructor */
@@ -125,52 +142,121 @@ public:
 	{}
 
 	/** Constructor with custom evaluator */
-    explicit TAttributeChannel(TUniquePtr<TBaseEvaluator<ValueType>> InEvaluator)
-        : Evaluator(MoveTemp(InEvaluator))
-    {
-    }
+	explicit TAttributeChannel(TUniquePtr<TBaseEvaluator<ValueType>> InEvaluator)
+		: Evaluator(MoveTemp(InEvaluator))
+	{
+	}
 
+	/**
+	 * Compare this channel to another channel of the same type
+	 * @param Other - Channel to compare against
+	 * @return true if the channels have identical contents
+	 */
+	virtual bool IsEqual(const IAttributeChannelBase& Other) const override
+	{
+		// First check if the other channel is of the same type
+		if (GetTypeName() != Other.GetTypeName())
+		{
+			return false;
+		}
+
+		// Safe to downcast since we checked type name
+		const TAttributeChannel<ValueType>* OtherTyped = 
+			static_cast<const TAttributeChannel<ValueType>*>(&Other);
+
+		// Compare number of entries
+		const TArrayView<const TStorageEntry<ValueType>>& ThisEntries = Storage.GetEntries();
+		const TArrayView<const TStorageEntry<ValueType>>& OtherEntries = OtherTyped->Storage.GetEntries();
+        
+		if (ThisEntries.Num() != OtherEntries.Num())
+		{
+			return false;
+		}
+
+		// Compare each entry's parameter and value
+		for (int32 i = 0; i < ThisEntries.Num(); ++i)
+		{
+			// Use the TStorageEntry equality operator that we defined
+			if (!(ThisEntries[i] == OtherEntries[i]))
+			{
+				return false;
+			}
+		}
+
+		// Compare evaluator settings
+		if (Evaluator && OtherTyped->Evaluator)
+		{
+			// Compare evaluators using their IsEqual method
+			if (!Evaluator->IsEqual(*OtherTyped->Evaluator))
+			{
+				return false;
+			}
+		}
+		else if (Evaluator != OtherTyped->Evaluator)
+		{
+			// One has evaluator and the other doesn't
+			return false;
+		}
+
+		return true;
+	}
+    
+	/**
+	 * Equality operator for TAttributeChannel
+	 */
+	bool operator==(const TAttributeChannel<ValueType>& Other) const
+	{
+		return IsEqual(Other);
+	}
+    
+	/**
+	 * Inequality operator for TAttributeChannel
+	 */
+	bool operator!=(const TAttributeChannel<ValueType>& Other) const
+	{
+		return !IsEqual(Other);
+	}
 	/** 
 	 * Implementation of the clone method
 	 * Makes a deep copy of this channel 
 	 */
 	virtual TUniquePtr<IAttributeChannelBase> Clone() const override
 	{
-    	return MakeUnique<TAttributeChannel>(*this);
-    }
+		return MakeUnique<TAttributeChannel>(*this);
+	}
 	
 	/** Copy constructor with deep evaluator clone */
 	TAttributeChannel(const TAttributeChannel& Other)
 		: Storage(Other.Storage)
 		, FindWindowOverride(Other.FindWindowOverride)
 		, InterpolateOverride(Other.InterpolateOverride)
-    {
-    	if (Other.Evaluator)
-    	{
-    		Evaluator = Other.Evaluator->Clone();
-    	}
-    }
+	{
+		if (Other.Evaluator)
+		{
+			Evaluator = Other.Evaluator->Clone();
+		}
+	}
 
 	/** Copy assignment operator with deep evaluator clone */
 	TAttributeChannel& operator=(const TAttributeChannel& Other)
-    {
-    	if (this != &Other)
-    	{
-    		Storage = Other.Storage;
-    		FindWindowOverride = Other.FindWindowOverride;
-    		InterpolateOverride = Other.InterpolateOverride;
+	{
+		if (this != &Other)
+		{
+			Storage = Other.Storage;
+			FindWindowOverride = Other.FindWindowOverride;
+			InterpolateOverride = Other.InterpolateOverride;
 
-    		if (Other.Evaluator)
-    		{
-    			Evaluator = Other.Evaluator->Clone();
-    		}
-    		else
-    		{
-    			Evaluator.Reset();
-    		}
-    	}
-    	return *this;
-    }
+			if (Other.Evaluator)
+			{
+				Evaluator = Other.Evaluator->Clone();
+			}
+			else
+			{
+				Evaluator.Reset();
+			}
+		}
+		return *this;
+	}
 
 	/**
 	 * Gets the registered type name for this channel
@@ -203,11 +289,11 @@ public:
 		TypeName = InTypeName;
 	}
 
-    friend FArchive& operator<<(FArchive& Ar, TAttributeChannel& Channel)
-    {
+	friend FArchive& operator<<(FArchive& Ar, TAttributeChannel& Channel)
+	{
 		Channel.Serialize(Ar);
 		return Ar;
-    }
+	}
 
 	/**
 	 * Clears all values from this channel
@@ -217,100 +303,110 @@ public:
 		Storage.Clear();
 	}
 	
-    /**
-     * Adds a new value to the channel at the given parameter
-     * @param Value 
-     * @param Parameter
-     * @return Index of the added value
-     */
-    int32 AddValue(const ValueType& Value, float Parameter)
-    {
-        return Storage.AddValue(Value, Parameter);
-    }
+	/**
+	 * Adds a new value to the channel at the given parameter
+	 * @param Value 
+	 * @param Parameter
+	 * @return Index of the added value
+	 */
+	int32 AddValue(const ValueType& Value, float Parameter)
+	{
+		return Storage.AddValue(Value, Parameter);
+	}
 
 	/**
 	 * Removes a value from the channel at the given index
 	 * @param Index - Index of the value to remove
 	 * @return True if the value was removed
 	 */
-	bool RemoveValue(int32 Index)
+	virtual bool RemoveValue(int32 Index) override
 	{
 		return Storage.RemoveValue(Index);
 	}
 	
-    /**
-     * Evaluates the channel at the given parameter in channel space
-     * @param Parameter - Parameter value in channel's local space
-     */
-    ValueType Evaluate(float Parameter) const
-    {
+	/**
+	 * Evaluates the channel at the given parameter in channel space
+	 * @param Parameter - Parameter value in channel's local space
+	 */
+	ValueType Evaluate(float Parameter) const
+	{
 		int32 NumValues = Storage.GetEntries().Num();
-        if (NumValues == 0) return ValueType();
-        if (NumValues == 1) return Storage.GetEntries()[0].Value;
+		if (NumValues == 0) return ValueType();
+		if (NumValues == 1) return Storage.GetEntries()[0].Value;
 
-        // Get window using override or evaluator
-        TArray<const ValueType*> Window;
-        if (FindWindowOverride)
-        {
-            Window = FindWindowOverride(Storage.GetEntries(), Parameter);
-        }
-        else
-        {
-            Window = Evaluator->FindWindow(Storage.GetEntries(), Parameter);
-        }
-        if (Window.Num() == 0) return ValueType();
+		Parameter = Evaluator->HandleOutOfBounds(Parameter);
+		// Get window using override or evaluator
+		TArray<const ValueType*> Window;
+		if (FindWindowOverride)
+		{
+			Window = FindWindowOverride(Storage.GetEntries(), Parameter);
+		}
+		else
+		{
+			Window = Evaluator->FindWindow(Storage.GetEntries(), Parameter);
+		}
+		if (Window.Num() == 0) return ValueType();
         
-        if (InterpolateOverride)
-        {
-            return InterpolateOverride(Window, Parameter);
-        }
-        return Evaluator->InterpolateWindow(Window, Parameter);
-    }
+		if (InterpolateOverride)
+		{
+			return InterpolateOverride(Window, Parameter);
+		}
+		return Evaluator->InterpolateWindow(Window, Parameter);
+	}
 
 	// Evaluate nth derivative of attribute
 	template<int32 Order>
 	ValueType EvaluateDerivative(float Parameter) const
-    {
-    	if (Storage.GetEntries().Num() == 0) return ValueType();
+	{
+		if (Storage.GetEntries().Num() == 0) return ValueType();
         
-    	// Use policy for derivative calculation
-    	auto Window = Evaluator->FindWindow(Storage.GetEntries(), Parameter);
+		// Use policy for derivative calculation
+		auto Window = Evaluator->FindWindow(Storage.GetEntries(), Parameter);
 
-    	// Get parameter range from evaluator
-    	float Start, End;
-    	Evaluator->GetParentSpaceRange(Start, End);
-    	const float ParamScale = End - Start;
+		// Get parameter range from evaluator
+		float Start, End;
+		Evaluator->GetParentSpaceRange(Start, End);
+		const float ParamScale = End - Start;
         
-    	if (FMath::IsNearlyZero(ParamScale))
-    	{
-    		return ValueType();
-    	}
+		if (FMath::IsNearlyZero(ParamScale))
+		{
+			return ValueType();
+		}
         
-    	return TSplineInterpolationPolicy<ValueType>::CalculateDerivative<Order>(
+		return TSplineInterpolationPolicy<ValueType>::CalculateDerivative<Order>(
 			Window, Parameter, 1.0f / ParamScale);
-    }
+	}
 
-    TBaseEvaluator<ValueType>& GetEvaluator()
-    {
-        return *Evaluator;
-    }
+	TBaseEvaluator<ValueType>& GetEvaluator()
+	{
+		return *Evaluator;
+	}
     
-    const TBaseEvaluator<ValueType>& GetEvaluator() const
-    {
-        return *Evaluator;
-    }
+	const TBaseEvaluator<ValueType>& GetEvaluator() const
+	{
+		return *Evaluator;
+	}
     
-    // Access to underlying storage
+	// Access to underlying storage
 	TAttributeStorage<ValueType>& GetStorage() 
-    {
-        return Storage;
-    }
+	{
+		return Storage;
+	}
     
-    const TAttributeStorage<ValueType>& GetStorage() const
-    {
-        return Storage;
-    }
-    
+	const TAttributeStorage<ValueType>& GetStorage() const
+	{
+		return Storage;
+	}
+
+	virtual float MapToParentSpace(float Parameter) const override
+	{
+		return Evaluator->MapToParentSpace(Parameter);
+	}
+
+	virtual float MapFromParentSpace(float Parameter) const override
+	{
+		return Evaluator->MapFromParentSpace(Parameter);
+	}
 
     // Set overrides
     void SetFindWindowOverride(TFunction<TArray<const ValueType*>(TArrayView<const TStorageEntry<ValueType>>, float)> Override)
@@ -431,13 +527,30 @@ public:
 		return 0.0f;
 	}
 
-	virtual float SetParameter(int32 Index, float Param) override
+	virtual int32 SetParameter(int32 Index, float Parameter) override
 	{
-		if (Storage.GetEntries().IsValidIndex(Index))
+		if (!Storage.GetEntries().IsValidIndex(Index))
 		{
-			Storage.GetEntries()[Index].Parameter = Param;
+			return INDEX_NONE;
 		}
-		return Param;
+
+		auto& Entries = Storage.GetEntries();
+
+		Entries[Index].Parameter = Parameter;
+
+		while (Index > 0 && Entries[Index].Parameter < Entries[Index - 1].Parameter)
+		{
+			Entries.Swap(Index, Index - 1);
+			Index--;
+		}
+
+		while (Index < Entries.Num() - 1 && Entries[Index].Parameter > Entries[Index + 1].Parameter)
+		{
+			Entries.Swap(Index, Index + 1);
+			Index++;
+		}
+
+		return Index;
 	}
 };
 	

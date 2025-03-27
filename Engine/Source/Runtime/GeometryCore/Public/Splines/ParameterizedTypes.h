@@ -61,6 +61,22 @@ struct TChooseVectorType
 		"Invalid vector type combination");
 };
 
+// Trait to detect if a type T has an Equals(const T&) method.
+template<typename T, typename = void>
+struct THasEqualsMethod : std::false_type {};
+
+template<typename T>
+struct THasEqualsMethod<T, std::void_t<decltype(std::declval<T>().Equals(std::declval<T>()))>>
+    : std::true_type {};
+
+// Trait to detect if type T has a static EqualTo(const T&, const T&) method.
+template<typename T, typename = void>
+struct THasEqualToMethod : std::false_type {};
+
+template<typename T>
+struct THasEqualToMethod<T, std::void_t<decltype(T::EqualTo(std::declval<T>(), std::declval<T>()))>>
+	: std::true_type {};
+	
 // Forward declarations
 template<typename ValueType>
 class TAttributeChannel;
@@ -77,6 +93,43 @@ struct TStorageEntry
 		Ar << Entry.Value;
 		return Ar;
 	}
+
+	/**
+     * Equality comparison operator for storage entries
+     * @param Other - Entry to compare against
+     * @return true if parameter and value match
+     */
+    bool operator==(const TStorageEntry<ValueType>& Other) const
+    {
+        // Compare parameters using safe floating-point comparison
+	    if (!FMath::IsNearlyEqual(Parameter, Other.Parameter))
+	    {
+	        return false;
+	    }
+		
+		if constexpr (std::is_floating_point_v<ValueType>)
+	    {
+	        return FMath::IsNearlyEqual(Value, Other.Value);
+	    }
+	    // Compare values - try to use Equals() method if available,
+	    else if constexpr (THasEqualsMethod<ValueType>::value)
+	    {
+	        return Value.Equals(Other.Value);
+	    }	    
+		// otherwise use ==
+	    else
+	    {
+	        return Value == Other.Value;
+	    }
+    }
+    
+    /**
+     * Inequality comparison operator for storage entries
+     */
+    bool operator!=(const TStorageEntry<ValueType>& Other) const
+    {
+        return !(*this == Other);
+    }
 };
 
 } // end namespace UE::Geometry::Spline

@@ -85,6 +85,19 @@ public:
 	int32 GetSelectedTangentHandle() const { return SelectedTangentHandle; }
 	void SetSelectedTangentHandle(const int32 InSelectedTangentHandle) { SelectedTangentHandle = InSelectedTangentHandle; }
 
+	int32 GetSelectedAttributeIndex() const { return SelectedAttributeIndex; }
+	FName GetSelectedAttributeName() const { return SelectedAttributeName; }
+	void SetSelectedAttribute(const int32 InSelectedAttributeIndex = INDEX_NONE, const FName& InSelectedAttributeName = NAME_None)
+	{
+		if (InSelectedAttributeIndex != INDEX_NONE)
+		{
+			// if we actually select an attribute point, don't persist other selection.
+			ClearSelectedKeys();	// necessary? maybe...
+		}
+		SelectedAttributeIndex = InSelectedAttributeIndex;
+		SelectedAttributeName = InSelectedAttributeName;
+	}
+
 	ESelectedTangentHandle GetSelectedTangentHandleType() const { return SelectedTangentHandleType; }
 	void SetSelectedTangentHandleType(const ESelectedTangentHandle InSelectedTangentHandle) { SelectedTangentHandleType = InSelectedTangentHandle; }
 
@@ -95,8 +108,10 @@ public:
 	void SetCachedRotation(const FQuat& InCachedRotation) { CachedRotation = InCachedRotation; }
 
 	void Reset();
+	void ClearSelectedKeys();
 	void ClearSelectedSegmentIndex();
 	void ClearSelectedTangentHandle();
+	void ClearSelectedAttribute() { SetSelectedAttribute(); }
 
 	bool IsSplinePointSelected(const int32 InIndex) const;
 
@@ -125,6 +140,13 @@ protected:
 	UPROPERTY()
 	ESelectedTangentHandle SelectedTangentHandleType = ESelectedTangentHandle::None;
 
+	/** Index of attribute handle we have selected */
+	UPROPERTY()
+	int32 SelectedAttributeIndex = INDEX_NONE;
+
+	UPROPERTY()
+	FName SelectedAttributeName = NAME_None;
+	
 	/** Position on spline we have selected */
 	UPROPERTY()
 	FVector SelectedSplinePosition;
@@ -161,6 +183,24 @@ struct HSplineKeyProxy : public HSplineVisProxy
 
 	int32 KeyIndex;
 
+	virtual EMouseCursor::Type GetMouseCursor() override
+	{
+		return EMouseCursor::CardinalCross;
+	}
+};
+
+/** Proxy for spline attribute key (as opposed to a positional control point) */
+struct HSplineAttributeKeyProxy : public HSplineVisProxy
+{
+	DECLARE_HIT_PROXY();
+
+	HSplineAttributeKeyProxy(const UActorComponent* InComponent, int32 InKeyIndex) 
+		: HSplineVisProxy(InComponent)
+		, KeyIndex(InKeyIndex)
+	{}
+
+	int32 KeyIndex;
+	
 	virtual EMouseCursor::Type GetMouseCursor() override
 	{
 		return EMouseCursor::CardinalCross;
@@ -292,6 +332,9 @@ protected:
 	/** Transforms selected tangent by given translate, rotate and scale */
 	bool TransformSelectedKeys(EPropertyChangeType::Type InPropertyChangeType, const FVector& InDeltaTranslate, const FRotator& InDeltaRotate = FRotator::ZeroRotator, const FVector& InDeltaScale = FVector::ZeroVector);
 
+	/** Transforms selected attribute by given translation */
+	bool TransformSelectedAttribute(EPropertyChangeType::Type InPropertyChangeType, const FVector& InDeltaTranslate);
+	
 	/** Update the key selection state of the visualizer */
 	virtual void ChangeSelectionState(int32 Index, bool bIsCtrlHeld);
 
@@ -391,6 +434,12 @@ protected:
 	void OnResetToDefault();
 	bool CanResetToDefault() const;
 
+	void OnAddAttributeKey();
+	bool CanAddAttributeKey() const;
+
+	void OnDeleteAttributeKey();
+	bool CanDeleteAttributeKey() const;
+	
 	/** Select first or last spline point */
 	void OnSelectFirstLastSplinePoint(bool bFirstPoint);
 
@@ -413,6 +462,17 @@ protected:
 	
 	/** Generate the submenu containing the lock axis types */
 	void GenerateLockAxisSubMenu(FMenuBuilder& MenuBuilder) const;
+
+	/** Extends the provided MenuBuilder with an Attribute section */
+	void GenerateAttributeMenuSection(FMenuBuilder& InMenuBuilder) const;
+	
+	/** Generate the channel creator/selector widget. */
+	TSharedPtr<SWidget> GenerateChannelWidget() const;
+	TSharedPtr<SWidget> GenerateChannelCreatorWidget() const;
+	TSharedPtr<SWidget> GenerateChannelSelectorWidget() const;
+
+	/** Generate the attribute editor widget. */
+	TSharedPtr<SWidget> GenerateAttributeEditorWidget() const;
 
 	/** Helper function to set edited component we are currently editing */
 	void SetEditedSplineComponent(const USplineComponent* InSplineComponent);
@@ -467,6 +527,20 @@ protected:
 
 	FDelegateHandle DeselectedInEditorDelegateHandle;
 
+	void UpdateSharedAttributeNames() const
+	{
+		if (const USplineComponent* SplineComp = GetEditedSplineComponent())
+		{
+			SharedAttributeNames.Empty();
+			SharedAttributeNames.Add(MakeShared<FName>(NAME_None));
+			Algo::Transform(SplineComp->GetFloatPropertyChannels(), SharedAttributeNames, [](const FName& Name)
+			{
+				return MakeShared<FName>(Name);
+			});
+		}
+	}
+	mutable TArray<TSharedPtr<FName>> SharedAttributeNames;
+	
 private:
 	TSharedPtr<SSplineGeneratorPanel> SplineGeneratorPanel;
 	static TWeakPtr<SWindow> WeakExistingWindow;

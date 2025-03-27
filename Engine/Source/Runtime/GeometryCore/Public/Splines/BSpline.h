@@ -59,7 +59,6 @@ public:
 		{
 			return Window;
 		}
-
 		const float MappedParam = Base::MapToParentSpace(Parameter);
 		int32 Span = FindKnotSpan(MappedParam);
 		// For closed loop, we need to ensure the span wraps properly
@@ -119,51 +118,7 @@ public:
 		Ar << bClampEnds;
         
 	}
-	/**
-	 * Override SetParentSpaceRange to update knot vector accordingly
-	 * @param InStart - New start parameter
-	 * @param InEnd - New end parameter
-	 */
-	virtual void SetParentSpaceRange(float InStart, float InEnd) override
-	{
-		float OldStart = this->ParentStart;
-	    float OldEnd = this->ParentEnd;
-	    
-	    // Only proceed if there's an actual change
-	    if (FMath::IsNearlyEqual(OldStart, InStart) && FMath::IsNearlyEqual(OldEnd, InEnd))
-	    {
-	        return;
-	    }
-	    
-	    // Call base implementation to update the parameter range
-	    Base::SetParentSpaceRange(InStart, InEnd);
-	    
-		// Scale the knot vector regardless of mode
-		if (KnotVector.Num() >= 2)
-		{
-			// Get the current effective knot range
-			float KnotStart, KnotEnd;
-			GetKnotRange(KnotStart, KnotEnd);
-        
-			const float OldRange = KnotEnd - KnotStart;
-			const float NewRange = InEnd - InStart;
-        
-			if (!FMath::IsNearlyZero(OldRange) && !FMath::IsNearlyZero(NewRange))
-			{
-				const float Scale = NewRange / OldRange;
-				const float Offset = InStart - KnotStart * Scale;
-            
-				// Scale the knot vector in place
-				for (int32 i = 0; i < KnotVector.Num(); ++i)
-				{
-					KnotVector[i] = KnotVector[i] * Scale + Offset;
-				}
-            
-				UE_LOG(LogSpline, Verbose, TEXT("BSpline knot vector scaled from range [%f,%f] to [%f,%f]"), 
-					KnotStart, KnotEnd, InStart, InEnd);
-			}
-		}
-	}
+	
 
 	/**
 	 * Inserts a knot at the specified parameter value
@@ -231,11 +186,10 @@ public:
 			int32 Multiplicity = GetKnotMultiplicity(Parameter);
 			if (bClampEnds)
 			{
-				float KnotStart, KnotEnd;
-				GetKnotRange(KnotStart, KnotEnd);
+				FInterval1f KnotRange = GetKnotRange();
 				// If the parameter is at an endpoint and the multiplicity is already clamped,
 				// do not remove.
-				if ((FMath::IsNearlyEqual(Parameter, KnotStart) || FMath::IsNearlyEqual(Parameter, KnotEnd)) &&
+				if ((FMath::IsNearlyEqual(Parameter, KnotRange.Min) || FMath::IsNearlyEqual(Parameter, KnotRange.Max)) &&
 					Multiplicity <= (GetDegree() + 1))
 				{
 					UE_LOG(LogSpline, Warning, TEXT("Cannot remove clamped endpoint knot: %f"), Parameter);
@@ -359,41 +313,29 @@ public:
 	}
 
 	// Get the valid parameter range in knot space
-	void GetKnotRange(float& OutStart, float& OutEnd) const
+	FInterval1f GetKnotRange() const
 	{
 		if (KnotVector.Num() < 2)
 		{
-			OutStart = 0.0f;  
-			OutEnd = 1.0f;
-			return;
+			return FInterval1f(0.0f, 1.0f);
 		}
 		if (bClampEnds)
 		{
 			// For clamped B-splines, the valid range is [Degree, NumKnots - Degree - 1]
-			OutStart = KnotVector[Degree];
-			OutEnd = KnotVector[KnotVector.Num() - Degree - 1];
+			return FInterval1f(KnotVector[Degree],KnotVector[KnotVector.Num() - Degree - 1]);
 		}
 		else
 		{
 			// For unclamped B-splines, the valid range is [FirstKnot, LastKnot]
-			OutStart = KnotVector[0];
-			OutEnd = KnotVector.Last();
+			return FInterval1f(KnotVector[0], KnotVector.Last());
 		}
-	}
-
-	// Convert from normalized [0,1] to knot space
-	float ToKnotSpace(float NormalizedParam) const
-	{
-		float Start, End;
-		GetKnotRange(Start, End);
-		return FMath::Lerp(Start, End, NormalizedParam);
 	}
 
 	/** 
 	 * Evaluate nth derivative at parameter
 	 * @param Order - The derivative order (0 = position, 1 = first derivative, etc.)
 	 * @param Entries - Spline control points
-	 * @param Parameter - Parameter in normalized space [0,1]
+	 * @param Parameter - Parameter in parent space
 	 * @return nth derivative vector
 	 */
 	template<int32 Order>
@@ -414,6 +356,24 @@ public:
 		return Math::TBSplineDerivativeCalculator<ValueType, Order>::Compute(
 			Window, KnotVector, Span, MappedParam, Degree);
 	}
+	
+	virtual float GetParentSpaceMapping(float ChildSpaceParam) const override
+    {
+    	if (KnotVector.Num() < 2) return ChildSpaceParam;
+
+		float localT = this->GetKnotRange().GetT(ChildSpaceParam);
+		return this->GetParentSpaceRange().Interpolate(localT);
+    	
+    }
+
+    virtual float GetChildSpaceMapping(float ParentParam) const override
+    {
+    	if (KnotVector.Num() < 2) return ParentParam;
+
+		float localT = this->GetParentSpaceRange().GetT(ParentParam);
+		return this->GetKnotRange().Interpolate(localT);
+    	
+    }
 	
 protected:
 	int32 GetNumValuesFromKnots() const
@@ -436,29 +396,7 @@ protected:
 				   ? (NumValues + (2 * Degree) + 1) // closed loop: n + 2p + 1
 				   : (NumValues + Degree + 1);
 	}
-	virtual float GetParentSpaceMapping(float NormalizedParam) const override
-	{
-		if (KnotVector.Num() < 2) return NormalizedParam;
-
-		return ToKnotSpace(NormalizedParam);
-	}
-
-	virtual float GetNormalizedSpaceMapping(float KnotParam) const override
-	{
-		if (KnotVector.Num() < 2) return KnotParam;
-
-		float Start, End;
-		GetKnotRange(Start, End);
-
-		// Normalize the parameter
-		const float Range = End - Start;
-				
-		if (FMath::IsNearlyZero(Range))
-		{
-			return 0.0f;
-		}
-		return (KnotParam - Start) / Range;
-	}
+	
 	
 private:
 	/** Find knot span using binary search */
@@ -933,24 +871,23 @@ public:
 		Base::GetEvaluator().UpdateKnotVector(Base::Values.GetStorage().GetEntries(), Mode);
 
 		// Update the parameter range to match the new knot range
-    	float KnotStart, KnotEnd;
-    	this->GetEvaluator().GetKnotRange(KnotStart, KnotEnd);
+    	
+    	FInterval1f KnotRange = this->GetEvaluator().GetKnotRange();
     
     	// Only update if the knot range is valid
-    	if (KnotEnd > KnotStart)
+    	if (!KnotRange.IsEmpty())
     	{
-    		float CurrentStart, CurrentEnd;
-    		this->GetEvaluator().GetParentSpaceRange(CurrentStart, CurrentEnd);
-        
+    		FInterval1f CurrentRange = this->GetEvaluator().GetParentSpaceRange();
+
     		// Check if the knot range is significantly different from parameter range
     		const float Tolerance = 0.01f; // Small tolerance to avoid frequent small updates
-    		if (FMath::Abs(KnotStart - CurrentStart) > Tolerance || 
-    			FMath::Abs(KnotEnd - CurrentEnd) > Tolerance)
+    		if (FMath::Abs(KnotRange.Min - CurrentRange.Min) > Tolerance || 
+    			FMath::Abs(KnotRange.Max - CurrentRange.Max) > Tolerance)
     		{
     			// Update parameter range to match knot range
-    			this->GetEvaluator().SetParentSpaceRange(KnotStart, KnotEnd);
+    			this->GetEvaluator().SetParentSpaceRange(KnotRange);
     			UE_LOG(LogSpline, Verbose, TEXT("Updated parameter range to [%f,%f] to match knot range"),
-    				KnotStart, KnotEnd);
+    				KnotRange.Min, KnotRange.Max);
     		}
     	}
 	}
@@ -1002,6 +939,11 @@ public:
 			// For standard clamped B-spline: NumPoints - Degree
 			return NumPoints - Degree;
 		}
+	}
+
+	virtual FInterval1f GetParameterRange() const override
+	{
+		return Base::GetEvaluator().GetKnotRange();
 	}
 
 	/**

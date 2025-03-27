@@ -105,7 +105,6 @@ public:
     	// String types
     	RegisterType<FName>();
     	RegisterType<FString>();
-    	RegisterType<FText>();
     }
 };
 

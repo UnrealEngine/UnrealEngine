@@ -42,6 +42,11 @@ struct FFoo
         Foo.Serialize(Ar);
         return Ar;
     }
+
+	bool operator==(const FFoo& Other) const
+    {
+    	return Value == Other.Value;
+    }
     
 };
 

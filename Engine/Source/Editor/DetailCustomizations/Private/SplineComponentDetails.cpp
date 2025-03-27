@@ -1155,7 +1155,7 @@ void FSplinePointDetails::OnSetRotation(FRotator::FReal NewValue, ETextCommit::T
 				continue;
 			}
 
-			const FQuat CurrentRotationRelative = SplineComp->GetRotationAtSplinePoint(Index, ESplineCoordinateSpace::Local).Quaternion();
+			const FQuat CurrentRotationRelative = SplineComp->GetQuaternionAtSplinePoint(Index, ESplineCoordinateSpace::Local);
 
 			if (bEditingRotationAbsolute)
 			{
@@ -1184,13 +1184,7 @@ void FSplinePointDetails::OnSetRotation(FRotator::FReal NewValue, ETextCommit::T
 				NewRotationRelative = NewRotationRotator.Quaternion();
 			}
 
-			SplineComp->SetRotationAtSplinePoint(Index, NewRotationRelative.Rotator(), ESplineCoordinateSpace::Local);
-
-			FQuat DeltaRotate(NewRotationRelative * CurrentRotationRelative.Inverse());
-			// Rotate tangent according to delta rotation
-			FVector NewTangent = SplineComp->GetLeaveTangentAtSplinePoint(Index, ESplineCoordinateSpace::World);
-			NewTangent = DeltaRotate.RotateVector(NewTangent); // apply world-space delta rotation to world-space tangent
-			SplineComp->SetTangentAtSplinePoint(Index, NewTangent, ESplineCoordinateSpace::World, false);
+			SplineComp->SetQuaternionAtSplinePoint(Index, NewRotationRelative, ESplineCoordinateSpace::Local);
 		}
 	}
 
