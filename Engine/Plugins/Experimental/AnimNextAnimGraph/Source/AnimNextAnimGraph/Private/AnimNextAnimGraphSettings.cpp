@@ -25,7 +25,7 @@ void UAnimNextAnimGraphSettings::PostEditChangeProperty(FPropertyChangedEvent& P
 			PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(FAnimNextAssetGraphMapping, Variable) ||
 			PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(FAnimNextAssetGraphMapping, RequiredDataInterfaces))
 		{
-			LoadAndRebuildMappings();
+			LoadAndRebuildMappings(false);
 		}
 	}
 }
@@ -288,7 +288,7 @@ void UAnimNextAnimGraphSettings::GetNonNativePayloadFromGraph(const UObject* InO
 	ObjectProperty->SetObjectPropertyValue(ValuePtr, const_cast<UObject*>(InObject));
 }
 
-void UAnimNextAnimGraphSettings::OnDefaultRunGraphHostLoaded(const UAnimNextAnimationGraph* AnimationGraph)
+void UAnimNextAnimGraphSettings::OnDefaultRunGraphHostLoaded(const UAnimNextAnimationGraph* AnimationGraph, bool bLoadAsync)
 {
 	if (AnimationGraph == nullptr)
 	{
@@ -314,7 +314,7 @@ void UAnimNextAnimGraphSettings::OnDefaultRunGraphHostLoaded(const UAnimNextAnim
 		UAssetRegistryHelpers::FixupRedirectedAssetPath(IN OUT AnimationGraphSoftPath);
 #endif
 
-		AnimationGraphSoftPath.LoadAsync(FLoadSoftObjectPathAsyncDelegate::CreateLambda(
+		int32 PackageID = AnimationGraphSoftPath.LoadAsync(FLoadSoftObjectPathAsyncDelegate::CreateLambda(
 			[WeakThis = TWeakObjectPtr<UAnimNextAnimGraphSettings>(this),
 			&Mapping = *Mapping,
 			MappingIndex = Mapping.GetIndex()]
@@ -332,6 +332,11 @@ void UAnimNextAnimGraphSettings::OnDefaultRunGraphHostLoaded(const UAnimNextAnim
 					}
 				}
 			}));
+
+		if (!bLoadAsync)
+		{
+			FlushAsyncLoading(PackageID);
+		}
 	}
 }
 
@@ -414,7 +419,7 @@ void UAnimNextAnimGraphSettings::FinalizeAsyncLoad()
 	bMappingsBuiltAtLeastOnce.store(true, std::memory_order_release);
 }
 
-void UAnimNextAnimGraphSettings::LoadAndRebuildMappings()
+void UAnimNextAnimGraphSettings::LoadAndRebuildMappings(bool bLoadAsync)
 {
 	using namespace UE::AnimNext::AnimGraph;
 
@@ -427,13 +432,18 @@ void UAnimNextAnimGraphSettings::LoadAndRebuildMappings()
 	AnimGraphModule.LoadedGraphs.Reset();
 	AssetGraphMap.Reset();
 
-	DefaultRunGraphHost.ToSoftObjectPath().LoadAsync(FLoadSoftObjectPathAsyncDelegate::CreateLambda([WeakThis = TWeakObjectPtr<UAnimNextAnimGraphSettings>(this)](const FSoftObjectPath& InSoftObjectPath, UObject* InObject)
+	int32 PackageID = DefaultRunGraphHost.ToSoftObjectPath().LoadAsync(FLoadSoftObjectPathAsyncDelegate::CreateLambda([WeakThis = TWeakObjectPtr<UAnimNextAnimGraphSettings>(this), bLoadAsync](const FSoftObjectPath& InSoftObjectPath, UObject* InObject)
 		{
 			if (TStrongObjectPtr<UAnimNextAnimGraphSettings> ThisPin = WeakThis.Pin())
 			{
-				ThisPin->OnDefaultRunGraphHostLoaded(CastChecked<const UAnimNextAnimationGraph>(InObject));
+				ThisPin->OnDefaultRunGraphHostLoaded(CastChecked<const UAnimNextAnimationGraph>(InObject), bLoadAsync);
 			}
 		}));
+
+	if (!bLoadAsync)
+	{
+		FlushAsyncLoading(PackageID);
+	}
 }
 
 TArray<UClass*> UAnimNextAnimGraphSettings::GetAllowedAssetClasses()

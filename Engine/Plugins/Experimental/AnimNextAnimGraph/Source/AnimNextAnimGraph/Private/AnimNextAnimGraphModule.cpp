@@ -34,7 +34,16 @@ namespace UE::AnimNext::AnimGraph
 static FDelayedAutoRegisterHelper AutoRegisterFactoryMappings(EDelayedRegisterRunPhase::EndOfEngineInit, []
 {
 	UAnimNextAnimGraphSettings* Settings = GetMutableDefault<UAnimNextAnimGraphSettings>();
-	Settings->LoadAndRebuildMappings();
+
+#if WITH_EDITOR
+	// Async load in the editor to avoid stalling startup
+	const bool bLoadAsync = true;
+#else
+	// Outside the editor, we assume we are behind a loading screen of sorts
+	const bool bLoadAsync = false;
+#endif
+
+	Settings->LoadAndRebuildMappings(bLoadAsync);
 });
 
 void FAnimNextAnimGraphModule::StartupModule()

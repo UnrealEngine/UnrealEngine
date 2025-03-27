@@ -74,7 +74,7 @@ public:
 	void GetNonNativePayloadFromGraph(const UObject* InObject, const UAnimNextAnimationGraph* InAnimationGraph, FInstancedPropertyBag& InOutGraphPayload) const;
 
 	// Rebuild mappings (loading assets synchronously if required) for lookup
-	void LoadAndRebuildMappings();
+	void LoadAndRebuildMappings(bool bLoadAsync);
 
 	// Get the animation graph we run by default when hosting in a module
 	const UAnimNextAnimationGraph* GetDefaultRunGraphHost() const
@@ -94,7 +94,7 @@ private:
 
 	TArray<UClass*> GetAllowedAssetClassesImpl() const;
 
-	void OnDefaultRunGraphHostLoaded(const UAnimNextAnimationGraph* AnimationGraph);
+	void OnDefaultRunGraphHostLoaded(const UAnimNextAnimationGraph* AnimationGraph, bool bLoadAsync);
 	void OnMappingAnimationGraphLoaded(const UAnimNextAnimationGraph* AnimationGraph, FAnimNextAssetGraphMapping& Mapping, int32 MappingIndex);
 	void FinalizeAsyncLoad();
 	
