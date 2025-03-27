@@ -20,6 +20,11 @@ void UNetObjectGridFilter::OnInit(const FNetObjectFilterInitParams& Params)
 	AssignedObjectInfoIndices.Init(Params.CurrentMaxInternalIndex);
 
 	PerConnectionInfos.SetNum(Params.MaxConnectionCount + 1);
+
+	MinWorldPos = GetDefault<UWorldLocationsConfig>()->MinPos;
+	MaxWorldPos = GetDefault<UWorldLocationsConfig>()->MaxPos;
+
+	MaxNetCullDistance = GetDefault<UWorldLocationsConfig>()->MaxNetCullDistance;
 }
 
 void UNetObjectGridFilter::OnDeinit()
@@ -88,12 +93,10 @@ bool UNetObjectGridFilter::AddObject(uint32 ObjectIndex, FNetObjectFilterAddObje
 	PerObjectInfo.ObjectIndex = ObjectIndex;
 	PerObjectInfo.FrameCountBeforeCulling = GetFrameCountBeforeCulling(Params.ProfileName);
 
-	AddCellInfoForObject(ObjectLocationInfo, Params.InstanceProtocol);
-	
-	if (Config->MaxCullDistance > 0.0f && PerObjectInfo.GetCullDistance() > Config->MaxCullDistance)
+	if (!AddCellInfoForObject(ObjectLocationInfo, Params.InstanceProtocol))
 	{
 		// Too big an object. We expect it to be costly to move it across cells.
-		UE_LOG(LogIris, Warning, TEXT("ReplicatedObject %s cull distance %f is above the max %f. Object will become always relevant instead"), *NetRefHandleManager->PrintObjectFromIndex(ObjectIndex), PerObjectInfo.GetCullDistance(), Config->MaxCullDistance);
+		UE_LOG(LogIris, Warning, TEXT("ReplicatedObject %s cull distance %f is above the max %f. Object will become always relevant instead"), *NetRefHandleManager->PrintObjectFromIndex(ObjectIndex), PerObjectInfo.GetCullDistance(), MaxNetCullDistance);
 		RemoveObject(ObjectIndex, ObjectLocationInfo);
 		return false;
 	}
@@ -279,7 +282,7 @@ void UNetObjectGridFilter::FreeObjectInfo(uint32 Index)
 	ObjectInfos[Index] = FPerObjectInfo();
 }
 
-void UNetObjectGridFilter::AddCellInfoForObject(const FObjectLocationInfo& ObjectLocationInfo, const UE::Net::FReplicationInstanceProtocol* InstanceProtocol)
+bool UNetObjectGridFilter::AddCellInfoForObject(const FObjectLocationInfo& ObjectLocationInfo, const UE::Net::FReplicationInstanceProtocol* InstanceProtocol)
 {
 	// Called for completely new objects
 	FPerObjectInfo& PerObjectInfo = ObjectInfos[ObjectLocationInfo.GetInfoIndex()];
@@ -288,6 +291,11 @@ void UNetObjectGridFilter::AddCellInfoForObject(const FObjectLocationInfo& Objec
 	{
 		PerObjectInfo.SetCullDistance(Config->DefaultCullDistance);
 		UpdatePositionAndCullDistance(ObjectLocationInfo, PerObjectInfo, InstanceProtocol);
+	}
+
+	if (MaxNetCullDistance > 0.0f && PerObjectInfo.GetCullDistance() > MaxNetCullDistance)
+	{
+		return false;
 	}
 
 	FCellBox NewCellBox;
@@ -314,6 +322,8 @@ void UNetObjectGridFilter::AddCellInfoForObject(const FObjectLocationInfo& Objec
 			}
 		}
 	}
+
+	return true;
 }
 
 void UNetObjectGridFilter::RemoveCellInfoForObject(const FObjectLocationInfo& ObjectLocationInfo)
@@ -475,13 +485,18 @@ void UNetObjectGridFilter::UpdatePositionAndCullDistance(const UNetObjectGridFil
 
 void UNetObjectGridFilter::CalculateCellBox(const UNetObjectGridFilter::FPerObjectInfo& PerObjectInfo, UNetObjectGridFilter::FCellBox& OutCellBox)
 {
-	const double CullDistance = PerObjectInfo.GetCullDistance();
+	// Clamp culldistance to sane value if MaxNetCullDistance is set.
+	const double CullDistance = FMath::Min(FMath::Max(PerObjectInfo.GetCullDistance(), MaxNetCullDistance), PerObjectInfo.GetCullDistance());
 	const FVector Position = PerObjectInfo.Position;
 
 	ensureMsgf(!Position.ContainsNaN(), TEXT("Calculating grid cell box based off a position with a NaN for object: %s"), ToCStr(NetRefHandleManager->PrintObjectFromIndex(PerObjectInfo.ObjectIndex)));
 
 	FVector MinPosition = Position - CullDistance;
 	FVector MaxPosition = Position + CullDistance;
+
+	// Clamp cells to the worldsize.
+	MinPosition = MinPosition.ComponentMax(MinWorldPos);
+	MaxPosition = MaxPosition.ComponentMin(MaxWorldPos);
 
 	const int64 MinX = FPlatformMath::FloorToInt(MinPosition.X/Config->CellSizeX);
 	const int64 MinY = FPlatformMath::FloorToInt(MinPosition.Y/Config->CellSizeY);

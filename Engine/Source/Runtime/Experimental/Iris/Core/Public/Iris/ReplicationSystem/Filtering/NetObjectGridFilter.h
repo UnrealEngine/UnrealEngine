@@ -62,10 +62,6 @@ public:
 	UPROPERTY(Config)
 	float CellSizeY = 20000.0f;
 
-	/** Objects with larger sqrt(NetCullDistanceSqr) will be rejected. Disabled when value is zero. */
-	UPROPERTY(Config)
-	float MaxCullDistance = 0.0f;
-
 	/** Objects without a NetCullDistanceSquared property will assume to have this value but squared unless there's a cull distance override. */
 	UPROPERTY(Config)
 	float DefaultCullDistance = 15000.0f;
@@ -125,7 +121,7 @@ protected:
 		uint32 GetInfoIndex() const		{ return (uint32(Data[3]) << 16U) | uint32(Data[2]); }
 	};
 
-	IRISCORE_API void AddCellInfoForObject(const FObjectLocationInfo& ObjectInfo, const UE::Net::FReplicationInstanceProtocol* InstanceProtocol);
+	IRISCORE_API bool AddCellInfoForObject(const FObjectLocationInfo& ObjectInfo, const UE::Net::FReplicationInstanceProtocol* InstanceProtocol);
 	IRISCORE_API void RemoveCellInfoForObject(const FObjectLocationInfo& ObjectInfo);
 	IRISCORE_API void UpdateCellInfoForObject(const FObjectLocationInfo& ObjectInfo, const UE::Net::FReplicationInstanceProtocol* InstanceProtocol);
 
@@ -287,6 +283,11 @@ private:
 
 	// Cached state from UpdateCellInfoForObject().
 	FDebugUpdateCellInfo DebugUpdateCellInfo;
+
+	/** World boundaries (min and max position). */
+	FVector MinWorldPos;
+	FVector MaxWorldPos;
+	float MaxNetCullDistance = 0.f;
 };
 
 /**

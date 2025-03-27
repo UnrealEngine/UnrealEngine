@@ -202,6 +202,7 @@ public:
 			FWorldLocations& WorldLocations = ReplicationSystemInternal.GetWorldLocations();
 			FWorldLocationsInitParams InitParams;
 			InitParams.MaxInternalNetRefIndex = CurrentMaxInternalNetRefIndex;
+			InitParams.ReplicationSystem = ReplicationSystem;
 			WorldLocations.Init(InitParams);
 		}
 	

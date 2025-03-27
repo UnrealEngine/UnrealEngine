@@ -2,6 +2,9 @@
 
 #include "Iris/ReplicationSystem/WorldLocations.h"
 #include "Iris/Core/IrisMemoryTracker.h"
+#include "Iris/Core/IrisLog.h"
+#include "Iris/ReplicationSystem/ReplicationSystem.h"
+#include "Iris/ReplicationSystem/ReplicationSystemInternal.h"
 #include "Iris/ReplicationSystem/NetRefHandleManager.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(WorldLocations)
@@ -21,6 +24,9 @@ void FWorldLocations::Init(const FWorldLocationsInitParams& InitParams)
 
 	MinWorldPos = GetDefault<UWorldLocationsConfig>()->MinPos;
 	MaxWorldPos = GetDefault<UWorldLocationsConfig>()->MaxPos;
+	MaxNetCullDistance = GetDefault<UWorldLocationsConfig>()->MaxNetCullDistance;
+	
+	NetRefHandleManager = &InitParams.ReplicationSystem->GetReplicationSystemInternal()->GetNetRefHandleManager();
 }
 
 void FWorldLocations::PostSendUpdate()
@@ -97,9 +103,18 @@ void FWorldLocations::SetObjectInfo(UE::Net::Private::FInternalNetRefIndex Objec
 
 	const FVector ClampedLoc = ClampPositionToBoundary(Location);
 	
-	const bool bHasInfoChanged = ObjectsWithDirtyInfo.GetBit(ObjectIndex) || TargetObjectInfo.WorldLocation != ClampedLoc || TargetObjectInfo.CullDistance != NetCullDistance;
+	const bool bHasCullDistanceChanged = TargetObjectInfo.CullDistance != NetCullDistance;
+	const bool bHasInfoChanged = ObjectsWithDirtyInfo.GetBit(ObjectIndex) || TargetObjectInfo.WorldLocation != ClampedLoc || bHasCullDistanceChanged;
 
 	TargetObjectInfo.WorldLocation = ClampedLoc;
+
+	// For now we just warn, this will be clamped by filter.
+	if (bHasCullDistanceChanged && MaxNetCullDistance > 0.f && NetCullDistance > MaxNetCullDistance)
+	{
+		UE_LOG(LogIrisNetCull, Verbose, TEXT("FWorldLocations::SetObjectInfo ReplicatedObject %s cull distance %f is above the max %f. Consider making object always relevant instead"), *NetRefHandleManager->PrintObjectFromIndex(ObjectIndex), NetCullDistance, MaxNetCullDistance);
+		ensureMsgf(false, TEXT("FWorldLocations::SetObjectInfo ReplicatedObject %s cull distance %f is above the max %f. Consider making object always relevant instead"), *NetRefHandleManager->PrintObjectFromIndex(ObjectIndex), NetCullDistance, MaxNetCullDistance);
+	}
+
 	TargetObjectInfo.CullDistance = NetCullDistance;
 
 	ObjectsWithDirtyInfo.OrBitValue(ObjectIndex, bHasInfoChanged);
@@ -111,9 +126,16 @@ bool FWorldLocations::SetCullDistanceOverride(UE::Net::Private::FInternalNetRefI
 
 	if (ValidInfoIndexes.IsBitSet(ObjectIndex))
 	{
-		//TODO: Check for zero or clamp down on huge values ?
+		// TODO: Check for zero or clamp down on huge values ?
 		if (GetObjectInfo(ObjectIndex).CullDistanceOverride != CullDistance)
 		{
+			// For now we just warn, this will be clamped by filter.
+			if (MaxNetCullDistance > 0.f && CullDistance > MaxNetCullDistance)
+			{
+				UE_LOG(LogIrisNetCull, Verbose, TEXT("FWorldLocations::SetCullDistanceOverride ReplicatedObject %s cull distance %f is above the max %f. Consider making object always relevant instead"), *NetRefHandleManager->PrintObjectFromIndex(ObjectIndex), CullDistance, MaxNetCullDistance);	
+				ensureMsgf(false, TEXT("FWorldLocations::SetCullDistanceOverride ReplicatedObject %s cull distance %f is above the max %f. Consider making object always relevant instead"), *NetRefHandleManager->PrintObjectFromIndex(ObjectIndex), CullDistance, MaxNetCullDistance);	
+			}
+
 			GetObjectInfo(ObjectIndex).CullDistanceOverride = CullDistance;
 			ObjectsWithDirtyInfo.SetBitValue(ObjectIndex, true);
 		}

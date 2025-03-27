@@ -9,9 +9,12 @@
 #include "Math/Vector.h"
 #include "WorldLocations.generated.h"
 
+class UReplicationSystem;
+
 namespace UE::Net::Private
 {
 	typedef uint32 FInternalNetRefIndex;
+	class FNetRefHandleManager;
 }
 
 /**
@@ -30,6 +33,10 @@ public:
 	/** All world positions will be clamped to MinPos and MaxPos. */
 	UPROPERTY(Config)
 	FVector MaxPos = { +0.5f * 2097152.0f, +0.5f * 2097152.0f, +0.5f * 2097152.0f };
+
+	/** We will issue a warning if user sets a higher NetCullDistance or NetCullDistanceOverride than the MaxNetCullDistance. */
+	UPROPERTY(Config)
+	float MaxNetCullDistance = 150000.f;
 };
 
 namespace UE::Net
@@ -37,6 +44,8 @@ namespace UE::Net
 
 struct FWorldLocationsInitParams
 {
+	TObjectPtr<UReplicationSystem> ReplicationSystem = nullptr;
+
 	UE::Net::Private::FInternalNetRefIndex MaxInternalNetRefIndex = 0;
 
 	/** How many world info storage slots to preallocate. */
@@ -203,9 +212,12 @@ private:
 
 	TNetChunkedArray<FObjectInfo, StorageElementsPerChunk> StoredObjectInfo;
 
+	const UE::Net::Private::FNetRefHandleManager* NetRefHandleManager = nullptr;
+
 	/** World boundaries (min and max position). */
 	FVector MinWorldPos;
 	FVector MaxWorldPos;
+	float MaxNetCullDistance;
 
 	/** Controls if the dirty list can be modified */
 	bool bLockdownDirtyList = false;
