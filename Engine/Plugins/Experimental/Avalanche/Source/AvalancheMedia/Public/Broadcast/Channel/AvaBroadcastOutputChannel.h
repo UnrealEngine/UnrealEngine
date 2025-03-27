@@ -18,6 +18,7 @@ class FWidgetRenderer;
 class SAvaBroadcastPlaceholderWidget;
 class SVirtualWindow;
 class SWidget;
+class UAvaBroadcast;
 class UAvaPlayableGroup;
 class UMediaCapture;
 class UMediaOutput;
@@ -70,7 +71,11 @@ struct AVALANCHEMEDIA_API FAvaBroadcastOutputChannel
 public:
 	FAvaBroadcastOutputChannel() = default;
 	FAvaBroadcastOutputChannel(ENoInit NoInit);
-	explicit FAvaBroadcastOutputChannel(FAvaBroadcastProfile* InProfile) : Profile(InProfile) {}
+
+	UE_DEPRECATED(5.6, "Use constructor with profile name and broadcast.")
+	explicit FAvaBroadcastOutputChannel(FAvaBroadcastProfile* InProfile);
+	
+	explicit FAvaBroadcastOutputChannel(FName InProfileName, UAvaBroadcast* InBroadcast);
 	~FAvaBroadcastOutputChannel();
 
 	void ReleasePlaceholderResources();
@@ -137,9 +142,14 @@ public:
 	 * Propagates the configuration change accordingly.
 	 */
 	void OnMediaOutputModified(UMediaOutput* InMediaOutput);
-	
-	void PostLoadMediaOutputs(bool bInIsProfileActive, FAvaBroadcastProfile* InProfile);
 
+	void SetProfileName(FName InProfileName);
+	
+	UE_DEPRECATED(5.6, "Use version with profile name and broadcast.")
+	void PostLoadMediaOutputs(bool bInIsProfileActive, FAvaBroadcastProfile* InProfile);
+	
+	void PostLoadMediaOutputs(bool bInIsProfileActive, FName InProfileName, UAvaBroadcast* InBroadcast);
+	
 	void UpdateRenderTarget(UAvaPlayableGroup* InPlayableGroup, UTextureRenderTarget2D* InRenderTarget);
 	void UpdateAudioDevice(const FAudioDeviceHandle& InAudioDeviceHandle);
 	UAvaPlayableGroup* GetLastActivePlayableGroup() const;
@@ -246,8 +256,12 @@ protected:
 	// Extra render target to perform alpha inversion needed to mimic scene rendering.
 	UPROPERTY(Transient)
 	TObjectPtr<UTextureRenderTarget2D> PlaceholderRenderTargetTmp;
-	
-	FAvaBroadcastProfile* Profile = nullptr;
+
+	/** Profile name owning this channel. */
+	FName ProfileName;
+
+	/** Broadcast object owning this channel. */
+	TWeakObjectPtr<UAvaBroadcast> ParentBroadcastWeak;
 	
 	/**
 	 * Last Active Playable group associated with the current render target.

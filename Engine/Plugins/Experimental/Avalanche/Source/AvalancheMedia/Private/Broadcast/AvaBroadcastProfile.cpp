@@ -38,12 +38,24 @@ UAvaBroadcast& FAvaBroadcastProfile::GetBroadcast() const
 	return ensure(ParentBroadcast) ? *ParentBroadcast : UAvaBroadcast::Get();
 }
 
+void FAvaBroadcastProfile::SetProfileName(FName InProfileName)
+{
+	if (ProfileName != InProfileName)
+	{
+		ProfileName = InProfileName;
+		for (FAvaBroadcastOutputChannel& Channel : Channels)
+		{
+			Channel.SetProfileName(InProfileName);
+		}
+	}
+}
+
 void FAvaBroadcastProfile::CopyProfiles(const FAvaBroadcastProfile& InSourceProfile, FAvaBroadcastProfile& OutTargetProfile)
 {
 	OutTargetProfile.Channels.Empty(InSourceProfile.Channels.Num());
 	for (const FAvaBroadcastOutputChannel& SourceChannel : InSourceProfile.Channels)
 	{
-		FAvaBroadcastOutputChannel& TargetChannel = OutTargetProfile.Channels.Add_GetRef(FAvaBroadcastOutputChannel(&OutTargetProfile));
+		FAvaBroadcastOutputChannel& TargetChannel = OutTargetProfile.Channels.Add_GetRef(FAvaBroadcastOutputChannel(OutTargetProfile.GetName(), &OutTargetProfile.GetBroadcast()));
 		TargetChannel.SetChannelIndex(SourceChannel.GetChannelIndex());
 		
 		FAvaBroadcastOutputChannel::DuplicateChannel(SourceChannel, TargetChannel);
@@ -123,7 +135,7 @@ void FAvaBroadcastProfile::PostLoadProfile(bool bInIsProfileActive, UAvaBroadcas
 	for (FAvaBroadcastOutputChannel& Channel : Channels)
 	{
 		UE::AvaBroadcastProfile::Private::ConditionalSetChannelIndex(Channel, Index++);
-		Channel.PostLoadMediaOutputs(bInIsProfileActive, this);
+		Channel.PostLoadMediaOutputs(bInIsProfileActive, ProfileName, InBroadcast);
 	}
 
 	ResolveChannels();
@@ -191,7 +203,7 @@ FAvaBroadcastOutputChannel& FAvaBroadcastProfile::AddChannel(FName InChannelName
 		Broadcast.GetOrAddChannelName(ChannelNameIndex);
 	}
 
-	FAvaBroadcastOutputChannel& Channel = Channels.Add_GetRef(FAvaBroadcastOutputChannel(this));
+	FAvaBroadcastOutputChannel& Channel = Channels.Add_GetRef(FAvaBroadcastOutputChannel(ProfileName, &GetBroadcast()));
 	Channel.SetChannelIndex(ChannelNameIndex);
 	Channel.UpdateChannelResources(Broadcast.GetCurrentProfileName() == GetName());
 	

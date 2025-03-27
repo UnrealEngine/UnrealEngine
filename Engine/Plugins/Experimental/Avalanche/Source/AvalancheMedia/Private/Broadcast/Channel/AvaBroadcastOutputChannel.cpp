@@ -67,6 +67,21 @@ FAvaBroadcastOutputChannel::FAvaBroadcastOutputChannel(ENoInit NoInit)
 {
 }
 
+FAvaBroadcastOutputChannel::FAvaBroadcastOutputChannel(FAvaBroadcastProfile* InProfile)
+	: FAvaBroadcastOutputChannel(
+		InProfile ? InProfile->GetName() : NAME_None,
+		InProfile ? &InProfile->GetBroadcast() : &UAvaBroadcast::Get())
+{
+	
+}
+
+FAvaBroadcastOutputChannel::FAvaBroadcastOutputChannel(FName InProfileName, UAvaBroadcast* InBroadcast)
+	: ProfileName(InProfileName)
+	, ParentBroadcastWeak(InBroadcast)
+{
+	
+}
+
 namespace UE::AvaMedia::Private
 {
 	EMediaCaptureOverrunAction GetCaptureOverrunAction()
@@ -276,18 +291,18 @@ EAvaBroadcastChannelType FAvaBroadcastOutputChannel::GetChannelType() const
 
 FName FAvaBroadcastOutputChannel::GetProfileName() const
 {
-	// Note: during the migration towards a non-singleton UAvaBroadcast,
-	// a fallback path to the singleton is kept, but it has an ensure to try and catch
-	// the code paths that lead to this.
-	return ensure(Profile) ? Profile->GetName() : UAvaBroadcast::Get().GetCurrentProfile().GetName();
+	return ProfileName;
 }
 
 FAvaBroadcastProfile& FAvaBroadcastOutputChannel::GetProfile() const
 {
-	// Note: during the migration towards a non-singleton UAvaBroadcast,
+	// Note: During the migration towards a non-singleton UAvaBroadcast,
 	// a fallback path to the singleton is kept, but it has an ensure to try and catch
 	// the code paths that lead to this.
-	return ensure(Profile) ? *Profile : UAvaBroadcast::Get().GetCurrentProfile();
+	ensure(ParentBroadcastWeak.IsValid()); 
+	UAvaBroadcast& Broadcast = ParentBroadcastWeak.IsValid() ? *ParentBroadcastWeak.Get() : UAvaBroadcast::Get();
+	FAvaBroadcastProfile& Profile = Broadcast.GetProfile(ProfileName);
+	return Profile.IsValidProfile() ? Profile : Broadcast.GetCurrentProfile();
 }
 
 EAvaBroadcastChannelState FAvaBroadcastOutputChannel::RefreshState()
@@ -668,8 +683,7 @@ bool FAvaBroadcastOutputChannel::StartChannelBroadcast()
 		const TArray<UMediaOutput*> RemoteMediaOutputs = GetRemoteMediaOutputs();
 		if (!RemoteMediaOutputs.IsEmpty())
 		{
-			const FString ProfileName = GetProfileName().ToString();
-			Module.GetPlaybackClient().RequestBroadcast(ProfileName, GetChannelName(), RemoteMediaOutputs, EAvaBroadcastAction::Start);
+			Module.GetPlaybackClient().RequestBroadcast(ProfileName.ToString(), GetChannelName(), RemoteMediaOutputs, EAvaBroadcastAction::Start);
 		}
 	}
 
@@ -774,8 +788,7 @@ void FAvaBroadcastOutputChannel::StopChannelBroadcast()
 		const TArray<UMediaOutput*> RemoteMediaOutputs = GetRemoteMediaOutputs();
 		if (!RemoteMediaOutputs.IsEmpty())
 		{
-			const FString ProfileName = GetProfileName().ToString();
-			Module.GetPlaybackClient().RequestBroadcast(ProfileName, GetChannelName(), RemoteMediaOutputs, EAvaBroadcastAction::Stop);
+			Module.GetPlaybackClient().RequestBroadcast(ProfileName.ToString(), GetChannelName(), RemoteMediaOutputs, EAvaBroadcastAction::Stop);
 		}
 	}
 
@@ -903,9 +916,8 @@ void FAvaBroadcastOutputChannel::OnMediaOutputModified(UMediaOutput* InMediaOutp
 	IAvaMediaModule& AvaMediaModule = IAvaMediaModule::Get();
 	if (IsMediaOutputRemote(InMediaOutput) && AvaMediaModule.IsPlaybackClientStarted())
 	{
-		const FString ProfileName = GetProfileName().ToString();
 		IAvaPlaybackClient& PlaybackClient = AvaMediaModule.GetPlaybackClient();
-		PlaybackClient.RequestBroadcast(ProfileName, GetChannelName(), GetRemoteMediaOutputs(), EAvaBroadcastAction::UpdateConfig);
+		PlaybackClient.RequestBroadcast(ProfileName.ToString(), GetChannelName(), GetRemoteMediaOutputs(), EAvaBroadcastAction::UpdateConfig);
 	}
 	else
 	{
@@ -914,9 +926,21 @@ void FAvaBroadcastOutputChannel::OnMediaOutputModified(UMediaOutput* InMediaOutp
 	}
 }
 
+void FAvaBroadcastOutputChannel::SetProfileName(FName InProfileName)
+{
+	ProfileName = InProfileName;	
+}
+
 void FAvaBroadcastOutputChannel::PostLoadMediaOutputs(bool bInIsProfileActive, FAvaBroadcastProfile* InProfile)
 {
-	Profile = InProfile;
+	PostLoadMediaOutputs(bInIsProfileActive, InProfile ? InProfile->GetName() : NAME_None,
+		InProfile ? &InProfile->GetBroadcast() : &UAvaBroadcast::Get());
+}
+
+void FAvaBroadcastOutputChannel::PostLoadMediaOutputs(bool bInIsProfileActive, FName InProfileName, UAvaBroadcast* InBroadcast)
+{
+	ProfileName = InProfileName;
+	ParentBroadcastWeak = InBroadcast;
 	
 	// Create missing output infos (legacy support)
 	if (MediaOutputInfos.Num() != MediaOutputs.Num())

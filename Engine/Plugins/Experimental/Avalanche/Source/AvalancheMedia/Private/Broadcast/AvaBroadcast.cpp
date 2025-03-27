@@ -265,7 +265,7 @@ bool UAvaBroadcast::RenameProfile(FName InProfileName, FName InNewProfileName)
 	{
 		FAvaBroadcastProfile Profile = MoveTemp(Profiles[InProfileName]);
 		Profiles.Remove(InProfileName);
-		Profile.ProfileName = InNewProfileName;
+		Profile.SetProfileName(InNewProfileName);
 		Profiles.Add(InNewProfileName, MoveTemp(Profile));
 		
 		if (CurrentProfile == InProfileName)
@@ -700,7 +700,7 @@ void UAvaBroadcast::UpdateProfileNames()
 {
 	for (TPair<FName, FAvaBroadcastProfile>& Pair : Profiles)
 	{
-		Pair.Value.ProfileName = Pair.Key;
+		Pair.Value.SetProfileName(Pair.Key);
 	}
 }
 

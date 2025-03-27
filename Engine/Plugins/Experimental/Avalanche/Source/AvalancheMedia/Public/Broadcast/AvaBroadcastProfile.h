@@ -23,6 +23,8 @@ public:
 
 	FName GetName() const { return ProfileName; }
 	UAvaBroadcast& GetBroadcast() const;
+
+	void SetProfileName(FName InProfileName);
 	
 	static void CopyProfiles(const FAvaBroadcastProfile& InSourceProfile, FAvaBroadcastProfile& OutTargetProfile);
 	
