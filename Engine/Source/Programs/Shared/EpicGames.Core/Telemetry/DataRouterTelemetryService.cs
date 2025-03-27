@@ -353,6 +353,8 @@ namespace EpicGames.Core.Telemetry
 
 		private readonly Timer _autoFlushTimer = new Timer();
 
+		private Task<HttpResponseMessage> InitialHeadRequest;
+
 		/// <summary>
 		/// Length of an empty data router post when serialized to json
 		/// </summary>
@@ -409,6 +411,7 @@ namespace EpicGames.Core.Telemetry
 			HttpClient = inHttpClient;
 			BaseAddress = inBaseAddress;
 			SetHttpClientHeaders();
+			InitialHeadRequest = HeadRequestAsync();
 
 			_autoFlushTimer.Interval = AutoFlushIntervalMilliseconds;
 			_autoFlushTimer.Elapsed += AutoFlushEventsAsync;
@@ -511,13 +514,24 @@ namespace EpicGames.Core.Telemetry
 		}
 
 		/// <summary>
+		/// Async function to issue a single async head request
+		/// </summary>
+		/// <returns>Http responce</returns>
+		private async Task<HttpResponseMessage> HeadRequestAsync()
+		{
+			using HttpRequestMessage headRequest = new HttpRequestMessage(HttpMethod.Head, $"{BaseAddress}");
+			return await Task.Run(async () => await HttpClient.SendAsync(headRequest));
+		}
+
+		/// <summary>
 		/// Async function to flush events
 		/// </summary>
 		/// <returns></returns>
 		public virtual async Task FlushEventsAsync()
 		{
 			ConcurrentDictionary<string, DataRouterPost> posts = new ConcurrentDictionary<string, DataRouterPost>();
-			foreach (DataRouterEvent eventData in EventsQueue)
+			DataRouterEvent? eventData;
+			while (EventsQueue.TryDequeue(out eventData))
 			{
 				string requestUri = eventData.GetUrlParameters();
 				if (!posts.ContainsKey(requestUri))
@@ -528,10 +542,8 @@ namespace EpicGames.Core.Telemetry
 					}
 				}
 
-				posts[requestUri].Events.Add(eventData);
+				posts[requestUri].Events.Add((DataRouterEvent)eventData);
 			}
-
-			EventsQueue.Clear();
 
 			if (IsDryRun)
 			{

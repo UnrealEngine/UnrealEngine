@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Net.Http;
 using System.Text.Json.Serialization;
+using System.Threading.Tasks;
 using EpicGames.Core;
 using EpicGames.Core.Telemetry;
 using UnrealBuildBase;
@@ -188,29 +189,24 @@ namespace UnrealBuildTool
 
 	internal class TelemetryEndpoint
 	{
-		readonly Lazy<DataRouterTelemetryService> _service;
-		readonly Lazy<HttpClient> _httpClient;
+		readonly DataRouterTelemetryService _service;
+		readonly HttpClient _httpClient;
 		readonly Uri _baseAddress;
 		readonly string _appId;
 		readonly Lazy<TelemetryMetadata> _metadata;
 
-		public TelemetryEndpoint(Lazy<HttpClient> httpClient, Uri baseAddress, string appId, Lazy<TelemetryMetadata> metadata)
+		public TelemetryEndpoint(HttpClient httpClient, Uri baseAddress, string appId, Lazy<TelemetryMetadata> metadata)
 		{
 			_httpClient = httpClient;
 			_baseAddress = baseAddress;
 			_appId = appId;
 			_metadata = metadata;
-			_service = new(() =>
-			{
-				DataRouterTelemetryService service = new(_httpClient.Value, _baseAddress);
-				//service.IsDryRun = false;
-				return service;
-			});
+			_service = new(_httpClient, _baseAddress);
 		}
 
-		public void FlushEvents() => _service.Value.FlushEvents();
+		public async Task FlushEventsAsync() => await _service.FlushEventsAsync();
 
-		public void RecordEvent(TelemetryEvent eventData) => _service.Value.RecordEvent(eventData.CloneWithMetadata(_appId, _metadata.Value));
+		public void RecordEvent(TelemetryEvent eventData) => _service.RecordEvent(eventData.CloneWithMetadata(_appId, _metadata.Value));
 	}
 
 	internal readonly struct TelemetryMetadata
@@ -387,7 +383,7 @@ namespace UnrealBuildTool
 			{
 				Uri baseAddress = new($"{apiServerET}{apiEndpointET}");
 				Tuple<Uri, string> key = new(baseAddress, apiKeyET);
-				_endpoints.GetOrAdd(key, _ => new TelemetryEndpoint(_httpClient, baseAddress, apiKeyET, _metadata));
+				_endpoints.GetOrAdd(key, new TelemetryEndpoint(_httpClient.Value, baseAddress, apiKeyET, _metadata));
 				return true;
 			}
 
@@ -417,10 +413,13 @@ namespace UnrealBuildTool
 		/// <inheritdoc/>
 		public void FlushEvents()
 		{
+			List<Task> flushTasks = new List<Task>();
+
 			foreach (KeyValuePair<Tuple<Uri, string>, TelemetryEndpoint> endpoint in _endpoints)
 			{
-				endpoint.Value.FlushEvents();
+				flushTasks.Add(endpoint.Value.FlushEventsAsync());
 			}
+			Task.WaitAll(flushTasks.ToArray());
 		}
 		#endregion
 
