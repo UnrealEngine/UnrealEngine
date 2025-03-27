@@ -1268,7 +1268,7 @@ void UPrimitiveComponent::Serialize(FArchive& Ar)
 		}
 		
 		Ar << MoveIgnoreMask;
-		
+
 		MigratePhysicsState(Ar);
 	}
 #endif
@@ -1317,7 +1317,8 @@ void UPrimitiveComponent::MigratePhysicsState(FArchive& Ar)
 			return;
 		}
 
-		if (ObjMigrationRecvType == EObjectMigrationRecvType::ReturnedLoan)
+		const bool bFinishedDestroy = HasAnyFlags(EObjectFlags::RF_MirroredGarbage);
+		if (ObjMigrationRecvType == EObjectMigrationRecvType::ReturnedLoan || bFinishedDestroy)
 		{
 			return;
 		}
