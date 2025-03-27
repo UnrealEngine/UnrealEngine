@@ -105,6 +105,7 @@ UMassLookAtProcessor::UMassLookAtProcessor()
 void UMassLookAtProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
 	EntityQuery_Conditional.AddRequirement<FMassLookAtFragment>(EMassFragmentAccess::ReadWrite);
+	EntityQuery_Conditional.AddRequirement<FMassLookAtTargetOffsetFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Optional);
 	EntityQuery_Conditional.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery_Conditional.AddRequirement<FMassMoveTargetFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Optional);
 	EntityQuery_Conditional.AddRequirement<FMassZoneGraphLaneLocationFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Optional);
@@ -133,6 +134,7 @@ void UMassLookAtProcessor::Execute(FMassEntityManager& EntityManager, FMassExecu
 			const UZoneGraphSubsystem& ZoneGraphSubsystem = Context.GetSubsystemChecked<UZoneGraphSubsystem>();
 
 			const TArrayView<FMassLookAtFragment> LookAtList = Context.GetMutableFragmentView<FMassLookAtFragment>();
+			const TConstArrayView<FMassLookAtTargetOffsetFragment> EyeOffsetList = Context.GetFragmentView<FMassLookAtTargetOffsetFragment>();
 			const TConstArrayView<FTransformFragment> TransformList = Context.GetFragmentView<FTransformFragment>();
 			const TConstArrayView<FMassMoveTargetFragment> MoveTargetList = Context.GetFragmentView<FMassMoveTargetFragment>();
 			const TConstArrayView<FMassZoneGraphLaneLocationFragment> ZoneGraphLocationList = Context.GetFragmentView<FMassZoneGraphLaneLocationFragment>();
@@ -300,7 +302,17 @@ void UMassLookAtProcessor::FindNewGazeTarget(const UMassNavigationSubsystem& Mas
 
 				// TargetTag is added through the LookAtTargetTrait and Transform was added with it
 				const FTransformFragment& TargetTransform = EntityView.GetFragmentData<FTransformFragment>();
-				const FVector TargetLocation = TargetTransform.GetTransform().GetLocation() + GetDefault<UMassLookAtSettings>()->GetDefaultTargetLocationOffset();
+				FVector LocationOffset;
+				if (const FMassLookAtTargetOffsetFragment* OffsetFragment = EntityView.GetFragmentDataPtr<FMassLookAtTargetOffsetFragment>())
+				{
+					LocationOffset = OffsetFragment->Offset;
+				}
+				else
+				{
+					LocationOffset = GetDefault<UMassLookAtSettings>()->GetDefaultTargetLocationOffset();
+				}
+
+				const FVector TargetLocation = TargetTransform.GetTransform().TransformPosition(LocationOffset);
 				FVector Direction = (TargetLocation - Location).GetSafeNormal();
 				Direction = InTransform.InverseTransformVector(Direction);
 
@@ -412,11 +424,21 @@ void UMassLookAtProcessor::UpdateLookAtTrackedEntity(const FMassEntityManager& E
 	{
 		if (const FTransformFragment* TargetTransform = EntityManager.GetFragmentDataPtr<FTransformFragment>(LookAt.TrackedEntity))
 		{
+			FVector LocationOffset;
+			if (const FMassLookAtTargetOffsetFragment* OffsetFragment = EntityManager.GetFragmentDataPtr<FMassLookAtTargetOffsetFragment>(LookAt.TrackedEntity))
+			{
+				LocationOffset = OffsetFragment->Offset;
+			}
+			else
+			{
+				LocationOffset = GetDefault<UMassLookAtSettings>()->GetDefaultTargetLocationOffset();
+			}
+
 			const FVector AgentPosition = Transform.GetLocation();
-			const FVector TargetLocation = TargetTransform->GetTransform().GetLocation();
+			const FVector TargetLocation = TargetTransform->GetTransform().TransformPosition(LocationOffset);
 			const FVector NewGlobalDirection = (TargetLocation - AgentPosition).GetSafeNormal();
 			LookAt.Direction = Transform.InverseTransformVector(NewGlobalDirection);
-			LookAt.MainTargetLocation = TargetLocation + GetDefault<UMassLookAtSettings>()->GetDefaultTargetLocationOffset();
+			LookAt.MainTargetLocation = TargetLocation;
 
 #if WITH_MASSGAMEPLAY_DEBUG
 			if (bDisplayDebug)
@@ -438,11 +460,22 @@ bool UMassLookAtProcessor::UpdateGazeTrackedEntity(const FMassEntityManager& Ent
 	{
 		if (const FTransformFragment* TargetTransform = EntityManager.GetFragmentDataPtr<FTransformFragment>(LookAt.GazeTrackedEntity))
 		{
+			FVector LocationOffset;
+			if (const FMassLookAtTargetOffsetFragment* OffsetFragment = EntityManager.GetFragmentDataPtr<FMassLookAtTargetOffsetFragment>(LookAt.GazeTrackedEntity))
+			{
+				LocationOffset = OffsetFragment->Offset;
+			}
+			else
+			{
+				LocationOffset = GetDefault<UMassLookAtSettings>()->GetDefaultTargetLocationOffset();
+			}
+
 			const FVector AgentPosition = Transform.GetLocation();
-			const FVector TargetLocation = TargetTransform->GetTransform().GetLocation();
+			const FVector TargetLocation = TargetTransform->GetTransform().TransformPosition(LocationOffset);
 			const FVector NewGlobalDirection = (TargetLocation - AgentPosition).GetSafeNormal();
 			LookAt.GazeDirection = Transform.InverseTransformVector(NewGlobalDirection);
-			LookAt.GazeTargetLocation = TargetLocation + GetDefault<UMassLookAtSettings>()->GetDefaultTargetLocationOffset();
+			LookAt.GazeTargetLocation = TargetLocation;
+
 			bHasTarget = true;
 			
 #if WITH_MASSGAMEPLAY_DEBUG

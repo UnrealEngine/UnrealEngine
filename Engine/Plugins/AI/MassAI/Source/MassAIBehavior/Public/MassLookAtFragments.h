@@ -35,6 +35,25 @@ enum class EMassLookAtGazeMode : uint8
 };
 
 /**
+ * Fragment providing additional offset that could be used by look at processors to get more accurate locations
+ */
+USTRUCT()
+struct MASSAIBEHAVIOR_API FMassLookAtTargetOffsetFragment : public FMassFragment
+{
+	GENERATED_BODY()
+
+	FMassLookAtTargetOffsetFragment() = default;
+	explicit FMassLookAtTargetOffsetFragment(const FVector& Offset)
+		: Offset(Offset)
+	{
+	}
+
+	/** Offset in local space to add to the target transform to get the final location */
+	UPROPERTY(Transient)
+	FVector Offset = FVector::ZeroVector;
+};
+
+/**
  * Struct that holds all parameters of the current entity look at 
  */
 USTRUCT()
