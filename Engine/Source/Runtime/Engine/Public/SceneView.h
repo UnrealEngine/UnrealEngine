@@ -241,6 +241,9 @@ struct FSceneViewInitOptions : public FSceneViewProjectionData
 	/** Whether this view is being used to render a planar reflection. */
 	bool bIsPlanarReflection;
 
+	/** Whether this view should be excluded from extent history tracking. */
+	bool bExcludeFromSceneTextureExtents = false;
+
 	/** If > 0, overrides the view's resolution fraction. */
 	float OverridePrimaryResolutionFraction;
 
@@ -1631,6 +1634,9 @@ public:
 
 	/** Whether we should disable distance-based fade transitions for this frame (usually after a large camera movement.) */
 	bool bDisableDistanceBasedFadeTransitions;
+
+	/** Whether this view should be excluded from extent history tracking. */
+	bool bExcludeFromSceneTextureExtents = false;
 
 	/** True if we should force the path tracer to reset its internal accumulation state */
 	bool bForcePathTracerReset;

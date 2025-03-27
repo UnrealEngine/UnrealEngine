@@ -141,12 +141,15 @@ public:
 		bool bIsSceneCapture = false;
 		bool bIsReflectionCapture = false;
 		bool bIsVRScene = false;
+		// If explicitly requested, don't include this in history tracking for future requests.  This extent request can still be adjusted based on existing history.
+		bool bExcludeFromHistoryUpdate = false;
 
 		for (const FSceneView* View : ViewFamily.AllViews)
 		{
 			bIsSceneCapture |= View->bIsSceneCapture;
 			bIsReflectionCapture |= View->bIsReflectionCapture;
 			bIsVRScene |= (IStereoRendering::IsStereoEyeView(*View) && GEngine->XRSystem.IsValid());
+			bExcludeFromHistoryUpdate |= View->bExcludeFromSceneTextureExtents;
 		}
 
 		FIntPoint DesiredExtent = FIntPoint::ZeroValue;
@@ -254,12 +257,15 @@ public:
 
 		// this allows The extent to not grow below the SceneCapture requests (happen before scene rendering, in the same frame with a Grow request)
 		FIntPoint& LargestDesiredExtentThisFrame = LargestDesiredExtents[DesiredExtentIndex];
-		LargestDesiredExtentThisFrame = LargestDesiredExtentThisFrame.ComponentMax(DesiredExtent);
 		bool bIsHighResScreenshot = GIsHighResScreenshot;
-		UpdateHistoryFlags(HistoryFlags[DesiredExtentIndex], bIsSceneCapture, bIsReflectionCapture, bIsHighResScreenshot);
+
+		if (!bExcludeFromHistoryUpdate)
+		{
+			LargestDesiredExtentThisFrame = LargestDesiredExtentThisFrame.ComponentMax(DesiredExtent);
+			UpdateHistoryFlags(HistoryFlags[DesiredExtentIndex], bIsSceneCapture, bIsReflectionCapture, bIsHighResScreenshot);
+		}
 
 		// We want to shrink the buffer but as we can have multiple scene captures per frame we have to delay that a frame to get all size requests
-		// Don't save buffer size in history while making high-res screenshot.
 		// We have to use the requested size when allocating an hmd depth target to ensure it matches the hmd allocated render target size.
 		bool bAllowDelayResize = !GIsHighResScreenshot && !bIsVRScene;
 
@@ -267,7 +273,7 @@ public:
 		// This prevents problems when orientation changes on mobile in particular.
 		// bIsReflectionCapture is explicitly checked on all platforms to prevent aspect ratio change detection from forcing the immediate buffer resize.
 		// This ensures that 1) buffers are not resized spuriously during reflection rendering 2) all cubemap faces use the same render target size.
-		if (bAllowDelayResize && !bIsReflectionCapture && !AnyCaptureRenderedRecently<ExtentHistoryCount>(ERenderTargetHistory::MaskAll))
+		if (bAllowDelayResize && !bIsReflectionCapture && !bExcludeFromHistoryUpdate && !AnyCaptureRenderedRecently<ExtentHistoryCount>(ERenderTargetHistory::MaskAll))
 		{
 			const bool bAspectRatioChanged =
 				!LastExtent.Y ||
@@ -306,7 +312,10 @@ public:
 
 		check(DesiredExtent.X > 0 && DesiredExtent.Y > 0);
 		QuantizeSceneBufferSize(DesiredExtent, DesiredExtent);
-		LastExtent = DesiredExtent;
+		if (!bExcludeFromHistoryUpdate)
+		{
+			LastExtent = DesiredExtent;
+		}
 		return DesiredExtent;
 	}
 

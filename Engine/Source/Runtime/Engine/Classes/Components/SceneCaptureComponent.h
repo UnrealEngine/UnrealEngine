@@ -105,6 +105,14 @@ class USceneCaptureComponent : public USceneComponent
 	 */
 	uint8 bSuppressGpuCaptureOrDump : 1;
 
+	/**
+	 * Whether this capture should be excluded from tracking scene texture extents.  This should be set when this capture is not expected to be
+	 * frequently used, especially if the capture resolution is very large.  Setting this for a single-use capture will avoid influencing other
+	 * scene texture extent decisions and avoid a possible ongoing increase in memory usage.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category = SceneCapture)
+	uint8 bExcludeFromSceneTextureExtents : 1;
+
 	/** Whether to persist the rendering state even if bCaptureEveryFrame==false.  This allows velocities for Motion Blur and Temporal AA to be computed. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = SceneCapture, meta = (editcondition = "!bCaptureEveryFrame"))
 	bool bAlwaysPersistRenderingState;
