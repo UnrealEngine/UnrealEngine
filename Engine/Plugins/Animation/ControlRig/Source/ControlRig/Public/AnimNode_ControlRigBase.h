@@ -96,7 +96,7 @@ protected:
 	 * of the input pose transfer phase.
 	 * If this list is empty all bones will be transferred.
 	 */
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = Settings)
 	TArray<FBoneReference> InputBonesToTransfer;
 
 	/**
@@ -104,7 +104,7 @@ protected:
 	 * of the output pose transfer phase.
 	 * If this list is empty all bones will be transferred.
 	 */
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = Settings)
 	TArray<FBoneReference> OutputBonesToTransfer;
 
 	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = Settings)
