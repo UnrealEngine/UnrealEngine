@@ -951,11 +951,7 @@ void FSceneRenderProcessor::Execute()
 
 	ENQUEUE_RENDER_COMMAND(SceneRenderBuilder_End)([this](FRHICommandListImmediate& RHICmdList) mutable
 	{
-		FGraphEventArray Prereqs;
-		Prereqs.Add(AsyncTasks.Cleanup);
-		Prereqs.Add(AsyncTasks.Delete);
-
-		AsyncTasks.Delete = FFunctionGraphTask::CreateAndDispatchWhenReady([this]
+		const auto DeleteLambda = [this]
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(FSceneRenderProcessor::DeleteSceneRenderers);
 			for (FSceneRenderer* Renderer : Renderers)
@@ -963,8 +959,20 @@ void FSceneRenderProcessor::Execute()
 				delete Renderer;
 			}
 			delete this;
+		};
 
-		}, TStatId(), &Prereqs);
+		if (GetSceneRenderCleanUpMode() == ESceneRenderCleanUpMode::Async)
+		{
+			FGraphEventArray Prereqs;
+			Prereqs.Add(AsyncTasks.Cleanup);
+			Prereqs.Add(AsyncTasks.Delete);
+
+			AsyncTasks.Delete = FFunctionGraphTask::CreateAndDispatchWhenReady(DeleteLambda, TStatId(), &Prereqs);
+		}
+		else
+		{
+			DeleteLambda();
+		}
 	});
 
 	// NOTE: 'this' is queued for deletion and is no longer valid!
