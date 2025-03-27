@@ -2173,11 +2173,12 @@ void FNiagaraEditorModule::RegisterDefaultRendererFactories()
 		FNiagaraRendererCreationInfo::FRendererFactory::CreateLambda([](UObject* OuterEmitter)
 		{
 			UNiagaraMeshRendererProperties* NewRenderer = NewObject<UNiagaraMeshRendererProperties>(OuterEmitter, NAME_None, RF_Transactional);
+
 			// we have an empty entry in the constructor. Due to CDO default value propagation being unwanted, we have to keep it in there
 			if(ensure(NewRenderer->Meshes.Num() == 1))
 			{
-				FSoftObjectPath DefaultMesh(TEXT("StaticMesh'/Niagara/DefaultAssets/S_Gnomon.S_Gnomon'"));
-				NewRenderer->Meshes[0].Mesh = Cast<UStaticMesh>(DefaultMesh.TryLoad());
+				const UNiagaraEditorSettings* NiagaraEditorSettings = GetDefault<UNiagaraEditorSettings>();
+				NewRenderer->Meshes[0].Mesh = Cast<UStaticMesh>(NiagaraEditorSettings->DefaultMeshRendererMesh.TryLoad());
 			}
 			return NewRenderer;
 		})));
@@ -2189,8 +2190,8 @@ void FNiagaraEditorModule::RegisterDefaultRendererFactories()
 		FNiagaraRendererCreationInfo::FRendererFactory::CreateLambda([](UObject* OuterEmitter)
 		{
 			UNiagaraSpriteRendererProperties* NewRenderer = NewObject<UNiagaraSpriteRendererProperties>(OuterEmitter, NAME_None, RF_Transactional);
-			FSoftObjectPath DefaultMaterial(TEXT("Material'/Niagara/DefaultAssets/DefaultSpriteMaterial.DefaultSpriteMaterial'"));
-			NewRenderer->Material = Cast<UMaterialInterface>(DefaultMaterial.TryLoad());
+			const UNiagaraEditorSettings* NiagaraEditorSettings = GetDefault<UNiagaraEditorSettings>();
+			NewRenderer->Material = Cast<UMaterialInterface>(NiagaraEditorSettings->DefaultSpriteRendererMaterial.TryLoad());
 			return NewRenderer;
 		})));
 	
@@ -2201,8 +2202,8 @@ void FNiagaraEditorModule::RegisterDefaultRendererFactories()
 		FNiagaraRendererCreationInfo::FRendererFactory::CreateLambda([](UObject* OuterEmitter)
 		{
 			UNiagaraRibbonRendererProperties* NewRenderer = NewObject<UNiagaraRibbonRendererProperties>(OuterEmitter, NAME_None, RF_Transactional);
-			FSoftObjectPath DefaultMaterial(TEXT("Material'/Niagara/DefaultAssets/DefaultRibbonMaterial.DefaultRibbonMaterial'"));
-			NewRenderer->Material = Cast<UMaterialInterface>(DefaultMaterial.TryLoad());
+			const UNiagaraEditorSettings* NiagaraEditorSettings = GetDefault<UNiagaraEditorSettings>();
+			NewRenderer->Material = Cast<UMaterialInterface>(NiagaraEditorSettings->DefaultRibbonRendererMaterial.TryLoad());
 			return NewRenderer;
 		})));
 
@@ -2233,8 +2234,8 @@ void FNiagaraEditorModule::RegisterDefaultRendererFactories()
 		FNiagaraRendererCreationInfo::FRendererFactory::CreateLambda([](UObject* OuterEmitter)
 		{
 			UNiagaraDecalRendererProperties* NewRenderer = NewObject<UNiagaraDecalRendererProperties>(OuterEmitter, NAME_None, RF_Transactional);
-			FSoftObjectPath DefaultMaterial(TEXT("Material'/Niagara/DefaultAssets/DefaultDecalMaterial.DefaultDecalMaterial'"));
-			NewRenderer->Material = Cast<UMaterialInterface>(DefaultMaterial.TryLoad());
+			const UNiagaraEditorSettings* NiagaraEditorSettings = GetDefault<UNiagaraEditorSettings>();
+			NewRenderer->Material = Cast<UMaterialInterface>(NiagaraEditorSettings->DefaultDecalRendererMaterial.TryLoad());
 			return NewRenderer;
 		})));
 
@@ -2245,8 +2246,6 @@ void FNiagaraEditorModule::RegisterDefaultRendererFactories()
 		FNiagaraRendererCreationInfo::FRendererFactory::CreateLambda([](UObject* OuterEmitter)
 		{
 			UNiagaraVolumeRendererProperties* NewRenderer = NewObject<UNiagaraVolumeRendererProperties>(OuterEmitter, NAME_None, RF_Transactional);
-			//FSoftObjectPath DefaultMaterial(TEXT("Material'/Niagara/DefaultAssets/DefaultDecalMaterial.DefaultDecalMaterial'"));
-			//NewRenderer->Material = Cast<UMaterialInterface>(DefaultMaterial.TryLoad());
 			return NewRenderer;
 		})));
 }

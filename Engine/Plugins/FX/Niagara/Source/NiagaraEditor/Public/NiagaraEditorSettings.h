@@ -349,6 +349,22 @@ public:
 	UPROPERTY(config, EditAnywhere, DisplayName="Minimal Emitter", Category = Niagara, meta=(AllowedClasses="/Script/Niagara.NiagaraEmitter"))
 	FSoftObjectPath DefaultEmptyEmitter;
 
+	/** Default material to use with new decal renderers. */
+	UPROPERTY(config, EditAnywhere, Category = "Niagara Renderer", meta = (AllowedClasses = "/Script/Engine.MaterialInterface"))
+	FSoftObjectPath DefaultDecalRendererMaterial;
+
+	/** Default mesh to use with new mesh renderers. */
+	UPROPERTY(config, EditAnywhere, Category = "Niagara Renderer", meta = (AllowedClasses = "/Script/Engine.StaticMesh"))
+	FSoftObjectPath DefaultMeshRendererMesh;
+
+	/** Default material to use with new ribbon renderers. */
+	UPROPERTY(config, EditAnywhere, Category = "Niagara Renderer", meta = (AllowedClasses = "/Script/Engine.MaterialInterface"))
+	FSoftObjectPath DefaultRibbonRendererMaterial;
+
+	/** Default material to use with new sprite renderers. */
+	UPROPERTY(config, EditAnywhere, Category = "Niagara Renderer", meta = (AllowedClasses = "/Script/Engine.MaterialInterface"))
+	FSoftObjectPath DefaultSpriteRendererMaterial;
+
 	/** Niagara script which is required in the system update script to control system state. */
 	UPROPERTY(config, EditAnywhere, Category = Niagara)
 	FSoftObjectPath RequiredSystemUpdateScript;
