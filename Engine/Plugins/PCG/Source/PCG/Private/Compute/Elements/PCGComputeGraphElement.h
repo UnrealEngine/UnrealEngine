@@ -46,7 +46,7 @@ public:
 	int32 ComputeGraphIndex = INDEX_NONE;
 
 	/** Data providers created from data interfaces and data bindings. */
-	FComputeGraphInstance ComputeGraphInstance;
+	TSharedPtr<FComputeGraphInstance> ComputeGraphInstance = nullptr;
 
 	/** Whether the compute graph instance has been initialized (data providers created, etc). */
 	bool bComputeGraphInstanceInitialized = false;

@@ -30,23 +30,26 @@ FPCGComputeGraphContext::~FPCGComputeGraphContext()
 		DataBinding->ReleaseTransientResources();
 	}
 
-	for (TObjectPtr<UComputeDataProvider> Provider : ComputeGraphInstance.GetDataProviders())
+	if (ComputeGraphInstance.IsValid())
 	{
-		if (UPCGComputeDataProvider* PCGDataProvider = Cast<UPCGComputeDataProvider>(Provider.Get()))
+		for (TObjectPtr<UComputeDataProvider>& Provider : ComputeGraphInstance->GetDataProviders())
 		{
-			PCGDataProvider->ReleaseTransientResources(TEXT("~FPCGComputeGraphContext"));
+			if (UPCGComputeDataProvider* PCGDataProvider = Cast<UPCGComputeDataProvider>(Provider.Get()))
+			{
+				PCGDataProvider->ReleaseTransientResources(TEXT("~FPCGComputeGraphContext"));
+			}
 		}
-	}
 
-	if (bComputeGraphInstanceInitialized)
-	{
-		ComputeGraphInstance.ResetDataProviders();
-
-		// Return instance to pool.
-		if (const UPCGGraph* Graph = Stack ? Stack->GetNearestNonInlinedGraphForCurrentFrame() : nullptr; ensure(Graph))
+		if (bComputeGraphInstanceInitialized)
 		{
-			const UPCGGraph::FComputeGraphInstanceKey Key = { SourceComponent->GetGenerationGridSize(), ComputeGraphIndex };
-			Graph->ReturnComputeGraphInstanceToPool(Key, MoveTemp(ComputeGraphInstance));
+			ComputeGraphInstance->ResetDataProviders();
+
+			// Return instance to pool.
+			if (const UPCGGraph* Graph = Stack ? Stack->GetNearestNonInlinedGraphForCurrentFrame() : nullptr; ensure(Graph))
+			{
+				const UPCGGraph::FComputeGraphInstanceKey Key = { SourceComponent->GetGenerationGridSize(), ComputeGraphIndex };
+				Graph->ReturnComputeGraphInstanceToPool(Key, ComputeGraphInstance);
+			}
 		}
 	}
 }
@@ -60,7 +63,7 @@ void FPCGComputeGraphContext::AddExtraStructReferencedObjects(FReferenceCollecto
 {
 	if (bComputeGraphInstanceInitialized)
 	{
-		Collector.AddPropertyReferences(FComputeGraphInstance::StaticStruct(), &ComputeGraphInstance);
+		Collector.AddPropertyReferences(FComputeGraphInstance::StaticStruct(), ComputeGraphInstance.Get());
 	}
 
 	for (TObjectPtr<UComputeDataProvider> Provider : ProvidersWithBufferExports)
@@ -175,21 +178,29 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 		const UPCGGraph* Graph = Context->Stack ? Context->Stack->GetNearestNonInlinedGraphForCurrentFrame() : nullptr;
 		const UPCGGraph::FComputeGraphInstanceKey Key = { Context->SourceComponent->GetGenerationGridSize(), ComputeGraphIndex };
 
+		if (!ensure(Graph))
+		{
+			return true;
+		}
+
+		bool bNewInstance = false;
+		Context->ComputeGraphInstance = Graph->RetrieveComputeGraphInstanceFromPool(Key, bNewInstance);
+
 		// The data provider initialization must not depend on the data binding being set up, although they still output of the PreInitialize such
 		// as the SourceComponent.
-		if (Graph && Graph->RetrieveComputeGraphInstanceFromPool(Key, Context->ComputeGraphInstance))
+		if (bNewInstance)
 		{
-			Context->ComputeGraphInstance.InitializeDataProviders(Context->ComputeGraph.Get(), 0, Context->DataBinding.Get());
+			Context->ComputeGraphInstance->CreateDataProviders(Context->ComputeGraph.Get(), 0, Context->DataBinding.Get());
 		}
 		else
 		{
-			Context->ComputeGraphInstance.CreateDataProviders(Context->ComputeGraph.Get(), 0, Context->DataBinding.Get());
+			Context->ComputeGraphInstance->InitializeDataProviders(Context->ComputeGraph.Get(), 0, Context->DataBinding.Get());
 		}
 
 		Context->bComputeGraphInstanceInitialized = true;
 
 		// Register all providers running async operations.
-		for (UComputeDataProvider* ComputeDataProvider : Context->ComputeGraphInstance.GetDataProviders())
+		for (UComputeDataProvider* ComputeDataProvider : Context->ComputeGraphInstance->GetDataProviders())
 		{
 			UPCGDataCollectionDataProvider* DataProvider = Cast<UPCGDataCollectionDataProvider>(ComputeDataProvider);
 			if (!DataProvider)
@@ -274,7 +285,7 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 
 		bool bAllReady = true;
 
-		for (UComputeDataProvider* ComputeDataProvider : Context->ComputeGraphInstance.GetDataProviders())
+		for (UComputeDataProvider* ComputeDataProvider : Context->ComputeGraphInstance->GetDataProviders())
 		{
 			if (UPCGComputeDataProvider* DataProvider = Cast<UPCGComputeDataProvider>(ComputeDataProvider))
 			{
@@ -363,7 +374,7 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 
 		bool bAllReady = true;
 
-		for (UComputeDataProvider* ComputeDataProvider : Context->ComputeGraphInstance.GetDataProviders())
+		for (UComputeDataProvider* ComputeDataProvider : Context->ComputeGraphInstance->GetDataProviders())
 		{
 			if (UPCGComputeDataProvider* DataProvider = Cast<UPCGComputeDataProvider>(ComputeDataProvider))
 			{
@@ -442,7 +453,7 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(ScheduleComputeGraph);
 
-		const bool bGraphEnqueued = Context->ComputeGraphInstance.EnqueueWork(
+		const bool bGraphEnqueued = Context->ComputeGraphInstance->EnqueueWork(
 			Context->ComputeGraph.Get(),
 			InContext->SourceComponent->GetScene(),
 			ComputeTaskExecutionGroup::EndOfFrameUpdate,

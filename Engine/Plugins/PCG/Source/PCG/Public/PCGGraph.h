@@ -282,13 +282,13 @@ public:
 	bool Use2DGrid() const { return bUse2DGrid; }
 
 	using FComputeGraphInstanceKey = TPair</*GridSize*/uint32, /*Compute graph index*/int32>;
-	using FComputeGraphInstancePool = TMap<FComputeGraphInstanceKey, TArray<FComputeGraphInstance>>;
+	using FComputeGraphInstancePool = TMap<FComputeGraphInstanceKey, TArray<TSharedPtr<FComputeGraphInstance>>>;
 
-	/** Attempt to retrieve a pooled compute graph instance for the given key. Returns true on success. */
-	bool RetrieveComputeGraphInstanceFromPool(const FComputeGraphInstanceKey& InKey, FComputeGraphInstance& OutInstance) const;
+	/** Attempt to retrieve a pooled compute graph instance for the given key. Creates a new instance if one could not be found. */
+	TSharedPtr<FComputeGraphInstance> RetrieveComputeGraphInstanceFromPool(const FComputeGraphInstanceKey& InKey, bool& bOutNewInstance) const;
 
 	/** Places given compute graph instance into pool. No-ops if pooling is disabled. */
-	void ReturnComputeGraphInstanceToPool(const FComputeGraphInstanceKey& InKey, FComputeGraphInstance InInstance) const;
+	void ReturnComputeGraphInstanceToPool(const FComputeGraphInstanceKey& InKey, TSharedPtr<FComputeGraphInstance>& InInstance) const;
 
 #if WITH_EDITORONLY_DATA
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = AssetInfo, AssetRegistrySearchable)
@@ -542,7 +542,11 @@ public:
 	void UpdateUserParametersStruct(TFunctionRef<void(FInstancedPropertyBag&)> Callback);
 
 private:
-	mutable FComputeGraphInstancePool ComputeGraphInstancePool;
+	/** Pool of compute graph instances available for use. Grows when new instances are requested and when instances are returned to the pool. */
+	mutable FComputeGraphInstancePool AvailableComputeGraphInstances;
+
+	/** Used to track all valid compute graph instances that are alive for this graph. Grows monotonically until flushed. */
+	mutable FComputeGraphInstancePool AllComputeGraphInstances;
 
 #if WITH_EDITOR
 	/** Sends a change notification. Demotes change if the compiled tasks are not significantly changed. */

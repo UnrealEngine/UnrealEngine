@@ -765,11 +765,11 @@ void UPCGGraph::AddReferencedObjects(UObject* InThis, FReferenceCollector& Colle
 {
 	UPCGGraph* This = CastChecked<UPCGGraph>(InThis);
 
-	for (TPair<FComputeGraphInstanceKey, TArray<FComputeGraphInstance>>& Entry : This->ComputeGraphInstancePool)
+	for (TPair<FComputeGraphInstanceKey, TArray<TSharedPtr<FComputeGraphInstance>>>& Entry : This->AllComputeGraphInstances)
 	{
-		for (FComputeGraphInstance& Instance : Entry.Value)
+		for (TSharedPtr<FComputeGraphInstance> Instance : Entry.Value)
 		{
-			Collector.AddPropertyReferences(FComputeGraphInstance::StaticStruct(), &Instance);
+			Collector.AddPropertyReferences(FComputeGraphInstance::StaticStruct(), Instance.Get());
 		}
 	}
 
@@ -786,34 +786,59 @@ uint32 UPCGGraph::GetDefaultGridSize() const
 	return PCGHiGenGrid::IsValidGrid(HiGenGridSize) ? (PCGHiGenGrid::GridToGridSize(HiGenGridSize) * (1 << HiGenExponential)) : PCGHiGenGrid::UnboundedGridSize();
 }
 
-bool UPCGGraph::RetrieveComputeGraphInstanceFromPool(const FComputeGraphInstanceKey& InKey, FComputeGraphInstance& OutInstance) const
+TSharedPtr<FComputeGraphInstance> UPCGGraph::RetrieveComputeGraphInstanceFromPool(const FComputeGraphInstanceKey& InKey, bool& bOutNewInstance) const
+{
+	check(IsInGameThread());
+
+	TSharedPtr<FComputeGraphInstance> Instance = nullptr;
+
+	if (PCGGraph::CVarEnableComputeGraphInstancePooling.GetValueOnGameThread())
+	{
+		TArray<TSharedPtr<FComputeGraphInstance>>& Instances = AvailableComputeGraphInstances.FindOrAdd(InKey);
+
+		if (!Instances.IsEmpty())
+		{
+			Instance = Instances.Pop(EAllowShrinking::No);
+			bOutNewInstance = false;
+		}
+		else
+		{
+			// If we didn't find an instance, create a new one.
+			Instance = MakeShared<FComputeGraphInstance>();
+			bOutNewInstance = true;
+
+			AllComputeGraphInstances.FindOrAdd(InKey).Add(Instance);
+		}
+	}
+	else
+	{
+		Instance = MakeShared<FComputeGraphInstance>();
+		bOutNewInstance = true;
+	}
+	
+	return Instance;
+}
+
+void UPCGGraph::ReturnComputeGraphInstanceToPool(const FComputeGraphInstanceKey& InKey, TSharedPtr<FComputeGraphInstance>& InInstance) const
 {
 	check(IsInGameThread());
 
 	if (PCGGraph::CVarEnableComputeGraphInstancePooling.GetValueOnGameThread())
 	{
-		TArray<FComputeGraphInstance>* Instances = ComputeGraphInstancePool.Find(InKey);
-		if (Instances && !Instances->IsEmpty())
-		{
-			OutInstance = MoveTemp(Instances->Last());
-			Instances->RemoveAt(Instances->Num() - 1, EAllowShrinking::No);
+		TArray<TSharedPtr<FComputeGraphInstance>>* AllInstances = AllComputeGraphInstances.Find(InKey);
 
-			return true;
+		// An instance can only be considered valid if it still exists in the pool of all instances. If it's no longer in the pool of all instances, then it
+		// must have been flushed and should now be considered stale.
+		const bool bValidInstance = AllInstances && AllInstances->Contains(InInstance);
+
+		if (bValidInstance)
+		{
+			TArray<TSharedPtr<FComputeGraphInstance>>& Instances = AvailableComputeGraphInstances.FindOrAdd(InKey);
+			Instances.Add(InInstance);
 		}
 	}
 
-	return false;
-}
-
-void UPCGGraph::ReturnComputeGraphInstanceToPool(const FComputeGraphInstanceKey& InKey, FComputeGraphInstance InInstance) const
-{
-	check(IsInGameThread());
-
-	if (PCGGraph::CVarEnableComputeGraphInstancePooling.GetValueOnGameThread())
-	{
-		TArray<FComputeGraphInstance>& Instances = ComputeGraphInstancePool.FindOrAdd(InKey);
-		Instances.Add(MoveTemp(InInstance));
-	}
+	InInstance = nullptr;
 }
 
 UPCGNode* UPCGGraph::AddNodeOfType(TSubclassOf<class UPCGSettings> InSettingsClass, UPCGSettings*& OutDefaultNodeSettings)
@@ -1653,7 +1678,8 @@ void UPCGGraph::NotifyGraphChanged(EPCGChangeType ChangeType)
 
 		// Any non-trivial change to graph may change compute graphs.
 		check(IsInGameThread());
-		ComputeGraphInstancePool.Empty(ComputeGraphInstancePool.Num());
+		AvailableComputeGraphInstances.Empty(AvailableComputeGraphInstances.Num());
+		AllComputeGraphInstances.Empty(AllComputeGraphInstances.Num());
 	}
 
 	OnGraphChangedDelegate.Broadcast(this, ChangeType);
