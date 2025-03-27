@@ -893,7 +893,7 @@ namespace ImmediatePhysics_Chaos
 		{
 			// Adjust things so that if we go back to smoothing the step time, we do so gracefully
 			Implementation->NumRollingAverageStepTimes = Implementation->MaxNumRollingAverageStepTimes;
-			Implementation->RollingAverageStepTime = DeltaTime;
+			Implementation->RollingAverageStepTime = FMath::Min(DeltaTime, MaxStepTime);
 		}
 		return Implementation->RollingAverageStepTime;
 	}
