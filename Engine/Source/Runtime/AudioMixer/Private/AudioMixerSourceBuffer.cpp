@@ -12,10 +12,10 @@ extern int32 bDecodersCanReturnPartialBuffersCvar;
 
 namespace Audio
 {
-	bool FRawPCMDataBuffer::GetNextBuffer(FMixerSourceVoiceBuffer* OutSourceBufferPtr, const uint32 NumSampleToGet)
+	bool FRawPCMDataBuffer::GetNextBuffer(TArrayView<float> OutSourceBufferPtr, const uint32 NumSampleToGet)
 	{
 		// TODO: support loop counts
-		float* OutBufferPtr = OutSourceBufferPtr->AudioData.GetData();
+		float* OutBufferPtr = OutSourceBufferPtr.GetData();
 		int16* DataPtr = (int16*)Data;
 
 		if (LoopCount == Audio::LOOP_FOREVER)
@@ -122,10 +122,10 @@ namespace Audio
 		const uint32 TotalSamples = MONO_PCM_BUFFER_SAMPLES * NumChannels;
 		for (int32 BufferIndex = 0; BufferIndex < Audio::MAX_BUFFERS_QUEUED; ++BufferIndex)
 		{
-			SourceVoiceBuffers.Add(MakeShared<FMixerSourceVoiceBuffer, ESPMode::ThreadSafe>());
+			SourceVoiceBuffers.Add(MakeShared<FAlignedFloatBuffer, ESPMode::ThreadSafe>());
 
 			// Prepare the memory to fit the max number of samples
-			SourceVoiceBuffers[BufferIndex]->AudioData.Reset(TotalSamples);
+			SourceVoiceBuffers[BufferIndex]->Reset(TotalSamples);
 		}
 	}
 
@@ -227,7 +227,7 @@ namespace Audio
 		return 0;
 	}
 
-	TSharedPtr<FMixerSourceVoiceBuffer, ESPMode::ThreadSafe> FMixerSourceBuffer::GetNextBuffer()
+	TSharedPtr<FAlignedFloatBuffer, ESPMode::ThreadSafe> FMixerSourceBuffer::GetNextBuffer()
 	{
 		FScopeTryLock Lock(&SoundWaveCritSec);
 		if (!Lock.IsLocked())
@@ -235,7 +235,7 @@ namespace Audio
 			return nullptr;
 		}
 
-		TSharedPtr<FMixerSourceVoiceBuffer, ESPMode::ThreadSafe> NewBufferPtr;
+		TSharedPtr<FAlignedFloatBuffer, ESPMode::ThreadSafe> NewBufferPtr;
 		BufferQueue.Dequeue(NewBufferPtr);
 		--NumBuffersQeueued;
 		return NewBufferPtr;
@@ -261,10 +261,10 @@ namespace Audio
 		int16* RawPCMBufferDataPtr = (int16*)RawPCMDataBuffer.Data;
 
 		// Prepare the buffer for the PCM submission
-		SourceVoiceBuffers[0]->AudioData.Reset(NumSamplesPerBuffer);
-		SourceVoiceBuffers[0]->AudioData.AddZeroed(NumSamplesPerBuffer);
+		SourceVoiceBuffers[0]->Reset(NumSamplesPerBuffer);
+		SourceVoiceBuffers[0]->AddZeroed(NumSamplesPerBuffer);
 
-		RawPCMDataBuffer.GetNextBuffer(SourceVoiceBuffers[0].Get(), NumSamplesPerBuffer);
+		RawPCMDataBuffer.GetNextBuffer(*SourceVoiceBuffers[0], NumSamplesPerBuffer);
 
 		SubmitBuffer(SourceVoiceBuffers[0]);
 
@@ -291,14 +291,14 @@ namespace Audio
 				// Prepare the precache buffer memory
 				for (int32 i = 0; i < 2; ++i)
 				{
-					SourceVoiceBuffers[i]->AudioData.Reset();
-					SourceVoiceBuffers[i]->AudioData.AddZeroed(NumSamples);
+					SourceVoiceBuffers[i]->Reset();
+					SourceVoiceBuffers[i]->AddZeroed(NumSamples);
 				}
 
 				int16* CachedBufferPtr0 = (int16*)CachedRealtimeFirstBuffer.GetData();
 				int16* CachedBufferPtr1 = (int16*)(CachedRealtimeFirstBuffer.GetData() + BufferSize);
-				float* AudioData0 = SourceVoiceBuffers[0]->AudioData.GetData();
-				float* AudioData1 = SourceVoiceBuffers[1]->AudioData.GetData();
+				float* AudioData0 = SourceVoiceBuffers[0]->GetData();
+				float* AudioData1 = SourceVoiceBuffers[1]->GetData();
 
 				Audio::ArrayPcm16ToFloat(MakeArrayView(CachedBufferPtr0, NumSamples), MakeArrayView(AudioData0, NumSamples));
 				Audio::ArrayPcm16ToFloat(MakeArrayView(CachedBufferPtr1, NumSamples), MakeArrayView(AudioData1, NumSamples));
@@ -335,8 +335,8 @@ namespace Audio
 	{
 		const int32 MaxSamples = MONO_PCM_BUFFER_SAMPLES * NumChannels;
 
-		SourceVoiceBuffers[BufferIndex]->AudioData.Reset();
-		SourceVoiceBuffers[BufferIndex]->AudioData.AddUninitialized(MaxSamples);
+		SourceVoiceBuffers[BufferIndex]->Reset();
+		SourceVoiceBuffers[BufferIndex]->AddUninitialized(MaxSamples);
 
 		if (bProcedural)
 		{
@@ -358,7 +358,7 @@ namespace Audio
 					NewTaskData.ProceduralSoundWave = SoundWave;
 				}
 
-				NewTaskData.AudioData = SourceVoiceBuffers[BufferIndex]->AudioData.GetData();
+				NewTaskData.AudioData = SourceVoiceBuffers[BufferIndex]->GetData();
 				NewTaskData.NumSamples = MaxSamples;
 				NewTaskData.NumChannels = NumChannels;
 				AsyncTaskStartTimeInCycles = FPlatformTime::Cycles64();
@@ -373,13 +373,13 @@ namespace Audio
 			check(RawPCMDataBuffer.Data != nullptr);
 
 			// Read the next raw PCM buffer into the source buffer index. This converts raw PCM to float.
-			return RawPCMDataBuffer.GetNextBuffer(SourceVoiceBuffers[BufferIndex].Get(), MaxSamples);
+			return RawPCMDataBuffer.GetNextBuffer(*SourceVoiceBuffers[BufferIndex], MaxSamples);
 		}
 
 		// Handle the case that the decoder has an error and can't continue.
 		if (InDecoder && InDecoder->HasError())
 		{
-			FMemory::Memzero(SourceVoiceBuffers[BufferIndex]->AudioData.GetData(), MaxSamples * sizeof(float));
+			FMemory::Memzero(SourceVoiceBuffers[BufferIndex]->GetData(), MaxSamples * sizeof(float));
 
 			FScopeTryLock Lock(&SoundWaveCritSec);
 			if (Lock.IsLocked() && SoundWave)
@@ -395,7 +395,7 @@ namespace Audio
 		check(InDecoder != nullptr);
 
 		FDecodeAudioTaskData NewTaskData;
-		NewTaskData.AudioData = SourceVoiceBuffers[BufferIndex]->AudioData.GetData();
+		NewTaskData.AudioData = SourceVoiceBuffers[BufferIndex]->GetData();
 		NewTaskData.DecompressionState = InDecoder;
 		NewTaskData.BufferType = BufferType;
 		NewTaskData.NumChannels = NumChannels;
@@ -437,7 +437,7 @@ namespace Audio
 			}
 		}
 
-		if (SourceVoiceBuffers[CurrentBuffer]->AudioData.Num() > 0)
+		if (SourceVoiceBuffers[CurrentBuffer]->Num() > 0)
 		{
 			SubmitBuffer(SourceVoiceBuffers[CurrentBuffer]);
 		}
@@ -462,7 +462,7 @@ namespace Audio
 					
 					if (bDecodersCanReturnPartialBuffersCvar)
 					{
-						SourceVoiceBuffers[CurrentBuffer]->AudioData.SetNum(TaskResult.NumSamplesWritten);
+						SourceVoiceBuffers[CurrentBuffer]->SetNum(TaskResult.NumSamplesWritten);
 #if ENABLE_AUDIO_DEBUG
 						double AudioDuration = static_cast<double>(TaskResult.NumSamplesWritten) / static_cast<double>(FMath::Max(1, NumChannels * SampleRate));
 						UpdateCPUCoreUtilization(TaskResult.CPUDuration, AudioDuration);
@@ -483,7 +483,7 @@ namespace Audio
 					FProceduralAudioTaskResults TaskResult;
 					AsyncRealtimeAudioTask->GetResult(TaskResult);
 
-					SourceVoiceBuffers[CurrentBuffer]->AudioData.SetNum(TaskResult.NumSamplesWritten);
+					SourceVoiceBuffers[CurrentBuffer]->SetNum(TaskResult.NumSamplesWritten);
 					bIsFinishedOrLooped = TaskResult.bIsFinished;
 #if ENABLE_AUDIO_DEBUG
 					double AudioDuration = static_cast<double>(TaskResult.NumSamplesWritten) / static_cast<double>(FMath::Max(1, NumChannels * SampleRate));
@@ -542,7 +542,7 @@ namespace Audio
 		}
 	}
 
-	void FMixerSourceBuffer::SubmitBuffer(TSharedPtr<FMixerSourceVoiceBuffer, ESPMode::ThreadSafe> InSourceVoiceBuffer)
+	void FMixerSourceBuffer::SubmitBuffer(TSharedPtr<FAlignedFloatBuffer, ESPMode::ThreadSafe> InSourceVoiceBuffer)
 	{
 		NumBuffersQeueued++;
 		BufferQueue.Enqueue(InSourceVoiceBuffer);

@@ -201,7 +201,7 @@ namespace Audio
 			{
 				bReadCurrentFrame = false;
 
-				const float* AudioData = SourceInfo.CurrentPCMBuffer->AudioData.GetData();
+				const float* AudioData = SourceInfo.CurrentPCMBuffer->GetData();
 
 				if (!AudioData)
 				{
@@ -230,7 +230,7 @@ namespace Audio
 					return;
 				}
 
-				SourceInfo.CurrentAudioChunkNumFrames = SourceInfo.CurrentPCMBuffer->AudioData.Num() / SourceInfo.NumSourceChannels;
+				SourceInfo.CurrentAudioChunkNumFrames = SourceInfo.CurrentPCMBuffer->Num() / SourceInfo.NumSourceChannels;
 
 				if (bReadCurrentFrame)
 				{
@@ -251,7 +251,7 @@ namespace Audio
 			bCurrentFrameOutOfRange = SourceInfo.CurrentFrameIndex >= SourceInfo.CurrentAudioChunkNumFrames;
 		}
 
-		const float* AudioData = SourceInfo.CurrentPCMBuffer->AudioData.GetData();
+		const float* AudioData = SourceInfo.CurrentPCMBuffer->GetData();
 
 		if (!AudioData)
 		{

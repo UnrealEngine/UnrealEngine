@@ -2105,7 +2105,7 @@ namespace Audio
 				bReadCurrentFrame = false;
 
 				AUDIO_MIXER_CHECK(SourceInfo.CurrentPCMBuffer.IsValid());
-				const float* AudioData = SourceInfo.CurrentPCMBuffer->AudioData.GetData();
+				const float* AudioData = SourceInfo.CurrentPCMBuffer->GetData();
 				const int32 CurrentSampleIndex = SourceInfo.CurrentFrameIndex * NumChannels;
 
 				for (int32 Channel = 0; Channel < NumChannels; ++Channel)
@@ -2163,10 +2163,10 @@ namespace Audio
 		if (SourceInfo.CurrentPCMBuffer.IsValid())
 		{
 			// Grab the float PCM audio data (which could be a new audio chunk from previous ReadSourceFrame call)
-			const float* AudioData = SourceInfo.CurrentPCMBuffer->AudioData.GetData();
+			const float* AudioData = SourceInfo.CurrentPCMBuffer->GetData();
 			const int32 CurrentSampleIndex = SourceInfo.CurrentFrameIndex * NumChannels;
 			const int32 NextSampleIndex = (SourceInfo.CurrentFrameIndex + 1)  * NumChannels;
-			const int32 AudioDataNum = SourceInfo.CurrentPCMBuffer->AudioData.Num();
+			const int32 AudioDataNum = SourceInfo.CurrentPCMBuffer->Num();
 
 			if(ensureAlwaysMsgf(AudioDataNum >= NextSampleIndex + NumChannels
 				, TEXT("Bailing due to bad CurrentPCMBuffer:  AudioData.Num() = %i, NextSampleIndex = %i, NumChannels = %i"), AudioDataNum, NextSampleIndex, NumChannels))
@@ -2179,7 +2179,7 @@ namespace Audio
 						SourceInfo.NextFrameValues[Channel] = AudioData[NextSampleIndex + Channel];
 					}
 				}
-				else if (NextSampleIndex != SourceInfo.CurrentPCMBuffer->AudioData.Num())
+				else if (NextSampleIndex != SourceInfo.CurrentPCMBuffer->Num())
 				{
 					for (int32 Channel = 0; Channel < NumChannels; ++Channel)
 					{
@@ -2492,7 +2492,7 @@ namespace Audio
 
 						const int32 DestinationOffset = NumSamples - FramesToWrite * SourceInfo.NumInputChannels;
 						float* CopyDestination = SourceInfo.PreDistanceAttenuationBuffer.GetData() + DestinationOffset;
-						const float* CopySource = SourceInfo.CurrentPCMBuffer->AudioData.GetData() + SourceInfo.CurrentFrameIndex * SourceInfo.NumInputChannels;
+						const float* CopySource = SourceInfo.CurrentPCMBuffer->GetData() + SourceInfo.CurrentFrameIndex * SourceInfo.NumInputChannels;
 
 						FMemory::Memcpy(CopyDestination, CopySource, SamplesToCopy * sizeof(float));
 

@@ -19,7 +19,6 @@ namespace Audio
 {
 	class FMixerBuffer;
 	class FMixerSourceBuffer;
-	struct FMixerSourceVoiceBuffer;
 
 	struct FDecodingSoundSourceHandle
 	{
@@ -171,7 +170,7 @@ namespace Audio
 			TArray<float> NextFrameValues;
 
 			// The current decoded PCM buffer we are reading from
-			TSharedPtr<FMixerSourceVoiceBuffer, ESPMode::ThreadSafe> CurrentPCMBuffer;
+			TSharedPtr<FAlignedFloatBuffer, ESPMode::ThreadSafe> CurrentPCMBuffer;
 
 			// If this sound is done (has decoded all data)
 			bool bIsDone;

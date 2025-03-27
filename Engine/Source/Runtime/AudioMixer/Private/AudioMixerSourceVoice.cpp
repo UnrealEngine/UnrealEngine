@@ -462,16 +462,4 @@ namespace Audio
 	{
 		return bEnableBaseSubmix || bEnableSubmixSends;
 	}
-
-	void FMixerSourceVoice::OnMixBus(FMixerSourceVoiceBuffer* OutMixerSourceBuffer)
-	{
-		AUDIO_MIXER_CHECK_AUDIO_PLAT_THREAD(MixerDevice);
-
-		check(OutMixerSourceBuffer->AudioData.Num() > 0);
-
-		for (int32 i = 0; i < OutMixerSourceBuffer->AudioData.Num(); ++i)
-		{
-			OutMixerSourceBuffer->AudioData[i] = 0.0f;
-		}
-	}
 }

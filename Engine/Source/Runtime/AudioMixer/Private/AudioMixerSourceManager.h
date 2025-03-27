@@ -71,14 +71,6 @@ namespace Audio
 	class ISourceListener;
 	class FMixerSourceSubmixOutputBuffer;
 
-	/** Struct defining a source voice buffer. */
-	struct FMixerSourceVoiceBuffer
-	{
-		/** PCM float data. */
-		FAlignedFloatBuffer AudioData;
-	};
-
-
 	class ISourceListener
 	{
 	public:
@@ -447,7 +439,7 @@ namespace Audio
 			ISourceListener* SourceListener;
 
 			// Data used for rendering sources
-			TSharedPtr<FMixerSourceVoiceBuffer, ESPMode::ThreadSafe> CurrentPCMBuffer;
+			TSharedPtr<Audio::FAlignedFloatBuffer, ESPMode::ThreadSafe> CurrentPCMBuffer;
 
 			// The post-attenuation source buffer, used to send audio to submixes
 			Audio::FAlignedFloatBuffer SourceBuffer;
@@ -608,7 +600,7 @@ namespace Audio
 				if (CurrentPCMBuffer)
 				{
 					check(NumInputChannels != 0);
-					return CurrentPCMBuffer->AudioData.Num() / NumInputChannels;
+					return CurrentPCMBuffer->Num() / NumInputChannels;
 				}
 				else
 				{
