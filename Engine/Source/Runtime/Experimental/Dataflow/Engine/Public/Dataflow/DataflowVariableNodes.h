@@ -57,7 +57,7 @@ private:
 	UPROPERTY(EditAnywhere, Category = Variables, meta = (FixedLayout, ShowOnlyInnerProperties))
 	FInstancedPropertyBag VariablePropertyBag;
 
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, Category = Variables)
 	FName VariableName;
 
 	void RegisterHandlers();
