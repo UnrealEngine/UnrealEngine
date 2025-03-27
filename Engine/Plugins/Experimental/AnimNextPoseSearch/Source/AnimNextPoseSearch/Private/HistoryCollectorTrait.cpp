@@ -6,7 +6,9 @@
 #include "AnimationRuntime.h"
 #include "EvaluationVM/EvaluationVM.h"
 #include "GenerationTools.h"
+#include "Module/AnimNextModuleInstance.h"
 #include "PoseSearch/PoseSearchHistoryAttribute.h"
+#include "TraitCore/NodeInstance.h"
 
 namespace UE::AnimNext
 {
@@ -222,6 +224,14 @@ namespace UE::AnimNext
 		}
 #endif // WITH_EDITOR
 
+		if (!SharedData->PoseHistoryReferenceVariable.IsNone())
+		{
+			FAnimNextModuleInstance* ModuleInstance = Binding.GetTraitPtr().GetNodeInstance()->GetOwner().GetModuleInstance();
+			FPoseHistoryReference Reference;
+			Reference.PoseHistory = InstanceData->PoseHistoryPtr;
+			ModuleInstance->SetVariable(SharedData->PoseHistoryReferenceVariable, Reference);
+		}
+		
 		check(InstanceData->PoseHistoryPtr.IsValid());
 		FAnimNextHistoryCollectorTask Task;
 		Task.PoseHistory = InstanceData->PoseHistoryPtr.Get();

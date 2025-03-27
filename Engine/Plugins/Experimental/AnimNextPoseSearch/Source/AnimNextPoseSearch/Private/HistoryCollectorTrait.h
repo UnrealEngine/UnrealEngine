@@ -83,6 +83,10 @@ struct FAnimNextHistoryCollectorTraitSharedData : public FAnimNextTraitSharedDat
 	UPROPERTY(EditAnywhere, Category = Experimental, meta = (ClampMin="0.001", EditCondition="bGenerateTrajectory", EditConditionHides))
 	float PredictionSamplingInterval = 0.4f;
 
+	// Property to store a reference to the PoseHistory struct in
+	UPROPERTY(EditAnywhere, Category = Experimental)
+	FName PoseHistoryReferenceVariable;
+
 	// if bGenerateTrajectory is true, TrajectoryData contains the tuning parameters to generate the trajectory
 	//UPROPERTY(EditAnywhere, Category = Experimental, meta=(EditCondition="bGenerateTrajectory", EditConditionHides))
 	//FPoseSearchTrajectoryData TrajectoryData;

@@ -39,6 +39,7 @@ public:
 			FAlphaBlendArgs::StaticStruct(),
 			FPoseSearchInteractionAssetItem::StaticStruct(),
 			FPoseSearchInteractionAvailability::StaticStruct(),
+			FPoseHistoryReference::StaticStruct(),
 		};
 
 		FRigVMRegistry& RigVMRegistry = FRigVMRegistry::Get();

@@ -12,6 +12,8 @@
 #include "Animation/TrajectoryTypes.h"
 #include "UObject/ObjectKey.h"
 
+#include "PoseSearchHistory.generated.h"
+
 struct FAnimInstanceProxy;
 class USkeleton;
 class UWorld;
@@ -314,4 +316,10 @@ struct FPoseIndicesHistory
 
 } // namespace UE::PoseSearch
 
+USTRUCT(BlueprintType)
+struct FPoseHistoryReference
+{
+	GENERATED_BODY()
+	TSharedPtr<UE::PoseSearch::IPoseHistory> PoseHistory;
+};
 
