@@ -30,6 +30,7 @@
 #include "EntitySystem/MovieSceneEntitySystemLinker.h"
 #include "Systems/MovieScenePropertyInstantiator.h"
 #include "Systems/MovieSceneComponentTransformSystem.h"
+#include "PreAnimatedState/MovieScenePreAnimatedComponentTransformStorage.h"
 #include "EntitySystem/Interrogation/MovieSceneInterrogatedPropertyInstantiator.h"
 #include "EntitySystem/MovieSceneEntitySystemRunner.h"
 #include "Misc/ScopeRWLock.h"
@@ -464,35 +465,95 @@ void UMovieSceneRootMotionSystem::OnRun(FSystemTaskPrerequisites& InPrerequisite
 
 		// Set up root motion behaviors
 		FEntityTaskBuilder()
+		.ReadEntityIDs()
+		.Read(BuiltInComponents->RootInstanceHandle)
 		.Read(BuiltInComponents->BoundObjectKey)
+		.Read(BuiltInComponents->BoundObject)
 		.Write(AnimMixerComponents->Target)
 		.Write(AnimMixerComponents->MixerRootMotion)
 		.FilterAll({ AnimMixerComponents->RootDestination, BuiltInComponents->Tags.NeedsLink })
-		.Iterate_PerEntity( &Linker->EntityManager,
-			[AnimMixer](FObjectKey BoundObjectKey, TInstancedStruct<FMovieSceneMixedAnimationTarget>& OutTarget, TSharedPtr<FMovieSceneMixerRootMotionComponentData>& OutRootMotion)
+		.Iterate_PerAllocation( &Linker->EntityManager,
+			[this, AnimMixer, BuiltInComponents](
+				FEntityAllocationIteratorItem Item,
+				TRead<FMovieSceneEntityID> EntityIDs,
+				TRead<FRootInstanceHandle> RootInstanceHandles,
+				TRead<FObjectKey> BoundObjectKeys,
+				TRead<UObject*> BoundObjects,
+				TWrite<TInstancedStruct<FMovieSceneMixedAnimationTarget>> OutTargets,
+				TWrite<TSharedPtr<FMovieSceneMixerRootMotionComponentData>> OutRootMotions)
 			{
-				// For new entities, we 'resolve' the animation target so if 'Automatic' is picked we choose the right one automatically.
-				OutTarget = UMovieSceneAnimMixerSystem::ResolveAnimationTarget(BoundObjectKey, OutTarget);
+				const FEntityAllocation* Allocation = Item.GetAllocation();
+				const int32              Num        = Allocation->Num();
 
-				FMovieSceneAnimMixerKey Key(BoundObjectKey, OutTarget);
 
-				if (OutRootMotion)
+				// @todo: figure out restore state semantics with root motion
+				const bool bWantsRestore = false; 
+				const bool bCapturePreAnimatedState = Linker->PreAnimatedState.IsCapturingGlobalState() || bWantsRestore;
+
+				FPreAnimatedEntityCaptureSource* EntityMetaData = nullptr;
+				TSharedPtr<FPreAnimatedComponentTransformStorage> ComponentTransformStorage;
+				if (bCapturePreAnimatedState)
 				{
-					AnimMixer->AssignRootMotion(Key, OutRootMotion);
-				}
-				else if (TSharedPtr<FMovieSceneMixerRootMotionComponentData> RootMotion = AnimMixer->FindRootMotion(Key))
-				{
-					OutRootMotion = RootMotion;
-				}
-				else
-				{
-					// Make a new one
-					OutRootMotion = MakeShared<FMovieSceneMixerRootMotionComponentData>();
-					AnimMixer->AssignRootMotion(Key, OutRootMotion);
+					EntityMetaData = Linker->PreAnimatedState.GetOrCreateEntityMetaData();
+					ComponentTransformStorage = Linker->PreAnimatedState.GetOrCreateStorage<FPreAnimatedComponentTransformStorage>();
 				}
 
-				USceneComponent* Target = Cast<USceneComponent>(BoundObjectKey.ResolveObjectPtr());
-				OutRootMotion->OriginalBoundObject = Target;
+				static const FName PreAnimatedTransformName("Transform");
+				for (int32 Index = 0; Index < Num; ++Index)
+				{
+					USceneComponent* BoundObject = Cast<USceneComponent>(BoundObjects[Index]);
+					if (!BoundObject)
+					{
+						continue;
+					}
+
+					if (bCapturePreAnimatedState)
+					{
+						const FMovieSceneEntityID EntityID           = EntityIDs[Index];
+						const FRootInstanceHandle RootInstanceHandle = RootInstanceHandles[Index];
+						const FCachePreAnimatedValueParams CacheParams;
+
+						// Track transform for the component and the root component
+						FPreAnimatedStateEntry Entry = ComponentTransformStorage->MakeEntry(BoundObject, PreAnimatedTransformName);
+						EntityMetaData->BeginTrackingEntity(Entry, EntityID, RootInstanceHandle, bWantsRestore);
+						ComponentTransformStorage->CachePreAnimatedTransform(CacheParams, BoundObject);
+
+						USceneComponent* RootComponent = BoundObject->GetOwner()->GetRootComponent();
+						if (RootComponent && RootComponent != BoundObject)
+						{
+							FPreAnimatedStateEntry RootEntry = ComponentTransformStorage->MakeEntry(RootComponent, PreAnimatedTransformName);
+							EntityMetaData->BeginTrackingEntity(RootEntry, EntityID, RootInstanceHandle, bWantsRestore);
+							ComponentTransformStorage->CachePreAnimatedTransform(CacheParams, RootComponent);
+						}
+					}
+
+					FObjectKey BoundObjectKey = BoundObjectKeys[Index];
+					TInstancedStruct<FMovieSceneMixedAnimationTarget>& OutTarget = OutTargets[Index];
+					TSharedPtr<FMovieSceneMixerRootMotionComponentData>& OutRootMotion = OutRootMotions[Index];
+
+					// For new entities, we 'resolve' the animation target so if 'Automatic' is picked we choose the right one automatically.
+					OutTarget = UMovieSceneAnimMixerSystem::ResolveAnimationTarget(BoundObjectKey, OutTarget);
+
+					FMovieSceneAnimMixerKey Key(BoundObjectKey, OutTarget);
+
+					if (OutRootMotion)
+					{
+						AnimMixer->AssignRootMotion(Key, OutRootMotion);
+					}
+					else if (TSharedPtr<FMovieSceneMixerRootMotionComponentData> RootMotion = AnimMixer->FindRootMotion(Key))
+					{
+						OutRootMotion = RootMotion;
+					}
+					else
+					{
+						// Make a new one
+						OutRootMotion = MakeShared<FMovieSceneMixerRootMotionComponentData>();
+						AnimMixer->AssignRootMotion(Key, OutRootMotion);
+					}
+
+					USceneComponent* Target = Cast<USceneComponent>(BoundObjectKey.ResolveObjectPtr());
+					OutRootMotion->OriginalBoundObject = Target;
+				}
 			}
 		);
 	}

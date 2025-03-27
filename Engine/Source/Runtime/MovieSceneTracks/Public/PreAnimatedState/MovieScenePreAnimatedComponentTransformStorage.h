@@ -12,7 +12,7 @@ namespace UE
 namespace MovieScene
 {
 
-struct FComponentTransformPreAnimatedTraits : FComponentTransformPropertyTraits
+struct MOVIESCENETRACKS_API FComponentTransformPreAnimatedTraits : FComponentTransformPropertyTraits
 {
 	using KeyType     = FObjectKey;
 	using StorageType = FIntermediate3DTransform;
@@ -30,6 +30,7 @@ struct FPreAnimatedComponentTransformStorage
 
 	static MOVIESCENETRACKS_API TAutoRegisterPreAnimatedStorageID<FPreAnimatedComponentTransformStorage> StorageID;
 
+	MOVIESCENETRACKS_API void CachePreAnimatedTransform(const FCachePreAnimatedValueParams& Params, UObject* BoundObject);
 	MOVIESCENETRACKS_API void CachePreAnimatedTransforms(const FCachePreAnimatedValueParams& Params, TArrayView<UObject* const> BoundObjects, TOptional<TFunctionRef<bool(int32)>> Predicate = TOptional<TFunctionRef<bool(int32)>>());
 };
 

@@ -84,63 +84,69 @@ FPreAnimatedComponentTransformStorage::FPreAnimatedComponentTransformStorage()
 
 void FPreAnimatedComponentTransformStorage::CachePreAnimatedTransforms(const FCachePreAnimatedValueParams& Params, TArrayView<UObject* const> BoundObjects, TOptional<TFunctionRef<bool(int32)>> Predicate)
 {
-	static FMovieScenePropertyBinding PropertyBinding("Transform", TEXT("Transform"));
 
 	for (int32 Index = 0; Index < BoundObjects.Num(); ++Index)
 	{
 		UObject* BoundObject = BoundObjects[Index];
-		if (!BoundObject || (Predicate && !(*Predicate)(Index)))
+		if (BoundObject && (!Predicate || (*Predicate)(Index)))
 		{
-			continue;
+			CachePreAnimatedTransform(Params, BoundObject);
+		}
+	}
+}
+
+void FPreAnimatedComponentTransformStorage::CachePreAnimatedTransform(const FCachePreAnimatedValueParams& Params, UObject* BoundObject)
+{
+	check(BoundObject);
+
+	static FMovieScenePropertyBinding PropertyBinding("Transform", TEXT("Transform"));
+
+	TOptional<FResolvedProperty> Property = FPropertyRegistry::ResolveProperty(BoundObject, PropertyBinding, CustomAccessors);
+	if (!Property)
+	{
+		return;
+	}
+
+	TTuple<FObjectKey, FName> Key{ BoundObject, PropertyBinding.PropertyPath };
+
+	FPreAnimatedStorageGroupHandle GroupHandle  = this->Traits.MakeGroup(BoundObject);
+	FPreAnimatedStorageIndex       StorageIndex = this->GetOrCreateStorageIndex(Key);
+
+	FPreAnimatedStateEntry Entry{ GroupHandle, FPreAnimatedStateCachedValueHandle{ StorageID, StorageIndex } };
+
+	ParentExtension->EnsureMetaData(Entry);
+
+	EPreAnimatedStorageRequirement StorageRequirement = ParentExtension->GetStorageRequirement(Entry);
+	if (!this->IsStorageRequirementSatisfied(StorageIndex, StorageRequirement))
+	{
+		StorageType NewValue;
+
+		if (const uint16* Fast = Property->TryGet<uint16>())
+		{
+			NewValue.Binding.template Set<uint16>(*Fast);
+			FComponentTransformPropertyTraits::GetObjectPropertyValue(BoundObject, *Fast, NewValue.Data);
+		}
+		else if (const FCustomPropertyIndex* CustomIndex = Property->TryGet<FCustomPropertyIndex>())
+		{
+			const FCustomPropertyAccessor& Accessor = CustomAccessors[CustomIndex->Value];
+
+			NewValue.Binding.template Set<const FCustomPropertyAccessor*>(&Accessor);
+			FComponentTransformPropertyTraits::GetObjectPropertyValue(BoundObject, Accessor, NewValue.Data);
+		}
+		else
+		{
+			const TSharedPtr<FTrackInstancePropertyBindings>& Bindings = Property->Get<TSharedPtr<FTrackInstancePropertyBindings>>();
+
+			NewValue.Binding.template Set<TSharedPtr<FTrackInstancePropertyBindings>>(Bindings);
+			FComponentTransformPropertyTraits::GetObjectPropertyValue(BoundObject, Bindings.Get(), NewValue.Data);
 		}
 
-		TOptional<FResolvedProperty> Property = FPropertyRegistry::ResolveProperty(BoundObject, PropertyBinding, CustomAccessors);
-		if (!Property)
-		{
-			continue;
-		}
+		this->AssignPreAnimatedValue(StorageIndex, StorageRequirement, MoveTemp(NewValue));
+	}
 
-		TTuple<FObjectKey, FName> Key{ BoundObject, PropertyBinding.PropertyPath };
-
-		FPreAnimatedStorageGroupHandle GroupHandle  = this->Traits.MakeGroup(BoundObject);
-		FPreAnimatedStorageIndex       StorageIndex = this->GetOrCreateStorageIndex(Key);
-
-		FPreAnimatedStateEntry Entry{ GroupHandle, FPreAnimatedStateCachedValueHandle{ StorageID, StorageIndex } };
-
-		ParentExtension->EnsureMetaData(Entry);
-
-		EPreAnimatedStorageRequirement StorageRequirement = ParentExtension->GetStorageRequirement(Entry);
-		if (!this->IsStorageRequirementSatisfied(StorageIndex, StorageRequirement))
-		{
-			StorageType NewValue;
-
-			if (const uint16* Fast = Property->TryGet<uint16>())
-			{
-				NewValue.Binding.template Set<uint16>(*Fast);
-				FComponentTransformPropertyTraits::GetObjectPropertyValue(BoundObject, *Fast, NewValue.Data);
-			}
-			else if (const FCustomPropertyIndex* CustomIndex = Property->TryGet<FCustomPropertyIndex>())
-			{
-				const FCustomPropertyAccessor& Accessor = CustomAccessors[CustomIndex->Value];
-
-				NewValue.Binding.template Set<const FCustomPropertyAccessor*>(&Accessor);
-				FComponentTransformPropertyTraits::GetObjectPropertyValue(BoundObject, Accessor, NewValue.Data);
-			}
-			else
-			{
-				const TSharedPtr<FTrackInstancePropertyBindings>& Bindings = Property->Get<TSharedPtr<FTrackInstancePropertyBindings>>();
-
-				NewValue.Binding.template Set<TSharedPtr<FTrackInstancePropertyBindings>>(Bindings);
-				FComponentTransformPropertyTraits::GetObjectPropertyValue(BoundObject, Bindings.Get(), NewValue.Data);
-			}
-
-			this->AssignPreAnimatedValue(StorageIndex, StorageRequirement, MoveTemp(NewValue));
-		}
-
-		if (Params.bForcePersist)
-		{
-			this->ForciblyPersistStorage(StorageIndex);
-		}
+	if (Params.bForcePersist)
+	{
+		this->ForciblyPersistStorage(StorageIndex);
 	}
 }
 

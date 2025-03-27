@@ -22,6 +22,7 @@
 #include "Systems/WeightAndEasingEvaluatorSystem.h"
 #include "Systems/MovieSceneObjectPropertySystem.h"
 #include "EntitySystem/MovieScenePreAnimatedStateSystem.h"
+#include "PreAnimatedState/MovieScenePreAnimatedComponentTransformStorage.h"
 
 #include "Components/SkeletalMeshComponent.h"
 #include "Component/AnimNextComponent.h"
@@ -61,11 +62,13 @@ struct FSkeletalAnimMixerMutation : IMovieSceneEntityMutation
 	FBuiltInComponentTypes* BuiltInComponents;
 	FMovieSceneTracksComponentTypes* TrackComponents; 
 	FAnimMixerComponentTypes* AnimMixerComponents;
-	FSkeletalAnimMixerMutation()
+	UMovieSceneEntitySystemLinker* Linker = nullptr;
+	FSkeletalAnimMixerMutation(UMovieSceneEntitySystemLinker* InLinker)
 	{
 		BuiltInComponents = FBuiltInComponentTypes::Get();
 		TrackComponents = FMovieSceneTracksComponentTypes::Get();
 		AnimMixerComponents = FAnimMixerComponentTypes::Get();
+		Linker = InLinker;
 	}
 
 	virtual void CreateMutation(FEntityManager* EntityManager, FComponentMask* InOutEntityComponentTypes) const
@@ -86,6 +89,24 @@ struct FSkeletalAnimMixerMutation : IMovieSceneEntityMutation
 	{
 		const int32 Num = Allocation->Num();
 		FEntityAllocationWriteContext WriteContext = FEntityAllocationWriteContext::NewAllocation();
+
+		// @todo: figure out restore state semantics with root motion
+		const bool bWantsRestore = false;
+		const bool bCapturePreAnimatedState = Linker->PreAnimatedState.IsCapturingGlobalState() || bWantsRestore;
+		static const FName PreAnimatedTransformName("Transform");
+
+		FPreAnimatedEntityCaptureSource* EntityMetaData = nullptr;
+		TSharedPtr<FPreAnimatedComponentTransformStorage> ComponentTransformStorage;
+		if (bCapturePreAnimatedState)
+		{
+			EntityMetaData = Linker->PreAnimatedState.GetOrCreateEntityMetaData();
+			ComponentTransformStorage = Linker->PreAnimatedState.GetOrCreateStorage<FPreAnimatedComponentTransformStorage>();
+		}
+
+		TArrayView<const FMovieSceneEntityID> EntityIDs = Allocation->GetEntityIDs();
+		TComponentReader<FRootInstanceHandle> RootInstanceHandles = Allocation->ReadComponents(BuiltInComponents->RootInstanceHandle);
+		TComponentReader<UObject*> BoundObjects = Allocation->ReadComponents(BuiltInComponents->BoundObject);
+
 		TComponentReader<FMovieSceneSkeletalAnimationComponentData> SkeletalAnimationData = Allocation->ReadComponents(TrackComponents->SkeletalAnimation);
 		TComponentWriter<TInstancedStruct<FMovieSceneMixedAnimationTarget>> OutAnimTargets = Allocation->WriteComponents(AnimMixerComponents->Target, WriteContext);
 		TComponentWriter<TSharedPtr<FAnimNextEvaluationTask>> OutTasks = Allocation->WriteComponents(AnimMixerComponents->Task, WriteContext);
@@ -123,6 +144,27 @@ struct FSkeletalAnimMixerMutation : IMovieSceneEntityMutation
 					LegacySwapRootBone = Track->SwapRootBone;
 				}
 				OutRootMotionSettings[Index].LegacySwapRootBone = LegacySwapRootBone;
+
+				if (bCapturePreAnimatedState)
+				{
+					USceneComponent* SwapRootComponent = nullptr;
+					if (USceneComponent* BoundComponent = Cast<USceneComponent>(BoundObjects[Index]))
+					{
+						switch (LegacySwapRootBone)
+						{
+							case ESwapRootBone::SwapRootBone_None: break;
+							case ESwapRootBone::SwapRootBone_Component: SwapRootComponent = BoundComponent; break;
+							case ESwapRootBone::SwapRootBone_Actor:     SwapRootComponent = BoundComponent->GetOwner()->GetRootComponent(); break;
+						}
+					}
+					if (SwapRootComponent)
+					{
+						FPreAnimatedStateEntry Entry = ComponentTransformStorage->MakeEntry(SwapRootComponent, PreAnimatedTransformName);
+						EntityMetaData->BeginTrackingEntity(Entry, EntityIDs[Index], RootInstanceHandles[Index], bWantsRestore);
+						ComponentTransformStorage->CachePreAnimatedTransform(FCachePreAnimatedValueParams(), SwapRootComponent);
+					}
+				}
+
 
 				if (Track)
 				{
@@ -518,7 +560,7 @@ void UMovieSceneMixedSkeletalAnimationSystem::OnRun(FSystemTaskPrerequisites& In
 		Filter.None({ BuiltInComponents->Tags.ImportedEntity });
 
 		// Initialize components for skeletal animation mixing
-		FSkeletalAnimMixerMutation SkeletalAnimMixerMutation;
+		FSkeletalAnimMixerMutation SkeletalAnimMixerMutation(Linker);
 		Linker->EntityManager.MutateAll(Filter, SkeletalAnimMixerMutation);
 	}
 }
