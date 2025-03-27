@@ -8113,16 +8113,15 @@ protected:
 #if RECAST_INTERNAL_DEBUG_DATA
 bool FRecastTileGenerator::IsTileDebugActive() const
 {
-	const FIntVector& Coord = TileDebugSettings.TileCoordinate;
-	return (TileDebugSettings.bEnabled && TileX == Coord.X && TileY == Coord.Y) || (TileX == GNavmeshDebugTileX && TileY == GNavmeshDebugTileY);
+	return (TileDebugSettings.bEnabled && TileDebugSettings.IsWithinTileCoordinates(TileX, TileY))
+		|| (TileX == GNavmeshDebugTileX && TileY == GNavmeshDebugTileY);
 }
 
 bool FRecastTileGenerator::IsTileDebugAllowingGeneration() const
 {
-	const FIntVector& Coord = TileDebugSettings.TileCoordinate;
 	if (TileDebugSettings.bEnabled && TileDebugSettings.bGenerateDebugTileOnly)
 	{
-		return TileX == Coord.X && TileY == Coord.Y;
+		return TileDebugSettings.IsWithinTileCoordinates(TileX, TileY);
 	}
 	else if (GNavmeshGenerateDebugTileOnly)
 	{

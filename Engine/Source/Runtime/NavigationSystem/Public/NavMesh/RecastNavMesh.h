@@ -349,10 +349,16 @@ struct FRecastNavMeshTileGenerationDebug
 	UPROPERTY(Transient, EditAnywhere, Category = Debug)
 	uint32 bEnabled : 1;
 
-	/** Selected tile coordinate, only this tile will have it's internal data kept.
-	 *  Tip: displaying the navmesh using 'Draw Tile Labels' show tile coordinates. */ 
+	/** Selected tile coordinate, only this tile will have it's internal data kept. 
+	 *  When MaxTileCoordinate is enabled, this defines the lower bound of a rectangle.
+	 *  Tip: displaying the navmesh using 'Draw Tile Labels' show tile coordinates. */
 	UPROPERTY(EditAnywhere, Category = Debug)
 	FIntVector TileCoordinate = FIntVector::ZeroValue;
+
+	/** Optional: Highest bound included tile to define a rectangle with TileCoordinate for which the internal data is kept.
+	 *  Tip: displaying the navmesh using 'Draw Tile Labels' show tile coordinates. */
+	UPROPERTY(EditAnywhere, Category = Debug, meta=(EditCondition="bUseMaxTileCoordinate"))
+	FIntVector MaxTileCoordinate = FIntVector::ZeroValue;
 
 	/** If set, the generator will only generate the tile selected to debug (set in TileCoordinate).*/
 	UPROPERTY(EditAnywhere, Category = Debug)
@@ -412,12 +418,19 @@ struct FRecastNavMeshTileGenerationDebug
 	UPROPERTY(EditAnywhere, Category = Debug)
 	uint32 bTileCacheDetailMesh : 1;
 
+	UPROPERTY(EditAnywhere, Category = Debug, meta=(InlineEditConditionToggle))
+	uint32 bUseMaxTileCoordinate : 1;
+
 	UPROPERTY(EditAnywhere, Category = Debug, meta = (Bitmask, BitmaskEnum = "/Script/NavigationSystem.ELinkGenerationDebugFlags"))
 	uint16 LinkGenerationDebugFlags;
 
 	/** Using -1 as no selected edge. */
 	UPROPERTY(EditAnywhere, Category = Debug, meta=(UIMin=-1, ClampMin=-1))
 	int32 LinkGenerationSelectedEdge;
+
+	/** Indicates if the tile coordinate in parameter is within the tile coordinate selected to debug.
+	 *  Either equal to TileCoordinate or inside the rectangle formed by TileCoordinate and MaxTileCoordinate. */
+	NAVIGATIONSYSTEM_API bool IsWithinTileCoordinates(const int32 TileX, const int32 TileY) const;
 };
 
 /**

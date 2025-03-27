@@ -175,6 +175,17 @@ FNavMeshTileData::FNavData::~FNavData()
 #endif // WITH_RECAST
 }
 
+bool FRecastNavMeshTileGenerationDebug::IsWithinTileCoordinates(const int32 TileX, const int32 TileY) const
+{
+	if (bUseMaxTileCoordinate)
+	{
+		return FMath::IsWithinInclusive(TileX, TileCoordinate.X, MaxTileCoordinate.X)
+			&& FMath::IsWithinInclusive(TileY, TileCoordinate.Y, MaxTileCoordinate.Y);
+	}
+
+	return TileX == TileCoordinate.X && TileY == TileCoordinate.Y;
+}
+
 // Temporary test to narrow a crash.
 void FNavMeshTileData::FNavData::TestPtr() const
 {
@@ -428,6 +439,7 @@ FRecastNavMeshTileGenerationDebug::FRecastNavMeshTileGenerationDebug()
 {
 	bEnabled = false;
 	TileCoordinate = FIntVector::ZeroValue;
+	MaxTileCoordinate = FIntVector::ZeroValue;
 	bGenerateDebugTileOnly = false;
 	bCollisionGeometry = false;
 	HeightFieldRenderMode = EHeightFieldRenderMode::Solid;
@@ -446,6 +458,7 @@ FRecastNavMeshTileGenerationDebug::FRecastNavMeshTileGenerationDebug()
 	bTileCacheContours = false;
 	bTileCachePolyMesh = false;
 	bTileCacheDetailMesh = false;
+	bUseMaxTileCoordinate = false;
 	LinkGenerationDebugFlags = 0;
 	LinkGenerationSelectedEdge = -1;
 }
