@@ -361,7 +361,7 @@ void FAnimNextStoreRootTransformTask::Execute(UE::AnimNext::FEvaluationVM& VM) c
 		}
 		else if (!bRemoveRootMotionAttributes)
 		{
-			(*Keyframe)->Attributes.Add(AnimMixerComponents->RootTransformAttributeId, FTransformAnimationAttribute(RootTransform));
+			(*Keyframe)->Attributes.Add(AnimMixerComponents->RootTransformAttributeId, FTransformAnimationAttribute{ RootTransform });
 		}
 	}
 
@@ -534,7 +534,7 @@ void UMovieSceneRootMotionSystem::OnRun(FSystemTaskPrerequisites& InPrerequisite
 					// For new entities, we 'resolve' the animation target so if 'Automatic' is picked we choose the right one automatically.
 					OutTarget = UMovieSceneAnimMixerSystem::ResolveAnimationTarget(BoundObjectKey, OutTarget);
 
-					FMovieSceneAnimMixerKey Key(BoundObjectKey, OutTarget);
+					FMovieSceneAnimMixerKey Key{BoundObjectKey, OutTarget};
 
 					if (OutRootMotion)
 					{
