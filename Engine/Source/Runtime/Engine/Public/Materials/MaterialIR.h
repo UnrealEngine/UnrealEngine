@@ -543,14 +543,14 @@ struct FInstruction : FValue
 	FBlock* GetDesiredBlockForUse(EStage Stage, int32 UseIndex);
 };
 
-template <EValueKind TTypeKind, uint32 TNumUses>
+template <EValueKind TTypeKind, uint32 TNumStaticUses>
 struct TInstruction : FInstruction
 {
 	/** The kind of this instruction. */
 	static constexpr EValueKind TypeKind = TTypeKind;
 
-	/** The number of uses this instruction has. */
-	static constexpr uint32 NumUses = TNumUses;
+	/** The number of values this instruction uses statically. Some instructions have a dynamic number of uses, in which case NumStaticUses is 0. */
+	static constexpr uint32 NumStaticUses = TNumStaticUses;
 };
 
 /**
@@ -597,6 +597,14 @@ struct FSetMaterialOutput : TInstruction<VK_SetMaterialOutput, 1>
  */
 struct FInlineHLSL : TInstruction<VK_InlineHLSL, 0>
 {
+	static constexpr int32 MaxNumArguments = 16;
+
+	/** Array of argument values. */
+	FValue* Arguments[MaxNumArguments];
+
+	/** Number of arguments from another expression node. */
+	int32 NumArguments;
+
 	union
 	{
 		/** The declaration this instruction refers to. */

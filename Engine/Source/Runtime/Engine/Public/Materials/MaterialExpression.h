@@ -33,6 +33,7 @@ enum class EMaterialParameterType : uint8;
 namespace MIR
 {
 	class FEmitter;
+	struct FValue;
 }
 
 //@warning: FExpressionInput is mirrored in MaterialShared.h and manually "subclassed" in Material.h (FMaterialInput)
