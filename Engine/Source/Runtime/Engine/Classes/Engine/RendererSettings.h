@@ -651,6 +651,12 @@ class URendererSettings : public UDeveloperSettings
 		ConfigRestartRequired = true))
 		uint32 bEnableRayTracing : 1;
 
+	UPROPERTY(config, EditAnywhere, Category = HardwareRayTracing, meta = (
+		ConsoleVariable = "r.RayTracing.RayTracingProxies.ProjectEnabled", DisplayName = "Generate Ray Tracing Proxies",
+		ToolTip = "Whether to generate dedicated ray tracing proxies for Nanite meshes by default (instead of using the fallback mesh).\nIt's recommended to enable this setting as it guarantees that static meshes have multiple ray tracing LODs to support streaming.",
+		ConfigRestartRequired = true))
+		uint32 bGenerateRayTracingProxies : 1;
+
 	UPROPERTY()
 		uint32 bEnableRayTracingSkylight_DEPRECATED : 1;
 

@@ -565,6 +565,8 @@ RENDERCORE_API bool IsRayTracingUsingReferenceBasedResidency();
 // Returns 'true' when ray tracing can be toggled on/off at runtime.
 RENDERCORE_API bool IsRayTracingEnableOnDemandSupported();
 
+RENDERCORE_API bool ShouldGenerateRayTracingProxiesByDefault();
+
 // Returns 'true' when static lighting is enabled for the project
 inline bool IsStaticLightingAllowed()
 {

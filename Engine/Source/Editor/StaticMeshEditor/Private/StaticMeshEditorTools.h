@@ -734,6 +734,7 @@ private:
 	void OnFoliageOverOcclusionBiasCommitted(float NewValue, ETextCommit::Type TextCommitType);
 
 	bool ShouldEnable() const;
+	bool CanToggleEnabled() const;
 
 	/** IDetailCustomNodeBuilder Interface*/
 	virtual void SetOnRebuildChildren(FSimpleDelegate InOnRegenerateChildren) override {}

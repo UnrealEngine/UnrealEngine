@@ -3648,7 +3648,7 @@ static FString BuildStaticMeshDerivedDataKeySuffix(const ITargetPlatform* Target
 			KeySuffix += TEXT("_RBR");
 		}
 		
-		if (CVarStaticMeshRayTracingProxies.GetValueOnAnyThread() && Mesh->RayTracingProxySettings.bEnabled)
+		if (CVarStaticMeshRayTracingProxies.GetValueOnAnyThread() && (Mesh->RayTracingProxySettings.bEnabled || ShouldGenerateRayTracingProxiesByDefault()))
 		{
 			TempBytes.Reset();
 			FMemoryWriter Ar(TempBytes, /*bIsPersistent=*/ true);

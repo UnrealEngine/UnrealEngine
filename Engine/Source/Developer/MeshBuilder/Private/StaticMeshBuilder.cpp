@@ -729,7 +729,9 @@ bool PrepareRayTracingFallbackBuild(
 		static const TConsoleVariableData<bool>* CVarRayTracingProxies = IConsoleManager::Get().FindTConsoleVariableDataBool(TEXT("r.StaticMesh.RayTracingProxies"));
 
 		const FMeshRayTracingProxySettings& Settings = StaticMesh->RayTracingProxySettings;
-		const bool bNeedsRayTracingProxy = CVarRayTracingProxies && CVarRayTracingProxies->GetValueOnAnyThread() && Settings.bEnabled;
+		const bool bNeedsRayTracingProxy =
+			(CVarRayTracingProxies && CVarRayTracingProxies->GetValueOnAnyThread())
+			&& (Settings.bEnabled || ShouldGenerateRayTracingProxiesByDefault());
 
 		if (bNeedsRayTracingProxy)
 		{

@@ -219,6 +219,8 @@ void FStaticMeshDetails::CustomizeDetails( class IDetailLayoutBuilder& DetailBui
 	NaniteSettings = MakeShareable(new FNaniteStaticMeshLayout(StaticMeshEditor));
 	NaniteSettings->AddToDetailsPanel(DetailBuilder);
 
+	TSharedPtr<IPropertyHandle> SupportRayTracingProperty = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UStaticMesh, bSupportRayTracing));
+
 	// Hide the existing RayTracingProxySettings property so we can use the customization instead
 	TSharedRef<IPropertyHandle> RayTracingProxySettingsProperty = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UStaticMesh, RayTracingProxySettings));
 	RayTracingProxySettingsProperty->MarkHiddenByCustomization();
@@ -226,6 +228,7 @@ void FStaticMeshDetails::CustomizeDetails( class IDetailLayoutBuilder& DetailBui
 	RayTracingProxySettings = MakeShareable(new FRayTracingProxySettingsLayout(StaticMeshEditor));
 	
 	IDetailCategoryBuilder& RayTracingCategory = DetailBuilder.EditCategory("RayTracing");
+	RayTracingCategory.AddProperty(SupportRayTracingProperty); // need to manually add bSupportRayTracing so it shows up first 
 	RayTracingCategory.AddCustomBuilder(RayTracingProxySettings.ToSharedRef());
 
 	TSharedRef<IPropertyHandle> BodyProp = DetailBuilder.GetProperty(UStaticMesh::GetBodySetupName());
@@ -5362,6 +5365,9 @@ const FMeshRayTracingProxySettings& FRayTracingProxySettingsLayout::GetSettings(
 
 void FRayTracingProxySettingsLayout::UpdateSettings(const FMeshRayTracingProxySettings& InSettings)
 {
+	checkf(!ShouldGenerateRayTracingProxiesByDefault() || RayTracingProxySettings.bEnabled == InSettings.bEnabled,
+		TEXT("RayTracingProxySettings.bEnabled shouldn't be modified when ray tracing proxies are enabled by default."));
+
 	RayTracingProxySettings = InSettings;
 }
 
@@ -5376,6 +5382,9 @@ void FRayTracingProxySettingsLayout::ApplyChanges()
 {
 	UStaticMesh* StaticMesh = StaticMeshEditor.GetStaticMesh();
 	check(StaticMesh);
+
+	checkf(!ShouldGenerateRayTracingProxiesByDefault() || StaticMesh->RayTracingProxySettings.bEnabled == RayTracingProxySettings.bEnabled,
+		TEXT("RayTracingProxySettings.bEnabled shouldn't be modified when ray tracing proxies are enabled by default."));
 
 	{
 		FFormatNamedArguments Args;
@@ -5403,12 +5412,18 @@ FReply FRayTracingProxySettingsLayout::OnApply()
 
 ECheckBoxState FRayTracingProxySettingsLayout::IsEnabledChecked() const
 {
+	if (ShouldGenerateRayTracingProxiesByDefault())
+	{
+		return ShouldEnable() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+	}
+
 	UStaticMesh* StaticMesh = StaticMeshEditor.GetStaticMesh();
 	return RayTracingProxySettings.bEnabled ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 }
 
 void FRayTracingProxySettingsLayout::OnEnabledChanged(ECheckBoxState NewState)
 {
+	checkf(!ShouldGenerateRayTracingProxiesByDefault(), TEXT("RayTracingProxySettings.bEnabled shouldn't be modified when ray tracing proxies are enabled by default."));
 	RayTracingProxySettings.bEnabled = NewState == ECheckBoxState::Checked ? true : false;
 }
 
@@ -5504,19 +5519,40 @@ bool FRayTracingProxySettingsLayout::ShouldEnable() const
 	return StaticMesh && StaticMesh->bSupportRayTracing && StaticMesh->NaniteSettings.bEnabled;
 }
 
+bool FRayTracingProxySettingsLayout::CanToggleEnabled() const
+{
+	// can only toggle ray tracing proxy checkbox is the project setting is not enabling it by default
+	return ShouldEnable() && !ShouldGenerateRayTracingProxiesByDefault();
+}
+
+
 void FRayTracingProxySettingsLayout::GenerateChildContent(IDetailChildrenBuilder& ChildrenBuilder)
 {
-	TAttribute<bool> SupportRayTracingAttr = TAttribute<bool>::Create(TAttribute<bool>::FGetter::CreateRaw(this, &FRayTracingProxySettingsLayout::ShouldEnable));
+	TAttribute<bool> CanToggleEnabledAttr = TAttribute<bool>::Create(TAttribute<bool>::FGetter::CreateRaw(this, &FRayTracingProxySettingsLayout::CanToggleEnabled));
 
 	TSharedPtr<SCheckBox> RayTracingProxyEnabledCheck;
 	{
+		FText EnabledRayTracingSupportTooltipText = LOCTEXT("EnabledRayTracingSupportTooltip", "Use dedicated ray tracing proxy mesh instead of reusing the Nanite Fallback Mesh.");
+
+		if (!ShouldEnable())
+		{
+			const FText ExtraTooltipText = LOCTEXT("EnabledRayTracingSupportNaniteOnlyTooltip", "(Currently only supported for Nanite meshes).");
+			EnabledRayTracingSupportTooltipText = FText::Format(FText::FromString("{0}\n{1}"), EnabledRayTracingSupportTooltipText, ExtraTooltipText);
+		}
+		else if (ShouldGenerateRayTracingProxiesByDefault())
+		{
+			const FText ExtraTooltipText = LOCTEXT("EnabledRayTracingSupportProjectOverrideTooltip", "(This setting is being overriden by the project setting \"Generate Ray Tracing Proxies\").");
+			EnabledRayTracingSupportTooltipText = FText::Format(FText::FromString("{0}\n{1}"), EnabledRayTracingSupportTooltipText, ExtraTooltipText);
+		}
+
 		ChildrenBuilder.AddCustomRow(LOCTEXT("Enabled", "Enabled"))
 		.RowTag("EnabledRayTracingSupport")
 		.NameContent()
 		[
 			SNew(STextBlock)
 			.Font(IDetailLayoutBuilder::GetDetailFont())
-			.Text(LOCTEXT("EnabledRayTracingSupport", "Enable RayTracing Proxy Support"))
+			.Text(LOCTEXT("EnabledRayTracingSupport", "Enable Ray Tracing Proxy Support"))
+			.ToolTipText(EnabledRayTracingSupportTooltipText)
 		]
 		.ValueContent()
 		[
@@ -5524,7 +5560,7 @@ void FRayTracingProxySettingsLayout::GenerateChildContent(IDetailChildrenBuilder
 			.IsChecked(this, &FRayTracingProxySettingsLayout::IsEnabledChecked)
 			.OnCheckStateChanged(this, &FRayTracingProxySettingsLayout::OnEnabledChanged)
 		]
-		.IsEnabled(SupportRayTracingAttr);
+		.IsEnabled(CanToggleEnabledAttr);
 	}
 
 	TAttribute<bool> RayTracingProxyEnabledAttr = TAttribute<bool>::Create(TAttribute<bool>::FGetter::CreateLambda(
