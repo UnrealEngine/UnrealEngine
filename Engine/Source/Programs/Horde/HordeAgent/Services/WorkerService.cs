@@ -93,7 +93,10 @@ namespace HordeAgent.Services
 			}
 			catch (Exception ex)
 			{
-				_logger.LogCritical(ex, "Unhandled exception");
+				if (!stoppingToken.IsCancellationRequested)
+				{
+					_logger.LogCritical(ex, $"Unhandled exception in {nameof(WorkerService)}");	
+				}
 			}
 		}
 
