@@ -11,19 +11,67 @@
 
 #define LOCTEXT_NAMESPACE "UMG"
 
-UWidgetAnimationPlayCallbackProxy* UWidgetAnimationPlayCallbackProxy::CreatePlayAnimationProxyObject(class UUMGSequencePlayer*& Result, class UUserWidget* Widget, UWidgetAnimation* InAnimation, float StartAtTime, int32 NumLoopsToPlay, EUMGSequencePlayMode::Type PlayMode, float PlaybackSpeed)
+UWidgetAnimationPlayCallbackProxy* UWidgetAnimationPlayCallbackProxy::CreatePlayAnimationProxyObject(
+		UUMGSequencePlayer*& Result,
+		UUserWidget* Widget,
+		UWidgetAnimation* InAnimation,
+		float StartAtTime,
+		int32 NumLoopsToPlay,
+		EUMGSequencePlayMode::Type PlayMode,
+		float PlaybackSpeed)
 {
-	UWidgetAnimationPlayCallbackProxy* Proxy = NewObject<UWidgetAnimationPlayCallbackProxy>();
-	Proxy->SetFlags(RF_StrongRefOnFrame);
-	Result = Proxy->ExecutePlayAnimation(Widget, InAnimation, StartAtTime, NumLoopsToPlay, PlayMode, PlaybackSpeed);
+	FWidgetAnimationHandle Unused;
+	UWidgetAnimationPlayCallbackProxy* Proxy = NewPlayAnimationProxyObject(Unused, Widget, InAnimation, StartAtTime, NumLoopsToPlay, PlayMode, PlaybackSpeed);
+	Result = Proxy->WidgetAnimationHandle.GetSequencePlayer();
 	return Proxy;
 }
 
-UWidgetAnimationPlayCallbackProxy* UWidgetAnimationPlayCallbackProxy::CreatePlayAnimationTimeRangeProxyObject(class UUMGSequencePlayer*& Result, class UUserWidget* Widget, UWidgetAnimation* InAnimation, float StartAtTime, float EndAtTime, int32 NumLoopsToPlay, EUMGSequencePlayMode::Type PlayMode, float PlaybackSpeed)
+UWidgetAnimationPlayCallbackProxy* UWidgetAnimationPlayCallbackProxy::NewPlayAnimationProxyObject(
+		FWidgetAnimationHandle& Result,
+		UUserWidget* Widget,
+		UWidgetAnimation* InAnimation,
+		float StartAtTime,
+		int32 NumLoopsToPlay,
+		EUMGSequencePlayMode::Type PlayMode,
+		float PlaybackSpeed)
 {
 	UWidgetAnimationPlayCallbackProxy* Proxy = NewObject<UWidgetAnimationPlayCallbackProxy>();
 	Proxy->SetFlags(RF_StrongRefOnFrame);
-	Result = Proxy->ExecutePlayAnimationTimeRange(Widget, InAnimation, StartAtTime, EndAtTime, NumLoopsToPlay, PlayMode, PlaybackSpeed);
+	Proxy->ExecutePlayAnimation(Widget, InAnimation, StartAtTime, NumLoopsToPlay, PlayMode, PlaybackSpeed);
+	Result = Proxy->WidgetAnimationHandle;
+	return Proxy;
+}
+
+UWidgetAnimationPlayCallbackProxy* UWidgetAnimationPlayCallbackProxy::CreatePlayAnimationTimeRangeProxyObject(
+		UUMGSequencePlayer*& Result,
+		UUserWidget* Widget,
+		UWidgetAnimation* InAnimation,
+		float StartAtTime,
+		float EndAtTime,
+		int32 NumLoopsToPlay,
+		EUMGSequencePlayMode::Type PlayMode,
+		float PlaybackSpeed)
+{
+	FWidgetAnimationHandle Unused;
+	UWidgetAnimationPlayCallbackProxy* Proxy = NewPlayAnimationTimeRangeProxyObject(Unused, Widget, InAnimation, StartAtTime, EndAtTime, NumLoopsToPlay, PlayMode, PlaybackSpeed);
+	Result = Proxy->WidgetAnimationHandle.GetSequencePlayer();
+	return Proxy;
+}
+
+UWidgetAnimationPlayCallbackProxy* UWidgetAnimationPlayCallbackProxy::NewPlayAnimationTimeRangeProxyObject(
+		FWidgetAnimationHandle& Result,
+		UUserWidget* Widget,
+		UWidgetAnimation* InAnimation,
+		float StartAtTime,
+		float EndAtTime,
+		int32 NumLoopsToPlay,
+		EUMGSequencePlayMode::Type PlayMode,
+		float PlaybackSpeed)
+{
+	UWidgetAnimationPlayCallbackProxy* Proxy = NewObject<UWidgetAnimationPlayCallbackProxy>();
+	Proxy->SetFlags(RF_StrongRefOnFrame);
+	Proxy->ExecutePlayAnimationTimeRange(Widget, InAnimation, StartAtTime, EndAtTime, NumLoopsToPlay, PlayMode, PlaybackSpeed);
+	Result = Proxy->WidgetAnimationHandle;
 	return Proxy;
 }
 
@@ -32,41 +80,39 @@ UWidgetAnimationPlayCallbackProxy::UWidgetAnimationPlayCallbackProxy(const FObje
 {
 }
 
-class UUMGSequencePlayer* UWidgetAnimationPlayCallbackProxy::ExecutePlayAnimation(class UUserWidget* Widget, UWidgetAnimation* InAnimation, float StartAtTime, int32 NumLoopsToPlay, EUMGSequencePlayMode::Type PlayMode, float PlaybackSpeed)
+void UWidgetAnimationPlayCallbackProxy::ExecutePlayAnimation(UUserWidget* Widget, UWidgetAnimation* InAnimation, float StartAtTime, int32 NumLoopsToPlay, EUMGSequencePlayMode::Type PlayMode, float PlaybackSpeed)
 {
 	if (!Widget)
 	{
-		return nullptr;
+		return;
 	}
 
-	UUMGSequencePlayer* Player = Widget->PlayAnimation(InAnimation, StartAtTime, NumLoopsToPlay, PlayMode, PlaybackSpeed);
-	if (Player)
+	WidgetAnimationHandle = Widget->PlayAnimation(InAnimation, StartAtTime, NumLoopsToPlay, PlayMode, PlaybackSpeed);
+	FWidgetAnimationState* State = WidgetAnimationHandle.GetAnimationState();
+	if (State)
 	{
-		Player->OnSequenceFinishedPlaying().AddUObject(this, &UWidgetAnimationPlayCallbackProxy::OnSequenceFinished);
+		OnFinishedHandle = State->GetOnWidgetAnimationFinished().AddUObject(this, &UWidgetAnimationPlayCallbackProxy::OnSequenceFinished);
 	}
-
-	return Player;
 }
 
-class UUMGSequencePlayer* UWidgetAnimationPlayCallbackProxy::ExecutePlayAnimationTimeRange(class UUserWidget* Widget, UWidgetAnimation* InAnimation, float StartAtTime, float EndAtTime, int32 NumLoopsToPlay, EUMGSequencePlayMode::Type PlayMode, float PlaybackSpeed)
+void UWidgetAnimationPlayCallbackProxy::ExecutePlayAnimationTimeRange(UUserWidget* Widget, UWidgetAnimation* InAnimation, float StartAtTime, float EndAtTime, int32 NumLoopsToPlay, EUMGSequencePlayMode::Type PlayMode, float PlaybackSpeed)
 {
 	if (!Widget)
 	{
-		return nullptr;
+		return;
 	}
 
-	UUMGSequencePlayer* Player = Widget->PlayAnimationTimeRange(InAnimation, StartAtTime, EndAtTime, NumLoopsToPlay, PlayMode, PlaybackSpeed);
-	if (Player)
+	WidgetAnimationHandle = Widget->PlayAnimationTimeRange(InAnimation, StartAtTime, EndAtTime, NumLoopsToPlay, PlayMode, PlaybackSpeed);
+	FWidgetAnimationState* State = WidgetAnimationHandle.GetAnimationState();
+	if (State)
 	{
-		OnFinishedHandle = Player->OnSequenceFinishedPlaying().AddUObject(this, &UWidgetAnimationPlayCallbackProxy::OnSequenceFinished);
+		OnFinishedHandle = State->GetOnWidgetAnimationFinished().AddUObject(this, &UWidgetAnimationPlayCallbackProxy::OnSequenceFinished);
 	}
-
-	return Player;
 }
 
-void UWidgetAnimationPlayCallbackProxy::OnSequenceFinished(class UUMGSequencePlayer& Player)
+void UWidgetAnimationPlayCallbackProxy::OnSequenceFinished(FWidgetAnimationState& State)
 {
-	Player.OnSequenceFinishedPlaying().Remove(OnFinishedHandle);
+	State.GetOnWidgetAnimationFinished().Remove(OnFinishedHandle);
 
 	// We delay the Finish broadcast to next frame.
 	FTSTicker::FDelegateHandle TickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateUObject(this, &UWidgetAnimationPlayCallbackProxy::OnAnimationFinished));
@@ -80,5 +126,6 @@ bool UWidgetAnimationPlayCallbackProxy::OnAnimationFinished(float /*DeltaTime*/)
 	// Returning false, disable the ticker.
 	return false;
 }
+
 #undef LOCTEXT_NAMESPACE
 

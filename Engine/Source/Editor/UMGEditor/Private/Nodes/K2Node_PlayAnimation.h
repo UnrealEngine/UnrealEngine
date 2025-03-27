@@ -16,3 +16,16 @@ class UMGEDITOR_API UK2Node_PlayAnimationTimeRange : public UK2Node_BaseAsyncTas
 {
 	GENERATED_UCLASS_BODY()
 };
+
+UCLASS()
+class UMGEDITOR_API UK2Node_PlayAnimation2 : public UK2Node_BaseAsyncTask
+{
+	GENERATED_UCLASS_BODY()
+};
+
+UCLASS()
+class UMGEDITOR_API UK2Node_PlayAnimationTimeRange2 : public UK2Node_BaseAsyncTask
+{
+	GENERATED_UCLASS_BODY()
+};
+

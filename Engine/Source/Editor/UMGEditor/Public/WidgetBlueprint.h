@@ -332,7 +332,12 @@ public:
 	virtual const UWidgetEditingProjectSettings* GetRelevantSettings() const;
 
 protected:
+
 	virtual void LoadModulesRequiredForCompilation() override;
+
+private:
+
+	void FixupLegacySequencePlayerCalls();
 
 private:
 	/**

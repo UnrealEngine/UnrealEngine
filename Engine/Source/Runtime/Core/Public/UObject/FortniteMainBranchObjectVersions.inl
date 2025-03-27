@@ -613,5 +613,8 @@ FORTNITE_MAIN_VERSION(VerseRightToLeftHandedness, 199)
 // Added additional data required to record and represent particle data from the game thread (Kinematic targets, and SQ rejection reasons)
 FORTNITE_MAIN_VERSION(AdditionalGameThreadDataSupportInChaosVisualDebugger, 200)
 
+// Upgrade UMG widget blueprints using legacy animation API
+FORTNITE_MAIN_VERSION(UpgradeWidgetBlueprintLegacySequencePlayer, 201)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef FORTNITE_MAIN_VERSION

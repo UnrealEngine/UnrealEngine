@@ -48,6 +48,8 @@ public:
 	void AddActionBinding(FUIActionBindingHandle ActionBinding);
 
 protected:
+	virtual ERequiresLegacyPlayer GetLegacyPlayerRequirement() const override { return ERequiresLegacyPlayer::No; }
+
 	virtual void OnWidgetRebuilt() override;
 	virtual void NativeDestruct() override;
 	

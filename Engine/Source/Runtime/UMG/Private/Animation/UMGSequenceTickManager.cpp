@@ -40,8 +40,6 @@ namespace UE::UMG
 	);
 } // namespace UE::UMG
 
-extern TAutoConsoleVariable<bool> CVarUserWidgetUseParallelAnimation;
-
 UUMGSequenceTickManager::UUMGSequenceTickManager(const FObjectInitializer& Init)
 	: Super(Init)
 	, bIsTicking(false)
@@ -119,11 +117,6 @@ void UUMGSequenceTickManager::BeginDestroy()
 
 void UUMGSequenceTickManager::TickWidgetAnimations(float DeltaSeconds)
 {
-	if (!CVarUserWidgetUseParallelAnimation.GetValueOnGameThread())
-	{
-		return;
-	}
-
 	if (bIsTicking)
 	{
 		return;
@@ -237,7 +230,7 @@ void UUMGSequenceTickManager::TickWidgetAnimations(float DeltaSeconds)
 			if (UserWidget)
 			{
 				// If this widget no longer has any animations playing, it doesn't need to be ticked any more
-				if (UserWidget->ActiveSequencePlayers.Num() == 0)
+				if (!UserWidget->IsAnyAnimationPlaying())
 				{
 					UserWidget->UpdateCanTick();
 					UserWidget->AnimationTickManager = nullptr;

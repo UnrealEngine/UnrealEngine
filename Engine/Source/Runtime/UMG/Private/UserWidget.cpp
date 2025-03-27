@@ -42,13 +42,6 @@
 
 #define LOCTEXT_NAMESPACE "UMG"
 
-TAutoConsoleVariable<bool> CVarUserWidgetUseParallelAnimation(
-	TEXT("Widget.UseParallelAnimation"),
-	true,
-	TEXT("Use multi-threaded evaluation for widget animations."),
-	ECVF_Default
-);
-
 namespace UE::UMG::Private
 {
 	static thread_local uint32 InitializingFromWidgetTree = 0;
@@ -78,6 +71,11 @@ FPaintContext::FPaintContext()
 	, bParentEnabled(true)
 	, MaxLayer(0)
 {
+}
+
+UUMGSequencePlayer* UUserWidgetFunctionLibrary::Conv_UMGSequencePlayer(const FWidgetAnimationHandle& WidgetAnimationHandle)
+{
+	return WidgetAnimationHandle.GetSequencePlayer();
 }
 
 /////////////////////////////////////////////////////
@@ -485,18 +483,35 @@ UWorld* UUserWidget::GetWorld() const
 	return nullptr;
 }
 
-UUMGSequencePlayer* UUserWidget::GetSequencePlayer(const UWidgetAnimation* InAnimation) const
+const FWidgetAnimationState* UUserWidget::GetAnimationState(const UWidgetAnimation* InAnimation) const
 {
-	TObjectPtr<UUMGSequencePlayer> const* FoundPlayer = ActiveSequencePlayers.FindByPredicate(
-		[&](const UUMGSequencePlayer* Player)
+	const FWidgetAnimationState* FoundState = nullptr;
+	for (auto It = ActiveAnimations.CreateConstIterator(); It; ++It)
 	{
-		return Player->GetAnimation() == InAnimation && !Player->IsStopping();
-	});
-
-	return FoundPlayer ? *FoundPlayer : nullptr;
+		if (It->GetAnimation() == InAnimation)
+		{
+			FoundState = &(*It);
+			break;
+		}
+	};
+	return FoundState;
 }
 
-UUMGSequencePlayer* UUserWidget::GetOrAddSequencePlayer(UWidgetAnimation* InAnimation)
+FWidgetAnimationState* UUserWidget::GetAnimationState(const UWidgetAnimation* InAnimation)
+{
+	FWidgetAnimationState* FoundState = nullptr;
+	for (auto It = ActiveAnimations.CreateIterator(); It; ++It)
+	{
+		if (It->GetAnimation() == InAnimation)
+		{
+			FoundState = &(*It);
+			break;
+		}
+	};
+	return FoundState;
+}
+
+FWidgetAnimationState* UUserWidget::GetOrAddAnimationState(UWidgetAnimation* InAnimation)
 {
 	if (InAnimation && !bStoppingAllAnimations)
 	{
@@ -509,31 +524,27 @@ UUMGSequencePlayer* UUserWidget::GetOrAddSequencePlayer(UWidgetAnimation* InAnim
 		// If this widget is currently offscreen it would very well not be being tracked by the tick manager
 		AnimationTickManager->AddWidget(this);
 
-		// @todo UMG sequencer - Restart animations which have had Play called on them?
-		UUMGSequencePlayer* FoundPlayer = nullptr;
-		for (UUMGSequencePlayer* Player : ActiveSequencePlayers)
+		FWidgetAnimationState* FoundState = GetAnimationState(InAnimation);
+		if (!FoundState)
 		{
-			// We need to make sure we haven't stopped the animation, otherwise it'll get canceled on the next frame.
-			if (Player->GetAnimation() == InAnimation
-			 && !StoppedSequencePlayers.Contains(Player) && !Player->IsStopping())
-			{
-				FoundPlayer = Player;
-				break;
-			}
+			// Create a new state and initialize it.
+			int32 NewStateIndex = ActiveAnimations.Emplace();
+			FWidgetAnimationState& NewState = ActiveAnimations[NewStateIndex];
+			NewState.Initialize(InAnimation, this, NewStateIndex, NextSerialNumber++);
+
+			return &NewState;
 		}
-
-		if (!FoundPlayer)
+		else if (!FoundState->IsValid())
 		{
-			UUMGSequencePlayer* NewPlayer = NewObject<UUMGSequencePlayer>(this, NAME_None, RF_Transient);
-			ActiveSequencePlayers.Add(NewPlayer);
-
-			NewPlayer->InitSequencePlayer(*InAnimation, *this);
-
-			return NewPlayer;
+			// We found a state that just recently finished playing and was torn-down, but not yet cleared
+			// from ActiveAnimations. Let's reinitialize it.
+			const int32 StateIndex = FoundState->StateIndex;
+			const uint32 StateSerial = FoundState->SerialNumber;
+			FoundState->Initialize(InAnimation, this, StateIndex, StateSerial);
 		}
 		else
 		{
-			return FoundPlayer;
+			return FoundState;
 		}
 	}
 
@@ -594,61 +605,36 @@ void UUserWidget::ExecuteQueuedAnimationTransitions()
 
 void UUserWidget::ConditionalTearDownAnimations()
 {
-	for (auto It = ActiveSequencePlayers.CreateIterator(); It; ++It)
+	for (auto It = ActiveAnimations.CreateIterator(); It; ++It)
 	{
-		UUMGSequencePlayer* Player = *It;
-		if (!Player)
+		FWidgetAnimationState& State(*It);
+		if (!State.IsValid())
 		{
 			It.RemoveCurrent();
 		}
-		else if (!Player->IsStopping())
+		else if (!State.IsStopping())
 		{
-			Player->TearDown();
-			It.RemoveCurrent();
+			State.TearDown();
 		}
 	}
-
-	for (UUMGSequencePlayer* Player : StoppedSequencePlayers)
-	{
-		Player->TearDown();
-	}
-	StoppedSequencePlayers.Empty();
 }
 
 void UUserWidget::TearDownAnimations()
 {
-	for (UUMGSequencePlayer* Player : ActiveSequencePlayers)
+	for (auto It = ActiveAnimations.CreateIterator(); It; ++It)
 	{
-		if (Player)
-		{
-			Player->TearDown();
-		}
+		FWidgetAnimationState& State(*It);
+		State.TearDown();
 	}
 
-	for (UUMGSequencePlayer* Player : StoppedSequencePlayers)
-	{
-		// These null checks should not be necessary since StoppedSequencePlayers should always keep them alive
-		//   but there are some rare cases where the GC may eliminate and null these references if 'this' is an
-		//   instance of a BP class. This is a bug in the reference collection semantics, but is too intricate
-		//   to fix in a timely manner so we have to be defensive here.
-		if (Player)
-		{
-			Player->TearDown();
-		}
-	}
-
-	ActiveSequencePlayers.Empty();
-	StoppedSequencePlayers.Empty();
+	ActiveAnimations.Reset();
 }
 
 void UUserWidget::DisableAnimations()
 {
-	for (UUMGSequencePlayer* Player : ActiveSequencePlayers)
+	for (auto It = ActiveAnimations.CreateIterator(); It; ++It)
 	{
-		if (Player)
-		{
-			Player->RemoveEvaluationData();
-		}
+		It->RemoveEvaluationData();
 	}
 }
 
@@ -659,6 +645,11 @@ void UUserWidget::Invalidate(EInvalidateWidgetReason InvalidateReason)
 		UpdateCanTick();
 		CachedWidget->Invalidate(InvalidateReason);
 	}
+}
+
+bool UUserWidget::IsPlayingAnimation() const
+{
+	return ActiveAnimations.Num() > 0;
 }
 
 void UUserWidget::QueuePlayAnimation(UWidgetAnimation* InAnimation, float StartAtTime, int32 NumLoopsToPlay, EUMGSequencePlayMode::Type PlayMode, float PlaybackSpeed, bool bRestoreState)
@@ -764,12 +755,11 @@ void UUserWidget::QueueStopAllAnimations()
 		QueuedWidgetAnimationTransition.TransitionMode = EQueuedWidgetAnimationMode::Stop;
 	}
 
-	TArray<UUMGSequencePlayer*, TInlineAllocator<8>> CurrentActivePlayers(ActiveSequencePlayers);
-	for (UUMGSequencePlayer* FoundPlayer : ActiveSequencePlayers)
+	for (FWidgetAnimationState& AnimationState : ActiveAnimations)
 	{
-		if (FoundPlayer->GetPlaybackStatus() == EMovieScenePlayerStatus::Playing)
+		if (AnimationState.GetPlaybackStatus() == EMovieScenePlayerStatus::Playing)
 		{
-			QueueStopAnimation(FoundPlayer->GetAnimation());
+			QueueStopAnimation(AnimationState.GetAnimation());
 		}
 	}
 
@@ -788,88 +778,95 @@ float UUserWidget::QueuePauseAnimation(const UWidgetAnimation* InAnimation)
 
 		UpdateCanTick();
 
-		if (UUMGSequencePlayer* FoundPlayer = GetSequencePlayer(InAnimation))
+		if (FWidgetAnimationState* FoundState = GetAnimationState(InAnimation))
 		{
-			return (float)FoundPlayer->GetCurrentTime().AsSeconds();
+			return (float)FoundState->GetCurrentTime().AsSeconds();
 		}
 	}
 
 	return 0;
 }
 
-UUMGSequencePlayer* UUserWidget::PlayAnimation(UWidgetAnimation* InAnimation, float StartAtTime, int32 NumberOfLoops, EUMGSequencePlayMode::Type PlayMode, float PlaybackSpeed, bool bRestoreState)
+FWidgetAnimationHandle UUserWidget::PlayAnimation(UWidgetAnimation* InAnimation, float StartAtTime, int32 NumberOfLoops, EUMGSequencePlayMode::Type PlayMode, float PlaybackSpeed, bool bRestoreState)
 {
 	SCOPED_NAMED_EVENT_TEXT("Widget::PlayAnimation", FColor::Emerald);
 
-	UUMGSequencePlayer* Player = GetOrAddSequencePlayer(InAnimation);
-	if (Player)
+	if (FWidgetAnimationState* AnimationState = GetOrAddAnimationState(InAnimation))
 	{
-		Player->Play(StartAtTime, NumberOfLoops, PlayMode, PlaybackSpeed, bRestoreState);
+		FWidgetAnimationStatePlayParams PlayParams;
+		PlayParams.StartAtTime = StartAtTime;
+		PlayParams.NumLoopsToPlay = NumberOfLoops;
+		PlayParams.PlayMode = PlayMode;
+		PlayParams.PlaybackSpeed = PlaybackSpeed;
+		PlayParams.bRestoreState = bRestoreState;
 
-		OnAnimationStartedPlaying(*Player);
+		AnimationState->Play(PlayParams);
+
+		BroadcastAnimationStartedPlaying(*AnimationState);
 
 		UpdateCanTick();
+
+		return FWidgetAnimationHandle(this, AnimationState->StateIndex, AnimationState->SerialNumber);
 	}
 
-	return Player;
+	return FWidgetAnimationHandle();
 }
 
-UUMGSequencePlayer* UUserWidget::PlayAnimationTimeRange(UWidgetAnimation* InAnimation, float StartAtTime, float EndAtTime, int32 NumberOfLoops, EUMGSequencePlayMode::Type PlayMode, float PlaybackSpeed, bool bRestoreState)
+FWidgetAnimationHandle UUserWidget::PlayAnimationTimeRange(UWidgetAnimation* InAnimation, float StartAtTime, float EndAtTime, int32 NumberOfLoops, EUMGSequencePlayMode::Type PlayMode, float PlaybackSpeed, bool bRestoreState)
 {
 	SCOPED_NAMED_EVENT_TEXT("Widget::PlayAnimationTimeRange", FColor::Emerald);
 
-	UUMGSequencePlayer* Player = GetOrAddSequencePlayer(InAnimation);
-	if (Player)
+	if (FWidgetAnimationState* AnimationState = GetOrAddAnimationState(InAnimation))
 	{
-		Player->PlayTo(StartAtTime, EndAtTime, NumberOfLoops, PlayMode, PlaybackSpeed, bRestoreState);
+		FWidgetAnimationStatePlayParams PlayParams;
+		PlayParams.StartAtTime = StartAtTime;
+		PlayParams.EndOffset = EndAtTime;
+		PlayParams.NumLoopsToPlay = NumberOfLoops;
+		PlayParams.PlayMode = PlayMode;
+		PlayParams.PlaybackSpeed = PlaybackSpeed;
+		PlayParams.bRestoreState = bRestoreState;
 
-		OnAnimationStartedPlaying(*Player);
+		AnimationState->Play(PlayParams);
+
+		BroadcastAnimationStartedPlaying(*AnimationState);
 
 		UpdateCanTick();
+
+		return FWidgetAnimationHandle(this, AnimationState->StateIndex, AnimationState->SerialNumber);
 	}
 
-	return Player;
+	return FWidgetAnimationHandle();
 }
 
-UUMGSequencePlayer* UUserWidget::PlayAnimationForward(UWidgetAnimation* InAnimation, float PlaybackSpeed, bool bRestoreState)
+FWidgetAnimationHandle UUserWidget::PlayAnimationForward(UWidgetAnimation* InAnimation, float PlaybackSpeed, bool bRestoreState)
 {
-	// Don't create the player, only search for it.
-	UUMGSequencePlayer* Player = GetSequencePlayer(InAnimation);
+	FWidgetAnimationState* AnimationState = GetAnimationState(InAnimation);
 
-	// Just return the player if it's already playing. GetSequencePlayers should only be returning players that are NOT stopped. 
-	// However, there is the possibility that Stop() has been called on a player, but its status has not been changed to Stopped. 
-	// In that case, this check will be bypassed and PlayAnimation will be called so that the animation will play.
-	if (Player && Player->GetPlaybackStatus() == EMovieScenePlayerStatus::Playing)
+	if (AnimationState && AnimationState->GetPlaybackStatus() == EMovieScenePlayerStatus::Playing)
 	{
-		if (!Player->IsPlayingForward())
+		if (!AnimationState->IsPlayingForward())
 		{
-			// Reverse the direction we're playing the animation if we're playing it in reverse currently.
-			Player->Reverse();
+			AnimationState->Reverse();
 		}
 
-		return Player;
+		return FWidgetAnimationHandle(this, AnimationState->StateIndex, AnimationState->SerialNumber);
 	}
 
 	return PlayAnimation(InAnimation, 0.0f, 1, EUMGSequencePlayMode::Forward, PlaybackSpeed, bRestoreState);
 }
 
-UUMGSequencePlayer* UUserWidget::PlayAnimationReverse(UWidgetAnimation* InAnimation, float PlaybackSpeed, bool bRestoreState)
+FWidgetAnimationHandle UUserWidget::PlayAnimationReverse(UWidgetAnimation* InAnimation, float PlaybackSpeed, bool bRestoreState)
 {
-	// Don't create the player, only search for it.
-	UUMGSequencePlayer* Player = GetSequencePlayer(InAnimation);
+	FWidgetAnimationState* AnimationState = GetAnimationState(InAnimation);
 
-	// Just return the player if it's already playing. GetSequencePlayers should only be returning players that are NOT stopped. 
-	// However, there is the possibility that Stop() has been called on a player, but its status has not been changed to Stopped. 
-	// In that case, this check will be bypassed and PlayAnimation will be called so that the animation will play.
-	if (Player && Player->GetPlaybackStatus() == EMovieScenePlayerStatus::Playing)
+	if (AnimationState && AnimationState->GetPlaybackStatus() == EMovieScenePlayerStatus::Playing)
 	{
-		if (Player->IsPlayingForward())
+		if (AnimationState->IsPlayingForward())
 		{
-			// Reverse the direction we're playing the animation if we're playing it in forward currently.
-			Player->Reverse();
+			AnimationState->Reverse();
 		}
 
-		return Player;
+		return FWidgetAnimationHandle(this, AnimationState->StateIndex, AnimationState->SerialNumber);
 	}
 
 	return PlayAnimation(InAnimation, 0.0f, 1, EUMGSequencePlayMode::Reverse, PlaybackSpeed, bRestoreState);
@@ -879,10 +876,9 @@ void UUserWidget::StopAnimation(const UWidgetAnimation* InAnimation)
 {
 	if (InAnimation)
 	{
-		// @todo UMG sequencer - Restart animations which have had Play called on them?
-		if (UUMGSequencePlayer* FoundPlayer = GetSequencePlayer(InAnimation))
+		if (FWidgetAnimationState* FoundState = GetAnimationState(InAnimation))
 		{
-			FoundPlayer->Stop();
+			FoundState->Stop();
 
 			UpdateCanTick();
 		}
@@ -892,16 +888,15 @@ void UUserWidget::StopAnimation(const UWidgetAnimation* InAnimation)
 void UUserWidget::StopAllAnimations()
 {
 	bStoppingAllAnimations = true;
-	
-	// Stopping players modifies ActiveSequencePlayers, work on a copy aprray
-	TArray<UUMGSequencePlayer*, TInlineAllocator<8>> CurrentActivePlayers(ActiveSequencePlayers);
-	for (UUMGSequencePlayer* FoundPlayer : CurrentActivePlayers)
+
+	for (FWidgetAnimationState& AnimationState : ActiveAnimations)
 	{
-		if (FoundPlayer->GetPlaybackStatus() == EMovieScenePlayerStatus::Playing)
+		if (AnimationState.GetPlaybackStatus() == EMovieScenePlayerStatus::Playing)
 		{
-			FoundPlayer->Stop();
+			AnimationState.Stop();
 		}
 	}
+
 	bStoppingAllAnimations = false;
 
 	UpdateCanTick();
@@ -912,10 +907,10 @@ float UUserWidget::PauseAnimation(const UWidgetAnimation* InAnimation)
 	if (InAnimation)
 	{
 		// @todo UMG sequencer - Restart animations which have had Play called on them?
-		if (UUMGSequencePlayer* FoundPlayer = GetSequencePlayer(InAnimation))
+		if (FWidgetAnimationState* FoundState = GetAnimationState(InAnimation))
 		{
-			FoundPlayer->Pause();
-			return (float)FoundPlayer->GetCurrentTime().AsSeconds();
+			FoundState->Pause();
+			return (float)FoundState->GetCurrentTime().AsSeconds();
 		}
 	}
 
@@ -926,9 +921,9 @@ float UUserWidget::GetAnimationCurrentTime(const UWidgetAnimation* InAnimation) 
 {
 	if (InAnimation)
 	{
-		if (UUMGSequencePlayer* FoundPlayer = GetSequencePlayer(InAnimation))
+		if (const FWidgetAnimationState* FoundState = GetAnimationState(InAnimation))
 		{
-			return (float)FoundPlayer->GetCurrentTime().AsSeconds();
+			return (float)FoundState->GetCurrentTime().AsSeconds();
 		}
 	}
 
@@ -939,9 +934,9 @@ void UUserWidget::SetAnimationCurrentTime(const UWidgetAnimation* InAnimation, f
 {
 	if (InAnimation)
 	{
-		if (UUMGSequencePlayer* FoundPlayer = GetSequencePlayer(InAnimation))
+		if (FWidgetAnimationState* FoundState = GetAnimationState(InAnimation))
 		{
-			FoundPlayer->SetCurrentTime(InTime);
+			FoundState->SetCurrentTime(InTime);
 		}
 	}
 }
@@ -950,9 +945,9 @@ bool UUserWidget::IsAnimationPlaying(const UWidgetAnimation* InAnimation) const
 {
 	if (InAnimation)
 	{
-		if (UUMGSequencePlayer* FoundPlayer = GetSequencePlayer(InAnimation))
+		if (const FWidgetAnimationState* FoundState = GetAnimationState(InAnimation))
 		{
-			return FoundPlayer->GetPlaybackStatus() == EMovieScenePlayerStatus::Playing;
+			return FoundState->GetPlaybackStatus() == EMovieScenePlayerStatus::Playing;
 		}
 	}
 
@@ -961,72 +956,81 @@ bool UUserWidget::IsAnimationPlaying(const UWidgetAnimation* InAnimation) const
 
 bool UUserWidget::IsAnyAnimationPlaying() const
 {
-	return ActiveSequencePlayers.Num() > 0;
+	return ActiveAnimations.Num() > 0;
 }
 
 void UUserWidget::SetNumLoopsToPlay(const UWidgetAnimation* InAnimation, int32 InNumLoopsToPlay)
 {
-	if (UUMGSequencePlayer* FoundPlayer = GetSequencePlayer(InAnimation))
+	if (FWidgetAnimationState* FoundState = GetAnimationState(InAnimation))
 	{
-		FoundPlayer->SetNumLoopsToPlay(InNumLoopsToPlay);
+		FoundState->SetNumLoopsToPlay(InNumLoopsToPlay);
 	}
 }
 
 void UUserWidget::SetPlaybackSpeed(const UWidgetAnimation* InAnimation, float PlaybackSpeed)
 {
-	if (UUMGSequencePlayer* FoundPlayer = GetSequencePlayer(InAnimation))
+	if (FWidgetAnimationState* FoundState = GetAnimationState(InAnimation))
 	{
-		FoundPlayer->SetPlaybackSpeed(PlaybackSpeed);
+		FoundState->SetPlaybackSpeed(PlaybackSpeed);
 	}
 }
 
 void UUserWidget::ReverseAnimation(const UWidgetAnimation* InAnimation)
 {
-	if (UUMGSequencePlayer* FoundPlayer = GetSequencePlayer(InAnimation))
+	if (FWidgetAnimationState* FoundState = GetAnimationState(InAnimation))
 	{
-		FoundPlayer->Reverse();
+		FoundState->Reverse();
 	}
 }
 
-void UUserWidget::OnAnimationStartedPlaying(UUMGSequencePlayer& Player)
+void UUserWidget::BroadcastAnimationStartedPlaying(FWidgetAnimationState& State)
 {
-	OnAnimationStarted(Player.GetAnimation());
+	OnAnimationStartedPlayingEvent.Broadcast(State);
 
-	BroadcastAnimationStateChange(Player, EWidgetAnimationEvent::Started);
+	OnAnimationStarted(State.GetAnimation());
+
+	BroadcastAnimationStateChange(State, EWidgetAnimationEvent::Started);
+
+	if (UUMGSequencePlayer* LegacyPlayer = State.GetLegacyPlayer())
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		OnAnimationStartedPlaying(*LegacyPlayer);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
 }
 
 bool UUserWidget::IsAnimationPlayingForward(const UWidgetAnimation* InAnimation)
 {
 	if (InAnimation)
 	{
-		TObjectPtr<UUMGSequencePlayer>* FoundPlayer = ActiveSequencePlayers.FindByPredicate([&](const UUMGSequencePlayer* Player) { return Player->GetAnimation() == InAnimation; });
-
-		if (FoundPlayer)
+		if (FWidgetAnimationState* FoundState = GetAnimationState(InAnimation))
 		{
-			return (*FoundPlayer)->IsPlayingForward();
+			return FoundState->IsPlayingForward();
 		}
 	}
 
 	return true;
 }
 
-void UUserWidget::OnAnimationFinishedPlaying(UUMGSequencePlayer& Player)
+void UUserWidget::BroadcastAnimationFinishedPlaying(FWidgetAnimationState& State)
 {
-	// This event is called directly by the sequence player when the animation finishes.
+	OnAnimationFinishedPlayingEvent.Broadcast(State);
 
-	OnAnimationFinished(Player.GetAnimation());
+	OnAnimationFinished(State.GetAnimation());
 
-	BroadcastAnimationStateChange(Player, EWidgetAnimationEvent::Finished);
+	BroadcastAnimationStateChange(State, EWidgetAnimationEvent::Finished);
 
-	if ( Player.GetPlaybackStatus() == EMovieScenePlayerStatus::Stopped )
+	if (UUMGSequencePlayer* LegacyPlayer = State.GetLegacyPlayer())
 	{
-		//ensureAlways(!StoppedSequencePlayers.Contains(&Player));
-		StoppedSequencePlayers.AddUnique(&Player);
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		OnAnimationFinishedPlaying(*LegacyPlayer);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
 
-		if (AnimationTickManager)
-		{
-			AnimationTickManager->AddLatentAction(FMovieSceneSequenceLatentActionDelegate::CreateUObject(this, &UUserWidget::ClearStoppedSequencePlayers));
-		}
+	if (State.GetPlaybackStatus() == EMovieScenePlayerStatus::Stopped && AnimationTickManager)
+	{
+		AnimationTickManager->AddLatentAction(
+				FMovieSceneSequenceLatentActionDelegate::CreateUObject(this, &UUserWidget::ClearStoppedAnimationStates));
 	}
 
 	UpdateCanTick();
@@ -1034,8 +1038,20 @@ void UUserWidget::OnAnimationFinishedPlaying(UUMGSequencePlayer& Player)
 
 void UUserWidget::BroadcastAnimationStateChange(const UUMGSequencePlayer& Player, EWidgetAnimationEvent AnimationEvent)
 {
-	const UWidgetAnimation* Animation = Player.GetAnimation();
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 
+	BroadcastAnimationStateChange(Player.GetAnimation(), Player.GetUserTag(), AnimationEvent);
+
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
+void UUserWidget::BroadcastAnimationStateChange(const FWidgetAnimationState& State, EWidgetAnimationEvent AnimationEvent)
+{
+	BroadcastAnimationStateChange(State.GetAnimation(), State.GetUserTag(), AnimationEvent);
+}
+
+void UUserWidget::BroadcastAnimationStateChange(const UWidgetAnimation* Animation, FName UserTag, EWidgetAnimationEvent AnimationEvent)
+{
 	// Make a temporary copy of the animation callbacks so that everyone gets a callback
 	// even if they're removed as a result of other calls, we don't want order to matter here.
 	TArray<FAnimationEventBinding> TempAnimationCallbacks = AnimationCallbacks;
@@ -1044,7 +1060,7 @@ void UUserWidget::BroadcastAnimationStateChange(const UUMGSequencePlayer& Player
 	{
 		if (Binding.Animation == Animation && Binding.AnimationEvent == AnimationEvent)
 		{
-			if (Binding.UserTag == NAME_None || Binding.UserTag == Player.GetUserTag())
+			if (Binding.UserTag == NAME_None || Binding.UserTag == UserTag)
 			{
 				Binding.Delegate.ExecuteIfBound();
 			}
@@ -1880,13 +1896,6 @@ void UUserWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 				AnimationTickManager->OnWidgetTicked(this);
 			}
 
-			if (!CVarUserWidgetUseParallelAnimation.GetValueOnGameThread())
-			{
-				TickActionsAndAnimation(InDeltaTime);
-				PostTickActionsAndAnimation(InDeltaTime);
-			}
-			// else: the TickManager object will tick all animations at once.
-
 			UWorld* World = GetWorld();
 			if (World)
 			{
@@ -1913,15 +1922,10 @@ void UUserWidget::TickActionsAndAnimation(float InDeltaTime)
 	// Update active movie scenes, none will be removed here, but new
 	// ones can be added during the tick, if a player ends and triggers
 	// starting another animation
-	for (int32 Index = 0; Index < ActiveSequencePlayers.Num(); Index++)
+	for (FWidgetAnimationState& State : ActiveAnimations)
 	{
-		UUMGSequencePlayer* Player = ActiveSequencePlayers[Index];
-		Player->Tick(InDeltaTime);
+		State.Tick(InDeltaTime);
 	}
-}
-
-void UUserWidget::PostTickActionsAndAnimation(float InDeltaTime)
-{
 }
 
 void UUserWidget::FlushAnimations()
@@ -2112,7 +2116,7 @@ void UUserWidget::UpdateCanTick()
 			bCanTick |= !WidgetBPClass || WidgetBPClass->ClassRequiresNativeTick();
 			bCanTick |= bHasScriptImplementedTick;
 			bCanTick |= World->GetLatentActionManager().GetNumActionsForObject(this) != 0;
-			bCanTick |= ActiveSequencePlayers.Num() > 0;
+			bCanTick |= ActiveAnimations.Num() > 0;
 			bCanTick |= QueuedWidgetAnimationTransitions.Num() > 0;
 
 			if (!bCanTick && bAreExtensionsConstructed)
@@ -2558,17 +2562,33 @@ UUserWidget* UUserWidget::CreateInstanceInternal(UObject* Outer, TSubclassOf<UUs
 	return NewWidget;
 }
 
-
-void UUserWidget::ClearStoppedSequencePlayers()
+void UUserWidget::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
 {
-	// after all players have ticked, remove and tear down stopped players
-	for (UUMGSequencePlayer* StoppedPlayer : StoppedSequencePlayers)
-	{
-		ActiveSequencePlayers.RemoveSwap(StoppedPlayer);
-		StoppedPlayer->TearDown();
-	}
+	Super::AddReferencedObjects(InThis, Collector);
 
-	StoppedSequencePlayers.Empty();
+	UUserWidget* TypedThis = CastChecked<UUserWidget>(InThis);
+
+	for (auto It = TypedThis->ActiveAnimations.CreateIterator(); It; ++It)
+	{
+		It->AddReferencedObjects(Collector);
+	}
+}
+
+void UUserWidget::ClearStoppedAnimationStates()
+{
+	for (auto It = ActiveAnimations.CreateIterator(); It; ++It)
+	{
+		FWidgetAnimationState& State(*It);
+		if (!State.IsValid())
+		{
+			It.RemoveCurrent();
+		}
+		else if ((State.GetPlaybackStatus() == EMovieScenePlayerStatus::Stopped) && !State.IsStopping())
+		{
+			State.TearDown();
+			It.RemoveCurrent();
+		}
+	}
 }
 
 void UUserWidget::UpdatePlayerContextIfInvalid(const FLocalPlayerContext& ParentPlayerContext)

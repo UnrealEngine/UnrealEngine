@@ -1,628 +1,265 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Animation/UMGSequencePlayer.h"
-#include "MovieScene.h"
-#include "UMGPrivate.h"
-#include "Animation/WidgetAnimation.h"
-#include "MovieSceneTimeHelpers.h"
-#include "Evaluation/MovieSceneSequenceHierarchy.h"
-#include "Evaluation/MovieScenePlayback.h"
-#include "Channels/MovieSceneTimeWarpChannel.h"
-#include "EntitySystem/MovieSceneEntitySystemRunner.h"
-#include "EntitySystem/MovieSceneEntitySystemLinker.h"
+
 #include "Animation/UMGSequenceTickManager.h"
-#include "ProfilingDebugging/CsvProfiler.h"
+#include "Animation/WidgetAnimation.h"
+#include "Animation/WidgetAnimationState.h"
+#include "EntitySystem/MovieSceneEntitySystemLinker.h"
+#include "EntitySystem/MovieSceneEntitySystemRunner.h"
+#include "IMovieScenePlaybackClient.h"
+#include "MovieSceneFwd.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(UMGSequencePlayer)
-
-extern TAutoConsoleVariable<bool> CVarUserWidgetUseParallelAnimation;
-
-namespace UE::UMG
-{
-
-	bool GAsyncAnimationControlFlow = true;
-	FAutoConsoleVariableRef CVarAsyncAnimationControlFlow(
-		TEXT("UMG.AsyncAnimationControlFlow"),
-		GAsyncAnimationControlFlow,
-		TEXT("(Default: true) Whether to perform animation control flow functions (Play, Pause, Stop etc) asynchronously.")
-	);
-
-	bool GVarAnimationMarkers = false;
-	FAutoConsoleVariableRef CVarAnimationMarkers(
-		TEXT("UMG.AnimationMarkers"),
-		GVarAnimationMarkers,
-		TEXT("(Default: false) Whether to emit profiling frame markers for starting and stopping UMG animations.")
-	);
-
-} // namespace UE::UMG
 
 UUMGSequencePlayer::UUMGSequencePlayer(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
-	PlayerStatus = EMovieScenePlayerStatus::Stopped;
-	TimeCursorPosition = UnwarpedPosition = FFrameTime(0);
-	PlaybackSpeed = 1;
-	bRestoreState = false;
-	Animation = nullptr;
-	bIsStopping = false;
-	bIsBeginningPlay = false;
-	bCompleteOnPostEvaluation = false;
-	UserTag = NAME_None;
-	BlockedDeltaTimeCompensation = 0.f;
+}
+
+void UUMGSequencePlayer::InitSequencePlayer(FWidgetAnimationState& InState)
+{
+	WidgetAnimationHandle = InState.GetAnimationHandle();
+
+	RootTemplateInstance.Initialize(InState.GetSharedPlaybackState().ToSharedRef());
 }
 
 void UUMGSequencePlayer::InitSequencePlayer(UWidgetAnimation& InAnimation, UUserWidget& InUserWidget)
 {
-	Animation = &InAnimation;
-	UserWidget = &InUserWidget;
-
-	UMovieScene* MovieScene = Animation->GetMovieScene();
-
-	// Cache the time range of the sequence to determine when we stop
-	Duration = UE::MovieScene::DiscreteSize(MovieScene->GetPlaybackRange());
-	AnimationResolution = MovieScene->GetTickResolution();
-	AbsolutePlaybackStart = UE::MovieScene::DiscreteInclusiveLower(MovieScene->GetPlaybackRange());
-}
-
-UMovieSceneEntitySystemLinker* UUMGSequencePlayer::ConstructEntitySystemLinker()
-{
-	UUserWidget* Widget = UserWidget.Get();
-	if (ensure(Widget) && !EnumHasAnyFlags(Animation->GetFlags(), EMovieSceneSequenceFlags::BlockingEvaluation))
-	{
-		if (!ensure(Widget->AnimationTickManager))
-		{
-			// @todo: There should be no possible way that the animation tick manager is null here, but there is a very low-rate
-			// crash caused by it being null that is very hard to track down, so patching with a band-aid for now.
-			Widget->AnimationTickManager = UUMGSequenceTickManager::Get(Widget);
-			Widget->AnimationTickManager->AddWidget(Widget);
-		}
-
-		return Widget->AnimationTickManager->GetLinker();
-	}
-
-	return UMovieSceneEntitySystemLinker::CreateLinker(Widget ? Widget->GetWorld() : nullptr, UE::MovieScene::EEntitySystemLinkerRole::UMG);
+	// Nothing, stubbed out.
+	ensureMsgf(false, TEXT("UUMGSequencePlayer shouldn't be doing anything except wrap a widget animation runner."));
 }
 
 void UUMGSequencePlayer::Tick(float DeltaTime)
 {
-	if (IsEvaluating())
+	if (FWidgetAnimationState* AnimState = WidgetAnimationHandle.GetAnimationState())
 	{
-		BlockedDeltaTimeCompensation += DeltaTime;
-		return;
-	}
-
-	if (bIsStopping || bIsBeginningPlay)
-	{
-		return;
-	}
-
-	DeltaTime += BlockedDeltaTimeCompensation;
-	BlockedDeltaTimeCompensation = 0.f;
-
-	if ( PlayerStatus == EMovieScenePlayerStatus::Playing )
-	{
-		FFrameTime DeltaFrameTime = (bIsPlayingForward ? DeltaTime * PlaybackSpeed : -DeltaTime * PlaybackSpeed) * AnimationResolution;
-
-		UnwarpedPosition += DeltaFrameTime;
-
-		FFrameTime LastTimePosition = TimeCursorPosition;
-
-		const FMovieSceneSequenceHierarchy* Hierarchy = RootTemplateInstance.GetHierarchy();
-		FMovieSceneSequenceTransform RootTransform;
-		if (Hierarchy && Hierarchy->GetRootTransform().FindFirstWarpDomain() == UE::MovieScene::ETimeWarpChannelDomain::PlayRate)
-		{
-			RootTransform = Hierarchy->GetRootTransform();
-		}
-
-		TimeCursorPosition = RootTransform.TransformTime(UnwarpedPosition);
-
-		// Check if we crossed over bounds
-		const bool bCrossedLowerBound = TimeCursorPosition < FFrameTime(0);
-		const bool bCrossedUpperBound = TimeCursorPosition >= FFrameTime(Duration);
-		const bool bCrossedEndTime = bIsPlayingForward
-			? LastTimePosition < EndTime && EndTime <= TimeCursorPosition
-			: LastTimePosition > EndTime && EndTime >= TimeCursorPosition;
-
-		// Increment the num loops if we crossed any bounds.
-		if (bCrossedLowerBound || bCrossedUpperBound || (bCrossedEndTime && NumLoopsCompleted >= NumLoopsToPlay - 1))
-		{
-			NumLoopsCompleted++;
-		}
-
-		// Did the animation complete
-		const bool bCompleted = NumLoopsToPlay != 0 && NumLoopsCompleted >= NumLoopsToPlay;
-
-		// Handle times and see if we need to loop or ping-pong. If looping/ping-ponging,
-		// we update the sequence for the last little bit before it happens.
-		const FFrameTime LastValidFrame(Duration-1, 0.99999994f);
-		if (bCrossedLowerBound)
-		{
-			if (bCompleted)
-			{
-				TimeCursorPosition = UnwarpedPosition = FFrameTime(0);
-			}
-			else
-			{
-				UpdateInternal(LastTimePosition, FFrameTime(0), false);
-
-				if (PlayMode == EUMGSequencePlayMode::PingPong)
-				{
-					bIsPlayingForward = !bIsPlayingForward;
-					TimeCursorPosition = FMath::Abs(TimeCursorPosition);
-					LastTimePosition = FFrameTime(0);
-				}
-				else
-				{
-					TimeCursorPosition += FFrameTime(Duration);
-					LastTimePosition = LastValidFrame;
-				}
-			}
-		}
-		else if (bCrossedUpperBound)
-		{
-			if (bCompleted)
-			{
-				TimeCursorPosition = LastValidFrame;
-			}
-			else
-			{
-				UpdateInternal(LastTimePosition, LastValidFrame, false);
-
-				if (PlayMode == EUMGSequencePlayMode::PingPong)
-				{
-					bIsPlayingForward = !bIsPlayingForward;
-					TimeCursorPosition = LastValidFrame - (TimeCursorPosition - FFrameTime(Duration));
-					LastTimePosition = LastValidFrame;
-				}
-				else
-				{
-					TimeCursorPosition = TimeCursorPosition - FFrameTime(Duration);
-					LastTimePosition = FFrameTime(0);
-				}
-			}
-		}
-		else if (bCrossedEndTime)
-		{
-			if (bCompleted)
-			{
-				TimeCursorPosition = EndTime;
-			}
-		}
-
-		if (bCrossedLowerBound || bCrossedUpperBound || bCrossedEndTime)
-		{
-			UnwarpedPosition = RootTransform.Inverse().TryTransformTime(TimeCursorPosition).Get(TimeCursorPosition);
-		}
-
-		bCompleteOnPostEvaluation = bCompleted;
-
-		const bool bHasJumped = (bCrossedLowerBound || bCrossedUpperBound || bCrossedEndTime);
-		UpdateInternal(LastTimePosition, TimeCursorPosition, bHasJumped);
-	}
-}
-
-void UUMGSequencePlayer::UpdateInternal(FFrameTime LastTimePosition, FFrameTime NextTimePosition, bool bHasJumped)
-{
-	if (RootTemplateInstance.IsValid())
-	{
-		UMovieScene* MovieScene = Animation->GetMovieScene();
-
-		FMovieSceneContext Context(
-				FMovieSceneEvaluationRange(
-					AbsolutePlaybackStart + TimeCursorPosition,
-					AbsolutePlaybackStart + LastTimePosition,
-					AnimationResolution),
-				PlayerStatus);
-		Context.SetHasJumped(bHasJumped);
-
-		TSharedPtr<FMovieSceneEntitySystemRunner> Runner = RootTemplateInstance.GetRunner();
-		if (Runner)
-		{
-			UE::MovieScene::ERunnerUpdateFlags UpdateFlags = UE::MovieScene::ERunnerUpdateFlags::None;
-			FSimpleDelegate OnComplete;
-
-			if (bCompleteOnPostEvaluation)
-			{
-				bIsStopping = true;
-				bCompleteOnPostEvaluation = false;
-
-				OnComplete = FSimpleDelegate::CreateUObject(this, &UUMGSequencePlayer::HandleLatentStop);
-				UpdateFlags = UE::MovieScene::ERunnerUpdateFlags::Flush;
-			}
-
-			Runner->QueueUpdate(Context, RootTemplateInstance.GetRootInstanceHandle(), MoveTemp(OnComplete), UpdateFlags);
-
-			if (Runner == SynchronousRunner || !UE::UMG::GAsyncAnimationControlFlow)
-			{
-				Runner->Flush();
-				ApplyLatentActions();
-			}
-		}
-	}
-}
-
-void UUMGSequencePlayer::PlayInternal(double StartAtTime, double EndAtTime, int32 InNumLoopsToPlay, EUMGSequencePlayMode::Type InPlayMode, float InPlaybackSpeed, bool bInRestoreState)
-{
-	UUserWidget* Widget = UserWidget.Get();
-	UUMGSequenceTickManager* TickManager = Widget ? ToRawPtr(Widget->AnimationTickManager) : nullptr;
-
-	if (UE::UMG::GVarAnimationMarkers && Animation && Widget)
-	{
-		CSV_EVENT_GLOBAL(TEXT("Play Animation [%s::%s]"), *Widget->GetName(), *Animation->GetName());
-	}
-
-	RootTemplateInstance.Initialize(*Animation, *this, nullptr);
-
-	if (bInRestoreState)
-	{
-		RootTemplateInstance.EnableGlobalPreAnimatedStateCapture();
-	}
-
-	bIsBeginningPlay = true;
-	bRestoreState = bInRestoreState;
-	PlaybackSpeed = FMath::Abs(InPlaybackSpeed);
-	PlayMode = InPlayMode;
-
-	FFrameTime LastValidFrame(Duration-1, 0.99999994f);
-
-	if (PlayMode == EUMGSequencePlayMode::Reverse)
-	{
-		// When playing in reverse count subtract the start time from the end.
-		TimeCursorPosition = LastValidFrame - StartAtTime * AnimationResolution;
-	}
-	else
-	{
-		TimeCursorPosition = StartAtTime * AnimationResolution;
-	}
-
-	// Clamp the start time and end time to be within the bounds
-	TimeCursorPosition = FMath::Clamp(TimeCursorPosition, FFrameTime(0), LastValidFrame);
-
-	const FMovieSceneSequenceHierarchy* Hierarchy = RootTemplateInstance.GetHierarchy();
-	if (Hierarchy && Hierarchy->GetRootTransform().FindFirstWarpDomain() == UE::MovieScene::ETimeWarpChannelDomain::PlayRate)
-	{
-		UnwarpedPosition = Hierarchy->GetRootTransform().Inverse().TryTransformTime(TimeCursorPosition).Get(TimeCursorPosition);
-	}
-	else
-	{
-		UnwarpedPosition = TimeCursorPosition;
-	}
-
-	EndTime = FMath::Clamp(EndAtTime * AnimationResolution, FFrameTime(0), LastValidFrame);
-
-	if ( PlayMode == EUMGSequencePlayMode::PingPong )
-	{
-		// When animating in ping-pong mode double the number of loops to play so that a loop is a complete forward/reverse cycle.
-		NumLoopsToPlay = 2 * InNumLoopsToPlay;
-	}
-	else
-	{
-		NumLoopsToPlay = InNumLoopsToPlay;
-	}
-
-	NumLoopsCompleted = 0;
-	bIsPlayingForward = InPlayMode != EUMGSequencePlayMode::Reverse;
-
-	PlayerStatus = EMovieScenePlayerStatus::Playing;
-
-	// Playback assumes the start frame has already been evaulated, so we also want to evaluate any events on the start frame here.
-	TSharedPtr<FMovieSceneEntitySystemRunner> Runner = RootTemplateInstance.GetRunner();
-	if (Runner)
-	{
-		const FMovieSceneContext Context(FMovieSceneEvaluationRange(AbsolutePlaybackStart + TimeCursorPosition, AbsolutePlaybackStart + TimeCursorPosition, AnimationResolution), PlayerStatus);
-
-		auto OnBegunPlay = [this]
-		{
-			this->bIsBeginningPlay = false;
-		};
-
-		// We queue an update instead of immediately flushing the entire linker so that we don't incur a cascade of flushes on frames when multiple animations are played
-		// In rare cases where the linker must be flushed immediately PreTick, the queue should be manually flushed 
-		Runner->QueueUpdate(Context, RootTemplateInstance.GetRootInstanceHandle(), FSimpleDelegate::CreateWeakLambda(this, OnBegunPlay), UE::MovieScene::ERunnerUpdateFlags::Flush);
-
-		if (Runner == SynchronousRunner || !UE::UMG::GAsyncAnimationControlFlow)
-		{
-			Runner->Flush();
-		}
+		AnimState->Tick(DeltaTime);
 	}
 }
 
 void UUMGSequencePlayer::Play(float StartAtTime, int32 InNumLoopsToPlay, EUMGSequencePlayMode::Type InPlayMode, float InPlaybackSpeed, bool bInRestoreState)
 {
-	if (NeedsQueueLatentAction())
+	if (FWidgetAnimationState* AnimState = WidgetAnimationHandle.GetAnimationState())
 	{
-		QueueLatentAction(FMovieSceneSequenceLatentActionDelegate::CreateUObject(
-					this, &UUMGSequencePlayer::Play, StartAtTime, InNumLoopsToPlay, InPlayMode, InPlaybackSpeed, bInRestoreState));
-		return;
+		FWidgetAnimationStatePlayParams PlayParams;
+		PlayParams.StartAtTime = StartAtTime;
+		PlayParams.NumLoopsToPlay = InNumLoopsToPlay;
+		PlayParams.PlayMode = InPlayMode;
+		PlayParams.PlaybackSpeed = InPlaybackSpeed;
+		PlayParams.bRestoreState = bInRestoreState;
+		AnimState->Play(PlayParams);
 	}
-
-	PlayInternal(StartAtTime, 0.0, InNumLoopsToPlay, InPlayMode, InPlaybackSpeed, bInRestoreState);
 }
 
 void UUMGSequencePlayer::PlayTo(float StartAtTime, float EndAtTime, int32 InNumLoopsToPlay, EUMGSequencePlayMode::Type InPlayMode, float InPlaybackSpeed, bool bInRestoreState)
 {
-	if (NeedsQueueLatentAction())
+	if (FWidgetAnimationState* AnimState = WidgetAnimationHandle.GetAnimationState())
 	{
-		QueueLatentAction(FMovieSceneSequenceLatentActionDelegate::CreateUObject(
-					this, &UUMGSequencePlayer::PlayTo, StartAtTime, EndAtTime, InNumLoopsToPlay, InPlayMode, InPlaybackSpeed, bInRestoreState));
-		return;
+		FWidgetAnimationStatePlayParams PlayParams;
+		PlayParams.StartAtTime = StartAtTime;
+		PlayParams.EndOffset = EndAtTime;
+		PlayParams.NumLoopsToPlay = InNumLoopsToPlay;
+		PlayParams.PlayMode = InPlayMode;
+		PlayParams.PlaybackSpeed = InPlaybackSpeed;
+		PlayParams.bRestoreState = bInRestoreState;
+		AnimState->Play(PlayParams);
 	}
-
-	PlayInternal(StartAtTime, EndAtTime, InNumLoopsToPlay, InPlayMode, InPlaybackSpeed, bInRestoreState);
 }
 
 void UUMGSequencePlayer::Pause()
 {
-	if (NeedsQueueLatentAction())
+	if (FWidgetAnimationState* AnimState = WidgetAnimationHandle.GetAnimationState())
 	{
-		QueueLatentAction(FMovieSceneSequenceLatentActionDelegate::CreateUObject(this, &UUMGSequencePlayer::Pause));
-		return;
-	}
-
-	// Purposely don't trigger any OnFinished events
-	PlayerStatus = EMovieScenePlayerStatus::Stopped;
-
-	// Evaluate the sequence at its current time, with a status of 'stopped' to ensure that animated state pauses correctly. (ie. audio sounds should stop/pause)
-	TSharedPtr<FMovieSceneEntitySystemRunner> RunnerToUpdate = RootTemplateInstance.HasEverUpdated() ? RootTemplateInstance.GetRunner() : nullptr;
-	if (RunnerToUpdate)
-	{
-		const FMovieSceneContext Context(FMovieSceneEvaluationRange(AbsolutePlaybackStart + TimeCursorPosition, AbsolutePlaybackStart + TimeCursorPosition, AnimationResolution), PlayerStatus);
-		RunnerToUpdate->QueueUpdate(Context, RootTemplateInstance.GetRootInstanceHandle(), UE::MovieScene::ERunnerUpdateFlags::Flush);
-
-		if (RunnerToUpdate == SynchronousRunner || !UE::UMG::GAsyncAnimationControlFlow)
-		{
-			RunnerToUpdate->Flush();
-		}
+		AnimState->Pause();
 	}
 }
 
 void UUMGSequencePlayer::Reverse()
 {
-	if (PlayerStatus == EMovieScenePlayerStatus::Playing)
+	if (FWidgetAnimationState* AnimState = WidgetAnimationHandle.GetAnimationState())
 	{
-		bIsPlayingForward = !bIsPlayingForward;
+		AnimState->Reverse();
 	}
 }
 
 void UUMGSequencePlayer::Stop()
 {
-	using namespace UE::MovieScene;
-
-	if (NeedsQueueLatentAction())
+	if (FWidgetAnimationState* AnimState = WidgetAnimationHandle.GetAnimationState())
 	{
-		QueueLatentAction(FMovieSceneSequenceLatentActionDelegate::CreateUObject(this, &UUMGSequencePlayer::Stop));
-		return;
-	}
-
-	if (PlayerStatus == EMovieScenePlayerStatus::Stopped)
-	{
-		return;
-	}
-
-	PlayerStatus = EMovieScenePlayerStatus::Stopped;
-
-	UMovieSceneSequence* MovieSceneSequence = RootTemplateInstance.GetSequence(MovieSceneSequenceID::Root);
-	const bool bIsRunningWithTickManager = CVarUserWidgetUseParallelAnimation.GetValueOnGameThread();
-	const bool bIsSequenceBlocking = EnumHasAnyFlags(MovieSceneSequence->GetFlags(), EMovieSceneSequenceFlags::BlockingEvaluation);
-	const bool bIsAsync = bIsRunningWithTickManager && !bIsSequenceBlocking && UE::UMG::GAsyncAnimationControlFlow == true;
-
-	UUserWidget* Widget = UserWidget.Get();
-	UUMGSequenceTickManager* TickManager = Widget ? ToRawPtr(Widget->AnimationTickManager) : nullptr;
-
-	TimeCursorPosition = UnwarpedPosition = FFrameTime(0);
-
-	if (!TickManager || !RootTemplateInstance.IsValid())
-	{
-		HandleLatentStop();
-		return;
-	}
-
-	if (!RootTemplateInstance.HasEverUpdated())
-	{
-		TickManager->ClearLatentActions(this);
-		LatentActions.Empty();
-		HandleLatentStop();
-		return;
-	}
-
-	const FMovieSceneContext Context(FMovieSceneEvaluationRange(AbsolutePlaybackStart, AnimationResolution), PlayerStatus);
-
-	// Prevent any other updates
-	bIsStopping = true;
-
-	if (TSharedPtr<FMovieSceneEntitySystemRunner> Runner = RootTemplateInstance.GetRunner())
-	{
-		// It would be better if we did not have to actively re-evaluate the animation at the start time when Stop is called
-		// so we don't have to queue an additional update, but this has to be included for legacy reasons.
-		Runner->QueueUpdate(Context, RootTemplateInstance.GetRootInstanceHandle(), FSimpleDelegate::CreateUObject(this, &UUMGSequencePlayer::HandleLatentStop), UE::MovieScene::ERunnerUpdateFlags::Flush);
-
-		if (Runner == SynchronousRunner || !UE::UMG::GAsyncAnimationControlFlow)
-		{
-			Runner->Flush();
-		}
+		AnimState->Stop();
 	}
 }
 
-void UUMGSequencePlayer::HandleLatentStop()
+void UUMGSequencePlayer::SetCurrentTime(float InTime)
 {
-	if (TSharedPtr<FMovieSceneEntitySystemRunner> Runner = RootTemplateInstance.GetRunner())
+	if (FWidgetAnimationState* AnimState = WidgetAnimationHandle.GetAnimationState())
 	{
-		Runner->QueueFinalUpdate(RootTemplateInstance.GetRootInstanceHandle());
-
-		// Even if our request to Finish the instance was queued, we can wait until the next flush for those effects to be seen
-		// This will most likely happen immediately anyway since the runner will keep looping until its queue is empty,
-		// And we are already inside an active evaluation
+		AnimState->SetCurrentTime(InTime);
 	}
-
-	PlayerStatus = EMovieScenePlayerStatus::Stopped;
-
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	RootTemplateInstance.ResetDirectorInstances();
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-	if (bRestoreState)
-	{
-		RestorePreAnimatedState();
-	}
-
-	bIsStopping = false;
-
-	UUserWidget* Widget = UserWidget.Get();
-	if (Widget)
-	{
-		if (UE::UMG::GVarAnimationMarkers && Animation)
-		{
-			CSV_EVENT_GLOBAL(TEXT("Stop Animation [%s::%s]"), *Widget->GetName(), *Animation->GetName());
-		}
-
-		Widget->OnAnimationFinishedPlaying(*this);
-	}
-
-	OnSequenceFinishedPlayingEvent.Broadcast(*this);
 }
 
+FQualifiedFrameTime UUMGSequencePlayer::GetCurrentTime() const
+{
+	if (FWidgetAnimationState* AnimState = WidgetAnimationHandle.GetAnimationState())
+	{
+		return AnimState->GetCurrentTime();
+	}
+	return FQualifiedFrameTime();
+}
+
+const UWidgetAnimation* UUMGSequencePlayer::GetAnimation() const
+{
+	if (FWidgetAnimationState* AnimState = WidgetAnimationHandle.GetAnimationState())
+	{
+		AnimState->GetAnimation();
+	}
+	return nullptr;
+}
+
+FName UUMGSequencePlayer::GetUserTag() const
+{
+	if (FWidgetAnimationState* AnimState = WidgetAnimationHandle.GetAnimationState())
+	{
+		return AnimState->GetUserTag();
+	}
+	return NAME_None;
+}
+
+void UUMGSequencePlayer::SetUserTag(FName InUserTag)
+{
+	if (FWidgetAnimationState* AnimState = WidgetAnimationHandle.GetAnimationState())
+	{
+		return AnimState->SetUserTag(InUserTag);
+	}
+}
 
 void UUMGSequencePlayer::SetNumLoopsToPlay(int32 InNumLoopsToPlay)
 {
-	if (PlayMode == EUMGSequencePlayMode::PingPong)
+	if (FWidgetAnimationState* AnimState = WidgetAnimationHandle.GetAnimationState())
 	{
-		NumLoopsToPlay = (2 * InNumLoopsToPlay);
-	}
-	else
-	{
-		NumLoopsToPlay = InNumLoopsToPlay;
+		AnimState->SetNumLoopsToPlay(InNumLoopsToPlay);
 	}
 }
 
 void UUMGSequencePlayer::SetPlaybackSpeed(float InPlaybackSpeed)
 {
-	PlaybackSpeed = InPlaybackSpeed;
+	if (FWidgetAnimationState* AnimState = WidgetAnimationHandle.GetAnimationState())
+	{
+		AnimState->SetPlaybackSpeed(InPlaybackSpeed);
+	}
+}
+
+bool UUMGSequencePlayer::IsPlayingForward() const
+{
+	if (FWidgetAnimationState* AnimState = WidgetAnimationHandle.GetAnimationState())
+	{
+		return AnimState->IsPlayingForward();
+	}
+	return true;
+}
+
+bool UUMGSequencePlayer::IsStopping() const
+{
+	if (FWidgetAnimationState* AnimState = WidgetAnimationHandle.GetAnimationState())
+	{
+		return AnimState->IsStopping();
+	}
+	return false;
+}
+
+FMovieSceneRootEvaluationTemplateInstance& UUMGSequencePlayer::GetEvaluationTemplate()
+{
+	return RootTemplateInstance;
+}
+
+UMovieSceneEntitySystemLinker* UUMGSequencePlayer::ConstructEntitySystemLinker()
+{
+	ensureMsgf(false, TEXT("This legacy player should never have to construct a linker."));
+	return nullptr;
+}
+
+UObject* UUMGSequencePlayer::AsUObject()
+{
+	return this;
 }
 
 EMovieScenePlayerStatus::Type UUMGSequencePlayer::GetPlaybackStatus() const
 {
-	return PlayerStatus;
-}
-
-UObject* UUMGSequencePlayer::GetPlaybackContext() const
-{
-	return UserWidget.Get();
-}
-
-TArray<UObject*> UUMGSequencePlayer::GetEventContexts() const
-{
-	TArray<UObject*> EventContexts;
-	if (UserWidget.IsValid())
+	if (FWidgetAnimationState* AnimState = WidgetAnimationHandle.GetAnimationState())
 	{
-		EventContexts.Add(UserWidget.Get());
+		return AnimState->GetPlaybackStatus();
 	}
-	return EventContexts;
+	return EMovieScenePlayerStatus::Stopped;
 }
 
 void UUMGSequencePlayer::SetPlaybackStatus(EMovieScenePlayerStatus::Type InPlaybackStatus)
 {
-	PlayerStatus = InPlaybackStatus;
-}
-
-void UUMGSequencePlayer::PopulateUpdateFlags(UE::MovieScene::ESequenceInstanceUpdateFlags& OutFlags)
-{
-	// Leave empty so Pre and PostEvaluation are not called
-}
-
-bool UUMGSequencePlayer::NeedsQueueLatentAction() const
-{
-	return IsEvaluating();
-}
-
-void UUMGSequencePlayer::QueueLatentAction(FMovieSceneSequenceLatentActionDelegate Delegate)
-{
-	if (CVarUserWidgetUseParallelAnimation.GetValueOnGameThread())
+	if (FWidgetAnimationState* AnimState = WidgetAnimationHandle.GetAnimationState())
 	{
-		UUserWidget* Widget = UserWidget.Get();
-		UUMGSequenceTickManager* TickManager = Widget ? ToRawPtr(Widget->AnimationTickManager) : nullptr;
+		AnimState->SetPlaybackStatus(InPlaybackStatus);
+	}
+}
 
-		if (ensure(TickManager))
+IMovieScenePlaybackClient* UUMGSequencePlayer::GetPlaybackClient()
+{
+	if (FWidgetAnimationState* AnimState = WidgetAnimationHandle.GetAnimationState())
+	{
+		return AnimState->GetSharedPlaybackState()->FindCapability<IMovieScenePlaybackClient>();
+	}
+	return nullptr;
+}
+
+FMovieSceneSpawnRegister& UUMGSequencePlayer::GetSpawnRegister()
+{
+	if (FWidgetAnimationState* AnimState = WidgetAnimationHandle.GetAnimationState())
+	{
+		if (FMovieSceneSpawnRegister* SpawnRegister = AnimState->GetSharedPlaybackState()->FindCapability<FMovieSceneSpawnRegister>())
 		{
-			TickManager->AddLatentAction(Delegate);
+			return *SpawnRegister;
 		}
 	}
-	else
-	{
-		LatentActions.Add(Delegate);
-	}
+	return IMovieScenePlayer::GetSpawnRegister();
 }
 
-void UUMGSequencePlayer::ApplyLatentActions()
+UObject* UUMGSequencePlayer::GetPlaybackContext() const
 {
-	if (CVarUserWidgetUseParallelAnimation.GetValueOnGameThread())
+	if (FWidgetAnimationState* AnimState = WidgetAnimationHandle.GetAnimationState())
 	{
-		UUserWidget* Widget = UserWidget.Get();
-		UUMGSequenceTickManager* TickManager = Widget ? ToRawPtr(Widget->AnimationTickManager) : nullptr;
-		if (TickManager)
-		{
-			TickManager->RunLatentActions();
-		}
+		return AnimState->GetUserWidget();
 	}
-	else
-	{
-		while (LatentActions.Num() > 0)
-		{
-			const FMovieSceneSequenceLatentActionDelegate& Delegate = LatentActions[0];
-			Delegate.ExecuteIfBound();
-			LatentActions.RemoveAt(0);
-		}
-	}
+	return nullptr;
+}
+
+void UUMGSequencePlayer::InitializeRootInstance(TSharedRef<UE::MovieScene::FSharedPlaybackState> NewSharedPlaybackState)
+{
+	ensureMsgf(false, TEXT("The legacy player should never initialize sequences: it only wraps already initialized ones."));
 }
 
 void UUMGSequencePlayer::RemoveEvaluationData()
 {
-	using namespace UE::MovieScene;
-
-	UMovieSceneEntitySystemLinker* Linker           = RootTemplateInstance.GetEntitySystemLinker();
-	FSequenceInstance*             SequenceInstance = RootTemplateInstance.FindInstance(MovieSceneSequenceID::Root);
-
-	if (SequenceInstance && Linker)
+	if (FWidgetAnimationState* AnimState = WidgetAnimationHandle.GetAnimationState())
 	{
-		TSharedPtr<FMovieSceneEntitySystemRunner> Runner = RootTemplateInstance.GetRunner();
-		if (Runner && Runner->IsCurrentlyEvaluating())
-		{
-			Runner->FlushOutstanding();
-		}
-
-		SequenceInstance->Ledger.UnlinkEverything(Linker);
-		SequenceInstance->InvalidateCachedData();
+		return AnimState->RemoveEvaluationData();
 	}
-
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	RootTemplateInstance.ResetDirectorInstances();
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 void UUMGSequencePlayer::TearDown()
 {
-	RootTemplateInstance.TearDown();
 }
 
 void UUMGSequencePlayer::BeginDestroy()
 {
-	RootTemplateInstance.TearDown();
-
-	// Remove any latent actions added by this player.
-	if (CVarUserWidgetUseParallelAnimation.GetValueOnGameThread())
-	{
-		UUserWidget* Widget = UserWidget.Get();
-		UUMGSequenceTickManager* TickManager = Widget ? ToRawPtr(Widget->AnimationTickManager) : nullptr;
-		if (TickManager)
-		{
-			TickManager->ClearLatentActions(this);
-		}
-	}
-	else
-	{
-		LatentActions.Empty();
-	}
-
 	Super::BeginDestroy();
 }
 
+UUMGSequencePlayer::FOnSequenceFinishedPlaying& UUMGSequencePlayer::OnSequenceFinishedPlaying()
+{
+	return OnSequenceFinishedPlayingEvent;
+}
+
+void UUMGSequencePlayer::BroadcastSequenceFinishedPlaying()
+{
+	OnSequenceFinishedPlayingEvent.Broadcast(*this);
+}
 

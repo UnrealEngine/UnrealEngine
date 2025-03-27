@@ -11,6 +11,8 @@
 #include "EdGraph/EdGraph.h"
 #include "Blueprint/WidgetTree.h"
 #include "Animation/WidgetAnimation.h"
+#include "Animation/WidgetAnimationHandle.h"
+#include "Animation/UMGSequencePlayer.h"
 
 #include "Kismet2/StructureEditorUtils.h"
 
@@ -1061,6 +1063,71 @@ void UWidgetBlueprint::PostLoad()
 		for ( UEdGraph* Graph : Graphs )
 		{
 			Graph->Schema = UWidgetGraphSchema::StaticClass();
+		}
+	}
+
+	if ( GetLinkerCustomVersion(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::UpgradeWidgetBlueprintLegacySequencePlayer )
+	{
+		FixupLegacySequencePlayerCalls();
+	}
+}
+
+void UWidgetBlueprint::FixupLegacySequencePlayerCalls()
+{
+	TArray<UEdGraph*> Graphs;
+	GetAllGraphs(Graphs);
+	for (UEdGraph* Graph : Graphs)
+	{
+		TArray<UK2Node_CallFunction*> CallFunctionNodes;
+		Graph->GetNodesOfClass(CallFunctionNodes);
+		for (UK2Node_CallFunction* CallFunctionNode : CallFunctionNodes)
+		{
+			// Old calls to GetUserTag and SetUserTag were done on the UUMGSequencePlayer object returned by
+			// calls to PlayAnimation and its variants. These would be hooked up on the "self" pin.
+			//
+			// The new calls are done one the animation handle structure, via functions on 
+			// UWidgetAnimationHandleFunctionLibrary. In this case, since these functions are static, the
+			// "self" pin is hidden, and we want calls to be done on the "Target" pin which didn't exist
+			// before, and doesn't exist yet as we are being called in PostLoad.
+			// 
+			// Core redirectors can't handle this case so we fix them up here. We rename "self" to Target
+			// so that connections are preserved.
+			//
+			// TODO: this wouldn't fix calls done _outside_ of the widget, those will be broken.
+			//
+			const FName FunctionName = CallFunctionNode->GetFunctionName();
+			const bool bMatchesAnimationFunctionName = (
+					FunctionName == GET_FUNCTION_NAME_CHECKED(UUMGSequencePlayer, GetUserTag) ||
+					FunctionName == GET_FUNCTION_NAME_CHECKED(UUMGSequencePlayer, SetUserTag));
+			if (!bMatchesAnimationFunctionName)
+			{
+				continue;
+			}
+
+			UEdGraphPin* SelfPin = GetDefault<UEdGraphSchema_K2>()->FindSelfPin(*CallFunctionNode, EGPD_Input);
+			const bool bMatchesAnimationClass = (
+					SelfPin &&
+					SelfPin->PinType.PinCategory == UEdGraphSchema_K2::PC_Object &&
+					SelfPin->PinType.PinSubCategoryObject == UUMGSequencePlayer::StaticClass());
+			if (!bMatchesAnimationClass)
+			{
+				continue;
+			}
+
+			// Redirect from UUMGSequencePlayer::XxxUserTag to UWidgetAnimationHandleFunctionLibrary::XxxUserTag.
+			CallFunctionNode->FunctionReference.SetExternalMember(
+					FunctionName, UWidgetAnimationHandleFunctionLibrary::StaticClass());
+
+			// IMPORTANT: the name "Target" must match the parameter name in the GetUserTag and 
+			// SetUserTag methods!
+			UEdGraphPin* TargetPin = CallFunctionNode->FindPin(TEXT("Target"));
+			if (SelfPin && !SelfPin->LinkedTo.IsEmpty() && !TargetPin)
+			{
+				SelfPin->PinName = TEXT("Target");
+#if WITH_EDITORONLY_DATA
+				SelfPin->PinFriendlyName = FText();
+#endif
+			}
 		}
 	}
 }

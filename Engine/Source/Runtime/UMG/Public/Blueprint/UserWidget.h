@@ -5,6 +5,7 @@
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_4
 #include "CoreMinimal.h"
 #endif //UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_4
+#include "Blueprint/UMGSequencePlayMode.h"
 #include "Blueprint/WidgetChild.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/ObjectSaveContext.h"
@@ -14,6 +15,7 @@
 #include "Input/Events.h"
 #include "Input/Reply.h"
 #include "Widgets/SWidget.h"
+#include "Kismet/BlueprintFunctionLibrary.h"
 #include "Layout/Margin.h"
 #include "Components/SlateWrapperTypes.h"
 #include "Components/Widget.h"
@@ -27,6 +29,8 @@
 #include "EngineStats.h"
 #include "SlateGlobals.h"
 #include "Animation/WidgetAnimationEvents.h"
+#include "Animation/WidgetAnimationHandle.h"
+#include "Animation/WidgetAnimationState.h"
 #include "UserWidget.generated.h"
 
 class Error;
@@ -58,6 +62,17 @@ enum class EQueuedWidgetAnimationMode : uint8
 	Pause,
 	/** Default state, should not be used. */
 	None,
+};
+
+/** Describes whether the widget needs a legacy UMG sequence player to be created. */
+enum class ERequiresLegacyPlayer : uint8
+{
+	/** Will create a legacy player if the widget class has native C++ children. */
+	AutoDetect,
+	/** Force creating a legacy player. */
+	Yes,
+	/** Declares that no legacy player is required. */
+	No
 };
 
 /**
@@ -227,23 +242,6 @@ public:
 	TObjectPtr<UWidget> Content;
 };
 
-class UUMGSequencePlayer;
-
-/** Describes playback modes for UMG sequences. */
-UENUM(BlueprintType)
-namespace EUMGSequencePlayMode
-{
-	enum Type : int
-	{
-		/** Animation plays and loops from the beginning to the end. */
-		Forward,
-		/** Animation plays and loops from the end to the beginning. */
-		Reverse,
-		/** Animation plays from the beginning to the end and then from the end to the beginning. */
-		PingPong,
-	};
-}
-
 #if WITH_EDITORONLY_DATA
 
 UENUM()
@@ -257,6 +255,16 @@ enum class EDesignPreviewSizeMode : uint8
 };
 
 #endif
+
+UCLASS()
+class UUserWidgetFunctionLibrary : public UBlueprintFunctionLibrary
+{
+	GENERATED_BODY()
+
+public:
+	UFUNCTION(BlueprintPure, Category = "UMG", meta = (BlueprintAutocast, DeprecatedFunction, DeprecatedMessage="UMGSequencePlayer is deprecated, please use FWidgetAnimationState"))
+	static UUMGSequencePlayer* Conv_UMGSequencePlayer(const FWidgetAnimationHandle& WidgetAnimationHandle);
+};
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnConstructEvent);
 
@@ -302,6 +310,9 @@ public:
 protected:
 	/** The function is implemented only in nativized widgets (automatically converted from BP to c++) */
 	virtual void InitializeNativeClassData() {}
+
+	/** Returns whether this widget needs a legacy player. */
+	virtual ERequiresLegacyPlayer GetLegacyPlayerRequirement() const { return ERequiresLegacyPlayer::AutoDetect; }
 
 	UMG_API void InitializeNamedSlots();
 
@@ -945,17 +956,39 @@ protected:
 	UMG_API virtual void OnAnimationFinished_Implementation(const UWidgetAnimation* Animation);
 
 	/** Broadcast any events based on a state transition for the sequence player, started, finished...etc. */
+	UE_DEPRECATED(5.6, "UUMGSequencePlayer is deprecated")
 	UMG_API void BroadcastAnimationStateChange(const UUMGSequencePlayer& Player, EWidgetAnimationEvent AnimationEvent);
+
+	UMG_API void BroadcastAnimationStateChange(const FWidgetAnimationState& State, EWidgetAnimationEvent AnimationEvent);
+
+private:
+
+	UMG_API void BroadcastAnimationStateChange(const UWidgetAnimation* Animation, FName UserTag, EWidgetAnimationEvent AnimationEvent);
+
+	UMG_API void BroadcastAnimationStartedPlaying(FWidgetAnimationState& State);
+	UMG_API void BroadcastAnimationFinishedPlaying(FWidgetAnimationState& State);
 
 protected:
 
 	/** Called when a sequence player is finished playing an animation */
-	UMG_API virtual void OnAnimationStartedPlaying(UUMGSequencePlayer& Player);
+	UMG_API FOnWidgetAnimationEvent& OnAnimationStartedPlaying() { return OnAnimationStartedPlayingEvent; }
 
 	/** Called when a sequence player is finished playing an animation */
-	UMG_API virtual void OnAnimationFinishedPlaying(UUMGSequencePlayer& Player);
+	UMG_API FOnWidgetAnimationEvent& OnAnimationFinishedPlaying() { return OnAnimationFinishedPlayingEvent; }
+
+	UE_DEPRECATED(5.6, "UUMGSequencePlayer is deprecated")
+	UMG_API virtual void OnAnimationStartedPlaying(UUMGSequencePlayer& Player) {}
+
+	UE_DEPRECATED(5.6, "UUMGSequencePlayer is deprecated")
+	UMG_API virtual void OnAnimationFinishedPlaying(UUMGSequencePlayer& Player) {}
+
+private:
+
+	FOnWidgetAnimationEvent OnAnimationStartedPlayingEvent;
+	FOnWidgetAnimationEvent OnAnimationFinishedPlayingEvent;
 
 public:
+
 	UE_DEPRECATED(5.2, "Direct access to ColorAndOpacity is deprecated. Please use the getter or setter.")
 	/** The color and opacity of this widget.  Tints all child widgets. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Getter, Setter, BlueprintSetter = "SetColorAndOpacity", Category = "Appearance")
@@ -1156,7 +1189,7 @@ public:
 	 * @param bRestoreState Restores widgets to their pre-animated state when the animation stops
 	 */
 	UFUNCTION(BlueprintCallable, BlueprintCosmetic, Category = "User Interface|Animation")
-	UMG_API UUMGSequencePlayer* PlayAnimation(UWidgetAnimation* InAnimation, float StartAtTime = 0.0f, int32 NumLoopsToPlay = 1, EUMGSequencePlayMode::Type PlayMode = EUMGSequencePlayMode::Forward, float PlaybackSpeed = 1.0f, bool bRestoreState = false);
+	UMG_API FWidgetAnimationHandle PlayAnimation(UWidgetAnimation* InAnimation, float StartAtTime = 0.0f, int32 NumLoopsToPlay = 1, EUMGSequencePlayMode::Type PlayMode = EUMGSequencePlayMode::Forward, float PlaybackSpeed = 1.0f, bool bRestoreState = false);
 
 	/**
 	 * Plays an animation in this widget a specified number of times stopping at a specified time
@@ -1170,7 +1203,7 @@ public:
 	 * @param bRestoreState Restores widgets to their pre-animated state when the animation stops
 	 */
 	UFUNCTION(BlueprintCallable, BlueprintCosmetic, Category = "User Interface|Animation")
-	UMG_API UUMGSequencePlayer* PlayAnimationTimeRange(UWidgetAnimation* InAnimation, float StartAtTime = 0.0f, float EndAtTime = 0.0f, int32 NumLoopsToPlay = 1, EUMGSequencePlayMode::Type PlayMode = EUMGSequencePlayMode::Forward, float PlaybackSpeed = 1.0f, bool bRestoreState = false);
+	UMG_API FWidgetAnimationHandle PlayAnimationTimeRange(UWidgetAnimation* InAnimation, float StartAtTime = 0.0f, float EndAtTime = 0.0f, int32 NumLoopsToPlay = 1, EUMGSequencePlayMode::Type PlayMode = EUMGSequencePlayMode::Forward, float PlaybackSpeed = 1.0f, bool bRestoreState = false);
 
 	/**
 	 * Plays an animation on this widget relative to it's current state forward.  You should use this version in situations where
@@ -1183,7 +1216,7 @@ public:
 	 * @param bRestoreState Restores widgets to their pre-animated state when the animation stops
 	 */
 	UFUNCTION(BlueprintCallable, BlueprintCosmetic, Category = "User Interface|Animation")
-	UMG_API UUMGSequencePlayer* PlayAnimationForward(UWidgetAnimation* InAnimation, float PlaybackSpeed = 1.0f, bool bRestoreState = false);
+	UMG_API FWidgetAnimationHandle PlayAnimationForward(UWidgetAnimation* InAnimation, float PlaybackSpeed = 1.0f, bool bRestoreState = false);
 
 	/**
 	 * Plays an animation on this widget relative to it's current state in reverse.  You should use this version in situations where
@@ -1196,7 +1229,7 @@ public:
 	 * @param bRestoreState Restores widgets to their pre-animated state when the animation stops
 	 */
 	UFUNCTION(BlueprintCallable, BlueprintCosmetic, Category = "User Interface|Animation")
-	UMG_API UUMGSequencePlayer* PlayAnimationReverse(UWidgetAnimation* InAnimation, float PlaybackSpeed = 1.0f, bool bRestoreState = false);
+	UMG_API FWidgetAnimationHandle PlayAnimationReverse(UWidgetAnimation* InAnimation, float PlaybackSpeed = 1.0f, bool bRestoreState = false);
 
 	/**
 	 * Stops an already running animation in this widget
@@ -1387,7 +1420,7 @@ public:
 
 	/** Are we currently playing any animations? */
 	UFUNCTION(BlueprintCallable, Category="User Interface|Animation")
-	FORCEINLINE bool IsPlayingAnimation() const { return ActiveSequencePlayers.Num() > 0; }
+	UMG_API bool IsPlayingAnimation() const;
 
 #if WITH_EDITOR
 	//~ Begin UWidget Interface
@@ -1429,9 +1462,10 @@ public:
 	static UMG_API UUserWidget* CreateWidgetInstance(UWorld& World, TSubclassOf<UUserWidget> UserWidgetClass, FName WidgetName);
 
 private:
+
 	static UMG_API UUserWidget* CreateInstanceInternal(UObject* Outer, TSubclassOf<UUserWidget> UserWidgetClass, FName WidgetName, UWorld* World, ULocalPlayer* LocalPlayer);
 
-	UMG_API void ClearStoppedSequencePlayers();
+	void ClearStoppedAnimationStates();
 
 	// If this widget's player context is invalid, this function will set it to the provided player context, otherwise it will keep its current player context and call CheckUpdatePlayerContext on its children
 	void UpdatePlayerContextIfInvalid(const FLocalPlayerContext& ParentPlayerContext);
@@ -1442,18 +1476,28 @@ public:
 	UPROPERTY(Transient)
 	TArray<FQueuedWidgetAnimationTransition> QueuedWidgetAnimationTransitions;
 
-	/** All the sequence players currently playing */
+	UE_DEPRECATED(5.6, "Please use ActiveAnimations")
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UUMGSequencePlayer>> ActiveSequencePlayers;
-
+	
+	/** Global tick manager for running widget animations */
 	UPROPERTY(Transient)
 	TObjectPtr<UUMGSequenceTickManager> AnimationTickManager;
 
-	/** List of sequence players to cache and clean up when safe */
+	UE_DEPRECATED(5.6, "Please use ActiveAnimations")
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UUMGSequencePlayer>> StoppedSequencePlayers;
 
 private:
+
+	/** All the sequences currently playing */
+	TSparseArray<FWidgetAnimationState> ActiveAnimations;
+
+	/** Next serial number for animation handles */
+	uint32 NextSerialNumber = 0;
+
+private:
+
 	/** Stores the widgets being assigned to named slots */
 	UPROPERTY()
 	TArray<FNamedSlotBinding> NamedSlotBindings;
@@ -1514,6 +1558,9 @@ private:
 	uint8 bStoppingAllAnimations : 1;
 
 protected:
+
+	static UMG_API void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
+
 	UMG_API virtual TSharedRef<SWidget> RebuildWidget() override;
 	UMG_API virtual void OnWidgetRebuilt() override;
 
@@ -1582,12 +1629,15 @@ protected:
 	 * Ticks the active sequences and latent actions that have been scheduled for this Widget.
 	 */
 	UMG_API void TickActionsAndAnimation(float InDeltaTime);
-	UMG_API void PostTickActionsAndAnimation(float InDeltaTime);
+
+	UE_DEPRECATED(5.6, "This method isn't needed anymore")
+	UMG_API void PostTickActionsAndAnimation(float InDeltaTime) {}
 
 	UMG_API void RemoveObsoleteBindings(const TArray<FName>& NamedSlots);
 
-	UMG_API UUMGSequencePlayer* GetSequencePlayer(const UWidgetAnimation* InAnimation) const;
-	UMG_API UUMGSequencePlayer* GetOrAddSequencePlayer(UWidgetAnimation* InAnimation);
+	UMG_API const FWidgetAnimationState* GetAnimationState(const UWidgetAnimation* InAnimation) const;
+	UMG_API FWidgetAnimationState* GetAnimationState(const UWidgetAnimation* InAnimation);
+	UMG_API FWidgetAnimationState* GetOrAddAnimationState(UWidgetAnimation* InAnimation);
 
 	UMG_API void ExecuteQueuedAnimationTransitions();
 
@@ -1695,6 +1745,8 @@ protected:
 	 * UserWidget of state transitions.
 	 */
 	friend UUMGSequencePlayer;
+	friend FWidgetAnimationState;
+	friend FWidgetAnimationHandle;
 
 	friend UUMGSequenceTickManager;
 
