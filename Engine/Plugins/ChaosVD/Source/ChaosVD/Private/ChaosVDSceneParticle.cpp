@@ -32,6 +32,12 @@ namespace Chaos::VisualDebugger::Cvars
 		TEXT("p.Chaos.VD.Tool.ForceStaticMeshComponentUse"),
 		bForceStaticMeshComponentUse,
 		TEXT("If true, static mesh components will be used instead of Instanced Static mesh components when recreating the geometry for each particle"));
+
+	static bool bUseInstancedStaticMeshForLandscape = true;
+	static FAutoConsoleVariableRef CVarChaosVDbUseInstancedStaticMeshForLandscape(
+		TEXT("p.Chaos.VD.Tool.UseInstancedStaticMeshForLandscape"),
+		bForceStaticMeshComponentUse,
+		TEXT("If true, instanced static mesh components will be used instead of static mesh components when recreating the geometry for particles from Landscapes"));
 }
 
 FChaosVDSceneParticle::~FChaosVDSceneParticle()
@@ -434,8 +440,14 @@ void FChaosVDSceneParticle::UpdateGeometry(const Chaos::FConstImplicitObjectPtr&
 	TArray<TSharedPtr<FChaosVDExtractedGeometryDataHandle>> OutExtractedGeometryDataHandles;
 	OutExtractedGeometryDataHandles.Reserve(ObjectsToGenerateNum);
 
-	// Heightfields need to be created as Static meshes and use normal Static Mesh components because we need LODs for them due to their high triangle count
-	const bool bHasToUseStaticMeshComponent = Chaos::VisualDebugger::Cvars::bForceStaticMeshComponentUse || FChaosVDGeometryBuilder::DoesImplicitContainType(InImplicitObject, Chaos::ImplicitObjectType::HeightField);
+	bool bHasToUseStaticMeshComponent = Chaos::VisualDebugger::Cvars::bForceStaticMeshComponentUse;
+
+	if (!bHasToUseStaticMeshComponent && !Chaos::VisualDebugger::Cvars::bUseInstancedStaticMeshForLandscape)
+	{
+		// Heightfields need to be created as Static meshes and use normal Static Mesh components because we need LODs for them due to their high triangle count
+		bHasToUseStaticMeshComponent = FChaosVDGeometryBuilder::DoesImplicitContainType(InImplicitObject, Chaos::ImplicitObjectType::HeightField);
+	}
+
 	constexpr int32 LODsToGenerateNum = 3;
 	constexpr int32 LODsToGenerateNumForInstancedStaticMesh = 0;
 
