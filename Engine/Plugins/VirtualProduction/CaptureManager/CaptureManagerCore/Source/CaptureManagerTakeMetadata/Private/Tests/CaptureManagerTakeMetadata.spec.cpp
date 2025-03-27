@@ -42,10 +42,48 @@ void CaptureManagerTakeMetadata_Spec::TestTakeMetadataSchemaSpec::Define()
 
 	Describe(TEXT("TestTakeMetadataSchemaTests"), [this]
 	{
+			It(TEXT("take_valid_v4_2_mandatory_media"), [this]
+				{
+					TValueOrError<FTakeMetadata, FTakeMetadataParserError> Result =
+						GetTakeMetadataParser().Parse(GetJsonTestsDir() / TEXT("take_valid_v4_2_mandatory_media.cptake"));
+
+					UTEST_TRUE(TEXT("Should have value."), Result.HasValue());
+
+					FTakeMetadata TakeMetadata = Result.GetValue();
+
+					TestEqual(TEXT("Version.Major has unexpected value."), TakeMetadata.Version.Major, 4);
+					TestEqual(TEXT("Version.Minor has unexpected value."), TakeMetadata.Version.Minor, 2);
+
+					TestEqual(TEXT("UniqueId has unexpected value."), TakeMetadata.UniqueId, TEXT("a78613f3-e660-47e4-af6a-1298cde7c947"));
+					TestEqual(TEXT("TakeNumber has unexpected value."), TakeMetadata.TakeNumber, 1);
+					TestEqual(TEXT("Slate has unexpected value."), TakeMetadata.Slate, TEXT("Fox Jumps Over The Lazy Dog"));
+
+					TestEqual(TEXT("Device.Type has unexpected value."), TakeMetadata.Device.Type, TEXT("HMC"));
+					TestEqual(TEXT("Device.Model has unexpected value."), TakeMetadata.Device.Model, TEXT("StereoHMC"));
+					TestEqual(TEXT("Device.Name has unexpected value."), TakeMetadata.Device.Name, TEXT("UserDev001"));
+
+					UTEST_EQUAL(TEXT("Video array is expected to have one element."), TakeMetadata.Video.Num(), 1);
+					TestEqual(TEXT("Video[0].Name has unexpected value."), TakeMetadata.Video[0].Name, TEXT("secondary"));
+					TestEqual(TEXT("Video[0].Path has unexpected value."), TakeMetadata.Video[0].Path, TEXT("folder_or_file_name"));
+					TestEqual(TEXT("Video[0].Format has unexpected value."), TakeMetadata.Video[0].Format, TEXT("mov"));
+					TestEqual(TEXT("Video[0].FrameRate has unexpected value."), TakeMetadata.Video[0].FrameRate, 60.0f);
+
+					UTEST_EQUAL(TEXT("Calibration array is expected to have one element."), TakeMetadata.Calibration.Num(), 1);
+					TestEqual(TEXT("Calibration[0].Name has unexpected value."), TakeMetadata.Calibration[0].Name, TEXT("calibration_user_id"));
+					TestEqual(TEXT("Calibration[0].Format has unexpected value."), TakeMetadata.Calibration[0].Format, TEXT("opencv"));
+					TestEqual(TEXT("Calibration[0].Path has unexpected value."), TakeMetadata.Calibration[0].Path, TEXT("calib.json"));
+
+					UTEST_EQUAL(TEXT("Audio array is expected to have one element."), TakeMetadata.Audio.Num(), 1);
+					TestEqual(TEXT("Audio[0].Name has unexpected value."), TakeMetadata.Audio[0].Name, TEXT("primary"));
+					TestEqual(TEXT("Audio[0].Path has unexpected value."), TakeMetadata.Audio[0].Path, TEXT("audio.wav"));
+
+					return true;
+				});
+
 			It(TEXT("take_valid_v4_0_mandatory"), [this]
 				{
 					TValueOrError<FTakeMetadata, FTakeMetadataParserError> Result =
-						GetTakeMetadataParser().Parse(GetJsonTestsDir() / TEXT("take_valid_v4_0_mandatory.json"));
+						GetTakeMetadataParser().Parse(GetJsonTestsDir() / TEXT("take_valid_v4_0_mandatory.cptake"));
 
 					UTEST_TRUE(TEXT("Should have value."), Result.HasValue());
 
@@ -60,7 +98,7 @@ void CaptureManagerTakeMetadata_Spec::TestTakeMetadataSchemaSpec::Define()
 
 					TestEqual(TEXT("Device.Type has unexpected value."), TakeMetadata.Device.Type, TEXT("HMC"));
 					TestEqual(TEXT("Device.Model has unexpected value."), TakeMetadata.Device.Model, TEXT("StereoHMC"));
-					TestEqual(TEXT("Device.UserId has unexpected value."), TakeMetadata.Device.UserId, TEXT("UserDev001"));
+					TestEqual(TEXT("Device.Name has unexpected value."), TakeMetadata.Device.Name, TEXT("UserDev001"));
 
 					return true;
 				});
@@ -68,7 +106,7 @@ void CaptureManagerTakeMetadata_Spec::TestTakeMetadataSchemaSpec::Define()
 			It(TEXT("take_valid_v4_0_mandatory_media"), [this]
 				{
 					TValueOrError<FTakeMetadata, FTakeMetadataParserError> Result =
-						GetTakeMetadataParser().Parse(GetJsonTestsDir() / TEXT("take_valid_v4_0_mandatory_media.json"));
+						GetTakeMetadataParser().Parse(GetJsonTestsDir() / TEXT("take_valid_v4_0_mandatory_media.cptake"));
 
 					UTEST_TRUE(TEXT("Should have value."), Result.HasValue());
 
@@ -83,21 +121,21 @@ void CaptureManagerTakeMetadata_Spec::TestTakeMetadataSchemaSpec::Define()
 
 					TestEqual(TEXT("Device.Type has unexpected value."), TakeMetadata.Device.Type, TEXT("HMC"));
 					TestEqual(TEXT("Device.Model has unexpected value."), TakeMetadata.Device.Model, TEXT("StereoHMC"));
-					TestEqual(TEXT("Device.UserId has unexpected value."), TakeMetadata.Device.UserId, TEXT("UserDev001"));
+					TestEqual(TEXT("Device.Name has unexpected value."), TakeMetadata.Device.Name, TEXT("UserDev001"));
 
 					UTEST_EQUAL(TEXT("Video array is expected to have one element."), TakeMetadata.Video.Num(), 1);
-					TestEqual(TEXT("Video[0].UserId has unexpected value."), TakeMetadata.Video[0].UserId, TEXT("secondary"));
+					TestEqual(TEXT("Video[0].Name has unexpected value."), TakeMetadata.Video[0].Name, TEXT("secondary"));
 					TestEqual(TEXT("Video[0].Path has unexpected value."), TakeMetadata.Video[0].Path, TEXT("folder_or_file_name"));
 					TestEqual(TEXT("Video[0].Format has unexpected value."), TakeMetadata.Video[0].Format, TEXT("mov"));
 					TestEqual(TEXT("Video[0].FrameRate has unexpected value."), TakeMetadata.Video[0].FrameRate, 60.0f);
 
 					UTEST_EQUAL(TEXT("Calibration array is expected to have one element."), TakeMetadata.Calibration.Num(), 1);
-					TestEqual(TEXT("Calibration[0].UserId has unexpected value."), TakeMetadata.Calibration[0].UserId, TEXT("calibration_user_id"));
+					TestEqual(TEXT("Calibration[0].Name has unexpected value."), TakeMetadata.Calibration[0].Name, TEXT("calibration_user_id"));
 					TestEqual(TEXT("Calibration[0].Format has unexpected value."), TakeMetadata.Calibration[0].Format, TEXT("opencv"));
 					TestEqual(TEXT("Calibration[0].Path has unexpected value."), TakeMetadata.Calibration[0].Path, TEXT("calib.json"));
 
 					UTEST_EQUAL(TEXT("Audio array is expected to have one element."), TakeMetadata.Audio.Num(), 1);
-					TestEqual(TEXT("Audio[0].UserId has unexpected value."), TakeMetadata.Audio[0].UserId, TEXT("primary"));
+					TestEqual(TEXT("Audio[0].Name has unexpected value."), TakeMetadata.Audio[0].Name, TEXT("primary"));
 					TestEqual(TEXT("Audio[0].Path has unexpected value."), TakeMetadata.Audio[0].Path, TEXT("audio.wav"));
 
 					return true;
@@ -106,7 +144,7 @@ void CaptureManagerTakeMetadata_Spec::TestTakeMetadataSchemaSpec::Define()
 			It(TEXT("take_valid_v4_0"), [this]
 				{
 					TValueOrError<FTakeMetadata, FTakeMetadataParserError> Result =
-						GetTakeMetadataParser().Parse(GetJsonTestsDir() / TEXT("take_valid_v4_0.json"));
+						GetTakeMetadataParser().Parse(GetJsonTestsDir() / TEXT("take_valid_v4_0.cptake"));
 
 					UTEST_TRUE(TEXT("Should have value."), Result.HasValue());
 
@@ -126,7 +164,7 @@ void CaptureManagerTakeMetadata_Spec::TestTakeMetadataSchemaSpec::Define()
 
 					TestEqual(TEXT("Device.Type has unexpected value."), TakeMetadata.Device.Type, TEXT("HMC"));
 					TestEqual(TEXT("Device.Model has unexpected value."), TakeMetadata.Device.Model, TEXT("StereoHMC"));
-					TestEqual(TEXT("Device.UserId has unexpected value."), TakeMetadata.Device.UserId, TEXT("UserDev001"));
+					TestEqual(TEXT("Device.Name has unexpected value."), TakeMetadata.Device.Name, TEXT("UserDev001"));
 					TestEqual(TEXT("Device.Platform.Name has unexpected value."), TakeMetadata.Device.Platform.GetValue().Name, TEXT("iOS"));
 					TestEqual(TEXT("Device.Platform.Version.Major has unexpected value."), TakeMetadata.Device.Platform.GetValue().Version.GetValue(), "17.2.1");
 
@@ -135,7 +173,7 @@ void CaptureManagerTakeMetadata_Spec::TestTakeMetadataSchemaSpec::Define()
 					TestEqual(TEXT("Device.Software.Version.Major has unexpected value."), TakeMetadata.Device.Software[0].Version.GetValue(), "2.5.7");
 
 					UTEST_EQUAL(TEXT("Video array is expected to have one element."), TakeMetadata.Video.Num(), 1);
-					TestEqual(TEXT("Video[0].UserId has unexpected value."), TakeMetadata.Video[0].UserId, TEXT("secondary"));
+					TestEqual(TEXT("Video[0].Name has unexpected value."), TakeMetadata.Video[0].Name, TEXT("secondary"));
 					TestEqual(TEXT("Video[0].Path has unexpected value."), TakeMetadata.Video[0].Path, TEXT("folder_or_file_name"));
 					TestEqual(TEXT("Video[0].PathType has unexpected value."), TakeMetadata.Video[0].PathType.GetValue(), FTakeMetadata::FVideo::EPathType::Folder);
 					TestEqual(TEXT("Video[0].Format has unexpected value."), TakeMetadata.Video[0].Format, TEXT("mov"));
@@ -155,12 +193,12 @@ void CaptureManagerTakeMetadata_Spec::TestTakeMetadataSchemaSpec::Define()
 					TestEqual(TEXT("Video[0].TimecodeStart has unexpected value."), TakeMetadata.Video[0].TimecodeStart.GetValue(), TEXT("09:01:41:01.300"));
 
 					UTEST_EQUAL(TEXT("Calibration array is expected to have one element."), TakeMetadata.Calibration.Num(), 1);
-					TestEqual(TEXT("Calibration[0].UserId has unexpected value."), TakeMetadata.Calibration[0].UserId, TEXT("calibration_user_id"));
+					TestEqual(TEXT("Calibration[0].Name has unexpected value."), TakeMetadata.Calibration[0].Name, TEXT("calibration_user_id"));
 					TestEqual(TEXT("Calibration[0].Format has unexpected value."), TakeMetadata.Calibration[0].Format, TEXT("opencv"));
 					TestEqual(TEXT("Calibration[0].Path has unexpected value."), TakeMetadata.Calibration[0].Path, TEXT("calib.json"));
 
 					UTEST_EQUAL(TEXT("Audio array is expected to have one element."), TakeMetadata.Audio.Num(), 1);
-					TestEqual(TEXT("Audio[0].UserId has unexpected value."), TakeMetadata.Audio[0].UserId, TEXT("primary"));
+					TestEqual(TEXT("Audio[0].Name has unexpected value."), TakeMetadata.Audio[0].Name, TEXT("primary"));
 					TestEqual(TEXT("Audio[0].Path has unexpected value."), TakeMetadata.Audio[0].Path, TEXT("audio.wav"));
 					TestEqual(TEXT("Audio[0].Duration has unexpected value."), TakeMetadata.Audio[0].Duration.GetValue(), 420.0f);
 					TestEqual(TEXT("Audio[0].TimecodeRate has unexpected value."), TakeMetadata.Audio[0].TimecodeRate.GetValue(), 60.0f);
@@ -172,7 +210,7 @@ void CaptureManagerTakeMetadata_Spec::TestTakeMetadataSchemaSpec::Define()
 			It(TEXT("take_valid_v3_0"), [this]
 				{
 					TValueOrError<FTakeMetadata, FTakeMetadataParserError> Result =
-						GetTakeMetadataParser().Parse(GetJsonTestsDir() / TEXT("take_valid_v3_0.json"));
+						GetTakeMetadataParser().Parse(GetJsonTestsDir() / TEXT("take_valid_v3_0.cptake"));
 
 					UTEST_TRUE(TEXT("Should have value."), Result.HasValue());
 
@@ -192,7 +230,7 @@ void CaptureManagerTakeMetadata_Spec::TestTakeMetadataSchemaSpec::Define()
 
 					TestEqual(TEXT("Device.Type has unexpected value."), TakeMetadata.Device.Type, TEXT("HMC"));
 					TestEqual(TEXT("Device.Model has unexpected value."), TakeMetadata.Device.Model, TEXT("StereoHMC"));
-					TestEqual(TEXT("Device.UserId has unexpected value."), TakeMetadata.Device.UserId, TEXT("UserDev001"));
+					TestEqual(TEXT("Device.Name has unexpected value."), TakeMetadata.Device.Name, TEXT("UserDev001"));
 					TestEqual(TEXT("Device.Platform.Name has unexpected value."), TakeMetadata.Device.Platform.GetValue().Name, TEXT("iOS"));
 					TestEqual(TEXT("Device.Platform.Version.Major has unexpected value."), TakeMetadata.Device.Platform.GetValue().Version.GetValue(), "17.2.1");
 
@@ -201,7 +239,7 @@ void CaptureManagerTakeMetadata_Spec::TestTakeMetadataSchemaSpec::Define()
 					TestEqual(TEXT("Device.Software.Version.Major has unexpected value."), TakeMetadata.Device.Software[0].Version.GetValue(), "2.5.7");
 
 					UTEST_EQUAL(TEXT("Video array is expected to have one element."), TakeMetadata.Video.Num(), 1);
-					TestEqual(TEXT("Video[0].UserId has unexpected value."), TakeMetadata.Video[0].UserId, TEXT("secondary"));
+					TestEqual(TEXT("Video[0].Name has unexpected value."), TakeMetadata.Video[0].Name, TEXT("secondary"));
 					TestEqual(TEXT("Video[0].Path has unexpected value."), TakeMetadata.Video[0].Path, TEXT("folder_or_file_name"));
 					TestEqual(TEXT("Video[0].PathType has unexpected value."), TakeMetadata.Video[0].PathType.GetValue(), FTakeMetadata::FVideo::EPathType::Folder);
 					TestEqual(TEXT("Video[0].Format has unexpected value."), TakeMetadata.Video[0].Format, TEXT("mov"));
@@ -221,12 +259,12 @@ void CaptureManagerTakeMetadata_Spec::TestTakeMetadataSchemaSpec::Define()
 					TestEqual(TEXT("Video[0].TimecodeStart has unexpected value."), TakeMetadata.Video[0].TimecodeStart.GetValue(), TEXT("09:01:41:01.300"));
 
 					UTEST_EQUAL(TEXT("Calibration array is expected to have one element."), TakeMetadata.Calibration.Num(), 1);
-					TestEqual(TEXT("Calibration[0].UserId has unexpected value."), TakeMetadata.Calibration[0].UserId, TEXT("calibration_user_id"));
+					TestEqual(TEXT("Calibration[0].Name has unexpected value."), TakeMetadata.Calibration[0].Name, TEXT("calibration_user_id"));
 					TestEqual(TEXT("Calibration[0].Format has unexpected value."), TakeMetadata.Calibration[0].Format, TEXT("opencv"));
 					TestEqual(TEXT("Calibration[0].Path has unexpected value."), TakeMetadata.Calibration[0].Path, TEXT("calib.json"));
 
 					UTEST_EQUAL(TEXT("Audio array is expected to have one element."), TakeMetadata.Audio.Num(), 1);
-					TestEqual(TEXT("Audio[0].UserId has unexpected value."), TakeMetadata.Audio[0].UserId, TEXT("primary"));
+					TestEqual(TEXT("Audio[0].Name has unexpected value."), TakeMetadata.Audio[0].Name, TEXT("primary"));
 					TestEqual(TEXT("Audio[0].Path has unexpected value."), TakeMetadata.Audio[0].Path, TEXT("audio.wav"));
 					TestEqual(TEXT("Audio[0].Duration has unexpected value."), TakeMetadata.Audio[0].Duration.GetValue(), 420.0f);
 					TestEqual(TEXT("Audio[0].TimecodeRate has unexpected value."), TakeMetadata.Audio[0].TimecodeRate.GetValue(), 60.0f);
@@ -238,7 +276,7 @@ void CaptureManagerTakeMetadata_Spec::TestTakeMetadataSchemaSpec::Define()
 		It(TEXT("take_valid_v2_0"), [this]
 			{
 				TValueOrError<FTakeMetadata, FTakeMetadataParserError> Result =
-					GetTakeMetadataParser().Parse(GetJsonTestsDir() / TEXT("take_valid_v2_0.json"));
+					GetTakeMetadataParser().Parse(GetJsonTestsDir() / TEXT("take_valid_v2_0.cptake"));
 
 				UTEST_TRUE(TEXT("Should have value."), Result.HasValue());
 
@@ -258,7 +296,7 @@ void CaptureManagerTakeMetadata_Spec::TestTakeMetadataSchemaSpec::Define()
 
 				TestEqual(TEXT("Device.Type has unexpected value."), TakeMetadata.Device.Type, TEXT("HMC"));
 				TestEqual(TEXT("Device.Model has unexpected value."), TakeMetadata.Device.Model, TEXT("StereoHMC"));
-				TestEqual(TEXT("Device.UserId has unexpected value."), TakeMetadata.Device.UserId, TEXT("UserDev001"));
+				TestEqual(TEXT("Device.Name has unexpected value."), TakeMetadata.Device.Name, TEXT("UserDev001"));
 				TestEqual(TEXT("Device.Platform.Name has unexpected value."), TakeMetadata.Device.Platform.GetValue().Name, TEXT("iOS"));
 				TestEqual(TEXT("Device.Platform.Version.Major has unexpected value."), TakeMetadata.Device.Platform.GetValue().Version.GetValue(), "17.2.1");
 					
@@ -267,7 +305,7 @@ void CaptureManagerTakeMetadata_Spec::TestTakeMetadataSchemaSpec::Define()
 				TestEqual(TEXT("Device.Software.Version.Major has unexpected value."), TakeMetadata.Device.Software[0].Version.GetValue(), "2.5.7");
 					
 				UTEST_EQUAL(TEXT("Video array is expected to have one element."), TakeMetadata.Video.Num(), 1);
-				TestEqual(TEXT("Video[0].UserId has unexpected value."), TakeMetadata.Video[0].UserId, TEXT("secondary"));
+				TestEqual(TEXT("Video[0].Name has unexpected value."), TakeMetadata.Video[0].Name, TEXT("secondary"));
 				TestEqual(TEXT("Video[0].Path has unexpected value."), TakeMetadata.Video[0].Path, TEXT("folder_or_file_name"));
 				TestEqual(TEXT("Video[0].PathType has unexpected value."), TakeMetadata.Video[0].PathType.GetValue(), FTakeMetadata::FVideo::EPathType::Folder);
 				TestEqual(TEXT("Video[0].Format has unexpected value."), TakeMetadata.Video[0].Format, TEXT("mov"));
@@ -287,11 +325,11 @@ void CaptureManagerTakeMetadata_Spec::TestTakeMetadataSchemaSpec::Define()
 				TestEqual(TEXT("Video[0].TimecodeStart has unexpected value."), TakeMetadata.Video[0].TimecodeStart.GetValue(), TEXT("09:01:41:01.300"));
 
 				UTEST_EQUAL(TEXT("Calibration array is expected to have one element."), TakeMetadata.Calibration.Num(), 1);
-				TestEqual(TEXT("Calibration[0].UserId has unexpected value."), TakeMetadata.Calibration[0].UserId, TEXT("calibration_user_id"));
+				TestEqual(TEXT("Calibration[0].Name has unexpected value."), TakeMetadata.Calibration[0].Name, TEXT("calibration_user_id"));
 				TestEqual(TEXT("Calibration[0].Path has unexpected value."), TakeMetadata.Calibration[0].Path, TEXT("calib.json"));
 
 				UTEST_EQUAL(TEXT("Audio array is expected to have one element."), TakeMetadata.Audio.Num(), 1);
-				TestEqual(TEXT("Audio[0].UserId has unexpected value."), TakeMetadata.Audio[0].UserId, TEXT("primary"));
+				TestEqual(TEXT("Audio[0].Name has unexpected value."), TakeMetadata.Audio[0].Name, TEXT("primary"));
 				TestEqual(TEXT("Audio[0].Path has unexpected value."), TakeMetadata.Audio[0].Path, TEXT("audio.wav"));
 				TestEqual(TEXT("Audio[0].Duration has unexpected value."), TakeMetadata.Audio[0].Duration.GetValue(), 420.0f);
 				TestEqual(TEXT("Audio[0].TimecodeRate has unexpected value."), TakeMetadata.Audio[0].TimecodeRate.GetValue(), 60.0f);
@@ -302,7 +340,7 @@ void CaptureManagerTakeMetadata_Spec::TestTakeMetadataSchemaSpec::Define()
 
 		It(TEXT("take_valid_v1_0_calibration"), [this]
 			{
-				TValueOrError<FTakeMetadata, FTakeMetadataParserError> Result = GetTakeMetadataParser().Parse(GetJsonTestsDir() / TEXT("take_valid_v1_0_calibration.json"));
+				TValueOrError<FTakeMetadata, FTakeMetadataParserError> Result = GetTakeMetadataParser().Parse(GetJsonTestsDir() / TEXT("take_valid_v1_0_calibration.cptake"));
 				TestTrue(TEXT("Should have value."), Result.HasValue());
 				if (Result.HasValue())
 				{
@@ -310,7 +348,7 @@ void CaptureManagerTakeMetadata_Spec::TestTakeMetadataSchemaSpec::Define()
 					TestEqual(TEXT("Calibration array is expected to have one element."), TakeMetadata.Calibration.Num(), 1);
 					if (TakeMetadata.Calibration.Num() == 1)
 					{
-						TestEqual(TEXT("Calibration[0].UserId has unexpected value."), TakeMetadata.Calibration[0].UserId, TEXT("undefined"));
+						TestEqual(TEXT("Calibration[0].Name has unexpected value."), TakeMetadata.Calibration[0].Name, TEXT("undefined"));
 						TestEqual(TEXT("Calibration[0].Path has unexpected value."), TakeMetadata.Calibration[0].Path, TEXT("calib.json"));
 					}
 				}
@@ -346,7 +384,7 @@ void CaptureManagerTakeMetadata_Spec::TestTakeMetadataSchemaSpec::Define()
 		{
 			It(Test.Name, [this, Test]
 				{
-					TValueOrError<FTakeMetadata, FTakeMetadataParserError> Result = GetTakeMetadataParser().Parse(GetJsonTestsDir() / Test.Name + ".json");
+					TValueOrError<FTakeMetadata, FTakeMetadataParserError> Result = GetTakeMetadataParser().Parse(GetJsonTestsDir() / Test.Name + ".cptake");
 					if (!TestTrue(TEXT("Should have error."), Result.HasError()))
 					{
 						return;
@@ -370,7 +408,7 @@ void CaptureManagerTakeMetadata_Spec::TestTakeMetadataSchemaSpec::Define()
 					{
 						FString TestOutputErrorMessage = TEXT("Unexpected error message. Got: \n\t");
 						TestOutputErrorMessage += *ErrorMessage;
-						TestOutputErrorMessage += "\nbut expected to find thse in order:\n\t";
+						TestOutputErrorMessage += "\nbut expected to find these in order:\n\t";
 						for (FString Keyword : Test.ExpectedMessageKeywords)
 						{
 							TestOutputErrorMessage += "'" + Keyword + "', ";

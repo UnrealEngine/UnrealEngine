@@ -69,7 +69,7 @@ public:
 			TOptional<FString> Version;
 		};
 
-		FString UserId;
+		FString Name;
 		FString Type;
 		FString Model;
 		
@@ -95,7 +95,7 @@ public:
 			CW270
 		};
 
-		FString UserId;
+		FString Name;
 		FString Path;
 
 		/** Path type (e.g. Folder or File). */
@@ -126,7 +126,7 @@ public:
 	/** Calibration information. */
 	struct FCalibration
 	{
-		FString UserId;
+		FString Name;
 		FString Path;
 
 		/** File format (e.g. mhaical, unreal). */
@@ -136,7 +136,7 @@ public:
 	/** Audio information. */
 	struct FAudio
 	{
-		FString UserId;
+		FString Name;
 		FString Path;
 
 		/** Duration in seconds. */

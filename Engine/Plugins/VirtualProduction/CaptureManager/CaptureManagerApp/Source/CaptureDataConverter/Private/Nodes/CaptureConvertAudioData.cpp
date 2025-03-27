@@ -47,7 +47,7 @@ FCaptureConvertAudioData::FResult FCaptureConvertAudioData::CopyAudioFile()
 
 	FTaskProgress::FTask Task = Params.TaskProgress->StartTask();
 
-	FString DestinationDirectory = OutputDirectory / Audio.UserId;
+	FString DestinationDirectory = OutputDirectory / Audio.Name;
 	const FString AudioFilePath = FPaths::ConvertRelativePathToFull(Params.TakeOriginDirectory, Audio.Path);
 
 	FCopyProgressReporter ProgressReporter(Task, Params.StopToken);
@@ -75,7 +75,7 @@ FCaptureConvertAudioData::FResult FCaptureConvertAudioData::ConvertAudioFile()
 
 	FTaskProgress::FTask Task = Params.TaskProgress->StartTask();
 
-	FString DestinationDirectory = OutputDirectory / Audio.UserId;
+	FString DestinationDirectory = OutputDirectory / Audio.Name;
 	const FString AudioFilePath = FPaths::ConvertRelativePathToFull(Params.TakeOriginDirectory, Audio.Path);
 
 	FCaptureManagerMediaRWModule& MediaRWModule =

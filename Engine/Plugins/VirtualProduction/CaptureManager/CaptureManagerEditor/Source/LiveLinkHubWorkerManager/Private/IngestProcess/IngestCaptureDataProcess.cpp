@@ -181,7 +181,7 @@ UE::CaptureManager::FCreateAssetsData FIngestCaptureDataProcess::PrepareAssetsDa
 				FStringFormatNamedArguments VideoNamedArgs;
 				{
 					// Video tokens
-					VideoNamedArgs.Add(Settings->GetVideoNamingTokens()->GetToken(FString(VideoTokens::NameKey)).Name, Video.UserId);
+					VideoNamedArgs.Add(Settings->GetVideoNamingTokens()->GetToken(FString(VideoTokens::NameKey)).Name, Video.Name);
 					VideoNamedArgs.Add(Settings->GetVideoNamingTokens()->GetToken(FString(VideoTokens::FrameRateKey)).Name, FString::Printf(TEXT("%.2f"), FrameRate.AsDecimal()));
 				}
 				// Evaluate Video Settings
@@ -193,7 +193,7 @@ UE::CaptureManager::FCreateAssetsData FIngestCaptureDataProcess::PrepareAssetsDa
 				ImageSequenceData.AssetName = ProcessedImageSequenceAssetName;
 
 				ImageSequenceData.FrameRate = FrameRate;
-				ImageSequenceData.Name = Video.UserId;
+				ImageSequenceData.Name = Video.Name;
 				ImageSequenceData.SequenceDirectory = Video.Path;
 				ImageSequenceData.bTimecodePresent = Video.TimecodeStart.IsSet();
 				ImageSequenceData.Timecode = Video.TimecodeStart.IsSet() ? ParseTimecode(Video.TimecodeStart.GetValue()) : FTimecode();
@@ -213,7 +213,7 @@ UE::CaptureManager::FCreateAssetsData FIngestCaptureDataProcess::PrepareAssetsDa
 				FStringFormatNamedArguments DepthNamedArgs;
 				{
 					// Depth tokens
-					DepthNamedArgs.Add(Settings->GetVideoNamingTokens()->GetToken(FString(VideoTokens::NameKey)).Name, Depth.UserId);
+					DepthNamedArgs.Add(Settings->GetVideoNamingTokens()->GetToken(FString(VideoTokens::NameKey)).Name, Depth.Name);
 					DepthNamedArgs.Add(Settings->GetVideoNamingTokens()->GetToken(FString(VideoTokens::FrameRateKey)).Name, FString::Printf(TEXT("%.2f"), FrameRate.AsDecimal()));
 				}
 				// Evaluate Depth Settings
@@ -226,7 +226,7 @@ UE::CaptureManager::FCreateAssetsData FIngestCaptureDataProcess::PrepareAssetsDa
 				DepthSequenceData.AssetName = ProcessedDepthSequenceAssetName;
 
 				DepthSequenceData.FrameRate = FrameRate;
-				DepthSequenceData.Name = Depth.UserId;
+				DepthSequenceData.Name = Depth.Name;
 				DepthSequenceData.SequenceDirectory = Depth.Path;
 				DepthSequenceData.bTimecodePresent = Depth.TimecodeStart.IsSet();
 				DepthSequenceData.Timecode = Depth.TimecodeStart.IsSet() ? ParseTimecode(Depth.TimecodeStart.GetValue()) : FTimecode();
@@ -249,7 +249,7 @@ UE::CaptureManager::FCreateAssetsData FIngestCaptureDataProcess::PrepareAssetsDa
 				FStringFormatNamedArguments AudioNamedArgs;
 				{
 					// Audio tokens
-					AudioNamedArgs.Add(Settings->GetAudioNamingTokens()->GetToken(FString(AudioTokens::NameKey)).Name, Audio.UserId);
+					AudioNamedArgs.Add(Settings->GetAudioNamingTokens()->GetToken(FString(AudioTokens::NameKey)).Name, Audio.Name);
 				}
 				// Evaluate Audio Settings
 				FString AudioAssetName = FString::Format(*Settings->SoundwaveAssetName, AudioNamedArgs);
@@ -260,7 +260,7 @@ UE::CaptureManager::FCreateAssetsData FIngestCaptureDataProcess::PrepareAssetsDa
 				SanitizeAssetName(ProcessedAudioAssetName);
 				AudioData.AssetName = ProcessedAudioAssetName;
 
-				AudioData.Name = Audio.UserId;
+				AudioData.Name = Audio.Name;
 				AudioData.WAVFile = Audio.Path;
 				AudioData.bTimecodePresent = Audio.TimecodeStart.IsSet();
 				AudioData.Timecode = Audio.TimecodeStart.IsSet() ? ParseTimecode(Audio.TimecodeStart.GetValue()) : FTimecode();

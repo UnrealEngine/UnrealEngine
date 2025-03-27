@@ -160,7 +160,7 @@ FCaptureConvertVideoDataThirdParty::FResult FCaptureConvertVideoDataThirdParty::
 	FTaskProgress::FTask Task = Params.TaskProgress->StartTask();
 
 	const FString VideoFilePath = FPaths::ConvertRelativePathToFull(Params.TakeOriginDirectory, Video.Path);
-	FString DestinationDirectory = OutputDirectory / Video.UserId;
+	FString DestinationDirectory = OutputDirectory / Video.Name;
 
 	const FString ImageFileName = FString::Format(TEXT("{0}_%06d.{1}"), { VideoParams.ImageFileName, VideoParams.Format });
 	const FString ImageFilePath = FPaths::Combine(DestinationDirectory, ImageFileName);
@@ -306,7 +306,7 @@ FCaptureConvertVideoDataThirdParty::FResult FCaptureConvertVideoDataThirdParty::
 		Task.Update(InProgress);
 	}));
 
-	FString DestinationDirectory = OutputDirectory / Video.UserId;
+	FString DestinationDirectory = OutputDirectory / Video.Name;
 
 	FCaptureConvertVideoDataThirdParty::FResult Result = MakeValue();
 

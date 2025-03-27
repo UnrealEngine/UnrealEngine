@@ -45,7 +45,7 @@ FCaptureConvertCalibrationData::FResult FCaptureConvertCalibrationData::CopyCali
 
 	FTaskProgress::FTask Task = Params.TaskProgress->StartTask();
 
-	FString DestinationDirectory = OutputDirectory / Calibration.UserId;
+	FString DestinationDirectory = OutputDirectory / Calibration.Name;
 	const FString CalibrationFilePath = FPaths::ConvertRelativePathToFull(Params.TakeOriginDirectory, Calibration.Path);
 
 	FCopyProgressReporter ProgressReporter(Task, Params.StopToken);
@@ -81,7 +81,7 @@ FCaptureConvertCalibrationData::FResult FCaptureConvertCalibrationData::ConvertC
 	FTaskProgress::FTask Task = Params.TaskProgress->StartTask();
 
 	const FString CalibrationFilePath = FPaths::ConvertRelativePathToFull(Params.TakeOriginDirectory, Calibration.Path);
-	FString TargetDirectory = OutputDirectory / Calibration.UserId;
+	FString TargetDirectory = OutputDirectory / Calibration.Name;
 
 	FCaptureManagerMediaRWModule& MediaRWModule =
 		FModuleManager::LoadModuleChecked<FCaptureManagerMediaRWModule>("CaptureManagerMediaRW");

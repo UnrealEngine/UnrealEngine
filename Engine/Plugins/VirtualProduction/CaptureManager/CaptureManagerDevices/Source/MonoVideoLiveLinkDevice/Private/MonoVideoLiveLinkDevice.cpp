@@ -251,7 +251,7 @@ TOptional<FTakeMetadata> UMonoVideoLiveLinkDevice::ReadTake(const FString& InCur
 		UE_LOG(LogMonoVideoLiveLinkDevice, Warning, TEXT("Failed to determine the frame rate for the video file %s"), *InCurrentTakeFile);
 	}
 
-	Video.UserId = MoveTemp(UserId);
+	Video.Name = MoveTemp(UserId);
 	Video.Format = FPaths::GetExtension(InCurrentTakeFile);
 	Video.Path = InCurrentTakeFile;
 	Video.PathType = FTakeMetadata::FVideo::EPathType::File;
@@ -265,7 +265,7 @@ TOptional<FTakeMetadata> UMonoVideoLiveLinkDevice::ReadTake(const FString& InCur
 	if (AudioReaderResult.HasValue())
 	{
 		FTakeMetadata::FAudio Audio;
-		Audio.UserId = TEXT("audio");
+		Audio.Name = TEXT("audio");
 		Audio.Path = InCurrentTakeFile;
 		Audio.Duration = static_cast<float>(AudioReaderResult.StealValue()->GetDuration().GetTotalSeconds());
 

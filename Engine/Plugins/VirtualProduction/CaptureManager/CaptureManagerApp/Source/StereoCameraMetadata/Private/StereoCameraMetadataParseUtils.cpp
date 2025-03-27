@@ -71,7 +71,7 @@ FTakeMetadata ConvertOldToNewTakeMetadata(const FString& InTakeFolder, const FSt
 	FString CalibrationPath = InTakeFolder / TEXT("calib.json");
 
 	FTakeMetadata::FCalibration Calibration;
-	Calibration.UserId = TEXT("undefined");
+	Calibration.Name = TEXT("undefined");
 	Calibration.Format = TEXT("opencv");
 	Calibration.Path = InStereoCameraInfo.CalibrationFilePath;
 
@@ -84,7 +84,7 @@ FTakeMetadata ConvertOldToNewTakeMetadata(const FString& InTakeFolder, const FSt
 	Metadata.Calibration.Push(MoveTemp(Calibration));
 	Metadata.Device.Type = InStereoCameraInfo.DeviceInfo.Type;
 	Metadata.Device.Model = InStereoCameraInfo.DeviceInfo.Model;
-	Metadata.Device.UserId = InStereoCameraInfo.DeviceInfo.Id;
+	Metadata.Device.Name = InStereoCameraInfo.DeviceInfo.Id;
 
 	Metadata.UniqueId = InStereoCameraInfo.Id;
 	Metadata.Slate = InStereoCameraInfo.Slate;
@@ -102,7 +102,7 @@ FTakeMetadata ConvertOldToNewTakeMetadata(const FString& InTakeFolder, const FSt
 	for (const TPair<FString, FStereoCameraTakeInfo::FCamera>& Camera : InStereoCameraInfo.CameraMap)
 	{
 		FTakeMetadata::FVideo Video;
-		Video.UserId = Camera.Value.UserId;
+		Video.Name = Camera.Value.UserId;
 		Video.Path = Camera.Value.FramesPath;
 		Video.PathType = FTakeMetadata::FVideo::EPathType::Folder;
 		Video.Format = DetermineImageFormat(Camera.Value.FramesPath);

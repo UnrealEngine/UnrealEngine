@@ -62,7 +62,7 @@ FCaptureConvertVideoData::FResult FCaptureConvertVideoData::ConvertData()
 	FTaskProgress::FTask Task = Params.TaskProgress->StartTask();
 
 	const FString VideoFilePath = FPaths::ConvertRelativePathToFull(Params.TakeOriginDirectory, Video.Path);
-	FString DestinationDirectory = OutputDirectory / Video.UserId;
+	FString DestinationDirectory = OutputDirectory / Video.Name;
 
 	FCaptureManagerMediaRWModule& MediaRWModule =
 		FModuleManager::LoadModuleChecked<FCaptureManagerMediaRWModule>("CaptureManagerMediaRW");
@@ -138,7 +138,7 @@ FCaptureConvertVideoData::FResult FCaptureConvertVideoData::CopyData()
 		Task.Update(InProgress);
 	}));
 
-	FString DestinationDirectory = OutputDirectory / Video.UserId;
+	FString DestinationDirectory = OutputDirectory / Video.Name;
 
 	FCaptureConvertVideoData::FResult Result = MakeValue();
 

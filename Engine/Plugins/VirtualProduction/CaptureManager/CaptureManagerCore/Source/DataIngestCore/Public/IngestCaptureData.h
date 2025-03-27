@@ -14,7 +14,7 @@ struct DATAINGESTCORE_API FIngestCaptureData
 	/** Video/image sequence information. */
 	struct FVideo
 	{
-		FString UserId;
+		FString Name;
 		FString Path;
 		
 		TOptional<float> FrameRate;
@@ -29,7 +29,7 @@ struct DATAINGESTCORE_API FIngestCaptureData
 	/** Audio info. */
 	struct FAudio
 	{
-		FString UserId;
+		FString Name;
 		FString Path;
 
 		TOptional<FString> TimecodeStart;
@@ -39,7 +39,7 @@ struct DATAINGESTCORE_API FIngestCaptureData
 	/** Calibration info. */
 	struct FCalibration
 	{
-		FString UserId;
+		FString Name;
 		FString Path;
 	};
 

@@ -80,7 +80,14 @@ static FTakeMetadata::FDevice ParseDevice(const rapidjson::Value& InDeviceObject
 	FTakeMetadata::FDevice TakeDevice;
 	TakeDevice.Type = InDeviceObject["Type"].GetString();
 	TakeDevice.Model = InDeviceObject["Model"].GetString();
-	TakeDevice.UserId = InDeviceObject["UserId"].GetString();
+	if (InVersion.Major >= 4 && InVersion.Minor >= 2)
+	{
+		TakeDevice.Name = InDeviceObject["Name"].GetString();
+	}
+	else
+	{
+		TakeDevice.Name = InDeviceObject["UserId"].GetString();
+	}
 
 	if (InDeviceObject.HasMember("Platform"))
 	{
@@ -123,10 +130,18 @@ static FTakeMetadata::FDevice ParseDevice(const rapidjson::Value& InDeviceObject
 	return TakeDevice;
 }
 
-static FTakeMetadata::FVideo ParseVideo(const rapidjson::Value& InVideoObject)
+static FTakeMetadata::FVideo ParseVideo(const rapidjson::Value& InVideoObject, const FTakeMetadata::FSchemaVersion& InVersion)
 {
 	FTakeMetadata::FVideo Video;
-	Video.UserId = InVideoObject["UserId"].GetString();
+
+	if (InVersion.Major >= 4 && InVersion.Minor >= 2)
+	{
+		Video.Name = InVideoObject["Name"].GetString();
+	}
+	else
+	{
+		Video.Name = InVideoObject["UserId"].GetString();
+	}
 	Video.Path = InVideoObject["Path"].GetString();
 
 	if (InVideoObject.HasMember("PathType"))
@@ -206,7 +221,7 @@ static TArray<FTakeMetadata::FCalibration> ParseCalibration(const rapidjson::Val
 	if (InVersion == FTakeMetadata::FSchemaVersion{ 1, 0 })
 	{
 		FTakeMetadata::FCalibration Calibration;
-		Calibration.UserId = "undefined";
+		Calibration.Name = "undefined";
 		Calibration.Path = InCalibrationArray["Path"].GetString();
 		Calibrations.Push(Calibration);
 	}
@@ -215,7 +230,7 @@ static TArray<FTakeMetadata::FCalibration> ParseCalibration(const rapidjson::Val
 		for (const rapidjson::Value& CalibrationObject : InCalibrationArray.GetArray())
 		{
 			FTakeMetadata::FCalibration Calibration;
-			Calibration.UserId = CalibrationObject["UserId"].GetString();
+			Calibration.Name = CalibrationObject["UserId"].GetString();
 			Calibration.Path = CalibrationObject["Path"].GetString();
 			Calibrations.Push(Calibration);
 		}
@@ -225,7 +240,14 @@ static TArray<FTakeMetadata::FCalibration> ParseCalibration(const rapidjson::Val
 		for (const rapidjson::Value& CalibrationObject : InCalibrationArray.GetArray())
 		{
 			FTakeMetadata::FCalibration Calibration;
-			Calibration.UserId = CalibrationObject["UserId"].GetString();
+			if (InVersion.Major >= 4 && InVersion.Minor >= 2)
+			{
+				Calibration.Name = CalibrationObject["Name"].GetString();
+			}
+			else
+			{
+				Calibration.Name = CalibrationObject["UserId"].GetString();
+			}
 			Calibration.Format = CalibrationObject["Format"].GetString();
 			Calibration.Path = CalibrationObject["Path"].GetString();
 			Calibrations.Push(Calibration);
@@ -235,13 +257,21 @@ static TArray<FTakeMetadata::FCalibration> ParseCalibration(const rapidjson::Val
 	return Calibrations;
 }
 
-static TArray<FTakeMetadata::FAudio> ParseAudio(const rapidjson::Value& InAudioArray)
+static TArray<FTakeMetadata::FAudio> ParseAudio(const rapidjson::Value& InAudioArray, const FTakeMetadata::FSchemaVersion& InVersion)
 {
 	TArray<FTakeMetadata::FAudio> Audios;
 	for (const rapidjson::Value& AudioObject : InAudioArray.GetArray())
 	{
 		FTakeMetadata::FAudio Audio;
-		Audio.UserId = AudioObject["UserId"].GetString();
+		if (InVersion.Major >= 4 && InVersion.Minor >= 2)
+		{
+			Audio.Name = AudioObject["Name"].GetString();
+		}
+		else
+		{
+			Audio.Name = AudioObject["UserId"].GetString();
+		}
+
 		Audio.Path = AudioObject["Path"].GetString();
 		if (AudioObject.HasMember("Duration"))
 		{
@@ -289,12 +319,12 @@ static FTakeMetadata ParseTakeMetadata(const rapidjson::Document& InDocument, co
 
 	for (const rapidjson::Value& VideoObject : InDocument["Video"].GetArray())
 	{
-		TakeMetadata.Video.Push(ParseVideo(VideoObject));
+		TakeMetadata.Video.Push(ParseVideo(VideoObject, Version));
 	}
 
 	for (const rapidjson::Value& DepthObject : InDocument["Depth"].GetArray())
 	{
-		TakeMetadata.Depth.Push(ParseVideo(DepthObject));
+		TakeMetadata.Depth.Push(ParseVideo(DepthObject, Version));
 	}
 
 	if (InDocument.HasMember("Calibration"))
@@ -304,7 +334,7 @@ static FTakeMetadata ParseTakeMetadata(const rapidjson::Document& InDocument, co
 
 	if (InDocument.HasMember("Audio"))
 	{
-		TakeMetadata.Audio = ParseAudio(InDocument["Audio"]);
+		TakeMetadata.Audio = ParseAudio(InDocument["Audio"], Version);
 	}
 
 	return TakeMetadata;
@@ -336,7 +366,7 @@ rapidjson::Value SerializeDevice(const FTakeMetadata::FDevice& InDevice, rapidjs
 
 	DeviceObject.AddMember("Type", SerializeString(InDevice.Type, InAllocator), InAllocator);
 	DeviceObject.AddMember("Model", SerializeString(InDevice.Model, InAllocator), InAllocator);
-	DeviceObject.AddMember("UserId", SerializeString(InDevice.UserId, InAllocator), InAllocator);
+	DeviceObject.AddMember("Name", SerializeString(InDevice.Name, InAllocator), InAllocator);
 
 	if (InDevice.Platform.IsSet())
 	{
@@ -408,7 +438,7 @@ rapidjson::Value SerializeVideo(const TArray<FTakeMetadata::FVideo>& InVideos, r
 	for (const FTakeMetadata::FVideo& Video : InVideos)
 	{
 		rapidjson::Value VideoObject(rapidjson::kObjectType);
-		VideoObject.AddMember("UserId", SerializeString(Video.UserId, InAllocator), InAllocator);
+		VideoObject.AddMember("Name", SerializeString(Video.Name, InAllocator), InAllocator);
 		VideoObject.AddMember("Path", SerializeString(Video.Path, InAllocator), InAllocator);
 
 		if (Video.PathType.IsSet())
@@ -467,7 +497,7 @@ rapidjson::Value SerializeCalibration(const TArray <FTakeMetadata::FCalibration>
 	for (const FTakeMetadata::FCalibration& Calibration : InCalibration)
 	{
 		rapidjson::Value CalibrationObject(rapidjson::kObjectType);
-		CalibrationObject.AddMember("UserId", SerializeString(Calibration.UserId, InAllocator), InAllocator);
+		CalibrationObject.AddMember("Name", SerializeString(Calibration.Name, InAllocator), InAllocator);
 		CalibrationObject.AddMember("Format", SerializeString(Calibration.Format, InAllocator), InAllocator);
 		CalibrationObject.AddMember("Path", SerializeString(Calibration.Path, InAllocator), InAllocator);
 
@@ -484,7 +514,7 @@ rapidjson::Value SerializeAudio(const TArray<FTakeMetadata::FAudio>& InAudio, ra
 	for (const FTakeMetadata::FAudio& Audio : InAudio)
 	{
 		rapidjson::Value AudioObject(rapidjson::kObjectType);
-		AudioObject.AddMember("UserId", SerializeString(Audio.UserId, InAllocator), InAllocator);
+		AudioObject.AddMember("Name", SerializeString(Audio.Name, InAllocator), InAllocator);
 		AudioObject.AddMember("Path", SerializeString(Audio.Path, InAllocator), InAllocator);
 		
 		if (Audio.Duration.IsSet())

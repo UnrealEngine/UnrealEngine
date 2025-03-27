@@ -192,7 +192,7 @@ static void CheckCameraIds(const FTakeMetadata& InStereoCameraTakeInfo, const TM
 {
 	for (const FTakeMetadata::FVideo& ExpectedCamera : InStereoCameraTakeInfo.Video)
 	{
-		const FString& ExpectedId = ExpectedCamera.UserId;
+		const FString& ExpectedId = ExpectedCamera.Name;
 
 		if (!OutTakeCameras.Contains(ExpectedId))
 		{
@@ -664,7 +664,7 @@ TOptional<FText> CheckResolutions(const FTakeMetadata::FVideo& InCameraTakeInfo,
 	}
 	else
 	{
-		UE_LOG(LogStereoCameraMetadata, Warning, TEXT("Could not check resolutions as FrameWidth and FrameHeight have not been set for %s at %s"), *InCameraTakeInfo.UserId, *InCameraTakeInfo.Path);
+		UE_LOG(LogStereoCameraMetadata, Warning, TEXT("Could not check resolutions as FrameWidth and FrameHeight have not been set for %s at %s"), *InCameraTakeInfo.Name, *InCameraTakeInfo.Path);
 	}
 
 	return {};

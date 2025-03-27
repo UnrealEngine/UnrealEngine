@@ -58,7 +58,7 @@ FConvertDepthNode::FResult FConvertDepthNode::Validate()
 
 FString FConvertDepthNode::GetDepthDirectory() const
 {
-	return OutputDirectory / Depth.UserId;
+	return OutputDirectory / Depth.Name;
 }
 
 FConvertDepthNode::FResult FConvertDepthNode::CheckImagesForDepth(const FString& InDepthPath)

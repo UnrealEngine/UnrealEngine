@@ -68,7 +68,7 @@ FCaptureConvertDepthData::FResult FCaptureConvertDepthData::ConvertData()
 	FTaskProgress::FTask Task = Params.TaskProgress->StartTask();
 
 	const FString DepthFilePath = FPaths::ConvertRelativePathToFull(Params.TakeOriginDirectory, Depth.Path);
-	FString TargetDirectory = OutputDirectory / Depth.UserId;
+	FString TargetDirectory = OutputDirectory / Depth.Name;
 
 	FCaptureManagerMediaRWModule& MediaRWModule =
 		FModuleManager::LoadModuleChecked<FCaptureManagerMediaRWModule>("CaptureManagerMediaRW");
@@ -151,7 +151,7 @@ FCaptureConvertDepthData::FResult FCaptureConvertDepthData::CopyData()
 		Task.Update(InProgress);
 	}));
 
-	FString DestinationDirectory = OutputDirectory / Depth.UserId;
+	FString DestinationDirectory = OutputDirectory / Depth.Name;
 	FCaptureConvertDepthData::FResult Result = MakeValue();
 	IImageWrapperModule& ImageWrapperModule = FModuleManager::Get().LoadModuleChecked<IImageWrapperModule>(TEXT("ImageWrapper"));
 	FileManager.IterateDirectoryRecursively(*DepthFolderPath, [this, &TaskProgress, &Result, DestinationDirectory, &FileManager, &ImageWrapperModule](const TCHAR* InFileName, bool bInIsDirectory)

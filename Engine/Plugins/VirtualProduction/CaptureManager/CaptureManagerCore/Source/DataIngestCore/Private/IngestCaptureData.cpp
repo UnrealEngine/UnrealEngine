@@ -41,8 +41,8 @@ TValueOrError<FIngestCaptureData::FVideo, FText> ParseVideoObject(const TSharedP
 
 	const TSharedPtr<FJsonObject>& ObjectRef = *Object;
 
-	INGEST_CAPTURE_DATA_CHECK_AND_RETURN(ObjectRef->TryGetStringField(TEXT("UserId"), Video.UserId),
-										 LOCTEXT("Parse_MissingVideoUserId", "Video object doesn't contain UserId field"));
+	INGEST_CAPTURE_DATA_CHECK_AND_RETURN(ObjectRef->TryGetStringField(TEXT("Name"), Video.Name),
+										 LOCTEXT("Parse_MissingVideoName", "Video object doesn't contain Name field"));
 
 	INGEST_CAPTURE_DATA_CHECK_AND_RETURN(ObjectRef->TryGetStringField(TEXT("Path"), Video.Path),
 										 LOCTEXT("Parse_MissingVideoPath", "Video object doesn't contain Path field"));
@@ -95,8 +95,8 @@ TValueOrError<FIngestCaptureData::FAudio, FText> ParseAudioObject(const TSharedP
 
 	const TSharedPtr<FJsonObject>& ObjectRef = *Object;
 
-	INGEST_CAPTURE_DATA_CHECK_AND_RETURN(ObjectRef->TryGetStringField(TEXT("UserId"), Audio.UserId),
-										 LOCTEXT("Parse_MissingAudioUserId", "Audio object doesn't contain UserId field"));
+	INGEST_CAPTURE_DATA_CHECK_AND_RETURN(ObjectRef->TryGetStringField(TEXT("Name"), Audio.Name),
+										 LOCTEXT("Parse_MissingAudioName", "Audio object doesn't contain Name field"));
 
 	INGEST_CAPTURE_DATA_CHECK_AND_RETURN(ObjectRef->TryGetStringField(TEXT("Path"), Audio.Path),
 										 LOCTEXT("Parse_MissingAudioPath", "Audio object doesn't contain Path field"));
@@ -125,8 +125,8 @@ TValueOrError<FIngestCaptureData::FCalibration, FText> ParseCalibrationObject(co
 
 	const TSharedPtr<FJsonObject>& ObjectRef = *Object;
 
-	INGEST_CAPTURE_DATA_CHECK_AND_RETURN(ObjectRef->TryGetStringField(TEXT("UserId"), Calibration.UserId),
-										 LOCTEXT("Parse_MissingCalibrationUserId", "Calibration object doesn't contain UserId field"));
+	INGEST_CAPTURE_DATA_CHECK_AND_RETURN(ObjectRef->TryGetStringField(TEXT("Name"), Calibration.Name),
+										 LOCTEXT("Parse_MissingCalibrationName", "Calibration object doesn't contain Name field"));
 
 	INGEST_CAPTURE_DATA_CHECK_AND_RETURN(ObjectRef->TryGetStringField(TEXT("Path"), Calibration.Path),
 										 LOCTEXT("Parse_MissingCalibrationPath", "Calibration object doesn't contain Path field"));
@@ -237,7 +237,7 @@ void SerializeVideo(TSharedPtr<TJsonWriter<TCHAR>> InJsonWriter, const FIngestCa
 {
 	InJsonWriter->WriteObjectStart();
 
-	InJsonWriter->WriteValue(TEXT("UserId"), InVideo.UserId);
+	InJsonWriter->WriteValue(TEXT("Name"), InVideo.Name);
 	InJsonWriter->WriteValue(TEXT("Path"), InVideo.Path);
 
 	if (InVideo.FrameRate.IsSet())
@@ -279,7 +279,7 @@ void SerializeAudio(TSharedPtr<TJsonWriter<TCHAR>> InJsonWriter, const FIngestCa
 {
 	InJsonWriter->WriteObjectStart();
 
-	InJsonWriter->WriteValue(TEXT("UserId"), InAudio.UserId);
+	InJsonWriter->WriteValue(TEXT("Name"), InAudio.Name);
 	InJsonWriter->WriteValue(TEXT("Path"), InAudio.Path);
 
 	if (InAudio.TimecodeStart.IsSet())
@@ -299,7 +299,7 @@ void SerializeCalibration(TSharedPtr<TJsonWriter<TCHAR>> InJsonWriter, const FIn
 {
 	InJsonWriter->WriteObjectStart();
 
-	InJsonWriter->WriteValue(TEXT("UserId"), InCalibration.UserId);
+	InJsonWriter->WriteValue(TEXT("Name"), InCalibration.Name);
 	InJsonWriter->WriteValue(TEXT("Path"), InCalibration.Path);
 
 	InJsonWriter->WriteObjectEnd();

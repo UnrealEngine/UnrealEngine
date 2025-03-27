@@ -61,7 +61,7 @@ FConvertAudioNode::FResult FConvertAudioNode::Validate()
 
 FString FConvertAudioNode::GetAudioDirectory() const
 {
-	return OutputDirectory / Audio.UserId;
+	return OutputDirectory / Audio.Name;
 }
 
 FConvertAudioNode::FResult FConvertAudioNode::CheckForAudioFile(const FString& InAudioDirectory)

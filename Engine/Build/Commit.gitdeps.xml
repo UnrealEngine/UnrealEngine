@@ -84455,35 +84455,37 @@
     <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerCore/Content/TakeMetadata/Schema/v3.0.json" Hash="d9eb91af2239d6169e3c698726b7474545bc3607" />
     <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerCore/Content/TakeMetadata/Schema/v4.0.json" Hash="930a8edef26d65e8015398827892f6609cc55a55" />
     <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerCore/Content/TakeMetadata/Schema/v4.1.json" Hash="8b95320c369eeaa0c9ee80e5e035c0da1939a5b2" />
+    <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerCore/Content/TakeMetadata/Schema/v4.2.json" Hash="fb369c50012c3e01dd1ec224506f98a729ec2d76" />
     <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerCore/Content/TakeMetadata/Schema/v999999.999998.json" Hash="00c6b6451d55c86089a7a31f86e1e4e4c04284c8" />
     <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerCore/Content/TakeMetadata/Schema/version.json" Hash="7e6d6e71850e3e37ab68f96034b86f5e120b48b1" />
-    <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerCore/Content/TakeMetadata/TestInputs/take_broken_json.json" Hash="ae4db9e3f168ea91872b00135ce102c4b6ebcd56" />
-    <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerCore/Content/TakeMetadata/TestInputs/take_date_time_wrong_format.json" Hash="dbf62c2c391f3b33a41c08e02fd5e1cca058be34" />
-    <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerCore/Content/TakeMetadata/TestInputs/take_metadata_references_invalid_schema.json" Hash="4d131ae3d9aaa4e658329e7a97827b08b1ba2b24" />
-    <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerCore/Content/TakeMetadata/TestInputs/take_metadata_with_not_yet_existing_schema.json" Hash="e5bfc5b656b856fbd11f4fb1bef189e5b2c665ab" />
-    <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerCore/Content/TakeMetadata/TestInputs/take_missing_mandatory_field.json" Hash="ca246ad5a0c6465ed44c4be297bed38bc2a68ebb" />
-    <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerCore/Content/TakeMetadata/TestInputs/take_take_number_is_a_string.json" Hash="f6dea306c8e628de6e14bba553b1ba6d58a16e44" />
-    <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerCore/Content/TakeMetadata/TestInputs/take_take_number_is_negative.json" Hash="ba98e09ae9b4e066df453a6b7b80a41ff85454d9" />
-    <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerCore/Content/TakeMetadata/TestInputs/take_unique_id_not_uid.json" Hash="59a4633cde0f4cc0c7c9cdf0886dcd41412a3c02" />
-    <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerCore/Content/TakeMetadata/TestInputs/take_v1_0_calibration_in_v2_0_format.json" Hash="fbc0b06705454818498ab13fb0fb11bfaccd4d82" />
-    <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerCore/Content/TakeMetadata/TestInputs/take_v1_0_format_with_v2_0_calibration.json" Hash="6b9b7fab085d81feab49d76ca684b988ca621c25" />
-    <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerCore/Content/TakeMetadata/TestInputs/take_valid_v1_0_calibration.json" Hash="8f3228a412ab0c7ab47c0b2b8591ae34df0db188" />
-    <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerCore/Content/TakeMetadata/TestInputs/take_valid_v2_0.json" Hash="39416030a6b5cbe16a684b55f7d562a130897327" />
-    <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerCore/Content/TakeMetadata/TestInputs/take_valid_v3_0.json" Hash="b423dc018e7e4532bcf4a4e84ee8a51ade91cd8b" />
-    <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerCore/Content/TakeMetadata/TestInputs/take_valid_v4_0.json" Hash="df213b190b65ac98a16f651d333f5a94c5566eb2" />
-    <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerCore/Content/TakeMetadata/TestInputs/take_valid_v4_0_mandatory.json" Hash="cf4644b70bc4e8cfa6081364fc1a783f624a7886" />
-    <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerCore/Content/TakeMetadata/TestInputs/take_valid_v4_0_mandatory_media.json" Hash="a029d0bae3030c34d0d52c31d54594d5324edcf7" />
-    <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerCore/Content/TakeMetadata/TestInputs/take_version_additional_property.json" Hash="52be845e90b6045d06405d3d69f42e63284bfa30" />
-    <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerCore/Content/TakeMetadata/TestInputs/take_version_major_negative_value.json" Hash="8fe2a685bd0e67c9ba78ead48f2c42fd5389c718" />
-    <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerCore/Content/TakeMetadata/TestInputs/take_version_missing_minor_property.json" Hash="06d6034f3fb2913d0ae353804a0a58f8ec58c2f0" />
-    <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerCore/Content/TakeMetadata/TestInputs/take_video_item_dropped_frames_index_negative.json" Hash="466fe03245d6b9e4db18e5618248b06b269d6734" />
-    <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerCore/Content/TakeMetadata/TestInputs/take_video_item_dropped_frames_not_an_array.json" Hash="a372938ce9a3e6324f24ff1db60ee1dcb5f406be" />
-    <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerCore/Content/TakeMetadata/TestInputs/take_video_item_frame_height_negative.json" Hash="eda0d9dc032f1d1860258c36980642334d982d1d" />
-    <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerCore/Content/TakeMetadata/TestInputs/take_video_item_frame_rate_negative.json" Hash="0781f5d998cf67e35717b9ccb518b944c5ef832c" />
-    <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerCore/Content/TakeMetadata/TestInputs/take_video_item_frame_width_negative.json" Hash="2b43155a00f22eb040295f64875fe8011afefa24" />
-    <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerCore/Content/TakeMetadata/TestInputs/take_video_item_frames_count_negative.json" Hash="b24b3e232256cfcc9433d183bcc47628fc6411a4" />
-    <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerCore/Content/TakeMetadata/TestInputs/take_video_item_invalid_orientation.json" Hash="21e7bb3058a7685e5c921738c6511a07d78c5ab3" />
-    <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerCore/Content/TakeMetadata/TestInputs/take_video_item_timecode_start_invalid_format.json" Hash="6c483e8fbb5c254d7b8f1bb2db1ec9227cef166a" />
+    <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerCore/Content/TakeMetadata/TestInputs/take_broken_json.cptake" Hash="ae4db9e3f168ea91872b00135ce102c4b6ebcd56" />
+    <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerCore/Content/TakeMetadata/TestInputs/take_date_time_wrong_format.cptake" Hash="dbf62c2c391f3b33a41c08e02fd5e1cca058be34" />
+    <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerCore/Content/TakeMetadata/TestInputs/take_metadata_references_invalid_schema.cptake" Hash="4d131ae3d9aaa4e658329e7a97827b08b1ba2b24" />
+    <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerCore/Content/TakeMetadata/TestInputs/take_metadata_with_not_yet_existing_schema.cptake" Hash="e5bfc5b656b856fbd11f4fb1bef189e5b2c665ab" />
+    <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerCore/Content/TakeMetadata/TestInputs/take_missing_mandatory_field.cptake" Hash="ca246ad5a0c6465ed44c4be297bed38bc2a68ebb" />
+    <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerCore/Content/TakeMetadata/TestInputs/take_take_number_is_a_string.cptake" Hash="f6dea306c8e628de6e14bba553b1ba6d58a16e44" />
+    <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerCore/Content/TakeMetadata/TestInputs/take_take_number_is_negative.cptake" Hash="ba98e09ae9b4e066df453a6b7b80a41ff85454d9" />
+    <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerCore/Content/TakeMetadata/TestInputs/take_unique_id_not_uid.cptake" Hash="59a4633cde0f4cc0c7c9cdf0886dcd41412a3c02" />
+    <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerCore/Content/TakeMetadata/TestInputs/take_v1_0_calibration_in_v2_0_format.cptake" Hash="fbc0b06705454818498ab13fb0fb11bfaccd4d82" />
+    <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerCore/Content/TakeMetadata/TestInputs/take_v1_0_format_with_v2_0_calibration.cptake" Hash="6b9b7fab085d81feab49d76ca684b988ca621c25" />
+    <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerCore/Content/TakeMetadata/TestInputs/take_valid_v1_0_calibration.cptake" Hash="8f3228a412ab0c7ab47c0b2b8591ae34df0db188" />
+    <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerCore/Content/TakeMetadata/TestInputs/take_valid_v2_0.cptake" Hash="39416030a6b5cbe16a684b55f7d562a130897327" />
+    <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerCore/Content/TakeMetadata/TestInputs/take_valid_v3_0.cptake" Hash="b423dc018e7e4532bcf4a4e84ee8a51ade91cd8b" />
+    <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerCore/Content/TakeMetadata/TestInputs/take_valid_v4_0.cptake" Hash="df213b190b65ac98a16f651d333f5a94c5566eb2" />
+    <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerCore/Content/TakeMetadata/TestInputs/take_valid_v4_0_mandatory.cptake" Hash="cf4644b70bc4e8cfa6081364fc1a783f624a7886" />
+    <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerCore/Content/TakeMetadata/TestInputs/take_valid_v4_0_mandatory_media.cptake" Hash="a029d0bae3030c34d0d52c31d54594d5324edcf7" />
+    <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerCore/Content/TakeMetadata/TestInputs/take_valid_v4_2_mandatory_media.cptake" Hash="ef0a12c99369c17e2b6aafce9dcd0f40ac53335b" />
+    <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerCore/Content/TakeMetadata/TestInputs/take_version_additional_property.cptake" Hash="52be845e90b6045d06405d3d69f42e63284bfa30" />
+    <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerCore/Content/TakeMetadata/TestInputs/take_version_major_negative_value.cptake" Hash="8fe2a685bd0e67c9ba78ead48f2c42fd5389c718" />
+    <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerCore/Content/TakeMetadata/TestInputs/take_version_missing_minor_property.cptake" Hash="06d6034f3fb2913d0ae353804a0a58f8ec58c2f0" />
+    <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerCore/Content/TakeMetadata/TestInputs/take_video_item_dropped_frames_index_negative.cptake" Hash="466fe03245d6b9e4db18e5618248b06b269d6734" />
+    <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerCore/Content/TakeMetadata/TestInputs/take_video_item_dropped_frames_not_an_array.cptake" Hash="a372938ce9a3e6324f24ff1db60ee1dcb5f406be" />
+    <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerCore/Content/TakeMetadata/TestInputs/take_video_item_frame_height_negative.cptake" Hash="eda0d9dc032f1d1860258c36980642334d982d1d" />
+    <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerCore/Content/TakeMetadata/TestInputs/take_video_item_frame_rate_negative.cptake" Hash="0781f5d998cf67e35717b9ccb518b944c5ef832c" />
+    <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerCore/Content/TakeMetadata/TestInputs/take_video_item_frame_width_negative.cptake" Hash="2b43155a00f22eb040295f64875fe8011afefa24" />
+    <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerCore/Content/TakeMetadata/TestInputs/take_video_item_frames_count_negative.cptake" Hash="b24b3e232256cfcc9433d183bcc47628fc6411a4" />
+    <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerCore/Content/TakeMetadata/TestInputs/take_video_item_invalid_orientation.cptake" Hash="21e7bb3058a7685e5c921738c6511a07d78c5ab3" />
+    <File Name="Engine/Plugins/VirtualProduction/CaptureManager/CaptureManagerCore/Content/TakeMetadata/TestInputs/take_video_item_timecode_start_invalid_format.cptake" Hash="6c483e8fbb5c254d7b8f1bb2db1ec9227cef166a" />
     <File Name="Engine/Plugins/VirtualProduction/CompositePlane/Content/BP_CineCameraProj.uasset" Hash="872bd4d047ceb8a387ab310600ab3d7553861c42" />
     <File Name="Engine/Plugins/VirtualProduction/CompositePlane/Content/E_CamProjAlphaSrc.uasset" Hash="49260727ff30fc35e044d8ce0dc54d944b16e637" />
     <File Name="Engine/Plugins/VirtualProduction/CompositePlane/Content/E_CamProjRenderingMode.uasset" Hash="db8cafb55a3b6a661861deb74cbfd3df993a1e0c" />
@@ -171141,6 +171143,7 @@
     <Blob Hash="ef06be1262cd1216788639b9e7b052416b736dee" Size="2816" PackHash="b82dede9842ce814fdf1bc109f359aad41fdaa7e" PackOffset="1690787" />
     <Blob Hash="ef07f60b31294f4ba80c8065c2ea61a3e4e717dd" Size="488" PackHash="01a7ef3bb3f5235cb97b2bb0a57b8f4abd5463e5" PackOffset="1956920" />
     <Blob Hash="ef08ddc1059ab8707fe5f178518461f319a83a45" Size="66304" PackHash="096b521bab58a861abe2d07e774d0c9c42943165" PackOffset="1975065" />
+    <Blob Hash="ef0a12c99369c17e2b6aafce9dcd0f40ac53335b" Size="1117" PackHash="acc17d329e5d2859e30c85f301712bf8c4390711" PackOffset="5080" />
     <Blob Hash="ef0a2223b06be12efe55ee72bf2c941b7bfb2ffe" Size="174" PackHash="254f0e75ca25ca1b01645ed9d74410afc33f063d" PackOffset="34750" />
     <Blob Hash="ef0a4bfd84ec369cb9581d830f20193d73187c0b" Size="848" PackHash="5de66bb7c2516ca89b472980b0a58ed9e0bfae1b" PackOffset="1732486" />
     <Blob Hash="ef0af11efbae82512f4a000bed06b5b1c5b14bfc" Size="991" PackHash="17d3be16b60191607d082ca4a800c0366585de0d" PackOffset="263319" />
@@ -174335,6 +174338,7 @@
     <Blob Hash="fb33dc3c8f7a63395016d6a4fa41c46bcc541413" Size="7241" PackHash="46fa19c9b4f5ab51c074c0eb372683e615c81fad" PackOffset="1335487" />
     <Blob Hash="fb355302500a266afcb3324969aef1551f706e93" Size="747" PackHash="b82dede9842ce814fdf1bc109f359aad41fdaa7e" PackOffset="537791" />
     <Blob Hash="fb35c743626f4b18a9e2f8401487c78a001e617c" Size="20740" PackHash="43f69a363273c2f832d2b8bba9c1819cc3971cb8" PackOffset="8" />
+    <Blob Hash="fb369c50012c3e01dd1ec224506f98a729ec2d76" Size="5072" PackHash="acc17d329e5d2859e30c85f301712bf8c4390711" PackOffset="8" />
     <Blob Hash="fb394c1a93b5eb813355b6314ed957b95894bd51" Size="282832" PackHash="18e8beed9eea71714a7fb561b244f2c2a5593f15" PackOffset="1474417" />
     <Blob Hash="fb3b51bcabac36adf87dab691dff217ae30297b5" Size="6498514" PackHash="d111d246a5dff2d0eed94cb2592bfe277ad9e0ea" PackOffset="8" />
     <Blob Hash="fb3c53b635fc0bd7debf0c0b0249fd3faeae0e27" Size="12303681" PackHash="8dcdf26ea5ed9e3b4c90b2980c7c75027ed25c74" PackOffset="8" />
@@ -181599,6 +181603,7 @@
     <Pack Hash="aca95f3d0c0db513bf536357b4baef3e751d848b" Size="2008288" CompressedSize="622046" RemotePath="UnrealEngine-25357016" />
     <Pack Hash="acb21ec8dec7d1641919c863e0833f0683fa5e93" Size="2096648" CompressedSize="877439" RemotePath="UnrealEngine-33809424" />
     <Pack Hash="acb8b0a0fb5c2c1695bdeea682556390eb3c3eb1" Size="116790" CompressedSize="24692" RemotePath="UnrealEngine-38064753" />
+    <Pack Hash="acc17d329e5d2859e30c85f301712bf8c4390711" Size="6197" CompressedSize="1261" RemotePath="UnrealEngine-41102734" />
     <Pack Hash="acd341bba4babbaa848cbd34125377daeeb50795" Size="69210" CompressedSize="15374" RemotePath="UnrealEngine-25357016" />
     <Pack Hash="acd9bcb0f540b1674966e77290a1effb7a9e8d7d" Size="2093336" CompressedSize="907417" RemotePath="UnrealEngine-33808901" />
     <Pack Hash="acdb4164f2e14d23c4199e6ffe254fbaf0988b40" Size="2096936" CompressedSize="847197" RemotePath="UnrealEngine-30299535" />

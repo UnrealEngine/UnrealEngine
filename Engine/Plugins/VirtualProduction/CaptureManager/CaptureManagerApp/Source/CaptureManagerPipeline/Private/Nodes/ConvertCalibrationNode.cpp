@@ -92,7 +92,7 @@ FConvertCalibrationNode::FResult FConvertCalibrationNode::Validate()
 
 FString FConvertCalibrationNode::GetCalibrationDirectory() const
 {
-	return OutputDirectory / Calibration.UserId;
+	return OutputDirectory / Calibration.Name;
 }
 
 #undef LOCTEXT_NAMESPACE

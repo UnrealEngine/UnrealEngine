@@ -22,7 +22,7 @@ FIngestCaptureData::FVideo ConvertTakeMetadataVideoObject(const FString& InVideo
 {
 	FIngestCaptureData::FVideo Video;
 
-	Video.UserId = InVideo.UserId;
+	Video.Name = InVideo.Name;
 	Video.Path = InVideoDirectory;
 	Video.FrameRate = InVideo.FrameRate;
 	Video.FrameWidth = InVideo.FrameWidth;
@@ -37,7 +37,7 @@ FIngestCaptureData::FAudio ConvertTakeMetadataAudioObject(const FString& InAudio
 {
 	FIngestCaptureData::FAudio Audio;
 
-	Audio.UserId = InAudio.UserId;
+	Audio.Name = InAudio.Name;
 	Audio.Path = InAudioDirectory;
 	Audio.TimecodeStart = InAudio.TimecodeStart;
 	Audio.TimecodeRate = InAudio.TimecodeRate;
@@ -49,7 +49,7 @@ FIngestCaptureData::FCalibration ConvertTakeMetadataCalibrationObject(const FStr
 {
 	FIngestCaptureData::FCalibration Calibration;
 
-	Calibration.UserId = InCalibration.UserId;
+	Calibration.Name = InCalibration.Name;
 	Calibration.Path = InCalibrationPath;
 	
 	return Calibration;
@@ -89,7 +89,7 @@ FCaptureValidationNode::FResult FCaptureValidationNode::Run()
 	{
 		static const FString VideoDirectory = TEXT("Video");
 
-		FString OutputVideoDirectory = OutputDirectory / VideoDirectory / Video.UserId;
+		FString OutputVideoDirectory = OutputDirectory / VideoDirectory / Video.Name;
 
 		FCaptureValidationNode::FResult Result = CheckImages(OutputVideoDirectory, {});
 
@@ -108,7 +108,7 @@ FCaptureValidationNode::FResult FCaptureValidationNode::Run()
 	{
 		static const FString DepthDirectory = TEXT("Depth");
 
-		FString OutputDepthDirectory = OutputDirectory / DepthDirectory / Depth.UserId;
+		FString OutputDepthDirectory = OutputDirectory / DepthDirectory / Depth.Name;
 
 		FCaptureValidationNode::FResult Result = CheckImages(OutputDepthDirectory, EImageFormat::EXR);
 
@@ -126,7 +126,7 @@ FCaptureValidationNode::FResult FCaptureValidationNode::Run()
 	{
 		static const FString AudioDirectory = TEXT("Audio");
 
-		FString OutputAudioDirectory = OutputDirectory / AudioDirectory / Audio.UserId;
+		FString OutputAudioDirectory = OutputDirectory / AudioDirectory / Audio.Name;
 
 		FCaptureConvertAudioOutputParams AudioParams = Params.AudioOutputParams.GetValue();
 		FCaptureValidationNode::FResult Result = CheckAudio(AudioParams.AudioFileName, OutputAudioDirectory);
@@ -147,7 +147,7 @@ FCaptureValidationNode::FResult FCaptureValidationNode::Run()
 		static const FString CalibrationDirectory = TEXT("Calibration");
 
 		FCaptureConvertCalibrationOutputParams CalibrationParams = Params.CalibrationOutputParams.GetValue();
-		FString OutputCalibrationFile = OutputDirectory / CalibrationDirectory / Calibration.UserId / CalibrationParams.FileName;
+		FString OutputCalibrationFile = OutputDirectory / CalibrationDirectory / Calibration.Name / CalibrationParams.FileName;
 		OutputCalibrationFile = FPaths::SetExtension(OutputCalibrationFile, TEXT("json"));
 
 		if (!IFileManager::Get().FileExists(*OutputCalibrationFile))

@@ -58,7 +58,7 @@ FConvertVideoNode::FResult FConvertVideoNode::Validate()
 
 FString FConvertVideoNode::GetVideoDirectory() const
 {
-	return OutputDirectory / Video.UserId;
+	return OutputDirectory / Video.Name;
 }
 
 FConvertVideoNode::FResult FConvertVideoNode::CheckImagesForVideo(const FString& InVideoPath)

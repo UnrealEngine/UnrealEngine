@@ -55,7 +55,7 @@ UCaptureManagerVideoNamingTokens::UCaptureManagerVideoNamingTokens()
 {
 	Namespace = TEXT("cmv");
 
-	IngestVideoTokens.Emplace(FString(UE::CaptureManager::VideoTokens::NameKey), { FString(UE::CaptureManager::VideoTokens::NameKey), LOCTEXT("VideoName", "Name") });
+	IngestVideoTokens.Emplace(FString(UE::CaptureManager::VideoTokens::NameKey), { FString(UE::CaptureManager::VideoTokens::NameKey), LOCTEXT("VideoName", "Name (used to identify a track of recorded data)") });
 	IngestVideoTokens.Emplace(FString(UE::CaptureManager::VideoTokens::FrameRateKey), { FString(UE::CaptureManager::VideoTokens::FrameRateKey), LOCTEXT("VideoFrameRate", "Frame Rate") });
 }
 
@@ -99,7 +99,7 @@ UCaptureManagerAudioNamingTokens::UCaptureManagerAudioNamingTokens()
 {
 	Namespace = TEXT("cma");
 
-	IngestAudioTokens.Emplace(FString(UE::CaptureManager::AudioTokens::NameKey), { FString(UE::CaptureManager::AudioTokens::NameKey), LOCTEXT("AudioName", "Name") });
+	IngestAudioTokens.Emplace(FString(UE::CaptureManager::AudioTokens::NameKey), { FString(UE::CaptureManager::AudioTokens::NameKey), LOCTEXT("AudioName", "Name (used to identify a track of recorded data)") });
 }
 
 UE::CaptureManager::FIngestToken UCaptureManagerAudioNamingTokens::GetToken(const FString& InKey) const
@@ -142,7 +142,7 @@ UCaptureManagerCalibrationNamingTokens::UCaptureManagerCalibrationNamingTokens()
 {
 	Namespace = TEXT("cmc");
 
-	IngestCalibTokens.Emplace(FString(UE::CaptureManager::CalibTokens::NameKey), { FString(UE::CaptureManager::CalibTokens::NameKey), LOCTEXT("CalibrationName", "Name") });
+	IngestCalibTokens.Emplace(FString(UE::CaptureManager::CalibTokens::NameKey), { FString(UE::CaptureManager::CalibTokens::NameKey), LOCTEXT("CalibrationName", "Name (used to identify a track of recorded data)") });
 }
 
 UE::CaptureManager::FIngestToken UCaptureManagerCalibrationNamingTokens::GetToken(const FString& InKey) const
