@@ -2617,7 +2617,7 @@ bool MetaHumanCreatorAPI::State::Deserialize(trio::BoundedIOStream* InputStream)
         archive(MagicNumber);
         if (MagicNumber != m->MagicNumber)
         {
-            LOG_ERROR("stream does not contain a MHC state");
+            LOG_WARNING("stream does not contain a MHC state");
             return false;
         }
         archive(Version);

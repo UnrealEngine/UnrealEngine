@@ -1241,7 +1241,7 @@ std::shared_ptr<BodyShapeEditor::State> BodyShapeEditor::RestoreState(trio::Boun
             LOG_ERROR("stream does not contain a MHC body state");
             success = false;
         }
-        if (Version != 1)
+        if (Version < 1 || Version > 2)
         {
             LOG_ERROR("version {} is not supported", Version);
             success = false;
@@ -1254,12 +1254,15 @@ std::shared_ptr<BodyShapeEditor::State> BodyShapeEditor::RestoreState(trio::Boun
             DeserializeEigenMatrix(archive, InputStream, state->m->VertexDeltas);
             Eigen::Matrix<float, 3, -1> vertices;
             DeserializeEigenMatrix(archive, InputStream, vertices);
-            Eigen::Matrix<float, 3, -1> jointPositions;
-            DeserializeEigenMatrix(archive, InputStream, jointPositions);
-            for (size_t i = 0; i < std::min<int>((int)state->m->JointBindMatrices.size(), (int)jointPositions.cols()); ++i)
-            {
-                state->m->JointBindMatrices[i].translation() = jointPositions.col(i);
-            }
+			if (Version > 1)
+			{
+				Eigen::Matrix<float, 3, -1> jointPositions;
+				DeserializeEigenMatrix(archive, InputStream, jointPositions);
+				for (size_t i = 0; i < std::min<int>((int)state->m->JointBindMatrices.size(), (int)jointPositions.cols()); ++i)
+				{
+					state->m->JointBindMatrices[i].translation() = jointPositions.col(i);
+				}
+			}
         }
     }
 
@@ -1282,7 +1285,7 @@ void BodyShapeEditor::DumpState(const State& state, trio::BoundedIOStream* Outpu
 {
     MHCBinaryOutputArchive archive{ OutputStream };
 
-    int32_t Version = 1;
+    int32_t Version = 2;
     archive(m->MagicNumber);
     archive(Version);
     // archive gui controls
