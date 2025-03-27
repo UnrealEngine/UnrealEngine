@@ -39,7 +39,7 @@ bool UMetaHumanSmoothingPreProcessor::FMetaHumanSmoothingPreProcessorWorker::Pre
 
 UMetaHumanSmoothingPreProcessor::UMetaHumanSmoothingPreProcessor()
 {
-	static constexpr const TCHAR* SmoothingPath = TEXT("/MetaHuman/RealtimeMono/DefaultSmoothing.DefaultSmoothing");
+	static constexpr const TCHAR* SmoothingPath = TEXT("/MetaHumanCoreTech/RealtimeMono/DefaultSmoothing.DefaultSmoothing");
 	Parameters = LoadObject<UMetaHumanRealtimeSmoothingParams>(GetTransientPackage(), SmoothingPath);
 }
 

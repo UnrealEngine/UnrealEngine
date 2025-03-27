@@ -99,9 +99,6 @@ private:
 	void HandleStage1ProcessingFinished();
 	void HandleProcessingFinished(TSharedPtr<const UE::MetaHuman::Pipeline::FPipelineData> InPipelineData);
 
-	void HandleRealtimeMonoCVarChanged(IConsoleVariable* InRealtimeMonoCVar) const;
-	void HandleRealtimeAudioCVarChanged(IConsoleVariable* InRealtimeAudioCVar) const;
-
 	void DeleteSequencerKeysInProcessingRange();
 	void UpdateSequencerAnimationData(int32 InFrameNumber);
 	void UpdateControlRigHeadPose();

@@ -32,7 +32,7 @@ enum class EDataInputType : uint8
 {
 	DepthFootage	UMETA(DisplayName = "Depth Footage", ToolTip = "Process depth enabled footage and an identity into animation"),
 	Audio			UMETA(DisplayName = "Audio", ToolTip = "Process audio into animation"),
-	MonoFootage		UMETA(Hidden, DisplayName = "Monocular Footage", ToolTip = "Process single view footage into animation")
+	MonoFootage		UMETA(DisplayName = "Monocular Footage", ToolTip = "Process single view footage into animation")
 };
 
 UENUM()
@@ -272,7 +272,7 @@ public:
 	bool bSkipPerVertexSolve = true;
 
 	/* Flag indicating if we should use realtime audio solve */
-	UPROPERTY(EditAnywhere, Category = "Processing Parameters")
+	UPROPERTY(EditAnywhere, Category = "Processing Parameters", meta = (EditCondition = "InputType == EDataInputType::Audio", EditConditionHides))
 	bool bRealtimeAudio = false;
 
 	/* Downmix multi channel audio before solving into animation */

@@ -672,51 +672,26 @@ float FHyprsenseRealtimeNode::GetFocalLength()
 	return FocalLength;
 }
 
-static UNNEModelData* LoadModel(const FString& InPath)
-{
-	UNNEModelData* ModelData = nullptr;
-
-	for (const FString Plugin : { "/MetaHumanModelData/", "/MetaHumanLiveLink/"})
-	{
-		ModelData = LoadObject<UNNEModelData>(GetTransientPackage(), *(Plugin + InPath));
-
-		if (ModelData)
-		{
-			break;
-		}
-	}
-
-	return ModelData;
-}
-
 bool FHyprsenseRealtimeNode::LoadModels()
 {
 	using namespace UE::NNE;
 
 	// Where should the NNE model live! For now search in a number of plugins to find it.
-	UNNEModelData* FaceDetectorModelData = LoadModel("GenericTracker/FaceDetector.FaceDetector");
+	UNNEModelData* FaceDetectorModelData = LoadObject<UNNEModelData>(GetTransientPackage(), TEXT("/MetaHumanCoreTech/GenericTracker/FaceDetector.FaceDetector"));
 	if (!FaceDetectorModelData)
 	{
 		UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Failed to load face detector model"));
 		return false;
 	}
 	
-	UNNEModelData* HeadposeModelData = LoadModel("RealtimeMono/landmark_tracker_v0_5.landmark_tracker_v0_5");
-	if (!HeadposeModelData) // Temp measure to load old model if new one is not available so we dont have to sent new models constantly to HMC partners
-	{
-		HeadposeModelData = LoadModel("RealtimeMono/landmark_v3_no_iris_head_pose_rigid_with_joints_256_20241001_fp16_keep_io.landmark_v3_no_iris_head_pose_rigid_with_joints_256_20241001_fp16_keep_io");
-	}
+	UNNEModelData* HeadposeModelData = LoadObject<UNNEModelData>(GetTransientPackage(), TEXT("/MetaHumanCoreTech/RealtimeMono/landmark_tracker_v0_5.landmark_tracker_v0_5"));
 	if (!HeadposeModelData)
 	{
 		UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Failed to load headpose model"));
 		return false;
 	}
 
-	UNNEModelData* SolverModelData = LoadModel("RealtimeMono/generic_rig_solver_v0_5_pt_onnx_fp16.generic_rig_solver_v0_5_pt_onnx_fp16");
-	if (!SolverModelData) // Temp measure to load old model if new one is not available so we dont have to sent new models constantly to HMC partners
-	{
-		SolverModelData = LoadModel("RealtimeMono/generic_rig_solver_v0_3_pt_2_onnx_fp16.generic_rig_solver_v0_3_pt_2_onnx_fp16");
-	}
+	UNNEModelData* SolverModelData = LoadObject<UNNEModelData>(GetTransientPackage(), TEXT("/MetaHumanCoreTech/RealtimeMono/generic_rig_solver_v0_5_pt_onnx_fp16.generic_rig_solver_v0_5_pt_onnx_fp16"));
 	if (!SolverModelData)
 	{
 		UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Failed to load solver model"));

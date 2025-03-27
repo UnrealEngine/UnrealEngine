@@ -71,28 +71,6 @@
 
 #define LOCTEXT_NAMESPACE "MetaHumanPerformanceEditorToolkit"
 
-namespace
-{
-	TAutoConsoleVariable<bool> CVarEnableRealtimeMonoSolve
-	{
-		TEXT("mh.Performance.EnableRealtimeMonoSolve"),
-		false,
-		TEXT("Enables the realtime mono solve pipeline"),
-		ECVF_Default
-	};
-}
-
-namespace UE::MetaHuman::Performance
-{
-	TAutoConsoleVariable<bool> CVarEnableRealtimeAudioSolve
-	{
-		TEXT("mh.Performance.EnableRealtimeAudioSolve"),
-		false,
-		TEXT("Enables the realtime audio solve pipeline"),
-		ECVF_Default
-	};
-}
-
 const FName FMetaHumanPerformanceEditorToolkit::ImageReviewTabId(TEXT("ImageReview"));
 const FName FMetaHumanPerformanceEditorToolkit::ControlRigTabId(TEXT("ControlRig"));
 
@@ -701,18 +679,6 @@ void FMetaHumanPerformanceEditorToolkit::BindCommands()
 
 	ToolkitCommands->MapAction(Commands.ToggleShowFramesAsTheyAreProcessed,
 							   FExecuteAction::CreateSP(this, &FMetaHumanPerformanceEditorToolkit::HandleShowFramesAsTheyAreProcessed));
-
-	// Update if realtime mono CVar is enabled
-	HandleRealtimeMonoCVarChanged(CVarEnableRealtimeMonoSolve.AsVariable());
-
-	// Register callback on change to realtime mono CVar
-	CVarEnableRealtimeMonoSolve.AsVariable()->SetOnChangedCallback(FConsoleVariableDelegate::CreateSP(this, &FMetaHumanPerformanceEditorToolkit::HandleRealtimeMonoCVarChanged));
-
-	// Update if realtime audio CVar is enabled
-	HandleRealtimeAudioCVarChanged(UE::MetaHuman::Performance::CVarEnableRealtimeAudioSolve.AsVariable());
-
-	// Register callback on change to realtime audio CVar
-	UE::MetaHuman::Performance::CVarEnableRealtimeAudioSolve.AsVariable()->SetOnChangedCallback(FConsoleVariableDelegate::CreateSP(this, &FMetaHumanPerformanceEditorToolkit::HandleRealtimeAudioCVarChanged));
 }
 
 TSharedRef<FMetaHumanPerformanceViewportClient> FMetaHumanPerformanceEditorToolkit::GetMetaHumanPerformerViewportClient() const
@@ -1470,31 +1436,6 @@ void FMetaHumanPerformanceEditorToolkit::HandleProcessingFinished(TSharedPtr<con
 	}
 
 	SetControlsEnabled(true);
-}
-
-void FMetaHumanPerformanceEditorToolkit::HandleRealtimeMonoCVarChanged(IConsoleVariable* InRealtimeMonoCVar) const
-{
-	// Refresh the customization
-	FPropertyEditorModule& PropertyEditorModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>(TEXT("PropertyEditor"));
-	PropertyEditorModule.NotifyCustomizationModuleChanged();
-
-	UEnum* DataInputTypeEnum = StaticEnum<EDataInputType>();
-	int64 RealtimeMonoIndex = DataInputTypeEnum->GetIndexByValue(static_cast<int64>(EDataInputType::MonoFootage));
-	if (InRealtimeMonoCVar->GetBool())
-	{
-		DataInputTypeEnum->RemoveMetaData(TEXT("Hidden"), RealtimeMonoIndex);
-	}
-	else
-	{
-		DataInputTypeEnum->SetMetaData(TEXT("Hidden"), TEXT("true"), RealtimeMonoIndex);
-	}
-}
-
-void FMetaHumanPerformanceEditorToolkit::HandleRealtimeAudioCVarChanged(IConsoleVariable* InRealtimeAudioCVar) const
-{
-	// Refresh the customization
-	FPropertyEditorModule& PropertyEditorModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>(TEXT("PropertyEditor"));
-	PropertyEditorModule.NotifyCustomizationModuleChanged();
 }
 
 void FMetaHumanPerformanceEditorToolkit::UpdateControlRigHeadPose()

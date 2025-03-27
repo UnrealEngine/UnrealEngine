@@ -104,7 +104,7 @@ UMetaHumanPerformance::UMetaHumanPerformance()
 
 	bMetaHumanAuthoringObjectsPresent = FMetaHumanAuthoringObjects::ArePresent();
 
-	static constexpr const TCHAR* SmoothingPath = TEXT("/" UE_PLUGIN_NAME "/RealtimeMono/DefaultSmoothing.DefaultSmoothing");
+	static constexpr const TCHAR* SmoothingPath = TEXT("/MetaHumanCoreTech/RealtimeMono/DefaultSmoothing.DefaultSmoothing");
 	MonoSmoothingParams = LoadObject<UMetaHumanRealtimeSmoothingParams>(GetTransientPackage(), SmoothingPath);
 
 #if WITH_EDITOR

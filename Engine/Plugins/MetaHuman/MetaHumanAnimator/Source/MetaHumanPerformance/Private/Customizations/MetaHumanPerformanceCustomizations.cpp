@@ -16,11 +16,6 @@
 #include "HAL/IConsoleManager.h"
 #include "Widgets/Input/SCheckBox.h"
 
-namespace UE::MetaHuman::Performance
-{
-	extern TAutoConsoleVariable<bool> CVarEnableRealtimeAudioSolve;
-}
-
 TSharedRef<IDetailCustomization> FMetaHumanPerformanceCustomization::MakeInstance()
 {
 	return MakeShared<FMetaHumanPerformanceCustomization>();
@@ -256,12 +251,6 @@ void FMetaHumanPerformanceCustomization::CustomizeDetails(IDetailLayoutBuilder& 
 		AudioChannelRow->EditCondition(TAttribute<bool>::CreateLambda([] { return false; }), {});
 		AudioChannelRow->EditConditionHides(true);
 	}
-
-	TSharedRef<IPropertyHandle> RealtimeAudioProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, bRealtimeAudio));
-	IDetailPropertyRow* RealtimeAudioRow = InDetailBuilder.EditDefaultProperty(RealtimeAudioProperty);
-
-	RealtimeAudioRow->EditCondition(TAttribute<bool>::CreateLambda([Performance] { return Performance->InputType == EDataInputType::Audio && UE::MetaHuman::Performance::CVarEnableRealtimeAudioSolve.AsVariable()->GetBool(); }), {});
-	RealtimeAudioRow->EditConditionHides(true);
 
 	IDetailCategoryBuilder& DataCategory = InDetailBuilder.EditCategory(TEXT("Data"));
 	IDetailCategoryBuilder& VisualizationCategory = InDetailBuilder.EditCategory(TEXT("Visualization"));
