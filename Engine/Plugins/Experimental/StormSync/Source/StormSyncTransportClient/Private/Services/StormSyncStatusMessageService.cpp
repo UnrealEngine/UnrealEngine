@@ -106,28 +106,40 @@ void FStormSyncStatusMessageService::HandleStatusPing(const FStormSyncTransportS
 
 void FStormSyncStatusMessageService::HandleStatusRequest(const FStormSyncTransportStatusRequest& InMessage, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& MessageContext)
 {
-	UE_LOG(LogStormSyncClient, Display, TEXT("FStormSyncStatusMessageService::HandleStatusRequest - Message: %s, Sender: %s"), *InMessage.ToString(), *MessageContext->GetSender().ToString());
-	const TSharedPtr<FMessageEndpoint, ESPMode::ThreadSafe> MessageEndpoint = GetMessageEndpoint();
-	if (!MessageEndpoint.IsValid())
+	FMessageAddress Sender = MessageContext->GetSender();
+
+	UE_LOG(LogStormSyncClient, Display,
+		TEXT("FStormSyncStatusMessageService::HandleStatusRequest - Message: %s, Sender: %s"), *InMessage.ToString(), *Sender.ToString());
+
+	const TWeakPtr<FMessageEndpoint> MessageEndpointWeak = GetMessageEndpoint();
+
+	Async(EAsyncExecution::Thread, [Sender, MessageEndpointWeak, MessageId = InMessage.MessageId, PackageNames = InMessage.PackageNames, Dependencies = InMessage.Dependencies]()
 	{
-		UE_LOG(LogStormSyncClient, Error, TEXT("FStormSyncStatusMessageService::HandleStatusPing - Unable to get client endpoint"));
-		return;
-	}
+		TUniquePtr<FStormSyncTransportStatusResponse> Message(FMessageEndpoint::MakeMessage<FStormSyncTransportStatusResponse>(MessageId));
 
-	FStormSyncTransportStatusResponse* Message = FMessageEndpoint::MakeMessage<FStormSyncTransportStatusResponse>(InMessage.MessageId);
+		UE_LOG(LogStormSyncClient, Display, TEXT("GetSyncFileModifiers for Packages %s"),
+			*FString::JoinBy(PackageNames, TEXT(" ,"), [](const FName& InName){return InName.ToString();}));
+	
+		// Compute the diff
+		Message->Modifiers = FStormSyncCoreUtils::GetSyncFileModifiers(PackageNames, Dependencies);
+		Message->bNeedsSynchronization = !Message->Modifiers.IsEmpty();
 
-	// Compute the diff
-	Message->Modifiers = FStormSyncCoreUtils::GetSyncFileModifiers(InMessage.PackageNames, InMessage.Dependencies);
-	Message->bNeedsSynchronization = !Message->Modifiers.IsEmpty();
+		UE_LOG(LogStormSyncClient, Display, TEXT("GetSyncFileModifiers ... - Modifiers: %d"), Message->Modifiers.Num());
+		for (const FStormSyncFileModifierInfo& Modifier : Message->Modifiers)
+		{
+			UE_LOG(LogStormSyncClient, Display, TEXT("\t Modifier: %s"), *Modifier.ToString());
+		}
 
-	UE_LOG(LogStormSyncClient, Display, TEXT("GetSyncFileModifiers ... - Modifiers: %d"), Message->Modifiers.Num());
-	for (const FStormSyncFileModifierInfo& Modifier : Message->Modifiers)
-	{
-		UE_LOG(LogStormSyncClient, Display, TEXT("\t Modifier: %s"), *Modifier.ToString());
-	}
-
-	// Send back result
-	MessageEndpoint->Send(Message, MessageContext->GetSender());
+		const TSharedPtr<FMessageEndpoint, ESPMode::ThreadSafe> MessageEndpoint = MessageEndpointWeak.Pin();
+		if (!MessageEndpoint.IsValid())
+		{
+			UE_LOG(LogStormSyncClient, Error, TEXT("FStormSyncStatusMessageService::HandleStatusRequest - Unable to get client endpoint"));
+			return;
+		}
+		
+		// Send back result
+		MessageEndpoint->Send(Message.Release(), Sender);
+	});
 }
 
 void FStormSyncStatusMessageService::HandleStatusResponse(const FStormSyncTransportStatusResponse& InMessage, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& MessageContext)
@@ -195,7 +207,7 @@ TSharedPtr<FMessageEndpoint, ESPMode::ThreadSafe> FStormSyncStatusMessageService
 {
 	if (const TSharedPtr<IStormSyncTransportLocalEndpoint> LocalEndpoint = GetLocalEndpoint())
 	{
-		return LocalEndpoint->GetMessageEndpoint();	
+		return LocalEndpoint->GetMessageEndpoint();
 	}
 	
 	return nullptr;
