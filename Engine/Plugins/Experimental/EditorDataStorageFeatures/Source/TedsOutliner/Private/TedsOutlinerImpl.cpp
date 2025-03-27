@@ -634,7 +634,7 @@ void FTedsOutlinerImpl::RecompileQueries()
 			.ReadOnly(ParentColumnType, EOptional::Yes)
 			.ReadOnly<FTedsOutlinerColumn>(EOptional::Yes)
 		.Where()
-			.Any<FTypedElementSyncFromWorldTag, FTypedElementSyncBackToWorldTag>()
+			.All<FTypedElementSyncBackToWorldTag>()
 		.Compile();
 		
 		// Add the conditions from FinalQueryDescription to ensure we are the rows the user requested
