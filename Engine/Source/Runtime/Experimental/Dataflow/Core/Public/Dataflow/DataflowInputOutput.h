@@ -220,6 +220,22 @@ public:
 		}
 	}
 
+	void SetValueFromStructView(const FConstStructView& StructView, UE::Dataflow::FContext& Context) const
+	{
+		if (Property)
+		{
+			Context.SetDataFromStructView(CacheKey(), Property, StructView, GetOwningNodeGuid(), GetOwningNodeValueHash(), GetOwningNodeTimestamp());
+		}
+	}
+
+	void SetValueFromStructArrayView(const FConstStructArrayView& StructArrayView, UE::Dataflow::FContext& Context) const
+	{
+		if (Property)
+		{
+			Context.SetDataFromStructArrayView(CacheKey(), Property, StructArrayView, GetOwningNodeGuid(), GetOwningNodeValueHash(), GetOwningNodeTimestamp());
+		}
+	}
+
 	template<typename TAnyType>
 	void SetValueFromAnyType(const typename TAnyType::FStorageType& InVal, UE::Dataflow::FContext& Context) const
 	{

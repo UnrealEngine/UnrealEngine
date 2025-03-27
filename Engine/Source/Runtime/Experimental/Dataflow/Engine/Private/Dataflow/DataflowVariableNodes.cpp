@@ -189,9 +189,12 @@ void FGetDataflowVariableNode::UpdateOutputTypes(const FPropertyBagPropertyDesc&
 		ChangeOutputType(Output, ConcreteType);
 		EvaluateFunction = &EvaluateObject;
 		break;
+	case EPropertyBagPropertyType::Struct:
+		ChangeOutputType(Output, ConcreteType);
+		EvaluateFunction = &EvaluateStruct;
+		break;
 		// unsupported type for now 
 	case EPropertyBagPropertyType::Enum:
-	case EPropertyBagPropertyType::Struct:
 	case EPropertyBagPropertyType::SoftObject:
 	case EPropertyBagPropertyType::Class:
 	case EPropertyBagPropertyType::SoftClass:
@@ -589,7 +592,44 @@ void FGetDataflowVariableNode::Evaluate(UE::Dataflow::FContext& Context, const F
 		break;
 	}
 	}
+}
 
-
+/*static*/ void FGetDataflowVariableNode::EvaluateStruct(const FGetDataflowVariableNode& Node, const FInstancedPropertyBag& Variables, UE::Dataflow::FContext& Context, const FDataflowOutput& Out)
+{
+	switch (Node.ContainerType)
+	{
+	case EPropertyBagContainerType::None:
+	{
+		FConstStructView OutStruct;
+		if (const FStructView* const Value = Variables.GetValueStruct(Node.VariableName).TryGetValue())
+		{
+			OutStruct = *Value;
+		}
+		Out.SetValueFromStructView(OutStruct, Context);
+		break;
+	}
+	case EPropertyBagContainerType::Array:
+	{
+		FConstStructArrayView OutStructArrayView;
+		if (const FPropertyBagArrayRef* const ArrayRef = Variables.GetArrayRef(Node.VariableName).TryGetValue())
+		{
+			if (const int32 Count = ArrayRef->Num())
+			{
+				if (const FStructView* const Value = ArrayRef->GetValueStruct(0).TryGetValue())
+				{
+					if (const UScriptStruct* const ScriptStruct = Value->GetScriptStruct())
+					{
+						OutStructArrayView = FConstStructArrayView(
+							*ScriptStruct,
+							(const void*)Value->GetMemory(),
+							Count);
+					}
+				}
+			}
+		}
+		Out.SetValueFromStructArrayView(OutStructArrayView, Context);
+		break;
+	}
+	}
 }
 

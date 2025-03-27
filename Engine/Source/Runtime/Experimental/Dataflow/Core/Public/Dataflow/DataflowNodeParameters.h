@@ -193,6 +193,10 @@ namespace UE::Dataflow
 					bMadeEntry = true;
 					DataStoreEntry = MakeUnique<TContextCacheElementUObjectArray<typename ArrayType::ElementType>>(InNodeGuid, InProperty, Forward<T>(InValue), InNodeHash, InTimestamp);
 				}
+				else if constexpr (TIsReflectedStruct<ArrayType>::Value)
+				{
+					DataStoreEntry = MakeUnique<FContextCacheElementUStructArray>(InNodeGuid, InProperty, Forward<T>(InValue), InNodeHash, InTimestamp);
+				}
 			}
 			if (!bMadeEntry)
 			{
@@ -200,12 +204,28 @@ namespace UE::Dataflow
 				{
 					DataStoreEntry = MakeUnique<TContextCacheElementUObject<T>>(InNodeGuid, InProperty, Forward<T>(InValue), InNodeHash, InTimestamp);
 				}
+				else if constexpr (TIsReflectedStruct<T>::Value)
+				{
+					DataStoreEntry = MakeUnique<FContextCacheElementUStruct>(InNodeGuid, InProperty, Forward<T>(InValue), InNodeHash, InTimestamp);
+				}
 				else
 				{
 					DataStoreEntry = MakeUnique<TContextCacheElement<T>>(InNodeGuid, InProperty, Forward<T>(InValue), InNodeHash, InTimestamp);
 				}
 			}
 
+			SetDataImpl(InKey, MoveTemp(DataStoreEntry));
+		}
+
+		void SetDataFromStructView(FContextCacheKey InKey, const FProperty* InProperty, const FConstStructView& StructView, const FGuid& InNodeGuid, uint32 InNodeHash, const FTimestamp& InTimestamp)
+		{
+			TUniquePtr<FContextCacheElementBase> DataStoreEntry = MakeUnique<FContextCacheElementUStruct>(InNodeGuid, InProperty, StructView, InNodeHash, InTimestamp);
+			SetDataImpl(InKey, MoveTemp(DataStoreEntry));
+		}
+
+		void SetDataFromStructArrayView(FContextCacheKey InKey, const FProperty* InProperty, const FConstStructArrayView& StructArrayView, const FGuid& InNodeGuid, uint32 InNodeHash, const FTimestamp& InTimestamp)
+		{
+			TUniquePtr<FContextCacheElementBase> DataStoreEntry = MakeUnique<FContextCacheElementUStructArray>(InNodeGuid, InProperty, StructArrayView, InNodeHash, InTimestamp);
 			SetDataImpl(InKey, MoveTemp(DataStoreEntry));
 		}
 
