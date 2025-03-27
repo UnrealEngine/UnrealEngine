@@ -429,17 +429,20 @@ const FType* GetExternalInputType(EExternalInput Id);
 /** Converts the given texture coordinate index to its corresponding external input mapping. */
 MIR::EExternalInput TexCoordIndexToExternalInput(int32 TexCoordIndex);
 
-/** @return Whether the given external is a texture coordinate. */
-bool IsExternalInputTexCoord(EExternalInput Id);
-
 /** @return The index of the specified texture coordinates external input.  */
 int32 ExternalInputToTexCoordIndex(EExternalInput Id);
+
+/** @return Whether the given external is a texture coordinate. */
+bool IsExternalInputTexCoord(EExternalInput Id);
 
 /** @return Whether the given external is a texture coordinate ddx. */
 bool IsExternalInputTexCoordDdx(EExternalInput Id);
 
 /** @return Whether the given external is a texture coordinate ddy. */
 bool IsExternalInputTexCoordDdy(EExternalInput Id);
+
+/** @return Whether the given external is a texture coordinate, a ddx or ddy. */
+bool IsExternalInputTexCoordOrPartialDerivative(EExternalInput Id);
 
 /**
  * @brief It represents an external input (like texture coordinates) value.

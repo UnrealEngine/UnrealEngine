@@ -2075,9 +2075,10 @@ FValue* FEmitter::EmitPartialDerivative(FValue* Value, EDerivativeAxis Axis)
 static FValue* DifferentiateExternalInput(FEmitter& Emitter, FExternalInput* ExternalInput, EDerivativeAxis Axis)
 {
 	// Texture coordinate external inputs have their own matching DDX/DDY inputs.
-	int32 TexCoordIndex = ExternalInputToTexCoordIndex(ExternalInput->Id);
-	if (TexCoordIndex < TexCoordMaxNum)
+	if (IsExternalInputTexCoordDdx(ExternalInput->Id))
 	{
+		int32 TexCoordIndex = ExternalInputToTexCoordIndex(ExternalInput->Id);
+
 		EExternalInput PartialDerivativeExternalInput = (Axis == EDerivativeAxis::X) 
 			? EExternalInput((int32)EExternalInput::TexCoord0_Ddx + TexCoordIndex)
 			: EExternalInput((int32)EExternalInput::TexCoord0_Ddy + TexCoordIndex);

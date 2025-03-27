@@ -23,9 +23,9 @@ static void AnalyzeExternalInput(FMaterialIRValueAnalyzer& Analyzer, MIR::FExter
 	Statistics.ExternalInputUsedMask[MIR::Stage_Vertex][(int)ExternalInput->Id] = true;
 	Statistics.ExternalInputUsedMask[MIR::Stage_Pixel][(int)ExternalInput->Id] = true;
 
-	int32 TexCoordIndex = MIR::ExternalInputToTexCoordIndex(ExternalInput->Id);
-	if (TexCoordIndex < MIR::TexCoordMaxNum)
+	if (MIR::IsExternalInputTexCoordOrPartialDerivative(ExternalInput->Id))
 	{
+		int32 TexCoordIndex = MIR::ExternalInputToTexCoordIndex(ExternalInput->Id);
 		Statistics.NumVertexTexCoords = FMath::Max(Statistics.NumVertexTexCoords, TexCoordIndex + 1);
 		Statistics.NumPixelTexCoords = FMath::Max(Statistics.NumPixelTexCoords, TexCoordIndex + 1);
 	}
@@ -35,8 +35,9 @@ static EMaterialShaderFrequency MapToMaterialShaderFrequencyOrAny(MIR::EStage St
 {
 	switch (Stage)
 	{
-	case MIR::EStage::Stage_Vertex: return EMaterialShaderFrequency::Vertex;
-	case MIR::EStage::Stage_Pixel: return EMaterialShaderFrequency::Pixel;
+		case MIR::EStage::Stage_Vertex: return EMaterialShaderFrequency::Vertex;
+		case MIR::EStage::Stage_Pixel: return EMaterialShaderFrequency::Pixel;
+		case MIR::EStage::Stage_Compute: return EMaterialShaderFrequency::Compute;
 	}
 	return EMaterialShaderFrequency::Any;
 }

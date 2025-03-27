@@ -450,11 +450,6 @@ MIR::EExternalInput TexCoordIndexToExternalInput(int32 TexCoordIndex)
 	return (MIR::EExternalInput)((int)MIR::EExternalInput::TexCoord0 + TexCoordIndex);
 }
 
-bool IsExternalInputTexCoord(EExternalInput Id)
-{
-	return Id >= EExternalInput::TexCoord0 && Id <= EExternalInput::TexCoord7;
-}
-
 int32 ExternalInputToTexCoordIndex(EExternalInput Id)
 {
 	int32 IntId = int32(Id) - 1;
@@ -465,6 +460,11 @@ int32 ExternalInputToTexCoordIndex(EExternalInput Id)
 	return IntId % TexCoordMaxNum;
 }
 
+bool IsExternalInputTexCoord(EExternalInput Id)
+{
+	return Id >= EExternalInput::TexCoord0 && Id <= EExternalInput::TexCoord7;
+}
+
 bool IsExternalInputTexCoordDdx(EExternalInput Id)
 {
 	return Id >= EExternalInput::TexCoord0_Ddx && Id <= EExternalInput::TexCoord7_Ddx;
@@ -473,6 +473,11 @@ bool IsExternalInputTexCoordDdx(EExternalInput Id)
 bool IsExternalInputTexCoordDdy(EExternalInput Id)
 {
 	return Id >= EExternalInput::TexCoord0_Ddy && Id <= EExternalInput::TexCoord7_Ddy;
+}
+
+bool IsExternalInputTexCoordOrPartialDerivative(EExternalInput Id)
+{
+	return Id >= EExternalInput::TexCoord0 && Id <= EExternalInput::TexCoord7_Ddy;
 }
 
 FBlock* FBlock::FindCommonParentWith(MIR::FBlock* Other)
