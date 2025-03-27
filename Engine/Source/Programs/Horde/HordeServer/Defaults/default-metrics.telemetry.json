@@ -829,46 +829,6 @@
 			"interval": "00:30:00"
 		},
 		{
-			"id": "iostorechunk-package-size",
-			"filter": "$[?(@.payload.EventName == 'Core.IoStoreChunk' && @.payload.SchemaVersion>=7)]",
-			"groupBy": "$payload.Build_BranchName,$payload.Horde_TemplateName,$payload.Target,$payload.InstallType,$payload.PakChunk",
-			"property": "$.Payload.Duration",
-			"function": "Average",
-			"interval": "00:60:00"
-		},
-		{
-			"id": "iostorechunk-iad-size",
-			"filter": "$[?(@.payload.EventName == 'Core.IoStoreChunk' && && @.payload.InstallType == 'IAD' && @.payload.SchemaVersion>=8)]",
-			"groupBy": "$payload.Build_BranchName,$payload.Horde_TemplateName,$payload.Target",
-			"property": "$.Payload.Duration",
-			"function": "Average",
-			"interval": "00:60:00"
-		},
-		{
-			"id": "iostorechunk-ias-size",
-			"filter": "$[?(@.payload.EventName == 'Core.IoStoreChunk' && && @.payload.InstallType == 'IAS' && @.payload.SchemaVersion>=8)]",
-			"groupBy": "$payload.Build_BranchName,$payload.Horde_TemplateName,$payload.Target",
-			"property": "$.Payload.Duration",
-			"function": "Average",
-			"interval": "00:60:00"
-		},
-		{
-			"id": "iostorechunk-installed-size",
-			"filter": "$[?(@.payload.EventName == 'Core.IoStoreChunk' && && @.payload.InstallType == 'Installed' && @.payload.SchemaVersion>=8)]",
-			"groupBy": "$payload.Build_BranchName,$payload.Horde_TemplateName,$payload.Target",
-			"property": "$.Payload.Duration",
-			"function": "Average",
-			"interval": "00:60:00"
-		},
-		{
-			"id": "iostorechunk-optional-size",
-			"filter": "$[?(@.payload.EventName == 'Core.IoStoreChunk' && && @.payload.InstallType == 'Optional' && @.payload.SchemaVersion>=8)]",
-			"groupBy": "$payload.Build_BranchName,$payload.Horde_TemplateName,$payload.Target",
-			"property": "$.Payload.Duration",
-			"function": "Average",
-			"interval": "00:60:00"
-		},
-		{
 			"id": "debug-probe",
 			"filter": "$[?(@.Payload.SchemaVersion >= 0 )]",
 			"groupBy": "$.Payload.Build_BranchName,$.Payload.Session_Label,$.Payload.ProjectName,$.Payload.EventName",

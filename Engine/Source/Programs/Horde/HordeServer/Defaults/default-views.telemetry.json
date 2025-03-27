@@ -103,10 +103,6 @@
 				{
 					"name": "Hardware_Platform",
 					"group": "Hardware_Platform"
-				},
-				{
-					"name": "InstallType",
-					"group": "InstallType"
 				}
 			],
 			"categories": [
@@ -732,36 +728,6 @@
 							"metrics": [
 								{
 									"id": "horde-nightly-build-jobs"
-								}
-							]
-						}
-					]
-				},
-				{
-					"name": "Package",
-					"charts": [
-						{
-							"name": "Package Size By Install Type",
-							"metrics": [
-								{
-									"id": "iostorechunk-installed-size"
-								},
-								{
-									"id": "iostorechunk-optional-size"
-								},
-								{
-									"id": "iostorechunk-ias-size"
-								},
-								{
-									"id": "iostorechunk-iad-size"
-								}
-							]
-						},
-						{
-							"name": "Package Size",
-							"metrics": [
-								{
-									"id": "iostorechunk-package-size"
 								}
 							]
 						}
