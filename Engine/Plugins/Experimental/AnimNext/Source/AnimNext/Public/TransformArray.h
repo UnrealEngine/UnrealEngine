@@ -269,6 +269,11 @@ using FTransformArrayAoSStack = TTransformArrayAoS<FAnimStackAllocator>;
 template <typename AllocatorType>
 struct TTransformArraySoA
 {
+	// We add a bit of padding at the end of our buffer to allow 32-byte wide load/stores
+	// without the risk of triggering access exceptions
+	static constexpr int32 PaddingSize = sizeof(double);
+	static constexpr int32 TransformSize = sizeof(FVector) + sizeof(FQuat) + sizeof(FVector);
+
 	TArrayView<FVector> Translations;
 	TArrayView<FQuat> Rotations;
 	TArrayView<FVector> Scales3D;
@@ -325,40 +330,31 @@ struct TTransformArraySoA
 
 	inline void Empty(int32 Slack = 0)
 	{
-		AllocatedMemory.Empty(Slack);
+		const int32 Padding = Slack != 0 ? PaddingSize : 0;
+		AllocatedMemory.Empty(Slack + Padding);
 		UpdateViews(AllocatedMemory.GetData(), 0);
 	}
 
 	inline void Reset(int32 NumTransforms)
 	{
-		constexpr int32 TransformSize = sizeof(FVector) + sizeof(FQuat) + sizeof(FVector);
-		AllocatedMemory.Reset(NumTransforms * TransformSize);
+		const int32 Padding = NumTransforms != 0 ? PaddingSize : 0;
+		AllocatedMemory.Reset(NumTransforms * TransformSize + Padding);
 	}
 
 	void SetNum(int32 NumTransforms, EAllowShrinking AllowShrinking = EAllowShrinking::Default)
 	{
-		constexpr int32 TransformSize = sizeof(FVector) + sizeof(FQuat) + sizeof(FVector);
-		AllocatedMemory.SetNum(NumTransforms * TransformSize, AllowShrinking);
+		const int32 Padding = NumTransforms != 0 ? PaddingSize : 0;
+		AllocatedMemory.SetNum(NumTransforms * TransformSize + Padding, AllowShrinking);
 
 		UpdateViews(AllocatedMemory.GetData(), NumTransforms);
-	}
-	UE_ALLOWSHRINKING_BOOL_DEPRECATED("SetNum")
-	FORCEINLINE void SetNum(int32 NumTransforms, bool bAllowShrinking)
-	{
-		SetNum(NumTransforms, bAllowShrinking ? EAllowShrinking::Yes : EAllowShrinking::No);
 	}
 
 	void SetNumUninitialized(int32 NumTransforms, EAllowShrinking AllowShrinking = EAllowShrinking::Default)
 	{
-		constexpr int32 TransformSize = sizeof(FVector) + sizeof(FQuat) + sizeof(FVector);
-		AllocatedMemory.SetNumUninitialized(NumTransforms * TransformSize, AllowShrinking);
+		const int32 Padding = NumTransforms != 0 ? PaddingSize : 0;
+		AllocatedMemory.SetNumUninitialized(NumTransforms * TransformSize + Padding, AllowShrinking);
 
 		UpdateViews(AllocatedMemory.GetData(), NumTransforms);
-	}
-	UE_ALLOWSHRINKING_BOOL_DEPRECATED("SetNumUninitialized")
-	FORCEINLINE void SetNumUninitialized(int32 NumTransforms, bool bAllowShrinking)
-	{
-		SetNumUninitialized(NumTransforms, bAllowShrinking ? EAllowShrinking::Yes : EAllowShrinking::No);
 	}
 
 	inline void SetIdentity(bool bAdditiveIdentity = false)

@@ -617,10 +617,36 @@ void FGenerationTools::FixLODRequiredBones(const int32 NumLODs
 
 	check(SourcePose.GetNumBones() == NumLODBones);
 
+#if DEFAULT_SOA && DEFAULT_SOA_VIEW
+	const double* RESTRICT RotationPtr = reinterpret_cast<const double*>(SourcePose.LocalTransformsView.Rotations.GetData());
+	const double* RESTRICT RotationEndPtr = RotationPtr + NumLODBones * 4;
+
+	// Our SoA buffer is contiguous
+	// Because the translations/scales have the same size (FVector), each entry is a fixed offset apart and we can use a single ptr/offset pair
+	const double* RESTRICT TranslationPtr = reinterpret_cast<const double*>(SourcePose.LocalTransformsView.Translations.GetData());
+	const int64 ScaleOffset = reinterpret_cast<const double*>(SourcePose.LocalTransformsView.Scales3D.GetData()) - TranslationPtr;
+
+	const FBoneIndexType* RESTRICT LODBoneIndexPtr = LODBoneIndexes.GetData();
+
+	while (RotationPtr < RotationEndPtr)
+	{
+		VectorRegister4Double Rotation = VectorLoadAligned(RotationPtr);
+		VectorRegister4Double Translation = VectorSet_W0(VectorLoadAligned(TranslationPtr));
+		VectorRegister4Double Scale = VectorSet_W0(VectorLoadAligned(TranslationPtr + ScaleOffset));
+
+		const int32 DestTransformIndex = *LODBoneIndexPtr;
+		TargetTransforms[DestTransformIndex] = FTransform(Rotation, Translation, Scale);
+
+		RotationPtr += 4;
+		TranslationPtr += 3;
+		LODBoneIndexPtr++;
+	}
+#else
 	for (int32 LODBoneIndex = 0; LODBoneIndex < NumLODBones; ++LODBoneIndex)
 	{
 		TargetTransforms[LODBoneIndexes[LODBoneIndex]] = SourcePose.LocalTransformsView[LODBoneIndex];
 	}
+#endif
 }
 
 void FGenerationTools::RemapAttributes(
