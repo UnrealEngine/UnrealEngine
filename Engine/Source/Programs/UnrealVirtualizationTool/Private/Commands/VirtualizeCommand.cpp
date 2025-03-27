@@ -151,7 +151,7 @@ bool FVirtualizeCommand::ProcessProject(const FProject& Project, TUniquePtr<FCom
 	TStringBuilder<128> ProjectName;
 	ProjectName << Project.GetProjectName();
 
-	UE_LOG(LogVirtualizationTool, Display, TEXT("\tChecking package(s) for the project '%s'..."), ProjectName.ToString());
+	UE_LOG(LogVirtualizationTool, Display, TEXT("\tRunning the virtualization process for the project '%s'..."), ProjectName.ToString());
 
 	FConfigFile EngineConfigWithProject;
 	if (!Project.TryLoadConfig(EngineConfigWithProject))

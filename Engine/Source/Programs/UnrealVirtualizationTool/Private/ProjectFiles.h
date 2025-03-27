@@ -39,6 +39,7 @@ public:
 	FStringView GetProjectRoot() const;
 
 	TArray<FString> GetAllPackages() const;
+	int32 GetNumPackages() const;
 
 	void RegisterMountPoints() const;
 	void UnRegisterMountPoints() const;

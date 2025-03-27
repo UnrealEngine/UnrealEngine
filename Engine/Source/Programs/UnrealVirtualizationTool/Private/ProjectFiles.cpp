@@ -159,6 +159,18 @@ TArray<FString> FProject::GetAllPackages() const
 	return Packages;
 }
 
+int32 FProject::GetNumPackages() const
+{
+	int32 PackageCount = PackagePaths.Num();
+
+	for (const FPlugin& Plugin : Plugins)
+	{
+		PackageCount += Plugin.PackagePaths.Num();
+	}
+
+	return PackageCount;
+}
+
 void FProject::RegisterMountPoints() const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FProject::RegisterMountPoints);

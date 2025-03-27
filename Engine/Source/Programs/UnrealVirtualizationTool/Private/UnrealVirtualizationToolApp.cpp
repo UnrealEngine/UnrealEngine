@@ -155,7 +155,7 @@ EInitResult FUnrealVirtualizationToolApp::Initialize()
 	{
 		TArray<FString> Packages = CurrentCommand->GetPackages();
 
-		UE_LOG(LogVirtualizationTool, Display, TEXT("\tFound '%d' package file(s)"), Packages.Num());
+		UE_LOG(LogVirtualizationTool, Display, TEXT("\tFound %d package file(s)"), Packages.Num());
 
 		if (!TrySortFilesByProject(Packages))
 		{
@@ -448,7 +448,19 @@ bool FUnrealVirtualizationToolApp::TrySortFilesByProject(const TArray<FString>& 
 		}
 	}
 
-	UE_LOG(LogVirtualizationTool, Display, TEXT("\tThe package files are associated with '%d' projects(s)"), Projects.Num());
+	UE_LOG(LogVirtualizationTool, Display, TEXT("\tFound the following project(s):"));
+
+	int32 TotalPackagesAssigned = 0;
+	for (const FProject& Project : Projects)
+	{
+		TotalPackagesAssigned += Project.GetNumPackages();
+		UE_LOGFMT(LogVirtualizationTool, Display, "\t\t{ProjectName}: {NumPackages} package(s)", Project.GetProjectName(), Project.GetNumPackages());
+	}
+
+	if (TotalPackagesAssigned != Packages.Num())
+	{
+		UE_LOG(LogVirtualizationTool, Display, TEXT("\tCould not find a project for %d package(s) which will be ignored"), Packages.Num() - TotalPackagesAssigned);
+	}
 
 	return true;
 }
