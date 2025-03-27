@@ -887,6 +887,11 @@ void FTriangleMeshImplicitObject::CollectTriangles(const FAABB3& MeshQueryBounds
 	Collector.EndCollect();
 }
 
+const FTrimeshBVH& FTriangleMeshImplicitObject::GetBVH() const
+{
+	return FastBVH;
+}
+
 template <typename QueryGeomType>
 bool FTriangleMeshImplicitObject::GJKContactPointImp(const QueryGeomType& QueryGeom, const FRigidTransform3& QueryTM, const FReal WorldThickness, FVec3& Location, FVec3& Normal, FReal& OutContactPhi, int32& OutFaceIndex, FVec3 TriMeshScale) const
 {

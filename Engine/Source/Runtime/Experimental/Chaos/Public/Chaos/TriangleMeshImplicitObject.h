@@ -800,6 +800,9 @@ namespace Chaos
 		// Internal: do not use - this API will change as we optimize mesh collision
 		void CollectTriangles(const FAABB3& MeshQueryBounds, const FRigidTransform3& MeshToObjectTransform, const FAABB3& ObjectBounds, Private::FMeshContactGenerator& Collector) const;
 
+		// Internal: Only for CVD
+		UE_INTERNAL CHAOS_API const FTrimeshBVH& GetBVH() const;
+
 	private:
 		using BVHType = TAABBTree<int32, TAABBTreeLeafArray<int32, /*bComputeBounds=*/ false, FRealSingle>, /*bMutable=*/false, FRealSingle>;
 		CHAOS_API void RebuildFastBVHFromTree(const BVHType& BVH);

@@ -271,6 +271,14 @@ public:
 	UPROPERTY(config, EditAnywhere, Category=DebugDraw)
 	float CenterOfMassRadius = 10.0f;
 
+	/** Should a triangle mesh's BVH draw. */
+	UPROPERTY(config, EditAnywhere, Category=DebugDraw)
+	bool bDrawTriMeshBVH = false;
+
+	/** What depth of a triangle mesh's BVH to draw. Level '-1' means draw everything. */
+	UPROPERTY(config, EditAnywhere, Category=DebugDraw, meta = (EditCondition = "bDrawTriMeshBVH", EditConditionHides))
+	int TriMeshBVHDrawLevel = 0;
+
 	UPROPERTY(config, EditAnywhere, Category=DebugDraw)
 	FChaosParticleDataDebugDrawColors ColorSettings;
 
