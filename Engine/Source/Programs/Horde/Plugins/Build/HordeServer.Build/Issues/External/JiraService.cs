@@ -328,7 +328,7 @@ namespace HordeServer.Issues.External
 					{
 						JiraIssue jiraIssue = externalIssue.Value._issue;
 
-						if (!String.IsNullOrEmpty(jiraIssue.AssigneeEmailAddress))
+						if (jiraIssue != null && !String.IsNullOrEmpty(jiraIssue.AssigneeEmailAddress))
 						{
 
 							IUser? user = await _userCollection.FindUserByEmailAsync(jiraIssue.AssigneeEmailAddress, cancellationToken: stoppingToken);
