@@ -66,7 +66,12 @@ struct FRigBodyRecord
 	// Things that are set during instantiation
 	ImmediatePhysics::FActorHandle* ActorHandle = nullptr;
 
-	// Things that are updated as the simulation progresses
+	// Cache the element key for where we will write the simulation result
+	FRigElementKey TargetElementKey;
+
+	// The final/simulated TM is stored before writing it into the output, so we can avoid
+	// corrupting the output if anything is bad and we need to reset.
+	FTransform TargetComponentSpaceTM;
 };
 
 //======================================================================================================================
@@ -327,6 +332,10 @@ private:
 	// calculated values are valid
 	// Note that the universe will roll over before a uint64 does
 	uint64 UpdateCounter = 0;
+
+	// If we have to reset, then we can be told to wait a few frames - this will be set > 0 and will
+	// be decremented each update. When it reaches 0, things can continue.
+	int ResetCooldownCounter = 0;
 
 	// This will be set to false after instantiation, which can happen manually during construction,
 	// or be postponed until there is a simulation step.

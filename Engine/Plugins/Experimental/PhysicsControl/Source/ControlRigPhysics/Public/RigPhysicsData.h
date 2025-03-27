@@ -514,6 +514,19 @@ struct CONTROLRIGPHYSICS_API FRigPhysicsSolverSettings
 	// Disabled when the value is zero.
 	UPROPERTY(EditAnywhere, Category = Settings, meta = (ClampMin = "0.0"))
 	float DistanceThresholdForReset = 0;
+
+	// If any object in the simulation exceeds this velocity, we will reset the entire simulation
+	// (not just that object). This is to detect problems/explosions - for example if the target
+	// animation has teleports etc. Disabled when the value is zero.
+	UPROPERTY(EditAnywhere, Category = Settings, meta = (ClampMin = "0.0"))
+	float SpeedThresholdForReset = 10000.0f;
+
+	// The number of frames/updates to make sure a reset persists for. This can be useful when the
+	// resets are needed to deal with teleports that do not always complete in a single frame. For
+	// example, a value of 3 will disable simulation for 3 frames following a teleport, and then
+	// reset the simulation state to the input pose before continuing. Disabled when the value is zero.
+	UPROPERTY(EditAnywhere, Category = Settings, meta = (ClampMin = "0"))
+	int ResetCooldownFrames = 3;
 };
 
 /**

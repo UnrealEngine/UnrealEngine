@@ -745,6 +745,12 @@ void FRigPhysicsSimulation::InstantiatePhysicsBodies(
 					ComponentKey.ElementKey.Name, Collision, &Dynamics, &BodyData, SourceSimulationSpaceTM);
 			}
 
+			Record.TargetElementKey = PhysicsComponent->BodySolverSettings.TargetBone;
+			if (!Record.TargetElementKey.IsValid())
+			{
+				Record.TargetElementKey = ComponentKey.ElementKey;
+			}
+
 			for (const FRigComponentKey& NoCollisionKey : PhysicsComponent->NoCollisionBodies)
 			{
 				IgnorePairs.Add(FRigPhysicsIgnorePair(ComponentKey, NoCollisionKey));
@@ -1294,62 +1300,60 @@ void FRigPhysicsSimulation::UpdatePostPhysics(const FRigPhysicsSolverComponent* 
 	bool bGotInvalidSimulationData = false;
 	URigHierarchy* Hierarchy = OwningControlRig->GetHierarchy();
 
+	double SpeedThresholdForResetSquared = SolverSettings.SpeedThresholdForReset > 0 ?
+		FMath::Square(SolverSettings.SpeedThresholdForReset) : TNumericLimits<double>::Max();
+
+	double DistanceThresholdForResetSquared = SolverSettings.DistanceThresholdForReset > 0 ?
+		FMath::Square(SolverSettings.DistanceThresholdForReset) : TNumericLimits<double>::Max();
+
 	// Traverse using the sorted keys
 	for (const FRigComponentKey& ComponentKey : SortedBodyComponentKeys)
 	{
-		const FRigBodyRecord& Record = *BodyRecords.Find(ComponentKey);
-		if (Record.ActorHandle)
+		FRigBodyRecord& Record = *BodyRecords.Find(ComponentKey);
+		if (Record.ActorHandle && Record.TargetElementKey.IsValid())
 		{
-			if (const FRigPhysicsBodyComponent* PhysicsComponent = Cast<FRigPhysicsBodyComponent>(
-				Hierarchy->FindComponent(ComponentKey)))
+			FTransform SimSpaceTM = Record.ActorHandle->GetWorldTransform();
+			double DistSq = SimSpaceTM.GetTranslation().SquaredLength();
+			if (!SimSpaceTM.IsValid() || DistSq > DistanceThresholdForResetSquared)
 			{
-				// We will only have created this body record if it's associated with our solver, so
-				// we don't need to check again that our solver is in its list.
-				FRigElementKey TargetElementKey = PhysicsComponent->BodySolverSettings.TargetBone;
-				if (!TargetElementKey.IsValid())
-				{
-					TargetElementKey = ComponentKey.ElementKey;
-				}
+				bGotInvalidSimulationData = true;
+			}
+			else if (Record.ActorHandle->GetLinearVelocity().SquaredLength() > SpeedThresholdForResetSquared)
+			{
+				bGotInvalidSimulationData = true;
+			}
 
-				if (TargetElementKey.IsValid())
-				{
-					FTransform TargetSimSpaceTM = Record.ActorHandle->GetWorldTransform();
-					double DistSq = TargetSimSpaceTM.GetTranslation().SquaredLength();
-					if (!TargetSimSpaceTM.IsValid() || (SolverSettings.DistanceThresholdForReset > 0.0f &&
-						DistSq > FMath::Square(SolverSettings.DistanceThresholdForReset)))
-					{
-						bGotInvalidSimulationData = true;
-					}
-					else
-					{
-						FTransform TargetComponentSpaceTM = ConvertSimSpaceTransformToComponentSpace(
-							SolverSettings, TargetSimSpaceTM);
-						if (Alpha < 0.999f)
-						{
-							// Danny TODO Note that this uses Alpha to blend in component space.
-							// This can cause joint separation. We probably want an option to blend
-							// in local (joint) space, perhaps splitting the alpha into orientation
-							// and position.
-							FTransform CurrentTM = Hierarchy->GetGlobalTransform(TargetElementKey);
-							FQuat TargetQ = FQuat::Slerp(
-								CurrentTM.GetRotation(), TargetComponentSpaceTM.GetRotation(), Alpha);
-							FVector TargetT = FMath::Lerp(
-								CurrentTM.GetTranslation(), TargetComponentSpaceTM.GetTranslation(), Alpha);
-							TargetComponentSpaceTM.SetRotation(TargetQ);
-							TargetComponentSpaceTM.SetTranslation(TargetT);
-						}
-						// Note that we set bAffectChildren = true (i.e. don't counter-animate
-						// children), so that attached animation bones will follow physics, but we
-						// rely on our bodies being sorted so we work out from the leaf nodes so as
-						// not to disturb previously set bodies.
-						Hierarchy->SetGlobalTransform(TargetElementKey, TargetComponentSpaceTM, false, true);
-					}
-				}
+			// Calculate the target TM even if we're going to reset - it's likely useful for
+			// debugging (and this should be rare!)
+			Record.TargetComponentSpaceTM = ConvertSimSpaceTransformToComponentSpace(
+				SolverSettings, SimSpaceTM);
+			if (Alpha < 0.999f)
+			{
+				// Danny TODO Note that this uses Alpha to blend in component space.
+				// This can cause joint separation. We probably want an option to blend
+				// in local (joint) space, perhaps splitting the alpha into orientation
+				// and position.
+				FTransform CurrentTM = Hierarchy->GetGlobalTransform(Record.TargetElementKey);
+				FQuat TargetQ = FQuat::Slerp(
+					CurrentTM.GetRotation(), Record.TargetComponentSpaceTM.GetRotation(), Alpha);
+				FVector TargetT = FMath::Lerp(
+					CurrentTM.GetTranslation(), Record.TargetComponentSpaceTM.GetTranslation(), Alpha);
+				Record.TargetComponentSpaceTM.SetRotation(TargetQ);
+				Record.TargetComponentSpaceTM.SetTranslation(TargetT);
 			}
 		}
 	}
 
 	if (bGotInvalidSimulationData)
+	{
+		// Avoid cached transforms being used in controls by bumping the update counter. 
+		UpdateCounter += 1;
+		ResetCooldownCounter = SolverSettings.ResetCooldownFrames;
+	}
+
+	// If we found something invalid, or we're in cooldown, then we force the simulation to be as
+	// good as we can make it, and we don't write back to the hierarchy.
+	if (bGotInvalidSimulationData || ResetCooldownCounter > 0)
 	{
 		for (TPair<FRigComponentKey, FRigBodyRecord>& BodyRecordPair : BodyRecords)
 		{
@@ -1377,6 +1381,23 @@ void FRigPhysicsSimulation::UpdatePostPhysics(const FRigPhysicsSolverComponent* 
 						Record.ActorHandle->SetAngularVelocity(FVector::ZeroVector);
 					}
 				}
+			}
+		}
+	}
+	else
+	{
+		// All is good - write the transforms we cached
+		for (const FRigComponentKey& ComponentKey : SortedBodyComponentKeys)
+		{
+			const FRigBodyRecord& Record = *BodyRecords.Find(ComponentKey);
+			if (Record.ActorHandle && Record.TargetElementKey.IsValid())
+			{
+				// Note that we set bAffectChildren = true (i.e. don't counter-animate
+				// children), so that attached animation bones will follow physics, but we
+				// rely on our bodies being sorted so we work out from the leaf nodes so as
+				// not to disturb previously set bodies.
+				Hierarchy->SetGlobalTransform(Record.TargetElementKey, Record.TargetComponentSpaceTM, false, true);
+
 			}
 		}
 	}
@@ -1420,6 +1441,11 @@ void FRigPhysicsSimulation::StepSimulation(
 	if (!Simulation)
 	{
 		return;
+	}
+
+	if (ResetCooldownCounter > 0)
+	{
+		--ResetCooldownCounter;
 	}
 
 	const FRigPhysicsSolverSettings& SolverSettings = SolverComponent->SolverSettings;

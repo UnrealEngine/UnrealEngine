@@ -239,6 +239,14 @@ FArchive& operator <<(FArchive& Ar, FRigPhysicsSolverSettings& Data)
 	Ar << Data.bSolveJointPositionsLast;
 	Ar << Data.bUseManifolds;
 	Ar << Data.DistanceThresholdForReset;
+	if (Ar.CustomVer(FPhysicsControlObjectVersion::GUID) >= FPhysicsControlObjectVersion::ControlRigSpeedThresholdForReset)
+	{
+		Ar << Data.SpeedThresholdForReset;
+	}
+	if (Ar.CustomVer(FPhysicsControlObjectVersion::GUID) >= FPhysicsControlObjectVersion::ControlRigSpeedThresholdForReset)
+	{
+		Ar << Data.ResetCooldownFrames;
+	}
 	if (Ar.CustomVer(FPhysicsControlObjectVersion::GUID) >= FPhysicsControlObjectVersion::ControlRigAutomaticallyAddPhysicsComponents)
 	{
 		Ar << Data.bAutomaticallyAddPhysicsComponents;

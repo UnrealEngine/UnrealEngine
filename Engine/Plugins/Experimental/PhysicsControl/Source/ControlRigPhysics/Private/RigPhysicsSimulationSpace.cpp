@@ -259,6 +259,8 @@ FRigPhysicsSimulation::FSimulationSpaceData FRigPhysicsSimulation::UpdateSimulat
 				SimulationSpaceSettings.OrientationChangeThresholdForTeleport / SimulationSpaceState.Dt)))
 		)
 	{
+		// Note that a teleport detection shouldn't change the pose, or the current motion. We just
+		// don't want to bring in that unwanted global motion.
 		SimulationSpaceData.LinearVelocity = FVector::ZeroVector;
 		SimulationSpaceData.AngularVelocity = FVector::ZeroVector;
 		SimulationSpaceData.LinearAcceleration = FVector::ZeroVector;
@@ -269,6 +271,8 @@ FRigPhysicsSimulation::FSimulationSpaceData FRigPhysicsSimulation::UpdateSimulat
 		SimulationSpaceState.PrevPrevSimulationSpaceTM = SimulationSpaceState.SimulationSpaceTM;
 		SimulationSpaceState.PrevDt = 0;
 		SimulationSpaceState.Dt = 0;
+		// Avoid cached transforms being used in controls by bumping the update counter. 
+		UpdateCounter += 1;
 	}
 	else
 	{
