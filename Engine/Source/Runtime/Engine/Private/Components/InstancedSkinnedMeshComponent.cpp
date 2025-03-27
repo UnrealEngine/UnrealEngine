@@ -267,7 +267,7 @@ FInstancedSkinnedMeshData::FInstancedSkinnedMeshData(
 )
 :	LODIndex(InLODIndex)
 {
-	int32 BoneCount = InSkinnedAsset->GetSkeleton()->GetReferenceSkeleton().GetRawBoneNum();
+	int32 BoneCount = InSkinnedAsset->GetSkeleton() ? InSkinnedAsset->GetSkeleton()->GetReferenceSkeleton().GetRawBoneNum() : 0;
 	ReferenceToLocal.SetNumUninitialized(BoneCount);
 	for (int32 TransformIndex = 0; TransformIndex < BoneCount; ++TransformIndex)
 	{
