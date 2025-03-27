@@ -22,7 +22,7 @@ public:
 	 * @param InCompilationOptionsOverride The configuration for the compilation of the CO we want to use instead of the one part of the CO.
 	 * @return True if the compilation was successful and false if it failed.
 	 */
-	bool CompileCustomizableObject(UCustomizableObject* InCustomizableObject, const bool bShouldLogMutableLogs = true, const FCompilationOptions* InCompilationOptionsOverride = nullptr );
+	bool CompileCustomizableObject(UCustomizableObject& InCustomizableObject, const bool bShouldLogMutableLogs = true, const FCompilationOptions* InCompilationOptionsOverride = nullptr );
 
 private:
 

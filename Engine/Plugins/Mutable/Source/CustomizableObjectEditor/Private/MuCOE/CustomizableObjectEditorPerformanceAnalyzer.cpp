@@ -487,7 +487,7 @@ FReply SCustomizableObjectEditorPerformanceAnalyzer::OnInstanceUpdateButtonClick
 	// Set the CVArs as in CIS
 	//SetForBenchmarkMutableCVarValues();
 		
-	if (!CustomizableObjectBenchmarkingUtils::GenerateDeterministicSetOfInstances(CustomizableObject.Get(),InstancesToGeneratePerState,InstancesToUpdate,TotalScheduledUpdates))
+	if (!CustomizableObjectBenchmarkingUtils::GenerateDeterministicSetOfInstances(*CustomizableObject ,InstancesToGeneratePerState,InstancesToUpdate,TotalScheduledUpdates))
 	{
 		UE_LOG(LogMutable,Error, TEXT("Mutable Customizable Object Instance generation failed. Aborting perf test."))
 		return FReply::Handled();

@@ -20,7 +20,7 @@ namespace CustomizableObjectBenchmarkingUtils
 	 * @param OutSuccesfullyGeneratedInstanceCount The total of instances generated successfully [0 , InstancesPerState * COStateCount]
 	 * @return 
 	 */
-	CUSTOMIZABLEOBJECTEDITOR_API bool GenerateDeterministicSetOfInstances(TObjectPtr<UCustomizableObject> TargetCustomizableObject, const uint16 InstancesPerState, TSpscQueue<TStrongObjectPtr<UCustomizableObjectInstance>>& OutGeneratedInstances, uint32& OutSuccesfullyGeneratedInstanceCount);
+	CUSTOMIZABLEOBJECTEDITOR_API bool GenerateDeterministicSetOfInstances(UCustomizableObject& TargetCustomizableObject, const uint16 InstancesPerState, TSpscQueue<TStrongObjectPtr<UCustomizableObjectInstance>>& OutGeneratedInstances, uint32& OutSuccesfullyGeneratedInstanceCount);
 
 	
 	/**

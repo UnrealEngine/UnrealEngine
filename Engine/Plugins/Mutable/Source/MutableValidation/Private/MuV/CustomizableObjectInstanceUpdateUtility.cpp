@@ -12,16 +12,15 @@
 #include "Components/SkeletalMeshComponent.h"
 
 
-bool FCustomizableObjectInstanceUpdateUtility::UpdateInstance(UCustomizableObjectInstance* InInstance)
+bool FCustomizableObjectInstanceUpdateUtility::UpdateInstance(UCustomizableObjectInstance& InInstance)
 {
 	LLM_SCOPE_BYNAME(TEXT("FCustomizableObjectInstanceUpdateUtility/UpdateInstance"));
 	const FScopedLogSection UpdateSection (EMutableLogSection::Update);	
 	
-	check (InInstance);
 	check (ComponentsBeingUpdated.IsEmpty());
 	
 	// Cache the instance being updated for reference once in the update end callback
-	Instance = TStrongObjectPtr(InInstance);
+	Instance = TStrongObjectPtr(&InInstance);
 	
 	// Schedule the update of the COI
 	{

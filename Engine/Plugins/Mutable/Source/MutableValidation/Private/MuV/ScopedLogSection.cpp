@@ -1,30 +1,46 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+
 #include "ScopedLogSection.h"
 #include "Logging/LogMacros.h"
-//#include "UObject/Class.h"
+#include "UObject/NameTypes.h"
+
 
 DECLARE_LOG_CATEGORY_EXTERN(LogMutableValidation, Log, All);
 DEFINE_LOG_CATEGORY(LogMutableValidation);
 
 
-FScopedLogSection::FScopedLogSection(EMutableLogSection Section)
+FScopedLogSection::FScopedLogSection(EMutableLogSection Section, const FName& InSectionTarget)
 {
-	// Two scopes can not be active at the same time (not handled at the parsing level)
-	check(CurrentSection == EMutableLogSection::Undefined);
-	
-	UE_LOG(LogMutableValidation,Log,TEXT(" SECTION START : %s "), *GetLogSectionName(Section));
-	
 	// Set the current section handled by this object
 	CurrentSection = Section;
+
+	// Cache the name of the current target. Will only be displayed for sections of type Object.
+	if (!InSectionTarget.IsNone())
+	{
+		SectionObject = InSectionTarget;
+	}
+
+	if (CurrentSection == EMutableLogSection::Object)
+	{
+		UE_LOG(LogMutableValidation, Log, TEXT(" SECTION START : %s - [%s] "), *GetLogSectionName(CurrentSection), *SectionObject.ToString());
+	}
+	else
+	{
+		UE_LOG(LogMutableValidation, Log, TEXT(" SECTION START : %s "), *GetLogSectionName(CurrentSection));
+	}
 }
 
 
 FScopedLogSection::~FScopedLogSection()
 {
-	// You are trying to close a section that is already closed. This should not be possible as we handle it in this objects
-	check(CurrentSection != EMutableLogSection::Undefined);
-	
-	UE_LOG(LogMutableValidation,Log,TEXT(" SECTION END : %s "), *GetLogSectionName(CurrentSection));
+	if (CurrentSection == EMutableLogSection::Object)
+	{
+		UE_LOG(LogMutableValidation, Log, TEXT(" SECTION END : %s - [%s] "), *GetLogSectionName(CurrentSection), *SectionObject.ToString());
+	}
+	else
+	{
+		UE_LOG(LogMutableValidation, Log, TEXT(" SECTION END : %s "), *GetLogSectionName(CurrentSection));
+	}
 	
 	// Set the current section to none (undefined)
 	CurrentSection = EMutableLogSection::Undefined;
@@ -50,6 +66,9 @@ FString FScopedLogSection::GetLogSectionName(EMutableLogSection Section) const
 	 case EMutableLogSection::Bake:
 	 	Output = TEXT("bake");
  		break;
+	 case EMutableLogSection::Object:
+	 	Output = TEXT("object");
+	 	break;
 	 default:
 	 	checkNoEntry();
 	 	break;

@@ -20,7 +20,7 @@ public:
 	 * @param InInstance Instance to be compiled
 	 * @return True if the update was successful and false otherwise
 	 */
-	bool UpdateInstance(UCustomizableObjectInstance* InInstance);
+	bool UpdateInstance(UCustomizableObjectInstance& InInstance);
 	
 
 private:

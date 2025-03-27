@@ -86,7 +86,7 @@ int32 UCOIBakingTestCommandlet::Main(const FString& Params)
 	UCustomizableObject* InstanceCustomizableObject = TargetInstance->GetCustomizableObject();
 	if (!InstanceCustomizableObject)
 	{
-		UE_LOG(LogMutable,Error,TEXT("The instance %s does not have a CO to compile : Exitting commandlet."), *TargetInstance->GetName());
+		UE_LOG(LogMutable,Error,TEXT("The instance %s does not have a CO to compile : Exiting commandlet."), *TargetInstance->GetName());
 		return 1;
 	}
 	
@@ -97,7 +97,7 @@ int32 UCOIBakingTestCommandlet::Main(const FString& Params)
 	CompilationOptions.bUseDiskCompilation = false;
 
 	TSharedRef<FCustomizableObjectCompilationUtility> CompilationUtility = MakeShared<FCustomizableObjectCompilationUtility>();
-	if( !CompilationUtility->CompileCustomizableObject(InstanceCustomizableObject, true, &CompilationOptions ))
+	if(!CompilationUtility->CompileCustomizableObject(*InstanceCustomizableObject, true, &CompilationOptions ))
 	{
 		UE_LOG(LogMutable,Error,TEXT("Failed to compile the target CO. Exiting commandlet."));
 		return 1;
@@ -135,7 +135,7 @@ int32 UCOIBakingTestCommandlet::Main(const FString& Params)
 		// Check the end status of the instance update
 		if (!bWasInstanceUpdateSuccessful)
 		{
-			UE_LOG(LogMutable,Error,TEXT("Failed to successfully update the target COI. Exiting commandlet."));
+			UE_LOG(LogMutable, Error, TEXT("Failed to successfully update the target COI. Exiting commandlet."));
 			return 1;
 		}
 	}
@@ -161,7 +161,7 @@ int32 UCOIBakingTestCommandlet::Main(const FString& Params)
 			UE_LOG(LogMutable,Warning,TEXT("The directory with path  \" %s \" does already exist. This may be produced by an incompelte execution of a previous test. Clearing it out before continuing..."), *GlobalBakingDirectory);
 			if (!IFileManager::Get().DeleteDirectory(*GlobalBakingDirectory,false,true))
 			{
-				UE_LOG(LogMutable,Error,TEXT("Failed to deleta baking directory at path \" %s \"."), *GlobalBakingDirectory);
+				UE_LOG(LogMutable,Error,TEXT("Failed to delete the baking directory at path \" %s \"."), *GlobalBakingDirectory);
 				return 1;
 			}
 		}

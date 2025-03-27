@@ -16,13 +16,12 @@
 #include "HAL/FileManager.h"
 
 
-bool FCustomizableObjectCompilationUtility::CompileCustomizableObject(UCustomizableObject* InCustomizableObject, const bool bShouldLogMutableLogs /* = true */, const FCompilationOptions* InCompilationOptionsOverride  /* nullptr */)
+bool FCustomizableObjectCompilationUtility::CompileCustomizableObject(UCustomizableObject& InCustomizableObject, const bool bShouldLogMutableLogs /* = true */, const FCompilationOptions* InCompilationOptionsOverride  /* nullptr */)
 {
 	LLM_SCOPE_BYNAME(TEXT("FCustomizableObjectCompilationUtility/Compile"));
 	const FScopedLogSection CompilationSection (EMutableLogSection::Compilation);	
-	check(InCustomizableObject);
 	
-	CustomizableObject = TStrongObjectPtr(InCustomizableObject);
+	CustomizableObject = TStrongObjectPtr(&InCustomizableObject);
 	
 	// Handle the overriding of the compilation configuration of the CO ------------------------------------------------------------------------------
 	
@@ -36,7 +35,7 @@ bool FCustomizableObjectCompilationUtility::CompileCustomizableObject(UCustomiza
 	}
 	else
 	{
-		CompilationOptions = InCustomizableObject->GetPrivate()->GetCompileOptions();
+		CompilationOptions = CustomizableObject->GetPrivate()->GetCompileOptions();
 		UE_LOG(LogMutable,Display,TEXT("Compiling CO using it's own compilation options."));
 	}
 
@@ -44,7 +43,7 @@ bool FCustomizableObjectCompilationUtility::CompileCustomizableObject(UCustomiza
 	// Mutable is able to run without one but we want to be explicit in the context of testing.
 	if (!CompilationOptions.TargetPlatform)
 	{
-		UE_LOG(LogMutable, Error, TEXT("The compilation of the %s model could not be started : No explicit platform was provided."), *InCustomizableObject->GetName());
+		UE_LOG(LogMutable, Error, TEXT("The compilation of the %s model could not be started : No explicit platform was provided."), *CustomizableObject->GetName());
 		return false;
 	}
 
@@ -108,7 +107,7 @@ bool FCustomizableObjectCompilationUtility::CompileCustomizableObject(UCustomiza
 		
 		UE_LOG(LogMutable,Display,TEXT("Compiling Customizable Object..."));
 		
-		TSharedRef<FCompilationRequest> CompileRequest = MakeShared<FCompilationRequest>(*InCustomizableObject);
+		TSharedRef<FCompilationRequest> CompileRequest = MakeShared<FCompilationRequest>(*CustomizableObject);
 		CompileRequest->bSilentCompilation = false;
 		CompileRequest->Options = CompilationOptions;
 		
@@ -149,7 +148,7 @@ bool FCustomizableObjectCompilationUtility::CompileCustomizableObject(UCustomiza
 
 		// Report the time we took to run the compilation
 		const double CompilationEndSeconds = FPlatformTime::Seconds() - CompilationStartSeconds;
-		UE_LOG(LogMutable, Display, TEXT("The compilation of the %s CO model took %f seconds."), *InCustomizableObject->GetName(), CompilationEndSeconds);
+		UE_LOG(LogMutable, Display, TEXT("The compilation of the %s CO model took %f seconds."), *CustomizableObject->GetName(), CompilationEndSeconds);
 		if (bShouldLogMutableLogs)
 		{
 			UE_LOG(LogMutable, Log, TEXT("(double) model_compile_time_ms : %f "), CompilationEndSeconds * 1000);

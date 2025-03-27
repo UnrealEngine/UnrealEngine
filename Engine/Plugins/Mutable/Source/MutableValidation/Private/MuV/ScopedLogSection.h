@@ -2,6 +2,8 @@
 #pragma once
 
 #include  "HAL/Platform.h"
+#include "UObject/NameTypes.h"
+
 
 class FString;
 
@@ -12,9 +14,12 @@ class FString;
 enum class EMutableLogSection : uint8
 {
 	Undefined = 0,
+	
 	Compilation,
 	Update,
-	Bake
+	Bake,
+	
+	Object,
 };
 
 
@@ -24,7 +29,7 @@ enum class EMutableLogSection : uint8
 class FScopedLogSection
 {
 public:
-	FScopedLogSection(EMutableLogSection Section);
+	FScopedLogSection(EMutableLogSection Section, const FName& SectionTarget = FName());
 	~FScopedLogSection();
 
 private:
@@ -33,5 +38,8 @@ private:
 	FString GetLogSectionName(EMutableLogSection Section) const;
 	
   	/** Section that this object is currently representing */
-	static inline EMutableLogSection CurrentSection = EMutableLogSection::Undefined;
+	EMutableLogSection CurrentSection = EMutableLogSection::Undefined;
+
+	/** The object the current section is representing */
+	static inline FName SectionObject;
 };

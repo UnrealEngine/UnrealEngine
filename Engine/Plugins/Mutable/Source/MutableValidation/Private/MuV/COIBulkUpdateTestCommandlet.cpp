@@ -27,7 +27,7 @@ int32 UCOIBulkUpdateTestCommandlet::Main(const FString& Params)
 	GIsRunningUnattendedScript = true;
 
 	// Get the path where to look for the Customizable Object Instances we want to validate
-	FString InstancesPackagePath;
+	FName InstancesPackagePath;
 	{
 		if (!FParse::Value(*Params, TEXT("InstancesPackagePath="), InstancesPackagePath))
 		{
@@ -35,14 +35,14 @@ int32 UCOIBulkUpdateTestCommandlet::Main(const FString& Params)
 			return 1;
 		}
 
-		if (InstancesPackagePath.IsEmpty())
+		if (InstancesPackagePath.IsNone())
 		{
 			UE_LOG(LogMutable,Error,TEXT("The path to scan can not be empty"))
 			return 1;
 		}
 	}
 
-	UE_LOG(LogMutable, Log, TEXT("(string) instance_search_path : %s "), *InstancesPackagePath);
+	UE_LOG(LogMutable, Log, TEXT("(string) instance_search_path : %s "), *InstancesPackagePath.ToString());
 	
 	// Load the asset registry system so we can proceed without issues
 	PrepareAssetRegistry();
@@ -50,20 +50,8 @@ int32 UCOIBulkUpdateTestCommandlet::Main(const FString& Params)
 	LogGlobalSettings();
 	
 	// Cache all UAssets (find a way to not have them in memory yet, not until we need them)
-	TArray<FAssetData> FoundAssetData;
-	{
-		FARFilter Filter;
-		Filter.ClassPaths.Add(UCustomizableObjectInstance::StaticClass()->GetClassPathName());
-		Filter.PackagePaths.Add( FName(*InstancesPackagePath) );
-		Filter.bRecursivePaths = true;
-		
-		const FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(AssetRegistryConstants::ModuleName);
-		
-		UE_LOG(LogMutable,Display,TEXT("Searching for COIs to test at path : %s ."), *InstancesPackagePath);
-		AssetRegistryModule.Get().GetAssets(Filter, FoundAssetData);
-		UE_LOG(LogMutable,Display,TEXT("Search of instances completed. Found %i mutable instances to validate."), FoundAssetData.Num());
-	}
-
+	const TArray<FAssetData> FoundAssetData = FindAllAssetsAtPath(InstancesPackagePath, UCustomizableObjectInstance::StaticClass());
+	
 	// Early exit if no instances could be found for testing.
 	if (FoundAssetData.IsEmpty())
 	{
@@ -73,7 +61,7 @@ int32 UCOIBulkUpdateTestCommandlet::Main(const FString& Params)
 
 	// Get all the CO's that need compilation before proceeding
 	TMap<UCustomizableObject*, TArray<TStrongObjectPtr<UCustomizableObjectInstance>>>  MutableResources;
-	for (FAssetData& Data : FoundAssetData)
+	for (const FAssetData& Data : FoundAssetData)
 	{
 		UObject* LoadedAsset =  MutablePrivate::LoadObject(Data);
 		check (LoadedAsset);
@@ -153,28 +141,30 @@ int32 UCOIBulkUpdateTestCommandlet::Main(const FString& Params)
 		CompilationOptions.TargetPlatform = TargetCompilationPlatform;
 		
 		// Compile the current CO object
-		if (!CompilationUtility->CompileCustomizableObject(CustomizableObject, false, &CompilationOptions))	// Do not log mutable data since mongoDB will not be able to handle it correctly 
+		if (!CompilationUtility->CompileCustomizableObject(*CustomizableObject, false, &CompilationOptions))	// Do not log mutable data since mongoDB will not be able to handle it correctly 
 		{
-			UE_LOG(LogMutable,Error,TEXT("The CO %s could not be compiled succesfully. Skipping the update of all COIs that use it."), *CustomizableObjectName )
+			UE_LOG(LogMutable, Error,TEXT("The CO %s could not be compiled successfully. Skipping the update of all COIs that use it."), *CustomizableObjectName )
 			continue;
 		}
 
 		// Now that CO has been compiled proceed with the update of the instances that use it
 		const uint32 CustomizableObjectInstanceCount = ResourcesIterator->Value.Num();
-		UE_LOG(LogMutable,Display,TEXT("Starting update of the \"%u\" instances with CO : \"%s\"."), CustomizableObjectInstanceCount, *CustomizableObjectName);
+		UE_LOG(LogMutable, Display, TEXT("Starting update of the \"%u\" instances with CO : \"%s\"."), CustomizableObjectInstanceCount, *CustomizableObjectName);
 
 		// Iterate over all the COIs of the CO and update them
 		TArray<TStrongObjectPtr<UCustomizableObjectInstance>>& Instances = ResourcesIterator->Value;
 		while (!Instances.IsEmpty())
 		{
 			TStrongObjectPtr<UCustomizableObjectInstance> Instance = Instances[0];
+			check(Instance);
+			
 			Instances.RemoveAt(0);
-			UE_LOG(LogMutable,Display,TEXT("\t( %u / %u ) Processing instance : \"%s\" ."),CurrentInstanceIndex++, TotalAmountOfInstances ,*Instance->GetName());
+			UE_LOG(LogMutable, Display, TEXT("\t( %u / %u ) Processing instance : \"%s\" ."),CurrentInstanceIndex++, TotalAmountOfInstances ,*Instance->GetName());
 
 			CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS, true);
 			
 			// Update each one of the instances and notify if the update failed in any manner
-			InstanceUpdatingUtility->UpdateInstance(Instance.Get());
+			InstanceUpdatingUtility->UpdateInstance(*Instance);
 			
 			// Remove standalone flag from the instance so we can GC it while keeping other standalone objects
 			Instance->ClearFlags(EObjectFlags::RF_Standalone);
