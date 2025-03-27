@@ -52,7 +52,7 @@ static const TCHAR* GetOpenGLDebugTypeStringARB(GLenum Type)
 	}
 #ifdef GL_KHR_debug
 	{
-		static const TCHAR* TypeStrings[] =
+		static const TCHAR* KHRTypeStrings[] =
 		{
 			TEXT("Marker"),
 			TEXT("PushGroup"),
@@ -61,7 +61,7 @@ static const TCHAR* GetOpenGLDebugTypeStringARB(GLenum Type)
 
 		if (Type >= GL_DEBUG_TYPE_MARKER && Type <= GL_DEBUG_TYPE_POP_GROUP)
 		{
-			return TypeStrings[Type - GL_DEBUG_TYPE_MARKER];
+			return KHRTypeStrings[Type - GL_DEBUG_TYPE_MARKER];
 		}
 	}
 #endif
