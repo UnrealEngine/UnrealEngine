@@ -59,14 +59,12 @@ THIRD_PARTY_INCLUDES_END
     } while(false)
 
 // Same as Catch2's INTERNAL_CATCH_SECTION, but the unique variable name is
-// passed in, and fails the test if called from a closed transaction.
-#define AUTORTFM_CATCH2_SECTION(VAR_NAME, ...)                              \
-        CATCH_INTERNAL_START_WARNINGS_SUPPRESSION                           \
-        CATCH_INTERNAL_SUPPRESS_UNUSED_VARIABLE_WARNINGS                    \
-        if ( Catch::Section const& VAR_NAME =                               \
-                Catch::Section( CATCH_INTERNAL_LINEINFO, __VA_ARGS__ );     \
-                AutoRTFMCatch2::EnsureNotClosed("SECTION") && VAR_NAME)     \
-        CATCH_INTERNAL_STOP_WARNINGS_SUPPRESSION
+// passed in, and can be used in a closed transaction.
+#define AUTORTFM_CATCH2_SECTION(VAR_NAME, ...)                                           \
+    CATCH_INTERNAL_START_WARNINGS_SUPPRESSION                                            \
+    CATCH_INTERNAL_SUPPRESS_UNUSED_VARIABLE_WARNINGS                                     \
+    if (auto VAR_NAME = AutoRTFMCatch2::Section( CATCH_INTERNAL_LINEINFO, __VA_ARGS__ )) \
+    CATCH_INTERNAL_STOP_WARNINGS_SUPPRESSION
 
 #define REQUIRE( ... ) AUTORTFM_CATCH2_INTERNAL_CATCH_TEST( "REQUIRE", Catch::ResultDisposition::Normal, __VA_ARGS__ )
 #define REQUIRE_THAT( arg, matcher ) AUTORTFM_CATCH2_INTERNAL_CHECK_THAT( "REQUIRE_THAT", matcher, Catch::ResultDisposition::Normal, arg )
@@ -80,14 +78,23 @@ THIRD_PARTY_INCLUDES_END
 namespace AutoRTFMCatch2
 {
 
-inline bool EnsureNotClosed(const char* Where)
-{
-     if (AutoRTFM::IsClosed())
-     {
-        FAIL(Where << " cannot be used from a closed transaction");
-        return false;
-     }
-     return true;
-}
+// An AutoRTFM always-open wrapper around Catch::Section
+class Section {
+public:
+    UE_AUTORTFM_ALWAYS_OPEN
+    Section(Catch::SectionInfo&& Info) : Inner(std::move(Info)) {}
+
+    UE_AUTORTFM_ALWAYS_OPEN
+    Section(Catch::SourceLineInfo const& LineInfo, Catch::StringRef Name, const char* const = nullptr) : Inner(LineInfo, Name) {}
+
+    UE_AUTORTFM_ALWAYS_OPEN
+    ~Section() = default;
+
+    UE_AUTORTFM_ALWAYS_OPEN
+    explicit operator bool() const { return Inner.operator bool(); }
+
+private:
+    Catch::Section Inner;
+};
 
 } // AutoRTFMCatch2

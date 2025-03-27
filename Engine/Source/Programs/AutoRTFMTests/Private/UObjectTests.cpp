@@ -867,3 +867,416 @@ TEST_CASE("UObject.ReleaseRef")
 		});
 	}
 }
+
+TEST_CASE("TObjectPtr")
+{
+	UMyAutoRTFMTestObject* Object = NewObject<UMyAutoRTFMTestObject>();
+
+	SECTION("Construct")
+	{
+		SECTION("Commit")
+		{
+			AutoRTFM::Testing::Commit([&]
+			{
+				TObjectPtr<UMyAutoRTFMTestObject> ObjectPtr(Object);
+			});
+		}
+
+		SECTION("Abort")
+		{
+			AutoRTFM::Testing::Abort([&]
+			{
+				TObjectPtr<UMyAutoRTFMTestObject> ObjectPtr(Object);
+				AutoRTFM::AbortTransaction();
+			});
+		}
+	}
+
+	SECTION("Destruct")
+	{
+		std::optional<TObjectPtr<UMyAutoRTFMTestObject>> ObjectPtr = TObjectPtr<UMyAutoRTFMTestObject>(Object);
+		SECTION("Commit")
+		{
+			AutoRTFM::Testing::Commit([&]
+			{
+				ObjectPtr.reset();
+			});
+		}
+
+		SECTION("Abort")
+		{
+			AutoRTFM::Testing::Abort([&]
+			{
+				ObjectPtr.reset();
+				AutoRTFM::AbortTransaction();
+			});
+		}
+	}
+}
+
+TEST_CASE("FGCObject")
+{
+	struct FMyGCObject : FGCObject
+	{
+		bool bAlive = true;
+
+		~FMyGCObject()
+		{
+			REQUIRE(bAlive);
+			bAlive = false;
+		}
+
+		void AddReferencedObjects([[maybe_unused]] FReferenceCollector& Collector) override
+		{
+			REQUIRE(bAlive);
+		}
+
+		FString GetReferencerName() const override
+		{
+			REQUIRE(bAlive);
+			return {};
+		}
+	};
+
+	auto Test = [&](auto&& Callback)
+	{
+		SECTION("NonTransactional")
+		{
+			Callback();
+		}
+
+		SECTION("Commit")
+		{
+			AutoRTFM::Testing::Commit([&]
+			{
+				Callback();
+			});
+		}
+
+		SECTION("Abort")
+		{
+			AutoRTFM::Testing::Abort([&]
+			{
+				Callback();
+				AutoRTFM::AbortTransaction();
+			});
+		}
+	};
+
+	// Tests for FGCObject that is allocated on the heap.
+	SECTION("Heap")
+	{
+		SECTION("Transact(Construct, Destruct)")
+		{
+			Test([&]
+			{
+				TUniquePtr<FMyGCObject> Object = MakeUnique<FMyGCObject>();
+			});
+		}
+
+		SECTION("Transact(Construct, Unregister, Register, Destruct)")
+		{
+			Test([&]
+			{
+				TUniquePtr<FMyGCObject> Object = MakeUnique<FMyGCObject>();
+				Object->UnregisterGCObject();
+				Object->RegisterGCObject();
+			});
+		}
+
+		SECTION("Transact(Construct, Unregister, Destruct)")
+		{
+			Test([&]
+			{
+				TUniquePtr<FMyGCObject> Object = MakeUnique<FMyGCObject>();
+				Object->UnregisterGCObject();
+			});
+		}
+
+		SECTION("Transact(Construct, Register, Destruct)")
+		{
+			Test([&]
+			{
+				TUniquePtr<FMyGCObject> Object = MakeUnique<FMyGCObject>();
+				Object->RegisterGCObject();
+			});
+		}
+
+		SECTION("Transact(Construct, Register, Unregister, Destruct)")
+		{
+			Test([&]
+			{
+				TUniquePtr<FMyGCObject> Object = MakeUnique<FMyGCObject>();
+				Object->RegisterGCObject();
+				Object->UnregisterGCObject();
+			});
+		}
+
+		SECTION("Transact(Construct, Unregister, Unregister, Register, Register, Destruct)")
+		{
+			Test([&]
+			{
+				TUniquePtr<FMyGCObject> Object = MakeUnique<FMyGCObject>();
+				Object->UnregisterGCObject();
+				Object->UnregisterGCObject();
+				Object->RegisterGCObject();
+				Object->RegisterGCObject();
+			});
+		}
+
+		SECTION("Transact(Construct), Destruct")
+		{
+			TUniquePtr<FMyGCObject> Object;
+			Test([&]
+			{
+				Object = MakeUnique<FMyGCObject>();
+			});
+		}
+
+		SECTION("Construct, Transact(Destruct)")
+		{
+			TUniquePtr<FMyGCObject> Object = MakeUnique<FMyGCObject>();
+			Test([&]
+			{
+				Object.Reset();
+			});
+		}
+
+		SECTION("Construct, Transact(Unregister), Destruct")
+		{
+			TUniquePtr<FMyGCObject> Object = MakeUnique<FMyGCObject>();
+			Test([&]
+			{
+				Object->UnregisterGCObject();
+			});
+		}
+
+		SECTION("Construct, Transact(Unregister, Register), Destruct")
+		{
+			TUniquePtr<FMyGCObject> Object = MakeUnique<FMyGCObject>();
+			Test([&]
+			{
+				Object->UnregisterGCObject();
+				Object->RegisterGCObject();
+			});
+		}
+
+		SECTION("Construct, Transact(Unregister, Destruct)")
+		{
+			TUniquePtr<FMyGCObject> Object = MakeUnique<FMyGCObject>();
+			Test([&]
+			{
+				Object->UnregisterGCObject();
+				Object.Reset();
+			});
+		}
+
+		SECTION("Construct, Transact(Unregister, Register, Destruct)")
+		{
+			TUniquePtr<FMyGCObject> Object = MakeUnique<FMyGCObject>();
+			Test([&]
+			{
+				Object->UnregisterGCObject();
+				Object->RegisterGCObject();
+				Object.Reset();
+			});
+		}
+
+		SECTION("Construct, Transact(Unregister, Transact(Register)), Destruct")
+		{
+			TUniquePtr<FMyGCObject> Object = MakeUnique<FMyGCObject>();
+			Test([&]
+			{
+				Object->UnregisterGCObject();
+				Test([&]
+				{
+					Object->RegisterGCObject();
+				});
+			});
+		}
+
+		SECTION("Construct, Transact(Unregister, Register, Transact(Unregister)), Destruct")
+		{
+			TUniquePtr<FMyGCObject> Object = MakeUnique<FMyGCObject>();
+			Test([&]
+			{
+				Object->UnregisterGCObject();
+				Object->RegisterGCObject();
+				Test([&]
+				{
+					Object->UnregisterGCObject();
+				});
+			});
+		}
+
+		SECTION("Construct, Transact(Unregister, Transact(Register), Destruct)")
+		{
+			TUniquePtr<FMyGCObject> Object = MakeUnique<FMyGCObject>();
+			Test([&]
+			{
+				Object->UnregisterGCObject();
+				Test([&]
+				{
+					Object->RegisterGCObject();
+				});
+				Object.Reset();
+			});
+		}
+
+		SECTION("Construct, Transact(Unregister, Register, Transact(Unregister), Destruct)")
+		{
+			TUniquePtr<FMyGCObject> Object = MakeUnique<FMyGCObject>();
+			Test([&]
+			{
+				Object->UnregisterGCObject();
+				Object->RegisterGCObject();
+				Test([&]
+				{
+					Object->UnregisterGCObject();
+				});
+				Object.Reset();
+			});
+		}
+	}
+
+	// Tests for FGCObject that is allocated within the transaction's stack.
+	SECTION("Stack")
+	{
+		SECTION("Transact(Construct, Destruct)")
+		{
+			Test([&]
+			{
+				FMyGCObject MyGCObject;
+			});
+		}
+
+		SECTION("Transact(Construct, Unregister, Destruct)")
+		{
+			Test([&]
+			{
+				FMyGCObject MyGCObject;
+				MyGCObject.UnregisterGCObject();
+			});
+		}
+
+		SECTION("Transact(Construct, Unregister, Unregister, Destruct)")
+		{
+			Test([&]
+			{
+				FMyGCObject MyGCObject;
+				MyGCObject.UnregisterGCObject();
+				MyGCObject.UnregisterGCObject();
+				MyGCObject.RegisterGCObject();
+			});
+		}
+
+		SECTION("Transact(Construct, Unregister, Register, Destruct)")
+		{
+			Test([&]
+			{
+				FMyGCObject MyGCObject;
+				MyGCObject.UnregisterGCObject();
+				MyGCObject.RegisterGCObject();
+			});
+		}
+
+		SECTION("Transact(Construct, Register, Register, Destruct)")
+		{
+			Test([&]
+			{
+				FMyGCObject MyGCObject;
+				MyGCObject.RegisterGCObject();
+				MyGCObject.RegisterGCObject();
+			});
+		}
+
+		SECTION("Transact(Construct, Register, Unregister, Register, Destruct)")
+		{
+			Test([&]
+			{
+				FMyGCObject MyGCObject;
+				MyGCObject.RegisterGCObject();
+				MyGCObject.UnregisterGCObject();
+				MyGCObject.RegisterGCObject();
+			});
+		}
+
+		SECTION("Transact(Construct, Transact(Unregister, Register), Destruct)")
+		{
+			Test([&]
+			{
+				FMyGCObject MyGCObject;
+				Test([&]
+				{
+					MyGCObject.UnregisterGCObject();
+					MyGCObject.RegisterGCObject();
+				});
+			});
+		}
+
+		SECTION("Transact(Construct, Unregister, Transact(Register), Destruct)")
+		{
+			Test([&]
+			{
+				FMyGCObject MyGCObject;
+				MyGCObject.UnregisterGCObject();
+				Test([&]
+				{
+					MyGCObject.RegisterGCObject();
+				});
+			});
+		}
+
+		SECTION("Transact(Construct, Transact(Unregister), Register, Destruct)")
+		{
+			Test([&]
+			{
+				FMyGCObject MyGCObject;
+				Test([&]
+				{
+					MyGCObject.UnregisterGCObject();
+				});
+				MyGCObject.RegisterGCObject();
+			});
+		}
+
+		SECTION("Construct, Transact(Destruct)")
+		{
+			std::optional<FMyGCObject> MyGCObject{FMyGCObject{}};
+			Test([&]
+			{
+				MyGCObject.reset();
+			});
+		}
+
+		SECTION("Transact(Construct), Destruct")
+		{
+			std::optional<FMyGCObject> MyGCObject;
+			Test([&]
+			{
+				MyGCObject = FMyGCObject{};
+			});
+		}
+
+		SECTION("Construct, Transact(Unregister, Destruct)")
+		{
+			std::optional<FMyGCObject> MyGCObject{FMyGCObject{}};
+			Test([&]
+			{
+				MyGCObject->UnregisterGCObject();
+				MyGCObject.reset();
+			});
+		}
+
+		SECTION("Transact(Construct, Unregister), Destruct")
+		{
+			std::optional<FMyGCObject> MyGCObject;
+			Test([&]
+			{
+				MyGCObject = FMyGCObject{};
+				MyGCObject->UnregisterGCObject();
+			});
+		}
+	}
+}
+

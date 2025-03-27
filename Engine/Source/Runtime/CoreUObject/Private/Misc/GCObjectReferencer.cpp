@@ -4,6 +4,7 @@
 	GCObjectReferencer.cpp: Implementation of UGCObjectReferencer
 =============================================================================*/
 
+#include "AutoRTFM/AutoRTFM.h"
 #include "CoreMinimal.h"
 #include "Misc/ScopeLock.h"
 #include "UObject/ObjectMacros.h"
@@ -80,12 +81,24 @@ void UGCObjectReferencer::AddObject(FGCObject* Object)
 {
 	check(Object);
 	check(GObjUnhashUnreachableIsInProgress || GObjIncrementalPurgeIsInProgress || !IsGarbageCollectingAndLockingUObjectHashTables());
-	
-	FScopeLock ReferencedObjectsLock(&Impl->ReferencedObjectsCritical);
-	TArray<FGCObject*>& ReferencedObjects = Object->bCanMakeInitialReferences ? Impl->InitialReferencedObjects : Impl->RemainingReferencedObjects; 
-	// Make sure there are no duplicates. Should be impossible...
-	checkSlow(!ReferencedObjects.Contains(Object));
-	ReferencedObjects.Add(Object);
+
+	TArray<FGCObject*>* ReferencedObjects = Object->bCanMakeInitialReferences ? &Impl->InitialReferencedObjects : &Impl->RemainingReferencedObjects;
+
+	UE_AUTORTFM_OPEN
+	{
+		FScopeLock ReferencedObjectsLock(&Impl->ReferencedObjectsCritical);
+		// Make sure there are no duplicates. Should be impossible...
+		checkSlow(!ReferencedObjects->Contains(Object));
+		ReferencedObjects->Add(Object);
+	};
+
+	// Remove the object on abort.
+	UE_AUTORTFM_ONABORT(this, Object, ReferencedObjects)
+	{
+		FScopeLock ReferencedObjectsLock(&Impl->ReferencedObjectsCritical);
+		int32 NumRemoved = ReferencedObjects->RemoveSingleSwap(Object);
+		check(NumRemoved == 1);
+	};
 
 #if WITH_EDITORONLY_DATA
 	OnGCObjectAdded.Broadcast(Object);
@@ -97,10 +110,21 @@ void UGCObjectReferencer::RemoveObject(FGCObject* Object)
 	check(Object);
 	check(GObjUnhashUnreachableIsInProgress || GObjIncrementalPurgeIsInProgress || !IsGarbageCollectingAndLockingUObjectHashTables());
 	
-	FScopeLock ReferencedObjectsLock(&Impl->ReferencedObjectsCritical);
-	TArray<FGCObject*>& ReferencedObjects = Object->bCanMakeInitialReferences ? Impl->InitialReferencedObjects : Impl->RemainingReferencedObjects; 
-	int32 NumRemoved = ReferencedObjects.RemoveSingleSwap(Object);
-	check(NumRemoved == 1);
+	TArray<FGCObject*>* ReferencedObjects = Object->bCanMakeInitialReferences ? &Impl->InitialReferencedObjects : &Impl->RemainingReferencedObjects;
+
+	UE_AUTORTFM_OPEN
+	{
+		FScopeLock ReferencedObjectsLock(&Impl->ReferencedObjectsCritical);
+		int32 NumRemoved = ReferencedObjects->RemoveSingleSwap(Object);
+		check(NumRemoved == 1);
+	};
+
+	// Re-add the object on abort.
+	UE_AUTORTFM_ONABORT(this, Object, ReferencedObjects)
+	{
+		FScopeLock ReferencedObjectsLock(&Impl->ReferencedObjectsCritical);
+		ReferencedObjects->Add(Object);
+	};
 }
 
 bool UGCObjectReferencer::GetReferencerName(UObject* Object, FString& OutName, bool bOnlyIfAddingReferenced) const
@@ -255,6 +279,7 @@ UGCObjectReferencer* FGCObject::GGCObjectReferencer = nullptr;
 // works around a Linux/.so undefined typeinfo link error for plugins using -frtti
 const TCHAR* FGCObject::UnknownGCObjectName = UE::GC::UnknownGCObjectName.GetData();
 
+UE_AUTORTFM_ALWAYS_OPEN
 void FGCObject::StaticInit()
 {
 	if (GGCObjectReferencer == nullptr)
@@ -271,17 +296,7 @@ void FGCObject::RegisterGCObject()
 	{
 		StaticInit();
 
-		// Add this instance to the referencer's list
-		UE_AUTORTFM_OPEN
-		{
-			GGCObjectReferencer->AddObject(this);
-		};
-
-		// But if we abort, we don't want to leave a dangling reference!
-		UE_AUTORTFM_ONABORT(this)
-		{
-			GGCObjectReferencer->RemoveObject(this);
-		};
+		GGCObjectReferencer->AddObject(this);
 
 		bReferenceAdded = true;
 	}
@@ -294,6 +309,7 @@ void FGCObject::UnregisterGCObject()
 	if (GGCObjectReferencer && bReferenceAdded)
 	{
 		GGCObjectReferencer->RemoveObject(this);
+
 		bReferenceAdded = false;
 	}
 }

@@ -993,18 +993,18 @@ extern "C" UE_AUTORTFM_NOAUTORTFM void autortfm_unregister_open_to_closed_functi
 
 extern "C" bool autortfm_is_on_current_transaction_stack(void* Ptr)
 {
-	if (!FContext::Get()->IsTransactional())
+	if (FContext* Context = FContext::Get())
 	{
-		return false;
+		if (!Context->IsTransactional())
+		{
+			return false;
+		}
+		if (FTransaction* CurrentTransaction = Context->GetCurrentTransaction())
+		{
+			return CurrentTransaction->IsOnStack(Ptr);
+		}
 	}
-	else if (FTransaction* CurrentTransaction = FContext::Get()->GetCurrentTransaction())
-	{
-		return CurrentTransaction->IsOnStack(Ptr);
-	}
-	else
-	{
-		return false;
-	}
+	return false;
 }
 
 void ForTheRuntime::Initialize(const ForTheRuntime::FExternAPI& ExternAPI)
