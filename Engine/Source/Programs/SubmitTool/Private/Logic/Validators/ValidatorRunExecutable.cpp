@@ -110,9 +110,11 @@ bool FValidatorRunExecutable::Activate()
 		bIsValidSetup = false;
 	}
 
-	FValidatorRunExecutableDefinition* ModifyableDefinition = const_cast<FValidatorRunExecutableDefinition*>(TypedDefinition);
+	FValidatorRunExecutableDefinition* ModifiableDefinition = const_cast<FValidatorRunExecutableDefinition*>(TypedDefinition);
 
-	ModifyableDefinition->ExecutablePath = FConfiguration::SubstituteAndNormalizeFilename(TypedDefinition->ExecutablePath);
+	ModifiableDefinition->ExecutablePath = FConfiguration::SubstituteAndNormalizeFilename(TypedDefinition->ExecutablePath);
+	ModifiableDefinition->BuiltRegexError = MakeShared<FRegexPattern>(ModifiableDefinition->RegexErrorParsing, ERegexPatternFlags::CaseInsensitive);
+	ModifiableDefinition->BuiltRegexWarning = MakeShared<FRegexPattern>(ModifiableDefinition->RegexWarningParsing, ERegexPatternFlags::CaseInsensitive);
 
 	static TArray<FString> ValidExtensions =
 	{
@@ -259,8 +261,7 @@ bool FValidatorRunExecutable::IsLineAnError(const FString& InLine)
 	}
 
 	{
-		FRegexPattern Pattern = FRegexPattern(TypedDefinition->RegexErrorParsing, ERegexPatternFlags::CaseInsensitive);
-		FRegexMatcher Regex = FRegexMatcher(Pattern, InLine);
+		FRegexMatcher Regex = FRegexMatcher(*TypedDefinition->BuiltRegexError, InLine);
 		if(Regex.FindNext())
 		{
 			return true;
@@ -269,8 +270,7 @@ bool FValidatorRunExecutable::IsLineAnError(const FString& InLine)
 
 	if(Definition->bTreatWarningsAsErrors)
 	{
-		FRegexPattern Pattern = FRegexPattern(TypedDefinition->RegexWarningParsing, ERegexPatternFlags::CaseInsensitive);
-		FRegexMatcher Regex = FRegexMatcher(Pattern, InLine);
+		FRegexMatcher Regex = FRegexMatcher(*TypedDefinition->BuiltRegexWarning, InLine);
 		if(Regex.FindNext())
 		{
 			return true;

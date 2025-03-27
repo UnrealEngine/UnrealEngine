@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "UObject/Class.h"
+#include "Internationalization/Regex.h"
 
 #include "ValidatorDefinition.generated.h"
 
@@ -270,11 +271,16 @@ struct FValidatorRunExecutableDefinition : public FValidatorDefinition
 	UPROPERTY()
 	FString RegexErrorParsing = TEXT("^(?!.*(?:Display: |Warning: |Log: )).*( error |error:).*$");
 
+	TSharedPtr<FRegexPattern> BuiltRegexError;
+
 	///
 	///	Regex for identifying warnings from the output of a process
 	/// 
 	UPROPERTY()
 	FString RegexWarningParsing = TEXT("^(?!.*(?:Display: |Log: ).*( warning |warning:).*$");
+
+	TSharedPtr<FRegexPattern> BuiltRegexWarning;
+
 };
 
 
