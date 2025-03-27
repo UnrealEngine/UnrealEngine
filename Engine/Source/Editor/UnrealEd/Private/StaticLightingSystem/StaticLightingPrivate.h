@@ -411,7 +411,7 @@ private:
 	int32 NextVisibilityId;
 
 	/** Lighting comes in various stages (amortized, async, etc.), we track them here. */
-	enum LightingStage
+	enum class LightingStage
 	{
 		NotRunning,
 		Startup,
