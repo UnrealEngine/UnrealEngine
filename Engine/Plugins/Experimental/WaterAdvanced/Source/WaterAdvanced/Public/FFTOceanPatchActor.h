@@ -32,9 +32,5 @@ public:
 
 	virtual void PostLoad() override;
 
-	void Initialize(UWorld *InWorld);
-	bool IsInitialized() { return bIsInitialized; }
-
-private:
-	bool bIsInitialized;
+	void Initialize();
 };

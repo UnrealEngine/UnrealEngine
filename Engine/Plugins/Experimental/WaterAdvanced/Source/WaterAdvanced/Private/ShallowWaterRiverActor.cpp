@@ -23,7 +23,6 @@
 
 #include "TextureResource.h"
 #include "ShallowWaterCommon.h"
-#include "FFTOceanPatchSubsystem.h"
 #include "Engine/World.h"
 #include "Engine/Texture2D.h"
 #include "Math/Float16Color.h"
@@ -71,33 +70,33 @@ UShallowWaterRiverComponent::UShallowWaterRiverComponent(const FObjectInitialize
 
 TObjectPtr<AFFTOceanPatchActor> UShallowWaterRiverComponent::FindOrCreateFFTOceanPatchSingleton(UWorld* World)
 {
-	if (World != nullptr)
-	{
-		UFFTOceanPatchSubsystem *OceanPatchSubsystem = World->GetSubsystem<UFFTOceanPatchSubsystem>();
-
-		if (OceanPatchSubsystem != nullptr)
-		{
-			TObjectPtr<AFFTOceanPatchActor> OceanPatchActor = OceanPatchSubsystem->GetFFTOceanPatchActor(World);
-			if (OceanPatchActor != nullptr)
-			{
-				return OceanPatchActor;
-			}
-			else
-			{
-				UE_LOG(LogShallowWater, Warning, TEXT("No valid FFT ocean patch actor."));	
-			}
-		}
-		else
-		{
-			UE_LOG(LogShallowWater, Warning, TEXT("No valid FFT ocean patch subsystem."));	
-		}
-	}
-	else
+	AFFTOceanPatchActor* Actor = nullptr;
+	if (!World)
 	{
 		UE_LOG(LogShallowWater, Warning, TEXT("No valid World."));
 	}
+	else
+	{
+		const TActorIterator<AFFTOceanPatchActor> ActorIterator(World);
+		if (ActorIterator)
+		{
+			Actor = *ActorIterator;
+		}
+		else
+		{
+			FActorSpawnParameters SpawnInfo;
+			SpawnInfo.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+			Actor = World->SpawnActor<AFFTOceanPatchActor>(SpawnInfo);
+			
+			Actor->PostLoad();
+		}
 
-	return nullptr;
+		if (!Actor)
+		{
+			UE_LOG(LogShallowWater, Warning, TEXT("No singleton actor could be found or created."));
+		}
+	}
+	return TObjectPtr<AFFTOceanPatchActor>(Actor);
 }
 
 void UShallowWaterRiverComponent::PostLoad()

@@ -32,7 +32,7 @@
 #include "LevelInstance/LevelInstanceSubsystem.h"
 
 AFFTOceanPatchActor::AFFTOceanPatchActor(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer), bIsInitialized(false)
+	: Super(ObjectInitializer)
 {	
 	SetHidden(false);
 }
@@ -40,55 +40,37 @@ AFFTOceanPatchActor::AFFTOceanPatchActor(const FObjectInitializer& ObjectInitial
 void AFFTOceanPatchActor::PostLoad()
 {
 	Super::PostLoad();
-}
-
-void AFFTOceanPatchActor::Initialize(UWorld *InWorld)
-{	
-	bIsInitialized = false;
 
 	if (NiagaraOceanSimulation == nullptr)
 	{
 		NiagaraOceanSimulation = LoadObject<UNiagaraSystem>(nullptr, TEXT("/WaterAdvanced/Niagara/Systems/Grid2D_OceanPatch.Grid2D_OceanPatch"));
 	}
-	else
-	{
-		UE_LOG(LogShallowWater, Warning, TEXT("AFFTOceanPatchActor::PostLoad - No valid FFT ocean patch system to use."));	
-	}
 
 	if (FFTOceanSystem == nullptr)
 	{
-		FFTOceanSystem = UNiagaraFunctionLibrary::SpawnSystemAtLocation(InWorld, NiagaraOceanSimulation,
-			FVector(0,0,0), FRotator::ZeroRotator, FVector::OneVector, false,
-			false,
-			ENCPoolMethod::None, false);
-		
-		if (FFTOceanSystem == nullptr)
-		{
-			UE_LOG(LogShallowWater, Warning, TEXT("AFFTOceanPatchActor::PostLoad - Cannot spawn fft ocean system"));	
-			return;
-		}
-
-		if (InWorld && InWorld->bIsWorldInitialized)
+		FFTOceanSystem = NewObject<UNiagaraComponent>(this, NAME_None, RF_Public);	
+	
+		if (GetWorld() && GetWorld()->bIsWorldInitialized)
 		{
 			if (!FFTOceanSystem->IsRegistered())
 			{
-				FFTOceanSystem->RegisterComponentWithWorld(InWorld);
+				FFTOceanSystem->RegisterComponentWithWorld(GetWorld());
 			}
-		}
-		else
-		{
-			UE_LOG(LogShallowWater, Warning, TEXT("AFFTOceanPatchActor::PostLoad - World not initialized"));	
-			return;
 		}
 	}
 
+	Initialize();
+}
+
+void AFFTOceanPatchActor::Initialize()
+{		
 	FFTOceanSystem->SetVisibleFlag(true);
 	FFTOceanSystem->SetAsset(NiagaraOceanSimulation);
 
 	OceanNormalRT = NewObject<UTextureRenderTarget2D>(this, NAME_None, RF_Transient);
 	OceanNormalRT->InitAutoFormat(1, 1);
 	FFTOceanSystem->SetVariableTextureRenderTarget(FName("OceanNormalRT"), OceanNormalRT);
+	FFTOceanSystem->ReinitializeSystem();
+	FFTOceanSystem->ResetSystem();
 	FFTOceanSystem->Activate();
-
-	bIsInitialized = true;
 }
