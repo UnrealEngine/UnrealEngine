@@ -30,6 +30,13 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Settings")
 	FName OriginRole = UE::PoseSearch::DefaultRole;
 
+	// Experimental, this feature might be removed without warning, not for production use
+   	// During pose selection if the distance between query versus candidate poses for this 
+   	// distance channel is greater than MaxDistance the candidate will be discarded.
+   	// the filtering will be enabled only for MaxDistance > 0
+   	UPROPERTY(EditAnywhere, Category = "Experimental|Filter")
+   	float MaxDistance = 0.f;
+	
 #if WITH_EDITORONLY_DATA
 	UPROPERTY(EditAnywhere, Category = "Settings")
 	float Weight = 1.f;
@@ -91,6 +98,12 @@ public:
 
 	virtual EPermutationTimeType GetPermutationTimeType() const override { return PermutationTimeType; }
 	virtual void AddDependentChannels(UPoseSearchSchema* Schema) const override;
+	
+	// IPoseSearchFilter interface
+	// Experimental, this feature might be removed without warning, not for production use
+	virtual bool IsFilterActive() const override { return MaxDistance > 0.f; }
+	// Experimental, this feature might be removed without warning, not for production use
+	virtual bool IsFilterValid(TConstArrayView<float> PoseValues, TConstArrayView<float> QueryValues, int32 PoseIdx, const UE::PoseSearch::FPoseMetadata& Metadata) const override;
 
 #if ENABLE_DRAW_DEBUG
 	virtual void DebugDraw(const UE::PoseSearch::FDebugDrawParams& DrawParams, TConstArrayView<float> PoseVector) const override;

@@ -53,6 +53,17 @@ void UPoseSearchFeatureChannel_Distance::AddDependentChannels(UPoseSearchSchema*
 	}
 }
 
+bool UPoseSearchFeatureChannel_Distance::IsFilterValid(TConstArrayView<float> PoseValues, TConstArrayView<float> QueryValues, int32 PoseIdx, const UE::PoseSearch::FPoseMetadata& Metadata) const
+{
+	using namespace UE::PoseSearch;
+	const float Pose = FFeatureVectorHelper::DecodeFloat(PoseValues, ChannelDataOffset);
+	const float Query = FFeatureVectorHelper::DecodeFloat(QueryValues, ChannelDataOffset);
+
+	check(MaxDistance > 0.f);
+
+	return FMath::Abs(Pose - Query) <= MaxDistance;
+}
+
 void UPoseSearchFeatureChannel_Distance::BuildQuery(UE::PoseSearch::FSearchContext& SearchContext) const
 {
 	using namespace UE::PoseSearch;
