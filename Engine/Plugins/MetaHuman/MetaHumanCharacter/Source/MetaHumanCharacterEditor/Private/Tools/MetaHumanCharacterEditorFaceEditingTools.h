@@ -299,6 +299,9 @@ protected:
 	virtual const FText GetCommandChangeDescription() const override;
 	virtual const FText GetCommandChangeIntermediateDescription() const override;
 	virtual TArray<FVector3f> GetManipulatorPositions() override;
+	virtual UStaticMesh* GetManipulatorMesh() const override;
+	virtual float GetManipulatorScale() const override;
+	virtual UMaterialInterface* GetManipulatorMaterial() const override;
 	virtual TArray<FVector3f> TranslateManipulator(int32 InManipulatorIndex, const FVector3f& InDelta) override;
 	//~End UMetaHumanCharacterEditorFaceEditingTool interface
 
@@ -309,6 +312,8 @@ protected:
 	/** An array of static mesh components that represents the preset widgets for every manipulator in the viewport. */
 	TArray<TObjectPtr<class UStaticMeshComponent>> PresetWidgetComponents;
 
+	class UStaticMeshComponent* AncestryCircleComponent;
+
 	/** Holds the original states of the presets. */
 	TArray<TSharedPtr<FMetaHumanCharacterIdentity::FState>> PresetStates;
 
@@ -317,8 +322,11 @@ private:
 	TArray<FVector> PresetWidgetPositions;
 
 	/** Creates preset manipulator widget for the selected manipulator in the viewport. */
-	void CreatePresetWidget(UStaticMesh* ManipulatorMesh, const float GizmoScale, const FVector WidgetPosition, UMaterialInterface* ManipulatorMaterial);
+	void CreatePresetItem(UStaticMesh* ManipulatorMesh, const float GizmoScale, const FVector WidgetPosition, UMaterialInterface* ManipulatorMaterial);
 
 	/** Uses RBF function to calculate weights for presets on a given region. */
 	bool CalculateWeights(const FVector& InputPosition, const TArray<FVector>& Targets, TArray<float>& OutResult);	
+
+	/** Function for getting the radius of an ancestory circle*/
+	float GetAncestryCircleRadius() const;
 };

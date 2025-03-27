@@ -921,6 +921,21 @@ TArray<FVector3f> UMetaHumanCharacterEditorFaceBlendTool::GetManipulatorPosition
 	return Super::GetManipulatorPositions();
 }
 
+UStaticMesh* UMetaHumanCharacterEditorFaceBlendTool::GetManipulatorMesh() const
+{
+	return LoadObject<UStaticMesh>(nullptr, TEXT("/Script/Engine.StaticMesh'/" UE_PLUGIN_NAME "/Tools/SM_BlendToolHandler_Gizmo.SM_BlendToolHandler_Gizmo'"));
+}
+
+float UMetaHumanCharacterEditorFaceBlendTool::GetManipulatorScale() const
+{
+	return 0.002;
+}
+
+UMaterialInterface* UMetaHumanCharacterEditorFaceBlendTool::GetManipulatorMaterial() const
+{
+	return LoadObject<UMaterialInterface>(nullptr, TEXT("/Script/Engine.Material'/" UE_PLUGIN_NAME "/Tools/MI_CatalogHandler.MI_CatalogHandler'"));;
+}
+
 TArray<FVector3f> UMetaHumanCharacterEditorFaceBlendTool::TranslateManipulator(int32 InGizmoIndex, const FVector3f& InDelta)
 {
 	if (SelectedManipulator != INDEX_NONE && ManipulatorComponents.IsValidIndex(SelectedManipulator))
@@ -1011,6 +1026,11 @@ bool UMetaHumanCharacterEditorFaceBlendTool::CalculateWeights(const FVector& Inp
 	return true;
 }
 
+float UMetaHumanCharacterEditorFaceBlendTool::GetAncestryCircleRadius() const
+{
+	return 3.f;
+}
+
 void UMetaHumanCharacterEditorFaceBlendTool::OnBeginDrag(const FRay& InRay)
 {
 	// Spawn preset widget components.
@@ -1023,30 +1043,57 @@ void UMetaHumanCharacterEditorFaceBlendTool::OnBeginDrag(const FRay& InRay)
 	const float GizmoScale = GetManipulatorScale();
 
 	const FVector OriginalPosition = ManipulatorComponent->GetComponentLocation();
-	CreatePresetWidget(ManipulatorMesh, GizmoScale, OriginalPosition, ManipulatorMaterial);
+	UStaticMesh* AncestoryPlaneMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Script/Engine.StaticMesh'/" UE_PLUGIN_NAME "/Tools/SM_BlendTool_Gizmo.SM_BlendTool_Gizmo'"));
+	UStaticMesh* ItemMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Script/Engine.StaticMesh'/" UE_PLUGIN_NAME "/Tools/SM_BlendToolItem_Gizmo.SM_BlendToolItem_Gizmo'"));
+	check(AncestoryPlaneMesh);
+	check(ItemMesh);
 
-	FVector WidgetPosition = FVector(OriginalPosition.X, OriginalPosition.Y, OriginalPosition.Z + 5.f);
-	CreatePresetWidget(ManipulatorMesh, GizmoScale, WidgetPosition, ManipulatorMaterial);
+	// Create Ancestry circle with central item
+	// TODO: Change selected manipulators mesh and material just for dragging ( Should be handler mesh and material at this moment
 
-	WidgetPosition = FVector(OriginalPosition.X - 4.f, OriginalPosition.Y, OriginalPosition.Z - 4.f);
-	CreatePresetWidget(ManipulatorMesh, GizmoScale, WidgetPosition, ManipulatorMaterial);
+	// SelectedManipulatorComponent->SEtStaticMaesh and SetMaterial
+	AncestryCircleComponent = NewObject<UStaticMeshComponent>(ManipulatorsActor);
+	AncestryCircleComponent->SetStaticMesh(AncestoryPlaneMesh);
+	AncestryCircleComponent->SetWorldScale3D(FVector{ GizmoScale * FaceEditingToolProperties->Size } *10);
+	AncestryCircleComponent->SetWorldLocation(OriginalPosition);
+	AncestryCircleComponent->SetupAttachment(ManipulatorsActor->GetRootComponent());
+	AncestryCircleComponent->RegisterComponent();
 
-	WidgetPosition = FVector(OriginalPosition.X + 4.f, OriginalPosition.Y, OriginalPosition.Z - 4.f);
-	CreatePresetWidget(ManipulatorMesh, GizmoScale, WidgetPosition, ManipulatorMaterial);
+	CreatePresetItem(ItemMesh, GizmoScale, OriginalPosition, ManipulatorMaterial);
 
+	// Calculate the offsets of meshes on Camera-Facing plane
+	FViewport* Viewport = GetToolManager()->GetContextQueriesAPI()->GetFocusedViewport();
+	FEditorViewportClient* ViewportClient = static_cast<FEditorViewportClient*>(Viewport->GetClient());
+
+	check(ViewportClient);
+
+	const FRotator CameraRot = ViewportClient->GetViewRotation();
+
+	const FVector CameraForward = CameraRot.Vector();
+	const FVector CameraRight = FRotationMatrix(CameraRot).GetUnitAxis(EAxis::Y);
+	const FVector CameraUp = FRotationMatrix(CameraRot).GetUnitAxis(EAxis::Z);
+	
+	// We just use three meshes around the circle here, can be adjusted for multiple
+	float StartingAngleDegrees = 90.f;
+	for(uint16 i = 0 ; i < 3 ; i++)
+	{
+		float AngleRad = FMath::DegreesToRadians(StartingAngleDegrees + 120.f * i); // Instead of 120.f it would be 360.f / NumberOfPresetItems if we wanted more that three
+		FVector OffsetForMesh = (CameraRight * FMath::Cos(AngleRad) + CameraUp * FMath::Sin(AngleRad)) * GetAncestryCircleRadius();
+		
+		CreatePresetItem(ItemMesh, GizmoScale, OriginalPosition + OffsetForMesh, ManipulatorMaterial);
+	}
 
 	Super::OnBeginDrag(InRay);
 }
 
-void UMetaHumanCharacterEditorFaceBlendTool::CreatePresetWidget(UStaticMesh* ManipulatorMesh, const float GizmoScale, const FVector WidgetPosition, UMaterialInterface* ManipulatorMaterial)
+void UMetaHumanCharacterEditorFaceBlendTool::CreatePresetItem(UStaticMesh* ManipulatorMesh, const float GizmoScale, const FVector WidgetPosition, UMaterialInterface* ManipulatorMaterial)
 {
 	UStaticMeshComponent* PresetWidgetComponent = NewObject<UStaticMeshComponent>(ManipulatorsActor);
 	PresetWidgetComponent->SetStaticMesh(ManipulatorMesh);
-	PresetWidgetComponent->SetWorldScale3D(FVector{ GizmoScale * FaceEditingToolProperties->Size });
+	PresetWidgetComponent->SetWorldScale3D(FVector{ GizmoScale * FaceEditingToolProperties->Size } );
 	PresetWidgetComponent->SetWorldLocation(WidgetPosition);
 	PresetWidgetComponent->SetCastShadow(false);
 	PresetWidgetComponent->SetupAttachment(ManipulatorsActor->GetRootComponent());
-	PresetWidgetComponent->CreateAndSetMaterialInstanceDynamicFromMaterial(0, ManipulatorMaterial);
 	PresetWidgetComponent->RegisterComponent();
 	PresetWidgetComponents.Add(PresetWidgetComponent);
 	PresetWidgetPositions.Add(WidgetPosition);
@@ -1054,6 +1101,9 @@ void UMetaHumanCharacterEditorFaceBlendTool::CreatePresetWidget(UStaticMesh* Man
 
 void UMetaHumanCharacterEditorFaceBlendTool::OnEndDrag(const FRay& InRay)
 {
+	AncestryCircleComponent->UnregisterComponent();
+	AncestryCircleComponent->DestroyComponent();
+
 	ManipulatorComponents[SelectedManipulator]->SetWorldLocation(PresetWidgetPositions[0]);
 	if (ManipulatorsActor)
 	{
@@ -1087,7 +1137,35 @@ void UMetaHumanCharacterEditorFaceBlendTool::OnTick(float InDeltaTime)
 
 		// Translate the manipulator and Update the Face Mesh
 		TranslateManipulator(SelectedManipulator, PendingMoveDelta);
-		ManipulatorComponents[SelectedManipulator]->SetWorldLocation(PresetWidgetPositions[0] + FVector(BeginDragMoveDelta));
+		FVector MoveLocationBeforeClamping = PresetWidgetPositions[0] + FVector(BeginDragMoveDelta);
+
+		// Clamping move location to ancestry circle borders
+		FViewport* Viewport = GetToolManager()->GetContextQueriesAPI()->GetFocusedViewport();
+		FEditorViewportClient* ViewportClient = static_cast<FEditorViewportClient*>(Viewport->GetClient());
+
+		check(ViewportClient);
+
+		const FRotator CameraRot = ViewportClient->GetViewRotation();
+
+		const FVector CameraForward = CameraRot.Vector();
+		const FVector CameraRight = FRotationMatrix(CameraRot).GetUnitAxis(EAxis::Y);
+		const FVector CameraUp = FRotationMatrix(CameraRot).GetUnitAxis(EAxis::Z);
+
+		// We project the move delta to Camera-Facing plane to calculate the offset in that 2D plane
+		float X = FVector::DotProduct(FVector(BeginDragMoveDelta), CameraRight);
+		float Y = FVector::DotProduct(FVector(BeginDragMoveDelta), CameraUp);
+
+		FVector2D LocalOffset2D(X,Y);
+
+		// Clamp if needed
+		if(LocalOffset2D.Size() > GetAncestryCircleRadius())
+		{
+			LocalOffset2D = LocalOffset2D.GetSafeNormal() * GetAncestryCircleRadius();
+		}
+
+		FVector ClampedWorldOffset = (CameraRight * LocalOffset2D.X) + (CameraUp * LocalOffset2D.Y);
+
+		ManipulatorComponents[SelectedManipulator]->SetWorldLocation(PresetWidgetPositions[0] + ClampedWorldOffset);
 
 		PendingMoveDelta = FVector3f::ZeroVector;
 	}
