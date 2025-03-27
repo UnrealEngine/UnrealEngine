@@ -15,6 +15,19 @@ FText UAssetDefinition_CineAssembly::GetAssetDisplayName() const
 	return LOCTEXT("AssetTypeActions_CineAssembly", "Cine Assembly");
 }
 
+FText UAssetDefinition_CineAssembly::GetAssetDescription(const FAssetData& AssetData) const
+{
+	if (const UCineAssembly* const CineAssembly = Cast<UCineAssembly>(AssetData.GetAsset()))
+	{
+		if (!CineAssembly->AssemblyNote.IsEmpty())
+		{
+			return FText::FromString(CineAssembly->AssemblyNote);
+		}
+	}
+
+	return FText::GetEmpty();
+}
+
 TSoftClassPtr<> UAssetDefinition_CineAssembly::GetAssetClass() const
 {
 	return UCineAssembly::StaticClass();

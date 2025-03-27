@@ -15,6 +15,7 @@ class UAssetDefinition_CineAssembly : public UAssetDefinition_LevelSequence
 protected:
 	// Begin UAssetDefinition Interface
 	virtual FText GetAssetDisplayName() const override;
+	virtual FText GetAssetDescription(const FAssetData& AssetData) const override;
 	virtual TSoftClassPtr<UObject> GetAssetClass() const override;
 	virtual FLinearColor GetAssetColor() const override;
 	virtual TConstArrayView<FAssetCategoryPath> GetAssetCategories() const override;

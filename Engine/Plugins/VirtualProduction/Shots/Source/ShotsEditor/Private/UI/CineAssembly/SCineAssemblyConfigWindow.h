@@ -5,7 +5,7 @@
 #include "Widgets/SCompoundWidget.h"
 
 #include "CineAssembly.h"
-#include "Widgets/Layout/SSplitter.h"
+#include "Widgets/Layout/SWidgetSwitcher.h"
 #include "Widgets/SWindow.h"
 
 /** Mode that configures the UI based on the intended user interactions with the Cine Assembly asset */
@@ -32,14 +32,20 @@ public:
 	bool ShouldCreateNewAsset() { return bShouldCreateNewAsset; }
 
 private:
-	/** Creates the menu on the left side of the production wizard */
+	/** Creates the panel that displays the available Cine Assembly templates */
 	TSharedRef<SWidget> MakeCineTemplatePanel();
 
-	/** Creates the menu on the left side of the production wizard */
-	void MakeDetailsPanel();
+	/** Creates the panel that holds the various tabs with properties of the Cine Assembly */
+	TSharedRef<SWidget> MakeInfoPanel();
 
-	/** Creates the buttons on the bottom of the production wizard */
+	/** Creates the buttons on the bottom of the window */
 	TSharedRef<SWidget> MakeButtonsPanel();
+
+	/** Creates the widget to display for the Details tab */
+	TSharedRef<SWidget> MakeDetailsWidget();
+
+	/** Creates the widget to display for the Notes tab */
+	TSharedRef<SWidget> MakeNotesWidget();
 
 	/** Cycles backwards through the available panels */
 	FReply OnCreateAssetClicked();
@@ -48,9 +54,8 @@ private:
 	FReply OnCancelClicked();
 
 private:
-	/** Slots for the content panels */
-	SSplitter::FSlot* CineTemplatePanelSlot = nullptr;
-	SSplitter::FSlot* DetailsPanelSlot = nullptr;
+	/** Switcher that controls which tab widget is currently visible */
+	TSharedPtr<SWidgetSwitcher> TabSwitcher;
 
 	/** Whether a new asset should be created after closing this window */
 	bool bShouldCreateNewAsset = false;
