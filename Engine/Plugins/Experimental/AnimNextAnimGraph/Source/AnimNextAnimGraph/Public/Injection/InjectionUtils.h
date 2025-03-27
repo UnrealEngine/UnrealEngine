@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -16,6 +16,30 @@ namespace UE::AnimNext
 
 namespace UE::AnimNext
 {
+	// How to loop an animation when playing back
+	enum class ELoopMode : uint8
+	{
+		// Use looping flag on the animation
+		Auto,
+
+		// Force looping
+		ForceLoop,
+
+		// Force non-looping
+		ForceNonLoop,
+
+		// TODO: Specific fractional loop count
+	};
+
+	// Optional arguments to PlayAnim
+	struct FPlayAnimArgs
+	{
+		float PlayRate = 1.0f;
+		float StartPosition = 0.0f;
+		ELoopMode LoopMode = ELoopMode::Auto;
+		EAnimNextInjectionLifetimeType LifetimeType = EAnimNextInjectionLifetimeType::Auto;
+	};
+
 	// A collection of wrapper functions for common injection operations
 	struct FInjectionUtils
 	{
@@ -29,30 +53,6 @@ namespace UE::AnimNext
 			const FInjectionBlendSettings& InBlendInSettings = FInjectionBlendSettings(),
 			const FInjectionBlendSettings& InBlendOutSettings = FInjectionBlendSettings(),
 			FInjectionLifetimeEvents&& InLifetimeEvents = FInjectionLifetimeEvents());
-
-		// How to loop an animation when playing back
-		enum class ELoopMode : uint8
-		{
-			// Use looping flag on the animation
-			Auto,
-
-			// Force looping
-			ForceLoop,
-
-			// Force non-looping
-			ForceNonLoop,
-
-			// TODO: Specific fractional loop count
-		};
-
-		// Optional arguments to PlayAnim
-		struct FPlayAnimArgs
-		{
-			float PlayRate = 1.0f;
-			float StartPosition = 0.0f;
-			ELoopMode LoopMode = ELoopMode::Auto;
-			EAnimNextInjectionLifetimeType LifetimeType = EAnimNextInjectionLifetimeType::Auto;
-		};
 
 		// Injects an animation sequence into a running AnimNext module
 		// @param InComponent          The UAnimNextComponent that hosts the module being played on
