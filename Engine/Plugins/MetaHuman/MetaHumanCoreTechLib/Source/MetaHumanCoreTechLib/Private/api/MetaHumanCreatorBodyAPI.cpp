@@ -478,7 +478,7 @@ bool MetaHumanCreatorBodyAPI::SetVertexDeltaScale(State& state, float VertexDelt
     }
 }
 
-bool MetaHumanCreatorBodyAPI::FitToTarget(State& state, const FitToTargetOptions& options, const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& InVertices) const
+bool MetaHumanCreatorBodyAPI::FitToTarget(State& state, const FitToTargetOptions& options, const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& InVertices, const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& InJoints) const
 {
     try
     {
@@ -487,12 +487,11 @@ bool MetaHumanCreatorBodyAPI::FitToTarget(State& state, const FitToTargetOptions
         auto newState = std::make_shared<BodyShapeEditor::State>(*state.m->ptr);
         BodyShapeEditor::FitToTargetOptions bseOptions;
         bseOptions.fitSkeleton = options.fitSkeleton;
-        bseOptions.fitScale = options.fitScale;
-        bseOptions.fitRigid = options.fitRigid;
+        bseOptions.fitRigidAndScale = options.fitRigidAndScale;
         bseOptions.optimizeEdges = false;
         bseOptions.regularization = 0.1f;
 
-        m->ptr.FitToTarget(*newState, bseOptions, InVertices);
+        m->ptr.FitToTarget(*newState, bseOptions, InVertices, InJoints);
         state.m->ptr = newState;
         return true;
     }

@@ -56,6 +56,10 @@ static inline std::pair<float, float> PointToSegmentSquared(const Eigen::Vector3
 static inline std::pair<float, float> SegmentToLineDistanceSquared(const Eigen::Vector3f& a, const Eigen::Vector3f& b, const Eigen::Vector3f& origin, const Eigen::Vector3f& direction)
 {
     Eigen::Vector3f delta = b - a;
+    if (delta.squaredNorm() < 1e-16f)
+    {
+        return { 0.5f, PointToLineDistanceSquared(0.5f * (a + b), origin, direction) };
+    }
     Eigen::Vector3f n = delta.cross(direction);
     Eigen::Vector3f n2 = direction.cross(n);
     Eigen::Vector3f c1 = a + (origin - a).dot(n2) / (delta.dot(n2)) / delta.norm() * delta;
@@ -289,19 +293,22 @@ static inline BCoordExt ClosestMeshCoordToPoint(const HalfEdgeMesh<float>& heMes
 }
 
 
-static inline BCoordExt ClosestFaceCoordToLine(const HalfEdgeMesh<float>& heMesh, const Eigen::Matrix<float, 3, -1>& vertices, int startVertexIndex, const Eigen::Vector3f& origin, const Eigen::Vector3f& direction)
+static inline BCoordExt ClosestMeshCoordToLine(const HalfEdgeMesh<float>& heMesh, const Eigen::Matrix<float, 3, -1>& vertices, int startVertexIndex, const Eigen::Vector3f& origin, const Eigen::Vector3f& direction)
 {
     const Eigen::Vector3f dir = direction.normalized();
     BCoordExt currCoord{{{startVertexIndex, startVertexIndex, startVertexIndex}, {1.0f, 0.0f, 0.0f}}, BarycentricCoordinatesType::Vertex};
     int currHalfEdge = heMesh.vertexEdge[startVertexIndex];
     bool converged = false;
     float bestDist = PointToLineDistanceSquared(vertices.col(startVertexIndex), origin, dir);
+    const int maxIterations = 1000;
+    int iter = 0;
 
-    while (!converged)
+    while (!converged && iter < maxIterations)
     {
         converged = true;
         BCoordExt nextCoord = currCoord;
         int nextHalfEdge = currHalfEdge;
+        iter++;
         if (currCoord.IsVertex())
         {
             if (heMesh.halfEdges[currHalfEdge].v0 != currCoord.bc.Index(0))
@@ -332,7 +339,6 @@ static inline BCoordExt ClosestFaceCoordToLine(const HalfEdgeMesh<float>& heMesh
                     }
                     else if (t >= 1)
                     {
-                        // select end point of edge
                         nextCoord.bc = {{vID1, vID1, vID1}, {1.0f, 0.0f, 0.0f}};
                         nextCoord.type = BarycentricCoordinatesType::Vertex;
                         converged = false;
@@ -377,118 +383,90 @@ static inline BCoordExt ClosestFaceCoordToLine(const HalfEdgeMesh<float>& heMesh
         }
         else if (currCoord.IsEdge())
         {
-            // check distance of the point to the neighboring faces
+            // first check distance of the point to the edges of neighboring faces
+            // and if non is closer then we check the faces themselves (should be closer)
             Eigen::Vector2i faceHalfEdges{ currHalfEdge, heMesh.halfEdges[currHalfEdge].dual };
+
+            bool found = false;                
             for (int faceHalfEdge : faceHalfEdges)
             {
                 if (faceHalfEdge < 0) continue;
 
-                // get all vertex indices for the face
-                Eigen::Vector3i indices;
-                Eigen::Vector3i heEdges;
-                int currIdx = 0;
-                int stepHalfEdge = faceHalfEdge;
+                // check edges of neighboring faces
+                int stepHalfEdge = heMesh.halfEdges[faceHalfEdge].next;
                 do
                 {
-                    indices[currIdx] = heMesh.halfEdges[stepHalfEdge].v0;
-                    heEdges[currIdx] = stepHalfEdge;
-                    stepHalfEdge = heMesh.halfEdges[stepHalfEdge].next;
-                    currIdx++;
-                }
-                while (stepHalfEdge != faceHalfEdge && currIdx < 3);
-
-                auto [intersect, bc] = IntersectLineAndTriangle(origin, dir, vertices.col(indices[0]), vertices.col(indices[1]), vertices.col(indices[2]));
-                if (intersect)
-                {
-                    BCoordExt faceCoord({{indices, bc}, BarycentricCoordinatesType::Face});
-                    float dist = PointToLineDistanceSquared(vertices(Eigen::all, faceCoord.bc.Indices()) * faceCoord.bc.Weights(), origin, dir);
+                    const int vID0 = heMesh.halfEdges[stepHalfEdge].v0;
+                    const int vID1 = heMesh.halfEdges[stepHalfEdge].v1;
+                    auto [t, dist] = SegmentToLineDistanceSquared(vertices.col(vID0), vertices.col(vID1), origin, dir);
                     if (dist < bestDist)
                     {
+                        found = true;
                         bestDist = dist;
-                        nextCoord = faceCoord;
-                        converged = false;
-                        nextHalfEdge = faceHalfEdge;
+                        if (t <= 0)
+                        {
+                            // select end point of edge
+                            nextCoord.bc = {{vID0, vID0, vID1}, {1.0f, 0.0f, 0.0f}};
+                            nextCoord.type = BarycentricCoordinatesType::Vertex;
+                            converged = false;
+                            nextHalfEdge = stepHalfEdge;
+                        }
+                        else if (t >= 1)
+                        {
+                            // select end point of edge
+                            nextCoord.bc = {{vID1, vID1, vID1}, {1.0f, 0.0f, 0.0f}};
+                            nextCoord.type = BarycentricCoordinatesType::Vertex;
+                            converged = false;
+                            nextHalfEdge = heMesh.halfEdges[stepHalfEdge].next;
+                        }
+                        else
+                        {
+                            nextCoord.bc = {{vID0, vID1, vID1}, {1.0f - t, t, 0.0f}};
+                            nextCoord.type = BarycentricCoordinatesType::Edge;
+                            converged = false;
+                            nextHalfEdge = stepHalfEdge;
+                        }
                     }
+                    stepHalfEdge = heMesh.halfEdges[stepHalfEdge].next;
                 }
-                else
+                while (stepHalfEdge != faceHalfEdge);
+            }
+
+            if (!found)
+            {
+                for (int faceHalfEdge : faceHalfEdges)
                 {
-                    // check edges of the face given that the mesh does not intersect
-                    for (int k = 0; k < 3; ++k)
+                    if (faceHalfEdge < 0) continue;
+
+                    // get all vertex indices for the face
+                    Eigen::Vector3i indices;
+                    Eigen::Vector3i heEdges;
+                    int currIdx = 0;
+                    int stepHalfEdge = faceHalfEdge;
+                    do
                     {
-                        const int vID0 = indices[k];
-                        const int vID1 = indices[(k + 1) % 3];
-                        auto [t, dist] = SegmentToLineDistanceSquared(vertices.col(vID0), vertices.col(vID1), origin, dir);
+                        indices[currIdx] = heMesh.halfEdges[stepHalfEdge].v0;
+                        heEdges[currIdx] = stepHalfEdge;
+                        stepHalfEdge = heMesh.halfEdges[stepHalfEdge].next;
+                        currIdx++;
+                    }
+                    while (stepHalfEdge != faceHalfEdge && currIdx < 3);
+
+                    auto [intersect, bc] = IntersectLineAndTriangle(origin, dir, vertices.col(indices[0]), vertices.col(indices[1]), vertices.col(indices[2]));
+                    if (intersect)
+                    {
+                        BCoordExt faceCoord({{indices, bc}, BarycentricCoordinatesType::Face});
+                        float dist = PointToLineDistanceSquared(vertices(Eigen::all, faceCoord.bc.Indices()) * faceCoord.bc.Weights(), origin, dir);
                         if (dist < bestDist)
                         {
                             bestDist = dist;
-                            if (t <= 0)
-                            {
-                                // select end point of edge
-                                nextCoord.bc = {{vID0, vID0, vID1}, {1.0f, 0.0f, 0.0f}};
-                                nextCoord.type = BarycentricCoordinatesType::Vertex;
-                                converged = false;
-                                nextHalfEdge = heEdges[k];
-                            }
-                            else if (t >= 1)
-                            {
-                                // select end point of edge
-                                nextCoord.bc = {{vID1, vID1, vID1}, {1.0f, 0.0f, 0.0f}};
-                                nextCoord.type = BarycentricCoordinatesType::Vertex;
-                                converged = false;
-                                nextHalfEdge = heMesh.halfEdges[heEdges[k]].next;
-                            }
-                            else
-                            {
-                                nextCoord.bc = {{vID0, vID1, vID1}, {1.0f - t, t, 0.0f}};
-                                nextCoord.type = BarycentricCoordinatesType::Edge;
-                                converged = false;
-                                nextHalfEdge = heEdges[k];
-                            }
+                            nextCoord = faceCoord;
+                            // converged
+                            nextHalfEdge = faceHalfEdge;
                         }
                     }
                 }
             }
-
-        }
-        else if (currCoord.IsFace()) // it is a face
-        {
-            // get best distances to edges
-            int stepHalfEdge = currHalfEdge;
-            do
-            {
-                const int vID0 = heMesh.halfEdges[stepHalfEdge].v0;
-                const int vID1 = heMesh.halfEdges[stepHalfEdge].v1;
-                auto [t, dist] = SegmentToLineDistanceSquared(vertices.col(vID0), vertices.col(vID1), origin, dir);
-                if (dist < bestDist)
-                {
-                    bestDist = dist;
-                    if (t <= 0)
-                    {
-                        // select end point of edge
-                        nextCoord.bc = {{vID0, vID0, vID0}, {1.0f, 0.0f, 0.0f}};
-                        nextCoord.type = BarycentricCoordinatesType::Vertex;
-                        converged = false;
-                        nextHalfEdge = stepHalfEdge;
-                    }
-                    else if (t >= 1)
-                    {
-                        // select end point of edge
-                        nextCoord.bc = {{vID1, vID1, vID1}, {1.0f, 0.0f, 0.0f}};
-                        nextCoord.type = BarycentricCoordinatesType::Vertex;
-                        converged = false;
-                        nextHalfEdge = heMesh.halfEdges[stepHalfEdge].next; // use next half edge as vertex needs to have the root in this vertex
-                    }
-                    else
-                    {
-                        nextCoord.bc = {{vID0, vID1, vID1}, {1.0f - t, t, 0.0f}};
-                        nextCoord.type = BarycentricCoordinatesType::Edge;
-                        converged = false;
-                        nextHalfEdge = stepHalfEdge;
-                    }
-                }
-                stepHalfEdge = heMesh.halfEdges[stepHalfEdge].next;
-            }
-            while (stepHalfEdge != currHalfEdge);
         }
 
         currCoord = nextCoord;

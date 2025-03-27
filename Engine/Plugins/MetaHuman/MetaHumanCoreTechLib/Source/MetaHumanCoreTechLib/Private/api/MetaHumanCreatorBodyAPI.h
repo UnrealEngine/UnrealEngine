@@ -126,12 +126,13 @@ public:
         //! whether to keep the skeleton fixed
         bool fitSkeleton{false};
         //! whether to fit the scale
-        bool fitScale{false};
-        //! whether to fit rigid transform
-        bool fitRigid{false};
+        bool fitRigidAndScale{false};
     };
 
-    TITAN_API bool FitToTarget(State& state, const FitToTargetOptions& options, const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& InVertices) const;
+    TITAN_API bool FitToTarget(State& state,
+                               const FitToTargetOptions& options,
+                               const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& InVertices,
+                               const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& InJoints) const;
 
     //! Calculate measurements on the combined body vertices
     TITAN_API bool GetMeasurements(Eigen::Ref<const Eigen::Matrix<float, 3, -1>> combinedBodyAndFaceVertices, Eigen::VectorXf& measurements, std::vector<std::string>& measurementNames) const;

@@ -3,9 +3,10 @@
 #pragma once
 
 #include <rigcalibration/RigCalibrationDatabaseDescription.h>
-#include <rigcalibration/RigCalibration.h>
+#include <rigcalibration/RigCalibrationParams.h>
 
 #include <string>
+#include <memory>
 
 CARBON_NAMESPACE_BEGIN(TITAN_NAMESPACE)
 

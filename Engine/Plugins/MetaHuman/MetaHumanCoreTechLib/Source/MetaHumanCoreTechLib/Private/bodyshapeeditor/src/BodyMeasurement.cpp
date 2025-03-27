@@ -213,7 +213,7 @@ void BodyMeasurement::UpdateBodyMeasurementPoints(std::vector<BodyMeasurement>& 
                     Eigen::Vector3f offsetDirection = (-1.0f) * (vertexNormals.col(measurement.m_vertexIDs[j]) - (vertexNormals.col(measurement.m_vertexIDs[j]).dot(measurement.m_normal) * measurement.m_normal));
 
                     count++;
-                    const auto& closestFaceCoord = ClosestFaceCoordToLine(heTopology, vertices, measurement.m_vertexIDs[j], res, offsetDirection);
+                    const auto& closestFaceCoord = ClosestMeshCoordToLine(heTopology, vertices, measurement.m_vertexIDs[j], res, offsetDirection);
                     measurement.m_barycentricCoordinates.push_back(closestFaceCoord.bc);
                 }
 
@@ -264,7 +264,7 @@ void BodyMeasurement::UpdateBodyMeasurementPoints(std::vector<BodyMeasurement>& 
                         const float t = (float)j / (float)(raysPerSection - 1);
                         const Eigen::Vector3f origin = o1 + t * (o2 - o1);
 
-                        BCoordExt closestFaceCoord = ClosestFaceCoordToLine(heTopology, vertices, startIdx, origin, offsetDirection);
+                        BCoordExt closestFaceCoord = ClosestMeshCoordToLine(heTopology, vertices, startIdx, origin, offsetDirection);
 
                         if (debug)
                         {

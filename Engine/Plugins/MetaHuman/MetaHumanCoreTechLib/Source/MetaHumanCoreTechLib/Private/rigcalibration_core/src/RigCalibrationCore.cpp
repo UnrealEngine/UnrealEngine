@@ -1,6 +1,5 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
-
-#include <rigcalibration/RigCalibration.h>
+#include <rigcalibration/RigCalibrationCore.h>
+#include <rigcalibration/RigCalibrationParams.h>
 #include <nrr/VertexWeights.h>
 #include <carbon/common/Log.h>
 #include <carbon/utils/TaskThreadPoolUtils.h>
@@ -13,8 +12,7 @@
 CARBON_NAMESPACE_BEGIN(TITAN_NAMESPACE)
 
 
-
-void RigCalibrationParams::SetFromConfiguration(const Configuration& config)
+void RigCalibrationParams::SetFromConfiguration(const Configuration &config)
 {
     if (config.HasParameter("regularization"))
     {
@@ -28,18 +26,16 @@ void RigCalibrationParams::SetFromConfiguration(const Configuration& config)
 
 Configuration RigCalibrationParams::ToConfiguration() const
 {
-    Configuration config = { std::string("Rig Calibration Configuration"), {
-        { "regularization", ConfigurationParameter(regularization) }
-    } };
+    Configuration config = { std::string("Rig Calibration Configuration"), { { "regularization", ConfigurationParameter(regularization) } } };
 
     return config;
 }
 
-std::map<std::string, Eigen::VectorXf> RigCalibration::CalibrateExpressionsAndSkinning(const std::shared_ptr<ModelData>& data,
-                                                                                       const std::map<std::string,
-                                                                                                       Eigen::VectorXf>& currentParams,
-                                                                                       RigCalibrationParams rigCalibParams,
-                                                                                       bool linearize)
+std::map<std::string, Eigen::VectorXf> RigCalibrationCore::CalibrateExpressionsAndSkinning(
+    const std::shared_ptr<ModelData> &data,
+    const std::map<std::string, Eigen::VectorXf> &currentParams,
+    RigCalibrationParams rigCalibParams,
+    bool linearize)
 {
     if (currentParams.empty())
     {
@@ -51,8 +47,8 @@ std::map<std::string, Eigen::VectorXf> RigCalibration::CalibrateExpressionsAndSk
     // all expressions including neutral
     std::vector<std::string> allExpressionNames = data->GetModelNames();
 
-    const auto& neutralModel = data->GetModel(data->GetNeutralName());
-    const auto& skinningModel = data->GetSkinningModel();
+    const auto &neutralModel = data->GetModel(data->GetNeutralName());
+    const auto &skinningModel = data->GetSkinningModel();
 
     bool dataContainsSkinningModel = !skinningModel.empty() ? true : false;
     int expectedNumOutput = (int)allExpressionNames.size();
@@ -60,12 +56,11 @@ std::map<std::string, Eigen::VectorXf> RigCalibration::CalibrateExpressionsAndSk
     if (dataContainsSkinningModel)
     {
         int currentStart = 0;
-        for (const auto& [regionName, model] : skinningModel)
+        for (const auto &[regionName, model] : skinningModel)
         {
             int currentEnd = currentStart + (int)model.modes.cols();
             skinningParamsRange[regionName] = std::make_pair(currentStart, currentEnd);
             currentStart = currentEnd;
-
         }
 
         outputParams[data->GetSkinningName()] = Eigen::VectorXf::Zero(currentStart);
@@ -75,7 +70,7 @@ std::map<std::string, Eigen::VectorXf> RigCalibration::CalibrateExpressionsAndSk
     // initialize: for fitted expression take fitted params, for rest take default
     for (auto i = 0; i < (int)allExpressionNames.size(); i++)
     {
-        const std::string& expressionName = allExpressionNames[i];
+        const std::string &expressionName = allExpressionNames[i];
         auto currParamsIt = currentParams.find(expressionName);
         if (currParamsIt == currentParams.end())
         {
@@ -87,10 +82,10 @@ std::map<std::string, Eigen::VectorXf> RigCalibration::CalibrateExpressionsAndSk
         }
     }
 
-    const auto& geneCodeMatrices = data->GetRegionGeneCodeMatrices();
-    const auto& geneCodeRanges = data->GetRegionGeneCodeExprRanges();
+    const auto &geneCodeMatrices = data->GetRegionGeneCodeMatrices();
+    const auto &geneCodeRanges = data->GetRegionGeneCodeExprRanges();
 
-    auto calibrateRegion = [&](int startRegionIt, int endRegionIt) 
+    auto calibrateRegion = [&](int startRegionIt, int endRegionIt)
     {
         for (int r = startRegionIt; r < endRegionIt; ++r)
         {
@@ -98,7 +93,7 @@ std::map<std::string, Eigen::VectorXf> RigCalibration::CalibrateExpressionsAndSk
             std::vector<Eigen::VectorXf> extractedParams;
             std::vector<float> extractedMean;
 
-            const auto& regionName = neutralModel->RegionName(r);
+            const auto &regionName = neutralModel->RegionName(r);
             const auto regionGeneCodeMatrixIt = geneCodeMatrices.find(regionName);
             if (regionGeneCodeMatrixIt == geneCodeMatrices.end())
             {
@@ -111,8 +106,8 @@ std::map<std::string, Eigen::VectorXf> RigCalibration::CalibrateExpressionsAndSk
                 CARBON_CRITICAL("No region {} in the character code matrix.", regionName);
             }
 
-            const auto& [regionMean, regionModes] = regionGeneCodeMatrixIt->second;
-            const auto& expressionRangesForRegion = expressionRegionRangeIt->second;
+            const auto &[regionMean, regionModes] = regionGeneCodeMatrixIt->second;
+            const auto &expressionRangesForRegion = expressionRegionRangeIt->second;
 
             // for fitted expression, extract their parameters for the current region and the corresponding modes and mean from gene code mat
             for (auto i = 0; i < (int)allExpressionNames.size(); i++)
@@ -124,7 +119,7 @@ std::map<std::string, Eigen::VectorXf> RigCalibration::CalibrateExpressionsAndSk
                 {
                     const auto params = exprIt->second;
 
-                    const auto& [regionStart, regionEnd] = data->GetModel(modelName)->RegionRanges()[r];
+                    const auto &[regionStart, regionEnd] = data->GetModel(modelName)->RegionRanges()[r];
                     const auto regionParams = params.segment(regionStart, regionEnd - regionStart);
 
                     const auto expressionRangeForRegionIt = expressionRangesForRegion.find(modelName);
@@ -176,7 +171,7 @@ std::map<std::string, Eigen::VectorXf> RigCalibration::CalibrateExpressionsAndSk
             if (skinningIt != data->GetSkinningModelRegions().end())
             {
                 auto outputParamsIt = outputParams.find(data->GetSkinningName());
-                const auto& [start, end] = skinningParamsRange.at(regionName);
+                const auto &[start, end] = skinningParamsRange.at(regionName);
 
                 const auto expressionRangeForRegionIt = expressionRangesForRegion.find(data->GetSkinningName());
                 if (expressionRangeForRegionIt == expressionRangesForRegion.end())
@@ -193,14 +188,14 @@ std::map<std::string, Eigen::VectorXf> RigCalibration::CalibrateExpressionsAndSk
             // expressions including neutral
             for (int i = 0; i < (int)allExpressionNames.size(); ++i)
             {
-                const std::string& expressionName = allExpressionNames[i];
+                const std::string &expressionName = allExpressionNames[i];
 
                 auto exprIt = currentParams.find(expressionName);
                 bool expressionNotFitted = exprIt == currentParams.end() ? true : false;
 
                 if (expressionNotFitted || linearize)
                 {
-                    const auto& [regionStart, regionEnd] = data->GetModel(expressionName)->RegionRanges()[r];
+                    const auto &[regionStart, regionEnd] = data->GetModel(expressionName)->RegionRanges()[r];
                     const auto expressionRangeForRegionIt = expressionRangesForRegion.find(expressionName);
                     if (expressionRangeForRegionIt == expressionRangesForRegion.end())
                     {

@@ -31,7 +31,7 @@
 #include <nrr/VertexWeights.h>
 #include <nrr/RigFitting.h>
 #include <rigcalibration/ModelData.h>
-#include <rigcalibration/RigCalibration.h>
+#include <rigcalibration/RigCalibrationCore.h>
 #include <rig/SkinningWeightUtils.h>
 #include <nrr/NeckSeamSnapConfig.h>
 #include <nrr/LoadNeckFalloffMasks.h>
@@ -514,6 +514,9 @@ struct MetaHumanCreatorAPI::Private
 
     //! mesh tools handling the archetype face mesh
     mutable MeshTools meshTools;
+
+    //! ranges for the regions
+    std::vector<std::pair<Eigen::Vector3f, Eigen::Vector3f>> regionTranslationRanges;
 };
 
 
@@ -725,7 +728,7 @@ std::shared_ptr<MetaHumanCreatorAPI> MetaHumanCreatorAPI::CreateMHCApi(dna::Read
         const std::string VolumetricJointsConfigPath = (std::filesystem::path(InMhcDataPath) / "volumetric_joints.json").string();
         const std::string AssetGenerationConfigPath = (std::filesystem::path(InMhcDataPath) / "asset_generation.binary").string();
         const std::string inputSkinningWeightsConfigJsonFilename = (std::filesystem::path(InMhcDataPath) / "skinningWeightsConfig.json").string();
-
+        const std::string boundsConfigFilename = (std::filesystem::path(InMhcDataPath) / "bounds_config.json").string();
 
         std::shared_ptr<MetaHumanCreatorAPI> mhcApi(new MetaHumanCreatorAPI);
 
@@ -1084,6 +1087,54 @@ std::shared_ptr<MetaHumanCreatorAPI> MetaHumanCreatorAPI::CreateMHCApi(dna::Read
             std::shared_ptr<FaceToBodySkinning> faceToBodySkinning = std::make_shared<FaceToBodySkinning>();
             faceToBodySkinning->Init(*mhcApi->m->archetypeBodyGeometry, *mhcApi->m->archetypeFaceGeometry, HeadJointName);
             mhcApi->m->faceToBodySkinning = faceToBodySkinning;
+        }
+
+        mhcApi->m->regionTranslationRanges.clear();
+        for (int i = 0; i < mhcApi->m->defaultState->m->faceState->NumPatches(); ++i)
+        {
+            Eigen::Vector3f pos = mhcApi->m->defaultState->m->faceState->PatchTranslation(i);
+            const float defaultRange = 0.1f;
+            mhcApi->m->regionTranslationRanges.push_back({pos - Eigen::Vector3f::Constant(defaultRange), pos + Eigen::Vector3f::Constant(defaultRange)});
+        }
+        if (std::filesystem::exists(boundsConfigFilename))
+        {
+            const auto json = ReadJson(ReadFile(boundsConfigFilename));
+            if (json.IsArray() && (int)json.Size() == mhcApi->m->patchBlendModel->NumPatches())
+            {
+                for (int i = 0; i < mhcApi->m->patchBlendModel->NumPatches(); ++i)
+                {
+                    Eigen::Vector3f minRange, maxRange;
+                    io::FromJson(json[i][0], minRange);
+                    io::FromJson(json[i][1], maxRange);
+                    mhcApi->m->regionTranslationRanges[i].first = minRange;
+                    mhcApi->m->regionTranslationRanges[i].second = maxRange;
+                }
+            }
+        }
+        else if (mhcApi->m->presets.size() > 0)
+        {
+            for (const auto& [name, state] : mhcApi->m->presets)
+            {
+                for (int i = 0; i < mhcApi->m->defaultState->m->faceState->NumPatches(); ++i)
+                {
+                    Eigen::Vector3f pos = state->m->faceState->PatchTranslation(i);
+                    mhcApi->m->regionTranslationRanges[i].first = mhcApi->m->regionTranslationRanges[i].first.array().min(pos.array());
+                    mhcApi->m->regionTranslationRanges[i].second = mhcApi->m->regionTranslationRanges[i].second.array().max(pos.array());
+                }
+            }
+            // if (!std::filesystem::exists(boundsConfigFilename))
+            // {
+            //     // save bound configs
+            //     JsonElement json(JsonElement::JsonType::Array);
+            //     for (int i = 0; i < mhcApi->m->patchBlendModel->NumPatches(); ++i)
+            //     {
+            //         JsonElement jsonElement(JsonElement::JsonType::Array);
+            //         jsonElement.Append(io::ToJson(mhcApi->m->regionTranslationRanges[i].first));
+            //         jsonElement.Append(io::ToJson(mhcApi->m->regionTranslationRanges[i].second));
+            //         json.Append(std::move(jsonElement));
+            //     }
+            //     WriteFile(boundsConfigFilename, WriteJson(json));
+            // }
         }
 
         return mhcApi;
@@ -2924,10 +2975,21 @@ bool MetaHumanCreatorAPI::State::TranslateGizmo(int GizmoIndex, const float Delt
 
         auto newFaceState = std::make_shared<PatchBlendModel<float>::State>(*m->faceState);
 
-        Eigen::Vector3f pos = newFaceState->PatchTranslation(GizmoIndex);
+        Eigen::Vector3f minTranslation = m->mhcApi->m->regionTranslationRanges[GizmoIndex].first;
+        Eigen::Vector3f maxTranslation = m->mhcApi->m->regionTranslationRanges[GizmoIndex].second;
+        const float bboxExtension = 0.2f;
+
+        const Eigen::Vector3f prevPos = newFaceState->PatchTranslation(GizmoIndex);
+        Eigen::Vector3f pos = prevPos;
         pos[0] += DeltaXYZ[0];
         pos[1] += DeltaXYZ[1];
         pos[2] += DeltaXYZ[2];
+        Eigen::Vector3f updatedPos = pos;
+        pos = pos.array().max(minTranslation.array().min(prevPos.array()));
+        pos = pos.array().min(maxTranslation.array().max(prevPos.array()));
+        Eigen::Vector3f delta = updatedPos - pos;
+        pos.array() += 2.0f / (1.0f + (- 2.0f * delta.array() * bboxExtension).exp()) - 1.0f;
+        
         newFaceState->SetPatchTranslation(GizmoIndex, pos);
         if (m->settings->DmtWithSymmetry())
         {
@@ -3405,7 +3467,7 @@ bool MetaHumanCreatorAPI::State::Calibrate()
         inputParams[m->mhcApi->m->rigCalibrationModelData->GetNeutralName()] = neutralParametersState;
         float lambda = 0.01;
 
-        const auto calibrationResult = RigCalibration::CalibrateExpressionsAndSkinning(m->mhcApi->m->rigCalibrationModelData, inputParams, { lambda });
+        const auto calibrationResult = RigCalibrationCore::CalibrateExpressionsAndSkinning(m->mhcApi->m->rigCalibrationModelData, inputParams, { lambda });
         m->calibratedModelParameters = std::make_shared<std::map<std::string, Eigen::VectorXf>>(calibrationResult);
         return true;
     }

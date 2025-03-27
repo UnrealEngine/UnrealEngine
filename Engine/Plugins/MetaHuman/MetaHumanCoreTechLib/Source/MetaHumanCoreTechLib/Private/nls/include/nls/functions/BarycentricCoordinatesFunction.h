@@ -49,14 +49,13 @@ public:
                         const T w = barycentricCoordinates[i].Weight(j);
                         const int vID = barycentricCoordinates[i].Index(j);
                         if (w != T(0.0)) // negative barycentric weights are allowed
-                        // eigen assertion fails if we do out of order inserts, hence triplets
                         {
-                            triplets.emplace_back(i * R + k, vID * R + k, w);
+                            localJacobian.insertBackByOuterInnerUnordered(i * R + k, vID * R + k) = w;
                         }
                     }
                 }
             }
-            localJacobian.setFromTriplets(triplets.begin(), triplets.end());
+            localJacobian.finalize();
             Jacobian = vertices.Jacobian().Premultiply(localJacobian);
         }
 
@@ -90,14 +89,13 @@ public:
                         const T w = barycentricCoordinates[i].Weight(j);
                         const int vID = barycentricCoordinates[i].Index(j);
                         if (w != T(0.0)) // negative barycentric weights are allowed
-                        // eigen assertion fails if we do out of order inserts, hence triplets
                         {
-                            triplets.emplace_back(i * R + k, vID * R + k, w);
+                            localJacobian.insertBackByOuterInner(i * R + k, vID * R + k) = w;
                         }
                     }
                 }
             }
-            localJacobian.setFromTriplets(triplets.begin(), triplets.end());
+            localJacobian.finalize();
             Jacobian = vertices.Jacobian().Premultiply(localJacobian);
         }
 

@@ -3,13 +3,14 @@
 #pragma once
 
 #include <carbon/utils/TaskThreadPool.h>
-#include "bodyshapeeditor/BodyMeasurement.h"
+#include <bodyshapeeditor/BodyMeasurement.h>
 #include <trio/Stream.h>
 #include <carbon/common/Defs.h>
 #include <arrayview/ArrayView.h>
 #include <arrayview/StringView.h>
 #include <rig/BodyLogic.h>
 #include <rig/BodyGeometry.h>
+#include <nls/geometry/Affine.h>
 #include <rig/RigLogic.h>
 #include <nls/geometry/Mesh.h>
 #include <nls/geometry/LodGeneration.h>
@@ -82,13 +83,18 @@ public:
     struct FitToTargetOptions {
         float regularization{0};
         bool optimizeEdges{false};
-        bool fitSkeleton{false};
-        bool fitScale{false};
-        bool fitRigid{false};
+        bool fitSkeleton{true};
+        bool fitRigidAndScale{false};
     };
 
     //! Template2MH - @returns raw controls
-    void SolveForTemplateMesh(Eigen::VectorXf& InOutResult, const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& InVertices, const FitToTargetOptions& fitToTargetOptions, const std::vector<int>& vertexMapping);
+    void SolveForTemplateMesh(Eigen::VectorXf& InOutResult,
+                              float& scale,
+                              Affine<float, 3, 3>& transform,
+                              const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& InVertices,
+                              const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& InJoints,
+                              const FitToTargetOptions& fitToTargetOptions,
+                              const std::vector<int>& vertexMapping);
 
     //! Template2MH including - @returns guis controls
     Eigen::VectorXf SolveForTemplateMesh(av::ConstArrayView<int> indices, const Eigen::Matrix<float, 3, -1>& targets, float regularization, int iterations);
@@ -98,7 +104,10 @@ public:
     void StateToDna(const State& State, dna::Writer* InOutDnaWriter, bool combinedBodyAndFace = false) const;
     void SetCustomGeometryToState(State& state, std::shared_ptr<const BodyGeometry<float>> Geometry, bool Fit);
 
-    void FitToTarget(State& state, const FitToTargetOptions& options, const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& InVertices);
+    void FitToTarget(State& state,
+                     const FitToTargetOptions& options,
+                     const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& InVertices,
+                     const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& InJoints);
 
     //! calculate the skinning weights for the supplied body state at each lod; the body must have a skin weights pca present for this to work
     void GetVertexInfluenceWeights(const State& state, std::vector<SparseMatrix<float>>& vertexInfluenceWeights) const;
