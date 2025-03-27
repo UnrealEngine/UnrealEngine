@@ -5,6 +5,8 @@
 #include "MetaHumanPipelineMediaPlayerUENode.h"
 #include "MetaHumanPipelineMediaPlayerWMFNode.h"
 
+#include "Async/Async.h"
+
 
 
 FMetaHumanVideoLiveLinkSubject::FMetaHumanVideoLiveLinkSubject(ILiveLinkClient* InLiveLinkClient, const FGuid& InSourceGuid, const FName& InSubjectName, UMetaHumanVideoLiveLinkSubjectSettings* InSettings) : FMetaHumanVideoBaseLiveLinkSubject(InLiveLinkClient, InSourceGuid, InSubjectName, InSettings)
@@ -31,10 +33,13 @@ FMetaHumanVideoLiveLinkSubject::FMetaHumanVideoLiveLinkSubject(ILiveLinkClient* 
 
 FMetaHumanVideoLiveLinkSubject::~FMetaHumanVideoLiveLinkSubject()
 {
-	if (!MediaPlayer->Close())
+	AsyncTask(ENamedThreads::GameThread, [MediaPlayer = this->MediaPlayer]()
 	{
-		UE_LOG(LogMetaHumanLocalLiveLinkSubject, Warning, TEXT("Failed to close media player"));
-	}
+		if (!MediaPlayer->Close())
+		{
+			UE_LOG(LogMetaHumanLocalLiveLinkSubject, Warning, TEXT("Failed to close media player"));
+		}
+	});
 
 	MediaPlayer.Reset();
 }
