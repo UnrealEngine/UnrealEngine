@@ -185,6 +185,10 @@ bool IsVisualizeTSREnabled(const FViewInfo& View);
 /** Measure different metrics of the scene for anti-flickering */
 FScreenPassTexture AddTSRMainAntiFlickeringPass(FRDGBuilder& GraphBuilder, FGlobalShaderMap* ShaderMap, FScreenPassTexture SceneColor, const FSceneTextures& SceneTextures);
 
+FScreenPassTexture AddTSRMeasureFlickeringLuma(FRDGBuilder& GraphBuilder, FGlobalShaderMap* ShaderMap, FScreenPassTexture SceneColor);
+
+void AddTSRMeasureThinGeometryCoverage(FRDGBuilder& GraphBuilder, FGlobalShaderMap* ShaderMap, const FSceneTextures& SceneTextures, const FScreenPassTexture& ThinGeometryCoverage); 
+
 EMainTAAPassConfig GetMainTAAPassConfig(const FViewInfo& View);
 
 /** Interface for the default temporal upscaling algorithm. */

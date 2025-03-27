@@ -8,6 +8,24 @@
 
 
 //-------------------------------------------------------UTIL FUNCTION
+
+float EncodeThinGeometryMaterial(uint ThinGeometryFlag)
+{
+	return ((float)ThinGeometryFlag) * rcp(2.0f);
+}
+
+CALL_SITE_DEBUGLOC
+tsr_tensor_bool IsThinGeometry(tsr_tensor_half CurrentCoverage)
+{
+	return CurrentCoverage == tsr_tensor_half::Const(1.0);
+}
+
+CALL_SITE_DEBUGLOC
+tsr_tensor_half ToBinaryCoverage(tsr_tensor_half EncodedThinGeometryMaterial)
+{
+	return floor(EncodedThinGeometryMaterial);
+}
+
 CALL_SITE_DEBUGLOC
 void DecodeThinGeometry(
 	tsr_tensor_ushort EncodedThinGeometryWeight,

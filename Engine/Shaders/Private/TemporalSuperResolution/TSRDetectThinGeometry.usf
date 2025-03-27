@@ -6,7 +6,7 @@
 #include "TSRDepthVelocityAnalysis.ush"
 #include "TSRConvolutionNetworkPass.ush"
 #include "TSRReprojectionField.ush"
-
+#include "TSRThinGeometryCommon.ush"
 //------------------------------------------------------- CONFIG
 
 #define DEBUG_ARRAY_SIZE 8
@@ -21,7 +21,7 @@
 #define EDGE_TYPE EDGE_HORIZONTAL_VERTICAL_DIAGNAL
 
 #define CONFIG_THIN_GEOMETRY_EDGE_REPROJECTION (DIM_THIN_GEOMETRY_EDGE_REPROJECTION)
-
+#define CONFIG_SKY_RELAXATION (DIM_SKY_RELAXATION)
 //------------------------------------------------------- CONSTANTS
 
 #if CONFIG_LDS_DESPILL
@@ -132,6 +132,8 @@ void FetchInput(
 #else
 	CurrentCoverage = select(bHasReprojectionOffset, CurrentCoverage, tsr_tensor_half::Const(0));
 #endif
+	
+	CurrentCoverage = ToBinaryCoverage(CurrentCoverage);
 
 	UNROLL_N(SIMD_SIZE)
 	for (uint ElementIndex = 0; ElementIndex < SIMD_SIZE; ElementIndex++)
@@ -147,6 +149,7 @@ void FetchInput(
 
 //------------------------------------------------------- FUNCTIONS
 
+#if !CONFIG_SKY_RELAXATION
 // Horizontal thin edge detection.
 // 0 0 0
 // x x x
@@ -236,6 +239,8 @@ TLaneVector2D<ScalarType, VectorSize, LaneStrideX, LaneStrideY> VerticalThinEdge
 	return ThinGeometryEdge;
 }
 
+#endif // !CONFIG_SKY_RELAXATION
+
 tsr_tensor_uint EncodeThinGeometryWeight(tsr_tensor_half ThinGeometryEdge
 	, tsr_tensor_bool IsClusterHoleRegion,
 	tsr_tensor_half Weight
@@ -293,11 +298,13 @@ void MainCS(
 	
 	tsr_tensor_half ThinGeometryEdge = tsr_tensor_half::Const(0.0);
 
+#if !CONFIG_SKY_RELAXATION
 	{
 		ThinGeometryEdge = HorizontalThinEdge3x3(DeviceZ, DeviceZThinGeometryDetectionError);
 		ThinGeometryEdge = ThinGeometryEdge + VerticalThinEdge3x3(DeviceZ, DeviceZThinGeometryDetectionError);
 		//Debug[0].SetComponent(2, tsr_tensor_half(ThinGeometryEdge));
 	}
+#endif
 
 	tsr_tensor_half HistoryRelaxationWeight = tsr_tensor_half::Const(0);
 	tsr_tensor_bool IsClusterHoleRegion = tsr_tensor_bool::Const(false);

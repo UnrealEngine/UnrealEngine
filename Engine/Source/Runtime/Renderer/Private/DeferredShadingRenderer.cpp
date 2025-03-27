@@ -3048,7 +3048,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 		TArray<FScreenPassTexture, TInlineAllocator<4>> TSRFlickeringInputTextures;
 		if (!bHasRayTracedOverlay)
 		{
-			// Extract TSR's moire heuristic luminance, thin geometry coverage before rendering translucency into the scene color.
+			// Extract TSR's moire heuristic luminance before rendering translucency into the scene color.
 			for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
 			{
 				FViewInfo& View = Views[ViewIndex];
@@ -3059,7 +3059,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 						TSRFlickeringInputTextures.SetNum(Views.Num());
 					}
 
-					TSRFlickeringInputTextures[ViewIndex] = AddTSRMainAntiFlickeringPass(GraphBuilder, View.ShaderMap, FScreenPassTexture(SceneTextures.Color.Target, View.ViewRect), SceneTextures);
+					TSRFlickeringInputTextures[ViewIndex] = AddTSRMeasureFlickeringLuma(GraphBuilder, View.ShaderMap, FScreenPassTexture(SceneTextures.Color.Target, View.ViewRect));
 				}
 			}
 		}
@@ -3162,6 +3162,24 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 
 		// Rebuild scene textures to include scene color.
 		SceneTextures.UniformBuffer = CreateSceneTextureUniformBuffer(GraphBuilder, &SceneTextures, FeatureLevel, SceneTextures.SetupMode);
+
+		if (!bHasRayTracedOverlay)
+		{
+			// Extract TSR's thin geometry coverage after SLW but before rendering translucency into the scene color.
+			for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
+			{
+				FViewInfo& View = Views[ViewIndex];
+				if (NeedTSRAntiFlickeringPass(View))
+				{
+					if (TSRFlickeringInputTextures.Num() == 0)
+					{
+						TSRFlickeringInputTextures.SetNum(Views.Num());
+					}
+
+					AddTSRMeasureThinGeometryCoverage(GraphBuilder, View.ShaderMap, SceneTextures, TSRFlickeringInputTextures[ViewIndex]);
+				}
+			}
+		}
 
 		if (!bIsCameraUnderWater)
 		{

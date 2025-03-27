@@ -3,7 +3,7 @@
 
 #include "../DeferredShadingCommon.ush"  
 #include "TSRColorSpace.ush"
-
+#include "TSRThinGeometryCommon.ush"
 //------------------------------------------------------- CONFIG
 
 #define TILE_SIZE 8
@@ -19,11 +19,12 @@ RWTexture2DArray<float> ThinGeometryCoverageOutput;
 
 uint GetThinGeometry(const FGBufferData GBufferData)
 {
-	return ((GBufferData.ShadingModelID == SHADINGMODELID_TWOSIDED_FOLIAGE) 
+	uint ThinGeometryFlag = ((GBufferData.ShadingModelID == SHADINGMODELID_TWOSIDED_FOLIAGE) 
 #if CONFIG_HAIR_AS_THIN_GEOMETRY
 		    ||(GBufferData.ShadingModelID == SHADINGMODELID_HAIR)
 #endif
-		    ) ? 1u : 0u;
+		    ) ? 2u : 1u;
+	return select(GBufferData.ShadingModelID == SHADINGMODELID_UNLIT, 0u, ThinGeometryFlag);
 }
 
 //------------------------------------------------------- ENTRY POINT
@@ -64,7 +65,7 @@ void MainCS(
 			{
 				const uint2 PixelOffset = uint2(x, y) * TILE_SIZE;
 				uint2 InputPixelPos = OutputPixelOrigin + PixelOffset;
-				float ThinGeometry = (float)ThinGeometryArray[x + y * TILE_ROWS];
+				float ThinGeometry = EncodeThinGeometryMaterial(ThinGeometryArray[x + y * TILE_ROWS]);
 
 				InputPixelPos.x = select(all(InputPixelPos < InputInfo_ViewportMax), InputPixelPos.x, uint(~0));
 				ThinGeometryCoverageOutput[int3(InputPixelPos, OutputArrayIndex)] = ThinGeometry;

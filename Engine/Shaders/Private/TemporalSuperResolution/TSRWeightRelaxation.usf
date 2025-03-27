@@ -14,6 +14,8 @@
 
 #define DEBUG_DIGESTABLE 0
 
+#define CONFIG_SKY_RELAXATION (DIM_SKY_RELAXATION)
+
 //------------------------------------------------------- CONSTANTS
 
 #if CONFIG_LDS_DESPILL
@@ -28,6 +30,8 @@ int ThinGeometryTextureIndex;
 float ErrorMultiplier;
 float MaxRelaxationWeight;
 
+Texture2D<tsr_half>  CurrentCoverageTexture;
+Texture2D<tsr_half>  InputMoireLumaTexture;
 Texture2D<tsr_halfC> InputTexture;
 Texture2D<tsr_half4> InputSceneTranslucencyTexture;
 
@@ -115,7 +119,12 @@ void FetchInput(
 	out tsr_tensor_half InputLuma,
 	out tsr_tensor_half2 Translucency,
 	out tsr_tensor_half HistoryRelaxationWeight,
-	out tsr_tensor_bool IsClusterHoleRegion)
+	out tsr_tensor_bool IsClusterHoleRegion
+#if CONFIG_SKY_RELAXATION
+	,out tsr_tensor_half InputLumaBeforeComposition
+	,out tsr_tensor_half CurrentCoverage
+#endif
+)
 {
 	tsr_tensor_ushort ThinGeometryCache;
 	
@@ -127,6 +136,11 @@ void FetchInput(
 		tsr_half4 FullTranslucency = InputSceneTranslucencyTexture[ClampedFetchPixelPos];
 		Translucency.SetElement(ElementIndex, tsr_half2(ComputeRGBLuma(FullTranslucency.rgb),FullTranslucency.a));
 		ThinGeometryCache.SetElement(ElementIndex, tsr_ushort(R8Output[int3(ClampedFetchPixelPos, ThinGeometryTextureIndex)]));
+
+#if CONFIG_SKY_RELAXATION
+		CurrentCoverage.SetElement(ElementIndex,CurrentCoverageTexture[ClampedFetchPixelPos]);
+		InputLumaBeforeComposition.SetElement(ElementIndex,InputMoireLumaTexture[ClampedFetchPixelPos]);
+#endif
 	}
 
 	DecodeThinGeometry(ThinGeometryCache, HistoryRelaxationWeight, IsClusterHoleRegion);	
@@ -159,30 +173,56 @@ void MainCS(
 	tsr_tensor_half2 Translucency;
 	tsr_tensor_half HistoryRelaxationWeight;
 	tsr_tensor_bool IsPartialCoverageRegion;
-
+#if CONFIG_SKY_RELAXATION
+	tsr_tensor_half InputLumaBeforeComposition;
+	tsr_tensor_half CurrentCoverage;
+#endif
 	FetchInput(
 		PixelPos,
-		/*out */ InputLuma,
+ 		/*out */ InputLuma,
 		/*out */ Translucency,
 		/*out */ HistoryRelaxationWeight,
-		/*out */ IsPartialCoverageRegion);
+		/*out */ IsPartialCoverageRegion
+#if CONFIG_SKY_RELAXATION
+		,/*out */ InputLumaBeforeComposition
+		,/*out */ CurrentCoverage
+#endif
+	);
+
+	// Edge case: thin geometry against volumetric clouds.
+#if CONFIG_SKY_RELAXATION
+	tsr_tensor_bool IsEarlyTranslucencyEffect;
+	{
+		tsr_tensor_half EarlyTranslucencyAE = abs(InputLuma - InputLumaBeforeComposition);
+#if DEBUG_OUTPUT
+		Debug[0].SetComponent(0, EarlyTranslucencyAE);
+#endif
+
+		tsr_tensor_half MinCurrentCoverageNeighbor;
+		MinCurrentCoverageNeighbor = Min3x3(CurrentCoverage);
+
+		tsr_tensor_bool bIsLeafAgainstSky = and(and(EarlyTranslucencyAE > tsr_tensor_half::Const(0.3), InputLumaBeforeComposition > tsr_tensor_half::Const(0.01)), 
+			and(MinCurrentCoverageNeighbor == tsr_tensor_half::Const(0), IsThinGeometry(CurrentCoverage)));
+#if DEBUG_OUTPUT		
+		Debug[0].SetComponent(1, select(bIsLeafAgainstSky,abs(InputLuma - InputLumaBeforeComposition), tsr_tensor_half::Const(0)));
+#endif
+		IsEarlyTranslucencyEffect = bIsLeafAgainstSky;
+		tsr_tensor_half EarlyTranslucencyAddWeight = select(IsEarlyTranslucencyEffect, tsr_tensor_half::Const(1.0), tsr_tensor_half::Const(0));
+		EarlyTranslucencyAddWeight = WeightedAvg3x3(EarlyTranslucencyAddWeight, float3(0.8, 1.0, 0.8));
+		IsPartialCoverageRegion = select(EarlyTranslucencyAddWeight > tsr_tensor_half::Const(0),tsr_tensor_bool::Const(false),IsPartialCoverageRegion);
+		HistoryRelaxationWeight = saturate(HistoryRelaxationWeight + EarlyTranslucencyAddWeight);
+	}
+#endif
 
 	// If translucency has data turn down the weights aggresively. if alpha < 0.95
 	tsr_tensor_half TranslucencyRatio = Translucency[0] * rcp(Translucency[0] + InputLuma * Translucency[1] + tsr_tensor_half::Const(0.0005));
-#if DEBUG_OUTPUT
-	Debug[0].SetComponent(0, TranslucencyRatio);
-	Debug[0].SetComponent(1, HistoryRelaxationWeight);
-#endif
+
 	// Weights decline starts around TranslucencyRatio = 0.05, and declines fast to 0 when Translucency ratio goes to 0.6. 
 	tsr_tensor_half RatioToLerpWeight = max(tsr_tensor_half::Const(0.6)-TranslucencyRatio,tsr_tensor_half::Const(0));
 	RatioToLerpWeight = min(RatioToLerpWeight * RatioToLerpWeight * tsr_tensor_half::Const(3.33), tsr_tensor_half::Const(1));
 	RatioToLerpWeight = select(or(IsPartialCoverageRegion,TranslucencyRatio > tsr_tensor_half::Const(0.6)), RatioToLerpWeight, tsr_tensor_half::Const(1));
 	HistoryRelaxationWeight = lerp(tsr_tensor_half::Const(0), HistoryRelaxationWeight, RatioToLerpWeight); 
 	
-#if DEBUG_OUTPUT
-	Debug[0].SetComponent(2, HistoryRelaxationWeight);
-#endif
-
 	tsr_tensor_ushort EncodedThinGeometry = EncodeThinGeometry(HistoryRelaxationWeight,IsPartialCoverageRegion);
 	// Output
 	UNROLL_N(SIMD_SIZE)
