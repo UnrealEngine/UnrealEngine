@@ -132,10 +132,7 @@ public:
 		ArConfig* ConfigHandle = nullptr;
 
 		ArConfig_create(SessionHandle, &ConfigHandle);
-
-		ArConfig_setLightEstimationMode(SessionHandle, ConfigHandle, static_cast<ArLightEstimationMode>(Config.GetLightEstimationMode()));
-		ArConfig_setPlaneFindingMode(SessionHandle, ConfigHandle, static_cast<ArPlaneFindingMode>(Config.GetPlaneDetectionMode()));
-		ArConfig_setUpdateMode(SessionHandle, ConfigHandle, static_cast<ArUpdateMode>(Config.GetFrameSyncMode()));
+		ArSession_getConfig(SessionHandle, ConfigHandle);
 
 		ArConfig_setCloudAnchorMode(SessionHandle, ConfigHandle, static_cast<ArCloudAnchorMode>(NewMode));
 

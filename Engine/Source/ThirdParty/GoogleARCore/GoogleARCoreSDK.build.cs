@@ -46,8 +46,6 @@ public class GoogleARCoreSDK : ModuleRules
 			PublicFrameworks.Add("Security");
 			PublicFrameworks.Add("UIKit");
 			PublicFrameworks.Add("VideoToolbox");
-
-			PublicAdditionalFrameworks.Add(new Framework("ARCoreCloudAnchors", "lib/ios/ARCoreCloudAnchors.embeddedframework.zip", "ARCoreCloudAnchors.framework/Resources/ARCoreResources.bundle"));
 		}
 	}
 }
