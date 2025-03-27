@@ -392,11 +392,12 @@ void ApplyCVarSettingsFromIni(const TCHAR* InSectionName, const TCHAR* InIniFile
 
 	UE_LOG(LogConfig,Log,TEXT("Applying CVar settings from Section [%s] File [%s]"),InSectionName,InIniFilename);
 
-	if(const FConfigSection* Section = GConfig->GetSection(InSectionName, false, InIniFilename))
+	if (const FConfigSection* Section = GConfig->GetSection(InSectionName, false, InIniFilename))
 	{
-		for(FConfigSectionMap::TConstIterator It(*Section); It; ++It)
+		for (FConfigSectionMap::TConstIterator It(*Section); It; ++It)
 		{
-			const FString& KeyString = It.Key().GetPlainNameString(); 
+			TStringBuilder<128> KeyString;
+			It.Key().ToString(KeyString);
 			const FString& ValueString = It.Value().GetValue();
 
 			OnSetCVarFromIniEntry(InIniFilename, *KeyString, *ValueString, SetBy, bAllowCheating, false, Tag);
@@ -410,7 +411,7 @@ void ForEachCVarInSectionFromIni(const TCHAR* InSectionName, const TCHAR* InIniF
 	{
 		for (FConfigSectionMap::TConstIterator It(*Section); It; ++It)
 		{
-			const FString& KeyString = It.Key().GetPlainNameString();
+			const FString& KeyString = It.Key().ToString();
 			const FString& ValueString = ConvertValueFromHumanFriendlyValue(*It.Value().GetValue());
 
 			IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(*KeyString);
@@ -475,9 +476,9 @@ public:
 			{
 				for (FConfigSectionMap::TConstIterator It(*Section); It; ++It)
 				{
-					const FString& KeyString = It.Key().GetPlainNameString();
+					TStringBuilder<128> KeyString;
+					It.Key().ToString(KeyString);
 					const FString& ValueString = It.Value().GetValue();
-
 
 					IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(*KeyString);
 
