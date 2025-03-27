@@ -301,7 +301,11 @@ public:
 		if (FAILED(hr))
 		{
 			FWindowsPlatformMisc::CoUninitialize();
+#if defined(PLATFORM_EXCEPTIONS_DISABLED) && PLATFORM_EXCEPTIONS_DISABLED == 0
 			throw _com_error(hr);
+#else
+			return false;
+#endif 
 		}
 
 		// Open the connection. Operation is synchronous.
