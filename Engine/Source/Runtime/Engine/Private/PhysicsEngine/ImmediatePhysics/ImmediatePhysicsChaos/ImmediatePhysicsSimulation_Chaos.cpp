@@ -798,6 +798,11 @@ namespace ImmediatePhysics_Chaos
 		Implementation->Evolution.SetSimulationSpaceSettings(SimulationSpaceSettings);
 	}
 
+	const Chaos::FSimulationSpaceSettings& FSimulation::GetSimulationSpaceSettings() const
+	{
+		return Implementation->Evolution.GetSimulationSpaceSettings();
+	}
+
 	void FSimulation::SetSolverSettings(const FReal FixedDt, const FReal CullDistance, const FReal MaxDepenetrationVelocity, const int32 UseLinearJointSolver, const int32 PositionIts, const int32 VelocityIts, const int32 ProjectionIts, const int32 bUseManifoilds)
 	{
 		if (FixedDt >= FReal(0))
@@ -1202,6 +1207,76 @@ namespace ImmediatePhysics_Chaos
 		}
 #endif
 	}
+
+	const Chaos::FCollisionDetectorSettings& FSimulation::GetCollisionDetectorSettings() const
+	{
+		return Implementation->Collisions.GetDetectorSettings();
+	}
+
+	void FSimulation::SetCollisionDetectorSettings(const Chaos::FCollisionDetectorSettings& Settings)
+	{
+		Implementation->Collisions.SetDetectorSettings(Settings);
+	}
+
+	Chaos::FVec3 FSimulation::FCollisionData::GetCollisionAccumulatedImpulse() const
+	{
+		return Collision.GetAccumulatedImpulse();
+	}
+
+	int32 FSimulation::FCollisionData::GetNumManifoldPoints() const
+	{
+		return Collision.NumManifoldPoints();
+	}
+
+	const void FSimulation::FCollisionData::GetManifoldPointData(
+		const int32              PointIndex,
+		FRealSingle&             Depth,
+		Chaos::FVec3&            PlaneNormal,
+		Chaos::FVec3&            PointLocation,
+		Chaos::FVec3&            PlaneLocation) const
+	{
+		using namespace Chaos;
+
+		Depth = Collision.GetManifoldPoint(PointIndex).InitialPhi;
+
+		const FConstGenericParticleHandle Particle0 = Collision.GetParticle0();
+		const FConstGenericParticleHandle Particle1 = Collision.GetParticle1();
+		const FRigidTransform3 WorldActorTransform0 = FParticleUtilities::GetActorWorldTransform(Particle0);
+		const FRigidTransform3 WorldActorTransform1 = FParticleUtilities::GetActorWorldTransform(Particle1);
+
+		const FManifoldPoint& ManifoldPoint = Collision.GetManifoldPoint(PointIndex);
+		const FManifoldPointResult& ManifoldPointResult = Collision.GetManifoldPointResult(PointIndex);
+
+		const int32 ContactPlaneOwner = 1;
+		const int32 ContactPointOwner = 1 - ContactPlaneOwner;
+		const Chaos::FRigidTransform3 PlaneTransform = (ContactPlaneOwner == 0)
+			? Collision.GetShapeRelativeTransform0() * WorldActorTransform0
+			: Collision.GetShapeRelativeTransform1() * WorldActorTransform1;
+		const Chaos::FRigidTransform3 PointTransform = (ContactPlaneOwner == 0)
+			? Collision.GetShapeRelativeTransform1() * WorldActorTransform1
+			: Collision.GetShapeRelativeTransform0() * WorldActorTransform0;
+
+		PlaneNormal = PlaneTransform.TransformVectorNoScale(
+			FVec3(ManifoldPoint.ContactPoint.ShapeContactNormal));
+		PointLocation = PointTransform.TransformPosition(
+			FVec3(ManifoldPoint.ContactPoint.ShapeContactPoints[ContactPointOwner]));
+		PlaneLocation = PlaneTransform.TransformPosition(
+			FVec3(ManifoldPoint.ContactPoint.ShapeContactPoints[ContactPlaneOwner]));
+	}
+
+	void FSimulation::VisitCollisions(
+		TFunction<void(const FCollisionData&)> Visitor, Chaos::ECollisionVisitorFlags VisitorFlags) const
+	{
+		using namespace Chaos;
+		const Private::FCollisionConstraintAllocator& ConstraintAllocator = Implementation->Collisions.GetConstraintAllocator();
+		ConstraintAllocator.VisitConstCollisions(
+			[&](const FPBDCollisionConstraint& Collision)
+			{
+				Visitor(FCollisionData(Collision));
+				return ECollisionVisitorResult::Continue;
+			}, VisitorFlags);
+	}
+
 
 	void FSimulation::DebugDrawConstraints()
 	{

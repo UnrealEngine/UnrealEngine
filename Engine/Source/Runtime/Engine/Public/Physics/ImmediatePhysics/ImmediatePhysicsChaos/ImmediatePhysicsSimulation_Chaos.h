@@ -6,6 +6,7 @@
 #include "ChaosVisualDebugger/ChaosVDContextProvider.h"
 #include "Physics/ImmediatePhysics/ImmediatePhysicsChaos/ImmediatePhysicsCore_Chaos.h"
 
+#include "Chaos/Collision/CollisionVisitor.h"
 #include "Engine/EngineTypes.h"
 #include "Templates/UniquePtr.h"
 
@@ -123,8 +124,14 @@ namespace ImmediatePhysics_Chaos
 			const FReal DampingAlpha,
 			const FVector& ExternalLinearEtherDrag);
 
+		ENGINE_API const Chaos::FSimulationSpaceSettings& GetSimulationSpaceSettings() const;
+
 		ENGINE_API void SetSimulationSpaceSettings(
 			const Chaos::FSimulationSpaceSettings& SimulationSpaceSettings);
+
+		ENGINE_API const Chaos::FCollisionDetectorSettings& GetCollisionDetectorSettings() const;
+
+		ENGINE_API void SetCollisionDetectorSettings(const Chaos::FCollisionDetectorSettings& Settings);
 
 		/** Set settings. Invalid (negative) values will leave that value unchanged from defaults */
 		ENGINE_API void SetSolverSettings(
@@ -144,6 +151,38 @@ namespace ImmediatePhysics_Chaos
 
 		/** Explicit debug draw path if the use case needs it to happen at a point outside of the simulation **/
 		ENGINE_API void DebugDraw();
+
+		// Data relating to contacts returned by VisitCollisions
+		struct FCollisionData
+		{
+		public:
+			// The overall accumulated impulse applied due to this collision/contact. Only valid if
+			// called after the solve has completed.
+			ENGINE_API Chaos::FVec3 GetCollisionAccumulatedImpulse() const;
+
+			ENGINE_API int GetNumManifoldPoints() const;
+
+			// The contact represents a point attached to one particle, and the plane attached to
+			// the other. These will be calculated and returned relative to where the particles are now.
+			ENGINE_API const void GetManifoldPointData(
+				const int32              ManifoldPointIndex,
+				FRealSingle&             Depth, // The initial penetration depth
+				Chaos::FVec3&            PlaneNormal,
+				Chaos::FVec3&            PointLocation,
+				Chaos::FVec3&            PlaneLocation) const;
+
+		private:
+			friend struct FSimulation;
+			// This is constructed by Chaos, so it passes in the original CollisionConstraint
+			FCollisionData(const Chaos::FPBDCollisionConstraint& InCollisionConstraint) 
+				: Collision(InCollisionConstraint) {}
+
+			const Chaos::FPBDCollisionConstraint& Collision;
+		};
+
+		// Access to collisions detected during the previous solve. 
+		ENGINE_API void VisitCollisions(
+			TFunction<void(const FCollisionData&)> Visitor, Chaos::ECollisionVisitorFlags VisitorFlags) const;
 
 	private:
 		void RemoveFromCollidingPairs(FActorHandle* ActorHandle);

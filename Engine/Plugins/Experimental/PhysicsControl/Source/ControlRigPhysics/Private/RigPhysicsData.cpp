@@ -202,6 +202,11 @@ FArchive& operator <<(FArchive& Ar, FRigPhysicsSimulationSpaceSettings& Data)
 	Ar << Data.MaxAngularAcceleration;
 	Ar << Data.LinearAccelerationThresholdForTeleport;
 	Ar << Data.AngularAccelerationThresholdForTeleport;
+	if (Ar.CustomVer(FPhysicsControlObjectVersion::GUID) >= FPhysicsControlObjectVersion::ControlRigDetectTeleportFromDistanceChange)
+	{
+		Ar << Data.PositionChangeThresholdForTeleport;
+		Ar << Data.OrientationChangeThresholdForTeleport;
+	}
 	Ar << Data.ExternalLinearDragV;
 	Ar << Data.ExternalLinearVelocity;
 	Ar << Data.ExternalAngularVelocity;
@@ -220,6 +225,12 @@ FArchive& operator <<(FArchive& Ar, FRigPhysicsSolverSettings& Data)
 	Ar << Data.VelocityIterations;
 	Ar << Data.ProjectionIterations;
 	Ar << Data.MaxNumRollingAverageStepTimes;
+	if (Ar.CustomVer(FPhysicsControlObjectVersion::GUID) >= FPhysicsControlObjectVersion::ControlRigSolverSettingsIncludesCollisionBoundsExpansion)
+	{
+		Ar << Data.CollisionBoundsExpansion;
+		Ar << Data.BoundsVelocityMultiplier;
+		Ar << Data.MaxVelocityBoundsExpansion;
+	}
 	Ar << Data.MaxDepenetrationVelocity;
 	Ar << Data.FixedTimeStep;
 	Ar << Data.MaxTimeSteps;

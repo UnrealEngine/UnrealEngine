@@ -39,6 +39,16 @@ struct FRigPhysicsVisualizationSettings
 
 	UPROPERTY(EditAnywhere, Category = Visualization, meta = (ClampMin = "0.0"))
 	int32 ShapeDetail = 16;
+
+	// If visualization is enabled, show active contacts. Note that this can be overridden using
+	// CVar ControlRig.Physics.DrawActiveContactsOveride
+	UPROPERTY(EditAnywhere, Category = Visualization)
+	bool bShowActiveContacts = true;
+
+	// If visualization is enabled, show inactive contacts. Note that this can be overridden using
+	// CVar ControlRig.Physics.DrawInactiveContactsOveride
+	UPROPERTY(EditAnywhere, Category = Visualization)
+	bool bShowInactiveContacts = false;
 };
 
 /** 
@@ -337,6 +347,20 @@ struct FRigPhysicsSimulationSpaceSettings
 	UPROPERTY(EditAnywhere, Category = Settings, meta = (ClampMin = "0.0"))
 	float AngularAccelerationThresholdForTeleport = 100000;
 
+	// If the linear position change is above this threshold, the movement is treated as a teleport.
+	// The calculated accelerations and velocities will be set to zero, without resetting the
+	// simulation state.
+	// A value of zero will disable this detection
+	UPROPERTY(EditAnywhere, Category = Settings, meta = (ClampMin = "0.0"))
+	float PositionChangeThresholdForTeleport = 100;
+
+	// If the angular change (degrees) is above this threshold, the movement is treated as a teleport.
+	// The calculated accelerations and velocities will be set to zero, without resetting the
+	// simulation state.
+	// A value of zero will disable this detection
+	UPROPERTY(EditAnywhere, Category = Settings, meta = (ClampMin = "0.0"))
+	float OrientationChangeThresholdForTeleport = 45;
+
 	// Additional linear drag applied to every body in addition to linear drag specified on them in
 	// the physics asset. When combined with ExternalLinearVelocity, this can be used to add a
 	// temporary wind-blown effect without having to tune linear drag on all the bodies in the
@@ -423,9 +447,24 @@ struct CONTROLRIGPHYSICS_API FRigPhysicsSolverSettings
 	UPROPERTY(EditAnywhere, Category = SolverSettings, meta = (ClampMin = 1))
 	int32 MaxNumRollingAverageStepTimes = 1;
 
-	/**
-	 * When bodies are penetrating, this is the maximum velocity delta that can be applied in one frame.
-	 */
+	// This is the margin around shapes used to detect collisions. Increasing this will increase the
+	// number of inactive contacts, which will reduce the likelihood of penetration, but will also
+	// increase solver cost.
+	UPROPERTY(EditAnywhere, Category = SolverSettings, meta = (ClampMin = 0))
+	float CollisionBoundsExpansion = 2.0f;
+
+	// Expands the shape bounds to detect potentially active contacts when moving. Increasing this
+	// (typically up to 1) will increase the number of inactive contacts, which will reduce the
+	// likelihood of penetration, but will also increase solver cost.
+	UPROPERTY(EditAnywhere, Category = SolverSettings, meta = (ClampMin = 0))
+	float BoundsVelocityMultiplier = 1.0f;
+
+	// The maximum margin added due to movement. Reducing this can prevent excessive numbers of inactive
+	// contacts being generated.
+	UPROPERTY(EditAnywhere, Category = SolverSettings, meta = (ClampMin = 0))
+	float MaxVelocityBoundsExpansion = 25.0f;
+
+	// When bodies are penetrating, this is the maximum velocity delta that can be applied in one frame.
 	UPROPERTY(EditAnywhere, Category = SolverSettings, meta = (ClampMin = 0))
 	float MaxDepenetrationVelocity = 0.0f;
 

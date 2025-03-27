@@ -29,7 +29,19 @@ namespace RigPhysicsSolverDraw
 {
 	FLinearColor DynamicColor = FColor::Yellow;
 	FLinearColor KinematicColor = FColor::Blue;
+
+	FLinearColor ActiveContactColor = FColor::Red;
+	FLinearColor InactiveContactColor = FColor::Silver;
+
 }
+
+TAutoConsoleVariable<int> CVarControlRigPhysicsShowActiveContactsOverride(
+	TEXT("ControlRig.Physics.ShowActiveContactsOveride"), -1,
+	TEXT("Whether to draw active contacts (requires visualization to be enabled). -1 uses the visualization setting, 0 forces drawing to be disabled, 1 forces it to be enabled."));
+
+TAutoConsoleVariable<int> CVarControlRigPhysicsShowInactiveContactsOverride(
+	TEXT("ControlRig.Physics.ShowInactiveContactsOveride"), -1,
+	TEXT("Whether to draw inactive contacts (requires visualization to be enabled). -1 uses the visualization setting, 0 forces drawing to be disabled, 1 forces it to be enabled."));
 
 //======================================================================================================================
 static void DrawShapes(
@@ -351,6 +363,53 @@ void FRigPhysicsSimulation::Draw(
 		{
 			DrawJoint(DI, VisualizationSettings, SpaceTransform, *JointHandle);
 		}
+	}
+
+	int32 ShowActiveOverride = CVarControlRigPhysicsShowActiveContactsOverride.GetValueOnAnyThread();
+	int32 ShowInactiveOverride = CVarControlRigPhysicsShowInactiveContactsOverride.GetValueOnAnyThread();
+
+	bool bShowActiveContacts = ShowActiveOverride < 0 ? VisualizationSettings.bShowActiveContacts : 
+		(ShowActiveOverride ? true : false);
+	bool bShowInactiveContacts = ShowInactiveOverride < 0 ? VisualizationSettings.bShowInactiveContacts :
+		(ShowInactiveOverride ? true : false);
+
+	if (bShowActiveContacts || bShowInactiveContacts)
+	{
+		Simulation->VisitCollisions(
+			[DI, &SpaceTransform, &VisualizationSettings, bShowActiveContacts, bShowInactiveContacts]
+			(const ImmediatePhysics::FSimulation::FCollisionData& Collision)
+			{
+				using namespace Chaos;
+
+				bool bIsActive = Collision.GetCollisionAccumulatedImpulse().IsZero();
+				if ((bIsActive && bShowActiveContacts) || (!bIsActive && bShowInactiveContacts))
+				{
+					float Size = 5.0f * VisualizationSettings.ShapeSize;
+
+					int32 NumManifoldPoints = Collision.GetNumManifoldPoints();
+					for (int32 PointIndex = 0; PointIndex != NumManifoldPoints; ++PointIndex)
+					{
+						Chaos::FRealSingle Depth;
+						Chaos::FVec3 PlaneNormal;
+						Chaos::FVec3 PointLocation;
+						Chaos::FVec3 PlaneLocation;
+						Collision.GetManifoldPointData(
+							PointIndex, Depth, PlaneNormal, PointLocation, PlaneLocation);
+
+						const FVec3 PointPlaneLocation = PointLocation -
+							FVec3::DotProduct(PointLocation - PlaneLocation, PlaneNormal) * PlaneNormal;
+
+						FMatrix Axes = FRotationMatrix::MakeFromZ(PlaneNormal);
+						FTransform TM(Axes);
+						TM.SetTranslation(PointPlaneLocation);
+
+						DI->DrawCircle(
+							SpaceTransform, TM, Size,
+							bIsActive ? RigPhysicsSolverDraw::ActiveContactColor : RigPhysicsSolverDraw::InactiveContactColor,
+							VisualizationSettings.LineThickness, VisualizationSettings.ShapeDetail);
+					}
+				}
+			}, Chaos::ECollisionVisitorFlags::VisitDefault);
 	}
 }
 

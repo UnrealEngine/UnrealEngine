@@ -10,6 +10,7 @@
 #include "Rigs/RigHierarchyComponents.h"
 
 #include "Physics/ImmediatePhysics/ImmediatePhysicsDeclares.h"
+#include "Physics/ImmediatePhysics/ImmediatePhysicsSimulation.h"
 #include "Chaos/PBDJointConstraintTypes.h"
 
 #include "RigPhysicsSimulation.generated.h"
@@ -35,23 +36,22 @@ DECLARE_LOG_CATEGORY_EXTERN(LogRigPhysics, Log, All);
 //======================================================================================================================
 // For internal use only
 //======================================================================================================================
-typedef TPair<FRigComponentKey, FRigComponentKey> FRigPhysicsIgnorePair;
-inline bool operator<(const FRigPhysicsIgnorePair& A, const FRigPhysicsIgnorePair& B)
+struct FRigPhysicsIgnorePair
 {
-	if (A.Key < B.Key)
+	FRigPhysicsIgnorePair(const FRigComponentKey& InA, const FRigComponentKey& InB)
+		: A(InA), B(InB) {}
+	FRigComponentKey A;
+	FRigComponentKey B;
+
+	bool operator==(const FRigPhysicsIgnorePair& Other) const
 	{
-		return true;
+		return (A == Other.A && B == Other.B) || (A == Other.B && B == Other.A);
 	}
-	else if (A.Key > B.Key)
-	{
-		return false;
-	}
-	// keys are the same...
-	if (A.Value < B.Value)
-	{
-		return true;
-	}
-	return false;
+};
+
+FORCEINLINE uint32 GetTypeHash(const FRigPhysicsIgnorePair& Pair)
+{
+	return HashCombine(GetTypeHash(FMath::Min(Pair.A, Pair.B)), GetTypeHash(FMath::Max(Pair.A, Pair.B)));
 }
 typedef TSet<FRigPhysicsIgnorePair> FRigPhysicsIgnorePairs;
 
@@ -172,10 +172,6 @@ private:
 	{
 		FTransform ComponentTM;
 		FTransform BoneRelComponentTM;
-		FVector    ComponentLinearVelocity;
-		FVector    ComponentAngularVelocity;
-		FVector    BoneLinearVelocity;
-		FVector    BoneAngularVelocity;
 
 		// The world transform of the simulation space
 		FTransform SimulationSpaceTM;

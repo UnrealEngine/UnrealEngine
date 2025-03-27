@@ -128,10 +128,6 @@ void FRigPhysicsSimulation::InitSimulationSpace(
 {
 	SimulationSpaceState.ComponentTM = ComponentTM;
 	SimulationSpaceState.BoneRelComponentTM = BoneRelComponentTM;
-	SimulationSpaceState.ComponentLinearVelocity = FVector::ZeroVector;
-	SimulationSpaceState.ComponentAngularVelocity = FVector::ZeroVector;
-	SimulationSpaceState.BoneLinearVelocity = FVector::ZeroVector;
-	SimulationSpaceState.BoneAngularVelocity = FVector::ZeroVector;
 }
 
 //======================================================================================================================
@@ -139,6 +135,12 @@ FVector CalculateAngularVelocity(const FQuat& PrevQ, const FQuat& CurrentQ, floa
 {
 	const FQuat DeltaQ = (CurrentQ * PrevQ.Inverse()).GetShortestArcWith(FQuat::Identity);
 	return DeltaQ.ToRotationVector() / Dt;
+}
+
+//======================================================================================================================
+FVector CalculateLinearVelocity(const FVector& PrevP, const FVector& CurrentP, float Dt)
+{
+	return (CurrentP - PrevP) / Dt;
 }
 
 //======================================================================================================================
@@ -194,7 +196,7 @@ FRigPhysicsSimulation::FSimulationSpaceData FRigPhysicsSimulation::UpdateSimulat
 
 	// If the timestep is zero, then it doesn't actually matter what the velocity is - but make sure
 	// it doesn't corrupt anything.
-	if (SimulationSpaceState.Dt < SMALL_NUMBER || SimulationSpaceState.PrevDt < SMALL_NUMBER)
+	if (SimulationSpaceState.Dt < SMALL_NUMBER)
 	{
 		SimulationSpaceData.LinearVelocity = FVector::ZeroVector;
 		SimulationSpaceData.AngularVelocity = FVector::ZeroVector;
@@ -211,23 +213,29 @@ FRigPhysicsSimulation::FSimulationSpaceData FRigPhysicsSimulation::UpdateSimulat
 	// finite difference approximations, but this wouldn't necessarily be correct.
 
 	// World-space component linear velocity and acceleration
-	const FVector PrevSpaceLinearVel = Chaos::FVec3::CalculateVelocity(
-		SimulationSpaceState.PrevPrevSimulationSpaceTM.GetTranslation(),
-		SimulationSpaceState.PrevSimulationSpaceTM.GetTranslation(), SimulationSpaceState.PrevDt);
-	SimulationSpaceData.LinearVelocity = Chaos::FVec3::CalculateVelocity(
+	SimulationSpaceData.LinearVelocity = CalculateLinearVelocity(
 		SimulationSpaceState.PrevSimulationSpaceTM.GetTranslation(),
 		SimulationSpaceState.SimulationSpaceTM.GetTranslation(), SimulationSpaceState.Dt);
-	SimulationSpaceData.LinearAcceleration = 
+	const FVector PrevSpaceLinearVel = 
+		SimulationSpaceState.PrevDt < SMALL_NUMBER 
+		? SimulationSpaceData.LinearVelocity 
+		: CalculateLinearVelocity(
+			SimulationSpaceState.PrevPrevSimulationSpaceTM.GetTranslation(),
+			SimulationSpaceState.PrevSimulationSpaceTM.GetTranslation(), SimulationSpaceState.PrevDt);
+	SimulationSpaceData.LinearAcceleration =
 		(SimulationSpaceData.LinearVelocity - PrevSpaceLinearVel) / SimulationSpaceState.Dt;
 
 	// World-space component angular velocity and acceleration
-	const FVector PrevSpaceAngularVel = CalculateAngularVelocity(
-		SimulationSpaceState.PrevPrevSimulationSpaceTM.GetRotation(),
-		SimulationSpaceState.PrevSimulationSpaceTM.GetRotation(), SimulationSpaceState.PrevDt);
 	SimulationSpaceData.AngularVelocity = CalculateAngularVelocity(
 		SimulationSpaceState.PrevSimulationSpaceTM.GetRotation(),
 		SimulationSpaceState.SimulationSpaceTM.GetRotation(), SimulationSpaceState.Dt);
-	SimulationSpaceData.AngularAcceleration = 
+	const FVector PrevSpaceAngularVel = 
+		SimulationSpaceState.PrevDt < SMALL_NUMBER 
+		? SimulationSpaceData.AngularVelocity
+		: CalculateAngularVelocity(
+			SimulationSpaceState.PrevPrevSimulationSpaceTM.GetRotation(),
+			SimulationSpaceState.PrevSimulationSpaceTM.GetRotation(), SimulationSpaceState.PrevDt);
+	SimulationSpaceData.AngularAcceleration =
 		(SimulationSpaceData.AngularVelocity - PrevSpaceAngularVel) / SimulationSpaceState.Dt;
 
 	// Apply Z scale
@@ -241,13 +249,26 @@ FRigPhysicsSimulation::FSimulationSpaceData FRigPhysicsSimulation::UpdateSimulat
 			FMath::Square(SimulationSpaceSettings.LinearAccelerationThresholdForTeleport)) ||
 		(SimulationSpaceSettings.AngularAccelerationThresholdForTeleport > 0 &&
 			SimulationSpaceData.AngularAcceleration.SquaredLength() >
-			FMath::Square(SimulationSpaceSettings.AngularAccelerationThresholdForTeleport))
+			FMath::Square(SimulationSpaceSettings.AngularAccelerationThresholdForTeleport)) ||
+		(SimulationSpaceSettings.PositionChangeThresholdForTeleport > 0 &&
+			SimulationSpaceData.LinearVelocity.SquaredLength() >
+			FMath::Square(SimulationSpaceSettings.PositionChangeThresholdForTeleport / SimulationSpaceState.Dt)) ||
+		(SimulationSpaceSettings.OrientationChangeThresholdForTeleport > 0 &&
+			SimulationSpaceData.AngularVelocity.SquaredLength() >
+			FMath::Square(FMath::DegreesToRadians(
+				SimulationSpaceSettings.OrientationChangeThresholdForTeleport / SimulationSpaceState.Dt)))
 		)
 	{
 		SimulationSpaceData.LinearVelocity = FVector::ZeroVector;
 		SimulationSpaceData.AngularVelocity = FVector::ZeroVector;
 		SimulationSpaceData.LinearAcceleration = FVector::ZeroVector;
 		SimulationSpaceData.AngularAcceleration = FVector::ZeroVector;
+
+		// This will stop the next step from using bogus values too.
+		SimulationSpaceState.PrevSimulationSpaceTM = SimulationSpaceState.SimulationSpaceTM;
+		SimulationSpaceState.PrevPrevSimulationSpaceTM = SimulationSpaceState.SimulationSpaceTM;
+		SimulationSpaceState.PrevDt = 0;
+		SimulationSpaceState.Dt = 0;
 	}
 	else
 	{
@@ -278,7 +299,7 @@ FRigPhysicsSimulation::FSimulationSpaceData FRigPhysicsSimulation::UpdateSimulat
 
 	// Transform world-space motion into simulation space Danny TODO note that this matches the code
 	// in RBAN, and is doing what the interface requires (i.e. movement of the space in the space of
-	// the space!). However, the resultant motion is incorrect for rotation of the space.
+	// the space!). 
 	SimulationSpaceData.LinearVelocity =
 		SimulationSpaceState.SimulationSpaceTM.InverseTransformVector(SimulationSpaceData.LinearVelocity);
 	SimulationSpaceData.AngularVelocity =

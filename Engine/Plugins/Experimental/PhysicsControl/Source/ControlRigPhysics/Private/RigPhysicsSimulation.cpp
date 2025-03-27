@@ -35,6 +35,7 @@
 #include "Chaos/ChaosScene.h"
 #include "Chaos/PBDJointConstraintUtilities.h"
 #include "Chaos/Evolution/SimulationSpace.h"
+#include "Chaos/PBDCollisionConstraints.h"
 
 #include "PhysicsEngine/BodyInstance.h"
 #include "PhysicsEngine/ConstraintInstance.h"
@@ -615,6 +616,10 @@ ImmediatePhysics::FActorHandle* FRigPhysicsSimulation::CreateBody(
 			ActorHandle->SetEnabled(true);
 		}
 	}
+	else
+	{
+		Simulation->SetHasCollision(ActorHandle, false);
+	}
 
 	return ActorHandle;
 }
@@ -691,8 +696,8 @@ void FRigPhysicsSimulation::InstantiateSolverCollision(
 	for (const FRigPhysicsIgnorePair& IgnorePair : IgnorePairs)
 	{
 		ImmediatePhysics::FSimulation::FIgnorePair ChaosPair;
-		ChaosPair.A = GetActor(IgnorePair.Key);
-		ChaosPair.B = GetActor(IgnorePair.Value);
+		ChaosPair.A = GetActor(IgnorePair.A);
+		ChaosPair.B = GetActor(IgnorePair.B);
 		if (ChaosPair.A && ChaosPair.B)
 		{
 			ChaosIgnorePairs.Add(ChaosPair);
@@ -1428,13 +1433,19 @@ void FRigPhysicsSimulation::StepSimulation(
 	// Set settings that might change
 	Simulation->SetSolverSettings(
 		FixedTimeStep,
-		999999999.0, // Danny TODO cull distance - expose this? Yuck
+		SolverSettings.CollisionBoundsExpansion,
 		SolverSettings.MaxDepenetrationVelocity,
 		SolverSettings.bUseLinearJointSolver,
 		SolverSettings.PositionIterations,
 		SolverSettings.VelocityIterations,
 		SolverSettings.ProjectionIterations,
 		SolverSettings.bUseManifolds);
+
+	Chaos::FCollisionDetectorSettings CollisionDetectorSettings = Simulation->GetCollisionDetectorSettings();
+	CollisionDetectorSettings.BoundsVelocityInflation = SolverSettings.BoundsVelocityMultiplier;
+	CollisionDetectorSettings.MaxVelocityBoundsExpansion = SolverSettings.MaxVelocityBoundsExpansion;
+	Simulation->SetCollisionDetectorSettings(CollisionDetectorSettings);
+
 	// This gets reset to 100 after every simulation step!
 	Simulation->SetMaxNumRollingAverageStepTimes(SolverSettings.MaxNumRollingAverageStepTimes);
 
@@ -1443,7 +1454,7 @@ void FRigPhysicsSimulation::StepSimulation(
 	ChaosJointSolverSettings.bSortEnabled = true;
 
 	// Simulation space
-	Chaos::FSimulationSpaceSettings ChaosSimulationSpaceSettings;
+	Chaos::FSimulationSpaceSettings ChaosSimulationSpaceSettings = Simulation->GetSimulationSpaceSettings();
 	ChaosSimulationSpaceSettings.bEnabled = (SimulationSpaceSettings.SpaceMovementAmount > 0.0f);
 	ChaosSimulationSpaceSettings.ExternalLinearEtherDrag = SimulationSpaceSettings.ExternalLinearDragV;
 	Simulation->SetSimulationSpaceSettings(ChaosSimulationSpaceSettings);
