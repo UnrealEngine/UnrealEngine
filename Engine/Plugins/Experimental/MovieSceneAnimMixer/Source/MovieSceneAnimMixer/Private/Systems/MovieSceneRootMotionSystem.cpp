@@ -260,19 +260,6 @@ void FAnimNextStoreRootTransformTask::Execute(UE::AnimNext::FEvaluationVM& VM) c
 
 	EMovieSceneRootMotionDestination FinalDestination = RootMotionData->RootDestination;
 
-	FIntegerAnimationAttribute* Int = (*Keyframe)->Attributes.Find<FIntegerAnimationAttribute>(AnimMixerComponents->LegacySwapRootBoneAttributeId);
-	if (Int)
-	{
-		if (Int->Value == (int32)ESwapRootBone::SwapRootBone_Actor)
-		{
-			FinalDestination = EMovieSceneRootMotionDestination::Actor;
-		}
-		else if (Int->Value == (int32)ESwapRootBone::SwapRootBone_Component)
-		{
-			FinalDestination = EMovieSceneRootMotionDestination::Component;
-		}
-	}
-
 	FTransform RootTransform = RootMotionAttribute->Value;
 
 	auto WorldSpaceToComponentSpace = [RootMotionData](const FTransform& InTransform)

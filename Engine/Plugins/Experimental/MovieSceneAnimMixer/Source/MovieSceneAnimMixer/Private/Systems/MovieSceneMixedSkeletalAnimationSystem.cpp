@@ -503,12 +503,6 @@ void FMovieSceneSkeletalAnimationEvaluationTask::Execute(UE::AnimNext::FEvaluati
 				RootMotionAttribute->Value = RootBaseTransform * RootBoneTransform.GetValue();
 			}
 			RootMotionWeight->Value = 1.f;
-
-			if (AnimationData.LegacySwapRootBone != ESwapRootBone::SwapRootBone_None)
-			{
-				FIntegerAnimationAttribute* Int = Keyframe.Attributes.FindOrAdd<FIntegerAnimationAttribute>(AnimMixerComponents->LegacySwapRootBoneAttributeId);
-				Int->Value = (int32)AnimationData.LegacySwapRootBone;
-			}
 		}
 
 		VM.PushValue(KEYFRAME_STACK_NAME, MakeUnique<FKeyframeState>(MoveTemp(Keyframe)));
