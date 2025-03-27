@@ -178,7 +178,9 @@ namespace UE::MovieScene
 					// We use the previous time for the initial time, as it will match the transform from the actor which hasn't
 					// yet been set for this frame.
 					AnimTask->InitialTime = PreviousTimeSeconds;
-					AnimTask->SequenceTransformOrigin = GetTransformOrigin(InstanceHandle);
+					AnimTask->SequenceTransformOrigin = StitchAnim.TargetTransformSpace == EMovieSceneRootMotionSpace::AnimationSpace
+						? GetTransformOrigin(InstanceHandle)
+						: FTransform::Identity;
 
 					const AActor* Actor = Cast<AActor>(BoundObject);
 					if (!Actor)

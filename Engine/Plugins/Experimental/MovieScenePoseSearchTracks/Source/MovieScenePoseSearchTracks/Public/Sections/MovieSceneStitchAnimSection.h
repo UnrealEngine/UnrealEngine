@@ -38,6 +38,9 @@ struct FMovieSceneStitchAnimComponentData
 	UPROPERTY()
 	FFrameNumber EndFrame;
 
+	UPROPERTY()
+	EMovieSceneRootMotionSpace TargetTransformSpace = EMovieSceneRootMotionSpace::AnimationSpace;
+
 	double MapTimeToSectionSeconds(FFrameTime InPosition, FFrameRate InFrameRate) const;
 };
 
@@ -131,6 +134,9 @@ public:
 	/** The weight curve for this animation section */
 	UPROPERTY()
 	FMovieSceneFloatChannel Weight;
+
+	UPROPERTY(EditAnywhere, Category = "Stitch")
+	EMovieSceneRootMotionSpace TargetTransformSpace = EMovieSceneRootMotionSpace::AnimationSpace;
 
 	//~ UMovieSceneSection interface
 	virtual EMovieSceneChannelProxyType CacheChannelProxy() override;
