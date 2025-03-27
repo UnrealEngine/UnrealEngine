@@ -282,6 +282,10 @@
 			"Enabled": true
 		},
 		{
+			"Name": "CaptureManagerEditor",
+			"Enabled": true
+		},
+		{
 			"Name": "ProceduralMeshComponent",
 			"Enabled": true
 		},
