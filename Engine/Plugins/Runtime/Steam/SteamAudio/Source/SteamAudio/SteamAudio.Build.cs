@@ -60,7 +60,6 @@ namespace UnrealBuildTool.Rules
                 RuntimeDependencies.Add("$(EngineDir)/Binaries/ThirdParty/Phonon/Win64/...");
                 PublicDelayLoadDLLs.Add("GPUUtilities.dll");
 				PublicDelayLoadDLLs.Add("tanrt64.dll");
-				PublicDelayLoadDLLs.Add("embree.dll");
 				PublicDelayLoadDLLs.Add("tbb.dll");
 				PublicDelayLoadDLLs.Add("tbbmalloc.dll");
 			}
