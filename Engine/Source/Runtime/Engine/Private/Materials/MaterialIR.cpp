@@ -49,7 +49,7 @@ const TCHAR* LexToString(EValueKind Kind)
 		case VK_Subscript: return TEXT("Subscript");
 		case VK_Cast: return TEXT("Cast");
 		case VK_TextureSample: return TEXT("TextureSample");
-		case VK_InlineHLSL: return TEXT("InlineHLSL");
+		case VK_InlineHLSL: return TEXT("ExternalCode");
 		case VK_StageSwitch: return TEXT("StageSwitch");
 		case VK_HardwarePartialDerivative: return TEXT("HardwarePartialDerivative");
 		/* invalid entries */
@@ -164,49 +164,48 @@ TConstArrayView<FValue*> FValue::GetUses() const
 		case VK_SetMaterialOutput:
 		{
 			auto This = static_cast<const FSetMaterialOutput*>(this);
-			return { &This->Arg, FSetMaterialOutput::NumStaticUses };
+			return { &This->Arg, FSetMaterialOutput::NumUses };
 		}
 
 		case VK_Operator:
 		{
 			auto This = static_cast<const FOperator*>(this);
-			return { &This->AArg, FOperator::NumStaticUses };
+			return { &This->AArg, FOperator::NumUses };
 		}
 
 		case VK_Branch:
 		{
 			auto This = static_cast<const FBranch*>(this);
-			return { &This->ConditionArg, FBranch::NumStaticUses };
+			return { &This->ConditionArg, FBranch::NumUses };
 		}
 
 		case VK_Subscript:
 		{
 			auto This = static_cast<const FSubscript*>(this);
-			return { &This->Arg, FSubscript::NumStaticUses };
+			return { &This->Arg, FSubscript::NumUses };
 		}
 
 		case VK_TextureSample:
 		{
 			auto This = static_cast<const FTextureSample*>(this);
-			return { &This->TextureObject, FTextureSample::NumStaticUses };
+			return { &This->TextureObject, FTextureSample::NumUses };
 		}
 
 		case VK_InlineHLSL:
 		{
-			auto This = static_cast<const FInlineHLSL*>(this);
-			return { This->Arguments, This->NumArguments };
+			return {}; // @todo-laura.hermanns - Add input arguments as soon as external code expressions support parameters
 		}
 
 		case VK_StageSwitch:
 		{
 			auto This = static_cast<const FStageSwitch*>(this);
-			return { This->Args, FStageSwitch::NumStaticUses * NumStages };
+			return { This->Args, FStageSwitch::NumUses * NumStages };
 		}
 
 		case VK_HardwarePartialDerivative:
 		{
 			auto This = static_cast<const FHardwarePartialDerivative*>(this);
-			return { &This->Arg, FHardwarePartialDerivative::NumStaticUses };
+			return { &This->Arg, FHardwarePartialDerivative::NumUses };
 		}
 
 		default: UE_MIR_UNREACHABLE();
@@ -217,7 +216,7 @@ TConstArrayView<FValue*> FValue::GetUsesForStage(MIR::EStage Stage) const
 {
 	if (const FStageSwitch* This = As<FStageSwitch>())
 	{
-		return { &This->Args[int32(Stage)], FStageSwitch::NumStaticUses };
+		return { &This->Args[int32(Stage)], FStageSwitch::NumUses };
 	}
 	return GetUses();
 }

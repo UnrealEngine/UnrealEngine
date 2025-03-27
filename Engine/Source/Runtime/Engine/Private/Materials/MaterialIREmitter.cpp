@@ -210,16 +210,6 @@ FEmitter& FEmitter::DefaultInputToFloatScalar(const FExpressionInput* InInput, T
 	return *this;
 }
 
-FEmitter& FEmitter::DefaultInputToFloat3(const FExpressionInput* InInput, FVector3f Value)
-{
-	if (!InInput->IsConnected())
-	{
-		Internal::BindValueToExpressionInput(BuilderImpl, InInput, EmitConstantFloat3(Value));
-	}
-
-	return *this;
-}
-
 FEmitter& FEmitter::DefaultInputToFloat4(const FExpressionInput* InInput, FVector4f Value)
 {
 	if (!InInput->IsConnected())
@@ -315,13 +305,6 @@ FValue* FEmitter::InputPrimitive(const FExpressionInput* InInput)
 	return Value;
 }
 
-FValue* FEmitter::InputFloatVector(const FExpressionInput* InInput, int32 NumComponents)
-{
-	FValue* Value = Input(InInput);
-	CheckInputIsVector(InInput, Value, NumComponents, ScalarKind_Float);
-	return Value;
-}
-
 FValue* FEmitter::InputTexture(const FExpressionInput* InInput)
 {
 	FValue* Value = Input(InInput);
@@ -389,20 +372,6 @@ void FEmitter::CheckInputIsScalar(const FExpressionInput* InInput, FValue* Input
 	if (!PrimitiveType || !PrimitiveType->IsScalar() || PrimitiveType->ScalarKind != Kind)
 	{
 		Errorf(TEXT("Input '%s' expected to be a %s scalar. It is %s instead."), *SlowFindInputName(Expression, InInput).ToString(), ScalarKindToString(Kind), InputValue->Type->GetSpelling().GetData());
-	}
-}
-
-void FEmitter::CheckInputIsVector(const FExpressionInput* InInput, FValue* InputValue, int32 NumComponents, EScalarKind Kind)
-{
-	if (IsAnyNonNullAPoison(InputValue))
-	{
-		return;
-	}
-
-	const FPrimitiveType* PrimitiveType = InputValue->Type->AsPrimitive();
-	if (!PrimitiveType || !PrimitiveType->IsVector() || PrimitiveType->NumRows != NumComponents || PrimitiveType->ScalarKind != Kind)
-	{
-		Errorf(TEXT("Input '%s' expected to be a %s %d-component vector. It is %s instead."), *SlowFindInputName(Expression, InInput).ToString(), ScalarKindToString(Kind), NumComponents, InputValue->Type->GetSpelling().GetData());
 	}
 }
 
@@ -2018,29 +1987,17 @@ FValue* FEmitter::EmitTextureSample(FValue* Texture, FValue* TexCoord, FValue* T
 	return EmitPrototype(this, Prototype);
 }
 
-FValue* FEmitter::EmitInlineHLSL(const FType* Type, FString Code, TConstArrayView<FValue*> InArguments, EValueFlags ValueFlags, EGraphProperties UsedGraphProperties)
+FValue* FEmitter::EmitInlineHLSL(const FType* Type, FString Code, EValueFlags ValueFlags, EGraphProperties UsedGraphProperties)
 {
 	MIR::FInlineHLSL Prototype = MakePrototype<MIR::FInlineHLSL>(Type);
 	Prototype.Flags = ValueFlags | EValueFlags::HasDynamicHLSLCode;
 	Prototype.GraphProperties = UsedGraphProperties;
 	Prototype.Code = Module->PushUserString(MoveTemp(Code));
 
-	if (!InArguments.IsEmpty())
-	{
-		checkf(InArguments.Num() < MIR::FInlineHLSL::MaxNumArguments, TEXT("Number of arguments for inline-HLSL out of bounds: %d was specified, but upper bound is %d"), InArguments.Num(), MIR::FInlineHLSL::MaxNumArguments);
-		Prototype.NumArguments = InArguments.Num();
-		FMemory::Memcpy(&Prototype.Arguments[0], InArguments.GetData(), sizeof(FValue*) * InArguments.Num());
-	}
-
 	return EmitPrototype(this, Prototype);
 }
 
-FValue* FEmitter::EmitInlineHLSL(const FType* Type, FString Code, EValueFlags ValueFlags, EGraphProperties UsedGraphProperties)
-{
-	return EmitInlineHLSL(Type, MoveTemp(Code), {}, ValueFlags, UsedGraphProperties);
-}
-
-FValue* FEmitter::EmitInlineHLSL(const FMaterialExternalCodeDeclaration* InExternalCodeDeclaration, TConstArrayView<FValue*> InArguments, EGraphProperties UsedGraphProperties)
+FValue* FEmitter::EmitInlineHLSL(const FMaterialExternalCodeDeclaration* InExternalCodeDeclaration, EGraphProperties UsedGraphProperties)
 {
 	check(InExternalCodeDeclaration != nullptr);
 	const FType* ReturnType = FType::FromMaterialValueType(InExternalCodeDeclaration->GetReturnTypeValue());
@@ -2049,19 +2006,7 @@ FValue* FEmitter::EmitInlineHLSL(const FMaterialExternalCodeDeclaration* InExter
 	Prototype.GraphProperties = UsedGraphProperties;
 	Prototype.ExternalCodeDeclaration = InExternalCodeDeclaration;
 
-	if (!InArguments.IsEmpty())
-	{
-		checkf(InArguments.Num() < MIR::FInlineHLSL::MaxNumArguments, TEXT("Number of arguments for inline-HLSL out of bounds: %d was specified, but upper bound is %d"), InArguments.Num(), MIR::FInlineHLSL::MaxNumArguments);
-		Prototype.NumArguments = InArguments.Num();
-		FMemory::Memcpy(&Prototype.Arguments[0], InArguments.GetData(), sizeof(FValue*) * InArguments.Num());
-	}
-
 	return EmitPrototype(this, Prototype);
-}
-
-FValue* FEmitter::EmitInlineHLSL(const FMaterialExternalCodeDeclaration* InExternalCodeDeclaration, EGraphProperties UsedGraphProperties)
-{
-	return EmitInlineHLSL(InExternalCodeDeclaration, {}, UsedGraphProperties);
 }
 
 const FType* FEmitter::TryGetCommonType(const FType* A, const FType* B)

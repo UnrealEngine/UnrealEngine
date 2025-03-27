@@ -51,12 +51,6 @@ struct FHLSLPrinter
 		return *this;
 	}
 
-	FHLSLPrinter& operator<<(const FStringView& Text)
-	{
-		Buffer.Append(Text);
-		return *this;
-	}
-
 	FHLSLPrinter& operator<<(int32 Value)
 	{
 		Buffer.Appendf(TEXT("%d"), Value);
@@ -217,6 +211,7 @@ static bool IsOperatorInfix(MIR::EOperator Op)
 		case MIR::BO_Subtract:
 		case MIR::BO_Multiply:
 		case MIR::BO_Divide:
+		case MIR::BO_Fmod:
 		case MIR::BO_Max:
 		case MIR::BO_Min:
 			return true;
@@ -424,97 +419,8 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 		}
 	}
 
-	void LowerInlineHLSLWithArgumentsInternal(const FStringView& Code, const TConstArrayView<MIR::FValue*>& InArguments)
-	{
-		// Substitute argument tokens with instruction arguments
-		int32 ArgumentTokenStart = 0, ArgumentTokenEnd = 0;
-
-		// Prints the pending substring of the code and moves the range forward.
-		auto FlushCodeSubstring = [this, &ArgumentTokenEnd, &Code](int32 EndIndex) -> void
-			{
-				if (EndIndex > ArgumentTokenEnd)
-				{
-					Printer << Code.Mid(ArgumentTokenEnd, EndIndex - ArgumentTokenEnd);
-					ArgumentTokenEnd = EndIndex;
-				}
-			};
-
-		auto SubstituteNextArgument = [this, &ArgumentTokenStart, &ArgumentTokenEnd, &Code, &InArguments]() -> void
-			{
-				// Scan digits for argument index
-				int32 ArgumentIndexValue = 0;
-				int32 NumDigits = 0;
-
-				while (ArgumentTokenStart + NumDigits < Code.Len())
-				{
-					TCHAR CodeCharacter = Code[ArgumentTokenStart + NumDigits];
-					if (!FChar::IsDigit(CodeCharacter))
-					{
-						break;
-					}
-					ArgumentIndexValue *= 10;
-					ArgumentIndexValue += (CodeCharacter - TEXT('0'));
-					++NumDigits;
-				}
-
-				checkf(NumDigits > 0, TEXT("Failed to scan integer in inline-HLSL after token '$':\n\"%.*s\""), Code.Len(), Code.GetData());
-
-				checkf(
-					ArgumentIndexValue < InArguments.Num(), TEXT("Failed to substitute token $%d in inline-HLSL with given number of arguments (%d):\n\"%.*s\""),
-					ArgumentIndexValue, InArguments.Num(), Code.Len(), Code.GetData()
-				);
-
-				LowerValue(InArguments[ArgumentIndexValue]);
-
-				ArgumentTokenEnd = ArgumentTokenStart + NumDigits;
-			};
-
-		auto MatchCharacter = [&Code](int32& Position, TCHAR InCharacter) -> bool
-			{
-				if (Position < Code.Len() && Code[Position] == InCharacter)
-				{
-					++Position;
-					return true;
-				}
-				return false;
-			};
-
-		// Find all argument token characters '$'. For example "MyFunction($1, $0.xxxw)" can be subsituted with "MyFunction(MySecondArgument, MyFirstArgument.xxxw)"
-		while ((ArgumentTokenStart = Code.Find(TEXT("$"), ArgumentTokenEnd)) != INDEX_NONE)
-		{
-			FlushCodeSubstring(ArgumentTokenStart);
-
-			++ArgumentTokenStart;
-			if (MatchCharacter(ArgumentTokenStart, TEXT('{')))
-			{
-				SubstituteNextArgument();
-				const bool bMatchedArgumentToken = MatchCharacter(ArgumentTokenEnd, TEXT('}'));
-				checkf(bMatchedArgumentToken, TEXT("Failed to match argument token in inline-HLSL with syntax '${N}':\n\"%.*s\""), Code.Len(), Code.GetData());
-			}
-			else
-			{
-				SubstituteNextArgument();
-			}
-		}
-
-		FlushCodeSubstring(Code.Len());
-	}
-
 	void LowerInlineHLSL(const MIR::FInlineHLSL* ExternalCode)
 	{
-		auto PrintHLSLCode = [this, ExternalCode](const FStringView& Code) -> void
-			{
-				if (ExternalCode->NumArguments > 0)
-				{
-					check(ExternalCode->Arguments);
-					LowerInlineHLSLWithArgumentsInternal(Code, TConstArrayView<MIR::FValue*>(ExternalCode->Arguments, ExternalCode->NumArguments));
-				}
-				else
-				{
-					Printer << Code;
-				}
-			};
-
 		if (ExternalCode->HasFlags(MIR::EValueFlags::HasDynamicHLSLCode))
 		{
 			check(ExternalCode->Code != nullptr);
@@ -528,17 +434,17 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 				constexpr bool bCompilingPreviousFrame = false;
 				Code.ReplaceInline(TEXT("<PREV>"), bCompilingPreviousFrame ? TEXT("Prev") : TEXT(""));
 	
-				PrintHLSLCode(Code);
+				Printer.Buffer.Append(MoveTemp(Code));
 			}
 			else
 			{
-				PrintHLSLCode(ExternalCode->Code);
+				Printer.Buffer.Append(ExternalCode->Code);
 			}
 		}
 		else
 		{
 			check(ExternalCode->ExternalCodeDeclaration != nullptr);
-			PrintHLSLCode(ExternalCode->ExternalCodeDeclaration->Definition);
+			Printer.Buffer.Append(ExternalCode->ExternalCodeDeclaration->Definition);
 		}
 	}
 

@@ -6414,13 +6414,13 @@ int32 FHLSLMaterialTranslator::ParticleSubUVProperty(int32 PropertyIndex)
 	switch (PropertyIndex)
 	{
 	case 0:
-		Result = AddExternalCodeChunk(TEXT("ParticleSubUVCoords0"));
+		Result = AddCodeChunk(MCT_Float2, TEXT("Parameters.Particle.SubUVCoords[0].xy"));
 		break;
 	case 1:
-		Result = AddExternalCodeChunk(TEXT("ParticleSubUVCoords1"));
+		Result = AddCodeChunk(MCT_Float2, TEXT("Parameters.Particle.SubUVCoords[1].xy"));
 		break;
 	case 2:
-		Result = AddExternalCodeChunk(TEXT("ParticleSubUVLerp"));
+		Result = AddCodeChunk(MCT_Float, TEXT("Parameters.Particle.SubUVLerp"));
 		break;
 	default:
 		checkNoEntry();
@@ -6719,12 +6719,17 @@ int32 FHLSLMaterialTranslator::ObjectWorldPosition(EPositionOrigin OriginType)
 
 int32 FHLSLMaterialTranslator::ObjectRadius()
 {
-	return AddExternalCodeChunk(TEXT("ObjectRadius"));
+	return GetPrimitiveProperty(MCT_Float, TEXT("ObjectRadius"), TEXT("ObjectRadius"));		
 }
 
 int32 FHLSLMaterialTranslator::ObjectBounds()
 {
-	return AddExternalCodeChunk(TEXT("ObjectBounds"));
+	if (!CheckPrimitivePropertyCompatibity(ANSI_TO_TCHAR(__FUNCTION__)))
+	{
+		return INDEX_NONE;
+	}
+
+	return AddInlinedCodeChunkZeroDeriv(MCT_Float3, TEXT("float3(GetPrimitiveData(Parameters).ObjectBoundsX, GetPrimitiveData(Parameters).ObjectBoundsY, GetPrimitiveData(Parameters).ObjectBoundsZ)"));
 }
 
 int32 FHLSLMaterialTranslator::ObjectLocalBounds(int32 OutputIndex)

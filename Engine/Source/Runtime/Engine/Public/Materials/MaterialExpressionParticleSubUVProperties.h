@@ -5,11 +5,11 @@
 
 #include "CoreMinimal.h"
 #include "UObject/ObjectMacros.h"
-#include "Materials/MaterialExpressionExternalCodeBase.h"
+#include "Materials/MaterialExpression.h"
 #include "MaterialExpressionParticleSubUVProperties.generated.h"
 
 UCLASS(MinimalAPI)
-class UMaterialExpressionParticleSubUVProperties : public UMaterialExpressionExternalCodeBase
+class UMaterialExpressionParticleSubUVProperties : public UMaterialExpression
 {
 	GENERATED_UCLASS_BODY()
 
