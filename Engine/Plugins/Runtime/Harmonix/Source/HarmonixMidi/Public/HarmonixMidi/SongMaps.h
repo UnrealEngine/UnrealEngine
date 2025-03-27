@@ -5,6 +5,7 @@
 #include "HarmonixMidi/BeatMap.h"
 #include "HarmonixMidi/ChordMap.h"
 #include "HarmonixMidi/SectionMap.h"
+#include "Misc/MusicalTime.h"
 #include "Sound/QuartzQuantizationUtilities.h"
 #include "FrameBasedMusicMap.h"
 #include <limits>
@@ -134,7 +135,7 @@ public:
 	float FractionalBarIncludingCountInToTick(float FractionalBarIndex) const;
 	int32 TickToBarIncludingCountIn(int32 Tick) const;
 	float TickToFractionalBarIncludingCountIn(float Tick) const;
-	void TickToBarBeatTickIncludingCountIn(int32 RawTick, int32& OutBarIndex, int32& OutBeatInBarIndex, int32& OutTickIndexInBeat, int32* OutBeatsPerBar = nullptr, int32* OutTicksPerBeat = nullptr) const;
+	void TickToBarBeatTickIncludingCountIn(int32 RawTick, int32& OutBarIndex, int32& OutBeatInBar, int32& OutTickIndexInBeat, int32* OutBeatsPerBar = nullptr, int32* OutTicksPerBeat = nullptr) const;
 	int32 CalculateMidiTick(const FMusicTimestamp& Timestamp, const EMidiClockSubdivisionQuantization Quantize) const;
 	int32 SubdivisionToMidiTicks(const EMidiClockSubdivisionQuantization Division, const int32 AtTick) const;
 	float MusicTimestampToTick(const FMusicTimestamp& Timestamp) const;
@@ -175,8 +176,11 @@ public:
 	int32 QuantizeTickToNearestSubdivision(int32 InTick, EMidiFileQuantizeDirection Direction, EMidiClockSubdivisionQuantization Division) const;
 	void GetTicksForNearestSubdivision(int32 InTick, EMidiClockSubdivisionQuantization Division, int32& LowerTick, int32& UpperTick) const;
 
-	//virtual FSongLengthData& GetSongLengthData() = 0;
 	virtual const FSongLengthData& GetSongLengthData() const = 0;
+	
+	// engine level music types
+	FMusicalTime GetMusicalTimeAtSeconds(double Seconds) const;
+	FMusicalTime GetMusicalTimeAtFractionalBar(float Bars) const;
 
 protected:
 	friend struct FSongMaps;

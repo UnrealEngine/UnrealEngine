@@ -292,7 +292,7 @@ public:
 	 * @param OutBeatsPerBar (output - optional)
 	 * @param OutTicksPerBeat (output - optional)
 	 */
-	void TickToBarBeatTickIncludingCountIn(int32 RawTick, int32& OutBarIndex, int32& OutBeatInBarIndex, int32& OutTickIndexInBeat, int32* OutBeatsPerBar = nullptr, int32* OutTicksPerBeat = nullptr) const;
+	void TickToBarBeatTickIncludingCountIn(int32 RawTick, int32& OutBarIndex, int32& OutBeatInBar, int32& OutTickIndexInBeat, int32* OutBeatsPerBar = nullptr, int32* OutTicksPerBeat = nullptr) const;
 
 	/**
 	 * Takes an absolute tick (from the beginning of the midi data) and calculates the fractional bar,
