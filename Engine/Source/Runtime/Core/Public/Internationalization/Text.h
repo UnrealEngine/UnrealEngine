@@ -891,6 +891,9 @@ private:
 	template < typename T >
 	static TSharedRef<ITextGenerator> CreateTextGenerator(FStructuredArchive::FRecord Record);
 
+	/** This accessor for TextData guards against the case where TextData might be null and returns the ITextData from EmptyText instead. */
+	const ITextData& GetTextData() const;
+
 private:
 	/** The internal shared data for this FText */
 	TRefCountPtr<ITextData> TextData;
