@@ -5205,6 +5205,34 @@ FPropertyAccess::Result FPropertyHandleRotator::SetValue( const FRotator& NewVal
 	}
 }
 
+FPropertyAccess::Result FPropertyHandleRotator::GetValue(FQuat& OutValue) const
+{
+	if (!RollValue || !PitchValue || !YawValue)
+	{
+		return FPropertyAccess::Fail;
+	}
+
+	FRotator RotatorProxy;
+	FPropertyAccess::Result Res = GetValue(RotatorProxy);
+	if (Res == FPropertyAccess::Success)
+	{
+		OutValue = RotatorProxy.Quaternion();
+	}
+
+	return Res;
+}
+
+FPropertyAccess::Result FPropertyHandleRotator::SetValue(const FQuat& InValue, EPropertyValueSetFlags::Type Flags)
+{
+	if (!RollValue || !PitchValue || !YawValue)
+	{
+		return FPropertyAccess::Fail;
+	}
+
+	const FRotator RotatorProxy(InValue);
+	return SetValue(RotatorProxy, Flags);
+}
+
 FPropertyAccess::Result FPropertyHandleRotator::SetRoll( double InRoll, EPropertyValueSetFlags::Type Flags )
 {
 	if (!RollValue)
