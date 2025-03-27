@@ -17,7 +17,9 @@ class FCheckingMemoryWriter : public FMemoryWriter
 	using Super = FMemoryWriter;
 
 public:
-	FCheckingMemoryWriter(TArray<uint8>& Buffer, TNotNull<int*> InNumFlushes) : Super(Buffer), NumFlushes(*InNumFlushes)
+	FCheckingMemoryWriter(TArray<uint8>& Buffer, TNotNull<int*> InNumFlushes) 
+		: Super(Buffer)
+		, NumFlushes(*InNumFlushes)
 	{
 		NumFlushes = 0;
 	}
