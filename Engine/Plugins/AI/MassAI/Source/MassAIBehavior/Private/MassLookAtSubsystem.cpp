@@ -89,6 +89,13 @@ static FAutoConsoleCommandWithWorldArgsAndOutputDevice CmdSendLookAtPlayerReques
 				return;
 			}
 
+			const FMassLookAtTargetFragment* LookAtTargetFragment = EntitySubsystem->GetMutableEntityManager().GetFragmentDataPtr<FMassLookAtTargetFragment>(PlayerEntity);
+			if (LookAtTargetFragment == nullptr)
+			{
+				OutputDevice.Log(ELogVerbosity::Error, TEXT("Command failed: missing required LookAtTarget fragment for the MassEntity associated to the player"));
+				return;
+			}
+
 			TSharedPtr<FMassCommandBuffer> CommandBuffer = MakeShareable(new FMassCommandBuffer());
 			if (bCreateRequest)
 			{

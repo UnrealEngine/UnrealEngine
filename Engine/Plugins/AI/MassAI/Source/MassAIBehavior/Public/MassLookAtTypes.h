@@ -11,8 +11,32 @@ namespace UE::Mass::LookAt
 {
 	constexpr int32 HashGridLevelsOfHierarchy = 2;
 	constexpr int32 HashGridRatioBetweenLevels = 4;
+	constexpr int32 HashGridResultsSoftLimit = 16;
 
-	using FTargetHashGrid2D = THierarchicalHashGrid2D<HashGridLevelsOfHierarchy, HashGridRatioBetweenLevels, FMassEntityHandle>;
+	struct FTargetHashGridItem
+	{
+		FTargetHashGridItem(const FMassEntityHandle& TargetEntity, const uint8 Priority)
+			: TargetEntity(TargetEntity)
+			, Priority(Priority)
+		{
+		}
+
+		bool operator==(const FTargetHashGridItem& RHS) const
+		{
+			// We only allow a single entry per entity so no need to compare the priority
+			return TargetEntity == RHS.TargetEntity;
+		}
+
+		bool operator!=(const FTargetHashGridItem& RHS) const
+		{
+			return !(*this == RHS);
+		}
+
+		FMassEntityHandle TargetEntity;
+		uint8 Priority = MAX_uint8;
+	};
+
+	using FTargetHashGrid2D = THierarchicalHashGrid2D<HashGridLevelsOfHierarchy, HashGridRatioBetweenLevels, FTargetHashGridItem>;
 }
 
 /**

@@ -35,25 +35,6 @@ enum class EMassLookAtGazeMode : uint8
 };
 
 /**
- * Fragment providing additional offset that could be used by look at processors to get more accurate locations
- */
-USTRUCT()
-struct MASSAIBEHAVIOR_API FMassLookAtTargetOffsetFragment : public FMassFragment
-{
-	GENERATED_BODY()
-
-	FMassLookAtTargetOffsetFragment() = default;
-	explicit FMassLookAtTargetOffsetFragment(const FVector& Offset)
-		: Offset(Offset)
-	{
-	}
-
-	/** Offset in local space to add to the target transform to get the final location */
-	UPROPERTY(Transient)
-	FVector Offset = FVector::ZeroVector;
-};
-
-/**
  * Struct that holds all parameters of the current entity look at 
  */
 USTRUCT()
@@ -157,7 +138,7 @@ struct MASSAIBEHAVIOR_API FMassLookAtFragment : public FMassFragment
  * Special tag to mark an entity that could be tracked by the LookAt
  */
 USTRUCT()
-struct MASSAIBEHAVIOR_API FMassLookAtTargetTag : public FMassTag
+struct UE_DEPRECATED(5.6, "Use FMassLookAtTargetFragment instead") MASSAIBEHAVIOR_API FMassLookAtTargetTag : public FMassTag
 {
 	GENERATED_BODY()
 };
@@ -191,7 +172,7 @@ struct MASSAIBEHAVIOR_API FMassLookAtRequestFragment : public FMassFragment
 	FMassEntityHandle TargetEntity;
 
 	UPROPERTY(Transient)
-	FMassLookAtPriority Priority;
+	FMassLookAtPriority Priority{static_cast<uint8>(EMassLookAtPriorities::LowestPriority)};
 
 	UPROPERTY(Transient)
 	EMassLookAtMode LookAtMode = EMassLookAtMode::LookForward;
@@ -215,11 +196,22 @@ struct MASSAIBEHAVIOR_API FMassLookAtRequestFragment : public FMassFragment
 	}
 };
 
-/** Cell location for LookAt targets */
+/**
+ * Fragment to mark an entity that could be tracked by the LookAt processor
+ * and providing information that could be used to get more accurate locations.
+ */
 USTRUCT()
-struct MASSAIBEHAVIOR_API FMassLookAtTargetGridCellLocationFragment : public FMassFragment
+struct MASSAIBEHAVIOR_API FMassLookAtTargetFragment : public FMassFragment
 {
 	GENERATED_BODY()
+
+	/** Offset in local space to add to the target transform to get the final location */
+	UPROPERTY(Transient)
+	FVector Offset = FVector::ZeroVector;
+
+	/** When a viewer is searching for a random target this priority will influence the selected target */
+	UPROPERTY(Transient)
+	FMassLookAtPriority Priority{static_cast<uint8>(EMassLookAtPriorities::LowestPriority)};
 
 	UE::Mass::LookAt::FTargetHashGrid2D::FCellLocation CellLocation;
 };

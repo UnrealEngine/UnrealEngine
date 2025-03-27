@@ -16,4 +16,10 @@ class UMassLookAtTargetTrait : public UMassEntityTraitBase
 protected:
 
 	virtual void BuildTemplate(FMassEntityTemplateBuildContext& BuildContext, const UWorld& World) const override;
+
+	/**
+	 * Indicates whether the trait will use an initializer to set target offset using the height of the capsule component if available.
+	 */
+	UPROPERTY(EditAnywhere, config, Category = LookAt)
+	bool bShouldUseCapsuleComponentToSetTargetOffset = true;
 };

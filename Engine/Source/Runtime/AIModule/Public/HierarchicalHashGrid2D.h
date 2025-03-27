@@ -337,7 +337,8 @@ public:
 	  * @param Bounds - Query bounding box.
 	  * @param OutResults - Result of the query, IDs of potentially overlapping items.
 	  */
-	void QuerySmall(const FBox& Bounds, TArray<ItemIDType>& OutResults) const
+	template <typename OutT>
+	void QuerySmall(const FBox& Bounds, OutT& OutResults) const
 	{
 		// Return items from buckets on all levels
 		for (int32 Level = 0; Level < NumLevels; Level++)
@@ -377,7 +378,8 @@ public:
 	  * @param Bounds - Query bounding box.
 	  * @param OutResults - Result of the query, IDs of potentially overlapping items.
 	  */
-	void Query(const FBox& Bounds, TArray<ItemIDType>& OutResults) const
+	template <typename OutT>
+	void Query(const FBox& Bounds, OutT& OutResults) const
 	{
 		FCellRect Rects[NumLevels];
 		FCellRectIterator Iters[NumLevels];

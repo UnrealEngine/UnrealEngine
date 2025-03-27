@@ -1,44 +1,33 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MassLookAtProcessors.h"
-#include "MassEntityView.h"
+#include "Algo/RandomShuffle.h"
+#include "Curves/BezierUtilities.h"
 #include "MassAIBehaviorTypes.h"
 #include "MassCommonFragments.h"
-#include "MassExecutionContext.h"
+#include "MassDebugger.h"
+#include "MassLODFragments.h"
 #include "MassLookAtFragments.h"
+#include "MassLookAtSubsystem.h"
 #include "MassMovementFragments.h"
 #include "MassNavigationFragments.h"
-#include "MassNavigationSubsystem.h"
-#include "MassRepresentationFragments.h"
-#include "Math/UnrealMathUtility.h"
-#include "VisualLogger/VisualLogger.h"
+#include "MassRepresentationTypes.h"
 #include "MassZoneGraphNavigationFragments.h"
-#include "ZoneGraphSubsystem.h"
+#include "VisualLogger/VisualLogger.h"
 #include "ZoneGraphQuery.h"
-#include "Curves/BezierUtilities.h"
-#include "Algo/RandomShuffle.h"
-#include "Engine/World.h"
-#include "MassLODFragments.h"
-#include "MassDebugger.h"
-#include "MassLookAtSettings.h"
-#include "MassLookAtSubsystem.h"
-
+#include "ZoneGraphSubsystem.h"
 
 namespace UE::MassBehavior
 {
 	namespace Tweakables
 	{
 		float TrajectoryLookAhead = 600.f;
-		bool bConsiderObstacleTargets = true;
 	}
 
 	FAutoConsoleVariableRef CVars[] =
 	{
 		FAutoConsoleVariableRef(TEXT("ai.mass.LookAt.TrajectoryLookAhead"), Tweakables::TrajectoryLookAhead,
 								TEXT("Distance (in cm) further along the look at trajectory (based on current path) to look at while moving."), ECVF_Cheat),
-
-		FAutoConsoleVariableRef(TEXT("ai.mass.LookAt.ConsiderObstacleTargets"), Tweakables::bConsiderObstacleTargets,
-								TEXT("Indicates if gaze targets can be selected from the entities registered in the obstacle grid."), ECVF_Cheat),
 	};
 
 	// Clamps direction vector to a cone specified by the cone angle along X-axis
@@ -105,7 +94,6 @@ UMassLookAtProcessor::UMassLookAtProcessor()
 void UMassLookAtProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
 	EntityQuery_Conditional.AddRequirement<FMassLookAtFragment>(EMassFragmentAccess::ReadWrite);
-	EntityQuery_Conditional.AddRequirement<FMassLookAtTargetOffsetFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Optional);
 	EntityQuery_Conditional.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery_Conditional.AddRequirement<FMassMoveTargetFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Optional);
 	EntityQuery_Conditional.AddRequirement<FMassZoneGraphLaneLocationFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Optional);
@@ -134,7 +122,6 @@ void UMassLookAtProcessor::Execute(FMassEntityManager& EntityManager, FMassExecu
 			const UZoneGraphSubsystem& ZoneGraphSubsystem = Context.GetSubsystemChecked<UZoneGraphSubsystem>();
 
 			const TArrayView<FMassLookAtFragment> LookAtList = Context.GetMutableFragmentView<FMassLookAtFragment>();
-			const TConstArrayView<FMassLookAtTargetOffsetFragment> EyeOffsetList = Context.GetFragmentView<FMassLookAtTargetOffsetFragment>();
 			const TConstArrayView<FTransformFragment> TransformList = Context.GetFragmentView<FTransformFragment>();
 			const TConstArrayView<FMassMoveTargetFragment> MoveTargetList = Context.GetFragmentView<FMassMoveTargetFragment>();
 			const TConstArrayView<FMassZoneGraphLaneLocationFragment> ZoneGraphLocationList = Context.GetFragmentView<FMassZoneGraphLaneLocationFragment>();
@@ -269,12 +256,43 @@ void UMassLookAtProcessor::FindNewGazeTarget(const UMassNavigationSubsystem& Mas
 		const FVector QueryOrigin = Transform.TransformPosition(FVector(0.5f*QueryExtent, 0.f, 0.f));
 		const FBox QueryBox = FBox(QueryOrigin - 0.5f*Extent, QueryOrigin + 0.5f*Extent);
 
-		auto FindTargetFunc = [&EntityManager, &LastTrackedEntity, CosAngleThreshold, &LookAt, Entity]
-		(TStridedView<FMassEntityHandle> InCandidates, const FTransform& InTransform)
+		// Process from LookAt targets grid
+		TArray<UE::Mass::LookAt::FTargetHashGrid2D::ItemIDType, TInlineAllocator<UE::Mass::LookAt::HashGridResultsSoftLimit>> NearbyEntities;
+		if (LookAtSystem.Query(QueryBox, NearbyEntities))
 		{
-			const FVector Location = InTransform.GetLocation();
-			for (FMassEntityHandle CandidateEntity : InCandidates)
+			NearbyEntities.Sort([]
+			(const UE::Mass::LookAt::FTargetHashGrid2D::ItemIDType& A, const UE::Mass::LookAt::FTargetHashGrid2D::ItemIDType& B)
 			{
+				return A.Priority < B.Priority;
+			});
+
+			TOptional<uint8> LastPriority;
+			TArray<int32, TInlineAllocator<UE::Mass::LookAt::HashGridResultsSoftLimit>> SpanIndices;
+			for (int32 ItemIndex = 0; ItemIndex < NearbyEntities.Num(); ItemIndex++)
+			{
+				const UE::Mass::LookAt::FTargetHashGridItem& Item = NearbyEntities[ItemIndex];
+				if (!LastPriority.IsSet() || Item.Priority != LastPriority.GetValue())
+				{
+					LastPriority = Item.Priority;
+					SpanIndices.Add(ItemIndex);
+				}
+			}
+
+			// We'll pick the first entity that passes, this ensures that it's a random one.
+			// For now higher priority targets are always selected first
+			for (int32 SpanIndex = 0; SpanIndex < SpanIndices.Num(); SpanIndex++)
+			{
+				const int32 FirstItemIndex = SpanIndices[SpanIndex];
+				const int32 NextSpanItemIndex = SpanIndex + 1 < SpanIndices.Num() ? SpanIndices[SpanIndex + 1] : NearbyEntities.Num();
+				const int32 NumItems = NextSpanItemIndex - FirstItemIndex;
+				Algo::RandomShuffle(MakeArrayView(&NearbyEntities[FirstItemIndex], NumItems));
+			}
+
+			const FVector Location = Transform.GetLocation();
+			for (const UE::Mass::LookAt::FTargetHashGrid2D::ItemIDType& Item : NearbyEntities)
+			{
+				FMassEntityHandle CandidateEntity = Item.TargetEntity;
+
 				// This can happen if we remove entities in the system.
 				if (!EntityManager.IsEntityValid(CandidateEntity))
 				{
@@ -294,27 +312,13 @@ void UMassLookAtProcessor::FindNewGazeTarget(const UMassNavigationSubsystem& Mas
 					continue;
 				}
 
-				FMassEntityView EntityView(EntityManager, CandidateEntity);
-				if (!EntityView.HasTag<FMassLookAtTargetTag>())
-				{
-					continue;
-				}
+				// TargetFragment and Transform are added through the LookAtTargetTrait
+				const FTransformFragment& TargetTransform = EntityManager.GetFragmentDataChecked<FTransformFragment>(CandidateEntity);
+				const FMassLookAtTargetFragment& TargetFragment = EntityManager.GetFragmentDataChecked<FMassLookAtTargetFragment>(CandidateEntity);
 
-				// TargetTag is added through the LookAtTargetTrait and Transform was added with it
-				const FTransformFragment& TargetTransform = EntityView.GetFragmentData<FTransformFragment>();
-				FVector LocationOffset;
-				if (const FMassLookAtTargetOffsetFragment* OffsetFragment = EntityView.GetFragmentDataPtr<FMassLookAtTargetOffsetFragment>())
-				{
-					LocationOffset = OffsetFragment->Offset;
-				}
-				else
-				{
-					LocationOffset = GetDefault<UMassLookAtSettings>()->GetDefaultTargetLocationOffset();
-				}
-
-				const FVector TargetLocation = TargetTransform.GetTransform().TransformPosition(LocationOffset);
+				const FVector TargetLocation = TargetTransform.GetTransform().TransformPosition(TargetFragment.Offset);
 				FVector Direction = (TargetLocation - Location).GetSafeNormal();
-				Direction = InTransform.InverseTransformVector(Direction);
+				Direction = Transform.InverseTransformVector(Direction);
 
 				const bool bIsTargetInView = FVector::DotProduct(FVector::ForwardVector, Direction) > CosAngleThreshold;
 				if (bIsTargetInView)
@@ -322,58 +326,26 @@ void UMassLookAtProcessor::FindNewGazeTarget(const UMassNavigationSubsystem& Mas
 					LookAt.GazeDirection = Direction;
 					LookAt.GazeTrackedEntity = CandidateEntity;
 					LookAt.GazeTargetLocation = TargetLocation;
-					return true;
+					bTargetFound = true;
+					break;
 				}
 
 				// Allow to pick entities out of view if they are moving towards us.
-				if (const FMassVelocityFragment* Velocity = EntityView.GetFragmentDataPtr<FMassVelocityFragment>())
+				if (const FMassVelocityFragment* Velocity = EntityManager.GetFragmentDataPtr<FMassVelocityFragment>(CandidateEntity))
 				{
-					const FVector MoveDirection = InTransform.InverseTransformVector(Velocity->Value.GetSafeNormal());
+					const FVector MoveDirection = Transform.InverseTransformVector(Velocity->Value.GetSafeNormal());
 
-					// Direction negated as it is from the agent to target, and we want target to agent. 
+					// Direction negated as it is from the agent to target, and we want target to agent.
 					const bool bIsTargetMovingTowards = FVector::DotProduct(MoveDirection, -Direction) > CosAngleThreshold;
 					if (bIsTargetMovingTowards)
 					{
 						LookAt.GazeDirection = Direction;
 						LookAt.GazeTrackedEntity = CandidateEntity;
 						LookAt.GazeTargetLocation = TargetLocation;
-						return true;
+						bTargetFound = true;
+						break;
 					}
 				}
-			}
-
-			return false;
-		};
-
-		// Process from LookAt targets grid first
-		{
-			TArray<UE::Mass::LookAt::FTargetHashGrid2D::ItemIDType> NearbyEntities;
-			NearbyEntities.Reserve(16);
-			if (LookAtSystem.Query(QueryBox, NearbyEntities))
-			{
-				// We'll pick the first entity that passes, this ensure that it's random one.
-				Algo::RandomShuffle(NearbyEntities);
-
-				TStridedView<FMassEntityHandle> NearbyLookAtTargetEntities = MakeStridedView(NearbyEntities);
-				bTargetFound = FindTargetFunc(NearbyLookAtTargetEntities, Transform);
-			}
-		}
-
-		// Process from obstacles grid
-		if (!bTargetFound && UE::MassBehavior::Tweakables::bConsiderObstacleTargets)
-		{
-			TArray<FNavigationObstacleHashGrid2D::ItemIDType> NearbyEntities;
-			NearbyEntities.Reserve(16);
-			const FNavigationObstacleHashGrid2D& Grid = MassNavSystem.GetObstacleGrid();
-			if (Grid.GetItems().Num() > 0)
-			{
-				Grid.Query(QueryBox, NearbyEntities);
-
-				// We'll pick the first entity that passes, this ensure that it's random one.
-				Algo::RandomShuffle(NearbyEntities);
-
-				TStridedView<FMassEntityHandle> NearbyAvoidanceObstacleEntities = MakeStridedView(NearbyEntities, &FNavigationObstacleHashGrid2D::ItemIDType::Entity);
-				bTargetFound = FindTargetFunc(NearbyAvoidanceObstacleEntities, Transform);
 			}
 		}
 	}
@@ -422,72 +394,50 @@ void UMassLookAtProcessor::UpdateLookAtTrackedEntity(const FMassEntityManager& E
 	// Update direction toward target
 	if (EntityManager.IsEntityValid(LookAt.TrackedEntity))
 	{
-		if (const FTransformFragment* TargetTransform = EntityManager.GetFragmentDataPtr<FTransformFragment>(LookAt.TrackedEntity))
-		{
-			FVector LocationOffset;
-			if (const FMassLookAtTargetOffsetFragment* OffsetFragment = EntityManager.GetFragmentDataPtr<FMassLookAtTargetOffsetFragment>(LookAt.TrackedEntity))
-			{
-				LocationOffset = OffsetFragment->Offset;
-			}
-			else
-			{
-				LocationOffset = GetDefault<UMassLookAtSettings>()->GetDefaultTargetLocationOffset();
-			}
-
-			const FVector AgentPosition = Transform.GetLocation();
-			const FVector TargetLocation = TargetTransform->GetTransform().TransformPosition(LocationOffset);
-			const FVector NewGlobalDirection = (TargetLocation - AgentPosition).GetSafeNormal();
-			LookAt.Direction = Transform.InverseTransformVector(NewGlobalDirection);
-			LookAt.MainTargetLocation = TargetLocation;
+		const FTransformFragment& TargetTransform = EntityManager.GetFragmentDataChecked<FTransformFragment>(LookAt.TrackedEntity);
+		const FVector LocationOffset = EntityManager.GetFragmentDataChecked<FMassLookAtTargetFragment>(LookAt.TrackedEntity).Offset;
+		const FVector AgentPosition = Transform.GetLocation();
+		const FVector TargetLocation = TargetTransform.GetTransform().TransformPosition(LocationOffset);
+		const FVector NewGlobalDirection = (TargetLocation - AgentPosition).GetSafeNormal();
+		LookAt.Direction = Transform.InverseTransformVector(NewGlobalDirection);
+		LookAt.MainTargetLocation = TargetLocation;
 
 #if WITH_MASSGAMEPLAY_DEBUG
-			if (bDisplayDebug)
-			{
-				const FVector ZOffset(0.f,0.f,DebugZOffset);
-				UE_VLOG_SEGMENT_THICK(this, LogMassBehavior, Display, AgentPosition + ZOffset, AgentPosition + ZOffset + 100.f * NewGlobalDirection, FColor::White, /*Thickness*/3, TEXT("LookAt Track"));
-			}
-#endif
+		if (bDisplayDebug)
+		{
+			const FVector ZOffset(0.f,0.f,DebugZOffset);
+			UE_VLOG_SEGMENT_THICK(this, LogMassBehavior, Display, AgentPosition + ZOffset, AgentPosition + ZOffset + 100.f * NewGlobalDirection, FColor::White, /*Thickness*/3, TEXT("LookAt Track"));
 		}
+#endif
 	}
 }
 
 bool UMassLookAtProcessor::UpdateGazeTrackedEntity(const FMassEntityManager& EntityManager, const FTransform& Transform, const bool bDisplayDebug, FMassLookAtFragment& LookAt) const
 {
 	bool bHasTarget = false;
-	
+
 	// Update direction toward gaze target
 	if (LookAt.GazeTrackedEntity.IsSet() && EntityManager.IsEntityValid(LookAt.GazeTrackedEntity))
 	{
-		if (const FTransformFragment* TargetTransform = EntityManager.GetFragmentDataPtr<FTransformFragment>(LookAt.GazeTrackedEntity))
-		{
-			FVector LocationOffset;
-			if (const FMassLookAtTargetOffsetFragment* OffsetFragment = EntityManager.GetFragmentDataPtr<FMassLookAtTargetOffsetFragment>(LookAt.GazeTrackedEntity))
-			{
-				LocationOffset = OffsetFragment->Offset;
-			}
-			else
-			{
-				LocationOffset = GetDefault<UMassLookAtSettings>()->GetDefaultTargetLocationOffset();
-			}
+		const FTransformFragment& TargetTransform = EntityManager.GetFragmentDataChecked<FTransformFragment>(LookAt.GazeTrackedEntity);
+		const FMassLookAtTargetFragment& OffsetFragment = EntityManager.GetFragmentDataChecked<FMassLookAtTargetFragment>(LookAt.GazeTrackedEntity);
 
-			const FVector AgentPosition = Transform.GetLocation();
-			const FVector TargetLocation = TargetTransform->GetTransform().TransformPosition(LocationOffset);
-			const FVector NewGlobalDirection = (TargetLocation - AgentPosition).GetSafeNormal();
-			LookAt.GazeDirection = Transform.InverseTransformVector(NewGlobalDirection);
-			LookAt.GazeTargetLocation = TargetLocation;
+		const FVector AgentPosition = Transform.GetLocation();
+		const FVector TargetLocation = TargetTransform.GetTransform().TransformPosition(OffsetFragment.Offset);
+		const FVector NewGlobalDirection = (TargetLocation - AgentPosition).GetSafeNormal();
+		LookAt.GazeDirection = Transform.InverseTransformVector(NewGlobalDirection);
+		LookAt.GazeTargetLocation = TargetLocation;
 
-			bHasTarget = true;
-			
+		bHasTarget = true;
+
 #if WITH_MASSGAMEPLAY_DEBUG
-			if (bDisplayDebug)
-			{
-				const FVector ZOffset(0.f,0.f,DebugZOffset);
-				UE_VLOG_SEGMENT_THICK(this, LogMassBehavior, Display, AgentPosition + ZOffset, AgentPosition + ZOffset + 100.f * NewGlobalDirection, FColor(160,160,160), /*Thickness*/3, TEXT("Gaze Track"));
-			}
-#endif
+		if (bDisplayDebug)
+		{
+			const FVector ZOffset(0.f, 0.f, DebugZOffset);
+			UE_VLOG_SEGMENT_THICK(this, LogMassBehavior, Display, AgentPosition + ZOffset, AgentPosition + ZOffset + 100.f * NewGlobalDirection, FColor(160, 160, 160), /*Thickness*/3, TEXT("Gaze Track"));
 		}
+#endif
 	}
-
 	return bHasTarget;
 }
 
@@ -628,8 +578,7 @@ void UMassLookAtTargetGridProcessor::ConfigureQueries(const TSharedRef<FMassEnti
 {
 	FMassEntityQuery BaseQuery(EntityManager);
 	BaseQuery.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadOnly);
-	BaseQuery.AddRequirement<FMassLookAtTargetGridCellLocationFragment>(EMassFragmentAccess::ReadWrite);
-	BaseQuery.AddTagRequirement<FMassLookAtTargetTag>(EMassFragmentPresence::All);
+	BaseQuery.AddRequirement<FMassLookAtTargetFragment>(EMassFragmentAccess::ReadWrite);
 	BaseQuery.AddSubsystemRequirement<UMassLookAtSubsystem>(EMassFragmentAccess::ReadWrite);
 
 	AddToGridQuery = BaseQuery;
@@ -657,15 +606,16 @@ void UMassLookAtTargetGridProcessor::Execute(FMassEntityManager& EntityManager, 
 	AddToGridQuery.ForEachEntityChunk(Context, [](FMassExecutionContext& Context)
 	{
 		UMassLookAtSubsystem& LookAtSubsystem = Context.GetMutableSubsystemChecked<UMassLookAtSubsystem>();
-		TConstArrayView<FTransformFragment> LocationList = Context.GetFragmentView<FTransformFragment>();
-		TArrayView<FMassLookAtTargetGridCellLocationFragment> CellLocationList = Context.GetMutableFragmentView<FMassLookAtTargetGridCellLocationFragment>();
+		const TConstArrayView<FTransformFragment> LocationList = Context.GetFragmentView<FTransformFragment>();
+		const TArrayView<FMassLookAtTargetFragment> TargetList = Context.GetMutableFragmentView<FMassLookAtTargetFragment>();
 
 		for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 		{
+			FMassLookAtTargetFragment& Target = TargetList[EntityIt];
 			const FMassEntityHandle Entity = Context.GetEntity(EntityIt);
 			const FVector NewPos = LocationList[EntityIt].GetTransform().GetLocation();
 			const FBox NewBounds(NewPos - FVector(Radius, Radius, 0.f), NewPos + FVector(Radius, Radius, 0.f));
-			CellLocationList[EntityIt].CellLocation = LookAtSubsystem.AddTarget(Entity, NewBounds);
+			Target.CellLocation = LookAtSubsystem.AddTarget(Entity, Target, NewBounds);
 
 			Context.Defer().AddTag<FMassInLookAtTargetGridTag>(Entity);
 		}
@@ -674,15 +624,15 @@ void UMassLookAtTargetGridProcessor::Execute(FMassEntityManager& EntityManager, 
 	UpdateGridQuery.ForEachEntityChunk(Context, [](FMassExecutionContext& Context)
 	{
 		UMassLookAtSubsystem& LookAtSubsystem = Context.GetMutableSubsystemChecked<UMassLookAtSubsystem>();
-		TConstArrayView<FTransformFragment> LocationList = Context.GetFragmentView<FTransformFragment>();
-		TArrayView<FMassLookAtTargetGridCellLocationFragment> CellLocationList = Context.GetMutableFragmentView<FMassLookAtTargetGridCellLocationFragment>();
-		TArray<TTuple<const FMassEntityHandle, UE::Mass::LookAt::FTargetHashGrid2D::FCellLocation&, const FBox&>> AllUpdates;
+		const TConstArrayView<FTransformFragment> LocationList = Context.GetFragmentView<FTransformFragment>();
+		const TArrayView<FMassLookAtTargetFragment> CellLocationList = Context.GetMutableFragmentView<FMassLookAtTargetFragment>();
+		TArray<TTuple<const FMassEntityHandle, FMassLookAtTargetFragment&, const FBox&>> AllUpdates;
 
 		for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 		{
 			const FVector NewPos = LocationList[EntityIt].GetTransform().GetLocation();
 			const FBox NewBounds(NewPos - FVector(Radius, Radius, 0.f), NewPos + FVector(Radius, Radius, 0.f));
-			AllUpdates.Emplace(Context.GetEntity(EntityIt), CellLocationList[EntityIt].CellLocation, NewBounds);
+			AllUpdates.Emplace(Context.GetEntity(EntityIt), CellLocationList[EntityIt], NewBounds);
 		}
 
 		LookAtSubsystem.BatchMoveTarget(AllUpdates);
@@ -691,13 +641,13 @@ void UMassLookAtTargetGridProcessor::Execute(FMassEntityManager& EntityManager, 
 	RemoveFromGridQuery.ForEachEntityChunk(Context, [](FMassExecutionContext& Context)
 	{
 		UMassLookAtSubsystem& LookAtSubsystem = Context.GetMutableSubsystemChecked<UMassLookAtSubsystem>();
-		TArrayView<FMassLookAtTargetGridCellLocationFragment> CellLocationList = Context.GetMutableFragmentView<FMassLookAtTargetGridCellLocationFragment>();
+		const TArrayView<FMassLookAtTargetFragment> TargetList = Context.GetMutableFragmentView<FMassLookAtTargetFragment>();
 
 		for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 		{
 			const FMassEntityHandle Entity = Context.GetEntity(EntityIt);
-			LookAtSubsystem.RemoveTarget(Entity, CellLocationList[EntityIt].CellLocation);
-			CellLocationList[EntityIt].CellLocation = UE::Mass::LookAt::FTargetHashGrid2D::FCellLocation();
+			LookAtSubsystem.RemoveTarget(Entity, TargetList[EntityIt]);
+			TargetList[EntityIt].CellLocation = UE::Mass::LookAt::FTargetHashGrid2D::FCellLocation();
 
 			Context.Defer().RemoveTag<FMassInLookAtTargetGridTag>(Entity);
 		}
@@ -710,14 +660,14 @@ void UMassLookAtTargetGridProcessor::Execute(FMassEntityManager& EntityManager, 
 UMassLookAtTargetRemoverProcessor::UMassLookAtTargetRemoverProcessor()
 	: Query(*this)
 {
-	ObservedType = FMassLookAtTargetGridCellLocationFragment::StaticStruct();
+	ObservedType = FMassLookAtTargetFragment::StaticStruct();
 	Operation = EMassObservedOperation::Remove;
 	ExecutionFlags = static_cast<int32>(EProcessorExecutionFlags::AllNetModes);
 }
 
 void UMassLookAtTargetRemoverProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
-	Query.AddRequirement<FMassLookAtTargetGridCellLocationFragment>(EMassFragmentAccess::ReadWrite);
+	Query.AddRequirement<FMassLookAtTargetFragment>(EMassFragmentAccess::ReadWrite);
 	Query.AddSubsystemRequirement<UMassLookAtSubsystem>(EMassFragmentAccess::ReadWrite);
 }
 
@@ -726,11 +676,11 @@ void UMassLookAtTargetRemoverProcessor::Execute(FMassEntityManager& EntityManage
 	Query.ForEachEntityChunk(Context, [this](FMassExecutionContext& Context)
 	{
 		UMassLookAtSubsystem& LookAtSubsystem = Context.GetMutableSubsystemChecked<UMassLookAtSubsystem>();
-		const TArrayView<FMassLookAtTargetGridCellLocationFragment> CellLocationList = Context.GetMutableFragmentView<FMassLookAtTargetGridCellLocationFragment>();
+		const TArrayView<FMassLookAtTargetFragment> TargetList = Context.GetMutableFragmentView<FMassLookAtTargetFragment>();
 
 		for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 		{
-			LookAtSubsystem.RemoveTarget(Context.GetEntity(EntityIt), CellLocationList[EntityIt].CellLocation);
+			LookAtSubsystem.RemoveTarget(Context.GetEntity(EntityIt), TargetList[EntityIt]);
 		}
 	});
 }
@@ -757,7 +707,7 @@ void UMassLookAtRequestInitializer::Execute(FMassEntityManager& EntityManager, F
 	UMassLookAtSubsystem& LookAtSubsystem = Context.GetMutableSubsystemChecked<UMassLookAtSubsystem>();
 	TArray<UMassLookAtSubsystem::FRequest> Requests;
 
-	Query.ForEachEntityChunk(Context, [&LookAtSubsystem, &Requests](FMassExecutionContext& Context)
+	Query.ForEachEntityChunk(Context, [&Requests](FMassExecutionContext& Context)
 	{
 		const TConstArrayView<FMassLookAtRequestFragment> RequestList = Context.GetFragmentView<FMassLookAtRequestFragment>();
 
@@ -793,10 +743,8 @@ void UMassLookAtRequestDeinitializer::Execute(FMassEntityManager& EntityManager,
 	UMassLookAtSubsystem& LookAtSubsystem = Context.GetMutableSubsystemChecked<UMassLookAtSubsystem>();
 	TArray<FMassEntityHandle> Requests;
 
-	Query.ForEachEntityChunk(Context, [&LookAtSubsystem, &Requests](FMassExecutionContext& Context)
+	Query.ForEachEntityChunk(Context, [&Requests](FMassExecutionContext& Context)
 	{
-		const TConstArrayView<FMassLookAtRequestFragment> RequestList = Context.GetFragmentView<FMassLookAtRequestFragment>();
-
 		Requests.Reserve(Requests.Num() + Context.GetNumEntities());
 		for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 		{

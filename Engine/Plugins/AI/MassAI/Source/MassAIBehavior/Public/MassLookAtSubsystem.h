@@ -47,26 +47,27 @@ public:
 	/**
 	 * Adds new item to the grid for a given entity handle representing a LookAt target.
 	 * @param InEntity - Entity used to identify the item in the grid.
+	 * @param InTarget - Fragment providing details about the target (i.e., priority)
 	 * @param InBounds - Bounding box of the entity.
 	 * @return The cell location where the item was added to, can be used later to move or remove the item.
 	 */
-	[[nodiscard]] UE::Mass::LookAt::FTargetHashGrid2D::FCellLocation AddTarget(const FMassEntityHandle InEntity, const FBox& InBounds)
+	[[nodiscard]] UE::Mass::LookAt::FTargetHashGrid2D::FCellLocation AddTarget(const FMassEntityHandle InEntity, const FMassLookAtTargetFragment& InTarget, const FBox& InBounds)
 	{
 		UE_MT_SCOPED_WRITE_ACCESS(TargetGridAccessDetector);
-		return TargetGrid.Add(InEntity, InBounds);
+		return TargetGrid.Add(UE::Mass::LookAt::FTargetHashGrid2D::ItemIDType{InEntity, InTarget.Priority.Get()}, InBounds);
 	}
 
 	/**
 	 * Moves item based on the entity handle, its previous cell location and its new bounding box.
 	 * @param InEntity - Entity used to identify the item in the grid.
-	 * @param InOldCellLocation - The same cell location the item was previously added or moved with.
+	 * @param InTarget - Fragment providing details about the target (i.e., cell location the item was previously added or moved with).
 	 * @param InNewBounds - New bounds of the item
 	 * @return The cell location where the item is now added to.
 	 */
-	[[nodiscard]] UE::Mass::LookAt::FTargetHashGrid2D::FCellLocation MoveTarget(const FMassEntityHandle InEntity, const UE::Mass::LookAt::FTargetHashGrid2D::FCellLocation InOldCellLocation, const FBox& InNewBounds)
+	[[nodiscard]] UE::Mass::LookAt::FTargetHashGrid2D::FCellLocation MoveTarget(const FMassEntityHandle InEntity, const FMassLookAtTargetFragment& InTarget, const FBox& InNewBounds)
 	{
 		UE_MT_SCOPED_WRITE_ACCESS(TargetGridAccessDetector);
-		return TargetGrid.Move(InEntity, InOldCellLocation, InNewBounds);
+		return TargetGrid.Move(UE::Mass::LookAt::FTargetHashGrid2D::ItemIDType{InEntity, InTarget.Priority.Get()}, InTarget.CellLocation, InNewBounds);
 	}
 
 	/**
@@ -74,26 +75,29 @@ public:
 	 * @param InUpdates - List of entity, cell location reference and new bounds to use for each item to update in the grid.
 	 * @note Cell location provided in the tuple is a reference and will be updated in the process.
 	 */
-	void BatchMoveTarget(TArrayView<TTuple<const FMassEntityHandle, UE::Mass::LookAt::FTargetHashGrid2D::FCellLocation&, const FBox&>> InUpdates)
+	void BatchMoveTarget(const TArrayView<TTuple<const FMassEntityHandle, FMassLookAtTargetFragment&, const FBox&>> InUpdates)
 	{
 		UE_MT_SCOPED_WRITE_ACCESS(TargetGridAccessDetector);
 		TArray<UE::Mass::LookAt::FTargetHashGrid2D::FCellLocation> UpdatedLocations;
 		UpdatedLocations.Reserve(InUpdates.Num());
-		for (TTuple<const FMassEntityHandle, UE::Mass::LookAt::FTargetHashGrid2D::FCellLocation&, const FBox&>& UpdateInfo : InUpdates)
+		for (TTuple<const FMassEntityHandle, FMassLookAtTargetFragment&, const FBox&>& UpdateInfo : InUpdates)
 		{
-			UpdateInfo.Get<1>() = TargetGrid.Move(/*Entity*/UpdateInfo.Get<0>(), /*OldCellLocation*/UpdateInfo.Get<1>(), /*NewBounds*/UpdateInfo.Get<2>());
+			UpdateInfo.Get<1>().CellLocation = TargetGrid.Move(
+				/*Item*/UE::Mass::LookAt::FTargetHashGrid2D::ItemIDType{UpdateInfo.Get<0>(), UpdateInfo.Get<1>().Priority.Get()},
+				/*OldCellLocation*/UpdateInfo.Get<1>().CellLocation,
+				/*NewBounds*/UpdateInfo.Get<2>());
 		}
 	}
 
 	/**
 	 * Removes item based on the entity handle and the cell location it was added with.
 	 * @param InEntity - Entity used to identify the item in the grid.
-	 * @param InOldCellLocation - The same cell location the item was previously added or moved with.
+	 * @param InTarget - Fragment providing details about the target (i.e., cell location the item was previously added or moved with).
 	 */
-	void RemoveTarget(const FMassEntityHandle InEntity, const UE::Mass::LookAt::FTargetHashGrid2D::FCellLocation InOldCellLocation)
+	void RemoveTarget(const FMassEntityHandle InEntity, const FMassLookAtTargetFragment& InTarget)
 	{
 		UE_MT_SCOPED_WRITE_ACCESS(TargetGridAccessDetector);
-		TargetGrid.Remove(InEntity, InOldCellLocation);
+		TargetGrid.Remove(UE::Mass::LookAt::FTargetHashGrid2D::ItemIDType{InEntity, InTarget.Priority.Get()}, InTarget.CellLocation);
 	}
 
 	/**
@@ -101,7 +105,8 @@ public:
 	 * @param InQueryBox - Query bounding box.
 	 * @param OutEntities - Result of the query, entity handles of potentially overlapping items.
 	 */
-	bool Query(const FBox& InQueryBox, TArray<UE::Mass::LookAt::FTargetHashGrid2D::ItemIDType>& OutEntities) const
+	template <typename OutT>
+	bool Query(const FBox& InQueryBox, OutT& OutEntities) const
 	{
 		UE_MT_SCOPED_READ_ACCESS(TargetGridAccessDetector);
 		TargetGrid.Query(InQueryBox, OutEntities);

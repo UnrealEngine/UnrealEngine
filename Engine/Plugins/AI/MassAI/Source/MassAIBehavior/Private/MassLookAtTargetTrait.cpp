@@ -1,12 +1,38 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MassLookAtTargetTrait.h"
+#include "GameFramework/Actor.h"
 #include "MassLookAtFragments.h"
 #include "MassCommonFragments.h"
 #include "MassEntityTemplateRegistry.h"
+#include "MassEntityView.h"
+#include "MassLookAtSettings.h"
+#include "Components/CapsuleComponent.h"
 
 void UMassLookAtTargetTrait::BuildTemplate(FMassEntityTemplateBuildContext& BuildContext, const UWorld& World) const
 {
-	BuildContext.AddTag<FMassLookAtTargetTag>();
+	const UMassLookAtSettings* Settings = GetDefault<UMassLookAtSettings>();
+
 	BuildContext.AddFragment<FTransformFragment>();
+	BuildContext.AddFragment_GetRef<FMassLookAtTargetFragment>().Offset = Settings->GetDefaultTargetLocationOffset();
+
+	if (bShouldUseCapsuleComponentToSetTargetOffset)
+	{
+		BuildContext.GetMutableObjectFragmentInitializers().Add([=](UObject& Owner, const FMassEntityView& EntityView, const EMassTranslationDirection)
+			{
+				const AActor* AsActor = Cast<AActor>(&Owner);
+
+				const UCapsuleComponent* CapsuleComponent = AsActor
+					? AsActor->FindComponentByClass<UCapsuleComponent>()
+					: Cast<UCapsuleComponent>(&Owner);
+
+				if (CapsuleComponent != nullptr)
+				{
+					double Height = 2 * CapsuleComponent->GetScaledCapsuleHalfHeight();
+					Height *= Settings->GetTargetHeightRatio();
+					Height += Settings->GetFixedOffsetFromTargetHeight();
+					EntityView.GetFragmentData<FMassLookAtTargetFragment>().Offset = FVector(0, 0, Height);
+				}
+			});
+	}
 }
