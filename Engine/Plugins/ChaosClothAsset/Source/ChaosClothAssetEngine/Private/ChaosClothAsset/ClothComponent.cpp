@@ -44,11 +44,13 @@ UChaosClothComponent::UChaosClothComponent(const FObjectInitializer& ObjectIniti
 	, bEnableSimulation(1)
 	, bSuspendSimulation(0)
 	, bBindToLeaderComponent(0)
+	, bTeleport(0)
+	, bReset(1)
 	, bCollideWithEnvironment(0)
 #if WITH_EDITORONLY_DATA
 	, bSimulateInEditor(0)
 #endif
-	, TeleportDistanceThreshold(0.f)
+	, TeleportDistanceThreshold(300.f)
 	, TeleportRotationThreshold(0.f)
 	, ClothTeleportDistThresholdSquared(UE::ClothingSimulation::TeleportHelpers::ComputeTeleportDistanceThresholdSquared(TeleportDistanceThreshold))
 	, ClothTeleportCosineThresholdInRad(UE::ClothingSimulation::TeleportHelpers::ComputeTeleportCosineRotationThreshold(TeleportRotationThreshold))
