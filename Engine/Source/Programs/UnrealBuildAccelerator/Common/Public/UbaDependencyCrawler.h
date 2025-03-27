@@ -724,7 +724,7 @@ namespace uba
 
 									StringView keyView;
 									if (const tchar* firstSeparator = TStrchr(include2.c_str(), PathSeparator))
-										keyView = StringView(include2.c_str(), (firstSeparator - include2.c_str()));
+										keyView = StringView(include2.c_str(), u32(firstSeparator - include2.c_str()));
 									else
 										keyView = StringView(include2);
 									StringKey fileKey =  ToStringKey(keyView);
