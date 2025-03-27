@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "OnlineSubsystemImpl.h"
+#include "AutoRTFM.h"
 #include "Misc/App.h"
 #include "Misc/CoreDelegates.h"
 #include "NamedInterfaces.h"
@@ -98,7 +99,10 @@ FString FOnlineSubsystemImpl::FilterResponseStr(const FString& ResponseStr, cons
 
 void FOnlineSubsystemImpl::ExecuteDelegateNextTick(const FNextTickDelegate& Callback)
 {
-	NextTickQueue.Enqueue(Callback);
+	UE_AUTORTFM_ONCOMMIT(this, Callback)
+	{
+		NextTickQueue.Enqueue(Callback);
+	};
 }
 
 void FOnlineSubsystemImpl::StartTicker()
