@@ -37,10 +37,9 @@ struct MASSMOVEMENT_API FMassDesiredMovementFragment : public FMassFragment
 	GENERATED_BODY()
 	
 	FVector DesiredVelocity = FVector::ZeroVector;
+	FQuat DesiredFacing = FQuat::Identity;
 
 	float DesiredMaxSpeedOverride = FLT_MAX;
-	
-	// Todo: Could add a DesiredFacing here
 };
 
 /** Accumulator for steering / avoidance forces to apply to the desired velocity */ 
