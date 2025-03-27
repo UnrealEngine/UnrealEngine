@@ -36,32 +36,41 @@ void UStormSyncTransportSettings::OpenEditorSettingsWindow() const
 
 FString UStormSyncTransportSettings::GetServerEndpoint() const
 {
-	FString ServerEndpoint = FString::Printf(TEXT("%s:%d"), *TcpServerAddress, TcpServerPort);
-
-	// Take the command line overrides if they are used and valid (eg. `-StormSyncServerEndpoint=`)
-	FString CommandLineOverride;
-	if (UE::StormSync::Transport::Private::GetServerEndpointParam(CommandLineOverride))
-	{
-		return CommandLineOverride;
-	}
-
+	bool bReportUdpSettingError = false;
+	FString ServerAddress = TcpServerAddress;
 	if (!bOverrideServerAddress)
 	{
 		// Server override is disabled in project settings (the default behavior)
 		// Use the same value as defined in UDPMessagingSettings > Unicast Endpoint
 		FString UnicastPort;
 		FString UnicastHostname;
-		if (!GetUdpMessagingUnicastEndpoint(UnicastHostname, UnicastPort))
+		if (GetUdpMessagingUnicastEndpoint(UnicastHostname, UnicastPort))
+		{
+			ServerAddress = UnicastHostname;
+		}
+		else
 		{
 			// Either unable to get the setting or malformed
-			UE_LOG(LogStormSyncTransportCore, Display, TEXT("UStormSyncTransportSettings::GetServerEndpoint - Was unable to get UnicastEndpoint from UDPMessagingSettings"));
-			return ServerEndpoint;
+			bReportUdpSettingError = true;
 		}
-
-		return FString::Printf(TEXT("%s:%d"), *UnicastHostname, TcpServerPort);
 	}
 	
-	return ServerEndpoint;
+	// Take the command line overrides if they are used and valid (eg. `-StormSyncServerEndpoint=`)
+	FString CommandLineOverride;
+	if (UE::StormSync::Transport::Private::GetServerEndpointParam(CommandLineOverride, ServerAddress))
+	{
+		return CommandLineOverride;
+	}
+
+	// Report the previous error if we end up using the address from the settings.
+	if (bReportUdpSettingError)
+	{
+		UE_LOG(LogStormSyncTransportCore, Display,
+			TEXT("UStormSyncTransportSettings::GetServerEndpoint - Was unable to get UnicastEndpoint from UDPMessagingSettings, using \"%s\" instead.")
+			, *ServerAddress);
+	}
+
+	return FString::Printf(TEXT("%s:%d"), *ServerAddress, TcpServerPort);
 }
 
 FString UStormSyncTransportSettings::GetTcpServerAddress() const
@@ -71,6 +80,7 @@ FString UStormSyncTransportSettings::GetTcpServerAddress() const
 
 uint16 UStormSyncTransportSettings::GetTcpServerPort() const
 {
+	
 	return TcpServerPort;
 }
 

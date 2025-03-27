@@ -6,7 +6,7 @@
 #include "Misc/Parse.h"
 #include "StormSyncTransportSettings.h"
 
-bool UE::StormSync::Transport::Private::GetServerEndpointParam(FString& OutEndpointValue)
+bool UE::StormSync::Transport::Private::GetServerEndpointParam(FString& OutEndpointValue, const FString& InDefaultHostName)
 {
 	FString ServerEndpoint;
 	if (!FParse::Value(FCommandLine::Get(), ServerEndpointFlag, ServerEndpoint))
@@ -27,7 +27,7 @@ bool UE::StormSync::Transport::Private::GetServerEndpointParam(FString& OutEndpo
 		uint16 ServerPort;
 		if (FParse::Value(FCommandLine::Get(), ServerEndpointFlag, ServerPort))
 		{
-			const FString DefaultHostname = GetDefault<UStormSyncTransportSettings>()->GetTcpServerAddress();
+			const FString DefaultHostname = !InDefaultHostName.IsEmpty() ? InDefaultHostName : GetDefault<UStormSyncTransportSettings>()->GetTcpServerAddress();
 			OutEndpointValue = FString::Printf(TEXT("%s:%d"), *DefaultHostname, ServerPort);
 			return true;
 		}

@@ -18,7 +18,7 @@ namespace UE::StormSync::Transport::Private
 	 *
 	 * OutEndpointValue will be updated only if the parsing was successful.
 	 */
-	STORMSYNCTRANSPORTCORE_API bool GetServerEndpointParam(FString& OutEndpointValue);
+	STORMSYNCTRANSPORTCORE_API bool GetServerEndpointParam(FString& OutEndpointValue, const FString& InDefaultHostName = FString());
 	
 	/** Returns whether command line has either -StormSyncServerAutoStart or a valid -StormSyncServerEndpoint=<Port> */
 	STORMSYNCTRANSPORTCORE_API bool IsServerAutoStartDisabled();
