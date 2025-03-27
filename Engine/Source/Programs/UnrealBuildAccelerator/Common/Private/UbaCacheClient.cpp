@@ -37,7 +37,7 @@
 
 namespace uba
 {
-	struct DowngradedLogger : public LoggerWithWriter
+	struct CacheClient::DowngradedLogger : public LoggerWithWriter
 	{
 		DowngradedLogger(Atomic<bool>& c, LogWriter& writer, const tchar* prefix) : LoggerWithWriter(writer, prefix), connected(c) {}
 		virtual void Log(LogEntryType type, const tchar* str, u32 strLen) override { if (connected) LoggerWithWriter::Log(Max(type, LogEntryType_Info), str, strLen); }

@@ -108,9 +108,9 @@ namespace uba
 		return config;
 	}
 
-	struct DowngradedLogger : public LoggerWithWriter
+	struct ExportsDowngradedLogger : public LoggerWithWriter
 	{
-		DowngradedLogger(LogWriter& writer, const tchar* prefix) : LoggerWithWriter(writer, prefix) {}
+		ExportsDowngradedLogger(LogWriter& writer, const tchar* prefix) : LoggerWithWriter(writer, prefix) {}
 		virtual void Log(LogEntryType type, const tchar* str, u32 strLen) override { LoggerWithWriter::Log(Max(LogEntryType_Info, type), str, strLen); }
 	};
 
@@ -292,7 +292,7 @@ extern "C"
 		AWS aws;
 		if (!info.zone || !*info.zone)
 		{
-			DowngradedLogger downgradedLogger(info.writer, TC("AWS"));
+			ExportsDowngradedLogger downgradedLogger(info.writer, TC("AWS"));
 			if (aws.QueryAvailabilityZone(downgradedLogger, info.rootDir))
 				info.zone = aws.GetAvailabilityZone();
 		}
@@ -903,7 +903,7 @@ extern "C"
 	bool Uba_GetExclusiveAccess(const uba::tchar* path)
 	{
 		using namespace uba;
-		DowngradedLogger downgradedLogger(g_consoleLogWriter, TC("UbaGetExclusiveAccess"));
+		ExportsDowngradedLogger downgradedLogger(g_consoleLogWriter, TC("UbaGetExclusiveAccess"));
 		g_exclusiveMutex = StorageImpl::GetExclusiveAccess(downgradedLogger, ToView(path), false);
 		return g_exclusiveMutex != InvalidMutexHandle;
 	}

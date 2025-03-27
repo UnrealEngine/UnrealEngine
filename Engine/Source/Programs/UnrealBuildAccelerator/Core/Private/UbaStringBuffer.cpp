@@ -364,12 +364,12 @@ namespace uba
 		return *this;
 	}
 
-	bool StringBufferBase::Parse(u64& out)
+	bool StringBufferBase::Parse(u64& out) const
 	{
 		return uba::Parse(out, data, count);
 	}
 
-	bool StringBufferBase::Parse(u32& out, u64 offset)
+	bool StringBufferBase::Parse(u32& out, u64 offset) const
 	{
 		if (count <= offset)
 			return false;
@@ -381,7 +381,7 @@ namespace uba
 		return out != 0 || Equals(TCV("0"));
 	}
 
-	bool StringBufferBase::Parse(u16& out, u64 offset)
+	bool StringBufferBase::Parse(u16& out, u64 offset) const
 	{
 		u32 temp;
 		if (!Parse(temp, offset))
@@ -392,7 +392,7 @@ namespace uba
 		return true;
 	}
 
-	bool StringBufferBase::Parse(float& out)
+	bool StringBufferBase::Parse(float& out) const
 	{
 		if (!count)
 			return false;
@@ -404,7 +404,19 @@ namespace uba
 		return out != 0 || Equals(TCV("0"));
 	}
 
-	u32 StringBufferBase::Parse(char* out, u64 outCapacity)
+	bool StringBufferBase::Parse(TString& out, u64 offset) const
+	{
+		out.append(data + offset, count - offset);
+		return true;
+	}
+
+	bool StringBufferBase::Parse(StringBufferBase& out, u64 offset) const
+	{
+		out.Append(data + offset, count - offset);
+		return true;
+	}
+
+	u32 StringBufferBase::Parse(char* out, u64 outCapacity) const
 	{
 		#if PLATFORM_WINDOWS
 		size_t destLen;

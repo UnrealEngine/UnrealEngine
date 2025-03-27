@@ -124,5 +124,6 @@ namespace uba
 
 		CacheClient(const CacheClient&) = delete;
 		CacheClient& operator=(const CacheClient&) = delete;
+		struct DowngradedLogger;
 	};
 }

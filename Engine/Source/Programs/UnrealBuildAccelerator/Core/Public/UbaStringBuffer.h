@@ -70,11 +70,13 @@ namespace uba
 		StringBufferBase& FixPathSeparators();
 		StringBufferBase& MakeLower();
 
-		bool Parse(u64& out);
-		bool Parse(u32& out, u64 offset = 0);
-		bool Parse(u16& out, u64 offset = 0);
-		bool Parse(float& out);
-		u32 Parse(char* out, u64 outCapacity); // Note, return value contains length + null termination.. zero if failed
+		bool Parse(u64& out) const;
+		bool Parse(u32& out, u64 offset = 0) const;
+		bool Parse(u16& out, u64 offset = 0) const;
+		bool Parse(float& out) const;
+		bool Parse(TString& out, u64 offset = 0) const;
+		bool Parse(StringBufferBase& out, u64 offset = 0) const;
+		u32 Parse(char* out, u64 outCapacity) const; // Note, return value contains length + null termination.. zero if failed
 
 		TString ToString() const { return TString(data, data + count); }
 
