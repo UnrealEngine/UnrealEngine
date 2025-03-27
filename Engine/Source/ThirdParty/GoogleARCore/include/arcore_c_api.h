@@ -95,6 +95,7 @@
 /// Note: There is no runtime checking that casts are correct. When downcasting
 /// @c ::ArTrackable, call @c ::ArTrackable_getType beforehand to figure out the
 /// correct cast.
+#endif  // __cplusplus
 
 /// @defgroup ArAnchor ArAnchor
 /// Describes a fixed location and orientation in the real world, representing
@@ -107,7 +108,6 @@
 /// Augmented Faces supports front-facing (selfie) camera only, and does not
 /// support attaching anchors nor raycast hit testing. Calling
 /// @c ::ArTrackable_acquireNewAnchor will return @c #AR_ERROR_ILLEGAL_STATE.
-#endif  // __cplusplus
 
 /// @defgroup ArAugmentedImage ArAugmentedImage
 /// An image being detected and tracked by ARCore.
@@ -265,7 +265,7 @@
 /// ::ArEarth_getCameraGeospatialPose.
 ///
 
-/// @defgroup ArSemantics ArSemantics
+/// @defgroup ArSemanticLabel ArSemanticLabel
 /// Scene Semantics API. See the
 /// <a href="https://developers.google.com/ar/develop/c/scene-semantics">Scene
 /// Semantics Developer Guide</a> for more information.
@@ -1332,6 +1332,15 @@ AR_DEFINE_ENUM(ArFocusMode){/// Focus is fixed.
                             AR_FOCUS_MODE_AUTO = 1};
 
 /// @ingroup ArConfig
+/// Selects the desired behavior of the camera flash subsystem. See the <a
+/// href="https://developers.google.com/ar/develop/camera/flash/c">documentation
+/// page</a> for more information on using the device's flash.
+AR_DEFINE_ENUM(ArFlashMode){/// Flash is off.
+                            AR_FLASH_MODE_OFF = 0,
+                            /// Flash is on.
+                            AR_FLASH_MODE_TORCH = 2};
+
+/// @ingroup ArConfig
 /// Describes the behavior of the Electronic Image Stabilization (EIS) API. When
 /// enabled, EIS smoothes the camera feed and helps correct video shakes in the
 /// camera preview. See the <a
@@ -1344,7 +1353,7 @@ AR_DEFINE_ENUM(ArFocusMode){/// Focus is fixed.
 /// configuration.
 ///
 /// Attempting to use @c ::ArSession_configure to configure a @c
-/// ::ArImageStabilizationMode mode on a device that that isn't supported, @c
+/// ::ArImageStabilizationMode mode on a device that isn't supported, @c
 /// ::ArSession_configure will return #AR_ERROR_UNSUPPORTED_CONFIGURATION.
 ///
 /// The default value is #AR_IMAGE_STABILIZATION_MODE_OFF. Use
@@ -1480,7 +1489,7 @@ AR_DEFINE_ENUM(ArSemanticMode){
     AR_SEMANTIC_MODE_ENABLED = 1,
 };
 
-/// @ingroup ArSemantics
+/// @ingroup ArSemanticLabel
 /// Defines the labels the Scene Semantics API is able to detect and maps
 /// human-readable names to per-pixel semantic labels. See the
 /// <a href="https://developers.google.com/ar/develop/c/scene-semantics">Scene
@@ -1936,6 +1945,41 @@ AR_DEFINE_ENUM(ArFutureState){
     /// associated with this future, it will soon be invoked with the result on
     /// the main thread, if it hasn't been invoked already.
     AR_FUTURE_STATE_DONE = 2,
+};
+
+// Describe the Geospatial anchor type. Do not use. For internal use only.
+AR_DEFINE_ENUM(ArGeospatialAnchorType){
+    AR_GEOSPATIAL_ANCHOR_TYPE_UNKNOWN = 0,
+    // Anchor with altitude relative to WGS84 Earth ellipsoid's mean sea level.
+    AR_GEOSPATIAL_ANCHOR_TYPE_WGS84 = 1,
+    // Anchor with altitude relative to ground floors or ground terrain.
+    AR_GEOSPATIAL_ANCHOR_TYPE_TERRAIN = 2,
+    // Anchor with altitude relative to building rooftops.
+    AR_GEOSPATIAL_ANCHOR_TYPE_ROOFTOP = 3,
+};
+
+// Describe the Geospatial Creator Platform. Do not use. For internal use only.
+AR_DEFINE_ENUM(ArGeospatialCreatorPlatform){
+    // The platform cannot be determined, because the client did not explicitly
+    // report this field. This is the default value.
+    AR_GEOSPATIAL_CREATOR_PLATFORM_UNKNOWN = 0,
+
+    // Geospatial Creator is available on the platform, but was not used for
+    // this AR application.
+    AR_GEOSPATIAL_CREATOR_PLATFORM_DISABLED = 1,
+
+    // Geospatial Creator was used, but the platform is not defined in an enum.
+    // This is useful for implementing backwards compatibility for 3rd party
+    // partners, though subsequent ARCore releases should have an appropriate
+    // enum value exposed.
+    AR_GEOSPATIAL_CREATOR_PLATFORM_OTHER = 2,
+
+    // Geospatial Creator for the ARCore Extensions SDK was used to build this
+    // this AR application.
+    AR_GEOSPATIAL_CREATOR_PLATFORM_ARCORE_EXTENSIONS_UNITY = 3,
+
+    // Geospatial Creator for Adobe Aero was used to build this AR application.
+    AR_GEOSPATIAL_CREATOR_PLATFORM_ADOBE_AERO = 4,
 };
 
 /// @ingroup ArHostCloudAnchorFuture
@@ -2468,6 +2512,33 @@ void ArConfig_setFocusMode(const ArSession *session,
 void ArConfig_getFocusMode(const ArSession *session,
                            ArConfig *config,
                            ArFocusMode *focus_mode);
+
+/// @ingroup ArConfig
+/// Gets the current camera flash mode set on this config object.
+///
+/// @param[in]    session          The ARCore session.
+/// @param[in]    config           The configuration object.
+/// @param[inout] out_flash_mode   The current camera flash mode.
+void ArConfig_getFlashMode(const ArSession *session,
+                           const ArConfig *config,
+                           ArFlashMode *out_flash_mode);
+
+/// @ingroup ArConfig
+/// Sets the camera flash mode.
+///
+/// See @c ::ArFlashMode for available options. The default flash
+/// mode is @c #AR_FLASH_MODE_OFF. Note, on devices where camera flash hardware
+/// is not supported, calling this function will do nothing.
+/// See the <a
+/// href="https://developers.google.com/ar/develop/camera/flash/c">documentation
+/// page</a> for more information on how to query device flash capability.
+///
+/// @param[in]   session      The ARCore session.
+/// @param[in]   config       The configuration object.
+/// @param[in]   flash_mode   The desired camera flash mode.
+void ArConfig_setFlashMode(const ArSession *session,
+                           ArConfig *config,
+                           ArFlashMode flash_mode);
 
 /// @ingroup ArConfig
 /// Gets the camera image stabilization mode set on this config
@@ -4842,10 +4913,11 @@ void ArTrackDataList_acquireItem(const ArSession *session,
 /// Attempts to acquire a depth image that corresponds to the current frame.
 ///
 /// The depth image has a single 16-bit plane at index 0, stored in
-/// little-endian format. Each pixel contains the distance in millimeters to the
-/// camera plane. Currently, the three most significant bits are always set to
-/// 000. The remaining thirteen bits express values from 0 to 8191, representing
-/// depth in millimeters. To extract distance from a depth map, see <a
+/// little-endian format. Each pixel contains the distance in millimeters along
+/// the camera principal axis. Currently, the three most significant bits are
+/// always set to 000. The remaining thirteen bits express values from 0 to
+/// 8191, representing depth in millimeters. To extract distance from a depth
+/// map, see <a
 /// href="https://developers.google.com/ar/develop/c/depth/developer-guide#extract-distance">the
 /// Depth API developer guide</a>.
 ///
@@ -4919,8 +4991,8 @@ ArStatus ArFrame_acquireDepthImage(const ArSession *session,
 /// href="https://developer.android.com/reference/android/hardware/HardwareBuffer#D_16">
 /// HardwareBuffer.D_16</a>, which is a single 16-bit plane at index 0,
 /// stored in little-endian format. Each pixel contains the distance in
-/// millimeters to the camera plane, with the representable depth range between
-/// 0 millimeters and 65535 millimeters, or about 65 meters.
+/// millimeters along the camera principal axis, with the representable depth
+/// range between 0 millimeters and 65535 millimeters, or about 65 meters.
 ///
 /// To extract distance from a depth map, see <a
 /// href="https://developers.google.com/ar/develop/c/depth/developer-guide#extract-distance">the
@@ -4995,10 +5067,11 @@ ArStatus ArFrame_acquireDepthImage16Bits(const ArSession *session,
 /// @c ::ArFrame_acquireRawDepthConfidenceImage).
 ///
 /// The depth image has a single 16-bit plane at index 0, stored in
-/// little-endian format. Each pixel contains the distance in millimeters to the
-/// camera plane. Currently, the three most significant bits are always set to
-/// 000. The remaining thirteen bits express values from 0 to 8191, representing
-/// depth in millimeters. To extract distance from a depth map, see <a
+/// little-endian format. Each pixel contains the distance in millimeters along
+/// the camera principal axis. Currently, the three most significant bits are
+/// always set to 000. The remaining thirteen bits express values from 0 to
+/// 8191, representing depth in millimeters. To extract distance from a depth
+/// map, see <a
 /// href="https://developers.google.com/ar/develop/c/depth/developer-guide#extract-distance">the
 /// Depth API developer guide</a>.
 ///
@@ -5087,8 +5160,8 @@ ArStatus ArFrame_acquireRawDepthImage(const ArSession *session,
 /// href="https://developer.android.com/reference/android/hardware/HardwareBuffer#D_16">
 /// HardwareBuffer.D_16</a>, which is a single 16-bit plane at index 0,
 /// stored in little-endian format. Each pixel contains the distance in
-/// millimeters to the camera plane, with the representable depth range between
-/// 0 millimeters and 65535 millimeters, or about 65 meters.
+/// millimeters along the camera principal axis, with the representable depth
+/// range between 0 millimeters and 65535 millimeters, or about 65 meters.
 ///
 /// To extract distance from a depth map, see <a
 /// href="https://developers.google.com/ar/develop/c/depth/developer-guide#extract-distance">the
@@ -6572,13 +6645,13 @@ void ArHitResult_getDistance(const ArSession *session,
 /// @ingroup ArHitResult
 /// Returns the pose of the intersection between a ray and detected real-world
 /// geometry. The position is the location in space where the ray intersected
-/// the geometry. The orientation is a best effort to face the user's device,
+/// the geometry. The orientation is a best effort to face the ray origin,
 /// and its exact definition differs depending on the Trackable that was hit.
 ///
 /// @c ::ArPlane : X+ is perpendicular to the cast ray and parallel to the
 /// plane, Y+ points along the plane normal (up, for @c
 /// #AR_PLANE_HORIZONTAL_UPWARD_FACING planes), and Z+ is parallel to the plane,
-/// pointing roughly toward the user's device.
+/// pointing roughly toward the ray origin.
 ///
 /// @c ::ArPoint :
 /// Attempt to estimate the normal of the surface centered around the hit test.
@@ -6588,11 +6661,11 @@ void ArHitResult_getDistance(const ArSession *session,
 /// @c #AR_POINT_ORIENTATION_ESTIMATED_SURFACE_NORMAL, then X+ is perpendicular
 /// to the cast ray and parallel to the physical surface centered around the hit
 /// test, Y+ points along the estimated surface normal, and Z+ points roughly
-/// toward the user's device. If
+/// toward the ray origin. If
 /// @c ::ArPoint_getOrientationMode returns
 /// @c #AR_POINT_ORIENTATION_INITIALIZED_TO_IDENTITY, then X+ is perpendicular
-/// to the cast ray and points right from the perspective of the user's device,
-/// Y+ points up, and Z+ points roughly toward the user's device.
+/// to the cast ray and points right from the perspective of the ray origin,
+/// Y+ points up, and Z+ points roughly toward the ray origin.
 ///
 /// If you wish to retain the location of this pose beyond the duration of a
 /// single frame, create an anchor using @c ::ArHitResult_acquireNewAnchor to
@@ -7638,7 +7711,7 @@ typedef struct ArImageMetadata_const_entry {
   /// The tag identifying the entry.
   uint32_t tag;
   /// The data type of this metadata entry. Determines which data pointer in the
-  /// @c union below is valid.
+  /// @c union below is valid. See @c ACAMERA_TYPE_* enum values in the NDK.
   uint8_t type;
   /// Count of elements (NOT count of bytes) in this metadata entry.
   uint32_t count;
@@ -7691,7 +7764,7 @@ void ArImageMetadata_getAllKeys(const ArSession *session,
 /// Get a metadata entry for the provided @c ::ArImageMetadata and tag.
 ///
 /// The returned @p out_metadata_entry remains valid until the provided @p
-/// image_metadata is released via @c ::ArFrame_acquireImageMetadata.
+/// image_metadata is released via @c ::ArImageMetadata_release.
 ///
 /// @param[in]  session             The ARCore session.
 /// @param[in]  image_metadata      @c ::ArImageMetadata struct obtained from
