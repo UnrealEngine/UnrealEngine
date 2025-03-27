@@ -1245,12 +1245,7 @@ bool FControlRigEditMode::HandleEndTransform(FEditorViewportClient* InViewportCl
 		return false;
 	}
 
-	const UE::Widget::EWidgetMode WidgetMode = InViewportClient->GetWidgetMode();
-	FTransformContext TransformContext;
-	TransformContext.bTranslation = WidgetMode == UE::Widget::WM_Translate || WidgetMode == UE::Widget::WM_TranslateRotateZ;
-	TransformContext.bRotation = WidgetMode == UE::Widget::WM_Rotate || WidgetMode == UE::Widget::WM_TranslateRotateZ;
-	TransformContext.bScale = WidgetMode == UE::Widget::WM_Scale;
-
+	const FTransformContext TransformContext(InViewportClient->GetWidgetMode());
 	const bool bWasInteracting = bManipulatorMadeChange && InteractionType != (uint8)EControlRigInteractionType::None;
 	
 	InteractionType = (uint8)EControlRigInteractionType::None;
@@ -4025,6 +4020,26 @@ void FControlRigEditMode::UpdateSequencerStatus()
 
     	// update keyframer state
     	const bool bDeferAutokeyOnMouseRelease = !bSequencerPlaying && IsInLevelEditor();
+
+    	// flush any existing pending keyframes
+    	const bool HasPendingKeyframes = Keyframer.IsEnabled() && !bDeferAutokeyOnMouseRelease && !InteractionScopes.IsEmpty();
+    	if (HasPendingKeyframes)
+    	{
+    		if (FEditorModeTools* ModeTools = GetModeManager())
+    		{
+    			const FTransformContext TransformContext(ModeTools->GetWidgetMode());
+    			for (const auto& [ControlRig, InteractionScope] : InteractionScopes)
+    			{
+    				if (InteractionScope)
+    				{
+    					Keyframer.Apply(*InteractionScope, TransformContext);	
+    				}
+    			}
+    			Keyframer.Finalize(ModeTools->GetWorld());
+    		}
+    	}
+
+    	// set new state
     	Keyframer.Enable(bDeferAutokeyOnMouseRelease);
     }
 }

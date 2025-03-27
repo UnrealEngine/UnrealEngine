@@ -9,6 +9,7 @@
 #include "Rigs/RigHierarchy.h"
 #include "Rigs/RigHierarchyDefines.h"
 #include "UObject/WeakObjectPtr.h"
+#include "UnrealWidgetFwd.h"
 
 class FEditorViewportClient;
 class UControlRig;
@@ -38,6 +39,14 @@ enum class ETransformSpace
 
 struct FTransformContext
 {
+	FTransformContext() = default;
+	
+	FTransformContext(const UE::Widget::EWidgetMode& InWidgetMode)
+		: bTranslation(InWidgetMode == UE::Widget::WM_Translate || InWidgetMode == UE::Widget::WM_TranslateRotateZ)
+		, bRotation(InWidgetMode == UE::Widget::WM_Rotate || InWidgetMode == UE::Widget::WM_TranslateRotateZ)
+		, bScale(InWidgetMode == UE::Widget::WM_Scale)
+	{}
+	
 	bool CanTransform() const
 	{
 		return bTranslation || bRotation || bScale;
