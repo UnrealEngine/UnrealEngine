@@ -10,6 +10,7 @@
 #include "Serialization/ObjectReader.h"
 #include "Serialization/ObjectWriter.h"
 #include "Serialization/ArchiveProxy.h"
+#include "Serialization/ArchiveCountMem.h"
 #include "UObject/GarbageCollection.h"
 #include "UObject/InstanceDataObjectUtils.h"
 #include "UObject/LinkerLoad.h"
@@ -66,6 +67,11 @@ public:
 	{
 		ConsumePendingPlaceholderTypes();
 		return PlaceholderTypes.Contains(Type);
+	}
+
+	int32 Num() const
+	{
+		return PlaceholderTypes.Num();
 	}
 
 protected:
@@ -1002,6 +1008,35 @@ void FPropertyBagRepository::RemovePropertyBagPlaceholderType(UStruct* Placehold
 	ensure(IsPropertyBagPlaceholderType(PlaceholderType));
 	FPropertyBagPlaceholderTypeRegistry::Get().Remove(PlaceholderType);
 }
+
+#if STATS
+void FPropertyBagRepository::GatherStats(FPropertyBagRepositoryStats& Stats)
+{
+	FMemory::Memset(Stats, 0);
+
+	Stats.NumPlaceholderTypes = FPropertyBagPlaceholderTypeRegistry::Get().Num();
+
+	FPropertyBagRepositoryLock LockRepo(this);
+
+	for (const TPair<const UObject*, FPropertyBagAssociationData>& Pair : AssociatedData)
+	{ 
+		const FPropertyBagAssociationData& BagData = Pair.Value;
+
+		if (BagData.InstanceDataObject != nullptr)
+		{
+			++Stats.NumIDOs;
+
+			FArchiveCountMem MemoryCount(BagData.InstanceDataObject);
+			Stats.IDOMemoryBytes += MemoryCount.GetMax();
+
+			if (BagData.bNeedsFixup)
+			{
+				++Stats.NumIDOsWithLooseProperties;
+			}
+		}
+	}
+}
+#endif // STATS
 
 } // UE
 

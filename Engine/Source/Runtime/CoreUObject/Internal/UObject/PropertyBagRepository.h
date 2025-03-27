@@ -16,6 +16,16 @@ namespace UE
 
 #if WITH_EDITORONLY_DATA
 
+#if STATS
+struct FPropertyBagRepositoryStats
+{
+	size_t IDOMemoryBytes;
+	int32 NumIDOs;
+	int32 NumIDOsWithLooseProperties;
+	int32 NumPlaceholderTypes;
+};
+#endif
+
 // Singleton class tracking property bag association with objects
 class FPropertyBagRepository : public FGCObject
 {
@@ -107,6 +117,10 @@ public:
 	UE_INTERNAL void AddReferencedInstanceDataObject(const UObject* Owner, FReferenceCollector& Collector);
 
 	COREUOBJECT_API const UObject* FindInstanceForDataObject(const UObject* InstanceDataObject) const;
+
+	#if STATS
+	UE_INTERNAL void GatherStats(FPropertyBagRepositoryStats& Stats);
+	#endif
 
 	// FGCObject interface
 	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
