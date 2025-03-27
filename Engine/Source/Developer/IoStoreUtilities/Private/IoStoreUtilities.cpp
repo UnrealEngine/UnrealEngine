@@ -1158,7 +1158,7 @@ public:
 		OutputArchive.Reset(IFileManager::Get().CreateFileWriter(OutputFilename));
 		if (OutputArchive.IsValid())
 		{
-			OutputArchive->Logf(TEXT("OrderInContainer, ChunkId, PackageId, PackageName, Filename, ContainerName, Offset, OffsetOnDisk, Size, CompressedSize, Hash, ChunkType, ClassType, PakChunk, Target, InstallType"));
+			OutputArchive->Logf(TEXT("OrderInContainer, ChunkId, PackageId, PackageName, Filename, ContainerName, Offset, OffsetOnDisk, Size, CompressedSize, Hash, ChunkType, ClassType, PakChunk, Platform, InstallType"));
 		}
 	}
 
@@ -1167,11 +1167,11 @@ public:
 		if (OutputArchive.IsValid())
 		{
 			FString PakChunk = TEXT("global");
-			FString Target = TEXT("Unknown");
+			FString Platform = TEXT("Unknown");
 			FString InstallType = TEXT("Installed");
 
-			// Extract the PakChunk name and the Target from the container name
-			ContainerName.Split(TEXT("-"), &PakChunk, &Target);
+			// Extract the PakChunk name and the Platform from the container name
+			ContainerName.Split(TEXT("-"), &PakChunk, &Platform);
 
 			// Determine the Install Type
 			if (ContainerName.Contains(TEXT("iad")))
@@ -1202,7 +1202,7 @@ public:
 				*LexToString(Info.ChunkType),
 				*ClassType,
 				*PakChunk,
-				*Target,
+				*Platform,
 				*InstallType
 			);
 		}
