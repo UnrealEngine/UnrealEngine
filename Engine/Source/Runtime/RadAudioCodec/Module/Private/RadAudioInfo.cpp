@@ -124,6 +124,10 @@ void FRadAudioInfo::SeekToFrame(uint32 InSeekTimeFrames)
 	// to eat frames to get to our actual spot.
 	Decoder->ConsumeFrameCount = InSeekTimeFrames - (int32)FrameAtLocation;
 
+	// After a seek we need to decode anew
+	Decoder->OutputReservoirValidFrames = 0;
+	Decoder->OutputReservoirReadFrames = 0;
+
 	//
 	// Here we need to set up the data we get to point at the right spot.
 	//
