@@ -283,6 +283,7 @@ UGatherTextFromAssetsCommandlet::UGatherTextFromAssetsCommandlet(const FObjectIn
 	, MaxUsedMemoryBytes(0)
 	, NumPackagesDupLocId(0)
 	, bSkipGatherCache(false)
+	, bSearchAllAssets(true)
 	, bShouldGatherFromEditorOnlyData(false)
 	, bShouldExcludeDerivedClasses(false)
 	, bFixPackageLocalizationIdConflict(false)
@@ -1590,20 +1591,37 @@ int32 UGatherTextFromAssetsCommandlet::Main(const FString& Params)
 			GEditor->CreateNewMapForEditing(/*bPromptForSave*/false);
 		}
 	}
+
+	FARFilter FirstPassFilter;
+	if (!BuildFirstPassFilter(FirstPassFilter))
+	{
+		return -1;
+	}
+	
 	UE_LOG(LogGatherTextFromAssetsCommandlet, Display, TEXT("Discovering assets to gather..."));
 	const double DiscoveringAssetsStartTime = FPlatformTime::Seconds();
 	{
 		UE_SCOPED_TIMER(TEXT("UGatherTextFromAssetsCommandlet::SearchAssetRegistryForAllAssets"), LogGatherTextFromAssetsCommandlet, Display);
 		FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
 		IAssetRegistry& AssetRegistry = AssetRegistryModule.Get();
-		AssetRegistry.SearchAllAssets(true);
+
+		if (bSearchAllAssets || FirstPassFilter.PackagePaths.IsEmpty())
+		{
+			AssetRegistry.SearchAllAssets(true);
+		}
+		else
+		{
+			TArray<FString> ScanPaths;
+			ScanPaths.Reserve(FirstPassFilter.PackagePaths.Num());
+			Algo::Transform(FirstPassFilter.PackagePaths, ScanPaths, [](FName PackagePath) { return PackagePath.ToString(); });
+
+			// Note: We don't use FirstPassFilter.SoftObjectPaths as the set of files to scan, as ScanSynchronous can perform poorly when given large numbers of files to scan
+			AssetRegistry.ScanSynchronous(ScanPaths, TArray<FString>(), UE::AssetRegistry::EScanFlags::IgnoreInvalidPathWarning);
+		}
 	}
 
 	TArray<FAssetData> AssetDataArray;
-	if (!PerformFirstPassFilter(AssetDataArray))
-	{
-		return -1;
-	}
+	ApplyFirstPassFilter(FirstPassFilter, AssetDataArray);
 
 	if (!bShouldExcludeDerivedClasses)
 	{
@@ -1816,6 +1834,11 @@ bool UGatherTextFromAssetsCommandlet::ConfigureFromScript(const FString& GatherT
 	GetStringArrayFromConfig(*SectionName, TEXT("ExcludeClasses"), ExcludeClassNames, GatherTextConfigPath);
 
 	GetPathArrayFromConfig(*SectionName, TEXT("ManifestDependencies"), ManifestDependenciesList, GatherTextConfigPath);
+
+	if (!GetBoolFromConfig(*SectionName, TEXT("SearchAllAssets"), bSearchAllAssets, GatherTextConfigPath))
+	{
+		bSearchAllAssets = true;
+	}
 
 	// Get whether we should gather editor-only data. Typically only useful for the localization of UE itself.
 	if (!GetBoolFromConfig(*SectionName, TEXT("ShouldGatherFromEditorOnlyData"), bShouldGatherFromEditorOnlyData, GatherTextConfigPath))

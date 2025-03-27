@@ -135,6 +135,7 @@ private:
 	bool bReportStaleGatherCache;
 	bool bFixStaleGatherCache;
 	bool bFixMissingGatherCache;
+	bool bSearchAllAssets;
 	bool bShouldGatherFromEditorOnlyData;
 	bool bShouldExcludeDerivedClasses;
 	bool bFixPackageLocalizationIdConflict;

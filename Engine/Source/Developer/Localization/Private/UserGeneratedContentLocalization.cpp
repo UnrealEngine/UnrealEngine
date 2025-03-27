@@ -407,6 +407,8 @@ bool ExportLocalization(TArrayView<const TSharedRef<IPlugin>> Plugins, const FEx
 					ConfigSection.Add(TEXT("CollectionFilters"), *CollectionFilter);
 				}
 				
+				ConfigSection.Add(TEXT("SearchAllAssets"), TEXT("false"));
+
 				GatherConfig.AddGatherTextStep(GatherStepIndex++, MoveTemp(ConfigSection));
 			}
 
