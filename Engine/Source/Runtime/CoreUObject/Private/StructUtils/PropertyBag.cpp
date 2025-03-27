@@ -3844,7 +3844,7 @@ void UPropertyBag::DestroyStruct(void* Dest, int32 ArrayDim) const
 void UPropertyBag::FinishDestroy()
 {
 	const int32 Count = RefCount.load(); 
-	if (Count > 0)
+	if (Count > 0 && !IsEngineExitRequested())
 	{
 		UE_LOG(LogCore, Error, TEXT("PropertyBag: Expecting RefCount to be zero on destructor, but it is %d."), Count);
 	}
