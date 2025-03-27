@@ -2926,6 +2926,12 @@ static void RunHairLODSelection(
 	TArray<FUniqueGroomBinding> UniqueGroomBindingAssets;
 	UniqueGroomAssets.Reserve(Instances.Num());
 
+	if (!Instances.IsEmpty())
+	{
+		// Sync the skeletal mesh update tasks involved with LOD selection so that GetLOD returns a valid result.
+		FSkeletalMeshUpdater::WaitForStage(GraphBuilder, ESkeletalMeshUpdateStage::Filter);
+	}
+
 	// Find unique groom assets
 	TArray<FInstanceData> InstanceDatas;
 	InstanceDatas.Reserve(Instances.Num());

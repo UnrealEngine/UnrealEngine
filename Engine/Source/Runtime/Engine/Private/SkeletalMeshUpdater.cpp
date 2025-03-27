@@ -302,6 +302,8 @@ struct FSkeletalMeshUpdater::FTaskData
 
 	void ProcessForeground()
 	{
+		Tasks.Filter.Trigger();
+
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(MeshDeformer);
 			for (auto& UpdatePacket : Packets)
@@ -346,6 +348,7 @@ struct FSkeletalMeshUpdater::FTaskData
 
 	struct
 	{
+		UE::Tasks::FTaskEvent Filter{ UE_SOURCE_LOCATION };
 		UE::Tasks::FTaskEvent MeshDeformer{ UE_SOURCE_LOCATION };
 		UE::Tasks::FTaskEvent Inline{ UE_SOURCE_LOCATION };
 
@@ -405,7 +408,8 @@ FSkeletalMeshUpdater::FSubmitTasks FSkeletalMeshUpdater::Submit(FRDGBuilder& Gra
 
 	return GraphBuilder.Blackboard.Create<FSubmitTasks>(FSubmitTasks
 	{
-		  .MeshDeformer = TaskData.Tasks.MeshDeformer
+		  .Filter       = TaskData.Tasks.Filter
+		, .MeshDeformer = TaskData.Tasks.MeshDeformer
 		, .Inline       = TaskData.Tasks.Inline
 		, .SkinCache    = MoveTemp(ForegroundTask)
 	});
@@ -418,6 +422,10 @@ void FSkeletalMeshUpdater::WaitForStage(FRDGBuilder& GraphBuilder, ESkeletalMesh
 		switch (Stage)
 		{
 		default: checkNoEntry();
+		case ESkeletalMeshUpdateStage::Filter:
+			SubmitTasks->Filter.Wait();
+			SubmitTasks->Filter = {};
+			break;
 		case ESkeletalMeshUpdateStage::MeshDeformer:
 			SubmitTasks->MeshDeformer.Wait();
 			SubmitTasks->MeshDeformer = {};

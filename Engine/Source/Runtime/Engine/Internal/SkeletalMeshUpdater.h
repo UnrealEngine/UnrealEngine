@@ -104,8 +104,16 @@ private:
 
 enum class ESkeletalMeshUpdateStage : uint8
 {
+	// Filtering of dynamic datas to mesh objects.
+	Filter,
+
+	// Processing mesh deformer mesh object allocations.
 	MeshDeformer,
+
+	// Processing inline mesh object allocations.
 	Inline,
+
+	// Processing skin cache mesh object allocations.
 	SkinCache
 };
 
@@ -263,6 +271,7 @@ public:
 	struct FSubmitTasks
 	{
 		// These fire in order; e.g. syncing SkinCache syncs everything.
+		UE::Tasks::FTask Filter;
 		UE::Tasks::FTask MeshDeformer;
 		UE::Tasks::FTask Inline;
 		UE::Tasks::FTask SkinCache;
