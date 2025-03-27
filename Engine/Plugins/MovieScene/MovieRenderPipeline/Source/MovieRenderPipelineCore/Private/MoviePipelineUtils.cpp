@@ -265,14 +265,14 @@ namespace MoviePipeline
 
 	void RefreshVariableAssignments(UMovieGraphConfig* InRootGraph, TArray<TObjectPtr<UMovieJobVariableAssignmentContainer>>& InVariableAssignments, UObject* InAssignmentsOwner)
 	{
-		if (!InRootGraph)
+		TSet<UMovieGraphConfig*> AllGraphs;
+		
+		if (InRootGraph)
 		{
-			return;
+			AllGraphs = {InRootGraph};
+			InRootGraph->GetAllContainedSubgraphs(AllGraphs);
 		}
 	
-		TSet<UMovieGraphConfig*> AllGraphs = {InRootGraph};
-		InRootGraph->GetAllContainedSubgraphs(AllGraphs);
-
 		// Add/update variable assignments for the graph on the job and all of its subgraphs
 		for (const UMovieGraphConfig* Graph : AllGraphs)
 		{

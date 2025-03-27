@@ -39,10 +39,11 @@ public:
 	void OnAllFramesFinalized(UMovieGraphPipeline* InPipeline, TObjectPtr<UMovieGraphEvaluatedConfig>& InPrimaryJobEvaluatedGraph) { OnAllFramesFinalizedImpl(InPipeline, InPrimaryJobEvaluatedGraph); }
 
 	/**
-	 * This is called when a shot has finished rendering its last frame, and the shot export process has not begun yet.
+	 * This is called when a shot has finished rendering its last frame, and the shot export process has not begun yet. If bFlushToDisk is true,
+	 * all files this node is generating for the current shot should be written to disk before returning.
 	 * See OnAllFramesSubmitted() for a method that is called after all shots have finished rendering.
 	 */
-	void OnAllShotFramesSubmitted(UMovieGraphPipeline* InPipeline, const UMoviePipelineExecutorShot* InShot, TObjectPtr<UMovieGraphEvaluatedConfig>& InShotEvaluatedGraph) { OnAllShotFramesSubmittedImpl(InPipeline, InShot, InShotEvaluatedGraph); }
+	void OnAllShotFramesSubmitted(UMovieGraphPipeline* InPipeline, const UMoviePipelineExecutorShot* InShot, TObjectPtr<UMovieGraphEvaluatedConfig>& InShotEvaluatedGraph, const bool bFlushToDisk = false) { OnAllShotFramesSubmittedImpl(InPipeline, InShot, InShotEvaluatedGraph, bFlushToDisk); }
 
 	/** Returns whether this node has finished writing all of its files to disk yet. */
 	bool IsFinishedWritingToDisk() const { return IsFinishedWritingToDiskImpl(); }
@@ -81,7 +82,11 @@ protected:
 	virtual void OnReceiveImageDataImpl(UMovieGraphPipeline* InPipeline, UE::MovieGraph::FMovieGraphOutputMergerFrame* InRawFrameData, const TSet<FMovieGraphRenderDataIdentifier>& InMask) {}
 	virtual void OnAllFramesSubmittedImpl(UMovieGraphPipeline* InPipeline, TObjectPtr<UMovieGraphEvaluatedConfig>& InPrimaryJobEvaluatedGraph) {}
 	virtual void OnAllFramesFinalizedImpl(UMovieGraphPipeline* InPipeline, TObjectPtr<UMovieGraphEvaluatedConfig>& InPrimaryJobEvaluatedGraph) {}
-	virtual void OnAllShotFramesSubmittedImpl(UMovieGraphPipeline* InPipeline, const UMoviePipelineExecutorShot* InShot, TObjectPtr<UMovieGraphEvaluatedConfig>& InShotEvaluatedGraph) {}
+	virtual void OnAllShotFramesSubmittedImpl(UMovieGraphPipeline* InPipeline, const UMoviePipelineExecutorShot* InShot, TObjectPtr<UMovieGraphEvaluatedConfig>& InShotEvaluatedGraph, const bool bFlushToDisk) {}
+
+	UE_DEPRECATED(5.6, "Please use the version of OnAllShotFramesSubmittedImpl() that has the new bFlushToDisk argument at the end.")
+	virtual void OnAllShotFramesSubmittedImpl(UMovieGraphPipeline* InPipeline, const UMoviePipelineExecutorShot* InShot, TObjectPtr<UMovieGraphEvaluatedConfig>& InShotEvaluatedGraph) final {}
+	
 	virtual bool IsFinishedWritingToDiskImpl() const { return true; }
 
 	/** Returns whether any overscan should be automatically cropped from the image before compositing and output */

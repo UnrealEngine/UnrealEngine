@@ -624,12 +624,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
 	bool RemoveLabeledEdge(UMovieGraphNode* FromNode, const FName& FromPinName, UMovieGraphNode* ToNode, const FName& ToPinName);
 	
-	
 	/**
 	* Convenience function which removes all Inbound (pins on the left side of a node) edges for the given node.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
 	bool RemoveAllInboundEdges(UMovieGraphNode* InNode);
+	
 	/**
 	* Convenience function which removes all Outbound (pins on the right side of a node) edges for the given node.
 	*/
@@ -680,74 +680,76 @@ public:
 	TArray<FName> GetBranchNames() const;
 
 	/**
-	* Finds a setting node (by type) for the given branch name (see GetBranchNames()). Returns the first result
+	* Finds a node (by type) for the given branch name (see GetBranchNames()). Returns the first result
 	* of that type found, even if there are multiple, following traversal order (ie: right to left).
 	* To prevent accidentally editing unrelated assets, does not dive into sub-graphs (but can continue
 	* traversal beyond them), so returned results should only exist in current asset.
-	* Does not contain the Input or Output nodes (as they are not settings), see GetInputNode() and GetOutputNode().
+	* Does not contain the Input or Output nodes, see GetInputNode() and GetOutputNode().
 	*
-	* @param InClass - The node class type to search for.
+	* @param InClass - The node class type to search for. Use UMovieGraphSettingNode to only include nodes that show up in the final evaluated graph (excludes nodes like the Branch node).
 	* @param InBranchName - The branch to search for these nodes on.
 	* @param bExactMatch - Defaults false. If true, will not consider inherited classes of InClass.
 	* 					   (ie: If requesting a base class and only child classes exist, they will not count when using exact matching).
 	* @return First node found (if any) which are of the specified InClass type on the given branch.
 	*/
 	UFUNCTION(BlueprintCallable, meta = (DeterminesOutputType = "InClass"), Category = "Movie Graph")
-	UMovieGraphSettingNode* GetSettingForBranch(UClass* InClass, const FName& InBranchName, bool bExactMatch = false) const;
+	UMovieGraphNode* GetNodeForBranch(UClass* InClass, const FName& InBranchName, bool bExactMatch = false) const;
 
 	/**
-	* Finds all setting nodes (by type) for the given branch name (see GetBranchNames()). Returns all results of that type
+	* Finds all nodes (by type) for the given branch name (see GetBranchNames()). Returns all results of that type
 	* following traversal order (ie: right to left).
 	* To prevent accidentally editing unrelated assets, does not dive into sub-graphs (but can continue
 	* traversal beyond them), so returned results should only exist in current asset.
-	* Does not contain the Input or Output nodes (as they are not settings), see GetInputNode() and GetOutputNode().
+	* Does not contain the Input or Output nodes, see GetInputNode() and GetOutputNode().
 	*
-	* @param InClass - The node class type to search for.
+	* @param InClass - The node class type to search for. Use UMovieGraphSettingNode to only include nodes that show up in the final evaluated graph (excludes nodes like the Branch node).
 	* @param InBranchName - The branch to search for these nodes on.
 	* @param bExactMatch - Defaults false. If true, will not consider inherited classes of InClass.
 	* 					   (ie: If requesting a base class and only child classes exist, they will not count when using exact matching).
 	* @return All nodes found (if any) which are of the specified InClass type on the given branch.
 	*/
 	UFUNCTION(BlueprintCallable, meta = (DeterminesOutputType = "InClass"), Category = "Movie Graph")
-	TArray<UMovieGraphSettingNode*> GetSettingsForBranch(UClass* InClass, const FName& InBranchName, bool bExactMatch = false) const;
+	TArray<UMovieGraphNode*> GetNodesForBranch(UClass* InClass, const FName& InBranchName, bool bExactMatch = false) const;
 
 	/**
-	* Finds a setting node by ScriptTag field. THIS SEARCH IS CASE SENSITIVE. Returns the first result
+	* Finds a node by ScriptTag field. THIS SEARCH IS CASE SENSITIVE. Returns the first result
 	* of that tag found, even if there are multiple, following traversal order (ie: right to left).
 	* If OptionalClassFilter is specified, only matches against nodes that have the right class type and
 	* contain the correct tag.
 	* To prevent accidentally editing unrelated assets, does not dive into sub-graphs (but can continue
 	* traversal beyond them), so returned results should only exist in current asset.
-	* Does not contain the Input or Output nodes (as they are not settings), see GetInputNode() and GetOutputNode().
+	* Does not contain the Input or Output nodes, see GetInputNode() and GetOutputNode().
 	*
 	* @param ScriptTag - Case sensitive name into the "Script Tags" property on Nodes
-	* @param OptionalClassFilter - Defaults None. If specified, will only return a node of this class that matches the tag.
+	* @param OptionalClassFilter - Defaults None. If specified, will only return a node of this class that matches the tag. Use UMovieGraphSettingNode to only include nodes
+	*							   that show up in the final evaluated graph (excludes nodes like the Branch node).
 	* @param OptionalBranchFilter - Defaults None. If specified, will only search the specified branch, otherwise searches all branches.
 	* @param bExactMatch - Defaults false. If true, will not consider inherited classes to pass the OptionalClassFilter.
 	* 					   (ie: If requesting a base class and only child classes exist, they will not count when using exact matching).
 	* @return The first node found (if any) which contains the case-sensitive tag and is of the correct class type (if using OptionalClassFilter)
 	*/
 	UFUNCTION(BlueprintCallable, meta = (DeterminesOutputType = "OptionalClassFilter"), Category = "Movie Graph")
-	UMovieGraphSettingNode* GetSettingForTag(const FString& ScriptTag, UClass* OptionalClassFilter = nullptr, const FName OptionalBranchFilter = NAME_None, bool bExactMatch = false) const;
+	UMovieGraphNode* GetNodeForTag(const FString& ScriptTag, UClass* OptionalClassFilter = nullptr, const FName OptionalBranchFilter = NAME_None, bool bExactMatch = false) const;
 
 	/**
-	* Finds setting nodes by ScriptTag field. THIS SEARCH IS CASE SENSITIVE. Returns all results
+	* Finds nodes by ScriptTag field. THIS SEARCH IS CASE SENSITIVE. Returns all results
 	* of that tag found, following traversal order (ie: right to left).
 	* If OptionalClassFilter is specified, only matches against nodes that have the right class type and
 	* contain the correct tag.
 	* To prevent accidentally editing unrelated assets, does not dive into sub-graphs (but can continue
 	* traversal beyond them), so returned results should only exist in current asset.
-	* Does not contain the Input or Output nodes (as they are not settings), see GetInputNode(), GetOutputNode())
+	* Does not contain the Input or Output nodes, see GetInputNode(), GetOutputNode())
 	*
 	* @param ScriptTag - Case sensitive name into the "Script Tags" property on Nodes
-	* @param OptionalClassFilter - Defaults None. If specified, will only return a node of this class that matches the tag.
+	* @param OptionalClassFilter - Defaults None. If specified, will only return a node of this class that matches the tag. Use UMovieGraphSettingNode to only include nodes
+	*							   that show up in the final evaluated graph (excludes nodes like the Branch node).
 	* @param OptionalBranchFilter - Defaults None. If specified, will only search the specified branch, otherwise searches all branches.
 	* @param bExactMatch - Defaults false. If true, will not consider inherited classes to pass the OptionalClassFilter.
 	* 					   (ie: If requesting a base class and only child classes exist, they will not count when using exact matching).
 	* @return All nodes found (if any) which contain the case-sensitive tag and are of the correct class type (if using OptionalClassFilter)
 	*/
 	UFUNCTION(BlueprintCallable, meta = (DeterminesOutputType = "OptionalClassFilter"), Category = "Movie Graph")
-	TArray<UMovieGraphSettingNode*> GetSettingsForTag(const FString& ScriptTag, UClass* OptionalClassFilter = nullptr, const FName OptionalBranchFilter = NAME_None, bool bExactMatch = false) const;
+	TArray<UMovieGraphNode*> GetNodesForTag(const FString& ScriptTag, UClass* OptionalClassFilter = nullptr, const FName OptionalBranchFilter = NAME_None, bool bExactMatch = false) const;
 
 	/**
 	 * Adds a new variable member with default values to the graph. The new variable will have a base name of

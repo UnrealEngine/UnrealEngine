@@ -492,10 +492,8 @@ void UMoviePipelineExecutorShot::RefreshAllVariableAssignments()
 	// Refresh the associated primary graph variable override assignments as well
 	if (const UMoviePipelineExecutorJob* PrimaryJob = GetTypedOuter<UMoviePipelineExecutorJob>())
 	{
-		if (UMovieGraphConfig* PrimaryGraph = PrimaryJob->GetGraphPreset())
-		{
-			MoviePipeline::RefreshVariableAssignments(PrimaryGraph, PrimaryGraphVariableAssignments, this);
-		}
+		UMovieGraphConfig* PrimaryGraph = PrimaryJob->GetGraphPreset();
+		MoviePipeline::RefreshVariableAssignments(PrimaryGraph, PrimaryGraphVariableAssignments, this);
 	}
 }
 

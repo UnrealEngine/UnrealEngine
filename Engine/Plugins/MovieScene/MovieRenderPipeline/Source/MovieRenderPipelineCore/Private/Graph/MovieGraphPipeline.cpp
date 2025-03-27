@@ -896,27 +896,26 @@ void UMovieGraphPipeline::TeardownShot(const TObjectPtr<UMoviePipelineExecutorSh
 		GetDataSourceInstance()->RestoreHierarchyForShot(Shot);
 	}
 
-	// some other stuff
-
 	const FMovieGraphTimeStepData& TimeStepData = GetTimeStepInstance()->GetCalculatedTimeData();
 	TObjectPtr<UMovieGraphEvaluatedConfig> EvaluatedConfig = TimeStepData.EvaluatedConfig;
 
 	ProcessOutstandingFinishedFrames();
 
+	const bool bIsPostShotCallbackNeeded = IsPostShotCallbackNeeded();
+
 	// Run any post-render file generation that the nodes need to do
-	bool bIncludeCDOs = false;
-	bool bExactMatch = false;
-	const TArray<UMovieGraphFileOutputNode*> FileOutputNodes =
-		EvaluatedConfig->GetSettingsForBranch<UMovieGraphFileOutputNode>(UMovieGraphNode::GlobalsPinName, bIncludeCDOs, bExactMatch);
-	for (UMovieGraphFileOutputNode* FileOutputNode : FileOutputNodes)
+	for (const TObjectPtr<UMovieGraphFileOutputNode>& FileOutputNode : GetOutputNodesUsed())
 	{
-		FileOutputNode->OnAllShotFramesSubmitted(this, InShot, EvaluatedConfig);
+		const bool bFlushToDisk = bIsPostShotCallbackNeeded;
+		FileOutputNode->OnAllShotFramesSubmitted(this, InShot, EvaluatedConfig, bFlushToDisk);
 	}
 
-	// Ensure all of our Futures have been converted to the GeneratedOutputData
-	ProcessOutstandingFutures();
+	// Ensure all of our Futures have been converted to the GeneratedOutputData. If we have a post-shot callback, then all futures need to be completed
+	// at this point in the pipeline.
+	const bool bStallAndProcessAllFutures = bIsPostShotCallbackNeeded;
+	ProcessOutstandingFutures(bStallAndProcessAllFutures);
 
-	// Run any shot-based exports now that file output nodes have had a chance to run
+	// Run any shot-based exports now that file output nodes have had a chance to run. This includes nodes like the Command Line Encoder node.
 	const TArray<IMovieGraphPostRenderNode*> PostRenderNodes =
 		EvaluatedConfig->GetSettingsImplementing<IMovieGraphPostRenderNode>(UMovieGraphPostRenderNode::StaticClass(), UMovieGraphNode::GlobalsPinName);
 	for (IMovieGraphPostRenderNode* PostRenderNode : PostRenderNodes)
@@ -953,8 +952,8 @@ void UMovieGraphPipeline::TeardownShot(const TObjectPtr<UMoviePipelineExecutorSh
 
 	// Revert cvars set by the global game overrides. Needs to be done after the CVarManager reverts (since the global
 	// game overrides are applied first in SetupShot).
-	bIncludeCDOs = false;
-	bExactMatch = true;
+	constexpr bool bIncludeCDOs = false;
+	constexpr bool bExactMatch = true;
 	if (UMovieGraphGlobalGameOverridesNode* GlobalGameOverridesNode = EvaluatedConfig->GetSettingForBranch<UMovieGraphGlobalGameOverridesNode>(UMovieGraphNode::GlobalsPinName, bIncludeCDOs, bExactMatch))
 	{
 		constexpr bool bOverrideValues = false;
@@ -964,13 +963,12 @@ void UMovieGraphPipeline::TeardownShot(const TObjectPtr<UMoviePipelineExecutorSh
 	constexpr bool bIsGraph = true;
 	FMoviePipelineTelemetry::SendEndShotRenderTelemetry(bIsGraph, !bShutdownSetErrorFlag, bShutdownRequested);
 
-	if (IsPostShotCallbackNeeded())
+	if (bIsPostShotCallbackNeeded)
 	{
+		// Even though these methods were called above, there may be a point in the future where post-render nodes (like the Command Line Encoder
+		// node) generate files, so we need to ensure that their futures have a chance to update the generated file list.
 		ProcessOutstandingFinishedFrames();
-		ProcessOutstandingFutures();
-
-		// ToDo: Allow the command line encoder to modify the file list
-		// since it may add or remove files...
+		ProcessOutstandingFutures(bStallAndProcessAllFutures);
 
 		FMoviePipelineOutputData Params;
 		Params.Pipeline = this;
@@ -1576,19 +1574,36 @@ void UMovieGraphPipeline::AddOutputFuture(TFuture<bool>&& InOutputFuture, const 
 	);
 }
 
-void UMovieGraphPipeline::ProcessOutstandingFutures()
+void UMovieGraphPipeline::ProcessOutstandingFutures(const bool bStallAndProcessAllFutures)
 {
 	// Check if any frames failed to output
 	TArray<int32> CompletedOutputFutures;
 	for (int32 Index = 0; Index < OutstandingOutputFutures.Num(); ++Index)
 	{
-		// Output futures are pushed in order to the OutputFutures array. However they are
-		// completed asyncronously, so we don't process any futures after a not-yet-ready one
-		// otherwise we push into the GeneratedShotOutputData array out of order.
 		const UE::MovieGraph::FMovieGraphOutputFuture& OutputFuture = OutstandingOutputFutures[Index];
-		if (!OutputFuture.Get<0>().IsReady())
+		
+		// Output futures are pushed in order to the OutputFutures array. However they are
+		// completed asynchronously, so we don't process any futures after a not-yet-ready one
+		// otherwise we push into the GeneratedShotOutputData array out of order.
+		//
+		// Optionally, we can wait for the future being processed to actually finish before proceeding
+		// to the next. This is helpful when we need to guarantee that all futures are processed before
+		// moving on to the next step in the pipeline (eg, a step that depends on images being written
+		// to disk).
+		if (bStallAndProcessAllFutures)
 		{
-			break;
+			while (!OutputFuture.Get<0>().IsReady())
+			{
+				// Sleep for a while to allow the futures to complete
+				FPlatformProcess::Sleep(0.1f);
+			}
+		}
+		else
+		{
+			if (!OutputFuture.Get<0>().IsReady())
+			{
+				break;
+			}
 		}
 
 		CompletedOutputFutures.Add(Index);

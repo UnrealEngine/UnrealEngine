@@ -21,14 +21,14 @@ UMovieGraphVideoOutputNode::UMovieGraphVideoOutputNode()
 	FileNameFormat = TEXT("{sequence_name}.{layer_name}");
 }
 
-void UMovieGraphVideoOutputNode::OnAllShotFramesSubmittedImpl(UMovieGraphPipeline* InPipeline, const UMoviePipelineExecutorShot* InShot, TObjectPtr<UMovieGraphEvaluatedConfig>& InShotEvaluatedGraph)
+void UMovieGraphVideoOutputNode::OnAllShotFramesSubmittedImpl(UMovieGraphPipeline* InPipeline, const UMoviePipelineExecutorShot* InShot, TObjectPtr<UMovieGraphEvaluatedConfig>& InShotEvaluatedGraph, const bool bFlushToDisk)
 {
 	constexpr bool bIncludeCDOs = true;
 	constexpr bool bExactMatch = true;
 	const UMovieGraphGlobalOutputSettingNode* OutputSettingsNode =
 		InShotEvaluatedGraph->GetSettingForBranch<UMovieGraphGlobalOutputSettingNode>(GlobalsPinName, bIncludeCDOs, bExactMatch);
 	
-	if (OutputSettingsNode->bFlushDiskWritesPerShot)
+	if (bFlushToDisk)
 	{
 		// If they don't have {shot_name} or {camera_name} in their output path, this probably doesn't do what they expect
 		// as it will finalize and then overwrite itself.
@@ -210,10 +210,7 @@ void UMovieGraphVideoOutputNode::OnAllFramesFinalizedImpl(UMovieGraphPipeline* I
 
 		Finalize_EncodeThread(RawWriter);
 
-		if (!bHasError)
-		{
-			Writer.Promise.SetValue(true);
-		}
+		Writer.Promise.SetValue(!bHasError);
 	}
 
 	// AllWriters is static and shared across *all* video output node types. Only delete writers of the current node's type.

@@ -150,8 +150,21 @@ protected:
 	virtual void OnEngineTickEndFrame();
 	virtual void RenderFrame();
 	virtual void BuildShotListFromDataSource();
+
+	/**
+	 * Sends the rendered pixel data to all file output nodes (they will use the "mask" provided to determine if they need to process the data).
+	 * OnReceiveImageData() will be called on each of these nodes, and in turn they will typically call AddOutputFuture() on the pipeline to
+	 * provide a future that communicates the status of their write task.
+	 */
 	virtual void ProcessOutstandingFinishedFrames();
-	virtual void ProcessOutstandingFutures();
+
+	/**
+	 * Processes any futures that have completed by updating GeneratedOutputData. Futures are processed sequentially in the order that they're
+	 * generated. If the future next-in-line to be processed has not completed, this will early exit, and must be called again to continue
+	 * processing futures. Optionally, all futures can be processed by setting "bStallAndProcessAllFutures" to true; this will still process
+	 * all futures sequentially, but waits for the current one to finish before moving on to the next (and so on).
+	 */
+	virtual void ProcessOutstandingFutures(const bool bStallAndProcessAllFutures = false);
 
 	virtual void TickProducingFrames();
 	virtual void TickPostFinalizeExport(const bool bInForceFinish);
