@@ -168,9 +168,9 @@ private:
 	void RestoreColumnWidthVisibility();
 
 	void RefreshAttributeList();
-	void RefreshPinComboBox();
-	void RefreshDataComboBox();
-	void RefreshDomainComboBox();
+	void RefreshPinComboBox(bool bKeepSelection, bool& bOutSelectionChanged);
+	void RefreshDataComboBox(bool bKeepSelection);
+	void RefreshDomainComboBox(bool bKeepSelection);
 
 	void LaunchUpdateTask();
 
@@ -254,6 +254,7 @@ private:
 
 	/** Cached PCGGraphNode being viewed */
 	TWeakObjectPtr<UPCGEditorGraphNodeBase> PCGEditorGraphNode;
+	bool bPCGEditorGraphNodeChanged = false;
 
 	TSharedPtr<FUICommandList> ListViewCommands;
 
@@ -271,9 +272,15 @@ private:
 	TSharedPtr<SComboBox<TSharedPtr<FString>>> DataComboBox;
 	TArray<TSharedPtr<FString>> DataComboBoxItems;
 
+	/** Cached Selected Data ComboBox Item */
+	int32 DataComboBoxItemsSelectedIndex = INDEX_NONE;
+
 	TSharedPtr<SComboBox<TSharedPtr<FString>>> DomainsComboBox;
 	TArray<TSharedPtr<FString>> DomainsComboBoxItems;
 	TArray<FPCGMetadataDomainID> DomainsComboBoxIds;
+
+	/** Cached Selected Domain */
+	FPCGMetadataDomainID DomainsComboBoxItemsSelectedDomain = PCGMetadataDomainID::Invalid;
 
 	TSharedPtr<STextBlock> NodeNameTextBlock;
 	TSharedPtr<STextBlock> InfoTextBlock;
