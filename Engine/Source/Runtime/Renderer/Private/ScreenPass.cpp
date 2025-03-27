@@ -397,12 +397,14 @@ public:
 	SHADER_USE_PARAMETER_STRUCT(FDownsampleDepthPS, FGlobalShader);
 
 	class FOutputMinAndMaxDepth : SHADER_PERMUTATION_BOOL("OUTPUT_MIN_AND_MAX_DEPTH");
+	class FOutputMinMaxDepthFromMinMaxDepth : SHADER_PERMUTATION_BOOL("OUTPUT_MINMAXDEPTH_FROM_MINMAXDEPTH");
 
-	using FPermutationDomain = TShaderPermutationDomain<FOutputMinAndMaxDepth>;
+	using FPermutationDomain = TShaderPermutationDomain<FOutputMinAndMaxDepth, FOutputMinMaxDepthFromMinMaxDepth>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FViewShaderParameters, View)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, DepthTexture)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float2>, MinMaxDepthTexture)
 		SHADER_PARAMETER(FVector2f, DstToSrcPixelScale)
 		SHADER_PARAMETER(FVector2f, SourceMaxUV)
 		SHADER_PARAMETER(FVector2f, DestinationResolution)
@@ -414,6 +416,11 @@ public:
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
+		FPermutationDomain PermutationVector(Parameters.PermutationId);
+		if (PermutationVector.Get<FOutputMinMaxDepthFromMinMaxDepth>() == true && PermutationVector.Get<FOutputMinAndMaxDepth>() == true)
+		{
+			return false;
+		}
 		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5);
 	}
 };
@@ -433,8 +440,10 @@ void AddDownsampleDepthPass(
 	TShaderMapRef<FScreenPassVS> VertexShader(View.ShaderMap);
 
 	const bool bIsMinAndMaxDepthFilter = DownsampleDepthFilter == EDownsampleDepthFilter::MinAndMaxDepth;
+	const bool bIsMinAndMaxDepthFromMinMaxFilter = DownsampleDepthFilter == EDownsampleDepthFilter::MinAndMaxDepthFromMinAndMaxDepth;
 	FDownsampleDepthPS::FPermutationDomain Permutation;
 	Permutation.Set<FDownsampleDepthPS::FOutputMinAndMaxDepth>(bIsMinAndMaxDepthFilter ? 1 : 0);
+	Permutation.Set<FDownsampleDepthPS::FOutputMinMaxDepthFromMinMaxDepth>(bIsMinAndMaxDepthFromMinMaxFilter ? 1 : 0);
 	TShaderMapRef<FDownsampleDepthPS> PixelShader(View.ShaderMap, Permutation);
 
 	// The lower right corner pixel whose coordinate is max considered excluded https://learn.microsoft.com/en-us/windows/win32/direct3d11/d3d11-rect
@@ -442,7 +451,8 @@ void AddDownsampleDepthPass(
 
 	FDownsampleDepthPS::FParameters* PassParameters = GraphBuilder.AllocParameters<FDownsampleDepthPS::FParameters>();
 	PassParameters->View = View.GetShaderParameters();
-	PassParameters->DepthTexture = Input.Texture;
+	PassParameters->DepthTexture		= bIsMinAndMaxDepthFromMinMaxFilter ? GSystemTextures.GetDepthDummy(GraphBuilder) : Input.Texture;
+	PassParameters->MinMaxDepthTexture	= bIsMinAndMaxDepthFromMinMaxFilter ? Input.Texture : GSystemTextures.GetBlackDummy(GraphBuilder);
 	PassParameters->DstToSrcPixelScale = FVector2f(float(InputViewport.Extent.X) / float(OutputViewport.Extent.X), float(InputViewport.Extent.Y) / float(OutputViewport.Extent.Y));
 	PassParameters->SourceMaxUV = FVector2f((float(View.ViewRect.Max.X) -1.0f - 0.51f) / InputViewport.Extent.X, (float(View.ViewRect.Max.Y) - 1.0f - 0.51f) / InputViewport.Extent.Y);
 	PassParameters->DownsampleDepthFilter = (uint32)DownsampleDepthFilter;
@@ -456,7 +466,7 @@ void AddDownsampleDepthPass(
 
 	FRHIDepthStencilState* DepthStencilState = TStaticDepthStencilState<true, CF_Always>::GetRHI();
 
-	if (bIsMinAndMaxDepthFilter)
+	if (bIsMinAndMaxDepthFilter || bIsMinAndMaxDepthFromMinMaxFilter)
 	{
 		DepthStencilState = TStaticDepthStencilState<false, CF_Always>::GetRHI();
 		PassParameters->RenderTargets[0] = FRenderTargetBinding(Output.Texture, Output.LoadAction);
@@ -471,6 +481,7 @@ void AddDownsampleDepthPass(
 		TEXT("Max"),
 		TEXT("CheckerMinMax"),
 		TEXT("MinAndMaxDepth"),
+		TEXT("MinMaxFromMinMaxDepth"),
 	};
 
 	AddDrawScreenPass(

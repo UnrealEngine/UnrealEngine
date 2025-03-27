@@ -48,16 +48,20 @@ public:
 	FVector2f GetVolumetricTracingUVMax() const;
 
 	FRDGTextureRef GetDstVolumetricReconstructRT(FRDGBuilder& GraphBuilder);
+	FRDGTextureRef GetDstVolumetricReconstructSecondaryRT(FRDGBuilder& GraphBuilder);
 	FRDGTextureRef GetOrCreateDstVolumetricReconstructRT(FRDGBuilder& GraphBuilder);
+	FRDGTextureRef GetOrCreateDstVolumetricReconstructSecondaryRT(FRDGBuilder& GraphBuilder);
 	FRDGTextureRef GetOrCreateDstVolumetricReconstructRTDepth(FRDGBuilder& GraphBuilder);
 	const FIntPoint& GetDstVolumetricReconstructViewRect() const;
 	FVector2f GetDstVolumetricReconstructUVScale() const;
 	FVector2f GetDstVolumetricReconstructUVMax() const;
 
 	TRefCountPtr<IPooledRenderTarget> GetDstVolumetricReconstructRT();
+	TRefCountPtr<IPooledRenderTarget> GetDstVolumetricReconstructSecondaryRT();
 	TRefCountPtr<IPooledRenderTarget> GetDstVolumetricReconstructRTDepth();
 
 	FRDGTextureRef GetOrCreateSrcVolumetricReconstructRT(FRDGBuilder& GraphBuilder);
+	FRDGTextureRef GetOrCreateSrcVolumetricReconstructSecondaryRT(FRDGBuilder& GraphBuilder);
 	FRDGTextureRef GetOrCreateSrcVolumetricReconstructRTDepth(FRDGBuilder& GraphBuilder);
 	const FIntPoint& GetSrcVolumetricReconstructViewRect() const;
 
@@ -106,6 +110,7 @@ private:
 
 	static constexpr uint32 kRenderTargetCount = 2;
 	TRefCountPtr<IPooledRenderTarget> VolumetricReconstructRT[kRenderTargetCount];
+	TRefCountPtr<IPooledRenderTarget> VolumetricReconstructSecondaryRT[kRenderTargetCount];
 	TRefCountPtr<IPooledRenderTarget> VolumetricReconstructRTDepth[kRenderTargetCount];
 	FIntPoint VolumetricReconstructViewRect[kRenderTargetCount];
 

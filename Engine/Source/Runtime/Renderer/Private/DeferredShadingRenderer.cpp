@@ -2478,18 +2478,23 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 		UpdateLumenScene(GraphBuilder, LumenFrameTemporaries);
 
 		FRDGTextureRef HalfResolutionDepthCheckerboardMinMaxTexture = nullptr;
+		FRDGTextureRef HalfResolutionDepthMinMaxTexture = nullptr;
 		FRDGTextureRef QuarterResolutionDepthMinMaxTexture = nullptr;
 		bool bQuarterResMinMaxDepthRequired = bShouldRenderVolumetricCloud && ShouldVolumetricCloudTraceWithMinMaxDepth(Views);
 
-		auto GenerateQuarterResDepthMinMaxTexture = [&](auto& GraphBuilder, auto& Views, auto& InputTexture)
+		auto GenerateQuarterResDepthMinMaxTexture = [&](auto& GraphBuilder, auto& Views, auto& SceneDepthTexture)
 		{
 			if (bQuarterResMinMaxDepthRequired)
 			{
-				check(InputTexture != nullptr);	// Must receive a valid texture
+				check(SceneDepthTexture != nullptr);					// Must receive a valid texture
+				check(HalfResolutionDepthMinMaxTexture == nullptr);		// Only generate it once
 				check(QuarterResolutionDepthMinMaxTexture == nullptr);	// Only generate it once
-				return CreateQuarterResolutionDepthMinAndMax(GraphBuilder, Views, InputTexture);
+				CreateQuarterResolutionDepthMinAndMaxFromDepthTexture(GraphBuilder, Views, SceneDepthTexture, HalfResolutionDepthMinMaxTexture, QuarterResolutionDepthMinMaxTexture);
 			}
-			return FRDGTextureRef(nullptr);
+			else
+			{
+				HalfResolutionDepthCheckerboardMinMaxTexture = CreateHalfResolutionDepthCheckerboardMinMax(GraphBuilder, Views, SceneDepthTexture);
+			}
 		};
 		
 		FRDGTextureRef ForwardScreenSpaceShadowMaskTexture = nullptr;
@@ -2752,8 +2757,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 			// Volumetric Clouds have a depedency on translucent, so should run second and overlap opaque work after Lumen async is done
 			if (bShouldRenderVolumetricCloud && bAsyncComputeVolumetricCloud)
 			{
-				HalfResolutionDepthCheckerboardMinMaxTexture = CreateHalfResolutionDepthCheckerboardMinMax(GraphBuilder, Views, SceneTextures.Depth.Resolve);
-				QuarterResolutionDepthMinMaxTexture = GenerateQuarterResDepthMinMaxTexture(GraphBuilder, Views, HalfResolutionDepthCheckerboardMinMaxTexture);
+				GenerateQuarterResDepthMinMaxTexture(GraphBuilder, Views, SceneTextures.Depth.Resolve);
 
 				bool bSkipVolumetricRenderTarget = false;
 				bool bSkipPerPixelTracing = true;
@@ -3024,8 +3028,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 
 		if (bShouldRenderVolumetricCloud && IsVolumetricRenderTargetEnabled() && HalfResolutionDepthCheckerboardMinMaxTexture==nullptr && !bHasRayTracedOverlay)
 		{
-			HalfResolutionDepthCheckerboardMinMaxTexture = CreateHalfResolutionDepthCheckerboardMinMax(GraphBuilder, Views, SceneTextures.Depth.Resolve);
-			QuarterResolutionDepthMinMaxTexture = GenerateQuarterResDepthMinMaxTexture(GraphBuilder, Views, HalfResolutionDepthCheckerboardMinMaxTexture);
+			GenerateQuarterResDepthMinMaxTexture(GraphBuilder, Views, SceneTextures.Depth.Resolve);
 		}
 
 		if (bShouldRenderVolumetricCloud && !bHasRayTracedOverlay)

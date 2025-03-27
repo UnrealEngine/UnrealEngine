@@ -753,8 +753,11 @@ enum class EDownsampleDepthFilter
 	// Produces a checkerboarded selection of min and max depth values
 	Checkerboard,
 
-	// Procuce a color texture where R=min and G=max DeviceZ
-	MinAndMaxDepth
+	// Produces a color texture where R=min and G=max DeviceZ
+	MinAndMaxDepth,
+
+	// Produces a color texture where R=min and G=max DeviceZ from a color texture containing R=min and G=max DeviceZ
+	MinAndMaxDepthFromMinAndMaxDepth
 };
 
 RENDERER_API void AddDownsampleDepthPass(

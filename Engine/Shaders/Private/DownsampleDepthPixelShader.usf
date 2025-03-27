@@ -18,6 +18,9 @@
 
 Texture2D<uint> NaniteShadingMask;
 Texture2D<float> DepthTexture;
+#if OUTPUT_MINMAXDEPTH_FROM_MINMAXDEPTH
+Texture2D<float2> MinMaxDepthTexture;
+#endif
 float2 DstToSrcPixelScale;
 float2 SourceMaxUV;
 float2 DestinationResolution;
@@ -36,7 +39,7 @@ void Main(
 	noperspective float4 OutUVAndScreenPos : TEXCOORD0,
 	in FStereoPSInput StereoInput,
 	in float4 SVPos : SV_POSITION,
-#if OUTPUT_MIN_AND_MAX_DEPTH
+#if OUTPUT_MIN_AND_MAX_DEPTH || OUTPUT_MINMAXDEPTH_FROM_MINMAXDEPTH
 	out float4 OutColor : SV_Target0
 #else
 	out float OutDepth : SV_DEPTH
@@ -47,6 +50,19 @@ void Main(
 	const int2 DstPixelPos = SVPos.xy;
 	// Lower left corner from the input 2x2 quad
 	const int2 PixelPos = float2(DstPixelPos) * DstToSrcPixelScale;
+
+#if OUTPUT_MINMAXDEPTH_FROM_MINMAXDEPTH
+
+	float2 MinMaxDepth0 = MinMaxDepthTexture.Load(uint3(clamp(PixelPos + int2(0, 0), SrcPixelCoordMinAndMax.xy, SrcPixelCoordMinAndMax.zw), 0));
+	float2 MinMaxDepth1 = MinMaxDepthTexture.Load(uint3(clamp(PixelPos + int2(0, 1), SrcPixelCoordMinAndMax.xy, SrcPixelCoordMinAndMax.zw), 0));
+	float2 MinMaxDepth2 = MinMaxDepthTexture.Load(uint3(clamp(PixelPos + int2(1, 1), SrcPixelCoordMinAndMax.xy, SrcPixelCoordMinAndMax.zw), 0));
+	float2 MinMaxDepth3 = MinMaxDepthTexture.Load(uint3(clamp(PixelPos + int2(1, 0), SrcPixelCoordMinAndMax.xy, SrcPixelCoordMinAndMax.zw), 0));
+
+	const float MaxDeviceZ = max(max(MinMaxDepth0.y, MinMaxDepth1.y), max(MinMaxDepth2.y, MinMaxDepth3.y));
+	const float MinDeviceZ = min(min(MinMaxDepth0.x, MinMaxDepth1.x), min(MinMaxDepth2.x, MinMaxDepth3.x));
+	OutColor = float4(MinDeviceZ, MaxDeviceZ, 0.0f, 0.0f);
+
+#else // OUTPUT_MINMAXDEPTH_FROM_MINMAXDEPTH
 
 	float DeviceZ0 = DepthTexture.Load(uint3(clamp(PixelPos + int2(0, 0), SrcPixelCoordMinAndMax.xy, SrcPixelCoordMinAndMax.zw), 0));
 	float DeviceZ1 = DepthTexture.Load(uint3(clamp(PixelPos + int2(0, 1), SrcPixelCoordMinAndMax.xy, SrcPixelCoordMinAndMax.zw), 0));
@@ -90,6 +106,8 @@ void Main(
 	OutDepth = Depth;
 
 #endif // OUTPUT_MIN_AND_MAX_DEPTH
+
+#endif // OUTPUT_MINMAXDEPTH_FROM_MINMAXDEPTH
 }
 
 #ifndef STENCIL_LIGHTING_CHANNELS_SHIFT 
