@@ -616,8 +616,7 @@ namespace UE
 						// If removing the last one, remove all data for the attribute type
 						if (TypedArray.Num() == 1)
 						{
-							AttributeIdentifiers.RemoveAtSwap(TypeIndex);
-
+							UniqueTypes.RemoveAtSwap(TypeIndex);
 							UniqueTypedBoneIndices.RemoveAtSwap(TypeIndex);
 							AttributeIdentifiers.RemoveAtSwap(TypeIndex);
 							Values.RemoveAtSwap(TypeIndex);
