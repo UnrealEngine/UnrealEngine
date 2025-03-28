@@ -134,21 +134,17 @@ namespace Chaos
 			return Current;
 		}
 
-		bool CVarShouldThrottleParticleRelease()
-		{
-			return (ClusteringParticleReleaseThrottlingMinCount >= 0 && ClusteringParticleReleaseThrottlingMaxCount >= 0);
-		}
-
 		// compute a ratio (between 0 and 1) of released particles to release
 		float GetRatioOfReleasedParticlesToDisable(const FRigidClustering::FRigidEvolution& Evolution)
 		{
+			const FChaosSolverDestructionSettings& DestructionSettings = Evolution.GetRigidClustering().GetDestructionSettings();
 			const FPBDRigidsSOAs& ParticleStructures = Evolution.GetParticles();
 			int32 NumActiveParticles = 0;
 			NumActiveParticles += ParticleStructures.GetSleepingGeometryCollectionArray().Num();
 			NumActiveParticles += ParticleStructures.GetDynamicGeometryCollectionArray().Num();
 
-			const int32 Range = FMath::Max(0, (ClusteringParticleReleaseThrottlingMaxCount - ClusteringParticleReleaseThrottlingMinCount));
-			const int32 OverMinCount = FMath::Max(0, (NumActiveParticles - ClusteringParticleReleaseThrottlingMinCount));
+			const int32 Range = FMath::Max(0, (DestructionSettings.ClusteringParticleReleaseThrottlingMaxCount - DestructionSettings.ClusteringParticleReleaseThrottlingMinCount));
+			const int32 OverMinCount = FMath::Max(0, (NumActiveParticles - DestructionSettings.ClusteringParticleReleaseThrottlingMinCount));
 
 			if (Range > 0)
 			{
@@ -162,7 +158,7 @@ namespace Chaos
 		template<typename TParticleContainer>
 		void GenericThrottleReleasedParticlesIfNecessary(TParticleContainer& Container, FRigidClustering& Clustering)
 		{
-			if (!CVarShouldThrottleParticleRelease())
+			if (!Clustering.ShouldThrottleParticleRelease())
 			{
 				return;
 			}
@@ -1652,7 +1648,7 @@ namespace Chaos
 
 	static int32 GPerAdvanceBreaksAllowed = TNumericLimits<int32>::Max();
 	FAutoConsoleVariableRef CVarPerAdvanceBreaksAllowed(TEXT("p.Chaos.Clustering.PerAdvanceBreaksAllowed"), GPerAdvanceBreaksAllowed,
-		TEXT("Number of breaks allowed to occur for each invokation of AdvanceClustering"));
+		TEXT("Number of breaks allowed to occur for each invocation of AdvanceClustering"));
 
 	static int32 GPerAdvanceBreaksRescheduleLimit = TNumericLimits<int32>::Max();
 	FAutoConsoleVariableRef CVarPerAdvanceBreaksRescheduleLimit(TEXT("p.Chaos.Clustering.PerAdvanceBreaksRescheduleLimit"), GPerAdvanceBreaksRescheduleLimit,
@@ -1849,7 +1845,7 @@ namespace Chaos
 						if (BreakingModel({ &ParticleToProcess , 1 }))
 						{
 							NumBreaks++;
-							if (NumBreaks >= GPerAdvanceBreaksAllowed)
+							if (NumBreaks >= DestructionSettings.PerAdvanceBreaksAllowed)
 							{
 								LastProcessedIndex = Index;
 								break;
@@ -1858,10 +1854,10 @@ namespace Chaos
 					}
 
 					// Add back the rest of the particles to process back in the strained array for later processing
-					if (GPerAdvanceBreaksRescheduleLimit > 0)
+					if (DestructionSettings.PerAdvanceBreaksRescheduleLimit > 0)
 					{
 						// Add back the non processed parent clusters for next tick
-						for (int32 Index = 0; Index < GPerAdvanceBreaksRescheduleLimit; Index++)
+						for (int32 Index = 0; Index < DestructionSettings.PerAdvanceBreaksRescheduleLimit; Index++)
 						{
 							const int32 ParticleToProcessIndex = Index + LastProcessedIndex + 1;
 							if (ParticleToProcessIndex >= ParticlesToProcess.Num())
@@ -3090,7 +3086,7 @@ namespace Chaos
 
 	bool FRigidClustering::ShouldThrottleParticleRelease() const
 	{
-		return CVarShouldThrottleParticleRelease();
+		return (DestructionSettings.ClusteringParticleReleaseThrottlingMinCount >= 0 && DestructionSettings.ClusteringParticleReleaseThrottlingMaxCount >= 0);
 	}
 
 	void FRigidClustering::ThrottleReleasedParticlesIfNecessary(TSet<FPBDRigidParticleHandle*>& Particles)
@@ -3101,6 +3097,36 @@ namespace Chaos
 	void FRigidClustering::ThrottleReleasedParticlesIfNecessary(TArray<FPBDRigidParticleHandle*>& Particles)
 	{
 		GenericThrottleReleasedParticlesIfNecessary(Particles, *this);
+	}
+
+	FClusterCreationParameters::EConnectionMethod ToInternalConnectionMethod(EClusterUnionMethod InMethod)
+	{
+		using ETargetEnum = FClusterCreationParameters::EConnectionMethod;
+		switch (InMethod)
+		{
+		case EClusterUnionMethod::PointImplicit:
+			return ETargetEnum::PointImplicit;
+		case EClusterUnionMethod::DelaunayTriangulation:
+			return ETargetEnum::DelaunayTriangulation;
+		case EClusterUnionMethod::MinimalSpanningSubsetDelaunayTriangulation:
+			return ETargetEnum::MinimalSpanningSubsetDelaunayTriangulation;
+		case EClusterUnionMethod::PointImplicitAugmentedWithMinimalDelaunay:
+			return ETargetEnum::PointImplicitAugmentedWithMinimalDelaunay;
+		case EClusterUnionMethod::BoundsOverlapFilteredDelaunayTriangulation:
+			return ETargetEnum::BoundsOverlapFilteredDelaunayTriangulation;
+		}
+
+		return ETargetEnum::None;
+	}
+
+	void FRigidClustering::ApplySettings(const FChaosSolverConfiguration& Settings)
+	{
+		SetClusterConnectionFactor(Settings.ClusterConnectionFactor);
+		SetClusterUnionConnectionType(ToInternalConnectionMethod(Settings.ClusterUnionConnectionType));
+		DestructionSettings.PerAdvanceBreaksAllowed = FMath::Min(Settings.DestructionSettings.PerAdvanceBreaksAllowed, GPerAdvanceBreaksAllowed);
+		DestructionSettings.PerAdvanceBreaksRescheduleLimit = FMath::Min(Settings.DestructionSettings.PerAdvanceBreaksRescheduleLimit, GPerAdvanceBreaksRescheduleLimit);
+		DestructionSettings.ClusteringParticleReleaseThrottlingMinCount = FMath::Max(Settings.DestructionSettings.ClusteringParticleReleaseThrottlingMinCount, ClusteringParticleReleaseThrottlingMinCount);
+		DestructionSettings.ClusteringParticleReleaseThrottlingMaxCount = FMath::Max(Settings.DestructionSettings.ClusteringParticleReleaseThrottlingMaxCount, ClusteringParticleReleaseThrottlingMaxCount);
 	}
 
 } // namespace Chaos

@@ -2896,31 +2896,9 @@ TRACE_COUNTER_SET(ChaosTraceCounter_##Name, Value)
 		GetEvolution()->SetParticleSleepType(Rigid, DynamicMisc.SleepType());
 	}
 
-
-	FClusterCreationParameters::EConnectionMethod ToInternalConnectionMethod(EClusterUnionMethod InMethod)
-	{
-		using ETargetEnum = FClusterCreationParameters::EConnectionMethod;
-		switch(InMethod)
-		{
-		case EClusterUnionMethod::PointImplicit:
-			return ETargetEnum::PointImplicit;
-		case EClusterUnionMethod::DelaunayTriangulation:
-			return ETargetEnum::DelaunayTriangulation;
-		case EClusterUnionMethod::MinimalSpanningSubsetDelaunayTriangulation:
-			return ETargetEnum::MinimalSpanningSubsetDelaunayTriangulation;
-		case EClusterUnionMethod::PointImplicitAugmentedWithMinimalDelaunay:
-			return ETargetEnum::PointImplicitAugmentedWithMinimalDelaunay;
-		case EClusterUnionMethod::BoundsOverlapFilteredDelaunayTriangulation:
-			return ETargetEnum::BoundsOverlapFilteredDelaunayTriangulation;
-		}
-
-		return ETargetEnum::None;
-	}
-
 	void FPBDRigidsSolver::ApplyConfig(const FChaosSolverConfiguration& InConfig)
 	{
-		GetEvolution()->GetRigidClustering().SetClusterConnectionFactor(InConfig.ClusterConnectionFactor);
-		GetEvolution()->GetRigidClustering().SetClusterUnionConnectionType(ToInternalConnectionMethod(InConfig.ClusterUnionConnectionType));
+		GetEvolution()->GetRigidClustering().ApplySettings(InConfig);
 		SetPositionIterations(InConfig.PositionIterations);
 		SetVelocityIterations(InConfig.VelocityIterations);
 		SetProjectionIterations(InConfig.ProjectionIterations);

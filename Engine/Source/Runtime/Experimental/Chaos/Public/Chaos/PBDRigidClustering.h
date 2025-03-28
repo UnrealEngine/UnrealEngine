@@ -2,6 +2,7 @@
 #pragma once
 
 #include "Chaos/ClusterUnionManager.h"
+#include "ChaosSolverConfiguration.h"
 #include "Chaos/PBDRigidClusteredParticles.h"
 #include "Chaos/PBDCollisionConstraints.h"
 #include "Chaos/Transform.h"
@@ -375,6 +376,8 @@ public:
 	void SetClusterUnionConnectionType(FClusterCreationParameters::EConnectionMethod ClusterConnectionType) { MClusterUnionConnectionType = ClusterConnectionType; }
 	FClusterCreationParameters::EConnectionMethod GetClusterUnionConnectionType() const { return MClusterUnionConnectionType; }
 
+	void ApplySettings(const FChaosSolverConfiguration& Settings);
+
 	CHAOS_API void GenerateConnectionGraph(
 		const TArray<FPBDRigidParticleHandle*>& Particles,
 		const FClusterCreationParameters& Parameters = FClusterCreationParameters(),
@@ -498,6 +501,8 @@ public:
 
 	/** disable a particle and make sure the related internal structure are up to date */
 	void DisableParticle(FPBDRigidParticleHandle* ParticleToDisable, bool bRemoveFromChildrenMap = true);
+
+	const FChaosSolverDestructionSettings& GetDestructionSettings() const { return DestructionSettings; }
 
  protected:
 
@@ -632,6 +637,8 @@ private:
 
 	// Sim callback objects which implement cluster modification steps
 	const TArray<ISimCallbackObject*>* StrainModifiers;
+
+	FChaosSolverDestructionSettings DestructionSettings;
 };
 
 } // namespace Chaos

@@ -18,6 +18,28 @@ enum class EClusterUnionMethod : uint8
 };
 
 USTRUCT()
+struct FChaosSolverDestructionSettings
+{
+	GENERATED_BODY();
+
+	/** Number of breaks allowed to occur for each invocation of AdvanceClustering */
+	UPROPERTY(EditAnywhere, Category = "SolverConfiguration|Destruction", meta = (ClampMin = "0"))
+	int32 PerAdvanceBreaksAllowed = TNumericLimits<int32>::Max();
+
+	/** Number of breaks allowed to be rescheduled for next frame if any */
+	UPROPERTY(EditAnywhere, Category = "SolverConfiguration|Destruction", meta = (ClampMin = "0"))
+	int32 PerAdvanceBreaksRescheduleLimit = TNumericLimits<int32>::Max();
+
+	/** Minimum number of active geometry collection to reach before clustering start to disable a percentage of the released particle per cluster */
+	UPROPERTY(EditAnywhere, Category = "SolverConfiguration|Destruction", meta = (ClampMin = "-1"))
+	int32 ClusteringParticleReleaseThrottlingMinCount = INDEX_NONE;
+
+	/** Maximum number of active geometry collection to reach before all released clustering disable all released particle instantly */
+	UPROPERTY(EditAnywhere, Category = "SolverConfiguration|Destruction", meta = (ClampMin = "-1"))
+	int32 ClusteringParticleReleaseThrottlingMaxCount = INDEX_NONE;
+};
+
+USTRUCT()
 struct FChaosSolverConfiguration
 {
 	GENERATED_BODY();
@@ -77,6 +99,9 @@ struct FChaosSolverConfiguration
 
 	UPROPERTY(EditAnywhere, Category = "SolverConfiguration|Clustering")
 	EClusterUnionMethod ClusterUnionConnectionType;
+
+	UPROPERTY(EditAnywhere, Category = "SolverConfiguration|Destruction")
+	FChaosSolverDestructionSettings DestructionSettings;
 
 	UPROPERTY(EditAnywhere, Category = "SolverConfiguration|GeneratedData")
 	bool bGenerateCollisionData;
