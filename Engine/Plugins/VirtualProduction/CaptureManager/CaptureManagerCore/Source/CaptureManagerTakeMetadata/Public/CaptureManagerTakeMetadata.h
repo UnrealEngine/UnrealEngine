@@ -48,6 +48,11 @@ public:
 
 		bool operator==(const FSchemaVersion& rhs) const = default;
 
+		bool operator<(const FSchemaVersion& rhs) const
+		{
+			return Major < rhs.Major || (Major == rhs.Major && Minor < rhs.Minor);
+		}
+
 		friend uint32 GetTypeHash(const FSchemaVersion& InVersion)
 		{
 			return HashCombine(GetTypeHash(InVersion.Major), GetTypeHash(InVersion.Minor));
