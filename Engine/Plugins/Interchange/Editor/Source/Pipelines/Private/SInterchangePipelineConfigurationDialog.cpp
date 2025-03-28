@@ -360,6 +360,7 @@ TSharedRef<SBox> SInterchangePipelineConfigurationDialog::SpawnPipelineConfigura
 		.ListItemsSource(&PipelineListViewItems)
 		.OnGenerateRow(this, &SInterchangePipelineConfigurationDialog::MakePipelineListRowWidget)
 		.OnSelectionChanged(this, &SInterchangePipelineConfigurationDialog::OnPipelineSelectionChanged)
+		.ClearSelectionOnClick(false)
 		.ToolTipText(PipelineListTooltip);
 
 	TSharedPtr<STextComboBox> TextComboBoxPtr;
