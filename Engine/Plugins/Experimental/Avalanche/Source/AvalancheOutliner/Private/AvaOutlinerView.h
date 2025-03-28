@@ -14,6 +14,7 @@ class FUICommandList;
 class IAvaOutlinerColumn;
 class IAvaOutlinerItemFilter;
 class SAvaOutliner;
+class SBorder;
 class SHorizontalBox;
 class SWidget;
 class UToolMenu;
@@ -142,8 +143,6 @@ public:
 	
 	/** Refreshes the Items that will be at the Top Level of the Tree (e.g. Actors with no parent item) */
 	void UpdateRootVisibleItems();
-
-	void ClearRootItemSource();
 
 	/** Updates the Item Expansions in the Tree Widget based on whether the Items have the Expanded flag or not */
 	void UpdateItemExpansions();
@@ -415,6 +414,9 @@ private:
 
 	/** Weak pointer to the outliner this is a view of */
 	TWeakPtr<FAvaOutliner> OutlinerWeak;
+
+	/** Widget wrapping the outliner widget. Used so that the outliner widget's lifetime can be controlled by this container */
+	TSharedPtr<SBorder> OutlinerWidgetContainer;
 
 	/** Widget showing the View. Can be null if instanced for testing (i.e. bCreateOutlinerWidget is false in Init) */
 	TSharedPtr<SAvaOutliner> OutlinerWidget;

@@ -20,13 +20,6 @@ int32 SAvaOutlinerTreeView::GetItemIndex(FAvaOutlinerItemPtr Item) const
 	return INDEX_NONE;
 }
 
-void SAvaOutlinerTreeView::ClearItems()
-{
-	ClearExpandedItems();
-	PreviousSelectedItems.Reset();
-	RebuildList();
-}
-
 void SAvaOutlinerTreeView::FocusOnItem(const FAvaOutlinerItemPtr& InItem)
 {
 	SelectorItem = InItem;

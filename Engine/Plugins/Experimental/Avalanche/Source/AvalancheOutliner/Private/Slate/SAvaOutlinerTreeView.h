@@ -18,8 +18,6 @@ public:
 
 	int32 GetItemIndex(FAvaOutlinerItemPtr Item) const;
 
-	void ClearItems();
-
 	void FocusOnItem(const FAvaOutlinerItemPtr& InItem);
 
 	void ScrollItemIntoView(const FAvaOutlinerItemPtr& InItem);

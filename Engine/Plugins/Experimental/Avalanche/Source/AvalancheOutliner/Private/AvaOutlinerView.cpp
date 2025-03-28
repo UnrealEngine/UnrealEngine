@@ -32,6 +32,7 @@
 #include "ToolMenu.h"
 #include "ToolMenuContext/AvaOutlinerItemsContext.h"
 #include "ToolMenus.h"
+#include "Widgets/Layout/SBorder.h"
 #include "Widgets/SNullWidget.h"
 
 #define LOCTEXT_NAMESPACE "AvaOutlinerView"
@@ -46,7 +47,16 @@ FAvaOutlinerView::FAvaOutlinerView(FPrivateToken)
 FAvaOutlinerView::~FAvaOutlinerView()
 {
 	SaveState();
-	ClearRootItemSource();
+
+	if (OutlinerWidgetContainer.IsValid())
+	{
+		OutlinerWidgetContainer->ClearContent();
+
+		const int32 OutlinerWidgetReferenceCount = OutlinerWidget.GetSharedReferenceCount();
+		ensureMsgf(OutlinerWidgetReferenceCount == 1, TEXT("Outliner Widget expected to have 1 shared reference count but had %d"), OutlinerWidgetReferenceCount);
+	}
+
+	OutlinerWidget.Reset();
 
 	if (UObjectInitialized())
 	{
@@ -82,10 +92,16 @@ void FAvaOutlinerView::Init(const TSharedRef<FAvaOutliner>& InOutliner, bool bCr
 	UpdateCustomFilters();
 
 	TextFilter->OnChanged().AddSP(this, &FAvaOutlinerView::OnFilterChanged);
-	
+
 	if (bCreateOutlinerWidget)
 	{
-		OutlinerWidget = SNew(SAvaOutliner, SharedThis(this));
+		OutlinerWidgetContainer = SNew(SBorder)
+			.BorderImage(FAppStyle::GetBrush("NoBorder"))
+			.Padding(0)
+			[
+				SAssignNew(OutlinerWidget, SAvaOutliner, SharedThis(this))
+			];
+
 		CreateToolbar();
 	}
 
@@ -355,9 +371,9 @@ bool FAvaOutlinerView::IsMostRecentOutlinerView() const
 
 TSharedRef<SWidget> FAvaOutlinerView::GetOutlinerWidget() const
 {
-	if (OutlinerWidget.IsValid())
+	if (OutlinerWidgetContainer.IsValid())
 	{
-		return OutlinerWidget.ToSharedRef();
+		return OutlinerWidgetContainer.ToSharedRef();
 	}
 	return SNullWidget::NullWidget;
 }
@@ -580,21 +596,6 @@ void FAvaOutlinerView::UpdateRootVisibleItems()
 	}
 	
 	OutlinerStats->MarkCountTypeDirty(EAvaOutlinerStatCountType::VisibleItemCount);
-}
-
-void FAvaOutlinerView::ClearRootItemSource()
-{
-	RootVisibleItems.Reset();
-	ReadOnlyItems.Reset();
-	OutlinerStats->MarkCountTypeDirty(EAvaOutlinerStatCountType::VisibleItemCount);
-
-	if (OutlinerWidget.IsValid())
-	{
-		if (TSharedPtr<SAvaOutlinerTreeView> TreeView = OutlinerWidget->GetTreeView())
-		{
-			TreeView->ClearItems();
-		}
-	}
 }
 
 void FAvaOutlinerView::UpdateItemExpansions()
