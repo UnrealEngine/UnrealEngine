@@ -149,6 +149,7 @@ void ULandscapePatchComponent::CheckForErrors()
 
 	if (PatchManager.IsValid())
 	{
+		ensure(!PatchManager->IsDead());
 		if (EditLayerGuid.IsValid())
 		{
 			FMessageLog("MapCheck").Warning()
@@ -307,6 +308,7 @@ void ULandscapePatchComponent::OnComponentCreated()
 	// make sure our other pointers are consistent.
 	if (PatchManager.IsValid())
 	{
+		check(!PatchManager->IsDead());
 		if (Landscape != PatchManager->GetOwningLandscape())
 		{
 			Modify();
@@ -851,6 +853,11 @@ bool ULandscapePatchComponent::BindToEditLayer(const FGuid& Guid)
 		}
 	}
 
+	if (EditLayerGuid != Guid)
+	{
+		Modify();  // Changing the guid, so mark the package dirty.
+	}
+
 	EditLayer = Cast<ULandscapePatchEditLayer>(LayerStruct ? LayerStruct->EditLayer : nullptr);
 	EditLayerGuid = Guid;
 	DetailPanelLayerGuid = Guid.ToString();
@@ -1015,7 +1022,7 @@ void ULandscapePatchComponent::FixBindings()
 
 	if (PatchManager.IsValid())
 	{
-		if (PatchManager->GetOwningLandscape())
+		if (!PatchManager->IsDead() && PatchManager->GetOwningLandscape())
 		{
 			ResetEditLayer();
 			Landscape = PatchManager->GetOwningLandscape();

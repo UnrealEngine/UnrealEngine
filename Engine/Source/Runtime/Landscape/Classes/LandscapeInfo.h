@@ -167,14 +167,13 @@ public:
 
 private:
 #if WITH_EDITORONLY_DATA
-	TSet<TWeakObjectPtr<UObject>, TWeakObjectPtrSetKeyFuncs<TWeakObjectPtr<UObject>>> PackagesToDeprecate;
-
 	// SORTED list of all actors implementing the spline interface that are registered with this landscape info
 	UPROPERTY()
 	TArray<TScriptInterface<ILandscapeSplineInterface>> SplineActors;
 
-	// Not a property since this shouldn't be modified through transactions (no undo/redo)
+	// Not properties since these shouldn't be modified through transactions (no undo/redo)
 	TSet<TWeakObjectPtr<UPackage>, TWeakObjectPtrSetKeyFuncs<TWeakObjectPtr<UPackage>>> ModifiedPackages;
+	TSet<TWeakObjectPtr<AActor>, TWeakObjectPtrSetKeyFuncs<TWeakObjectPtr<AActor>>> ActorsToDelete;
 
 	bool bDirtyOnlyInMode;
 
@@ -289,13 +288,19 @@ public:
 	LANDSCAPE_API bool ModifyObject(UObject* InObject, bool bAlwaysMarkDirty = true);
 	/**
 	 * See UObjectBaseUtility::MarkPackageDirty
-	 * @param InObject Object to mark dirty. Must be either a ALandscapeProxy or one of its inner objects
+	 * @param InObject Object to mark dirty.
 	 * @param bInForceResave passed to true in order to bypass the bDirtyOnlyInMode and force the object into the list of modified packages. This ensures the object is marked as needing resaving in case we want to 
 	 *  help the user re-save its landscape actors (e.g. following a data fixup)
 	 * @param InLandscapeOverride if set, MarkObjectDirty will use this ALandscape instead of the local one in the method.
 	 * @return true if the object could not be marked dirty but has been added to the list of ModifiedPackages
 	 */
 	LANDSCAPE_API bool MarkObjectDirty(UObject* InObject, bool bInForceResave = false, const ALandscape* InLandscapeOverride = nullptr);
+
+	/**
+	 * Enqueue an actor to be deleted when deferred dirty status from MarkObjectDirty is finally applied.
+	 * @param InActor Actor to delete.
+	 */
+	LANDSCAPE_API void DeleteActorWhenApplyingModifiedStatus(AActor* InActor);
 
 	/** Helper function to invalidate the runtime virtual texture data associated with the specified landscape region. 
 	 *   This forces the dirtied RVT pages to be updated in priority
@@ -464,6 +469,7 @@ private:
 	void MoveControlPoint(ULandscapeSplineControlPoint* InControlPoint, TScriptInterface<ILandscapeSplineInterface> From, TScriptInterface<ILandscapeSplineInterface> To);
 	bool UpdateLayerInfoMapInternal(ALandscapeProxy* Proxy);
 	bool TryAddToModifiedPackages(UPackage* InPackage, const ALandscape* InLandscapeOverride = nullptr);
+	void ProcessDeferredDeletions();
 #endif
 
 private:

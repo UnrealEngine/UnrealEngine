@@ -87,6 +87,15 @@ public:
 	UFUNCTION(BlueprintCallable, Category = LandscapePatch)
 	void MovePatchToIndex(ULandscapePatchComponent* Patch, int32 Index);
 
+	// This patch manager has been migrated out of and should no longer be accessible.
+	bool IsDead() const {
+#if WITH_EDITOR
+		return bDead;
+#else
+		return false;
+#endif
+	}
+
 #if WITH_EDITOR
 
 	/**
@@ -108,6 +117,7 @@ public:
 
 	// AActor
 	virtual void CheckForErrors() override;
+	virtual void PostRegisterAllComponents() override;
 
 	// UObject
 	virtual void PostEditUndo() override;
@@ -122,6 +132,8 @@ public:
 	// patch manager list are applied before other edit layer patches.
 	inline static const double LEGACY_PATCH_PRIORITY_BASE = ULandscapePatchEditLayer::PATCH_PRIORITY_BASE - 10;
 private:
+
+	void MigrateToPrioritySystemAndDeleteInternal(bool bAllowUI);
 
 	UPROPERTY()
 	TArray<TSoftObjectPtr<ULandscapePatchComponent>> PatchComponents;
@@ -139,6 +151,8 @@ private:
 	TObjectPtr<ALandscape> DetailPanelLandscape = nullptr;
 
 	bool bIssuedPatchOwnershipWarning = false;
+
+	bool bDead = false;
 #endif
 
 	// Transient table to speed up Contains and IndexOf queries, which are very slow for an array of TSoftObjectPtr's.

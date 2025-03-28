@@ -115,6 +115,7 @@ Landscape.cpp: Terrain rendering
 #include "MaterialUtilities.h"
 #include "Editor.h"
 #include "Editor/EditorEngine.h"
+#include "Engine/Selection.h"
 #include "Engine/Texture2D.h"
 #include "AssetCompilingManager.h"
 #include "FileHelpers.h"
@@ -5151,6 +5152,8 @@ int32 ULandscapeInfo::MarkModifiedPackagesAsDirty()
 	}
 	ModifiedPackages.Empty();
 
+	ProcessDeferredDeletions();
+
 	return NumDirtied;
 }
 
@@ -5194,7 +5197,7 @@ bool ULandscapeInfo::TryAddToModifiedPackages(UPackage* InPackage, const ALandsc
 
 bool ULandscapeInfo::MarkObjectDirty(UObject* InObject, bool bInForceResave, const ALandscape* InLandscapeOverride)
 {
-	check(InObject && (InObject->IsA<ALandscapeProxy>() || InObject->GetTypedOuter<ALandscapeProxy>() != nullptr));
+	check(InObject);
 		
 	bool bWasAddedToModifiedPackages = false;
 	if (bInForceResave)
@@ -5258,6 +5261,33 @@ bool ULandscapeInfo::ModifyObject(UObject* InObject, bool bAlwaysMarkDirty)
 	}
 
 	return bWasAddedToModifiedPackages;
+}
+
+void ULandscapeInfo::DeleteActorWhenApplyingModifiedStatus(AActor* InActor)
+{
+	check(InActor->GetWorld() && InActor->GetWorld()->WorldType == EWorldType::Editor);
+
+	// If we can mark the package dirty, then we can also delete it right away.  If we can't, then enqueue it for deletion at the same time as other deferred package dirtying.
+	if (InActor->MarkPackageDirty())
+	{
+		GUnrealEd->DeleteActors({ InActor }, InActor->GetWorld(), GUnrealEd->GetSelectedActors()->GetElementSelectionSet());
+	}
+	else
+	{
+		ActorsToDelete.Add(InActor);
+	}
+}
+
+void ULandscapeInfo::ProcessDeferredDeletions()
+{
+	for (TWeakObjectPtr<AActor> WeakActorPtr : ActorsToDelete)
+	{
+		if (AActor* Actor = WeakActorPtr.Get())
+		{
+			GUnrealEd->DeleteActors({ Actor }, Actor->GetWorld(), GUnrealEd->GetSelectedActors()->GetElementSelectionSet());
+		}
+	}
+	ActorsToDelete.Empty();
 }
 
 void ULandscapeInfo::DirtyRuntimeVirtualTextureForLandscapeArea(int32 X1, int32 Y1, int32 X2, int32 Y2) const

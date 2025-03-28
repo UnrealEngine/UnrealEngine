@@ -12259,9 +12259,7 @@ void ALandscapeProxy::DeleteLayer(const FGuid& InLayerGuid)
 
 void ALandscapeProxy::InitializeLayerWithEmptyContent(const FGuid& InLayerGuid)
 {
-	ULandscapeInfo* Info = GetLandscapeInfo();
-
-	if (Info == nullptr)
+	if (IsPendingKillPending() || !GetLandscapeActor() || !LandscapeGuid.IsValid())
 	{
 		return;
 	}
@@ -13220,12 +13218,19 @@ void ALandscape::OnLayerCreatedInternal(FLandscapeLayer& Layer)
 	Layer.EditLayer->SetFlags(RF_Transactional);
 	Layer.EditLayer->OnLayerCreated(Layer);
 
+	// Add to self first instead of from the loop.  Avoids potential load-order problems if this is called at load-time,
+	// before the LandscapeInfo is created.  The other proxies can fix themselves if they load later.
+	AddLayer(Layer.Guid);
+
 	// Create associated layer data in each landscape proxy
 	if (ULandscapeInfo* LandscapeInfo = GetLandscapeInfo())
 	{
-		LandscapeInfo->ForEachLandscapeProxy([&Layer](ALandscapeProxy* Proxy)
+		LandscapeInfo->ForEachLandscapeProxy([&Layer, this](ALandscapeProxy* Proxy)
 		{
-			Proxy->AddLayer(Layer.Guid);
+			if (Proxy != this)
+			{
+				Proxy->AddLayer(Layer.Guid);
+			}
 			return true;
 		});
 	}

@@ -40,6 +40,11 @@ namespace LandscapePatchManagerLocals
 {
 	const FText MigratePatchesTransactionName(LOCTEXT("MigratePatchesTransaction", "Migrate Patches"));
 
+	static FAutoConsoleVariable CVarMigrateLegacyPatchListToPrioritySystem(
+		TEXT("LandscapePatch.AutoMigrateLegacyListToPrioritySystem"),
+		true,
+		TEXT("When loaded in the editor, automatically remove all LandscapePatchManagers and bind their patches directly to an edit layer.  Set their patch priorities according to their index."));
+
 #if WITH_EDITOR
 	// Note: the priorities would become jumbled up if someone had multiple managers in the same edit layer. But
 	// this is an unexpected case that is not worth trying to handle differently.
@@ -181,6 +186,33 @@ namespace LandscapePatchManagerLocals
 			return false;
 		});
 	}
+
+#if WITH_EDITOR
+	// Try to get a soft pointer to the owner actor for a ULandscapePatchComponent when that actor and component have not loaded.
+	TSoftObjectPtr<UObject> GetActorPtrFromPatchComponent(TSoftObjectPtr<ULandscapePatchComponent> Patch)
+	{
+		const FSoftObjectPath& PatchPath = Patch.ToSoftObjectPath();
+		if (PatchPath.IsSubobject())
+		{
+			FTopLevelAssetPath AssetPath = PatchPath.GetAssetPath();
+			FUtf8String SubPath = PatchPath.GetSubPathUtf8String();
+
+			// Remove the last part of the subpath, which should be the component name ".LandscapeTexturePatch", etc.
+			int32 LastPathSeparator = INDEX_NONE;
+			if (SubPath.FindLastChar(UTF8TEXT('.'), LastPathSeparator))
+			{
+				check(LastPathSeparator != INDEX_NONE);
+				SubPath.LeftInline(LastPathSeparator, EAllowShrinking::No);
+
+				FSoftObjectPath ActorPath = FSoftObjectPath::ConstructFromAssetPathAndSubpath(AssetPath, MoveTemp(SubPath));
+				TSoftObjectPtr<UObject> ActorPtr(MoveTemp(ActorPath));
+
+				return ActorPtr;
+			}
+		}
+		return {};
+	}
+#endif //WITH_EDITOR
 }
 
 // TODO: Not sure if using this kind of constructor is a proper thing to do vs some other hook...
@@ -267,7 +299,7 @@ TArray<UE::Landscape::EditLayers::FEditLayerRendererState> ALandscapePatchManage
 void ALandscapePatchManager::SetTargetLandscape(ALandscape* InTargetLandscape)
 {
 #if WITH_EDITOR
-	if (OwningLandscape != InTargetLandscape)
+	if (OwningLandscape != InTargetLandscape && !bDead)
 	{
 		if (OwningLandscape)
 		{
@@ -326,8 +358,9 @@ bool ALandscapePatchManager::ContainsPatch(ULandscapePatchComponent* Patch) cons
 void ALandscapePatchManager::AddPatch(ULandscapePatchComponent* Patch)
 {
 	using namespace LandscapePatchManagerLocals;
+	ensure(!IsDead());
 
-	if (Patch && Patch->IsPatchInWorld())
+	if (Patch && Patch->IsPatchInWorld() && !IsDead())
 	{
 		if (!ContainsPatch(Patch))
 		{
@@ -439,11 +472,22 @@ void ALandscapePatchManager::MovePatchToIndex(ULandscapePatchComponent* Patch, i
 }
 
 #if WITH_EDITOR
+
 void ALandscapePatchManager::MigrateToPrioritySystemAndDelete()
 {
-	if (!PatchComponents.IsEmpty())
+	MigrateToPrioritySystemAndDeleteInternal(/*bAllowUI=*/true);
+}
+
+void ALandscapePatchManager::MigrateToPrioritySystemAndDeleteInternal(bool bAllowUI)
+{
+	check(GetWorld()->WorldType == EWorldType::Editor);
+	
+	// Create LandscapeInfo if needed.  During load time, it might not exist yet, depending on load order.
+	ULandscapeInfo* LandscapeInfo = OwningLandscape ? OwningLandscape->CreateLandscapeInfo(true) : nullptr;
+	if (OwningLandscape && LandscapeInfo && !bDead && IsValid(this) && !PatchComponents.IsEmpty())
 	{
 		Modify();
+		LandscapeInfo->MarkObjectDirty(OwningLandscape, /*bInForceResave = */true);
 
 		// Patches will remove themselves from PatchComponents as we go along, so we need to iterate
 		// a copy.
@@ -451,6 +495,7 @@ void ALandscapePatchManager::MigrateToPrioritySystemAndDelete()
 
 		// We call Modify on all the patches we'll be touching at the start, otherwise they will
 		// store incorrect indices for undo as they are removed.
+		int32 PatchErrors = 0;
 		for (TSoftObjectPtr<ULandscapePatchComponent> Patch : PatchComponents)
 		{
 			if (Patch.IsPending())
@@ -458,10 +503,50 @@ void ALandscapePatchManager::MigrateToPrioritySystemAndDelete()
 				Patch.LoadSynchronous();
 			}
 
+			if (!Patch.IsValid())
+			{
+				// Loading directly from a component TSoftObjectPtr is unreliable, so try deriving the owner actor pointer using
+				// the path and load via that.  If the setup is weird and this doesn't work, it should at least still be safe. 
+				TSoftObjectPtr<UObject> ActorPtr = LandscapePatchManagerLocals::GetActorPtrFromPatchComponent(Patch);
+				if (ActorPtr.IsPending())
+				{
+					ActorPtr.LoadSynchronous();  // If this succeeds, Patch will turn valid.
+				}
+			}
+
 			if (Patch.IsValid())
 			{
+				LandscapeInfo->MarkObjectDirty(Patch.Get(), /*bInForceResave = */true, OwningLandscape);
 				Patch->Modify();
 				PatchListCopy.Add(Patch);
+			}
+			else
+			{
+				// Failed to load?  This can happen if patch bindings were broken in the pre-migration scene.
+				// LandscapePatch.FixPatchBindings after deleting the patch manager can fix them.
+				++PatchErrors;
+			}
+		}
+
+		if (!bAllowUI)
+		{
+			// Create the ULandscapePatchEditLayer in advance, if needed.  This prevents BindToLandscape from triggering the
+			// modal UI window for choosing the new layer index.
+			const FLandscapeLayer* LayerStruct = OwningLandscape->FindLayerOfType(ULandscapePatchEditLayer::StaticClass());
+			ULandscapePatchEditLayer* Layer = LayerStruct ? Cast<ULandscapePatchEditLayer>(LayerStruct->EditLayer) : nullptr;
+
+			if (!Layer)
+			{
+				const FName PatchLayerName = OwningLandscape->GenerateUniqueLayerName(*ULandscapePatchEditLayer::StaticClass()->GetDefaultObject<ULandscapePatchEditLayer>()->GetDefaultName());
+				int32 LayerIdx = OwningLandscape->CreateLayer(PatchLayerName, ULandscapePatchEditLayer::StaticClass());
+				check(LayerIdx != INDEX_NONE);
+
+				// Move the new layer beside the old-style "LandscapePatches" layer
+				int32 OldPathLayerIdx = OwningLandscape->GetBrushLayer(this);
+				if (ensure(OldPathLayerIdx != INDEX_NONE))
+				{
+					OwningLandscape->ReorderLayer(LayerIdx, OldPathLayerIdx);
+				}
 			}
 		}
 
@@ -477,7 +562,14 @@ void ALandscapePatchManager::MigrateToPrioritySystemAndDelete()
 				Patch->SetPatchManager(nullptr);
 			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-				Patch->FixBindings();
+			Patch->FixBindings();
+		}
+
+		UE_LOG(LogLandscapePatch, Warning, TEXT("ALandscapePatchManager: %d landscape patches have been migrated from the legacy patch manager \"%s\" to be bound directly to a ULandscapePatchEditLayer"),
+			PatchListCopy.Num(), *GetActorLabel(false));
+		if (PatchErrors > 0)
+		{
+			UE_LOG(LogLandscapePatch, Error, TEXT("ALandscapePatchManager: %d landscape patches failed to migrate successfully.  They may be restorable by running the command LandscapePatch.FixPatchBindings"), PatchErrors);
 		}
 
 		PatchComponents.Empty();
@@ -487,9 +579,24 @@ void ALandscapePatchManager::MigrateToPrioritySystemAndDelete()
 	// Important so that we remove ourselves from the landscape blueprint brush list
 	SetTargetLandscape(nullptr);
 
-	// This will warn the user if there are still references to the manager
-	UTypedElementSelectionSet* SelectionSet = GEditor->GetEditorSubsystem<ULevelEditorSubsystem>()->GetSelectionSet();
-	GUnrealEd->DeleteActors({ this }, GetWorld(), SelectionSet);
+	// bDead is used as protection from unexpected weirdness if anything happens in the window between this code running and the
+	// actor being actually removed from the world (by the actionable message update button).
+	bDead = true;
+
+	if (LandscapeInfo)
+	{
+		// We can't delete an actor during load time, so enqueue this to be deleted later.  We want this deletion to be applied from
+		// MarkModifiedLandscapesAsDirty, the same place that the deferred dirty state from MarkObjectDirty is finally applied.  This
+		// will leave the scene in a consistent state before and after the user clicks the "Update" button from the landscape check
+		// code.  If the scene is closed without clicking update, it will remain fully un-migrated on disk.
+		LandscapeInfo->DeleteActorWhenApplyingModifiedStatus(this);
+	}
+	else
+	{
+		// No LandscapeInfo, likely because no OwningLandscape.  Try to delete directly.
+		UTypedElementSelectionSet* SelectionSet = GEditor->GetEditorSubsystem<ULevelEditorSubsystem>()->GetSelectionSet();
+		GUnrealEd->DeleteActors({ this }, GetWorld(), SelectionSet);
+	}
 }
 
 
@@ -614,6 +721,17 @@ void ALandscapePatchManager::PostLoad()
 	for (int32 i = 0; i < PatchComponents.Num(); ++i)
 	{
 		PatchToIndex.Add(PatchComponents[i], i);
+	}
+}
+
+void ALandscapePatchManager::PostRegisterAllComponents()
+{
+	Super::PostRegisterAllComponents();
+
+	if (!IsTemplate() && IsValid(GetWorld()) && GetWorld()->WorldType == EWorldType::Editor &&
+		LandscapePatchManagerLocals::CVarMigrateLegacyPatchListToPrioritySystem->GetBool())
+	{
+		MigrateToPrioritySystemAndDeleteInternal(/*bAllowUI=*/false);
 	}
 }
 
