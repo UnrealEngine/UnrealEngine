@@ -12,9 +12,9 @@ THIRD_PARTY_INCLUDES_START
 
 	// make sure no other versions of libpng headers are picked up
 #if WITH_LIBPNG_1_6
-	#include "ThirdParty/libPNG/libPNG-1.6.37/png.h"
-	#include "ThirdParty/libPNG/libPNG-1.6.37/pngstruct.h"
-	#include "ThirdParty/libPNG/libPNG-1.6.37/pnginfo.h"
+	#include "ThirdParty/libPNG/libPNG-1.6.44/png.h"
+	#include "ThirdParty/libPNG/libPNG-1.6.44/pngstruct.h"
+	#include "ThirdParty/libPNG/libPNG-1.6.44/pnginfo.h"
 #else
 	#include "ThirdParty/libPNG/libPNG-1.5.2/png.h"
 	#include "ThirdParty/libPNG/libPNG-1.5.2/pnginfo.h"
