@@ -114,6 +114,14 @@ FAutoConsoleVariableRef CVarAudioMixerPatchBufferBlocks(
 	TEXT("Determines the number of blocks that fit in a patch buffer."),
 	ECVF_Default);
 
+static int32 bMuteAudioCVar = 0;
+FAutoConsoleVariableRef CVarMuteAudio(
+	TEXT("au.MuteAudio"),
+	bMuteAudioCVar,
+	TEXT("Mutes the audio output in the final output without effecting audio engine behavior.\n")
+	TEXT("1: Mutes the final submix. 0: Does not mute the final submix."),
+	ECVF_Cheat);
+
 // Link to "Audio" profiling category
 CSV_DECLARE_CATEGORY_MODULE_EXTERN(AUDIOMIXERCORE_API, Audio);
 
@@ -516,6 +524,14 @@ namespace Audio
 		if (AudioMixerPlatform && AudioMixerPlatform->InitializeHardware())
 		{
 			UE_LOG(LogAudioMixer, Display, TEXT("Initializing audio mixer using platform API: '%s'"), *AudioMixerPlatform->GetPlatformApi());
+
+			// Issue a log if the audio engine will be muted.
+#if !UE_BUILD_SHIPPING
+			if (bMuteAudioCVar || FApp::IsAudioMuted())
+			{
+				UE_LOG(LogAudioMixer, Display, TEXT("Audio output will be muted. If this not intentional, check for au.MuteAudio cvar or -muteaudio command line."));
+			}
+#endif // !UE_BUILD_SHIPPING
 
 			const UAudioSettings* AudioSettings = GetDefault<UAudioSettings>();
 			MonoChannelUpmixMethod = AudioSettings->MonoChannelUpmixMethod;
@@ -949,6 +965,14 @@ namespace Audio
 			{
 				// Process the audio output from the master submix
 				MainSubmixPtr->ProcessAudio(Output);
+
+#if !UE_BUILD_SHIPPING
+				// This is done at the very end here to avoid changing the behavior in any other way (analysis, profiling, etc)
+				if ((bMuteAudioCVar || FApp::IsAudioMuted()))
+				{
+					FMemory::Memzero((void*)Output.GetData(), sizeof(float) * Output.Num());
+				}
+#endif // !UE_BUILD_SHIPPING
 			}
 		}
 
