@@ -153,8 +153,8 @@ TSharedRef<SWidget> SStateTreeContextMenuButton::MakeContextMenu() const
 
 		// Delete All
 		MenuBuilder.AddMenuEntry(
-			LOCTEXT("DeleteAllItems", "Delete All"),
-			LOCTEXT("DeleteAllItemsTooltip", "Delete All Items"),
+			LOCTEXT("DeleteAllItems", "Delete all"),
+			LOCTEXT("DeleteAllItemsTooltip", "Delete all items"),
 			FSlateIcon(FAppStyle::GetAppStyleSetName(), "GenericCommands.Delete"),
 			FUIAction(
 			FExecuteAction::CreateSPLambda(this, [&]()
