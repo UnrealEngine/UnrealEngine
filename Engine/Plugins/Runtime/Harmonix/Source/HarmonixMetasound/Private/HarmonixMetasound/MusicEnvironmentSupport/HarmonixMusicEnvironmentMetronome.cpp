@@ -93,17 +93,33 @@ void UHarmonixMusicEnvironmentMetronome::Resume()
 	}
 }
 
-float UHarmonixMusicEnvironmentMetronome::GetCurrentTempo()
+float UHarmonixMusicEnvironmentMetronome::GetCurrentTempo() const
 {
 	return CurrentTempo;
 }
 
-double UHarmonixMusicEnvironmentMetronome::GetCurrentPositionSeconds()
+float UHarmonixMusicEnvironmentMetronome::GetCurrentSpeed() const
+{
+	return CurrentSpeed;
+}
+
+bool UHarmonixMusicEnvironmentMetronome::IsMuted() const
+{
+	return bIsMuted;
+}
+
+
+float UHarmonixMusicEnvironmentMetronome::GetCurrentVolume() const
+{
+	return CurrentVolume;
+}
+
+double UHarmonixMusicEnvironmentMetronome::GetCurrentPositionSeconds() const
 {
 	return 0.0;
 }
 
-FMusicalTime UHarmonixMusicEnvironmentMetronome::GetMusicalTime()
+FMusicalTime UHarmonixMusicEnvironmentMetronome::GetMusicalTime() const
 {
 	FMusicalTime CurrentMusicalTime;
 	if (MusicClockComponent)
@@ -114,7 +130,7 @@ FMusicalTime UHarmonixMusicEnvironmentMetronome::GetMusicalTime()
 	return CurrentMusicalTime;
 }
 
-int32 UHarmonixMusicEnvironmentMetronome::GetAbsoluteTickPosition()
+int32 UHarmonixMusicEnvironmentMetronome::GetAbsoluteTickPosition() const
 {
 	if (MusicClockComponent)
 	{
@@ -123,7 +139,7 @@ int32 UHarmonixMusicEnvironmentMetronome::GetAbsoluteTickPosition()
 	return 0;
 }
 
-FMusicalTime UHarmonixMusicEnvironmentMetronome::GetMusicalTimeWithSourceSpaceOffset(const FMusicalTime& Offset)
+FMusicalTime UHarmonixMusicEnvironmentMetronome::GetMusicalTimeWithSourceSpaceOffset(const FMusicalTime& Offset) const
 {
 	FMusicalTime MusicalTime;
 	if (MusicClockComponent)
@@ -133,7 +149,7 @@ FMusicalTime UHarmonixMusicEnvironmentMetronome::GetMusicalTimeWithSourceSpaceOf
 	return MusicalTime;
 }
 
-int32 UHarmonixMusicEnvironmentMetronome::GetAbsoluteTickPositionWithSourceSpaceOffset(const FMusicalTime& Offset)
+int32 UHarmonixMusicEnvironmentMetronome::GetAbsoluteTickPositionWithSourceSpaceOffset(const FMusicalTime& Offset) const
 {
 	if (MusicClockComponent)
 	{
@@ -191,6 +207,43 @@ bool UHarmonixMusicEnvironmentMetronome::OnSetTempo(float Bpm)
 	CurrentTempo = Bpm;
 	return true;
 }
+
+void UHarmonixMusicEnvironmentMetronome::OnSetSpeed(const float InSpeed)
+{
+	CurrentSpeed = InSpeed;
+	if (!AudioComponent)
+	{
+		return;
+	}
+
+	FAudioParameter VolumeParam(TEXT("Speed"), CurrentSpeed);
+	AudioComponent->SetParameter(MoveTemp(VolumeParam));
+}
+
+void UHarmonixMusicEnvironmentMetronome::OnSetVolume(float InVolume)
+{
+	CurrentVolume = InVolume;
+	if (!AudioComponent)
+	{
+		return;
+	}
+
+	FAudioParameter VolumeParam(TEXT("BeepGain"), FMath::Clamp(CurrentVolume, 0.0f, 1.0f));
+	AudioComponent->SetParameter(MoveTemp(VolumeParam));
+}
+
+void UHarmonixMusicEnvironmentMetronome::OnSetMuted(bool bInMuted)
+{
+	bIsMuted = bInMuted;
+	if (!AudioComponent)
+	{
+		return;
+	}
+
+	FAudioParameter VolumeParam(TEXT("BeepEnabled"), !bIsMuted);
+	AudioComponent->SetParameter(MoveTemp(VolumeParam));
+}
+
 
 bool UHarmonixMusicEnvironmentMetronome::RebuildMidiFile()
 {
@@ -264,7 +317,8 @@ bool UHarmonixMusicEnvironmentMetronome::BuildMetasound()
 		}
 
 		// Make the nodes and set their un-wired inputs to appropriate values...
-		if (!AddGraphInput(TEXT("BeepGain"), 0.25f).IsSet()) { return false; }
+		if (!AddGraphInput(TEXT("BeepGain"), GetCurrentVolume()).IsSet()) { return false; }
+		if (!AddGraphInput(TEXT("BeepEnabled"), !IsMuted()).IsSet()) { return false; }
 		
 		// the midi file is used for the midi player node if there's a music map
 		if (!AddGraphInput(TEXT("MIDI File"), nullptr).IsSet()) { return false; }
@@ -274,6 +328,7 @@ bool UHarmonixMusicEnvironmentMetronome::BuildMetasound()
 		if (!AddGraphInputTrigger(TEXT("StopMetronome")).IsSet()) { return false; }
 		if (!AddGraphInputTrigger(TEXT("PauseMetronome")).IsSet()) { return false; }
 		if (!AddGraphInputTrigger(TEXT("ContinueMetronome")).IsSet()) { return false; }
+		if (!AddGraphInput(TEXT("Speed"), GetCurrentSpeed()).IsSet()) { return false; }
 
 		Metasound::FNodeClassName ClassName = {Metasound::StandardNodes::Namespace, TEXT("Trigger Delay"), TEXT("")};
 		FMetaSoundNodeHandle PlayTriggerDelay = SourceBuilder->AddNodeByClassName(ClassName, Result);
@@ -334,8 +389,10 @@ bool UHarmonixMusicEnvironmentMetronome::BuildMetasound()
 		if (!ConnectGraphInputToNodeInput(TEXT("ContinueMetronome"), TransportNode, TEXT("Continue"))) { return false; }
 		if (!ConnectGraphInputToNodeInput(TEXT("StopMetronome"), TransportNode, TEXT("Stop"))) { return false; }
 		if (!ConnectGraphInputToNodeInput(TEXT("BeepGain"), GainMultiplier, TEXT("AdditionalOperands"))) { return false; }
+		if (!ConnectGraphInputToNodeInput(TEXT("BeepEnabled"), SineOsc, TEXT("Enabled"))) { return false; }
 
 		if (!ConnectGraphInputToNodeInput(TEXT("MIDI File"), MidiPlayerNode,TEXT("MIDI File"))) { return false; }
+		if (!ConnectGraphInputToNodeInput(TEXT("Speed"), MidiPlayerNode, TEXT("Speed"))) { return false; }
 		
 		if (!ConnectGraphInputToNodeInput(TEXT("SeekTarget"), SeekTargetConverter, TEXT("Time (Ms)"))) { return false; }
 
@@ -391,6 +448,16 @@ FMetaSoundBuilderNodeOutputHandle UHarmonixMusicEnvironmentMetronome::AddGraphIn
 	FMetasoundFrontendLiteral DefaultValue;
 	DefaultValue.Set(Value);
 	return SourceBuilder->AddGraphInputNode(InputName, Metasound::GetMetasoundDataTypeName<float>(), DefaultValue, Result);
+}
+
+FMetaSoundBuilderNodeOutputHandle UHarmonixMusicEnvironmentMetronome::AddGraphInput(const FName& InputName, const bool Value) const
+{
+	check(SourceBuilder);
+	EMetaSoundBuilderResult Result;
+
+	FMetasoundFrontendLiteral DefaultValue;
+	DefaultValue.Set(Value);
+	return SourceBuilder->AddGraphInputNode(InputName, Metasound::GetMetasoundDataTypeName<bool>(), DefaultValue, Result);
 }
 
 FMetaSoundBuilderNodeOutputHandle UHarmonixMusicEnvironmentMetronome::AddGraphInputTrigger(const FName& InputName) const

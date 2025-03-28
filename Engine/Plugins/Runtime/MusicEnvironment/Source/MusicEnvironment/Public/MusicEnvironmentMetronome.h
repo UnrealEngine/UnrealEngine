@@ -11,7 +11,7 @@
 
 // This class does not need to be modified.
 UINTERFACE()
-class UMusicEnvironmentMetronome : public UMusicEnvironmentClockSource
+class MUSICENVIRONMENT_API UMusicEnvironmentMetronome : public UMusicEnvironmentClockSource
 {
 	GENERATED_BODY()
 };
@@ -37,11 +37,24 @@ public:
 	virtual void Resume() = 0;
 
 	bool SetTempo(float Bpm);
-	virtual float GetCurrentTempo() = 0;
-	virtual double GetCurrentPositionSeconds() = 0;
+	virtual float GetCurrentTempo() const = 0;
+	virtual double GetCurrentPositionSeconds() const = 0;
+	
+	void SetSpeed(float Speed);
+    virtual float GetCurrentSpeed() const = 0;
+    	
+	void SetVolume(float InVolumeLinear);
+	virtual float GetCurrentVolume() const = 0;
+
+	void SetMuted(bool bInMuted);
+	virtual bool IsMuted() const = 0;
 	
 protected:
 	virtual void OnMusicMapSet() = 0;
+	virtual void OnSetSpeed(const float Speed) = 0;
 	virtual bool OnSetTempo(const float Bpm) = 0;
+	virtual void OnSetVolume(float NewVolumeLinear) = 0;
+	virtual void OnSetMuted(bool bNewMuted) = 0;
+	
 	TStrongObjectPtr<UFrameBasedMusicMap> MusicMap;
 };

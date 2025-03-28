@@ -34,15 +34,17 @@ public:
 	virtual void Pause() override;
 	virtual void Resume() override;
 
-	virtual float GetCurrentTempo() override;
-	virtual double GetCurrentPositionSeconds() override;
-
+	virtual float GetCurrentTempo() const override;
+	virtual float GetCurrentVolume() const override;
+	virtual float GetCurrentSpeed() const override;
+	virtual double GetCurrentPositionSeconds() const override;
+	virtual bool IsMuted() const override;
 
 	// vvv BEGIN  IMusicEnvironmentClockSource Implementation vvv
-	virtual FMusicalTime GetMusicalTime() override;
-	virtual int32 GetAbsoluteTickPosition() override;
-	virtual FMusicalTime GetMusicalTimeWithSourceSpaceOffset(const FMusicalTime& Offset) override;
-	virtual int32 GetAbsoluteTickPositionWithSourceSpaceOffset(const FMusicalTime& Offset) override;
+	virtual FMusicalTime GetMusicalTime() const override;
+	virtual int32 GetAbsoluteTickPosition() const override;
+	virtual FMusicalTime GetMusicalTimeWithSourceSpaceOffset(const FMusicalTime& Offset) const override;
+	virtual int32 GetAbsoluteTickPositionWithSourceSpaceOffset(const FMusicalTime& Offset) const override;
 	virtual FMusicalTime Quantize(const FMusicalTime& MusicalTime, int32 QuantizationInterval, UFrameBasedMusicMap::EQuantizeDirection Direction = UFrameBasedMusicMap::EQuantizeDirection::Nearest) const override;
 	virtual bool CanAuditionInEditor() const override { return true; }
 	// ^^^ END IMusicEnvironmentClockSource Implementation ^^^
@@ -52,6 +54,9 @@ public:
 protected:
 	virtual void OnMusicMapSet() override;
 	virtual bool OnSetTempo(float Bpm) override;
+	virtual void OnSetSpeed(const float Speed) override;
+	virtual void OnSetVolume(float InVolume) override;
+	virtual void OnSetMuted(bool bNewMuted) override;
 	
 private:
 	UPROPERTY(Transient)
@@ -73,6 +78,9 @@ private:
 
 	bool bMetasoundIsPlaying = false;
 	float CurrentTempo = 120.0f;
+	float CurrentSpeed = 1.0f;
+	bool bIsMuted = false;
+	float CurrentVolume = 1.0f;
 	FMusicalTime MusicalTimeWhenStarted;
 	
 	bool BuildAndStartMetasound(UWorld* InWorld);
@@ -80,6 +88,7 @@ private:
 	bool BuildMetasound();
 	FMetaSoundBuilderNodeOutputHandle AddGraphInput(const FName& InputName, UMidiFile* MidiFile) const;
 	FMetaSoundBuilderNodeOutputHandle AddGraphInput(const FName& InputName, const float Value) const;
+	FMetaSoundBuilderNodeOutputHandle AddGraphInput(const FName& InputName, const bool Value) const;
 	FMetaSoundBuilderNodeOutputHandle AddGraphInputTrigger(const FName& InputName) const;
 	bool SetNodeInputDefault(const FMetaSoundNodeHandle& Node, const FName& InputName, const int32 Value) const;
 	bool SetNodeInputDefault(const FMetaSoundNodeHandle& Node, const FName& InputName, const float Value) const;

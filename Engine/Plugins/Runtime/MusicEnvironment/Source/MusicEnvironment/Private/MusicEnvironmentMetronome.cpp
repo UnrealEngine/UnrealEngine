@@ -17,3 +17,21 @@ bool IMusicEnvironmentMetronome::SetTempo(const float Bpm)
 	}
 	return OnSetTempo(Bpm);
 }
+
+void IMusicEnvironmentMetronome::SetSpeed(float Speed)
+{
+	OnSetSpeed(Speed);
+}
+
+void IMusicEnvironmentMetronome::SetVolume(float InVolume)
+{
+	OnSetVolume(InVolume);
+}
+
+void IMusicEnvironmentMetronome::SetMuted(bool bInMuted)
+{
+	OnSetMuted(bInMuted);
+}
+
+
+
