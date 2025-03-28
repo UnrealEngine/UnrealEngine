@@ -8,11 +8,12 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGRenderTargetData)
 
-void UPCGRenderTargetData::Initialize(UTextureRenderTarget2D* InRenderTarget, const FTransform& InTransform, bool bInSkipReadbackToCPU)
+void UPCGRenderTargetData::Initialize(UTextureRenderTarget2D* InRenderTarget, const FTransform& InTransform, bool bInSkipReadbackToCPU, bool bInTakeOwnershipOfRenderTarget)
 {
 	RenderTarget = InRenderTarget;
 	Transform = InTransform;
 	bSkipReadbackToCPU = bInSkipReadbackToCPU;
+	bOwnsRenderTarget = bInTakeOwnershipOfRenderTarget;
 
 	ColorData.Reset();
 
@@ -31,6 +32,12 @@ void UPCGRenderTargetData::Initialize(UTextureRenderTarget2D* InRenderTarget, co
 		}
 	}
 
+	// Never take resource ownership on assets.
+	if (RenderTarget && RenderTarget->IsAsset())
+	{
+		bOwnsRenderTarget = false;
+	}
+
 	Width = !ColorData.IsEmpty() ? RenderTarget->SizeX : 0;
 	Height = !ColorData.IsEmpty() ? RenderTarget->SizeY : 0;
 
@@ -38,6 +45,16 @@ void UPCGRenderTargetData::Initialize(UTextureRenderTarget2D* InRenderTarget, co
 	Bounds += FVector(-1.0f, -1.0f, 0.0f);
 	Bounds += FVector(1.0f, 1.0f, 0.0f);
 	Bounds = Bounds.TransformBy(Transform);
+}
+
+void UPCGRenderTargetData::ReleaseTransientResources(const TCHAR* InReason)
+{
+	if (bOwnsRenderTarget && RenderTarget)
+	{
+		RenderTarget->ReleaseResource();
+		RenderTarget = nullptr;
+		bOwnsRenderTarget = false;
+	}
 }
 
 void UPCGRenderTargetData::AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const
@@ -62,7 +79,14 @@ UPCGSpatialData* UPCGRenderTargetData::CopyInternal(FPCGContext* Context) const
 
 	CopyBaseTextureData(NewRenderTargetData);
 
+	// TODO: We can't really support copying owned things at this point, so we will relinquish assumed ownership.
+	if (!ensure(!bOwnsRenderTarget))
+	{
+		const_cast<UPCGRenderTargetData*>(this)->bOwnsRenderTarget = false;
+	}
+
 	NewRenderTargetData->RenderTarget = RenderTarget;
+	NewRenderTargetData->bOwnsRenderTarget = false;
 
 	return NewRenderTargetData;
 }
