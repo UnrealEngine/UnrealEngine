@@ -23,7 +23,8 @@ bool SkeletalMeshHalfEdgeBufferAccessor::IsHalfEdgeRequired(TSoftObjectPtr<UObje
 	FAssetData AssetData;
 	AssetRegistryModule.TryGetAssetByObjectPath(InAssetSoftPtr.ToSoftObjectPath(), AssetData);
 
-	if (AssetData.GetClass()->ImplementsInterface(USkeletalMeshHalfEdgeBufferAccessor::StaticClass()))
+	
+	// if (AssetData.GetClass()->ImplementsInterface(USkeletalMeshHalfEdgeBufferAccessor::StaticClass()))
 	{
 		bool bIsHalfEdgeRequired = false;
 		if (AssetData.GetTagValue<bool>(GetHalfEdgeRequirementAssetTagName(), bIsHalfEdgeRequired))
