@@ -2,8 +2,8 @@
 
 #pragma once
 
-#if USE_ANDROID_JNI
 #include "CoreMinimal.h"
+#if USE_ANDROID_JNI
 #include "Android/AndroidJava.h"
 #include "IMediaTextureSample.h"
 #include "RHI.h"

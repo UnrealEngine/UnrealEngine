@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Android/AndroidJavaMediaFrameData.h"
-#include "Android/AndroidJava.h"
 #include "Android/AndroidApplication.h"
 
 #include "GlobalShader.h"
