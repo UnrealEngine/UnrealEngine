@@ -597,7 +597,7 @@ bool FWaveformEditor::RegisterToolbar()
 						FToolUIActionChoice(FUIAction()),
 						FNewToolMenuChoice(FOnGetContent::CreateSP(LockedObserver.Get(), &FWaveformEditor::GenerateFadeInOptionsMenu)),
 						LOCTEXT("FadeInOptions_Label", "Fade In Options"),
-						LOCTEXT("FadeInOptions_ToolTip", "Fade In options for this waveform"),
+						LOCTEXT("FadeInOptions_ToolTip", "Fade In options for this waveform. Applied when Toggle Fade In is pressed"),
 						FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.ExportAll"),
 						true
 					);
@@ -633,7 +633,7 @@ bool FWaveformEditor::RegisterToolbar()
 						FToolUIActionChoice(FUIAction()),
 						FNewToolMenuChoice(FOnGetContent::CreateSP(LockedObserver.Get(), &FWaveformEditor::GenerateFadeOutOptionsMenu)),
 						LOCTEXT("FadeOutOptions_Label", "Fade Out Options"),
-						LOCTEXT("FadeOutOptions_ToolTip", "Fade Out options for this waveform"),
+						LOCTEXT("FadeOutOptions_ToolTip", "Fade Out options for this waveform. Applied when Toggle Fade Out is pressed"),
 						FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.ExportAll"),
 						true
 					);
