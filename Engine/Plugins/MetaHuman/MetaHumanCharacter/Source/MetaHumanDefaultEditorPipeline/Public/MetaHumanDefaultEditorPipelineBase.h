@@ -213,7 +213,7 @@ struct FMetaHumanBuildTextureProperties
 	GENERATED_BODY()
 
 	UPROPERTY(EditAnywhere, Category = "Face")
-	TMap<ESynthesisedTextureType, EMetaHumanBuildTextureResolution> Face;
+	TMap<EFaceTextureType, EMetaHumanBuildTextureResolution> Face;
 };
 
 /**

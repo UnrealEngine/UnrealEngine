@@ -218,32 +218,6 @@ struct FMetaHumanCharacterTextureInfo
 	}
 };
 
-UENUM()
-enum class EChestTextureType : uint8
-{
-	Color_CHEST = 0				UMETA(DisplayName = "Color"),
-	Normal_CHEST				UMETA(DisplayName = "Normal"),
-	Roughness_CHEST				UMETA(DisplayName = "Roughness"),
-	Cavity_CHEST				UMETA(DisplayName = "Cavity"),
-
-	Count UMETA(Hidden)
-};
-ENUM_RANGE_BY_COUNT(EChestTextureType, EChestTextureType::Count);
-
-UENUM()
-enum class EBodyTextureType : uint8
-{
-	Basecolor = 0				UMETA(DisplayName = "Base Color"),
-	Normal,
-	Roughness,
-	Cavity,
-	UnderwearMask,
-	Color_UNDERWEAR				UMETA(DisplayName = "Underwear Color"),
-
-	Count UMETA(Hidden)
-};
-ENUM_RANGE_BY_COUNT(EBodyTextureType, EBodyTextureType::Count);
-
 /**
  * Struct that hard references to all possible textures used in the skin material.
  * This is also used as a utility to pass around skin textures sets
@@ -254,7 +228,7 @@ struct METAHUMANCHARACTER_API FMetaHumanCharacterSkinTextureSet
 	GENERATED_BODY()
 
 	UPROPERTY()
-	TMap<ESynthesisedTextureType, TObjectPtr<class UTexture2D>> Face;
+	TMap<EFaceTextureType, TObjectPtr<class UTexture2D>> Face;
 
 	UPROPERTY()
 	TMap<EChestTextureType, TObjectPtr<class UTexture2D>> Chest;
@@ -280,7 +254,7 @@ struct METAHUMANCHARACTER_API FMetaHumanCharacterSkinTextureSoftSet
 	GENERATED_BODY()
 
 	UPROPERTY(EditAnywhere, Category = "Face")
-	TMap<ESynthesisedTextureType, TSoftObjectPtr<class UTexture2D>> Face;
+	TMap<EFaceTextureType, TSoftObjectPtr<class UTexture2D>> Face;
 
 	UPROPERTY(EditAnywhere, Category = "Body")
 	TMap<EChestTextureType, TSoftObjectPtr<class UTexture2D>> Chest;
@@ -948,7 +922,7 @@ struct METAHUMANCHARACTER_API FMetaHumanCharacterGeneratedAssets
 	TObjectPtr<class USkeletalMesh> FaceMesh;
 
 	UPROPERTY()
-	TMap<ESynthesisedTextureType, TObjectPtr<class UTexture2D>> SynthesizedFaceTextures;
+	TMap<EFaceTextureType, TObjectPtr<class UTexture2D>> SynthesizedFaceTextures;
 
 	UPROPERTY()
 	TObjectPtr<class USkeletalMesh> BodyMesh;
@@ -1080,12 +1054,12 @@ public:
 	/**
 	 * Stores face texture data to be serialized
 	 */
-	void StoreSynthesizedFaceTexture(ESynthesisedTextureType InTextureType, const FImage& InTextureData);
+	void StoreSynthesizedFaceTexture(EFaceTextureType InTextureType, const FImage& InTextureData);
 
 	/**
 	 * Gets a future that can be used to obtain the actual face texture data
 	 */
-	[[nodiscard]] TFuture<FSharedBuffer> GetSynthesizedFaceTextureDataAsync(ESynthesisedTextureType InTextureType) const;
+	[[nodiscard]] TFuture<FSharedBuffer> GetSynthesizedFaceTextureDataAsync(EFaceTextureType InTextureType) const;
 
 #if WITH_EDITORONLY_DATA
 	/** Gets the Character's internal preview Palette. */
@@ -1122,11 +1096,11 @@ public:
 
 	// Information about each of the face textures used to build the UTexture assets when the character is loaded
 	UPROPERTY(VisibleAnywhere, Category = "Textures|Face")
-	TMap<ESynthesisedTextureType, FMetaHumanCharacterTextureInfo> SynthesizedFaceTexturesInfo;
+	TMap<EFaceTextureType, FMetaHumanCharacterTextureInfo> SynthesizedFaceTexturesInfo;
 
 	// Transient face textures created from the data stored in SynthesizedFaceTexturesData
 	UPROPERTY(VisibleAnywhere, Category = "Textures|Face", Transient)
-	TMap<ESynthesisedTextureType, TObjectPtr<class UTexture2D>> SynthesizedFaceTextures;
+	TMap<EFaceTextureType, TObjectPtr<class UTexture2D>> SynthesizedFaceTextures;
 
 	UPROPERTY(VisibleAnywhere, Category = "Lighting")
 	FMetaHumanCharacterViewportSettings ViewportSettings;
@@ -1192,7 +1166,7 @@ private:
 	UE::Serialization::FEditorBulkData BodyStateBulkData;
 
 	// Stores the Synthesized Face Textures data
-	TSortedMap<ESynthesisedTextureType, UE::Serialization::FEditorBulkData> SynthesizedFaceTexturesData;
+	TSortedMap<EFaceTextureType, UE::Serialization::FEditorBulkData> SynthesizedFaceTexturesData;
 
 	// Is the character editable TODO this is a placeholder for now
 	bool bIsEditable = true;

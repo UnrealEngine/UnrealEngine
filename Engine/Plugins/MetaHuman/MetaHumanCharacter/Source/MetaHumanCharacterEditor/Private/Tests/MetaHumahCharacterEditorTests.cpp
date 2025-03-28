@@ -62,7 +62,7 @@ struct FScopedTestWorld
 	UWorld* World = nullptr;
 };
 
-static bool CheckSynthesizedTexturesInFaceMaterial(const UMaterialInterface* FaceMaterial, const UMetaHumanCharacter* Character, ESynthesisedTextureType TextureType)
+static bool CheckSynthesizedTexturesInFaceMaterial(const UMaterialInterface* FaceMaterial, const UMetaHumanCharacter* Character, EFaceTextureType TextureType)
 {
 	check(FaceMaterial);
 	check(Character);
@@ -73,7 +73,7 @@ static bool CheckSynthesizedTexturesInFaceMaterial(const UMaterialInterface* Fac
 	}
 
 	// Get the Texture for the slot with the same name as the TextureType
-	const FName TextureSlotName = FName(StaticEnum<ESynthesisedTextureType>()->GetAuthoredNameStringByValue(static_cast<int64>(TextureType)));
+	const FName TextureSlotName = FName(StaticEnum<EFaceTextureType>()->GetAuthoredNameStringByValue(static_cast<int64>(TextureType)));
 	UTexture* OutTexture = nullptr;
 	if (!FaceMaterial->GetTextureParameterValue(FHashedMaterialParameterInfo(TextureSlotName), OutTexture))
 	{
@@ -141,7 +141,7 @@ bool FMetaHumanCharacterEditorTest::RunTest(const FString& InParams)
 	UTEST_FALSE("MetaHuman Character FaceStateData has data", Character->GetFaceStateData().GetSize() == 0);
 	UTEST_FALSE("MetaHuman Character BodyStateData has data", Character->GetBodyStateData().GetSize() == 0);
 
-	UTEST_EQUAL("MetaHuman Character synthesized face textures expected count", Character->SynthesizedFaceTextures.Num(), static_cast<int32>(ESynthesisedTextureType::Count));
+	UTEST_EQUAL("MetaHuman Character synthesized face textures expected count", Character->SynthesizedFaceTextures.Num(), static_cast<int32>(EFaceTextureType::Count));
 
 	// Check that synthesized textures are referenced by the Face preview material
 	const TArray<FSkeletalMaterial>& FaceMaterials = CharacterActor->GetFaceComponent()->GetSkeletalMeshAsset()->GetMaterials();
@@ -149,7 +149,7 @@ bool FMetaHumanCharacterEditorTest::RunTest(const FString& InParams)
 	UTEST_NOT_NULL("MetaHuman Character Face Material slot", MaterialSlot);
 	const UMaterialInterface* FaceMaterial = MaterialSlot->MaterialInterface;
 	UTEST_NOT_NULL("MetaHuman Character Face Material", FaceMaterial);
-	for (ESynthesisedTextureType TextureType : TEnumRange<ESynthesisedTextureType>())
+	for (EFaceTextureType TextureType : TEnumRange<EFaceTextureType>())
 	{
 		UTEST_TRUE("MetaHuman Character face material texture slot", CheckSynthesizedTexturesInFaceMaterial(FaceMaterial, Character, TextureType));
 	}
@@ -211,22 +211,22 @@ bool FMetaHumanCharacterSynthesizeAndUpdateTexturesTest::RunTest(const FString& 
 	UTEST_VALID("Face Texture Synthesizer is valid", FaceTextureSynthesizer);
 
 	// Create the Texture objects and Images
-	TMap<ESynthesisedTextureType, FMetaHumanCharacterTextureInfo> SynthesizedTexturesInfo;
-	TMap<ESynthesisedTextureType, TObjectPtr<UTexture2D>> SynthesizedFaceTextures;
-	TMap<ESynthesisedTextureType, FImage> CachedSynthesizedImages;
+	TMap<EFaceTextureType, FMetaHumanCharacterTextureInfo> SynthesizedTexturesInfo;
+	TMap<EFaceTextureType, TObjectPtr<UTexture2D>> SynthesizedFaceTextures;
+	TMap<EFaceTextureType, FImage> CachedSynthesizedImages;
 	FMetaHumanCharacterTextureSynthesis::InitSynthesizedFaceData(FaceTextureSynthesizer,
 																 SynthesizedTexturesInfo,
 																 SynthesizedFaceTextures,
 																 CachedSynthesizedImages);
 
 	// Do some sanity checks to the created data
-	UTEST_EQUAL("Number of synthesized Textures", SynthesizedFaceTextures.Num(), static_cast<int32>(ESynthesisedTextureType::Count));
+	UTEST_EQUAL("Number of synthesized Textures", SynthesizedFaceTextures.Num(), static_cast<int32>(EFaceTextureType::Count));
 
-	for (const TPair<ESynthesisedTextureType, TObjectPtr<UTexture2D>>& FaceTexturePair : SynthesizedFaceTextures)
+	for (const TPair<EFaceTextureType, TObjectPtr<UTexture2D>>& FaceTexturePair : SynthesizedFaceTextures)
 	{
 		UTEST_NOT_NULL("Synthesized face texture not null", FaceTexturePair.Value.Get());
 	}
-	for (TPair<ESynthesisedTextureType, FImage> Kvp : CachedSynthesizedImages)
+	for (TPair<EFaceTextureType, FImage> Kvp : CachedSynthesizedImages)
 	{
 		const FImage& CachedImage = Kvp.Value;
 		UTEST_EQUAL("Cached image size X", CachedImage.SizeX, FaceTextureSynthesizer.GetTextureSizeX());
@@ -260,10 +260,9 @@ bool FMetaHumanTextureSynthesisServiceTests::RunTest(const FString& InParams)
 {
 	using namespace UE::MetaHuman;
 	constexpr int32 TestResolution = 2048;
-	FTextureSynthesisRequestParams TextureSynthesisRequestParams;
-	TextureSynthesisRequestParams.HighFrequency = 1;
-	TextureSynthesisRequestParams.Resolution = TestResolution;
-
+	FFaceTextureRequestCreateParams FaceTextureRequestCreateParams;
+	FaceTextureRequestCreateParams.HighFrequency = 1;
+	
 	struct FLocalTestState
 	{
 		FLocalTestState()
@@ -276,8 +275,8 @@ bool FMetaHumanTextureSynthesisServiceTests::RunTest(const FString& InParams)
 	};
 
 	TSharedRef<FLocalTestState> LocalState = MakeShared<FLocalTestState>();
-	TSharedRef<FTextureSynthesisServiceRequest> TextureSynthesisServiceRequest = FTextureSynthesisServiceRequest::CreateRequest(TextureSynthesisRequestParams);
-	TextureSynthesisServiceRequest->TextureSynthesisRequestCompleteDelegate.BindLambda([LocalState](const FTextureSynthesisResponse& Response)
+	TSharedRef<FFaceTextureSynthesisServiceRequest> TextureSynthesisServiceRequest = FFaceTextureSynthesisServiceRequest::CreateRequest(FaceTextureRequestCreateParams);
+	TextureSynthesisServiceRequest->FaceTextureSynthesisRequestCompleteDelegate.BindLambda([LocalState](TSharedPtr<FFaceHighFrequencyData> HighFrequencyData)
 		{
 			if (LocalState->bDone)
 			{
@@ -285,9 +284,8 @@ bool FMetaHumanTextureSynthesisServiceTests::RunTest(const FString& InParams)
 				return;
 			}
 
-			TSharedPtr<UE::MetaHuman::FHighFrequencyData> HighFrequencyData = Response.GetData();
-			int32 TotalTypeSum = ((static_cast<int32>(ESynthesisedTextureType::Count) + 1)*static_cast<int32>(ESynthesisedTextureType::Count)/2);
-			for(ESynthesisedTextureType Type : TEnumRange<ESynthesisedTextureType>())
+			int32 TotalTypeSum = ((static_cast<int32>(EFaceTextureType::Count) + 1)*static_cast<int32>(EFaceTextureType::Count)/2);
+			for(EFaceTextureType Type : TEnumRange<EFaceTextureType>())
 			{
 				TotalTypeSum -= (static_cast<int32>(Type) + 1);
 				FImage TextureImage;
@@ -319,19 +317,19 @@ bool FMetaHumanTextureSynthesisServiceTests::RunTest(const FString& InParams)
 	);
 
 	// start the request
-	const TArray<ESynthesisedTextureType, TInlineAllocator<static_cast<int32>(ESynthesisedTextureType::Count)>> TextureTypesToRequest =
+	const TArray<FFaceTextureRequestParams, TInlineAllocator<static_cast<int32>(EFaceTextureType::Count)>> TextureTypesToRequest =
 	{
-		ESynthesisedTextureType::Basecolor,
-		ESynthesisedTextureType::Basecolor_Animated_CM1,
-		ESynthesisedTextureType::Basecolor_Animated_CM2,
-		ESynthesisedTextureType::Basecolor_Animated_CM3,
-		ESynthesisedTextureType::Normal,
-		ESynthesisedTextureType::Normal_Animated_WM1,
-		ESynthesisedTextureType::Normal_Animated_WM2,
-		ESynthesisedTextureType::Normal_Animated_WM3,
-		ESynthesisedTextureType::Cavity,
+		{ EFaceTextureType::Basecolor, TestResolution },
+		{ EFaceTextureType::Basecolor_Animated_CM1, TestResolution },
+		{ EFaceTextureType::Basecolor_Animated_CM2, TestResolution },
+		{ EFaceTextureType::Basecolor_Animated_CM3, TestResolution },
+		{ EFaceTextureType::Normal, TestResolution },
+		{ EFaceTextureType::Normal_Animated_WM1, TestResolution },
+		{ EFaceTextureType::Normal_Animated_WM2, TestResolution },
+		{ EFaceTextureType::Normal_Animated_WM3, TestResolution },
+		{ EFaceTextureType::Cavity, TestResolution },
 	};
-	TextureSynthesisServiceRequest->RequestSynthesisAsync(MakeConstArrayView<ESynthesisedTextureType>(TextureTypesToRequest.GetData(), TextureTypesToRequest.Num()));
+	TextureSynthesisServiceRequest->RequestTexturesAsync(MakeConstArrayView<FFaceTextureRequestParams>(TextureTypesToRequest.GetData(), TextureTypesToRequest.Num()));
 
 	while (!LocalState->bDone)
 	{

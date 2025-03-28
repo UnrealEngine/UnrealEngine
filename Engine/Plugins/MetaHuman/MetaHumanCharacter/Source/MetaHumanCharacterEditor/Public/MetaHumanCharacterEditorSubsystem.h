@@ -83,13 +83,13 @@ struct FMetaHumanCharacterEditorData
 	TArray<TWeakInterfacePtr<class IMetaHumanCharacterEditorActorInterface>> CharacterActorList;
 
 	// Image objects used as temp storage for the texture synthesis output
-	TMap<ESynthesisedTextureType, FImage> CachedSynthesizedImages;
-
+	TMap<EFaceTextureType, FImage> CachedSynthesizedImages;
+	
 	// Temporary storage for HF albedo maps returned by the service, used for local texture synthesis
 	TStaticArray<TArray<uint8>, 4> CachedHFAlbedoMaps;
 
 	// Map of futures used to do async loading of texture data
-	TSortedMap<ESynthesisedTextureType, TSharedFuture<FSharedBuffer>> SynthesizedFaceTexturesFutures;
+	TSortedMap<EFaceTextureType, TSharedFuture<FSharedBuffer>> SynthesizedFaceTexturesFutures;
 
 	UPROPERTY()
 	TObjectPtr<USkeletalMesh> FaceMesh;
@@ -276,7 +276,7 @@ private:
 	TSharedPtr<FMetaHumanCharacterEditorData> CreateEditorDataForCharacter(
 		TNotNull<const UMetaHumanCharacter*> InCharacter,
 		TNotNull<UObject*> InOuterForGeneratedAssets,
-		TMap<ESynthesisedTextureType, TObjectPtr<UTexture2D>>& OutSynthesizedFaceTextures,
+		TMap<EFaceTextureType, TObjectPtr<UTexture2D>>& OutSynthesizedFaceTextures,
 		bool bBlockUntilComplete);
 
 	/**
@@ -292,13 +292,13 @@ private:
 	static void UpdatePendingSynthesizedTextures(
 		TNotNull<const UMetaHumanCharacter*> InCharacter,
 		TSharedRef<FMetaHumanCharacterEditorData> InCharacterData,
-		TMap<ESynthesisedTextureType, TObjectPtr<UTexture2D>>& OutSynthesizedFaceTextures);
+		TMap<EFaceTextureType, TObjectPtr<UTexture2D>>& OutSynthesizedFaceTextures);
 
 	/** Block until all textures are filled with image data */
 	static void WaitForSynthesizedTextures(
 		TNotNull<const UMetaHumanCharacter*> InCharacter, 
 		TSharedRef<FMetaHumanCharacterEditorData> InCharacterData,
-		TMap<ESynthesisedTextureType, TObjectPtr<UTexture2D>>& OutSynthesizedFaceTextures);
+		TMap<EFaceTextureType, TObjectPtr<UTexture2D>>& OutSynthesizedFaceTextures);
 
 public:
 	//
@@ -444,7 +444,7 @@ private:
 		TSharedRef<FMetaHumanCharacterEditorData> InCharacterData,
 		const FMetaHumanCharacterSkinSettings& InSkinSettings,
 		bool bInForceUseExistingTextures,
-		TMap<ESynthesisedTextureType, TObjectPtr<UTexture2D>>& InOutSynthesizedFaceTextures,
+		TMap<EFaceTextureType, TObjectPtr<UTexture2D>>& InOutSynthesizedFaceTextures,
 		bool& bOutTexturesHaveBeenRegenerated) const;
 
 	/**
@@ -462,7 +462,7 @@ private:
 		TSharedRef<FMetaHumanCharacterEditorData> InCharacterData,
 		const FMetaHumanCharacterSkinProperties& InSkinProperties,
 		const FMetaHumanCharacterSkinTextureSet& InSkinTextureSet,
-		TMap<ESynthesisedTextureType, TObjectPtr<UTexture2D>>& InOutSynthesizedFaceTextures) const;
+		TMap<EFaceTextureType, TObjectPtr<UTexture2D>>& InOutSynthesizedFaceTextures) const;
 
 	/** Updates material parameters according to skin settings */
 	static void ApplySkinSettingsToMaterial(const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, const FMetaHumanCharacterSkinSettings& InSkinParameters);
@@ -476,7 +476,7 @@ private:
 	 * Handles a high resolution texture response.
 	* Stores the new textures in the character and update any live character actors
 	*/
-	void OnHighResolutionTexturesRequestCompleted(const UE::MetaHuman::FTextureSynthesisResponse& InResponse, TObjectKey<UMetaHumanCharacter> InCharacterKey);
+	void OnHighResolutionTexturesRequestCompleted(TSharedPtr<UE::MetaHuman::FFaceHighFrequencyData> InResponse, TObjectKey<UMetaHumanCharacter> InCharacterKey);
 
 	/**
 	 * Handles a high resolution texture request failure

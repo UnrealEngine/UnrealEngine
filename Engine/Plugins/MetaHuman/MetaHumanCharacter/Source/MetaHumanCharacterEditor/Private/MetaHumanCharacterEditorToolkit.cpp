@@ -997,12 +997,12 @@ void FMetaHumanCharacterEditorToolkit::SaveFaceTextures()
 		{
 			const FString MetaHumanAssetName = MetaHumanCharacter->GetName();
 
-			FScopedSlowTask SaveFaceTexturesTask(static_cast<int32>(ESynthesisedTextureType::Count), LOCTEXT("SaveFaceTexturesTaskMessage", "Saving synthesized face textures"));
+			FScopedSlowTask SaveFaceTexturesTask(static_cast<int32>(EFaceTextureType::Count), LOCTEXT("SaveFaceTexturesTaskMessage", "Saving synthesized face textures"));
 			SaveFaceTexturesTask.MakeDialog();
 
-			for (const TPair<ESynthesisedTextureType, FMetaHumanCharacterTextureInfo>& Pair: MetaHumanCharacter->SynthesizedFaceTexturesInfo)
+			for (const TPair<EFaceTextureType, FMetaHumanCharacterTextureInfo>& Pair: MetaHumanCharacter->SynthesizedFaceTexturesInfo)
 			{
-				const ESynthesisedTextureType TextureType = Pair.Key;
+				const EFaceTextureType TextureType = Pair.Key;
 				const FMetaHumanCharacterTextureInfo& TextureInfo = Pair.Value;
 
 				SaveFaceTexturesTask.EnterProgressFrame();
@@ -1011,7 +1011,7 @@ void FMetaHumanCharacterEditorToolkit::SaveFaceTextures()
 				if (!SynthesizedImageBuffer.Get().IsNull())
 				{
 					// Add the type of the texture as a suffix to the filename
-					const FString TextureTypeName = StaticEnum<ESynthesisedTextureType>()->GetAuthoredNameStringByValue(static_cast<int64>(TextureType));
+					const FString TextureTypeName = StaticEnum<EFaceTextureType>()->GetAuthoredNameStringByValue(static_cast<int64>(TextureType));
 					const FString OutFileName = OutputFolder / MetaHumanAssetName + TEXT("_") + TextureTypeName + TEXT(".png");
 
 					FImageUtils::SaveImageByExtension(*OutFileName, FImageView(TextureInfo.ToImageInfo(), const_cast<void*>(SynthesizedImageBuffer.Get().GetData())));

@@ -141,15 +141,15 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCharacterPaletteForPlatform(
 					GeneratedAssets.BodyMesh->SetFlags(RF_Public);
 
 					// List of animated maps
-					constexpr TStaticArray<ESynthesisedTextureType, 6> AnimatedMapTypes =
+					constexpr TStaticArray<EFaceTextureType, 6> AnimatedMapTypes =
 					{
-						ESynthesisedTextureType::Basecolor_Animated_CM1,
-						ESynthesisedTextureType::Basecolor_Animated_CM2,
-						ESynthesisedTextureType::Basecolor_Animated_CM3,
+						EFaceTextureType::Basecolor_Animated_CM1,
+						EFaceTextureType::Basecolor_Animated_CM2,
+						EFaceTextureType::Basecolor_Animated_CM3,
 
-						ESynthesisedTextureType::Normal_Animated_WM1,
-						ESynthesisedTextureType::Normal_Animated_WM2,
-						ESynthesisedTextureType::Normal_Animated_WM3,
+						EFaceTextureType::Normal_Animated_WM1,
+						EFaceTextureType::Normal_Animated_WM2,
+						EFaceTextureType::Normal_Animated_WM3,
 					};
 
 					if (bBakeMaterials && IsValid(MaterialBakingSettings))
@@ -163,14 +163,14 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCharacterPaletteForPlatform(
 						}
 
 						// When baking materials is enabled, Basecolor and Normal synthesized textures are not used, so remove them from the list of exported assets
-						constexpr TStaticArray<ESynthesisedTextureType, 3> TexturesToRemove =
+						constexpr TStaticArray<EFaceTextureType, 3> TexturesToRemove =
 						{
-							ESynthesisedTextureType::Basecolor,
-							ESynthesisedTextureType::Normal,
-							ESynthesisedTextureType::Cavity,
+							EFaceTextureType::Basecolor,
+							EFaceTextureType::Normal,
+							EFaceTextureType::Cavity,
 						};
 
-						for (ESynthesisedTextureType TextureType : TexturesToRemove)
+						for (EFaceTextureType TextureType : TexturesToRemove)
 						{
 							UTexture2D* TextureToRemove = GeneratedAssets.SynthesizedFaceTextures[TextureType];
 							GeneratedAssets.RemoveAssetMetadata(TextureToRemove);
@@ -184,12 +184,12 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCharacterPaletteForPlatform(
 						BakedFaceMaterialSet.ForEachSkinMaterial<UMaterialInstanceConstant>(
 							[&AnimatedMapTypes, &GeneratedAssets](EMetaHumanCharacterSkinMaterialSlot, UMaterialInstanceConstant* BakedSkinMaterial)
 							{
-								for (ESynthesisedTextureType AnimatedMapType : AnimatedMapTypes)
+								for (EFaceTextureType AnimatedMapType : AnimatedMapTypes)
 								{
 									if (const TObjectPtr<UTexture2D>* FoundAnimatedMap = GeneratedAssets.SynthesizedFaceTextures.Find(AnimatedMapType))
 									{
-										const FName SkinTextureParameterName = FMetaHumanCharacterSkinMaterials::GetSkinTextureParameterName(AnimatedMapType);
-										BakedSkinMaterial->SetTextureParameterValueEditorOnly(SkinTextureParameterName, *FoundAnimatedMap);
+										const FName FaceTextureParameterName = FMetaHumanCharacterSkinMaterials::GetFaceTextureParameterName(AnimatedMapType);
+										BakedSkinMaterial->SetTextureParameterValueEditorOnly(FaceTextureParameterName, *FoundAnimatedMap);
 									}
 								}
 							}
@@ -310,7 +310,7 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCharacterPaletteForPlatform(
 					{
 						// Remove the animated maps if they are not being used by any of the face materials
 
-						for (ESynthesisedTextureType AnimatedMap : AnimatedMapTypes)
+						for (EFaceTextureType AnimatedMap : AnimatedMapTypes)
 						{
 							UTexture2D* AnimatedMapToRemove = GeneratedAssets.SynthesizedFaceTextures[AnimatedMap];
 							GeneratedAssets.RemoveAssetMetadata(AnimatedMapToRemove);
@@ -322,11 +322,11 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCharacterPaletteForPlatform(
 					// Remove the cavity map if not being used by any of the face materials
 					if (!IsStaticSwitchEnabled(GeneratedAssets.FaceMesh->GetMaterials(), FMetaHumanCharacterSkinMaterials::UseCavityParamName))
 					{
-						if (const TObjectPtr<UTexture2D>* FoundCavityMap = GeneratedAssets.SynthesizedFaceTextures.Find(ESynthesisedTextureType::Cavity))
+						if (const TObjectPtr<UTexture2D>* FoundCavityMap = GeneratedAssets.SynthesizedFaceTextures.Find(EFaceTextureType::Cavity))
 						{
 							UTexture2D* CavityMap = *FoundCavityMap;
 							GeneratedAssets.RemoveAssetMetadata(CavityMap);
-							GeneratedAssets.SynthesizedFaceTextures.Remove(ESynthesisedTextureType::Cavity);
+							GeneratedAssets.SynthesizedFaceTextures.Remove(EFaceTextureType::Cavity);
 							CavityMap->MarkAsGarbage();
 						}
 					}
@@ -339,9 +339,9 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCharacterPaletteForPlatform(
 				// Downsize any textures if specified in the pipeline
 				if (!MaxTextureResolutions.Face.IsEmpty())
 				{
-					for (const TPair<ESynthesisedTextureType, EMetaHumanBuildTextureResolution>& TargetResolutionPair : MaxTextureResolutions.Face)
+					for (const TPair<EFaceTextureType, EMetaHumanBuildTextureResolution>& TargetResolutionPair : MaxTextureResolutions.Face)
 					{
-						ESynthesisedTextureType TextureType = TargetResolutionPair.Key;
+						EFaceTextureType TextureType = TargetResolutionPair.Key;
 						EMetaHumanBuildTextureResolution TargetResolution = TargetResolutionPair.Value;
 
 						if (const TObjectPtr<UTexture2D>* FoundTexture = GeneratedAssets.SynthesizedFaceTextures.Find(TextureType))

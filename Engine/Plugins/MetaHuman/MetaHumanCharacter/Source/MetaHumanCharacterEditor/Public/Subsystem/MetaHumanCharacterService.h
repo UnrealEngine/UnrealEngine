@@ -5,15 +5,12 @@
 #include "Framework/Notifications/NotificationManager.h"
 #include "Templates/SharedPointer.h"
 #include "MetaHumanCharacterIdentity.h"
-
+#include "Cloud/MetaHumanTextureSynthesisServiceRequest.h"
 
 namespace UE::MetaHuman
 {
-	class FTextureSynthesisServiceRequest;
 	class FAutoRigServiceRequest;
-	class FTextureSynthesisResponse;
 	class FAutorigResponse;
-	struct FTextureSynthesisRequestParams;
 	struct FTargetSolveParameters;
 }
 
@@ -23,7 +20,7 @@ namespace UE::MetaHuman
 struct FMetaHumanCharacterEditorCloudRequests
 {
 	// A request to obtain high resolution textures
-	TSharedPtr<UE::MetaHuman::FTextureSynthesisServiceRequest> TextureSynthesis;
+	TSharedPtr<UE::MetaHuman::FFaceTextureSynthesisServiceRequest> TextureSynthesis;
 
 	// A request to auto rig a character
 	TSharedPtr<UE::MetaHuman::FAutoRigServiceRequest> AutoRig;
@@ -76,7 +73,7 @@ struct FMetaHumanCharacterEditorCloudRequests
 	* Returns true if the Character texture objects were updated
 	*/
 	static bool GenerateTexturesFromResponse(
-		const UE::MetaHuman::FTextureSynthesisResponse& InResponse,
+		TSharedPtr<UE::MetaHuman::FFaceHighFrequencyData> InResponse,
 		const class FMetaHumanFaceTextureSynthesizer& InFaceTextureSynthesizer,
 		TSharedRef<struct FMetaHumanCharacterEditorData> InCharacterData,
 		TNotNull<class UMetaHumanCharacter*> InMetaHumanCharacter);

@@ -39,7 +39,7 @@ namespace UE::MetaHuman
 		}
 	}
 
-	static bool SynthesizeAlbedoWithHFMap(ESynthesisedTextureType InTextureType, FImageView InHFAlbedoImage, const FMetaHumanFaceTextureSynthesizer& InFaceTextureSynthesizer, TSharedRef<FMetaHumanCharacterEditorData> InCharacterData, TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter)
+	static bool SynthesizeAlbedoWithHFMap(EFaceTextureType InTextureType, FImageView InHFAlbedoImage, const FMetaHumanFaceTextureSynthesizer& InFaceTextureSynthesizer, TSharedRef<FMetaHumanCharacterEditorData> InCharacterData, TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter)
 	{
 		// Resize the synthesized cache image so that the new higher rez albedo can be generated into it
 		FImage& CachedSynthesizedImage = InCharacterData->CachedSynthesizedImages.FindOrAdd(InTextureType);
@@ -157,20 +157,19 @@ void FMetaHumanCharacterEditorCloudRequests::InitFaceAutoRigParams(const FMetaHu
 }
 
 
-bool FMetaHumanCharacterEditorCloudRequests::GenerateTexturesFromResponse(const UE::MetaHuman::FTextureSynthesisResponse& InResponse,
+bool FMetaHumanCharacterEditorCloudRequests::GenerateTexturesFromResponse(TSharedPtr<UE::MetaHuman::FFaceHighFrequencyData> Data,
 																			const FMetaHumanFaceTextureSynthesizer& InFaceTextureSynthesizer,
 																			TSharedRef<FMetaHumanCharacterEditorData> InCharacterData, 
 																			TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter)
 {
-	TSharedPtr<UE::MetaHuman::FHighFrequencyData> Data = InResponse.GetData();
 	check(Data.IsValid());
 
-	FScopedSlowTask UpdateTexturesTask(static_cast<int32>(ESynthesisedTextureType::Count), LOCTEXT("ApplyingTexturesMessage", "Applying high resolution textures"));
+	FScopedSlowTask UpdateTexturesTask(static_cast<int32>(EFaceTextureType::Count), LOCTEXT("ApplyingTexturesMessage", "Applying high resolution textures"));
 	UpdateTexturesTask.MakeDialog();
 
 	bool bNeedToUpdateFaceMaterial = false;
 
-	for (ESynthesisedTextureType TextureType : TEnumRange<ESynthesisedTextureType>())
+	for (EFaceTextureType TextureType : TEnumRange<EFaceTextureType>())
 	{
 		UpdateTexturesTask.EnterProgressFrame();
 
@@ -184,11 +183,11 @@ bool FMetaHumanCharacterEditorCloudRequests::GenerateTexturesFromResponse(const 
 			if (FImageUtils::DecompressImage(PngData.GetData(), PngData.Num(), TextureImage))
 			{
 				// In the case of albedo maps, we need to synthesize the final image locally
-				if (TextureType < ESynthesisedTextureType::Normal)
+				if (TextureType < EFaceTextureType::Normal)
 				{
 					if (!UE::MetaHuman::SynthesizeAlbedoWithHFMap(TextureType, TextureImage, InFaceTextureSynthesizer, InCharacterData, InMetaHumanCharacter))
 					{
-						const FString TextureTypeName = StaticEnum<ESynthesisedTextureType>()->GetAuthoredNameStringByIndex(static_cast<int32>(TextureType));
+						const FString TextureTypeName = StaticEnum<EFaceTextureType>()->GetAuthoredNameStringByIndex(static_cast<int32>(TextureType));
 						UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Failed to synthesize high rez base color texture {TextureTypeName}", *TextureTypeName);
 						continue;
 					}
@@ -219,7 +218,7 @@ bool FMetaHumanCharacterEditorCloudRequests::GenerateTexturesFromResponse(const 
 						}
 						else
 						{
-							const FString TextureTypeName = StaticEnum<ESynthesisedTextureType>()->GetAuthoredNameStringByIndex(static_cast<int32>(TextureType));
+							const FString TextureTypeName = StaticEnum<EFaceTextureType>()->GetAuthoredNameStringByIndex(static_cast<int32>(TextureType));
 							UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Failed to create new Texture object for {TextureTypeName}", *TextureTypeName);
 						}
 					}
@@ -234,7 +233,7 @@ bool FMetaHumanCharacterEditorCloudRequests::GenerateTexturesFromResponse(const 
 			}
 			else
 			{
-				const FString TextureTypeName = StaticEnum<ESynthesisedTextureType>()->GetAuthoredNameStringByIndex(static_cast<int32>(TextureType));
+				const FString TextureTypeName = StaticEnum<EFaceTextureType>()->GetAuthoredNameStringByIndex(static_cast<int32>(TextureType));
 				UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Failed to decompress face textures {TextureTypeName} from service", *TextureTypeName);
 			}
 		}

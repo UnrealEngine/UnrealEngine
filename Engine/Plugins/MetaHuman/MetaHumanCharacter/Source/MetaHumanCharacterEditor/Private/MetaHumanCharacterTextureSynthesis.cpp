@@ -46,28 +46,28 @@ namespace UE::MetaHuman
 	);
 
 	// Texture Type to be used if a cached image is not available by the local model
-	static constexpr ESynthesisedTextureType MapToCompatibleTextureType[] =
+	static constexpr EFaceTextureType MapToCompatibleTextureType[] =
 	{
-		ESynthesisedTextureType::Basecolor,
-		ESynthesisedTextureType::Basecolor,
-		ESynthesisedTextureType::Basecolor,
-		ESynthesisedTextureType::Basecolor,
+		EFaceTextureType::Basecolor,
+		EFaceTextureType::Basecolor,
+		EFaceTextureType::Basecolor,
+		EFaceTextureType::Basecolor,
 
-		ESynthesisedTextureType::Normal,
-		ESynthesisedTextureType::Normal,
-		ESynthesisedTextureType::Normal,
-		ESynthesisedTextureType::Normal,
+		EFaceTextureType::Normal,
+		EFaceTextureType::Normal,
+		EFaceTextureType::Normal,
+		EFaceTextureType::Normal,
 
-		ESynthesisedTextureType::Cavity,
+		EFaceTextureType::Cavity,
 	};
-	static_assert(UE_ARRAY_COUNT(MapToCompatibleTextureType) == static_cast<int32>(ESynthesisedTextureType::Count));
+	static_assert(UE_ARRAY_COUNT(MapToCompatibleTextureType) == static_cast<int32>(EFaceTextureType::Count));
 
-	static UTexture2D* CreateTexture(int32 InSizeX, int32 InSizeY, ESynthesisedTextureType InType, EPixelFormat InPixelFormat)
+	static UTexture2D* CreateTexture(int32 InSizeX, int32 InSizeY, EFaceTextureType InType, EPixelFormat InPixelFormat)
 	{
 		// Sanity check
 		check(InSizeX >= 0 && (InSizeX == InSizeY));
 
-		// Order should match the one in ESynthesisedTextureType
+		// Order should match the one in EFaceTextureType
 		static constexpr TextureCompressionSettings TextureTypeToCompressionSettings[] =
 		{
 			TC_Default,		// Basecolor
@@ -98,13 +98,13 @@ namespace UE::MetaHuman
 			TEXTUREGROUP_CharacterSpecular		// Cavity
 		};
 
-		static_assert(UE_ARRAY_COUNT(TextureTypeToCompressionSettings) == static_cast<int32>(ESynthesisedTextureType::Count));
-		static_assert(UE_ARRAY_COUNT(TextureTypeToTextureGroup) == static_cast<int32>(ESynthesisedTextureType::Count));
+		static_assert(UE_ARRAY_COUNT(TextureTypeToCompressionSettings) == static_cast<int32>(EFaceTextureType::Count));
+		static_assert(UE_ARRAY_COUNT(TextureTypeToTextureGroup) == static_cast<int32>(EFaceTextureType::Count));
 
-		const bool bIsAlbedoTexture = InType < ESynthesisedTextureType::Normal;
+		const bool bIsAlbedoTexture = InType < EFaceTextureType::Normal;
 
 		// Create a sensible unique name for the texture to allow easy identification when debugging
-		const FString TextureName = StaticEnum<ESynthesisedTextureType>()->GetAuthoredNameStringByValue((int64) InType);
+		const FString TextureName = StaticEnum<EFaceTextureType>()->GetAuthoredNameStringByValue((int64) InType);
 		const FString CandidateName = FString::Format(TEXT("T_Face_{0}"), { TextureName });
 		const FName AssetName = MakeUniqueObjectName(GetTransientPackage(), UTexture2D::StaticClass(), FName{ CandidateName }, EUniqueObjectNameOptions::GloballyUnique);
 
@@ -182,31 +182,31 @@ namespace UE::MetaHuman
 		};
 	}
 
-	static TArray<ESynthesisedTextureType> GetSupportedTextureTypes(const FMetaHumanFaceTextureSynthesizer& InFaceTextureSynthesizer)
+	static TArray<EFaceTextureType> GetSupportedTextureTypes(const FMetaHumanFaceTextureSynthesizer& InFaceTextureSynthesizer)
 	{
-		// Ensure that ESynthesisedTextureType and FMetaHumanFaceTextureSynthesizer::EMapType are in sync
-		static_assert(static_cast<int32>(ESynthesisedTextureType::Basecolor) == 0);
-		static_assert(static_cast<int32>(ESynthesisedTextureType::Normal) == static_cast<int32>(FMetaHumanFaceTextureSynthesizer::EMapType::Animated2) + 1);
+		// Ensure that EFaceTextureType and FMetaHumanFaceTextureSynthesizer::EMapType are in sync
+		static_assert(static_cast<int32>(EFaceTextureType::Basecolor) == 0);
+		static_assert(static_cast<int32>(EFaceTextureType::Normal) == static_cast<int32>(FMetaHumanFaceTextureSynthesizer::EMapType::Animated2) + 1);
 
-		const int32 BaseNormalIndex = static_cast<int32>(ESynthesisedTextureType::Normal);
-		TArray<ESynthesisedTextureType> OutTextureTypes{};
+		const int32 BaseNormalIndex = static_cast<int32>(EFaceTextureType::Normal);
+		TArray<EFaceTextureType> OutTextureTypes{};
 
 		const TArray<FMetaHumanFaceTextureSynthesizer::EMapType> SupportedAlbedoTypes = InFaceTextureSynthesizer.GetSupportedAlbedoMapTypes();
 		for (FMetaHumanFaceTextureSynthesizer::EMapType MapType : SupportedAlbedoTypes)
 		{
 			const int32 MapIndex = static_cast<int32>(MapType);
-			OutTextureTypes.Add(static_cast<ESynthesisedTextureType>(MapIndex));
+			OutTextureTypes.Add(static_cast<EFaceTextureType>(MapIndex));
 		}
 
 		const TArray<FMetaHumanFaceTextureSynthesizer::EMapType> SupportedNormalTypes = InFaceTextureSynthesizer.GetSupportedNormalMapTypes();
 		for (FMetaHumanFaceTextureSynthesizer::EMapType MapType : SupportedNormalTypes)
 		{
 			const int32 MapIndex = static_cast<int32>(MapType);
-			OutTextureTypes.Add(static_cast<ESynthesisedTextureType>(BaseNormalIndex + MapIndex));
+			OutTextureTypes.Add(static_cast<EFaceTextureType>(BaseNormalIndex + MapIndex));
 		}
 
 		// Cavity should always be supported
-		OutTextureTypes.Add(ESynthesisedTextureType::Cavity);
+		OutTextureTypes.Add(EFaceTextureType::Cavity);
 
 		return OutTextureTypes;
 	}
@@ -260,9 +260,9 @@ void FMetaHumanCharacterTextureSynthesis::InitFaceTextureSynthesizer(FMetaHumanF
 }
 
 void FMetaHumanCharacterTextureSynthesis::InitSynthesizedFaceData(const FMetaHumanFaceTextureSynthesizer& InFaceTextureSynthesizer,
-																  const TMap<ESynthesisedTextureType, FMetaHumanCharacterTextureInfo>& InTextureInfo,
-																  TMap<ESynthesisedTextureType, TObjectPtr<UTexture2D>>& OutSynthesizedFaceTextures,
-																  TMap<ESynthesisedTextureType, FImage>& OutSynthesizedFaceImages)
+																  const TMap<EFaceTextureType, FMetaHumanCharacterTextureInfo>& InTextureInfo,
+																  TMap<EFaceTextureType, TObjectPtr<UTexture2D>>& OutSynthesizedFaceTextures,
+																  TMap<EFaceTextureType, FImage>& OutSynthesizedFaceImages)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE_STR("FMetaHumanCharacterTextureSynthesis::InitSynthesizedFaceData");
 
@@ -275,10 +275,10 @@ void FMetaHumanCharacterTextureSynthesis::InitSynthesizedFaceData(const FMetaHum
 		else
 		{
 			// Synthesized Face Textures need to match the ones expected by the preview material, so always create one for all types
-			for (ESynthesisedTextureType TextureType : TEnumRange<ESynthesisedTextureType>())
+			for (EFaceTextureType TextureType : TEnumRange<EFaceTextureType>())
 			{
 				// Get a compatible texture type if there is no info for this texture
-				const ESynthesisedTextureType MatchedTextureType = InTextureInfo.Contains(TextureType) ? TextureType : UE::MetaHuman::MapToCompatibleTextureType[static_cast<int32>(TextureType)];
+				const EFaceTextureType MatchedTextureType = InTextureInfo.Contains(TextureType) ? TextureType : UE::MetaHuman::MapToCompatibleTextureType[static_cast<int32>(TextureType)];
 
 				// Get the texture size
 				int32 TextureSizeX = InFaceTextureSynthesizer.GetTextureSizeX();
@@ -290,7 +290,7 @@ void FMetaHumanCharacterTextureSynthesis::InitSynthesizedFaceData(const FMetaHum
 				}
 				else
 				{
-					const FString TextureTypeName = StaticEnum<ESynthesisedTextureType>()->GetAuthoredNameStringByIndex(static_cast<int64>(TextureType));
+					const FString TextureTypeName = StaticEnum<EFaceTextureType>()->GetAuthoredNameStringByIndex(static_cast<int64>(TextureType));
 					UE_LOGFMT(LogMetaHumanCharacterEditor, Warning, "No compatible texture info for {TextureTypeName}, using the default size", *TextureTypeName);
 				}
 
@@ -304,8 +304,8 @@ void FMetaHumanCharacterTextureSynthesis::InitSynthesizedFaceData(const FMetaHum
 		if (InTextureInfo.IsEmpty())
 		{
 			// Create cached images for all types of maps that the local model supports
-			const TArray<ESynthesisedTextureType> SupportedTextureTypes = UE::MetaHuman::GetSupportedTextureTypes(InFaceTextureSynthesizer);
-			for (ESynthesisedTextureType TextureType : SupportedTextureTypes)
+			const TArray<EFaceTextureType> SupportedTextureTypes = UE::MetaHuman::GetSupportedTextureTypes(InFaceTextureSynthesizer);
+			for (EFaceTextureType TextureType : SupportedTextureTypes)
 			{
 				FImage& NewSynthesizedFaceTexture = OutSynthesizedFaceImages.Add(TextureType);
 				NewSynthesizedFaceTexture.Init(InFaceTextureSynthesizer.GetTextureSizeX(), 
@@ -316,7 +316,7 @@ void FMetaHumanCharacterTextureSynthesis::InitSynthesizedFaceData(const FMetaHum
 		}
 		else
 		{
-			for (const TPair<ESynthesisedTextureType, FMetaHumanCharacterTextureInfo>& TextureInfoPair : InTextureInfo)
+			for (const TPair<EFaceTextureType, FMetaHumanCharacterTextureInfo>& TextureInfoPair : InTextureInfo)
 			{
 				const FMetaHumanCharacterTextureInfo& TextureInfo = TextureInfoPair.Value;
 
@@ -326,15 +326,15 @@ void FMetaHumanCharacterTextureSynthesis::InitSynthesizedFaceData(const FMetaHum
 	}
 }
 
-UTexture2D* FMetaHumanCharacterTextureSynthesis::CreateFaceTexture(ESynthesisedTextureType InTextureType, int32 InSizeX, int32 InSizeY)
+UTexture2D* FMetaHumanCharacterTextureSynthesis::CreateFaceTexture(EFaceTextureType InTextureType, int32 InSizeX, int32 InSizeY)
 {
 	return UE::MetaHuman::CreateTexture(InSizeX, InSizeY, InTextureType, PF_B8G8R8A8);
 }
 
 void FMetaHumanCharacterTextureSynthesis::CreateSynthesizedFaceTextures(int32 InResolution,
-	TMap<ESynthesisedTextureType, TObjectPtr<UTexture2D>>& OutSynthesizedFaceTextures)
+	TMap<EFaceTextureType, TObjectPtr<UTexture2D>>& OutSynthesizedFaceTextures)
 {
-	for (ESynthesisedTextureType TextureType : TEnumRange<ESynthesisedTextureType>())
+	for (EFaceTextureType TextureType : TEnumRange<EFaceTextureType>())
 	{
 		OutSynthesizedFaceTextures.Emplace(TextureType, CreateFaceTexture(TextureType, InResolution, InResolution));
 	}
@@ -342,10 +342,10 @@ void FMetaHumanCharacterTextureSynthesis::CreateSynthesizedFaceTextures(int32 In
 
 bool FMetaHumanCharacterTextureSynthesis::AreTexturesAndImagesSuitableForSynthesis(
 	const FMetaHumanFaceTextureSynthesizer& InFaceTextureSynthesizer,
-	const TMap<ESynthesisedTextureType, TObjectPtr<UTexture2D>>& InSynthesizedFaceTextures,
-	const TMap<ESynthesisedTextureType, FImage>& InSynthesizedFaceImages)
+	const TMap<EFaceTextureType, TObjectPtr<UTexture2D>>& InSynthesizedFaceTextures,
+	const TMap<EFaceTextureType, FImage>& InSynthesizedFaceImages)
 {
-	for (ESynthesisedTextureType TextureType : TEnumRange<ESynthesisedTextureType>())
+	for (EFaceTextureType TextureType : TEnumRange<EFaceTextureType>())
 	{
 		const TObjectPtr<UTexture2D>* TexturePtr = InSynthesizedFaceTextures.Find(TextureType);
 		if (!TexturePtr)
@@ -364,7 +364,7 @@ bool FMetaHumanCharacterTextureSynthesis::AreTexturesAndImagesSuitableForSynthes
 		}
 	}
 
-	for (const TPair<ESynthesisedTextureType, FImage>& Kvp : InSynthesizedFaceImages)
+	for (const TPair<EFaceTextureType, FImage>& Kvp : InSynthesizedFaceImages)
 	{
 		const FImage& Image = Kvp.Value;
 		if (Image.SizeX != InFaceTextureSynthesizer.GetTextureSizeX()
@@ -384,19 +384,19 @@ FMetaHumanFaceTextureSynthesizer::FTextureSynthesisParams FMetaHumanCharacterTex
 	return UE::MetaHuman::SkinPropertiesToSynthesizerParams(InSkinProperties, InFaceTextureSynthesizer.GetMaxHighFrequencyIndex());
 }
 
-bool FMetaHumanCharacterTextureSynthesis::SynthesizeFaceTextures(const FMetaHumanCharacterSkinProperties& InSkinProperties, const FMetaHumanFaceTextureSynthesizer& InFaceTextureSynthesizer, TMap<ESynthesisedTextureType, FImage>& OutCachedImages)
+bool FMetaHumanCharacterTextureSynthesis::SynthesizeFaceTextures(const FMetaHumanCharacterSkinProperties& InSkinProperties, const FMetaHumanFaceTextureSynthesizer& InFaceTextureSynthesizer, TMap<EFaceTextureType, FImage>& OutCachedImages)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE_STR("FMetaHumanCharacterTextureSynthesis::SynthesizeFaceTextures");
 
 	FMetaHumanFaceTextureSynthesizer::FTextureSynthesisParams Params = UE::MetaHuman::SkinPropertiesToSynthesizerParams(InSkinProperties, InFaceTextureSynthesizer.GetMaxHighFrequencyIndex());
 
 	// Synthesize albedo maps
-	for (ESynthesisedTextureType TextureType :
+	for (EFaceTextureType TextureType :
 		{
-			ESynthesisedTextureType::Basecolor,
-			ESynthesisedTextureType::Basecolor_Animated_CM1,
-			ESynthesisedTextureType::Basecolor_Animated_CM2,
-			ESynthesisedTextureType::Basecolor_Animated_CM3,
+			EFaceTextureType::Basecolor,
+			EFaceTextureType::Basecolor_Animated_CM1,
+			EFaceTextureType::Basecolor_Animated_CM2,
+			EFaceTextureType::Basecolor_Animated_CM3,
 		})
 	{
 		Params.MapType = static_cast<FMetaHumanFaceTextureSynthesizer::EMapType>(TextureType);
@@ -405,7 +405,7 @@ bool FMetaHumanCharacterTextureSynthesis::SynthesizeFaceTextures(const FMetaHuma
 		{
 			if (!InFaceTextureSynthesizer.SynthesizeAlbedo(Params, OutCachedImages[TextureType]))
 			{
-				const FString TextureTypeName = StaticEnum<ESynthesisedTextureType>()->GetAuthoredNameStringByIndex(static_cast<int64>(TextureType));
+				const FString TextureTypeName = StaticEnum<EFaceTextureType>()->GetAuthoredNameStringByIndex(static_cast<int64>(TextureType));
 				UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Failed to synthesize albedo map: {AlbedoMapTypeName}", *TextureTypeName);
 				return false;
 			}
@@ -415,14 +415,14 @@ bool FMetaHumanCharacterTextureSynthesis::SynthesizeFaceTextures(const FMetaHuma
 	return true;
 }
 
-bool FMetaHumanCharacterTextureSynthesis::SynthesizeFaceAlbedoWithHFMap(ESynthesisedTextureType InTextureType, const FMetaHumanCharacterSkinProperties& InSkinProperties, 
+bool FMetaHumanCharacterTextureSynthesis::SynthesizeFaceAlbedoWithHFMap(EFaceTextureType InTextureType, const FMetaHumanCharacterSkinProperties& InSkinProperties, 
 	const FMetaHumanFaceTextureSynthesizer& InFaceTextureSynthesizer, const TStaticArray<TArray<uint8>, 4>& InHFMaps, FImageView OutImage)
 {
 	const int32 TextureIndex = static_cast<int32>(InTextureType);
 	
-	if (InTextureType >= ESynthesisedTextureType::Normal)
+	if (InTextureType >= EFaceTextureType::Normal)
 	{
-		const FString TextureTypeName = StaticEnum<ESynthesisedTextureType>()->GetAuthoredNameStringByIndex(static_cast<int64>(TextureIndex));
+		const FString TextureTypeName = StaticEnum<EFaceTextureType>()->GetAuthoredNameStringByIndex(static_cast<int64>(TextureIndex));
 		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Invalid texture type [{TextureTypeName}] passed to SynthesizeFaceAlbedoWithHFMap, only base color types are supported", *TextureTypeName);
 		return false;
 	}
@@ -432,7 +432,7 @@ bool FMetaHumanCharacterTextureSynthesis::SynthesizeFaceAlbedoWithHFMap(ESynthes
 
 	if (!InFaceTextureSynthesizer.SynthesizeAlbedoWithHF(Params, InHFMaps, OutImage))
 	{
-		const FString TextureTypeName = StaticEnum<ESynthesisedTextureType>()->GetAuthoredNameStringByIndex(static_cast<int64>(TextureIndex));
+		const FString TextureTypeName = StaticEnum<EFaceTextureType>()->GetAuthoredNameStringByIndex(static_cast<int64>(TextureIndex));
 		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Failed to synthesize albedo map: {TextureTypeName}", *TextureTypeName);
 		return false;
 	}
@@ -440,20 +440,20 @@ bool FMetaHumanCharacterTextureSynthesis::SynthesizeFaceAlbedoWithHFMap(ESynthes
 	return true;
 }
 
-bool FMetaHumanCharacterTextureSynthesis::SelectFaceTextures(const FMetaHumanCharacterSkinProperties& InSkinProperties, const FMetaHumanFaceTextureSynthesizer& InFaceTextureSynthesizer, TMap<ESynthesisedTextureType, FImage>& OutCachedImages)
+bool FMetaHumanCharacterTextureSynthesis::SelectFaceTextures(const FMetaHumanCharacterSkinProperties& InSkinProperties, const FMetaHumanFaceTextureSynthesizer& InFaceTextureSynthesizer, TMap<EFaceTextureType, FImage>& OutCachedImages)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE_STR("FMetaHumanCharacterTextureSynthesis::SelectFaceTextures");
 	
 	FMetaHumanFaceTextureSynthesizer::FTextureSynthesisParams Params = UE::MetaHuman::SkinPropertiesToSynthesizerParams(InSkinProperties, InFaceTextureSynthesizer.GetMaxHighFrequencyIndex());
-	const int32 BaseNormalIndex = static_cast<int32>(ESynthesisedTextureType::Normal);
+	const int32 BaseNormalIndex = static_cast<int32>(EFaceTextureType::Normal);
 
 	// Select normal maps
-	for (ESynthesisedTextureType TextureType :
+	for (EFaceTextureType TextureType :
 		{
-			ESynthesisedTextureType::Normal,
-			ESynthesisedTextureType::Normal_Animated_WM1,
-			ESynthesisedTextureType::Normal_Animated_WM2,
-			ESynthesisedTextureType::Normal_Animated_WM3,
+			EFaceTextureType::Normal,
+			EFaceTextureType::Normal_Animated_WM1,
+			EFaceTextureType::Normal_Animated_WM2,
+			EFaceTextureType::Normal_Animated_WM3,
 		})
 	{
 		Params.MapType = static_cast<FMetaHumanFaceTextureSynthesizer::EMapType>(static_cast<int32>(TextureType) - BaseNormalIndex);
@@ -462,7 +462,7 @@ bool FMetaHumanCharacterTextureSynthesis::SelectFaceTextures(const FMetaHumanCha
 		{
 			if (!InFaceTextureSynthesizer.SelectNormal(Params, OutCachedImages[TextureType]))
 			{
-				const FString TextureTypeName = StaticEnum<ESynthesisedTextureType>()->GetAuthoredNameStringByIndex(static_cast<int64>(TextureType));
+				const FString TextureTypeName = StaticEnum<EFaceTextureType>()->GetAuthoredNameStringByIndex(static_cast<int64>(TextureType));
 				UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Failed to select normal map: {NormalMapTypeName}", *TextureTypeName);
 				return false;
 			}
@@ -470,9 +470,9 @@ bool FMetaHumanCharacterTextureSynthesis::SelectFaceTextures(const FMetaHumanCha
 	}
 
 	// Select the cavity map
-	if (OutCachedImages.Contains(ESynthesisedTextureType::Cavity))
+	if (OutCachedImages.Contains(EFaceTextureType::Cavity))
 	{
-		if (!InFaceTextureSynthesizer.SelectCavity(Params.HighFrequencyIndex, OutCachedImages[ESynthesisedTextureType::Cavity]))
+		if (!InFaceTextureSynthesizer.SelectCavity(Params.HighFrequencyIndex, OutCachedImages[EFaceTextureType::Cavity]))
 		{
 			UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Failed to select cavity map");
 			return false;
@@ -487,24 +487,24 @@ void FMetaHumanCharacterTextureSynthesis::UpdateFaceTexture(TConstArrayView<uint
 	UE::MetaHuman::CopySynthesizedDataToTexture2D(InRawData, InOutTexture);
 }
 
-bool FMetaHumanCharacterTextureSynthesis::UpdateFaceTextures(const TMap<ESynthesisedTextureType, FImage>& InCachedImages, TMap<ESynthesisedTextureType, TObjectPtr<UTexture2D>>& OutSynthesizedFaceTextures)
+bool FMetaHumanCharacterTextureSynthesis::UpdateFaceTextures(const TMap<EFaceTextureType, FImage>& InCachedImages, TMap<EFaceTextureType, TObjectPtr<UTexture2D>>& OutSynthesizedFaceTextures)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE_STR("FMetaHumanCharacterTextureSynthesis::UpdateFaceTextures");
 	
-	if (OutSynthesizedFaceTextures.Num() != static_cast<int32>(ESynthesisedTextureType::Count))
+	if (OutSynthesizedFaceTextures.Num() != static_cast<int32>(EFaceTextureType::Count))
 	{
 		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Invalid synthesized data sizes: cached images {InCachedImages.Num}, textures {OutSynthesizedFaceTextures.Num}", InCachedImages.Num(), OutSynthesizedFaceTextures.Num());
 		return false;
 	}
 
 	// Iterate through all textures and assign the best available cached image
-	for (ESynthesisedTextureType TextureType : TEnumRange<ESynthesisedTextureType>())
+	for (EFaceTextureType TextureType : TEnumRange<EFaceTextureType>())
 	{
-		const ESynthesisedTextureType CachedImageTextureType = InCachedImages.Contains(TextureType) ? TextureType : UE::MetaHuman::MapToCompatibleTextureType[static_cast<int32>(TextureType)];
+		const EFaceTextureType CachedImageTextureType = InCachedImages.Contains(TextureType) ? TextureType : UE::MetaHuman::MapToCompatibleTextureType[static_cast<int32>(TextureType)];
 
 		if (!InCachedImages.Contains(CachedImageTextureType))
 		{
-			const FString TextureTypeName = StaticEnum<ESynthesisedTextureType>()->GetAuthoredNameStringByIndex(static_cast<int64>(TextureType));
+			const FString TextureTypeName = StaticEnum<EFaceTextureType>()->GetAuthoredNameStringByIndex(static_cast<int64>(TextureType));
 			UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "No compatible cached image for {TextureTypeName}", *TextureTypeName);
 			return false;
 		}
@@ -512,7 +512,7 @@ bool FMetaHumanCharacterTextureSynthesis::UpdateFaceTextures(const TMap<ESynthes
 		check(OutSynthesizedFaceTextures.Contains(TextureType));
 		if (!UE::MetaHuman::CheckMatchingImageAndTextureSize(InCachedImages[CachedImageTextureType], OutSynthesizedFaceTextures[TextureType]))
 		{
-			const FString TextureTypeName = StaticEnum<ESynthesisedTextureType>()->GetAuthoredNameStringByIndex(static_cast<int64>(TextureType));
+			const FString TextureTypeName = StaticEnum<EFaceTextureType>()->GetAuthoredNameStringByIndex(static_cast<int64>(TextureType));
 			UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Mismatch between synthesized albedo texture and generated image for {TextureTypeName}", *TextureTypeName);
 			return false;
 		}

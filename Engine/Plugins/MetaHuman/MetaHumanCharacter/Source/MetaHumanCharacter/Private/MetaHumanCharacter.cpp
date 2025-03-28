@@ -104,7 +104,7 @@ FMetaHumanCharacterSkinTextureSet FMetaHumanCharacterSkinSettings::GetFinalSkinT
 
 UMetaHumanCharacter::UMetaHumanCharacter()
 {
-	for (ESynthesisedTextureType TextureType : TEnumRange<ESynthesisedTextureType>())
+	for (EFaceTextureType TextureType : TEnumRange<EFaceTextureType>())
 	{
 		// Need to make sure the map with bulk data doesn't change in order to avoid data from being moved
 		// when adding new entries to it, so allocate all entries here
@@ -184,7 +184,7 @@ void UMetaHumanCharacter::Serialize(FArchive& InAr)
 	FaceDNABulkData.Serialize(InAr, this);
 	BodyStateBulkData.Serialize(InAr, this);
 
-	for (TPair<ESynthesisedTextureType, UE::Serialization::FEditorBulkData>& TextureBulkDataPair : SynthesizedFaceTexturesData)
+	for (TPair<EFaceTextureType, UE::Serialization::FEditorBulkData>& TextureBulkDataPair : SynthesizedFaceTexturesData)
 	{
 		TextureBulkDataPair.Value.Serialize(InAr, this);
 	}
@@ -262,7 +262,7 @@ bool UMetaHumanCharacter::HasHighResolutionTextures() const
 	return bHasHighResolutionTextures;
 }
 
-void UMetaHumanCharacter::StoreSynthesizedFaceTexture(ESynthesisedTextureType InTextureType, const FImage& InTextureData)
+void UMetaHumanCharacter::StoreSynthesizedFaceTexture(EFaceTextureType InTextureType, const FImage& InTextureData)
 {
 	FMetaHumanCharacterTextureInfo& TextureInfo = SynthesizedFaceTexturesInfo.FindOrAdd(InTextureType);
 	TextureInfo.Init(InTextureData);
@@ -273,7 +273,7 @@ void UMetaHumanCharacter::StoreSynthesizedFaceTexture(ESynthesisedTextureType In
 	UE::MetaHuman::CompressAndUpdateBulkData(BulkData, Data, this);
 }
 
-TFuture<FSharedBuffer> UMetaHumanCharacter::GetSynthesizedFaceTextureDataAsync(ESynthesisedTextureType InTextureType) const
+TFuture<FSharedBuffer> UMetaHumanCharacter::GetSynthesizedFaceTextureDataAsync(EFaceTextureType InTextureType) const
 {
 	check(SynthesizedFaceTexturesData.Contains(InTextureType));
 	return SynthesizedFaceTexturesData[InTextureType].GetPayload();

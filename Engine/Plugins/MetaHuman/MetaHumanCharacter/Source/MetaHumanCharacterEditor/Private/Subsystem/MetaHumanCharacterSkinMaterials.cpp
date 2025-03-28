@@ -91,21 +91,47 @@ FName FMetaHumanCharacterSkinMaterials::GetSkinMaterialSlotName(EMetaHumanCharac
 	return SlotToName[static_cast<int32>(InSlot)];
 }
 
-FName FMetaHumanCharacterSkinMaterials::GetSkinTextureParameterName(ESynthesisedTextureType InTextureType)
+FName FMetaHumanCharacterSkinMaterials::GetFaceTextureParameterName(EFaceTextureType InTextureType)
 {
-	static const TMap<ESynthesisedTextureType, FName> TextureParamNameMap =
+	static const TMap<EFaceTextureType, FName> TextureParamNameMap =
 	{
-		{ ESynthesisedTextureType::Basecolor, TEXT("Basecolor") },
-		{ ESynthesisedTextureType::Basecolor_Animated_CM1, TEXT("Basecolor Animated cm1") },
-		{ ESynthesisedTextureType::Basecolor_Animated_CM2, TEXT("Basecolor Animated cm2") },
-		{ ESynthesisedTextureType::Basecolor_Animated_CM3, TEXT("Basecolor Animated cm3") },
-		{ ESynthesisedTextureType::Normal, TEXT("Normal") },
-		{ ESynthesisedTextureType::Normal_Animated_WM1, TEXT("Normal Animated cm1") },
-		{ ESynthesisedTextureType::Normal_Animated_WM2, TEXT("Normal Animated cm2") },
-		{ ESynthesisedTextureType::Normal_Animated_WM3, TEXT("Normal Animated cm3") },
-		{ ESynthesisedTextureType::Cavity, TEXT("Cavity") },
+		{ EFaceTextureType::Basecolor, TEXT("Basecolor") },
+		{ EFaceTextureType::Basecolor_Animated_CM1, TEXT("Basecolor Animated cm1") },
+		{ EFaceTextureType::Basecolor_Animated_CM2, TEXT("Basecolor Animated cm2") },
+		{ EFaceTextureType::Basecolor_Animated_CM3, TEXT("Basecolor Animated cm3") },
+		{ EFaceTextureType::Normal, TEXT("Normal") },
+		{ EFaceTextureType::Normal_Animated_WM1, TEXT("Normal Animated cm1") },
+		{ EFaceTextureType::Normal_Animated_WM2, TEXT("Normal Animated cm2") },
+		{ EFaceTextureType::Normal_Animated_WM3, TEXT("Normal Animated cm3") },
+		{ EFaceTextureType::Cavity, TEXT("Cavity") },
 	};
 
+	return TextureParamNameMap[InTextureType];
+}
+
+FName FMetaHumanCharacterSkinMaterials::GetChestTextureParameterName(EChestTextureType InTextureType)
+{
+	static const TMap<EChestTextureType, FName> TextureParamNameMap =
+	{
+		{ EChestTextureType::Basecolor, TEXT("Color_CHEST") },
+		{ EChestTextureType::Normal, TEXT("Normal_CHEST") },
+		{ EChestTextureType::Roughness, TEXT("Roughness_CHEST") },
+		{ EChestTextureType::Cavity, TEXT("Cavity_CHEST") },
+	};
+	return TextureParamNameMap[InTextureType];
+}
+
+FName FMetaHumanCharacterSkinMaterials::GetBodyTextureParameterName(EBodyTextureType InTextureType)
+{
+	static const TMap<EBodyTextureType, FName> TextureParamNameMap =
+	{
+		{ EBodyTextureType::Basecolor, TEXT("Basecolor") },
+		{ EBodyTextureType::Normal, TEXT("Normal") },
+		{ EBodyTextureType::Roughness, TEXT("Roughness") },
+		{ EBodyTextureType::Cavity, TEXT("Cavity") },
+		{ EBodyTextureType::UnderwearMask, TEXT("Underwearmask") },
+		{ EBodyTextureType::Color_UNDERWEAR, TEXT("Color_UNDERWEAR") },
+	};
 	return TextureParamNameMap[InTextureType];
 }
 
@@ -370,20 +396,20 @@ void FMetaHumanCharacterSkinMaterials::ApplyLipsMakeupToMaterial(const FMetaHuma
 	);
 }
 
-void FMetaHumanCharacterSkinMaterials::ApplySynthesizedTexturesToFaceMaterial(const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, const TMap<ESynthesisedTextureType, TObjectPtr<UTexture2D>>& InSynthesizedFaceTextures)
+void FMetaHumanCharacterSkinMaterials::ApplySynthesizedTexturesToFaceMaterial(const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, const TMap<EFaceTextureType, TObjectPtr<UTexture2D>>& InSynthesizedFaceTextures)
 {
-	if (InSynthesizedFaceTextures.Num() != static_cast<int32>(ESynthesisedTextureType::Count))
+	if (InSynthesizedFaceTextures.Num() != static_cast<int32>(EFaceTextureType::Count))
 	{
 		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Invalid number of synthesized face textures {InSynthesizedFaceTexturesNum}", InSynthesizedFaceTextures.Num());
 		return;
 	}
 
-	for (ESynthesisedTextureType TextureType : TEnumRange<ESynthesisedTextureType>())
+	for (EFaceTextureType TextureType : TEnumRange<EFaceTextureType>())
 	{
 		InFaceMaterialSet.ForEachSkinMaterial<UMaterialInstanceDynamic>(
 			[TextureType, &InSynthesizedFaceTextures](EMetaHumanCharacterSkinMaterialSlot, UMaterialInstanceDynamic* Material)
 			{
-				const FName ParameterName = GetSkinTextureParameterName(TextureType);
+				const FName ParameterName = GetFaceTextureParameterName(TextureType);
 				Material->SetTextureParameterValue(ParameterName, InSynthesizedFaceTextures[TextureType]);
 			}
 		);

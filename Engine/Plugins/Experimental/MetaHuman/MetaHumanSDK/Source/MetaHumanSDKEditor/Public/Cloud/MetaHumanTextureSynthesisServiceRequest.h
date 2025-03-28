@@ -7,95 +7,169 @@
 
 namespace UE::MetaHuman
 {
-	/*
-	* Convenience and shareability of an array of textures by type as delivered by the TS service
-	*/
-	class METAHUMANSDKEDITOR_API FHighFrequencyData : public TSharedFromThis<FHighFrequencyData, ESPMode::ThreadSafe>
+
+	class FFaceTextureSynthesisServiceRequest;
+	class FBodyTextureSynthesisServiceRequest;
+	class FChestTextureSynthesisServiceRequest;
+
+	template<typename EnumType UE_REQUIRES(TIsEnumClass<EnumType>::Value)>
+	class THighFrequencyData : public TSharedFromThis<THighFrequencyData<EnumType>, ESPMode::ThreadSafe>
 	{
-		friend class FTextureSynthesisServiceRequest;
 	public:
-		FHighFrequencyData()
+		THighFrequencyData()
 		{
 			FMemory::Memset(HighFrequencyDataArray, 0);
 		}
-		TConstArrayView<uint8> operator[](ESynthesisedTextureType Type) const
+		TConstArrayView<uint8> operator[](EnumType Type) const
 		{
 			const TArray<uint8>& Data = HighFrequencyDataArray[static_cast<size_t>(Type)];
 			return MakeConstArrayView<uint8>(Data.GetData(), Data.Num());
 		}
-	private:
-		using FHighFrequencyDataArray = TStaticArray<TArray<uint8>, static_cast<uint32>(ESynthesisedTextureType::Count)>;
-		FHighFrequencyDataArray HighFrequencyDataArray;
-		TArray<uint8>& Get(ESynthesisedTextureType Type)
+		TArray<uint8>& GetMutable(EnumType Type)
 		{
 			return HighFrequencyDataArray[static_cast<size_t>(Type)];
 		}
-	};
-
-	/*
-	* TS service response adapter
-	* An instance of this class is passed to the TS completion delegate and contains the high frequency data returned from the service
-	*/
-	class METAHUMANSDKEDITOR_API FTextureSynthesisResponse
-	{
-		friend class FTextureSynthesisServiceRequest;
-		explicit FTextureSynthesisResponse(TSharedRef<FHighFrequencyData> InHighFrequencyData)
-			: HighFrequencyData(InHighFrequencyData)
-		{}
-	public:
-		TSharedPtr<FHighFrequencyData> GetData() const
-		{
-			return HighFrequencyData;
-		}
 	private:
-		TSharedPtr<FHighFrequencyData> HighFrequencyData;
+		using FHighFrequencyDataArray = TStaticArray<TArray<uint8>, static_cast<uint32>(EnumType::Count)>;
+		FHighFrequencyDataArray HighFrequencyDataArray;
 	};
 
-	struct FTextureSynthesisRequestParams
+	struct FBodyChestTextureRequestParamsBase
 	{
-		ESynthesisedTextureType Type;
-		// HighFrequencyIndex which must be in the range [0, FMetaHumanFaceTextureSynthesizer::GetMaxHighFrequencyIndex() - 1]
-		int32 HighFrequency;
-		// requested resolution (if the service is unable to provide this resolution the request will fail)
+		union
+		{
+			int32 SurfaceMap;
+			int32 Tone;
+		}
+		Index;
+		int32 Resolution;
+	};		
+
+	template<typename EnumType UE_REQUIRES(TIsEnumClass<EnumType>::Value)>
+	struct TTextureRequestParams
+	{
+		EnumType Type;
 		int32 Resolution;
 	};
 
-	/*
-	* A texture synthesis service request
-	* Usage
-	*	* Bind to the required Delegates (in this class and in FMetaHumanServiceRequestBase as needed)
-	*	* Create an instance of a request using CreateRequest
-	*	* Run the request
-	* 
-	* The request will return 8 separate textures identified by the FTextureSynthesisResponse instance passed to the completion delegate 
-	*/
-	class METAHUMANSDKEDITOR_API FTextureSynthesisServiceRequest final
-		: public FMetaHumanServiceRequestBase
+	using FFaceHighFrequencyData = METAHUMANSDKEDITOR_API THighFrequencyData<EFaceTextureType>;
+	using FBodyHighFrequencyData = METAHUMANSDKEDITOR_API THighFrequencyData<EBodyTextureType>;
+	using FChestHighFrequencyData = METAHUMANSDKEDITOR_API THighFrequencyData<EChestTextureType>;
+
+	// creation parameters for a request for (potentially) multiple face textures for a given high frequency ID
+	struct METAHUMANSDKEDITOR_API FFaceTextureRequestCreateParams
 	{
-		
+		// must be in the range [0, FMetaHumanFaceTextureSynthesizer::GetMaxHighFrequencyIndex() - 1]
+		int32 HighFrequency;
+	};
+	// creation parameters for a request for (potentially) multiple body textures
+	struct METAHUMANSDKEDITOR_API FBodyTextureRequestCreateParams
+	{
+		int32 SurfaceMap;
+	};
+	// creation parameters for a request for (potentially) multiple chest textures
+	struct METAHUMANSDKEDITOR_API FChestTextureRequestCreateParams
+	{
+		int32 Tone;
+	};
+
+	using FFaceTextureRequestParams = METAHUMANSDKEDITOR_API TTextureRequestParams<EFaceTextureType>;
+	using FBodyTextureRequestParams = METAHUMANSDKEDITOR_API TTextureRequestParams<EBodyTextureType>;
+	using FChestTextureRequestParams = METAHUMANSDKEDITOR_API TTextureRequestParams<EChestTextureType>;
+
+	namespace detail
+	{
+		// base class for texture face, body, and chest synthesis request types
+		class METAHUMANSDKEDITOR_API FTextureSynthesisServiceRequestBase
+			: public FMetaHumanServiceRequestBase
+		{
+		public:
+			// create a request instance that can live for long enough
+			static TSharedRef<FFaceTextureSynthesisServiceRequest> CreateRequest(const FFaceTextureRequestCreateParams& Params);
+			// create a request instance that can live for long enough
+			static TSharedRef<FBodyTextureSynthesisServiceRequest> CreateRequest(const FBodyTextureRequestCreateParams& Params);
+			// create a request instance that can live for long enough
+			static TSharedRef<FChestTextureSynthesisServiceRequest> CreateRequest(const FChestTextureRequestCreateParams& Params);
+		protected:
+			FTextureSynthesisServiceRequestBase() = default;
+			struct FImpl;
+			TPimplPtr<FImpl> Impl;
+
+			virtual bool DoBuildRequest(TSharedRef<IHttpRequest> HttpRequest, FRequestContextBasePtr Context) override;
+			virtual bool DoBuildRequestImpl(FString& InOutRequestUrl, TSharedRef<IHttpRequest> HttpRequest, FRequestContextBasePtr Context) = 0;
+			virtual void OnRequestFailed(EMetaHumanServiceRequestResult Result, FRequestContextBasePtr MaybeContext) override;
+		};
+	}
+	
+	/*
+	* A face texture synthesis service request
+	*/
+	class METAHUMANSDKEDITOR_API FFaceTextureSynthesisServiceRequest final
+		: public detail::FTextureSynthesisServiceRequestBase
+	{		
 	public:
-		FTextureSynthesisServiceRequest() = default;
+		FFaceTextureSynthesisServiceRequest() = default;
 
 		// this delegate is invoked for each completed synthesis request
-		DECLARE_DELEGATE_OneParam(FTextureSynthesisRequestCompleteDelegate, const FTextureSynthesisResponse& Response);
-		FTextureSynthesisRequestCompleteDelegate TextureSynthesisRequestCompleteDelegate;
+		DECLARE_DELEGATE_OneParam(FFaceTextureSynthesisRequestCompleteDelegate, TSharedPtr<FFaceHighFrequencyData> FaceHighFrequencyData);
+		FFaceTextureSynthesisRequestCompleteDelegate FaceTextureSynthesisRequestCompleteDelegate;
 
-		// create a request instance that can live for long enough
-		static TSharedRef<FTextureSynthesisServiceRequest> CreateRequest(const FTextureSynthesisRequestParams& Params);
 		// Issue requests for the given list of texture types 
 		// NOTE that only ONE success OR ONE failure callback will be invoked
-		void RequestSynthesisAsync(TConstArrayView<ESynthesisedTextureType> TextureTypesToRequest);
+		void RequestTexturesAsync(TConstArrayView<FFaceTextureRequestParams> TexturesToRequestParams);
 		
 	protected:
 		virtual void OnRequestCompleted(const TArray<uint8>& Response, FRequestContextBasePtr Context) override;
-		virtual bool DoBuildRequest(TSharedRef<IHttpRequest> HttpRequest, FRequestContextBasePtr Context) override;
-		virtual void OnRequestFailed(EMetaHumanServiceRequestResult Result, FRequestContextBasePtr MaybeContext) override;
+		virtual bool DoBuildRequestImpl(FString& InOutRequestUrl, TSharedRef<IHttpRequest> HttpRequest, FRequestContextBasePtr Context) override;
 	private:
-		struct FImpl;
-		TPimplPtr<FImpl> Impl;
-		
-		FString GetCacheKey(int32 HighFrequency, ESynthesisedTextureType Type, int32 Resolution) const;
-		void UpdateHighFrequencyTextureCacheAsync(FRequestContextBasePtr Context);
-		void TryHighFrequencyTextureCache(TConstArrayView<ESynthesisedTextureType> ImagesToTry, TArray<ESynthesisedTextureType>& UncachedTextures, TSharedRef<FHighFrequencyData> SynthesisedImageArray);
+		void UpdateHighFrequencyFaceTextureCacheAsync(FRequestContextBasePtr Context);
+	};
+
+	/*
+	* A body texture synthesis service request
+	*/
+	class METAHUMANSDKEDITOR_API FBodyTextureSynthesisServiceRequest final
+		: public detail::FTextureSynthesisServiceRequestBase
+	{
+	public:
+		FBodyTextureSynthesisServiceRequest() = default;
+
+		// this delegate is invoked for each completed synthesis request
+		DECLARE_DELEGATE_OneParam(FBodyTextureSynthesisRequestCompleteDelegate, TSharedPtr<FBodyHighFrequencyData> BodyHighFrequencyData);
+		FBodyTextureSynthesisRequestCompleteDelegate BodyTextureSynthesisRequestCompleteDelegate;
+
+		// Issue requests for the given list of texture types 
+		// NOTE that only ONE success OR ONE failure callback will be invoked
+		void RequestTexturesAsync(TConstArrayView<FBodyTextureRequestParams> TexturesToRequestParams);
+
+	protected:
+		virtual void OnRequestCompleted(const TArray<uint8>& Response, FRequestContextBasePtr Context) override;
+		virtual bool DoBuildRequestImpl(FString& InOutRequestUrl, TSharedRef<IHttpRequest> HttpRequest, FRequestContextBasePtr Context) override;
+	private:
+		void UpdateHighFrequencyBodyTextureCacheAsync(FRequestContextBasePtr Context);
+	};
+
+	/*
+	* A chest texture synthesis service request
+	*/
+	class METAHUMANSDKEDITOR_API FChestTextureSynthesisServiceRequest final
+		: public detail::FTextureSynthesisServiceRequestBase
+	{
+	public:
+		FChestTextureSynthesisServiceRequest() = default;
+
+		// this delegate is invoked for each completed synthesis request
+		DECLARE_DELEGATE_OneParam(FChestTextureSynthesisRequestCompleteDelegate, TSharedPtr<FChestHighFrequencyData> ChestHighFrequencyData);
+		FChestTextureSynthesisRequestCompleteDelegate ChestTextureSynthesisRequestCompleteDelegate;
+
+		// Issue requests for the given list of texture types 
+		// NOTE that only ONE success OR ONE failure callback will be invoked
+		void RequestTexturesAsync(TConstArrayView<FChestTextureRequestParams> TexturesToRequestParams);
+
+	protected:
+		virtual void OnRequestCompleted(const TArray<uint8>& Response, FRequestContextBasePtr Context) override;
+		virtual bool DoBuildRequestImpl(FString& InOutRequestUrl, TSharedRef<IHttpRequest> HttpRequest, FRequestContextBasePtr Context) override;
+	private:
+		void UpdateHighFrequencyChestTextureCacheAsync(FRequestContextBasePtr Context);
 	};
 }

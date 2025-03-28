@@ -30,26 +30,26 @@ public:
 	 * Initialize the necessary Texture Synthesis data, will not do anything if data have been already populated
 	 */
 	static void InitSynthesizedFaceData(const FMetaHumanFaceTextureSynthesizer& InFaceTextureSynthesizer,
-										const TMap<ESynthesisedTextureType, FMetaHumanCharacterTextureInfo>& InTextureInfo,
-										TMap<ESynthesisedTextureType, TObjectPtr<UTexture2D>>& OutSynthesizedFaceTextures,
-										TMap<ESynthesisedTextureType, FImage>& OutSynthesizedFaceImages);
+										const TMap<EFaceTextureType, FMetaHumanCharacterTextureInfo>& InTextureInfo,
+										TMap<EFaceTextureType, TObjectPtr<UTexture2D>>& OutSynthesizedFaceTextures,
+										TMap<EFaceTextureType, FImage>& OutSynthesizedFaceImages);
 
 	/**
 	 * Create a Texture of the given type, size and appropriate flags depending on the type.
 	 */
-	static UTexture2D* CreateFaceTexture(ESynthesisedTextureType InTextureType, int32 InSizeX, int32 InSizeY);
+	static UTexture2D* CreateFaceTexture(EFaceTextureType InTextureType, int32 InSizeX, int32 InSizeY);
 
 	/**
 	 * Create the array of Textures required by the MH Character Face material
 	 * OutSynthesizedFaceTextures should be empty
 	 */
-	static void CreateSynthesizedFaceTextures(int32 InResolution, TMap<ESynthesisedTextureType, TObjectPtr<UTexture2D>>& OutSynthesizedFaceTextures);
+	static void CreateSynthesizedFaceTextures(int32 InResolution, TMap<EFaceTextureType, TObjectPtr<UTexture2D>>& OutSynthesizedFaceTextures);
 
 	/** Returns true if the given textures and images are the correct size and format to accept the output of texture synthesis */
 	static bool AreTexturesAndImagesSuitableForSynthesis(
 		const FMetaHumanFaceTextureSynthesizer& InFaceTextureSynthesizer,
-		const TMap<ESynthesisedTextureType, TObjectPtr<UTexture2D>>& InSynthesizedFaceTextures,
-		const TMap<ESynthesisedTextureType, FImage>& InSynthesizedFaceImages);
+		const TMap<EFaceTextureType, TObjectPtr<UTexture2D>>& InSynthesizedFaceTextures,
+		const TMap<EFaceTextureType, FImage>& InSynthesizedFaceImages);
 
 	/** Returns the parameters for the FaceTextureSynthesizer that correspond to the input Character Skin Properties */
 	static FMetaHumanFaceTextureSynthesizer::FTextureSynthesisParams SkinPropertiesToSynthesizerParams(
@@ -69,7 +69,7 @@ public:
 	static bool SynthesizeFaceTextures(
 		const FMetaHumanCharacterSkinProperties& InSkinProperties, 
 		const FMetaHumanFaceTextureSynthesizer& InFaceTextureSynthesizer, 
-		TMap<ESynthesisedTextureType, FImage>& OutCachedImages);
+		TMap<EFaceTextureType, FImage>& OutCachedImages);
 
 	/**
 	 * Synthesize an albedo face texture using a specific HFMap (i.e. overrides the Texture property by using the input HF Map)
@@ -78,7 +78,7 @@ public:
 	 * In the case of the neutral (base) map, then InHFMaps only needs to contain a valid buffer for the first entry in the array
 	 * In the case where the texture type is an animated map, then InHFMaps needs to contain a valid buffer for the first entry in the array AND the animated map index
 	 */
-	static bool SynthesizeFaceAlbedoWithHFMap(ESynthesisedTextureType InTextureType, 
+	static bool SynthesizeFaceAlbedoWithHFMap(EFaceTextureType InTextureType, 
 											const FMetaHumanCharacterSkinProperties& InSkinProperties,
 											const FMetaHumanFaceTextureSynthesizer& InFaceTextureSynthesizer, 
 											const TStaticArray<TArray<uint8>, 4>& InHFMaps,
@@ -91,7 +91,7 @@ public:
 	static bool SelectFaceTextures(
 		const FMetaHumanCharacterSkinProperties& InSkinProperties, 
 		const FMetaHumanFaceTextureSynthesizer& InFaceTextureSynthesizer, 
-		TMap<ESynthesisedTextureType, FImage>& OutCachedImages);
+		TMap<EFaceTextureType, FImage>& OutCachedImages);
 
 	/**
 	 * Updates a single texture using data from the InRawData. It assumes the texture has enough space to allocated for the data
@@ -103,9 +103,9 @@ public:
 	 * Copy from the respective cached image for each output texture type, or the neutral map if there is no image
 	 * 
 	 * @param InCachedImages should contain at least the neutral maps for Basecolor, Normal & Cavity
-	 * @param OutSynthesizedFaceTextures should contain a valid texture object for all supported ESynthesisedTextureType types
+	 * @param OutSynthesizedFaceTextures should contain a valid texture object for all supported EFaceTextureType types
 	 */
 	static bool UpdateFaceTextures(
-		const TMap<ESynthesisedTextureType, FImage>& InCachedImages, 
-		TMap<ESynthesisedTextureType, TObjectPtr<UTexture2D>>& OutSynthesizedFaceTextures);
+		const TMap<EFaceTextureType, FImage>& InCachedImages, 
+		TMap<EFaceTextureType, TObjectPtr<UTexture2D>>& OutSynthesizedFaceTextures);
 };

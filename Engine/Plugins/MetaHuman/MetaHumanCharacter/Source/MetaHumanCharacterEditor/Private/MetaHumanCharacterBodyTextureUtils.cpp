@@ -38,10 +38,10 @@ namespace UE::MetaHuman
 		// To-do Roughness should be derived from normal and this can be removed but needs some updates to the material first
 		FString RoughnessTexturePath = FString::Printf(TEXT("/Script/Engine.Texture2D'/" UE_PLUGIN_NAME "/Textures/female_%s/%s/female_chest_roughness_map.female_chest_roughness_map'"), *TextureTypeName, *TextureSizeName);
 
-		ChestTextures.Add(EChestTextureType::Color_CHEST, LoadObject<UTexture2D>(nullptr, *ColorTexturePath));
-		ChestTextures.Add(EChestTextureType::Normal_CHEST, LoadObject<UTexture2D>(nullptr, *NormalTexturePath));
-		ChestTextures.Add(EChestTextureType::Roughness_CHEST, LoadObject<UTexture2D>(nullptr, *RoughnessTexturePath));
-		ChestTextures.Add(EChestTextureType::Cavity_CHEST, LoadObject<UTexture2D>(nullptr, *CavityTexturePath));
+		ChestTextures.Add(EChestTextureType::Basecolor, LoadObject<UTexture2D>(nullptr, *ColorTexturePath));
+		ChestTextures.Add(EChestTextureType::Normal, LoadObject<UTexture2D>(nullptr, *NormalTexturePath));
+		ChestTextures.Add(EChestTextureType::Roughness, LoadObject<UTexture2D>(nullptr, *RoughnessTexturePath));
+		ChestTextures.Add(EChestTextureType::Cavity, LoadObject<UTexture2D>(nullptr, *CavityTexturePath));
 
 		return ChestTextures;
 	}
@@ -133,12 +133,12 @@ void FMetaHumanCharacterBodyTextureUtils::GetSkinToneAndUpdateMaterials(const FM
 		const EChestTextureType TextureType = ChestTexturePair.Key;
 		const TObjectPtr<UTexture2D> Texture = ChestTexturePair.Value;
 
-		const FString TextureTypeName = StaticEnum<EChestTextureType>()->GetAuthoredNameStringByValue(static_cast<int64>(TextureType));
+		const FName TextureParameterName = FMetaHumanCharacterSkinMaterials::GetChestTextureParameterName(TextureType);
 
 		InFaceMaterialSet.ForEachSkinMaterial<UMaterialInstanceDynamic>(
-			[&TextureTypeName, Texture](EMetaHumanCharacterSkinMaterialSlot, UMaterialInstanceDynamic* Material)
+			[&TextureParameterName, Texture](EMetaHumanCharacterSkinMaterialSlot, UMaterialInstanceDynamic* Material)
 			{
-				Material->SetTextureParameterValue(FName{ TextureTypeName }, Texture);
+				Material->SetTextureParameterValue(TextureParameterName, Texture);
 			}
 		);
 	}
@@ -148,7 +148,7 @@ void FMetaHumanCharacterBodyTextureUtils::GetSkinToneAndUpdateMaterials(const FM
 		const EBodyTextureType TextureType = BodyTexturePair.Key;
 		const TObjectPtr<UTexture2D> Texture = BodyTexturePair.Value;
 
-		const FString TextureTypeName = StaticEnum<EBodyTextureType>()->GetAuthoredNameStringByValue(static_cast<int64>(TextureType));
-		InBodyMID->SetTextureParameterValue(FName(TextureTypeName), Texture);
+		const FName TextureParameterName = FMetaHumanCharacterSkinMaterials::GetBodyTextureParameterName(TextureType);
+		InBodyMID->SetTextureParameterValue(TextureParameterName, Texture);
 	}
 }

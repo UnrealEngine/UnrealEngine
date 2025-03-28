@@ -58,7 +58,17 @@ struct FMetaHumanCharacterSkinMaterials
 	/**
 	 * Returns the material parameter name for the a given synthesized texture type
 	 */
-	METAHUMANCHARACTEREDITOR_API static FName GetSkinTextureParameterName(ESynthesisedTextureType InTextureType);
+	METAHUMANCHARACTEREDITOR_API static FName GetFaceTextureParameterName(EFaceTextureType InTextureType);
+
+	/**
+	 * Returns the material parameter name for the a given synthesized texture type
+	 */
+	METAHUMANCHARACTEREDITOR_API static FName GetChestTextureParameterName(EChestTextureType InTextureType);
+
+	/**
+	 * Returns the material parameter name for the a given synthesized texture type
+	 */
+	METAHUMANCHARACTEREDITOR_API static FName GetBodyTextureParameterName(EBodyTextureType InTextureType);
 
 	static const FName EyeLeftSlotName;
 	static const FName EyeRightSlotName;
@@ -128,7 +138,7 @@ struct FMetaHumanCharacterSkinMaterials
 	/**
 	 * Helper to apply update the MH face material so that it references the (transient) synthesized textures
 	 */
-	static void ApplySynthesizedTexturesToFaceMaterial(const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, const TMap<ESynthesisedTextureType, TObjectPtr<UTexture2D>>& InSynthesizedFaceTextures);
+	static void ApplySynthesizedTexturesToFaceMaterial(const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, const TMap<EFaceTextureType, TObjectPtr<UTexture2D>>& InSynthesizedFaceTextures);
 
 	// TODO: Move the eye functions to a dedicated header
 
