@@ -25,8 +25,8 @@ void SNavigationEntry::Construct(const FArguments& Args, const TSharedRef<STable
 		.Content()
 		[
 			SNew(STextBlock)
-			.Margin(FMetaHumanStyleSet::Get().GetMargin("MetaHumanManager.Navigation.ListItemMargin"))
-			.Font(FMetaHumanStyleSet::Get().GetFontStyle("MetaHumanManager.Navigation.ListItemFont"))
+			.Margin(FMetaHumanStyleSet::Get().GetMargin("ItemNavigation.ListItemMargin"))
+			.Font(FMetaHumanStyleSet::Get().GetFontStyle("ItemNavigation.ListItemFont"))
 			.Text(FText::FromString(RowData->Name.ToString()))
 		],
 		OwnerTableView
@@ -46,6 +46,11 @@ void FSectionItem::SetItems(const TArray<FMetaHumanAssetDescription>& SourceItem
 		// Need to duplicate the list as the SListItem API requires arrays of TSharedPtr or TSharedRef for data sources
 		Items.Emplace(MakeShared<FMetaHumanAssetDescription>(Source));
 	}
+
+	Items.Sort([](const TSharedPtr<FMetaHumanAssetDescription>& A, const TSharedPtr<FMetaHumanAssetDescription>& B)
+	{
+		return A->Name.Compare(B->Name) <= 0;
+	});
 }
 
 const TArray<TSharedRef<FMetaHumanAssetDescription>>& FSectionItem::GetItems() const
@@ -68,10 +73,11 @@ void SNavigationSection::Construct(const FArguments& InArgs)
 	[
 		SAssignNew(ExpandableArea, SExpandableArea)
 		.AreaTitle(SectionItem->GetName())
-		.AreaTitleFont(FMetaHumanStyleSet::Get().GetFontStyle("MetaHumanManager.Navigation.HeaderFont"))
-		.HeaderPadding(FMetaHumanStyleSet::Get().GetFloat("MetaHumanManager.Navigation.HeaderPadding"))
+		.AreaTitleFont(FMetaHumanStyleSet::Get().GetFontStyle("ItemNavigation.HeaderFont"))
+		.HeaderPadding(FMetaHumanStyleSet::Get().GetFloat("ItemNavigation.HeaderPadding"))
 		.OnAreaExpansionChanged(FOnBooleanValueChanged::CreateSP(this, &SNavigationSection::OnExpansionChanged))
 		.InitiallyCollapsed(true)
+		.Padding(0)
 		.BodyContent()
 		[
 			SAssignNew(ItemsList, SListView<TSharedRef<FMetaHumanAssetDescription>>)
@@ -134,7 +140,7 @@ void SAssetGroupNavigation::Construct(const FArguments& InArgs)
 		SNew(SBorder)
 		.BorderImage(FCoreStyle::Get().GetBrush("ExpandableArea.Border"))
 		.BorderBackgroundColor(FLinearColor::White)
-		.Padding(FMetaHumanStyleSet::Get().GetFloat("MetaHumanManager.Navigation.BorderPadding"))
+		.Padding(FMetaHumanStyleSet::Get().GetFloat("ItemNavigation.BorderPadding"))
 		[
 			SAssignNew(SectionsSplitter, SSplitter)
 			.PhysicalSplitterHandleSize(2)

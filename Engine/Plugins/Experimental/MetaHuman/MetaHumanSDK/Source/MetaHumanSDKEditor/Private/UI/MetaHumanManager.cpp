@@ -59,6 +59,7 @@ public:
 				.AutoWidth()
 				.FillContentWidth(1)
 				.VAlign(VAlign_Fill)
+				.Padding(FMetaHumanStyleSet::Get().GetMargin("MetaHumanManager.ItemViewPadding"))
 				[
 					SAssignNew(ItemView, SAssetGroupItemView)
 					.OnVerify(FOnVerify::CreateSP(this, &SMetaHumanManagerWindow::VerifyItem))
@@ -128,7 +129,7 @@ private:
 		TArray<FString> SelectedFilenames;
 		if (!FDesktopPlatformModule::Get()->SaveFileDialog(
 			FSlateApplication::Get().FindBestParentWindowHandleForDialogs(AsShared()),
-			TEXT("Save as ZIP file.."),
+			TEXT("Save as ZIP file..."),
 			TEXT(""),
 			TEXT(""),
 			TEXT("ZIP file (*.zip)|*.zip"),
@@ -170,7 +171,7 @@ class FMetaHumanManagerImpl
 						MetaHumanManagerMenuItemName,
 						MetaHumanManagerName,
 						MetaHumanManagerToolTip,
-						FSlateIcon(FMetaHumanStyleSet::Get().GetStyleSetName(), "MetaHuman.MenuIcon"),
+						FSlateIcon(FMetaHumanStyleSet::Get().GetStyleSetName(), "MenuIcon"),
 						FUIAction(
 							FExecuteAction::CreateLambda([]()
 							{

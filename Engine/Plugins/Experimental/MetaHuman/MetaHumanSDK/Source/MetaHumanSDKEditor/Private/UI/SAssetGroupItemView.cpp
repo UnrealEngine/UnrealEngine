@@ -9,6 +9,7 @@
 #include "AssetDefinitionRegistry.h"
 #include "Application/SlateApplicationBase.h"
 #include "AssetThumbnail.h"
+#include "SMetaHumanAssetReportView.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Components/VerticalBox.h"
 #include "HAL/FileManager.h"
@@ -38,35 +39,37 @@ class SAssetGroupItemPreview : public SCompoundWidget
 
 	void Construct(const FArguments& InArgs)
 	{
+		const TSharedRef<SWidget>& AssetThumbnail = InArgs._Content.Widget;
 		ChildSlot
 		[
 			// The actual light border
 			SNew(SBorder)
-			.BorderImage(new FSlateRoundedBoxBrush(FStyleColors::Secondary, 2.f))
+			.BorderImage(FMetaHumanStyleSet::Get().GetBrush("ItemDetails.ThumbnailBorder"))
 			[
 				// AssetWidgets don't have a background, so use another border to set the background color
 				SNew(SBorder)
-				.BorderImage(new FSlateRoundedBoxBrush(FStyleColors::Background, 2.f))
+				.BorderImage(FMetaHumanStyleSet::Get().GetBrush("ItemDetails.ThumbnailInnerBorder"))
 				[
 					SNew(SOverlay)
 					+ SOverlay::Slot()
 					[
-						InArgs._Content.Widget //  The wrapped AssetThumbnail
+						AssetThumbnail
 					]
 					+ SOverlay::Slot()
 					[
 						SNew(SBox)
 						.HAlign(HAlign_Right)
 						.VAlign(VAlign_Bottom)
-						.Padding(FMetaHumanStyleSet::Get().GetFloat("MetaHumanManager.ItemDetails.ResizeButtonMargin"))
+						.Padding(FMetaHumanStyleSet::Get().GetFloat("ItemDetails.ResizeButtonMargin"))
 						[
 							SNew(SButton)
-							.ButtonStyle(FAppStyle::Get(), "NoBorder")
-							.ContentPadding(FMetaHumanStyleSet::Get().GetFloat("MetaHumanManager.ItemDetails.ResizeButtonPadding"))
+							.ButtonStyle(FAppStyle::Get(), "SimpleRoundButton")
+							.ButtonColorAndOpacity(FStyleColors::Panel)
+							.ContentPadding(FMetaHumanStyleSet::Get().GetFloat("ItemDetails.ResizeButtonPadding"))
 							.OnPressed(InArgs._OnChangeMaximized)
 							[
 								SNew(SImage)
-								.Image(FMetaHumanStyleSet::Get().GetBrush(InArgs._IsMaximized ? "MetaHumanManager.ItemDetails.ThumbnailMinimize" : "MetaHumanManager.ItemDetails.ThumbnailMaximize"))
+								.Image(FMetaHumanStyleSet::Get().GetBrush(InArgs._IsMaximized ? "ItemDetails.MinimizeIcon" : "ItemDetails.MaximizeIcon"))
 							]
 						]
 					]
@@ -125,7 +128,7 @@ public:
 
 		FSuperRowType::Construct(
 			FSuperRowType::FArguments()
-			.Padding(FMetaHumanStyleSet::Get().GetFloat("MetaHumanManager.ItemDetails.DetailRowPadding")),
+			.Padding(FMetaHumanStyleSet::Get().GetFloat("ItemDetails.DetailRowPadding")),
 			OwnerTableView
 		);
 	}
@@ -135,23 +138,23 @@ public:
 		if (ColumnName == NameColumn)
 		{
 			return SNew(SBox)
-				.Padding(FMetaHumanStyleSet::Get().GetMargin("MetaHumanManager.ItemDetails.DetailColumnMargin"))
+				.Padding(FMetaHumanStyleSet::Get().GetMargin("ItemDetails.DetailColumnMargin"))
 				[
 					SNew(SHorizontalBox)
 					+ SHorizontalBox::Slot()
 					.VAlign(VAlign_Center)
-					.Padding(FMetaHumanStyleSet::Get().GetMargin("MetaHumanManager.ItemDetails.DetailIconMargin"))
+					.Padding(FMetaHumanStyleSet::Get().GetMargin("MetaHumanManager.IconMargin"))
 					.AutoWidth()
 					[
 						SNew(SImage)
-						.Image(FMetaHumanStyleSet::Get().GetBrush("MetaHumanManager.ItemDetails.DetailFileIcon"))
+						.Image(FMetaHumanStyleSet::Get().GetBrush("ItemDetails.DetailFileIcon"))
 						.ColorAndOpacity(RowData->TypeColor)
 					]
 					+ SHorizontalBox::Slot()
 					.FillContentWidth(1)
 					[
 						SNew(STextBlock)
-						.Font(FCoreStyle::GetDefaultFontStyle("Normal", FMetaHumanStyleSet::Get().GetFloat("MetaHumanManager.ItemDetails.NormalTextSize")))
+						.Font(FMetaHumanStyleSet::Get().GetFontStyle("ItemDetails.DetailEntryFont"))
 						.Text(FText::FromString(RowData->Name))
 					]
 				];
@@ -159,15 +162,15 @@ public:
 		if (ColumnName == TypeColumn)
 		{
 			return SNew(STextBlock)
-				.Margin(FMetaHumanStyleSet::Get().GetMargin("MetaHumanManager.ItemDetails.DetailColumnMargin"))
-				.Font(FCoreStyle::GetDefaultFontStyle("Normal", FMetaHumanStyleSet::Get().GetFloat("MetaHumanManager.ItemDetails.NormalTextSize")))
+				.Margin(FMetaHumanStyleSet::Get().GetMargin("ItemDetails.DetailColumnMargin"))
+				.Font(FMetaHumanStyleSet::Get().GetFontStyle("ItemDetails.DetailEntryFont"))
 				.Text(RowData->Type);
 		}
 		if (ColumnName == SizeColumn)
 		{
 			return SNew(STextBlock)
-				.Margin(FMetaHumanStyleSet::Get().GetMargin("MetaHumanManager.ItemDetails.DetailColumnMargin"))
-				.Font(FCoreStyle::GetDefaultFontStyle("Normal", FMetaHumanStyleSet::Get().GetFloat("MetaHumanManager.ItemDetails.NormalTextSize")))
+				.Margin(FMetaHumanStyleSet::Get().GetMargin("ItemDetails.DetailColumnMargin"))
+				.Font(FMetaHumanStyleSet::Get().GetFontStyle("ItemDetails.DetailEntryFont"))
 				.Text(FText::AsMemory(RowData->Size));
 		}
 
@@ -196,8 +199,8 @@ class SAssetGroupItemDetails : public SCompoundWidget
 
 	void Construct(const FArguments& InArgs)
 	{
-		const float SmallThumbnailSize = FMetaHumanStyleSet::Get().GetFloat("MetaHumanManager.ItemDetails.SmallThumbnailSize");
-		const float LargeThumbnailSize = FMetaHumanStyleSet::Get().GetFloat("MetaHumanManager.ItemDetails.LargeThumbnailSize");
+		const float SmallThumbnailSize = FMetaHumanStyleSet::Get().GetFloat("ItemDetails.SmallThumbnailSize");
+		const float LargeThumbnailSize = FMetaHumanStyleSet::Get().GetFloat("ItemDetails.LargeThumbnailSize");
 
 		// Create the thumbnails for the asset preview pane
 		FAssetThumbnailConfig Config;
@@ -226,7 +229,7 @@ class SAssetGroupItemDetails : public SCompoundWidget
 				+ SVerticalBox::Slot()
 				.MinHeight(SmallThumbnailSize)
 				.MaxHeight(SmallThumbnailSize)
-				.Padding(FMetaHumanStyleSet::Get().GetMargin("MetaHumanManager.ItemDetails.DetailsSectionMargin"))
+				.Padding(FMetaHumanStyleSet::Get().GetMargin("ItemDetails.DetailsSectionMargin"))
 				[
 					SNew(SAssetGroupItemPreview)
 					.OnChangeMaximized(this, &SAssetGroupItemDetails::ToggleMaximizePreview)
@@ -238,17 +241,17 @@ class SAssetGroupItemDetails : public SCompoundWidget
 				// Asset Title
 				+ SVerticalBox::Slot()
 				.AutoHeight()
-				.Padding(FMetaHumanStyleSet::Get().GetMargin("MetaHumanManager.ItemDetails.DetailsSectionMargin"))
+				.Padding(FMetaHumanStyleSet::Get().GetMargin("ItemDetails.DetailsSectionMargin"))
 				[
 					SNew(SVerticalBox)
 					+ SVerticalBox::Slot()
-					.Padding(FMetaHumanStyleSet::Get().GetMargin("MetaHumanManager.ItemDetails.TitleTextMargin"))
+					.Padding(FMetaHumanStyleSet::Get().GetMargin("ItemDetails.TitleTextMargin"))
 					[
 						SNew(SHorizontalBox)
 						+ SHorizontalBox::Slot()
 						.VAlign(VAlign_Center)
 						.AutoWidth()
-						.Padding(FMetaHumanStyleSet::Get().GetMargin("MetaHumanManager.ItemDetails.TitleIconMargin"))
+						.Padding(FMetaHumanStyleSet::Get().GetMargin("ItemDetails.TitleIconMargin"))
 						[
 							SNew(SImage)
 							.Image(this, &SAssetGroupItemDetails::GetItemAssetTypeIcon)
@@ -257,57 +260,56 @@ class SAssetGroupItemDetails : public SCompoundWidget
 						.FillContentWidth(1)
 						[
 							SNew(STextBlock)
-							.Font(FCoreStyle::GetDefaultFontStyle("Bold", FMetaHumanStyleSet::Get().GetFloat("MetaHumanManager.ItemDetails.LargeTextSize")))
+							.Font(FMetaHumanStyleSet::Get().GetFontStyle("ItemDetails.TitleFont"))
 							.Text(this, &SAssetGroupItemDetails::GetItemName)
+							.ColorAndOpacity(FStyleColors::White)
 						]
 					]
 					+ SVerticalBox::Slot()
-					.Padding(FMetaHumanStyleSet::Get().GetMargin("MetaHumanManager.ItemDetails.TitleTextMargin"))
+					.Padding(FMetaHumanStyleSet::Get().GetMargin("ItemDetails.TitleTextMargin"))
 					[
 						SNew(STextBlock)
-						.Font(FCoreStyle::GetDefaultFontStyle("Normal", FMetaHumanStyleSet::Get().GetFloat("MetaHumanManager.ItemDetails.NormalTextSize")))
+						.Font(FMetaHumanStyleSet::Get().GetFontStyle("ItemDetails.DetailsTextFont"))
 						.Text(this, &SAssetGroupItemDetails::GetItemAssetType)
 					]
 				]
 				+ SVerticalBox::Slot()
 				.AutoHeight()
-				.Padding(FMetaHumanStyleSet::Get().GetMargin("MetaHumanManager.ItemDetails.DetailsSectionMargin"))
+				.Padding(FMetaHumanStyleSet::Get().GetMargin("ItemDetails.DetailsSectionMargin"))
 				[
-					SNew(SBorder)
-					[
-						SNew(STextBlock)
-						.Text(INVTEXT("Verification Report Goes Here..."))
-					]
+					SAssignNew(ReportView, SMetaHumanAssetReportView)
 				]
 				+ SVerticalBox::Slot()
 				.AutoHeight()
-				.Padding(FMetaHumanStyleSet::Get().GetMargin("MetaHumanManager.ItemDetails.DetailsSectionMargin"))
+				.Padding(FMetaHumanStyleSet::Get().GetMargin("ItemDetails.DetailsSectionMargin"))
 				[
 					SNew(SVerticalBox)
 					+ SVerticalBox::Slot()
-					.Padding(FMetaHumanStyleSet::Get().GetMargin("MetaHumanManager.ItemDetails.DetailsTextMargin"))
+					.Padding(FMetaHumanStyleSet::Get().GetMargin("ItemDetails.DetailsTextMargin"))
 					[
 						SNew(STextBlock)
-						.Font(FCoreStyle::GetDefaultFontStyle("Bold", FMetaHumanStyleSet::Get().GetFloat("MetaHumanManager.ItemDetails.NormalTextSize")))
+						.Font(FMetaHumanStyleSet::Get().GetFontStyle("ItemDetails.DetailsEmphasisFont"))
 						.Text(LOCTEXT("AssetDetailsTitle", "Asset Details"))
+						.ColorAndOpacity(FStyleColors::White)
 					]
 					+ SVerticalBox::Slot()
-					.Padding(FMetaHumanStyleSet::Get().GetMargin("MetaHumanManager.ItemDetails.DetailsTextMargin"))
+					.Padding(FMetaHumanStyleSet::Get().GetMargin("ItemDetails.DetailsTextMargin"))
 					[
 						SNew(SHorizontalBox)
 						+ SHorizontalBox::Slot()
 						.AutoWidth()
 						[
 							SNew(STextBlock)
-							.Font(FCoreStyle::GetDefaultFontStyle("Normal", FMetaHumanStyleSet::Get().GetFloat("MetaHumanManager.ItemDetails.NormalTextSize")))
+							.Font(FMetaHumanStyleSet::Get().GetFontStyle("ItemDetails.DetailsTextFont"))
 							.Text(LOCTEXT("TotalSizeHeading", "Total Size: "))
 						]
 						+ SHorizontalBox::Slot()
 						.FillContentWidth(1)
 						[
 							SNew(STextBlock)
-							.Font(FCoreStyle::GetDefaultFontStyle("Bold", FMetaHumanStyleSet::Get().GetFloat("MetaHumanManager.ItemDetails.NormalTextSize")))
+							.Font(FMetaHumanStyleSet::Get().GetFontStyle("ItemDetails.DetailsEmphasisFont"))
 							.Text(this, &SAssetGroupItemDetails::GetItemTotalSize)
+							.ColorAndOpacity(FStyleColors::White)
 						]
 					]
 					+ SVerticalBox::Slot()
@@ -317,15 +319,16 @@ class SAssetGroupItemDetails : public SCompoundWidget
 						.AutoWidth()
 						[
 							SNew(STextBlock)
-							.Font(FCoreStyle::GetDefaultFontStyle("Normal", FMetaHumanStyleSet::Get().GetFloat("MetaHumanManager.ItemDetails.NormalTextSize")))
+							.Font(FMetaHumanStyleSet::Get().GetFontStyle("ItemDetails.DetailsTextFont"))
 							.Text(LOCTEXT("NumAssetsHeading", "Number of referenced assets: "))
 						]
 						+ SHorizontalBox::Slot()
 						.FillContentWidth(1)
 						[
 							SNew(STextBlock)
-							.Font(FCoreStyle::GetDefaultFontStyle("Bold", FMetaHumanStyleSet::Get().GetFloat("MetaHumanManager.ItemDetails.NormalTextSize")))
+							.Font(FMetaHumanStyleSet::Get().GetFontStyle("ItemDetails.DetailsEmphasisFont"))
 							.Text(this, &SAssetGroupItemDetails::GetItemNumAssets)
+							.ColorAndOpacity(FStyleColors::White)
 						]
 					]
 				]
@@ -333,7 +336,9 @@ class SAssetGroupItemDetails : public SCompoundWidget
 				.FillContentHeight(1)
 				[
 					SAssignNew(ListView, SListView<TSharedPtr<FAssetDetails>>)
+					.ListViewStyle(&FMetaHumanStyleSet::Get().GetWidgetStyle<FTableViewStyle>("MetaHumanManager.ListViewStyle"))
 					.HeaderRow(SNew(SHeaderRow)
+						.Style(&FMetaHumanStyleSet::Get().GetWidgetStyle<FHeaderRowStyle>("MetaHumanManager.ListHeaderRowStyle"))
 						+ SHeaderRow::Column(SAssetDetailsRow::NameColumn).DefaultLabel(LOCTEXT("AssetNameHeader", "Name")).FillWidth(1.0f)
 						+ SHeaderRow::Column(SAssetDetailsRow::TypeColumn).DefaultLabel(LOCTEXT("AssetTypeHeader", "Type")).FillWidth(0.6f)
 						+ SHeaderRow::Column(SAssetDetailsRow::SizeColumn).DefaultLabel(LOCTEXT("AssetSizeHeader", "Disk Size")).FillWidth(0.6f)
@@ -355,6 +360,7 @@ class SAssetGroupItemDetails : public SCompoundWidget
 		{
 			AssetThumbnail->SetAsset(CurrentAssetGroup->AssetData);
 			LargeAssetThumbnail->SetAsset(CurrentAssetGroup->AssetData);
+			ReportView->SetReport(CurrentAssetGroup->VerificationReport);
 
 			for (const FName& Package : AssetDescription->DependentPackages)
 			{
@@ -362,16 +368,20 @@ class SAssetGroupItemDetails : public SCompoundWidget
 			}
 
 			// Sort, first by type, then by asset name
-			AssetDetails.Sort([](const TSharedPtr<FAssetDetails> &A, const TSharedPtr<FAssetDetails> &B)
+			AssetDetails.Sort([](const TSharedPtr<FAssetDetails>& A, const TSharedPtr<FAssetDetails>& B)
 			{
 				// We can assume types have consistent capitalisation
 				const int Comp = A->Type.ToString().Compare(B->Type.ToString());
-				if( Comp == 0)
+				if (Comp == 0)
 				{
 					return A->Name.ToLower().Compare(B->Name.ToLower()) <= 0;
 				}
 				return Comp < 0;
 			});
+		}
+		else
+		{
+			ReportView->SetReport(nullptr);
 		}
 		ListView->RebuildList();
 	}
@@ -394,26 +404,27 @@ private:
 		{
 			return FText::FromName(CurrentAssetGroup->Name);
 		}
-		return INVTEXT("None");
+		return LOCTEXT("NoNameAvailable", "None");
 	}
+
 	FText GetItemAssetType() const
 	{
 		if (CurrentAssetGroup.IsValid())
 		{
 			if (CurrentAssetGroup->AssetType == EMetaHumanAssetType::Groom)
 			{
-				return INVTEXT("Groom");
+				return LOCTEXT("GroomAssetType", "Groom");
 			}
 			if (CurrentAssetGroup->AssetType == EMetaHumanAssetType::Clothing)
 			{
-				return INVTEXT("Clothing");
+				return LOCTEXT("ClothingAssetType", "Clothing");
 			}
 			if (CurrentAssetGroup->AssetType == EMetaHumanAssetType::MetaHuman)
 			{
-				return INVTEXT("MetaHuman");
+				return LOCTEXT("MetaHumanAssetType", "MetaHuman");
 			}
 		}
-		return INVTEXT("Unknown");
+		return LOCTEXT("UnknownAssetType", "Unknown");
 	}
 
 	FText GetItemTotalSize() const
@@ -434,18 +445,18 @@ private:
 		{
 			if (CurrentAssetGroup->AssetType == EMetaHumanAssetType::Groom)
 			{
-				return FMetaHumanStyleSet::Get().GetBrush("MetaHumanManager.ItemDetails.Groom");
+				return FMetaHumanStyleSet::Get().GetBrush("ItemDetails.GroomIcon");
 			}
 			if (CurrentAssetGroup->AssetType == EMetaHumanAssetType::Clothing)
 			{
-				return FMetaHumanStyleSet::Get().GetBrush("MetaHumanManager.ItemDetails.Clothing");
+				return FMetaHumanStyleSet::Get().GetBrush("ItemDetails.ClothingIcon");
 			}
 			if (CurrentAssetGroup->AssetType == EMetaHumanAssetType::MetaHuman)
 			{
-				return FMetaHumanStyleSet::Get().GetBrush("MetaHumanManager.ItemDetails.Character");
+				return FMetaHumanStyleSet::Get().GetBrush("ItemDetails.CharacterIcon");
 			}
 		}
-		return FMetaHumanStyleSet::Get().GetBrush("MetaHuman.MenuIcon");
+		return FMetaHumanStyleSet::Get().GetBrush("ItemDetails.DefaultIcon");
 	}
 
 	void ToggleMaximizePreview()
@@ -460,6 +471,7 @@ private:
 	TSharedPtr<FAssetThumbnailPool> ThumbnailPool;
 	TSharedPtr<FAssetThumbnail> AssetThumbnail;
 	TSharedPtr<FAssetThumbnail> LargeAssetThumbnail;
+	TSharedPtr<SMetaHumanAssetReportView> ReportView;
 
 	// Data
 	TSharedPtr<FMetaHumanAssetDescription> CurrentAssetGroup;
@@ -474,57 +486,56 @@ void SAssetGroupItemView::Construct(const FArguments& InArgs)
 	OnPackageCallback = InArgs._OnPackage;
 
 	ChildSlot
-		.Padding(FMetaHumanStyleSet::Get().GetMargin("MetaHumanManager.ItemDetails.Margin"))
+	[
+		SNew(SBorder)
+		.BorderImage(FMetaHumanStyleSet::Get().GetBrush("MetaHumanManager.RoundedBorder"))
+		.Padding(FMetaHumanStyleSet::Get().GetMargin("ItemDetails.Padding"))
 		[
-			SNew(SBorder)
-			.BorderImage(new FSlateRoundedBoxBrush(FStyleColors::Panel, 4.f))
-			.Padding(FMetaHumanStyleSet::Get().GetMargin("MetaHumanManager.ItemDetails.Padding"))
+			SNew(SWidgetSwitcher)
+			.WidgetIndex(this, &SAssetGroupItemView::GetMainSwitcherIndex)
+			+ SWidgetSwitcher::Slot()
+			.HAlign(HAlign_Center)
+			.VAlign(VAlign_Center)
 			[
-				SNew(SWidgetSwitcher)
-				.WidgetIndex(this, &SAssetGroupItemView::GetMainSwitcherIndex)
-				+ SWidgetSwitcher::Slot()
-				.HAlign(HAlign_Center)
-				.VAlign(VAlign_Center)
+				SNew(STextBlock)
+				.Text(LOCTEXT("NoAssetSelected", "Please select an asset to package."))
+			]
+			+ SWidgetSwitcher::Slot()
+			[
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot()
+				.FillContentHeight(1)
 				[
-					SNew(STextBlock)
-					.Text(LOCTEXT("NoAssetSelected", "Please select an asset to package."))
+					SAssignNew(ItemDetails, SAssetGroupItemDetails)
 				]
-				+ SWidgetSwitcher::Slot()
+				+ SVerticalBox::Slot()
+				.AutoHeight()
 				[
-					SNew(SVerticalBox)
-					+ SVerticalBox::Slot()
-					.FillContentHeight(1)
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot()
+					.FillWidth(1)
+					.Padding(FMetaHumanStyleSet::Get().GetMargin("ItemDetails.PackageButtonPadding"))
 					[
-						SAssignNew(ItemDetails, SAssetGroupItemDetails)
+						SNew(SButton)
+						.HAlign(HAlign_Center)
+						.ButtonStyle(FAppStyle::Get(), "PrimaryButton")
+						.Text(LOCTEXT("PackageButtonText", "Package..."))
+						.IsEnabled(this, &SAssetGroupItemView::IsPackageButtonEnabled)
+						.OnClicked(FOnClicked::CreateSP(this, &SAssetGroupItemView::OnPackage))
 					]
-					+ SVerticalBox::Slot()
-					.AutoHeight()
+					+ SHorizontalBox::Slot()
+					.FillWidth(1)
+					.Padding(FMetaHumanStyleSet::Get().GetMargin("ItemDetails.VerifyButtonPadding"))
 					[
-						SNew(SHorizontalBox)
-						+ SHorizontalBox::Slot()
-						.FillWidth(1)
-						.Padding(FMetaHumanStyleSet::Get().GetMargin("MetaHumanManager.ItemDetails.PackageButtonPadding"))
-						[
-							SNew(SButton)
-							.HAlign(HAlign_Center)
-							.ButtonStyle(FAppStyle::Get(), "PrimaryButton")
-							.Text(LOCTEXT("PackageButtonText", "Package..."))
-							.IsEnabled(this, &SAssetGroupItemView::IsPackageButtonEnabled)
-							.OnClicked(FOnClicked::CreateSP(this, &SAssetGroupItemView::OnPackage))
-						]
-						+ SHorizontalBox::Slot()
-						.FillWidth(1)
-						.Padding(FMetaHumanStyleSet::Get().GetMargin("MetaHumanManager.ItemDetails.VerifyButtonPadding"))
-						[
-							SNew(SButton)
-							.HAlign(HAlign_Center)
-							.Text(LOCTEXT("VerifyButtonText", "Verify"))
-							.OnClicked(FOnClicked::CreateSP(this, &SAssetGroupItemView::OnVerify))
-						]
+						SNew(SButton)
+						.HAlign(HAlign_Center)
+						.Text(LOCTEXT("VerifyButtonText", "Verify"))
+						.OnClicked(FOnClicked::CreateSP(this, &SAssetGroupItemView::OnVerify))
 					]
 				]
 			]
-		];
+		]
+	];
 }
 
 int32 SAssetGroupItemView::GetMainSwitcherIndex() const

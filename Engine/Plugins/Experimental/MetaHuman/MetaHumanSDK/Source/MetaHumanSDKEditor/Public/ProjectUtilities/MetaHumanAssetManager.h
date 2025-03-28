@@ -54,7 +54,7 @@ struct FMetaHumanAssetDetailsEntry
 	FText Name;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="AssetDetails")
-	int Size = 0;
+	int32 Size = 0;
 };
 
 /**
@@ -102,25 +102,25 @@ struct METAHUMANSDKEDITOR_API FMetaHumanAssetDescription
 	 * The number of triangles in the Asset (Lod 0)
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="AssetDescription")
-	int TriangleCount = 0;
+	int32 TriangleCount = 0;
 
 	/**
 	 * The number of vertices in the Asset (Lod 0)
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="AssetDescription")
-	int VertexCount = 0;
+	int32 VertexCount = 0;
 
 	/**
 	 * The number of unique meshes in the Asset (Lod 0)
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="AssetDescription")
-	int UniqueMeshes = 0;
+	int32 UniqueMeshes = 0;
 
 	/**
 	 * The number of textures included in the Asset
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="AssetDescription")
-	int TextureCount = 0;
+	int32 TextureCount = 0;
 
 	/**
 	 * Whether the Asset has square textures
@@ -132,7 +132,7 @@ struct METAHUMANSDKEDITOR_API FMetaHumanAssetDescription
 	 * The total size of all assets
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="AssetDescription")
-	int TotalSize = 0;
+	int32 TotalSize = 0;
 
 	/**
 	 * If present, the verification report for this Asset

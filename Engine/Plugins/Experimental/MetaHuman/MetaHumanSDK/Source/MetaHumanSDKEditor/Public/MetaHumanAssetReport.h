@@ -120,19 +120,31 @@ public:
 	UFUNCTION(BlueprintCallable, Category = " MetaHuman SDK | Reports ")
 	void SetVerbose(const bool Value);
 
-private:
+	/**
+	 * The Subject of the Report
+	 */
 	UPROPERTY()
 	FString Subject;
 
+	/**
+	* The Info Items in the Report
+	*/
 	UPROPERTY()
 	TArray<FMetaHumanAssetReportItem> Infos;
 
+	/**
+	* The Warnings in the Report
+	*/
 	UPROPERTY()
 	TArray<FMetaHumanAssetReportItem> Warnings;
 
+	/**
+	* The Errors in the Report
+	*/
 	UPROPERTY()
 	TArray<FMetaHumanAssetReportItem> Errors;
 
+private:
 	bool bWarningsAsErrors;
 	bool bVerbose;
 };
