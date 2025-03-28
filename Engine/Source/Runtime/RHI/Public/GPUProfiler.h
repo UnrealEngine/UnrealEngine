@@ -518,33 +518,27 @@ namespace UE::RHI::GPUProfiler
 			Idle
 		};
 
-		static FString GetIDString(FQueue Queue, bool bFriendly);
+		TCHAR const* const StatName;
+		TCHAR const* const DisplayName;
+
+	#if CSV_PROFILER_STATS
+		TOptional<FCsvDeclaredStat> CsvStat;
+	#endif
 
 	private:
-		struct FStatCategory_Stats
-		{
-		#if STATS
-			FAnsiString const GroupName;
-			FString     const GroupDesc;
-		#endif
-
-			FStatCategory_Stats(FQueue Queue);
-		};
-
-		struct FStatCategory_Csv
-		{
-		#if CSV_PROFILER_STATS
-			FCsvCategory const Csv;
-		#endif
-
-			FStatCategory_Csv(FQueue Queue);
-		};
+	#if STATS
+		static FString GetIDString(FQueue Queue, bool bFriendly);
+		static TCHAR const* GetTypeString(EType Type);
 
 		struct FStatCategory
-			: public FStatCategory_Stats
-			, public FStatCategory_Csv
 		{
+			FAnsiString const GroupName;
+			FString     const GroupDesc;
+
 			FStatCategory(FQueue Queue);
+
+			static TMap<FQueue, TUniquePtr<FStatCategory>> Categories;
+			static FStatCategory& GetCategory(FQueue Queue);
 		};
 
 		struct FStatInstance
@@ -555,32 +549,24 @@ namespace UE::RHI::GPUProfiler
 				FName StatName;
 				TUniquePtr<FDynamicStat> Stat;
 			#endif
-			#if CSV_PROFILER_STATS
-				TOptional<FCsvDeclaredStat> CsvStat;
-			#endif
 			};
 
 			FInner Busy, Wait, Idle;
 		};
 
-		static TMap<FQueue, TUniquePtr<FStatCategory>> Categories;
-		static FStatCategory& GetCategory(FQueue Queue);
-
 		TMap<FQueue, FStatInstance> Instances;
 
-	public:
-		TCHAR const* const Name;
+		FStatInstance::FInner& GetStatInstance(FQueue Queue, EType Type);
+	#endif
 
-		FGPUStat(TCHAR const* Name)
-			: Name(Name)
+	public:
+		FGPUStat(TCHAR const* StatName, TCHAR const* DisplayName)
+			: StatName   (StatName)
+			, DisplayName(DisplayName)
 		{}
 
 	#if STATS
 		TStatId GetStatId(FQueue Queue, EType Type);
-	#endif
-
-	#if CSV_PROFILER_STATS
-		FCsvDeclaredStat& GetCsvStat(FQueue Queue);
 	#endif
 	};
 
@@ -588,7 +574,7 @@ namespace UE::RHI::GPUProfiler
 	struct TGPUStat : public FGPUStat
 	{
 		TGPUStat()
-			: FGPUStat(TNameProvider::GetName())
+			: FGPUStat(TNameProvider::GetStatName(), TNameProvider::GetDisplayName())
 		{}
 	};
 

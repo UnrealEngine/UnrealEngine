@@ -481,18 +481,6 @@ protected:
 	FRHIGPUMask PhysicalGPUMask;
 };
 
-#if WITH_RHI_BREADCRUMBS
-inline FRHIBreadcrumbNode* GetTopBreadcrumbNode(FD3D12CommandContextBase& CommandContext)
-{
-	return CommandContext.GetExecutingCommandList().GetCurrentBreadcrumbRef();
-}
-
-inline FRHIBreadcrumbNode* GetTopBreadcrumbNode(FD3D12CommandContextBase* CommandContext)
-{
-	return CommandContext->GetExecutingCommandList().GetCurrentBreadcrumbRef();
-}
-#endif // WITH_RHI_BREADCRUMBS
-
 // RHI Context type used for graphics and async compute command lists.
 class FD3D12CommandContext : public FD3D12ContextCommon, public FD3D12CommandContextBase, public FD3D12DeviceChild
 {

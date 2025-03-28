@@ -2507,11 +2507,11 @@ namespace RHIValidation
 				Output += TEXT("\t");
 			}
 			FRHIBreadcrumb::FBuffer Buffer;
-			const TCHAR* Str = Node->Name.GetTCHAR(Buffer);
+			const TCHAR* Str = Node->GetTCHAR(Buffer);
 			Output += Str;
 			UE_LOG(LogRHI, Display, TEXT(" ## BC (0x%016p, 0x%08x) [%12s] [%s]: %s")
 				, Node
-				, Node->Name.ID
+				, Node->ID
 				, *GetRHIPipelineName(Pipeline)
 				, bBegin ? TEXT("BEGIN") : TEXT(" END ")
 				, *Output

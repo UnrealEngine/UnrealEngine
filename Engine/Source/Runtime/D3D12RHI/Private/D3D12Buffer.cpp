@@ -91,8 +91,8 @@ void FD3D12CommandContext::CopyBufferRegionChecked(
 )
 {
 #if ENABLE_COPY_BUFFER_REGION_CHECK
-	RHI_BREADCRUMB_CHECK_SHIPPINGF(this, DestOffset + ByteCount <= DestResource->GetDesc().Width, TEXT("Dest byte range out of bounds for: '%s'"), *DestName.ToString());
-	RHI_BREADCRUMB_CHECK_SHIPPINGF(this, SourceOffset + ByteCount <= SourceResource->GetDesc().Width, TEXT("Source byte range out of bounds for: '%s'"), *SourceName.ToString());
+	RHI_BREADCRUMB_CHECK_SHIPPINGF(*this, DestOffset + ByteCount <= DestResource->GetDesc().Width, TEXT("Dest byte range out of bounds for: '%s'"), *DestName.ToString());
+	RHI_BREADCRUMB_CHECK_SHIPPINGF(*this, SourceOffset + ByteCount <= SourceResource->GetDesc().Width, TEXT("Source byte range out of bounds for: '%s'"), *SourceName.ToString());
 #endif // ENABLE_COPY_BUFFER_REGION_CHECK
 	
 	// Pass down callchain

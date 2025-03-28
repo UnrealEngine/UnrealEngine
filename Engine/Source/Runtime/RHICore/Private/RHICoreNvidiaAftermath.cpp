@@ -754,7 +754,7 @@ namespace UE::RHICore::Nvidia::Aftermath
 								FRHIBreadcrumbNode const* Node = static_cast<FRHIBreadcrumbNode const*>(Marker.markerData);
 								Name = Node == FRHIBreadcrumbNode::Sentinel
 									? RootNodeName
-									: Node->Name.GetTCHAR(Buffer);
+									: Node->GetTCHAR(Buffer);
 						#else
 							Name = BreadcrumbsDisabledStr;
 						#endif
@@ -867,7 +867,7 @@ namespace UE::RHICore::Nvidia::Aftermath
 				FRHIBreadcrumb::FBuffer* Buffer = new FRHIBreadcrumb::FBuffer;
 				NameStorage.Add(Buffer);
 
-				TCHAR const* NameStr = Breadcrumb->Name.GetTCHAR(*Buffer);
+				TCHAR const* NameStr = Breadcrumb->GetTCHAR(*Buffer);
 
 				*ResolvedMarkerData = const_cast<TCHAR*>(NameStr);
 				*ResolvedMarkerDataSize = (FCString::Strlen(NameStr) + 1) * sizeof(TCHAR); // Include null terminator

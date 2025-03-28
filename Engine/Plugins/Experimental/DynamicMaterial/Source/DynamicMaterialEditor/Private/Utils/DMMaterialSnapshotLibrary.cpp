@@ -39,7 +39,7 @@ void FDMMaterialShapshotLibrary::RenderMaterialToRenderTarget(UMaterialInterface
 	Canvas->Init(InRenderTarget->SizeX, InRenderTarget->SizeY, nullptr, &RenderCanvas);
 
 	{
-		RHI_BREADCRUMB_EVENT_GAMETHREAD("DrawMaterialToRenderTarget: %s", InRenderTarget->GetFName());
+		RHI_BREADCRUMB_EVENT_GAMETHREAD_F("DrawMaterialToRenderTarget", "DrawMaterialToRenderTarget: %s", InRenderTarget->GetFName());
 
 		ENQUEUE_RENDER_COMMAND(FlushDeferredResourceUpdateCommand)(
 			[RenderTargetResource](FRHICommandListImmediate& RHICmdList)

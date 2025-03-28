@@ -1519,7 +1519,7 @@ void FSkeletalMeshObjectGPUSkin::FSkeletalMeshObjectLOD::UpdateMorphVertexBuffer
 	const bool bUseGPUMorphTargets = UseGPUMorphTargets(FeatureLevel);
 	InMorphVertexBuffer.RecreateResourcesIfRequired(RHICmdList, bUseGPUMorphTargets);
 
-	RHI_BREADCRUMB_EVENT_STAT(RHICmdList, MorphTargets, "MorphUpdate%s_%s_LOD%d LodVertices=%d Batches=%d"
+	RHI_BREADCRUMB_EVENT_STAT_F(RHICmdList, MorphTargets, "MorphUpdate", "MorphUpdate%s_%s_LOD%d LodVertices=%d Batches=%d"
 		, RHI_BREADCRUMB_FORCE_STRING_LITERAL(Mode == EGPUSkinCacheEntryMode::RayTracing ? TEXT("[RT]") : TEXT(""))
 		, OwnerName
 		, LODIndex

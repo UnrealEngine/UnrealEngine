@@ -13,6 +13,8 @@
 #include "RHIPipeline.h"
 #include "MultiGPU.h"
 
+#include <array>
+
 #ifndef WITH_RHI_BREADCRUMBS
 #define WITH_RHI_BREADCRUMBS ((UE_BUILD_DEBUG || UE_BUILD_DEVELOPMENT) || WITH_PROFILEGPU)
 #endif
@@ -79,7 +81,7 @@ namespace UE::RHI::GPUProfiler
 			return PointerHash(Stats.GPUStat);
 		}
 
-#else
+#elif HAS_GPU_STATS
 
 	#if STATS
 		TStatId StatId {};
@@ -131,6 +133,25 @@ namespace UE::RHI::GPUProfiler
 	#endif
 		}
 
+#else
+
+		FRHIBreadcrumbData_Stats() = default;
+
+		bool ShouldComputeStat() const
+		{
+			return false;
+		}
+
+		bool operator == (FRHIBreadcrumbData_Stats const& RHS) const
+		{
+			return true;
+		}
+
+		friend uint32 GetTypeHash(FRHIBreadcrumbData_Stats const& Stats)
+		{
+			return 0;
+		}
+
 #endif
 	};
 
@@ -143,24 +164,15 @@ namespace UE::RHI::GPUProfiler
 		, public FRHIBreadcrumbData_Stats
 	{
 	public:
+		TCHAR const* const StaticName;
 
-	#if RHI_NEW_GPU_PROFILER && HAS_GPU_STATS
-		FRHIBreadcrumbData(ANSICHAR const* InFile, uint32 InLine, UE::RHI::GPUProfiler::FGPUStat* InGPUStat = nullptr)
-			: FRHIBreadcrumbData_Location(InFile, InLine)
-			, FRHIBreadcrumbData_Stats(InGPUStat)
-		{}
-
-	#else
-
-		FRHIBreadcrumbData(ANSICHAR const* File, uint32 Line, TStatId StatId = TStatId(), FName CsvStat = NAME_None)
+		FRHIBreadcrumbData(TCHAR const* StaticName, ANSICHAR const* File, uint32 Line, FRHIBreadcrumbData_Stats&& Stats)
 			: FRHIBreadcrumbData_Location(File, Line)
-			, FRHIBreadcrumbData_Stats(StatId, CsvStat)
+			, FRHIBreadcrumbData_Stats(MoveTemp(Stats))
+			, StaticName(StaticName)
 		{}
-
-	#endif
 	};
 
-	class FRHIBreadcrumb;
 	class FRHIBreadcrumbAllocator;
 	struct FRHIBreadcrumbRange;
 
@@ -204,7 +216,7 @@ namespace UE::RHI::GPUProfiler
 
 	struct FRHIBreadcrumbNode
 	{
-		FRHIBreadcrumb const& Name;
+		RHI_API static std::atomic<uint32> NextID;
 
 	private:
 		FRHIBreadcrumbNode* Parent = Sentinel;
@@ -214,25 +226,26 @@ namespace UE::RHI::GPUProfiler
 	public:
 		FRHIBreadcrumbAllocator* const Allocator = nullptr;
 
-#if DO_CHECK
+		FRHIBreadcrumbData const& Data;
+		uint32 const CPUTraceMarkerID = 0;
+		uint32 const ID;
+
+	#if DO_CHECK
 		// Used to track use of this breadcrumb on each GPU pipeline. Breadcrumbs can only be begun/ended once per pipe.
 		std::atomic<std::underlying_type_t<ERHIPipeline>> BeginPipes = std::underlying_type_t<ERHIPipeline>(ERHIPipeline::None);
-		std::atomic<std::underlying_type_t<ERHIPipeline>> EndPipes = std::underlying_type_t<ERHIPipeline>(ERHIPipeline::None);
-#endif
+		std::atomic<std::underlying_type_t<ERHIPipeline>> EndPipes   = std::underlying_type_t<ERHIPipeline>(ERHIPipeline::None);
+	#endif
 
-		FRHIBreadcrumbNode(FRHIBreadcrumbAllocator& Allocator, FRHIBreadcrumb const& Name)
-			: Name(Name)
-			, Allocator(&Allocator)
+		FRHIBreadcrumbNode(FRHIBreadcrumbData const& Data, FRHIBreadcrumbAllocator& Allocator)
+			: Allocator(&Allocator)
+			, Data(Data)
+			, ID(NextID.fetch_add(1, std::memory_order_relaxed) | 0x80000000) // Set the top bit to avoid collision with zero (i.e. "no breadcrumb")
 		{}
-
-		FRHIBreadcrumbNode* GetParent() const
-		{
-			return Parent;
-		}
 
 		FRHIBreadcrumbNode*      & GetNextPtr(ERHIPipeline Pipeline)       { return NextPtrs[GetRHIPipelineIndex(Pipeline)]; }
 		FRHIBreadcrumbNode* const& GetNextPtr(ERHIPipeline Pipeline) const { return NextPtrs[GetRHIPipelineIndex(Pipeline)]; }
 
+		FRHIBreadcrumbNode* GetParent() const { return Parent; }
 		inline void SetParent(FRHIBreadcrumbNode* Node);
 
 		inline void BeginCPU() const;
@@ -262,13 +275,48 @@ namespace UE::RHI::GPUProfiler
 		// that haven't been attached to the root yet, specifically to be distinct from nullptr which is the root.
 		static RHI_API FRHIBreadcrumbNode* const Sentinel;
 
-	private:
-		// Constructor for the sentinel value
-		FRHIBreadcrumbNode();
-		static FRHIBreadcrumbNode SentinelNode;
+		// The maximum length of a breadcrumb string, including the null terminator.
+		static constexpr uint32 MaxLength = 128;
 
+		struct FBuffer
+		{
+			TCHAR Data[MaxLength];
+		};
+
+		virtual TCHAR const* GetTCHAR(FBuffer& Buffer) const = 0;
+
+		TCHAR const* GetTCHARNoFormat() const
+		{
+			return Data.StaticName;
+		}
+
+	protected:
+		// Constructor for the sentinel value
+		FRHIBreadcrumbNode(FRHIBreadcrumbData const& Data);
 		friend struct FRHIBreadcrumbList;
+
+		void CreateTraceMarkers()
+		{
+		#if RHI_BREADCRUMBS_EMIT_CPU
+			if (TRACE_CPUPROFILER_EVENT_MANUAL_IS_ENABLED())
+			{
+				FRHIBreadcrumbNode::FBuffer Buffer;
+				TCHAR const* Str = GetTCHAR(Buffer);
+				const_cast<uint32&>(CPUTraceMarkerID) = FCpuProfilerTrace::OutputDynamicEventType(Str
+			#if RHI_BREADCRUMBS_EMIT_LOCATION
+					, Data.File, Data.Line
+			#endif
+				);
+			}
+		#endif
+		}
 	};
+
+	// Typedef for backwards compatibility. The FRHIBreadcrumb and FRHIBreadcrumbNode have been merged into one type.
+	using FRHIBreadcrumb = FRHIBreadcrumbNode;
+
+	template <typename TDesc, typename... TValues>
+	using TRHIBreadcrumbInitializer = std::tuple<TDesc const*, std::tuple<TValues...>>;
 
 	class FRHIBreadcrumbAllocatorArray : public TArray<TSharedRef<class FRHIBreadcrumbAllocator>, TInlineAllocator<2>>
 	{
@@ -278,34 +326,33 @@ namespace UE::RHI::GPUProfiler
 
 	class FRHIBreadcrumbAllocator : public TSharedFromThis<FRHIBreadcrumbAllocator>
 	{
-		template <typename...>
-		friend class TRHIBreadcrumb;
 		friend FRHIBreadcrumbNode;
 
 		FMemStackBase Inner;
 		FRHIBreadcrumbAllocatorArray Parents;
 
-		template <typename TType, typename... TArgs>
-		TType* Alloc(TArgs&&... Args)
-		{
-			return new (Inner.Alloc(sizeof(TType), alignof(TType))) TType(Forward<TArgs>(Args)...);
-		}
-
 	public:
 		FRHIBreadcrumbAllocatorArray const& GetParents() const { return Parents; }
 
-		template<size_t N, typename... TArgs>
-		inline FRHIBreadcrumbNode* AllocBreadcrumb(FRHIBreadcrumbData&& Stat, TCHAR const(&FormatString)[N], TArgs&&... Args);
+		template <typename TType, typename... TArgs>
+		TType* Alloc(TArgs&&... Args)
+		{
+			static_assert(std::is_trivially_destructible<TType>::value, "Only trivially destructable types may be used with the RHI breadcrumb allocator.");
+			return new (Inner.Alloc(sizeof(TType), alignof(TType))) TType(Forward<TArgs>(Args)...);
+		}
 
-		inline void* Alloc(uint32 Size, uint32 Align)
+		void* Alloc(uint32 Size, uint32 Align)
 		{
 			return Inner.Alloc(Size, Align);
 		}
 
-#if ENABLE_RHI_VALIDATION
+		template <typename TDesc, typename... TValues>
+		inline FRHIBreadcrumbNode* AllocBreadcrumb(TRHIBreadcrumbInitializer<TDesc, TValues...> const& Args);
+
+	#if ENABLE_RHI_VALIDATION
 		// Used by RHI validation for circular reference detection.
 		bool bVisited = false;
-#endif
+	#endif
 	};
 
 	inline void FRHIBreadcrumbAllocatorArray::AddUnique(FRHIBreadcrumbAllocator* Allocator)
@@ -566,55 +613,7 @@ namespace UE::RHI::GPUProfiler
 			return HashCombineFast(GetTypeHash(Range.First), GetTypeHash(Range.Last));
 		}
 	};
-
-	class FRHIBreadcrumb
-	{
-		RHI_API static std::atomic<uint32> NextID;
-
-	protected:
-		FRHIBreadcrumb(FRHIBreadcrumbData&& Data)
-			: ID(NextID.fetch_add(1, std::memory_order_relaxed) | 0x80000000) // Set the top bit to avoid collision with zero (i.e. "no breadcrumb")
-			, Data(Data)
-		{}
-
-		FRHIBreadcrumb(FRHIBreadcrumb const&) = delete;
-		FRHIBreadcrumb(FRHIBreadcrumb&&) = delete;
-
-	public:
-		uint32 const ID;
-		FRHIBreadcrumbData const Data;
-
-#if RHI_BREADCRUMBS_EMIT_CPU
-		uint32 const CPUTraceMarkerID = 0;
-#endif
-
-		void CreateTraceMarkers()
-		{
-#if RHI_BREADCRUMBS_EMIT_CPU
-			if (TRACE_CPUPROFILER_EVENT_MANUAL_IS_ENABLED())
-			{
-				FBuffer Buffer;
-				TCHAR const* Str = GetTCHAR(Buffer);
-				const_cast<uint32&>(CPUTraceMarkerID) = FCpuProfilerTrace::OutputDynamicEventType(Str
-			#if RHI_BREADCRUMBS_EMIT_LOCATION
-					, Data.File, Data.Line
-			#endif
-				);
-			}
-#endif
-		}
-
-		// The maximum length of a breadcrumb string, including the null terminator.
-		static constexpr uint32 MaxLength = 128;
-
-		struct FBuffer
-		{
-			TCHAR Data[MaxLength];
-		};
-		virtual TCHAR const* GetTCHAR(FBuffer& Storage) const = 0;
-		virtual TCHAR const* GetTCHARNoFormat() const = 0;
-	};
-
+	
 	inline void FRHIBreadcrumbNode::SetParent(FRHIBreadcrumbNode* Node)
 	{
 		check(Parent == nullptr || Parent == FRHIBreadcrumbNode::Sentinel);
@@ -628,27 +627,27 @@ namespace UE::RHI::GPUProfiler
 
 	inline void FRHIBreadcrumbNode::BeginCPU() const
 	{
-#if RHI_BREADCRUMBS_EMIT_CPU
-		if (Name.CPUTraceMarkerID)
+	#if RHI_BREADCRUMBS_EMIT_CPU
+		if (CPUTraceMarkerID)
 		{
-			FCpuProfilerTrace::OutputBeginEvent(Name.CPUTraceMarkerID);
+			FCpuProfilerTrace::OutputBeginEvent(CPUTraceMarkerID);
 		}
-#endif
+	#endif
 	}
 
 	inline void FRHIBreadcrumbNode::EndCPU() const
 	{
-#if RHI_BREADCRUMBS_EMIT_CPU
-		if (Name.CPUTraceMarkerID)
+	#if RHI_BREADCRUMBS_EMIT_CPU
+		if (CPUTraceMarkerID)
 		{
 			FCpuProfilerTrace::OutputEndEvent();
 		}
-#endif
+	#endif
 	}
 
 	inline void FRHIBreadcrumbNode::WalkIn(FRHIBreadcrumbNode* Node)
 	{
-#if RHI_BREADCRUMBS_EMIT_CPU
+	#if RHI_BREADCRUMBS_EMIT_CPU
 		if (TRACE_CPUPROFILER_EVENT_MANUAL_IS_ENABLED())
 		{
 			auto Recurse = [](FRHIBreadcrumbNode* Current, auto& Recurse) -> void
@@ -661,12 +660,12 @@ namespace UE::RHI::GPUProfiler
 			};
 			Recurse(Node, Recurse);
 		}
-#endif
+	#endif
 	}
 
 	inline void FRHIBreadcrumbNode::WalkOut(FRHIBreadcrumbNode* Node)
 	{
-#if RHI_BREADCRUMBS_EMIT_CPU
+	#if RHI_BREADCRUMBS_EMIT_CPU
 		if (TRACE_CPUPROFILER_EVENT_MANUAL_IS_ENABLED())
 		{
 			while (Node && Node != Sentinel)
@@ -675,202 +674,385 @@ namespace UE::RHI::GPUProfiler
 				Node = Node->GetParent();
 			}
 		}
-#endif
+	#endif
 	}
 
-	// Generic copy-by-value
-	template <typename T>
-	struct TRHIBreadcrumbValue
+	namespace UE::RHI::Breadcrumbs::Private
 	{
-		static_assert(!(std::is_same_v<T, TCHAR*> || std::is_same_v<T, TCHAR const*>),
-			"Do not use raw TCHAR pointers with RHI breadcrumbs. Pass the FString, FName, or string literal instead. If you are certain your TCHAR pointer is a string literal "
-			"(e.g. from a function returning a literal) and you cannot pass that literal directly to an RHI breadcrumb, use the RHI_BREADCRUMB_FORCE_STRING_LITERAL macro to silence "
-			"this static assert. Incorrect use of RHI_BREADCRUMB_FORCE_STRING_LITERAL will lead to use-after-free, as only the raw pointer is retained by the breadcrumb."
-		);
+		// Replacement for std::remove_cvref, since this isn't available until C++20.
+		template <typename T>
+		using TRemoveCVRef = std::remove_cv_t<std::remove_reference_t<T>>;
 
-		T Value;
-		TRHIBreadcrumbValue(T const& Value)
-			: Value(Value)
-		{}
+		// Used to control the static_asserts below.
+		template <typename...>
+		struct TFalse { static constexpr bool Value = false; };
 
-		struct FConvert
+		//
+		// The TValue types are used to capture and store vararg format values in RHI breadcrumbs. Capturing values like this means we can avoid the string
+		// formatting cost until we actually need the final string (e.g. we're emitting breadcrumbs to an external profiler, we're running 'profilegpu' etc.).
+		// 
+		// The inner FConvert type is used to prepare the TValue when calling FCString::Snprintf to generate the final breadcrumb string.
+		// 
+		// This base definition catches all integer, float and enum values.
+		//
+		template <typename T>
+		struct TValue
 		{
-			T const& Inner;
-			FConvert(TRHIBreadcrumbValue const& Value)
-				: Inner(Value.Value)
-			{}
-		};
-	};
+			static constexpr bool bValidType = std::is_integral_v<T> || std::is_floating_point_v<T> || std::is_enum_v<T>;
 
-	// String literal - keep the string pointer
-	template <size_t N>
-	struct TRHIBreadcrumbValue<TCHAR[N]>
-	{
-		TCHAR const* Value;
+			T const Value;
 
-		TRHIBreadcrumbValue(TCHAR const* Value)
-			: Value(Value)
-		{}
-
-		struct FConvert
-		{
-			TCHAR const* Inner;
-			FConvert(TRHIBreadcrumbValue const& Value)
-				: Inner(Value.Value)
-			{}
-		};
-	};
-
-	// FName - keep the FName itself and defer resolving
-	template <>
-	struct TRHIBreadcrumbValue<FName>
-	{
-		FName Value;
-		TRHIBreadcrumbValue(FName const& Value)
-			: Value(Value)
-		{}
-
-		struct FConvert
-		{
-			TCHAR Inner[FRHIBreadcrumb::MaxLength];
-			FConvert(TRHIBreadcrumbValue const& Name)
+			template <typename TArg>
+			TValue(TArg const& Value)
+				: Value(Value)
 			{
-				Name.Value.ToStringTruncate(Inner);
+				static_assert(bValidType || TFalse<TArg>::Value, "Type is not compatible with RHI breadcrumbs.");
 			}
-		};
-	};
 
-	// FDebugName - keep the FDebugName itself and defer resolving
-	template <>
-	struct TRHIBreadcrumbValue<FDebugName>
-	{
-		FDebugName Value;
-		TRHIBreadcrumbValue(FDebugName const& Value)
-			: Value(Value)
-		{}
-
-		struct FConvert
-		{
-			TCHAR Inner[FRHIBreadcrumb::MaxLength];
-			FConvert(TRHIBreadcrumbValue const& Name)
+			struct FConvert
 			{
-				Name.Value.ToStringTruncate(Inner);
-			}
-		};
-	};
-
-	// FString - Take an immediate copy of the string. Total length is limited by fixed buffer size.
-	template <>
-	struct TRHIBreadcrumbValue<FString>
-	{
-		TCHAR Buffer[FRHIBreadcrumb::MaxLength];
-		TRHIBreadcrumbValue(FString const& Value)
-		{
-			FCString::Strncpy(Buffer, *Value, UE_ARRAY_COUNT(Buffer));
-		}
-
-		struct FConvert
-		{
-			TCHAR const* Inner;
-			FConvert(TRHIBreadcrumbValue const& String)
-				: Inner(String.Buffer)
-			{}
-		};
-	};
-
-	// Breadcrumb implementation for printf formatted names
-	template <typename... TArgs>
-	class TRHIBreadcrumb final : public FRHIBreadcrumb
-	{
-		friend FRHIBreadcrumbAllocator;
-
-		TCHAR const* FormatString;
-		std::tuple<TRHIBreadcrumbValue<TArgs>...> Values;
-
-		template <size_t... Indices>
-		void ToStringImpl(FBuffer& Buffer, std::index_sequence<Indices...>) const
-		{
-			// Perform type conversions (call ToString() on FName etc)
-			std::tuple<typename TRHIBreadcrumbValue<TArgs>::FConvert...> Converted
-			{
-				std::get<Indices>(Values)...
+				T const& Inner;
+				FConvert(TValue const& Value)
+					: Inner(Value.Value)
+				{}
 			};
-
-			FCString::Snprintf(
-				  Buffer.Data
-				, UE_ARRAY_COUNT(Buffer.Data)
-				, reinterpret_cast<TCHAR const(&)[1]>(*FormatString) // Cast hack to workaround static_assert in Snprintf checking for a string literal. 
-				, (std::get<Indices>(Converted).Inner)...
-			);
-		}
-
-		TRHIBreadcrumb(TRHIBreadcrumb const& Other) = delete;
-
-	public:
-		TRHIBreadcrumb(FRHIBreadcrumbData&& Data, TCHAR const* FormatString, TArgs const&... Args)
-			: FRHIBreadcrumb(MoveTemp(Data))
-			, FormatString(FormatString)
-			, Values(Args...)
-		{
-			CreateTraceMarkers();
-		}
-
-		virtual TCHAR const* GetTCHAR(FBuffer& Buffer) const override
-		{
-			ToStringImpl(Buffer, std::make_index_sequence<sizeof...(TArgs)>{});
-			return Buffer.Data;
-		}
-
-		virtual TCHAR const* GetTCHARNoFormat() const override
-		{
-			return FormatString;
-		}
-	};
-
-	// Breadcrumb implementation for string literals
-	template <>
-	class TRHIBreadcrumb<> final : public FRHIBreadcrumb
-	{
-		friend FRHIBreadcrumbAllocator;
-
-		TCHAR const* StringLiteral;
-
-		TRHIBreadcrumb(TRHIBreadcrumb const& Other) = delete;
-
-	public:
-		TRHIBreadcrumb(FRHIBreadcrumbData&& Data, TCHAR const* StringLiteral)
-			: FRHIBreadcrumb(MoveTemp(Data))
-			, StringLiteral(StringLiteral)
-		{
-			CreateTraceMarkers();
-		}
-
-		virtual TCHAR const* GetTCHAR(FBuffer&) const override
-		{
-			return StringLiteral;
-		}
-
-		virtual TCHAR const* GetTCHARNoFormat() const override
-		{
-			return StringLiteral;
-		}
-	};
-
-	template<size_t N, typename... TArgs>
-	inline FRHIBreadcrumbNode* FRHIBreadcrumbAllocator::AllocBreadcrumb(FRHIBreadcrumbData&& Data, TCHAR const(&FormatString)[N], TArgs&&... Args)
-	{
-		struct FStorage
-		{
-			TRHIBreadcrumb<std::decay_t<TArgs>...> Name;
-			FRHIBreadcrumbNode Node;
-
-			FStorage(FRHIBreadcrumbAllocator& Allocator, FRHIBreadcrumbData&& Data, TCHAR const(&FormatString)[N], TArgs&&... Args)
-				: Name(MoveTemp(Data), FormatString, Forward<TArgs>(Args)...)
-				, Node(Allocator, Name)
-			{}
 		};
 
-		return &Alloc<FStorage>(*this, MoveTemp(Data), FormatString, Forward<TArgs>(Args)...)->Node;
+		// Disallow all pointer types. Provide a specific assert message for TCHAR pointers.
+		template <typename T>
+		struct TValue<T*>
+		{
+			static constexpr bool bValidType = false;
+
+			template <typename... TArgs>
+			TValue(TArgs&&...)
+			{
+				if constexpr (std::is_same_v<std::remove_const_t<T>, TCHAR>)
+				{
+					static_assert(TFalse<TArgs...>::Value,
+						"Do not use raw TCHAR pointers with RHI breadcrumbs. Pass the FString, FName, or string literal instead. If you are certain your TCHAR pointer is a string literal "
+						"(e.g. from a function returning a literal) and you cannot pass that literal directly to an RHI breadcrumb, use the RHI_BREADCRUMB_FORCE_STRING_LITERAL macro to silence "
+						"this static assert. Incorrect use of RHI_BREADCRUMB_FORCE_STRING_LITERAL will lead to use-after-free, as only the raw pointer is retained by the breadcrumb."
+					);
+				}
+				else
+				{			
+					static_assert(TFalse<TArgs...>::Value, "RHI breadcrumbs do not support arbitrary pointer types.");
+				}
+			}
+
+			struct FConvert
+			{
+				uint32 Inner;
+				template <typename... TArgs>
+				FConvert(TArgs&&...)
+					: Inner(0)
+				{}
+			};
+		};
+
+		// String literal - keep the string pointer
+		template <size_t N>
+		struct TValue<TCHAR[N]>
+		{
+			static constexpr bool bValidType = true;
+
+			TCHAR const(&Value)[N];
+
+			TValue(TCHAR const(&Value)[N])
+				: Value(Value)
+			{}
+
+			struct FConvert
+			{
+				TCHAR const(&Inner)[N];
+				FConvert(TValue const& Value)
+					: Inner(Value.Value)
+				{}
+			};
+		};
+
+		// FName - keep the FName itself and defer resolving
+		template <>
+		struct TValue<FName>
+		{
+			static constexpr bool bValidType = true;
+
+			FName Value;
+			TValue(FName const& Value)
+				: Value(Value)
+			{}
+
+			struct FConvert
+			{
+				TCHAR Inner[FRHIBreadcrumb::MaxLength];
+				FConvert(TValue const& Name)
+				{
+					Name.Value.ToStringTruncate(Inner);
+				}
+			};
+		};
+
+		// FDebugName - keep the FDebugName itself and defer resolving
+		template <>
+		struct TValue<FDebugName>
+		{
+			static constexpr bool bValidType = true;
+
+			FDebugName Value;
+			TValue(FDebugName const& Value)
+				: Value(Value)
+			{}
+
+			struct FConvert
+			{
+				TCHAR Inner[FRHIBreadcrumb::MaxLength];
+				FConvert(TValue const& Name)
+				{
+					Name.Value.ToStringTruncate(Inner);
+				}
+			};
+		};
+
+		// FString - Take an immediate copy of the string. Total length is limited by fixed buffer size.
+		template <>
+		struct TValue<FString>
+		{
+			static constexpr bool bValidType = true;
+
+			TCHAR Buffer[FRHIBreadcrumb::MaxLength];
+			TValue(FString const& Value)
+			{
+				FCString::Strncpy(Buffer, *Value, UE_ARRAY_COUNT(Buffer));
+			}
+
+			struct FConvert
+			{
+				TCHAR const* Inner;
+				FConvert(TValue const& String)
+					: Inner(String.Buffer)
+				{}
+			};
+		};
+
+		// Determines if a vararg type is a string literal / value tuple, as defined by RHI_BREADCRUMB_FIELD.
+		template <          typename T> struct TIsField                                   { static constexpr bool Value = false; };
+		template <size_t N, typename T> struct TIsField<std::tuple<TCHAR const(&)[N], T>> { static constexpr bool Value = true;  };
+
+		// Determines the TValue type used to store a vararg value in a breadcrumb. Also unpacks the value type from RHI_BREADCRUMB_FIELD tuples.
+		template <          typename T> struct TGetValueType                                   { using TType = TValue<TRemoveCVRef<T>>; };
+		template <size_t N, typename T> struct TGetValueType<std::tuple<TCHAR const(&)[N], T>> { using TType = TValue<TRemoveCVRef<T>>; };
+
+		// Helper to concatenate index sequences.
+		template <size_t  , typename...  > struct TConcatIndexSequence;
+		template <size_t N, size_t... Seq> struct TConcatIndexSequence<N, std::index_sequence<Seq...>> { using TType = std::index_sequence<N, Seq...>; };
+
+		// Generates a std::index_sequence containing the indices of the RHI_BREADCRUMB_FIELD tuples in a parameter pack.
+		template <size_t N, typename...                       > struct TFindFieldIndices;
+		template <size_t N                                    > struct TFindFieldIndices<N                  > { using TType = std::index_sequence<>; };
+		template <size_t N, typename TFirst, typename... TRest> struct TFindFieldIndices<N, TFirst, TRest...>
+		{
+			using TType = typename std::conditional<TIsField<TFirst>::Value
+				, typename TConcatIndexSequence<N, typename TFindFieldIndices<N + 1, TRest...>::TType>::TType
+				, typename TFindFieldIndices<N + 1, TRest...>::TType
+			>::type;
+		};
+
+		struct FForceNoSprintf {};
+
+		// Infers the size of a string literal character array. Size is zero for any type that is not a string literal.
+		template <typename   > struct TStringLiteralSize                       { static constexpr size_t Value = 0;    };
+		template <size_t Size> struct TStringLiteralSize<TCHAR const(&)[Size]> { static constexpr size_t Value = Size; };
+
+		//
+		// Helper traits for dealing wth varargs values. The std::tuple specializations are for the RHI_BREADCRUMB_FIELD values.
+		//
+		//		- TDescType    : Type passed to the TRHIBreadcrumbDesc template.
+		//		- TValueType   : The under-lying non-reference type of the vararg. Fields are unpacked.
+		//		- TValueRef    : A reference to the TValueType type.
+		//		- ForwardValue : Similar to std::forward, but also unpacks and forwards the value from a std::tuple RHI_BREADCRUMB_FIELD.
+		//
+		template <          class T> struct TFieldTraits                                       { using TDescType = TRemoveCVRef<T>;                                using TValueType = T; using TValueRef = T  ; static TValueRef ForwardValue(auto&& Arg) { return std::forward<TValueRef>(Arg); } };
+		template <          class T> struct TFieldTraits<T& >                                  { using TDescType = TRemoveCVRef<T>;                                using TValueType = T; using TValueRef = T& ; static TValueRef ForwardValue(auto&& Arg) { return std::forward<TValueRef>(Arg); } };
+		template <          class T> struct TFieldTraits<T&&>                                  { using TDescType = TRemoveCVRef<T>;                                using TValueType = T; using TValueRef = T&&; static TValueRef ForwardValue(auto&& Arg) { return std::forward<TValueRef>(Arg); } };
+		template <size_t N, class T> struct TFieldTraits<std::tuple<TCHAR const(&)[N], T  >&&> { using TDescType = std::tuple<TCHAR const(&)[N], TRemoveCVRef<T>>; using TValueType = T; using TValueRef = T  ; static TValueRef ForwardValue(auto&& Arg) { return std::forward<TValueRef>(std::get<1>(Arg)); } };
+		template <size_t N, class T> struct TFieldTraits<std::tuple<TCHAR const(&)[N], T& >&&> { using TDescType = std::tuple<TCHAR const(&)[N], TRemoveCVRef<T>>; using TValueType = T; using TValueRef = T& ; static TValueRef ForwardValue(auto&& Arg) { return std::forward<TValueRef>(std::get<1>(Arg)); } };
+		template <size_t N, class T> struct TFieldTraits<std::tuple<TCHAR const(&)[N], T&&>&&> { using TDescType = std::tuple<TCHAR const(&)[N], TRemoveCVRef<T>>; using TValueType = T; using TValueRef = T&&; static TValueRef ForwardValue(auto&& Arg) { return std::forward<TValueRef>(std::get<1>(Arg)); } };
+
+		// The breadcrumb macros work with both RHI command lists and RHI contexts. This helper retrieves the relevant RHI command list from both types.
+		static inline FRHIComputeCommandList& GetRHICmdList(FRHIComputeCommandList& RHICmdList);
+		static inline FRHIComputeCommandList& GetRHICmdList(IRHIComputeContext    & RHIContext);
+
+		// Returns the full path string for the breadcrumb currently at the top of the CPU stack,
+		// for either RHI command lists or RHI contexts. Used by the breadcrumb check macros.
+		static inline FString GetSafeBreadcrumbPath(auto&& RHICmdList_Or_RHIContext);
+
+		template <size_t Size, bool bHasVarargs>
+		struct TFormatString
+		{
+			TCHAR const(&FormatString)[Size];
+
+			TFormatString(TCHAR const(&FormatString)[Size])
+				: FormatString(FormatString)
+			{}
+
+		protected:
+			template <typename TValuesTuple, size_t... Indices>
+			TCHAR const* ToStringImpl(TCHAR const* StaticName, FRHIBreadcrumbNode::FBuffer& Buffer, TValuesTuple const& Values, std::index_sequence<Indices...>) const
+			{
+				// Perform type conversions (call ToString() on FName etc)
+				std::tuple<typename std::tuple_element_t<Indices, TValuesTuple>::FConvert...> Converted
+				{
+					std::get<Indices>(Values)...
+				};
+
+				FCString::Snprintf(
+					Buffer.Data
+					, UE_ARRAY_COUNT(Buffer.Data)
+					, FormatString
+					, (std::get<Indices>(Converted).Inner)...
+				);
+
+				return Buffer.Data;
+			}
+		};
+
+		template <>
+		struct TFormatString<0, true>
+		{
+			UE_DEPRECATED(5.6,
+				"Use of the non-\"_F\" versions of the RHI_BREADCRUMB_EVENT family of macros with printf varargs has been deprecated. "
+				"The additional values passed to these macros will be ignored, and the raw printf format string will form the name of the breadcrumb. "
+				"Use the \"_F\" versions of these macros instead (which require both a static name and a format string), or remove the varargs.")
+			TFormatString(std::nullptr_t)
+			{}
+
+			TFormatString(FForceNoSprintf&&)
+			{}
+
+			template <typename TValuesTuple, size_t... Indices>
+			TCHAR const* ToStringImpl(TCHAR const* StaticName, FRHIBreadcrumbNode::FBuffer& Buffer, TValuesTuple const& Values, std::index_sequence<Indices...>) const
+			{
+				if constexpr (std::tuple_size_v<TValuesTuple> == 1)
+				{
+					using TConvert = typename std::tuple_element_t<0, TValuesTuple>::FConvert;
+
+					if constexpr (std::is_same_v<decltype(std::declval<TConvert>().Inner), TCHAR const*>)
+					{
+						// The breadcrumb has no format string, and a single vararg which looks like a null terminated TCHAR const* string pointer.
+						// Just return the pointer directly from the value.
+						return TConvert(std::get<0>(Values)).Inner;
+					}
+					else
+					{
+						return StaticName;
+					}
+				}
+				else
+				{
+					return StaticName;
+				}
+			}
+		};
+
+		template <>
+		struct TFormatString<0, false>
+		{
+			TFormatString(std::nullptr_t)
+			{}
+
+			template <typename TValuesTuple, size_t... Indices>
+			TCHAR const* ToStringImpl(TCHAR const* StaticName, FRHIBreadcrumbNode::FBuffer& Buffer, TValuesTuple const& Values, std::index_sequence<Indices...>) const
+			{
+				return StaticName;
+			}
+		};
+
+		// Returns true if the given args are compatible with RHI breadcrumbs, i.e. they have matching TValue specializations.
+		template <typename... TArgs> struct TIsValidArgs   { static constexpr bool Value = (TGetValueType<typename TFieldTraits<TArgs>::TDescType>::TType::bValidType && ...); };
+		template <                 > struct TIsValidArgs<> { static constexpr bool Value = true; };
+
+		//
+		// Contains the definition of an RHI breadcrumb (i.e. the value types, number and name of fields, etc).
+		// These are instantiated as static objects in RHI_BREADCRUMB_PRIVATE_DEFINE, which is used by the breadcrumb macros.
+		//
+		template <size_t FormatStringSize, typename... TValues>
+		class TRHIBreadcrumbDesc final : public FRHIBreadcrumbData, public TFormatString<FormatStringSize, sizeof...(TValues) != 0>
+		{
+			using TFormatString = TFormatString<FormatStringSize, sizeof...(TValues) != 0>;
+
+			template <typename TTuple, size_t... Indices>
+			static auto ExtractFieldNames(TTuple&& Tuple, std::index_sequence<Indices...>)
+			{
+				return std::array<TCHAR const*, sizeof...(Indices)>
+				{
+					std::get<0>(std::get<Indices>(Tuple))...
+				};
+			}
+
+		public:
+			// Tuple of vararg value types to store in the breadcrumb. Field tuples have been unpacked and the name component discarded.
+			using TValuesTuple = std::tuple<typename TGetValueType<TValues>::TType...>;
+			static constexpr size_t NumValues = sizeof...(TValues);
+
+			// std::index_sequence for all vararg values.
+			using TValuesIndexSequence = std::index_sequence_for<TValues...>;
+
+			// std::index_sequence defining the indices of the tuple field values
+			using TFieldsIndexSequence = typename TFindFieldIndices<0, TValues...>::TType;
+			static constexpr size_t NumFields = TFieldsIndexSequence::size();
+
+			// Array of the string literal field names
+			std::array<TCHAR const*, NumFields> const FieldNames;
+
+			template <typename... TInnerValues>
+			TRHIBreadcrumbDesc(FRHIBreadcrumbData&& BaseData, TFormatString FormatString, TInnerValues&&... Values)
+				: FRHIBreadcrumbData(MoveTemp(BaseData))
+				, TFormatString(FormatString)
+				, FieldNames(ExtractFieldNames(std::forward_as_tuple(Values...), TFieldsIndexSequence()))
+			{}
+
+			TCHAR const* ToString(FRHIBreadcrumbNode::FBuffer& Buffer, TValuesTuple const& Values) const
+			{
+				return TFormatString::ToStringImpl(StaticName, Buffer, Values, TValuesIndexSequence());
+			}
+		};
+
+		// Breadcrumb implementation for printf formatted names
+		// Privately inherit from the TValuesTuple to use empty-base-class optimization for breadcrumbs with no varargs.
+		template <typename TDesc>
+		class TRHIBreadcrumb final : public FRHIBreadcrumbNode, private TDesc::TValuesTuple
+		{
+			friend FRHIBreadcrumbAllocator;
+			friend FRHIBreadcrumbNode;
+
+			TDesc const& Desc;
+
+			TRHIBreadcrumb(TRHIBreadcrumb const&) = delete;
+			TRHIBreadcrumb(TRHIBreadcrumb&&     ) = delete;
+
+		public:
+			template <typename... TValues>
+			TRHIBreadcrumb(FRHIBreadcrumbAllocator& Allocator, TDesc const& Desc, TValues&&... Values)
+				: FRHIBreadcrumbNode(Desc, Allocator)
+				, TDesc::TValuesTuple(Forward<TValues>(Values)...)
+				, Desc(Desc)
+			{
+				CreateTraceMarkers();
+			}
+
+			TCHAR const* GetTCHAR(FBuffer& Buffer) const override
+			{
+				return Desc.ToString(Buffer, *this);
+			}
+
+		private:
+			// Constructor for the sentinel value
+			TRHIBreadcrumb(TDesc const& Desc)
+				: FRHIBreadcrumbNode(Desc)
+				, Desc(Desc)
+			{}
+		};
 	}
 
 	class FRHIBreadcrumbNodeRef
@@ -897,6 +1079,20 @@ namespace UE::RHI::GPUProfiler
 		FRHIBreadcrumbNode* Get() const { return Node; }
 	};
 
+	struct FRHIBreadcrumbScope
+	{
+		FRHIComputeCommandList& RHICmdList;
+		FRHIBreadcrumbNode* const Node;
+
+	private:
+		FRHIBreadcrumbScope(FRHIComputeCommandList& RHICmdList, FRHIBreadcrumbNode* Node);
+
+	public:
+		template <typename TDesc, typename... TValues>
+		inline FRHIBreadcrumbScope(FRHIComputeCommandList& RHICmdList, TRHIBreadcrumbInitializer<TDesc, TValues...>&& Args);
+		inline ~FRHIBreadcrumbScope();
+	};
+
 	//
 	// A helper class to manually create, begin and end a breadcrumb on a given RHI command list.
 	// For use in places where the Begin/End operations are separate, and a scoped breadcrumb event is not appropriate.
@@ -911,124 +1107,126 @@ namespace UE::RHI::GPUProfiler
 		uint32 ThreadId;
 	#endif
 
+		inline FRHIBreadcrumbEventManual(FRHIComputeCommandList& RHICmdList, FRHIBreadcrumbNode* Node);
+
 	public:
-		template<size_t N, typename... TArgs>
-		inline FRHIBreadcrumbEventManual(FRHIComputeCommandList& RHICmdList, FRHIBreadcrumbData&& Data, TCHAR const(&FormatString)[N], TArgs&&... Args);
+		template <typename TDesc, typename... TValues>
+		inline FRHIBreadcrumbEventManual(FRHIComputeCommandList& RHICmdList, TRHIBreadcrumbInitializer<TDesc, TValues...>&& Args);
 
 		inline void End(FRHIComputeCommandList& RHICmdList);
 
 		inline ~FRHIBreadcrumbEventManual();
 	};
 
-	//
-	// A helper class for scoped breadcrumb. Used by the RHI_BREADCRUMB_EVENT macros.
-	//
-	class FRHIBreadcrumbEventScope
-	{
-		FRHIComputeCommandList& RHICmdList;
-		FRHIBreadcrumbNode* const Node;
-		ERHIPipeline const Pipeline;
+	// Private macro used to define a new breadcrumb type. Also forwards the given values through to a returned TRHIBreadcrumbInitializer,
+	// which can then be passed to the constructors for FRHIBreadcrumbScope / FRHIBreadcrumbEventManual, or the allocator AllocBreadcrumb() function.
+	#define RHI_BREADCRUMB_PRIVATE_DEFINE(StaticName, FormatString, ValueType, GPUStat)	\
+		[&](auto&&... Values)															\
+		{																				\
+			using namespace UE::RHI::Breadcrumbs::Private;								\
+																						\
+			TRHIBreadcrumbDesc<															\
+				TStringLiteralSize<decltype(FormatString)>::Value,						\
+				typename TFieldTraits<decltype(Values)>::TDescType...					\
+			> static const Desc(														\
+				  FRHIBreadcrumbData(StaticName, __FILE__, __LINE__, GPUStat)			\
+				, FormatString															\
+				, Values...																\
+			);																			\
+																						\
+			return std::tuple(															\
+				&Desc,																	\
+				std::tuple<typename TFieldTraits<decltype(Values)>::ValueType...>(		\
+					TFieldTraits<decltype(Values)>::ForwardValue(Values)...				\
+				)																		\
+			);																			\
+		}
 
-		FRHIBreadcrumbEventScope(FRHIBreadcrumbEventScope const&) = delete;
-		FRHIBreadcrumbEventScope(FRHIBreadcrumbEventScope&&) = delete;
+	#define RHI_BREADCRUMB_DESC_FORWARD_VALUES(StaticName, FormatString, GPUStat) RHI_BREADCRUMB_PRIVATE_DEFINE(StaticName, FormatString, TValueRef , GPUStat)
+	#define RHI_BREADCRUMB_DESC_COPY_VALUES(   StaticName, FormatString, GPUStat) RHI_BREADCRUMB_PRIVATE_DEFINE(StaticName, FormatString, TValueType, GPUStat)
 
-		template<size_t N, typename... TArgs>
-		inline FRHIBreadcrumbEventScope(FRHIComputeCommandList& InRHICmdList, FRHIBreadcrumbData&& Data, ERHIPipeline InPipeline, bool bCondition, TCHAR const(&FormatString)[N], TArgs&&... Args);
+	#if RHI_NEW_GPU_PROFILER && HAS_GPU_STATS	
+		#define RHI_GPU_STAT_ARGS(StatName) FRHIBreadcrumbData_Stats(&GPUStat_##StatName)
+		#define RHI_GPU_STAT_ARGS_NONE      FRHIBreadcrumbData_Stats(nullptr)
+	#elif HAS_GPU_STATS
+		#define RHI_GPU_STAT_ARGS(StatName) FRHIBreadcrumbData_Stats(GET_STATID(Stat_GPU_##StatName), CSV_STAT_FNAME(StatName))
+		#define RHI_GPU_STAT_ARGS_NONE      FRHIBreadcrumbData_Stats(TStatId(), NAME_None)
+	#else
+		#define RHI_GPU_STAT_ARGS(StatName) FRHIBreadcrumbData_Stats()
+		#define RHI_GPU_STAT_ARGS_NONE      FRHIBreadcrumbData_Stats()
+	#endif
 
-	public:
-		// Top-of-pipe breadcrumb event scope for RHI command lists
-		template<size_t N, typename... TArgs>
-		inline FRHIBreadcrumbEventScope(FRHIComputeCommandList& InRHICmdList, FRHIBreadcrumbData&& Data, bool bCondition, TCHAR const(&FormatString)[N], TArgs&&... Args);
+	// Varargs in breadcrumb macros can be given a name by wrapping them with this macro.
+	// Named fields are exposed to Unreal Insights as metadata on event markers.
+	#define RHI_BREADCRUMB_FIELD(Name, Value) std::forward_as_tuple(TEXT(Name), Value)
 
-		// Bottom-of-pipe breadcrumb event scope for RHI contexts
-		template<size_t N, typename... TArgs>
-		inline FRHIBreadcrumbEventScope(IRHIComputeContext& InRHIContext, FRHIBreadcrumbData&& Data, bool bCondition, TCHAR const(&FormatString)[N], TArgs&&... Args);
+	#define RHI_BREADCRUMB_EVENT_PRIVATE_IMPL(RHICmdList_Or_RHIContext, Stat, Condition, StaticName, Format, ...)\
+		TOptional<FRHIBreadcrumbScope> PREPROCESSOR_JOIN(BreadcrumbScope, __LINE__);							 \
+		do																										 \
+		{																										 \
+			if (Condition)																						 \
+			{																									 \
+				PREPROCESSOR_JOIN(BreadcrumbScope, __LINE__).Emplace(											 \
+					UE::RHI::Breadcrumbs::Private::GetRHICmdList(RHICmdList_Or_RHIContext),						 \
+					RHI_BREADCRUMB_DESC_FORWARD_VALUES(															 \
+						  StaticName																			 \
+						, Format																				 \
+						, Stat																					 \
+					)(__VA_ARGS__)																				 \
+				);																								 \
+			}																									 \
+		} while(false)
 
-		inline ~FRHIBreadcrumbEventScope();
-	};
-
-#if RHI_NEW_GPU_PROFILER
-	#define RHI_GPU_STAT_ARGS(StatName) &GPUStat_##StatName
-#else
-	#define RHI_GPU_STAT_ARGS(StatName) GET_STATID(Stat_GPU_##StatName), CSV_STAT_FNAME(StatName)
-#endif
-
-	#define RHI_BREADCRUMB_EVENT(                 RHICmdList_Or_RHIContext,                  Format, ...) FRHIBreadcrumbEventScope ANONYMOUS_VARIABLE(BreadcrumbEvent)(RHICmdList_Or_RHIContext, FRHIBreadcrumbData(__FILE__, __LINE__), true     , TEXT(Format), ## __VA_ARGS__)
-	#define RHI_BREADCRUMB_EVENT_CONDITIONAL(     RHICmdList_Or_RHIContext,       Condition, Format, ...) FRHIBreadcrumbEventScope ANONYMOUS_VARIABLE(BreadcrumbEvent)(RHICmdList_Or_RHIContext, FRHIBreadcrumbData(__FILE__, __LINE__), Condition, TEXT(Format), ## __VA_ARGS__)
-#if HAS_GPU_STATS
-	#define RHI_BREADCRUMB_EVENT_STAT(            RHICmdList_Or_RHIContext, Stat,            Format, ...) FRHIBreadcrumbEventScope ANONYMOUS_VARIABLE(BreadcrumbEvent)(RHICmdList_Or_RHIContext, FRHIBreadcrumbData(__FILE__, __LINE__, RHI_GPU_STAT_ARGS(Stat)), true     , TEXT(Format), ## __VA_ARGS__)
-	#define RHI_BREADCRUMB_EVENT_CONDITIONAL_STAT(RHICmdList_Or_RHIContext, Stat, Condition, Format, ...) FRHIBreadcrumbEventScope ANONYMOUS_VARIABLE(BreadcrumbEvent)(RHICmdList_Or_RHIContext, FRHIBreadcrumbData(__FILE__, __LINE__, RHI_GPU_STAT_ARGS(Stat)), Condition, TEXT(Format), ## __VA_ARGS__)
-#else
-	#define RHI_BREADCRUMB_EVENT_STAT(            RHICmdList_Or_RHIContext, Stat,            Format, ...) FRHIBreadcrumbEventScope ANONYMOUS_VARIABLE(BreadcrumbEvent)(RHICmdList_Or_RHIContext, FRHIBreadcrumbData(__FILE__, __LINE__), true     , TEXT(Format), ## __VA_ARGS__)
-	#define RHI_BREADCRUMB_EVENT_CONDITIONAL_STAT(RHICmdList_Or_RHIContext, Stat, Condition, Format, ...) FRHIBreadcrumbEventScope ANONYMOUS_VARIABLE(BreadcrumbEvent)(RHICmdList_Or_RHIContext, FRHIBreadcrumbData(__FILE__, __LINE__), Condition, TEXT(Format), ## __VA_ARGS__)
-#endif
+	// Note, the varargs are deprecated and ignored in these macros.
+	#define RHI_BREADCRUMB_EVENT(                             RHICmdList_Or_RHIContext,                  StaticName,         ...) RHI_BREADCRUMB_EVENT_PRIVATE_IMPL(RHICmdList_Or_RHIContext, RHI_GPU_STAT_ARGS_NONE ,      true, TEXT(StaticName),      nullptr, ##__VA_ARGS__)
+	#define RHI_BREADCRUMB_EVENT_CONDITIONAL(                 RHICmdList_Or_RHIContext,       Condition, StaticName,         ...) RHI_BREADCRUMB_EVENT_PRIVATE_IMPL(RHICmdList_Or_RHIContext, RHI_GPU_STAT_ARGS_NONE , Condition, TEXT(StaticName),      nullptr, ##__VA_ARGS__)
+	#define RHI_BREADCRUMB_EVENT_STAT(                        RHICmdList_Or_RHIContext, Stat,            StaticName,         ...) RHI_BREADCRUMB_EVENT_PRIVATE_IMPL(RHICmdList_Or_RHIContext, RHI_GPU_STAT_ARGS(Stat),      true, TEXT(StaticName),      nullptr, ##__VA_ARGS__)
+	#define RHI_BREADCRUMB_EVENT_CONDITIONAL_STAT(            RHICmdList_Or_RHIContext, Stat, Condition, StaticName,         ...) RHI_BREADCRUMB_EVENT_PRIVATE_IMPL(RHICmdList_Or_RHIContext, RHI_GPU_STAT_ARGS(Stat), Condition, TEXT(StaticName),      nullptr, ##__VA_ARGS__)
+													          
+	// Format versions of the breadcrumb macros.	          
+	#define RHI_BREADCRUMB_EVENT_F(                           RHICmdList_Or_RHIContext,                  StaticName, Format, ...) RHI_BREADCRUMB_EVENT_PRIVATE_IMPL(RHICmdList_Or_RHIContext, RHI_GPU_STAT_ARGS_NONE ,      true, TEXT(StaticName), TEXT(Format), ##__VA_ARGS__)
+	#define RHI_BREADCRUMB_EVENT_CONDITIONAL_F(               RHICmdList_Or_RHIContext,       Condition, StaticName, Format, ...) RHI_BREADCRUMB_EVENT_PRIVATE_IMPL(RHICmdList_Or_RHIContext, RHI_GPU_STAT_ARGS_NONE , Condition, TEXT(StaticName), TEXT(Format), ##__VA_ARGS__)
+	#define RHI_BREADCRUMB_EVENT_STAT_F(                      RHICmdList_Or_RHIContext, Stat,            StaticName, Format, ...) RHI_BREADCRUMB_EVENT_PRIVATE_IMPL(RHICmdList_Or_RHIContext, RHI_GPU_STAT_ARGS(Stat),      true, TEXT(StaticName), TEXT(Format), ##__VA_ARGS__)
+	#define RHI_BREADCRUMB_EVENT_CONDITIONAL_STAT_F(          RHICmdList_Or_RHIContext, Stat, Condition, StaticName, Format, ...) RHI_BREADCRUMB_EVENT_PRIVATE_IMPL(RHICmdList_Or_RHIContext, RHI_GPU_STAT_ARGS(Stat), Condition, TEXT(StaticName), TEXT(Format), ##__VA_ARGS__)
 
 	// Used only for back compat with SCOPED_DRAW_EVENTF
-	#define RHI_BREADCRUMB_EVENT_STR_DEPRECATED(            RHICmdList_Or_RHIContext,            Format, ...) FRHIBreadcrumbEventScope ANONYMOUS_VARIABLE(BreadcrumbEvent)(RHICmdList_Or_RHIContext, FRHIBreadcrumbData(__FILE__, __LINE__), true     , Format, ## __VA_ARGS__)
-	#define RHI_BREADCRUMB_EVENT_CONDITIONAL_STR_DEPRECATED(RHICmdList_Or_RHIContext, Condition, Format, ...) FRHIBreadcrumbEventScope ANONYMOUS_VARIABLE(BreadcrumbEvent)(RHICmdList_Or_RHIContext, FRHIBreadcrumbData(__FILE__, __LINE__), Condition, Format, ## __VA_ARGS__)
+	#define RHI_BREADCRUMB_EVENT_F_STR_DEPRECATED(            RHICmdList_Or_RHIContext,                  StaticName, Format, ...) RHI_BREADCRUMB_EVENT_PRIVATE_IMPL(RHICmdList_Or_RHIContext, RHI_GPU_STAT_ARGS_NONE ,      true, TEXT(StaticName),      Format , ##__VA_ARGS__)
+	#define RHI_BREADCRUMB_EVENT_F_CONDITIONAL_STR_DEPRECATED(RHICmdList_Or_RHIContext,       Condition, StaticName, Format, ...) RHI_BREADCRUMB_EVENT_PRIVATE_IMPL(RHICmdList_Or_RHIContext, RHI_GPU_STAT_ARGS_NONE , Condition, TEXT(StaticName),      Format , ##__VA_ARGS__)
 
-	static FString GetSafeBreadcrumbPath(FRHIBreadcrumbNode* Node)
-	{
-		return Node ? Node->GetFullPath() : TEXT("NoBreadcrumb");
-	}
+	// Log and check macros that include the current breadcrumb path
+	#define RHI_BREADCRUMB_LOG(   RHICmdList_Or_RHIContext,            CategoryName, Verbosity, Format, ...) UE_LOG(            CategoryName, Verbosity, Format TEXT("\nBreadcrumbs: %s"), ##__VA_ARGS__, *UE::RHI::Breadcrumbs::Private::GetSafeBreadcrumbPath(RHICmdList_Or_RHIContext))
+	#define RHI_BREADCRUMB_CLOG(  RHICmdList_Or_RHIContext, Condition, CategoryName, Verbosity, Format, ...) UE_CLOG(Condition, CategoryName, Verbosity, Format TEXT("\nBreadcrumbs: %s"), ##__VA_ARGS__, *UE::RHI::Breadcrumbs::Private::GetSafeBreadcrumbPath(RHICmdList_Or_RHIContext))
+	#define RHI_BREADCRUMB_CHECKF(RHICmdList_Or_RHIContext, Condition,                          Format, ...) checkf( Condition,                          Format TEXT("\nBreadcrumbs: %s"), ##__VA_ARGS__, *UE::RHI::Breadcrumbs::Private::GetSafeBreadcrumbPath(RHICmdList_Or_RHIContext))
 
-#if DO_CHECK
-	#define RHI_BREADCRUMB_CHECKF(RHICmdList, Condition, Format, ...) \
-	{ \
-		if(UNLIKELY(!(Condition))) \
-		{ \
-			if (FDebug::CheckVerifyFailedImpl2(#Condition, __FILE__, __LINE__, Format TEXT("\nBreadcrumbs: %s"), ##__VA_ARGS__, *GetSafeBreadcrumbPath(GetTopBreadcrumbNode(RHICmdList)))) \
-			{ \
-				PLATFORM_BREAK(); \
-			} \
-			CA_ASSUME(false); \
-		} \
-	}
-#else // DO_CHECK
-	#define RHI_BREADCRUMB_CHECKF(RHICmdList, Condition, Format, ...)
-#endif // DO_CHECK
-
-	#define RHI_BREADCRUMB_CHECK(RHICmdList, Condition) RHI_BREADCRUMB_CHECKF(RHICmdList, Condition, TEXT(""))
-
-	#define RHI_BREADCRUMB_CLOG(RHICmdList, Condition, Log, Severity, Format, ...) \
-	{ \
-		if(UNLIKELY(Condition)) \
-		{ \
-			UE_LOG(Log, Severity, Format TEXT("\nBreadcrumbs: %s"), ##__VA_ARGS__, *GetSafeBreadcrumbPath(GetTopBreadcrumbNode(RHICmdList))); \
-		} \
-	}
-
-	#define RHI_BREADCRUMB_LOG(RHICmdList, Log, Severity, Format, ...) RHI_BREADCRUMB_CLOG(RHICmdList, true, Log, Severity, Format, ##__VA_ARGS__)
-
-#if DO_CHECK
-	#define RHI_BREADCRUMB_CHECK_SHIPPINGF(RHICmdList, Condition, Format, ...) \
-		RHI_BREADCRUMB_CHECKF(RHICmdList, Condition, Format, ##__VA_ARGS__)
-#else // !DO_CHECK
-	#define RHI_BREADCRUMB_CHECK_SHIPPINGF(RHICmdList, Condition, Format, ...) \
-		RHI_BREADCRUMB_CLOG(RHICmdList, !(Condition), LogRHI, Error, TEXT("Check '%s' failed. ") Format, TEXT(#Condition), ##__VA_ARGS__)
-#endif // !DO_CHECK
-
-	#define RHI_BREADCRUMB_CHECK_SHIPPING(RHICmdList, Condition) RHI_BREADCRUMB_CHECK_SHIPPINGF(RHICmdList, Condition, TEXT(""))
 #else // WITH_RHI_BREADCRUMBS == 0
 
-	#define RHI_BREADCRUMB_EVENT(...)
-	#define RHI_BREADCRUMB_EVENT_STAT(...)
-	#define RHI_BREADCRUMB_EVENT_CONDITIONAL(...)
-	#define RHI_BREADCRUMB_EVENT_CONDITIONAL_STAT(...)
+	#define RHI_BREADCRUMB_FIELD(                             ...)
+	#define RHI_BREADCRUMB_EVENT(                             ...)
+	#define RHI_BREADCRUMB_EVENT_CONDITIONAL(                 ...)
+	#define RHI_BREADCRUMB_EVENT_STAT(                        ...)
+	#define RHI_BREADCRUMB_EVENT_CONDITIONAL_STAT(            ...)
+	#define RHI_BREADCRUMB_EVENT_F(                           ...)
+	#define RHI_BREADCRUMB_EVENT_CONDITIONAL_F(               ...)
+	#define RHI_BREADCRUMB_EVENT_STAT_F(                      ...)
+	#define RHI_BREADCRUMB_EVENT_CONDITIONAL_STAT_F(          ...)
+	#define RHI_BREADCRUMB_EVENT_F_STR_DEPRECATED(            ...)
+	#define RHI_BREADCRUMB_EVENT_F_CONDITIONAL_STR_DEPRECATED(...)
 
-	#define RHI_BREADCRUMB_EVENT_STR_DEPRECATED(...)
-	#define RHI_BREADCRUMB_EVENT_CONDITIONAL_STR_DEPRECATED(...)
-
-	#define RHI_BREADCRUMB_CHECK(...)
-	#define RHI_BREADCRUMB_CHECKF(...)
-
-	#define RHI_BREADCRUMB_CHECK_LOG(...)
-	#define RHI_BREADCRUMB_CHECK_CLOG(...)
-
-	#define RHI_BREADCRUMB_CHECK_SHIPPINGF(...)
-	#define RHI_BREADCRUMB_CHECK_SHIPPING(...)
+	// Log and check macros fall back to regular UE_LOG / check when breadcrumbs are not available
+	#define RHI_BREADCRUMB_LOG(   RHICmdList_Or_RHIContext,            CategoryName, Verbosity, Format, ...) UE_LOG(            CategoryName, Verbosity, Format, ##__VA_ARGS__)
+	#define RHI_BREADCRUMB_CLOG(  RHICmdList_Or_RHIContext, Condition, CategoryName, Verbosity, Format, ...) UE_CLOG(Condition, CategoryName, Verbosity, Format, ##__VA_ARGS__)
+	#define RHI_BREADCRUMB_CHECKF(RHICmdList_Or_RHIContext, Condition,                          Format, ...) checkf( Condition,                          Format, ##__VA_ARGS__)
 
 #endif
+
+#if DO_CHECK
+	#define RHI_BREADCRUMB_CHECK_SHIPPINGF(RHICmdList_Or_RHIContext, Condition, Format, ...) RHI_BREADCRUMB_CHECKF(RHICmdList_Or_RHIContext, Condition, Format, ##__VA_ARGS__)
+#else
+	#define RHI_BREADCRUMB_CHECK_SHIPPINGF(RHICmdList_Or_RHIContext, Condition, Format, ...) RHI_BREADCRUMB_CLOG(RHICmdList_Or_RHIContext, !(Condition), LogRHI, Error, TEXT("Check '%s' failed. ") Format, TEXT(#Condition), ##__VA_ARGS__)
+#endif
+
+#define RHI_BREADCRUMB_CHECK_SHIPPING(RHICmdList_Or_RHIContext, Condition) RHI_BREADCRUMB_CHECK_SHIPPINGF(RHICmdList_Or_RHIContext, Condition, TEXT(""))
+#define RHI_BREADCRUMB_CHECK(         RHICmdList_Or_RHIContext, Condition) RHI_BREADCRUMB_CHECKF(         RHICmdList_Or_RHIContext, Condition, TEXT(""))
 
 //
 // Used to override the static_assert check for string literals in RHI breadcrumbs. This is required when using
@@ -1038,4 +1236,7 @@ namespace UE::RHI::GPUProfiler
 // 
 // !! DO NOT USE THIS MACRO FOR NON-STRING LITERALS !!
 //
-#define RHI_BREADCRUMB_FORCE_STRING_LITERAL(TCharPointer) reinterpret_cast<TCHAR const(*)[1]>(TCharPointer)
+#define RHI_BREADCRUMB_FORCE_STRING_LITERAL [](auto&& TCharPointer) -> TCHAR const(&)[1]\
+	{																					\
+		return *reinterpret_cast<TCHAR const(*)[1]>(TCharPointer);						\
+	}

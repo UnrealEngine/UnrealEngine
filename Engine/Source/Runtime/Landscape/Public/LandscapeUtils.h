@@ -10,6 +10,7 @@
 #include "Materials/Material.h"
 #include "RenderGraphDefinitions.h"
 #include "RenderGraphEvent.h"
+#include "RenderGraphBuilder.h"
 
 enum EShaderPlatform : uint16;
 class FRDGBuilder;
@@ -184,33 +185,31 @@ public:
 	class FScopedBreadcrumbEvent final
 	{
 	public:
-		template<typename... TArgs>
-		FScopedBreadcrumbEvent(FRDGBuilderRecorder& InRecorder, TArgs&&... InArgs)
+		FScopedBreadcrumbEvent(FRDGBuilderRecorder& InRecorder, TCHAR const* StaticName, FRDGEventName&& EventName)
 			: Recorder(&InRecorder)
 			, RDGEvent(MakeShared<TOptional<TRDGEventScopeGuard<FRDGScope_RHI>>>())
 		{
 			//  We use a shared ptr to create a TOptional<TRDGEventScopeGuard> immediately, then capture this shared ptr in these additional operations' lambdas (so that the object
 			//  continues to live until the closing tag operation)
-			Recorder->EnqueueRDGCommand([
+			Recorder->EnqueueRDGCommand(
+			[
 				RDGEvent = RDGEvent, 
-				Values = std::make_tuple(std::forward<TArgs>(InArgs) ...)
-				](FRDGBuilder& GraphBuilder) mutable
-				{
-					std::apply([RDGEvent, &GraphBuilder](auto&&... InnerArgs)
-						{
-							// Allocate the TOptional<TRDGEventScopeGuard> now in order to insert the tag : 
-							RDGEvent->Emplace(GraphBuilder, ERDGScopeFlags::None, FRHIBreadcrumbData(__FILE__, __LINE__), std::forward<TArgs>(InnerArgs)...);
-						}, Values);
-				});
+				StaticName = StaticName,
+				EventName = MoveTemp(EventName)
+			](FRDGBuilder& GraphBuilder) mutable
+			{
+				// Allocate the TOptional<TRDGEventScopeGuard> now in order to insert the tag : 
+				RDG_EVENT_SCOPE_CONSTRUCT(*RDGEvent, GraphBuilder, true, ERDGScopeFlags::None, RHI_GPU_STAT_ARGS_NONE, StaticName, MoveTemp(EventName));
+			});
 		}
 
 		~FScopedBreadcrumbEvent()
 		{
 			Recorder->EnqueueRDGCommand([RDGEvent = RDGEvent](FRDGBuilder& GraphBuilder)
-				{
-					// Reset the TOptional in order to delete the TRDGEventScopeGuard, which will remove the tag : 
-					RDGEvent->Reset();
-				});
+			{
+				// Reset the TOptional in order to delete the TRDGEventScopeGuard, which will remove the tag : 
+				RDGEvent->Reset();
+			});
 		}
 
 	private:
@@ -221,7 +220,7 @@ public:
 };
 
 #if RDG_EVENTS
-#define RDG_RENDER_COMMAND_RECORDER_BREADCRUMB_EVENT(Recorder, Format, ...) FRDGBuilderRecorder::FScopedBreadcrumbEvent ANONYMOUS_VARIABLE(BreadcrumbEvent)(Recorder, RDG_EVENT_NAME(Format, ##__VA_ARGS__))
+#define RDG_RENDER_COMMAND_RECORDER_BREADCRUMB_EVENT(Recorder, Format, ...) FRDGBuilderRecorder::FScopedBreadcrumbEvent ANONYMOUS_VARIABLE(BreadcrumbEvent)(Recorder, TEXT(Format), RDG_EVENT_NAME(Format, ##__VA_ARGS__))
 #else // RDG_EVENTS
 #define RDG_RENDER_COMMAND_RECORDER_BREADCRUMB_EVENT(Recorder, Format, ...) do { } while(0)
 #endif // !RDG_EVENTS

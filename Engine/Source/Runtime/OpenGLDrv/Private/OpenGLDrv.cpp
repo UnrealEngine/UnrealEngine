@@ -129,7 +129,7 @@ void FOpenGLDynamicRHI::RHIEGLTerminateContext()
 		{
 			if (!NameStr)
 			{
-				NameStr = Breadcrumb->Name.GetTCHAR(Buffer);
+				NameStr = Breadcrumb->GetTCHAR(Buffer);
 			}
 			return NameStr;
 		};

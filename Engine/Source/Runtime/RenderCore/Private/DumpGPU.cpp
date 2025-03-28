@@ -1929,7 +1929,8 @@ public:
 		{
 			if (FRDGScope_RHI const* RHIScope = ParentScope->Get<FRDGScope_RHI>())
 			{
-				bDumpPass = WildcardFilter.IsMatch(RHIScope->Name.GetTCHAR());
+				FRHIBreadcrumb::FBuffer Buffer;
+				bDumpPass = WildcardFilter.IsMatch(RHIScope->GetTCHAR(Buffer));
 			}
 		}
 #endif // RDG_EVENTS
@@ -2594,7 +2595,8 @@ void FRDGBuilder::DumpResourcePassOutputs(const FRDGPass* Pass)
 			{
 				if (FRDGScope_RHI const* RHIScope = ParentScope->Get<FRDGScope_RHI>())
 				{
-					ParentEventScopeNames.Add(MakeShareable(new FJsonValueString(RHIScope->Name.GetTCHAR())));
+					FRHIBreadcrumb::FBuffer Buffer;
+					ParentEventScopeNames.Add(MakeShareable(new FJsonValueString(RHIScope->GetTCHAR(Buffer))));
 				}
 			}
 #endif // RDG_EVENTS

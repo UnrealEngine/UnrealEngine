@@ -58,7 +58,7 @@
 				Size = sizeof( FRHIBreadcrumbNode* );			// pointer size
 			#else
 				// Generate the breadcrumb node name
-				TCHAR const* NameStr = Breadcrumb ? Breadcrumb->Name.GetTCHAR(Buffer) : RootNodeName;
+				TCHAR const* NameStr = Breadcrumb ? Breadcrumb->GetTCHAR(Buffer) : RootNodeName;
 				Ptr = NameStr;
 				Size = (FCString::Strlen(NameStr) + 1) * sizeof(TCHAR);// Include null terminator
 			#endif

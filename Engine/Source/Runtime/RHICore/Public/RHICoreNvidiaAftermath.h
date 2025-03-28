@@ -107,7 +107,7 @@
 				Ptr = Breadcrumb ? Breadcrumb : FRHIBreadcrumbNode::Sentinel;
 			#else
 				// Generate the breadcrumb node name and have Aftermath copy the string.
-				TCHAR const* NameStr = Breadcrumb ? Breadcrumb->Name.GetTCHAR(Buffer) : RootNodeName;
+				TCHAR const* NameStr = Breadcrumb ? Breadcrumb->GetTCHAR(Buffer) : RootNodeName;
 				Ptr = NameStr;
 				Size = (FCString::Strlen(NameStr) + 1) * sizeof(TCHAR);// Include null terminator
 			#endif

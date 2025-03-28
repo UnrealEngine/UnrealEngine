@@ -162,7 +162,7 @@ void FD3D12ContextCommon::BindDiagnosticBuffer(FD3D12RootSignature const* RootSi
 		if (DiagBuffer && UE::RHI::UseGPUCrashBreadcrumbs())
 		{
 			D3D12_GPU_VIRTUAL_ADDRESS Marker = DiagBuffer->GetGPUQueueMarkerIn();
-			WriteMarker(Marker, Breadcrumb->Name.ID, EMarkerType::In);
+			WriteMarker(Marker, Breadcrumb->ID, EMarkerType::In);
 		}
 
 	#if NV_AFTERMATH
@@ -178,7 +178,7 @@ void FD3D12ContextCommon::BindDiagnosticBuffer(FD3D12RootSignature const* RootSi
 		{
 			if (!NameStr)
 			{
-				NameStr = Breadcrumb->Name.GetTCHAR(Buffer);
+				NameStr = Breadcrumb->GetTCHAR(Buffer);
 			}
 			return NameStr;
 		};
@@ -277,7 +277,7 @@ void FD3D12ContextCommon::BindDiagnosticBuffer(FD3D12RootSignature const* RootSi
 		if (DiagBuffer && UE::RHI::UseGPUCrashBreadcrumbs())
 		{
 			D3D12_GPU_VIRTUAL_ADDRESS Marker = DiagBuffer->GetGPUQueueMarkerOut();
-			WriteMarker(Marker, Breadcrumb->Name.ID, EMarkerType::Out);
+			WriteMarker(Marker, Breadcrumb->ID, EMarkerType::Out);
 		}
 	}
 #endif // WITH_RHI_BREADCRUMBS

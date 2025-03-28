@@ -1561,7 +1561,7 @@ bool FMeshDrawCommand::SubmitDraw(
 	FMeshDrawCommandStateCache& RESTRICT StateCache)
 {
 #if WANTS_DRAW_MESH_EVENTS
-	RHI_BREADCRUMB_EVENT_CONDITIONAL(RHICmdList, GShowMaterialDrawEvents != 0, "%s %s (%u instances)"
+	RHI_BREADCRUMB_EVENT_CONDITIONAL_F(RHICmdList, GShowMaterialDrawEvents != 0, "MaterialDrawEvent", "%s %s (%u instances)"
 		, MeshDrawCommand.DebugData.MaterialRenderProxy->GetMaterialName()
 		, MeshDrawCommand.DebugData.ResourceName
 		, MeshDrawCommand.NumInstances * InstanceFactor

@@ -285,47 +285,6 @@ FRDGEventName::FRDGEventName(const TCHAR* EventFormat, ...)
 #endif
 }
 
-#if WITH_RHI_BREADCRUMBS
-FRHIBreadcrumbNode* FRDGEventName::AllocBreadcrumb(FRHIBreadcrumbData&& Data, FRHIBreadcrumbAllocator& Allocator) const
-{
-#if RDG_EVENTS == RDG_EVENTS_STRING_COPY
-
-		if (FormattedEventName.IsEmpty())
-		{
-			TCHAR const* String = EventFormat[0] != 0
-				? EventFormat
-				: TEXT("<unnamed pass>");
-			
-			// Cast hack to force treating EventFormat as a string literal.
-			return Allocator.AllocBreadcrumb(MoveTemp(Data), *reinterpret_cast<TCHAR const(*)[1]>(String));
-		}
-		else
-		{
-			//
-			// Copy the string into the breadcrumb allocator.
-			// This allows us to allocate a literal breadcrumb, since the lifetime of the string copy will be tied to the breadcrumb node itself.
-			//
-			uint32 Size = (FormattedEventName.Len() + 1) * sizeof(FString::ElementType);
-			FString::ElementType* StrCopy = static_cast<FString::ElementType*>(Allocator.Alloc(Size, alignof(FString::ElementType)));
-			FMemory::Memcpy(StrCopy, *FormattedEventName, Size);
-
-			// Cast hack to force treating StrCopy as a string literal.
-			return Allocator.AllocBreadcrumb(MoveTemp(Data), *reinterpret_cast<TCHAR const(*)[1]>(StrCopy));
-		}
-
-#elif RDG_EVENTS >= RDG_EVENTS_STRING_REF
-
-		// Cast hack to force treating EventFormat as a string literal.
-		return Allocator.AllocBreadcrumb(MoveTemp(Data), *reinterpret_cast<TCHAR const(*)[1]>(EventFormat));
-
-#else
-
-		return nullptr;
-
-#endif
-}
-#endif // WITH_RHI_BREADCRUMBS
-
 const TCHAR* FRDGEventName::GetTCHAR() const
 {
 #if RDG_EVENTS == RDG_EVENTS_STRING_COPY
@@ -355,11 +314,12 @@ FString FRDGScope::GetFullPath(FRDGEventName const& PassName)
 {
 	FString Path = PassName.GetTCHAR();
 #if RDG_EVENTS
+	FRHIBreadcrumb::FBuffer Buffer;
 	for (FRDGScope* Current = Parent; Current; Current = Current->Parent)
 	{
 		if (FRDGScope_RHI* RHIScope = Current->Get<FRDGScope_RHI>())
 		{
-			Path = RHIScope->Name.GetTCHAR() / Path;
+			Path = RHIScope->GetTCHAR(Buffer) / Path;
 		}
 	}
 #endif // RDG_EVENTS

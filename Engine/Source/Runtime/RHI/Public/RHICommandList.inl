@@ -154,44 +154,71 @@ inline FRHIResourceReplaceBatcher::~FRHIResourceReplaceBatcher()
 
 #if WITH_RHI_BREADCRUMBS
 
-	// Top-of-pipe breadcrumb event scope for RHI command lists
-	template<size_t N, typename... TArgs>
-	inline FRHIBreadcrumbEventScope::FRHIBreadcrumbEventScope(FRHIComputeCommandList& InRHICmdList, FRHIBreadcrumbData&& Data, bool bCondition, TCHAR const(&FormatString)[N], TArgs&&... Args)
-		: FRHIBreadcrumbEventScope(InRHICmdList, MoveTemp(Data), InRHICmdList.GetPipeline(), bCondition, FormatString, Forward<TArgs>(Args)...)
+	namespace UE::RHI::Breadcrumbs::Private
+	{
+		static inline FRHIComputeCommandList& GetRHICmdList(FRHIComputeCommandList& RHICmdList) { return RHICmdList; }
+		static inline FRHIComputeCommandList& GetRHICmdList(IRHIComputeContext    & RHIContext) { return static_cast<FRHIComputeCommandList&>(RHIContext.GetExecutingCommandList()); }
+
+		static inline FString GetSafeBreadcrumbPath(auto&& RHICmdList_Or_RHIContext)
+		{
+			FRHICommandListBase& RHICmdList = GetRHICmdList(RHICmdList_Or_RHIContext);
+			FRHIBreadcrumbNode* Node = RHICmdList.GetCurrentBreadcrumbRef();
+			return Node ? Node->GetFullPath() : TEXT("NoBreadcrumb");
+		}
+	}
+
+	template <typename TDesc, typename... TValues>
+	inline FRHIBreadcrumbNode* FRHIBreadcrumbAllocator::AllocBreadcrumb(TRHIBreadcrumbInitializer<TDesc, TValues...> const& Args)
+	{
+		TDesc const* Desc = std::get<0>(Args);
+		if (!Desc)
+		{
+			return nullptr;
+		}
+
+		return std::apply([&](auto&&... Values)
+		{
+			return Alloc<UE::RHI::Breadcrumbs::Private::TRHIBreadcrumb<TDesc>>(*this, *Desc, std::forward<decltype(Values)>(Values)...);
+		}, std::get<1>(Args));
+	}
+
+	template <typename TDesc, typename... TValues>
+	inline FRHIBreadcrumbScope::FRHIBreadcrumbScope(FRHIComputeCommandList& RHICmdList, TRHIBreadcrumbInitializer<TDesc, TValues...>&& Args)
+		: FRHIBreadcrumbScope(RHICmdList, RHICmdList.GetBreadcrumbAllocator().AllocBreadcrumb(Args))
 	{}
 
-	// Bottom-of-pipe breadcrumb event scope for RHI contexts
-	template<size_t N, typename... TArgs>
-	inline FRHIBreadcrumbEventScope::FRHIBreadcrumbEventScope(IRHIComputeContext& InRHIContext, FRHIBreadcrumbData&& Data, bool bCondition, TCHAR const(&FormatString)[N], TArgs&&... Args)
-		: FRHIBreadcrumbEventScope(static_cast<FRHIComputeCommandList&>(InRHIContext.GetExecutingCommandList()), MoveTemp(Data), InRHIContext.GetPipeline(), bCondition, FormatString, Forward<TArgs>(Args)...)
-	{}
-
-	template<size_t N, typename... TArgs>
-	inline FRHIBreadcrumbEventScope::FRHIBreadcrumbEventScope(FRHIComputeCommandList& InRHICmdList, FRHIBreadcrumbData&& Data, ERHIPipeline InPipeline, bool bCondition, TCHAR const(&FormatString)[N], TArgs&&... Args)
-		: RHICmdList(InRHICmdList)
-		, Node(bCondition ? RHICmdList.GetBreadcrumbAllocator().AllocBreadcrumb(MoveTemp(Data), FormatString, Forward<TArgs>(Args)...) : nullptr)
-		, Pipeline(InPipeline)
+	inline FRHIBreadcrumbScope::FRHIBreadcrumbScope(FRHIComputeCommandList& RHICmdList, FRHIBreadcrumbNode* Node)
+		: RHICmdList(RHICmdList)
+		, Node(Node)
 	{
 		if (Node)
 		{
 			Node->SetParent(RHICmdList.PersistentState.LocalBreadcrumb);
 			RHICmdList.BeginBreadcrumbCPU(Node, true);
-			RHICmdList.BeginBreadcrumbGPU(Node, Pipeline);
+
+			for (ERHIPipeline Pipeline : MakeFlagsRange(RHICmdList.GetPipelines()))
+			{
+				RHICmdList.BeginBreadcrumbGPU(Node, Pipeline);
+			}
 		}
 	}
 
-	inline FRHIBreadcrumbEventScope::~FRHIBreadcrumbEventScope()
+	inline FRHIBreadcrumbScope::~FRHIBreadcrumbScope()
 	{
 		if (Node)
 		{
-			RHICmdList.EndBreadcrumbGPU(Node, Pipeline);
+			for (ERHIPipeline Pipeline : MakeFlagsRange(RHICmdList.GetPipelines()))
+			{
+				RHICmdList.EndBreadcrumbGPU(Node, Pipeline);
+			}
+
 			RHICmdList.EndBreadcrumbCPU(Node, true);
 		}
 	}
 
-	template<size_t N, typename... TArgs>
-	inline FRHIBreadcrumbEventManual::FRHIBreadcrumbEventManual(FRHIComputeCommandList& RHICmdList, FRHIBreadcrumbData&& Data, TCHAR const(&FormatString)[N], TArgs&&... Args)
-		: Node(RHICmdList.GetBreadcrumbAllocator().AllocBreadcrumb(MoveTemp(Data), FormatString, Forward<TArgs>(Args)...))
+	template <typename TDesc, typename... TValues>
+	inline FRHIBreadcrumbEventManual::FRHIBreadcrumbEventManual(FRHIComputeCommandList& RHICmdList, TRHIBreadcrumbInitializer<TDesc, TValues...>&& Args)
+		: Node(RHICmdList.GetBreadcrumbAllocator().AllocBreadcrumb(Args))
 	#if DO_CHECK
 		, Pipeline(RHICmdList.GetPipeline())
 		, ThreadId(FPlatformTLS::GetCurrentThreadId())

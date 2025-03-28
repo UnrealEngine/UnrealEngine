@@ -57,24 +57,6 @@ class FRDGBuilder
 
 	} AsyncDeleter;
 
-	struct
-	{
-		// Allocator for all root graph allocations on the graph builder thread.
-		FRDGAllocator Root;
-
-		// Allocator for async pass and parallel execute setup.
-		FRDGAllocator Task;
-
-		// Allocator for all allocations related to states / transitions.
-		FRDGAllocator Transition;
-
-		int32 GetByteCount() const
-		{
-			return Root.GetByteCount() + Task.GetByteCount() + Transition.GetByteCount();
-		}
-
-	} Allocators;
-
 	FRDGAllocatorScope RootAllocatorScope;
 
 public:

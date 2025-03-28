@@ -1718,7 +1718,7 @@ void FInstanceCullingContext::SubmitDrawCommands(
 			SceneArgs.PrimitiveIdOffset = OverrideArgs.InstanceDataByteOffset + DrawCommandInfo.InstanceDataByteOffset;
 
 #if WANTS_DRAW_MESH_EVENTS
-			RHI_BREADCRUMB_EVENT_CONDITIONAL(RHICmdList, GShowMaterialDrawEvents != 0, "%s %s (%u instances)"
+			RHI_BREADCRUMB_EVENT_CONDITIONAL_F(RHICmdList, GShowMaterialDrawEvents != 0, "MaterialDrawEvent", "%s %s (%u instances)"
 				, VisibleMeshDrawCommand.MeshDrawCommand->GetDebugData().MaterialRenderProxy->GetMaterialName()
 				, VisibleMeshDrawCommand.MeshDrawCommand->GetDebugData().ResourceName
 				, VisibleMeshDrawCommand.MeshDrawCommand->NumInstances * InstanceFactor

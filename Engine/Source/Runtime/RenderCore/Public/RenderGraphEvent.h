@@ -48,9 +48,14 @@ public:
 
 	const TCHAR* GetTCHAR() const;
 
-#if WITH_RHI_BREADCRUMBS
-	FRHIBreadcrumbNode* AllocBreadcrumb(FRHIBreadcrumbData&& Data, FRHIBreadcrumbAllocator& Allocator) const;
-#endif // WITH_RHI_BREADCRUMBS
+	bool HasFormattedString() const
+	{
+	#if RDG_EVENTS == RDG_EVENTS_STRING_COPY
+		return !FormattedEventName.IsEmpty();
+	#else
+		return false;
+	#endif
+	}
 
 private:
 #if RDG_EVENTS >= RDG_EVENTS_STRING_REF
@@ -163,18 +168,17 @@ struct FRDGScope_Budget
 #if RDG_EVENTS
 
 	// Scope type for inserting named events on the CPU and GPU timelines.
-	struct FRDGScope_RHI
+	class FRDGScope_RHI
 	{
-		FRDGEventName Name;
-
-	#if WITH_RHI_BREADCRUMBS
 		FRHIBreadcrumbNode* Node = nullptr;
-	#endif
 
-		inline FRDGScope_RHI(FRDGScopeState& State, FRHIBreadcrumbData&& Data, FRDGEventName&& Name);
+		inline FRDGScope_RHI(FRDGScopeState& State, FRHIBreadcrumbNode* Node);
+
+	public:
+		template <typename TDesc, typename... TValues>
+		inline FRDGScope_RHI(FRDGScopeState& State, TRHIBreadcrumbInitializer<TDesc, TValues...>&& Args);
+
 		inline void ImmediateEnd(FRDGScopeState& State);
-
-	#if WITH_RHI_BREADCRUMBS
 
 		void BeginCPU(FRHIComputeCommandList& RHICmdList, bool bPreScope)
 		{
@@ -200,17 +204,15 @@ struct FRDGScope_Budget
 			}
 		}
 
-	#else
-
-		void BeginCPU(FRHIComputeCommandList& RHICmdList, bool bPreScope) {}
-		void EndCPU  (FRHIComputeCommandList& RHICmdList, bool bPreScope) {}
-
-	#endif
-
 		// Nothing to do for Begin/EndGPU. The RHI API only requires breadcrumbs to be 
 		// begun/ended once, and will automatically fixup other pipelines whenever we switch.
 		void BeginGPU(FRHIComputeCommandList& RHICmdList) {}
 		void EndGPU  (FRHIComputeCommandList& RHICmdList) {}
+
+		TCHAR const* GetTCHAR(FRHIBreadcrumb::FBuffer& Buffer) const
+		{
+			return Node->GetTCHAR(Buffer);
+		}
 	};
 
 #endif // RDG_EVENTS
@@ -295,6 +297,12 @@ struct FRDGScope
 	
 	FStorage Impl;
 
+	template <typename TScopeType>
+	static constexpr uint32 GetTypeMask()
+	{
+		return 1u << FStorage::GetTypeIndex<TScopeType>();
+	}
+
 #if RDG_ENABLE_TRACE
 	bool bVisited = false;
 #endif
@@ -322,6 +330,9 @@ class TRDGEventScopeGuard
 	FRDGScopeState& State;
 	FRDGScope* const Scope;
 
+	TRDGEventScopeGuard(TRDGEventScopeGuard const&) = delete;
+	TRDGEventScopeGuard(TRDGEventScopeGuard&&) = delete;
+
 public:
 	template <typename... TArgs>
 	inline TRDGEventScopeGuard(FRDGScopeState& State, ERDGScopeFlags Flags, TArgs&&... Args);
@@ -329,7 +340,6 @@ public:
 
 private:
 	static constexpr uint32 TypeMask = 1u << FRDGScope::FStorage::GetTypeIndex<TScopeType>();
-	static inline FRDGScope* Allocate(FRDGScopeState& State, ERDGScopeFlags Flags);
 };
 
 
@@ -341,89 +351,146 @@ private:
  */
 #if RDG_EVENTS
 
+	namespace UE::RHI::Breadcrumbs::Private
+	{
+		template <>
+		struct TValue<FRDGEventName>
+		{
+			static constexpr bool bValidType = true;
+
+			TCHAR const* StringPointer;
+			TCHAR StringStorage[FRHIBreadcrumb::MaxLength];
+
+			TValue(FRDGEventName const& Value)
+			{
+				if (Value.HasFormattedString())
+				{
+					// We must take a string copy as RHI breadcrumb TValues must be trivially destructable.
+					FCString::Strncpy(StringStorage, Value.GetTCHAR(), UE_ARRAY_COUNT(StringStorage));
+					StringPointer = StringStorage;
+				}
+				else
+				{
+					StringPointer = Value.GetTCHAR();
+				}
+			}
+
+			struct FConvert
+			{
+				TCHAR const* Inner;
+				FConvert(TValue const& Value)
+					: Inner(Value.StringPointer)
+				{}
+			};
+		};
+
+		// Type to force the selection of the below TValue specialization.
+		struct FRDGFormatTag {};
+
+		template <typename... TValues>
+		struct TValue<std::tuple<FRDGFormatTag&, TValues...>>
+		{
+			static constexpr bool bValidType = true;
+
+			TCHAR Value[FRHIBreadcrumb::MaxLength];
+
+			TValue(std::tuple<FRDGFormatTag&, TValues...> const& Wrapper)
+			{
+				std::apply([this](FRDGFormatTag&, auto&& FormatString, auto&&... Values)
+				{
+					FCString::Snprintf(Value, UE_ARRAY_COUNT(Value), FormatString, std::forward<decltype(Values)>(Values)...);
+				}, Wrapper);
+			}
+
+			struct FConvert
+			{
+				TCHAR const* Inner;
+				FConvert(TValue const& Value)
+					: Inner(Value.Value)
+				{}
+			};
+		};
+	}
+
+	// Returns an RHI breadcrumb initializer appropriate for the given varargs.
+	#define RDG_BREADCRUMB_DESC_FORWARD_VALUES(StaticName, FormatString, GPUStatArgs)					\
+		[&](UE::RHI::Breadcrumbs::Private::FRDGFormatTag&& Tag, auto&&... Values) -> auto				\
+		{																								\
+			using namespace UE::RHI::Breadcrumbs::Private;												\
+			if constexpr (RDG_EVENTS <= RDG_EVENTS_STRING_REF)											\
+			{																							\
+				/* RDG events are only capturing the format string, no args. */							\
+				return RHI_BREADCRUMB_DESC_FORWARD_VALUES(StaticName, nullptr, GPUStatArgs)();			\
+			}																							\
+			else if constexpr (std::is_same_v<TRemoveCVRef<decltype(FormatString)>, FRDGEventName>)		\
+			{																							\
+				/* Single FRDGEventName */																\
+				static_assert(sizeof...(Values) == 0, "Unexpected additional arguments");				\
+				return RHI_BREADCRUMB_DESC_FORWARD_VALUES(StaticName, FForceNoSprintf(), GPUStatArgs)(	\
+					std::forward<decltype(FormatString)>(FormatString)									\
+				);																						\
+			}																							\
+			else if constexpr (TIsValidArgs<decltype(Values)...>::Value)								\
+			{																							\
+				/* Varargs are compatible with RHI breadcrumbs. Forward the args directly. */			\
+				return RHI_BREADCRUMB_DESC_FORWARD_VALUES(StaticName, FormatString, GPUStatArgs)(		\
+					std::forward<decltype(Values)>(Values)...											\
+				);																						\
+			}																							\
+			else																						\
+			{																							\
+				/* Args are not compatible with RHI breadcrumbs. Do the snprintf now */					\
+				return RHI_BREADCRUMB_DESC_COPY_VALUES(StaticName, FForceNoSprintf(), GPUStatArgs)(		\
+					std::forward_as_tuple(																\
+						  Tag																			\
+						, FormatString																	\
+						, std::forward<decltype(Values)>(Values)...										\
+					)																					\
+				);																						\
+			}																							\
+		}
+
+	#define RDG_EVENT_SCOPE_CONSTRUCT(ObjectName, GraphBuilder, Condition, ScopeFlags, GPUStatArgs, StaticName, FormatString, ...)	\
+		do																															\
+		{																															\
+			if ((Condition) && ((GraphBuilder).ShouldAllocScope((ObjectName), ScopeFlags)))											\
+			{																														\
+				(ObjectName).Emplace(																								\
+					  (GraphBuilder)																								\
+					, ScopeFlags																									\
+					, RDG_BREADCRUMB_DESC_FORWARD_VALUES(																			\
+						  StaticName 																								\
+						, FormatString																								\
+						, GPUStatArgs																								\
+					)(UE::RHI::Breadcrumbs::Private::FRDGFormatTag(), ##__VA_ARGS__)												\
+				);																													\
+			}																														\
+		} while (false)
+
+	#define RDG_EVENT_SCOPE_IMPL(GraphBuilder, Condition, ScopeFlags, GPUStatArgs, StaticName, FormatString, ...)	\
+		TOptional<TRDGEventScopeGuard<FRDGScope_RHI>> PREPROCESSOR_JOIN(__RDG_ScopeRef_, __LINE__);					\
+		RDG_EVENT_SCOPE_CONSTRUCT(																					\
+			  PREPROCESSOR_JOIN(__RDG_ScopeRef_, __LINE__)															\
+			, GraphBuilder																							\
+			, Condition																								\
+			, ScopeFlags																							\
+			, GPUStatArgs																							\
+			, StaticName																							\
+			, FormatString																							\
+			, ##__VA_ARGS__																							\
+		)
+
 	// Skip expensive string formatting for the relatively common case of no varargs.  We detect this by stringizing the varargs and checking if the string is non-empty (more than just a null terminator).
 	#define RDG_EVENT_NAME(Format, ...) (sizeof(#__VA_ARGS__ "") > 1 ? FRDGEventName(TEXT(Format), ##__VA_ARGS__) : FRDGEventName(1, TEXT(Format)))
 
-	#define RDG_EVENT_SCOPE(GraphBuilder, Format, ...) \
-		TRDGEventScopeGuard<FRDGScope_RHI> PREPROCESSOR_JOIN(__RDG_ScopeRef_,__LINE__)( \
-			(GraphBuilder)                                                              \
-			, ERDGScopeFlags::None                                                      \
-			, FRHIBreadcrumbData(__FILE__, __LINE__)                                    \
-			, RDG_EVENT_NAME(Format, ##__VA_ARGS__)                                     \
-		)
-
-	#if HAS_GPU_STATS
-		#define RDG_EVENT_SCOPE_STAT(GraphBuilder, StatName, Format, ...)                   \
-			TRDGEventScopeGuard<FRDGScope_RHI> PREPROCESSOR_JOIN(__RDG_ScopeRef_,__LINE__)( \
-				(GraphBuilder)                                                              \
-				, ERDGScopeFlags::Stat                                                      \
-				, FRHIBreadcrumbData(                                                       \
-					  __FILE__                                                              \
-					, __LINE__                                                              \
-					, RHI_GPU_STAT_ARGS(StatName)                                           \
-				)                                                                           \
-				, RDG_EVENT_NAME(Format, ##__VA_ARGS__)                                     \
-			)
-	#else
-		#define RDG_EVENT_SCOPE_STAT(GraphBuilder, StatName, Format, ...) \
-			    RDG_EVENT_SCOPE(GraphBuilder, Format, ##__VA_ARGS__)
-	#endif
-
-	#define RDG_EVENT_SCOPE_CONDITIONAL(GraphBuilder, Condition, Format, ...)                      \
-		TOptional<TRDGEventScopeGuard<FRDGScope_RHI>> PREPROCESSOR_JOIN(__RDG_ScopeRef_,__LINE__); \
-		do                                                                                         \
-		{                                                                                          \
-			if (Condition)                                                                         \
-			{                                                                                      \
-				PREPROCESSOR_JOIN(__RDG_ScopeRef_,__LINE__).Emplace(                               \
-					(GraphBuilder)                                                                 \
-					, ERDGScopeFlags::None                                                         \
-					, FRHIBreadcrumbData(                                                          \
-						  __FILE__                                                                 \
-						, __LINE__                                                                 \
-					)                                                                              \
-					, RDG_EVENT_NAME(Format, ##__VA_ARGS__)                                        \
-				);                                                                                 \
-			}   \
-		} while (false)
-
-	#if HAS_GPU_STATS
-		#define RDG_EVENT_SCOPE_CONDITIONAL_STAT(GraphBuilder, Condition, StatName, Format, ...)       \
-			TOptional<TRDGEventScopeGuard<FRDGScope_RHI>> PREPROCESSOR_JOIN(__RDG_ScopeRef_,__LINE__); \
-			do                                                                                         \
-			{                                                                                          \
-				if (Condition)                                                                         \
-				{                                                                                      \
-					PREPROCESSOR_JOIN(__RDG_ScopeRef_,__LINE__).Emplace(                               \
-						(GraphBuilder)                                                                 \
-						, ERDGScopeFlags::Stat                                                         \
-						, FRHIBreadcrumbData(                                                          \
-							  __FILE__                                                                 \
-							, __LINE__                                                                 \
-							, RHI_GPU_STAT_ARGS(StatName)                                              \
-						)                                                                              \
-						, RDG_EVENT_NAME(Format, ##__VA_ARGS__)                                        \
-					);                                                                                 \
-				}   \
-			} while (false)
-	#else
-		#define RDG_EVENT_SCOPE_CONDITIONAL_STAT(GraphBuilder, Condition, StatName, Format, ...) \
-			    RDG_EVENT_SCOPE_CONDITIONAL(GraphBuilder, Condition, Format, ##__VA_ARGS__)
-	#endif
-
-	// The 'Final' version disables any further child scopes or pass events. It is intended
-	// to group overlapping passes as events can disable overlap on certain GPUs.
-	#define RDG_EVENT_SCOPE_FINAL(GraphBuilder, Format, ...)                                       \
-		TOptional<TRDGEventScopeGuard<FRDGScope_RHI>> PREPROCESSOR_JOIN(__RDG_ScopeRef_,__LINE__); \
-		do                                                                                         \
-		{                                                                                          \
-			PREPROCESSOR_JOIN(__RDG_ScopeRef_,__LINE__).Emplace(                                   \
-				(GraphBuilder)                                                                     \
-				, ERDGScopeFlags::Final                                                            \
-				, FRHIBreadcrumbData(__FILE__, __LINE__)                                           \
-				, RDG_EVENT_NAME(Format, ##__VA_ARGS__)                                            \
-			);                                                                                     \
-		} while (false)
+	#define RDG_EVENT_SCOPE(                 GraphBuilder,                      Format, ...) RDG_EVENT_SCOPE_IMPL(GraphBuilder,      true, ERDGScopeFlags::None , RHI_GPU_STAT_ARGS_NONE	 , TEXT(Format)    , TEXT(Format), ##__VA_ARGS__)
+	#define RDG_EVENT_SCOPE_STAT(            GraphBuilder,            StatName, Format, ...) RDG_EVENT_SCOPE_IMPL(GraphBuilder,      true, ERDGScopeFlags::Stat , RHI_GPU_STAT_ARGS(StatName), TEXT(Format)    , TEXT(Format), ##__VA_ARGS__)
+	#define RDG_EVENT_SCOPE_CONDITIONAL(     GraphBuilder, Condition,           Format, ...) RDG_EVENT_SCOPE_IMPL(GraphBuilder, Condition, ERDGScopeFlags::None , RHI_GPU_STAT_ARGS_NONE	 , TEXT(Format)    , TEXT(Format), ##__VA_ARGS__)
+	#define RDG_EVENT_SCOPE_CONDITIONAL_STAT(GraphBuilder, Condition, StatName, Format, ...) RDG_EVENT_SCOPE_IMPL(GraphBuilder, Condition, ERDGScopeFlags::Stat , RHI_GPU_STAT_ARGS(StatName), TEXT(Format)    , TEXT(Format), ##__VA_ARGS__)
+	// The 'Final' version disables any further child scopes or pass events. It is intended to group overlapping passes as events can disable overlap on certain GPUs.
+	#define RDG_EVENT_SCOPE_FINAL(           GraphBuilder,                      Format, ...) RDG_EVENT_SCOPE_IMPL(GraphBuilder,      true, ERDGScopeFlags::Final, RHI_GPU_STAT_ARGS_NONE	 , TEXT(Format)    , TEXT(Format), ##__VA_ARGS__)
+	// Used in places which have an existing FRDGEventName, e.g. RDG pass name scopes. Prefer to use the other RDG scope macros instead.
+	#define RDG_EVENT_SCOPE_CONDITIONAL_NAME(GraphBuilder, Condition,           EventName  ) RDG_EVENT_SCOPE_IMPL(GraphBuilder, Condition, ERDGScopeFlags::None , RHI_GPU_STAT_ARGS_NONE     , TEXT("RDGEvent"), EventName)
 
 #else
 
@@ -434,6 +501,7 @@ private:
 	#define RDG_EVENT_SCOPE_CONDITIONAL(...)      do { } while (false)
 	#define RDG_EVENT_SCOPE_CONDITIONAL_STAT(...) do { } while (false)
 	#define RDG_EVENT_SCOPE_FINAL(...)            do { } while (false)
+	#define RDG_EVENT_SCOPE_CONDITIONAL_NAME(...) do { } while (false)
 
 #endif
 
@@ -499,6 +567,24 @@ protected:
 
 	} ScopeState;
 	
+	struct
+	{
+		// Allocator for all root graph allocations on the graph builder thread.
+		FRDGAllocator Root;
+
+		// Allocator for async pass and parallel execute setup.
+		FRDGAllocator Task;
+
+		// Allocator for all allocations related to states / transitions.
+		FRDGAllocator Transition;
+
+		int32 GetByteCount() const
+		{
+			return Root.GetByteCount() + Task.GetByteCount() + Transition.GetByteCount();
+		}
+
+	} Allocators;
+
 public:
 	/** The RHI command list used for the render graph. */
 	FRHICommandListImmediate& RHICmdList;
@@ -545,6 +631,9 @@ public:
 	{
 		return ScopeState.ScopeMode != ERDGScopeMode::Disabled;
 	}
+
+	template <typename TScopeType>
+	inline bool ShouldAllocScope(TOptional<TRDGEventScopeGuard<TScopeType>> const&, ERDGScopeFlags Flags) const;
 
 	template <typename TScopeType>
 	friend class TRDGEventScopeGuard;

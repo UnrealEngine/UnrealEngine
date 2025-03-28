@@ -218,7 +218,8 @@ void FRDGTrace::OutputGraphEnd(const FRDGBuilder& GraphBuilder)
 			{
 				if (Current->CPUFirstPass && Current->CPULastPass)
 				{
-					const TCHAR* Name = RHIScope->Name.GetTCHAR();
+					FRHIBreadcrumb::FBuffer Buffer;
+					const TCHAR* Name = RHIScope->GetTCHAR(Buffer);
 
 					uint32 Depth = 0;
 

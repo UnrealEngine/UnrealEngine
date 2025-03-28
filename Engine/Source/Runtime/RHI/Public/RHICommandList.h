@@ -699,6 +699,11 @@ public:
 		return ActivePipelines;
 	}
 
+	FORCEINLINE ERHIPipeline GetPipelines() const
+	{
+		return ActivePipelines;
+	}
+
 	FORCEINLINE IRHICommandContext& GetContext()
 	{
 		checkf(IsSingleRHIPipeline(ActivePipelines), TEXT("Exactly one pipeline must be active to call GetContext(). Current pipeline mask is '0x%02x'."), static_cast<std::underlying_type_t<ERHIPipeline>>(ActivePipelines));
@@ -1502,7 +1507,7 @@ protected:
 public:
 #if WITH_RHI_BREADCRUMBS
 	friend FRHIBreadcrumbEventManual;
-	friend FRHIBreadcrumbEventScope;
+	friend FRHIBreadcrumbScope;
 
 	FRHIBreadcrumbNode*& GetCurrentBreadcrumbRef()
 	{
@@ -1635,16 +1640,6 @@ protected:
 inline bool IRHIComputeContext::ShouldEmitBreadcrumbs() const
 {
 	return GetExecutingCommandList().CPUBreadcrumbState.bEmitBreadcrumbs;
-}
-
-inline FRHIBreadcrumbNode* GetTopBreadcrumbNode(FRHICommandListBase& RHICmdList)
-{
-	return RHICmdList.GetCurrentBreadcrumbRef();
-}
-
-inline FRHIBreadcrumbNode* GetTopBreadcrumbNode(FRHICommandListBase* RHICmdList)
-{
-	return RHICmdList->GetCurrentBreadcrumbRef();
 }
 #endif
 
@@ -4515,9 +4510,9 @@ public:
 		// No copy/DMA operation inside render passes
 		check(IsOutsideRenderPass());
 
-		RHI_BREADCRUMB_CHECK_SHIPPING(this, SourceBuffer != DestBuffer);
-		RHI_BREADCRUMB_CHECK_SHIPPING(this, DstOffset + NumBytes <= DestBuffer->GetSize());
-		RHI_BREADCRUMB_CHECK_SHIPPING(this, SrcOffset + NumBytes <= SourceBuffer->GetSize());
+		RHI_BREADCRUMB_CHECK_SHIPPING(*this, SourceBuffer != DestBuffer);
+		RHI_BREADCRUMB_CHECK_SHIPPING(*this, DstOffset + NumBytes <= DestBuffer->GetSize());
+		RHI_BREADCRUMB_CHECK_SHIPPING(*this, SrcOffset + NumBytes <= SourceBuffer->GetSize());
 
 		if (Bypass())
 		{

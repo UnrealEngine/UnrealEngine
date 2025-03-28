@@ -424,17 +424,15 @@ class FSceneRenderProcessor
 #if WITH_RHI_BREADCRUMBS
 			if (Group && IsLocationActive(Location))
 			{
-				FRHIBreadcrumbData BreadcrumbData(__FILE__, __LINE__);
-
 				// User specified an explicit group name.
 				if (!Group->Name.IsEmpty())
 				{
-					Event.Emplace(RHICmdList, MoveTemp(BreadcrumbData), TEXT("%s"), Group->Name);
+					Event.Emplace(RHICmdList, RHI_BREADCRUMB_DESC_FORWARD_VALUES(TEXT("SceneRenderGroup"), TEXT("%s"), RHI_GPU_STAT_ARGS_NONE)(Group->Name));
 				}
 				// User didn't specify a name, but we have more than one renderer, so a group event is useful.
 				else if (!Group->RenderNodes.IsEmpty() && Group->RenderNodes.GetHead() != Group->RenderNodes.GetTail())
 				{
-					Event.Emplace(RHICmdList, MoveTemp(BreadcrumbData), TEXT("SceneRenderGroup"));
+					Event.Emplace(RHICmdList, RHI_BREADCRUMB_DESC_FORWARD_VALUES(TEXT("SceneRenderGroup"), nullptr, RHI_GPU_STAT_ARGS_NONE)());
 				}
 			}
 #endif
@@ -865,8 +863,8 @@ void FSceneRenderProcessor::Execute()
 					RenderState.GroupEvent.End(RHICmdList, FGroupEventLocation::SceneRenderCommand);
 				};
 
-				RHI_BREADCRUMB_EVENT_CONDITIONAL(RHICmdList, !RenderNode.Name.IsEmpty(), "%s", RenderNode.Name);
-				RHI_BREADCRUMB_EVENT_CONDITIONAL(RHICmdList,  RenderNode.Name.IsEmpty(), "SceneRender");
+				RHI_BREADCRUMB_EVENT_CONDITIONAL_F(RHICmdList, !RenderNode.Name.IsEmpty(), "SceneRender", "SceneRender - %s", RenderNode.Name);
+				RHI_BREADCRUMB_EVENT_CONDITIONAL(RHICmdList, RenderNode.Name.IsEmpty(), "SceneRender");
 
 				FSceneRenderer& Renderer = *RenderNode.Renderer;
 				FDeferredUpdateResource::UpdateResources(RHICmdList);

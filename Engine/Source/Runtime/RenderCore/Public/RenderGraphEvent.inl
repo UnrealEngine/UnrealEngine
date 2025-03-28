@@ -100,13 +100,14 @@ inline void FRDGScope_GPU::EndGPU(FRHIComputeCommandList& RHICmdList)
 
 #if RDG_EVENTS
 
-	inline FRDGScope_RHI::FRDGScope_RHI(FRDGScopeState& State, FRHIBreadcrumbData&& Data, FRDGEventName&& Name)
-		: Name(MoveTemp(Name))
-	#if WITH_RHI_BREADCRUMBS
-		, Node(Name.AllocBreadcrumb(MoveTemp(Data), State.GetBreadcrumbAllocator()))
-	#endif
+	template <typename TDesc, typename... TValues>
+	inline FRDGScope_RHI::FRDGScope_RHI(FRDGScopeState& State, TRHIBreadcrumbInitializer<TDesc, TValues...>&& Args)
+		: FRDGScope_RHI(State, State.GetBreadcrumbAllocator().AllocBreadcrumb(MoveTemp(Args)))
+	{}
+
+	inline FRDGScope_RHI::FRDGScope_RHI(FRDGScopeState& State, FRHIBreadcrumbNode* Node)
+		: Node(Node)
 	{
-	#if WITH_RHI_BREADCRUMBS
 		if (Node)
 		{
 			Node->SetParent(State.CurrentBreadcrumbRef);
@@ -119,7 +120,6 @@ inline void FRDGScope_GPU::EndGPU(FRHIComputeCommandList& RHICmdList)
 				State.LocalBreadcrumbList.Append(Node);
 			}
 		}
-	#endif
 	}
 
 	inline void FRDGScope_RHI::ImmediateEnd(FRDGScopeState& State)
@@ -139,17 +139,22 @@ template <typename TScopeType>
 template <typename... TArgs>
 inline TRDGEventScopeGuard<TScopeType>::TRDGEventScopeGuard(FRDGScopeState& State, ERDGScopeFlags Flags, TArgs&&... Args)
 	: State(State)
-	, Scope(Allocate(State, Flags))
+	, Scope(State.Allocators.Root.Alloc<FRDGScope>(State.ScopeState.Current))
 {
-	if (Scope)
+	if (EnumHasAnyFlags(Flags, ERDGScopeFlags::Final))
 	{
-		Scope->Impl.Emplace<TScopeType>(State, Forward<TArgs>(Args)...);
+		// Mask off any nested scopes of the same type
+		State.ScopeState.Mask |= FRDGScope::GetTypeMask<TScopeType>();
+	}
 
-		if (State.ScopeState.bImmediate)
-		{
-			Scope->BeginCPU(State.RHICmdList, false);
-			Scope->BeginGPU(State.RHICmdList);
-		}
+	State.ScopeState.Current = Scope;
+
+	Scope->Impl.Emplace<TScopeType>(State, Forward<TArgs>(Args)...);
+
+	if (State.ScopeState.bImmediate)
+	{
+		Scope->BeginCPU(State.RHICmdList, false);
+		Scope->BeginGPU(State.RHICmdList);
 	}
 }
 
@@ -166,32 +171,23 @@ inline TRDGEventScopeGuard<TScopeType>::~TRDGEventScopeGuard()
 
 		Scope->ImmediateEnd(State);
 
-		State.ScopeState.Mask &= ~(TypeMask);
+		State.ScopeState.Mask &= ~(FRDGScope::GetTypeMask<TScopeType>());
 		State.ScopeState.Current = State.ScopeState.Current->Parent;
 	}
 }
 
 template <typename TScopeType>
-inline FRDGScope* TRDGEventScopeGuard<TScopeType>::Allocate(FRDGScopeState& State, ERDGScopeFlags Flags)
+inline bool FRDGScopeState::ShouldAllocScope(TOptional<TRDGEventScopeGuard<TScopeType>> const&, ERDGScopeFlags Flags) const
 {
-	if (State.ScopeState.ScopeMode == ERDGScopeMode::Disabled && !EnumHasAnyFlags(Flags, ERDGScopeFlags::AlwaysEnable))
+	if (ScopeState.ScopeMode == ERDGScopeMode::Disabled && !EnumHasAnyFlags(Flags, ERDGScopeFlags::AlwaysEnable))
 	{
-		return nullptr;
+		return false;
 	}
 
-	if (State.ScopeState.ScopeMode == ERDGScopeMode::TopLevelOnly && (State.ScopeState.Mask & TypeMask))
+	if (ScopeState.ScopeMode == ERDGScopeMode::TopLevelOnly && (ScopeState.Mask & FRDGScope::GetTypeMask<TScopeType>()))
 	{
-		return nullptr;
+		return false;
 	}
 
-	if (EnumHasAnyFlags(Flags, ERDGScopeFlags::Final))
-	{
-		// Mask off any nested scopes of the same type
-		State.ScopeState.Mask |= TypeMask;
-	}
-
-	FRDGScope* Scope = FRDGAllocator::GetTLS().Alloc<FRDGScope>(State.ScopeState.Current);
-	State.ScopeState.Current = Scope;
-
-	return Scope;
+	return true;
 }

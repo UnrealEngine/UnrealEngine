@@ -103,7 +103,7 @@ namespace UE::RHICore::Intel::GPUCrashDumps
 			FRHIBreadcrumb::FBuffer* Buffer = new FRHIBreadcrumb::FBuffer;
 			NameStorage.Add(Buffer);
 
-			TCHAR const* NameStr = Breadcrumb->Name.GetTCHAR(*Buffer);
+			TCHAR const* NameStr = Breadcrumb->GetTCHAR(*Buffer);
 
 			*ppResolvedBuffer = const_cast<TCHAR*>(NameStr);
 			*pResolvedBufferSize = (FCString::Strlen(NameStr) + 1) * sizeof(TCHAR); // Include null terminator

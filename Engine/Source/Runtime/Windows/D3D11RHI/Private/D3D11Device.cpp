@@ -278,7 +278,7 @@ void FD3D11DynamicRHI::Shutdown()
 		#else
 			// @todo dev-pr avoid TCHAR -> ANSI conversion
 			FRHIBreadcrumb::FBuffer Buffer;
-			TCHAR const* Name = Breadcrumb->Name.GetTCHAR(Buffer);
+			TCHAR const* Name = Breadcrumb->GetTCHAR(Buffer);
 
 			GPUProfilingData.PushEvent(Name, FColor::White);
 		#endif
