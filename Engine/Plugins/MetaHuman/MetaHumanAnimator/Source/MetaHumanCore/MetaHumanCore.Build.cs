@@ -42,7 +42,6 @@ public class MetaHumanCore : ModuleRules
 			"Json",
 			"JsonUtilities",
 			"CameraCalibrationCore",
-			"RHI",
 		});
 
 		if (Target.Type == TargetType.Editor)

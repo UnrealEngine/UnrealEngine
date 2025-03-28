@@ -6,7 +6,7 @@
 
 
 
-class METAHUMANCORE_API FMetaHumanSupportedRHI
+class METAHUMANCORETECH_API FMetaHumanSupportedRHI
 {
 public:
 
