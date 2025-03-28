@@ -330,6 +330,11 @@ void FDataValidationModule::ValidateAssets(const TArray<FAssetData>& SelectedAss
 		Settings.ValidationUsecase = InValidationUsecase;
 		Settings.MessageLogPageTitle = FText::Format(LOCTEXT("MessageLogPageTitle.ValidateSelectedAssets", "Asset Validation: {0}"), SelectedAssets.Num() == 1 ? FText::FromName(SelectedAssets[0].AssetName) : LOCTEXT("MultipleAssets", "multiple assets"));
 
+		if (InValidationUsecase == EDataValidationUsecase::Manual)
+		{
+			Settings.bUnloadAssetsLoadedForValidation = true;
+		}
+
 		FValidateAssetsResults Results;
 		EditorValidationSubsystem->ValidateAssetsWithSettings(bValidateDependencies ? DependentAssets.Array() : SelectedAssets, Settings, Results);
 	}
