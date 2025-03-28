@@ -1485,7 +1485,7 @@ void FMaterialInstanceEditor::DrawMessages( FViewport* Viewport, FCanvas* Canvas
 		if ( BaseMaterial && MaterialResource )
 		{
 			const bool bGeneratedNewShaders = MaterialEditorInstance->SourceInstance->bHasStaticPermutationResource;
-			const bool bAllowOldMaterialStats = true;
+			const bool bAllowOldMaterialStats = GAreScreenMessagesEnabled;
 			FMaterialEditor::DrawMaterialInfoStrings( Canvas, BaseMaterial, MaterialResource, MaterialResource->GetCompileErrors(), DrawPositionY, bAllowOldMaterialStats, bGeneratedNewShaders );
 		}
 
