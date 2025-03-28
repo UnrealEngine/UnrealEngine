@@ -35,6 +35,8 @@ class FDataflowSimulationSceneProfileIndexStorage;
 class FDataflowOutputLog;
 struct FDataflowPath;
 
+enum class EDataflowEditorEvaluationMode : uint8;
+
 namespace UE::Dataflow
 {
 	class FDataflowNodeDetailExtensionHandler;
@@ -44,12 +46,6 @@ namespace EMessageSeverity { enum Type : int; }
 class DATAFLOWEDITOR_API FDataflowEditorToolkit final : public FBaseCharacterFXEditorToolkit, public FTickableEditorObject, public FNotifyHook, public FGCObject
 {
 	using FBaseCharacterFXEditorToolkit::ObjectScene;
-
-	enum class EEvaluationMode: uint8
-	{
-		Automatic,
-		Manual,
-	};
 
 public:
 
@@ -234,12 +230,13 @@ private:
 	TSharedPtr<SDataflowMembersWidget> CreateDataflowMembersWidget();
 	TSharedRef<SGraphEditor> CreateSubGraphEditorWidget(TSharedRef<FTabInfo> InTabInfo, UDataflowSubGraph* InGraph);
 
-	void AddEValuationWidget(FToolMenuSection& Section);
+	void AddEvaluationWidget(FToolMenuSection& Section);
 	TSharedRef<SWidget> GenerateEvaluationOptionsMenu();
 	FSlateIcon GetEvaluationStatusImage() const;
 	bool IsGraphDirty() const;
+	bool IsEvaluateButtonEnabled() const;
 
-	void SetEvaluateGraphMode(EEvaluationMode Mode);
+	void SetEvaluateGraphMode(EDataflowEditorEvaluationMode Mode);
 	void ClearGraphCache();
 	bool CanClearGraphCache() const;
 
@@ -318,7 +315,7 @@ private:
 	/** Cached value of the p.Dataflow.EnableGraphEval cvar, to avoid calling FindConsoleVariable too often */
 	bool bDataflowEnableGraphEval;
 
-	EEvaluationMode EvaluationMode = EEvaluationMode::Automatic;
+	EDataflowEditorEvaluationMode EvaluationMode;
 
 	/** Delegate for updating the cached value of p.Dataflow.EnableGraphEval */
 	FDelegateHandle GraphEvalCVarChangedDelegateHandle;

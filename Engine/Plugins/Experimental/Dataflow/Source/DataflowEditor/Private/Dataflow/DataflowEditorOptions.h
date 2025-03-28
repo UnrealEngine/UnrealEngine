@@ -19,6 +19,15 @@ enum class EDataflowConstructionViewportMousePanButton : uint8
 	RightOrMiddle = 2,
 };
 
+UENUM(BlueprintType)
+enum class EDataflowEditorEvaluationMode : uint8
+{
+	/** Dataflow graph will evaluate automatically when values are changed */
+	Automatic = 0,
+
+	/** Dataflow graph will not eveluate until the user presses the evaluate button in the editor */
+	Manual = 1,
+};
 
 /** A settings class used to store and retreive user settings related to the Dataflow Editor */
 UCLASS(HideCategories = Object, Config = EditorPerProjectUserSettings, Meta = (DisplayName = "Dataflow Editor"), MinimalAPI)
@@ -53,6 +62,9 @@ class UDataflowEditorOptions : public UDeveloperSettings
 	/** Which mouse button controls camera panning in the Construction Viewport in 2D view mode */
 	UPROPERTY(Config, EditAnywhere, Category = UI)
 	EDataflowConstructionViewportMousePanButton ConstructionViewportMousePanButton;
+
+	UPROPERTY(Config, EditAnywhere, Category = UI)
+	EDataflowEditorEvaluationMode EditorEvaluationMode = EDataflowEditorEvaluationMode::Automatic;
 
 	// UDeveloperSettings overrides
 	virtual FName GetCategoryName() const override;

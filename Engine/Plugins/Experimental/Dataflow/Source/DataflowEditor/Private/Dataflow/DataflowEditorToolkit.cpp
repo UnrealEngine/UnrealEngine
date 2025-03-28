@@ -27,6 +27,7 @@
 #include "Dataflow/DataflowEditorUtil.h"
 #include "Dataflow/DataflowEditorSubGraphTabSummoner.h"
 #include "Dataflow/DataflowConstructionViewport.h"
+#include "Dataflow/DataflowEditorOptions.h"
 #include "Dataflow/DataflowEdNode.h"
 #include "Dataflow/DataflowGraphEditor.h"
 #include "Dataflow/DataflowNodeFactory.h"
@@ -105,6 +106,7 @@ FDataflowEditorToolkit::FDataflowEditorToolkit(UAssetEditor* InOwningAssetEditor
 	, DataflowEditor(Cast< UDataflowEditor>(InOwningAssetEditor))
 	, bDataflowEnableGraphEval(true)
 {
+	EvaluationMode = EDataflowEditorEvaluationMode::Automatic;
 
 	// When saving, only prompt to checkout and save assets that are actually modified
 	bCheckDirtyOnAssetSave = true;
@@ -596,7 +598,7 @@ void FDataflowEditorToolkit::PostInitAssetEditor()
 	UToolMenu* const AssetToolbar = UToolMenus::Get()->ExtendMenu(ToolBarName);
 	FToolMenuSection& Section = AssetToolbar->FindOrAddSection("DataflowTools");
 
-	AddEValuationWidget(Section);
+	AddEvaluationWidget(Section);
 
 	for (const TPair<FName, TSharedPtr<const FUICommandInfo>>& NodeAndAddCommand : DataflowMode->NodeTypeToAddNodeCommandMap)
 	{
@@ -611,9 +613,13 @@ void FDataflowEditorToolkit::PostInitAssetEditor()
 	UAssetViewerSettings::Get()->OnAssetViewerSettingsChanged().Broadcast(NAME_None);
 }
 
-void FDataflowEditorToolkit::SetEvaluateGraphMode(FDataflowEditorToolkit::EEvaluationMode Mode)
+void FDataflowEditorToolkit::SetEvaluateGraphMode(EDataflowEditorEvaluationMode Mode)
 {
 	EvaluationMode = Mode;
+	if (UDataflowEditorOptions* const Options = UDataflowEditorOptions::StaticClass()->GetDefaultObject<UDataflowEditorOptions>())
+	{
+		Options->EditorEvaluationMode = EvaluationMode;
+	}
 }
 
 void FDataflowEditorToolkit::ClearGraphCache()
@@ -659,7 +665,7 @@ FSlateIcon FDataflowEditorToolkit::GetEvaluationStatusImage() const
 	}
 
 	FName OverlayIcon;
-	if (IsGraphDirty())
+	if (EvaluationMode == EDataflowEditorEvaluationMode::Manual && IsGraphDirty())
 	{
 		OverlayIcon = CompileStatusUnknown;
 	}
@@ -681,20 +687,21 @@ FSlateIcon FDataflowEditorToolkit::GetEvaluationStatusImage() const
 	return FSlateIcon(FAppStyle::GetAppStyleSetName(), CompileStatusBackground, NAME_None, OverlayIcon);
 }
 
-void FDataflowEditorToolkit::AddEValuationWidget(FToolMenuSection& InSection)
+void FDataflowEditorToolkit::AddEvaluationWidget(FToolMenuSection& InSection)
 {
 	ToolkitCommands->MapAction(FDataflowEditorCommands::Get().EvaluateGraph,
-		FExecuteAction::CreateSP(this, &FDataflowEditorToolkit::EvaluateGraph)
+		FExecuteAction::CreateSP(this, &FDataflowEditorToolkit::EvaluateGraph),
+		FCanExecuteAction::CreateSP(this, &FDataflowEditorToolkit::IsEvaluateButtonEnabled)
 	);
 	ToolkitCommands->MapAction(FDataflowEditorCommands::Get().EvaluateGraphAutomatic,
-		FExecuteAction::CreateSP(this, &FDataflowEditorToolkit::SetEvaluateGraphMode, EEvaluationMode::Automatic),
+		FExecuteAction::CreateSP(this, &FDataflowEditorToolkit::SetEvaluateGraphMode, EDataflowEditorEvaluationMode::Automatic),
 		FCanExecuteAction(),
-		FIsActionChecked::CreateLambda([this]() { return EvaluationMode == EEvaluationMode::Automatic; })
+		FIsActionChecked::CreateLambda([this]() { return EvaluationMode == EDataflowEditorEvaluationMode::Automatic; })
 	);
 	ToolkitCommands->MapAction(FDataflowEditorCommands::Get().EvaluateGraphManual,
-		FExecuteAction::CreateSP(this, &FDataflowEditorToolkit::SetEvaluateGraphMode, EEvaluationMode::Manual),
+		FExecuteAction::CreateSP(this, &FDataflowEditorToolkit::SetEvaluateGraphMode, EDataflowEditorEvaluationMode::Manual),
 		FCanExecuteAction(),
-		FIsActionChecked::CreateLambda([this]() { return EvaluationMode == EEvaluationMode::Manual; })
+		FIsActionChecked::CreateLambda([this]() { return EvaluationMode == EDataflowEditorEvaluationMode::Manual; })
 	);
 	ToolkitCommands->MapAction(FDataflowEditorCommands::Get().ClearGraphCache,
 		FExecuteAction::CreateSP(this, &FDataflowEditorToolkit::ClearGraphCache),
@@ -719,6 +726,12 @@ void FDataflowEditorToolkit::AddEValuationWidget(FToolMenuSection& InSection)
 	);
 	EvaluationOptions.StyleNameOverride = "SlimToolBar";
 	InSection.AddEntry(EvaluationOptions);
+
+	// load options
+	if (UDataflowEditorOptions* const Options = UDataflowEditorOptions::StaticClass()->GetDefaultObject<UDataflowEditorOptions>())
+	{
+		EvaluationMode = Options->EditorEvaluationMode;
+	}
 }
 
 TSharedRef<SWidget> FDataflowEditorToolkit::GenerateEvaluationOptionsMenu()
@@ -731,6 +744,12 @@ TSharedRef<SWidget> FDataflowEditorToolkit::GenerateEvaluationOptionsMenu()
 	MenuBuilder.AddMenuEntry(FDataflowEditorCommands::Get().ClearGraphCache);
 	MenuBuilder.EndSection();
 	return MenuBuilder.MakeWidget();
+}
+
+bool FDataflowEditorToolkit::IsEvaluateButtonEnabled() const
+{
+	// we disable the button in automatic mode as this should not be needed
+	return (EvaluationMode == EDataflowEditorEvaluationMode::Manual);
 }
 
 void FDataflowEditorToolkit::InitializeEdMode(UBaseCharacterFXEditorMode* EdMode)
@@ -1488,7 +1507,7 @@ void FDataflowEditorToolkit::EvaluateGraph()
 
 void FDataflowEditorToolkit::OnNodeInvalidated(UDataflow& DataflowAsset, FDataflowNode& Node)
 {
-	if (EvaluationMode == EEvaluationMode::Automatic)
+	if (EvaluationMode == EDataflowEditorEvaluationMode::Automatic)
 	{
 		if (const TObjectPtr<UDataflowBaseContent>& EditorContent = GetEditorContent())
 		{
