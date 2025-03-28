@@ -1,6 +1,7 @@
 import unreal
 import unrealcmd
 import subprocess as sp
+from pathlib import Path
 
 #-------------------------------------------------------------------------------
 class Insights(unrealcmd.Cmd):
@@ -48,6 +49,8 @@ class Insights(unrealcmd.Cmd):
         if self.args.trace == "latest":
             if latest := self._get_lastest_trace():
                 pass_through = (latest, *pass_through)
+        elif Path(self.args.trace).is_file():
+            pass_through = (self.args.trace, *pass_through)
 
         # Yup, this is mostly a shim around other ushell commands!
         ui_args = (

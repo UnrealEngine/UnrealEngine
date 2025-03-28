@@ -152,7 +152,8 @@ class _Cleaner(object):
         print(f"Moving directories to {self._rubbish_dir.name} and removing unversioned files")
 
     def remove_dir(self, path):
-        dest_name = "%08x_%016x_%s_%s" % (os.getpid(), id(path), path.parent.name, path.name)
+        path = path.absolute()
+        dest_name = "%08x_%016x_%s_%s" % (os.getpid(), hash(path), path.parent.name, path.name)
         try:
             path.rename(str(self._rubbish_dir / dest_name))
             self._dir_count += 1

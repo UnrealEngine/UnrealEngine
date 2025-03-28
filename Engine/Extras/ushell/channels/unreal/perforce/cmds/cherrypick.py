@@ -244,10 +244,6 @@ class Cherrypick(flow.cmd.Cmd):
                 "c" : dest_cl,
             }
 
-            # 2024.1 no longer allows branch spec merges by default so we must also pass -F
-            if server_version >= 2024.1:
-                p4_args["F"] = True
-
             if desc.status == "pending":
                 p4_args["-bypass-exclusive-lock"] = True
                 print(f"Unshelving {cl} from", src_root, end="")
@@ -256,6 +252,10 @@ class Cherrypick(flow.cmd.Cmd):
                 for x in unshelve.read(on_info=on_info): pass
                 print("")
             else:
+                # 2024.1 no longer allows branch spec merges by default so we must also pass -F
+                if server_version >= 2024.1:
+                    p4_args["F"] = True
+
                 print(f"Integrating {cl} from", src_root, end="")
                 integrate = P4.integrate(s=file_spec + f"@{cl},@{cl}", **p4_args)
                 for x in integrate.read(on_info=on_info): pass

@@ -11,6 +11,7 @@ class Uat(unrealcmd.MultiPlatformCmd):
     uatargs     = unrealcmd.Arg([str], "Arguments to pass to the UAT command")
     unprojected = unrealcmd.Opt(False, "No implicit '-project=' please")
     allscripts  = unrealcmd.Opt(False, "Ask UAT to compile all scripts (default is project-only)");
+    debug       = unrealcmd.Opt(False, "Use the debug variant of AutomationTool");
 
     def complete_command(self, prefix):
         import re
@@ -81,17 +82,20 @@ class Uat(unrealcmd.MultiPlatformCmd):
                 path = Path(line.decode().strip())
                 if path.stem == "dotnet" and path.is_file():
                     dotnet_path = dotnet_path or path
+        dotnet_path or dotnet_path or "dotnet"
 
         cmd = (
-            "dotnet",
+            dotnet_path,
             "build",
             str(ue_context.get_engine().get_dir() / "Source/Programs/AutomationTool/AutomationTool.csproj"),
             "-c", "Debug"
         )
-        with sp.Popen(cmd, stdout=sp.PIPE) as proc:
-            for line in proc.stdout:
-                print(line.decode(), end="")
-        return proc.returncode
+        exec_context = self.get_exec_context()
+        cmd = exec_context.create_runnable(*cmd)
+        for line in cmd:
+            print(line)
+
+        return cmd.get_return_code()
 
     def _build(self):
         if self.args.debug:
@@ -102,8 +106,25 @@ class Uat(unrealcmd.MultiPlatformCmd):
         cmd = exec_context.create_runnable(cmd)
         return cmd.run()
 
+    def _get_binary_path(self):
+        unconventional = self.args.debug
+        if not unconventional:
+            return self._get_build_script()
+
+        variant = "Debug"
+        ue_context = self.get_unreal_context()
+        engine_dir = ue_context.get_engine().get_dir()
+        return engine_dir / f"Source/Programs/AutomationTool/bin/{variant}/AutomationTool.exe"
+
     def main(self):
+        if self.get_os_name() != "nt":
+            self.print_warning("Disabling --debug as I haven't tried non-NT platforms")
+            self.args.debug = False
+
         self.use_all_platforms()
+
+        if ret := self._build():
+            return ret
 
         ue_context = self.get_unreal_context()
 
@@ -117,6 +138,6 @@ class Uat(unrealcmd.MultiPlatformCmd):
                     args = (*args, "-ScriptsForProject=" + project.get_name())
 
         exec_context = self.get_exec_context()
-        cmd = self._get_build_script()
+        cmd = self._get_binary_path()
         cmd = exec_context.create_runnable(cmd, *args, *self.args.uatargs)
         return cmd.run()

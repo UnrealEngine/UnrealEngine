@@ -11,6 +11,7 @@ class _Impl(unrealcmd.Cmd):
     variant  = unrealcmd.Arg("development", "Build variant to stage binaries to copy")
     style    = unrealcmd.Arg("auto", "Type of result to stage")
     uatargs  = unrealcmd.Arg([str], "Additional arguments to pass to UAT")
+    debug    = unrealcmd.Opt(False, "Use a debug variant of UAT")
 
     complete_target = ("game", "client", "server")
 
@@ -135,6 +136,7 @@ class _Impl(unrealcmd.Cmd):
         dot_uat_cmd = "_uat"
         dot_uat_args = (
             "BuildCookRun",
+            "--debug" if self.args.debug else None,
             "--", # NB. NOT a UAT arg!
             #"-project=" + ue_context.get_project().get_path() <-- implicit via _uat
             target_arg,
