@@ -253,6 +253,9 @@ private:
 		/** Cache a pointer to the object so we can do the search on the old metadata. */
 		UObject* OldObject;
 
+		/** Cache the old path so we can compare to the metadata key */
+		FSoftObjectPath OldObjectPath;
+
 		/** When true, search children as well. */
 		bool bShouldSearchChildren;
 	};

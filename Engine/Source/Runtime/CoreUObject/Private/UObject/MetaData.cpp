@@ -70,6 +70,7 @@ FMetaDataUtilities::FMoveMetadataHelperContext::FMoveMetadataHelperContext(UObje
 		UPackage* Package = SourceObject->GetOutermost();
 		check(Package);
 		OldPackage = Package;
+		OldObjectPath = FSoftObjectPath::ConstructFromObject(SourceObject);
 		OldObject = SourceObject;
 		bShouldSearchChildren = bSearchChildren;
 	}
@@ -82,7 +83,7 @@ FMetaDataUtilities::FMoveMetadataHelperContext::~FMoveMetadataHelperContext()
 	{
 		FMetaData& NewMetaData = OldObject->GetPackage()->GetMetaData();
 		FMetaData& OldMetaData = OldPackage->GetMetaData();
-		TMap< FName, FString>* OldObjectMetaData = OldMetaData.ObjectMetaDataMap.Find(OldObject);
+		TMap< FName, FString>* OldObjectMetaData = OldMetaData.ObjectMetaDataMap.Find(OldObjectPath);
 		if (OldObjectMetaData != NULL)
 		{
 			NewMetaData.SetObjectValues(OldObject, *OldObjectMetaData);
@@ -96,7 +97,9 @@ FMetaDataUtilities::FMoveMetadataHelperContext::~FMoveMetadataHelperContext()
 			for ( auto ChildIt = Children.CreateConstIterator(); ChildIt; ++ChildIt )
 			{
 				UObject* Child = *ChildIt;
-				TMap<FName, FString>* OldObjectMetaDataPtr = OldMetaData.ObjectMetaDataMap.Find(Child);
+				FSoftObjectPath ChildPath = FSoftObjectPath::ConstructFromObject(Child);
+				ChildPath.SetPath(OldObjectPath.GetAssetPath(), ChildPath.GetSubPathUtf8String());
+				TMap<FName, FString>* OldObjectMetaDataPtr = OldMetaData.ObjectMetaDataMap.Find(ChildPath);
 				if ( OldObjectMetaDataPtr )
 				{
 					NewMetaData.SetObjectValues(Child, *OldObjectMetaDataPtr);

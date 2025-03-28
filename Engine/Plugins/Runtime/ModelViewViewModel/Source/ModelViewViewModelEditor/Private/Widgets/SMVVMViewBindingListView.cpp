@@ -686,6 +686,11 @@ TSharedRef<ITableRow> SBindingsList::GenerateEntryRow(TSharedPtr<FBindingEntry> 
 			case FBindingEntry::ERowType::EventParameter:
 			case FBindingEntry::ERowType::ConditionParameter:
 			{
+				if (!Entry->GetBindingParameterId().IsValid())
+				{
+					ensureMsgf(false, TEXT("Corrupted Binding Parameter."));
+					return SNew(STableRow<TSharedPtr<FBindingEntry>>, OwnerTable);
+				}
 				Row = SNew(UE::MVVM::BindingEntry::SFunctionParameterRow, OwnerTable, WeakBlueprintEditor.Pin(), MVVMExtensionPtr->GetWidgetBlueprint(), Entry);
 				break;
 			}
