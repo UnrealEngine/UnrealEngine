@@ -30,6 +30,7 @@
 #include "Misc/AssertionMacros.h"
 #include "Misc/Attribute.h"
 #include "Misc/MessageDialog.h"
+#include "Misc/ScopedSlowTask.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
 #include "SModifierListview.h"
@@ -501,13 +502,19 @@ void SAnimationModifiersTab::ApplyModifiers(const TArray<UAnimationModifier*>& M
 	if (bApply)
 	{
 		UE::Anim::FApplyModifiersScope Scope;
-
+		FScopedSlowTask SlowTaskModifier(Modifiers.Num(), LOCTEXT("SlowTaskApplyingModifier_Modifier_Start", "Applying Animation Modifier(s) to Animation Sequence(s)...") );
+		SlowTaskModifier.MakeDialog();
 		for (UAnimationModifier* Instance : Modifiers)
 		{
 			checkf(Instance, TEXT("Invalid modifier instance"));
+			SlowTaskModifier.EnterProgressFrame(1.0f, FText::Format(LOCTEXT("SlowTaskApplyingModifier_Modifier_Update", "Applying Animation Modifier {0}..."), Instance->GetClass()->GetDisplayNameText()));
 			bool AppliedOnAny = false;
+			FScopedSlowTask SlowTaskSequences(AnimSequences.Num(), LOCTEXT("SlowTaskApplyingModifier_Sequence_Start", "Applying Animation Modifier to Animation Sequence(s)..."));
+			SlowTaskSequences.MakeDialog();
 			for (UAnimSequence* AnimSequence : AnimSequences)
 			{
+				FText AnimSequenceName = FText::FromString(IsValid(AnimSequence) ? AnimSequence->GetName() : TEXT(""));
+				SlowTaskSequences.EnterProgressFrame(1.0f, FText::Format(LOCTEXT("SlowTaskApplyingModifier_Sequence_Update", "Applying Animation Modifier to Animation Sequence {0}..."), AnimSequenceName));
 				ensure(!(Skeleton != nullptr) || AnimSequence->GetSkeleton() == Skeleton);
 				Instance->ApplyToAnimationSequence(AnimSequence);
 				AppliedOnAny = AppliedOnAny || Instance->CanRevert(AnimSequence);

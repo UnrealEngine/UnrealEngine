@@ -42,11 +42,18 @@ UAnimationModifier::UAnimationModifier()
 {
 }
 
-void UAnimationModifier::ApplyToAnimationSequence(class UAnimSequence* AnimSequence) const
+void UAnimationModifier::ApplyToAnimationSequence(UAnimSequence* AnimSequence) const
 {
 	FEditorScriptExecutionGuard ScriptGuard;
 
 	checkf(AnimSequence, TEXT("Invalid Animation Sequence supplied"));
+
+	//TODO: We want to use UE_COMPRESSED_DATA_READ_SCOPE instead of a wait. But the scope is not working since the animation modifier will modify the anim sequence
+	//and will deadlock when closing the animation controller bracket.
+	//UE_COMPRESSED_DATA_READ_SCOPE(AnimSequence);
+	//Make sure Anim sequence compression is done before starting a new one.
+	AnimSequence->WaitOnExistingCompression();
+
 	USkeleton* Skeleton = AnimSequence->GetSkeleton();
 	checkf(Skeleton, TEXT("Invalid Skeleton for supplied Animation Sequence"));
 

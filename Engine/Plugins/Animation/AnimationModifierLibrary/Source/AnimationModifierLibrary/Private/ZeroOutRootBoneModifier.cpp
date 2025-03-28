@@ -8,6 +8,7 @@
 #include "AnimationUtils.h"
 #include "Animation/Skeleton.h"
 #include "EngineLogs.h"
+#include "Misc/ScopedSlowTask.h"
 
 #define LOCTEXT_NAMESPACE "ZeroOutRootBoneModifier"
 
@@ -60,8 +61,11 @@ void UZeroOutRootBoneModifier::OnApply_Implementation(UAnimSequence* Animation)
 	PreModifiedRootTransforms.Reserve(NumKeys);
 	int32 KeyWhereMotionStarts = -1;
 	int32 KeyWhereMotionEnds = 0;
+	FScopedSlowTask SlowTask(static_cast<float>(NumKeys));
+	SlowTask.MakeDialog();
 	for (int32 AnimKey = 0; AnimKey < NumKeys; AnimKey++)
 	{
+		SlowTask.EnterProgressFrame();
 		const FTransform RootTransform = Model->EvaluateBoneTrackTransform(RootBoneName, AnimKey, EAnimInterpolationType::Step);
 		PreModifiedRootTransforms.Add(RootTransform);
 
@@ -88,7 +92,7 @@ void UZeroOutRootBoneModifier::OnApply_Implementation(UAnimSequence* Animation)
 		const FInt32Range KeyRangeToSet(AnimKey, AnimKey + 1);
 
 		FTransform NewRootTransform = PreModifiedRootTransforms[AnimKey] * PreModifiedRootTransforms[0].Inverse();
-		Controller.UpdateBoneTrackKeys(RootBoneName, KeyRangeToSet, { NewRootTransform.GetLocation() }, { NewRootTransform.GetRotation() }, { NewRootTransform.GetScale3D() });
+		Controller.UpdateBoneTrackKeys(RootBoneName, KeyRangeToSet, { NewRootTransform.GetLocation() }, { NewRootTransform.GetRotation() }, { NewRootTransform.GetScale3D() }, bShouldTransact);
 	}
 
 	// Done editing animation data

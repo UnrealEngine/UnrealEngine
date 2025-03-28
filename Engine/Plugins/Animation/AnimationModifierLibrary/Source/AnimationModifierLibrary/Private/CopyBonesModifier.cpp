@@ -5,6 +5,7 @@
 #include "Animation/AnimSequence.h"
 #include "Animation/AnimData/IAnimationDataController.h"
 #include "EngineLogs.h"
+#include "Misc/ScopedSlowTask.h"
 
 #define LOCTEXT_NAMESPACE "CopyBonesModifier"
 
@@ -76,8 +77,11 @@ void UCopyBonesModifier::OnApply_Implementation(UAnimSequence* Animation)
 
 	// Get the transform of all the source bones in the desired space
 	const int32 NumKeys = Model->GetNumberOfKeys();
+	FScopedSlowTask SlowTask(static_cast<float>(NumKeys));
+	SlowTask.MakeDialog();
 	for (int32 AnimKey = 0; AnimKey < NumKeys; AnimKey++)
 	{
+		SlowTask.EnterProgressFrame();
 		for (FCopyBoneData& Data : CopyBoneDataContainer)
 		{
 			FAnimPose AnimPose;
@@ -90,7 +94,7 @@ void UCopyBonesModifier::OnApply_Implementation(UAnimSequence* Animation)
 			FTransform BonePoseTargetLocal = UAnimPoseExtensions::GetBonePose(AnimPose, Data.TargetBoneName, EAnimPoseSpaces::Local);
 
 			const FInt32Range KeyRangeToSet(AnimKey, AnimKey + 1);
-			Controller.UpdateBoneTrackKeys(Data.TargetBoneName, KeyRangeToSet, { BonePoseTargetLocal.GetLocation() }, { BonePoseTargetLocal.GetRotation() }, { BonePoseTargetLocal.GetScale3D() });
+			Controller.UpdateBoneTrackKeys(Data.TargetBoneName, KeyRangeToSet, { BonePoseTargetLocal.GetLocation() }, { BonePoseTargetLocal.GetRotation() }, { BonePoseTargetLocal.GetScale3D() }, bShouldTransact);
 		}
 	}
 

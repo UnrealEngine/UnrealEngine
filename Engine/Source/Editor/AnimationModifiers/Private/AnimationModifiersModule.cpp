@@ -21,6 +21,7 @@
 #include "Internationalization/Internationalization.h"
 #include "Math/Vector2D.h"
 #include "Misc/CoreDelegates.h"
+#include "Misc/ScopedSlowTask.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorDelegates.h"
 #include "PropertyEditorModule.h"
@@ -368,23 +369,30 @@ void FAnimationModifiersModule::ApplyAnimationModifiers(const TArray<UAnimSequen
 	// Iterate over each Animation Sequence and all of its contained modifiers, applying each one
 	UE::Anim::FApplyModifiersScope Scope;
 	TArray<UAnimationModifiersAssetUserData*> AssetUserData;
+	FScopedSlowTask SlowTaskSequences(InSequences.Num(), LOCTEXT("SlowTaskApplyingModifier_Sequence_Start", "Applying Animation Modifier(s) to Animation Sequence(s)..."));
+	SlowTaskSequences.MakeDialog();
 	for (UAnimSequence* AnimationSequence : InSequences)
 	{
+		FText AnimSequenceName = FText::FromString(IsValid(AnimationSequence) ? AnimationSequence->GetName() : TEXT(""));
+		SlowTaskSequences.EnterProgressFrame(1.0f, FText::Format(LOCTEXT("SlowTaskApplyingModifier_Sequence_Update", "Applying Animation Modifier(s) to Animation Sequence {0}..."), AnimSequenceName));
 		if (AnimationSequence)
 		{
 			UAnimationModifiersAssetUserData* UserData = AnimationSequence->GetAssetUserData<UAnimationModifiersAssetUserData>();
 			if (UserData)
 			{
 				const TArray<UAnimationModifier*>& ModifierInstances = UserData->GetAnimationModifierInstances();
+				FScopedSlowTask SlowTaskModifiers(ModifierInstances.Num(), LOCTEXT("SlowTaskApplyingModifier_Modifier_Start", "Applying Animation Modifiers..."));
+				SlowTaskModifiers.MakeDialog();
 				for (UAnimationModifier* Modifier : ModifierInstances)
 				{
+					SlowTaskModifiers.EnterProgressFrame(1.0f, FText::Format(LOCTEXT("SlowTaskApplyingModifier_Modifier_Update", "Applying Animation Modifier {0}..."), Modifier->GetClass()->GetDisplayNameText()));
 					if (bForceApply || !Modifier->IsLatestRevisionApplied(AnimationSequence))
 					{
 						Modifier->ApplyToAnimationSequence(AnimationSequence);
 					}
 				}
 			}
-		}		
+		}
 	}
 }
 

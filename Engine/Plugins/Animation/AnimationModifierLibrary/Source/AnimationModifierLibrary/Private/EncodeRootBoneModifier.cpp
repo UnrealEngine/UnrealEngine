@@ -6,6 +6,7 @@
 
 #include "EncodeRootBoneModifier.h"
 #include "Animation/AnimSequence.h"
+#include "Misc/ScopedSlowTask.h"
 #include "PoseExtractorUtilityLibrary.h"
 
 #define LOCTEXT_NAMESPACE "EncodeRootBoneModifier"
@@ -59,11 +60,13 @@ void UEncodeRootBoneModifier::OnApply_Implementation(UAnimSequence* Animation)
 	// Start editing animation data
 	const bool bShouldTransact = false;
 	Animation->GetController().OpenBracket(LOCTEXT("EncodeRootBoneModifier_Bracket", "Encoding root bone"), bShouldTransact);
-
 	// For each key in the animation
 	const int32 NumAnimKeys = Animation->GetDataModel()->GetNumberOfKeys();
+	FScopedSlowTask SlowTask(static_cast<float>(NumAnimKeys));
+	SlowTask.MakeDialog();
 	for (int32 AnimKey = 0; AnimKey < NumAnimKeys; AnimKey++)
 	{
+		SlowTask.EnterProgressFrame();
 		const FInt32Range KeyRangeToSet(AnimKey, AnimKey + 1);
 
 		const FTransform RootTransformOriginal = Extractor.GetGlobalBoneTransform(AnimKey, 0);
@@ -106,13 +109,13 @@ void UEncodeRootBoneModifier::OnApply_Implementation(UAnimSequence* Animation)
 			RootTransformNew.SetRotation(Rotator.Quaternion());
 		}
 
-		Animation->GetController().UpdateBoneTrackKeys(Animation->GetSkeleton()->GetReferenceSkeleton().GetBoneName(0), KeyRangeToSet, { RootTransformNew.GetLocation() }, { RootTransformNew.GetRotation() }, { RootTransformNew.GetScale3D() });
+		Animation->GetController().UpdateBoneTrackKeys(Animation->GetSkeleton()->GetReferenceSkeleton().GetBoneName(0), KeyRangeToSet, { RootTransformNew.GetLocation() }, { RootTransformNew.GetRotation() }, { RootTransformNew.GetScale3D() }, bShouldTransact);
 
 		// Now the mesh is facing the wrong axis. Update direct children of the root with the local space transform that puts them back to where they were originally
 		for (const FName& ChildBoneName : RootBoneChildBones)
 		{
 			const FTransform ChildBoneNewTransform = Extractor.GetGlobalBoneTransform(AnimKey, ChildBoneName).GetRelativeTransform(RootTransformNew);
-			Animation->GetController().UpdateBoneTrackKeys(ChildBoneName, KeyRangeToSet, { ChildBoneNewTransform.GetLocation() }, { ChildBoneNewTransform.GetRotation() }, { ChildBoneNewTransform.GetScale3D() });
+			Animation->GetController().UpdateBoneTrackKeys(ChildBoneName, KeyRangeToSet, { ChildBoneNewTransform.GetLocation() }, { ChildBoneNewTransform.GetRotation() }, { ChildBoneNewTransform.GetScale3D() }, bShouldTransact);
 		}
 	}
 
