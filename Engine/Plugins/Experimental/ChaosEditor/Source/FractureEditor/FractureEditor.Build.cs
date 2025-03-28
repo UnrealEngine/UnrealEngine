@@ -51,7 +51,8 @@ public class FractureEditor : ModuleRules
 				"FractureEngine",
 				"ContentBrowserData",
 				"GeometryFramework",
-				"DataflowCore"
+				"DataflowCore",
+				"PhysicsCore"
 
 				// ... add private dependencies that you statically link with here ...	
 			}

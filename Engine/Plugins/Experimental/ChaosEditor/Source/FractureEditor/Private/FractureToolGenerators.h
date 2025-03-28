@@ -16,6 +16,16 @@ class UFractureToolGenerateAsset : public UFractureActionTool
 public:
 	GENERATED_BODY()
 
+	struct FCreationParameters
+	{
+		FString AssetPath;
+		bool bFromToMeshTool = false;
+		bool bSplitIslands = false;
+		bool bUseRootProxies = true;
+		TObjectPtr<UDataflow> DataflowAsset;
+		TObjectPtr<UPhysicalMaterial> PhysicalMaterial;
+	};
+
 	UFractureToolGenerateAsset(const FObjectInitializer& ObjInit) 
 		: Super(ObjInit)
 		, AssetPath(FString(TEXT("/Game")))
@@ -31,8 +41,8 @@ public:
 
 private:
 	void OpenGenerateAssetDialog(TArray<AActor*>& Actors);
-	void OnGenerateAssetPathChosen(const FString& InAssetPath, bool bFromToMeshTool, bool bSplitComponents, UDataflow* Dataflow, TArray<AActor*> Actors);
-	AGeometryCollectionActor* ConvertActorsToGeometryCollection(const FString& InAssetPath, bool bAddInternalMaterials, bool bSplitComponents, UDataflow* Dataflow, TArray<AActor*>& Actors, bool bFromToMeshTool);
+	void OnGenerateAssetPathChosen(const FCreationParameters& Params, TArray<AActor*> Actors);
+	AGeometryCollectionActor* ConvertActorsToGeometryCollection(const FCreationParameters& Params, bool bAddInternalMaterials, TArray<AActor*>& Actors);
 	class AGeometryCollectionActor* CreateNewGeometryActor(const FString& Name, const FTransform& Transform, bool AddMaterials /*= false*/);
 	static AActor* AddActor(ULevel* InLevel, UClass* Class);
 
@@ -47,8 +57,12 @@ private:
 	UPROPERTY()
 	TObjectPtr<UDataflow> LastDataflowAsset = nullptr;
 
+	UPROPERTY()
+	TObjectPtr<UPhysicalMaterial> LastPhysicalMaterial = nullptr;
+
 	bool bLastSplitComponents = false;
 	bool bLastFromToMesh = false;
+	bool bLastUseRootProxies = true;
 };
 
 
