@@ -96,6 +96,11 @@ public:
 		return bWasAssetLoadedForValidation;
 	}
 
+	void MarkAssetLoadedForValidation()
+	{
+		bWasAssetLoadedForValidation = true;
+	}
+
 	COREUOBJECT_API TSharedRef<FTokenizedMessage> AddMessage(const FAssetData& ForAsset, EMessageSeverity::Type InSeverity, FText InText = {});
 	COREUOBJECT_API TSharedRef<FTokenizedMessage> AddMessage(EMessageSeverity::Type InSeverity, FText InText = {});
 	COREUOBJECT_API void AddMessage(TSharedRef<FTokenizedMessage> Message);

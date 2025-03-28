@@ -55,6 +55,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	if (CanValidateAsset_Implementation(AssetData, Asset, Context))
 	{
 		EDataValidationResult NewResult = ValidateLoadedAsset_Implementation(AssetData, Asset, Context);
+		UE_LOG(LogContentValidation, VeryVerbose, TEXT("Validation result: '%d'"), int(NewResult));
 
 		NewResult = CombineDataValidationResults(GetValidationResult(), NewResult);
 		ensureMsgf(NewResult != EDataValidationResult::NotValidated, TEXT("Validator %s did not return a validation result from native validation path for asset %s"), *GetClass()->GetPathName(), *Asset->GetPathName());

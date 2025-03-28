@@ -569,7 +569,6 @@ EDataValidationResult UEditorValidatorSubsystem::ValidateAssetsInternal(
 			->AddToken(FTextToken::Create(LOCTEXT("Data.ValidatingAsset", "Validating asset")));
 
 		UObject* LoadedAsset = Data.FastGetAsset(false);
-		const bool bAlreadyLoaded = LoadedAsset != nullptr;
 
 		TConstArrayView<FAssetData> ValidationExternalObjects;
 		if (const TArray<FAssetData>* ValidationExternalObjectsPtr = AssetsToExternalObjects.Find(Data))
@@ -577,16 +576,18 @@ EDataValidationResult UEditorValidatorSubsystem::ValidateAssetsInternal(
 			ValidationExternalObjects = *ValidationExternalObjectsPtr;
 		}
 
-		FDataValidationContext ValidationContext(bAlreadyLoaded, InSettings.ValidationUsecase, ValidationExternalObjects);
+		FDataValidationContext ValidationContext(false, InSettings.ValidationUsecase, ValidationExternalObjects);
 		EDataValidationResult AssetResult = EDataValidationResult::NotValidated;
 		if (!LoadedAsset)
 		{
-			UE_LOG(LogContentValidation, Log, TEXT("Loading asset %s for validation"), *Data.ToSoftObjectPath().ToString());
+			UE_LOG(LogContentValidation, Log, TEXT("Loading asset %s for validation. After the validation we will %sunload it"), *Data.ToSoftObjectPath().ToString(), InSettings.bUnloadAssetsLoadedForValidation ? TEXT("") : TEXT("not "));
 			UE::DataValidation::FScopedLogMessageGatherer LogGatherer(InSettings.bCaptureAssetLoadLogs);
 			
 			// Don't pass the flag to load all external objects. Later we'll load external objects which are also part of the to-validate
 			// set if the settings allow for it.
 			LoadedAsset = Data.GetAsset(); 
+
+			ValidationContext.MarkAssetLoadedForValidation();
 
 			if (InSettings.bUnloadAssetsLoadedForValidation && LoadedAsset)
 			{
