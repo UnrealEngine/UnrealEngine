@@ -395,7 +395,12 @@ void DownsampleIntegrateCubemapIlluminancePS(
 
 #if APPLY_LOWER_HEMISPHERE_COLOR_PIXELSHADER
 
+int ApplyLowerHemisphereColor;
 float4 LowerHemisphereSolidColor;
+
+int ApplyLowResCloudTexture;
+Texture2D<float4> LowResCloudTexture;
+SamplerState LowResCloudSampler;
 
 // This pixel shader is designed to work with RenderRealTimeReflectionHeightFogVS
 void ApplyLowerHemisphereColorPS(
@@ -409,12 +414,18 @@ void ApplyLowerHemisphereColorPS(
 	float3 N = normalize(CubeCoordinates);
 
 	OutLuminanceAlpha = float4(0.0f, 0.0f, 0.0f, 1.0f);
-	if (N.z < 0.0f)
+
+	if (ApplyLowResCloudTexture > 0)
+	{
+		OutLuminanceAlpha = LowResCloudTexture.Sample(LowResCloudSampler, UV);
+	}
+
+	if (N.z < 0.0f && ApplyLowerHemisphereColor > 0)
 	{
 		float Coverage = 0.0f;
 		Coverage = pow(saturate(LowerHemisphereSolidColor.a), 2.2);
 		Coverage = saturate(LowerHemisphereSolidColor.a);
-		OutLuminanceAlpha = float4(LowerHemisphereSolidColor.rgb * Coverage, 1.0 - Coverage);
+		OutLuminanceAlpha = float4(lerp(OutLuminanceAlpha.rgb, LowerHemisphereSolidColor.rgb ,Coverage), OutLuminanceAlpha.a * (1.0 - Coverage));
 	}
 }
 
