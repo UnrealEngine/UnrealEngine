@@ -40,6 +40,11 @@ public:
 public:
 	static bool NetSerializeAndExportToken(FArchive& Ar, UPackageMap* Map, T& InOutStateData)
 	{
+		if (!DataStoreType::NetSerializeScriptDelegate.IsBound())
+		{
+			DataStoreType::NetSerializeScriptDelegate.BindStatic(&SerializeHelper);
+		}
+		
 		if (Ar.IsSaving())
 		{
 			FNetTokenExportContext* ExportContext = FNetTokenExportContext::GetNetTokenExportContext(Ar);
@@ -48,11 +53,6 @@ public:
 			if (!StateTokenStore)
 			{
 				return false;
-			}
-
-			if (!DataStoreType::NetSerializeScriptDelegate.IsBound())
-			{
-				DataStoreType::NetSerializeScriptDelegate.BindStatic(&SerializeHelper);
 			}
 
 			UPackageMapClient* PackageMapClient = Cast<UPackageMapClient>(Map);
