@@ -337,10 +337,6 @@ void UMetaHumanCharacterEditorMeshEditingTool::WithSceneView(TFunction<void(FSce
 void UMetaHumanCharacterEditorMeshBlendTool::Setup()
 {
 	Super::Setup();
-	BlendProperties = NewObject<UMetaHumanCharacterEditorMeshBlendToolProperties>(this);
-	AddToolPropertySource(BlendProperties);
-
-	BlendProperties->RestoreProperties(this, GetCommandChangeDescription().ToString());
 }
 
 void UMetaHumanCharacterEditorMeshBlendTool::OnBeginDrag(const FRay& InRay)
@@ -501,9 +497,8 @@ TArray<FVector3f> UMetaHumanCharacterEditorMeshBlendTool::TranslateManipulator(i
 		TArray<float> Weights;
 		if (CalculateWeights(ManipulatorComponents[SelectedManipulator]->GetComponentLocation(), PresetItemPositions, Weights))
 		{
-			int GizmoIndex = BlendProperties->bBlendAllRegions ? INDEX_NONE : InGizmoIndex;
 			// Update materials in preset items based on weight
-			return BlendPresets(GizmoIndex, Weights);
+			return BlendPresets(InGizmoIndex, Weights);
 		}
 	}
 	return {};

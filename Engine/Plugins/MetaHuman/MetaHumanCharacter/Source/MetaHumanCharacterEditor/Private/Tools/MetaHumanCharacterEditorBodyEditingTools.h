@@ -248,12 +248,23 @@ protected:
 };
 
 UCLASS()
+class UMetaHumanCharacterEditorBodyBlendToolProperties : public UMetaHumanCharacterEditorMeshBlendToolProperties
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY(EditAnywhere, Category = "BlendTool")
+	bool bExampleBodyPropertyHere = true;
+};
+
+UCLASS()
 class UMetaHumanCharacterEditorBodyBlendTool : public UMetaHumanCharacterEditorMeshBlendTool
 {
 	GENERATED_BODY()
 
 public:
 	//~Begin UMetaHumanCharacterEditorMeshBlendTool interface
+	virtual void Setup() override;
 	virtual void AddMetaHumanCharacterPreset(class UMetaHumanCharacter* InCharacterPreset) override;
 	//~End UMetaHumanCharacterEditorMeshBlendTool interface
 

@@ -638,6 +638,15 @@ void UMetaHumanCharacterEditorFaceBlendTool::InitStateChangeTransactor()
 	}
 }
 
+void UMetaHumanCharacterEditorFaceBlendTool::Setup()
+{
+	Super::Setup();
+	BlendProperties = NewObject<UMetaHumanCharacterEditorFaceBlendToolProperties>(this);
+	AddToolPropertySource(BlendProperties);
+
+	BlendProperties->RestoreProperties(this, GetCommandChangeDescription().ToString());
+}
+
 const FText UMetaHumanCharacterEditorFaceBlendTool::GetDescription() const
 {
 	return LOCTEXT("FaceBlendToolName", "Blend");
@@ -662,8 +671,9 @@ TArray<FVector3f> UMetaHumanCharacterEditorFaceBlendTool::GetManipulatorPosition
 TArray<FVector3f> UMetaHumanCharacterEditorFaceBlendTool::BlendPresets(int32 InManipulatorIndex, const TArray<float>& Weights)
 {
 	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterEditorSubsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
-	TSharedRef<FMetaHumanCharacterIdentity::FState> BeginDragState = Cast<UFaceStateChangeTransactor>(MeshStateChangeTransactor.GetObject())->GetBeginDragState();
-	return MetaHumanCharacterEditorSubsystem->BlendFaceRegion(MetaHumanCharacter, InManipulatorIndex, BeginDragState, PresetStates, Weights);
+	const int GizmoIndex = BlendProperties->bBlendAllRegions ? INDEX_NONE : InManipulatorIndex;
+	TSharedRef<FMetaHumanCharacterIdentity::FState> BeginDragState = Cast<UFaceStateChangeTransactor>(MeshStateChangeTransactor.GetObject())->GetBeginDragState();	
+	return MetaHumanCharacterEditorSubsystem->BlendFaceRegion(MetaHumanCharacter, GizmoIndex, BeginDragState, PresetStates, Weights);
 }
 
 void UMetaHumanCharacterEditorFaceBlendTool::AddMetaHumanCharacterPreset(UMetaHumanCharacter* InCharacterPreset)

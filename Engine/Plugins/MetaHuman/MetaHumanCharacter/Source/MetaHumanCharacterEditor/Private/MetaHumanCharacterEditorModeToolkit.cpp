@@ -19,6 +19,7 @@
 #include "Tools/MetaHumanCharacterEditorConformTool.h"
 #include "Tools/MetaHumanCharacterEditorEyesTool.h"
 #include "Tools/MetaHumanCharacterEditorFaceEditingTools.h"
+#include "Tools/MetaHumanCharacterEditorBodyEditingTools.h"
 #include "Tools/MetaHumanCharacterEditorHeadModelTool.h"
 #include "Tools/MetaHumanCharacterEditorMakeupTool.h"
 #include "Tools/MetaHumanCharacterEditorPresetsTool.h"
@@ -26,7 +27,7 @@
 #include "Tools/MetaHumanCharacterEditorSubTools.h"
 #include "UI/Views/SMetaHumanCharacterEditorConformToolView.h"
 #include "UI/Views/SMetaHumanCharacterEditorEyesToolView.h"
-#include "UI/Views/SMetaHumanCharacterEditorHeadBlendToolView.h"
+#include "UI/Views/SMetaHumanCharacterEditorBlendToolView.h"
 #include "UI/Views/SMetaHumanCharacterEditorHeadModelToolView.h"
 #include "UI/Views/SMetaHumanCharacterEditorMakeupToolView.h"
 #include "UI/Views/SMetaHumanCharacterEditorPresetsToolView.h"
@@ -275,9 +276,13 @@ TSharedRef<SWidget> FMetaHumanCharacterEditorModeToolkit::CreateToolView(UIntera
 	{
 		return SNew(SMetaHumanCharacterEditorPresetsToolView, PresetsTool);
 	}
-	else if (UMetaHumanCharacterEditorMeshBlendTool* BlendTool = Cast<UMetaHumanCharacterEditorMeshBlendTool>(Tool))
+	else if (UMetaHumanCharacterEditorFaceBlendTool* FaceBlendTool = Cast<UMetaHumanCharacterEditorFaceBlendTool>(Tool))
 	{
-		return SNew(SMetaHumanCharacterEditorHeadBlendToolView, BlendTool);
+		return SNew(SMetaHumanCharacterEditorHeadBlendToolView, FaceBlendTool);
+	}
+	else if (UMetaHumanCharacterEditorBodyBlendTool* BodyBlendTool = Cast<UMetaHumanCharacterEditorBodyBlendTool>(Tool))
+	{
+		return SNew(SMetaHumanCharacterEditorBodyBlendToolView, BodyBlendTool);
 	}
 	else if (UMetaHumanCharacterEditorConformTool* ConformTool = Cast<UMetaHumanCharacterEditorConformTool>(Tool))
 	{
