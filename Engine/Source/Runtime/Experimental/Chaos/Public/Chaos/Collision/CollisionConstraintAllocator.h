@@ -529,12 +529,7 @@ namespace Chaos
 			friend class FCollisionContextAllocator;
 
 			// Gather all the newly created items and finalize their setup
-			void ProcessNewItems()
-			{
-				ProcessNewMidPhases();
-
-				ProcessNewConstraints();
-			}
+			void ProcessNewItems();
 
 			void AddMidPhase(FParticlePairMidPhasePtr&& MidPhase)
 			{
@@ -562,8 +557,11 @@ namespace Chaos
 
 			// Collect all the constraints activated in the collision tasks and register them (calls ActivateConstraintImp on each)
 			CHAOS_API void ProcessNewConstraints();
+			CHAOS_API void ProcessNewNonCcdConstraints(const TArray<FPBDCollisionConstraint*>& NewConstraints, TArray<TArray<FPBDCollisionConstraint*>>& CCDConstraintsBatch);
+			CHAOS_API void ProcessNewCcdConstraints();
 
 			CHAOS_API void AddActiveConstraintImpl(FPBDCollisionConstraint* Constraint);
+			CHAOS_API void SetConstraintCookie(FPBDCollisionConstraint* Constraint, int32 Index);
 			CHAOS_API void RemoveActiveConstraint(FPBDCollisionConstraint& Constraint);
 
 			CHAOS_API void SortActiveConstraints();
