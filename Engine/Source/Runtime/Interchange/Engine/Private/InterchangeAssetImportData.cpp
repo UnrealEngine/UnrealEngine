@@ -257,7 +257,7 @@ void UInterchangeAssetImportData::SetTranslatorSettings(UInterchangeTranslatorSe
 	}
 }
 
-void UInterchangeAssetImportData::SetPipelines(const TArray<UObject*>& InPipelines) const
+void UInterchangeAssetImportData::SetPipelines(const TArray<UObject*>& InPipelines)
 {
 	TransientPipelines.Reset();
 

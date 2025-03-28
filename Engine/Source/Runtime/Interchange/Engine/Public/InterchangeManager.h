@@ -808,6 +808,12 @@ public:
 	INTERCHANGEENGINE_API bool WarnIfInterchangeIsActive();
 
 	/**
+	 * Returns the list of supported formats for a given translator type.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Import Manager")
+	INTERCHANGEENGINE_API UInterchangeAssetImportData* GetAssetImportData(UObject* Asset) const;
+
+	/**
 	 * Check whether there is a translator registered that can translate the source data with the specified PayloadInterface.
 	 * @Param SourceData - The source data input you want to translate to Uod.
 	 * @return true if the source data can be translated using the specified PayloadInterface, or false otherwise.

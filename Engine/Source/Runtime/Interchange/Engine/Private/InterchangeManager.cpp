@@ -2868,6 +2868,11 @@ bool UInterchangeManager::WarnIfInterchangeIsActive()
 	return true;
 }
 
+UInterchangeAssetImportData* UInterchangeManager::GetAssetImportData(UObject* Asset) const
+{
+	return UInterchangeAssetImportData::GetFromObject(Asset);
+}
+
 bool UInterchangeManager::CanTranslateSourceDataWithPayloadInterface(const UInterchangeSourceData* SourceData, const UClass* PayloadInterfaceClass) const
 {
 	if (GetTranslatorSupportingPayloadInterfaceForSourceData(SourceData, PayloadInterfaceClass))

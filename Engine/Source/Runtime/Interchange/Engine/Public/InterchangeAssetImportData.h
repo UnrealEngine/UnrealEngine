@@ -154,7 +154,7 @@ public:
 	INTERCHANGEENGINE_API int32 GetNumberOfPipelines() const;
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | AssetImportData")
-	INTERCHANGEENGINE_API void SetPipelines(const TArray<UObject*>& InPipelines) const;
+	INTERCHANGEENGINE_API void SetPipelines(const TArray<UObject*>& InPipelines);
 
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | AssetImportData")
