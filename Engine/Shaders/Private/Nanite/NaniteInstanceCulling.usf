@@ -251,8 +251,13 @@ void InstanceCull(
 
 	bool bIsRLEPackedChunk = false;
 	uint GroupNumInstances =  UnpackChunkInstanceCount(GroupWorkItem.PackedItemChunkDesc, bIsRLEPackedChunk);
-	ViewDrawGroup = InViewDrawRanges[GroupWorkItem.ViewGroupId];
-	uint ActiveViewMask = GroupWorkItem.ActiveViewMask;
+
+	uint ActiveViewMask = 1u;
+	ViewDrawGroup.FirstView = InViewDrawRanges[GroupWorkItem.ViewGroupId].FirstView;
+#if NANITE_MULTI_VIEW
+	ViewDrawGroup.NumViews = InViewDrawRanges[GroupWorkItem.ViewGroupId].NumViews;
+	ActiveViewMask = GroupWorkItem.ActiveViewMask;
+#endif	
 
 #if DEBUG_FLAGS 
 	if ((RenderFlags & NANITE_RENDER_FLAG_WRITE_STATS) != 0u && GroupThreadIndex == 0)
@@ -296,7 +301,7 @@ void InstanceCull(
 	{
 #if CULLING_PASS == CULLING_PASS_OCCLUSION_POST || CULLING_PASS == CULLING_PASS_EXPLICIT_LIST
 		uint InstanceId = InInstanceDraws[DispatchIndex].InstanceId;
-		ViewDrawGroup.FirstView = InInstanceDraws[DispatchIndex].ViewId;;
+		ViewDrawGroup.FirstView = InInstanceDraws[DispatchIndex].ViewId;
 #else
 		uint InstanceId = DispatchIndex;
 #endif
