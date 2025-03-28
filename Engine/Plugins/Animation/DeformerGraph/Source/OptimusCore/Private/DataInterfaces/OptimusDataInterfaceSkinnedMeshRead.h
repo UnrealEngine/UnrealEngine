@@ -98,9 +98,7 @@ private:
 	int32* LastLodIndexPtr = nullptr;
 	EMeshDeformerOutputBuffer OutputBuffersFromPreviousInstances;
 
-	// Using UAV here because we might be reading and writing to these buffers in the same kernel
-	// if we have a setup like Read -> Kernel -> Write 
-	FRDGBufferUAV* PositionBufferUAV = nullptr;
-	FRDGBufferUAV* TangentBufferUAV = nullptr;
-	FRDGBufferUAV* ColorBufferUAV = nullptr;
+	FRDGBufferSRV* PositionBufferSRV = nullptr;
+	FRDGBufferSRV* TangentBufferSRV = nullptr;
+	FRDGBufferSRV* ColorBufferSRV = nullptr;
 };

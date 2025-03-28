@@ -1768,7 +1768,7 @@ void UOptimusNode_CustomComputeKernel::UpdatePreamble()
 	}
 	ShaderSource.Declarations += "\n// Resource Indexing\n";
 	ShaderSource.Declarations += "uint Index;	// From SV_DispatchThreadID.x\n";
-	ShaderSource.Declarations += "int3 ReadNumThreads();\n";
+	ShaderSource.Declarations += "uint3 ReadNumThreads();\n";
 }
 
 UOptimusNodePin* UOptimusNode_CustomComputeKernel::GetPrimaryGroupPin_Internal() const

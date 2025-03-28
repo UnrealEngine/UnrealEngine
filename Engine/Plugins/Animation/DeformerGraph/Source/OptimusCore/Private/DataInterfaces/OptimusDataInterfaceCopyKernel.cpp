@@ -25,7 +25,7 @@ void UOptimusCopyKernelDataInterface::GetSupportedInputs(TArray<FShaderFunctionD
 {
 	OutFunctions.AddDefaulted_GetRef()
 		.SetName(ReadNumThreadsFunctionName)
-		.AddReturnType(FShaderValueType::Get(EShaderFundamentalType::Int, 3));
+		.AddReturnType(FShaderValueType::Get(EShaderFundamentalType::Uint, 3));
 
 	OutFunctions.AddDefaulted_GetRef()
 		.SetName(ReadNumThreadsPerInvocationFunctionName)
@@ -37,7 +37,7 @@ void UOptimusCopyKernelDataInterface::GetSupportedInputs(TArray<FShaderFunctionD
 }
 
 BEGIN_SHADER_PARAMETER_STRUCT(FCopyKernelDataInterfaceParameters, )
-	SHADER_PARAMETER(FIntVector3, NumThreads)
+	SHADER_PARAMETER(FUintVector3, NumThreads)
 	SHADER_PARAMETER(uint32, NumThreadsPerInvocation)
 	SHADER_PARAMETER(uint32, ThreadIndexOffset)
 END_SHADER_PARAMETER_STRUCT()
@@ -169,7 +169,7 @@ void FOptimusCopyKernelDataProviderProxy::GatherDispatchData(FDispatchData const
 	for (int32 InvocationIndex = 0; InvocationIndex < ParameterArray.Num(); ++InvocationIndex)
 	{
 		FParameters& Parameters = ParameterArray[InvocationIndex];
-		Parameters.NumThreads = FIntVector3(TotalThreadCount, 1, 1);
+		Parameters.NumThreads = FUintVector3(TotalThreadCount, 1, 1);
 		
 		int32 NumThreadsPerInvocation = InDispatchData.bUnifiedDispatch ? TotalThreadCount : InvocationThreadCounts[InvocationIndex] ;
 		Parameters.NumThreadsPerInvocation = NumThreadsPerInvocation;

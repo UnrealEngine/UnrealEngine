@@ -811,7 +811,7 @@ TOptional<FText> UOptimusNode_ComputeKernelBase::BindKernelDataInterfaceForCompu
 	}
 
 	OutGeneratedFunctions.Add(FString::Printf(
-			TEXT("int3 Read%s() { return %s::%s(); }"),
+			TEXT("uint3 Read%s() { return %s::%s(); }"),
 			GetNumThreadsReservedName(), Optimus::GetKernelInternalNamespaceName(), KernelDataInterface->GetReadNumThreadsFunctionName() ));
 
 	return {};

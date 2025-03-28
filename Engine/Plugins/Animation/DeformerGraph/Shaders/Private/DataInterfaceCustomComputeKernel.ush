@@ -1,10 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-int3 {DataInterfaceName}_NumThreads;
+uint3 {DataInterfaceName}_NumThreads;
 uint {DataInterfaceName}_NumThreadsPerInvocation;
 uint {DataInterfaceName}_ThreadIndexOffset;
 
-int3 ReadNumThreads_{DataInterfaceName}()
+uint3 ReadNumThreads_{DataInterfaceName}()
 {
 	return {DataInterfaceName}_NumThreads;
 }
