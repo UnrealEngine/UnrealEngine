@@ -195,6 +195,10 @@ struct FTestWorlds
 	template<class PredicateT>
 	bool TickAllUntil(const PredicateT& Predicate, float DeltaSeconds = 0.0166f, int32 MaxTicks = 60);
 
+	DECLARE_MULTICAST_DELEGATE(FPreTickAll);
+	/** Delegate called before a TickAll is executed */
+	FPreTickAll PreTickAllDelegate;
+
 	/** Ticks all server & client worlds until the passed in client world has a valid client PlayerController. */
 	ENGINE_API bool WaitForClientConnect(FTestWorldInstance& Client);
 
@@ -259,6 +263,8 @@ private:
 template<class PredicateT>
 inline bool FTestWorlds::TickAllUntil(const PredicateT& Predicate, float DeltaSeconds, int32 MaxTicks)
 {
+	PreTickAllDelegate.Broadcast();
+
 	int32 TickCount = 0;
 	bool bPredicateResult = Predicate();
 		

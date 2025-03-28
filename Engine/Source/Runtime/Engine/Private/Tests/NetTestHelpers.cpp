@@ -349,6 +349,8 @@ bool FTestWorlds::WaitForClientConnect(FTestWorldInstance& Client)
 
 void FTestWorlds::TickAll(int32 NumTicks)
 {
+	PreTickAllDelegate.Broadcast();
+
 	for (int32 i = 0; i < NumTicks; ++i)
 	{
 		TickServer();
