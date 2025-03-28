@@ -53,8 +53,13 @@ bool FZipArchiveTest::RunTest(const FString& InParameter)
 		auto ANSIFileContents = StringCast<ANSICHAR>(*FileContents);
 		TConstArrayView<uint8> StringView((uint8*) ANSIFileContents.Get(), ANSIFileContents.Length());
 		ZipWriter.AddFile(FPaths::GetCleanFilename(TempFileToZip), StringView, FDateTime::Now());
+
 	}
-	
+
+#if WITH_EDITOR
+
+	// FZipArchiveReader is editor only
+
 	{
 		// Reads the zip file and see if the contents are correct
 
@@ -74,6 +79,8 @@ bool FZipArchiveTest::RunTest(const FString& InParameter)
 			UTEST_EQUAL("Are Contents the Same", FString{ StringView }, FileContents);
 		}
 	}
+
+#endif // WITH_EDITOR
 
 	return true;
 }
