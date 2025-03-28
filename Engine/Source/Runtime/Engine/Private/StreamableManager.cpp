@@ -834,11 +834,11 @@ float FStreamableHandle::GetProgress(EStreamableProgressType Type) const
 			++DownloadCount;
 			if (Type == EStreamableProgressType::DownloadRelative)
 			{
-				TotalProgress += DownloadContext->InstallProgress.GetRelativeProgress();
+				TotalProgress += Current->DownloadContext->InstallProgress.GetRelativeProgress();
 			}
 			else
 			{
-				TotalProgress += DownloadContext->InstallProgress.GetAbsoluteProgress();
+				TotalProgress += Current->DownloadContext->InstallProgress.GetAbsoluteProgress();
 			}
 		}
 
