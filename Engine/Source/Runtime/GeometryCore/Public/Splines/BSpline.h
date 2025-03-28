@@ -175,39 +175,77 @@ public:
 	 * For clamped endpoints, we avoid removing knots if doing so would drop the multiplicity
 	 * below the required (Degree+1) at the endpoints.
 	 * @param Parameter - Knot value to remove
+	 * @param RemoveCompletely - If true, remove all occurrences of the knot
 	 * @param Count - Number of times to remove the knot
 	 * @return true if the knot was removed
 	 */
-	bool RemoveKnot(float Parameter, int32 Count = 1)
+	bool RemoveKnot(float Parameter, bool RemoveCompletely = false, int32 Count = 1)
 	{
-		bool bSuccess = true;
-		for (int32 i = 0; i < Count; ++i)
+		TArray OrigKnotVector = KnotVector;
+		
+		// First check if this is an endpoint knot
+		FInterval1f KnotRange = GetKnotRange();
+		bool bIsEndpoint = FMath::IsNearlyEqual(Parameter, KnotRange.Min) || 
+						   FMath::IsNearlyEqual(Parameter, KnotRange.Max);
+    
+		bool bSuccess = false;
+		// Remove all occurrences of the knot without checking multiplicity
+		if (RemoveCompletely)
 		{
-			int32 Multiplicity = GetKnotMultiplicity(Parameter);
-			if (bClampEnds)
+			KnotVector.Remove(Parameter);
+			bSuccess = true;
+		}
+		else
+		{
+			// Find all knots with this parameter value
+			TArray<int32> KnotIndices;
+			for (int32 i = 0; i < KnotVector.Num(); ++i)
 			{
-				FInterval1f KnotRange = GetKnotRange();
-				// If the parameter is at an endpoint and the multiplicity is already clamped,
-				// do not remove.
-				if ((FMath::IsNearlyEqual(Parameter, KnotRange.Min) || FMath::IsNearlyEqual(Parameter, KnotRange.Max)) &&
-					Multiplicity <= (GetDegree() + 1))
+				if (FMath::IsNearlyEqual(KnotVector[i], Parameter))
 				{
-					UE_LOG(LogSpline, Warning, TEXT("Cannot remove clamped endpoint knot: %f"), Parameter);
-					bSuccess &= false;
-					continue;
+					KnotIndices.Add(i);
 				}
 			}
-
-			int32 KnotIndex = KnotVector.IndexOfByKey(Parameter);
-			if (KnotIndex == INDEX_NONE)
+			// Check current multiplicity
+			int32 CurrentMultiplicity = KnotIndices.Num();
+			if (CurrentMultiplicity == 0)
 			{
-				bSuccess &= false;
-				continue;
+				UE_LOG(LogSpline, Warning, TEXT("No knots found at parameter %f"), Parameter);
+				return false;
 			}
-			KnotVector.RemoveAt(KnotIndex);
-			bSuccess &= true;
+    
+			// Calculate how many knots we can safely remove
+			int32 MinRequiredMultiplicity = bIsEndpoint && bClampEnds ? (GetDegree() + 1) : 1;
+			int32 MaxRemovableKnots = FMath::Max(0, CurrentMultiplicity - MinRequiredMultiplicity);
+			int32 KnotsToRemove = FMath::Min(Count, MaxRemovableKnots);
+    
+			if (KnotsToRemove <= 0)
+			{
+				if (bIsEndpoint && bClampEnds)
+				{
+					UE_LOG(LogSpline, Warning, TEXT("Cannot remove endpoint knot below required multiplicity: %f (current: %d, required: %d)"), 
+						Parameter, CurrentMultiplicity, MinRequiredMultiplicity);
+				}
+				return false;
+			}
+    
+			// Remove knots in reverse order to maintain valid indices
+			
+			for (int32 i = 0; i < KnotsToRemove; ++i)
+			{
+				// Always remove from the last found index to avoid shifting issues
+				KnotVector.RemoveAt(KnotIndices[KnotIndices.Num() - 1 - i]);
+				bSuccess = true;
+			}
 		}
-	    return bSuccess;
+		// validate if removing completely adheres to knot vector requirements
+		if (!UE::Geometry::Spline::Math::FSplineValidation::IsValidKnotVector(KnotVector, Degree))
+		{
+			UE_LOG(LogSpline, Warning, TEXT("Invalid knot vector after removing knot(s) %f"), Parameter);
+			KnotVector = OrigKnotVector;
+			return false;
+		}
+		return bSuccess;
 	}
 	
 	/**
@@ -374,6 +412,40 @@ public:
 		return this->GetKnotRange().Interpolate(localT);
     	
     }
+	void FixEndKnots(int32 NumKeys)
+	{
+		// Calculate how many knots to add to reach desired multiplicity
+		const int32 ExpectedKnots = GetExpectedNumKnots(NumKeys);
+		int32 Diff = FMath::Abs(KnotVector.Num() - ExpectedKnots);
+		if (KnotVector.Num() > ExpectedKnots)
+		{
+			KnotVector.SetNum(ExpectedKnots);
+		}
+		else if (KnotVector.Num() < ExpectedKnots)
+		{
+			float ClampedKnot = KnotVector.Last();
+			for (int32 i = 0; i < Diff; ++i)
+			{
+				KnotVector.Add(ClampedKnot);
+			}
+		}
+	}
+	void FillEndKnots(float NewEndKnot, int32 NumKeys)
+	{
+		// Calculate how many knots to add to reach desired multiplicity
+		const int32 ExpectedKnots = GetExpectedNumKnots(NumKeys); 
+		int32 DesiredMultiplicity = ExpectedKnots - KnotVector.Num(); 
+		int32 KnotsToAdd = FMath::Max(0, DesiredMultiplicity);
+        
+		UE_LOG(LogSpline, Log, TEXT("Adding %d knots at new end parameter %f to reach multiplicity %d"),
+			   KnotsToAdd, NewEndKnot, DesiredMultiplicity);
+        
+		// Insert knots to reach desired multiplicity
+		for (int32 i = 0; i < KnotsToAdd; ++i)
+		{
+			KnotVector.Add(NewEndKnot);
+		}
+	}
 	
 protected:
 	int32 GetNumValuesFromKnots() const
@@ -868,28 +940,17 @@ public:
 	 */
 	void Reparameterize(EParameterizationPolicy Mode = EParameterizationPolicy::Uniform)
 	{
-		Base::GetEvaluator().UpdateKnotVector(Base::Values.GetStorage().GetEntries(), Mode);
-
-		// Update the parameter range to match the new knot range
-    	
-    	FInterval1f KnotRange = this->GetEvaluator().GetKnotRange();
+		// Store current parameter range
+		FInterval1f OldRange = this->GetParameterRange();
     
-    	// Only update if the knot range is valid
-    	if (!KnotRange.IsEmpty())
-    	{
-    		FInterval1f CurrentRange = this->GetEvaluator().GetParentSpaceRange();
-
-    		// Check if the knot range is significantly different from parameter range
-    		const float Tolerance = 0.01f; // Small tolerance to avoid frequent small updates
-    		if (FMath::Abs(KnotRange.Min - CurrentRange.Min) > Tolerance || 
-    			FMath::Abs(KnotRange.Max - CurrentRange.Max) > Tolerance)
-    		{
-    			// Update parameter range to match knot range
-    			this->GetEvaluator().SetParentSpaceRange(KnotRange);
-    			UE_LOG(LogSpline, Verbose, TEXT("Updated parameter range to [%f,%f] to match knot range"),
-    				KnotRange.Min, KnotRange.Max);
-    		}
-    	}
+		// Update the knot vector
+		Base::GetEvaluator().UpdateKnotVector(Base::Values.GetStorage().GetEntries(), Mode);
+    
+		// Get new parameter range
+		FInterval1f NewRange = this->GetParameterRange();
+    
+		// Update parameter values in storage
+		this->ReparameterizeStorage(OldRange, NewRange);
 	}
 
 	virtual float FindNearest(const ValueType& Point, float& OutSquaredDistance) const override

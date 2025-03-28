@@ -768,6 +768,63 @@ protected:
 			static_cast<TAttributeChannel<ValueType>*>(Pair.Value.Get())->Clear();
 		}
 	}
+
+	/**
+     * Updates value and attribute storage after reparameterization
+     * @param OldRange The parameter range before reparameterization
+     * @param NewRange The parameter range after reparameterization
+     */
+    void ReparameterizeStorage(const FInterval1f& OldRange, const FInterval1f& NewRange)
+    {
+        // Early out if ranges are nearly identical
+        if (FMath::IsNearlyEqual(OldRange.Min, NewRange.Min) &&
+            FMath::IsNearlyEqual(OldRange.Max, NewRange.Max))
+        {
+            return;
+        }
+        
+        // 1. Update main value storage
+        auto& ValueEntries = Values.GetStorage().GetEntries();
+        for (auto& Entry : ValueEntries)
+        {
+            // Convert parameter to normalized space and back to new range
+            float NormalizedParam = OldRange.GetT(Entry.Parameter);
+            Entry.Parameter = NewRange.Interpolate(NormalizedParam);
+        }
+        
+        // 2. Update attribute channels
+        for (auto& ChannelPair : AttributeChannels)
+        {
+            IAttributeChannelBase* Channel = ChannelPair.Value.Get();
+            
+            // Need to store parameters before modifying them as SetParameter can reorder entries
+            TArray<TTuple<int32, float>> IndicesAndParams;
+            for (int32 i = 0; i < Channel->NumKeys(); ++i)
+            {
+                float LocalParam = Channel->GetParameter(i);
+                float ParentParam = Channel->MapToParentSpace(LocalParam);
+                IndicesAndParams.Add(TTuple<int32, float>(i, ParentParam));
+            }
+            
+            // Update each parameter value
+            for (const auto& IndexAndParam : IndicesAndParams)
+            {
+                int32 Index = IndexAndParam.Get<0>();
+                float ParentParam = IndexAndParam.Get<1>();
+                
+                // Remap to new parameter space
+                float NormalizedParam = OldRange.GetT(ParentParam);
+                float NewParentParam = NewRange.Interpolate(NormalizedParam);
+                float NewLocalParam = Channel->MapFromParentSpace(NewParentParam);
+                
+                // Update parameter
+                Channel->SetParameter(Index, NewLocalParam);
+            }
+            
+            // Update parent evaluator reference
+            Channel->UpdateEvaluatorParent(&GetEvaluator());
+        }
+    }
 private:
 	/**
 	 * Creates a new instance of the correct derived type for cloning.

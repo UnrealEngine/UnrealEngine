@@ -183,6 +183,7 @@ public:
 	template <typename AttrType> TArray<FName> GetAttributeChannelNames() const;
 	template <typename AttrType> AttrType EvaluateAttribute(FName Name, float Parameter) const;
 	int32 SetAttributeParameter(const FName& Name, int32 Index, float ParentSpaceParameter);
+	float GetAttributeParameter(const FName& Name, int32 Index) const;
 	
 	/** Updates the spline using the current configuration. */
 	void UpdateSpline();
@@ -239,16 +240,24 @@ TArray<FName> FNewSpline::GetAttributeChannelNames() const
 template <typename AttrType>
 AttrType FNewSpline::EvaluateAttribute(FName Name, float Parameter) const
 {
-	const int32 NumEffectivePoints = IsClosedLoop() ? GetNumPoints() + 1 : GetNumPoints();
+	const int32 NumEffectivePoints = GetNumPoints();
 	Parameter = GetParameterRange().Interpolate(Parameter / (NumEffectivePoints - 1));
 	return InternalSpline.EvaluateAttribute<AttrType>(Name, Parameter);
 }
 
 int32 FNewSpline::SetAttributeParameter(const FName& Name, int32 Index, float Parameter)
 {
-	const int32 NumEffectivePoints = IsClosedLoop() ? GetNumPoints() + 1 : GetNumPoints();
+	const int32 NumEffectivePoints = GetNumPoints();
    	Parameter = GetParameterRange().Interpolate(Parameter / (NumEffectivePoints - 1));
 	return InternalSpline.SetAttributeParameter(Name, Index, Parameter);
+}
+
+float FNewSpline::GetAttributeParameter(const FName& Name, int32 Index) const
+{
+	float SplineSpaceParam = InternalSpline.GetAttributeParameter(Name, Index);
+	const float NormalizedParam = this->GetParameterRange().GetT(SplineSpaceParam);
+	const float SegmentSpaceParam = NormalizedParam * static_cast<float>(GetNumPoints() - 1);
+	return SegmentSpaceParam;
 }
 
 
@@ -1640,7 +1649,7 @@ float FNewSpline::GetParameterAtDistance(float Distance) const
 
 float FNewSpline::GetDistanceAtParameter(float Parameter) const
 {
-    const int32 NumEffectivePoints = IsClosedLoop() ? GetNumPoints() + 1 : GetNumPoints();
+    const int32 NumEffectivePoints = GetNumPoints();
     Parameter = Parameter / (NumEffectivePoints - 1);
     return EvaluateAttribute<float>(ParamToLengthAttrName, Parameter);
 }
@@ -1680,7 +1689,7 @@ float FNewSpline::FindNearestOnSegment(const FVector& InLocation, int32 SegmentI
 
 FVector FNewSpline::Evaluate(float Parameter) const
 {
-    const int32 NumEffectivePoints = IsClosedLoop() ? GetNumPoints() + 1 : GetNumPoints();
+    const int32 NumEffectivePoints = GetNumPoints();
     Parameter = GetParameterRange().Interpolate(Parameter / (NumEffectivePoints - 1));
 	
     return FVector(GetPosition(Parameter));
@@ -1688,21 +1697,21 @@ FVector FNewSpline::Evaluate(float Parameter) const
 
 FVector FNewSpline::EvaluateDerivative(float Parameter) const
 {
-    const int32 NumEffectivePoints = IsClosedLoop() ? GetNumPoints() + 1 : GetNumPoints();
+    const int32 NumEffectivePoints = GetNumPoints();
 	Parameter = GetParameterRange().Interpolate(Parameter / (NumEffectivePoints - 1));
     return FVector(GetTangent(Parameter));
 }
 
 FQuat FNewSpline::EvaluateRotation(float Parameter) const
 {
-    const int32 NumEffectivePoints = IsClosedLoop() ? GetNumPoints() + 1 : GetNumPoints();
+    const int32 NumEffectivePoints = GetNumPoints();
 	Parameter = GetParameterRange().Interpolate(Parameter / (NumEffectivePoints - 1));
     return EvaluateAttribute<FQuat>(RotationAttrName, Parameter);
 }
 
 FVector FNewSpline::EvaluateScale(float Parameter) const
 {
-    const int32 NumEffectivePoints = IsClosedLoop() ? GetNumPoints() + 1 : GetNumPoints();
+    const int32 NumEffectivePoints = GetNumPoints();
 	Parameter = GetParameterRange().Interpolate(Parameter / (NumEffectivePoints - 1));
     return EvaluateAttribute<FVector>(ScaleAttrName, Parameter);
 }

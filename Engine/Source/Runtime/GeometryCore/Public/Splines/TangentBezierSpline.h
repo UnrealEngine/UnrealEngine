@@ -568,10 +568,7 @@ public:
 	    
 	    // Update tangents to ensure proper curve continuity
 	    UpdateTangents();
-	    
-	    // Reparameterize the spline for better parameter distribution
-	    Reparameterize();
-	    
+	    	    
 	    return true;
 	}
 
@@ -848,8 +845,6 @@ public:
                 UpdatePointTangents(NewIndex - 1, TangentModes[NewIndex - 1]);
             }
         }
-
-		InternalSpline.Reparameterize();
     }
 	/**
 	 * Gets the control point at the specified index
@@ -893,24 +888,63 @@ public:
 		{
 			return;
 		}
-		
+    
 		// Prevent removing if we'd end up with fewer than 2 points
-        if (NumPoints <= 2)
-        {
-            UE_LOG(LogSpline, Warning, TEXT("Cannot remove point - spline must have at least 2 points."));
-            return;
-        }
-		
-		if (InternalSpline.RemoveSegment(Index))
+		if (NumPoints <= 2)
 		{
-			// Remove associated auto tangent flag
-			if (TangentModes.IsValidIndex(Index))
-			{
-				TangentModes.RemoveAt(Index);
-			}
-	        
-			UpdateTangents();
+			UE_LOG(LogSpline, Warning, TEXT("Cannot remove point - spline must have at least 2 points."));
+			return;
 		}
+
+		// Remove the corresponding tangent mode
+		if (TangentModes.IsValidIndex(Index))
+		{
+			TangentModes.RemoveAt(Index);
+		}
+    
+		if (Index == 0)
+		{
+			// Removing the first point - remove the first segment
+			InternalSpline.RemoveSegment(0);
+		}
+		else if (Index == NumPoints - 1)
+		{
+			// Removing the last point - remove the last segment
+			InternalSpline.RemoveSegment(InternalSpline.GetNumSegments() - 1);
+		}
+		else
+		{
+			// Removing an internal point
+			// Get the parameter of the point being removed
+			float PointParam = InternalSpline.GetParameterAt((Index - 1) * 4 + 3);
+        
+			// For an internal point, we need to remove exactly 4 control points:
+			// - P2 and P3 from the previous segment (where P3 is the point)
+			// - P0 and P1 from the next segment (where P0 is the same point)
+        
+			// Start index for removal: P2 of previous segment
+			int32 StartRemoveIndex = (Index - 1) * 4 + 2;
+        
+			// Remove 4 consecutive control points
+			for (int32 i = 0; i < 4; ++i)
+			{
+				InternalSpline.RemoveValue(StartRemoveIndex);
+			}
+        
+			// Remove the knot associated with this point
+			InternalSpline.GetEvaluator().RemoveKnot(PointParam, true);
+			InternalSpline.GetEvaluator().FixEndKnots(InternalSpline.GetNumKeys());
+		}
+    
+		// Ensure tangent modes array size matches number of points after removal
+		if (TangentModes.Num() > GetNumPoints())
+		{
+			TangentModes.SetNum(GetNumPoints());
+		}
+    
+		// Update tangents for adjacent points
+		UpdateTangents();
+		
     }
 
 	/** 
@@ -1495,6 +1529,9 @@ public:
 	void Reparameterize(EParameterizationPolicy Policy = EParameterizationPolicy::Centripetal)
     {
 	    InternalSpline.Reparameterize(Policy);
+		
+	    // Update tangents to maintain proper curve shape
+	    UpdateTangents();
     }
     
     /** Getter for internal spline */
