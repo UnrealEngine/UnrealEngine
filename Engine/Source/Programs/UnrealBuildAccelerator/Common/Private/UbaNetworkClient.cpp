@@ -156,8 +156,8 @@ namespace uba
 		if (!backend.Send(m_logger, backendConnection, &m_uid, sizeof(m_uid), uidContext))
 			return false;
 
-		if (!rc.recvEvent.IsSet(~0u)) // This can not happen. Since both callbacks are using rc we can't leave this function until we know we are not in the callbacks
-			return m_logger.Error(TC("Timed out waiting for connection response from server"));
+		if (!rc.recvEvent.IsSet(5000)) // This can not happen. Since both callbacks are using rc we can't leave this function until we know we are not in the callbacks
+			return m_logger.Error(TC("Timed out waiting for connection response from server. Is this really an UbaNetworkServer we are connecting to?"));
 
 		m_isOrWasConnected.Set();
 

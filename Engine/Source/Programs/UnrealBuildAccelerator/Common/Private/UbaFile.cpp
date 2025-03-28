@@ -325,7 +325,12 @@ namespace uba
 				SetLastError(ERROR_FILE_NOT_FOUND);
 				return false;
 			}
-			UBA_ASSERTF(false, TC("FileExists error handling implemented"));
+			if (errno == ENOTDIR)
+			{
+				SetLastError(ERROR_PATH_NOT_FOUND);
+				return false;
+			}
+			UBA_ASSERTF(false, TC("FileExists error handling for %u is not implemented (%s)"), errno, strerror(errno));
 			return false;
 		}
 
@@ -557,6 +562,12 @@ namespace uba
 			return InvalidFileHandle;
 		}
 
+		if (errno == ENOTDIR)
+		{
+			SetLastError(ERROR_PATH_NOT_FOUND);
+			return InvalidFileHandle;
+		}
+
 		if (errno == EACCES)
 		{
 			SetLastError(ERROR_ACCESS_DENIED);
@@ -600,7 +611,7 @@ namespace uba
 			SetLastError(ERROR_ALREADY_EXISTS);
 			return false;
 		}
-		if (errno == ENOENT)
+		if (errno == ENOENT || errno == ENOTDIR)
 		{
 			SetLastError(ERROR_PATH_NOT_FOUND);
 			return false;

@@ -85,7 +85,7 @@ namespace uba
 	public:
 		HttpConnection();
 		~HttpConnection();
-		bool Query(Logger& logger, const char* type, StringBufferBase& outResponse, u32& outStatusCode, const char* host, const char* path, const char* header = "");
+		bool Query(Logger& logger, const char* type, StringBufferBase& outResponse, u32& outStatusCode, const char* host, const char* path, const char* header = "", u32 timeoutMs = 3000);
 
 		void SetConnectTimeout(u32 timeOutMs);
 

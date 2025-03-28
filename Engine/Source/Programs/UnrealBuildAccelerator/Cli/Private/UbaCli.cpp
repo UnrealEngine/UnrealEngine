@@ -82,7 +82,7 @@ namespace uba
 		logger.Info(TC("   -vfs=<virtual>;<local>  Will convert virtual path to local under the hood. Can have multiple -vfs"));
 		logger.Info(TC("   -checkcas               Check so all cas entries are correct"));
 		logger.Info(TC("   -checkfiletable         Check so file table has correct cas stored"));
-		logger.Info(TC("   -checkaws               Check if we are inside aws and output information about aws"));
+		logger.Info(TC("   -checkcloud             Check if we are inside cloud and output information about cloud"));
 		logger.Info(TC("   -deletecas              Deletes the casdb"));
 		logger.Info(TC("   -getcas                 Will print hash of application"));
 		logger.Info(TC("   -summary                Print summary at the end of a session"));
@@ -163,7 +163,7 @@ namespace uba
 		bool quiet = false;
 		bool checkCas = false;
 		bool checkCas2 = false;
-		bool checkAws = false;
+		bool checkCloud = false;
 		bool getCas = false;
 		bool deleteCas = false;
 		bool enableStdOut = true;
@@ -324,9 +324,9 @@ namespace uba
 				{
 					checkCas2 = true;
 				}
-				else if (name.Equals(TCV("-checkaws")))
+				else if (name.Equals(TCV("-checkcloud")))
 				{
-					checkAws = true;
+					checkCloud = true;
 				}
 				else if (name.Equals(TCV("-testcompress")))
 				{
@@ -621,22 +621,24 @@ namespace uba
 			exit = true;
 		}
 
-#if UBA_USE_AWS
-		if (checkAws)
+#if UBA_USE_CLOUD
+		if (checkCloud)
 		{
-			AWS aws;
+			DirectoryCache dirCache;
+			dirCache.CreateDirectory(logger, g_rootDir.data);
+			Cloud cloud;
 			StringBuffer<> info;
-			if (aws.QueryInformation(logger, info, g_rootDir.data))
+			if (cloud.QueryInformation(logger, info, g_rootDir.data))
 			{
-				logger.Info(TC("We are inside AWS: %s (%s)"), info.data, aws.GetAvailabilityZone());
+				logger.Info(TC("We are inside cloud%s (%s)"), info.data, cloud.GetAvailabilityZone());
 				
 				StringBuffer<> reason;
 				u64 terminateTime;
-				if (aws.IsTerminating(logger, reason, terminateTime))
+				if (cloud.IsTerminating(logger, reason, terminateTime))
 					logger.Info(TC(".. and are being terminated: %s"), reason.data);
 			}
 			else
-				logger.Info(TC("Seems like we are not running inside aws."));
+				logger.Info(TC("Seems like we are not running inside cloud."));
 			exit = true;
 		}
 #endif

@@ -1151,9 +1151,11 @@ namespace uba
 		return true;
 	}
 
-	bool HttpConnection::Query(Logger& logger, const char* type, StringBufferBase& outResponse, u32& outStatusCode, const char* host, const char* path, const char* header)
+	bool HttpConnection::Query(Logger& logger, const char* type, StringBufferBase& outResponse, u32& outStatusCode, const char* host, const char* path, const char* header, u32 timeoutMs)
 	{
 		// TODO: Fix so we reuse socket connection for multiple queries
+		// Will need to change "Connection: close" and also know where end of message is
+
 		if (*m_host)// && _stricmp(m_host, host) != 0)
 		{
 			CloseSocket(logger, m_socket, TC("HttpQuery"));
@@ -1165,8 +1167,12 @@ namespace uba
 			if (!Connect(logger, host))
 				return false;
 
-		char request[512];
-		int requestLen = snprintf(request, 512, "%s /%s HTTP/1.1\r\nHost: %s\r\n%s\r\n", type, path, m_host, header);
+		char request[1024];
+		int requestLen = snprintf(request, sizeof_array(request), "%s /%s HTTP/1.1\r\nHost: %s\r\nUser-Agent: uba\r\nConnection: close\r\n%s\r\n", type, path, m_host, header);
+		if (requestLen >= sizeof_array(request))
+			return logger.Error(TC("STACK BUFFER TOO SMALL!"));
+
+		SetTimeout(logger, m_socket, timeoutMs);
 
 		int totalBytesSent = 0;
 		while (totalBytesSent < requestLen) {
@@ -1175,6 +1181,8 @@ namespace uba
 				return logger.Error(TC("HttpConnection: socket send error (%hs)"), host);
 			totalBytesSent += bytesSent;
 		}
+
+		//logger.Warning(TC("REQUEST:\r\n%hs\r\n"), request);
 
 #if PLATFORM_WINDOWS
 #pragma warning(push)
@@ -1188,7 +1196,7 @@ namespace uba
 			readPos += bytesRead;
 
 		if (bytesRead == SOCKET_ERROR)
-			return logger.Error(TC("HttpConnection: socket recv error %s (%hs %hs)"), LastErrorToText(WSAGetLastError()).data, m_host, path);
+			return logger.Error(TC("HttpConnection: socket recv error after reading %u bytes - %s (%hs %hs)"), readPos, LastErrorToText(WSAGetLastError()).data, m_host, path);
 
 		if (readPos == sizeof(buf))
 			return logger.Error(TC("HttpConnection: buffer overflow"));
@@ -1199,18 +1207,26 @@ namespace uba
 #pragma warning(pop)
 #endif
 
+		//logger.Warning(TC("RESPONSE:\r\n%hs\r\n"), buf);
+
 		char* firstSpace = strchr(buf, ' '); // After version (where status code starts)
 		if (!firstSpace)
 			return logger.Error(TC("HttpConnection: first space not found (read %u)"), readPos);
+
 		char* secondSpace = strchr(firstSpace + 1, ' '); // after status code
 		if (!secondSpace)
 			return logger.Error(TC("HttpConnection: second space not found"));
+
 		*secondSpace = 0;
 		outStatusCode = strtoul(firstSpace + 1, nullptr, 10);
+
+		if (outStatusCode != 200)
+			return false;
 
 		char* bodyStart = strstr(secondSpace + 1, "\r\n\r\n");
 		if (!bodyStart)
 			return logger.Error(TC("HttpConnection: no body found"));
+
 		outResponse.Append(bodyStart + 4);
 		return true;
 	}

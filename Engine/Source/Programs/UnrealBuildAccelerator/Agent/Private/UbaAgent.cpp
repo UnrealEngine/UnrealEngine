@@ -106,7 +106,7 @@ namespace uba
 		logger.Info(TC("  -version                Prints the version for this executable."));
 		logger.Info(TC("  -noproxy                Does not allow this agent to be a storage proxy for other agents"));
 		logger.Info(TC("  -proxyuselocalstorage   Storage proxy will use local storage to see if files exist"));
-		logger.Info(TC("  -noaws                  Will not try to connect to aws meta data server (this can take time during first startup)"));
+		logger.Info(TC("  -nocloud                Will not try to connect to cloud meta data server (this can take time during first startup)"));
 		logger.Info(TC("  -killrandom             Kills random process and exit session"));
 		logger.Info(TC("  -memwait=<percent>      The amount of memory needed to spawn a process. Set this to 100 to disable. Defaults to 80%%"));
 		logger.Info(TC("  -memkill=<percent>      The amount of memory needed before processes starts to be killed. Set this to 100 to disable. Defaults to 90%%"));
@@ -360,7 +360,7 @@ namespace uba
 		bool poll = true;
 		bool allowProxy = true;
 		bool proxyUseLocalStorage = false;
-		bool couldBeAws = true;
+		bool couldBeCloud = true;
 		bool useStorage = true;
 		bool resetStore = false;
 		bool quiet = false;
@@ -674,9 +674,9 @@ namespace uba
 					value.Resize(value.count - 1);
 				description = value.data + (value[0] == '\"');
 			}
-			else if (name.Equals(TCV("-noaws")))
+			else if (name.Equals(TCV("-nocloud")))
 			{
-				couldBeAws = false;
+				couldBeCloud = false;
 			}
 			else if (name.Equals(TCV("-command")))
 			{
@@ -754,16 +754,16 @@ namespace uba
 		#endif
 
 
-		// Check if AWS
-		#if UBA_USE_AWS
-		AWS aws;
-		if (couldBeAws)
+		// Check if cloud (AWS/google cloud etc)
+		#if UBA_USE_CLOUD
+		Cloud cloud;
+		if (couldBeCloud)
 		{
 			DirectoryCache dirCache;
 			dirCache.CreateDirectory(logger, g_rootDir.data);
-			aws.QueryInformation(logger, extraInfo, g_rootDir.data);
+			cloud.QueryInformation(logger, extraInfo, g_rootDir.data);
 			if (zone.IsEmpty())
-				zone.Append(aws.GetAvailabilityZone());
+				zone.Append(cloud.GetAvailabilityZone());
 		}
 		#endif
 
@@ -990,12 +990,13 @@ namespace uba
 		bool relaunch = false;
 		u64 terminationTimeMs = 0;
 
-		#if UBA_USE_AWS
-		if (couldBeAws && terminationReason.IsEmpty())
-			aws.IsTerminating(logger, terminationReason, terminationTimeMs);
+		#if UBA_USE_CLOUD
+		if (couldBeCloud && terminationReason.IsEmpty())
+			cloud.IsTerminating(logger, terminationReason, terminationTimeMs);
 		#endif
 
 		bool isTerminating = !terminationReason.IsEmpty();
+		
 		do
 		{
 			// TODO: Revisit.. it could be that something stalls during startup so we can't have this timeout
@@ -1035,8 +1036,19 @@ namespace uba
 						return true;
 
 					u64 waitTime = GetTime() - startTime;
-					if (!poll && TimeToMs(waitTime) > listenTimeoutSec*1000)
-						return logger.Error(TC("Failed to get connection while listening for %s"), TimeToText(waitTime).str);
+					if (!poll)
+					{
+						if (TimeToMs(waitTime) > listenTimeoutSec*1000)
+							return logger.Error(TC("Failed to get connection while listening for %s"), TimeToText(waitTime).str);
+						continue;
+					}
+
+					#if UBA_USE_CLOUD
+					if (couldBeCloud && !isTerminating && cloud.IsTerminating(logger, terminationReason, terminationTimeMs))
+						isTerminating = true;
+					#endif
+					if (isTerminating)
+						return logger.Error(TC("Terminating.. (%s)"), terminationReason.data);
 				}
 			}
 			else
@@ -1053,8 +1065,19 @@ namespace uba
 					if (!timedOut)
 						return false;
 
-					if (!poll && !--retryCount)
-						return logger.Error(TC("Failed to connect to %s:%u (after %s)"), host.data, port, TimeToText(GetTime() - startTime).str);
+					if (!poll)
+					{
+						if (!--retryCount)
+							return logger.Error(TC("Failed to connect to %s:%u (after %s)"), host.data, port, TimeToText(GetTime() - startTime).str);
+						continue;
+					}
+
+					#if UBA_USE_CLOUD
+					if (couldBeCloud && !isTerminating && cloud.IsTerminating(logger, terminationReason, terminationTimeMs))
+						isTerminating = true;
+					#endif
+					if (isTerminating)
+						return logger.Error(TC("Terminating.. (%s)"), terminationReason.data);
 				}
 			}
 
@@ -1357,8 +1380,8 @@ namespace uba
 				{
 					if (IsTerminating(logger, eventFile.data, terminationReason, terminationTimeMs))
 						isTerminating = true;
-					#if UBA_USE_AWS
-					else if (couldBeAws && aws.IsTerminating(logger, terminationReason, terminationTimeMs))
+					#if UBA_USE_CLOUD
+					else if (couldBeCloud && cloud.IsTerminating(logger, terminationReason, terminationTimeMs))
 						isTerminating = true;
 					#endif
 

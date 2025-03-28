@@ -284,17 +284,17 @@ extern "C"
 	{
 		using namespace uba;
 		#ifndef __clang_analyzer__
-		#if UBA_USE_AWS
+		#if UBA_USE_CLOUD
 		StringBuffer<> fixedRootDir;
 		fixedRootDir.count = GetFullPathNameW(info.rootDir, fixedRootDir.capacity, fixedRootDir.data, NULL);
 		fixedRootDir.Replace('/', PathSeparator).EnsureEndsWithSlash();
 		info.rootDir = fixedRootDir.data;
-		AWS aws;
+		Cloud cloud;
 		if (!info.zone || !*info.zone)
 		{
-			ExportsDowngradedLogger downgradedLogger(info.writer, TC("AWS"));
-			if (aws.QueryAvailabilityZone(downgradedLogger, info.rootDir))
-				info.zone = aws.GetAvailabilityZone();
+			ExportsDowngradedLogger downgradedLogger(info.writer, TC("Cloud"));
+			if (cloud.QueryAvailabilityZone(downgradedLogger, info.rootDir))
+				info.zone = cloud.GetAvailabilityZone();
 		}
 		#endif
 
