@@ -188,6 +188,16 @@ void UMetaHumanCharacter::Serialize(FArchive& InAr)
 	{
 		TextureBulkDataPair.Value.Serialize(InAr, this);
 	}
+
+#if WITH_EDITOR
+	for (FObjectThumbnail* Thumbnail : { &FaceThumbnail, &BodyThumbnail })
+	{
+		if (Thumbnail->GetImageWidth() > 0 && Thumbnail->GetImageHeight() > 0 && Thumbnail->GetCompressedDataSize() > 0)
+		{
+			Thumbnail->Serialize(InAr);
+		}
+	}
+#endif
 }
 
 bool UMetaHumanCharacter::IsCharacterValid() const
@@ -376,4 +386,16 @@ void UMetaHumanCharacter::ConfigurePalette(TObjectPtr<UMetaHumanCharacterPalette
 
 	InPalette->GetMutableDefaultInstance()->SetSingleSlotSelection(UE::MetaHuman::CharacterPipelineSlots::Character, Part->GetItemKey());
 }
+
+FObjectThumbnail* UMetaHumanCharacter::GetFaceThumbnail()
+{
+	return &FaceThumbnail;
+}
+
+FObjectThumbnail* UMetaHumanCharacter::GetBodyThumbnail()
+{
+	return &BodyThumbnail;
+}
+
+
 #endif // WITH_EDITOR

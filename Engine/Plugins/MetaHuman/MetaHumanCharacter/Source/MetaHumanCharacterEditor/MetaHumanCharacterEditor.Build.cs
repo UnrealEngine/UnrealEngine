@@ -81,6 +81,7 @@ public class MetaHumanCharacterEditor : ModuleRules
 			"AnimGraphRuntime",
 			"GeometryScriptingCore",
 			"GeometryScriptingEditor",
+			"RenderCore",
 		});
 	}
 }

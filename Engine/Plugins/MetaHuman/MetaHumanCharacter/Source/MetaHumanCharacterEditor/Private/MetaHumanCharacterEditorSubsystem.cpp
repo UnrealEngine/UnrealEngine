@@ -17,6 +17,7 @@
 #include "MetaHumanCharacterInstance.h"
 #include "MetaHumanCharacterActorInterface.h"
 #include "MetaHumanCharacterAnimInstance.h"
+#include "ThumbnailRendering/MetaHumanCharacterThumbnailRenderer.h"
 #include "MetaHumanIdentity.h"
 #include "MetaHumanIdentityParts.h"
 #include "MetaHumanIdentityPose.h"
@@ -56,6 +57,10 @@
 #include "PhysicsEngine/PhysicsConstraintTemplate.h"
 #include "PhysicsEngine/ConstraintInstance.h"
 #include "StaticMeshAttributes.h"
+#include "ThumbnailRendering/ThumbnailManager.h"
+#include "Misc/ObjectThumbnail.h"
+#include "UObject/ObjectSaveContext.h"
+#include "RenderingThread.h"
 
 extern UNREALED_API UEditorEngine* GEditor;
 
@@ -175,6 +180,67 @@ FMetaHumanCharacterEditorData::FMetaHumanCharacterEditorData()
 	, FaceState(MakeShared<FMetaHumanCharacterIdentity::FState>())
 	, BodyState(MakeShared<FMetaHumanCharacterBodyIdentity::FState>())
 {
+}
+
+void UMetaHumanCharacterEditorSubsystem::Initialize(FSubsystemCollectionBase& Collection)
+{
+	FCoreUObjectDelegates::OnObjectPreSave.AddWeakLambda(this, [this](UObject* InObject, FObjectPreSaveContext InObjectPreSaveContext)
+	{
+		if (UMetaHumanCharacter* Character = Cast<UMetaHumanCharacter>(InObject))
+		{
+			SaveCharacterThumbnails(Character);
+		}
+	});
+}
+
+void UMetaHumanCharacterEditorSubsystem::SaveCharacterThumbnails(TNotNull<UMetaHumanCharacter*> InCharacter)
+{
+	if (!CharacterDataMap.Contains(InCharacter))
+	{
+		return;
+	}
+
+	UMetaHumanCharacterThumbnailRenderer* ThumbnailRenderer = nullptr;
+
+	if (FThumbnailRenderingInfo* RenderInfo = UThumbnailManager::Get().GetRenderingInfo(InCharacter))
+	{
+		ThumbnailRenderer = Cast<UMetaHumanCharacterThumbnailRenderer>(RenderInfo->Renderer);
+	}
+
+	if (!ThumbnailRenderer)
+	{
+		return;
+	}
+
+	const TMap<EMetaHumanCharacterThumbnailCameraPosition, FObjectThumbnail*> ThumbnailsToRender =
+	{
+		{ EMetaHumanCharacterThumbnailCameraPosition::Face, InCharacter->GetFaceThumbnail() },
+		{ EMetaHumanCharacterThumbnailCameraPosition::Body, InCharacter->GetBodyThumbnail() },
+		{ EMetaHumanCharacterThumbnailCameraPosition::Character, ThumbnailTools::GetThumbnailForObject(InCharacter) },
+	};
+
+	for (const TPair<EMetaHumanCharacterThumbnailCameraPosition, FObjectThumbnail*>& ThumbnailIt : ThumbnailsToRender)
+	{
+		ThumbnailRenderer->CameraPosition = ThumbnailIt.Key;
+
+		ThumbnailTools::RenderThumbnail(
+			InCharacter,
+			ThumbnailTools::DefaultThumbnailSize,
+			ThumbnailTools::DefaultThumbnailSize,
+			ThumbnailTools::EThumbnailTextureFlushMode::NeverFlush,
+			nullptr,
+			ThumbnailIt.Value
+		);
+	}
+
+	// Thumbnail rendering enqueues a rendering command, wait until it's complete
+	FlushRenderingCommands();
+
+	// Store character thumbnail in the package
+	ThumbnailTools::CacheThumbnail(
+		InCharacter->GetFullName(),
+		*ThumbnailsToRender.Find(EMetaHumanCharacterThumbnailCameraPosition::Character),
+		InCharacter->GetPackage());
 }
 
 bool UMetaHumanCharacterEditorSubsystem::IsTickable() const

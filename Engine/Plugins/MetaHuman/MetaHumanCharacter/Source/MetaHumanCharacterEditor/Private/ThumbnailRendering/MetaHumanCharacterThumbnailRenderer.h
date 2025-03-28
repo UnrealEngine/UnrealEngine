@@ -23,20 +23,6 @@ enum class EMetaHumanCharacterThumbnailCameraPosition : uint8
 };
 
 /**
- * Character thumbnail specifications.
- */
-UCLASS(MinimalAPI)
-class UMetaHumanCharacterThumbnailInfo : public UThumbnailInfo
-{
-	GENERATED_BODY()
-
-public:
-	/** Specifies which part of the character we want the thumbnail for */
-	UPROPERTY(EditAnywhere, Category = "Thumbnail")
-	EMetaHumanCharacterThumbnailCameraPosition CameraPosition = EMetaHumanCharacterThumbnailCameraPosition::Character;
-};
-
-/**
  * Scene containing a MetaHumanCharacter actor.
  */
 class FMetaHumanCharacterThumbnailScene
@@ -45,7 +31,7 @@ class FMetaHumanCharacterThumbnailScene
 public:
 	FMetaHumanCharacterThumbnailScene();
 
-	void CreatePreview(UMetaHumanCharacter* InCharacter);
+	void CreatePreview(UMetaHumanCharacter* InCharacter, EMetaHumanCharacterThumbnailCameraPosition InCameraPosition);
 	void DestroyPreview();
 
 protected:
@@ -61,6 +47,9 @@ private:
 
 	/** A reference to the Character asset which we need to generate the thumbnail for. */
 	TWeakObjectPtr<UMetaHumanCharacter> Character;
+
+	/** Camera position for this scene */
+	EMetaHumanCharacterThumbnailCameraPosition CameraPosition = EMetaHumanCharacterThumbnailCameraPosition::Character;
 };
 
 /**
@@ -81,7 +70,11 @@ public:
 	//~Begin UDefaultSizedThumbnailRenderer interface
 	virtual bool CanVisualizeAsset(UObject* InObject) override;
 	virtual void Draw(UObject* InObject, int32 InX, int32 InY, uint32 InWidth, uint32 InHeight, class FRenderTarget* InRenderTarget, class FCanvas* InCanvas, bool bInAdditionalViewFamily) override;
+	virtual EThumbnailRenderFrequency GetThumbnailRenderFrequency(UObject* Object) const override;
 	//~End UDefaultSizedThumbnailRenderer interface
+
+	/** Specifies the camera to be used for the next thumbnail capture */
+	EMetaHumanCharacterThumbnailCameraPosition CameraPosition = EMetaHumanCharacterThumbnailCameraPosition::Character;
 
 private:
 	/** Scene that we're rendering */

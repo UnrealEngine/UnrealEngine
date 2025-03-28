@@ -6,7 +6,7 @@
 #include "MetaHumanCharacterAssetEditor.h"
 #include "MetaHumanCharacterEditorLog.h"
 #include "MetaHumanCharacterEditorSubsystem.h"
-#include "ThumbnailRendering/MetaHumanCharacterThumbnailRenderer.h"
+#include "ThumbnailRendering/SceneThumbnailInfo.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacter"
 
@@ -33,7 +33,7 @@ TConstArrayView<FAssetCategoryPath> UAssetDefinition_MetaHumanCharacter::GetAsse
 
 UThumbnailInfo* UAssetDefinition_MetaHumanCharacter::LoadThumbnailInfo(const FAssetData& InAssetData) const
 {
-	return UE::Editor::FindOrCreateThumbnailInfo(InAssetData.GetAsset(), UMetaHumanCharacterThumbnailInfo::StaticClass());
+	return UE::Editor::FindOrCreateThumbnailInfo(InAssetData.GetAsset(), USceneThumbnailInfo::StaticClass());
 }
 
 EAssetCommandResult UAssetDefinition_MetaHumanCharacter::OpenAssets(const FAssetOpenArgs& InOpenArgs) const

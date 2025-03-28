@@ -228,6 +228,9 @@ public:
 	//
 	// Subsystem Initialization
 	//
+	//~Begin USubsystem interface
+	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	//~End USubsystem interface
 
 	/**
 	 * Utility for obtaining a pointer to the global instance of this subsystem in the editor.
@@ -300,6 +303,8 @@ private:
 		TSharedRef<FMetaHumanCharacterEditorData> InCharacterData,
 		TMap<EFaceTextureType, TObjectPtr<UTexture2D>>& OutSynthesizedFaceTextures);
 
+	/** Updates thumbnail assets for the given character. */
+	void SaveCharacterThumbnails(TNotNull<UMetaHumanCharacter*> InCharacter);
 public:
 	//
 	// Character and Actor Initialization

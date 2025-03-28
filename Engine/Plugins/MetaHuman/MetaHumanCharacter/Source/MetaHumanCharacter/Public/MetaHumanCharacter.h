@@ -9,6 +9,7 @@
 #include "Engine/AssetUserData.h"
 #include "MetaHumanCharacterPipeline.h"
 #include "MetaHumanTypes.h"
+#include "Misc/ObjectThumbnail.h"
 #include "MetaHumanCharacter.generated.h"
 
 class UMetaHumanCharacterPalette;
@@ -1123,6 +1124,14 @@ public:
 	TObjectPtr<class UThumbnailInfo> ThumbnailInfo;
 #endif
 
+#if WITH_EDITOR
+	/** Obtains a pointer to the face thumbnail asset for modification */
+	FObjectThumbnail* GetFaceThumbnail();
+
+	/** Obtains a pointer to the body thumbnail asset for modification */
+	FObjectThumbnail* GetBodyThumbnail();
+#endif
+
 private:
 #if WITH_EDITOR
 	/**
@@ -1139,6 +1148,12 @@ private:
 	 * may have been modified.
 	 */
 	void ConfigurePalette(TObjectPtr<UMetaHumanCharacterPalette> InPalette) const;
+
+	// Representation of the face thumbnail object
+	FObjectThumbnail FaceThumbnail;
+
+	// Representation of the body thumbnail object
+	FObjectThumbnail BodyThumbnail;
 #endif
 
 #if WITH_EDITORONLY_DATA
