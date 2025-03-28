@@ -322,7 +322,9 @@ bool UAssetTagsSubsystem::CollectionExists(const FName Name)
 		if (UCollectionManagerScriptingSubsystem* Subsystem = GEditor->GetEditorSubsystem<UCollectionManagerScriptingSubsystem>(); ensure(Subsystem))
 		{
 			const TSharedRef<ICollectionContainer>& CollectionContainer = FCollectionManagerModule::GetModule().Get().GetProjectCollectionContainer();
-			bExists = Subsystem->CollectionExistsWithAnyShareType(FCollectionScriptingContainerSource{ CollectionContainer->GetCollectionSource()->GetName(), CollectionContainer->GetCollectionSource()->GetTitle() }, Name);
+
+			TArray<FCollectionScriptingRef> FoundCollections;
+			bExists = Subsystem->GetCollectionsByName(FCollectionScriptingContainerSource{ CollectionContainer->GetCollectionSource()->GetName(), CollectionContainer->GetCollectionSource()->GetTitle() }, Name, FoundCollections);
 		}
 	}
 #else	// WITH_EDITOR

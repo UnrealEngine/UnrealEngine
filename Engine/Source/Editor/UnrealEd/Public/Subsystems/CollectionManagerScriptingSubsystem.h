@@ -73,7 +73,7 @@ public:
 	 * @param Container The container to retrieve collections from. "None" defaults to the base game's container.
 	 * @param OutCollections The collections found in the container.
 	 *
-	 * @return True if the specified container was found, false otherwise (see the output log for details on error).
+	 * @return True if the container exists, false otherwise (see the output log for details on error).
 	 */
 	UFUNCTION(BlueprintCallable, Category="CollectionManager")
 	bool GetCollections(const FCollectionScriptingContainerSource Container, TArray<FCollectionScriptingRef>& OutCollections);
@@ -260,21 +260,22 @@ public:
 	 * @param Collection The name of the collection to look for.
 	 * @param ShareType The share type of the collection to look for.
 	 *
-	 * @return True if the collection exists, false otherwise.
+	 * @return True if the collection exists, false otherwise (if false is due to an error, see the output log for details).
 	 */
 	UFUNCTION(BlueprintCallable, Category="CollectionManager")
 	bool CollectionExists(const FCollectionScriptingContainerSource Container, const FName Collection, const ECollectionScriptingShareType ShareType);
 
 	/**
-	 * Check whether the given collection exists in the given container (matching only by name).
+	 * Gets the given collections in the given container (matching only by name).
 	 *
 	 * @param Container The container to search. "None" defaults to the base game's container.
-	 * @param Collection The collection to look for. 
+	 * @param Collection The collection to look for.
+	 * @param OutCollections The collections found.
 	 *
-	 * @return True if the collection exists (returns the first found with a matching name), false otherwise.
+	 * @return True if the container exists, false otherwise (see the output log for details on error).
 	 */
 	UFUNCTION(BlueprintCallable, Category = "CollectionManager")
-	bool CollectionExistsWithAnyShareType(const FCollectionScriptingContainerSource Container, const FName Collection);
+	bool GetCollectionsByName(const FCollectionScriptingContainerSource Container, const FName Collection, TArray<FCollectionScriptingRef>& OutCollections);
 
 	/**
 	 * Get the assets in the given collection.

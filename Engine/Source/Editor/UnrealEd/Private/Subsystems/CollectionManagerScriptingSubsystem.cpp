@@ -366,7 +366,7 @@ bool UCollectionManagerScriptingSubsystem::CollectionExists(const FCollectionScr
 	return CollectionContainer->CollectionExists(Collection, CollectionManagerScriptingSubsystemUtil::ECollectionScriptingShareType_To_ECollectionShareType(ShareType));
 }
 
-bool UCollectionManagerScriptingSubsystem::CollectionExistsWithAnyShareType(const FCollectionScriptingContainerSource Container, const FName Collection)
+bool UCollectionManagerScriptingSubsystem::GetCollectionsByName(const FCollectionScriptingContainerSource Container, const FName Collection, TArray<FCollectionScriptingRef>& OutCollections)
 {
 	const TSharedPtr<ICollectionContainer> CollectionContainer = FCollectionManagerModule::GetModule().Get().FindCollectionContainer(Container.Name);
 	if (!CollectionContainer.IsValid())
@@ -375,7 +375,20 @@ bool UCollectionManagerScriptingSubsystem::CollectionExistsWithAnyShareType(cons
 		return false;
 	}
 
-	return CollectionContainer->CollectionExists(Collection, ECollectionShareType::CST_All);
+	TArray<FCollectionNameType> FoundCollections;
+	CollectionContainer->GetCollections(Collection, FoundCollections);
+
+	OutCollections.Reserve(FoundCollections.Num());
+	Algo::Transform(FoundCollections, OutCollections, [ContainerName = Container.Name](const FCollectionNameType& Collection)
+	{
+		return FCollectionScriptingRef { 
+			.Container = ContainerName,
+			.Name = Collection.Name,
+			.ShareType = CollectionManagerScriptingSubsystemUtil::ECollectionShareType_To_ECollectionScriptingShareType(Collection.Type)
+		};
+	});
+	
+	return true;
 }
 
 bool UCollectionManagerScriptingSubsystem::GetAssetsInCollection(const FCollectionScriptingRef& Collection, TArray<FAssetData>& OutAssets)
