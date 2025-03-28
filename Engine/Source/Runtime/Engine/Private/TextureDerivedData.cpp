@@ -2865,6 +2865,24 @@ static void SerializePlatformData(
 		{
 			FirstMipToSerialize = FMath::Clamp(FirstMipToSerialize, 0, FMath::Max((int32)PlatformData->VTData->GetNumMips() - 1, 0));
 		}
+
+		// We can't reliably strip the mip tail on non-pow2 textures after tiling on all platforms, so this gets ignored for nonpow2
+		// at runtime. Warn here to catch it earlier.
+		ETextureMipLoadOptions MipLoadOptions = Ar.CookingTarget()->GetTextureLODSettings().GetMipLoadOptions(Texture);
+		if (MipLoadOptions == ETextureMipLoadOptions::OnlyFirstMip)
+		{
+			// This property only applies to physical 2d textures and there's no point in warning if there's only 1 mip.
+			if (!bIsVirtual && Texture->GetTextureClass() == ETextureClass::TwoD && NumMips > 1)
+			{
+				if (!FMath::IsPowerOfTwo(PlatformData->Mips[FirstMipToSerialize].SizeX) ||
+					!FMath::IsPowerOfTwo(PlatformData->Mips[FirstMipToSerialize].SizeY))
+				{
+					// If you are here because you're trying to LODBias a texture with no mips and using this as a workaround,
+					// look at the Downscale setting.
+					UE_LOG(LogTexture, Warning, TEXT("MipLoadOption OnlyFirstMip can't be applied to non pow2 textures, see Downscale option if this is being used as a workaround for LODBias on NoMipMaps. Texture: %s"), *Texture->GetName());
+				}
+			}
+		}
 	}
 #endif // #if WITH_EDITORONLY_DATA
 
