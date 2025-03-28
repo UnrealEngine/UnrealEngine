@@ -851,6 +851,7 @@ std::enable_if_t<!TModels_V<Meta::COnlineMetadataAvailable, T>, bool> ParseOnlin
 	FString Token;
 	if (FParse::Token(Cmd, Token, true))
 	{
+		using ::LexFromString;
 		LexFromString(Value, *Token);
 	}
 	else
