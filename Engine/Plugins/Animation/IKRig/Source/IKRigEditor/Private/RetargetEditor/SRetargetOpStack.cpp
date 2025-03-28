@@ -195,7 +195,6 @@ void SRetargetOpItem::OnNameCommitted(const FText& InText, ETextCommit::Type InC
 	FName NewName = FName(InText.ToString());
 	FIKRetargetEditorController* EditorController = ListView.Pin()->EditorController.Pin().Get();
 	EditorController->AssetController->SetOpName(NewName, Element.Pin()->GetIndexInStack());
-	ListView.Pin()->RebuildList();
 }
 
 FText SRetargetOpItem::GetName() const
