@@ -484,7 +484,7 @@ namespace CustomLaunchUI
 
 
 
-	void FModel::SetProfileContentScheme(EContentScheme ContentScheme, const ILauncherProfileRef& Profile, ELauncherProfileDeploymentModes::Type DefaultDeploymentMode)
+	void FModel::SetProfileContentScheme(EContentScheme ContentScheme, const ILauncherProfileRef& Profile, bool bWantToCook, ELauncherProfileDeploymentModes::Type DefaultDeploymentMode)
 	{
 		bool bPakFiles = (ContentScheme == EContentScheme::PakFiles || ContentScheme == EContentScheme::DevelopmentPackage);
 		bool bUseZen = (ContentScheme != EContentScheme::LooseFiles && ContentScheme != EContentScheme::CookOnTheFly);
@@ -503,7 +503,7 @@ namespace CustomLaunchUI
 			Profile->SetCookMode(ELauncherProfileCookModes::OnTheFly);
 			DeploymentMode = ELauncherProfileDeploymentModes::FileServer;
 		}
-		else if (bZenPakStreaming)
+		else if (bZenPakStreaming || !bWantToCook)
 		{
 			Profile->SetCookMode(ELauncherProfileCookModes::DoNotCook);
 		}

@@ -134,7 +134,7 @@ namespace CustomLaunchUI
 		const ILauncherProfileRef GetDefaultCustomLaunchProfile() const;
 
 		EContentScheme DetermineProfileContentScheme(const ILauncherProfileRef& Profile) const;
-		void SetProfileContentScheme(EContentScheme ContentScheme, const ILauncherProfileRef& Profile, ELauncherProfileDeploymentModes::Type DefaultDeploymentMode = ELauncherProfileDeploymentModes::CopyToDevice);
+		void SetProfileContentScheme(EContentScheme ContentScheme, const ILauncherProfileRef& Profile, bool bWantToCook = true, ELauncherProfileDeploymentModes::Type DefaultDeploymentMode = ELauncherProfileDeploymentModes::CopyToDevice);
 
 		TSharedPtr<FLaunchLogMessage> AddLogMessage( const FString& InMessage, ELogVerbosity::Type InVerbosity );
 		void ClearLogMessages();

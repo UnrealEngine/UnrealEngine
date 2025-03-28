@@ -80,6 +80,9 @@ protected:
 	void SetSelectedPlatforms( TArray<FString> SelectedPlatforms );
 	TArray<FString> GetSelectedPlatforms() const;
 
+	void SetCook( bool bCook );
+	bool GetCook( ILauncherProfilePtr InProfile = nullptr ) const;
+
 	void SetMapsToCook(TArray<FString> MapsToCook);
 	TArray<FString> GetMapsToCook() const;
 	EMapOption GetMapOption() const;
@@ -100,11 +103,11 @@ protected:
 	TSharedRef<SWidget> CreateDeployDeviceWidget();
 	float DeployDeviceListHeight = 150.0f;
 
-	void SetBuildCode( bool bBuildCode );
-	bool GetBuildCode( ILauncherProfilePtr InProfile = nullptr ) const;
+	void SetBuild( bool bBuild );
+	bool GetBuild( ILauncherProfilePtr InProfile = nullptr ) const;
 
-	void SetBuildAlways( bool bBuildAlways );
-	bool GetBuildAlways( ILauncherProfilePtr InProfile = nullptr ) const;
+	void SetForceBuild( bool bForceBuild );
+	bool GetForceBuild( ILauncherProfilePtr InProfile = nullptr ) const;
 
 	void SetDeployToDevice( bool bDeployToDevice );
 	bool GetDeployToDevice( ILauncherProfilePtr InProfile = nullptr ) const;
@@ -119,6 +122,7 @@ protected:
 
 protected:
 	virtual void OnPropertyChanged() override;
+	void RefreshContentScheme();
 	void CacheStartupMapList();
 	TSharedRef<SWidget> OnGenerateComboWidget( TSharedPtr<FString> InComboString );
 
@@ -129,6 +133,7 @@ protected:
 	const TSharedRef<CustomLaunchUI::FModel> Model;
 
 	CustomLaunchUI::EContentScheme ContentScheme;
+	bool bShouldCook;
 	TArray<TSharedPtr<FString>> CachedStartupMaps;
 	TSharedPtr<SSearchableComboBox> InitalMapCombo;
 	TSharedPtr<SCustomLaunchMapListView> MapListView;
@@ -162,9 +167,14 @@ void FCustomProfileMarshaller::Construct()
 		return (ContentScheme != CustomLaunchUI::EContentScheme::ZenPakStreaming && ContentScheme != CustomLaunchUI::EContentScheme::CookOnTheFly);
 	};
 
+	auto ForEnabledCooked = [this]()
+	{
+		return (bShouldCook && ContentScheme != CustomLaunchUI::EContentScheme::ZenPakStreaming && ContentScheme != CustomLaunchUI::EContentScheme::CookOnTheFly);
+	};
+
 	auto ForCode = [this]()
 	{
-		return GetBuildCode();
+		return GetBuild();
 	};
 
 	auto ForDeployment = [this]()
@@ -219,9 +229,6 @@ void FCustomProfileMarshaller::Construct()
 		)
 
 		.AddWidget( LOCTEXT("ConfigurationLabel", "Configuration"), 
-			{
-				.IsEnabled = ForCode,
-			},
 			SNew(SCustomLaunchBuildConfigurationCombo)
 			.OnSelectionChanged(this, &FCustomProfileMarshaller::SetBuildConfiguration)
 			.SelectedBuildConfiguration(this, &FCustomProfileMarshaller::GetBuildConfiguration)
@@ -258,7 +265,7 @@ void FCustomProfileMarshaller::Construct()
 			}
 		)
 
-		.AddBoolean( LOCTEXT("GenerateChunksLabel", "GenerateChunks"),
+		.AddBoolean( LOCTEXT("GenerateChunksLabel", "Generate Chunks"),
 			{
 				.GetValue = [this]()			{ return Profile->IsGeneratingChunks(); },
 				.SetValue = [this](bool bValue)	{ Profile->SetGenerateChunks(bValue); },
@@ -287,53 +294,30 @@ void FCustomProfileMarshaller::Construct()
 
 		.AddBoolean( LOCTEXT("IncrementalCookLabel", "Incremental Cook"),
 			{
-				.GetValue = [this]()			{ return Profile->IsCookingIncrementally(); },
+				.GetValue = [this]()			{ return Profile->IsCookingIncrementally() || Profile->IsImportingZenSnapshot(); }, // show it as ticked when snapshot import is enabled for now to indicate that it will be doing something incremental. eventually this is likely to become a separate field
 				.SetValue = [this](bool bValue)	{ Profile->SetIncrementalCooking(bValue); },
 				.GetDefaultValue = [this]()		{ return DefaultProfile->IsCookingIncrementally(); },
 				.IsVisible = ForCooked,
+				.IsEnabled = [this]()			{ return !Profile->IsImportingZenSnapshot(); }, // zen snapshot import & incremental cooking can't be used together. '-iterativecook' is the 'old' system, and zen import will enable the new '-cookincremental' & the two flags don't play nicely together
 			}
 		)
 	;
-
-
-	TreeData->AddHeading( LOCTEXT("DirectoryHeading", "Directory") )
-
-		// unlikely to want to change this in most use cases
-		//.AddDirectoryString( LOCTEXT("CustomStagingPathLabel", "Custom Stage Directory"),
-		//	{
-		//		.GetValue = [this]()				{ return Profile->GetPackageDirectory(); },
-		//		.SetValue = [this](FString Value)	{ Profile->SetPackageDirectory(Value); },
-		//		.GetDefaultValue = EmptyString,
-		//		.IsEnabled = ForCooked,
-		//	}
-		//)
-
-		.AddBoolean( LOCTEXT("ArchiveBuildLabel", "Archive Build"),
-			{
-				.GetValue = [this]()			{ return Profile->IsArchiving(); },
-				.SetValue = [this](bool bValue)	{ Profile->SetArchive(bValue); },
-				.GetDefaultValue = [this]()		{ return DefaultProfile->IsArchiving(); },
-				.IsEnabled = ForCooked,
-			}
-		)
-
-		.AddDirectoryString( LOCTEXT("ArchivePathLabel", "Archive Directory"),
-			{
-				.GetValue = [this]()				{ return Profile->GetArchiveDirectory(); },
-				.SetValue = [this](FString Value)	{ Profile->SetArchiveDirectory(Value); },
-				.GetDefaultValue = EmptyString,
-				.IsEnabled = [this,ForCooked]()		{ return Profile->IsArchiving() && ForCooked(); }
-			}
-		)
-	;
-
 
 
 	TreeData->AddHeading( LOCTEXT("CookingHeading", "Maps And Cooking") )
 
+		.AddBoolean( LOCTEXT("CookLabel", "Cook Content"),
+			{
+				.GetValue = [this]()			{ return GetCook(); },
+				.SetValue = [this](bool bValue)	{ SetCook(bValue); },
+				.GetDefaultValue = [this]()		{ return GetCook(DefaultProfile); },
+				.IsVisible = ForCooked
+			}
+		)
+
 		.AddWidget( LOCTEXT("MapsToCookLabel", "Maps To Cook"), 
 			{
-				.IsEnabled = ForCooked,
+				.IsVisible = ForEnabledCooked,
 			},
 			CreateMapListWidget()
 		)
@@ -343,27 +327,27 @@ void FCustomProfileMarshaller::Construct()
 				.GetValue = [this]()				{ return Profile->GetCookOptions(); },
 				.SetValue = [this](FString Value)	{ Profile->SetCookOptions( Value ); },
 				.GetDefaultValue = EmptyString,
-				.IsEnabled = ForCooked,
+				.IsVisible = ForEnabledCooked,
 			}
 		)
 	;
 
 
-	TreeData->AddHeading( LOCTEXT("CodeHeading", "Code") )
+	TreeData->AddHeading( LOCTEXT("BuildHeading", "Build") )
 
-		.AddBoolean( LOCTEXT("BuildCodeLabel", "Build Code"),
+		.AddBoolean( LOCTEXT("BuildLabel", "Build the game"),
 			{
-				.GetValue = [this]()			{ return GetBuildCode(); },
-				.SetValue = [this](bool bValue)	{ SetBuildCode(bValue); },
-				.GetDefaultValue = [this]()		{ return GetBuildCode(DefaultProfile); },
+				.GetValue = [this]()			{ return GetBuild(); },
+				.SetValue = [this](bool bValue)	{ SetBuild(bValue); },
+				.GetDefaultValue = [this]()		{ return GetBuild(DefaultProfile); },
 			}
 		)
 
-		.AddBoolean( LOCTEXT("ForceBuildCodeLabel", "Build even if pre-build target exists"),
+		.AddBoolean( LOCTEXT("ForceBuildLabel", "Build even if a pre-built target exists"),
 			{
-				.GetValue = [this]()			{ return GetBuildAlways(); },
-				.SetValue = [this](bool bValue)	{ SetBuildAlways(bValue); },
-				.GetDefaultValue = [this]()		{ return GetBuildAlways(DefaultProfile); },
+				.GetValue = [this]()			{ return GetForceBuild(); },
+				.SetValue = [this](bool bValue)	{ SetForceBuild(bValue); },
+				.GetDefaultValue = [this]()		{ return GetForceBuild(DefaultProfile); },
 				.IsEnabled = ForCode,
 			}
 		)
@@ -383,6 +367,40 @@ void FCustomProfileMarshaller::Construct()
 
 
 
+	TreeData->AddHeading( LOCTEXT("DirectoryHeading", "Directory") )
+
+		// unlikely to want to change this in most use cases
+		//.AddDirectoryString( LOCTEXT("CustomStagingPathLabel", "Custom Stage Directory"),
+		//	{
+		//		.GetValue = [this]()				{ return Profile->GetPackageDirectory(); },
+		//		.SetValue = [this](FString Value)	{ Profile->SetPackageDirectory(Value); },
+		//		.GetDefaultValue = EmptyString,
+		//		.IsVisible = ForCooked,
+		//	}
+		//)
+
+		.AddBoolean( LOCTEXT("ArchiveBuildLabel", "Archive Build"),
+			{
+				.GetValue = [this]()			{ return Profile->IsArchiving(); },
+				.SetValue = [this](bool bValue)	{ Profile->SetArchive(bValue); },
+				.GetDefaultValue = [this]()		{ return DefaultProfile->IsArchiving(); },
+				.IsVisible = ForCooked,
+			}
+		)
+
+		.AddDirectoryString( LOCTEXT("ArchivePathLabel", "Archive Directory"),
+			{
+				.GetValue = [this]()				{ return Profile->GetArchiveDirectory(); },
+				.SetValue = [this](FString Value)	{ Profile->SetArchiveDirectory(Value); },
+				.GetDefaultValue = EmptyString,
+				.IsVisible = ForCooked,				
+				.IsEnabled = [this]()				{ return Profile->IsArchiving(); }
+			}
+		)
+	;
+
+
+
 	TreeData->AddHeading( LOCTEXT("DeployAndRunHeading", "Deploy And Run") )
 
 		.AddBoolean( LOCTEXT("DeployLabel", "Deploy To Device"),
@@ -390,7 +408,7 @@ void FCustomProfileMarshaller::Construct()
 				.GetValue = [this]()			{ return GetDeployToDevice(); },
 				.SetValue = [this](bool bValue)	{ SetDeployToDevice(bValue); },
 				.GetDefaultValue = [this]()		{ return GetDeployToDevice(DefaultProfile); },
-				.IsEnabled = [this]() { return (ContentScheme != CustomLaunchUI::EContentScheme::CookOnTheFly); }
+				.IsVisible = [this]()			{ return (ContentScheme != CustomLaunchUI::EContentScheme::CookOnTheFly); }
 			}
 		)
 
@@ -452,6 +470,7 @@ void FCustomProfileMarshaller::Construct()
 
 	MapOption = Profile->GetCookedMaps().Num() > 0 ? EMapOption::Selected : EMapOption::Startup;
 	DeployDeviceOption = Profile->GetDeployedDeviceGroup()->GetDeviceIDs().Num() > 0 ? EDeployDeviceOption::Selected : EDeployDeviceOption::Default;
+	bShouldCook = GetCook();
 	ContentScheme = Model->DetermineProfileContentScheme(Profile);
 	CacheStartupMapList();
 }
@@ -628,10 +647,16 @@ EBuildConfiguration FCustomProfileMarshaller::GetBuildConfiguration() const
 
 
 
+void FCustomProfileMarshaller::RefreshContentScheme()
+{
+	CustomLaunchUI::EContentScheme CurrentContentScheme = Model->DetermineProfileContentScheme(Profile);
+	SetContentScheme(CurrentContentScheme);
+}
+
 void FCustomProfileMarshaller::SetContentScheme(CustomLaunchUI::EContentScheme InContentScheme)
 {
 	ELauncherProfileDeploymentModes::Type DeploymentMode = GetDeployToDevice() ? ELauncherProfileDeploymentModes::CopyToDevice : ELauncherProfileDeploymentModes::DoNotDeploy;
-	Model->SetProfileContentScheme(InContentScheme, Profile, DeploymentMode );
+	Model->SetProfileContentScheme(InContentScheme, Profile, bShouldCook, DeploymentMode );
 	OnPropertyChanged();
 
 	// refresh the cached content scheme in case the option that was selected is not available
@@ -769,6 +794,23 @@ TSharedRef<SWidget> FCustomProfileMarshaller::CreateMapListWidget()
 	;
 }
 END_SLATE_FUNCTION_BUILD_OPTIMIZATION
+
+
+void FCustomProfileMarshaller::SetCook( bool bCook )
+{
+	bShouldCook = bCook;
+	RefreshContentScheme();
+}
+
+bool FCustomProfileMarshaller::GetCook(ILauncherProfilePtr InProfile) const
+{
+	if (InProfile == nullptr)
+	{
+		InProfile = Profile;
+	}
+	return (InProfile->GetCookMode() != ELauncherProfileCookModes::DoNotCook);
+}
+
 
 
 void FCustomProfileMarshaller::SetMapsToCook(TArray<FString> MapsToCook)
@@ -970,13 +1012,13 @@ void FCustomProfileMarshaller::SetDeployDeviceOption( EDeployDeviceOption NewDep
 }
 
 
-void FCustomProfileMarshaller::SetBuildCode( bool bBuildCode )
+void FCustomProfileMarshaller::SetBuild( bool bBuild )
 {
-	if (!bBuildCode)
+	if (!bBuild)
 	{
 		Profile->SetBuildMode(ELauncherProfileBuildModes::DoNotBuild);
 	}
-	else if (GetBuildAlways(Profile))
+	else if (GetForceBuild(Profile))
 	{
 		Profile->SetBuildMode(ELauncherProfileBuildModes::Build);
 	}
@@ -988,7 +1030,7 @@ void FCustomProfileMarshaller::SetBuildCode( bool bBuildCode )
 	OnPropertyChanged();
 }
 
-bool FCustomProfileMarshaller::GetBuildCode(ILauncherProfilePtr InProfile) const
+bool FCustomProfileMarshaller::GetBuild(ILauncherProfilePtr InProfile) const
 {
 	if (InProfile == nullptr)
 	{
@@ -997,13 +1039,13 @@ bool FCustomProfileMarshaller::GetBuildCode(ILauncherProfilePtr InProfile) const
 	return (InProfile->GetBuildMode() != ELauncherProfileBuildModes::DoNotBuild);
 }
 
-void FCustomProfileMarshaller::SetBuildAlways( bool bBuildAlways )
+void FCustomProfileMarshaller::SetForceBuild( bool bForceBuild )
 {
-	if (!GetBuildCode())
+	if (!GetBuild())
 	{
 		Profile->SetBuildMode(ELauncherProfileBuildModes::DoNotBuild);
 	}
-	else if (bBuildAlways)
+	else if (bForceBuild)
 	{
 		Profile->SetBuildMode(ELauncherProfileBuildModes::Build);
 	}
@@ -1015,7 +1057,7 @@ void FCustomProfileMarshaller::SetBuildAlways( bool bBuildAlways )
 	OnPropertyChanged();
 }
 
-bool FCustomProfileMarshaller::GetBuildAlways(ILauncherProfilePtr InProfile) const
+bool FCustomProfileMarshaller::GetForceBuild(ILauncherProfilePtr InProfile) const
 {
 	if (InProfile == nullptr)
 	{
@@ -1033,6 +1075,7 @@ void FCustomProfileMarshaller::SetDeployToDevice( bool bDeployToDevice )
 		OnPropertyChanged();
 	}
 }
+
 bool FCustomProfileMarshaller::GetDeployToDevice(ILauncherProfilePtr InProfile) const
 {
 	if (InProfile == nullptr)

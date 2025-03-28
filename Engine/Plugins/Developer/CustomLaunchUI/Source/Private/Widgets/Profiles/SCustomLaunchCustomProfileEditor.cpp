@@ -48,11 +48,26 @@ public:
 
 	void Construct(const FArguments& InArgs, FLaunchProfileTreeNodePtr TreeNode, const TSharedRef<STableViewBase>& OwnerTable )
 	{
+		auto HasVisibleChildren = [TreeNode]()
+		{
+			for (FLaunchProfileTreeNodePtr ChildNode : TreeNode->Children)
+			{
+				if (ChildNode->Callbacks.IsVisible == nullptr || ChildNode->Callbacks.IsVisible())
+				{
+					return true;
+				}
+			}
+
+			return false;
+		};
+
+
 		this->ChildSlot
 		[
 			SNew(SBorder)
 			.BorderImage(FAppStyle::GetBrush("Brushes.Background"))
 			.Padding(FMargin(0, 0, 0, 1))
+			.Visibility_Lambda( [HasVisibleChildren]() { return HasVisibleChildren() ? EVisibility::Visible : EVisibility::Collapsed; } )
 			[
 				SNew(SBorder)
 				.BorderImage(FAppStyle::GetBrush("Brushes.Header"))				

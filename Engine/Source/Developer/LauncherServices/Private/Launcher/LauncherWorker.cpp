@@ -898,7 +898,7 @@ FString FLauncherWorker::CreateUATCommand( const ILauncherProfileRef& InProfile,
 		UATCommand += TEXT(" -distribution");
 	}
 
-	if (InProfile->IsCookingIncrementally())
+	if (InProfile->IsCookingIncrementally() && !InProfile->IsImportingZenSnapshot()) // don't set -iterativecooking when importing a zen snapshot because it sets -cookincremental (the new system) instead.
 	{
 		UATCommand += TEXT(" -iterativecooking");
 	}
