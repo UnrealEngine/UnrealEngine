@@ -5,6 +5,7 @@
 #include "DNAAsset.h"
 #include "MetaHumanBodyType.h"
 #include "Memory/SharedBuffer.h"
+#include "MetaHumanCharacterBodyIdentity.generated.h"
 
 struct FMetaHumanRigEvaluatedState;
 
@@ -12,6 +13,14 @@ enum class EMetaHumanCharacterBodySystem : uint8
 {
 	Blendable,
 	Legacy
+};
+
+UENUM(BlueprintType)
+enum class EBodyBlendOptions : uint8
+{
+	Skeleton UMETA(Tooltip="Blend skeleton proportions only"),
+	Shape UMETA(Tooltip="Blend shaping only, keeping skeleton fixed"),
+	Both UMETA(Tooltip="Blend both skeleton and shaping"),
 };
 
 class METAHUMANCORETECHLIB_API FMetaHumanCharacterBodyIdentity
@@ -79,7 +88,7 @@ public:
 	TArray<FVector3f> GetRegionGizmos() const;
 
 	/** Blend region based on preset weights */
-	void BlendPresets(int32 InGizmoIndex, const TArray<TPair<float, const FState*>>& InStates);
+	void BlendPresets(int32 InGizmoIndex, const TArray<TPair<float, const FState*>>& InStates, EBodyBlendOptions InBodyBlendOptions);
 
 	/** Get the number of constraints from the model */
 	int32 GetNumberOfConstraints() const;

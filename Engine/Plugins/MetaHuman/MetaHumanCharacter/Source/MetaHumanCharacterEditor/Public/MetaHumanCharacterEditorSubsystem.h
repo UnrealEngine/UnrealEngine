@@ -809,7 +809,7 @@ public:
 	/**
 	* Blends Face region though preset states.
 	*/
-	TArray<FVector3f> BlendBodyRegion(TNotNull<const UMetaHumanCharacter*> InCharacter, int32 InRegionIndex, const TSharedPtr<FMetaHumanCharacterBodyIdentity::FState> InStartState, const TArray<TSharedPtr<FMetaHumanCharacterBodyIdentity::FState>>& InPresetStates, TConstArrayView<float> InPresetWeights);
+	TArray<FVector3f> BlendBodyRegion(TNotNull<const UMetaHumanCharacter*> InCharacter, int32 InRegionIndex, EBodyBlendOptions InBodyBlendOptions, const TSharedPtr<FMetaHumanCharacterBodyIdentity::FState> InStartState, const TArray<TSharedPtr<FMetaHumanCharacterBodyIdentity::FState>>& InPresetStates, TConstArrayView<float> InPresetWeights);
 
 	/** 
 	 * DEBUG ONLY

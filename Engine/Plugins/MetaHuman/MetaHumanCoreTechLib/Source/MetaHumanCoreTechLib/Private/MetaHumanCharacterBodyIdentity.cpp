@@ -315,7 +315,24 @@ TArray<FVector3f> FMetaHumanCharacterBodyIdentity::FState::GetRegionGizmos() con
 	return Out;
 }
 
-void FMetaHumanCharacterBodyIdentity::FState::BlendPresets(int32 InGizmoIndex, const TArray<TPair<float, const FState*>>& InStates)
+static coretechlib::titan::api::MetaHumanCreatorBodyAPI::BodyAttribute UEBodyBlendOptionsToTitanBodyAttribute(EBodyBlendOptions InBodyBlendOptions)
+{
+	switch (InBodyBlendOptions)
+	{
+	case EBodyBlendOptions::Skeleton:
+			return coretechlib::titan::api::MetaHumanCreatorBodyAPI::BodyAttribute::Skeleton;
+	case EBodyBlendOptions::Shape:
+		return coretechlib::titan::api::MetaHumanCreatorBodyAPI::BodyAttribute::Shape;
+	case EBodyBlendOptions::Both:
+		return coretechlib::titan::api::MetaHumanCreatorBodyAPI::BodyAttribute::Both;
+	default:
+		check(false);
+	}
+
+	return coretechlib::titan::api::MetaHumanCreatorBodyAPI::BodyAttribute::Both;
+}
+
+void FMetaHumanCharacterBodyIdentity::FState::BlendPresets(int32 InGizmoIndex, const TArray<TPair<float, const FState*>>& InStates, EBodyBlendOptions InBodyBlendOptions)
 {
 	check(Impl->MHCBodyState);
 
@@ -330,7 +347,7 @@ void FMetaHumanCharacterBodyIdentity::FState::BlendPresets(int32 InGizmoIndex, c
 			InnerStates.emplace_back(Preset);
 		}
 		int32 RegionIndex = (InGizmoIndex == INDEX_NONE) ? -1 : Impl->RegionIndices[InGizmoIndex]; 
-		ensure(Impl->MHCBodyAPI->Blend(*NewBodyShapeState, RegionIndex, InnerStates,coretechlib::titan::api::MetaHumanCreatorBodyAPI::BodyAttribute::Both));
+		ensure(Impl->MHCBodyAPI->Blend(*NewBodyShapeState, RegionIndex, InnerStates,UEBodyBlendOptionsToTitanBodyAttribute(InBodyBlendOptions)));
 		Impl->MHCBodyState = NewBodyShapeState;
 	}
 }

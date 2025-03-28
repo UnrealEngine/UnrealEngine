@@ -545,9 +545,10 @@ TArray<FVector3f> UMetaHumanCharacterEditorBodyBlendTool::GetManipulatorPosition
 TArray<FVector3f> UMetaHumanCharacterEditorBodyBlendTool::BlendPresets(int32 InManipulatorIndex, const TArray<float>& Weights)
 {
 	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterEditorSubsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
-	const int GizmoIndex = BlendProperties->bBlendAllRegions ? INDEX_NONE : InManipulatorIndex;
+	UMetaHumanCharacterEditorBodyBlendToolProperties* BlendToolProperties = Cast<UMetaHumanCharacterEditorBodyBlendToolProperties>(BlendProperties);
+	const int GizmoIndex = BlendToolProperties->bBlendAllRegions ? INDEX_NONE : InManipulatorIndex;
 	TSharedRef<FMetaHumanCharacterBodyIdentity::FState> BeginDragState = Cast<UBodyStateChangeTransactor>(MeshStateChangeTransactor.GetObject())->GetBeginDragState();
-	return MetaHumanCharacterEditorSubsystem->BlendBodyRegion(MetaHumanCharacter, GizmoIndex, BeginDragState, PresetStates, Weights);
+	return MetaHumanCharacterEditorSubsystem->BlendBodyRegion(MetaHumanCharacter, GizmoIndex, BlendToolProperties->BlendOptions, BeginDragState, PresetStates, Weights);
 }
 
 void UMetaHumanCharacterEditorBodyBlendTool::AddMetaHumanCharacterPreset(UMetaHumanCharacter* InCharacterPreset, int32 InItemIndex)

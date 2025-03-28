@@ -404,7 +404,9 @@ void UMetaHumanCharacterEditorMeshBlendTool::OnEndDrag(const FRay& InRay)
 	ManipulatorComponents[SelectedManipulator]->SetStaticMesh(GetManipulatorMesh());
 	ManipulatorComponents[SelectedManipulator]->CreateAndSetMaterialInstanceDynamicFromMaterial(0, GetManipulatorMaterial());
  
-	ManipulatorComponents[SelectedManipulator]->SetWorldLocation(PresetItemPositions[0]);
+	TArray<FVector3f> ManipulatorPositions = GetManipulatorPositions();
+	ManipulatorComponents[SelectedManipulator]->SetWorldLocation(FVector(ManipulatorPositions[SelectedManipulator]));
+
 	if (ManipulatorsActor)
 	{
 		for (UStaticMeshComponent* PresetWidgetComponent : PresetItemComponents)

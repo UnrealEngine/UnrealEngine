@@ -144,7 +144,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorBodyBlendToolView::CreateBlendToolV
 {
 	UMetaHumanCharacterEditorBodyBlendToolProperties* BodyBlendToolProperties = Cast<UMetaHumanCharacterEditorBodyBlendToolProperties>(GetToolProperties());
 	FProperty* BlendAllRegionsProperty = UMetaHumanCharacterEditorBodyBlendToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorBodyBlendToolProperties, bBlendAllRegions));
-	FProperty* ExampleBodyProperty = UMetaHumanCharacterEditorBodyBlendToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorBodyBlendToolProperties, bExampleBodyPropertyHere));
+	FProperty* BlendOptionsProperty = UMetaHumanCharacterEditorBodyBlendToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorBodyBlendToolProperties, BlendOptions));
 
 	const TSharedRef<SWidget> BlendToolSectionWidget =
 		SNew(SMetaHumanCharacterEditorToolPanel)
@@ -174,13 +174,13 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorBodyBlendToolView::CreateBlendToolV
 				CreatePropertyCheckBoxWidget(TEXT("Blend all regions"), BlendAllRegionsProperty, BodyBlendToolProperties)
 			]
 
-			// Example body only property
+			// Blend type
 			+ SVerticalBox::Slot()
 			.MinHeight(24.f)
 			.Padding(2.f, 0.f)
 			.AutoHeight()
 			[
-				CreatePropertyCheckBoxWidget(TEXT("Example body property"), ExampleBodyProperty, BodyBlendToolProperties)
+				CreatePropertyComboBoxWidget<EBodyBlendOptions>(TEXT("Blend Type"), BodyBlendToolProperties->BlendOptions, BlendOptionsProperty, BodyBlendToolProperties)
 			]
 		];
 

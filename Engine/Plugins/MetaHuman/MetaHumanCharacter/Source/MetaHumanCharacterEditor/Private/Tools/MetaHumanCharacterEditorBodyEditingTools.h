@@ -254,7 +254,7 @@ class UMetaHumanCharacterEditorBodyBlendToolProperties : public UMetaHumanCharac
 
 public:
 	UPROPERTY(EditAnywhere, Category = "BlendTool")
-	bool bExampleBodyPropertyHere = true;
+	EBodyBlendOptions BlendOptions = EBodyBlendOptions::Both;
 };
 
 UCLASS()
