@@ -64,7 +64,7 @@ DEFINE_LOG_CATEGORY(LogConfig);
 
 static TAutoConsoleVariable<int32> CVarUseNewDynamicLayers(
 	TEXT("ini.UseNewDynamicLayers"),
-	0,
+	1,
 	TEXT("If true, use the new dynamic layers that load/unload, with GameFeatures and Hotfixes"),
 	ECVF_Default);
 

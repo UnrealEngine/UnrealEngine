@@ -43,7 +43,7 @@ FName NAME_HotfixManager(TEXT("HotfixManager"));
 
 static TAutoConsoleVariable<int32> CVarUseNewDynamicLayersForHotfix(
 	TEXT("ini.UseNewDynamicLayersForHotfix"),
-	0,
+	1,
 	TEXT("If true, use the new dynamic layers that load/unload configs, specifically for Hotfixes"),
 	ECVF_Default);
 
