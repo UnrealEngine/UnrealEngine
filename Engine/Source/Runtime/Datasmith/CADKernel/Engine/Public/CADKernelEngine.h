@@ -28,6 +28,13 @@ struct FMeshDescription;
 
 namespace UE::CADKernel
 {
+	struct FTechSoftImportOverrides
+	{
+		bool bLoadGeometryOnly = true;
+		bool bLoadLoadNoDependency = false;
+		bool bLoadStructureOnly = false;
+	};
+
 	struct FMeshExtractionContext
 	{
 		FCADKernelModelParameters ModelParams;
@@ -65,6 +72,7 @@ namespace UE::CADKernel
 		static bool CADKERNELENGINE_API Initialize();
 		static bool CADKERNELENGINE_API IsInitialized() { return bIsInitialized; }
 
+
 #ifdef WITH_HOOPS
 		static CADKERNELENGINE_API A3DRiRepresentationItem* CreateRIBRep(const TArray<A3DTopoShell*>& TopoShells);
 
@@ -82,6 +90,34 @@ namespace UE::CADKernel
 		static CADKERNELENGINE_API A3DCrvNurbs* CreateCurveNurbs(A3DCrvNurbsData& CurveNurbsData);
 
 		static CADKERNELENGINE_API A3DStatus SetEntityGraphicsColor(A3DEntity* InEntity, FColor Color);
+
+
+		static CADKERNELENGINE_API A3DAsmModelFile* LoadModelFileFromFile(const A3DImport& Import, const TCHAR* Filename);
+		static CADKERNELENGINE_API A3DAsmModelFile* LoadModelFile(const TCHAR* Filename, const FTechSoftImportOverrides& LoadOverrides, FString& OutReason);
+
+		static CADKERNELENGINE_API A3DAsmModelFile* LoadModelFileFromPrcFile(const A3DUTF8Char* CADFileName, A3DRWParamsPrcReadHelper** ReadHelper);
+		static CADKERNELENGINE_API A3DStatus AdaptBRepInModelFile(A3DAsmModelFile* ModelFile, const A3DCopyAndAdaptBrepModelData& Setting, int32& ErrorCount, A3DCopyAndAdaptBrepModelErrorData** Errors);
+		static CADKERNELENGINE_API A3DStatus AdaptBRepModel(A3DAsmModelFile* ModelFile, const TCHAR* Filename);
+		static CADKERNELENGINE_API A3DStatus DeleteModelFile(A3DAsmModelFile* ModelFile);
+		static CADKERNELENGINE_API A3DStatus DeleteEntity(A3DEntity* EntityPtr);
+		static CADKERNELENGINE_API double GetModelFileUnit(const A3DAsmModelFile* ModelFile);
+
+		static CADKERNELENGINE_API FString CleanLabel(const FString& Name);
+		static CADKERNELENGINE_API void GetOccurrenceChildren(const A3DAsmProductOccurrence* Node, TArray<const A3DAsmProductOccurrence*>& OutChildren);
+
+		struct FGraphicsProperties
+		{
+			bool bIsRemoved = false;
+			bool bShow = true;
+
+			int32 ColorUid = 0;
+			int32 StyleIndex = 0;
+		};
+		static CADKERNELENGINE_API void ExtractGraphicsProperties(const A3DEntity* Entity, FGraphicsProperties& Result);
+
+		static CADKERNELENGINE_API bool ParseRootBaseData(const A3DEntity* Entity, TMap<FString, FString>& MetaData, FString& UniqueID, FString& Label);
+		static CADKERNELENGINE_API void TraverseAttribute(const A3DMiscAttributeData& AttributeData, TMap<FString, FString>& OutMetaData);
+
 #endif
 
 	private:
@@ -104,10 +140,11 @@ namespace UE::CADKernel
 		static CADKERNELENGINE_API bool Tessellate(A3DRiRepresentationItem* Representation, const FTessellationContext& Context, FMeshDescription& MeshOut, bool bEmptyMesh = false);
 		static CADKERNELENGINE_API bool Tessellate(A3DRiRepresentationItem* Representation, const FTessellationContext& Context, UE::Geometry::FDynamicMesh3& MeshOut, bool bEmptyMesh = false);
 
-		static CADKERNELENGINE_API TSharedPtr<UE::CADKernel::FModel> TechSoftToCADKernel(A3DRiRepresentationItem* Representation);
+		static CADKERNELENGINE_API TSharedPtr<UE::CADKernel::FModel> TechSoftToCADKernel(A3DRiRepresentationItem* Representation, double Unit, double InGeometricTolerance);
 		/* Limitation: Non of the implicit geometry is supported */
 		static CADKERNELENGINE_API A3DRiRepresentationItem* CADKernelToTechSoft(TSharedPtr<UE::CADKernel::FModel>& Model);
 		static CADKERNELENGINE_API A3DRiRepresentationItem* GetRepresentation(const TArray<uint8>& TechSoftRawData);
+
 	};
 
 	namespace MathUtils

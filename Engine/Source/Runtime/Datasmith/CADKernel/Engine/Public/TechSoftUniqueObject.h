@@ -178,17 +178,11 @@ namespace UE::CADKernel::TechSoft
 		 * According to IndexerType, the value is either nullptr for const A3DEntity* either something like "A3D_DEFAULT_MATERIAL_INDEX" ((A3DUns16)-1) for uint32
 		 * @see ResetData
 		 */
-		CADKERNELENGINE_API IndexerType GetDefaultIndexerValue() const
-		{
-			return (IndexerType)INDEX_NONE;
-		}
+		CADKERNELENGINE_API IndexerType GetDefaultIndexerValue() const;
 
 		CADKERNELENGINE_API void InitializeData();
 
-		CADKERNELENGINE_API A3DStatus GetData(IndexerType AsmModelFilePtr)
-		{
-			return A3DStatus::A3D_ERROR;
-		}
+		CADKERNELENGINE_API A3DStatus GetData(IndexerType AsmModelFilePtr);
 
 		void ResetData()
 		{
