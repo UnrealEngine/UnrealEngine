@@ -507,8 +507,9 @@ namespace uba
 				if (casEntry->disallowed)
 				{
 					writer.WriteU16(0);
-					m_logger.Error(TC("Client is asking for cas content of file that is not allowed to be transferred. (%s)"), hint.data);
-					return true;
+					if (!connectionInfo.ShouldDisconnect())
+						m_logger.Warning(TC("Client %u is asking for cas content of file that is not allowed to be transferred. Client will be disconnected (%s)"), connectionInfo.GetId(), hint.data);
+					return false;
 				}
 				
 				StringBuffer<512> casFile;

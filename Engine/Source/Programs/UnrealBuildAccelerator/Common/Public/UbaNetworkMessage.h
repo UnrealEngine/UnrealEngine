@@ -43,4 +43,9 @@ namespace uba
 		NetworkMessage(const NetworkMessage&) = delete;
 		NetworkMessage(NetworkMessage&&) = delete;
 	};
+
+	enum NetworkMessageError
+	{
+		NetworkMessageError_Disconnecting = 1,
+	};
 }

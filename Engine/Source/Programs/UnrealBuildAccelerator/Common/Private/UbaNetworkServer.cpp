@@ -515,7 +515,11 @@ namespace uba
 		else if (!rec.func({&connection}, {tws}, mi, reader, writer))
 		{
 			if (connection.SetShouldDisconnect())
+			{
+				#if UBA_DEBUG
 				server.m_logger.Error(TC("WORKER FUNCTION FAILED. id: %u, serviceid: %u type: %s, client: %u"), context.id, context.serviceId, rec.toString(context.messageType).data, connection.m_client->id);
+				#endif
+			}
 			size = ErrorSize;
 		}
 		else
