@@ -58,7 +58,8 @@ private:
 	UPROPERTY(EditAnywhere, Category = "Warp", meta =  (Min = 1, EditCondition = "WarpMethod == EMeshResizingWarpMethod::RBFInterpolate", EditConditionHides))
 	int32 NumInterpolationPoints = 100;
 
-
+	UPROPERTY(EditAnywhere, Category = "Warp", meta = (EditCondition = "WarpMethod == EMeshResizingWarpMethod::RBFInterpolate", EditConditionHides))
+	bool bInterpolateNormals = true;
 
 	//~ Begin FDataflowNode interface
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;

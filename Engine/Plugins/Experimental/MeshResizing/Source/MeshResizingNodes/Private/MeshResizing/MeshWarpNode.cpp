@@ -98,14 +98,15 @@ namespace  UE::MeshResizing::Private
 		FDynamicMesh3& ResizedMesh,
 		const FDynamicMesh3& SourceMesh,
 		const FDynamicMesh3& TargetMesh,
-		int32 NumInterpolationPoints)
+		int32 NumInterpolationPoints,
+		bool bInterpolateNormals)
 	{
 		if (ResizedMesh.VertexCount() == 0)
 		{
 			return;
 		}
 
-		FRBFInterpolation::FInterpolationData InterpolationData;
+		FMeshResizingRBFInterpolationData InterpolationData;
 		FRBFInterpolation::GenerateWeights(SourceMesh, NumInterpolationPoints, InterpolationData);
 
 		// Get target mesh samples
@@ -116,7 +117,7 @@ namespace  UE::MeshResizing::Private
 			TargetSamplePoints.Emplace(FVector3f(TargetMesh.GetVertex(SampleIndex)));
 		}
 		// Do the interpolation
-		FRBFInterpolation::DeformPoints(TargetSamplePoints, InterpolationData, ResizedMesh);
+		FRBFInterpolation::DeformPoints(TargetSamplePoints, InterpolationData, bInterpolateNormals, ResizedMesh);
 	}
 }
 
@@ -156,7 +157,7 @@ void FMeshWarpNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOut
 					{
 					case EMeshResizingWarpMethod::RBFInterpolate:
 					default:
-						UE::MeshResizing::Private::ApplyRefitToMesh_RBFInterpolate(ResizeMesh, InSourceMesh->GetDynamicMeshRef(), BlendedTargetFMesh, NumInterpolationPoints);
+						UE::MeshResizing::Private::ApplyRefitToMesh_RBFInterpolate(ResizeMesh, InSourceMesh->GetDynamicMeshRef(), BlendedTargetFMesh, NumInterpolationPoints, bInterpolateNormals);
 						break;
 					case EMeshResizingWarpMethod::WrapDeform:
 						UE::MeshResizing::Private::ApplyRefitToMesh_WrapDeform(ResizeMesh, InSourceMesh->GetDynamicMeshRef(), BlendedTargetFMesh, 1.0f);
@@ -178,4 +179,3 @@ void FMeshWarpNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOut
 	SafeForwardInput(Context, &MeshToResize, &ResizedMesh);
 	SafeForwardInput(Context, &SourceMesh, &BlendedTargetMesh);
 }
-

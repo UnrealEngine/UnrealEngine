@@ -6,6 +6,7 @@
 #include "MeshResizing/BaseBodyDataflowNodes.h"
 #include "MeshResizing/MeshConstraintNodes.h"
 #include "MeshResizing/MeshWarpNode.h"
+#include "MeshResizing/RBFInterpolationNodes.h"
 #include "MeshResizing/UVUnwrapNode.h"
 #include "MeshResizing/UVMeshTransformNode.h"
 #include "MeshResizing/AlignUVMeshNode.h"
@@ -32,6 +33,8 @@ namespace UE::MeshResizing
 			RegisterAlignUVMeshNodes();
 
 			DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMeshWarpNode);
+			DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FGenerateRBFResizingWeightsNode);
+			DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FApplyRBFResizingNode);
 		}
 
 	}  // End namespace Private
