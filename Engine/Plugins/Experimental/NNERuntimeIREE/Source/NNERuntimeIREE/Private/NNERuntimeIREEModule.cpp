@@ -60,6 +60,7 @@ void FNNERuntimeIREEModule::StartupModule()
 		}
 	}
 
+#ifdef WITH_NNE_RUNTIME_IREE_RDG
 	NNERuntimeIREERdg = NewObject<UNNERuntimeIREERdg>();
 	if (NNERuntimeIREERdg.IsValid())
 	{
@@ -73,6 +74,8 @@ void FNNERuntimeIREEModule::StartupModule()
 			NNERuntimeIREERdg.Reset();
 		}
 	}
+#endif // WITH_NNE_RUNTIME_IREE_RDG
+
 #endif // WITH_NNE_RUNTIME_IREE
 }
 

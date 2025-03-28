@@ -135,7 +135,7 @@ class UNNERuntimeIREERdg : public UObject, public INNERuntime, public INNERuntim
 	GENERATED_BODY()
 
 public:
-#ifdef WITH_NNE_RUNTIME_IREE
+#if defined(WITH_NNE_RUNTIME_IREE) && defined(WITH_NNE_RUNTIME_IREE_RDG)
 	static FGuid GUID;
 	static int32 Version;
 

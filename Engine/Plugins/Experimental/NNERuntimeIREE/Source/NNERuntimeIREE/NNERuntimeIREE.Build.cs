@@ -40,19 +40,19 @@ public class NNERuntimeIREE : ModuleRules
 		if (Target.Platform == UnrealTargetPlatform.Win64)
 		{
 			PublicDefinitions.Add("WITH_NNE_RUNTIME_IREE");
+			PublicDefinitions.Add("WITH_NNE_RUNTIME_IREE_RDG");
 		}
 		else if (Target.Platform == UnrealTargetPlatform.Linux)
 		{
 			PublicDefinitions.Add("WITH_NNE_RUNTIME_IREE");
 			PrivateDefinitions.Add("NNE_RUNTIME_IREE_USE_COMBINED_LIB_PATH");
+			PublicDefinitions.Add("WITH_NNE_RUNTIME_IREE_RDG");
 		}
 		else if (Target.Platform == UnrealTargetPlatform.Mac)
 		{
 			PublicDefinitions.Add("WITH_NNE_RUNTIME_IREE");
 			PrivateDefinitions.Add("NNE_RUNTIME_IREE_USE_COMBINED_LIB_PATH");
+			PublicDefinitions.Add("WITH_NNE_RUNTIME_IREE_RDG");
 		}
-
-		// Disable NNERuntimeIREERDG until development is progressed and runtime is functional
-		PublicDefinitions.Add("WITH_NNE_RUNTIME_IREE_RDG=false");
 	}
 }
