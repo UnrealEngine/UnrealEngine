@@ -21,7 +21,7 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogChildActorComponent, Log, All);
 
-ENGINE_API int32 GExperimentalAllowPerInstanceChildActorProperties = 0;
+static int32 GExperimentalAllowPerInstanceChildActorProperties = 0;
 
 static FAutoConsoleVariableRef CVarExperimentalAllowPerInstanceChildActorProperties(
 	TEXT("cac.ExperimentalAllowPerInstanceChildActorProperties"),
@@ -29,6 +29,11 @@ static FAutoConsoleVariableRef CVarExperimentalAllowPerInstanceChildActorPropert
 	TEXT("[EXPERIMENTAL] If true, allows properties to be modified on a per-instance basis for child actors."),
 	ECVF_Default
 );
+
+bool UChildActorComponent::ExperimentalAllowPerInstanceChildActorProperties()
+{
+	return GExperimentalAllowPerInstanceChildActorProperties != 0;
+}
 
 UChildActorComponent::UChildActorComponent(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -369,7 +374,7 @@ FChildActorComponentInstanceData::FChildActorComponentInstanceData(const UChildA
 			ChildActorName = ChildActor->GetFName();
 		}
 
-		if (GExperimentalAllowPerInstanceChildActorProperties)
+		if (UChildActorComponent::ExperimentalAllowPerInstanceChildActorProperties())
 		{
 			ActorInstanceData = MakeShared<FActorInstanceData>(ChildActor);
 			// If it is empty dump it

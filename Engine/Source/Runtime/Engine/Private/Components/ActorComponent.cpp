@@ -1097,8 +1097,7 @@ bool UActorComponent::Modify( bool bAlwaysMarkDirty/*=true*/ )
 	// the Actor as modified so that we store of the transaction annotation that has the component properties stashed
 	if (MyOwner)
 	{
-		extern int32 GExperimentalAllowPerInstanceChildActorProperties;
-		if (IsCreatedByConstructionScript() || (GExperimentalAllowPerInstanceChildActorProperties && MyOwner->IsChildActor()))
+		if (IsCreatedByConstructionScript() || (UChildActorComponent::ExperimentalAllowPerInstanceChildActorProperties() && MyOwner->IsChildActor()))
 		{
 			return MyOwner->Modify(bAlwaysMarkDirty);
 		}

@@ -2121,8 +2121,7 @@ bool AActor::Modify( bool bAlwaysMarkDirty/*=true*/ )
 		return false;
 	}
 
-	extern int32 GExperimentalAllowPerInstanceChildActorProperties;
-	if (GExperimentalAllowPerInstanceChildActorProperties)
+	if (UChildActorComponent::ExperimentalAllowPerInstanceChildActorProperties())
 	{
 		if (AActor* ParentActor = GetParentActor())
 		{
@@ -5670,8 +5669,7 @@ bool AActor::IsSelectionChild() const
 
 AActor* AActor::GetSelectionParent() const
 {
-	extern int32 GExperimentalAllowPerInstanceChildActorProperties;
-	if (!GExperimentalAllowPerInstanceChildActorProperties && IsChildActor())
+	if (!UChildActorComponent::ExperimentalAllowPerInstanceChildActorProperties() && IsChildActor())
 	{
 		return GetParentActor();
 	}

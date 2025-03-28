@@ -160,6 +160,8 @@ private:
 
 public:
 
+	ENGINE_API static bool ExperimentalAllowPerInstanceChildActorProperties();
+
 	//~ Begin Object Interface.
 #if WITH_EDITOR
 	ENGINE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;

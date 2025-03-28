@@ -50,8 +50,7 @@ FTypedElementHandle FActorElementLevelEditorSelectionCustomization::GetSelection
 {
 	if (AActor* ConsideredActor = ActorElementDataUtil::GetActorFromHandle(InElementSelectionHandle))
 	{
-		extern ENGINE_API int32 GExperimentalAllowPerInstanceChildActorProperties;
-		if (!GExperimentalAllowPerInstanceChildActorProperties)
+		if (!UChildActorComponent::ExperimentalAllowPerInstanceChildActorProperties())
 		{
 			while (ConsideredActor->IsChildActor())
 			{
