@@ -106,7 +106,7 @@
 				},
 				{
 					"name": "Install Type",
-					"group": "Install_Type"
+					"group": "InstallType"
 				}
 			],
 			"categories": [
