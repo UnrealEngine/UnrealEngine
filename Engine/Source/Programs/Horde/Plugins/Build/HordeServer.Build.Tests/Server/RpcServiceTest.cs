@@ -1,23 +1,25 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using System.Reflection;
+using System.IdentityModel.Tokens.Jwt;
+using System.IO.Compression;
 using System.Security.Claims;
-using System.Threading.Channels;
+using System.Text;
 using EpicGames.Horde.Agents;
 using EpicGames.Horde.Agents.Pools;
+using EpicGames.Horde.Tools;
 using Grpc.Core;
 using HordeCommon.Rpc;
 using HordeCommon.Rpc.Messages;
+using HordeServer.Acls;
 using HordeServer.Agents;
-using HordeServer.Server;
+using HordeServer.Tools;
 using HordeServer.Utilities;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace HordeServer.Tests.Server
 {
-	using ISession = Microsoft.AspNetCore.Http.ISession;
-
 	sealed class HttpContextStub : HttpContext
 	{
 		public override ConnectionInfo Connection { get; } = null!;
@@ -32,12 +34,9 @@ namespace HordeServer.Tests.Server
 		public override ClaimsPrincipal User { get; set; }
 		public override WebSocketManager WebSockets { get; } = null!;
 
-		public HttpContextStub(Claim roleClaimType)
+		public HttpContextStub(Claim? roleClaimType)
 		{
-			User = new ClaimsPrincipal(new ClaimsIdentity(new List<Claim>
-			{
-				roleClaimType
-			}, "TestAuthType"));
+			User = new ClaimsPrincipal(new ClaimsIdentity(roleClaimType != null ? [roleClaimType] : [], "TestAuthType"));
 		}
 
 		public HttpContextStub(ClaimsPrincipal user)
@@ -86,7 +85,7 @@ namespace HordeServer.Tests.Server
 			}, "TestAuthType")));
 		}
 
-		public ServerCallContextStub(Claim roleClaimType)
+		public ServerCallContextStub(Claim? roleClaimType)
 		{
 			// The GetHttpContext extension falls back to getting the HttpContext from UserState
 			// We can piggyback on that behavior during tests
@@ -119,156 +118,17 @@ namespace HordeServer.Tests.Server
 	[TestClass]
 	public class RpcServiceTest : BuildTestSetup
 	{
+		// Defined as consts so they can be used in DataRows in tests
+		public const string DedicatedAgentTool = "agent-dedicated-tool";
+		public const string DedicatedAgentRole = "agent";
+		public const string DedicatedAgentRegistrationRole = "agent-registration";
+		public const string WorkstationAgentTool = "agent-workstation-tool";
+		public const string WorkstationAgentRole = "agent-workstation";
+		public const string AdminRole = "admin";
+		
 		private readonly ServerCallContext _adminContext = new ServerCallContextStub(HordeClaims.AdminClaim.ToClaim());
-
-		class RpcServiceInvoker : CallInvoker
-		{
-			private readonly RpcService _rpcService;
-			private readonly ServerCallContext _serverCallContext;
-
-			public RpcServiceInvoker(RpcService rpcService, ServerCallContext serverCallContext)
-			{
-				_rpcService = rpcService;
-				_serverCallContext = serverCallContext;
-			}
-
-			public override TResponse BlockingUnaryCall<TRequest, TResponse>(Method<TRequest, TResponse> method, string? host, CallOptions options, TRequest request)
-			{
-				throw new NotImplementedException("Blocking calls are not supported! Method " + method.FullName);
-			}
-
-			public override AsyncUnaryCall<TResponse> AsyncUnaryCall<TRequest, TResponse>(Method<TRequest, TResponse> method, string? host, CallOptions options, TRequest request)
-			{
-				MethodInfo methodInfo = GetMethod(method.Name);
-				Task<TResponse> res = (methodInfo.Invoke(_rpcService, new object[] { request, _serverCallContext }) as Task<TResponse>)!;
-				return new AsyncUnaryCall<TResponse>(res, null!, null!, null!, null!, null!);
-			}
-
-			public override AsyncServerStreamingCall<TResponse> AsyncServerStreamingCall<TRequest, TResponse>(Method<TRequest, TResponse> method, string? host, CallOptions options,
-				TRequest request)
-			{
-				Console.WriteLine($"RpcServiceInvoker.AsyncServerStreamingCall(method={method.FullName} request={request})");
-				throw new NotImplementedException();
-			}
-
-			public override AsyncClientStreamingCall<TRequest, TResponse> AsyncClientStreamingCall<TRequest, TResponse>(Method<TRequest, TResponse> method, string? host, CallOptions options)
-			{
-				Console.WriteLine($"RpcServiceInvoker.AsyncClientStreamingCall(method={method.FullName})");
-				throw new NotImplementedException();
-			}
-
-			public override AsyncDuplexStreamingCall<TRequest, TResponse> AsyncDuplexStreamingCall<TRequest, TResponse>(Method<TRequest, TResponse> method, string? host, CallOptions options)
-			{
-				Console.WriteLine($"RpcServiceInvoker.AsyncDuplexStreamingCall(method={method.FullName})");
-
-				GrpcDuplexStreamHandler<TRequest> requestStream = new GrpcDuplexStreamHandler<TRequest>(_serverCallContext);
-				GrpcDuplexStreamHandler<TResponse> responseStream = new GrpcDuplexStreamHandler<TResponse>(_serverCallContext);
-
-				MethodInfo methodInfo = GetMethod(method.Name);
-				Task methodTask = (methodInfo.Invoke(_rpcService, new object[] { requestStream, responseStream, _serverCallContext }) as Task)!;
-				methodTask.ContinueWith(t => { Console.Error.WriteLine($"Uncaught exception in {method.Name}: {t}"); }, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
-
-				return new AsyncDuplexStreamingCall<TRequest, TResponse>(requestStream, responseStream, null!, null!, null!, null!);
-			}
-
-			private MethodInfo GetMethod(string methodName)
-			{
-				MethodInfo? method = _rpcService.GetType().GetMethod(methodName);
-				if (method == null)
-				{
-					throw new ArgumentException($"Method {methodName} not found in RpcService");
-				}
-
-				return method;
-			}
-		}
-
-		/// <summary>
-		/// Combines and cross-writes streams for a duplex streaming call in gRPC
-		/// </summary>
-		/// <typeparam name="T"></typeparam>
-		class GrpcDuplexStreamHandler<T> : IServerStreamWriter<T>, IClientStreamWriter<T>, IAsyncStreamReader<T> where T : class
-		{
-			private readonly ServerCallContext _serverCallContext;
-			private readonly Channel<T> _channel;
-
-			public WriteOptions? WriteOptions { get; set; }
-
-			public GrpcDuplexStreamHandler(ServerCallContext serverCallContext)
-			{
-				_channel = System.Threading.Channels.Channel.CreateUnbounded<T>();
-
-				_serverCallContext = serverCallContext;
-			}
-
-			public void Complete()
-			{
-				_channel.Writer.Complete();
-			}
-
-			public IAsyncEnumerable<T> ReadAllAsync()
-			{
-				return _channel.Reader.ReadAllAsync();
-			}
-
-			public async Task<T?> ReadNextAsync()
-			{
-				if (await _channel.Reader.WaitToReadAsync())
-				{
-					_channel.Reader.TryRead(out T? message);
-					return message;
-				}
-				else
-				{
-					return null;
-				}
-			}
-
-			public Task WriteAsync(T message)
-			{
-				if (_serverCallContext.CancellationToken.IsCancellationRequested)
-				{
-					return Task.FromCanceled(_serverCallContext.CancellationToken);
-				}
-
-				if (!_channel.Writer.TryWrite(message))
-				{
-					throw new InvalidOperationException("Unable to write message.");
-				}
-
-				return Task.CompletedTask;
-			}
-
-			public Task CompleteAsync()
-			{
-				Complete();
-				return Task.CompletedTask;
-			}
-
-			public async Task<bool> MoveNext(CancellationToken cancellationToken)
-			{
-				_serverCallContext.CancellationToken.ThrowIfCancellationRequested();
-
-				if (await _channel.Reader.WaitToReadAsync(cancellationToken))
-				{
-					if (_channel.Reader.TryRead(out T? message))
-					{
-						Current = message;
-						return true;
-					}
-				}
-
-				Current = null!;
-				return false;
-			}
-
-			public T Current { get; private set; } = null!;
-		}
-
-		public RpcServiceTest()
-		{
-			UpdateConfig(x => x.Plugins.GetComputeConfig().Pools.Clear());
-		}
+		private readonly ToolId _dedicatedAgentToolId = new (DedicatedAgentTool);
+		private readonly ToolId _workstationAgentToolId = new (WorkstationAgentTool);
 
 		[TestMethod]
 		public async Task CreateSessionTestAsync()
@@ -284,6 +144,69 @@ namespace HordeServer.Tests.Server
 
 			Assert.AreEqual("MYNAME", res.AgentId);
 			// TODO: Check Token, ExpiryTime, SessionId 
+		}
+		
+		[TestMethod]
+		[DataRow(Mode.Dedicated, AdminRole, true)]
+		[DataRow(Mode.Dedicated, DedicatedAgentRegistrationRole, true)]
+		[DataRow(Mode.Workstation, AdminRole, true)]
+		[DataRow(Mode.Workstation, WorkstationAgentRole, true)]
+		[DataRow(Mode.Dedicated, DedicatedAgentRole, false)] // Dedicated agent must use agent registration claim
+		[DataRow(Mode.Dedicated, WorkstationAgentRole, false)] // Workstation agent cannot create a dedicated agent
+		[DataRow(Mode.Workstation, DedicatedAgentRole, false)]
+		[DataRow(Mode.Workstation, DedicatedAgentRegistrationRole, false)]
+		public async Task CreateAgent_Async(Mode agentMode, string? roleClaim, bool expectSuccess)
+		{
+			ServerCallContextStub context = CreateServerContext(roleClaim);
+			RpcCreateAgentRequest req = new () { Name = "myName", Mode = agentMode };
+			if (expectSuccess)
+			{
+				RpcCreateAgentResponse res = await RpcService.CreateAgent(req, context);
+				switch (agentMode)
+				{
+					case Mode.Dedicated:
+						{
+							JwtSecurityToken jwtToken = new JwtSecurityTokenHandler().ReadJwtToken(res.Token);
+							List<Claim> claims = jwtToken.Claims.ToList();
+							Assert.AreEqual("HS256", jwtToken.SignatureAlgorithm);
+							Assert.AreEqual(2, claims.Count);
+							Assert.AreEqual("http://epicgames.com/ue/horde/agent", claims[0].Type);
+							Assert.AreEqual("MYNAME", claims[0].Value);
+							break;
+						}
+					case Mode.Workstation: Assert.AreEqual("", res.Token); break;
+					case Mode.Unspecified: default: throw new ArgumentOutOfRangeException(nameof(agentMode), agentMode, null);
+				}
+			}
+			else
+			{
+				StructuredRpcException ex = await Assert.ThrowsExceptionAsync<StructuredRpcException>(() => RpcService.CreateAgent(req, context));
+				Assert.AreEqual(StatusCode.PermissionDenied, ex.StatusCode);
+			}
+		}
+		
+		[TestMethod]
+		[DataRow(DedicatedAgentTool, "999", DedicatedAgentRole, StatusCode.NotFound)] // Invalid version
+		[DataRow("not-valid", "1", DedicatedAgentRole, StatusCode.NotFound)] // Invalid tool ID
+		[DataRow(DedicatedAgentTool, "1", DedicatedAgentRole, StatusCode.OK)] // All valid
+		[DataRow(DedicatedAgentTool, "1", WorkstationAgentRole, StatusCode.PermissionDenied)] // Workstation role cannot access dedicated agent
+		[DataRow(DedicatedAgentTool, "1", null, StatusCode.PermissionDenied)] // Unauthed user cannot access dedicated agent
+		[DataRow(WorkstationAgentTool, "1", null, StatusCode.OK)] // Unauthed user can access public workstation agent
+		public async Task DownloadSoftware_Async(string toolId, string version, string? roleClaim, StatusCode expectedStatusCode)
+		{
+			await SetupToolsAsync(CancellationToken.None);
+			ServerCallContextStub context = CreateServerContext(roleClaim);
+			TestServerStreamWriter<RpcDownloadSoftwareResponse> responseStream = new (context);
+			RpcDownloadSoftwareRequest req = new () { Version = $"{toolId}:{version}" };
+			if (expectedStatusCode == StatusCode.OK)
+			{
+				await RpcService.DownloadSoftware(req, responseStream, context);
+			}
+			else
+			{
+				StructuredRpcException ex = await Assert.ThrowsExceptionAsync<StructuredRpcException>(() => RpcService.DownloadSoftware(req, responseStream, context));
+				Assert.AreEqual(expectedStatusCode, ex.StatusCode);
+			}
 		}
 
 		[TestMethod]
@@ -351,10 +274,8 @@ namespace HordeServer.Tests.Server
 			string agentId = createRes.AgentId;
 			string sessionId = createRes.SessionId;
 
-			TestAsyncStreamReader<RpcUpdateSessionRequest> requestStream =
-				new TestAsyncStreamReader<RpcUpdateSessionRequest>(_adminContext);
-			TestServerStreamWriter<RpcUpdateSessionResponse> responseStream =
-				new TestServerStreamWriter<RpcUpdateSessionResponse>(_adminContext);
+			TestAsyncStreamReader<RpcUpdateSessionRequest> requestStream = new (_adminContext);
+			TestServerStreamWriter<RpcUpdateSessionResponse> responseStream = new (_adminContext);
 			Task call = RpcService.UpdateSession(requestStream, responseStream, _adminContext);
 
 			requestStream.AddMessage(new RpcUpdateSessionRequest { AgentId = "does-not-exist", SessionId = sessionId });
@@ -375,10 +296,8 @@ namespace HordeServer.Tests.Server
 			string agentId = createRes.AgentId;
 			string sessionId = createRes.SessionId;
 
-			TestAsyncStreamReader<RpcUpdateSessionRequest> requestStream =
-				new TestAsyncStreamReader<RpcUpdateSessionRequest>(_adminContext);
-			TestServerStreamWriter<RpcUpdateSessionResponse> responseStream =
-				new TestServerStreamWriter<RpcUpdateSessionResponse>(_adminContext);
+			TestAsyncStreamReader<RpcUpdateSessionRequest> requestStream = new (_adminContext);
+			TestServerStreamWriter<RpcUpdateSessionResponse> responseStream =new (_adminContext);
 			Task call = RpcService.UpdateSession(requestStream, responseStream, _adminContext);
 
 			requestStream.AddMessage(new RpcUpdateSessionRequest { AgentId = "does-not-exist", SessionId = sessionId });
@@ -386,30 +305,48 @@ namespace HordeServer.Tests.Server
 			Assert.AreEqual(StatusCode.NotFound, re.StatusCode);
 			Assert.IsTrue(re.Message.Contains("Invalid agent name", StringComparison.OrdinalIgnoreCase));
 		}
-
-		/*
-		[TestMethod]
-		public async Task UploadSoftwareAsync()
+		
+		private async Task SetupToolsAsync(CancellationToken cancellationToken)
 		{
-			TestSetup TestSetup = await GetTestSetup();
+			AddPlugin<ToolsPlugin>();
+			AclEntryConfig aclEntryConfig = new(HordeClaims.AgentDedicatedRoleClaim, [ToolAclAction.DownloadTool]);
+			ToolsConfig toolsConfig = new ();
+			toolsConfig.Tools.Add(new ToolConfig(_dedicatedAgentToolId) { Acl = new AclConfig() { Entries = [aclEntryConfig] } });
+			toolsConfig.Tools.Add(new ToolConfig(_workstationAgentToolId) { Public = true });
+			UpdateConfig(gc => gc.Plugins.AddToolsConfig(toolsConfig) );
 			
-			MemoryStream OutputStream = new MemoryStream();
-			using (ZipArchive ZipFile = new ZipArchive(OutputStream, ZipArchiveMode.Create, false))
-			{
-				string TempFilename = Path.GetTempFileName();
-				File.WriteAllText(TempFilename, "{\"Horde\": {\"Version\": \"myVersion\"}}");
-				ZipFile.CreateEntryFromFile(TempFilename, "appsettings.json");
-			}
-
-			ByteString Data = ByteString.CopyFrom(OutputStream.ToArray());
-			UploadSoftwareRequest Req = new UploadSoftwareRequest { Channel = "boguschannel", Data = Data };
-
-			UploadSoftwareResponse Res1 = await TestSetup.RpcService.UploadSoftware(Req, AdminContext);
-			Assert.AreEqual("r1", Res1.Version);
-			
-			UploadSoftwareResponse Res2 = await TestSetup.RpcService.UploadSoftware(Req, AdminContext);
-			Assert.AreEqual("r2", Res2.Version);
+			IToolCollection collection = ServiceProvider.GetRequiredService<IToolCollection>();
+			await CreateAgentToolDeploymentAsync(collection, _dedicatedAgentToolId, "1", cancellationToken);
+			await CreateAgentToolDeploymentAsync(collection, _dedicatedAgentToolId, "2", cancellationToken);
+			await CreateAgentToolDeploymentAsync(collection, _workstationAgentToolId, "1", cancellationToken);
 		}
-		*/
+		
+		private static async Task<ITool?> CreateAgentToolDeploymentAsync(IToolCollection collection, ToolId toolId, string version, CancellationToken cancellationToken)
+		{
+			ITool? tool = await collection.GetAsync(toolId, cancellationToken);
+			Assert.IsNotNull(tool);
+			ToolDeploymentConfig tdc = new () { Version = version, Duration = TimeSpan.FromMinutes(5.0), CreatePaused = true };
+			
+			const string FileName = "version.txt";
+			byte[] fileData = Encoding.UTF8.GetBytes(version);
+			{
+				using MemoryStream stream = new();
+				using (ZipArchive archive = new (stream, ZipArchiveMode.Create, leaveOpen: true))
+				{
+					ZipArchiveEntry entry = archive.CreateEntry(FileName);
+					await using (Stream entryStream = entry.Open())
+					{
+						await entryStream.WriteAsync(fileData, cancellationToken);
+					}
+				}
+				stream.Position = 0;
+				return await tool.CreateDeploymentAsync(tdc, stream, cancellationToken);
+			}
+		}
+		
+		private static ServerCallContextStub CreateServerContext(string? roleClaim)
+		{
+			return new ServerCallContextStub(roleClaim != null ? new AclClaimConfig(HordeClaimTypes.Role, roleClaim).ToClaim() : null);
+		}
 	}
 }

@@ -25,6 +25,34 @@ using MongoDB.Bson.Serialization.Attributes;
 namespace HordeServer.Agents
 {
 	/// <summary>
+	/// Defines the operation mode of the agent
+	/// </summary>
+	public enum AgentMode
+	{
+		/// <summary>
+		/// For backwards compatibility
+		/// </summary>
+		Unspecified = 0,
+		
+		/// <summary>
+		/// Dedicated mode
+		/// - Trusted agent running in a controlled environment (e.g., build farm)
+		/// - Does not run any other non-Horde workloads
+		/// - Capable of executing all lease types
+		/// </summary>
+		Dedicated = 1,
+		
+		/// <summary>
+		/// Workstation mode
+		/// - Agent authenticates as the current user through interactive authentication via EpicGames.OIDC
+		/// - Low trust level, typically used for spare on-premise hardware like workstations
+		/// - Lease execution is inherently unreliable as these agents yield to non-Horde workloads
+		/// - Limited to compute leases only, primarily to support remote execution
+		/// </summary>
+		Workstation = 2
+	}
+	
+	/// <summary>
 	/// Mirrors an Agent document in the database
 	/// </summary>
 	public interface IAgent
@@ -63,6 +91,11 @@ namespace HordeServer.Agents
 		/// Whether the agent is ephemeral
 		/// </summary>
 		public bool Ephemeral { get; }
+		
+		/// <summary>
+		/// Operation mode of agent
+		/// </summary>
+		public AgentMode Mode { get; }
 
 		/// <summary>
 		/// Whether the agent should be included on the dashboard. This is set to true for ephemeral agents once they are no longer online, or agents that are explicitly deleted.
@@ -295,10 +328,11 @@ namespace HordeServer.Agents
 	/// Options for creating an agent
 	/// </summary>
 	/// <param name="Id">ID of the agent</param>
+	/// <param name="Mode">Operation mode</param>
 	/// <param name="Ephemeral">Whether the agent is ephemeral or not</param>
 	/// <param name="EnrollmentKey">Key used to identify a unique enrollment for the agent with this ID</param>
 	/// <param name="ServerDefinedProperties">Server-defined properties</param>
-	public record CreateAgentOptions(AgentId Id, bool Ephemeral, string EnrollmentKey, IReadOnlyList<string>? ServerDefinedProperties = null);
+	public record CreateAgentOptions(AgentId Id, AgentMode Mode, bool Ephemeral, string EnrollmentKey, IReadOnlyList<string>? ServerDefinedProperties = null);
 	
 	/// <summary>
 	/// Options for updating an agent

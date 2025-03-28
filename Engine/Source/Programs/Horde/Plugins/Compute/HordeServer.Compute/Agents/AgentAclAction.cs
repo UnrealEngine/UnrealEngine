@@ -13,6 +13,11 @@ namespace HordeServer.Agents
 		/// Ability to create an agent. This may be done explicitly, or granted to agents to allow them to self-register.
 		/// </summary>
 		public static AclAction CreateAgent { get; } = new AclAction("CreateAgent");
+		
+		/// <summary>
+		/// Ability to create a workstation agent. Granted to users with hardware to offer.
+		/// </summary>
+		public static AclAction CreateWorkstationAgent { get; } = new AclAction("CreateWorkstationAgent");
 
 		/// <summary>
 		/// Update an agent's name, pools, etc...

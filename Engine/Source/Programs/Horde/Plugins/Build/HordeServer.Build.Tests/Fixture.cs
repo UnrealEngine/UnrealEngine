@@ -112,7 +112,7 @@ namespace HordeServer.Tests
 			Job2 = (await jobService.GetJobAsync(Job2.Id))!;
 
 			Agent1Name = "testAgent1";
-			Agent1 = await agentService.CreateAgentAsync(new CreateAgentOptions(new AgentId(Agent1Name), false, ""));
+			Agent1 = await agentService.CreateAgentAsync(new CreateAgentOptions(new AgentId(Agent1Name), AgentMode.Dedicated, false, ""));
 		}
 	}
 

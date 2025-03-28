@@ -3,6 +3,7 @@
 using System.Buffers;
 using System.Net;
 using System.Security.Claims;
+using EpicGames.Horde.Acls;
 using EpicGames.Horde.Agents;
 using EpicGames.Horde.Agents.Sessions;
 using EpicGames.Horde.Tools;
@@ -149,32 +150,47 @@ namespace HordeServer.Server
 
 		/// <summary>
 		/// Creates a new agent
-		/// Assumes user has permission to create new agents as it skips the enrollment process
+		/// The enrollment process is bypassed for all agent types created through this endpoint.
 		/// </summary>
 		/// <param name="request">Request to create a new agent</param>
 		/// <param name="context">Context for the RPC call</param>
-		/// <returns>Information about the new agent</returns>
+		/// <returns>New agent's ID and authentication token (if applicable)</returns>
 		public override async Task<RpcCreateAgentResponse> CreateAgent(RpcCreateAgentRequest request, ServerCallContext context)
 		{
 			using IDisposable? scope = _logger.BeginScope("CreateAgent({AgentId})", request.Name.ToString());
-
-			if (!_computeConfig.Value.Authorize(AgentAclAction.CreateAgent, context.GetHttpContext().User))
+			
+			switch (request.Mode)
 			{
-				throw new StructuredRpcException(StatusCode.PermissionDenied, "User is not authenticated to create new agents");
+				case Mode.Unspecified or Mode.Dedicated:
+					EnsurePermission(AgentAclAction.CreateAgent, "User is not authorized to create a dedicated agent", context);
+					// Dedicated agents are assumed trusted
+					CreateAgentOptions options = new(new AgentId(request.Name), AgentMode.Dedicated, request.Ephemeral, "", [$"{KnownPropertyNames.Trusted}=true"]);
+					IAgent agent = await _agentService.CreateAgentAsync(options, context.CancellationToken);
+					
+					List<AclClaimConfig> claims = [new AclClaimConfig(HordeClaimTypes.Agent, agent.Id.ToString())];
+					return new RpcCreateAgentResponse
+					{
+						Id = agent.Id.ToString(),
+						Token = await _aclService.IssueBearerTokenAsync(claims, null, context.CancellationToken)
+					};
+				case Mode.Workstation:
+					EnsurePermission(AgentAclAction.CreateWorkstationAgent, "User is not authorized to create a workstation agent", context);
+					CreateAgentOptions workstationOptions = new(new AgentId(request.Name), AgentMode.Workstation, request.Ephemeral, "");
+					IAgent workstationAgent = await _agentService.CreateAgentAsync(workstationOptions, context.CancellationToken);
+					// Workstation-based agents always authenticate as the current user and should *not* be issued a token
+					return new RpcCreateAgentResponse { Id = workstationAgent.Id.ToString(), Token = "" };
+					
+				default:
+					throw new StructuredRpcException(StatusCode.InvalidArgument, $"Invalid agent mode: {request.Mode}");
 			}
-
-			// If the agent/user has permission to create an agent, it's assumed the agent is also trusted
-			CreateAgentOptions options = new(new AgentId(request.Name), request.Ephemeral, "", [$"{KnownPropertyNames.Trusted}=true"]);
-			IAgent agent = await _agentService.CreateAgentAsync(options, context.CancellationToken);
-
-			List<AclClaimConfig> claims = new List<AclClaimConfig>();
-			claims.Add(new AclClaimConfig(HordeClaimTypes.Agent, agent.Id.ToString()));
-
-			RpcCreateAgentResponse response = new RpcCreateAgentResponse();
-			response.Id = agent.Id.ToString();
-			response.Token = await _aclService.IssueBearerTokenAsync(claims, null, context.CancellationToken);
-
-			return response;
+		}
+		
+		private void EnsurePermission(AclAction action, string errorMessage, ServerCallContext context)
+		{
+			if (!_computeConfig.Value.Authorize(action, context.GetHttpContext().User))
+			{
+				throw new StructuredRpcException(StatusCode.PermissionDenied, errorMessage);
+			}
 		}
 
 		/// <summary>
@@ -205,7 +221,7 @@ namespace HordeServer.Server
 					throw new StructuredRpcException(StatusCode.PermissionDenied, "User is not authenticated to create new agents");
 				}
 
-				agent = await _agentService.CreateAgentAsync(new CreateAgentOptions(agentId, false, ""));
+				agent = await _agentService.CreateAgentAsync(new CreateAgentOptions(agentId, AgentMode.Dedicated, false, ""));
 			}
 
 			// Check the enrollment key in the user token matches

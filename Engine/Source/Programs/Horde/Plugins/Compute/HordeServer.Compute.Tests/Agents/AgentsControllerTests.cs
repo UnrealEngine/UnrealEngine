@@ -107,7 +107,7 @@ public class AgentsControllerTests : ComputeTestSetup
 	
 	private async Task<IAgent> CreateAgentAsync(string name, List<string> properties)
 	{
-		IAgent agent = await AgentService.CreateAgentAsync(new CreateAgentOptions(new AgentId(name), false, ""));
+		IAgent agent = await AgentService.CreateAgentAsync(new CreateAgentOptions(new AgentId(name), AgentMode.Dedicated, false, ""));
 		agent = await AgentService.CreateSessionAsync(agent, new RpcAgentCapabilities(properties), null);
 		return agent;
 	}

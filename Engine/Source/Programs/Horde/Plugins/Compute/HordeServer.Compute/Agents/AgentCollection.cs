@@ -55,6 +55,7 @@ namespace HordeServer.Agents
 			DateTime? IAgent.LastOnlineTime => _document.LastOnlineTime;
 			bool IAgent.Enabled => _document.Enabled;
 			bool IAgent.Ephemeral => _document.Ephemeral;
+			AgentMode IAgent.Mode => _document.Mode;
 			bool IAgent.Deleted => _document.Deleted;
 			string? IAgent.Version => _document.Version;
 			string? IAgent.Comment => _document.Comment;
@@ -157,6 +158,8 @@ namespace HordeServer.Agents
 			public bool Enabled { get; set; } = true;
 
 			public bool Ephemeral { get; set; }
+			
+			public AgentMode Mode { get; set; } = AgentMode.Dedicated;
 
 			[BsonIgnoreIfDefault, BsonDefaultValue(false)]
 			public bool Deleted { get; set; }

@@ -42,9 +42,14 @@ namespace HordeServer.Utilities
 		public static AclClaimConfig StartChainedJobClaim { get; } = new AclClaimConfig(HordeClaimTypes.Role, "start-chained-job");
 
 		/// <summary>
-		/// Role for all agents
+		/// Role for dedicated agents
 		/// </summary>
-		public static AclClaimConfig AgentRoleClaim { get; } = new AclClaimConfig(HordeClaimTypes.Role, "agent");
+		public static AclClaimConfig AgentDedicatedRoleClaim { get; } = new AclClaimConfig(HordeClaimTypes.Role, "agent");
+		
+		/// <summary>
+		/// Role for workstation agents
+		/// </summary>
+		public static AclClaimConfig AgentWorkstationRoleClaim { get; } = new AclClaimConfig(HordeClaimTypes.Role, "agent-workstation");
 
 		/// <summary>
 		/// Gets the role for a specific agent

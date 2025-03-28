@@ -176,7 +176,7 @@ namespace HordeServer.Agents
 		public async ValueTask<string> IssueSessionTokenAsync(AgentId agentId, SessionId sessionId, CancellationToken cancellationToken = default)
 		{
 			List<AclClaimConfig> claims = new List<AclClaimConfig>();
-			claims.Add(HordeClaims.AgentRoleClaim);
+			claims.Add(HordeClaims.AgentDedicatedRoleClaim);
 			claims.Add(HordeClaims.GetAgentClaim(agentId));
 			claims.Add(HordeClaims.GetSessionClaim(sessionId));
 			return await _aclService.IssueBearerTokenAsync(claims, null, cancellationToken);

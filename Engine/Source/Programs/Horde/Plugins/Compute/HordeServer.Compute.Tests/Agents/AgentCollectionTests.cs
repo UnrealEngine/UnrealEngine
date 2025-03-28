@@ -36,7 +36,7 @@ public class AgentCollectionTests : ComputeTestSetup
 	[TestInitialize]
 	public async Task SetupAsync()
 	{
-		_agent = await AgentCollection.AddAsync(new CreateAgentOptions(new AgentId("test"), true, ""));
+		_agent = await AgentCollection.AddAsync(new CreateAgentOptions(new AgentId("test"), AgentMode.Dedicated, true, ""));
 	}
 
 	[TestMethod]

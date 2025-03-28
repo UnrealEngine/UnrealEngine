@@ -23,7 +23,7 @@ public class ToolsControllerTests
 	[TestMethod]
 	public async Task DownloadToolWithAclAsync()
 	{
-		AclEntryConfig aclEntryConfig = new(HordeClaims.AgentRoleClaim, [ToolAclAction.DownloadTool]);
+		AclEntryConfig aclEntryConfig = new(HordeClaims.AgentDedicatedRoleClaim, [ToolAclAction.DownloadTool]);
 		ToolId toolId = new("foo");
 
 		PluginCollection pluginCollection = new PluginCollection();
