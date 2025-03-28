@@ -496,7 +496,7 @@ void SMutableConstantsWidget::Construct(const FArguments& InArgs,const mu::FProg
 	
 		+ SHeaderRow::Column(ImageConstantTitles::ImageSize)
 		.DefaultLabel(FText(LOCTEXT("ImageResolution","Resolution")))
-		.DefaultTooltip(FText(LOCTEXT("ImageResolutionolumnToolTip","Pixel resolution")))
+		.DefaultTooltip(FText(LOCTEXT("ImageResolutionColumnToolTip","Pixel resolution")))
 		.OnSort(this, &SMutableConstantsWidget::OnImageTableSortRequested)
 		.SortMode(this, &SMutableConstantsWidget::GetImageListColumnSortMode, ImageConstantTitles::ImageSize )
 		
