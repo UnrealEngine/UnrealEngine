@@ -742,6 +742,8 @@ FAudioDeviceManager* FAudioDeviceManager::GetOrCreate()
 			static bool bDoOnce = false;
 			if (!bDoOnce)
 			{
+				UE_LOG(LogAudio, Display, TEXT("Audio Device Manager not initializing due to all audio being disabled. If this is not intentional, please check command line arguments for \"-nosound\"."));
+
 				Audio::Analytics::RecordEvent_Usage(TEXT("AllAudioDisabled"));
 				bDoOnce = true;
 			}
