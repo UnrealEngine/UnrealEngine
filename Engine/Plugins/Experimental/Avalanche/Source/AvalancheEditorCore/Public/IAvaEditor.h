@@ -54,6 +54,12 @@ public:
 
 	virtual bool CanActivate() const = 0;
 
+	/** Whether the editor should auto-activate if available */
+	virtual bool ShouldAutoActivate() const = 0;
+
+	/** Sets whether the editor should auto-activate */
+	virtual void SetAutoActivate(bool bInAutoActivate) = 0;
+
 	virtual bool CanDeactivate() const = 0;
 
 	virtual void BindCommands(const TSharedRef<FUICommandList>& InCommandList) = 0;

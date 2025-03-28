@@ -43,6 +43,8 @@ protected:
 	virtual void Cleanup() override;
 	virtual bool IsActive() const { return bIsActive; }
 	virtual bool CanActivate() const override;
+	virtual bool ShouldAutoActivate() const override;
+	virtual void SetAutoActivate(bool bInAutoActivate) override;
 	virtual bool CanDeactivate() const override;
 	virtual void SetToolkitHost(TSharedRef<IToolkitHost> InToolkitHost) override;
 	virtual void BindCommands(const TSharedRef<FUICommandList>& InCommandList) override;

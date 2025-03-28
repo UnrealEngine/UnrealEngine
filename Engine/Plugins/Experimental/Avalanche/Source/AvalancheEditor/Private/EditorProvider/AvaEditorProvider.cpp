@@ -26,6 +26,24 @@ UObject* FAvaEditorProvider::GetSceneObject(UWorld* InWorld, EAvaEditorObjectQue
 	return AAvaScene::GetScene(SceneLevel, bCreateSceneIfNotFound);
 }
 
+bool FAvaEditorProvider::ShouldAutoActivateScene(UObject* InSceneObject) const
+{
+	if (AAvaScene* Scene = Cast<AAvaScene>(InSceneObject))
+	{
+		return Scene->ShouldAutoStartMode();
+	}
+	return IAvaEditorProvider::ShouldAutoActivateScene(InSceneObject);
+}
+
+void FAvaEditorProvider::SetAutoActivateScene(UObject* InSceneObject, bool bInAutoActivateScene) const
+{
+	if (AAvaScene* Scene = Cast<AAvaScene>(InSceneObject))
+	{
+		Scene->Modify();
+		Scene->SetAutoStartMode(bInAutoActivateScene);
+	}
+}
+
 void FAvaEditorProvider::GetActorsToEdit(TArray<AActor*>& InOutActorsToEdit) const
 {
 	FAvaEditorActorUtils::GetActorsToEdit(InOutActorsToEdit);

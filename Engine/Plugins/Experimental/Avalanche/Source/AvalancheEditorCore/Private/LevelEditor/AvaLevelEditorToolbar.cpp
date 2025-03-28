@@ -36,6 +36,7 @@ namespace UE::AvaEditorCore::Private
 	{
 		if (TSharedPtr<IAvaEditor> Editor = InEditorWeak.Pin())
 		{
+			Editor->SetAutoActivate(true);
 			Editor->Activate();
 		}
 	}
@@ -55,6 +56,7 @@ namespace UE::AvaEditorCore::Private
 
 		if (TSharedPtr<IAvaEditor> Editor = InEditorWeak.Pin())
 		{
+			Editor->SetAutoActivate(false);
 			Editor->Deactivate();
 		}
 	}

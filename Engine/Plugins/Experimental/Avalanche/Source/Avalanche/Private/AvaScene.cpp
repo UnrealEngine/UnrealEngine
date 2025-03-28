@@ -122,6 +122,11 @@ IAvaSequencePlaybackObject* AAvaScene::GetScenePlayback() const
 }
 
 #if WITH_EDITOR
+void AAvaScene::SetAutoStartMode(bool bInAutoStartMode)
+{
+	bAutoStartMode = bInAutoStartMode;
+}
+
 void AAvaScene::OnWorldRenamed(UWorld* InWorld)
 {
 	if (FUObjectThreadContext::Get().IsRoutingPostLoad || InWorld != GetWorld())

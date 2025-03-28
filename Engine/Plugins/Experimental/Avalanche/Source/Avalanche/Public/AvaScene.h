@@ -45,6 +45,13 @@ public:
 	IAvaSequencePlaybackObject* GetScenePlayback() const;
 
 #if WITH_EDITOR
+	bool ShouldAutoStartMode() const
+	{
+		return bAutoStartMode;
+	}
+
+	AVALANCHE_API void SetAutoStartMode(bool bInAutoStartMode);
+
 	TArray<uint8>& GetOutlinerData() { return OutlinerData; }
 
 	void OnWorldRenamed(UWorld* InWorld);
@@ -132,10 +139,6 @@ protected:
 	UPROPERTY()
 	TScriptInterface<IAvaSequencePlaybackObject> PlaybackObject;
 
-	/** The index to the animation to use as the default animation */
-	UPROPERTY()
-	int32 DefaultSequenceIndex = 0;
-
 	/** A list of only the Root Animations (those without Parent Animations) */
 	UPROPERTY(Transient, DuplicateTransient, TextExportTransient)
 	TArray<TWeakObjectPtr<UAvaSequence>> RootAnimations;
@@ -155,6 +158,17 @@ protected:
 #endif
 
 	FSimpleMulticastDelegate OnTreeAnimationRebuilt;
-	
-	bool bPendingAnimTreeUpdate = false; 
+
+	/** The index to the animation to use as the default animation */
+	UPROPERTY()
+	int32 DefaultSequenceIndex = 0;
+
+	bool bPendingAnimTreeUpdate = false;
+
+#if WITH_EDITORONLY_DATA
+	/** Whether the motion design mode should auto start */
+	UPROPERTY()
+	bool bAutoStartMode = true;
+#endif
+
 };

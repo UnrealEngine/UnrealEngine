@@ -16,7 +16,9 @@ public:
 	virtual ~IAvaEditorProvider() = default;
 
 	/** Called right after instantiating the provider */
-	virtual void Construct() {}
+	virtual void Construct()
+	{
+	}
 
 	/**
 	 * Gets the Scene Object this Ava Editor Instance is using.
@@ -25,10 +27,28 @@ public:
 	 */
 	virtual UObject* GetSceneObject(UWorld* InWorld, EAvaEditorObjectQueryType InQueryType) = 0;
 
+	/** Whether the scene object can be auto-activated if the functionality is available */
+	virtual bool ShouldAutoActivateScene(UObject* InSceneObject) const
+	{
+		return true;
+	}
+
+	/** Sets the auto activate scene option for the scene object to persist it */
+	virtual void SetAutoActivateScene(UObject* InSceneObject, bool bInAutoActivateScene) const
+	{
+		
+	}
+	
 	/** Optional: Add/Remove from the Actor array when performing operations such as Copy/Cut */
-	virtual void GetActorsToEdit(TArray<AActor*>& InOutActorsToEdit) const {}
+	virtual void GetActorsToEdit(TArray<AActor*>& InOutActorsToEdit) const
+	{
+	}
 
-	virtual void OnSceneActivated() {}
+	virtual void OnSceneActivated()
+	{
+	}
 
-	virtual void OnSceneDeactivated() {}
+	virtual void OnSceneDeactivated()
+	{
+	}
 };

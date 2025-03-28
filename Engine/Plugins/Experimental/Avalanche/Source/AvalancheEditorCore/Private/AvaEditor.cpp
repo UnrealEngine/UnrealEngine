@@ -338,6 +338,16 @@ bool FAvaEditor::CanActivate() const
 	return !IsActive() && !bActiveStateChanging;
 }
 
+bool FAvaEditor::ShouldAutoActivate() const
+{
+	return Provider->ShouldAutoActivateScene(GetSceneObject(EAvaEditorObjectQueryType::SearchOnly));
+}
+
+void FAvaEditor::SetAutoActivate(bool bInAutoActivate)
+{
+	Provider->SetAutoActivateScene(GetSceneObject(EAvaEditorObjectQueryType::SkipSearch), bInAutoActivate);
+}
+
 bool FAvaEditor::CanDeactivate() const
 {
 	return IsActive() && !bActiveStateChanging;

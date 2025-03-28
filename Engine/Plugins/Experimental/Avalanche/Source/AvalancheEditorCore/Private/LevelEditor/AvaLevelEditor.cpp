@@ -4,6 +4,7 @@
 #include "AvaLevelEditorToolbar.h"
 #include "Delegates/Delegate.h"
 #include "IAvaEditorExtension.h"
+#include "IAvaEditorProvider.h"
 #include "LevelEditor.h"
 #include "LevelEditor/AvaLevelEditorUtils.h"
 #include "Styling/SlateIconFinder.h"
@@ -126,12 +127,18 @@ void FAvaLevelEditor::OnMapChanged(UWorld* InWorld, EMapChangeType InChangeType)
 	switch (InChangeType)
 	{
 	case EMapChangeType::NewMap:
-		TryOpenScene();
+		if (ShouldAutoActivate())
+		{
+			TryOpenScene();
+		}
 		break;
 
 	case EMapChangeType::LoadMap:
-		TryOpenScene();
-		Load();
+		if (ShouldAutoActivate())
+		{
+			TryOpenScene();
+			Load();
+		}
 		break;
 
 	case EMapChangeType::SaveMap:
@@ -159,7 +166,10 @@ void FAvaLevelEditor::OnLevelEditorCreated(TSharedPtr<ILevelEditor> InLevelEdito
 
 	DeactivateExtensions();
 
-	TryOpenScene();
+	if (ShouldAutoActivate())
+	{
+		TryOpenScene();
+	}
 }
 
 #undef LOCTEXT_NAMESPACE
