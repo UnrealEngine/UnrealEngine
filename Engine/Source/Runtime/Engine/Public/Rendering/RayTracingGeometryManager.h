@@ -49,6 +49,7 @@ public:
 
 	ENGINE_API void AddReferencedGeometry(const FRayTracingGeometry* Geometry);
 	ENGINE_API void AddReferencedGeometryGroups(const TSet<RayTracing::FGeometryGroupHandle>& GeometryGroups);
+	ENGINE_API void AddReferencedGeometryGroupsForDynamicUpdate(const TSet<RayTracing::FGeometryGroupHandle>& GeometryGroups);
 
 #if DO_CHECK
 	ENGINE_API bool IsGeometryReferenced(const FRayTracingGeometry* Geometry) const;
@@ -63,16 +64,18 @@ private:
 
 	struct FBuildRequest
 	{
+		FRayTracingGeometry* Owner = nullptr;
+
 		FBuildRequestIndex RequestIndex = INDEX_NONE;
 
 		float BuildPriority = 0.0f;
-		FRayTracingGeometry* Owner;
 		EAccelerationStructureBuildMode BuildMode;
+		bool bReleaseBuffersAfterBuild = false;
 
 		// TODO: Implement use-after-free checks in FBuildRequestIndex using some bits to identify generation
 	};
 
-	void SetupBuildParams(const FBuildRequest& InBuildRequest, TArray<FRayTracingGeometryBuildParams>& InBuildParams, bool bRemoveFromRequestArray = true);
+	void SetupBuildParams(const FBuildRequest& InBuildRequest, TArray<FRayTracingGeometryBuildParams>& InBuildParams, TArray<FRayTracingGeometry*>& InReleaseBuffers, bool bRemoveFromRequestArray = true);
 
 	void ReleaseRayTracingGeometryGroupReference(RayTracing::FGeometryGroupHandle Handle);
 
@@ -114,7 +117,8 @@ private:
 		uint32 Size = 0;
 
 		FRayTracingStreamableAsset* StreamableAsset = nullptr;
-		uint32 StreamableDataSize = 0;
+		uint32 StreamableBVHSize = 0;
+		uint32 StreamableBuffersSize = 0;
 
 		int16 StreamingRequestIndex = INDEX_NONE;
 
@@ -134,6 +138,7 @@ private:
 		FBulkDataBatchRequest Request;
 
 		FGeometryHandle GeometryHandle = INDEX_NONE;
+		bool bBuffersOnly = false;
 
 		bool bCancelled = false;
 
@@ -186,6 +191,8 @@ private:
 
 	TSet<FGeometryHandle> ReferencedGeometryHandles;
 	TSet<RayTracing::FGeometryGroupHandle> ReferencedGeometryGroups;
+
+	TSet<RayTracing::FGeometryGroupHandle> ReferencedGeometryGroupsForDynamicUpdate;
 
 	TSet<FGeometryHandle> PendingStreamingRequests;
 

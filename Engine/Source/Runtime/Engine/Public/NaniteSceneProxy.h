@@ -530,7 +530,7 @@ protected:
 	ENGINE_API bool IsCollisionView(const FEngineShowFlags& EngineShowFlags, bool& bDrawSimpleCollision, bool& bDrawComplexCollision) const;
 
 #if RHI_RAYTRACING
-	ENGINE_API int32 GetFirstValidRaytracingGeometryLODIndex(ERayTracingMode RayTracingMode) const;
+	ENGINE_API int32 GetFirstValidRaytracingGeometryLODIndex(ERayTracingMode RayTracingMode, bool bForDynamicUpdate = false) const;
 	ENGINE_API virtual void SetupRayTracingMaterials(int32 LODIndex, TArray<FMeshBatch>& OutMaterials) const;
 	ENGINE_API virtual void SetupFallbackRayTracingMaterials(int32 LODIndex, TArray<FMeshBatch>& OutMaterials) const;
 	ENGINE_API void GetDynamicRayTracingInstances_Internal(FRayTracingInstanceCollector& Collector, FRWBuffer* DynamicVertexBuffer = nullptr, bool bUpdateRayTracingGeometry = true);

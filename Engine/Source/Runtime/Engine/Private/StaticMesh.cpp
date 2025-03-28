@@ -1951,14 +1951,38 @@ uint32 FStaticMeshRayTracingProxyLOD::GetRequestSize() const
 	return RequestSize;
 }
 
-void FStaticMeshRayTracingProxyLOD::IssueRequest(FBulkDataBatchRequest& Request, FIoBuffer& RequestBuffer)
+uint32 FStaticMeshRayTracingProxyLOD::GetRequestSizeBVH() const
+{
+	const uint32 RequestSize = OfflineBVHSize;
+	check(RequestSize < StreamableData.GetBulkDataSize());
+	return RequestSize;
+}
+
+uint32 FStaticMeshRayTracingProxyLOD::GetRequestSizeBuffers() const
+{
+	const uint32 RequestSize = BuffersSize;
+	check(RequestSize < StreamableData.GetBulkDataSize());
+	return RequestSize;
+}
+
+bool FStaticMeshRayTracingProxyLOD::AreBuffersStreamedIn() const
+{
+	return bBuffersStreamedIn;
+}
+
+bool FStaticMeshRayTracingProxyLOD::IsBVHStreamedIn() const
+{
+	return bRayTracingGeometryStreamedIn;
+}
+
+void FStaticMeshRayTracingProxyLOD::IssueRequest(FBulkDataBatchRequest& Request, FIoBuffer& RequestBuffer, bool bBuffersOnly)
 {
 	checkf(!StreamableData.IsBulkDataLoaded(), TEXT("Bulk data should not be loaded yet!"));
 	checkf(StreamableData.CanLoadFromDisk(), TEXT("Bulk data is not loaded and cannot be loaded from disk!"));
 	check(!StreamableData.IsStoredCompressedOnDisk()); // We do not support compressed Bulkdata for this system. Limitation of the streaming request/bulk data
 
 	const bool bRequestBuffers = BuffersSize > 0;
-	const bool bRequestOfflineBVH = OfflineBVHSize > 0;
+	const bool bRequestOfflineBVH = OfflineBVHSize > 0 && !bBuffersOnly;
 
 	uint32 BatchSize = 0;
 	BatchSize += bRequestBuffers ? 1 : 0;
@@ -1988,13 +2012,13 @@ void FStaticMeshRayTracingProxyLOD::IssueRequest(FBulkDataBatchRequest& Request,
 		}, Request);
 }
 
-void FStaticMeshRayTracingProxyLOD::InitWithStreamedData(FRHICommandListBase& RHICmdList, FMemoryView StreamedData)
+void FStaticMeshRayTracingProxyLOD::InitWithStreamedData(FRHICommandListBase& RHICmdList, FMemoryView StreamedData, bool bBuffersOnly)
 {
 	FMemoryReaderView Ar(StreamedData, /*bIsPersistent=*/ true);
 
 	SerializeBuffers(Ar, /*OwnerStaticMesh*/nullptr, /*InStripFlags*/0);
 
-	if (bOwnsRayTracingGeometry && OfflineBVHSize > 0)
+	if (bOwnsRayTracingGeometry && OfflineBVHSize > 0 && !bBuffersOnly)
 	{
 		RayTracingGeometry->RawData.Empty(OfflineBVHSize);
 		RayTracingGeometry->RawData.AddUninitialized(OfflineBVHSize);
@@ -2023,10 +2047,12 @@ void FStaticMeshRayTracingProxyLOD::InitWithStreamedData(FRHICommandListBase& RH
 		VBs.PositionVertexBuffer.InitRHIForStreaming(PositionVertexBuffer, Batcher);
 		VBs.ColorVertexBuffer.InitRHIForStreaming(ColorVertexBuffer, Batcher);
 		IndexBuffer->InitRHIForStreaming(IndexBufferRHI, Batcher);
+
+		bBuffersStreamedIn = true;
 	}
 
 #if RHI_RAYTRACING
-	if (bOwnsRayTracingGeometry)
+	if (bOwnsRayTracingGeometry && !bBuffersOnly)
 	{
 		{
 			FRHIResourceReplaceBatcher Batcher(RHICmdList, 1);
@@ -2055,31 +2081,41 @@ void FStaticMeshRayTracingProxyLOD::InitWithStreamedData(FRHICommandListBase& RH
 		}
 
 		RayTracingGeometry->RequestBuildIfNeeded(RHICmdList, ERTAccelerationStructureBuildPriority::Normal);
+
+		bRayTracingGeometryStreamedIn = true;
 	}
 #endif // RHI_RAYTRACING
-
-	if (!GRHIGlobals.RayTracing.SupportsShaders && !GRHIGlobals.RayTracing.RequiresInlineRayTracingSBT)
-	{
-		// TODO: stream out VB/IB (unless there are instead using WPO)
-	}
 }
 
 void FStaticMeshRayTracingProxyLOD::ReleaseForStreaming(FRHIResourceReplaceBatcher& Batcher)
 {
+	ReleaseBVHForStreaming(Batcher);
+	ReleaseBuffersForStreaming(Batcher);
+}
+
+void FStaticMeshRayTracingProxyLOD::ReleaseBVHForStreaming(FRHIResourceReplaceBatcher& Batcher)
+{
 #if RHI_RAYTRACING
-	if (bOwnsRayTracingGeometry)
+	if (bOwnsRayTracingGeometry && bRayTracingGeometryStreamedIn)
 	{
 		RayTracingGeometry->ReleaseRHIForStreaming(Batcher);
+
+		bRayTracingGeometryStreamedIn = false;
 	}
 #endif // RHI_RAYTRACING
+}
 
-	if (bOwnsBuffers)
+void FStaticMeshRayTracingProxyLOD::ReleaseBuffersForStreaming(FRHIResourceReplaceBatcher& Batcher)
+{
+	if (bOwnsBuffers && bBuffersStreamedIn)
 	{
 		VertexBuffers->PositionVertexBuffer.ReleaseRHIForStreaming(Batcher);
 		VertexBuffers->StaticMeshVertexBuffer.ReleaseRHIForStreaming(Batcher);
 		VertexBuffers->ColorVertexBuffer.ReleaseRHIForStreaming(Batcher);
 
 		IndexBuffer->ReleaseRHIForStreaming(Batcher);
+
+		bBuffersStreamedIn = false;
 	}
 }
 

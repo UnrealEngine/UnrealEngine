@@ -709,6 +709,9 @@ struct FStaticMeshRayTracingProxyLOD : public FRayTracingStreamableAsset
 	bool bOwnsBuffers : 1 = true;
 	bool bBuffersInlined : 1 = false;
 
+	bool bRayTracingGeometryStreamedIn : 1 = false;
+	bool bBuffersStreamedIn : 1 = false;
+
 	ENGINE_API virtual ~FStaticMeshRayTracingProxyLOD();
 
 	void InitResources(UStaticMesh* Owner, int32 LODIndex);
@@ -729,9 +732,15 @@ struct FStaticMeshRayTracingProxyLOD : public FRayTracingStreamableAsset
 
 	// FRayTracingStreamableAsset
 	ENGINE_API virtual uint32 GetRequestSize() const override;
-	ENGINE_API virtual void IssueRequest(FBulkDataBatchRequest& Request, FIoBuffer& RequestBuffer) override;
-	ENGINE_API virtual void InitWithStreamedData(FRHICommandListBase& RHICmdList, FMemoryView StreamedData) override;
+	ENGINE_API virtual uint32 GetRequestSizeBVH() const override;
+	ENGINE_API virtual uint32 GetRequestSizeBuffers() const override;
+	ENGINE_API virtual bool AreBuffersStreamedIn() const override;
+	ENGINE_API virtual bool IsBVHStreamedIn() const override;
+	ENGINE_API virtual void IssueRequest(FBulkDataBatchRequest& Request, FIoBuffer& RequestBuffer, bool bBuffersOnly = false) override;
+	ENGINE_API virtual void InitWithStreamedData(FRHICommandListBase& RHICmdList, FMemoryView StreamedData, bool bBuffersOnly = false) override;
 	ENGINE_API virtual void ReleaseForStreaming(FRHIResourceReplaceBatcher& Batcher) override;
+	ENGINE_API virtual void ReleaseBVHForStreaming(FRHIResourceReplaceBatcher& Batcher) override;
+	ENGINE_API virtual void ReleaseBuffersForStreaming(FRHIResourceReplaceBatcher& Batcher) override;
 };
 
 using FStaticMeshRayTracingProxyLODArray = TIndirectArray<FStaticMeshRayTracingProxyLOD>;

@@ -1984,15 +1984,39 @@ void FStaticMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceCol
 
 	int32 LODIndex = RayTracingMinLOD;
 
-	// we need mark the geometry group as referenced (for streaming/residency management) when:
-	// - not evaluating WPO, since the static ray tracing geometry will be used.
-	// - not using rendering LODs, since VB/IB need to be streamed-in
-	//		- TODO: support streaming VB/IB independently from RayTracingGeometry
-	if (!bEvaluateWPO || !RenderData->RayTracingProxy->bUsingRenderingLODs)
+	if (bEvaluateWPO && !RenderData->RayTracingProxy->bUsingRenderingLODs)
 	{
+		// when using WPO, need to mark the geometry group as referenced since VB/IB need to be streamed-in 
+		Collector.AddReferencedGeometryGroupForDynamicUpdate(RenderData->RayTracingGeometryGroupHandle);
+
+		// select first LOD with valid VB/IB
+		for (; LODIndex < NumLODs; LODIndex++)
+		{
+			FStaticMeshRayTracingProxyLOD& CurrentRayTracingLOD = RayTracingLODs[LODIndex];
+
+			if (CurrentRayTracingLOD.AreBuffersStreamedIn())
+			{
+				break;
+			}
+		}
+
+		if (LODIndex == INDEX_NONE || LODIndex >= NumLODs)
+		{
+			// if none of the LODs have buffers ready for dynamic BLAS update, fallback to static BLAS
+			bEvaluateWPO = false;
+
+			LODIndex = RayTracingMinLOD;
+		}
+	}
+
+	if (!bEvaluateWPO)
+	{
+		// when not using WPO, need to mark the geometry group as referenced (for streaming/residency management)
+		// since the static ray tracing geometry will be used
+
 		Collector.AddReferencedGeometryGroup(RenderData->RayTracingGeometryGroupHandle);
 
-		// Select first LOD with valid ray tracing geometry
+		// select first LOD with valid ray tracing geometry
 		for (; LODIndex < NumLODs; LODIndex++)
 		{
 			FStaticMeshRayTracingProxyLOD& CurrentRayTracingLOD = RayTracingLODs[LODIndex];

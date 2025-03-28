@@ -377,6 +377,14 @@ void FRayTracingInstanceCollector::AddReferencedGeometryGroup(RayTracing::FGeome
 	}
 }
 
+void FRayTracingInstanceCollector::AddReferencedGeometryGroupForDynamicUpdate(RayTracing::FGeometryGroupHandle GeometryGroup)
+{
+	if (bTrackReferencedGeometryGroups)
+	{
+		ReferencedGeometryGroupsForDynamicUpdate.Add(GeometryGroup);
+	}
+}
+
 void FRayTracingInstanceCollector::AddRayTracingGeometryUpdate(FRayTracingDynamicGeometryUpdateParams Params)
 {
 	RayTracingGeometriesToUpdate.Add(MoveTemp(Params));

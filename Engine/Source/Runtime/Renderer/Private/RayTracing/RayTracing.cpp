@@ -661,12 +661,15 @@ namespace RayTracing
 		{
 			// TODO: Could run in parallel thread if properly synchronized with static ray tracing instances tasks
 			((FRayTracingGeometryManager*)GRayTracingGeometryManager)->AddReferencedGeometryGroups(RayTracingInstanceCollector.ReferencedGeometryGroups);
+			((FRayTracingGeometryManager*)GRayTracingGeometryManager)->AddReferencedGeometryGroupsForDynamicUpdate(RayTracingInstanceCollector.ReferencedGeometryGroupsForDynamicUpdate);
 
 			RayTracingInstanceCollector.ReferencedGeometryGroups.Empty();
+			RayTracingInstanceCollector.ReferencedGeometryGroupsForDynamicUpdate.Empty();
 		}
 		else
 		{
 			check(RayTracingInstanceCollector.ReferencedGeometryGroups.IsEmpty());
+			check(RayTracingInstanceCollector.ReferencedGeometryGroupsForDynamicUpdate.IsEmpty());
 		}
 
 		RayTracingInstanceCollector.Finish();

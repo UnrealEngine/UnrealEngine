@@ -1583,6 +1583,8 @@ public:
 
 	ENGINE_API void AddReferencedGeometryGroup(RayTracing::FGeometryGroupHandle GeometryGroup);
 
+	ENGINE_API void AddReferencedGeometryGroupForDynamicUpdate(RayTracing::FGeometryGroupHandle GeometryGroup);
+
 	ENGINE_API void AddRayTracingGeometryUpdate(FRayTracingDynamicGeometryUpdateParams Params);
 
 	void AddRDGPooledBuffer(FRDGPooledBuffer* PooledBuffer)
@@ -1603,6 +1605,7 @@ private:
 	TArray<FRayTracingDynamicGeometryUpdateParams> RayTracingGeometriesToUpdate;
 	TSet<FRDGPooledBuffer*> RDGPooledBuffers;
 	TSet<RayTracing::FGeometryGroupHandle> ReferencedGeometryGroups;
+	TSet<RayTracing::FGeometryGroupHandle> ReferencedGeometryGroupsForDynamicUpdate;
 
 	const bool bTrackReferencedGeometryGroups;
 

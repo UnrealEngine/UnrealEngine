@@ -1716,10 +1716,12 @@ bool FSceneProxy::HasRayTracingRepresentation() const
 	return bHasRayTracingRepresentation;
 }
 
-int32 FSceneProxy::GetFirstValidRaytracingGeometryLODIndex(ERayTracingMode RayTracingMode) const
+int32 FSceneProxy::GetFirstValidRaytracingGeometryLODIndex(ERayTracingMode RayTracingMode, bool bForDynamicUpdate) const
 {
 	if (RayTracingMode != ERayTracingMode::Fallback)
 	{
+		checkf(!bForDynamicUpdate, TEXT("Nanite Ray Tracing is not compatible with dynamic BLAS update."));
+
 		// NaniteRayTracing always uses LOD0
 		return 0;
 	}
@@ -1751,7 +1753,15 @@ int32 FSceneProxy::GetFirstValidRaytracingGeometryLODIndex(ERayTracingMode RayTr
 	for (int32 LODIndex = RayTracingMinLOD; LODIndex < NumLODs; ++LODIndex)
 	{
 		const FRayTracingGeometry& RayTracingGeometry = *RayTracingLODs[LODIndex].RayTracingGeometry;
-		if (RayTracingGeometry.IsValid() && !RayTracingGeometry.IsEvicted() && !RayTracingGeometry.HasPendingBuildRequest())
+		if (bForDynamicUpdate)
+		{
+			if (RenderData->RayTracingProxy->bUsingRenderingLODs || RayTracingLODs[LODIndex].AreBuffersStreamedIn())
+			{
+				return LODIndex;
+			}
+			
+		}
+		else if (RayTracingGeometry.IsValid() && !RayTracingGeometry.IsEvicted() && !RayTracingGeometry.HasPendingBuildRequest())
 		{
 			return LODIndex;
 		}
@@ -1896,17 +1906,44 @@ void FSceneProxy::GetDynamicRayTracingInstances_Internal(FRayTracingInstanceColl
 
 	// TODO: Support ERayTracingMode::StreamOut. Currently always uses fallback for splines or when WPO is enabled
 
-	// try and find the first valid RT geometry index
-	const int32 ValidLODIndex = GetFirstValidRaytracingGeometryLODIndex(ERayTracingMode::Fallback);
+	const FVector ViewCenter = Collector.GetReferenceView()->ViewMatrices.GetViewOrigin();
+	
+	bool bUseDynamicGeometry = bSplineMesh || FStaticMeshSceneProxy::ShouldEvaluateWPOInRayTracing(ViewCenter, GetBounds());
+
+	if (bUseDynamicGeometry && !RenderData->RayTracingProxy->bUsingRenderingLODs)
+	{
+		// when using WPO, need to mark the geometry group as referenced since VB/IB need to be streamed-in 
+		Collector.AddReferencedGeometryGroupForDynamicUpdate(RenderData->RayTracingGeometryGroupHandle);
+	}
+
+	int32 ValidLODIndex = INDEX_NONE;
+
+	// find the first valid RT geometry index
+
+	if(bUseDynamicGeometry)
+	{
+		ValidLODIndex = GetFirstValidRaytracingGeometryLODIndex(ERayTracingMode::Fallback, /*bForDynamicUpdate*/ true);
+
+		if (ValidLODIndex == INDEX_NONE)
+		{
+			// if none of the LODs have buffers ready for dynamic BLAS update, fallback to static BLAS
+			bUseDynamicGeometry = false;
+		}
+	}
+
+	if (!bUseDynamicGeometry)
+	{
+		ValidLODIndex = GetFirstValidRaytracingGeometryLODIndex(ERayTracingMode::Fallback, /*bForDynamicUpdate*/ false);
+	}
+
 	if (ValidLODIndex == INDEX_NONE)
 	{
+		// if none of the LODs have the data necessary for ray tracing, skip adding instances
+		// referenced geometries were still added to Collector so ray tracing geometry manager will try to stream-in necessary data
 		return;
 	}
 
 	FStaticMeshRayTracingProxyLOD& RayTracingLOD = RenderData->RayTracingProxy->LODs[ValidLODIndex];
-
-	const FVector ViewCenter = Collector.GetReferenceView()->ViewMatrices.GetViewOrigin();
-	const bool bUseDynamicGeometry = bSplineMesh || FStaticMeshSceneProxy::ShouldEvaluateWPOInRayTracing(ViewCenter, GetBounds());
 
 	FRayTracingGeometry* DynamicRayTracingGeometry = nullptr;
 
