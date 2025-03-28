@@ -3,6 +3,25 @@
 #pragma once
 
 #include "Net/Core/Trace/NetTraceConfig.h"
+#include "HAL/PlatformTime.h"
+
+namespace UE::Net::Private
+{
+	class FNetTimer
+	{
+	public:
+		FNetTimer(bool bEnabled)
+		: StartCycle(bEnabled ? FPlatformTime::Cycles64() : uint64(0)) 
+		{
+		}
+
+		uint64 GetCyclesSinceStart() const { return FPlatformTime::Cycles64() - StartCycle; }
+	
+	private:
+		uint64 StartCycle;
+	};
+}
+
 
 #if UE_NET_TRACE_ENABLED
 
@@ -280,6 +299,14 @@ struct FNetTrace
 	/** Trace */
 	inline static UE::Net::FNetDebugNameId TraceName(const FString& Name) { return TraceName(ToCStr(Name)); };
 
+	NETCORE_API static void TraceObjectPolled(uint32 GameInstanceId, uint64 NetObjectId, uint64 Cycles, bool bIsDirty);
+
+	NETCORE_API static void TraceObjectQuantized(uint32 GameInstanceId, uint64 NetObjectId, uint64 Cycles);
+
+	NETCORE_API static void TraceObjectWritten(uint32 GameInstanceId, uint64 NetObjectId, uint64 Cycles);
+
+	NETCORE_API static void TraceSubObject(uint32 GameInstanceId, uint64 ParentNetObjectId, uint64 SubObjectNetObjectId);
+
 	static bool constexpr GetNetTraceVerbosityEnabled(const uint32 V) { return (uint32)UE_NET_TRACE_COMPILETIME_VERBOSITY >= V; }
 
 	inline static FNetTraceCollector* GetCollectorAtVerbosity(FNetTraceCollector* Collector, uint32 CollectorVerbosity);
@@ -400,6 +427,66 @@ public:
 
 private:
 	FNetTraceCollector* Collector;
+};
+
+struct FNetTraceObjectTimer
+{
+	FNetTraceObjectTimer(const UE::Net::Private::FNetTimer& InTimer, uint32 InGameInstanceId, uint64 InNetObjectId)
+	: Timer(InTimer)
+	, NetObjectId(InNetObjectId)
+	, GameInstanceId(InGameInstanceId)
+	{}
+
+	const UE::Net::Private::FNetTimer& Timer;
+	uint64 NetObjectId;
+	uint32 GameInstanceId;
+};
+
+struct FNetTraceObjectPollTimer : public FNetTraceObjectTimer
+{
+	FNetTraceObjectPollTimer(const UE::Net::Private::FNetTimer& InTimer, uint32 InGameInstanceId, uint64 InNetObjectId) 
+	: FNetTraceObjectTimer(InTimer, InGameInstanceId, InNetObjectId)
+	, bIsWaste(false) {}
+
+	~FNetTraceObjectPollTimer() 
+	{ 
+		if (GameInstanceId != -1)
+		{
+			FNetTrace::TraceObjectPolled(GameInstanceId, NetObjectId, Timer.GetCyclesSinceStart(), bIsWaste);
+		}
+	}
+	
+	bool bIsWaste;
+};
+
+struct FNetTraceObjectQuantizeTimer : public FNetTraceObjectTimer
+{
+	FNetTraceObjectQuantizeTimer(const UE::Net::Private::FNetTimer& InTimer, uint32 InGameInstanceId, uint64 InNetObjectId) 
+	: FNetTraceObjectTimer(InTimer, InGameInstanceId, InNetObjectId)
+	{}
+
+	~FNetTraceObjectQuantizeTimer() 
+	{ 
+		if (GameInstanceId != -1)
+		{
+			FNetTrace::TraceObjectQuantized(GameInstanceId, NetObjectId, Timer.GetCyclesSinceStart());
+		}
+	}
+};
+
+struct FNetTraceObjectWriteTimer : public FNetTraceObjectTimer
+{
+	FNetTraceObjectWriteTimer(const UE::Net::Private::FNetTimer& InTimer, uint32 InGameInstanceId, uint64 InNetObjectId) 
+	: FNetTraceObjectTimer(InTimer, InGameInstanceId, InNetObjectId)
+	{}
+
+	~FNetTraceObjectWriteTimer()
+	{
+		if (GameInstanceId != -1)
+		{
+			FNetTrace::TraceObjectWritten(GameInstanceId, NetObjectId, Timer.GetCyclesSinceStart());
+		}
+	}
 };
 
 // FNetTrace implementation
@@ -630,5 +717,12 @@ void FNetTraceCollector::Reset()
 
 #define UE_NET_TRACE_INTERNAL_END_SESSION(GameInstanceId) FNetTrace::TraceEndSession(GameInstanceId);
 #define UE_NET_TRACE_INTERNAL_UPDATE_INSTANCE(...) FNetTrace::TraceInstanceUpdated(__VA_ARGS__)
+
+	#define UE_NET_TRACE_INTERNAL_POLL_OBJECT_SCOPE(Handle, Timer) FNetTraceObjectPollTimer __NetTracePollTimer(Timer, (GNetTraceRuntimeVerbosity >= ENetTraceVerbosity::VeryVerbose && Handle.IsValid()) ? Handle.GetReplicationSystemId() : -1, Handle.GetId());
+#define UE_NET_TRACE_INTERNAL_POLL_OBJECT_IS_WASTE __NetTracePollTimer.bIsWaste = true;
+#define UE_NET_TRACE_INTERNAL_QUANTIZE_OBJECT_SCOPE(Handle, Timer) FNetTraceObjectQuantizeTimer PREPROCESSOR_JOIN(__NetTraceQuantizeTimer, __LINE__)(Timer, (GNetTraceRuntimeVerbosity >= ENetTraceVerbosity::VeryVerbose && Handle.IsValid()) ? Handle.GetReplicationSystemId() : -1, Handle.GetId());
+#define UE_NET_TRACE_INTERNAL_WRITE_OBJECT_SCOPE(Handle, Timer) FNetTraceObjectWriteTimer PREPROCESSOR_JOIN(__NetTraceWriteTimer, __LINE__)(Timer, (GNetTraceRuntimeVerbosity >= ENetTraceVerbosity::VeryVerbose && Handle.IsValid()) ? Handle.GetReplicationSystemId() : -1, Handle.GetId());	
+	
+#define UE_NET_TRACE_INTERNAL_SUBOBJECT(ParentHandle, SubObjectHandle) FNetTrace::TraceSubObject(ParentHandle.GetReplicationSystemId(), GetObjectIdForNetTrace(ParentHandle), GetObjectIdForNetTrace(SubObjectHandle))
 					
 #endif // UE_NET_TRACE_ENABLED

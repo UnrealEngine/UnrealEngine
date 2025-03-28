@@ -26,6 +26,10 @@ struct FNetTraceReporter
 	static void ReportFrameStatsCounter(uint32 GameInstanceId, UE::Net::FNetDebugNameId CounterNameId, uint32 StatValue);
 	static void ReportInstanceUpdated(uint32 GameInstanceId, bool bIsServer, const TCHAR* Name);
 	static void ReportInstanceDestroyed(uint32 GameInstanceId);
+	static void ReportObjectPolled(uint32 GameInstanceId, uint64 NetObjectId, uint64 Cycles, bool bIsWaste);
+	static void ReportObjectQuantized(uint32 GameInstanceId, uint64 NetObjectId, uint64 Cycles);
+	static void ReportObjectWritten(uint32 GameInstanceId, uint64 NetObjectId, uint64 Cycles);
+	static void ReportSubObject(uint32 GameInstanceId, uint64 ParentObjectId, uint64 SubObjectId);
 };
 
 #endif

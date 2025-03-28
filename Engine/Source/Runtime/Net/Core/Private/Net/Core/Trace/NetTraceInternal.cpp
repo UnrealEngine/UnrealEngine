@@ -55,7 +55,8 @@ struct FNetTraceInternal
 	{
 		FName Name;
 		const UE::Net::FNetDebugName* DebugName;
-		uint64 TypeIdentifier;
+		uint64 TypeIdentifier; 
+		uint64 ParentNetObjectId;
 		uint32 OwnerId;
 	};
 
@@ -479,6 +480,38 @@ void FNetTrace::PopSendBunch(FNetTraceCollector& Collector)
 	BunchHeaderEvent.EndPos = 0U;
 }
 
+static void TraceExistingObject(uint32 GameInstanceId, const TMap<uint64, FNetTraceInternal::FNetObject>& Objects, TSet<uint64>& ObjectsTraced, uint64 NetObjectId)
+{
+	if (!ObjectsTraced.Contains(NetObjectId))
+	{
+		const FNetTraceInternal::FNetObject* NetObject = Objects.Find(NetObjectId);
+		if (NetObject)
+		{
+			ObjectsTraced.Add(NetObjectId);
+
+			if (NetObject->DebugName)
+			{
+				if (NetObject->DebugName->DebugNameId == 0U)
+				{
+					NetObject->DebugName->DebugNameId = FNetTrace::TraceName(NetObject->DebugName->Name);
+				}
+					
+				FNetTraceInternal::Reporter::ReportObjectExists(GameInstanceId, NetObjectId, NetObject->DebugName->DebugNameId, NetObject->TypeIdentifier, NetObject->OwnerId);
+			}
+			else
+			{
+				FNetTraceInternal::Reporter::ReportObjectExists(GameInstanceId, NetObjectId, FNetTrace::TraceName(NetObject->Name), NetObject->TypeIdentifier, NetObject->OwnerId);
+			}
+
+			if (NetObject->ParentNetObjectId != uint64(-1))
+			{
+				TraceExistingObject(GameInstanceId, Objects, ObjectsTraced, NetObject->ParentNetObjectId);
+				FNetTraceInternal::Reporter::ReportSubObject(GameInstanceId, NetObject->ParentNetObjectId, NetObjectId);
+			}
+		}
+	}
+}
+
 void FNetTrace::TraceCollectedEvents(FNetTraceCollector& Collector, uint32 GameInstanceId, uint32 ConnectionId, ENetTracePacketType PacketType)
 {
 	FNetTracePacketInfo PacketInfo;
@@ -490,27 +523,7 @@ void FNetTrace::TraceCollectedEvents(FNetTraceCollector& Collector, uint32 GameI
 	FNetTraceInternal::FGameInstance& GameInstance = GameInstances.FindOrAdd(GameInstanceId);
 	for (uint64 NetObjectId : Collector.ReferencedObjectIds)
 	{
-		if (!GameInstance.ObjectsTraced.Contains(NetObjectId))
-		{
-			const FNetTraceInternal::FNetObject* NetObject = GameInstance.Objects.Find(NetObjectId);
-			if (NetObject)
-			{
-				GameInstance.ObjectsTraced.Add(NetObjectId);
-
-				if (NetObject->DebugName)
-				{
-					if (NetObject->DebugName->DebugNameId == 0U)
-					{
-						NetObject->DebugName->DebugNameId = FNetTrace::TraceName(NetObject->DebugName->Name);
-					}
-					FNetTraceInternal::Reporter::ReportObjectExists(GameInstanceId, NetObjectId, NetObject->DebugName->DebugNameId, NetObject->TypeIdentifier, NetObject->OwnerId);
-				}
-				else
-				{
-					FNetTraceInternal::Reporter::ReportObjectExists(GameInstanceId, NetObjectId, FNetTrace::TraceName(NetObject->Name), NetObject->TypeIdentifier, NetObject->OwnerId);
-				}
-			}
-		}
+		TraceExistingObject(GameInstanceId, GameInstance.Objects, GameInstance.ObjectsTraced, NetObjectId);
 	}
 
 	// Trace all collected events
@@ -551,7 +564,7 @@ void FNetTrace::TracePacket(uint32 GameInstanceId, uint32 ConnectionId, uint32 P
 
 void FNetTrace::TraceObjectCreated(uint32 GameInstanceId, uint64 NetObjectId, const UE::Net::FNetDebugName* DebugName, uint64 TypeIdentifier, uint32 OwnerId)
 {
-	GameInstances.FindOrAdd(GameInstanceId).Objects.Emplace(NetObjectId, { NAME_None, DebugName, TypeIdentifier, OwnerId });
+	GameInstances.FindOrAdd(GameInstanceId).Objects.Emplace(NetObjectId, { .Name = NAME_None, .DebugName = DebugName, .TypeIdentifier = TypeIdentifier, .ParentNetObjectId = uint64(-1), .OwnerId = OwnerId });
 
 	if (!GNetTraceRuntimeVerbosity)
 	{
@@ -569,8 +582,8 @@ void FNetTrace::TraceObjectCreated(uint32 GameInstanceId, uint64 NetObjectId, co
 
 void FNetTrace::TraceObjectCreated(uint32 GameInstanceId, uint64 NetObjectId, const FName ObjectName, uint64 TypeIdentifier, uint32 OwnerId)
 {
-	GameInstances.FindOrAdd(GameInstanceId).Objects.Emplace(NetObjectId, { ObjectName, nullptr, TypeIdentifier, OwnerId });
-
+	GameInstances.FindOrAdd(GameInstanceId).Objects.Emplace(NetObjectId, { .Name = ObjectName, .DebugName = nullptr, .TypeIdentifier = TypeIdentifier, .ParentNetObjectId = uint64(-1), .OwnerId = OwnerId });
+	
 	if (!GNetTraceRuntimeVerbosity)
 	{
 		return;
@@ -742,6 +755,49 @@ UE::Net::FNetDebugNameId FNetTrace::TraceName(const UE::Net::FNetDebugName* Debu
 	{
 		return DebugName->DebugNameId;
 	}
+}
+
+void FNetTrace::TraceObjectPolled(uint32 GameInstanceId, uint64 NetObjectId, uint64 Cycles, bool bIsWaste)
+{
+	// not rechecking GNetTraceRuntimeVerbosity here as it's already checked to be == VeryVerbose to have got this far
+
+	FNetTraceInternal::FGameInstance& GameInstance = GameInstances.FindOrAdd(GameInstanceId);
+	TraceExistingObject(GameInstanceId, GameInstance.Objects, GameInstance.ObjectsTraced, NetObjectId);
+
+	FNetTraceInternal::Reporter::ReportObjectPolled(GameInstanceId, NetObjectId, Cycles, bIsWaste);
+}
+
+void FNetTrace::TraceObjectQuantized(uint32 GameInstanceId, uint64 NetObjectId, uint64 Cycles)
+{
+	// not rechecking GNetTraceRuntimeVerbosity here as it's already checked to be == VeryVerbose to have got this far
+
+	FNetTraceInternal::FGameInstance& GameInstance = GameInstances.FindOrAdd(GameInstanceId);
+	TraceExistingObject(GameInstanceId, GameInstance.Objects, GameInstance.ObjectsTraced, NetObjectId);
+
+	FNetTraceInternal::Reporter::ReportObjectQuantized(GameInstanceId, NetObjectId, Cycles);
+}
+
+void FNetTrace::TraceObjectWritten(uint32 GameInstanceId, uint64 NetObjectId, uint64 Cycles)
+{
+	// not rechecking GNetTraceRuntimeVerbosity here as it's already checked to be == VeryVerbose to have got this far
+
+	FNetTraceInternal::FGameInstance& GameInstance = GameInstances.FindOrAdd(GameInstanceId);
+	TraceExistingObject(GameInstanceId, GameInstance.Objects, GameInstance.ObjectsTraced, NetObjectId);
+
+	FNetTraceInternal::Reporter::ReportObjectWritten(GameInstanceId, NetObjectId, Cycles);
+}
+
+void FNetTrace::TraceSubObject(uint32 GameInstanceId, uint64 ParentNetObjectId, uint64 SubObjectNetObjectId)
+{
+	if (FNetTraceInternal::FNetObject* SubObject = GameInstances.FindOrAdd(GameInstanceId).Objects.Find(SubObjectNetObjectId))
+	{
+		SubObject->ParentNetObjectId = ParentNetObjectId;
+	}
+	
+	if (GNetTraceRuntimeVerbosity)
+	{
+		FNetTraceInternal::Reporter::ReportSubObject(GameInstanceId, ParentNetObjectId, SubObjectNetObjectId);
+	}	
 }
 
 static FAutoConsoleCommand NeTraceSetVerbosityCmd = FAutoConsoleCommand(

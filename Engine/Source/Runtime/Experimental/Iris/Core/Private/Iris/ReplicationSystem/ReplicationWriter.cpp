@@ -2801,24 +2801,27 @@ FReplicationWriter::EWriteObjectStatus FReplicationWriter::WriteObjectAndSubObje
 
 FReplicationWriter::EWriteObjectStatus FReplicationWriter::WriteObjectInBatch(FNetSerializationContext& Context, uint32 InternalIndex, uint32 WriteObjectFlags, FBatchInfo& OutBatchInfo)
 {
-	UE_NET_IRIS_STATS_TIMER(Timer, Context.GetNetStatsContext());
-
-	// Reset pending exports
-	FNetExportContext* ExportContext = Context.GetExportContext();
-	if (ExportContext)
 	{
-		ExportContext->ClearPendingExports();
-	}
+		UE_NET_IRIS_STATS_TIMER(Timer, Context.GetNetStatsContext());
+		UE_NET_TRACE_WRITE_OBJECT_SCOPE(NetRefHandleManager->GetReplicatedObjectDataNoCheck(InternalIndex).RefHandle, Timer);
 
-	// Write parent object and subobjects
-	const EWriteObjectStatus WriteObjectStatus = WriteObjectAndSubObjects(Context, InternalIndex, WriteObjectFlags, OutBatchInfo);
-	if (!IsWriteObjectSuccess(WriteObjectStatus))
-	{
-		UE_NET_IRIS_STATS_ADD_TIME_AND_COUNT_FOR_OBJECT_AS_WASTE(Timer, Write, InternalIndex);
-		return WriteObjectStatus;
-	}
+		// Reset pending exports
+		FNetExportContext* ExportContext = Context.GetExportContext();
+		if (ExportContext)
+		{
+			ExportContext->ClearPendingExports();
+		}
 
-	UE_NET_IRIS_STATS_ADD_TIME_AND_COUNT_FOR_OBJECT(Timer, Write, InternalIndex);
+		// Write parent object and subobjects
+		const EWriteObjectStatus WriteObjectStatus = WriteObjectAndSubObjects(Context, InternalIndex, WriteObjectFlags, OutBatchInfo);
+		if (!IsWriteObjectSuccess(WriteObjectStatus))
+		{
+			UE_NET_IRIS_STATS_ADD_TIME_AND_COUNT_FOR_OBJECT_AS_WASTE(Timer, Write, InternalIndex);
+			return WriteObjectStatus;
+		}
+
+		UE_NET_IRIS_STATS_ADD_TIME_AND_COUNT_FOR_OBJECT(Timer, Write, InternalIndex);
+	}
 
 	// Include dependent objects as separate batch, (for hugeobjects they will be included as they are written to a separate bitstream)
 	{

@@ -598,6 +598,8 @@ bool FNetRefHandleManager::AddSubObject(FNetRefHandle OwnerHandle, FNetRefHandle
 		return false;
 	}
 
+	UE_NET_TRACE_SUBOBJECT(OwnerHandle, SubObjectHandle);
+
 	const FInternalNetRefIndex RelativeOtherSubObjectInternalIndex = EnumHasAnyFlags(Flags, EAddSubObjectFlags::ReplicateWithSubObject) ? GetInternalIndex(RelativeOtherSubObjectHandle) : InvalidInternalIndex;
 	return InternalAddSubObject(OwnerInternalIndex, SubObjectInternalIndex, RelativeOtherSubObjectInternalIndex, Flags);
 }

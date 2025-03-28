@@ -7,6 +7,7 @@
 #include "ProfilingDebugging/CsvProfilerConfig.h"
 #include "Iris/ReplicationSystem/NetRefHandleManager.h"
 #include "Iris/ReplicationSystem/ReplicationProtocol.h"
+#include "Net/Core/Trace/NetTrace.h"
 
 namespace UE::Net::Private
 {
@@ -82,23 +83,20 @@ private:
 	bool bShouldIncludeSubObjectWithRoot = false;
 };
 
-class FNetStatsTimer
+class FNetStatsTimer : public FNetTimer
 {
 public:
 	FNetStatsTimer(FNetStatsContext* InStatsContext)
-	: NetStatsContext(InStatsContext)
-	, StartCycle(InStatsContext ? FPlatformTime::Cycles64() : uint64(0)) 
+	: FNetTimer(InStatsContext != nullptr)
+	, NetStatsContext(InStatsContext)
 	{
 	}
-
-	uint64 GetCyclesSinceStart() const { return FPlatformTime::Cycles64() - StartCycle; }
 
 	// If we have a context, this timer is enabled 
 	FNetStatsContext* GetNetStatsContext() const { return NetStatsContext; }
 	
 private:
 	FNetStatsContext* NetStatsContext;
-	uint64 StartCycle;
 };
 
 inline FNetTypeStatsData& FNetStatsContext::GetTypeStatsData(FNetStatsContext& Context, const FNetRefHandleManager::FReplicatedObjectData& ObjectData, bool bTreatAsRoot)
@@ -147,8 +145,6 @@ inline void FNetStatsContext::ResetStats(int32 NumTypeStats)
 
 // Wrap usage of stats in macros so we can compile it out
 #if UE_NET_IRIS_CSV_STATS
-
-#define UE_NET_IRIS_STATS_TIMER(TimerName, NetStatsContext) UE::Net::Private::FNetStatsTimer TimerName(NetStatsContext);
 
 #define UE_NET_IRIS_STATS_ADD_TIME_AND_COUNT_FOR_OBJECT(Timer, StatName, ObjectIndex) \
 	do { \
@@ -227,7 +223,6 @@ inline void FNetStatsContext::ResetStats(int32 NumTypeStats)
 
 #else
 
-#define UE_NET_IRIS_STATS_TIMER(...)
 #define UE_NET_IRIS_STATS_ADD_TIME_AND_COUNT_FOR_OBJECT(...)
 #define UE_NET_IRIS_STATS_ADD_TIME_AND_COUNT_FOR_OBJECT_AS_WASTE(...)
 #define UE_NET_IRIS_STATS_ADD_BITS_WRITTEN_AND_COUNT_FOR_OBJECT(...)
@@ -235,5 +230,16 @@ inline void FNetStatsContext::ResetStats(int32 NumTypeStats)
 #define UE_NET_IRIS_STATS_ADD_BITS_WRITTEN_FOR_OBJECT_AS_WASTE(...)
 #define UE_NET_IRIS_STATS_INCREMENT_FOR_OBJECT(...)
 #define UE_NET_IRIS_STATS_ADD_COUNT_FOR_OBJECT(...)
+
+#endif
+
+// this is needed for net traces as well
+#if UE_NET_IRIS_CSV_STATS || UE_NET_TRACE_ENABLED
+
+#define UE_NET_IRIS_STATS_TIMER(TimerName, NetStatsContext) UE::Net::Private::FNetStatsTimer TimerName(NetStatsContext);
+
+#else
+
+#define UE_NET_IRIS_STATS_TIMER(...)
 
 #endif
