@@ -460,6 +460,17 @@ namespace UnrealBuildTool
 		readonly ProjectDescriptor? OnlyGameProjectDescriptor;
 
 		/// <summary>
+		/// Cache for GlobalCompileEnvironment, to reduce GPF time, currently only useful on Mac
+		/// </summary>
+
+		protected ConcurrentDictionary<string, CppCompileEnvironment> GlobalCompileEnvironmentCache = new();
+
+		protected string MakeGlobalCompileEnvironmentCacheKey(FileReference? UnrealProjectFilePath, string TargetName, UnrealTargetPlatform Platform, UnrealTargetConfiguration Config, UnrealArchitectures Archs)
+		{
+			return (UnrealProjectFilePath != null ? UnrealProjectFilePath.FullName : "") + "|" + TargetName + "|" + Platform.ToString() + "|" + Config.ToString() + "|" + Archs.ToString();
+		}
+
+		/// <summary>
 		/// File extension for project files we'll be generating (e.g. ".vcxproj")
 		/// </summary>
 		public abstract string ProjectFileExtension
@@ -2265,6 +2276,7 @@ namespace UnrealBuildTool
 
 				ConcurrentBag<UEBuildTarget> BuildTargets = [];
 				ConcurrentDictionary<UEBuildTarget, ProjectFile> BuildTargetToProjectFile = new();
+				ConcurrentDictionary<UEBuildTarget, string> BuildTargetToCompileEnvironmentCacheKey = new();
 				using ITimelineEvent BuildTargetsTimer = Timeline.ScopeEvent("Creating Build Targets", Logger);
 				using (ProgressWriter Progress = new ProgressWriter("Creating Build Targets", true, Logger))
 				{
@@ -2299,6 +2311,7 @@ namespace UnrealBuildTool
 								UEBuildTarget Target = UEBuildTarget.Create(TargetDesc, true, false, bUsePrecompiled, UnrealIntermediateEnvironment.GenerateProjectFiles, Logger);
 								BuildTargets.Add(Target);
 								BuildTargetToProjectFile.TryAdd(Target, TargetProjectFile);
+								BuildTargetToCompileEnvironmentCacheKey.TryAdd(Target, MakeGlobalCompileEnvironmentCacheKey(CurTarget.UnrealProjectFilePath, CurTarget.Name, IntellisensePlatform, UnrealTargetConfiguration.Development, DefaultArchitecture));
 							}
 						}
 						catch (Exception Ex)
@@ -2333,8 +2346,17 @@ namespace UnrealBuildTool
 						// If the project generator just cares about the result of UEBuildTarget.Create, skip generating the compile environments.
 						if (ShouldGenerateIntelliSenseCompileEnvironments() && BuildTargetToProjectFile.TryGetValue(Target, out ProjectFile? TargetProjectFile))
 						{
-							// Generate a compile environment for each module in the binary
-							CppCompileEnvironment GlobalCompileEnvironment = Target.CreateCompileEnvironmentForProjectFiles(Logger);
+							// Generate a compile environment for each module in the binary, but read from cache if possible
+							CppCompileEnvironment GlobalCompileEnvironment;
+							if (!GlobalCompileEnvironmentCache.IsEmpty && BuildTargetToCompileEnvironmentCacheKey.TryGetValue(Target, out string? CacheKey) && GlobalCompileEnvironmentCache.ContainsKey(CacheKey))
+							{
+								GlobalCompileEnvironment = GlobalCompileEnvironmentCache[CacheKey];
+							}
+							else
+							{
+								GlobalCompileEnvironment = Target.CreateCompileEnvironmentForProjectFiles(Logger);
+							}
+							
 							foreach (UEBuildBinary Binary in Target.Binaries)
 							{
 								CppCompileEnvironment BinaryCompileEnvironment = Binary.CreateBinaryCompileEnvironment(GlobalCompileEnvironment);
@@ -3465,7 +3487,7 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
-		/// Allows the generator to XXXXXXXxXXXXXXXxXXXXXXXxXXXXXXXx
+		/// Allows the generator to get additional info as needed, currently only used by Xcode projects for finding frameworks/dylibs/bundles
 		/// </summary>
 		/// <param name="PlatformProjectGenerators"></param>
 		/// <param name="Targets"></param>

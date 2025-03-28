@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -525,6 +526,7 @@ namespace UnrealBuildTool
 
 		protected override void AddAdditionalNativeTargetInformation(PlatformProjectGeneratorCollection PlatformProjectGenerators, List<Tuple<ProjectFile, ProjectTarget>> Targets, ILogger Logger)
 		{
+			using ITimelineEvent Timer = Timeline.ScopeEvent("Adding additional Xcode project info", Logger);
 			DateTime MainStart = DateTime.UtcNow;
 
 			ParallelOptions Options = new ParallelOptions
@@ -561,7 +563,7 @@ namespace UnrealBuildTool
 				{
 					UnrealArch Arch = UnrealArch.Arm64;
 					TargetDescriptor TargetDesc = new TargetDescriptor(CurTarget.UnrealProjectFilePath, CurTarget.Name, Platform, UnrealTargetConfiguration.Development,
-						new UnrealArchitectures(Arch), new CommandLineArguments(["-skipclangvalidation"]));
+						new UnrealArchitectures(Arch), null);
 					TargetDesc.IntermediateEnvironment = UnrealIntermediateEnvironment.GenerateProjectFiles;
 					DateTime Start = DateTime.UtcNow;
 
@@ -573,8 +575,10 @@ namespace UnrealBuildTool
 						List<UEBuildFramework> Frameworks = new();
 						List<UEBuildBundleResource> Bundles = new();
 						List<ModuleRules.RuntimeDependency> Dylibs = new();
-						// Generate a compile environment for each module in the binary
+						// Generate a compile environment for each module in the binary, and cache the one per Target, since that is the slowest one
 						CppCompileEnvironment GlobalCompileEnvironment = Target.CreateCompileEnvironmentForProjectFiles(Logger);
+						GlobalCompileEnvironmentCache.TryAdd(MakeGlobalCompileEnvironmentCacheKey(CurTarget.UnrealProjectFilePath, CurTarget.Name, Platform, UnrealTargetConfiguration.Development, new UnrealArchitectures(Arch)), GlobalCompileEnvironment);
+
 						foreach (UEBuildBinary Binary in Target.Binaries)
 						{
 							CppCompileEnvironment BinaryCompileEnvironment = Binary.CreateBinaryCompileEnvironment(GlobalCompileEnvironment);
@@ -622,7 +626,7 @@ namespace UnrealBuildTool
 					Logger.LogDebug("GettingNativeInfo [{Project} / {Platform}] {TimeMs}ms", TargetProjectFile.ProjectFilePath.GetFileNameWithoutAnyExtensions(), Platform, (DateTime.UtcNow - Start).TotalMilliseconds);
 				}
 			});
-			Logger.LogInformation("GettingNativeInfo {TimeMs}ms overall", (DateTime.UtcNow - MainStart).TotalMilliseconds);
+			Timer.Finish();
 		}
 	}
 }
