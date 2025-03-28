@@ -78,12 +78,6 @@ void UDMMaterialValueFloat3XYZDynamic::CopyDynamicPropertiesTo(UDMMaterialCompon
 	}
 }
 
-void UDMMaterialValueFloat3XYZDynamic::CopyParametersFrom_Implementation(UObject* InOther)
-{
-	UDMMaterialValueFloat3XYZDynamic* OtherValue = CastChecked<UDMMaterialValueFloat3XYZDynamic>(InOther);
-	OtherValue->SetValue(GetValue());
-}
-
 TSharedPtr<FJsonValue> UDMMaterialValueFloat3XYZDynamic::JsonSerialize() const
 {
 	return FDMJsonUtils::Serialize(Value);
@@ -102,6 +96,12 @@ bool UDMMaterialValueFloat3XYZDynamic::JsonDeserialize(const TSharedPtr<FJsonVal
 	return false;
 }
 #endif
+
+void UDMMaterialValueFloat3XYZDynamic::CopyParametersFrom_Implementation(UObject* InOther)
+{
+	UDMMaterialValueFloat3XYZDynamic* OtherValue = CastChecked<UDMMaterialValueFloat3XYZDynamic>(InOther);
+	OtherValue->SetValue(GetValue());
+}
 
 void UDMMaterialValueFloat3XYZDynamic::SetValue(const FVector& InValue)
 {

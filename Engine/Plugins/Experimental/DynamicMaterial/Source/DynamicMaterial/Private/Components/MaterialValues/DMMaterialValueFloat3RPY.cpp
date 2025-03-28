@@ -120,12 +120,6 @@ FText UDMMaterialValueFloat3RPY::GetComponentDescription() const
 	return LOCTEXT("Rotator", "Rotator");
 }
 
-void UDMMaterialValueFloat3RPY::CopyParametersFrom_Implementation(UObject* InOther)
-{
-	UDMMaterialValueFloat3RPY* OtherValue = CastChecked<UDMMaterialValueFloat3RPY>(InOther);
-	OtherValue->SetValue(GetValue());
-}
-
 TSharedPtr<FJsonValue> UDMMaterialValueFloat3RPY::JsonSerialize() const
 {
 	return FDMJsonUtils::Serialize(Value);
@@ -149,6 +143,12 @@ void UDMMaterialValueFloat3RPY::SetDefaultValue(const FRotator& InDefaultValue)
 	DefaultValue = InDefaultValue;
 }
 #endif // WITH_EDITOR
+
+void UDMMaterialValueFloat3RPY::CopyParametersFrom_Implementation(UObject* InOther)
+{
+	UDMMaterialValueFloat3RPY* OtherValue = CastChecked<UDMMaterialValueFloat3RPY>(InOther);
+	OtherValue->SetValue(GetValue());
+}
  
 void UDMMaterialValueFloat3RPY::SetValue(const FRotator& InValue)
 {

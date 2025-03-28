@@ -163,12 +163,6 @@ FText UDMMaterialValueColorAtlas::GetComponentDescription() const
 	return LOCTEXT("ColorAtlas", "Color Atlas");
 }
 
-void UDMMaterialValueColorAtlas::CopyParametersFrom_Implementation(UObject* InOther)
-{
-	UDMMaterialValueColorAtlas* OtherValue = CastChecked<UDMMaterialValueColorAtlas>(InOther);
-	OtherValue->SetValue(GetValue());
-}
-
 TSharedPtr<FJsonValue> UDMMaterialValueColorAtlas::JsonSerialize() const
 {
 	return FDMJsonUtils::Serialize({
@@ -246,5 +240,11 @@ bool UDMMaterialValueColorAtlas::IsDefaultValue() const
 	return FMath::IsNearlyEqual(Value, DefaultValue);
 }
 #endif
+
+void UDMMaterialValueColorAtlas::CopyParametersFrom_Implementation(UObject* InOther)
+{
+	UDMMaterialValueColorAtlas* OtherValue = CastChecked<UDMMaterialValueColorAtlas>(InOther);
+	OtherValue->SetValue(GetValue());
+}
 
 #undef LOCTEXT_NAMESPACE

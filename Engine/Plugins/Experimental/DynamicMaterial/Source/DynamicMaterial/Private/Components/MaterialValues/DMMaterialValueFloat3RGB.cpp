@@ -120,12 +120,6 @@ FText UDMMaterialValueFloat3RGB::GetComponentDescription() const
 	return LOCTEXT("ColorRGB", "Color (RGB)");
 }
 
-void UDMMaterialValueFloat3RGB::CopyParametersFrom_Implementation(UObject* InOther)
-{
-	UDMMaterialValueFloat3RGB* OtherValue = CastChecked<UDMMaterialValueFloat3RGB>(InOther);
-	OtherValue->SetValue(GetValue());
-}
-
 TSharedPtr<FJsonValue> UDMMaterialValueFloat3RGB::JsonSerialize() const
 {
 	return FDMJsonUtils::Serialize(Value);
@@ -149,6 +143,12 @@ void UDMMaterialValueFloat3RGB::SetDefaultValue(const FLinearColor& InDefaultVal
 	DefaultValue = InDefaultValue;
 }
 #endif // WITH_EDITOR
+
+void UDMMaterialValueFloat3RGB::CopyParametersFrom_Implementation(UObject* InOther)
+{
+	UDMMaterialValueFloat3RGB* OtherValue = CastChecked<UDMMaterialValueFloat3RGB>(InOther);
+	OtherValue->SetValue(GetValue());
+}
  
 void UDMMaterialValueFloat3RGB::SetValue(const FLinearColor& InValue)
 {

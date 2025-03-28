@@ -120,12 +120,6 @@ FText UDMMaterialValueFloat3XYZ::GetComponentDescription() const
 	return LOCTEXT("Vector3", "Vector 3");
 }
 
-void UDMMaterialValueFloat3XYZ::CopyParametersFrom_Implementation(UObject* InOther)
-{
-	UDMMaterialValueFloat3XYZ* OtherValue = CastChecked<UDMMaterialValueFloat3XYZ>(InOther);
-	OtherValue->SetValue(GetValue());
-}
-
 TSharedPtr<FJsonValue> UDMMaterialValueFloat3XYZ::JsonSerialize() const
 {
 	return FDMJsonUtils::Serialize(Value);
@@ -149,6 +143,12 @@ void UDMMaterialValueFloat3XYZ::SetDefaultValue(const FVector& InDefaultValue)
 	DefaultValue = InDefaultValue;
 }
 #endif // WITH_EDITOR
+
+void UDMMaterialValueFloat3XYZ::CopyParametersFrom_Implementation(UObject* InOther)
+{
+	UDMMaterialValueFloat3XYZ* OtherValue = CastChecked<UDMMaterialValueFloat3XYZ>(InOther);
+	OtherValue->SetValue(GetValue());
+}
  
 void UDMMaterialValueFloat3XYZ::SetValue(const FVector& InValue)
 {

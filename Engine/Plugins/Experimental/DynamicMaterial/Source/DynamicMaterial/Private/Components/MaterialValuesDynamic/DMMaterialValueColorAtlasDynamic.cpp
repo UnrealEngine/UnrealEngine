@@ -41,12 +41,6 @@ void UDMMaterialValueColorAtlasDynamic::CopyDynamicPropertiesTo(UDMMaterialCompo
 	}
 }
 
-void UDMMaterialValueColorAtlasDynamic::CopyParametersFrom_Implementation(UObject* InOther)
-{
-	UDMMaterialValueColorAtlasDynamic* OtherValue = CastChecked<UDMMaterialValueColorAtlasDynamic>(InOther);
-	OtherValue->SetValue(GetValue());
-}
-
 TSharedPtr<FJsonValue> UDMMaterialValueColorAtlasDynamic::JsonSerialize() const
 {
 	return FDMJsonUtils::Serialize(Value);
@@ -65,6 +59,12 @@ bool UDMMaterialValueColorAtlasDynamic::JsonDeserialize(const TSharedPtr<FJsonVa
 	return false;
 }
 #endif
+
+void UDMMaterialValueColorAtlasDynamic::CopyParametersFrom_Implementation(UObject* InOther)
+{
+	UDMMaterialValueColorAtlasDynamic* OtherValue = CastChecked<UDMMaterialValueColorAtlasDynamic>(InOther);
+	OtherValue->SetValue(GetValue());
+}
 
 void UDMMaterialValueColorAtlasDynamic::SetValue(float InValue)
 {

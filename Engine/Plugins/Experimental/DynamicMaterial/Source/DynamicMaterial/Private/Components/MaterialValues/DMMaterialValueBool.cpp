@@ -99,12 +99,6 @@ FText UDMMaterialValueBool::GetComponentDescription() const
 	return LOCTEXT("Bool", "Bool");
 }
 
-void UDMMaterialValueBool::CopyParametersFrom_Implementation(UObject* InOther)
-{
-	UDMMaterialValueBool* OtherValue = CastChecked<UDMMaterialValueBool>(InOther);
-	OtherValue->SetValue(GetValue());
-}
-
 TSharedPtr<FJsonValue> UDMMaterialValueBool::JsonSerialize() const
 {
 	return FDMJsonUtils::Serialize(Value);
@@ -128,6 +122,12 @@ void UDMMaterialValueBool::SetDefaultValue(bool bInDefaultValue)
 	bDefaultValue = bInDefaultValue;
 }
 #endif // WITH_EDITOR
+
+void UDMMaterialValueBool::CopyParametersFrom_Implementation(UObject* InOther)
+{
+	UDMMaterialValueBool* OtherValue = CastChecked<UDMMaterialValueBool>(InOther);
+	OtherValue->SetValue(GetValue());
+}
  
 void UDMMaterialValueBool::SetValue(bool InValue)
 {

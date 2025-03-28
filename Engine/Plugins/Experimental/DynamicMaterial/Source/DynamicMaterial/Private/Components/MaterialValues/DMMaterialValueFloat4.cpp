@@ -127,12 +127,6 @@ FText UDMMaterialValueFloat4::GetComponentDescription() const
 	return LOCTEXT("ColorRGBA", "Color (RGBA)");
 }
 
-void UDMMaterialValueFloat4::CopyParametersFrom_Implementation(UObject* InOther)
-{
-	UDMMaterialValueFloat4* OtherValue = CastChecked<UDMMaterialValueFloat4>(InOther);
-	OtherValue->SetValue(GetValue());
-}
-
 TSharedPtr<FJsonValue> UDMMaterialValueFloat4::JsonSerialize() const
 {
 	return FDMJsonUtils::Serialize(Value);
@@ -156,6 +150,12 @@ void UDMMaterialValueFloat4::SetDefaultValue(const FLinearColor& InDefaultValue)
 	DefaultValue = InDefaultValue;
 }
 #endif // WITH_EDITOR
+
+void UDMMaterialValueFloat4::CopyParametersFrom_Implementation(UObject* InOther)
+{
+	UDMMaterialValueFloat4* OtherValue = CastChecked<UDMMaterialValueFloat4>(InOther);
+	OtherValue->SetValue(GetValue());
+}
  
 void UDMMaterialValueFloat4::SetValue(const FLinearColor& InValue)
 {
