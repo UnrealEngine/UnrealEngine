@@ -939,7 +939,7 @@ bool FHyprsenseRealtimeNode::Process(const TSharedPtr<FPipelineData>& InPipeline
 			Rigid[PointIndex * 2 + 1] = Transformed[1];
 		}
 
-		const Eigen::Matrix3f HeadPose = Eigen::Map<const Eigen::Matrix<float, 3, 3, Eigen::RowMajor>>(Pose.GetData());
+		const Eigen::Matrix3f HeadPose = Eigen::Map<const Eigen::Matrix<float, 3, 3, Eigen::RowMajor>>(Pose.GetData()).transpose();
 		const Eigen::Matrix2Xf JointLandmarks = Eigen::Map<const Eigen::Matrix<float, 268, 2, Eigen::RowMajor>>(Rigid.GetData()).transpose();
 
 		if (bIsNeutralFrame)
