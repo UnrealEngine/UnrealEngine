@@ -51,6 +51,8 @@ private:
 
 	void UpdateStats();
 
+	void SaveSnapshotOfTrace();
+
 	/** The runnable thread */
 	FRunnableThread* Thread = nullptr;
 	
@@ -70,6 +72,8 @@ private:
 
 	/** Set to true when the main loop finishes*/
 	bool bIsWorkDone = false;
+
+	FString TraceOutputFilename;
 
 	uba::NetworkServer* UbaServer = nullptr;
 	uba::StorageServer* UbaStorageServer = nullptr;
