@@ -13,6 +13,7 @@
 #include "Elements/PCGStaticMeshSpawnerKernel.h"
 #include "Editor/IPCGEditorModule.h"
 #include "Graph/PCGGraphCompiler.h"
+#include "Helpers/PCGHelpers.h"
 
 #include "ComputeWorkerInterface.h"
 #include "ComputeFramework/ComputeFramework.h"
@@ -25,34 +26,40 @@
 
 FPCGComputeGraphContext::~FPCGComputeGraphContext()
 {
-	if (DataBinding)
-	{
-		DataBinding->ReleaseTransientResources();
-	}
+	TWeakObjectPtr<const UPCGGraph> GraphWeak = Stack ? Stack->GetNearestNonInlinedGraphForCurrentFrame() : nullptr;
 
-	if (ComputeGraphInstance.IsValid())
+	// Can be here on a worker thread, after unpinning the context in one of the async tasks.
+	// Will execute immediately if on game thread, otherwise on next game thread frame.
+	PCGHelpers::ExecuteOnGameThread(TEXT("~FPCGComputeGraphContext"), [DataBinding=DataBinding, GraphInstance=ComputeGraphInstance, bInstanceInitialized=bComputeGraphInstanceInitialized, GraphWeak, GridSize=GenerationGridSize, GraphIndex=ComputeGraphIndex]
 	{
-		for (TObjectPtr<UComputeDataProvider>& Provider : ComputeGraphInstance->GetDataProviders())
+		if (DataBinding)
 		{
-			if (UPCGComputeDataProvider* PCGDataProvider = Cast<UPCGComputeDataProvider>(Provider.Get()))
-			{
-				PCGDataProvider->ReleaseTransientResources(TEXT("~FPCGComputeGraphContext"));
-			}
+			DataBinding->ReleaseTransientResources();
 		}
 
-		if (bComputeGraphInstanceInitialized)
+		if (GraphInstance.IsValid())
 		{
-			ComputeGraphInstance->ResetDataProviders();
-
-			// Return instance to pool.
-			const UPCGGraph* Graph = Stack ? Stack->GetNearestNonInlinedGraphForCurrentFrame() : nullptr;
-			if (ensure(Graph) && GenerationGridSize != PCGHiGenGrid::UninitializedGridSize())
+			for (TObjectPtr<UComputeDataProvider>& Provider : GraphInstance->GetDataProviders())
 			{
-				const UPCGGraph::FComputeGraphInstanceKey Key = { GenerationGridSize, ComputeGraphIndex };
-				Graph->ReturnComputeGraphInstanceToPool(Key, ComputeGraphInstance);
+				if (UPCGComputeDataProvider* PCGDataProvider = Cast<UPCGComputeDataProvider>(Provider.Get()))
+				{
+					PCGDataProvider->ReleaseTransientResources(TEXT("~FPCGComputeGraphContext"));
+				}
+			}
+
+			if (bInstanceInitialized)
+			{
+				GraphInstance->ResetDataProviders();
+
+				// Return instance to pool.
+				if (ensure(GraphWeak.IsValid()) && GridSize != PCGHiGenGrid::UninitializedGridSize())
+				{
+					const UPCGGraph::FComputeGraphInstanceKey Key = { GridSize, GraphIndex };
+					GraphWeak->ReturnComputeGraphInstanceToPool(Key, GraphInstance);
+				}
 			}
 		}
-	}
+	});
 }
 
 bool FPCGComputeGraphContext::HasPendingAsyncOperations() const

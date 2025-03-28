@@ -819,7 +819,7 @@ TSharedPtr<FComputeGraphInstance> UPCGGraph::RetrieveComputeGraphInstanceFromPoo
 	return Instance;
 }
 
-void UPCGGraph::ReturnComputeGraphInstanceToPool(const FComputeGraphInstanceKey& InKey, TSharedPtr<FComputeGraphInstance>& InInstance) const
+void UPCGGraph::ReturnComputeGraphInstanceToPool(const FComputeGraphInstanceKey& InKey, TSharedPtr<FComputeGraphInstance> InInstance) const
 {
 	check(IsInGameThread());
 
@@ -837,8 +837,6 @@ void UPCGGraph::ReturnComputeGraphInstanceToPool(const FComputeGraphInstanceKey&
 			Instances.Add(InInstance);
 		}
 	}
-
-	InInstance = nullptr;
 }
 
 UPCGNode* UPCGGraph::AddNodeOfType(TSubclassOf<class UPCGSettings> InSettingsClass, UPCGSettings*& OutDefaultNodeSettings)
