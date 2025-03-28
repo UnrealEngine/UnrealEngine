@@ -25,7 +25,7 @@ public:
 protected:
 #if WITH_EDITORONLY_DATA
 	/** Level LevelInstance */
-	UPROPERTY(EditAnywhere, Replicated, Category = Level, Meta = (NoCreate, DisplayName="Level", DisableLevelInstancePropertyOverride))
+	UPROPERTY(EditAnywhere, Category = Level, Meta = (NoCreate, DisplayName="Level", DisableLevelInstancePropertyOverride))
 	TSoftObjectPtr<UWorld> WorldAsset;
 
 	UPROPERTY(VisibleAnywhere, Category = Override, meta = (EditInline, NoResetToDefault, EditCondition="PropertyOverrides != nullptr", EditConditionHides))
@@ -59,7 +59,7 @@ public:
 	ENGINE_API virtual void OnLevelInstanceLoaded() override;
 	ENGINE_API virtual bool IsLoadingEnabled() const override;
 	// End ILevelInstanceInterface
-			
+
 	ENGINE_API virtual void PostRegisterAllComponents() override;
 	ENGINE_API virtual void PostUnregisterAllComponents() override;
 	ENGINE_API virtual void Serialize(FArchive& Ar) override;

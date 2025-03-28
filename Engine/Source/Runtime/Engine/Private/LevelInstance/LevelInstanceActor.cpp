@@ -66,12 +66,6 @@ void ALevelInstance::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLi
 	FDoRepLifetimeParams Params;
 	Params.Condition = COND_InitialOnly;
 	DOREPLIFETIME_WITH_PARAMS_FAST(ALevelInstance, LevelInstanceSpawnGuid, Params);
-
-	// Generally the WorldAsset ref is set at edit time, but in cases where the LI is spawned during gameplay (ex: from PCG), the WorldAsset is set on spawn and needs to be replicated
-	// We can assume that these will never be changed during the lifetime of the LI and are assigned on spawn, so we only need the one initial rep
-#if WITH_EDITORONLY_DATA
-	DOREPLIFETIME_WITH_PARAMS_FAST(ALevelInstance, WorldAsset, Params);
-#endif
 	DOREPLIFETIME_WITH_PARAMS_FAST(ALevelInstance, CookedWorldAsset, Params);
 }
 
@@ -121,10 +115,13 @@ bool ALevelInstance::IsLoadingEnabled() const
 const TSoftObjectPtr<UWorld>& ALevelInstance::GetWorldAsset() const
 {
 #if WITH_EDITORONLY_DATA
-	return GetPropertyOverrideAsset() ? GetPropertyOverrideAsset()->GetWorldAsset() : WorldAsset;
-#else
-	return CookedWorldAsset;
+	TSoftObjectPtr<UWorld> Result = GetPropertyOverrideAsset() ? GetPropertyOverrideAsset()->GetWorldAsset() : WorldAsset;
+	if (!Result.IsNull())
+	{
+		return Result;
+	}
 #endif
+	return CookedWorldAsset;
 }
 
 const FLevelInstanceID& ALevelInstance::GetLevelInstanceID() const
