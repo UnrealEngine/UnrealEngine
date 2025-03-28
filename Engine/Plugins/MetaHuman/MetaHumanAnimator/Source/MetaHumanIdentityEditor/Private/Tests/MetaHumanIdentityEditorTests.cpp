@@ -148,7 +148,7 @@ bool FMetaHumanIdentityEditorTest::RunTest(const FString& InTestCommand)
 			// Check graphs
 			TArray<UEdGraph*> PluginGraphs;
 			PluginBlueprint->GetAllGraphs(PluginGraphs);
-			bIsOK &= TestEqual(TEXT("Graph count"), PluginGraphs.Num(), 3);
+			bIsOK &= TestEqual(TEXT("Graph count"), PluginGraphs.Num(), 2);
 
 			if (bIsOK)
 			{
