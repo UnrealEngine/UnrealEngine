@@ -762,7 +762,7 @@ void AddDeferredDecalPass(
 		{
 			// Sanity check - Substrate only support DBuffer, SceneColor, or AO decals
 			bool bDecalSupported = true;
-			if (Substrate::IsSubstrateEnabled() && (!Substrate::IsSubstrateBlendableGBufferEnabled(ShaderPlatform) || DecalRenderStage == EDecalRenderStage::BeforeLighting))
+			if (Substrate::IsSubstrateEnabled() && !Substrate::IsSubstrateBlendableGBufferEnabled(ShaderPlatform) && DecalRenderStage == EDecalRenderStage::BeforeLighting)
 			{
 				bDecalSupported = false;
 			}
