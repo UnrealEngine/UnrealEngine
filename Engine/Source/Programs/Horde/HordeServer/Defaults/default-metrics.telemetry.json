@@ -19,6 +19,30 @@
 		{
 			"name": "IsEditorPerf",
 			"value": "search(@.Payload.Horde_TemplateName, \"EditorPerf Test\")"
+		},
+		{
+			"name": "IsFrontendChunk",
+			"value": "@.Payload.EventName == 'Core.IoStoreChunk' && search(@.Payload.PakChunk, \"pakchunk30\")"
+		},
+		{
+			"name": "IsCosmeticsChunk",
+			"value": "@.Payload.EventName == 'Core.IoStoreChunk' && search(@.Payload.PakChunk, \"pakchunk100\")"
+		},
+		{
+			"name": "IsJunoChunk",
+			"value": "@.Payload.EventName == 'Core.IoStoreChunk' && search(@.Payload.PakChunk, \"pakchunk60\")"
+		},
+		{
+			"name": "IsFNBRChunk",
+			"value": "@.Payload.EventName == 'Core.IoStoreChunk' && search(@.Payload.PakChunk, \"pakchunk50\")"
+		},
+		{
+			"name": "IsGameChunk",
+			"value": "@.Payload.EventName == 'Core.IoStoreChunk' && search(@.Payload.PakChunk, \"pakchunk10\") && !search(@.Payload.PakChunk, \"pakchunk100\") "
+		},
+		{
+			"name": "IsSharedChunk",
+			"value": "@.Payload.EventName == 'Core.IoStoreChunk' && search(@.Payload.PakChunk, \"pakchunk40\")"
 		}
 	],
 	"metrics": [
@@ -832,6 +856,54 @@
 			"id": "package-size",
 			"filter": "$[?(@.Payload.EventName == 'Core.IoStoreChunk' && @.Payload.SchemaVersion>=8 )]",
 			"groupBy": "$.Payload.Build_BranchName,$.Payload.Horde_TemplateName,$.Payload.Platform,$.Payload.InstallType,$.Payload.PakChunk",
+			"property": "$.Payload.CompressedSize",
+			"function": "Sum",
+			"interval": "00:30:00"
+		},
+		{
+			"id": "package-cosmetics-size",
+			"filter": "$[?( $(IsCosmeticsChunk) )]",
+			"groupBy": "$.Payload.Build_BranchName,$.Payload.Horde_TemplateName,$.Payload.Platform,$.Payload.InstallType",
+			"property": "$.Payload.CompressedSize",
+			"function": "Sum",
+			"interval": "00:30:00"
+		},
+		{
+			"id": "package-frontend-size",
+			"filter": "$[?( $(IsFrontendChunk) )]",
+			"groupBy": "$.Payload.Build_BranchName,$.Payload.Horde_TemplateName,$.Payload.Platform,$.Payload.InstallType",
+			"property": "$.Payload.CompressedSize",
+			"function": "Sum",
+			"interval": "00:30:00"
+		},
+		{
+			"id": "package-game-size",
+			"filter": "$[?( $(IsGameChunk) )]",
+			"groupBy": "$.Payload.Build_BranchName,$.Payload.Horde_TemplateName,$.Payload.Platform,$.Payload.InstallType",
+			"property": "$.Payload.CompressedSize",
+			"function": "Sum",
+			"interval": "00:30:00"
+		},
+		{
+			"id": "package-shared-size",
+			"filter": "$[?( $(IsSharedChunk) )]",
+			"groupBy": "$.Payload.Build_BranchName,$.Payload.Horde_TemplateName,$.Payload.Platform,$.Payload.InstallType",
+			"property": "$.Payload.CompressedSize",
+			"function": "Sum",
+			"interval": "00:30:00"
+		},
+		{
+			"id": "package-fnbr-size",
+			"filter": "$[?( $(IsFNBRChunk) )]",
+			"groupBy": "$.Payload.Build_BranchName,$.Payload.Horde_TemplateName,$.Payload.Platform,$.Payload.InstallType",
+			"property": "$.Payload.CompressedSize",
+			"function": "Sum",
+			"interval": "00:30:00"
+		},
+		{
+			"id": "package-juno-size",
+			"filter": "$[?( $(IsJunoChunk) )]",
+			"groupBy": "$.Payload.Build_BranchName,$.Payload.Horde_TemplateName,$.Payload.Platform,$.Payload.InstallType",
 			"property": "$.Payload.CompressedSize",
 			"function": "Sum",
 			"interval": "00:30:00"

@@ -763,6 +763,36 @@
 							]
 						},
 						{
+							"name": "Size Per Product",
+							"display": "Value",
+							"metrics": [
+								{
+									"id": "package-frontend-size",
+									"alias": "Frontend"
+								},
+								{
+									"id": "package-cosmetics-size",
+									"alias": "Cosmetics"
+								},
+								{
+									"id": "package-shared-size",
+									"alias": "Shared"
+								},
+								{
+									"id": "package-game-size",
+									"alias": "Game"
+								},
+								{
+									"id": "package-fnbr-size",
+									"alias": "FNBR"
+								},
+								{
+									"id": "package-juno-size",
+									"alias": "Juno"
+								}
+							]
+						},
+						{
 							"name": "Size Per Package",
 							"display": "Value",
 							"metrics": [
