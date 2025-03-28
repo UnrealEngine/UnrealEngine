@@ -25,7 +25,7 @@ class UClickDragInputBehavior;
 class UCombinedTransformGizmo;
 class FEditorModeTools;
 class USingleKeyCaptureBehavior;
-
+class UTransformGizmo;
 
 /** 
 * IClickBehaviorTarget Wrapper to handle left and right clicks
@@ -164,6 +164,8 @@ public:
 	TObjectPtr<UTransformProxy> TransformProxy;
 	UPROPERTY()
 	TObjectPtr<UCombinedTransformGizmo> TransformGizmo;
+	UPROPERTY()
+	TObjectPtr<UTransformGizmo> TRSGizmo = nullptr;
 
 	FTransform StartDragTransform;
 	bool bGizmoBeingDragged = false;

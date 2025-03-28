@@ -20,6 +20,7 @@
 #include "MovieSceneTimeUnit.h"
 #include "ControlRig.h"
 #include "ControlRigSequencerEditorLibrary.h"
+#include "EditorInteractiveGizmoManager.h"
 #include "LevelSequence.h"
 #include "LevelSequenceEditorBlueprintLibrary.h"
 #include "ILevelSequenceEditorToolkit.h"
@@ -36,6 +37,8 @@
 #include "Widgets/Layout/SUniformGridPanel.h"
 #include "Styling/StyleColors.h"
 #include "SLevelViewport.h"
+#include "EditorGizmos/EditorTransformGizmoUtil.h"
+#include "EditorGizmos/TransformGizmo.h"
 
 #define LOCTEXT_NAMESPACE "SequencerAnimTools"
 
@@ -268,13 +271,23 @@ void USequencerPivotTool::Setup()
 
 	TransformProxy = NewObject<UTransformProxy>(this);
 
-	FString GizmoIdentifier = TEXT("PivotToolGizmoIdentifier");
-	TransformGizmo = GizmoManager->Create3AxisTransformGizmo(this, GizmoIdentifier);
-
 	TransformProxy->OnTransformChanged.AddUObject(this, &USequencerPivotTool::GizmoTransformChanged);
 	TransformProxy->OnBeginTransformEdit.AddUObject(this, &USequencerPivotTool::GizmoTransformStarted);
 	TransformProxy->OnEndTransformEdit.AddUObject(this, &USequencerPivotTool::GizmoTransformEnded);
-	TransformGizmo->SetActiveTarget(TransformProxy, GetToolManager());
+
+	FSequencerAnimToolHelpers::FGizmoData GizmoData;
+	GizmoData.Owner = this;
+	GizmoData.TransformProxy = TransformProxy;
+	GizmoData.ToolManager = GetToolManager();
+	GizmoData.GizmoManager = GizmoManager;
+	GizmoData.InstanceIdentifier = TEXT("PivotToolGizmoIdentifier");
+	FSequencerAnimToolHelpers::CreateGizmo(GizmoData, TransformGizmo, TRSGizmo);
+	//turn default widget(transform gizmo) off when entering this mode if not off
+	if (GLevelEditorModeTools().GetShowWidget())
+	{
+		bSetShowWidget = true;
+		GLevelEditorModeTools().SetShowWidget(false); 
+	}
 
 	GetControlRigsAndSequencer(ControlRigs, SequencerPtr, &LevelSequence);
 
@@ -502,6 +515,10 @@ bool USequencerPivotTool::SetGizmoBasedOnSelection(bool bUseSaved)
 }
 void USequencerPivotTool::Shutdown(EToolShutdownType ShutdownType)
 {
+	if (bSetShowWidget.IsSet() && bSetShowWidget.GetValue() == true)
+	{
+		GLevelEditorModeTools().SetShowWidget(true); //turn widget back on
+	}
 	GizmoManager->DestroyAllGizmosByOwner(this);
 	RemoveDelegates();
 	RemoveAndDestroyPivotOverlay();
@@ -934,16 +951,26 @@ void USequencerPivotTool::UpdateGizmoVisibility()
 	{
 		TransformGizmo->SetVisibility(true);
 	}
+	
+	if (TRSGizmo)
+	{
+		TRSGizmo->SetVisibility(true);
+	}
 }
 
 void USequencerPivotTool::UpdateGizmoTransform()
 {
-	if (!TransformGizmo)
+	if (TransformGizmo)
 	{
-		return;
+		TransformGizmo->ReinitializeGizmoTransform(GizmoTransform);
 	}
 
-	TransformGizmo->ReinitializeGizmoTransform(GizmoTransform);
+	if (TRSGizmo)
+	{
+		// note: this is a trick to avoid cycling notifications... (cf. UCombinedTransformGizmo::ReinitializeGizmoTransform)
+		TGuardValue<bool> PivotModeGuard(TransformProxy->bSetPivotMode, true);
+		TransformProxy->SetTransform(GizmoTransform);
+	}
 
 }
 
