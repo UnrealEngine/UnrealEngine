@@ -68,6 +68,8 @@ public:
 	ENGINE_API virtual FBox GetEditorBounds() const;
 	ENGINE_API virtual FBox GetRuntimeBounds() const;
 
+	ENGINE_API int32 GetAsyncLoadID() const { return AsyncLoadID; }
+
 	virtual bool GetProperty(FName PropertyName, FName* PropertyValue) const { return ActorDesc->GetProperty(PropertyName, PropertyValue); }
 	virtual bool HasProperty(FName PropertyName) const { return ActorDesc->HasProperty(PropertyName); }
 

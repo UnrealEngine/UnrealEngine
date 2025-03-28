@@ -158,6 +158,17 @@ FWorldPartitionLoadingContext::FDeferred::~FDeferred()
 			{
 				ActorList.Empty(SourceList.Num());
 
+				TArray<int32> AllAsyncLoadIds;
+				AllAsyncLoadIds.Reserve(SourceList.Num());
+				for (FWorldPartitionActorDescInstance* ActorDescInstance : SourceList)
+				{
+					if (int32 AsyncLoadId = ActorDescInstance->GetAsyncLoadID(); AsyncLoadId != INDEX_NONE)
+					{
+						AllAsyncLoadIds.Add(AsyncLoadId);
+					}
+				}
+				FlushAsyncLoading(AllAsyncLoadIds);
+
 				ULevel* Level = nullptr;
 				for (FWorldPartitionActorDescInstance* ActorDescInstance : SourceList)
 				{
