@@ -1635,8 +1635,8 @@ protected:
 
 	UMG_API void RemoveObsoleteBindings(const TArray<FName>& NamedSlots);
 
-	UMG_API const FWidgetAnimationState* GetAnimationState(const UWidgetAnimation* InAnimation, bool bValidOnly = true) const;
-	UMG_API FWidgetAnimationState* GetAnimationState(const UWidgetAnimation* InAnimation, bool bValidOnly = true);
+	UMG_API const FWidgetAnimationState* GetAnimationState(const UWidgetAnimation* InAnimation) const;
+	UMG_API FWidgetAnimationState* GetAnimationState(const UWidgetAnimation* InAnimation);
 	UMG_API FWidgetAnimationState* GetOrAddAnimationState(UWidgetAnimation* InAnimation);
 
 	UMG_API void ExecuteQueuedAnimationTransitions();
