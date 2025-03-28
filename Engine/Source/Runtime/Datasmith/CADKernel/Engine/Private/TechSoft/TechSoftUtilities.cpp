@@ -464,7 +464,7 @@ namespace UE::CADKernel
 		return nullptr;
 	}
 
-	TSharedPtr<UE::CADKernel::FModel> FTechSoftUtilities::TechSoftToCADKernel(A3DRiRepresentationItem* Representation)
+	TSharedPtr<UE::CADKernel::FModel> FTechSoftUtilities::TechSoftToCADKernel(A3DRiRepresentationItem* Representation, double Unit, double InGeometricTolerance)
 	{
 		return {};
 	}
