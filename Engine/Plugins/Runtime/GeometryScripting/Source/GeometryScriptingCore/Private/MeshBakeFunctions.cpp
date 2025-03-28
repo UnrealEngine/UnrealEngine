@@ -604,6 +604,8 @@ namespace GeometryScriptBakeLocals
 		Baker.SetProjectionDistance(BakeOptions.ProjectionDistance);
 		Baker.SetSamplesPerPixel(GetSamplesPerPixel(BakeOptions.SamplesPerPixel));
 		Baker.SetFilter(GetFilter(BakeOptions.FilteringType));
+		Baker.SetGutterEnabled(BakeOptions.GutterSize > 0);
+		Baker.SetGutterSize(BakeOptions.GutterSize);
 		TUniquePtr<TImageBuilder<FVector4f>> SampleFilterMask = GetSampleFilterMask(BakeOptions, BakeTexturePrefix, Debug);
 		if (SampleFilterMask)
 		{
