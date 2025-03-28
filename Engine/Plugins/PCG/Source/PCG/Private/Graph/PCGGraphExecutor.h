@@ -359,6 +359,9 @@ private:
 	TWeakPtr<IPCGEditorProgressNotification> GenerationProgressNotification;
 	double GenerationProgressNotificationStartTime = 0.0;
 	int32 GenerationProgressLastTaskNum = 0;
+
+	/** Set true when a non-runtime-gen component is scheduled and reset to false when all tasks are done executing. */
+	std::atomic<bool> bAnyNonRuntimeGenComponentScheduled = false;
 #endif
 
 	TObjectPtr<UWorld> World = nullptr;
