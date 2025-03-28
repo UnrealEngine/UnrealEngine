@@ -98,4 +98,5 @@ public:
 private:
 	FString ServerUrl;
 	TUniquePtr<FHordeHttpClient> HttpClient;
+	std::atomic<bool> bClientNeedsRefresh{ true };
 };

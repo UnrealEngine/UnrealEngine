@@ -34,6 +34,8 @@ bool FUbaHordeMetaClient::RefreshHttpClient()
 		return false;
 	}
 
+	bClientNeedsRefresh.store(false);
+
 	return true;
 }
 
@@ -83,6 +85,11 @@ TSharedPtr<FUbaHordeMetaClient::HordeClusterPromise, ESPMode::ThreadSafe> FUbaHo
 {
 	TSharedPtr<HordeClusterPromise> Promise = MakeShared<HordeClusterPromise, ESPMode::ThreadSafe>();
 
+	if (bClientNeedsRefresh)
+	{
+		RefreshHttpClient();
+	}
+
 	FHttpRequestRef Request = HttpClient->CreateRequest(TEXT("POST"), TEXT("api/v2/compute/_cluster"));
 
 	Request->SetDelegateThreadPolicy(EHttpRequestDelegateThreadPolicy::CompleteOnHttpThread);
@@ -116,6 +123,13 @@ TSharedPtr<FUbaHordeMetaClient::HordeClusterPromise, ESPMode::ThreadSafe> FUbaHo
 				return;
 			}
 
+			if (ResponseCode == EHttpServerResponseCodes::Denied)
+			{
+				UE_LOG(LogUbaHorde, Display, TEXT("Token expired, refreshing"));
+				bClientNeedsRefresh.store(true);
+				return;
+			}
+
 			TSharedPtr<FJsonValue> OutJson;
 			TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(ResponseStr);
 
@@ -146,6 +160,11 @@ TSharedPtr<FUbaHordeMetaClient::HordeClusterPromise, ESPMode::ThreadSafe> FUbaHo
 TSharedPtr<FUbaHordeMetaClient::HordeMachinePromise, ESPMode::ThreadSafe> FUbaHordeMetaClient::RequestMachine(const FString& HordeRequestJsonBody, const TCHAR* ClusterId)
 {
 	TSharedPtr<HordeMachinePromise> Promise = MakeShared<HordeMachinePromise, ESPMode::ThreadSafe>();
+
+	if (bClientNeedsRefresh)
+	{
+		RefreshHttpClient();
+	}
 
 	const FString ResourcePath = FString::Format(TEXT("api/v2/compute/{0}"), { ClusterId != nullptr && *ClusterId != TEXT('\0') ? ClusterId : TEXT("default")});
 	FHttpRequestRef Request = HttpClient->CreateRequest(TEXT("POST"), *ResourcePath);
@@ -183,6 +202,13 @@ TSharedPtr<FUbaHordeMetaClient::HordeMachinePromise, ESPMode::ThreadSafe> FUbaHo
 			{
 				// Service Unavailable
 				UE_LOG(LogUbaHorde, Display, TEXT("Horde agent request returned with HTTP/%d: %s"), ResponseCode, *ResponseStr);
+				return;
+			}
+
+			if (ResponseCode == EHttpServerResponseCodes::Denied)
+			{
+				UE_LOG(LogUbaHorde, Display, TEXT("Token expired, refreshing"));
+				bClientNeedsRefresh.store(true);
 				return;
 			}
 
