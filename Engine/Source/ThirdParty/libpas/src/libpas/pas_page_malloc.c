@@ -235,7 +235,7 @@ static bool should_mprotect_posix(bool do_mprotect, pas_mmap_capability mmap_cap
 
 #ifdef _WIN32
 static void perform_virtual_operation_spanning_reservations(
-    void* ptr, size_t size, bool (*virtual_operation)(void* ptr, size_t size))
+    void* ptr, size_t size, bool (*virtual_operation)(void* ptr, size_t size), const char* operation_name)
 {
     if (virtual_operation(ptr, size))
         return;
@@ -255,7 +255,34 @@ static void perform_virtual_operation_spanning_reservations(
         PAS_ASSERT(remaining_size_in_region <= mem_info.RegionSize);
         
         operation_result = virtual_operation(ptr, remaining_size_in_region);
-        PAS_ASSERT_WITH_EXTRA_DETAIL(operation_result, GetLastError());
+        if (!operation_result) {
+            pas_panic(
+                "perform_virtual_operation_spanning_reservations(0x%p, %zu, %s) failed. GetLastError()=%u\n"
+                "mem_info.BaseAddress=0x%p\n"
+                "mem_info.AllocationBase=0x%p\n"
+                "mem_info.AllocationProtect=0x%x\n"
+                "mem_info.PartitionId=%u\n"
+                "mem_info.RegionSize=%zu\n"
+                "mem_info.State=0x%x\n"
+                "mem_info.Protect=0x%x\n"
+                "mem_info.Type=%x\n"
+                "ptr=0x%p\n"
+                "remaining_size_in_region=%zu\n",
+                ptr,
+                size,
+                operation_name,
+                GetLastError(),
+                mem_info.BaseAddress,
+                mem_info.AllocationBase,
+                mem_info.AllocationProtect,
+                mem_info.PartitionId,
+                mem_info.RegionSize,
+                mem_info.State,
+                mem_info.Protect,
+                mem_info.Type,
+                ptr,
+                remaining_size_in_region);
+        }
 
         ptr = (char*)ptr + remaining_size_in_region;
         size -= remaining_size_in_region;
@@ -310,7 +337,7 @@ static void commit_impl(void* ptr, size_t size, bool do_mprotect, pas_mmap_capab
 
 #ifdef _WIN32
     if (should_mprotect_win32(do_mprotect, mmap_capability)) {
-        perform_virtual_operation_spanning_reservations(ptr, size, virtual_commit_operation);
+        perform_virtual_operation_spanning_reservations(ptr, size, virtual_commit_operation, "virtual_commit_operation");
         return;
     }
 
@@ -362,11 +389,11 @@ static void decommit_impl(void* ptr, size_t size,
 
 #ifdef _WIN32
     if (should_mprotect_win32(do_mprotect, mmap_capability)) {
-        perform_virtual_operation_spanning_reservations(ptr, size, virtual_decommit_operation);
+        perform_virtual_operation_spanning_reservations(ptr, size, virtual_decommit_operation, "virtual_decommit_operation");
         return;
     }
 
-    perform_virtual_operation_spanning_reservations(ptr, size, virtual_reset_operation);
+    perform_virtual_operation_spanning_reservations(ptr, size, virtual_reset_operation, "virtual_reset_operation");
 #else /* _WIN32 -> so !_WIN32 */
 #if PAS_OS(DARWIN)
     if (pas_page_malloc_decommit_zero_fill && mmap_capability)
