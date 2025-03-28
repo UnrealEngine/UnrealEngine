@@ -613,14 +613,30 @@ private:
             FunctionName->SetTag(PrePostCall::Op::DotIdentifier);
             TSRef<Clause> LhsParameter = TSRef<Clause>::New(NullWhence(), Clause::EForm::NoSemicolonOrNewline);
             LhsParameter->SetTag(PrePostCall::Op::SureCall);
-            LhsParameter->AppendChild(ParameterList->TakeChildAt(0));
 
             TSRef<PrePostCall> DotCall = TSRef<PrePostCall>::New(NullWhence());
             DotCall->AppendChild(LhsParameter);
             DotCall->AppendChild(FunctionName);
-
             Call->AppendChild(DotCall);
-            Call->AppendChild(AsClause(ParameterList->TakeChildAt(0)));
+
+            if (ParameterList->GetChildCount() == 1)
+            {
+                TSRef<Node> Child = ParameterList->TakeChildAt(0);
+                ULANG_ASSERT(Child->IsA<Where>());
+                TSRef<Where> WhereNode = Child.As<Where>();
+                LhsParameter->AppendChild(WhereNode);
+                TSRef<Node> Lhs = WhereNode->GetLhs();
+                ULANG_ASSERT(Lhs->IsA<Parens>());
+                ULANG_ASSERT(Lhs->GetChildCount() == 2);
+                WhereNode->SetLhs(Lhs->TakeChildAt(0));
+                Call->AppendChild(AsClause(Lhs->TakeChildAt(0)));
+            }
+            else
+            {
+                ULANG_ASSERT(ParameterList->GetChildCount() == 2);
+                LhsParameter->AppendChild(ParameterList->TakeChildAt(0));
+                Call->AppendChild(AsClause(ParameterList->TakeChildAt(0)));
+            }
             break;
         }
         default:
@@ -760,26 +776,31 @@ private:
     TSRef<Verse::Vst::Clause> GenerateForParameters(const CFunction& Function) const
     {
         using namespace Verse::Vst;
-        TSRefArray<CTypeVariable> TypeVariables;
-        for (const TSRef<CTypeVariable>& TypeVariable : Function.GetDefinitionsOfKind<CTypeVariable>())
-        {
-            TypeVariables.Add(TypeVariable);
-        }
         const CExprFunctionDefinition* FunctionDefinition = Function.GetIrNode();
         const TSPtr<CExpressionBase>& Element = FunctionDefinition->Element();
         ULANG_ASSERTF(Element, "Function definition IR node must have an element.");
         ULANG_ASSERTF(Element->GetNodeType() == EAstNodeType::Invoke_Invocation, "Function definition element IR node must be an invocation.");
         const CExprInvocation& Invocation = static_cast<const CExprInvocation&>(*Element);
         auto ParamDefinitionIterator = Function._Signature.GetParams().begin();
-        auto TypeVariableIterator = TypeVariables.begin();
-        return AsClause(GenerateForParameter(*Invocation.GetArgument(), ParamDefinitionIterator, TypeVariableIterator));
+        TSRef<Node> Parameter = GenerateForParameter(*Invocation.GetArgument(), ParamDefinitionIterator);
+        TArray<TSRef<Node>> TypeVariableDefinition;
+        for (const TSRef<CTypeVariable>& TypeVariable : Function.GetDefinitionsOfKind<CTypeVariable>())
+        {
+            if (TypeVariable->_ExplicitParam)
+            {
+                continue;
+            }
+            TypeVariableDefinition.Add(TSRef<TypeSpec>::New(NullWhence(), GenerateDefinitionIdentifier(*TypeVariable->Definition()), GenerateForType(TypeVariable->GetType())));
+        }
+        return AsClause(TypeVariableDefinition.IsEmpty()?
+            Move(Parameter) :
+            TSRef<Where>::New(NullWhence(), Move(Parameter), Move(TypeVariableDefinition)));
     }
 
-    template <typename TParamDefinitionIterator, typename TTypeVariableIterator>
+    template <typename TParamDefinitionIterator>
     TSRef<Verse::Vst::Node> GenerateForParameter(
         const CExpressionBase& Expression,
-        TParamDefinitionIterator& ParamDefinitionIterator,
-        TTypeVariableIterator& TypeVariableIterator) const
+        TParamDefinitionIterator& ParamDefinitionIterator) const
     {
         using namespace Verse::Vst;
         if (Expression.GetNodeType() == EAstNodeType::Invoke_MakeTuple)
@@ -788,34 +809,18 @@ private:
             const CExprMakeTuple& ExprMakeTuple = static_cast<const CExprMakeTuple&>(Expression);
             for (const TSPtr<CExpressionBase>& SubExpr : ExprMakeTuple.GetSubExprs())
             {
-                Result->AppendChild(GenerateForParameter(
-                    *SubExpr,
-                    ParamDefinitionIterator,
-                    TypeVariableIterator));
+                Result->AppendChild(GenerateForParameter(*SubExpr, ParamDefinitionIterator));
             }
             return Result;
         }
         else if (Expression.GetNodeType() == EAstNodeType::Definition_Where)
         {
             const CExprWhere& ExprWhere = static_cast<const CExprWhere&>(Expression);
-            TSRef<Node> Lhs = GenerateForParameter(
-                *ExprWhere.Lhs(),
-                ParamDefinitionIterator,
-                TypeVariableIterator);
-            const TSPtrArray<CExpressionBase>& RhsExpressions = ExprWhere.Rhs();
-            TArray<TSRef<Node>> Rhs;
-            Rhs.Reserve(RhsExpressions.Num());
-            for (auto I = RhsExpressions.begin(), Last = RhsExpressions.end(); I != Last; ++I)
-            {
-                while ((*TypeVariableIterator)->_ExplicitParam)
-                {
-                    ++TypeVariableIterator;
-                }
-                const CTypeVariable* TypeVariable = *TypeVariableIterator;
-                ++TypeVariableIterator;
-                Rhs.Add(TSRef<TypeSpec>::New(NullWhence(), GenerateDefinitionIdentifier(*TypeVariable->Definition()), GenerateForType(TypeVariable->GetType())));
-            }
-            return TSRef<Where>::New(NullWhence(), Move(Lhs), Move(Rhs));
+            // The right-hand side of `where` is handled separately.  All
+            // `where` clauses are collapsed into a single `where`.  Given
+            // bindings introduced by `where` are scoped to the entire domain,
+            // this shouldn't introduce any ambiguity.
+            return GenerateForParameter(*ExprWhere.Lhs(), ParamDefinitionIterator);
         }
         else
         {

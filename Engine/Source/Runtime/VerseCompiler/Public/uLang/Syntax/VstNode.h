@@ -474,6 +474,14 @@ namespace Vst
             return _Children[idx];
         }
 
+        void SetChildAt(int32_t Index, TSRef<Node> Child)
+        {
+            DropParent(Child);
+            Child->_Parent = this;
+            _Children[Index] = Move(Child);
+            DebugOrphanCheck();
+        }
+
         TSRef<Node> TakeChildAt(int32_t idx, const TSPtr<Node> Replacement = TSPtr<Node>())
         {
             const auto ChildAtIdx = _Children[idx];
@@ -1295,6 +1303,11 @@ namespace Vst
         TSRef<Node> GetLhs() const
         {
             return _Children[0];
+        }
+
+        void SetLhs(TSRef<Node> Lhs)
+        {
+            SetChildAt(0, Move(Lhs));
         }
 
         RhsView GetRhs() const
