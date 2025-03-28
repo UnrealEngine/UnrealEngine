@@ -1331,6 +1331,12 @@ void FControlRigSpaceChannelHelpers::CompensateIfNeeded(
 		return;
 	}
 
+	if (!ControlRig || ControlRig->IsEvaluating())
+	{
+		// avoid reentrant evaluation: space switching evaluates the rig at T-1, but this must not happen if it's already being evaluated.
+		return;
+	}
+
 	// Frames to compensate
 	TArray<FFrameNumber> OptionalTimeArray;
 	if(OptionalTime.IsSet())
