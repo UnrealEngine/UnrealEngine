@@ -39,6 +39,33 @@ public:
 		return !PathString.IsEmpty();
 	}
 
+	/**
+	 * Lexicographically tests how this Verse path compares to the Other given Verse path
+	 *
+	 * @param Other The Verse path to test against
+	 * @return 0 if equal, negative if less than, positive if greater than
+	 */
+	[[nodiscard]] int32 Compare(const FVersePath& Other) const
+	{
+		return PathString.Compare(Other.PathString, ESearchCase::CaseSensitive);
+	}
+
+	/**
+	 * Tests whether this Verse path is a base Verse path of Other
+	 * 
+	 * Examples:
+	 * "/domain1/path1", "/domain1/path1" -> true, ""
+	 * "/domain1/path1", "/domain1/path1/leaf" -> true, "leaf"
+	 * "/domain1/path1", "/domain1/path1/path2/leaf" -> true, "path2/leaf"
+	 * "/domain1/path1", "/domain1/path2/leaf" -> false, ""
+	 * "/domain1/path1", "/domain2/path1/leaf" -> false, ""
+	 *
+	 * @param Other The Verse path to test against
+	 * @param OutLeafPath The path segment of Other that is relative to this Verse path, ommiting the leading '/'. Empty if the two Verse paths are equal
+	 * @return true if Other is relative or equal to this Verse path
+	 */
+	[[nodiscard]] CORE_API bool IsBaseOf(const FVersePath& Other, FStringView* OutLeafPath = nullptr) const;
+
 	[[nodiscard]] FString ToString() const&
 	{
 		return PathString;

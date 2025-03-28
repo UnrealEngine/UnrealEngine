@@ -450,6 +450,27 @@ namespace UE::VersePath::Private
 	}
 }
 
+bool UE::Core::FVersePath::IsBaseOf(const FVersePath& Other, FStringView* OutLeafPath) const
+{
+	if (!PathString.IsEmpty() && Other.PathString.StartsWith(PathString, ESearchCase::CaseSensitive))
+	{
+		if (PathString.Len() == Other.PathString.Len() || Other.PathString[PathString.Len()] == TEXT('/'))
+		{
+			if (OutLeafPath != nullptr)
+			{
+				*OutLeafPath = FStringView(Other.PathString).RightChop(PathString.Len() + 1);
+			}
+			return true;
+		}
+	}
+
+	if (OutLeafPath != nullptr)
+	{
+		OutLeafPath->Reset();
+	}
+	return false;
+}
+
 bool UE::Core::FVersePath::IsValidFullPath(const TCHAR* String, FText* OutErrorMessage)
 {
 	return UE::VersePath::Private::IsValidVersePath(String, UE::VersePath::Private::FNullTerminal{}, OutErrorMessage);
