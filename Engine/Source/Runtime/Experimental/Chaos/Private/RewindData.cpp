@@ -197,6 +197,8 @@ void FRewindData::RewindStates(const int32 RewindFrame, const bool bResetSolver)
 
 void FRewindData::ApplyTargets(const int32 Frame, const bool bResetSimulation)
 {
+	CVD_SCOPE_TRACE_SOLVER_STEP(CVDDC_Default, TEXT("Rewind Apply Targets"));
+
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	RewindStates(Frame, bResetSimulation);
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
@@ -272,6 +274,9 @@ void FRewindData::ApplyTargets(const int32 Frame, const bool bResetSimulation)
 				break;
 			}
 		});
+
+		CVD_TRACE_PARTICLE(PTParticle);
+
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 		if (!History.TargetPositions.IsClean(RewindFrameAndPhase) && Chaos::FPhysicsSolverBase::CanDebugNetworkPhysicsPrediction())
 		{
@@ -385,6 +390,8 @@ bool FRewindData::RewindToFrame(int32 Frame)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(RewindToFrame);
 
+	CVD_SCOPE_TRACE_SOLVER_STEP(CVDDC_Default, TEXT("Rewind To Frame"));
+
 	EnsureIsInPhysicsThreadContext();
 	//Can't go too far back
 	const int32 EarliestFrame = GetEarliestFrame_Internal();
@@ -474,6 +481,11 @@ bool FRewindData::RewindToFrame(int32 Frame)
 		// Todo: This should be set by bubble resimulation so that Dynamic and Sleeping particles outside of relevancy of resim doesn't actually resimulate as dynamic particles.
 		// Set this after rewinding, since ResimType gets overwritten if NonFrequentData is cached
 		PTParticle->SetResimType(bResimAsFollower ? EResimType::ResimAsFollower : EResimType::FullResim);
+
+		if (bAnyChange)
+		{
+			CVD_TRACE_PARTICLE(PTParticle);
+		}
 
 		if (!bResimAsFollower)
 		{
