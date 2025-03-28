@@ -15,6 +15,7 @@
 #include "DSP/ParamInterpolator.h"
 #include "IAudioExtensionPlugin.h"
 #include "ISoundfieldFormat.h"
+#include "Misc/SpinLock.h"
 #include "Sound/SoundModulationDestination.h"
 #include "Sound/QuartzQuantizationUtilities.h"
 #include "Stats/Stats.h"
@@ -61,6 +62,9 @@ enum class ESourceManagerRenderThreadPhase: uint8
 	
 	Finished,
 };
+
+// Forward declaration from libSampleRate
+typedef struct SRC_STATE_tag SRC_STATE;
 
 namespace Audio
 {
@@ -564,6 +568,9 @@ namespace Audio
 			// ID for associated Audio Component if there is one, 0 otherwise
 			uint64 AudioComponentID;
 
+			// Resampler instance
+			SRC_STATE* Resampler;
+
 			FORCEINLINE void ResetModulators(const Audio::FDeviceId InDeviceId)
 			{
 				VolumeModulation.Init(InDeviceId, FName("Volume"), false /* bInIsBuffered */, true /* bInValueLinear */);
@@ -619,6 +626,9 @@ namespace Audio
 		void LogInflightAsyncTasks();
 		void LogCallstacks();
 		void LogCallstack(uint32 InThreadId);
+
+		void AcquireResampler(FSourceInfo& SourceInfo);
+		void ReleaseResampler(FSourceInfo& SourceInfo);
 
 		// Array of listener transforms
 		TArray<FTransform> ListenerTransforms;
@@ -684,6 +694,9 @@ namespace Audio
 		};
 
 		TMpscQueue<FPendingAudioBusConnection> PendingAudioBusConnections;
+
+		UE::FSpinLock ResamplerPoolLock;
+		TArray<SRC_STATE*> ResamplerPool;
 
 		friend class FMixerSourceVoice;
 	};
