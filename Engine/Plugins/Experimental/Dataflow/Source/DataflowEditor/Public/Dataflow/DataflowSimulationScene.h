@@ -146,6 +146,12 @@ public:
 	/** Get the number of frames */
 	const int32& GetNumFrames() const {return NumFrames;}
 
+	/** Get the frame rate */
+	const int32 GetFrameRate() const { return SceneDescription->CacheParams.FrameRate; }
+
+	/** Get the subframe rate */
+	const int32 GetSubframeRate() const { return SceneDescription->CacheParams.SubframeRate; }
+
 	/** Get delta time */
 	float GetDeltaTime() const { return DeltaTime; }
 

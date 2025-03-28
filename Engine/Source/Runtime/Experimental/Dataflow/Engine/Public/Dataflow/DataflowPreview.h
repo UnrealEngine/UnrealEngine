@@ -22,6 +22,12 @@ public :
 	UPROPERTY(EditAnywhere, Category="Caching")
 	int32 FrameRate = 30;
 
+	/** Number of subframes per frame for timeline clamping*/
+	UPROPERTY(EditAnywhere, meta = (EditCondition = "bCanEditSubframeRate", ClampMin = "1"), Category = "Caching")
+	int32 SubframeRate = 1;
+	UPROPERTY(EditAnywhere, meta = (InlineEditConditionToggle), Category = "Caching")
+	bool bCanEditSubframeRate = false;
+
 	/** Time range of the simulation*/
 	UPROPERTY(EditAnywhere, Category="Caching")
 	FVector2f TimeRange = FVector2f(0.0f, 5.0f);

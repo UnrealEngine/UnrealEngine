@@ -9,6 +9,7 @@
 class SScrubControlPanel;
 class SButton;
 class UAnimSingleNodeInstance;
+class SEditableTextBox;
 
 /** Dataflow simulation panel to control an animation/simulation */
 class SDataflowSimulationPanel : public SCompoundWidget
@@ -47,7 +48,9 @@ private:
 
 	/** Main simulation delegates */
 	void OnTickPlayback(double InCurrentTime, float InDeltaTime);
+	void UpdateSimulationTimeFromScrubValue(float ScrubValue);
 	void OnValueChanged(float NewValue);
+	void SetFrameIndex(const FText& InNewText, ETextCommit::Type InCommitType);
 	void OnBeginSliderMovement();
 
 	/** Get the playback mode used in the widget */
@@ -73,6 +76,9 @@ private:
 
 	/** Playback mode button */
 	TSharedPtr<SButton> PreviewPlaybackModeButton;
+
+	/** Widget showing editable frame index*/
+	TSharedPtr<SEditableTextBox> FrameIndexWidget;
 
 	/** Preview playback mode (looping...)*/
 	EDataflowPlaybackMode PreviewPlaybackMode = EDataflowPlaybackMode::Looping;
