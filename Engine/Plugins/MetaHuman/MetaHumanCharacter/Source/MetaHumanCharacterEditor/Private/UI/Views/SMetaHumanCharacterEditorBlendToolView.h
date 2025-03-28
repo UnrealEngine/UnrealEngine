@@ -21,7 +21,11 @@ public:
 	void Construct(const FArguments& InArgs, UMetaHumanCharacterEditorMeshBlendTool* InTool);
 
 	/** Called when an item is dropped in the blend tool panel. */
-	void OnBlendToolItemDropped(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent);
+	void OnBlendToolItemDropped(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent, int32 InItemIndex);
+
+	/** Called when an item is deleted in the blend tool panel. */
+	void OnBlendToolItemDeleted(int32 InItemIndex);
+
 
 protected:
 	//~ Begin SMetaHumanCharacterEditorToolView interface

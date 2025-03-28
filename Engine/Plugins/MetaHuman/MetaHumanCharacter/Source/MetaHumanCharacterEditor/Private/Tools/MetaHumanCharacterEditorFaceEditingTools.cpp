@@ -673,15 +673,28 @@ TArray<FVector3f> UMetaHumanCharacterEditorFaceBlendTool::BlendPresets(int32 InM
 	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterEditorSubsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
 	const int GizmoIndex = BlendProperties->bBlendAllRegions ? INDEX_NONE : InManipulatorIndex;
 	TSharedRef<FMetaHumanCharacterIdentity::FState> BeginDragState = Cast<UFaceStateChangeTransactor>(MeshStateChangeTransactor.GetObject())->GetBeginDragState();	
-	return MetaHumanCharacterEditorSubsystem->BlendFaceRegion(MetaHumanCharacter, GizmoIndex, BeginDragState, PresetStates, Weights);
+	const UMetaHumanCharacterEditorFaceBlendToolProperties* FaceBlendProperties = Cast<UMetaHumanCharacterEditorFaceBlendToolProperties>(BlendProperties);
+	return MetaHumanCharacterEditorSubsystem->BlendFaceRegion(MetaHumanCharacter, GizmoIndex, BeginDragState, PresetStates, Weights, FaceBlendProperties->BlendOptions, FaceBlendProperties->bBlendSymmetrically);
 }
 
-void UMetaHumanCharacterEditorFaceBlendTool::AddMetaHumanCharacterPreset(UMetaHumanCharacter* InCharacterPreset)
+void UMetaHumanCharacterEditorFaceBlendTool::AddMetaHumanCharacterPreset(UMetaHumanCharacter* InCharacterPreset, int32 InItemIndex)
 {
 	UMetaHumanCharacterEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
 	TSharedPtr<FMetaHumanCharacterIdentity::FState> PresetState = Subsystem->CopyFaceState(MetaHumanCharacter);
 	PresetState->Deserialize(InCharacterPreset->GetFaceStateData());
-	PresetStates.Add(PresetState);
+	if (PresetStates.Num() <= InItemIndex)
+	{
+		PresetStates.AddDefaulted(InItemIndex - PresetStates.Num() + 1);
+	}
+	PresetStates[InItemIndex] = PresetState;
+}
+
+void UMetaHumanCharacterEditorFaceBlendTool::RemoveMetaHumanCharacterPreset(int32 InItemIndex)
+{
+	if (InItemIndex < PresetStates.Num())
+	{
+		PresetStates[InItemIndex].Reset();
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

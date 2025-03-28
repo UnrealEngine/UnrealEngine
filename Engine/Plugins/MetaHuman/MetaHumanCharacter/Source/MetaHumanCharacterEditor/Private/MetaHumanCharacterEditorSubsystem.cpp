@@ -1091,19 +1091,22 @@ void UMetaHumanCharacterEditorSubsystem::RemoveFaceLandmark(TNotNull<const UMeta
 	CharacterData->FaceState->RemoveLandmark(InLandmarkIndex);
 }
 
-TArray<FVector3f> UMetaHumanCharacterEditorSubsystem::BlendFaceRegion(TNotNull<const UMetaHumanCharacter*> InCharacter, int32 InRegionIndex, const TSharedPtr<FMetaHumanCharacterIdentity::FState> InStartState, const TArray<TSharedPtr<FMetaHumanCharacterIdentity::FState>>& InPresetStates, TConstArrayView<float> InPresetWeights)
+TArray<FVector3f> UMetaHumanCharacterEditorSubsystem::BlendFaceRegion(TNotNull<const UMetaHumanCharacter*> InCharacter, int32 InRegionIndex, const TSharedPtr<FMetaHumanCharacterIdentity::FState> InStartState, const TArray<TSharedPtr<FMetaHumanCharacterIdentity::FState>>& InPresetStates, TConstArrayView<float> InPresetWeights, EBlendOptions InBlendOptions, bool bInBlendSymmetrically)
 {
 	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
-	if (InPresetStates.Num() == InPresetWeights.Num() && InPresetStates.Num() > 0)
+	if (InPresetStates.Num() <= InPresetWeights.Num() && InPresetStates.Num() > 0)
 	{
 		TArray<TPair<float, const FMetaHumanCharacterIdentity::FState*>> PresetStateWeights;
 		for (int32 PresetIndex = 0; PresetIndex < InPresetStates.Num(); PresetIndex++)
 		{
-			PresetStateWeights.Add({ InPresetWeights[PresetIndex], InPresetStates[PresetIndex].Get() });
+			if (InPresetStates[PresetIndex])
+			{
+				PresetStateWeights.Add({ InPresetWeights[PresetIndex], InPresetStates[PresetIndex].Get() });
+			}
 		}
 
 		CharacterData->FaceState = MakeShared<FMetaHumanCharacterIdentity::FState>(*InStartState);
-		CharacterData->FaceState->BlendPresets(InRegionIndex, PresetStateWeights);
+		CharacterData->FaceState->BlendPresets(InRegionIndex, PresetStateWeights, InBlendOptions, bInBlendSymmetrically);
 
 		const FMetaHumanRigEvaluatedState FaceVerticesAndVertexNormals = CharacterData->FaceState->Evaluate();
 		UpdateFaceMeshInternal(CharacterData, FaceVerticesAndVertexNormals, GetUpdateOptionForEditing(), /*bInUpdateVertexNormals*/ false);
@@ -2228,12 +2231,15 @@ TArray<FVector3f> UMetaHumanCharacterEditorSubsystem::GetBodyGizmos(TNotNull<con
 TArray<FVector3f> UMetaHumanCharacterEditorSubsystem::BlendBodyRegion(TNotNull<const UMetaHumanCharacter*> InCharacter, int32 InRegionIndex, const TSharedPtr<FMetaHumanCharacterBodyIdentity::FState> InStartState, const TArray<TSharedPtr<FMetaHumanCharacterBodyIdentity::FState>>& InPresetStates, TConstArrayView<float> InPresetWeights)
 {
 	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
-	if (InPresetStates.Num() == InPresetWeights.Num() && InPresetStates.Num() > 0)
+	if (InPresetStates.Num() <= InPresetWeights.Num() && InPresetStates.Num() > 0)
 	{
 		TArray<TPair<float, const FMetaHumanCharacterBodyIdentity::FState*>> PresetStateWeights;
 		for (int32 PresetIndex = 0; PresetIndex < InPresetStates.Num(); PresetIndex++)
 		{
-			PresetStateWeights.Add({ InPresetWeights[PresetIndex], InPresetStates[PresetIndex].Get() });
+			if (InPresetStates[PresetIndex].Get())
+			{
+				PresetStateWeights.Add({ InPresetWeights[PresetIndex], InPresetStates[PresetIndex].Get() });
+			}
 		}
 
 		CharacterData->BodyState = MakeShared<FMetaHumanCharacterBodyIdentity::FState>(*InStartState);

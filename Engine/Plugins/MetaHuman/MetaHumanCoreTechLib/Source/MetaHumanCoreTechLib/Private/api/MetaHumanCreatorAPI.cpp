@@ -2319,12 +2319,12 @@ bool MetaHumanCreatorAPI::State::Reset(bool resetBody)
     }
 }
 
-bool MetaHumanCreatorAPI::State::ResetRegion(int GizmoIndex, float alpha, FaceAttribute Type)
+bool MetaHumanCreatorAPI::State::ResetRegion(int GizmoIndex, float alpha, FaceAttribute Type, bool bInBlendSymmetrically)
 {
     try
     {
         TITAN_RESET_ERROR;
-        return Blend(GizmoIndex, { { alpha, m->mhcApi->m->defaultState.get() } }, Type);
+        return Blend(GizmoIndex, { { alpha, m->mhcApi->m->defaultState.get() } }, Type, bInBlendSymmetrically);
     }
     catch (const std::exception& e)
     {
@@ -2332,7 +2332,7 @@ bool MetaHumanCreatorAPI::State::ResetRegion(int GizmoIndex, float alpha, FaceAt
     }
 }
 
-bool MetaHumanCreatorAPI::State::BlendPresets(int GizmoIndex, const std::vector<std::pair<float, std::string>>& alphaAndPresetNames, FaceAttribute Type)
+bool MetaHumanCreatorAPI::State::BlendPresets(int GizmoIndex, const std::vector<std::pair<float, std::string>>& alphaAndPresetNames, FaceAttribute Type, bool bInBlendSymmetrically)
 {
     try
     {
@@ -2346,7 +2346,7 @@ bool MetaHumanCreatorAPI::State::BlendPresets(int GizmoIndex, const std::vector<
                 alphaAndStates.push_back({ alpha, it->second.get() });
             }
         }
-        return Blend(GizmoIndex, alphaAndStates, Type);
+        return Blend(GizmoIndex, alphaAndStates, Type, bInBlendSymmetrically);
     }
     catch (const std::exception& e)
     {
@@ -2836,7 +2836,7 @@ bool MetaHumanCreatorAPI::State::ResetNeckExclusionMask()
     }
 }
 
-bool MetaHumanCreatorAPI::State::SelectPreset(int GizmoIndex, const std::string& PresetName, FaceAttribute Type)
+bool MetaHumanCreatorAPI::State::SelectPreset(int GizmoIndex, const std::string& PresetName, FaceAttribute Type, bool bInBlendSymmetrically)
 {
     try
     {
@@ -2848,7 +2848,7 @@ bool MetaHumanCreatorAPI::State::SelectPreset(int GizmoIndex, const std::string&
         }
         else
         {
-            return Blend(GizmoIndex, { { 1.0f, it->second.get() } }, Type);
+            return Blend(GizmoIndex, { { 1.0f, it->second.get() } }, Type, bInBlendSymmetrically);
         }
     }
     catch (const std::exception& e)
@@ -2857,7 +2857,7 @@ bool MetaHumanCreatorAPI::State::SelectPreset(int GizmoIndex, const std::string&
     }
 }
 
-bool MetaHumanCreatorAPI::State::Blend(int GizmoIndex, const std::vector<std::pair<float, const State*>>& states, FaceAttribute Type)
+bool MetaHumanCreatorAPI::State::Blend(int GizmoIndex, const std::vector<std::pair<float, const State*>>& states, FaceAttribute Type, bool bInBlendSymmetrically)
 {
     try
     {
@@ -2944,7 +2944,7 @@ bool MetaHumanCreatorAPI::State::Blend(int GizmoIndex, const std::vector<std::pa
         {
             updateNewState(GizmoIndex);
             patchesBlended[GizmoIndex] = true;
-            if (m->dmtGizmoData->HasSymmetry() && m->settings->m->dmtSettings.symmetricDmt)
+            if (m->dmtGizmoData->HasSymmetry() && bInBlendSymmetrically)
             {
                 const int symmetricIndex = m->dmtGizmoData->symmetries[GizmoIndex];
                 if ((symmetricIndex >= 0) && (symmetricIndex != GizmoIndex))

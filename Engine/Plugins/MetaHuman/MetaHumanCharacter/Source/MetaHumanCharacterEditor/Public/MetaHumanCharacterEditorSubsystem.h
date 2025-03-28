@@ -632,7 +632,7 @@ public:
 	/**
 	 * Blends Face region though preset states.
 	 */
-	TArray<FVector3f> BlendFaceRegion(TNotNull<const UMetaHumanCharacter*> InCharacter, int32 InRegionIndex, const TSharedPtr<FMetaHumanCharacterIdentity::FState> InStartState, const TArray<TSharedPtr<FMetaHumanCharacterIdentity::FState>>& InPresetStates, TConstArrayView<float> InPresetWeights);
+	TArray<FVector3f> BlendFaceRegion(TNotNull<const UMetaHumanCharacter*> InCharacter, int32 InRegionIndex, const TSharedPtr<FMetaHumanCharacterIdentity::FState> InStartState, const TArray<TSharedPtr<FMetaHumanCharacterIdentity::FState>>& InPresetStates, TConstArrayView<float> InPresetWeights, EBlendOptions InBlendOptions, bool bInBlendSymmetrically);
 
 	/**
 	 * Method which handles calls to AutoRigService.

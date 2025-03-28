@@ -9,7 +9,8 @@ class FAssetThumbnail;
 class FAssetThumbnailPool;
 struct FSlateBrush;
 
-DECLARE_DELEGATE_TwoParams(FMetaHumanCharacterOnItemDropped, const FGeometry&, const FDragDropEvent&);
+DECLARE_DELEGATE_ThreeParams(FMetaHumanCharacterOnItemDropped, const FGeometry&, const FDragDropEvent&, int32);
+DECLARE_DELEGATE_OneParam(FMetaHumanCharacterOnItemDeleted, int32);
 
 /** Widget used to display asset thumbnails for the Blend Tool. */
 class SMetaHumanCharacterEditorBlendToolThumbnail : public SCompoundWidget
@@ -20,11 +21,14 @@ public:
 
 		/** Called when an item is dropped in this widget. */
 		SLATE_EVENT(FMetaHumanCharacterOnItemDropped, OnItemDropped)
+		
+		/** Called when an item is deleted */
+		SLATE_EVENT(FMetaHumanCharacterOnItemDeleted, OnItemDeleted)
 
 	SLATE_END_ARGS()
 
 	/** Constructs the widget. */
-	void Construct(const FArguments& InArgs);
+	void Construct(const FArguments& InArgs, int32 InItemIndex);
 
 	/** Gets the asset data displayed by this widget. */
 	FAssetData GetThumbnailAssetData() const;
@@ -52,6 +56,9 @@ private:
 	/** The delegate to execute when an item is dropped in this widget. */
 	FMetaHumanCharacterOnItemDropped OnItemDroppedDelegate;
 
+	/** The delegate to execute when an item is deleted in this widget. */
+	FMetaHumanCharacterOnItemDeleted OnItemDeletedDelegate;
+
 	/** The default brush used by this widget. */
 	const FSlateBrush* DefaultBrush;
 
@@ -66,6 +73,9 @@ private:
 
 	/** Reference to the asset thumbnail displayed by this widget. */
 	TSharedPtr<FAssetThumbnail> AssetThumbnail;
+
+	/** Index of the thumbnail within the thumbnail panel */
+	int32 ItemIndex;
 };
 
 /** Widget used to display the Blend Tool and its properties widgets in the MetaHumanCharacter editor. */
@@ -77,6 +87,9 @@ public:
 
 		/** Called when an item is dropped in one of this panel's thumbnails. */
 		SLATE_EVENT(FMetaHumanCharacterOnItemDropped, OnItemDropped)
+
+		/** Called when panel's thumbnails is deleted. */
+		SLATE_EVENT(FMetaHumanCharacterOnItemDeleted, OnItemDeleted)
 
 	SLATE_END_ARGS()
 

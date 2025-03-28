@@ -156,19 +156,19 @@ public:
     bool Reset(bool resetBody = false);
 
     //! Reset a region using @p alpha as a blend factor (1.0 will do a full reset). @p Type defines whether proportions, features, or both are reset.
-    bool ResetRegion(int GizmoIndex, float Alpha, FaceAttribute Type);
+    bool ResetRegion(int GizmoIndex, float Alpha, FaceAttribute Type, bool bInBlendSymmetrically);
 
     /**
      * Blend region @p GizmoIndex (all regions if -1) to @p States.
      * @p Type defines whether proportions, features, or both are blended.
      */
-    bool Blend(int GizmoIndex, const std::vector<std::pair<float, const State*>>& States, FaceAttribute Type);
+    bool Blend(int GizmoIndex, const std::vector<std::pair<float, const State*>>& States, FaceAttribute Type, bool bInBlendSymmetrically);
 
     bool Randomize(float magnitude);
 
-    bool SelectPreset(int GizmoIndex, const std::string& PresetName, FaceAttribute Type);
+    bool SelectPreset(int GizmoIndex, const std::string& PresetName, FaceAttribute Type, bool bInBlendSymmetrically);
 
-    bool BlendPresets(int GizmoIndex, const std::vector<std::pair<float, std::string>>& alphaAndPresetNames, FaceAttribute Type);
+    bool BlendPresets(int GizmoIndex, const std::vector<std::pair<float, std::string>>& alphaAndPresetNames, FaceAttribute Type, bool bInBlendSymmetrically);
 
     struct FitToTargetOptions {
         //! alignment when fitting meshes or a dna file

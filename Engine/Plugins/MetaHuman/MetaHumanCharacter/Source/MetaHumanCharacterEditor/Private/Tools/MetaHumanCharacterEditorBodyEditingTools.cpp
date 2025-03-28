@@ -550,12 +550,24 @@ TArray<FVector3f> UMetaHumanCharacterEditorBodyBlendTool::BlendPresets(int32 InM
 	return MetaHumanCharacterEditorSubsystem->BlendBodyRegion(MetaHumanCharacter, GizmoIndex, BeginDragState, PresetStates, Weights);
 }
 
-void UMetaHumanCharacterEditorBodyBlendTool::AddMetaHumanCharacterPreset(UMetaHumanCharacter* InCharacterPreset)
+void UMetaHumanCharacterEditorBodyBlendTool::AddMetaHumanCharacterPreset(UMetaHumanCharacter* InCharacterPreset, int32 InItemIndex)
 {
 	UMetaHumanCharacterEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
 	TSharedPtr<FMetaHumanCharacterBodyIdentity::FState> PresetState = Subsystem->CopyBodyState(MetaHumanCharacter);
 	PresetState->Deserialize(InCharacterPreset->GetBodyStateData());
-	PresetStates.Add(PresetState);
+	if (PresetStates.Num() <= InItemIndex)
+	{
+		PresetStates.AddDefaulted(InItemIndex - PresetStates.Num() + 1);
+	}
+	PresetStates[InItemIndex] = PresetState;
+}
+
+void UMetaHumanCharacterEditorBodyBlendTool::RemoveMetaHumanCharacterPreset(int32 InItemIndex)
+{
+	if (InItemIndex < PresetStates.Num())
+	{
+		PresetStates[InItemIndex].Reset();
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

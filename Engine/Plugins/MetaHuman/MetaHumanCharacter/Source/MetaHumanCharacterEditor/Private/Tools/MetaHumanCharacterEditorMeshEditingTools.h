@@ -159,7 +159,8 @@ public:
 	/** Get the Blend Tool properties. */
 	UMetaHumanCharacterEditorMeshBlendToolProperties* GetBlendToolProperties() const { return BlendProperties; }
 
-	virtual void AddMetaHumanCharacterPreset(UMetaHumanCharacter* InCharacterPreset) PURE_VIRTUAL(UMetaHumanCharacterEditorMeshBlendTool::AddMetaHumanCharacterPreset,);
+	virtual void AddMetaHumanCharacterPreset(UMetaHumanCharacter* InCharacterPreset, int32 InItemIndex) PURE_VIRTUAL(UMetaHumanCharacterEditorMeshBlendTool::AddMetaHumanCharacterPreset,);
+	virtual void RemoveMetaHumanCharacterPreset(int32 InItemIndex) PURE_VIRTUAL(UMetaHumanCharacterEditorMeshBlendTool::RemoveMetaHumanCharacterPreset, );
 
 	//~Begin UMeshSurfacePointTool interface
 	virtual void Setup() override;
@@ -205,7 +206,7 @@ private:
 	UMaterialInterface* GetManipulatorDragHandleMaterial() const;
 
 	/** Change material weight property based on handle position*/
-	void SetWeightOnPresetMaterials();
+	void SetWeightOnPresetMaterials(const TArray<float>& Weights);
 
 	class UStaticMeshComponent* AncestryCircleComponent;
 };

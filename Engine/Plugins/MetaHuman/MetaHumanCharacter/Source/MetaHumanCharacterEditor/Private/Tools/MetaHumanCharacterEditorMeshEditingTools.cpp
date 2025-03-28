@@ -434,9 +434,19 @@ void UMetaHumanCharacterEditorMeshBlendTool::OnTick(float InDeltaTime)
 	if (!PendingMoveDelta.IsZero() && SelectedManipulator != INDEX_NONE)
 	{
 		BeginDragMoveDelta += PendingMoveDelta;
- 
 		// Translate the manipulator and update the Mesh
-		const TArray<FVector3f> ManipulatorPositions = TranslateManipulator(SelectedManipulator, PendingMoveDelta);
+		
+		//const TArray<FVector3f> ManipulatorPositions = TranslateManipulator(SelectedManipulator, PendingMoveDelta);
+		TArray<FVector3f> ManipulatorPositions;
+		TArray<float> Weights;
+		if (SelectedManipulator != INDEX_NONE && ManipulatorComponents.IsValidIndex(SelectedManipulator))
+		{
+			if (CalculateWeights(ManipulatorComponents[SelectedManipulator]->GetComponentLocation(), PresetItemPositions, Weights))
+			{
+				// Update materials in preset items based on weight
+				ManipulatorPositions = BlendPresets(SelectedManipulator, Weights);
+			}
+		}
 		UpdateManipulatorPositions(ManipulatorPositions);
 
 		FVector MoveLocationBeforeClamping = PresetItemPositions[0] + FVector(BeginDragMoveDelta);
@@ -469,7 +479,7 @@ void UMetaHumanCharacterEditorMeshBlendTool::OnTick(float InDeltaTime)
  
 		ManipulatorComponents[SelectedManipulator]->SetWorldLocation(PresetItemPositions[0] + ClampedWorldOffset);
  
-		SetWeightOnPresetMaterials();
+		SetWeightOnPresetMaterials(Weights);
  
 		PendingMoveDelta = FVector3f::ZeroVector;
 	}
@@ -523,8 +533,8 @@ bool UMetaHumanCharacterEditorMeshBlendTool::CalculateWeights(const FVector& Inp
 {
 	const int32 TargetsCount = Targets.Num();
 
-	// At least 2 targets are needed because we are ignoring the center (origin) point.
-	if (TargetsCount <= 1)
+	// At least 3 targets are needed because we need to calculate the plane of rotation
+	if (TargetsCount <= 2)
 	{
 		return false;
 	}
@@ -533,62 +543,28 @@ bool UMetaHumanCharacterEditorMeshBlendTool::CalculateWeights(const FVector& Inp
 	OutResult.Empty();
 	OutResult.AddZeroed(TargetsCount - 1);
 
-	// RBF setup
-	FRBFParams RBFParams;
-	RBFParams.SolverType = ERBFSolverType::Interpolative;
-	RBFParams.bAutomaticRadius = true;
-	RBFParams.TargetDimensions = 3;
-	RBFParams.NormalizeMethod = ERBFNormalizeMethod::AlwaysNormalize;
-	RBFParams.DistanceMethod = ERBFDistanceMethod::Euclidean;
-	RBFParams.Function = ERBFFunctionType::Gaussian;
+	const double Dist = (InputPosition - Targets[0]).Length();
+	const double Radius = (Targets[1] - Targets[0]).Length();
+	const double Ratio = FMath::Clamp(Dist / Radius, 0.0, 1.0);
 
-	// Setup input point from mouse position in mini rig space.
-	FRBFEntry Input;
-	Input.AddFromVector(InputPosition);
-
-	// Setup RBF targets from current MiniRig.
-	TArray<FRBFTarget> RBFTargets;
-	RBFTargets.AddZeroed(TargetsCount);
-
-	for (int32 ItemIndex = 0; ItemIndex < TargetsCount; ItemIndex++)
+	// threshold to not start blending
+	if (Dist > 0.02)
 	{
-		FRBFTarget& RBFTarget = RBFTargets[ItemIndex];
-		RBFTarget.AddFromVector(Targets[ItemIndex]);
-		RBFTarget.DistanceMethod = RBFParams.DistanceMethod;
-		RBFTarget.FunctionType = RBFParams.Function;
-		RBFTarget.ScaleFactor = 1.0f;
-	}
-
-	// Resulting weights of the RBF
-	TArray<FRBFOutputWeight> OutputRBFWeights;
-
-	// FRBFSolver uses FMemStack and we are calling from outside the scope of a world's tick, so we need to create a
-	// scoped FMemMark to clean up any FMemStack allocations made by the code below.
-	FMemMark Mark(FMemStack::Get());
-
-	// Initialise the solver for our targets
-	TSharedPtr<const FRBFSolverData> RBFSolverData = FRBFSolver::InitSolver(RBFParams, RBFTargets);
-	check(FRBFSolver::IsSolverDataValid(*RBFSolverData, RBFParams, RBFTargets));
-
-	// Solve RBF to get Catalog item weights.
-	FRBFSolver::Solve(*RBFSolverData, RBFParams, RBFTargets, Input, OutputRBFWeights);
-
-	// Weight buffer needs to be recalculated
-	for (int32 ItemIndex = 1; ItemIndex < TargetsCount; ItemIndex++)
-	{
-		FRBFOutputWeight Weight = FRBFOutputWeight(ItemIndex, 0.0f);
-
-		for (int32 i = 0; i < OutputRBFWeights.Num(); i++)
-		{
-			if (OutputRBFWeights[i].TargetIndex == ItemIndex)
-			{
-				Weight = OutputRBFWeights[i];
-				break;
-			}
-		}
-
-		// Update weight buffer for targets, ignoring center point
-		OutResult[ItemIndex - 1] = Weight.TargetWeight;
+		FVector XDir = (Targets[1] - Targets[0]);
+		XDir.Normalize();
+		FVector Normal = (Targets[2] - Targets[0]).Cross(XDir);
+		Normal.Normalize();
+		FVector YDir = XDir.Cross(Normal);
+		YDir.Normalize();
+		FVector Dir = (InputPosition - Targets[0]);
+		Dir.Normalize();
+		double X = Dir.Dot(XDir);
+		double Y = Dir.Dot(YDir);
+		double DIdx = (FMath::Atan2(Y, X) + 2.0 * PI) / (2.0 * PI) * double(TargetsCount - 1);
+		int32 Idx = (int32)DIdx;
+		double Delta = DIdx - (double)Idx;
+		OutResult[Idx % (TargetsCount - 1)] = (1.0 - Delta) * Ratio;
+		OutResult[(Idx + 1) % (TargetsCount - 1)] = Delta * Ratio;
 	}
 
 	return true;
@@ -603,15 +579,24 @@ UMaterialInterface* UMetaHumanCharacterEditorMeshBlendTool::GetManipulatorDragHa
 {
 	return LoadObject<UMaterialInterface>(nullptr, TEXT("/Script/Engine.Material'/" UE_PLUGIN_NAME "/Tools/MI_CatalogHandler.MI_CatalogHandler'"));
 }
-void UMetaHumanCharacterEditorMeshBlendTool::SetWeightOnPresetMaterials()
+void UMetaHumanCharacterEditorMeshBlendTool::SetWeightOnPresetMaterials(const TArray<float>& Weights)
 {
-	for(uint16 i = 0 ; i < 4 ; i++)
+	float Total = 0;
+	for (int32 Idx = 0; Idx < Weights.Num(); ++Idx)
 	{
-		// README: This wasn't working well when I used blend weights for some reason, may be something to investigate
-		float HandlerToItemDistance = FVector::Dist(ManipulatorComponents[SelectedManipulator]->GetComponentLocation(), PresetItemComponents[i]->GetComponentLocation());
-		float NormalizedDistance = FMath::Clamp(HandlerToItemDistance / GetAncestryCircleRadius() , 0.f, 1.f);
+		Total += Weights[Idx];
+	}
+	for (uint16 i = 0; i < 4; i++)
+	{
 		UMaterialInstanceDynamic* ManipulatorMaterialInstance = CastChecked<UMaterialInstanceDynamic>(PresetItemComponents[i]->GetMaterial(0));
-		ManipulatorMaterialInstance->SetScalarParameterValue(TEXT("Weight"), 1.f - NormalizedDistance);
+		if (i == 0)
+		{
+			ManipulatorMaterialInstance->SetScalarParameterValue(TEXT("Weight"), 1.f - Total);
+		}
+		else if (i < Weights.Num() + 1)
+		{
+			ManipulatorMaterialInstance->SetScalarParameterValue(TEXT("Weight"), Weights[i - 1]);
+		}		
 	}
 }
 UStaticMesh* UMetaHumanCharacterEditorMeshBlendTool::GetManipulatorDragHandleMesh() const

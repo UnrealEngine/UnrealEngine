@@ -43,7 +43,7 @@ UInteractiveToolPropertySet* SMetaHumanCharacterEditorBlendToolView::GetToolProp
 	return IsValid(BlendTool) ? BlendTool->GetBlendToolProperties() : nullptr;
 }
 
-void SMetaHumanCharacterEditorBlendToolView::OnBlendToolItemDropped(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
+void SMetaHumanCharacterEditorBlendToolView::OnBlendToolItemDropped(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent, int32 InItemIndex)
 {
 	// TODO: implementing the logic to work when an item is dropped in the blend tool
 	UMetaHumanCharacterEditorMeshBlendTool* BlendTool = Cast<UMetaHumanCharacterEditorMeshBlendTool>(Tool);
@@ -56,9 +56,19 @@ void SMetaHumanCharacterEditorBlendToolView::OnBlendToolItemDropped(const FGeome
 			const FAssetData& DroppedAssetData = AssetsData[0];
 			if (UMetaHumanCharacter* Character = Cast<UMetaHumanCharacter>(DroppedAssetData.GetAsset()))
 			{
-				BlendTool->AddMetaHumanCharacterPreset(Character);
+				BlendTool->AddMetaHumanCharacterPreset(Character, InItemIndex);
 			}
 		}
+	}
+}
+
+void SMetaHumanCharacterEditorBlendToolView::OnBlendToolItemDeleted(int32 InItemIndex)
+{
+	// TODO: implementing the logic to work when an item is dropped in the blend tool
+	UMetaHumanCharacterEditorMeshBlendTool* BlendTool = Cast<UMetaHumanCharacterEditorMeshBlendTool>(Tool);
+	if (BlendTool)
+	{
+		BlendTool->RemoveMetaHumanCharacterPreset(InItemIndex);
 	}
 }
 
@@ -72,7 +82,8 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorHeadBlendToolView::CreateBlendToolV
 {
 	UMetaHumanCharacterEditorFaceBlendToolProperties* FaceBlendToolProperties = Cast<UMetaHumanCharacterEditorFaceBlendToolProperties>(GetToolProperties());
 	FProperty* BlendAllRegionsProperty = UMetaHumanCharacterEditorFaceBlendToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshBlendToolProperties, bBlendAllRegions));
-	FProperty* ExampleFaceProperty = UMetaHumanCharacterEditorFaceBlendToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorFaceBlendToolProperties, bExampleFacePropertyHere));
+	FProperty* BlendSymmetricallyProperty = UMetaHumanCharacterEditorFaceBlendToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorFaceBlendToolProperties, bBlendSymmetrically));
+	FProperty* BlendOptionsProperty = UMetaHumanCharacterEditorFaceBlendToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorFaceBlendToolProperties, BlendOptions));
 
 	const TSharedRef<SWidget> BlendToolSectionWidget =
 		SNew(SMetaHumanCharacterEditorToolPanel)
@@ -90,6 +101,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorHeadBlendToolView::CreateBlendToolV
 			[
 				SAssignNew(BlendToolPanel, SMetaHumanCharacterEditorBlendToolPanel)
 				.OnItemDropped(this, &SMetaHumanCharacterEditorBlendToolView::OnBlendToolItemDropped)
+				.OnItemDeleted(this, &SMetaHumanCharacterEditorBlendToolView::OnBlendToolItemDeleted)
 			]
 
 			// Blend all regions check box section
@@ -101,19 +113,27 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorHeadBlendToolView::CreateBlendToolV
 				CreatePropertyCheckBoxWidget(TEXT("Blend all regions"), BlendAllRegionsProperty, FaceBlendToolProperties)
 			]
 			
-			// Example face only property
+			// Blend symmetrically check box section
 			+ SVerticalBox::Slot()
 			.MinHeight(24.f)
 			.Padding(2.f, 0.f)
 			.AutoHeight()
 			[
-				CreatePropertyCheckBoxWidget(TEXT("Exmample face property"), ExampleFaceProperty, FaceBlendToolProperties)
+				CreatePropertyCheckBoxWidget(TEXT("Blend Symmetry"), BlendSymmetricallyProperty, FaceBlendToolProperties)
+			]
+
+			// Blend options
+			+ SVerticalBox::Slot()
+			.MinHeight(24.f)
+			.Padding(2.f, 0.f)
+			.AutoHeight()
+			[
+				CreatePropertyComboBoxWidget<EBlendOptions>(TEXT("Blend Space"), FaceBlendToolProperties->BlendOptions, BlendOptionsProperty, FaceBlendToolProperties)
 			]
 		];
 
 	return BlendToolSectionWidget;
 }
-
 
 void SMetaHumanCharacterEditorBodyBlendToolView::Construct(const FArguments& InArgs, UMetaHumanCharacterEditorMeshBlendTool* InTool)
 {
@@ -142,6 +162,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorBodyBlendToolView::CreateBlendToolV
 			[
 				SAssignNew(BlendToolPanel, SMetaHumanCharacterEditorBlendToolPanel)
 				.OnItemDropped(this, &SMetaHumanCharacterEditorBlendToolView::OnBlendToolItemDropped)
+				.OnItemDeleted(this, &SMetaHumanCharacterEditorBlendToolView::OnBlendToolItemDeleted)
 			]
 
 			// Blend all regions check box section
@@ -165,7 +186,5 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorBodyBlendToolView::CreateBlendToolV
 
 	return BlendToolSectionWidget;
 }
-
-
 
 #undef LOCTEXT_NAMESPACE

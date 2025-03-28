@@ -24,6 +24,10 @@ static_assert(static_cast<int32>(EAlignmentOptions::RotationTranslation) == stat
 static_assert(static_cast<int32>(EAlignmentOptions::ScalingTranslation) == static_cast<int32>(TITAN_API_NAMESPACE::AlignmentOptions::ScalingTranslation));
 static_assert(static_cast<int32>(EAlignmentOptions::ScalingRotationTranslation) == static_cast<int32>(TITAN_API_NAMESPACE::AlignmentOptions::ScalingRotationTranslation));
 
+static_assert(static_cast<int32>(EBlendOptions::Proportions) == static_cast<int32>(TITAN_API_NAMESPACE::MetaHumanCreatorAPI::State::FaceAttribute::Proportions));
+static_assert(static_cast<int32>(EBlendOptions::Features) == static_cast<int32>(TITAN_API_NAMESPACE::MetaHumanCreatorAPI::State::FaceAttribute::Features));
+static_assert(static_cast<int32>(EBlendOptions::Both) == static_cast<int32>(TITAN_API_NAMESPACE::MetaHumanCreatorAPI::State::FaceAttribute::Both));
+
 struct FMetaHumanCharacterIdentity::FImpl
 {
 	std::shared_ptr<const TITAN_API_NAMESPACE::MetaHumanCreatorAPI> MHCAPI;
@@ -540,7 +544,7 @@ void FMetaHumanCharacterIdentity::FState::GetPreset(const FString& InPresetName,
 	Impl->MHCState = NewMHCState;
 }
 
-void FMetaHumanCharacterIdentity::FState::BlendPresets(int32 InGizmoIndex, const TArray<TPair<float, const FState*>>& InStates)
+void FMetaHumanCharacterIdentity::FState::BlendPresets(int32 InGizmoIndex, const TArray<TPair<float, const FState*>>& InStates, EBlendOptions InBlendOptions, bool bInBlendSymmetrically)
 {
 	check(Impl->MHCState);
 
@@ -553,7 +557,8 @@ void FMetaHumanCharacterIdentity::FState::BlendPresets(int32 InGizmoIndex, const
 			std::pair<float, const TITAN_API_NAMESPACE::MetaHumanCreatorAPI::State*> Preset { InStates[PresetIndex].Key, InStates[PresetIndex].Value->Impl->MHCState.get() };
 			InnerStates.emplace_back(Preset);
 		}
-		ensure(NewMHCState->Blend(static_cast<int>(InGizmoIndex), InnerStates, TITAN_API_NAMESPACE::MetaHumanCreatorAPI::State::FaceAttribute::Both));
+		TITAN_API_NAMESPACE::MetaHumanCreatorAPI::State::FaceAttribute FaceAttribute = static_cast<TITAN_API_NAMESPACE::MetaHumanCreatorAPI::State::FaceAttribute>(static_cast<int32>(InBlendOptions));
+		ensure(NewMHCState->Blend(static_cast<int>(InGizmoIndex), InnerStates, FaceAttribute, bInBlendSymmetrically));
 		Impl->MHCState = NewMHCState;
 	}
 }

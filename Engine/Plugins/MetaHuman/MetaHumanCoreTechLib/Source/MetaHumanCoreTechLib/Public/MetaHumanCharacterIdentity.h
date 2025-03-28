@@ -41,6 +41,14 @@ struct METAHUMANCORETECHLIB_API FFitToTargetOptions
 	bool bAdaptNeck = true;
 };
 
+//! the options used when performing Blend
+UENUM(BlueprintType)
+enum class EBlendOptions : uint8
+{
+	Proportions,
+	Features,
+	Both
+};
 
 class METAHUMANCORETECHLIB_API FMetaHumanCharacterIdentity
 {
@@ -167,7 +175,7 @@ public:
 	void GetPreset(const FString& PresetName, int32 InPresetType, int32 InPresetRegion);
 
 	/** Blend region based on preset weights */
-	void BlendPresets(int32 InGizmoIndex, const TArray<TPair<float, const FState*>>& InStates);
+	void BlendPresets(int32 InGizmoIndex, const TArray<TPair<float, const FState*>>& InStates, EBlendOptions InBlendOptions, bool bInBlendSymmetrically);
 
 	/** Translate the gizmo */
 	void TranslateGizmo(int32 InGizmoIndex, const FVector3f& InDelta);

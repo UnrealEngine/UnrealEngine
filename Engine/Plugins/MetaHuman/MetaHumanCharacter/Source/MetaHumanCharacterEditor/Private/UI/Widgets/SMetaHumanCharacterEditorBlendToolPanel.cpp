@@ -19,9 +19,12 @@
 
 #define LOCTEXT_NAMESPACE "SMetaHumanCharacterEditorBlendToolPanel"
 
-void SMetaHumanCharacterEditorBlendToolThumbnail::Construct(const FArguments& InArgs)
+void SMetaHumanCharacterEditorBlendToolThumbnail::Construct(const FArguments& InArgs, int32 InItemIndex)
 {
 	OnItemDroppedDelegate = InArgs._OnItemDropped;
+	OnItemDeletedDelegate = InArgs._OnItemDeleted;
+
+	ItemIndex = InItemIndex;
 
 	DefaultBrush = FMetaHumanCharacterEditorStyle::Get().GetBrush("MetaHumanCharacterEditorTools.Rounded.DefaultBrush");
 	SelectedBrush = FMetaHumanCharacterEditorStyle::Get().GetBrush("MetaHumanCharacterEditorTools.Rounded.SelectedBrush");
@@ -139,7 +142,7 @@ FReply SMetaHumanCharacterEditorBlendToolThumbnail::OnDrop(const FGeometry& MyGe
 		AssetThumbnail->RefreshThumbnail();
 	}
 
-	OnItemDroppedDelegate.ExecuteIfBound(MyGeometry, DragDropEvent);
+	OnItemDroppedDelegate.ExecuteIfBound(MyGeometry, DragDropEvent, ItemIndex);
 	return FReply::Handled();
 }
 
@@ -171,17 +174,18 @@ FReply SMetaHumanCharacterEditorBlendToolThumbnail::OnDeleteButtonClicked()
 		AssetThumbnail->SetAsset(nullptr);
 		AssetThumbnail->RefreshThumbnail();
 	}
-
+	OnItemDeletedDelegate.ExecuteIfBound(ItemIndex);
 	return FReply::Handled();
 }
 
 void SMetaHumanCharacterEditorBlendToolPanel::Construct(const FArguments& InArgs)
 {
-	const auto CreateBlendToolThumbnail = [this, InArgs]()
+	const auto CreateBlendToolThumbnail = [this, InArgs](int32 InItemIndex)
 		{ 
 			const TSharedRef<SMetaHumanCharacterEditorBlendToolThumbnail> BlendToolThumbnail =
-				SNew(SMetaHumanCharacterEditorBlendToolThumbnail)
-				.OnItemDropped(InArgs._OnItemDropped);
+				SNew(SMetaHumanCharacterEditorBlendToolThumbnail, InItemIndex)
+				.OnItemDropped(InArgs._OnItemDropped)
+				.OnItemDeleted(InArgs._OnItemDeleted);
 
 			BlendToolThumbnails.Add(BlendToolThumbnail);
 			return BlendToolThumbnail;
@@ -223,7 +227,7 @@ void SMetaHumanCharacterEditorBlendToolPanel::Construct(const FArguments& InArgs
 						.WidthOverride(100.f)
 						.HeightOverride(120.f)
 						[
-							CreateBlendToolThumbnail()
+							CreateBlendToolThumbnail(0)
 						]
 					]
 
@@ -236,7 +240,7 @@ void SMetaHumanCharacterEditorBlendToolPanel::Construct(const FArguments& InArgs
 						.WidthOverride(100.f)
 						.HeightOverride(120.f)
 						[
-							CreateBlendToolThumbnail()
+							CreateBlendToolThumbnail(1)
 						]
 					]
 
@@ -249,7 +253,7 @@ void SMetaHumanCharacterEditorBlendToolPanel::Construct(const FArguments& InArgs
 						.WidthOverride(100.f)
 						.HeightOverride(120.f)
 						[
-							CreateBlendToolThumbnail()
+							CreateBlendToolThumbnail(2)
 						]
 					]
 				]
