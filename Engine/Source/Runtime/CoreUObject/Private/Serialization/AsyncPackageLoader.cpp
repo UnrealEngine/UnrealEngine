@@ -770,6 +770,12 @@ void NotifyScriptVersePackage(Verse::VPackage* Package)
 	GPackageLoader->NotifyScriptVersePackage(Package);
 }
 
+void NotifyCompiledVersePackage(Verse::VPackage* Package)
+{
+	check(GPackageLoader);
+	GPackageLoader->NotifyCompiledVersePackage(Package);
+}
+
 void NotifyRegistrationComplete()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(NotifyRegistrationComplete);

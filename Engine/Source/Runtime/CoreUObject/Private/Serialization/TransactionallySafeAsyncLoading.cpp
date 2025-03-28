@@ -412,6 +412,12 @@ public:
 		WrappedPackageLoader->NotifyScriptVersePackage(Package);
 	}
 
+	void NotifyCompiledVersePackage(Verse::VPackage* Package) override
+	{
+		AutoRTFM::UnreachableIfTransactional(UnreachableMessage);
+		WrappedPackageLoader->NotifyCompiledVersePackage(Package);
+	}
+
 	void NotifyRegistrationComplete() override
 	{
 		AutoRTFM::UnreachableIfTransactional(UnreachableMessage);

@@ -179,11 +179,11 @@ private:
 					FAccessContext(Context).RunWriteBarrierNonNullDuringMarking(Cell);
 				}
 			}
-			else if (Value.IsUObject())
+			else if (UObject* Object = Value.ExtractUObject())
 			{
 				if (UE::GC::GIsIncrementalReachabilityPending)
 				{
-					Value.AsUObject()->VerseMarkAsReachable();
+					Object->VerseMarkAsReachable();
 				}
 			}
 		}
