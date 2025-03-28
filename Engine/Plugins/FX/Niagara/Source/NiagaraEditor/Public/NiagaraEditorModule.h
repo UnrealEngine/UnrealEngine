@@ -14,7 +14,10 @@
 #include "NiagaraDebuggerCommon.h"
 #include "NiagaraRendererProperties.h"
 #include "Customizations/NiagaraDataInterfaceSimCacheVisualizer.h"
+#include "Customizations/NiagaraStackObjectPropertyCustomization.h"
 #include "NiagaraEditorModule.generated.h"
+
+class UNiagaraStackObject;
 
 namespace UE::Niagara::Wizard
 {
@@ -143,6 +146,18 @@ struct FNiagaraRendererCreationInfo
 	FRendererFactory RendererFactory;
 };
 
+struct FNiagaraStackObjectCustomizationRegistry
+{
+	DECLARE_DELEGATE_RetVal(TSharedRef<FNiagaraStackObjectPropertyCustomization>, FOnGetStackObjectCustomizationInstance);
+public:
+	void RegisterStackObjectCustomization(UClass& Class, FOnGetStackObjectCustomizationInstance Customization);
+	void UnregisterStackObjectCustomization(UClass& Class);
+
+	TSharedPtr<const FNiagaraStackObjectPropertyCustomization> GetCustomizationForStackObject(UNiagaraStackObject& StackObject);
+private:
+	TMap<UClass*, TSharedPtr<FNiagaraStackObjectPropertyCustomization>> Customizations;
+};
+
 FORCEINLINE uint32 GetTypeHash(const FReservedParameter& ReservedParameter) { return GetTypeHash(ReservedParameter.GetParameter().GetName()); };
 
 /** Niagara Editor module */
@@ -216,7 +231,7 @@ public:
 	NIAGARAEDITOR_API void RegisterDataInterfaceCacheVisualizer(UClass* DataInterfaceClass, TSharedRef<INiagaraDataInterfaceSimCacheVisualizer> InCacheVisualizer);
 	NIAGARAEDITOR_API void UnregisterDataInterfaceCacheVisualizer(UClass* DataInterfaceClass, TSharedRef<INiagaraDataInterfaceSimCacheVisualizer> InCacheVisualizer);
 	TArrayView<TSharedRef<INiagaraDataInterfaceSimCacheVisualizer>> FindDataInterfaceCacheVisualizer(UClass* DataInterfaceClass);
-
+	
 	TSharedRef<FNiagaraScriptMergeManager> GetScriptMergeManager() const;
 
 	// Object pooling methods used to prevent unnecessary object allocation during compiles
@@ -249,6 +264,8 @@ public:
 	NIAGARAEDITOR_API const FNiagaraEditorCommands& GetCommands() const;
 
 	void InvalidateCachedScriptAssetData();
+
+	FNiagaraStackObjectCustomizationRegistry& GetStackObjectCustomizationRegistry() { return StackObjectCustomizationRegistry; }
 	
 	const TArray<UNiagaraScript*>& GetCachedTypeConversionScripts() const;
 
@@ -413,6 +430,8 @@ private:
 		StackIssueGenerators.Add(StructName) = Generator;
 	}
 
+	void RegisterDefaultStackObjectCustomizations();
+
 	void OnAssetRegistryLoadComplete();
 	
 	void OnAssetsPreDelete(const TArray<UObject*>& Objects);
@@ -474,6 +493,8 @@ private:
 	TSharedPtr<FNiagaraComponentBroker> NiagaraComponentBroker;
 
 	TMap<const UScriptStruct*, FOnCreateMovieSceneTrackForParameter> TypeToParameterTrackCreatorMap;
+
+	FNiagaraStackObjectCustomizationRegistry StackObjectCustomizationRegistry;
 	
 	IConsoleCommand* TestCompileScriptCommand;
 	IConsoleCommand* ValidateScriptVariableGuidsCommand;

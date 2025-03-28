@@ -1070,12 +1070,24 @@ SNiagaraStack::FRowWidgets SNiagaraStack::ConstructNameAndValueWidgetsForItem(UN
 		}
 		else
 		{
+			TSharedPtr<const FNiagaraStackObjectPropertyCustomization> Customization = PropertyRow->GetCustomization();
+			if(Customization)
+			{
+				TOptional<TSharedPtr<SWidget>> CustomizedNameWidget = Customization->GenerateNameWidget(PropertyRow);
+
+				if(CustomizedNameWidget.IsSet())
+				{
+					PropertyRowWidgets.NameWidget = CustomizedNameWidget.GetValue();
+				}
+			}
+			
 			Container->SetOverrideNameWidth(PropertyRowWidgets.NameWidgetLayoutData.MinWidth, PropertyRowWidgets.NameWidgetLayoutData.MaxWidth);
 			Container->SetOverrideValueWidth(PropertyRowWidgets.ValueWidgetLayoutData.MinWidth, PropertyRowWidgets.ValueWidgetLayoutData.MaxWidth);
 			Container->SetOverrideNameAlignment(HAlign_Left, VAlign_Center);
 			PropertyRowWidgets.NameWidget->SetEnabled(IsEnabled);
 			PropertyRowWidgets.ValueWidget->SetEnabled(IsEnabled);
 
+			
 			TSharedPtr<SWidget> NameWidget;
 			if (PropertyRowWidgets.EditConditionWidget.IsValid())
 			{
@@ -1088,7 +1100,7 @@ SNiagaraStack::FRowWidgets SNiagaraStack::ConstructNameAndValueWidgetsForItem(UN
 				]
 				+ SHorizontalBox::Slot()
 				[
-					PropertyRowWidgets.NameWidget.ToSharedRef()
+					 PropertyRowWidgets.NameWidget.ToSharedRef()
 				];
 			}
 			else

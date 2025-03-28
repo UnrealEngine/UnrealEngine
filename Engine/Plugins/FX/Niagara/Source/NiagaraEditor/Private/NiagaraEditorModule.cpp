@@ -183,6 +183,8 @@
 #include "Engine/AssetManager.h"
 #include "Widgets/AssetBrowser/SNiagaraSelectedAssetDetails.h"
 #include "NiagaraRecentAndFavoritesManager.h"
+#include "Customizations/Stack/NiagaraStackObjectPropertyCustomization_StatelessModule_DynamicMaterialParameters.h"
+#include "Stateless/Modules/NiagaraStatelessModule_DynamicMaterialParameters.h"
 #include "Widgets/DataChannel/NiagaraDataChannelWizard.h"
 
 #include "TraversalCache/TraversalBuilder.h"
@@ -456,6 +458,26 @@ private:
 	TMap<const UScriptStruct*, FCreateGraphPin> TypeToCreatePinDelegateMap;
 	TMap<FName, FCreateGraphPin> MiscSubCategoryToCreatePinDelegateMap;
 };
+
+void FNiagaraStackObjectCustomizationRegistry::RegisterStackObjectCustomization(UClass& Class, FOnGetStackObjectCustomizationInstance CustomizationFactory)
+{
+	Customizations.Add(&Class) = CustomizationFactory.Execute();
+}
+
+void FNiagaraStackObjectCustomizationRegistry::UnregisterStackObjectCustomization(UClass& Class)
+{
+	Customizations.Remove(&Class);
+}
+
+TSharedPtr<const FNiagaraStackObjectPropertyCustomization> FNiagaraStackObjectCustomizationRegistry::GetCustomizationForStackObject(UNiagaraStackObject& StackObject)
+{
+	if(Customizations.Contains(StackObject.GetObject()->GetClass()))
+	{
+		return Customizations[StackObject.GetObject()->GetClass()];
+	}
+
+	return nullptr;
+}
 
 FNiagaraEditorModule::FNiagaraEditorModule() 
 	: SequencerSettings(nullptr)
@@ -1304,6 +1326,8 @@ void FNiagaraEditorModule::StartupModule()
 	//Register Stack Object Issue Generators.
 	RegisterStackIssueGenerator(FNiagaraPlatformSet::StaticStruct()->GetFName(), new FNiagaraPlatformSetIssueGenerator());
 
+	RegisterDefaultStackObjectCustomizations();
+	
 	NiagaraEditorMenuHelpers::RegisterToolMenus();
 	NiagaraEditorMenuHelpers::RegisterMenuExtensions();
 
@@ -2369,6 +2393,12 @@ bool FNiagaraEditorModule::DeferredDestructObjects(float InDeltaTime)
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_FNiagaraEditorModule_DeferredDestructObjects);
 	EnqueuedForDeferredDestruction.Empty();
 	return false;
+}
+
+void FNiagaraEditorModule::RegisterDefaultStackObjectCustomizations()
+{
+	StackObjectCustomizationRegistry.RegisterStackObjectCustomization(*UNiagaraStatelessModule_DynamicMaterialParameters::StaticClass(),
+		FNiagaraStackObjectCustomizationRegistry::FOnGetStackObjectCustomizationInstance::CreateStatic(&FNiagaraStackObjectPropertyCustomization_StatelessModule_DynamicMaterialParameters::MakeInstance));
 }
 
 void FNiagaraEditorModule::OnAssetRegistryLoadComplete()

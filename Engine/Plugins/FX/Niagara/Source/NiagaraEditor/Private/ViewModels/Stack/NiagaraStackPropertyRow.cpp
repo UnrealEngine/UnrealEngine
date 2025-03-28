@@ -9,6 +9,7 @@
 #include "IDetailPropertyRow.h"
 #include "ScopedTransaction.h"
 #include "DataHierarchyViewModelBase.h"
+#include "Customizations/NiagaraStackObjectPropertyCustomization.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraStackPropertyRow)
 
@@ -64,6 +65,11 @@ bool UNiagaraStackPropertyRow::GetIsEnabled() const
 	if (bCannotEditInThisContext) 
 		return false;
 	return OwningNiagaraNode == nullptr || OwningNiagaraNode->GetDesiredEnabledState() == ENodeEnabledState::Enabled;
+}
+
+void UNiagaraStackPropertyRow::SetPropertyCustomization(TSharedPtr<const FNiagaraStackObjectPropertyCustomization> Customization)
+{
+	PropertyCustomization = Customization;
 }
 
 UNiagaraStackEntry::EStackRowStyle UNiagaraStackPropertyRow::GetStackRowStyle() const
@@ -183,6 +189,8 @@ void UNiagaraStackPropertyRow::FinalizeInternal()
 
 void UNiagaraStackPropertyRow::RefreshChildrenInternal(const TArray<UNiagaraStackEntry*>& CurrentChildren, TArray<UNiagaraStackEntry*>& NewChildren, TArray<FStackIssue>& NewIssues)
 {
+	RefreshCustomization();
+	
 	TArray<TSharedRef<IDetailTreeNode>> AllNodeChildren;
 	DetailTreeNode->GetChildren(AllNodeChildren);
 
@@ -213,6 +221,10 @@ void UNiagaraStackPropertyRow::RefreshChildrenInternal(const TArray<UNiagaraStac
 			ChildRow = NewObject<UNiagaraStackPropertyRow>(this);
 			ChildRow->Initialize(CreateDefaultChildRequiredData(), NodeChild, bChildIsTopLevelProperty, bHideTopLevelCategories, GetOwnerStackItemEditorDataKey(), GetStackEditorDataKey(), OwningNiagaraNode);
 			ChildRow->SetOwnerGuid(OwnerGuid);
+			if(PropertyCustomization.IsValid())
+			{
+				ChildRow->SetPropertyCustomization(PropertyCustomization);
+			}
 		}
 
 		NewChildren.Add(ChildRow);
@@ -228,6 +240,14 @@ void UNiagaraStackPropertyRow::RefreshChildrenInternal(const TArray<UNiagaraStac
 			CategorySpacer->Initialize(CreateDefaultChildRequiredData(), 6, ShouldShowSpacerInStack, GetStackEditorDataKey());
 		}
 		NewChildren.Add(CategorySpacer);
+	}
+}
+
+void UNiagaraStackPropertyRow::RefreshCustomization()
+{
+	if(PropertyCustomization.IsValid())
+	{
+		//PropertyCustomization->GenerateNameWidget(DetailTreeNode.ToSharedRef());
 	}
 }
 

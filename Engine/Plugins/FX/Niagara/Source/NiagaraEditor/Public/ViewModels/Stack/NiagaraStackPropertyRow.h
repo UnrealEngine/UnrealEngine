@@ -6,6 +6,7 @@
 #include "ViewModels/Stack/NiagaraStackObjectShared.h"
 #include "NiagaraStackPropertyRow.generated.h"
 
+class FNiagaraStackObjectPropertyCustomization;
 class IDetailTreeNode;
 class UNiagaraNode;
 
@@ -26,6 +27,9 @@ public:
 	
 	NIAGARAEDITOR_API void SetOnFilterDetailNodes(FNiagaraStackObjectShared::FOnFilterDetailNodes InOnFilterDetailNodes) { OnFilterDetailNodes = InOnFilterDetailNodes; }
 
+	void SetPropertyCustomization(TSharedPtr<const FNiagaraStackObjectPropertyCustomization> Customization);
+	TSharedPtr<const FNiagaraStackObjectPropertyCustomization> GetCustomization() const { return PropertyCustomization; }
+	
 	NIAGARAEDITOR_API virtual EStackRowStyle GetStackRowStyle() const override;
 
 	NIAGARAEDITOR_API virtual bool GetShouldShowInStack() const override;
@@ -61,7 +65,8 @@ public:
 protected:
 	NIAGARAEDITOR_API virtual void FinalizeInternal() override;
 
-	NIAGARAEDITOR_API virtual void RefreshChildrenInternal(const TArray<UNiagaraStackEntry*>& CurrentChildren, TArray<UNiagaraStackEntry*>& NewChildren, TArray<FStackIssue>& NewIssues) override;
+	virtual void RefreshChildrenInternal(const TArray<UNiagaraStackEntry*>& CurrentChildren, TArray<UNiagaraStackEntry*>& NewChildren, TArray<FStackIssue>& NewIssues) override;
+	void RefreshCustomization();
 
 	NIAGARAEDITOR_API virtual int32 GetChildIndentLevel() const override;
 
@@ -77,6 +82,7 @@ private:
 	TSharedPtr<IDetailTreeNode> DetailTreeNode;
 	UNiagaraNode* OwningNiagaraNode;
 	EStackRowStyle RowStyle;
+	TSharedPtr<const FNiagaraStackObjectPropertyCustomization> PropertyCustomization;
 
 	UPROPERTY()
 	TObjectPtr<UNiagaraStackSpacer> CategorySpacer;

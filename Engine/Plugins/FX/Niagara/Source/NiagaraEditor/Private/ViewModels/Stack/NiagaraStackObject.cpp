@@ -379,7 +379,8 @@ void UNiagaraStackObject::RefreshChildrenInternal(const TArray<UNiagaraStackEntr
 		{
 			RootTreeNodes = CollapsedRootTreeNodes;
 		}
-		
+
+		TSharedPtr<const FNiagaraStackObjectPropertyCustomization> Customization = NiagaraEditorModule->GetStackObjectCustomizationRegistry().GetCustomizationForStackObject(*this);
 		for (TSharedRef<IDetailTreeNode> RootTreeNode : RootTreeNodes)
 		{
 			if (RootTreeNode->GetNodeType() == EDetailNodeType::Advanced)
@@ -398,6 +399,10 @@ void UNiagaraStackObject::RefreshChildrenInternal(const TArray<UNiagaraStackEntr
 				if (OnFilterDetailNodesDelegate.IsBound() && FilterMode == EDetailNodeFilterMode::FilterAllNodes)
 				{
 					ChildRow->SetOnFilterDetailNodes(OnFilterDetailNodesDelegate);
+				}
+				if(Customization)
+				{
+					ChildRow->SetPropertyCustomization(Customization);
 				}
 			}
 
