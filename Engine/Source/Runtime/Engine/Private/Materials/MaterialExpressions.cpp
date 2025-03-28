@@ -12189,16 +12189,6 @@ void UMaterialExpressionObjectPositionWS::GetExpressionToolTip(TArray<FString>& 
 // UMaterialExpressionObjectRadius
 ///////////////////////////////////////////////////////////////////////////////
 #if WITH_EDITOR
-int32 UMaterialExpressionObjectRadius::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
-{
-	if (Material && Material->MaterialDomain == MD_DeferredDecal)
-	{
-		return CompilerError(Compiler, TEXT("Expression not available in the deferred decal material domain."));
-	}
-
-	return Compiler->ObjectRadius();
-}
-
 void UMaterialExpressionObjectRadius::GetCaption(TArray<FString>& OutCaptions) const
 {
 	OutCaptions.Add(TEXT("Object Radius"));
@@ -12209,16 +12199,6 @@ void UMaterialExpressionObjectRadius::GetCaption(TArray<FString>& OutCaptions) c
 // UMaterialExpressionObjectBoundingBox
 ///////////////////////////////////////////////////////////////////////////////
 #if WITH_EDITOR
-int32 UMaterialExpressionObjectBounds::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
-{
-	if (Material && Material->MaterialDomain == MD_DeferredDecal)
-	{
-		return CompilerError(Compiler, TEXT("Expression not available in the deferred decal material domain."));
-	}
-
-	return Compiler->ObjectBounds();
-}
-
 void UMaterialExpressionObjectBounds::GetCaption(TArray<FString>& OutCaptions) const
 {
 	OutCaptions.Add(TEXT("Object Bounds"));

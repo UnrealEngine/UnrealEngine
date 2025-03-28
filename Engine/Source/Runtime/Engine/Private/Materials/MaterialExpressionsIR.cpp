@@ -630,26 +630,35 @@ void UMaterialExpressionTangent::Build(MIR::FEmitter& Emitter)
 	BuildUnaryArithmeticOperatorFromInput(Emitter, MIR::UO_Tan, &Input);
 }
 
-void UMaterialExpressionExternalCodeBase::Build(MIR::FEmitter& Emitter)
+static MIR::FValue* EmitInlineHLSL(const UMaterialExpressionExternalCodeBase& InExternalCodeExpression, MIR::FEmitter& Emitter, int32 InExternalCodeIdentifierIndex, TConstArrayView<MIR::FValue*> InArguments)
 {
-	if (ExternalCodeIdentifiers.IsEmpty())
+	checkf(
+		InExternalCodeIdentifierIndex >= 0 && InExternalCodeIdentifierIndex < InExternalCodeExpression.ExternalCodeIdentifiers.Num(),
+		TEXT("External code identifier index (%d) out of bounds; Upper bound is %d"), InExternalCodeIdentifierIndex, InExternalCodeExpression.ExternalCodeIdentifiers.Num()
+	);
+
+	const FName& ExternalCodeIdentifier = InExternalCodeExpression.ExternalCodeIdentifiers[InExternalCodeIdentifierIndex];
+	const FMaterialExternalCodeDeclaration* ExternalCodeDeclaration = MaterialExternalCodeRegistry::Get().FindExternalCode(ExternalCodeIdentifier);
+	if (!ExternalCodeDeclaration)
 	{
-		Emitter.Error(TEXT("Material expression is missing external code identifiers"));
-		return;
+		Emitter.Errorf(TEXT("Missing external code declaration for '%s' [Index=%d]"), *ExternalCodeIdentifier.ToString(), InExternalCodeIdentifierIndex);
+		return nullptr;
 	}
 
-	for (int32 OutputIndex = 0; OutputIndex < ExternalCodeIdentifiers.Num(); ++OutputIndex)
+	return Emitter.EmitInlineHLSL(ExternalCodeDeclaration, InArguments);
+}
+
+static void BuildInlineHLSLOutput(const UMaterialExpressionExternalCodeBase& InExternalCodeExpression, MIR::FEmitter& Emitter, TConstArrayView<MIR::FValue*> InArguments)
+{
+	for (int32 OutputIndex = 0; OutputIndex < InExternalCodeExpression.ExternalCodeIdentifiers.Num(); ++OutputIndex)
 	{
-		if (const FMaterialExternalCodeDeclaration* ExternalCodeDeclaration = MaterialExternalCodeRegistry::Get().FindExternalCode(ExternalCodeIdentifiers[OutputIndex]))
-		{
-			MIR::FValue* Value = Emitter.EmitInlineHLSL(ExternalCodeDeclaration);
-			Emitter.Output(OutputIndex, Value);
-		}
-		else
-		{
-			Emitter.Errorf(TEXT("Missing external code declaration for '%s' [OutputIndex=%d]"), *ExternalCodeIdentifiers[OutputIndex].ToString(), OutputIndex);
-		}
+		Emitter.Output(OutputIndex, EmitInlineHLSL(InExternalCodeExpression, Emitter, OutputIndex, InArguments));
 	}
+}
+
+void UMaterialExpressionExternalCodeBase::Build(MIR::FEmitter& Emitter)
+{
+	BuildInlineHLSLOutput(*this, Emitter, {});
 }
 
 /* Binary Operators */
@@ -782,6 +791,24 @@ void UMaterialExpressionCrossProduct::Build(MIR::FEmitter& Emitter)
 	BuildBinaryOperatorFromInput(Emitter, MIR::BO_Cross, &A, &B);
 }
 
+void UMaterialExpressionEyeAdaptationInverse::Build(MIR::FEmitter& Emitter)
+{
+	MIR::FValue* LightValue = Emitter
+		.DefaultInputToFloat3(&LightValueInput, { 1.0f, 1.0f, 1.0f })
+		.InputFloatVector(&LightValueInput, 3);
+
+	MIR::FValue* AlphaValue = Emitter
+		.DefaultInputToFloatScalar(&AlphaInput, 1.0f)
+		.InputFloatScalar(&AlphaInput);
+
+	UE_MIR_CHECKPOINT();
+
+	check(ExternalCodeIdentifiers.Num() == 1);
+	MIR::FValue* MultiplierValue = EmitInlineHLSL(*this, Emitter, 0, { AlphaValue });
+
+	Emitter.Output(0, Emitter.EmitOperator(MIR::BO_Multiply, LightValue, MultiplierValue));
+}
+
 void UMaterialExpressionOneMinus::Build(MIR::FEmitter& Emitter)
 {
 	// Default input to zero if not connected, then get it as a primitive.
@@ -869,6 +896,17 @@ void UMaterialExpressionIf::Build(MIR::FEmitter& Emitter)
 	OutputValue = Emitter.EmitBranch(ALessThanBConditionValue, ALessThanBValue, OutputValue);
 
 	Emitter.Output(0, OutputValue);
+}
+
+void UMaterialExpressionSphericalParticleOpacity::Build(MIR::FEmitter& Emitter)
+{
+	MIR::FValue* DensityValue = Emitter
+		.DefaultInputToFloatScalar(&Density, ConstantDensity)
+		.Input(&Density);
+		
+	UE_MIR_CHECKPOINT();
+
+	BuildInlineHLSLOutput(*this, Emitter, { DensityValue });
 }
 
 void UMaterialExpressionTextureObject::Build(MIR::FEmitter& Emitter)
@@ -1019,6 +1057,30 @@ void UMaterialExpressionTextureCoordinate::Build(MIR::FEmitter& Emitter)
 	OutputValue = Emitter.EmitOperator(MIR::BO_Multiply, OutputValue, Emitter.EmitConstantFloat2({ UTiling, VTiling }));
 	
 	Emitter.Output(GetOutput(0), OutputValue);
+}
+
+void UMaterialExpressionTime::Build(MIR::FEmitter& Emitter)
+{
+	const MIR::FType* ScalarFloatType = MIR::FPrimitiveType::GetScalar(MIR::ScalarKind_Float);
+
+	// When pausing the game is ignored for this time expression, use real-time instead of game-time.
+	const TCHAR* TimeFieldName = bIgnorePause ? TEXT("View.<PREV>RealTime") : TEXT("View.<PREV>GameTime");
+
+	if (!bOverride_Period)
+	{
+		Emitter.Output(0, Emitter.EmitInlineHLSL(ScalarFloatType, TimeFieldName, MIR::EValueFlags::SubstituteTagsInInlineHLSL));
+	}
+	else if (Period == 0.0f)
+	{
+		Emitter.Output(0, Emitter.EmitConstantFloatScalar(0.0f));
+	}
+	else
+	{
+		// Note: Don't use IR intrinsic for Fmod() here to avoid conversion to fp16 on mobile.
+		// We want full 32 bit float precision until the fmod when using a period.
+		MIR::FValue* PeriodValue = Emitter.EmitConstantFloatScalar(Period);
+		Emitter.Output(0, Emitter.EmitInlineHLSL(ScalarFloatType, FString::Printf(TEXT("fmod(%s,$0)"), TimeFieldName), { PeriodValue }, MIR::EValueFlags::SubstituteTagsInInlineHLSL));
+	}
 }
 
 void UMaterialExpressionReroute::Build(MIR::FEmitter& Emitter)

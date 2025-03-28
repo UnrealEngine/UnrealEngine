@@ -55,7 +55,10 @@ public:
 	
 	//
 	FEmitter& DefaultInputToFloatScalar(const FExpressionInput* Input, TFloat Value);
-	
+
+	//
+	FEmitter& DefaultInputToFloat3(const FExpressionInput* Input, FVector3f Value);
+
 	//
 	FEmitter& DefaultInputToFloat4(const FExpressionInput* Input, FVector4f Value);
 
@@ -69,7 +72,7 @@ public:
 
 	// Gets and returns the value flowing into input with specified `Input`.
 	// If no value is flowing in (e.g. bacause it is not connected) it reports
-	// an error and returns null.
+	// an error and returns a poison value.
 	FValue* Input(const FExpressionInput* Input);
 	
 	// Gets and returns the value flowing into input with specified `Input`.
@@ -96,13 +99,17 @@ public:
 	// Before returning the value, it checks that it has a primitive type.
 	FValue* InputPrimitive(const FExpressionInput* Input);
 
+	// Gets and returns the value flowing into input with specified `Input`.
+	// Before returning the value, it checks that it is a float vector.
+	FValue* InputFloatVector(const FExpressionInput* Input, int32 NumComponents);
+
 	//
 	FValue* InputTexture(const FExpressionInput* Input);
 
 	/* Output */
 	
 	// Flows specified `Value` out of output with specified `OutputIndex`.
-	FEmitter& Output(int OutputIndex, FValue* Value);
+	FEmitter& Output(int32 OutputIndex, FValue* Value);
 
 	// Flows specified `Value` out of specified expression `Output`.
 	FEmitter& Output(const FExpressionOutput* Output, FValue* Value);
@@ -120,6 +127,9 @@ public:
 
 	//
 	void CheckInputIsScalar(const FExpressionInput* Input, FValue* InputValue, EScalarKind Kind);
+
+	//
+	void CheckInputIsVector(const FExpressionInput* Input, FValue* InputValue, int32 NumComponents, EScalarKind Kind);
 
 	// Checks that the type of the value `InputValue` flowing into `Input` is of
 	// specified type `Kind. If it isn't it reports an error. You may check whether
@@ -156,7 +166,7 @@ public:
 
 	/* Other Values */
 
-	FValue* EmitSubscript(FValue* Value, int ComponentIndex);
+	FValue* EmitSubscript(FValue* Value, int32 ComponentIndex);
 	FValue* EmitSwizzle(FValue* Value, FSwizzleMask Mask);
 	FValue* EmitTextureObject(UTexture* Texture, EMaterialSamplerType SamplerType);
 	FValue* EmitParameter(FName Name, FMaterialParameterMetadata& Metadata, EMaterialSamplerType SamplerType = SAMPLERTYPE_Color);
@@ -195,7 +205,9 @@ public:
 	 */
 	FValue* EmitTextureSample(FValue* Texture, FValue* TexCoord, FValue* TexCoordDdx, FValue* TexCoordDdy, FValue* MipValue, ESamplerSourceMode SamplerSourceMode, ETextureMipValueMode MipValueMode, EMaterialSamplerType SamplerType);
 	
+	FValue* EmitInlineHLSL(const FType* Type, FString Code, TConstArrayView<FValue*> InputValues, EValueFlags ValueFlags = EValueFlags::None, EGraphProperties UsedGraphProperties = EGraphProperties::None);
 	FValue* EmitInlineHLSL(const FType* Type, FString Code, EValueFlags ValueFlags = EValueFlags::None, EGraphProperties UsedGraphProperties = EGraphProperties::None);
+	FValue* EmitInlineHLSL(const FMaterialExternalCodeDeclaration* InExternalCodeDeclaration, TConstArrayView<FValue*> InputValues, EGraphProperties UsedGraphProperties = EGraphProperties::None);
 	FValue* EmitInlineHLSL(const FMaterialExternalCodeDeclaration* InExternalCodeDeclaration, EGraphProperties UsedGraphProperties = EGraphProperties::None);
 
 	/**
