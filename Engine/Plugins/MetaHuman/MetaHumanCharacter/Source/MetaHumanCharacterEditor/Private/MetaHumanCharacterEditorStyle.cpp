@@ -84,6 +84,7 @@ FMetaHumanCharacterEditorStyle::FMetaHumanCharacterEditorStyle()
 	Set(TEXT("MetaHumanCharacterEditorTools.LoadBodyTools"), new IMAGE_BRUSH_SVG("UI/Icons/BodyToolsCategory", Icon16));
 	Set(TEXT("MetaHumanCharacterEditorTools.BeginBodyFitTool"), new IMAGE_BRUSH_SVG("UI/Icons/BodyToolsCategory_16", Icon16));
 	Set(TEXT("MetaHumanCharacterEditorTools.BeginLegacyBodyTool"), new IMAGE_BRUSH_SVG("UI/Icons/BodyToolsCategory_16", Icon16));
+	Set(TEXT("MetaHumanCharacterEditorTools.BeginBodyBlendTool"), new IMAGE_BRUSH_SVG("UI/Icons/BodyToolsCategory_16", Icon16));
 
 	Set(TEXT("MetaHumanCharacterEditorTools.LoadMaterialsTools"), new IMAGE_BRUSH_SVG("UI/Icons/MaterialsToolsCategory", Icon16));
 	Set(TEXT("MetaHumanCharacterEditorTools.BeginSkinTool"), new IMAGE_BRUSH_SVG("UI/Icons/FaceToolsCategory_16", Icon16));

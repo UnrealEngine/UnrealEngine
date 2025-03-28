@@ -2085,6 +2085,8 @@ void UMetaHumanCharacterEditorSubsystem::ApplyBodyState(
 		UpdateFaceFromBodyInternal(InCharacterData, ELodUpdateOption::All, /*bInUpdateVertexNormals*/ true, /*bInUpdateNeutral*/ true);
 		FMetaHumanCharacterSkelMeshUtils::UpdateMeshDescriptionFromLODModel(InCharacterData->FaceMesh);
 	}
+
+	InCharacterData->OnBodyStateChangedDelegate.Broadcast();
 }
 
 void UMetaHumanCharacterEditorSubsystem::CommitBodyState(TNotNull<UMetaHumanCharacter*> InCharacter, TSharedRef<const FMetaHumanCharacterBodyIdentity::FState> InState)
@@ -2098,9 +2100,10 @@ void UMetaHumanCharacterEditorSubsystem::CommitBodyState(TNotNull<UMetaHumanChar
 	ApplyBodyState(InCharacter, InState, EBodyMeshUpdateMode::Full);
 }
 
-void UMetaHumanCharacterEditorSubsystem::UpdateBodyMesh(TSharedRef<FMetaHumanCharacterEditorData> InCharacterData)
+FSimpleMulticastDelegate& UMetaHumanCharacterEditorSubsystem::OnBodyStateChanged(TNotNull<const UMetaHumanCharacter*> InCharacter)
 {
-
+	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
+	return CharacterData->OnBodyStateChangedDelegate;
 }
 
 TSharedRef<const FMetaHumanCharacterBodyIdentity::FState> UMetaHumanCharacterEditorSubsystem::GetBodyState(TNotNull<const UMetaHumanCharacter*> InCharacter) const
@@ -2121,11 +2124,12 @@ void UMetaHumanCharacterEditorSubsystem::SetBlendableBodyType(TNotNull<const UMe
 
 	CharacterData->BodyState->SetBodyType(EMetaHumanCharacterBodySystem::Blendable);
 
-	// Update state
+	// Update mesh
 	const FMetaHumanRigEvaluatedState VerticesAndVertexNormals = CharacterData->BodyState->GetVerticesAndVertexNormals();
 	UpdateBodyMeshInternal(CharacterData, VerticesAndVertexNormals, ELodUpdateOption::All, /*bInUpdateVertexNormals*/ true, /*bInUpdateFromStateDna*/ true);
-
 	UpdateFaceFromBodyInternal(CharacterData, ELodUpdateOption::All, /*bInUpdateVertexNormals*/ true, /*bInUpdateNeutral*/ true);
+
+	CharacterData->OnBodyStateChangedDelegate.Broadcast();
 }
 
 void UMetaHumanCharacterEditorSubsystem::SetLegacyBodyType(TNotNull<const UMetaHumanCharacter*> InCharacter, EMetaHumanBodyType InBodyType)
@@ -2135,10 +2139,12 @@ void UMetaHumanCharacterEditorSubsystem::SetLegacyBodyType(TNotNull<const UMetaH
 	CharacterData->BodyState->SetBodyType(EMetaHumanCharacterBodySystem::Legacy);
 	CharacterData->BodyState->SetLegacyBodyType(InBodyType);
 
-	// Update state
+	// Update mesh
 	const FMetaHumanRigEvaluatedState VerticesAndVertexNormals = CharacterData->BodyState->GetVerticesAndVertexNormals();
 	UpdateBodyMeshInternal(CharacterData, VerticesAndVertexNormals, ELodUpdateOption::All, /*bInUpdateVertexNormals*/ true, /*bInUpdateFromStateDna*/ true);
 	UpdateFaceFromBodyInternal(CharacterData, ELodUpdateOption::All, /*bInUpdateVertexNormals*/ true, /*bInUpdateNeutral*/ true);
+
+	CharacterData->OnBodyStateChangedDelegate.Broadcast();
 }
 
 void UMetaHumanCharacterEditorSubsystem::UpdateBodyMeshInternal(
@@ -2211,6 +2217,35 @@ void UMetaHumanCharacterEditorSubsystem::UpdateFaceFromBodyInternal(TSharedRef<F
 	{
 		FMetaHumanCharacterSkelMeshUtils::UpdateBindPoseFromSource(InCharacterData->BodyMesh, InCharacterData->FaceMesh);
 	}
+}
+
+TArray<FVector3f> UMetaHumanCharacterEditorSubsystem::GetBodyGizmos(TNotNull<const UMetaHumanCharacter*> InCharacter) const
+{
+	TSharedRef<const FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
+	return CharacterData->BodyState->GetRegionGizmos();
+}
+
+TArray<FVector3f> UMetaHumanCharacterEditorSubsystem::BlendBodyRegion(TNotNull<const UMetaHumanCharacter*> InCharacter, int32 InRegionIndex, const TSharedPtr<FMetaHumanCharacterBodyIdentity::FState> InStartState, const TArray<TSharedPtr<FMetaHumanCharacterBodyIdentity::FState>>& InPresetStates, TConstArrayView<float> InPresetWeights)
+{
+	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
+	if (InPresetStates.Num() == InPresetWeights.Num() && InPresetStates.Num() > 0)
+	{
+		TArray<TPair<float, const FMetaHumanCharacterBodyIdentity::FState*>> PresetStateWeights;
+		for (int32 PresetIndex = 0; PresetIndex < InPresetStates.Num(); PresetIndex++)
+		{
+			PresetStateWeights.Add({ InPresetWeights[PresetIndex], InPresetStates[PresetIndex].Get() });
+		}
+
+		CharacterData->BodyState = MakeShared<FMetaHumanCharacterBodyIdentity::FState>(*InStartState);
+		CharacterData->BodyState->BlendPresets(InRegionIndex, PresetStateWeights);
+
+		const FMetaHumanRigEvaluatedState BodyVerticesAndVertexNormals = CharacterData->BodyState->GetVerticesAndVertexNormals();
+
+		UpdateBodyMeshInternal(CharacterData, BodyVerticesAndVertexNormals, ELodUpdateOption::LOD0Only, /*bInUpdateVertexNormals*/ true, /*bInUpdateFromStateDna*/ false);
+		UpdateFaceFromBodyInternal(CharacterData, ELodUpdateOption::LOD0Only, /*bInUpdateVertexNormals*/ false, /*bInUpdateNeutral*/ false);
+	}
+
+	return CharacterData->BodyState->GetRegionGizmos();
 }
 
 TNotNull<const USkeletalMesh*> UMetaHumanCharacterEditorSubsystem::Debug_GetFaceEditMesh(TNotNull<const UMetaHumanCharacter*> InCharacter) const

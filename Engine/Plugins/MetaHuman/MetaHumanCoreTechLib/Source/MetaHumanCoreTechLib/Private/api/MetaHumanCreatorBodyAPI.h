@@ -55,6 +55,7 @@ public:
                                                                                const std::string& CombinedLodGenerationConfigPath = {},
                                                                                const std::string& PhysicsBodiesConfigPath = {},
                                                                                const std::string& PhysicsBodiesMaskPath = {},
+                                                                               const std::string& RegionLandmarksPath = {},
                                                                                int numThreads = -1);
 
     void TITAN_API SetNumThreads(int numThreads);
@@ -106,6 +107,12 @@ public:
 
     //! Calculates the physics bounding box for the joint and volume index
     TITAN_API bool GetPhysicsBodyBoundingBox(const State& State, const::std::string& JointName, int BodyVolumeIndex, Eigen::Vector3f& OutCenter, Eigen::Vector3f& OutExtents) const;
+
+    //! @returns all number of gizmos used for region blending
+    TITAN_API int NumGizmos() const;
+
+    //! Gets the positions of the gizmos used for region blending
+    TITAN_API bool EvaluateGizmos(const State& State, float* OutGizmos) const;
 
     //! @returns all region names
     TITAN_API const std::vector<std::string>& GetRegionNames() const;

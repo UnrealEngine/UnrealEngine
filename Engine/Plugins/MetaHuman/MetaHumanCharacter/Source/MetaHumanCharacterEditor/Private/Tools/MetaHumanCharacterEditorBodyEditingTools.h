@@ -3,6 +3,7 @@
 #pragma once
 
 #include "InteractiveToolBuilder.h"
+#include "MetaHumanCharacterEditorMeshEditingTools.h"
 #include "BaseTools/SingleTargetWithSelectionTool.h"
 #include "MetaHumanCharacterBodyIdentity.h"
 #include "HAL/Runnable.h"
@@ -13,6 +14,7 @@
 UENUM()
 enum class EMetaHumanCharacterBodyEditingTool : uint8
 {
+	Blend,
 	Fit,
 	Legacy
 };
@@ -30,7 +32,7 @@ public:
 	//~End UInteractiveToolWithToolTargetsBuilder interface
 
 	UPROPERTY()
-	EMetaHumanCharacterBodyEditingTool ToolType = EMetaHumanCharacterBodyEditingTool::Fit;
+	EMetaHumanCharacterBodyEditingTool ToolType = EMetaHumanCharacterBodyEditingTool::Blend;
 
 protected:
 
@@ -218,4 +220,59 @@ private:
 
 private:
 	void OnBodyTypeChanged();
+};
+
+
+UCLASS()
+class UBodyStateChangeTransactor : public UObject, public IMeshStateChangeTransactorInterface
+{
+	GENERATED_BODY()
+
+public:
+	virtual FSimpleMulticastDelegate& GetStateChangedDelegate(UMetaHumanCharacter* InMetaHumanCharacter) override;
+	virtual void StoreSetupState(UMetaHumanCharacter* InMetaHumanCharacter) override;
+
+	virtual void CommitShutdownState(UInteractiveToolManager* InToolManager, UMetaHumanCharacter* InMetaHumanCharacter, EToolShutdownType InShutdownType, const FText& InCommandChangeDescription) override;
+	
+	virtual void StoreBeginDragState(UMetaHumanCharacter* InMetaHumanCharacter) override;
+	virtual void CommitEndDragState(UInteractiveToolManager* InToolManager, UMetaHumanCharacter* InMetaHumanCharacter, const FText& InCommandChangeDescription) override;
+
+	TSharedRef<FMetaHumanCharacterBodyIdentity::FState> GetBeginDragState() const;
+	
+protected:
+	// Hold the original state of the character, used to undo changes on cancel
+	TSharedPtr<FMetaHumanCharacterBodyIdentity::FState> OriginalState;
+
+	// Hold the state of the character when a dragging operation begins so it can be undone while the tool is active
+	TSharedPtr<FMetaHumanCharacterBodyIdentity::FState> BeginDragState;
+};
+
+UCLASS()
+class UMetaHumanCharacterEditorBodyBlendTool : public UMetaHumanCharacterEditorMeshBlendTool
+{
+	GENERATED_BODY()
+
+public:
+	//~Begin UMetaHumanCharacterEditorMeshBlendTool interface
+	virtual void AddMetaHumanCharacterPreset(class UMetaHumanCharacter* InCharacterPreset) override;
+	//~End UMetaHumanCharacterEditorMeshBlendTool interface
+
+protected:
+	//~Begin UMetaHumanCharacterEditorMeshEditingTool interface
+	virtual void InitStateChangeTransactor() override;
+	virtual const FText GetDescription() const override;
+	virtual const FText GetCommandChangeDescription() const override;
+	virtual const FText GetCommandChangeIntermediateDescription() const override;
+	virtual float GetManipulatorScale() const override;
+	virtual TArray<FVector3f> GetManipulatorPositions() override;
+	//~End UMetaHumanCharacterEditorMeshEditingTool interface
+
+	//~Begin UMetaHumanCharacterEditorMeshBlendTool interface
+	virtual TArray<FVector3f> BlendPresets(int32 InManipulatorIndex, const TArray<float>& Weights) override;
+	virtual float GetAncestryCircleRadius() const override;
+	//~End UMetaHumanCharacterEditorMeshBlendTool interface
+
+private:
+	/** Holds the face states of the presets. */
+	TArray<TSharedPtr<FMetaHumanCharacterBodyIdentity::FState>> PresetStates;
 };

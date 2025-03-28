@@ -21,13 +21,16 @@
 struct FMetaHumanCharacterBodyIdentity::FImpl
 {
 	FImpl(std::shared_ptr<const TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI> InMHCBodyAPI, 
-		std::shared_ptr<const TMap<EMetaHumanBodyType, int32>> InBodyTypeLegacyIndexMap):
+		std::shared_ptr<const TMap<EMetaHumanBodyType, int32>> InBodyTypeLegacyIndexMap,
+		const TArray<int32>& InRegionIndices):
 		MHCBodyAPI(InMHCBodyAPI),
-		BodyTypeLegacyIndexMap(InBodyTypeLegacyIndexMap)
+		BodyTypeLegacyIndexMap(InBodyTypeLegacyIndexMap),
+		RegionIndices(InRegionIndices)
 	{
 	}
 	std::shared_ptr<const TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI> MHCBodyAPI;
 	std::shared_ptr<const TMap<EMetaHumanBodyType, int32>> BodyTypeLegacyIndexMap;
+	TArray<int32> RegionIndices;
 
 	mutable FCriticalSection StateCS;
 };
@@ -37,6 +40,7 @@ struct FMetaHumanCharacterBodyIdentity::FState::FImpl
 	std::shared_ptr<const TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI> MHCBodyAPI;
 	std::shared_ptr<const TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::State> MHCBodyState;
 	std::shared_ptr<const TMap<EMetaHumanBodyType, int32>> BodyTypeLegacyIndexMap;
+	TArray<int32> RegionIndices;
 	
 	FCriticalSection* StateCS;
 
@@ -62,9 +66,16 @@ bool FMetaHumanCharacterBodyIdentity::Init(const FString& InModelPath, const FSt
 	FString PhysicsBodiesMaskPath = InModelPath + TEXT("/physics_bodies_mask.json");
 	FString SkinningWeightGenerationConfigPath = InModelPath + TEXT("/body_joint_mapping.json");
 	FString LodGenerationDataPath = InModelPath + TEXT("/combined_lod_generation.binary");
+	FString RegionsLandmarksPath = InModelPath + TEXT("/region_landmarks.json");
 
-	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI> MHCBodyAPI = TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::CreateMHCBodyApi(PCAModelReader->Unwrap(), 
-		CombinedBodyArchetypeReader->Unwrap(), TCHAR_TO_UTF8(*SkinningWeightGenerationConfigPath), TCHAR_TO_UTF8(*LodGenerationDataPath), TCHAR_TO_UTF8(*PhysicsBodiesConfigPath), TCHAR_TO_UTF8(*PhysicsBodiesMaskPath));
+	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI> MHCBodyAPI = TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::CreateMHCBodyApi(
+		PCAModelReader->Unwrap(), 
+		CombinedBodyArchetypeReader->Unwrap(),
+		TCHAR_TO_UTF8(*SkinningWeightGenerationConfigPath),
+		TCHAR_TO_UTF8(*LodGenerationDataPath),
+		TCHAR_TO_UTF8(*PhysicsBodiesConfigPath),
+		TCHAR_TO_UTF8(*PhysicsBodiesMaskPath),
+		TCHAR_TO_UTF8(*RegionsLandmarksPath));
 
 	TMap<EMetaHumanBodyType, int32> BodyTypeLegacyIndexMap;
 
@@ -72,6 +83,17 @@ bool FMetaHumanCharacterBodyIdentity::Init(const FString& InModelPath, const FSt
 	{
 		UE_LOG(LogMetaHumanCoreTechLib, Error, TEXT("failed to initialize MHC body API "));
 		return false;
+	}
+
+	// Get indices of regions used to create gizmos
+	TArray<int32> RegionIndices;
+	const std::vector<std::string>& RegionNames = MHCBodyAPI->GetRegionNames();
+	for (int32 RegionIndex = 0; RegionIndex < RegionNames.size(); ++RegionIndex)
+	{
+		if (RegionNames[RegionIndex].substr(0, 5) != std::string("joint"))
+		{
+			RegionIndices.Add(RegionIndex);
+		}
 	}
 
 	// Add legacy bodies
@@ -99,7 +121,7 @@ bool FMetaHumanCharacterBodyIdentity::Init(const FString& InModelPath, const FSt
 	std::shared_ptr<const TMap<EMetaHumanBodyType, int32>> BodyTypeMap = std::make_shared<const TMap<EMetaHumanBodyType, int32>>(BodyTypeLegacyIndexMap);
 	std::shared_ptr<const TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI> ConstBodyAPI = 
 		std::static_pointer_cast<const TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI>(MHCBodyAPI);
-	Impl = MakePimpl<FImpl>(ConstBodyAPI, BodyTypeMap);
+	Impl = MakePimpl<FImpl>(ConstBodyAPI, BodyTypeMap, RegionIndices);
 
 	return true;
 #else
@@ -118,6 +140,7 @@ TSharedPtr<FMetaHumanCharacterBodyIdentity::FState> FMetaHumanCharacterBodyIdent
 	State->Impl->MHCBodyState = Impl->MHCBodyAPI->CreateState();
 	State->Impl->MHCBodyAPI = Impl->MHCBodyAPI;
 	State->Impl->BodyTypeLegacyIndexMap = Impl->BodyTypeLegacyIndexMap;
+	State->Impl->RegionIndices = Impl->RegionIndices;
 	State->Impl->StateCS = &(Impl->StateCS);
 
 	return State;
@@ -276,6 +299,40 @@ FVector3f FMetaHumanCharacterBodyIdentity::FState::GetVertex(const TArray<FVecto
 	}
 	ensure(Impl->MHCBodyAPI->GetVertex(InDNAMeshIndex, DataPtr, InDNAVertexIndex, Out));
 	return FVector3f{ Out[0], Out[2], Out[1] };
+}
+
+TArray<FVector3f> FMetaHumanCharacterBodyIdentity::FState::GetRegionGizmos() const
+{
+	TArray<FVector3f> Out;
+	Out.AddUninitialized(Impl->MHCBodyAPI->NumGizmos());
+	ensure(Impl->MHCBodyAPI->EvaluateGizmos(*(Impl->MHCBodyState), (float*)Out.GetData()));
+
+	for (int32 I = 0; I < Out.Num(); ++I)
+	{
+		Out[I] = FVector3f{ Out[I].X, Out[I].Z, Out[I].Y };
+	}
+
+	return Out;
+}
+
+void FMetaHumanCharacterBodyIdentity::FState::BlendPresets(int32 InGizmoIndex, const TArray<TPair<float, const FState*>>& InStates)
+{
+	check(Impl->MHCBodyState);
+
+	if (InStates.Num() > 0)
+	{
+		std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::State> NewBodyShapeState = Impl->MHCBodyState->Clone();
+
+		std::vector<std::pair<float, const TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::State*>> InnerStates;
+		for (int32 PresetIndex = 0; PresetIndex < InStates.Num(); PresetIndex++)
+		{
+			std::pair<float, const TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::State*> Preset { InStates[PresetIndex].Key, InStates[PresetIndex].Value->Impl->MHCBodyState.get() };
+			InnerStates.emplace_back(Preset);
+		}
+		int32 RegionIndex = (InGizmoIndex == INDEX_NONE) ? -1 : Impl->RegionIndices[InGizmoIndex]; 
+		ensure(Impl->MHCBodyAPI->Blend(*NewBodyShapeState, RegionIndex, InnerStates,coretechlib::titan::api::MetaHumanCreatorBodyAPI::BodyAttribute::Both));
+		Impl->MHCBodyState = NewBodyShapeState;
+	}
 }
 
 int32 FMetaHumanCharacterBodyIdentity::FState::GetNumberOfConstraints() const

@@ -8,6 +8,7 @@
 #include <rig/RigGeometry.h>
 #include <rig/CombinedBodyJointLodMapping.h>
 #include <dna/BinaryStreamWriter.h>
+#include <nrr/MeshLandmarks.h>
 #include <nrr/VertexWeights.h>
 #include <carbon/io/JsonIO.h>
 #include <carbon/io/Utils.h>
@@ -33,7 +34,7 @@ struct MetaHumanCreatorBodyAPI::Private
     BodyShapeEditor ptr;
     std::vector<std::shared_ptr<const BodyGeometry<float>>> legacyBodies;
     std::vector<std::string> legacyBodiesNames;
-
+    std::vector<int> regionVertexIndices;
     std::vector<std::string> presetNames;
     std::map<std::string, std::shared_ptr<const State>> presetStates;
 
@@ -78,6 +79,25 @@ static std::map<std::string, std::vector<PhysicsVolumeDefinition>> LoadPhysicsVo
 
     return physicsVolumeDefinitions;
 }
+    
+static std::vector<int> LoadRegionVertexIndices(const std::string& RegionLandmarksPath, dna::Reader* CombinedBodyArchetypeDnaReader)
+{
+    std::vector<int> vertexIndices;
+    
+    const int meshIndex = 0;
+    auto rigGeometry = std::make_shared<RigGeometry<float>>();
+    TITAN_CHECK_OR_RETURN(rigGeometry->Init(CombinedBodyArchetypeDnaReader, true), {}, "cannot load rig geometry");
+    const std::string meshName = rigGeometry->GetMeshName(meshIndex);
+
+    auto meshLandmarks = std::make_shared<MeshLandmarks<float>>();
+    meshLandmarks->Load(RegionLandmarksPath, rigGeometry->GetMesh(meshName), meshName);
+
+    for (const auto& landmark : meshLandmarks->LandmarksBarycentricCoordinates())
+    {
+        vertexIndices.push_back(landmark.second.Index(0));
+    }
+    return vertexIndices;
+}
 
 MetaHumanCreatorBodyAPI::MetaHumanCreatorBodyAPI()
     : m(new Private())
@@ -113,6 +133,7 @@ std::shared_ptr<MetaHumanCreatorBodyAPI> MetaHumanCreatorBodyAPI::CreateMHCBodyA
                                                                                    const std::string& CombinedLodGenerationConfigPath,
                                                                                    const std::string& PhysicsBodiesConfigPath,
                                                                                    const std::string& PhysicsBodiesMaskPath,
+                                                                                   const std::string& RegionLandmarksPath,
                                                                                    int numThreads)
 {
     try
@@ -156,6 +177,7 @@ std::shared_ptr<MetaHumanCreatorBodyAPI> MetaHumanCreatorBodyAPI::CreateMHCBodyA
         APIInstance->m->ptr.Init(PCABodyModel, InCombinedBodyArchetypeDnaReader, jointMapping.GetJointMapping(), MaxSkinWeightsPerLod, CombinedLodGenerationData);
 
         APIInstance->m->physicsBodiesVolumes = LoadPhysicsVolumeDefinitions(PhysicsBodiesConfigPath, PhysicsBodiesMaskPath, InCombinedBodyArchetypeDnaReader->getVertexPositionCount(0));
+        APIInstance->m->regionVertexIndices = LoadRegionVertexIndices(RegionLandmarksPath, InCombinedBodyArchetypeDnaReader);
 
         APIInstance->m->presetNames.clear();
         APIInstance->m->presetStates.clear();
@@ -392,6 +414,39 @@ const std::vector<std::string>& MetaHumanCreatorBodyAPI::GetPresetNames() const
 const std::string& MetaHumanCreatorBodyAPI::PresetBodyName(int PresetBodyIndex) const
 {
     return m->presetNames[PresetBodyIndex];
+}
+
+int MetaHumanCreatorBodyAPI::NumGizmos() const
+{
+    return static_cast<int>(m->regionVertexIndices.size());
+}
+
+bool MetaHumanCreatorBodyAPI::EvaluateGizmos(const State& State, float* OutGizmos) const
+{
+    try
+    {
+        TITAN_RESET_ERROR;
+        Eigen::Map<const Eigen::Matrix3Xf> vertices(State.GetMesh(0).data(), 3, State.GetMesh(0).size());    	
+        Eigen::Map<Eigen::Matrix3Xf> outGizmos(OutGizmos, 3, NumGizmos());
+        for (int gizmoIndex = 0; gizmoIndex < (int)m->regionVertexIndices.size(); ++gizmoIndex)
+        {
+            const int vID = m->regionVertexIndices[gizmoIndex];
+            if (vID >= 0)
+            {
+                outGizmos.col(gizmoIndex) = vertices.col(vID);
+            }
+            else
+            {
+                outGizmos.col(gizmoIndex).setZero();
+            }
+        }
+        return true;
+    }
+    catch (const std::exception& e)
+    {
+        TITAN_HANDLE_EXCEPTION("failure to evaluate gizmos: {}", e.what());
+    }
+    return true;
 }
 
 const std::vector<std::string>& MetaHumanCreatorBodyAPI::GetRegionNames() const

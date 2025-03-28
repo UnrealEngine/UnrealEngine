@@ -110,6 +110,7 @@ void FMetaHumanCharacterEditorToolCommands::RegisterCommands()
 	UI_COMMAND(LoadBodyTools, "Body", "Body Editing Tools", EUserInterfaceActionType::RadioButton, FInputChord{});
 	UI_COMMAND(BeginBodyFitTool, "Body Fit", "Body Fit Tool", EUserInterfaceActionType::ToggleButton, FInputChord{});
 	UI_COMMAND(BeginLegacyBodyTool, "Legacy Body", "Legacy Body Tool", EUserInterfaceActionType::ToggleButton, FInputChord{});
+	UI_COMMAND(BeginBodyBlendTool, "Blend", "Tool for body blending", EUserInterfaceActionType::ToggleButton, FInputChord{});
 
 	UI_COMMAND(LoadMaterialsTools, "Materials", "Materials Editing Tools", EUserInterfaceActionType::RadioButton, FInputChord{});
 	UI_COMMAND(BeginSkinTool, "Skin", "Skin Edit", EUserInterfaceActionType::ToggleButton, FInputChord{});

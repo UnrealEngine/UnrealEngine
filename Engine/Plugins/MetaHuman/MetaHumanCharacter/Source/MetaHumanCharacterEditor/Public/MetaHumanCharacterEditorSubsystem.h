@@ -127,6 +127,9 @@ struct FMetaHumanCharacterEditorData
 	// Delegate called when the Face State changes
 	FSimpleMulticastDelegate OnFaceStateChangedDelegate;
 
+	// Delegate called when the Face State changes
+	FSimpleMulticastDelegate OnBodyStateChangedDelegate;
+
 	// Delegate used for Environment Lighting studio update.
 	FOnStudioEnvironmentChanged EnvironmentUpdateDelegate;
 	FOnStudioLightRotationChanged EnvironmentLightRotationChangedDelegate;
@@ -761,6 +764,13 @@ public:
 	*/
 	void CommitBodyState(TNotNull<UMetaHumanCharacter*> InCharacter, TSharedRef<const FMetaHumanCharacterBodyIdentity::FState> InState);
 
+	/** 
+	 * Returns a reference to a delegate that fires whenever the body editing state of the given character is modified.
+	 * 
+	 * May only be called if the Character is registered using TryAddObjectToEdit.
+	 */ 
+	FSimpleMulticastDelegate& OnBodyStateChanged(TNotNull<const UMetaHumanCharacter*> InCharacter);
+	
 	/**
 	 * Provides read-only access to the current body editing state.
 	 * 
@@ -785,6 +795,16 @@ public:
 	 * Sets a legacy body type on the body editing state
 	 */
 	void SetLegacyBodyType(TNotNull<const UMetaHumanCharacter*> InCharacter, EMetaHumanBodyType InBodyType);
+
+	/**
+	 * Returns the list of body region gizmo positions from the character's state
+	*/
+	[[nodiscard]] TArray<FVector3f> GetBodyGizmos(TNotNull<const UMetaHumanCharacter*> InCharacter) const;
+
+	/**
+	* Blends Face region though preset states.
+	*/
+	TArray<FVector3f> BlendBodyRegion(TNotNull<const UMetaHumanCharacter*> InCharacter, int32 InRegionIndex, const TSharedPtr<FMetaHumanCharacterBodyIdentity::FState> InStartState, const TArray<TSharedPtr<FMetaHumanCharacterBodyIdentity::FState>>& InPresetStates, TConstArrayView<float> InPresetWeights);
 
 	/** 
 	 * DEBUG ONLY
@@ -812,11 +832,6 @@ private:
 		bool bInUpdateNeutral);
 	
 	static void ApplyBodyState(TSharedRef<FMetaHumanCharacterEditorData> InCharacterData, TSharedRef<FMetaHumanCharacterBodyIdentity::FState> InState, EBodyMeshUpdateMode InUpdateMode);
-
-	/**
-	 * Updates the body mesh of the Character from the state stored in the character
-	 */
-	static void UpdateBodyMesh(TSharedRef<FMetaHumanCharacterEditorData> InCharacterData);
 
 	/**
 	* Utility function that invokes a callback for each valid MetaHuman Character Editor Actor registered against the given MetaHuman Character

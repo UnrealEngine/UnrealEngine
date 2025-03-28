@@ -198,6 +198,10 @@ void UMetaHumanCharacterEditorMode::RegisterModeTools()
 	LegacyBodyToolBuilder->ToolType = EMetaHumanCharacterBodyEditingTool::Legacy;
 	RegisterToolHelper(ToolCommands.BeginLegacyBodyTool, LegacyBodyToolBuilder);
 
+	UMetaHumanCharacterEditorBodyToolBuilder* BlendBodyToolBuilder = NewObject<UMetaHumanCharacterEditorBodyToolBuilder>(this);
+	BlendBodyToolBuilder->ToolType = EMetaHumanCharacterBodyEditingTool::Blend;
+	RegisterToolHelper(ToolCommands.BeginBodyBlendTool, BlendBodyToolBuilder);
+
 	// Materials Tools
 	UMetaHumanCharacterEditorSkinToolBuilder* SkinToolBuilder = NewObject<UMetaHumanCharacterEditorSkinToolBuilder>(this);
 	RegisterToolHelper(ToolCommands.BeginSkinTool, SkinToolBuilder);

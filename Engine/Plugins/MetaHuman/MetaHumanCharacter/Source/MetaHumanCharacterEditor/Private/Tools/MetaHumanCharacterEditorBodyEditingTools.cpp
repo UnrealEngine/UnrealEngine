@@ -90,6 +90,13 @@ UInteractiveTool* UMetaHumanCharacterEditorBodyToolBuilder::BuildTool(const FToo
 			LegacyBodyTool->SetTarget(Target);
 			return LegacyBodyTool;
 		}
+		case EMetaHumanCharacterBodyEditingTool::Blend:
+		{
+			UMetaHumanCharacterEditorBodyBlendTool* BlendTool = NewObject<UMetaHumanCharacterEditorBodyBlendTool>(InSceneState.ToolManager);
+			BlendTool->SetTarget(Target);
+			BlendTool->SetWorld(InSceneState.World);
+			return BlendTool;
+		}
 	}
 
 	return nullptr;
@@ -412,6 +419,133 @@ void UMetaHumanCharacterEditorLegacyBodyTool::OnBodyTypeChanged()
 
 	EMetaHumanBodyType LegacyBodyType = UMetaHumanCharacterEditorLegacyBodyToolProperties::GetMetaHumanBodyType(LegacyBodyProperties);
 	MetaHumanCharacterSubsystem->SetLegacyBodyType(MetaHumanCharacter, LegacyBodyType);
+}
+
+// -----------------------------------------------------
+// BodyStateChangeTransactor implementation ------------
+// -----------------------------------------------------
+
+FSimpleMulticastDelegate& UBodyStateChangeTransactor::GetStateChangedDelegate(UMetaHumanCharacter* InMetaHumanCharacter)
+{
+	UMetaHumanCharacterEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
+	return Subsystem->OnBodyStateChanged(InMetaHumanCharacter);
+}
+
+void UBodyStateChangeTransactor::StoreSetupState(UMetaHumanCharacter* InMetaHumanCharacter)
+{
+	UMetaHumanCharacterEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
+	OriginalState = Subsystem->CopyBodyState(InMetaHumanCharacter);
+}
+
+void UBodyStateChangeTransactor::CommitShutdownState(UInteractiveToolManager* InToolManager, UMetaHumanCharacter* InMetaHumanCharacter, EToolShutdownType InShutdownType, const FText& InCommandChangeDescription)
+{
+	// If BeginDragState is valid it means the user has made some changes so we create a transaction
+	// that can be reversed
+	if (BeginDragState.IsValid())
+	{
+		UMetaHumanCharacterEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
+
+		if (InShutdownType == EToolShutdownType::Accept)
+		{
+			Subsystem->CommitBodyState(InMetaHumanCharacter, Subsystem->GetBodyState(InMetaHumanCharacter));
+		}
+		else if (InShutdownType == EToolShutdownType::Cancel)
+		{
+			Subsystem->CommitBodyState(InMetaHumanCharacter, OriginalState.ToSharedRef());
+		}
+
+		const FText CommandChangeDescription = FText::Format(LOCTEXT("BodyEditingCommandChangeTransaction", "{0} {1}"),
+															 UEnum::GetDisplayValueAsText(InShutdownType),
+															 InCommandChangeDescription);
+
+		// Creates a command change that allows the user to revert back the state
+		TUniquePtr<FMetaHumanCharacterEditorBodyToolCommandChange> CommandChange = MakeUnique<FMetaHumanCharacterEditorBodyToolCommandChange>(BeginDragState.ToSharedRef(), Subsystem->CopyBodyState(InMetaHumanCharacter), InToolManager);
+		InToolManager->GetContextTransactionsAPI()->AppendChange(InMetaHumanCharacter, MoveTemp(CommandChange), CommandChangeDescription);
+	}
+
+}
+	
+void UBodyStateChangeTransactor::StoreBeginDragState(UMetaHumanCharacter* InMetaHumanCharacter)
+{
+	// Stores the face state when the drag start to allow it to be undone while the tool is active
+	UMetaHumanCharacterEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
+	BeginDragState = Subsystem->CopyBodyState(InMetaHumanCharacter);
+}
+
+void UBodyStateChangeTransactor::CommitEndDragState(UInteractiveToolManager* InToolManager, UMetaHumanCharacter* InMetaHumanCharacter, const FText& InCommandChangeDescription)
+{
+	UMetaHumanCharacterEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
+	TUniquePtr<FMetaHumanCharacterEditorBodyToolCommandChange> CommandChange = MakeUnique<FMetaHumanCharacterEditorBodyToolCommandChange>(
+		BeginDragState.ToSharedRef(), 
+		Subsystem->CopyBodyState(InMetaHumanCharacter), 
+		InToolManager);
+
+	InToolManager->GetContextTransactionsAPI()->AppendChange(InMetaHumanCharacter, MoveTemp(CommandChange), InCommandChangeDescription);
+}
+
+TSharedRef<FMetaHumanCharacterBodyIdentity::FState> UBodyStateChangeTransactor::GetBeginDragState() const
+{
+	return BeginDragState.ToSharedRef();
+}
+
+// -----------------------------------------------------
+// BodyBlendTool implementation ------------------------
+// -----------------------------------------------------
+
+void UMetaHumanCharacterEditorBodyBlendTool::InitStateChangeTransactor()
+{
+	UBodyStateChangeTransactor* BodyStateChangeTransactor = NewObject<UBodyStateChangeTransactor>(this);
+	if (BodyStateChangeTransactor && BodyStateChangeTransactor->GetClass()->ImplementsInterface(UMeshStateChangeTransactorInterface::StaticClass()))
+	{
+		MeshStateChangeTransactor.SetInterface(Cast<IMeshStateChangeTransactorInterface>(BodyStateChangeTransactor));
+		MeshStateChangeTransactor.SetObject(BodyStateChangeTransactor);
+	}
+}
+
+const FText UMetaHumanCharacterEditorBodyBlendTool::GetDescription() const
+{
+	return LOCTEXT("BodyBlendToolName", "Blend");
+}
+
+const FText UMetaHumanCharacterEditorBodyBlendTool::GetCommandChangeDescription() const
+{
+	return LOCTEXT("BodyBlendToolCommandChange", "Body Blend Tool");
+}
+
+const FText UMetaHumanCharacterEditorBodyBlendTool::GetCommandChangeIntermediateDescription() const
+{
+	return LOCTEXT("BodyBlendToolIntermediateCommandChange", "Move Body Blend Manipulator");
+}
+
+float UMetaHumanCharacterEditorBodyBlendTool::GetManipulatorScale() const
+{
+	return 0.006f;
+}
+
+float UMetaHumanCharacterEditorBodyBlendTool::GetAncestryCircleRadius() const
+{
+	return 9.f;
+}
+
+TArray<FVector3f> UMetaHumanCharacterEditorBodyBlendTool::GetManipulatorPositions()
+{
+	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterEditorSubsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
+	return MetaHumanCharacterEditorSubsystem->GetBodyGizmos(MetaHumanCharacter);
+}
+
+TArray<FVector3f> UMetaHumanCharacterEditorBodyBlendTool::BlendPresets(int32 InManipulatorIndex, const TArray<float>& Weights)
+{
+	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterEditorSubsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
+	TSharedRef<FMetaHumanCharacterBodyIdentity::FState> BeginDragState = Cast<UBodyStateChangeTransactor>(MeshStateChangeTransactor.GetObject())->GetBeginDragState();
+	return MetaHumanCharacterEditorSubsystem->BlendBodyRegion(MetaHumanCharacter, InManipulatorIndex, BeginDragState, PresetStates, Weights);
+}
+
+void UMetaHumanCharacterEditorBodyBlendTool::AddMetaHumanCharacterPreset(UMetaHumanCharacter* InCharacterPreset)
+{
+	UMetaHumanCharacterEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
+	TSharedPtr<FMetaHumanCharacterBodyIdentity::FState> PresetState = Subsystem->CopyBodyState(MetaHumanCharacter);
+	PresetState->Deserialize(InCharacterPreset->GetBodyStateData());
+	PresetStates.Add(PresetState);
 }
 
 #undef LOCTEXT_NAMESPACE

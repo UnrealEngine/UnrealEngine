@@ -75,6 +75,12 @@ public:
 	/** Get vertex in UE coordinate system for a specific dna mesh and dna vertex index */
 	FVector3f GetVertex(const TArray<FVector3f>& InVertices, int32 InDNAMeshIndex, int32 InDNAVertexIndex) const;
 
+	/** Get gizmo positions used for blending regions */
+	TArray<FVector3f> GetRegionGizmos() const;
+
+	/** Blend region based on preset weights */
+	void BlendPresets(int32 InGizmoIndex, const TArray<TPair<float, const FState*>>& InStates);
+
 	/** Get the number of constraints from the model */
 	int32 GetNumberOfConstraints() const;
 

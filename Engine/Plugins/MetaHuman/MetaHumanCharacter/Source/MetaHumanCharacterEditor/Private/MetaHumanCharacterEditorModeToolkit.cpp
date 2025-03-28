@@ -275,7 +275,7 @@ TSharedRef<SWidget> FMetaHumanCharacterEditorModeToolkit::CreateToolView(UIntera
 	{
 		return SNew(SMetaHumanCharacterEditorPresetsToolView, PresetsTool);
 	}
-	else if (UMetaHumanCharacterEditorFaceBlendTool* BlendTool = Cast<UMetaHumanCharacterEditorFaceBlendTool>(Tool))
+	else if (UMetaHumanCharacterEditorMeshBlendTool* BlendTool = Cast<UMetaHumanCharacterEditorMeshBlendTool>(Tool))
 	{
 		return SNew(SMetaHumanCharacterEditorHeadBlendToolView, BlendTool);
 	}
@@ -540,7 +540,8 @@ void FMetaHumanCharacterEditorModeToolkit::RegisterPalettes()
 	const TArray<TSharedPtr<FUICommandInfo>> BodyCommands =
 	{
 		Commands.BeginBodyFitTool,
-		Commands.BeginLegacyBodyTool
+		Commands.BeginLegacyBodyTool,
+		Commands.BeginBodyBlendTool
 	};
 	ToolkitBuilder->AddPalette(MakeShared<FToolPalette>(Commands.LoadBodyTools, BodyCommands));
 

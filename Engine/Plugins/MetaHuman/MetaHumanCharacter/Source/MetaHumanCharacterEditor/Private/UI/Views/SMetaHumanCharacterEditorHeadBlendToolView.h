@@ -5,7 +5,7 @@
 #include "SMetaHumanCharacterEditorToolView.h"
 
 class SMetaHumanCharacterEditorBlendToolPanel;
-class UMetaHumanCharacterEditorFaceBlendTool;
+class UMetaHumanCharacterEditorMeshBlendTool;
 
 /** View for displaying the Head Blend Tool in the MetahHumanCharacter editor */
 class SMetaHumanCharacterEditorHeadBlendToolView
@@ -18,7 +18,7 @@ public:
 	SLATE_END_ARGS()
 
 	/** Constructs the widget */
-	void Construct(const FArguments& InArgs, UMetaHumanCharacterEditorFaceBlendTool* InTool);
+	void Construct(const FArguments& InArgs, UMetaHumanCharacterEditorMeshBlendTool* InTool);
 
 protected:
 	//~ Begin SMetaHumanCharacterEditorToolView interface

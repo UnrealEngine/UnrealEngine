@@ -92,6 +92,7 @@ public:
 	TSharedPtr<FUICommandInfo> LoadBodyTools;
 	TSharedPtr<FUICommandInfo> BeginBodyFitTool;
 	TSharedPtr<FUICommandInfo> BeginLegacyBodyTool;
+	TSharedPtr<FUICommandInfo> BeginBodyBlendTool;
 
 	// Materials tools
 	TSharedPtr<FUICommandInfo> LoadMaterialsTools;

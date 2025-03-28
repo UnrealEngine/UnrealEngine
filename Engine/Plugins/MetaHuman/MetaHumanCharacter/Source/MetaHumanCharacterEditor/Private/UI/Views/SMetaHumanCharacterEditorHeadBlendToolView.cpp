@@ -2,6 +2,7 @@
 
 #include "SMetaHumanCharacterEditorHeadBlendToolView.h"
 
+#include "Tools/MetaHumanCharacterEditorMeshEditingTools.h"
 #include "Tools/MetaHumanCharacterEditorFaceEditingTools.h"
 #include "UI/Widgets/SMetaHumanCharacterEditorBlendToolPanel.h"
 #include "UI/Widgets/SMetaHumanCharacterEditorToolPanel.h"
@@ -12,14 +13,14 @@
 
 #define LOCTEXT_NAMESPACE "SMetaHumanCharacterEditorBlendToolView"
 
-void SMetaHumanCharacterEditorHeadBlendToolView::Construct(const FArguments& InArgs, UMetaHumanCharacterEditorFaceBlendTool* InTool)
+void SMetaHumanCharacterEditorHeadBlendToolView::Construct(const FArguments& InArgs, UMetaHumanCharacterEditorMeshBlendTool* InTool)
 {
 	SMetaHumanCharacterEditorToolView::Construct(SMetaHumanCharacterEditorToolView::FArguments(), InTool);
 }
 
 UInteractiveToolPropertySet* SMetaHumanCharacterEditorHeadBlendToolView::GetToolProperties() const
 {
-	const UMetaHumanCharacterEditorFaceBlendTool* BlendTool = Cast<UMetaHumanCharacterEditorFaceBlendTool>(Tool);
+	const UMetaHumanCharacterEditorMeshBlendTool* BlendTool = Cast<UMetaHumanCharacterEditorMeshBlendTool>(Tool);
 	return IsValid(BlendTool) ? BlendTool->GetBlendToolProperties() : nullptr;
 }
 
@@ -44,8 +45,8 @@ void SMetaHumanCharacterEditorHeadBlendToolView::MakeToolView()
 
 TSharedRef<SWidget> SMetaHumanCharacterEditorHeadBlendToolView::CreateHeadBlendToolViewBlendPanelSection()
 {
-	UMetaHumanCharacterEditorFaceBlendToolProperties* FaceBlendToolProperties = Cast<UMetaHumanCharacterEditorFaceBlendToolProperties>(GetToolProperties());
-	FProperty* BlendAllRegionsProperty = UMetaHumanCharacterEditorFaceBlendToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorFaceBlendToolProperties, bBlendAllRegions));
+	UMetaHumanCharacterEditorMeshBlendToolProperties* BlendToolProperties = Cast<UMetaHumanCharacterEditorMeshBlendToolProperties>(GetToolProperties());
+	FProperty* BlendAllRegionsProperty = UMetaHumanCharacterEditorMeshBlendToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshBlendToolProperties, bBlendAllRegions));
 
 	const TSharedRef<SWidget> BlendToolSectionWidget =
 		SNew(SMetaHumanCharacterEditorToolPanel)
@@ -71,7 +72,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorHeadBlendToolView::CreateHeadBlendT
 			.Padding(2.f, 0.f)
 			.AutoHeight()
 			[
-				CreatePropertyCheckBoxWidget(TEXT("Blend all regions"), BlendAllRegionsProperty, FaceBlendToolProperties)
+				CreatePropertyCheckBoxWidget(TEXT("Blend all regions"), BlendAllRegionsProperty, BlendToolProperties)
 			]
 		];
 
@@ -81,7 +82,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorHeadBlendToolView::CreateHeadBlendT
 void SMetaHumanCharacterEditorHeadBlendToolView::OnBlendToolItemDropped(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
 {
 	// TODO: implementing the logic to work when an item is dropped in the blend tool
-	UMetaHumanCharacterEditorFaceBlendTool* BlendTool = Cast<UMetaHumanCharacterEditorFaceBlendTool>(Tool);
+	UMetaHumanCharacterEditorMeshBlendTool* BlendTool = Cast<UMetaHumanCharacterEditorMeshBlendTool>(Tool);
 	TSharedPtr<FAssetDragDropOp> AssetDragDropOperation = DragDropEvent.GetOperationAs<FAssetDragDropOp>();
 	if (AssetDragDropOperation.IsValid())
 	{
