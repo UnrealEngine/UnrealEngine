@@ -11,6 +11,7 @@
 #include "NiagaraSystemInstance.h"
 #include "RenderGraphBuilder.h"
 #include "RHIStaticStates.h"
+#include "RenderGraphUtils.h"
 #include "ShaderCompilerCore.h"
 #include "TextureResource.h"
 
@@ -453,6 +454,7 @@ void UNiagaraDataInterfaceTexture::SetShaderParameters(const FNiagaraDataInterfa
 {
 	FNiagaraDataInterfaceProxyTexture& TextureProxy = Context.GetProxy<FNiagaraDataInterfaceProxyTexture>();
 	FNDITextureInstanceData_RenderThread* InstanceData = TextureProxy.InstanceData_RT.Find(Context.GetSystemInstanceID());
+	FRDGBuilder& GraphBuilder = Context.GetGraphBuilder();
 
 	FShaderParameters* Parameters = Context.GetParameterNestedStruct<FShaderParameters>();
 	if (InstanceData && InstanceData->TextureReferenceRHI.IsValid())
@@ -468,16 +470,19 @@ void UNiagaraDataInterfaceTexture::SetShaderParameters(const FNiagaraDataInterfa
 				FTextureRHIRef ResolvedTextureRHI = InstanceData->TextureReferenceRHI->GetReferencedTexture();
 				if (ResolvedTextureRHI.IsValid())
 				{
-					InstanceData->TransientRDGTexture = Context.GetGraphBuilder().FindExternalTexture(ResolvedTextureRHI);
+					InstanceData->TransientRDGTexture = GraphBuilder.FindExternalTexture(ResolvedTextureRHI);
 					if (InstanceData->TransientRDGTexture == nullptr)
 					{
-						InstanceData->TransientRDGTexture = Context.GetGraphBuilder().RegisterExternalTexture(CreateRenderTarget(ResolvedTextureRHI, TEXT("NiagaraTexture2D")));
+						InstanceData->TransientRDGTexture = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(ResolvedTextureRHI, TEXT("NiagaraTexture2D")));
+
+						GraphBuilder.UseInternalAccessMode(InstanceData->TransientRDGTexture);
+						Context.GetRDGExternalAccessQueue().Add(InstanceData->TransientRDGTexture);
 					}
 					RDGTexture = InstanceData->TransientRDGTexture;
 				}
 			}
 
-			Parameters->Texture = RDGTexture ? RDGTexture : Context.GetComputeDispatchInterface().GetBlackTexture(Context.GetGraphBuilder(), ETextureDimension::Texture2D);
+			Parameters->Texture = RDGTexture ? RDGTexture : Context.GetComputeDispatchInterface().GetBlackTexture(GraphBuilder, ETextureDimension::Texture2D);
 		}
 	}
 	else
@@ -485,7 +490,7 @@ void UNiagaraDataInterfaceTexture::SetShaderParameters(const FNiagaraDataInterfa
 		Parameters->TextureSize = FIntPoint(0, 0);
 		Parameters->MipLevels = 0;
 		Parameters->TextureSampler = TStaticSamplerState<SF_Point>::GetRHI();
-		Parameters->Texture = Context.GetComputeDispatchInterface().GetBlackTexture(Context.GetGraphBuilder(), ETextureDimension::Texture2D);
+		Parameters->Texture = Context.GetComputeDispatchInterface().GetBlackTexture(GraphBuilder, ETextureDimension::Texture2D);
 	}
 }
 

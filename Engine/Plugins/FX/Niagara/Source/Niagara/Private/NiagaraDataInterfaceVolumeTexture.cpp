@@ -9,6 +9,7 @@
 #include "Engine/VolumeTexture.h"
 #include "RenderGraphBuilder.h"
 #include "RHIStaticStates.h"
+#include "RenderGraphUtils.h"
 #include "ShaderCompilerCore.h"
 #include "TextureResource.h"
 
@@ -304,6 +305,7 @@ void UNiagaraDataInterfaceVolumeTexture::SetShaderParameters(const FNiagaraDataI
 {
 	FNiagaraDataInterfaceProxyVolumeTexture& TextureProxy = Context.GetProxy<FNiagaraDataInterfaceProxyVolumeTexture>();
 	FNDIVolumeTextureInstanceData_RenderThread* InstanceData = TextureProxy.InstanceData_RT.Find(Context.GetSystemInstanceID());
+	FRDGBuilder& GraphBuilder = Context.GetGraphBuilder();
 
 	FShaderParameters* Parameters = Context.GetParameterNestedStruct<FShaderParameters>();
 	if (InstanceData && InstanceData->TextureReferenceRHI.IsValid())
@@ -318,23 +320,26 @@ void UNiagaraDataInterfaceVolumeTexture::SetShaderParameters(const FNiagaraDataI
 				FTextureRHIRef ResolvedTextureRHI = InstanceData->TextureReferenceRHI->GetReferencedTexture();
 				if (ResolvedTextureRHI.IsValid())
 				{
-					InstanceData->TransientRDGTexture = Context.GetGraphBuilder().FindExternalTexture(ResolvedTextureRHI);
+					InstanceData->TransientRDGTexture = GraphBuilder.FindExternalTexture(ResolvedTextureRHI);
 					if (InstanceData->TransientRDGTexture == nullptr)
 					{
-						InstanceData->TransientRDGTexture = Context.GetGraphBuilder().RegisterExternalTexture(CreateRenderTarget(ResolvedTextureRHI, TEXT("NiagaraTextureVolume")));
+						InstanceData->TransientRDGTexture = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(ResolvedTextureRHI, TEXT("NiagaraTextureVolume")));
+
+						GraphBuilder.UseInternalAccessMode(InstanceData->TransientRDGTexture);
+						Context.GetRDGExternalAccessQueue().Add(InstanceData->TransientRDGTexture);
 					}
 					RDGTexture = InstanceData->TransientRDGTexture;
 				}
 			}
 
-			Parameters->Texture = RDGTexture ? RDGTexture : Context.GetComputeDispatchInterface().GetBlackTexture(Context.GetGraphBuilder(), ETextureDimension::Texture3D);
+			Parameters->Texture = RDGTexture ? RDGTexture : Context.GetComputeDispatchInterface().GetBlackTexture(GraphBuilder, ETextureDimension::Texture3D);
 		}
 	}
 	else
 	{
 		Parameters->TextureSize = FVector3f::ZeroVector;
 		Parameters->TextureSampler = TStaticSamplerState<SF_Point>::GetRHI();
-		Parameters->Texture = Context.GetComputeDispatchInterface().GetBlackTexture(Context.GetGraphBuilder(), ETextureDimension::Texture3D);
+		Parameters->Texture = Context.GetComputeDispatchInterface().GetBlackTexture(GraphBuilder, ETextureDimension::Texture3D);
 	}
 }
 
