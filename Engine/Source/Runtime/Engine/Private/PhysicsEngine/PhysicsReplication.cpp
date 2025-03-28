@@ -104,6 +104,8 @@ namespace PhysicsReplicationCVars
 
 	namespace ResimulationCVars
 	{
+		extern bool bApplyPredictiveInterpolationWhenBehindServer;
+
 		bool bRuntimeCorrectionEnabled = false;
 		static FAutoConsoleVariableRef CVarResimRuntimeCorrectionEnabled(TEXT("np2.Resim.RuntimeCorrectionEnabled"), bRuntimeCorrectionEnabled, TEXT("Apply positional and rotational runtime corrections while within resim trigger distance."));
 
@@ -1060,6 +1062,7 @@ void FPhysicsReplicationAsync::UpdateAsyncTarget(const FPhysicsRepAsyncInputData
 		Target->PrevLinVel = Input.TargetState.LinVel;
 		Target->RepModeOverride = Input.RepMode;
 	}
+	check(Target);
 
 	/** Target Update Description
 	* @param Input = incoming state target for replication.
@@ -1135,6 +1138,9 @@ void FPhysicsReplicationAsync::UpdateAsyncTarget(const FPhysicsRepAsyncInputData
 
 		// Apply full Replication LOD on received target
 		ApplyPhysicsReplicationLOD(Input.PhysicsObject, *Target, EPhysicsReplicationLODFlags::LODFlag_All);
+
+		// Check if target is valid to use for resimulation and perform actions if not
+		CheckTargetResimValidity(*Target);
 
 		if (Target->RepMode == EPhysicsReplicationMode::PredictiveInterpolation)
 		{
@@ -1327,6 +1333,48 @@ void FPhysicsReplicationAsync::ApplyTargetStatesAsync(const float DeltaSeconds)
 			RemoveTargetHelper(Itr, RigidHandle);
 		}
 	}
+}
+
+void FPhysicsReplicationAsync::CheckTargetResimValidity(FReplicatedPhysicsTargetAsync& Target)
+{
+	if (Target.RepMode != EPhysicsReplicationMode::Resimulation)
+	{
+		return;
+	}
+
+	Chaos::FPBDRigidsSolver* RigidsSolver = static_cast<Chaos::FPBDRigidsSolver*>(GetSolver());
+	if (RigidsSolver == nullptr)
+	{
+		return;
+	}
+
+	Chaos::FRewindData* RewindData = RigidsSolver->GetRewindData();
+	if (RewindData == nullptr)
+	{
+		return;
+	}
+
+	const int32 LocalFrame = Target.ServerFrame - Target.FrameOffset;
+	if (!RewindData->IsFrameWithinRewindHistory(LocalFrame))
+	{
+		if (LocalFrame < RewindData->GetEarliestFrame_Internal())
+		{
+			// Client is far ahead of the server, switch over to Predictive Interpolation since it can't use incoming target states from the server to perform resimulations with
+
+			Target.RepMode = EPhysicsReplicationMode::PredictiveInterpolation;
+		}
+		else if (PhysicsReplicationCVars::ResimulationCVars::bApplyPredictiveInterpolationWhenBehindServer)
+		{
+			/** NOTE: If the server is ahead of the client we receive target states for frames we have not yet simulated on the client, target states are stored in FRewindData still though.
+			* If PhysicsReplicationCVars::ResimulationCVars::bApplyPredictiveInterpolationWhenBehindServer is true switch over to using PredictiveInterpolation temporarily.
+			* else FRewindData::CompareTargetsToLastFrame will check for already cached targets to resim with when the server has simulated the corresponding frame */
+
+			Target.RepMode = EPhysicsReplicationMode::PredictiveInterpolation;
+		}
+
+		UE_LOG(LogPhysics, Warning, TEXT("FPhysicsReplication received target frame (%d) out of rewind data bounds (%d, %d) - %s - Target will use EPhysicsReplicationMode: %s"),
+			LocalFrame, RewindData->GetEarliestFrame_Internal(), RewindData->CurrentFrame(), (LocalFrame < RewindData->GetEarliestFrame_Internal()) ? TEXT("Client is far ahead of the server, server might be dropping frames.") : TEXT("Client is behind the server, client might be dropping frames."), *UEnum::GetValueAsString(Target.RepMode));
+	}	
 }
 
 void FPhysicsReplicationAsync::ApplyPhysicsReplicationLOD(Chaos::FConstPhysicsObjectHandle PhysicsObjectHandle, FReplicatedPhysicsTargetAsync& Target, const uint32 LODFLags)
@@ -2117,13 +2165,8 @@ bool FPhysicsReplicationAsync::ResimulationReplication(Chaos::FPBDRigidParticleH
 
 	const int32 LocalFrame = Target.ServerFrame - Target.FrameOffset;
 
-	if (LocalFrame >= RewindData->CurrentFrame() || LocalFrame < RewindData->GetEarliestFrame_Internal())
+	if (!RewindData->IsFrameWithinRewindHistory(LocalFrame))
 	{
-		if (LocalFrame > 0 && (RewindData->CurrentFrame() - RewindData->GetEarliestFrame_Internal()) == RewindData->Capacity())
-		{
-			UE_LOG(LogPhysics, Warning, TEXT("FPhysicsReplication::ResimulationReplication target frame (%d) out of rewind data bounds (%d,%d)"),
-				LocalFrame, RewindData->GetEarliestFrame_Internal(), RewindData->CurrentFrame());
-		}
 		return true;
 	}
 

@@ -305,46 +305,43 @@ const int32 FRewindData::CompareTargetsToLastFrame()
 	for (FDirtyParticleInfo& DirtyParticleInfo : DirtyParticles)
 	{
 		// TODO: Only iterate source target states, i.e. states that are not predicted/interpolated to fill in gaps
-		FGeometryParticleHandle* PTParticle = DirtyParticleInfo.GetObjectPtr();
-		if (PTParticle)
+		
+		FGeometryParticleStateBase& History = DirtyParticleInfo.GetHistory();
+		if ((bCompareX || bCompareR) && !History.TargetPositions.IsEmpty())
 		{
-			FGeometryParticleStateBase& History = DirtyParticleInfo.GetHistory();
-			if ((bCompareX || bCompareR) && !History.TargetPositions.IsEmpty())
+			// Compare with particle for this frame and mark resim if needed from CurrentFrame()
+			if (const FParticlePositionRotation* TargetState = History.TargetPositions.Read(FrameAndPhase, PropertiesPool))
 			{
-				// Compare with particle for this frame and mark resim if needed from CurrentFrame()
-				if (const FParticlePositionRotation* TargetState = History.TargetPositions.Read(FrameAndPhase, PropertiesPool))
+				if (const FParticlePositionRotation* PastState = History.ParticlePositionRotation.Read(FrameAndPhase, PropertiesPool))
 				{
-					if (const FParticlePositionRotation* PastState = History.ParticlePositionRotation.Read(FrameAndPhase, PropertiesPool))
+					if (bCompareX)
 					{
-						if (bCompareX)
-						{
-							ShouldTriggerResim |= FRewindData::CheckVectorThreshold(TargetState->GetX(), PastState->GetX(), FPhysicsSolverBase::GetResimulationErrorPositionThreshold()); // TODO: Take per actor settings into consideration via NetworkPhysicsSettingsComponent
-						}
+						ShouldTriggerResim |= FRewindData::CheckVectorThreshold(TargetState->GetX(), PastState->GetX(), FPhysicsSolverBase::GetResimulationErrorPositionThreshold()); // TODO: Take per actor settings into consideration via NetworkPhysicsSettingsComponent
+					}
 
-						if (bCompareR)
-						{
-							ShouldTriggerResim |= FRewindData::CheckQuaternionThreshold(TargetState->GetR(), PastState->GetR(), FPhysicsSolverBase::GetResimulationErrorRotationThreshold()); // TODO: Take per actor settings into consideration via NetworkPhysicsSettingsComponent
-						}
+					if (bCompareR)
+					{
+						ShouldTriggerResim |= FRewindData::CheckQuaternionThreshold(TargetState->GetR(), PastState->GetR(), FPhysicsSolverBase::GetResimulationErrorRotationThreshold()); // TODO: Take per actor settings into consideration via NetworkPhysicsSettingsComponent
 					}
 				}
 			}
+		}
 
-			if (!ShouldTriggerResim && (bCompareV || bCompareW) && !History.TargetVelocities.IsEmpty())
+		if (!ShouldTriggerResim && (bCompareV || bCompareW) && !History.TargetVelocities.IsEmpty())
+		{
+			// Compare with particle for this frame and mark resim if needed from CurrentFrame()
+			if (const FParticleVelocities* TargetState = History.TargetVelocities.Read(FrameAndPhase, PropertiesPool))
 			{
-				// Compare with particle for this frame and mark resim if needed from CurrentFrame()
-				if (const FParticleVelocities* TargetState = History.TargetVelocities.Read(FrameAndPhase, PropertiesPool))
+				if (const FParticleVelocities* PastState = History.Velocities.Read(FrameAndPhase, PropertiesPool))
 				{
-					if (const FParticleVelocities* PastState = History.Velocities.Read(FrameAndPhase, PropertiesPool))
+					if (bCompareV)
 					{
-						if (bCompareV)
-						{
-							ShouldTriggerResim |= FRewindData::CheckVectorThreshold(TargetState->GetV(), PastState->GetV(), FPhysicsSolverBase::GetResimulationErrorLinearVelocityThreshold()); // TODO: Take per actor settings into consideration via NetworkPhysicsSettingsComponent
-						}
+						ShouldTriggerResim |= FRewindData::CheckVectorThreshold(TargetState->GetV(), PastState->GetV(), FPhysicsSolverBase::GetResimulationErrorLinearVelocityThreshold()); // TODO: Take per actor settings into consideration via NetworkPhysicsSettingsComponent
+					}
 
-						if (bCompareW)
-						{
-							ShouldTriggerResim |= FRewindData::CheckVectorThreshold(TargetState->GetW(), PastState->GetW(), FPhysicsSolverBase::GetResimulationErrorAngularVelocityThreshold()); // TODO: Take per actor settings into consideration via NetworkPhysicsSettingsComponent
-						}
+					if (bCompareW)
+					{
+						ShouldTriggerResim |= FRewindData::CheckVectorThreshold(TargetState->GetW(), PastState->GetW(), FPhysicsSolverBase::GetResimulationErrorAngularVelocityThreshold()); // TODO: Take per actor settings into consideration via NetworkPhysicsSettingsComponent
 					}
 				}
 			}
