@@ -216,10 +216,11 @@ void SLiveLinkHubPlaybackWidget::Construct(const FArguments& InArgs)
 				]
 			]
 			+ SHorizontalBox::Slot()
+			.Padding(FMargin(12.0, 0.0, 0.0, 0.0))
 			.AutoWidth()
 			[
 				SNew(SButton)
-				.ButtonStyle(LiveLinkStyle, "LiveLinkHub.EjectButton")
+				.ButtonStyle(FAppStyle::Get(), "Animation.PlayControlsButton")
 				.ContentPadding(FMargin(2.0f))
 				.OnClicked(this, &SLiveLinkHubPlaybackWidget::OnExitPlaybackPressed)
 				.ToolTipText(LOCTEXT("EjectButtonToolTip", "Exit Playback"))
