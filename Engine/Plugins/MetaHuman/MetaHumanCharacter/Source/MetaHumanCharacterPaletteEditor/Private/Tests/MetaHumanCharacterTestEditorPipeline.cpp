@@ -2,12 +2,15 @@
 
 #include "MetaHumanCharacterTestEditorPipeline.h"
 
+#include "MetaHumanWardrobeItem.h"
 #include "Tests/MetaHumanCharacterTestPipeline.h"
 
 #include "AssetRegistry/AssetData.h"
 
-void UMetaHumanCharacterTestEditorPipeline::BuildCharacterPaletteForPlatform(
-	UMetaHumanCharacterPalette* CharacterPalette,
+void UMetaHumanCharacterTestEditorPipeline::BuildCollection(
+	TNotNull<UMetaHumanCollection*> Collection,
+	const TArray<FMetaHumanPaletteItemPath>& ItemsToExclude,
+	const FInstancedStruct& BuildInput,
 	EMetaHumanCharacterPaletteBuildQuality Quality,
 	ITargetPlatform* TargetPlatform,
 	const FOnBuildComplete& OnComplete) const
@@ -17,19 +20,27 @@ void UMetaHumanCharacterTestEditorPipeline::BuildCharacterPaletteForPlatform(
 	unimplemented();
 }
 
-void UMetaHumanCharacterTestEditorPipeline::UnpackCharacterPaletteAssets(UMetaHumanCharacterPalette* CharacterPalette, const FOnUnpackComplete& OnComplete) const
+void UMetaHumanCharacterTestEditorPipeline::UnpackCharacterPaletteAssets(UMetaHumanCollection* CharacterPalette, const FOnUnpackComplete& OnComplete) const
 {
 	unimplemented();
 }
 
-TSharedRef<FMetaHumanCharacterPaletteItem> UMetaHumanCharacterTestEditorPipeline::MakePartFromAsset(FName SlotName, const FAssetData& Asset) const
+TSharedRef<FMetaHumanCharacterPaletteItem> UMetaHumanCharacterTestEditorPipeline::MakePartFromAsset(FName SlotName, const FAssetData& Asset, UObject* OuterForWardrobeItem) const
 {
+	UMetaHumanWardrobeItem* WardrobeItem = NewObject<UMetaHumanWardrobeItem>(OuterForWardrobeItem);
+	WardrobeItem->PrincipalAsset = Asset.GetAsset();
+
 	TSharedRef<FMetaHumanCharacterPaletteItem> Result = MakeShared<FMetaHumanCharacterPaletteItem>();
 
-	Result->PrincipalAsset = Asset.GetAsset();
+	Result->WardrobeItem = WardrobeItem;
 	Result->SlotName = SlotName;
 
 	return Result;
+}
+
+TNotNull<const UMetaHumanCharacterEditorPipelineSpecification*> UMetaHumanCharacterTestEditorPipeline::GetSpecification() const
+{
+	return GetDefault<UMetaHumanCharacterEditorPipelineSpecification>();
 }
 
 TSubclassOf<AActor> UMetaHumanCharacterTestEditorPipeline::GetEditorActorClass() const
@@ -38,7 +49,7 @@ TSubclassOf<AActor> UMetaHumanCharacterTestEditorPipeline::GetEditorActorClass()
 	return nullptr;
 }
 
-bool UMetaHumanCharacterTestEditorPipeline::ShouldGeneratePaletteAndInstanceAssets() const
+bool UMetaHumanCharacterTestEditorPipeline::ShouldGenerateCollectionAndInstanceAssets() const
 {
 	return true;
 }

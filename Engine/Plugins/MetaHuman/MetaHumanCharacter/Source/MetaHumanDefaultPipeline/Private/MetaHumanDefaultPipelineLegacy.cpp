@@ -2,6 +2,8 @@
 
 #include "MetaHumanDefaultPipelineLegacy.h"
 
+#include "MetaHumanCollectionEditorPipeline.h"
+
 #include "GameFramework/Actor.h"
 
 #if WITH_EDITOR
@@ -9,15 +11,15 @@ void UMetaHumanDefaultPipelineLegacy::SetDefaultEditorPipeline()
 {
 	EditorPipeline = nullptr;
 
-	const TSoftClassPtr<UMetaHumanCharacterEditorPipeline> SoftEditorPipelineClass(FSoftObjectPath(TEXT("/Script/MetaHumanDefaultEditorPipeline.MetaHumanDefaultEditorPipelineLegacy")));
-	const TSubclassOf<UMetaHumanCharacterEditorPipeline> EditorPipelineClass(SoftEditorPipelineClass.Get());
+	const TSoftClassPtr<UMetaHumanCollectionEditorPipeline> SoftEditorPipelineClass(FSoftObjectPath(TEXT("/Script/MetaHumanDefaultEditorPipeline.MetaHumanDefaultEditorPipelineLegacy")));
+	const TSubclassOf<UMetaHumanCollectionEditorPipeline> EditorPipelineClass(SoftEditorPipelineClass.Get());
 	if (EditorPipelineClass)
 	{
-		EditorPipeline = NewObject<UMetaHumanCharacterEditorPipeline>(this, EditorPipelineClass);
+		EditorPipeline = NewObject<UMetaHumanCollectionEditorPipeline>(this, EditorPipelineClass);
 	}
 }
 
-const UMetaHumanCharacterEditorPipeline* UMetaHumanDefaultPipelineLegacy::GetEditorPipeline() const
+const UMetaHumanCollectionEditorPipeline* UMetaHumanDefaultPipelineLegacy::GetEditorPipeline() const
 {
 	return EditorPipeline;
 }

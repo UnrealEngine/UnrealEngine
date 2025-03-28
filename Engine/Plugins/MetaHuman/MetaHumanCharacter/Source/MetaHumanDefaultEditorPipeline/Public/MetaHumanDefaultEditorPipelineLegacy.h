@@ -19,7 +19,7 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Character")
 	TSubclassOf<AActor> TemplateClass;
 
-	virtual bool ShouldGeneratePaletteAndInstanceAssets() const override
+	virtual bool ShouldGenerateCollectionAndInstanceAssets() const override
 	{
 		return false;
 	}

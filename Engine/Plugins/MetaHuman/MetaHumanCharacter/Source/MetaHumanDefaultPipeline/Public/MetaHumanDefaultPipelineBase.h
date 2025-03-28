@@ -3,7 +3,7 @@
 #pragma once
 
 #include "MetaHumanCharacter.h"
-#include "MetaHumanCharacterEditorPipeline.h"
+#include "MetaHumanCollectionPipeline.h"
 
 #include "ChaosClothAsset/OutfitAsset.h"
 #include "Misc/NotNull.h"
@@ -121,20 +121,20 @@ public:
  * Contains shared functionality for building simple MetaHumans.
  */
 UCLASS(Abstract)
-class METAHUMANDEFAULTPIPELINE_API UMetaHumanDefaultPipelineBase : public UMetaHumanCharacterPipeline
+class METAHUMANDEFAULTPIPELINE_API UMetaHumanDefaultPipelineBase : public UMetaHumanCollectionPipeline
 {
 	GENERATED_BODY()
 
 public:
 	UMetaHumanDefaultPipelineBase();
 
-	virtual UScriptStruct* GetAssemblyOutputStruct() const override;
-
-	virtual void AssembleCharacterInstance(
-		UMetaHumanCharacterInstance* CharacterInstance,
+	virtual void AssembleCollection(
+		TNotNull<const UMetaHumanCollection*> Collection,
+		const TArray<FMetaHumanPipelineSlotSelectionData>& SlotSelections,
+		const FInstancedStruct& AssemblyInput,
 		const FOnAssemblyComplete& OnComplete) const override;
 
-	virtual TObjectPtr<const UMetaHumanCharacterPipelineSpecification> GetSpecification() const override
+	virtual TNotNull<const UMetaHumanCharacterPipelineSpecification*> GetSpecification() const override
 	{
 		return Specification;
 	}

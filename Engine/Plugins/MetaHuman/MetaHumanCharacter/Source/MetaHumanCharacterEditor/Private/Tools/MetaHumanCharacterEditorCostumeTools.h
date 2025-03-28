@@ -9,7 +9,7 @@
 #include "MetaHumanCharacterEditorCostumeTools.generated.h"
 
 class UMetaHumanCharacter;
-class UMetaHumanCharacterPalette;
+class UMetaHumanCollection;
 
 UENUM()
 enum class EMetaHumanCharacterCostumeEditingTool : uint8
@@ -48,7 +48,7 @@ class UMetaHumanCharacterEditorCostumeToolProperties : public UInteractiveToolPr
 
 public:
 	UPROPERTY()
-	TObjectPtr<UMetaHumanCharacterPalette> Palette;
+	TObjectPtr<UMetaHumanCollection> Collection;
 };
 
 /**

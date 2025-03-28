@@ -6,8 +6,8 @@
 #include "MetaHumanCharacterInstance.h"
 #include "MetaHumanCharacterEditorActorInterface.h"
 #include "MetaHumanCharacterEditorSubsystem.h"
-#include "MetaHumanCharacterPalette.h"
 #include "MetaHumanCharacterEditorSettings.h"
+#include "MetaHumanCollection.h"
 #include "Editor/EditorEngine.h"
 #include "InteractiveToolManager.h"
 #include "SceneManagement.h"
@@ -16,19 +16,6 @@
 #include "ToolTargetManager.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterEditor"
-
-namespace UE::MetaHuman::Private
-{
-	FMetaHumanCharacterPaletteItem SelectedItemToPaletteItem(const FMetaHumanCharacterEditorAssetsViewSelection::FItem& InSelected)
-	{
-		FMetaHumanCharacterPaletteItem Item;
-		Item.PrincipalAsset = InSelected.Asset;
-		Item.Variation = FName(InSelected.Asset.ToString());
-		Item.SlotName = InSelected.SlotName;
-
-		return Item;
-	}
-}
 
 bool UMetaHumanCharacterEditorWardrobeToolBuilder::CanBuildTool(const FToolBuilderState& InSceneState) const
 {
@@ -96,8 +83,7 @@ void UMetaHumanCharacterEditorWardrobeTool::Setup()
 
 	// Wardrobe selection
 	PropertyObject = NewObject<UMetaHumanCharacterEditorWardrobeToolProperties>(this);
-	PropertyObject->PreviewPalette = Character->GetMutableInternalPreviewPalette();
-	PropertyObject->BuildPalette = Character->GetMutableInternalBuildPalette();
+	PropertyObject->Collection = Character->GetMutableInternalCollection();
 	PropertyObject->Character = Character;
 	PropertyObject->Selection = MakeShared<FMetaHumanCharacterEditorAssetsViewSelection>();
 
@@ -134,39 +120,24 @@ void UMetaHumanCharacterEditorWardrobeTool::OnWardrobePathsChanged()
 
 void UMetaHumanCharacterEditorWardrobeTool::PrepareAssets()
 {
-	// Copy all selected items that exists in the runtime palette to the export palette
 	for (const TPair<FName, TArray<FMetaHumanCharacterEditorAssetsViewSelection::FItem>>& It : PropertyObject->Selection->ItemsPerDir)
 	{
 		for (const FMetaHumanCharacterEditorAssetsViewSelection::FItem& Selected : It.Value)
 		{
-			// TODO: Add here code for triggering asset preparation pipeline (once it's ready)
-			FMetaHumanCharacterPaletteItem Item = UE::MetaHuman::Private::SelectedItemToPaletteItem(Selected);
-			(void)PropertyObject->BuildPalette->TryAddItem(Item);
-
-			// Instance need to be updated for the generated BP
-			PropertyObject->BuildPalette->GetMutableDefaultInstance()->SlotSelections.Emplace(
-				Selected.SlotName,
-				Item.GetItemKey());
+			// TODO: Call SMetaHumanCharacterEditorAssetsViewTileView::PrepareAsset
+			// (or move that function to here and update existing callers to point to the new location)
 		}
 	}
 }
 
 void UMetaHumanCharacterEditorWardrobeTool::UnprepareAssets()
 {
-	// Remove all selected items from the export palette
 	for (const TPair<FName, TArray<FMetaHumanCharacterEditorAssetsViewSelection::FItem>>& It : PropertyObject->Selection->ItemsPerDir)
 	{
 		for (const FMetaHumanCharacterEditorAssetsViewSelection::FItem& Selected : It.Value)
 		{
-			// TODO: Add here code for triggering asset unpreparation pipeline (once it's ready)
-			FMetaHumanCharacterPaletteItem Item = UE::MetaHuman::Private::SelectedItemToPaletteItem(Selected);
-			(void)PropertyObject->BuildPalette->TryRemoveItem(Item.GetItemKey());
-
-			// Instance need to be updated for the generated BP
-			PropertyObject->BuildPalette->GetMutableDefaultInstance()->SlotSelections.Remove(
-				FMetaHumanPipelineSlotSelection(
-					Selected.SlotName,
-					Item.GetItemKey()));
+			// TODO: Call SMetaHumanCharacterEditorAssetsViewTileView::UnprepareAsset
+			// (or move that function to here and update existing callers to point to the new location)
 		}
 	}
 }

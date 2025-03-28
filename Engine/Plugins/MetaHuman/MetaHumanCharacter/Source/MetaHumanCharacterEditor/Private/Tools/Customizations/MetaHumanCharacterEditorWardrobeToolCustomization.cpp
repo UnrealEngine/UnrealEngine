@@ -4,14 +4,15 @@
 
 #include "MetaHumanCharacter.h"
 #include "MetaHumanCharacterInstance.h"
-#include "MetaHumanCharacterPalette.h"
-#include "MetaHumanCharacterEditorPipeline.h"
 #include "MetaHumanCharacterPipelineSpecification.h"
 #include "MetaHumanCharacterEditorStyle.h"
 #include "MetaHumanCharacterEditorLog.h"
 #include "MetaHumanCharacterAssetObserver.h"
 #include "MetaHumanCharacterEditorSettings.h"
 #include "MetaHumanCharacterEditorWardrobeSettings.h"
+#include "MetaHumanCollection.h"
+#include "MetaHumanCollectionEditorPipeline.h"
+#include "MetaHumanWardrobeItem.h"
 #include "Tools/MetaHumanCharacterEditorWardrobeTools.h"
 
 #include "DetailLayoutBuilder.h"
@@ -117,12 +118,10 @@ namespace UE::MetaHuman::Private
  */
 struct FScrollItemTileData
 {
-	FScrollItemTileData(const FAssetData& InAssetData, const FName& InSlotName, const TSharedPtr<FAssetThumbnailPool>& InAssetThumbnailPool)
+	FScrollItemTileData(const FAssetData& InAssetData, const FName& InSlotName, const FMetaHumanPaletteItemKey& InPaletteItemKey, const TSharedPtr<FAssetThumbnailPool>& InAssetThumbnailPool)
 		: AssetData(InAssetData)
 		, SlotName(InSlotName)
-		, PaletteItemKey(FMetaHumanPaletteItemKey(
-			TSoftObjectPtr<UObject>(AssetData.GetSoftObjectPath()),
-			FName(InAssetData.GetObjectPathString())))
+		, PaletteItemKey(InPaletteItemKey)
 	{
 		if (InAssetThumbnailPool)
 		{
@@ -150,8 +149,7 @@ class SMetaHumanCharacterEditorAssetsViewTileView : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS(SMetaHumanCharacterEditorAssetsViewTileView) {}
-		SLATE_ARGUMENT(TObjectPtr<UMetaHumanCharacterPalette>, PreviewPalette)
-		SLATE_ARGUMENT(TObjectPtr<UMetaHumanCharacterPalette>, BuildPalette)
+		SLATE_ARGUMENT(TObjectPtr<UMetaHumanCollection>, Collection)
 		SLATE_ARGUMENT(FMetaHumanCharacterWardrobeAssetsSection, Section)
 		SLATE_ARGUMENT(TWeakPtr<FMetaHumanCharacterEditorAssetsViewSelection>, Selection)
 	SLATE_END_ARGS()
@@ -172,8 +170,7 @@ public:
 		using namespace UE::MetaHuman::Private;
 
 		Section = InArgs._Section;
-		PreviewPalette = InArgs._PreviewPalette;
-		BuildPalette = InArgs._BuildPalette;
+		Collection = InArgs._Collection;
 		Selection = InArgs._Selection;
 
 		FMetaHumanCharacterAssetObserver::Get().StartObserving(FName(Section.ContentDirectoryToMonitor.Path));
@@ -201,15 +198,27 @@ public:
 
 	void PopulateListItems(const FMetaHumanObserverChanges& InChanges)
 	{
+		const TArray<FMetaHumanCharacterPaletteItem>& PaletteItems = Collection->GetItems();
+
 		// Remove items from palette that were just deleted
 		if (const TArray<TSoftObjectPtr<UObject>>* DeletedAssets = InChanges.Changes.Find(FMetaHumanObserverChanges::EChangeType::Removed))
 		{
 			for (int32 i = 0; i < DeletedAssets->Num(); i++)
 			{
-				const TSoftObjectPtr<UObject> Asset = DeletedAssets->operator[](i);
-				FMetaHumanPaletteItemKey Key(Asset, FName(Asset.ToString()));
-				(void)BuildPalette->TryRemoveItem(Key);
-				(void)PreviewPalette->TryRemoveItem(Key);
+				const TSoftObjectPtr<UObject>& Asset = DeletedAssets->operator[](i);
+
+				// Remove all items that reference this principal asset
+				for (int32 ItemIndex = PaletteItems.Num(); ItemIndex >= 0; ItemIndex--)
+				{
+					const FMetaHumanCharacterPaletteItem& Item = PaletteItems[ItemIndex];
+
+					if (Item.SlotName == Section.SlotName
+						&& Item.WardrobeItem
+						&& Item.WardrobeItem->PrincipalAsset == Asset)
+					{
+						ensure(Collection->TryRemoveItem(Item.GetItemKey()));
+					}
+				}
 			}
 		}
 
@@ -231,7 +240,22 @@ public:
 		{
 			if (IsAssetFiltered(Asset))
 			{
-				ListItems->Add(MakeShared<FScrollItemTileData>(Asset, Section.SlotName, AssetThumbnailPool));
+				FMetaHumanPaletteItemKey PaletteItemKey;
+
+				const FMetaHumanCharacterPaletteItem* FoundItem = PaletteItems.FindByPredicate(
+					[&Asset, SlotName = Section.SlotName](const FMetaHumanCharacterPaletteItem& Item)
+					{
+						return Item.SlotName == SlotName
+							&& Item.WardrobeItem
+							&& Item.WardrobeItem->PrincipalAsset.ToSoftObjectPath() == Asset.GetSoftObjectPath();
+					});
+
+				if (FoundItem)
+				{
+					PaletteItemKey = FoundItem->GetItemKey();
+				}
+
+				ListItems->Add(MakeShared<FScrollItemTileData>(Asset, Section.SlotName, PaletteItemKey, AssetThumbnailPool));
 			}
 		}
 	}
@@ -254,11 +278,8 @@ protected:
 	/** Information about the directory being watched */
 	FMetaHumanCharacterWardrobeAssetsSection Section;
 
-	/** Palette used to store items to export (prepared) */
-	TObjectPtr<UMetaHumanCharacterPalette> PreviewPalette;
-
 	/** Palette used to store selected items for preview */
-	TObjectPtr<UMetaHumanCharacterPalette> BuildPalette;
+	TObjectPtr<UMetaHumanCollection> Collection;
 
 	/** Keeps track of the subscriber handle to the directory observer */
 	FDelegateHandle SubscriberHandle;
@@ -335,11 +356,11 @@ protected:
 					.HAlign(HAlign_Right)
 					.VAlign(VAlign_Top)
 					[
-						CreateMiniImage("Wardrobe.AssetView.TileIcon.Tick", TAttribute<EVisibility>::Create([this, PaletteKey = InItem->PaletteItemKey]()
+						CreateMiniImage("Wardrobe.AssetView.TileIcon.Tick", TAttribute<EVisibility>::Create([this, InItem]()
 						{
-							return BuildPalette->ContainsItem(PaletteKey)
-								? EVisibility::SelfHitTestInvisible
-								: EVisibility::Hidden;
+							return InItem->PaletteItemKey.IsNull()
+								? EVisibility::Hidden
+								: EVisibility::SelfHitTestInvisible;
 						}))
 					]
 
@@ -349,9 +370,18 @@ protected:
 					.HAlign(HAlign_Right)
 					.VAlign(VAlign_Bottom)
 					[
-						CreateMiniImage("MetaHumanCharacterEditorTools.LoadHeadTools", TAttribute<EVisibility>::Create([this, PaletteKey = InItem->PaletteItemKey]()
+						CreateMiniImage("MetaHumanCharacterEditorTools.LoadHeadTools", TAttribute<EVisibility>::Create([this, InItem]()
 						{
-							return PreviewPalette->ContainsItem(PaletteKey)
+							if (InItem->PaletteItemKey.IsNull())
+							{
+								return EVisibility::Hidden;
+							}
+
+							// Subitem selection is not yet supported
+							const FMetaHumanPaletteItemPath ItemPath;
+							const FMetaHumanPipelineSlotSelection SlotSelection(ItemPath, InItem->SlotName, InItem->PaletteItemKey);
+
+							return Collection->GetDefaultInstance()->ContainsSlotSelection(SlotSelection)
 								? EVisibility::SelfHitTestInvisible
 								: EVisibility::Hidden;
 						}))
@@ -370,93 +400,126 @@ protected:
 			];
 	}
 
+	void PrepareAsset(TSharedRef<FScrollItemTileData> SelectedTile)
+	{
+		// First check if the asset is already prepared
+		const FMetaHumanCharacterPaletteItem* FoundItem = Collection->GetItems().FindByPredicate(
+			[&AssetData = SelectedTile->AssetData, SlotName = Section.SlotName](const FMetaHumanCharacterPaletteItem& Item)
+			{
+				return Item.SlotName == SlotName
+					&& Item.WardrobeItem
+					&& Item.WardrobeItem->PrincipalAsset.ToSoftObjectPath() == AssetData.GetSoftObjectPath();
+			});
+
+		if (FoundItem)
+		{
+			// Found an existing prepared asset
+			SelectedTile->PaletteItemKey = FoundItem->GetItemKey();
+			return;
+		}
+		
+		TSharedRef<FMetaHumanCharacterPaletteItem> NewItem =
+			Collection->GetEditorPipeline()->MakePartFromAsset(Section.SlotName, SelectedTile->AssetData, Collection);
+
+		// Ensure new item key is unique
+		NewItem->Variation = Collection->GenerateUniqueVariationName(NewItem->GetItemKey());
+	
+		// The add operation should succeed because the key should be unique
+		ensure(Collection->TryAddItem(NewItem.Get()));
+
+		SelectedTile->PaletteItemKey = NewItem->GetItemKey();
+	}
+
+	void UnprepareAsset(TSharedRef<FScrollItemTileData> SelectedTile)
+	{
+		if (SelectedTile->PaletteItemKey.IsNull())
+		{
+			// Asset is not prepared
+			return;
+		}
+
+		ensure(Collection->TryRemoveItem(SelectedTile->PaletteItemKey));
+
+		Collection->GetMutableDefaultInstance()->TryRemoveSlotSelection(
+			FMetaHumanPipelineSlotSelection(
+				Section.SlotName,
+				SelectedTile->PaletteItemKey));
+
+		SelectedTile->PaletteItemKey.Reset();
+	}
+
 	void OnTileViewDoubleClick(TSharedPtr<FScrollItemTileData> SelectedTile)
 	{
+		if (!SelectedTile.IsValid())
+		{
+			return;
+		}
+
 		const FName SlotName = Section.SlotName;
 	
 		// Check if we can use this slot
-		if (!PreviewPalette->GetEditorPipeline()->CanMakePartFromAsset(SlotName, SelectedTile->AssetData))
+		if (!Collection->GetEditorPipeline()->CanMakePartFromAsset(SlotName, SelectedTile->AssetData))
 		{
 			return;
 		}
 
 		// Check if we have requested slot
-		const FMetaHumanCharacterPipelineSlot* Slot = PreviewPalette->GetPipeline()->GetSpecification()->Slots.Find(SlotName);
+		const FMetaHumanCharacterPipelineSlot* Slot = Collection->GetPipeline()->GetSpecification()->Slots.Find(SlotName);
 
 		if (!Slot)
 		{
 			return;
 		}
 
-		// Item to add to the palette
-		FMetaHumanCharacterPaletteItem Item;
-		Item.PrincipalAsset = SelectedTile->AssetData.GetSoftObjectPath();
-		Item.SlotName = SlotName;
-		Item.Variation = FName(SelectedTile->AssetData.GetObjectPathString());
-
-		FMetaHumanPipelineSlotSelection SlotSelectionItem(SlotName, Item.GetItemKey());
-
-		if (Slot->bAllowsMultipleSelection)
+		if (SelectedTile->PaletteItemKey.IsNull())
 		{
-			if (PreviewPalette->ContainsItem(SelectedTile->PaletteItemKey))
+			// This item isn't in the palette yet, so add it now
+			PrepareAsset(SelectedTile.ToSharedRef());
+			check(!SelectedTile->PaletteItemKey.IsNull());
+		}
+
+		const FMetaHumanPipelineSlotSelection SlotSelectionItem(SlotName, SelectedTile->PaletteItemKey);
+
+		if (!Collection->GetMutableDefaultInstance()->TryRemoveSlotSelection(SlotSelectionItem))
+		{
+			if (Slot->bAllowsMultipleSelection)
 			{
-				ensure(PreviewPalette->TryRemoveItem(SelectedTile->PaletteItemKey));
+				// If the item couldn't be removed, adding it should succeed
+				if (!Collection->GetMutableDefaultInstance()->TryAddSlotSelection(SlotSelectionItem))
+				{
+					// TODO: Error log/popup
+				}
 			}
 			else
 			{
-				// The add operation should succeed because the key should be unique
-				ensure(PreviewPalette->TryAddItem(Item));
-			}
-
-			if (PreviewPalette->GetMutableDefaultInstance()->SlotSelections.Contains(SlotSelectionItem))
-			{
-				PreviewPalette->GetMutableDefaultInstance()->SlotSelections.Remove(SlotSelectionItem);
-			}
-			else
-			{
-				PreviewPalette->GetMutableDefaultInstance()->SlotSelections.Add(SlotSelectionItem);
-			}
-		}
-		else
-		{
-			// If we're clicking on the same item (de-selecting it)
-			const bool bAlreadyHadItem = PreviewPalette->ContainsItem(SelectedTile->PaletteItemKey);
-
-			PreviewPalette->RemoveAllItemsForSlot(SlotName);
-			PreviewPalette->GetMutableDefaultInstance()->SlotSelections.RemoveAllSwap([SlotName](const FMetaHumanPipelineSlotSelection& Element)
-			{
-				return Element.SlotName == SlotName;
-			});
-
-			if (!bAlreadyHadItem)
-			{
-				ensure(PreviewPalette->TryAddItem(Item));
-				PreviewPalette->GetMutableDefaultInstance()->SetSingleSlotSelection(SlotName, Item.GetItemKey());
+				Collection->GetMutableDefaultInstance()->SetSingleSlotSelection(SlotName, SelectedTile->PaletteItemKey);
 			}
 		}
 
-		PreviewPalette->GetEditorPipeline()->BuildCharacterPaletteForPlatform(
-			PreviewPalette,
+		Collection->GetEditorPipeline()->BuildCollection(
+			Collection,
+			TArray<FMetaHumanPaletteItemPath>(),
+			FInstancedStruct(),
 			EMetaHumanCharacterPaletteBuildQuality::Preview,
 			GetTargetPlatformManagerRef().GetRunningTargetPlatform(),
-			UMetaHumanCharacterEditorPipeline::FOnBuildComplete());
+			UMetaHumanCollectionEditorPipeline::FOnBuildComplete());
 			
-		PreviewPalette->GetMutableDefaultInstance()->Assemble();
+		Collection->GetMutableDefaultInstance()->Assemble();
 	}
 
 	void OnSelectionChanged(TSharedPtr<FScrollItemTileData> SelectedTile, ESelectInfo::Type SelectInfo)
 	{
-		if (Selection.IsValid())
+		if (TSharedPtr<FMetaHumanCharacterEditorAssetsViewSelection> PinnedSelection = Selection.Pin())
 		{
 			TArray<FMetaHumanCharacterEditorAssetsViewSelection::FItem> Items;
 			Algo::Transform(TileView->GetSelectedItems(), Items, [](const TSharedPtr<FScrollItemTileData>& Current)
 			{
 				return FMetaHumanCharacterEditorAssetsViewSelection::FItem(
-					TSoftObjectPtr<UObject>(Current->AssetData.GetSoftObjectPath()),
+					Current->AssetData,
 					Current->SlotName);
 			});
 
-			Selection.Pin()->ItemsPerDir.FindOrAdd(Section.SlotName) = Items;
+			PinnedSelection->ItemsPerDir.FindOrAdd(Section.SlotName) = Items;
 		}
 	}
 };
@@ -476,8 +539,7 @@ class SMetaHumanCharacterEditorAssetsViewSection : public SCompoundWidget
 public:
 	SLATE_BEGIN_ARGS(SMetaHumanCharacterEditorAssetsViewSection) {}
 		SLATE_ARGUMENT(FMetaHumanCharacterWardrobeAssetsSection, Section)
-		SLATE_ARGUMENT(TObjectPtr<UMetaHumanCharacterPalette>, PreviewPalette)
-		SLATE_ARGUMENT(TObjectPtr<UMetaHumanCharacterPalette>, BuildPalette)
+		SLATE_ARGUMENT(TObjectPtr<UMetaHumanCollection>, Collection)
 		SLATE_ARGUMENT(TWeakPtr<FMetaHumanCharacterEditorAssetsViewSelection>, Selection)
 	SLATE_END_ARGS()
 
@@ -536,8 +598,7 @@ public:
 			+ SVerticalBox::Slot()
 			[
 				SAssignNew(TileView, SMetaHumanCharacterEditorAssetsViewTileView)
-				.PreviewPalette(InArgs._PreviewPalette)
-				.BuildPalette(InArgs._BuildPalette)
+				.Collection(InArgs._Collection)
 				.Section(InArgs._Section)
 				.Selection(InArgs._Selection)
 			]
@@ -567,15 +628,8 @@ void FMetaHumanCharacterEditorWardrobeToolDetailCustomization::CustomizeDetails(
 
 	UMetaHumanCharacterEditorWardrobeToolProperties* PropertiesObject = CastChecked<UMetaHumanCharacterEditorWardrobeToolProperties>(InDetailBuilder.GetSelectedObjects()[0].Get());
 
-	auto IsPalleteValid = [](UMetaHumanCharacterPalette* Palette)
-	{
-		return Palette
-			&& Palette->GetPipeline()
-			&& Palette->GetPipeline()->GetSpecification();
-	};
-
-	if (!IsPalleteValid(PropertiesObject->PreviewPalette)
-		|| !IsPalleteValid(PropertiesObject->BuildPalette))
+	if (!PropertiesObject->Collection
+		|| !PropertiesObject->Collection->GetPipeline())
 	{
 		return;
 	}
@@ -599,14 +653,14 @@ void FMetaHumanCharacterEditorWardrobeToolDetailCustomization::CustomizeDetails(
 
 	// Slot names provided by the specifications. We shouldn't allow any slot which isn't defined there.
 	TArray<FName> SpecificationSlotNames;
-	PropertiesObject->PreviewPalette->GetPipeline()->GetSpecification()->Slots.GetKeys(SpecificationSlotNames);
+	PropertiesObject->Collection->GetPipeline()->GetSpecification()->Slots.GetKeys(SpecificationSlotNames);
 
 	const UMetaHumanCharacterEditorWardrobeSettings* WardrobeSettings = GetDefault<UMetaHumanCharacterEditorWardrobeSettings>();
 
 	// Asset viewer per category (e.g. groom, cloth...)
 	for (const FMetaHumanCharacterWardrobeAssetsSection& Section : UE::MetaHuman::Private::GetObserverSections(
 		PropertiesObject->Character,
-		PropertiesObject->PreviewPalette->GetPipeline()->GetSpecification()))
+		PropertiesObject->Collection->GetPipeline()->GetSpecification()))
 	{
 		if (Section.SlotName != NAME_None && !SpecificationSlotNames.Contains(Section.SlotName))
 		{
@@ -626,8 +680,7 @@ void FMetaHumanCharacterEditorWardrobeToolDetailCustomization::CustomizeDetails(
 			.Padding(FMargin(10.0f, 0.0f, 0.0f, 10.0f))
 			[
 				SAssignNew(AssetViewer, SMetaHumanCharacterEditorAssetsViewSection)
-				.PreviewPalette(PropertiesObject->PreviewPalette)
-				.BuildPalette(PropertiesObject->BuildPalette)
+				.Collection(PropertiesObject->Collection)
 				.Section(Section)
 				.Selection(PropertiesObject->Selection)
 			]

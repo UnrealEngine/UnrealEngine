@@ -1,0 +1,45 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "MetaHumanCharacterPipeline.h"
+
+#include "MetaHumanCollectionPipeline.generated.h"
+
+class UMetaHumanCollection;
+class UMetaHumanCollectionEditorPipeline;
+
+/** A Collection-specific subclass of Character Pipeline */
+UCLASS(Abstract, MinimalAPI)
+class UMetaHumanCollectionPipeline : public UMetaHumanCharacterPipeline
+{
+	GENERATED_BODY()
+
+public:
+#if WITH_EDITOR
+	/** Returns the editor-only component of this pipeline */
+	virtual const UMetaHumanCollectionEditorPipeline* GetEditorPipeline() const
+		PURE_VIRTUAL(UMetaHumanCollectionPipeline::GetEditorPipeline,return nullptr;);
+#endif
+
+	/**
+	 * Takes the opaque built data from the Collection and evaluates it with the given parameters
+	 * to produce the meshes (etc) and populate the Assembly Output.
+	 */
+	virtual void AssembleCollection(
+		TNotNull<const UMetaHumanCollection*> Collection,
+		const TArray<FMetaHumanPipelineSlotSelectionData>& SlotSelections,
+		const FInstancedStruct& AssemblyInput,
+		const FOnAssemblyComplete& OnComplete) const
+		PURE_VIRTUAL(UMetaHumanCollectionPipeline::AssembleCollection,);
+
+	/**
+	 * Returns an actor class that supports Character Instances targeting this pipeline.
+	 *
+	 * The returned class must implement IMetaHumanCharacterActorInterface.
+	 *
+	 * May return null.
+	 */
+	virtual TSubclassOf<AActor> GetActorClass() const
+		PURE_VIRTUAL(UMetaHumanCollectionPipeline::GetActorClass, return nullptr;);
+};

@@ -12,7 +12,7 @@
 #include "Misc/ObjectThumbnail.h"
 #include "MetaHumanCharacter.generated.h"
 
-class UMetaHumanCharacterPalette;
+class UMetaHumanCollection;
 
 /**
  * Configures single section of the wardrobe asset view.
@@ -1062,15 +1062,10 @@ public:
 	 */
 	[[nodiscard]] TFuture<FSharedBuffer> GetSynthesizedFaceTextureDataAsync(EFaceTextureType InTextureType) const;
 
-#if WITH_EDITORONLY_DATA
-	/** Gets the Character's internal preview Palette. */
-	TObjectPtr<UMetaHumanCharacterPalette> GetMutableInternalPreviewPalette();
-	const TObjectPtr<UMetaHumanCharacterPalette> GetInternalPreviewPalette() const;
-#endif
-
-	/** Gets the Character's internal build Palette */
-	TObjectPtr<UMetaHumanCharacterPalette> GetMutableInternalBuildPalette();
-	const TObjectPtr<UMetaHumanCharacterPalette> GetInternalBuildPalette() const;
+	/** Gets the Character's internal Collection */
+	TObjectPtr<UMetaHumanCollection> GetMutableInternalCollection();
+	const TObjectPtr<UMetaHumanCollection> GetInternalCollection() const;
+	FMetaHumanPaletteItemKey GetInternalCollectionKey() const;
 
 public:
 
@@ -1135,19 +1130,12 @@ public:
 private:
 #if WITH_EDITOR
 	/**
-	 * Configures all palettes on the character.
+	 * Ensures the internal Collection is correctly set up to build this Character.
 	 * 
-	 * See @ConfigurePalette for more details
+	 * Should be called when the Collection is initialized and any time the Collection's Character 
+	 * slot may have been modified.
 	 */
-	void ConfigurePalettes();
-
-	/**
-	 * Ensures the Palette is correctly set up to build this Character.
-	 * 
-	 * Should be called when the Palette is initialized and any time the Palette's Character slot 
-	 * may have been modified.
-	 */
-	void ConfigurePalette(TObjectPtr<UMetaHumanCharacterPalette> InPalette) const;
+	void ConfigureCollection();
 
 	// Representation of the face thumbnail object
 	FObjectThumbnail FaceThumbnail;
@@ -1156,20 +1144,15 @@ private:
 	FObjectThumbnail BodyThumbnail;
 #endif
 
-#if WITH_EDITORONLY_DATA
-	/**
-	 * The Character's built-in palette that is used for storing assets displayed for the preview in editor.
-	 */
-	UPROPERTY(EditAnywhere, Instanced, Category = "Pipeline", DisplayName = "Internal Palette (preview)")
-	TObjectPtr<UMetaHumanCharacterPalette> InternalPalette;
-#endif
-
 	/**
 	 * The Character's built-in palette that is used for the build. Determines which build pipeline to use
 	 * and contains all of the prepared assets that will be built for the platform.
 	 */
 	UPROPERTY(EditAnywhere, Instanced, Category = "Pipeline", DisplayName = "Internal Palette (build)")
-	TObjectPtr<UMetaHumanCharacterPalette> InternalBuildPalette;
+	TObjectPtr<UMetaHumanCollection> InternalCollection;
+
+	UPROPERTY()
+	FMetaHumanPaletteItemKey InternalCollectionKey;
 
 	// Stores the Character Face State
 	UE::Serialization::FEditorBulkData FaceStateBulkData;

@@ -15,7 +15,7 @@ class METAHUMANDEFAULTEDITORPIPELINE_API UMetaHumanDefaultEditorPipeline : publi
 	GENERATED_BODY()
 
 public:
-	virtual bool ShouldGeneratePaletteAndInstanceAssets() const override
+	virtual bool ShouldGenerateCollectionAndInstanceAssets() const override
 	{
 		return true;
 	}

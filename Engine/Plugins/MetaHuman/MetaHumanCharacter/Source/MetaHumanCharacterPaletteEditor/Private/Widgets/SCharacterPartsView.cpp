@@ -3,10 +3,12 @@
 #include "Widgets/SCharacterPartsView.h"
 
 #include "MetaHumanCharacterInstance.h"
-#include "MetaHumanCharacterPalette.h"
-#include "MetaHumanCharacterEditorPipeline.h"
 #include "MetaHumanCharacterPipelineSpecification.h"
 #include "MetaHumanCharacterPaletteEditorLog.h"
+#include "MetaHumanCollection.h"
+#include "MetaHumanCollectionEditorPipeline.h"
+#include "MetaHumanCollectionPipeline.h"
+#include "MetaHumanWardrobeItem.h"
 
 #include "AssetRegistry/IAssetRegistry.h"
 #include "AssetThumbnail.h"
@@ -117,10 +119,15 @@ TSharedRef<ITableRow> SCharacterPartsView::OnGenerateTile(TSharedPtr<FPartsViewT
 		IAssetRegistry* AssetRegistry = IAssetRegistry::Get();
 		check(AssetRegistry);
 
-		FAssetData PrincipalAssetData;
-		if (AssetRegistry->TryGetAssetByObjectPath(InItem->Item->PrincipalAsset.ToSoftObjectPath(), PrincipalAssetData) == UE::AssetRegistry::EExists::Exists)
+		if (InItem->Item->WardrobeItem)
 		{
-			InItem->Thumbnail = MakeShared<FAssetThumbnail>(PrincipalAssetData, TileViewItemSize, TileViewItemSize, AssetThumbnailPool);
+			const TSoftObjectPtr<UObject> PrincipalAsset = InItem->Item->WardrobeItem->PrincipalAsset;
+
+			FAssetData PrincipalAssetData;
+			if (AssetRegistry->TryGetAssetByObjectPath(PrincipalAsset.ToSoftObjectPath(), PrincipalAssetData) == UE::AssetRegistry::EExists::Exists)
+			{
+				InItem->Thumbnail = MakeShared<FAssetThumbnail>(PrincipalAssetData, TileViewItemSize, TileViewItemSize, AssetThumbnailPool);
+			}
 		}
 	}
 
@@ -245,7 +252,7 @@ FReply SCharacterPartsView::OnDrop(const FGeometry& MyGeometry, const FDragDropE
 		{
 			if (CharacterPalette->GetEditorPipeline()->CanMakePartFromAsset(SlotName, Asset))
 			{
-				TSharedRef<FMetaHumanCharacterPaletteItem> NewItem = CharacterPalette->GetEditorPipeline()->MakePartFromAsset(SlotName, Asset);
+				TSharedRef<FMetaHumanCharacterPaletteItem> NewItem = CharacterPalette->GetEditorPipeline()->MakePartFromAsset(SlotName, Asset, CharacterPalette.Get());
 
 				// Ensure new item key is unique
 				NewItem->Variation = CharacterPalette->GenerateUniqueVariationName(NewItem->GetItemKey());
@@ -287,10 +294,7 @@ TArray<FName, TInlineAllocator<1>> SCharacterPartsView::GetTargetSlotNames() con
 	}
 	else
 	{
-		if (ensure(CharacterPalette->GetPipeline()->GetSpecification()))
-		{
-			CharacterPalette->GetPipeline()->GetSpecification()->Slots.GetKeys(SlotNames);
-		}
+		CharacterPalette->GetPipeline()->GetSpecification()->Slots.GetKeys(SlotNames);
 	}
 
 	return SlotNames;

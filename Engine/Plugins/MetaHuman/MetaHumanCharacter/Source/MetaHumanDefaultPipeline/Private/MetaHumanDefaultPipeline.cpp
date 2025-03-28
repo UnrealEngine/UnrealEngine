@@ -2,20 +2,22 @@
 
 #include "MetaHumanDefaultPipeline.h"
 
+#include "MetaHumanCollectionEditorPipeline.h"
+
 #if WITH_EDITOR
 void UMetaHumanDefaultPipeline::SetDefaultEditorPipeline()
 {
 	EditorPipeline = nullptr;
 
-	const TSoftClassPtr<UMetaHumanCharacterEditorPipeline> SoftEditorPipelineClass(FSoftObjectPath(TEXT("/Script/MetaHumanDefaultEditorPipeline.MetaHumanDefaultEditorPipeline")));
-	const TSubclassOf<UMetaHumanCharacterEditorPipeline> EditorPipelineClass(SoftEditorPipelineClass.Get());
+	const TSoftClassPtr<UMetaHumanCollectionEditorPipeline> SoftEditorPipelineClass(FSoftObjectPath(TEXT("/Script/MetaHumanDefaultEditorPipeline.MetaHumanDefaultEditorPipeline")));
+	const TSubclassOf<UMetaHumanCollectionEditorPipeline> EditorPipelineClass(SoftEditorPipelineClass.Get());
 	if (EditorPipelineClass)
 	{
-		EditorPipeline = NewObject<UMetaHumanCharacterEditorPipeline>(this, EditorPipelineClass);
+		EditorPipeline = NewObject<UMetaHumanCollectionEditorPipeline>(this, EditorPipelineClass);
 	}
 }
 
-const UMetaHumanCharacterEditorPipeline* UMetaHumanDefaultPipeline::GetEditorPipeline() const
+const UMetaHumanCollectionEditorPipeline* UMetaHumanDefaultPipeline::GetEditorPipeline() const
 {
 	return EditorPipeline;
 }

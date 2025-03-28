@@ -5,8 +5,9 @@
 #include "MetaHumanCharacter.h"
 #include "MetaHumanCharacterEditorActorInterface.h"
 #include "MetaHumanCharacterEditorSubsystem.h"
-#include "MetaHumanCharacterPalette.h"
 #include "MetaHumanCharacterPipelineSpecification.h"
+#include "MetaHumanCollection.h"
+
 #include "Editor/EditorEngine.h"
 #include "InteractiveToolManager.h"
 #include "SceneManagement.h"
@@ -73,7 +74,7 @@ void UMetaHumanCharacterEditorCostumeTool::Setup()
 	check(Character);
 
 	PropertyObject = NewObject<UMetaHumanCharacterEditorCostumeToolProperties>();
-	PropertyObject->Palette = Character->GetMutableInternalBuildPalette();
+	PropertyObject->Collection = Character->GetMutableInternalCollection();
 
 	AddToolPropertySource(PropertyObject);
 }

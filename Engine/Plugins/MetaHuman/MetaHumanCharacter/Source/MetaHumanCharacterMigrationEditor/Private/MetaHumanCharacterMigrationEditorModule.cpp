@@ -3,10 +3,10 @@
 #include "MetaHumanCharacterMigrationEditorModule.h"
 #include "MetaHumanCharacterFactoryNew.h"
 #include "MetaHumanCharacterEditorSubsystem.h"
-#include "MetaHumanCharacterPalette.h"
 #include "MetaHumanCharacterPaletteEditorModule.h"
-#include "MetaHumanCharacterEditorPipeline.h"
 #include "MetaHumanCharacterInstance.h"
+#include "MetaHumanCollection.h"
+#include "MetaHumanCollectionEditorPipeline.h"
 #include "MetaHumanMigrationInfo.h"
 #include "Import/MetaHumanImport.h"
 #include "MetaHumanTypesEditor.h"
@@ -274,30 +274,32 @@ void FMetaHumanCharacterMigrationEditorModule::MigrateMetaHuman(const UE::MetaHu
 	MigrateTask.EnterProgressFrame(1.0f, LOCTEXT("SettingParameters", "Setting MetaHuman Parameters"));
 
 
-	TArray<FName> InstanceParameters;
+	TArray<FMetaHumanPipelineSlotSelection> SlotSelections;
 
 	SetSkin(Character, MigrationInfo);
 	SetMakeup(Character, MigrationInfo);
 	SetEyes(Character, MigrationInfo);
-	SetGrooms(Character, MigrationInfo, InstanceParameters);
+	SetGrooms(Character, MigrationInfo, SlotSelections);
+	
+	UMetaHumanCollection* Collection = Character->GetMutableInternalCollection();
 
-	UMetaHumanCharacterPalette* Palette = Character->GetMutableInternalPreviewPalette();
+	Collection->GetEditorPipeline()->BuildCollection(
+		Collection,
+		TArray<FMetaHumanPaletteItemPath>(),
+		FInstancedStruct(),
+		EMetaHumanCharacterPaletteBuildQuality::Production,
+		GetTargetPlatformManagerRef().GetRunningTargetPlatform(),
+		UMetaHumanCollectionEditorPipeline::FOnBuildComplete());
 
-	Palette->GetEditorPipeline()->BuildCharacterPaletteForPlatform(Palette,
-															 EMetaHumanCharacterPaletteBuildQuality::Preview,
-															 GetTargetPlatformManagerRef().GetRunningTargetPlatform(),
-															 UMetaHumanCharacterEditorPipeline::FOnBuildComplete());
-
-	for (const FName& InstanceParam : InstanceParameters)
+	for (const FMetaHumanPipelineSlotSelection& Selection : SlotSelections)
 	{
-		const FMetaHumanParameterValue ParamValue
+		if (!Collection->GetMutableDefaultInstance()->TryAddSlotSelection(Selection))
 		{
-			.NameValue = InstanceParam,
-			.Type = EMetaHumanParameterValueType::Name,
-		};
-		Palette->GetMutableDefaultInstance()->InstanceParameters.Add(InstanceParam, ParamValue);
+			// TODO: Log error
+		}
 	}
-	Palette->GetMutableDefaultInstance()->Assemble();
+
+	Collection->GetMutableDefaultInstance()->Assemble();
 }
 
 void FMetaHumanCharacterMigrationEditorModule::SetSkin(TNotNull<UMetaHumanCharacter*> InCharacter, const FMetaHumanMigrationInfo& InMigrationInfo)
@@ -552,7 +554,7 @@ void FMetaHumanCharacterMigrationEditorModule::SetEyes(TNotNull<class UMetaHuman
 	Subsystem->CommitEyesSettings(InCharacter, EyeSettings);
 }
 
-void FMetaHumanCharacterMigrationEditorModule::SetGrooms(TNotNull<UMetaHumanCharacter*> InCharacter, const FMetaHumanMigrationInfo& InMigrationInfo, TArray<FName>& InOutInstanceParameters)
+void FMetaHumanCharacterMigrationEditorModule::SetGrooms(TNotNull<UMetaHumanCharacter*> InCharacter, const FMetaHumanMigrationInfo& InMigrationInfo, TArray<FMetaHumanPipelineSlotSelection>& InOutSlotSelections)
 {
 	// TODO: Hard-coded list of available grooms. This list should come from some proper definition of grooms that are available for migration
 	// likely a data asset that lists all the available grooms
@@ -589,10 +591,10 @@ void FMetaHumanCharacterMigrationEditorModule::SetGrooms(TNotNull<UMetaHumanChar
 		{ TEXT("ThinPeachFuzz"), FSoftObjectPath{ TEXT("/Script/HairStrandsCore.GroomBindingAsset'/CharacterPartsLite/FemaleHair/GroomBinding/Peachfuzz_M_Thin_Binding.Peachfuzz_M_Thin_Binding'") } }
 	};
 
-	UMetaHumanCharacterPalette* Palette = InCharacter->GetMutableInternalPreviewPalette();
-	const UMetaHumanCharacterEditorPipeline* Pipeline = Palette->GetEditorPipeline();
+	UMetaHumanCollection* Collection = InCharacter->GetMutableInternalCollection();
+	const UMetaHumanCollectionEditorPipeline* Pipeline = Collection->GetEditorPipeline();
 
-	auto TryAddGroom = [this, Pipeline, Palette, &InOutInstanceParameters](const TMap<FName, FSoftObjectPath>& Bindings, FName Option, FName SlotName)
+	auto TryAddGroom = [this, Pipeline, Collection, &InOutSlotSelections](const TMap<FName, FSoftObjectPath>& Bindings, FName Option, FName SlotName)
 	{
 		if (Option == TEXT("None"))
 		{
@@ -606,10 +608,10 @@ void FMetaHumanCharacterMigrationEditorModule::SetGrooms(TNotNull<UMetaHumanChar
 			{
 				if (Pipeline->CanMakePartFromAsset(SlotName, Binding))
 				{
-					TSharedRef<FMetaHumanCharacterPaletteItem> NewItem = Pipeline->MakePartFromAsset(SlotName, Binding);
-					ensure(Palette->TryAddItem(NewItem.Get()));
+					TSharedRef<FMetaHumanCharacterPaletteItem> NewItem = Pipeline->MakePartFromAsset(SlotName, Binding, Collection);
+					ensure(Collection->TryAddItem(NewItem.Get()));
 
-					InOutInstanceParameters.Add(SlotName);
+					InOutSlotSelections.Emplace(SlotName, NewItem->GetItemKey());
 				}
 			}
 		}

@@ -2,7 +2,7 @@
 
 #include "MetaHumanCharacterTestPipeline.h"
 
-#include "MetaHumanCharacterEditorPipeline.h"
+#include "MetaHumanCollectionEditorPipeline.h"
 
 void UMetaHumanCharacterTestPipeline::SetSpecification(UMetaHumanCharacterPipelineSpecification* InSpecification)
 {
@@ -14,33 +14,32 @@ void UMetaHumanCharacterTestPipeline::SetDefaultEditorPipeline()
 {
 	EditorPipeline = nullptr;
 
-	const TSoftClassPtr<UMetaHumanCharacterEditorPipeline> SoftEditorPipelineClass(FSoftObjectPath(TEXT("/Script/MetaHumanCharacterPaletteEditor.MetaHumanCharacterTestEditorPipeline")));
-	const TSubclassOf<UMetaHumanCharacterEditorPipeline> EditorPipelineClass(SoftEditorPipelineClass.Get());
+	const TSoftClassPtr<UMetaHumanCollectionEditorPipeline> SoftEditorPipelineClass(FSoftObjectPath(TEXT("/Script/MetaHumanCharacterPaletteEditor.MetaHumanCharacterTestEditorPipeline")));
+	const TSubclassOf<UMetaHumanCollectionEditorPipeline> EditorPipelineClass(SoftEditorPipelineClass.Get());
 	if (EditorPipelineClass)
 	{
-		EditorPipeline = NewObject<UMetaHumanCharacterEditorPipeline>(this, EditorPipelineClass);
+		EditorPipeline = NewObject<UMetaHumanCollectionEditorPipeline>(this, EditorPipelineClass);
 	}
 }
 
-const UMetaHumanCharacterEditorPipeline* UMetaHumanCharacterTestPipeline::GetEditorPipeline() const
+const UMetaHumanCollectionEditorPipeline* UMetaHumanCharacterTestPipeline::GetEditorPipeline() const
 {
 	return EditorPipeline;
 }
 #endif // WITH_EDITOR
 
-TObjectPtr<const UMetaHumanCharacterPipelineSpecification> UMetaHumanCharacterTestPipeline::GetSpecification() const
+TNotNull<const UMetaHumanCharacterPipelineSpecification*> UMetaHumanCharacterTestPipeline::GetSpecification() const
 {
 	return Specification;
 }
 
-void UMetaHumanCharacterTestPipeline::AssembleCharacterInstance(UMetaHumanCharacterInstance* CharacterInstance, const FOnAssemblyComplete& OnComplete) const
+void UMetaHumanCharacterTestPipeline::AssembleCollection(
+	TNotNull<const UMetaHumanCollection*> Collection,
+	const TArray<FMetaHumanPipelineSlotSelectionData>& SlotSelections,
+	const FInstancedStruct& AssemblyInput,
+	const FOnAssemblyComplete& OnComplete) const
 {
 	unimplemented();
-}
-
-UScriptStruct* UMetaHumanCharacterTestPipeline::GetAssemblyOutputStruct() const
-{
-	return FMetaHumanCharacterTestAssemblyOutput::StaticStruct();
 }
 
 TSubclassOf<AActor> UMetaHumanCharacterTestPipeline::GetActorClass() const

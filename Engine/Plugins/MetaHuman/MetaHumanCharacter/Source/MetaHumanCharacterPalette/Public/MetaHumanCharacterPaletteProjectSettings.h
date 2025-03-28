@@ -26,14 +26,14 @@ public:
 #endif // WITH_EDITOR
 	// End UDeveloperSettings interface
 
-	/** The default MetaHuman Character Pipeline that will be used by new MetaHuman Characters and Character Palettes */
+	/** The default MetaHuman Collection Pipeline that will be used by new MetaHuman Characters and Collections */
 	UPROPERTY(Config, EditAnywhere, Category = "Build")
-	TSoftClassPtr<class UMetaHumanCharacterPipeline> DefaultCharacterPipelineClass;
+	TSoftClassPtr<class UMetaHumanCollectionPipeline> DefaultCharacterPipelineClass;
 
-	/** The default legacy MetaHuman Character Pipelines that is used to build legacy Actor-based blueprints. */
+	/** The default legacy MetaHuman Collection Pipelines that is used to build legacy Actor-based blueprints. */
 	UPROPERTY(Config, EditAnywhere, Category = "Build", EditFixedSize, NoClear)
-	TMap<EMetaHumanQualityLevel, TSoftClassPtr<class UMetaHumanCharacterPipeline>> DefaultCharacterLegacyPipelines;
+	TMap<EMetaHumanQualityLevel, TSoftClassPtr<class UMetaHumanCollectionPipeline>> DefaultCharacterLegacyPipelines;
 
 	UPROPERTY(Config, EditAnywhere, Category = "Build", EditFixedSize, NoClear)
-	TMap<EMetaHumanQualityLevel, TSoftClassPtr<class UMetaHumanCharacterPipeline>> DefaultCharacterUEFNPipelines;
+	TMap<EMetaHumanQualityLevel, TSoftClassPtr<class UMetaHumanCollectionPipeline>> DefaultCharacterUEFNPipelines;
 };

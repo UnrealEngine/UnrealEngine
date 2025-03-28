@@ -2,6 +2,8 @@
 
 #include "MetaHumanDefaultPipelineUEFN.h"
 
+#include "MetaHumanCollectionEditorPipeline.h"
+
 constexpr FStringView DefaultUEFNPipeline = TEXTVIEW("/Script/MetaHumanDefaultEditorPipeline.MetaHumanDefaultEditorPipelineUEFN");
 
 void UMetaHumanDefaultPipelineUEFN::PostInitProperties()
@@ -24,12 +26,12 @@ void UMetaHumanDefaultPipelineUEFN::SetDefaultEditorPipeline()
 {
 	EditorPipeline = nullptr;
 
-	const TSoftClassPtr<UMetaHumanCharacterEditorPipeline> SoftEditorPipelineClass{ FSoftObjectPath(DefaultUEFNPipeline) };
+	const TSoftClassPtr<UMetaHumanCollectionEditorPipeline> SoftEditorPipelineClass{ FSoftObjectPath(DefaultUEFNPipeline) };
 
-	const TSubclassOf<UMetaHumanCharacterEditorPipeline> EditorPipelineClass(SoftEditorPipelineClass.Get());
+	const TSubclassOf<UMetaHumanCollectionEditorPipeline> EditorPipelineClass(SoftEditorPipelineClass.Get());
 	if (EditorPipelineClass)
 	{
-		EditorPipeline = NewObject<UMetaHumanCharacterEditorPipeline>(this, EditorPipelineClass);
+		EditorPipeline = NewObject<UMetaHumanCollectionEditorPipeline>(this, EditorPipelineClass);
 	}
 }
 

@@ -1,0 +1,47 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "MetaHumanItemEditorPipeline.h"
+
+#include "MetaHumanGroomEditorPipeline.generated.h"
+
+class USkeletalMesh;
+
+USTRUCT()
+struct FMetaHumanGroomPipelineBuildInput
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY()
+	TArray<TObjectPtr<USkeletalMesh>> BindingMeshes;
+};
+
+UCLASS(EditInlineNew)
+class METAHUMANDEFAULTEDITORPIPELINE_API UMetaHumanGroomEditorPipeline : public UMetaHumanItemEditorPipeline
+{
+	GENERATED_BODY()
+
+public:
+	UMetaHumanGroomEditorPipeline();
+
+	virtual void BuildItem(
+		TNotNull<const UMetaHumanWardrobeItem*> WardrobeItem,
+		const FInstancedStruct& BuildInput,
+		FMetaHumanPaletteBuildCacheEntry& BuildCache,
+		EMetaHumanCharacterPaletteBuildQuality Quality,
+		ITargetPlatform* TargetPlatform,
+		UObject* OuterForGeneratedObjects,
+		const FOnBuildComplete& OnComplete) const override;
+
+	virtual void UnpackCharacterPaletteAssets(
+		UMetaHumanCollection* CharacterPalette,
+		const FOnUnpackComplete& OnComplete) const override;
+
+	virtual TNotNull<const UMetaHumanCharacterEditorPipelineSpecification*> GetSpecification() const override;
+
+private:
+	UPROPERTY()
+	TObjectPtr<UMetaHumanCharacterEditorPipelineSpecification> Specification;
+};

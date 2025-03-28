@@ -10,21 +10,10 @@
 
 #if WITH_EDITOR
 
-TNotNull<const UMetaHumanCharacterPipeline*> UMetaHumanCharacterEditorPipeline::GetRuntimePipeline() const
-{
-	// The editor pipeline is assumed to be a direct subobject of the runtime pipeline.
-	//
-	// Pipelines with a different setup can override this function.
-
-	return CastChecked<UMetaHumanCharacterPipeline>(GetOuter());
-}
-
 bool UMetaHumanCharacterEditorPipeline::CanMakePartFromAsset(FName SlotName, const FAssetData& Asset) const
 {
-	const UMetaHumanCharacterPipelineSpecification* PipelineSpec = GetRuntimePipeline()->GetSpecification();
-	check(PipelineSpec);
+	const FMetaHumanCharacterPipelineSlot* SlotSpec = GetRuntimeCharacterPipeline()->GetSpecification()->Slots.Find(SlotName);
 
-	const FMetaHumanCharacterPipelineSlot* SlotSpec = PipelineSpec->Slots.Find(SlotName);
 	if (!SlotSpec)
 	{
 		// Slot not found

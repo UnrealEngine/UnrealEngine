@@ -29,7 +29,7 @@ struct METAHUMANCHARACTEREDITOR_API FMetaHumanCharacterEditorBuildParameters
 	 * If none, build will fallback on using the pipeline defined on the MetaHumanCharacter,
 	 * otherwise it will try to use the given pipeline class.
 	 */
-	TSoftClassPtr<class UMetaHumanCharacterPipeline> PipelineOverride;
+	TSoftClassPtr<class UMetaHumanCollectionPipeline> PipelineOverride;
 };
 
 struct FMetaHumanCharacterEditorBuild

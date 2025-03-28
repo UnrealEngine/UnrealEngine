@@ -2,11 +2,30 @@
 
 #include "MetaHumanCharacterPaletteItem.h"
 
-#include "MetaHumanCharacterEditorPipeline.h"
+#include "MetaHumanPaletteItemKey.h"
+#include "MetaHumanWardrobeItem.h"
 
 FMetaHumanPaletteItemKey FMetaHumanCharacterPaletteItem::GetItemKey() const
 {
-	return FMetaHumanPaletteItemKey(PrincipalAsset, Variation);
+	// If there's no wardrobe item, this whole palette item is considered null and should have a
+	// null key.
+	if (!WardrobeItem)
+	{
+		return FMetaHumanPaletteItemKey();
+	}
+
+	// The item key needs to reference a self-contained asset.
+	//
+	// If the Wardrobe Item is external, that can be the reference, otherwise we use the item's 
+	// principal asset.
+	if (WardrobeItem->IsExternal())
+	{
+		return FMetaHumanPaletteItemKey(TSoftObjectPtr<UMetaHumanWardrobeItem>(WardrobeItem), Variation);
+	}
+	else
+	{
+		return FMetaHumanPaletteItemKey(WardrobeItem->PrincipalAsset, Variation);
+	}
 }
 
 FText FMetaHumanCharacterPaletteItem::GetOrGenerateDisplayName() const
@@ -18,11 +37,16 @@ FText FMetaHumanCharacterPaletteItem::GetOrGenerateDisplayName() const
 	}
 #endif // WITH_EDITORONLY_DATA
 
+	if (!WardrobeItem)
+	{
+		return NSLOCTEXT("MetaHumanCharacterPalette", "NullPaletteItemDisplayName", "(Empty Item)");
+	}
+
 	// No user-defined display name, so generate one from asset name and variation, if any.
 
 	if (Variation == NAME_None)
 	{
-		return FText::FromString(PrincipalAsset->GetName());
+		return FText::FromString(WardrobeItem->GetName());
 	}
 
 	FString VariationString;
@@ -47,5 +71,10 @@ FText FMetaHumanCharacterPaletteItem::GetOrGenerateDisplayName() const
 		VariationString = FString::Format(TEXT("{0} {1}"), { Variation.GetPlainNameString(), Variation.GetNumber() });
 	}
 
-	return FText::FromString(FString::Format(TEXT("{0} ({1})"), { PrincipalAsset->GetName(), VariationString }));
+	return FText::FromString(FString::Format(TEXT("{0} ({1})"), { WardrobeItem->GetName(), VariationString }));
+}
+
+UObject* FMetaHumanCharacterPaletteItem::LoadPrincipalAssetSynchronous() const
+{
+	return WardrobeItem ? WardrobeItem->PrincipalAsset.LoadSynchronous() : nullptr;
 }

@@ -15,13 +15,13 @@
 #include "MetaHumanCharacterEnvironmentLightRig.h"
 #include "MetaHumanCharacterActorInterface.h"
 #include "MetaHumanCharacterInstance.h"
-#include "MetaHumanCharacterPalette.h"
 #include "MetaHumanCharacterPaletteProjectSettings.h"
-#include "MetaHumanCharacterEditorPipeline.h"
 #include "MetaHumanCharacter.h"
 #include "MetaHumanCharacterEditorLog.h"
 #include "MetaHumanInvisibleDrivingActor.h"
 #include "MetaHumanCharacterAnalytics.h"
+#include "MetaHumanCollection.h"
+#include "MetaHumanCollectionEditorPipeline.h"
 
 #include "AssetEditorModeManager.h"
 #include "PreviewScene.h"
@@ -1167,7 +1167,7 @@ bool FMetaHumanCharacterEditorToolkit::CanBuildLegacy(EMetaHumanQualityLevel InQ
 	{
 		const UMetaHumanCharacterPaletteProjectSettings* Settings = GetDefault<UMetaHumanCharacterPaletteProjectSettings>();
 
-		if (const TSoftClassPtr<UMetaHumanCharacterPipeline>* FoundPipeline = Settings->DefaultCharacterLegacyPipelines.Find(InQuality))
+		if (const TSoftClassPtr<UMetaHumanCollectionPipeline>* FoundPipeline = Settings->DefaultCharacterLegacyPipelines.Find(InQuality))
 		{
 			return !(*FoundPipeline).IsNull();
 		}
@@ -1182,7 +1182,7 @@ bool FMetaHumanCharacterEditorToolkit::CanBuildUEFN(EMetaHumanQualityLevel InQua
 	{
 		const UMetaHumanCharacterPaletteProjectSettings* Settings = GetDefault<UMetaHumanCharacterPaletteProjectSettings>();
 
-		if (const TSoftClassPtr<UMetaHumanCharacterPipeline>* FoundPipeline = Settings->DefaultCharacterUEFNPipelines.Find(InQuality))
+		if (const TSoftClassPtr<UMetaHumanCollectionPipeline>* FoundPipeline = Settings->DefaultCharacterUEFNPipelines.Find(InQuality))
 		{
 			return !(*FoundPipeline).IsNull();
 		}
@@ -1196,22 +1196,24 @@ void FMetaHumanCharacterEditorToolkit::RefreshPreview()
 	UMetaHumanCharacter* MetaHumanCharacter = CastChecked<UMetaHumanCharacterAssetEditor>(OwningAssetEditor)->GetObjectToEdit();
 	check(MetaHumanCharacter);
 
-	if (!ensure(MetaHumanCharacter->GetInternalPreviewPalette()))
+	if (!ensure(MetaHumanCharacter->GetInternalCollection()))
 	{
 		// This should never be null, but avoid crashing if it is
 		return;
 	}
 
-	if (!MetaHumanCharacter->GetInternalPreviewPalette()->GetEditorPipeline())
+	if (!MetaHumanCharacter->GetInternalCollection()->GetEditorPipeline())
 	{
 		return;
 	}
 
-	MetaHumanCharacter->GetInternalPreviewPalette()->GetEditorPipeline()->BuildCharacterPaletteForPlatform(
-		MetaHumanCharacter->GetMutableInternalPreviewPalette(),
+	MetaHumanCharacter->GetInternalCollection()->GetEditorPipeline()->BuildCollection(
+		MetaHumanCharacter->GetMutableInternalCollection(),
+		TArray<FMetaHumanPaletteItemPath>(),
+		FInstancedStruct(),
 		EMetaHumanCharacterPaletteBuildQuality::Preview,
 		GetTargetPlatformManagerRef().GetRunningTargetPlatform(),
-		UMetaHumanCharacterEditorPipeline::FOnBuildComplete());
+		UMetaHumanCollectionEditorPipeline::FOnBuildComplete());
 }
 
 void FMetaHumanCharacterEditorToolkit::Build()
@@ -1229,7 +1231,7 @@ void FMetaHumanCharacterEditorToolkit::BuildLegacy(EMetaHumanQualityLevel InQual
 
 	const UMetaHumanCharacterPaletteProjectSettings* Settings = GetDefault<UMetaHumanCharacterPaletteProjectSettings>();
 
-	if (const TSoftClassPtr<UMetaHumanCharacterPipeline>* FoundPipeline = Settings->DefaultCharacterLegacyPipelines.Find(InQuality))
+	if (const TSoftClassPtr<UMetaHumanCollectionPipeline>* FoundPipeline = Settings->DefaultCharacterLegacyPipelines.Find(InQuality))
 	{
 		FMetaHumanCharacterEditorBuildParameters Params;
 		Params.PipelineOverride = *FoundPipeline;
@@ -1254,7 +1256,7 @@ void FMetaHumanCharacterEditorToolkit::BuildUEFN(EMetaHumanQualityLevel InQualit
 
 	const UMetaHumanCharacterPaletteProjectSettings* Settings = GetDefault<UMetaHumanCharacterPaletteProjectSettings>();
 
-	if (const TSoftClassPtr<UMetaHumanCharacterPipeline>* FoundPipeline = Settings->DefaultCharacterUEFNPipelines.Find(InQuality))
+	if (const TSoftClassPtr<UMetaHumanCollectionPipeline>* FoundPipeline = Settings->DefaultCharacterUEFNPipelines.Find(InQuality))
 	{
 		IDesktopPlatform* DesktopPlatform = FDesktopPlatformModule::Get();
 		TArray<FString> OutFilenames;

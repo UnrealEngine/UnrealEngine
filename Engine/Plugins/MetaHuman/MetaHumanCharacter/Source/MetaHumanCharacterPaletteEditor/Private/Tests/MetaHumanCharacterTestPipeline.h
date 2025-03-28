@@ -2,11 +2,12 @@
 
 #pragma once
 
-#include "MetaHumanCharacterPipeline.h"
+#include "MetaHumanCollectionPipeline.h"
 
 #include "MetaHumanCharacterTestPipeline.generated.h"
 
 class UMetaHumanCharacterPipelineSpecification;
+class UMetaHumanCollectionEditorPipeline;
 
 USTRUCT()
 struct FMetaHumanCharacterTestAssemblyOutput
@@ -18,33 +19,33 @@ struct FMetaHumanCharacterTestAssemblyOutput
  * Runtime counterpart of UMetaHumanCharacterTestPipeline
  */
 UCLASS()
-class UMetaHumanCharacterTestPipeline : public UMetaHumanCharacterPipeline
+class UMetaHumanCharacterTestPipeline : public UMetaHumanCollectionPipeline
 {
 	GENERATED_BODY()
 
 public:
 	void SetSpecification(UMetaHumanCharacterPipelineSpecification* InSpecification);
 
-	// Begin UMetaHumanCharacterPipeline interface
+	// Begin UMetaHumanCollectionPipeline interface
 #if WITH_EDITOR
 	virtual void SetDefaultEditorPipeline() override;
-	virtual const UMetaHumanCharacterEditorPipeline* GetEditorPipeline() const override;
+	virtual const UMetaHumanCollectionEditorPipeline* GetEditorPipeline() const override;
 #endif
 
-	virtual TObjectPtr<const UMetaHumanCharacterPipelineSpecification> GetSpecification() const override;
+	virtual TNotNull<const UMetaHumanCharacterPipelineSpecification*> GetSpecification() const override;
 
-	virtual void AssembleCharacterInstance(
-		UMetaHumanCharacterInstance* CharacterInstance,
+	virtual void AssembleCollection(
+		TNotNull<const UMetaHumanCollection*> Collection,
+		const TArray<FMetaHumanPipelineSlotSelectionData>& SlotSelections,
+		const FInstancedStruct& AssemblyInput,
 		const FOnAssemblyComplete& OnComplete) const override;
 
-	virtual UScriptStruct* GetAssemblyOutputStruct() const override;
-
 	virtual TSubclassOf<AActor> GetActorClass() const override;
-	// End UMetaHumanCharacterPipeline interface
+	// End UMetaHumanCollectionPipeline interface
 
 #if WITH_EDITORONLY_DATA
 	UPROPERTY(EditAnywhere, NoClear, Instanced, Category = "Character", meta = (FullyExpand, AllowedClasses = "/Script/MetaHumanCharacterPaletteEditor.MetaHumanCharacterTestEditorPipeline"))
-	TObjectPtr<UMetaHumanCharacterEditorPipeline> EditorPipeline;
+	TObjectPtr<UMetaHumanCollectionEditorPipeline> EditorPipeline;
 #endif
 
 private:

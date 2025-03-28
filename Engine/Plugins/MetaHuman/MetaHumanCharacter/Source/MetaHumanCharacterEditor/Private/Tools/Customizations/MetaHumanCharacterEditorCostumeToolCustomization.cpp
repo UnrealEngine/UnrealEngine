@@ -3,9 +3,10 @@
 #include "Tools/Customizations/MetaHumanCharacterEditorCostumeToolCustomization.h"
 
 #include "MetaHumanCharacterInstance.h"
-#include "MetaHumanCharacterPalette.h"
 #include "MetaHumanCharacterEditorPipeline.h"
 #include "MetaHumanCharacterPipelineSpecification.h"
+#include "MetaHumanCollection.h"
+#include "MetaHumanWardrobeItem.h"
 #include "Tools/MetaHumanCharacterEditorCostumeTools.h"
 #include "Widgets/SCharacterPartsView.h"
 
@@ -30,14 +31,13 @@ void FMetaHumanCharacterEditorCostumeToolDetailCustomization::CustomizeDetails(I
 
 	UMetaHumanCharacterEditorCostumeToolProperties* PropertiesObject = CastChecked<UMetaHumanCharacterEditorCostumeToolProperties>(InDetailBuilder.GetSelectedObjects()[0].Get());
 
-	if (!PropertiesObject->Palette
-		|| !PropertiesObject->Palette->GetPipeline()
-		|| !PropertiesObject->Palette->GetPipeline()->GetSpecification())
+	if (!PropertiesObject->Collection
+		|| !PropertiesObject->Collection->GetPipeline())
 	{
 		return;
 	}
 
-	const TArray<FMetaHumanCharacterPaletteItem>& Items = PropertiesObject->Palette->GetItems();
+	const TArray<FMetaHumanCharacterPaletteItem>& Items = PropertiesObject->Collection->GetItems();
 
 	TMap<FName, TArray<const FMetaHumanCharacterPaletteItem*>> GroupedItems;
 
@@ -60,8 +60,13 @@ void FMetaHumanCharacterEditorCostumeToolDetailCustomization::CustomizeDetails(I
 
 		for (const FMetaHumanCharacterPaletteItem* Item : CurrentItemIt.Value)
 		{
+			if (!Item->WardrobeItem)
+			{
+				continue;
+			}
+
 			// TODO: Create proper properties detail panels
-			FText AssetName = FText::FromString(*Item->PrincipalAsset.GetAssetName());
+			FText AssetName = FText::FromString(*Item->WardrobeItem->PrincipalAsset.GetAssetName());
 			CategoryBuilder.AddCustomRow(AssetName)
 			[
 				SNew(STextBlock)

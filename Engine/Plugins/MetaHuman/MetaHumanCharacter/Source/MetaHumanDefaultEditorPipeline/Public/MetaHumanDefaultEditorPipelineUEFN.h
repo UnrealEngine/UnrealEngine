@@ -14,7 +14,7 @@ class METAHUMANDEFAULTEDITORPIPELINE_API UMetaHumanDefaultEditorPipelineUEFN : p
 public:
 
 	//~Begin UMetaHumanDefaultPipelineLegacy interface
-	virtual void UnpackCharacterPaletteAssets(UMetaHumanCharacterPalette* CharacterPalette, const FOnUnpackComplete& OnComplete) const override;
+	virtual void UnpackCharacterPaletteAssets(UMetaHumanCollection* CharacterPalette, const FOnUnpackComplete& OnComplete) const override;
 	virtual UBlueprint* WriteActorBlueprint(const FString& InBlueprintPath) const override;
 	virtual bool UpdateActorBlueprint(const UMetaHumanCharacterInstance* InCharacterInstance, UBlueprint* InBlueprint) const override;
 	//~End UMetaHumanDefaultPipelineLegacy interface

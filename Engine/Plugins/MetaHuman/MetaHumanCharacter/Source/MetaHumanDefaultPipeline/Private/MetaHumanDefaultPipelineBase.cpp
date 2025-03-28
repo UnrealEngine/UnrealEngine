@@ -4,8 +4,8 @@
 
 #include "MetaHumanCharacter.h"
 #include "MetaHumanCharacterInstance.h"
-#include "MetaHumanCharacterPalette.h"
 #include "MetaHumanCharacterPipelineSpecification.h"
+#include "MetaHumanCollection.h"
 
 #include "ChaosClothAsset/ClothAssetBase.h"
 #include "Engine/SkeletalMesh.h"
@@ -19,6 +19,7 @@ UMetaHumanDefaultPipelineBase::UMetaHumanDefaultPipelineBase()
 	// Initialize the specification
 	{
 		Specification = CreateDefaultSubobject<UMetaHumanCharacterPipelineSpecification>("Specification");
+		Specification->AssemblyOutputStruct = FMetaHumanAssemblyOutput::StaticStruct();
 
 		{
 			FMetaHumanCharacterPipelineSlot& Slot = Specification->Slots.FindOrAdd("Hair");
@@ -77,48 +78,20 @@ UMetaHumanDefaultPipelineBase::UMetaHumanDefaultPipelineBase()
 	}
 }
 
-UScriptStruct* UMetaHumanDefaultPipelineBase::GetAssemblyOutputStruct() const
-{
-	return FMetaHumanAssemblyOutput::StaticStruct();
-}
-
-void UMetaHumanDefaultPipelineBase::AssembleCharacterInstance(
-	UMetaHumanCharacterInstance* CharacterInstance,
+void UMetaHumanDefaultPipelineBase::AssembleCollection(
+	TNotNull<const UMetaHumanCollection*> Collection,
+	const TArray<FMetaHumanPipelineSlotSelectionData>& SlotSelections,
+	const FInstancedStruct& AssemblyInput,
 	const FOnAssemblyComplete& OnComplete) const
 {
-	check(CharacterInstance);
-
-	UMetaHumanCharacterPalette* Character = CharacterInstance->GetCharacterPalette();
-	
-	if (!Character
-		|| !Character->GetRunningPlatformBuiltData().IsValid())
+	if (!Collection->GetRunningPlatformBuiltData().IsValid())
 	{
 		// Can't evaluate, as there's no way to return the results
 		OnComplete.ExecuteIfBound(FInstancedStruct(), TArray<FMetaHumanGeneratedAssetMetadata>());
 		return;
 	}
 
-	// All selections are propagated to real slots, so the code below doesn't have to deal with any
-	// virtual slots.
-	//
-	// Code below must use this array instead of CharacterInstance->SlotSelections.
-	const TArray<FMetaHumanPipelineSlotSelection> SlotSelections = PropagateVirtualSlotSelections(CharacterInstance->SlotSelections, Specification);
-
-	TMap<FName, FMetaHumanParameterValue> AllParameters = CharacterInstance->InstanceParameters;
-
-	auto OutputParameterDelegate = [&AllParameters](FName Name, const FMetaHumanParameterValue& Value)
-	{
-		// IMPORTANT: Value.Type is not set because the PMT doesn't know which type column is valid.
-		// Users of these parameter values must be aware of this!!
-		AllParameters.Add(Name, Value);
-	};
-
-	Character->GetRunningPlatformBuiltData().ParameterMappingTable.Evaluate(
-		CharacterInstance->InstanceParameters,
-		TArray<FMetaHumanParameterMappingInput>(),
-		FMetaHumanCompiledParameterMappingTable::FOutputParameterDelegate::CreateLambda(OutputParameterDelegate));
-
-	const FMetaHumanCharacterPaletteBuiltData& BuildOutput = Character->GetRunningPlatformBuiltData();
+	const FMetaHumanCharacterPaletteBuiltData& BuildOutput = Collection->GetRunningPlatformBuiltData();
 
 	FInstancedStruct AssemblyOutput;
 	AssemblyOutput.InitializeAs<FMetaHumanAssemblyOutput>();
@@ -237,14 +210,14 @@ void UMetaHumanDefaultPipelineBase::AssembleCharacterInstance(
 		if (SlotBuildOutput
 			&& SlotBuildOutput->Items.Num() > 0)
 		{
-			for (const FMetaHumanPipelineSlotSelection& Selection : SlotSelections)
+			for (const FMetaHumanPipelineSlotSelectionData& SelectionData : SlotSelections)
 			{
-				if (Selection.SlotName != OutfitsSlotName)
+				if (SelectionData.Selection.SlotName != OutfitsSlotName)
 				{
 					continue;
 				}
 
-				const FInstancedStruct* SelectedPart = SlotBuildOutput->Items.Find(Selection.ItemKey);
+				const FInstancedStruct* SelectedPart = SlotBuildOutput->Items.Find(SelectionData.Selection.SelectedItem);
 				if (SelectedPart
 					&& SelectedPart->GetPtr<FMetaHumanClothPartOutput>())
 				{

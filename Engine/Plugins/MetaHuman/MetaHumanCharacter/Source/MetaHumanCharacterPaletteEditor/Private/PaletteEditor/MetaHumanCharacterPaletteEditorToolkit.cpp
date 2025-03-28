@@ -8,9 +8,9 @@
 #include "Framework/Docking/LayoutExtender.h"
 #include "MetaHumanCharacterActorInterface.h"
 #include "MetaHumanCharacterInstance.h"
-#include "MetaHumanCharacterEditorPipeline.h"
 #include "MetaHumanCharacterPaletteItemWrapper.h"
-#include "MetaHumanCharacterPalette.h"
+#include "MetaHumanCollection.h"
+#include "MetaHumanCollectionEditorPipeline.h"
 #include "AdvancedPreviewScene.h"
 #include "AssetEditorModeManager.h"
 #include "EditorViewportTabContent.h"
@@ -118,7 +118,7 @@ TSharedRef<SDockTab> FMetaHumanCharacterPaletteEditorToolkit::SpawnTab_PartsView
 		.ToolTipText(LOCTEXT("PartsViewTabTooltip", "Shows the parts currently imported into this Character"))
 		[
 			SAssignNew(PartsViewWidget, SCharacterPartsView)
-			.CharacterPalette(GetCharacterEditor()->GetCharacterPalette())
+			.CharacterPalette(GetCharacterEditor()->GetMetaHumanCollection())
 			.OnSelectionChanged(this, &FMetaHumanCharacterPaletteEditorToolkit::OnPartsViewSelectionChanged)
 			.OnMouseButtonDoubleClick(this, &FMetaHumanCharacterPaletteEditorToolkit::OnPartsViewDoubleClick)
 			.IsPaletteEditable(GetCharacterEditor()->IsPaletteEditable())
@@ -191,15 +191,15 @@ void FMetaHumanCharacterPaletteEditorToolkit::OnFinishedChangingItemProperties(c
 	}
 
 	if (ItemWrapper->Item.GetItemKey() != CurrentlySelectedItemKey
-		&& GetCharacterEditor()->GetCharacterPalette()->ContainsItem(ItemWrapper->Item.GetItemKey()))
+		&& GetCharacterEditor()->GetMetaHumanCollection()->ContainsItem(ItemWrapper->Item.GetItemKey()))
 	{
 		// The user has modified the properties of the item such that its key conflicts with 
 		// another item.
 		//
 		// For now we adjust the item's Variation to make it unique. In future, we may pop up a 
 		// dialog to explain the problem.
-		ItemWrapper->Item.Variation = GetCharacterEditor()->GetCharacterPalette()->GenerateUniqueVariationName(ItemWrapper->Item.GetItemKey());
-		check(!GetCharacterEditor()->GetCharacterPalette()->ContainsItem(ItemWrapper->Item.GetItemKey()));
+		ItemWrapper->Item.Variation = GetCharacterEditor()->GetMetaHumanCollection()->GenerateUniqueVariationName(ItemWrapper->Item.GetItemKey());
+		check(!GetCharacterEditor()->GetMetaHumanCollection()->ContainsItem(ItemWrapper->Item.GetItemKey()));
 	}
 
 	// Save off the key so that we can update CurrentlySelectedItemKey before calling 
@@ -269,8 +269,8 @@ void FMetaHumanCharacterPaletteEditorToolkit::PostInitAssetEditor()
 
 void FMetaHumanCharacterPaletteEditorToolkit::Build()
 {
-	UMetaHumanCharacterPalette* Palette = GetCharacterEditor()->GetCharacterPalette();
-	if (!Palette->GetEditorPipeline())
+	UMetaHumanCollection* Collection = GetCharacterEditor()->GetMetaHumanCollection();
+	if (!Collection->GetEditorPipeline())
 	{
 		if (PreviewActor.IsValid())
 		{
@@ -281,11 +281,13 @@ void FMetaHumanCharacterPaletteEditorToolkit::Build()
 		return;
 	}
 
-	Palette->GetEditorPipeline()->BuildCharacterPaletteForPlatform(
-		Palette,
+	Collection->GetEditorPipeline()->BuildCollection(
+		Collection,
+		TArray<FMetaHumanPaletteItemPath>(),
+		FInstancedStruct(),
 		EMetaHumanCharacterPaletteBuildQuality::Production,
 		GetTargetPlatformManagerRef().GetRunningTargetPlatform(),
-		UMetaHumanCharacterEditorPipeline::FOnBuildComplete::CreateLambda(
+		UMetaHumanCollectionEditorPipeline::FOnBuildComplete::CreateLambda(
 			[Toolkit = SharedThis(this)](EMetaHumanBuildStatus Status)
 			{
 				if (Status == EMetaHumanBuildStatus::Succeeded)
@@ -323,18 +325,18 @@ void FMetaHumanCharacterPaletteEditorToolkit::OnMetaHumanCharacterAssembled(EMet
 		return;
 	}
 
-	UMetaHumanCharacterPalette* Palette = GetCharacterEditor()->GetCharacterPalette();
-	if (!Palette
-		|| !Palette->GetPipeline()
-		|| !Palette->GetPipeline()->GetActorClass()
-		|| !Palette->GetPipeline()->GetActorClass()->ImplementsInterface(UMetaHumanCharacterActorInterface::StaticClass()))
+	UMetaHumanCollection* Collection = GetCharacterEditor()->GetMetaHumanCollection();
+	if (!Collection
+		|| !Collection->GetPipeline()
+		|| !Collection->GetPipeline()->GetActorClass()
+		|| !Collection->GetPipeline()->GetActorClass()->ImplementsInterface(UMetaHumanCharacterActorInterface::StaticClass()))
 	{
 		return;
 	}
 
 	FActorSpawnParameters SpawnParameters;
 	SpawnParameters.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-	PreviewActor = TWeakObjectPtr(PreviewScene->GetWorld()->SpawnActor<AActor>(Palette->GetPipeline()->GetActorClass(), SpawnParameters));
+	PreviewActor = TWeakObjectPtr(PreviewScene->GetWorld()->SpawnActor<AActor>(Collection->GetPipeline()->GetActorClass(), SpawnParameters));
 	if (!PreviewActor.IsValid())
 	{
 		// Failed to spawn

@@ -1,0 +1,297 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "MetaHumanCollection.h"
+
+#include "MetaHumanCharacterInstance.h"
+#include "MetaHumanCharacterPaletteLog.h"
+#include "MetaHumanCharacterPaletteProjectSettings.h"
+#include "MetaHumanCharacterPipelineSpecification.h"
+#include "MetaHumanCollectionEditorPipeline.h"
+#include "MetaHumanCollectionPipeline.h"
+
+#include "Logging/StructuredLog.h"
+#include "Misc/PackageName.h"
+#include "UObject/Package.h"
+
+UMetaHumanCollection::UMetaHumanCollection()
+{
+	DefaultInstance = CreateDefaultSubobject<UMetaHumanCharacterInstance>(TEXT("DefaultInstance"));
+	// Allow the Default Instance to be referenced from other packages, such as actors in a level
+	DefaultInstance->SetFlags(RF_Public);
+	DefaultInstance->SetMetaHumanCollection(this);
+
+#if WITH_EDITORONLY_DATA
+	PlatformBuiltDataMutex = new FCriticalSection();
+#endif
+}
+
+
+#if WITH_EDITOR
+void UMetaHumanCollection::Build(
+	const TArray<FMetaHumanPaletteItemPath>& ItemsToExclude,
+	const FInstancedStruct& BuildInput,
+	EMetaHumanCharacterPaletteBuildQuality Quality,
+	ITargetPlatform* TargetPlatform,
+	const FOnBuildComplete& OnComplete)
+{
+	if (!Pipeline
+		|| !Pipeline->GetEditorPipeline())
+	{
+		OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed);
+	}
+
+	Pipeline->GetEditorPipeline()->BuildCollection(
+		this,
+		ItemsToExclude,
+		BuildInput,
+		Quality,
+		TargetPlatform,
+		FOnBuildComplete::CreateWeakLambda(this, 
+			[this, OnComplete](EMetaHumanBuildStatus Status)
+			{
+				OnComplete.ExecuteIfBound(Status);
+
+				if (Status == EMetaHumanBuildStatus::Succeeded)
+				{
+					OnPaletteBuilt.Broadcast();
+				}
+			}));
+}
+
+void UMetaHumanCollection::UnpackAssets(const FOnMetaHumanCharacterAssetsUnpacked& OnComplete)
+{
+	if (!Pipeline
+		|| !Pipeline->GetEditorPipeline())
+	{
+		OnComplete.ExecuteIfBound(EMetaHumanCharacterAssetsUnpackResult::Failed);
+		return;
+	}
+
+	Pipeline->GetEditorPipeline()->UnpackCharacterPaletteAssets(this, UMetaHumanCharacterEditorPipeline::FOnUnpackComplete::CreateWeakLambda(
+		this,
+		[OnComplete, this](EMetaHumanBuildStatus Result)
+		{
+			if (Result == EMetaHumanBuildStatus::Failed)
+			{
+				OnComplete.ExecuteIfBound(EMetaHumanCharacterAssetsUnpackResult::Failed);
+				return;
+			}
+
+			bIsUnpacked = true;
+
+			OnComplete.ExecuteIfBound(EMetaHumanCharacterAssetsUnpackResult::Succeeded);
+		}));
+}
+
+void UMetaHumanCollection::SetDefaultPipeline()
+{
+	// If this is a blueprint class, the project code should load it at startup to avoid a hitch here.
+	TSubclassOf<UMetaHumanCollectionPipeline> PipelineClass = GetDefault<UMetaHumanCharacterPaletteProjectSettings>()->DefaultCharacterPipelineClass.LoadSynchronous();
+
+	if (PipelineClass)
+	{
+		SetPipeline(NewObject<UMetaHumanCollectionPipeline>(this, PipelineClass));
+	}
+	else
+	{
+		UE_LOGFMT(LogMetaHumanCharacterPalette, Error,
+			"Failed to load DefaultCharacterPipelineClass: {DefaultClass}", 
+			GetDefault<UMetaHumanCharacterPaletteProjectSettings>()->DefaultCharacterPipelineClass.ToString());
+	}
+}
+
+void UMetaHumanCollection::SetPipeline(TNotNull<UMetaHumanCollectionPipeline*> InPipeline)
+{		
+	Pipeline = InPipeline;
+
+	// It's not always possible for a pipeline to initialize its own editor pipeline when it's 
+	// constructed, e.g. if it's in an editor module that the runtime pipeline can't depend on,
+	// so we create a default editor pipeline here if one isn't already set.
+	//
+	// We could require callers to do this instead, but that is more error prone and doesn't have
+	// any benefits other than being conceptually more correct.
+	if (!Pipeline->GetEditorPipeline())
+	{
+		Pipeline->SetDefaultEditorPipeline();
+	}
+
+	// TODO: Delete any items belonging to slots that don't exist on the new pipeline
+
+	OnPipelineChanged.Broadcast();
+}
+
+const UMetaHumanCollectionEditorPipeline* UMetaHumanCollection::GetEditorPipeline() const
+{
+	return Pipeline ? Pipeline->GetEditorPipeline() : nullptr;
+}
+#endif // WITH_EDITOR
+
+TObjectPtr<UMetaHumanCharacterInstance> UMetaHumanCollection::GetMutableDefaultInstance()
+{
+	return DefaultInstance;
+}
+
+const TObjectPtr<UMetaHumanCharacterInstance> UMetaHumanCollection::GetDefaultInstance() const
+{
+	return DefaultInstance;
+}
+
+#if WITH_EDITORONLY_DATA
+void UMetaHumanCollection::SetPlatformBuiltData(ITargetPlatform* TargetPlatform, const TSharedRef<FMetaHumanCharacterPaletteBuiltData>& Data)
+{
+	check(TargetPlatform);
+
+	if (TargetPlatform->IsRunningPlatform())
+	{
+		// TODO: Refactor to avoid this copy
+		RunningPlatformBuiltData = *Data;
+	}
+
+	FScopeLock Lock(PlatformBuiltDataMutex);
+	PlatformBuiltData.Add(FTargetPlatform(*TargetPlatform), Data);
+}
+
+TSharedPtr<const FMetaHumanCharacterPaletteBuiltData> UMetaHumanCollection::GetPlatformBuiltData(FTargetPlatform TargetPlatform) const
+{
+	FScopeLock Lock(PlatformBuiltDataMutex);
+
+	const TSharedRef<FMetaHumanCharacterPaletteBuiltData>* DataPtr = PlatformBuiltData.Find(TargetPlatform);
+	if (DataPtr != nullptr)
+	{
+		return *DataPtr;
+	}
+
+	return TSharedPtr<const FMetaHumanCharacterPaletteBuiltData>();
+}
+
+void UMetaHumanCollection::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
+{
+	Super::AddReferencedObjects(InThis, Collector);
+
+	UMetaHumanCollection* This = CastChecked<UMetaHumanCollection>(InThis);
+
+	// Even though PlatformBuiltDataMutex is set in the constructor, it can somehow be null here during hot reload
+	if (!This->PlatformBuiltDataMutex)
+	{
+		return;
+	}
+
+	TObjectPtr<const UScriptStruct> BuiltDataStruct = FMetaHumanCharacterPaletteBuiltData::StaticStruct();
+
+	FScopeLock Lock(This->PlatformBuiltDataMutex);
+	for (TPair<FTargetPlatform, TSharedRef<FMetaHumanCharacterPaletteBuiltData>>& Pair : This->PlatformBuiltData)
+	{
+		FMetaHumanCharacterPaletteBuiltData* Data = &Pair.Value.Get();
+		Collector.AddReferencedObjects(BuiltDataStruct, Data, This);
+	}
+}
+
+void UMetaHumanCollection::FinishDestroy()
+{
+	Super::FinishDestroy();
+
+	delete PlatformBuiltDataMutex;
+	PlatformBuiltDataMutex = nullptr;
+}
+#endif // WITH_EDITORONLY_DATA
+
+#if WITH_EDITOR
+
+void UMetaHumanCollection::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+
+	if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UMetaHumanCollection, Pipeline))
+	{
+		SetPipeline(Pipeline);
+	}
+}
+
+#endif // WITH_EDITOR
+
+bool UMetaHumanCollection::TryResolvePipeline(const FMetaHumanPaletteItemPath& ItemPath, const UMetaHumanCharacterPipeline*& OutPipeline) const
+{
+	OutPipeline = nullptr;
+
+	if (!ItemPath.IsEmpty())
+	{
+		// TODO: Support this
+		unimplemented();
+		return false;
+	}
+
+	if (!Pipeline)
+	{
+		return false;
+	}
+
+	OutPipeline = Pipeline;
+	return true;
+}
+
+TArray<FMetaHumanPipelineSlotSelectionData> UMetaHumanCollection::PropagateVirtualSlotSelections(const TArray<FMetaHumanPipelineSlotSelectionData>& Selections) const
+{
+	TArray<FMetaHumanPipelineSlotSelectionData> Result;
+	Result.Reserve(Selections.Num());
+
+	for (const FMetaHumanPipelineSlotSelectionData& SelectionData : Selections)
+	{
+		const UMetaHumanCharacterPipeline* ParentItemPipeline = nullptr;
+		if (!TryResolvePipeline(SelectionData.Selection.ParentItemPath, ParentItemPipeline))
+		{
+			// This selection will be dropped from the result and only the valid selections will be returned
+			continue;
+		}
+		
+		TNotNull<const UMetaHumanCharacterPipelineSpecification*> PipelineSpec = ParentItemPipeline->GetSpecification();
+
+		TOptional<FName> ResolvedSlotName = PipelineSpec->ResolveRealSlotName(SelectionData.Selection.SlotName);
+		if (!ResolvedSlotName.IsSet())
+		{
+			UE_LOGFMT(LogMetaHumanCharacterPalette, Error, "Failed to resolve virtual slot {VirtualSlot} to a real slot on specification {PipelineSpec}",
+				SelectionData.Selection.SlotName.ToString(), PipelineSpec->GetPathName());
+
+			continue;
+		}
+
+		FMetaHumanPipelineSlotSelectionData& NewSelection = Result.Add_GetRef(SelectionData);
+		NewSelection.Selection.SlotName = ResolvedSlotName.GetValue();
+	}
+
+	return Result;
+}
+
+#if WITH_EDITORONLY_DATA
+
+FString UMetaHumanCollection::GetUnpackFolder() const
+{
+	switch (UnpackPathMode)
+	{
+		case EMetaHumanCharacterUnpackPathMode::SubfolderNamedForPalette:
+		{
+			return GetPackage()->GetName();
+		}
+		case EMetaHumanCharacterUnpackPathMode::Relative:
+		{
+			FString UnpackFolder = FPackageName::GetLongPackagePath(GetPackage()->GetName());
+
+			if (UnpackFolderPath.Len() > 0)
+			{
+				UnpackFolder /= UnpackFolderPath;
+			}
+
+			return UnpackFolder;
+		}
+		case EMetaHumanCharacterUnpackPathMode::Absolute:
+		{
+			return UnpackFolderPath;
+		}
+		default:
+		{
+			checkNoEntry();
+			return FString(TEXT(""));
+		}
+	}
+}
+
+#endif // WITH_EDITORONLY_DATA

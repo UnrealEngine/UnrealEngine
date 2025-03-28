@@ -32,7 +32,7 @@ EAssetCommandResult UAssetDefinition_MetaHumanCharacterInstance::OpenAssets(cons
 {
 	if (UMetaHumanCharacterInstance* Instance = InOpenArgs.LoadFirstValid<UMetaHumanCharacterInstance>())
 	{
-		if (Instance->GetCharacterPalette() != nullptr)
+		if (Instance->GetMetaHumanCollection() != nullptr)
 		{
 			UMetaHumanCharacterPaletteAssetEditor* PaletteEditor = NewObject<UMetaHumanCharacterPaletteAssetEditor>(GetTransientPackage(), NAME_None, RF_Transient);
 			PaletteEditor->SetObjectToEdit(Instance);

@@ -3,7 +3,7 @@
 #pragma once
 
 #include "ActorFactories/ActorFactory.h"
-#include "MetaHumanCharacterPaletteActorFactory.generated.h"
+#include "MetaHumanCollectionActorFactory.generated.h"
 
 class AActor;
 class FText;
@@ -12,11 +12,11 @@ class USkeletalMesh;
 struct FAssetData;
 
 /**
- * Allows a Character Palette or Instance asset to be dragged from the Content Browser into a level
+ * Allows a MetaHuman Collection or Instance asset to be dragged from the Content Browser into a level
  * viewport to spawn the appropriate actor
  */
 UCLASS(MinimalAPI, config=Editor)
-class UMetaHumanCharacterPaletteActorFactory : public UActorFactory
+class UMetaHumanCollectionActorFactory : public UActorFactory
 {
 	GENERATED_UCLASS_BODY()
 

@@ -41,6 +41,18 @@ public:
 	UPROPERTY()
 	TArray<TSoftClassPtr<UObject>> SupportedPrincipalAssetTypes;
 
+	UPROPERTY()
+	TObjectPtr<UScriptStruct> BuildInputStruct;
+
+	UPROPERTY()
+	TObjectPtr<UScriptStruct> BuildOutputStruct;
+
+	UPROPERTY()
+	TObjectPtr<UScriptStruct> AssemblyInputStruct;
+
+	UPROPERTY()
+	TObjectPtr<UScriptStruct> AssemblyOutputStruct;
+
 	/** 
 	 * If TargetSlot is a valid name, this slot is a virtual slot that forwards its selections to 
 	 * a target slot, which may be virtual or real.
@@ -65,7 +77,7 @@ public:
 };
 
 /**
- * This class represents the data interface of a UMetaHumanCharacterEditorPipeline.
+ * This class represents the data interface of a UMetaHumanCharacterPipeline.
  *
  * It allows code to determine if two pipelines are compatible.
  */
@@ -83,6 +95,15 @@ public:
 	 * If the slot name is not found, the return value will be unset.
 	 */
 	TOptional<FName> ResolveRealSlotName(FName SlotName) const;
+
+	UPROPERTY()
+	TObjectPtr<UScriptStruct> BuildOutputStruct;
+
+	UPROPERTY()
+	TObjectPtr<UScriptStruct> AssemblyInputStruct;
+
+	UPROPERTY()
+	TObjectPtr<UScriptStruct> AssemblyOutputStruct;
 
 	/**
 	 * The specification for each slot.

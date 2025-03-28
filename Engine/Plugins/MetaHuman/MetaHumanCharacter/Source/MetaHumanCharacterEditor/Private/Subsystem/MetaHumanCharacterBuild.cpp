@@ -6,12 +6,13 @@
 #include "MetaHumanCharacterTextureSynthesis.h"
 #include "MetaHumanCharacterBodyTextureUtils.h"
 #include "MetaHumanCharacterSkelMeshUtils.h"
-#include "MetaHumanCharacterPalette.h"
 #include "MetaHumanCharacterPaletteEditorModule.h"
 #include "MetaHumanCharacterPipelineSpecification.h"
 #include "MetaHumanCharacterInstance.h"
 #include "MetaHumanCharacterActorInterface.h"
 #include "MetaHumanCharacterAnalytics.h"
+#include "MetaHumanCollection.h"
+#include "MetaHumanCollectionEditorPipeline.h"
 
 #include "DNACalibDNAReader.h"
 #include "Commands/DNACalibSetLODsCommand.h"
@@ -341,51 +342,57 @@ void FMetaHumanCharacterEditorBuild::BuildMetaHumanCharacter(TNotNull<UMetaHuman
 		? FPackageName::GetLongPackagePath(CharacterPath) / CharacterName
 		: TargetBuildPath / CharacterName;
 
-	TSubclassOf<UMetaHumanCharacterPipeline> OverridePipelineClass = InParams.PipelineOverride.LoadSynchronous();
+	TSubclassOf<UMetaHumanCollectionPipeline> OverridePipelineClass = InParams.PipelineOverride.LoadSynchronous();
 
-	bool bGeneratePaletteAndInstanceAssets = true;
+	bool bGenerateCollectionAndInstanceAssets = true;
 
 	if (OverridePipelineClass
 		&& OverridePipelineClass.GetDefaultObject()->GetEditorPipeline())
 	{
-		bGeneratePaletteAndInstanceAssets = OverridePipelineClass.GetDefaultObject()->GetEditorPipeline()->ShouldGeneratePaletteAndInstanceAssets();
+		bGenerateCollectionAndInstanceAssets = OverridePipelineClass.GetDefaultObject()->GetEditorPipeline()->ShouldGenerateCollectionAndInstanceAssets();
 	}
-	else if (const UMetaHumanCharacterEditorPipeline* InternalPipeline = InMetaHumanCharacter->GetInternalBuildPalette()->GetEditorPipeline())
+	else if (const UMetaHumanCollectionEditorPipeline* InternalPipeline = InMetaHumanCharacter->GetInternalCollection()->GetEditorPipeline())
 	{
-		bGeneratePaletteAndInstanceAssets = InternalPipeline->ShouldGeneratePaletteAndInstanceAssets();
+		bGenerateCollectionAndInstanceAssets = InternalPipeline->ShouldGenerateCollectionAndInstanceAssets();
 	}
 
-	const FString PaletteName = FString::Format(TEXT("{0}_Palette"), { CharacterName });
-	// We still need to generate palette and instance, but they'll be initialized as transient if we don't want them as assets (they'll be GCed).
-	const bool bMakePackageTransient = !bGeneratePaletteAndInstanceAssets;
+	const FString CollectionName = FString::Format(TEXT("{0}_Collection"), { CharacterName });
+	// We still need to generate collection and instance, but they'll be initialized as transient if we don't want them as assets (they'll be GCed).
+	const bool bMakePackageTransient = !bGenerateCollectionAndInstanceAssets;
 
-	UMetaHumanCharacterPalette* Palette = Cast<UMetaHumanCharacterPalette>(CreateNewGeneratedAsset(
+	UMetaHumanCollection* Collection = Cast<UMetaHumanCollection>(CreateNewGeneratedAsset(
 		AbsBuildPath,
-		PaletteName,
-		UMetaHumanCharacterPalette::StaticClass(),
-		InMetaHumanCharacter->GetInternalBuildPalette(),
+		CollectionName,
+		UMetaHumanCollection::StaticClass(),
+		InMetaHumanCharacter->GetInternalCollection(),
 		bMakePackageTransient));
 
-	if (!Palette)
+	if (!Collection)
 	{
-		ShowNotification(LOCTEXT("ErrorCreatingPalette", "Failed to create MetaHuman Character Palette asset"), SNotificationItem::ECompletionState::CS_Fail);
+		ShowNotification(LOCTEXT("ErrorCreatingCollection", "Failed to create MetaHuman Character Collection asset"), SNotificationItem::ECompletionState::CS_Fail);
 		return;
 	}
 
 	if (OverridePipelineClass)
 	{
-		Palette->SetPipeline(NewObject<UMetaHumanCharacterPipeline>(Palette, OverridePipelineClass));
+		Collection->SetPipeline(NewObject<UMetaHumanCollectionPipeline>(Collection, OverridePipelineClass));
 	}
 
-	if (!Palette->GetPipeline())
+	if (!Collection->GetPipeline())
 	{
-		ShowNotification(LOCTEXT("ErrorPaletteWithoutPipeline", "The generated MetaHuman Character Palette has no Pipeline assigned. Check the DefaultCharacterPipelineClass project setting."), SNotificationItem::ECompletionState::CS_Fail);
+		ShowNotification(LOCTEXT("ErrorCollectionWithoutPipeline", "The generated MetaHuman Collection has no Pipeline assigned. Check the DefaultCharacterPipelineClass project setting."), SNotificationItem::ECompletionState::CS_Fail);
 		return;
 	}
 
-	if (!Palette->GetEditorPipeline())
+	if (!Collection->GetEditorPipeline())
 	{
-		ShowNotification(LOCTEXT("ErrorPaletteWithoutEditorPipeline", "The Pipeline assigned to the generated MetaHuman Character Palette has no Editor Pipeline. Check the properties of the assigned Pipeline."), SNotificationItem::ECompletionState::CS_Fail);
+		ShowNotification(LOCTEXT("ErrorCollectionWithoutEditorPipeline", "The Pipeline assigned to the generated MetaHuman Collection has no Editor Pipeline. Check the properties of the assigned Pipeline."), SNotificationItem::ECompletionState::CS_Fail);
+		return;
+	}
+
+	if (!Collection->ContainsItem(InMetaHumanCharacter->GetInternalCollectionKey()))
+	{
+		ShowNotification(LOCTEXT("ErrorCharacterNotInCollection", "The generated MetaHuman Collection has no Character with the expected item key"), SNotificationItem::ECompletionState::CS_Fail);
 		return;
 	}
 
@@ -396,7 +403,7 @@ void FMetaHumanCharacterEditorBuild::BuildMetaHumanCharacter(TNotNull<UMetaHuman
 		AbsBuildPath,
 		InstanceName,
 		UMetaHumanCharacterInstance::StaticClass(),
-		Palette->GetDefaultInstance(),
+		Collection->GetDefaultInstance(),
 		bMakePackageTransient));
 
 	if (!Instance)
@@ -405,33 +412,33 @@ void FMetaHumanCharacterEditorBuild::BuildMetaHumanCharacter(TNotNull<UMetaHuman
 		return;
 	}
 
-	Instance->SetCharacterPalette(Palette);
+	Instance->SetMetaHumanCollection(Collection);
 
 	// Select the character being built as the option for the Character slot
-	Instance->SetSingleSlotSelection(UE::MetaHuman::CharacterPipelineSlots::Character, FMetaHumanPaletteItemKey(static_cast<UMetaHumanCharacter*>(InMetaHumanCharacter), NAME_None));
+	Instance->SetSingleSlotSelection(UE::MetaHuman::CharacterPipelineSlots::Character, InMetaHumanCharacter->GetInternalCollectionKey());
 
 	// TODO: This needs to be changed to respect the unpack mode of the pipeline
 	if (InParams.AbsoluteBuildPath.IsEmpty())
 	{
-		// Set a relative path that is empty, so that the assets go into the same folder as the palette
-		Palette->UnpackPathMode = EMetaHumanCharacterUnpackPathMode::Relative;
-		Palette->UnpackFolderPath.Empty();
+		// Set a relative path that is empty, so that the assets go into the same folder as the collection
+		Collection->UnpackPathMode = EMetaHumanCharacterUnpackPathMode::Relative;
+		Collection->UnpackFolderPath.Empty();
 	}
 	else
 	{
-		Palette->UnpackPathMode = EMetaHumanCharacterUnpackPathMode::Absolute;
-		Palette->UnpackFolderPath = TargetBuildPath / CharacterName;
+		Collection->UnpackPathMode = EMetaHumanCharacterUnpackPathMode::Absolute;
+		Collection->UnpackFolderPath = TargetBuildPath / CharacterName;
 	}
 
-	// For legacy export, newly created objects (Instance, Palette and Blueprint) and it's packages are marked as
+	// For legacy export, newly created objects (Instance, Collection and Blueprint) and it's packages are marked as
 	// transient as we don't want to export them but they'll be targets for the GC. Since BP compilation triggers
-	// GC, we need to keep Instance and Palette in memory throughout this process. Currently the build process is
+	// GC, we need to keep Instance and Collection in memory throughout this process. Currently the build process is
 	// synchronous, so we can just reclaim the memory once we leave the scope.
 	// In non-legacy export we don't care about GC as we're creating non-transient packages.
-	TGCObjectsScopeGuard<UObject> GCGuard_InstanceAndPallete({ Instance, Palette });
+	TGCObjectsScopeGuard<UObject> GCGuard_InstanceAndPallete({ Instance, Collection });
 
 	const FString BlueprintShortName = FString::Format(TEXT("BP_{0}"), { CharacterName });
-	UBlueprint* GeneratedBlueprint = Palette->GetEditorPipeline()->WriteActorBlueprint(Palette->GetUnpackFolder() / BlueprintShortName);
+	UBlueprint* GeneratedBlueprint = Collection->GetEditorPipeline()->WriteActorBlueprint(Collection->GetUnpackFolder() / BlueprintShortName);
 
 	if (!GeneratedBlueprint)
 	{
@@ -445,8 +452,8 @@ void FMetaHumanCharacterEditorBuild::BuildMetaHumanCharacter(TNotNull<UMetaHuman
 	// Make sure that BP doesn't get GC'ed
 	TGCObjectScopeGuard<UBlueprint> GCGuard_Blueprint(GeneratedBlueprint);
 
-	Palette->UnpackAssets(FOnMetaHumanCharacterAssetsUnpacked::CreateLambda(
-		[Instance, Palette, GeneratedBlueprint, InMetaHumanCharacter, OverridePipelineClass](EMetaHumanCharacterAssetsUnpackResult Result)
+	Collection->UnpackAssets(FOnMetaHumanCharacterAssetsUnpacked::CreateLambda(
+		[Instance, Collection, GeneratedBlueprint, InMetaHumanCharacter, OverridePipelineClass](EMetaHumanCharacterAssetsUnpackResult Result)
 		{
 			const bool bWasSuccessful = Result != EMetaHumanCharacterAssetsUnpackResult::Failed;
 			const FText SuccessMessageText = LOCTEXT("CharacterBuildSucceeded", "MetaHuman Character build succeeded");
@@ -459,9 +466,9 @@ void FMetaHumanCharacterEditorBuild::BuildMetaHumanCharacter(TNotNull<UMetaHuman
 				UE::MetaHuman::Analytics::RecordBuildPipelineCharacterEvent(InMetaHumanCharacter, OverridePipelineClass);
 			}
 
-			Instance->OnInstanceUpdatedNative.AddLambda([Instance, Palette, GeneratedBlueprint]()
+			Instance->OnInstanceUpdatedNative.AddLambda([Instance, Collection, GeneratedBlueprint]()
 			{
-				Palette->GetEditorPipeline()->UpdateActorBlueprint(Instance, GeneratedBlueprint);
+				Collection->GetEditorPipeline()->UpdateActorBlueprint(Instance, GeneratedBlueprint);
 			});
 		}));
 }

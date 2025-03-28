@@ -3,7 +3,7 @@
 #pragma once
 
 #include "MetaHumanCharacter.h"
-#include "MetaHumanCharacterEditorPipeline.h"
+#include "MetaHumanCollectionEditorPipeline.h"
 
 #include "ChaosClothAsset/OutfitAsset.h"
 #include "Misc/NotNull.h"
@@ -18,7 +18,6 @@
 class AActor;
 class ITargetPlatform;
 class UMetaHumanCharacterInstance;
-class UMetaHumanCharacterPalette;
 
 USTRUCT()
 struct FMetaHumanInputTextureProperties
@@ -220,22 +219,25 @@ struct FMetaHumanBuildTextureProperties
  * Common base class for editor pipelines of UMetaHumanDefaultPipelineBase
  */
 UCLASS(Abstract)
-class METAHUMANDEFAULTEDITORPIPELINE_API UMetaHumanDefaultEditorPipelineBase : public UMetaHumanCharacterEditorPipeline
+class METAHUMANDEFAULTEDITORPIPELINE_API UMetaHumanDefaultEditorPipelineBase : public UMetaHumanCollectionEditorPipeline
 {
 	GENERATED_BODY()
 
 public:
-	virtual void BuildCharacterPaletteForPlatform(
-		UMetaHumanCharacterPalette* CharacterPalette,
+	virtual void BuildCollection(
+		TNotNull<UMetaHumanCollection*> Collection,
+		const TArray<FMetaHumanPaletteItemPath>& ItemsToExclude,
+		const FInstancedStruct& BuildInput,
 		EMetaHumanCharacterPaletteBuildQuality Quality,
 		ITargetPlatform* TargetPlatform,
 		const FOnBuildComplete& OnComplete) const override;
 
 	virtual void UnpackCharacterPaletteAssets(
-		UMetaHumanCharacterPalette* CharacterPalette,
+		UMetaHumanCollection* CharacterPalette,
 		const FOnUnpackComplete& OnComplete) const override;
 
-	virtual TSharedRef<FMetaHumanCharacterPaletteItem> MakePartFromAsset(FName SlotName, const FAssetData& Asset) const override;
+	virtual TSharedRef<FMetaHumanCharacterPaletteItem> MakePartFromAsset(FName SlotName, const FAssetData& Asset, UObject* OuterForWardrobeItem) const override;
+	virtual TNotNull<const UMetaHumanCharacterEditorPipelineSpecification*> GetSpecification() const override;
 	virtual TSubclassOf<AActor> GetEditorActorClass() const override;
 
 	UPROPERTY(EditAnywhere, Category = "Pipeline", meta = (MustImplement = "/Script/MetaHumanCharacterPaletteEditor.MetaHumanCharacterEditorActorInterface"))
@@ -266,7 +268,7 @@ public:
 private:
 	void OnCharacterPaletteAssetsUnpacked(
 		EMetaHumanBuildStatus Result,
-		TWeakObjectPtr<class UMetaHumanCharacterPalette> Palette,
+		TWeakObjectPtr<class UMetaHumanCollection> Palette,
 		FOnUnpackComplete OnComplete) const;
 
 	bool TryUnpackObject(UObject* Object, UObject* UnpackingAsset, FString& OutAssetPath, TSet<FString>& OutUnpackedAssetPaths) const;

@@ -7,7 +7,7 @@
 #include "MetaHumanCharacterPaletteAssetEditor.generated.h"
 
 class UMetaHumanCharacterInstance;
-class UMetaHumanCharacterPalette;
+class UMetaHumanCollection;
 
 /**
  * An asset editor capable of editing Character Palette and Character Instance assets
@@ -24,9 +24,9 @@ public:
 	virtual TSharedPtr<FBaseAssetToolkit> CreateToolkit() override;
 	// End UAssetEditor Interface
 
-	UMetaHumanCharacterPalette* GetCharacterPalette() const
+	UMetaHumanCollection* GetMetaHumanCollection() const
 	{
-		return CharacterPalette;
+		return Collection;
 	}
 
 	UMetaHumanCharacterInstance* GetCharacterInstance() const
@@ -39,14 +39,14 @@ public:
 		return bIsPaletteEditable;
 	}
 
-	/** The Palette is the object being edited. CharacterInstance will be the Palette's default instance. */
-	void SetObjectToEdit(UMetaHumanCharacterPalette* InObject);
+	/** The Collection is the object being edited. CharacterInstance will be the Collection's default instance. */
+	void SetObjectToEdit(UMetaHumanCollection* InObject);
 	/** The Instance is the object being edited. Its Palette will be accessible but not editable. */
 	void SetObjectToEdit(UMetaHumanCharacterInstance* InObject);
 
 private:
 	UPROPERTY()
-	TObjectPtr<UMetaHumanCharacterPalette> CharacterPalette;
+	TObjectPtr<UMetaHumanCollection> Collection;
 
 	UPROPERTY()
 	TObjectPtr<UMetaHumanCharacterInstance> CharacterInstance;

@@ -13,11 +13,12 @@
 #include "MetaHumanCharacterBodyTextureUtils.h"
 #include "MetaHumanCharacterSkelMeshUtils.h"
 #include "MetaHumanRigEvaluatedState.h"
-#include "MetaHumanCharacterPalette.h"
 #include "MetaHumanCharacterInstance.h"
 #include "MetaHumanCharacterActorInterface.h"
 #include "MetaHumanCharacterAnimInstance.h"
 #include "ThumbnailRendering/MetaHumanCharacterThumbnailRenderer.h"
+#include "MetaHumanCollection.h"
+#include "MetaHumanCollectionEditorPipeline.h"
 #include "MetaHumanIdentity.h"
 #include "MetaHumanIdentityParts.h"
 #include "MetaHumanIdentityPose.h"
@@ -608,10 +609,9 @@ void UMetaHumanCharacterEditorSubsystem::InitializeMetaHumanCharacter(TNotNull<U
 	BodyState->Serialize(BodyStateData);
 	InMetaHumanCharacter->SetBodyFaceData(BodyStateData);
 
-	// Set the Character's internal palette to use the default Pipeline, so that the Character can 
+	// Set the Character's internal collection to use the default Pipeline, so that the Character can 
 	// be built without the user having to manually assign a pipeline.
-	InMetaHumanCharacter->GetMutableInternalPreviewPalette()->SetDefaultPipeline();
-	InMetaHumanCharacter->GetMutableInternalBuildPalette()->SetDefaultPipeline();
+	InMetaHumanCharacter->GetMutableInternalCollection()->SetDefaultPipeline();
 }
 
 TScriptInterface<IMetaHumanCharacterEditorActorInterface> UMetaHumanCharacterEditorSubsystem::CreateMetaHumanCharacterEditorActor(TNotNull<UMetaHumanCharacter*> InCharacter, TNotNull<UWorld*> InWorld)
@@ -645,9 +645,9 @@ TScriptInterface<IMetaHumanCharacterEditorActorInterface> UMetaHumanCharacterEdi
 
 	TScriptInterface<IMetaHumanCharacterEditorActorInterface> ActorInterface = SpawnedActor;
 
-	const UMetaHumanCharacterPalette* Palette = InCharacter->GetInternalPreviewPalette();
-	// Internal palette should always exist
-	check(Palette);
+	const UMetaHumanCollection* Collection = InCharacter->GetInternalCollection();
+	// Internal collection should always exist
+	check(Collection);
 	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
 
 	const TArray<int32> FaceLODMapping{ 0, 1, 2, 3, 4, 5, 6, 7 };
@@ -655,7 +655,7 @@ TScriptInterface<IMetaHumanCharacterEditorActorInterface> UMetaHumanCharacterEdi
 
 	// Set the meshes before the construction script runs, so that it can access them
 	ActorInterface->InitializeMetaHumanCharacterEditorActor(
-		Palette->GetDefaultInstance(), 
+		Collection->GetDefaultInstance(), 
 		InCharacter, 
 		CharacterData->FaceMesh, 
 		CharacterData->BodyMesh,
@@ -713,14 +713,14 @@ TObjectPtr<AMetaHumanInvisibleDrivingActor> UMetaHumanCharacterEditorSubsystem::
 
 bool UMetaHumanCharacterEditorSubsystem::TryGetMetaHumanCharacterEditorActorClass(TNotNull<const UMetaHumanCharacter*> InCharacter, TSubclassOf<AActor>& OutActorClass, FText& OutFailureReason) const
 {
-	const UMetaHumanCharacterPalette* Palette = InCharacter->GetInternalPreviewPalette();
-	// Internal palette should always exist
-	check(Palette);
+	const UMetaHumanCollection* Collection = InCharacter->GetInternalCollection();
+	// Internal collection should always exist
+	check(Collection);
 
-	const UMetaHumanCharacterEditorPipeline* Pipeline = Palette->GetEditorPipeline();
+	const UMetaHumanCollectionEditorPipeline* Pipeline = Collection->GetEditorPipeline();
 	if (!Pipeline)
 	{
-		OutFailureReason = LOCTEXT("NoPipelineOnPalette", "The Character's Palette has no Pipeline set.");
+		OutFailureReason = LOCTEXT("NoPipelineOnCollection", "The Character's Collection has no Pipeline set.");
 		return false;
 	}
 

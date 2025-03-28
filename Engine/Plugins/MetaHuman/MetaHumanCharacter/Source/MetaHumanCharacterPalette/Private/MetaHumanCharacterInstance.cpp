@@ -2,8 +2,9 @@
 
 #include "MetaHumanCharacterInstance.h"
 
-#include "MetaHumanCharacterPalette.h"
-#include "MetaHumanCharacterEditorPipeline.h"
+#include "MetaHumanCollection.h"
+#include "MetaHumanCollectionEditorPipeline.h"
+#include "MetaHumanCollectionPipeline.h"
 
 #include "Algo/Find.h"
 
@@ -21,17 +22,26 @@ void UMetaHumanCharacterInstance::Assemble(
 	const FMetaHumanCharacterAssembled& OnAssembled,
 	const FMetaHumanCharacterAssembledNative& OnAssembledNative)
 {
-	if (!CharacterPalette
-		|| !CharacterPalette->GetPipeline())
+	if (!Collection
+		|| !Collection->GetPipeline())
 	{
 		OnAssembled.ExecuteIfBound(EMetaHumanCharacterAssemblyResult::Failed);
 		OnAssembledNative.ExecuteIfBound(EMetaHumanCharacterAssemblyResult::Failed, TArray<FMetaHumanGeneratedAssetMetadata>());
 		return;
 	}
 
-	CharacterPalette->GetPipeline()->AssembleCharacterInstance(
-		this,
-		UMetaHumanCharacterPipeline::FOnAssemblyComplete::CreateWeakLambda(
+	// All selections are propagated to real slots, so the pipeline doesn't have to deal with any
+	// virtual slots.
+	const TArray<FMetaHumanPipelineSlotSelectionData> RealSlotSelections = Collection->PropagateVirtualSlotSelections(SlotSelections);
+
+	// Not used yet
+	const FInstancedStruct AssemblyInput;
+
+	Collection->GetPipeline()->AssembleCollection(
+		Collection,
+		RealSlotSelections,
+		FInstancedStruct(),
+		UMetaHumanCollectionPipeline::FOnAssemblyComplete::CreateWeakLambda(
 			this,
 			[this, OnAssembled, OnAssembledNative](FInstancedStruct&& NewAssemblyOutput, TArray<FMetaHumanGeneratedAssetMetadata>&& Metadata)
 			{
@@ -52,16 +62,16 @@ void UMetaHumanCharacterInstance::Assemble(
 			}));
 }
 
-void UMetaHumanCharacterInstance::SetCharacterPalette(UMetaHumanCharacterPalette* InCharacterPalette)
+void UMetaHumanCharacterInstance::SetMetaHumanCollection(UMetaHumanCollection* InCharacterPalette)
 {
-	if (CharacterPalette
+	if (Collection
 		&& OnPaletteBuiltHandle.IsValid())
 	{
-		CharacterPalette->OnPaletteBuilt.Remove(OnPaletteBuiltHandle);
+		Collection->OnPaletteBuilt.Remove(OnPaletteBuiltHandle);
 		OnPaletteBuiltHandle.Reset();
 	}
 
-	CharacterPalette = InCharacterPalette;
+	Collection = InCharacterPalette;
 
 	// Ensure we don't keep stale assembly output from a different character.
 	//
@@ -69,40 +79,80 @@ void UMetaHumanCharacterInstance::SetCharacterPalette(UMetaHumanCharacterPalette
 	// assembly output compatible with that Character Palette.
 	AssemblyOutput.Reset();
 
-	if (!CharacterPalette)
+	if (!Collection)
 	{
 		return;
 	}
 
-	OnPaletteBuiltHandle = CharacterPalette->OnPaletteBuilt.AddUObject(this, &UMetaHumanCharacterInstance::OnPaletteBuilt);
+	OnPaletteBuiltHandle = Collection->OnPaletteBuilt.AddUObject(this, &UMetaHumanCharacterInstance::OnPaletteBuilt);
 }
 
 void UMetaHumanCharacterInstance::SetSingleSlotSelection(FName SlotName, const FMetaHumanPaletteItemKey& ItemKey)
+{
+	SetSingleSlotSelection(FMetaHumanPaletteItemPath(), SlotName, ItemKey);
+}
+
+void UMetaHumanCharacterInstance::SetSingleSlotSelection(const FMetaHumanPaletteItemPath& ParentItemPath, FName SlotName, const FMetaHumanPaletteItemKey& ItemKey)
 {
 	// This is not the most efficient implementation, but it is very simple and this is not a 
 	// performance critical function.
 
 	// Remove all existing entries for this slot
-	SlotSelections.RemoveAllSwap([SlotName](const FMetaHumanPipelineSlotSelection& Element)
+	SlotSelections.RemoveAllSwap([&ParentItemPath, SlotName](const FMetaHumanPipelineSlotSelectionData& Element)
 		{
-			return Element.SlotName == SlotName;
+			return Element.Selection.ParentItemPath == ParentItemPath
+				&& Element.Selection.SlotName == SlotName;
 		});
 
-	if (ItemKey.IsValid())
+	if (!ItemKey.IsNull())
 	{
 		// Add a new entry at the end
-		SlotSelections.Emplace(SlotName, ItemKey);
+		SlotSelections.Emplace(FMetaHumanPipelineSlotSelectionData(FMetaHumanPipelineSlotSelection(ParentItemPath, SlotName, ItemKey)));
 	}
+}
+
+bool UMetaHumanCharacterInstance::TryAddSlotSelection(const FMetaHumanPipelineSlotSelection& Selection)
+{
+	// TODO: Validation
+
+	FMetaHumanPipelineSlotSelectionData NewSelectionData;
+	NewSelectionData.Selection = Selection;
+
+	SlotSelections.Add(NewSelectionData);
+
+	return true;
 }
 
 bool UMetaHumanCharacterInstance::TryGetAnySlotSelection(FName SlotName, FMetaHumanPaletteItemKey& OutItemKey) const
 {
-	return TryGetAnySlotSelection(SlotSelections, SlotName, OutItemKey);
+	return TryGetAnySlotSelection(SlotSelections, FMetaHumanPaletteItemPath(), SlotName, OutItemKey);
 }
 
-bool UMetaHumanCharacterInstance::TryGetAnySlotSelection(const TArray<FMetaHumanPipelineSlotSelection>& SlotSelections, FName SlotName, FMetaHumanPaletteItemKey& OutItemKey)
+bool UMetaHumanCharacterInstance::TryGetAnySlotSelection(const FMetaHumanPaletteItemPath& ParentItemPath, FName SlotName, FMetaHumanPaletteItemKey& OutItemKey) const
 {
-	const FMetaHumanPipelineSlotSelection* Selection = Algo::FindBy(SlotSelections, SlotName, &FMetaHumanPipelineSlotSelection::SlotName);
+	return TryGetAnySlotSelection(SlotSelections, ParentItemPath, SlotName, OutItemKey);
+}
+
+bool UMetaHumanCharacterInstance::TryGetAnySlotSelection(
+	const TArray<FMetaHumanPipelineSlotSelectionData>& SlotSelections, 
+	FName SlotName, 
+	FMetaHumanPaletteItemKey& OutItemKey)
+{
+	return TryGetAnySlotSelection(SlotSelections, FMetaHumanPaletteItemPath(), SlotName, OutItemKey);
+}
+
+bool UMetaHumanCharacterInstance::TryGetAnySlotSelection(
+	const TArray<FMetaHumanPipelineSlotSelectionData>& SlotSelections, 
+	const FMetaHumanPaletteItemPath& ParentItemPath, 
+	FName SlotName, 
+	FMetaHumanPaletteItemKey& OutItemKey)
+{
+	const FMetaHumanPipelineSlotSelectionData* Selection = Algo::FindByPredicate(SlotSelections,
+		[&ParentItemPath, SlotName](const FMetaHumanPipelineSlotSelectionData& Element)
+		{
+			return Element.Selection.ParentItemPath == ParentItemPath
+				&& Element.Selection.SlotName == SlotName;
+		});
 
 	if (!Selection)
 	{
@@ -111,8 +161,39 @@ bool UMetaHumanCharacterInstance::TryGetAnySlotSelection(const TArray<FMetaHuman
 		return false;
 	}
 
-	OutItemKey = Selection->ItemKey;
+	OutItemKey = Selection->Selection.SelectedItem;
 	return true;
+}
+
+bool UMetaHumanCharacterInstance::ContainsSlotSelection(const FMetaHumanPipelineSlotSelection& Selection) const
+{
+	return SlotSelections.ContainsByPredicate(
+		[&Selection](const FMetaHumanPipelineSlotSelectionData& Element)
+		{
+			return Element.Selection == Selection;
+		});
+}
+
+bool UMetaHumanCharacterInstance::TryRemoveSlotSelection(const FMetaHumanPipelineSlotSelection& Selection)
+{
+	const int32 Index = SlotSelections.IndexOfByPredicate(
+		[&Selection](const FMetaHumanPipelineSlotSelectionData& Element)
+		{
+			return Element.Selection == Selection;
+		});
+
+	if (Index == INDEX_NONE)
+	{
+		return false;
+	}
+
+	SlotSelections.RemoveAtSwap(Index);
+	return true;
+}
+
+const TArray<FMetaHumanPipelineSlotSelectionData>& UMetaHumanCharacterInstance::GetSlotSelectionData() const
+{
+	return SlotSelections;
 }
 
 void UMetaHumanCharacterInstance::RegisterOnInstanceUpdated(const FMetaHumanCharacterInstanceUpdated_Unicast& Delegate)
@@ -152,11 +233,11 @@ void UMetaHumanCharacterInstance::BeginDestroy()
 
 	if (OnPaletteBuiltHandle.IsValid())
 	{
-		// If the handle is valid, CharacterPalette shouldn't be null, but this can happen if the
-		// asset referenced by CharacterPalette is forcibly deleted in the editor.
-		if (CharacterPalette)
+		// If the handle is valid, Collection shouldn't be null, but this can happen if the
+		// asset referenced by Collection is forcibly deleted in the editor.
+		if (Collection)
 		{
-			CharacterPalette->OnPaletteBuilt.Remove(OnPaletteBuiltHandle);
+			Collection->OnPaletteBuilt.Remove(OnPaletteBuiltHandle);
 		}
 		OnPaletteBuiltHandle.Reset();
 	}
@@ -165,7 +246,7 @@ void UMetaHumanCharacterInstance::BeginDestroy()
 void UMetaHumanCharacterInstance::OnConsoleVariablesChanged()
 {
 	// TODO: Only re-assemble if any cvars that affect the Parameter Mapping Table have changed
-	if (CharacterPalette)
+	if (Collection)
 	{
 		Assemble();
 	}
@@ -173,7 +254,7 @@ void UMetaHumanCharacterInstance::OnConsoleVariablesChanged()
 
 void UMetaHumanCharacterInstance::OnPaletteBuilt()
 {
-	check(CharacterPalette);
+	check(Collection);
 	check(OnPaletteBuiltHandle.IsValid());
 
 	Assemble();

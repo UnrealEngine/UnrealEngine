@@ -2,7 +2,7 @@
 
 #include "MetaHumanDefaultEditorPipelineUEFN.h"
 #include "MetaHumanDefaultPipelineBase.h"
-#include "MetaHumanCharacterPalette.h"
+#include "MetaHumanCollection.h"
 #include "SubobjectDataSubsystem.h"
 #include "MetaHumanCharacterPipelineSpecification.h"
 #include "MetaHumanCharacterPaletteEditorModule.h"
@@ -39,7 +39,7 @@ namespace UE::MetaHuman::Private
 	}
 }
 
-void UMetaHumanDefaultEditorPipelineUEFN::UnpackCharacterPaletteAssets(UMetaHumanCharacterPalette* InCharacterPalette, const FOnUnpackComplete& InOnComplete) const
+void UMetaHumanDefaultEditorPipelineUEFN::UnpackCharacterPaletteAssets(UMetaHumanCollection* InCharacterPalette, const FOnUnpackComplete& InOnComplete) const
 {
 	Super::UnpackCharacterPaletteAssets(InCharacterPalette, InOnComplete);
 
@@ -53,7 +53,7 @@ void UMetaHumanDefaultEditorPipelineUEFN::UnpackCharacterPaletteAssets(UMetaHuma
 			continue;
 		}
 
-		UObject* PrincipalAsset = Item.PrincipalAsset.LoadSynchronous();
+		UObject* PrincipalAsset = Item.LoadPrincipalAssetSynchronous();
 
 		const TOptional<FName> RealSlotName = GetRuntimePipeline()->GetSpecification()->ResolveRealSlotName(Item.SlotName);
 		if (!ensure(RealSlotName.IsSet()))

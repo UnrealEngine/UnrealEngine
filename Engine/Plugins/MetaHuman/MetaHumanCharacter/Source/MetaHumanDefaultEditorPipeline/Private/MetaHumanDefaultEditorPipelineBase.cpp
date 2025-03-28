@@ -4,10 +4,11 @@
 
 #include "MetaHumanCharacter.h"
 #include "MetaHumanCharacterInstance.h"
-#include "MetaHumanCharacterPalette.h"
 #include "MetaHumanCharacterPipelineSpecification.h"
+#include "MetaHumanCollection.h"
 #include "Subsystem/MetaHumanCharacterBuild.h"
 #include "MetaHumanDefaultPipelineBase.h"
+#include "MetaHumanWardrobeItem.h"
 
 #include "ChaosClothAsset/ClothAssetBase.h"
 #include "Engine/SkeletalMesh.h"
@@ -42,8 +43,10 @@ extern UNREALED_API UEditorEngine* GEditor;
 
 #define LOCTEXT_NAMESPACE "MetaHumanDefaultEditorPipelineBase"
 
-void UMetaHumanDefaultEditorPipelineBase::BuildCharacterPaletteForPlatform(
-	UMetaHumanCharacterPalette* CharacterPalette,
+void UMetaHumanDefaultEditorPipelineBase::BuildCollection(
+	TNotNull<UMetaHumanCollection*> CharacterPalette,
+	const TArray<FMetaHumanPaletteItemPath>& ItemsToExclude,
+	const FInstancedStruct& BuildInput,
 	EMetaHumanCharacterPaletteBuildQuality Quality,
 	ITargetPlatform* TargetPlatform,
 	const FOnBuildComplete& OnComplete) const
@@ -103,7 +106,7 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCharacterPaletteForPlatform(
 		// Process Character and skel mesh slots
 		for (const FMetaHumanCharacterPaletteItem& Item : CharacterPalette->GetItems())
 		{
-			UObject* PrincipalAsset = Item.PrincipalAsset.LoadSynchronous();
+			UObject* PrincipalAsset = Item.LoadPrincipalAssetSynchronous();
 
 			if (Item.SlotName == NAME_None
 				|| !PrincipalAsset)
@@ -371,7 +374,7 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCharacterPaletteForPlatform(
 				continue;
 			}
 			
-			UObject* PrincipalAsset = Item.PrincipalAsset.LoadSynchronous();
+			UObject* PrincipalAsset = Item.LoadPrincipalAssetSynchronous();
 
 			const TOptional<FName> RealSlotName = GetRuntimePipeline()->GetSpecification()->ResolveRealSlotName(Item.SlotName);
 			if (!ensure(RealSlotName.IsSet()))
@@ -474,27 +477,29 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCharacterPaletteForPlatform(
 }
 
 void UMetaHumanDefaultEditorPipelineBase::UnpackCharacterPaletteAssets(
-	UMetaHumanCharacterPalette* CharacterPalette,
+	UMetaHumanCollection* CharacterPalette,
 	const FOnUnpackComplete& OnComplete) const
 {
-	BuildCharacterPaletteForPlatform(
+	BuildCollection(
 		CharacterPalette,
+		TArray<FMetaHumanPaletteItemPath>(),
+		FInstancedStruct(),
 		EMetaHumanCharacterPaletteBuildQuality::Production,
 		GetTargetPlatformManagerRef().GetRunningTargetPlatform(),
-		FOnBuildComplete::CreateUObject(
+		UMetaHumanCollectionEditorPipeline::FOnBuildComplete::CreateUObject(
 			this,
 			&UMetaHumanDefaultEditorPipelineBase::OnCharacterPaletteAssetsUnpacked,
-			TWeakObjectPtr(CharacterPalette),
+			TWeakObjectPtr<UMetaHumanCollection>(CharacterPalette),
 			OnComplete));
 }
 
 void UMetaHumanDefaultEditorPipelineBase::OnCharacterPaletteAssetsUnpacked(
 	EMetaHumanBuildStatus Result,
-	TWeakObjectPtr<UMetaHumanCharacterPalette> Palette,
+	TWeakObjectPtr<UMetaHumanCollection> Palette,
 	FOnUnpackComplete OnComplete) const
 {
-	TStrongObjectPtr<UMetaHumanCharacterPalette> StrongPalette = Palette.Pin();
-	UMetaHumanCharacterPalette* CharacterPalette = StrongPalette.Get();
+	TStrongObjectPtr<UMetaHumanCollection> StrongPalette = Palette.Pin();
+	UMetaHumanCollection* CharacterPalette = StrongPalette.Get();
 
 	if (!CharacterPalette
 		|| Result == EMetaHumanBuildStatus::Failed)
@@ -697,16 +702,25 @@ bool UMetaHumanDefaultEditorPipelineBase::TryMoveObjectToAssetPackage(
 	return true;
 }
 
-TSharedRef<FMetaHumanCharacterPaletteItem> UMetaHumanDefaultEditorPipelineBase::MakePartFromAsset(FName SlotName, const FAssetData& Asset) const
+TSharedRef<FMetaHumanCharacterPaletteItem> UMetaHumanDefaultEditorPipelineBase::MakePartFromAsset(FName SlotName, const FAssetData& Asset, UObject* OuterForWardrobeItem) const
 {
+	UMetaHumanWardrobeItem* WardrobeItem = NewObject<UMetaHumanWardrobeItem>(OuterForWardrobeItem);
+	WardrobeItem->PrincipalAsset = Asset.GetAsset();
+
 	TSharedRef<FMetaHumanCharacterPaletteItem> NewItem = MakeShared<FMetaHumanCharacterPaletteItem>();
+	NewItem->WardrobeItem = WardrobeItem;
 	NewItem->SlotName = SlotName;
-	NewItem->PrincipalAsset = Asset.GetAsset();
 
 	// Ensure the named slot supports this asset type
 	check(GetRuntimePipeline()->GetSpecification()->Slots[SlotName].SupportsAsset(Asset));
 
 	return NewItem;
+}
+
+TNotNull<const UMetaHumanCharacterEditorPipelineSpecification*> UMetaHumanDefaultEditorPipelineBase::GetSpecification() const
+{
+	// TODO: Return a spec that includes build input for character editor meshes?
+	return GetDefault<UMetaHumanCharacterEditorPipelineSpecification>();
 }
 
 TSubclassOf<AActor> UMetaHumanDefaultEditorPipelineBase::GetEditorActorClass() const

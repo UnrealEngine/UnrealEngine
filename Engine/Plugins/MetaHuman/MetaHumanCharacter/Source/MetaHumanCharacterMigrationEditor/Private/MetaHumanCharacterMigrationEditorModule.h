@@ -46,7 +46,7 @@ private:
 	void SetEyes(TNotNull<class UMetaHumanCharacter*> InCharacter, const struct FMetaHumanMigrationInfo& InMigrationInfo);
 
 	/** Sets the character grooms in its palette from the migration info. Appends the instance parameter names of valid grooms in InOutInstanceParameters */
-	void SetGrooms(TNotNull<class UMetaHumanCharacter*> InCharacter, const struct FMetaHumanMigrationInfo& InMigrationInfo, TArray<FName>& InOutInstanceParameters);
+	void SetGrooms(TNotNull<class UMetaHumanCharacter*> InCharacter, const struct FMetaHumanMigrationInfo& InMigrationInfo, TArray<struct FMetaHumanPipelineSlotSelection>& InOutSlotSelections);
 
 	/** Logs warnings or errors in the MessageLog. It also sets the bHasWarnings or bHasErrors flags for further tracking */
 	void LogWarning(const FText& InMessage);

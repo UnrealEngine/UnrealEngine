@@ -2,9 +2,14 @@
 
 #pragma once
 
+#include "MetaHumanPaletteItemPath.h"
+
 #include "MetaHumanCharacterPaletteItem.generated.h"
 
 struct FMetaHumanPaletteItemKey;
+class UMetaHumanCharacterPalette;
+class UMetaHumanCharacterPipeline;
+class UMetaHumanWardrobeItem;
 
 USTRUCT()
 struct METAHUMANCHARACTERPALETTE_API FMetaHumanCharacterPaletteItem
@@ -23,26 +28,23 @@ public:
 	 */
 	FText GetOrGenerateDisplayName() const;
 
-	// These properties are kept separate instead of just having an FMetaHumanPaletteItemKey
-	// property, so that we can control the editability of them individually.
+	/** Convenience function for calling LoadSynchronous on the Wardrobe Item's principal asset */
+	UObject* LoadPrincipalAssetSynchronous() const;
 
 	/** 
-	 * The main asset this item represents, e.g. a mesh.
+	 * The Wardrobe Item that this item represents.
 	 * 
-	 * Marked Untracked so that this won't cause the principal asset to be cooked.
-	 * 
-	 * If the asset is needed at runtime, it will be referenced from the built data inside the 
-	 * palette.
+	 * Note that this could be its own asset or a subobject of a MetaHuman Collection.
 	 */
-	UPROPERTY(VisibleAnywhere, Category = "Character", meta=(Untracked))
-	TSoftObjectPtr<class UObject> PrincipalAsset;
+	UPROPERTY(VisibleAnywhere, Category = "Character")
+	TObjectPtr<class UMetaHumanWardrobeItem> WardrobeItem;
 
-	/** A name used to disambiguate items that have the same PrincipalAsset */
-	UPROPERTY(EditAnywhere, Category = "Character")
+	/** A name used to disambiguate items that have the same WardrobeItem */
+	UPROPERTY(VisibleAnywhere, Category = "Character")
 	FName Variation;
 
 	/** The slot that this item targets */
-	UPROPERTY(EditAnywhere, Category = "Character")
+	UPROPERTY(VisibleAnywhere, Category = "Character")
 	FName SlotName;
 
 #if WITH_EDITORONLY_DATA

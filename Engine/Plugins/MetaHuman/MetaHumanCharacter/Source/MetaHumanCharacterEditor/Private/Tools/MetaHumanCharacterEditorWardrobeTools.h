@@ -5,11 +5,12 @@
 #include "InteractiveTool.h"
 #include "InteractiveToolBuilder.h"
 #include "BaseTools/SingleTargetWithSelectionTool.h"
+#include "AssetRegistry/AssetData.h"
 
 #include "MetaHumanCharacterEditorWardrobeTools.generated.h"
 
 class UMetaHumanCharacter;
-class UMetaHumanCharacterPalette;
+class UMetaHumanCollection;
 
 UENUM()
 enum class EMetaHumanCharacterWardrobeEditingTool : uint8
@@ -46,13 +47,13 @@ struct FMetaHumanCharacterEditorAssetsViewSelection
 	struct FItem
 	{
 		FItem() = default;
-		FItem(const TSoftObjectPtr<UObject>& InAsset, const FName& InSlotName)
-			: Asset(InAsset)
+		FItem(const FAssetData& InAssetData, const FName& InSlotName)
+			: AssetData(InAssetData)
 			, SlotName(InSlotName)
 		{
 		}
 
-		TSoftObjectPtr<UObject> Asset;
+		FAssetData AssetData;
 		FName SlotName;
 	};
 
@@ -69,10 +70,7 @@ class UMetaHumanCharacterEditorWardrobeToolProperties : public UInteractiveToolP
 
 public:
 	UPROPERTY()
-	TObjectPtr<UMetaHumanCharacterPalette> PreviewPalette;
-
-	UPROPERTY()
-	TObjectPtr<UMetaHumanCharacterPalette> BuildPalette;
+	TObjectPtr<UMetaHumanCollection> Collection;
 
 	UPROPERTY()
 	TObjectPtr<UMetaHumanCharacter> Character;

@@ -24,14 +24,15 @@ class METAHUMANDEFAULTPIPELINE_API UMetaHumanDefaultPipeline : public UMetaHuman
 public:
 #if WITH_EDITOR
 	virtual void SetDefaultEditorPipeline() override;
-	virtual const UMetaHumanCharacterEditorPipeline* GetEditorPipeline() const override;
+	virtual const UMetaHumanCollectionEditorPipeline* GetEditorPipeline() const override;
 #endif
 
 	virtual TSubclassOf<AActor> GetActorClass() const override;
 
+private:
 #if WITH_EDITORONLY_DATA
 	UPROPERTY(EditAnywhere, NoClear, Instanced, Category = "Character", meta = (FullyExpand, AllowedClasses = "/Script/MetaHumanDefaultEditorPipeline.MetaHumanDefaultEditorPipeline"))
-	TObjectPtr<UMetaHumanCharacterEditorPipeline> EditorPipeline;
+	TObjectPtr<UMetaHumanCollectionEditorPipeline> EditorPipeline;
 #endif
 
 	UPROPERTY(EditAnywhere, Category = "Character", meta = (MustImplement = "/Script/MetaHumanCharacterPalette.MetaHumanCharacterActorInterface"))

@@ -4,8 +4,10 @@
 
 #include "MetaHumanCharacterInstance.h"
 #include "MetaHumanCharacterLog.h"
-#include "MetaHumanCharacterPalette.h"
 #include "MetaHumanCharacterPipelineSpecification.h"
+#include "MetaHumanCollection.h"
+#include "MetaHumanCollectionEditorPipeline.h"
+#include "MetaHumanWardrobeItem.h"
 
 #include "AssetRegistry/AssetData.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -113,20 +115,13 @@ UMetaHumanCharacter::UMetaHumanCharacter()
 
 	if (!HasAnyFlags(RF_ClassDefaultObject))
 	{
-#if WITH_EDITORONLY_DATA
-		InternalPalette = CreateDefaultSubobject<UMetaHumanCharacterPalette>(TEXT("InternalPreviewPalette"));
-		// Allow the internal palette to be referenced from other packages, such as Character Instance assets
-		InternalPalette->SetFlags(RF_Public);
-
-#endif
-		InternalBuildPalette = CreateDefaultSubobject<UMetaHumanCharacterPalette>(TEXT("InternalBuildPalette"));
-		InternalBuildPalette->SetFlags(RF_Public);
+		InternalCollection = CreateDefaultSubobject<UMetaHumanCollection>(TEXT("InternalCollection"));
+		InternalCollection->SetFlags(RF_Public);
 
 #if WITH_EDITOR
 		// If the palette's pipeline changes, that could cause this Character to be removed from its slot, so
 		// make sure it's still set up correctly.
-		InternalPalette->OnPipelineChanged.AddUObject(this, &UMetaHumanCharacter::ConfigurePalette, InternalPalette);
-		InternalBuildPalette->OnPipelineChanged.AddUObject(this, &UMetaHumanCharacter::ConfigurePalette, InternalBuildPalette);
+		InternalCollection->OnPipelineChanged.AddUObject(this, &UMetaHumanCharacter::ConfigureCollection);
 #endif
 	}
 }
@@ -136,14 +131,14 @@ void UMetaHumanCharacter::PostInitProperties()
 {
 	Super::PostInitProperties();
 
-	ConfigurePalettes();
+	ConfigureCollection();
 }
 
 void UMetaHumanCharacter::PostLoad()
 {
 	Super::PostLoad();
 
-	ConfigurePalettes();
+	ConfigureCollection();
 }
 
 void UMetaHumanCharacter::PostEditChangeProperty(struct FPropertyChangedEvent& InPropertyChangedEvent)
@@ -289,37 +284,26 @@ TFuture<FSharedBuffer> UMetaHumanCharacter::GetSynthesizedFaceTextureDataAsync(E
 	return SynthesizedFaceTexturesData[InTextureType].GetPayload();
 }
 
-#if WITH_EDITORONLY_DATA
-TObjectPtr<UMetaHumanCharacterPalette> UMetaHumanCharacter::GetMutableInternalPreviewPalette()
+TObjectPtr<UMetaHumanCollection> UMetaHumanCharacter::GetMutableInternalCollection()
 {
-	return InternalPalette;
+	return InternalCollection;
 }
 
-const TObjectPtr<UMetaHumanCharacterPalette> UMetaHumanCharacter::GetInternalPreviewPalette() const
+const TObjectPtr<UMetaHumanCollection> UMetaHumanCharacter::GetInternalCollection() const
 {
-	return InternalPalette;
-}
-#endif
-
-TObjectPtr<UMetaHumanCharacterPalette> UMetaHumanCharacter::GetMutableInternalBuildPalette()
-{
-	return InternalBuildPalette;
+	return InternalCollection;
 }
 
-const TObjectPtr<UMetaHumanCharacterPalette> UMetaHumanCharacter::GetInternalBuildPalette() const
+FMetaHumanPaletteItemKey UMetaHumanCharacter::GetInternalCollectionKey() const
 {
-	return InternalBuildPalette;
+	return InternalCollectionKey;
 }
 
 #if WITH_EDITOR
-void UMetaHumanCharacter::ConfigurePalettes()
+void UMetaHumanCharacter::ConfigureCollection()
 {
-	ConfigurePalette(InternalPalette);
-	ConfigurePalette(InternalBuildPalette);
-}
+	InternalCollectionKey.Reset();
 
-void UMetaHumanCharacter::ConfigurePalette(TObjectPtr<UMetaHumanCharacterPalette> InPalette) const
-{
 	// Ensure the Character slot has this Character as the only item in it
 
 	if (HasAnyFlags(RF_ClassDefaultObject | RF_NeedInitialization))
@@ -331,26 +315,27 @@ void UMetaHumanCharacter::ConfigurePalette(TObjectPtr<UMetaHumanCharacterPalette
 	}
 
 	// All instances apart from the CDO should have a palette
-	check(InPalette);
+	check(InternalCollection);
 
-	if (!InPalette->GetPipeline())
+	if (!InternalCollection->GetPipeline())
 	{
 		return;
 	}
 
 	int32 NumCharacters = 0;
 	TOptional<FMetaHumanPaletteItemKey> CharacterItemKey;
-	for (const FMetaHumanCharacterPaletteItem& Item : InPalette->GetItems())
+	for (const FMetaHumanCharacterPaletteItem& Item : InternalCollection->GetItems())
 	{
 		if (Item.SlotName == UE::MetaHuman::CharacterPipelineSlots::Character)
 		{
 			NumCharacters++;
 
 			if (NumCharacters == 1
-				&& Item.PrincipalAsset == this)
+				&& Item.WardrobeItem
+				&& Item.WardrobeItem->PrincipalAsset == this)
 			{
 				CharacterItemKey = Item.GetItemKey();
-				InPalette->GetDefaultInstance()->SetSingleSlotSelection(UE::MetaHuman::CharacterPipelineSlots::Character, CharacterItemKey.GetValue());
+				InternalCollection->GetDefaultInstance()->SetSingleSlotSelection(UE::MetaHuman::CharacterPipelineSlots::Character, CharacterItemKey.GetValue());
 			}
 		}
 	}
@@ -359,32 +344,35 @@ void UMetaHumanCharacter::ConfigurePalette(TObjectPtr<UMetaHumanCharacterPalette
 		&& CharacterItemKey.IsSet())
 	{
 		// The palette contains just one character and it's the right one
+		InternalCollectionKey = CharacterItemKey.GetValue();
 		return;
 	}
 
 	// The palette is not set up for this character, so clear any existing characters and set it 
 	// up correctly.
 
-	InPalette->RemoveAllItemsForSlot(UE::MetaHuman::CharacterPipelineSlots::Character);
+	InternalCollection->RemoveAllItemsForSlot(UE::MetaHuman::CharacterPipelineSlots::Character);
 
 	const FAssetData CharacterAssetData(this);
-	if (!InPalette->GetEditorPipeline()->CanMakePartFromAsset(UE::MetaHuman::CharacterPipelineSlots::Character, CharacterAssetData))
+	if (!InternalCollection->GetEditorPipeline()->CanMakePartFromAsset(UE::MetaHuman::CharacterPipelineSlots::Character, CharacterAssetData))
 	{
 		UE_LOGFMT(LogMetaHumanCharacter, Error, "The Character Pipeline assigned to {Character} doesn't have a compatible Character slot", GetPathName());
 		return;
 	}
 
-	TSharedRef<FMetaHumanCharacterPaletteItem> Part = InPalette->GetEditorPipeline()->MakePartFromAsset(
+	TSharedRef<FMetaHumanCharacterPaletteItem> Part = InternalCollection->GetEditorPipeline()->MakePartFromAsset(
 		UE::MetaHuman::CharacterPipelineSlots::Character,
-		CharacterAssetData);
+		CharacterAssetData,
+		InternalCollection);
 
 	// Ensure Character item key is unique
-	Part->Variation = InPalette->GenerateUniqueVariationName(Part->GetItemKey());
+	Part->Variation = InternalCollection->GenerateUniqueVariationName(Part->GetItemKey());
 	
 	// The add operation should succeed because the key should be unique
-	verify(InPalette->TryAddItem(Part.Get()));
+	verify(InternalCollection->TryAddItem(Part.Get()));
 
-	InPalette->GetMutableDefaultInstance()->SetSingleSlotSelection(UE::MetaHuman::CharacterPipelineSlots::Character, Part->GetItemKey());
+	InternalCollectionKey = Part->GetItemKey();
+	InternalCollection->GetMutableDefaultInstance()->SetSingleSlotSelection(UE::MetaHuman::CharacterPipelineSlots::Character, InternalCollectionKey);
 }
 
 FObjectThumbnail* UMetaHumanCharacter::GetFaceThumbnail()

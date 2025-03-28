@@ -11,7 +11,7 @@ class FAssetThumbnail;
 class FAssetThumbnailPool;
 struct FMetaHumanPaletteItemKey;
 struct FPartsViewTileData;
-class UMetaHumanCharacterPalette;
+class UMetaHumanCollection;
 
 /**
  * A Content Browser-like widget for displaying a collection of assets representing character parts.
@@ -26,7 +26,7 @@ public:
 	typedef FSimpleDelegate FOnPaletteModified;
 
 	SLATE_BEGIN_ARGS(SCharacterPartsView) {}
-		SLATE_ARGUMENT(UMetaHumanCharacterPalette*, CharacterPalette)
+		SLATE_ARGUMENT(UMetaHumanCollection*, CharacterPalette)
 		/** True if this asset is allowed to edit the palette, otherwise it will only view the palette's contents */
 		SLATE_ARGUMENT(bool, IsPaletteEditable)
 		/** Optional. If specified, this widget will only edit the given slot, otherwise it will show the contents of all slots. */
@@ -57,7 +57,7 @@ private:
 	void OnTileViewDoubleClick(TSharedPtr<FPartsViewTileData> SelectedTile);
 	TArray<FName, TInlineAllocator<1>> GetTargetSlotNames() const;
 
-	TStrongObjectPtr<UMetaHumanCharacterPalette> CharacterPalette;
+	TStrongObjectPtr<UMetaHumanCollection> CharacterPalette;
 	FOnSelectionChanged OnSelectionChangedDelegate;
 	FOnMouseButtonDoubleClick OnMouseButtonDoubleClickDelegate;
 	FOnPaletteModified OnPaletteModifiedDelegate;

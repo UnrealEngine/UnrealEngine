@@ -1,0 +1,78 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "MetaHumanCharacterEditorPipeline.h"
+
+#include "MetaHumanCollectionEditorPipeline.generated.h"
+
+class UMetaHumanCollectionPipeline;
+
+/**
+ * The editor-only component of a UMetaHumanCollectionPipeline.
+ */
+UCLASS(Abstract, MinimalAPI)
+class UMetaHumanCollectionEditorPipeline : public UMetaHumanCharacterEditorPipeline
+{
+	GENERATED_BODY()
+
+public:
+#if WITH_EDITOR
+	DECLARE_DELEGATE_OneParam(FOnBuildComplete, EMetaHumanBuildStatus /* Status */);
+
+	virtual void BuildCollection(
+		TNotNull<UMetaHumanCollection*> Collection,
+		const TArray<FMetaHumanPaletteItemPath>& ItemsToExclude,
+		const FInstancedStruct& BuildInput,
+		EMetaHumanCharacterPaletteBuildQuality Quality,
+		ITargetPlatform* TargetPlatform,
+		const FOnBuildComplete& OnComplete) const
+		PURE_VIRTUAL(UMetaHumanCollectionEditorPipeline::BuildCollection,);
+
+	/** Returns the runtime pipeline instance corresponding to this editor pipeline instance. */
+	METAHUMANCHARACTERPALETTE_API virtual TNotNull<const UMetaHumanCollectionPipeline*> GetRuntimePipeline() const;
+
+	/** Calls GetRuntimePipeline. No need for subclasses to implement this. */
+	METAHUMANCHARACTERPALETTE_API virtual TNotNull<const UMetaHumanCharacterPipeline*> GetRuntimeCharacterPipeline() const override;
+
+	/**
+	 * Returns an actor class that supports Character Instances targeting this pipeline.
+	 * 
+	 * This actor type will be used in the Character editor viewport.
+	 *
+	 * The returned class must implement IMetaHumanCharacterEditorActorInterface.
+	 *
+	 * If this returns null, it will be treated as an error but callers will handle it gracefully.
+	 * Pipelines that don't have their own editor actor class can return AMetaHumanCharacterEditorActor::StaticClass().
+	 */
+	virtual TSubclassOf<AActor> GetEditorActorClass() const
+		PURE_VIRTUAL(UMetaHumanCollectionEditorPipeline::GetEditorActorClass, return nullptr;);
+
+	/**
+	 * Returns whether the pipeline should generate Palette and Instance assets.
+	 */
+	virtual bool ShouldGenerateCollectionAndInstanceAssets() const
+		PURE_VIRTUAL(UMetaHumanCollectionEditorPipeline::ShouldGenerateCollectionAndInstanceAssets, return true;);
+
+	/**
+	 * Generates a blueprint actor asset on the given path.
+	 * 
+	 * Resulting blueprint should be an asset based on or a duplicate of the GetActorClass(), but this is
+	 * implementation dependent.
+	 */
+	virtual UBlueprint* WriteActorBlueprint(
+		const FString& InBlueprintPath) const
+		PURE_VIRTUAL(UMetaHumanCollectionEditorPipeline::WriteActorBlueprint, return nullptr;);
+	
+	/**
+	 * Updates the the given blueprint asset with the given character instance.
+	 * 
+	 * In the implementation, user can add components to the blueprint or reconfigure
+	 * it depending on the parameters (e.g. legacy, export quality etc.).
+	 */
+	virtual bool UpdateActorBlueprint(
+		const UMetaHumanCharacterInstance* InCharacterInstance,
+		UBlueprint* InBlueprint) const
+		PURE_VIRTUAL(UMetaHumanCollectionEditorPipeline::UpdateActorBlueprint, return false;);
+#endif // WITH_EDITOR
+};
