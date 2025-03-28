@@ -12,6 +12,8 @@ typedef GLboolean(GL_APIENTRYP PFNeglGetCompositorTimingANDROID) (EGLDisplay dpy
 typedef GLboolean(GL_APIENTRYP PFNeglGetFrameTimestampsANDROID) (EGLDisplay dpy, EGLSurface surface, EGLuint64KHR frameId, EGLint numTimestamps, const EGLint* timestamps, EGLnsecsANDROID* values);
 typedef GLboolean(GL_APIENTRYP PFNeglQueryTimestampSupportedANDROID) (EGLDisplay dpy, EGLSurface surface, EGLint timestamp);
 
+typedef EGLClientBuffer(GL_APIENTRYP PFNEGLGETNATIVECLIENTBUFFERANDROIDPROC) (const struct AHardwareBuffer* buffer);
+
 extern "C"
 {
 	extern PFNEGLGETSYSTEMTIMENVPROC eglGetSystemTimeNV_p;
@@ -27,6 +29,11 @@ extern "C"
 	extern PFNeglQueryTimestampSupportedANDROID eglQueryTimestampSupportedANDROID_p;
 	extern PFNeglQueryTimestampSupportedANDROID eglGetCompositorTimingSupportedANDROID_p;
 	extern PFNeglQueryTimestampSupportedANDROID eglGetFrameTimestampsSupportedANDROID_p;
+
+	extern PFNEGLGETNATIVECLIENTBUFFERANDROIDPROC eglGetNativeClientBufferANDROID_p;
+	extern PFNEGLCREATEIMAGEKHRPROC eglCreateImageKHR_p;
+	extern PFNEGLDESTROYIMAGEKHRPROC eglDestroyImageKHR_p;
+	extern PFNGLEGLIMAGETARGETTEXTURE2DOESPROC glEGLImageTargetTexture2DOES_p;
 }
 
 namespace GLFuncPointers

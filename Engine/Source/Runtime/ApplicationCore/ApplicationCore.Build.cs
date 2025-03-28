@@ -88,7 +88,9 @@ public class ApplicationCore : ModuleRules
 		{
 			PrivateIncludePathModuleNames.AddRange(
 				new string[] {
-					"Launch"
+					"Launch",
+					"Media",
+					"VulkanRHI"
 				}
 			);
 		}

@@ -56,6 +56,10 @@
 #include "Logging/LogMacros.h"
 #include "Misc/OutputDeviceError.h"
 
+#include "VulkanCommon.h"
+#include "IVulkanDynamicRHI.h"
+#include <vulkan/vulkan_android.h>
+
 #if USE_ANDROID_JNI
 extern AAssetManager * AndroidThunkCpp_GetAssetManager();
 extern int32 GAndroidPackageVersion;
@@ -2013,251 +2017,6 @@ namespace AndroidPlatformMisc
 #define VKAPI_PTR
 #endif
 
-#define VK_MAKE_VERSION(major, minor, patch) \
-	(((major) << 22) | ((minor) << 12) | (patch))
-
-#define VK_VERSION_MAJOR(version) ((uint32)(version) >> 22)
-#define VK_VERSION_MINOR(version) (((uint32)(version) >> 12) & 0x3ff)
-#define VK_VERSION_PATCH(version) ((uint32)(version) & 0xfff)
-
-typedef uint32 VkFlags;
-typedef uint32 VkBool32;
-
-#define VK_DEFINE_HANDLE(object) typedef struct object##_T* object;
-
-VK_DEFINE_HANDLE(VkInstance)
-VK_DEFINE_HANDLE(VkPhysicalDevice)
-
-typedef enum VkResult {
-	VK_SUCCESS = 0,
-	VK_NOT_READY = 1,
-	VK_TIMEOUT = 2,
-	VK_EVENT_SET = 3,
-	VK_EVENT_RESET = 4,
-	VK_INCOMPLETE = 5,
-	VK_ERROR_OUT_OF_HOST_MEMORY = -1,
-	VK_ERROR_OUT_OF_DEVICE_MEMORY = -2,
-	VK_ERROR_INITIALIZATION_FAILED = -3,
-	VK_ERROR_DEVICE_LOST = -4,
-	VK_ERROR_MEMORY_MAP_FAILED = -5,
-	VK_ERROR_LAYER_NOT_PRESENT = -6,
-	VK_ERROR_EXTENSION_NOT_PRESENT = -7,
-	VK_ERROR_FEATURE_NOT_PRESENT = -8,
-	VK_ERROR_INCOMPATIBLE_DRIVER = -9,
-	VK_ERROR_TOO_MANY_OBJECTS = -10,
-	VK_ERROR_FORMAT_NOT_SUPPORTED = -11,
-	VK_ERROR_SURFACE_LOST_KHR = -1000000000,
-	VK_ERROR_NATIVE_WINDOW_IN_USE_KHR = -1000000001,
-	VK_SUBOPTIMAL_KHR = 1000001003,
-	VK_ERROR_OUT_OF_DATE_KHR = -1000001004,
-	VK_ERROR_INCOMPATIBLE_DISPLAY_KHR = -1000003001,
-	VK_ERROR_VALIDATION_FAILED_EXT = -1000011001,
-	VK_ERROR_INVALID_SHADER_NV = -1000012000,
-	VK_RESULT_BEGIN_RANGE = VK_ERROR_FORMAT_NOT_SUPPORTED,
-	VK_RESULT_END_RANGE = VK_INCOMPLETE,
-	VK_RESULT_RANGE_SIZE = (VK_INCOMPLETE - VK_ERROR_FORMAT_NOT_SUPPORTED + 1),
-	VK_RESULT_MAX_ENUM = 0x7FFFFFFF
-} VkResult;
-
-typedef enum VkStructureType {
-	VK_STRUCTURE_TYPE_APPLICATION_INFO = 0,
-	VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO = 1,
-	VK_STRUCTURE_TYPE_MAX_ENUM = 0x7FFFFFFF
-} VkStructureType;
-
-typedef VkFlags VkInstanceCreateFlags;
-
-typedef struct VkApplicationInfo {
-	VkStructureType	sType;
-	const void*		pNext;
-	const char*		pApplicationName;
-	uint32			applicationVersion;
-	const char*		pEngineName;
-	uint			engineVersion;
-	uint			apiVersion;
-} VkApplicationInfo;
-
-typedef struct VkInstanceCreateInfo {
-	VkStructureType				sType;
-	const void*					pNext;
-	VkInstanceCreateFlags		flags;
-	const VkApplicationInfo*	pApplicationInfo;
-	uint32						enabledLayerCount;
-	const char* const*			ppEnabledLayerNames;
-	uint32						enabledExtensionCount;
-	const char* const*			ppEnabledExtensionNames;
-} VkInstanceCreateInfo;
-
-typedef struct VkAllocationCallbacks {
-	void*	pUserData;
-	void*	pfnAllocation;
-	void*	pfnReallocation;
-	void*	pfnFree;
-	void*	pfnInternalAllocation;
-	void*	pfnInternalFree;
-} VkAllocationCallbacks;
-
-typedef uint64 VkDeviceSize;
-typedef VkFlags VkSampleCountFlags;
-
-typedef struct VkPhysicalDeviceLimits {
-	uint32				maxImageDimension1D;
-	uint32				maxImageDimension2D;
-	uint32				maxImageDimension3D;
-	uint32				maxImageDimensionCube;
-	uint32				maxImageArrayLayers;
-	uint32				maxTexelBufferElements;
-	uint32				maxUniformBufferRange;
-	uint32				maxStorageBufferRange;
-	uint32				maxPushConstantsSize;
-	uint32				maxMemoryAllocationCount;
-	uint32				maxSamplerAllocationCount;
-	VkDeviceSize		bufferImageGranularity;
-	VkDeviceSize		sparseAddressSpaceSize;
-	uint32				maxBoundDescriptorSets;
-	uint32				maxPerStageDescriptorSamplers;
-	uint32				maxPerStageDescriptorUniformBuffers;
-	uint32				maxPerStageDescriptorStorageBuffers;
-	uint32				maxPerStageDescriptorSampledImages;
-	uint32				maxPerStageDescriptorStorageImages;
-	uint32				maxPerStageDescriptorInputAttachments;
-	uint32				maxPerStageResources;
-	uint32				maxDescriptorSetSamplers;
-	uint32				maxDescriptorSetUniformBuffers;
-	uint32				maxDescriptorSetUniformBuffersDynamic;
-	uint32				maxDescriptorSetStorageBuffers;
-	uint32				maxDescriptorSetStorageBuffersDynamic;
-	uint32				maxDescriptorSetSampledImages;
-	uint32				maxDescriptorSetStorageImages;
-	uint32				maxDescriptorSetInputAttachments;
-	uint32				maxVertexInputAttributes;
-	uint32				maxVertexInputBindings;
-	uint32				maxVertexInputAttributeOffset;
-	uint32				maxVertexInputBindingStride;
-	uint32				maxVertexOutputComponents;
-	uint32				maxTessellationGenerationLevel;
-	uint32				maxTessellationPatchSize;
-	uint32				maxTessellationControlPerVertexInputComponents;
-	uint32				maxTessellationControlPerVertexOutputComponents;
-	uint32				maxTessellationControlPerPatchOutputComponents;
-	uint32				maxTessellationControlTotalOutputComponents;
-	uint32				maxTessellationEvaluationInputComponents;
-	uint32				maxTessellationEvaluationOutputComponents;
-	uint32				maxGeometryShaderInvocations;
-	uint32				maxGeometryInputComponents;
-	uint32				maxGeometryOutputComponents;
-	uint32				maxGeometryOutputVertices;
-	uint32				maxGeometryTotalOutputComponents;
-	uint32				maxFragmentInputComponents;
-	uint32				maxFragmentOutputAttachments;
-	uint32				maxFragmentDualSrcAttachments;
-	uint32				maxFragmentCombinedOutputResources;
-	uint32				maxComputeSharedMemorySize;
-	uint32				maxComputeWorkGroupCount[3];
-	uint32				maxComputeWorkGroupInvocations;
-	uint32				maxComputeWorkGroupSize[3];
-	uint32				subPixelPrecisionBits;
-	uint32				subTexelPrecisionBits;
-	uint32				mipmapPrecisionBits;
-	uint32				maxDrawIndexedIndexValue;
-	uint32				maxDrawIndirectCount;
-	float				maxSamplerLodBias;
-	float				maxSamplerAnisotropy;
-	uint32				maxViewports;
-	uint32				maxViewportDimensions[2];
-	float				viewportBoundsRange[2];
-	uint32				viewportSubPixelBits;
-	size_t				minMemoryMapAlignment;
-	VkDeviceSize		minTexelBufferOffsetAlignment;
-	VkDeviceSize		minUniformBufferOffsetAlignment;
-	VkDeviceSize		minStorageBufferOffsetAlignment;
-	int32				minTexelOffset;
-	uint32				maxTexelOffset;
-	int32				minTexelGatherOffset;
-	uint32				maxTexelGatherOffset;
-	float				minInterpolationOffset;
-	float				maxInterpolationOffset;
-	uint32				subPixelInterpolationOffsetBits;
-	uint32				maxFramebufferWidth;
-	uint32				maxFramebufferHeight;
-	uint32				maxFramebufferLayers;
-	VkSampleCountFlags	framebufferColorSampleCounts;
-	VkSampleCountFlags	framebufferDepthSampleCounts;
-	VkSampleCountFlags	framebufferStencilSampleCounts;
-	VkSampleCountFlags	framebufferNoAttachmentsSampleCounts;
-	uint32				maxColorAttachments;
-	VkSampleCountFlags	sampledImageColorSampleCounts;
-	VkSampleCountFlags	sampledImageIntegerSampleCounts;
-	VkSampleCountFlags	sampledImageDepthSampleCounts;
-	VkSampleCountFlags	sampledImageStencilSampleCounts;
-	VkSampleCountFlags	storageImageSampleCounts;
-	uint32				maxSampleMaskWords;
-	VkBool32			timestampComputeAndGraphics;
-	float				timestampPeriod;
-	uint32				maxClipDistances;
-	uint32				maxCullDistances;
-	uint32				maxCombinedClipAndCullDistances;
-	uint32				discreteQueuePriorities;
-	float				pointSizeRange[2];
-	float				lineWidthRange[2];
-	float				pointSizeGranularity;
-	float				lineWidthGranularity;
-	VkBool32			strictLines;
-	VkBool32			standardSampleLocations;
-	VkDeviceSize		optimalBufferCopyOffsetAlignment;
-	VkDeviceSize		optimalBufferCopyRowPitchAlignment;
-	VkDeviceSize		nonCoherentAtomSize;
-} VkPhysicalDeviceLimits;
-
-typedef struct VkPhysicalDeviceSparseProperties {
-	VkBool32	residencyStandard2DBlockShape;
-	VkBool32	residencyStandard2DMultisampleBlockShape;
-	VkBool32	residencyStandard3DBlockShape;
-	VkBool32	residencyAlignedMipSize;
-	VkBool32	residencyNonResidentStrict;
-} VkPhysicalDeviceSparseProperties;
-
-typedef enum VkPhysicalDeviceType {
-	VK_PHYSICAL_DEVICE_TYPE_OTHER = 0,
-	VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU = 1,
-	VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU = 2,
-	VK_PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU = 3,
-	VK_PHYSICAL_DEVICE_TYPE_CPU = 4,
-	VK_PHYSICAL_DEVICE_TYPE_BEGIN_RANGE = VK_PHYSICAL_DEVICE_TYPE_OTHER,
-	VK_PHYSICAL_DEVICE_TYPE_END_RANGE = VK_PHYSICAL_DEVICE_TYPE_CPU,
-	VK_PHYSICAL_DEVICE_TYPE_RANGE_SIZE = (VK_PHYSICAL_DEVICE_TYPE_CPU - VK_PHYSICAL_DEVICE_TYPE_OTHER + 1),
-	VK_PHYSICAL_DEVICE_TYPE_MAX_ENUM = 0x7FFFFFFF
-} VkPhysicalDeviceType;
-
-#define VK_MAX_PHYSICAL_DEVICE_NAME_SIZE 256
-#define VK_UUID_SIZE 16
-
-typedef struct VkPhysicalDeviceProperties {
-	uint32								apiVersion;
-	uint32								driverVersion;
-	uint32								vendorID;
-	uint32								deviceID;
-	VkPhysicalDeviceType				deviceType;
-	char								deviceName[VK_MAX_PHYSICAL_DEVICE_NAME_SIZE];
-	uint8_t								pipelineCacheUUID[VK_UUID_SIZE];
-	VkPhysicalDeviceLimits				limits;
-	VkPhysicalDeviceSparseProperties	sparseProperties;
-} VkPhysicalDeviceProperties;
-
-#define VK_MAX_EXTENSION_NAME_SIZE        256
-#define VK_GOOGLE_DISPLAY_TIMING_EXTENSION_NAME "VK_GOOGLE_display_timing"
-
-typedef struct VkExtensionProperties {
-	char        extensionName[VK_MAX_EXTENSION_NAME_SIZE];
-	uint32_t    specVersion;
-} VkExtensionProperties;
-
-typedef VkResult(VKAPI_PTR *PFN_vkCreateInstance)(const VkInstanceCreateInfo* pCreateInfo, const VkAllocationCallbacks* pAllocator, VkInstance* pInstance);
-typedef void (VKAPI_PTR *PFN_vkDestroyInstance)(VkInstance instance, const VkAllocationCallbacks* pAllocator);
-typedef VkResult(VKAPI_PTR *PFN_vkEnumeratePhysicalDevices)(VkInstance instance, uint32* pPhysicalDeviceCount, VkPhysicalDevice* pPhysicalDevices);
-typedef void (VKAPI_PTR *PFN_vkGetPhysicalDeviceProperties)(VkPhysicalDevice physicalDevice, VkPhysicalDeviceProperties* pProperties);
-typedef VkResult(VKAPI_PTR *PFN_vkEnumerateDeviceExtensionProperties)(VkPhysicalDevice physicalDevice, const char* pLayerName, uint32_t* pPropertyCount, VkExtensionProperties* pProperties);
-
 ///////////////////////////////////////////////////////////////////////////////
 
 #define UE_VK_API_VERSION	VK_MAKE_VERSION(1, 1, 0)
@@ -2596,6 +2355,32 @@ FString FAndroidMisc::GetVulkanVersion()
 {
 	check(VulkanSupport != EDeviceVulkanSupportStatus::Uninitialized);
 	return VulkanVersionString;
+}
+
+bool FAndroidMisc::IsExternalMemoryAndroidHardwareBufferExtensionLoaded()
+{
+	if (GIsRHIInitialized && ShouldUseVulkan())
+	{
+		IVulkanDynamicRHI* RHI = GetIVulkanDynamicRHI();
+		TArray<FAnsiString> LoadedDeviceExtensions = RHI->RHIGetLoadedDeviceExtensions();
+
+		// Consider replace the following check by using PhysicalDeviceFeatures.Core_1_1.samplerYcbcrConversion
+		if (!LoadedDeviceExtensions.Find(FAnsiString(VK_KHR_SAMPLER_YCBCR_CONVERSION_EXTENSION_NAME)))
+		{
+			UE_LOG(LogAndroid, Log, TEXT("Selecting CPU path because GPU extension '" VK_KHR_SAMPLER_YCBCR_CONVERSION_EXTENSION_NAME "' is not available!"));
+		}
+		else if (!LoadedDeviceExtensions.Find(FAnsiString(VK_ANDROID_EXTERNAL_MEMORY_ANDROID_HARDWARE_BUFFER_EXTENSION_NAME)))
+		{
+			UE_LOG(LogAndroid, Log, TEXT("Selecting CPU path because GPU extension '" VK_ANDROID_EXTERNAL_MEMORY_ANDROID_HARDWARE_BUFFER_EXTENSION_NAME "' is not available!"));
+		}
+		else
+		{
+			UE_LOG(LogAndroid, Log, TEXT("Selecting GPU path because it is enabled via Electra.AndroidUseGpuOutputPath = 1"));
+			return true;
+		}
+	}
+
+	return false;
 }
 
 const TMap<FString, FString>& FAndroidMisc::GetConfigRuleVars()

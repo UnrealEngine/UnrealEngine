@@ -55,6 +55,15 @@
 -keep class com.epicgames.unreal.GameControllerManager {
 	public *;
 }
+-keep class com.epicgames.unreal.BitmapRendererImageReader {
+	public *;
+}
+-keep class com.epicgames.unreal.BitmapRendererLegacy {
+	public *;
+}
+-keep class com.epicgames.unreal.BitmapRenderer$FrameData {
+	public *;
+}
 # Needed...
 
 -keep class com.epicgames.unreal.GameActivity$LaunchNotification {

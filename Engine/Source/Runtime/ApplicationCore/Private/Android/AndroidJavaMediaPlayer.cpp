@@ -119,6 +119,13 @@ int32 FJavaAndroidMediaDataSource::ReadAt(int64 Position, uint8* Buffer, int32 C
 /* JavaAndroidMediaPlayer
 *****************************************************************************/
 
+bool AndroidEnableMediaPlayerBRIR = true;
+static FAutoConsoleVariableRef CVarAndroidEnableMediaPlayerBRIR(
+	TEXT("Android.EnableMediaPlayerBRIR"),
+	AndroidEnableMediaPlayerBRIR,
+	TEXT("Determines how the Android Media Player handles video frame data. True for using ImageReader/HardwareBuffer. False for copying data through the CPU memory. (Default: true)"),
+	ECVF_Default);
+
 FJavaAndroidMediaPlayer::FJavaAndroidMediaPlayer(bool swizzlePixels, bool vulkanRenderer, bool needTrackInfo)
 	: FJavaClassObject(GetClassName(), "(ZZZ)V", swizzlePixels, vulkanRenderer, needTrackInfo)
 	, GetDurationMethod(GetClassMethod("getDuration", "()I"))
@@ -153,6 +160,8 @@ FJavaAndroidMediaPlayer::FJavaAndroidMediaPlayer(bool swizzlePixels, bool vulkan
 	, DidResolutionChangeMethod(GetClassMethod("didResolutionChange", "()Z"))
 	, GetExternalTextureIdMethod(GetClassMethod("getExternalTextureId", "()I"))
 	, UpdateVideoFrameMethod(GetClassMethod("updateVideoFrame", "(I)Lcom/epicgames/unreal/MediaPlayer14$FrameUpdateInfo;"))
+	, SetUsingBitmapRendererImageReaderMethod(GetClassMethod("setUsingBitmapRendererImageReader", "(Z)V"))
+	, GetVideoLastMediaFrameDataMethod(GetClassMethod("getVideoLastMediaFrameData", "()Lcom/epicgames/unreal/BitmapRenderer$FrameData;"))
 {
 	VideoTexture = nullptr;
 	bVideoTextureValid = false;
@@ -167,6 +176,9 @@ FJavaAndroidMediaPlayer::FJavaAndroidMediaPlayer(bool swizzlePixels, bool vulkan
 	{
 		SelectTrackMethod = GetClassMethod("selectTrack", "(I)V");
 	}
+
+	BRSelection = BitmapRendererSelection::Unknown;
+	UsingVulkanRenderer = vulkanRenderer && FAndroidMisc::ShouldUseVulkan();
 
 	JNIEnv* JEnv = FAndroidApplication::GetJavaEnv();
 
@@ -370,8 +382,66 @@ void FJavaAndroidMediaPlayer::SetAudioVolume(float Volume)
 	CallMethod<void>(SetAudioVolumeMethod, Volume);
 }
 
+/** This function has to be called before calling any GetVideoLastXXXXXXX() functions */
+void FJavaAndroidMediaPlayer::SelectBitmapRenderer()
+{
+	if (BRSelection == BitmapRendererSelection::Unknown)
+	{
+		if (UsingVulkanRenderer && AndroidEnableMediaPlayerBRIR && FAndroidMisc::IsExternalMemoryAndroidHardwareBufferExtensionLoaded())
+		{
+			BRSelection = BitmapRendererSelection::ImageReader;
+		}
+		else
+		{
+			BRSelection = BitmapRendererSelection::Legacy;
+		}
+
+		JNIEnv* JEnv = FAndroidApplication::GetJavaEnv();
+		JEnv->CallVoidMethod(Object, SetUsingBitmapRendererImageReaderMethod.Method, (BRSelection == BitmapRendererSelection::ImageReader));
+	}
+}
+
+bool FJavaAndroidMediaPlayer::IsUsingBitmapRendererImageReader()
+{
+	SelectBitmapRenderer();
+	return (BRSelection == BitmapRendererSelection::ImageReader);
+}
+
+jobject FJavaAndroidMediaPlayer::GetVideoLastMediaFrameData()
+{
+	if (!IsUsingBitmapRendererImageReader())
+	{
+		return nullptr;
+	}
+
+	JNIEnv* JEnv = FAndroidApplication::GetJavaEnv();
+	jobject localFrameData = JEnv->CallObjectMethod(Object, GetVideoLastMediaFrameDataMethod.Method);
+	if (JEnv->ExceptionCheck())
+	{
+		JEnv->ExceptionDescribe();
+		JEnv->ExceptionClear();
+		return nullptr;
+	}
+
+	if (localFrameData == nullptr)
+	{
+		return nullptr;
+	}
+
+	jobject globalFrameData = FAndroidApplication::GetJavaEnv()->NewGlobalRef(localFrameData);
+
+	JEnv->DeleteLocalRef(localFrameData);
+
+	return globalFrameData;
+}
+
 bool FJavaAndroidMediaPlayer::GetVideoLastFrameData(void* & outPixels, int64 & outCount)
 {
+	if (IsUsingBitmapRendererImageReader())
+	{
+		return false;
+	}
+
 	// This can return an exception in some cases
 	JNIEnv*	JEnv = FAndroidApplication::GetJavaEnv();
 	auto buffer = NewScopedJavaObject(JEnv, JEnv->CallObjectMethod(Object, GetVideoLastFrameDataMethod.Method));
@@ -449,6 +519,11 @@ bool FJavaAndroidMediaPlayer::UpdateVideoFrame(int32 ExternalTextureId, int32 *C
 
 bool FJavaAndroidMediaPlayer::GetVideoLastFrame(int32 destTexture)
 {
+	if (IsUsingBitmapRendererImageReader())
+	{
+		return false;
+	}
+
 	// This can return an exception in some cases
 	JNIEnv*	JEnv = FAndroidApplication::GetJavaEnv();
 	bool Result = JEnv->CallBooleanMethod(Object, GetVideoLastFrameMethod.Method, destTexture);

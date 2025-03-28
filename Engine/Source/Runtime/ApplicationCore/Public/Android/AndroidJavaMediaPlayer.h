@@ -91,6 +91,8 @@ public:
 	void SetVideoEnabled(bool enabled = true);
 	void SetAudioEnabled(bool enabled = true);
 	void SetAudioVolume(float Volume);
+	bool IsUsingBitmapRendererImageReader();
+	jobject GetVideoLastMediaFrameData();
 	bool GetVideoLastFrameData(void* & outPixels, int64 & outCount);
 	void Start();
 	void Pause();
@@ -141,6 +143,9 @@ private:
 	FJavaClassMethod DidResolutionChangeMethod;
 	FJavaClassMethod GetExternalTextureIdMethod;
 	FJavaClassMethod UpdateVideoFrameMethod;
+	// new way of getting video frame data
+	FJavaClassMethod SetUsingBitmapRendererImageReaderMethod;
+	FJavaClassMethod GetVideoLastMediaFrameDataMethod;
 
 	// FrameUpdateInfo member field ids
 	jclass FrameUpdateInfoClass;
@@ -187,6 +192,18 @@ private:
 
 	/** Current media data source if using one. */
 	TSharedPtr<FJavaAndroidMediaDataSource, ESPMode::ThreadSafe> MediaDataSource;
+
+	enum BitmapRendererSelection 
+	{
+		Unknown,
+		Legacy,
+		ImageReader 
+	};
+
+	BitmapRendererSelection BRSelection; // BR - BitmapRenderer
+	bool UsingVulkanRenderer;
+
+	void SelectBitmapRenderer();
 
 public:
 	FTextureRHIRef GetVideoTexture()

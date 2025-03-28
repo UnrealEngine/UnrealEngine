@@ -330,6 +330,69 @@ FOpenGLTexture::FOpenGLTexture(FOpenGLTextureCreateDesc const& CreateDesc, GLuin
 	, bMultisampleRenderbuffer(CreateDesc.bMultisampleRenderbuffer)
 {}
 
+#if PLATFORM_ANDROID
+// Constructor for external hardware buffer.
+FOpenGLTexture::FOpenGLTexture(FRHICommandListBase& RHICmdList, FOpenGLTextureCreateDesc const& CreateDesc, 
+	const AHardwareBuffer_Desc& HardwareBufferDesc, AHardwareBuffer* HardwareBuffer)
+	: FRHITexture(CreateDesc)
+	, Target(CreateDesc.Target)
+	, Attachment(CreateDesc.Attachment)
+	, MemorySize(CreateDesc.MemorySize)
+	, bIsPowerOfTwo(CreateDesc.bIsPowerOfTwo)
+	, bCanCreateAsEvicted(CreateDesc.bCanCreateAsEvicted)
+	, bStreamable(CreateDesc.bStreamable)
+	, bCubemap(CreateDesc.bCubemap)
+	, bArrayTexture(CreateDesc.bArrayTexture)
+	, bDepthStencil(CreateDesc.bDepthStencil)
+	, bAlias(false)
+	, bMultisampleRenderbuffer(CreateDesc.bMultisampleRenderbuffer)
+	, HardwareBufferImage(nullptr)
+{
+	QUICK_SCOPE_CYCLE_COUNTER(STAT_OpenGLCreateTextureTime);
+
+	RHICmdList.EnqueueLambda([this, HardwareBuffer](FRHICommandListBase& CmdList)
+		{
+			check(IsInRHIThread());
+
+			VERIFY_GL_SCOPE();
+			QUICK_SCOPE_CYCLE_COUNTER(STAT_FRHICommandUpdateDecoderExternaTexture_Execute);
+
+			ensure(eglGetNativeClientBufferANDROID_p != nullptr);
+			ensure(eglCreateImageKHR_p != nullptr);
+			ensure(eglDestroyImageKHR_p != nullptr);
+			ensure(glEGLImageTargetTexture2DOES_p != nullptr);
+
+			// Ext. EGL_ANDROID_get_native_client_buffer
+			EGLClientBuffer NativeClientBuffer = eglGetNativeClientBufferANDROID_p(HardwareBuffer);
+			if (NativeClientBuffer == nullptr)
+			{
+				UE_LOG(LogRHI, Warning, TEXT("eglGetNativeClientBufferANDROID - Could not get native client buffer!"));
+				return;
+			}
+
+			// Ext. EGL_ANDROID_image_native_buffer
+			EGLImageKHR EglImage = eglCreateImageKHR_p(eglGetCurrentDisplay(), EGL_NO_CONTEXT, EGL_NATIVE_BUFFER_ANDROID, NativeClientBuffer, nullptr);
+			if (EglImage == nullptr)
+			{
+				UE_LOG(LogRHI, Warning, TEXT("eglCreateImageKHR - Could not create EGLimage from native client buffer! B=0x%x E=0x%x"), NativeClientBuffer, eglGetError());
+				return;
+			}
+
+			this->HardwareBufferImage = EglImage;
+
+			glEGLImageTargetTexture2DOES_p(GL_TEXTURE_EXTERNAL_OES, this->HardwareBufferImage);
+			check(eglGetError() == EGL_SUCCESS);
+			check(glGetError() == 0);
+
+			// Bind the RHI texture's GL texture to the external image we got data about now...
+			glBindTexture(GL_TEXTURE_EXTERNAL_OES, *reinterpret_cast<int32*>(this->GetNativeResource()));
+			check(glGetError() == 0);
+		});
+
+	UpdateTextureStats(this, true);
+}
+#endif//PLATFORM_ANDROID
+
 // Standard constructor.
 FOpenGLTexture::FOpenGLTexture(FRHICommandListBase& RHICmdList, FOpenGLTextureCreateDesc const& CreateDesc)
 	: FRHITexture        (CreateDesc)
@@ -415,6 +478,13 @@ void FOpenGLTexture::DeleteGLResource()
 {
 	VERIFY_GL_SCOPE();
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_OpenGLDeleteGLTextureTime);
+
+#if PLATFORM_ANDROID
+	if (HardwareBufferImage != nullptr)
+	{
+		eglDestroyImageKHR_p(eglGetCurrentDisplay(), HardwareBufferImage);
+	}
+#endif //PLATFORM_ANDROID
 
 	if (Resource != 0)
 	{
@@ -1836,6 +1906,31 @@ FTextureRHIRef FOpenGLDynamicRHI::RHICreateTexture2DFromResource(EPixelFormat Fo
 
 	return new FOpenGLTexture(Desc, Resource);
 }
+
+#if PLATFORM_ANDROID
+FTextureRHIRef FOpenGLDynamicRHI::RHICreateTexture2DFromAndroidHardwareBuffer(FRHICommandListBase& RHICmdList, AHardwareBuffer* HardwareBuffer)
+{
+	check(HardwareBuffer);
+
+	AHardwareBuffer_Desc HardwareBufferDesc;
+	AHardwareBuffer_describe(HardwareBuffer, &HardwareBufferDesc);
+	check((HardwareBufferDesc.usage & AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE) != 0);
+	
+	// OpenGL driver will auto convert the color space for YUV (tested 420 and P010).
+	// But we should test with different video formats to identify what is not supported.
+	// UE_LOG(LogRHI, Log, TEXT("[Media] hardware buffer format: 0x%x"), HardwareBufferDesc.format & 0xff);
+
+	// Temp for avoiding a checking failure of PF_Unknown in FRHITextureDesc::Validate()
+	EPixelFormat PixelFormat = PF_R8G8B8A8;
+
+	const FRHITextureCreateDesc Desc =
+		FRHITextureCreateDesc::Create2D(TEXT("OpenGLTexture2DFromAndroidHardwareBuffer"), HardwareBufferDesc.width, HardwareBufferDesc.height, PixelFormat)
+		.SetFlags(ETextureCreateFlags::External)
+		.DetermineInititialState();
+
+	return new FOpenGLTexture(RHICmdList, Desc, HardwareBufferDesc, HardwareBuffer);
+}
+#endif //PLATFORM_ANDROID
 
 FTextureRHIRef FOpenGLDynamicRHI::RHICreateTexture2DArrayFromResource(EPixelFormat Format, uint32 SizeX, uint32 SizeY, uint32 ArraySize, uint32 NumMips, uint32 NumSamples, uint32 NumSamplesTileMem, const FClearValueBinding& ClearValueBinding, GLuint Resource, ETextureCreateFlags TexCreateFlags)
 {

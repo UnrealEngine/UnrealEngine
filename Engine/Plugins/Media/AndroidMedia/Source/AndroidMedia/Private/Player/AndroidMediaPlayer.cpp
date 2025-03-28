@@ -666,6 +666,51 @@ struct FRHICommandUpdateBufferMediaSample final : public FRHICommand<FRHICommand
 	}
 };
 
+static void DoUpdateMediaFrameDataMediaSampleExecute(TWeakPtr<FJavaAndroidMediaPlayer, ESPMode::ThreadSafe> JavaMediaPlayerPtr, TWeakPtr<FMediaSamples, ESPMode::ThreadSafe> SamplesPtr,
+	TSharedRef<FAndroidMediaTextureSample, ESPMode::ThreadSafe> VideoSample)
+{
+	auto PinnedJavaMediaPlayer = JavaMediaPlayerPtr.Pin();
+	auto PinnedSamples = SamplesPtr.Pin();
+
+	if (!PinnedJavaMediaPlayer.IsValid() || !PinnedSamples.IsValid())
+	{
+		return;
+	}
+
+	const int32 CurrentFramePosition = PinnedJavaMediaPlayer->GetCurrentPosition();
+	const FTimespan Time = FTimespan::FromMilliseconds(CurrentFramePosition);
+
+	jobject FrameDataGlobalRef = PinnedJavaMediaPlayer->GetVideoLastMediaFrameData();
+	if (FrameDataGlobalRef == nullptr)
+	{
+		return;
+	}
+
+	VideoSample->InitializeMediaFrameData(FrameDataGlobalRef, Time);
+
+	PinnedSamples->AddVideo(VideoSample);
+}
+
+struct FRHICommandUpdateMediaFrameDataMediaSample final : public FRHICommand<FRHICommandUpdateMediaFrameDataMediaSample>
+{
+	TWeakPtr<FJavaAndroidMediaPlayer, ESPMode::ThreadSafe> JavaMediaPlayerPtr;
+	TWeakPtr<FMediaSamples, ESPMode::ThreadSafe> SamplesPtr;
+	TSharedRef<FAndroidMediaTextureSample, ESPMode::ThreadSafe> VideoSample;
+
+	FORCEINLINE_DEBUGGABLE FRHICommandUpdateMediaFrameDataMediaSample(TWeakPtr<FJavaAndroidMediaPlayer, ESPMode::ThreadSafe> InJavaMediaPlayerPtr, TWeakPtr<FMediaSamples, ESPMode::ThreadSafe> InSamplesPtr,
+		TSharedRef<FAndroidMediaTextureSample, ESPMode::ThreadSafe> InVideoSample)
+		: JavaMediaPlayerPtr(InJavaMediaPlayerPtr)
+		, SamplesPtr(InSamplesPtr)
+		, VideoSample(InVideoSample)
+	{
+	}
+	void Execute(FRHICommandListBase& CmdList)
+	{
+		QUICK_SCOPE_CYCLE_COUNTER(STAT_FRHICommandUpdateTextureMediaSample_Execute);
+		DoUpdateMediaFrameDataMediaSampleExecute(JavaMediaPlayerPtr, SamplesPtr, VideoSample);
+	}
+};
+
 // ==============================================================
 
 void FAndroidMediaPlayer::TickFetch(FTimespan DeltaTime, FTimespan /*Timecode*/)
@@ -715,40 +760,22 @@ void FAndroidMediaPlayer::TickFetch(FTimespan DeltaTime, FTimespan /*Timecode*/)
 		}
 		Params = { JavaMediaPlayer, Samples, VideoSample, (int32)(VideoTrack.Dimensions.X * VideoTrack.Dimensions.Y * sizeof(int32)) };
 
-		ENQUEUE_RENDER_COMMAND(AndroidMediaPlayerWriteVideoSample)(
-			[Params](FRHICommandListImmediate& RHICmdList)
-			{
-				auto PinnedJavaMediaPlayer = Params.JavaMediaPlayerPtr.Pin();
-				auto PinnedSamples = Params.SamplesPtr.Pin();
-
-				if (!PinnedJavaMediaPlayer.IsValid() || !PinnedSamples.IsValid())
+		if (!JavaMediaPlayer->IsUsingBitmapRendererImageReader())
+		{
+			ENQUEUE_RENDER_COMMAND(AndroidMediaPlayerWriteVideoSample)(
+				[Params](FRHICommandListImmediate& RHICmdList)
 				{
-					return;
-				}
-
-				const int32 CurrentFramePosition = PinnedJavaMediaPlayer->GetCurrentPosition();
-				const FTimespan Time = FTimespan::FromMilliseconds(CurrentFramePosition);
-
-				// write frame into buffer
-				void* Buffer = nullptr;
-				int64 BufferCount = 0;
-
-				if (!PinnedJavaMediaPlayer->GetVideoLastFrameData(Buffer, BufferCount))
+					DoUpdateBufferMediaSampleExecute(Params.JavaMediaPlayerPtr, Params.SamplesPtr, Params.VideoSample, Params.SampleCount);
+				});
+		}
+		else
+		{
+			ENQUEUE_RENDER_COMMAND(AndroidMediaPlayerWriteVideoSample)(
+				[Params](FRHICommandListImmediate& RHICmdList)
 				{
-					return;
-				}
-
-				if (BufferCount != Params.SampleCount)
-				{
-					FPlatformMisc::LowLevelOutputDebugStringf(TEXT("FAndroidMediaPlayer::Fetch: Sample count mismatch (Buffer=%d, Available=%d"), Params.SampleCount, BufferCount);
-				}
-				check(Params.SampleCount <= BufferCount);
-
-				// must make a copy (buffer is owned by Java, not us!)
-				Params.VideoSample->InitializeBuffer(Buffer, Time, true);
-
-				PinnedSamples->AddVideo(Params.VideoSample);
-			});
+					DoUpdateMediaFrameDataMediaSampleExecute(Params.JavaMediaPlayerPtr, Params.SamplesPtr, Params.VideoSample);
+				});
+		}
 	}
 #if ANDROIDMEDIAPLAYER_USE_EXTERNALTEXTURE
 	else if (GSupportsImageExternal)
@@ -770,50 +797,61 @@ void FAndroidMediaPlayer::TickFetch(FTimespan DeltaTime, FTimespan /*Timecode*/)
 			
 		FWriteVideoSampleParams Params = { JavaMediaPlayer, PlayerGuid, VideoSample, Samples };
 
-		ENQUEUE_RENDER_COMMAND(AndroidMediaPlayerWriteVideoSample)(
-			[Params](FRHICommandListImmediate& RHICmdList)
-			{
-				ConditionalInitializeVideoTexture_RenderThread(Params.JavaMediaPlayerPtr, Params.PlayerGuid);
-				if (IsRunningRHIInSeparateThread())
+		if (!JavaMediaPlayer->IsUsingBitmapRendererImageReader())
+		{
+			ENQUEUE_RENDER_COMMAND(AndroidMediaPlayerWriteVideoSample)(
+				[Params](FRHICommandListImmediate& RHICmdList)
 				{
-					new (RHICmdList.AllocCommand<FRHICommandUpdateExternalMediaSample>()) FRHICommandUpdateExternalMediaSample(Params.JavaMediaPlayerPtr, Params.PlayerGuid);
-					// wait for DoUpdateExternalMediaSampleExecute to complete.
-					RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThread); 
-				}
-				else
-				{
-					DoUpdateExternalMediaSampleExecute(Params.JavaMediaPlayerPtr, Params.PlayerGuid);
-				}
+					ConditionalInitializeVideoTexture_RenderThread(Params.JavaMediaPlayerPtr, Params.PlayerGuid);
+					if (IsRunningRHIInSeparateThread())
+					{
+						new (RHICmdList.AllocCommand<FRHICommandUpdateExternalMediaSample>()) FRHICommandUpdateExternalMediaSample(Params.JavaMediaPlayerPtr, Params.PlayerGuid);
+						// wait for DoUpdateExternalMediaSampleExecute to complete.
+						RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThread);
+					}
+					else
+					{
+						DoUpdateExternalMediaSampleExecute(Params.JavaMediaPlayerPtr, Params.PlayerGuid);
+					}
 
-				auto PinnedJavaMediaPlayer = Params.JavaMediaPlayerPtr.Pin();
-				auto PinnedSamples = Params.Samples.Pin();
+					auto PinnedJavaMediaPlayer = Params.JavaMediaPlayerPtr.Pin();
+					auto PinnedSamples = Params.Samples.Pin();
 
-				if (!PinnedJavaMediaPlayer.IsValid() || ! PinnedSamples.IsValid())
-				{
-					return;
-				}
+					if (!PinnedJavaMediaPlayer.IsValid() || !PinnedSamples.IsValid())
+					{
+						return;
+					}
 
-				FTextureRHIRef VideoTexture = PinnedJavaMediaPlayer->GetVideoTexture();
-				if (VideoTexture != nullptr && !PinnedJavaMediaPlayer->IsVideoTextureValid())
-				{
+					FTextureRHIRef VideoTexture = PinnedJavaMediaPlayer->GetVideoTexture();
+					if (VideoTexture != nullptr && !PinnedJavaMediaPlayer->IsVideoTextureValid())
+					{
 #if ANDROIDMEDIAPLAYER_USE_NATIVELOGGING
-					FPlatformMisc::LowLevelOutputDebugStringf(TEXT("Fetch RT: Register Guid: %s"), *Params.PlayerGuid.ToString());
+						FPlatformMisc::LowLevelOutputDebugStringf(TEXT("Fetch RT: Register Guid: %s"), *Params.PlayerGuid.ToString());
 #endif
-					FSamplerStateInitializerRHI SamplerStateInitializer(SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp);
-					FSamplerStateRHIRef SamplerStateRHI = RHICreateSamplerState(SamplerStateInitializer);
-					FExternalTextureRegistry::Get().RegisterExternalTexture(Params.PlayerGuid, VideoTexture, SamplerStateRHI, FLinearColor(PinnedJavaMediaPlayer->GetUScale(), 0.0f, 0.0f, PinnedJavaMediaPlayer->GetVScale()), FLinearColor(PinnedJavaMediaPlayer->GetUOffset(), PinnedJavaMediaPlayer->GetVOffset(), 0.0f, 0.0f));
+						FSamplerStateInitializerRHI SamplerStateInitializer(SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp);
+						FSamplerStateRHIRef SamplerStateRHI = RHICreateSamplerState(SamplerStateInitializer);
+						FExternalTextureRegistry::Get().RegisterExternalTexture(Params.PlayerGuid, VideoTexture, SamplerStateRHI, FLinearColor(PinnedJavaMediaPlayer->GetUScale(), 0.0f, 0.0f, PinnedJavaMediaPlayer->GetVScale()), FLinearColor(PinnedJavaMediaPlayer->GetUOffset(), PinnedJavaMediaPlayer->GetVOffset(), 0.0f, 0.0f));
 
-					PinnedJavaMediaPlayer->SetVideoTextureValid(true);
-				}
+						PinnedJavaMediaPlayer->SetVideoTextureValid(true);
+					}
 
-				const int32 CurrentFramePosition = PinnedJavaMediaPlayer->GetCurrentPosition();
-				const FTimespan Time = FTimespan::FromMilliseconds(CurrentFramePosition);
-				
-				Params.VideoSample->InitializeExternalTexture(Time);
-				// Add a dummy video sample
-				// (actual data flows "on the side" via external texture mechanism)
-				PinnedSamples->AddVideo(Params.VideoSample);
-		});
+					const int32 CurrentFramePosition = PinnedJavaMediaPlayer->GetCurrentPosition();
+					const FTimespan Time = FTimespan::FromMilliseconds(CurrentFramePosition);
+
+					Params.VideoSample->InitializeExternalTexture(Time);
+					// Add a dummy video sample
+					// (actual data flows "on the side" via external texture mechanism)
+					PinnedSamples->AddVideo(Params.VideoSample);
+				});
+		}
+		else
+		{
+			ENQUEUE_RENDER_COMMAND(AndroidMediaPlayerWriteVideoSample)(
+				[Params](FRHICommandListImmediate& RHICmdList)
+				{
+					DoUpdateMediaFrameDataMediaSampleExecute(Params.JavaMediaPlayerPtr, Params.Samples, Params.VideoSample);
+				});
+		}
 	}
 #endif // ANDROIDMEDIAPLAYER_USE_EXTERNALTEXTURE
 	else
@@ -877,18 +915,36 @@ void FAndroidMediaPlayer::TickFetch(FTimespan DeltaTime, FTimespan /*Timecode*/)
 
 	FWriteVideoSampleParams Params = { JavaMediaPlayer, Samples, VideoSample, (int32)(VideoTrack.Dimensions.X * VideoTrack.Dimensions.Y * sizeof(int32)) };
 
-	ENQUEUE_RENDER_COMMAND(AndroidMediaPlayerWriteVideoSample)(
-		[Params](FRHICommandListImmediate& RHICmdList)
-		{
-			if (IsRunningRHIInSeparateThread())
+	if (!JavaMediaPlayer->IsUsingBitmapRendererImageReader())
+	{
+		ENQUEUE_RENDER_COMMAND(AndroidMediaPlayerWriteVideoSample)(
+			[Params](FRHICommandListImmediate& RHICmdList)
 			{
-				new (RHICmdList.AllocCommand<FRHICommandUpdateBufferMediaSample>()) FRHICommandUpdateBufferMediaSample(Params.JavaMediaPlayerPtr, Params.SamplesPtr, Params.VideoSample, Params.SampleCount);
-			}
-			else
+				if (IsRunningRHIInSeparateThread())
+				{
+					new (RHICmdList.AllocCommand<FRHICommandUpdateBufferMediaSample>()) FRHICommandUpdateBufferMediaSample(Params.JavaMediaPlayerPtr, Params.SamplesPtr, Params.VideoSample, Params.SampleCount);
+				}
+				else
+				{
+					DoUpdateBufferMediaSampleExecute(Params.JavaMediaPlayerPtr, Params.SamplesPtr, Params.VideoSample, Params.SampleCount);
+				}
+			});
+	}
+	else
+	{
+		ENQUEUE_RENDER_COMMAND(AndroidMediaPlayerWriteVideoSample)(
+			[Params](FRHICommandListImmediate& RHICmdList)
 			{
-				DoUpdateBufferMediaSampleExecute(Params.JavaMediaPlayerPtr, Params.SamplesPtr, Params.VideoSample, Params.SampleCount);
-			}
-		});
+				if (IsRunningRHIInSeparateThread())
+				{
+					new (RHICmdList.AllocCommand<FRHICommandUpdateHardwareBufferMediaSample>()) FRHICommandUpdateHardwareBufferMediaSample(Params.JavaMediaPlayerPtr, Params.SamplesPtr, Params.VideoSample);
+				}
+				else
+				{
+					DoUpdateMediaFrameDataMediaSampleExecute(Params.JavaMediaPlayerPtr, Params.SamplesPtr, Params.VideoSample);
+				}
+			});
+	}
 #endif //WITH_ENGINE
 }
 

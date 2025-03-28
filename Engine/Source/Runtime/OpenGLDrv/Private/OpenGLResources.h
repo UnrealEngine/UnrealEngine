@@ -944,6 +944,11 @@ class OPENGLDRV_API FOpenGLTexture : public FRHITexture, public FOpenGLViewableR
 public:
 	// Standard constructor.
 	explicit FOpenGLTexture(FRHICommandListBase& RHICmdList, FOpenGLTextureCreateDesc const& CreateDesc);
+#if PLATFORM_ANDROID
+	// Constructor for external hardware buffer.
+	explicit FOpenGLTexture(FRHICommandListBase& RHICmdList, FOpenGLTextureCreateDesc const& CreateDesc, 
+		const AHardwareBuffer_Desc& HardwareBufferDesc, AHardwareBuffer* HardwareBuffer);
+#endif //PLATFORM_ANDROID
 
 	// Constructor for external resources (RHICreateTexture2DFromResource etc).
 	explicit FOpenGLTexture(FOpenGLTextureCreateDesc const& CreateDesc, GLuint Resource);
@@ -1104,6 +1109,11 @@ public:
 	class FOpenGLSamplerState* SamplerState = nullptr;
 
 	TArray<TRefCountPtr<FOpenGLPixelBuffer>> PixelBuffers;
+
+#if PLATFORM_ANDROID
+	// The image created from an external hardware buffer.
+	EGLImageKHR HardwareBufferImage;
+#endif //PLATFORM_ANDROID
 
 private:
 	/** Bitfields marking whether we have allocated storage for each mip */
