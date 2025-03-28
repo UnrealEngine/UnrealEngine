@@ -101,8 +101,12 @@
 					]
 				},
 				{
-					"name": "Hardware_Platform",
+					"name": "Hardware Platform",
 					"group": "Hardware_Platform"
+				},
+				{
+					"name": "Install Type",
+					"group": "Install_Type"
 				}
 			],
 			"categories": [
@@ -728,6 +732,40 @@
 							"metrics": [
 								{
 									"id": "horde-nightly-build-jobs"
+								}
+							]
+						}
+					]
+				},
+				{
+					"name": "Package",
+					"charts": [
+						{
+							"name": "Size By Install Type",
+							"metrics": [
+								{
+									"id": "package-installed-total-size",
+									"alias": "Installed"
+								},
+								{
+									"id": "package-optional-total-size",
+									"alias": "Optional"
+								},
+								{
+									"id": "package-ias-total-size",
+									"alias": "IAS"
+								},
+								{
+									"id": "package-iad-total-size",
+									"alias": "IAD"
+								}
+							]
+						},
+						{
+							"name": "Size Per Package",
+							"metrics": [
+								{
+									"id": "package-size"
 								}
 							]
 						}
