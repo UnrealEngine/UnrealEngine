@@ -827,10 +827,8 @@ namespace Audio
 		WaveInstance = InWaveInstance;
 
 		LPFFrequency = MAX_FILTER_FREQUENCY;
-		LastLPFFrequency = FLT_MAX;
 
 		HPFFrequency = 0.0f;
-		LastHPFFrequency = FLT_MAX;
 
 		bIsDone = false;
 
@@ -1544,17 +1542,8 @@ namespace Audio
 		// Update the default LPF filter frequency
 		SetFilterFrequency();
 
-		if (LastLPFFrequency != LPFFrequency)
-		{
-			MixerSourceVoice->SetLPFFrequency(LPFFrequency);
-			LastLPFFrequency = LPFFrequency;
-		}
-
-		if (LastHPFFrequency != HPFFrequency)
-		{
-			MixerSourceVoice->SetHPFFrequency(HPFFrequency);
-			LastHPFFrequency = HPFFrequency;
-		}
+		MixerSourceVoice->SetLPFFrequency(LPFFrequency);
+		MixerSourceVoice->SetHPFFrequency(HPFFrequency);
 
 		check(WaveInstance);
 		FActiveSound* ActiveSound = WaveInstance->ActiveSound;
@@ -1652,10 +1641,12 @@ namespace Audio
 		{
 			MixerSourceVoice->ClearSubmixSendInfo(i);
 		}
-	
 		MixerSourceVoice->SetEnablement(WaveInstance->bEnableBusSends, WaveInstance->bEnableBaseSubmix, WaveInstance->bEnableSubmixSends);
-
+#if WITH_EDITOR
+		// The following can spam to the command queue. But is mostly here so that the editor live edits are immedately heard
+		// For anything less than editor this is perf waste, so predicate this only to be run in editor. 
 		MixerSourceVoice->SetSourceBufferListener(WaveInstance->SourceBufferListener, WaveInstance->bShouldSourceBufferListenerZeroBuffer);
+#endif	// WITH_EDITOR
 	}
 
 	void FMixerSource::UpdateModulation()

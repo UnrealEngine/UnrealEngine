@@ -630,8 +630,6 @@ public:
 		, LFEBleed(0.5f)
 		, LPFFrequency(MAX_FILTER_FREQUENCY)
 		, HPFFrequency(MIN_FILTER_FREQUENCY)
-		, LastLPFFrequency(MAX_FILTER_FREQUENCY)
-		, LastHPFFrequency(MIN_FILTER_FREQUENCY)
 		, PlaybackTime(0.0f)
 		, Pitch(1.0f)
 		, LastUpdate(0)
@@ -808,11 +806,13 @@ protected:
 	/** What frequency to set the HPF filter to. Note this could be caused by HPF distance attenuation. */
 	float HPFFrequency;
 
-	/** The last LPF frequency set. Used to avoid making API calls when parameter doesn't changing. */
-	float LastLPFFrequency;
+	/** The last LPF frequency set. Used to avoid making API calls when parameter doesn't changing. */	
+	UE_DEPRECATED(5.6, "This Variable duplicates cache behavior used at source voice level")
+	float LastLPFFrequency=MAX_FILTER_FREQUENCY;
 
 	/** The last HPF frequency set. Used to avoid making API calls when parameter doesn't changing. */
-	float LastHPFFrequency;
+	UE_DEPRECATED(5.6, "This Variable duplicates cache behavior used at source voice level")
+	float LastHPFFrequency=MIN_FILTER_FREQUENCY;
 
 	/** The virtual current playback time. Used to trigger notifications when finished. */
 	float PlaybackTime;

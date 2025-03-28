@@ -100,8 +100,7 @@ namespace Audio
 	void FMixerSourceVoice::SetPitch(const float InPitch)
 	{
 		AUDIO_MIXER_CHECK_GAME_THREAD(MixerDevice);
-
-		if (Pitch != InPitch)
+		if (!FMath::IsNearlyEqual(Pitch, InPitch, SourceManager->GetFloatCompareTolerance()))
 		{
 			Pitch = InPitch;
 			SourceManager->SetPitch(SourceId, InPitch);
@@ -111,8 +110,7 @@ namespace Audio
 	void FMixerSourceVoice::SetVolume(const float InVolume)
 	{
 		AUDIO_MIXER_CHECK_GAME_THREAD(MixerDevice);
-
-		if (Volume != InVolume)
+		if (!FMath::IsNearlyEqual(InVolume, InVolume, SourceManager->GetFloatCompareTolerance()))
 		{
 			Volume = InVolume;
 			SourceManager->SetVolume(SourceId, InVolume);
@@ -123,7 +121,7 @@ namespace Audio
 	{
 		AUDIO_MIXER_CHECK_GAME_THREAD(MixerDevice);
 
-		if (DistanceAttenuation != InDistanceAttenuation)
+		if (!FMath::IsNearlyEqual(DistanceAttenuation, InDistanceAttenuation, SourceManager->GetFloatCompareTolerance()))
 		{
 			DistanceAttenuation = InDistanceAttenuation;
 			SourceManager->SetDistanceAttenuation(SourceId, InDistanceAttenuation);
@@ -134,7 +132,7 @@ namespace Audio
 	{
 		AUDIO_MIXER_CHECK_GAME_THREAD(MixerDevice);
 
-		if (LPFFrequency != InLPFFrequency)
+		if (!FMath::IsNearlyEqual(LPFFrequency, InLPFFrequency, SourceManager->GetFloatCompareTolerance()))
 		{
 			LPFFrequency = InLPFFrequency;
 			SourceManager->SetLPFFrequency(SourceId, LPFFrequency);
@@ -145,7 +143,7 @@ namespace Audio
 	{
 		AUDIO_MIXER_CHECK_GAME_THREAD(MixerDevice);
 
-		if (HPFFrequency != InHPFFrequency)
+		if (!FMath::IsNearlyEqual(InHPFFrequency, InHPFFrequency, SourceManager->GetFloatCompareTolerance()))
 		{
 			HPFFrequency = InHPFFrequency;
 			SourceManager->SetHPFFrequency(SourceId, HPFFrequency);
@@ -156,7 +154,7 @@ namespace Audio
 	{
 		AUDIO_MIXER_CHECK_GAME_THREAD(MixerDevice);
 
-		if (InVolumeModBase != VolumeModBase)
+		if (!FMath::IsNearlyEqual(VolumeModBase, InVolumeModBase, SourceManager->GetFloatCompareTolerance()))
 		{
 			VolumeModBase = InVolumeModBase;
 			SourceManager->SetModVolume(SourceId, VolumeModBase);
@@ -167,7 +165,7 @@ namespace Audio
 	{
 		AUDIO_MIXER_CHECK_GAME_THREAD(MixerDevice);
 
-		if (InPitchModBase != PitchModBase)
+		if (!FMath::IsNearlyEqual(PitchModBase, InPitchModBase, SourceManager->GetFloatCompareTolerance()))	
 		{
 			PitchModBase = InPitchModBase;
 			SourceManager->SetModPitch(SourceId, InPitchModBase);
@@ -178,7 +176,7 @@ namespace Audio
 	{
 		AUDIO_MIXER_CHECK_GAME_THREAD(MixerDevice);
 
-		if (InHPFFrequencyModBase != HPFFrequencyModBase)
+		if (!FMath::IsNearlyEqual(HPFFrequencyModBase, InHPFFrequencyModBase, SourceManager->GetFloatCompareTolerance()))	
 		{
 			HPFFrequencyModBase = InHPFFrequencyModBase;
 			SourceManager->SetModHPFFrequency(SourceId, InHPFFrequencyModBase);
@@ -189,7 +187,7 @@ namespace Audio
 	{
 		AUDIO_MIXER_CHECK_GAME_THREAD(MixerDevice);
 
-		if (InLPFFrequencyModBase != LPFFrequencyModBase)
+		if (!FMath::IsNearlyEqual(LPFFrequencyModBase, InLPFFrequencyModBase, SourceManager->GetFloatCompareTolerance()))	
 		{
 			LPFFrequencyModBase = InLPFFrequencyModBase;
 			SourceManager->SetModLPFFrequency(SourceId, InLPFFrequencyModBase);
@@ -402,7 +400,7 @@ namespace Audio
 				SubmixSends.Add(SubmixPtr->GetId(), NewSubmixSend);
 				SourceManager->SetSubmixSendInfo(SourceId, NewSubmixSend);
 			}
-			else if (!FMath::IsNearlyEqual(SubmixSend->SendLevel, SendLevel) || SubmixSend->SubmixSendStage != SendStage)
+			else if (!FMath::IsNearlyEqual(SubmixSend->SendLevel, SendLevel, SourceManager->GetFloatCompareTolerance()) || SubmixSend->SubmixSendStage != SendStage)
 			{
 				SubmixSend->SendLevel = SendLevel;
 				SubmixSend->SubmixSendStage = SendStage;

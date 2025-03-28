@@ -336,6 +336,9 @@ namespace Audio
 		void ComputeBuses();
 		void UpdateBuses();
 
+		float GetFloatCompareTolerance() const;
+		float GetCommandQueueFillPercentage() const;
+
 		struct FAudioMixerThreadCommand
 		{
 			// ctor

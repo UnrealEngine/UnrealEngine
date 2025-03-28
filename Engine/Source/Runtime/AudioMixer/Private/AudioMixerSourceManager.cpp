@@ -130,6 +130,34 @@ FAutoConsoleVariableRef LogEveryAudioThreadCommand(
 	TEXT("Extremely verbose logging of each Audio Thread command caller and it's execution time"),
 	ECVF_Default);
 
+static int32 LogCmdQueueWhenNumberReachedCVar = 0;
+FAutoConsoleVariableRef CVarLogCmdQueueWhenNumberReached(
+	TEXT("au.debug.LogCmdQueueWhenReached"),
+	LogCmdQueueWhenNumberReachedCVar,
+	TEXT("When number of commands in queue is reached, it will dump the command list to the log."),
+	ECVF_Cheat);
+
+static int32 NumCmdsConsideredFullCVar = 1000;
+FAutoConsoleVariableRef CVarNumCmdsConsideredFullCVar(
+	TEXT("au.NumCmdsConsideredFullCVar"),
+	NumCmdsConsideredFullCVar,
+	TEXT("Num of commands in the queue is considered full"),
+	ECVF_Default);
+
+static float FloatCompareMinScaleCVar = 0.001;
+FAutoConsoleVariableRef CVarFloatCompareMinScale(
+	TEXT("au.FloatCompareMinScale"),
+	FloatCompareMinScaleCVar,
+	TEXT("Minimum parameter float compare tolerance"),
+	ECVF_Default);
+
+static float FloatCompareMaxScaleCVar = 0.1;
+FAutoConsoleVariableRef CVarFloatCompareMaxScale(
+	TEXT("au.FloatCompareMaxScale"),
+	FloatCompareMaxScaleCVar,
+	TEXT("Maximum parameter float compare tolerance"),
+	ECVF_Default);
+
 // +/- 4 Octaves (default)
 static float MaxModulationPitchRangeFreqCVar = 16.0f;
 static float MinModulationPitchRangeFreqCVar = 0.0625f;
@@ -183,6 +211,9 @@ FAutoConsoleVariableRef CVarAudioMixerPerSourceResampling(
 
 // Disable subframe timing logic
 #define AUDIO_SUBFRAME_ENABLED 0
+
+// Global count for _all_ queued commands (across all devices).
+TRACE_DECLARE_ATOMIC_INT_COUNTER(AudioMixerSourceManager_TotalQdCmds, TEXT("AudioSourceManager Qd Cmds"));
 
 // Define profiling for source manager. 
 DEFINE_STAT(STAT_AudioMixerHRTF);
@@ -619,6 +650,7 @@ namespace Audio
 
 						AudioCommand();
 						NumCommands.Decrement();
+						TRACE_COUNTER_DECREMENT(AudioMixerSourceManager_TotalQdCmds);
 					}
 
 					NextCommandBuffer.SourceCommandQueue.Reset();
@@ -2628,6 +2660,21 @@ namespace Audio
 		}
 	}
 
+	float FMixerSourceManager::GetFloatCompareTolerance() const
+	{
+		const float Percent = GetCommandQueueFillPercentage();
+		return FMath::IsNearlyEqual(Percent, 1.0f) ? FloatCompareMaxScaleCVar : FloatCompareMinScaleCVar;
+	}
+
+	float FMixerSourceManager::GetCommandQueueFillPercentage() const
+	{
+		if (NumCmdsConsideredFullCVar == 0)
+		{
+			return 0.f;
+		}
+		return static_cast<float>(FMath::Min(NumCommands.GetValue(), NumCmdsConsideredFullCVar) / NumCmdsConsideredFullCVar);
+	}
+
 	// ctor
 	FMixerSourceManager::FAudioMixerThreadCommand::FAudioMixerThreadCommand(TFunction<void()>&& InFunction, const char* InDebugString, bool bInDeferExecution)
 	: Function(MoveTemp(InFunction))
@@ -3647,6 +3694,21 @@ namespace Audio
 			// always add commands to the buffer. If we're not going to assert, might as well chug along and hope we can recover!
 			Commands.SourceCommandQueue.Add(AudioCommand);
 			NumCommands.Increment();
+			TRACE_COUNTER_INCREMENT(AudioMixerSourceManager_TotalQdCmds);
+#if !UE_BUILD_SHIPPING			
+			if (LogCmdQueueWhenNumberReachedCVar > 0 && LogCmdQueueWhenNumberReachedCVar == Commands.SourceCommandQueue.Num())
+			{
+				TMap<const char*, int32> CmdsCounts;
+				for (const FAudioMixerThreadCommand& i : Commands.SourceCommandQueue)
+				{
+					CmdsCounts.FindOrAdd(i.DebugString)++;
+				}
+				for (auto i : CmdsCounts)
+				{
+					UE_LOG(LogAudioMixer, Display, TEXT("Commands %s:%d"), StringCast<TCHAR>(i.Key).Get(), i.Value);
+				}
+			}
+#endif //!UE_BUILD_SHIPPING						
 
 			NewNum = Commands.SourceCommandQueue.Num();
 			NewMax = Commands.SourceCommandQueue.Max();
@@ -3752,6 +3814,7 @@ namespace Audio
 			}
 			
 			NumCommands.Decrement();
+			TRACE_COUNTER_DECREMENT(AudioMixerSourceManager_TotalQdCmds);
 		}
 
 		LastPumpCompleteTimeInCycles = FPlatformTime::Cycles64();
