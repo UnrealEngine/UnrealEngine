@@ -112,7 +112,7 @@ bool FAndroidApplicationMisc::IsControllerAssignedToGamepad(int32 ControllerId)
 
 FString FAndroidApplicationMisc::GetGamepadControllerName(int32 ControllerId)
 {
-	return FAndroidInputInterface::GetGamepadControllerName(ControllerId);
+	return (FAndroidInputInterface::GetGamepadControllerName(ControllerId).ToString());
 }
 
 extern void AndroidThunkCpp_ClipboardCopy(const FString& Str);

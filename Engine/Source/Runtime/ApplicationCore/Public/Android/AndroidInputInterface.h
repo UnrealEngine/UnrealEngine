@@ -124,7 +124,6 @@ struct FAndroidInputDeviceInfo
 {
 	FAndroidInputDeviceInfo()
 	{
-		Name.Empty();
 		Descriptor.Empty();
 	}
 
@@ -132,7 +131,7 @@ struct FAndroidInputDeviceInfo
 	int32 VendorId = 0;
 	int32 ProductId = 0;
 	int32 ControllerId = 0;
-	FString Name;
+	FName Name;
 	FString Descriptor;
 	int32 FeedbackMotorCount = 0;
 	bool IsExternal = false;
@@ -190,12 +189,12 @@ struct FAndroidGamepadDeviceMapping
 		ResetRuntimeData();
 	}
 
-	FAndroidGamepadDeviceMapping(const FString& DeviceName)
+	FAndroidGamepadDeviceMapping(const FName DeviceName)
 	{
 		Init(DeviceName);
 	}
 
-	void Init(const FString& DeviceName);
+	void Init(const FName DeviceName);
 
 	void ResetRuntimeData()
 	{
@@ -295,7 +294,7 @@ public:
 	static void ResetGamepadAssignmentToController(int32 ControllerId);
 	static bool IsControllerAssignedToGamepad(int32 ControllerId);
 	static const FInputDeviceId GetMappedInputDeviceId(int32 ControllerId);
-	static const FString& GetGamepadControllerName(int32 ControllerId);
+	static const FName GetGamepadControllerName(int32 ControllerId);
 
 	static void HandleInputDeviceStateEvent(int32 DeviceId, InputDeviceStateEvent StateEvent, InputDeviceType DeviceType);
 
@@ -409,6 +408,12 @@ private:
 	static TArray<int32/*Android DeviceId*/> GameControllerIdMapping;
 	static TMap<int32/*Android deviceId*/, FAndroidInputDeviceInfo> InputDeviceInfoMap;
 	static TMap<FInputDeviceId, FAndroidGamepadDeviceMapping> GameControllerDataMap;
+	
+	static FName InputClassName_DefaultMobileTouch;
+	static FName InputClassName_DefaultGamepad;
+	// The following two vars should be FName. Waiting for a refactoring of the FInputDeviceScope's ctor
+	static FString HardwareDeviceIdentifier_DefaultMobileTouch;
+	static FString HardwareDeviceIdentifier_DefaultGamepad;
 
 	static FGamepadKeyNames::Type ButtonMapping[MAX_NUM_CONTROLLER_BUTTONS];
 

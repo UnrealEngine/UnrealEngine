@@ -729,7 +729,11 @@ bool AndroidThunkCpp_GetInputDeviceInfo(int32 deviceId, FAndroidInputDeviceInfo 
 			results.ProductId = (int32)Env->GetIntField(*deviceInfo, FJavaWrapper::InputDeviceInfo_ProductId);
 			results.ControllerId = (int32)Env->GetIntField(*deviceInfo, FJavaWrapper::InputDeviceInfo_ControllerId);
 
-			results.Name = FJavaHelper::FStringFromLocalRef(Env, (jstring)Env->GetObjectField(*deviceInfo, FJavaWrapper::InputDeviceInfo_Name));
+			FScopedJavaObject JavaInputDeviceName = NewScopedJavaObject(Env, (jstring)Env->GetObjectField(*deviceInfo, FJavaWrapper::InputDeviceInfo_Name));
+			const auto chars = Env->GetStringUTFChars(*JavaInputDeviceName, 0);
+			results.Name = chars; // UTF8_TO_TCHAR(chars)
+			Env->ReleaseStringUTFChars(*JavaInputDeviceName, chars);
+
 			results.Descriptor = FJavaHelper::FStringFromLocalRef(Env, (jstring)Env->GetObjectField(*deviceInfo, FJavaWrapper::InputDeviceInfo_Descriptor));
 
 			results.FeedbackMotorCount = (int32)Env->GetIntField(*deviceInfo, FJavaWrapper::InputDeviceInfo_FeedbackMotorCount);
@@ -743,7 +747,7 @@ bool AndroidThunkCpp_GetInputDeviceInfo(int32 deviceId, FAndroidInputDeviceInfo 
 	results.VendorId = 0;
 	results.ProductId = 0;
 	results.ControllerId = -1;
-	results.Name = FString("Unknown");
+	results.Name = TEXT("Unknown");
 	results.Descriptor = FString("Unknown");
 	results.FeedbackMotorCount = 0;
 	return false;

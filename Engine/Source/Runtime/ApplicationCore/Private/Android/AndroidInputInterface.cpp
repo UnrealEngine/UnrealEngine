@@ -29,6 +29,11 @@ TMap<int32, FAndroidInputDeviceInfo> FAndroidInputInterface::InputDeviceInfoMap;
 TMap<FInputDeviceId, FAndroidGamepadDeviceMapping> FAndroidInputInterface::GameControllerDataMap;
 TArray<int32> FAndroidInputInterface::GameControllerIdMapping;
 
+FName FAndroidInputInterface::InputClassName_DefaultMobileTouch;
+FName FAndroidInputInterface::InputClassName_DefaultGamepad;
+FString FAndroidInputInterface::HardwareDeviceIdentifier_DefaultMobileTouch;
+FString FAndroidInputInterface::HardwareDeviceIdentifier_DefaultGamepad;
+
 int32 FAndroidInputInterface::CurrentVibeIntensity;
 int32 FAndroidInputInterface::MaxVibeTime = 1000;
 double FAndroidInputInterface::LastVibeUpdateTime = 0.0;
@@ -121,8 +126,10 @@ JNI_METHOD void Java_com_epicgames_unreal_GameControllerManager_nativeOnInputDev
 	FAndroidInputInterface::HandleInputDeviceStateEvent(device_id, StateEvent, DeviceType);
 }
 
-void FAndroidGamepadDeviceMapping::Init(const FString& DeviceName)
+void FAndroidGamepadDeviceMapping::Init(const FName InDeviceName)
 {
+	FString DeviceName = InDeviceName.ToString();
+
 	// Use device name to decide on mapping scheme
 	if (DeviceName.StartsWith(TEXT("Amazon")))
 	{
@@ -331,6 +338,11 @@ FAndroidInputInterface::FAndroidInputInterface(const TSharedRef< FGenericApplica
 	GameControllerDataMap.Empty();
 	GameControllerIdMapping.Empty();
 
+	InputClassName_DefaultMobileTouch = TEXT("DefaultMobileTouch");
+	InputClassName_DefaultGamepad = TEXT("DefaultGamepad");
+	HardwareDeviceIdentifier_DefaultMobileTouch = TEXT("MobileTouch");
+	HardwareDeviceIdentifier_DefaultGamepad = TEXT("Gamepad");
+
 	if (AndroidEnableInputDeviceListener)
 	{
 		extern bool AndroidThunkCpp_InitGameControllerManager();
@@ -404,10 +416,8 @@ const FInputDeviceId FAndroidInputInterface::GetMappedInputDeviceId(int32 Contro
 	return INPUTDEVICEID_NONE;
 }
 
-const FString& FAndroidInputInterface::GetGamepadControllerName(int32 ControllerId)
+const FName FAndroidInputInterface::GetGamepadControllerName(int32 ControllerId)
 {
-	static const FString NoName(TEXT("None"));
-
 	FAndroidInputDeviceInfo* DeviceInfo = nullptr;
 	if (GetInputDeviceByControllerId(ControllerId, &DeviceInfo))
 	{
@@ -417,7 +427,7 @@ const FString& FAndroidInputInterface::GetGamepadControllerName(int32 Controller
 			return DeviceInfo->Name;
 		}
 	}
-	return NoName;
+	return InputClassName_DefaultGamepad;
 }
 
 void FAndroidInputInterface::SetMessageHandler( const TSharedRef< FGenericApplicationMessageHandler >& InMessageHandler )
@@ -1254,7 +1264,7 @@ void FAndroidInputInterface::SendControllerEvents()
 						{
 							DeviceToRemove.Push(Pair.Key);
 							UE_LOG(LogAndroid, Error, TEXT("Found input device with same descriptor! DeviceId = %d, DeviceName=%s, Descriptor=%s"),
-								Pair.Key, *(Pair.Value.Name), *(Pair.Value.Descriptor));
+								Pair.Key, *(Pair.Value.Name.ToString()), *(Pair.Value.Descriptor));
 						}
 					}
 
@@ -1274,7 +1284,7 @@ void FAndroidInputInterface::SendControllerEvents()
 					UE_LOG(LogAndroid, Log, 
 						TEXT("New input device recorded: ControllerId = %d, DeviceId=%d, ControllerType=%d, DeviceName=%s, Descriptor=%s, FeedbackMotorCount=%d"),
 						FindControllerId(CurrentDevice.DeviceId), CurrentDevice.DeviceId, CurrentDevice.DeviceType, 
-						*CurrentDevice.Name, *CurrentDevice.Descriptor, CurrentDevice.FeedbackMotorCount);
+						*(CurrentDevice.Name.ToString()), *CurrentDevice.Descriptor, CurrentDevice.FeedbackMotorCount);
 				}
 				else
 				{
@@ -1301,11 +1311,12 @@ void FAndroidInputInterface::SendControllerEvents()
 		// some special inputs has -1 as their device id (e.g. scrcpy inputs)
 		// use default touchscreen instead to handle their inputs
 		FInputDeviceId TouchInputDeviceId = IPlatformInputDeviceMapper::Get().GetDefaultInputDevice();
-
+		
+		FAndroidInputDeviceInfo* TouchDeviceInfo = nullptr;
 		TouchInput Touch = FAndroidInputInterface::TouchInputStack[i];
-		if (Touch.DeviceId >= 0)
+		if (Touch.DeviceId > 0)
 		{
-			FAndroidInputDeviceInfo* TouchDeviceInfo = InputDeviceInfoMap.Find(Touch.DeviceId);
+			TouchDeviceInfo = InputDeviceInfoMap.Find(Touch.DeviceId);
 			if (TouchDeviceInfo == nullptr)
 			{
 				continue;
@@ -1337,9 +1348,13 @@ void FAndroidInputInterface::SendControllerEvents()
 			{
 				continue;
 			}
-
-			FInputDeviceScope InputScope(nullptr, *(TouchDeviceInfo->Name), TouchInputDeviceId.GetId(), "MobileTouch");
 		}
+
+		///The FInputDeviceScope::HardwareDeviceIdentifier has to be one of values in UInputPlatformSettings::HardwareDevices.
+		// This is a temp solution with a hardcoded string which can be mapped to FHardwareDeviceIdentifier::DefaultMobileTouch.
+		// TODO: Future improvement is needed to acquire them by values in the Android input device info.
+		FName DeviceName = TouchDeviceInfo ? TouchDeviceInfo->Name : InputClassName_DefaultMobileTouch;
+		FInputDeviceScope InputScope(nullptr, DeviceName, TouchInputDeviceId.GetId(), HardwareDeviceIdentifier_DefaultMobileTouch);
 
 		IPlatformInputDeviceMapper& DeviceMapper = IPlatformInputDeviceMapper::Get();
 		FPlatformUserId PlatformUserId = DeviceMapper.GetUserForInputDevice(TouchInputDeviceId);
@@ -1374,7 +1389,10 @@ void FAndroidInputInterface::SendControllerEvents()
 			const FInputDeviceId InputDeviceId = InternalDeviceIdMappings.FindDeviceId(DeviceInfo.Descriptor);
 			check(InputDeviceId != INPUTDEVICEID_NONE);
 
-			FInputDeviceScope InputScope(nullptr, *(DeviceInfo.Name), InputDeviceId.GetId(), "Gamepad");
+			///The FInputDeviceScope::HardwareDeviceIdentifier has to be one of values in UInputPlatformSettings::HardwareDevices.
+			// This is a temp solution with a hardcoded string which can be mapped to FHardwareDeviceIdentifier::DefaultGamepad.
+			// TODO: Future improvement is needed to acquire them by values in the Android input device info.
+			FInputDeviceScope InputScope(nullptr, DeviceInfo.Name, InputDeviceId.GetId(), HardwareDeviceIdentifier_DefaultGamepad);
 
 			FAndroidGamepadDeviceMapping* DeviceData = GameControllerDataMap.Find(InputDeviceId);
 			if (DeviceData == nullptr)
@@ -1738,7 +1756,7 @@ void FAndroidInputInterface::DumpInputDevices()
 		IPlatformInputDeviceMapper& DeviceMapper = IPlatformInputDeviceMapper::Get();
 		FPlatformUserId UserId = DeviceMapper.GetUserForInputDevice(InputDeviceId);
 		UE_LOG(LogAndroid, Log, TEXT("DeviceInfo, DeviceId = %03d, Type = %d, State = %d, IsExternal = %d, InputDeviceId = %02d, UserId = %02d, Name = %s"),
-			Info.DeviceId, Info.DeviceType, Info.DeviceState, Info.IsExternal, InputDeviceId.GetId(), UserId.GetInternalId(), *Info.Name);
+			Info.DeviceId, Info.DeviceType, Info.DeviceState, Info.IsExternal, InputDeviceId.GetId(), UserId.GetInternalId(), *(Info.Name.ToString()));
 	}
 	
 	UE_LOG(LogAndroid, Log, TEXT("---"));
