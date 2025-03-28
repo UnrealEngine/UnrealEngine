@@ -45,7 +45,7 @@ public:
 };
 
 
-UCLASS(BlueprintType)
+UCLASS(BlueprintType, meta = (DisplayName = "Mono Video"))
 class UMonoVideoLiveLinkDevice final : public UBaseIngestLiveLinkDevice
 	, public ILiveLinkDeviceCapability_Connection
 {
