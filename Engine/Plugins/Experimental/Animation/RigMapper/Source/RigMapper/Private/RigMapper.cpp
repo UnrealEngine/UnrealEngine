@@ -91,13 +91,13 @@ namespace FacialRigMapping
 	{
 		TMap<FString, double> OutValues;
 	
-		for (int32 i = 0; i < OutputNodes.Num(); i++)
+		for (int32 NodeIndex = 0; NodeIndex < OutputNodes.Num(); NodeIndex++)
 		{
 			double OutputValue = 0.0f;
 			
-			if (OutputNodes[i]->TryGetValue(OutputValue) || !bSkipUnset)
+			if (OutputNodes[NodeIndex]->TryGetValue(OutputValue) || !bSkipUnset)
 			{
-				OutValues.Add(OutputNames[i], OutputValue);
+				OutValues.Add(OutputNames[NodeIndex], OutputValue);
 			}
 		}
 
@@ -117,27 +117,31 @@ namespace FacialRigMapping
 			OutValues.AddZeroed(OutputNodes.Num());
 		}
 	
-		for (int32 i = 0; i < OutputNodes.Num(); i++)
+		for (int32 NodeIndex = 0; NodeIndex < OutputNodes.Num(); NodeIndex++)
 		{
-			OutValues.Add(OutputNodes[i]->GetValue());
+			OutValues[NodeIndex] = OutputNodes[NodeIndex]->GetValue();
 		}
 	}
 	
 	void FRigMapper::GetOptionalOutputValuesInOrder(TArray<TOptional<double>>& OutValues) const
 	{
-
+		if (OutValues.Num() != OutputNodes.Num())
+		{
+			OutValues.Reset(OutputNodes.Num());
+			OutValues.AddDefaulted(OutputNodes.Num());
+		}
 	
-		for (int32 i = 0; i < OutputNodes.Num(); i++)
+		for (int32 NodeIndex = 0; NodeIndex < OutputNodes.Num(); NodeIndex++)
 		{
 			double OutputValue;
 			
-			if (OutputNodes[i]->TryGetValue(OutputValue))
+			if (OutputNodes[NodeIndex]->TryGetValue(OutputValue))
 			{
-				OutValues[i] = OutputValue;
+				OutValues[NodeIndex] = OutputValue;
 			}
 			else
 			{
-				OutValues[i].Reset();
+				OutValues[NodeIndex].Reset();
 			}
 		}
 	}
@@ -150,17 +154,17 @@ namespace FacialRigMapping
 			OutValues.AddDefaulted(OutputNodes.Num());
 		}
 	
-		for (int32 i = 0; i < OutputNodes.Num(); i++)
+		for (int32 NodeIndex = 0; NodeIndex < OutputNodes.Num(); NodeIndex++)
 		{
 			double OutputValue;
 			
-			if (OutputNodes[i]->TryGetValue(OutputValue))
+			if (OutputNodes[NodeIndex]->TryGetValue(OutputValue))
 			{
-				OutValues[i] = OutputValue;
+				OutValues[NodeIndex] = OutputValue;
 			}
 			else
 			{
-				OutValues[i].Reset();
+				OutValues[NodeIndex].Reset();
 			}
 		}
 	}

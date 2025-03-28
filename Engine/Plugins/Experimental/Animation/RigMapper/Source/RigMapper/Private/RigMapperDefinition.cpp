@@ -157,9 +157,13 @@ bool FRigMapperWsFeature::IsValid(const TArray<FString>& InputNames, bool bWarn)
 	{
 		UE_LOG(LogRigMapper, Warning, TEXT("Total Weights for feature %s add up to 0"), *Name)
 	}
-	if (bWarn && (TotalWeight < -1 || TotalWeight > 1) && (!Range.bHasLowerBound || !Range.bHasUpperBound))
+	if (bWarn && !Range.bHasLowerBound && TotalWeight < -1.000001f)
 	{
-		UE_LOG(LogRigMapper, Warning, TEXT("Total Weights for feature %s are quite high (%f) even though a range was not set"), *Name, TotalWeight)
+		UE_LOG(LogRigMapper, Warning, TEXT("Total Weights for feature %s are quite low (%f) even though a lower range bound was not set"), *Name, TotalWeight)
+	}
+	if (bWarn && !Range.bHasUpperBound && TotalWeight > 1.000001f)
+	{
+		UE_LOG(LogRigMapper, Warning, TEXT("Total Weights for feature %s are quite high (%f) even though an upper range bound was not set"), *Name, TotalWeight)
 	}
 	if (Range.bHasLowerBound && Range.bHasUpperBound && Range.LowerBound > Range.UpperBound)
 	{
