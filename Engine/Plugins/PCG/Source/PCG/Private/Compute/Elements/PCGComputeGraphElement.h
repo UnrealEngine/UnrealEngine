@@ -43,6 +43,8 @@ public:
 	TStrongObjectPtr<UPCGDataBinding> DataBinding = nullptr;
 	TStrongObjectPtr<UPCGComputeGraph> ComputeGraph = nullptr;
 
+	uint32 GenerationGridSize = PCGHiGenGrid::UninitializedGridSize();
+
 	int32 ComputeGraphIndex = INDEX_NONE;
 
 	/** Data providers created from data interfaces and data bindings. */
