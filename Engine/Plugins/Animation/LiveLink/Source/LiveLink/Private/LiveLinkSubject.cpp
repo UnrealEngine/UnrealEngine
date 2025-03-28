@@ -1209,21 +1209,28 @@ void FLiveLinkSubject::CacheSettings(ULiveLinkSourceSettings* SourceSetting, ULi
 						RemappedStaticData.InitializeWith(StaticData);
 						NewRemapper->RemapStaticData(RemappedStaticData);
 
-						if (HasValidFrameSnapshot())
+						if (NewRemapper->IsRemapperCompatible(StaticData))
 						{
-							NewRemapper->RemapStaticData(FrameSnapshot.StaticData);
-							NewRemapper->RemapFrameData(FrameSnapshot.StaticData, FrameSnapshot.FrameData);
-						}
+							if (HasValidFrameSnapshot())
+							{
+								NewRemapper->RemapStaticData(FrameSnapshot.StaticData);
+								NewRemapper->RemapFrameData(FrameSnapshot.StaticData, FrameSnapshot.FrameData);
+							}
 
-						// Important: Because we changed the static data, we have to update the frame data to match the new static data.
-						for (FLiveLinkFrameDataStruct& FrameDataStruct : FrameData)
+							// Important: Because we changed the static data, we have to update the frame data to match the new static data.
+							for (FLiveLinkFrameDataStruct& FrameDataStruct : FrameData)
+							{
+								NewRemapper->RemapFrameData(RemappedStaticData, FrameDataStruct);
+							}
+
+							OverrideStaticData = MoveTemp(RemappedStaticData);
+
+							SetStaticDataAsRebroadcasted(false);
+						}
+						else
 						{
-							NewRemapper->RemapFrameData(RemappedStaticData, FrameDataStruct);
+							UE_LOG(LogLiveLink, Warning, TEXT("Remapper is not compatible with this static data."));
 						}
-
-						OverrideStaticData = MoveTemp(RemappedStaticData);
-
-						SetStaticDataAsRebroadcasted(false);
 					}
 					else
 					{

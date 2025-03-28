@@ -24,6 +24,9 @@ public:
 
 	/** Remap the frame data of a subject. */
 	LIVELINKINTERFACE_API virtual void RemapFrameData(const FLiveLinkStaticDataStruct& InStaticData, FLiveLinkFrameDataStruct& InOutFrameData) { }
+
+	/** Returns if the remapper is compatible with the static data. */
+	LIVELINKINTERFACE_API virtual bool IsRemapperCompatible(const FLiveLinkStaticDataStruct& InStaticData) { return false;  }
 };
 
 /** Class used to remap livelink subjects without having to rely on animation blueprints. */
