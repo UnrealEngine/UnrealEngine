@@ -789,6 +789,7 @@ FRigModuleInstance* UModularRig::AddModuleInstance(const FName& InModuleName, TS
                                                    const FRigElementKeyRedirector::FKeyMap& InConnectionMap, const TMap<FName, FString>& InVariableDefaultValues) 
 {
 	// Make sure there are no name clashes
+	FName ParentName = NAME_None;
 	if (InParent)
 	{
 		for (const FRigModuleInstance* Child : InParent->CachedChildren)
@@ -798,6 +799,7 @@ FRigModuleInstance* UModularRig::AddModuleInstance(const FName& InModuleName, TS
 				return nullptr;
 			}
 		}
+		ParentName = InParent->Name;
 	}
 	else
 	{
@@ -816,12 +818,11 @@ FRigModuleInstance* UModularRig::AddModuleInstance(const FName& InModuleName, TS
 		return nullptr;
 	}
 
+	// after this add_getref we shouldn't access the InParent directly
+	// since the pointer likely is garbage at this point.
 	FRigModuleInstance& NewModule = Modules.Add_GetRef(FRigModuleInstance());
 	NewModule.Name = InModuleName;
-	if (InParent)
-	{
-		NewModule.ParentModuleName = InParent->Name;
-	}
+	NewModule.ParentModuleName = ParentName;
 
 	UControlRig* NewModuleRig = nullptr;
 
