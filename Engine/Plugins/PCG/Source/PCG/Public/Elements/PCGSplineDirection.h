@@ -30,6 +30,8 @@ enum class EPCGReverseSplineOperation
 	ForceCounterClockwise
 };
 
+class FPCGSplineDirectionElement;
+
 /**
 * Direct the order of a spline's control points.
 * This can be conditional to force a given orientation (clockwise or counter clockwise).
@@ -37,9 +39,15 @@ enum class EPCGReverseSplineOperation
 UCLASS(MinimalAPI, BlueprintType, ClassGroup = (Procedural))
 class UPCGReverseSplineSettings : public UPCGSettings
 {
+	friend FPCGSplineDirectionElement;
+
 	GENERATED_BODY()
 
 public:
+	//~Begin UObject interface
+	virtual void PostLoad() override;
+	//~End UObject interface
+	
 	//~Begin UPCGSettings interface
 #if WITH_EDITOR
 	virtual FName GetDefaultNodeName() const override;
@@ -59,6 +67,12 @@ protected:
 public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
 	EPCGReverseSplineOperation Operation = EPCGReverseSplineOperation::Reverse;
+	
+private:
+	// UE_DEPRECATED(5.6, "Deprecation to be removed at some point")
+	/* Prior to 5.6, the CW/CCW were reversed. This is added to make sure we don't break data existing prior (e.g. from 5.5), but will throw a warning to be fixed. */
+	UPROPERTY()
+	bool bFlipClockwiseComputationResult = false;
 };
 
 class FPCGSplineDirectionElement : public IPCGElement

@@ -5,6 +5,8 @@
 #include "PCGContext.h"
 #include "Data/PCGSplineData.h"
 
+#include "UObject/FortniteMainBranchObjectVersion.h"
+
 #define LOCTEXT_NAMESPACE "PCGSplineDirectionElement"
 
 namespace PCGSplineDirection
@@ -30,14 +32,11 @@ namespace PCGSplineDirection
 			return CrossProduct <= 0;
 		}
 
-		int NumIter = NumPoints;
-    
-		if (InputSplineData->IsClosed())
-		{
-			NumIter++;
-		}
-
 		// Shoelace formula - https://en.wikipedia.org/wiki/Shoelace_formula.
+		// It's not clear the algorithm gives the right answer if we consider the spline not closed, so always consider the spline is
+		// closed for this.
+		int NumIter = NumPoints;
+
 		for (int32 Index = 0; Index < NumIter; ++Index)
 		{
 			const FVector& ThisPoint = InputSplineData->SplineStruct.GetSplinePointsPosition().Points[Index % NumPoints].OutVal;
@@ -87,6 +86,19 @@ namespace PCGSplineDirection
 
 		return NewSplineData;
 	}
+}
+
+void UPCGReverseSplineSettings::PostLoad()
+{
+	Super::PostLoad();
+	
+#if WITH_EDITOR
+	// UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID) is located in parent class UPCGSettings::Serialize
+	if (GetLinkerCustomVersion(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::PCGSplineDirectionClockwiseFix)
+	{
+		bFlipClockwiseComputationResult = true;
+	}
+#endif // WITH_EDITOR
 }
 
 #if WITH_EDITOR
@@ -150,6 +162,9 @@ bool FPCGSplineDirectionElement::ExecuteInternal(FPCGContext* InContext) const
 	const UPCGReverseSplineSettings* Settings = InContext->GetInputSettings<UPCGReverseSplineSettings>();
 	check(Settings);
 
+	// Only warn for the deprecated algorithm once.
+	bool bHasWarned = false;
+
 	for (const FPCGTaggedData& InputData : InContext->InputData.GetInputsByPin(PCGPinConstants::DefaultInputLabel))
 	{
 		FPCGTaggedData& Output = InContext->OutputData.TaggedData.Emplace_GetRef(InputData);
@@ -161,18 +176,22 @@ bool FPCGSplineDirectionElement::ExecuteInternal(FPCGContext* InContext) const
 		}
 
 		bool bShouldReverse = true;
-		switch (Settings->Operation)
+
+		if (Settings->Operation == EPCGReverseSplineOperation::ForceClockwise || Settings->Operation == EPCGReverseSplineOperation::ForceCounterClockwise)
 		{
-		case EPCGReverseSplineOperation::ForceClockwise:
-			bShouldReverse = !PCGSplineDirection::IsClockwiseXY(InputSplineData);
-			break;
-		case EPCGReverseSplineOperation::ForceCounterClockwise:
-			bShouldReverse = PCGSplineDirection::IsClockwiseXY(InputSplineData);
-			break;
-		case EPCGReverseSplineOperation::Reverse:
-			bShouldReverse = true;
-			break;
-		default:
+			bShouldReverse = PCGSplineDirection::IsClockwiseXY(InputSplineData) != (Settings->Operation == EPCGReverseSplineOperation::ForceClockwise);
+			if (Settings->bFlipClockwiseComputationResult)
+			{
+				bShouldReverse = !bShouldReverse;
+				if (!bHasWarned)
+				{
+					PCGLog::LogWarningOnGraph(LOCTEXT("WarningUpdateClockwiseAlgorithm", "The clockwise detecting algorithm has been updated. Replace with a new copy of the node to remove this warning."), InContext);
+					bHasWarned = true;
+				}
+			}
+		}
+		else if (Settings->Operation != EPCGReverseSplineOperation::Reverse)
+		{
 			PCGLog::LogErrorOnGraph(LOCTEXT("InvalidOperation", "Invalid operation enum value"), InContext);
 			return true;
 		}

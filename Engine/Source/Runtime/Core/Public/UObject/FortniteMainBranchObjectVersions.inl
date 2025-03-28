@@ -616,5 +616,8 @@ FORTNITE_MAIN_VERSION(AdditionalGameThreadDataSupportInChaosVisualDebugger, 200)
 // Upgrade UMG widget blueprints using legacy animation API
 FORTNITE_MAIN_VERSION(UpgradeWidgetBlueprintLegacySequencePlayer, 201)
 
+// Changed clockwise detection algorithm for PCGSplineDirection node with the correct one, but add a version to not break previous nodes.
+FORTNITE_MAIN_VERSION(PCGSplineDirectionClockwiseFix, 202)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef FORTNITE_MAIN_VERSION
