@@ -607,7 +607,7 @@ UMaterialInterface* UMetaHumanCharacterEditorFaceSculptTool::GetManipulatorMater
 float UMetaHumanCharacterEditorFaceSculptTool::GetManipulatorScale() const
 {
 	const UMetaHumanCharacterEditorSettings* Settings = GetDefault<UMetaHumanCharacterEditorSettings>();
-	const float GizmoScale = Settings->SculptManipulatorMesh.IsNull() ? 0.004f : 0.001f;
+	const float GizmoScale = Settings->SculptManipulatorMesh.IsNull() ? 0.004f : 0.0017f;
 	return GizmoScale * MeshEditingToolProperties->Size;
 }
 
