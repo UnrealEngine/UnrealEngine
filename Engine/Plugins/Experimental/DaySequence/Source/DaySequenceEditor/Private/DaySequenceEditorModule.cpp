@@ -483,7 +483,7 @@ void FDaySequenceEditorModule::OnRefreshDaySequenceActor()
 	const UDaySequenceSubsystem* DaySubsystem = GEditor->GetEditorWorldContext().World()->GetSubsystem<UDaySequenceSubsystem>();
 	if (ADaySequenceActor* DayActor = DaySubsystem->GetDaySequenceActor())
 	{
-		DayActor->UpdateRootSequence(ADaySequenceActor::EUpdateRootSequenceMode::Refresh);
+		DayActor->UpdateRootSequence(ADaySequenceActor::EUpdateRootSequenceMode::Reinitialize);
 	}
 }
 

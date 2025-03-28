@@ -167,7 +167,7 @@ FDaySequenceEditorToolkit::~FDaySequenceEditorToolkit()
 		// the preview toolkit. We run the regeneration of the root sequence on tick to avoid this
 		// case.
 		RootActor->bForceDisableDayInterpCurve = false;
-		RootActor->UpdateRootSequenceOnTick(ADaySequenceActor::EUpdateRootSequenceMode::Refresh);
+		RootActor->UpdateRootSequenceOnTick(ADaySequenceActor::EUpdateRootSequenceMode::Reinitialize);
 	}
 
 	OnDestroyed().Broadcast(*this);

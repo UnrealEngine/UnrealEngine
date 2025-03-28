@@ -318,9 +318,9 @@ public:
 	{
 		// Compare the current sequence against the new sequence and only add/remove
 		// new/old sequences respectively.
-		Update,
+		Update       = 0,
 		// Reset and rebuild the root sequence from scratch.
-		Refresh
+		Reinitialize = 1 << 0,
 	};
 	
 	virtual void UpdateRootSequence(EUpdateRootSequenceMode Mode = EUpdateRootSequenceMode::Update);
@@ -605,8 +605,13 @@ protected:
 #endif //WITH_EDITORONLY_DATA
 
 #if WITH_EDITOR
+	struct FUpdateRootSequenceState
+	{
+		bool bUpdate = false;
+		EUpdateRootSequenceMode Mode = EUpdateRootSequenceMode::Update;
+	};
 	/** When true, the root sequence will be updated on next Tick. */
-	bool bUpdateRootSequenceOnTick = false;
+	FUpdateRootSequenceState UpdateRootSequenceOnTickState = FUpdateRootSequenceState{false, EUpdateRootSequenceMode::Update};
 #endif
 
 	FOnRootSequenceChanged OnPreRootSequenceChanged;
@@ -649,3 +654,4 @@ protected:
 	TMap<TSubclassOf<UDaySequenceConditionTag>, TObjectPtr<UDaySequenceConditionTag>> TrackConditionMap;
 };
 
+ENUM_CLASS_FLAGS(ADaySequenceActor::EUpdateRootSequenceMode);

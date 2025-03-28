@@ -172,7 +172,7 @@ void ADaySequenceActor::OnConstruction(const FTransform& Transform)
 {
 	// It is unsafe to update the root sequence (incl. its delegates)
 	// during actor construction. Defer to the next tick.
-	bUpdateRootSequenceOnTick = true;
+	UpdateRootSequenceOnTickState.bUpdate = true;
 }
 #endif
 
@@ -182,10 +182,10 @@ void ADaySequenceActor::Tick(float DeltaTime)
 	Super::Tick(DeltaTime);
 	
 #if WITH_EDITOR
-	if (bUpdateRootSequenceOnTick && GetWorld() != nullptr && GetWorld()->WorldType == EWorldType::Editor)
+	if (UpdateRootSequenceOnTickState.bUpdate && GetWorld() != nullptr && GetWorld()->WorldType == EWorldType::Editor)
 	{
-		UpdateRootSequence();
-		bUpdateRootSequenceOnTick = false;
+		UpdateRootSequence(UpdateRootSequenceOnTickState.Mode);
+		UpdateRootSequenceOnTickState = FUpdateRootSequenceState();
 	}
 #endif
 
@@ -291,7 +291,7 @@ void ADaySequenceActor::PostLoad()
 
 	SubSections.Empty();
 
-	bUpdateRootSequenceOnTick = true;
+	UpdateRootSequenceOnTickState.bUpdate = true;
 #endif
 
 #if WITH_EDITORONLY_DATA
@@ -463,7 +463,7 @@ void ADaySequenceActor::PostEditChangeProperty(FPropertyChangedEvent& PropertyCh
 {
 	auto ReinitializeActor = [this]()
 	{
-		bUpdateRootSequenceOnTick = true;
+		UpdateRootSequenceOnTickState.bUpdate = true;
 		SubSections.Empty();
 	};
 	
@@ -1464,12 +1464,12 @@ void ADaySequenceActor::UpdateRootSequence(EUpdateRootSequenceMode Mode)
 		{
 			// We update on next tick because calling UpdateScalabilitySequence here
 			// is too early (our collection doesn't have the changes that triggered this invocation).
-			UpdateRootSequenceOnTick(EUpdateRootSequenceMode::Refresh);
+			UpdateRootSequenceOnTick(EUpdateRootSequenceMode::Reinitialize);
 		}
 	});
 #endif
 
-	if (Mode == EUpdateRootSequenceMode::Refresh)
+	if (EnumHasAnyFlags(Mode, EUpdateRootSequenceMode::Reinitialize))
 	{
 		// Force rebuild the root sequence.
 		SubSections.Empty();
@@ -1481,12 +1481,8 @@ void ADaySequenceActor::UpdateRootSequence(EUpdateRootSequenceMode Mode)
 #if WITH_EDITOR
 void ADaySequenceActor::UpdateRootSequenceOnTick(EUpdateRootSequenceMode Mode)
 {
-	if (Mode == EUpdateRootSequenceMode::Refresh)
-	{
-		SubSections.Empty();
-		RootSequence = nullptr;
-	}
-	bUpdateRootSequenceOnTick = true;
+	UpdateRootSequenceOnTickState.bUpdate = true;
+	UpdateRootSequenceOnTickState.Mode |= Mode;
 }
 #endif
 
