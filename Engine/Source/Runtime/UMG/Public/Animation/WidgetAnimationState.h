@@ -22,8 +22,10 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FOnWidgetAnimationEvent, FWidgetAnimationSta
 
 struct FWidgetAnimationStatePlayParams
 {
-	/** The time to start playing at. */
+	/** The start time for the animation. */
 	double StartAtTime = 0;
+	/** The end time for the animation. */
+	TOptional<double> EndAtTime;
 	/** An optional start offset to apply to the animation. */
 	TOptional<double> StartOffset;
 	/** An optional end offset to apply to the animation. */
@@ -68,6 +70,9 @@ public:
 
 	/** Returns whether this state is currently stopping. */
 	bool IsStopping() const { return bIsStopping; }
+
+	/** Returns whether this state is currently pending destruction. */
+	bool IsPendingDelete() const { return bIsPendingDelete; }
 
 	/** Allows registering a callback for when the animation has finished playing. */
 	FOnWidgetAnimationEvent& GetOnWidgetAnimationFinished() { return OnWidgetAnimationFinishedEvent; }
@@ -190,6 +195,9 @@ private:
 
 	/** Whether we are in the process of stopping. */
 	bool bIsStopping : 1;
+
+	/** Whether we have played, stopped, and now waiting to be deleted. */
+	bool bIsPendingDelete : 1;
 
 	/** Callback for when the animation has finished playing. */
 	FOnWidgetAnimationEvent OnWidgetAnimationFinishedEvent;

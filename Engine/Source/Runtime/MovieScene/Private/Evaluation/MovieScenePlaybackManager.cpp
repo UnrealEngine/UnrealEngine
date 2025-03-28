@@ -116,7 +116,8 @@ void FMovieScenePlaybackManager::InternalUpdateToTick(const FFrameNumber NextTic
 	const bool bIsPlayingForward = IsPlayingForward();
 	const FFrameNumber LoopStartTick = bIsPlayingForward ? EffectiveStartTick : LastValidTick;
 	const FFrameNumber LoopLastTick = bIsPlayingForward ? LastValidTick : EffectiveStartTick;
-	const FFrameNumber LoopDurationTicks = EffectiveDurationTicks;
+	// If the start/end offsets make the duration 0, we treat each loop as one frame long.
+	const FFrameNumber LoopDurationTicks = FMath::Max(FFrameNumber(1), EffectiveDurationTicks);
 
 	// Figure out if we crossed the loop-end boundary.
 	if ((bIsPlayingForward && NextTick > LoopLastTick) ||
