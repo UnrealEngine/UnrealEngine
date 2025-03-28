@@ -742,6 +742,7 @@
 					"charts": [
 						{
 							"name": "Size By Install Type",
+							"display": "Value",
 							"metrics": [
 								{
 									"id": "package-installed-total-size",
@@ -763,6 +764,7 @@
 						},
 						{
 							"name": "Size Per Package",
+							"display": "Value",
 							"metrics": [
 								{
 									"id": "package-size"
