@@ -914,6 +914,18 @@ void UMaterialExpressionTextureObject::Build(MIR::FEmitter& Emitter)
 	Emitter.Output(0, Emitter.EmitTextureObject(Texture, SamplerType));
 }
 
+static MIR::ETextureReadMode TextureGatherModeToMIR(::ETextureGatherMode Mode)
+{
+	switch (Mode)
+	{
+		case TGM_Red: return MIR::ETextureReadMode::GatherRed;
+		case TGM_Green: return MIR::ETextureReadMode::GatherGreen;
+		case TGM_Blue: return MIR::ETextureReadMode::GatherBlue;
+		case TGM_Alpha: return MIR::ETextureReadMode::GatherAlpha;
+		default: UE_MIR_UNREACHABLE();
+	}
+}
+
 static void BuildTextureSampleExpression(MIR::FValue* Texture, UMaterialExpressionTextureSample* Expr, MIR::FEmitter& Emitter)
 {
 	MIR::FValue* TexCoords = Emitter.TryInput(&Expr->Coordinates);
@@ -922,38 +934,61 @@ static void BuildTextureSampleExpression(MIR::FValue* Texture, UMaterialExpressi
 		TexCoords = Emitter.EmitExternalInput(MIR::TexCoordIndexToExternalInput(Expr->ConstCoordinate));
 	}
 
-	MIR::FValue* TexCoordsDdx{};
-	MIR::FValue* TexCoordsDdy{};
-	MIR::FValue* MipValue{};
-	if (Expr->MipValueMode == TMVM_MipLevel || Expr->MipValueMode == TMVM_MipBias)
+	MIR::FValue* TextureRead{};
+	if (Expr->GatherMode != TGM_None)
 	{
-		// Get the mip value level (either through the expression input or using the given constant if disconnected).
-		MipValue = Emitter.DefaultInputToIntScalar(&Expr->MipValue, Expr->ConstMipValue).InputScalar(&Expr->MipValue);
+		if (Expr->MipValueMode != TMVM_None)
+		{
+			Emitter.Errorf(TEXT("Texture gather does not support mipmap overrides (it implicitly accesses a specific mip)."));
+			return;
+		}
 
-		// Determine if automatic view mip bias should be used
-		bool bAutomaticViewMipBias = Emitter.DefaultInputToBoolScalar(&Expr->AutomaticViewMipBiasValue, Expr->AutomaticViewMipBias).InputConstantBoolScalar(&Expr->AutomaticViewMipBiasValue);
+		TextureRead = Emitter.EmitTextureGather(Texture, TexCoords, TextureGatherModeToMIR(Expr->GatherMode), Expr->SamplerSource, Expr->SamplerType);
+	} 
+	else
+	{
+		// Determine if automatic view mip bias should be used, by trying ot acquire a its input as a static boolean.
+		bool bAutomaticViewMipBias = Emitter
+			.DefaultInputToBoolScalar(&Expr->AutomaticViewMipBiasValue, Expr->AutomaticViewMipBias)
+			.InputConstantBoolScalar(&Expr->AutomaticViewMipBiasValue);
+	
 		UE_MIR_CHECKPOINT();
 
-		// If so, add "View.MaterialTextureViewBias" to the specified mip value
-		if (bAutomaticViewMipBias)
+		// Get the mip value level (either through the expression input or using the given constant if disconnected).
+		MIR::FValue* MipValue = (Expr->MipValueMode == TMVM_MipLevel || Expr->MipValueMode == TMVM_MipBias)
+			? Emitter.DefaultInputToFloatScalar(&Expr->MipValue, Expr->ConstMipValue).InputScalar(&Expr->MipValue)
+			: MIR::FPoison::Get();
+
+		switch (Expr->MipValueMode)
 		{
-			MipValue = Emitter.EmitOperator(MIR::BO_Add, MipValue, Emitter.EmitExternalInput(MIR::EExternalInput::ViewMaterialTextureMipBias));
+			case TMVM_None:
+				TextureRead = Emitter.EmitTextureSample(Texture, TexCoords, bAutomaticViewMipBias, Expr->SamplerSource, Expr->SamplerType);
+				break;
+		
+			case TMVM_MipBias:
+				TextureRead = Emitter.EmitTextureSampleBias(Texture, TexCoords, MipValue, bAutomaticViewMipBias, Expr->SamplerSource, Expr->SamplerType);
+				break;
+		
+			case TMVM_MipLevel:
+				TextureRead = Emitter.EmitTextureSampleLevel(Texture, TexCoords, MipValue, bAutomaticViewMipBias, Expr->SamplerSource, Expr->SamplerType);
+				break;
+
+			case TMVM_Derivative:
+			{
+				MIR::FValue* TexCoordsDdx = Emitter.EmitConstruct(TexCoords->Type, Emitter.Input(&Expr->CoordinatesDX));
+				MIR::FValue* TexCoordsDdy = Emitter.EmitConstruct(TexCoords->Type, Emitter.Input(&Expr->CoordinatesDY));
+				TextureRead = Emitter.EmitTextureSampleGrad(Texture, TexCoords, TexCoordsDdx, TexCoordsDdy, bAutomaticViewMipBias, Expr->SamplerSource, Expr->SamplerType);
+				break;
+			}
 		}
 	}
-	else if (Expr->MipValueMode == TMVM_Derivative)
-	{
-		check(Expr->MipValueMode = TMVM_Derivative);
-		TexCoordsDdx = Emitter.EmitConstruct(TexCoords->Type, Emitter.Input(&Expr->CoordinatesDX));
-		TexCoordsDdy = Emitter.EmitConstruct(TexCoords->Type, Emitter.Input(&Expr->CoordinatesDY));
-	}
 
-	MIR::FValue* OutputValue = Emitter.EmitTextureSample(Texture, TexCoords, TexCoordsDdx, TexCoordsDdy, MipValue, Expr->SamplerSource, Expr->MipValueMode, Expr->SamplerType);
-	Emitter.Output(0, Emitter.EmitSwizzle(OutputValue, MIR::FSwizzleMask::XYZ()));
-	Emitter.Output(1, Emitter.EmitSubscript(OutputValue, 0)); 
-	Emitter.Output(2, Emitter.EmitSubscript(OutputValue, 1)); 
-	Emitter.Output(3, Emitter.EmitSubscript(OutputValue, 2));
-	Emitter.Output(4, Emitter.EmitSubscript(OutputValue, 3));
-	Emitter.Output(5, OutputValue); 
+	Emitter.Output(0, Emitter.EmitSwizzle(TextureRead, MIR::FSwizzleMask::XYZ()));
+	Emitter.Output(1, Emitter.EmitSubscript(TextureRead, 0));
+	Emitter.Output(2, Emitter.EmitSubscript(TextureRead, 1)); 
+	Emitter.Output(3, Emitter.EmitSubscript(TextureRead, 2));
+	Emitter.Output(4, Emitter.EmitSubscript(TextureRead, 3));
+	Emitter.Output(5, TextureRead); 
 }
 
 // Returns this value's textures if it has one (nullptr otherwise).

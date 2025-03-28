@@ -371,7 +371,7 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 			case MIR::VK_Operator: LowerOperator(static_cast<MIR::FOperator*>(Instr)); break;
 			case MIR::VK_Branch: LowerBranch(static_cast<MIR::FBranch*>(Instr)); break;
 			case MIR::VK_Subscript: LowerSubscript(static_cast<MIR::FSubscript*>(Instr)); break;
-			case MIR::VK_TextureSample: LowerTextureSample(static_cast<MIR::FTextureSample*>(Instr)); break;
+			case MIR::VK_TextureRead: LowerTextureRead(static_cast<MIR::FTextureRead*>(Instr)); break;
 			case MIR::VK_InlineHLSL: LowerInlineHLSL(static_cast<const MIR::FInlineHLSL*>(Instr)); break;
 			case MIR::VK_StageSwitch: LowerStageSwitch(static_cast<const MIR::FStageSwitch*>(Instr)); break;
 			case MIR::VK_HardwarePartialDerivative: LowerHardwarePartialDerivative(static_cast<const MIR::FHardwarePartialDerivative*>(Instr)); break;
@@ -418,6 +418,7 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 			switch (ExternalInput->Id)
 			{
 				case MIR::EExternalInput::ViewMaterialTextureMipBias: Code = TEXT("View.MaterialTextureMipBias"); break;
+				case MIR::EExternalInput::ViewMaterialTextureDerivativeMultiply: Code = TEXT("View.MaterialTextureDerivativeMultiply"); break;
 				default: UE_MIR_UNREACHABLE();
 			}
 			Printer << Code;
@@ -684,7 +685,6 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 				case MIR::BO_Max: OpString = TEXT("max"); break;
 				case MIR::BO_Min: OpString = TEXT("min"); break;
 				case MIR::BO_Or: OpString = TEXT("or"); break;
-				case MIR::BO_Xor: OpString = TEXT("xor"); break;
 				case MIR::TO_Clamp: OpString = TEXT("clamp"); break;
 				case MIR::TO_Lerp: OpString = TEXT("lerp"); break;
 				case MIR::TO_Select: OpString = TEXT("select"); break;
@@ -768,41 +768,44 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 		}
 	}
 
-	void LowerTextureSample(const MIR::FTextureSample* TextureSample)
+	void LowerTextureRead(const MIR::FTextureRead* TextureRead)
 	{
-		bool bSamplerNeedsBrackets = LowerSamplerType(TextureSample->SamplerType);
+		bool bSamplerNeedsBrackets = LowerSamplerType(TextureRead->SamplerType);
 		if (bSamplerNeedsBrackets)
 		{
 			Printer << TEXT("(");
 		}
-
-		switch (TextureSample->TextureObject->Type->AsObject()->ObjectKind)
+		
+		switch (TextureRead->TextureObject->Type->AsObject()->ObjectKind)
 		{
-			case MIR::ObjectKind_Texture2D: Printer << TEXT("Texture2DSample"); break;
+			case MIR::ObjectKind_Texture2D: Printer << TEXT("Texture2D"); break;
 			default: UE_MIR_UNREACHABLE();
 		}
 
-		switch (TextureSample->MipValueMode)
+		switch (TextureRead->Mode)
 		{
-			case TMVM_None: break;
-			case TMVM_MipLevel: Printer << TEXT("Level"); break;
-			case TMVM_MipBias: Printer << TEXT("Bias"); break;
-			case TMVM_Derivative: Printer << TEXT("Grad"); break;
+			case MIR::ETextureReadMode::GatherRed: Printer << TEXT("GatherRed"); break;
+			case MIR::ETextureReadMode::GatherGreen: Printer << TEXT("GatherGreen"); break;
+			case MIR::ETextureReadMode::GatherBlue: Printer << TEXT("GatherBlue"); break;
+			case MIR::ETextureReadMode::GatherAlpha: Printer << TEXT("GatherAlpha"); break;
+			case MIR::ETextureReadMode::MipAuto: Printer << TEXT("Sample"); break;
+			case MIR::ETextureReadMode::MipLevel: Printer << TEXT("SampleLevel"); break;
+			case MIR::ETextureReadMode::MipBias: Printer << TEXT("SampleBias"); break;
+			case MIR::ETextureReadMode::Derivatives: Printer << TEXT("SampleGrad"); break;
 			default: UE_MIR_UNREACHABLE();
 		}
 
 		Printer << BeginArgs
-				<< ListSeparator << LowerValue(TextureSample->TextureObject)
-				<< ListSeparator << LowerTextureSamplerReference(TextureSample->TextureObject, TextureSample->SamplerSourceMode)
-				<< ListSeparator << LowerValue(TextureSample->TexCoord);
+				<< ListSeparator << LowerValue(TextureRead->TextureObject)
+				<< ListSeparator << LowerTextureSamplerReference(TextureRead->TextureObject, TextureRead->SamplerSourceMode)
+				<< ListSeparator << LowerValue(TextureRead->TexCoord);
 
-		switch (TextureSample->MipValueMode)
+		switch (TextureRead->Mode)
 		{
-			case TMVM_None: break;
-			case TMVM_MipLevel: Printer << ListSeparator << LowerValue(TextureSample->MipValue); break;
-			case TMVM_MipBias: Printer << ListSeparator << LowerValue(TextureSample->MipValue); break;
-			case TMVM_Derivative: Printer << ListSeparator << LowerValue(TextureSample->TexCoordDdx) << ListSeparator << LowerValue(TextureSample->TexCoordDdy); break;
-			default: UE_MIR_UNREACHABLE();
+			case MIR::ETextureReadMode::MipLevel: Printer << ListSeparator << LowerValue(TextureRead->MipValue); break;
+			case MIR::ETextureReadMode::MipBias: Printer << ListSeparator << LowerValue(TextureRead->MipValue); break;
+			case MIR::ETextureReadMode::Derivatives: Printer << ListSeparator << LowerValue(TextureRead->TexCoordDdx) << ListSeparator << LowerValue(TextureRead->TexCoordDdy); break;
+			default: break;
 		}
 
 		Printer << EndArgs;
@@ -870,15 +873,25 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 
 	ENoOp LowerTextureSamplerReference(MIR::FValue* TextureValue, ESamplerSourceMode SamplerSource)
 	{
-		switch (SamplerSource)
+		if (SamplerSource != SSM_FromTextureAsset)
 		{
-		case SSM_FromTextureAsset:
-			LowerValue(TextureValue);
-			Printer << TEXT("Sampler");
-			break;
-
-		default:
-			UE_MIR_UNREACHABLE();
+			Printer << "GetMaterialSharedSampler(";
+		}
+		
+		Printer << LowerValue(TextureValue) << TEXT("Sampler");
+		
+		if (SamplerSource == SSM_Wrap_WorldGroupSettings)
+		{
+			Printer << ", View.MaterialTextureBilinearWrapedSampler)";
+		}
+		else if (SamplerSource == SSM_Clamp_WorldGroupSettings)
+		{
+			Printer << ", View.MaterialTextureBilinearClampedSampler)";
+		}
+		else
+		{
+			// SSM_TerrainWeightmapGroupSettings unsupported yet
+			check(SamplerSource == SSM_FromTextureAsset);
 		}
 
 		return NoOp;

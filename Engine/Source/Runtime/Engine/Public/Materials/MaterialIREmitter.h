@@ -190,20 +190,63 @@ public:
 	FValue* EmitConstruct(const FType* Type, FValue* Initializer);
 
 	/**
-	 * @brief Emits a texture sampling instruction.
+	 * @brief Emits a texture gather instruction.
 	 * 
 	 * @param Texture The texture to sample. Must be of type MIR::FObjectType and represent a valid texture.
 	 * @param TexCoord The UV coordinates at which to sample the texture.
-	 * @param TexCoordDdx Optional. The manually provided partial derivative of TexCoord along the X axis. Required if MipValueMode is Derivative.
-	 * @param TexCoordDdy Optional. The manually provided partial derivative of TexCoord along the Y axis. Required if MipValueMode is Derivative.
-	 * @param MipValue Optional. The mip level or mip bias to apply. Required if MipValueMode is Level or Bias.
-	 * @param SamplerSourceMode The sampler source mode to use.
-	 * @param MipValueMode The mip value mode to use.
-	 * @param SamplerType The sampler type to use.
-	 * 
-	 * @return A pointer to the emitted texture sample instruction.
+	 * @param GatherMode What channel to gather (any ::GatherXXX value).
+	 * @param SamplerSourceMode Which sampler source mode to use.
+	 * @param SamplerType Which sampler type to use.
 	 */
-	FValue* EmitTextureSample(FValue* Texture, FValue* TexCoord, FValue* TexCoordDdx, FValue* TexCoordDdy, FValue* MipValue, ESamplerSourceMode SamplerSourceMode, ETextureMipValueMode MipValueMode, EMaterialSamplerType SamplerType);
+	FValue* EmitTextureGather(FValue* Texture, FValue* TexCoord, ETextureReadMode GatherMode, ESamplerSourceMode SamplerSourceMode, EMaterialSamplerType SamplerType);
+
+	/**
+	 * @brief Emits a texture sample instruction.
+	 * 
+	 * @param Texture The texture to sample. Must be of type MIR::FObjectType and represent a valid texture.
+	 * @param TexCoord The UV coordinates at which to sample the texture.
+	 * @param bAddViewMaterialMipBias Whether to add the view material texture mip bias to the mip level.
+	 * @param SamplerSourceMode Which sampler source mode to use.
+	 * @param SamplerType Which sampler type to use.
+	 */
+	FValue* EmitTextureSample(FValue* Texture, FValue* TexCoord, bool bAddViewMaterialMipBias, ESamplerSourceMode SamplerSourceMode, EMaterialSamplerType SamplerType);
+
+	/**
+	 * @brief Emits a texture sample instruction with a manually specified mip level.
+	 * 
+	 * @param Texture The texture to sample. Must be of type MIR::FObjectType and represent a valid texture.
+	 * @param TexCoord The UV coordinates at which to sample the texture.
+	 * @param MipLevel Which mip level to use for this sample.
+	 * @param bAddViewMaterialMipBias Whether to add the view material texture mip bias to the mip level.
+	 * @param SamplerSourceMode Which sampler source mode to use.
+	 * @param SamplerType Which sampler type to use.
+	 */
+	FValue* EmitTextureSampleLevel(FValue* Texture, FValue* TexCoord, FValue* MipLevel, bool bAddViewMaterialMipBias, ESamplerSourceMode SamplerSourceMode, EMaterialSamplerType SamplerType);
+
+	/**
+	 * @brief Emits a texture sample instruction with bias added to the automatically selected mip level.
+	 * 
+	 * @param Texture The texture to sample. Must be of type MIR::FObjectType and represent a valid texture.
+	 * @param TexCoord The UV coordinates at which to sample the texture.
+	 * @param MipBias The bias to add to the automatically selected mip level.
+	 * @param bAddViewMaterialMipBias Whether to add the view material texture mip bias to the mip level.
+	 * @param SamplerSourceMode Which sampler source mode to use.
+	 * @param SamplerType Which sampler type to use.
+	 */
+	FValue* EmitTextureSampleBias(FValue* Texture, FValue* TexCoord, FValue* MipBias, bool bAddViewMaterialMipBias, ESamplerSourceMode SamplerSourceMode, EMaterialSamplerType SamplerType);
+	
+	/**
+	 * @brief Emits a texture sample instruction using user provided partial derivatives.
+	 * 
+	 * @param Texture The texture to sample. Must be of type MIR::FObjectType and represent a valid texture.
+	 * @param TexCoord The UV coordinates at which to sample the texture.
+	 * @param TexCoordDdx The partial derivative of the texture coordinates along the screen space x axis.
+	 * @param TexCoordDdx The partial derivative of the texture coordinates along the screen space y axis.
+	 * @param bAddViewMaterialMipBias Whether to add the view material texture mip bias to the mip level.
+	 * @param SamplerSourceMode Which sampler source mode to use.
+	 * @param SamplerType Which sampler type to use.
+	 */
+	FValue* EmitTextureSampleGrad(FValue* Texture, FValue* TexCoord, FValue* TexCoordDdx, FValue* TexCoordDdy, bool bAddViewMaterialMipBias, ESamplerSourceMode SamplerSourceMode, EMaterialSamplerType SamplerType);
 	
 	FValue* EmitInlineHLSL(const FType* Type, FString Code, TConstArrayView<FValue*> InputValues, EValueFlags ValueFlags = EValueFlags::None, EGraphProperties UsedGraphProperties = EGraphProperties::None);
 	FValue* EmitInlineHLSL(const FType* Type, FString Code, EValueFlags ValueFlags = EValueFlags::None, EGraphProperties UsedGraphProperties = EGraphProperties::None);

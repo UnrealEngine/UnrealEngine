@@ -106,7 +106,7 @@ enum EValueKind
 	VK_Branch,
 	VK_Subscript,
 	VK_Cast,
-	VK_TextureSample,
+	VK_TextureRead,
 	VK_InlineHLSL,
 	VK_StageSwitch,
 	VK_HardwarePartialDerivative,
@@ -311,14 +311,20 @@ static inline bool IsAnyNonNullAPoison()
 template <typename... TTail>
 bool IsAnyNonNullAPoison(const FValue* Head, TTail... Tail)
 {
-	if (Head && Head->IsPoison())
-	{
-		return true;
-	}
-	else
-	{
-		return IsAnyNonNullAPoison(Tail...);
-	}
+	return (Head && Head->IsPoison()) || IsAnyNonNullAPoison(Tail...);
+}
+
+static inline bool IsAnyAPoison()
+{
+	return false;
+}
+
+/** @return Whether there is a poison in the values specified among non-null values */
+template <typename... TTail>
+bool IsAnyAPoison(const FValue* Head, TTail... Tail)
+{
+	check(Head && "A non-null value must have been provided.");
+	return Head->IsPoison() || IsAnyAPoison(Tail...);
 }
 
 /** The integer type used inside MIR. */
@@ -410,6 +416,7 @@ enum class EExternalInput
 	TexCoord7_Ddy,
 
 	ViewMaterialTextureMipBias,
+	ViewMaterialTextureDerivativeMultiply,
 
 	Count,
 };
@@ -674,7 +681,6 @@ enum EOperator
 	/* Binary Logical Operators */
 	BO_Or,
 	BO_And,
-	BO_Xor,
 
 	/* Binary Intrinsic Operators */
 	BO_Dot,
@@ -783,9 +789,42 @@ struct FCast : TInstruction<VK_Cast, 1>
 };
 
 /**
- * @brief This instruction performs texture sampling.
+ * What texture gather mode to use in a texture read instruction (none indicates a sample).
  */
-struct FTextureSample : TInstruction<VK_TextureSample, 5>
+enum class ETextureReadMode
+{
+	/** Gather the four red components in a 2x2 pixel block. */
+	GatherRed,
+
+	/** Gather the four green components in a 2x2 pixel block. */
+	GatherGreen,
+
+	/** Gather the four blue components in a 2x2 pixel block. */
+	GatherBlue,
+
+	/** Gather the four alpha components in a 2x2 pixel block. */
+	GatherAlpha,
+
+	/** Texture gather with automatically calculated mip level */
+	MipAuto,
+
+	/** Texture gather with user specified mip level */
+	MipLevel,
+
+	/** Texture gather with automatically calculated mip level plus user specified bias */
+	MipBias,
+
+	/** Texture gather using automatically caluclated mip level based on user provided partial derivatives */
+	Derivatives,
+};
+
+/** Returns the string representation of given mode. */
+const TCHAR* LexToString(ETextureReadMode Mode);
+
+/**
+ * @brief This instruction performs texture read operaation (sample or gather).
+ */
+struct FTextureRead : TInstruction<VK_TextureRead, 5>
 {
 	/** The texture object to sample. */
 	FValue* TextureObject;
@@ -802,14 +841,14 @@ struct FTextureSample : TInstruction<VK_TextureSample, 5>
 	/** Optional. The analytical partial derivative of the coordinates along the Y axis. */
 	FValue* TexCoordDdy;
 
-	/** The sampler source mode to use for sampling. */
-	ESamplerSourceMode SamplerSourceMode;
-
 	/** The mip value mode to use for sampling. */
-	ETextureMipValueMode MipValueMode;
+	ETextureReadMode Mode : 8;
+
+	/** The sampler source mode to use for sampling. */
+	ESamplerSourceMode SamplerSourceMode : 8;
 
 	/** The sampler type to use for sampling. */
-	EMaterialSamplerType SamplerType;
+	EMaterialSamplerType SamplerType : 8;
 };
 
 /**
@@ -817,7 +856,14 @@ struct FTextureSample : TInstruction<VK_TextureSample, 5>
  */
 struct FStageSwitch : TInstruction<VK_StageSwitch, 1>
 {
+	/** The argument for to be bypassed in each stage. e*/
 	FValue* Args[NumStages];
+
+	/**
+	 * Use the specified value argument in the pixel stage, and another specified
+	 * argument for other stages.
+	 */
+	void SetArgs(FValue* PixelStageArg, FValue* OtherStagesArg);
 };
 
 /**

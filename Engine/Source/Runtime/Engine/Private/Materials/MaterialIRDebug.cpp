@@ -316,11 +316,11 @@ struct FDebugDumpIRState
 				Out.Appendf(TEXT(" Index=%d"), Subscript->Index);
 			}
 		}
-		else if (const FTextureSample* TextureSample = Instr->As<FTextureSample>())
+		else if (const FTextureRead* TextureRead = Instr->As<FTextureRead>())
 		{
-			Out.Appendf(TEXT(" SamplerSourceMode=\"%s\""), *StaticEnum<ESamplerSourceMode>()->GetDisplayNameTextByValue(TextureSample->SamplerSourceMode).ToString());
-			Out.Appendf(TEXT(" MipValueMode=\"%s\""), *StaticEnum<ETextureMipValueMode>()->GetDisplayNameTextByValue(TextureSample->MipValueMode).ToString());
-			Out.Appendf(TEXT(" SamplerType=\"%s\""), *StaticEnum<EMaterialSamplerType>()->GetDisplayNameTextByValue(TextureSample->SamplerType).ToString());
+			Out.Appendf(TEXT(" Mode=\"%s\""), MIR::LexToString(TextureRead->Mode));
+			Out.Appendf(TEXT(" SamplerSourceMode=\"%s\""), *StaticEnum<ESamplerSourceMode>()->GetDisplayNameTextByValue(TextureRead->SamplerSourceMode).ToString());
+			Out.Appendf(TEXT(" SamplerType=\"%s\""), *StaticEnum<EMaterialSamplerType>()->GetDisplayNameTextByValue(TextureRead->SamplerType).ToString());
 		}
 		else if (const FInlineHLSL* InlineHLSL = Instr->As<FInlineHLSL>())
 		{

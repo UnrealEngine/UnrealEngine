@@ -926,7 +926,6 @@ static TInteger FoldScalarBitOperator(EOperator Operator, TInteger A, TInteger B
 		case UO_Not: return !A;
 		case BO_And: return A & B;
 		case BO_Or: return A | B;
-		case BO_Xor: return A ^ B;
 		default: UE_MIR_UNREACHABLE();
 	}
 }
@@ -1235,12 +1234,13 @@ enum EOperatorParameterTypeFilter
 	OPTF_Any = 0,							///< Any primitive type (no filters)
 	OPTF_Boolean = 1 << 0,					///< Boolean primitive type of any dimension
 	OPTF_Arithmetic = 1 << 1,				///< Arithmetic primitive type of any dimension (i.e. that supports arithmetic operations)
-	OPTF_AnyFloat = 1 << 2,					///< Floating point primitive type of any dimension
-	OPTF_AsFirstArgument = 1 << 3,			///< Must be the same type as the first argument
-	OPTF_NotMatrix = 1 << 4,				///< Any primitive type except matrices
-	OPTF_Vector3 = 1 << 5,					///< 3D vector of any scalar type
+	OPTF_NotMatrix = 1 << 2,				///< Any primitive type except matrices
+	OPTF_Vector3 = 1 << 3,					///< 3D vector of any scalar type
+	OPTF_CastToAnyFloat = 1 << 4,			///< Floating point primitive type of any dimension
+	OPTF_CastToFirstArgumentType = 1 << 5,	///< Must be the same type as the first argument
 	OPTF_CastToCommon = 1 << 6,	 			///< An argument with this flag will be automatically cast to the common type between arguments.
 	OPTF_CastToCommonArithmetic = OPTF_Arithmetic | OPTF_CastToCommon,
+	OPTF_CastToCommonFloat = OPTF_CastToAnyFloat | OPTF_CastToCommon,
 };
 
 inline EOperatorParameterTypeFilter operator|(EOperatorParameterTypeFilter A, EOperatorParameterTypeFilter B)
@@ -1270,35 +1270,36 @@ static const FOperatorSignature* GetOperatorSignature(EOperator Op)
 {
 	static const FOperatorSignature* Signatures = [] ()
 	{
-		const FOperatorSignature UnaryArithmetic = { { OPTF_Arithmetic }, ORT_FirstArgumentType };
+		const FOperatorSignature UnaryFloat = { { OPTF_Arithmetic | OPTF_CastToAnyFloat }, ORT_FirstArgumentType };
 		const FOperatorSignature BinaryArithmetic = { { OPTF_CastToCommonArithmetic, OPTF_CastToCommonArithmetic }, ORT_FirstArgumentType };
 		const FOperatorSignature TernaryArithmetic = { { OPTF_CastToCommonArithmetic, OPTF_CastToCommonArithmetic, OPTF_CastToCommonArithmetic }, ORT_FirstArgumentType };
+		const FOperatorSignature TernaryFloat = { { OPTF_CastToCommonArithmetic | OPTF_CastToAnyFloat, OPTF_CastToCommonArithmetic, OPTF_CastToCommonArithmetic }, ORT_FirstArgumentType };
 		const FOperatorSignature BinaryArithmeticComparison = { { OPTF_CastToCommonArithmetic, OPTF_CastToCommonArithmetic }, ORT_BooleanWithFirstArgumentDimensions };
 		const FOperatorSignature BinaryLogical = { { OPTF_Boolean | OPTF_CastToCommon, OPTF_Boolean | OPTF_CastToCommon }, ORT_FirstArgumentType };
 
 		static FOperatorSignature S[MIR::OperatorCount];
-		S[UO_Negate] 				= UnaryArithmetic;
+		S[UO_Negate] 				= { { OPTF_Arithmetic }, ORT_FirstArgumentType };
 		S[UO_Not] 					= { { OPTF_Boolean }, ORT_FirstArgumentType };
-		S[UO_Abs] 					= UnaryArithmetic;
-		S[UO_ACos] 					= UnaryArithmetic;
-		S[UO_ASin] 					= UnaryArithmetic;
-		S[UO_ATan] 					= UnaryArithmetic;
-		S[UO_Ceil] 					= UnaryArithmetic;
-		S[UO_Cos] 					= UnaryArithmetic;
-		S[UO_Exponential] 			= UnaryArithmetic;
-		S[UO_Exponential2] 			= UnaryArithmetic;
-		S[UO_Floor] 				= UnaryArithmetic;
-		S[UO_Frac]					= UnaryArithmetic;
-		S[UO_Length]				= { { OPTF_Arithmetic | OPTF_NotMatrix }, ORT_FirstArgumentTypeToScalar };
-		S[UO_Logarithm] 			= UnaryArithmetic;
-		S[UO_Logarithm2] 			= UnaryArithmetic;
-		S[UO_Logarithm10] 			= UnaryArithmetic;
-		S[UO_Round] 				= UnaryArithmetic;
-		S[UO_Saturate]				= UnaryArithmetic;
-		S[UO_Sin] 					= UnaryArithmetic;
-		S[UO_Sqrt]					= UnaryArithmetic;
-		S[UO_Tan] 					= UnaryArithmetic;
-		S[UO_Truncate] 				= UnaryArithmetic;
+		S[UO_Abs] 					= UnaryFloat;
+		S[UO_ACos] 					= UnaryFloat;
+		S[UO_ASin] 					= UnaryFloat;
+		S[UO_ATan] 					= UnaryFloat;
+		S[UO_Ceil] 					= UnaryFloat;
+		S[UO_Cos] 					= UnaryFloat;
+		S[UO_Exponential] 			= UnaryFloat;
+		S[UO_Exponential2] 			= UnaryFloat;
+		S[UO_Floor] 				= UnaryFloat;
+		S[UO_Frac]					= UnaryFloat;
+		S[UO_Length]				= { { OPTF_Arithmetic | OPTF_NotMatrix | OPTF_CastToAnyFloat }, ORT_FirstArgumentTypeToScalar };
+		S[UO_Logarithm] 			= UnaryFloat;
+		S[UO_Logarithm2] 			= UnaryFloat;
+		S[UO_Logarithm10] 			= UnaryFloat;
+		S[UO_Round] 				= UnaryFloat;
+		S[UO_Saturate]				= UnaryFloat;
+		S[UO_Sin] 					= UnaryFloat;
+		S[UO_Sqrt]					= UnaryFloat;
+		S[UO_Tan] 					= UnaryFloat;
+		S[UO_Truncate] 				= UnaryFloat;
 		S[BO_GreaterThan] 			= BinaryArithmeticComparison;
 		S[BO_GreaterThanOrEquals]	= BinaryArithmeticComparison;
 		S[BO_LessThan]				= BinaryArithmeticComparison;
@@ -1314,13 +1315,12 @@ static const FOperatorSignature* GetOperatorSignature(EOperator Op)
 		S[BO_Min] 					= BinaryArithmetic;
 		S[BO_Or] 					= BinaryLogical;
 		S[BO_And] 					= BinaryLogical;
-		S[BO_Xor] 					= BinaryLogical;
-		S[BO_Dot] 					= { { OPTF_Arithmetic | OPTF_NotMatrix, OPTF_AsFirstArgument }, ORT_FirstArgumentTypeToScalar };
-		S[BO_Cross] 				= { { OPTF_Arithmetic | OPTF_Vector3, OPTF_AsFirstArgument }, ORT_FirstArgumentType };
+		S[BO_Dot] 					= { { OPTF_Arithmetic | OPTF_NotMatrix, OPTF_CastToFirstArgumentType }, ORT_FirstArgumentTypeToScalar };
+		S[BO_Cross] 				= { { OPTF_Arithmetic | OPTF_Vector3, OPTF_CastToFirstArgumentType }, ORT_FirstArgumentType };
 		S[TO_Clamp]					= TernaryArithmetic;
-		S[TO_Lerp] 					= TernaryArithmetic;
+		S[TO_Lerp] 					= TernaryFloat;
 		S[TO_Select]				= { { OPTF_Boolean | OPTF_NotMatrix, OPTF_NotMatrix, OPTF_NotMatrix}, ORT_SecondArgumentType }; // Note: this is a special operator, which is handled manually in the Validate function
-		S[TO_Smoothstep]			= TernaryArithmetic;
+		S[TO_Smoothstep]			= TernaryFloat;
 		return S;
 	} ();
 	return &Signatures[Op];
@@ -1365,15 +1365,25 @@ static const FPrimitiveType* ValidateOperatorAndGetResultType(FEmitter* Emitter,
 		EOperatorParameterTypeFilter Filter = Signature->ParameterTypes[i];
 		check(Filter != OPTF_Unknown); // No signature specified for this operator.
 
-		if (Filter & OPTF_AsFirstArgument)
+		if (Filter & OPTF_CastToFirstArgumentType)
 		{
 			check(i > 0); // This check can't apply to the first argument.
 
 			// Cast this argument to the first argument primitive type
-			Arguments[i] = Emitter->EmitConstruct(FirstArgumentPrimitiveType, Arguments[i]);
+			ArgumentPrimitiveType = FirstArgumentPrimitiveType;
+			Arguments[i] = Emitter->EmitConstruct(ArgumentPrimitiveType, Arguments[i]);
 			bValid &= !Arguments[i]->IsPoison();
 		}
-
+		else if (Filter & OPTF_CastToAnyFloat)
+		{
+			if (!ScalarKindIsAnyFloat(ArgumentPrimitiveType->ScalarKind))
+			{
+				ArgumentPrimitiveType = ArgumentPrimitiveType->ToScalarKind(MIR::ScalarKind_Float);
+				Arguments[i] = Emitter->EmitConstruct(ArgumentPrimitiveType, Arguments[i]);
+				bValid &= !Arguments[i]->IsPoison();
+			}
+		}
+		
 		if (Filter & OPTF_Boolean)
 		{
 			if (ArgumentPrimitiveType->ScalarKind != ScalarKind_Bool)
@@ -1388,15 +1398,6 @@ static const FPrimitiveType* ValidateOperatorAndGetResultType(FEmitter* Emitter,
 			if (!ScalarKindIsArithmetic(ArgumentPrimitiveType->ScalarKind))
 			{
 				Emitter->Errorf(TEXT("Operator '%s' %s argument component types expected to be arithmetic (int, float, double, etc)."), LexToString(Op), ArgumentsStr[i]);
-				bValid = false;
-			}
-		}
-		
-		if (Filter & OPTF_AnyFloat)
-		{
-			if (!ScalarKindIsAnyFloat(ArgumentPrimitiveType->ScalarKind))
-			{
-				Emitter->Errorf(TEXT("Operator '%s' %s argument component types expected to be floating point (float, double, etc)."), LexToString(Op), ArgumentsStr[i]);
 				bValid = false;
 			}
 		}
@@ -1998,22 +1999,139 @@ FValue* FEmitter::EmitConstruct(const FType* Type, FValue* Initializer)
 	return Result;
 }
 
-FValue* FEmitter::EmitTextureSample(FValue* Texture, FValue* TexCoord, FValue* TexCoordDdx, FValue* TexCoordDdy, FValue* MipValue, ESamplerSourceMode SamplerSourceMode, ETextureMipValueMode MipValueMode, EMaterialSamplerType SamplerType)
+FValue* FEmitter::EmitTextureGather(FValue* Texture, FValue* TexCoord, ETextureReadMode GatherMode, ESamplerSourceMode SamplerSourceMode, EMaterialSamplerType SamplerType)
 {
-	if (IsAnyNonNullAPoison(Texture, TexCoord, TexCoordDdx, TexCoordDdy, MipValue))
+	check(GatherMode >= ETextureReadMode::GatherRed && GatherMode <= ETextureReadMode::GatherAlpha);
+
+	if (IsAnyAPoison(Texture, TexCoord))
 	{
 		return FPoison::Get();
 	}
 
-	MIR::FTextureSample Prototype = MakePrototype<MIR::FTextureSample>(FPrimitiveType::GetFloat4());
+	FTextureRead Prototype = MakePrototype<FTextureRead>(FPrimitiveType::GetFloat4());
+	Prototype.TextureObject = Texture;
+	Prototype.TexCoord = TexCoord;
+	Prototype.Mode = GatherMode;
+	Prototype.SamplerSourceMode = SamplerSourceMode;
+	Prototype.SamplerType = SamplerType;
+
+	return EmitPrototype(this, Prototype);
+}
+
+FValue* FEmitter::EmitTextureSample(FValue* Texture, FValue* TexCoord, bool bAutomaticViewMipBias, ESamplerSourceMode SamplerSourceMode, EMaterialSamplerType SamplerType)
+{
+	if (IsAnyAPoison(Texture, TexCoord))
+	{
+		return FPoison::Get();
+	}
+
+	FTextureRead PrototypeHw = MakePrototype<FTextureRead>(FPrimitiveType::GetFloat4());
+	PrototypeHw.TextureObject = Texture;
+	PrototypeHw.TexCoord = TexCoord;
+	PrototypeHw.Mode = ETextureReadMode::MipAuto;
+	PrototypeHw.SamplerSourceMode = SamplerSourceMode;
+	PrototypeHw.SamplerType = SamplerType;
+
+	FTextureRead PrototypeAn = PrototypeHw;
+	PrototypeAn.Mode = ETextureReadMode::Derivatives;
+	PrototypeAn.TexCoordDdx = EmitAnalyticalPartialDerivative(TexCoord, EDerivativeAxis::X);
+	PrototypeAn.TexCoordDdy = EmitAnalyticalPartialDerivative(TexCoord, EDerivativeAxis::Y);	
+
+	if (bAutomaticViewMipBias)
+	{
+		FValue* ViewMaterialTextureMipBias = EmitExternalInput(EExternalInput::ViewMaterialTextureMipBias);
+		PrototypeHw.Mode = ETextureReadMode::MipBias;
+		PrototypeHw.MipValue = ViewMaterialTextureMipBias;
+
+		FValue* Exp2ViewMaterialTextureMipBias = EmitOperator(UO_Exponential2, ViewMaterialTextureMipBias);
+		PrototypeAn.TexCoordDdx = EmitOperator(BO_Multiply, PrototypeAn.TexCoordDdx, Exp2ViewMaterialTextureMipBias);
+		PrototypeAn.TexCoordDdy = EmitOperator(BO_Multiply, PrototypeAn.TexCoordDdy, Exp2ViewMaterialTextureMipBias);
+	}
+
+	FStageSwitch StageSwitch = MakePrototype<FStageSwitch>(PrototypeHw.Type);
+	StageSwitch.SetArgs(EmitPrototype(this, PrototypeHw), EmitPrototype(this, PrototypeAn));
+
+	return EmitPrototype(this, StageSwitch);
+}
+
+FValue* FEmitter::EmitTextureSampleLevel(FValue* Texture, FValue* TexCoord, FValue* MipLevel, bool bAutomaticViewMipBias, ESamplerSourceMode SamplerSourceMode, EMaterialSamplerType SamplerType)
+{
+	if (IsAnyAPoison(Texture, TexCoord, MipLevel))
+	{
+		return FPoison::Get();
+	}
+
+	FTextureRead Prototype = MakePrototype<FTextureRead>(FPrimitiveType::GetFloat4());
+	Prototype.TextureObject = Texture;
+	Prototype.TexCoord = TexCoord;
+	Prototype.MipValue = MipLevel;
+	Prototype.Mode = ETextureReadMode::MipLevel;
+	Prototype.SamplerSourceMode = SamplerSourceMode;
+	Prototype.SamplerType = SamplerType;
+
+	if (bAutomaticViewMipBias)
+	{
+		Prototype.MipValue = EmitOperator(BO_Add, MipLevel, EmitExternalInput(EExternalInput::ViewMaterialTextureMipBias));
+	}
+
+	return EmitPrototype(this, Prototype);
+}
+
+FValue* FEmitter::EmitTextureSampleBias(FValue* Texture, FValue* TexCoord, FValue* MipBias, bool bAutomaticViewMipBias, ESamplerSourceMode SamplerSourceMode, EMaterialSamplerType SamplerType)
+{
+	if (IsAnyAPoison(Texture, TexCoord, MipBias))
+	{
+		return FPoison::Get();
+	}
+
+	if (bAutomaticViewMipBias)
+	{
+		MipBias = EmitOperator(BO_Add, MipBias, EmitExternalInput(EExternalInput::ViewMaterialTextureMipBias));
+	}
+
+	FTextureRead PrototypeHw = MakePrototype<FTextureRead>(FPrimitiveType::GetFloat4());
+	PrototypeHw.TextureObject = Texture;
+	PrototypeHw.TexCoord = TexCoord;
+	PrototypeHw.MipValue = MipBias;
+	PrototypeHw.Mode = ETextureReadMode::MipBias;
+	PrototypeHw.SamplerSourceMode = SamplerSourceMode;
+	PrototypeHw.SamplerType = SamplerType;
+
+	FTextureRead PrototypeAn = PrototypeHw;
+	PrototypeAn.Mode = ETextureReadMode::Derivatives;
+
+	FValue* Exp2MipBias = EmitOperator(UO_Exponential2, MipBias);
+	PrototypeAn.TexCoordDdx = EmitOperator(BO_Multiply, EmitAnalyticalPartialDerivative(TexCoord, EDerivativeAxis::X), Exp2MipBias);
+	PrototypeAn.TexCoordDdy = EmitOperator(BO_Multiply, EmitAnalyticalPartialDerivative(TexCoord, EDerivativeAxis::Y), Exp2MipBias);	
+
+	FStageSwitch StageSwitch = MakePrototype<FStageSwitch>(PrototypeHw.Type);
+	StageSwitch.SetArgs(EmitPrototype(this, PrototypeHw), EmitPrototype(this, PrototypeAn));
+
+	return EmitPrototype(this, StageSwitch);
+}
+
+FValue* FEmitter::EmitTextureSampleGrad(FValue* Texture, FValue* TexCoord, FValue* TexCoordDdx, FValue* TexCoordDdy, bool bAutomaticViewMipBias, ESamplerSourceMode SamplerSourceMode, EMaterialSamplerType SamplerType)
+{
+	if (IsAnyAPoison(Texture, TexCoord, TexCoordDdx, TexCoordDdy))
+	{
+		return FPoison::Get();
+	}
+
+	FTextureRead Prototype = MakePrototype<MIR::FTextureRead>(FPrimitiveType::GetFloat4());
 	Prototype.TextureObject = Texture;
 	Prototype.TexCoord = TexCoord;
 	Prototype.TexCoordDdx = TexCoordDdx;
 	Prototype.TexCoordDdy = TexCoordDdy;
-	Prototype.MipValue = MipValue;
+	Prototype.Mode = ETextureReadMode::Derivatives;
 	Prototype.SamplerSourceMode = SamplerSourceMode;
-	Prototype.MipValueMode = MipValueMode;
 	Prototype.SamplerType = SamplerType;
+
+	if (bAutomaticViewMipBias)
+	{
+		FValue* ViewMaterialTextureDerivativeMultiply = EmitExternalInput(EExternalInput::ViewMaterialTextureDerivativeMultiply);
+		Prototype.TexCoordDdx = EmitOperator(BO_Multiply, Prototype.TexCoordDdx, ViewMaterialTextureDerivativeMultiply);
+		Prototype.TexCoordDdy = EmitOperator(BO_Multiply, Prototype.TexCoordDdy, ViewMaterialTextureDerivativeMultiply);
+	}
 
 	return EmitPrototype(this, Prototype);
 }
@@ -2407,7 +2525,7 @@ FValue* FEmitter::EmitAnalyticalPartialDerivative(FValue* Value, EDerivativeAxis
 		// These values are uniform (constant), thus their value is always zero.
 		case MIR::VK_Constant:
 		case MIR::VK_UniformParameter:
-		case MIR::VK_TextureSample:
+		case MIR::VK_TextureRead:
 		case MIR::VK_InlineHLSL:
 			return EmitConstruct(ValuePrimitiveType, EmitConstantScalarZero(ValuePrimitiveType->ScalarKind));
 

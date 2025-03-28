@@ -137,6 +137,7 @@ struct FPrimitiveType : FType
 	bool IsVector() const { return NumRows > 1 && NumColumns == 1; }
 	bool IsMatrix() const { return NumRows > 1 && NumColumns > 1; }
 	const FPrimitiveType* ToScalar() const;
+	const FPrimitiveType* ToScalarKind(EScalarKind InScalarKind) const;
 };
 
 struct FObjectType : FType

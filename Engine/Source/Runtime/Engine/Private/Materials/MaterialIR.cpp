@@ -48,7 +48,7 @@ const TCHAR* LexToString(EValueKind Kind)
 		case VK_Branch: return TEXT("Branch");
 		case VK_Subscript: return TEXT("Subscript");
 		case VK_Cast: return TEXT("Cast");
-		case VK_TextureSample: return TEXT("TextureSample");
+		case VK_TextureRead: return TEXT("TextureRead");
 		case VK_InlineHLSL: return TEXT("InlineHLSL");
 		case VK_StageSwitch: return TEXT("StageSwitch");
 		case VK_HardwarePartialDerivative: return TEXT("HardwarePartialDerivative");
@@ -105,7 +105,7 @@ uint32 FValue::GetSizeInBytes() const
 		case VK_Branch: return sizeof(FBranch);
 		case VK_Subscript: return sizeof(FSubscript);
 		case VK_Cast: return sizeof(FCast);
-		case VK_TextureSample: return sizeof(FTextureSample);
+		case VK_TextureRead: return sizeof(FTextureRead);
 		case VK_InlineHLSL: return sizeof(FInlineHLSL);
 		case VK_StageSwitch: return sizeof(FStageSwitch);
 		case VK_HardwarePartialDerivative: return sizeof(FHardwarePartialDerivative);
@@ -185,10 +185,10 @@ TConstArrayView<FValue*> FValue::GetUses() const
 			return { &This->Arg, FSubscript::NumStaticUses };
 		}
 
-		case VK_TextureSample:
+		case VK_TextureRead:
 		{
-			auto This = static_cast<const FTextureSample*>(this);
-			return { &This->TextureObject, FTextureSample::NumStaticUses };
+			auto This = static_cast<const FTextureRead*>(this);
+			return { &This->TextureObject, FTextureRead::NumStaticUses };
 		}
 
 		case VK_InlineHLSL:
@@ -427,6 +427,7 @@ const TCHAR* LexToString(EExternalInput Input)
 		case EExternalInput::TexCoord6_Ddy: return TEXT("TexCoord6_Ddy");
 		case EExternalInput::TexCoord7_Ddy: return TEXT("TexCoord7_Ddy");
 		case EExternalInput::ViewMaterialTextureMipBias: return TEXT("ViewMaterialTextureMipBias");
+		case EExternalInput::ViewMaterialTextureDerivativeMultiply: return TEXT("ViewMaterialTextureDerivativeMultiply");
 		default: UE_MIR_UNREACHABLE();
 	}
 }
@@ -441,6 +442,7 @@ const FType* GetExternalInputType(EExternalInput Id)
 	switch (Id)
 	{
 		case EExternalInput::ViewMaterialTextureMipBias: return FPrimitiveType::GetFloat1();
+		case EExternalInput::ViewMaterialTextureDerivativeMultiply: return FPrimitiveType::GetFloat1();
 		default: UE_MIR_UNREACHABLE();
 	}
 }
@@ -562,7 +564,7 @@ bool IsComparisonOperator(EOperator Op)
 
 bool IsBitOperator(EOperator Op)
 {
-	return Op == UO_Not || (Op >= BO_Or && Op <= BO_Xor);
+	return Op == UO_Not || (Op >= BO_Or && Op <= BO_And);
 }
 
 bool IsUnaryOperator(EOperator Op)
@@ -602,7 +604,6 @@ const TCHAR* LexToString(EOperator Op)
 		case BO_NotEquals: return TEXT("NotEquals");
 		case BO_Or: return TEXT("Or");
 		case BO_Subtract: return TEXT("Subtract");
-		case BO_Xor: return TEXT("Xor");
 		case TO_Clamp: return TEXT("Clamp");
 		case TO_Lerp: return TEXT("Lerp");
 		case TO_Select: return TEXT("Select");
@@ -635,6 +636,30 @@ const TCHAR* LexToString(EOperator Op)
 	}
 
 	return TEXT("???");
+}
+
+const TCHAR* LexToString(ETextureReadMode Mode)
+{
+	switch (Mode)
+	{
+		case ETextureReadMode::GatherRed: return TEXT("GatherRed");
+		case ETextureReadMode::GatherGreen: return TEXT("GatherGreen");
+		case ETextureReadMode::GatherBlue: return TEXT("GatherBlue");
+		case ETextureReadMode::GatherAlpha: return TEXT("GatherAlpha");
+		case ETextureReadMode::MipAuto: return TEXT("MipAuto");
+		case ETextureReadMode::MipLevel: return TEXT("MipLevel");
+		case ETextureReadMode::MipBias: return TEXT("MipBias");
+		case ETextureReadMode::Derivatives: return TEXT("Derivatives");
+		default: UE_MIR_UNREACHABLE();
+	}
+}
+
+void FStageSwitch::SetArgs(FValue* PixelStageArg, FValue* OtherStagesArg)
+{
+	for (uint32 i = 0; i < NumStages; ++i)
+	{
+		Args[i]= (i == Stage_Pixel) ? PixelStageArg : OtherStagesArg;
+	}
 }
 
 } // namespace MIR

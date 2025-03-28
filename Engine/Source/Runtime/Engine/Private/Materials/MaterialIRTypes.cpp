@@ -380,6 +380,11 @@ const FPrimitiveType* FPrimitiveType::ToScalar() const
 	return FPrimitiveType::GetScalar(ScalarKind);
 }
 
+const FPrimitiveType* FPrimitiveType::ToScalarKind(EScalarKind InScalarKind) const
+{
+	return FPrimitiveType::Get(InScalarKind, NumRows, NumColumns);
+}
+
 const FType* FObjectType::GetTexture2D()
 {
 	static const FObjectType Instance { { TypeKind_Object }, ObjectKind_Texture2D };
