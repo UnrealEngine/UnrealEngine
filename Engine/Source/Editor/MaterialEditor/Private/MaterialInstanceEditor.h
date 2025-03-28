@@ -95,11 +95,11 @@ public:
 	virtual void DrawMessages( FViewport* Viewport, FCanvas* Canvas ) override;
 
 	/**
-	 * Draws sampler/texture mismatch warning strings.
+	 * Draws generic on screen messages.
 	 * @param Canvas - The canvas on which to draw.
 	 * @param DrawPositionY - The Y position at which to draw. Upon return contains the Y value following the last line of text drawn.
 	 */
-	void DrawSamplerWarningStrings(FCanvas* Canvas, int32& DrawPositionY);
+	void DrawOnScreenMessages(FCanvas* Canvas, int32& DrawPositionY);
 
 	/** Passes instructions to the preview viewport */
 	bool SetPreviewAsset(UObject* InAsset);

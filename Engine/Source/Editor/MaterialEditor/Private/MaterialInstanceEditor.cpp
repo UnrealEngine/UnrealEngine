@@ -231,6 +231,8 @@ protected:
 //////////////////////////////////////////////////////////////////////////
 // FMaterialInstanceEditor
 
+static constexpr int32 SpacingBetweenLines = 13;
+
 void FMaterialInstanceEditor::RegisterTabSpawners(const TSharedRef<class FTabManager>& InTabManager)
 {
 	WorkspaceMenuCategory = InTabManager->AddLocalWorkspaceMenuCategory(LOCTEXT("WorkspaceMenu_MaterialInstanceEditor", "Material Instance Editor"));
@@ -1477,19 +1479,28 @@ void FMaterialInstanceEditor::RebuildMaterialInstanceEditor()
 void FMaterialInstanceEditor::DrawMessages( FViewport* Viewport, FCanvas* Canvas )
 {
 	Canvas->PushAbsoluteTransform(FMatrix::Identity);
-	if ( MaterialEditorInstance->Parent && MaterialEditorInstance->SourceInstance )
+	if ( MaterialEditorInstance->Parent && MaterialEditorInstance->SourceInstance && GAreScreenMessagesEnabled )
 	{
 		const FMaterialResource* MaterialResource = MaterialEditorInstance->SourceInstance->GetMaterialResource(GMaxRHIFeatureLevel);
 		UMaterial* BaseMaterial = MaterialEditorInstance->SourceInstance->GetMaterial();
 		int32 DrawPositionY = 50;
 		if ( BaseMaterial && MaterialResource )
 		{
-			const bool bGeneratedNewShaders = MaterialEditorInstance->SourceInstance->bHasStaticPermutationResource;
-			const bool bAllowOldMaterialStats = GAreScreenMessagesEnabled;
-			FMaterialEditor::DrawMaterialInfoStrings( Canvas, BaseMaterial, MaterialResource, MaterialResource->GetCompileErrors(), DrawPositionY, bAllowOldMaterialStats, bGeneratedNewShaders );
+			constexpr int32 DrawPositionX = 5;
+
+			ERHIFeatureLevel::Type FeatureLevel = MaterialResource->GetFeatureLevel();
+			FString FeatureLevelName;
+			GetFeatureLevelName(FeatureLevel,FeatureLevelName);
+
+			const TArray<FString>& CompileErrors = MaterialResource->GetCompileErrors();
+			for(int32 ErrorIndex = 0; ErrorIndex < CompileErrors.Num(); ErrorIndex++)
+			{
+				Canvas->DrawShadowedString(DrawPositionX, DrawPositionY, *FString::Printf(TEXT("[%s] %s"), *FeatureLevelName, *CompileErrors[ErrorIndex]), GEngine->GetTinyFont(), FLinearColor(1, 0, 0));
+				DrawPositionY += SpacingBetweenLines;
+			}
 		}
 
-		DrawSamplerWarningStrings( Canvas, DrawPositionY );
+		DrawOnScreenMessages( Canvas, DrawPositionY );
 	}
 	Canvas->PopTransform();
 }
@@ -1630,9 +1641,8 @@ void FMaterialInstanceEditor::RefreshOnScreenMessages()
  * @param Canvas - The canvas on which to draw.
  * @param DrawPositionY - The Y position at which to draw. Upon return contains the Y value following the last line of text drawn.
  */
-void FMaterialInstanceEditor::DrawSamplerWarningStrings(FCanvas* Canvas, int32& DrawPositionY)
+void FMaterialInstanceEditor::DrawOnScreenMessages(FCanvas* Canvas, int32& DrawPositionY)
 {
-	const int32 SpacingBetweenLines = 13;
 	UFont* FontToUse = GEngine->GetTinyFont();
 	for (const FOnScreenMessage& Message : OnScreenMessages)
 	{

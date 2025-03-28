@@ -279,18 +279,6 @@ public:
 	virtual UMaterialInterface* GetMaterialInterface() const override;
 	
 	/**
-	 * Draws material info strings such as instruction count and current errors onto the canvas.
-	 */
-	static void DrawMaterialInfoStrings(
-		FCanvas* Canvas,
-		const UMaterial* Material,
-		const FMaterialResource* MaterialResource,
-		const TArray<FString>& CompileErrors,
-		int32 &DrawPositionY,
-		bool bDrawInstructions,
-		bool bGeneratedNewShaders = false);
-	
-	/**
 	 * Draws messages on the specified viewport and canvas.
 	 */
 	virtual void DrawMessages( FViewport* Viewport, FCanvas* Canvas ) override;
