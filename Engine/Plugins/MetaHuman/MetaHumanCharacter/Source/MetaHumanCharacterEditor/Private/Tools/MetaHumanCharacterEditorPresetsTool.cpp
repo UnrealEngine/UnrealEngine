@@ -149,4 +149,12 @@ void UMetaHumanCharacterEditorPresetsTool::OnPropertyModified(UObject* InPropert
 	}
 }
 
+void UMetaHumanCharacterEditorPresetsTool::ApplyPresetCharacter(TNotNull<UMetaHumanCharacter*> InPresetCharacter)
+{
+	TNotNull<UMetaHumanCharacter*> Character = UE::ToolTarget::GetTargetMetaHumanCharacter(Target);
+
+	UMetaHumanCharacterEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
+	Subsystem->InitializeFromPreset(Character, InPresetCharacter);
+}
+
 #undef LOCTEXT_NAMESPACE

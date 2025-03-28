@@ -126,6 +126,7 @@ void SMetaHumanCharacterEditorPresetsView::MakePresetView()
 			TextFilter->SetIncludeClassName(true);
 			TextFilter->SetIncludeAssetPath(true);
 			TextFilter->SetIncludeCollectionNames(true);
+			
 		}
 
 		const FString FolderName = GetFolderNameFromPath(PathName.ToString());

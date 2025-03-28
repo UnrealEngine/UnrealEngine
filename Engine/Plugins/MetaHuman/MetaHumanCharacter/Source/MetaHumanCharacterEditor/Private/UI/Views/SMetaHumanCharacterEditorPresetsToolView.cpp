@@ -117,7 +117,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorPresetsToolView::CreatePresetsToolV
 			.Padding(0.f, 2.f)
 			[
 				SAssignNew(PresetsView, SMetaHumanCharacterEditorPresetsView)
-				.AdditionalPresetPaths({TEXT("/Game")})
+				.AdditionalPresetPaths({TEXT("/Game")})				
 			]
 		];
 
@@ -409,7 +409,16 @@ void SMetaHumanCharacterEditorPresetsToolView::OpenPresetPropertiesWindow()
 
 void SMetaHumanCharacterEditorPresetsToolView::ApplyPreset()
 {
-	// TODO
+	TArray<TSharedPtr<FAssetViewItem>> Presets = PresetsView->GetSelectedPresets();
+	if (Presets.Num() > 0)
+	{
+		const FString PresetPath = Presets[0]->GetItem().GetInvariantPath().ToString();
+		
+		UMetaHumanCharacter* PresetCharacter = LoadObject<UMetaHumanCharacter>(nullptr, *PresetPath);
+		UMetaHumanCharacterEditorPresetsTool* PresetsTool = Cast<UMetaHumanCharacterEditorPresetsTool>(Tool);
+		PresetsTool->ApplyPresetCharacter(PresetCharacter);		
+	}
+	
 }
 
 #undef LOCTEXT_NAMESPACE

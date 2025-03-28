@@ -2725,6 +2725,65 @@ bool UMetaHumanCharacterEditorSubsystem::ImportFromTemplate(TNotNull<UMetaHumanC
 	}
 }
 
+void UMetaHumanCharacterEditorSubsystem::InitializeFromPreset(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, TNotNull<UMetaHumanCharacter*> InPresetCharacter)
+{
+	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InMetaHumanCharacter];
+	
+	const FMetaHumanCharacterIdentityModels& IdentityModels = GetOrCreateCharacterIdentity(InMetaHumanCharacter->TemplateType);
+
+	FScopedSlowTask InitFromPresetTask{ 0.0f, LOCTEXT("InitFromPresetTask", "Initializing character from a Preset") };
+	InitFromPresetTask.MakeDialog();
+
+	if (InPresetCharacter->HasFaceDNA())
+	{
+		// If there is a face DNA available, then apply to actor
+		TArray<uint8> FaceDNABuffer = InPresetCharacter->GetFaceDNABuffer();
+		TSharedPtr<IDNAReader> FaceDNAReader = ReadDNAFromBuffer(&FaceDNABuffer);
+		if (!FaceDNAReader.IsValid())
+		{
+			UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("%s: Failed to read DNA stored in Preset Character asset"), *InPresetCharacter->GetFullName());
+			return;
+		}
+		CommitFaceDNA(InMetaHumanCharacter, FaceDNAReader.ToSharedRef());
+	}
+	else
+	{
+		// Apply face state
+		if (!CharacterData->FaceState->Deserialize(InPresetCharacter->GetFaceStateData()))
+		{
+			UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("%s: Failed to deserialize face state stored in Preset Character asset"), *InPresetCharacter->GetFullName());
+			return;
+		}
+		CommitFaceState(InMetaHumanCharacter, CharacterData->FaceState);
+	}
+	// Apply body state
+	if (!CharacterData->BodyState->Deserialize(InPresetCharacter->GetBodyStateData()))
+	{
+		UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("%s: Failed to deserialize body state stored in Preset Character asset"), *InPresetCharacter->GetFullName());
+		return;
+	}
+	CommitBodyState(InMetaHumanCharacter, CharacterData->BodyState);
+
+	CharacterData->SkinSettings.Reset();	
+	if (InPresetCharacter->HasSynthesizedTextures())
+	{
+		// If we have synthesized textures on a preset character, make an async request to load the data.
+		for (const TPair<EFaceTextureType, FMetaHumanCharacterTextureInfo>& TextureInfoPair : InPresetCharacter->SynthesizedFaceTexturesInfo)
+		{
+			const EFaceTextureType TextureType = TextureInfoPair.Key;
+
+			CharacterData->SynthesizedFaceTexturesFutures.FindOrAdd(TextureType) = InPresetCharacter->GetSynthesizedFaceTextureDataAsync(TextureType);
+		}
+	}
+	CommitSkinSettings(InMetaHumanCharacter, InPresetCharacter->SkinSettings);
+	CommitMakeupSettings(InMetaHumanCharacter, InPresetCharacter->MakeupSettings);
+	CommitEyesSettings(InMetaHumanCharacter, InPresetCharacter->EyesSettings);
+	CommitHeadModelSettings(InMetaHumanCharacter, InPresetCharacter->HeadModelSettings);
+
+	//TODO: Replace character palette for clothing and grooms.
+	WaitForSynthesizedTextures(InMetaHumanCharacter, CharacterData, InMetaHumanCharacter->SynthesizedFaceTextures);
+}
+
 static TArray<FVector> GetVertices(const UStaticMesh* InTemplateStaticMesh)
 {
 	FMeshDescription* MeshDescription = InTemplateStaticMesh->GetMeshDescription(0); // only 1 mesh for static mesh

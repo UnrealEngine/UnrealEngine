@@ -108,6 +108,8 @@ public:
 	virtual void OnPropertyModified(UObject* InPropertySet, FProperty* InProperty) override;
 	//~End USingleTargetWithSelectionTool interface
 
+	void ApplyPresetCharacter(TNotNull<class UMetaHumanCharacter*> InPresetCharacter);
+
 private:
 
 	friend class FPresetsToolCommandChange;
