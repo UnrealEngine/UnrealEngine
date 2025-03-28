@@ -483,12 +483,12 @@ UWorld* UUserWidget::GetWorld() const
 	return nullptr;
 }
 
-const FWidgetAnimationState* UUserWidget::GetAnimationState(const UWidgetAnimation* InAnimation) const
+const FWidgetAnimationState* UUserWidget::GetAnimationState(const UWidgetAnimation* InAnimation, bool bValidOnly) const
 {
 	const FWidgetAnimationState* FoundState = nullptr;
 	for (auto It = ActiveAnimations.CreateConstIterator(); It; ++It)
 	{
-		if (It->GetAnimation() == InAnimation)
+		if (It->GetAnimation() == InAnimation && (!bValidOnly || It->IsValid()))
 		{
 			FoundState = &(*It);
 			break;
@@ -497,12 +497,12 @@ const FWidgetAnimationState* UUserWidget::GetAnimationState(const UWidgetAnimati
 	return FoundState;
 }
 
-FWidgetAnimationState* UUserWidget::GetAnimationState(const UWidgetAnimation* InAnimation)
+FWidgetAnimationState* UUserWidget::GetAnimationState(const UWidgetAnimation* InAnimation, bool bValidOnly)
 {
 	FWidgetAnimationState* FoundState = nullptr;
 	for (auto It = ActiveAnimations.CreateIterator(); It; ++It)
 	{
-		if (It->GetAnimation() == InAnimation)
+		if (It->GetAnimation() == InAnimation && (!bValidOnly || It->IsValid()))
 		{
 			FoundState = &(*It);
 			break;
@@ -524,7 +524,7 @@ FWidgetAnimationState* UUserWidget::GetOrAddAnimationState(UWidgetAnimation* InA
 		// If this widget is currently offscreen it would very well not be being tracked by the tick manager
 		AnimationTickManager->AddWidget(this);
 
-		FWidgetAnimationState* FoundState = GetAnimationState(InAnimation);
+		FWidgetAnimationState* FoundState = GetAnimationState(InAnimation, false);
 		if (!FoundState)
 		{
 			// Create a new state and initialize it.
@@ -820,7 +820,7 @@ FWidgetAnimationHandle UUserWidget::PlayAnimationTimeRange(UWidgetAnimation* InA
 	{
 		FWidgetAnimationStatePlayParams PlayParams;
 		PlayParams.StartAtTime = StartAtTime;
-		PlayParams.EndOffset = EndAtTime;
+		PlayParams.EndAtTime = EndAtTime;
 		PlayParams.NumLoopsToPlay = NumberOfLoops;
 		PlayParams.PlayMode = PlayMode;
 		PlayParams.PlaybackSpeed = PlaybackSpeed;
