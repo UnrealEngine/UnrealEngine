@@ -11,6 +11,7 @@
 #include "RigVMCompiler/RigVMASTProxy.h"
 #include "UObject/StructOnScope.h"
 #include <RigVMCore/RigVMTrait.h>
+#include "RigVMModelCachedValue.h"
 #include "RigVMPin.generated.h"
 
 class URigVMGraph;
@@ -527,26 +528,20 @@ public:
 	// Returns the struct of the trait backing up this pin
 	UScriptStruct* GetTraitScriptStruct() const;
 
+	const uint32& GetNodeCachedValueVersion() const;
+	const uint32& GetCachedValueVersion() const;
+
 private:
 
 	void UpdateTypeInformationIfRequired() const;
 	void SetNameFromIndex();
 	void SetDisplayName(const FName& InDisplayName);
+	void IncrementVersion(bool bAffectParentPin = true, bool bAffectSubPins = true);
 
 	void GetExposedPinChainImpl(TArray<const URigVMPin*>& OutExposedPins, TArray<const URigVMPin*>& VisitedPins) const;
 
 	UPROPERTY()
 	FName DisplayName;
-
-#if UE_BUILD_DEBUG
-	
-	// A cache for the pin path for debugging purposes.
-	// When looking at a debug symbol of a pin it is difficult
-	// To grasp where the pin is stored etc.
-	// With this member you can see the full pin path during a debugging session
-	mutable FString CachedPinPath;
-
-#endif
 
 	// if new members are added to the pin in the future 
 	// it is important to search for all existing usages of all members
@@ -612,8 +607,19 @@ private:
 	FString BoundVariablePath_DEPRECATED;
 #endif
 
+	uint32 PinVersion;
+	mutable uint32 CombinedPinVersion;
+	
 	mutable FString LastKnownCPPType;
 	mutable TRigVMTypeIndex LastKnownTypeIndex;
+	mutable TRigVMModelCachedValue<URigVMPin, bool> CachedIsStringType;
+	mutable TRigVMModelCachedValue<URigVMPin, FString> CachedDefaultValue;
+	mutable TRigVMModelCachedValue<URigVMPin, uint32> CachedCPPTypeObjectHash;
+	mutable TRigVMModelCachedValue<URigVMPin, bool> CachedShowInDetailsPanelOnly;
+	mutable TRigVMModelCachedValue<URigVMPin, FString> CachedPinPath;
+	mutable TRigVMModelCachedValue<URigVMPin, FString> CachedPinPathWithNodePath;
+	mutable TRigVMModelCachedValue<URigVMPin, FString> CachedPinCategory;
+	mutable TRigVMModelCachedValue<URigVMPin, FName> CachedDisplayName;
 
 	static const inline TCHAR* OrphanPinPrefix = TEXT("Orphan::");
 

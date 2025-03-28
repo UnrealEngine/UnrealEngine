@@ -78,13 +78,21 @@ bool URigVMUnitNode::IsDefinedAsVarying() const
 
 FName URigVMUnitNode::GetEventName() const
 {
+	if(!CachedEventName.IsBound())
+	{
+		CachedEventName.Bind(this);
+	}
+	if(CachedEventName.IsValid())
+	{
+		return CachedEventName.GetValue();
+	}
 	TSharedPtr<FStructOnScope> StructOnScope = ConstructStructInstance(false);
 	if (StructOnScope.IsValid())
 	{
 		const FRigVMStruct* StructMemory = (FRigVMStruct*)StructOnScope->GetStructMemory();
-		return StructMemory->GetEventName();
+		CachedEventName = StructMemory->GetEventName();
 	}
-	return Super::GetEventName();
+	return CachedEventName.Get(Super::GetEventName());
 }
 
 bool URigVMUnitNode::CanOnlyExistOnce() const

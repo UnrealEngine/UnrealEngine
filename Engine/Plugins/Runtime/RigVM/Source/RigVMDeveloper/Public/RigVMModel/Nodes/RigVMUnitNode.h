@@ -5,6 +5,7 @@
 #include "RigVMModel/Nodes/RigVMTemplateNode.h"
 #include "RigVMCore/RigVMStruct.h"
 #include "UObject/StructOnScope.h"
+#include "RigVMModel/RigVMModelCachedValue.h"
 #include "RigVMUnitNode.generated.h"
 
 class URigVMHost;
@@ -117,6 +118,8 @@ private:
 	UPROPERTY()
 	FName MethodName_DEPRECATED;
 #endif
+
+	mutable TRigVMModelCachedValue<URigVMUnitNode, FName> CachedEventName;
 
 	friend class URigVMController;
 };

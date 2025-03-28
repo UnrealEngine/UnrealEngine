@@ -3740,6 +3740,7 @@ URigVMInjectionInfo* URigVMController::InjectNodeIntoPin(URigVMPin* InPin, bool 
 		InjectionInfo->OutputPin = OutputPin;
 	
 		InPin->InjectionInfos.Add(InjectionInfo);
+		InPin->IncrementVersion();
 
 		Notify(ERigVMGraphNotifType::NodeAdded, NodeToInject);
 	}
@@ -3881,6 +3882,7 @@ URigVMNode* URigVMController::EjectNodeFromPin(URigVMPin* InPin, bool bSetupUndo
 	RenameObject(NodeToEject, nullptr, Graph);
 	SetNodePosition(NodeToEject, Position, false);
 	InPin->InjectionInfos.Remove(Injection);
+	InPin->IncrementVersion();
 	DestroyObject(Injection);
 
 	Notify(ERigVMGraphNotifType::NodeAdded, NodeToEject);
@@ -7225,6 +7227,7 @@ bool URigVMController::RenameNode(URigVMNode* InNode, const FName& InNewName, bo
 		return false;
 	}
 
+	InNode->IncrementVersion();
 	Notify(ERigVMGraphNotifType::FunctionRenamed, InNode);
 	Notify(ERigVMGraphNotifType::NodeRenamed, InNode);
 
@@ -8322,6 +8325,8 @@ bool URigVMController::SetPinDisplayName(URigVMPin* InPin, const FString& InDisp
 	}
 
 	InPin->DisplayName = InDisplayName.IsEmpty() ? FName(NAME_None) : FName(*InDisplayName);
+	InPin->IncrementVersion();
+	
 	Notify(ERigVMGraphNotifType::PinDisplayNameChanged, InPin);
 
 	if(const URigVMLibraryNode* LibraryNode = Cast<URigVMLibraryNode>(InPin->GetNode()))
@@ -8677,6 +8682,7 @@ bool URigVMController::SetPinCategory(URigVMPin* InPin, const FString& InCategor
 
 	InPin->UserDefinedCategory = NewCategory;
 	InPin->IndexInCategory = IndexInCategory;
+	InPin->IncrementVersion();
 	Notify(ERigVMGraphNotifType::PinCategoryChanged, InPin);
 
 	if(const URigVMLibraryNode* LibraryNode = Cast<URigVMLibraryNode>(InPin->GetNode()))
@@ -9401,6 +9407,7 @@ bool URigVMController::SetPinIndexInCategory(URigVMPin* InPin, int32 InIndexInCa
 	else
 	{
 		InPin->IndexInCategory = InIndexInCategory;
+		InPin->IncrementVersion();
 		Notify(ERigVMGraphNotifType::PinCategoryChanged, InPin);
 	}
 
@@ -9974,12 +9981,14 @@ bool URigVMController::SetPinDefaultValue(URigVMPin* InPin, const FString& InDef
 		if(InPin->DefaultValueType != NewDefaultValueType)
 		{
 			InPin->DefaultValueType = NewDefaultValueType;
+			InPin->IncrementVersion();
 			bSetPinDefaultValueSucceeded = true;
 		}
 		// no need to send notifications if not changing the value
 		if(InPin->DefaultValue != ClampedDefaultValue)
 		{
 			InPin->DefaultValue = ClampedDefaultValue;
+			InPin->IncrementVersion();
 			
 			// root trait pin store their default value in a separate property bag so that
 			// things like soft object ptr can be used and tracked in a uproperty
@@ -10928,6 +10937,7 @@ URigVMPin* URigVMController::InsertArrayPin(URigVMPin* ArrayPin, int32 InIndex, 
 	ConfigurePinFromPin(Pin, ArrayPin);
 	Pin->CPPType = ArrayPin->GetArrayElementCppType();
 	ArrayPin->SubPins.Insert(Pin, InIndex);
+	ArrayPin->IncrementVersion();
 
 	if (Pin->IsStruct())
 	{
@@ -11109,12 +11119,14 @@ bool URigVMController::RemovePin(URigVMPin* InPinToRemove, bool bSetupUndoRedo, 
 	if (URigVMPin* ParentPin = InPinToRemove->GetParentPin())
 	{
 		ParentPin->SubPins.Remove(InPinToRemove);
+		ParentPin->IncrementVersion();
 	}
 	
 	else if(URigVMNode* Node = InPinToRemove->GetNode())
 	{
 		Node->Pins.Remove(InPinToRemove);
 		Node->OrphanedPins.Remove(InPinToRemove);
+		Node->IncrementVersion();
 	}
 
 	TArray<URigVMPin*> SubPins = InPinToRemove->GetSubPins();
@@ -12861,6 +12873,7 @@ bool URigVMController::RenameExposedPin(const FName& InOldPinName, const FName& 
 			}
 			
 			InPin->SetDisplayName(InNewName);
+			InPin->IncrementVersion();
 			
 			PinController->Notify(ERigVMGraphNotifType::PinRenamed, InPin);
 
@@ -18515,6 +18528,7 @@ void URigVMController::RepopulatePinsOnNode(const FRigVMRegistry& Registry, cons
 				check(Pin->CPPTypeObject == nullptr);
 				Pin->CPPTypeObjectPath = NAME_None;
 				Pin->LastKnownTypeIndex = NewPinInfo->TypeIndex;
+				Pin->IncrementVersion();
 
 				Notify(ERigVMGraphNotifType::PinTypeChanged, Pin);
 			}
@@ -18978,6 +18992,7 @@ void URigVMController::ApplyPinState(URigVMPin* InPin, const FPinState& InPinSta
 					if(URigVMPin* OuterPin = Cast<URigVMPin>(Injection->GetOuter()))
 					{
 						OuterPin->InjectionInfos.Remove(Injection);
+						OuterPin->IncrementVersion();
 					}
 					RenameObject(FormerlyInjectedNode, nullptr, InPin->GetGraph());
 					DestroyObject(Injection);
@@ -19013,6 +19028,7 @@ void URigVMController::ApplyPinState(URigVMPin* InPin, const FPinState& InPinSta
 	}
 
 	SetPinExpansion(InPin, InPinState.bIsExpanded, bSetupUndoRedo);
+	InPin->IncrementVersion();
 }
 
 void URigVMController::ApplyPinStates(URigVMNode* InNode, const TMap<FString, URigVMController::FPinState>& InPinStates, const TMap<FString, FString>& InRedirectedPinPaths, bool bSetupUndoRedo)
@@ -19039,6 +19055,7 @@ void URigVMController::ApplyPinStates(URigVMNode* InNode, const TMap<FString, UR
 				if(URigVMPin* OuterPin = Cast<URigVMPin>(InjectionInfo->GetOuter()))
 				{
 					OuterPin->InjectionInfos.Remove(InjectionInfo);
+					OuterPin->IncrementVersion();
 				}
 				RenameObject(InjectionInfo->Node, nullptr, InNode->GetGraph());
 				DestroyObject(InjectionInfo);
@@ -19667,6 +19684,8 @@ bool URigVMController::FullyResolveTemplateNode(URigVMTemplateNode* InNode, int3
 	{
 		RemovePin(PinToRemove, false);
 	}
+
+	InNode->IncrementVersion();
 
 	// add missing pins
 	if(ResolvedFunction)
@@ -20654,6 +20673,7 @@ bool URigVMController::ChangePinType(URigVMPin* InPin, TRigVMTypeIndex InTypeInd
 		TemplateNode->InvalidateCache();
 	}
 
+	InPin->IncrementVersion();
 	Notify(ERigVMGraphNotifType::PinTypeChanged, InPin);
 	Notify(ERigVMGraphNotifType::PinDefaultValueChanged, InPin);
 
@@ -20954,6 +20974,7 @@ bool URigVMController::MakeExecutePin(URigVMPin* InOutPin)
 			InOutPin->LastKnownTypeIndex = RigVMTypeUtils::TypeIndex::Execute;
 		}
 		InOutPin->LastKnownCPPType = InOutPin->CPPType;
+		InOutPin->IncrementVersion();
 		return true;
 	}
 	return false;
@@ -21028,6 +21049,8 @@ void URigVMController::AddNodePin(URigVMNode* InNode, URigVMPin* InPin)
 			InPin->DefaultValueType = GetDefaultValueType(InPin, InPin->DefaultValue);
 		}
 	}
+
+	InNode->IncrementVersion();
 }
 
 void URigVMController::AddSubPin(URigVMPin* InParentPin, URigVMPin* InPin)
@@ -21035,6 +21058,7 @@ void URigVMController::AddSubPin(URigVMPin* InParentPin, URigVMPin* InPin)
 	ValidatePin(InPin);
 	checkf(!InParentPin->SubPins.Contains(InPin), TEXT("Parent pin %s already contains subpin %s"), *InParentPin->GetPathName(), *InPin->GetName());
 	InParentPin->SubPins.Add(InPin);
+	InParentPin->IncrementVersion();
 }
 
 bool URigVMController::EnsurePinValidity(URigVMPin* InPin, bool bRecursive)
@@ -21064,10 +21088,12 @@ bool URigVMController::EnsurePinValidity(URigVMPin* InPin, bool bRecursive)
 				return false;
 			}
 			InPin->CPPType = CPPType;
+			InPin->IncrementVersion();
 		}
 		else
 		{
 			InPin->CPPType = RigVMTypeUtils::PostProcessCPPType(InPin->CPPType, InPin->GetCPPTypeObject());
+			InPin->IncrementVersion();
 		}
 	}
 

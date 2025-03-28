@@ -419,6 +419,15 @@ protected:
 
 	void UpdateTraitRootPinNames();
 
+public:
+	const uint32& GetCachedValueVersion() const
+	{
+		return NodeVersion;
+	}
+
+protected:
+	void IncrementVersion();
+
 	UPROPERTY()
 	FString NodeTitle;
 
@@ -465,6 +474,8 @@ protected:
 	TMap<FString, bool> PinCategoryExpansion;
 
 	FString LastAffectedPinCategory;
+
+	uint32 NodeVersion;
 	
 private:
 

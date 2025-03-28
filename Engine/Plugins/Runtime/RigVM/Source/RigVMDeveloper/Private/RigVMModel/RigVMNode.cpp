@@ -26,11 +26,11 @@ URigVMNode::URigVMNode()
 , NodeColor(FLinearColor::White)
 , bHasBreakpoint(false)
 , bHaltedAtThisNode(false)
+, NodeVersion(0)
 #if WITH_EDITOR
 , ProfilingHash(0)
 #endif
 {
-
 }
 
 URigVMNode::~URigVMNode()
@@ -679,6 +679,11 @@ void URigVMNode::UpdateTraitRootPinNames()
 	TraitRootPinNames = NewTraitRootPinNames;
 }
 
+void URigVMNode::IncrementVersion()
+{
+	NodeVersion++;
+}
+
 bool URigVMNode::IsSelected() const
 {
 	URigVMGraph* Graph = GetGraph();
@@ -1189,6 +1194,7 @@ void URigVMNode::GetLinkedNodesRecursive(URigVMPin* InPin, bool bLookForSources,
 void URigVMNode::InvalidateCache()
 {
 	CachedOriginalPinDefaultValues.Reset();
+	IncrementVersion();
 }
 
 const TArray<int32>& URigVMNode::GetInstructionsForVM(const FRigVMExtendedExecuteContext& Context, URigVM* InVM, const FRigVMASTProxy& InProxy) const

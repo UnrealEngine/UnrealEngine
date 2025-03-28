@@ -118,14 +118,18 @@ URigVMPin::URigVMPin()
 	, CustomWidgetName(NAME_None)
 	, IndexInCategory(INDEX_NONE)
 	, BoundVariablePath_DEPRECATED()
+	, PinVersion(0)
+	, CombinedPinVersion(0)
 	, LastKnownTypeIndex(INDEX_NONE)
+	, CachedIsStringType(this)
+	, CachedDefaultValue(this)
+	, CachedCPPTypeObjectHash(this)
+	, CachedShowInDetailsPanelOnly(this)
+	, CachedPinPath(this)
+	, CachedPinPathWithNodePath(this)
+	, CachedPinCategory(this)
+	, CachedDisplayName(this)
 {
-#if UE_BUILD_DEBUG
-	if (GetNode())
-	{
-		CachedPinPath = GetPinPath();
-	}
-#endif
 }
 
 bool URigVMPin::NameEquals(const FString& InName, bool bFollowCoreRedirectors) const
@@ -183,28 +187,25 @@ bool URigVMPin::NameEquals(const FString& InName, bool bFollowCoreRedirectors) c
 
 FString URigVMPin::GetPinPath(bool bUseNodePath) const
 {
-	FString PinPath;
+	TRigVMModelCachedValue<URigVMPin, FString>& Cache = bUseNodePath ? CachedPinPathWithNodePath : CachedPinPath;
+	if(Cache.IsValid())
+	{
+		return Cache.GetValue();
+	}
+	
+	Cache.ResetCachedValue();
+	
+	if (const URigVMPin* ParentPin = GetParentPin())
+	{
+		Cache = JoinPinPath(ParentPin->GetPinPath(bUseNodePath), GetName());
+	}
+	else if (const URigVMNode* Node = GetNode())
+	{
+		Cache = JoinPinPath(Node->GetNodePath(bUseNodePath), GetName());
+	}
 
-	URigVMPin* ParentPin = GetParentPin();
-	if (ParentPin)
-	{
-		PinPath = JoinPinPath(ParentPin->GetPinPath(bUseNodePath), GetName());
-	}
-	else
-	{
-		URigVMNode* Node = GetNode();
-		if (Node != nullptr)
-		{
-			PinPath = JoinPinPath(Node->GetNodePath(bUseNodePath), GetName());
-		}
-	}
-#if UE_BUILD_DEBUG
-	if (!bUseNodePath)
-	{
-		CachedPinPath = PinPath;
-	}
-#endif
-	return PinPath;
+	static const FString EmptyPinPath;
+	return Cache.Get(EmptyPinPath);
 }
 
 FString URigVMPin::GetSubPinPath(const URigVMPin* InParentPin, bool bIncludeParentPinName) const
@@ -230,14 +231,24 @@ FString URigVMPin::GetCategory() const
 {
 	if (UserDefinedCategory.IsEmpty())
 	{
+		if(CachedPinCategory.IsValid())
+		{
+			return CachedPinCategory.GetValue();
+		}
+		
+		CachedPinCategory.ResetCachedValue();
+		
 		if(const URigVMNode* Node = GetNode())
 		{
 			const FString CategoryFromNode = Node->GetCategoryForPin(this->GetSegmentPath(true));
 			if(!CategoryFromNode.IsEmpty())
 			{
-				return CategoryFromNode;
+				CachedPinCategory = CategoryFromNode;
 			}
 		}
+
+		static const FString EmptyCategory;
+		return CachedPinCategory.Get(EmptyCategory);
 	}
 	return UserDefinedCategory;
 }
@@ -398,11 +409,17 @@ void URigVMPin::GetExposedPinChainImpl(TArray<const URigVMPin*>& OutExposedPins,
 
 FName URigVMPin::GetDisplayName() const
 {
+	if(CachedDisplayName.IsValid())
+	{
+		return CachedDisplayName.GetValue();
+	}
+
 	if (DisplayName == NAME_None)
 	{
 		if(IsArrayElement())
 		{
-			return *FString::FromInt(GetPinIndex());
+			CachedDisplayName = *FString::FromInt(GetPinIndex());
+			return CachedDisplayName.GetValue();
 		}
 		
 		if(const URigVMNode* Node = GetNode())
@@ -410,10 +427,12 @@ FName URigVMPin::GetDisplayName() const
 			const FName DisplayNameFromNode = Node->GetDisplayNameForPin(this);
 			if(!DisplayNameFromNode.IsNone())
 			{
-				return DisplayNameFromNode;
+				CachedDisplayName = DisplayNameFromNode;
+				return CachedDisplayName.GetValue();
 			}
 		}
-		return GetFName();
+		CachedDisplayName = GetFName();
+		return CachedDisplayName.GetValue();
 	}
 
 	if (InjectionInfos.Num() > 0)
@@ -432,7 +451,8 @@ FName URigVMPin::GetDisplayName() const
 			}
 		}
 
-		return *ProcessedDisplayName;
+		CachedDisplayName = *ProcessedDisplayName;
+		return CachedDisplayName.GetValue();
 	}
 
 	return DisplayName;
@@ -588,6 +608,26 @@ void URigVMPin::SetDisplayName(const FName& InDisplayName)
 	}
 }
 
+void URigVMPin::IncrementVersion(bool bAffectParentPin, bool bAffectSubPins)
+{
+	PinVersion++;
+
+	if(bAffectParentPin)
+	{
+		if(URigVMPin* ParentPin = GetParentPin())
+		{
+			ParentPin->IncrementVersion(true, false);
+		}
+	}
+	if(bAffectSubPins)
+	{
+		for(URigVMPin* SubPin : SubPins)
+		{
+			SubPin->IncrementVersion(false, true);
+		}
+	}
+}
+
 int32 URigVMPin::GetArraySize() const
 {
 	return SubPins.Num();
@@ -638,8 +678,12 @@ TRigVMTypeIndex URigVMPin::GetTypeIndex() const
 
 bool URigVMPin::IsStringType() const
 {
-	const FString ResolvedType = GetCPPType();
-	return ResolvedType.Equals(TEXT("FString")) || ResolvedType.Equals(TEXT("FName"));
+	if(!CachedIsStringType.IsValid())
+	{
+		const FString ResolvedType = GetCPPType();
+		CachedIsStringType = ResolvedType.Equals(TEXT("FString")) || ResolvedType.Equals(TEXT("FName"));
+	}
+	return CachedIsStringType.GetValue();
 }
 
 bool URigVMPin::IsExecuteContext() const
@@ -807,13 +851,19 @@ FString URigVMPin::GetDefaultValue(const URigVMPin::FPinOverride& InOverride, bo
 		return OverrideValuePtr->DefaultValue;
 	}
 
+	if(CachedDefaultValue.IsValid())
+	{
+		return CachedDefaultValue.GetValue();
+	}
+
 	if (IsArray())
 	{
 		FRigVMRegistry& Registry = FRigVMRegistry::Get();
 		const TRigVMTypeIndex ArrayType = GetTypeIndex();
 		if (!Registry.IsArrayType(ArrayType))
 		{
-			return TEXT("()");
+			CachedDefaultValue = TEXT("()"); 
+			return CachedDefaultValue.GetValue();
 		}
 		if (SubPins.Num() > 0)
 		{
@@ -823,7 +873,8 @@ FString URigVMPin::GetDefaultValue(const URigVMPin::FPinOverride& InOverride, bo
 			{
 				if (SubPin->GetTypeIndex() != ElementType)
 				{
-					return TEXT("()");
+					CachedDefaultValue = TEXT("()"); 
+					return CachedDefaultValue.GetValue();
 				}
 				FString ElementDefaultValue = SubPin->GetDefaultValue(InOverride, bAdaptValueForPinType);
 				if (SubPin->IsStringType())
@@ -835,9 +886,11 @@ FString URigVMPin::GetDefaultValue(const URigVMPin::FPinOverride& InOverride, bo
 			}
 			if (ElementDefaultValues.Num() == 0)
 			{
-				return TEXT("()");
+				CachedDefaultValue = TEXT("()"); 
+				return CachedDefaultValue.GetValue();
 			}
-			return FString::Printf(TEXT("(%s)"), *FString::Join(ElementDefaultValues, TEXT(",")));
+			CachedDefaultValue = FString::Printf(TEXT("(%s)"), *FString::Join(ElementDefaultValues, TEXT(",")));
+			return CachedDefaultValue.GetValue();
 		}
 
 		return DefaultValue.IsEmpty() ? TEXT("()") : DefaultValue;
@@ -886,7 +939,8 @@ FString URigVMPin::GetDefaultValue(const URigVMPin::FPinOverride& InOverride, bo
 					URigVMController::OverrideDefaultValueMember(SubPin->GetName(), MemberDefaultValue, FinalDefaultValue);
 				}
 
-				return !FinalDefaultValue.IsEmpty() ? FinalDefaultValue : EmptyStructDefaultValue;
+				CachedDefaultValue = !FinalDefaultValue.IsEmpty() ? FinalDefaultValue : EmptyStructDefaultValue;
+				return CachedDefaultValue.GetValue();
 			}
 		}
 
@@ -907,7 +961,8 @@ FString URigVMPin::GetDefaultValue(const URigVMPin::FPinOverride& InOverride, bo
 					const FQuat Quat = FQuat::MakeFromRotator(Rotator);
 					FString AdaptedDefaultValue;	
 					TBaseStructure<FQuat>::Get()->ExportText(AdaptedDefaultValue, &Quat, &Quat, nullptr, PPF_None, nullptr);
-					return AdaptedDefaultValue;
+					CachedDefaultValue = AdaptedDefaultValue;
+					return CachedDefaultValue.GetValue();
 				}
 			}
 		}
@@ -924,7 +979,8 @@ FString URigVMPin::GetDefaultValue(const URigVMPin::FPinOverride& InOverride, bo
 		// This default value is used during URigVMCompiler::FindOrAddRegister(...)
 		// Thus in this block, we have to return something like 0.0 instead of empty string
 
-		return URigVMController::GetPinInitialDefaultValue(this);
+		CachedDefaultValue = URigVMController::GetPinInitialDefaultValue(this);
+		return CachedDefaultValue.GetValue();
 	}
 
 	return DefaultValue;
@@ -1519,6 +1575,12 @@ bool URigVMPin::CanBeBoundToVariable(const FRigVMExternalVariable& InExternalVar
 
 bool URigVMPin::ShowInDetailsPanelOnly() const
 {
+	if(CachedShowInDetailsPanelOnly.IsValid())
+	{
+		return CachedShowInDetailsPanelOnly.GetValue();
+	}
+	CachedShowInDetailsPanelOnly.ResetCachedValue();
+
 #if WITH_EDITOR
 	if (GetParentPin() == nullptr)
 	{
@@ -1530,7 +1592,7 @@ bool URigVMPin::ShowInDetailsPanelOnly() const
 				{
 					if (Property->HasMetaData(FRigVMStruct::DetailsOnlyMetaName))
 					{
-						return true;
+						CachedShowInDetailsPanelOnly = true;
 					}
 				}
 			}
@@ -1539,12 +1601,14 @@ bool URigVMPin::ShowInDetailsPanelOnly() const
 		{
 			if(const FRigVMTemplate* Template = TemplateNode->GetTemplate())
 			{
-				return !Template->GetArgumentMetaData(GetFName(), FRigVMStruct::DetailsOnlyMetaName).IsEmpty();
+				CachedShowInDetailsPanelOnly = !Template->GetArgumentMetaData(GetFName(), FRigVMStruct::DetailsOnlyMetaName).IsEmpty();
 			}
 		}
 	}
 #endif
-	return false;
+
+	static constexpr bool bShowOnlyInDetailsPanel = false;
+	return CachedShowInDetailsPanelOnly.Get(bShowOnlyInDetailsPanel); 
 }
 
 // Returns nullptr external variable matching this description
@@ -1657,8 +1721,34 @@ UScriptStruct* URigVMPin::GetTraitScriptStruct() const
 	return nullptr;
 }
 
+const uint32& URigVMPin::GetNodeCachedValueVersion() const
+{
+	if(const URigVMNode* Node = GetNode())
+	{
+		return Node->GetCachedValueVersion();
+	}
+	static constexpr uint32 InvalidVersion = 0;
+	return InvalidVersion;
+}
+
+const uint32& URigVMPin::GetCachedValueVersion() const
+{
+	CombinedPinVersion = HashCombine(GetNodeCachedValueVersion(), PinVersion);
+	return CombinedPinVersion;
+}
+
 void URigVMPin::UpdateTypeInformationIfRequired() const
 {
+	const uint32 CPPTypeObjectHash = GetTypeHash(CPPTypeObject);
+	if(CachedCPPTypeObjectHash.IsValid())
+	{
+		if(CachedCPPTypeObjectHash == CPPTypeObjectHash)
+		{
+			return;
+		}
+	}
+	CachedCPPTypeObjectHash = CPPTypeObjectHash;
+	
 	if (CPPTypeObject == nullptr)
 	{
 		if (CPPTypeObjectPath != NAME_None)
