@@ -403,6 +403,11 @@ void FXmlArchiveOutputFormatter::Serialize(bool& Value)
 	Impl->SetValue(Value);
 }
 
+void FXmlArchiveOutputFormatter::Serialize(UTF32CHAR& Value)
+{
+	Impl->SetValue(*(uint32*)&Value);
+}
+
 void FXmlArchiveOutputFormatter::Serialize(FString& Value)
 {
 	Impl->SetValue(*Value);

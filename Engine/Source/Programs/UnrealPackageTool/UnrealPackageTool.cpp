@@ -607,6 +607,10 @@ public:
 	{
 		GetValueBuffer() << (Value ? UTF8TEXTVIEW("true") : UTF8TEXTVIEW("false"));
 	}
+	virtual void Serialize(UTF32CHAR& Value) override
+	{
+		GetValueBuffer() << Value;
+	}
 	virtual void Serialize(FString& Value) override
 	{
 		if (LooksLikeBinary(FStringView(Value)))

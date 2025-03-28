@@ -746,6 +746,15 @@ void FXmlArchiveInputFormatter::Serialize(bool& Value)
 	}
 }
 
+void FXmlArchiveInputFormatter::Serialize(UTF32CHAR& Value)
+{
+	const pugi::xml_attribute Attrib = Impl->GetValueAttrib();
+	if (!Attrib.empty())
+	{
+		Value = Attrib.as_uint();
+	}
+}
+
 void FXmlArchiveInputFormatter::Serialize(FString& Value)
 {
 	const pugi::xml_attribute Attrib = Impl->GetValueAttrib();

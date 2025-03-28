@@ -452,6 +452,11 @@ void FJsonStringifyStructuredArchive::Serialize(bool& Value)
 	WriteValue(LexToString(Value));
 }
 
+void FJsonStringifyStructuredArchive::Serialize(UTF32CHAR& Value)
+{
+	WriteValue(LexToString(*(uint32*)&Value));
+}
+
 void FJsonStringifyStructuredArchive::Serialize(FString& Value)
 {
 	// Insert a "String:" prefix to prevent incorrect interpretation as another explicit type

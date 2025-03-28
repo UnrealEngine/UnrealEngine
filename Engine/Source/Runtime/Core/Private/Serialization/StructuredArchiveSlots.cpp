@@ -239,6 +239,13 @@ void FStructuredArchiveSlot::operator<< (bool& Value)
 	StructuredArchive.LeaveSlot();
 }
 
+void FStructuredArchiveSlot::operator<< (UTF32CHAR& Value)
+{
+	StructuredArchive.EnterSlot(*this);
+	StructuredArchive.Formatter.Serialize(Value);
+	StructuredArchive.LeaveSlot();
+}
+
 void FStructuredArchiveSlot::operator<< (FString& Value)
 {
 	StructuredArchive.EnterSlot(*this);

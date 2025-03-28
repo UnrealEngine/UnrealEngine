@@ -67,6 +67,7 @@ public:
 	CORE_API virtual void Serialize(float& Value) override;
 	CORE_API virtual void Serialize(double& Value) override;
 	CORE_API virtual void Serialize(bool& Value) override;
+	CORE_API virtual void Serialize(UTF32CHAR& Value) override;
 	CORE_API virtual void Serialize(FString& Value) override;
 	CORE_API virtual void Serialize(FName& Value) override;
 	CORE_API virtual void Serialize(UObject*& Value) override;
@@ -257,6 +258,11 @@ inline void FBinaryArchiveFormatter::Serialize(double& Value)
 }
 
 inline void FBinaryArchiveFormatter::Serialize(bool& Value)
+{
+	Inner << Value;
+}
+
+inline void FBinaryArchiveFormatter::Serialize(UTF32CHAR& Value)
 {
 	Inner << Value;
 }

@@ -1080,7 +1080,7 @@ typedef FPlatformTypes::CHAR16		UCS2CHAR;
 /// A 16-bit character containing a UTF16 (Unicode, 16-bit, variable-width) code unit.
 typedef FPlatformTypes::CHAR16		UTF16CHAR;
 /// A 32-bit character containing a UTF32 (Unicode, 32-bit, fixed-width) code unit.
-typedef FPlatformTypes::CHAR32		UTF32CHAR;
+typedef FPlatformTypes::UTF32CHAR	UTF32CHAR;
 
 /// An unsigned integer the same size as a pointer
 typedef FPlatformTypes::UPTRINT UPTRINT;

@@ -85,6 +85,7 @@ public:
 	COREUOBJECT_API virtual void Serialize(float& Value) override;
 	COREUOBJECT_API virtual void Serialize(double& Value) override;
 	COREUOBJECT_API virtual void Serialize(bool& Value) override;
+	COREUOBJECT_API virtual void Serialize(UTF32CHAR& Value) override;
 	COREUOBJECT_API virtual void Serialize(FString& Value) override;
 	COREUOBJECT_API virtual void Serialize(FName& Value) override;
 	COREUOBJECT_API virtual void Serialize(UObject*& Value) override;

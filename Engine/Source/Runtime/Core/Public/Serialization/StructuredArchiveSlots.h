@@ -64,6 +64,7 @@ public:
 	CORE_API void operator << (float& Value);
 	CORE_API void operator << (double& Value);
 	CORE_API void operator << (bool& Value);
+	CORE_API void operator << (UTF32CHAR& Value);
 	CORE_API void operator << (FString& Value);
 	CORE_API void operator << (FName& Value);
 	CORE_API void operator << (UObject*& Value);
@@ -293,6 +294,11 @@ FORCEINLINE_DEBUGGABLE void operator<<(FStructuredArchiveSlot Slot, TArray<uint8
 	}
 
 	FORCEINLINE void FStructuredArchiveSlot::operator<< (uint32& Value)
+	{
+		UE::StructuredArchive::Private::GetFormatterImpl(StructuredArchive).Serialize(Value);
+	}
+
+	FORCEINLINE void FStructuredArchiveSlot::operator<< (UTF32CHAR& Value)
 	{
 		UE::StructuredArchive::Private::GetFormatterImpl(StructuredArchive).Serialize(Value);
 	}

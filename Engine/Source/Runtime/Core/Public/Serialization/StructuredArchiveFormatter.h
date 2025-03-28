@@ -106,6 +106,7 @@ public:
 	virtual void Serialize(float& Value) = 0;
 	virtual void Serialize(double& Value) = 0;
 	virtual void Serialize(bool& Value) = 0;
+	virtual void Serialize(UTF32CHAR& Value) = 0;
 	virtual void Serialize(FString& Value) = 0;
 	virtual void Serialize(FName& Value) = 0;
 	virtual void Serialize(UObject*& Value) = 0;

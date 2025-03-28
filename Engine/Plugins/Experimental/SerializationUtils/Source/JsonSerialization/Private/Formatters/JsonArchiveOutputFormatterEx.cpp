@@ -330,6 +330,11 @@ void FJsonArchiveOutputFormatterEx::Serialize(bool& Value)
 	WriteValue(LexToString(Value));
 }
 
+void FJsonArchiveOutputFormatterEx::Serialize(UTF32CHAR& Value)
+{
+	WriteValue(LexToString(*(uint32*)&Value));
+}
+
 void FJsonArchiveOutputFormatterEx::Serialize(FString& Value)
 {
 	// Insert a "String:" prefix to prevent incorrect interpretation as another explicit type

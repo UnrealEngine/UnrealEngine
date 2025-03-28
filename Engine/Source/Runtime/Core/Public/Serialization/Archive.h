@@ -1386,6 +1386,23 @@ public:
 	}
 
 	/**
+	 * Serializes a UTF32CHAR value from or into an archive.
+	 *
+	 * @param Ar The archive to serialize from or to.
+	 * @param Value The value to serialize.
+	 */
+	FORCEINLINE friend FArchive& operator<<(FArchive& Ar, UTF32CHAR& Value)
+	{
+#if DEVIRTUALIZE_FLinkerLoad_Serialize
+		if (!Ar.FastPathLoad<sizeof(Value)>(&Value))
+#endif
+		{
+			Ar.ByteOrderSerialize(&Value, sizeof(Value));
+		}
+		return Ar;
+	}
+
+	/**
 	 * Serializes an unsigned 8-bit integer value from or into an archive.
 	 *
 	 * @param Ar The archive to serialize from or to.
