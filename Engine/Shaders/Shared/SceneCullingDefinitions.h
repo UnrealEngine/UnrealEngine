@@ -55,21 +55,12 @@ struct FCellBlockData
 /**
  * Represent one item of work for the hierarchical culling stage, linking a cell to either a group of views (main-pass) or a singlular view (post-pass).
  */
-struct FCellDraw
+struct FCellChunkDraw
 {
-	uint CellId;
+	uint ItemChunksOffset;
 	uint ViewGroupId;
 };
 
-/**
- * Represent one item of work for the post-pass of the hierarchical culling stage.
- */
-struct FOccludedCellDraw
-{
-	FCellDraw CellDraw;
-	uint OccludedViewMask;
-	uint Pad;
-};
 /**
  * Represents a group of views, e.g., for a clipmap or point light, or anything else really that share the same broad-phase culling result.
  * Wrt mip-views, there is no explicit handling in the hierarchical culling stage, as they are expected to come in a compact range (post view compaction)
@@ -89,15 +80,23 @@ struct FInstanceCullingGroupWork
 	uint ViewGroupId;
 	uint PackedItemChunkDesc;
 	uint ActiveViewMask; // Up to 32 active views in the group (NOTE: this may overflow for example if all mip levels were mapped at the same time on a point light, 48 mips)
-	uint Pad;
 };
 
 /**
  */
-struct FPackedCellAttributes
+struct FPackedChunkAttributes
 {
 	uint2 Aabb;
 	float2 InstanceDrawDistanceMinMaxSquared;
+};
+
+/**
+ */
+struct FOccludedChunkDraw
+{
+	uint ViewGroupId;
+	uint OccludedViewMask;
+	uint ChunkId;
 };
 
 #ifdef __cplusplus
@@ -106,10 +105,10 @@ struct FPackedCellAttributes
 using FCellHeader = UE::HLSL::FCellHeader;
 using FPackedCellHeader = UE::HLSL::FPackedCellHeader;
 using FCellBlockData = UE::HLSL::FCellBlockData;
-using FCellDraw = UE::HLSL::FCellDraw;
-using FOccludedCellDraw = UE::HLSL::FOccludedCellDraw;
+using FCellChunkDraw = UE::HLSL::FCellChunkDraw;
 using FViewDrawGroup = UE::HLSL::FViewDrawGroup;
 using FInstanceCullingGroupWork = UE::HLSL::FInstanceCullingGroupWork;
-using FPackedCellAttributes = UE::HLSL::FPackedCellAttributes;
+using FPackedChunkAttributes = UE::HLSL::FPackedChunkAttributes;
+using FOccludedChunkDraw = UE::HLSL::FOccludedChunkDraw;
 
 #endif

@@ -8,6 +8,7 @@
 #include "../WaveOpUtil.ush"
 #include "../ComputeShaderUtils.ush"
 #include "../SceneCulling/SceneCulling.ush"
+#include "../WorkGroupLoadBalancer.ush"
 
 #include "NaniteCullingCommon.ush"
 #include "NaniteCulling.ush"
@@ -18,20 +19,22 @@
 RWStructuredBuffer<FNaniteStats>		OutStatsBuffer;
 #endif
 
-// Occluded cells fed back to post-pass.
-RWStructuredBuffer<FOccludedCellDraw> OutOccludedCells;
-RWBuffer<uint> OutOccludedCellArgs;
+// Occluded chunks fed back to post-pass.
+RWStructuredBuffer<FOccludedChunkDraw> OutOccludedChunkDraws;
+RWBuffer<uint> OutOccludedChunkArgs;
 
-void WriteOccludedCell(FCellDraw InCellDraw, uint OccludedViewMask)
+
+void WriteOccludedChunk(uint ChunkId, uint ViewGroupId, uint OccludedViewMask)
 {
-	uint OccludedCellOffset = 0;
-	WaveInterlockedAddScalarInGroups(OutOccludedCellArgs[3], OutOccludedCellArgs[0], 64, 1, OccludedCellOffset);
+	uint OccludedChunkOffset = 0;
+	WaveInterlockedAddScalarInGroups(OutOccludedChunkArgs[3], OutOccludedChunkArgs[0], 64, 1, OccludedChunkOffset);
 
-	FOccludedCellDraw OccCellDraw;
-	OccCellDraw.CellDraw = InCellDraw;
-	OccCellDraw.OccludedViewMask = OccludedViewMask;
-	OccCellDraw.Pad = 0;
-	OutOccludedCells[OccludedCellOffset] = OccCellDraw;
+	FOccludedChunkDraw OccDraw;
+	OccDraw.ViewGroupId = ViewGroupId;
+	OccDraw.OccludedViewMask = OccludedViewMask;
+	OccDraw.ChunkId = ChunkId;
+
+	OutOccludedChunkDraws[OccludedChunkOffset] = OccDraw;
 }
 
 StructuredBuffer<FViewDrawGroup> InViewDrawRanges;
@@ -45,262 +48,7 @@ RWStructuredBuffer<FInstanceCullingGroupWork> OutInstanceWorkGroups;
 RWBuffer<uint> OutInstanceWorkArgs;
 uint MaxInstanceWorkGroups;
 
-void AppendInstanceCullingWorkGroups(uint ItemChunksOffset, uint NumItemChunks, uint ViewGroupId, uint ActiveViewMask)
-{
-	uint InstanceGroupsStartOutOffset = 0;
-	WaveInterlockedAdd_(OutInstanceWorkArgs[0], NumItemChunks, InstanceGroupsStartOutOffset);
-
-	// TODO: stats?
-#if 0// DEBUG_FLAGS
-	if ((RenderFlags & NANITE_RENDER_FLAG_WRITE_STATS) != 0u)
-	{
-#if CULLING_PASS == CULLING_PASS_OCCLUSION_POST
-		WaveInterlockedAddScalar( OutStatsBuffer[0].NumPostCellsPostCull, 1 );
-#else
-		WaveInterlockedAddScalar( OutStatsBuffer[0].NumMainCellsPostCull, 1 );
-#endif
-	}
-#endif
-	// Clamp the number of item groups to buffer size.
-	uint NumToOutput = min(NumItemChunks, uint(max(0, int(MaxInstanceWorkGroups) - int(InstanceGroupsStartOutOffset))));
-
-	for (uint Index = 0u; Index < NumToOutput; ++Index)
-	{
-		uint PackedItemChunkDesc = InstanceHierarchyItemChunks[ItemChunksOffset + Index];
-
-		FInstanceCullingGroupWork InstanceCullingGroupWork;
-		InstanceCullingGroupWork.ViewGroupId = ViewGroupId;
-		InstanceCullingGroupWork.PackedItemChunkDesc = PackedItemChunkDesc;
-		InstanceCullingGroupWork.ActiveViewMask = ActiveViewMask;
-		InstanceCullingGroupWork.Pad = 0;
-
-		OutInstanceWorkGroups[InstanceGroupsStartOutOffset + Index] = InstanceCullingGroupWork;
-	}
-}
-
-/**
- * Helper to perform conservative draw distance culling for chunks.
- * Simplifies the testing by using the distance to the cell rather than individual chunks, as this gets the majority of the benefit.
- */
-struct FChunkCull
-{
-	float MinTestDistSq;
-	float MaxTestDistSq;
-
-	bool DistanceConservative(uint ChunkId)
-	{
-		FInstanceCellAttributes ChunkAttributes = UnpackInstanceCellAttributes(ExplicitChunkBounds[ChunkId]);
-
-		if ( ChunkAttributes.InstanceDrawDistanceMinMaxSquared.x < ChunkAttributes.InstanceDrawDistanceMinMaxSquared.y )
-		{
-			return MinTestDistSq >= ChunkAttributes.InstanceDrawDistanceMinMaxSquared.x 
-				&& MaxTestDistSq <= ChunkAttributes.InstanceDrawDistanceMinMaxSquared.y;
-		}
-		return true;
-	}
-};
-
-void AppendInstanceCullingWorkGroupsDistanceCulled(uint ItemChunksOffset, uint NumItemChunks, uint ViewGroupId, uint ActiveViewMask, FChunkCull ChunkCull)
-{
-	uint NumVisibleChunks = 0u;
-	for (uint Index = 0u; Index < NumItemChunks; ++Index)
-	{
-		if (ChunkCull.DistanceConservative(ItemChunksOffset + Index))
-		{
-			++NumVisibleChunks;
-		}
-	}
-
-	if (NumVisibleChunks == 0u)
-	{
-		return;
-	}
-
-	uint InstanceGroupsStartOutOffset = 0;
-	WaveInterlockedAdd_(OutInstanceWorkArgs[0], NumVisibleChunks, InstanceGroupsStartOutOffset);
-
-	// TODO: stats?
-#if 0// DEBUG_FLAGS
-	if ((RenderFlags & NANITE_RENDER_FLAG_WRITE_STATS) != 0u)
-	{
-#if CULLING_PASS == CULLING_PASS_OCCLUSION_POST
-		WaveInterlockedAddScalar( OutStatsBuffer[0].NumPostCellsPostCull, 1 );
-#else
-		WaveInterlockedAddScalar( OutStatsBuffer[0].NumMainCellsPostCull, 1 );
-#endif
-	}
-#endif
-	// Clamp the number of item groups to buffer size.
-	uint NumToOutput = min(NumVisibleChunks, uint(max(0, int(MaxInstanceWorkGroups) - int(InstanceGroupsStartOutOffset))));
-	uint WriteOffset = 0u;
-	for (uint Index = 0u; Index < NumItemChunks; ++Index)
-	{
-		if (WriteOffset < NumToOutput && ChunkCull.DistanceConservative(ItemChunksOffset + Index))
-		{
-			uint PackedItemChunkDesc = InstanceHierarchyItemChunks[ItemChunksOffset + Index];
-
-			FInstanceCullingGroupWork InstanceCullingGroupWork;
-			InstanceCullingGroupWork.ViewGroupId = ViewGroupId;
-			InstanceCullingGroupWork.PackedItemChunkDesc = PackedItemChunkDesc;
-			InstanceCullingGroupWork.ActiveViewMask = ActiveViewMask;
-			InstanceCullingGroupWork.Pad = 0;
-
-			OutInstanceWorkGroups[InstanceGroupsStartOutOffset + WriteOffset] = InstanceCullingGroupWork;
-			++WriteOffset;
-		}
-	}
-}
-
-Buffer<uint> InOccludedCellArgs;
-#if CULLING_PASS == CULLING_PASS_OCCLUSION_POST
-StructuredBuffer<FOccludedCellDraw> InOccludedCellDraws;
-#else
-StructuredBuffer<FCellDraw> InCellDraws;
-#endif
-
-uint NumCellDraws;
-
-[numthreads(64, 1, 1)]
-void HierarchyCellInstanceCull(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_GroupIndex)
-{
-	const uint DispatchIndex = GetUnWrappedDispatchThreadId(GroupId, GroupIndex, 64);
-
-#if CULLING_PASS == CULLING_PASS_OCCLUSION_POST
-	uint NumCellDrawsLocal = InOccludedCellArgs[3];
-#else
-	uint NumCellDrawsLocal = NumCellDraws;
-#endif
-
-#if DEBUG_FLAGS
-	if ((RenderFlags & NANITE_RENDER_FLAG_WRITE_STATS) != 0u && DispatchIndex == 0)
-	{
-#if CULLING_PASS == CULLING_PASS_OCCLUSION_POST
-		OutStatsBuffer[0].NumPostHierarchyCellsPreCull = NumCellDrawsLocal;
-#else
-		OutStatsBuffer[0].NumMainHierarchyCellsPreCull = NumCellDrawsLocal;
-#endif
-	}
-#endif
-
-	if (DispatchIndex < NumCellDrawsLocal)
-	{
-#if CULLING_PASS == CULLING_PASS_OCCLUSION_POST
-		FOccludedCellDraw OccludedCellDraw = InOccludedCellDraws[DispatchIndex];
-		FCellDraw CellDraw = OccludedCellDraw.CellDraw;
-		const uint InOccludedViewMask = OccludedCellDraw.OccludedViewMask;
-#else
-		FCellDraw CellDraw = InCellDraws[DispatchIndex];
-#endif
-		FViewDrawGroup ViewDrawGroup = InViewDrawRanges[CellDraw.ViewGroupId];
-		FSceneHiearchyCellData CellData = GetSceneHiearchyCellData(CellDraw.CellId);
-
-#if CULLING_PASS == CULLING_PASS_OCCLUSION_MAIN
-		uint OutOccludedViewMask = 0U;
-#endif
-		uint ActiveViewMask = 0U;
-		// Wrt mip views - views, there is no explicit handling here: they are expected to come in a compact range (post view compaction, or from host for non-VSM draws)
-		for (uint ViewIndex = 0; ViewIndex < ViewDrawGroup.NumViews; ++ViewIndex)
-		{
-#if CULLING_PASS == CULLING_PASS_OCCLUSION_POST
-			// TODO: loop over set bits instead!
-			if ((InOccludedViewMask & (1U << ViewIndex)) == 0U)
-			{
-				continue;
-			}
-#endif
-			uint ViewId = ViewDrawGroup.FirstView + ViewIndex;
-
-			FNaniteView NaniteView = GetNaniteView(ViewId);
-
-			// Depth clipping should only be disabled with orthographic projections
-			const bool bIsOrtho = IsOrthoProjection(NaniteView.ViewToClip);
-			const bool bNearClip = (NaniteView.Flags & NANITE_VIEW_FLAG_NEAR_CLIP) != 0u;
-			const bool bViewHZB = (NaniteView.Flags & NANITE_VIEW_FLAG_HZBTEST) != 0u;
-			const bool bIsViewUncached = (NaniteView.Flags & NANITE_VIEW_FLAG_UNCACHED) != 0u;
-
-			// TODO: Move out of the loop, logically all views in a group should share the preview translation
-			// TODO: Make the view compaction pull this data out of the view and store with the group?
-			float4x4 LocalToTranslatedWorld = MakeTranslationMatrix(DFFastToTranslatedWorld(CellData.BlockData.WorldPos, NaniteView.PreViewTranslation));
-			float4x4 PrevLocalToTranslatedWorld = MakeTranslationMatrix(DFFastToTranslatedWorld(CellData.BlockData.WorldPos, NaniteView.PrevPreViewTranslation));
-
-			FBoxCull Cull;
-			Cull.Init(NaniteView, CellData.LocalBoundsCenter, CellData.LocalBoundsExtent, float4(1.0f, 1.0f, 1.0f, 1.0f), LocalToTranslatedWorld, PrevLocalToTranslatedWorld);
-			if (CULLING_PASS == CULLING_PASS_OCCLUSION_POST)
-			{
-				Cull.bSkipCullFrustum = true;
-				Cull.bSkipCullGlobalClipPlane = true;
-			}
-
-#if CULLING_PASS == CULLING_PASS_OCCLUSION_MAIN
-			Cull.DistanceConservative(CellData.bHasDrawDistance, CellData.InstanceDrawDistanceMinMaxSquared.x, CellData.InstanceDrawDistanceMinMaxSquared.y);
-			Cull.GlobalClipPlane();
-#endif
-			BRANCH
-            if( Cull.bIsVisible )
-            {
-#if VIRTUAL_TEXTURE_TARGET
-                Cull.PageFlagMask = VSM_FLAG_ANY_UNCACHED;
-				Cull.bUseStaticOcclusion = true;
-#endif
-				// Note: bClampToPageLevel == true means we might test rather large footprints in the HZB, leading to load imbalance
-				// TODO: rebalance the work in the workgroup? Spawn more work groups / cell? Implement the top (virtual space) HZB hierarchy?
-				const bool bClampToPageLevel = false;
-                Cull.FrustumHZB( bClampToPageLevel );
-            }
-
-#if CULLING_PASS == CULLING_PASS_OCCLUSION_MAIN
-			if( Cull.bWasOccluded )
-			{
-				OutOccludedViewMask |= 1U << ViewIndex;
-			}
-#endif
-
-			if( Cull.bIsVisible && !Cull.bWasOccluded )
-			{
-				ActiveViewMask |= 1U << ViewIndex;
-			}
-		}
-#if CULLING_PASS == CULLING_PASS_OCCLUSION_MAIN
-		if( OutOccludedViewMask != 0u)
-		{
-			WriteOccludedCell(CellDraw, OutOccludedViewMask);
-		}
-#endif
-		if (ActiveViewMask != 0u)
-		{
-			FCellHeader CellHeader = GetCellHeader(CellDraw.CellId);
-
-#if CULLING_PASS == CULLING_PASS_OCCLUSION_MAIN
-			if (bCullChunkViewDistance)
-			{
-				// Note: similarly we may use the first view above to optimize this test for all views. The distance should be invariant within a group.
-				FNaniteView FirstNaniteView = GetNaniteView(ViewDrawGroup.FirstView);
-				float4x4 LocalToTranslatedWorld = MakeTranslationMatrix(DFFastToTranslatedWorld(CellData.BlockData.WorldPos, FirstNaniteView.PreViewTranslation));
-				const float3 CenterTranslatedWorld = mul( float4( CellData.LocalBoundsCenter, 1.0f ), LocalToTranslatedWorld ).xyz;
-				const float Radius = length(CellData.LocalBoundsExtent);
-				const float DrawDist = length( CenterTranslatedWorld - FirstNaniteView.CullingViewOriginTranslatedWorld);
-
-				FChunkCull ChunkCull;
-				ChunkCull.MinTestDistSq = Square(DrawDist + Radius);
-				ChunkCull.MaxTestDistSq = Square(DrawDist - Radius);
-
-				AppendInstanceCullingWorkGroupsDistanceCulled(CellHeader.ItemChunksOffset, CellHeader.NumItemChunks, CellDraw.ViewGroupId, ActiveViewMask, ChunkCull);
-			}
-			else
-#endif
-			{
-				AppendInstanceCullingWorkGroups(CellHeader.ItemChunksOffset, CellHeader.NumItemChunks, CellDraw.ViewGroupId, ActiveViewMask);
-			}
-		}
-	}
-}
-
-// Store the uncullable in the regular cell draw array, at the end.
-uint NumViewDrawGroups;
-uint UncullableItemChunksOffset;
-uint UncullableNumItemChunks;
-
-void AppendInstanceCullingWorkGroup(uint ItemChunksOffset, uint ViewGroupId, uint ActiveViewMask)
+bool AppendInstanceCullingWorkGroup(uint ItemChunksOffset, uint ViewGroupId, uint ActiveViewMask)
 {
 	uint InstanceGroupsOutOffset = 0;
 	WaveInterlockedAddScalar_(OutInstanceWorkArgs[0], 1u, InstanceGroupsOutOffset);
@@ -313,11 +61,201 @@ void AppendInstanceCullingWorkGroup(uint ItemChunksOffset, uint ViewGroupId, uin
 		InstanceCullingGroupWork.ViewGroupId = ViewGroupId;
 		InstanceCullingGroupWork.PackedItemChunkDesc = PackedItemChunkDesc;
 		InstanceCullingGroupWork.ActiveViewMask = ActiveViewMask;
-		InstanceCullingGroupWork.Pad = 0;
 
 		OutInstanceWorkGroups[InstanceGroupsOutOffset] = InstanceCullingGroupWork;
+
+		return true;
+	}
+	return false;
+}
+
+#if CULLING_PASS == CULLING_PASS_OCCLUSION_POST
+Buffer<uint> InOccludedChunkArgs;
+StructuredBuffer<FOccludedChunkDraw> InOccludedChunkDraws;
+#else
+uint NumAllocatedChunks;
+StructuredBuffer<FCellChunkDraw> ParentInfoBuffer;
+StructuredBuffer<uint> InGroupIds;
+uint NumGroupIds;
+uint NumParentInfos;
+#endif
+
+void ProcessChunk(uint ChunkId, uint ViewGroupId, uint InOccludedViewMask)
+{
+	FViewDrawGroup ViewDrawGroup = InViewDrawRanges[ViewGroupId];
+
+	FSceneHiearchyCellData CellData = GetSceneHiearchyCellData(ExplicitChunkCellIds[ChunkId]);
+
+	const float LevelCellSize = CellData.BlockData.LevelCellSize;
+	FInstanceChunkAttributes ChunkAttributes = UnpackInstanceChunkAttributes(ExplicitChunkBounds[ChunkId], LevelCellSize * 2.0f, LevelCellSize * 0.5f);
+
+	FAabb CellRelativeBounds = ChunkAttributes.Aabb;
+	float3 ImplicitBoundsMin = float3(CellData.LocalCellCoord) * LevelCellSize - (LevelCellSize * 0.5f).xxx;
+	float3 LocalBoundsCenter = (CellRelativeBounds.Min + CellRelativeBounds.Max) * 0.5f + ImplicitBoundsMin;
+	float3 LocalBoundsExtent = (CellRelativeBounds.Max - CellRelativeBounds.Min) * 0.5f;
+	float2 InstanceDrawDistanceMinMaxSquared = ChunkAttributes.InstanceDrawDistanceMinMaxSquared;
+	bool bHasDrawDistance = InstanceDrawDistanceMinMaxSquared.x < InstanceDrawDistanceMinMaxSquared.y;
+
+#if CULLING_PASS == CULLING_PASS_OCCLUSION_MAIN
+	uint OutOccludedViewMask = 0U;
+#endif
+	uint ActiveViewMask = 0U;
+	// Wrt mip views - views, there is no explicit handling here: they are expected to come in a compact range (post view compaction, or from host for non-VSM draws)
+	for (uint ViewIndex = 0; ViewIndex < ViewDrawGroup.NumViews; ++ViewIndex)
+	{
+#if CULLING_PASS == CULLING_PASS_OCCLUSION_POST
+		// TODO: loop over set bits instead!
+		if ((InOccludedViewMask & (1U << ViewIndex)) == 0U)
+		{
+			continue;
+		}
+#endif
+		uint ViewId = ViewDrawGroup.FirstView + ViewIndex;
+
+		FNaniteView NaniteView = GetNaniteView(ViewId);
+
+		// Depth clipping should only be disabled with orthographic projections
+		const bool bIsOrtho = IsOrthoProjection(NaniteView.ViewToClip);
+		const bool bNearClip = (NaniteView.Flags & NANITE_VIEW_FLAG_NEAR_CLIP) != 0u;
+		const bool bViewHZB = (NaniteView.Flags & NANITE_VIEW_FLAG_HZBTEST) != 0u;
+		const bool bIsViewUncached = (NaniteView.Flags & NANITE_VIEW_FLAG_UNCACHED) != 0u;
+
+		// TODO: Move out of the loop, logically all views in a group should share the preview translation
+		// TODO: Make the view compaction pull this data out of the view and store with the group?
+		float4x4 LocalToTranslatedWorld = MakeTranslationMatrix(DFFastToTranslatedWorld(CellData.BlockData.WorldPos, NaniteView.PreViewTranslation));
+		float4x4 PrevLocalToTranslatedWorld = MakeTranslationMatrix(DFFastToTranslatedWorld(CellData.BlockData.WorldPos, NaniteView.PrevPreViewTranslation));
+
+		FBoxCull Cull;
+		Cull.Init(NaniteView, LocalBoundsCenter, LocalBoundsExtent, float4(1.0f, 1.0f, 1.0f, 1.0f), LocalToTranslatedWorld, PrevLocalToTranslatedWorld);
+		if (CULLING_PASS == CULLING_PASS_OCCLUSION_POST)
+		{
+			Cull.bSkipCullFrustum = true;
+			Cull.bSkipCullGlobalClipPlane = true;
+		}
+
+#if CULLING_PASS == CULLING_PASS_OCCLUSION_MAIN
+		Cull.DistanceConservative(bHasDrawDistance, InstanceDrawDistanceMinMaxSquared.x, InstanceDrawDistanceMinMaxSquared.y);
+		Cull.GlobalClipPlane();
+#endif
+		BRANCH
+        if( Cull.bIsVisible )
+        {
+#if VIRTUAL_TEXTURE_TARGET
+            Cull.PageFlagMask = VSM_FLAG_ANY_UNCACHED;
+			Cull.bUseStaticOcclusion = true;
+#endif
+			// Note: bClampToPageLevel == true means we might test rather large footprints in the HZB, leading to load imbalance
+			// TODO: rebalance the work in the workgroup? Spawn more work groups / cell? Implement the top (virtual space) HZB hierarchy?
+			const bool bClampToPageLevel = false;
+            Cull.FrustumHZB( bClampToPageLevel );
+        }
+
+#if CULLING_PASS == CULLING_PASS_OCCLUSION_MAIN
+		if( Cull.bWasOccluded )
+		{
+			OutOccludedViewMask |= 1U << ViewIndex;
+		}
+#endif
+		if( Cull.bIsVisible && !Cull.bWasOccluded )
+		{
+			ActiveViewMask |= 1U << ViewIndex;
+		}
+	}
+
+#if CULLING_PASS == CULLING_PASS_OCCLUSION_MAIN
+	if( OutOccludedViewMask != 0u)
+	{
+		WriteOccludedChunk(ChunkId, ViewGroupId, OutOccludedViewMask);
+	}
+#endif
+	if (ActiveViewMask != 0u)
+	{
+		AppendInstanceCullingWorkGroup(ChunkId, ViewGroupId, ActiveViewMask);
 	}
 }
+
+#ifdef InstanceHierarchyCellChunkCull_CS
+
+[numthreads(64, 1, 1)]
+void InstanceHierarchyCellChunkCull_CS(uint3 GroupId : SV_GroupID, uint GroupThreadIndex : SV_GroupIndex)
+{
+	FWorkGroupSetup WorkGroupSetup = WorkGroupLoadBalancer_Setup(GroupId, GroupThreadIndex);
+
+	if (!WorkGroupSetup.bValid)
+	{
+		return;
+	}
+
+#if DEBUG_FLAGS
+	if ((RenderFlags & NANITE_RENDER_FLAG_WRITE_STATS) != 0u && WorkGroupSetup.DispatchThreadId == 0u)
+	{
+		InterlockedAdd(OutStatsBuffer[0].NumMainHierarchyChunksPreCull, WorkGroupLoadBalancer_GetNumItems());
+	}
+#endif
+
+	// decode payload into index
+	uint CellDrawIndex = WorkGroupSetup.WorkGroupInfo.Payload + WorkGroupSetup.Item.Payload;
+
+	FCellChunkDraw CellDraw = ParentInfoBuffer[CellDrawIndex];
+	ProcessChunk(CellDraw.ItemChunksOffset + WorkGroupSetup.ChildIndex, CellDraw.ViewGroupId, 0u);
+}
+
+#endif // InstanceHierarchyCellChunkCull_CS
+
+#ifdef InstanceHierarchyChunkCull_CS
+
+[numthreads(64, 1, 1)]
+void InstanceHierarchyChunkCull_CS(uint3 DispatchThreadID : SV_DispatchThreadID)
+{
+#if CULLING_PASS == CULLING_PASS_OCCLUSION_POST
+	uint NumChunkDraws = InOccludedChunkArgs[3];
+	if (DispatchThreadID.x >= NumChunkDraws)
+	{
+		return;
+	}
+	FOccludedChunkDraw OccDraw = InOccludedChunkDraws[DispatchThreadID.x];
+	const uint ChunkId = OccDraw.ChunkId;
+	const uint ViewGroupId = OccDraw.ViewGroupId;
+	const uint InOccludedViewMask = OccDraw.OccludedViewMask;
+#else
+	// exit if out of range
+	if (DispatchThreadID.y >= NumGroupIds || DispatchThreadID.x >= NumAllocatedChunks)
+	{
+		return;
+	}
+
+	const uint ChunkId = DispatchThreadID.x;
+
+	// early out if chunk not allocated / used by any cell
+	if (!IsChunkUsed(ChunkId))
+	{
+		return;
+	}
+
+	const uint ViewGroupId = InGroupIds[DispatchThreadID.y];
+	const uint InOccludedViewMask = 0u;
+#endif
+
+#if DEBUG_FLAGS
+	if ((RenderFlags & NANITE_RENDER_FLAG_WRITE_STATS) != 0u && all(DispatchThreadID == 0u))
+	{
+#if CULLING_PASS == CULLING_PASS_OCCLUSION_POST
+		InterlockedAdd(OutStatsBuffer[0].NumPostHierarchyChunksPreCull, NumChunkDraws);
+#else
+		InterlockedAdd(OutStatsBuffer[0].NumMainHierarchyChunksPreCull, NumGroupIds * NumAllocatedChunks);
+#endif
+	}
+#endif
+
+
+	ProcessChunk(ChunkId, ViewGroupId, InOccludedViewMask);
+}
+#endif // InstanceHierarchyChunkCull_CS
+
+// Store the uncullable in the regular cell draw array, at the end.
+uint NumViewDrawGroups;
+uint UncullableItemChunksOffset;
+uint UncullableNumItemChunks;
 
 // One thread per uncullable chunk in the X dimension * View draw groups in the Y dimensions.
 [numthreads(64, 1, 1)]
@@ -351,10 +289,11 @@ void InitArgs()
 	OutInstanceWorkArgs0[4] = 0; // num groups (not the same as x dim because we drive also occluded instances from this indirect call)
 
 #if OCCLUSION_CULLING
-	OutOccludedCellArgs[0] = 0; // group count == x dimension
-	OutOccludedCellArgs[1] = 1;
-	OutOccludedCellArgs[2] = 1;
-	OutOccludedCellArgs[3] = 0; // Item count
+	// occluded chunks
+	OutOccludedChunkArgs[0] = 0; // group count == x dimension
+	OutOccludedChunkArgs[1] = 1;
+	OutOccludedChunkArgs[2] = 1;
+	OutOccludedChunkArgs[3] = 0; // Item count
 
 	OutInstanceWorkArgs1[0] = 0; // group count == x dimension
 	OutInstanceWorkArgs1[1] = 1;
@@ -376,4 +315,3 @@ void InstanceHierarchySanitizeInstanceArgsCS()
 }
 
 #endif
-

@@ -684,17 +684,20 @@ class FPrimitiveFilter_CS : public FNaniteGlobalShader
 };
 IMPLEMENT_GLOBAL_SHADER(FPrimitiveFilter_CS, "/Engine/Private/Nanite/NanitePrimitiveFilter.usf", "PrimitiveFilter", SF_Compute);
 
-class FInstanceHierarchyCull_CS : public FNaniteGlobalShader
+class FInstanceHierarchyCullShader : public FNaniteGlobalShader
 {
-	DECLARE_GLOBAL_SHADER( FInstanceHierarchyCull_CS );
-	SHADER_USE_PARAMETER_STRUCT( FInstanceHierarchyCull_CS, FNaniteGlobalShader);
+public:
+	FInstanceHierarchyCullShader() = default;
+	FInstanceHierarchyCullShader(const ShaderMetaType::CompiledShaderInitializerType& Initializer)
+	: FNaniteGlobalShader(Initializer)
+	{
+	}
 
 	class FVirtualTextureTargetDim : SHADER_PERMUTATION_BOOL("VIRTUAL_TEXTURE_TARGET");
-	class FMaterialCacheDim : SHADER_PERMUTATION_BOOL("MATERIAL_CACHE");
 	class FDebugFlagsDim : SHADER_PERMUTATION_BOOL( "DEBUG_FLAGS" );
 	class FCullingPassDim : SHADER_PERMUTATION_SPARSE_INT("CULLING_PASS", CULLING_PASS_NO_OCCLUSION, CULLING_PASS_OCCLUSION_MAIN, CULLING_PASS_OCCLUSION_POST);
 
-	using FPermutationDomain = TShaderPermutationDomain<FDebugFlagsDim, FCullingPassDim, FVirtualTextureTargetDim, FMaterialCacheDim>;
+	using FPermutationDomain = TShaderPermutationDomain<FDebugFlagsDim, FCullingPassDim, FVirtualTextureTargetDim>;
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
@@ -706,20 +709,19 @@ class FInstanceHierarchyCull_CS : public FNaniteGlobalShader
 		FNaniteGlobalShader::ModifyCompilationEnvironment( Parameters, OutEnvironment );
 
 		FVirtualShadowMapArray::SetShaderDefines( OutEnvironment );
-
+		// The material cache does not use the hierarchy path (only instance and below) so fine to set to 0 here
+		OutEnvironment.SetDefine( TEXT( "MATERIAL_CACHE" ), 0 );
 		OutEnvironment.SetDefine( TEXT( "NANITE_MULTI_VIEW" ), 1 );
-		OutEnvironment.SetDefine( TEXT("DEPTH_ONLY" ), 1 );
+		OutEnvironment.SetDefine( TEXT( "DEPTH_ONLY" ), 1 );
 	}
 
-	BEGIN_SHADER_PARAMETER_STRUCT( FParameters, )
+	BEGIN_SHADER_PARAMETER_STRUCT( FCommonParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE( FInstanceHierarchyParameters, InstanceHierarchyParameters )
 		SHADER_PARAMETER_STRUCT_INCLUDE( FCullingParameters, CullingParameters )
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER( FSceneUniformParameters, Scene)
+		SHADER_PARAMETER_STRUCT_INCLUDE( FVirtualTargetParameters, VirtualShadowMap )
 
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer< FViewDrawGroup >, InViewDrawRanges)
-		SHADER_PARAMETER(uint32, NumCellDraws)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer< FCellDraw >, InCellDraws)                //  <-| Mutually exclusive. InCellDraws in Main/unculled pass, 
-		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FOccludedCellDraw>, InOccludedCellDraws)  //  <-|                     InOccludedCellDraws in post.
 
 		SHADER_PARAMETER(uint32, MaxInstanceWorkGroups)
 		SHADER_PARAMETER_RDG_BUFFER_UAV( RWStructuredBuffer< FInstanceCullingGroupWork >, OutInstanceWorkGroups )
@@ -727,18 +729,58 @@ class FInstanceHierarchyCull_CS : public FNaniteGlobalShader
 
 		SHADER_PARAMETER_RDG_BUFFER_UAV( RWStructuredBuffer<FNaniteStats>, OutStatsBuffer )
 
-		SHADER_PARAMETER_RDG_BUFFER_SRV( Buffer< uint >, InOccludedCellArgs)
-
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<FOccludedCellDraw>, OutOccludedCells)
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer< uint >, OutOccludedCellArgs)
-
+		SHADER_PARAMETER_RDG_BUFFER_SRV( Buffer< uint >, InOccludedChunkArgs)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer< uint >, OutOccludedChunkArgs)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<FOccludedChunkDraw>, OutOccludedChunkDraws)
 		RDG_BUFFER_ACCESS(IndirectArgs, ERHIAccess::IndirectArgs)
 
-		SHADER_PARAMETER_STRUCT_INCLUDE( FVirtualTargetParameters, VirtualShadowMap )
 	END_SHADER_PARAMETER_STRUCT()
 };
-IMPLEMENT_GLOBAL_SHADER(FInstanceHierarchyCull_CS, "/Engine/Private/Nanite/NaniteInstanceHierarchyCulling.usf", "HierarchyCellInstanceCull", SF_Compute );
 
+class FInstanceHierarchyCellChunkCull_CS : public FInstanceHierarchyCullShader
+{
+	DECLARE_GLOBAL_SHADER( FInstanceHierarchyCellChunkCull_CS );
+	SHADER_USE_PARAMETER_STRUCT( FInstanceHierarchyCellChunkCull_CS, FInstanceHierarchyCullShader);
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		FPermutationDomain PermutationVector(Parameters.PermutationId);
+		// All post passes use the chunk cull
+		if (PermutationVector.Get<FCullingPassDim>() == CULLING_PASS_OCCLUSION_POST)
+		{
+			return false;
+		}
+
+		return FInstanceHierarchyCullShader::ShouldCompilePermutation( Parameters );
+	}
+
+	static void ModifyCompilationEnvironment( const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment )
+	{
+		FInstanceHierarchyCullShader::ModifyCompilationEnvironment( Parameters, OutEnvironment );
+		FGPUWorkGroupLoadBalancer::SetShaderDefines( OutEnvironment );
+	}
+
+	BEGIN_SHADER_PARAMETER_STRUCT( FParameters, )
+		SHADER_PARAMETER_STRUCT_INCLUDE( FInstanceHierarchyCullShader::FCommonParameters, CommonParameters )
+		SHADER_PARAMETER_STRUCT_INCLUDE( FSceneInstanceCullResult::FCellChunkDraws::FShaderParameters, CellChunkDraws )
+	END_SHADER_PARAMETER_STRUCT()
+};
+IMPLEMENT_GLOBAL_SHADER(FInstanceHierarchyCellChunkCull_CS, "/Engine/Private/Nanite/NaniteInstanceHierarchyCulling.usf", "InstanceHierarchyCellChunkCull_CS", SF_Compute );
+
+class FInstanceHierarchyChunkCull_CS : public FInstanceHierarchyCullShader
+{
+	DECLARE_GLOBAL_SHADER( FInstanceHierarchyChunkCull_CS );
+	SHADER_USE_PARAMETER_STRUCT( FInstanceHierarchyChunkCull_CS, FInstanceHierarchyCullShader);
+
+	BEGIN_SHADER_PARAMETER_STRUCT( FParameters, )
+		SHADER_PARAMETER_STRUCT_INCLUDE( FInstanceHierarchyCullShader::FCommonParameters, CommonParameters )
+		SHADER_PARAMETER(uint32, NumGroupIds)
+		SHADER_PARAMETER(uint32, NumAllocatedChunks)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer< uint >, InGroupIds)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FOccludedChunkDraw>, InOccludedChunkDraws)
+	END_SHADER_PARAMETER_STRUCT()
+};
+IMPLEMENT_GLOBAL_SHADER(FInstanceHierarchyChunkCull_CS, "/Engine/Private/Nanite/NaniteInstanceHierarchyCulling.usf", "InstanceHierarchyChunkCull_CS", SF_Compute );
 
 class FInstanceHierarchyAppendUncullable_CS : public FNaniteGlobalShader
 {
@@ -820,7 +862,7 @@ class FInitInstanceHierarchyArgs_CS : public FNaniteGlobalShader
 		SHADER_PARAMETER_RDG_BUFFER_UAV( RWBuffer< uint >, OutInstanceWorkArgs1)
 		SHADER_PARAMETER_RDG_BUFFER_UAV( RWBuffer< uint >, InOutPostPassRasterizeArgsSWHW )
 
-		SHADER_PARAMETER_RDG_BUFFER_UAV( RWBuffer< uint >, OutOccludedCellArgs)
+		SHADER_PARAMETER_RDG_BUFFER_UAV( RWBuffer< uint >, OutOccludedChunkArgs)
 	END_SHADER_PARAMETER_STRUCT()
 };
 IMPLEMENT_GLOBAL_SHADER(FInitInstanceHierarchyArgs_CS, "/Engine/Private/Nanite/NaniteInstanceHierarchyCulling.usf", "InitArgs", SF_Compute);
@@ -3014,38 +3056,41 @@ public:
 	// pass around hierarhcy arguments to drive culling etc etc.
 	FInstanceHierarchyParameters ShaderParameters;
 
-	FRDGBuffer* ViewDrawRangesRDG;
-	FRDGBuffer* CellDrawsRDG;
-	FRDGBuffer* InstanceWorkGroupsRDG;
-	FRDGBuffer* OccludedCellArgsRDG;
-	FRDGBuffer* OccludedCellsRDG;
-	//uint32 MaxOccludedCellDraws = 0;
+	FRDGBuffer* ViewDrawRangesRDG = nullptr;
+	FRDGBuffer* InstanceWorkGroupsRDG = nullptr;
 	FRDGBuffer*	InstanceWorkArgs[2];
+
+	FRDGBuffer* OccludedChunkArgsRDG = nullptr;
+	FRDGBuffer* OccludedChunkDrawsRDG = nullptr;
+	FRDGBuffer* ChunkDrawViewGroupIdsRDG = nullptr;
 
 	struct FDeferredSetupContext
 	{
 		void Sync()
 		{
 			// Only do the first time
-			if (SceneInstanceCullResult != nullptr)
+			if (bAlreadySynced)
 			{
 				return;
 			}
+			bAlreadySynced = true;
 			SceneInstanceCullResult = SceneInstanceCullingQuery->GetResult();
-			NumCellsPo2 = FMath::RoundUpToPowerOfTwo(SceneInstanceCullResult->MaxOccludedCellDraws);
 			check(SceneInstanceCullResult->NumInstanceGroups >= 0 && SceneInstanceCullResult->NumInstanceGroups < 4 * 1024 * 1024);
 			MaxInstanceWorkGroups = FMath::RoundUpToPowerOfTwo(SceneInstanceCullResult->NumInstanceGroups);
 			NumViewDrawRanges = SceneInstanceCullingQuery->GetViewDrawGroups().Num();
-			NumCellDraws = SceneInstanceCullResult->CellDraws.Num();
+			MaxOccludedChunkDrawsPOT = FMath::RoundUpToPowerOfTwo(SceneInstanceCullResult->MaxOccludedChunkDraws);
+			NumChunkViewGroups = SceneInstanceCullResult->ChunkCullViewGroupIds.Num();
+			NumAllocatedChunks = SceneInstanceCullResult->NumAllocatedChunks;
 		}
 
 		FSceneInstanceCullingQuery* SceneInstanceCullingQuery = nullptr;
-		FSceneInstanceCullResult *SceneInstanceCullResult = nullptr;
-		uint32 NumCellsPo2 = 0u;
-
+		FSceneInstanceCullResult* SceneInstanceCullResult = nullptr;
+		uint32 MaxOccludedChunkDrawsPOT = 0u;
 		uint32 MaxInstanceWorkGroups = ~0u;
 		uint32 NumViewDrawRanges = ~0u;
-		uint32 NumCellDraws = ~0u;
+		uint32 NumChunkViewGroups = ~0u;
+		uint32 NumAllocatedChunks = ~0u;		
+		bool bAlreadySynced = false;
 	};
 	FDeferredSetupContext *DeferredSetupContext = nullptr;
 
@@ -3576,11 +3621,13 @@ private:
 	FRDGBufferRef	PrimitiveFilterBuffer		= nullptr;
 	FRDGBufferRef	HiddenPrimitivesBuffer		= nullptr;
 	FRDGBufferRef	ShowOnlyPrimitivesBuffer	= nullptr;
-	FRDGBufferRef	StatsBuffer					= nullptr;
 	FRDGBufferRef	RasterBinMetaBuffer			= nullptr;
 
 	FRDGBufferRef	MainAndPostNodesAndClusterBatchesBuffer	= nullptr;
 	FRDGBufferRef	MainAndPostCandidateClustersBuffer	= nullptr;
+
+	FRDGBufferRef	 StatsBuffer				= nullptr;
+	FRDGBufferUAVRef StatsBufferSkipBarrierUAV	= nullptr;
 
 	FCullingParameters			CullingParameters;
 	FVirtualTargetParameters	VirtualTargetParameters;
@@ -4150,7 +4197,7 @@ void FRenderer::AddPass_NodeAndClusterCull( uint32 CullingPass )
 
 	if (StatsBuffer)
 	{
-		SharedParameters.OutStatsBuffer = GraphBuilder.CreateUAV(StatsBuffer);
+		SharedParameters.OutStatsBuffer = StatsBufferSkipBarrierUAV;
 	}
 
 	SharedParameters.LargePageRectThreshold = CVarLargePageRectThreshold.GetValueOnRenderThread();
@@ -4228,7 +4275,9 @@ void FRenderer::AddPass_InstanceHierarchyAndClusterCull( uint32 CullingPass )
 	}
 
 	{
-		auto DispatchInstanceCullPass = [&](const FInstanceWorkGroupParameters &InstanceWorkGroupParameters)
+		auto DispatchInstanceCullPass = [&](const FInstanceWorkGroupParameters &InstanceWorkGroupParameters, 
+			FRDGBufferUAVRef OutQueueStateUAV,
+			FRDGBufferUAVRef OutMainAndPostNodesAndClusterBatchesUAV)
 		{
 			FInstanceCull_CS::FParameters* PassParameters = GraphBuilder.AllocParameters< FInstanceCull_CS::FParameters >();
 
@@ -4242,16 +4291,16 @@ void FRenderer::AddPass_InstanceHierarchyAndClusterCull( uint32 CullingPass )
 
 			PassParameters->ImposterAtlas = Nanite::GStreamingManager.GetImposterDataSRV(GraphBuilder);
 
-			PassParameters->OutQueueState = GraphBuilder.CreateUAV( QueueState );
+			PassParameters->OutQueueState = OutQueueStateUAV;
 
 			PassParameters->VirtualShadowMap = VirtualTargetParameters;
 
 			if (StatsBuffer)
 			{
-				PassParameters->OutStatsBuffer					= GraphBuilder.CreateUAV(StatsBuffer);
+				PassParameters->OutStatsBuffer					= StatsBufferSkipBarrierUAV;
 			}
 
-			PassParameters->OutMainAndPostNodesAndClusterBatches = GraphBuilder.CreateUAV(MainAndPostNodesAndClusterBatchesBuffer);
+			PassParameters->OutMainAndPostNodesAndClusterBatches = OutMainAndPostNodesAndClusterBatchesUAV;
 			if (CullingPass == CULLING_PASS_NO_OCCLUSION)
 			{
 				if( InstanceDrawsBuffer )
@@ -4324,15 +4373,17 @@ void FRenderer::AddPass_InstanceHierarchyAndClusterCull( uint32 CullingPass )
 				);
 			}
 		};
-		
+		// make sure the passes can overlap
+		FRDGBufferUAVRef QueueStateSkipBarrierUAV = GraphBuilder.CreateUAV( QueueState, ERDGUnorderedAccessViewFlags::SkipBarrier );
+		FRDGBufferUAVRef MainAndPostNodesAndClusterBatcheUAV = GraphBuilder.CreateUAV( MainAndPostNodesAndClusterBatchesBuffer, ERDGUnorderedAccessViewFlags::SkipBarrier );
 		// We need to add an extra pass to cover for the post-pass occluded instances, this is a workaround for an issue where the instances from 
 		// pre-pass & hierarchy cull were not able to co-exist in the same args, for obscure reasons. We should perhaps re-merge them.
 		if (CullingPass == CULLING_PASS_OCCLUSION_POST && IsValid(InstanceWorkGroupParameters))
 		{
 			static FInstanceWorkGroupParameters DummyInstanceWorkGroupParameters;
-			DispatchInstanceCullPass(DummyInstanceWorkGroupParameters);
+			DispatchInstanceCullPass(DummyInstanceWorkGroupParameters, QueueStateSkipBarrierUAV, MainAndPostNodesAndClusterBatcheUAV);
 		}
-		DispatchInstanceCullPass(InstanceWorkGroupParameters);
+		DispatchInstanceCullPass(InstanceWorkGroupParameters, QueueStateSkipBarrierUAV, MainAndPostNodesAndClusterBatcheUAV);
 	}
 
 	AddPass_NodeAndClusterCull( CullingPass );
@@ -5477,7 +5528,7 @@ FBinningData FRenderer::AddPass_Rasterize(
 
 		RasterPassParameters->VirtualShadowMap			= VirtualTargetParameters;
 
-		RasterPassParameters->OutStatsBuffer			= GraphBuilder.CreateUAV(StatsBuffer, ERDGUnorderedAccessViewFlags::SkipBarrier);
+		RasterPassParameters->OutStatsBuffer			= StatsBufferSkipBarrierUAV;
 
 		if (bPatches)
 		{
@@ -5707,7 +5758,7 @@ void FRenderer::AddPass_PatchSplit(
 		Parameters.RWVisiblePatchesArgs		= GraphBuilder.CreateUAV( VisiblePatchesArgs );
 		Parameters.VisiblePatchesSize		= VisiblePatches->GetSize() / 16;
 
-		Parameters.OutStatsBuffer			= GNaniteShowStats != 0u ? GraphBuilder.CreateUAV(StatsBuffer) : nullptr;
+		Parameters.OutStatsBuffer			= GNaniteShowStats != 0u ? StatsBufferSkipBarrierUAV : nullptr;
 
 		if (VirtualShadowMapArray)
 		{
@@ -6151,6 +6202,7 @@ void FRenderer::DrawGeometry(
 		}
 
 		StatsBuffer = CreateStructuredBuffer(GraphBuilder, TEXT("Nanite.StatsBuffer"), sizeof(FNaniteStats), 1, &Stats, sizeof(FNaniteStats));
+		StatsBufferSkipBarrierUAV = GraphBuilder.CreateUAV(StatsBuffer, ERDGUnorderedAccessViewFlags::SkipBarrier);
 	}
 
 	{
@@ -6679,16 +6731,17 @@ void FInstanceHierarchyDriver::Init(FRDGBuilder& GraphBuilder, bool bInIsEnabled
 
 		DeferredSetupContext = GraphBuilder.AllocObject<FDeferredSetupContext>();
 		DeferredSetupContext->SceneInstanceCullingQuery = SceneInstanceCullingQuery;
+		DeferredSetupContext->SceneInstanceCullResult = SceneInstanceCullingQuery->GetResultAsync();
 
-		CellDrawsRDG = CreateStructuredBuffer(GraphBuilder, TEXT("Shadow.CellDraws"), [DeferredSetupContext = DeferredSetupContext]() -> const typename FSceneInstanceCullResult::FCellDraws& { DeferredSetupContext->Sync(); return DeferredSetupContext->SceneInstanceCullResult->CellDraws; });
+		ChunkDrawViewGroupIdsRDG = CreateStructuredBuffer(GraphBuilder, TEXT("Shadow.CellChunkDraws"), [DeferredSetupContext = DeferredSetupContext]() -> const typename FSceneInstanceCullResult::FChunkCullViewGroupIds& { DeferredSetupContext->Sync(); return DeferredSetupContext->SceneInstanceCullResult->ChunkCullViewGroupIds; });
 
 		InstanceWorkArgs[0] = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc(5), TEXT("Nanite.InstanceHierarhcy.InstanceWorkArgs[0]"));
 		if (bTwoPassOcclusion)
 		{
 			// Note: 4 element indirect args buffer to enable using the 4th to store the count of singular items (to handle fractional work groups)
-			OccludedCellArgsRDG = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc(4), TEXT("Nanite.InstanceHierarhcy.OccludedCellArgs"));
-			OccludedCellsRDG = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(FOccludedCellDraw), 1u/*temp*/), TEXT("Nanite.InstanceHierarhcy.OccludedCells"), [DeferredSetupContext = DeferredSetupContext]() { DeferredSetupContext->Sync(); return DeferredSetupContext->NumCellsPo2;});
+			OccludedChunkArgsRDG = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc(4), TEXT("Nanite.InstanceHierarhcy.OccludedChunkArgs"));
 			InstanceWorkArgs[1] = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc(5), TEXT("Nanite.InstanceHierarhcy.InstanceWorkArgs[1]"));
+			OccludedChunkDrawsRDG = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(FOccludedChunkDraw), 1u/*temp*/), TEXT("Nanite.InstanceHierarhcy.OccludedChunkDraws"), [DeferredSetupContext = DeferredSetupContext]() { DeferredSetupContext->Sync(); return DeferredSetupContext->MaxOccludedChunkDrawsPOT;});
 		}
 
 		// Instance work, this is what has passed cell culling and needs to enter instance culling.
@@ -6706,7 +6759,7 @@ void FInstanceHierarchyDriver::Init(FRDGBuilder& GraphBuilder, bool bInIsEnabled
 			if (bTwoPassOcclusion)
 			{
 				PassParameters->OutInstanceWorkArgs1 = GraphBuilder.CreateUAV( InstanceWorkArgs[1] );
-				PassParameters->OutOccludedCellArgs = GraphBuilder.CreateUAV( OccludedCellArgsRDG);
+				PassParameters->OutOccludedChunkArgs = GraphBuilder.CreateUAV( OccludedChunkArgsRDG );
 			}
 
 			FInitInstanceHierarchyArgs_CS::FPermutationDomain PermutationVector;
@@ -6734,86 +6787,128 @@ FInstanceWorkGroupParameters FInstanceHierarchyDriver::DispatchCullingPass(FRDGB
 	// Double buffer because the post pass buffer is used as output to in the main pass instance cull (and then in the post pass hierachy cull) so both must exist at the same time
 	FRDGBufferUAVRef OutInstanceWorkArgsUAV = GraphBuilder.CreateUAV(PassInstanceWorkArgs, PF_R32_UINT, ERDGUnorderedAccessViewFlags::SkipBarrier );
 
+	// deferred: SHADER_PARAMETER(uint32, MaxInstanceWorkGroups)
 	{
-		FInstanceHierarchyCull_CS::FParameters* PassParameters = GraphBuilder.AllocParameters< FInstanceHierarchyCull_CS::FParameters >();
-
-		PassParameters->Scene = Renderer.SceneUniformBuffer;
-		PassParameters->CullingParameters = Renderer.CullingParameters;
-		PassParameters->VirtualShadowMap = Renderer.VirtualTargetParameters;
-
-		PassParameters->InstanceHierarchyParameters = ShaderParameters;
-
-		PassParameters->InViewDrawRanges = GraphBuilder.CreateSRV(ViewDrawRangesRDG);
-
-		PassParameters->OutInstanceWorkGroups = OutInstanceWorkGroupsUAV;
-		PassParameters->OutInstanceWorkArgs = OutInstanceWorkArgsUAV;
-		
-		if (Renderer.StatsBuffer)
-		{
-			PassParameters->OutStatsBuffer = GraphBuilder.CreateUAV(Renderer.StatsBuffer);
-		}
-
-		FInstanceHierarchyCull_CS::FPermutationDomain PermutationVector;
-		PermutationVector.Set<FInstanceHierarchyCull_CS::FCullingPassDim>(CullingPass);
-		PermutationVector.Set<FInstanceHierarchyCull_CS::FDebugFlagsDim>(Renderer.IsDebuggingEnabled());
-		PermutationVector.Set<FInstanceHierarchyCull_CS::FVirtualTextureTargetDim>(Renderer.IsUsingVirtualShadowMap());
-
-		auto ComputeShader = Renderer.SharedContext.ShaderMap->GetShader<FInstanceHierarchyCull_CS>(PermutationVector);
+		FInstanceHierarchyCullShader::FCommonParameters CommonParameters;
+		CommonParameters.Scene = Renderer.SceneUniformBuffer;
+		CommonParameters.CullingParameters = Renderer.CullingParameters;
+		CommonParameters.VirtualShadowMap = Renderer.VirtualTargetParameters;
+		CommonParameters.InstanceHierarchyParameters = ShaderParameters;
+		CommonParameters.InViewDrawRanges = GraphBuilder.CreateSRV(ViewDrawRangesRDG);
+		CommonParameters.OutInstanceWorkGroups = OutInstanceWorkGroupsUAV;
+		CommonParameters.OutInstanceWorkArgs = OutInstanceWorkArgsUAV;
+		CommonParameters.OutOccludedChunkArgs = nullptr;
 		if( CullingPass == CULLING_PASS_OCCLUSION_POST )
 		{
-
-			PassParameters->InOccludedCellArgs = GraphBuilder.CreateSRV(OccludedCellArgsRDG);
-			PassParameters->InCellDraws = nullptr;
-			PassParameters->InOccludedCellDraws = GraphBuilder.CreateSRV(OccludedCellsRDG );
-
-			PassParameters->IndirectArgs = OccludedCellArgsRDG;
-			PassParameters->OutOccludedCells = nullptr;
-			PassParameters->OutOccludedCellArgs = nullptr;
-
-			FComputeShaderUtils::AddPass(
-				GraphBuilder,
-				RDG_EVENT_NAME( "HierarchyCellCull" ),
-				ComputeShader,
-				PassParameters,
-				PassParameters->IndirectArgs,
-				0,
-				[DeferredSetupContext = DeferredSetupContext, PassParameters]() 
-				{
-					DeferredSetupContext->Sync();
-					check(DeferredSetupContext->MaxInstanceWorkGroups < ~0u);
-					PassParameters->MaxInstanceWorkGroups = DeferredSetupContext->MaxInstanceWorkGroups;
-				}
-			);
+			CommonParameters.InOccludedChunkArgs = GraphBuilder.CreateSRV(OccludedChunkArgsRDG);
+			CommonParameters.IndirectArgs = OccludedChunkArgsRDG;
 		}
 		else
 		{
-			PassParameters->InCellDraws = GraphBuilder.CreateSRV(CellDrawsRDG);
-			PassParameters->InOccludedCellDraws = nullptr;
-
+			CommonParameters.InOccludedChunkArgs = nullptr;
+			CommonParameters.OutOccludedChunkDraws = nullptr;
 			if (Renderer.Configuration.bTwoPassOcclusion)
 			{
-				PassParameters->OutOccludedCells = GraphBuilder.CreateUAV(OccludedCellsRDG);
-				PassParameters->OutOccludedCellArgs = GraphBuilder.CreateUAV(OccludedCellArgsRDG);
-				//PassParameters->MaxOccludedCellDraws 
+				CommonParameters.OutOccludedChunkArgs = GraphBuilder.CreateUAV(OccludedChunkArgsRDG, ERDGUnorderedAccessViewFlags::SkipBarrier);
+				CommonParameters.OutOccludedChunkDraws = GraphBuilder.CreateUAV(OccludedChunkDrawsRDG, ERDGUnorderedAccessViewFlags::SkipBarrier);
 			}
-			PassParameters->IndirectArgs = nullptr;
+			CommonParameters.IndirectArgs = nullptr;
+		}
+		
+		if (Renderer.StatsBuffer)
+		{
+			CommonParameters.OutStatsBuffer = Renderer.StatsBufferSkipBarrierUAV;
+		}
 
-			FComputeShaderUtils::AddPass(
-				GraphBuilder,
-				RDG_EVENT_NAME( "HierarchyCellCull" ),
-				ComputeShader,
-				PassParameters,
-				[DeferredSetupContext = DeferredSetupContext, PassParameters]() 
+
+		FInstanceHierarchyCullShader::FPermutationDomain PermutationVector;
+		PermutationVector.Set<FInstanceHierarchyCullShader::FCullingPassDim>(CullingPass);
+		PermutationVector.Set<FInstanceHierarchyCullShader::FDebugFlagsDim>(Renderer.IsDebuggingEnabled());
+		PermutationVector.Set<FInstanceHierarchyCullShader::FVirtualTextureTargetDim>(Renderer.IsUsingVirtualShadowMap());
+
+		{
+
+
+			if( CullingPass == CULLING_PASS_OCCLUSION_POST )
+			{
 				{
-					DeferredSetupContext->Sync();
-					check(DeferredSetupContext->NumCellDraws < ~0u);
-					check(DeferredSetupContext->MaxInstanceWorkGroups < ~0u);
-					PassParameters->MaxInstanceWorkGroups = DeferredSetupContext->MaxInstanceWorkGroups;
-					PassParameters->NumCellDraws = DeferredSetupContext->NumCellDraws;
-					
-					return FComputeShaderUtils::GetGroupCountWrapped(DeferredSetupContext->NumCellDraws, 64);
+					FInstanceHierarchyChunkCull_CS::FParameters* PassParameters = GraphBuilder.AllocParameters< FInstanceHierarchyChunkCull_CS::FParameters >();
+					PassParameters->CommonParameters = CommonParameters;
+					PassParameters->InGroupIds = nullptr;
+					PassParameters->NumGroupIds = 0;
+					PassParameters->InOccludedChunkDraws = GraphBuilder.CreateSRV(OccludedChunkDrawsRDG);
+
+					auto ComputeShader = Renderer.SharedContext.ShaderMap->GetShader<FInstanceHierarchyChunkCull_CS>(PermutationVector);
+					FComputeShaderUtils::AddPass(
+						GraphBuilder,
+						RDG_EVENT_NAME( "HierarchyChunkCull" ),
+						ComputeShader,
+						PassParameters,
+						OccludedChunkArgsRDG,
+						0u,
+						[DeferredSetupContext = DeferredSetupContext, PassParameters]() 
+						{
+							DeferredSetupContext->Sync();
+							check(DeferredSetupContext->MaxInstanceWorkGroups < ~0u);
+							PassParameters->CommonParameters.MaxInstanceWorkGroups = DeferredSetupContext->MaxInstanceWorkGroups;
+						}
+					);
 				}
-			);
+			}
+			else
+			{
+				{
+					FInstanceHierarchyCellChunkCull_CS::FParameters* PassParameters = GraphBuilder.AllocParameters< FInstanceHierarchyCellChunkCull_CS::FParameters >();
+					PassParameters->CommonParameters = CommonParameters;
+					DeferredSetupContext->SceneInstanceCullResult->CellChunkDraws.GetParametersAsync(GraphBuilder, PassParameters->CellChunkDraws);
+
+					auto ComputeShader = Renderer.SharedContext.ShaderMap->GetShader<FInstanceHierarchyCellChunkCull_CS>(PermutationVector);
+					FComputeShaderUtils::AddPass(
+						GraphBuilder,
+						RDG_EVENT_NAME( "HierarchyCellChunkCull" ),
+						ComputeShader,
+						PassParameters,
+						[DeferredSetupContext = DeferredSetupContext, PassParameters]() 
+						{
+							DeferredSetupContext->Sync();
+							check(DeferredSetupContext->MaxInstanceWorkGroups < ~0u);
+							PassParameters->CommonParameters.MaxInstanceWorkGroups = DeferredSetupContext->MaxInstanceWorkGroups;
+							DeferredSetupContext->SceneInstanceCullResult->CellChunkDraws.FinalizeParametersAsync(PassParameters->CellChunkDraws);
+							return DeferredSetupContext->SceneInstanceCullResult->CellChunkDraws.GetWrappedCsGroupCount();
+						}
+					);
+				}
+				{
+					FInstanceHierarchyChunkCull_CS::FParameters* PassParameters = GraphBuilder.AllocParameters< FInstanceHierarchyChunkCull_CS::FParameters >();
+					PassParameters->CommonParameters = CommonParameters;
+
+					PassParameters->InGroupIds = GraphBuilder.CreateSRV(ChunkDrawViewGroupIdsRDG);
+					PassParameters->NumGroupIds = 0; // fixed up in deferred callback below
+					PassParameters->InOccludedChunkDraws = nullptr;
+
+					auto ComputeShader = Renderer.SharedContext.ShaderMap->GetShader<FInstanceHierarchyChunkCull_CS>(PermutationVector);
+					FComputeShaderUtils::AddPass(
+						GraphBuilder,
+						RDG_EVENT_NAME( "HierarchyChunkCull" ),
+						ComputeShader,
+						PassParameters,
+						[DeferredSetupContext = DeferredSetupContext, PassParameters]() 
+						{
+							DeferredSetupContext->Sync();
+							check(DeferredSetupContext->NumChunkViewGroups < ~0u);
+							check(DeferredSetupContext->MaxInstanceWorkGroups < ~0u);
+							check(DeferredSetupContext->NumAllocatedChunks < ~0u);
+							PassParameters->CommonParameters.MaxInstanceWorkGroups = DeferredSetupContext->MaxInstanceWorkGroups;
+							PassParameters->NumGroupIds = DeferredSetupContext->NumChunkViewGroups;
+							PassParameters->NumAllocatedChunks = DeferredSetupContext->NumAllocatedChunks;
+					
+							//return FComputeShaderUtils::GetGroupCountWrapped(DeferredSetupContext->NumChunkViewGroups, 64);
+							// TODO: we'll run into the dispatch dimension issue here possibly.
+							return FIntVector(FMath::DivideAndRoundUp(int32(DeferredSetupContext->NumAllocatedChunks), 64), DeferredSetupContext->NumChunkViewGroups, 1);
+						}
+					);
+				}
+			}
 		}
 	}
 	// Run pass to append the uncullable
@@ -6828,7 +6923,7 @@ FInstanceWorkGroupParameters FInstanceHierarchyDriver::DispatchCullingPass(FRDGB
 		
 		if (Renderer.StatsBuffer)
 		{
-			PassParameters->OutStatsBuffer = GraphBuilder.CreateUAV(Renderer.StatsBuffer);
+			PassParameters->OutStatsBuffer = Renderer.StatsBufferSkipBarrierUAV;
 		}
 
 		FInstanceHierarchyAppendUncullable_CS::FPermutationDomain PermutationVector;
@@ -6873,7 +6968,7 @@ FInstanceWorkGroupParameters FInstanceHierarchyDriver::DispatchCullingPass(FRDGB
 		
 		if (Renderer.StatsBuffer)
 		{
-			PassParameters->OutStatsBuffer = GraphBuilder.CreateUAV(Renderer.StatsBuffer);
+			PassParameters->OutStatsBuffer = Renderer.StatsBufferSkipBarrierUAV;
 		}
 
 		FInstanceHierarchySanitizeInstanceArgs_CS::FPermutationDomain PermutationVector;

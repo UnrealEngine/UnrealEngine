@@ -504,8 +504,8 @@ struct FNaniteStats
 	UINT_TYPE NumHelperLanes;
 	UINT_TYPE NumMainPassIndirections;
 	UINT_TYPE NumPostPassIndirections;
-	UINT_TYPE NumMainHierarchyCellsPreCull;
-	UINT_TYPE NumPostHierarchyCellsPreCull;
+	UINT_TYPE NumMainHierarchyChunksPreCull;
+	UINT_TYPE NumPostHierarchyChunksPreCull;
 	UINT_TYPE NumDicedTrianglesClusters;
 	UINT_TYPE NumDicedTrianglesPatches;
 	UINT_TYPE NumImmediatePatches;

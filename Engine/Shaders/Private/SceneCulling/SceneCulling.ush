@@ -20,8 +20,6 @@ struct FSceneHiearchyCellData
 	float3 LocalBoundsExtent;
 	uint BlockId;
 	float MaxInstanceRadius;
-	bool bHasDrawDistance;
-	float2 InstanceDrawDistanceMinMaxSquared;
 
 	FCellBlockData BlockData;
 };
@@ -54,12 +52,17 @@ inline uint CellIndexToBlockId(uint CellIndex)
 	return CellIndex >> NumCellsPerBlockLog2;
 }
 
-uint bUseExplicitCellBounds;
-StructuredBuffer<FPackedCellAttributes> ExplicitCellBounds;
 
-uint bUseExplicitChunkBounds;
+StructuredBuffer<uint> UsedChunkIdMask;
+
+uint IsChunkUsed(uint ChunkId)
+{
+	return (UsedChunkIdMask[ChunkId / 32u] & (1u << (ChunkId % 32u))) != 0u;
+}
+
 uint bCullChunkViewDistance;
-StructuredBuffer<FPackedCellAttributes> ExplicitChunkBounds;
+StructuredBuffer<FPackedChunkAttributes> ExplicitChunkBounds;
+StructuredBuffer<uint> ExplicitChunkCellIds;
 
 struct FAabb
 {
@@ -75,22 +78,22 @@ FAabb UnpackAabb(uint2 Packed, uint BitsPerElement, float SizeScale = 1.0f)
 	return Aabb;
 }
 
-struct FInstanceCellAttributes
+struct FInstanceChunkAttributes
 {
 	FAabb Aabb;
 	float2 InstanceDrawDistanceMinMaxSquared;
 };
 
-FInstanceCellAttributes UnpackInstanceCellAttributes(FPackedCellAttributes Packed, float AabbSizeScale = 1.0f, float RadiusScale = 1.0f)
+FInstanceChunkAttributes UnpackInstanceChunkAttributes(FPackedChunkAttributes Packed, float AabbSizeScale = 1.0f, float RadiusScale = 1.0f)
 {
-	FInstanceCellAttributes Result;
+	FInstanceChunkAttributes Result;
 	Result.Aabb = UnpackAabb(Packed.Aabb, SCENE_CULL_EXPLICIT_BOUNDS_BITS_PER_ELEMENT, AabbSizeScale);	
 	Result.InstanceDrawDistanceMinMaxSquared = Packed.InstanceDrawDistanceMinMaxSquared;
 
 	return Result;
 }
 
-FSceneHiearchyCellData GetSceneHiearchyCellData(uint CellId, bool bAllowExplicitBounds = true)
+FSceneHiearchyCellData GetSceneHiearchyCellData(uint CellId)
 {
 	FSceneHiearchyCellData CellData;
 	CellData.BlockId = CellIndexToBlockId(CellId);
@@ -104,28 +107,10 @@ FSceneHiearchyCellData GetSceneHiearchyCellData(uint CellId, bool bAllowExplicit
 	const float LevelCellSize = CellData.BlockData.LevelCellSize;
 
 	CellData.MaxInstanceRadius = LevelCellSize * 0.5f;
-	if (bUseExplicitCellBounds && bAllowExplicitBounds)
-	{
-		float3 ImplicitBoundsMin = float3(CellData.LocalCellCoord) * LevelCellSize - (LevelCellSize * 0.5f).xxx;
-
-		FInstanceCellAttributes InstanceCellAttributes = UnpackInstanceCellAttributes(ExplicitCellBounds[CellId * 2], LevelCellSize * 2.0f, LevelCellSize * 0.5f);
-		//FInstanceCellAttributes InstanceCellAttributes = UnpackInstanceCellAttributes(ExplicitCellBounds[CellId * 2 + 1], LevelCellSize * 2.0f, LevelCellSize * 0.5f);
-
-		FAabb CellRelativeBounds = InstanceCellAttributes.Aabb;
-		CellData.LocalBoundsCenter = (CellRelativeBounds.Min + CellRelativeBounds.Max) * 0.5f + ImplicitBoundsMin;
-		CellData.LocalBoundsExtent = (CellRelativeBounds.Max - CellRelativeBounds.Min) * 0.5f;
-		CellData.InstanceDrawDistanceMinMaxSquared = InstanceCellAttributes.InstanceDrawDistanceMinMaxSquared;
-		CellData.bHasDrawDistance = CellData.InstanceDrawDistanceMinMaxSquared.x < CellData.InstanceDrawDistanceMinMaxSquared.y;
-	}
-	else
-	{
-		// TODO: roll half-offset into the block world position?
-		CellData.LocalBoundsCenter = float3(CellData.LocalCellCoord) * LevelCellSize + (LevelCellSize * 0.5f).xxx;
-		// Note: extent is _not_ half the cell size as we have loose bounds.
-		CellData.LocalBoundsExtent = LevelCellSize;
-		CellData.bHasDrawDistance = false;
-		CellData.InstanceDrawDistanceMinMaxSquared = float2(0.0f, 0.0f);
-	}
+	// TODO: roll half-offset into the block world position?
+	CellData.LocalBoundsCenter = float3(CellData.LocalCellCoord) * LevelCellSize + (LevelCellSize * 0.5f).xxx;
+	// Note: extent is _not_ half the cell size as we have loose bounds.
+	CellData.LocalBoundsExtent = LevelCellSize;
 	return CellData;
 }
 

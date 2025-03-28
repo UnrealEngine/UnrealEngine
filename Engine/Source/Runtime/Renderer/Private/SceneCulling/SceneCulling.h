@@ -94,11 +94,12 @@ public:
 
 	void PublishStats();
 
-	void TestConvexVolume(const FConvexVolume& ViewCullVolume, const FVector3d &WorldToVolumeTranslation, TArray<FCellDraw, SceneRenderingAllocator>& OutCellDraws, uint32 ViewGroupId, uint32& OutNumInstanceGroups);
-
-	void TestSphere(const FSphere& Sphere, TArray<FCellDraw, SceneRenderingAllocator>& OutCellDraws, uint32 ViewGroupId, uint32& OutNumInstanceGroups);
-
-	void Test(const FCullingVolume& CullingVolume, TArray<FCellDraw, SceneRenderingAllocator>& OutCellDraws, uint32 ViewGroupId, uint32& OutNumInstanceGroups);
+#if 0
+	// This implementation is not currently used (and the data structures have changed somewhat) but is kept for reference.
+	void TestConvexVolume(const FConvexVolume& ViewCullVolume, const FVector3d &WorldToVolumeTranslation, TArray<FCellDraw, SceneRenderingAllocator>& OutCellDraws, uint32 ViewGroupId, uint32& OutNumInstanceGroups) const;
+#endif
+	template <typename ResultConsumerType>
+	void TestSphere(const FSphere& Sphere, ResultConsumerType& ResultConsumer) const;
 
 	struct alignas(16) FBlockLocAligned
 	{
@@ -160,6 +161,8 @@ public:
 	using FFootprint32 = FSpatialHash::FFootprint32;
 	using FFootprint64 = FSpatialHash::FFootprint64;	
 private:
+
+	bool IsSmallCullingVolume(const FCullingVolume& CullingVolume) const;
 
 	void FinalizeUpdateAndClear(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUniformBuffer, bool bPublishStats);
 
@@ -261,7 +264,7 @@ private:
 		enum EState : uint32
 		{
 			Unknown,
-			SinglePrim,
+			SingleCell,
 			Precomputed,
 			UnCullable,
 			Dynamic,
@@ -275,7 +278,7 @@ private:
 		EState State : 3;
 		// The bDynamic flag is used to record whether a primitive has been seen to be updated. This can happen, for example for a stationary primitive, if this happens it is transitioned to Dynamic.
 		bool bDynamic : 1;
-		// For SinglePrim primitives the payload represents the cell index directly, whereas for instance
+		// For SingleCell primitives the payload represents the cell index directly, whereas for cached, it is the offset into the CellIndexCache
 		uint32 Payload :28;
 
 		const FString &ToString() const;
@@ -296,8 +299,6 @@ private:
 
 	bool bIsEnabled = false;
 	bool bForceFullExplictBoundsBuild = false;
-	bool bUseExplictBounds = false;
-	bool bUseExplicitChunkBounds = false;
 
 	FSpatialHash SpatialHash;
 
@@ -313,6 +314,8 @@ private:
 	TArray<FPackedCellHeader> CellHeaders;
 	TBitArray<> CellOccupancyMask;
 	TBitArray<> BlockLevelOccupancyMask;
+	// Bit marking each chunk ID as in use or not, complements the CellChunkIdAllocator.
+	TBitArray<> UsedChunkIdMask;
 
 	TArray<FCellBlockData> CellBlockData;
 	TArray<FPersistentPrimitiveIndex> UnCullablePrimitives;
@@ -338,10 +341,11 @@ private:
 	TPersistentStructuredBuffer<uint32> ItemChunksBuffer;
 	TPersistentStructuredBuffer<uint32> InstanceIdsBuffer;
 	TPersistentStructuredBuffer<FCellBlockData> CellBlockDataBuffer;
-	// 2x FPackedCellAttributes per cell, one for all items, and one for just the static (stored interleaved).
-	TPersistentStructuredBuffer<FPackedCellAttributes> ExplicitCellBoundsBuffer;
-	// explicit chunk bounds, use the same packing.
-	TPersistentStructuredBuffer<FPackedCellAttributes> ExplicitChunkBoundsBuffer;
+	// explicit chunk bounds, packed and quantized
+	TPersistentStructuredBuffer<FPackedChunkAttributes> ExplicitChunkBoundsBuffer;
+	// parallel to the chunk bounds, stores ID of the cell they belong to.
+	TPersistentStructuredBuffer<uint32> ExplicitChunkCellIdsBuffer;
+	TRefCountPtr<FRDGPooledBuffer> UsedChunkIdMaskBuffer;
 
 	UE::Tasks::FTask PostUpdateTaskHandle;
 };

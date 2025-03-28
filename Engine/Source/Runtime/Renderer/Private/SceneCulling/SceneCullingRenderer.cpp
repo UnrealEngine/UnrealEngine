@@ -2,6 +2,7 @@
 
 #include "SceneCullingRenderer.h"
 #include "SceneCulling.h"
+#include "SceneCulling.inl"
 #include "RenderGraphUtils.h"
 #include "SceneRendererInterface.h"
 #include "SystemTextures.h"
@@ -35,9 +36,9 @@ FInstanceHierarchyParameters& FSceneCullingRenderer::GetShaderParameters(FRDGBui
 		CellHeadersRDG = SceneCulling.CellHeadersBuffer.Register(GraphBuilder);
 		ItemChunksRDG = SceneCulling.ItemChunksBuffer.Register(GraphBuilder);
 		InstanceIdsRDG = SceneCulling.InstanceIdsBuffer.Register(GraphBuilder);
-
-		ExplicitCellBoundsRDG = SceneCulling.bUseExplictBounds ? SceneCulling.ExplicitCellBoundsBuffer.Register(GraphBuilder) :  GSystemTextures.GetDefaultStructuredBuffer<FPackedCellAttributes>(GraphBuilder);
-		ExplicitChunkBoundsRDG = SceneCulling.bUseExplicitChunkBounds ? SceneCulling.ExplicitChunkBoundsBuffer.Register(GraphBuilder) :  GSystemTextures.GetDefaultStructuredBuffer<FPackedCellAttributes>(GraphBuilder);
+		UsedChunkIdMaskRDG = GraphBuilder.RegisterExternalBuffer(SceneCulling.UsedChunkIdMaskBuffer);
+		ExplicitChunkBoundsRDG = SceneCulling.ExplicitChunkBoundsBuffer.Register(GraphBuilder);
+		ExplicitChunkCellIdsRDG = SceneCulling.ExplicitChunkCellIdsBuffer.Register(GraphBuilder);
 
 #if 0
 		// Fully upload the buffers for debugging. 
@@ -51,15 +52,14 @@ FInstanceHierarchyParameters& FSceneCullingRenderer::GetShaderParameters(FRDGBui
 		ShaderParameters.CellBlockDimLog2 = FSpatialHash::CellBlockDimLog2;
 		ShaderParameters.LocalCellCoordMask = (1U << FSpatialHash::CellBlockDimLog2) - 1U;
 		ShaderParameters.FirstLevel = SceneCulling.SpatialHash.GetFirstLevel();
-		ShaderParameters.bUseExplicitCellBounds = SceneCulling.bUseExplictBounds;
-		ShaderParameters.bUseExplicitChunkBounds = SceneCulling.bUseExplicitChunkBounds;
-		ShaderParameters.bCullChunkViewDistance = SceneCulling.bUseExplicitChunkBounds && CvarSceneCullingCullChunkViewDistance.GetValueOnRenderThread();
+		ShaderParameters.bCullChunkViewDistance = CvarSceneCullingCullChunkViewDistance.GetValueOnRenderThread();
 		ShaderParameters.InstanceHierarchyCellBlockData = GraphBuilder.CreateSRV(CellBlockDataRDG);
 		ShaderParameters.InstanceHierarchyCellHeaders = GraphBuilder.CreateSRV(CellHeadersRDG);
 		ShaderParameters.InstanceIds = GraphBuilder.CreateSRV(InstanceIdsRDG);
+		ShaderParameters.UsedChunkIdMask = GraphBuilder.CreateSRV(UsedChunkIdMaskRDG);
 		ShaderParameters.InstanceHierarchyItemChunks = GraphBuilder.CreateSRV(ItemChunksRDG);
-		ShaderParameters.ExplicitCellBounds = GraphBuilder.CreateSRV(ExplicitCellBoundsRDG);
 		ShaderParameters.ExplicitChunkBounds = GraphBuilder.CreateSRV(ExplicitChunkBoundsRDG);
+		ShaderParameters.ExplicitChunkCellIds = GraphBuilder.CreateSRV(ExplicitChunkCellIdsRDG);
 	}
 
 	return ShaderParameters; 
@@ -257,28 +257,58 @@ FSceneInstanceCullResult* FSceneInstanceCullingQuery::GetResult()
 		AsyncTaskHandle.Wait();
 	}
 
-	if (CullingResult == nullptr && !CullingJobs.IsEmpty())
-	{
-		ComputeResult();
-	}
-
 	return CullingResult;
 }
 
 void FSceneInstanceCullingQuery::ComputeResult()
 {
 	SCOPED_NAMED_EVENT(FSceneInstanceCullingQuery_ComputeResult, FColor::Emerald);
-	CullingResult->MaxOccludedCellDraws = 0;
+
+	const FSceneCulling& SceneCulling = SceneCullingRenderer.SceneCulling;
 	// loop and append all results
-	for (int32 Index = 0; Index < CullingJobs.Num(); ++Index)
+	for (uint32 ViewGroupId = 0; ViewGroupId < uint32(CullingJobs.Num()); ++ViewGroupId)
 	{
-		const FCullingJob& CullingJob = CullingJobs[Index];
-		int32 PrevNumCellDraws = CullingResult->CellDraws.Num();
-		SceneCullingRenderer.SceneCulling.Test(CullingJob.CullingVolume, CullingResult->CellDraws, uint32(Index), CullingResult->NumInstanceGroups);
-		CullingResult->MaxOccludedCellDraws += (CullingResult->CellDraws.Num() - PrevNumCellDraws) * CullingJob.MaxNumViews;
+		const FCullingJob& CullingJob = CullingJobs[ViewGroupId];
+		if (SceneCulling.IsSmallCullingVolume(CullingJob.CullingVolume))
+		{
+			struct FResultConsumer
+			{
+				FSceneInstanceCullResult* CullingResult;
+				uint32 ViewGroupId;
+				const TArray<FPackedCellHeader>& CellHeaders;
+
+				void OnCellOverlap(uint32 CellId)
+				{
+					FCellHeader CellHeader = UnpackCellHeader(CellHeaders[CellId]);
+					if (IsValidCell(CellHeader))
+					{
+						CullingResult->CellChunkDraws.Add(FCellChunkDraw{ CellHeader.ItemChunksOffset, ViewGroupId }, CellHeader.NumItemChunks);
+					}
+				}
+			};
+
+			FResultConsumer ResultConsumer { CullingResult, ViewGroupId, SceneCulling.CellHeaders };
+
+			SceneCulling.TestSphere(CullingJob.CullingVolume.Sphere, ResultConsumer);
+		}
+		else 
+		{
+			// broad phase test, go wide over chunks will dispatch one thread per view group ID
+			CullingResult->ChunkCullViewGroupIds.Add(ViewGroupId);
+		}
+
 	}
-	CullingResult->UncullableItemChunksOffset = SceneCullingRenderer.SceneCulling.UncullableItemChunksOffset;
+
+	CullingResult->CellChunkDraws.FinalizeBatches();
+	CullingResult->NumAllocatedChunks = SceneCulling.CellChunkIdAllocator.GetMaxSize();
+	// All chunks may possibly be occluded in the first pass (except the uncullable ones).
+	CullingResult->MaxOccludedChunkDraws = SceneCulling.CellChunkIdAllocator.GetSparselyAllocatedSize() * CullingResult->ChunkCullViewGroupIds.Num()
+		+ CullingResult->CellChunkDraws.GetTotalChildren();
 	CullingResult->UncullableNumItemChunks = SceneCullingRenderer.SceneCulling.UncullableNumItemChunks;
+	// All chunks (plus the uncullable, once per group) may potentially get through culling in the first pass.
+	CullingResult->NumInstanceGroups += CullingResult->MaxOccludedChunkDraws 
+		+ CullingResult->UncullableNumItemChunks * CullingJobs.Num();
+	CullingResult->UncullableItemChunksOffset = SceneCullingRenderer.SceneCulling.UncullableItemChunksOffset;
 	CullingResult->SceneCullingRenderer = &SceneCullingRenderer;
 }
 

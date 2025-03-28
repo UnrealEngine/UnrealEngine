@@ -3,6 +3,7 @@
 #pragma once
 
 #include "SceneCulling.h"
+#include "GPUWorkGroupLoadBalancer.h"
 
 class FSceneCulling;
 class FSceneInstanceCullResult;
@@ -13,16 +14,15 @@ BEGIN_SHADER_PARAMETER_STRUCT( FInstanceHierarchyParameters, )
 	SHADER_PARAMETER(uint32, CellBlockDimLog2)
 	SHADER_PARAMETER(uint32, LocalCellCoordMask) // (1 << NumCellsPerBlockLog2) - 1
 	SHADER_PARAMETER(int32, FirstLevel)
-	SHADER_PARAMETER(uint32, bUseExplicitCellBounds)
-	SHADER_PARAMETER(uint32, bUseExplicitChunkBounds)
 	SHADER_PARAMETER(uint32, bCullChunkViewDistance)
 
 	SHADER_PARAMETER_RDG_BUFFER_SRV( StructuredBuffer< FCellBlockData >, InstanceHierarchyCellBlockData)
 	SHADER_PARAMETER_RDG_BUFFER_SRV( StructuredBuffer< FPackedCellHeader >, InstanceHierarchyCellHeaders)
 	SHADER_PARAMETER_RDG_BUFFER_SRV( StructuredBuffer< uint >, InstanceHierarchyItemChunks)
 	SHADER_PARAMETER_RDG_BUFFER_SRV( StructuredBuffer< uint >, InstanceIds)
-	SHADER_PARAMETER_RDG_BUFFER_SRV( StructuredBuffer< FPackedCellAttributes >, ExplicitCellBounds)
-	SHADER_PARAMETER_RDG_BUFFER_SRV( StructuredBuffer< FPackedCellAttributes >, ExplicitChunkBounds)
+	SHADER_PARAMETER_RDG_BUFFER_SRV( StructuredBuffer< FPackedChunkAttributes >, ExplicitChunkBounds)
+	SHADER_PARAMETER_RDG_BUFFER_SRV( StructuredBuffer< uint32 >, ExplicitChunkCellIds)
+	SHADER_PARAMETER_RDG_BUFFER_SRV( StructuredBuffer< uint >, UsedChunkIdMask)
 END_SHADER_PARAMETER_STRUCT()
 
 /**
@@ -68,8 +68,9 @@ private:
 	FRDGBuffer* ItemChunksRDG = nullptr;
 	FRDGBuffer* InstanceIdsRDG = nullptr;
 	FRDGBuffer* CellBlockDataRDG = nullptr;
-	FRDGBuffer* ExplicitCellBoundsRDG = nullptr;
 	FRDGBuffer* ExplicitChunkBoundsRDG = nullptr;
+	FRDGBuffer* ExplicitChunkCellIdsRDG = nullptr;
+	FRDGBuffer* UsedChunkIdMaskRDG = nullptr;
 };
 
 /**
@@ -91,6 +92,14 @@ public:
 
 	// Get GPU stuffs, TBD
 	FSceneInstanceCullResult* GetResult();
+
+	/**
+	 * Get pointer to the result async, note that this means it may still be in the process of being filled in. 
+	 * It is not safe to access anything in the result until the task has been waited on, either by calling GetResult()
+	 * or GetAsyncTaskHandle().Wait().
+	 * The data is always allocated on the RDG timeline so is safe to keep a pointer to in e.g., RDG setup tasks and other renderer-lifetime structures.
+	 */
+	FSceneInstanceCullResult* GetResultAsync() const { return CullingResult; }
 
 	/**
 	 * returns true if the task is running async
@@ -133,14 +142,23 @@ private:
 };
 
 
+/**
+ * TODO: This should be moved to Nanite & the testing interface generalized to allow this.
+ */
 class FSceneInstanceCullResult
 {
 public:
-	using FCellDraws = TArray<FCellDraw, SceneRenderingAllocator>;
+	using FCellChunkDraws = TGPUWorkGroupLoadBalancer<FCellChunkDraw>;
 	// The list of cell/view-group pairs to feed to rendering
-	FCellDraws CellDraws;
+	FCellChunkDraws CellChunkDraws;
+	// List of view group IDs (indexing into the query) that should be culled on a per chunk basis.
+	using FChunkCullViewGroupIds = TArray<uint32, SceneRenderingAllocator>;
+	FChunkCullViewGroupIds ChunkCullViewGroupIds;
 	uint32 NumInstanceGroups = 0;
-	int32 MaxOccludedCellDraws = 0;
+	// This is the number of occluded chunks that might be emitted (if everything is occluded in the Main pass).
+	int32 MaxOccludedChunkDraws = 0;
+	// This is the number of allocated chunks, we run a thread for each and skip those that are not currently in use.
+	uint32 NumAllocatedChunks = 0u;
 	FSceneCullingRenderer* SceneCullingRenderer = nullptr;
 	uint32 UncullableItemChunksOffset = 0;
 	uint32 UncullableNumItemChunks = 0;

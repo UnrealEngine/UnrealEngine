@@ -34,12 +34,7 @@ void DebugRender(uint3 GroupId : SV_GroupID, uint GroupThreadIndex : SV_GroupInd
 
 		AddAABBWS(CellData.LocalBoundsCenter.xyz + Offset - CellData.LocalBoundsExtent.xyz, CellData.LocalBoundsCenter.xyz + Offset + CellData.LocalBoundsExtent.xyz, CellColor);
 
-		if (CellData.bHasDrawDistance && CellData.InstanceDrawDistanceMinMaxSquared.y < POSITIVE_INFINITY)
-		{
-			AddSphereWS(Context, CellData.LocalBoundsCenter.xyz + Offset, sqrt(CellData.InstanceDrawDistanceMinMaxSquared.y), CellColor);
-		}
-
-		if (bIsMouseOver && bUseExplicitChunkBounds)
+		if (bIsMouseOver)
 		{
 			FFontColor FontCell = InitFontColor(CellColor.xyz);
 			uint StartOffsetX = 10;
@@ -64,23 +59,47 @@ void DebugRender(uint3 GroupId : SV_GroupID, uint GroupThreadIndex : SV_GroupInd
 			Print(PrintContext, int(ceil(log2(CellData.BlockData.LevelCellSize))) - 1);
 			Print(PrintContext, TEXT("NumItemChunks: "), FontYellow);
 			Print(PrintContext, CellHeader.NumItemChunks);
+			PrintSymbol(PrintContext, _SPC_);
+			Print(PrintContext, CellHeader.NumDynamicChunks);
 			Newline(PrintContext);
 
-			// don't draw chunk bounds if they are going to be identical to the cell bounds anyway (just confuses the cell color).
-			if (CellHeader.NumItemChunks > 1)
 			{
-				for (uint ChunkId = CellHeader.ItemChunksOffset; ChunkId < CellHeader.ItemChunksOffset + CellHeader.NumItemChunks; ++ChunkId)
+				// don't draw chunk bounds if they are going to be identical to the cell bounds anyway (just confuses the cell color).
+				if (CellHeader.NumItemChunks > 1)
 				{
-					FInstanceCellAttributes ChunkAttributes = UnpackInstanceCellAttributes(ExplicitChunkBounds[ChunkId], CellData.BlockData.LevelCellSize * 2.0f, CellData.BlockData.LevelCellSize * 0.5f);
-					float3 ImplicitBoundsMin = float3(CellData.LocalCellCoord) * CellData.BlockData.LevelCellSize - (CellData.BlockData.LevelCellSize * 0.5f).xxx;
-
-					float4 ChunkColor = float4(IntToColor(ChunkId), 1.0f);
-					AddAABBWS(ImplicitBoundsMin + ChunkAttributes.Aabb.Min + Offset, ImplicitBoundsMin + ChunkAttributes.Aabb.Max + Offset, ChunkColor);
-
-					if (ChunkAttributes.InstanceDrawDistanceMinMaxSquared.x < ChunkAttributes.InstanceDrawDistanceMinMaxSquared.y && ChunkAttributes.InstanceDrawDistanceMinMaxSquared.y < POSITIVE_INFINITY)
+					uint ChunkIdStart = CellHeader.ItemChunksOffset;
+					uint ChunkIdEnd = CellHeader.ItemChunksOffset + CellHeader.NumItemChunks;
+					if (DebugMode == 2)
 					{
-						float3 ChunkCenter = ImplicitBoundsMin + Offset + (ChunkAttributes.Aabb.Min + ChunkAttributes.Aabb.Max) * 0.5f;
-						AddSphereWS(Context, ChunkCenter, sqrt(ChunkAttributes.InstanceDrawDistanceMinMaxSquared.y), ChunkColor);
+						ChunkIdEnd = CellHeader.ItemChunksOffset + CellHeader.NumStaticChunks;
+					}
+					else if (DebugMode == 3)
+					{
+						ChunkIdStart += CellHeader.NumStaticChunks;
+					}
+
+					for (uint ChunkId = ChunkIdStart; ChunkId < ChunkIdEnd; ++ChunkId)
+					{
+						FSceneHiearchyCellData CellData = GetSceneHiearchyCellData(ExplicitChunkCellIds[ChunkId]);
+						float3 Offset = DFDemote(CellData.BlockData.WorldPos);
+						FInstanceChunkAttributes ChunkAttributes = UnpackInstanceChunkAttributes(ExplicitChunkBounds[ChunkId], CellData.BlockData.LevelCellSize * 2.0f, CellData.BlockData.LevelCellSize * 0.5f);
+						float3 ImplicitBoundsMin = float3(CellData.LocalCellCoord) * CellData.BlockData.LevelCellSize - (CellData.BlockData.LevelCellSize * 0.5f).xxx;
+
+
+						float2 RayResultChunk = LineBoxIntersect(PickingRayStart, PickingRayEnd, ImplicitBoundsMin + ChunkAttributes.Aabb.Min + Offset, ImplicitBoundsMin + ChunkAttributes.Aabb.Max + Offset);
+						bool bIsMouseOverChunk = RayResultChunk.x <= RayResultChunk.y;
+
+						if (bIsMouseOverChunk)
+						{
+							float4 ChunkColor = float4(IntToColor(ChunkId), 1.0f);
+							AddAABBWS(ImplicitBoundsMin + ChunkAttributes.Aabb.Min + Offset, ImplicitBoundsMin + ChunkAttributes.Aabb.Max + Offset, ChunkColor);
+
+							if (ChunkAttributes.InstanceDrawDistanceMinMaxSquared.x < ChunkAttributes.InstanceDrawDistanceMinMaxSquared.y && ChunkAttributes.InstanceDrawDistanceMinMaxSquared.y < POSITIVE_INFINITY)
+							{
+								float3 ChunkCenter = ImplicitBoundsMin + Offset + (ChunkAttributes.Aabb.Min + ChunkAttributes.Aabb.Max) * 0.5f;
+								AddSphereWS(Context, ChunkCenter, sqrt(ChunkAttributes.InstanceDrawDistanceMinMaxSquared.y), ChunkColor);
+							}
+						}
 					}
 				}
 			}
