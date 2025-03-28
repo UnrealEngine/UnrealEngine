@@ -531,9 +531,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	*   @param Value : The value to store in the contexts data store. 
 	*   @param Reference : Pointer to a member of this node that corresponds with the output to set. 
 	*/
-	template<class T, typename = std::enable_if_t<!std::is_base_of_v<FDataflowAnyType, T>>>
-	void SetValue(UE::Dataflow::FContext& Context, T&& Value, const typename TDecay<T>::Type* Reference) const
+	template<class T, class U, typename = std::enable_if_t<!std::is_base_of_v<FDataflowAnyType, U>>>
+	void SetValue(UE::Dataflow::FContext& Context, T&& Value, const U* Reference) const
 	{
+		using FInValueType = typename TDecay<decltype(Value)>::Type;
+		using FInReferenceType = typename TDecay<decltype(*Reference)>::Type;
+		static_assert(std::is_same_v<FInValueType, FInReferenceType>);
 		if (const FDataflowOutput* Output = FindOutput(Reference))
 		{
 			Output->template SetValue<T>(Forward<T>(Value), Context);

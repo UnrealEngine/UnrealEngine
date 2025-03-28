@@ -1469,14 +1469,14 @@ static void CreateSelectionFromAttr(const FManagedArrayCollection& InCollection,
 
 void FCollectionSelectionByAttrDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
-	if (Out->IsA<FDataflowVertexSelection>(&VertexSelection) ||
-		Out->IsA<FDataflowFaceSelection>(&FaceSelection) ||
-		Out->IsA<FDataflowTransformSelection>(&TransformSelection) ||
-		Out->IsA<FDataflowGeometrySelection>(&GeometrySelection) ||
-		Out->IsA<FDataflowMaterialSelection>(&MaterialSelection))
+	if (Out->IsA(&VertexSelection) ||
+		Out->IsA(&FaceSelection) ||
+		Out->IsA(&TransformSelection) ||
+		Out->IsA(&GeometrySelection) ||
+		Out->IsA(&MaterialSelection))
 	{
-		const FManagedArrayCollection& InCollection = GetValue<FManagedArrayCollection>(Context, &Collection);
-		FCollectionAttributeKey InAttributeKey = GetValue<FCollectionAttributeKey>(Context, &AttributeKey);
+		const FManagedArrayCollection& InCollection = GetValue(Context, &Collection);
+		FCollectionAttributeKey InAttributeKey = GetValue(Context, &AttributeKey);
 		FName GroupName = UE::Dataflow::Private::GetAttributeFromEnumAsName(Group);
 		FName AttributeName = FName(Attribute);
 		if (IsConnected(&AttributeKey))
@@ -1491,31 +1491,62 @@ void FCollectionSelectionByAttrDataflowNode::Evaluate(UE::Dataflow::FContext& Co
 			{
 				const int32 NumFaces = InCollection.NumElements(GroupName);
 
-				FDataflowSelection NewSelection;
-				NewSelection.Initialize(NumFaces, false);
+				FDataflowSelection NewGenericSelection;
+				NewGenericSelection.Initialize(NumFaces, false);
 
 				CreateSelectionFromAttr(InCollection,
 					GroupName,
 					AttributeName,
 					Value,
 					Operation,
-					NewSelection);
+					NewGenericSelection);
 
-				SetValue(Context, GroupName == UE::Dataflow::Private::GetAttributeFromEnumAsName(ESelectionByAttrGroup::Vertices) ? MoveTemp(NewSelection) : FDataflowSelection(), &VertexSelection);
-				SetValue(Context, GroupName == UE::Dataflow::Private::GetAttributeFromEnumAsName(ESelectionByAttrGroup::Faces) ? MoveTemp(NewSelection) : FDataflowSelection(), &FaceSelection);
-				SetValue(Context, GroupName == UE::Dataflow::Private::GetAttributeFromEnumAsName(ESelectionByAttrGroup::Transform) ? MoveTemp(NewSelection) : FDataflowSelection(), &TransformSelection);
-				SetValue(Context, GroupName == UE::Dataflow::Private::GetAttributeFromEnumAsName(ESelectionByAttrGroup::Geometry) ? MoveTemp(NewSelection) : FDataflowSelection(), &GeometrySelection);
-				SetValue(Context, GroupName == UE::Dataflow::Private::GetAttributeFromEnumAsName(ESelectionByAttrGroup::Material) ? MoveTemp(NewSelection) : FDataflowSelection(), &MaterialSelection);
+				using namespace UE::Dataflow::Private;
+
+				FDataflowVertexSelection OutVertexSelection;
+				if (GroupName == UE::Dataflow::Private::GetAttributeFromEnumAsName(ESelectionByAttrGroup::Vertices))
+				{
+					OutVertexSelection.Initialize(NewGenericSelection);
+				}
+				SetValue(Context, MoveTemp(OutVertexSelection), &VertexSelection);
+
+				FDataflowFaceSelection OutFaceSelection;
+				if (GroupName == UE::Dataflow::Private::GetAttributeFromEnumAsName(ESelectionByAttrGroup::Faces))
+				{
+					OutFaceSelection.Initialize(NewGenericSelection);
+				}
+				SetValue(Context, MoveTemp(OutFaceSelection), &FaceSelection);
+
+				FDataflowTransformSelection OutTransformSelection;
+				if (GroupName == UE::Dataflow::Private::GetAttributeFromEnumAsName(ESelectionByAttrGroup::Transform))
+				{
+					OutTransformSelection.Initialize(NewGenericSelection);
+				}
+				SetValue(Context, MoveTemp(OutTransformSelection), &TransformSelection);
+
+				FDataflowGeometrySelection OutGeometrySelection;
+				if (GroupName == UE::Dataflow::Private::GetAttributeFromEnumAsName(ESelectionByAttrGroup::Geometry))
+				{
+					OutGeometrySelection.Initialize(NewGenericSelection);
+				}
+				SetValue(Context, MoveTemp(OutGeometrySelection), &GeometrySelection);
+
+				FDataflowMaterialSelection OutMaterialSelection;
+				if (GroupName == UE::Dataflow::Private::GetAttributeFromEnumAsName(ESelectionByAttrGroup::Material))
+				{
+					OutMaterialSelection.Initialize(NewGenericSelection);
+				}
+				SetValue(Context, MoveTemp(OutMaterialSelection), &MaterialSelection);
 
 				return;
 			}
 		}
 
-		SetValue(Context, FDataflowSelection(), &VertexSelection);
-		SetValue(Context, FDataflowSelection(), &FaceSelection);
-		SetValue(Context, FDataflowSelection(), &TransformSelection);
-		SetValue(Context, FDataflowSelection(), &GeometrySelection);
-		SetValue(Context, FDataflowSelection(), &MaterialSelection);
+		SetValue(Context, FDataflowVertexSelection(), &VertexSelection);
+		SetValue(Context, FDataflowFaceSelection(), &FaceSelection);
+		SetValue(Context, FDataflowTransformSelection(), &TransformSelection);
+		SetValue(Context, FDataflowGeometrySelection(), &GeometrySelection);
+		SetValue(Context, FDataflowMaterialSelection(), &MaterialSelection);
 	}
 	else if (Out->IsA<FManagedArrayCollection>(&Collection))
 	{
