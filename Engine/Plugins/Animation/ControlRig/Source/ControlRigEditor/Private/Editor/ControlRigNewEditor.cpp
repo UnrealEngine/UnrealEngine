@@ -123,6 +123,17 @@ bool FControlRigEditor::NewDocument_IsVisibleForType(FRigVMEditorBase::ECreatedD
 	return true;
 }
 
+void FControlRigEditor::PostUndo(bool bSuccess)
+{
+	IControlRigNewEditor::PostUndo(bSuccess);
+}
+
+void FControlRigEditor::PostTransaction(bool bSuccess, const FTransaction* Transaction, bool bIsRedo)
+{
+	FRigVMEditorBase::PostTransaction(bSuccess, Transaction, bIsRedo);
+	return FControlRigBaseEditor::PostTransactionImpl(bSuccess, Transaction, bIsRedo);
+}
+
 void FControlRigEditor::Tick(float DeltaTime)
 {
 	PreviewScene.UpdateCaptureContents();

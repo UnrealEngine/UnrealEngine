@@ -680,8 +680,10 @@ FText SRigVMEditorGraphExplorer::GetGraphDisplayName(const FString& InGraphPath)
 	{
 		const URigVMEdGraphSchema* EdSchema = GetDefault<URigVMEdGraphSchema>();
 		FGraphDisplayInfo DisplayInfo;
-		UEdGraph* EdGraph = Editor->GetRigVMBlueprint()->GetEdGraph(Graph);
-		EdSchema->GetGraphDisplayInformation(*EdGraph, DisplayInfo);
+		if (UEdGraph* EdGraph = Editor->GetRigVMBlueprint()->GetEdGraph(Graph))
+		{
+			EdSchema->GetGraphDisplayInformation(*EdGraph, DisplayInfo);
+		}
 
 		DisplayName = DisplayInfo.DisplayName;
 	}

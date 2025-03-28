@@ -884,6 +884,11 @@ void FRigVMEditorBase::PostRedoImpl(bool bSuccess)
 	PostTransaction(bSuccess, Transaction, true);
 }
 
+void FRigVMEditorBase::PostTransaction(bool bSuccess, const FTransaction* Transaction, bool bIsRedo)
+{
+	ForceEditorRefresh(ERefreshRigVMEditorReason::PostUndo);
+}
+
 void FRigVMEditorBase::OnStartWatchingPin()
 {
 	if (UEdGraphPin* Pin = GetCurrentlySelectedPin())

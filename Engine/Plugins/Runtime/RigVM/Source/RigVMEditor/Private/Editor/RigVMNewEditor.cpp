@@ -283,6 +283,12 @@ void FRigVMNewEditor::CommonInitialization(const TArray<UBlueprint*>& InitBluepr
 	// FCoreUObjectDelegates::OnObjectPropertyChanged.AddSP(this, &FRigVMNewEditor::OnPostObjectPropertyChanged); // TODO sara-s
 
 	// FKismetEditorUtilities::OnBlueprintUnloaded.AddSP(this, &FRigVMNewEditor::OnBlueprintUnloaded); // TODO sara-s
+
+	UEditorEngine* Editor = Cast<UEditorEngine>(GEngine);
+	if (Editor != nullptr)
+	{
+		Editor->RegisterForUndo(this);
+	}
 }
 
 void FRigVMNewEditor::OnBlueprintChanged(UBlueprint* InBlueprint)

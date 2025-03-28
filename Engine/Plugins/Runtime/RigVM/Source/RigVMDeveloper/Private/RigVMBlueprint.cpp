@@ -495,7 +495,8 @@ void URigVMBlueprint::HandleRigVMGraphAdded(const FRigVMClient* InClient, const 
 	if(URigVMGraph* Model = InClient->GetModel(InNodePath))
 	{
 		if(!HasAnyFlags(RF_ClassDefaultObject | RF_NeedInitialization | RF_NeedLoad | RF_NeedPostLoad) &&
-			GetOuter() != GetTransientPackage())
+			GetOuter() != GetTransientPackage() &&
+			!GIsTransacting)
 		{
 			CreateEdGraph(Model, true);
 			RecompileVM();

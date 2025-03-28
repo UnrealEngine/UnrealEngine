@@ -343,7 +343,7 @@ protected:
 	void PostUndoImpl(bool bSuccess);
 	void PostRedoImpl(bool bSuccess);
 
-	virtual void PostTransaction(bool bSuccess, const FTransaction* Transaction, bool bIsRedo) {}
+	virtual void PostTransaction(bool bSuccess, const FTransaction* Transaction, bool bIsRedo);
 
 
 	// IToolkitHost Interface

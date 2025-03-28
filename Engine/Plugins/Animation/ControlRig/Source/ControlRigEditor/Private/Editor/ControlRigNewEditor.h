@@ -89,7 +89,8 @@ public:
 	virtual bool NewDocument_IsVisibleForType(FRigVMEditorBase::ECreatedDocumentType GraphType) const override;
 
 
-	virtual void PostTransaction(bool bSuccess, const FTransaction* Transaction, bool bIsRedo) override { return FControlRigBaseEditor::PostTransactionImpl(bSuccess, Transaction, bIsRedo); }
+	virtual void PostUndo(bool bSuccess) override;
+	virtual void PostTransaction(bool bSuccess, const FTransaction* Transaction, bool bIsRedo) override;
 
 	//  FTickableEditorObject Interface
 	virtual void Tick(float DeltaTime) override;
