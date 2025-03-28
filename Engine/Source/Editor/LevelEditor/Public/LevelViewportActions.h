@@ -113,7 +113,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	/** Allows this viewport to be used for previewing cinematic animations */ 
 	TSharedPtr< FUICommandInfo > ToggleCinematicPreview;
 
-	/** Allows this viewport to have a Constrained Aspect Ration in Preview */
+	/** Allows this viewport to have a Constrained Aspect Ratio in Preview */
 	TSharedPtr< FUICommandInfo > ToggleAllowConstrainedAspectRatioInPreview;
 
 	/** Finds instances of selected object in level script. */ 
