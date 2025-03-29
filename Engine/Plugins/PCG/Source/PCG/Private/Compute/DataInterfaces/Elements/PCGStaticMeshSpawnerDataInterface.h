@@ -96,6 +96,7 @@ public:
 	bool bPrimitivesSetUp = false;
 
 	/** Number of primitives created during primitive setup. */
+	int32 NumPrimitivesProcessed = 0;
 	int32 NumPrimitivesSetup = 0;
 };
 
