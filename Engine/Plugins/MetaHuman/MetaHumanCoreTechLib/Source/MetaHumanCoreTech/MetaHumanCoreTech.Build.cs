@@ -28,7 +28,6 @@ public class MetaHumanCoreTech : ModuleRules
 			"Core",
 			"CoreUObject",
 			"Engine",
-			"RHI",
 		});
 	}
 }

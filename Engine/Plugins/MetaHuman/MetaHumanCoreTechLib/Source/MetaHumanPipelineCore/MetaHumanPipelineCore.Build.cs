@@ -37,7 +37,6 @@ public class MetaHumanPipelineCore : ModuleRules
 			"MetaHumanCoreTech",
 			"MetaHumanCoreTechLib",
 			"MetaHumanCaptureData",
-			"MetaHumanPlatform",
 		});
 
 		if (Target.Type == TargetType.Editor)

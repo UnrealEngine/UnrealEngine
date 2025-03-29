@@ -27,7 +27,7 @@ public class MetaHumanPlatform : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(new string[] {
 			"MeshTrackerInterface",
-			"MetaHumanCoreTech",
+			"MetaHumanCore",
 			"RHI",
 		});
 

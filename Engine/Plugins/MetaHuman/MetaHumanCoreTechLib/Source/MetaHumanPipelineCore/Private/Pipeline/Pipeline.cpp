@@ -5,7 +5,6 @@
 #include "Pipeline/PipelineProcess.h"
 #include "Pipeline/PipelineData.h"
 #include "Pipeline/Log.h"
-#include "MetaHumanPhysicalDeviceProvider.h"
 
 #include "Async/TaskGraphInterfaces.h"
 
@@ -281,9 +280,7 @@ void FPipeline::StopProcess(bool bInClearMessageQueue)
 
 bool FPipeline::GetPhysicalDeviceLUIDs(FString& OutUEPhysicalDeviceLUID, TArray<FString>& OutAllPhysicalDeviceLUIDs)
 {	
-	OutUEPhysicalDeviceLUID.Reset();
-	OutAllPhysicalDeviceLUIDs.Reset();
-	return FMetaHumanPhysicalDeviceProvider::GetLUIDs(OutUEPhysicalDeviceLUID, OutAllPhysicalDeviceLUIDs);
+	return false;
 }
 
 FString FPipeline::PickPhysicalDevice()

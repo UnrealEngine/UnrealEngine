@@ -1,9 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MetaHumanSupportedRHI.h"
+#include "MetaHumanCoreLog.h"
 #include "DynamicRHI.h"
-
-DEFINE_LOG_CATEGORY_STATIC(LogMetaHumanCoreTech, Log, All);
 
 #define LOCTEXT_NAMESPACE "MetaHumanCore"
 
@@ -33,7 +32,7 @@ bool FMetaHumanSupportedRHI::IsSupported()
 		else
 		{
 			bIsSupported = true;
-			UE_LOG(LogMetaHumanCoreTech, Display, TEXT("RHI check disabled"));
+			UE_LOG(LogMetaHumanCore, Display, TEXT("RHI check disabled"));
 		}
 	}
 
