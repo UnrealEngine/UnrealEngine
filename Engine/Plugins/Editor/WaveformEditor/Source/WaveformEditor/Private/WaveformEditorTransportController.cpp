@@ -1,7 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "WaveformEditorTransportController.h"
+
+#include "GenericPlatform/GenericPlatformMath.h"
+#include "IWaveformTransformationRenderer.h"
 #include "Sound/SoundBase.h"
+#include "Sound/SoundWave.h"
 
 FWaveformEditorTransportController::FWaveformEditorTransportController(UAudioComponent* InAudioComponent)
 	: AudioComponent(InAudioComponent)
@@ -133,18 +137,30 @@ float FWaveformEditorTransportController::GetCachedAudioStartTimeAsPercentage() 
 {
 	check(AudioComponent != nullptr);
 
+	float CachedAudioStartTimeAsPercentage = 0.0f;
+	
 	if (AudioComponent->Sound != nullptr)
 	{
-		const float SoundDuration = AudioComponent->Sound->Duration; // not GetDuration() to get the raw duration and not INDEFINITELY_LOOPING_DURATION if looping
-		if (SoundDuration > 0.0f)
+		TObjectPtr<USoundWave> AudioComponentSoundWave = Cast<USoundWave>(AudioComponent->Sound);
+		if (AudioComponentSoundWave) 
 		{
-			ensure(CachedAudioStartTime >= 0.0f);
-			const float PlaybackPercentage = CachedAudioStartTime / SoundDuration;
-			return FGenericPlatformMath::Fmod(PlaybackPercentage, 1.0f);
+			const FWaveTransformUObjectConfiguration& SoundWaveTransformationChainConfig = AudioComponentSoundWave->GetTransformationChainConfig();
+			float ActiveDuration = SoundWaveTransformationChainConfig.EndTime - SoundWaveTransformationChainConfig.StartTime;
+			if (ActiveDuration <= 0.0f)
+			{
+				// If no active+initialized transformation, ActiveDuration will be <= 0.0f, so fallback to sound duration:
+				ActiveDuration = AudioComponent->Sound->Duration; // not GetDuration() to get the raw duration and not INDEFINITELY_LOOPING_DURATION if looping
+			}
+			if (ActiveDuration > 0.0f)
+			{
+				ensure(CachedAudioStartTime >= 0.0f);
+				const float PlaybackPercentage = CachedAudioStartTime / ActiveDuration;
+				CachedAudioStartTimeAsPercentage = FGenericPlatformMath::Fmod(PlaybackPercentage, 1.0f);
+			}
 		}
 	}
 	
-	return 0.0f;
+	return CachedAudioStartTimeAsPercentage;
 }
 
 const bool FWaveformEditorTransportController::SoundBaseIsValid() const
