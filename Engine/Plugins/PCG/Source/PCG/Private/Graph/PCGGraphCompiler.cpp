@@ -982,11 +982,11 @@ void FPCGGraphCompiler::AddReferencedObjects(FReferenceCollector& Collector)
 
 	FReadScopeLock Lock(Cache.GraphToTaskMapLock);
 
-	for (const TPair<UPCGGraph*, TMap<uint32, TArray<TObjectPtr<UPCGComputeGraph>>>>& GraphToGridSizes : Cache.TopGraphToComputeGraphMap)
+	for (TPair<UPCGGraph*, TMap<uint32, TArray<TObjectPtr<UPCGComputeGraph>>>>& GraphToGridSizes : Cache.TopGraphToComputeGraphMap)
 	{
-		for (const TPair<uint32, TArray<TObjectPtr<UPCGComputeGraph>>>& GridSizeToComputeGraphs : GraphToGridSizes.Value)
+		for (TPair<uint32, TArray<TObjectPtr<UPCGComputeGraph>>>& GridSizeToComputeGraphs : GraphToGridSizes.Value)
 		{
-			for (TObjectPtr<UPCGComputeGraph> ComputeGraph : GridSizeToComputeGraphs.Value)
+			for (TObjectPtr<UPCGComputeGraph>& ComputeGraph : GridSizeToComputeGraphs.Value)
 			{
 				Collector.AddReferencedObject(ComputeGraph);
 			}

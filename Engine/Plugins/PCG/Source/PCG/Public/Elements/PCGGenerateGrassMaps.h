@@ -9,11 +9,12 @@
 
 #include "PCGGenerateGrassMaps.generated.h"
 
-class UPCGTextureData;
 class ALandscapeProxy;
 class FLandscapeGrassWeightExporter;
 class ULandscapeComponent;
 class ULandscapeGrassType;
+class UPCGTextureData;
+class UTexture;
 struct IPooledRenderTarget;
 
 UCLASS(MinimalAPI, BlueprintType, ClassGroup = (Procedural))
@@ -97,6 +98,12 @@ public:
 
 	/** True when the landscape components are ready for rendering. */
 	bool bReadyToRender = false;
+
+	/** Textures that we wait to be streamed before generating the grass maps. */
+	TArray<TObjectPtr<UTexture>> TexturesToStream;
+
+	/** True when streaming has been requested on landscape textures. */
+	bool bTextureStreamingRequested = false;
 
 	/** True when grass map generation has been scheduled on the render thread. */
 	bool bGenerationScheduled = false;

@@ -46,6 +46,16 @@ namespace PCGGenerateGrassMaps
 		false,
 		TEXT("Draws debug boxes around landscapes for which grass maps are generated, colored by the current task ID."));
 #endif
+
+	static bool IsTextureFullyStreamedIn(UTexture* InTexture)
+	{
+		const bool bCheckForLODTransition = true;
+		return InTexture &&
+#if WITH_EDITOR
+			!InTexture->IsDefaultTexture() &&
+#endif // WITH_EDITOR
+			!InTexture->HasPendingInitOrStreaming(bCheckForLODTransition) && InTexture->IsFullyStreamedIn();
+	}
 }
 
 TArray<FPCGPinProperties> UPCGGenerateGrassMapsSettings::InputPinProperties() const
@@ -109,11 +119,19 @@ FPCGGenerateGrassMapsContext::~FPCGGenerateGrassMapsContext()
 
 void FPCGGenerateGrassMapsContext::AddExtraStructReferencedObjects(FReferenceCollector& Collector)
 {
-	for (TObjectPtr<UPCGTextureData> Data : TextureDatas)
+	for (TObjectPtr<UPCGTextureData>& Data : TextureDatas)
 	{
 		if (Data)
 		{
 			Collector.AddReferencedObject(Data);
+		}
+	}
+
+	for (TObjectPtr<UTexture>& Texture : TexturesToStream)
+	{
+		if (Texture)
+		{
+			Collector.AddReferencedObject(Texture);
 		}
 	}
 }
@@ -145,7 +163,9 @@ bool FPCGGenerateGrassMapsElement::ExecuteInternal(FPCGContext* InContext) const
 	check(Context);
 
 	const UPCGGenerateGrassMapsSettings* Settings = Context->GetInputSettings<UPCGGenerateGrassMapsSettings>();
+	const UPCGComponent* SourceComponent = Context->SourceComponent.IsValid() ? Context->SourceComponent.Get() : nullptr;
 	check(Settings);
+	check(SourceComponent);
 
 	// 1. Select landscape components that overlap the given bounds.
 	if (!Context->bLandscapeComponentsFiltered)
@@ -171,9 +191,6 @@ bool FPCGGenerateGrassMapsElement::ExecuteInternal(FPCGContext* InContext) const
 			// No input landscape, done.
 			return true;
 		}
-
-		const UPCGComponent* SourceComponent = Context->SourceComponent.IsValid() ? Context->SourceComponent.Get() : nullptr;
-		check(SourceComponent);
 
 		if (!UE::Landscape::IsRuntimeGrassMapGenerationSupported() && (!SourceComponent->GetWorld() || SourceComponent->GetWorld()->IsGameWorld()))
 		{
@@ -342,6 +359,40 @@ bool FPCGGenerateGrassMapsElement::ExecuteInternal(FPCGContext* InContext) const
 	}
 
 	// 2. Wait for landscape components to be ready for grass map rendering.
+	if (!Context->bTextureStreamingRequested)
+	{
+		if (const UWorld* World = SourceComponent->GetWorld())
+		{
+			for (TWeakObjectPtr<ULandscapeComponent> LandscapeComponentWeak : Context->LandscapeComponents)
+			{
+				if (ULandscapeComponent* LandscapeComponent = LandscapeComponentWeak.Get())
+				{
+					// Make list of textures to stream before generating.
+					if (UTexture* HeightMap = LandscapeComponent->GetHeightmap())
+					{
+						Context->TexturesToStream.Add(HeightMap);
+					}
+
+					const ERHIFeatureLevel::Type FeatureLevel = World->GetFeatureLevel();
+					for (UTexture2D* WeightmapTexture : LandscapeComponent->GetRenderedWeightmapTexturesForFeatureLevel(FeatureLevel))
+					{
+						if (WeightmapTexture)
+						{
+							Context->TexturesToStream.Add(WeightmapTexture);
+						}
+					}
+				}
+			}
+
+			for (UTexture* Texture : Context->TexturesToStream)
+			{
+				Texture->bForceMiplevelsToBeResident = true;
+			}
+		}
+
+		Context->bTextureStreamingRequested = true;
+	}
+
 	if (!Context->bReadyToRender)
 	{
 		bool bAllReady = true;
@@ -358,6 +409,21 @@ bool FPCGGenerateGrassMapsElement::ExecuteInternal(FPCGContext* InContext) const
 			bAllReady &= UE::Landscape::CanRenderGrassMap(LandscapeComponent);
 		}
 
+		if (bAllReady)
+		{
+			for (UTexture* Texture : Context->TexturesToStream)
+			{
+				const bool bStreamedIn = PCGGenerateGrassMaps::IsTextureFullyStreamedIn(Texture);
+				bAllReady &= bStreamedIn;
+
+				if (!bStreamedIn)
+				{
+					UE_LOG(LogPCG, Verbose, TEXT("Waiting for landscape texture '%s' to stream in."), *Texture->GetName());
+					break;
+				}
+			}
+		}
+		
 		if (!bAllReady)
 		{
 			// Sleep until next frame, no use spinning on this.

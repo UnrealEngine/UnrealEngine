@@ -74,7 +74,7 @@ void FPCGComputeGraphContext::AddExtraStructReferencedObjects(FReferenceCollecto
 		Collector.AddPropertyReferences(FComputeGraphInstance::StaticStruct(), ComputeGraphInstance.Get());
 	}
 
-	for (TObjectPtr<UComputeDataProvider> Provider : ProvidersWithBufferExports)
+	for (TObjectPtr<UComputeDataProvider>& Provider : ProvidersWithBufferExports)
 	{
 		Collector.AddReferencedObject(Provider);
 	}
