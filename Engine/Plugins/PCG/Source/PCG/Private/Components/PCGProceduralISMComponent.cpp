@@ -22,8 +22,8 @@ UPCGManagedProceduralISMComponent* PCGManagedProceduralISMComponent::GetOrCreate
 {
 	check(InTargetActor && InSourceComponent);
 
-	const UStaticMesh* StaticMesh = InParams.Descriptor.StaticMesh;
-	if (!StaticMesh)
+	const UStaticMesh* StaticMesh = InParams.Descriptor.StaticMesh.Get();
+	if (!ensure(StaticMesh))
 	{
 		return nullptr;
 	}
@@ -125,7 +125,7 @@ FPCGProceduralISMComponentDescriptor& FPCGProceduralISMComponentDescriptor::oper
 	InstanceStartCullDistance = Other.InstanceStartCullDistance;
 	InstanceEndCullDistance = Other.InstanceEndCullDistance;
 	OverlayMaterial = Other.OverlayMaterial.LoadSynchronous();
-	StaticMesh = Other.StaticMesh.LoadSynchronous();
+	StaticMesh = Other.StaticMesh;
 	ComponentTags = Other.ComponentTags;
 	Mobility = Other.Mobility;
 	VirtualTextureRenderPassType = Other.VirtualTextureRenderPassType;
@@ -168,7 +168,7 @@ FPCGProceduralISMComponentDescriptor& FPCGProceduralISMComponentDescriptor::oper
 
 void FPCGProceduralISMComponentDescriptor::InitComponent(UPCGProceduralISMComponent* InProceduralISMComponent) const
 {
-	InProceduralISMComponent->SetStaticMesh(StaticMesh);
+	InProceduralISMComponent->SetStaticMesh(StaticMesh.Get());
 	InProceduralISMComponent->OverrideMaterials = OverrideMaterials;
 	InProceduralISMComponent->OverlayMaterial = OverlayMaterial;
 	InProceduralISMComponent->RuntimeVirtualTextures = RuntimeVirtualTextures;

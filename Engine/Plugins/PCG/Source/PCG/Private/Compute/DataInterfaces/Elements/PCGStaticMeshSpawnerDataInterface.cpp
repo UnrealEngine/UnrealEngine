@@ -356,12 +356,34 @@ bool UPCGStaticMeshSpawnerDataProvider::PrepareForExecute_GameThread(UPCGDataBin
 	{
 		CreatePrimitiveDescriptors(Context, InBinding);
 
+		for (const FPCGProceduralISMComponentDescriptor& PrimitiveDescriptor : PrimitiveDescriptors)
+		{
+			UE_LOG(LogPCG, Verbose, TEXT("Request '%s' to load."), *PrimitiveDescriptor.StaticMesh.ToString());
+
+			PrimitiveDescriptor.StaticMesh.LoadAsync({});
+		}
+
 		bPrimitiveDescriptorsCreated = true;
 
 		if (Context->AsyncState.ShouldStop())
 		{
 			return false;
 		}
+	}
+
+	if (!bStaticMeshesLoaded)
+	{
+		for (const FPCGProceduralISMComponentDescriptor& PrimitiveDescriptor : PrimitiveDescriptors)
+		{
+			if (PrimitiveDescriptor.StaticMesh.IsPending())
+			{
+				UE_LOG(LogPCG, Verbose, TEXT("Waiting for '%s' to load."), *PrimitiveDescriptor.StaticMesh.ToString());
+
+				return false;
+			}
+		}
+
+		bStaticMeshesLoaded = true;
 	}
 
 	if (!bPrimitivesSetUp)
@@ -562,21 +584,12 @@ void UPCGStaticMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext* 
 				break;
 			}
 
-			UStaticMesh* StaticMesh = Cast<UStaticMesh>(FSoftObjectPath(MeshPathString).TryLoad());
-			if (!StaticMesh)
-			{
-				PCG_KERNEL_VALIDATION_ERR(InContext, Settings,
-					FText::Format(PCGStaticMeshSpawnerDataInterface::CouldNotLoadStaticMeshFormat, FText::FromString(MeshPathString)));
-
-				continue;
-			}
-
 			FPCGProceduralISMComponentDescriptor Descriptor;
 			Descriptor = SelectorByAttribute->TemplateDescriptor;
 			Descriptor.NumInstances = StringKeyAndInstanceCount.Value;
 			Descriptor.LocalBounds = LocalBounds;
 			Descriptor.NumCustomFloats = CustomFloatCount;
-			Descriptor.StaticMesh = StaticMesh;
+			Descriptor.StaticMesh = FSoftObjectPath(MeshPathString);
 
 			// Sanity check instance count.
 			if (!ensure(Descriptor.NumInstances <= TotalInputPointCount))
@@ -586,11 +599,6 @@ void UPCGStaticMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext* 
 
 			PrimitiveStringKeys.Add(StringKeyAndInstanceCount.Key);
 			PrimitiveDescriptors.Add(MoveTemp(Descriptor));
-
-			if (Settings->bApplyMeshBoundsToPoints)
-			{
-				PrimitiveMeshBounds.Add(Descriptor.StaticMesh->GetBoundingBox());
-			}
 		}
 
 		PrimitiveSelectionCDF.SetNumZeroed(PrimitiveDescriptors.Num());
@@ -635,7 +643,7 @@ void UPCGStaticMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext* 
 				break;
 			}
 
-			if (UStaticMesh* StaticMesh = Entry.Descriptor.StaticMesh.LoadSynchronous())
+			if (!Entry.Descriptor.StaticMesh.IsNull())
 			{
 				const float Weight = float(Entry.Weight) / TotalWeight;
 				CumulativeWeight += Weight;
@@ -646,7 +654,7 @@ void UPCGStaticMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext* 
 				Descriptor = Entry.Descriptor;
 				Descriptor.LocalBounds = LocalBounds;
 				Descriptor.NumCustomFloats = CustomFloatCount;
-				Descriptor.StaticMesh = StaticMesh;
+				Descriptor.StaticMesh = Entry.Descriptor.StaticMesh;
 
 				int32 InstanceCount = FMath::CeilToInt(TotalInputPointCount * Weight);
 
@@ -668,11 +676,6 @@ void UPCGStaticMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext* 
 				Descriptor.NumInstances = FMath::Min(InstanceCount, TotalInputPointCount);
 
 				PrimitiveDescriptors.Add(MoveTemp(Descriptor));
-
-				if (Settings->bApplyMeshBoundsToPoints)
-				{
-					PrimitiveMeshBounds.Add(Descriptor.StaticMesh->GetBoundingBox());
-				}
 			}
 			else
 			{
@@ -730,6 +733,11 @@ bool UPCGStaticMeshSpawnerDataProvider::SetupPrimitives(FPCGContext* InContext, 
 	while (NumPrimitivesSetup < PrimitiveDescriptors.Num())
 	{
 		const FPCGProceduralISMComponentDescriptor& Desc = PrimitiveDescriptors[NumPrimitivesSetup];
+
+		if (Settings->bApplyMeshBoundsToPoints)
+		{
+			PrimitiveMeshBounds.Add(Desc.StaticMesh->GetBoundingBox());
+		}
 
 		FPCGProceduralISMCBuilderParameters Params;
 		Params.Descriptor = Desc;

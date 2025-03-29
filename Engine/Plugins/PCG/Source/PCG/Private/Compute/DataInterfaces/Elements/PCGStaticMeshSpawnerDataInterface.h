@@ -91,6 +91,8 @@ public:
 
 	uint32 CustomFloatCount = 0;
 
+	bool bStaticMeshesLoaded = false;
+
 	bool bPrimitivesSetUp = false;
 
 	/** Number of primitives created during primitive setup. */
