@@ -42,4 +42,5 @@ namespace uba
 	};
 	bool SetThreadGroupAffinity(void* nativeThreadHandle, const GroupAffinity& affinity);
 	bool AlternateThreadGroupAffinity(void* nativeThreadHandle);
+	bool TraverseAllThreads(const Function<void(u32 tid, void* context)>& func);
 }

@@ -156,6 +156,7 @@ namespace uba
 			bool enabled = true;
 			bool dedicated = false;
 			bool abort = false;
+			bool crashdump = false;
 			bool hasNotification = false;
 			bool isArm = false;
 		};

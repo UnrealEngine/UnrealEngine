@@ -554,5 +554,49 @@ namespace uba
 		return true;
 	}
 
+	UBA_NOINLINE void TestFunctionForThread(Event& ev1, Event& ev2)
+	{
+		ev1.Set();
+		ev2.IsSet();
+	}
 
+	bool TestThreads(LoggerWithWriter& logger, const StringBufferBase& rootDir)
+	{
+		Event ev1(true);
+		Event ev2(true);
+		Thread t([&]()
+			{
+				TestFunctionForThread(ev1, ev2);
+				return true;
+			});
+
+		ev1.IsSet();
+
+		TraverseAllThreads([&](u32 tid, void* context)
+			{
+				static u8* writerMem = new u8[4096];
+				BinaryWriter writer(writerMem, 0, 4096);
+				WriteCallstackInfo(writer, 0, context);
+				BinaryReader reader(writerMem, 0, writer.GetPosition());
+				StringBuffer<16*1024> sb;
+				tchar executable[512] = TC("UbaTest");//{ 0 };
+				
+				StringView searchPaths[3];
+				StringBuffer<512> currentModuleDir;
+				LoggerWithWriter logger(g_nullLogWriter);
+				GetDirectoryOfCurrentModule(logger, currentModuleDir);
+				StringBuffer<512> alternativePath;
+				u32 searchPathIndex = 0;
+				if (GetAlternativeUbaPath(logger, alternativePath, currentModuleDir, IsWindows && IsArmBinary))
+					searchPaths[searchPathIndex++] = alternativePath;
+				searchPaths[searchPathIndex] = currentModuleDir;
+
+				ParseCallstackInfo(sb, reader, executable, searchPaths);
+				LoggerWithWriter(g_consoleLogWriter, TC("")).Info(TC("THREAD %u%s"), tid, sb.data);
+			});
+
+
+		ev2.Set();
+		return true;
+	}
 }

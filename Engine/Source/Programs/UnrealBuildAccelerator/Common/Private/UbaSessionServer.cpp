@@ -1585,6 +1585,8 @@ namespace uba
 		session.memTotal = memTotal;
 		session.cpuLoad = *(float*)&cpuLoadValue;
 		writer.WriteBool(session.abort);
+		writer.WriteBool(session.crashdump);
+		session.crashdump = false;
 
 		return true;
 	}
@@ -1702,6 +1704,13 @@ namespace uba
 				totalSlots += s->processSlotCount;
 			}
 			WriteString(StringBuffer<>().Appendf(TC("Total remote slots used %u/%u"), totalUsed, totalSlots).data);
+		}
+		if (command.Equals(TCV("crashdump")))
+		{
+			WriteString(TC("Requesting crashdumps from all remotes on next ping"));
+			SCOPED_CRITICAL_SECTION(m_remoteProcessAndSessionLock, queueLock);
+			for (auto& s : m_clientSessions)
+				s->crashdump = true;
 		}
 		else if (command.StartsWith(TC("abort")))
 		{

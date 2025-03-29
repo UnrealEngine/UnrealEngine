@@ -256,7 +256,7 @@ namespace uba
 
 		constexpr u32 ErrorSize = 0xffffff - ReceiveHeaderSize; // ReceiveHeaderSize is removed from size in server send
 
-		if (messageSize == ErrorSize)
+		if (messageSize == ErrorSize || messageSize == 0xffffff)
 		{
 			msg->m_error = 1;
 			msg->Done();

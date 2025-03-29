@@ -12,6 +12,7 @@
 
 #if PLATFORM_WINDOWS
 #include <winerror.h>
+#include <tlhelp32.h>
 #endif
 
 namespace uba
@@ -1604,6 +1605,48 @@ namespace uba
 
 		if (reader.ReadBool()) // abort
 			abort();
+
+		if (reader.ReadBool()) // crashdump
+		{
+			struct Callstack { Vector<u8> data; Vector<u32> threadIds; };
+			UnorderedMap<CasKey, Callstack> callstacks;
+			StackBinaryWriter<SendMaxSize> stackWriter;
+
+			TraverseAllThreads([&](u32 tid, void* context)
+				{
+					stackWriter.Reset();
+					u32* infoSize = (u32*)stackWriter.AllocWrite(sizeof(u32));
+					WriteCallstackInfo(stackWriter, 0, context);
+					*infoSize = u32(stackWriter.GetPosition() - 4);
+
+					CasKeyHasher hasher;
+					hasher.Update(stackWriter.GetData(), stackWriter.GetPosition());
+
+					auto insres = callstacks.try_emplace(ToCasKey(hasher, false));
+					Callstack& cs = insres.first->second;
+					cs.threadIds.push_back(tid);
+					if (!insres.second)
+						return;
+					cs.data.resize(stackWriter.GetPosition());
+					memcpy(cs.data.data(), stackWriter.GetData(), cs.data.size());
+				});
+
+			for (auto& kv : callstacks)
+			{
+				Callstack& cs = kv.second;
+				BinaryReader stackReader(cs.data.data(), 0, cs.data.size());
+				stackWriter.Reset();
+				GetSymbols(UBA_AGENT_EXECUTABLE, IsArmBinary, stackReader, stackWriter);
+				BinaryReader resultReader(stackWriter.GetData(), 0, stackWriter.GetPosition());
+
+				StringBuffer<1024> tids(TC("Thread Ids: "));
+				for (u32 tid : cs.threadIds)
+					if (tids.count < tids.capacity - 5)
+						tids.AppendValue(tid).Append(' ');
+				TString infoString = resultReader.ReadString();
+				m_logger.Info(TC("%s%s"), tids.data, infoString.c_str());
+			}
+		}
 	}
 
 	void SessionClient::SendNotification(const StringView& text)
@@ -2322,7 +2365,7 @@ namespace uba
 		BinaryReader responseReader(writer.GetData(), 0, writer.GetCapacityLeft());
 		if (!msg.Send(responseReader, m_stats.customMsg))
 			return false;
-		writer.AllocWrite(responseReader.GetPosition());
+		writer.AllocWrite(responseReader.GetLeft());
 		return true;
 
 #if 0

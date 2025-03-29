@@ -3,6 +3,17 @@
 #include "UbaThread.h"
 #include "UbaPlatform.h"
 
+#if PLATFORM_WINDOWS
+#include <tlhelp32.h>
+#else
+#include <dirent.h>
+#include <execinfo.h>
+#include <sys/ptrace.h>
+#include <sys/user.h>
+#include <sys/uio.h>
+#define REG_SP regs.rsp
+#endif
+
 namespace uba
 {
 	bool AlternateThreadGroupAffinity(void* nativeThreadHandle)
@@ -155,4 +166,85 @@ namespace uba
 #endif
 	}
 
+	bool TraverseAllThreads(const Function<void(u32 tid, void* context)>& func)
+	{
+#if PLATFORM_WINDOWS
+
+		DWORD pid = GetCurrentProcessId();
+		DWORD tid = GetCurrentThreadId();
+		HANDLE hSnapshot = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+		if (hSnapshot == INVALID_HANDLE_VALUE)
+			return false;
+		auto sg = MakeGuard([&]() { CloseHandle(hSnapshot); });
+
+		UnorderedSet<CasKey> handledCallstacks;
+		THREADENTRY32 te32 = { sizeof(THREADENTRY32) };
+		if (!Thread32First(hSnapshot, &te32))
+			return false;
+
+		do
+		{
+			if (te32.th32OwnerProcessID != pid || te32.th32ThreadID == tid)
+				continue;
+
+			HANDLE hThread = OpenThread(THREAD_GET_CONTEXT | THREAD_SET_CONTEXT | THREAD_SUSPEND_RESUME | THREAD_QUERY_INFORMATION, FALSE, te32.th32ThreadID);
+			if (!hThread)
+				continue;
+			auto tg = MakeGuard([&]() { CloseHandle(hThread); });
+
+			if (SuspendThread(hThread) == -1)
+				continue;
+
+			CONTEXT ctx;
+			memset(&ctx, 0, sizeof(CONTEXT));
+			ctx.ContextFlags = CONTEXT_FULL;
+			GetThreadContext(hThread, &ctx);
+
+			func(te32.th32ThreadID, &ctx);
+
+			ResumeThread(hThread);
+		}
+		while (Thread32Next(hSnapshot, &te32));
+
+		return true;
+#else
+		pid_t currentTid = syscall(SYS_gettid);
+
+		DIR* dir = opendir("/proc/self/task");
+		if (!dir)
+			return false;
+
+		Vector<pid_t> tids;
+
+		struct dirent *entry;
+		while ((entry = readdir(dir)) != NULL)
+		{
+			char *endptr;
+			pid_t tid = (pid_t) strtol(entry->d_name, &endptr, 10);
+			if (*endptr == '\0' && errno != ERANGE && tid != currentTid)
+				tids.push_back(tid);
+
+		}
+		closedir(dir);
+
+		static Event s_ev(false);
+		static auto s_func = &func;
+
+		signal(SIGUSR1, [](int sig)
+			{
+				pid_t currentTid = syscall(SYS_gettid);
+				(*s_func)(currentTid, nullptr);
+				s_ev.Set();
+			});
+
+
+		for (pid_t tid : tids)
+		{
+			kill(tid, SIGUSR1);
+			s_ev.IsSet();
+		}
+
+		return true;
+#endif
+	}
 }

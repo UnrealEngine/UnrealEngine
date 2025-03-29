@@ -50,6 +50,7 @@ namespace uba
 		UBA_TEST(TestDetouredClang) \
 		UBA_TEST(TestFileMappingBuffer) \
 		UBA_TEST(TestRemoteDirectoryTable) \
+		UBA_TEST(TestThreads) \
 		UBA_TEST_EXTRA \
 
 #define UBA_POSIX_TESTS \
