@@ -30,8 +30,13 @@ namespace uba
 		Event m_finished;
 		#endif
 
+		Thread* m_next = nullptr;
+		Thread* m_prev = nullptr;
+
 		Thread(const Thread&) = delete;
 		void operator=(const Thread&) = delete;
+
+		friend bool TraverseAllThreads(const Function<void(u32 tid, void* context)>& func);
 	};
 
 
