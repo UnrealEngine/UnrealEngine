@@ -33,6 +33,11 @@ void FSequenceDirectorPlaybackCapability::ResetDirectorInstances()
 	}
 }
 
+void FSequenceDirectorPlaybackCapability::InvalidateCachedData(UMovieSceneEntitySystemLinker* Linker)
+{
+	ResetDirectorInstances();
+}
+
 UObject* FSequenceDirectorPlaybackCapability::GetOrCreateDirectorInstance(TSharedRef<const FSharedPlaybackState> SharedPlaybackState, FMovieSceneSequenceIDRef SequenceID)
 {
 	if (!Cache)

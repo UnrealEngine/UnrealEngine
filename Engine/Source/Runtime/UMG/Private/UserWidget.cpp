@@ -488,7 +488,7 @@ const FWidgetAnimationState* UUserWidget::GetAnimationState(const UWidgetAnimati
 	const FWidgetAnimationState* FoundState = nullptr;
 	for (auto It = ActiveAnimations.CreateConstIterator(); It; ++It)
 	{
-		if (It->GetAnimation() == InAnimation)
+		if (It->GetAnimation() == InAnimation && It->IsValid())
 		{
 			FoundState = &(*It);
 			break;
@@ -502,7 +502,7 @@ FWidgetAnimationState* UUserWidget::GetAnimationState(const UWidgetAnimation* In
 	FWidgetAnimationState* FoundState = nullptr;
 	for (auto It = ActiveAnimations.CreateIterator(); It; ++It)
 	{
-		if (It->GetAnimation() == InAnimation)
+		if (It->GetAnimation() == InAnimation && It->IsValid())
 		{
 			FoundState = &(*It);
 			break;
@@ -525,7 +525,7 @@ FWidgetAnimationState* UUserWidget::GetOrAddAnimationState(UWidgetAnimation* InA
 		AnimationTickManager->AddWidget(this);
 
 		FWidgetAnimationState* FoundState = GetAnimationState(InAnimation);
-		if (!FoundState)
+		if (!FoundState || FoundState->IsPendingDelete())
 		{
 			// Create a new state and initialize it.
 			int32 NewStateIndex = ActiveAnimations.Emplace();
@@ -533,14 +533,6 @@ FWidgetAnimationState* UUserWidget::GetOrAddAnimationState(UWidgetAnimation* InA
 			NewState.Initialize(InAnimation, this, NewStateIndex, NextSerialNumber++);
 
 			return &NewState;
-		}
-		else if (!FoundState->IsValid())
-		{
-			// We found a state that just recently finished playing and was torn-down, but not yet cleared
-			// from ActiveAnimations. Let's reinitialize it.
-			const int32 StateIndex = FoundState->StateIndex;
-			const uint32 StateSerial = FoundState->SerialNumber;
-			FoundState->Initialize(InAnimation, this, StateIndex, StateSerial);
 		}
 		else
 		{
@@ -820,7 +812,7 @@ FWidgetAnimationHandle UUserWidget::PlayAnimationTimeRange(UWidgetAnimation* InA
 	{
 		FWidgetAnimationStatePlayParams PlayParams;
 		PlayParams.StartAtTime = StartAtTime;
-		PlayParams.EndOffset = EndAtTime;
+		PlayParams.EndAtTime = EndAtTime;
 		PlayParams.NumLoopsToPlay = NumberOfLoops;
 		PlayParams.PlayMode = PlayMode;
 		PlayParams.PlaybackSpeed = PlaybackSpeed;

@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Engine/EngineTypes.h"
+#include "Evaluation/IMovieScenePlaybackCapability.h"
 #include "Evaluation/MovieScenePlaybackCapabilities.h"
 #include "MovieSceneSequenceID.h"
 #include "UObject/GCObject.h"
@@ -16,7 +17,7 @@ struct FSharedPlaybackState;
 /**
  * Playback capability for sequences that have a director blueprint.
  */
-struct MOVIESCENE_API FSequenceDirectorPlaybackCapability
+struct MOVIESCENE_API FSequenceDirectorPlaybackCapability : public IPlaybackCapability
 {
 	UE_DECLARE_MOVIESCENE_PLAYBACK_CAPABILITY(FSequenceDirectorPlaybackCapability)
 
@@ -25,6 +26,11 @@ struct MOVIESCENE_API FSequenceDirectorPlaybackCapability
 
 	/** Gets a new or existing director blueprint instance for the given root or sub sequence */
 	UObject* GetOrCreateDirectorInstance(TSharedRef<const FSharedPlaybackState> SharedPlaybackState, FMovieSceneSequenceIDRef SequenceID);
+
+public:
+
+	// IPlaybackCapability interface.
+	virtual void InvalidateCachedData(UMovieSceneEntitySystemLinker* Linker) override;
 
 private:
 

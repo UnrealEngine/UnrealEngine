@@ -60,6 +60,7 @@ FWidgetAnimationState::FWidgetAnimationState()
 	bRestoreState = false;
 	bIsBeginningPlay = false;
 	bIsStopping = false;
+	bIsPendingDelete = false;
 }
 
 void FWidgetAnimationState::Initialize(UWidgetAnimation* InAnimation, UUserWidget* InUserWidget, int32 InIndex, int32 InSerialNumber)
@@ -296,6 +297,7 @@ void FWidgetAnimationState::OnStopped()
 	}
 
 	bIsStopping = false;
+	bIsPendingDelete = true;
 
 #if !NO_LOGGING
 	if (UE::UMG::GVarAnimationDetailedLogging)
@@ -429,10 +431,15 @@ void FWidgetAnimationState::Play(const FWidgetAnimationStatePlayParams& PlayPara
 	}
 
 	PlaybackManager.SetEndOffset(FFrameTime(0));
+	if (PlayParams.EndAtTime.IsSet())
+	{
+		const FFrameTime EndFrameTime = DisplayRate.AsFrameTime(PlayParams.EndAtTime.GetValue());
+		PlaybackManager.SetEndOffsetAsTime(EndFrameTime);
+	}
 	if (PlayParams.EndOffset.IsSet())
 	{
 		const FFrameTime EndOffsetTime = DisplayRate.AsFrameTime(PlayParams.EndOffset.GetValue());
-		PlaybackManager.SetEndOffsetAsTime(EndOffsetTime);
+		PlaybackManager.SetEndOffset(PlaybackManager.GetEndOffset() + EndOffsetTime);
 	}
 
 	PlayMode = PlayParams.PlayMode;
@@ -528,18 +535,28 @@ void FWidgetAnimationState::Stop()
 
 	if (TSharedPtr<FSharedPlaybackState> SharedPlaybackState = WeakPlaybackState.Pin())
 	{
-		TSharedPtr<FMovieSceneEntitySystemRunner> Runner = SharedPlaybackState->GetRunner();
+		const FRootInstanceHandle& RootInstanceHandle = SharedPlaybackState->GetRootInstanceHandle();
+		UMovieSceneEntitySystemLinker* Linker = SharedPlaybackState->GetLinker();
+		const FSequenceInstance& RootInstance = Linker->GetInstanceRegistry()->GetInstance(RootInstanceHandle);
+		if (RootInstance.HasEverUpdated())
+		{
+			TSharedPtr<FMovieSceneEntitySystemRunner> Runner = SharedPlaybackState->GetRunner();
 
-		// See WARNING in Tick() method.
-		FWidgetAnimationHandle ThisHandle = GetAnimationHandle();
-		const FMovieSceneContext ReturnToStartContext = PlaybackManager.UpdateAtCurrentTime();
-		Runner->QueueUpdate(
-				ReturnToStartContext,
-				SharedPlaybackState->GetRootInstanceHandle(),
-				FSimpleDelegate::CreateStatic(&FWidgetAnimationState::OnStopped, ThisHandle),
-				ERunnerUpdateFlags::Flush);
+			// See WARNING in Tick() method.
+			FWidgetAnimationHandle ThisHandle = GetAnimationHandle();
+			const FMovieSceneContext ReturnToStartContext = PlaybackManager.UpdateAtCurrentTime();
+			Runner->QueueUpdate(
+					ReturnToStartContext,
+					SharedPlaybackState->GetRootInstanceHandle(),
+					FSimpleDelegate::CreateStatic(&FWidgetAnimationState::OnStopped, ThisHandle),
+					ERunnerUpdateFlags::Flush);
 
-		bIsStopping = true;
+			bIsStopping = true;
+		}
+		else
+		{
+			OnStopped();
+		}
 	}
 	else
 	{
@@ -610,9 +627,12 @@ void FWidgetAnimationState::RemoveEvaluationData()
 		RootInstance.InvalidateCachedData();
 	}
 
-	//PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	//RootTemplateInstance.ResetDirectorInstances();
-	//PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	if (LegacyPlayer)
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		LegacyPlayer->GetEvaluationTemplate().ResetDirectorInstances();
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
 
 #if !NO_LOGGING
 	if (UE::UMG::GVarAnimationDetailedLogging)
