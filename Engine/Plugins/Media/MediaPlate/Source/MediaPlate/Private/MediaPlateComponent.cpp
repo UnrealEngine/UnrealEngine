@@ -823,17 +823,30 @@ UMediaSource* UMediaPlateComponent::ProxyGetMediaSourceFromIndex(int32 Index) co
 	return UE::MediaPlateComponent::GetMediaSource(GetMediaPlaylist(), Index);
 }
 
+void UMediaPlateComponent::IncreaseMediaTextureProxyCount(int32 InTextureIndex)
+{
+	int32& ProxyCount = MediaTextureProxyCount.FindOrAdd(InTextureIndex, 0);
+	++ProxyCount;
+}
+
+void UMediaPlateComponent::DecreaseMediaTextureProxyCount(int32 InTextureIndex)
+{
+	if (int32* ProxyCount = MediaTextureProxyCount.Find(InTextureIndex))
+	{
+		--(*ProxyCount);
+
+		if (*ProxyCount <= 0)
+		{
+			MediaTextureProxyCount.Remove(InTextureIndex);
+		}
+	}
+}
+
 bool UMediaPlateComponent::IsMediaTextureProxied(int32 InTextureIndex) const
 {
-	for (const Layer& TextureLayer : TextureLayers)
+	if (const int32* RefCount = MediaTextureProxyCount.Find(InTextureIndex))
 	{
-		for (const int32 TextureIndex : TextureLayer.Textures)
-		{
-			if (TextureIndex == InTextureIndex)
-			{
-				return true;
-			}
-		}
+		return *RefCount > 0;
 	}
 	return false;
 }
@@ -843,6 +856,8 @@ UMediaTexture* UMediaPlateComponent::ProxyGetMediaTexture(int32 LayerIndex, int3
 	UMediaTexture* MediaTexture = GetMediaTexture(TextureIndex);
 	if (MediaTexture != nullptr)
 	{
+		IncreaseMediaTextureProxyCount(TextureIndex);
+		
 		// Ensure internal media player is closed to not interfere with external one (audio in particular).
 		// todo: revisit this when audio proxying is supported. It might be possible to be more permissive.
 		if (IsMediaPlatePlaying())
@@ -880,6 +895,8 @@ UMediaTexture* UMediaPlateComponent::ProxyGetMediaTexture(int32 LayerIndex, int3
 
 void UMediaPlateComponent::ProxyReleaseMediaTexture(int32 LayerIndex, int32 TextureIndex)
 {
+	DecreaseMediaTextureProxyCount(TextureIndex);
+	
 	ProxySetTextureBlend(LayerIndex, TextureIndex, 0.0f);
 
 	if (LayerIndex < TextureLayers.Num())
@@ -1309,14 +1326,11 @@ bool UMediaPlateComponent::IsNormalMode() const
 
 bool UMediaPlateComponent::IsAnyMediaTextureProxied() const
 {
-	for (const Layer& TextureLayer : TextureLayers)
+	for (const TPair<int32, int32>& TextureProxyCount : MediaTextureProxyCount)
 	{
-		for (const int32 TextureIndex : TextureLayer.Textures)
+		if (TextureProxyCount.Value > 0)
 		{
-			if (TextureIndex >= 0)
-			{
-				return true;
-			}
+			return true;
 		}
 	}
 	return false;

@@ -500,6 +500,23 @@ private:
 	};
 	TArray<Layer> TextureLayers;
 
+	/**
+	 * Map of TextureIndex to proxy count.
+	 * 
+	 * This accurately reflects the set of textures that are actively being used externally
+	 * through the IMediaPlayerProxyInterface's Get/ReleaseMediaTexture functions.
+	 * Given that Get/Release calls can be out of order depending on the playback or scrubbing direction,
+	 * we need to keep track of this state using a ref counting method. Some texture can temporarily be
+	 * referenced by 2 (or more) sections (even if not actually used internally).
+	 */
+	TMap<int32, int32> MediaTextureProxyCount;
+
+	/** Called when the given media texture starts being proxied by a media section to increase the proxy count. */ 
+	void IncreaseMediaTextureProxyCount(int32 InTextureIndex);
+
+	/** Called when the given media texture stops being proxied by a media section to decrease the proxy count. */ 
+	void DecreaseMediaTextureProxyCount(int32 InTextureIndex);
+
 	/** Determines if the given texture index is being proxied. */
 	bool IsMediaTextureProxied(int32 InTextureIndex) const;
 
