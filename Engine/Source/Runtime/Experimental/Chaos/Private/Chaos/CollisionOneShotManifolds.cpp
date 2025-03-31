@@ -159,9 +159,13 @@ namespace Chaos
 	bool bChaos_Collision_UseConvexTriangleGJKSAT = true;
 	FAutoConsoleVariableRef CVarChaos_Collision_UseConvexTriangleSAT(TEXT("p.Chaos.Collision.UseConvexTriangleGJKSAT"), bChaos_Collision_UseConvexTriangleGJKSAT, TEXT(""));
 
-	// Whether to sort sphere/capsule vs mesh contacts by depth. Doing so leads to more consistent behaviour but is more expensive
+	// Whether to sort sphere/capsule/convex vs mesh contacts by depth. Doing so leads to more consistent behaviour but is more expensive
 	bool bChaos_Collision_ConvexTriMeshSortByPhi = false;
 	FAutoConsoleVariableRef CVarChaos_Collision_ConvexTriMeshSortByPhi(TEXT("p.Chaos.Collision.ConvexTriMeshSortByPhi"), bChaos_Collision_ConvexTriMeshSortByPhi, TEXT(""));
+
+	// Whether to sort sphere/capsule/convex vs mesh contacts by distance from center of mass in the contact plane. Slow but better for convergence.
+	bool bChaos_Collision_ConvexTriMeshSortByDistance = false;
+	FAutoConsoleVariableRef CVarChaos_Collision_ConvexTriMeshSortByDistance(TEXT("p.Chaos.Collision.ConvexTriMeshSortByDistance"), bChaos_Collision_ConvexTriMeshSortByDistance, TEXT(""));
 
 	namespace Collisions
 	{
