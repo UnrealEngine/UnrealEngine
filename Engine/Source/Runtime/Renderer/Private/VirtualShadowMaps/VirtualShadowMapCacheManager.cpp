@@ -303,7 +303,11 @@ void FVirtualShadowMapCacheEntry::UpdateHZBMetadata(const FViewMatrices& ViewMat
 	}
 }
 
-void FVirtualShadowMapPerLightCacheEntry::UpdateClipmap(const FVector& LightDirection, int FirstLevel, bool bForceInvalidate)
+void FVirtualShadowMapPerLightCacheEntry::UpdateClipmap(
+	const FVector& LightDirection,
+	int FirstLevel,
+	bool bForceInvalidate,
+	bool bInUseReceiverMask)
 {
 	Prev.RenderedFrameNumber = FMath::Max(Prev.RenderedFrameNumber, Current.RenderedFrameNumber);
 	Current.RenderedFrameNumber = -1;
@@ -325,6 +329,13 @@ void FVirtualShadowMapPerLightCacheEntry::UpdateClipmap(const FVector& LightDire
 		Prev.RenderedFrameNumber = -1;
 	}
 	bIsUncached = bNewIsUncached;
+
+	// If we swap receiver mask on/off we also may need to invalidate due to incomplete pages
+	if (bInUseReceiverMask != bUseReceiverMask)
+	{
+		Prev.RenderedFrameNumber = -1;
+		bUseReceiverMask = bInUseReceiverMask;
+	}
 
 	LightOrigin = FVector(0, 0, 0);
 	LightRadius = -1.0f;
@@ -492,10 +503,15 @@ void FVirtualShadowMapArrayCacheManager::FInvalidatingPrimitiveCollector::AddInv
 	const int32 NumInstanceSceneDataEntries = PrimitiveSceneInfo->GetNumInstanceSceneDataEntries();
 	const FBoxSphereBounds PrimitiveBounds = PrimitiveSceneInfo->Proxy->GetBounds();
 
+	const bool bCachePrimativeAsDynamic = Manager.CachePrimitiveAsDynamic[PersistentPrimitiveIndex.Index];
+
 	for (auto& CacheEntry : Manager.CacheEntries)
 	{
 		// We don't need explicit invalidations for force invalidated/uncached lights
-		if (!CacheEntry.Value->IsUncached())
+		// We don't need explicit dynamic invalidations when using receiver mask
+		if (!CacheEntry.Value->IsUncached() &&
+			!(bCachePrimativeAsDynamic && CacheEntry.Value->ShouldUseReceiverMask())
+		   )
 		{
 			// Quick bounds overlap check to eliminate stuff that is too far away to affect a light
 			if (GVSMLightRadiusInvalidationCulling == 0 || CacheEntry.Value->AffectsBounds(PrimitiveBounds))
@@ -1705,6 +1721,8 @@ void FVirtualShadowMapArrayCacheManager::ProcessInvalidations(
 	PermutationVector.Set<FInvalidateInstancePagesLoadBalancerCS::FUseHzbDim>(PassParameters->InvalidatePagesParameters.HZBTextureArray != nullptr);
 	
 	auto ComputeShader = GetGlobalShaderMap(Scene.GetFeatureLevel())->GetShader<FInvalidateInstancePagesLoadBalancerCS>(PermutationVector);
+
+	//UE_LOG(LogRenderer, Display, TEXT("VirtualShadowMapCacheManager: Invalidation %lu instances!"), Instances.GetTotalNumInstances());
 
 	FComputeShaderUtils::AddPass(
 		GraphBuilder,

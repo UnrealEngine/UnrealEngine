@@ -117,7 +117,7 @@ void MarkPage(uint VirtualShadowMapId, uint MipLevel, float3 TranslatedWorldPosi
 	MarkPageAddress(PageOffset, Flags);
 
 	BRANCH
-	if (VirtualShadowMap.bUseReceiverMask)
+	if (VirtualShadowMap.bEnableReceiverMasks)
 	{
 		MarkPageReceiverMask(PageOffset, VirtualAddress);
 	}
@@ -262,7 +262,7 @@ void MarkPageFroxel(
 	}
 
 	BRANCH
-	if (VirtualShadowMap.bUseReceiverMask)
+	if (VirtualShadowMap.bEnableReceiverMasks)
 	{
 		// Rect in 2x page space storing 4x4 masks in each uint
 		uint4 MaskFPRect = uint4(Rect.Pixels) >> (VSM_LOG2_PAGE_SIZE - 1u);
@@ -987,7 +987,7 @@ void MarkCoarsePages(uint DispatchThreadId : SV_DispatchThreadID)
 			MarkPageAddress(CalcPageOffset(VirtualShadowMapId, 0, PageAddressLowHigh.zw), Flags);
 
 			BRANCH
-			if (VirtualShadowMap.bUseReceiverMask)
+			if (VirtualShadowMap.bEnableReceiverMasks)
 			{
 				MarkFullPageReceiverMask(CalcPageOffset(VirtualShadowMapId, 0, PageAddressLowHigh.xy));
 				MarkFullPageReceiverMask(CalcPageOffset(VirtualShadowMapId, 0, PageAddressLowHigh.xw));
@@ -1003,7 +1003,7 @@ void MarkCoarsePages(uint DispatchThreadId : SV_DispatchThreadID)
 		FVSMPageOffset PageOffset = CalcPageOffset(VirtualShadowMapId, VSM_MAX_MIP_LEVELS - 1, uint2(0, 0));
 		MarkPageAddress(PageOffset, Flags);
 		BRANCH
-		if (VirtualShadowMap.bUseReceiverMask)
+		if (VirtualShadowMap.bEnableReceiverMasks)
 		{
 			MarkFullPageReceiverMask(PageOffset);
 		}

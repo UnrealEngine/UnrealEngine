@@ -142,6 +142,18 @@ static TAutoConsoleVariable<bool> CVarVSMClipmapCullDynamicTightly(
 	ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<bool> CVarVSMUseReceiverMaskDirectional(
+	TEXT("r.Shadow.Virtual.UseReceiverMaskDirectional"),
+	false,
+	TEXT("Use receiver page masks with directional lights. This enables much more effective culling especially at lower resolutions."),	
+	ECVF_RenderThreadSafe
+);
+
+bool IsDirectionalReceiverMaskEnabled()
+{
+	return CVarVSMUseReceiverMaskDirectional.GetValueOnRenderThread() != 0;
+}
+
 // "Virtual" clipmap level to clipmap radius
 // NOTE: This is the radius of around the clipmap origin that this level must cover
 // The actual clipmap dimensions will be larger due to snapping and other accomodations
@@ -164,7 +176,8 @@ FVirtualShadowMapClipmapConfig FVirtualShadowMapClipmapConfig::GetGlobal()
 		.ResolutionLodBias = CVarVirtualShadowMapResolutionLodBiasDirectional.GetValueOnRenderThread(),
 		.ResolutionLodBiasMoving = CVarVirtualShadowMapResolutionLodBiasDirectionalMoving.GetValueOnRenderThread(),
 		.bForceInvalidate = CVarForceInvalidateDirectionalVSM.GetValueOnRenderThread() != 0,
-		.bCullDynamicTightly = CVarVSMClipmapCullDynamicTightly.GetValueOnRenderThread()
+		.bCullDynamicTightly = CVarVSMClipmapCullDynamicTightly.GetValueOnRenderThread(),
+		.bUseReceiverMask = IsDirectionalReceiverMaskEnabled()
 	};
 }
 
@@ -302,7 +315,7 @@ FVirtualShadowMapClipmap::FVirtualShadowMapClipmap(
 	// This is likely to all change as we refactor the multiple cache managers stuff anyways; for now this is hopefully safe since they do have separate copies
 	const uint32 UniqueViewKey = InDependentView->ViewState ? InDependentView->ViewState->GetViewKey() : 0U;
 	PerLightCacheEntry = VirtualShadowMapArrayCacheManager->FindCreateLightCacheEntry(LightSceneInfo.Id, UniqueViewKey, LevelCount, Config.ShadowTypeId);
-	PerLightCacheEntry->UpdateClipmap(LightDirection, FirstLevel, Config.bForceInvalidate);
+	PerLightCacheEntry->UpdateClipmap(LightDirection, FirstLevel, Config.bForceInvalidate, Config.bUseReceiverMask);
 
 	const int RadiusLn = GetLevelRadius(static_cast<float>(LastLevel));
 	const int RadiiPerLevel = 4;
@@ -527,6 +540,10 @@ FVirtualShadowMapProjectionShaderData FVirtualShadowMapClipmap::ComputeProjectio
 	if (Config.bIsFirstPersonShadow)
 	{
 		Data.Flags |= VSM_PROJ_FLAG_IS_FIRST_PERSON_SHADOW;
+	}
+	if (Config.bUseReceiverMask)
+	{
+		Data.Flags |= VSM_PROJ_FLAG_USE_RECEIVER_MASK;
 	}
 
 	Data.TexelDitherScale = GetLightSceneInfo().Proxy->GetVSMTexelDitherScale();

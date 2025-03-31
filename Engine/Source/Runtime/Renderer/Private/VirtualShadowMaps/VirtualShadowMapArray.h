@@ -174,7 +174,7 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FVirtualShadowMapUniformParameters, )
 
 	SHADER_PARAMETER(uint32, bClipmapGreedyLevelSelection)
 	SHADER_PARAMETER(float, GlobalResolutionLodBias)
-	SHADER_PARAMETER(uint32, bUseReceiverMask)
+	SHADER_PARAMETER(int32, bEnableReceiverMasks)
 
 	// SMRT parameters that are sometimes used globally
 	SHADER_PARAMETER(float, ScreenRayLength)

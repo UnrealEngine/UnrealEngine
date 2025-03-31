@@ -116,9 +116,15 @@ public:
 	 */
 	inline bool IsUncached() const { return bIsUncached; }
 
+	inline bool ShouldUseReceiverMask() const { return bUseReceiverMask; }
+
 	void MarkRendered(int32 FrameIndex) { Current.RenderedFrameNumber = FrameIndex; }
 	int32 GetLastScheduledFrameNumber() const { return Prev.ScheduledFrameNumber; }
-	void UpdateClipmap(const FVector& LightDirection, int FirstLevel, bool bForceInvalidate);
+	void UpdateClipmap(
+		const FVector& LightDirection,
+		int FirstLevel,
+		bool bForceInvalidate,
+		bool bInUseReceiverMask);
 
 	/**
 	 * Returns true if the cache entry is valid (has previous state).
@@ -152,6 +158,7 @@ public:
 
 	bool bIsUncached = false;
 	bool bIsDistantLight = false;
+	bool bUseReceiverMask = false;
 
 	// Tracks if this cache entry is being used "this render", i.e. "active". Note that there may be multiple renders per frame in the case of
 	// scene captures or similar, so unlike the RenderedFrameNumber we don't use the scene frame number, but instead mark this
@@ -281,6 +288,9 @@ public:
 	// Called by VirtualShadowMapArray to potentially resize the HZB physical pool
 	TRefCountPtr<IPooledRenderTarget> SetHZBPhysicalPoolSize(FRDGBuilder& GraphBuilder, FIntPoint RequestedSize, int32 RequestedArraySize, const EPixelFormat Format);
 	void FreeHZBPhysicalPool(FRDGBuilder& GraphBuilder);
+
+	// Invalidate the cache for all shadows, causing any pages to be rerendered
+	void Invalidate(FRDGBuilder& GraphBuilder);
 
 	/**
 	 * Called before VSM builds page allocations to reallocate any lights that may not be visible this frame
@@ -445,9 +455,6 @@ private:
 		FVirtualShadowMapArrayCacheManager &CacheManager;
 		TArray<FVirtualShadowMapInstanceRange> PrimitiveInstancesToInvalidate;
 	};
-
-	// Invalidate the cache for all shadows, causing any pages to be rerendered
-	void Invalidate(FRDGBuilder& GraphBuilder);
 
 	struct FInvalidationPassCommon
 	{

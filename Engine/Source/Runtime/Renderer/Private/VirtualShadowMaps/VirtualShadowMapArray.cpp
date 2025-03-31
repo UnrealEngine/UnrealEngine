@@ -306,13 +306,6 @@ static TAutoConsoleVariable<int32> CVarClipmapGreedyLevelSelection(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
-static TAutoConsoleVariable<bool> CVarVSMUseReceiverMask(
-	TEXT("r.Shadow.Virtual.UseReceiverMask"),
-	false,
-	TEXT("Enable receiver page masks to be constructed (default: false). This enables much more effective culling especially at lower resolutions.\nCurrently only supports uncached directional lights."),
-	ECVF_RenderThreadSafe
-);
-
 #if !UE_BUILD_SHIPPING
 bool GDumpVSMLightNames = false;
 void DumpVSMLightNames()
@@ -648,7 +641,7 @@ void FVirtualShadowMapArray::Initialize(
 	UniformParameters.CoarsePagePixelThresholdStatic = CVarCoarsePagePixelThresholdStatic.GetValueOnRenderThread();
 	UniformParameters.CoarsePagePixelThresholdDynamicNanite = CVarCoarsePagePixelThresholdDynamicNanite.GetValueOnRenderThread();
 	UniformParameters.bClipmapGreedyLevelSelection = CVarClipmapGreedyLevelSelection.GetValueOnRenderThread();
-	UniformParameters.bUseReceiverMask = CVarVSMUseReceiverMask.GetValueOnRenderThread();
+	UniformParameters.bEnableReceiverMasks = IsDirectionalReceiverMaskEnabled();
 
 	UniformParameters.SceneFrameNumber = Scene.GetFrameNumberRenderThread();
 	
@@ -2025,7 +2018,7 @@ void FVirtualShadowMapArray::BuildPageAllocations(
 	// TODO: should be uint8 - but atomics prevent this
 	PageRequestFlagsRDG = AllocatePageTable(false, PF_R32_UINT, TEXT("Shadow.Virtual.PageRequestFlags"));
 	AddClearPageTableUAVPass(GraphBuilder, PageRequestFlagsRDG, 0u);
-	if (UniformParameters.bUseReceiverMask)
+	if (UniformParameters.bEnableReceiverMasks)
 	{
 		// TODO: should be uint16 - but atomics prevent this
 		PageReceiverMasksRDG = AllocatePageTable(true, PF_R32_UINT, TEXT("Shadow.Virtual.PageReceiverMasks"), 2u);
@@ -3963,7 +3956,7 @@ void FVirtualShadowMapArray::AddRenderViewsClipmap(
 	BaseParams.PrevTargetLayerIndex = INDEX_NONE;
 	BaseParams.TargetMipLevel = 0;
 	BaseParams.TargetMipCount = 1;	// No mips for clipmaps
-	BaseParams.Flags = 0u;
+	BaseParams.Flags = 0U;
 
 	if (Clipmap->GetLightSceneInfo().Proxy)
 	{
@@ -3976,11 +3969,13 @@ void FVirtualShadowMapArray::AddRenderViewsClipmap(
 	{
 		CacheEntry->MarkRendered(Scene.GetFrameNumber());
 
-		// Enable the force-uncaching to remove needless caching overhead if there is nothing to cache (the light is constantly invalidated).
+		// TODO: Move this to a "get view flags" type helper?
 		if (CacheEntry->IsUncached())
 		{
 			BaseParams.Flags |= NANITE_VIEW_FLAG_UNCACHED;
-			// Allow the use of receiver masks (if the feature is enabled)
+		}
+		if (CacheEntry->ShouldUseReceiverMask())
+		{
 			BaseParams.Flags |= NANITE_VIEW_FLAG_USE_RECEIVER_MASK;
 		}
 	}

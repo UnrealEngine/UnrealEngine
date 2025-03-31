@@ -19,6 +19,8 @@ class FVirtualShadowMapArray;
 class FVirtualShadowMapArrayCacheManager;
 class FVirtualShadowMapPerLightCacheEntry;
 
+bool IsDirectionalReceiverMaskEnabled();
+
 class FVirtualShadowMapClipmapConfig
 {
 public:
@@ -34,6 +36,7 @@ public:
 	bool bForceInvalidate = false;
 	bool bIsFirstPersonShadow = false;
 	bool bCullDynamicTightly = false;
+	bool bUseReceiverMask = false;
 };
 
 class FVirtualShadowMapClipmap : FRefCountedObject

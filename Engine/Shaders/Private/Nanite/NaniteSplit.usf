@@ -209,6 +209,8 @@ uint FSplitTask::Run()
 
 #if VIRTUAL_TEXTURE_TARGET
 	const bool bCacheAsStatic = (VisibleCluster.Flags & NANITE_CULLING_FLAG_CACHE_AS_STATIC) != 0u;
+	// If we're rendering into the static cache, it's not safe to use the receiver mask as we may cache that (full) page
+	Cull.bUseReceiverMask = Cull.bUseReceiverMask && !bCacheAsStatic;
 	Cull.PageFlagMask = GetPageFlagMaskForRendering(bCacheAsStatic, InstanceData.InstanceId, NaniteView.SceneRendererPrimaryViewId);
 #endif
 

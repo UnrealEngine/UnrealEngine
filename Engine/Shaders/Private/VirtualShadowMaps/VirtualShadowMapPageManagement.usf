@@ -236,7 +236,7 @@ void GenerateHierarchicalPageFlags(uint ThreadId : SV_DispatchThreadID)
 #undef PROCESS_LEVEL
 
 		BRANCH
-		if (VirtualShadowMap.bUseReceiverMask)
+		if (VirtualShadowMap.bEnableReceiverMasks)
 		{
 			// 2x2 masks
 			uint2 MaskAddress = GlobalPageTableEntryIndex.GetResourceAddress() * 2u;

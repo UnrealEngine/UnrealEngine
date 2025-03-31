@@ -168,7 +168,7 @@ bool OverlapsAnyValidPage(uint ShadowMapID, uint MipLevel, FScreenRect ClampedSc
 		(!bDetailGeometry || ((PageFlags & VSM_FLAG_DETAIL_GEOMETRY) != 0)))
 	{
 		BRANCH
-		if (VirtualShadowMap.bUseReceiverMask && bUseReceiverMask)
+		if (VirtualShadowMap.bEnableReceiverMasks && bUseReceiverMask)
 		{
 			// Rect in 2x page space storing 4x4 masks in each uint
 			uint4 MaskFPRect = uint4(ClampedScreenRect.Pixels) >> (VSM_LOG2_PAGE_SIZE - 1u);
@@ -311,7 +311,7 @@ bool IsVisibleMaskedHZB(uint PrevShadowMapID, uint MipLevel, FScreenRect Rect, b
 }
 
 uint GetPageFlagMaskForRendering(bool bCacheAsStatic, uint InstanceId, int SceneRendererPrimaryViewId)
-{	
+{
 	uint PageFlagMask = (bCacheAsStatic ?  VSM_FLAG_STATIC_UNCACHED : VSM_FLAG_DYNAMIC_UNCACHED);
 	// If it is cached as static & it has just transitioned from being uncached, then use the ALLOCATED_FLAG to make sure it renders despite the page not being invalidated.
 	if (bCacheAsStatic)

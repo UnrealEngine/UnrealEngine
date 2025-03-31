@@ -323,6 +323,12 @@ void UpdatePhysicalPages(uint3 Index : SV_DispatchThreadID)
 								NextPageFlags |= VSM_FLAG_ANY_UNCACHED;
 							}
 						}
+
+						// Always invalidate dynamic when using receiver mask, as the page may be incomplete
+						if (Projection.bUseReceiverMask)
+						{
+							NextPageFlags |= VSM_FLAG_DYNAMIC_UNCACHED;
+						}
 					}
 
 					uint PhysicalPageDetailGeometryFlag = (PrevPhysicalFlags & VSM_FLAG_DETAIL_GEOMETRY);

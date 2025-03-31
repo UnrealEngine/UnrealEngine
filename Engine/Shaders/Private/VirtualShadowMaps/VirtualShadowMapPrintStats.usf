@@ -137,12 +137,6 @@ void PrintStats()
 		Newline(Context);
 
 		Context.Pos.x = ItemX;
-		Print(Context, TEXT("Tmp1"), FontWhite);
-		Context.Pos.x = ValueX;
-		PrintLeftAlign(Context, InStatsBuffer[VSM_STAT_TMP_1]);
-		Newline(Context);
-
-		Context.Pos.x = ItemX;
 		Print(Context, TEXT("HZB Built"), FontWhite);
 		Context.Pos.x = ValueX;
 		PrintLeftAlign(Context, InStatsBuffer[VSM_STAT_NUM_HZB_PAGES_BUILT]);

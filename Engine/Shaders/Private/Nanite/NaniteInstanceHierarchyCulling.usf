@@ -143,6 +143,10 @@ void ProcessChunk(uint ChunkId, uint ViewGroupId, uint InOccludedViewMask)
 #if VIRTUAL_TEXTURE_TARGET
             Cull.PageFlagMask = VSM_FLAG_ANY_UNCACHED;
 			Cull.bUseStaticOcclusion = true;
+			// If we're rendering into the static cache, it's not safe to use the receiver mask as we may cache that (full) page
+			// Since at this point in the hierarchy there could still be static instances below, it's only safe to use
+			// the receiver mask if we know the whole view is uncached.
+			Cull.bUseReceiverMask = Cull.bUseReceiverMask && Cull.bIsViewUncached;
 #endif
 			// Note: bClampToPageLevel == true means we might test rather large footprints in the HZB, leading to load imbalance
 			// TODO: rebalance the work in the workgroup? Spawn more work groups / cell? Implement the top (virtual space) HZB hierarchy?

@@ -233,8 +233,6 @@ void CullPerPageDrawCommandsCs(uint3 GroupId : SV_GroupID, int GroupThreadIndex 
 
 			uint CullingFlags = INSTANCE_CULLING_FLAGS_DEFAULT;
 			bool bEnableWPO = DrawCommandDesc.bMaterialUsesWorldPositionOffset;
-			// TODO: there seems to be some code sharing that could be enabled by switching on VIRTUAL_TEXTURE_TARGET for FBoxCull
-			const bool bUseReceiverMask = (NaniteView.Flags & NANITE_VIEW_FLAG_USE_RECEIVER_MASK) != 0u;
 		
 			FInstanceDynamicData DynamicData = CalculateInstanceDynamicData(NaniteView, InstanceData);
 
@@ -260,6 +258,10 @@ void CullPerPageDrawCommandsCs(uint3 GroupId : SV_GroupID, int GroupThreadIndex 
 #if USE_HZB_OCCLUSION
 			bool bUseStaticOcclusion = bCacheAsStatic || HZBMode != 2;
 #endif
+
+			// TODO: there seems to be some code sharing that could be enabled by switching on VIRTUAL_TEXTURE_TARGET for FBoxCull
+			// If we're rendering into the static cache, it's not safe to use the receiver mask as we may cache that (full) page
+			const bool bUseReceiverMask = !bCacheAsStatic && (NaniteView.Flags & NANITE_VIEW_FLAG_USE_RECEIVER_MASK) != 0u;
 
 			if (!bEnableWPO)
 			{
