@@ -41,7 +41,7 @@ public:
 
 	//~ Begin SNodePanel::SNode Interface
 	virtual const FSlateBrush* GetShadowBrush(bool bSelected) const override;
-	virtual void GetOverlayBrushes(bool bSelected, const FVector2D WidgetSize, TArray<FOverlayBrushInfo>& Brushes) const override;
+	virtual void GetOverlayBrushes(bool bSelected, const FVector2f& WidgetSize, TArray<FOverlayBrushInfo>& Brushes) const override;
 	virtual bool ShouldAllowCulling() const override { return true; }
 	virtual int32 GetSortDepth() const override;
 	virtual void EndUserInteraction() const override;
@@ -66,10 +66,10 @@ public:
 	void Construct( const FArguments& InArgs, UEdGraphNode_Comment* InNode );
 
 	/** return if the node can be selected, by pointing given location */
-	virtual bool CanBeSelected( const FVector2D& MousePositionInNode ) const override;
+	virtual bool CanBeSelected( const FVector2f& MousePositionInNode ) const override;
 
 	/** return size of the title bar */
-	virtual FVector2D GetDesiredSizeForMarquee() const override;
+	virtual FVector2f GetDesiredSizeForMarquee2f() const override;
 
 	/** return rect of the title bar */
 	virtual FSlateRect GetTitleRect() const override;
@@ -90,12 +90,12 @@ protected:
 	virtual bool IsNodeUnderComment(UEdGraphNode_Comment* InCommentNode, const TSharedRef<SGraphNode> InNodeWidget) const;
 
 	/** called when user is moving the comment node */
-	virtual void MoveTo(const FVector2D& NewPosition, FNodeSet& NodeFilter, bool bMarkDirty = true) override;
+	virtual void MoveTo(const FVector2f& NewPosition, FNodeSet& NodeFilter, bool bMarkDirty = true) override;
 
 	//~ Begin SGraphNodeResizable Interface
 	virtual float GetTitleBarHeight() const override;
 	virtual FSlateRect GetHitTestingBorder() const override;
-	virtual FVector2D GetNodeMaximumSize() const override;
+	virtual FVector2f GetNodeMaximumSize2f() const override;
 	//~ Begin SGraphNodeResizable Interface
 
 	/** @return the color to tint the comment body */

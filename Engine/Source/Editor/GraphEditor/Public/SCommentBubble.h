@@ -99,13 +99,17 @@ class GRAPHEDITOR_API SCommentBubble : public SCompoundWidget
 	void TickVisibility(const double InCurrentTime, const float InDeltaTime);
 
 	/** Returns the offset from the SNode center slot */
+	UE_DEPRECATED(5.6, "Use the version of the function accepting FVector2f; this Slate API no longer interfaces directly with double-precision scalars and vectors.")
 	FVector2D GetOffset() const;
+	FVector2f GetOffset2f() const;
 
 	/** Returns the offset to the arrow center accounting for zoom on either the comment bubble or the title bar button based on current state */
 	float GetArrowCenterOffset() const;
 
 	/** Returns the bubble size */
+	UE_DEPRECATED(5.6, "Use the version of the function accepting FVector2f; this Slate API no longer interfaces directly with double-precision scalars and vectors.")
 	FVector2D GetSize() const;
+	FVector2f GetSize2f() const;
 
 	/** Returns if comment bubble is visible */
 	bool IsBubbleVisible() const;

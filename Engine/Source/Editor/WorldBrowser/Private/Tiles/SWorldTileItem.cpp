@@ -208,9 +208,9 @@ TSharedRef<SToolTip> SWorldTileItem::CreateToolTipWidget()
 }
 END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
-FVector2D SWorldTileItem::GetPosition() const
+FVector2f SWorldTileItem::GetPosition2f() const
 {
-	return TileModel->GetLevelPosition2D();
+	return UE::Slate::CastToVector2f(TileModel->GetLevelPosition2D());
 }
 
 TSharedPtr<FLevelModel> SWorldTileItem::GetLevelModel() const
@@ -241,8 +241,8 @@ FOptionalSize SWorldTileItem::GetItemHeight() const
 
 FSlateRect SWorldTileItem::GetItemRect() const
 {
-	FVector2D LevelSize = TileModel->GetLevelSize2D();
-	FVector2D LevelPos = GetPosition();
+	FVector2f LevelSize = UE::Slate::CastToVector2f(TileModel->GetLevelSize2D());
+	FVector2f LevelPos = GetPosition2f();
 	return FSlateRect(LevelPos, LevelPos + LevelSize);
 }
 
@@ -257,15 +257,15 @@ TSharedPtr<IToolTip> SWorldTileItem::GetToolTip()
 	return SNodePanel::SNode::GetToolTip();
 }
 
-FVector2D SWorldTileItem::GetDesiredSizeForMarquee() const
+FVector2f SWorldTileItem::GetDesiredSizeForMarquee2f() const
 {
 	// we don't want to select items in non visible layers
 	if (!WorldModel->PassesAllFilters(*TileModel))
 	{
-		return FVector2D::ZeroVector;
+		return FVector2f::ZeroVector;
 	}
 
-	return SNodePanel::SNode::GetDesiredSizeForMarquee();
+	return SNodePanel::SNode::GetDesiredSizeForMarquee2f();
 }
 
 FVector2D SWorldTileItem::ComputeDesiredSize( float ) const

@@ -104,7 +104,7 @@ void SAnimationGraphNode::Tick(const FGeometry& AllottedGeometry, const double I
 	}
 }
 
-TArray<FOverlayWidgetInfo> SAnimationGraphNode::GetOverlayWidgets(bool bSelected, const FVector2D& WidgetSize) const
+TArray<FOverlayWidgetInfo> SAnimationGraphNode::GetOverlayWidgets(bool bSelected, const FVector2f& WidgetSize) const
 {
 	TArray<FOverlayWidgetInfo> Widgets;
 
@@ -115,7 +115,7 @@ TArray<FOverlayWidgetInfo> SAnimationGraphNode::GetOverlayWidgets(bool bSelected
 			const FSlateBrush* ImageBrush = FAppStyle::Get().GetBrush(TEXT("Graph.AnimationFastPathIndicator"));
 
 			FOverlayWidgetInfo Info;
-			Info.OverlayOffset = FVector2D(WidgetSize.X - (ImageBrush->ImageSize.X * 0.5f), -(ImageBrush->ImageSize.Y * 0.5f));
+			Info.OverlayOffset = FVector2f(WidgetSize.X - (ImageBrush->ImageSize.X * 0.5f), -(ImageBrush->ImageSize.Y * 0.5f));
 			Info.Widget = IndicatorWidget;
 
 			Widgets.Add(Info);

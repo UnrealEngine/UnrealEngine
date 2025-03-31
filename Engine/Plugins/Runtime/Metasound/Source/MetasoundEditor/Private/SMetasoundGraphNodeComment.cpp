@@ -10,7 +10,7 @@ namespace Metasound
 {
 	namespace Editor
 	{
-		void SMetasoundGraphNodeComment::MoveTo(const FVector2D& NewPosition, FNodeSet& NodeFilter, bool bMarkDirty)
+		void SMetasoundGraphNodeComment::MoveTo(const FVector2f& NewPosition, FNodeSet& NodeFilter, bool bMarkDirty)
 		{
 			SGraphNodeComment::MoveTo(NewPosition, NodeFilter, bMarkDirty);
 
@@ -31,7 +31,7 @@ namespace Metasound
 				UMetasoundEditorGraphCommentNode* CommentNode = Cast<UMetasoundEditorGraphCommentNode>(GraphNode);
 				if (CommentNode && CommentNode->MoveMode == ECommentBoxMode::GroupMovement)
 				{
-					FVector2D PositionDelta = NewPosition - GetPosition();
+					FVector2f PositionDelta = NewPosition - GetPosition2f();
 
 					// Now update any nodes which are touching the comment but *not* selected
 					// Selected nodes will be moved as part of the normal selection code
@@ -40,10 +40,10 @@ namespace Metasound
 					{
 						if (UMetasoundEditorGraphNode* MetasoundGraphNode = Cast<UMetasoundEditorGraphNode>(*NodeIt))
 						{
-							FVector2D MetasoundNodePosition = FVector2D(MetasoundGraphNode->NodePosX, MetasoundGraphNode->NodePosY);
+							FVector2f MetasoundNodePosition = FVector2f(MetasoundGraphNode->NodePosX, MetasoundGraphNode->NodePosY);
 							MetasoundNodePosition += PositionDelta;
 							MetasoundGraphNode->GetMetasoundChecked().Modify();
-							MetasoundGraphNode->UpdateFrontendNodeLocation(MetasoundNodePosition);
+							MetasoundGraphNode->UpdateFrontendNodeLocation(FVector2D(MetasoundNodePosition));
 						}
 						else if (UMetasoundEditorGraphCommentNode* MetasoundCommentNode = Cast<UMetasoundEditorGraphCommentNode>(*NodeIt))
 						{

@@ -240,8 +240,8 @@ void SGraphNodeComment::UpdateGraphNode()
 	.IsGraphNodeHovered(this, &SGraphNode::IsHovered);
 
 	GetOrAddSlot(ENodeZone::TopCenter)
-	.SlotOffset(TAttribute<FVector2D>(CommentBubble.Get(), &SCommentBubble::GetOffset))
-	.SlotSize(TAttribute<FVector2D>(CommentBubble.Get(), &SCommentBubble::GetSize))
+	.SlotOffset2f(TAttribute<FVector2f>(CommentBubble.Get(), &SCommentBubble::GetOffset2f))
+	.SlotSize2f(TAttribute<FVector2f>(CommentBubble.Get(), &SCommentBubble::GetSize2f))
 	.AllowScaling(TAttribute<bool>(CommentBubble.Get(), &SCommentBubble::IsScalingAllowed))
 	.VAlign(VAlign_Top)
 	[
@@ -251,7 +251,7 @@ void SGraphNodeComment::UpdateGraphNode()
 
 FVector2D SGraphNodeComment::ComputeDesiredSize( float ) const
 {
-	return UserSize;
+	return FVector2D(UserSize);
 }
 
 FString SGraphNodeComment::GetNodeComment() const
@@ -293,7 +293,7 @@ FReply SGraphNodeComment::OnMouseButtonUp( const FGeometry& MyGeometry, const FP
 		UserSize.X = FMath::RoundToFloat(UserSize.X);
 		UserSize.Y = FMath::RoundToFloat(UserSize.Y);
 
-		GetNodeObj()->ResizeNode(UserSize);
+		GetNodeObj()->ResizeNode(FVector2D(UserSize));
 
 		// End resize transaction
 		ResizeTransactionPtr.Reset();
@@ -314,7 +314,7 @@ int32 SGraphNodeComment::GetSortDepth() const
 
 void SGraphNodeComment::HandleSelection(bool bSelected, bool bUpdateNodesUnderComment) const
 {
-	const FVector2D NodeSize = GetDesiredSize();
+	const FVector2f NodeSize = GetDesiredSize();
 	// we only want to do this after the comment has a valid desired size
 	if( !NodeSize.IsZero() )
 	{
@@ -349,12 +349,12 @@ void SGraphNodeComment::HandleSelection(bool bSelected, bool bUpdateNodesUnderCo
 
 bool SGraphNodeComment::IsNodeUnderComment(UEdGraphNode_Comment* InCommentNode, const TSharedRef<SGraphNode> InNodeWidget) const
 {
-	const FVector2D NodePosition = GetPosition();
-	const FVector2D NodeSize = GetDesiredSize();
+	const FVector2f NodePosition = GetPosition2f();
+	const FVector2f NodeSize = GetDesiredSize();
 	const FSlateRect CommentRect(NodePosition.X, NodePosition.Y, NodePosition.X + NodeSize.X, NodePosition.Y + NodeSize.Y);
 
-	const FVector2D InNodePosition = InNodeWidget->GetPosition();
-	const FVector2D InNodeSize = InNodeWidget->GetDesiredSize();
+	const FVector2f InNodePosition = InNodeWidget->GetPosition2f();
+	const FVector2f InNodeSize = InNodeWidget->GetDesiredSize();
 
 	const FSlateRect NodeGeometryGraphSpace(InNodePosition.X, InNodePosition.Y, InNodePosition.X + InNodeSize.X, InNodePosition.Y + InNodeSize.Y);
 	return FSlateRect::IsRectangleContained(CommentRect, NodeGeometryGraphSpace);
@@ -366,7 +366,7 @@ const FSlateBrush* SGraphNodeComment::GetShadowBrush(bool bSelected) const
 	return SGraphNode::GetShadowBrush(bSelected);
 }
 
-void SGraphNodeComment::GetOverlayBrushes(bool bSelected, const FVector2D WidgetSize, TArray<FOverlayBrushInfo>& Brushes) const
+void SGraphNodeComment::GetOverlayBrushes(bool bSelected, const FVector2f& WidgetSize, TArray<FOverlayBrushInfo>& Brushes) const
 {
 	const float Fudge = 3.0f;
 
@@ -378,12 +378,12 @@ void SGraphNodeComment::GetOverlayBrushes(bool bSelected, const FVector2D Widget
 	HandleBrush.OverlayOffset.Y = WidgetSize.Y - HandleBrush.Brush->ImageSize.Y - Fudge;
 
 	Brushes.Add(HandleBrush);
-	return SGraphNode::GetOverlayBrushes(bSelected, WidgetSize, Brushes);
+	return SGraphNode::GetOverlayBrushes(bSelected, UE::Slate::CastToVector2f(WidgetSize), Brushes);
 }
 
-void SGraphNodeComment::MoveTo( const FVector2D& NewPosition, FNodeSet& NodeFilter, bool bMarkDirty)
+void SGraphNodeComment::MoveTo( const FVector2f& NewPosition, FNodeSet& NodeFilter, bool bMarkDirty)
 {
-	FVector2D PositionDelta = NewPosition - GetPosition();
+	FVector2f PositionDelta = NewPosition - GetPosition2f();
 	SGraphNode::MoveTo(NewPosition, NodeFilter, bMarkDirty);
 	// Don't drag note content if either of the shift keys are down.
 	FModifierKeysState KeysState = FSlateApplication::Get().GetModifierKeys();
@@ -416,10 +416,10 @@ void SGraphNodeComment::MoveTo( const FVector2D& NewPosition, FNodeSet& NodeFilt
 void SGraphNodeComment::EndUserInteraction() const
 {
 	// Find any parent comments and their list of child nodes
-	const FVector2D NodeSize = GetDesiredSize();
+	const FVector2f NodeSize = GetDesiredSize();
 	if( !NodeSize.IsZero() )
 	{
-		const FVector2D NodePosition = GetPosition();
+		const FVector2f NodePosition = GetPosition2f();
 		const FSlateRect CommentRect( NodePosition.X, NodePosition.Y, NodePosition.X + NodeSize.X, NodePosition.Y + NodeSize.Y );
 
 		TSharedPtr<SGraphPanel> Panel = GetOwnerPanel();
@@ -437,8 +437,8 @@ void SGraphNodeComment::EndUserInteraction() const
 				continue;
 			}
 
-			const FVector2D SomeNodePosition = SomeNodeWidget->GetPosition();
-			const FVector2D SomeNodeSize = SomeNodeWidget->GetDesiredSize();
+			const FVector2f SomeNodePosition = SomeNodeWidget->GetPosition2f();
+			const FVector2f SomeNodeSize = SomeNodeWidget->GetDesiredSize();
 
 			const FSlateRect NodeGeometryGraphSpace(SomeNodePosition.X, SomeNodePosition.Y, SomeNodePosition.X + SomeNodeSize.X, SomeNodePosition.Y + SomeNodeSize.Y);
 			if (FSlateRect::DoRectanglesIntersect(CommentRect, NodeGeometryGraphSpace))
@@ -461,9 +461,9 @@ FSlateRect SGraphNodeComment::GetHitTestingBorder() const
 	return SCommentNodeDefs::HitResultBorderSize;
 }
 
-FVector2D SGraphNodeComment::GetNodeMaximumSize() const
+FVector2f SGraphNodeComment::GetNodeMaximumSize2f() const
 {
-	return FVector2D( UserSize.X + 100, UserSize.Y + 100 );
+	return FVector2f( UserSize.X + 100.0f, UserSize.Y + 100.0f );
 }
 
 FSlateColor SGraphNodeComment::GetCommentBodyColor() const
@@ -511,22 +511,22 @@ FSlateColor SGraphNodeComment::GetCommentBubbleColor() const
 	}
 }
 
-bool SGraphNodeComment::CanBeSelected(const FVector2D& MousePositionInNode) const
+bool SGraphNodeComment::CanBeSelected(const FVector2f& MousePositionInNode) const
 {
 	const EResizableWindowZone InMouseZone = FindMouseZone(MousePositionInNode);
 	return CRWZ_TitleBar == InMouseZone;
 }
 
-FVector2D SGraphNodeComment::GetDesiredSizeForMarquee() const
+FVector2f SGraphNodeComment::GetDesiredSizeForMarquee2f() const
 {
 	const float TitleBarHeight = TitleBar.IsValid() ? TitleBar->GetDesiredSize().Y : 0.0f;
-	return FVector2D(UserSize.X, TitleBarHeight);
+	return FVector2f(UserSize.X, TitleBarHeight);
 }
 
 FSlateRect SGraphNodeComment::GetTitleRect() const
 {
-	const FVector2D NodePosition = GetPosition();
-	FVector2D NodeSize  = TitleBar.IsValid() ? TitleBar->GetDesiredSize() : GetDesiredSize();
+	const FVector2f NodePosition = GetPosition2f();
+	FVector2f NodeSize  = TitleBar.IsValid() ? TitleBar->GetDesiredSize() : GetDesiredSize();
 	return FSlateRect( NodePosition.X, NodePosition.Y, NodePosition.X + NodeSize.X, NodePosition.Y + NodeSize.Y ) + SCommentNodeDefs::TitleBarOffset;
 }
 

@@ -298,8 +298,8 @@ void SGraphNodeK2Base::UpdateCompactNode()
 	.IsGraphNodeHovered( this, &SGraphNodeK2Base::IsHovered );
 
 	GetOrAddSlot( ENodeZone::TopCenter )
-	.SlotOffset( TAttribute<FVector2D>( CommentBubble.Get(), &SCommentBubble::GetOffset ))
-	.SlotSize( TAttribute<FVector2D>( CommentBubble.Get(), &SCommentBubble::GetSize ))
+	.SlotOffset2f( TAttribute<FVector2f>( CommentBubble.Get(), &SCommentBubble::GetOffset2f ))
+	.SlotSize2f( TAttribute<FVector2f>( CommentBubble.Get(), &SCommentBubble::GetSize2f ))
 	.AllowScaling( TAttribute<bool>( CommentBubble.Get(), &SCommentBubble::IsScalingAllowed ))
 	.VAlign( VAlign_Top )
 	[
@@ -447,7 +447,7 @@ FText SGraphNodeK2Base::GetNodeCompactTitle() const
 }
 
 /** Populate the brushes array with any overlay brushes to render */
-void SGraphNodeK2Base::GetOverlayBrushes(bool bSelected, const FVector2D WidgetSize, TArray<FOverlayBrushInfo>& Brushes) const
+void SGraphNodeK2Base::GetOverlayBrushes(bool bSelected, const FVector2f& WidgetSize, TArray<FOverlayBrushInfo>& Brushes) const
 {
 	UBlueprint* OwnerBlueprint = FBlueprintEditorUtils::FindBlueprintForNode(GraphNode);
 
@@ -491,7 +491,7 @@ void SGraphNodeK2Base::GetOverlayBrushes(bool bSelected, const FVector2D WidgetS
 			IPOverlayInfo.OverlayOffset.Y = (Overlap - IPOverlayInfo.Brush->ImageSize.Y);
 		}
 
-		IPOverlayInfo.AnimationEnvelope = FVector2D(0.f, 10.f);
+		IPOverlayInfo.AnimationEnvelope = FVector2f(0.f, 10.f);
 
 		Brushes.Add(IPOverlayInfo);
 	}

@@ -48,7 +48,9 @@ public:
 protected:
 
 	/** Find the current window zone the mouse is in */
-	virtual SGraphNodeResizable::EResizableWindowZone FindMouseZone(const FVector2D& LocalMouseCoordinates) const;
+	UE_DEPRECATED(5.6, "Use the version of the function accepting FVector2f; this Slate API no longer interfaces directly with double-precision scalars and vectors.")
+	virtual SGraphNodeResizable::EResizableWindowZone FindMouseZone(const FVector2D& LocalMouseCoordinates) const UE_SLATE_DEPRECATED_VECTOR_VIRTUAL_FUNCTION;
+	virtual SGraphNodeResizable::EResizableWindowZone FindMouseZone(const FVector2f& LocalMouseCoordinates) const;
 
 	/** @return true if the current window zone is considered a selection area */
 	bool InSelectionArea() const { return InSelectionArea(MouseZone); }
@@ -60,16 +62,20 @@ protected:
 	void InitNodeAnchorPoint();
 
 	/** Function to fetch the corrected node position based on anchor point*/
-	FVector2D GetCorrectedNodePosition() const;
+	UE::Slate::FDeprecateVector2DResult GetCorrectedNodePosition() const;
 
 	/** Get the current titlebar size */
 	virtual float GetTitleBarHeight() const;
 
 	/** Return smallest desired node size */
-	virtual FVector2D GetNodeMinimumSize() const;
+	UE_DEPRECATED(5.6, "Use the version of the function accepting FVector2f; this Slate API no longer interfaces directly with double-precision scalars and vectors.")
+	virtual FVector2D GetNodeMinimumSize() const UE_SLATE_DEPRECATED_VECTOR_VIRTUAL_FUNCTION;
+	virtual FVector2f GetNodeMinimumSize2f() const;
 
 	/** Return largest desired node size */
-	virtual FVector2D GetNodeMaximumSize() const;
+	UE_DEPRECATED(5.6, "Use the version of the function accepting FVector2f; this Slate API no longer interfaces directly with double-precision scalars and vectors.")
+	virtual FVector2D GetNodeMaximumSize() const UE_SLATE_DEPRECATED_VECTOR_VIRTUAL_FUNCTION;
+	virtual FVector2f GetNodeMaximumSize2f() const;
 
 	//** Return slate rect border for hit testing */
 	virtual FSlateRect GetHitTestingBorder() const;
@@ -77,19 +83,19 @@ protected:
 protected:
 
 	/** The non snapped size of the node for fluid resizing */
-	FVector2D DragSize;
+	FDeprecateSlateVector2D DragSize;
 
 	/** The desired size of the node set during a drag */
-	FVector2D UserSize;
+	FDeprecateSlateVector2D UserSize;
 
 	/** The original size of the node while resizing */
-	FVector2D StoredUserSize;
+	FDeprecateSlateVector2D StoredUserSize;
 
 	/** The resize transaction */
 	TSharedPtr<FScopedTransaction> ResizeTransactionPtr;
 
 	/** Anchor point used to correct node position on resizing the node*/
-	FVector2D NodeAnchorPoint;
+	FDeprecateSlateVector2D NodeAnchorPoint;
 
 	/** The current window zone the mouse is in */
 	EResizableWindowZone MouseZone;

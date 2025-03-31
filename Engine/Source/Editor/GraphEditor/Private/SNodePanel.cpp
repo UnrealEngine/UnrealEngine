@@ -236,13 +236,29 @@ void SNodePanel::SNode::FNodeSlot::Construct(const FChildren& SlotOwner, FSlotAr
 	{
 		SlotPadding = MoveTemp(InArgs._Padding);
 	}
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	if (InArgs._SlotOffset.IsSet())
 	{
-		Offset = MoveTemp(InArgs._SlotOffset);
+		SetSlotOffset(InArgs._SlotOffset);
 	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	if (InArgs._SlotOffset2f.IsSet())
+	{
+		Offset = MoveTemp(InArgs._SlotOffset2f);
+	}
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	if (InArgs._SlotSize.IsSet())
 	{
-		Size = MoveTemp(InArgs._SlotSize);
+		SetSlotSize(InArgs._SlotSize);
+	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	if (InArgs._SlotSize2f.IsSet())
+	{
+		Size = MoveTemp(InArgs._SlotSize2f);
 	}
 	if (InArgs._AllowScaling.IsSet())
 	{
@@ -301,7 +317,7 @@ void SNodePanel::ArrangeChildNodes(const FGeometry& AllottedGeometry, FArrangedC
 		const TSharedRef<SNode>& SomeChild = ChildrenToArrange[ChildIndex];
 		if (!SomeChild->RequiresSecondPassLayout())
 		{
-			ArrangedChildren.AddWidget(AllottedGeometry.MakeChild(SomeChild, SomeChild->GetPosition() - ViewOffset, SomeChild->GetDesiredSize(), GetZoomAmount()));
+			ArrangedChildren.AddWidget(AllottedGeometry.MakeChild(SomeChild, SomeChild->GetPosition2f() - ViewOffset, SomeChild->GetDesiredSize(), GetZoomAmount()));
 		}
 	}
 
@@ -312,7 +328,7 @@ void SNodePanel::ArrangeChildNodes(const FGeometry& AllottedGeometry, FArrangedC
 		if (SomeChild->RequiresSecondPassLayout())
 		{
 			SomeChild->PerformSecondPassLayout(NodeToWidgetLookup);
-			ArrangedChildren.AddWidget(AllottedGeometry.MakeChild(SomeChild, SomeChild->GetPosition() - ViewOffset, SomeChild->GetDesiredSize(), GetZoomAmount()));
+			ArrangedChildren.AddWidget(AllottedGeometry.MakeChild(SomeChild, SomeChild->GetPosition2f() - ViewOffset, SomeChild->GetDesiredSize(), GetZoomAmount()));
 		}
 	}
 }
@@ -356,18 +372,27 @@ FSlateColor SNodePanel::GetZoomTextColorAndOpacity() const
 	return FLinearColor( 1, 1, 1, 1.25f - ZoomLevelFade.GetLerp() );
 }
 
-FVector2D SNodePanel::GetViewOffset() const
+UE::Slate::FDeprecateVector2DResult SNodePanel::GetViewOffset() const
 {
 	return ViewOffset;
 }
 
 bool SNodePanel::GetZoomTargetRect(FVector2D& TopLeft, FVector2D& BottomRight) const
 {
+	FVector2f TempTopLeft, TempBottomRight;
+	bool bRetVal = GetZoomTargetRect(TempTopLeft, TempBottomRight);
+	TopLeft = FVector2D(TempTopLeft);
+	BottomRight = FVector2D(TempBottomRight);
+	return bRetVal;
+}
+
+bool SNodePanel::GetZoomTargetRect(FVector2f& TopLeft, FVector2f& BottomRight) const
+{
 	TopLeft = ZoomTargetTopLeft;
 	BottomRight = ZoomTargetBottomRight;
 	
 	// if the zoom target rect is all zeroed out, then notify caller that there is no target
-	return !(ZoomTargetTopLeft == FVector2D::ZeroVector && ZoomTargetBottomRight == FVector2D::ZeroVector);
+	return !(ZoomTargetTopLeft == FVector2f::ZeroVector && ZoomTargetBottomRight == FVector2f::ZeroVector);
 }
 
 void SNodePanel::Construct()
@@ -380,14 +405,14 @@ void SNodePanel::Construct()
 	PreviousZoomLevel = ZoomLevels->GetDefaultZoomLevel();
 	PostChangedZoom();
 
-	ViewOffset = FVector2D::ZeroVector;
+	ViewOffset = FVector2f::ZeroVector;
 	TotalMouseDelta = 0;
 	TotalMouseDeltaXY = 0;
 	bDeferredZoomToSelection = false;
 	bDeferredZoomToNodeExtents = false;
 
-	ZoomTargetTopLeft = FVector2D::ZeroVector;
-	ZoomTargetBottomRight = FVector2D::ZeroVector;
+	ZoomTargetTopLeft = FVector2f::ZeroVector;
+	ZoomTargetBottomRight = FVector2f::ZeroVector;
 	ZoomPadding = NodePanelDefs::DefaultZoomPadding;
 
 	bAllowContinousZoomInterpolation = false;
@@ -406,14 +431,14 @@ void SNodePanel::Construct()
 	ZoomLevelGraphFade = FCurveSequence( 0.0f, 0.5f );
 	ZoomLevelGraphFade.Play( this->AsShared() );
 
-	PastePosition = FVector2D::ZeroVector;
+	PastePosition = FVector2f::ZeroVector;
 
-	DeferredPanPosition = FVector2D::ZeroVector;
+	DeferredPanPosition = FVector2f::ZeroVector;
 	bRequestDeferredPan = false;
 
 	OldViewOffset = ViewOffset;
 	OldZoomAmount = GetZoomAmount();
-	ZoomStartOffset = FVector2D::ZeroVector;
+	ZoomStartOffset = FVector2f::ZeroVector;
 	TotalGestureMagnify = 0.0f;
 
 	ScopedTransactionPtr.Reset();
@@ -421,7 +446,7 @@ void SNodePanel::Construct()
 	bVisualUpdatePending = false;
 }
 
-FVector2D SNodePanel::ComputeEdgePanAmount(const FGeometry& MyGeometry, const FVector2D& TargetPosition)
+FVector2f SNodePanel::ComputeEdgePanAmount(const FGeometry& MyGeometry, const FVector2f& TargetPosition)
 {
 	// How quickly to ramp up the pan speed as the user moves the mouse further past the edge of the graph panel.
 	static const float EdgePanSpeedCoefficient = 2.f, EdgePanSpeedPower = 0.6f;
@@ -456,35 +481,35 @@ FVector2D SNodePanel::ComputeEdgePanAmount(const FGeometry& MyGeometry, const FV
 		EdgePanThisTick.Y = FMath::Min( MaxPanSpeed, EdgePanSpeedCoefficient * FMath::Pow(LocalCursorPos.Y - float(MyGeometry.GetLocalSize().Y) + EdgePanForgivenessZone, EdgePanSpeedPower) );
 	}
 
-	return FVector2D(EdgePanThisTick);
+	return EdgePanThisTick;
 }
 
-void SNodePanel::UpdateViewOffset (const FGeometry& MyGeometry, const FVector2D& TargetPosition)
+void SNodePanel::UpdateViewOffset(const FGeometry& MyGeometry, const FVector2f& TargetPosition)
 {
-	const FVector2D PanAmount = ComputeEdgePanAmount( MyGeometry, TargetPosition ) / GetZoomAmount();
+	const FVector2f PanAmount = ComputeEdgePanAmount( MyGeometry, TargetPosition ) / GetZoomAmount();
 	ViewOffset += PanAmount;
 }
 
-void SNodePanel::RequestDeferredPan(const FVector2D& UpdatePosition)
+void SNodePanel::RequestDeferredPan(const UE::Slate::FDeprecateVector2DParameter& UpdatePosition)
 {
 	bRequestDeferredPan = true;
 	DeferredPanPosition = UpdatePosition;
 }
 
-FVector2D SNodePanel::GraphCoordToPanelCoord( const FVector2D& GraphSpaceCoordinate ) const
+FVector2f SNodePanel::GraphCoordToPanelCoord( const UE::Slate::FDeprecateVector2DParameter& GraphSpaceCoordinate ) const
 {
 	return (GraphSpaceCoordinate - GetViewOffset()) * GetZoomAmount();
 }
 
-FVector2D SNodePanel::PanelCoordToGraphCoord( const FVector2D& PanelSpaceCoordinate ) const
+UE::Slate::FDeprecateVector2DResult SNodePanel::PanelCoordToGraphCoord( const UE::Slate::FDeprecateVector2DParameter& PanelSpaceCoordinate ) const
 {
 	return PanelSpaceCoordinate / GetZoomAmount() + GetViewOffset();
 }
 
 FSlateRect SNodePanel::PanelRectToGraphRect( const FSlateRect& PanelSpaceRect ) const
 {
-	FVector2D UpperLeft = PanelCoordToGraphCoord( FVector2D(PanelSpaceRect.Left, PanelSpaceRect.Top) );
-	FVector2D LowerRight = PanelCoordToGraphCoord(  FVector2D(PanelSpaceRect.Right, PanelSpaceRect.Bottom) );
+	FVector2f UpperLeft = PanelCoordToGraphCoord( FVector2f(PanelSpaceRect.Left, PanelSpaceRect.Top) );
+	FVector2f LowerRight = PanelCoordToGraphCoord(  FVector2f(PanelSpaceRect.Right, PanelSpaceRect.Bottom) );
 
 	return FSlateRect(
 		UpperLeft.X, UpperLeft.Y,
@@ -492,6 +517,11 @@ FSlateRect SNodePanel::PanelRectToGraphRect( const FSlateRect& PanelSpaceRect ) 
 }
 
 void SNodePanel::OnBeginNodeInteraction(const TSharedRef<SNode>& InNodeToDrag, const FVector2D& GrabOffset)
+{
+	OnBeginNodeInteraction(InNodeToDrag, UE::Slate::CastToVector2f(GrabOffset));
+}
+
+void SNodePanel::OnBeginNodeInteraction(const TSharedRef<SNode>& InNodeToDrag, const FVector2f& GrabOffset)
 {
 	NodeUnderMousePtr = InNodeToDrag;
 	NodeGrabOffset = GrabOffset;
@@ -504,7 +534,7 @@ void SNodePanel::OnEndNodeInteraction(const TSharedRef<SNode>& InNodeToDrag)
 
 EActiveTimerReturnType SNodePanel::HandleZoomToFit(double InCurrentTime, float InDeltaTime)
 {
-	const FVector2D DesiredViewCenter = ( ZoomTargetTopLeft + ZoomTargetBottomRight ) * 0.5f;
+	const FVector2f DesiredViewCenter = ( ZoomTargetTopLeft + ZoomTargetBottomRight ) * 0.5f;
 	const bool bDoneScrolling = ScrollToLocation(CachedGeometry, DesiredViewCenter, bTeleportInsteadOfScrollingWhenZoomingToFit ? 1000.0f : InDeltaTime);
 	bool bDoneZooming = ZoomToLocation(CachedGeometry.GetLocalSize(), ZoomTargetBottomRight - ZoomTargetTopLeft, bDoneScrolling);
 
@@ -515,8 +545,8 @@ EActiveTimerReturnType SNodePanel::HandleZoomToFit(double InCurrentTime, float I
 		
 		// Reset ZoomPadding
 		ZoomPadding = NodePanelDefs::DefaultZoomPadding;
-		ZoomTargetTopLeft = FVector2D::ZeroVector;
-		ZoomTargetBottomRight = FVector2D::ZeroVector;
+		ZoomTargetTopLeft = FVector2f::ZeroVector;
+		ZoomTargetBottomRight = FVector2f::ZeroVector;
 
 		DeferredMovementTargetObject = nullptr;
 
@@ -661,7 +691,7 @@ FReply SNodePanel::OnMouseButtonDown( const FGeometry& MyGeometry, const FPointe
 		if (bIsLeftMouseButtonEffecting)
 		{
 			// Got here from panning mode (with RMB held) - clear panning mode, but use cached software cursor position
-			const FVector2D WidgetSpaceCursorPos = GraphCoordToPanelCoord( SoftwareCursorPosition );
+			const FVector2f WidgetSpaceCursorPos = GraphCoordToPanelCoord( SoftwareCursorPosition );
 			ZoomStartOffset = WidgetSpaceCursorPos;
 			this->bIsPanning = false;
 		}
@@ -716,7 +746,7 @@ FReply SNodePanel::OnMouseButtonDown( const FGeometry& MyGeometry, const FPointe
 
 			// This changes selection and starts dragging it.
 			const FArrangedWidget& NodeGeometry = ArrangedChildren[NodeUnderMouseIndex];
-			const FVector2D MousePositionInNode = NodeGeometry.Geometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+			const FVector2f MousePositionInNode = NodeGeometry.Geometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
 			TSharedRef<SNode> NodeWidgetUnderMouse = StaticCastSharedRef<SNode>( NodeGeometry.Widget );
 
 			if( NodeWidgetUnderMouse->CanBeSelected(MousePositionInNode) )
@@ -728,7 +758,7 @@ FReply SNodePanel::OnMouseButtonDown( const FGeometry& MyGeometry, const FPointe
 		}
 
 		// START MARQUEE SELECTION.
-		const FVector2D GraphMousePos = PanelCoordToGraphCoord( MyGeometry.AbsoluteToLocal( MouseEvent.GetScreenSpacePosition() ) );
+		const FVector2f GraphMousePos = PanelCoordToGraphCoord( MyGeometry.AbsoluteToLocal( MouseEvent.GetScreenSpacePosition() ) );
 		Marquee.Start( GraphMousePos, FMarqueeOperation::OperationTypeFromMouseEvent(MouseEvent) );
 
 		// If we're marquee selecting, then we're not clicking on a node!
@@ -754,7 +784,7 @@ FReply SNodePanel::OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent&
 
 	if ( this->HasMouseCapture() )
 	{
-		const FVector2D CursorDelta = MouseEvent.GetCursorDelta();
+		const FVector2f CursorDelta = MouseEvent.GetCursorDelta();
 		// Track how much the mouse moved since the mouse down.
 		TotalMouseDelta += CursorDelta.Size();
 
@@ -842,10 +872,10 @@ FReply SNodePanel::OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent&
 					if ( !bCursorInDeadZone )
 					{
 						// Note, NodeGrabOffset() comes from the node itself, so it's already scaled correctly.
-						FVector2D AnchorNodeNewPos = PanelCoordToGraphCoord( MyGeometry.AbsoluteToLocal( MouseEvent.GetScreenSpacePosition() ) ) - NodeGrabOffset;
+						FVector2f AnchorNodeNewPos = PanelCoordToGraphCoord( MyGeometry.AbsoluteToLocal( MouseEvent.GetScreenSpacePosition() ) ) - NodeGrabOffset;
 
 						// Snap to grid
-						const float SnapSize = GetSnapGridSize();
+						const float SnapSize = static_cast<float>(GetSnapGridSize());
 						AnchorNodeNewPos.X = SnapSize * FMath::RoundToFloat( AnchorNodeNewPos.X / SnapSize );
 						AnchorNodeNewPos.Y = SnapSize * FMath::RoundToFloat( AnchorNodeNewPos.Y / SnapSize );
 
@@ -854,8 +884,8 @@ FReply SNodePanel::OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent&
 
 						// Move all the selected nodes.
 						{
-							const FVector2D AnchorNodeOldPos = NodeBeingDragged->GetPosition();
-							const FVector2D DeltaPos = AnchorNodeNewPos - AnchorNodeOldPos;
+							const FVector2f AnchorNodeOldPos = NodeBeingDragged->GetPosition2f();
+							const FVector2f DeltaPos = AnchorNodeNewPos - AnchorNodeOldPos;
 
 							// Perform movement in 3 passes:
 							
@@ -863,7 +893,7 @@ FReply SNodePanel::OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent&
 							struct FDefferedNodePosition 
 							{ 
 								SNode*		Node; 
-								FVector2D	NewPosition; 
+								FVector2f	NewPosition; 
 							};
 							TArray<FDefferedNodePosition> DefferedNodesToMove;
 
@@ -874,12 +904,12 @@ FReply SNodePanel::OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent&
 								if (TSharedRef<SNode>* pWidget = NodeToWidgetLookup.Find(*NodeIt))
 								{
 									SNode& Widget = pWidget->Get();
-									FDefferedNodePosition NodePosition = { &Widget, Widget.GetPosition() + DeltaPos };
+									FDefferedNodePosition NodePosition = { &Widget, Widget.GetPosition2f() + DeltaPos };
 									DefferedNodesToMove.Add(NodePosition);
 
 									if (bStoreOriginalNodePositions)
 									{
-										OriginalNodePositions.FindOrAdd(*pWidget) = Widget.GetPosition();
+										OriginalNodePositions.FindOrAdd(*pWidget) = Widget.GetPosition2f();
 									}
 								}
 							}
@@ -901,7 +931,7 @@ FReply SNodePanel::OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent&
 			if ( !NodeBeingDragged.IsValid() )
 			{
 				// We are marquee selecting
-				const FVector2D GraphMousePos = PanelCoordToGraphCoord( MyGeometry.AbsoluteToLocal( MouseEvent.GetScreenSpacePosition() ) );
+				const FVector2f GraphMousePos = PanelCoordToGraphCoord( MyGeometry.AbsoluteToLocal( MouseEvent.GetScreenSpacePosition() ) );
 				Marquee.Rect.UpdateEndPoint(GraphMousePos);
 
 				FindNodesAffectedByMarquee( /*out*/ Marquee.AffectedNodes );
@@ -1046,7 +1076,7 @@ FReply SNodePanel::OnMouseButtonUp( const FGeometry& MyGeometry, const FPointerE
 		if ( this->HasMouseCapture() )
 		{
 			FSlateRect ThisPanelScreenSpaceRect = MyGeometry.GetLayoutBoundingRect();
-			const FVector2D ScreenSpaceCursorPos = MyGeometry.LocalToAbsolute( GraphCoordToPanelCoord( SoftwareCursorPosition ) );
+			const FVector2f ScreenSpaceCursorPos = MyGeometry.LocalToAbsolute( GraphCoordToPanelCoord( SoftwareCursorPosition ) );
 
 			FIntPoint BestPositionInViewport(
 				FMath::RoundToInt( FMath::Clamp( ScreenSpaceCursorPos.X, ThisPanelScreenSpaceRect.Left, ThisPanelScreenSpaceRect.Right ) ),
@@ -1078,7 +1108,7 @@ void SNodePanel::OnMouseCaptureLost(const FCaptureLostEvent& CaptureLostEvent)
 FReply SNodePanel::OnMouseWheel(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
 	// We want to zoom into this point; i.e. keep it the same fraction offset into the panel
-	const FVector2D WidgetSpaceCursorPos = MyGeometry.AbsoluteToLocal( MouseEvent.GetScreenSpacePosition() );
+	const FVector2f WidgetSpaceCursorPos = MyGeometry.AbsoluteToLocal( MouseEvent.GetScreenSpacePosition() );
 	const int32 ZoomLevelDelta = FMath::TruncToInt( FMath::RoundFromZero( MouseEvent.GetWheelDelta() ) );
 	ChangeZoomLevel( ZoomLevelDelta, WidgetSpaceCursorPos, MouseEvent.IsControlDown() );
 
@@ -1123,14 +1153,14 @@ void SNodePanel::OnFocusLost( const FFocusEvent& InFocusEvent )
 FReply SNodePanel::OnTouchGesture( const FGeometry& MyGeometry, const FPointerEvent& GestureEvent )
 {
 	const EGestureEvent GestureType = GestureEvent.GetGestureType();
-	const FVector2D& GestureDelta = GestureEvent.GetGestureDelta();
+	const FVector2f& GestureDelta = GestureEvent.GetGestureDelta();
 	if (GestureType == EGestureEvent::Magnify)
 	{
 		TotalGestureMagnify += GestureDelta.X;
 		if (FMath::Abs(TotalGestureMagnify) > 0.07f)
 		{
 			// We want to zoom into this point; i.e. keep it the same fraction offset into the panel
-			const FVector2D WidgetSpaceCursorPos = MyGeometry.AbsoluteToLocal(GestureEvent.GetScreenSpacePosition());
+			const FVector2f WidgetSpaceCursorPos = MyGeometry.AbsoluteToLocal(GestureEvent.GetScreenSpacePosition());
 			const int32 ZoomLevelDelta = TotalGestureMagnify > 0.0f ? 1 : -1;
 			ChangeZoomLevel(ZoomLevelDelta, WidgetSpaceCursorPos, GestureEvent.IsControlDown());
 			TotalGestureMagnify = 0.0f;
@@ -1177,8 +1207,8 @@ void SNodePanel::FindNodesAffectedByMarquee( FGraphPanelSelectionSet& OutAffecte
 	for ( int32 NodeIndex=0; NodeIndex < Children.Num(); ++NodeIndex )
 	{
 		const TSharedRef<SNode>& SomeNodeWidget = Children[NodeIndex];
-		const FVector2D NodePosition = SomeNodeWidget->GetPosition();
-		const FVector2D NodeSize = SomeNodeWidget->GetDesiredSizeForMarquee();
+		const FVector2f NodePosition = SomeNodeWidget->GetPosition2f();
+		const FVector2f NodeSize = SomeNodeWidget->GetDesiredSizeForMarquee2f();
 
 		if (NodeSize.X > 0.f && NodeSize.Y > 0.f)
 		{
@@ -1304,7 +1334,7 @@ bool SNodePanel::Contains(UObject* Node) const
 	return NodeToWidgetLookup.Find(Node) != nullptr;
 }
 
-void SNodePanel::RestoreViewSettings(const FVector2D& InViewOffset, float InZoomAmount, const FGuid& InBookmarkGuid)
+void SNodePanel::RestoreViewSettings(const UE::Slate::FDeprecateVector2DParameter& InViewOffset, float InZoomAmount, const FGuid& InBookmarkGuid)
 {
 	ViewOffset = InViewOffset;
 
@@ -1356,7 +1386,7 @@ void SNodePanel::PaintBackgroundAsLines(const FSlateBrush* BackgroundImage, cons
 	const FLinearColor CenterColor(GetDefault<UEditorStyleSettings>()->CenterColor);
 	const float GraphSmallestGridSize = 8.0f;
 	const float RawZoomFactor = GetZoomAmount();
-	const float NominalGridSize = GetSnapGridSize();
+	const float NominalGridSize = static_cast<float>(GetSnapGridSize());
 
 	float ZoomFactor = RawZoomFactor;
 	float Inflation = 1.0f;
@@ -1373,7 +1403,7 @@ void SNodePanel::PaintBackgroundAsLines(const FSlateBrush* BackgroundImage, cons
 	float ImageOffsetX = GraphSpaceGridX0 * -ZoomFactor;
 	float ImageOffsetY = GraphSpaceGridY0 * -ZoomFactor;
 
-	const FVector2D ZeroSpace = GraphCoordToPanelCoord(FVector2D::ZeroVector);
+	const FVector2f ZeroSpace = GraphCoordToPanelCoord(FVector2f::ZeroVector);
 	
 	// Fill the background
 	FSlateDrawElement::MakeBox(
@@ -1385,9 +1415,9 @@ void SNodePanel::PaintBackgroundAsLines(const FSlateBrush* BackgroundImage, cons
 		GraphBackGroundImageColor
 	);
 
-	TArray<FVector2D> LinePoints;
-	new (LinePoints) FVector2D(0.0f, 0.0f);
-	new (LinePoints) FVector2D(0.0f, 0.0f);
+	TArray<FVector2f> LinePoints;
+	new (LinePoints) FVector2f(0.0f, 0.0f);
+	new (LinePoints) FVector2f(0.0f, 0.0f);
 
 	//If we want to use grid then show grid, otherwise don't render the grid
 	if (GetDefault<UEditorStyleSettings>()->bUseGrid == true){
@@ -1406,8 +1436,8 @@ void SNodePanel::PaintBackgroundAsLines(const FSlateBrush* BackgroundImage, cons
 					Color = &CenterColor;
 				}
 
-				LinePoints[0] = FVector2D(0.0f, ImageOffsetY);
-				LinePoints[1] = FVector2D(AllottedGeometry.GetLocalSize().X, ImageOffsetY);
+				LinePoints[0] = FVector2f(0.0f, ImageOffsetY);
+				LinePoints[1] = FVector2f(AllottedGeometry.GetLocalSize().X, ImageOffsetY);
 
 				FSlateDrawElement::MakeLines(
 					OutDrawElements,
@@ -1434,8 +1464,8 @@ void SNodePanel::PaintBackgroundAsLines(const FSlateBrush* BackgroundImage, cons
 					Color = &CenterColor;
 				}
 
-				LinePoints[0] = FVector2D(ImageOffsetX, 0.0f);
-				LinePoints[1] = FVector2D(ImageOffsetX, AllottedGeometry.GetLocalSize().Y);
+				LinePoints[0] = FVector2f(ImageOffsetX, 0.0f);
+				LinePoints[1] = FVector2f(ImageOffsetX, AllottedGeometry.GetLocalSize().Y);
 
 				FSlateDrawElement::MakeLines(
 					OutDrawElements,
@@ -1500,16 +1530,16 @@ void SNodePanel::PaintComment(const FString& CommentText, const FGeometry& Allot
 	const FSlateBrush* CommentCalloutBubble = FAppStyle::GetBrush(TEXT("Graph.Node.CommentBubble"));
 	const FSlateFontInfo CommentFont = FAppStyle::GetFontStyle( TEXT("Graph.Node.CommentFont") );
 	const FSlateColor CommentTextColor = FAppStyle::GetColor( TEXT("Graph.Node.Comment.TextColor") );
-	const FVector2D CommentBubblePadding = FAppStyle::GetVector( TEXT("Graph.Node.Comment.BubblePadding") );
+	const FVector2f CommentBubblePadding = UE::Slate::CastToVector2f(FAppStyle::GetVector( TEXT("Graph.Node.Comment.BubblePadding") ));
 
 	const TSharedRef< FSlateFontMeasure > FontMeasureService = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
-	FVector2D CommentTextSize = FontMeasureService->Measure( CommentText, CommentFont ) + (CommentBubblePadding * 2);
+	FVector2f CommentTextSize = FontMeasureService->Measure( CommentText, CommentFont ) + (CommentBubblePadding * 2);
 
 	const float PositionBias = HeightAboveNode;
 	HeightAboveNode += CommentTextSize.Y + 8.0f;
 
-	const FVector2D CommentBubbleOffset = FVector2D(0, -(CommentTextSize.Y + CommentCalloutArrow->ImageSize.Y) - PositionBias);
-	const FVector2D CommentBubbleArrowOffset = FVector2D( CommentCalloutArrow->ImageSize.X, -CommentCalloutArrow->ImageSize.Y - PositionBias);
+	const FVector2f CommentBubbleOffset = FVector2f(0, -(CommentTextSize.Y + CommentCalloutArrow->ImageSize.Y) - PositionBias);
+	const FVector2f CommentBubbleArrowOffset = FVector2f( CommentCalloutArrow->ImageSize.X, -CommentCalloutArrow->ImageSize.Y - PositionBias);
 
 	// We want the watch window comment bubbles to draw on top of the node so that they are not obscured
 	// and on top of the big blueprint debugging arrow
@@ -1553,10 +1583,10 @@ bool SNodePanel::IsNodeCulled(const TSharedRef<SNode>& Node, const FGeometry& Al
 {
 	if ( Node->ShouldAllowCulling() )
 	{
-		const FVector2D MinClipArea = AllottedGeometry.GetDrawSize() * -NodePanelDefs::GuardBandArea;
-		const FVector2D MaxClipArea = AllottedGeometry.GetDrawSize() * ( 1.f + NodePanelDefs::GuardBandArea );
-		const FVector2D NodeTopLeft = GraphCoordToPanelCoord( Node->GetPosition() );
-		const FVector2D NodeBottomRight = GraphCoordToPanelCoord( Node->GetPosition() + Node->GetDesiredSize() );
+		const FVector2f MinClipArea = AllottedGeometry.GetDrawSize() * -NodePanelDefs::GuardBandArea;
+		const FVector2f MaxClipArea = AllottedGeometry.GetDrawSize() * ( 1.f + NodePanelDefs::GuardBandArea );
+		const FVector2f NodeTopLeft = GraphCoordToPanelCoord( Node->GetPosition2f() );
+		const FVector2f NodeBottomRight = GraphCoordToPanelCoord( Node->GetPosition2f() + Node->GetDesiredSize() );
 
 		return 
 			NodeBottomRight.X < MinClipArea.X ||
@@ -1570,11 +1600,20 @@ bool SNodePanel::IsNodeCulled(const TSharedRef<SNode>& Node, const FGeometry& Al
 	}
 
 }
-
 bool SNodePanel::GetBoundsForNode(const UObject* InNode, /*out*/ FVector2D& MinCorner, /*out*/ FVector2D& MaxCorner, float Padding) const
 {
-	MinCorner = FVector2D(MAX_FLT, MAX_FLT);
-	MaxCorner = FVector2D(-MAX_FLT, -MAX_FLT);
+	FVector2f TempMinCorner, TempMaxCorner;
+	bool bRetVal = SNodePanel::GetBoundsForNode(InNode, TempMinCorner, TempMaxCorner, Padding);
+	MinCorner = FVector2D(TempMinCorner);
+	MaxCorner = FVector2D(TempMaxCorner);
+
+	return bRetVal;
+}
+
+bool SNodePanel::GetBoundsForNode(const UObject* InNode, /*out*/ FVector2f& MinCorner, /*out*/ FVector2f& MaxCorner, float Padding) const
+{
+	MinCorner = FVector2f(MAX_FLT, MAX_FLT);
+	MaxCorner = FVector2f(-MAX_FLT, -MAX_FLT);
 
 	bool bValid = false;
 
@@ -1582,8 +1621,8 @@ bool SNodePanel::GetBoundsForNode(const UObject* InNode, /*out*/ FVector2D& MinC
 	if (pWidget)
 	{
 		const SNode& Widget = pWidget->Get();
-		const FVector2D Lower = Widget.GetPosition();
-		const FVector2D Upper = Lower + Widget.GetDesiredSize();
+		const FVector2f Lower = Widget.GetPosition2f();
+		const FVector2f Upper = Lower + Widget.GetDesiredSize();
 
 		MinCorner.X = FMath::Min(MinCorner.X, Lower.X);
 		MinCorner.Y = FMath::Min(MinCorner.Y, Lower.Y);
@@ -1603,11 +1642,20 @@ bool SNodePanel::GetBoundsForNode(const UObject* InNode, /*out*/ FVector2D& MinC
 
 	return bValid;
 }
-
-bool SNodePanel::GetBoundsForNodes(bool bSelectionSetOnly, FVector2D& MinCorner, FVector2D& MaxCorner, float Padding)
+bool SNodePanel::GetBoundsForNodes(bool bSelectionSetOnly, FVector2D& MinCorner, FVector2D& MaxCorner, float Padding) const
 {
-	MinCorner = FVector2D(MAX_FLT, MAX_FLT);
-	MaxCorner = FVector2D(-MAX_FLT, -MAX_FLT);
+	FVector2f TempMinCorner, TempMaxCorner;
+	bool bRetVal = SNodePanel::GetBoundsForNodes(bSelectionSetOnly, TempMinCorner, TempMaxCorner, Padding);
+	MinCorner = FVector2D(TempMinCorner);
+	MaxCorner = FVector2D(TempMaxCorner);
+
+	return bRetVal;
+}
+
+bool SNodePanel::GetBoundsForNodes(bool bSelectionSetOnly, FVector2f& MinCorner, FVector2f& MaxCorner, float Padding) const
+{
+	MinCorner = FVector2f(MAX_FLT, MAX_FLT);
+	MaxCorner = FVector2f(-MAX_FLT, -MAX_FLT);
 
 	bool bValid = false;
 
@@ -1615,12 +1663,12 @@ bool SNodePanel::GetBoundsForNodes(bool bSelectionSetOnly, FVector2D& MinCorner,
 	{
 		for (FGraphPanelSelectionSet::TConstIterator NodeIt(SelectionManager.GetSelectedNodes()); NodeIt; ++NodeIt)
 		{
-			TSharedRef<SNode>* pWidget = NodeToWidgetLookup.Find(*NodeIt);
+			const TSharedRef<SNode>* pWidget = NodeToWidgetLookup.Find(*NodeIt);
 			if (pWidget != nullptr)
 			{
 				SNode& Widget = pWidget->Get();
-				const FVector2D Lower = Widget.GetPosition();
-				const FVector2D Upper = Lower + Widget.GetDesiredSize();
+				const FVector2f Lower = Widget.GetPosition2f();
+				const FVector2f Upper = Lower + Widget.GetDesiredSize();
 
 				MinCorner.X = FMath::Min(MinCorner.X, Lower.X);
 				MinCorner.Y = FMath::Min(MinCorner.Y, Lower.Y);
@@ -1637,8 +1685,8 @@ bool SNodePanel::GetBoundsForNodes(bool bSelectionSetOnly, FVector2D& MinCorner,
 		{
 			SNode& Widget = NodeIt.Value().Get();
 
-			const FVector2D Lower = Widget.GetPosition();
-			const FVector2D Upper = Lower + Widget.GetDesiredSize();
+			const FVector2f Lower = Widget.GetPosition2f();
+			const FVector2f Upper = Lower + Widget.GetDesiredSize();
 
 			MinCorner.X = FMath::Min(MinCorner.X, Lower.X);
 			MinCorner.Y = FMath::Min(MinCorner.Y, Lower.Y);
@@ -1658,19 +1706,19 @@ bool SNodePanel::GetBoundsForNodes(bool bSelectionSetOnly, FVector2D& MinCorner,
 	return bValid;
 }
 
-bool SNodePanel::ScrollToLocation(const FGeometry& MyGeometry, FVector2D DesiredCenterPosition, const float InDeltaTime)
+bool SNodePanel::ScrollToLocation(const FGeometry& MyGeometry, FVector2f DesiredCenterPosition, const float InDeltaTime)
 {
-	const FVector2D HalfOFScreenInGraphSpace = 0.5f * MyGeometry.GetLocalSize() / GetZoomAmount();
-	FVector2D CurrentPosition = ViewOffset + HalfOFScreenInGraphSpace;
+	const FVector2f HalfOFScreenInGraphSpace = 0.5f * MyGeometry.GetLocalSize() / GetZoomAmount();
+	FVector2f CurrentPosition = ViewOffset + HalfOFScreenInGraphSpace;
 
-	FVector2D NewPosition = FMath::Vector2DInterpTo(CurrentPosition, DesiredCenterPosition, InDeltaTime, 10.f);
+	FVector2f NewPosition = FMath::Vector2DInterpTo(CurrentPosition, DesiredCenterPosition, InDeltaTime, 10.f);
 	ViewOffset = NewPosition - HalfOFScreenInGraphSpace;
 
 	// If within 1 pixel of target, stop interpolating
 	return ((NewPosition - DesiredCenterPosition).SizeSquared() < 1.f);
 }
 
-bool SNodePanel::ZoomToLocation(const FVector2D& CurrentSizeWithoutZoom, const FVector2D& InDesiredSize, bool bDoneScrolling)
+bool SNodePanel::ZoomToLocation(const FVector2f& CurrentSizeWithoutZoom, const FVector2f& InDesiredSize, bool bDoneScrolling)
 {
 	if (bAllowContinousZoomInterpolation && ZoomLevelGraphFade.IsPlaying())
 	{
@@ -1684,13 +1732,13 @@ bool SNodePanel::ZoomToLocation(const FVector2D& CurrentSizeWithoutZoom, const F
 	// Find lowest zoom level that will display all nodes
 	for (int32 Zoom = 0; Zoom < DefaultZoomLevel; ++Zoom)
 	{
-		const FVector2D SizeWithZoom = CurrentSizeWithoutZoom / ZoomLevels->GetZoomAmount(Zoom);
-		const FVector2D LeftOverSize = SizeWithZoom - InDesiredSize;
+		const FVector2f SizeWithZoom = CurrentSizeWithoutZoom / ZoomLevels->GetZoomAmount(Zoom);
+		const FVector2f LeftOverSize = SizeWithZoom - InDesiredSize;
 		
 		if ((InDesiredSize.X > SizeWithZoom.X) || (InDesiredSize.Y > SizeWithZoom.Y))
 		{
 			// Use the previous zoom level, this one is too tight
-			DesiredZoom = FMath::Max<int32>(0, Zoom - 1);
+			DesiredZoom = FMath::Max(0, Zoom - 1);
 			break; 
 		}
 	}
@@ -1738,7 +1786,7 @@ void SNodePanel::ZoomToFit(bool bOnlySelection)
 	ZoomPadding = NodePanelDefs::DefaultZoomPadding;
 }
 
-void SNodePanel::ZoomToTarget(const FVector2D& TopLeft, const FVector2D& BottomRight)
+void SNodePanel::ZoomToTarget(const FVector2f& TopLeft, const FVector2f& BottomRight)
 {
 	bDeferredZoomToNodeExtents = false;
 
@@ -1748,10 +1796,10 @@ void SNodePanel::ZoomToTarget(const FVector2D& TopLeft, const FVector2D& BottomR
 	RequestZoomToFit();
 }
 
-void SNodePanel::ChangeZoomLevel(int32 ZoomLevelDelta, const FVector2D& WidgetSpaceZoomOrigin, bool bOverrideZoomLimiting)
+void SNodePanel::ChangeZoomLevel(int32 ZoomLevelDelta, const FVector2f& WidgetSpaceZoomOrigin, bool bOverrideZoomLimiting)
 {
 	// We want to zoom into this point; i.e. keep it the same fraction offset into the panel
-	const FVector2D PointToMaintainGraphSpace = PanelCoordToGraphCoord( WidgetSpaceZoomOrigin );
+	const FVector2f PointToMaintainGraphSpace = PanelCoordToGraphCoord( WidgetSpaceZoomOrigin );
 
 	const int32 DefaultZoomLevel = ZoomLevels->GetDefaultZoomLevel();
 	const int32 NumZoomLevels = ZoomLevels->GetNumZoomLevels();
@@ -1765,7 +1813,7 @@ void SNodePanel::ChangeZoomLevel(int32 ZoomLevelDelta, const FVector2D& WidgetSp
 		// If they are already zoomed in past 1:1, user may zoom freely
 		(ZoomLevel > DefaultZoomLevel);
 
-	const float OldZoomLevel = ZoomLevel;
+	const int32 OldZoomLevel = ZoomLevel;
 
 	if ( bAllowFullZoomRange )
 	{
@@ -1794,7 +1842,7 @@ bool SNodePanel::GetBoundsForSelectedNodes( class FSlateRect& Rect, float Paddin
 	bool Result = false;
 	if(SelectionManager.GetSelectedNodes().Num()  > 0)
 	{
-		FVector2D MinCorner, MaxCorner;
+		FVector2f MinCorner, MaxCorner;
 		Result =  GetBoundsForNodes(true, MinCorner, MaxCorner,Padding);
 
 		Rect = FSlateRect(MinCorner.X, MinCorner.Y, MaxCorner.X, MaxCorner.Y);
@@ -1802,7 +1850,7 @@ bool SNodePanel::GetBoundsForSelectedNodes( class FSlateRect& Rect, float Paddin
 	return Result;
 }
 
-FVector2D SNodePanel::GetPastePosition() const
+UE::Slate::FDeprecateVector2DResult SNodePanel::GetPastePosition() const
 {
 	return PastePosition;
 }
@@ -1823,7 +1871,7 @@ void SNodePanel::FinalizeNodeMovements()
 	if (OriginalNodePositions.Num() > 0)
 	{
 		// Build up all the current positions
-		TMap<SNode*, FVector2D> CurrentNodePositions;
+		TMap<SNode*, FVector2f> CurrentNodePositions;
 
 		for (decltype(SelectionManager.SelectedNodes)::TIterator NodeIt(SelectionManager.SelectedNodes); NodeIt; ++NodeIt)
 		{
@@ -1831,14 +1879,14 @@ void SNodePanel::FinalizeNodeMovements()
 			if (pWidget != nullptr)
 			{
 				SNode& Widget = pWidget->Get();
-				CurrentNodePositions.FindOrAdd(&Widget) = Widget.GetPosition();
+				CurrentNodePositions.FindOrAdd(&Widget) = Widget.GetPosition2f();
 			}
 		}
 
 		// Move all the nodes back to their original position before we start the transaction
 		SNode::FNodeSet OriginalNodeFilter;
 
-		for (TPair<TWeakPtr<SNode>, FVector2D>& OriginalNodePosition : OriginalNodePositions)
+		for (TPair<TWeakPtr<SNode>, FVector2f>& OriginalNodePosition : OriginalNodePositions)
 		{
 			if (OriginalNodePosition.Key.IsValid())
 			{
@@ -1858,7 +1906,7 @@ void SNodePanel::FinalizeNodeMovements()
 			// Move all the nodes back to their current position but on on the undo stack
 			SNode::FNodeSet CurrentNodeFilter;
 
-			for (TPair<SNode*, FVector2D>& CurrentNodePosition : CurrentNodePositions)
+			for (TPair<SNode*, FVector2f>& CurrentNodePosition : CurrentNodePositions)
 			{
 				CurrentNodePosition.Key->MoveTo(CurrentNodePosition.Value, CurrentNodeFilter, true);
 			}
@@ -1888,8 +1936,8 @@ void SNodePanel::CancelZoomToFit()
 	{
 		// Reset Zoom destination
 		ZoomPadding = NodePanelDefs::DefaultZoomPadding;
-		ZoomTargetTopLeft = FVector2D::ZeroVector;
-		ZoomTargetBottomRight = FVector2D::ZeroVector;
+		ZoomTargetTopLeft = FVector2f::ZeroVector;
+		ZoomTargetBottomRight = FVector2f::ZeroVector;
 		UnRegisterActiveTimer(ActiveTimerHandle.Pin().ToSharedRef());
 	}
 }

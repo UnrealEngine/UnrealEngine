@@ -75,7 +75,7 @@ void SDisplayClusterConfiguratorCanvasNode::UpdateGraphNode()
 	];
 }
 
-void SDisplayClusterConfiguratorCanvasNode::MoveTo(const FVector2D& NewPosition, FNodeSet& NodeFilter, bool bMarkDirty)
+void SDisplayClusterConfiguratorCanvasNode::MoveTo(const FVector2f& NewPosition, FNodeSet& NodeFilter, bool bMarkDirty)
 {
 	// Canvas node is not allowed to be moved in general, so add it to the node filter
 	NodeFilter.Add(SharedThis(this));
@@ -89,22 +89,22 @@ FVector2D SDisplayClusterConfiguratorCanvasNode::ComputeDesiredSize(float) const
 	return FVector2D(NodeSize.X + CanvasPadding.Left + CanvasPadding.Right, NodeSize.Y + CanvasPadding.Top + CanvasPadding.Bottom);
 }
 
-FVector2D SDisplayClusterConfiguratorCanvasNode::GetPosition() const
+FVector2f SDisplayClusterConfiguratorCanvasNode::GetPosition2f() const
 {
-	const FVector2D NodePosition = SDisplayClusterConfiguratorBaseNode::GetPosition();
+	const FVector2f NodePosition = SDisplayClusterConfiguratorBaseNode::GetPosition2f();
 
 	// Offset node position by the top and left margin of the canvas padding
-	return NodePosition - FVector2D(CanvasPadding.Left, CanvasPadding.Top);
+	return NodePosition - FVector2f(CanvasPadding.Left, CanvasPadding.Top);
 }
 
-TArray<FOverlayWidgetInfo> SDisplayClusterConfiguratorCanvasNode::GetOverlayWidgets(bool bSelected, const FVector2D& WidgetSize) const
+TArray<FOverlayWidgetInfo> SDisplayClusterConfiguratorCanvasNode::GetOverlayWidgets(bool bSelected, const FVector2f& WidgetSize) const
 {
 	TArray<FOverlayWidgetInfo> Widgets = SDisplayClusterConfiguratorBaseNode::GetOverlayWidgets(bSelected, WidgetSize);
 
-	const FVector2D TextSize = CanvasSizeTextWidget->GetDesiredSize();
+	const FVector2f TextSize = CanvasSizeTextWidget->GetDesiredSize();
 
 	FOverlayWidgetInfo Info;
-	Info.OverlayOffset = FVector2D(0.5f * (WidgetSize.X - TextSize.X), WidgetSize.Y);
+	Info.OverlayOffset = FVector2f(0.5f * (WidgetSize.X - TextSize.X), WidgetSize.Y);
 	Info.Widget = CanvasSizeTextWidget;
 
 	Widgets.Add(Info);

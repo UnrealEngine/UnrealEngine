@@ -358,9 +358,9 @@ FVector2D SDisplayClusterConfiguratorWindowNode::ComputeDesiredSize(float) const
 	return GetSize() * WindowScaleFactor;
 }
 
-FVector2D SDisplayClusterConfiguratorWindowNode::GetPosition() const
+FVector2f SDisplayClusterConfiguratorWindowNode::GetPosition2f() const
 {
-	return SDisplayClusterConfiguratorBaseNode::GetPosition() * WindowScaleFactor;
+	return SDisplayClusterConfiguratorBaseNode::GetPosition2f() * UE::Slate::CastToVector2f(WindowScaleFactor);
 }
 
 bool SDisplayClusterConfiguratorWindowNode::IsAspectRatioFixed() const

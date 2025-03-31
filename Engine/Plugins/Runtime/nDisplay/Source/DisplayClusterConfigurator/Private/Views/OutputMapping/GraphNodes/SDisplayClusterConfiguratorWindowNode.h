@@ -34,7 +34,7 @@ public:
 	//~ Begin SGraphNode interface
 	virtual void UpdateGraphNode() override;
 	virtual FVector2D ComputeDesiredSize(float) const override;
-	virtual FVector2D GetPosition() const override;
+	virtual FVector2f GetPosition2f() const override;
 	//~ End SGraphNode interface
 
 	//~ Begin SDisplayClusterConfiguratorBaseNode interface

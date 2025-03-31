@@ -132,8 +132,8 @@ void SDisplayClusterConfiguratorBaseNode::UpdateGraphNode()
 	SetEnabled(MakeAttributeSP(this, &SDisplayClusterConfiguratorBaseNode::IsNodeEnabled));
 
 	GetOrAddSlot(ENodeZone::BottomRight)
-		.SlotSize(FVector2D(ResizeHandleSize))
-		.SlotOffset(TAttribute<FVector2D>(this, &SDisplayClusterConfiguratorBaseNode::GetReizeHandleOffset))
+		.SlotSize2f(FVector2f(ResizeHandleSize))
+		.SlotOffset2f(TAttribute<FVector2f>(this, &SDisplayClusterConfiguratorBaseNode::GetReizeHandleOffset))
 		.VAlign(VAlign_Top)
 		.HAlign(HAlign_Left)
 		.AllowScaling(false)
@@ -157,7 +157,7 @@ FVector2D SDisplayClusterConfiguratorBaseNode::ComputeDesiredSize(float) const
 	return GetSize();
 }
 
-void SDisplayClusterConfiguratorBaseNode::MoveTo(const FVector2D& NewPosition, FNodeSet& NodeFilter, bool bMarkDirty)
+void SDisplayClusterConfiguratorBaseNode::MoveTo(const FVector2f& NewPosition, FNodeSet& NodeFilter, bool bMarkDirty)
 {
 	if (!IsNodeUnlocked())
 	{
@@ -170,8 +170,8 @@ void SDisplayClusterConfiguratorBaseNode::MoveTo(const FVector2D& NewPosition, F
 
 	TSharedRef<IDisplayClusterConfiguratorViewOutputMapping> OutputMapping = Toolkit->GetViewOutputMapping();
 
-	FVector2D CurrentPosition = FVector2D(GraphNode->NodePosX, GraphNode->NodePosY);
-	const FVector2D Offset = NewPosition - CurrentPosition;
+	FVector2f CurrentPosition = FVector2f(GraphNode->NodePosX, GraphNode->NodePosY);
+	const FVector2f Offset = NewPosition - CurrentPosition;
 
 	UDisplayClusterConfiguratorBaseNode* EdNode = GetGraphNodeChecked<UDisplayClusterConfiguratorBaseNode>();
 	UDisplayClusterConfiguratorBaseNode* ParentEdNode = EdNode->GetParent();
@@ -229,7 +229,7 @@ void SDisplayClusterConfiguratorBaseNode::MoveTo(const FVector2D& NewPosition, F
 		return;
 	}
 
-	FVector2D BestOffset = Offset;
+	FVector2D BestOffset = FVector2D(Offset);
 	if (!bIsNodeFiltered)
 	{
 		const bool bIsOverlappingAllowed = OutputMapping->GetOutputMappingSettings().bAllowClusterItemOverlap;
@@ -250,7 +250,7 @@ void SDisplayClusterConfiguratorBaseNode::MoveTo(const FVector2D& NewPosition, F
 		}
 	}
 
-	FVector2D AlignmentOffset = FVector2D::ZeroVector;
+	FVector2f AlignmentOffset = FVector2f::ZeroVector;
 	if (CanSnapAlign() && CanNodeBeSnapAligned() && !bIsNodeFiltered)
 	{
 		const FNodeAlignmentSettings& AlignmentSettings = OutputMapping->GetNodeAlignmentSettings();
@@ -262,7 +262,7 @@ void SDisplayClusterConfiguratorBaseNode::MoveTo(const FVector2D& NewPosition, F
 		Params.SnapAdjacentEdgesPadding = AlignmentSettings.AdjacentEdgesSnapPadding;
 
 		FNodeAlignmentPair Alignments = EdNode->GetTranslationAlignments(BestOffset, Params, SelectedBaseNodes);
-		AlignmentOffset = Alignments.GetOffset();
+		AlignmentOffset = UE::Slate::CastToVector2f(Alignments.GetOffset());
 
 		UpdateAlignmentTarget(XAlignmentTarget, Alignments.XAlignment, Alignments.XAlignment.TargetNode == ParentEdNode);
 		UpdateAlignmentTarget(YAlignmentTarget, Alignments.YAlignment, Alignments.YAlignment.TargetNode == ParentEdNode);
@@ -273,7 +273,7 @@ void SDisplayClusterConfiguratorBaseNode::MoveTo(const FVector2D& NewPosition, F
 		YAlignmentTarget.TargetNode.Reset();
 	}
 
-	SGraphNode::MoveTo(CurrentPosition + BestOffset + AlignmentOffset, NodeFilter, bMarkDirty);
+	SGraphNode::MoveTo(CurrentPosition + UE::Slate::CastToVector2f(BestOffset) + AlignmentOffset, NodeFilter, bMarkDirty);
 
 	// Nodes that aren't being directly interacted with aren't allowed to update their positions themselves since that might cause
 	// issues with overlapping and alignment, so the node being directly dragged and moved needs to update the positions of all selected
@@ -326,7 +326,7 @@ const FSlateBrush* SDisplayClusterConfiguratorBaseNode::GetShadowBrush(bool bSel
 	return FAppStyle::GetNoBrush();
 }
 
-bool SDisplayClusterConfiguratorBaseNode::CanBeSelected(const FVector2D& MousePositionInNode) const
+bool SDisplayClusterConfiguratorBaseNode::CanBeSelected(const FVector2f& MousePositionInNode) const
 {
 	return IsNodeEnabled() && IsNodeUnlocked();
 }
@@ -341,7 +341,7 @@ int32 SDisplayClusterConfiguratorBaseNode::GetSortDepth() const
 	return GetNodeLogicalLayer();
 }
 
-TArray<FOverlayWidgetInfo> SDisplayClusterConfiguratorBaseNode::GetOverlayWidgets(bool bSelected, const FVector2D& WidgetSize) const
+TArray<FOverlayWidgetInfo> SDisplayClusterConfiguratorBaseNode::GetOverlayWidgets(bool bSelected, const FVector2f& WidgetSize) const
 {
 	TArray<FOverlayWidgetInfo> Widgets = SGraphNode::GetOverlayWidgets(bSelected, WidgetSize);
 
@@ -520,11 +520,11 @@ int32 SDisplayClusterConfiguratorBaseNode::GetNodeVisualLayer() const
 	return EdNode->GetNodeLayer(ObjectPtrDecay(GetOwnerPanel()->SelectionManager.SelectedNodes));
 }
 
-FVector2D SDisplayClusterConfiguratorBaseNode::GetReizeHandleOffset() const
+FVector2f SDisplayClusterConfiguratorBaseNode::GetReizeHandleOffset() const
 {
-	const FVector2D NodeSize = ComputeDesiredSize(FSlateApplication::Get().GetApplicationScale());
+	const FVector2f NodeSize = UE::Slate::CastToVector2f(ComputeDesiredSize(FSlateApplication::Get().GetApplicationScale()));
 	const float GraphZoom = GetOwnerPanel()->GetZoomAmount();
-	return FVector2D(NodeSize.X, NodeSize.Y) * GraphZoom;
+	return FVector2f(NodeSize.X, NodeSize.Y) * GraphZoom;
 }
 
 EVisibility SDisplayClusterConfiguratorBaseNode::GetResizeHandleVisibility() const
@@ -569,7 +569,7 @@ void SDisplayClusterConfiguratorBaseNode::UpdateAlignmentTarget(FAlignmentRulerT
 	}
 }
 
-void SDisplayClusterConfiguratorBaseNode::AddAlignmentRulerToOverlay(TArray<FOverlayWidgetInfo>& OverlayWidgets, TSharedPtr<SAlignmentRuler> RulerWidget, const FAlignmentRulerTarget& Target, const FVector2D& WidgetSize) const
+void SDisplayClusterConfiguratorBaseNode::AddAlignmentRulerToOverlay(TArray<FOverlayWidgetInfo>& OverlayWidgets, TSharedPtr<SAlignmentRuler> RulerWidget, const FAlignmentRulerTarget& Target, const FVector2f& WidgetSize) const
 {
 	if (!Target.TargetNode.IsValid())
 	{
@@ -585,7 +585,7 @@ void SDisplayClusterConfiguratorBaseNode::AddAlignmentRulerToOverlay(TArray<FOve
 	const int32 CrossAxis = 1 - Axis;
 
 	float RulerLength = 0;
-	FVector2D RulerOffset = FVector2D::ZeroVector;
+	FVector2f RulerOffset = FVector2f::ZeroVector;
 
 	if (Target.bIsAdjacent)
 	{
@@ -594,9 +594,9 @@ void SDisplayClusterConfiguratorBaseNode::AddAlignmentRulerToOverlay(TArray<FOve
 	}
 	else
 	{
-		const FVector2D ThisNodePosition = GetPosition();
-		const FVector2D TargetNodePosition = Target.TargetNode->GetNodePosition();
-		const FVector2D TargetNodeSize = Target.TargetNode->GetNodeSize();
+		const FVector2f ThisNodePosition = GetPosition2f();
+		const FVector2f TargetNodePosition = UE::Slate::CastToVector2f(Target.TargetNode->GetNodePosition());
+		const FVector2f TargetNodeSize = UE::Slate::CastToVector2f(Target.TargetNode->GetNodeSize());
 
 		if (Target.bIsTargetingParent)
 		{

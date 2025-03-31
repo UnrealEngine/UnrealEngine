@@ -37,8 +37,8 @@ public:
 	//~ End SWidget Interface
 
 	//~ Begin SGraphNodeResizable Interface
-	virtual FVector2D GetNodeMinimumSize() const override;
-	virtual FVector2D GetNodeMaximumSize() const override;
+	virtual FVector2f GetNodeMinimumSize2f() const override;
+	virtual FVector2f GetNodeMaximumSize2f() const override;
 	virtual float GetTitleBarHeight() const override;
 	virtual FSlateRect GetHitTestingBorder() const override;
 	//~ End SGraphNodeResizable Interface
@@ -50,7 +50,7 @@ protected:
 	virtual bool IsNameReadOnly () const override { return false; }
 	//~ End SGraphNode Interface
 
-	/** Retrives the current documentation title based on the chosen excerpt */
+	/** Retrieves the current documentation title based on the chosen excerpt */
 	FText GetDocumentationTitle() const;
 	/** Create documentation page from link and excerpt */
 	TSharedPtr<SWidget> CreateDocumentationPage();
@@ -72,7 +72,7 @@ private:
 	/** Node Title Bar */
 	TSharedPtr<SWidget> TitleBar;
 	/** Documentation excerpt maximum page size */
-	FVector2D DocumentationSize;
+	FVector2f DocumentationSize;
 	/** Content Widget with the desired size being managed */
 	TSharedPtr<SWidget> ContentWidget;
 	/** Tracks if child widgets are availble to hit test against */

@@ -310,7 +310,7 @@ void SDataprepGraphTrackNode::Construct(const FArguments& InArgs, UDataprepGraph
 	check(DataprepAssetPtr.IsValid());
 
 	SNodePanel::SNode::FNodeSet NodeFilter;
-	SGraphNode::MoveTo( TrackAnchor, NodeFilter);
+	SGraphNode::MoveTo( UE::Slate::CastToVector2f(TrackAnchor), NodeFilter);
 
 	InNode->SetWidget(SharedThis(this));
 
@@ -555,10 +555,10 @@ bool SDataprepGraphTrackNode::RefreshLayout()
 	return false;
 }
 
-void SDataprepGraphTrackNode::MoveTo(const FVector2D& NewPosition, FNodeSet& NodeFilter, bool bMarkDirty)
+void SDataprepGraphTrackNode::MoveTo(const FVector2f& NewPosition, FNodeSet& NodeFilter, bool bMarkDirty)
 {
 	// Block track node to specific position
-	SGraphNode::MoveTo( TrackAnchor, NodeFilter, bMarkDirty);
+	SGraphNode::MoveTo( UE::Slate::CastToVector2f(TrackAnchor), NodeFilter, bMarkDirty);
 }
 
 const FSlateBrush* SDataprepGraphTrackNode::GetShadowBrush(bool bSelected) const
@@ -656,8 +656,8 @@ FSlateRect SDataprepGraphTrackNode::Update()
 
 	if(SDataprepGraphTrackWidget* TrackWidget = TrackWidgetPtr.Get())
 	{
-		const FVector2D& WorkingSize = TrackWidget->WorkingSize;
-		const FVector2D TrackPosition = GetPosition().GetAbs();
+		const FVector2f WorkingSize = UE::Slate::CastToVector2f(TrackWidget->WorkingSize);
+		const FVector2f TrackPosition = GetPosition2f().GetAbs();
 
 		if(TrackWidget->DragIndicatorIndex == INDEX_NONE && !bNodeDragging)
 		{
@@ -666,9 +666,9 @@ FSlateRect SDataprepGraphTrackNode::Update()
 			SGraphPanel& GraphPanel = *OwnerGraphPanelPtr.Pin();
 
 			// Determine canvas offset attribute in track widget's coordinates
-			const FVector2D PanelSize = GraphPanel.GetTickSpaceGeometry().GetLocalSize() / GraphPanel.GetZoomAmount();
+			const FVector2f PanelSize = GraphPanel.GetTickSpaceGeometry().GetLocalSize() / GraphPanel.GetZoomAmount();
 
-			const FVector2D TargetSize = FVector2D(FMath::Max(WorkingSize.X, PanelSize.X), FMath::Max(WorkingSize.Y, PanelSize.Y)) + TrackPosition + 20.f;
+			const FVector2f TargetSize = FVector2f(FMath::Max(WorkingSize.X, PanelSize.X), FMath::Max(WorkingSize.Y, PanelSize.Y)) + TrackPosition + 20.f;
 
 			FMargin& CanvasOffset = TrackWidgetPtr->CanvasOffset;
 
@@ -688,7 +688,7 @@ FSlateRect SDataprepGraphTrackNode::Update()
 			TrackWidgetPtr->CanvasSlot->SetOffset(CanvasOffset);
 		}
 
-		WorkingArea = FSlateRect(FVector2D::ZeroVector, WorkingSize + TrackPosition);
+		WorkingArea = FSlateRect(FVector2f::ZeroVector, WorkingSize + TrackPosition);
 	}
 
 	return WorkingArea;

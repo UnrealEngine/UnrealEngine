@@ -70,8 +70,8 @@ public:
 
 	virtual FSlateRect GetTitleRect() const override
 	{
-		const FVector2D NodePosition = GetPosition();
-		const FVector2D NodeSize = InlineEditableText.IsValid() ? InlineEditableText->GetDesiredSize() : GetDesiredSize();
+		const FVector2f NodePosition = GetPosition2f();
+		const FVector2f NodeSize = InlineEditableText.IsValid() ? InlineEditableText->GetDesiredSize() : GetDesiredSize();
 
 		return FSlateRect( NodePosition.X, NodePosition.Y + NodeSize.Y, NodePosition.X + NodeSize.X, NodePosition.Y );
 	}
@@ -407,14 +407,14 @@ FVector2D SDataprepGraphBaseActionNode::ComputeDesiredSize(float f) const
 	return FVector2D(FMath::Max(Size.X, UserSize.X), Size.Y);
 }
 
-FVector2D SDataprepGraphBaseActionNode::GetNodeMinimumSize() const
+FVector2f SDataprepGraphBaseActionNode::GetNodeMinimumSize2f() const
 {
-	return FVector2D( SDataprepGraphActionNode::DefaultWidth, SDataprepGraphActionNode::DefaultHeight );
+	return FVector2f( SDataprepGraphActionNode::DefaultWidth, SDataprepGraphActionNode::DefaultHeight );
 }
 
-FVector2D SDataprepGraphBaseActionNode::GetNodeMaximumSize() const
+FVector2f SDataprepGraphBaseActionNode::GetNodeMaximumSize2f() const
 {
-	return FVector2D( UserSize.X + 100, UserSize.Y + 0 );
+	return FVector2f( UserSize.X + 100.0f, UserSize.Y + 0.0f );
 }
 
 void SDataprepGraphActionNode::Construct(const FArguments& InArgs, UDataprepGraphActionNode* InActionNode)

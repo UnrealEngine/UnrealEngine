@@ -90,7 +90,7 @@ public:
 	virtual FReply OnDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 
 	virtual EVisibility GetNodeVisibility() const;
-	virtual FVector2d GetPosition() const override;
+	virtual FVector2f GetPosition2f() const override;
 	void EnablePositionAnimation(bool bEnabled = true);
 
 	const FVector2d& GetOriginalSize() const { return OriginalSize; }

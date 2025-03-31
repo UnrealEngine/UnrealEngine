@@ -140,8 +140,8 @@ public:
 	// End of SWidget interface
 
 	// SNodePanel::SNode interface
-	virtual void MoveTo( const FVector2D& NewPosition, FNodeSet& NodeFilter, bool bMarkDirty = true ) override;
-	virtual FVector2D GetPosition() const override;
+	virtual void MoveTo( const FVector2f& NewPosition, FNodeSet& NodeFilter, bool bMarkDirty = true ) override;
+	virtual FVector2f GetPosition2f() const override;
 	virtual FString GetNodeComment() const override;
 	virtual UObject* GetObjectBeingDisplayed() const override;
 	// End of SNodePanel::SNode interface
@@ -227,9 +227,9 @@ public:
 	void PlaySpawnEffect();
 
 	/** Given a coordinate in SGraphNode space, return the same coordinate in graph space while taking zoom and panning of the parent graph into account */
-	FVector2D NodeCoordToGraphCoord( const FVector2D& PanelSpaceCoordinate ) const;
+	UE::Slate::FDeprecateVector2DResult NodeCoordToGraphCoord( const UE::Slate::FDeprecateVector2DParameter& PanelSpaceCoordinate ) const;
 
-	FVector2D GetContentScale() const;
+	UE::Slate::FDeprecateVector2DResult GetContentScale() const;
 	FLinearColor GetColorAndOpacity() const;
 	FLinearColor GetPinLabelColorAndOpacity() const;	
 

@@ -38,7 +38,7 @@ UEdGraph* SGraphNodeStateMachineInstance::GetInnerGraph() const
 	return StateMachineInstance->EditorStateMachineGraph;
 }
 
-TArray<FOverlayWidgetInfo> SGraphNodeStateMachineInstance::GetOverlayWidgets(bool bSelected, const FVector2D& WidgetSize) const
+TArray<FOverlayWidgetInfo> SGraphNodeStateMachineInstance::GetOverlayWidgets(bool bSelected, const FVector2f& WidgetSize) const
 {
 	TArray<FOverlayWidgetInfo> Widgets;
 

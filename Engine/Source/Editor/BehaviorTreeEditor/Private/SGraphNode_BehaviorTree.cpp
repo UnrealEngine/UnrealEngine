@@ -569,8 +569,8 @@ void SGraphNode_BehaviorTree::UpdateGraphNode()
 	.IsGraphNodeHovered( this, &SGraphNode::IsHovered );
 
 	GetOrAddSlot( ENodeZone::TopCenter )
-	.SlotOffset( TAttribute<FVector2D>( CommentBubble.Get(), &SCommentBubble::GetOffset ))
-	.SlotSize( TAttribute<FVector2D>( CommentBubble.Get(), &SCommentBubble::GetSize ))
+	.SlotOffset2f( TAttribute<FVector2f>( CommentBubble.Get(), &SCommentBubble::GetOffset2f ))
+	.SlotSize2f( TAttribute<FVector2f>( CommentBubble.Get(), &SCommentBubble::GetSize2f ))
 	.AllowScaling( TAttribute<bool>( CommentBubble.Get(), &SCommentBubble::IsScalingAllowed ))
 	.VAlign( VAlign_Top )
 	[
@@ -1012,7 +1012,7 @@ EVisibility SGraphNode_BehaviorTree::GetBlueprintIconVisibility() const
 	return (bCanShowIcon && (!MyOwnerPanel.IsValid() || MyOwnerPanel->GetCurrentLOD() > EGraphRenderingLOD::LowDetail)) ? EVisibility::Visible : EVisibility::Collapsed;
 }
 
-void SGraphNode_BehaviorTree::GetOverlayBrushes(bool bSelected, const FVector2D WidgetSize, TArray<FOverlayBrushInfo>& Brushes) const
+void SGraphNode_BehaviorTree::GetOverlayBrushes(bool bSelected, const FVector2f& WidgetSize, TArray<FOverlayBrushInfo>& Brushes) const
 {
 	UBehaviorTreeGraphNode* BTNode = Cast<UBehaviorTreeGraphNode>(GraphNode);
 	if (BTNode == NULL)
@@ -1050,7 +1050,7 @@ void SGraphNode_BehaviorTree::GetOverlayBrushes(bool bSelected, const FVector2D 
 				IPOverlayInfo.OverlayOffset.Y = (Overlap - IPOverlayInfo.Brush->ImageSize.Y);
 			}
 
-			IPOverlayInfo.AnimationEnvelope = FVector2D(0.f, 10.f);
+			IPOverlayInfo.AnimationEnvelope = FVector2f(0.f, 10.f);
 			Brushes.Add(IPOverlayInfo);
 		}
 
@@ -1069,7 +1069,7 @@ void SGraphNode_BehaviorTree::GetOverlayBrushes(bool bSelected, const FVector2D 
 					IPOverlayInfo.OverlayOffset.X = -IPOverlayInfo.Brush->ImageSize.X;
 					IPOverlayInfo.OverlayOffset.Y = TriggerOffsets[i].Position.Y + TriggerOffsets[i].Size.Y / 2.f - IPOverlayInfo.Brush->ImageSize.Y / 2.f;
 
-					IPOverlayInfo.AnimationEnvelope = FVector2D(10.f, 0.f);
+					IPOverlayInfo.AnimationEnvelope = FVector2f(10.f, 0.f);
 					Brushes.Add(IPOverlayInfo);
 				}
 			}
@@ -1077,14 +1077,14 @@ void SGraphNode_BehaviorTree::GetOverlayBrushes(bool bSelected, const FVector2D 
 	}
 }
 
-TArray<FOverlayWidgetInfo> SGraphNode_BehaviorTree::GetOverlayWidgets(bool bSelected, const FVector2D& WidgetSize) const
+TArray<FOverlayWidgetInfo> SGraphNode_BehaviorTree::GetOverlayWidgets(bool bSelected, const FVector2f& WidgetSize) const
 {
 	TArray<FOverlayWidgetInfo> Widgets;
 
 	check(NodeBody.IsValid());
 	check(IndexOverlay.IsValid());
 
-	FVector2D Origin(0.0f, 0.0f);
+	FVector2f Origin(0.0f, 0.0f);
 
 	// build overlays for decorator sub-nodes
 	for(const auto& DecoratorWidget : DecoratorWidgets)
@@ -1099,7 +1099,7 @@ TArray<FOverlayWidgetInfo> SGraphNode_BehaviorTree::GetOverlayWidgets(bool bSele
 	}
 
 	FOverlayWidgetInfo Overlay(IndexOverlay);
-	Overlay.OverlayOffset = FVector2D(WidgetSize.X - (IndexOverlay->GetDesiredSize().X * 0.5f), Origin.Y);
+	Overlay.OverlayOffset = FVector2f(WidgetSize.X - (IndexOverlay->GetDesiredSize().X * 0.5f), Origin.Y);
 	Widgets.Add(Overlay);
 
 	Origin.Y += NodeBody->GetDesiredSize().Y;
@@ -1125,7 +1125,7 @@ TSharedRef<SGraphNode> SGraphNode_BehaviorTree::GetNodeUnderMouse(const FGeometr
 	return SubNode.IsValid() ? SubNode.ToSharedRef() : StaticCastSharedRef<SGraphNode>(AsShared());
 }
 
-void SGraphNode_BehaviorTree::MoveTo(const FVector2D& NewPosition, FNodeSet& NodeFilter, bool bMarkDirty)
+void SGraphNode_BehaviorTree::MoveTo(const FVector2f& NewPosition, FNodeSet& NodeFilter, bool bMarkDirty)
 {
 	SGraphNodeAI::MoveTo(NewPosition, NodeFilter, bMarkDirty);
 

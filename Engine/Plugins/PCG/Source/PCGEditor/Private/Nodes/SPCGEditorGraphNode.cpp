@@ -276,7 +276,7 @@ void SPCGEditorGraphNode::AddPin(const TSharedRef<SGraphPin>& PinToAdd)
 	}
 }
 
-TArray<FOverlayWidgetInfo> SPCGEditorGraphNode::GetOverlayWidgets(bool bSelected, const FVector2D& WidgetSize) const
+TArray<FOverlayWidgetInfo> SPCGEditorGraphNode::GetOverlayWidgets(bool bSelected, const FVector2f& WidgetSize) const
 {
 	TArray<FOverlayWidgetInfo> OverlayWidgets = SGraphNode::GetOverlayWidgets(bSelected, WidgetSize);
 
@@ -293,11 +293,11 @@ TArray<FOverlayWidgetInfo> SPCGEditorGraphNode::GetOverlayWidgets(bool bSelected
 	return OverlayWidgets;
 }
 
-void SPCGEditorGraphNode::GetOverlayBrushes(bool bSelected, const FVector2D WidgetSize, TArray<FOverlayBrushInfo>& Brushes) const
+void SPCGEditorGraphNode::GetOverlayBrushes(bool bSelected, const FVector2f& WidgetSize, TArray<FOverlayBrushInfo>& Brushes) const
 {
 	check(PCGEditorGraphNode);
 	
-	FVector2D OverlayOffset(0.0, 0.0);
+	FVector2f OverlayOffset(0.0f, 0.0f);
 
 	auto AddOverlayBrush = [&OverlayOffset, &Brushes](const FName& BrushName)
 	{
@@ -307,7 +307,7 @@ void SPCGEditorGraphNode::GetOverlayBrushes(bool bSelected, const FVector2D Widg
 		{
 			FOverlayBrushInfo BrushInfo;
 			BrushInfo.Brush = Brush;
-			BrushInfo.OverlayOffset = OverlayOffset - Brush->GetImageSize() / 2.0;
+			BrushInfo.OverlayOffset = OverlayOffset - Brush->GetImageSize() / 2.0f;
 			Brushes.Add(BrushInfo);
 
 			OverlayOffset.Y += Brush->GetImageSize().Y;

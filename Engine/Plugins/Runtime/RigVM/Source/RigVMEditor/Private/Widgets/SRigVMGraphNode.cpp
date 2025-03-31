@@ -425,7 +425,7 @@ void SRigVMGraphNode::EndUserInteraction() const
 	SGraphNode::EndUserInteraction();
 }
 
-void SRigVMGraphNode::MoveTo(const FVector2D& NewPosition, FNodeSet& NodeFilter, bool bMarkDirty)
+void SRigVMGraphNode::MoveTo(const FVector2f& NewPosition, FNodeSet& NodeFilter, bool bMarkDirty)
 {
 	if (!NodeFilter.Find(SharedThis(this)))
 	{
@@ -433,7 +433,7 @@ void SRigVMGraphNode::MoveTo(const FVector2D& NewPosition, FNodeSet& NodeFilter,
 		{
 			if (const URigVMEdGraphSchema* RigSchema = Cast<URigVMEdGraphSchema>(GraphNode->GetSchema()))
 			{
-				RigSchema->SetNodePosition(GraphNode, NewPosition, false);
+				RigSchema->SetNodePosition(GraphNode, FVector2D(NewPosition), false);
 			}
 		}
 	}
@@ -800,7 +800,7 @@ FReply SRigVMGraphNode::HandleAddArrayElement(FString InModelPinPath)
 }
 
 /** Populate the brushes array with any overlay brushes to render */
-void SRigVMGraphNode::GetOverlayBrushes(bool bSelected, const FVector2D WidgetSize, TArray<FOverlayBrushInfo>& Brushes) const
+void SRigVMGraphNode::GetOverlayBrushes(bool bSelected, const FVector2f& WidgetSize, TArray<FOverlayBrushInfo>& Brushes) const
 {
 	URigVMEdGraphNode* RigGraphNode = Cast<URigVMEdGraphNode>(GraphNode);
 
@@ -833,7 +833,7 @@ void SRigVMGraphNode::GetOverlayBrushes(bool bSelected, const FVector2D WidgetSi
 					IPOverlayInfo.OverlayOffset.Y = (Overlap - IPOverlayInfo.Brush->ImageSize.Y);
 				}
 
-				IPOverlayInfo.AnimationEnvelope = FVector2D(0.f, 10.f);
+				IPOverlayInfo.AnimationEnvelope = FVector2f(0.f, 10.f);
 
 				Brushes.Add(IPOverlayInfo);
 			}
@@ -981,7 +981,7 @@ void SRigVMGraphNode::GetNodeInfoPopups(FNodeInfoContext* Context, TArray<FGraph
 	}
 }
 
-TArray<FOverlayWidgetInfo> SRigVMGraphNode::GetOverlayWidgets(bool bSelected, const FVector2D& WidgetSize) const
+TArray<FOverlayWidgetInfo> SRigVMGraphNode::GetOverlayWidgets(bool bSelected, const FVector2f& WidgetSize) const
 {
 	TArray<FOverlayWidgetInfo> Widgets = SGraphNode::GetOverlayWidgets(bSelected, WidgetSize);
 
@@ -1025,10 +1025,10 @@ TArray<FOverlayWidgetInfo> SRigVMGraphNode::GetOverlayWidgets(bool bSelected, co
 
 							   if (Widgets.Num() == PreviousNumWidgets)
 							   {
-								   const FVector2D ImageSize = VisualDebugIndicatorWidget->GetDesiredSize();
+								   const FVector2f ImageSize = VisualDebugIndicatorWidget->GetDesiredSize();
 
 								   FOverlayWidgetInfo Info;
-								   Info.OverlayOffset = FVector2D(WidgetSize.X - ImageSize.X - 6.f, 6.f);
+								   Info.OverlayOffset = FVector2f(WidgetSize.X - ImageSize.X - 6.f, 6.f);
 								   Info.Widget = VisualDebugIndicatorWidget;
 
 								   Widgets.Add(Info);
@@ -1056,9 +1056,9 @@ TArray<FOverlayWidgetInfo> SRigVMGraphNode::GetOverlayWidgets(bool bSelected, co
 						if((Count > Blueprint->RigGraphDisplaySettings.NodeRunLowerBound) || bShowInstructionIndex)
 						{
 							const int32 VOffset = bSelected ? -2 : 2;
-							const FVector2D TextSize = InstructionCountTextBlockWidget->GetDesiredSize();
+							const FVector2f TextSize = InstructionCountTextBlockWidget->GetDesiredSize();
 							FOverlayWidgetInfo Info;
-							Info.OverlayOffset = FVector2D(WidgetSize.X - TextSize.X - 8.f, VOffset - TextSize.Y);
+							Info.OverlayOffset = FVector2f(WidgetSize.X - TextSize.X - 8.f, VOffset - TextSize.Y);
 							Info.Widget = InstructionCountTextBlockWidget;
 							Widgets.Add(Info);
 						}
@@ -1070,9 +1070,9 @@ TArray<FOverlayWidgetInfo> SRigVMGraphNode::GetOverlayWidgets(bool bSelected, co
 						if(MicroSeconds >= 0.0)
 						{
 							const int32 VOffset = bSelected ? -2 : 2;
-							const FVector2D TextSize = InstructionDurationTextBlockWidget->GetDesiredSize();
+							const FVector2f TextSize = InstructionDurationTextBlockWidget->GetDesiredSize();
 							FOverlayWidgetInfo Info;
-							Info.OverlayOffset = FVector2D(8.f, VOffset - TextSize.Y);
+							Info.OverlayOffset = FVector2f(8.f, VOffset - TextSize.Y);
 							Info.Widget = InstructionDurationTextBlockWidget;
 							Widgets.Add(Info);
 						}

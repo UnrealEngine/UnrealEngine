@@ -72,13 +72,13 @@ public:
 	//~ Begin SGraphNode interface
 	virtual void UpdateGraphNode() override;
 	virtual FVector2D ComputeDesiredSize(float) const override;
-	virtual void MoveTo(const FVector2D& NewPosition, FNodeSet& NodeFilter, bool bMarkDirty = true) override;
+	virtual void MoveTo(const FVector2f& NewPosition, FNodeSet& NodeFilter, bool bMarkDirty = true) override;
 	virtual void EndUserInteraction() const override;
 	virtual const FSlateBrush* GetShadowBrush(bool bSelected) const override;
-	virtual bool CanBeSelected(const FVector2D& MousePositionInNode) const override;
+	virtual bool CanBeSelected(const FVector2f& MousePositionInNode) const override;
 	virtual bool ShouldAllowCulling() const override;
 	virtual int32 GetSortDepth() const override;
-	virtual TArray<FOverlayWidgetInfo> GetOverlayWidgets(bool bSelected, const FVector2D& WidgetSize) const override;
+	virtual TArray<FOverlayWidgetInfo> GetOverlayWidgets(bool bSelected, const FVector2f& WidgetSize) const override;
 	//~ End SGraphNode interface
 
 	/**
@@ -139,12 +139,12 @@ protected:
 	virtual int32 GetNodeLogicalLayer() const;
 	virtual int32 GetNodeVisualLayer() const;
 
-	FVector2D GetReizeHandleOffset() const;
+	FVector2f GetReizeHandleOffset() const;
 	EVisibility GetResizeHandleVisibility() const;
 
 	bool CanSnapAlign() const;
 	void UpdateAlignmentTarget(FAlignmentRulerTarget& OutTarget, const FNodeAlignment& Alignment, bool bIsTargetingParent);
-	void AddAlignmentRulerToOverlay(TArray<FOverlayWidgetInfo>& OverlayWidgets, TSharedPtr<SAlignmentRuler> RulerWidget, const FAlignmentRulerTarget& Target, const FVector2D& WidgetSize) const;
+	void AddAlignmentRulerToOverlay(TArray<FOverlayWidgetInfo>& OverlayWidgets, TSharedPtr<SAlignmentRuler> RulerWidget, const FAlignmentRulerTarget& Target, const FVector2f& WidgetSize) const;
 
 	template<class TObjectType>
 	TObjectType* GetGraphNodeChecked() const

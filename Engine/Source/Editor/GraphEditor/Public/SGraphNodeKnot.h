@@ -37,7 +37,7 @@ public:
 
 protected:
 	/** Returns Offset to center comment on the node's only pin */
-	FVector2D GetCommentOffset() const;
+	FVector2f GetCommentOffset() const;
 protected:
 
 	/** Toggles the hovered visibility state */

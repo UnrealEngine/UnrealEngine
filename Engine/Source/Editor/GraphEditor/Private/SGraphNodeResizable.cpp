@@ -26,10 +26,10 @@ namespace GraphNodeResizableDefs
 	static const float DefaultTitleBarHeight = 12.f;
 
 	/** Minimum size for node */
-	static const FVector2D MinNodeSize( 30.0f, 30.0f );
+	static const FDeprecateSlateVector2D MinNodeSize( 30.0f, 30.0f );
 
 	/** Maximum size for node */
-	static const FVector2D MaxNodeSize( 400.0f, 400.0f );
+	static const FDeprecateSlateVector2D MaxNodeSize( 400.0f, 400.0f );
 }
 
 bool SGraphNodeResizable::InSelectionArea(EResizableWindowZone InMouseZone) const
@@ -44,7 +44,7 @@ void SGraphNodeResizable::OnMouseEnter( const FGeometry& MyGeometry, const FPoin
 	// Determine the zone the mouse is in
 	if( !bUserIsDragging )
 	{
-		FVector2D LocalMouseCoordinates = MyGeometry.AbsoluteToLocal( MouseEvent.GetScreenSpacePosition() );
+		FVector2f LocalMouseCoordinates = MyGeometry.AbsoluteToLocal( MouseEvent.GetScreenSpacePosition() );
 		MouseZone = FindMouseZone(LocalMouseCoordinates);
 		SNodePanel::SNode::OnMouseEnter( MyGeometry, MouseEvent );
 	}
@@ -133,10 +133,10 @@ FReply SGraphNodeResizable::OnMouseMove(const FGeometry& MyGeometry, const FPoin
 {
 	if (bUserIsDragging)
 	{
-		FVector2D GraphSpaceCoordinates = NodeCoordToGraphCoord( MouseEvent.GetScreenSpacePosition() );
-		FVector2D OldGraphSpaceCoordinates = NodeCoordToGraphCoord( MouseEvent.GetLastScreenSpacePosition() );
+		FVector2f GraphSpaceCoordinates = NodeCoordToGraphCoord( MouseEvent.GetScreenSpacePosition() );
+		FVector2f OldGraphSpaceCoordinates = NodeCoordToGraphCoord( MouseEvent.GetLastScreenSpacePosition() );
 		TSharedPtr<SWindow> OwnerWindow = FSlateApplication::Get().FindWidgetWindow(AsShared());
-		FVector2D Delta = (GraphSpaceCoordinates - OldGraphSpaceCoordinates) / (OwnerWindow.IsValid() ? OwnerWindow->GetDPIScaleFactor() : 1.0f);
+		FVector2f Delta = (GraphSpaceCoordinates - OldGraphSpaceCoordinates) / (OwnerWindow.IsValid() ? OwnerWindow->GetDPIScaleFactor() : 1.0f);
 		
 
 		//Clamp delta value based on resizing direction
@@ -150,7 +150,7 @@ FReply SGraphNodeResizable::OnMouseMove(const FGeometry& MyGeometry, const FPoin
 		}
 
 		//Resize node delta value
-		FVector2D DeltaNodeSize = Delta;
+		FVector2f DeltaNodeSize = Delta;
 
 		//Modify node size delta value based on resizing direction
 		if(	(MouseZone == CRWZ_LeftBorder) || (MouseZone == CRWZ_TopBorder) || (MouseZone == CRWZ_TopLeftBorder) )
@@ -170,20 +170,20 @@ FReply SGraphNodeResizable::OnMouseMove(const FGeometry& MyGeometry, const FPoin
 		DragSize.Y += DeltaNodeSize.Y;
 		// apply snap
 		const uint32 SnapSize = SNodePanel::GetSnapGridSize();
-		FVector2D SnappedSize;
+		FVector2f SnappedSize;
 		SnappedSize.X = SnapSize * FMath::RoundToFloat( DragSize.X/SnapSize );
 		SnappedSize.Y = SnapSize * FMath::RoundToFloat( DragSize.Y/SnapSize );
 
 		// Enforce min/max sizing
-		const FVector2D MinSize = GetNodeMinimumSize();
+		const FVector2f MinSize = GetNodeMinimumSize2f();
 		SnappedSize.X = FMath::Max( SnappedSize.X, MinSize.X );
 		SnappedSize.Y = FMath::Max( SnappedSize.Y, MinSize.Y );
 
-		const FVector2D MaxSize = GetNodeMaximumSize();
+		const FVector2f MaxSize = GetNodeMaximumSize2f();
 		SnappedSize.X = FMath::Min( SnappedSize.X, MaxSize.X );
 		SnappedSize.Y = FMath::Min( SnappedSize.Y, MaxSize.Y );
 
-		FVector2D DeltaNodePos(0,0);
+		FVector2f DeltaNodePos(0.0f,0.0f);
 
 		if( UserSize != SnappedSize )
 		{
@@ -205,7 +205,7 @@ FReply SGraphNodeResizable::OnMouseMove(const FGeometry& MyGeometry, const FPoin
 			}
 			UserSize = SnappedSize;
 			GraphNode->ResizeNode( UserSize );
-			DeltaNodePos = GetCorrectedNodePosition() - GetPosition();
+			DeltaNodePos = GetCorrectedNodePosition() - GetPosition2f();
 		}
 
 		if (!ResizeTransactionPtr.IsValid() && UserSize != StoredUserSize)
@@ -216,11 +216,11 @@ FReply SGraphNodeResizable::OnMouseMove(const FGeometry& MyGeometry, const FPoin
 		}
 
 		SGraphNode::FNodeSet NodeFilter;
-		SGraphNode::MoveTo( GetPosition() + DeltaNodePos, NodeFilter );
+		SGraphNode::MoveTo( GetPosition2f() + DeltaNodePos, NodeFilter );
 	}
 	else
 	{
-		const FVector2D LocalMouseCoordinates = MyGeometry.AbsoluteToLocal( MouseEvent.GetScreenSpacePosition() );
+		const FVector2f LocalMouseCoordinates = MyGeometry.AbsoluteToLocal( MouseEvent.GetScreenSpacePosition() );
 		MouseZone = FindMouseZone(LocalMouseCoordinates);
 	}
 	return SGraphNode::OnMouseMove( MyGeometry, MouseEvent );
@@ -228,7 +228,7 @@ FReply SGraphNodeResizable::OnMouseMove(const FGeometry& MyGeometry, const FPoin
 
 void SGraphNodeResizable::InitNodeAnchorPoint()
 {
-	NodeAnchorPoint = GetPosition();
+	NodeAnchorPoint = GetPosition2f();
 	
 	if( (MouseZone == CRWZ_LeftBorder) || (MouseZone == CRWZ_TopBorder) || (MouseZone == CRWZ_TopLeftBorder) )
 	{
@@ -245,9 +245,9 @@ void SGraphNodeResizable::InitNodeAnchorPoint()
 }
 
 
-FVector2D SGraphNodeResizable::GetCorrectedNodePosition() const
+UE::Slate::FDeprecateVector2DResult SGraphNodeResizable::GetCorrectedNodePosition() const
 {
-	FVector2D CorrectedPos = NodeAnchorPoint;
+	FVector2f CorrectedPos = NodeAnchorPoint;
 	
 	if( (MouseZone == CRWZ_LeftBorder) || (MouseZone == CRWZ_TopBorder) || (MouseZone == CRWZ_TopLeftBorder) )
 	{
@@ -264,12 +264,16 @@ FVector2D SGraphNodeResizable::GetCorrectedNodePosition() const
 
 	return CorrectedPos;
 }
-
 SGraphNodeResizable::EResizableWindowZone SGraphNodeResizable::FindMouseZone(const FVector2D& LocalMouseCoordinates) const
+{
+	return FindMouseZone(UE::Slate::CastToVector2f(LocalMouseCoordinates));
+}
+
+SGraphNodeResizable::EResizableWindowZone SGraphNodeResizable::FindMouseZone(const FVector2f& LocalMouseCoordinates) const
 {
 	EResizableWindowZone OutMouseZone = CRWZ_NotInWindow;
 	FSlateRect HitResultBorderSize = GetHitTestingBorder();
-	const FVector2D NodeSize = GetDesiredSize();
+	const FVector2f NodeSize = GetDesiredSize();
 	const float TitleBarHeight = GetTitleBarHeight();
 
 	const float Zoom = GetOwnerPanel()->GetZoomAmount();
@@ -365,10 +369,20 @@ float SGraphNodeResizable::GetTitleBarHeight() const
 
 FVector2D SGraphNodeResizable::GetNodeMinimumSize() const
 {
+	return FVector2D(GetNodeMinimumSize2f());
+}
+
+FVector2f SGraphNodeResizable::GetNodeMinimumSize2f() const
+{
 	return GraphNodeResizableDefs::MinNodeSize;
 }
 
 FVector2D SGraphNodeResizable::GetNodeMaximumSize() const
+{
+	return FVector2D(GetNodeMaximumSize2f());
+}
+
+FVector2f SGraphNodeResizable::GetNodeMaximumSize2f() const
 {
 	return GraphNodeResizableDefs::MaxNodeSize;
 }

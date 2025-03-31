@@ -593,7 +593,7 @@ bool SGraphEditorImpl::GetBoundsForSelectedNodes( class FSlateRect& Rect, float 
 
 bool SGraphEditorImpl::GetBoundsForNode( const UEdGraphNode* InNode, class FSlateRect& Rect, float Padding) const
 {
-	FVector2D TopLeft, BottomRight;
+	FVector2f TopLeft, BottomRight;
 	if (GraphPanel->GetBoundsForNode(InNode, TopLeft, BottomRight, Padding))
 	{
 		Rect.Left = TopLeft.X;
@@ -1542,7 +1542,7 @@ EActiveTimerReturnType SGraphEditorImpl::HandleFocusEditorDeferred(double InCurr
 				return EActiveTimerReturnType::Continue;
 			}
 
-			FVector2D TopLeft, BottomRight;
+			FVector2f TopLeft, BottomRight;
 
 			// If the locked graph was instructed to pan to a destination, let it ignore the lock to reach that destination.
 			// this way we can support diffs of moved nodes.

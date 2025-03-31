@@ -64,12 +64,12 @@ public:
 	// End of SGraphNode interface
 
 	// SNodePanel::SNode interface
-	virtual bool CanBeSelected(const FVector2D& /*MousePositionInNode*/) const override
+	virtual bool CanBeSelected(const FVector2f& /*MousePositionInNode*/) const override
 	{
 		return false;
 	}
 	virtual void SetOwner(const TSharedRef<SGraphPanel>& OwnerPanel) override;
-	virtual void MoveTo( const FVector2D& NewPosition, FNodeSet& NodeFilter, bool bMarkDirty = true ) override;
+	virtual void MoveTo( const FVector2f& NewPosition, FNodeSet& NodeFilter, bool bMarkDirty = true ) override;
 	virtual const FSlateBrush* GetShadowBrush(bool bSelected) const override;
 	virtual FReply OnDrop( const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent ) override;
 	virtual bool ShouldAllowCulling() const override { return false; }

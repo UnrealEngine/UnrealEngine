@@ -92,8 +92,8 @@ void SCommentBubble::Construct( const FArguments& InArgs )
 
 FCursorReply SCommentBubble::OnCursorQuery( const FGeometry& MyGeometry, const FPointerEvent& CursorEvent ) const
 {
-	const FVector2D Size( GetDesiredSize().X, GetDesiredSize().Y - SCommentBubbleDefs::BubbleArrowHeight );
-	const FSlateRect TestRect( FVector2D(MyGeometry.AbsolutePosition), FVector2D(MyGeometry.AbsolutePosition) + Size );
+	const FVector2f Size( GetDesiredSize().X, GetDesiredSize().Y - SCommentBubbleDefs::BubbleArrowHeight );
+	const FSlateRect TestRect( MyGeometry.AbsolutePosition, MyGeometry.AbsolutePosition + Size );
 
 	if( TestRect.ContainsPoint( CursorEvent.GetScreenSpacePosition() ))
 	{
@@ -352,7 +352,12 @@ bool SCommentBubble::TextBlockHasKeyboardFocus() const
 
 FVector2D SCommentBubble::GetOffset() const
 {
-	return FVector2D( 0.f, -GetDesiredSize().Y );
+	return FVector2D(GetOffset2f());
+}
+
+FVector2f SCommentBubble::GetOffset2f() const
+{
+	return FVector2f( 0.f, -GetDesiredSize().Y );
 }
 
 float SCommentBubble::GetArrowCenterOffset() const
@@ -368,6 +373,11 @@ float SCommentBubble::GetArrowCenterOffset() const
 }
 
 FVector2D SCommentBubble::GetSize() const
+{
+	return FVector2D(GetSize2f());
+}
+
+FVector2f SCommentBubble::GetSize2f() const
 {
 	return GetDesiredSize();
 }

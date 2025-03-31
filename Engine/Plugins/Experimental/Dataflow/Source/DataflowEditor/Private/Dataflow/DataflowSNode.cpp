@@ -228,7 +228,7 @@ TSharedRef<SWidget> SDataflowEdNode::CreateTitleRightWidget()
 	return SNullWidget::NullWidget;
 }
 
-TArray<FOverlayWidgetInfo> SDataflowEdNode::GetOverlayWidgets(bool bSelected, const FVector2D& WidgetSize) const
+TArray<FOverlayWidgetInfo> SDataflowEdNode::GetOverlayWidgets(bool bSelected, const FVector2f& WidgetSize) const
 {
 	TArray<FOverlayWidgetInfo> Widgets = SGraphNode::GetOverlayWidgets(bSelected, WidgetSize);
 
@@ -236,8 +236,8 @@ TArray<FOverlayWidgetInfo> SDataflowEdNode::GetOverlayWidgets(bool bSelected, co
 	{
 		if (DataflowInterface->NodesHaveFreezeWidget())
 		{
-			static const FVector2D FreezeImageOverhang(10.f);  // The icon must slightly overhang to make space for the lower output pins
-			const FVector2D FreezeImageSize = FreezeImageWidget->GetDesiredSize();
+			static const FVector2f FreezeImageOverhang(10.f);  // The icon must slightly overhang to make space for the lower output pins
+			const FVector2f FreezeImageSize = FreezeImageWidget->GetDesiredSize();
 			FOverlayWidgetInfo FreezeImageInfo;
 			FreezeImageInfo.OverlayOffset = WidgetSize - FreezeImageSize + FreezeImageOverhang;
 			FreezeImageInfo.Widget = FreezeImageWidget;
@@ -271,9 +271,8 @@ TArray<FOverlayWidgetInfo> SDataflowEdNode::GetOverlayWidgets(bool bSelected, co
 						PerfWidget->SetText(FText());
 					}
 
-					static const FVector2D FreezeImageOverhang(10.f);  // The icon must slightly overhang to make space for the lower output pins
 					FOverlayWidgetInfo PerfWidgetInfo;
-					PerfWidgetInfo.OverlayOffset = FVector2D{ 0, -20 };
+					PerfWidgetInfo.OverlayOffset = FVector2f{ 0.0f, -20.0f };
 					PerfWidgetInfo.Widget = PerfWidget;
 					Widgets.Add(PerfWidgetInfo);
 				}
@@ -300,7 +299,7 @@ TArray<FOverlayWidgetInfo> SDataflowEdNode::GetOverlayWidgets(bool bSelected, co
 				WatchWidget->SetText(FText::FromString(WatchString));
 
 				FOverlayWidgetInfo WatchWidgetInfo;
-				WatchWidgetInfo.OverlayOffset = FVector2D{ 0, (double)WidgetSize.Y + 4.0 };
+				WatchWidgetInfo.OverlayOffset = FVector2f{ 0.0f, WidgetSize.Y + 4.0f };
 				WatchWidgetInfo.Widget = WatchWidget;
 				Widgets.Add(WatchWidgetInfo);
 			}

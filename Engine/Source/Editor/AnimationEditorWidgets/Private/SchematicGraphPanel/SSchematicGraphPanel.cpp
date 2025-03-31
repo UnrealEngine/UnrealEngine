@@ -527,9 +527,9 @@ FReply SSchematicGraphNode::OnMouseButtonDown(const FGeometry& MyGeometry, const
 	return FReply::Handled().DetectDrag(SharedThis(this), EKeys::LeftMouseButton);
 }
 
-FVector2d SSchematicGraphNode::GetPosition() const
+FVector2f SSchematicGraphNode::GetPosition2f() const
 {
-	return Position->Get() - (OriginalSize*0.5);
+	return UE::Slate::CastToVector2f(Position->Get() - (OriginalSize*0.5));
 }
 
 void SSchematicGraphNode::EnablePositionAnimation(bool bEnabled)

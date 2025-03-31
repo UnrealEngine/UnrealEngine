@@ -482,7 +482,7 @@ namespace Metasound
 			return TitleBoxWidget.ToSharedRef();
 		}
 
-		void SMetaSoundGraphNode::GetOverlayBrushes(bool bSelected, const FVector2D WidgetSize, TArray<FOverlayBrushInfo>& Brushes) const
+		void SMetaSoundGraphNode::GetOverlayBrushes(bool bSelected, const FVector2f& WidgetSize, TArray<FOverlayBrushInfo>& Brushes) const
 		{
 			FName CornerIcon = GetMetaSoundNode().GetCornerIcon();
 			if (CornerIcon != NAME_None)
@@ -638,13 +638,13 @@ namespace Metasound
 			}
 		}
 
-		void SMetaSoundGraphNode::MoveTo(const FVector2D& NewPosition, FNodeSet& NodeFilter, bool bMarkDirty)
+		void SMetaSoundGraphNode::MoveTo(const FVector2f& NewPosition, FNodeSet& NodeFilter, bool bMarkDirty)
 		{
 			SGraphNode::MoveTo(NewPosition, NodeFilter, bMarkDirty);
 
 			UMetasoundEditorGraphNode& Node = GetMetaSoundNode();
 			Node.GetMetasoundChecked().Modify();
-			Node.UpdateFrontendNodeLocation(NewPosition);
+			Node.UpdateFrontendNodeLocation(FVector2D(NewPosition));
 			Node.SyncLocationFromFrontendNode();
 		}
 
@@ -1349,13 +1349,13 @@ namespace Metasound
 			UpdateGraphNode();
 		}
 
-		void SMetaSoundGraphNodeKnot::MoveTo(const FVector2D& NewPosition, FNodeSet& NodeFilter, bool bMarkDirty)
+		void SMetaSoundGraphNodeKnot::MoveTo(const FVector2f& NewPosition, FNodeSet& NodeFilter, bool bMarkDirty)
 		{
 			SGraphNode::MoveTo(NewPosition, NodeFilter, bMarkDirty);
 
 			UMetasoundEditorGraphNode& Node = GetMetaSoundNode();
 			Node.GetMetasoundChecked().Modify();
-			Node.UpdateFrontendNodeLocation(NewPosition);
+			Node.UpdateFrontendNodeLocation(FVector2D(NewPosition));
 			Node.SyncLocationFromFrontendNode();
 		}
 

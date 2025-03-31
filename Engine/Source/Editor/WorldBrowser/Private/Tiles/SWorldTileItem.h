@@ -66,9 +66,9 @@ public:
 	void Construct(const FArguments& InArgs);
 		
 	// SNodePanel::SNode interface start
-	virtual FVector2D GetDesiredSizeForMarquee() const override;
+	virtual FVector2f GetDesiredSizeForMarquee2f() const override;
 	virtual UObject* GetObjectBeingDisplayed() const override;
-	virtual FVector2D GetPosition() const override;
+	virtual FVector2f GetPosition2f() const override;
 	virtual const FSlateBrush* GetShadowBrush(bool bSelected) const override;
 	virtual void GetDiffHighlightBrushes(const FSlateBrush*& BackgroundOut, const FSlateBrush*& ForegroundOut) const override;
 	// SNodePanel::SNode interface end

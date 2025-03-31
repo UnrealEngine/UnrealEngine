@@ -407,7 +407,7 @@ void SDisplayClusterConfiguratorHostNode::UpdateGraphNode()
 	];
 }
 
-void SDisplayClusterConfiguratorHostNode::MoveTo(const FVector2D& NewPosition, FNodeSet& NodeFilter, bool bMarkDirty)
+void SDisplayClusterConfiguratorHostNode::MoveTo(const FVector2f& NewPosition, FNodeSet& NodeFilter, bool bMarkDirty)
 {
 	UDisplayClusterConfiguratorHostNode* HostEdNode = GetGraphNodeChecked<UDisplayClusterConfiguratorHostNode>();
 	if (!HostEdNode->CanUserMoveNode())
@@ -423,9 +423,9 @@ FVector2D SDisplayClusterConfiguratorHostNode::ComputeDesiredSize(float) const
 	return GetSize() + FVector2D(BorderThickness.Left + BorderThickness.Right, BorderThickness.Top + BorderThickness.Bottom);
 }
 
-FVector2D SDisplayClusterConfiguratorHostNode::GetPosition() const
+FVector2f SDisplayClusterConfiguratorHostNode::GetPosition2f() const
 {
-	return SDisplayClusterConfiguratorBaseNode::GetPosition() - FVector2D(BorderThickness.Left, BorderThickness.Top);
+	return SDisplayClusterConfiguratorBaseNode::GetPosition2f() - FVector2f(BorderThickness.Left, BorderThickness.Top);
 }
 
 void SDisplayClusterConfiguratorHostNode::SetNodeSize(const FVector2D InLocalSize, bool bFixedAspectRatio)

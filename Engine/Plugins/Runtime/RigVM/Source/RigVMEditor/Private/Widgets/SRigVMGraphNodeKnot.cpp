@@ -39,7 +39,7 @@ void SRigVMGraphNodeKnot::EndUserInteraction() const
 	SGraphNodeKnot::EndUserInteraction();
 }
 
-void SRigVMGraphNodeKnot::MoveTo(const FVector2D& NewPosition, FNodeSet& NodeFilter, bool bMarkDirty)
+void SRigVMGraphNodeKnot::MoveTo(const FVector2f& NewPosition, FNodeSet& NodeFilter, bool bMarkDirty)
 {
 	if (!NodeFilter.Find(SharedThis(this)))
 	{
@@ -47,7 +47,7 @@ void SRigVMGraphNodeKnot::MoveTo(const FVector2D& NewPosition, FNodeSet& NodeFil
 		{
 			if (const URigVMEdGraphSchema* RigSchema = Cast<URigVMEdGraphSchema>(GraphNode->GetSchema()))
 			{
-				RigSchema->SetNodePosition(GraphNode, NewPosition, false);
+				RigSchema->SetNodePosition(GraphNode, FVector2D(NewPosition), false);
 			}
 		}
 	}

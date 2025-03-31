@@ -214,7 +214,7 @@ public:
 
 			if (ArrangedChildren.Accepts(ChildVisibility))
 			{
-				FVector2D ChildPos = Child->GetPosition();
+				FVector2f ChildPos = Child->GetPosition2f();
 					
 				ArrangedChildren.AddWidget(ChildVisibility,
 					AllottedGeometry.MakeChild(Child,
@@ -264,11 +264,11 @@ public:
 		if (!WorldModel->IsSimulating())
 		{
 			float ScreenSpaceSize = FLevelCollectionModel::EditableAxisLength()*GetZoomAmount()*2.f;
-			FVector2D PaintSize = FVector2D(ScreenSpaceSize, ScreenSpaceSize);
-			FVector2D PaintPosition = GraphCoordToPanelCoord(FVector2D::ZeroVector) - (PaintSize*0.5f);
+			FVector2f PaintSize = FVector2f(ScreenSpaceSize, ScreenSpaceSize);
+			FVector2f PaintPosition = GraphCoordToPanelCoord(FVector2f::ZeroVector) - (PaintSize*0.5f);
 			float Scale = 0.2f; // Scale down drawing border
 			FSlateLayoutTransform LayoutTransform(Scale, AllottedGeometry.GetAccumulatedLayoutTransform().GetTranslation() + PaintPosition);
-			FSlateRenderTransform SlateRenderTransform(Scale, AllottedGeometry.GetAccumulatedRenderTransform().GetTranslation() + PaintPosition);
+			FSlateRenderTransform SlateRenderTransform(Scale, UE::Slate::CastToVector2f(AllottedGeometry.GetAccumulatedRenderTransform().GetTranslation()) + PaintPosition);
 			FPaintGeometry EditableArea(LayoutTransform, SlateRenderTransform, PaintSize/Scale, !SlateRenderTransform.IsIdentity());
 
 			FLinearColor PaintColor = FLinearColor::Yellow;
@@ -307,7 +307,7 @@ public:
 			FRotator ObserverRotation;
 			if (WorldModel->GetObserverView(ObserverPosition, ObserverRotation))
 			{
-				FVector2D ObserverPositionScreen = GraphCoordToPanelCoord(FVector2D(ObserverPosition.X, ObserverPosition.Y));
+				FVector2f ObserverPositionScreen = GraphCoordToPanelCoord(FVector2f(UE_REAL_TO_FLOAT(ObserverPosition.X), UE_REAL_TO_FLOAT(ObserverPosition.Y)));
 				const FSlateBrush* CameraImage = FAppStyle::GetBrush(TEXT("WorldBrowser.SimulationViewPosition"));
 	
 				//AllottedGeometry.GetAccumulatedRenderTransform();
@@ -335,7 +335,7 @@ public:
 			FRotator PlayerRotation;
 			if (WorldModel->GetPlayerView(PlayerPosition, PlayerRotation))
 			{
-				FVector2D PlayerPositionScreen = GraphCoordToPanelCoord(FVector2D(PlayerPosition.X, PlayerPosition.Y));
+				FVector2f PlayerPositionScreen = GraphCoordToPanelCoord(FVector2f(UE_REAL_TO_FLOAT(PlayerPosition.X), UE_REAL_TO_FLOAT(PlayerPosition.Y)));
 				const FSlateBrush* CameraImage = FAppStyle::GetBrush(TEXT("WorldBrowser.SimulationViewPosition"));
 	
 				FPaintGeometry PaintGeometry = AllottedGeometry.ToPaintGeometry(
@@ -415,15 +415,15 @@ public:
 						if ( !bCursorInDeadZone )
 						{
 							// Note, NodeGrabOffset() comes from the node itself, so it's already scaled correctly.
-							FVector2D AnchorNodeNewPos = PanelCoordToGraphCoord( MyGeometry.AbsoluteToLocal( MouseEvent.GetScreenSpacePosition() ) ) - NodeGrabOffset;
+							FVector2f AnchorNodeNewPos = PanelCoordToGraphCoord( MyGeometry.AbsoluteToLocal( MouseEvent.GetScreenSpacePosition() ) ) - NodeGrabOffset;
 
 							// Dragging an unselected node automatically selects it.
 							SelectionManager.StartDraggingNode(NodeBeingDragged->GetObjectBeingDisplayed(), MouseEvent);
 
 							// Move all the selected nodes.
 							{
-								const FVector2D AnchorNodeOldPos = NodeBeingDragged->GetPosition();
-								const FVector2D DeltaPos = AnchorNodeNewPos - AnchorNodeOldPos;
+								const FVector2f AnchorNodeOldPos = NodeBeingDragged->GetPosition2f();
+								const FVector2f DeltaPos = AnchorNodeNewPos - AnchorNodeOldPos;
 								if (DeltaPos.SizeSquared() > FMath::Square(KINDA_SMALL_NUMBER))
 								{
 									MoveSelectedNodes(NodeBeingDragged, AnchorNodeNewPos);
@@ -476,16 +476,16 @@ protected:
 	/**  Draws background for grid view */
 	uint32 PaintBackground(const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, uint32 LayerId) const
 	{
-		FVector2D ScreenWorldOrigin = GraphCoordToPanelCoord(FVector2D(0, 0));
-		FSlateRect ScreenRect(FVector2D(0, 0), AllottedGeometry.GetLocalSize());
+		FVector2f ScreenWorldOrigin = GraphCoordToPanelCoord(FVector2f::ZeroVector);
+		FSlateRect ScreenRect(FVector2f::ZeroVector, AllottedGeometry.GetLocalSize());
 	
 		// World Y-axis
 		if (ScreenWorldOrigin.X > ScreenRect.Left &&
 			ScreenWorldOrigin.X < ScreenRect.Right)
 		{
-			TArray<FVector2D> LinePoints;
-			LinePoints.Add(FVector2D(ScreenWorldOrigin.X, ScreenRect.Top));
-			LinePoints.Add(FVector2D(ScreenWorldOrigin.X, ScreenRect.Bottom));
+			TArray<FVector2f> LinePoints;
+			LinePoints.Add(FVector2f(ScreenWorldOrigin.X, ScreenRect.Top));
+			LinePoints.Add(FVector2f(ScreenWorldOrigin.X, ScreenRect.Bottom));
 
 			FLinearColor YAxisColor = FLinearColor::Green;
 			YAxisColor.A = 0.4f;
@@ -503,9 +503,9 @@ protected:
 		if (ScreenWorldOrigin.Y > ScreenRect.Top &&
 			ScreenWorldOrigin.Y < ScreenRect.Bottom)
 		{
-			TArray<FVector2D> LinePoints;
-			LinePoints.Add(FVector2D(ScreenRect.Left, ScreenWorldOrigin.Y));
-			LinePoints.Add(FVector2D(ScreenRect.Right, ScreenWorldOrigin.Y));
+			TArray<FVector2f> LinePoints;
+			LinePoints.Add(FVector2f(ScreenRect.Left, ScreenWorldOrigin.Y));
+			LinePoints.Add(FVector2f(ScreenRect.Right, ScreenWorldOrigin.Y));
 
 			FLinearColor XAxisColor = FLinearColor::Red;
 			XAxisColor.A = 0.4f;
@@ -526,14 +526,14 @@ protected:
 	uint32 PaintScaleRuler(const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, uint32 LayerId) const
 	{
 		const float	ScaleRulerLength = 100.f; // pixels
-		TArray<FVector2D> LinePoints;
-		LinePoints.Add(FVector2D::ZeroVector);
-		LinePoints.Add(FVector2D::ZeroVector + FVector2D(ScaleRulerLength, 0.f));
+		TArray<FVector2f> LinePoints;
+		LinePoints.Add(FVector2f::ZeroVector);
+		LinePoints.Add(FVector2f::ZeroVector + FVector2f(ScaleRulerLength, 0.f));
 	
 		FSlateDrawElement::MakeLines( 
 			OutDrawElements,
 			LayerId,
-			AllottedGeometry.ToOffsetPaintGeometry(FVector2D(10, 40)),
+			AllottedGeometry.ToOffsetPaintGeometry(FVector2f(10.0f, 40.0f)),
 			LinePoints,
 			ESlateDrawEffect::None,
 			FColor(200, 200, 200));
@@ -555,7 +555,7 @@ protected:
 		FSlateDrawElement::MakeText(
 			OutDrawElements,
 			LayerId,
-			AllottedGeometry.ToOffsetPaintGeometry(FVector2D(10, 27)),
+			AllottedGeometry.ToOffsetPaintGeometry(FVector2f(10.0f, 27.0f)),
 			RulerText,
 			FAppStyle::GetFontStyle("NormalFont"),
 			ESlateDrawEffect::None,
@@ -603,7 +603,7 @@ protected:
 		{
 			// PRESSING ON A NODE!
 			const FArrangedWidget& NodeGeometry = ArrangedChildren[NodeUnderMouseIndex];
-			const FVector2D MousePositionInNode = NodeGeometry.Geometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+			const FVector2f MousePositionInNode = NodeGeometry.Geometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
 			TSharedRef<SNode> NodeWidgetUnderMouse = StaticCastSharedRef<SNode>( NodeGeometry.Widget );
 
 			if (NodeWidgetUnderMouse->CanBeSelected(MousePositionInNode))
@@ -684,7 +684,7 @@ protected:
 	}
 
 	/**  SNodePanel interface */
-	virtual void OnBeginNodeInteraction(const TSharedRef<SNode>& InNodeToDrag, const FVector2D& GrabOffset) override
+	virtual void OnBeginNodeInteraction(const TSharedRef<SNode>& InNodeToDrag, const FVector2f& GrabOffset) override
 	{
 		bHasNodeInteraction = true;
 		SNodePanel::OnBeginNodeInteraction(InNodeToDrag, GrabOffset);
@@ -758,15 +758,15 @@ protected:
 
 		if (SelectionManager.AreAnyNodesSelected())
 		{
-			FVector2D MinCorner, MaxCorner;
+			FVector2f MinCorner, MaxCorner;
 			if (GetBoundsForNodes(true, MinCorner, MaxCorner, 0.f))
 			{
 				FSlateRect SelectionRect = FSlateRect(GraphCoordToPanelCoord(MinCorner), GraphCoordToPanelCoord(MaxCorner));
-				FSlateRect PanelRect = FSlateRect(FVector2D::ZeroVector, CachedGeometry.GetLocalSize());
+				FSlateRect PanelRect = FSlateRect(FVector2f::ZeroVector, CachedGeometry.GetLocalSize());
 				bool bIsVisible = FSlateRect::DoRectanglesIntersect(PanelRect, SelectionRect);
 				if (!bIsVisible)
 				{
-					FVector2D TargetPosition = MaxCorner/2.f + MinCorner/2.f;
+					FVector2f TargetPosition = MaxCorner/2.f + MinCorner/2.f;
 					FitToSelection_Executed();
 				}
 			}
@@ -793,7 +793,7 @@ protected:
 	/**  FitToSelection command handler */
 	void FitToSelection_Executed()
 	{
-		FVector2D MinCorner, MaxCorner;
+		FVector2f MinCorner, MaxCorner;
 		if (GetBoundsForNodes(true, MinCorner, MaxCorner, 0.f))
 		{
 			// Calculate relative zoom padding, then get the padded bounds
@@ -851,7 +851,7 @@ protected:
 	}	
 	
 	/** Moves selected nodes by specified offset */
-	void MoveSelectedNodes(const TSharedPtr<SNode>& InNodeToDrag, FVector2D NewPosition)
+	void MoveSelectedNodes(const TSharedPtr<SNode>& InNodeToDrag, FVector2f NewPosition)
 	{
 		auto ItemDragged = StaticCastSharedPtr<SWorldTileItem>(InNodeToDrag);
 	
@@ -869,10 +869,10 @@ protected:
 				SnappingDistanceWorld = GEditor->GetGridSize();
 			}
 		
-			FVector2D StartPosition = ItemDragged->GetPosition() - ItemDragged->GetLevelModel()->GetLevelTranslationDelta();
-			FVector2D AbsoluteDelta = NewPosition - StartPosition;
+			FVector2f StartPosition = ItemDragged->GetPosition2f() - UE::Slate::CastToVector2f(ItemDragged->GetLevelModel()->GetLevelTranslationDelta());
+			FVector2f AbsoluteDelta = NewPosition - StartPosition;
 
-			WorldModel->UpdateTranslationDelta(WorldModel->GetSelectedLevels(), AbsoluteDelta, bBoundsSnapping, SnappingDistanceWorld);
+			WorldModel->UpdateTranslationDelta(WorldModel->GetSelectedLevels(), FVector2D(AbsoluteDelta), bBoundsSnapping, SnappingDistanceWorld);
 		}
 	}
 

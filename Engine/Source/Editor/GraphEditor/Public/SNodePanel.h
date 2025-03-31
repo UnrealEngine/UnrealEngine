@@ -41,6 +41,7 @@
 #include "Templates/UnrealTemplate.h"
 #include "Types/PaintArgs.h"
 #include "Types/SlateEnums.h"
+#include "Types/SlateVector2.h"
 #include "Types/WidgetMouseEventsDelegate.h"
 #include "UObject/GCObject.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
@@ -113,9 +114,9 @@ public:
 	/** Brush to draw */
 	const FSlateBrush* Brush;
 	/** Scale of animation to apply */
-	FVector2D AnimationEnvelope;
+	FDeprecateSlateVector2D AnimationEnvelope;
 	/** Offset origin of the overlay from the widget */
-	FVector2D OverlayOffset;
+	FDeprecateSlateVector2D OverlayOffset;
 
 public:
 	FOverlayBrushInfo()
@@ -148,7 +149,7 @@ public:
 	TSharedPtr<SWidget> Widget;
 
 	/** Offset origin of the overlay from the widget */
-	FVector2D OverlayOffset;
+	FDeprecateSlateVector2D OverlayOffset;
 
 public:
 	FOverlayWidgetInfo()
@@ -331,47 +332,20 @@ public:
 				, TAlignmentWidgetSlotMixin<FNodeSlot>(HAlign_Fill, VAlign_Fill)
 				, Zone(InZone)
 				, SlotPadding(0.0f)
-				, Offset(FVector2D::ZeroVector)
+				, Offset(FVector2f::ZeroVector)
 				, AllowScale(true)
 			{ }
 
 			SLATE_SLOT_BEGIN_ARGS_OneMixin(FNodeSlot, TSlotBase<FNodeSlot>, TAlignmentWidgetSlotMixin<FNodeSlot>)
 				SLATE_ATTRIBUTE(FMargin, Padding)
-				SLATE_ATTRIBUTE(FVector2D, SlotOffset)
-				SLATE_ATTRIBUTE(FVector2D, SlotSize)
+				SLATE_ATTRIBUTE_DEPRECATED(FVector2D, SlotOffset, 5.6, "Use SlotOffset2f; this Slate API no longer interfaces directly with double-precision scalars and vectors.")
+				SLATE_ATTRIBUTE(FVector2f, SlotOffset2f)
+				SLATE_ATTRIBUTE_DEPRECATED(FVector2D, SlotSize, 5.6, "UseSlotSize2f; this Slate API no longer interfaces directly with double-precision scalars and vectors.")
+				SLATE_ATTRIBUTE(FVector2f, SlotSize2f)
 				SLATE_ATTRIBUTE(bool, AllowScaling)
 			SLATE_SLOT_END_ARGS()
 
 			void Construct(const FChildren& SlotOwner, FSlotArguments&& InArgs);
-
-		public:
-			UE_DEPRECATED(5.0, "Padding is now deprecated. Use the FSlotArgument or the SetPadding function.")
-			FNodeSlot& Padding( const TAttribute<FMargin> InPadding )
-			{
-				SlotPadding = InPadding;
-				return *this;
-			}
-
-			UE_DEPRECATED(5.0, "SlotOffset is now deprecated. Use the FSlotArgument or the SetSlotOffset function.")
-			FNodeSlot& SlotOffset( const TAttribute<FVector2D> InOffset )
-			{
-				Offset = InOffset;
-				return *this;
-			}
-
-			UE_DEPRECATED(5.0, "SlotSize is now deprecated. Use the FSlotArgument or the SetSlotSize function.")
-			FNodeSlot& SlotSize( const TAttribute<FVector2D> InSize )
-			{
-				Size = InSize;
-				return *this;
-			}
-
-			UE_DEPRECATED(5.0, "AllowScaling is now deprecated. Use the FSlotArgument or the SetAllowScalingfunction.")
-			FNodeSlot& AllowScaling( const TAttribute<bool> InAllowScale )
-			{
-				AllowScale = InAllowScale;
-				return *this;
-			}
 
 		public:
 			ENodeZone::Type GetZoneType() const
@@ -389,22 +363,44 @@ public:
 				return SlotPadding.Get();
 			}
 
+			UE_DEPRECATED(5.6, "This exists as a temporary bridge for deprecation of SlotSize Attribute. Please use the FVector2f version.")
 			void SetSlotOffset(TAttribute<FVector2D> InOffset)
+			{
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
+				Offset_Deprecated = MoveTemp(InOffset);
+				Offset.BindLambda([this]()
+				{
+					return UE::Slate::CastToVector2f(Offset_Deprecated.Get());
+				});
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
+			}
+			void SetSlotOffset(TAttribute<FVector2f> InOffset)
 			{
 				Offset = MoveTemp(InOffset);
 			}
 
-			FVector2D GetSlotOffset() const
+			UE::Slate::FDeprecateVector2DResult GetSlotOffset() const
 			{
 				return Offset.Get();
 			}
 
+			UE_DEPRECATED(5.6, "This exists as a temporary bridge for deprecation of SlotSize Attribute. Please use the FVector2f version.")
 			void SetSlotSize(TAttribute<FVector2D> InSize)
+			{
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
+				Size_Deprecated = MoveTemp(InSize);
+				Offset.BindLambda([this]()
+				{
+					return UE::Slate::CastToVector2f(Size_Deprecated.Get());
+				});
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
+			}
+			void SetSlotSize(TAttribute<FVector2f> InSize)
 			{
 				Size = MoveTemp(InSize);
 			}
 
-			FVector2D GetSlotSize() const
+			UE::Slate::FDeprecateVector2DResult GetSlotSize() const
 			{
 				return Size.Get();
 			}
@@ -423,8 +419,12 @@ public:
 			/** The child widget contained in this slot. */
 			ENodeZone::Type Zone;
 			TAttribute<FMargin> SlotPadding;
-			TAttribute<FVector2D> Offset;
-			TAttribute<FVector2D> Size;
+			TAttribute<FVector2f> Offset;
+			TAttribute<FVector2f> Size;
+			UE_DEPRECATED(5.6, "This exists as a temporary bridge for deprecation of SlotSize Attribute.")
+			TAttribute<FVector2D> Size_Deprecated;
+			UE_DEPRECATED(5.6, "This exists as a temporary bridge for deprecation of SlotSize Attribute.")
+			TAttribute<FVector2D> Offset_Deprecated;
 			TAttribute<bool> AllowScale;
 		};
 
@@ -474,7 +474,7 @@ public:
 					const EVisibility ChildVisibility = CenterZone.GetWidget()->GetVisibility();
 					if( ChildVisibility != EVisibility::Collapsed )
 					{
-						return ( CenterZone.GetWidget()->GetDesiredSize() + CenterZone.SlotPadding.Get().GetDesiredSize() ) * DesiredSizeScale.Get();
+						return ( FVector2D(CenterZone.GetWidget()->GetDesiredSize() + CenterZone.SlotPadding.Get().GetDesiredSize()) ) * FVector2D(DesiredSizeScale.Get());
 					}
 				}
 			}
@@ -507,7 +507,7 @@ public:
 				{
 					const FMargin SlotPadding(CurChild.SlotPadding.Get());
 					// If this child is not allowed to scale, its scale relative to its parent should undo the parent widget's scaling.
-					FVector2D Size;
+					FVector2f Size;
 
 					if( CurChild.Size.IsSet() )
 					{
@@ -517,7 +517,7 @@ public:
 					{
 						AlignmentArrangeResult XResult = AlignChild<Orient_Horizontal>(AllottedGeometry.GetLocalSize().X, CurChild, SlotPadding);
 						AlignmentArrangeResult YResult = AlignChild<Orient_Vertical>(AllottedGeometry.GetLocalSize().Y, CurChild, SlotPadding);
-						Size = FVector2D( XResult.Size, YResult.Size );
+						Size = FVector2f( XResult.Size, YResult.Size );
 					}
 					const FArrangedWidget ChildGeom =
 						AllottedGeometry.MakeChild(
@@ -609,14 +609,24 @@ public:
 		* @param NodeFilter		Set of nodes to prevent movement on, after moving successfully a node is added to this set.
 		* @param bMarkDirty		If we should mark nodes as dirty on move
 		*/
-		virtual void MoveTo(const FVector2D& NewPosition, FNodeSet& NodeFilter, bool bMarkDirty = true)
+		UE_DEPRECATED(5.6, "Use the version of the function accepting FVector2f; this Slate API no longer interfaces directly with double-precision scalars and vectors.")
+		virtual void MoveTo(const FVector2D& NewPosition, FNodeSet& NodeFilter, bool bMarkDirty = true) UE_SLATE_DEPRECATED_VECTOR_VIRTUAL_FUNCTION
+		{
+			MoveTo(UE::Slate::CastToVector2f(NewPosition), NodeFilter, bMarkDirty);
+		}
+		virtual void MoveTo(const FVector2f& NewPosition, FNodeSet& NodeFilter, bool bMarkDirty = true)
 		{
 		}
 
 		/** @return the Node's position within the graph */
-		virtual FVector2D GetPosition() const
+		UE_DEPRECATED(5.6, "Use the version of the function accepting FVector2f; this Slate API no longer interfaces directly with double-precision scalars and vectors.")
+		virtual FVector2D GetPosition() const UE_SLATE_DEPRECATED_VECTOR_VIRTUAL_FUNCTION
 		{
-			return FVector2D(0.0f, 0.0f);
+			return FVector2D(GetPosition2f());
+		}
+		virtual FVector2f GetPosition2f() const
+		{
+			return FVector2f::ZeroVector;
 		}
 
 		/** @return a user-specified comment on this node; the comment gets drawn in a bubble above the node */
@@ -654,12 +664,22 @@ public:
 		}
 
 		/** Populate the brushes array with any overlay brushes to render */
-		virtual void GetOverlayBrushes(bool bSelected, const FVector2D WidgetSize, TArray<FOverlayBrushInfo>& Brushes) const
+		UE_DEPRECATED(5.6, "Use the version of the function accepting FVector2f; this Slate API no longer interfaces directly with double-precision scalars and vectors.")
+		virtual void GetOverlayBrushes(bool bSelected, const FVector2D WidgetSize, TArray<FOverlayBrushInfo>& Brushes) const UE_SLATE_DEPRECATED_VECTOR_VIRTUAL_FUNCTION
+		{
+			GetOverlayBrushes(bSelected, UE::Slate::CastToVector2f(WidgetSize), Brushes);
+		}
+		virtual void GetOverlayBrushes(bool bSelected, const FVector2f& WidgetSize, TArray<FOverlayBrushInfo>& Brushes) const
 		{
 		}
 
 		/** Populate the widgets array with any overlay widgets to render */
-		virtual TArray<FOverlayWidgetInfo> GetOverlayWidgets(bool bSelected, const FVector2D& WidgetSize) const
+		UE_DEPRECATED(5.6, "Use the version of the function accepting FVector2f; this Slate API no longer interfaces directly with double-precision scalars and vectors.")
+		virtual TArray<FOverlayWidgetInfo> GetOverlayWidgets(bool bSelected, const FVector2D& WidgetSize) const UE_SLATE_DEPRECATED_VECTOR_VIRTUAL_FUNCTION
+		{
+			return GetOverlayWidgets(bSelected, UE::Slate::CastToVector2f(WidgetSize));
+		}
+		virtual TArray<FOverlayWidgetInfo> GetOverlayWidgets(bool bSelected, const FVector2f& WidgetSize) const
 		{
 			return TArray<FOverlayWidgetInfo>();
 		}
@@ -687,7 +707,12 @@ public:
 		}
 
 		/** return if the node can be selected, by pointing given location */
-		virtual bool CanBeSelected(const FVector2D& MousePositionInNode) const
+		UE_DEPRECATED(5.6, "Use the version of the function accepting FVector2f; this Slate API no longer interfaces directly with double-precision scalars and vectors.")
+		virtual bool CanBeSelected(const FVector2D& MousePositionInNode) const UE_SLATE_DEPRECATED_VECTOR_VIRTUAL_FUNCTION
+		{
+			return CanBeSelected(UE::Slate::CastToVector2f(MousePositionInNode));
+		}
+		virtual bool CanBeSelected(const FVector2f& MousePositionInNode) const
 		{
 			return true;
 		}
@@ -700,9 +725,14 @@ public:
 		 *	e.g. comment node - only title bar is selectable
 		 *	return size of node used for Marquee selecting
 		 */
-		virtual FVector2D GetDesiredSizeForMarquee() const
+		UE_DEPRECATED(5.6, "Use the version of the function accepting FVector2f; this Slate API no longer interfaces directly with double-precision scalars and vectors.")
+		virtual FVector2D GetDesiredSizeForMarquee() const UE_SLATE_DEPRECATED_VECTOR_VIRTUAL_FUNCTION
 		{
-			return GetDesiredSize();
+			return FVector2D(GetDesiredSizeForMarquee2f());
+		}
+		virtual FVector2f GetDesiredSizeForMarquee2f() const
+		{
+			return UE::Slate::CastToVector2f(GetDesiredSize());
 		}
 
 		// Returns node sort depth, defaults to and is generally 0 for most nodes
@@ -723,7 +753,7 @@ public:
 		SNode()
 		: BorderImage( FCoreStyle::Get().GetBrush( "NoBorder" ) )
 		, BorderBackgroundColor( FAppStyle::GetColor("Graph.ForegroundColor"))
-		, DesiredSizeScale(FVector2D(1,1))
+		, DesiredSizeScale(FVector2f::UnitVector)
 		, Children(this)
 		{
 			bHasRelativeLayoutScale = true;
@@ -734,7 +764,7 @@ public:
 		// SBorder Begin
 		TAttribute<const FSlateBrush*> BorderImage;
 		TAttribute<FSlateColor> BorderBackgroundColor;
-		TAttribute<FVector2D> DesiredSizeScale;
+		TAttribute<FDeprecateSlateVector2D> DesiredSizeScale;
 		/** Whether or not to show the disabled effect when this border is disabled */
 		TAttribute<bool> ShowDisabledEffect;
 		/** Mouse event handlers */
@@ -746,7 +776,7 @@ public:
 
 		// SPanel Begin
 		/** The layout scale to apply to this widget's contents; useful for animation. */
-		TAttribute<FVector2D> ContentScale;
+		TAttribute<FDeprecateSlateVector2D> ContentScale;
 		/** The color and opacity to apply to this widget and all its descendants. */
 		TAttribute<FLinearColor> ColorAndOpacity;
 		/** Optional foreground color that will be inherited by all of this widget's contents */
@@ -805,7 +835,7 @@ public:
 	FSlateColor GetZoomTextColorAndOpacity() const;
 
 	/** @return the view offset in graph space */
-	FVector2D GetViewOffset() const;
+	UE::Slate::FDeprecateVector2DResult GetViewOffset() const;
 
 	/** 
 	 * when a panel is scrolling/zooming to a target, this can be called to get it's destination
@@ -813,16 +843,18 @@ public:
 	 * @param BottomRight bottom right corner of the destination
 	 * @return true if there's a scrolling/zooming target and false if there is no destination
 	 */
+	UE_DEPRECATED(5.6, "Use the version of the function accepting FVector2f; this Slate API no longer interfaces directly with double-precision scalars and vectors.")
 	bool GetZoomTargetRect(FVector2D& TopLeft, FVector2D& BottomRight) const;
+	bool GetZoomTargetRect(FVector2f& TopLeft, FVector2f& BottomRight) const;
 
 	/** @return the current view bookmark ID */
 	const FGuid& GetViewBookmarkId() const { return CurrentBookmarkGuid; }
 
 	/** Given a coordinate in panel space (i.e. panel widget space), return the same coordinate in graph space while taking zoom and panning into account */
-	FVector2D PanelCoordToGraphCoord(const FVector2D& PanelSpaceCoordinate) const;
+	UE::Slate::FDeprecateVector2DResult PanelCoordToGraphCoord(const UE::Slate::FDeprecateVector2DParameter& PanelSpaceCoordinate) const;
 
 	/** Restore the graph panel to the supplied view offset/zoom. Also, optionally set the current bookmark ID. */
-	void RestoreViewSettings(const FVector2D& InViewOffset, float InZoomAmount, const FGuid& InBookmarkGuid = FGuid());
+	void RestoreViewSettings(const UE::Slate::FDeprecateVector2DParameter& InViewOffset, float InZoomAmount, const FGuid& InBookmarkGuid = FGuid());
 
 	/** Get the grid snap size */
 	static uint32 GetSnapGridSize();
@@ -838,10 +870,10 @@ public:
 	bool GetBoundsForSelectedNodes(/*out*/ class FSlateRect& Rect, float Padding = 0.0f);
 
 	/** @return the position where where nodes should be pasted (i.e. from the clipboard) */
-	FVector2D GetPastePosition() const;
+	UE::Slate::FDeprecateVector2DResult GetPastePosition() const;
 
 	/** Ask panel to scroll to location */
-	void RequestDeferredPan(const FVector2D& TargetPosition);
+	void RequestDeferredPan(const UE::Slate::FDeprecateVector2DParameter& TargetPosition);
 
 	/** If it is focusing on a particular object */
 	bool HasDeferredObjectFocus() const;
@@ -870,16 +902,16 @@ protected:
 	 * @param TopLeft The top left corner of the target rect
 	 * @param BottomRight The bottom right corner of the target rect
 	 */
-	void ZoomToTarget(const FVector2D& TopLeft, const FVector2D& BottomRight);
+	void ZoomToTarget(const FVector2f& TopLeft, const FVector2f& BottomRight);
 
 	/** Update the new view offset location  */
-	void UpdateViewOffset(const FGeometry& MyGeometry, const FVector2D& TargetPosition);
+	void UpdateViewOffset(const FGeometry& MyGeometry, const FVector2f& TargetPosition);
 
 	/** Compute much panel needs to change to pan to location  */
-	static FVector2D ComputeEdgePanAmount(const FGeometry& MyGeometry, const FVector2D& MouseEvent);
+	static FVector2f ComputeEdgePanAmount(const FGeometry& MyGeometry, const FVector2f& MouseEvent);
 
 	/** Given a coordinate in graph space (e.g. a node's position), return the same coordinate in widget space while taking zoom and panning into account */
-	FVector2D GraphCoordToPanelCoord(const FVector2D& GraphSpaceCoordinate) const;
+	FVector2f GraphCoordToPanelCoord(const UE::Slate::FDeprecateVector2DParameter& GraphSpaceCoordinate) const;
 
 	/** Given a rectangle in panel space, return a rectangle in graph space. */
 	FSlateRect PanelRectToGraphRect(const FSlateRect& PanelSpaceRect) const;
@@ -890,7 +922,8 @@ protected:
 	 * @param InNodeToDrag   The node that the user wants to drag
 	 * @param GrabOffset     Where within the node the user grabbed relative to split between inputs and outputs.
 	 */
-	virtual void OnBeginNodeInteraction(const TSharedRef<SNode>& InNodeToDrag, const FVector2D& GrabOffset);
+	virtual void OnBeginNodeInteraction(const TSharedRef<SNode>& InNodeToDrag, const FVector2D& GrabOffset) UE_SLATE_DEPRECATED_VECTOR_VIRTUAL_FUNCTION;
+	virtual void OnBeginNodeInteraction(const TSharedRef<SNode>& InNodeToDrag, const FVector2f& GrabOffset);
 
 	/** 
 	 * Lets the CanvasPanel know that the user has ended interacting with a node.
@@ -968,31 +1001,35 @@ protected:
 	 * Get the bounds of the given node
 	 * @return True if successful
 	 */
+	UE_DEPRECATED(5.6, "Use the version of the function accepting FVector2f; this Slate API no longer interfaces directly with double-precision scalars and vectors.")
 	bool GetBoundsForNode(const UObject* InNode, /*out*/ FVector2D& MinCorner, /*out*/ FVector2D& MaxCorner, float Padding = 0.0f) const;
+	bool GetBoundsForNode(const UObject* InNode, /*out*/ FVector2f& MinCorner, /*out*/ FVector2f& MaxCorner, float Padding = 0.0f) const;
 
 	/**
 	 * Get the bounds of the selected nodes 
 	 * @param bSelectionSetOnly If true, limits the query to just the selected nodes.  Otherwise it does all nodes.
 	 * @return True if successful
 	 */
-	bool GetBoundsForNodes(bool bSelectionSetOnly, /*out*/ FVector2D& MinCorner, /*out*/ FVector2D& MaxCorner, float Padding = 0.0f);
+	UE_DEPRECATED(5.6, "Use the version of the function accepting FVector2f; this Slate API no longer interfaces directly with double-precision scalars and vectors.")
+	bool GetBoundsForNodes(bool bSelectionSetOnly, /*out*/ FVector2D& MinCorner, /*out*/ FVector2D& MaxCorner, float Padding = 0.0f) const;
+	bool GetBoundsForNodes(bool bSelectionSetOnly, /*out*/ FVector2f& MinCorner, /*out*/ FVector2f& MaxCorner, float Padding = 0.0f) const;
 
 	/**
 	 * Scroll the view to the desired location 
 	 * @return true when the desired location is reached
 	 */
-	bool ScrollToLocation(const FGeometry& MyGeometry, FVector2D DesiredCenterPosition, const float InDeltaTime);
+	bool ScrollToLocation(const FGeometry& MyGeometry, FVector2f DesiredCenterPosition, const float InDeltaTime);
 
 	/**
 	 * Zoom to fit the desired size 
 	 * @return true when zoom fade has completed & fits the desired size
 	 */
-	bool ZoomToLocation(const FVector2D& CurrentSizeWithoutZoom, const FVector2D& DesiredSize, bool bDoneScrolling);
+	bool ZoomToLocation(const FVector2f& CurrentSizeWithoutZoom, const FVector2f& DesiredSize, bool bDoneScrolling);
 
 	/**
 	 * Change zoom level by the specified zoom level delta, about the specified origin.
 	 */
-	void ChangeZoomLevel(int32 ZoomLevelDelta, const FVector2D& WidgetSpaceZoomOrigin, bool bOverrideZoomLimiting);
+	void ChangeZoomLevel(int32 ZoomLevelDelta, const FVector2f& WidgetSpaceZoomOrigin, bool bOverrideZoomLimiting);
 
 	// Should be called whenever the zoom level has changed
 	void PostChangedZoom();
@@ -1024,10 +1061,10 @@ protected:
 	TUniquePtr<FZoomLevelsContainer> ZoomLevels;
 
 	/** The position within the graph at which the user is looking */
-	FVector2D ViewOffset;
+	FDeprecateSlateVector2D ViewOffset;
 
 	/** The position within the graph at which the user was looking last tick */
-	FVector2D OldViewOffset;
+	FDeprecateSlateVector2D OldViewOffset;
 
 	/** How zoomed in/out we are. e.g. 0.25f results in quarter-sized nodes. */
 	int32 ZoomLevel;
@@ -1052,7 +1089,7 @@ protected:
 	TWeakPtr<SNode> NodeUnderMousePtr;
 
 	/** Where in the title the user grabbed to initiate the drag */
-	FVector2D NodeGrabOffset;
+	FDeprecateSlateVector2D NodeGrabOffset;
 
 	/** The total distance that the mouse has been dragged while down */
 	float TotalMouseDelta;
@@ -1061,7 +1098,7 @@ protected:
 	float TotalMouseDeltaXY;
 
 	/** Offset in the panel the user started the LMB+RMB zoom from */
-	FVector2D ZoomStartOffset;
+	FDeprecateSlateVector2D ZoomStartOffset;
 
 	/** Cumulative magnify delta from trackpad gesture */
 	float TotalGestureMagnify;
@@ -1109,16 +1146,16 @@ protected:
 	FCurveSequence ZoomLevelFade;
 
 	/** The position where we should paste when a user executes the paste command. */
-	FVector2D PastePosition;
+	FDeprecateSlateVector2D PastePosition;
 
 	/** Position to pan to */
-	FVector2D DeferredPanPosition;
+	FDeprecateSlateVector2D DeferredPanPosition;
 
 	/** true if pending request for deferred panning */
 	bool bRequestDeferredPan;
 
 	/**	The current position of the software cursor */
-	FVector2D SoftwareCursorPosition;
+	FDeprecateSlateVector2D SoftwareCursorPosition;
 
 	/**	Whether the software cursor should be drawn */
 	bool bShowSoftwareCursor;
@@ -1143,7 +1180,7 @@ protected:
 	bool bVisualUpdatePending;
 	
 	/** Node positions pre-drag, used to limit transaction creation on drag */
-	TMap<TWeakPtr<SNode>, FVector2D> OriginalNodePositions;
+	TMap<TWeakPtr<SNode>, FVector2f> OriginalNodePositions;
 
 	/** Called when the user left clicks on a node without dragging */
 	SGraphEditor::FOnNodeSingleClicked OnNodeSingleClicked;
@@ -1157,8 +1194,8 @@ private:
 	TWeakPtr<FActiveTimerHandle> ActiveTimerHandle;
 
 	/** Zoom target rectangle */
-	FVector2D ZoomTargetTopLeft;
-	FVector2D ZoomTargetBottomRight;
+	FVector2f ZoomTargetTopLeft;
+	FVector2f ZoomTargetBottomRight;
 
 	/** Current view bookmark info */
 	FGuid CurrentBookmarkGuid;

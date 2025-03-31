@@ -59,7 +59,7 @@ DECLARE_DELEGATE( FOnUpdateGraphPanel )
 struct FGraphContextMenuArguments
 {
 	// The endpoint of the drag or the location of the right-click
-	FVector2D NodeAddPosition;
+	FDeprecateSlateVector2D NodeAddPosition;
 
 	// The source node if there are any
 	UEdGraphNode* GraphNode;
@@ -154,7 +154,7 @@ public:
 	// End of FGCObject interface.
 
 	void ArrangeChildrenForContextMenuSummon(const FGeometry& AllottedGeometry, FArrangedChildren& ArrangedChildren) const;
-	TSharedPtr<SWidget> SummonContextMenu(const FVector2D& WhereToSummon, const FVector2D& WhereToAddNode, UEdGraphNode* ForNode, UEdGraphPin* ForPin, const TArray<UEdGraphPin*>& DragFromPins);
+	TSharedPtr<SWidget> SummonContextMenu(const UE::Slate::FDeprecateVector2DParameter& WhereToSummon, const UE::Slate::FDeprecateVector2DParameter& WhereToAddNode, UEdGraphNode* ForNode, UEdGraphPin* ForPin, const TArray<UEdGraphPin*>& DragFromPins);
 	void SummonCreateNodeMenuFromUICommand(uint32 NumNodesAdded);
 	void DismissContextMenu();
 
@@ -182,10 +182,10 @@ public:
 	bool IsNodeTitleVisible(const class UEdGraphNode* Node, bool bRequestRename);
 
 	/** Use to determine if a rectangle is currently visible */
-	bool IsRectVisible(const FVector2D &TopLeft, const FVector2D &BottomRight);
+	bool IsRectVisible(const UE::Slate::FDeprecateVector2DParameter &TopLeft, const UE::Slate::FDeprecateVector2DParameter &BottomRight);
 
 	/** Focuses the view on rectangle, zooming if neccesary */
-	bool JumpToRect(const FVector2D &BottomLeft, const FVector2D &TopRight);
+	bool JumpToRect(const UE::Slate::FDeprecateVector2DParameter &BottomLeft, const UE::Slate::FDeprecateVector2DParameter &TopRight);
 
 	void JumpToNode(const class UEdGraphNode* JumpToMe, bool bRequestRename, bool bSelectNode);
 
@@ -208,7 +208,9 @@ public:
 	bool IsGraphEditable() const { return IsEditable.Get(); }
 
 	/** Attempt to retrieve the bounds for the specified node */
+	UE_DEPRECATED(5.6, "Use the version of the function accepting FVector2f; this Slate API no longer interfaces directly with double-precision scalars and vectors.")
 	bool GetBoundsForNode(const UObject* InNode, FVector2D& MinCorner, FVector2D& MaxCorner, float Padding = 0.0f) const;
+	bool GetBoundsForNode(const UObject* InNode, FVector2f& MinCorner, FVector2f& MaxCorner, float Padding = 0.0f) const;
 
 	/** Straighten all connections between the selected nodes */
 	void StraightenConnections();
@@ -290,14 +292,14 @@ protected:
 
 	/** Sometimes the panel draws a preview connector; e.g. when the user is connecting pins */
 	TArray< FGraphPinHandle > PreviewConnectorFromPins;
-	FVector2D PreviewConnectorEndpoint;
+	FDeprecateSlateVector2D PreviewConnectorEndpoint;
 	mutable bool bIsDrawStateCached = false;
 
 	/** Last mouse position seen, used for paint-centric highlighting */
-	FVector2D SavedMousePosForOnPaintEventLocalSpace;
+	FDeprecateSlateVector2D SavedMousePosForOnPaintEventLocalSpace;
 	
 	/** The overlap results from the previous OnPaint call */
-	FVector2D PreviousFrameSavedMousePosForSplineOverlap;
+	FDeprecateSlateVector2D PreviousFrameSavedMousePosForSplineOverlap;
 	FGraphSplineOverlapResult PreviousFrameSplineOverlap;
 
 	/** The mouse state from the last mouse move event, used to synthesize pin actions when hovering over a spline on the panel */
@@ -320,7 +322,7 @@ protected:
 	FCurveSequence BounceCurve;
 
 	/** Geometry cache */
-	mutable FVector2D CachedAllottedGeometryScaledSize;
+	mutable FDeprecateSlateVector2D CachedAllottedGeometryScaledSize;
 
 	/** Invoked when text is being committed on panel to verify it */
 	FOnNodeVerifyTextCommit OnVerifyTextCommit;
@@ -369,7 +371,7 @@ private:
 	void OnGraphChanged( const FEdGraphEditAction& InAction );
 
 	/** Update all selected nodes position by provided vector2d */
-	void UpdateSelectedNodesPositions(FVector2D PositionIncrement);
+	void UpdateSelectedNodesPositions(const FVector2f& PositionIncrement);
 
 	/** Handle updating the spline hover state */
 	bool OnSplineHoverStateChanged(const FGraphSplineOverlapResult& NewSplineHoverState);
@@ -387,10 +389,10 @@ private:
 	UEdGraphPin* GetPinUnderMouse(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent, TSharedPtr<SGraphNode> GraphNode) const;
 
 	/** If the spawned nodes were auto-wired from any of the dragged pins, then this will try to make the newly connected pin end up at SpawnGraphPosition */
-	void AdjustNewlySpawnedNodePositions(TArrayView<UEdGraphNode* const> SpawnedNodes, TArrayView<UEdGraphPin*> DraggedFromPins, FVector2D SpawnGraphPosition);
+	void AdjustNewlySpawnedNodePositions(TArrayView<UEdGraphNode* const> SpawnedNodes, TArrayView<UEdGraphPin*> DraggedFromPins, FVector2f SpawnGraphPosition);
 
 	/** Will move a group of nodes by the amount needed for an anchor pin to be at a certain position */
-	void MoveNodesToAnchorPinAtGraphPosition(TArrayView<UEdGraphNode* const> NodesToMove, FGraphPinHandle PinToAnchor, FVector2D DesiredPinGraphPosition);
+	void MoveNodesToAnchorPinAtGraphPosition(TArrayView<UEdGraphNode* const> NodesToMove, FGraphPinHandle PinToAnchor, FVector2f DesiredPinGraphPosition);
 
 	/** Begins a drag operation that disconnects the pin at ClosestPin, but only from the ConnectedPin, rather than all connections */
 	FReply OnMouseDownDisconnectClosestPinFromWire(TSharedRef<class SGraphPin> ClosestPin, TSharedRef<class SGraphPin> ConnectedPin);

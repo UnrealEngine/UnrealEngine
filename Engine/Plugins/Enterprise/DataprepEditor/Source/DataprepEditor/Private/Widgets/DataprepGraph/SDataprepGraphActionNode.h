@@ -51,8 +51,8 @@ public:
 	//~ End SPanel Interface
 
 	//~ Begin SGraphNodeResizable Interface
-	virtual FVector2D GetNodeMinimumSize() const override;
-	virtual FVector2D GetNodeMaximumSize() const override;
+	virtual FVector2f GetNodeMinimumSize2f() const override;
+	virtual FVector2f GetNodeMaximumSize2f() const override;
 	//~ Begin SGraphNodeResizable Interface
 
 protected:

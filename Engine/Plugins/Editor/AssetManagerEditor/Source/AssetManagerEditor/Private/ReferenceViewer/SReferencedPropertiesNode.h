@@ -32,7 +32,7 @@ public:
 	// ~End SGraphNode
 
 	// ~Begin SNode
-	virtual bool CanBeSelected(const FVector2D& InMousePositionInNode) const override { return false; }
+	virtual bool CanBeSelected(const FVector2f& InMousePositionInNode) const override { return false; }
 	// ~End SNode
 
 	// ~Begin SWidget

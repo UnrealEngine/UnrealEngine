@@ -54,9 +54,9 @@ namespace Metasound::Editor
 		virtual TSharedRef<SWidget> CreateTitleRightWidget() override;
 		virtual EVisibility IsAddPinButtonVisible() const override;
 		virtual FReply OnAddPin() override;
-		virtual void MoveTo(const FVector2D& NewPosition, FNodeSet& NodeFilter, bool bMarkDirty = true) override;
+		virtual void MoveTo(const FVector2f& NewPosition, FNodeSet& NodeFilter, bool bMarkDirty = true) override;
 		virtual void SetDefaultTitleAreaWidget(TSharedRef<SOverlay> DefaultTitleAreaWidget) override;
-		virtual void GetOverlayBrushes(bool bSelected, const FVector2D WidgetSize, TArray<FOverlayBrushInfo>& Brushes) const override;
+		virtual void GetOverlayBrushes(bool bSelected, const FVector2f& WidgetSize, TArray<FOverlayBrushInfo>& Brushes) const override;
 		virtual void OnCommentBubbleToggled(bool bInCommentBubbleVisible) override;
 		virtual void OnCommentTextCommitted(const FText& NewComment, ETextCommit::Type CommitInfo) override;
 		virtual void OnAdvancedViewChanged(const ECheckBoxState NewCheckedState) override;
@@ -125,7 +125,7 @@ namespace Metasound::Editor
 		void Construct(const FArguments& InArgs, class UEdGraphNode* InNode);
 
 		virtual TSharedPtr<SGraphPin> CreatePinWidget(UEdGraphPin* Pin) const override;
-		virtual void MoveTo(const FVector2D& NewPosition, FNodeSet& NodeFilter, bool bMarkDirty) override;
+		virtual void MoveTo(const FVector2f& NewPosition, FNodeSet& NodeFilter, bool bMarkDirty) override;
 
 		UMetasoundEditorGraphNode& GetMetaSoundNode();
 		const UMetasoundEditorGraphNode& GetMetaSoundNode() const;
