@@ -827,7 +827,7 @@ namespace Metasound
 			// Sort before adding nodes to graph layout & copy to preset (must be done after all
 			// inputs/outputs are added but before setting locations to propagate effectively)
 			FMetasoundFrontendInterfaceStyle Style = ReferencedGraphHandle->GetInputStyle();
-			InPresetGraphHandle->SetInputStyle(Style);
+			InPresetGraphHandle->SetInputStyle(MoveTemp(Style));
 
 			Style.SortDefaults(NodeHandles, DocumentTransform::GetNodeDisplayNameProjection());
 
@@ -872,7 +872,7 @@ namespace Metasound
 			// Sort before adding nodes to graph layout & copy to preset (must be done after all
 			// inputs/outputs are added but before setting locations to propagate effectively)
 			FMetasoundFrontendInterfaceStyle Style = ReferencedGraphHandle->GetOutputStyle();
-			InPresetGraphHandle->SetOutputStyle(Style);
+			InPresetGraphHandle->SetOutputStyle(MoveTemp(Style));
 
 			Style.SortDefaults(NodeHandles, DocumentTransform::GetNodeDisplayNameProjection());
 

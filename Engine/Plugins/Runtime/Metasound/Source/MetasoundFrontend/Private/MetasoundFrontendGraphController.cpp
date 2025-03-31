@@ -242,45 +242,41 @@ namespace Metasound
 			return Invalid::GetInvalidInterfaceStyle();
 		}
 
-		void FGraphController::SetGraphStyle(const FMetasoundFrontendGraphStyle& InStyle)
+		void FGraphController::SetGraphStyle(FMetasoundFrontendGraphStyle Style)
 		{
 			if (FMetasoundFrontendGraphClass* GraphClass = GraphClassPtr.Get())
 			{
-				FindBuildGraphChecked(*GraphClass).Style = InStyle;
+				FindBuildGraphChecked(*GraphClass).Style = MoveTemp(Style);
 			}
 		}
 
-		void FGraphController::SetInputStyle(const FMetasoundFrontendInterfaceStyle& InStyle)
+		void FGraphController::SetInputStyle(FMetasoundFrontendInterfaceStyle Style)
 		{
 			if (FMetasoundFrontendGraphClass* GraphClass = GraphClassPtr.Get())
 			{
-				FMetasoundFrontendInterfaceStyle Style = InStyle;
-
 				TArray<FMetasoundFrontendClassInput>& Inputs = GraphClass->Interface.Inputs;
 				Style.DefaultSortOrder.SetNumZeroed(Inputs.Num());
 
 				for (int32 i = 0; i < Inputs.Num(); ++i)
 				{
-					Inputs[i].Metadata.SortOrderIndex = InStyle.DefaultSortOrder[i];
+					Inputs[i].Metadata.SortOrderIndex = Style.DefaultSortOrder[i];
 				}
-				GraphClass->Interface.SetInputStyle(Style);
+				GraphClass->Interface.SetInputStyle(MoveTemp(Style));
 			}
 		}
 
-		void FGraphController::SetOutputStyle(const FMetasoundFrontendInterfaceStyle& InStyle)
+		void FGraphController::SetOutputStyle(FMetasoundFrontendInterfaceStyle Style)
 		{
 			if (FMetasoundFrontendGraphClass* GraphClass = GraphClassPtr.Get())
 			{
-				FMetasoundFrontendInterfaceStyle Style = InStyle;
-
 				TArray<FMetasoundFrontendClassOutput>& Outputs = GraphClass->Interface.Outputs;
 				Style.DefaultSortOrder.SetNumZeroed(Outputs.Num());
 
 				for (int32 i = 0; i < Outputs.Num(); ++i)
 				{
-					Outputs[i].Metadata.SortOrderIndex = InStyle.DefaultSortOrder[i];
+					Outputs[i].Metadata.SortOrderIndex = Style.DefaultSortOrder[i];
 				}
-				GraphClass->Interface.SetOutputStyle(Style);
+				GraphClass->Interface.SetOutputStyle(MoveTemp(Style));
 			}
 		}
 #endif // WITH_EDITOR
@@ -1424,7 +1420,7 @@ namespace Metasound
 					}
 					Style.DefaultSortOrder.Add(Output.Metadata.SortOrderIndex);
 				}
-				GraphClass->Interface.SetOutputStyle(Style);
+				GraphClass->Interface.SetOutputStyle(MoveTemp(Style));
 			}
 		}
 #endif // WITH_EDITOR

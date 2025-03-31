@@ -110,9 +110,9 @@ namespace Metasound
 			virtual const FMetasoundFrontendGraphStyle& GetGraphStyle() const override;
 			virtual const FMetasoundFrontendInterfaceStyle& GetInputStyle() const override;
 			virtual const FMetasoundFrontendInterfaceStyle& GetOutputStyle() const override;
-			virtual void SetGraphStyle(const FMetasoundFrontendGraphStyle& InStyle) override;
-			virtual void SetInputStyle(const FMetasoundFrontendInterfaceStyle& InStyle) override;
-			virtual void SetOutputStyle(const FMetasoundFrontendInterfaceStyle& InStyle) override;
+			virtual void SetGraphStyle(FMetasoundFrontendGraphStyle Style) override;
+			virtual void SetInputStyle(FMetasoundFrontendInterfaceStyle Style) override;
+			virtual void SetOutputStyle(FMetasoundFrontendInterfaceStyle Style) override;
 #endif // WITH_EDITOR
 
 			bool ContainsInputVertex(const FVertexName& InName, const FName& InTypeName) const override;

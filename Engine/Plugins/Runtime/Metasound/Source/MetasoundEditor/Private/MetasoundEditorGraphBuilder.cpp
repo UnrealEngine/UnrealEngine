@@ -999,11 +999,13 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				}
 				case EMetasoundFrontendClassType::Input:
 				{
-					return &FoundNode->Interface.Inputs.Last();
+					ensureMsgf(InPin->Direction == EGPD_Output, TEXT("Querying for hidden input node output vertex, which should never be represented on an editor graph."));
+					return &FoundNode->Interface.Outputs.Last();
 				}
 				case EMetasoundFrontendClassType::Output:
 				{
-					return &FoundNode->Interface.Outputs.Last();
+					ensureMsgf(InPin->Direction == EGPD_Input, TEXT("Querying for hidden output node input vertex, which should never be represented on an editor graph."));
+					return &FoundNode->Interface.Inputs.Last();
 				}
 
 				default:

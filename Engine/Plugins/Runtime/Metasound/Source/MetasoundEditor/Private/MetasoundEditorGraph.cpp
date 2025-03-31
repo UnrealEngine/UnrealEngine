@@ -477,10 +477,8 @@ bool UMetasoundEditorGraphVertex::NameContainsInterfaceNamespace(FMetasoundFront
 
 bool UMetasoundEditorGraphVertex::CanRename() const
 {
-	Metasound::Frontend::FConstDocumentHandle DocumentHandle = GetOwningGraph()->GetDocumentHandle();
-	const FMetasoundFrontendGraphClass& RootGraphClass = DocumentHandle->GetRootGraphClass();
-
-	return !RootGraphClass.PresetOptions.bIsPreset && !IsInterfaceMember();
+	FMetaSoundFrontendDocumentBuilder& Builder = GetFrontendBuilderChecked();
+	return !Builder.IsPreset() && !IsInterfaceMember();
 }
 
 bool UMetasoundEditorGraphVertex::CanRename(const FText& InNewText, FText& OutError) const
@@ -506,10 +504,8 @@ bool UMetasoundEditorGraphVertex::CanRename(const FText& InNewText, FText& OutEr
 		return false;
 	}
 
-	Metasound::Frontend::FConstDocumentHandle DocumentHandle = GetOwningGraph()->GetDocumentHandle();
-	const FMetasoundFrontendGraphClass& RootGraphClass = DocumentHandle->GetRootGraphClass();
-
-	if (RootGraphClass.PresetOptions.bIsPreset)
+	const FMetaSoundFrontendDocumentBuilder& Builder = GetFrontendBuilderChecked();
+	if (Builder.IsPreset())
 	{
 		OutError = FText::Format(LOCTEXT("GraphVertexRenameInvalid_Preset", "{0} is a vertex in a preset graph and cannot be renamed."), InNewText);
 		return false;
@@ -521,13 +517,11 @@ bool UMetasoundEditorGraphVertex::CanRename(const FText& InNewText, FText& OutEr
 	Audio::FParameterPath::SplitName(NewName, Namespace, ParameterName);
 
 	bool bIsNameValid = true;
-	FConstNodeHandle NodeHandle = GetConstNodeHandle();
-	FConstGraphHandle GraphHandle = NodeHandle->GetOwningGraph();
-	GraphHandle->IterateConstNodes([&](FConstNodeHandle NodeToCompare)
+	Builder.IterateNodesByClassType([&](const FMetasoundFrontendClass&, const FMetasoundFrontendNode& NodeToCompare)
 	{
-		if (NodeID != NodeToCompare->GetID())
+		if (NodeID != NodeToCompare.GetID())
 		{
-			FName OtherName = NodeToCompare->GetNodeName();
+			FName OtherName = NodeToCompare.Name;
 			if (NewName == OtherName)
 			{
 				bIsNameValid = false;

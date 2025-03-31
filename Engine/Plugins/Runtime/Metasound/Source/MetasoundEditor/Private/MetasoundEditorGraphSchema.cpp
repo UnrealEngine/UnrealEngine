@@ -2135,16 +2135,16 @@ bool UMetasoundEditorGraphSchema::ShouldHidePinDefaultValue(UEdGraphPin* Pin) co
 		return true;
 	}
 
-	if (Pin->Direction == EGPD_Input)
-	{
-		FConstInputHandle InputHandle = FGraphBuilder::GetConstInputHandleFromPin(Pin);
-		return !InputHandle->GetOwningNode()->GetClassStyle().Display.bShowLiterals;
-	}
+	UMetasoundEditorGraphNode* EdNode = CastChecked<UMetasoundEditorGraphNode>(Pin->GetOwningNode());
+	const FMetaSoundFrontendDocumentBuilder& Builder = EdNode->GetBuilderChecked().GetBuilder();
+	FMetasoundFrontendVertexHandle InputVertexHandle = FGraphBuilder::GetPinVertexHandle(Builder, Pin);
 
-	if (Pin->Direction == EGPD_Output)
+	if (const FMetasoundFrontendNode* Node = Builder.FindNode(InputVertexHandle.NodeID))
 	{
-		FConstOutputHandle OutputHandle = FGraphBuilder::GetConstOutputHandleFromPin(Pin);
-		return !OutputHandle->GetOwningNode()->GetClassStyle().Display.bShowLiterals;
+		if (const FMetasoundFrontendClass* Class = Builder.FindDependency(Node->ClassID))
+		{
+			return Class->Style.Display.bShowLiterals;
+		}
 	}
 
 	// TODO: Determine if should be hidden from doc data

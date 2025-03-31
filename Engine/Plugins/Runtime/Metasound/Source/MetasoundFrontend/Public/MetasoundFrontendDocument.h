@@ -1064,7 +1064,7 @@ struct METASOUNDFRONTEND_API FMetasoundFrontendClassEnvironmentVariable
 
 // Style info of an interface.
 USTRUCT()
-struct FMetasoundFrontendInterfaceStyle
+struct METASOUNDFRONTEND_API FMetasoundFrontendInterfaceStyle
 {
 	GENERATED_BODY()
 
@@ -1162,10 +1162,18 @@ public:
 		return InputStyle;
 	}
 
-	void SetInputStyle(const FMetasoundFrontendInterfaceStyle& InInputStyle)
+	void SetInputStyle(FMetasoundFrontendInterfaceStyle InInputStyle)
 	{
-		InputStyle = InInputStyle;
-		ChangeID = FGuid::NewGuid();
+		// A bit of a hack to only update the ChangeID if something in the sort
+		// order has changed to avoid invalidating node widgets and editor graph
+		// re-synchronization. This can cause major perf regression on graph edits.
+		// Currently, RequiredMembers do not change as interfaces are registered
+		// once so no need to check them.
+		if (InInputStyle.DefaultSortOrder != InputStyle.DefaultSortOrder)
+		{
+			ChangeID = FGuid::NewGuid();
+		}
+		InputStyle = MoveTemp(InInputStyle);
 	}
 
 	const FMetasoundFrontendInterfaceStyle& GetOutputStyle() const
@@ -1173,10 +1181,18 @@ public:
 		return OutputStyle;
 	}
 
-	void SetOutputStyle(const FMetasoundFrontendInterfaceStyle& InOutputStyle)
+	void SetOutputStyle(FMetasoundFrontendInterfaceStyle InOutputStyle)
 	{
-		OutputStyle = InOutputStyle;
-		ChangeID = FGuid::NewGuid();
+		// A bit of a hack to only update the ChangeID if something in the sort
+		// order has changed to avoid invalidating node widgets and editor graph
+		// re-synchronization. This can cause major perf regression on graph edits.
+		// Currently, RequiredMembers do not change as interfaces are registered
+		// once so no need to check them.
+		if (InOutputStyle.DefaultSortOrder != OutputStyle.DefaultSortOrder)
+		{
+			ChangeID = FGuid::NewGuid();
+		}
+		OutputStyle = MoveTemp(InOutputStyle);
 	}
 
 	void AddRequiredInputToStyle(const FName& InInputName, const FText& InRequiredText)

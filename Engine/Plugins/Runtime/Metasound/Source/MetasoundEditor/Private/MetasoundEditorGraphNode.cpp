@@ -114,33 +114,33 @@ bool UMetasoundEditorGraphNode::SyncLocationFromFrontendNode(bool bUpdateEditorN
 {
 	using namespace Metasound::Frontend;
 
-	FConstNodeHandle NodeHandle = GetConstNodeHandle();
-	const FMetasoundFrontendNodeStyle& Style = NodeHandle->GetNodeStyle();
-
-	if (!Style.Display.Locations.IsEmpty())
+	if (const FMetasoundFrontendNode* Node = GetFrontendNode())
 	{
-		if (bUpdateEditorNodeID)
+		if (!Node->Style.Display.Locations.IsEmpty())
 		{
-			if (ensureMsgf(Style.Display.Locations.Num() == 1, TEXT("Style location map should only contain one location (legacy support for multiple location values should be migrated by this point)")))
+			if (bUpdateEditorNodeID)
 			{
-				for (const TPair<FGuid, FVector2D>& IDLocationPair : Style.Display.Locations)
+				if (ensureMsgf(Node->Style.Display.Locations.Num() == 1, TEXT("Style location map should only contain one location (legacy support for multiple location values should be migrated by this point)")))
 				{
-					if (ensureMsgf(IDLocationPair.Key.IsValid(), TEXT("Location cannot be updated for ed node with invalid guid")))
+					for (const TPair<FGuid, FVector2D>& IDLocationPair : Node->Style.Display.Locations)
 					{
-						NodeGuid = IDLocationPair.Key;
-						NodePosX = UE::LWC::FloatToIntCastChecked<int32>(IDLocationPair.Value.X);
-						NodePosY = UE::LWC::FloatToIntCastChecked<int32>(IDLocationPair.Value.Y);
-						return true;
+						if (ensureMsgf(IDLocationPair.Key.IsValid(), TEXT("Location cannot be updated for ed node with invalid guid")))
+						{
+							NodeGuid = IDLocationPair.Key;
+							NodePosX = UE::LWC::FloatToIntCastChecked<int32>(IDLocationPair.Value.X);
+							NodePosY = UE::LWC::FloatToIntCastChecked<int32>(IDLocationPair.Value.Y);
+							return true;
+						}
 					}
 				}
 			}
-		}
-		if (const FVector2D* Location = Style.Display.Locations.Find(NodeGuid))
-		{
-			NodePosX = UE::LWC::FloatToIntCastChecked<int32>(Location->X);
-			NodePosY = UE::LWC::FloatToIntCastChecked<int32>(Location->Y);
+			if (const FVector2D* Location = Node->Style.Display.Locations.Find(NodeGuid))
+			{
+				NodePosX = UE::LWC::FloatToIntCastChecked<int32>(Location->X);
+				NodePosY = UE::LWC::FloatToIntCastChecked<int32>(Location->Y);
 
-			return true;
+				return true;
+			}
 		}
 	}
 

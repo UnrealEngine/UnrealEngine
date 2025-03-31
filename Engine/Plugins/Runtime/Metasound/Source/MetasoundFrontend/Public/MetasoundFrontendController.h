@@ -640,13 +640,13 @@ namespace Metasound
 			virtual const FMetasoundFrontendInterfaceStyle& GetOutputStyle() const = 0;
 
 			// Sets graph style.
-			virtual void SetGraphStyle(const FMetasoundFrontendGraphStyle& InStyle) = 0;
+			virtual void SetGraphStyle(FMetasoundFrontendGraphStyle Style) = 0;
 
 			// Sets the input style for the graph.
-			virtual void SetInputStyle(const FMetasoundFrontendInterfaceStyle& InStyle) = 0;
+			virtual void SetInputStyle(FMetasoundFrontendInterfaceStyle Style) = 0;
 
 			// Sets the output style for the graph.
-			virtual void SetOutputStyle(const FMetasoundFrontendInterfaceStyle& InStyle) = 0;
+			virtual void SetOutputStyle(FMetasoundFrontendInterfaceStyle Style) = 0;
 
 			/** Return the display name of the graph. */
 			virtual FText GetDisplayName() const = 0;
