@@ -1157,8 +1157,11 @@ struct RootNodeCopyHelper
         self.enforceCompatibleValueTypes(other);
         // One of the above two tests should throw, so we should never get here:
         std::ostringstream ostr;
-        ostr << "cannot convert a " << typeid(OtherRootT).name()
-            << " to a " << typeid(RootT).name();
+// XXX(Epic Games):
+// Use typeNameAsString() so that we can centralize where we check for
+// whether RTTI is enabled.
+        ostr << "cannot convert a " << typeNameAsString<OtherRootT>()
+            << " to a " << typeNameAsString<RootT>();
         OPENVDB_THROW(TypeError, ostr.str());
     }
 };
@@ -3486,8 +3489,11 @@ struct RootNodeCombineHelper
         self.enforceCompatibleValueTypes(other1);
         // One of the above two tests should throw, so we should never get here:
         std::ostringstream ostr;
-        ostr << "cannot combine a " << typeid(OtherRootT).name()
-            << " into a " << typeid(RootT).name();
+// XXX(Epic Games):
+// Use typeNameAsString() so that we can centralize where we check for
+// whether RTTI is enabled.
+        ostr << "cannot combine a " << typeNameAsString<OtherRootT>()
+            << " into a " << typeNameAsString<RootT>();
         OPENVDB_THROW(TypeError, ostr.str());
     }
 };

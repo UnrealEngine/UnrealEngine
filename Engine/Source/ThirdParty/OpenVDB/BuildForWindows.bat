@@ -6,6 +6,13 @@ rem Copyright Epic Games, Inc. All Rights Reserved.
 set LIBRARY_NAME=OpenVDB
 set REPOSITORY_NAME=openvdb
 
+rem When building OpenVDB, be sure to apply the following patches:
+rem   - allow use of the library with RTTI disabled
+rem   - add missing math::half instantiations of cwiseAdd()
+rem From the "openvdb-12.0.0" source directory, run:
+rem     git apply ../openvdb_12.0.0_support_disabling_RTTI.patch
+rem     git apply ../openvdb_12.0.0_Vec_half_cwiseAdd.patch
+
 set BUILD_SCRIPT_NAME=%~n0%~x0
 set BUILD_SCRIPT_LOCATION=%~dp0
 

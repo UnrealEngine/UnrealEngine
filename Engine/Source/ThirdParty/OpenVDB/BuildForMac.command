@@ -8,6 +8,13 @@ REPOSITORY_NAME="openvdb"
 # Informational, for the usage message.
 CURRENT_LIBRARY_VERSION=12.0.0
 
+# When building OpenVDB, be sure to apply the following patches:
+#   - allow use of the library with RTTI disabled
+#   - add missing math::half instantiations of cwiseAdd()
+# From the "openvdb-12.0.0" source directory, run:
+#     git apply ../openvdb_12.0.0_support_disabling_RTTI.patch
+#     git apply ../openvdb_12.0.0_Vec_half_cwiseAdd.patch
+
 BUILD_SCRIPT_NAME="$(basename $BASH_SOURCE)"
 BUILD_SCRIPT_DIR=`cd $(dirname "$BASH_SOURCE"); pwd`
 

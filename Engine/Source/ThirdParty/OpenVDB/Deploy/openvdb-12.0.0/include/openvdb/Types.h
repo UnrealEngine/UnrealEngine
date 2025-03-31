@@ -513,7 +513,15 @@ enum MergePolicy {
 ////////////////////////////////////////
 
 
+// XXX(Epic Games):
+// On some platforms such as Linux, we will typically build the engine
+// with RTTI disabled, so we allow OpenVDB to be used with RTTI disabled
+// by avoiding the use of typeid.
+#if defined(__cpp_rtti)
 template<typename T> const char* typeNameAsString()                 { return typeid(T).name(); }
+#else
+template<typename T> const char* typeNameAsString()                 { return "<unknown>" }
+#endif
 template<> inline const char* typeNameAsString<bool>()              { return "bool"; }
 template<> inline const char* typeNameAsString<ValueMask>()         { return "mask"; }
 template<> inline const char* typeNameAsString<math::half>()              { return "half"; }
