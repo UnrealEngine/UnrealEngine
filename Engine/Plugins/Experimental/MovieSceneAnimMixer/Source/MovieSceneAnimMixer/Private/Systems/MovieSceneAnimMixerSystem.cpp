@@ -19,7 +19,7 @@
 
 #include "Systems/WeightAndEasingEvaluatorSystem.h"
 #include "Systems/MovieScenePiecewiseDoubleBlenderSystem.h"
-#include "Systems/MoviesceneTransformOriginSystem.h"
+#include "Systems/MovieSceneTransformOriginSystem.h"
 #include "EvaluationVM/Tasks/ExecuteProgram.h"
 #include "EvaluationVM/Tasks/BlendKeyframes.h"
 #include "EvaluationVM/Tasks/ApplyAdditiveKeyframe.h"
