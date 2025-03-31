@@ -514,52 +514,57 @@ RWTexture2D<float> RWScreenProbeExtraAOWithBorder;
 #if WAVE_OP_WAVE_SIZE == 32
 	// Partial wave sums
 	groupshared FThreeBandSHVectorRGB SharedWaveSumRadianceSH[2];
+	#if SCREEN_PROBE_EXTRA_AO
+		groupshared FThreeBandSHVector SharedWaveSumAOSH[2];
+		groupshared FThreeBandSHVector SharedWaveSumAOWeightSH[2];
+	#endif
 #elif WAVE_OP_WAVE_SIZE == 0
 	groupshared float SharedSHBasisFunctions[THREADGROUP_SIZE * THREADGROUP_SIZE][NUM_LIGHTING_SH_COEFFICIENTS];
 	groupshared float SharedLightingRadiance[THREADGROUP_SIZE * THREADGROUP_SIZE][4];
 	groupshared float SharedSums[NUM_LIGHTING_SH_COEFFICIENTS * 4];
+	#if SCREEN_PROBE_EXTRA_AO
+		groupshared float SharedAO[THREADGROUP_SIZE][THREADGROUP_SIZE];
+	#endif
 #endif
 
 #if SCREEN_PROBE_EXTRA_AO
-groupshared float SharedAO[THREADGROUP_SIZE][THREADGROUP_SIZE];
-
-float IntegrateExtraAO(float3 ProbeTexelDirection)
-{
-	float InvHemisphereResolution = 1.0f / ScreenProbeGatherOctahedronResolution;
-
-	float TotalAO = 0;
-	float TotalWeight = 0;
-
-	for (uint TexelY = 0; TexelY < ScreenProbeGatherOctahedronResolution; TexelY++)
+	void WriteExtraAO(uint2 ScreenProbeAtlasCoord, uint2 IrradianceProbeTexelCoord, float AO)
 	{
-		for (uint TexelX = 0; TexelX < ScreenProbeGatherOctahedronResolution; TexelX++)
+		RWScreenProbeExtraAOWithBorder[ScreenProbeAtlasCoord * IRRADIANCE_PROBE_WITH_BORDER_RES + IrradianceProbeTexelCoord] = AO;
+	}
+
+	float IntegrateExtraAO(float3 ProbeTexelDirection)
+	{
+		float InvHemisphereResolution = 1.0f / ScreenProbeGatherOctahedronResolution;
+
+		float TotalAO = 0;
+		float TotalWeight = 0;
+
+		for (uint TexelY = 0; TexelY < ScreenProbeGatherOctahedronResolution; TexelY++)
 		{
-			float2 ProbeTexelCenter = float2(0.5, 0.5);
-			float2 ReadProbeUV = (float2(TexelX, TexelY) + ProbeTexelCenter) * InvHemisphereResolution;
-			float3 WorldConeDirection = EquiAreaSphericalMapping(ReadProbeUV);
-			float NdotL = dot(WorldConeDirection, ProbeTexelDirection);
-
-			if (NdotL > 0)
+			for (uint TexelX = 0; TexelX < ScreenProbeGatherOctahedronResolution; TexelX++)
 			{
-				float SampleWeight = saturate(NdotL);
-				float AO = SharedAO[TexelY][TexelX];
+				float2 ProbeTexelCenter = float2(0.5, 0.5);
+				float2 ReadProbeUV = (float2(TexelX, TexelY) + ProbeTexelCenter) * InvHemisphereResolution;
+				float3 WorldConeDirection = EquiAreaSphericalMapping(ReadProbeUV);
+				float NdotL = dot(WorldConeDirection, ProbeTexelDirection);
 
-				if (AO >= 0)
+				if (NdotL > 0)
 				{
-					TotalAO += AO * SampleWeight;
-					TotalWeight += SampleWeight;
+					float SampleWeight = saturate(NdotL);
+					float AO = SharedAO[TexelY][TexelX];
+
+					if (AO >= 0)
+					{
+						TotalAO += AO * SampleWeight;
+						TotalWeight += SampleWeight;
+					}
 				}
 			}
 		}	
-	}	
 
-	return TotalAO / TotalWeight;
-}
-
-void WriteExtraAO(uint2 ScreenProbeAtlasCoord, uint2 IrradianceProbeTexelCoord, float AO)
-{
-	RWScreenProbeExtraAOWithBorder[ScreenProbeAtlasCoord * IRRADIANCE_PROBE_WITH_BORDER_RES + IrradianceProbeTexelCoord] = AO;
-}
+		return TotalAO / TotalWeight;
+	}
 #endif // SCREEN_PROBE_EXTRA_AO
 
 #if COMPILER_SUPPORTS_WAVE_SIZE && WAVE_OP_WAVE_SIZE > 0 && THREADGROUP_SIZE == 8
@@ -574,10 +579,14 @@ void ScreenProbeConvertToIrradianceCS(
 	// Clear SharedWaveSumRadianceSH as depending on the ScreenProbeGatherOctahedronResolution sometimes only 1 wave may run
 	const uint LinearThreadIndex = GroupThreadId.y * THREADGROUP_SIZE + GroupThreadId.x;
 	#if WAVE_OP_WAVE_SIZE == 32
-	if (LinearThreadIndex < 2)
-	{
-		SharedWaveSumRadianceSH[LinearThreadIndex] = (FThreeBandSHVectorRGB)0;
-	}
+		if (LinearThreadIndex < 2)
+		{
+			SharedWaveSumRadianceSH[LinearThreadIndex] = (FThreeBandSHVectorRGB)0;
+			#if SCREEN_PROBE_EXTRA_AO
+				SharedWaveSumAOSH[LinearThreadIndex] = (FThreeBandSHVector)0;
+				SharedWaveSumAOWeightSH[LinearThreadIndex] = (FThreeBandSHVector)0;
+			#endif
+		}
 	#endif
 
 	uint2 ScreenProbeAtlasCoord = GroupId.xy;
@@ -591,21 +600,7 @@ void ScreenProbeConvertToIrradianceCS(
 		{
 			uint ThreadIndex = GroupThreadId.y * ScreenProbeGatherOctahedronResolution + GroupThreadId.x;
 			uint2 ProbeTexelCoord = GroupThreadId.xy;
-
-			#if SCREEN_PROBE_EXTRA_AO
-			if (all(ProbeTexelCoord < ScreenProbeGatherOctahedronResolution))
-			{
-				uint2 ReadIndex = ScreenProbeAtlasCoord * ScreenProbeGatherOctahedronResolution + ProbeTexelCoord;
-				float HitDistance = DecodeProbeHitDistanceForFiltering(ScreenProbeHitDistance.Load(int3(DispatchThreadId.xy, 0)).x);
-				float AO = HitDistance >= 0 ? ScreenProbeExtraAO.Load(int3(ReadIndex, 0)) : -1;
-				SharedAO[ProbeTexelCoord.y][ProbeTexelCoord.x] = AO;
-			}
-
-			#if WAVE_OP_WAVE_SIZE > 0
-				GroupMemoryBarrierWithGroupSync();
-			#endif
-			#endif
-
+			
 			// Write out (SH3 + Radiance) x 64 to groupshared
 			// Read 64 values and accumulate
 			// Write out final SH
@@ -619,6 +614,17 @@ void ScreenProbeConvertToIrradianceCS(
 				uint2 ReadIndex = ScreenProbeAtlasCoord * ScreenProbeGatherOctahedronResolution + ProbeTexelCoord;
 				float3 Radiance = ScreenProbeRadiance.Load(int3(ReadIndex, 0)).xyz;
 
+				#if SCREEN_PROBE_EXTRA_AO
+					float HitDistance = DecodeProbeHitDistanceForFiltering(ScreenProbeHitDistance.Load(int3(DispatchThreadId.xy, 0)).x);
+					float AO = -1.0;
+					float AOWeight = 0.0;
+					if (HitDistance >= 0.0)
+					{
+						AO = ScreenProbeExtraAO.Load(int3(ReadIndex, 0));
+						AOWeight = 1.0;
+					}
+				#endif
+				
 				FThreeBandSHVector BasisFunction = SHBasisFunction3(WorldConeDirection);
 #if WAVE_OP_WAVE_SIZE > 0
 				FThreeBandSHVectorRGB LightingSH = MulSH3(BasisFunction, Radiance);
@@ -636,7 +642,26 @@ void ScreenProbeConvertToIrradianceCS(
 				RadianceSH.R.V2 = WaveActiveSum(LightingSH.R.V2) * InvNumSamples;
 				RadianceSH.G.V2 = WaveActiveSum(LightingSH.G.V2) * InvNumSamples;
 				RadianceSH.B.V2 = WaveActiveSum(LightingSH.B.V2) * InvNumSamples;
-
+				
+				#if SCREEN_PROBE_EXTRA_AO
+					FThreeBandSHVector AOSH = (FThreeBandSHVector)0;
+					FThreeBandSHVector AOWeightSH = (FThreeBandSHVector)0;
+					if (AO>= 0.0)
+					{
+						AOSH = MulSH3(BasisFunction, AO);
+						AOWeightSH = MulSH3(BasisFunction, AOWeight);
+					}
+				
+					FThreeBandSHVector AOSHSum;
+					AOSHSum.V0 = WaveActiveSum(AOSH.V0);
+					AOSHSum.V1 = WaveActiveSum(AOSH.V1);
+					AOSHSum.V2 = WaveActiveSum(AOSH.V2);
+				
+					FThreeBandSHVector AOWeightSHSum;
+					AOWeightSHSum.V0 = WaveActiveSum(AOWeightSH.V0);
+					AOWeightSHSum.V1 = WaveActiveSum(AOWeightSH.V1);
+					AOWeightSHSum.V2 = WaveActiveSum(AOWeightSH.V2);
+				#endif
 #if WAVE_OP_WAVE_SIZE == 32
 				// Sum across two waves
 				const uint WaveIndex = ThreadIndex < WAVE_OP_WAVE_SIZE ? 0 : 1;
@@ -653,6 +678,16 @@ void ScreenProbeConvertToIrradianceCS(
 					SharedWaveSumRadianceSH[WaveIndex].R.V2 = RadianceSH.R.V2;
 					SharedWaveSumRadianceSH[WaveIndex].G.V2 = RadianceSH.G.V2;
 					SharedWaveSumRadianceSH[WaveIndex].B.V2 = RadianceSH.B.V2;
+					
+					#if SCREEN_PROBE_EXTRA_AO
+						SharedWaveSumAOSH[WaveIndex].V0 = AOSHSum.V0;
+						SharedWaveSumAOSH[WaveIndex].V1 = AOSHSum.V1;
+						SharedWaveSumAOSH[WaveIndex].V2 = AOSHSum.V2;
+					
+						SharedWaveSumAOWeightSH[WaveIndex].V0 = AOWeightSHSum.V0;
+						SharedWaveSumAOWeightSH[WaveIndex].V1 = AOWeightSHSum.V1;
+						SharedWaveSumAOWeightSH[WaveIndex].V2 = AOWeightSHSum.V2;					
+					#endif
 				}
 
 				GroupMemoryBarrierWithGroupSync();
@@ -666,6 +701,16 @@ void ScreenProbeConvertToIrradianceCS(
 				RadianceSH.R.V2 += SharedWaveSumRadianceSH[OtherWaveIndex].R.V2;
 				RadianceSH.G.V2 += SharedWaveSumRadianceSH[OtherWaveIndex].G.V2;
 				RadianceSH.B.V2 += SharedWaveSumRadianceSH[OtherWaveIndex].B.V2;
+				
+				#if SCREEN_PROBE_EXTRA_AO
+					AOSHSum.V0 += SharedWaveSumAOSH[OtherWaveIndex].V0;
+					AOSHSum.V1 += SharedWaveSumAOSH[OtherWaveIndex].V1;
+					AOSHSum.V2 += SharedWaveSumAOSH[OtherWaveIndex].V2;
+				
+					AOWeightSHSum.V0 += SharedWaveSumAOWeightSH[OtherWaveIndex].V0;
+					AOWeightSHSum.V1 += SharedWaveSumAOWeightSH[OtherWaveIndex].V1;
+					AOWeightSHSum.V2 += SharedWaveSumAOWeightSH[OtherWaveIndex].V2;
+				#endif
 #endif
 
 				#if PROBE_IRRADIANCE_FORMAT == PROBE_IRRADIANCE_FORMAT_SH3
@@ -725,16 +770,17 @@ void ScreenProbeConvertToIrradianceCS(
 							uint2 WrappedProbeTexelCoord = OctahedralMapWrapBorder(IrradianceProbeTexelCoord, IRRADIANCE_PROBE_WITH_BORDER_RES, 1);
 							float2 ProbeUV = (WrappedProbeTexelCoord + 0.5f) / IRRADIANCE_PROBE_RES;
 							float3 ProbeTexelDirection = EquiAreaSphericalMapping(ProbeUV);
+							FThreeBandSHVector DiffuseTransferSH = CalcDiffuseTransferSH3(ProbeTexelDirection, 1.0f);
 
 							#if PROBE_IRRADIANCE_FORMAT == PROBE_IRRADIANCE_FORMAT_OCT
-								FThreeBandSHVector DiffuseTransferSH = CalcDiffuseTransferSH3(ProbeTexelDirection, 1.0f);
 								float3 Irradiance = 4.0f * PI * DotSH3(RadianceSH, DiffuseTransferSH);
 								RWScreenProbeIrradianceWithBorder[ScreenProbeAtlasCoord * IRRADIANCE_PROBE_WITH_BORDER_RES + IrradianceProbeTexelCoord] = Irradiance;
 							#endif
 
 							#if SCREEN_PROBE_EXTRA_AO
-								float AO = IntegrateExtraAO(ProbeTexelDirection);
-								WriteExtraAO(ScreenProbeAtlasCoord, IrradianceProbeTexelCoord, AO);
+								float ExtraAOWeightSum = DotSH3(AOWeightSHSum, DiffuseTransferSH);
+								float ExtraAO = DotSH3(AOSHSum, DiffuseTransferSH) / ExtraAOWeightSum;
+								WriteExtraAO(ScreenProbeAtlasCoord, IrradianceProbeTexelCoord, ExtraAO);
 							#endif
 						}
 					}
@@ -754,6 +800,10 @@ void ScreenProbeConvertToIrradianceCS(
 				SharedLightingRadiance[ThreadIndex][1] = Radiance.y;
 				SharedLightingRadiance[ThreadIndex][2] = Radiance.z;
 				SharedLightingRadiance[ThreadIndex][3] = 1.0f;
+				
+				#if SCREEN_PROBE_EXTRA_AO
+					SharedAO[ProbeTexelCoord.y][ProbeTexelCoord.x] = AO;
+				#endif
 #endif
 			}
 
@@ -831,8 +881,6 @@ void ScreenProbeConvertToIrradianceCS(
 
 			#if PROBE_IRRADIANCE_FORMAT == PROBE_IRRADIANCE_FORMAT_OCT || SCREEN_PROBE_EXTRA_AO
 			{
-				float InvHemisphereResolution = 1.0f / ScreenProbeGatherOctahedronResolution;
-
 				for (uint Y = GroupThreadId.y; Y < IRRADIANCE_PROBE_WITH_BORDER_RES; Y += THREADGROUP_SIZE)
 				{
 					for (uint X = GroupThreadId.x; X < IRRADIANCE_PROBE_WITH_BORDER_RES; X += THREADGROUP_SIZE)
@@ -909,7 +957,7 @@ void ScreenProbeConvertToIrradianceCS(
 				for (uint X = GroupThreadId.x; X < IRRADIANCE_PROBE_WITH_BORDER_RES; X += THREADGROUP_SIZE)
 				{
 					uint2 IrradianceProbeTexelCoord = uint2(X, Y);
-					RWScreenProbeExtraAOWithBorder[ScreenProbeAtlasCoord * IRRADIANCE_PROBE_WITH_BORDER_RES + IrradianceProbeTexelCoord] = 0;
+					WriteExtraAO(ScreenProbeAtlasCoord, IrradianceProbeTexelCoord, 0.0);
 				}
 			}
 			#endif
