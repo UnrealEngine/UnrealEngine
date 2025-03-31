@@ -288,6 +288,14 @@ namespace uba
 			m_logger.Error(TC("FetchBegin failed for cas file %s (%s)."), CasKeyString(file.casKey).str, hint.data);
 			return;
 		}
+		if (fetchId == u64(~0))
+		{
+			file.disallowed = true;
+			error = true;
+			m_logger.Error(TC("Disallowed download of cas file %s (%s)."), CasKeyString(file.casKey).str, hint.data);
+			return;
+		}
+
 		u64 fileSize = m.reader.Read7BitEncoded();
 		file.size = fileSize;
 
@@ -483,8 +491,16 @@ namespace uba
 	{
 		if (file.error)
 		{
-			writer.WriteU16(0);
-			return false;
+			if (file.disallowed)
+			{
+				writer.WriteU16(u16(~0));
+				return true;
+			}
+			else
+			{
+				writer.WriteU16(0);
+				return false;
+			}
 		}
 		u16 fetchId = u16(~0);
 

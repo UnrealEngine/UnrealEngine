@@ -87,6 +87,7 @@ namespace uba
 			bool storeCompressed = false;
 			bool sendEnd = false;
 			bool error = false;
+			bool disallowed = false;
 			bool available = false;
 			BeginMessage* beginMessage = nullptr;
 			Vector<SegmentMessage*> segmentMessages;

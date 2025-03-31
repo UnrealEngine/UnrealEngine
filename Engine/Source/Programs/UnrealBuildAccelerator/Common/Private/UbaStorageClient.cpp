@@ -365,6 +365,11 @@ namespace uba
 				fetchId = reader.ReadU16();
 				if (fetchId == 0)
 					return m_logger.Error(TC("Failed to fetch cas %s (%s)"), casFile.data, hint);
+				if (fetchId == u16(~0))
+				{
+					m_client.Disconnect();
+					return m_logger.Error(TC("Disallowed cas %s (%s)"), casFile.data, hint);
+				}
 
 				fileSize = reader.Read7BitEncoded();
 
