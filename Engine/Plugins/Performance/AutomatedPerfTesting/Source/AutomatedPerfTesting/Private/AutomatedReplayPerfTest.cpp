@@ -19,6 +19,33 @@ UAutomatedReplayPerfTestProjectSettings::UAutomatedReplayPerfTestProjectSettings
 {
 }
 
+bool UAutomatedReplayPerfTestProjectSettings::GetReplayPathFromName(FName TestName, FString& FoundReplay) const
+{
+	const FString TestReplay = TestName.ToString();
+	for (const FFilePath& Replay : ReplaysToTest)
+	{
+		const FString& ReplayPath = Replay.FilePath;
+		if (ReplayPath.IsEmpty())
+		{
+			continue;
+		}
+
+		if (ReplayPath.Contains(TestReplay))
+		{
+			// Note: Unfortunately, some platforms may need this path to be
+			// updated depending on host mounting requirements of the platform. 
+			// Some platforms may need this file copied to the device itself. 
+			// Gauntlet controller handles this logic for you. But if for some 
+			// reason this test is run without gauntlet, you may need to update 
+			// this path and/or copy over the replay files manually. 
+			FoundReplay = FPaths::Combine(FPaths::ProjectDir(), ReplayPath);
+			return FPaths::FileExists(FoundReplay);
+		}
+	}
+
+	return false;
+}
+
 FString UAutomatedReplayPerfTest::GetTestID()
 {
 	return Super::GetTestID() + "_Replay";
@@ -98,11 +125,26 @@ void UAutomatedReplayPerfTest::OnInit()
 	const UAutomatedReplayPerfTestProjectSettings* Settings = GetDefault<UAutomatedReplayPerfTestProjectSettings>();
 	SetCSVOutputMode(Settings->CSVOutputMode);
 
+	const auto GetDefaultReplayFromSettings = [&]()
+	{
+		if (Settings->ReplaysToTest.IsEmpty())
+		{
+			return FString();
+		}
+
+		// Replay path from settings will always be relative to the project
+		// directory. Default to first replay in list. 
+		return FPaths::Combine(FPaths::ProjectDir(), Settings->ReplaysToTest[0].FilePath);
+	};
+
 	FString CmdReplayName;
 	FParse::Value(FCommandLine::Get(), TEXT("AutomatedPerfTest.ReplayPerfTest.ReplayName="), CmdReplayName);
-	ReplayName = CmdReplayName.IsEmpty() ? Settings->ReplayName : CmdReplayName; // Command Line takes precedence
 
-	bool bReplayExists = FPaths::FileExists(ReplayName);
+	// Attempt to read from settings first if replay file name is not provided. 
+	// Otherwise command line takes precedence
+	ReplayName = CmdReplayName.IsEmpty() ? GetDefaultReplayFromSettings() : CmdReplayName;
+
+	bool bReplayExists = !ReplayName.IsEmpty() && FPaths::FileExists(ReplayName);
 	if (!bReplayExists)
 	{
 		// On some devices, we may have to copy the replay file to the device
@@ -111,12 +153,24 @@ void UAutomatedReplayPerfTest::OnInit()
 		// path. We check the default replay path in this scenario. 
 		const FString ReplayAlternatePath = DefaultReplayPath + ReplayName + DefaultReplayExtension;
 		bReplayExists = FPaths::FileExists(ReplayAlternatePath);
-		UE_LOG(LogAutomatedPerfTest, Log, TEXT("Replay found in default Demos path: %s"), *ReplayAlternatePath);
+		if (bReplayExists)
+		{
+			UE_LOG(LogAutomatedPerfTest, Log, TEXT("Replay found in default Demos path: %s"), *ReplayAlternatePath);
+		}
+	}
+
+	// Attempt to see if we can retrieve the replay path from 
+	// the settings with the given replay name
+	if (!bReplayExists && !ReplayName.IsEmpty())
+	{
+		FString ReplayTest;
+		bReplayExists = Settings->GetReplayPathFromName(*ReplayName, ReplayTest);
+		UE_LOG(LogAutomatedPerfTest, Log, TEXT("Matching Replay found in settings: %s"), *ReplayName);
 	}
 
 	if (ReplayName.IsEmpty() || !bReplayExists)
 	{
-		UE_LOG(LogAutomatedPerfTest, Error, TEXT("Replay not found:%s"), *ReplayName);
+		UE_LOG(LogAutomatedPerfTest, Error, TEXT("Replay not specified in args nor found in settings"));
 		EndAutomatedPerfTest(1);
 	}
 

@@ -28,11 +28,15 @@ public:
 	virtual FName GetCategoryName() const override { return FName("Plugins"); }
 
 	/* Path to replay file to be used during Replay Perf Test */
-	UPROPERTY(Config, EditAnywhere, BlueprintReadWrite, Category = "Replay Perf Test")
-	FString ReplayName;
+	UPROPERTY(Config, EditAnywhere, BlueprintReadWrite, Category = "Replay Perf Test", meta = (FilePathFilter = "replay", RelativeToGameDir))
+	TArray<FFilePath>				ReplaysToTest;
 
 	UPROPERTY(Config, EditAnywhere, BlueprintReadWrite, Category = "Replay Perf Test")
 	EAutomatedPerfTestCSVOutputMode CSVOutputMode;
+
+	/* Get replay path from given replay name */
+	UFUNCTION(BlueprintCallable, Category = "Replay Perf Test")
+	bool GetReplayPathFromName(FName TestName, FString& FoundReplay) const;
 };
 
 /**
