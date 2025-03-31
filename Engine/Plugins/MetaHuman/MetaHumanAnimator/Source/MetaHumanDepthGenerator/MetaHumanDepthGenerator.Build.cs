@@ -51,6 +51,7 @@ public class MetaHumanDepthGenerator : ModuleRules
 				"ToolMenus",
 				"ToolWidgets",
 				"ContentBrowser",
+				"ContentBrowserData",
 				"UnrealEd"
 			});
 		}

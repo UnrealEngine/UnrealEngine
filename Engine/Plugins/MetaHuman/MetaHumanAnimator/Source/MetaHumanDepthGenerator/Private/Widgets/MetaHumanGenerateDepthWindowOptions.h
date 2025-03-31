@@ -5,6 +5,8 @@
 #include "UObject/Object.h"
 #include "MetaHumanCaptureSource.h"
 
+#include "CameraCalibration.h"
+
 #include "MetaHumanGenerateDepthWindowOptions.Generated.h"
 
 UCLASS(BlueprintType)
@@ -13,39 +15,47 @@ class UMetaHumanGenerateDepthWindowOptions
 {
 public:
 
+	static const FString ImageSequenceDirectoryName;
+
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, Category = "Options")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Options")
 	FString AssetName;
 
-	UPROPERTY(EditAnywhere, Category = "Options", meta = (ContentDir))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Options", meta = (ContentDir))
 	FDirectoryPath PackagePath;
 	
-	UPROPERTY(EditAnywhere, Category = "Options")
-	FDirectoryPath ImageStoragePath;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Options")
+	FDirectoryPath ImageSequenceRootPath;
 
-	UPROPERTY(EditAnywhere, Category = "Options")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Options")
+	bool bShouldExcludeDepthFilesFromImport = true;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Options")
 	bool bShouldCompressDepthFiles = true;
 
-	UPROPERTY(EditAnywhere, Category = "Depth Options", 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Options")
+	TObjectPtr<UCameraCalibration> CameraCalibrationOverride = nullptr;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Depth Options",
 			  meta = (Units="Centimeters",
 					  ToolTip = "The minimum cm from the camera expected for valid depth information.\n Depth information closer than this will be ignored to help filter out noise.",
 					  ClampMin = "0.0", ClampMax = "200.0",
 					  UIMin = "0.0", UIMax = "200.0"))
 	float MinDistance = 10.0;
 
-	UPROPERTY(EditAnywhere, Category = "Depth Options", 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Depth Options",
 			  meta = (Units="Centimeters",
 					  ToolTip = "The maximum cm from the camera expected for valid depth information.\n Depth information beyond this will be ignored to help filter out noise.",
 					  ClampMin = "0.0", ClampMax = "200.0",
 					  UIMin = "0.0", UIMax = "200.0"))
 	float MaxDistance = 25.0;
 
-	UPROPERTY(EditAnywhere, Category = "Depth Options",
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Depth Options",
 			  meta = (ToolTip = "Precision of the calculated depth data. Full precision is more accurate, but requires more disk space to store."))
 	EMetaHumanCaptureDepthPrecisionType DepthPrecision = EMetaHumanCaptureDepthPrecisionType::Eightieth;
 
-	UPROPERTY(EditAnywhere, Category = "Depth Options",
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Depth Options",
 			  meta = (ToolTip = "Resolution scaling applied to the calculated depth data. Full resolution is more accurate, but requires more disk space to store."))
 	EMetaHumanCaptureDepthResolutionType DepthResolution = EMetaHumanCaptureDepthResolutionType::Full;
 
@@ -55,4 +65,5 @@ private:
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent) override;
 #endif
 
+	void ToogleDepthFilesExclusion();
 };

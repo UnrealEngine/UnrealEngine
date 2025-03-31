@@ -12,4 +12,10 @@ public:
 	//~ IModuleInterface interface
 	virtual void StartupModule() override;
 	virtual void ShutdownModule() override;
+
+	void SetIncludeFromExport(bool bInclude);
+
+private:
+
+	void PostEngineInit();
 };

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "MetaHumanDepthGeneration.h"
+#include "MetaHumanDepthGenerator.h"
+
 #include "CaptureData.h"
 #include "TrackingPathUtils.h"
 #include "MetaHumanCaptureSource.h"
@@ -28,9 +29,10 @@
 #include "Widgets/SMetaHumanGenerateDepthWindow.h"
 #include "FramePathResolver.h"
 
+#include "PackageTools.h"
 #include "HAL/FileManager.h"
 
-#define LOCTEXT_NAMESPACE "MetaHumanDepthGeneration"
+#define LOCTEXT_NAMESPACE "MetaHumanDepthGenerator"
 
 DEFINE_LOG_CATEGORY_STATIC(LogMetaHumanDepthGeneration, Log, All);
 
@@ -76,7 +78,7 @@ public:
 	FDepthGenerator(FParameters InParameters);
 
 	TValueOrError<FCameraCalibration, EDepthGenerationError> 
-		RunGenerateDepthImagesPipeline(const UFootageCaptureData* InFootageCaptureData);
+		RunGenerateDepthImagesPipeline(const UFootageCaptureData* InFootageCaptureData, const UCameraCalibration* InCameraCalibration);
 
 private:
 
@@ -89,7 +91,7 @@ FDepthGenerator::FDepthGenerator(FParameters InParameters)
 }
 
 TValueOrError<FCameraCalibration, FDepthGenerator::EDepthGenerationError> 
-FDepthGenerator::RunGenerateDepthImagesPipeline(const UFootageCaptureData* InFootageCaptureData)
+FDepthGenerator::RunGenerateDepthImagesPipeline(const UFootageCaptureData* InFootageCaptureData, const UCameraCalibration* InCameraCalibration)
 {
 	using namespace UE::MetaHuman::Pipeline;
 
@@ -129,7 +131,8 @@ FDepthGenerator::RunGenerateDepthImagesPipeline(const UFootageCaptureData* InFoo
 
 	TArray<FCameraCalibration> CameraCalibrations;
 	TArray<TPair<FString, FString>> StereoReconstructionPairs;
-	InFootageCaptureData->CameraCalibrations[0]->ConvertToTrackerNodeCameraModels(CameraCalibrations, StereoReconstructionPairs);
+
+	InCameraCalibration->ConvertToTrackerNodeCameraModels(CameraCalibrations, StereoReconstructionPairs);
 
 	int32 NumFrames = 0;
 	for (int32 ViewIndex = 0; ViewIndex < InFootageCaptureData->ImageSequences.Num(); ViewIndex++)
@@ -229,7 +232,8 @@ FDepthGenerator::RunGenerateDepthImagesPipeline(const UFootageCaptureData* InFoo
 	PipelineRunParameters.SetRestrictStartingToGameThread(false);
 
 	FFrameComplete OnFrameComplete;
-	OnFrameComplete.AddLambda([&DepthGenerationProgress, &Pipeline](TSharedPtr<FPipelineData> InPipelineData) {
+	OnFrameComplete.AddLambda([&DepthGenerationProgress, &Pipeline](TSharedPtr<FPipelineData> InPipelineData) 
+	{
 		DepthGenerationProgress.EnterProgressFrame(1);
 		
 		if (DepthGenerationProgress.ShouldCancel())
@@ -258,7 +262,7 @@ FDepthGenerator::RunGenerateDepthImagesPipeline(const UFootageCaptureData* InFoo
 		{
 			ErrorMessage = TEXT("Process aborted by the user");
 		}
-		
+
 		UE_LOG(LogMetaHumanDepthGeneration, Error, TEXT("Failed to complete depth generation: %s"), *ErrorMessage);
 		return MakeError(EDepthGenerationError::PipelineError);
 	}
@@ -292,14 +296,14 @@ FDepthGenerator::RunGenerateDepthImagesPipeline(const UFootageCaptureData* InFoo
 	return MakeValue(MoveTemp(DepthCameraCalibration));
 }
 
-bool CreateCalibrationAsset(const FCameraCalibration& InCameraCalibration, TObjectPtr<UCameraCalibration> OutCalibrationAsset)
+bool CreateCalibrationAsset(const FCameraCalibration& InCameraCalibration, const FString& InPackagePath, TObjectPtr<UCameraCalibration> OutCalibrationAsset)
 {
 	const FString ObjectName = InCameraCalibration.CameraType == FCameraCalibration::Depth ?
 		FString::Printf(TEXT("%s_Depth_LensFile"), *OutCalibrationAsset->GetName()) :
 		FString::Printf(TEXT("%s_%s_RGB_LensFile"), *OutCalibrationAsset->GetName(), *InCameraCalibration.CameraId);
-	FString ParentPath = FString::Printf(TEXT("%s/../%s"), *OutCalibrationAsset->GetPackage()->GetPathName(), *ObjectName);
-	FPaths::CollapseRelativeDirectories(ParentPath);
-	UObject* Parent = CreatePackage(*ParentPath);
+
+	const FString PackageName = UPackageTools::SanitizePackageName(InPackagePath + TEXT("/") + ObjectName);
+	UPackage* Parent = CreatePackage(*PackageName);
 
 	if (!ensureMsgf(Parent, TEXT("Failed to create parent package for the calibration asset")))
 	{
@@ -404,7 +408,25 @@ bool CreateCalibrationAsset(const FCameraCalibration& InCameraCalibration, TObje
 
 }
 
-bool FMetaHumanDepthGeneration::GenerateFootageCaptureDataDepth(UFootageCaptureData* InFootageCaptureData)
+bool UMetaHumanDepthGenerator::Process(UFootageCaptureData* InFootageCaptureData)
+{
+	TSharedRef<SMetaHumanGenerateDepthWindow> GenerateDepthWindow =
+		SNew(SMetaHumanGenerateDepthWindow)
+		.CaptureData(InFootageCaptureData);
+
+	TOptional<TStrongObjectPtr<UMetaHumanGenerateDepthWindowOptions>> OptionsOpt = GenerateDepthWindow->ShowModal();
+
+	if (!OptionsOpt.IsSet())
+	{
+		return false;
+	}
+
+	TStrongObjectPtr<UMetaHumanGenerateDepthWindowOptions> Options = MoveTemp(OptionsOpt.GetValue());
+
+	return Process(InFootageCaptureData, Options.Get());
+}
+
+bool UMetaHumanDepthGenerator::Process(UFootageCaptureData* InFootageCaptureData, UMetaHumanGenerateDepthWindowOptions* InOptions)
 {
 	using namespace UE::MetaHuman::Private;
 
@@ -424,51 +446,51 @@ bool FMetaHumanDepthGeneration::GenerateFootageCaptureDataDepth(UFootageCaptureD
 		UE_LOG(LogMetaHumanDepthGeneration, Error, TEXT("Generating depth images is not possible without the stereo camera pair"));
 		return false;
 	}
+
+	if (!InOptions->CameraCalibrationOverride)
+	{
+		if (InFootageCaptureData->CameraCalibrations.IsEmpty())
+		{
+			UE_LOG(LogMetaHumanDepthGeneration, Error, TEXT("Generating depth images is not possible without a Camera Calibration"));
+			return false;
+		}
+
+		// No need to override, only reusing the variable
+		InOptions->CameraCalibrationOverride = InFootageCaptureData->CameraCalibrations[0];
+	}
 	
-	if (InFootageCaptureData->CameraCalibrations.IsEmpty())
+	const int32 CameraCalibrationCount = InOptions->CameraCalibrationOverride->CameraCalibrations.Num();
+	if (CameraCalibrationCount < 2)
 	{
-		UE_LOG(LogMetaHumanDepthGeneration, Error, TEXT("Generating depth images is not possible without the calibration"));
+		UE_LOG(LogMetaHumanDepthGeneration, Error, TEXT("Depth generation requires one Camera Calibration per camera in the stereo pair. Expecting 2, found %d"), CameraCalibrationCount);
 		return false;
 	}
 
-	if (InFootageCaptureData->CameraCalibrations[0]->CameraCalibrations.Num() < 2)
+	bool bShouldCompressDepthFiles = InOptions->bShouldCompressDepthFiles;
+	EMetaHumanCaptureDepthPrecisionType DepthPrecision = InOptions->DepthPrecision;
+	EMetaHumanCaptureDepthResolutionType DepthResolution = InOptions->DepthResolution;
+	TRange<float> DepthDistance = TRange<float>(InOptions->MinDistance, InOptions->MaxDistance);
+
+	FString DepthDirectory = InOptions->ImageSequenceRootPath.Path;
+	if (FPackagePath PackagePath = FPackagePath::FromLocalPath(InOptions->ImageSequenceRootPath.Path); 
+		PackagePath.HasPackageName() && InOptions->bShouldExcludeDepthFilesFromImport)
 	{
-		UE_LOG(LogMetaHumanDepthGeneration, Error, TEXT("Expecting to have a calibration for each stereo camera"));
-		return false;
+		DepthDirectory /= UMetaHumanGenerateDepthWindowOptions::ImageSequenceDirectoryName;
 	}
-
-	TSharedRef<SMetaHumanGenerateDepthWindow> GenerateDepthWindow =
-		SNew(SMetaHumanGenerateDepthWindow)
-		.CaptureData(InFootageCaptureData);
-
-	TOptional<TStrongObjectPtr<UMetaHumanGenerateDepthWindowOptions>> OptionsOpt = GenerateDepthWindow->ShowModal();
-
-	if (!OptionsOpt.IsSet())
-	{
-		return false;
-	}
-
-	TStrongObjectPtr<UMetaHumanGenerateDepthWindowOptions> Options = MoveTemp(OptionsOpt.GetValue());
-
-	bool bShouldCompressDepthFiles = Options->bShouldCompressDepthFiles;
-	EMetaHumanCaptureDepthPrecisionType DepthPrecision = Options->DepthPrecision;
-	EMetaHumanCaptureDepthResolutionType DepthResolution = Options->DepthResolution;
-	TRange<float> DepthDistance = TRange<float>(Options->MinDistance, Options->MaxDistance);
-	const FString DepthDirectory = Options->ImageStoragePath.Path;
 
 	FDepthGenerator::FParameters Parameters =
 	{
 		.DepthDirectory = DepthDirectory,
-		.bShouldCompressDepthFiles = Options->bShouldCompressDepthFiles,
-		.DepthPrecision = Options->DepthPrecision,
-		.DepthResolution = Options->DepthResolution,
+		.bShouldCompressDepthFiles = InOptions->bShouldCompressDepthFiles,
+		.DepthPrecision = InOptions->DepthPrecision,
+		.DepthResolution = InOptions->DepthResolution,
 		.DepthDistance = MoveTemp(DepthDistance)
 	};
 
 	FDepthGenerator DepthGenerator(MoveTemp(Parameters));
 
 	TValueOrError<FCameraCalibration, FDepthGenerator::EDepthGenerationError> Result =
-		DepthGenerator.RunGenerateDepthImagesPipeline(InFootageCaptureData);
+		DepthGenerator.RunGenerateDepthImagesPipeline(InFootageCaptureData, InOptions->CameraCalibrationOverride);
 
 	if (Result.HasError())
 	{
@@ -479,8 +501,8 @@ bool FMetaHumanDepthGeneration::GenerateFootageCaptureDataDepth(UFootageCaptureD
 	}
 
 	FCameraCalibration DepthCalibration = Result.StealValue();
-	const FString PackagePath = Options->PackagePath.Path;
-	const FString DepthAssetName = Options->AssetName;
+	const FString PackagePath = InOptions->PackagePath.Path;
+	const FString DepthAssetName = InOptions->AssetName;
 
 	IAssetTools& AssetTools = FModuleManager::GetModuleChecked<FAssetToolsModule>(TEXT("AssetTools")).Get();
 	UImgMediaSource* DepthImageSequence = Cast<UImgMediaSource>(AssetTools.CreateAsset(DepthAssetName, PackagePath, UImgMediaSource::StaticClass(), nullptr));
@@ -489,7 +511,7 @@ bool FMetaHumanDepthGeneration::GenerateFootageCaptureDataDepth(UFootageCaptureD
 		UE_LOG(LogMetaHumanDepthGeneration, Error, TEXT("Unable to create image sequence asset for depth"));
 		return false;
 	}
-	
+
 	DepthImageSequence->SetTokenizedSequencePath(DepthDirectory);
 	// Set the timecode and the frame rate to be the same as video
 	DepthImageSequence->FrameRateOverride = InFootageCaptureData->ImageSequences[0]->FrameRateOverride;
@@ -500,11 +522,14 @@ bool FMetaHumanDepthGeneration::GenerateFootageCaptureDataDepth(UFootageCaptureD
 	InFootageCaptureData->DepthSequences.Add(DepthImageSequence);
 	InFootageCaptureData->DepthSequences.Add(DepthImageSequence);
 
-	bool bCreateCalibrationAssetResult = UE::MetaHuman::Private::CreateCalibrationAsset(DepthCalibration, InFootageCaptureData->CameraCalibrations[0]);
+	bool bCreateCalibrationAssetResult = UE::MetaHuman::Private::CreateCalibrationAsset(DepthCalibration, PackagePath, InOptions->CameraCalibrationOverride);
 	if (!bCreateCalibrationAssetResult)
 	{
 		return false;
 	}
+
+	InFootageCaptureData->CameraCalibrations.Empty();
+	InFootageCaptureData->CameraCalibrations.Add(InOptions->CameraCalibrationOverride);
 
 	return true;
 }

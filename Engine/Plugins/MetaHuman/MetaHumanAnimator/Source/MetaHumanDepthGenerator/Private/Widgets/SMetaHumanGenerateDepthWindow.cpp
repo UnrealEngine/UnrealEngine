@@ -103,7 +103,7 @@ TOptional<TStrongObjectPtr<UMetaHumanGenerateDepthWindowOptions>> SMetaHumanGene
 
 	Options->AssetName = GetDirectoryName();
 	Options->PackagePath.Path = GetDefaultPackagePath();
-	Options->ImageStoragePath = GetDefaultStoragePath();
+	Options->ImageSequenceRootPath = GetDefaultStoragePath();
 
 	DetailsView->SetObject(Options.Get(), true);
 
