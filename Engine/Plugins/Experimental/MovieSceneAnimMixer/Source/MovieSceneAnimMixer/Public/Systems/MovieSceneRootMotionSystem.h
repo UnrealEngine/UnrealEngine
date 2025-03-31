@@ -77,6 +77,10 @@ private:
 	TOptional<FQuat> InverseMeshToActorRotation;
 
 	mutable FTransactionallySafeRWLock RootMotionLock;
+
+public:
+
+	bool bComponentSpaceRoot = false;
 };
 
 // Task that converts the root motion attribute on the top pose of the pose stack to world space by adding on the actor transformation, root base transform, and/or transform origin.
