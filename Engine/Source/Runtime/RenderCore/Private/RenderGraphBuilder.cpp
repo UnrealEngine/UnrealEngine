@@ -1661,7 +1661,8 @@ void FRDGBuilder::LaunchAsyncSetupQueueTask()
 		AsyncSetupQueue.Pipe.Launch(UE_SOURCE_LOCATION, [this]() mutable
 		{
 			ProcessAsyncSetupQueue();
-		});
+
+		}, UE::Tasks::ETaskPriority::High);
 	}
 }
 
