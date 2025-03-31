@@ -224,6 +224,9 @@ void FInsightsStyle::FStyle::Initialize()
 	Set("Icons.TagSet.Assets", new EDITOR_IMAGE_BRUSH_SVG("Starship/Common/FileLined", Icon16x16));
 	Set("Icons.TagSet.AssetClasses", new EDITOR_IMAGE_BRUSH_SVG("Starship/Common/Class", Icon16x16));
 
+	Set("Icons.BudgetSettings", new CORE_IMAGE_BRUSH_SVG("Starship/Common/file-tree", Icon16x16));
+	Set("Icons.TimeMarkerSettings", new EDITOR_IMAGE_BRUSH_SVG("Starship/Common/Timeline", Icon16x16));
+
 	//////////////////////////////////////////////////
 	// Tasks
 

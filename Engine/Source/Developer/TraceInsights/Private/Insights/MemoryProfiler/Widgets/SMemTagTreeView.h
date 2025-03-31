@@ -25,28 +25,15 @@ class SMemoryProfilerWindow;
 
 struct FMemTagBudgetFileDesc
 {
-	enum class EType
-	{
-		NamedBudgetFile,
-		OpenFileDialog
-	};
-
-	FMemTagBudgetFileDesc()
-		: Type(EType::OpenFileDialog)
-	{
-	}
-
 	FMemTagBudgetFileDesc(const FString& InName, const FString& InFileName)
-		: Type(EType::NamedBudgetFile)
-		, Name(InName)
+		: Name(InName)
 		, FileName(InFileName)
 	{
 	}
 
 	bool operator==(const FMemTagBudgetFileDesc& Other) const
 	{
-		return (Type == Other.Type)
-			&& Name.Equals(Other.Name, ESearchCase::IgnoreCase)
+		return Name.Equals(Other.Name, ESearchCase::IgnoreCase)
 			&& FileName.Equals(Other.FileName, ESearchCase::IgnoreCase);
 	}
 
@@ -55,7 +42,6 @@ struct FMemTagBudgetFileDesc
 		return !(*this == Other);
 	}
 
-	EType Type;
 	FString Name;
 	FString FileName;
 };
@@ -299,20 +285,19 @@ private:
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 	// Budgets
 
-	void BudgetFile_OnSelectionChanged(TSharedPtr<FMemTagBudgetFileDesc> InBudgetFile, ESelectInfo::Type SelectInfo);
-	TSharedRef<SWidget> BudgetFile_OnGenerateWidget(TSharedPtr<FMemTagBudgetFileDesc> InBudgetFile);
-	FText BudgetFile_GetSelectedText() const;
-	FText BudgetFile_GetTooltipText() const;
+	TSharedRef<SWidget> MakeBudgetSettingsMenu();
+	TSharedRef<SWidget> MakeBudgetModeSubMenu();
+	TSharedRef<SWidget> MakeBudgetPlatformSubMenu();
 
-	void BudgetMode_OnSelectionChanged(TSharedPtr<FMemTagBudgetModeDesc> InBudgetMode, ESelectInfo::Type SelectInfo);
-	TSharedRef<SWidget> BudgetMode_OnGenerateWidget(TSharedPtr<FMemTagBudgetModeDesc> InBudgetMode);
-	FText BudgetMode_GetSelectedText() const;
-	FText BudgetMode_GetTooltipText() const;
+	TSharedPtr<FMemTagBudgetFileDesc> OpenBudgetFile();
 
-	void BudgetPlatform_OnSelectionChanged(TSharedPtr<FMemTagBudgetPlatformDesc> InPlatform, ESelectInfo::Type SelectInfo);
-	TSharedRef<SWidget> BudgetPlatform_OnGenerateWidget(TSharedPtr<FMemTagBudgetPlatformDesc> InPlatform);
-	FText BudgetPlatform_GetSelectedText() const;
-	FText BudgetPlatform_GetTooltipText() const;
+	void OpenAndSelectBudgetFile();
+	void SelectBudgetFile(TSharedPtr<FMemTagBudgetFileDesc> InBudgetFile);
+	bool IsBudgetFileSelected(TSharedPtr<FMemTagBudgetFileDesc> InBudgetFile) const;
+	void SelectBudgetMode(TSharedPtr<FMemTagBudgetModeDesc> InBudgetMode);
+	bool IsBudgetModeSelected(TSharedPtr<FMemTagBudgetModeDesc> InBudgetMode) const;
+	void SelectBudgetPlatform(TSharedPtr<FMemTagBudgetPlatformDesc> InBudgetPlatform);
+	bool IsBudgetPlatformSelected(TSharedPtr<FMemTagBudgetPlatformDesc> InBudgetPlatform) const;
 
 	void InitBudgetOptions();
 	void OnBudgetChanged();
@@ -361,10 +346,6 @@ private:
 
 	TSharedPtr<FMemTagBudget> CurrentBudget;
 
-	TSharedPtr<SComboBox<TSharedPtr<FMemTagBudgetFileDesc>>> BudgetFileComboBox;
-	TSharedPtr<SComboBox<TSharedPtr<FMemTagBudgetModeDesc>>> BudgetModeComboBox;
-	TSharedPtr<SComboBox<TSharedPtr<FMemTagBudgetPlatformDesc>>> BudgetPlatformComboBox;
-
 	TArray<TSharedPtr<FMemTagBudgetFileDesc>> AvailableBudgetFiles;
 	TArray<TSharedPtr<FMemTagBudgetModeDesc>> AvailableBudgetModes;
 	TArray<TSharedPtr<FMemTagBudgetPlatformDesc>> AvailableBudgetPlatforms;
@@ -390,6 +371,7 @@ private:
 
 	bool bShouldUpdateStats = false;
 	bool bShouldUpdateBudgets = false;
+	bool bAreTimeMarkerSettingsVisible = false;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
