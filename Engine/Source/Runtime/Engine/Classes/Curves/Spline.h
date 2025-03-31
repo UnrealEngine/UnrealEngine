@@ -20,7 +20,7 @@ USTRUCT()
 struct FSpline
 {
 	GENERATED_BODY()
-	
+
 	ENGINE_API FSpline();
 	ENGINE_API FSpline(const FSpline& Other);
 	ENGINE_API FSpline& operator=(const FSpline& Other);
@@ -102,6 +102,10 @@ struct FSpline
 		return Ar;
 	}
 	ENGINE_API bool Serialize(FArchive& Ar);
+	ENGINE_API void SerializeLoad(FArchive& Ar);
+	ENGINE_API void SerializeSave(FArchive& Ar) const;
+	ENGINE_API bool ExportTextItem(FString& ValueStr, FSpline const& DefaultValue, class UObject* Parent, int32 PortFlags, class UObject* ExportRootScope) const;
+	ENGINE_API bool ImportTextItem(const TCHAR*& Buffer, int32 PortFlags, UObject* Parent, FOutputDevice* ErrorText);
 
 	uint32 GetVersion() const { return Version; }
 	
@@ -188,9 +192,7 @@ struct TStructOpsTypeTraits<FSpline> : public TStructOpsTypeTraitsBase2<FSpline>
 	{
 		WithSerializer				= true, // Enables the use of a custom Serialize method.
 		WithIdenticalViaEquality	= true, // Enables the use of a custom equality operator.
-
-		// todo: need to implement for copy/paste and duplicate.
-		//WithExportTextItem			= true, // Enables the use of a custom ExportTextItem method.
-		//WithImportTextItem			= true, // Enables the use of a custom ImportTextItem method.
+		WithExportTextItem			= true, // Enables the use of a custom ExportTextItem method.
+		WithImportTextItem			= true, // Enables the use of a custom ImportTextItem method.
 	};
 };

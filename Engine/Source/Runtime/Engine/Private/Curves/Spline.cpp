@@ -3,8 +3,11 @@
 #include "Curves/Spline.h"
 
 #include "Components/SplineComponent.h"	// for FSplineCurves, ideally removed
-#include "UObject/FortniteMainBranchObjectVersion.h"
+#include "Misc/Base64.h"
+#include "Serialization/MemoryReader.h"
+#include "Serialization/MemoryWriter.h"
 #include "Splines/TangentBezierSpline.h"
+#include "UObject/FortniteMainBranchObjectVersion.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(Spline)
 
@@ -894,78 +897,143 @@ bool FSpline::Serialize(FArchive& Ar)
 	
 	if (Ar.IsLoading())
 	{
-		// using intermediate because I am scared of serializing a 2 bit field.
-		int8 PreviousImpl;
-		Ar << PreviousImpl;
-#if WITH_EDITOR
-		PreviousImplementation = PreviousImpl;
-#endif
-
-		auto WasEnabled = [PreviousImpl]()
-			{ return PreviousImpl != 0; };
-
-		auto WasLegacy = [PreviousImpl]()
-        	{ return PreviousImpl == 1; };
-		
-		if (WasEnabled())
-		{
-			if (WasLegacy())
-			{
-				if (IsLegacy())
-				{
-					LegacyData = MakeShared<FLegacySpline>();
-					Ar << *LegacyData;
-				}
-				else if (IsNew())
-				{
-					FLegacySpline IntermediateData;
-					Ar << IntermediateData;
-					NewData = MakeShared<FNewSpline>(IntermediateData);
-				}
-				else if (!IsEnabled())
-				{
-					// Intentionally doing nothing with data
-					FLegacySpline IntermediateData;
-					Ar << IntermediateData;
-				}
-			}
-			else
-			{
-				if (IsLegacy())
-				{
-					FNewSpline IntermediateData;
-					Ar << IntermediateData;
-					LegacyData = MakeShared<FLegacySpline>(IntermediateData);
-				}
-				else if (IsNew())
-				{
-					NewData = MakeShared<FNewSpline>();
-					Ar << *NewData;
-				}
-				else if (!IsEnabled())
-				{
-					// Intentionally doing nothing with data
-					FNewSpline IntermediateData;
-					Ar << IntermediateData;
-				}
-			}
-		}
+		SerializeLoad(Ar);
 	}
 	else
 	{
-		uint8 CurrentImpl = CurrentImplementation;
-		Ar << CurrentImpl;
-		
-		if (IsLegacy())
-		{
-			Ar << *LegacyData;
-		}
-		else if (IsNew())
-		{
-			Ar << *NewData;
-		}
+		SerializeSave(Ar);
 	}
 
+	return true;
+}
+
+void FSpline::SerializeLoad(FArchive& Ar)
+{
+	int8 PreviousImpl;
+	Ar << PreviousImpl;
+#if WITH_EDITOR
+	PreviousImplementation = PreviousImpl;
+#endif
+
+	auto WasEnabled = [PreviousImpl]()
+	{ return PreviousImpl != 0; };
+
+	auto WasLegacy = [PreviousImpl]()
+	{ return PreviousImpl == 1; };
+		
+	if (WasEnabled())
+	{
+		if (WasLegacy())
+		{
+			if (IsLegacy())
+			{
+				LegacyData = MakeShared<FLegacySpline>();
+				Ar << *LegacyData;
+			}
+			else if (IsNew())
+			{
+				FLegacySpline IntermediateData;
+				Ar << IntermediateData;
+				NewData = MakeShared<FNewSpline>(IntermediateData);
+			}
+			else if (!IsEnabled())
+			{
+				// Intentionally doing nothing with data
+				FLegacySpline IntermediateData;
+				Ar << IntermediateData;
+			}
+		}
+		else
+		{
+			if (IsLegacy())
+			{
+				FNewSpline IntermediateData;
+				Ar << IntermediateData;
+				LegacyData = MakeShared<FLegacySpline>(IntermediateData);
+			}
+			else if (IsNew())
+			{
+				NewData = MakeShared<FNewSpline>();
+				Ar << *NewData;
+			}
+			else if (!IsEnabled())
+			{
+				// Intentionally doing nothing with data
+				FNewSpline IntermediateData;
+				Ar << IntermediateData;
+			}
+		}
+	}
+}
+
+void FSpline::SerializeSave(FArchive& Ar) const
+{
+	uint8 CurrentImpl = CurrentImplementation;
+	Ar << CurrentImpl;
+		
+	if (IsLegacy())
+	{
+		Ar << *LegacyData;
+	}
+	else if (IsNew())
+	{
+		Ar << *NewData;
+	}
+}
+
+bool FSpline::ExportTextItem(FString& ValueStr, FSpline const& DefaultValue, class UObject* Parent, int32 PortFlags, class UObject* ExportRootScope) const
+{
+	// serialize our spline
+    TArray<uint8> SplineWriteBuffer;
+    FMemoryWriter MemWriter(SplineWriteBuffer);
+    SerializeSave(MemWriter);
+
+    FString Base64String = FBase64::Encode(SplineWriteBuffer);
+
+    // Base64 encoding uses the '/' character, but T3D interprets '//' as some kind of
+    // terminator (?). If it occurs then the string passed to ImportTextItem() will
+    // come back as full of nullptrs. So we will swap in '-' here, and swap back to '/' in ImportTextItem()
+	Base64String.ReplaceCharInline('/', '-');
+
+	ValueStr = FString::Printf(TEXT("SplineData SplineDataLen=%d SplineData=%s\r\n"), Base64String.Len(), *Base64String);
+	
+	return true;
+}
+
+bool FSpline::ImportTextItem(const TCHAR*& SourceText, int32 PortFlags, UObject* Parent, FOutputDevice* ErrorText)
+{
+	if (FParse::Command(&SourceText, TEXT("SplineData")))	
+	{
+		static const TCHAR SplineDataLenToken[] = TEXT("SplineDataLen=");
+		const TCHAR* FoundSplineDataLenStart = FCString::Strifind(SourceText, SplineDataLenToken);
+		if (FoundSplineDataLenStart)
+		{
+			SourceText = FoundSplineDataLenStart + FCString::Strlen(SplineDataLenToken);
+			int32 SplineDataLen = FCString::Atoi(SourceText);
+
+			static const TCHAR SplineDataToken[] = TEXT("SplineData=");
+			const TCHAR* FoundSplineDataStart = FCString::Strifind(SourceText, SplineDataToken);
+			if (FoundSplineDataStart)
+			{
+				SourceText = FoundSplineDataStart + FCString::Strlen(SplineDataToken);
+				FString SplineData = FString::ConstructFromPtrSize(SourceText, SplineDataLen);
+
+				// fix-up the hack applied to the Base64-encoded string in ExportTextItem()
+				SplineData.ReplaceCharInline('-', '/');
+
+				TArray<uint8> SplineReadBuffer;
+				bool bDecoded = FBase64::Decode(SplineData, SplineReadBuffer);
+				if (bDecoded)
+				{
+					FMemoryReader MemReader(SplineReadBuffer);
+					SerializeLoad(MemReader);
+				}
+			}
+		}
+
+
+	}
+	
 	return true;
 }
 
