@@ -6,8 +6,6 @@
 
 FRigUnit_MultiAnimGetAnimationAsset_Execute()
 {
-	const_cast<UObject*>(ExecuteContext.GetOwningObject());
-
 	if (MultiAnimAsset)
 	{
 		Result = MultiAnimAsset->GetAnimationAsset(Role);
