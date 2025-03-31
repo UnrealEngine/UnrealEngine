@@ -471,7 +471,7 @@ namespace UsdGeometryCacheTranslatorImpl
 				// StartOffsetTime is the offset applied to the GeometryCache section on the sequencer track, so not relevant when importing
 				StartOffsetTime = static_cast<float>(Args.StartFrame) / Args.FramesPerSecond;
 			}
-			GeometryCache->SetFrameStartEnd(Args.StartFrame, Args.EndFrame);
+			GeometryCache->SetFrameStartEnd(Args.StartFrame, Args.EndFrame - 1);
 
 			// Create a track for each mesh to be processed and add it to the GeometryCache
 			for (int32 Index = 0; Index < MeshPaths.Num(); ++Index)

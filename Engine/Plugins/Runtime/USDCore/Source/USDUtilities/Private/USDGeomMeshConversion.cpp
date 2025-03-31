@@ -4841,8 +4841,8 @@ namespace UE::UsdGeometryCacheConversion::Private
 			: SlotNames(GeometryCache.MaterialSlotNames)
 		{
 			// The GeometryCache's EndFrame is exclusive since it's there to allow frame interpolation past the real last frame
-			InclusiveEndFrame = FMath::Max(GeometryCache.GetEndFrame() - 1, GeometryCache.GetStartFrame() + 1);
-			FrameRate = (InclusiveEndFrame - GeometryCache.GetStartFrame()) / GeometryCache.CalculateDuration();
+			InclusiveEndFrame = FMath::Max(GeometryCache.GetEndFrame(), GeometryCache.GetStartFrame() + 1);
+			FrameRate = FMath::RoundToFloat((GeometryCache.GetEndFrame() - GeometryCache.GetStartFrame()) / GeometryCache.CalculateDuration());
 		}
 
 		FGeometryCacheExportContext(const TArray<FName>& InSlotNames)
