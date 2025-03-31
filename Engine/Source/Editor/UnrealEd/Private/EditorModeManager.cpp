@@ -1605,7 +1605,17 @@ bool FEditorModeTools::LostFocus( FEditorViewportClient* InViewportClient, FView
 	// TODO: Conceptually, we should probably clear FocusedViewportClient here, but also have a
 	// LastFocusedViewportClient property that we don't clear, to use in ticking.
 
-	bool bHandled = false;
+	bool bHandled = InteractiveToolsContext->LostFocus(InViewportClient, Viewport);
+
+	for (const UEdMode* const EdMode : ActiveScriptableModes)
+	{
+		if (const UModeManagerInteractiveToolsContext* const ModeManagerInteractiveToolsContext =
+				EdMode->GetModeManager()->InteractiveToolsContext)
+		{
+			ModeManagerInteractiveToolsContext->LostFocus(InViewportClient, Viewport);
+		}
+	}
+
 	ForEachEdMode<ILegacyEdModeViewportInterface>([&bHandled, InViewportClient, Viewport](ILegacyEdModeViewportInterface* Mode)
 		{
 			bHandled |= Mode->LostFocus(InViewportClient, Viewport);

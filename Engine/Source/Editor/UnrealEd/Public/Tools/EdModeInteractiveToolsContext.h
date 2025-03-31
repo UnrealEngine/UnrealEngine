@@ -293,6 +293,7 @@ public:
 	bool MouseEnter(FEditorViewportClient* ViewportClient, FViewport* Viewport, int32 x, int32 y);
 	bool MouseLeave(FEditorViewportClient* ViewportClient, FViewport* Viewport);
 	bool MouseMove(FEditorViewportClient* ViewportClient, FViewport* Viewport, int32 x, int32 y);
+	bool LostFocus(FEditorViewportClient* InViewportClient, FViewport* Viewport) const;
 
 	bool StartTracking(FEditorViewportClient* InViewportClient, FViewport* InViewport);
 	bool CapturedMouseMove(FEditorViewportClient* InViewportClient, FViewport* InViewport, int32 InMouseX, int32 InMouseY);

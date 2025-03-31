@@ -92,6 +92,11 @@ void FEditorDragToolBehaviorTarget::OnClickRelease(const FInputDeviceRay& InRele
 	OnDeactivateTool().Broadcast();
 }
 
+void FEditorDragToolBehaviorTarget::OnForceEndCapture()
+{
+	OnTerminateDragSequence();
+}
+
 void FEditorDragToolBehaviorTarget::OnTerminateDragSequence()
 {
 	Start = End = FVector::ZeroVector;

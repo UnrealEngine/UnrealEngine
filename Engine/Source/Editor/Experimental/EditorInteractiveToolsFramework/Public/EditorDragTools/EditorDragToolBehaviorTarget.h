@@ -88,6 +88,8 @@ public:
 
 	virtual void OnClickRelease(const FInputDeviceRay& InReleasePos) override;
 
+	virtual void OnForceEndCapture() override;
+
 	virtual void OnTerminateDragSequence() override;
 	//~ End IClickDragBehaviorTarget
 
