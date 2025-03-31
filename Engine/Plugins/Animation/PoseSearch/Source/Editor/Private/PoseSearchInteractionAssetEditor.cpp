@@ -98,7 +98,7 @@ void FInteractionAssetPreviewActor::UpdatePreviewActor(const UPoseSearchInteract
 		bool bPlayTimeUpdated = false;
 
 		float NewCurrentTime = 0.f;
-		FAnimationRuntime::AdvanceTime(false, PlayTime, NewCurrentTime, PreviewAsset->GetPlayLength());
+		FAnimationRuntime::AdvanceTime(false, PlayTime, NewCurrentTime, Samplers[PreviewActor].GetPlayLength());
 
 		if (!FMath::IsNearlyEqual(CurrentTime, NewCurrentTime))
 		{
