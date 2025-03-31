@@ -161,6 +161,11 @@ TSharedRef<ITableRow> SChaosVDSolverTracks::MakeSolverTrackControlsFromTrackInfo
 	if (TrackInfo)
 	{
 		RowWidget = SNew(SVerticalBox)
+				.Visibility_Lambda([WeakTrackInfo = TrackInfo.ToWeakPtr()]()
+				{
+					TSharedPtr<const FChaosVDTrackInfo> TrackInfoPtr = StaticCastSharedPtr<const FChaosVDTrackInfo>(WeakTrackInfo.Pin());
+					return TrackInfoPtr && TrackInfoPtr->bCanShowTrackControls ?  EVisibility::Visible : EVisibility::Collapsed;
+				})
 				+SVerticalBox::Slot()
 				.AutoHeight()
 				.Padding(10.0f, 4.0f, 10.0f, 0.0f)

@@ -1275,8 +1275,8 @@ void FChaosVDPlaybackController::UpdateSolverTracksData()
 		if (bIsNewTrack)
 		{
 			SolverTrackInfo = CreateTrackInfo();
-			// Solver frame tracks only holding GT Data, are not able to change visibility states
-			SolverTrackInfo->bSupportsVisibilityChange = !SolverIDPair.Value.IsEmpty() ? !EnumHasAnyFlags(SolverIDPair.Value[0].GetAttributes(), EChaosVDSolverFrameAttributes::HasGTDataToReRoute) : true;
+			// Solver frame tracks only holding GT Data, these should not be shown in the timeline controls UI
+			SolverTrackInfo->bCanShowTrackControls = !SolverIDPair.Value.IsEmpty() ? !EnumHasAnyFlags(SolverIDPair.Value[0].GetAttributes(), EChaosVDSolverFrameAttributes::HasGTDataToReRoute) : true;
 			SolverTrackInfo->CurrentFrame = 0;
 			SolverTrackInfo->CurrentStage = 0;
 		}

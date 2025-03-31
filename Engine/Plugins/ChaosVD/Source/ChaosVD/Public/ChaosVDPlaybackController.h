@@ -51,6 +51,7 @@ struct FChaosVDTrackInfo
 	bool bIsServer = false;
 	bool bHasNetworkSyncData = false;
 	bool bSupportsVisibilityChange = true;
+	bool bCanShowTrackControls = true;
 
 	bool operator==(const FChaosVDTrackInfo& Other) const;
 
