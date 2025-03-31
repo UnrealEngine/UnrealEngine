@@ -3,6 +3,7 @@
 #include "VisualLoggerCanvasRenderer.h"
 #include "EngineGlobals.h"
 #include "CanvasItem.h"
+#include "DebugRenderSceneProxy.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
 #include "SceneView.h"
@@ -47,7 +48,7 @@ namespace LogVisualizer
 	{
 		if (PointInFrustum(Canvas, WorldLocation))
 		{
-			const FVector3f ScreenLocation = UE::LWC::NarrowWorldPositionChecked(Canvas->Project(WorldLocation));
+			const FVector3f ScreenLocation = UE::DebugDrawHelper::GetScaleAdjustedScreenLocation (Canvas, WorldLocation);
 			float TextXL = 0.f;
 			float TextYL = 0.f;
 			Canvas->StrLen(Font, TextToDraw, TextXL, TextYL);

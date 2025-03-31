@@ -27,6 +27,15 @@ static TAutoConsoleVariable<float> CVarDebugRenderOverrideFarClippingPlane(
 	TEXT("Allows to override the far clipping plane for debug shapes and text (in cm), only effective if > 0.0 and if r.DebugRender.AllowFrustumCulling is enabled"),
 	ECVF_RenderThreadSafe);
 
+// UE::DebugDrawHelper
+FVector3f UE::DebugDrawHelper::GetScaleAdjustedScreenLocation(const TNotNull<UCanvas*> Canvas, const FVector WorldLocation)
+{
+	const FVector3f ScreenLocation = LWC::NarrowWorldPositionChecked(Canvas->Project(WorldLocation));
+	const float InvDPIScale = 1.f / Canvas->GetDPIScale();
+	const FIntRect Delta = (Canvas->SceneView->UnconstrainedViewRect - Canvas->SceneView->UnscaledViewRect);
+	return {ScreenLocation.X + (0.5f * InvDPIScale * Delta.Width()), ScreenLocation.Y + (0.5f * InvDPIScale * Delta.Height()), ScreenLocation.Z};
+}
+
 // FDebugRenderSceneProxy::FMesh
 FDebugRenderSceneProxy::FMesh::FMesh() = default;
 FDebugRenderSceneProxy::FMesh::~FMesh() = default;
@@ -169,7 +178,7 @@ void FDebugDrawDelegateHelper::DrawDebugLabels(UCanvas* Canvas, APlayerControlle
 	{
 		if (!bAllowFrustumCulling || FDebugRenderSceneProxy::PointInFrustum(It->Location, AdjustedFrustum))
 		{
-			const FVector ScreenLoc = Canvas->Project(It->Location);
+			const FVector3f ScreenLoc = UE::DebugDrawHelper::GetScaleAdjustedScreenLocation(Canvas, It->Location);
 			const FFontRenderInfo& FontInfo = TextWithoutShadowDistance >= 0 ? (FDebugRenderSceneProxy::PointInRange(It->Location, View, TextWithoutShadowDistance) ? FontRenderInfoWithShadow : FontRenderInfo) : FontRenderInfo;
 			Canvas->SetDrawColor(It->Color);
 			Canvas->DrawText(RenderFont, It->Text, ScreenLoc.X, ScreenLoc.Y, 1, 1, FontInfo);

@@ -26,7 +26,7 @@ namespace
 				const FSceneView* View = Canvas->SceneView;
 				if (View->GetCullingFrustum().IntersectPoint(Position))
 				{
-					const FVector ScreenLoc = Canvas->Project(Position);
+					const FVector3f ScreenLoc = UE::DebugDrawHelper::GetScaleAdjustedScreenLocation(Canvas, Position);
 					Canvas->SetDrawColor(Color);
 					const FString PrintString = Count == 1 ? ElementToDraw->Description : FString::Printf(TEXT("%s_%d"), *ElementToDraw->Description, Index);
 					Canvas->Canvas->DrawShadowedString(ScreenLoc.X, ScreenLoc.Y, PrintString, Font, Color);

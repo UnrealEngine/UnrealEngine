@@ -28,6 +28,12 @@ class UPrimitiveComponent;
 
 DECLARE_DELEGATE_TwoParams(FDebugDrawDelegate, UCanvas*, APlayerController*);
 
+namespace UE::DebugDrawHelper
+{
+/** Projects provided 3D world-space location into 2D screen coordinates considering DPI scale and aspect ratio requirement (black bars) */
+ENGINE_API FVector3f GetScaleAdjustedScreenLocation(TNotNull<UCanvas*> Canvas, FVector WorldLocation);
+}
+
 class FDebugRenderSceneProxy : public FPrimitiveSceneProxy
 {
 public:
