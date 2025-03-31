@@ -3760,7 +3760,7 @@ FAssetDataGatherer::FAssetDataGatherer(UE::AssetRegistry::FAssetRegistryImpl& In
 	// Tick is synchronous until StartAsync is called, even if bAsyncEnabled
 	bSynchronousTick = true; 
 
-#if WITH_EDITOR
+#if UE_EDITOR
 	// If the preloader has already created the FAssetDataDiscovery, take ownership of it now
 	if (TUniquePtr<FAssetDataDiscovery> PreloadedDiscovery = GPreloader.ConsumeDiscovery())
 	{
