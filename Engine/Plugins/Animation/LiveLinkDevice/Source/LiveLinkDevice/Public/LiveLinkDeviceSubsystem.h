@@ -2,13 +2,37 @@
 
 #pragma once
 
+#include "LiveLinkHubSessionExtraData.h"
+#include "Misc/Optional.h"
 #include "Subsystems/EngineSubsystem.h"
 #include "Templates/SubclassOf.h"
+#include "Templates/ValueOrError.h"
 #include "LiveLinkDeviceSubsystem.generated.h"
 
 
 class ULiveLinkDevice;
+class ULiveLinkDeviceSettings;
 class ULiveLinkDeviceCapability;
+
+
+USTRUCT(BlueprintType)
+struct FLiveLinkDeviceCreateResult
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadWrite, Category="Live Link|Devices")
+	FGuid DeviceId;
+
+	UPROPERTY(BlueprintReadWrite, Category="Live Link|Devices")
+	TObjectPtr<ULiveLinkDevice> Device;
+};
+
+
+USTRUCT(BlueprintType)
+struct FLiveLinkDeviceCreateError
+{
+	GENERATED_BODY()
+};
 
 
 /**
@@ -17,22 +41,34 @@ class ULiveLinkDeviceCapability;
  */
 UCLASS(BlueprintType)
 class LIVELINKDEVICE_API ULiveLinkDeviceSubsystem : public UEngineSubsystem
+	, public ILiveLinkHubSessionExtraDataHandler
 {
 	GENERATED_BODY()
 
 public:
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnLiveLinkDeviceChangedDelegate, FGuid, ULiveLinkDevice*);
 
+	using FCreateResult = TValueOrError<FLiveLinkDeviceCreateResult, FLiveLinkDeviceCreateError>;
+
 	//~ Begin USubsystem interface
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	virtual void Deinitialize() override;
 	//~ End USubsystem interface
 
+	//~ Begin ILiveLinkHubSessionExtraDataHandler interface
+	virtual TSubclassOf<ULiveLinkHubSessionExtraData> GetExtraDataClass() const override;
+	virtual void OnExtraDataSessionSaving(ULiveLinkHubSessionExtraData* InExtraData) override;
+	virtual void OnExtraDataSessionLoaded(const ULiveLinkHubSessionExtraData* InExtraData) override;
+	//~ End ILiveLinkHubSessionExtraDataHandler interface
+
 	/**
 	 * Register a newly created \c ULiveLinkDevice.
 	 * @return A new GUID serving as a handle to this device.
 	 */
-	FGuid AddDevice(ULiveLinkDevice* InDevice);
+	FCreateResult CreateDeviceOfClass(
+		TSubclassOf<ULiveLinkDevice> InDeviceClass,
+		ULiveLinkDeviceSettings* InDeviceSettingsTemplate = nullptr
+	);
 
 	/** Remove a previously registered device. */
 	void RemoveDevice(ULiveLinkDevice* InDevice);
@@ -68,6 +104,15 @@ public:
 	void GetDevicesByCapability(TSubclassOf<ULiveLinkDeviceCapability> Capability, TArray<ULiveLinkDevice*>& OutDevices) const;
 
 private:
+	FCreateResult InternalCreateDeviceOfClass(
+		TSubclassOf<ULiveLinkDevice> InDeviceClass,
+		ULiveLinkDeviceSettings* InDeviceSettingsTemplate = nullptr,
+		TOptional<FGuid> InDeviceGuid = {}
+	);
+
+	void InternalAddDevice(FGuid InDeviceId, ULiveLinkDevice* InDevice, ULiveLinkDeviceSettings* InSettings);
+	void InternalRemoveDevice(FGuid InDeviceId, ULiveLinkDevice* InDevice);
+
 	void RegisterCapabilityClass(TSubclassOf<ULiveLinkDeviceCapability> InCapability);
 	void RegisterDeviceClass(TSubclassOf<ULiveLinkDevice> InDeviceClass);
 

@@ -16,10 +16,10 @@ DEFINE_LOG_CATEGORY(LogGenericLiveLinkArchiveDevice);
 
 const UFilesystemLiveLinkDeviceSettings* UFilesystemLiveLinkDevice::GetSettings() const
 {
-	return CastChecked<UFilesystemLiveLinkDeviceSettings>(Settings);
+	return GetDeviceSettings<UFilesystemLiveLinkDeviceSettings>();
 }
 
-TSubclassOf<ULiveLinkDeviceSettings> UFilesystemLiveLinkDevice::StaticGetSettingsClass() const
+TSubclassOf<ULiveLinkDeviceSettings> UFilesystemLiveLinkDevice::GetSettingsClass() const
 {
 	return UFilesystemLiveLinkDeviceSettings::StaticClass();
 }

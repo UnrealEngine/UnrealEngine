@@ -294,13 +294,10 @@ ULiveLinkHubCaptureDevice* ULiveLinkHubCaptureDeviceFactory::CreateDeviceByClass
 	ULiveLinkDeviceSubsystem* DeviceSubsystem = GEngine->GetEngineSubsystem<ULiveLinkDeviceSubsystem>();
 	check(DeviceSubsystem);
 
-	TObjectPtr<ULiveLinkDevice> NewDevice = NewObject<ULiveLinkDevice>(DeviceSubsystem, DeviceClass);
+	ULiveLinkDeviceSubsystem::FCreateResult DeviceResult = DeviceSubsystem->CreateDeviceOfClass(DeviceClass);
+	ULiveLinkDevice* NewDevice = DeviceResult.GetValue().Device;
 
 	check(NewDevice->Implements<ULiveLinkDeviceCapability_Ingest>());
-
-	const FGuid DeviceGuid = DeviceSubsystem->AddDevice(NewDevice);
-
-	NewDevice->OnDeviceAdded(DeviceGuid, InSettings);
 
 	TObjectPtr<ULiveLinkHubCaptureDevice> Device = NewObject<ULiveLinkHubCaptureDevice>(this);
 	Device->Name = MoveTemp(InName);

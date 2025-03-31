@@ -6,6 +6,7 @@
 #include "LiveLinkDeviceCapability_Connection.generated.h"
 
 
+/** Device connection states. */
 UENUM()
 enum class ELiveLinkDeviceConnectionStatus : uint8
 {
@@ -16,6 +17,7 @@ enum class ELiveLinkDeviceConnectionStatus : uint8
 };
 
 
+/** \see ILiveLinkDeviceCapability_Connection. */
 UINTERFACE()
 class LIVELINKDEVICE_API ULiveLinkDeviceCapability_Connection : public ULiveLinkDeviceCapability
 {
@@ -29,25 +31,35 @@ public:
 	{
 	}
 
-	virtual SHeaderRow::FColumn::FArguments& GenerateHeaderForColumn(const FName InColumnId, SHeaderRow::FColumn::FArguments& InArgs) const override
-	{
-		if (InColumnId == Column_HardwareId)
-		{
-			return InArgs
-				.DefaultLabel(FText::FromString("Hardware ID"))
-				.DefaultTooltip(FText::FromString("Device hardware identifier"))
-				.FillWidth(0.5f);
-		}
+	//~ Begin ULiveLinkDeviceCapability interface
+	virtual SHeaderRow::FColumn::FArguments& GenerateHeaderForColumn(
+		const FName InColumnId,
+		SHeaderRow::FColumn::FArguments& InArgs
+	) override;
 
-		return Super::GenerateHeaderForColumn(InColumnId, InArgs);
-	}
+	virtual TSharedPtr<SWidget> GenerateWidgetForColumn(
+		const FName InColumnId,
+		const FLiveLinkDeviceWidgetArguments& InArgs,
+		ULiveLinkDevice* InDevice
+	) override;
+	//~ End ULiveLinkDeviceCapability interface
 
-	virtual TSharedPtr<SWidget> GenerateWidgetForColumn(const FName InColumnId, ULiveLinkDevice* InDevice) const override;
+protected:
+	/** Builds the menu for the column header. */
+	TSharedRef<SWidget> Header_GetMenuContent();
+
+	/** Invokes the `Connect` method on all registered devices implementing this interface. */
+	void ConnectAllDevices();
+
+	/** Invokes the `Disconnect` method on all registered devices implementing this interface. */
+	void DisconnectAllDevices();
 };
+
 
 DECLARE_TS_MULTICAST_DELEGATE_OneParam(FDeviceConnectionStatusChanged, ELiveLinkDeviceConnectionStatus);
 UDELEGATE()
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FDeviceConnectionStatusChangedDynamic, ELiveLinkDeviceConnectionStatus, InNewStatus);
+
 
 UCLASS()
 class LIVELINKDEVICE_API UConnectionDelegate : public UObject
@@ -62,6 +74,10 @@ public:
 	FDeviceConnectionStatusChanged ConnectionChanged;
 };
 
+/**
+ * Status and operations relevant to devices with the concept of being (dis)connected.
+ * This could be a physical hardware connection, a network connection, or something else.
+ */
 class LIVELINKDEVICE_API ILiveLinkDeviceCapability_Connection : public ILiveLinkDeviceCapability
 {
 	GENERATED_BODY()
@@ -69,38 +85,43 @@ class LIVELINKDEVICE_API ILiveLinkDeviceCapability_Connection : public ILiveLink
 public:
 	ILiveLinkDeviceCapability_Connection();
 
+	/** Get the current connection state. */
 	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category="Live Link Device|Connection")
 	ELiveLinkDeviceConnectionStatus GetConnectionStatus() const;
-	virtual ELiveLinkDeviceConnectionStatus GetConnectionStatus_Implementation() const PURE_VIRTUAL(ILiveLinkDeviceCapability_Connection::GetConnectionStatus_Implementation, return ELiveLinkDeviceConnectionStatus::Disconnected;);
+	virtual ELiveLinkDeviceConnectionStatus GetConnectionStatus_Implementation() const = 0;
 
 	/** Retrieve hardware identifier (serial number, network endpoint, etc). */
 	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category="Live Link Device|Connection")
 	FString GetHardwareId() const;
-	virtual FString GetHardwareId_Implementation() const PURE_VIRTUAL(ILiveLinkDeviceCapability_Connection::GetHardwareId_Implementation, return FString(););
+	virtual FString GetHardwareId_Implementation() const = 0;
+
+	/** Returns whether it's valid to call `SetHardwareId()` on this device at this time. */
+	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category="Live Link Device|Connection")
+	bool CanSetHardwareId();
+	virtual bool CanSetHardwareId_Implementation() { return false; }
 
 	/** Set hardware identifier (serial number, network endpoint, etc). */
 	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category="Live Link Device|Connection")
 	bool SetHardwareId(const FString& HardwareID);
-	virtual bool SetHardwareId_Implementation(const FString& HardwareID) PURE_VIRTUAL(ILiveLinkDeviceCapability_Connection::SetHardwareId_Implementation, return false;);
+	virtual bool SetHardwareId_Implementation(const FString& HardwareID) { return false; }
 
+	/** Attempt to establish a connection. */
 	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category="Live Link Device|Connection")
 	bool Connect();
-	virtual bool Connect_Implementation() PURE_VIRTUAL(ILiveLinkDeviceCapability_Connection::Connect_Implementation, return false;);
+	virtual bool Connect_Implementation() = 0;
 
+	/** Attempt to terminate an existing connection. */
 	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category="Live Link Device|Connection")
 	bool Disconnect();
-	virtual bool Disconnect_Implementation() PURE_VIRTUAL(ILiveLinkDeviceCapability_Connection::Disconnect_Implementation, return false;);
+	virtual bool Disconnect_Implementation() = 0;
 
 	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category="Live Link Device|Connection")
 	UConnectionDelegate* GetConnectionDelegate();
-
 	UConnectionDelegate* GetConnectionDelegate_Implementation();
 
 protected:
-
 	void SetConnectionStatus(ELiveLinkDeviceConnectionStatus InStatus);
 
 private:
-
 	TStrongObjectPtr<UConnectionDelegate> ConnectionDelegate;
 };

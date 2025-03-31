@@ -4,45 +4,46 @@
 
 #include "LiveLinkDevice.h"
 #include "LiveLinkDeviceCapability.h"
-#include "LiveLinkDeviceTests.generated.h"
+#include "LiveLinkDevice_BasicTest.generated.h"
 
 
 UINTERFACE()
-class LIVELINKDEVICE_API ULiveLinkDeviceCapability_BaseTest : public ULiveLinkDeviceCapability
+class LIVELINKDEVICE_API ULiveLinkDeviceCapability_BasicTest : public ULiveLinkDeviceCapability
 {
 	GENERATED_BODY()
 };
 
 
-class LIVELINKDEVICE_API ILiveLinkDeviceCapability_BaseTest : public ILiveLinkDeviceCapability
+class LIVELINKDEVICE_API ILiveLinkDeviceCapability_BasicTest : public ILiveLinkDeviceCapability
 {
 	GENERATED_BODY()
 
 public:
 	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category="Live Link Device|Testing")
 	int32 GetValue() const;
-	virtual int32 GetValue_Implementation() const PURE_VIRTUAL(ILiveLinkDeviceCapability_BaseTest::GetValue_Implementation, return 0;);
+	virtual int32 GetValue_Implementation() const = 0;
 
 	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category="Live Link Device|Testing")
 	void SetValue(int32 InValue);
-	virtual void SetValue_Implementation(int32 InValue) PURE_VIRTUAL(ILiveLinkDeviceCapability_BaseTest::SetValue_Implementation, );
+	virtual void SetValue_Implementation(int32 InValue) = 0;
 };
 
+
 UCLASS()
-class ULiveLinkDeviceSettings_BaseTest : public ULiveLinkDeviceSettings
+class ULiveLinkDeviceSettings_BasicTest : public ULiveLinkDeviceSettings
 {
 	GENERATED_BODY()
 };
 
-UCLASS()
-class ULiveLinkDevice_BaseTest : public ULiveLinkDevice
-	, public ILiveLinkDeviceCapability_BaseTest
+UCLASS(NotPlaceable)
+class ULiveLinkDevice_BasicTest : public ULiveLinkDevice
+	, public ILiveLinkDeviceCapability_BasicTest
 {
 	GENERATED_BODY()
 
 public:
-	virtual TSubclassOf<ULiveLinkDeviceSettings> StaticGetSettingsClass() const { return ULiveLinkDeviceSettings_BaseTest::StaticClass(); }
 	//~ Begin ULiveLinkDevice interface
+	virtual TSubclassOf<ULiveLinkDeviceSettings> GetSettingsClass() const override { return ULiveLinkDeviceSettings_BasicTest::StaticClass(); }
 	virtual FText GetDisplayName() const override { return FText::FromString("Test Device"); }
 	virtual EDeviceHealth GetDeviceHealth() const override { return EDeviceHealth::Nominal; }
 	virtual FText GetHealthText() const override { return FText::FromString("Test Health"); }
@@ -55,4 +56,12 @@ public:
 
 protected:
 	int32 TestValue;
+};
+
+
+/** A type that does not correspond to any device, and is used to test expected failures. */
+UCLASS()
+class ULiveLinkDeviceSettings_Invalid : public ULiveLinkDeviceSettings
+{
+	GENERATED_BODY()
 };

@@ -22,21 +22,13 @@ class INGESTLIVELINKDEVICE_API UBaseIngestLiveLinkDevice : public ULiveLinkDevic
 
 public:
 
-	/**
-	 * Function provides the Device Guid defined by the LiveLink Device Subsystem during device
-	 * @returns Device unique ID
-	 */
-	FGuid GetDeviceGuid() const;
-
 	//~ Begin ULiveLinkDevice interface
 
 	/**
 	 * Inherited function from the ULiveLinkDevice that is called when device is added
 	 * @note Users are required to invoke this function if it is inherited in the users code.
-	 * @params DeviceGuid Device unique ID
-	 * @params Settigns Device settings
 	 */
-	virtual void OnDeviceAdded(const FGuid InDeviceGuid, ULiveLinkDeviceSettings* InSettings) override;
+	virtual void OnDeviceAdded() override;
 
 	/**
 	 * Inherited function from the ULiveLinkDevice that is called when device is removed
@@ -85,6 +77,4 @@ private:
 
 	class FImpl;
 	TPimplPtr<FImpl> Impl;
-
-	FGuid DeviceGuid;
 };

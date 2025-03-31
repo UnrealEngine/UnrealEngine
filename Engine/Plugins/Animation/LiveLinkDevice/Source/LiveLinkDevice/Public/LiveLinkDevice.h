@@ -7,7 +7,9 @@
 
 
 class FJsonObject;
+struct FLiveLinkDeviceWidgetArguments;
 class SWidget;
+class ULiveLinkDeviceSubsystem;
 
 
 UENUM(BlueprintType)
@@ -24,21 +26,11 @@ UCLASS(Abstract)
 class LIVELINKDEVICE_API ULiveLinkDeviceSettings : public UObject
 {
 	GENERATED_BODY()
-
-	/** Called to persist device settings to session configuration. */
-	virtual TSharedRef<FJsonObject> SaveToJson() const;
-
-	/** Called to restore device settings from session configuration. */
-	virtual bool RestoreFromJson(const TSharedRef<FJsonObject>& InJsonObject);
 };
 
 
 /**
  * Abstract base class for all Live Link devices.
- * 
- * Methods having names beginning with "Static" are expected to return the
- * same result regardless of what object instance they are invoked upon,
- * and must be valid to call on the class default object (CDO).
  */
 UCLASS(Abstract, Blueprintable)
 class LIVELINKDEVICE_API ULiveLinkDevice : public UObject
@@ -47,9 +39,8 @@ class LIVELINKDEVICE_API ULiveLinkDevice : public UObject
 
 public:
 	/** Get the device settings class to be displayed in the details view. */
-	virtual TSubclassOf<ULiveLinkDeviceSettings> StaticGetSettingsClass() const { return ULiveLinkDeviceSettings::StaticClass(); }
+	virtual TSubclassOf<ULiveLinkDeviceSettings> GetSettingsClass() const PURE_VIRTUAL(ULiveLinkDevice::GetSettingsClass, return ULiveLinkDeviceSettings::StaticClass(););
 
-public:
 	/** Human-readable display name for this device. */
 	UFUNCTION(BlueprintCallable, Category="Live Link Device")
 	virtual FText GetDisplayName() const PURE_VIRTUAL(ULiveLinkDevice::GetDisplayName, return FText(););
@@ -63,25 +54,41 @@ public:
 	virtual FText GetHealthText() const PURE_VIRTUAL(ULiveLinkDevice::GetHealthText, return FText(););
 
 	/**
-	 * Generate the Slate content, for this device, for the specified column.
+	 * Generate the Slate content, for this device's row, for the specified column.
 	 * The default implementation will delegate to the capability CDO where appropriate.
 	 */
-	virtual TSharedRef<SWidget> GenerateWidgetForColumn(const FName InColumnId);
+	virtual TSharedRef<SWidget> GenerateWidgetForColumn(
+		const FName InColumnId,
+		const FLiveLinkDeviceWidgetArguments& InArgs
+	);
 
 public:
 	/** Called when the device has been registered with the device manager, with either initial or restored settings. */
-	virtual void OnDeviceAdded(const FGuid InDeviceGuid, ULiveLinkDeviceSettings* InSettings);
+	virtual void OnDeviceAdded() { }
 
 	/** Called when the device is removed from the device manager. */
-	virtual void OnDeviceRemoved();
+	virtual void OnDeviceRemoved() { }
 
 	/** Called when a setting value has changed via the UI. */
-	virtual void OnSettingChanged(const FPropertyChangedEvent& InPropertyChangedEvent);
+	virtual void OnSettingChanged(const FPropertyChangedEvent& InPropertyChangedEvent) { }
 
-	const ULiveLinkDeviceSettings* GetBaseSettings() const { return Settings; }
-	ULiveLinkDeviceSettings* GetBaseSettings() { return Settings; }
+	/** This device's settings UObject. */
+	template<typename T = ULiveLinkDeviceSettings>
+	const T* GetDeviceSettings() const { return CastChecked<T>(Settings); }
 
-protected:
+	/** This device's settings UObject (mutable). */
+	template<typename T = ULiveLinkDeviceSettings>
+	T* GetDeviceSettings() { return CastChecked<T>(Settings); }
+
+	/** The identifier with which this device was registered with `ULiveLinkDeviceSubsystem`. */
+	FGuid GetDeviceId() const { return DeviceGuid; }
+
+private:
+	friend ULiveLinkDeviceSubsystem;
+	virtual void InternalDeviceAdded(const FGuid InDeviceGuid, ULiveLinkDeviceSettings* InSettings);
+
+	FGuid DeviceGuid;
+
 	UPROPERTY()
 	TObjectPtr<ULiveLinkDeviceSettings> Settings;
 };

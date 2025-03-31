@@ -10,41 +10,8 @@
 #include "Widgets/SNullWidget.h"
 
 
-TSharedRef<FJsonObject> ULiveLinkDeviceSettings::SaveToJson() const
-{
-	TSharedRef<FJsonObject> JsonObject = MakeShared<FJsonObject>();
-	FJsonObjectConverter::UStructToJsonObject(GetClass(), this, JsonObject);
-	return JsonObject;
-}
 
-
-/** Called to restore device settings from session configuration. */
-bool ULiveLinkDeviceSettings::RestoreFromJson(const TSharedRef<FJsonObject>& InJsonObject)
-{
-	FText FailReason;
-
-	const int64 CheckFlags = 0;
-	const int64 SkipFlags = 0;
-	const bool bStrictMode_false = false;
-	const bool bJsonConverted = FJsonObjectConverter::JsonObjectToUStruct(
-		InJsonObject, GetClass(), this, CheckFlags, SkipFlags, bStrictMode_false, &FailReason
-	);
-
-	if (bJsonConverted)
-	{
-		return true;
-	}
-
-	UE_LOGFMT(LogLiveLinkDevice, Error,
-		"ULiveLinkDeviceSettings::RestoreFromJson: JsonObjectToUStruct failed ({Reason})",
-		FailReason.ToString()
-	);
-
-	return false;
-}
-
-
-TSharedRef<SWidget> ULiveLinkDevice::GenerateWidgetForColumn(const FName InColumnId)
+TSharedRef<SWidget> ULiveLinkDevice::GenerateWidgetForColumn(const FName InColumnId, const FLiveLinkDeviceWidgetArguments& InArgs)
 {
 	// Check if the capability provides a default widget implementation.
 	ULiveLinkDeviceSubsystem* Subsystem = GEngine->GetEngineSubsystem<ULiveLinkDeviceSubsystem>();
@@ -52,8 +19,8 @@ TSharedRef<SWidget> ULiveLinkDevice::GenerateWidgetForColumn(const FName InColum
 	const TSubclassOf<ULiveLinkDeviceCapability>* MaybeCapabilityClass = ColumnIdToCapability.Find(InColumnId);
 	if (ensure(MaybeCapabilityClass))
 	{
-		const ULiveLinkDeviceCapability* CapabilityCDO = MaybeCapabilityClass->GetDefaultObject();
-		if (TSharedPtr<SWidget> CapabilityWidget = CapabilityCDO->GenerateWidgetForColumn(InColumnId, this))
+		ULiveLinkDeviceCapability* CapabilityCDO = MaybeCapabilityClass->GetDefaultObject();
+		if (TSharedPtr<SWidget> CapabilityWidget = CapabilityCDO->GenerateWidgetForColumn(InColumnId, InArgs, this))
 		{
 			return CapabilityWidget.ToSharedRef();
 		}
@@ -65,19 +32,10 @@ TSharedRef<SWidget> ULiveLinkDevice::GenerateWidgetForColumn(const FName InColum
 }
 
 
-void ULiveLinkDevice::OnDeviceAdded(const FGuid InDeviceGuid, ULiveLinkDeviceSettings* InSettings)
+void ULiveLinkDevice::InternalDeviceAdded(const FGuid InDeviceGuid, ULiveLinkDeviceSettings* InSettings)
 {
+	DeviceGuid = InDeviceGuid;
 	Settings = InSettings;
-}
 
-
-void ULiveLinkDevice::OnDeviceRemoved()
-{
-
-}
-
-
-void ULiveLinkDevice::OnSettingChanged(const FPropertyChangedEvent& InPropertyChangedEvent)
-{
-
+	OnDeviceAdded();
 }

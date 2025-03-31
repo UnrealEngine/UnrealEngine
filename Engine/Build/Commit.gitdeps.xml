@@ -69437,6 +69437,8 @@
     <File Name="Engine/Plugins/Animation/LiveLink/Content/TakeRecorderLiveLinkSource_64x.png" Hash="23f81113f4eb52a8329b5e74692dd53b8fbe9c75" />
     <File Name="Engine/Plugins/Animation/LiveLink/Content/icon_AddSource_40x.png" Hash="47289e896e915e472c42f071fdacd53777dc3aa9" />
     <File Name="Engine/Plugins/Animation/LiveLink/Content/icon_RemoveSource_40x.png" Hash="5a206b2e5c525c7800908d2c7b4c8f8b8690284e" />
+    <File Name="Engine/Plugins/Animation/LiveLinkDevice/Resources/PlayControlsRecord.svg" Hash="4ae7b3cffeaf55d240a51067a0946f9b6f840eec" />
+    <File Name="Engine/Plugins/Animation/LiveLinkDevice/Resources/PlayControlsRecord_Monochrome.svg" Hash="0a913299485e7f7fd553ea6bacaac35b49863118" />
     <File Name="Engine/Plugins/Animation/MLDeformer/MLDeformerFramework/Content/Deformers/DG_MLDeformerModel_DualQuat_RecomputeNormals.uasset" Hash="3de68853b11fca84837d56b85f9693f6ae5c39b6" />
     <File Name="Engine/Plugins/Animation/MLDeformer/MLDeformerFramework/Content/Deformers/DG_MLDeformerModel_GPUMorph_HeatMap.uasset" Hash="04fab4e0238b4c004ba0d627141860b593174264" />
     <File Name="Engine/Plugins/Animation/MLDeformer/MLDeformerFramework/Content/Deformers/DG_MLDeformerModel_GPUMorph_HeatMap_DQ.uasset" Hash="a9863aef9d917a86818e640be056eec3174c9ebf" />
@@ -111061,6 +111063,7 @@
     <Blob Hash="0a8e6c0eb3bb9960224dbdfb1912577783fb4293" Size="4616" PackHash="661d5831628d75409680af64dc11d77975d97034" PackOffset="606460" />
     <Blob Hash="0a8f2f39fe3ca9f682f8ff67cff9ae7485bb69df" Size="882" PackHash="813aa5850efea1514976f025cd72d64c95af4c4e" PackOffset="1749572" />
     <Blob Hash="0a90d6a474cf38f53019c75aa5968638fd1a6067" Size="450" PackHash="d15a801addf58d3cb9aa8be599b23e2329c4c27f" PackOffset="643245" />
+    <Blob Hash="0a913299485e7f7fd553ea6bacaac35b49863118" Size="685" PackHash="7b4a2bb7625a58b84ada2e35a958152cfee8726a" PackOffset="8" />
     <Blob Hash="0a9244dd86b93de592c29e5d07f4cecbd7c70ae9" Size="1362" PackHash="4b6b5d2c6f67f1e74382bf1f42e903311a5fa5a9" PackOffset="467303" />
     <Blob Hash="0a943ef783cda96d48069fc41fd449d592d4051b" Size="16202" PackHash="7385afdc82b210b791748f8ce5877bc8f44203ae" PackOffset="2046946" />
     <Blob Hash="0a94544e3ff5d77fe40b3177cf7d78b6df0a3cf0" Size="100" PackHash="efd73054c096cd4a5bc1ba2dbe16349a22f5f682" PackOffset="1711868" />
@@ -179862,6 +179865,7 @@
     <Pack Hash="7b265b106b46bca88e6eaa45a7653939fae3bca3" Size="19065104" CompressedSize="6863191" RemotePath="UnrealEngine-33808901" />
     <Pack Hash="7b2e93653cd7b274ee055f2ac297030570a04aac" Size="1911" CompressedSize="926" RemotePath="UnrealEngine-31659957" />
     <Pack Hash="7b4823e394b8c13d00cc7111a7c8e7f2926ecc29" Size="4823" CompressedSize="1323" RemotePath="UnrealEngine-33272652" />
+    <Pack Hash="7b4a2bb7625a58b84ada2e35a958152cfee8726a" Size="693" CompressedSize="348" RemotePath="UnrealEngine-41209956" />
     <Pack Hash="7b54ca026e7ccd30601e56b40553fc153ea09299" Size="5023795" CompressedSize="576330" RemotePath="UnrealEngine-40210700" />
     <Pack Hash="7b57f5af155451841ed4b317ddae1713b324630a" Size="4096520" CompressedSize="889489" RemotePath="UnrealEngine-40619603" />
     <Pack Hash="7b60ffe169ef87def07694027f9edc78e42e05a7" Size="1403475" CompressedSize="1396923" RemotePath="UnrealEngine-38957432" />

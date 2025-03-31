@@ -12,6 +12,13 @@ class ULiveLinkDevice;
 class ULiveLinkDeviceCapability;
 
 
+/** Helper passed to GenerateWidgetForColumn. */
+struct FLiveLinkDeviceWidgetArguments
+{
+	TDelegate<bool()> IsRowSelected;
+};
+
+
 /**
  * Base class for all device capabilities.
  *
@@ -49,7 +56,10 @@ public:
 	}
 
 	/** Configure the header for the specified column. */
-	virtual SHeaderRow::FColumn::FArguments& GenerateHeaderForColumn(const FName InColumnId, SHeaderRow::FColumn::FArguments& InArgs) const
+	virtual SHeaderRow::FColumn::FArguments& GenerateHeaderForColumn(
+		const FName InColumnId,
+		SHeaderRow::FColumn::FArguments& InArgs
+	)
 	{
 		// This base class implementation should not get called.
 		// If your capability defines table columns, you need to implement this.
@@ -58,7 +68,11 @@ public:
 	}
 
 	/** Optional; allows a capability to provide a default widget the device can fall back to. */
-	virtual TSharedPtr<SWidget> GenerateWidgetForColumn(const FName InColumnId, ULiveLinkDevice* InDevice) const
+	virtual TSharedPtr<SWidget> GenerateWidgetForColumn(
+		const FName InColumnId,
+		const FLiveLinkDeviceWidgetArguments& InArgs,
+		ULiveLinkDevice* InDevice
+	)
 	{
 		return nullptr;
 	}

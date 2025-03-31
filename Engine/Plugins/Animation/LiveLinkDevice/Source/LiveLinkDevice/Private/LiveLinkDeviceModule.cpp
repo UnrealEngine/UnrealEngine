@@ -6,6 +6,7 @@
 #include "Framework/Docking/TabManager.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "LiveLinkDevice.h"
+#include "LiveLinkDeviceStyle.h"
 #include "LiveLinkDeviceSubsystem.h"
 #include "Logging/StructuredLog.h"
 #include "PropertyEditorModule.h"
@@ -32,6 +33,8 @@ IMPLEMENT_MODULE(FLiveLinkDeviceModule, LiveLinkDevice);
 
 void FLiveLinkDeviceModule::StartupModule()
 {
+	FLiveLinkDeviceStyle::Initialize();
+
 	FGlobalTabmanager::Get()
 		->RegisterNomadTabSpawner(DevicesTabName,
 			FOnSpawnTab::CreateRaw(this, &FLiveLinkDeviceModule::OnSpawnDevicesTab))
@@ -46,7 +49,7 @@ void FLiveLinkDeviceModule::StartupModule()
 
 void FLiveLinkDeviceModule::ShutdownModule()
 {
-	OnDeviceSelectionChangedDelegate.RemoveAll(this);
+	FLiveLinkDeviceStyle::Shutdown();
 }
 
 
@@ -56,7 +59,7 @@ void FLiveLinkDeviceModule::DeviceSelectionChanged(ULiveLinkDevice* InSelectedDe
 
 	if (DetailsView)
 	{
-		DetailsView->SetObject(InSelectedDevice ? InSelectedDevice->GetBaseSettings() : nullptr);
+		DetailsView->SetObject(InSelectedDevice ? InSelectedDevice->GetDeviceSettings() : nullptr);
 	}
 
 	OnDeviceSelectionChangedDelegate.Broadcast(InSelectedDevice);
@@ -76,20 +79,7 @@ TSharedRef<SWidget> FLiveLinkDeviceModule::OnGenerateAddDeviceMenu()
 
 	for (const TSubclassOf<ULiveLinkDevice>& DeviceClass : DeviceClasses)
 	{
-		if (DeviceClass->HasAnyClassFlags(CLASS_Abstract))
-		{
-			continue;
-		}
-
-		const ULiveLinkDevice* DeviceCDO = DeviceClass->GetDefaultObject<ULiveLinkDevice>();
-		if (!ensure(DeviceCDO))
-		{
-			continue;
-		}
-
-		TSubclassOf<ULiveLinkDeviceSettings> DeviceSettingsClass = DeviceCDO->StaticGetSettingsClass();
-
-		if (DeviceSettingsClass->HasAnyClassFlags(CLASS_Abstract))
+		if (DeviceClass->HasAnyClassFlags(CLASS_Abstract | CLASS_NotPlaceable))
 		{
 			continue;
 		}
@@ -101,14 +91,7 @@ TSharedRef<SWidget> FLiveLinkDeviceModule::OnGenerateAddDeviceMenu()
 			FUIAction(FExecuteAction::CreateLambda(
 				[DeviceSubsystem, DeviceClass]
 				{
-					UE_LOGFMT(LogLiveLinkDevice, Log, "Creating new Live Link Device of class {DeviceClass}", DeviceClass->GetName());
-					ULiveLinkDevice* NewDevice = NewObject<ULiveLinkDevice>(DeviceSubsystem, DeviceClass);
-					const FGuid DeviceGuid = DeviceSubsystem->AddDevice(NewDevice);
-
-					TSubclassOf<ULiveLinkDeviceSettings> SettingsClass = NewDevice->StaticGetSettingsClass();
-					UE_LOGFMT(LogLiveLinkDevice, Log, "Initializing with {DeviceSettingsClass}", SettingsClass->GetName());
-					ULiveLinkDeviceSettings* NewSettings = NewObject<ULiveLinkDeviceSettings>(NewDevice, SettingsClass);
-					NewDevice->OnDeviceAdded(DeviceGuid, NewSettings);
+					DeviceSubsystem->CreateDeviceOfClass(DeviceClass);
 				}
 			)),
 			NAME_None,
@@ -191,7 +174,7 @@ TSharedRef<SDockTab> FLiveLinkDeviceModule::OnSpawnDeviceDetailsTab(const FSpawn
 	DetailsView = PropertyEditorModule.CreateDetailView(DetailsViewArgs);
 	if (ULiveLinkDevice* SelectedDevice = WeakSelectedDevice.Get())
 	{
-		DetailsView->SetObject(SelectedDevice->GetBaseSettings());
+		DetailsView->SetObject(SelectedDevice->GetDeviceSettings());
 	}
 
 	DetailsView->OnFinishedChangingProperties().AddLambda(

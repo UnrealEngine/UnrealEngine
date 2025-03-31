@@ -57,7 +57,7 @@ public:
 	const UMonoVideoLiveLinkDeviceSettings* GetSettings() const;
 
 	//~ Begin ULiveLinkDevice interface
-	virtual TSubclassOf<ULiveLinkDeviceSettings> StaticGetSettingsClass() const override;
+	virtual TSubclassOf<ULiveLinkDeviceSettings> GetSettingsClass() const override;
 	virtual FText GetDisplayName() const override;
 	virtual EDeviceHealth GetDeviceHealth() const override;
 	virtual FText GetHealthText() const override;

@@ -19,10 +19,10 @@
 
 const ULiveLinkFaceDeviceSettings* ULiveLinkFaceDevice::GetSettings() const
 {
-	return CastChecked<ULiveLinkFaceDeviceSettings>(Settings);
+	return GetDeviceSettings<ULiveLinkFaceDeviceSettings>();
 }
 
-TSubclassOf<ULiveLinkDeviceSettings> ULiveLinkFaceDevice::StaticGetSettingsClass() const
+TSubclassOf<ULiveLinkDeviceSettings> ULiveLinkFaceDevice::GetSettingsClass() const
 {
 	return ULiveLinkFaceDeviceSettings::StaticClass();
 }
@@ -42,11 +42,9 @@ FText ULiveLinkFaceDevice::GetHealthText() const
 	return FText::FromString("Example Health");
 }
 
-void ULiveLinkFaceDevice::OnDeviceAdded(const FGuid InDeviceGuid, ULiveLinkDeviceSettings* InSettings)
+void ULiveLinkFaceDevice::OnDeviceAdded()
 {
-	CastChecked<ULiveLinkFaceDeviceSettings>(InSettings)->ConnectAction.DeviceGuid = InDeviceGuid;
-
-	Super::OnDeviceAdded(InDeviceGuid, InSettings);
+	GetDeviceSettings<ULiveLinkFaceDeviceSettings>()->ConnectAction.DeviceGuid = GetDeviceId();
 }
 
 void ULiveLinkFaceDevice::OnDeviceRemoved()

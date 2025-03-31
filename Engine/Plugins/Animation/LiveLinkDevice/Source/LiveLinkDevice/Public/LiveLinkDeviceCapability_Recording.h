@@ -22,8 +22,15 @@ public:
 	virtual void OnDeviceSubsystemInitialized() override;
 	virtual void OnDeviceSubsystemDeinitializing() override;
 
-	virtual SHeaderRow::FColumn::FArguments& GenerateHeaderForColumn(const FName InColumnId, SHeaderRow::FColumn::FArguments& InArgs) const override;
-	virtual TSharedPtr<SWidget> GenerateWidgetForColumn(const FName InColumnId, ULiveLinkDevice* InDevice) const override;
+	virtual SHeaderRow::FColumn::FArguments& GenerateHeaderForColumn(
+		const FName InColumnId,
+		SHeaderRow::FColumn::FArguments& InArgs
+	) override;
+	virtual TSharedPtr<SWidget> GenerateWidgetForColumn(
+		const FName InColumnId,
+		const FLiveLinkDeviceWidgetArguments& InArgs,
+		ULiveLinkDevice* InDevice
+	) override;
 
 protected:
 	void HandleRecordingStarted();
@@ -38,13 +45,13 @@ class LIVELINKDEVICE_API ILiveLinkDeviceCapability_Recording : public ILiveLinkD
 public:
 	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category="Live Link Device|Recording")
 	bool StartRecording();
-	virtual bool StartRecording_Implementation() PURE_VIRTUAL(ILiveLinkDeviceCapability_Recording::StartRecording_Implementation, return false;);
+	virtual bool StartRecording_Implementation() = 0;
 
 	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category="Live Link Device|Recording")
 	bool StopRecording();
-	virtual bool StopRecording_Implementation() PURE_VIRTUAL(ILiveLinkDeviceCapability_Recording::StopRecording_Implementation, return false;);
+	virtual bool StopRecording_Implementation() = 0;
 
 	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category="Live Link Device|Recording")
 	bool IsRecording() const;
-	virtual bool IsRecording_Implementation() const PURE_VIRTUAL(ILiveLinkDeviceCapability_Recording::IsRecording_Implementation, return false;);
+	virtual bool IsRecording_Implementation() const = 0;
 };

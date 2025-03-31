@@ -10,11 +10,11 @@ public class LiveLinkExampleDevice : ModuleRules
 			new string[] {
 				"Core",
 				"CoreUObject",
+				"Engine",
 				"InputCore",
 				"LiveLinkDevice",
 				"LiveLinkHub",
 				"Networking",
-				"OSC",
 				"Projects",
 				"Slate",
 				"SlateCore",

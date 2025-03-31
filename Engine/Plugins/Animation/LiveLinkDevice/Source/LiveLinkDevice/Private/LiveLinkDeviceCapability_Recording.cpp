@@ -4,8 +4,47 @@
 #include "Engine/Engine.h"
 #include "ILiveLinkRecordingSessionInfo.h"
 #include "LiveLinkDevice.h"
+#include "LiveLinkDeviceStyle.h"
 #include "LiveLinkDeviceSubsystem.h"
-#include "Widgets/Text/STextBlock.h"
+#include "Widgets/Images/SImage.h"
+
+
+class SLiveLinkCapability_Recording : public SCompoundWidget
+{
+	SLATE_BEGIN_ARGS(SLiveLinkCapability_Recording) {}
+		SLATE_ATTRIBUTE(bool, IsRecording)
+	SLATE_END_ARGS()
+
+public:
+	void Construct(const FArguments& InArgs)
+	{
+		IsRecording = InArgs._IsRecording;
+
+		ChildSlot
+		.VAlign(VAlign_Center)
+		.HAlign(HAlign_Center)
+		[
+			SNew(SImage)
+			.Image_Raw(this, &SLiveLinkCapability_Recording::GetImage)
+			.ColorAndOpacity_Raw(this, &SLiveLinkCapability_Recording::GetColorAndOpacity)
+		];
+	}
+
+	const FSlateBrush* GetImage() const
+	{
+		return IsRecording.Get()
+			? FLiveLinkDeviceStyle::Get()->GetBrush("Record")
+			: FLiveLinkDeviceStyle::Get()->GetBrush("Record.Monochrome");
+	}
+
+	FSlateColor GetColorAndOpacity() const
+	{
+		return IsRecording.Get() ? FSlateColor::UseForeground() : FSlateColor::UseSubduedForeground();
+	}
+
+protected:
+	TAttribute<bool> IsRecording;
+};
 
 
 void ULiveLinkDeviceCapability_Recording::OnDeviceSubsystemInitialized()
@@ -38,11 +77,11 @@ void ULiveLinkDeviceCapability_Recording::OnDeviceSubsystemDeinitializing()
 SHeaderRow::FColumn::FArguments& ULiveLinkDeviceCapability_Recording::GenerateHeaderForColumn(
 	const FName InColumnId,
 	SHeaderRow::FColumn::FArguments& InArgs
-) const
+)
 {
 	if (InColumnId == Column_RecordingStatus)
 	{
-		return InArgs.DefaultLabel(FText::FromString("Rec"))
+		return InArgs.DefaultLabel(FText::FromString(" "))
 			.DefaultTooltip(FText::FromString("Device recording status"))
 			.FillSized(30.0f);
 	}
@@ -53,23 +92,21 @@ SHeaderRow::FColumn::FArguments& ULiveLinkDeviceCapability_Recording::GenerateHe
 
 TSharedPtr<SWidget> ULiveLinkDeviceCapability_Recording::GenerateWidgetForColumn(
 	const FName InColumnId,
+	const FLiveLinkDeviceWidgetArguments& InArgs,
 	ULiveLinkDevice* InDevice
-) const
+)
 {
-	return SNew(STextBlock)
-		.Text_Lambda(
+	return SNew(SLiveLinkCapability_Recording)
+		.IsRecording_Lambda(
 			[WeakDevice = TWeakObjectPtr<ULiveLinkDevice>(InDevice)]
 			()
 			{
 				if (ULiveLinkDevice* Device = WeakDevice.Get())
 				{
-					const bool bRecording = ILiveLinkDeviceCapability_Recording::Execute_IsRecording(Device);
-					return bRecording ? FText::FromString(TEXT("R")) : FText::FromString(TEXT("-"));
+					return ILiveLinkDeviceCapability_Recording::Execute_IsRecording(Device);
 				}
-				else
-				{
-					return FText();
-				}
+
+				return false;
 			}
 		);
 }

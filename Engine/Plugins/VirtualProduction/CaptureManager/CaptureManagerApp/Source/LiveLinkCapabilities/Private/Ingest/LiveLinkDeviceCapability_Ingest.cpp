@@ -5,7 +5,7 @@
 #include "LiveLinkDevice.h"
 #include "Widgets/Text/STextBlock.h"
 
-SHeaderRow::FColumn::FArguments& ULiveLinkDeviceCapability_Ingest::GenerateHeaderForColumn(const FName InColumnId, SHeaderRow::FColumn::FArguments& InArgs) const
+SHeaderRow::FColumn::FArguments& ULiveLinkDeviceCapability_Ingest::GenerateHeaderForColumn(const FName InColumnId, SHeaderRow::FColumn::FArguments& InArgs)
 {
 	if (InColumnId == Column_IngestSupport)
 	{
@@ -17,7 +17,7 @@ SHeaderRow::FColumn::FArguments& ULiveLinkDeviceCapability_Ingest::GenerateHeade
 	return Super::GenerateHeaderForColumn(InColumnId, InArgs);
 }
 
-TSharedPtr<SWidget> ULiveLinkDeviceCapability_Ingest::GenerateWidgetForColumn(const FName InColumnId, ULiveLinkDevice* InDevice) const
+TSharedPtr<SWidget> ULiveLinkDeviceCapability_Ingest::GenerateWidgetForColumn(const FName InColumnId, const FLiveLinkDeviceWidgetArguments& InArgs, ULiveLinkDevice* InDevice)
 {
 	return SNew(STextBlock)
 		.Text_Lambda(

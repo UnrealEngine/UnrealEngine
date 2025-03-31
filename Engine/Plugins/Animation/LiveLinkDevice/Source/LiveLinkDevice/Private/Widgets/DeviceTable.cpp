@@ -127,7 +127,7 @@ void SLiveLinkDeviceTable::RegenerateColumns()
 	ULiveLinkDeviceSubsystem* Subsystem = GEngine->GetEngineSubsystem<ULiveLinkDeviceSubsystem>();
 	for (const TSubclassOf<ULiveLinkDeviceCapability>& Capability : Subsystem->GetKnownCapabilities())
 	{
-		const ULiveLinkDeviceCapability* CapabilityCDO = Capability.GetDefaultObject();
+		ULiveLinkDeviceCapability* CapabilityCDO = Capability.GetDefaultObject();
 		for (const TPair<FName, ULiveLinkDeviceCapability::FDeviceTableColumnDesc>& Column : CapabilityCDO->GetTableColumns())
 		{
 			const FName ColumnId = Column.Key;
@@ -188,9 +188,15 @@ TSharedRef<SWidget> SLiveLinkDeviceRowWidget::GenerateWidgetForColumn(const FNam
 
 	if (InColumnId == SLiveLinkDeviceTable::ColumnName_DisplayName)
 	{
-		return SNew(STextBlock)
-			.Text_Lambda([Device]() { return Device->GetDisplayName(); })
-			.ToolTipText_Lambda([Device]() { return Device->GetDisplayName(); });
+		return
+			SNew(SBorder)
+			.VAlign(VAlign_Center)
+			.BorderImage(FAppStyle::GetBrush("NoBorder"))
+			[
+				SNew(STextBlock)
+				.Text_Lambda([Device]() { return Device->GetDisplayName(); })
+				.ToolTipText_Lambda([Device]() { return Device->GetDisplayName(); })
+			];
 	}
 
 	if (InColumnId == SLiveLinkDeviceTable::ColumnName_Remove)
@@ -232,7 +238,11 @@ TSharedRef<SWidget> SLiveLinkDeviceRowWidget::GenerateWidgetForColumn(const FNam
 		return SNullWidget::NullWidget;
 	}
 
-	return Device->GenerateWidgetForColumn(InColumnId);
+	FLiveLinkDeviceWidgetArguments Args = {
+		.IsRowSelected = TDelegate<bool()>::CreateSPLambda(this, [this]() { return IsSelected(); })
+	};
+
+	return Device->GenerateWidgetForColumn(InColumnId, Args);
 }
 
 

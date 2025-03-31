@@ -123,7 +123,7 @@ void UBaseIngestLiveLinkDevice::FImpl::IngestTake(int32 InTakeId, const UIngestC
 	{
 		if (!Uploader.IsValid())
 		{
-			Uploader = CommunicationManager->GetUploader(Owner->DeviceGuid,
+			Uploader = CommunicationManager->GetUploader(Owner->GetDeviceId(),
 														 Owner->GetDisplayName().ToString(),
 														 FUploader::FUploadStateUpdate::CreateRaw(this, &FImpl::UploadTakeStateHandler),
 														 FUploader::FUploadFinished::CreateRaw(this, &FImpl::UploadTakeFinished));
@@ -316,19 +316,9 @@ void UBaseIngestLiveLinkDevice::FImpl::TryCleanUpWorkingDirectory(const FString&
 	}
 }
 
-
-FGuid UBaseIngestLiveLinkDevice::GetDeviceGuid() const
+void UBaseIngestLiveLinkDevice::OnDeviceAdded()
 {
-	return DeviceGuid;
-}
-
-void UBaseIngestLiveLinkDevice::OnDeviceAdded(const FGuid InDeviceGuid, ULiveLinkDeviceSettings* InSettings)
-{
-	DeviceGuid = InDeviceGuid;
-
 	Impl = MakePimpl<FImpl>(this, UE::CaptureManager::Private::GetCommunicationManager());
-
-	Super::OnDeviceAdded(DeviceGuid, InSettings);
 }
 
 void UBaseIngestLiveLinkDevice::OnDeviceRemoved()

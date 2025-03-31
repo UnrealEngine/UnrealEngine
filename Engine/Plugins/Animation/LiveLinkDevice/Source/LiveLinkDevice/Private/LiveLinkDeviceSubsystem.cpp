@@ -5,11 +5,14 @@
 #include "LiveLinkDevice.h"
 #include "LiveLinkDeviceCapability.h"
 #include "LiveLinkDeviceModule.h"
+#include "LiveLinkHubSessionExtraData_Device.h"
 
 
 void ULiveLinkDeviceSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
+
+	RegisterExtraDataHandler();
 
 	// Enumerate capability classes
 	{
@@ -46,6 +49,8 @@ void ULiveLinkDeviceSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 
 void ULiveLinkDeviceSubsystem::Deinitialize()
 {
+	UnregisterExtraDataHandler();
+
 	// Dispatch de-initializing calls to capability CDOs.
 	for (TSubclassOf<ULiveLinkDeviceCapability>& Capability : KnownCapabilities)
 	{
@@ -53,22 +58,200 @@ void ULiveLinkDeviceSubsystem::Deinitialize()
 		CapabilityCDO->OnDeviceSubsystemDeinitializing();
 	}
 
+	// Remove all existing devices.
+	TArray<FGuid> DeviceIds;
+	Devices.GetKeys(DeviceIds);
+	for (const FGuid& DeviceId : DeviceIds)
+	{
+		RemoveDevice(DeviceId);
+	}
+
 	Super::Deinitialize();
 }
 
 
-FGuid ULiveLinkDeviceSubsystem::AddDevice(ULiveLinkDevice* InDevice)
+TSubclassOf<ULiveLinkHubSessionExtraData> ULiveLinkDeviceSubsystem::GetExtraDataClass() const
+{
+	return ULiveLinkHubSessionExtraData_Device::StaticClass();
+}
+
+
+void ULiveLinkDeviceSubsystem::OnExtraDataSessionSaving(ULiveLinkHubSessionExtraData* InExtraData)
+{
+	ULiveLinkHubSessionExtraData_Device* DeviceData = CastChecked<ULiveLinkHubSessionExtraData_Device>(InExtraData);
+
+	DeviceData->Devices.Empty();
+
+	for (const TPair<FGuid, TObjectPtr<ULiveLinkDevice>>& DevicePair : Devices)
+	{
+		DeviceData->Devices.Emplace(FLiveLinkDevicePreset{
+			.DeviceGuid = DevicePair.Key,
+			.DeviceClass = DevicePair.Value->GetClass(),
+			.DeviceSettings = DevicePair.Value->GetDeviceSettings(),
+		});
+	}
+}
+
+
+void ULiveLinkDeviceSubsystem::OnExtraDataSessionLoaded(const ULiveLinkHubSessionExtraData* InExtraData)
+{
+	// Remove all existing devices.
+	{
+		TArray<FGuid> AllDeviceGuids;
+		AllDeviceGuids.Reserve(Devices.Num());
+		Devices.GetKeys(AllDeviceGuids);
+
+		for (const FGuid& DeviceGuid : AllDeviceGuids)
+		{
+			RemoveDevice(DeviceGuid);
+		}
+	}
+
+	if (InExtraData == nullptr)
+	{
+		// New/loaded session has no saved device data.
+		return;
+	}
+
+	const ULiveLinkHubSessionExtraData_Device* DeviceData = CastChecked<ULiveLinkHubSessionExtraData_Device>(InExtraData);
+
+	for (const FLiveLinkDevicePreset& DevicePreset : DeviceData->Devices)
+	{
+		UE_LOGFMT(LogLiveLinkDevice, Log, "Restoring saved Live Link device with ID {Guid}", DevicePreset.DeviceGuid);
+
+		if (!DevicePreset.DeviceClass)
+		{
+			UE_LOGFMT(LogLiveLinkDevice, Error, "Device class missing");
+			continue;
+		}
+
+		if (!DevicePreset.DeviceSettings)
+		{
+			UE_LOGFMT(LogLiveLinkDevice, Error, "Device settings missing");
+			continue;
+		}
+
+		FCreateResult CreateResult = InternalCreateDeviceOfClass(
+			DevicePreset.DeviceClass,
+			DevicePreset.DeviceSettings,
+			DevicePreset.DeviceGuid
+		);
+
+		if (!CreateResult.HasValue())
+		{
+			UE_LOGFMT(LogLiveLinkDevice, Error, "Failed to restore device");
+		}
+	}
+}
+
+
+ULiveLinkDeviceSubsystem::FCreateResult ULiveLinkDeviceSubsystem::CreateDeviceOfClass(
+	TSubclassOf<ULiveLinkDevice> InDeviceClass,
+	ULiveLinkDeviceSettings* InDeviceSettingsTemplate /* = nullptr */
+)
+{
+	return InternalCreateDeviceOfClass(InDeviceClass, InDeviceSettingsTemplate);
+}
+
+
+ULiveLinkDeviceSubsystem::FCreateResult ULiveLinkDeviceSubsystem::InternalCreateDeviceOfClass(
+	TSubclassOf<ULiveLinkDevice> InDeviceClass,
+	ULiveLinkDeviceSettings* InDeviceSettingsTemplate /* = nullptr */,
+	TOptional<FGuid> InDeviceGuid /* = {} */
+)
+{
+	UE_LOGFMT(LogLiveLinkDevice, Log, "Creating new Live Link device of class {DeviceClass}", InDeviceClass->GetName());
+
+	if (!InDeviceGuid)
+	{
+		InDeviceGuid = FGuid::NewGuid();
+	}
+	else if (InDeviceGuid == FGuid())
+	{
+		InDeviceGuid = FGuid::NewGuid();
+		UE_LOGFMT(LogLiveLinkDevice, Warning, "Tried to create device with unset GUID; assigning new GUID {DeviceGuid}", InDeviceGuid);
+	}
+
+	const FGuid& DeviceGuid = InDeviceGuid.GetValue();
+
+	ULiveLinkDevice* NewDevice = NewObject<ULiveLinkDevice>(this, InDeviceClass);
+	if (!ensure(NewDevice))
+	{
+		UE_LOGFMT(LogLiveLinkDevice, Error, "Failed to create ULiveLinkDevice");
+		return MakeError();
+	}
+
+	TSubclassOf<ULiveLinkDeviceSettings> SettingsClass = NewDevice->GetSettingsClass();
+	ULiveLinkDeviceSettings* NewSettings = nullptr;
+	if (InDeviceSettingsTemplate)
+	{
+		TSubclassOf<ULiveLinkDeviceSettings> TemplateClass = InDeviceSettingsTemplate->GetClass();
+		if (TemplateClass != SettingsClass)
+		{
+			UE_LOGFMT(LogLiveLinkDevice, Error,
+				"Settings template is of wrong class (got {TemplateClass}, expected {DeviceClass})",
+				TemplateClass->GetName(),
+				SettingsClass->GetName());
+
+			return MakeError();
+		}
+
+		NewSettings = DuplicateObject(InDeviceSettingsTemplate, NewDevice);
+	}
+	else
+	{
+		NewSettings = NewObject<ULiveLinkDeviceSettings>(NewDevice, SettingsClass);
+	}
+
+	if (!ensure(NewSettings))
+	{
+		UE_LOGFMT(LogLiveLinkDevice, Error, "Failed to create ULiveLinkDeviceSettings");
+		return MakeError();
+	}
+
+	InternalAddDevice(DeviceGuid, NewDevice, NewSettings);
+
+	return MakeValue(DeviceGuid, NewDevice);
+}
+
+
+void ULiveLinkDeviceSubsystem::InternalAddDevice(
+	FGuid InGuid,
+	ULiveLinkDevice* InDevice,
+	ULiveLinkDeviceSettings* InSettings
+)
 {
 	check(InDevice);
+	check(!Devices.Find(InGuid));
 
-	const FGuid DeviceGuid = FGuid::NewGuid();
 	UE_LOGFMT(LogLiveLinkDevice, Log,
-		"ULiveLinkDeviceSubsystem: Adding device {DeviceName} with ID {DeviceGuid}.",
-		InDevice->GetFName(), DeviceGuid);
-	Devices.Add(DeviceGuid, InDevice);
+		"ULiveLinkDeviceSubsystem: Adding device {DeviceName} with ID {InGuid}.",
+		InDevice->GetFName(), InGuid);
+
+	Devices.Add(InGuid, InDevice);
 	DevicesByClass.Add(InDevice->GetClass(), InDevice);
-	OnDeviceAddedDelegate.Broadcast(DeviceGuid, InDevice);
-	return DeviceGuid;
+
+	InDevice->InternalDeviceAdded(InGuid, InSettings);
+
+	OnDeviceAddedDelegate.Broadcast(InGuid, InDevice);
+}
+
+void ULiveLinkDeviceSubsystem::InternalRemoveDevice(FGuid InDeviceId, ULiveLinkDevice* InDevice)
+{
+	check(InDevice);
+	check(Devices.Find(InDeviceId));
+	check(*Devices.Find(InDeviceId) == InDevice);
+
+	UE_LOGFMT(LogLiveLinkDevice, Log,
+		"ULiveLinkDeviceSubsystem: Removing device {DeviceName} with ID {DeviceGuid}.",
+		InDevice->GetFName(), InDeviceId);
+
+	Devices.Remove(InDeviceId);
+	DevicesByClass.Remove(InDevice->GetClass(), InDevice);
+
+	InDevice->OnDeviceRemoved();
+
+	OnDeviceRemovedDelegate.Broadcast(InDeviceId, InDevice);
 }
 
 
@@ -77,14 +260,7 @@ void ULiveLinkDeviceSubsystem::RemoveDevice(FGuid InDeviceId)
 	if (TObjectPtr<ULiveLinkDevice>* MaybeDevice = Devices.Find(InDeviceId); ensure(MaybeDevice))
 	{
 		TObjectPtr<ULiveLinkDevice> Device = *MaybeDevice;
-		UE_LOGFMT(LogLiveLinkDevice, Log,
-			"ULiveLinkDeviceSubsystem: Removing device {DeviceName} with ID {DeviceGuid}.",
-			Device->GetFName(), InDeviceId);
-		DevicesByClass.Remove(Device->GetClass(), Device);
-		Devices.Remove(InDeviceId);
-
-		Device->OnDeviceRemoved();
-		OnDeviceRemovedDelegate.Broadcast(InDeviceId, Device);
+		InternalRemoveDevice(InDeviceId, Device);
 	}
 	else
 	{
@@ -102,14 +278,7 @@ void ULiveLinkDeviceSubsystem::RemoveDevice(ULiveLinkDevice* InDevice)
 	if (const FGuid* MaybeId = Devices.FindKey(InDevice); ensure(MaybeId))
 	{
 		const FGuid DeviceId = *MaybeId;
-
-		UE_LOGFMT(LogLiveLinkDevice, Log,
-			"ULiveLinkDeviceSubsystem: Removing device {DeviceName} with ID {DeviceGuid}.",
-			InDevice->GetFName(), DeviceId);
-		Devices.Remove(DeviceId);
-
-		InDevice->OnDeviceRemoved();
-		OnDeviceRemovedDelegate.Broadcast(DeviceId, InDevice);
+		InternalRemoveDevice(DeviceId, InDevice);
 	}
 	else
 	{

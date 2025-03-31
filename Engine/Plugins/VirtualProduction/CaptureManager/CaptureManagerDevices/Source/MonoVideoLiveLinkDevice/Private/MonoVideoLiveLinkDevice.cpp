@@ -30,10 +30,10 @@ FMediaRWManager& GetMediaRWManager()
 
 const UMonoVideoLiveLinkDeviceSettings* UMonoVideoLiveLinkDevice::GetSettings() const
 {
-	return CastChecked<UMonoVideoLiveLinkDeviceSettings>(Settings);
+	return GetDeviceSettings<UMonoVideoLiveLinkDeviceSettings>();
 }
 
-TSubclassOf<ULiveLinkDeviceSettings> UMonoVideoLiveLinkDevice::StaticGetSettingsClass() const
+TSubclassOf<ULiveLinkDeviceSettings> UMonoVideoLiveLinkDevice::GetSettingsClass() const
 {
 	return UMonoVideoLiveLinkDeviceSettings::StaticClass();
 }
