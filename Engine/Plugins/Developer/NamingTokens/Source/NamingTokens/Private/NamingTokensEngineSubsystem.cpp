@@ -310,7 +310,7 @@ TSet<FString> UNamingTokensEngineSubsystem::GetNamingTokenNamespacesFromString(c
 {
 	TSet<FString> Namespaces;
 
-	const FRegexPattern Pattern(R"(\{\s*([a-zA-Z0-9_]+)\.[a-zA-Z0-9_]+\s*\})");
+	const FRegexPattern Pattern(FString::Printf(TEXT(R"(\{\s*([a-zA-Z0-9_]+)%s[a-zA-Z0-9_]+\s*\})"), *UE::NamingTokens::Utils::GetNamespaceDelimiter()));
 	FRegexMatcher Matcher(Pattern, InTokenString);
 	
 	while (Matcher.FindNext())

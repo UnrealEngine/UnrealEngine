@@ -30,11 +30,16 @@ FString UE::NamingTokens::Utils::CreateFormattedToken(const FNamingTokenData& In
 	return FString::Printf(TEXT("{%s}"), *InToken.TokenKey);
 }
 
+FString UE::NamingTokens::Utils::GetNamespaceDelimiter()
+{
+	return TEXT(":");
+}
+
 TArray<FString> UE::NamingTokens::Utils::GetTokenKeysFromString(const FString& InTokenString)
 {
 	TSet<FString, FLocKeySetFuncs> Tokens;
 
-	const FString PatternString = TEXT(R"(\{\s*((?:[a-zA-Z0-9_]+\.)*[a-zA-Z0-9_]+)\s*\})");
+	const FString PatternString = FString::Printf(TEXT(R"(\{\s*((?:[a-zA-Z0-9_]+%s)*[a-zA-Z0-9_]+)\s*\})"), *GetNamespaceDelimiter());
 	const FRegexPattern Pattern(PatternString);
 	FRegexMatcher Matcher(Pattern, InTokenString);
 
@@ -50,7 +55,7 @@ TArray<FString> UE::NamingTokens::Utils::GetTokenKeysFromString(const FString& I
 FString UE::NamingTokens::Utils::GetNamespaceFromTokenKey(const FString& InTokenKey)
 {
 	FString LeftPart, RightPart;
-	InTokenKey.Split(TEXT("."), &LeftPart, &RightPart);
+	InTokenKey.Split(GetNamespaceDelimiter(), &LeftPart, &RightPart);
 
 	return LeftPart;
 }
@@ -59,7 +64,7 @@ FString UE::NamingTokens::Utils::RemoveNamespaceFromTokenKey(const FString& InTo
 {
 	FString Result = InTokenKey;
 	FString LeftPart, RightPart;
-	if (InTokenKey.Split(TEXT("."), &LeftPart, &RightPart))
+	if (InTokenKey.Split(GetNamespaceDelimiter(), &LeftPart, &RightPart))
 	{
 		Result = RightPart;
 	}

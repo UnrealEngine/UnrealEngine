@@ -254,7 +254,7 @@ FText UNamingTokens::ProcessToken(const FNamingTokenData& InToken, FText& InOutF
 		
 	FFormatNamedArguments Args;
 	Args.Add(InToken.TokenKey, ProcessedToken);
-	Args.Add(FString::Printf(TEXT("%s.%s"), *GetNamespace(), *InToken.TokenKey), ProcessedToken);
+	Args.Add(FString::Printf(TEXT("%s%s%s"), *GetNamespace(), *UE::NamingTokens::Utils::GetNamespaceDelimiter(), *InToken.TokenKey), ProcessedToken);
 
 	InOutFormattedText = FText::Format(InOutFormattedText, Args);
 	return ProcessedToken;

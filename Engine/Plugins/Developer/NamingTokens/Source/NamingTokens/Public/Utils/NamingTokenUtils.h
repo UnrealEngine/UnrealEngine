@@ -15,8 +15,11 @@ namespace UE::NamingTokens::Utils
 	NAMINGTOKENS_API bool ValidateTokenFunction(const UFunction* InFunction);
 
 	/** Formats a token key into {key}. */
-	FString CreateFormattedToken(const FNamingTokenData& InToken);
+	NAMINGTOKENS_API FString CreateFormattedToken(const FNamingTokenData& InToken);
 
+	/** Retrieve the delimiter for the namespace. */
+	NAMINGTOKENS_API FString GetNamespaceDelimiter();
+	
 	/** Extract all token keys from a string. */
 	TArray<FString> GetTokenKeysFromString(const FString& InTokenString);
 
