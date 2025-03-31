@@ -407,14 +407,7 @@ FPrimitiveSceneProxy* UPCGProceduralISMComponent::CreateStaticMeshSceneProxy(Nan
 
 FPrimitiveSceneProxy* UPCGProceduralISMComponent::CreateSceneProxy()
 {
-	// Verify that both mesh and instance data is valid before using it.
-	const bool bIsMeshAndInstanceDataValid =
-		NumInstances > 0 &&
-		GetStaticMesh() &&
-		GetStaticMesh()->IsCompiling() == false &&
-		GetStaticMesh()->HasValidRenderData();
-
-	if (!bIsMeshAndInstanceDataValid)
+	if (NumInstances <= 0)
 	{
 		return nullptr;
 	}
