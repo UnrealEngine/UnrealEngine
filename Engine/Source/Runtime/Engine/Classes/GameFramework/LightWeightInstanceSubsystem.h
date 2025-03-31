@@ -4,6 +4,7 @@
 
 #include "UObject/ObjectMacros.h"
 #include "GameFramework/LightWeightInstanceManager.h"
+#include "Misc/TransactionallySafeRWLock.h"
 #include "Templates/SharedPointer.h"
 
 
@@ -13,19 +14,13 @@ class FAutoConsoleVariableRef;
 
 struct FLightWeightInstanceSubsystem
 {
-	static ENGINE_API FCriticalSection GetFunctionCS;
-
 	static FLightWeightInstanceSubsystem& Get()
 	{
-		if (!LWISubsystem)
+		static TSharedPtr<FLightWeightInstanceSubsystem, ESPMode::ThreadSafe> LWISubsystemSingleton = []
 		{
-			FScopeLock Lock(&GetFunctionCS);
-			if (!LWISubsystem)
-			{
-				LWISubsystem = MakeShareable(new FLightWeightInstanceSubsystem());
-			}
-		}
-		return *LWISubsystem;
+			return MakeShareable(new FLightWeightInstanceSubsystem());
+		}();
+		return *LWISubsystemSingleton;
 	}
 
 	ENGINE_API FLightWeightInstanceSubsystem();
@@ -90,14 +85,11 @@ protected:
 	ENGINE_API const ALightWeightInstanceManager* GetManagerAt(int32 Index) const;
 
 private:
-	/** Application singleton */
-	static ENGINE_API TSharedPtr<FLightWeightInstanceSubsystem, ESPMode::ThreadSafe> LWISubsystem;
-
 	// TODO: preallocate the size of this based on a config variable
 	TArray<ALightWeightInstanceManager*> LWInstanceManagers;
 
 	// Mutex to make sure we don't change the LWInstanceManagers array while reading/writing it.
-	mutable FRWLock LWIManagersRWLock;
+	mutable FTransactionallySafeRWLock LWIManagersRWLock;
 
 #ifdef WITH_EDITOR
 private:
