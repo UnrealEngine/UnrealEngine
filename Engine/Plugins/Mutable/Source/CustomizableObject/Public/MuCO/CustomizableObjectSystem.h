@@ -240,10 +240,6 @@ public:
 	bool IsReplaceDiscardedWithReferenceMeshEnabled() const;
 	void SetReplaceDiscardedWithReferenceMeshEnabled(bool bIsEnabled);
 
-	// Unprotect the resources in the instances of this object of being garbage collector
-	// while an instance is being built or updated, so that they can be reused.
-	void ClearResourceCacheProtected();
-
 #if WITH_EDITOR
 	// Lock a CustomizableObjects, preventing the generation or update of any of its instances
 	// Will return true if successful, false if it fails to lock because an update is already underway
@@ -358,8 +354,6 @@ public:
 	// Get the maximum size a chunk can have on a specific platform. If unspecified return MUTABLE_STREAMED_DATA_MAXCHUNKSIZE
 	uint64 GetMaxChunkSizeForPlatform(const ITargetPlatform* InTargetPlatform);
 #endif
-
-	void ClearCurrentMutableOperation();
 
 private:
 	// Most of the work in this plugin happens here.

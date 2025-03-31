@@ -105,6 +105,8 @@ void FCustomizableObjectMeshStreamIn::DoInitiate(const FContext& Context)
 {
 	check(Context.CurrentThread == TT_Async);
 
+	MUTABLE_CPUPROFILER_SCOPE(FCustomizableObjectMeshStreamIn::DoInitiate)
+	
 	// Launch MutableTask
 	RequestMeshUpdate(Context);
 
@@ -121,6 +123,9 @@ void FCustomizableObjectMeshStreamIn::DoInitiate(const FContext& Context)
 void FCustomizableObjectMeshStreamIn::DoConvertResources(const FContext& Context)
 {
 	check(Context.CurrentThread == TT_Async);
+
+	MUTABLE_CPUPROFILER_SCOPE(FCustomizableObjectMeshStreamIn::DoConvertResources)
+
 	ConvertMesh(Context);
 
 	PushTask(Context
@@ -130,6 +135,8 @@ void FCustomizableObjectMeshStreamIn::DoConvertResources(const FContext& Context
 
 void FCustomizableObjectMeshStreamIn::DoCreateBuffers(const FContext& Context)
 {
+	MUTABLE_CPUPROFILER_SCOPE(FCustomizableObjectMeshStreamIn::DoCreateBuffers)
+
 	CreateBuffers(Context);
 
 	check(!TaskSynchronization.GetValue());
@@ -143,6 +150,8 @@ void FCustomizableObjectMeshStreamIn::DoCreateBuffers(const FContext& Context)
 
 void FCustomizableObjectMeshStreamIn::DoCancelMeshUpdate(const FContext& Context)
 {
+	MUTABLE_CPUPROFILER_SCOPE(FCustomizableObjectMeshStreamIn::DoCancelMeshUpdate)
+
 	CancelMeshUpdate(Context);
 	PushTask(Context, TT_None, nullptr, (EThreadType)Context.CurrentThread, SRA_UPDATE_CALLBACK(DoCancel));
 }
@@ -240,6 +249,11 @@ namespace impl
 
 void FCustomizableObjectMeshStreamIn::RequestMeshUpdate(const FContext& Context)
 {
+	MUTABLE_CPUPROFILER_SCOPE(FCustomizableObjectMeshStreamIn::RequestMeshUpdate)
+	
+	FSoftObjectPath Path(Cast<UCustomizableObjectSkeletalMesh>(Context.Mesh)->CustomizableObjectPathName);
+	TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*Path.GetAssetName())
+
 	if (IsCancelled())
 	{
 		return;
@@ -320,6 +334,8 @@ void FCustomizableObjectMeshStreamIn::RequestMeshUpdate(const FContext& Context)
 
 void FCustomizableObjectMeshStreamIn::CancelMeshUpdate(const FContext& Context)
 {
+	MUTABLE_CPUPROFILER_SCOPE(FCustomizableObjectMeshStreamIn::CancelMeshUpdate)
+	
 	UCustomizableObjectSystemPrivate* CustomizableObjectSystem = UCustomizableObjectSystem::GetInstance()->GetPrivate();
 	if (CustomizableObjectSystem && MutableTaskId != FMutableTaskGraph::INVALID_ID)
 	{
@@ -348,7 +364,7 @@ void FCustomizableObjectMeshStreamIn::CancelMeshUpdate(const FContext& Context)
 
 void FCustomizableObjectMeshStreamIn::ConvertMesh(const FContext& Context)
 {
-	MUTABLE_CPUPROFILER_SCOPE(ConvertMesh);
+	MUTABLE_CPUPROFILER_SCOPE(FCustomizableObjectMeshStreamIn::ConvertMesh);
 
 	check(!TaskSynchronization.GetValue());
 

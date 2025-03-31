@@ -936,6 +936,10 @@ public:
 	void AddPendingLoad(UCustomizableObject*);
 
 #endif
+
+	// Unprotect the resources in the instances of this object of being garbage collector
+	// while an instance is being built or updated, so that they can be reused.
+	void ClearResourceCacheProtected();
 	
 	/** Mutable TaskGraph system (Mutable Thread). */
 	FMutableTaskGraph MutableTaskGraph;

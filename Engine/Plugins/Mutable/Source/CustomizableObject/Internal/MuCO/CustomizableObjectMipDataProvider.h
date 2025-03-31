@@ -62,6 +62,8 @@ private:
 	FString CustomizableObjectPathName;
 	FString InstancePathName;
 
+	FName CustomizableObjectName;
+
 	TSharedPtr<mu::FSystem> System;
 	TSharedPtr<mu::FModel, ESPMode::ThreadSafe> Model;
 	TSharedPtr<FModelStreamableBulkData> ModelStreamableBulkData;

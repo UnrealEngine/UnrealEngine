@@ -330,6 +330,9 @@ int32 FMutableTextureMipDataProvider::GetMips(const FTextureUpdateContext& Conte
 {
 	MUTABLE_CPUPROFILER_SCOPE(FMutableTextureMipDataProvider::GetMips);
 
+	FSoftObjectPath Path(UpdateContext->GetCustomizableObjectPathName());
+	TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*Path.GetAssetName())
+
 	if (!UCustomizableObjectSystem::IsActive())
 	{
 		// Mutable is disabled. Skip all mip operations and mark the update task as completed.
