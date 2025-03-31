@@ -90,7 +90,13 @@ public:
 	bool IsValid() const;
 
 	/** Error checking: Checks if float is valid and prints detailed warnings if not valid */
+	UE_DEPRECATED(5.6, "Use IsDataValid and manually output the errors")
 	bool IsValidWithWarnings(const FString& ContextString) const;
+
+#if WITH_EDITOR
+	/** Error checking must be performed by the owning class, then call this to get specific errors */
+	EDataValidationResult IsDataValid(class FDataValidationContext& Context, const FString& PathName) const;
+#endif
 
 	/** Equality/Inequality operators */
 	bool operator==(const FScalableFloat& Other) const;

@@ -186,6 +186,10 @@ public:
 	/** Equality/Inequality operators */
 	bool operator==(const FAttributeBasedFloat& Other) const;
 	bool operator!=(const FAttributeBasedFloat& Other) const;
+
+#if WITH_EDITOR
+	EDataValidationResult IsDataValid(class FDataValidationContext& Context, const FString& PathName) const;
+#endif
 };
 
 /** Structure to encapsulate magnitudes that are calculated via custom calculation */
@@ -237,6 +241,10 @@ public:
 	/** Equality/Inequality operators */
 	bool operator==(const FCustomCalculationBasedFloat& Other) const;
 	bool operator!=(const FCustomCalculationBasedFloat& Other) const;
+
+#if WITH_EDITOR
+	EDataValidationResult IsDataValid(class FDataValidationContext& Context, const FString& PathName) const;
+#endif
 };
 
 /** Struct for holding SetBytCaller data */
@@ -349,6 +357,9 @@ public:
 
 #if WITH_EDITOR
 	FText GetValueForEditorDisplay() const;
+	EDataValidationResult IsDataValid(class FDataValidationContext& Context, const FString& PathName) const;
+
+	UE_DEPRECATED(5.6, "Use IsDataValid")
 	void ReportErrors(const FString& PathName) const;
 #endif
 

@@ -55,16 +55,6 @@ const float UGameplayEffect::INVALID_LEVEL = FGameplayEffectConstants::INVALID_L
 
 DECLARE_CYCLE_STAT(TEXT("MakeQuery"), STAT_MakeGameplayEffectQuery, STATGROUP_AbilitySystem);
 
-#if WITH_EDITOR
-#define SCALABLEFLOAT_REPORTERROR_WITHPOSTLOAD(Scalable) \
-	if (Scalable.Curve.CurveTable) const_cast<UCurveTable*>(ToRawPtr(Scalable.Curve.CurveTable))->ConditionalPostLoad(); \
-	SCALABLEFLOAT_REPORTERROR(Scalable);
-
-#define SCALABLEFLOAT_REPORTERROR_WITHPATHNAME_WITHPOSTLOAD(Scalable, PathNameString) \
-	if (Scalable.Curve.CurveTable) const_cast<UCurveTable*>(ToRawPtr(Scalable.Curve.CurveTable))->ConditionalPostLoad(); \
-	SCALABLEFLOAT_REPORTERROR_WITHPATHNAME(Scalable, PathNameString);
-#endif // WITH_EDITOR
-
 namespace UE::GameplayEffect
 {
 	enum class EActiveGameplayEffectFix : int32
@@ -202,8 +192,8 @@ void UGameplayEffect::PostInitProperties()
 			}
 		}
 
-		// Catch any GEComponent configuration issues.  We usually want to do this late (after deserialization) for assets in PostLoad, but
-		// we've already determined this is a native class, so let's do that now (we won't get PostLoad).
+		// Catch any GEComponent configuration issues.  We usually want to do this late (after deserialization or BP compilation), but
+		// we've already determined this is a native class, so let's do that now (we won't get PostLoad or BP compilation).
 		FDataValidationContext DataValidationContext;
 		IsDataValid(DataValidationContext);
 
@@ -271,32 +261,33 @@ void UGameplayEffect::GetBlockedAbilityTags(FGameplayTagContainer& OutTagContain
 #if WITH_EDITOR
 EDataValidationResult UGameplayEffect::IsDataValid(FDataValidationContext& Context) const
 {
-	// Report these errors here & now, even though they're not using the DataValidationContext because
-	// these will show-up when saving/presubmit rather than during more extensive testing done at cook time.
-	DurationMagnitude.ReportErrors(GetPathName());
-	for (const FGameplayModifierInfo& CurModInfo : Modifiers)
-	{
-		CurModInfo.ModifierMagnitude.ReportErrors(GetPathName());
-	}
-
 	EDataValidationResult ValidationResult = Super::IsDataValid(Context);
 
-	if (ValidationResult != EDataValidationResult::Invalid)
+	// Report these errors here & now, even though they're not using the DataValidationContext because
+	// these will show-up when saving/presubmit rather than during more extensive testing done at cook time.
+	FString AssetPathName = GetPathName();
+
+	if (DurationPolicy == EGameplayEffectDurationType::HasDuration)
 	{
-		for (const UGameplayEffectComponent* GEComponent : GEComponents)
+		ValidationResult = CombineDataValidationResults(ValidationResult, DurationMagnitude.IsDataValid(Context, AssetPathName + TEXT(".DurationMagnitude")));
+	}
+
+	ValidationResult = CombineDataValidationResults(ValidationResult, Period.IsDataValid(Context, AssetPathName + TEXT(".Period")));
+
+	for (const FGameplayModifierInfo& CurModInfo : Modifiers)
+	{
+		ValidationResult = CombineDataValidationResults(ValidationResult, CurModInfo.ModifierMagnitude.IsDataValid(Context, AssetPathName + TEXT(".") + CurModInfo.Attribute.GetName()));
+	}
+
+	for (const UGameplayEffectComponent* GEComponent : GEComponents)
+	{
+		if (GEComponent)
 		{
-			if (GEComponent)
-			{
-				ValidationResult = GEComponent->IsDataValid(Context);
-				if (ValidationResult == EDataValidationResult::Invalid)
-				{
-					break;
-				}
-			}
-			else
-			{
-				Context.AddWarning(LOCTEXT("GEIsNull", "Null entry in GEComponents"));
-			}
+			ValidationResult = CombineDataValidationResults(ValidationResult, GEComponent->IsDataValid(Context));
+		}
+		else
+		{
+			Context.AddWarning(LOCTEXT("GEIsNull", "Null entry in GEComponents"));
 		}
 	}
 
@@ -327,15 +318,9 @@ void UGameplayEffect::PostLoad()
 	OnGameplayEffectChanged();
 
 #if WITH_EDITOR
-	SCALABLEFLOAT_REPORTERROR_WITHPOSTLOAD(Period);
-
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	HasRemoveGameplayEffectsQuery = !RemoveGameplayEffectQuery.IsEmpty();
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-	// Update the EditorStatusText
-	FDataValidationContext DataValidationContext;
-	IsDataValid(DataValidationContext);
 
 	// We're done loading (and therefore upgrading), boost the version.
 	SetVersion( static_cast<EGameplayEffectVersion>(UE::GameplayEffect::CVarGameplayEffectMaxVersion.GetValueOnGameThread()) );
@@ -1060,6 +1045,17 @@ bool FAttributeBasedFloat::operator!=(const FAttributeBasedFloat& Other) const
 	return !(*this == Other);
 }
 
+#if WITH_EDITOR
+EDataValidationResult FAttributeBasedFloat::IsDataValid(FDataValidationContext& Context, const FString& PathName) const
+{
+	EDataValidationResult Result = Coefficient.IsDataValid(Context, FString::Printf(TEXT("%s.%s"), *PathName, TEXT("Coefficient")));
+	Result = CombineDataValidationResults(Result, PreMultiplyAdditiveValue.IsDataValid(Context, FString::Printf(TEXT("%s.%s"), *PathName, TEXT("PreMultiplyAdditiveValue"))));
+	Result = CombineDataValidationResults(Result, PostMultiplyAdditiveValue.IsDataValid(Context, FString::Printf(TEXT("%s.%s"), *PathName, TEXT("PostMultiplyAdditiveValue"))));
+
+	return Result;
+}
+#endif
+
 // --------------------------------------------------------------------------------------------------------------------------------------------------------
 //
 //	FCustomCalculationBasedFloat
@@ -1107,6 +1103,17 @@ bool FCustomCalculationBasedFloat::operator!=(const FCustomCalculationBasedFloat
 {
 	return !(*this == Other);
 }
+
+#if WITH_EDITOR
+EDataValidationResult FCustomCalculationBasedFloat::IsDataValid(FDataValidationContext& Context, const FString& PathName) const
+{
+	EDataValidationResult Result = Coefficient.IsDataValid(Context, FString::Printf(TEXT("%s.%s"), *PathName, TEXT("Coefficient")));
+	Result = CombineDataValidationResults(Result, PreMultiplyAdditiveValue.IsDataValid(Context, FString::Printf(TEXT("%s.%s"), *PathName, TEXT("PreMultiplyAdditiveValue"))));
+	Result = CombineDataValidationResults(Result, PostMultiplyAdditiveValue.IsDataValid(Context, FString::Printf(TEXT("%s.%s"), *PathName, TEXT("PostMultiplyAdditiveValue"))));
+
+	return Result;
+}
+#endif
 
 // --------------------------------------------------------------------------------------------------------------------------------------------------------
 //
@@ -1362,22 +1369,25 @@ FText FGameplayEffectModifierMagnitude::GetValueForEditorDisplay() const
 
 void FGameplayEffectModifierMagnitude::ReportErrors(const FString& PathName) const
 {
+	// Deprecated, use IsDataValid
+}
+
+EDataValidationResult FGameplayEffectModifierMagnitude::IsDataValid(FDataValidationContext& Context, const FString& PathName) const
+{
 	if (MagnitudeCalculationType == EGameplayEffectMagnitudeCalculation::ScalableFloat)
 	{
-		SCALABLEFLOAT_REPORTERROR_WITHPATHNAME_WITHPOSTLOAD(ScalableFloatMagnitude, PathName);
+		return ScalableFloatMagnitude.IsDataValid(Context, FString::Printf(TEXT("%s.%s"), *PathName, TEXT("ScalableFloatMagnitude")));
 	}
 	else if (MagnitudeCalculationType == EGameplayEffectMagnitudeCalculation::AttributeBased)
 	{
-		SCALABLEFLOAT_REPORTERROR_WITHPATHNAME_WITHPOSTLOAD(AttributeBasedMagnitude.Coefficient, PathName);
-		SCALABLEFLOAT_REPORTERROR_WITHPATHNAME_WITHPOSTLOAD(AttributeBasedMagnitude.PreMultiplyAdditiveValue, PathName);
-		SCALABLEFLOAT_REPORTERROR_WITHPATHNAME_WITHPOSTLOAD(AttributeBasedMagnitude.PostMultiplyAdditiveValue, PathName);
+		return AttributeBasedMagnitude.IsDataValid(Context, FString::Printf(TEXT("%s.%s"), *PathName, TEXT("AttributeBasedMagnitude")));
 	}
 	else if (MagnitudeCalculationType == EGameplayEffectMagnitudeCalculation::CustomCalculationClass)
 	{
-		SCALABLEFLOAT_REPORTERROR_WITHPATHNAME_WITHPOSTLOAD(CustomMagnitude.Coefficient, PathName);
-		SCALABLEFLOAT_REPORTERROR_WITHPATHNAME_WITHPOSTLOAD(CustomMagnitude.PreMultiplyAdditiveValue, PathName);
-		SCALABLEFLOAT_REPORTERROR_WITHPATHNAME_WITHPOSTLOAD(CustomMagnitude.PostMultiplyAdditiveValue, PathName);
+		return CustomMagnitude.IsDataValid(Context, FString::Printf(TEXT("%s.%s"), *PathName, TEXT("CustomMagnitude")));
 	}
+
+	return EDataValidationResult::Invalid;
 }
 #endif // WITH_EDITOR
 
