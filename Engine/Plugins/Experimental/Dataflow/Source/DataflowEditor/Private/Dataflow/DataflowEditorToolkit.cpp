@@ -719,7 +719,7 @@ void FDataflowEditorToolkit::AddEvaluationWidget(FToolMenuSection& InSection)
 		"DataflowEvaluationOptions",
 		FUIAction(),
 		FOnGetContent::CreateSP(this, &FDataflowEditorToolkit::GenerateEvaluationOptionsMenu),
-		LOCTEXT("DataflowEvaluationOptions", ""),
+		LOCTEXT("DataflowEvaluationOptions", "Options"),
 		LOCTEXT("DataflowEvaluationOptions_ToolbarTooltip", "Options to customize how Dataflow evaluate"),
 		TAttribute<FSlateIcon>(),
 		true
