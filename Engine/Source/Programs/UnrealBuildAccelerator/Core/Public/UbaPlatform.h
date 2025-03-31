@@ -81,6 +81,7 @@ namespace uba
 	#define UBA_NOT_IMPLEMENTED(x) UBA_ASSERTF(false, TC("%s not implemented!"), #x);
 
 	bool WriteCallstackInfo(BinaryWriter& out, u32 skipCallstack, void* context);
+	bool WriteCallstackInfo(BinaryWriter& out, void** callstack, u32 callstackCount);
 	void WriteAssertInfo(StringBufferBase& out, const tchar* text, const char* file, u32 line, const char* expr, void* context = nullptr);
 	ANALYSIS_NORETURN void UbaAssert(const tchar* text, const char* file, u32 line, const char* expr, bool allowTerminate, u32 terminateCode, void* context, u32 skipCallstackCount);
 	ANALYSIS_NORETURN void FatalError(u32 code, const tchar* format, ...);

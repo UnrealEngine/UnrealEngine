@@ -1612,11 +1612,11 @@ namespace uba
 			UnorderedMap<CasKey, Callstack> callstacks;
 			StackBinaryWriter<SendMaxSize> stackWriter;
 
-			TraverseAllThreads([&](u32 tid, void* context)
+			TraverseAllThreads([&](u32 tid, void* context, u32 skipCallstack)
 				{
 					stackWriter.Reset();
 					u32* infoSize = (u32*)stackWriter.AllocWrite(sizeof(u32));
-					WriteCallstackInfo(stackWriter, 0, context);
+					WriteCallstackInfo(stackWriter, skipCallstack, context);
 					*infoSize = u32(stackWriter.GetPosition() - 4);
 
 					CasKeyHasher hasher;
