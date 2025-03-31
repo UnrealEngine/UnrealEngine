@@ -3794,7 +3794,7 @@ bool UEditorEngine::GetPropertyColorationMatch(UObject* Object)
 					UObject* ReferencedObject = ObjectPropertyBase->GetObjectPropertyValue(ObjAddr);
 					Base = (uint8*) ReferencedObject;
 				}
-				else
+				else if (Base)
 				{
 					Base = Prop->ContainerPtrToValuePtr<uint8>(Base);
 				}
