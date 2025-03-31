@@ -103,45 +103,6 @@ float UPoseSearchInteractionAsset::GetPlayLength(const FVector& BlendParameters)
 	return MaxPlayLength;
 }
 
-#if WITH_EDITOR
-// @todo: pass const FVector& BlendParameters as input and use a similar logic to GetPlayLength to calculate BS PlayLength
-int32 UPoseSearchInteractionAsset::GetFrameAtTime(float Time) const
-{
-	const UAnimationAsset* MaxPlayLengthAnim = nullptr;
-	float MaxPlayLength = -1.f;
-	for (const FPoseSearchInteractionAssetItem& Item : Items)
-	{
-		if (const UAnimationAsset* AnimationAsset = Item.Animation.Get())
-		{
-			const float PlayLength = AnimationAsset->GetPlayLength();
-			if (PlayLength > MaxPlayLength)
-			{
-				MaxPlayLength = PlayLength;
-				MaxPlayLengthAnim = AnimationAsset;
-			}
-		}
-	}
-	
-	if (MaxPlayLengthAnim)
-	{
-		if (const UAnimSequenceBase* SequenceBase = Cast<UAnimSequenceBase>(MaxPlayLengthAnim))
-		{
-			return SequenceBase->GetFrameAtTime(Time);
-		}
-
-		if (const UBlendSpace* BlendSpace = Cast<UBlendSpace>(MaxPlayLengthAnim))
-		{
-			// returning the percentage of time as value to diplay in the pose search debugger (NoTe: BlendSpace->GetPlayLength() is one)
-			return FMath::RoundToInt(Time * 100.f);
-		}
-
-		unimplemented();
-	}
-
-	return 0;
-}
-#endif // WITH_EDITOR
-
 FQuat UPoseSearchInteractionAsset::FindReferenceOrientationNoBanking(const TArrayView<const FTransform> Transforms, const TArrayView<int32> SortedByWarpingWeightRotationItemIndex, const TArrayView<float> NormalizedWarpingWeightRotation) const
 {
 	check(Items.Num() > 0);

@@ -281,10 +281,8 @@ float FAnimationAssetSampler::GetPlayLength(const UAnimationAsset* AnimAsset, co
 		{
 			TArray<FBlendSampleData> BlendSamples;
 			int32 TriangulationIndex = 0;
-			if (BlendSpace->GetSamplesFromBlendInput(BlendParameters, BlendSamples, TriangulationIndex, true))
-			{
-				PlayLength = BlendSpace->GetAnimationLengthFromSampleData(BlendSamples);
-			}
+			BlendSpace->GetSamplesFromBlendInput(BlendParameters, BlendSamples, TriangulationIndex, true);
+			PlayLength = BlendSpace->GetAnimationLengthFromSampleData(BlendSamples);
 		}
 		else
 		{

@@ -1,6 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PoseSearch/PoseSearchDatabase.h"
+
+// @todo: remove this include once the deprecated method FPoseSearchDatabaseAnimationAssetBase::GetFrameAtTime is removed. 
+//        used only to get UAnimationSettings::Get()->GetDefaultFrameRate()
+#include "Animation/AnimationSettings.h"
+
 #include "Animation/AnimComposite.h"
 #include "Animation/AnimMontage.h"
 #include "Animation/AnimSequence.h"
@@ -294,20 +299,6 @@ static bool IsBlendSpaceRootMotionEnabled(const UBlendSpace* BlendSpace)
 	return bIsRootMotionUsedInBlendSpace;
 }
 
-static bool IsDatabaseAssetIndexBlendSpace(const UPoseSearchDatabase& Database, int32 AnimationAssetIndex)
-{
-	if (Database.GetDatabaseAnimationAsset<FPoseSearchDatabaseBlendSpace>(AnimationAssetIndex))
-	{
-		return true;
-	}
-	else if (const FPoseSearchDatabaseMultiAnimAsset* MultiAnimAsset =  Database.GetDatabaseAnimationAsset<FPoseSearchDatabaseMultiAnimAsset>(AnimationAssetIndex))
-	{
-		return MultiAnimAsset->GetAnimationAssetForRole(Database.Schema->GetDefaultRole())->IsA<UBlendSpace>();
-	}
-
-	return false;
-}
-
 } // namespace UE::PoseSearch
 
 //////////////////////////////////////////////////////////////////////////
@@ -328,7 +319,11 @@ int32 FPoseSearchDatabaseAnimationAssetBase::GetFrameAtTime(float Time) const
 	{
 		return SequenceBase->GetFrameAtTime(Time);
 	}
-	return 0.f;
+
+	// estimating the frame for blend spaces in a non precise way. Anyways this method is deprecated and should not be used
+	const float RealAssetTime = GetPlayLength(FVector::ZeroVector);
+	const FFrameRate& DefaultFrameRate = UAnimationSettings::Get()->GetDefaultFrameRate();
+	return DefaultFrameRate.AsFrameTime(RealAssetTime).RoundToFrame().Value;
 }
 
 bool FPoseSearchDatabaseAnimationAssetBase::IsSkeletonCompatible(TObjectPtr<const UPoseSearchSchema> InSchema) const
@@ -477,13 +472,22 @@ UObject* FPoseSearchDatabaseBlendSpace::GetAnimationAsset() const
 	return BlendSpace.Get();
 }
 
-#if WITH_EDITOR
-int32 FPoseSearchDatabaseBlendSpace::GetFrameAtTime(float Time) const
+float FPoseSearchDatabaseBlendSpace::GetPlayLength(const FVector& BlendParameters) const
 {
-	// returning the percentage of time as value to diplay in the pose search debugger (NoTe: BlendSpace->GetPlayLength() is one)
-	return FMath::RoundToInt(Time * 100.f);
+	int32 TriangulationIndex = 0;
+	TArray<FBlendSampleData> BlendSamples;
+	BlendSpace->GetSamplesFromBlendInput(BlendParameters, BlendSamples, TriangulationIndex, true);
+	const float PlayLength = BlendSpace->GetAnimationLengthFromSampleData(BlendSamples);
+	return PlayLength;
 }
-#endif // WITH_EDITOR
+
+//#if WITH_EDITOR
+//int32 FPoseSearchDatabaseBlendSpace::GetFrameAtTime(float Time) const
+//{
+//	// returning the percentage of time as value to diplay in the pose search debugger (NoTe: BlendSpace->GetPlayLength() is one)
+//	return FMath::RoundToInt(Time * 100.f);
+//}
+//#endif // WITH_EDITOR
 
 #if WITH_EDITORONLY_DATA
 UClass* FPoseSearchDatabaseBlendSpace::GetAnimationAssetStaticClass() const
@@ -509,10 +513,7 @@ FFloatInterval FPoseSearchDatabaseBlendSpace::GetEffectiveSamplingRange(const FV
 {
 	if (BlendSpace)
 	{
-		int32 TriangulationIndex = 0;
-		TArray<FBlendSampleData> BlendSamples;
-		BlendSpace->GetSamplesFromBlendInput(BlendParameters, BlendSamples, TriangulationIndex, true);
-		const float PlayLength = BlendSpace->GetAnimationLengthFromSampleData(BlendSamples);
+		const float PlayLength = GetPlayLength(BlendParameters);
 
 		// scaling blend space SamplingRange from the space [0, 1] to [0, PlayLength] with PlayLength calculated from the BlendSamples
 		FFloatInterval ScaledSamplingRange = SamplingRange;
@@ -677,13 +678,6 @@ float FPoseSearchDatabaseMultiAnimAsset::GetPlayLength(const FVector& BlendParam
 {
 	return MultiAnimAsset ? MultiAnimAsset->GetPlayLength(BlendParameters) : 0.f;
 }
-
-#if WITH_EDITOR
-int32 FPoseSearchDatabaseMultiAnimAsset::GetFrameAtTime(float Time) const
-{
-	return MultiAnimAsset ? MultiAnimAsset->GetFrameAtTime(Time) : 0;
-}
-#endif // WITH_EDITOR
 
 int32 FPoseSearchDatabaseMultiAnimAsset::GetNumRoles() const
 {
@@ -1299,21 +1293,11 @@ float UPoseSearchDatabase::GetNormalizedAssetTime(int32 PoseIdx) const
 {
 	check(Schema);
 	const UE::PoseSearch::FSearchIndexAsset& Asset = GetSearchIndex().GetAssetForPose(PoseIdx);
-	const bool bIsBlendSpace = UE::PoseSearch::IsDatabaseAssetIndexBlendSpace(*this, Asset.GetSourceAssetIdx());
-
-	// sequences or anim composites
-	float AssetTime = Asset.GetTimeFromPoseIndex(PoseIdx, Schema->SampleRate);
-
-	if (bIsBlendSpace && Asset.GetNumPoses() > 1)
-	{
-		// For BlendSpaces the AssetTime is in the range [0, 1] while the Sampling Range
-		// is in real time (seconds). We should be using but FAnimationAssetSampler::GetPlayLength(...) to normalize precisely,
-		// but Asset.GetNumPoses() - 1 is a good enough estimator. FMath::Min(1, ...) is there to clamp numerical errors
-		AssetTime = FMath::Min(1.f, AssetTime * Schema->SampleRate / float(Asset.GetNumPoses() - 1));
-		check(AssetTime >= 0.f);
-	}
-
-	return AssetTime;
+	const float ToRealTimeFactor = Asset.GetToRealTimeFactor();
+	check(ToRealTimeFactor > UE_KINDA_SMALL_NUMBER);
+	const float RealAssetTime = Asset.GetTimeFromPoseIndex(PoseIdx, Schema->SampleRate);
+	const float NormalizedAssetTime = RealAssetTime / ToRealTimeFactor;
+	return NormalizedAssetTime;
 }
 
 UE::PoseSearch::FSearchResult UPoseSearchDatabase::Search(UE::PoseSearch::FSearchContext& SearchContext) const

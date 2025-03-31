@@ -31,7 +31,7 @@ struct FSearchResult
 	TWeakObjectPtr<const UPoseSearchDatabase> Database;
 
 	// time of the associated GetSearchIndexAsset from this search. During continuing pose searches,
-	// AssetTime is integrated by DeltaSeconds, so it's not precisely the quantized time associated to PoseIdx
+	// AssetTime is resynchronized via UpdateWithNormalizedTime or UpdateWithRealTime, so it's not precisely the quantized time associated to PoseIdx
 	float AssetTime = 0.f;
 
 	// true if the search result is from a continuing pose search
@@ -46,7 +46,8 @@ struct FSearchResult
 	// Attempts to set the internal state to match the provided asset time including updating the internal DbPoseIdx. 
 	// If the provided asset time is out of bounds for the currently playing asset then this function will reset the 
 	// state back to the default state.
-	void Update(float NewAssetTime);
+	POSESEARCH_API void UpdateWithNormalizedTime(float NormalizedTime);
+	POSESEARCH_API void UpdateWithRealTime(float RealTime);
 
 	bool IsValid() const
 	{
@@ -160,7 +161,7 @@ public:
 
 	// assigned role to this character. If this result is from a motion matched interaction, every interacting Actors will be assigned a different Role
 	UPROPERTY(Transient, VisibleAnywhere, BlueprintReadOnly, Category="Experimental|Interaction", meta = (Experimental))
-	FName Role;
+	FName Role = UE::PoseSearch::DefaultRole;
 
 	// cached actors root transforms for all the roles in SelectedAnim (as UMultiAnimAsset). For all the optional missing roles (where the associated AnimContexts[i] is null), the ActorRootTransform will be identity
 	UPROPERTY(Transient, VisibleAnywhere, BlueprintReadOnly, Category="Experimental|Interaction", meta = (Experimental))

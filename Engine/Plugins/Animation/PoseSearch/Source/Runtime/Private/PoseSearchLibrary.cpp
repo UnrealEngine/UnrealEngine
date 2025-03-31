@@ -320,7 +320,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void FMotionMatchingState::AdjustAssetTime(float AssetTime)
 {
-	CurrentSearchResult.Update(AssetTime);
+	CurrentSearchResult.UpdateWithNormalizedTime(AssetTime);
 }
 
 FVector FMotionMatchingState::GetEstimatedFutureRootMotionVelocity() const
@@ -771,6 +771,7 @@ void UPoseSearchLibrary::UpdateMotionMatchingState(
 	}
 	else
 	{
+		// @todo: for blendspaces ElapsedPoseSearchTime should be incremented by a normalized DeltaTime, also didn't we already synchronized the result???
 		InOutMotionMatchingState.ElapsedPoseSearchTime += DeltaTime;
 		InOutMotionMatchingState.CurrentSearchResult.bIsContinuingPoseSearch = true;
 	}

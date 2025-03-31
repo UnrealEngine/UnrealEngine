@@ -246,7 +246,8 @@ bool FSearchIndexAsset::operator==(const FSearchIndexAsset& Other) const
 		BlendParameterY == Other.BlendParameterY &&
 		FirstPoseIdx == Other.FirstPoseIdx &&
 		FirstSampleIdx == Other.FirstSampleIdx &&
-		LastSampleIdx == Other.LastSampleIdx;
+		LastSampleIdx == Other.LastSampleIdx &&
+		ToRealTimeFactor == Other.ToRealTimeFactor;
 }
 
 FArchive& operator<<(FArchive& Ar, FSearchIndexAsset& IndexAsset)
@@ -261,6 +262,7 @@ FArchive& operator<<(FArchive& Ar, FSearchIndexAsset& IndexAsset)
 	int32 FirstPoseIdx = IndexAsset.FirstPoseIdx;
 	int32 FirstSampleIdx = IndexAsset.FirstSampleIdx;
 	int32 LastSampleIdx = IndexAsset.LastSampleIdx;
+	float ToRealTimeFactor = IndexAsset.ToRealTimeFactor;
 
 	// @todo: optimize the archived size of FSearchIndexAsset, since most members are bitfields
 	Ar << SourceAssetIdx;
@@ -273,9 +275,10 @@ FArchive& operator<<(FArchive& Ar, FSearchIndexAsset& IndexAsset)
 	Ar << FirstPoseIdx;
 	Ar << FirstSampleIdx;
 	Ar << LastSampleIdx;
+	Ar << ToRealTimeFactor;
 
 	new(&IndexAsset) FSearchIndexAsset(SourceAssetIdx, bMirrored, bLooping, bDisableReselection,
-		PermutationIdx, FVector(BlendParameterX, BlendParameterY, 0.f), FirstPoseIdx, FirstSampleIdx, LastSampleIdx);
+		PermutationIdx, FVector(BlendParameterX, BlendParameterY, 0.f), FirstPoseIdx, FirstSampleIdx, LastSampleIdx, ToRealTimeFactor);
 
 	return Ar;
 }

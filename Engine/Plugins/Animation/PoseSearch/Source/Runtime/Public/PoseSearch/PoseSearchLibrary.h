@@ -54,9 +54,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	// Reset the state to a default state using the current Database
 	POSESEARCH_API void Reset();
 
-	// Attempts to set the internal state to match the provided asset time including updating the internal DbPoseIdx. 
-	// If the provided asset time is out of bounds for the currently playing asset then this function will reset the 
-	// state back to the default state.
+	UE_DEPRECATED(5.6, "Use CurrentSearchResult.UpdateWithNormalizedTime or CurrentSearchResult.UpdateWithRealTime instead")
 	POSESEARCH_API void AdjustAssetTime(float AssetTime);
 
 	POSESEARCH_API void UpdateWantedPlayRate(const UE::PoseSearch::FSearchContext& SearchContext, const FFloatInterval& PlayRate, float TrajectorySpeedMultiplier, const FPoseSearchEvent& EventToSearch /*= FPoseSearchEvent()*/);

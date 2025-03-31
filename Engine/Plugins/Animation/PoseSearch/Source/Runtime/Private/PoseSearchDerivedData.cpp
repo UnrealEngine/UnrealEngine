@@ -430,9 +430,17 @@ static bool InitSearchIndexAssets(FSearchIndexBase& SearchIndex, const UPoseSear
 			const bool bAddMirrored = DatabaseAsset->GetMirrorOption() == EPoseSearchMirrorOption::MirroredOnly || DatabaseAsset->GetMirrorOption() == EPoseSearchMirrorOption::UnmirroredAndMirrored;
 			const bool bIsLooping = DatabaseAsset->IsLooping();
 			const bool bDisableReselection = DatabaseAsset->IsDisableReselection();
+			
+			// @todo: add better support for IMultiAnimAsset: currently we fix blend space parameters for only one role, 
+			//        that implies having homogeneous blendspaces for ALL the roles, and having either ONLY blend spaces or only NOT blendspaces..
+			bool bIsBlendSpace = false;
+			if (UAnimationAsset* DefaultRoleAnimationAsset = DatabaseAsset->GetAnimationAssetForRole(DatabaseToLookForAssets->Schema->GetDefaultRole()))
+			{
+				bIsBlendSpace = DefaultRoleAnimationAsset->IsA<UBlendSpace>();
+			}
 
 			DatabaseAsset->IterateOverSamplingParameter(
-				[DatabaseAsset, ExcludeFromDatabaseParameters, &ValidRanges, Schema, bAddUnmirrored, bAddMirrored, bIsLooping, bDisableReselection, AnimationAssetIndex, &TotalPoses, &SearchIndex]
+				[DatabaseAsset, ExcludeFromDatabaseParameters, &ValidRanges, Schema, bAddUnmirrored, bAddMirrored, bIsLooping, bIsBlendSpace, bDisableReselection, AnimationAssetIndex, &TotalPoses, &SearchIndex]
 				(const FVector& BlendParameters)
 				{
 					FindValidRanges(DatabaseAsset, BlendParameters, ExcludeFromDatabaseParameters, ValidRanges);
@@ -443,10 +451,20 @@ static bool InitSearchIndexAssets(FSearchIndexBase& SearchIndex, const UPoseSear
 						{
 							const FFloatInterval RangeInterval(Range.GetLowerBoundValue(), Range.GetUpperBoundValue());
 
+							float ToRealTimeFactor = 1.f;
+							if (bIsBlendSpace)
+							{
+								const float PlayLength = DatabaseAsset->GetPlayLength(BlendParameters);
+								if (PlayLength > UE_KINDA_SMALL_NUMBER)
+								{
+									ToRealTimeFactor = PlayLength;
+								}
+							}
+
 							if (bAddUnmirrored)
 							{
 								const FSearchIndexAsset PoseSearchIndexAsset(AnimationAssetIndex, TotalPoses, false, bIsLooping,
-									bDisableReselection, RangeInterval, Schema->SampleRate, PermutationIdx, BlendParameters);
+									bDisableReselection, RangeInterval, Schema->SampleRate, PermutationIdx, BlendParameters, ToRealTimeFactor);
 								if (PoseSearchIndexAsset.GetNumPoses() > 0)
 								{
 									SearchIndex.Assets.Add(PoseSearchIndexAsset);
@@ -457,7 +475,7 @@ static bool InitSearchIndexAssets(FSearchIndexBase& SearchIndex, const UPoseSear
 							if (bAddMirrored)
 							{
 								const FSearchIndexAsset PoseSearchIndexAsset(AnimationAssetIndex, TotalPoses, true, bIsLooping,
-									bDisableReselection, RangeInterval, Schema->SampleRate, PermutationIdx, BlendParameters);
+									bDisableReselection, RangeInterval, Schema->SampleRate, PermutationIdx, BlendParameters, ToRealTimeFactor);
 								if (PoseSearchIndexAsset.GetNumPoses() > 0)
 								{
 									SearchIndex.Assets.Add(PoseSearchIndexAsset);

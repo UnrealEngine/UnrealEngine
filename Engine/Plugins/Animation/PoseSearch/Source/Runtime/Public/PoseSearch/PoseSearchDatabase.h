@@ -69,6 +69,7 @@ struct POSESEARCH_API FPoseSearchDatabaseAnimationAssetBase
 	virtual UAnimationAsset* GetAnimationAssetForRole(const UE::PoseSearch::FRole& Role) const;
 	virtual FTransform GetRootTransformOriginForRole(const UE::PoseSearch::FRole& Role) const;
 #if WITH_EDITOR
+	UE_DEPRECATED(5.6, "GetFrameAtTime is no longer supported")
 	virtual int32 GetFrameAtTime(float Time) const;
 	virtual bool IsSkeletonCompatible(TObjectPtr<const UPoseSearchSchema> InSchema) const;
 	// Experimental, this feature might be removed without warning, not for production use
@@ -240,10 +241,7 @@ struct POSESEARCH_API FPoseSearchDatabaseBlendSpace : public FPoseSearchDatabase
 #endif // WITH_EDITORONLY_DATA
 
 	virtual UObject* GetAnimationAsset() const override;
-
-#if WITH_EDITOR
-	virtual int32 GetFrameAtTime(float Time) const override;
-#endif // WITH_EDITOR
+	virtual float GetPlayLength(const FVector& BlendParameters) const override;
 
 	friend bool operator==(const FPoseSearchDatabaseBlendSpace& A, const FPoseSearchDatabaseBlendSpace& B)
 	{
@@ -397,10 +395,6 @@ struct POSESEARCH_API FPoseSearchDatabaseMultiAnimAsset : public FPoseSearchData
 	virtual UE::PoseSearch::FRole GetRole(int32 RoleIndex) const override;
 	virtual UAnimationAsset* GetAnimationAssetForRole(const UE::PoseSearch::FRole& Role) const override;
 	virtual FTransform GetRootTransformOriginForRole(const UE::PoseSearch::FRole& Role) const override;
-
-#if WITH_EDITOR
-	virtual int32 GetFrameAtTime(float Time) const override;
-#endif // WITH_EDITOR
 
 	friend bool operator==(const FPoseSearchDatabaseMultiAnimAsset& A, const FPoseSearchDatabaseMultiAnimAsset& B)
 	{

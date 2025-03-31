@@ -140,7 +140,7 @@ void FAnimNode_MotionMatching::UpdateAssetPlayer(const FAnimationUpdateContext& 
 		// dynamic playback rate adjustment and as such the motion matching state does not update by itself
 		
 		// @todo: this is missing eventual update of the blend parameters that could change the pose!
-		MotionMatchingState.AdjustAssetTime(GetAccumulatedTime());
+		MotionMatchingState.CurrentSearchResult.UpdateWithNormalizedTime(GetAccumulatedTime());
 	}
 
 	UpdateCounter.SynchronizeWith(Context.AnimInstanceProxy->GetUpdateCounter());

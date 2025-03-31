@@ -96,7 +96,8 @@ struct FSearchIndexAsset
 		const FVector& InBlendParameters,
 		int32 InFirstPoseIdx,
 		int32 InFirstSampleIdx,
-		int32 InLastSampleIdx)
+		int32 InLastSampleIdx,
+		float InToRealTimeFactor /*= 1.f*/)
 		: SourceAssetIdx(InSourceAssetIdx)
 		, bMirrored(bInMirrored)
 		, bLooping(bInLooping)
@@ -107,8 +108,10 @@ struct FSearchIndexAsset
 		, FirstPoseIdx(InFirstPoseIdx)
 		, FirstSampleIdx(InFirstSampleIdx)
 		, LastSampleIdx(InLastSampleIdx)
+		, ToRealTimeFactor(InToRealTimeFactor)
 	{
 		check(FMath::IsNearlyZero(InBlendParameters.Z));
+		check(ToRealTimeFactor > UE_KINDA_SMALL_NUMBER);		
 	}
 
 	FSearchIndexAsset(
@@ -120,7 +123,8 @@ struct FSearchIndexAsset
 		const FFloatInterval& InSamplingInterval,
 		int32 SchemaSampleRate,
 		int32 InPermutationIdx,
-		FVector InBlendParameters = FVector::Zero())
+		FVector InBlendParameters /*= FVector::Zero()*/,
+		float InToRealTimeFactor /*= 1.f*/)
 		: FSearchIndexAsset(
 			InSourceAssetIdx,
 			bInMirrored,
@@ -130,7 +134,8 @@ struct FSearchIndexAsset
 			InBlendParameters,
 			InFirstPoseIdx,
 			FMath::CeilToInt(InSamplingInterval.Min * SchemaSampleRate),
-			FMath::FloorToInt(InSamplingInterval.Max * SchemaSampleRate))
+			FMath::FloorToInt(InSamplingInterval.Max * SchemaSampleRate),
+			InToRealTimeFactor)
 	{
 		check(SchemaSampleRate > 0);
 	}
@@ -142,6 +147,7 @@ struct FSearchIndexAsset
 	bool IsDisableReselection() const { return bDisableReselection; }
 	int32 GetPermutationIdx() const { return PermutationIdx; }
 	FVector GetBlendParameters() const { return FVector(BlendParameterX, BlendParameterY, 0.f); }
+	float GetToRealTimeFactor() const { return ToRealTimeFactor; }
 	int32 GetFirstPoseIdx() const { return FirstPoseIdx; }
 
 	bool IsPoseInRange(int32 PoseIdx) const { return (PoseIdx >= FirstPoseIdx) && (PoseIdx < FirstPoseIdx + GetNumPoses()); }
@@ -266,15 +272,22 @@ struct FSearchIndexAsset
 private:
 	// Index of the source asset in search index's container (i.e. UPoseSearchDatabase)
 	const int32 SourceAssetIdx = INDEX_NONE;
+
 	const bool bMirrored : 1 = false; 
 	const bool bLooping : 1 = false;
 	const bool bDisableReselection : 1 = false;
 	const int32 PermutationIdx = INDEX_NONE;
+	
+	// fixed blend space patameters associated to this FSearchIndexAsset if SourceAssetIdx refers to a blend space
 	const float BlendParameterX = 0.f;
 	const float BlendParameterY = 0.f;
+
 	const int32 FirstPoseIdx = INDEX_NONE;
 	const int32 FirstSampleIdx = INDEX_NONE;
 	const int32 LastSampleIdx = INDEX_NONE;
+
+	// if SourceAssetIdx refers to a blend space, the animation asset would be in a normalized time interval [0-1]. ToRealTimeFactor brings the normalized time to the real time for the fixed BlendParameterX/BlendParameterY
+	const float ToRealTimeFactor = 1.f;
 };
 
 struct FSearchStats

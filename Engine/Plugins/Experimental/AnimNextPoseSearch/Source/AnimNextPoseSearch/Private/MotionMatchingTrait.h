@@ -3,13 +3,14 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Module/ModuleHandle.h"
 #include "PoseSearch/PoseSearchInteractionLibrary.h"
 #include "PoseSearch/PoseSearchLibrary.h"
 #include "TraitCore/Trait.h"
 #include "TraitCore/TraitSharedData.h"
 #include "TraitInterfaces/IEvaluate.h"
+#include "TraitInterfaces/IGroupSynchronization.h"
 #include "TraitInterfaces/IUpdate.h"
-#include "Module/ModuleHandle.h"
 #include "MotionMatchingTrait.generated.h"
 
 USTRUCT(meta = (DisplayName = "Motion Matching"))
@@ -61,6 +62,17 @@ struct FMotionMatchingTraitSharedData : public FAnimNextTraitSharedData
 	UPROPERTY(EditAnywhere, Category = Settings)
 	bool bUpdateBlendSpaceInputs = false;
 
+	// if bTrySkipBlendsForBlendSpaces is true and blendstack is already playing the currently selected blendspace, MM trait will try reusing the same graph by only changing the blend parameters
+	UPROPERTY(EditAnywhere, Category = Settings)
+	bool bTrySkipBlendsForBlendSpaces = true;
+
+	UPROPERTY(EditAnywhere, Category = Settings)
+	float MaxDeltaAssetTimeToTrySkipBlendsForBlendSpaces = 0.1f;
+
+	// The synchronization mode
+	UPROPERTY(EditAnywhere, Category = Settings)
+	EAnimGroupSynchronizationMode SyncMode = EAnimGroupSynchronizationMode::SynchronizeUsingUniqueGroupName;
+
 	// @todo: should this be in FMotionMatchingState?
 	UPROPERTY(EditAnywhere, Category = Settings, meta = (PinHiddenByDefault))
 	// Applied EPoseSearchInterruptMode on the next update that controls the continuing pose search eveluation. This is set back to EPoseSearchInterruptMode::DoNotInterrupt after each update.
@@ -102,6 +114,9 @@ struct FMotionMatchingTraitSharedData : public FAnimNextTraitSharedData
 		GeneratorMacro(PlayRate) \
 		GeneratorMacro(bShouldUseCachedChannelData) \
 		GeneratorMacro(bUpdateBlendSpaceInputs) \
+		GeneratorMacro(bTrySkipBlendsForBlendSpaces) \
+		GeneratorMacro(MaxDeltaAssetTimeToTrySkipBlendsForBlendSpaces) \
+		GeneratorMacro(SyncMode) \
 		GeneratorMacro(NextUpdateInterruptMode) \
 		GeneratorMacro(MotionMatchingResultVariableName) \
 		GeneratorMacro(MotionMatchingResultModuleHandle) \

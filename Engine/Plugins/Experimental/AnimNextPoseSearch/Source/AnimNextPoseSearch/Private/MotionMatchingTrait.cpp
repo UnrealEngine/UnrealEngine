@@ -46,6 +46,13 @@ static FAutoConsoleVariableRef CVarAnimNextMotionMatchingPlayRateEnabled(
 	TEXT("1: Enable all usages of PlayRate.\n")
 	TEXT("2: Enable PlayRate in PoseSeach only (Not used in actual playback).\n")
 );
+
+static bool GVarAnimNextMotionMatchingUseTimelineRealTime = false;
+static FAutoConsoleVariableRef CVarAnimNextMotionMatchingUseTimelineRealTime(
+	TEXT("a.AnimNext.MotionMatchingTrait.UseTimelineRealTime"),
+	GVarAnimNextMotionMatchingUseTimelineRealTime,
+	TEXT("Debug code to use the real time from the timeline rather the reconstructed normalized time for blend spaces to update the continuing pose")
+);
 #endif // ENABLE_ANIM_DEBUG
 
 namespace UE::AnimNext
@@ -202,7 +209,8 @@ namespace UE::AnimNext
 			if (MotionMatchingState.CurrentSearchResult.Database == nullptr || MotionMatchingState.CurrentSearchResult.Database->Schema == nullptr)
 			{
 			}
-	#if WITH_EDITOR
+
+#if WITH_EDITOR
 			else if (EAsyncBuildIndexResult::Success != FAsyncPoseSearchDatabasesManagement::RequestAsyncBuildIndex(MotionMatchingState.CurrentSearchResult.Database.Get(), ERequestAsyncBuildFlag::ContinueRequest))
 			{
 				// MotionMatchingState.CurrentSearchResult.Database is indexing, and it's not safe to use its previous index properties cached in MotionMatchingState
@@ -215,7 +223,7 @@ namespace UE::AnimNext
 				// CurrentSearchResult being out of synch with the updated database, so we need to reset the state
 				MotionMatchingState.Reset();
 			}
-	#endif // WITH_EDITOR
+#endif // WITH_EDITOR
 			// @todo: implement this MotionMatchingState.Reset() condition for parity to FAnimNode_MotionMatching::UpdateAssetPlayer
 			//else if (GetAnimAsset() != MotionMatchingState.CurrentSearchResult.GetCurrentResultAnimationAsset())
 			//{
@@ -229,27 +237,58 @@ namespace UE::AnimNext
 				// because the player node may have ticked more or less time than we expected due to variable dt or the 
 				// dynamic playback rate adjustment and as such the MotionMatchingState does not update by itself
 				const FTimelineState TimelineState = TimelineTrait.GetState(Context);
-				float TimelinePosition = TimelineState.GetPosition();
+				const float TimelineRealTime = TimelineState.GetPosition();
+				float TimelineNormalizedTime = -1.f;
 
-				// @TODO: This is a hack, since we don't have a way to get the normalized timeline of a blendspace yet (pending syncing...?)
-				if (const UE::PoseSearch::FSearchIndexAsset* SearchIndexAsset = MotionMatchingState.CurrentSearchResult.GetSearchIndexAsset())
+				bool bUseTimelineRealTime = false;
+#if ENABLE_ANIM_DEBUG
+				bUseTimelineRealTime = GVarAnimNextMotionMatchingUseTimelineRealTime;
+#endif // ENABLE_ANIM_DEBUG
+
+				if (bUseTimelineRealTime)
 				{
-					if (const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAssetBase = MotionMatchingState.CurrentSearchResult.Database->GetDatabaseAnimationAsset<FPoseSearchDatabaseAnimationAssetBase>(*SearchIndexAsset))
+					MotionMatchingState.CurrentSearchResult.UpdateWithRealTime(TimelineRealTime);
+				}
+				else
+				{
+					TimelineNormalizedTime = TimelineRealTime;
+
+					// @todo: This is a hack, since we don't have a way to get the normalized timeline of a blendspace yet (pending syncing...?)
+					if (const UE::PoseSearch::FSearchIndexAsset* SearchIndexAsset = MotionMatchingState.CurrentSearchResult.GetSearchIndexAsset())
 					{
-						if (Cast<UBlendSpace>(DatabaseAnimationAssetBase->GetAnimationAssetForRole(MotionMatchingState.CurrentSearchResult.Database->Schema->GetDefaultRole())))
+						if (const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAssetBase = MotionMatchingState.CurrentSearchResult.Database->GetDatabaseAnimationAsset<FPoseSearchDatabaseAnimationAssetBase>(*SearchIndexAsset))
 						{
-							// Convert to normalized time.
-							const float TimelineDuration = TimelineState.GetDuration();
-							if (TimelineDuration > 0.0f)
+							if (Cast<UBlendSpace>(DatabaseAnimationAssetBase->GetAnimationAssetForRole(MotionMatchingState.CurrentSearchResult.Database->Schema->GetDefaultRole())))
 							{
-								// NOTE: This doesn't work because AnimNext normalized time does not much database indexing normalized time.
-								TimelinePosition /= TimelineState.GetDuration();
+								// Convert to normalized time.
+								const float TimelineDuration = TimelineState.GetDuration();
+								if (TimelineDuration > 0.0f)
+								{
+									// NOTE: This doesn't work because AnimNext normalized time does not much database indexing normalized time.
+									TimelineNormalizedTime /= TimelineDuration;
+								}
 							}
 						}
 					}
+
+					MotionMatchingState.CurrentSearchResult.UpdateWithNormalizedTime(TimelineNormalizedTime);
 				}
 
-				MotionMatchingState.AdjustAssetTime(TimelinePosition);
+#if ENABLE_VISUAL_LOG
+				if (FVisualLogger::IsRecording())
+				{
+					//const float AfterNormalize = TimelinePosition;
+					const float AfterMotionMatchingStateStuff = MotionMatchingState.CurrentSearchResult.AssetTime;
+					const FName AnimName = TimelineState.GetDebugName();
+					const float Duration = TimelineState.GetDuration();
+					static const TCHAR* LogName = TEXT("FMotionMatchingTrait");
+					UE_VLOG(Context.GetHostObject(), LogName, Verbose, TEXT("TimelineRealTime: %f"), TimelineRealTime);
+					UE_VLOG(Context.GetHostObject(), LogName, Verbose, TEXT("TimelineNormalizedTime: %f"), TimelineNormalizedTime);
+					UE_VLOG(Context.GetHostObject(), LogName, Verbose, TEXT("AfterMotionMatchingStateStuff: %f"), AfterMotionMatchingStateStuff);
+					UE_VLOG(Context.GetHostObject(), LogName, Verbose, TEXT("AnimName: %s"), *AnimName.ToString());
+					UE_VLOG(Context.GetHostObject(), LogName, Verbose, TEXT("Duration: %f"), Duration);
+				}
+#endif
 			}
 
 			const TConstArrayView<TObjectPtr<const UPoseSearchDatabase>> DatabasesToSearch = SharedData->GetDatabases(Binding);
@@ -319,23 +358,40 @@ namespace UE::AnimNext
 		DesiredPlayRate = GVarAnimNextMotionMatchingPlayRateEnabled == UE::Private::EPlayRateState::Enabled ? DesiredPlayRate : 1.0f;
 #endif // ENABLE_ANIM_DEBUG
 
-		const bool bUpdateBlendSpaceInputs = SharedData->GetbUpdateBlendSpaceInputs(Binding);
 		if (AnimationAsset)
 		{
+			const bool bTrySkipBlendsForBlendSpaces = SharedData->GetbTrySkipBlendsForBlendSpaces(Binding);
 			const bool bIsBlendSpace = AnimationAsset->IsA<UBlendSpace>();
 			bool bSkipBlend = false;
-			if (bIsBlendSpace && bUpdateBlendSpaceInputs)
+			if (bIsBlendSpace && bTrySkipBlendsForBlendSpaces)
 			{
 				IBlendStack::FGraphRequestPtr ActiveGraphRequest;
 				BlendStackBinding.GetActiveGraph(Context, ActiveGraphRequest);
 				if (ActiveGraphRequest && (ActiveGraphRequest->FactoryObject == AnimationAsset))
 				{
-					// If we're still on the same blend space, and we're updating blend space inputs dynamically, then DON'T BLEND.
-					bSkipBlend = true;
+					check(ActiveGraphRequest->AnimationGraph);
+					for (FStructView& Payload : ActiveGraphRequest->GraphPayload.Get())
+					{
+						if (FAnimNextNativeDataInterface_BlendSpacePlayer* BlendSpacePayload = Payload.GetPtr<FAnimNextNativeDataInterface_BlendSpacePlayer>())
+						{
+							const float MaxDeltaAssetTimeToTrySkipBlendsForBlendSpaces = SharedData->GetMaxDeltaAssetTimeToTrySkipBlendsForBlendSpaces(Binding);
+							if (FMath::Abs(BlendSpacePayload->StartPosition - AssetTime) < MaxDeltaAssetTimeToTrySkipBlendsForBlendSpaces)
+							{
+								// If we're still on the same blend space, and we're updating blend space inputs dynamically, then DON'T BLEND.
+								bSkipBlend = true;
+
+								BlendSpacePayload->PlayRate = DesiredPlayRate;
+
+								BlendSpacePayload->XAxisSamplePoint = BlendSpaceParameters.X;
+								BlendSpacePayload->YAxisSamplePoint = BlendSpaceParameters.Y;
+							}
+							break;
+						}
+					}
 				}
 			}
 
-			if (bSkipBlend == false)
+			if (!bSkipBlend)
 			{
 				UE::AnimNext::IBlendStack::FGraphRequest NewGraphRequest;
 				NewGraphRequest.BlendArgs = SharedData->BlendArguments;
@@ -351,7 +407,7 @@ namespace UE::AnimNext
 					auto& NativeInterface = SyncGroupPayload.InitializeAs<FAnimNextNativeDataInterface_SynchronizeUsingGroups>();
 					NativeInterface.GroupName = NAME_None;
 					NativeInterface.GroupRole = EAnimGroupSynchronizationRole::AlwaysFollower;
-					NativeInterface.SyncMode = EAnimGroupSynchronizationMode::SynchronizeUsingUniqueGroupName;
+					NativeInterface.SyncMode = SharedData->GetSyncMode(Binding);
 					NativeInterface.MatchSyncPoint = true;
 					GraphPayload.AddNative(MoveTemp(SyncGroupPayload));
 
@@ -405,7 +461,9 @@ namespace UE::AnimNext
 				else if (FAnimNextNativeDataInterface_BlendSpacePlayer* BlendSpacePayload = Payload.GetPtr<FAnimNextNativeDataInterface_BlendSpacePlayer>())
 				{
 					BlendSpacePayload->PlayRate = DesiredPlayRate;
-					if (bUpdateBlendSpaceInputs)
+					
+					// always updating the blend paramters if bUpdateBlendSpaceInputs
+					if (SharedData->GetbUpdateBlendSpaceInputs(Binding))
 					{
 						BlendSpacePayload->XAxisSamplePoint = SharedData->GetXAxisSamplePoint(Binding);
 						BlendSpacePayload->YAxisSamplePoint = SharedData->GetYAxisSamplePoint(Binding);

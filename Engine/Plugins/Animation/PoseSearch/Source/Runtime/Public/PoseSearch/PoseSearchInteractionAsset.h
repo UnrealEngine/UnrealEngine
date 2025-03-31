@@ -76,10 +76,6 @@ public:
 	virtual bool HasRootMotion() const override;
 	virtual float GetPlayLength(const FVector& BlendParameters) const override;
 
-#if WITH_EDITOR
-	virtual int32 GetFrameAtTime(float Time) const override;
-#endif // WITH_EDITOR
-
 	virtual int32 GetNumRoles() const override { return Items.Num(); }
 	virtual UE::PoseSearch::FRole GetRole(int32 RoleIndex) const override { return Items[RoleIndex].Role; }
 	

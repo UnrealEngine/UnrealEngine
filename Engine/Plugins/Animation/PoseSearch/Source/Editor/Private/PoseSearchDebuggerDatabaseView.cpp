@@ -2,20 +2,21 @@
 
 #include "PoseSearchDebuggerDatabaseView.h"
 #include "Algo/AllOf.h"
+#include "Animation/AnimationSettings.h"
 #include "Animation/AnimComposite.h"
 #include "Animation/AnimMontage.h"
 #include "Animation/AnimSequence.h"
-#include "StructUtils/InstancedStruct.h"
 #include "Internationalization/Regex.h"
-#include "PoseSearchDebuggerDatabaseRow.h"
-#include "PoseSearchDebuggerSettings.h"
-#include "PoseSearchDebuggerView.h"
-#include "PoseSearchDebuggerViewModel.h"
 #include "PoseSearch/PoseSearchDatabase.h"
 #include "PoseSearch/PoseSearchDerivedData.h"
 #include "PoseSearch/PoseSearchFeatureChannel.h"
 #include "PoseSearch/PoseSearchSchema.h"
+#include "PoseSearchDebuggerDatabaseRow.h"
+#include "PoseSearchDebuggerSettings.h"
+#include "PoseSearchDebuggerView.h"
+#include "PoseSearchDebuggerViewModel.h"
 #include "PoseSearchEditor.h"
+#include "StructUtils/InstancedStruct.h"
 #include "Trace/PoseSearchTraceProvider.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Layout/SScrollBar.h"
@@ -222,14 +223,17 @@ static void AddUnfilteredDatabaseRow(const UPoseSearchDatabase* Database, TConst
 		{
 			const FVector BlendParameters = SearchIndexAsset->GetBlendParameters();
 			const float PlayLength = DatabaseAsset->GetPlayLength(BlendParameters);
-			UObject* AnimationAsset = DatabaseAsset->GetAnimationAsset();
+			const UObject* AnimationAsset = DatabaseAsset->GetAnimationAsset();
 
 			Row->AssetName = DatabaseAsset->GetName();
 			Row->AssetPath = AnimationAsset ? AnimationAsset->GetPathName() : "";
 			Row->bLooping = DatabaseAsset->IsLooping();
 			Row->BlendParameters = BlendParameters;
-			Row->AnimFrame = DatabaseAsset->GetFrameAtTime(Time);
-			Row->AnimPercentage = FMath::IsNearlyZero(PlayLength) ? 0.f : Time / PlayLength;
+			
+			const float RealAssetTime = Database->GetRealAssetTime(DbPoseIdx);
+			const FFrameRate& DefaultFrameRate = UAnimationSettings::Get()->GetDefaultFrameRate();
+			Row->AnimFrame = DefaultFrameRate.AsFrameTime(RealAssetTime).RoundToFrame().Value;
+			Row->AnimPercentage = FMath::IsNearlyZero(PlayLength) ? 0.f : RealAssetTime / PlayLength;
 		}
 	}
 }

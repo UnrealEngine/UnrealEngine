@@ -9,29 +9,81 @@
 namespace UE::PoseSearch
 {
 
-void FSearchResult::Update(float NewAssetTime)
+void FSearchResult::UpdateWithNormalizedTime(float NormalizedTime)
 {
 	if (IsValid())
 	{
-		float RealTime = NewAssetTime;
+		// for non blend spaces the real time corrisponds to the normalized time!
 		const FSearchIndexAsset& SearchIndexAsset = Database->GetSearchIndex().GetAssetForPose(PoseIdx);
+		const float RealTime = NormalizedTime * SearchIndexAsset.GetToRealTimeFactor();
+		
+#if WITH_EDITOR && DO_CHECK
 		const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAssetBase = Database->GetDatabaseAnimationAsset<FPoseSearchDatabaseAnimationAssetBase>(SearchIndexAsset);
 		check(DatabaseAnimationAssetBase);
-		if (const UBlendSpace* BlendSpace = Cast<UBlendSpace>(DatabaseAnimationAssetBase->GetAnimationAsset()))
+		if (Cast<UBlendSpace>(DatabaseAnimationAssetBase->GetAnimationAssetForRole(Database->Schema->GetDefaultRole())))
 		{
-			TArray<FBlendSampleData> BlendSamples;
-			int32 TriangulationIndex = 0;
-			BlendSpace->GetSamplesFromBlendInput(SearchIndexAsset.GetBlendParameters(), BlendSamples, TriangulationIndex, true);
-			const float PlayLength = BlendSpace->GetAnimationLengthFromSampleData(BlendSamples);
-
-			// Asset player time for blendspaces is normalized [0, 1] so we need to convert 
-			// to a real time before we advance it
-			check(NewAssetTime >= 0.f && NewAssetTime <= 1.f);
-			RealTime = NewAssetTime * PlayLength;
+			const float PlayLength = DatabaseAnimationAssetBase->GetPlayLength(SearchIndexAsset.GetBlendParameters());
+			if (PlayLength > UE_KINDA_SMALL_NUMBER)
+			{
+				// Asset player time for blendspaces is normalized [0, 1] so we need to convert 
+				// to a real time before we advance it
+				check(NormalizedTime >= 0.f && NormalizedTime <= 1.f);
+				check(FMath::IsNearlyEqual(RealTime, NormalizedTime * PlayLength));
+			}
+			else
+			{
+				check(FMath::IsNearlyEqual(SearchIndexAsset.GetToRealTimeFactor(), 1.f));
+			}
 		}
+		else
+		{
+			check(FMath::IsNearlyEqual(SearchIndexAsset.GetToRealTimeFactor(), 1.f));
+		}
+#endif // WITH_EDITOR && DO_CHECK
 		
 		PoseIdx = Database->GetPoseIndexFromTime(RealTime, SearchIndexAsset);
-		AssetTime = NewAssetTime;
+		AssetTime = NormalizedTime;
+	}
+	else
+	{
+		Reset();
+	}
+}
+
+void FSearchResult::UpdateWithRealTime(float RealTime)
+{
+	if (IsValid())
+	{
+		const FSearchIndexAsset& SearchIndexAsset = Database->GetSearchIndex().GetAssetForPose(PoseIdx);
+		check(SearchIndexAsset.GetToRealTimeFactor() > UE_KINDA_SMALL_NUMBER);
+		const float NormalizedTime = RealTime / SearchIndexAsset.GetToRealTimeFactor();
+
+#if WITH_EDITOR && DO_CHECK
+		const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAssetBase = Database->GetDatabaseAnimationAsset<FPoseSearchDatabaseAnimationAssetBase>(SearchIndexAsset);
+		check(DatabaseAnimationAssetBase);
+		if (Cast<UBlendSpace>(DatabaseAnimationAssetBase->GetAnimationAssetForRole(Database->Schema->GetDefaultRole())))
+		{
+			const float PlayLength = DatabaseAnimationAssetBase->GetPlayLength(SearchIndexAsset.GetBlendParameters());
+			if (PlayLength > UE_KINDA_SMALL_NUMBER)
+			{
+				// Asset player time for blendspaces is normalized [0, 1] so we need to convert 
+				// to a real time before we advance it
+				check(RealTime >= 0.f && RealTime <= PlayLength);
+				check(FMath::IsNearlyEqual(NormalizedTime, PlayLength > UE_KINDA_SMALL_NUMBER ? RealTime / PlayLength : 0.f));
+			}
+			else
+			{
+				check(FMath::IsNearlyEqual(SearchIndexAsset.GetToRealTimeFactor(), 1.f));
+			}
+		}
+		else
+		{
+			check(FMath::IsNearlyEqual(SearchIndexAsset.GetToRealTimeFactor(), 1.f));
+		}
+#endif // WITH_EDITOR && DO_CHECK
+
+		PoseIdx = Database->GetPoseIndexFromTime(RealTime, SearchIndexAsset);
+		AssetTime = NormalizedTime;
 	}
 	else
 	{
