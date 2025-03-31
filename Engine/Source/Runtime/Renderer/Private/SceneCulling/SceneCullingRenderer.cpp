@@ -244,7 +244,7 @@ void FSceneInstanceCullingQuery::Dispatch(FRDGBuilder& GraphBuilder, bool bInAll
 		{
 			ComputeResult();
 		},
-		nullptr, TArray<UE::Tasks::FTask>{ UpdateTaskHandle }, UE::Tasks::ETaskPriority::Normal, bAllowAsync);
+		nullptr, TArray<UE::Tasks::FTask>{ UpdateTaskHandle }, UE::Tasks::ETaskPriority::High, bAllowAsync);
 	}
 }
 

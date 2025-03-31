@@ -525,7 +525,7 @@ namespace RayTracing
 					Page = NextPage;
 				}
 				check(ExpectedMaxVisibleCommands <= TaskVisibleShaderBindings->Max());
-			}));
+			}, UE::Tasks::ETaskPriority::High));
 	};
 
 	FDynamicRayTracingInstancesContext::FDynamicRayTracingInstancesContext(FScene& Scene, FViewInfo& InView, FSceneRenderingBulkObjectAllocator& InBulkAllocator, const FSceneOptions& InSceneOptions)

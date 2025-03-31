@@ -1875,7 +1875,8 @@ void FRDGBuilder::Execute()
 			AddSetupTask([this, QueryBatchData = RHICmdList.GetQueryBatchData(RQT_AbsoluteTime)]
 			{
 				SetupParallelExecute(QueryBatchData);
-			});
+
+			}, TaskPriority);
 		}
 
 		UE::Tasks::FTask AllocatePooledBuffersTask;
