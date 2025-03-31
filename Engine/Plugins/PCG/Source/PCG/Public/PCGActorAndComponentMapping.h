@@ -199,7 +199,7 @@ private:
 	void OnActorDeleted_Internal(AActor* InActor, bool bShouldDirty);
 	void OnLandscapeChanged(ALandscapeProxy* InLandscape, const FLandscapeProxyComponentDataChangedParams& InChangeParams);
 	void OnLevelInstancesUpdated(const TArray<ILevelInstanceInterface*>& InLevelInstances);
-	void OnLevelInstanceEditCancelled(ILevelInstanceInterface* InLevelInstance);
+	void OnLevelInstanceEditCancelled(ILevelInstanceInterface* InLevelInstance, bool bInHasDiscardedChanges);
 	void ApplyLandscapeChanges(ALandscapeProxy* InLandscape);
 	void OnObjectModified(UObject* InObject);
 	void OnObjectPropertyChanged(UObject* InObject, FPropertyChangedEvent& InEvent);

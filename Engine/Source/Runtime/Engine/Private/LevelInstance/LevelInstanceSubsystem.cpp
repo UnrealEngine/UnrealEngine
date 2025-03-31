@@ -2769,7 +2769,7 @@ bool ULevelInstanceSubsystem::CommitLevelInstanceInternal(TUniquePtr<FLevelInsta
 	else
 	{
 		LevelInstance = GetLevelInstance(LevelInstanceID);
-		LevelInstanceEditCancelled.Broadcast(LevelInstance);
+		LevelInstanceEditCancelled.Broadcast(LevelInstance, /*bHasDiscardedChanges=*/!PackagesToSave.IsEmpty());
 	}
 
 	GEngine->BroadcastLevelActorListChanged();

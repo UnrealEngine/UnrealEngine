@@ -1376,9 +1376,12 @@ void FPCGActorAndComponentMapping::OnLevelInstancesUpdated(const TArray<ILevelIn
 	}
 }
 
-void FPCGActorAndComponentMapping::OnLevelInstanceEditCancelled(ILevelInstanceInterface* InLevelInstance)
+void FPCGActorAndComponentMapping::OnLevelInstanceEditCancelled(ILevelInstanceInterface* InLevelInstance, bool bInHasDiscardedChanges)
 {
-	OnActorAdded(Cast<AActor>(InLevelInstance));
+	if (bInHasDiscardedChanges)
+	{
+		OnActorAdded(Cast<AActor>(InLevelInstance));
+	}
 }
 
 void FPCGActorAndComponentMapping::OnActorLoaded(AActor& InActor)

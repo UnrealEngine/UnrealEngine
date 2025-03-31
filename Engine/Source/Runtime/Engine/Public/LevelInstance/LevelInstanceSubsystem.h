@@ -169,7 +169,7 @@ public:
 	DECLARE_EVENT_OneParam(ULevelInstanceSubsystem, FLevelInstancesUpdated, const TArray<ILevelInstanceInterface*>&);
 	FLevelInstancesUpdated& OnLevelInstancesUpdated() { return LevelInstancesUpdatedEvent; }
 
-	DECLARE_EVENT_OneParam(ULevelInstanceSubsystem, FLevelInstanceEditCancelled, ILevelInstanceInterface*);
+	DECLARE_EVENT_TwoParams(ULevelInstanceSubsystem, FLevelInstanceEditCancelled, ILevelInstanceInterface*, bool);
 	FLevelInstanceEditCancelled& OnLevelInstanceEditCancelled() { return LevelInstanceEditCancelled; }
 
 	static ENGINE_API void ResetLoadersForWorldAsset(const FString& WorldAsset);
