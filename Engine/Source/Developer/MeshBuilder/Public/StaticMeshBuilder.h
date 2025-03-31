@@ -48,6 +48,10 @@ private:
 
 namespace UE::Private::StaticMeshBuilder
 {
+	MESHBUILDER_API int64 RequiredMemoryBuildVertexBuffer(
+		const FMeshDescription& MeshDescription
+	);
+
 	MESHBUILDER_API void BuildVertexBuffer(
 		UStaticMesh* StaticMesh,
 		const FMeshDescription& MeshDescription,

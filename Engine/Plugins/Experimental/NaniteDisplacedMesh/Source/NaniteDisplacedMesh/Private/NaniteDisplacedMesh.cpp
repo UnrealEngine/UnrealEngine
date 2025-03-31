@@ -45,6 +45,13 @@ namespace UE::NaniteDisplacedMesh::Private
 		TEXT(" 2: Restrict to writable folders only\n")
 		TEXT(" 3: Restrict to writable and visible folders. (Default)")
 	);
+
+	
+	static TAutoConsoleVariable<bool> CVarNaniteDisplacedMeshEstimate(
+		TEXT("r.CookMemory.NaniteDisplacedMeshEstimate"), true,
+		TEXT("Enable memory estimates for nanite displaced mesh asset cooks"),
+		ECVF_ReadOnly
+	); 
 }
 
 class FNaniteDisplacedMeshAsyncBuildWorker : public FNonAbandonableTask
@@ -207,6 +214,12 @@ FNaniteBuildAsyncCacheTask::FNaniteBuildAsyncCacheTask(
 	}
 }
 
+static FStaticMeshSourceModel& GetBaseMeshSourceModel(UStaticMesh& BaseMesh)
+{
+	const bool bHasHiResSourceModel = BaseMesh.IsHiResMeshDescriptionValid();
+	return bHasHiResSourceModel ? BaseMesh.GetHiResSourceModel() : BaseMesh.GetSourceModel(0);
+}
+
 void FNaniteDisplacedMeshAsyncBuildWorker::DoWork()
 {
 	using namespace UE::DerivedData;
@@ -300,8 +313,23 @@ void FNaniteBuildAsyncCacheTask::BeginCache(const FIoHash& InKeyHash)
 		FQueuedThreadPool* ThreadPool = FNaniteDisplacedMeshCompilingManager::Get().GetThreadPool();
 		EQueuedWorkPriority BasePriority = FNaniteDisplacedMeshCompilingManager::Get().GetBasePriority(DisplacedMesh);
 
-		// TODO DC Use the default for now but provide a better estimate for memory usage of displacement build.
-		int64 RequiredMemory = -1; // @todo RequiredMemory
+		int64 RequiredMemory = -1;
+
+		if (UE::NaniteDisplacedMesh::Private::CVarNaniteDisplacedMeshEstimate.GetValueOnAnyThread())
+		{
+			UStaticMesh* BaseMesh = Parameters.BaseMesh;
+
+			if (IsValid(BaseMesh) && BaseMesh->IsMeshDescriptionValid(0))
+			{
+				FStaticMeshSourceModel& SourceModel = GetBaseMeshSourceModel(*BaseMesh);
+	
+				FMeshDescription MeshDescription;
+				if (SourceModel.CloneMeshDescription(MeshDescription))
+				{
+					RequiredMemory = UE::Private::StaticMeshBuilder::RequiredMemoryBuildVertexBuffer(MeshDescription);
+				}
+			}
+		}
 
 		check(BuildTask == nullptr);
 		BuildTask = MakeUnique<FNaniteDisplacedMeshAsyncBuildTask>(this, InKeyHash);
@@ -367,12 +395,6 @@ void FNaniteBuildAsyncCacheTask::EndCache(UE::DerivedData::FCacheGetValueRespons
 		// Release execution resource as soon as the task is done
 		ExecutionResource = nullptr;
 	}
-}
-
-static FStaticMeshSourceModel& GetBaseMeshSourceModel(UStaticMesh& BaseMesh)
-{
-	const bool bHasHiResSourceModel = BaseMesh.IsHiResMeshDescriptionValid();
-	return bHasHiResSourceModel ? BaseMesh.GetHiResSourceModel() : BaseMesh.GetSourceModel(0);
 }
 
 bool FNaniteBuildAsyncCacheTask::BuildData(const UE::FSharedString& Name, const UE::DerivedData::FCacheKey& Key)

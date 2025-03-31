@@ -1451,6 +1451,45 @@ bool AreVerticesEqual(const FPendingVertex& Vertex, const FMeshBuildVertexData& 
 	return true;
 }
 
+int64 RequiredMemoryBuildVertexBuffer(const FMeshDescription& MeshDescription)
+{
+	// This code is connected to BuildVertexBuffer::BuildVertexBuffer and aims
+	// to calculate a conservative "high water" memory usage for that function. 
+
+	const int32 NumVertexInstances = MeshDescription.VertexInstances().GetArraySize();
+	
+	// The various TArrays representing: Pos, TX, TY, TZ, Col 
+	const int64 VertexAttributeSize = sizeof(FVector3f) * NumVertexInstances * 5;
+
+	FStaticMeshConstAttributes Attributes(MeshDescription);
+	TVertexInstanceAttributesConstRef<FVector2f> VertexInstanceUVs = Attributes.GetVertexInstanceUVs();
+	const int32 NumTextureCoord = VertexInstanceUVs.IsValid() ? VertexInstanceUVs.GetNumChannels() : 0;
+
+	const int64 UVAttributeSize = sizeof(FVector2f) * NumTextureCoord * NumVertexInstances;
+
+	int64 OutSectionsSize = 0;
+	// Need to iterate as GetElementIDs returns an iterator
+	for (const int32 VertexIndex : MeshDescription.PolygonGroups().GetElementIDs()) {
+		OutSectionsSize += sizeof(FStaticMeshSection);
+	}
+
+	// RemapVerts TArray
+	const int32 ReserveIndicesCount = MeshDescription.Triangles().Num() * 3;
+	const int64 RemapVertsSize = ReserveIndicesCount * sizeof(int32);
+	const int64 OutWedgeMapSize = ReserveIndicesCount * sizeof(int32);
+
+	// SectionIndices TArray
+	int64 OutPerSectionIndicesSize = 0;
+	// Need to iterate as GetElementIDs returns an iterator
+	for (const FTriangleID i : MeshDescription.Triangles().GetElementIDs())
+	{
+		OutPerSectionIndicesSize += sizeof(uint32) * 3;
+	}
+
+	return VertexAttributeSize + UVAttributeSize + OutSectionsSize + RemapVertsSize + OutWedgeMapSize + OutPerSectionIndicesSize;
+}
+
+
 void BuildVertexBuffer(
 	UStaticMesh* StaticMesh,
 	const FMeshDescription& MeshDescription,
