@@ -254,7 +254,7 @@ void FVertexBrushSculptPropertiesDetails::CustomizeDetails(IDetailLayoutBuilder&
 	UMeshVertexSculptTool* Tool = BrushProperties->Tool.Get();
 	TargetTool = Tool;
 
-	const TSet<UMeshSculptToolBase::FBrushTypeInfo> BrushTypeInfos = Tool->GetRegisteredPrimaryBrushTypes();
+	const TSet<UMeshSculptToolBase::FBrushTypeInfo> BrushTypeInfos = Tool->GetAvailableBrushTypes();
 	int32 CurrentBrushType = (int32)BrushProperties->PrimaryBrushID;
 	int32 CurrentBrushTypeIndex = 0;
 

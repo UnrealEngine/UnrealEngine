@@ -334,6 +334,9 @@ public:
 	virtual void SetActiveFalloffType(int32 Identifier);
 	virtual void SetRegionFilterType(int32 Identifier);
 
+	// retrieves a set of FBrushTypeInfos representing the brushes currently available to be enabled
+	virtual TSet<UMeshSculptToolBase::FBrushTypeInfo> GetAvailableBrushTypes() { return GetRegisteredPrimaryBrushTypes(); };
+
 	void SetDefaultPrimaryBrushID(int32 InPrimaryBrushID);
 
 	bool CanUpdateBrushType() const;
