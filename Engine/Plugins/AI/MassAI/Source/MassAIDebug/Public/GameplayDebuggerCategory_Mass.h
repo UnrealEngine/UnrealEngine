@@ -43,6 +43,14 @@ protected:
 	void OnToggleNearEntityOverview() { bShowNearEntityOverview = !bShowNearEntityOverview; }
 	void OnToggleNearEntityAvoidance() { bShowNearEntityAvoidance = !bShowNearEntityAvoidance; }
 	void OnToggleNearEntityPath() { bShowNearEntityPath = !bShowNearEntityPath; }
+	void OnToggleEntityLookAt() 
+	{ 
+		bShowEntityLookAt = !bShowEntityLookAt; 
+	}
+	void OnToggleEntityDescription() 
+	{ 
+		bShowEntityDescription = !bShowEntityDescription; 
+	}
 	void OnToggleDebugLocalEntityManager();
 	void OnIncreaseSearchRange();
 	void OnDecreaseSearchRange();
@@ -69,6 +77,8 @@ protected:
 	bool bShowNearEntityOverview;
 	bool bShowNearEntityAvoidance;
 	bool bShowNearEntityPath;
+	bool bShowEntityLookAt;
+	bool bShowEntityDescription;
 	bool bMarkEntityBeingDebugged;
 	bool bDebugLocalEntityManager;
 	bool bShowViewers;
@@ -99,6 +109,8 @@ protected:
 	static FOnConsoleCommandBroadcastDelegate OnToggleNearEntityOverviewBroadcast;
 	static FOnConsoleCommandBroadcastDelegate OnToggleNearEntityAvoidanceBroadcast;
 	static FOnConsoleCommandBroadcastDelegate OnToggleNearEntityPathBroadcast; 	
+	static FOnConsoleCommandBroadcastDelegate OnToggleEntityLookAtBroadcast;
+	static FOnConsoleCommandBroadcastDelegate OnToggleEntityDescriptionBroadcast;
 	static FOnConsoleCommandBroadcastDelegate OnToggleDebugLocalEntityManagerBroadcast; 	
 	static FOnConsoleCommandBroadcastDelegate OnTogglePickedActorAsViewerBroadcast;
 	static FOnConsoleCommandBroadcastDelegate OnToggleDrawViewersBroadcast;
