@@ -47,7 +47,13 @@ struct FScopedSceneLock_Chaos
 
 	ENGINE_API void Release();
 
-private:
+protected:
+
+	FScopedSceneLock_Chaos(EPhysicsInterfaceScopedLockType InLockType) : Solver(nullptr), LockType(InLockType)
+	{
+	}
+	
+	void LockSceneForConstraint(FPhysicsConstraintHandle const* InConstraintHandle);
 
 	ENGINE_API void LockScene();
 	ENGINE_API void UnlockScene();
@@ -61,8 +67,8 @@ private:
 	Chaos::FPBDRigidsSolver* Solver;
 	EPhysicsInterfaceScopedLockType LockType;
 
-protected:
 	EPhysicsInterfaceScopedThreadContext ThreadContext = EPhysicsInterfaceScopedThreadContext::External;
+
 };
 
 struct UE_INTERNAL FScopedSceneLockWithContext_Chaos : FScopedSceneLock_Chaos

@@ -85,18 +85,7 @@ FScopedSceneLock_Chaos::FScopedSceneLock_Chaos(FPhysicsConstraintHandle const* I
 	: Solver(nullptr),
 	LockType(InLockType)
 {
-	if (InConstraintHandle)
-	{
-		FChaosScene* Scene = GetSceneForActor(InConstraintHandle);
-		Solver = Scene ? Scene->GetSolver() : nullptr;
-	}
-#if CHAOS_CHECKED
-	if (!Solver)
-	{
-		UE_LOG(LogPhysics, Warning, TEXT("Failed to find Scene for constraint. Skipping lock"));
-	}
-#endif
-	LockScene();
+	LockSceneForConstraint(InConstraintHandle);
 }
 
 FScopedSceneLock_Chaos::FScopedSceneLock_Chaos(USkeletalMeshComponent* InSkelMeshComp, EPhysicsInterfaceScopedLockType InLockType)
@@ -274,13 +263,35 @@ Chaos::FPhysSceneLock* FScopedSceneLock_Chaos::GetSolverLock(Chaos::FPBDRigidsSo
 #endif
 }
 
-FScopedSceneLockWithContext_Chaos::FScopedSceneLockWithContext_Chaos(const FPhysicsActorHandle& InActorHandle, EPhysicsInterfaceScopedLockType InLockType, EPhysicsInterfaceScopedThreadContext InThreadContext) : FScopedSceneLock_Chaos(InActorHandle, InLockType)
+void FScopedSceneLock_Chaos::LockSceneForConstraint(FPhysicsConstraintHandle const* InConstraintHandle)
 {
-	ThreadContext = InThreadContext;
+	if (InConstraintHandle)
+	{
+		FChaosScene* Scene = GetSceneForActor(InConstraintHandle);
+		Solver = Scene ? Scene->GetSolver() : nullptr;
+	}
+#if CHAOS_CHECKED
+	if (!Solver)
+	{
+		UE_LOG(LogPhysics, Warning, TEXT("Failed to find Scene for constraint. Skipping lock"));
+	}
+#endif
+	LockScene();
 }
 
-
-FScopedSceneLockWithContext_Chaos::FScopedSceneLockWithContext_Chaos(FPhysicsConstraintHandle const* InConstraintHandle, EPhysicsInterfaceScopedLockType InLockType, EPhysicsInterfaceScopedThreadContext InThreadContext) : FScopedSceneLock_Chaos(InConstraintHandle, InLockType)
+FScopedSceneLockWithContext_Chaos::FScopedSceneLockWithContext_Chaos(const FPhysicsActorHandle& InActorHandle, EPhysicsInterfaceScopedLockType InLockType, EPhysicsInterfaceScopedThreadContext InThreadContext)
+	: FScopedSceneLock_Chaos(InLockType)
 {
 	ThreadContext = InThreadContext;
+
+	Solver = GetSolverForActor(InActorHandle);
+	LockScene();
+}
+
+FScopedSceneLockWithContext_Chaos::FScopedSceneLockWithContext_Chaos(FPhysicsConstraintHandle const* InConstraintHandle, EPhysicsInterfaceScopedLockType InLockType, EPhysicsInterfaceScopedThreadContext InThreadContext)
+	: FScopedSceneLock_Chaos(InLockType)
+{
+	ThreadContext = InThreadContext;
+
+	LockSceneForConstraint(InConstraintHandle);
 }
