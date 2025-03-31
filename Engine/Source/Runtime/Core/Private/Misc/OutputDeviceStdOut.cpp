@@ -4,6 +4,7 @@
 
 #include "CoreGlobals.h"
 #include "Logging/StructuredLog.h"
+#include "Logging/StructuredLogFormat.h"
 #include "Misc/AsciiSet.h"
 #include "Misc/CommandLine.h"
 #include "Misc/DateTime.h"
@@ -291,8 +292,6 @@ FORCENOINLINE void FOutputDeviceStdOutput::SerializeRecordAsJson(const UE::FLogR
 	{
 		TUtf8StringBuilder<512> Format;
 		AddFormatPrefix(Format, bShowCategory, bShowVerbosity);
-		Format.Append(Record.GetFormat());
-		Writer.AddString(ANSITEXTVIEW("format"), Format);
 
 		Writer.BeginObject(ANSITEXTVIEW("properties"));
 		AddMessageFields(Writer, Record.GetCategory(), Record.GetVerbosity(), bShowCategory, bShowVerbosity);
@@ -304,11 +303,10 @@ FORCENOINLINE void FOutputDeviceStdOutput::SerializeRecordAsJson(const UE::FLogR
 		{
 			Writer.AddString(ANSITEXTVIEW("_key"), TextKey);
 		}
-		for (const FCbField& Field : Record.GetFields())
-		{
-			Writer.AddField(Field.GetName(), Field);
-		}
+		ConvertToCommonLog(Format, Writer, Record.GetTemplate(), Record.GetFields().CreateIterator());
 		Writer.EndObject();
+
+		Writer.AddString(ANSITEXTVIEW("format"), Format);
 	}
 	Writer.EndObject();
 
