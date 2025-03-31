@@ -434,6 +434,14 @@ public:
 	CHAOS_API TArray<FName> GroupNames() const;
 
 	/**
+	* Whether the collection is ampty ( no group / no attributes ) 
+	*/
+	CHAOS_API bool IsEmpty() const
+	{
+		return GroupInfo.IsEmpty() && Map.IsEmpty();
+	}
+
+	/**
 	* Check for the existence of a attribute
 	* @param Name - The name of the attribute
 	* @param Group - The group that manages the attribute
