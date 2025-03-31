@@ -544,6 +544,8 @@ namespace uba
 
 		if (SymInitializeW(processHandle, searchPathString.data, FALSE))
 		{
+			SymSetOptions(SYMOPT_LOAD_LINES);
+
 			for (auto& mod : modules)
 			{
 				if (mod.name.empty())
