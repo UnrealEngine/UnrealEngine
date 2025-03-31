@@ -208,7 +208,7 @@ void UAnimNextWorldSubsystem::UnregisterHandle(UE::AnimNext::FModuleHandle& InOu
 	{
 		FWriteScopeLock InstancesLockScope(InstancesLock);
 		FAnimNextModuleInstance& Instance = Instances.Get(InOutHandle);
-		FModuleWriteGuard Guard(&Instance);
+
 #if UE_ENABLE_DEBUG_DRAWING
 		// Remove debug drawing immediately as the renderer will need to know about this before EOF
 		Instance.DebugDraw->RemovePrimitive();
