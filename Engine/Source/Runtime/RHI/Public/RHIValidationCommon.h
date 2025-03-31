@@ -311,8 +311,8 @@ namespace RHIValidation
 		FORCEINLINE bool IsAcquired() const { return Status == EStatus::Acquired; }
 		FORCEINLINE bool IsDiscarded() const { return Status == EStatus::Discarded; }
 
-		void Acquire(FResource* Resource, void* CreateTrace);
-		void Discard(FResource* Resource, void* CreateTrace, ERHIPipeline DiscardPipelines);
+		void Acquire(FResource* Resource, void* CreateTrace, ERHIPipeline ExecutingPipeline);
+		void Discard(FResource* Resource, void* CreateTrace, ERHIPipeline DiscardPipelines, ERHIPipeline ExecutingPipeline);
 
 		static void AliasingOverlap(FResource* ResourceBefore, FResource* ResourceAfter, void* CreateTrace);
 	};
