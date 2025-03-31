@@ -517,7 +517,7 @@ ENavigationToolItemFlags FNavigationToolView::GetViewItemFlags(const FNavigation
 	}
 
 	FNavigationToolViewSaveState* const ViewSaveState = Provider->GetViewSaveState(*Tool, ToolViewId);
-	if (!ensure(ViewSaveState))
+	if (!ViewSaveState)
 	{
 		return ENavigationToolItemFlags::None;
 	}
