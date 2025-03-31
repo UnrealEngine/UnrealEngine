@@ -3,6 +3,7 @@
 #pragma once
 
 #include "SMetaHumanCharacterEditorToolView.h"
+#include "SAssetView.h"
 
 class SMetaHumanCharacterEditorBlendToolPanel;
 class UMetaHumanCharacterEditorMeshBlendTool;
@@ -26,6 +27,8 @@ public:
 	/** Called when an item is deleted in the blend tool panel. */
 	void OnBlendToolItemDeleted(int32 InItemIndex);
 
+	/** Called when an item is double clicked in the presets of the blend tool panel. */
+	void OnBlendToolItemsActivated(TArrayView<const FContentBrowserItem> /*ActivatedItems*/, EAssetTypeActivationMethod::Type /*ActivationMethod*/);
 
 protected:
 	//~ Begin SMetaHumanCharacterEditorToolView interface

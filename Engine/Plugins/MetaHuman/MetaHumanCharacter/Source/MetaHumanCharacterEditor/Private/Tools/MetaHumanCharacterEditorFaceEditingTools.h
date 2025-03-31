@@ -196,6 +196,7 @@ public:
 	virtual void Setup() override;
 	virtual void AddMetaHumanCharacterPreset(class UMetaHumanCharacter* InCharacterPreset, int32 InItemIndex) override;
 	virtual void RemoveMetaHumanCharacterPreset(int32 InItemIndex) override;
+	virtual void BlendToMetaHumanCharacterPreset(UMetaHumanCharacter* InCharacterPreset) override;
 	//~End UMetaHumanCharacterEditorMeshBlendTool interface
 
 protected:
@@ -213,5 +214,5 @@ protected:
 
 private:
 	/** Holds the face states of the presets. */
-	TArray<TSharedPtr<FMetaHumanCharacterIdentity::FState>> PresetStates;
+	TArray<TSharedPtr<const FMetaHumanCharacterIdentity::FState>> PresetStates;
 };

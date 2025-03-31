@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "SAssetView.h"
 #include "Widgets/SCompoundWidget.h"
 
 struct FAssetData;
@@ -91,6 +92,9 @@ public:
 		/** Called when panel's thumbnails is deleted. */
 		SLATE_EVENT(FMetaHumanCharacterOnItemDeleted, OnItemDeleted)
 
+		/** Called when an items is double-clicked */
+		SLATE_EVENT(FOnContentBrowserItemsActivated, OnItemsActivated)
+
 	SLATE_END_ARGS()
 
 	/** Constructs the widget. */
@@ -98,6 +102,9 @@ public:
 	
 	/** Gets the array of current blendable items displayed by this panel. */
 	TArray<FAssetData> GetBlendableItems() const;
+
+	/** The delegate to execute when an item is double clicked in this widget. */
+	FOnContentBrowserItemsActivated OnItemsActivatedDelegate;
 
 private:
 	/** The array of available thumbnails in this panel. */

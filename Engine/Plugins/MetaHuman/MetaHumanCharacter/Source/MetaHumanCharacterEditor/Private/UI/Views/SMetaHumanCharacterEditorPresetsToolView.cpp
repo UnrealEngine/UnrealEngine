@@ -117,7 +117,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorPresetsToolView::CreatePresetsToolV
 			.Padding(0.f, 2.f)
 			[
 				SAssignNew(PresetsView, SMetaHumanCharacterEditorPresetsView)
-				.AdditionalPresetPaths({TEXT("/Game")})				
+				.AdditionalPresetPaths({TEXT("/Game")})
 			]
 		];
 

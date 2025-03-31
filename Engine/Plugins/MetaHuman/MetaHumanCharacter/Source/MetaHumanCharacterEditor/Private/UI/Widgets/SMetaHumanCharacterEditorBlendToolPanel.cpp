@@ -23,7 +23,7 @@ void SMetaHumanCharacterEditorBlendToolThumbnail::Construct(const FArguments& In
 {
 	OnItemDroppedDelegate = InArgs._OnItemDropped;
 	OnItemDeletedDelegate = InArgs._OnItemDeleted;
-
+	
 	ItemIndex = InItemIndex;
 
 	DefaultBrush = FMetaHumanCharacterEditorStyle::Get().GetBrush("MetaHumanCharacterEditorTools.Rounded.DefaultBrush");
@@ -180,6 +180,8 @@ FReply SMetaHumanCharacterEditorBlendToolThumbnail::OnDeleteButtonClicked()
 
 void SMetaHumanCharacterEditorBlendToolPanel::Construct(const FArguments& InArgs)
 {
+	OnItemsActivatedDelegate = InArgs._OnItemsActivated;
+
 	const auto CreateBlendToolThumbnail = [this, InArgs](int32 InItemIndex)
 		{ 
 			const TSharedRef<SMetaHumanCharacterEditorBlendToolThumbnail> BlendToolThumbnail =
@@ -265,6 +267,7 @@ void SMetaHumanCharacterEditorBlendToolPanel::Construct(const FArguments& InArgs
 			[
 				SNew(SMetaHumanCharacterEditorPresetsView)
 				.AdditionalPresetPaths({ TEXT("/Game") })
+				.OnItemsActivated(OnItemsActivatedDelegate)
 			]
 		];
 }

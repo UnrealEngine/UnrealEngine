@@ -64,11 +64,34 @@ void SMetaHumanCharacterEditorBlendToolView::OnBlendToolItemDropped(const FGeome
 
 void SMetaHumanCharacterEditorBlendToolView::OnBlendToolItemDeleted(int32 InItemIndex)
 {
-	// TODO: implementing the logic to work when an item is dropped in the blend tool
 	UMetaHumanCharacterEditorMeshBlendTool* BlendTool = Cast<UMetaHumanCharacterEditorMeshBlendTool>(Tool);
 	if (BlendTool)
 	{
 		BlendTool->RemoveMetaHumanCharacterPreset(InItemIndex);
+	}
+}
+
+void SMetaHumanCharacterEditorBlendToolView::OnBlendToolItemsActivated(TArrayView<const FContentBrowserItem> ActivatedItems, EAssetTypeActivationMethod::Type ActivationMethod)
+{
+	if (ActivationMethod != EAssetTypeActivationMethod::Type::DoubleClicked)
+	{
+		return;
+	}
+
+	UMetaHumanCharacterEditorMeshBlendTool* BlendTool = Cast<UMetaHumanCharacterEditorMeshBlendTool>(Tool);
+	if (BlendTool)
+	{
+		for (const FContentBrowserItem& BrowserItem : ActivatedItems)
+		{
+			FAssetData AssetData;
+			if (BrowserItem.Legacy_TryGetAssetData(AssetData))
+			{
+				if (UMetaHumanCharacter* Character = Cast<UMetaHumanCharacter>(AssetData.GetAsset()))
+				{
+					BlendTool->BlendToMetaHumanCharacterPreset(Character);
+				}
+			}
+		}
 	}
 }
 
@@ -102,6 +125,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorHeadBlendToolView::CreateBlendToolV
 				SAssignNew(BlendToolPanel, SMetaHumanCharacterEditorBlendToolPanel)
 				.OnItemDropped(this, &SMetaHumanCharacterEditorBlendToolView::OnBlendToolItemDropped)
 				.OnItemDeleted(this, &SMetaHumanCharacterEditorBlendToolView::OnBlendToolItemDeleted)
+				.OnItemsActivated(this, &SMetaHumanCharacterEditorBlendToolView::OnBlendToolItemsActivated)
 			]
 
 			// Blend all regions check box section
@@ -163,6 +187,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorBodyBlendToolView::CreateBlendToolV
 				SAssignNew(BlendToolPanel, SMetaHumanCharacterEditorBlendToolPanel)
 				.OnItemDropped(this, &SMetaHumanCharacterEditorBlendToolView::OnBlendToolItemDropped)
 				.OnItemDeleted(this, &SMetaHumanCharacterEditorBlendToolView::OnBlendToolItemDeleted)
+				.OnItemsActivated(this, &SMetaHumanCharacterEditorBlendToolView::OnBlendToolItemsActivated)
 			]
 
 			// Blend all regions check box section

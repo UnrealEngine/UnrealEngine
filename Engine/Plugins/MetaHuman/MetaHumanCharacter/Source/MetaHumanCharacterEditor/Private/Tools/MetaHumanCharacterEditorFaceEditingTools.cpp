@@ -658,7 +658,7 @@ const FText UMetaHumanCharacterEditorFaceBlendTool::GetCommandChangeDescription(
 }
 
 const FText UMetaHumanCharacterEditorFaceBlendTool::GetCommandChangeIntermediateDescription() const
-{
+{ 
 	return LOCTEXT("FaceBlendToolIntermediateCommandChange", "Move Face Blend Manipulator");
 }
 
@@ -672,7 +672,7 @@ TArray<FVector3f> UMetaHumanCharacterEditorFaceBlendTool::BlendPresets(int32 InM
 {
 	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterEditorSubsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
 	const int GizmoIndex = BlendProperties->bBlendAllRegions ? INDEX_NONE : InManipulatorIndex;
-	TSharedRef<FMetaHumanCharacterIdentity::FState> BeginDragState = Cast<UFaceStateChangeTransactor>(MeshStateChangeTransactor.GetObject())->GetBeginDragState();	
+	TSharedRef<const FMetaHumanCharacterIdentity::FState> BeginDragState = Cast<UFaceStateChangeTransactor>(MeshStateChangeTransactor.GetObject())->GetBeginDragState();	
 	const UMetaHumanCharacterEditorFaceBlendToolProperties* FaceBlendProperties = Cast<UMetaHumanCharacterEditorFaceBlendToolProperties>(BlendProperties);
 	return MetaHumanCharacterEditorSubsystem->BlendFaceRegion(MetaHumanCharacter, GizmoIndex, BeginDragState, PresetStates, Weights, FaceBlendProperties->BlendOptions, FaceBlendProperties->bBlendSymmetrically);
 }
@@ -695,6 +695,23 @@ void UMetaHumanCharacterEditorFaceBlendTool::RemoveMetaHumanCharacterPreset(int3
 	{
 		PresetStates[InItemIndex].Reset();
 	}
+}
+
+void UMetaHumanCharacterEditorFaceBlendTool::BlendToMetaHumanCharacterPreset(UMetaHumanCharacter* InCharacterPreset)
+{
+	MeshStateChangeTransactor->StoreBeginDragState(MetaHumanCharacter);
+
+	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterEditorSubsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
+	const UMetaHumanCharacterEditorFaceBlendToolProperties* FaceBlendProperties = Cast<UMetaHumanCharacterEditorFaceBlendToolProperties>(BlendProperties);
+	TSharedPtr<const FMetaHumanCharacterIdentity::FState> InitState = MetaHumanCharacterEditorSubsystem->CopyFaceState(MetaHumanCharacter);
+	TSharedPtr<FMetaHumanCharacterIdentity::FState> State = MetaHumanCharacterEditorSubsystem->CopyFaceState(MetaHumanCharacter);
+	State->Deserialize(InCharacterPreset->GetFaceStateData());
+	TArray<TSharedPtr<const FMetaHumanCharacterIdentity::FState>> States = { State };
+	TArray<float> Weights = { 1.0f };
+	TArray<FVector3f> ManipulatorPositions = MetaHumanCharacterEditorSubsystem->BlendFaceRegion(MetaHumanCharacter, -1, InitState, States, Weights, FaceBlendProperties->BlendOptions, /*bInBlendSymmetrically*/ true);
+	UpdateManipulatorPositions(ManipulatorPositions);
+
+	MeshStateChangeTransactor->CommitEndDragState(GetToolManager(), MetaHumanCharacter, GetCommandChangeIntermediateDescription());
 }
 
 #undef LOCTEXT_NAMESPACE

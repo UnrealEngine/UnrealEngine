@@ -26,6 +26,7 @@ void SMetaHumanCharacterEditorPresetsView::Construct(const FArguments& InArgs)
 	AdditionalPresetClasses = InArgs._AdditionalPresetClasses;
 	AdditionalPresetPaths = InArgs._AdditionalPresetPaths;
 	OnSelectionChangedDelegate = InArgs._OnSelectionChanged;
+	OnItemsActivatedDelegate = InArgs._OnItemsActivated;
 
 	PopulatePresetPaths();
 
@@ -201,7 +202,7 @@ void SMetaHumanCharacterEditorPresetsView::MakePresetView()
 					SAssignNew(NewAssetView, SAssetView)
 					.CanShowFolders(false)
 					.AllowDragging(true)
-					.SelectionMode(ESelectionMode::SingleToggle)
+					.SelectionMode(ESelectionMode::Single)
 					.InitialViewType(EAssetViewType::Tile)
 					.InitialThumbnailSize(EThumbnailSize::Medium)
 					.FilterRecursivelyWithBackendFilter(true)
@@ -215,6 +216,7 @@ void SMetaHumanCharacterEditorPresetsView::MakePresetView()
 					.ThumbnailLabel(EThumbnailLabel::AssetName)
 					.InitialCategoryFilter(EContentBrowserItemCategoryFilter::IncludeAll)
 					.OnItemSelectionChanged(this, &SMetaHumanCharacterEditorPresetsView::OnItemSelectionChanged)
+					.OnItemsActivated(this, &SMetaHumanCharacterEditorPresetsView::OnItemsActivated)
 					.Visibility_Lambda([ArrowButton]()
 					{
 						return ArrowButton->IsExpanded() ? EVisibility::Visible : EVisibility::Collapsed;
@@ -338,6 +340,19 @@ void SMetaHumanCharacterEditorPresetsView::OnItemSelectionChanged(const FContent
 	}
 
 	OnSelectionChangedDelegate.ExecuteIfBound(InSelectedItem, InSelectInfo);
+}
+
+void SMetaHumanCharacterEditorPresetsView::OnItemsActivated(TArrayView<const FContentBrowserItem> ActivatedItems, EAssetTypeActivationMethod::Type ActivationMethod)
+{
+	if (ActivationMethod != EAssetTypeActivationMethod::Type::DoubleClicked)
+	{
+		return;
+	}
+	if (ActivatedItems.Num() != 1)
+	{
+		return;
+	}
+	OnItemsActivatedDelegate.ExecuteIfBound(ActivatedItems, ActivationMethod);
 }
 
 TArray<FTopLevelAssetPath> SMetaHumanCharacterEditorPresetsView::GetAllowedClassPaths() const

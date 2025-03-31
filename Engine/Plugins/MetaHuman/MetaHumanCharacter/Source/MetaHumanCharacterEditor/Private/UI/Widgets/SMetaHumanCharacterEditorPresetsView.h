@@ -29,6 +29,9 @@ public:
 		/** Called when item selection has changed. */
 		SLATE_EVENT(FOnContentBrowserItemSelectionChanged, OnSelectionChanged)
 
+		/** Called when item have been activated. */
+		SLATE_EVENT(FOnContentBrowserItemsActivated, OnItemsActivated)
+
 	SLATE_END_ARGS()
 
 	/** Constructs the widget. */
@@ -56,6 +59,9 @@ private:
 	/** Called when the item selection of and asset view has changed. */
 	void OnItemSelectionChanged(const FContentBrowserItem& InSelectedItem, ESelectInfo::Type InSelectInfo);
 
+	/** Called when the item selection has been activated. */
+	void OnItemsActivated(TArrayView<const FContentBrowserItem> ActivatedItems, EAssetTypeActivationMethod::Type ActivationMethod);
+
 	/** Gets the allowed classes the asset views will display assets from. */
 	TArray<FTopLevelAssetPath> GetAllowedClassPaths() const;
 
@@ -64,6 +70,9 @@ private:
 
 	/** The delegate to execute when item selection has changed. */
 	FOnContentBrowserItemSelectionChanged OnSelectionChangedDelegate;
+
+	/** The delegate to execute when items have been activated. */
+	FOnContentBrowserItemsActivated OnItemsActivatedDelegate;
 
 	/** Reference to the search box used for filtering assets. */
 	TSharedPtr<SSearchBox> SearchBox;

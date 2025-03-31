@@ -138,6 +138,9 @@ protected:
 
 	// Holds the movement starting from begin drag
 	FVector3f BeginDragMoveDelta = FVector3f::ZeroVector;
+
+	/** Delegate handle for the state change */
+	FDelegateHandle DelegateHandle;
 };
 
 UCLASS()
@@ -161,6 +164,7 @@ public:
 
 	virtual void AddMetaHumanCharacterPreset(UMetaHumanCharacter* InCharacterPreset, int32 InItemIndex) PURE_VIRTUAL(UMetaHumanCharacterEditorMeshBlendTool::AddMetaHumanCharacterPreset,);
 	virtual void RemoveMetaHumanCharacterPreset(int32 InItemIndex) PURE_VIRTUAL(UMetaHumanCharacterEditorMeshBlendTool::RemoveMetaHumanCharacterPreset, );
+	virtual void BlendToMetaHumanCharacterPreset(UMetaHumanCharacter* InCharacterPreset) PURE_VIRTUAL(UMetaHumanCharacterEditorMeshBlendTool::BlendToMetaHumanCharacterPreset);
 
 	//~Begin UMeshSurfacePointTool interface
 	virtual void Setup() override;

@@ -571,4 +571,22 @@ void UMetaHumanCharacterEditorBodyBlendTool::RemoveMetaHumanCharacterPreset(int3
 	}
 }
 
+void UMetaHumanCharacterEditorBodyBlendTool::BlendToMetaHumanCharacterPreset(UMetaHumanCharacter* InCharacterPreset)
+{
+	// set drag state to enable undo of selecting prset
+	MeshStateChangeTransactor->StoreBeginDragState(MetaHumanCharacter);
+
+	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterEditorSubsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
+	UMetaHumanCharacterEditorBodyBlendToolProperties* BlendToolProperties = Cast<UMetaHumanCharacterEditorBodyBlendToolProperties>(BlendProperties);
+	TSharedPtr<const FMetaHumanCharacterBodyIdentity::FState> InitState = MetaHumanCharacterEditorSubsystem->GetBodyState(MetaHumanCharacter);
+	TSharedPtr<FMetaHumanCharacterBodyIdentity::FState> State = MetaHumanCharacterEditorSubsystem->CopyBodyState(MetaHumanCharacter);
+	State->Deserialize(InCharacterPreset->GetBodyStateData());
+	TArray<TSharedPtr<const FMetaHumanCharacterBodyIdentity::FState>> States = { State };
+	TArray<float> Weights = { 1.0f };
+	TArray<FVector3f> ManipulatorPositions = MetaHumanCharacterEditorSubsystem->BlendBodyRegion(MetaHumanCharacter, -1, BlendToolProperties->BlendOptions, InitState, States, Weights);
+	UpdateManipulatorPositions(ManipulatorPositions);
+
+	MeshStateChangeTransactor->CommitEndDragState(GetToolManager(), MetaHumanCharacter, GetCommandChangeIntermediateDescription());
+}
+
 #undef LOCTEXT_NAMESPACE
