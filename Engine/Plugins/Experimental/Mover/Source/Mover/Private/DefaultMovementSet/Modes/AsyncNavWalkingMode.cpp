@@ -17,6 +17,8 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AsyncNavWalkingMode)
 
+static const FName MoveWithoutNavMeshSubstepName = "MoveWithoutNavMesh";
+
 UAsyncNavWalkingMode::UAsyncNavWalkingMode()
 	: bSweepWhileNavWalking(true)
 	, bProjectNavMeshWalking(false)
@@ -250,6 +252,7 @@ void UAsyncNavWalkingMode::SimulationTick_Implementation(const FSimulationTickPa
 					// allow the full move to occur 
 					LocationInProgress = StartingSyncState->GetLocation_WorldSpace() + (ProposedMove.LinearVelocity* DeltaSeconds);
 					RotationInProgress = TargetRotation;
+					MoveRecord.Append(FMovementSubstep(MoveWithoutNavMeshSubstepName, ProposedMove.LinearVelocity * DeltaSeconds, true));
 					break;
 
 				case EOffNavMeshBehavior::DoNotMove:

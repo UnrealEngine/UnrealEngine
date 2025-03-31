@@ -244,7 +244,7 @@ void UNavWalkingMode::SimulationTick_Implementation(const FSimulationTickParams&
 
 				case EOffNavMeshBehavior::MoveWithoutNavMesh:
 					// allow the full move to occur 
-					// TODO: Need to actually move the updated component
+					// TODO: Need to actually move the updated component and add the movement to the move record
 					ensureMsgf(false, TEXT("NavWalkingMode does not yet support MoveWithoutNavMesh"));
 					break;
 
