@@ -35,118 +35,9 @@
 namespace UE::Serialization::Private
 {
 
-template <typename CharType>
-struct TCbJsonWriterConstants;
-
-template <>
-struct TCbJsonWriterConstants<ANSICHAR>
-{
-	static inline const FAnsiStringView LineTerminator = LINE_TERMINATOR_ANSI;
-	static inline const FAnsiStringView Space = ANSITEXTVIEW(" ");
-	static inline const FAnsiStringView Tab = ANSITEXTVIEW("\t");
-
-	static inline const FAnsiStringView Null = ANSITEXTVIEW("null");
-	static inline const FAnsiStringView True = ANSITEXTVIEW("true");
-	static inline const FAnsiStringView False = ANSITEXTVIEW("false");
-
-	static inline const FAnsiStringView EscapeBackslash = ANSITEXTVIEW("\\\\");
-	static inline const FAnsiStringView EscapeDoubleQuote = ANSITEXTVIEW("\\\"");
-	static inline const FAnsiStringView EscapeBell = ANSITEXTVIEW("\\b");
-	static inline const FAnsiStringView EscapeFormFeed = ANSITEXTVIEW("\\f");
-	static inline const FAnsiStringView EscapeLineFeed = ANSITEXTVIEW("\\n");
-	static inline const FAnsiStringView EscapeCarriageReturn = ANSITEXTVIEW("\\r");
-	static inline const FAnsiStringView EscapeTab = ANSITEXTVIEW("\\t");
-
-	static inline const FAnsiStringView FieldId = ANSITEXTVIEW("\"Id\":");
-	static inline const FAnsiStringView FieldName = ANSITEXTVIEW("\"Name\":");
-	static inline const FAnsiStringView FieldData = ANSITEXTVIEW("\"Data\":");
-
-	static inline decltype(auto) FormatEscapeUnicode4 = "\\u%04x";
-	static inline decltype(auto) FormatFloat32 = "%.9g";
-	static inline decltype(auto) FormatFloat64 = "%.17g";
-};
-
-template <>
-struct TCbJsonWriterConstants<WIDECHAR>
-{
-	static inline const FWideStringView LineTerminator = LINE_TERMINATOR;
-	static inline const FWideStringView Space = WIDETEXTVIEW(" ");
-	static inline const FWideStringView Tab = WIDETEXTVIEW("\t");
-
-	static inline const FWideStringView Null = WIDETEXTVIEW("null");
-	static inline const FWideStringView True = WIDETEXTVIEW("true");
-	static inline const FWideStringView False = WIDETEXTVIEW("false");
-
-	static inline const FWideStringView EscapeBackslash = WIDETEXTVIEW("\\\\");
-	static inline const FWideStringView EscapeDoubleQuote = WIDETEXTVIEW("\\\"");
-	static inline const FWideStringView EscapeBell = WIDETEXTVIEW("\\b");
-	static inline const FWideStringView EscapeFormFeed = WIDETEXTVIEW("\\f");
-	static inline const FWideStringView EscapeLineFeed = WIDETEXTVIEW("\\n");
-	static inline const FWideStringView EscapeCarriageReturn = WIDETEXTVIEW("\\r");
-	static inline const FWideStringView EscapeTab = WIDETEXTVIEW("\\t");
-
-	static inline const FWideStringView FieldId = WIDETEXTVIEW("\"Id\":");
-	static inline const FWideStringView FieldName = WIDETEXTVIEW("\"Name\":");
-	static inline const FWideStringView FieldData = WIDETEXTVIEW("\"Data\":");
-
-	static inline decltype(auto) FormatEscapeUnicode4 = WIDETEXT("\\u%04x");
-	static inline decltype(auto) FormatFloat32 = WIDETEXT("%.9g");
-	static inline decltype(auto) FormatFloat64 = WIDETEXT("%.17g");
-};
-
-template <>
-struct TCbJsonWriterConstants<UTF8CHAR> : TCbJsonWriterConstants<ANSICHAR>
-{
-};
-
-template <typename CharType>
-void AppendQuotedJsonString(TStringBuilderBase<CharType>& Builder, FUtf8StringView Value)
-{
-	using FConstants = TCbJsonWriterConstants<CharType>;
-	const FAsciiSet EscapeSet("\\\"\b\f\n\r\t"
-		"\x00\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0a\x0b\x0c\x0d\x0e\x0f"
-		"\x10\x11\x12\x13\x14\x15\x16\x17\x18\x19\x1a\x1b\x1c\x1d\x1e\x1f");
-	Builder << '\"';
-	while (!Value.IsEmpty())
-	{
-		FUtf8StringView Verbatim = FAsciiSet::FindPrefixWithout(Value, EscapeSet);
-		Builder << Verbatim;
-		Value.RightChopInline(Verbatim.Len());
-		FUtf8StringView Escape = FAsciiSet::FindPrefixWith(Value, EscapeSet);
-		for (CharType Char : Escape)
-		{
-			switch (Char)
-			{
-			case '\\': Builder << FConstants::EscapeBackslash; break;
-			case '\"': Builder << FConstants::EscapeDoubleQuote; break;
-			case '\b': Builder << FConstants::EscapeBell; break;
-			case '\f': Builder << FConstants::EscapeFormFeed; break;
-			case '\n': Builder << FConstants::EscapeLineFeed; break;
-			case '\r': Builder << FConstants::EscapeCarriageReturn; break;
-			case '\t': Builder << FConstants::EscapeTab; break;
-			default:
-				Builder.Appendf(FConstants::FormatEscapeUnicode4, uint32(Char));
-				break;
-			}
-		}
-		Value.RightChopInline(Escape.Len());
-	}
-	Builder << '\"';
-}
-
-template void AppendQuotedJsonString<UTF8CHAR>(FUtf8StringBuilderBase& Builder, FUtf8StringView Value);
-template void AppendQuotedJsonString<WIDECHAR>(FWideStringBuilderBase& Builder, FUtf8StringView Value);
-
-} // UE::Serialization::Private
-
-///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-
-namespace UE::Serialization::Private
-{
-
 void LogFieldTooLargeForArrayWarning(uint64 FieldLength)
 {
-	UE_LOG(LogSerialization, Warning, TEXT("Attempting to load a FCbFieldView that has too many entries (%" UINT64_FMT ") to fit in a TArray."), FieldLength);
+	UE_LOG(LogSerialization, Warning, TEXT("Attempting to load a FCbFieldView that has too many entries (%" UINT64_FMT ") to fit in a TArray "), FieldLength);
 }
 
 } // namespace UE::Serialization::Private
@@ -475,9 +366,68 @@ bool LoadFromCompactBinary(FCbFieldView Field, FDateTime& OutValue, FDateTime De
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 template <typename CharType>
+struct TCbJsonWriterConstants;
+
+template <>
+struct TCbJsonWriterConstants<ANSICHAR>
+{
+	static inline const FAnsiStringView LineTerminator = LINE_TERMINATOR_ANSI;
+	static inline const FAnsiStringView Space = ANSITEXTVIEW(" ");
+	static inline const FAnsiStringView Tab = ANSITEXTVIEW("\t");
+
+	static inline const FAnsiStringView Null = ANSITEXTVIEW("null");
+	static inline const FAnsiStringView True = ANSITEXTVIEW("true");
+	static inline const FAnsiStringView False = ANSITEXTVIEW("false");
+
+	static inline const FAnsiStringView EscapeBackslash = ANSITEXTVIEW("\\\\");
+	static inline const FAnsiStringView EscapeDoubleQuote = ANSITEXTVIEW("\\\"");
+	static inline const FAnsiStringView EscapeBell = ANSITEXTVIEW("\\b");
+	static inline const FAnsiStringView EscapeFormFeed = ANSITEXTVIEW("\\f");
+	static inline const FAnsiStringView EscapeLineFeed = ANSITEXTVIEW("\\n");
+	static inline const FAnsiStringView EscapeCarriageReturn = ANSITEXTVIEW("\\r");
+	static inline const FAnsiStringView EscapeTab = ANSITEXTVIEW("\\t");
+
+	static inline const FAnsiStringView FieldId = ANSITEXTVIEW("\"Id\":");
+	static inline const FAnsiStringView FieldName = ANSITEXTVIEW("\"Name\":");
+	static inline const FAnsiStringView FieldData = ANSITEXTVIEW("\"Data\":");
+
+	static inline decltype(auto) FormatEscapeUnicode4 = "\\u%04x";
+	static inline decltype(auto) FormatFloat32 = "%.9g";
+	static inline decltype(auto) FormatFloat64 = "%.17g";
+};
+
+template <>
+struct TCbJsonWriterConstants<WIDECHAR>
+{
+	static inline const FWideStringView LineTerminator = LINE_TERMINATOR;
+	static inline const FWideStringView Space = WIDETEXTVIEW(" ");
+	static inline const FWideStringView Tab = WIDETEXTVIEW("\t");
+
+	static inline const FWideStringView Null = WIDETEXTVIEW("null");
+	static inline const FWideStringView True = WIDETEXTVIEW("true");
+	static inline const FWideStringView False = WIDETEXTVIEW("false");
+
+	static inline const FWideStringView EscapeBackslash = WIDETEXTVIEW("\\\\");
+	static inline const FWideStringView EscapeDoubleQuote = WIDETEXTVIEW("\\\"");
+	static inline const FWideStringView EscapeBell = WIDETEXTVIEW("\\b");
+	static inline const FWideStringView EscapeFormFeed = WIDETEXTVIEW("\\f");
+	static inline const FWideStringView EscapeLineFeed = WIDETEXTVIEW("\\n");
+	static inline const FWideStringView EscapeCarriageReturn = WIDETEXTVIEW("\\r");
+	static inline const FWideStringView EscapeTab = WIDETEXTVIEW("\\t");
+
+	static inline const FWideStringView FieldId = WIDETEXTVIEW("\"Id\":");
+	static inline const FWideStringView FieldName = WIDETEXTVIEW("\"Name\":");
+	static inline const FWideStringView FieldData = WIDETEXTVIEW("\"Data\":");
+
+	static inline decltype(auto) FormatEscapeUnicode4 = WIDETEXT("\\u%04x");
+	static inline decltype(auto) FormatFloat32 = WIDETEXT("%.9g");
+	static inline decltype(auto) FormatFloat64 = WIDETEXT("%.17g");
+};
+
+template <typename CharType, typename ConstantCharType = CharType>
 class TCbJsonWriter
 {
-	using FConstants = UE::Serialization::Private::TCbJsonWriterConstants<CharType>;
+	using FConstants = TCbJsonWriterConstants<ConstantCharType>;
 
 public:
 	explicit TCbJsonWriter(
@@ -643,7 +593,35 @@ private:
 
 	void AppendQuotedString(FUtf8StringView Value)
 	{
-		UE::Serialization::Private::AppendQuotedJsonString(Builder, Value);
+		const FAsciiSet EscapeSet("\\\"\b\f\n\r\t"
+			"\x00\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0a\x0b\x0c\x0d\x0e\x0f"
+			"\x10\x11\x12\x13\x14\x15\x16\x17\x18\x19\x1a\x1b\x1c\x1d\x1e\x1f");
+		Builder << '\"';
+		while (!Value.IsEmpty())
+		{
+			FUtf8StringView Verbatim = FAsciiSet::FindPrefixWithout(Value, EscapeSet);
+			Builder << Verbatim;
+			Value.RightChopInline(Verbatim.Len());
+			FUtf8StringView Escape = FAsciiSet::FindPrefixWith(Value, EscapeSet);
+			for (CharType Char : Escape)
+			{
+				switch (Char)
+				{
+				case '\\': Builder << FConstants::EscapeBackslash; break;
+				case '\"': Builder << FConstants::EscapeDoubleQuote; break;
+				case '\b': Builder << FConstants::EscapeBell; break;
+				case '\f': Builder << FConstants::EscapeFormFeed; break;
+				case '\n': Builder << FConstants::EscapeLineFeed; break;
+				case '\r': Builder << FConstants::EscapeCarriageReturn; break;
+				case '\t': Builder << FConstants::EscapeTab; break;
+				default:
+					Builder.Appendf(FConstants::FormatEscapeUnicode4, uint32(Char));
+					break;
+				}
+			}
+			Value.RightChopInline(Escape.Len());
+		}
+		Builder << '\"';
 	}
 
 	void AppendBase64String(FMemoryView Value)
@@ -654,7 +632,7 @@ private:
 		const uint32 EncodedSize = FBase64::GetEncodedDataSize(uint32(Value.GetSize()));
 		const int32 EncodedIndex = Builder.AddUninitialized(int32(EncodedSize));
 		FBase64::Encode(static_cast<const uint8*>(Value.GetData()), uint32(Value.GetSize()),
-			reinterpret_cast<CharType*>(Builder.GetData() + EncodedIndex));
+			reinterpret_cast<ConstantCharType*>(Builder.GetData() + EncodedIndex));
 		Builder << '"';
 	}
 
@@ -669,7 +647,7 @@ private:
 
 void CompactBinaryToJson(const FCbFieldView& Field, FUtf8StringBuilderBase& Builder)
 {
-	TCbJsonWriter<UTF8CHAR> Writer(Builder);
+	TCbJsonWriter<UTF8CHAR, ANSICHAR> Writer(Builder);
 	Writer.WriteField(Field);
 }
 
@@ -701,7 +679,7 @@ void CompactBinaryToJson(const FCbObjectView& Object, FWideStringBuilderBase& Bu
 
 void CompactBinaryToCompactJson(const FCbFieldView& Field, FUtf8StringBuilderBase& Builder)
 {
-	TCbJsonWriter<UTF8CHAR> Writer(Builder, ANSITEXTVIEW(""), ANSITEXTVIEW(""), ANSITEXTVIEW(""));
+	TCbJsonWriter<UTF8CHAR, ANSICHAR> Writer(Builder, ANSITEXTVIEW(""), ANSITEXTVIEW(""), ANSITEXTVIEW(""));
 	Writer.WriteField(Field);
 }
 
