@@ -35,12 +35,15 @@ public:
 	//~ End UDMMaterialStageThroughput
 
 	//~ Begin UObject
+	DYNAMICMATERIALEDITOR_API virtual void PreEditChange(FEditPropertyChain& InPropertyAboutToChange) override;
 	DYNAMICMATERIALEDITOR_API virtual void PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent) override;
 	//~ End UObject
 
 protected:
 	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Material Designer", meta=(AllowPrivateAccess = "true"))
 	EDMEdgeLocation EdgeLocation;
+
+	EDMEdgeLocation PreEditEdgeLocation;
 
 	void OnEdgeLocationChanged();
 };
