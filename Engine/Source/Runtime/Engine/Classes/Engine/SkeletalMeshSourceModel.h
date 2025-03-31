@@ -18,6 +18,8 @@ class USkeletalMeshDescriptionBulkData : public UMeshDescriptionBaseBulkData
 	GENERATED_BODY()
 public:
 	ENGINE_API USkeletalMeshDescriptionBulkData();
+
+	void Initialize();
 };
 
 
