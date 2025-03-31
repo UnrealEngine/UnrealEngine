@@ -32,6 +32,7 @@ public:
 	void SetGraphConfig(const TSoftObjectPtr<UMovieGraphConfig>& InGraphConfig);
 
 	/** Gets the graph that is associated with this container. */
+	UFUNCTION(BlueprintCallable, Category="Graph")
 	TSoftObjectPtr<UMovieGraphConfig> GetGraphConfig() const;
 
 	/** Gets the number of variable assignments present in this container. Assignments that are disabled are counted. */

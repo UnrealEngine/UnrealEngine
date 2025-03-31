@@ -915,6 +915,20 @@ UMovieGraphVariable* UMovieGraphConfig::GetVariableByGuid(const FGuid& InGuid) c
 	return nullptr;
 }
 
+UMovieGraphVariable* UMovieGraphConfig::GetVariableByName(const FString& InVariableName) const
+{
+	constexpr bool bIncludeGlobal = true;
+	for (UMovieGraphVariable* Variable : GetVariables(bIncludeGlobal))
+	{
+		if (Variable->GetMemberName() == InVariableName)
+		{
+			return Variable;
+		}
+	}
+
+	return nullptr;
+}
+
 TArray<UMovieGraphVariable*> UMovieGraphConfig::GetVariables(const bool bIncludeGlobal) const
 {
 	if (!bIncludeGlobal)

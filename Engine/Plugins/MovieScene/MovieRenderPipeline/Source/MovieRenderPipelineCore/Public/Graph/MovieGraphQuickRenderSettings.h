@@ -133,6 +133,15 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Quick Render")
 	static void RefreshVariableAssignments(UMovieGraphQuickRenderModeSettings* InSettings);
 
+	/**
+	 * Gets the variable assignments for the specified graph asset. Note that there will normally only be one variable assignment container for these
+	 * quick render settings (the assignments for the graph specified in `GraphPreset`). However, `GraphPreset` may have subgraphs, and subgraphs
+	 * store their variable assignments in separate containers. If you need to update the variable assignments for those subgraph(s), this method
+	 * provides a convenient way of getting their assignments (instead of iterating through `GraphVariableAssignments`).
+	 */
+	UFUNCTION(BlueprintCallable, Category="Quick Render")
+	UMovieJobVariableAssignmentContainer* GetVariableAssignmentsForGraph(const TSoftObjectPtr<UMovieGraphConfig>& InGraphConfigPath) const;
+
 #if WITH_EDITOR
 	FOnMovieGraphQuickRenderGraphChanged OnGraphChangedDelegate;
 #endif
@@ -140,6 +149,14 @@ public:
 	/** The graph preset that is used to configure the render. If not specified, the quick render default graph will be used. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Configuration", DisplayName="Movie Render Graph Config")
 	TSoftObjectPtr<UMovieGraphConfig> GraphPreset;
+	
+	/**
+	 * For sequence-centric modes (like "Current Sequence"), if this override is set, this sequence will be used instead of the level sequence that's
+	 * active in Sequencer. In UI-based Quick Render, this property is never set directly because Sequencer is always used. However, for scripting
+	 * purposes, there may be cases where Sequencer is not open, and a specific level sequence needs to be used.
+	 */
+	UPROPERTY(BlueprintReadWrite, Category="Configuration", DisplayName="Movie Render Graph Config")
+	TSoftObjectPtr<class ULevelSequence> LevelSequenceOverride = nullptr;
 
 	/** The action that quick render should perform after a render is finished. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Configuration", DisplayName="After Render")
@@ -160,11 +177,11 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Quick Render", DisplayName="Sequencer Frame Range")
 	EMovieGraphQuickRenderFrameRangeType FrameRangeType = EMovieGraphQuickRenderFrameRangeType::PlaybackRange;
 
-	/** The frame in the level sequence that the render will begin on. */
+	/** The frame in the level sequence that the render will begin on. This frame number is inclusive, meaning that this frame will be included in the rendered frames. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Quick Render", meta=(EditCondition="FrameRangeType == EMovieGraphQuickRenderFrameRangeType::Custom", EditConditionHides))
 	int32 CustomStartFrame = 0;
 
-	/** The frame in the level sequence that the render will end on. */
+	/** The frame in the level sequence that the render will end on. This frame number is exclusive, meaning that the rendered frames will include the frames up until (but excluding) this frame. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Quick Render", meta=(EditCondition="FrameRangeType == EMovieGraphQuickRenderFrameRangeType::Custom", EditConditionHides))
 	int32 CustomEndFrame = 0;
 

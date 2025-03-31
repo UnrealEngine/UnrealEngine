@@ -111,6 +111,19 @@ void UMovieGraphQuickRenderModeSettings::RefreshVariableAssignments(UMovieGraphQ
 	MoviePipeline::RefreshVariableAssignments(InSettings->GraphPreset.LoadSynchronous(), InSettings->GraphVariableAssignments, InSettings);
 }
 
+UMovieJobVariableAssignmentContainer* UMovieGraphQuickRenderModeSettings::GetVariableAssignmentsForGraph(const TSoftObjectPtr<UMovieGraphConfig>& InGraphConfigPath) const
+{
+	for (const TObjectPtr<UMovieJobVariableAssignmentContainer>& VariableAssignments : GraphVariableAssignments)
+	{
+		if (VariableAssignments->GetGraphConfig() == InGraphConfigPath)
+		{
+			return VariableAssignments.Get();
+		}
+	}
+
+	return nullptr;
+}
+
 #if WITH_EDITOR
 void UMovieGraphQuickRenderModeSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {

@@ -99,7 +99,8 @@ void FMoviePipelineQuickRenderMenu::QuickRenderButtonPressed()
 		}
 		else
 		{
-			FMovieGraphQuickRender::BeginQuickRender(GetQuickRenderMode(), *QuickRenderModeSettings);
+			UMovieGraphQuickRenderSubsystem* QuickRenderSubsystem = GEditor->GetEditorSubsystem<UMovieGraphQuickRenderSubsystem>();
+			QuickRenderSubsystem->BeginQuickRender(GetQuickRenderMode(), QuickRenderModeSettings.Get());
 		}
 	}
 	else
@@ -287,7 +288,9 @@ TSharedRef<SWidget> FMoviePipelineQuickRenderMenu::GenerateQuickRenderSettingsWi
 			// Sync the Setting window's mode to the toolbar mode. This is only done when a render is performed, not when the window is closed.
 			SetQuickRenderMode(SettingsWindowQuickRenderMode);
 			
-			FMovieGraphQuickRender::BeginQuickRender(GetQuickRenderMode(), *QuickRenderModeSettings);
+			UMovieGraphQuickRenderSubsystem* QuickRenderSubsystem = GEditor->GetEditorSubsystem<UMovieGraphQuickRenderSubsystem>();
+			QuickRenderSubsystem->BeginQuickRender(GetQuickRenderMode(), QuickRenderModeSettings.Get());
+			
 			return FReply::Handled();
 		}),
 		NAME_None, false, HAlign_Right);

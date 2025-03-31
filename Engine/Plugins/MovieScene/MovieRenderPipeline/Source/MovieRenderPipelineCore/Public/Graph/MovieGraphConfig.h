@@ -779,6 +779,10 @@ public:
 	/** Gets the variable in the graph with the specified GUID, else nullptr if one could not be found. */
 	UFUNCTION(BlueprintCallable, Category="Movie Graph")
 	UMovieGraphVariable* GetVariableByGuid(const FGuid& InGuid) const;
+	
+	/** Gets the variable in the graph with the specified name (including global variables), else nullptr if one could not be found. */
+	UFUNCTION(BlueprintCallable, Category="Movie Graph")
+	UMovieGraphVariable* GetVariableByName(const FString& InVariableName) const;
 
 	/**
 	 * Gets all variables that are available to be used in the graph. Global variables can optionally be included if

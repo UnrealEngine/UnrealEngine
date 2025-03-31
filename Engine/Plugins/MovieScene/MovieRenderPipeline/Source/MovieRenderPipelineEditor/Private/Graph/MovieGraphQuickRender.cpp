@@ -76,7 +76,7 @@ private:
 	int32 TransactionId = 0;
 };
 
-void FMovieGraphQuickRender::BeginQuickRender(const EMovieGraphQuickRenderMode QuickRenderMode, const UMovieGraphQuickRenderModeSettings& InQuickRenderSettings)
+void UMovieGraphQuickRenderSubsystem::BeginQuickRender(const EMovieGraphQuickRenderMode QuickRenderMode, const UMovieGraphQuickRenderModeSettings* InQuickRenderSettings)
 {
 	UMoviePipelineQueueSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMoviePipelineQueueSubsystem>();
 	check(Subsystem);
@@ -87,9 +87,12 @@ void FMovieGraphQuickRender::BeginQuickRender(const EMovieGraphQuickRenderMode Q
 		return;
 	}
 
+	// Store a reference to the settings used, so the executor callbacks can rely on them still existing.
+	QuickRenderModeSettings = InQuickRenderSettings;
+
 	// Get/create the level sequence that should be rendered from (varies depending on the Quick Render mode).
 	SetUpRenderingLevelSequence(QuickRenderMode);
-	if (!RenderingLevelSequence.IsValid())
+	if (!IsValid(RenderingLevelSequence))
 	{
 		return;
 	}
@@ -112,7 +115,7 @@ void FMovieGraphQuickRender::BeginQuickRender(const EMovieGraphQuickRenderMode Q
 	}
 
 	// Allocate a new queue that will be used temporarily
-	TemporaryQueue = TStrongObjectPtr(NewObject<UMoviePipelineQueue>(GetTransientPackage()));
+	TemporaryQueue = NewObject<UMoviePipelineQueue>(GetTransientPackage());
 
 	// Add a temp job to the queue, and give it the editor's level and the current level sequence being edited in Sequencer
 	UMoviePipelineExecutorJob* NewJob = TemporaryQueue->AllocateNewJob(UMoviePipelineExecutorJob::StaticClass());
@@ -122,7 +125,7 @@ void FMovieGraphQuickRender::BeginQuickRender(const EMovieGraphQuickRenderMode Q
 
 	// Update the job to use the quick render graph (either the default, or the one specified in the settings)
 	TMap<TObjectPtr<UMovieGraphConfig>, TObjectPtr<UMovieGraphConfig>> OriginalGraphToDupeMap;
-	const UMovieGraphConfig* QuickRenderGraph = GetQuickRenderGraph(InQuickRenderSettings.GraphPreset.LoadSynchronous(), OriginalGraphToDupeMap);
+	const UMovieGraphConfig* QuickRenderGraph = GetQuickRenderGraph(QuickRenderModeSettings->GraphPreset.LoadSynchronous(), OriginalGraphToDupeMap);
 	if (!QuickRenderGraph)
 	{
 		// GetQuickRenderGraph() will output an error to the log if a graph was not returned
@@ -131,7 +134,7 @@ void FMovieGraphQuickRender::BeginQuickRender(const EMovieGraphQuickRenderMode Q
 	NewJob->SetGraphPreset(QuickRenderGraph);
 
 	// Apply any job-level variable overrides, if they were specified
-	for (const TObjectPtr<UMovieJobVariableAssignmentContainer>& IncomingVariableAssignment : InQuickRenderSettings.GraphVariableAssignments)
+	for (const TObjectPtr<UMovieJobVariableAssignmentContainer>& IncomingVariableAssignment : QuickRenderModeSettings->GraphVariableAssignments)
 	{
 		// Map the setting's graph to the duplicate graph
 		const UMovieGraphConfig* AssignmentGraph = IncomingVariableAssignment->GetGraphConfig().LoadSynchronous();
@@ -162,7 +165,7 @@ void FMovieGraphQuickRender::BeginQuickRender(const EMovieGraphQuickRenderMode Q
 	FMovieGraphTraversalContext Context;
 	Context.Job = NewJob;
 	Context.RootGraph = TemporaryGraph.Get();
-	TemporaryEvaluatedGraph = TStrongObjectPtr(TemporaryGraph->CreateFlattenedGraph(Context, OutError));
+	TemporaryEvaluatedGraph = TemporaryGraph->CreateFlattenedGraph(Context, OutError);
 	if (!TemporaryEvaluatedGraph)
 	{
 		UE_LOG(LogMovieRenderPipeline, Error, TEXT("Unable to Quick Render: Could not create an evaluated graph. Reason: %s"), *OutError);
@@ -171,7 +174,7 @@ void FMovieGraphQuickRender::BeginQuickRender(const EMovieGraphQuickRenderMode Q
 
 	// Update the graph as needed in order to properly apply the settings specified by the user. This will perform a graph evaluation, so the job
 	// should be fully initialized at this point.
-	ApplyQuickRenderUpdatesToDuplicateGraph(InQuickRenderSettings, EditorWorld, NewJob);
+	ApplyQuickRenderUpdatesToDuplicateGraph(EditorWorld);
 
 	// Cache out anything necessary before PIE starts
 	CachePrePieData(EditorWorld);
@@ -179,19 +182,19 @@ void FMovieGraphQuickRender::BeginQuickRender(const EMovieGraphQuickRenderMode Q
 	// Create the executor. Note that it's allowed to use unsaved levels (many animators work off of unsaved levels). Because Quick Render is
 	// creating a temporary queue and rendering locally, using an unsaved level is safe.
 	// Always use the PIE executor for Quick Render, rather than the executor specified in the project settings for normal MRG.
-	TemporaryExecutor = TStrongObjectPtr(NewObject<UMoviePipelinePIEExecutor>(GetTransientPackage()));
+	TemporaryExecutor = NewObject<UMoviePipelinePIEExecutor>(GetTransientPackage());
 	TemporaryExecutor->SetAllowUsingUnsavedLevels(true);
 
 	// Do any needed setup in the PIE world before rendering starts
-	TemporaryExecutor->OnIndividualJobStarted().AddLambda([QuickRenderMode, EditorWorld, &InQuickRenderSettings](UMoviePipelineExecutorJob* InJob)
+	TemporaryExecutor->OnIndividualJobStarted().AddLambda([this, QuickRenderMode, EditorWorld](UMoviePipelineExecutorJob* InJob)
 	{
-		PerformPreRenderSetup(QuickRenderMode, EditorWorld, InQuickRenderSettings);
+		PerformPreRenderSetup(QuickRenderMode, EditorWorld);
 	});
 
 	// View the job's rendered frame(s)/video(s) if requested
-	TemporaryExecutor->OnIndividualJobWorkFinished().AddLambda([&InQuickRenderSettings](FMoviePipelineOutputData OutputData)
+	TemporaryExecutor->OnIndividualJobWorkFinished().AddLambda([this](FMoviePipelineOutputData OutputData)
 	{
-		if (InQuickRenderSettings.PostRenderBehavior == EMovieGraphQuickRenderPostRenderActionType::PlayRenderOutput)
+		if (QuickRenderModeSettings->PostRenderBehavior == EMovieGraphQuickRenderPostRenderActionType::PlayRenderOutput)
 		{
 			FMoviePipelinePostRenderFileDisplayProcessor PostRenderFileDisplayProcessor(GetDefault<UMovieRenderGraphEditorSettings>()->PostRenderSettings);
 			PostRenderFileDisplayProcessor.AddFiles(OutputData);
@@ -200,24 +203,25 @@ void FMovieGraphQuickRender::BeginQuickRender(const EMovieGraphQuickRenderMode Q
 	});
 
 	// Clean up
-	TemporaryExecutor->OnExecutorFinished().AddLambda([QuickRenderMode](UMoviePipelineExecutorBase* InExecutor, bool bSuccess)
+	TemporaryExecutor->OnExecutorFinished().AddLambda([this, QuickRenderMode](UMoviePipelineExecutorBase* InExecutor, bool bSuccess)
 	{
 		RestorePreRenderState(QuickRenderMode);
 
 		// The temp objects are part of the transient package, so manually release them when the render is finished
-		TemporaryQueue.Reset();
-		TemporaryGraph.Reset();
-		TemporaryExecutor.Reset();
-		TemporaryEvaluatedGraph.Reset();
-		RenderingLevelSequence.Reset();
-		UtilityLevelSequence.Reset();
+		TemporaryQueue = nullptr;
+		TemporaryGraph = nullptr;
+		TemporaryExecutor = nullptr;
+		TemporaryEvaluatedGraph = nullptr;
+		RenderingLevelSequence = nullptr;
+		UtilityLevelSequence = nullptr;
+		QuickRenderModeSettings = nullptr;
 	});
 
 	// Do the render
 	Subsystem->RenderQueueInstanceWithExecutorInstance(TemporaryQueue.Get(), TemporaryExecutor.Get());
 }
 
-UMovieGraphConfig* FMovieGraphQuickRender::GetQuickRenderGraph(UMovieGraphConfig* InUserSpecifiedGraph, TMap<TObjectPtr<UMovieGraphConfig>, TObjectPtr<UMovieGraphConfig>>& OutOriginalToDupeMap)
+UMovieGraphConfig* UMovieGraphQuickRenderSubsystem::GetQuickRenderGraph(UMovieGraphConfig* InUserSpecifiedGraph, TMap<TObjectPtr<UMovieGraphConfig>, TObjectPtr<UMovieGraphConfig>>& OutOriginalToDupeMap)
 {
 	UMovieGraphConfig* QuickRenderGraph = InUserSpecifiedGraph;
 	if (!QuickRenderGraph)
@@ -246,14 +250,14 @@ UMovieGraphConfig* FMovieGraphQuickRender::GetQuickRenderGraph(UMovieGraphConfig
 
 	// Duplicate the graph so changes can be made to it without affecting the graph asset being used
 	UMovieGraphConfig* DuplicateGraph = MoviePipeline::DuplicateConfigRecursive(QuickRenderGraph, OutOriginalToDupeMap);
-	TemporaryGraph = TStrongObjectPtr(DuplicateGraph);
+	TemporaryGraph = DuplicateGraph;
 
 	return TemporaryGraph.Get();
 }
 
-void FMovieGraphQuickRender::ApplyQuickRenderUpdatesToDuplicateGraph(const UMovieGraphQuickRenderModeSettings& InQuickRenderSettings, UWorld* InEditorWorld, UMoviePipelineExecutorJob* InJob)
+void UMovieGraphQuickRenderSubsystem::ApplyQuickRenderUpdatesToDuplicateGraph(const UWorld* InEditorWorld)
 {
-	check(TemporaryGraph.IsValid());
+	check(IsValid(TemporaryGraph));
 
 	// Apply changes to Global Output Settings
 	{
@@ -273,7 +277,7 @@ void FMovieGraphQuickRender::ApplyQuickRenderUpdatesToDuplicateGraph(const UMovi
 			GlobalOutputSettings->CustomPlaybackRangeEnd.Value = EndFrame;
 		};
 
-		const TRange<FFrameNumber> PlaybackRange = GetPlaybackRange(InQuickRenderSettings);
+		const TRange<FFrameNumber> PlaybackRange = GetPlaybackRange();
 		if (!PlaybackRange.IsEmpty())
 		{
 			SetStartFrame(PlaybackRange.GetLowerBoundValue().Value);
@@ -283,7 +287,7 @@ void FMovieGraphQuickRender::ApplyQuickRenderUpdatesToDuplicateGraph(const UMovi
 
 	// Inject an Apply Viewport Look node if any viewport look flags were specified. Logic outside of Quick Render will for look this node in order to
 	// determine how to apply some of its settings
-	const EMovieGraphQuickRenderViewportLookFlags LookFlags = static_cast<EMovieGraphQuickRenderViewportLookFlags>(InQuickRenderSettings.ViewportLookFlags);
+	const EMovieGraphQuickRenderViewportLookFlags LookFlags = static_cast<EMovieGraphQuickRenderViewportLookFlags>(QuickRenderModeSettings->ViewportLookFlags);
 	if (LookFlags != EMovieGraphQuickRenderViewportLookFlags::None)
 	{
 		UMovieGraphApplyViewportLookNode* ApplyViewportLookNode = Cast<UMovieGraphApplyViewportLookNode>(InjectNodeIntoBranch(UMovieGraphApplyViewportLookNode::StaticClass(), UMovieGraphNode::GlobalsPinName));
@@ -311,7 +315,7 @@ void FMovieGraphQuickRender::ApplyQuickRenderUpdatesToDuplicateGraph(const UMovi
 	}
 
 	// Apply OCIO if it is activated on the viewport and enabled in the viewport look flags
-	if (InQuickRenderSettings.bOverride_ViewportLookFlags && EnumHasAnyFlags(LookFlags, EMovieGraphQuickRenderViewportLookFlags::Ocio))
+	if (QuickRenderModeSettings->bOverride_ViewportLookFlags && EnumHasAnyFlags(LookFlags, EMovieGraphQuickRenderViewportLookFlags::Ocio))
 	{
 #if WITH_OCIO
 		if (const FEditorViewportClient* ViewportClient = UMovieGraphApplyViewportLookNode::GetViewportClient())
@@ -331,7 +335,7 @@ void FMovieGraphQuickRender::ApplyQuickRenderUpdatesToDuplicateGraph(const UMovi
 	ApplyQuickRenderUpdatesToDuplicateGraph_Scalability();
 }
 
-void FMovieGraphQuickRender::ApplyQuickRenderUpdatesToDuplicateGraph_ApplyEditorVisibility(const UWorld* InEditorWorld)
+void UMovieGraphQuickRenderSubsystem::ApplyQuickRenderUpdatesToDuplicateGraph_ApplyEditorVisibility(const UWorld* InEditorWorld)
 {
 	TArray<FMovieGraphActorQueryEntry> VisibleActors;
 	TArray<FMovieGraphActorQueryEntry> HiddenActors;
@@ -366,7 +370,7 @@ void FMovieGraphQuickRender::ApplyQuickRenderUpdatesToDuplicateGraph_ApplyEditor
 		}
 	}
 
-	auto AddNewCollectionWithVisibilityModifier = []<typename QueryType>(const FString& InOperationName, const bool bModifierShouldHide) -> QueryType*
+	auto AddNewCollectionWithVisibilityModifier = [this]<typename QueryType>(const FString& InOperationName, const bool bModifierShouldHide) -> QueryType*
 	{
 		const UMovieGraphCollectionNode* NewCollectionNode = Cast<UMovieGraphCollectionNode>(InjectNodeIntoBranch(UMovieGraphCollectionNode::StaticClass(), UMovieGraphNode::GlobalsPinName));
 
@@ -397,7 +401,7 @@ void FMovieGraphQuickRender::ApplyQuickRenderUpdatesToDuplicateGraph_ApplyEditor
 	HiddenActorQuery->ActorsAndComponentsToMatch = HiddenActors;
 }
 
-void FMovieGraphQuickRender::ApplyQuickRenderUpdatesToDuplicateGraph_ApplyOcio(const FOpenColorIODisplayConfiguration* InOcioConfiguration)
+void UMovieGraphQuickRenderSubsystem::ApplyQuickRenderUpdatesToDuplicateGraph_ApplyOcio(const FOpenColorIODisplayConfiguration* InOcioConfiguration)
 {
 	// For each branch, apply OCIO configuration.
 	for (const FName& BranchName : TemporaryEvaluatedGraph->GetBranchNames())
@@ -476,7 +480,7 @@ void FMovieGraphQuickRender::ApplyQuickRenderUpdatesToDuplicateGraph_ApplyOcio(c
 	}
 }
 
-void FMovieGraphQuickRender::ApplyQuickRenderUpdatesToDuplicateGraph_Scalability()
+void UMovieGraphQuickRenderSubsystem::ApplyQuickRenderUpdatesToDuplicateGraph_Scalability()
 {
 	constexpr bool bIncludeCDOs = false;
 	constexpr bool bExactMatch = true;
@@ -524,9 +528,9 @@ void FMovieGraphQuickRender::ApplyQuickRenderUpdatesToDuplicateGraph_Scalability
 	}
 }
 
-UMovieGraphNode* FMovieGraphQuickRender::InjectNodeIntoBranch(const TSubclassOf<UMovieGraphNode> NodeType, const FName& InBranchName)
+UMovieGraphNode* UMovieGraphQuickRenderSubsystem::InjectNodeIntoBranch(const TSubclassOf<UMovieGraphNode> NodeType, const FName& InBranchName) const
 {
-	check(TemporaryGraph.IsValid());
+	check(IsValid(TemporaryGraph));
 
 	UMovieGraphNode* NewNode = TemporaryGraph->CreateNodeByClass(NodeType);
 	UMovieGraphNode* OutputNode = TemporaryGraph->GetOutputNode();
@@ -557,7 +561,7 @@ UMovieGraphNode* FMovieGraphQuickRender::InjectNodeIntoBranch(const TSubclassOf<
 	return NewNode;
 }
 
-bool FMovieGraphQuickRender::AreModePrerequisitesMet(const EMovieGraphQuickRenderMode QuickRenderMode)
+bool UMovieGraphQuickRenderSubsystem::AreModePrerequisitesMet(const EMovieGraphQuickRenderMode QuickRenderMode) const
 {
 	if (QuickRenderMode == EMovieGraphQuickRenderMode::SelectedCameras)
 	{
@@ -577,7 +581,7 @@ bool FMovieGraphQuickRender::AreModePrerequisitesMet(const EMovieGraphQuickRende
 	return true;
 }
 
-void FMovieGraphQuickRender::CachePrePieData(UWorld* InEditorWorld)
+void UMovieGraphQuickRenderSubsystem::CachePrePieData(UWorld* InEditorWorld)
 {
 	// Prevent all existing level sequences in the world from auto-playing. We need the level sequence from Quick Render to be in control. 
 	for (auto It = TActorIterator<ALevelSequenceActor>(InEditorWorld); It; ++It)
@@ -596,7 +600,7 @@ void FMovieGraphQuickRender::CachePrePieData(UWorld* InEditorWorld)
 	CopyToWeakArray(CachedPrePieData.SelectedCameras, CameraActors);
 }
 
-void FMovieGraphQuickRender::RestorePreRenderState(const EMovieGraphQuickRenderMode QuickRenderMode)
+void UMovieGraphQuickRenderSubsystem::RestorePreRenderState(const EMovieGraphQuickRenderMode QuickRenderMode)
 {
 	// Restore the modified level sequences to the way they were before the render.
 	for (const TWeakObjectPtr<ALevelSequenceActor>& LevelSequenceActor : CachedPrePieData.ModifiedLevelSequenceActors)
@@ -629,7 +633,7 @@ void FMovieGraphQuickRender::RestorePreRenderState(const EMovieGraphQuickRenderM
 	}
 }
 
-void FMovieGraphQuickRender::SetUpRenderingLevelSequence(const EMovieGraphQuickRenderMode QuickRenderMode)
+void UMovieGraphQuickRenderSubsystem::SetUpRenderingLevelSequence(const EMovieGraphQuickRenderMode QuickRenderMode)
 {
 	auto GetCurrentLevelSequenceOrWarn = [](EMovieGraphQuickRenderMode ActiveQuickRenderMode) -> ULevelSequence*
 	{
@@ -654,8 +658,16 @@ void FMovieGraphQuickRender::SetUpRenderingLevelSequence(const EMovieGraphQuickR
 		ULevelSequence* QuickRenderSequence = NewObject<ULevelSequence>(GetTransientPackage(), TEXT("QuickRenderSequence"), RF_Transient);
 		QuickRenderSequence->Initialize();
 
-		RenderingLevelSequence.Reset(QuickRenderSequence);
+		RenderingLevelSequence = QuickRenderSequence;
 		
+		return;
+	}
+
+	// Scripting may override the level sequence to use
+	ULevelSequence* LevelSequenceOverride = QuickRenderModeSettings->LevelSequenceOverride.LoadSynchronous();
+	if (IsValid(LevelSequenceOverride))
+	{
+		RenderingLevelSequence = LevelSequenceOverride;
 		return;
 	}
 
@@ -666,18 +678,18 @@ void FMovieGraphQuickRender::SetUpRenderingLevelSequence(const EMovieGraphQuickR
 		return;
 	}
 	
-	RenderingLevelSequence.Reset(CurrentLevelSequence);
+	RenderingLevelSequence = CurrentLevelSequence;
 }
 
-void FMovieGraphQuickRender::SetUpUtilityLevelSequence()
+void UMovieGraphQuickRenderSubsystem::SetUpUtilityLevelSequence()
 {
 	ULevelSequence* UtilitySequence = NewObject<ULevelSequence>(GetTransientPackage(), TEXT("QuickRenderUtilitySequence"), RF_Transient);
 	UtilitySequence->Initialize();
 
-	UtilityLevelSequence.Reset(UtilitySequence);
+	UtilityLevelSequence = UtilitySequence;
 }
 
-UWorld* FMovieGraphQuickRender::GetWorldOfType(EWorldType::Type WorldType)
+UWorld* UMovieGraphQuickRenderSubsystem::GetWorldOfType(EWorldType::Type WorldType)
 {
 	UWorld* World = nullptr;
 	for (const FWorldContext& Context : GEngine->GetWorldContexts())
@@ -692,12 +704,12 @@ UWorld* FMovieGraphQuickRender::GetWorldOfType(EWorldType::Type WorldType)
 	return World;
 }
 
-TRange<FFrameNumber> FMovieGraphQuickRender::GetPlaybackRange(const UMovieGraphQuickRenderModeSettings& InQuickRenderSettings)
+TRange<FFrameNumber> UMovieGraphQuickRenderSubsystem::GetPlaybackRange()
 {
 	FFrameNumber StartFrame;
 	FFrameNumber EndFrame;
 
-	if (InQuickRenderSettings.FrameRangeType == EMovieGraphQuickRenderFrameRangeType::SelectionRange)
+	if (QuickRenderModeSettings->FrameRangeType == EMovieGraphQuickRenderFrameRangeType::SelectionRange)
 	{
 		const int32 SelectionStartFrame = ULevelSequenceEditorBlueprintLibrary::GetSelectionRangeStart();
 		const int32 SelectionEndFrame = ULevelSequenceEditorBlueprintLibrary::GetSelectionRangeEnd();
@@ -712,10 +724,10 @@ TRange<FFrameNumber> FMovieGraphQuickRender::GetPlaybackRange(const UMovieGraphQ
 			EndFrame = FFrameNumber(SelectionEndFrame);
 		}
 	}
-	else if (InQuickRenderSettings.FrameRangeType == EMovieGraphQuickRenderFrameRangeType::Custom)
+	else if (QuickRenderModeSettings->FrameRangeType == EMovieGraphQuickRenderFrameRangeType::Custom)
 	{
-		StartFrame = FFrameNumber(InQuickRenderSettings.CustomStartFrame);
-		EndFrame = FFrameNumber(InQuickRenderSettings.CustomEndFrame);
+		StartFrame = FFrameNumber(QuickRenderModeSettings->CustomStartFrame);
+		EndFrame = FFrameNumber(QuickRenderModeSettings->CustomEndFrame);
 	}
 	else
 	{
@@ -727,7 +739,7 @@ TRange<FFrameNumber> FMovieGraphQuickRender::GetPlaybackRange(const UMovieGraphQ
 	return TRange<FFrameNumber>::Inclusive(StartFrame, EndFrame);
 }
 
-void FMovieGraphQuickRender::PerformPreRenderSetup(const EMovieGraphQuickRenderMode QuickRenderMode, UWorld* InEditorWorld, const UMovieGraphQuickRenderModeSettings& InQuickRenderSettings)
+void UMovieGraphQuickRenderSubsystem::PerformPreRenderSetup(const EMovieGraphQuickRenderMode QuickRenderMode, UWorld* InEditorWorld)
 {
 	// Adds the specified camera to the Camera Cut track in the given level sequence.
 	// If there's already a camera cut section within the Camera Cut track, a new one will be added immediately after.
@@ -776,7 +788,7 @@ void FMovieGraphQuickRender::PerformPreRenderSetup(const EMovieGraphQuickRenderM
 	};
 	
 	// Spawn a new camera which mimics the viewport's camera 
-	auto DuplicateViewportCamera = []() -> ACameraActor*
+	auto DuplicateViewportCamera = [this]() -> ACameraActor*
 	{
 		// Get the PIE world, this is where we need to target the changes (not the editor world). Otherwise we'll have to deal with deleting actors
 		// after the render finishes, which isn't ideal (and this will also create entries in the undo stack, also not ideal).
@@ -879,7 +891,7 @@ void FMovieGraphQuickRender::PerformPreRenderSetup(const EMovieGraphQuickRenderM
 	// Adds a Level Visibility track to the Utility subsequence to ensure that the visibility state of levels in the editor is reflected
 	// in the render/PIE. Blueprint streamable levels, for example, may be shown in the editor, but will not typically show up in the
 	// render unless made visible by code or in Sequencer.
-	auto AddLevelVisibilityTracks = [InEditorWorld]() -> void
+	auto AddLevelVisibilityTracks = [this, InEditorWorld]() -> void
 	{
 		TArray<FName> VisibleLevelNames;
 		TArray<FName> HiddenLevelNames;
@@ -970,7 +982,7 @@ void FMovieGraphQuickRender::PerformPreRenderSetup(const EMovieGraphQuickRenderM
 	SequenceSubsection->SetRange(RenderingFrameRange);
 
 	// Add the Level Visibility tracks to the Utility sequence if matching the editor visibility was requested
-	const EMovieGraphQuickRenderViewportLookFlags LookFlags = static_cast<EMovieGraphQuickRenderViewportLookFlags>(InQuickRenderSettings.ViewportLookFlags);
+	const EMovieGraphQuickRenderViewportLookFlags LookFlags = static_cast<EMovieGraphQuickRenderViewportLookFlags>(QuickRenderModeSettings->ViewportLookFlags);
 	if (EnumHasAnyFlags(LookFlags, EMovieGraphQuickRenderViewportLookFlags::Visibility))
 	{
 		AddLevelVisibilityTracks();
