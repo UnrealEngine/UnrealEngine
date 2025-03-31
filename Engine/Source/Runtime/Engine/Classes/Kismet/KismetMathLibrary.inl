@@ -2566,33 +2566,33 @@ int32 UKismetMathLibrary::GetSeconds(FTimespan A)
 }
 
 KISMET_MATH_FORCEINLINE
-float UKismetMathLibrary::GetTotalDays(FTimespan A)
+double UKismetMathLibrary::GetTotalDays(FTimespan A)
 {
-	return static_cast<float>(A.GetTotalDays());
+	return A.GetTotalDays();
 }
 
 KISMET_MATH_FORCEINLINE
-float UKismetMathLibrary::GetTotalHours(FTimespan A)
+double UKismetMathLibrary::GetTotalHours(FTimespan A)
 {
-	return static_cast<float>(A.GetTotalHours());
+	return A.GetTotalHours();
 }
 
 KISMET_MATH_FORCEINLINE
-float UKismetMathLibrary::GetTotalMilliseconds(FTimespan A)
+double UKismetMathLibrary::GetTotalMilliseconds(FTimespan A)
 {
-	return static_cast<float>(A.GetTotalMilliseconds());
+	return A.GetTotalMilliseconds();
 }
 
 KISMET_MATH_FORCEINLINE
-float UKismetMathLibrary::GetTotalMinutes(FTimespan A)
+double UKismetMathLibrary::GetTotalMinutes(FTimespan A)
 {
-	return static_cast<float>(A.GetTotalMinutes());
+	return A.GetTotalMinutes();
 }
 
 KISMET_MATH_FORCEINLINE
-float UKismetMathLibrary::GetTotalSeconds(FTimespan A)
+double UKismetMathLibrary::GetTotalSeconds(FTimespan A)
 {
-	return static_cast<float>(A.GetTotalSeconds());
+	return A.GetTotalSeconds();
 }
 
 KISMET_MATH_FORCEINLINE

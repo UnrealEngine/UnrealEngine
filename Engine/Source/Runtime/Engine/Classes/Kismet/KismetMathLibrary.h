@@ -3501,43 +3501,43 @@ class UKismetMathLibrary : public UBlueprintFunctionLibrary
 
 	/** Returns the total number of days in A */
 	UFUNCTION(BlueprintPure, meta=(DisplayName="Get Total Days"), Category="Math|Timespan")
-	static ENGINE_API float GetTotalDays( FTimespan A );
+	static ENGINE_API double GetTotalDays( FTimespan A );
 
 	/** Returns the total number of hours in A */
 	UFUNCTION(BlueprintPure, meta=(DisplayName="Get Total Hours"), Category="Math|Timespan")
-	static ENGINE_API float GetTotalHours( FTimespan A );
+	static ENGINE_API double GetTotalHours( FTimespan A );
 
 	/** Returns the total number of milliseconds in A */
 	UFUNCTION(BlueprintPure, meta=(DisplayName="Get Total Milliseconds"), Category="Math|Timespan")
-	static ENGINE_API float GetTotalMilliseconds( FTimespan A );
+	static ENGINE_API double GetTotalMilliseconds( FTimespan A );
 
 	/** Returns the total number of minutes in A */
 	UFUNCTION(BlueprintPure, meta=(DisplayName="Get Total Minutes"), Category="Math|Timespan")
-	static ENGINE_API float GetTotalMinutes( FTimespan A );
+	static ENGINE_API double GetTotalMinutes( FTimespan A );
 
 	/** Returns the total number of seconds in A */
 	UFUNCTION(BlueprintPure, meta=(DisplayName="Get Total Seconds"), Category="Math|Timespan")
-	static ENGINE_API float GetTotalSeconds( FTimespan A );
+	static ENGINE_API double GetTotalSeconds( FTimespan A );
 
 	/** Returns a time span that represents the specified number of days */
 	UFUNCTION(BlueprintPure, meta=(DisplayName="From Days"), Category="Math|Timespan")
-	static ENGINE_API FTimespan FromDays( float Days );
+	static ENGINE_API FTimespan FromDays( double Days );
 
 	/** Returns a time span that represents the specified number of hours */
 	UFUNCTION(BlueprintPure, meta=(DisplayName="From Hours"), Category="Math|Timespan")
-	static ENGINE_API FTimespan FromHours( float Hours );
+	static ENGINE_API FTimespan FromHours(double Hours );
 
 	/** Returns a time span that represents the specified number of milliseconds */
 	UFUNCTION(BlueprintPure, meta=(DisplayName="From Milliseconds"), Category="Math|Timespan")
-	static ENGINE_API FTimespan FromMilliseconds( float Milliseconds );
+	static ENGINE_API FTimespan FromMilliseconds(double Milliseconds );
 
 	/** Returns a time span that represents the specified number of minutes */
 	UFUNCTION(BlueprintPure, meta=(DisplayName="From Minutes"), Category="Math|Timespan")
-	static ENGINE_API FTimespan FromMinutes( float Minutes );
+	static ENGINE_API FTimespan FromMinutes(double Minutes );
 
 	/** Returns a time span that represents the specified number of seconds */
 	UFUNCTION(BlueprintPure, meta=(DisplayName="From Seconds"), Category="Math|Timespan")
-	static ENGINE_API FTimespan FromSeconds( float Seconds );
+	static ENGINE_API FTimespan FromSeconds(double Seconds );
 
 	/** Returns the ratio between two time spans (A / B), handles zero values */
 	UFUNCTION(BlueprintPure, meta=(DisplayName="Timespan Ratio"), Category="Math|Timespan")

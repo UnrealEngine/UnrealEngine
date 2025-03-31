@@ -836,7 +836,7 @@ void UKismetMathLibrary::BreakTimespan2(FTimespan InTimespan, int32& Days, int32
 }
 
 
-FTimespan UKismetMathLibrary::FromDays(float Days)
+FTimespan UKismetMathLibrary::FromDays(double Days)
 {
 	if (Days < FTimespan::MinValue().GetTotalDays())
 	{
@@ -857,7 +857,7 @@ FTimespan UKismetMathLibrary::FromDays(float Days)
 }
 
 
-FTimespan UKismetMathLibrary::FromHours(float Hours)
+FTimespan UKismetMathLibrary::FromHours(double Hours)
 {
 	if (Hours < FTimespan::MinValue().GetTotalHours())
 	{
@@ -878,7 +878,7 @@ FTimespan UKismetMathLibrary::FromHours(float Hours)
 }
 
 
-FTimespan UKismetMathLibrary::FromMinutes(float Minutes)
+FTimespan UKismetMathLibrary::FromMinutes(double Minutes)
 {
 	if (Minutes < FTimespan::MinValue().GetTotalMinutes())
 	{
@@ -899,7 +899,7 @@ FTimespan UKismetMathLibrary::FromMinutes(float Minutes)
 }
 
 
-FTimespan UKismetMathLibrary::FromSeconds(float Seconds)
+FTimespan UKismetMathLibrary::FromSeconds(double Seconds)
 {
 	if (Seconds < FTimespan::MinValue().GetTotalSeconds())
 	{
@@ -920,7 +920,7 @@ FTimespan UKismetMathLibrary::FromSeconds(float Seconds)
 }
 
 
-FTimespan UKismetMathLibrary::FromMilliseconds(float Milliseconds)
+FTimespan UKismetMathLibrary::FromMilliseconds(double Milliseconds)
 {
 	if (Milliseconds < FTimespan::MinValue().GetTotalMilliseconds())
 	{
