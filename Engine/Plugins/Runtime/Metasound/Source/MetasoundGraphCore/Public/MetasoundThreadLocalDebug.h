@@ -4,6 +4,7 @@
 
 #include "HAL/Platform.h"
 #include "Containers/UnrealString.h"
+#include "UObject/NameTypes.h"
 
 /** MetaSound Thread Local Debugging allows node info to be propagated down to 
  * calling functions for debug purposes. It passes the information by storing thread_local
@@ -52,12 +53,23 @@ namespace Metasound
 	{
 		class FDebugInfo;
 
-		FDebugInfo* GetDebugInfoOnThisThread(); 
-		const TCHAR* GetActiveNodeClassNameAndVersionOnThisThread(); 
+		struct FAssetMetaData
+		{
+			FName ClassName;
+			FName AssetName;
+			FName AssetPath;
+		}; // struct FAssetMetaData
+
+		METASOUNDGRAPHCORE_API FDebugInfo* GetDebugInfoOnThisThread(); 
+		METASOUNDGRAPHCORE_API void SetAssetScopeForThisThread(FName Class, FName Name, FName Path);
+		
+		const TCHAR* GetActiveNodeClassNameAndVersionOnThisThread();
+
 
 		struct FScopeDebugActiveNode final
 		{
 			explicit FScopeDebugActiveNode(FDebugInfo* InDebugInfo, const INode* InNode);
+
 			~FScopeDebugActiveNode();
 
 			FScopeDebugActiveNode(const FScopeDebugActiveNode&) = delete;
@@ -65,8 +77,11 @@ namespace Metasound
 			FScopeDebugActiveNode& operator=(const FScopeDebugActiveNode&) = delete;
 			FScopeDebugActiveNode& operator=(FScopeDebugActiveNode&&) = delete;
 
-		private:
+			const FAssetMetaData& GetAssetMetaData() const { return AssetMetaData; };
 
+		private:
+			void UpdateAssetMetaData();
+			FAssetMetaData AssetMetaData;
 			const INode* PriorNode = nullptr;
 			FDebugInfo* DebugInfo = nullptr;
 		};
@@ -79,15 +94,31 @@ namespace Metasound
 
 #define METASOUND_DEBUG_SCOPE_NAME __MetaSoundDebugScope
 #define METASOUND_DEBUG_DECLARE_SCOPE ::Metasound::ThreadLocalDebug::FDebugInfo* METASOUND_DEBUG_SCOPE_NAME = ::Metasound::ThreadLocalDebug::GetDebugInfoOnThisThread();
-#define METASOUND_DEBUG_SET_ACTIVE_NODE_SCOPE(InNodePtr) ::Metasound::ThreadLocalDebug::FScopeDebugActiveNode __MetaSoundDebugScope_ActiveNode(METASOUND_DEBUG_SCOPE_NAME, InNodePtr);
+
+#define METASOUND_DEBUG_SET_ACTIVE_NODE_SCOPE(InNodePtr)\
+	::Metasound::ThreadLocalDebug::FScopeDebugActiveNode __MetaSoundDebugScope_ActiveNode(METASOUND_DEBUG_SCOPE_NAME, InNodePtr);\
+	UE_TRACE_METADATA_SCOPE_ASSET_FNAME(\
+		__MetaSoundDebugScope_ActiveNode.GetAssetMetaData().ClassName,\
+		__MetaSoundDebugScope_ActiveNode.GetAssetMetaData().AssetName,\
+		__MetaSoundDebugScope_ActiveNode.GetAssetMetaData().AssetPath);\
+
+#define METASOUND_DEBUG_ACTIVE_ASSET_SCOPE (__MetaSoundDebugScope_ActiveNode.GetAssetMetaData())
+
 #define METASOUND_DEBUG_ACTIVE_NODE_NAME (::Metasound::ThreadLocalDebug::GetActiveNodeClassNameAndVersionOnThisThread())
+
+#define METASOUND_DEBUG_SET_ACTIVE_ASSET_SCOPE(AssetName, AssetClass, AssetPath)\
+	UE_TRACE_METADATA_SCOPE_ASSET_FNAME(AssetName, AssetClass, AssetPath);\
+	::Metasound::ThreadLocalDebug::SetAssetScopeForThisThread(AssetName, AssetClass, AssetPath);\
 
 #else // if UE_METASOUND_DEBUG_ENABLED
 
 #define METASOUND_DEBUG_SCOPE_NAME 
 #define METASOUND_DEBUG_DECLARE_SCOPE 
 #define METASOUND_DEBUG_SET_ACTIVE_NODE_SCOPE(InNodePtr)
+#define METASOUND_DEBUG_ACTIVE_ASSET_SCOPE
 #define METASOUND_DEBUG_ACTIVE_NODE_NAME TEXT("[Metasound debug disable. Use UE_METASOUND_DEBUG_ENABLED to enable]")
+#define METASOUND_DEBUG_SET_ACTIVE_ASSET_SCOPE(AssetName, AssetClass, AssetPath)
 
 #endif // if UE_METASOUND_DEBUG_ENABLED
 
+ 

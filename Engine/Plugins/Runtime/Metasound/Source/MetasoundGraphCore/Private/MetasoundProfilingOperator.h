@@ -4,6 +4,7 @@
 
 #include "MetasoundNodeInterface.h"
 #include "MetasoundOperatorInterface.h"
+#include "MetasoundThreadLocalDebug.h"
 
 namespace Metasound
 {
@@ -19,14 +20,15 @@ namespace Metasound
 	class FProfilingOperator : public IOperator
 	{
 	public:
-		FProfilingOperator(TUniquePtr<IOperator>&& WrappedOperator, const INode* Node)
-			: Operator(MoveTemp(WrappedOperator))
-			, ResetFunction(Operator->GetResetFunction())
-			, ExecuteFunction(Operator->GetExecuteFunction())
-			, PostExecuteFunction(Operator->GetPostExecuteFunction())
-			, InsightsResetEventSpecId(0)
-			, InsightsExecuteEventSpecId(0)
-			, InsightsPostExecuteEventSpecId(0)
+		FProfilingOperator(
+			TUniquePtr<IOperator>&& WrappedOperator, const INode* Node)
+				: Operator(MoveTemp(WrappedOperator))
+				, ResetFunction(Operator->GetResetFunction())
+				, ExecuteFunction(Operator->GetExecuteFunction())
+				, PostExecuteFunction(Operator->GetPostExecuteFunction())
+				, InsightsResetEventSpecId(0)
+				, InsightsExecuteEventSpecId(0)
+				, InsightsPostExecuteEventSpecId(0)
 		{
 			check(Operator);
 			const FNodeClassMetadata& NodeMetadata = Node->GetMetadata();
@@ -44,6 +46,10 @@ namespace Metasound
 			InsightsExecuteEventName.Append(TEXT("_EXECUTE"));
 			InsightsPostExecuteEventName.Append(TEXT("_POSTEXECUTE"));
 		}
+
+#if UE_METASOUND_DEBUG_ENABLED
+		void SetAssetMetaData(const ThreadLocalDebug::FAssetMetaData& InAssetMetaData);
+#endif // #if UE_METASOUND_DEBUG_ENABLED
 
 		virtual ~FProfilingOperator() = default;
 
@@ -87,15 +93,19 @@ namespace Metasound
 		static void StaticPostExecute(IOperator* InOperator);
 
 	private:
-		TUniquePtr<IOperator> Operator;
-		FResetFunction        ResetFunction;
-		FExecuteFunction      ExecuteFunction;
-		FPostExecuteFunction  PostExecuteFunction;
-		FString               InsightsResetEventName;
-		FString               InsightsExecuteEventName;
-		FString               InsightsPostExecuteEventName;
-		uint32                InsightsResetEventSpecId;
-		uint32                InsightsExecuteEventSpecId;
-		uint32                InsightsPostExecuteEventSpecId;
+#if UE_METASOUND_DEBUG_ENABLED
+		ThreadLocalDebug::FAssetMetaData AssetMetaData;
+#endif // #if UE_METASOUND_DEBUG_ENABLED
+		
+		TUniquePtr<IOperator>			 Operator;
+		FResetFunction        			 ResetFunction;
+		FExecuteFunction      			 ExecuteFunction;
+		FPostExecuteFunction  			 PostExecuteFunction;
+		FString               			 InsightsResetEventName;
+		FString               			 InsightsExecuteEventName;
+		FString               			 InsightsPostExecuteEventName;
+		uint32                			 InsightsResetEventSpecId;
+		uint32                			 InsightsExecuteEventSpecId;
+		uint32                			 InsightsPostExecuteEventSpecId;
 	};
 }

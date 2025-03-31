@@ -5,6 +5,8 @@
 #include "MetasoundTrace.h"
 #include "HAL/IConsoleManager.h"
 
+#include "ProfilingDebugging/AssetMetadataTrace.h"
+
 DEFINE_LOG_CATEGORY_STATIC(LogMetasoundProfiling, Log, All);
 
 namespace Metasound
@@ -83,6 +85,13 @@ namespace Metasound
 		
 	}
 
+#if UE_METASOUND_DEBUG_ENABLED
+	void FProfilingOperator::SetAssetMetaData(const ThreadLocalDebug::FAssetMetaData& InAssetMetaData)
+	{
+		AssetMetaData = InAssetMetaData;
+	}
+#endif // #if UE_METASOUND_DEBUG_ENABLED
+
 	void FProfilingOperator::StaticReset(IOperator* InOperator, const IOperator::FResetParams& InParams)
 	{
 		FProfilingOperator* DerivedOperator = static_cast<FProfilingOperator*>(InOperator);
@@ -94,8 +103,14 @@ namespace Metasound
 	void FProfilingOperator::StaticExecute(IOperator* InOperator)
 	{
 		FProfilingOperator* DerivedOperator = static_cast<FProfilingOperator*>(InOperator);
-		check(nullptr != DerivedOperator && DerivedOperator->ExecuteFunction);
+		check(nullptr != DerivedOperator && DerivedOperator->ExecuteFunction); 
 		METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE_FAST(DerivedOperator->InsightsExecuteEventSpecId, *DerivedOperator->InsightsExecuteEventName);
+
+#if UE_METASOUND_DEBUG_ENABLED
+		const ThreadLocalDebug::FAssetMetaData& AssetMetaData = DerivedOperator->AssetMetaData;
+		UE_TRACE_METADATA_SCOPE_ASSET_FNAME(AssetMetaData.ClassName, AssetMetaData.AssetName, AssetMetaData.AssetPath);
+#endif // #if UE_METASOUND_DEBUG_ENABLED
+		
 		DerivedOperator->ExecuteFunction(DerivedOperator->Operator.Get());
 	}
 

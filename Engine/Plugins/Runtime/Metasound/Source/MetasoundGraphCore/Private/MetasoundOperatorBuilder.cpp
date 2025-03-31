@@ -563,7 +563,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		for (const INode* Node : InSortedNodes)
 		{
 			METASOUND_DEBUG_SET_ACTIVE_NODE_SCOPE(Node);
-
 			FOperatorID OperatorID = GetOperatorID(Node);
 			FGraphOperatorData::FOperatorInfo& OperatorInfo = OperatorMap.FindChecked(OperatorID);
 
@@ -583,7 +582,13 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				{
 					METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE_COND(Metasound::FOperatorBuilder::CreateOperators::CreateOperator, bVerboseTraceEvents);
 
-					OperatorInfo.Operator = MakeUnique<FProfilingOperator>(Factory->CreateOperator(CreateParams, InOutContext.Results), Node);
+					TUniquePtr<FProfilingOperator> ProfilingOperatorPtr = MakeUnique<FProfilingOperator>(Factory->CreateOperator(CreateParams, InOutContext.Results), Node);
+					check(ProfilingOperatorPtr);
+#if UE_METASOUND_DEBUG_ENABLED
+					ProfilingOperatorPtr->SetAssetMetaData(METASOUND_DEBUG_ACTIVE_ASSET_SCOPE);
+#endif // #if UE_METASOUND_DEBUG_ENABLED
+					
+					OperatorInfo.Operator = MoveTemp(ProfilingOperatorPtr);
 				}
 				else
 				{

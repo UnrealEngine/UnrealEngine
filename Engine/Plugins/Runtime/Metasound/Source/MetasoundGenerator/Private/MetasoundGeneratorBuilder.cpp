@@ -10,6 +10,7 @@
 #include "MetasoundOutputNode.h"
 #include "MetasoundParameterTransmitter.h"
 #include "MetasoundRouter.h"
+#include "MetasoundThreadLocalDebug.h"
 #include "MetasoundTrace.h"
 #include "MetasoundTrigger.h"
 #include "MetasoundVertexData.h"
@@ -275,7 +276,8 @@ namespace Metasound
 			LLM_SCOPE_BYTAG(Audio_MetaSound_Generator_Build);
 
 			// asset-level trace asset path
-			UE_TRACE_METADATA_SCOPE_ASSET_FNAME(
+			METASOUND_DEBUG_DECLARE_SCOPE;
+			METASOUND_DEBUG_SET_ACTIVE_ASSET_SCOPE(
 				  FName(InInitParams.MetaSoundName)
 				, InInitParams.ClassName
 				, InInitParams.AssetPath
@@ -297,7 +299,7 @@ namespace Metasound
 			FBuildDynamicGraphOperatorParams BuildParams 
 			{ 
 				{ 
-					*InInitParams.Graph, 
+					*InInitParams.Graph,
 					InOperatorSettings, 
 					OpAndInputs.Inputs, 
 					InInitParams.Environment,
@@ -340,7 +342,7 @@ namespace Metasound
 
 			if (const FAnyDataReference* FinishTriggerRef = VertexData.GetOutputs().FindDataReference(SourceOneShotInterface::Outputs::OnFinished))
 			{
-
+ 
 				FinishTrigger = FinishTriggerRef->GetDataReadReference<FTrigger>();
 			}
 

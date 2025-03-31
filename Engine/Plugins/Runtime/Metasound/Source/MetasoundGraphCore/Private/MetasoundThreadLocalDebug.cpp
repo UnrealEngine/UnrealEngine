@@ -17,16 +17,24 @@ namespace Metasound
 			// Set the active node for the debug info.
 			void SetActiveNode(const INode* InNode);
 
+			// set the current asset scope
+			void SetCurrentAsset(FName Class, FName Name, FName Path);
+			const FAssetMetaData& GetCurrentAsset() const;
+
 			// Return the active node.
 			const INode* GetActiveNode() const;
 
 			// Returns the class name and version string for the active node in the current thread.
 			const TCHAR* GetActiveNodeClassNameAndVersion() const;
 
+			FAssetMetaData GetFullNodeAssetMetaData() const;
+
 		private:
 
 			const INode* ActiveNode = nullptr;
 			FString NodeClassNameAndVersion;
+
+			FAssetMetaData AssetMetaData;
 		};
 
 		namespace ThreadLocalDebugPrivate
@@ -40,13 +48,24 @@ namespace Metasound
 			if (ActiveNode)
 			{
 				const FNodeClassMetadata& Metadata = ActiveNode->GetMetadata();
-
 				NodeClassNameAndVersion = FString::Format(TEXT("{0} v{1}.{2}"), {Metadata.ClassName.ToString(), Metadata.MajorVersion, Metadata.MinorVersion});
 			}
 			else
 			{
 				NodeClassNameAndVersion = TEXT("[No Active Debug Node Set]");
 			}
+		}
+
+		void FDebugInfo::SetCurrentAsset(FName Class, FName Name, FName Path)
+		{
+			AssetMetaData.ClassName = Class;
+			AssetMetaData.AssetName = Name;
+			AssetMetaData.AssetPath = Path;
+		}
+
+		const FAssetMetaData& FDebugInfo::GetCurrentAsset() const
+		{
+			return AssetMetaData;
 		}
 
 		const INode* FDebugInfo::GetActiveNode() const
@@ -63,9 +82,32 @@ namespace Metasound
 			return TEXT("");
 		}
 
+		FAssetMetaData FDebugInfo::GetFullNodeAssetMetaData() const
+		{
+			if (nullptr == ActiveNode) 
+			{
+				return {
+					.ClassName = AssetMetaData.ClassName,
+					.AssetName = AssetMetaData.AssetName,
+					.AssetPath = AssetMetaData.AssetName
+				};
+			}
+				
+			return {
+				.ClassName = AssetMetaData.ClassName,
+				.AssetName = AssetMetaData.AssetName,
+				.AssetPath = FName(AssetMetaData.AssetName.ToString() + '/' + ActiveNode->GetMetadata().ClassName.ToString())
+			};
+		}
+
 		const TCHAR* GetActiveNodeClassNameAndVersionOnThisThread()
 		{
 			return ThreadLocalDebugPrivate::DebugInfoOnThisThread.GetActiveNodeClassNameAndVersion();
+		}
+
+		void SetAssetScopeForThisThread(FName Class, FName Name, FName Path)
+		{
+			ThreadLocalDebugPrivate::DebugInfoOnThisThread.SetCurrentAsset(Class, Name, Path);
 		}
 
 		FDebugInfo* GetDebugInfoOnThisThread()
@@ -80,6 +122,7 @@ namespace Metasound
 			{
 				PriorNode = DebugInfo->GetActiveNode();
 				DebugInfo->SetActiveNode(InNode);
+				UpdateAssetMetaData();
 			}
 		}
 
@@ -88,6 +131,14 @@ namespace Metasound
 			if (DebugInfo)
 			{
 				DebugInfo->SetActiveNode(PriorNode);
+			}
+		}
+
+		void FScopeDebugActiveNode::UpdateAssetMetaData()
+		{
+			if (DebugInfo)
+			{
+				AssetMetaData = DebugInfo->GetFullNodeAssetMetaData();
 			}
 		}
 	}

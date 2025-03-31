@@ -12,6 +12,7 @@
 #include "MetasoundOperatorCache.h"
 #include "MetasoundParameterTransmitter.h"
 #include "MetasoundRouter.h"
+#include "MetasoundThreadLocalDebug.h"
 #include "MetasoundTrace.h"
 #include "MetasoundTrigger.h"
 #include "MetasoundVertexData.h"
@@ -658,13 +659,13 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			// Create a scoped timed section for the bulk of the processing...
 			{
 				MetasoundGeneratorPrivate::FBlockRenderScope RuntimelBlockRenderScope(RenderTimer.Get());
+				
 				LLM_SCOPE_BYTAG(Audio_MetaSound_Generator_Execute);
-				UE_TRACE_METADATA_SCOPE_ASSET_FNAME(FName(MetasoundName), NAME_None, NAME_None);
 				
 				ApplyPendingUpdatesToInputs();
 
 				// Call metasound graph operator.
-				RootExecuter.Execute();
+ 				RootExecuter.Execute();
 				
 				// Check if generated finished during this execute call
 				if (*OnFinishedTriggerRef)
