@@ -772,6 +772,17 @@ namespace Jupiter
 		/// </summary>
 		public bool UseLegacyConfiguration { get; set; } = false;
 
+		/// <summary>
+		/// Configuration read by clients on how to interactively login locally
+		/// </summary>
+		[System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2227:Collection properties should be read only", Justification = "Used by the configuration system")]
+		public Dictionary<string, string> ClientOidcConfiguration { get; set; } = new Dictionary<string, string>();
+
+		/// <summary>
+		/// The encryption key used to encrypt the configuration - usually not modified as you then need to also distribute this key. This needs to be exactly 16 bytes
+		/// </summary>
+		public string ClientOidcEncryptionKey { get; set; } = "892a27ef5cbf4894af2e6bd53a54aa48";
+
 		public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
 		{
 			List<ValidationResult> validationResults = new List<ValidationResult>();
