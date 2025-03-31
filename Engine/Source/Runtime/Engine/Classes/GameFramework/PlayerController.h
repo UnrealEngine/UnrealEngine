@@ -123,16 +123,15 @@ public:
 /** Data structure used to setup an input mode that allows only the UI to respond to user input. */
 struct FInputModeUIOnly : public FInputModeDataBase
 {
+	ENGINE_API FInputModeUIOnly();
+
+	ENGINE_API virtual ~FInputModeUIOnly();
+
 	/** Widget to focus */
 	ENGINE_API FInputModeUIOnly& SetWidgetToFocus(TSharedPtr<SWidget> InWidgetToFocus);
 
 	/** Sets the mouse locking behavior of the viewport */
 	ENGINE_API FInputModeUIOnly& SetLockMouseToViewportBehavior(EMouseLockMode InMouseLockMode);
-
-	FInputModeUIOnly()
-		: WidgetToFocus()
-		, MouseLockMode(EMouseLockMode::LockInFullscreen)
-	{}
 
 #if UE_ENABLE_DEBUG_DRAWING
 	ENGINE_API virtual const FString& GetDebugDisplayName() const override;
@@ -179,6 +178,10 @@ struct FUpdateLevelStreamingLevelStatus
 /** Data structure used to setup an input mode that allows the UI to respond to user input, and if the UI doesn't handle it player input / player controller gets a chance. */
 struct FInputModeGameAndUI : public FInputModeDataBase
 {
+	ENGINE_API FInputModeGameAndUI();
+
+	ENGINE_API virtual ~FInputModeGameAndUI();
+
 	/** Widget to focus */
 	FInputModeGameAndUI& SetWidgetToFocus(TSharedPtr<SWidget> InWidgetToFocus) { WidgetToFocus = InWidgetToFocus; return *this; }
 
@@ -189,12 +192,6 @@ struct FInputModeGameAndUI : public FInputModeDataBase
 	FInputModeGameAndUI& SetHideCursorDuringCapture(bool InHideCursorDuringCapture) { bHideCursorDuringCapture = InHideCursorDuringCapture; return *this; }
 
 	virtual bool ShouldFlushInputOnViewportFocus() const override { return false; }
-
-	FInputModeGameAndUI()
-		: WidgetToFocus()
-		, MouseLockMode(EMouseLockMode::DoNotLock)
-		, bHideCursorDuringCapture(true)
-	{}
 
 #if UE_ENABLE_DEBUG_DRAWING
 	ENGINE_API virtual const FString& GetDebugDisplayName() const override;
@@ -212,12 +209,12 @@ protected:
 /** Data structure used to setup an input mode that allows only the player input / player controller to respond to user input. */
 struct FInputModeGameOnly : public FInputModeDataBase
 {
+	ENGINE_API FInputModeGameOnly();
+
+	ENGINE_API virtual ~FInputModeGameOnly();
+
 	/** Whether the mouse down that causes capture should be consumed, and not passed to player input processing */
 	FInputModeGameOnly& SetConsumeCaptureMouseDown(bool InConsumeCaptureMouseDown) { bConsumeCaptureMouseDown = InConsumeCaptureMouseDown; return *this; }
-
-	FInputModeGameOnly()
-		: bConsumeCaptureMouseDown(true)
-	{}
 
 #if UE_ENABLE_DEBUG_DRAWING
 	ENGINE_API virtual const FString& GetDebugDisplayName() const override;

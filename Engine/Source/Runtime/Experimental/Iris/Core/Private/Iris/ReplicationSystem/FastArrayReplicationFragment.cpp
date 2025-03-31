@@ -94,6 +94,8 @@ FFastArrayReplicationFragmentBase::FFastArrayReplicationFragmentBase(EReplicatio
 #endif
 }
 
+FFastArrayReplicationFragmentBase::~FFastArrayReplicationFragmentBase() = default;
+
 const FReplicationStateDescriptor* FFastArrayReplicationFragmentBase::GetArrayElementDescriptor() const
 {
 	const FReplicationStateDescriptor* FastArrayDescriptor = ReplicationStateDescriptor.GetReference();

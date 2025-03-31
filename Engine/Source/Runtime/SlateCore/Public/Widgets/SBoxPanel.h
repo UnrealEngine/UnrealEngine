@@ -135,6 +135,7 @@ protected:
 	SLATECORE_API SBoxPanel();
 	/** A Box Panel's orientation. */
 	SLATECORE_API SBoxPanel(EOrientation InOrientation);
+	SLATECORE_API ~SBoxPanel();
 
 	/** Set the orientation of the Box. It will do a full invalidation of the widget. */
 	SLATECORE_API void SetOrientation(EOrientation InOrientation);

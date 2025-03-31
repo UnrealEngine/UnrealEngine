@@ -32,7 +32,9 @@ void SObjectWidget::Construct(const FArguments& InArgs, UUserWidget* InWidgetObj
 	}
 }
 
-SObjectWidget::~SObjectWidget(void)
+SObjectWidget::SObjectWidget() = default;
+
+SObjectWidget::~SObjectWidget()
 {
 #if SLATE_VERBOSE_NAMED_EVENTS
 	// This can happen during blueprint compiling, so just ignore it if it happens then, this is really only a concern

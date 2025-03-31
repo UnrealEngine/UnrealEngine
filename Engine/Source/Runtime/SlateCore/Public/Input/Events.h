@@ -198,7 +198,7 @@ public:
 	/**
 	 * Virtual destructor.
 	 */
-	virtual ~FInputEvent( ) { }
+	SLATECORE_API virtual ~FInputEvent();
 
 public:
 
@@ -435,13 +435,7 @@ public:
 	/**
 	 * UStruct Constructor.  Not meant for normal usage.
 	 */
-	FKeyEvent()
-		: FInputEvent(FModifierKeysState(), 0, false)
-		, Key()
-		, CharacterCode(0)
-		, KeyCode(0)
-	{
-	}
+	SLATECORE_API FKeyEvent();
 
 	/**
 	 * Constructor.  Events are immutable once constructed.
@@ -450,37 +444,24 @@ public:
 	 * @param  InModifierKeys  Modifier key state for this event
 	 * @param  bInIsRepeat  True if this key is an auto-repeated keystroke
 	 */
-	FKeyEvent(	const FKey InKey,
-				const FModifierKeysState& InModifierKeys, 
-				const uint32 InUserIndex,
-				const bool bInIsRepeat,
-				const uint32 InCharacterCode,
-				const uint32 InKeyCode
-	)
-		: FInputEvent(InModifierKeys, InUserIndex, bInIsRepeat)
-		, Key(InKey)
-		, CharacterCode(InCharacterCode)
-		, KeyCode(InKeyCode)
-	{ }
+	SLATECORE_API FKeyEvent(const FKey InKey,
+		const FModifierKeysState& InModifierKeys,
+		const uint32 InUserIndex,
+		const bool bInIsRepeat,
+		const uint32 InCharacterCode,
+		const uint32 InKeyCode
+	);
 	
-	FKeyEvent(const FKey InKey,
-			const FModifierKeysState& InModifierKeys, 
-			const FInputDeviceId InDeviceId,
-			const bool bInIsRepeat,
-			const uint32 InCharacterCode,
-			const uint32 InKeyCode,
-			const TOptional<int32> InOptionalSlateUserIndex = TOptional<int32>()
-	)
-		: FInputEvent(InModifierKeys, InDeviceId, bInIsRepeat)
-		, Key(InKey)
-		, CharacterCode(InCharacterCode)
-		, KeyCode(InKeyCode)
-	{
-		if (InOptionalSlateUserIndex.IsSet())
-		{
-			UserIndex = InOptionalSlateUserIndex.GetValue();
-		}
-	}
+	SLATECORE_API FKeyEvent(const FKey InKey,
+		const FModifierKeysState& InModifierKeys,
+		const FInputDeviceId InDeviceId,
+		const bool bInIsRepeat,
+		const uint32 InCharacterCode,
+		const uint32 InKeyCode,
+		const TOptional<int32> InOptionalSlateUserIndex = TOptional<int32>()
+	);
+
+	SLATECORE_API virtual ~FKeyEvent();
 
 	/**
 	 * Returns the name of the key for this event
@@ -589,6 +570,8 @@ public:
 		, AnalogValue(InAnalogValue)
 	{ }
 
+	SLATECORE_API virtual ~FAnalogInputEvent();
+
 	/**
 	 * Returns the analog value between 0 and 1.
 	 * 0 being not pressed at all, 1 being fully pressed.
@@ -642,6 +625,8 @@ public:
 		: FInputEvent(InModifierKeys, InDeviceId, bInIsRepeat)
 		, Character(InCharacter)
 	{ }
+
+	SLATECORE_API virtual ~FCharacterEvent();
 
 	/**
 	 * Returns the character for this event
@@ -968,7 +953,9 @@ public:
 		ScreenSpacePosition = InScreenSpacePosition;
 		LastScreenSpacePosition = InLastScreenSpacePosition;
 	}
-	
+
+	SLATECORE_API virtual ~FPointerEvent();
+
 public:
 
 	/** Returns The position of the cursor in screen space */

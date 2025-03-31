@@ -52,12 +52,9 @@ class FLocalVertexFactory : public FVertexFactory
 	DECLARE_VERTEX_FACTORY_TYPE_API(FLocalVertexFactory, ENGINE_API);
 public:
 
-	FLocalVertexFactory(ERHIFeatureLevel::Type InFeatureLevel, const char* InDebugName)
-		: FVertexFactory(InFeatureLevel)
-		, ColorStreamIndex(INDEX_NONE)
-		, DebugName(InDebugName)
-	{
-	}
+	ENGINE_API FLocalVertexFactory(ERHIFeatureLevel::Type InFeatureLevel, const char* InDebugName);
+
+	ENGINE_API virtual ~FLocalVertexFactory();
 
 	struct FDataType : public FStaticMeshDataType
 	{

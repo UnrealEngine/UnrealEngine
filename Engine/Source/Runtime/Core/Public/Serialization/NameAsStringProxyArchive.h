@@ -19,5 +19,7 @@ struct FNameAsStringProxyArchive : public FArchiveProxy
 		 :	FArchiveProxy(InInnerArchive)
 	 { }
 
+	 CORE_API ~FNameAsStringProxyArchive();
+
 	 CORE_API virtual FArchive& operator<<(class FName& N);
 };

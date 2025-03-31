@@ -5666,6 +5666,7 @@ TSharedRef<ISceneViewExtension, ESPMode::ThreadSafe> GetRendererViewExtension()
 	class FRendererViewExtension : public ISceneViewExtension
 	{
 	public:
+		virtual ~FRendererViewExtension() = default;
 		virtual void PostRenderView_RenderThread(FRDGBuilder& GraphBuilder, FSceneView& InView)
 		{
 			FViewInfo& View = static_cast<FViewInfo&>(InView);

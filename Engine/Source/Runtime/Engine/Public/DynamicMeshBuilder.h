@@ -227,6 +227,9 @@ private:
 class FDynamicMeshIndexBuffer32 : public FIndexBuffer
 {
 public:
+	ENGINE_API FDynamicMeshIndexBuffer32();
+	ENGINE_API virtual ~FDynamicMeshIndexBuffer32();
+
 	TArray<uint32> Indices;
 	EBufferUsageFlags UsageFlags = EBufferUsageFlags::Static;
 
@@ -236,6 +239,9 @@ public:
 class FDynamicMeshIndexBuffer16 : public FIndexBuffer
 {
 public:
+	ENGINE_API FDynamicMeshIndexBuffer16();
+	ENGINE_API virtual ~FDynamicMeshIndexBuffer16();
+
 	TArray<uint16> Indices;
 	EBufferUsageFlags UsageFlags = EBufferUsageFlags::Static;
 

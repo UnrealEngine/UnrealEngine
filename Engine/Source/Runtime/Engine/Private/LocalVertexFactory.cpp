@@ -271,6 +271,15 @@ static bool ShouldIgnore(const EShaderPlatform Platform)
 	return false;
 }
 
+FLocalVertexFactory::FLocalVertexFactory(ERHIFeatureLevel::Type InFeatureLevel, const char* InDebugName)
+	: FVertexFactory(InFeatureLevel)
+	, ColorStreamIndex(INDEX_NONE)
+	, DebugName(InDebugName)
+{
+}
+
+FLocalVertexFactory::~FLocalVertexFactory() = default;
+
 /**
  * Should we cache the material's shadertype on this platform with this vertex factory? 
  */

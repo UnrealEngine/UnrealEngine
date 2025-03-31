@@ -113,7 +113,8 @@ struct FMovieSceneChannel
 	GENERATED_BODY()
 
 	FMovieSceneChannel() {}
-	virtual ~FMovieSceneChannel() {}
+
+	MOVIESCENE_API virtual ~FMovieSceneChannel() {}
 
 	/**
 	 * Get the time for the specified key handle

@@ -2574,9 +2574,7 @@ class FSceneViewFamilyContext : public FSceneViewFamily
 {
 public:
 	/** Initialization constructor. */
-	FSceneViewFamilyContext( const ConstructionValues& CVS)
-		:	FSceneViewFamily(CVS)
-	{}
+	ENGINE_API FSceneViewFamilyContext(const ConstructionValues& CVS);
 
 	/** Destructor. */
 	ENGINE_API virtual ~FSceneViewFamilyContext();

@@ -3131,6 +3131,11 @@ bool FSceneViewFamily::SupportsScreenPercentage() const
 	return false;
 }
 
+FSceneViewFamilyContext::FSceneViewFamilyContext(const ConstructionValues& CVS)
+	: FSceneViewFamily(CVS)
+{
+}
+
 FSceneViewFamilyContext::~FSceneViewFamilyContext()
 {
 	// Cleanup the views allocated for this view family.

@@ -240,6 +240,7 @@ SBoxPanel::SBoxPanel( EOrientation InOrientation )
 
 }
 
+SBoxPanel::~SBoxPanel() = default;
 
 void SDragAndDropVerticalBox::Construct(const FArguments& InArgs)
 {

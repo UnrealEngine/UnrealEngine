@@ -643,6 +643,8 @@ FString FArchiveProxy::GetLocalizationNamespace() const
 }
 #endif // USE_STABLE_LOCALIZATION_KEYS
 
+FNameAsStringProxyArchive::~FNameAsStringProxyArchive() = default;
+
 /**
  * Serialize the given FName as an FString
  */

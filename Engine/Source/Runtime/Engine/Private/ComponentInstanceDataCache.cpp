@@ -574,6 +574,8 @@ UObject* FInstanceCacheDataBase::GetUniqueTransientObject(UClass* ForClass)
 	return UniqueTransientPackage.DuplicatedObject;
 }
 
+FInstanceCacheDataBase::~FInstanceCacheDataBase() = default;
+
 void FInstanceCacheDataBase::AddReferencedObjects(FReferenceCollector& Collector)
 {
 	Collector.AddReferencedObjects(ReferencedObjects);

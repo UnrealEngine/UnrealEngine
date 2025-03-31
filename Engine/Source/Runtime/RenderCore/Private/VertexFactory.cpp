@@ -251,6 +251,8 @@ bool LoadFromCompactBinary(FCbFieldView Field, FVertexFactoryTypeDependency& Out
 }
 #endif // WITH_EDITOR
 
+FVertexFactory::~FVertexFactory() = default;
+
 void FVertexFactory::GetStreams(ERHIFeatureLevel::Type InFeatureLevel, EVertexInputStreamType VertexStreamType, FVertexInputStreamArray& OutVertexStreams) const
 {
 	check(IsInitialized());

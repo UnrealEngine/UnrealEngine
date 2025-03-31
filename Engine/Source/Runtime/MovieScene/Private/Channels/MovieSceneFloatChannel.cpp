@@ -67,6 +67,19 @@ bool FMovieSceneFloatValue::operator!=(const FMovieSceneFloatValue& Other) const
 	return !(*this == Other);
 }
 
+FMovieSceneFloatChannel::FMovieSceneFloatChannel()
+	: PreInfinityExtrap(RCCE_Constant)
+	, PostInfinityExtrap(RCCE_Constant)
+	, DefaultValue(0.f)
+	, bHasDefaultValue(false)
+#if WITH_EDITORONLY_DATA
+	, bShowCurve(false)
+#endif
+{
+}
+
+FMovieSceneFloatChannel::~FMovieSceneFloatChannel() = default;
+
 UE::MovieScene::FPiecewiseCurve FMovieSceneFloatChannel::AsPiecewiseCurve(bool bWithPreAndPostInfinityExtrap) const
 {
 	using namespace UE::MovieScene;

@@ -6150,6 +6150,8 @@ const FString& FInputModeDataBase::GetDebugDisplayName() const
 }
 #endif	// UE_ENABLE_DEBUG_DRAWING
 
+FInputModeUIOnly::~FInputModeUIOnly() = default;
+
 FInputModeUIOnly& FInputModeUIOnly::SetWidgetToFocus(TSharedPtr<SWidget> InWidgetToFocus)
 {
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
@@ -6160,6 +6162,12 @@ FInputModeUIOnly& FInputModeUIOnly::SetWidgetToFocus(TSharedPtr<SWidget> InWidge
 #endif
 	WidgetToFocus = InWidgetToFocus;
 	return *this;
+}
+
+FInputModeUIOnly::FInputModeUIOnly()
+	: WidgetToFocus()
+	, MouseLockMode(EMouseLockMode::LockInFullscreen)
+{
 }
 
 FInputModeUIOnly& FInputModeUIOnly::SetLockMouseToViewportBehavior(EMouseLockMode InMouseLockMode)
@@ -6193,6 +6201,15 @@ void FInputModeUIOnly::ApplyInputMode(FReply& SlateOperations, class UGameViewpo
 	}
 }
 
+FInputModeGameAndUI::FInputModeGameAndUI()
+	: WidgetToFocus()
+	, MouseLockMode(EMouseLockMode::DoNotLock)
+	, bHideCursorDuringCapture(true)
+{
+}
+
+FInputModeGameAndUI::~FInputModeGameAndUI() = default;
+
 void FInputModeGameAndUI::ApplyInputMode(FReply& SlateOperations, class UGameViewportClient& GameViewportClient) const
 {
 	TSharedPtr<SViewport> ViewportWidget = GameViewportClient.GetGameViewportWidget();
@@ -6218,6 +6235,13 @@ const FString& FInputModeGameAndUI::GetDebugDisplayName() const
 	return DisplayName;
 }
 #endif	// UE_ENABLE_DEBUG_DRAWING
+
+FInputModeGameOnly::FInputModeGameOnly()
+	: bConsumeCaptureMouseDown(true)
+{
+}
+
+FInputModeGameOnly::~FInputModeGameOnly() = default;
 
 #if UE_ENABLE_DEBUG_DRAWING
 const FString& FInputModeGameOnly::GetDebugDisplayName() const

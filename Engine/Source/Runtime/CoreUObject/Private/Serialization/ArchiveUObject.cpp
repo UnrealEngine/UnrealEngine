@@ -154,6 +154,15 @@ FArchive& FArchiveUObject::SerializeWeakObjectPtr(FArchive& Ar, FWeakObjectPtr& 
 /*----------------------------------------------------------------------------
 	FObjectAndNameAsStringProxyArchive.
 ----------------------------------------------------------------------------*/
+
+FObjectAndNameAsStringProxyArchive::FObjectAndNameAsStringProxyArchive(FArchive& InInnerArchive, bool bInLoadIfFindFails)
+	: FNameAsStringProxyArchive(InInnerArchive)
+	, bLoadIfFindFails(bInLoadIfFindFails)
+{
+}
+
+FObjectAndNameAsStringProxyArchive::~FObjectAndNameAsStringProxyArchive() = default;
+
 /**
  * Serialize the given UObject* as an FString
  */

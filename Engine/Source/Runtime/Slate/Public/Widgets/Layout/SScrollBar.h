@@ -160,6 +160,7 @@ public:
 	SLATE_API virtual void EndScrolling();
 
 	SLATE_API SScrollBar();
+	SLATE_API ~SScrollBar();
 
 protected:
 	

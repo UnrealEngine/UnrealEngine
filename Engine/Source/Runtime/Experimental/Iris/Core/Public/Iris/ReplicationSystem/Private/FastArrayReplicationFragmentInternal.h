@@ -104,6 +104,7 @@ public:
 
 protected:
 	IRISCORE_API FFastArrayReplicationFragmentBase(EReplicationFragmentTraits InTraits, UObject* InOwner, const FReplicationStateDescriptor* InDescriptor, bool bValidateDescriptor = true);
+	IRISCORE_API virtual ~FFastArrayReplicationFragmentBase();
 
 	// FReplicationFragment Implementation
 	IRISCORE_API virtual void CollectOwner(FReplicationStateOwnerCollector* Owners) const override;

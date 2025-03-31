@@ -204,10 +204,16 @@ public: // From FTickableObjectRenderThread
 };
 TGlobalResource<FGlobalDynamicMeshVertexPool> GDynamicMeshVertexPool;
 
+FDynamicMeshIndexBuffer32::FDynamicMeshIndexBuffer32() = default;
+FDynamicMeshIndexBuffer32::~FDynamicMeshIndexBuffer32() = default;
+
 void FDynamicMeshIndexBuffer32::InitRHI(FRHICommandListBase& RHICmdList)
 {
 	IndexBufferRHI = UE::RHIResourceUtils::CreateIndexBufferFromArray(RHICmdList, TEXT("FDynamicMeshIndexBuffer32"), UsageFlags, MakeConstArrayView(Indices));
 }
+
+FDynamicMeshIndexBuffer16::FDynamicMeshIndexBuffer16() = default;
+FDynamicMeshIndexBuffer16::~FDynamicMeshIndexBuffer16() = default;
 
 void FDynamicMeshIndexBuffer16::InitRHI(FRHICommandListBase& RHICmdList)
 {

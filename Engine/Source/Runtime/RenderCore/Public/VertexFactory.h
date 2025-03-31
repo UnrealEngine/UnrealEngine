@@ -667,6 +667,8 @@ public:
 		}
 	}
 
+	RENDERCORE_API virtual ~FVertexFactory();
+
 	virtual FVertexFactoryType* GetType() const { return nullptr; }
 
 	RENDERCORE_API void GetStreams(ERHIFeatureLevel::Type InFeatureLevel, EVertexInputStreamType VertexStreamType, FVertexInputStreamArray& OutVertexStreams) const;

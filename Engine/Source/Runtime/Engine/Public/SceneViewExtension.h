@@ -122,9 +122,6 @@ public:
 	};
 
 public:
-	ISceneViewExtension() {}
-	
-	virtual ~ISceneViewExtension() {}
 
 	/**
      * Called on game thread when creating the view family.
@@ -250,7 +247,7 @@ class FAutoRegister
 class FSceneViewExtensionBase : public ISceneViewExtension, public TSharedFromThis<FSceneViewExtensionBase, ESPMode::ThreadSafe>
 {
 public:
-	FSceneViewExtensionBase(const FAutoRegister&) {}
+	ENGINE_API FSceneViewExtensionBase(const FAutoRegister&);
 	ENGINE_API virtual ~FSceneViewExtensionBase();
 
 	// Array of Functors that can be used to activate an extension for the current frame and given context.

@@ -34,10 +34,11 @@ class SObjectWidget : public SCompoundWidget, public FGCObject
 		_Visibility = EVisibility::SelfHitTestInvisible;
 	}
 
-		SLATE_DEFAULT_SLOT(FArguments, Content)
+	SLATE_DEFAULT_SLOT(FArguments, Content)
 	SLATE_END_ARGS()
 
-	UMG_API virtual ~SObjectWidget(void);
+	UMG_API SObjectWidget();
+	UMG_API virtual ~SObjectWidget();
 
 	UMG_API void Construct(const FArguments& InArgs, UUserWidget* InWidgetObject);
 

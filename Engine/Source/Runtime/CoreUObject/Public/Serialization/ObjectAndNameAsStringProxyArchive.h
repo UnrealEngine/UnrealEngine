@@ -26,10 +26,9 @@ struct FObjectAndNameAsStringProxyArchive : public FNameAsStringProxyArchive
 	 * @param InInnerArchive - The inner archive to proxy.
 	 * @param bInLoadIfFindFails - Indicates whether to try and load a ref'd object if we don't find it
 	 */
-	FObjectAndNameAsStringProxyArchive(FArchive& InInnerArchive, bool bInLoadIfFindFails)
-		:	FNameAsStringProxyArchive(InInnerArchive)
-		,	bLoadIfFindFails(bInLoadIfFindFails)
-	{ }
+	COREUOBJECT_API FObjectAndNameAsStringProxyArchive(FArchive& InInnerArchive, bool bInLoadIfFindFails);
+
+	COREUOBJECT_API virtual ~FObjectAndNameAsStringProxyArchive();
 
 	/** If we fail to find an object during loading, try and load it. */
 	bool bLoadIfFindFails;

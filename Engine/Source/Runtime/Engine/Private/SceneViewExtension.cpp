@@ -7,6 +7,10 @@
 // FSceneViewExtensionBase
 //
 
+FSceneViewExtensionBase::FSceneViewExtensionBase(const FAutoRegister&)
+{
+}
+
 FSceneViewExtensionBase::~FSceneViewExtensionBase()
 {
 	// The engine stores view extensions by TWeakPtr<ISceneViewExtension>,

@@ -251,6 +251,8 @@ SScrollBar::SScrollBar()
 {
 }
 
+SScrollBar::~SScrollBar() = default;
+
 FSlateColor SScrollBar::GetTrackOpacity() const
 {
 	if (bDraggingThumb || IsHovered())

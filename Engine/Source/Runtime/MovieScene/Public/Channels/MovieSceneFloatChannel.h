@@ -125,15 +125,9 @@ struct FMovieSceneFloatChannel : public FMovieSceneChannel
 	typedef float CurveValueType;
 	typedef FMovieSceneFloatValue ChannelValueType;
 
-	FMovieSceneFloatChannel() 
-		: PreInfinityExtrap(RCCE_Constant)
-		, PostInfinityExtrap(RCCE_Constant)
-		, DefaultValue(0.f)
-		, bHasDefaultValue(false)
-#if WITH_EDITORONLY_DATA
-		, bShowCurve(false)
-#endif
-	{}
+	MOVIESCENE_API FMovieSceneFloatChannel();
+
+	MOVIESCENE_API virtual ~FMovieSceneFloatChannel();
 
 	MOVIESCENE_API UE::MovieScene::FPiecewiseCurve AsPiecewiseCurve(bool bWithPreAndPostInfinityExtrap = true) const;
 

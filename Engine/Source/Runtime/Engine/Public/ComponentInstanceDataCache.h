@@ -69,7 +69,7 @@ struct FInstanceCacheDataBase
 {
 	GENERATED_BODY()
 
-	virtual ~FInstanceCacheDataBase() = default;
+	ENGINE_API virtual ~FInstanceCacheDataBase();
 
 	ENGINE_API virtual void AddReferencedObjects(FReferenceCollector& Collector);
 
