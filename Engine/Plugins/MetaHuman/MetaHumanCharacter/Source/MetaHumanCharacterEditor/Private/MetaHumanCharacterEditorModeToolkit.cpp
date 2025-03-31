@@ -97,8 +97,6 @@ void FMetaHumanCharacterEditorModeToolkit::Init(const TSharedPtr<IToolkitHost>& 
 	ToolsContext->OnToolNotificationMessage.AddSP(this, &FMetaHumanCharacterEditorModeToolkit::PostNotification);
 	ToolsContext->OnToolWarningMessage.AddSP(this, &FMetaHumanCharacterEditorModeToolkit::PostWarning);
 
-	MakeAcceptOrCancelOverlayWidget();
-
 	// Add the face editing tools overlay widget in the viewport
 	GetToolkitHost()->AddViewportOverlayWidget(MakeFaceEditingToolsOverlayWidget());
 }
@@ -389,127 +387,6 @@ TSharedRef<SWidget> FMetaHumanCharacterEditorModeToolkit::MakeFaceEditingToolsOv
 		];
 }
 
-void FMetaHumanCharacterEditorModeToolkit::MakeAcceptOrCancelOverlayWidget()
-{
-	// TODO: See the possibility of sharing this code with the UV Editor and Mesh Modeling Tools
-	SAssignNew(AcceptOrCancelOverlayWidget, SHorizontalBox)
-	+ SHorizontalBox::Slot()
-	.HAlign(HAlign_Center)
-	.VAlign(VAlign_Bottom)
-	.Padding(FMargin{ 0.0f, 0.0f, 0.0f, 15.0f })
-	[
-		SNew(SBorder)
-		.BorderImage(FAppStyle::Get().GetBrush("EditorViewport.OverlayBrush"))
-		.Padding(8.0f)
-		[
-			SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			.VAlign(VAlign_Center)
-			.Padding(FMargin{ 0.0f, 0.0f, 8.0f, 0.0f })
-			[
-				SNew(SImage)
-				.Image_Lambda([this] { return ActiveToolIcon; })
-			]
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			.VAlign(VAlign_Center)
-			.Padding(FMargin{ 0.0f, 0.0f, 8.0f, 0.0f })
-			[
-				SNew(STextBlock)
-				.Text(this, &FMetaHumanCharacterEditorModeToolkit::GetActiveToolDisplayName)
-			]
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			.Padding(FMargin{ 0.0f, 0.0f, 2.0f, 0.0f })
-			[
-				SNew(SPrimaryButton)
-				.Text(LOCTEXT("OverlayAccept", "Accept"))
-				.ToolTipText(LOCTEXT("OverlayAcceptTooltip", "Accept/Commit the results of the active Tool [Enter]"))
-				.OnClicked_Lambda([this]
-				{
-					UEditorInteractiveToolsContext* ToolsContext = GetScriptableEditorMode()->GetInteractiveToolsContext();
-					check(ToolsContext);
-					ToolsContext->EndTool(EToolShutdownType::Accept);
-					return FReply::Handled();
-				})
-				.IsEnabled_Lambda([this]
-				{
-					UEditorInteractiveToolsContext* ToolsContext = GetScriptableEditorMode()->GetInteractiveToolsContext();
-					check(ToolsContext);
-					return ToolsContext->CanAcceptActiveTool();
-				})
-				.Visibility_Lambda([this]
-				{
-					UEditorInteractiveToolsContext* ToolsContext = GetScriptableEditorMode()->GetInteractiveToolsContext();
-					check(ToolsContext);
-					return ToolsContext->ActiveToolHasAccept() ? EVisibility::Visible : EVisibility::Collapsed;
-				})
-			]
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			.Padding(FMargin{ 2.0f, 0.0f, 0.0f, 0.0f })
-			[
-				SNew(SButton)
-				.ButtonStyle(FAppStyle::Get(), "Button")
-				.TextStyle(FAppStyle::Get(), "DialogButtonText")
-				.Text(LOCTEXT("OverlayCancel", "Cancel"))
-				.ToolTipText(LOCTEXT("OverlayCancelTooltip", "Cancel the active Tool [Esc]"))
-				.HAlign(HAlign_Center)
-				.OnClicked_Lambda([this]
-				{
-					UEditorInteractiveToolsContext* ToolsContext = GetScriptableEditorMode()->GetInteractiveToolsContext();
-					check(ToolsContext);
-					ToolsContext->EndTool(EToolShutdownType::Cancel);
-					return FReply::Handled();
-				})
-				.IsEnabled_Lambda([this]
-				{
-					UEditorInteractiveToolsContext* ToolsContext = GetScriptableEditorMode()->GetInteractiveToolsContext();
-					check(ToolsContext);
-					return ToolsContext->CanCancelActiveTool();
-				})
-				.Visibility_Lambda([this]
-				{
-					UEditorInteractiveToolsContext* ToolsContext = GetScriptableEditorMode()->GetInteractiveToolsContext();
-					check(ToolsContext);
-					return ToolsContext->CanCancelActiveTool() ? EVisibility::Visible : EVisibility::Collapsed;
-				})
-			]
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			.Padding(FMargin{ 2.0f, 0.0f, 0.0f, 0.0f })
-			[
-				SNew(SButton)
-				.ButtonStyle(FAppStyle::Get(), "PrimaryButton")
-				.TextStyle(FAppStyle::Get(), "DialogButtonText")
-				.Text(LOCTEXT("OverlayComplete", "Accept"))
-				.ToolTipText(LOCTEXT("OverlayCompleteTooltip", "Accept the result and exit the active Tool [Enter]"))
-				.HAlign(HAlign_Center)
-				.OnClicked_Lambda([this]
-				{
-					UEditorInteractiveToolsContext* ToolsContext = GetScriptableEditorMode()->GetInteractiveToolsContext();
-					check(ToolsContext);
-					ToolsContext->EndTool(EToolShutdownType::Completed);
-					return FReply::Handled();
-				})
-				.IsEnabled_Lambda([this]
-				{
-					UEditorInteractiveToolsContext* ToolsContext = GetScriptableEditorMode()->GetInteractiveToolsContext();
-					check(ToolsContext);
-					return ToolsContext->CanCompleteActiveTool();
-				})
-				.Visibility_Lambda([this]
-				{
-					UEditorInteractiveToolsContext* ToolsContext = GetScriptableEditorMode()->GetInteractiveToolsContext();
-					check(ToolsContext);
-					return ToolsContext->CanCompleteActiveTool() ? EVisibility::Visible : EVisibility::Collapsed;
-				})
-			]
-		]
-	];
-}
-
 void FMetaHumanCharacterEditorModeToolkit::RegisterPalettes()
 {
 	const FMetaHumanCharacterEditorToolCommands& Commands = FMetaHumanCharacterEditorToolCommands::Get();
@@ -684,6 +561,9 @@ void FMetaHumanCharacterEditorModeToolkit::OnActivePaletteChanged()
 {
 	UpdateSubToolsToolbar();
 	UpdateActiveToolViewWidget();
+
+	GetScriptableEditorMode()->GetInteractiveToolsContext()->EndTool(EToolShutdownType::Accept);
+	
 	if (ToolkitBuilder.IsValid())
 	{
 		ToolkitBuilder->SetActivePaletteCommandsVisibility(EVisibility::Visible);

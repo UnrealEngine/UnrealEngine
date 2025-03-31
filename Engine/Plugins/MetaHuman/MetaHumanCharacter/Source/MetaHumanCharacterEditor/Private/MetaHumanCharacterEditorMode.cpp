@@ -39,23 +39,6 @@ void UMetaHumanCharacterEditorMode::Enter()
 	RegisterModeToolTargetFactories();
 }
 
-bool UMetaHumanCharacterEditorMode::ShouldToolStartBeAllowed(const FString& InToolIdentifier) const
-{
-	// The base class disallows starting tools when in PIE or Simulating
-	bool bShouldStartToolBeAllowed = Super::ShouldToolStartBeAllowed(InToolIdentifier);
-
-	UEditorInteractiveToolsContext* ToolsContext = GetInteractiveToolsContext();
-
-	// This will disable the active tool button when the tool is active
-	const bool bIsToolAlreadyActive = ToolsContext->GetActiveToolName() == InToolIdentifier;
-	if (bIsToolAlreadyActive)
-	{
-		bShouldStartToolBeAllowed = false;
-	}
-
-	return bShouldStartToolBeAllowed;
-}
-
 void UMetaHumanCharacterEditorMode::Exit()
 {
 	// ToolsContext->EndTool only shuts the tool on the next tick, and ToolsContext->DeactivateActiveTool is
@@ -70,66 +53,57 @@ void UMetaHumanCharacterEditorMode::ModeTick(float DeltaTime)
 	Super::ModeTick(DeltaTime);
 }
 
+void UMetaHumanCharacterEditorMode::RegisterTool(TSharedPtr<FUICommandInfo> UICommand, FString ToolIdentifier, UInteractiveToolBuilder* Builder, EToolsContextScope ToolScope /*= EToolsContextScope::Default*/)
+{
+	Super::RegisterTool(UICommand, ToolIdentifier, Builder, ToolScope);
+
+	// Special case for ToogleButton tools so we don't have to use Accept/Cancel widget but End them by toggling, we create new mapping
+	if(UICommand.Get()->GetUserInterfaceType() == EUserInterfaceActionType::ToggleButton)
+	{
+		// Tool is already registered so no register functions are needed, we just need to add new mapping
+		if (!Toolkit.IsValid())
+		{
+			return;
+		}
+
+		if (ToolScope == EToolsContextScope::Default)
+		{
+			ToolScope = GetDefaultToolScope();
+		}
+
+		UEditorInteractiveToolsContext* UseToolsContext = GetInteractiveToolsContext(ToolScope);
+		if (ensure(UseToolsContext != nullptr) == false)
+		{
+			return;
+		}
+
+		const TSharedRef<FUICommandList>& CommandList = Toolkit->GetToolkitCommands();
+		CommandList->UnmapAction(UICommand);
+
+		CommandList->MapAction(UICommand,
+			FExecuteAction::CreateLambda([UseToolsContext, ToolIdentifier]()
+			{
+				if(UseToolsContext->GetActiveToolName() == ToolIdentifier )
+				{
+					UseToolsContext->EndTool(EToolShutdownType::Accept);
+				}
+				else
+				{
+					UseToolsContext->StartTool(ToolIdentifier);
+				}
+			}),
+			FCanExecuteAction::CreateWeakLambda(UseToolsContext, [this, ToolIdentifier, UseToolsContext]() {
+				return ShouldToolStartBeAllowed(ToolIdentifier) &&
+					UseToolsContext->ToolManager->CanActivateTool(EToolSide::Mouse, ToolIdentifier);
+				}),
+			FIsActionChecked::CreateUObject(UseToolsContext, &UEdModeInteractiveToolsContext::IsToolActive, EToolSide::Mouse, ToolIdentifier),
+			EUIActionRepeatMode::RepeatDisabled);
+	}
+}
+
 void UMetaHumanCharacterEditorMode::CreateToolkit()
 {
 	Toolkit = MakeShared<FMetaHumanCharacterEditorModeToolkit>();
-}
-
-void UMetaHumanCharacterEditorMode::BindCommands()
-{
-	// Do not call UEdMode::BindCommands as it will bind the FocusViewportToSelection commands to the GEditor
-
-	const FMetaHumanCharacterEditorToolCommands& ToolCommands = FMetaHumanCharacterEditorToolCommands::Get();
-	const TSharedRef<FUICommandList> CommandList = Toolkit->GetToolkitCommands();
-
-	// Hook up to Accept and Cancel commands
-	CommandList->MapAction(ToolCommands.AcceptOrCompleteActiveTool,
-						   FExecuteAction::CreateWeakLambda(this, [this]
-						   {
-								UEditorInteractiveToolsContext* ToolsContext = GetInteractiveToolsContext();
-								check(ToolsContext);
-								ToolsContext->EndTool(EToolShutdownType::Accept);
-						   }),
-						   FCanExecuteAction::CreateWeakLambda(this, [this]
-						   {
-								UEditorInteractiveToolsContext* ToolsContext = GetInteractiveToolsContext();
-								check(ToolsContext);
-								const bool bCanAcceptTool = ToolsContext->CanAcceptActiveTool();
-								const bool bCanCompleteTool = ToolsContext->CanCompleteActiveTool();
-								return bCanAcceptTool || bCanCompleteTool;
-						   }),
-						   FGetActionCheckState{},
-						   FIsActionButtonVisible::CreateWeakLambda(this, [this]
-						   {
-								UEditorInteractiveToolsContext* ToolsContext = GetInteractiveToolsContext();
-								check(ToolsContext);
-								return ToolsContext->ActiveToolHasAccept();
-						   }),
-						   EUIActionRepeatMode::RepeatDisabled);
-
-	CommandList->MapAction(ToolCommands.CancelOrCompleteActiveTool,
-						   FExecuteAction::CreateWeakLambda(this, [this]
-						   {
-								UEditorInteractiveToolsContext* ToolsContext = GetInteractiveToolsContext();
-								check(ToolsContext);
-								ToolsContext->EndTool(EToolShutdownType::Cancel);
-						   }),
-						   FCanExecuteAction::CreateWeakLambda(this, [this]
-						   {
-								UEditorInteractiveToolsContext* ToolsContext = GetInteractiveToolsContext();
-								check(ToolsContext);
-								const bool bCanCancelTool = ToolsContext->CanCancelActiveTool();
-								const bool bCanCompleteTool = ToolsContext->CanCompleteActiveTool();
-								return bCanCancelTool || bCanCompleteTool;
-						   }),
-						   FGetActionCheckState{},
-						   FIsActionButtonVisible::CreateWeakLambda(this, [this]
-						   {
-								UEditorInteractiveToolsContext* ToolsContext = GetInteractiveToolsContext();
-								check(ToolsContext);
-								return ToolsContext->ActiveToolHasAccept();
-						   }),
-						   EUIActionRepeatMode::RepeatDisabled);
 }
 
 void UMetaHumanCharacterEditorMode::OnToolStarted(UInteractiveToolManager* InManager, UInteractiveTool* InTool)
@@ -137,7 +111,7 @@ void UMetaHumanCharacterEditorMode::OnToolStarted(UInteractiveToolManager* InMan
 	Super::OnToolStarted(InManager, InTool);
 
 	// This allows the tool to bind tool specific commands, which is useful in case a tool needs extra actions only while its active
-	TSharedPtr<FUICommandList> ToolkitCommands = Toolkit->GetToolkitCommands();	
+	TSharedPtr<FUICommandList> ToolkitCommands = Toolkit->GetToolkitCommands();
 	FMetaHumanCharacterEditorToolCommands::Get().BindCommandsForCurrentTool(ToolkitCommands, InTool);
 }
 

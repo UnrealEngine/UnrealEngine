@@ -18,16 +18,15 @@ public:
 
 	//~Begin UEdMode Interface
 	virtual void Enter() override;
-	virtual bool ShouldToolStartBeAllowed(const FString& InToolIdentifier) const override;
 	virtual void Exit() override;
 	virtual void ModeTick(float DeltaTime) override;
+	virtual void RegisterTool(TSharedPtr<FUICommandInfo> UICommand, FString ToolIdentifier, UInteractiveToolBuilder* Builder, EToolsContextScope ToolScope = EToolsContextScope::Default) override;
 	//~End UEdMode Interface
 
 protected:
 
 	//~Begin UEdMode Interface
 	virtual void CreateToolkit() override;
-	virtual void BindCommands() override;
 	virtual void OnToolStarted(UInteractiveToolManager* InManager, UInteractiveTool* InTool) override;
 	virtual void OnToolEnded(UInteractiveToolManager* InManager, UInteractiveTool* InTool) override;
 	//~End UEdMode Interface

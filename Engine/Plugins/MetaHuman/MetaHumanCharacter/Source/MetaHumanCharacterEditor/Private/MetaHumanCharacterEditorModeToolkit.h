@@ -50,9 +50,6 @@ private:
 	/** Creates the widget used to display the face editing tools as an overlay in the viewport. */
 	TSharedRef<SWidget> MakeFaceEditingToolsOverlayWidget();
 
-	/** Creates the widget used to display the Accept/Cancel options for when a tool starts. */
-	void MakeAcceptOrCancelOverlayWidget();
-
 	/** Creates the tool palettes and register them in the FToolkitBuilder.  */
 	void RegisterPalettes();
 
