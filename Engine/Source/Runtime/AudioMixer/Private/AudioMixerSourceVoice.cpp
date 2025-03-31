@@ -110,7 +110,7 @@ namespace Audio
 	void FMixerSourceVoice::SetVolume(const float InVolume)
 	{
 		AUDIO_MIXER_CHECK_GAME_THREAD(MixerDevice);
-		if (!FMath::IsNearlyEqual(InVolume, InVolume, SourceManager->GetFloatCompareTolerance()))
+		if (!FMath::IsNearlyEqual(Volume, InVolume, SourceManager->GetFloatCompareTolerance()))
 		{
 			Volume = InVolume;
 			SourceManager->SetVolume(SourceId, InVolume);
@@ -143,7 +143,7 @@ namespace Audio
 	{
 		AUDIO_MIXER_CHECK_GAME_THREAD(MixerDevice);
 
-		if (!FMath::IsNearlyEqual(InHPFFrequency, InHPFFrequency, SourceManager->GetFloatCompareTolerance()))
+		if (!FMath::IsNearlyEqual(HPFFrequency, InHPFFrequency, SourceManager->GetFloatCompareTolerance()))
 		{
 			HPFFrequency = InHPFFrequency;
 			SourceManager->SetHPFFrequency(SourceId, HPFFrequency);
