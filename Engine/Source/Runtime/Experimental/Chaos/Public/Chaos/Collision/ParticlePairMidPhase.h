@@ -416,7 +416,8 @@ namespace Chaos
 				uint16 bUseSweep : 1;    // True if CCD is active (this frame) and we are moving fast enough to require a sweep
 				uint16 bIsMACD : 1;      // True if MACD (movement-aware collision detection) is enabled for this pair
 				uint16 bIsConvexOptimizationActive : 1; // True if convex optimization is active for this midphase
-				uint16 bIsSleeping : 1;
+				uint16 bIsConvexOptimizationUsed : 1;   // True if we generated collisions with convex optimization active (used to detect changes to bIsConvexOptimizationActive in modifiers). See FGenericParticlePairMidPhase::GenerateCollisionsImpl
+				uint16 bIsSleeping : 1;  // True is the particles in the midphase are sleeping
 				uint16 bIsModified : 1;  // True if a modifier applied any changes to this midphase
 			};
 			uint16 Bits;

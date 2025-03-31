@@ -480,6 +480,7 @@ namespace Chaos
 			// Constraint may have been previously used with CCD enabled (e.g., a midphase modifier)
 			// so we need to make sure that the CCD flag is disabled
 			Constraint->SetCCDEnabled(false);
+			Constraint->ResetCCDTimeOfImpact();
 
 			// If the constraint was not used last frame, it needs to be reset, otherwise we will try to reuse
 			if (!bWasUpdatedLastTick || (Constraint->GetManifoldPoints().Num() == 0))
@@ -560,6 +561,7 @@ namespace Chaos
 			check(!Constraint->IsEnabled());
 			Constraint->SetCCDEnabled(true);
 			Constraint->SetCCDSweepEnabled(bEnableCCDSweep);
+			Constraint->ResetCCDTimeOfImpact();
 		}
 
 		if (!bEnableCCDSweep)
@@ -833,6 +835,7 @@ namespace Chaos
 		Flags.bIsSleeping = false;
 		Flags.bIsModified = false;
 		Flags.bIsConvexOptimizationActive = true;
+		Flags.bIsConvexOptimizationUsed = false;
 
 		ResetImpl();
 	}
@@ -1244,6 +1247,21 @@ namespace Chaos
 			? ClusteredHandle1->ConvexOptimizer().Get()
 			: nullptr;
 
+		// We need to reset collisions if we enable/disable use of the convex optimizer
+		// because we are switching to a different set of collision shapes.
+		// bIsConvexOptimizationActive can be changed in a modifier which gets reset every frame so we
+		// need to remember what we actually used rather than just resetting on change.
+		// NOTE: We don't have to handle the case where bHasConvexOptimizer0 or bHasConvexOptimizer1
+		// changes because we already reset collisions whenever geometry is replaced or rebuilt.
+		const bool bHasConvexOptimizer0 = (ConvexOptimizer0 != nullptr) && ConvexOptimizer0->IsValid();
+		const bool bHasConvexOptimizer1 = (ConvexOptimizer1 != nullptr) && ConvexOptimizer1->IsValid();
+		const bool bShouldUseConvexOptimization = Flags.bIsConvexOptimizationActive && (bHasConvexOptimizer0 || bHasConvexOptimizer1);
+		if (Flags.bIsConvexOptimizationUsed != bShouldUseConvexOptimization)
+		{
+			Flags.bIsConvexOptimizationUsed = bShouldUseConvexOptimization;
+			Constraints.Reset();
+		}
+
 		// See if we have a BVH for either/both of the particles
 		const Private::FImplicitBVH* BVH0 = nullptr;
 		const Private::FImplicitBVH* BVH1 = nullptr;
@@ -1251,7 +1269,6 @@ namespace Chaos
 		{
 			if (const FImplicitObjectUnion* Union0 = Implicit0->template AsA<FImplicitObjectUnion>())
 			{
-				const bool bHasConvexOptimizer0 = (ConvexOptimizer0 != nullptr) && ConvexOptimizer0->IsValid();
 				if(!bHasConvexOptimizer0)
 				{
 					BVH0 = Union0->GetBVH();
@@ -1259,7 +1276,6 @@ namespace Chaos
 			}
 			if (const FImplicitObjectUnion* Union1 = Implicit1->template AsA<FImplicitObjectUnion>())
 			{
-				const bool bHasConvexOptimizer1 = (ConvexOptimizer1 != nullptr) && ConvexOptimizer1->IsValid();
 				if(!bHasConvexOptimizer1)
 				{
 					BVH1 = Union1->GetBVH();
@@ -1817,6 +1833,7 @@ namespace Chaos
 			// CCD may be temporarily disabled by the user (via a midphase modifier) or because we are moving slowly.
 			Constraint->SetCCDEnabled(Flags.bIsCCDActive);
 			Constraint->SetCCDSweepEnabled(bUseCCDSweep);
+			Constraint->ResetCCDTimeOfImpact();
 
 			// NOTE: Probe constraints are always active and we run collision detection for them at the end opf the frame
 			bool bIsActive = true;

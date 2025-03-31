@@ -1046,8 +1046,6 @@ namespace Chaos
 			const FReal LengthCCD = DirCCD.SafeNormalize();
 			const bool bUseCCD = (LengthCCD > 0);
 
-			Constraint.ResetCCDTimeOfImpact();
-
 			if (bUseCCD)
 			{
 				const EContactShapesType ShapePairType = Constraint.GetShapesType();
