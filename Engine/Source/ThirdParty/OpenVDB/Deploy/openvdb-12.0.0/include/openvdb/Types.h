@@ -520,7 +520,7 @@ enum MergePolicy {
 #if defined(__cpp_rtti)
 template<typename T> const char* typeNameAsString()                 { return typeid(T).name(); }
 #else
-template<typename T> const char* typeNameAsString()                 { return "<unknown>" }
+template<typename T> const char* typeNameAsString()                 { return "<unknown>"; }
 #endif
 template<> inline const char* typeNameAsString<bool>()              { return "bool"; }
 template<> inline const char* typeNameAsString<ValueMask>()         { return "mask"; }
