@@ -506,7 +506,7 @@ namespace Chaos
 						int32 NextIndexToMerge = CurrentIndex;
 						while (true) 
 						{
-							int32 NextExpected = NextBatchToMerge.load();
+							int32 NextExpected = NextBatchToMerge.load(std::memory_order_relaxed);
 							// If there is a sorted batch ready to be merged, lets merge it
 							if (NextExpected != INDEX_NONE)
 							{
