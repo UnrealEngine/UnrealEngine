@@ -76,6 +76,14 @@ protected:
 		FVector2D											   CropU,
 		FVector2D											   CropV) override;
 
+	virtual void OnFrameCaptured_RenderingThread(
+		const FCaptureBaseData& InBaseData,
+		TSharedPtr<FMediaCaptureUserData,ESPMode::ThreadSafe> InUserData,
+		void* InBuffer,
+		int32 Width,
+		int32 Height,
+		int32 BytesPerRow) override;
+
 	virtual bool ShouldCaptureRHIResource() const override
 	{
 		return Format == PixelCaptureBufferFormat::FORMAT_RHI;
@@ -83,7 +91,14 @@ protected:
 
 	virtual bool SupportsAnyThreadCapture() const
 	{
+#if PLATFORM_MAC
+		// On Mac, Media Capture must capture cpu frames on the render thread. 
+		// This is because MediaCapture Lock_Unsafe uses RHIMapStagingSurface 
+		// which needs to run on the rendering thread with Metal.
+		return Format == PixelCaptureBufferFormat::FORMAT_RHI;
+#else // PLATFORM_MAC
 		return true;
+#endif // PLATFORM_MAC
 	}
 
 	virtual ETextureCreateFlags GetOutputTextureFlags() const override;

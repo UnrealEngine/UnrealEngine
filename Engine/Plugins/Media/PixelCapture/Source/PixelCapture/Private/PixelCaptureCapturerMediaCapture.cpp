@@ -63,6 +63,18 @@ void UPixelCaptureMediaCapture::OnFrameCaptured_AnyThread(
 	OnCaptureComplete.Broadcast(OutputFrame);
 }
 
+void UPixelCaptureMediaCapture::OnFrameCaptured_RenderingThread(
+	const FCaptureBaseData&								   InBaseData,
+	TSharedPtr<FMediaCaptureUserData, ESPMode::ThreadSafe> InUserData,
+	void*												   InBuffer,
+	int32												   Width,
+	int32												   Height,
+	int32												   BytesPerRow)
+{
+	FMediaCaptureResourceData ResourceData{ .Buffer = InBuffer, .Width = Width, .Height = Height, .BytesPerRow = BytesPerRow };
+	OnFrameCaptured_AnyThread(InBaseData, InUserData, ResourceData);
+}
+
 void UPixelCaptureMediaCapture::OnCustomCapture_RenderingThread(
 	FRDGBuilder&										   GraphBuilder,
 	const FCaptureBaseData&								   InBaseData,
