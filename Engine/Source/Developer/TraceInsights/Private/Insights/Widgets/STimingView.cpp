@@ -4431,6 +4431,7 @@ TSharedRef<SWidget> STimingView::MakeCompactAutoScrollOptionsMenu()
 TSharedRef<SWidget> STimingView::MakeAutoScrollOptionsMenu()
 {
 	FMenuBuilder MenuBuilder(/*bInShouldCloseWindowAfterMenuSelection=*/true, CommandList);
+	MenuBuilder.SetSearchable(false);
 
 	MenuBuilder.BeginSection("Alignment", LOCTEXT("AutoScrollOptionsMenu_Section_Alignment", "Alignment"));
 	{
@@ -4621,6 +4622,7 @@ TSharedRef<SWidget> STimingView::MakeAutoScrollOptionsMenu()
 TSharedRef<SWidget> STimingView::MakeAllTracksMenu()
 {
 	FMenuBuilder MenuBuilder(/*bInShouldCloseWindowAfterMenuSelection=*/true, CommandList);
+	MenuBuilder.SetSearchable(false);
 
 	CreateAllTracksMenu(MenuBuilder);
 

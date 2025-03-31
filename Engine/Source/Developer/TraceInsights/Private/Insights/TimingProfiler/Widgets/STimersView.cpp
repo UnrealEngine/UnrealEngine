@@ -818,7 +818,9 @@ void STimersView::TreeView_BuildViewColumnMenu(FMenuBuilder& MenuBuilder)
 
 void STimersView::TreeView_BuildExportMenu(FMenuBuilder& MenuBuilder)
 {
-	MenuBuilder.BeginSection("Export", LOCTEXT("ContextMenu_Section_Export", "Export"));
+	MenuBuilder.SetSearchable(false);
+
+	MenuBuilder.BeginSection("Export");
 	{
 		MenuBuilder.AddMenuEntry
 		(
@@ -854,6 +856,8 @@ void STimersView::TreeView_BuildExportMenu(FMenuBuilder& MenuBuilder)
 
 void STimersView::TreeView_BuildPlotTimerMenu(FMenuBuilder& MenuBuilder)
 {
+	MenuBuilder.SetSearchable(false);
+
 	const TArray<FTimerNodePtr> SelectedNodes = TreeView->GetSelectedItems();
 	const int32 NumSelectedNodes = SelectedNodes.Num();
 	FTimerNodePtr SelectedNode = NumSelectedNodes ? SelectedNodes[0] : nullptr;
@@ -1059,6 +1063,8 @@ void STimersView::TreeView_BuildPlotTimerMenu(FMenuBuilder& MenuBuilder)
 
 void STimersView::TreeView_FindMenu(FMenuBuilder& MenuBuilder)
 {
+	MenuBuilder.SetSearchable(false);
+
 	MenuBuilder.AddMenuEntry
 	(
 		FTimersViewCommands::Get().Command_FindMaxInstance,
