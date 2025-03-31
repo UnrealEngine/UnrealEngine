@@ -29,9 +29,9 @@
 #include "MovieSceneToolHelpers.h"
 #include "LevelSequencePlayer.h"
 #include "LevelSequenceActor.h"
-#include "Tools/BakingHelper.h"
 #include "Containers/SortedMap.h"
 #include "Sequencer/ControlRigSequencerHelpers.h"
+#include "Sequencer/EditModeAnimationUtil.h"
 #include "Transform/TransformConstraint.h"
 #include "Transform/TransformConstraintUtil.h"
 #include "Constraints/MovieSceneConstraintChannelHelper.inl"
@@ -109,7 +109,7 @@ int32 FControlRigSnapperSelection::NumSelected() const
 
 TWeakPtr<ISequencer> FControlRigSnapper::GetSequencer()
 {
-	return FBakingHelper::GetSequencer();
+	return UE::AnimationEditMode::GetSequencer();
 }
 
 static bool LocalGetControlRigControlTransforms(IMovieScenePlayer* Player, const TOptional<FFrameNumber>& CurrentFrame, UMovieSceneSequence* MovieSceneSequence, FMovieSceneSequenceIDRef Template, FMovieSceneSequenceTransform& RootToLocalTransform,

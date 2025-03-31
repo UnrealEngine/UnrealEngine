@@ -2,15 +2,9 @@
 
 #pragma once
 
-#include "Misc/FrameNumber.h"
 #include "Templates/SharedPointer.h"
-#include "Math/Transform.h"
-
 
 class ISequencer;
-class UControlRig;
-struct FFrameRate;
-enum class EMovieSceneTransformChannel : uint32;
 
 /**
  * FBakingHelper
@@ -18,6 +12,6 @@ enum class EMovieSceneTransformChannel : uint32;
 
 struct FBakingHelper
 {
-	/** Returns the current sequencer. */
+	UE_DEPRECATED(5.6, "This function was moved to the UE::AnimationEditMode namespace.")
 	static TWeakPtr<ISequencer> GetSequencer();
 };

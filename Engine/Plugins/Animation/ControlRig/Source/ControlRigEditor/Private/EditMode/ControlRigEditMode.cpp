@@ -76,7 +76,6 @@
 #include "Editor/Sequencer/Private/SSequencer.h"
 #include "Slate/SceneViewport.h"
 #include "EditorGizmos/EditorTransformGizmoUtil.h"
-#include "Tools/BakingHelper.h"
 #include "Sequencer/AnimLayers/AnimLayers.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ControlRigEditMode)
@@ -454,7 +453,7 @@ void FControlRigEditMode::Enter()
 		{
 			if (WeakSequencer.IsValid() == false)
 			{
-				SetSequencer(FBakingHelper::GetSequencer());
+				SetSequencer(UE::AnimationEditMode::GetSequencer());
 			}
 		}
 		if (!Toolkit.IsValid())

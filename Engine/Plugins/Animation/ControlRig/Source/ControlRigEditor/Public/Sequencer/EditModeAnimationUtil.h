@@ -3,10 +3,13 @@
 #pragma once
 
 #include "Containers/Map.h"
+#include "Containers/Set.h"
 #include "Math/Transform.h"
 #include "Misc/EnumClassFlags.h"
+#include "MovieSceneSequence.h"
 
 class FControlRigInteractionScope;
+class ISequencer;
 class UAnimationAuthoringSettings;
 class UControlRig;
 
@@ -19,6 +22,48 @@ namespace UE::ControlRigEditMode
 
 namespace UE::AnimationEditMode
 {
+
+// Returns the current sequencer.
+TWeakPtr<ISequencer> GetSequencer();
+	
+/**
+ * FCustomMovieSceneRegistry contains custom UMovieSceneSequence that support constraints (among other things)
+ * This allows other types than ULevelSequence to manage constraints.
+ * Registration can be done at module startup (for example) as follows:
+ * FCustomMovieSceneRegistry& Registry = FCustomMovieSceneRegistry::Get();
+ * Registry.RegisterSequence<UMyCustomSequence>();
+*/
+
+class FCustomMovieSceneRegistry
+{
+public:
+	~FCustomMovieSceneRegistry() = default;
+
+	static CONTROLRIGEDITOR_API FCustomMovieSceneRegistry& Get();
+
+	// Registers a particular UMovieSceneSequence subclass to support constraints.
+	template<typename SequenceType>
+	void RegisterSequence()
+	{
+		static_assert(TIsDerivedFrom<SequenceType, UMovieSceneSequence>::Value,
+			"The template class SequenceType must be a subclass of UMovieSceneSequence.");
+	
+		UClass* SequenceClass = SequenceType::StaticClass();
+		if (ensureAlways(!SequenceClass->HasAnyClassFlags(CLASS_Abstract)))
+		{
+			SupportedSequenceTypes.Add(SequenceClass);
+		}
+	}
+
+	// Whether a particular UMovieSceneSequence subclass is supported.
+	bool CONTROLRIGEDITOR_API IsSequenceSupported(const UClass* InSequenceClass) const;
+
+private:
+	FCustomMovieSceneRegistry() = default;
+
+	// List of supported UMovieSceneSequence classes.
+	TSet<UClass*> SupportedSequenceTypes;
+};
 
 /**
  * FControlKeyframeData provides a way of passing the various keyframe parameters a control needs to set / know about.

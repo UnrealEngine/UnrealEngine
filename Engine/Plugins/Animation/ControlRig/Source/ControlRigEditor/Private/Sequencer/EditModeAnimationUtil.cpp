@@ -4,15 +4,62 @@
 
 #include "ControlRig.h"
 #include "ConstraintsManager.h"
+#include "LevelSequenceEditorBlueprintLibrary.h"
 #include "Constraints/ControlRigTransformableHandle.h"
 #include "Constraints/MovieSceneConstraintChannelHelper.h"
 #include "EditMode/ControlRigEditModeUtil.h"
+#include "ILevelSequenceEditorToolkit.h"
+#include "LevelEditorSequencerIntegration.h"
+#include "LevelSequence.h"
 #include "Rigs/RigHierarchyDefines.h"
 #include "Sequencer/AnimationAuthoringSettings.h"
 
 namespace UE::AnimationEditMode
 {
 
+TWeakPtr<ISequencer> GetSequencer()
+{
+	// if getting sequencer from level sequence need to use the current(leader), not the focused
+	if (ULevelSequence* LevelSequence = ULevelSequenceEditorBlueprintLibrary::GetCurrentLevelSequence())
+	{
+		if (UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>())
+		{
+			static constexpr bool bFocusIfOpen = false;
+			IAssetEditorInstance* AssetEditor = AssetEditorSubsystem->FindEditorForAsset(LevelSequence, bFocusIfOpen);
+			const ILevelSequenceEditorToolkit* LevelSequenceEditor = static_cast<ILevelSequenceEditorToolkit*>(AssetEditor);
+			return LevelSequenceEditor ? LevelSequenceEditor->GetSequencer() : nullptr;
+		}
+	}
+
+	// look for custom UMovieSceneSequence as a fallback.
+	const FCustomMovieSceneRegistry& Registry = FCustomMovieSceneRegistry::Get();
+	const TArray<TWeakPtr<ISequencer>> Sequencers = FLevelEditorSequencerIntegration::Get().GetSequencers();
+	const int32 Found = Sequencers.IndexOfByPredicate([&Registry](const TWeakPtr<ISequencer>& WeakSequence)
+	{
+		if (const TSharedPtr<ISequencer> Sequencer = WeakSequence.IsValid() ? WeakSequence.Pin() : nullptr)
+		{
+			if (UMovieSceneSequence* MovieSceneSequence = Sequencer->GetRootMovieSceneSequence())
+			{
+				return Registry.IsSequenceSupported(MovieSceneSequence->GetClass());
+			}
+		}
+		return false;
+	});
+		
+	return Found == INDEX_NONE ? nullptr : Sequencers[Found];
+}
+
+FCustomMovieSceneRegistry& FCustomMovieSceneRegistry::Get()
+{
+	static FCustomMovieSceneRegistry Singleton;
+	return Singleton;
+}
+
+bool FCustomMovieSceneRegistry::IsSequenceSupported(const UClass* InSequenceClass) const
+{
+	return InSequenceClass ? SupportedSequenceTypes.Contains(InSequenceClass) : false;
+}
+	
 namespace Private
 {
 

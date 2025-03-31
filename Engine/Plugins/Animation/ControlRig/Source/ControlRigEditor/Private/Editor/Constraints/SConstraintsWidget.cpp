@@ -20,13 +20,13 @@
 #include "Tools/ConstraintBaker.h"
 #include "ScopedTransaction.h"
 #include "ISequencer.h"
-#include "Tools/BakingHelper.h"
 #include "ConstraintsManager.h"
 #include "Styling/SlateIconFinder.h"
 #include "Widgets/Input/NumericTypeInterface.h"
 #include "FrameNumberDetailsCustomization.h"
 #include "SAssetDropTarget.h"
 #include "Sequencer/ControlRigParameterTrackEditor.h"
+#include "Sequencer/EditModeAnimationUtil.h"
 #include "Transform/TransformConstraint.h"
 #include "Transform/TransformConstraintUtil.h"
 
@@ -150,7 +150,7 @@ namespace UE::Private
 
 	static TWeakPtr<ISequencer> GetSequencerChecked()
 	{
-		const TWeakPtr<ISequencer> WeakSequencer = FBakingHelper::GetSequencer();
+		const TWeakPtr<ISequencer> WeakSequencer = AnimationEditMode::GetSequencer();
 		if (!WeakSequencer.IsValid() || !WeakSequencer.Pin()->GetFocusedMovieSceneSequence())
 		{
 			return nullptr;
