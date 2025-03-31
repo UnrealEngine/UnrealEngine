@@ -122,7 +122,16 @@ SDMMaterialEditor::SDMMaterialEditor()
 	: SplitterSlot(nullptr)
 	, CommandList(MakeShared<FUICommandList>())
 	, PreviewMaterialManager(MakeShared<FDMPreviewMaterialManager>())
+	, bSkipApplyOnCompile(false)
 {
+	if (UDynamicMaterialEditorSettings* Settings = UDynamicMaterialEditorSettings::Get())
+	{
+		if (Settings->bAutomaticallyApplyToSourceOnPreviewCompile)
+		{
+			// If we are automatically applying, we need to skip the initial compile event.
+			bSkipApplyOnCompile = true;
+		}
+	}
 }
 
 SDMMaterialEditor::~SDMMaterialEditor()
@@ -1473,6 +1482,12 @@ void SDMMaterialEditor::UnbindEditorOnlyDataUpdate()
 void SDMMaterialEditor::OnMaterialBuilt(UDynamicMaterialModelBase* InMaterialModelBase)
 {
 	PropertySelectorSlot.Invalidate();
+
+	if (bSkipApplyOnCompile)
+	{
+		bSkipApplyOnCompile = false;
+		return;
+	}
 
 	if (UDynamicMaterialEditorSettings* Settings = UDynamicMaterialEditorSettings::Get())
 	{

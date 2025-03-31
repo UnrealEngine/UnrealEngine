@@ -747,7 +747,7 @@ void UDynamicMaterialModel::PostEditorDuplicate()
 		{
 			if (GUndo)
 			{
-				ParameterPair.Value->Modify();
+				Parameter->Modify();
 			}
 
 			Parameter->PostEditorDuplicate(this, nullptr);

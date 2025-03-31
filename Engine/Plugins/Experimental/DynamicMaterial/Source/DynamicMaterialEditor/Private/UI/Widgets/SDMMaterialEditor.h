@@ -208,6 +208,8 @@ protected:
 
 	TWeakObjectPtr<UDynamicMaterialModelEditorOnlyData> EditorOnlyDataUpdateObject;
 
+	bool bSkipApplyOnCompile;
+
 	/** Operations */
 	void SetMaterialModelBase(UDynamicMaterialModelBase* InMaterialModelBase, UDynamicMaterialModelBase* InPreviewMaterialModelBase);
 
