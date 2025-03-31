@@ -33,9 +33,10 @@ struct METAHUMANCHARACTERPALETTE_API FMetaHumanGeneratedAssetMetadata
 
 	FMetaHumanGeneratedAssetMetadata() = default;
 
-	FMetaHumanGeneratedAssetMetadata(TObjectPtr<UObject> InObject, const FString& InPreferredSubfolderPath, const FString& InPreferredName)
+	FMetaHumanGeneratedAssetMetadata(TObjectPtr<UObject> InObject, const FString& InPreferredSubfolderPath, const FString& InPreferredName, bool bInSubfolderIsAbsolute = false)
 		: Object(InObject)
 		, PreferredSubfolderPath(InPreferredSubfolderPath)
+		, bSubfolderIsAbsolute(bInSubfolderIsAbsolute)
 		, PreferredName(InPreferredName)
 	{
 	}
@@ -43,13 +44,17 @@ struct METAHUMANCHARACTERPALETTE_API FMetaHumanGeneratedAssetMetadata
 	UPROPERTY()
 	TObjectPtr<UObject> Object;
 
-	/** 
+	/**
 	 * A hint providing a useful subfolder path that this asset could be unpacked to.
-	 * 
+	 *
 	 * May contain multiple path elements, e.g. "Face/Textures".
 	 */
 	UPROPERTY()
 	FString PreferredSubfolderPath;
+
+	/** If true, treat PreferedSubfolderPath as an absolute package path */
+	UPROPERTY()
+	bool bSubfolderIsAbsolute = false;
 
 	/** A hint providing a useful name that this asset could be given when it's unpacked. */
 	UPROPERTY()

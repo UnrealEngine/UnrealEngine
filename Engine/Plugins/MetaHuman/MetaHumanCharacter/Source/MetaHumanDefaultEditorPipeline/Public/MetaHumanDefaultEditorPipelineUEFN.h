@@ -17,5 +17,6 @@ public:
 	virtual void UnpackCharacterPaletteAssets(UMetaHumanCollection* CharacterPalette, const FOnUnpackComplete& OnComplete) const override;
 	virtual UBlueprint* WriteActorBlueprint(const FString& InBlueprintPath) const override;
 	virtual bool UpdateActorBlueprint(const UMetaHumanCharacterInstance* InCharacterInstance, UBlueprint* InBlueprint) const override;
+	virtual bool IsAssetSupported(UObject* InObject) const override;
 	//~End UMetaHumanDefaultPipelineLegacy interface
 };

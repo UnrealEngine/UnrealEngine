@@ -868,10 +868,12 @@ bool UMetaHumanCharacterEditorSubsystem::TryGenerateCharacterAssets(
 		UMaterialInstanceDynamic* BodyPreviewMaterialInstance = CharacterData->BodyMaterial;
 		check(BodyPreviewMaterialInstance);
 
-		{
-			UMaterialInstance* BodySkinMaterial = FMetaHumanCharacterSkinMaterials::CreateMaterialInstanceCopy(BodyPreviewMaterialInstance, InOuterForGeneratedAssets);
-			OutGeneratedAssets.Metadata.Emplace(BodySkinMaterial, TEXT("Body/Materials"), TEXT("MI_Body_Skin"));
-		}
+		UMaterialInstance* BodySkinMaterial = FMetaHumanCharacterSkinMaterials::CreateMaterialInstanceCopy(BodyPreviewMaterialInstance, InOuterForGeneratedAssets);
+		OutGeneratedAssets.Metadata.Emplace(BodySkinMaterial, TEXT("Body/Materials"), TEXT("MI_Body_Skin"));
+
+		// Assign the body material
+		check(!OutGeneratedAssets.BodyMesh->GetMaterials().IsEmpty());
+		OutGeneratedAssets.BodyMesh->GetMaterials()[0].MaterialInterface = BodySkinMaterial;
 
 		for (TPair<EFaceTextureType, TObjectPtr<UTexture2D>>& Pair : OutGeneratedAssets.SynthesizedFaceTextures)
 		{

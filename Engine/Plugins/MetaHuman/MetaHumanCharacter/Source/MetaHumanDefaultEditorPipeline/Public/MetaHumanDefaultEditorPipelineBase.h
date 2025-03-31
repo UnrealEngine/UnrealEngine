@@ -224,6 +224,10 @@ class METAHUMANDEFAULTEDITORPIPELINE_API UMetaHumanDefaultEditorPipelineBase : p
 	GENERATED_BODY()
 
 public:
+	//~Begin UObject interface
+	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& InPropertyChangedEvent) override;
+	//~End UObject interface
+
 	virtual void BuildCollection(
 		TNotNull<UMetaHumanCollection*> Collection,
 		const TArray<FMetaHumanPaletteItemPath>& ItemsToExclude,
@@ -242,6 +246,15 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = "Pipeline", meta = (MustImplement = "/Script/MetaHumanCharacterPaletteEditor.MetaHumanCharacterEditorActorInterface"))
 	TSubclassOf<AActor> EditorActorClass;
+
+	/** Whether or not to unpack dependencies */
+	UPROPERTY(EditAnywhere, Category = "Dependencies")
+	bool bUnpackCommonDependencies;
+
+	/** Base folder for asset dependencies */
+	// TODO: Read this from the MetaHuman SDK?
+	UPROPERTY(VisibleAnywhere, Category = "Dependencies", meta = (ContentDir, EditCondition = "bUnpackCommonDependencies", EditConditionHides))
+	FDirectoryPath CommonDependenciesPath{ TEXT("/Game/MetaHumans/Common") };
 
 	/**
 	 * If enabled, the materials used in editor will be baked down to textures, so that the built
@@ -289,4 +302,10 @@ protected:
 		const FString& InBlueprintPath,
 		const TFunction<bool(UBlueprint*)> CanReuseBlueprintFunc,
 		const TFunction<UBlueprint*(class UPackage*)> GenerateBlueprintFunc) const;
+
+	/**
+	 * Returns true if the asset type is supported.
+	 * If not supported references to the asset are going to be nulled in unpacked assets
+	 */
+	virtual bool IsAssetSupported(UObject* InObject) const;
 };

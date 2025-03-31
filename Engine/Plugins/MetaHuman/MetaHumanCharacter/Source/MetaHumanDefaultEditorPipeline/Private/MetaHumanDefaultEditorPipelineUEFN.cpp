@@ -18,6 +18,8 @@
 #include "ChaosClothAsset/ClothAssetBase.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/KismetEditorUtilities.h"
+#include "Misc/ScopedSlowTask.h"
+#include "Animation/AnimBlueprint.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanDefaultPipelineUEFN"
 
@@ -41,6 +43,13 @@ namespace UE::MetaHuman::Private
 
 void UMetaHumanDefaultEditorPipelineUEFN::UnpackCharacterPaletteAssets(UMetaHumanCollection* InCharacterPalette, const FOnUnpackComplete& InOnComplete) const
 {
+	// Override the common dependencies path for UEFN export
+	// TODO: Read this from the MetaHumanSDK?
+	// TODO: This should be set before running the pipeline but need to extract the Build functionality into a submodule to be able to do this
+	const bool bWithoutSlashes = false;
+	const FString MountingPoint = FPackageName::GetPackageMountPoint(InCharacterPalette->GetUnpackFolder(), bWithoutSlashes).ToString();
+	const_cast<UMetaHumanDefaultEditorPipelineUEFN*>(this)->CommonDependenciesPath.Path =  MountingPoint / TEXT("MetaHumans/Common");
+
 	Super::UnpackCharacterPaletteAssets(InCharacterPalette, InOnComplete);
 
 	ITargetPlatform* RunningPlatform = GetTargetPlatformManagerRef().GetRunningTargetPlatform();
@@ -72,8 +81,16 @@ void UMetaHumanDefaultEditorPipelineUEFN::UnpackCharacterPaletteAssets(UMetaHuma
 				for (const TPair<FMetaHumanPaletteItemKey, FInstancedStruct>& CharacterItem : CharacterSlotOutput->Items)
 				{
 					const FMetaHumanCharacterPartOutput& CharacterOutputStruct = CharacterItem.Value.Get<FMetaHumanCharacterPartOutput>();
+
+					FScopedSlowTask SavingPackagesTask(CharacterOutputStruct.GeneratedAssets.Metadata.Num(), LOCTEXT("SavingAssetsTask", "Saving Assets"));
+					SavingPackagesTask.MakeDialog();
+
 					for (const FMetaHumanGeneratedAssetMetadata& Metadata : CharacterOutputStruct.GeneratedAssets.Metadata)
 					{
+						UObject* Object = Metadata.Object;
+
+						SavingPackagesTask.EnterProgressFrame(1.0f, FText::Format(LOCTEXT("SavingAsset", "Saving Asset '{0}'"), FText::FromName(GetFNameSafe(Object))));
+
 						UE::MetaHuman::Private::SavePackageDirect(Metadata.Object);
 					}
 				}
@@ -224,6 +241,17 @@ bool UMetaHumanDefaultEditorPipelineUEFN::UpdateActorBlueprint(const UMetaHumanC
 	}
 
 	return bUpdated;
+}
+
+bool UMetaHumanDefaultEditorPipelineUEFN::IsAssetSupported(UObject* InObject) const
+{
+	// AnimBlueprints are not supported in UEFN
+	if (InObject->IsA<UAnimBlueprint>())
+	{
+		return false;
+	}
+
+	return true;
 }
 
 #undef LOCTEXT_NAMESPACE
