@@ -64,6 +64,7 @@ void FInterchangeOpenVDBImportModule::StartupModule()
 			FInterchangePerTranslatorDialogOverride ImportDialogOverride;
 			ImportDialogOverride.Translator = TranslatorClassPath;
 			ImportDialogOverride.bShowImportDialog = true;
+			ImportDialogOverride.bShowReimportDialog = true;
 			DialogOverrides.PerTranslatorImportDialogOverride.Add(ImportDialogOverride);
 		}
 #endif

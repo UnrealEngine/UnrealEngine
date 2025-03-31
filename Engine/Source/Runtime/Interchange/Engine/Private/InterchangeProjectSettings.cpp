@@ -59,7 +59,7 @@ FInterchangeImportSettings& FInterchangeProjectSettingsUtils::GetMutableDefaultI
 FName FInterchangeProjectSettingsUtils::GetDefaultPipelineStackName(const bool bIsSceneImport, const UInterchangeSourceData& SourceData)
 {
 	const FInterchangeImportSettings& ImportSettings = GetDefaultImportSettings(bIsSceneImport);
-	
+
 	FInterchangeGroup::EUsedGroupStatus UsedGroupStatus;
 	const FInterchangeGroup& UsedInterchangeGroup = FInterchangeProjectSettingsUtils::GetUsedGroup(UsedGroupStatus);
 	bool bInterchangeGroupUsed = (UsedGroupStatus == FInterchangeGroup::EUsedGroupStatus::SetAndValid);
@@ -131,16 +131,66 @@ void FInterchangeProjectSettingsUtils::SetDefaultPipelineStackName(const bool bI
 
 bool FInterchangeProjectSettingsUtils::ShouldShowPipelineStacksConfigurationDialog(const bool bIsSceneImport, const bool bReImport, const UInterchangeSourceData& SourceData)
 {
-	bool bShowImportDialog = true; 
-
 	FInterchangeGroup::EUsedGroupStatus UsedGroupStatus;
 	const FInterchangeGroup& UsedInterchangeGroup = FInterchangeProjectSettingsUtils::GetUsedGroup(UsedGroupStatus);
 	bool bInterchangeGroupUsed = (UsedGroupStatus == FInterchangeGroup::EUsedGroupStatus::SetAndValid);
 
-	bShowImportDialog = bInterchangeGroupUsed ? UsedInterchangeGroup.bShowImportDialog : GetDefaultImportSettings(bIsSceneImport).bShowImportDialog;
-	
+	bool bShowDialog = false;
+	if (bInterchangeGroupUsed)
+	{
+		bShowDialog = bReImport ? UsedInterchangeGroup.bShowReimportDialog
+								: UsedInterchangeGroup.bShowImportDialog;
+	}
+	else
+	{
+		bShowDialog = bReImport ? GetDefaultImportSettings(bIsSceneImport).bShowReimportDialog
+								: GetDefaultImportSettings(bIsSceneImport).bShowImportDialog;
+	}
 
-	if (!bIsSceneImport)
+	if (bIsSceneImport)
+	{
+		// Find the per translator overrides to use
+		const TArray<FInterchangePerTranslatorDialogOverride>* PerTranslatorOverrides = nullptr;
+		if (bInterchangeGroupUsed)
+		{
+			// Use "None" to mean "scene" when authored on the groups, so we don't have to modify the group signature and
+			// lose users' saved groups
+			if (const FInterchangeDialogOverride* FoundNoneOverrides = UsedInterchangeGroup.ShowImportDialogOverride.Find(
+					EInterchangeTranslatorAssetType::None
+				))
+			{
+				PerTranslatorOverrides = &FoundNoneOverrides->PerTranslatorImportDialogOverride;
+			}
+		}
+		else
+		{
+			PerTranslatorOverrides = &GetDefault<UInterchangeProjectSettings>()->SceneImportSettings.PerTranslatorDialogOverride;
+		}
+
+		if (PerTranslatorOverrides)
+		{
+			// Check if the translator for this source data has an override
+			UE::Interchange::FScopedTranslator ScopedTranslator{&SourceData};
+			if (UInterchangeTranslatorBase* Translator = ScopedTranslator.GetTranslator())
+			{
+				EInterchangeTranslatorAssetType SupportedAssetTypes = Translator->GetSupportedAssetTypes();
+				const UClass* TranslatorClass = Translator->GetClass();
+
+				const FInterchangePerTranslatorDialogOverride* PerTranslatorOverride = PerTranslatorOverrides->FindByPredicate(
+					[&TranslatorClass](const FInterchangePerTranslatorDialogOverride& InterchangePerTranslatorDialogOverride)
+					{
+						return (InterchangePerTranslatorDialogOverride.Translator.Get() == TranslatorClass);
+					}
+				);
+
+				if (PerTranslatorOverride)
+				{
+					bShowDialog = (bReImport ? PerTranslatorOverride->bShowReimportDialog : PerTranslatorOverride->bShowImportDialog);
+				}
+			}
+		}
+	}
+	else
 	{
 		UE::Interchange::FScopedTranslator ScopedTranslator(&SourceData);
 
@@ -152,7 +202,9 @@ bool FInterchangeProjectSettingsUtils::ShouldShowPipelineStacksConfigurationDial
 			//Iterate all override, if there is at least one override that show the imnport dialog we will show it.
 			bool bFoundOverride = false;
 			bool bShowFromOverrideStack = false;
-			const TMap<EInterchangeTranslatorAssetType, FInterchangeDialogOverride>& ShowImportDialogOverride = bInterchangeGroupUsed ? UsedInterchangeGroup.ShowImportDialogOverride : GetDefault<UInterchangeProjectSettings>()->ContentImportSettings.ShowImportDialogOverride;
+			const TMap<EInterchangeTranslatorAssetType, FInterchangeDialogOverride>& ShowImportDialogOverride = bInterchangeGroupUsed
+				? UsedInterchangeGroup.ShowImportDialogOverride
+				: GetDefault<UInterchangeProjectSettings>()->ContentImportSettings.ShowImportDialogOverride;
 
 			for (const TPair<EInterchangeTranslatorAssetType, FInterchangeDialogOverride>& ShowImportDialog : ShowImportDialogOverride)
 			{
@@ -167,29 +219,24 @@ bool FInterchangeProjectSettingsUtils::ShouldShowPipelineStacksConfigurationDial
 						});
 					if (FindPerTranslatorOverride)
 					{
-						bShowFromOverrideStack |= FindPerTranslatorOverride->bShowImportDialog;
+						bShowFromOverrideStack |= (bReImport ? FindPerTranslatorOverride->bShowReimportDialog : FindPerTranslatorOverride->bShowImportDialog);
 					}
 					else
 					{
 						//Simple override
-						bShowFromOverrideStack |= InterchangeDialogOverride.bShowImportDialog;
+						bShowFromOverrideStack |= (bReImport ? InterchangeDialogOverride.bShowReimportDialog : InterchangeDialogOverride.bShowImportDialog);
 					}
 					bFoundOverride = true;
 				}
 			}
 			if (bFoundOverride)
 			{
-				bShowImportDialog = bShowFromOverrideStack;
+				bShowDialog = bShowFromOverrideStack;
 			}
 		}
 	}
 
-	if (const UInterchangeEditorSettings* InterchangeEditorSettings = GetDefault<UInterchangeEditorSettings>())
-	{
-		bShowImportDialog &= (bReImport ? InterchangeEditorSettings->bShowImportDialogAtReimport : true);
-	}
-
-	return bShowImportDialog;
+	return bShowDialog;
 }
 
 const FInterchangeGroup& FInterchangeProjectSettingsUtils::GetUsedGroup(FInterchangeGroup::EUsedGroupStatus& UsedGroupStatus)

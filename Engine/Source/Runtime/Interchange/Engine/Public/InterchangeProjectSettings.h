@@ -29,7 +29,7 @@ USTRUCT()
 struct FInterchangePipelineStack
 {
 	GENERATED_BODY()
-	
+
 	/** The list of pipelines in this stack. The pipelines are executed in fixed order, from top to bottom. */
 	UPROPERTY(EditAnywhere, Category = "Pipelines", meta = (AllowedClasses = "/Script/InterchangeCore.InterchangePipelineBase, /Script/InterchangeEngine.InterchangeBlueprintPipelineBase, /Script/InterchangeEngine.InterchangePythonPipelineAsset"))
 	TArray<FSoftObjectPath> Pipelines;
@@ -37,6 +37,40 @@ struct FInterchangePipelineStack
 	/** Specifies a different list of pipelines for this stack to use when importing data from specific translators. */
 	UPROPERTY(EditAnywhere, Category = "TranslatorPipelines")
 	TArray<FInterchangeTranslatorPipelines> PerTranslatorPipelines;
+};
+
+USTRUCT()
+struct FInterchangePerTranslatorDialogOverride
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "DialogOverride", meta = (AllowedClasses = "/Script/InterchangeCore.InterchangeTranslatorBase"))
+	TSoftClassPtr<UInterchangeTranslatorBase> Translator;
+
+	/** Show the options dialog when Interchange imports. */
+	UPROPERTY(EditAnywhere, Category = "DialogOverride")
+	bool bShowImportDialog = true;
+
+	/** Show the options dialog when Interchange reimports. */
+	UPROPERTY(EditAnywhere, Category = "DialogOverride")
+	bool bShowReimportDialog = false;
+};
+
+USTRUCT()
+struct FInterchangeDialogOverride
+{
+	GENERATED_BODY()
+
+	/** Show the options dialog when Interchange imports. */
+	UPROPERTY(EditAnywhere, Category = "DialogOverride")
+	bool bShowImportDialog = true;
+
+	/** Show the options dialog when Interchange reimports. */
+	UPROPERTY(EditAnywhere, Category = "DialogOverride")
+	bool bShowReimportDialog = false;
+
+	UPROPERTY(EditAnywhere, Category = "DialogOverride")
+	TArray<FInterchangePerTranslatorDialogOverride> PerTranslatorImportDialogOverride;
 };
 
 USTRUCT()
@@ -56,33 +90,22 @@ struct FInterchangeImportSettings
 	UPROPERTY(EditAnywhere, Category = "Pipeline")
 	TSoftClassPtr <UInterchangePipelineConfigurationBase> ImportDialogClass;
 
-	/** If enabled, the import option dialog will show when interchange import.*/
-	UPROPERTY(EditAnywhere, Category = "Pipeline")
-	bool bShowImportDialog = true;
-};
-
-USTRUCT()
-struct FInterchangePerTranslatorDialogOverride
-{
-	GENERATED_BODY()
-
-	UPROPERTY(EditAnywhere, Category = "DialogOverride", meta = (AllowedClasses = "/Script/InterchangeCore.InterchangeTranslatorBase"))
-	TSoftClassPtr<UInterchangeTranslatorBase> Translator;
-
-	UPROPERTY(EditAnywhere, Category = "DialogOverride")
-	bool bShowImportDialog = true;
-};
-
-USTRUCT()
-struct FInterchangeDialogOverride
-{
-	GENERATED_BODY()
-
+	/** Show the options dialog when Interchange imports. */
 	UPROPERTY(EditAnywhere, Category = "DialogOverride")
 	bool bShowImportDialog = true;
 
-	UPROPERTY(EditAnywhere, Category = "DialogOverride", meta = (AllowedClasses = "/Script/InterchangeCore.InterchangePipelineBase, /Script/InterchangeEngine.InterchangeBlueprintPipelineBase, /Script/InterchangeEngine.InterchangePythonPipelineAsset"))
-	TArray<FInterchangePerTranslatorDialogOverride> PerTranslatorImportDialogOverride;
+	/** Show the options dialog when Interchange reimports. */
+	UPROPERTY(EditAnywhere, Category = "DialogOverride")
+	bool bShowReimportDialog = false;
+};
+
+USTRUCT()
+struct FInterchangeSceneImportSettings : public FInterchangeImportSettings
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "DialogOverride", Meta=(DisplayAfter="bShowReimportDialog"))
+	TArray<FInterchangePerTranslatorDialogOverride> PerTranslatorDialogOverride;
 };
 
 USTRUCT()
@@ -94,8 +117,7 @@ struct FInterchangeContentImportSettings : public FInterchangeImportSettings
 	UPROPERTY(EditAnywhere, Category = "Pipeline", Meta=(DisplayAfter="DefaultPipelineStack"))
 	TMap<EInterchangeTranslatorAssetType, FName> DefaultPipelineStackOverride;
 
-	/** This tell interchange if the import dialog should show or not when importing a particular type of asset.*/
-	UPROPERTY(EditAnywhere, Category = "Pipeline", Meta=(DisplayAfter="bShowImportDialogAtReimport"))
+	UPROPERTY(EditAnywhere, Category = "DialogOverride", Meta=(DisplayAfter="bShowReimportDialog"))
 	TMap<EInterchangeTranslatorAssetType, FInterchangeDialogOverride> ShowImportDialogOverride;
 };
 
@@ -127,11 +149,16 @@ struct FInterchangeGroup
 	UPROPERTY(EditAnywhere, Category = "Pipeline", Meta = (DisplayAfter = "DefaultPipelineStack"))
 	TMap<EInterchangeTranslatorAssetType, FName> DefaultPipelineStackOverride;
 
+	/** Show the options dialog when Interchange imports. */
 	UPROPERTY(EditAnywhere, Category = "DialogOverride")
 	bool bShowImportDialog = true;
 
+	/** Show the options dialog when Interchange reimports. */
+	UPROPERTY(EditAnywhere, Category = "DialogOverride")
+	bool bShowReimportDialog = false;
+
 	/** This tell interchange if the import dialog should show or not when importing a particular type of asset.*/
-	UPROPERTY(EditAnywhere, Category = "Pipeline", Meta = (DisplayAfter = "bShowImportDialog"))
+	UPROPERTY(EditAnywhere, Category = "DialogOverride")
 	TMap<EInterchangeTranslatorAssetType, FInterchangeDialogOverride> ShowImportDialogOverride;
 };
 
@@ -151,7 +178,7 @@ public:
 	 * Settings used when importing into a level.
 	 */
 	UPROPERTY(EditAnywhere, config, Category = "ImportIntoLevel")
-	FInterchangeImportSettings SceneImportSettings;
+	FInterchangeSceneImportSettings SceneImportSettings;
 
 	/** This tells Interchange which file picker class to construct when we need to choose a file for a source. */
 	UPROPERTY(EditAnywhere, config, Category = "EditorInterface")
@@ -214,8 +241,9 @@ class UInterchangeEditorSettings : public UDeveloperSettings
 	GENERATED_BODY()
 
 public:
-	/** If enabled, the import option dialog will show when interchange re-import.*/
-	UPROPERTY(EditAnywhere, config, Category = "Show Dialog")
+	/** Use the dialog overrides on the Interchange category of the Project Settings if you want to control when the Interchange reimport dialog is shown */
+	UE_DEPRECATED(5.6, "Use the dialog overrides on the Interchange category of the Project Settings if you want to control when the Interchange reimport dialog is shown")
+	UPROPERTY(EditAnywhere, config, Category = "Show Dialog", meta=(EditCondition = "false"))
 	bool bShowImportDialogAtReimport = false;
 
 	const FGuid& GetUsedGroupUID() const { return UsedGroupUID; }
@@ -229,7 +257,6 @@ public:
 	void UpdateUsedGroupName();
 
 private:
-	/** If enabled, the import option dialog will show when interchange re-import.*/
 	UPROPERTY(EditAnywhere, Transient, Category = "Group Used", meta = (GetOptions = "GetSelectableItems", AllowPrivateAccess = "true"))
 	FName UsedGroupName;
 
