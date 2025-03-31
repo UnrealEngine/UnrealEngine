@@ -91,42 +91,45 @@ namespace mu
 
 		// Create an array of block index per cell
 		TArray<int32> OverlappingBlocks;
-		for (int32 BlockIndex = 0; BlockIndex < NumBlocks; ++BlockIndex)
 		{
-			// TODO
-			bool bBlockHasMask = false; // GeneratedLayout.Source->Blocks[BlockIndex].Mask != nullptr;
+			MUTABLE_CPUPROFILER_SCOPE(CreateGrid);
 
-			// Fill the block rect
-			FIntVector2 Min = Layout->Blocks[BlockIndex].Min;
-			FIntVector2 Size = Layout->Blocks[BlockIndex].Size;
-
-			box<FVector2f>& BlockRect = BlockRects[BlockIndex];
-			BlockRect.min[0] = float(Min.X) / float(LayoutGrid.X);
-			BlockRect.min[1] = float(Min.Y) / float(LayoutGrid.Y);
-			BlockRect.size[0] = float(Size.X) / float(LayoutGrid.X);
-			BlockRect.size[1] = float(Size.Y) / float(LayoutGrid.Y);
-
-			// Fill the block index per cell array
-			// Ignore the block in this stage if it has a mask, because blocks with masks will very likely overlap other blocks
-			if (!bBlockHasMask)
+			for (int32 BlockIndex = 0; BlockIndex < NumBlocks; ++BlockIndex)
 			{
-				for (uint16 Y = Min.Y; Y < Min.Y + Size.Y; ++Y)
+				// TODO
+				bool bBlockHasMask = false; // GeneratedLayout.Source->Blocks[BlockIndex].Mask != nullptr;
+
+				// Fill the block rect
+				FIntVector2 Min = Layout->Blocks[BlockIndex].Min;
+				FIntVector2 Size = Layout->Blocks[BlockIndex].Size;
+
+				box<FVector2f>& BlockRect = BlockRects[BlockIndex];
+				BlockRect.min[0] = float(Min.X) / float(LayoutGrid.X);
+				BlockRect.min[1] = float(Min.Y) / float(LayoutGrid.Y);
+				BlockRect.size[0] = float(Size.X) / float(LayoutGrid.X);
+				BlockRect.size[1] = float(Size.Y) / float(LayoutGrid.Y);
+
+				// Fill the block index per cell array
+				// Ignore the block in this stage if it has a mask, because blocks with masks will very likely overlap other blocks
+				if (!bBlockHasMask)
 				{
-					for (uint16 X = Min.X; X < Min.X + Size.X; ++X)
+					for (uint16 Y = Min.Y; Y < Min.Y + Size.Y; ++Y)
 					{
-						if (GridBlockBlockId.Get(X, Y) == MAX_uint16)
+						for (uint16 X = Min.X; X < Min.X + Size.X; ++X)
 						{
-							GridBlockBlockId.Set(X, Y, BlockIndex);
-						}
-						else
-						{
-							OverlappingBlocks.AddUnique(BlockIndex);
+							if (GridBlockBlockId.Get(X, Y) == MAX_uint16)
+							{
+								GridBlockBlockId.Set(X, Y, BlockIndex);
+							}
+							else
+							{
+								OverlappingBlocks.AddUnique(BlockIndex);
+							}
 						}
 					}
 				}
 			}
 		}
-
 
 		// Notify Overlapping layout blocks
 		if (!OverlappingBlocks.IsEmpty())
@@ -154,13 +157,15 @@ namespace mu
 		check(TexCoordsChannel.Semantic == EMeshBufferSemantic::TexCoords);
 
 		uint8* TexCoordData = Mesh.GetVertexBuffers().GetBufferData(TexCoordsBufferIndex);
-		int32 elemSize = Mesh.GetVertexBuffers().GetElementSize(TexCoordsBufferIndex);
+		int32 TexElemSize = Mesh.GetVertexBuffers().GetElementSize(TexCoordsBufferIndex);
 		int32 channelOffset = TexCoordsChannel.Offset;
 		TexCoordData += channelOffset;
 
 		// Get a copy of the UVs as FVector2f to work with them. 
 		TArray<FVector2f> TexCoords;
 		{
+			MUTABLE_CPUPROFILER_SCOPE(CopyUVs);
+
 			TexCoords.SetNumUninitialized(NumVertices);
 
 			bool bNonNormalizedUVs = false;
@@ -189,7 +194,7 @@ namespace mu
 					bNonNormalizedUVs = true;
 				}
 
-				pVertices += elemSize;
+				pVertices += TexElemSize;
 			}
 
 			// Mutable does not support non-normalized UVs
@@ -200,210 +205,217 @@ namespace mu
 		}
 
 
-		const int32 NumTriangles = Mesh.GetIndexCount() / 3;
-		TArray<FTriangleInfo> Triangles;
-
-		// Vertices mapped to unique vertex index
-		TArray<int32> CollapsedVertices;
-
-		// Vertex to face map used to speed up connectivity building
-		TMultiMap<int32, uint32> VertexToFaceMap;
-
-		// Find Unique Vertices
-		if (bClampUVIslands)
-		{
-			VertexToFaceMap.Reserve(NumVertices);
-			Triangles.SetNumUninitialized(NumTriangles);
-
-			MeshCreateCollapsedVertexMap(&Mesh, CollapsedVertices);
-		}
-
-		TArray<int32> ConflictiveTriangles;
-
 		const uint32 MaxGridX = bNormalizeUVs ? MAX_uint32 : WorkingGrid.X - 1;
 		const uint32 MaxGridY = bNormalizeUVs ? MAX_uint32 : WorkingGrid.Y - 1;
 
 		// Allocate the per-vertex layout block data
 		TArray<uint16> LayoutData;
 		constexpr uint16 NullBlockId = MAX_uint16 - 1;
-		LayoutData.Init(NullBlockId, NumVertices);
+		LayoutData.SetNumUninitialized(NumVertices);
 
-		UntypedMeshBufferIteratorConst ItIndices(Mesh.GetIndexBuffers(), EMeshBufferSemantic::VertexIndex);
-		for (int32 TriangleIndex = 0; TriangleIndex < NumTriangles; ++TriangleIndex)
+		// Assign a block to each vertex
 		{
-			uint32 Index0 = ItIndices.GetAsUINT32();
-			++ItIndices;
-			uint32 Index1 = ItIndices.GetAsUINT32();
-			++ItIndices;
-			uint32 Index2 = ItIndices.GetAsUINT32();
-			++ItIndices;
+			MUTABLE_CPUPROFILER_SCOPE(Assign);
 
-			auto AssignOneVertex =
-				[LayoutGrid, MaxGridX, MaxGridY, NumBlocks, Layout, &GridBlockBlockId, &TexCoords, &LayoutData]
-				(int32 VertexIndex)
+			for (int32 VertexIndex = 0; VertexIndex < NumVertices; ++VertexIndex)
+			{
+				uint16 BlockIndex = NullBlockId;
+
+				FVector2f UV = TexCoords[VertexIndex];
+
+				int32 VertexWorkingGridX = FMath::Clamp(LayoutGrid.X * UV[0], 0, LayoutGrid.X - 1);
+				int32 VertexWorkingGridY = FMath::Clamp(LayoutGrid.Y * UV[1], 0, LayoutGrid.Y - 1);
+
+				// First: Assign the vertices to masked blocks in order
+				for (int32 CandidateBlockIndex = 0; CandidateBlockIndex < NumBlocks; ++CandidateBlockIndex)
 				{
-					uint16& BlockIndex = LayoutData[VertexIndex];
-
-					// Was it previously assigned?
-					if (BlockIndex != NullBlockId)
+					// TODO
+					const mu::FImage* Mask = nullptr; // GeneratedLayout.Source->Blocks[CandidateBlockIndex].Mask.Get();
+					if (Mask)
 					{
-						return BlockIndex;
-					}
+						// First discard with block limits.
+						FIntVector2 Min = Layout->Blocks[CandidateBlockIndex].Min;
+						FIntVector2 Size = Layout->Blocks[CandidateBlockIndex].Size;
 
-					FVector2f UV = TexCoords[VertexIndex];
+						bool bInBlock =
+							(VertexWorkingGridX >= Min.X && VertexWorkingGridX < Min.X + Size.X)
+							&&
+							(VertexWorkingGridY >= Min.Y && VertexWorkingGridY < Min.Y + Size.Y);
 
-					int32 VertexWorkingGridX = FMath::Clamp(LayoutGrid.X * UV[0], 0, LayoutGrid.X - 1);
-					int32 VertexWorkingGridY = FMath::Clamp(LayoutGrid.Y * UV[1], 0, LayoutGrid.Y - 1);
-
-					// First: Assign the vertices to masked blocks in order
-					for (int32 CandidateBlockIndex = 0; CandidateBlockIndex < NumBlocks; ++CandidateBlockIndex)
-					{
-						// TODO
-						const mu::FImage* Mask = nullptr; // GeneratedLayout.Source->Blocks[CandidateBlockIndex].Mask.Get();
-						if (Mask)
+						if (bInBlock)
 						{
-							// First discard with block limits.
-							FIntVector2 Min = Layout->Blocks[CandidateBlockIndex].Min;
-							FIntVector2 Size = Layout->Blocks[CandidateBlockIndex].Size;
+							// TODO: This always clamps the UVs
+							FVector2f SampleUV;
+							SampleUV.X = FMath::Fmod(UV.X, 1.0);
+							SampleUV.Y = FMath::Fmod(UV.Y, 1.0);
 
-							bool bInBlock =
-								(VertexWorkingGridX >= Min.X && VertexWorkingGridX < Min.X + Size.X)
-								&&
-								(VertexWorkingGridY >= Min.Y && VertexWorkingGridY < Min.Y + Size.Y);
-
-							if (bInBlock)
+							FVector4f MaskValue = Mask->Sample(SampleUV);
+							if (MaskValue.X > 0.5f)
 							{
-								// TODO: This always clamps the UVs
-								FVector2f SampleUV;
-								SampleUV.X = FMath::Fmod(UV.X, 1.0);
-								SampleUV.Y = FMath::Fmod(UV.Y, 1.0);
-
-								FVector4f MaskValue = Mask->Sample(SampleUV);
-								if (MaskValue.X > 0.5f)
-								{
-									BlockIndex = CandidateBlockIndex;
-									break;
-								}
+								BlockIndex = CandidateBlockIndex;
+								break;
 							}
 						}
 					}
-
-					// Second: Assign to non-masked blocks if not assigned yet
-					if (BlockIndex == NullBlockId)
-					{
-						uint32 ClampedX = FMath::Min<uint32>(MaxGridX, FMath::Max<uint32>(0, VertexWorkingGridX));
-						uint32 ClampedY = FMath::Min<uint32>(MaxGridY, FMath::Max<uint32>(0, VertexWorkingGridY));
-						BlockIndex = GridBlockBlockId.Get(ClampedX, ClampedY);
-					}
-					return BlockIndex;
-				};
-
-			const uint16 BlockIndexV0 = AssignOneVertex(Index0);
-			const uint16 BlockIndexV1 = AssignOneVertex(Index1);
-			const uint16 BlockIndexV2 = AssignOneVertex(Index2);
-
-			if (bClampUVIslands)
-			{
-				if (BlockIndexV0 != BlockIndexV1 || BlockIndexV0 != BlockIndexV2)
-				{
-					ConflictiveTriangles.Add(TriangleIndex);
 				}
 
-				FTriangleInfo& Triangle = Triangles[TriangleIndex];
+				// Second: Assign to non-masked blocks if not assigned yet
+				if (BlockIndex == NullBlockId)
+				{
+					uint32 ClampedX = FMath::Min<uint32>(MaxGridX, FMath::Max<uint32>(0, VertexWorkingGridX));
+					uint32 ClampedY = FMath::Min<uint32>(MaxGridY, FMath::Max<uint32>(0, VertexWorkingGridY));
+					BlockIndex = GridBlockBlockId.Get(ClampedX, ClampedY);
+				}
 
-				Triangle.Indices[0] = Index0;
-				Triangle.Indices[1] = Index1;
-				Triangle.Indices[2] = Index2;
-				Triangle.CollapsedIndices[0] = CollapsedVertices[Index0];
-				Triangle.CollapsedIndices[1] = CollapsedVertices[Index1];
-				Triangle.CollapsedIndices[2] = CollapsedVertices[Index2];
-
-				Triangle.BlockIndices[0] = BlockIndexV0;
-				Triangle.BlockIndices[1] = BlockIndexV1;
-				Triangle.BlockIndices[2] = BlockIndexV2;
-				Triangle.bUVsFixed = false;
-
-				VertexToFaceMap.Add(Triangle.CollapsedIndices[0], TriangleIndex);
-				VertexToFaceMap.Add(Triangle.CollapsedIndices[1], TriangleIndex);
-				VertexToFaceMap.Add(Triangle.CollapsedIndices[2], TriangleIndex);
+				LayoutData[VertexIndex] = BlockIndex;
 			}
 		}
 
-		// Clamp UV islands to the predominant block of each island. Will only happen if bClampUVIslands is true.
-		for (int32 ConflictiveTriangleIndex : ConflictiveTriangles)
+
+		if (bClampUVIslands)
 		{
-			FTriangleInfo& Triangle = Triangles[ConflictiveTriangleIndex];
+			const int32 NumTriangles = Mesh.GetIndexCount() / 3;
+			TArray<FTriangleInfo> Triangles;
 
-			// Skip the ones that have been fixed already
-			if (Triangle.bUVsFixed)
+			// Vertices mapped to unique vertex index
+			TArray<int32> CollapsedVertices;
+
+			// Vertex to face map used to speed up connectivity building
+			TMultiMap<int32, uint32> VertexToFaceMap;
+
+			// Find Unique Vertices
+			if (bClampUVIslands)
 			{
-				continue;
+				VertexToFaceMap.Reserve(NumTriangles * 3);
+				Triangles.SetNumUninitialized(NumTriangles);
+
+				MeshCreateCollapsedVertexMap(&Mesh, CollapsedVertices);
 			}
 
-			// Find triangles from the same UV Island
-			TArray<uint32> TriangleIndices;
-			GetUVIsland(Triangles, ConflictiveTriangleIndex, TriangleIndices, TexCoords, VertexToFaceMap);
+			TArray<int32> ConflictiveTriangles;
 
-			// Get predominant BlockId != MAX_uint16
-			TArray<uint32> NumVerticesPerBlock;
-			NumVerticesPerBlock.SetNumZeroed(NumBlocks);
-
-			for (int32 TriangleIndex : TriangleIndices)
+			UntypedMeshBufferIteratorConst ItIndices(Mesh.GetIndexBuffers(), EMeshBufferSemantic::VertexIndex);
 			{
-				FTriangleInfo& OtherTriangle = Triangles[TriangleIndex];
-				for (int32 VertexIndex = 0; VertexIndex < 3; ++VertexIndex)
+				MUTABLE_CPUPROFILER_SCOPE(CreateTriangles);
+
+				for (int32 TriangleIndex = 0; TriangleIndex < NumTriangles; ++TriangleIndex)
 				{
-					const uint16& BlockIndex = OtherTriangle.BlockIndices[VertexIndex];
-					if (BlockIndex != MAX_uint16)
+					uint32 Index0 = ItIndices.GetAsUINT32();
+					++ItIndices;
+					uint32 Index1 = ItIndices.GetAsUINT32();
+					++ItIndices;
+					uint32 Index2 = ItIndices.GetAsUINT32();
+					++ItIndices;
+
+					const uint16 BlockIndexV0 = LayoutData[Index0];
+					const uint16 BlockIndexV1 = LayoutData[Index1];
+					const uint16 BlockIndexV2 = LayoutData[Index2];
+
+					if (BlockIndexV0 != BlockIndexV1 || BlockIndexV0 != BlockIndexV2)
 					{
-						NumVerticesPerBlock[BlockIndex]++;
+						ConflictiveTriangles.Add(TriangleIndex);
 					}
+
+					FTriangleInfo& Triangle = Triangles[TriangleIndex];
+
+					Triangle.Indices[0] = Index0;
+					Triangle.Indices[1] = Index1;
+					Triangle.Indices[2] = Index2;
+					Triangle.CollapsedIndices[0] = CollapsedVertices[Index0];
+					Triangle.CollapsedIndices[1] = CollapsedVertices[Index1];
+					Triangle.CollapsedIndices[2] = CollapsedVertices[Index2];
+
+					Triangle.BlockIndices[0] = BlockIndexV0;
+					Triangle.BlockIndices[1] = BlockIndexV1;
+					Triangle.BlockIndices[2] = BlockIndexV2;
+					Triangle.bUVsFixed = false;
+
+					VertexToFaceMap.Add(Triangle.CollapsedIndices[0], TriangleIndex);
+					VertexToFaceMap.Add(Triangle.CollapsedIndices[1], TriangleIndex);
+					VertexToFaceMap.Add(Triangle.CollapsedIndices[2], TriangleIndex);
 				}
 			}
 
-			uint16 BlockIndex = 0;
-			uint32 CurrentMaxVertices = 0;
-			for (int32 Index = 0; Index < NumBlocks; ++Index)
+			// Clamp UV islands to the predominant block of each island. Will only happen if bClampUVIslands is true.
 			{
-				if (NumVerticesPerBlock[Index] > CurrentMaxVertices)
+				MUTABLE_CPUPROFILER_SCOPE(ClampUVs);
+
+				for (int32 ConflictiveTriangleIndex : ConflictiveTriangles)
 				{
-					BlockIndex = Index;
-					CurrentMaxVertices = NumVerticesPerBlock[Index];
-				}
-			}
+					FTriangleInfo& Triangle = Triangles[ConflictiveTriangleIndex];
 
-			// Get the limits of the predominant block rect
-			const FLayoutBlock& LayoutBlock = Layout->Blocks[BlockIndex];
-
-			const float SmallNumber = 0.000001;
-			const float MinX = ((float)LayoutBlock.Min.X) / (float)LayoutGrid.X + SmallNumber;
-			const float MinY = ((float)LayoutBlock.Min.Y) / (float)LayoutGrid.Y + SmallNumber;
-			const float MaxX = (((float)LayoutBlock.Size.X + LayoutBlock.Min.X) / (float)LayoutGrid.X) - 2 * SmallNumber;
-			const float MaxY = (((float)LayoutBlock.Size.Y + LayoutBlock.Min.Y) / (float)LayoutGrid.Y) - 2 * SmallNumber;
-
-			// Iterate triangles and clamp the UVs
-			for (int32 TriangleIndex : TriangleIndices)
-			{
-				FTriangleInfo& OtherTriangle = Triangles[TriangleIndex];
-
-				for (int8 VertexIndex = 0; VertexIndex < 3; ++VertexIndex)
-				{
-					if (OtherTriangle.BlockIndices[VertexIndex] == BlockIndex)
+					// Skip the ones that have been fixed already
+					if (Triangle.bUVsFixed)
 					{
 						continue;
 					}
 
-					OtherTriangle.BlockIndices[VertexIndex] = BlockIndex;
+					// Find triangles from the same UV Island
+					TArray<uint32> TriangleIndices;
+					GetUVIsland(Triangles, ConflictiveTriangleIndex, TriangleIndices, TexCoords, VertexToFaceMap);
 
-					// Clamp UVs to the block they are assigned to
-					const int32 UVIndex = OtherTriangle.Indices[VertexIndex];
-					FVector2f& UV = TexCoords[UVIndex];
-					UV[0] = FMath::Clamp(UV[0], MinX, MaxX);
-					UV[1] = FMath::Clamp(UV[1], MinY, MaxY);
-					LayoutData[UVIndex] = BlockIndex;
+					// Get predominant BlockId != MAX_uint16
+					TArray<uint32> NumVerticesPerBlock;
+					NumVerticesPerBlock.SetNumZeroed(NumBlocks);
+
+					for (int32 TriangleIndex : TriangleIndices)
+					{
+						FTriangleInfo& OtherTriangle = Triangles[TriangleIndex];
+						for (int32 VertexIndex = 0; VertexIndex < 3; ++VertexIndex)
+						{
+							const uint16& BlockIndex = OtherTriangle.BlockIndices[VertexIndex];
+							if (BlockIndex != MAX_uint16)
+							{
+								NumVerticesPerBlock[BlockIndex]++;
+							}
+						}
+					}
+
+					uint16 BlockIndex = 0;
+					uint32 CurrentMaxVertices = 0;
+					for (int32 Index = 0; Index < NumBlocks; ++Index)
+					{
+						if (NumVerticesPerBlock[Index] > CurrentMaxVertices)
+						{
+							BlockIndex = Index;
+							CurrentMaxVertices = NumVerticesPerBlock[Index];
+						}
+					}
+
+					// Get the limits of the predominant block rect
+					const FLayoutBlock& LayoutBlock = Layout->Blocks[BlockIndex];
+
+					const float SmallNumber = 0.000001;
+					const float MinX = ((float)LayoutBlock.Min.X) / (float)LayoutGrid.X + SmallNumber;
+					const float MinY = ((float)LayoutBlock.Min.Y) / (float)LayoutGrid.Y + SmallNumber;
+					const float MaxX = (((float)LayoutBlock.Size.X + LayoutBlock.Min.X) / (float)LayoutGrid.X) - 2 * SmallNumber;
+					const float MaxY = (((float)LayoutBlock.Size.Y + LayoutBlock.Min.Y) / (float)LayoutGrid.Y) - 2 * SmallNumber;
+
+					// Iterate triangles and clamp the UVs
+					for (int32 TriangleIndex : TriangleIndices)
+					{
+						FTriangleInfo& OtherTriangle = Triangles[TriangleIndex];
+
+						for (int8 VertexIndex = 0; VertexIndex < 3; ++VertexIndex)
+						{
+							if (OtherTriangle.BlockIndices[VertexIndex] == BlockIndex)
+							{
+								continue;
+							}
+
+							OtherTriangle.BlockIndices[VertexIndex] = BlockIndex;
+
+							// Clamp UVs to the block they are assigned to
+							const int32 UVIndex = OtherTriangle.Indices[VertexIndex];
+							FVector2f& UV = TexCoords[UVIndex];
+							UV[0] = FMath::Clamp(UV[0], MinX, MaxX);
+							UV[1] = FMath::Clamp(UV[1], MinY, MaxY);
+							LayoutData[UVIndex] = BlockIndex;
+						}
+
+						OtherTriangle.bUVsFixed = true;
+					}
 				}
-
-				OtherTriangle.bUVsFixed = true;
 			}
 		}
 
@@ -431,89 +443,109 @@ namespace mu
 		//	}
 		//}
 
-		// Create the layout block vertex buffer
-		uint8* LayoutBufferPtr = nullptr;
 		{
-			const int32 LayoutBufferIndex = Mesh.GetVertexBuffers().GetBufferCount();
-			Mesh.GetVertexBuffers().SetBufferCount(LayoutBufferIndex + 1);
+			MUTABLE_CPUPROFILER_SCOPE(CreateBuffers);
 
-			// TODO
-			check(Layout->GetBlockCount() < MAX_uint16);
-			const EMeshBufferSemantic LayoutSemantic = EMeshBufferSemantic::LayoutBlock;
-			const int32 LayoutSemanticIndex = int32(LayoutChannel);
-			const EMeshBufferFormat LayoutFormat = bUseAbsoluteBlockIds ? EMeshBufferFormat::UInt64 : EMeshBufferFormat::UInt16;
-			const int32 LayoutComponents = 1;
-			const int32 LayoutOffset = 0;
-			int32 ElementSize = bUseAbsoluteBlockIds ? sizeof(uint64) : sizeof(uint16);
-			Mesh.GetVertexBuffers().SetBuffer
-			(
-				LayoutBufferIndex,
-				ElementSize,
-				1,
-				&LayoutSemantic, &LayoutSemanticIndex,
-				&LayoutFormat, &LayoutComponents,
-				&LayoutOffset
-			);
-			LayoutBufferPtr = Mesh.GetVertexBuffers().GetBufferData(LayoutBufferIndex);
-		}
-
-		// Copy UVs back to the mesh
-		{
-			uint8* pVertices = TexCoordData;
-			FVector2f* UVs = TexCoords.GetData();
-
-			for (int32 VertexIndex = 0; VertexIndex < NumVertices; ++VertexIndex)
+			// Create the layout block vertex buffer
+			uint8* LayoutBufferPtr = nullptr;
 			{
-				FVector2f& UV = TexCoords[VertexIndex];
+				const int32 LayoutBufferIndex = Mesh.GetVertexBuffers().GetBufferCount();
+				Mesh.GetVertexBuffers().SetBufferCount(LayoutBufferIndex + 1);
 
-				uint16 LayoutBlockIndex = LayoutData[VertexIndex];
-				if (Layout->Blocks.IsValidIndex(LayoutBlockIndex))
+				// TODO
+				check(Layout->GetBlockCount() < MAX_uint16);
+				const EMeshBufferSemantic LayoutSemantic = EMeshBufferSemantic::LayoutBlock;
+				const int32 LayoutSemanticIndex = int32(LayoutChannel);
+				const EMeshBufferFormat LayoutFormat = bUseAbsoluteBlockIds ? EMeshBufferFormat::UInt64 : EMeshBufferFormat::UInt16;
+				const int32 LayoutComponents = 1;
+				const int32 LayoutOffset = 0;
+				int32 ElementSize = bUseAbsoluteBlockIds ? sizeof(uint64) : sizeof(uint16);
+				Mesh.GetVertexBuffers().SetBuffer
+				(
+					LayoutBufferIndex,
+					ElementSize,
+					1,
+					&LayoutSemantic, &LayoutSemanticIndex,
+					&LayoutFormat, &LayoutComponents,
+					&LayoutOffset
+				);
+				LayoutBufferPtr = Mesh.GetVertexBuffers().GetBufferData(LayoutBufferIndex);
+			}
+
+			{
+				MUTABLE_CPUPROFILER_SCOPE(LayoutAndHomogenize);
+
+				for (int32 VertexIndex = 0; VertexIndex < NumVertices; ++VertexIndex)
 				{
-					uint64 LayoutBlockId = Layout->Blocks[LayoutBlockIndex].Id;
+					FVector2f& UV = TexCoords[VertexIndex];
 
-					UV = BlockRects[LayoutBlockIndex].Homogenize(UV);
-
-					// Replace block index by the actual id of the block
-					if (bUseAbsoluteBlockIds)
+					uint16 LayoutBlockIndex = LayoutData[VertexIndex];
+					if (Layout->Blocks.IsValidIndex(LayoutBlockIndex))
 					{
-						uint64* Ptr = reinterpret_cast<uint64*>(LayoutBufferPtr) + VertexIndex;
-						*Ptr = LayoutBlockId;
+						uint64 LayoutBlockId = Layout->Blocks[LayoutBlockIndex].Id;
+
+						UV = BlockRects[LayoutBlockIndex].Homogenize(UV);
+
+						// Replace block index by the actual id of the block
+						if (bUseAbsoluteBlockIds)
+						{
+							uint64* Ptr = reinterpret_cast<uint64*>(LayoutBufferPtr) + VertexIndex;
+							*Ptr = LayoutBlockId;
+						}
+						else
+						{
+							uint16* Ptr = reinterpret_cast<uint16*>(LayoutBufferPtr) + VertexIndex;
+							*Ptr = uint16(LayoutBlockId & 0xffff);
+						}
 					}
 					else
 					{
-						uint16* Ptr = reinterpret_cast<uint16*>(LayoutBufferPtr) + VertexIndex;
-						*Ptr = uint16(LayoutBlockId & 0xffff);
+						// Map vertices without block
+						if (bUseAbsoluteBlockIds)
+						{
+							uint64* Ptr = reinterpret_cast<uint64*>(LayoutBufferPtr) + VertexIndex;
+							*Ptr = bEnsureAllVerticesHaveLayoutBlock ? 0 : std::numeric_limits<uint64>::max();
+						}
+						else
+						{
+							uint16* Ptr = reinterpret_cast<uint16*>(LayoutBufferPtr) + VertexIndex;
+							*Ptr = bEnsureAllVerticesHaveLayoutBlock ? 0 : std::numeric_limits<uint16>::max();
+						}
 					}
+				}
+			}
+
+			{
+				MUTABLE_CPUPROFILER_SCOPE(CopyUVs);
+
+				// Copy UVs
+				if (TexCoordsChannel.Format == EMeshBufferFormat::Float32 && TexElemSize==sizeof(float)*2)
+				{
+					FMemory::Memcpy(TexCoordData, TexCoords.GetData(), sizeof(float) * 2 * NumVertices);
 				}
 				else
 				{
-					// Map vertices without block
-					if (bUseAbsoluteBlockIds)
-					{
-						uint64* Ptr = reinterpret_cast<uint64*>(LayoutBufferPtr) + VertexIndex;
-						*Ptr = bEnsureAllVerticesHaveLayoutBlock ? 0 : std::numeric_limits<uint64>::max();
-					}
-					else
-					{
-						uint16* Ptr = reinterpret_cast<uint16*>(LayoutBufferPtr) + VertexIndex;
-						*Ptr = bEnsureAllVerticesHaveLayoutBlock ? 0 : std::numeric_limits<uint16>::max();
-					}
-				}
+					MUTABLE_CPUPROFILER_SCOPE(SlowPath);
 
-				// Copy UVs
-				if (TexCoordsChannel.Format == EMeshBufferFormat::Float32)
-				{
-					FVector2f* pUV = reinterpret_cast<FVector2f*>(pVertices);
-					*pUV = UV;
-				}
-				else if (TexCoordsChannel.Format == EMeshBufferFormat::Float16)
-				{
-					FFloat16* pUV = reinterpret_cast<FFloat16*>(pVertices);
-					pUV[0] = FFloat16(UV[0]);
-					pUV[1] = FFloat16(UV[1]);
-				}
+					for (int32 VertexIndex = 0; VertexIndex < NumVertices; ++VertexIndex)
+					{
+						FVector2f& UV = TexCoords[VertexIndex];
 
-				pVertices += elemSize;
+						if (TexCoordsChannel.Format == EMeshBufferFormat::Float32)
+						{
+							FVector2f* pUV = reinterpret_cast<FVector2f*>(TexCoordData);
+							*pUV = UV;
+						}
+						else if (TexCoordsChannel.Format == EMeshBufferFormat::Float16)
+						{
+							FFloat16* pUV = reinterpret_cast<FFloat16*>(TexCoordData);
+							pUV[0] = FFloat16(UV[0]);
+							pUV[1] = FFloat16(UV[1]);
+						}
+
+						TexCoordData += TexElemSize;
+					}
+				}
 			}
 		}
 	}

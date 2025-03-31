@@ -636,7 +636,9 @@ namespace mu
 			return LastMeshOp;
 		}
 
-		bool bUseAbsoluteBlockIds = false;
+		// Always absolute to ease mesh reusal.
+		bool bUseAbsoluteBlockIds = true;
+
 		bool bIsOverridingLayouts = !Options.OverrideLayouts.IsEmpty();
 		if (!bIsOverridingLayouts)
 		{
@@ -775,10 +777,6 @@ namespace mu
 					return FMeshGenerationResult();
 				}
 
-				Ptr<ASTOpConstantResource> ConstantOp = new ASTOpConstantResource();
-				ConstantOp->Type = EOpType::ME_CONSTANT;
-				ConstantOp->SourceDataDescriptor = NodeCopy->SourceDataDescriptor;
-
 				// Separate the tags from the mesh
 				TArray<FString> Tags = ReferenceMesh->Tags;
 				if (!Mesh->Tags.IsEmpty())
@@ -804,85 +802,53 @@ namespace mu
 				TArray<FGenerateMeshConstantState::FGeneratedConstantMesh>& CachedCandidates = GenerateMeshConstantState.GeneratedConstantMeshes.FindOrAdd(ThisMeshHash, {});
 				for (const FGenerateMeshConstantState::FGeneratedConstantMesh& Candidate : CachedCandidates)
 				{
-					bool bCompareLayouts = Options.bLayouts && !bIsOverridingLayouts;
-
-					if (Candidate.Mesh->IsSimilar(*Mesh, bCompareLayouts))
+					if (Candidate.Mesh->IsSimilar(*Mesh))
 					{
-						// If it is similar and we are overriding the layouts, we must compare the layouts of the candidate with the ones
-						// we are using to override.
-						if (bIsOverridingLayouts)
-						{
-							if (Candidate.Mesh->GetLayoutCount() != Options.OverrideLayouts.Num())
-							{
-								continue;
-							}
-
-							bool bLayoutsAreEqual = true;
-							for (int32 l = 0; l < Candidate.Mesh->GetLayoutCount(); ++l)
-							{
-								bLayoutsAreEqual = (*Candidate.Mesh->GetLayout(l) == *Options.OverrideLayouts[l].Layout);
-								if (!bLayoutsAreEqual)
-								{
-									break;
-								}
-							}
-
-							if (!bLayoutsAreEqual)
-							{
-								continue;
-							}
-						}
-
 						DuplicateOf = Candidate;
 						break;
 					}
 				}
 
-				FMeshGenerationResult Result;
+				Ptr<ASTOp> LastMeshOp;
+				uint32 MeshIDPrefix = 0;
 
-				Ptr<ASTOp> LastMeshOp = ConstantOp;
-
-				TSharedPtr<FMesh> ClonedMesh;
 				if (!DuplicateOf.Mesh)
 				{
+					Ptr<ASTOpConstantResource> ConstantOp = new ASTOpConstantResource();
+					ConstantOp->Type = EOpType::ME_CONSTANT;
+					ConstantOp->SourceDataDescriptor = NodeCopy->SourceDataDescriptor;
+
+					LastMeshOp = ConstantOp;
+
 					// We need to clone the mesh in the node because we will modify it.
-					ClonedMesh = Mesh->Clone();
+					TSharedPtr<FMesh> ClonedMesh = Mesh->Clone();
 					ClonedMesh->EnsureSurfaceData();
 
 					ConstantOp->SetValue(ClonedMesh, CompilerOptions->OptimisationOptions.DiskCacheContext);
 
 					// Add the unique vertex ID prefix in all cases, since it is free memory-wise
-					uint32 MeshIDPrefix = uint32(ConstantOp->GetValueHash());
+					MeshIDPrefix = uint32(ConstantOp->GetValueHash());
 					MeshIDPrefix = UniqueMeshIds.EnsureUnique(MeshIDPrefix);
 					ClonedMesh->MeshIDPrefix = MeshIDPrefix;
-
-					LastMeshOp = GenerateLayoutOpsAndResult(Options, ConstantOp, NodeCopy->Layouts, ClonedMesh->MeshIDPrefix, Result);
 
 					// Add the constant data
 					FGenerateMeshConstantState::FGeneratedConstantMesh MeshEntry;
 					MeshEntry.Mesh = ClonedMesh;
 					MeshEntry.LastMeshOp = LastMeshOp;
-					MeshEntry.GeneratedLayouts = Result.GeneratedLayouts;
 					CachedCandidates.Add(MeshEntry);
 				}
 
 				if (DuplicateOf.Mesh)
 				{
-					// Make sure the source layouts of the mesh are mapped to the layouts of the duplicated mesh.
-					if (Options.bLayouts)
-					{
-						if (bIsOverridingLayouts)
-						{
-							Result.GeneratedLayouts = Options.OverrideLayouts;
-						}
-						else
-						{
-							Result.GeneratedLayouts = DuplicateOf.GeneratedLayouts;
-						}
-					}
-
 					LastMeshOp = DuplicateOf.LastMeshOp;
-					ConstantOp = nullptr;
+					MeshIDPrefix = DuplicateOf.Mesh->MeshIDPrefix;
+				}
+
+				FMeshGenerationResult Result;
+
+				if (Options.bLayouts)
+				{
+					LastMeshOp = GenerateLayoutOpsAndResult(Options, LastMeshOp, NodeCopy->Layouts, MeshIDPrefix, Result);
 				}
 
 				Result.BaseMeshOp = LastMeshOp;

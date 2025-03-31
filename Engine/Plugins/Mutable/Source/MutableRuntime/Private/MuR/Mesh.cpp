@@ -974,7 +974,7 @@ void FMesh::Unserialise(FInputArchive& Arch)
 }
 
 
-bool FMesh::IsSimilar(const FMesh& Other, bool bCompareLayouts) const
+bool FMesh::IsSimilar(const FMesh& Other) const
 {
 	// Some meshes are just vertex indices (masks) we don't consider them for similarity,
 	// because the kind of vertex channel data they store is the kind that is ignored.
@@ -985,11 +985,6 @@ bool FMesh::IsSimilar(const FMesh& Other, bool bCompareLayouts) const
 
 	bool bEqual = IndexBuffers == Other.IndexBuffers;
 	bEqual = bEqual && (ReferenceID == Other.ReferenceID);
-	
-	if (bEqual && bCompareLayouts) 
-	{
-		bEqual = (Layouts.Num() == Other.Layouts.Num());
-	}
 
 	if (bEqual && Skeleton != Other.Skeleton)
 	{
@@ -1018,24 +1013,13 @@ bool FMesh::IsSimilar(const FMesh& Other, bool bCompareLayouts) const
 	bEqual = bEqual && (Surfaces == Other.Surfaces);
 	bEqual = bEqual && (Tags == Other.Tags);
 
-	// Special comparison for layouts
-	if (bCompareLayouts)
-	{
-		const int32 NumLayouts = Layouts.Num();
-		for (int32 LayoutIndex = 0; bEqual && LayoutIndex < NumLayouts; ++LayoutIndex)
-		{
-			bEqual &= Layouts[LayoutIndex]->IsSimilar(*Other.Layouts[LayoutIndex]);
-		}
-	}
-
 	// Special comparison for vertex buffers
 	if (bEqual)
 	{
-		bEqual = VertexBuffers.IsSimilarRobust(Other.VertexBuffers, bCompareLayouts);
+		bEqual = VertexBuffers.IsSimilarRobust(Other.VertexBuffers, false);
 	}
 
 	return bEqual;
-
 }
 
 
@@ -1258,21 +1242,28 @@ static bool StaticMeshFormatIdentify_Project(const FMesh* InMesh)
     }
 
     // The first index buffer must be just index buffers u32
-    if (bResult)
-    {
-        bResult &= InMesh->IndexBuffers.Buffers[0].Channels.Num() >= 1;
-    }
+	if (!InMesh->IndexBuffers.Buffers.IsEmpty())
+	{
+		if (bResult)
+		{
+			bResult &= InMesh->IndexBuffers.Buffers[0].Channels.Num() >= 1;
+		}
 
-    if (bResult)
-    {
-        const FMeshBufferChannel& Channel = InMesh->IndexBuffers.Buffers[0].Channels[0];
+		if (bResult)
+		{
+			const FMeshBufferChannel& Channel = InMesh->IndexBuffers.Buffers[0].Channels[0];
 
-        bResult &= Channel.Semantic == EMeshBufferSemantic::VertexIndex;
-        bResult &= Channel.Format == EMeshBufferFormat::UInt32;
-        bResult &= Channel.ComponentCount == 1;
-        bResult &= Channel.SemanticIndex == 0;
-        bResult &= Channel.Offset == 0;
-    }
+			bResult &= Channel.Semantic == EMeshBufferSemantic::VertexIndex;
+			bResult &= Channel.Format == EMeshBufferFormat::UInt32;
+			bResult &= Channel.ComponentCount == 1;
+			bResult &= Channel.SemanticIndex == 0;
+			bResult &= Channel.Offset == 0;
+		}
+	}
+	else
+	{
+		bResult = false;
+	}
 
     return bResult;
 }
@@ -1389,6 +1380,11 @@ namespace
             Out += FString::Printf(TEXT("    Buffer with %d channels and %d elementsize\n"), Buffer.Channels.Num(), Buffer.ElementSize);
             
 			const uint8* DataPtr = Buffer.Data.GetData();
+			if (!DataPtr)
+			{
+				continue;
+			}
+
             for (const FMeshBufferChannel& Channel : Buffer.Channels)
             {
 				Out += FString::Printf(TEXT("      Channel with format: %d semantic: %d %d, components: %d, offset: %d\n"),

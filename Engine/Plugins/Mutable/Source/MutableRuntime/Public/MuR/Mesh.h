@@ -551,11 +551,8 @@ namespace mu
 			return bEqual;
 		}
 
-		/** 
-		 * Compare the mesh with another one, but ignore internal data like generated vertex
-		 * indices.
-		 */
-		bool IsSimilar(const FMesh& Other, bool bCompareLayouts) const;
+		/** Compare the mesh with another one, but ignore internal data like generated vertex indices. */
+		bool IsSimilar(const FMesh& Other) const;
 
 
 		/**

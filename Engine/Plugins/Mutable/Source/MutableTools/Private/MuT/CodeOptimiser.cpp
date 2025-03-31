@@ -14,6 +14,8 @@
 #include "MuT/ASTOpMeshBindShape.h"
 #include "MuT/ASTOpMeshClipMorphPlane.h"
 #include "MuT/ASTOpMeshApplyPose.h"
+#include "MuT/ASTOpMeshPrepareLayout.h"
+#include "MuT/ASTOpMeshAddTags.h"
 #include "MuT/ASTOpImageRasterMesh.h"
 #include "MuT/ASTOpReferenceResource.h"
 
@@ -632,6 +634,8 @@ namespace mu
 				{
 					EOpType SubgraphType = SubgraphRoot->GetOpType();
 
+					bool bGetFromChildren = false;
+
 					bool bIsConstantSubgraph = true;
 					switch (SubgraphType)
 					{
@@ -671,10 +675,26 @@ namespace mu
 					case EOpType::ME_CLIPMORPHPLANE:
 					case EOpType::ME_APPLYPOSE:
 					case EOpType::ME_REMOVEMASK:
-					case EOpType::ME_ADDTAGS:
+					case EOpType::ME_PREPARELAYOUT:
 					case EOpType::IM_PLAINCOLOUR:
 						bHasSpecialOpInSubgraph = true;
 						break;
+
+					case EOpType::ME_ADDTAGS:
+					{
+						const ASTOpMeshAddTags* AddTags = static_cast<const ASTOpMeshAddTags*>(SubgraphRoot.get());
+						if (AddTags->Source->GetParentCount()==1)
+						{
+							// We could resolve the constant if there are no other constraints since this op's mesh op is only referenced once.
+							bGetFromChildren = true;
+						}
+						else
+						{
+							// Don't reduce constant to avoid duplicating mesh data.
+							bHasSpecialOpInSubgraph = true;
+						}
+						break;
+					}
 
 					case EOpType::IM_RASTERMESH:
 					{
@@ -683,6 +703,20 @@ namespace mu
 						// for the case of a constant projector of a large set of possible images. We don't want to generate all the
 						// projected version of the images beforehand. TODO: Make it a compile-time option?
 						bHasSpecialOpInSubgraph = Raster->image.child().get() != nullptr;
+						break;
+					}
+
+					case EOpType::LA_FROMMESH:
+					{
+						// We want to reduce this type of operation regardless of it having special ops below.
+						bHasSpecialOpInSubgraph = false;
+						break;
+					}
+
+					case EOpType::ME_APPLYLAYOUT:
+					{
+						// We want to reduce this type of operation regardless of it having special ops below.
+						bHasSpecialOpInSubgraph = false;
 						break;
 					}
 
@@ -701,6 +735,12 @@ namespace mu
 						break;
 
 					default:
+						bGetFromChildren = true;
+						break;
+					}
+
+					if (bGetFromChildren)
+					{
 						// Propagate from children
 						SubgraphRoot->ForEachChild([&](ASTChild& c)
 							{
@@ -709,8 +749,8 @@ namespace mu
 									bHasSpecialOpInSubgraph = bHasSpecialOpInSubgraph || c->bHasSpecialOpInSubgraph;
 								}
 							});
-						break;
 					}
+
 					SubgraphRoot->bHasSpecialOpInSubgraph = bHasSpecialOpInSubgraph;
 
 					bool bIsDataTypeThanCanTurnIntoConst = false;

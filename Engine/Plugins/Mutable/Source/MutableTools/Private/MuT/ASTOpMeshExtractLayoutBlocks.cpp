@@ -12,6 +12,8 @@
 #include "MuT/ASTOpMeshApplyLayout.h"
 #include "MuT/ASTOpMeshMerge.h"
 #include "MuT/ASTOpMeshSetSkeleton.h"
+#include "MuT/ASTOpMeshPrepareLayout.h"
+#include "MuT/ASTOpConstantResource.h"
 #include "MuR/ModelPrivate.h"
 #include "MuR/RefCounted.h"
 #include "MuR/Types.h"
@@ -156,6 +158,50 @@ namespace mu
 			Ptr<ASTOpMeshApplyLayout> NewOp = mu::Clone<ASTOpMeshApplyLayout>(at);
 			NewOp->Mesh = Visit(NewOp->Mesh.child(), currentSinkOp);
 			newAt = NewOp;
+			break;
+		}
+
+		case EOpType::ME_PREPARELAYOUT:
+		{
+			ASTOpMeshPrepareLayout* SourcePrepareOp = static_cast<ASTOpMeshPrepareLayout*>(at.get());
+
+			bool bHandled = false;
+
+			// If the "prepare" operation is for an unrelated layout, sink the "extract" down the "prepare" mesh.
+			if (SourcePrepareOp->LayoutChannel!= currentSinkOp->LayoutIndex)
+			{
+				newAt = Visit(SourcePrepareOp->Mesh.child(), currentSinkOp);
+				bHandled = true;
+			}
+			// If the "prepare" operation is for a this layout channel...
+			else if (SourcePrepareOp->LayoutChannel == currentSinkOp->LayoutIndex)
+			{
+				// ...and the layout is constant...
+				if (SourcePrepareOp->Layout && SourcePrepareOp->Layout->GetOpType() == EOpType::LA_CONSTANT)
+				{
+					ASTOpConstantResource* LayoutOp = static_cast<ASTOpConstantResource*>(SourcePrepareOp->Layout.child().get());
+					const FLayout* Layout = static_cast<const FLayout*>(LayoutOp->GetValue().Get());
+
+					// ...and it is a single block covering all the layout.
+					if (Layout && Layout->IsSingleBlockAndFull())
+					{
+						// We can omit the "extract" operation because it will get the whole mesh anyway
+						newAt = SourcePrepareOp;
+						bHandled = true;
+					}
+				}
+			}
+			
+			if (!bHandled)
+			{
+				if (at != InitialSource)
+				{
+					// We didn't optimize it, so create the end operation as in the switch "default" case.
+					mu::Ptr<ASTOpMeshExtractLayoutBlocks> newOp = mu::Clone<ASTOpMeshExtractLayoutBlocks>(currentSinkOp);
+					newOp->Source = at;
+					newAt = newOp;
+				}
+			}
 			break;
 		}
 

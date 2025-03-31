@@ -318,7 +318,6 @@ namespace mu
 			{
 				TSharedPtr<FMesh> Mesh;
 				Ptr<ASTOp> LastMeshOp;
-				TArray<FGeneratedLayout> GeneratedLayouts;
 			};
 			TMap<uint64, TArray<FGeneratedConstantMesh>> GeneratedConstantMeshes;
 		};

@@ -1606,6 +1606,8 @@ enum class ECustomizableObjectVersions : int32
 
 	AddConnectedChildObjectComponentsToPrepass,
 
+	FixMeshReusalDueToLayouts,
+
 	// -----<new versions can be added above this line>--------
 	LastCustomizableObjectVersion
 };
@@ -1883,6 +1885,6 @@ public:
 	static constexpr int32 CurrentSupportedVersion = static_cast<int32>(ECustomizableObjectVersions::LastCustomizableObjectVersion);
 #endif
 	
-	static constexpr int32 DerivedDataVersion = 0x49799a1c;
+	static constexpr int32 DerivedDataVersion = 0x46799a1c;
 };
 
