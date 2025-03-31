@@ -7,3 +7,8 @@ Copy redist files from:
 C:\Program Files\Microsoft Visual Studio\2022\Professional\VC\Redist\MSVC\<version>\x64\Microsoft.VC143.CRT
 to:
 Engine\Binaries\ThirdParty\AppLocalDependencies\Win64\Microsoft.VC.CRT
+
+Copy ucrt files from:
+C:\Program Files (x86)\Windows Kits\10\Redist\<version>\ucrt\DLLs\x64\
+to:
+Engine\Binaries\ThirdParty\AppLocalDependencies\Win64\UCRT\
