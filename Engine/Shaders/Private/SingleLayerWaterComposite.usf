@@ -662,16 +662,31 @@ SamplerState      SceneDepthCopyDownsampleSampler;
 float2 SVPositionToSourceTextureUV;
 
 void WaterRefractionCopyPS(
-	in float4 SVPosition : SV_Position,
-	out float OutSceneDepth : SV_Target0
-#if DOWNSAMPLE_COLOR
+	in float4 SVPosition : SV_Position
+#if COPY_DEPTH
+	, out float OutSceneDepth : SV_Target0
+#elif COPY_COLOR
+	, out float4 OutSceneColor : SV_Target0
+#endif
+#if COPY_DEPTH && COPY_COLOR
 	, out float4 OutSceneColor : SV_Target1
 #endif
 )
 {
 	float2 BufferUV = SVPosition.xy * SVPositionToSourceTextureUV;
 
-#if DOWNSAMPLE_COLOR
+#if COPY_DEPTH
+	#if DOWNSAMPLE_REFRACTION
+		// Pick furthermost depth to minimize downsampling artifacts (UE4 is using reverse-z)
+		float4 Depth4 = SceneDepthCopyDownsampleTexture.Gather(SceneDepthCopyDownsampleSampler, BufferUV);
+		float DeviceDepthZ = min(min(min(Depth4.x, Depth4.y), Depth4.z), Depth4.w);
+	#else
+		float DeviceDepthZ = Texture2DSampleLevel(SceneDepthCopyDownsampleTexture, SceneDepthCopyDownsampleSampler, BufferUV, 0).x;
+	#endif
+	OutSceneDepth = DeviceDepthZ;
+#endif
+
+#if COPY_COLOR
 	#if DOWNSAMPLE_REFRACTION || !SUPPORTS_INDEPENDENT_SAMPLERS
 		// Downsample and average all 2x2 quads
 		OutSceneColor.xyz = Texture2DSampleLevel(SceneColorCopyDownsampleTexture, SceneColorCopyDownsampleSampler, BufferUV, 0).xyz;
@@ -681,21 +696,6 @@ void WaterRefractionCopyPS(
 	#endif
 
 	OutSceneColor.w = 1.0f;
-#endif
-
-	float DeviceDepthZ = 0.0f;
-#if DOWNSAMPLE_REFRACTION
-	// Pick furthermost depth to minimize downsampling artifacts (UE4 is using reverse-z)
-	float4 Depth4 = SceneDepthCopyDownsampleTexture.Gather(SceneDepthCopyDownsampleSampler, BufferUV);
-	DeviceDepthZ = min(min(min(Depth4.x, Depth4.y), Depth4.z), Depth4.w);
-#else
-	DeviceDepthZ = Texture2DSampleLevel(SceneDepthCopyDownsampleTexture, SceneDepthCopyDownsampleSampler, BufferUV, 0).x;
-#endif
-	OutSceneDepth = DeviceDepthZ;
-
-#if METAL_PROFILE
-	// Clamp on iOS to avoid #inf
-    OutSceneDepth = min(OutSceneDepth, 65500.0f);
 #endif
 }
 

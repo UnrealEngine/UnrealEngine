@@ -21,6 +21,8 @@ struct FSingleLayerWaterPrePassResult
 {
 	Froxel::FRenderer Froxels;
 	FRDGTextureMSAA DepthPrepassTexture;
+	FRDGTextureRef RefractionMaskTexture;
+	FRDGTextureRef SceneDepthWithoutWater;
 	TArray<FSingleLayerWaterTileClassification> ViewTileClassification;
 };
 
@@ -40,9 +42,20 @@ struct FSceneWithoutWaterTextures
 	float RefractionDownsampleFactor = 1.0f;
 };
 
+// Location relative to the base pass when to run the water depth prepass. If a full depth prepass is available,
+// the water depth prepass can run before the base pass, allowing certain optimizations to save work in the base pass.
+enum class ESingleLayerWaterPrepassLocation : uint8
+{
+	// The water depth prepass (if enabled) runs after the regular depth prepass and before the base pass.
+	BeforeBasePass,
+	// The water depth prepass (if enabled) runs after the base pass.
+	AfterBasePass
+};
+
 bool ShouldRenderSingleLayerWater(TArrayView<const FViewInfo> Views);
 bool ShouldRenderSingleLayerWaterSkippedRenderEditorNotification(TArrayView<const FViewInfo> Views);
 bool ShouldRenderSingleLayerWaterDepthPrepass(TArrayView<const FViewInfo> Views);
+ESingleLayerWaterPrepassLocation GetSingleLayerWaterDepthPrepassLocation(bool bFullDepthPrepass);
 bool ShouldUseBilinearSamplerForDepthWithoutSingleLayerWater(EPixelFormat DepthTextureFormat);
 
 class FWaterTileVS : public FGlobalShader
@@ -76,7 +89,7 @@ void SingleLayerWaterAddTiledFullscreenPass(
 	TPassParameters* PassParameters,
 	const TUniformBufferRef<FViewUniformShaderParameters>& ViewUniformBuffer,
 	const FIntRect& Viewport,
-	FTiledReflection* TiledScreenSpaceReflection = nullptr,
+	const FTiledReflection* TiledScreenSpaceReflection = nullptr,
 	FRHIBlendState* BlendState = nullptr,
 	FRHIRasterizerState* RasterizerState = nullptr,
 	FRHIDepthStencilState* DepthStencilState = nullptr,

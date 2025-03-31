@@ -1584,6 +1584,7 @@ void FPixelShaderInOut_MainPS(
 			SingleLayerWater.SceneColorWithoutSingleLayerWaterTexture, SingleLayerWaterSceneColorSampler,
 			SingleLayerWater.SceneWithoutSingleLayerWaterMinMaxUV.xy,
 			SingleLayerWater.SceneWithoutSingleLayerWaterMinMaxUV.zw,
+			SingleLayerWater.RefractionMaskTexture,
 			Specular, SingleLayerWater.DistortionParams,
 			SunIlluminance, WaterDiffuseIndirectIlluminance, EnvBrdf,
 			CameraIsUnderWater, WaterVisibility, EyeIndex,

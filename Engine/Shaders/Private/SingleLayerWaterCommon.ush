@@ -62,3 +62,30 @@ float WaterSampleSceneDepthWithoutWater(Texture2D SceneDepthWithoutWaterTexture,
 	return SceneDepthWithoutWaterTexture.SampleLevel(SceneDepthWithoutWaterSampler, UV, 0).x;
 #endif // METAL_PROFILE
 }
+
+#define SLW_MASK_IS_WATER_BITMASK (128.0f / 255.0f) // Unorm8 mask with 8th bit set
+#define SLW_MASK_REFRACTION_BITMASK (127.0f / 255.0f) // Unorm8 mask with the first 7 bits set
+
+float PackWaterRefractionMask(bool bIsWater, float RefractionMask)
+{
+	if (bIsWater)
+	{
+		return saturate(RefractionMask) * SLW_MASK_REFRACTION_BITMASK + SLW_MASK_IS_WATER_BITMASK; // Encode refraction mask in first 7 bits and water mask in 8th bit, assuming a R8 render target
+	}
+	return 0.0f;
+}
+
+void UnpackWaterRefractionMask(float PackedRefractionMask, out bool bOutIsWater, out float OutRefractionMask)
+{
+	bOutIsWater = PackedRefractionMask >= SLW_MASK_IS_WATER_BITMASK;
+	OutRefractionMask = bOutIsWater ? (PackedRefractionMask - SLW_MASK_IS_WATER_BITMASK) / SLW_MASK_REFRACTION_BITMASK : 0.0f;
+}
+
+void UnpackWaterRefractionMask(float4 PackedRefractionMask, out bool4 bOutIsWater, out float4 OutRefractionMask)
+{
+	bOutIsWater = PackedRefractionMask >= SLW_MASK_IS_WATER_BITMASK;
+	OutRefractionMask = select(bOutIsWater, (PackedRefractionMask - SLW_MASK_IS_WATER_BITMASK) / SLW_MASK_REFRACTION_BITMASK, 0.0f);
+}
+
+#undef SLW_MASK_IS_WATER_BITMASK
+#undef SLW_MASK_REFRACTION_BITMASK

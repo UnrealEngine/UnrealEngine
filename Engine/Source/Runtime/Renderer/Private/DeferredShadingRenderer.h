@@ -25,6 +25,7 @@
 #include "LightFunctionAtlas.h"
 
 enum class ERayTracingPrimaryRaysFlag : uint32;
+enum class ESingleLayerWaterPrepassLocation : uint8;
 
 class FLumenCardUpdateContext;
 class FSceneTextureParameters;
@@ -393,7 +394,9 @@ public:
 	FSingleLayerWaterPrePassResult* RenderSingleLayerWaterDepthPrepass(
 		FRDGBuilder& GraphBuilder,
 		TArrayView<FViewInfo> InViews,
-		const FSceneTextures& SceneTextures);
+		const FSceneTextures& SceneTextures,
+		ESingleLayerWaterPrepassLocation Location, 
+		TConstArrayView<Nanite::FRasterResults> NaniteRasterResults);
 
 	void RenderSingleLayerWater(
 		FRDGBuilder& GraphBuilder,

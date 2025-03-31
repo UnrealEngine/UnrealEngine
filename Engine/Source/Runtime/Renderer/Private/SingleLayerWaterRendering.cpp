@@ -121,10 +121,8 @@ static TAutoConsoleVariable<int32> CVarWaterSingleLayerVSMFiltering(
 //
 // Misc
 
-int32 GSingleLayerWaterRefractionDownsampleFactor = 1;
-static FAutoConsoleVariableRef CVarWaterSingleLayerRefractionDownsampleFactor(
-	TEXT("r.Water.SingleLayer.RefractionDownsampleFactor"),
-	GSingleLayerWaterRefractionDownsampleFactor,
+static TAutoConsoleVariable<int32> CVarWaterSingleLayerRefractionDownsampleFactor(
+	TEXT("r.Water.SingleLayer.RefractionDownsampleFactor"), 1,
 	TEXT("Resolution divider for the water refraction buffer."),
 	ECVF_Scalability | ECVF_RenderThreadSafe);
 
@@ -148,10 +146,56 @@ static TAutoConsoleVariable<int32> CVarWaterSingleLayerForceVelocity(
 	TEXT("Whether to always output velocity, even if the velocity pass is not set to \"Write during base pass\"."),
 	ECVF_ReadOnly | ECVF_RenderThreadSafe);
 
+static TAutoConsoleVariable<int32> CVarSingleLayerWaterRefractionCulling(
+	TEXT("r.Water.SingleLayer.Refraction.Culling"), 0,
+	TEXT("Enables refraction culling on water. This allows the renderer to skip rendering portions of the scene behind water which are unlikely to be visible through water."),
+	ECVF_RenderThreadSafe);
+
+static TAutoConsoleVariable<float> CVarSingleLayerWaterRefractionDistanceCulling(
+	TEXT("r.Water.SingleLayer.Refraction.DistanceCulling"), -1.0f,
+	TEXT("Distance at which to cull refractions."),
+	ECVF_RenderThreadSafe);
+
+static TAutoConsoleVariable<float> CVarSingleLayerWaterRefractionDistanceCullingFadeRange(
+	TEXT("r.Water.SingleLayer.Refraction.DistanceCullingFadeRange"), 400.0f,
+	TEXT("Range over which to fade out refractions."),
+	ECVF_RenderThreadSafe);
+
+static TAutoConsoleVariable<float> CVarSingleLayerWaterRefractionFresnelCulling(
+	TEXT("r.Water.SingleLayer.Refraction.FresnelCulling"), -1.0f,
+	TEXT("Fresnel value below which to cull refractions."),
+	ECVF_RenderThreadSafe);
+
+static TAutoConsoleVariable<float> CVarSingleLayerWaterRefractionFresnelCullingFadeRange(
+	TEXT("r.Water.SingleLayer.Refraction.FresnelCullingFadeRange"), 0.2f,
+	TEXT("Fresnel range over which to fade out refractions."),
+	ECVF_RenderThreadSafe);
+
+static TAutoConsoleVariable<float> CVarSingleLayerWaterRefractionDepthCulling(
+	TEXT("r.Water.SingleLayer.Refraction.DepthCulling"), -1.0f,
+	TEXT("Depth below which to cull refractions."),
+	ECVF_RenderThreadSafe);
+
+static TAutoConsoleVariable<float> CVarSingleLayerWaterRefractionDepthCullingFadeRange(
+	TEXT("r.Water.SingleLayer.Refraction.DepthCullingFadeRange"), 100.0f,
+	TEXT("Depth range over which to fade out refractions."),
+	ECVF_RenderThreadSafe);
+
+static TAutoConsoleVariable<int32> CVarWaterSingleLayerTiledSceneColorCopy(
+	TEXT("r.Water.SingleLayer.TiledSceneColorCopy"), 1,
+	TEXT("Use indirect draws and a list of water pixel tiles to copy only relevant parts of the SceneColor texture for refraction behind the water surface."),
+	ECVF_RenderThreadSafe);
+
 static int32 GetSingleLayerWaterReflectionTechnique()
 {
 	const int32 Value = CVarWaterSingleLayerReflection.GetValueOnRenderThread();
 	return FMath::Clamp(Value, 0, ESingleLayerWaterReflections::MaxValue);
+}
+
+static int32 GetSingleLayerWaterRefractionDownsampleFactor()
+{
+	const int32 RefractionDownsampleFactor = FMath::Clamp(CVarWaterSingleLayerRefractionDownsampleFactor.GetValueOnRenderThread(), 1, 8);
+	return RefractionDownsampleFactor;
 }
 
 static EGBufferLayout GetSingleLayerWaterGBufferLayout(bool bIsGameThread = false)
@@ -221,6 +265,15 @@ bool ShouldRenderSingleLayerWaterDepthPrepass(TArrayView<const FViewInfo> Views)
 	return bPrepassEnabled && bShouldRenderWater;
 }
 
+ESingleLayerWaterPrepassLocation GetSingleLayerWaterDepthPrepassLocation(bool bFullDepthPrepass)
+{
+	if (bFullDepthPrepass)
+	{
+		return ESingleLayerWaterPrepassLocation::BeforeBasePass;
+	}
+	return ESingleLayerWaterPrepassLocation::AfterBasePass;
+}
+
 namespace ScreenSpaceRayTracing
 {
 bool ShouldRenderScreenSpaceReflectionsWater(const FViewInfo& View)
@@ -263,7 +316,7 @@ bool ShouldRenderLumenReflectionsWater(const FViewInfo& View, bool bSkipTracingD
 
 bool ShouldUseBilinearSamplerForDepthWithoutSingleLayerWater(EPixelFormat DepthTextureFormat)
 {
-	const bool bHasDownsampling = GSingleLayerWaterRefractionDownsampleFactor > 1;
+	const bool bHasDownsampling = GetSingleLayerWaterRefractionDownsampleFactor() > 1;
 	const bool bSupportsLinearSampling = !!(GPixelFormats[DepthTextureFormat].Capabilities & EPixelFormatCapabilities::TextureSample);
 	
 	// Linear sampling is only required if the depth texture has been downsampled.
@@ -344,6 +397,82 @@ class FSingleLayerWaterCompositePS : public FGlobalShader
 };
 
 IMPLEMENT_GLOBAL_SHADER(FSingleLayerWaterCompositePS, "/Engine/Private/SingleLayerWaterComposite.usf", "SingleLayerWaterCompositePS", SF_Pixel);
+
+class FSingleLayerWaterRefractionMaskPS : public FGlobalShader
+{
+	DECLARE_GLOBAL_SHADER(FSingleLayerWaterRefractionMaskPS);
+	SHADER_USE_PARAMETER_STRUCT(FSingleLayerWaterRefractionMaskPS, FGlobalShader)
+
+	using FPermutationDomain = TShaderPermutationDomain<>;
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, SceneDepthTexture)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, WaterDepthTexture)
+		SHADER_PARAMETER(float, DistanceCullingRangeBegin)
+		SHADER_PARAMETER(float, DistanceCullingRangeEnd)
+		SHADER_PARAMETER(float, FresnelCullingRangeBegin)
+		SHADER_PARAMETER(float, FresnelCullingRangeEnd)
+		SHADER_PARAMETER(float, DepthCullingRangeBegin)
+		SHADER_PARAMETER(float, DepthCullingRangeEnd)
+		RENDER_TARGET_BINDING_SLOTS()
+	END_SHADER_PARAMETER_STRUCT()
+
+	static FPermutationDomain RemapPermutation(FPermutationDomain PermutationVector)
+	{
+		return PermutationVector;
+	}
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5);
+	}
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		OutEnvironment.SetRenderTargetOutputFormat(0, PF_R8);
+	}
+};
+
+IMPLEMENT_GLOBAL_SHADER(FSingleLayerWaterRefractionMaskPS, "/Engine/Private/SingleLayerWaterRefractionCulling.usf", "SingleLayerWaterRefractionMaskPS", SF_Pixel);
+
+class FSingleLayerWaterRefractionCullingPS : public FGlobalShader
+{
+	DECLARE_GLOBAL_SHADER(FSingleLayerWaterRefractionCullingPS);
+	SHADER_USE_PARAMETER_STRUCT(FSingleLayerWaterRefractionCullingPS, FGlobalShader)
+
+	class FNaniteShadingMaskExport : SHADER_PERMUTATION_BOOL("SHADING_MASK_EXPORT");
+	using FPermutationDomain = TShaderPermutationDomain<FNaniteShadingMaskExport>;
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, WaterRefractionCullingTexture)
+		RENDER_TARGET_BINDING_SLOTS()
+	END_SHADER_PARAMETER_STRUCT()
+
+	static FPermutationDomain RemapPermutation(FPermutationDomain PermutationVector)
+	{
+		return PermutationVector;
+	}
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5);
+	}
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		const FPermutationDomain Permutation(Parameters.PermutationId);
+		if (Permutation.Get<FNaniteShadingMaskExport>())
+		{
+			OutEnvironment.SetRenderTargetOutputFormat(0, PF_R32_UINT);
+		}
+	}
+};
+
+IMPLEMENT_GLOBAL_SHADER(FSingleLayerWaterRefractionCullingPS, "/Engine/Private/SingleLayerWaterRefractionCulling.usf", "SingleLayerWaterRefractionCullingPS", SF_Pixel);
 
 class FWaterTileCategorisationMarkCS : public FGlobalShader
 {
@@ -487,19 +616,30 @@ class FWaterRefractionCopyPS : public FGlobalShader
 	END_SHADER_PARAMETER_STRUCT()
 
 	class FDownsampleRefraction : SHADER_PERMUTATION_BOOL("DOWNSAMPLE_REFRACTION");
-	class FDownsampleColor : SHADER_PERMUTATION_BOOL("DOWNSAMPLE_COLOR");
+	class FCopyDepth : SHADER_PERMUTATION_BOOL("COPY_DEPTH");
+	class FCopyColor : SHADER_PERMUTATION_BOOL("COPY_COLOR");
 
-	using FPermutationDomain = TShaderPermutationDomain<FDownsampleRefraction, FDownsampleColor>;
+	using FPermutationDomain = TShaderPermutationDomain<FDownsampleRefraction, FCopyDepth, FCopyColor>;
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5);
+		const FPermutationDomain Permutation(Parameters.PermutationId);
+		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5) && (Permutation.Get<FCopyDepth>() || Permutation.Get<FCopyColor>());
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
-		OutEnvironment.SetRenderTargetOutputFormat(0, PF_R32_FLOAT);
+		const FPermutationDomain Permutation(Parameters.PermutationId);
+		const bool bCopyDepth = Permutation.Get<FCopyDepth>();
+		const bool bCopyColor = Permutation.Get<FCopyColor>();
+		const EPixelFormat DepthFormat = PF_R32_FLOAT;
+		const EPixelFormat ColorFormat = PF_FloatRGBA;
+		OutEnvironment.SetRenderTargetOutputFormat(0, bCopyDepth ? DepthFormat : ColorFormat);
+		if (bCopyDepth && bCopyColor)
+		{
+			OutEnvironment.SetRenderTargetOutputFormat(1, ColorFormat);
+		}
 	}
 };
 
@@ -685,7 +825,97 @@ static FSingleLayerWaterTileClassification ClassifyTiles(FRDGBuilder& GraphBuild
 	return Result;
 }
 
-FSingleLayerWaterPrePassResult* FDeferredShadingSceneRenderer::RenderSingleLayerWaterDepthPrepass(FRDGBuilder& GraphBuilder, TArrayView<FViewInfo> InViews, const FSceneTextures& SceneTextures)
+BEGIN_SHADER_PARAMETER_STRUCT(FWaterRefractionCopyParameters, )
+	SHADER_PARAMETER_STRUCT_INCLUDE(FWaterTileVS::FParameters, VS)
+	SHADER_PARAMETER_STRUCT_INCLUDE(FWaterRefractionCopyPS::FParameters, PS)
+	RDG_BUFFER_ACCESS(IndirectDrawParameter, ERHIAccess::IndirectArgs)
+END_SHADER_PARAMETER_STRUCT()
+
+static void AddCopySceneWithoutWaterPass_Internal(
+	FRDGBuilder& GraphBuilder,
+	const FSceneViewFamily& ViewFamily,
+	TArrayView<const FViewInfo> Views,
+	FRDGTextureRef DstDepthTexture,
+	FRDGTextureRef SrcDepthTexture,
+	FRDGTextureRef DstColorTexture,
+	FRDGTextureRef SrcColorTexture,
+	int32 RefractionDownsampleFactor,
+	const FSingleLayerWaterPrePassResult* SingleLayerWaterPrepassResult
+)
+{
+	const FIntPoint SceneTextureExtent = Views[0].GetSceneTextures().Config.Extent;
+	const bool bCopyDepth = DstDepthTexture && SrcDepthTexture;
+	const bool bCopyColor = DstColorTexture && SrcColorTexture;
+	check(bCopyDepth || bCopyColor);
+	const bool bDoTiledCopy = !bCopyDepth 
+		&& RefractionDownsampleFactor == 1 
+		&& SingleLayerWaterPrepassResult 
+		&& !SingleLayerWaterPrepassResult->ViewTileClassification.IsEmpty() 
+		&& CVarWaterSingleLayerTiledSceneColorCopy.GetValueOnRenderThread() != 0;
+
+	ERenderTargetLoadAction LoadAction = ERenderTargetLoadAction::ENoAction;
+
+	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
+	{
+		const FViewInfo& View = Views[ViewIndex];
+
+		if (!View.ShouldRenderView())
+		{
+			continue;
+		}
+
+		RDG_GPU_MASK_SCOPE(GraphBuilder, View.GPUMask);
+		RDG_EVENT_SCOPE_CONDITIONAL(GraphBuilder, Views.Num() > 1, "View%d", ViewIndex);
+
+		FWaterRefractionCopyParameters* PassParameters = GraphBuilder.AllocParameters<FWaterRefractionCopyParameters>();
+		PassParameters->PS.SceneColorCopyDownsampleTexture = SrcColorTexture;
+		PassParameters->PS.SceneColorCopyDownsampleSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
+		PassParameters->PS.SceneDepthCopyDownsampleTexture = SrcDepthTexture;
+		PassParameters->PS.SceneDepthCopyDownsampleSampler = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
+		PassParameters->PS.SVPositionToSourceTextureUV = FVector2f(RefractionDownsampleFactor / float(SceneTextureExtent.X), RefractionDownsampleFactor / float(SceneTextureExtent.Y));
+		PassParameters->PS.RenderTargets[0] = FRenderTargetBinding(bCopyDepth ? DstDepthTexture : DstColorTexture, LoadAction);
+		if (bCopyDepth && bCopyColor)
+		{
+			PassParameters->PS.RenderTargets[1] = FRenderTargetBinding(DstColorTexture, LoadAction);
+		}
+
+		if (!View.Family->bMultiGPUForkAndJoin)
+		{
+			LoadAction = ERenderTargetLoadAction::ELoad;
+		}
+
+		FWaterRefractionCopyPS::FPermutationDomain PermutationVector;
+		PermutationVector.Set<FWaterRefractionCopyPS::FDownsampleRefraction>(RefractionDownsampleFactor > 1);
+		PermutationVector.Set<FWaterRefractionCopyPS::FCopyDepth>(bCopyDepth);
+		PermutationVector.Set<FWaterRefractionCopyPS::FCopyColor>(bCopyColor);
+		auto PixelShader = View.ShaderMap->GetShader<FWaterRefractionCopyPS>(PermutationVector);
+
+		// if we have a particular case of ISR where two views are laid out in side by side, we should copy both views at once
+		const bool bIsInstancedStereoSideBySide = View.bIsInstancedStereoEnabled && !View.bIsMobileMultiViewEnabled && IStereoRendering::IsStereoEyeView(View);
+		FIntRect RectToCopy = View.ViewRect;
+		if (bIsInstancedStereoSideBySide)
+		{
+			const FViewInfo* NeighboringStereoView = View.GetInstancedView();
+			if (ensure(NeighboringStereoView))
+			{
+				RectToCopy.Union(NeighboringStereoView->ViewRect);
+			}
+		}
+
+		const FIntRect RefractionViewRect = FIntRect(FIntPoint::DivideAndRoundDown(RectToCopy.Min, RefractionDownsampleFactor), FIntPoint::DivideAndRoundDown(RectToCopy.Max, RefractionDownsampleFactor));
+		if (bDoTiledCopy)
+		{
+			const FTiledReflection* TiledReflection = &SingleLayerWaterPrepassResult->ViewTileClassification[ViewIndex].TiledReflection;
+			SingleLayerWaterAddTiledFullscreenPass(GraphBuilder, View.ShaderMap, RDG_EVENT_NAME("SLW::Copy"), PixelShader, PassParameters, View.ViewUniformBuffer, RefractionViewRect, TiledReflection);
+		}
+		else
+		{
+			FPixelShaderUtils::AddFullscreenPass(GraphBuilder, View.ShaderMap, RDG_EVENT_NAME("SLW::Copy"), PixelShader, &PassParameters->PS, RefractionViewRect);
+		}
+	}
+}
+
+FSingleLayerWaterPrePassResult* FDeferredShadingSceneRenderer::RenderSingleLayerWaterDepthPrepass(FRDGBuilder& GraphBuilder, TArrayView<FViewInfo> InViews, const FSceneTextures& SceneTextures, ESingleLayerWaterPrepassLocation Location, TConstArrayView<Nanite::FRasterResults> NaniteRasterResults)
 {
 	RDG_CSV_STAT_EXCLUSIVE_SCOPE(GraphBuilder, Water);
 	SCOPED_NAMED_EVENT(FDeferredShadingSceneRenderer_RenderSingleLayerWaterDepthPrepass, FColor::Emerald);
@@ -769,6 +999,15 @@ FSingleLayerWaterPrePassResult* FDeferredShadingSceneRenderer::RenderSingleLayer
 		}
 	}
 
+	// Create SceneDepthWithoutWater texture
+	{
+		const int32 RefractionDownsampleFactor = GetSingleLayerWaterRefractionDownsampleFactor();
+		const FIntPoint RefractionResolution = FIntPoint::DivideAndRoundDown(SceneTextures.Config.Extent, RefractionDownsampleFactor);
+		Result->SceneDepthWithoutWater = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(RefractionResolution, PF_R32_FLOAT, FClearValueBinding::DepthFar, TexCreate_ShaderResource | TexCreate_RenderTargetable), TEXT("SLW.SceneDepthWithout"));
+
+		AddCopySceneWithoutWaterPass_Internal(GraphBuilder, ViewFamily, Views, Result->SceneDepthWithoutWater, SceneTextures.Depth.Resolve, nullptr, nullptr, RefractionDownsampleFactor, nullptr);
+	}
+
 	const bool bRenderInParallel = GRHICommandList.UseParallelAlgorithms() && CVarParallelSingleLayerWaterPass.GetValueOnRenderThread() == 1;
 
 	for (int32 ViewIndex = 0; ViewIndex < InViews.Num(); ++ViewIndex)
@@ -818,7 +1057,7 @@ FSingleLayerWaterPrePassResult* FDeferredShadingSceneRenderer::RenderSingleLayer
 	AddResolveSceneDepthPass(GraphBuilder, InViews, OutDepthPrepassTexture);
 
 	// Run classification pass.
-	if (UseSingleLayerWaterIndirectDraw(ShaderPlatform) && CVarWaterSingleLayerTiledComposite.GetValueOnRenderThread())
+	if (UseSingleLayerWaterIndirectDraw(ShaderPlatform) && (CVarWaterSingleLayerTiledComposite.GetValueOnRenderThread() || CVarWaterSingleLayerTiledSceneColorCopy.GetValueOnRenderThread()))
 	{
 		Result->Froxels = Froxel::FRenderer(DoesVSMWantFroxels(ShaderPlatform), GraphBuilder, Views);
 
@@ -830,6 +1069,89 @@ FSingleLayerWaterPrePassResult* FDeferredShadingSceneRenderer::RenderSingleLayer
 		}
 	}
 
+	Result->RefractionMaskTexture = nullptr;
+	const float RefractionDistanceCulling = CVarSingleLayerWaterRefractionDistanceCulling.GetValueOnRenderThread();
+	const float RefractionFresnelCulling = CVarSingleLayerWaterRefractionFresnelCulling.GetValueOnRenderThread();
+	const float RefractionDepthCulling = CVarSingleLayerWaterRefractionDepthCulling.GetValueOnRenderThread();
+	const bool bDoRefractionCulling = CVarSingleLayerWaterRefractionCulling.GetValueOnRenderThread() != 0
+		&& (RefractionDistanceCulling > 0.0f || RefractionFresnelCulling > 0.0f || RefractionDepthCulling > 0.0f)
+		&& Location == ESingleLayerWaterPrepassLocation::BeforeBasePass
+		&& GetRendererOutput() != ERendererOutput::DepthPrepassOnly
+		&& !IsForwardShadingEnabled(ShaderPlatform);
+	
+	if (bDoRefractionCulling)
+	{
+		Result->RefractionMaskTexture = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(SceneTextures.Config.Extent, PF_R8, FClearValueBinding::Black, TexCreate_RenderTargetable | TexCreate_ShaderResource), TEXT("SLW.RefractionMask"));
+
+		AddClearRenderTargetPass(GraphBuilder, Result->RefractionMaskTexture);
+
+		// Create refraction mask texture
+		for (int32 ViewIndex = 0; ViewIndex < InViews.Num(); ++ViewIndex)
+		{
+			FViewInfo& View = InViews[ViewIndex];
+
+			FSingleLayerWaterRefractionMaskPS::FParameters* PassParameters = GraphBuilder.AllocParameters<FSingleLayerWaterRefractionMaskPS::FParameters>();
+			PassParameters->View = View.ViewUniformBuffer;
+			PassParameters->SceneDepthTexture = Result->SceneDepthWithoutWater;
+			PassParameters->WaterDepthTexture = Result->DepthPrepassTexture.Resolve;
+			PassParameters->DistanceCullingRangeEnd = RefractionDistanceCulling;
+			PassParameters->DistanceCullingRangeBegin = PassParameters->DistanceCullingRangeEnd - FMath::Max(CVarSingleLayerWaterRefractionDistanceCullingFadeRange.GetValueOnRenderThread(), 0.01f);
+			PassParameters->FresnelCullingRangeEnd = RefractionFresnelCulling;
+			PassParameters->FresnelCullingRangeBegin = PassParameters->FresnelCullingRangeEnd + FMath::Max(CVarSingleLayerWaterRefractionFresnelCullingFadeRange.GetValueOnRenderThread(), 0.01f);
+			PassParameters->DepthCullingRangeEnd = RefractionDepthCulling;
+			PassParameters->DepthCullingRangeBegin = PassParameters->DepthCullingRangeEnd - FMath::Max(CVarSingleLayerWaterRefractionDepthCullingFadeRange.GetValueOnRenderThread(), 0.01f);
+			PassParameters->RenderTargets.DepthStencil = FDepthStencilBinding(Result->DepthPrepassTexture.Target, ERenderTargetLoadAction::ELoad, ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthRead_StencilRead);
+			PassParameters->RenderTargets[0] = FRenderTargetBinding(Result->RefractionMaskTexture, ERenderTargetLoadAction::ELoad);
+
+			TShaderMapRef<FSingleLayerWaterRefractionMaskPS> PixelShader(View.ShaderMap);
+
+			FPixelShaderUtils::AddFullscreenPass(
+				GraphBuilder,
+				View.ShaderMap,
+				RDG_EVENT_NAME("SLW::RefractionMask (View: %i)", ViewIndex),
+				PixelShader,
+				PassParameters,
+				View.ViewRect,
+				nullptr /*BlendState*/,
+				nullptr /*RasterizerState*/,
+				TStaticDepthStencilState<false, CF_Always, true, CF_Equal>::GetRHI(),
+				1 /*StencilRef*/);
+		}
+
+		// Write near plane depth for all water pixels where we want to skip all shading for the scene behind them
+		for (int32 ViewIndex = 0; ViewIndex < InViews.Num(); ++ViewIndex)
+		{
+			FViewInfo& View = InViews[ViewIndex];
+
+			const bool bNaniteShadingMaskExport = NaniteRasterResults.IsValidIndex(ViewIndex) && HasBeenProduced(NaniteRasterResults[ViewIndex].ShadingMask);
+
+			FSingleLayerWaterRefractionCullingPS::FParameters* PassParameters = GraphBuilder.AllocParameters<FSingleLayerWaterRefractionCullingPS::FParameters>();
+			PassParameters->View = View.ViewUniformBuffer;
+			PassParameters->WaterRefractionCullingTexture = Result->RefractionMaskTexture;
+			PassParameters->RenderTargets.DepthStencil = FDepthStencilBinding(SceneTextures.Depth.Target, ERenderTargetLoadAction::ELoad, ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthWrite_StencilNop);
+			if (bNaniteShadingMaskExport)
+			{
+				PassParameters->RenderTargets[0] = FRenderTargetBinding(NaniteRasterResults[ViewIndex].ShadingMask, ERenderTargetLoadAction::ELoad);
+			}
+
+			FSingleLayerWaterRefractionCullingPS::FPermutationDomain PermutationDomain;
+			PermutationDomain.Set<FSingleLayerWaterRefractionCullingPS::FNaniteShadingMaskExport>(bNaniteShadingMaskExport);
+			TShaderMapRef<FSingleLayerWaterRefractionCullingPS> PixelShader(View.ShaderMap, PermutationDomain);
+
+			FPixelShaderUtils::AddFullscreenPass(
+				GraphBuilder,
+				View.ShaderMap,
+				RDG_EVENT_NAME("SLW::RefractionCulling (View: %i)", ViewIndex),
+				PixelShader,
+				PassParameters,
+				View.ViewRect,
+				nullptr /*BlendState*/,
+				nullptr /*RasterizerState*/,
+				TStaticDepthStencilState<true, CF_Always>::GetRHI(),
+				1 /*StencilRef*/);
+		}
+	}
+
 	return Result;
 }
 
@@ -838,7 +1160,8 @@ static FSceneWithoutWaterTextures AddCopySceneWithoutWaterPass(
 	const FSceneViewFamily& ViewFamily, 
 	TArrayView<const FViewInfo> Views,
 	FRDGTextureRef SceneColorTexture,
-	FRDGTextureRef SceneDepthTexture)
+	FRDGTextureRef SceneDepthTexture,
+	const FSingleLayerWaterPrePassResult* SingleLayerWaterPrePassResult)
 {
 	RDG_EVENT_SCOPE(GraphBuilder, "SLW::CopySceneWithoutWater");
 
@@ -846,25 +1169,28 @@ static FSceneWithoutWaterTextures AddCopySceneWithoutWaterPass(
 	check(SceneColorTexture);
 	check(SceneDepthTexture);
 
-	EShaderPlatform ShaderPlatform = Views[0].GetShaderPlatform();
+	const EShaderPlatform ShaderPlatform = Views[0].GetShaderPlatform();
+	const bool bCopyDepth = !SingleLayerWaterPrePassResult || !HasBeenProduced(SingleLayerWaterPrePassResult->SceneDepthWithoutWater);
 	const bool bCopyColor = !SingleLayerWaterUsesSimpleShading(ShaderPlatform);
 
-	const FRDGTextureDesc& SceneColorDesc = SceneColorTexture->Desc;
 	const FRDGTextureDesc& SceneDepthDesc = SceneColorTexture->Desc;
+	const FRDGTextureDesc& SceneColorDesc = SceneColorTexture->Desc;
 
-	const int32 RefractionDownsampleFactor = FMath::Clamp(GSingleLayerWaterRefractionDownsampleFactor, 1, 8);
+	const int32 RefractionDownsampleFactor = GetSingleLayerWaterRefractionDownsampleFactor();
 	const FIntPoint RefractionResolution = FIntPoint::DivideAndRoundDown(SceneColorDesc.Extent, RefractionDownsampleFactor);
-	FRDGTextureRef SceneColorWithoutSingleLayerWaterTexture = GraphBuilder.RegisterExternalTexture(GSystemTextures.BlackDummy);
-
+	FRDGTextureRef SceneColorWithoutSingleLayerWaterTexture = nullptr;
+	FRDGTextureRef SceneDepthWithoutSingleLayerWaterTexture = nullptr;
+	if (bCopyDepth)
+	{
+		// Note: if changing format, also update FWaterRefractionCopyPS::ModifyCompilationEnvironment accordingly
+		const FRDGTextureDesc DepthDesc(FRDGTextureDesc::Create2D(RefractionResolution, PF_R32_FLOAT, SceneDepthDesc.ClearValue, TexCreate_ShaderResource | TexCreate_RenderTargetable));
+		SceneDepthWithoutSingleLayerWaterTexture = GraphBuilder.CreateTexture(DepthDesc, TEXT("SLW.SceneDepthWithout"));
+	}
 	if (bCopyColor)
 	{
 		const FRDGTextureDesc ColorDesc = FRDGTextureDesc::Create2D(RefractionResolution, SceneColorDesc.Format, SceneColorDesc.ClearValue, TexCreate_ShaderResource | TexCreate_RenderTargetable);
 		SceneColorWithoutSingleLayerWaterTexture = GraphBuilder.CreateTexture(ColorDesc, TEXT("SLW.SceneColorWithout"));
 	}
-
-	// Note: if changing format, also update FWaterRefractionCopyPS::ModifyCompilationEnvironment accordingly
-	const FRDGTextureDesc DepthDesc(FRDGTextureDesc::Create2D(RefractionResolution, PF_R32_FLOAT, SceneDepthDesc.ClearValue, TexCreate_ShaderResource | TexCreate_RenderTargetable));
-	FRDGTextureRef SceneDepthWithoutSingleLayerWaterTexture = GraphBuilder.CreateTexture(DepthDesc, TEXT("SLW.SceneDepthWithout"));
 
 	const FRDGTextureDesc SeparatedMainDirLightDesc(FRDGTextureDesc::Create2D(SceneColorDesc.Extent, PF_FloatR11G11B10, FClearValueBinding(FLinearColor::White), TexCreate_ShaderResource | TexCreate_RenderTargetable));
 	FRDGTextureRef SeparatedMainDirLightTexture = GraphBuilder.CreateTexture(SeparatedMainDirLightDesc, TEXT("SLW.SeparatedMainDirLight"));
@@ -873,7 +1199,11 @@ static FSceneWithoutWaterTextures AddCopySceneWithoutWaterPass(
 	Textures.RefractionDownsampleFactor = float(RefractionDownsampleFactor);
 	Textures.Views.SetNum(Views.Num());
 
-	ERenderTargetLoadAction LoadAction = ERenderTargetLoadAction::ENoAction;
+	AddCopySceneWithoutWaterPass_Internal(GraphBuilder, ViewFamily, Views, 
+		SceneDepthWithoutSingleLayerWaterTexture, SceneDepthTexture, 
+		SceneColorWithoutSingleLayerWaterTexture, SceneColorTexture, 
+		RefractionDownsampleFactor,
+		SingleLayerWaterPrePassResult);
 
 	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
 	{
@@ -883,33 +1213,6 @@ static FSceneWithoutWaterTextures AddCopySceneWithoutWaterPass(
 		{
 			continue;
 		}
-
-		RDG_GPU_MASK_SCOPE(GraphBuilder, View.GPUMask);
-		RDG_EVENT_SCOPE_CONDITIONAL(GraphBuilder, Views.Num() > 1, "View%d", ViewIndex);
-
-		FWaterRefractionCopyPS::FParameters* PassParameters = GraphBuilder.AllocParameters<FWaterRefractionCopyPS::FParameters>();
-		PassParameters->SceneColorCopyDownsampleTexture = SceneColorTexture;
-		PassParameters->SceneColorCopyDownsampleSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
-		PassParameters->SceneDepthCopyDownsampleTexture = SceneDepthTexture;
-		PassParameters->SceneDepthCopyDownsampleSampler = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
-		PassParameters->SVPositionToSourceTextureUV = FVector2f(RefractionDownsampleFactor / float(SceneColorDesc.Extent.X), RefractionDownsampleFactor / float(SceneColorDesc.Extent.Y));
-
-		PassParameters->RenderTargets[0] = FRenderTargetBinding(SceneDepthWithoutSingleLayerWaterTexture, LoadAction);
-
-		if (bCopyColor)
-		{
-			PassParameters->RenderTargets[1] = FRenderTargetBinding(SceneColorWithoutSingleLayerWaterTexture, LoadAction);
-		}
-
-		if (!View.Family->bMultiGPUForkAndJoin)
-		{
-			LoadAction = ERenderTargetLoadAction::ELoad;
-		}
-
-		FWaterRefractionCopyPS::FPermutationDomain PermutationVector;
-		PermutationVector.Set<FWaterRefractionCopyPS::FDownsampleRefraction>(RefractionDownsampleFactor > 1);
-		PermutationVector.Set<FWaterRefractionCopyPS::FDownsampleColor>(bCopyColor);
-		auto PixelShader = View.ShaderMap->GetShader<FWaterRefractionCopyPS>(PermutationVector);
 
 		// if we have a particular case of ISR where two views are laid out in side by side, we should copy both views at once
 		const bool bIsInstancedStereoSideBySide = View.bIsInstancedStereoEnabled && !View.bIsMobileMultiViewEnabled && IStereoRendering::IsStereoEyeView(View);
@@ -924,8 +1227,7 @@ static FSceneWithoutWaterTextures AddCopySceneWithoutWaterPass(
 		}
 
 		const FIntRect RefractionViewRect = FIntRect(FIntPoint::DivideAndRoundDown(RectToCopy.Min, RefractionDownsampleFactor), FIntPoint::DivideAndRoundDown(RectToCopy.Max, RefractionDownsampleFactor));
-
-		Textures.Views[ViewIndex].ViewRect   = RefractionViewRect;
+		Textures.Views[ViewIndex].ViewRect = RefractionViewRect;
 
 		// This is usually half a pixel. But it seems that when using Gather4, 0.5 is not conservative enough and can return pixel outside the guard band. 
 		// That is why it is a tiny bit higher than 0.5: for Gathre4 to always return pixels within the valid side of UVs (see EvaluateWaterVolumeLighting).
@@ -934,21 +1236,15 @@ static FSceneWithoutWaterTextures AddCopySceneWithoutWaterPass(
 		Textures.Views[ViewIndex].MinMaxUV.Y = (RefractionViewRect.Min.Y + PixelSafeGuardBand) / RefractionResolution.Y;
 		Textures.Views[ViewIndex].MinMaxUV.Z = (RefractionViewRect.Max.X - PixelSafeGuardBand) / RefractionResolution.X;
 		Textures.Views[ViewIndex].MinMaxUV.W = (RefractionViewRect.Max.Y - PixelSafeGuardBand) / RefractionResolution.Y;
-
-		FPixelShaderUtils::AddFullscreenPass(
-			GraphBuilder,
-			View.ShaderMap,
-			{},
-			PixelShader,
-			PassParameters,
-			RefractionViewRect);
 	}
 
-	check(SceneColorWithoutSingleLayerWaterTexture);
-	check(SceneDepthWithoutSingleLayerWaterTexture);
-	Textures.ColorTexture = SceneColorWithoutSingleLayerWaterTexture;
-	Textures.DepthTexture = SceneDepthWithoutSingleLayerWaterTexture;
+	Textures.DepthTexture = bCopyDepth ? SceneDepthWithoutSingleLayerWaterTexture : SingleLayerWaterPrePassResult->SceneDepthWithoutWater;
+	Textures.ColorTexture = bCopyColor ? SceneColorWithoutSingleLayerWaterTexture : GraphBuilder.RegisterExternalTexture(GSystemTextures.BlackDummy);
 	Textures.SeparatedMainDirLightTexture = SeparatedMainDirLightTexture;
+
+	check(HasBeenProduced(Textures.DepthTexture));
+	check(HasBeenProduced(Textures.ColorTexture));
+
 	return MoveTemp(Textures);
 }
 
@@ -1322,7 +1618,7 @@ void FDeferredShadingSceneRenderer::RenderSingleLayerWater(
 	SCOPED_NAMED_EVENT(SingleLayerWater, FColor::Emerald);
 
 	// Copy the texture to be available for the water surface to refract
-	SceneWithoutWaterTextures = AddCopySceneWithoutWaterPass(GraphBuilder, ViewFamily, InViews, SceneTextures.Color.Resolve, SceneTextures.Depth.Resolve);
+	SceneWithoutWaterTextures = AddCopySceneWithoutWaterPass(GraphBuilder, ViewFamily, InViews, SceneTextures.Color.Resolve, SceneTextures.Depth.Resolve, SingleLayerWaterPrePassResult);
 
 	// Check if this is depth or base pass only renderer, where the final scene color isn't relevant, and we don't need fog, clouds, or reflections
 	bool bFinalSceneColor = !InViews[0].CustomRenderPass && GetRendererOutput() == ERendererOutput::FinalSceneColor;
@@ -1372,6 +1668,7 @@ BEGIN_UNIFORM_BUFFER_STRUCT(FSingleLayerWaterPassUniformParameters,)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, CustomDepthTexture)
 	SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D<uint2>, CustomStencilTexture)
 	SHADER_PARAMETER_SAMPLER(SamplerState, CustomDepthSampler)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, RefractionMaskTexture)
 	SHADER_PARAMETER(FVector4f, SceneWithoutSingleLayerWaterMinMaxUV)
 	SHADER_PARAMETER(FVector4f, DistortionParams)
 	SHADER_PARAMETER(FVector2f, SceneWithoutSingleLayerWaterTextureSize)
@@ -1466,6 +1763,7 @@ void FDeferredShadingSceneRenderer::RenderSingleLayerWaterInner(
 			SLWUniformParameters.CustomDepthTexture = bCustomDepthTextureProduced ? SceneTextures.CustomDepth.Depth : SystemTextures.DepthDummy;
 			SLWUniformParameters.CustomStencilTexture = bCustomDepthTextureProduced ? SceneTextures.CustomDepth.Stencil : SystemTextures.StencilDummySRV;
 			SLWUniformParameters.CustomDepthSampler = TStaticSamplerState<SF_Point>::GetRHI();
+			SLWUniformParameters.RefractionMaskTexture = SingleLayerWaterPrePassResult && SingleLayerWaterPrePassResult->RefractionMaskTexture ? SingleLayerWaterPrePassResult->RefractionMaskTexture : SystemTextures.White;
 			SLWUniformParameters.SceneWithoutSingleLayerWaterMinMaxUV = SceneWithoutWaterTextures.Views[ViewIndex].MinMaxUV;
 			SetupDistortionParams(SLWUniformParameters.DistortionParams, View);
 			SLWUniformParameters.SceneWithoutSingleLayerWaterTextureSize = FVector2f(DepthTextureSize.X, DepthTextureSize.Y);

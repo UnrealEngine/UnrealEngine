@@ -41,6 +41,7 @@ WaterVolumeLightingOutput EvaluateWaterVolumeLighting(
 	Texture2D SceneColorWithoutSingleLayerWaterTexture, SamplerState SceneColorWithoutSingleLayerWaterSampler,
 	float2 SceneWithoutSingleLayerWaterMinUV,
 	float2 SceneWithoutSingleLayerWaterMaxUV,
+	Texture2D RefractionMaskTexture,
 #endif
 	float Specular, const float4 DistortionParams,
 	float3 SunIlluminance, float3 AmbiantIlluminance, float3 EnvBrdf,
@@ -101,7 +102,44 @@ WaterVolumeLightingOutput EvaluateWaterVolumeLighting(
 		// Also reduce refraction according to water thickness
 		BufferUVDistortion *= saturate((PixelSceneDepth - WaterDepth) * 1.0 / 30.0f);// *(1 - saturate(WaterDepth * 1.0 / 2000.0f));
 
-		const float2 DistortedUV = clamp(ViewportUV + BufferUVDistortion, SceneWithoutSingleLayerWaterMinUV, SceneWithoutSingleLayerWaterMaxUV);
+		float2 DistortedUV = clamp(ViewportUV + BufferUVDistortion, SceneWithoutSingleLayerWaterMinUV, SceneWithoutSingleLayerWaterMaxUV);
+
+		float RefractionMask = 1.0f;
+#if SINGLE_LAYER_WATER_SHADING_QUALITY == SINGLE_LAYER_WATER_SHADING_QUALITY_FULL
+		{
+			// Gather the four refraction mask samples at the distorted UV to see if they are valid for refraction.
+			const float4 PackedRefractionMask4 = RefractionMaskTexture.Gather(SceneColorWithoutSingleLayerWaterSampler, DistortedUV);
+			bool4 bIsWater4 = false;
+			float4 RefractionMask4 = 0.0f;
+			UnpackWaterRefractionMask(PackedRefractionMask4, bIsWater4, RefractionMask4);
+			
+			const float2 PixelCoord = DistortedUV * ResolvedView.BufferSizeAndInvSize.xy;
+			const float2 BilinearInterp = frac(PixelCoord - 0.5f);
+			const float4 BilinearWeights = float4(
+				(1.0f - BilinearInterp.x) * BilinearInterp.y,
+				BilinearInterp.x * BilinearInterp.y,
+				BilinearInterp.x * (1.0f - BilinearInterp.y),
+				(1.0f - BilinearInterp.x) * (1.0f - BilinearInterp.y));
+
+			const float4 IsWater4 = select(bIsWater4, 1.0f, 0.0f);
+			const float IsWater = dot(IsWater4, BilinearWeights);
+			RefractionMask = dot(RefractionMask4, BilinearWeights);
+			DistortedUV = lerp(ViewportUV, DistortedUV, RefractionMask);
+			
+			// Some samples don't belong to water, so we skip the distortion. However, we must still check if there is valid refraction data at the viewport UV pixel.
+			// IsWater is bilenarly interpolated, so even if a non-water pixel is in the 2x2 footprint, if the UV does not or only barely "touch" it, it shouldn't cause
+			// it to take this branch.
+			if (IsWater <= 0.99f)
+			{
+				float PackedRefractionMaskLocal = RefractionMaskTexture.SampleLevel(SceneColorWithoutSingleLayerWaterSampler, ViewportUV, 0.0f).x;
+				bool bIsWaterLocal = false;
+				float RefractionMaskLocal = 0.0f;
+				UnpackWaterRefractionMask(PackedRefractionMaskLocal, bIsWaterLocal, RefractionMaskLocal);
+				RefractionMask = RefractionMaskLocal;
+				DistortedUV = ViewportUV;
+			}
+		}
+#endif
 
 		// Gather the four depth samples that would be used for bilinear interpolation. We need to know if any of these are invalid (above the water). If so, we have to discard this distorted sample and fall back. Otherwise we end up sampling foreground color from the bilinear color sample.
 		// This is only guaranteed to be artifact free if the input depth/color resolution is the same as the output. If the input is downsampled, this will still do the right thing but might still sample leaking color
@@ -149,6 +187,7 @@ WaterVolumeLightingOutput EvaluateWaterVolumeLighting(
 		//Sample the optional Material Input ColorScaleBehindWater and fade it out at shorelines to avoid hard edge intersections
 		float3 ColorScaleBehindWater = lerp(1.0f, max(0.0f, DFDemote(GetSingleLayerWaterMaterialOutput3(MaterialParameters))), saturate(BehindWaterDeltaDepth * 0.02f));
 		const float3 ExtinctionCoeff = ScatteringCoeff + AbsorptionCoeff;
+		const float3 Albedo = ScatteringCoeff / max(ExtinctionCoeff, 1e-7f);
 #endif
 		
 		// Max to avoid division by 0 with the analytical integral below.
@@ -183,6 +222,7 @@ WaterVolumeLightingOutput EvaluateWaterVolumeLighting(
 		// We use the pixel SvPosition instead of the scene one pre refraction/distortion to avoid those extra ALUs.
 		float3 BehindWaterSceneLuminance = SceneColorWithoutSingleLayerWaterTexture.SampleLevel(SceneColorWithoutSingleLayerWaterSampler, ViewportUV, 0).rgb;
 		BehindWaterSceneLuminance = MeanTransmittanceToLightSources * ResolvedView.OneOverPreExposure * BehindWaterSceneLuminance;
+		BehindWaterSceneLuminance = lerp(Albedo * ResolvedView.OneOverPreExposure, BehindWaterSceneLuminance, RefractionMask);
 #endif
 
 		float3 SunScattLuminance = DirLightPhaseValue * SunIlluminance;
