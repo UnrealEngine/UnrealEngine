@@ -417,7 +417,7 @@ namespace UnrealBuildTool.Tests
 					Assert.IsFalse(args.Any());
 
 					args = baseWarnings.GenerateWarningCommandLineArgs(validCompileEnvironment, typeof(ClangToolChain), newVersionNumber);
-					Assert.IsTrue(args.Count() == 1);
+					Assert.IsTrue(args.Count() == 2);
 					Assert.IsTrue(args.Contains("-Wno-unused-value"));
 
 					baseWarnings.UnusedValueWarningLevel = WarningLevel.Default;
@@ -590,10 +590,10 @@ namespace UnrealBuildTool.Tests
 					Assert.IsFalse(args.Any());
 
 					args = baseWarnings.GenerateWarningCommandLineArgs(validCompileEnvironment, typeof(ClangToolChain), newVersionNumber, StaticAnalyzer.None);
-					Assert.IsTrue(args.Count() == 1 && args.Contains("-Wno-unused-value"));
+					Assert.IsTrue(args.Count() == 2 && args.Contains("-Wno-unused-value"));
 
 					args = baseWarnings.GenerateWarningCommandLineArgs(validCompileEnvironment, typeof(ClangToolChain), newVersionNumber, StaticAnalyzer.Clang);
-					Assert.IsTrue(args.Count() == 1 && args.Contains("-Wno-unused-value"));
+					Assert.IsTrue(args.Count() == 2 && args.Contains("-Wno-unused-value"));
 				}
 
 				// VCClangCompilerFilter
