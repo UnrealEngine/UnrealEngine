@@ -9,6 +9,8 @@
 
 #include "ChaosFleshComputeMuscleActivationNode.generated.h"
 
+class UAnimSequence;
+
 /**
 * Please use new version of this node, then use SetMuscleActivationParameter node to set up muscle activation parameters.
 * Computes an orthogonal matrix for each element
@@ -86,7 +88,7 @@ struct FPerMuscleParameter
 {
 	GENERATED_USTRUCT_BODY()
 	UPROPERTY(EditAnywhere, meta = (InlineEditConditionToggle), Category = "Muscle Activation Parameters")
-	bool bCanEditMuscleName;
+	bool bCanEditMuscleName = false;
 	UPROPERTY(EditAnywhere, meta = (EditCondition = "bCanEditMuscleName"), Category = "Muscle Activation Parameters")
 	FString MuscleName;
 	UPROPERTY(EditAnywhere, Category = "Muscle Activation Parameters", meta = (ClampMin = "0"))
@@ -143,6 +145,20 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Global Parameters", meta = (ClampMin = "0"))
 	float GlobalInflationVolumeScale = 1.f;
 	
+	/* Use minimum muscle lengths across this animation asset to infer MuscleLengthRatioThresholdForMaxActivation*/
+	UPROPERTY(EditAnywhere, Category = "Animation Data", meta = (DataflowInput))
+	TObjectPtr<UAnimSequence> AnimationAsset = nullptr;
+
+	/* Skeletal mesh used to linear blend skin kinematic origins and insertions. 
+	* This must be the same as the one used to create TransformSource group. 
+	* Check geometry spreadsheet for more info.*/
+	UPROPERTY(EditAnywhere, Category = "Animation Data", meta = (DataflowInput))
+	TObjectPtr<USkeletalMesh> SkeletalMesh = nullptr;
+
+	/** Click on this button to import the minimum muscle lengths across the animation asset as MuscleLengthRatioThresholdForMaxActivation*/
+	UPROPERTY(EditAnywhere, Category = "Animation Data", meta = (ButtonImage = "Icons.Import"))
+	FDataflowFunctionProperty ImportLowestMuscleLengthRatio;
+
 	/** Click on this button to import muscle bone names (in the Transform group) from the collection. */
 	UPROPERTY(EditAnywhere, Category = "Custom Parameters", meta = (ButtonImage = "Icons.Import"))
 	FDataflowFunctionProperty ImportAllMuscleNames;
