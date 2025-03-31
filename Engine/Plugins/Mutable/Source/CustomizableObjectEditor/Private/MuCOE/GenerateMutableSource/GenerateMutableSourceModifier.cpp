@@ -349,9 +349,6 @@ mu::Ptr<mu::NodeModifier> GenerateMutableSourceModifier(const UEdGraphPin * Pin,
 						ensure(LOD > GenerationContext.FirstLODAvailable[GenerationContext.CurrentMeshComponent]);
 						check(ProjectorInfo->SurfNode->Images[ImageIndex].Image == ProjectorInfo->ImageNode);
 						ImageNode = ProjectorInfo->ImageNode;
-
-						//TextureNameToProjectionResFactor.Add(ProjectorInfo->RealTextureName, ProjectorInfo->AlternateProjectionResolutionFactor);
-						//AlternateResStateName = ProjectorInfo->AlternateResStateName;
 					}
 				}
 
@@ -360,12 +357,10 @@ mu::Ptr<mu::NodeModifier> GenerateMutableSourceModifier(const UEdGraphPin * Pin,
 					bool bShareProjectionTexturesBetweenLODs = false;
 					bool bIsGroupProjectorImage = false;
 					UTexture2D* GroupProjectionReferenceTexture = nullptr;
-					TMap<FString, float> TextureNameToProjectionResFactor;
-					FString AlternateResStateName;
 
 					ImageNode = GenerateMutableSourceGroupProjector(LOD, ImageIndex, AddMeshNode, GenerationContext,
 						nullptr, TypedNodeExt, bShareProjectionTexturesBetweenLODs, bIsGroupProjectorImage,
-						GroupProjectionReferenceTexture, TextureNameToProjectionResFactor, AlternateResStateName);
+						GroupProjectionReferenceTexture);
 				}
 
 				if (!ImageNode) // Else if

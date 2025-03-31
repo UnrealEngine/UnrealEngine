@@ -208,9 +208,6 @@ mu::Ptr<mu::NodeSurface> GenerateMutableSourceSurface(const UEdGraphPin * Pin, F
 				}
 			}
 		}
-		
-		TMap<FString, float> TextureNameToProjectionResFactor;
-		FString AlternateResStateName;
 
 		bool bTableMaterialPinLinked = TypedNodeMat->GetMaterialAssetPin() && FollowInputPin(*TypedNodeMat->GetMaterialAssetPin()) != nullptr;
 
@@ -300,7 +297,7 @@ mu::Ptr<mu::NodeSurface> GenerateMutableSourceSurface(const UEdGraphPin * Pin, F
 
 					GroupProjectionImg = GenerateMutableSourceGroupProjector(LOD, ImageIndex, MeshNode, GenerationContext,
 						TypedNodeMat, nullptr, bShareProjectionTexturesBetweenLODs, bIsGroupProjectorImage,
-						GroupProjectionReferenceTexture, TextureNameToProjectionResFactor, AlternateResStateName);
+						GroupProjectionReferenceTexture);
 
 					if (GroupProjectionImg.get() || TypedNodeMat->IsImageMutableMode(ImageIndex))
 					{
@@ -691,10 +688,8 @@ mu::Ptr<mu::NodeSurface> GenerateMutableSourceSurface(const UEdGraphPin * Pin, F
 						{
 							// Add to the GroupProjectorLODCache to potentially reuse this projection texture in higher LODs
 							ensure(LOD == GenerationContext.FirstLODAvailable[GenerationContext.CurrentMeshComponent]);
-							float* AlternateProjectionResFactor = TextureNameToProjectionResFactor.Find(ImageName);
 							GenerationContext.GroupProjectorLODCache.Add(MaterialImageId,
-								FGroupProjectorImageInfo(ImageNode, ImageName, ImageName, TypedNodeMat,
-									AlternateProjectionResFactor ? *AlternateProjectionResFactor : 0.f, AlternateResStateName, SurfNode, UVLayout));
+								FGroupProjectorImageInfo(ImageNode, ImageName, ImageName, TypedNodeMat, SurfNode, UVLayout));
 						}
 					}
 				}
@@ -705,9 +700,6 @@ mu::Ptr<mu::NodeSurface> GenerateMutableSourceSurface(const UEdGraphPin * Pin, F
 					SurfNode->Images[ImageIndex].Image = ProjectorInfo->ImageNode;
 					SurfNode->Images[ImageIndex].Name = ProjectorInfo->TextureName;
 					SurfNode->Images[ImageIndex].LayoutIndex = ProjectorInfo->UVLayout;
-
-					TextureNameToProjectionResFactor.Add(ProjectorInfo->RealTextureName, ProjectorInfo->AlternateProjectionResolutionFactor);
-					AlternateResStateName = ProjectorInfo->AlternateResStateName;
 				}
 			}
 		}
@@ -847,65 +839,6 @@ mu::Ptr<mu::NodeSurface> GenerateMutableSourceSurface(const UEdGraphPin * Pin, F
 					}
 				}
 			}
-		}
-
-		// If an alternate resolution for a particular state is present, clone the surface node, add the image resizing and inject the surface variation node
-		if (TextureNameToProjectionResFactor.Num() > 0 && !AlternateResStateName.IsEmpty())
-		{
-			mu::Ptr<mu::NodeSurfaceNew> SurfNode2 = new mu::NodeSurfaceNew;
-
-			SurfNode2->ExternalId = SurfaceMetadataUniqueHash;
-
-			SurfNode2->Mesh = SurfNode->Mesh;
-			SurfNode2->Tags = SurfNode->Tags;
-			SurfNode2->Vectors = SurfNode->Vectors;
-			SurfNode2->Scalars = SurfNode->Scalars;
-			SurfNode2->Strings = SurfNode->Strings;
-			SurfNode2->Images = SurfNode->Images;
-
-			for (int32 ImageIndex = 0; ImageIndex < SurfNode2->Images.Num(); ++ImageIndex)
-			{
-				const FString ImageName = TypedNodeMat->GetParameterName(EMaterialParameterType::Texture, ImageIndex).ToString();
-				if (float* ResolutionFactor = TextureNameToProjectionResFactor.Find(ImageName))
-				{
-					FString MaterialImageId = FGroupProjectorImageInfo::GenerateId(TypedNodeMat, ImageIndex);
-					FGroupProjectorImageInfo* ProjectorInfo = GenerationContext.GroupProjectorLODCache.Find(MaterialImageId);
-
-					if (!ProjectorInfo || !ProjectorInfo->bIsAlternateResolutionResized)
-					{
-						mu::Ptr<mu::NodeImageResize> NodeImageResize = new mu::NodeImageResize;
-						NodeImageResize->bRelative = true;
-						NodeImageResize->SizeX = *ResolutionFactor;
-						NodeImageResize->SizeY = *ResolutionFactor;
-						NodeImageResize->Base = SurfNode2->Images[ImageIndex].Image;
-
-						SurfNode2->Images[ImageIndex].Image = NodeImageResize;
-
-						if (ProjectorInfo)
-						{
-							ensure(LOD == GenerationContext.FirstLODAvailable[GenerationContext.CurrentMeshComponent]);
-							ProjectorInfo->ImageResizeNode = NodeImageResize;
-							ProjectorInfo->bIsAlternateResolutionResized = true;
-						}
-					}
-					else
-					{
-						ensure(LOD > GenerationContext.FirstLODAvailable[GenerationContext.CurrentMeshComponent]);
-						check(ProjectorInfo->bIsAlternateResolutionResized);
-						SurfNode2->Images[ImageIndex].Image = ProjectorInfo->ImageResizeNode;
-					}
-				}
-			}
-
-			mu::Ptr<mu::NodeSurfaceVariation> SurfaceVariation = new mu::NodeSurfaceVariation;
-			SurfaceVariation->Type = mu::NodeSurfaceVariation::VariationType::State;
-			SurfaceVariation->Variations.SetNum(1);
-			SurfaceVariation->Variations[0].Tag = AlternateResStateName;
-
-			SurfaceVariation->DefaultSurfaces.Add(SurfNode);
-			SurfaceVariation->Variations[0].Surfaces.Add(SurfNode2);
-
-			Result = SurfaceVariation;
 		}
 	}
 

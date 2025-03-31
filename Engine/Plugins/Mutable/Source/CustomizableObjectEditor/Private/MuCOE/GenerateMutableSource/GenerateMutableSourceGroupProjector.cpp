@@ -37,7 +37,7 @@ class UPoseAsset;
 
 mu::NodeImagePtr GenerateMutableSourceGroupProjector(const int32 NodeLOD, const int32 ImageIndex, mu::NodeMeshPtr MeshNode, FMutableGraphGenerationContext& GenerationContext,
 	UCustomizableObjectNodeMaterialBase* TypedNodeMat, UCustomizableObjectNodeModifierExtendMeshSection* TypedNodeExt, bool& bShareProjectionTexturesBetweenLODs, bool& bIsGroupProjectorImage,
-	UTexture2D*& GroupProjectionReferenceTexture, TMap<FString, float>& TextureNameToProjectionResFactor, FString& AlternateResStateName)
+	UTexture2D*& GroupProjectionReferenceTexture)
 {
 	check(static_cast<bool>(TypedNodeMat) != static_cast<bool>(TypedNodeExt)); // XOr. TypedNodeMat valid or TypedNodeExt valid. At least one valid.
 
@@ -130,28 +130,6 @@ mu::NodeImagePtr GenerateMutableSourceGroupProjector(const int32 NodeLOD, const 
 				mu::Ptr<mu::NodeImageProject> ImageNode = new mu::NodeImageProject();
 				bIsGroupProjectorImage = true;
 				ImageNode->Layout = ProjectorTempData.CustomizableObjectNodeGroupProjectorParameter->UVLayout;
-
-				{
-					if (TypedNodeMat &&
-						!ProjectorTempData.CustomizableObjectNodeGroupProjectorParameter->AlternateProjectionResolutionStateName.IsEmpty()
-						&& ProjectorTempData.CustomizableObjectNodeGroupProjectorParameter->AlternateProjectionResolutionFactor > 0)
-					{
-						TextureNameToProjectionResFactor.Add(
-							TypedNodeMat->GetParameterName(EMaterialParameterType::Texture, ImageIndex).ToString(),
-							ProjectorTempData.CustomizableObjectNodeGroupProjectorParameter->AlternateProjectionResolutionFactor);
-
-						if (!AlternateResStateName.IsEmpty() &&
-							AlternateResStateName != ProjectorTempData.CustomizableObjectNodeGroupProjectorParameter->AlternateProjectionResolutionStateName &&
-							!ProjectorTempData.bAlternateResStateNameWarningDisplayed)
-						{
-							FString msg = FString::Printf(TEXT("All 'Alternate Projection Resolution State Name' properties in Group Projector Parameter nodes connected to same Group node must have the same value or be blank. Only the value of the last connected node will be used."));
-							GenerationContext.Log(FText::FromString(msg), ProjectorTempData.CustomizableObjectNodeGroupProjectorParameter);
-							ProjectorTempData.bAlternateResStateNameWarningDisplayed = true;
-						}
-
-						AlternateResStateName = ProjectorTempData.CustomizableObjectNodeGroupProjectorParameter->AlternateProjectionResolutionStateName;
-					}
-				}
 
 				{
 					mu::Ptr<mu::NodeScalarConstant> ScalarNode = new mu::NodeScalarConstant;

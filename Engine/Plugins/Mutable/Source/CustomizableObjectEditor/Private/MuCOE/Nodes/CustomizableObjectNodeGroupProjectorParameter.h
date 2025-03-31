@@ -87,12 +87,6 @@ public:
 	UPROPERTY(EditAnywhere, Category = ProjectorGroup)
 	TObjectPtr<UDataTable> OptionTexturesDataTable = nullptr;
 
-	UPROPERTY(EditAnywhere, Category = ProjectorGroup)
-	FString AlternateProjectionResolutionStateName;
-
-	UPROPERTY(EditAnywhere, Category = ProjectorGroup)
-	float AlternateProjectionResolutionFactor = 0.0f;
-
 	UPROPERTY(EditAnywhere, Category = ProjectorGroup, Meta = (ClampMin = "0"))
 	int32 UVLayout = 0;
 
