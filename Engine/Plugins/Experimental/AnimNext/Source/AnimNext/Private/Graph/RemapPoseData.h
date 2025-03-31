@@ -5,6 +5,7 @@
 #include "Animation/AttributesRuntime.h"
 #include "ReferencePose.h"
 #include "LODPose.h"
+#include "BoneIndices.h"
 
 #include "RemapPoseData.generated.h"
 
@@ -13,8 +14,8 @@ struct FRemappedBone
 {
 	GENERATED_BODY()
 
-	int32 SourceBoneIndex = INDEX_NONE;
-	int32 TargetBoneIndex = INDEX_NONE;
+	FBoneIndexType SourceBoneIndex = INDEX_NONE;
+	FBoneIndexType TargetBoneIndex = INDEX_NONE;
 };
 
 USTRUCT()
