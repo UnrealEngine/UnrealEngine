@@ -6373,7 +6373,15 @@ bool UWorld::AreActorsInitialized() const
 void UWorld::CreatePhysicsScene(const AWorldSettings* Settings)
 {
 #if CHAOS_DEBUG_NAME
-	const FName PhysicsName = IsNetMode(NM_DedicatedServer) ? TEXT("ServerPhysics") : TEXT("ClientPhysics");
+	TStringBuilder<128> PhysicsSceneNameBuilder;
+ 	PhysicsSceneNameBuilder.Appendf(TEXT("%s | World Type [%s]"), IsNetMode(NM_DedicatedServer) ? TEXT("Server Physics") : TEXT("Client Physics"), LexToString(WorldType));
+ 
+	#if UE_WITH_REMOTE_OBJECT_HANDLE
+ 		PhysicsSceneNameBuilder.Appendf(TEXT(" | Remote Server ID [%u]"), UE::RemoteObject::GetGlobalServerId().GetIdNumber()); 
+	#endif
+
+	const FName PhysicsName = FName(PhysicsSceneNameBuilder);
+ 
 	FPhysScene* NewScene = new FPhysScene(nullptr, PhysicsName);
 #else
 	FPhysScene* NewScene = new FPhysScene(nullptr);
