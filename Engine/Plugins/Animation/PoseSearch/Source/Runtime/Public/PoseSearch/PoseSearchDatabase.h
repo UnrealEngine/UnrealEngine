@@ -68,7 +68,6 @@ struct POSESEARCH_API FPoseSearchDatabaseAnimationAssetBase
 	virtual UE::PoseSearch::FRole GetRole(int32 RoleIndex) const { return UE::PoseSearch::DefaultRole; }
 	virtual UAnimationAsset* GetAnimationAssetForRole(const UE::PoseSearch::FRole& Role) const;
 	virtual FTransform GetRootTransformOriginForRole(const UE::PoseSearch::FRole& Role) const;
-
 #if WITH_EDITOR
 	virtual int32 GetFrameAtTime(float Time) const;
 	virtual bool IsSkeletonCompatible(TObjectPtr<const UPoseSearchSchema> InSchema) const;
@@ -78,6 +77,7 @@ struct POSESEARCH_API FPoseSearchDatabaseAnimationAssetBase
 #endif // WITH_EDITOR
 
 #if WITH_EDITORONLY_DATA
+    virtual bool UpdateFrom(const FPoseSearchDatabaseAnimationAssetBase& Source);
 	virtual bool IsDisableReselection() const { return bDisableReselection; }
 	virtual void SetDisableReselection(bool bValue) { bDisableReselection = bValue; }
 	virtual UClass* GetAnimationAssetStaticClass() const { return nullptr; }
@@ -90,6 +90,7 @@ struct POSESEARCH_API FPoseSearchDatabaseAnimationAssetBase
 
 	// [0, 0] represents the entire frame range of the original animation.
 	virtual FFloatInterval GetSamplingRange() const { return FFloatInterval(0.f, 0.f); }
+	virtual void SetSamplingRange(const FFloatInterval& NewRange) { }
 	virtual FFloatInterval GetEffectiveSamplingRange(const FVector& BlendParameters) const;
 	
 	UE_DEPRECATED(5.6, "Use other signatures")
@@ -161,6 +162,7 @@ struct POSESEARCH_API FPoseSearchDatabaseSequence : public FPoseSearchDatabaseAn
 	virtual bool IsLooping() const override;
 	virtual bool IsRootMotionEnabled() const override;
 	virtual FFloatInterval GetSamplingRange() const override { return SamplingRange; }
+	virtual void SetSamplingRange(const FFloatInterval& NewRange) override { SamplingRange = NewRange; }
 #endif // WITH_EDITORONLY_DATA
 	
 	virtual UObject* GetAnimationAsset() const override;
@@ -229,6 +231,7 @@ struct POSESEARCH_API FPoseSearchDatabaseBlendSpace : public FPoseSearchDatabase
 	virtual FFloatInterval GetSamplingRange() const override { return SamplingRange; }
 	virtual FFloatInterval GetEffectiveSamplingRange(const FVector& BlendParameters) const override;
 	virtual void IterateOverSamplingParameter(const TFunction<void(const FVector& BlendParameters)>& ProcessSamplingParameter) const override;
+	virtual void SetSamplingRange(const FFloatInterval& NewRange) override { SamplingRange = NewRange; }
 
 	UE_DEPRECATED(5.6, "Use IterateOverSamplingParameter to iterate over all the sampling paramters for the blend space")
 	void GetBlendSpaceParameterSampleRanges(int32& HorizontalBlendNum, int32& VerticalBlendNum) const;
@@ -287,6 +290,7 @@ struct POSESEARCH_API FPoseSearchDatabaseAnimComposite : public FPoseSearchDatab
 	virtual bool IsLooping() const override;
 	virtual bool IsRootMotionEnabled() const override;
 	virtual FFloatInterval GetSamplingRange() const override { return SamplingRange; }
+	virtual void SetSamplingRange(const FFloatInterval& NewRange) override { SamplingRange = NewRange; }
 #endif // WITH_EDITORONLY_DATA
 
 	virtual UObject* GetAnimationAsset() const override;
@@ -330,6 +334,7 @@ struct POSESEARCH_API FPoseSearchDatabaseAnimMontage : public FPoseSearchDatabas
 	virtual bool IsLooping() const override;
 	virtual bool IsRootMotionEnabled() const override;
 	virtual FFloatInterval GetSamplingRange() const override { return SamplingRange; }
+	virtual void SetSamplingRange(const FFloatInterval& NewRange) override { SamplingRange = NewRange; }
 #endif // WITH_EDITORONLY_DATA
 
 	virtual UObject* GetAnimationAsset() const override;
@@ -379,6 +384,7 @@ struct POSESEARCH_API FPoseSearchDatabaseMultiAnimAsset : public FPoseSearchData
 	virtual bool IsRootMotionEnabled() const override;
 	virtual FFloatInterval GetSamplingRange() const override { return SamplingRange; }
 	virtual void IterateOverSamplingParameter(const TFunction<void(const FVector& BlendParameters)>& ProcessSamplingParameter) const override;
+	virtual void SetSamplingRange(const FFloatInterval& NewRange) override { SamplingRange = NewRange; }
 #endif // WITH_EDITORONLY_DATA
 
 #if WITH_EDITOR

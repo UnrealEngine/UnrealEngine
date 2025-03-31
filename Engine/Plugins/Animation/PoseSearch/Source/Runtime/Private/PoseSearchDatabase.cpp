@@ -27,6 +27,7 @@
 #include "Editor/EditorEngine.h"
 #endif //WITH_EDITOR && WITH_ENGINE
 
+struct FPoseSearchDatabaseAnimationAssetBase;
 DECLARE_STATS_GROUP(TEXT("PoseSearch"), STATGROUP_PoseSearch, STATCAT_Advanced);
 DECLARE_CYCLE_STAT_EXTERN(TEXT("Search Brute Force"), STAT_PoseSearch_BruteForce, STATGROUP_PoseSearch, );
 DECLARE_CYCLE_STAT_EXTERN(TEXT("Search PCA/KNN"), STAT_PoseSearch_PCAKNN, STATGROUP_PoseSearch, );
@@ -397,6 +398,17 @@ FTransform FPoseSearchDatabaseAnimationAssetBase::GetRootTransformOriginForRole(
 }
 
 #if WITH_EDITORONLY_DATA
+
+bool FPoseSearchDatabaseAnimationAssetBase::UpdateFrom(const FPoseSearchDatabaseAnimationAssetBase& Source)
+{
+	if (BranchInId != 0 && BranchInId == Source.BranchInId)
+	{
+		SetSamplingRange(Source.GetSamplingRange());
+		return true;
+	}
+	return false;
+}
+
 int64 FPoseSearchDatabaseAnimationAssetBase::GetEditorMemSize() const
 {
 	FArchiveCountMem EditorMemCount(GetAnimationAsset());
@@ -1004,14 +1016,10 @@ void UPoseSearchDatabase::SynchronizeWithExternalDependencies(TConstArrayView<UA
 	TArray<FInstancedStruct> NewAnimationAssets;
 
 	// collecting all the database AnimationAsset(s) that don't require synchronization
-	TArray<bool> DisableReselection;
-	DisableReselection.Reserve(GetNumAnimationAssets());
-
+	
 	for (FInstancedStruct& AnimationAsset : AnimationAssets)
 	{
 		FPoseSearchDatabaseAnimationAssetBase& AnimationAssetBase = AnimationAsset.GetMutable<FPoseSearchDatabaseAnimationAssetBase>();
-		DisableReselection.Add(AnimationAssetBase.bDisableReselection);
-		AnimationAssetBase.bDisableReselection = false;
 
 		const bool bRequiresSynchronization = AnimationAssetBase.IsSynchronizedWithExternalDependency() && SequencesBase.Contains(AnimationAssetBase.GetAnimationAsset());
 		if (!bRequiresSynchronization)
@@ -1075,11 +1083,22 @@ void UPoseSearchDatabase::SynchronizeWithExternalDependencies(TConstArrayView<UA
 	bool bModified = false;
 	for (int32 AnimationAssetIndex = GetNumAnimationAssets() - 1; AnimationAssetIndex >= 0; --AnimationAssetIndex)
 	{
-		const int32 FoundIndex = NewAnimationAssets.Find(AnimationAssets[AnimationAssetIndex]);
+		FPoseSearchDatabaseAnimationAssetBase& AnimationAsset = AnimationAssets[AnimationAssetIndex].GetMutable<FPoseSearchDatabaseAnimationAssetBase>();
+		
+		int32 FoundIndex = -1;
+		for(int i=0; i < NewAnimationAssets.Num(); i++)
+		{
+			const FPoseSearchDatabaseAnimationAssetBase& NewAnimationAsset = NewAnimationAssets[i].Get<FPoseSearchDatabaseAnimationAssetBase>();
+			if (AnimationAsset.UpdateFrom(NewAnimationAsset))
+			{
+				FoundIndex = i;
+				break;
+			}
+			
+		}
+		
 		if (FoundIndex >= 0)
 		{
-			FPoseSearchDatabaseAnimationAssetBase& AnimationAssetBase = AnimationAssets[AnimationAssetIndex].GetMutable<FPoseSearchDatabaseAnimationAssetBase>();
-			AnimationAssetBase.bDisableReselection = DisableReselection[AnimationAssetIndex];
 			NewAnimationAssets.RemoveAt(FoundIndex); 
 		}
 		else
