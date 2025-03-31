@@ -1144,6 +1144,10 @@ namespace Chaos
 	void FClusterUnionManager::ForceRegenerateGeometry(FClusterUnion& ClusterUnion, const TSet<FPBDRigidParticleHandle*>& FullChildrenSet)
 	{
 		SCOPE_CYCLE_COUNTER(STAT_ForceRegenerateGeometry);
+
+		// Must destroy collisions before modifying geometry
+		MEvolution.InvalidateParticle(ClusterUnion.InternalCluster);
+
 		ClusterUnion.InternalCluster->SetGeometry(MakeImplicitObjectPtr<FImplicitObjectUnionClustered>());
 
 		ModifyAdditionOfChildrenToClusterUnionGeometry(

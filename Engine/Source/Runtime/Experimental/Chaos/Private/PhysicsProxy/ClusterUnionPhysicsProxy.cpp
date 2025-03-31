@@ -776,6 +776,12 @@ namespace Chaos
 					// Fallback to deep copy geometry hierarchy
 					BufferData.Geometry = ClusterUnion->Geometry->DeepCopyGeometry();
 				}
+
+				if (FImplicitObjectUnion* Union = BufferData.Geometry->AsA<FImplicitObjectUnion>())
+				{
+					Union->SetLockedRecursive(true);
+				}
+
 				ClusterUnion->bGeometryModified = false;
 			}
 		}

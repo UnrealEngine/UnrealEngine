@@ -1289,10 +1289,12 @@ void FGeometryCollectionPhysicsProxy::InitializeBodiesPT(Chaos::FPBDRigidsSolver
 					if (const Chaos::FImplicitObjectUnion* Union = ClusterHandle->GetGeometry()->GetObject<Chaos::FImplicitObjectUnion>())
 					{
 						const_cast<Chaos::FImplicitObjectUnion*>(Union)->SetAllowBVH(true);
+						const_cast<Chaos::FImplicitObjectUnion*>(Union)->SetLocked(true);
 					}
 					else if (const Chaos::FImplicitObjectUnion* UnionClustered = ClusterHandle->GetGeometry()->GetObject<Chaos::FImplicitObjectUnionClustered>())
 					{
 						const_cast<Chaos::FImplicitObjectUnion*>(UnionClustered)->SetAllowBVH(true);
+						const_cast<Chaos::FImplicitObjectUnion*>(UnionClustered)->SetLocked(true);
 					}
 				}
 

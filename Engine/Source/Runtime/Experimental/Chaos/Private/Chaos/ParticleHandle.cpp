@@ -121,6 +121,18 @@ namespace Chaos
 		}
 	}
 
+	template <typename T, int d, bool bPersistent>
+	void Chaos::TGeometryParticleHandleImp<T, d, bPersistent>::LockGeometry()
+	{
+		if (FImplicitObjectRef CurrentGeometry = GetGeometry())
+		{
+			if (FImplicitObjectUnion* Union = CurrentGeometry->AsA<FImplicitObjectUnion>())
+			{
+				Union->SetLockedRecursive(true);
+			}
+		}
+	}
+
 	template <typename T, int d>
 	void Chaos::TGeometryParticle<T, d>::RemoveShape(FPerShapeData* InShape, bool bWakeTouching)
 	{
@@ -209,10 +221,28 @@ namespace Chaos
 	{
 		if (MNonFrequentData.IsDirty(MDirtyFlags))
 		{
-			if (const FImplicitObjectUnion* Union = MNonFrequentData.Read().GetGeometry()->template GetObject<FImplicitObjectUnion>())
+			if (FImplicitObjectRef Implicit = MNonFrequentData.Read().GetGeometry())
 			{
-				// This will rebuild the BVH if the geometry is new, otherwise do nothing
-				const_cast<FImplicitObjectUnion*>(Union)->SetAllowBVH(true);
+				if (const FImplicitObjectUnion* Union = Implicit->AsA<FImplicitObjectUnion>())
+				{
+					// This will rebuild the BVH if the geometry is new, otherwise do nothing
+					const_cast<FImplicitObjectUnion*>(Union)->SetAllowBVH(true);
+				}
+			}
+		}
+	}
+
+	template <typename T, int d>
+	void Chaos::TGeometryParticle<T, d>::LockGeometry()
+	{
+		if (MNonFrequentData.IsDirty(MDirtyFlags))
+		{
+			if (FImplicitObjectRef Implicit = MNonFrequentData.Read().GetGeometry())
+			{
+				if (FImplicitObjectUnion* Union = Implicit->AsA<FImplicitObjectUnion>())
+				{
+					Union->SetLockedRecursive(true);
+				}
 			}
 		}
 	}

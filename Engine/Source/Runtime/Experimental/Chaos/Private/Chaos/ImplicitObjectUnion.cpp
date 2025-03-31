@@ -102,10 +102,16 @@ bool FImplicitObjectUnion::HasValidBVH() const
 	// No need to create BVH if we are using the simple shape
 	return BVH.IsValid() && CVars::bChaosUnionBVHEnabled;
 }
+
+void FImplicitObjectUnion::CheckNotLocked() const
+{
+	ensureMsgf(!IsLocked(), TEXT("Attempt to modify an ImplicitObjectUnion after it has been shared and locked"));
+}
 	
 void FImplicitObjectUnion::Combine(TArray<Chaos::FImplicitObjectPtr>& OtherObjects)
 {
 	ensure(MObjects.Num());
+	CheckNotLocked();
 
 	const FAABB3 OtherBounds = CalculateObjectsBounds(MakeArrayView(OtherObjects));
 	if (MObjects.Num() > 0)
@@ -127,6 +133,8 @@ void FImplicitObjectUnion::Combine(TArray<Chaos::FImplicitObjectPtr>& OtherObjec
 
 void FImplicitObjectUnion::RemoveAt(int32 RemoveIndex)
 {
+	CheckNotLocked();
+
 	if (RemoveIndex < MObjects.Num())
 	{
 		SetNumLeafObjects(GetNumLeafObjects() - Private::FImplicitBVH::CountLeafObjects(MakeArrayView(&MObjects[RemoveIndex], 1)));
@@ -140,6 +148,8 @@ void FImplicitObjectUnion::RemoveAt(int32 RemoveIndex)
 
 void FImplicitObjectUnion::RemoveAtSortedIndices(const TArrayView<const int32>& InIndices)
 {
+	CheckNotLocked();
+
 	if (InIndices.IsEmpty())
 	{
 		return;

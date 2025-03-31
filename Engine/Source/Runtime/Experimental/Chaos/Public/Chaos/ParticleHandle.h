@@ -591,6 +591,10 @@ public:
 	void SetGeometry(const FImplicitObjectPtr& InGeometry) { GeometryParticles->SetGeometry(ParticleIdx, InGeometry); }
 	void MergeGeometry(TArray<Chaos::FImplicitObjectPtr>&& Objects);
 
+	// Set a flag on all Unions to indicate that any add/remove operations are errors.
+	// This is called when the shapes are shared between GT/PT
+	void LockGeometry();
+
 	UE_DEPRECATED(5.4, "Use GetGeometry instead")
 	TSerializablePtr<FImplicitObject> Geometry() const { check(false); return TSerializablePtr<FImplicitObject>(); }
 	
@@ -2784,6 +2788,10 @@ public:
 	CHAOS_API void MergeGeometry(TArray<Chaos::FImplicitObjectPtr>&& Objects);
 
 	const FImplicitObjectRef GetGeometry() const { return MNonFrequentData.Read().GetGeometry(); }
+
+	// Set a flag on all Unions to indicate that any add/remove operations are errors.
+	// This is called when the shapes are shared between GT/PT
+	void LockGeometry();
 
 	UE_DEPRECATED(5.4, "Use SetGeometry with an array of Chaos::FImplicitObjectPtr instead")
 	void SetGeometry(TUniquePtr<FImplicitObject>&& UniqueGeometry) { check(false); }

@@ -1440,6 +1440,7 @@ namespace Chaos
 				}
 
 				Particle->PrepareBVH();
+				Particle->LockGeometry();
 				Particle->SyncRemoteData(*Manager, DataIdx, Dirty.PropertyData, Dirty.ShapeDataIndices, ShapeDirtyData);
 				Proxy->ClearAccumulatedData();
 				Proxy->ResetDirtyIdx();
@@ -1456,6 +1457,7 @@ namespace Chaos
 			{
 				FClusterUnionPhysicsProxy* Proxy = static_cast<FClusterUnionPhysicsProxy*>(Dirty.Proxy);
 				FClusterUnionPhysicsProxy::FExternalParticle* Particle = Proxy->GetParticle_External();
+				Particle->LockGeometry();
 				Proxy->SyncRemoteData(*Manager, DataIdx, Dirty.PropertyData);
 				Proxy->ClearAccumulatedData();
 				Proxy->ResetDirtyIdx();
