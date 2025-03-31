@@ -275,14 +275,14 @@ namespace Gauntlet
 		{
 			if (!CanRetry()) 
 			{
-				Log.Warning($"Max retries have been exceeded, attempted retry {Retries}/{MaxRetries} times.");
+				Log.Warning(KnownLogEvents.Gauntlet_TestEvent, $"Max retries have been exceeded, attempted retry {Retries}/{MaxRetries} times.");
 				return false; 
 			}
 			if (IsSetToRetry()) { return true; }
 
 			Retries++;
 			SetUnrealTestResult(TestResult.WantRetry);
-			Log.Warning($"Test node is set to retry, test will now retry (Attempt {Retries}/{MaxRetries})");
+			Log.Warning(KnownLogEvents.Gauntlet_TestEvent, $"Test node is set to retry, test will now retry (Attempt {Retries}/{MaxRetries})");
 			return true;
 		}
 
