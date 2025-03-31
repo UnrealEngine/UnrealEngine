@@ -73,7 +73,7 @@ FAutoConsoleVariableRef GVarLumenScreenProbeGatherRelativeDepthThickness(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
-float GLumenScreenProbeGatherHistoryDepthTestRelativeThickness = .01f;
+float GLumenScreenProbeGatherHistoryDepthTestRelativeThickness = 0.005f;
 FAutoConsoleVariableRef GVarLumenScreenProbeGatherHistoryDepthTestRelativeThickness(
 	TEXT("r.Lumen.ScreenProbeGather.ScreenTraces.HZBTraversal.HistoryDepthTestRelativeThickness"),
 	GLumenScreenProbeGatherHistoryDepthTestRelativeThickness,
