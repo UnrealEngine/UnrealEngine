@@ -127,7 +127,7 @@ bool FPCGMetadataTest_InheritCopy::RunTest(const FString& Parameters)
 		
 		PointData3 = NewObject<UPCGPointData>();
 		UPCGMetadata* PointMetadata3 = PointData3->MutableMetadata();
-		PointMetadata3->InitializeAsCopy(PointMetadata2);
+		PointMetadata3->InitializeAsCopy(FPCGMetadataInitializeParams(PointMetadata2));
 
 		// Verify that the initialization made a copy
 		UTEST_EQUAL("Initialization made a copy", PointMetadata3->GetLocalItemCount(), 5);

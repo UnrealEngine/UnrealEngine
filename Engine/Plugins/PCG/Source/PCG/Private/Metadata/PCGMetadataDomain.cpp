@@ -91,17 +91,15 @@ namespace PCGMetadata
 		return PCGPropertyHelpers::GetPropertyValueWithCallback(DataPtr, InProperty, CreateAttributeAndSet);
 	}
 
-	/** Utility structure, should not be kept around as we keep a ref on `InNames` */
+	/** Utility structure to filter attributes when adding them. Must not be kept around as we hold a const ref to Params.*/
 	struct FPCGMetadataAttributeNameFilter
 	{
-		FPCGMetadataAttributeNameFilter(const TSet<FName>& InNames, EPCGMetadataFilterMode InFilterMode, EPCGStringMatchingOperator InMatchOperator)
-			: Names(InNames)
-			, FilterMode(InFilterMode)
-			, MatchOperator(InMatchOperator)
+		FPCGMetadataAttributeNameFilter(const FPCGMetadataDomainInitializeParams& InParams)
+			: Params(InParams)
 		{
-			if (InMatchOperator != EPCGStringMatchingOperator::Equal)
+			if (Params.MatchOperator != EPCGStringMatchingOperator::Equal && Params.FilteredAttributes)
 			{
-				Algo::Transform(InNames, NameStrings, [](const FName& InFilteredAttribute) {return InFilteredAttribute.ToString(); });
+				Algo::Transform(*Params.FilteredAttributes, NameStrings, [](const FName& InFilteredAttribute) {return InFilteredAttribute.ToString(); });
 			}
 		}
 
@@ -110,18 +108,18 @@ namespace PCGMetadata
 		{
 			bool Result = false;
 
-			if (MatchOperator == EPCGStringMatchingOperator::Equal)
+			if (Params.MatchOperator == EPCGStringMatchingOperator::Equal)
 			{
-				Result = Names.Contains(InName);
+				Result = Params.FilteredAttributes && Params.FilteredAttributes->Contains(InName);
 			}
 			else
 			{
 				const FString OtherAttributeString = InName.ToString();
-				if (MatchOperator == EPCGStringMatchingOperator::Substring)
+				if (Params.MatchOperator == EPCGStringMatchingOperator::Substring)
 				{
 					Result = Algo::AnyOf(NameStrings, [&OtherAttributeString](const FString& InAttribute) { return OtherAttributeString.Contains(InAttribute); });
 				}
-				else if (MatchOperator == EPCGStringMatchingOperator::Matches)
+				else if (Params.MatchOperator == EPCGStringMatchingOperator::Matches)
 				{
 					Result = Algo::AnyOf(NameStrings, [&OtherAttributeString](const FString& InAttribute) { return OtherAttributeString.MatchesWildcard(InAttribute); });
 				}
@@ -132,14 +130,12 @@ namespace PCGMetadata
 				}
 			}
 
-			return FilterMode == EPCGMetadataFilterMode::ExcludeAttributes ? Result : !Result;
+			return Params.FilterMode == EPCGMetadataFilterMode::ExcludeAttributes ? Result : !Result;
 		}
 
 	private:
-		const TSet<FName>& Names;
+		const FPCGMetadataDomainInitializeParams& Params;
 		TArray<FString> NameStrings;
-		EPCGMetadataFilterMode FilterMode;
-		EPCGStringMatchingOperator MatchOperator;
 	};
 }
 
@@ -299,15 +295,12 @@ FPCGMetadataDomain::~FPCGMetadataDomain()
 	Attributes.Reset();
 }
 
-void FPCGMetadataDomain::Initialize(const FPCGMetadataDomain* InParent, bool bAddAttributesFromParent)
+void FPCGMetadataDomain::Initialize(const FPCGMetadataDomain* InParent)
 {
-	// If we are adding attributes from parent, then we use exclude filter with empty list so
-	// that all parameters added. Otherwise use include filter with empty list so none are added.
-	const EPCGMetadataFilterMode bFilter = bAddAttributesFromParent ? EPCGMetadataFilterMode::ExcludeAttributes : EPCGMetadataFilterMode::IncludeAttributes;
-	InitializeWithAttributeFilter(InParent, TSet<FName>(), bFilter);
+	Initialize(FPCGMetadataDomainInitializeParams(InParent));
 }
 
-void FPCGMetadataDomain::InitializeWithAttributeFilter(const FPCGMetadataDomain* InParent, const TSet<FName>& InFilteredAttributes, EPCGMetadataFilterMode InFilterMode, EPCGStringMatchingOperator InMatchOperator)
+void FPCGMetadataDomain::Initialize(const FPCGMetadataDomainInitializeParams& InParams)
 {
 	if (Parent || Attributes.Num() != 0)
 	{
@@ -318,50 +311,60 @@ void FPCGMetadataDomain::InitializeWithAttributeFilter(const FPCGMetadataDomain*
 	// If we don't have a top metadata (ill-formed), or we don't support parenting, force the copy
 	if (!ensure(TopMetadata) || !TopMetadata->MetadataDomainSupportsParenting(DomainID))
 	{
-		InitializeAsCopyWithAttributeFilter(InParent, InFilteredAttributes, InFilterMode, nullptr, InMatchOperator);
+		// Make sure we have nothing in the attribute to copy
+		if (InParams.OptionalEntriesToCopy)
+		{
+			FPCGMetadataDomainInitializeParams CopyParams = InParams;
+			CopyParams.OptionalEntriesToCopy.Reset();
+			InitializeAsCopy(CopyParams);
+		}
+		else
+		{
+			InitializeAsCopy(InParams);
+		}
+
 		return;
 	}
 
-	Parent = ((InParent != this) ? InParent : nullptr);
+	Parent = ((InParams.Parent != this) ? InParams.Parent : nullptr);
 	ItemKeyOffset = Parent ? Parent->GetItemCountForChild() : 0;
 
 	// If we have been given an include list which is empty, then don't bother adding any attributes
-	const bool bSkipAddingAttributesFromParent = (InFilterMode == EPCGMetadataFilterMode::IncludeAttributes) && (InFilteredAttributes.Num() == 0);
+	const bool bSkipAddingAttributesFromParent = (InParams.FilterMode == EPCGMetadataFilterMode::IncludeAttributes) && (!InParams.FilteredAttributes || InParams.FilteredAttributes->IsEmpty());
 	if (!bSkipAddingAttributesFromParent)
 	{
-		AddAttributesFiltered(InParent, InFilteredAttributes, InFilterMode, InMatchOperator);
+		AddAttributes(InParams);
 	}
 }
 
-void FPCGMetadataDomain::InitializeAsCopy(const FPCGMetadataDomain* InMetadataToCopy, const TArray<PCGMetadataEntryKey>* EntriesToCopy)
+void FPCGMetadataDomain::InitializeAsCopy(const FPCGMetadataDomain* InMetadataToCopy)
 {
-	InitializeAsCopyWithAttributeFilter(InMetadataToCopy, TSet<FName>(), EPCGMetadataFilterMode::ExcludeAttributes, EntriesToCopy);
+	InitializeAsCopy(FPCGMetadataDomainInitializeParams(InMetadataToCopy));
 }
 
-void FPCGMetadataDomain::InitializeAsCopyWithAttributeFilter(const FPCGMetadataDomain* InMetadataToCopy, const TSet<FName>& InFilteredAttributes, EPCGMetadataFilterMode InFilterMode, const TArray<PCGMetadataEntryKey>* EntriesToCopy, EPCGStringMatchingOperator InMatchOperator)
+void FPCGMetadataDomain::InitializeAsCopy(const FPCGMetadataDomainInitializeParams& InParams)
 {
-	if (!InMetadataToCopy)
+	if (!InParams.Parent)
 	{
 		return;
 	}
 
-	check(InMetadataToCopy);
 	if (Parent || Attributes.Num() != 0)
 	{
 		UE_LOG(LogPCG, Error, TEXT("Metadata has already been initialized or already contains attributes"));
 		return;
 	}
 
-	PCGMetadata::FPCGMetadataAttributeNameFilter ShouldSkipAttribute(InFilteredAttributes, InFilterMode, InMatchOperator);
+	PCGMetadata::FPCGMetadataAttributeNameFilter ShouldSkipAttribute(InParams);
 
 	// If we have a partial copy, it will flatten the metadata, so we don't need a parent.
 	// Otherwise, we keep the parent hierarchy.
-	const bool bPartialCopy = EntriesToCopy && EntriesToCopy->Num() <= InMetadataToCopy->GetItemCountForChild();
+	const bool bPartialCopy = InParams.OptionalEntriesToCopy && InParams.OptionalEntriesToCopy->Num() <= InParams.Parent->GetItemCountForChild();
 	TArray<PCGMetadataEntryKey> NewEntryKeys;
 	TArray<PCGMetadataValueKey> NewValueKeys;
 	if (bPartialCopy)
 	{
-		const int32 Count = EntriesToCopy->Num();
+		const int32 Count = InParams.OptionalEntriesToCopy->Num();
 		NewEntryKeys.SetNumUninitialized(Count);
 		NewValueKeys.SetNumUninitialized(Count);
 		ParentKeys.SetNumUninitialized(Count);
@@ -375,13 +378,13 @@ void FPCGMetadataDomain::InitializeAsCopyWithAttributeFilter(const FPCGMetadataD
 	}
 	else
 	{
-		ParentKeys = InMetadataToCopy->ParentKeys;
-		ItemKeyOffset = InMetadataToCopy->ItemKeyOffset;
-		Parent = InMetadataToCopy->Parent;
+		ParentKeys = InParams.Parent->ParentKeys;
+		ItemKeyOffset = InParams.Parent->ItemKeyOffset;
+		Parent = InParams.Parent->Parent;
 	}
 
 	// Copy attributes
-	for (const TPair<FName, FPCGMetadataAttributeBase*>& OtherAttribute : InMetadataToCopy->Attributes)
+	for (const TPair<FName, FPCGMetadataAttributeBase*>& OtherAttribute : InParams.Parent->Attributes)
 	{
 		if (!ShouldSkipAttribute(OtherAttribute.Key))
 		{
@@ -390,25 +393,25 @@ void FPCGMetadataDomain::InitializeAsCopyWithAttributeFilter(const FPCGMetadataD
 
 			if (bPartialCopy && OtherAttribute.Value && Attribute)
 			{
-				OtherAttribute.Value->GetValueKeys(*EntriesToCopy, NewValueKeys);
+				OtherAttribute.Value->GetValueKeys(*InParams.OptionalEntriesToCopy, NewValueKeys);
 				Attribute->SetValuesFromValueKeys(NewEntryKeys, NewValueKeys);
 			}
 		}
 	}
 }
 
-bool FPCGMetadataDomain::AddAttributesFiltered(const FPCGMetadataDomain* InOther, const TSet<FName>& InFilteredAttributes, EPCGMetadataFilterMode InFilterMode, EPCGStringMatchingOperator InMatchOperator)
+bool FPCGMetadataDomain::AddAttributes(const FPCGMetadataDomainInitializeParams& InParams)
 {
-	if (!InOther)
+	if (!InParams.Parent)
 	{
 		return false;
 	}
 
-	PCGMetadata::FPCGMetadataAttributeNameFilter ShouldSkipAttribute(InFilteredAttributes, InFilterMode, InMatchOperator);
+	PCGMetadata::FPCGMetadataAttributeNameFilter ShouldSkipAttribute(InParams);
 
 	bool bAttributeAdded = false;
 
-	for (const TPair<FName, FPCGMetadataAttributeBase*>& OtherAttribute : InOther->Attributes)
+	for (const TPair<FName, FPCGMetadataAttributeBase*>& OtherAttribute : InParams.Parent->Attributes)
 	{
 		if (ShouldSkipAttribute(OtherAttribute.Key) || !OtherAttribute.Value)
 		{
@@ -429,7 +432,7 @@ bool FPCGMetadataDomain::AddAttributesFiltered(const FPCGMetadataDomain* InOther
 				ChangeAttributeType(OtherAttribute.Key, OtherAttribute.Value->GetTypeId());
 			}
 		}
-		else if (CopyAttribute(OtherAttribute.Value, OtherAttribute.Key, /*bKeepParent=*/InOther == Parent, /*bCopyEntries=*/false, /*bCopyValues=*/false))
+		else if (CopyAttribute(OtherAttribute.Value, OtherAttribute.Key, /*bKeepParent=*/InParams.Parent == Parent, /*bCopyEntries=*/false, /*bCopyValues=*/false))
 		{
 			bAttributeAdded = true;
 		}
@@ -1130,6 +1133,11 @@ PCGMetadataEntryKey FPCGMetadataDomain::GetParentKey(PCGMetadataEntryKey LocalIt
 }
 
 void FPCGMetadataDomain::GetParentKeys(TArrayView<PCGMetadataEntryKey> LocalItemKeys, const TBitArray<>* Mask) const
+{
+	GetParentKeysWithRange(PCGValueRangeHelpers::MakeValueRange(LocalItemKeys), Mask);
+}
+
+void FPCGMetadataDomain::GetParentKeysWithRange(TPCGValueRange<PCGMetadataEntryKey> LocalItemKeys, const TBitArray<>* Mask) const
 {
 	auto GetParentKey_Unsafe = [this](PCGMetadataEntryKey& LocalItemKey) -> void
 	{

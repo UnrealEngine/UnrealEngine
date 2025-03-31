@@ -108,7 +108,7 @@ bool FPCGMergeAttributesElement::ExecuteInternal(FPCGContext* Context) const
 		{
 			MergedAttributeSet = FPCGContext::NewObject_AnyThread<UPCGParamData>(Context);
 			check(MergedOutput);
-			MergedAttributeSet->Metadata->InitializeAsCopy(CastChecked<const UPCGParamData>(MergedOutput->Data)->Metadata);
+			MergedAttributeSet->Metadata->InitializeAsCopy(FPCGMetadataInitializeParams(MergedOutput->Data->ConstMetadata()));
 			MergedOutput->Data = MergedAttributeSet;
 		}
 

@@ -183,7 +183,7 @@ bool FPCGDeleteAttributesElement::ExecuteInternal(FPCGContext* Context) const
 
 			UPCGParamData* NewParamData = FPCGContext::NewObject_AnyThread<UPCGParamData>(Context);
 			Metadata = NewParamData->Metadata;
-			Metadata->InitializeAsCopyWithAttributeFilter(ParentMetadata, AttributesToFilter, FilterMode);
+			Metadata->InitializeAsCopy(FPCGMetadataInitializeParams(ParentMetadata, AttributesToFilter, FilterMode));
 
 			OutputData = NewParamData;
 		}

@@ -121,7 +121,7 @@ bool FPCGSortAttributesElement::ExecuteInternal(FPCGContext* Context) const
 
 				PCGAttributeAccessorHelpers::SortByAttribute(*Accessor, *Keys, Entries, Settings->SortMethod == EPCGSortMethod::Ascending);
 
-				OutMetadata->InitializeAsCopy(InputData->ConstMetadata(), &Entries);
+				OutMetadata->InitializeAsCopy(FPCGMetadataInitializeParams(InputData->ConstMetadata(), &Entries));
 			}
 
 			FPCGTaggedData& Output = Outputs.Add_GetRef(Input);

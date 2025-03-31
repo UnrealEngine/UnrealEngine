@@ -333,7 +333,11 @@ void UPCGSpatialData::InitializeOtherMetadataInternal(const FPCGInitializeFromDa
 	check(InParams.bInheritMetadata);
 	check(MetadataToInitialize);
 
-	MetadataToInitialize->Initialize(Metadata, InParams.bInheritAttributes, InParams.DomainMapping);
+	FPCGMetadataInitializeParams InitializeParams(Metadata, TSet<FName>(), InParams.bInheritAttributes ? EPCGMetadataFilterMode::ExcludeAttributes : EPCGMetadataFilterMode::IncludeAttributes);
+	InitializeParams.DomainMapping.Reserve(InParams.DomainMapping.Num());
+	Algo::Transform(InParams.DomainMapping, InitializeParams.DomainMapping, [](const auto& It) { return It; });
+
+	MetadataToInitialize->Initialize(InitializeParams);
 }
 
 void UPCGSpatialData::InitializeSpatialDataInternal(const FPCGInitializeFromDataParams& InParams)
@@ -391,6 +395,7 @@ UPCGSpatialData* UPCGSpatialData::DuplicateData(FPCGContext* Context, bool bInit
 	if (bInitializeMetadata)
 	{
 		FPCGInitializeFromDataParams Params(this);
+		Params.bIsDuplicatingData = true;
 		InitializeOtherMetadata(Params, NewSpatialData->Metadata);
 	}
 

@@ -4,7 +4,7 @@
 
 #include "PCGMetadataCommon.h"
 
-#include "UObject/ObjectPtr.h" // IWYU pragma: keep
+#include "Utils/PCGValueRange.h"
 
 class FPCGMetadataDomain;
 class UPCGMetadata;
@@ -75,8 +75,14 @@ public:
 	/** Bulk getter, to lock in read only once per parent. */
 	void GetValueKeys(const TArrayView<const PCGMetadataEntryKey>& EntryKeys, TArray<PCGMetadataValueKey>& OutValueKeys) const;
 
+	/** Bulk getter, to lock in read only once per parent. */
+	void GetValueKeys(TConstPCGValueRange<PCGMetadataEntryKey> EntryKeys, TArray<PCGMetadataValueKey>& OutValueKeys) const;
+
 	/** Optimized version that take ownership on the Entries passed.*/
 	void GetValueKeys(TArrayView<PCGMetadataEntryKey> EntryKeys, TArray<PCGMetadataValueKey>& OutValueKeys) const;
+
+	/** Optimized version that take ownership on the Entries passed.*/
+	void GetValueKeys(TPCGValueRange<PCGMetadataEntryKey> EntryKeys, TArray<PCGMetadataValueKey>& OutValueKeys) const;
 
 	/** Bulk setter to lock in write only once. */
 	void SetValuesFromValueKeys(const TArrayView<const TTuple<PCGMetadataEntryKey, PCGMetadataValueKey>>& EntryValuePairs, bool bResetValueOnDefaultValueKey = true);
@@ -110,7 +116,7 @@ private:
 	// Because we need to update the entry keys if we look for the value keys in the parent, but because the EntryKeys are coming from the outside, we can't modify them.
 	// (as entry keys need to be put into the parent referential when looking for value keys). 
 	// So we will copy internally the EntryKeys to modify them (and only once) if we are not owner of the memory.
-	void GetValueKeys_Internal(const TArrayView<const PCGMetadataEntryKey> EntryKeys, TArrayView<PCGMetadataValueKey> OutValueKeys, TBitArray<>& UnsetValues, bool bOwnerOfEntryKeysView = false) const;
+	void GetValueKeys_Internal(TConstPCGValueRange<PCGMetadataEntryKey> EntryKeys, TArrayView<PCGMetadataValueKey> OutValueKeys, TBitArray<>& UnsetValues, bool bOwnerOfEntryKeysView = false) const;
 
 protected:
 	TMap<PCGMetadataEntryKey, PCGMetadataValueKey> EntryToValueKeyMap;

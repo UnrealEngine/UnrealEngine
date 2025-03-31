@@ -5,8 +5,37 @@
 #include "PCGCommon.h"
 #include "Metadata/PCGMetadataCommon.h"
 #include "Metadata/PCGMetadataAttributeTpl.h"
+#include "Utils/PCGValueRange.h"
 
 class UPCGMetadata;
+
+// @todo_pcg: Support blueprint
+struct FPCGMetadataDomainInitializeParams
+{
+	explicit FPCGMetadataDomainInitializeParams(const FPCGMetadataDomain* InParent, const TSet<FName>* InFilteredAttributes = nullptr)
+		: Parent(InParent)
+	{
+		if (InFilteredAttributes)
+		{
+			FilteredAttributes = *InFilteredAttributes;
+		}
+	}
+	
+	/** The parent metadata to use as a template, if any (can be null). */
+	const FPCGMetadataDomain* Parent = nullptr;
+	
+	/** Optional list of attributes to exclude or include when adding the attributes from the parent. */
+	TOptional<TSet<FName>> FilteredAttributes;
+	
+	/** Defines attribute filter operation. */
+	EPCGMetadataFilterMode FilterMode = EPCGMetadataFilterMode::ExcludeAttributes;
+	
+	/** Defines attribute filter operator. */
+	EPCGStringMatchingOperator MatchOperator = EPCGStringMatchingOperator::Equal;
+
+	/** Optional keys to copy over, in case of copy operation. Can be constructed from an array. */
+	TOptional<TConstPCGValueRange<PCGMetadataEntryKey>> OptionalEntriesToCopy;
+};
 
 class PCG_API FPCGMetadataDomain
 {
@@ -19,43 +48,22 @@ public:
 	virtual void Serialize(FArchive& InArchive);
 	
 	/** Initializes the sub metadata from a parent sub metadata, if any (can be null). Copies attributes and values. */
-	void Initialize(const FPCGMetadataDomain* InParent) { InitializeWithAttributeFilter(InParent, TSet<FName>()); }
+	void Initialize(const FPCGMetadataDomain* InParent);
 
-	/** Initializes the sub metadata from a parent sub metadata, if any (can be null) with the option to not add attributes from the parent. */
-	void Initialize(const FPCGMetadataDomain* InParent, bool bAddAttributesFromParent);
+	/** Initializes the sub metadata from a parent sub metadata. Copies attributes and values. */
+	void Initialize(const FPCGMetadataDomainInitializeParams& InParams);
 
-	/**
-	 * Initializes the sub metadata from a parent sub metadata. Copies attributes and values.
-	 * @param InParent The parent metadata to use as a template, if any (can be null).
-	 * @param InFilteredAttributes Optional list of attributes to exclude or include when adding the attributes from the parent.
-	 * @param InFilterMode Defines attribute filter operation.
-	 */
-	void InitializeWithAttributeFilter(const FPCGMetadataDomain* InParent, const TSet<FName>& InFilteredAttributes, EPCGMetadataFilterMode InFilterMode = EPCGMetadataFilterMode::ExcludeAttributes, EPCGStringMatchingOperator InMatchOperator = EPCGStringMatchingOperator::Equal);
+	/** Initializes the sub metadata from a parent sub metadata by copying all attributes to it. */
+	void InitializeAsCopy(const FPCGMetadataDomain* InMetadataToCopy);
 
-	/** Initializes the sub metadata from a parent sub metadata by copying all attributes to it.
-	* @param InMetadataToCopy Metadata to copy from
-	* @param InOptionalEntriesToCopy Optional array that contains the keys to copy over. This array order will be respected, so it can also be used to re-order entries. Can be null.
-	*/
-	void InitializeAsCopy(const FPCGMetadataDomain* InMetadataToCopy, const TArray<PCGMetadataEntryKey>* InOptionalEntriesToCopy = nullptr);
-
-	/** Initializes the metadata from a parent metadata by copy filtered attributes only to it
-	* @param InMetadataToCopy Metadata to copy from
-	* @param InFilteredAttributes Attributes to keep/exclude, can be empty.
-	* @param InFilterMode Filter to know if we should keep or exclude InFilteredAttributes.
-	* @param InOptionalEntriesToCopy Optional array that contains the keys to copy over. This array order will be respected, so it can also be used to re-order entries. Can be null.
-	*/
-	void InitializeAsCopyWithAttributeFilter(const FPCGMetadataDomain* InMetadataToCopy, const TSet<FName>& InFilteredAttributes, EPCGMetadataFilterMode InFilterMode = EPCGMetadataFilterMode::ExcludeAttributes, const TArray<PCGMetadataEntryKey>* InOptionalEntriesToCopy = nullptr, EPCGStringMatchingOperator InMatchOperator = EPCGStringMatchingOperator::Equal);
+	/** Initializes the metadata from a parent metadata by copy filtered attributes only to it */
+	void InitializeAsCopy(const FPCGMetadataDomainInitializeParams& InParams);
 
 	/** Creates missing attributes from another metadata if they are not currently present - note that this does not copy values */
-	bool AddAttributes(const FPCGMetadataDomain* InOther) { return AddAttributesFiltered(InOther, TSet<FName>()); }
+	bool AddAttributes(const FPCGMetadataDomain* InOther);
 
-	/**
-	 * Creates missing attributes from another metadata if they are not currently present - note that this does not copy values.
-	 * @param InOther The other metadata to obtain a list of attributes from.
-	 * @param InFilteredAttributes Optional list of attributes to exclude or include when adding the attributes.
-	 * @param InFilterMode Defines attribute filter operation.
-	 */
-	bool AddAttributesFiltered(const FPCGMetadataDomain* InOther, const TSet<FName>& InFilteredAttributes, EPCGMetadataFilterMode InFilterMode = EPCGMetadataFilterMode::ExcludeAttributes, EPCGStringMatchingOperator InMatchOperator = EPCGStringMatchingOperator::Equal);
+	/** Creates missing attributes from another metadata if they are not currently present - note that this does not copy values. */
+	bool AddAttributes(const FPCGMetadataDomainInitializeParams& InParams);
 
 	/** Creates missing attribute from another metadata if it is not currently present - note that this does not copy values */
 	bool AddAttribute(const FPCGMetadataDomain* InOther, FName AttributeName);
@@ -187,8 +195,11 @@ public:
 	/** Metadata chaining mechanism */
 	PCGMetadataEntryKey GetParentKey(PCGMetadataEntryKey LocalItemKey) const;
 
-	/** Metadata chaining mechanism for bulk version. Can provide a mask to only update only a subset of the passed keys. */
+	/** Metadata chaining mechanism for bulk version. Can provide a mask to update only a subset of the passed keys. */
 	void GetParentKeys(TArrayView<PCGMetadataEntryKey> LocalItemKeys, const TBitArray<>* Mask = nullptr) const;
+
+	/** Metadata chaining mechanism for bulk version. Can provide a mask to update only a subset of the passed keys. */
+	void GetParentKeysWithRange(TPCGValueRange<PCGMetadataEntryKey> LocalItemKeys, const TBitArray<>* Mask = nullptr) const;
 
 	/** Attributes operations */
 	void MergeAttributes(PCGMetadataEntryKey InKeyA, const FPCGMetadataDomain* InMetadataA, PCGMetadataEntryKey InKeyB, const FPCGMetadataDomain* InMetadataB, PCGMetadataEntryKey& OutKey, EPCGMetadataOp Op);

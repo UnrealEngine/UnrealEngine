@@ -16,6 +16,67 @@
 // UPCGMetadata
 ////////////////////////////
 
+template <typename Func>
+void UPCGMetadata::FindFixOrCreateDomainInitializeParams(const FPCGMetadataInitializeParams& InParams, const FPCGMetadataDomainID DomainID, const FPCGMetadataDomain& OtherMetadataDomain, Func&& InFunc)
+{
+	// Will look for the DomainID in the "Mapping" array (that is expected to be an array of tuple with the first element being a DomainID)
+	// If it finds it, it returns a pointer on the second element of the tuple, nullptr otherwise (like a Find function on a TMap)
+	auto FindForDomain = []<typename T>(const FPCGMetadataDomainID& DomainID, const TArray<TTuple<FPCGMetadataDomainID, T>>& Mapping) -> const T*
+	{
+		if (const auto* It = Mapping.FindByPredicate([&DomainID](const auto& Item) { return Item.template Get<0>() == DomainID;}))
+		{
+			return &It->template Get<1>();
+		}
+		else
+		{
+			return nullptr;
+		}
+	};
+
+	const FPCGMetadataDomainInitializeParams* Params = nullptr;
+	FPCGMetadataDomainInitializeParams TempParams{nullptr};
+	
+	Params = FindForDomain(DomainID, InParams.DomainInitializeParams);
+
+	// If we didn't find it, and it is the default domain, retry with default identifier.
+	if (!Params && InParams.Parent->DefaultDomain == DomainID)
+	{
+		Params = FindForDomain(PCGMetadataDomainID::Default, InParams.DomainInitializeParams);
+	}
+
+	// If we didn't find it, and domain ID is default, retry with the default domain.
+	if (!Params && DomainID.IsDefault())
+	{
+		Params = FindForDomain(InParams.Parent->DefaultDomain, InParams.DomainInitializeParams);
+	}
+
+	// Validate that the parenting is valid, if not update it
+	if (!Params || !Params->Parent || Params->Parent != &OtherMetadataDomain)
+	{
+		if (Params)
+		{
+			TempParams = *Params;
+			TempParams.Parent = &OtherMetadataDomain;
+		}
+		else
+		{
+			TempParams = FPCGMetadataDomainInitializeParams(&OtherMetadataDomain);
+		}
+		
+		Params = &TempParams;
+	}
+
+	// If we have a mapping for domains, find it there.
+	FPCGMetadataDomainID OtherDomain = DomainID;
+	if (const FPCGMetadataDomainID* It = FindForDomain(DomainID, InParams.DomainMapping))
+	{
+		OtherDomain = *It;
+	}
+
+	check(Params);
+	InFunc(FindOrCreateMetadataDomain(OtherDomain), *Params);
+}
+
 template <typename Func, typename ...Args>
 decltype(auto) UPCGMetadata::WithMetadataDomain(const FPCGMetadataDomainID& InMetadataDomainID, Func InFunc, Args&& ...InArgs)
 {
@@ -200,6 +261,54 @@ FPCGMetadataDomain* UPCGMetadata::CreateMetadataDomain_Unsafe(const FPCGMetadata
 	return MetadataDomains[InMetadataDomainID].Get();
 }
 
+FPCGMetadataInitializeParams::FPCGMetadataInitializeParams(const UPCGMetadata* InParent, const TArray<PCGMetadataEntryKey>* InOptionalEntriesToCopy)
+	: Parent(InParent)
+{
+	FPCGMetadataDomainInitializeParams& DefaultDomainParams = DomainInitializeParams.Emplace_GetRef(PCGMetadataDomainID::Default, FPCGMetadataDomainInitializeParams(InParent->GetConstDefaultMetadataDomain())).Get<1>();
+	if (InOptionalEntriesToCopy)
+	{
+		DefaultDomainParams.OptionalEntriesToCopy.Emplace(PCGValueRangeHelpers::MakeConstValueRange(*InOptionalEntriesToCopy));
+	}
+}
+
+FPCGMetadataInitializeParams::FPCGMetadataInitializeParams(const UPCGMetadata* InParent,
+	const TSet<FName>& InFilteredAttributes,
+	EPCGMetadataFilterMode InFilterMode,
+	EPCGStringMatchingOperator InMatchOperator,
+	const TArray<PCGMetadataEntryKey>* InOptionalEntriesToCopy)
+		: FPCGMetadataInitializeParams(InParent, InOptionalEntriesToCopy)
+{
+	// We added the default in the ctor just above. It will be the first element.
+	FPCGMetadataDomainInitializeParams& DefaultDomainParams = DomainInitializeParams[0].Get<1>();
+	DefaultDomainParams.FilterMode = InFilterMode;
+	DefaultDomainParams.MatchOperator = InMatchOperator;
+	if (!InFilteredAttributes.IsEmpty())
+	{
+		DefaultDomainParams.FilteredAttributes = InFilteredAttributes;
+	}
+}
+
+void FPCGMetadataInitializeParams::PopulateDomainInitializeParamsFromParent()
+{
+	if (!Parent)
+	{
+		return;
+	}
+
+	// -1 to remove the default
+	DomainInitializeParams.Empty(Parent->MetadataDomains.Num() - 1);
+
+	for (const auto& It : Parent->MetadataDomains)
+	{
+		if (It.Key.IsDefault() || !It.Value)
+		{
+			continue;
+		}
+		
+		DomainInitializeParams.Emplace(It.Key, FPCGMetadataDomainInitializeParams(It.Value.Get()));
+	}
+}
+
 UPCGMetadata::UPCGMetadata(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
@@ -313,6 +422,20 @@ void UPCGMetadata::Serialize(FArchive& InArchive)
 	}
 }
 
+void UPCGMetadata::K2_InitializeAsCopy(const UPCGMetadata* InMetadataToCopy, const TArray<int64>& InOptionalEntriesToCopy)
+{
+	return InitializeAsCopy(FPCGMetadataInitializeParams(InMetadataToCopy, !InOptionalEntriesToCopy.IsEmpty() ? &InOptionalEntriesToCopy : nullptr));
+}
+
+void UPCGMetadata::K2_InitializeAsCopyWithAttributeFilter(const UPCGMetadata* InMetadataToCopy,
+	const TSet<FName>& InFilteredAttributes,
+	const TArray<int64>& InOptionalEntriesToCopy,
+	EPCGMetadataFilterMode InFilterMode,
+	EPCGStringMatchingOperator InMatchOperator)
+{
+	return InitializeAsCopy(FPCGMetadataInitializeParams(InMetadataToCopy, InFilteredAttributes, InFilterMode, InMatchOperator, !InOptionalEntriesToCopy.IsEmpty() ? &InOptionalEntriesToCopy : nullptr));
+}
+
 void UPCGMetadata::AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGMetadata::AddToCrc);
@@ -341,72 +464,72 @@ void UPCGMetadata::AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const
 	}
 }
 
-void UPCGMetadata::Initialize(const UPCGMetadata* InParent, bool bAddAttributesFromParent, const TMap<FPCGMetadataDomainID, FPCGMetadataDomainID>& DomainMapping)
+void UPCGMetadata::Initialize(const UPCGMetadata* InParent)
 {
-	// If we are adding attributes from parent, then we use exclude filter with empty list so
-	// that all parameters added. Otherwise use include filter with empty list so none are added.
-	const EPCGMetadataFilterMode bFilter = bAddAttributesFromParent ? EPCGMetadataFilterMode::ExcludeAttributes : EPCGMetadataFilterMode::IncludeAttributes;
-	InitializeWithAttributeFilter(InParent, TSet<FPCGAttributeIdentifier>(), bFilter, EPCGStringMatchingOperator::Equal, DomainMapping);
+	Initialize(FPCGMetadataInitializeParams(InParent));
 }
 
-void UPCGMetadata::InitializeWithAttributeFilter(const UPCGMetadata* InParent, const TSet<FName>& InFilteredAttributes, EPCGMetadataFilterMode InFilterMode, EPCGStringMatchingOperator InMatchOperator)
+void UPCGMetadata::Initialize(const UPCGMetadata* InParent, bool bAddAttributesFromParent)
 {
-	return InitializeWithAttributeFilter(InParent, FPCGAttributeIdentifier::TransformNameSet(InFilteredAttributes), InFilterMode, InMatchOperator);
-}
-
-void UPCGMetadata::InitializeWithAttributeFilter(const UPCGMetadata* InParent, const TSet<FPCGAttributeIdentifier>& InFilteredAttributes, EPCGMetadataFilterMode InFilterMode, EPCGStringMatchingOperator InMatchOperator, const TMap<FPCGMetadataDomainID, FPCGMetadataDomainID>& DomainMapping)
-{
-	if (Parent)
-	{
-		// Already initialized; note that while that might be constructed as a warning, there are legit cases where this is correct
-		return;
-	}
-
-	if (InParent != this && InParent)
-	{
-		// If we have a domain mapping, we can't have "dynamic" domains
-		if (DomainMapping.IsEmpty())
-		{
-			SetupDomainsFromOtherMetadataIfNeeded(InParent);
-		}
-
-		Parent = InParent;
-		
-		TMap<FPCGMetadataDomainID, TSet<FName>> FilteredAttributeSplit = FPCGAttributeIdentifier::SplitByDomain(InFilteredAttributes);
-		
-		InParent->ForEachValidUniqueConstMetadataDomain([this, &FilteredAttributeSplit, InFilterMode, InMatchOperator, &DomainMapping](const FPCGMetadataDomainID& DomainID, const FPCGMetadataDomain& OtherMetadataDomain)
-		{
-			FPCGMetadataDomainID OtherDomain = DomainID;
-			if (const FPCGMetadataDomainID* MappedDomain = DomainMapping.Find(DomainID))
-			{
-				OtherDomain = *MappedDomain;
-			}
-
-			TSet<FName>* FilteredAttributesPtr = FilteredAttributeSplit.Find(DomainID);
-			FPCGMetadataDomain* CurrentMetadataDomain = FindOrCreateMetadataDomain(OtherDomain);
-			CurrentMetadataDomain->InitializeWithAttributeFilter(&OtherMetadataDomain, (FilteredAttributesPtr ? *FilteredAttributesPtr : TSet<FName>{}), InFilterMode, InMatchOperator);
-		});
-	}
-}
-
-void UPCGMetadata::InitializeAsCopy(const UPCGMetadata* InMetadataToCopy, const TArray<PCGMetadataEntryKey>* EntriesToCopy)
-{
-	InitializeAsCopyWithAttributeFilter(InMetadataToCopy, TSet<FName>(), EPCGMetadataFilterMode::ExcludeAttributes, EntriesToCopy);
-}
-
-void UPCGMetadata::InitializeAsCopyWithAttributeFilter(const UPCGMetadata* InMetadataToCopy, const TSet<FName>& InFilteredAttributes, EPCGMetadataFilterMode InFilterMode, const TArray<PCGMetadataEntryKey>* EntriesToCopy, EPCGStringMatchingOperator InMatchOperator)
-{
-	InitializeAsCopyWithAttributeFilter(InMetadataToCopy, FPCGAttributeIdentifier::TransformNameSet(InFilteredAttributes), InFilterMode, EntriesToCopy, InMatchOperator);
-}
-
-void UPCGMetadata::InitializeAsCopyWithAttributeFilter(const UPCGMetadata* InMetadataToCopy, const TSet<FPCGAttributeIdentifier>& InFilteredAttributes, EPCGMetadataFilterMode InFilterMode, const TArray<PCGMetadataEntryKey>* EntriesToCopy, EPCGStringMatchingOperator InMatchOperator)
-{
-	if (!InMetadataToCopy)
+	if (!InParent)
 	{
 		return;
 	}
 	
-	check(InMetadataToCopy);
+	// If we are adding attributes from parent, then we use exclude filter with empty list so
+	// that all parameters added. Otherwise use include filter with empty list so none are added.
+	const FPCGMetadataInitializeParams Params(InParent, TSet<FName>(), bAddAttributesFromParent ? EPCGMetadataFilterMode::ExcludeAttributes : EPCGMetadataFilterMode::IncludeAttributes);
+	Initialize(Params);
+}
+
+void UPCGMetadata::InitializeWithAttributeFilter(const UPCGMetadata* InParent, const TSet<FName>& InFilteredAttributes, EPCGMetadataFilterMode InFilterMode, EPCGStringMatchingOperator InMatchOperator)
+{
+	Initialize(FPCGMetadataInitializeParams(InParent, InFilteredAttributes, InFilterMode, InMatchOperator));
+}
+
+void UPCGMetadata::Initialize(const FPCGMetadataInitializeParams& InParams)
+{
+	if (Parent || InParams.Parent == this || !InParams.Parent)
+	{
+		// Already initialized, or invalid parent; note that while that might be constructed as a warning, there are legit cases where this is correct
+		return;
+	}
+	
+	// If we have a domain mapping, we can't have "dynamic" domains
+	if (InParams.DomainMapping.IsEmpty())
+	{
+		SetupDomainsFromOtherMetadataIfNeeded(InParams.Parent);
+	}
+
+	Parent = InParams.Parent;
+	
+	Parent->ForEachValidUniqueConstMetadataDomain([this, &InParams](const FPCGMetadataDomainID& DomainID, const FPCGMetadataDomain& OtherMetadataDomain)
+	{
+		auto InitializeFunc = [](FPCGMetadataDomain* CurrentMetadataDomain, const FPCGMetadataDomainInitializeParams& DomainParams)
+		{
+			CurrentMetadataDomain->Initialize(DomainParams);
+		};
+		
+		FindFixOrCreateDomainInitializeParams(InParams, DomainID, OtherMetadataDomain, std::move(InitializeFunc));
+	});
+}
+
+void UPCGMetadata::InitializeAsCopy(const UPCGMetadata* InMetadataToCopy, const TArray<PCGMetadataEntryKey>* EntriesToCopy)
+{
+	InitializeAsCopy(FPCGMetadataInitializeParams(InMetadataToCopy, EntriesToCopy));
+}
+
+void UPCGMetadata::InitializeAsCopyWithAttributeFilter(const UPCGMetadata* InMetadataToCopy, const TSet<FName>& InFilteredAttributes, EPCGMetadataFilterMode InFilterMode, const TArray<PCGMetadataEntryKey>* EntriesToCopy, EPCGStringMatchingOperator InMatchOperator)
+{
+	InitializeAsCopy(FPCGMetadataInitializeParams(InMetadataToCopy, InFilteredAttributes, InFilterMode, InMatchOperator, EntriesToCopy));
+}
+
+void UPCGMetadata::InitializeAsCopy(const FPCGMetadataInitializeParams& InParams)
+{
+	if (!InParams.Parent)
+	{
+		return;
+	}
 	
 	if (Parent)
 	{
@@ -418,56 +541,64 @@ void UPCGMetadata::InitializeAsCopyWithAttributeFilter(const UPCGMetadata* InMet
 	// But in case of partial copy, the parenting is not necessary.
 	bool bShouldParent = false;
 
-	SetupDomainsFromOtherMetadataIfNeeded(InMetadataToCopy);
+	SetupDomainsFromOtherMetadataIfNeeded(InParams.Parent);
 		
-	TMap<FPCGMetadataDomainID, TSet<FName>> FilteredAttributeSplit = FPCGAttributeIdentifier::SplitByDomain(InFilteredAttributes);
-	InMetadataToCopy->ForEachValidUniqueConstMetadataDomain([this, &FilteredAttributeSplit, InFilterMode, &EntriesToCopy, &bShouldParent, InMetadataToCopy, InMatchOperator](const FPCGMetadataDomainID& DomainID, const FPCGMetadataDomain& OtherMetadataDomain)
+	InParams.Parent->ForEachValidUniqueConstMetadataDomain([this, &bShouldParent, &InParams](const FPCGMetadataDomainID& DomainID, const FPCGMetadataDomain& OtherMetadataDomain)
 	{
-		TSet<FName>* FilteredAttributesPtr = FilteredAttributeSplit.Find(DomainID);
-		FPCGMetadataDomain* CurrentMetadataDomain = FindOrCreateMetadataDomain(DomainID);
-		CurrentMetadataDomain->InitializeAsCopyWithAttributeFilter(&OtherMetadataDomain, (FilteredAttributesPtr ? *FilteredAttributesPtr : TSet<FName>{}), InFilterMode, EntriesToCopy, InMatchOperator);
-
-		// We still validate that the parent was set correctly and it matches the metadata to copy.
-		if (CurrentMetadataDomain->Parent && CurrentMetadataDomain->Parent->TopMetadata == InMetadataToCopy)
+		auto InitializeFunc = [&bShouldParent, &InParams](FPCGMetadataDomain* CurrentMetadataDomain, const FPCGMetadataDomainInitializeParams& DomainParams)
 		{
-			bShouldParent = true;
-		}
+			CurrentMetadataDomain->InitializeAsCopy(DomainParams);
+
+			// We still validate that the parent was set correctly and it matches the metadata to copy.
+			if (CurrentMetadataDomain->Parent && CurrentMetadataDomain->Parent->TopMetadata == InParams.Parent)
+			{
+				bShouldParent = true;
+			}
+		};
+		
+		FindFixOrCreateDomainInitializeParams(InParams, DomainID, OtherMetadataDomain, std::move(InitializeFunc));
 	});
 
 	if (bShouldParent)
 	{
-		Parent = InMetadataToCopy;
-		OtherParents = InMetadataToCopy->OtherParents;
+		Parent = InParams.Parent;
+		OtherParents = InParams.Parent->OtherParents;
 	}
+}
+
+void UPCGMetadata::AddAttributes(const UPCGMetadata* InOther)
+{
+	AddAttributes(FPCGMetadataInitializeParams(InOther));
 }
 
 void UPCGMetadata::AddAttributesFiltered(const UPCGMetadata* InOther, const TSet<FName>& InFilteredAttributes, EPCGMetadataFilterMode InFilterMode, EPCGStringMatchingOperator InMatchOperator)
 {
-	AddAttributesFiltered(InOther, FPCGAttributeIdentifier::TransformNameSet(InFilteredAttributes), InFilterMode, InMatchOperator);
+	AddAttributes(FPCGMetadataInitializeParams(InOther, InFilteredAttributes, InFilterMode, InMatchOperator));
 }
 
-void UPCGMetadata::AddAttributesFiltered(const UPCGMetadata* InOther, const TSet<FPCGAttributeIdentifier>& InFilteredAttributes, EPCGMetadataFilterMode InFilterMode, EPCGStringMatchingOperator InMatchOperator)
+void UPCGMetadata::AddAttributes(const FPCGMetadataInitializeParams& InParams)
 {
-	if (!InOther)
+	if (!InParams.Parent)
 	{
 		return;
 	}
-	
-	TMap<FPCGMetadataDomainID, TSet<FName>> FilteredAttributeSplit = FPCGAttributeIdentifier::SplitByDomain(InFilteredAttributes);
 
-	InOther->ForEachValidUniqueConstMetadataDomain([this, &FilteredAttributeSplit, InFilterMode, InMatchOperator, InOther](const FPCGMetadataDomainID& DomainID, const FPCGMetadataDomain& OtherMetadataDomain)
+	bool bAddSucceeded = false;
+
+	InParams.Parent->ForEachValidUniqueConstMetadataDomain([this, &InParams, &bAddSucceeded](const FPCGMetadataDomainID& DomainID, const FPCGMetadataDomain& OtherMetadataDomain)
 	{
-		TSet<FName>* FilteredAttributesPtr = FilteredAttributeSplit.Find(DomainID);
-		FPCGMetadataDomain* CurrentMetadataDomain = FindOrCreateMetadataDomain(DomainID);
-				
-		if (CurrentMetadataDomain->AddAttributesFiltered(&OtherMetadataDomain, (FilteredAttributesPtr ? *FilteredAttributesPtr : TSet<FName>{}), InFilterMode, InMatchOperator))
+		auto InitializeFunc = [&bAddSucceeded](FPCGMetadataDomain* CurrentMetadataDomain, const FPCGMetadataDomainInitializeParams& DomainParams)
 		{
-			if (InOther != Parent)
-			{
-				OtherParents.Add(InOther);
-			}
-		}
+			bAddSucceeded |= CurrentMetadataDomain->AddAttributes(DomainParams);
+		};
+
+		FindFixOrCreateDomainInitializeParams(InParams, DomainID, OtherMetadataDomain, std::move(InitializeFunc));
 	});
+
+	if (bAddSucceeded && InParams.Parent != Parent)
+	{
+		OtherParents.Add(InParams.Parent);
+	}
 }
 
 void UPCGMetadata::BP_AddAttribute(const UPCGMetadata* InOther, FName AttributeName)

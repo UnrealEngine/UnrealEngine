@@ -15,10 +15,43 @@
 struct FPCGPoint;
 struct FPCGContext;
 
+// @todo_pcg: Support blueprint
+struct FPCGMetadataInitializeParams
+{
+	explicit FPCGMetadataInitializeParams(const UPCGMetadata* InParent)
+		: Parent(InParent)
+	{}
+
+	// Will create a new DomainInitializeParams with the Default metadata domain, to ease deprecation.
+	PCG_API explicit FPCGMetadataInitializeParams(const UPCGMetadata* InParent, const TArray<PCGMetadataEntryKey>* InOptionalEntriesToCopy);
+
+	// Will create a new DomainInitializeParams with the Default metadata domain, to ease deprecation.
+	PCG_API explicit FPCGMetadataInitializeParams(const UPCGMetadata* InParent,
+		const TSet<FName>& InFilteredAttributes,
+		EPCGMetadataFilterMode InFilterMode = EPCGMetadataFilterMode::ExcludeAttributes,
+		EPCGStringMatchingOperator InMatchOperator = EPCGStringMatchingOperator::Equal,
+		const TArray<PCGMetadataEntryKey>* InOptionalEntriesToCopy = nullptr);
+
+	PCG_API void PopulateDomainInitializeParamsFromParent();
+
+	/** Parent to initialize from */
+	const UPCGMetadata* Parent = nullptr;
+
+	/** Optional mapping for cross domain. In an array since we'll probably never have a lot of them. */
+	TArray<TTuple<FPCGMetadataDomainID, FPCGMetadataDomainID>> DomainMapping;
+
+	/**
+	 * Optional mapping for each domain initialization. In an array since we'll probably never have a lot of them.
+	 * If not set explicitly, it will use the default FPCGMetadataDomainInitializeParams, with the right parent.
+	 */
+	TArray<TTuple<FPCGMetadataDomainID, FPCGMetadataDomainInitializeParams>> DomainInitializeParams;
+};
+
 UCLASS(BlueprintType)
 class PCG_API UPCGMetadata : public UObject
 {
 	friend FPCGMetadataDomain;
+	friend FPCGMetadataInitializeParams;
 	
 	GENERATED_BODY()
 
@@ -40,10 +73,12 @@ public:
 
 	/** Initializes the metadata from a parent metadata, if any (can be null). Copies attributes and values. */
 	UFUNCTION(BlueprintCallable, Category = "PCG|Metadata")
-	void Initialize(const UPCGMetadata* InParent) { InitializeWithAttributeFilter(InParent, TSet<FPCGAttributeIdentifier>()); }
+	void Initialize(const UPCGMetadata* InParent);
 
 	/** Initializes the metadata from a parent metadata, if any (can be null) with the option to not add attributes from the parent. */
-	void Initialize(const UPCGMetadata* InParent, bool bAddAttributesFromParent, const TMap<FPCGMetadataDomainID, FPCGMetadataDomainID>& DomainMapping = {});
+	void Initialize(const UPCGMetadata* InParent, bool bAddAttributesFromParent);
+
+	void Initialize(const FPCGMetadataInitializeParams& InParams);
 
 	/**
 	 * Initializes the metadata from a parent metadata. Copies attributes and values.
@@ -54,28 +89,19 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "PCG|Metadata")
 	void InitializeWithAttributeFilter(const UPCGMetadata* InParent, const TSet<FName>& InFilteredAttributes, EPCGMetadataFilterMode InFilterMode = EPCGMetadataFilterMode::ExcludeAttributes, EPCGStringMatchingOperator InMatchOperator = EPCGStringMatchingOperator::Equal);
-	
-	void InitializeWithAttributeFilter(const UPCGMetadata* InParent, const TSet<FPCGAttributeIdentifier>& InFilteredAttributes, EPCGMetadataFilterMode InFilterMode = EPCGMetadataFilterMode::ExcludeAttributes, EPCGStringMatchingOperator InMatchOperator = EPCGStringMatchingOperator::Equal, const TMap<FPCGMetadataDomainID, FPCGMetadataDomainID>& DomainMapping = {});
 
-	/** Initializes the metadata from a parent metadata by copying all attributes to it.
-	* @param InMetadataToCopy        Metadata to copy from
-	* @param InOptionalEntriesToCopy Optional array that contains the keys to copy over. This array order will be respected, so it can also be used to re-order entries. Can be null.
-	*/
+	UE_DEPRECATED(5.6, "Use the FPCGMetadataInitializeParams version")
 	void InitializeAsCopy(const UPCGMetadata* InMetadataToCopy, const TArray<PCGMetadataEntryKey>* InOptionalEntriesToCopy = nullptr);
 
-	/** Initializes the metadata from a parent metadata by copy filtered attributes only to it
-	* @param InMetadataToCopy         Metadata to copy from
-	* @param InFilteredAttributes     Attributes to keep/exclude, can be empty.
-	* @param InFilterMode             Filter to know if we should keep or exclude InFilteredAttributes.
-	* @param InOptionalEntriesToCopy  Optional array that contains the keys to copy over. This array order will be respected, so it can also be used to re-order entries. Can be null.
-	* @param InMatchOperator          How to match the names for the filtering
-	*/
-	void InitializeAsCopyWithAttributeFilter(const UPCGMetadata* InMetadataToCopy, const TSet<FName>& InFilteredAttributes, EPCGMetadataFilterMode InFilterMode = EPCGMetadataFilterMode::ExcludeAttributes, const TArray<PCGMetadataEntryKey>* InOptionalEntriesToCopy = nullptr, EPCGStringMatchingOperator InMatchOperator = EPCGStringMatchingOperator::Equal);
-	void InitializeAsCopyWithAttributeFilter(const UPCGMetadata* InMetadataToCopy, const TSet<FPCGAttributeIdentifier>& InFilteredAttributes, EPCGMetadataFilterMode InFilterMode = EPCGMetadataFilterMode::ExcludeAttributes, const TArray<PCGMetadataEntryKey>* InOptionalEntriesToCopy = nullptr, EPCGStringMatchingOperator InMatchOperator = EPCGStringMatchingOperator::Equal);
+	/** Initializes the metadata from a parent metadata by copying all attributes to it. */
+	void InitializeAsCopy(const FPCGMetadataInitializeParams& InParams);
+
+	UE_DEPRECATED(5.6, "Use InitializeAsCopy with FPCGMetadataInitializeParams version")
+	void InitializeAsCopyWithAttributeFilter(const UPCGMetadata* InMetadataToCopy, const TSet<FName>& InFilteredAttributes, EPCGMetadataFilterMode InFilterMode = EPCGMetadataFilterMode::ExcludeAttributes, const TArray<PCGMetadataEntryKey>* InOptionalEntriesToCopy = nullptr, EPCGStringMatchingOperator InMatchOperator = EPCGStringMatchingOperator::Equal);	
 
 	/** Creates missing attributes from another metadata if they are not currently present - note that this does not copy values */
 	UFUNCTION(BlueprintCallable, Category = "PCG|Metadata")
-	void AddAttributes(const UPCGMetadata* InOther) { AddAttributesFiltered(InOther, TSet<FPCGAttributeIdentifier>()); }
+	void AddAttributes(const UPCGMetadata* InOther);
 
 	/**
 	 * Creates missing attributes from another metadata if they are not currently present - note that this does not copy values.
@@ -87,7 +113,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "PCG|Metadata")
 	void AddAttributesFiltered(const UPCGMetadata* InOther, const TSet<FName>& InFilteredAttributes, EPCGMetadataFilterMode InFilterMode = EPCGMetadataFilterMode::ExcludeAttributes, EPCGStringMatchingOperator InMatchOperator = EPCGStringMatchingOperator::Equal);
 
-	void AddAttributesFiltered(const UPCGMetadata* InOther, const TSet<FPCGAttributeIdentifier>& InFilteredAttributes, EPCGMetadataFilterMode InFilterMode = EPCGMetadataFilterMode::ExcludeAttributes, EPCGStringMatchingOperator InMatchOperator = EPCGStringMatchingOperator::Equal);
+	void AddAttributes(const FPCGMetadataInitializeParams& InParams);
 	
 	/** Creates missing attribute from another metadata if it is not currently present - note that this does not copy values */
 	UFUNCTION(BlueprintCallable, Category = "PCG|Metadata", meta = (DisplayName = "Add Attribute"))
@@ -377,7 +403,7 @@ public:
 	* @param InOptionalEntriesToCopy Optional array that contains the keys to copy over. This array order will be respected, so it can also be used to re-order entries. If empty, copy them all.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "PCG|Metadata", meta = (DisplayName = "Initialize As Copy", AutoCreateRefTerm = "InOptionalEntriesToCopy"))
-	void K2_InitializeAsCopy(const UPCGMetadata* InMetadataToCopy, const TArray<int64>& InOptionalEntriesToCopy) { return InitializeAsCopy(InMetadataToCopy, !InOptionalEntriesToCopy.IsEmpty() ? &InOptionalEntriesToCopy : nullptr); }
+	void K2_InitializeAsCopy(const UPCGMetadata* InMetadataToCopy, const TArray<int64>& InOptionalEntriesToCopy);
 
 	/** Initializes the metadata from a parent metadata by copy filtered attributes only to it
 	* @param InMetadataToCopy         Metadata to copy from
@@ -387,10 +413,7 @@ public:
 	* @param InMatchOperator          How to match the names for the filtering
 	*/
 	UFUNCTION(BlueprintCallable, Category = "PCG|Metadata", meta = (DisplayName = "Initialize As Copy With Attribute Filter", AutoCreateRefTerm = "InFilteredAttributes,InOptionalEntriesToCopy"))
-	void K2_InitializeAsCopyWithAttributeFilter(const UPCGMetadata* InMetadataToCopy, const TSet<FName>& InFilteredAttributes, const TArray<int64>& InOptionalEntriesToCopy, EPCGMetadataFilterMode InFilterMode = EPCGMetadataFilterMode::ExcludeAttributes, EPCGStringMatchingOperator InMatchOperator = EPCGStringMatchingOperator::Equal)
-	{
-		return InitializeAsCopyWithAttributeFilter(InMetadataToCopy, FPCGAttributeIdentifier::TransformNameSet(InFilteredAttributes), InFilterMode, !InOptionalEntriesToCopy.IsEmpty() ? &InOptionalEntriesToCopy : nullptr, InMatchOperator);
-	}
+	void K2_InitializeAsCopyWithAttributeFilter(const UPCGMetadata* InMetadataToCopy, const TSet<FName>& InFilteredAttributes, const TArray<int64>& InOptionalEntriesToCopy, EPCGMetadataFilterMode InFilterMode = EPCGMetadataFilterMode::ExcludeAttributes, EPCGStringMatchingOperator InMatchOperator = EPCGStringMatchingOperator::Equal);
 
 	/** Computes Crc from all attributes & keys from outer's data. */
 	void AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const;
@@ -426,6 +449,9 @@ private:
 
 	template <typename Func>
 	void ForEachValidUniqueMetadataDomain(Func InFunc);
+
+	template <typename Func>
+	void FindFixOrCreateDomainInitializeParams(const FPCGMetadataInitializeParams& InParams, const FPCGMetadataDomainID DomainID, const FPCGMetadataDomain& OtherMetadataDomain, Func&& InFunc);
 
 protected:
 	FPCGMetadataDomain* FindOrCreateMetadataDomain(const FPCGMetadataDomainID& InMetadataDomainID);

@@ -51,6 +51,9 @@ struct PCG_API FPCGInitializeFromDataParams
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Default)
 	bool bInheritSpatialData = true;
 
+	// Special boolean to be set to true when we duplicate data.
+	bool bIsDuplicatingData = false;
+
 	/** When initializing metadata from different types, can provide an extra mapping to know how to initialize metadata across domains. If empty, will match with the same domains. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Default)
 	TMap<FPCGMetadataDomainID, FPCGMetadataDomainID> DomainMapping;

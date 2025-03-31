@@ -151,7 +151,7 @@ UPCGParamData* UPCGParamData::DuplicateData(FPCGContext* Context, bool bInitiali
 	if (bInitializeMetadata)
 	{
 		check(NewParamData && NewParamData->Metadata);
-		NewParamData->Metadata->InitializeAsCopy(Metadata);
+		NewParamData->Metadata->InitializeAsCopy(FPCGMetadataInitializeParams(Metadata));
 	}
 
 	return NewParamData;

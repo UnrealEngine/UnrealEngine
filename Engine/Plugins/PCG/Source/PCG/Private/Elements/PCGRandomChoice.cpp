@@ -49,7 +49,7 @@ namespace PCGRandomChoice
 		TArray<PCGMetadataEntryKey> SelectedEntries;
 		Algo::Transform(InIndexes, SelectedEntries, [](int32 In) -> PCGMetadataEntryKey { return In; });
 
-		OutParamData->Metadata->InitializeAsCopy(InParamData->Metadata, &SelectedEntries);
+		OutParamData->Metadata->InitializeAsCopy(FPCGMetadataInitializeParams(InParamData->Metadata, &SelectedEntries));
 
 		return OutParamData;
 	}

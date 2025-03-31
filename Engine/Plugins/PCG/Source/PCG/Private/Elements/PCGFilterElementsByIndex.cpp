@@ -365,7 +365,7 @@ bool FPCGFilterElementsByIndexElement::ExecuteInternal(FPCGContext* InContext) c
 
 			UPCGMetadata* InFilterMetadata = InFilterParamData->Metadata;
 			check(InFilterMetadata);
-			InFilterMetadata->InitializeAsCopy(InputMetadata, &InEntryKeys);
+			InFilterMetadata->InitializeAsCopy(FPCGMetadataInitializeParams(InputMetadata, &InEntryKeys));
 
 			if (Settings->bOutputDiscardedElements)
 			{
@@ -373,7 +373,7 @@ bool FPCGFilterElementsByIndexElement::ExecuteInternal(FPCGContext* InContext) c
 				UPCGMetadata* OutFilterMetadata = OutFilterParamData->Metadata;
 				check(OutFilterMetadata);
 				AddNewOutput(OutFilterParamData, Constants::OutFilterOutputPinLabel);
-				OutFilterMetadata->InitializeAsCopy(InputMetadata, &OutEntryKeys);
+				OutFilterMetadata->InitializeAsCopy(FPCGMetadataInitializeParams(InputMetadata, &OutEntryKeys));
 			}
 		}
 		else

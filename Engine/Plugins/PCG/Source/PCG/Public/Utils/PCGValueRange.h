@@ -8,6 +8,8 @@
 
 #include "HAL/PlatformString.h" // for INT64_FMT
 
+struct PCGValueRangeHelpers;
+
 /*
 * TPCGValueRange is used to represent a list of InNumElements values but those
 * values are provided by an underlying TStridedView which can have a different number of values.
@@ -40,6 +42,8 @@
 template<typename ElementType, typename ViewType = TStridedView<ElementType>>
 class TPCGValueRange
 {
+	friend PCGValueRangeHelpers;
+
 public:
 	using SizeType = typename ViewType::SizeType;
 	using NonConstElementType = std::remove_const_t<ElementType>;
@@ -175,3 +179,55 @@ private:
 };
 
 template<typename ElementType> using TConstPCGValueRange = TPCGValueRange<const ElementType, TConstStridedView<ElementType>>;
+
+struct PCGValueRangeHelpers
+{
+	// Not instantiatable
+	~PCGValueRangeHelpers() = delete;
+	
+	/** For Array views */
+	template<typename ElementType>
+	static TPCGValueRange<ElementType> MakeValueRange(TArrayView<ElementType> InView)
+	{
+		return TPCGValueRange<ElementType>(MakeStridedView(InView));
+	}
+
+	template<typename ElementType>
+	static TConstPCGValueRange<ElementType> MakeConstValueRange(TArrayView<const ElementType> InView)
+	{
+		return TConstPCGValueRange<ElementType>(MakeConstStridedView(InView));
+	}
+
+	/** For Array */
+	template<typename ElementType, typename ...Args>
+	static TPCGValueRange<ElementType> MakeValueRange(const TArray<ElementType, Args...>& InArray)
+	{
+		return TPCGValueRange<ElementType>(MakeStridedView(InArray));
+	}
+
+	template<typename ElementType, typename ...Args>
+	static TConstPCGValueRange<ElementType> MakeConstValueRange(const TArray<const ElementType, Args...>& InArray)
+	{
+		return TConstPCGValueRange<ElementType>(MakeConstStridedView(InArray));
+	}
+
+	template<typename ElementType, typename ...Args>
+	static TConstPCGValueRange<ElementType> MakeConstValueRange(const TArray<ElementType, Args...>& InArray)
+	{
+		return TConstPCGValueRange<ElementType>(MakeConstStridedView(InArray));
+	}
+
+	/** For TPCGValueRange */
+	template<typename ElementType>
+	static TConstPCGValueRange<ElementType> MakeConstValueRange(TPCGValueRange<ElementType> InView)
+	{
+		return TConstPCGValueRange<ElementType>(MakeConstStridedView(InView.ElementView.GetStride(), &InView.ElementView.GetUnsafe(0), InView.Num()));
+	}
+
+	// Const -> Non-const, use it at your own risk.
+	template<typename ElementType>
+	static TPCGValueRange<ElementType> MakeValueRange_Unsafe(TConstPCGValueRange<ElementType> InView)
+	{
+		return TPCGValueRange<ElementType>(MakeStridedView(InView.ElementView.GetStride(), const_cast<ElementType*>(&InView.ElementView.GetUnsafe(0)), InView.Num()));
+	}
+};
