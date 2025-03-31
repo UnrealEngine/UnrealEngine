@@ -464,9 +464,6 @@ namespace Audio
 			int32 CurrentFrameIndex;
 			int64 NumFramesPlayed;
 
-			// The number of frames to wait before starting the source
-			double StartTime;
-
 			TArray<FMixerSourceSubmixSend> SubmixSends;
 
 			// What audio bus Id this source is sonfiying, if it is a source bus. This is INDEX_NONE for sources which are not source buses.
