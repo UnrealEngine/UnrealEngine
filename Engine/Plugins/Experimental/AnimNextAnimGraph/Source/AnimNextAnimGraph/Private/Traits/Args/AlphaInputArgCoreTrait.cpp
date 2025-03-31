@@ -108,8 +108,6 @@ void FAlphaInputArgCoreTrait::OnBecomeRelevant(FUpdateTraversalContext& Context,
 
 void FAlphaInputArgCoreTrait::PreUpdate(FUpdateTraversalContext& Context, const TTraitBinding<IUpdate>& Binding, const FTraitUpdateState& TraitState) const
 {
-	IUpdate::PreUpdate(Context, Binding, TraitState);
-
 	const FSharedData* SharedData = Binding.GetSharedData<FSharedData>();
 	FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
 
@@ -122,6 +120,8 @@ void FAlphaInputArgCoreTrait::PreUpdate(FUpdateTraversalContext& Context, const 
 		, IN OUT InstanceData->AlphaBoolBlend
 		, SharedData->GetbAlphaBoolEnabled(Binding)
 		, TraitState.GetDeltaTime());
+
+	IUpdate::PreUpdate(Context, Binding, TraitState);
 }
 
 FAlphaInputTraitArgs FAlphaInputArgCoreTrait::Get(const FExecutionContext& Context, const TTraitBinding<IAlphaInputArgs>& Binding) const

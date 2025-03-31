@@ -42,11 +42,11 @@ void FCurveAlphaInputArgTrait::OnBecomeRelevant(FUpdateTraversalContext& Context
 
 void FCurveAlphaInputArgTrait::PreUpdate(FUpdateTraversalContext& Context, const TTraitBinding<IUpdate>& Binding, const FTraitUpdateState& TraitState) const
 {
-	IUpdate::PreUpdate(Context, Binding, TraitState);
-
 	FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
 
 	InstanceData->DeltaTime = TraitState.GetDeltaTime();
+
+	IUpdate::PreUpdate(Context, Binding, TraitState);
 }
 
 FAlphaInputTraitArgs FCurveAlphaInputArgTrait::Get(const FExecutionContext& Context, const TTraitBinding<IAlphaInputArgs>& Binding) const

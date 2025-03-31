@@ -46,12 +46,12 @@ void FFloatAlphaInputArgTrait::OnBecomeRelevant(FUpdateTraversalContext& Context
 
 void FFloatAlphaInputArgTrait::PreUpdate(FUpdateTraversalContext& Context, const TTraitBinding<IUpdate>& Binding, const FTraitUpdateState& TraitState) const
 {
-	IUpdate::PreUpdate(Context, Binding, TraitState);
-
 	const FSharedData* SharedData = Binding.GetSharedData<FSharedData>();
 	FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
 
 	InstanceData->ComputedAlphaValue = AlphaInput::ComputeAlphaValueForFloat(IN OUT InstanceData->AlphaScaleBiasClamp, SharedData->AlphaScaleBias, SharedData->GetAlpha(Binding), TraitState.GetDeltaTime());
+	
+	IUpdate::PreUpdate(Context, Binding, TraitState);
 }
 
 FAlphaInputTraitArgs FFloatAlphaInputArgTrait::Get(const FExecutionContext& Context, const TTraitBinding<IAlphaInputArgs>& Binding) const
