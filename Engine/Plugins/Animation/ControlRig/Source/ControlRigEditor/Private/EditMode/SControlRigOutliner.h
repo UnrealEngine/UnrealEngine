@@ -219,6 +219,7 @@ public:
 	TSharedRef<ITableRow> MakeTableRowWidget(TSharedPtr<FMultiRigTreeElement> InItem, const TSharedRef<STableViewBase>& OwnerTable, bool bPinned);
 	void HandleGetChildrenForTree(TSharedPtr<FMultiRigTreeElement> InItem, TArray<TSharedPtr<FMultiRigTreeElement>>& OutChildren);
 	TSharedPtr<FMultiRigTreeElement> FindElement(const FMultiRigData& InData);
+	void HandleMouseClicked(TSharedPtr<FMultiRigTreeElement> InElement);
 
 	TArray<FMultiRigData> GetSelectedData() const;
 	const TArray<TSharedPtr<FMultiRigTreeElement>>& GetRootElements() const { return RootElements; }
