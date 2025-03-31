@@ -12,7 +12,7 @@ public class libcurl : ModuleRules
 		PublicDefinitions.Add("WITH_LIBCURL=1");
 		PublicDefinitions.Add("CURL_STATICLIB=1");
 
-		string LibCurlPath = Target.UEThirdPartySourceDirectory + "libcurl/8.12.1/";
+		string LibCurlPath = Target.UEThirdPartySourceDirectory + "libcurl/8.4.0/";
 		PublicSystemIncludePaths.Add(Path.Combine(LibCurlPath, "include"));
 
 		if (Target.IsInPlatformGroup(UnrealPlatformGroup.Unix))
