@@ -19,6 +19,7 @@
 #include "AssetRegistry/AssetData.h"
 #endif // WITH_EDITOR
 
+#include "Logging/TokenizedMessage.h"
 #include "PropertyBindingBindableStructDescriptor.h"
 #include "PropertyBindingDataView.h"
 #include "PropertyBindingTypes.h"
