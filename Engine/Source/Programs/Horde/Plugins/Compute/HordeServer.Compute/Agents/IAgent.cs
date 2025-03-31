@@ -404,10 +404,17 @@ namespace HordeServer.Agents
 		/// <returns>Identifier for the tool that the agent should be using</returns>
 		public static ToolId GetSoftwareToolId(this IAgent agent, ComputeConfig computeConfig)
 		{
-			ToolId toolId = AgentToolId;
-
-			if (agent.IsSelfContained())
+			ToolId result = AgentToolId;
+			
+			string? reportedToolId = agent.GetToolId();
+			if (reportedToolId != null)
 			{
+				result = new ToolId(reportedToolId);
+			}
+			else if (agent.IsSelfContained())
+			{
+				// Let reported tool ID take precedence, this self-contained path and reporting should be deprecated in favor of that 
+				
 				// Skip support for condition-based software configs below by returning early when self-contained
 				// Getting this wrong can lead to a self-contained agent getting non-self-contained updates and vice versa.
 				return agent.GetOsFamily() switch
@@ -423,11 +430,11 @@ namespace HordeServer.Agents
 			{
 				if (softwareConfig.Condition != null && agent.SatisfiesCondition(softwareConfig.Condition))
 				{
-					toolId = softwareConfig.ToolId;
+					result = softwareConfig.ToolId;
 					break;
 				}
 			}
-			return toolId;
+			return result;
 		}
 
 		/// <summary>
@@ -459,6 +466,16 @@ namespace HordeServer.Agents
 		{
 			List<string> values = agent.GetPropertyValues(KnownPropertyNames.SelfContained).ToList();
 			return values.Count > 0 && values[0].Equals("true", StringComparison.OrdinalIgnoreCase);
+		}
+		
+		/// <summary>
+		/// Get optional tool ID as reported by agent
+		/// <see cref="KnownPropertyNames.ToolId" />
+		/// </summary>
+		public static string? GetToolId(this IAgent agent)
+		{
+			List<string> values = agent.GetPropertyValues(KnownPropertyNames.ToolId).ToList();
+			return values.Count > 0 ? values[0] : null;
 		}
 
 		/// <summary>

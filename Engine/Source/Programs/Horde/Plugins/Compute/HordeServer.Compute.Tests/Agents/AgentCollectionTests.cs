@@ -11,6 +11,7 @@ using HordeCommon.Rpc;
 using HordeCommon.Rpc.Messages;
 using HordeServer.Agents;
 using System.Security.Cryptography;
+using EpicGames.Horde.Tools;
 using Google.Protobuf;
 
 namespace HordeServer.Tests.Agents;
@@ -341,6 +342,24 @@ public class AgentCollectionTests : ComputeTestSetup
 		Assert.AreEqual(2, leases.Length);
 		Assert.IsTrue(leases.Contains(_leaseWithParent3.Id));
 		Assert.IsTrue(leases.Contains(_leaseWithParent4.Id));
+	}
+	
+	public static IEnumerable<object?[]> GetSoftwareToolIdTestData()
+	{
+		yield return [ null, null, AgentExtensions.AgentToolId.ToString() ];
+		yield return [ "my-tool", null, "my-tool" ];
+		yield return [ "my-tool", new AgentSoftwareConfig { ToolId = new ToolId("other-tool"), Condition = "" }, "other-tool" ];
+		yield return [ null, new AgentSoftwareConfig { ToolId = new ToolId("other-tool"), Condition = "" }, "other-tool" ];
+	}
+	
+	[TestMethod]
+	[DynamicData(nameof(GetSoftwareToolIdTestData), DynamicDataSourceType.Method)]
+	public async Task GetSoftwareToolIdAsync(string? reportedToolId, AgentSoftwareConfig? softwareConfig, string? expectedToolId)
+	{
+		List<string> props = reportedToolId != null ? [$"{KnownPropertyNames.ToolId}={reportedToolId}"] : [];
+		IAgent? agent = await _agent.TryCreateSessionAsync(new CreateSessionOptions(new RpcAgentCapabilities(props), Array.Empty<PoolId>(), "foo"));
+		ToolId actual = agent!.GetSoftwareToolId(new ComputeConfig() { Software = softwareConfig != null ? [softwareConfig] : [] });
+		Assert.AreEqual(expectedToolId, actual.ToString());
 	}
 
 	private async Task UpdateAgentAsync()
