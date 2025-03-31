@@ -456,6 +456,13 @@ void UPCGProjectionData::InitializeOtherMetadataInternal(const FPCGInitializeFro
 {
 	check(InParams.bInheritMetadata);
 	check(MetadataToInitialize);
+
+	// Duplicate data case, call the spatial base method
+	if (InParams.bIsDuplicatingData)
+	{
+		UPCGSpatialData::InitializeOtherMetadataInternal(InParams, MetadataToInitialize);
+		return;
+	}
 	
 	if (Source)
 	{

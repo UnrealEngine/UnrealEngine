@@ -350,6 +350,13 @@ void UPCGIntersectionData::InitializeOtherMetadataInternal(const FPCGInitializeF
 	check(GetA());
 	check(GetB());
 
+	// Duplicate data case, call the spatial base method
+	if (InParams.bIsDuplicatingData)
+	{
+		UPCGSpatialData::InitializeOtherMetadataInternal(InParams, MetadataToInitialize);
+		return;
+	}
+
 	// In the case of the intersection, we initialize the data from either A or B, depending on the dimension, not the intersection itself. The intersection will add its own
 	// attributes afterward.
 	FPCGInitializeFromDataParams ParamsCopy = InParams;

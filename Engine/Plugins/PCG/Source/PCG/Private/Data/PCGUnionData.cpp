@@ -575,6 +575,13 @@ void UPCGUnionData::InitializeOtherMetadataInternal(const FPCGInitializeFromData
 	check(InParams.bInheritMetadata);
 	check(MetadataToInitialize);
 
+	// Duplicate data case, call the spatial base method
+	if (InParams.bIsDuplicatingData)
+	{
+		UPCGSpatialData::InitializeOtherMetadataInternal(InParams, MetadataToInitialize);
+		return;
+	}
+
 	// In the case of the Union, we initialize the data from all the sources. The union will add its own
 	// attributes afterward.
 	FPCGInitializeFromDataParams CopyParams = InParams;

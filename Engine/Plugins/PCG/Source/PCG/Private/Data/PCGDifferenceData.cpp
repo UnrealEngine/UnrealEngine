@@ -395,6 +395,13 @@ void UPCGDifferenceData::InitializeOtherMetadataInternal(const FPCGInitializeFro
 	check(InParams.bInheritMetadata);
 	check(MetadataToInitialize);
 
+	// Duplicate data case, call the spatial base method
+	if (InParams.bIsDuplicatingData)
+	{
+		UPCGSpatialData::InitializeOtherMetadataInternal(InParams, MetadataToInitialize);
+		return;
+	}
+
 	// In the case of the difference, we initialize the data from the source, not the difference itself. The difference will add its own
 	// attributes afterward.
 	if (Source)
