@@ -4341,47 +4341,6 @@ FGuid FEdModeLandscape::GetCurrentLayerGuid() const
 	return CurrentLayer ? CurrentLayer->Guid : FGuid();
 }
 
-bool FEdModeLandscape::NeedToFillEmptyMaterialLayers() const
-{
-	if (!CurrentToolTarget.LandscapeInfo.IsValid() || !CurrentToolTarget.LandscapeInfo->LandscapeActor.IsValid())
-	{
-		return false;
-	}
-
-	bool bCanFill = true;
-
-	CurrentToolTarget.LandscapeInfo->ForEachLandscapeProxy([&](ALandscapeProxy* Proxy)
-	{
-		ALandscape* Landscape = Proxy->GetLandscapeActor();
-
-		if (Landscape != nullptr)
-		{
-			for (const FLandscapeLayer& Layer : Landscape->GetLayers())
-			{
-				for (ULandscapeComponent* Component : Proxy->LandscapeComponents)
-				{
-					const FLandscapeLayerComponentData* LayerComponentData = Component->GetLayerData(Layer.Guid);
-
-					if (LayerComponentData != nullptr)
-					{
-						for (const FWeightmapLayerAllocationInfo& Alloc : LayerComponentData->WeightmapData.LayerAllocations)
-						{
-							if (Alloc.LayerInfo != nullptr)
-							{
-								bCanFill = false;
-								return false;
-							}
-						}
-					}
-				}
-			}
-		}
-		return true;
-	});	
-
-	return bCanFill;
-}
-
 void FEdModeLandscape::UpdateBrushList()
 {
 	BrushList.Empty();

@@ -618,7 +618,6 @@ public:
 	
 	void DuplicateBrush(class ALandscapeBlueprintBrushBase* InBrush);
 
-	bool NeedToFillEmptyMaterialLayers() const;
 	void RequestLayersContentUpdate(ELandscapeLayerUpdateMode InUpdateMode);
 	void RequestLayersContentUpdateForceAll(ELandscapeLayerUpdateMode InUpdateMode = ELandscapeLayerUpdateMode::Update_All);
 

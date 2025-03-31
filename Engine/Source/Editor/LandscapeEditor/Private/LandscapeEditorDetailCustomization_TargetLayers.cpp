@@ -1716,30 +1716,6 @@ void FLandscapeEditorCustomNodeBuilder_TargetLayers::OnFillLayer(const TSharedRe
 	}
 }
 
-void FLandscapeEditorCustomNodeBuilder_TargetLayers::FillEmptyLayers(ULandscapeInfo* LandscapeInfo, ULandscapeLayerInfoObject* LandscapeInfoObject)
-{
-	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
-	if (LandscapeEdMode)
-	{
-		FLandscapeEditDataInterface LandscapeEdit(LandscapeInfo);
-
-		if (LandscapeEdMode->CanHaveLandscapeLayersContent())
-		{
-			if (LandscapeEdMode->NeedToFillEmptyMaterialLayers())
-			{
-				FScopedSetLandscapeEditingLayer Scope(LandscapeEdMode->GetLandscape(), LandscapeEdMode->GetCurrentLayerGuid());
-				LandscapeEdit.FillEmptyLayers(LandscapeInfoObject);
-			}
-		}
-		else
-		{
-			LandscapeEdit.FillEmptyLayers(LandscapeInfoObject);
-		}
-	}
-
-}
-
-
 void FLandscapeEditorCustomNodeBuilder_TargetLayers::OnClearLayer(const TSharedRef<FLandscapeTargetListInfo> Target)
 {
 	FScopedTransaction Transaction(LOCTEXT("Undo_ClearLayer", "Clearing Landscape Layer"));
@@ -1833,8 +1809,6 @@ void FLandscapeEditorCustomNodeBuilder_TargetLayers::OnTargetLayerSetObject(cons
 				LandscapeEdMode->SetCurrentTargetLayer(Target->LayerName, SelectedLayerInfo);
 				LandscapeEdMode->UpdateTargetList();
 			}
-
-			FillEmptyLayers(LandscapeInfo, SelectedLayerInfo);
 		}
 		else
 		{
@@ -1961,8 +1935,6 @@ void FLandscapeEditorCustomNodeBuilder_TargetLayers::CreateTargetLayerInfoAsset(
 
 		ALandscape* LandscapeActor = Target->LandscapeInfo->LandscapeActor.Get();
 		LandscapeActor->UpdateTargetLayer(FName(LayerName), FLandscapeTargetLayerSettings(LayerInfo));
-
-		FillEmptyLayers(LandscapeInfo, LayerInfo);
 
 		LandscapeEdMode->UpdateTargetList();
 	}
