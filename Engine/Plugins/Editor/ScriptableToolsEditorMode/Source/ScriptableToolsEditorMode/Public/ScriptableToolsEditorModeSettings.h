@@ -35,7 +35,7 @@ public:
 
 	/** If true, Tool buttons will always be shown when in a Tool. By default they will be hidden. */
 	UPROPERTY(config, EditAnywhere, Category = "Scriptable Tools Mode|UI Customization")
-	bool bAlwaysShowToolButtons = false;
+	bool bAlwaysShowToolButtons = true;
 
 	bool RegisterAllTools() const {	return ToolRegistrationFilters.GetGroups().IsEmpty(); }
 
