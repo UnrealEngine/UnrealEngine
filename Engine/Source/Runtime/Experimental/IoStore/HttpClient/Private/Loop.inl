@@ -1559,6 +1559,8 @@ FRequest FEventLoop::Request(
 
 	Buffer.Fix();
 
+	Activity_SetScore(Activity, Params->ContentEstKiB);
+
 	memcpy(HostNamePtr, HostName.GetData(), HostNameLength);
 	HostNamePtr[HostNameLength] = '\0';
 	new (Host) FHost({
@@ -1590,6 +1592,9 @@ FRequest FEventLoop::Request(
 	Activity->IsKeepAlive = 1;
 	Activity->bFollow30x = (Params->bAutoRedirect == true);
 	Activity->bAllowChunked = (Params->bAllowChunked == true);
+	Activity->LengthScore = 0;
+
+	Activity_SetScore(Activity, Params->ContentEstKiB);
 
 	return Impl->Request(Method, Path, Activity);
 }
