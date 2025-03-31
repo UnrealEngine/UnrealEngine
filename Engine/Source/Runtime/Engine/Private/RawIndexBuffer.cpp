@@ -491,15 +491,18 @@ FBufferRHIRef FRawStaticIndexBuffer16or32Interface::CreateRHIIndexBufferInternal
 		.SetOwnerName(InOwnerName)
 		.SetInitialState(ERHIAccess::VertexOrIndexBuffer | ERHIAccess::SRVMask);
 
-	if (!CreateDesc.IsNull() && bNeedSRV)
+	if (!CreateDesc.IsNull())
 	{
-		// EBufferUsageFlags::ShaderResource is needed for SkinCache RecomputeSkinTangents
-		CreateDesc.AddUsage(EBufferUsageFlags::ShaderResource);
-	}
+		if (bNeedSRV)
+		{
+			// EBufferUsageFlags::ShaderResource is needed for SkinCache RecomputeSkinTangents
+			CreateDesc.AddUsage(EBufferUsageFlags::ShaderResource);
+		}
 
-	if (ResourceArray)
-	{
-		CreateDesc.SetInitActionResourceArray(ResourceArray);
+		if (ResourceArray)
+		{
+			CreateDesc.SetInitActionResourceArray(ResourceArray);
+		}
 	}
 
 	return RHICmdList.CreateBuffer(CreateDesc);

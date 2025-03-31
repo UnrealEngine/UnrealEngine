@@ -218,8 +218,14 @@ FRHIBufferInitializer FOpenGLDynamicRHI::RHICreateBufferInitializer(FRHICommandL
 
 	const GLenum BufferType = GetNewBufferType(CreateDesc);
 
+	if (CreateDesc.IsNull())
+	{
+		FOpenGLBuffer* Buffer = new FOpenGLBuffer(&RHICmdList, BufferType, CreateDesc, nullptr);
+		return UE::RHICore::FDefaultBufferInitializer(RHICmdList, Buffer);
+	}
+
 	const void* InitialData = nullptr;
-	if (CreateDesc.InitAction == ERHIBufferInitAction::ResourceArray && !CreateDesc.IsNull())
+	if (CreateDesc.InitAction == ERHIBufferInitAction::ResourceArray)
 	{
 		// TODO: move this initialization code path into this method
 		InitialData = CreateDesc.InitialData->GetResourceData();
@@ -233,7 +239,7 @@ FRHIBufferInitializer FOpenGLDynamicRHI::RHICreateBufferInitializer(FRHICommandL
 		CreateDesc.InitialData->Discard();
 	}
 
-	if (CreateDesc.IsNull() || CreateDesc.InitAction == ERHIBufferInitAction::ResourceArray || CreateDesc.InitAction == ERHIBufferInitAction::Default)
+	if (CreateDesc.InitAction == ERHIBufferInitAction::ResourceArray || CreateDesc.InitAction == ERHIBufferInitAction::Default)
 	{
 		return UE::RHICore::FDefaultBufferInitializer(RHICmdList, Buffer);
 	}
