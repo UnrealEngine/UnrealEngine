@@ -70,28 +70,6 @@ void FAnimNode_MotionMatching::Initialize_AnyThread(const FAnimationInitializeCo
 	MotionMatchingState.Reset();
 }
 
-void FAnimNode_MotionMatching::Evaluate_AnyThread(FPoseContext& Output)
-{
-	DECLARE_SCOPE_HIERARCHICAL_COUNTER_ANIMNODE(Evaluate_AnyThread);
-	ANIM_MT_SCOPE_CYCLE_COUNTER_VERBOSE(MotionMatching, !IsInGameThread());
-
-	using namespace UE::PoseSearch;
-
-	FAnimNode_BlendStack_Standalone::Evaluate_AnyThread(Output);
-
-	const UE::Anim::IAnimRootMotionProvider* RootMotionProvider = UE::Anim::IAnimRootMotionProvider::Get();
-	FTransform RootMotionTransformDelta;
-	if (RootMotionProvider && RootMotionProvider->HasRootMotion(Output.CustomAttributes))
-	{
-		RootMotionProvider->ExtractRootMotion(Output.CustomAttributes, RootMotionTransformDelta);
-	}
-	else
-	{
-		RootMotionTransformDelta = FTransform::Identity;
-		RootMotionProvider = nullptr;
-	}
-}
-
 void FAnimNode_MotionMatching::UpdateAssetPlayer(const FAnimationUpdateContext& Context)
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_ANIMNODE(UpdateAssetPlayer);
