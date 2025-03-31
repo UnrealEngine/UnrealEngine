@@ -511,7 +511,7 @@ namespace uba
 			entry.memoryOffset = reader.Read7BitEncoded();
 		}
 
-		struct ModuleEntry { u64 start; u64 size; TString name; bool handled; };
+		struct ModuleEntry { u64 start; u64 size; TString name; bool handled; UnorderedMap<u64, TString> symbols; };
 		u64 moduleCount = reader.Read7BitEncoded();
 		Vector<ModuleEntry> modules(moduleCount);
 		for (auto& mod : modules)
@@ -613,78 +613,102 @@ namespace uba
 			out.Appendf(TC("%s: +0x%llx"), mod.name.c_str(), entry.memoryOffset);
 		}
 #else
+		for (auto& mod : modules)
+		{
+			if (mod.handled)
+				continue;
+			if (mod.name.empty())
+				mod.name = executable;
+			StringBuffer<128> name(mod.name);
+			if (auto lastSlash = name.Last(PathSeparator))
+				name.Clear().Append(lastSlash + 1);
+			for (auto it=searchPaths; it->count; ++it)
+			{
+				struct stat attr;
+				StringBuffer<512> buf;
+				buf.Clear().Append(*it).EnsureEndsWithSlash().Append(name);
+				if (stat(buf.data, &attr) == -1)
+					continue;
+				mod.name = buf.data;
+				break;
+			}
+			mod.handled  = true;
+		}
+
+		for (u64 i=0; i!=modules.size(); ++i)
+		{
+			auto& mod = modules[i];
+			StringBuffer<1024> cmd;
+			#if PLATFORM_LINUX
+			cmd.Append("addr2line");
+			#else
+			cmd.Appendf("atos -o %s --offset", mod.name.c_str());
+			#endif
+			Vector<u64> memoryOffsets;
+			for (auto& entry : entries)
+				if (entry.moduleIndex == i)
+				{
+					cmd.Appendf(" 0x%x", entry.memoryOffset);
+					memoryOffsets.push_back(entry.memoryOffset);
+				}
+			#if PLATFORM_LINUX
+			cmd.Append(" -f -C -p -e ").Append(mod.name);
+			#endif
+			cmd.Append(" 2>/dev/null");
+
+			fflush(stdout);
+
+			u32 memoryOffsetIndex = 0;
+			if (FILE* fp = popen(cmd.data, "r"))
+			{
+				auto cg = MakeGuard([&]() { pclose(fp); });
+
+				u32 index = 0;
+				u32 countBeforeCallstack = out.count;
+				errno = 0;
+				StringBuffer<1024> str;
+				while (true)
+				{
+					if (!fgets(str.data, str.capacity, fp))
+						break;
+					str.count = TStrlen(str.data);
+					if (str.EndsWith("\n"))
+						str.Resize(str.count - 1);
+					mod.symbols.try_emplace(memoryOffsets[memoryOffsetIndex++], str.ToString());
+				}
+			}
+		}
+
+		u32 skipIndex = 0; // remove signal handler logic
+		for (u64 i=0; i!=entries.size() && !skipIndex; ++i)
+			if (entries[i].moduleIndex != ~0u)
+				if (modules[entries[i].moduleIndex].symbols[entries[i].memoryOffset].find("__restore_rt") != -1)
+					skipIndex = i + 1;
 
 		for (auto& entry : entries)
 		{
+			if (skipIndex > 0)
+			{
+				--skipIndex;
+				continue;
+			}
 			if (entry.moduleIndex == ~0u)
 			{
 				out.Appendf(TC("\n   <Unknown>: 0x%llx"), entry.memoryOffset);
 				continue;
 			}
 			auto& mod = modules[entry.moduleIndex];
-			
-			if (!mod.handled)
-			{
-				if (mod.name.empty())
-					mod.name = executable;
-				StringBuffer<128> name(mod.name);
-				if (auto lastSlash = name.Last(PathSeparator))
-					name.Clear().Append(lastSlash + 1);
-				for (auto it=searchPaths; it->count; ++it)
-				{
-					struct stat attr;
-					StringBuffer<512> buf;
-					buf.Clear().Append(*it).EnsureEndsWithSlash().Append(name);
-					if (stat(buf.data, &attr) == -1)
-						continue;
-					mod.name = buf.data;
-					break;
-				}
-				mod.handled  = true;
-			}
-
+		
 			auto pg = MakeGuard([&]() { out.Appendf(TC("\n   %s: 0x%llx"), mod.name.c_str(), entry.memoryOffset); });
 
-			StringBuffer<1024> cmd;
-			#if PLATFORM_LINUX
-			cmd.Appendf("addr2line 0x%x", entry.memoryOffset).Append(" -e ").Append(mod.name).Append(" 2>/dev/null");
-			#else
-			cmd.Appendf("atos -o %s --offset 0x%llx", mod.name.c_str(), entry.memoryOffset).Append(" 2>/dev/null");
-			#endif
-
-			fflush(stdout);
-
-			FILE* fp = popen(cmd.data, "r");
-			if (!fp)
-				continue;
-			auto cg = MakeGuard([&]() { pclose(fp); });
-
-			u32 index = 0;
-			u32 countBeforeCallstack = out.count;
-			errno = 0;
-			StringBuffer<1024> str;
-			if (!fgets(str.data, str.capacity, fp))
-				continue;
-			str.count = TStrlen(str.data);
-			if (str.StartsWith("addr2line"))
-				continue;
-			if (str.EndsWith("\n"))
-				str.Resize(str.count - 1);
+			StringBuffer<1024> str(mod.symbols[entry.memoryOffset]);
 			if (!str.count || str[0] == ':' || str[0] == '?')
 				continue;
 			char* fileName = str.data;
-			if (char* lastSlash = strrchr(fileName, '/'))
-				fileName = lastSlash + 1;
-			if (strncmp(fileName, "function.h", 10) == 0 || strncmp(fileName, "invoke.h:", 9) == 0)
-				continue;
-
 			pg.Cancel();
 			if (out.capacity - out.count < strlen(fileName) + 5)
 				break;
 			out.Appendf(TC("\n   %s"), fileName);
-
-			int errnoCopy = errno;
-			int err = ferror(fp);
 		}
 #endif
 	}

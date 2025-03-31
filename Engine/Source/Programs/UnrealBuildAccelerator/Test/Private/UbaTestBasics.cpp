@@ -554,29 +554,37 @@ namespace uba
 		return true;
 	}
 
-	UBA_NOINLINE void TestFunctionForThread(Event& ev1, Event& ev2)
+	UBA_NOINLINE void TestFunctionForThread(Event& ev1, Event& traverseDone)
 	{
 		ev1.Set();
-		ev2.IsSet();
+		traverseDone.IsSet();
 	}
 
 	bool TestThreads(LoggerWithWriter& logger, const StringBufferBase& rootDir)
 	{
+		Event traverseDone(true);
+
 		Event ev1(true);
-		Event ev2(true);
-		Thread t([&]()
+		Thread t1([&]()
 			{
-				TestFunctionForThread(ev1, ev2);
+				TestFunctionForThread(ev1, traverseDone);
 				return true;
 			});
-
 		ev1.IsSet();
 
-		TraverseAllThreads([&](u32 tid, void* context, u32 skipCallstack)
+		Event ev2(true);
+		Thread t2([&]()
+			{
+				TestFunctionForThread(ev2, traverseDone);
+				return true;
+			});
+		ev2.IsSet();
+
+		TraverseAllThreads([&](u32 tid, void** callstack, u32 callstackCount)
 			{
 				static u8* writerMem = new u8[4096];
 				BinaryWriter writer(writerMem, 0, 4096);
-				WriteCallstackInfo(writer, skipCallstack, context);
+				WriteCallstackInfo(writer, callstack, callstackCount);
 				BinaryReader reader(writerMem, 0, writer.GetPosition());
 				StringBuffer<16*1024> sb;
 				tchar executable[512] = TC("UbaTest");//{ 0 };
@@ -596,7 +604,7 @@ namespace uba
 			});
 
 
-		ev2.Set();
+		traverseDone.Set();
 		return true;
 	}
 }

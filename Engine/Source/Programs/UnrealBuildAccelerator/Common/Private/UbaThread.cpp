@@ -5,13 +5,15 @@
 
 #if PLATFORM_WINDOWS
 #include <tlhelp32.h>
-#else
+#elif PLATFORM_LINUX
 #include <dirent.h>
 #include <execinfo.h>
-#include <sys/ptrace.h>
 #include <sys/user.h>
 #include <sys/uio.h>
 #define REG_SP regs.rsp
+#else
+#include <mach/mach.h>
+#include <mach/thread_act.h>
 #endif
 
 #define UBA_TRACK_THREADS 0
@@ -209,17 +211,13 @@ namespace uba
 			HANDLE hThread = t->m_handle;
 			if (currentThreadId == GetThreadId(hThread))
 				continue;
-
 			if (SuspendThread(hThread) == -1)
 				continue;
-
 			CONTEXT ctx;
 			memset(&ctx, 0, sizeof(CONTEXT));
 			ctx.ContextFlags = CONTEXT_FULL;
 			GetThreadContext(hThread, &ctx);
-
 			func(0, &ctx);
-
 			ResumeThread(hThread);
 		}
 #else
@@ -229,123 +227,235 @@ namespace uba
 		if (hSnapshot == INVALID_HANDLE_VALUE)
 			return false;
 		auto sg = MakeGuard([&]() { CloseHandle(hSnapshot); });
-
 		UnorderedSet<CasKey> handledCallstacks;
 		THREADENTRY32 te32 = { sizeof(THREADENTRY32) };
 		if (!Thread32First(hSnapshot, &te32))
 			return false;
-
 		do
 		{
 			if (te32.th32OwnerProcessID != pid || te32.th32ThreadID == tid)
 				continue;
-
 			HANDLE hThread = OpenThread(THREAD_GET_CONTEXT | THREAD_SET_CONTEXT | THREAD_SUSPEND_RESUME | THREAD_QUERY_INFORMATION, FALSE, te32.th32ThreadID);
 			if (!hThread)
 				continue;
 			auto tg = MakeGuard([&]() { CloseHandle(hThread); });
-
 			if (SuspendThread(hThread) == -1)
 				continue;
-
 			CONTEXT ctx;
 			memset(&ctx, 0, sizeof(CONTEXT));
 			ctx.ContextFlags = CONTEXT_FULL;
 			GetThreadContext(hThread, &ctx);
-
-			func(te32.th32ThreadID, &ctx, 0);
-
+			void* callstack[100];
+			u32 callstackCount = GetCallstack(callstack, 100, 1, &ctx);
+			func(te32.th32ThreadID, callstack, callstackCount);
 			ResumeThread(hThread);
 		}
 		while (Thread32Next(hSnapshot, &te32));
 #endif
 		return true;
-#else
-#if 0
+#elif PLATFORM_LINUX
+
+		// TODO: None of these approaches work.
+		// signal path will break if thread is in certain system calls.. and ptrace does not work either :-/
+
 		static Event s_ev(false);
 		static const TraverseThreadFunc* s_func;
-		static u32 s_skipCallstack;
-
 		s_func = &func;
-
-		#if PLATFORM_MAC
-		void* bt[100];
-		s_skipCallstack = backtrace(bt, 100) + 4;
-		//printf("SKIP: %u\n", s_skipCallstack);
-		#endif
 
 		struct sigaction sa;
 		memset(&sa, 0, sizeof(sa));
 		sa.sa_flags = SA_SIGINFO;
 		sa.sa_sigaction = [](int sig, siginfo_t* info, void* context)
 			{
-				printf("IN THREAD %llx\n", (u64)pthread_self());
-				//pid_t currentTid = 0;//syscall(SYS_gettid);
-				//(*s_func)(currentTid, nullptr, s_skipCallstack);
+				void* callstack[100];
+				u32 callstackCount = GetCallstack(callstack, 100, 1, context);
+				(*s_func)(syscall(SYS_gettid), callstack, callstackCount);
 				s_ev.Set();
 			};
 		sigaction(SIGUSR1, &sa, NULL);
-
-
-		pthread_t currentTid = pthread_self();
-		SCOPED_FUTEX(g_allThreadsLock, lock);
-		for (Thread* t=g_firstThread; t; t=t->m_next)
-		{
-			pthread_t tid = *(pthread_t*)&(t->m_handle);
-			if (currentTid == tid)
-				continue;
-			printf("HANDLING THREAD %llx\n", (u64)tid);
-			pthread_kill(tid, SIGUSR1);
-			s_ev.IsSet();
-		}
-		lock.Leave();
-/*		
-		for (auto tid : threads)
-		{
-			printf("HANDLING THREAD\n");
-			pthread_kill(tid, SIGUSR1);
-			s_ev.IsSet();
-		}
-*/
-/*
-		pid_t currentTid = syscall(SYS_gettid);
 
 		DIR* dir = opendir("/proc/self/task");
 		if (!dir)
 			return false;
 
-		Vector<pid_t> tids;
-
+		pid_t currentTid = syscall(SYS_gettid);
 		struct dirent *entry;
 		while ((entry = readdir(dir)) != NULL)
 		{
-			char *endptr;
-			pid_t tid = (pid_t) strtol(entry->d_name, &endptr, 10);
-			if (*endptr == '\0' && errno != ERANGE && tid != currentTid)
-				tids.push_back(tid);
-
-		}
-		closedir(dir);
-
-		static Event s_ev(false);
-		static auto s_func = &func;
-
-		signal(SIGUSR1, [](int sig)
-			{
-				pid_t currentTid = syscall(SYS_gettid);
-				(*s_func)(currentTid, nullptr);
-				s_ev.Set();
-			});
-
-
-		for (pid_t tid : tids)
-		{
+			pid_t tid = (pid_t)atoi(entry->d_name);
+			if (tid <= 0 || tid == currentTid)
+				continue;
 			kill(tid, SIGUSR1);
 			s_ev.IsSet();
 		}
-*/
+
+		#if 0
+		pid_t parentPid = getpid();
+
+		char message[100] = "Original message in parent.";
+ 
+		// We need to fork to be able to use ptrace on threads
+		pid_t child = fork();
+		if (child < 0)
+		{
+			perror("fork");
+			return false;
+		}
+		
+		if (child == 0) // The child
+		{
+			StringBuffer<128>().Appendf("/proc/%u/task", parentPid);
+
+			auto g = MakeGuard([] { exit(EXIT_SUCCESS); });
+			DIR* dir = opendir(StringBuffer<128>().Appendf("/proc/%u/task", parentPid).data);
+			if (!dir)
+				return false;
+
+			struct dirent *entry;
+			while ((entry = readdir(dir)) != NULL)
+			{
+				pid_t tid = (pid_t)atoi(entry->d_name);
+				if (tid <= 0)
+					continue;
+
+				if (ptrace(PTRACE_ATTACH, tid, NULL, NULL) == -1)
+				{
+					perror("ptrace attach");
+					continue;
+				}
+
+				int status;
+				waitpid(tid, &status, 0); // Wait until the thread stops.
+
+
+				struct user_regs_struct regs;
+				if (ptrace(PTRACE_GETREGS, tid, NULL, &regs) == -1)
+				{
+					perror("ptrace getregs");
+					return false;
+				}
+				
+				printf("Callstack for thread %d:\n", tid);
+				printf("RIP: %llx\n", regs.rip);
+
+				// Start from the current base pointer.
+				unsigned long long fp = regs.rbp;
+				int frame = 0;
+
+				#define MAX_FRAMES 64
+				while (fp && frame < MAX_FRAMES) {
+					// Read the saved frame pointer (first word) and return address (second word)
+					unsigned long long next_fp, ret_addr;
+					errno = 0;
+					next_fp = ptrace(PTRACE_PEEKDATA, tid, (void *)fp, NULL);
+					if (errno != 0) break;
+					ret_addr = ptrace(PTRACE_PEEKDATA, tid, (void *)(fp + sizeof(unsigned long long)), NULL);
+					if (errno != 0) break;
+					printf("  Frame %d: ret_addr = %llx (fp = %llx)\n", frame, ret_addr, fp);
+					fp = next_fp;
+					frame++;
+				}
+				printf("\n");
+
+
+
+
+
+
+
+
+				if (ptrace(PTRACE_DETACH, tid, NULL, NULL) == -1) {
+					perror("ptrace detach");
+					return false;
+				}
+
+				const char* new_msg = "Hello from child!";
+
+				struct iovec local[1];
+				local[0].iov_base = (void *)new_msg;
+				local[0].iov_len  = strlen(new_msg) + 1;  // Include the null terminator
+
+				// Set up the remote iovec.
+				// The parent's view of the address is the same as the child's copy after fork.
+				struct iovec remote[1];
+				remote[0].iov_base = message;
+				remote[0].iov_len  = strlen(new_msg) + 1;
+
+				// Use process_vm_writev to write the new message into the parent's memory.
+				ssize_t nwritten = process_vm_writev(getppid(), local, 1, remote, 1, 0);
+			}
+
+			closedir(dir);
+
+		}
+		else // The parent
+		{
+			while (message[0] == 'O')
+			{
+				Sleep(500);
+			}
+		}
+		#endif
+
+#else
+		task_t task;
+		kern_return_t kr = task_for_pid(mach_task_self(), getpid(), &task);
+		if (kr != KERN_SUCCESS)
+			return false;
+
+		thread_act_array_t threads;
+		mach_msg_type_number_t thread_count;
+		kr = task_threads(task, &threads, &thread_count);
+		if (kr != KERN_SUCCESS)
+			return false;
+		auto tsg = MakeGuard([&] { vm_deallocate(mach_task_self(), (vm_address_t)threads, thread_count * sizeof(thread_t)); });
+
+		for (int i = 0; i < thread_count; i++)
+		{
+			if (threads[i] == mach_thread_self())
+				continue;
+
+			auto thread = threads[i];
+			thread_suspend(thread);
+			auto g = MakeGuard([&] { thread_resume(thread); });
+
+			kern_return_t kr;
+			uint64_t pc = 0, fp = 0;
+
+			#if defined(__x86_64__)
+				x86_thread_state64_t state;
+				mach_msg_type_number_t count = x86_THREAD_STATE64_COUNT;
+				kr = thread_get_state(thread, x86_THREAD_STATE64, (thread_state_t)&state, &count);
+				if (kr != KERN_SUCCESS)
+					return false;
+				pc = state.__rip;
+				fp = state.__rbp;
+			#elif defined(__arm64__)
+				arm_thread_state64_t state;
+				mach_msg_type_number_t count = ARM_THREAD_STATE64_COUNT;
+				kr = thread_get_state(thread, ARM_THREAD_STATE64, (thread_state_t)&state, &count);
+				if (kr != KERN_SUCCESS)
+					return false;
+				pc = state.__pc;
+				fp = state.__fp;
+			#else
+				#error "Unsupported architecture"
+			#endif
+		
+			void* callstack[100];
+			u32 callstackCount = 0;
+			for (int i = 0; i < 32 && fp; i++) {
+				uint64_t *stack = (uint64_t *)fp;
+				uint64_t return_addr = stack[1];
+				if (i > 0)
+					callstack[callstackCount++] = (void*)return_addr;
+				fp = stack[0];
+			}
+			g.Execute();
+
+			func(0, callstack, callstackCount);
+		}
 #endif
 		return true;
-#endif
 	}
 }

@@ -192,10 +192,10 @@ namespace uba
 		#define GET_SP(context) context.Rsp
 	#endif
 
-	UBA_NOINLINE bool WriteCallstackInfo(BinaryWriter& out, u32 skipCallstack, void* contextPtr)
+	UBA_NOINLINE u32 GetCallstack(void** outCallstack, u32 callstackCapacity, u32 skipCallstack, void* contextPtr)
 	{
 #if PLATFORM_WINDOWS
-		const int MaxDepth = 16;// 62;
+		constexpr int MaxDepth = 16;// 62;
 		void* callers[MaxDepth];
 		u32 count = 0;//RtlCaptureStackBackTrace(0, MaxDepth, callers, NULL); // For some reason this does not work on wine
 		if (!count)
@@ -234,27 +234,31 @@ namespace uba
 				}
 			}
 		}
-		if (count < skipCallstack)
-			skipCallstack = count;
-
-		return WriteCallstackInfo(out, callers + skipCallstack, count - skipCallstack);
 #else
-		constexpr u32 maxCallers = 100;
+		constexpr u32 maxCallers = 64;
 		void* callers[maxCallers];
-		int nptrs = backtrace(callers, maxCallers);
-
+		u32 count = backtrace(callers, maxCallers);
 		if (contextPtr) // Use this to know if we come from a signal
 			skipCallstack += 2;
-
-		if (nptrs <= skipCallstack)
-		{
-			if (!nptrs)
-				skipCallstack = 0;
-			else
-				skipCallstack = nptrs - 1;
-		}
-		return WriteCallstackInfo(out, callers + skipCallstack, nptrs - skipCallstack);
 #endif
+		if (count < skipCallstack)
+			skipCallstack = count;
+		u32 returnCount = count - skipCallstack;
+		if (callstackCapacity < returnCount)
+		{
+			skipCallstack += returnCount - callstackCapacity;
+			returnCount = count - skipCallstack;
+		}
+
+		memcpy(outCallstack, callers + skipCallstack, returnCount*sizeof(void*));
+		return returnCount;
+	}
+
+	UBA_NOINLINE bool WriteCallstackInfo(BinaryWriter& out, u32 skipCallstack, void* contextPtr)
+	{
+		void* callstack[100];
+		u32 callstackCount = GetCallstack(callstack, 100, skipCallstack, contextPtr);
+		return WriteCallstackInfo(out, callstack, callstackCount);
 	}
 
 	bool WriteCallstackInfo(BinaryWriter& out, void** callstack, u32 callstackCount)
