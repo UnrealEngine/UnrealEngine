@@ -5,6 +5,8 @@
 #include "PrimitiveComponentId.h"
 #include "MeshBatch.h"
 
+#include "NiagaraRendererReadback.generated.h"
+
 class UNiagaraComponent;
 class FNiagaraSceneProxy;
 class FPrimitiveSceneProxy;
@@ -16,17 +18,44 @@ class FSceneView;
 	#define WITH_NIAGARA_RENDERER_READBACK WITH_EDITOR
 #endif
 
-#if WITH_NIAGARA_RENDERER_READBACK
+USTRUCT(BlueprintType)
 struct FNiagaraRendererReadbackParameters
 {
-	bool bExportPosition		= true;
-	bool bExportTangentBasis	= true;
-	bool bExportColor			= true;
-	uint32 ExportNumTexCoords	= 1;
+	GENERATED_BODY()
 
-	bool bApplyWPO				= false;
+	// When enabled vertex positions will be exported
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Parameters")
+	bool bExportPosition = true;
+
+	// When enabled the vertex tangent basis will be exported
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Parameters")
+	bool bExportTangentBasis = true;
+
+	// When enabled vertex colors will be exported
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Parameters")
+	bool bExportColor = true;
+	//-TODO: Add Color mode (i.e. Vertex Color / Particle Color / Disabled)
+
+	// How many vertex texture coordinates to export
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Parameters", meta=(UIMin="0", UIMax="8", ClampMin="0", ClampMax="8"));
+	int32 ExportNumTexCoords = 1;
+
+	// When enabled we will attempt to export the materials used with each section
+	// When disabled no materials will be assigned, so the default material will be used
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Parameters")
+	bool bExportMaterials = true;
+
+	// When enabled material WPO will be included in the exported data
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Parameters")
+	bool bApplyWPO = false;
+
+	// When set we capture the batches from the view index provided
+	// When unset we capture batches from all views
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Parameters")
+	TOptional<int> ViewIndexToCapture = 0;
 };
 
+#if WITH_NIAGARA_RENDERER_READBACK
 struct FNiagaraRendererReadbackResult
 {
 	struct FSection

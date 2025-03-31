@@ -140,19 +140,20 @@ void FNiagaraBakerRendererOutputStaticMesh::BakeFrame(FNiagaraBakerFeedbackConte
 			{
 				const FVertexID VertexID = MeshDescription.CreateVertex();
 				check(VertexID.GetValue() == iVertex);
-				VertexPositions[VertexID] = Result.GetPosition(iVertex);
-
-				const FVector3f TangentX = Result.GetTangentX(iVertex);
-				const FVector3f TangentY = Result.GetTangentY(iVertex);
-				const FVector3f TangentZ = Result.GetTangentZ(iVertex);
-				const float TangentSign = FVector3f::DotProduct(FVector3f::CrossProduct(TangentX, TangentZ), TangentY) < 0.0f ? -1.0f : 1.0f;
+				VertexPositions[VertexID] = Result.HasPosition() ? Result.GetPosition(iVertex) : FVector3f::ZeroVector;
 
 				FVertexInstanceID VertexInstanceID = MeshDescription.CreateVertexInstance(VertexID);
 				VertexInstances.Add(VertexInstanceID);
+
+				const FVector3f TangentX = Result.HasTangentBasis() ? Result.GetTangentX(iVertex) : FVector3f::XAxisVector;
+				const FVector3f TangentY = Result.HasTangentBasis() ? Result.GetTangentY(iVertex) : FVector3f::YAxisVector;
+				const FVector3f TangentZ = Result.HasTangentBasis() ? Result.GetTangentZ(iVertex) : FVector3f::ZAxisVector;
+				const float TangentSign = FVector3f::DotProduct(FVector3f::CrossProduct(TangentX, TangentZ), TangentY) < 0.0f ? -1.0f : 1.0f;
 				VertexInstanceNormals.Set(VertexInstanceID, TangentX);
 				VertexInstanceTangents.Set(VertexInstanceID, TangentZ);
 				VertexInstanceBinormalSigns.Set(VertexInstanceID, TangentSign);
-				VertexInstanceColors.Set(VertexInstanceID, Result.GetColor(iVertex));
+
+				VertexInstanceColors.Set(VertexInstanceID, Result.HasColor() ? Result.GetColor(iVertex) : FLinearColor::White);
 				for (uint32 iTexCoord=0; iTexCoord < NumTexCoords; ++iTexCoord)
 				{
 					VertexInstanceUVs.Set(VertexInstanceID, iTexCoord, Result.GetTexCoord(iVertex, iTexCoord));
@@ -182,6 +183,13 @@ void FNiagaraBakerRendererOutputStaticMesh::BakeFrame(FNiagaraBakerFeedbackConte
 				}
 			}
 
+			StaticMesh->SetNumSourceModels(1);
+			{
+				FMeshBuildSettings& MeshBuildSettings = StaticMesh->GetSourceModel(0).BuildSettings;
+				MeshBuildSettings.bRecomputeNormals = false;
+				MeshBuildSettings.bRecomputeTangents = false;
+			}
+
 			StaticMesh->SetStaticMaterials(StaticMaterials);
 
 			// Build Mesh
@@ -193,7 +201,8 @@ void FNiagaraBakerRendererOutputStaticMesh::BakeFrame(FNiagaraBakerFeedbackConte
 			Params.bAllowCpuAccess = false;
 
 			StaticMesh->BuildFromMeshDescriptions({ &MeshDescription }, Params);
-		}
+		},
+		BakerOutput->ExportParameters
 	);
 
 	BakerRenderer.RenderSceneCapture(BakeRenderTarget, ESceneCaptureSource::SCS_SceneColorHDR);

@@ -3,6 +3,7 @@
 #pragma once
 
 #include "NiagaraBakerOutput.h"
+#include "NiagaraRendererReadback.h"
 #include "NiagaraBakerOutputStaticMesh.generated.h"
 
 UCLASS(meta = (DisplayName = "Static Mesh Output"), MinimalAPI)
@@ -18,8 +19,8 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Settings")
 	FString FramesAssetPathFormat = TEXT("{AssetFolder}/{AssetName}_BakedFrame_{OutputName}_{FrameIndex}");
 
-	//UPROPERTY(EditAnywhere, Category = "Settings")
-	//FNiagaraRendererReadbackParameters CreateParameters;
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	FNiagaraRendererReadbackParameters ExportParameters;
 
 	NIAGARA_API virtual bool Equals(const UNiagaraBakerOutput& Other) const override;
 

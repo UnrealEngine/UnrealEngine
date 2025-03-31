@@ -15,6 +15,7 @@
 #include "Materials/Material.h"
 #include "Materials/MaterialRenderProxy.h"
 #include "Async/Async.h"
+#include "Components.h"
 #include "MeshMaterialShader.h"
 #include "MeshPassProcessor.h"
 #include "RenderGraphUtils.h"
@@ -48,7 +49,9 @@ namespace NiagaraRendererReadback
 
 	struct FRendererReadbackRequest
 	{
+		bool													bExportMaterials = true;
 		bool													bApplyWPO = false;
+		TOptional<int>											ViewIndexToCapture;
 		FNiagaraRendererReadbackResult							Result;
 
 		UE::FMutex												MeshBatchesMutex;
@@ -211,9 +214,12 @@ namespace NiagaraRendererReadback
 					const uint32 MaxOrNumVertices = ReadbackMeshBatch.NumInstances * ReadbackMeshBatch.NumVerticesPerInstance;
 
 					FNiagaraRendererReadbackResult::FSection& Section = Request->Result.Sections.AddDefaulted_GetRef();
-					Section.WeakMaterialInterface	= MeshBatch.MaterialRenderProxy->GetMaterialInterface();
-					Section.FirstTriangle			= Request->Result.NumVertices / 3;
-					Section.NumTriangles			= MaxOrNumVertices / 3;
+					if (Request->bExportMaterials)
+					{
+						Section.WeakMaterialInterface	= MeshBatch.MaterialRenderProxy->GetMaterialInterface();
+					}
+					Section.FirstTriangle	= Request->Result.NumVertices / 3;
+					Section.NumTriangles	= MaxOrNumVertices / 3;
 					Request->Result.NumVertices += MaxOrNumVertices;
 				}
 
@@ -360,6 +366,16 @@ namespace NiagaraRendererReadback
 					return;
 				}
 
+				if (Request->ViewIndexToCapture.IsSet())
+				{
+					const int32 CaptureViewIndex = Request->ViewIndexToCapture.GetValue();
+					const FSceneView* CaptureView = View && View->Family && View->Family->Views.IsValidIndex(CaptureViewIndex) ? View->Family->Views[CaptureViewIndex] : nullptr;
+					if (View != CaptureView)
+					{
+						continue;
+					}
+				}
+
 				UE::TScopeLock ScopeLock(Request->MeshBatchesMutex);
 				FReadbackMeshBatch& ReadbackMeshBatch = Request->MeshBatches.AddDefaulted_GetRef();
 				ReadbackMeshBatch.View						= View;
@@ -432,7 +448,9 @@ void NiagaraRendererReadback::EnqueueReadback(TConstArrayView<UNiagaraComponent*
 	}
 
 	// Copy over parameters
-	ReadbackRequest->bApplyWPO = Parameters.bApplyWPO;
+	ReadbackRequest->bExportMaterials	= Parameters.bExportMaterials;
+	ReadbackRequest->bApplyWPO			= Parameters.bApplyWPO;
+	ReadbackRequest->ViewIndexToCapture	= Parameters.ViewIndexToCapture;
 
 	// Build Vertex Output
 	{
@@ -454,9 +472,10 @@ void NiagaraRendererReadback::EnqueueReadback(TConstArrayView<UNiagaraComponent*
 		}
 		if (Parameters.ExportNumTexCoords > 0)
 		{
-			Result.VertexTexCoordNum = Parameters.ExportNumTexCoords;
+			const int32 NumTexCoords = FMath::Min<int32>(Parameters.ExportNumTexCoords, MAX_STATIC_TEXCOORDS);
+			Result.VertexTexCoordNum = NumTexCoords;
 			Result.VertexTexCoordOffset = Result.VertexStride;
-			Result.VertexStride += sizeof(FVector2f) * Parameters.ExportNumTexCoords;
+			Result.VertexStride += sizeof(FVector2f) * NumTexCoords;
 		}
 	}
 
