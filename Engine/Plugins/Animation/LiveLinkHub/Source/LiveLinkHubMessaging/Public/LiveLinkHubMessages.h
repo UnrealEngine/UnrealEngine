@@ -67,7 +67,7 @@ struct LIVELINKHUBMESSAGING_API FLiveLinkHubCustomTimeStepSettings
 	bool bLockStepMode = true;
 
 	/** Corresponds to the frame rate divider in ULiveLinkCustomTimeStep */
-	UPROPERTY(config, EditAnywhere, Category = "Frame Lock")
+	UPROPERTY(config, EditAnywhere, Category = "Frame Lock", meta = (ClampMin = 1, ClampMax = 256, UIMin = 1, UIMax = 256))
 	uint32 FrameRateDivider = 1;
 
 	/** If we are locking the editor frame rate to the subject then this property holds that subject name. */
@@ -117,11 +117,11 @@ struct LIVELINKHUBMESSAGING_API FLiveLinkHubTimecodeSettings
 	 * Number of frames to subtract from the qualified frame time when GetDelayedQualifiedFrameTime or GetDelayedTimecode is called.
 	 * @see GetDelayedQualifiedFrameTime, GetDelayedTimecode
 	 */
-	UPROPERTY(config, EditAnywhere, Category = "Timecode")
+	UPROPERTY(config, EditAnywhere, Category = "Timecode", meta = (ClampMin = "0", UIMin = "0", UIMax = "1200"))
 	float FrameDelay = 0.f;
 
 	/** The number of frame to keep in memory. The provider will not be synchronized until the buffer is full at least once. */
-	UPROPERTY(config, EditAnywhere, Category = "Timecode")
+	UPROPERTY(config, EditAnywhere, Category = "Timecode", meta = (ClampMin = "2", UIMin = "2", ClampMax = "10", UIMax = "10"))
 	int32 BufferSize;
 
 	/** How timecode should be evaluated. */

@@ -34,12 +34,14 @@ FSlateColor SLiveLinkTimecode::GetStatusColor() const
 		}
 	}
 
-	if (!bTimecodeSourceEnabled)
+	if (bTimecodeSourceEnabled)
+	{
+		return TimeAndSyncSettinsgs->IsTimecodeProviderValid() ? FSlateColor(FColor::Green) : FSlateColor(FColor::Red);
+	}
+	else
 	{
 		return FSlateColor(FLinearColor::Gray);
 	}
-
-	return FSlateColor(FColor::Green);
 }
 
 FText SLiveLinkTimecode::GetTimecodeTooltip() const

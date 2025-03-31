@@ -12,10 +12,11 @@
 #include "ILiveLinkClient.h"
 #include "LiveLinkHub.h"
 #include "LiveLinkHubMessages.h"
-#include "Misc/FrameRate.h"
 #include "LiveLinkCustomTimeStep.h"
 #include "LiveLinkHubLog.h"
 #include "LiveLinkTimecodeProvider.h"
+#include "Misc/FrameRate.h"
+#include "UnrealEngine.h"
 
 #include "LiveLinkHubTimeAndSyncSettings.generated.h"
 
@@ -109,17 +110,17 @@ private:
 	/** Handles broadcasting timecode settings when they're enabled/disabled. */
 	void OnToggleTimecodeSettings()
 	{
-		ApplyTimecodeProvider();
-
 		if (const TSharedPtr<FLiveLinkHubProvider> LiveLinkProvider = FLiveLinkHub::Get()->GetLiveLinkProvider())
 		{
 			if (bUseLiveLinkHubAsTimecodeSource)
 			{
+				ApplyTimecodeProvider();
 				LiveLinkProvider->UpdateTimecodeSettings(TimecodeSettings);
 			}
 			else
 			{
 				// If we're disabling LLH as a TimecodeProvider, reset the timecode provider on the engine.
+				GEngine->Exec(GEngine->GetCurrentPlayWorld(nullptr), TEXT("TimecodeProvider.reset"));
 				LiveLinkProvider->ResetTimecodeSettings();
 			}
 		}
@@ -128,17 +129,17 @@ private:
 	/** Handles broadcasting custom time step settings when they're enabled/disabled. */
 	void OnToggleCustomTimeStepSettings()
 	{
-		ApplyCustomTimeStep();
-
 		if (const TSharedPtr<FLiveLinkHubProvider> LiveLinkProvider = FLiveLinkHub::Get()->GetLiveLinkProvider())
 		{
 			if (bUseLiveLinkHubAsCustomTimeStepSource)
 			{
+				ApplyCustomTimeStep();
 				LiveLinkProvider->UpdateCustomTimeStepSettings(CustomTimeStepSettings);
 			}
 			else
 			{
 				// If we're disabling LLH as a CustomTimeStep source, reset the custom time step on the engine.
+				GEngine->Exec(GEngine->GetCurrentPlayWorld(nullptr), TEXT("CustomTimeStep.reset"));
 				LiveLinkProvider->ResetCustomTimeStepSettings();
 			}
 		}
