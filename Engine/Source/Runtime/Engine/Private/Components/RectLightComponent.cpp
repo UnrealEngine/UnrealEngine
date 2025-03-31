@@ -7,6 +7,7 @@
 #include "Components/RectLightComponent.h"
 #include "SceneInterface.h"
 #include "UObject/ConstructorHelpers.h"
+#include "UObject/FortniteMainBranchObjectVersion.h"
 #include "Engine/Texture2D.h"
 #include "RectLightSceneProxy.h"
 #include "SceneView.h"
@@ -186,7 +187,18 @@ float URectLightComponent::ComputeLightBrightness() const
 	}
 	else if (IntensityUnits == ELightUnits::EV)
 	{
-		LightBrightness *= (100.f * 100.f) * EV100ToLuminance(LightBrightness);
+		if (bLightRequiresBrokenEVMath)
+		{
+			// The code below is a typo, but to preserve legacy content, we need to maintain it so that old scenes
+			// keep working even in cases with blueprint logic, sequencer animations, etc ... which cannot be fixed
+			// trivially via serialization.
+			LightBrightness *= EV100ToLuminance(LightBrightness) * (100.f * 100.f);
+		}
+		else
+		{
+			// This is the correct formula
+			LightBrightness = EV100ToLuminance(LightBrightness) * (100.f * 100.f);
+		}
 	}
 	else
 	{
@@ -284,6 +296,29 @@ void URectLightComponent::PostEditChangeProperty(FPropertyChangedEvent& Property
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 }
 #endif // WITH_EDITOR
+
+
+void URectLightComponent::Serialize(FArchive& Ar)
+{
+	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
+
+	Super::Serialize(Ar);
+
+	if (Ar.IsLoading() && Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::RectLightFixedEVUnitConversion)
+	{
+		// Before this version, the lights contained a subtly wrong interpretation of EV units (see ComputeLightBrighness() above). To preserve
+		// backwards compatibility, we cannot simply change the intensity here (as it would not address other way the intensity can be set such
+		// as from blueprints, sequencer, etc ...). Instead, make sure that older lights that come in with EV units just apply the old formula.
+		// Limit this fix to lights with units that were explicitly configured to use EV so that older lights will get the correct behavior if
+		// their units are changed later. Technically a light that is saved on disk in one unit and dynamically changed to EV in blueprint code
+		// will be broken, but this seems like a rare enough case and minimizing the number of files that have this workaround boolean set is
+		// preferable.
+		if (IntensityUnits == ELightUnits::EV)
+		{
+			bLightRequiresBrokenEVMath = true;
+		}
+	}
+}
 
 FRectLightSceneProxy::FRectLightSceneProxy(const URectLightComponent* Component)
 	: FLocalLightSceneProxy(Component)

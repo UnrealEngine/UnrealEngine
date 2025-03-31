@@ -69,6 +69,10 @@ class URectLightComponent : public ULocalLightComponent
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Light, meta = (UIMin = "0.0", UIMax = "1.0"), AdvancedDisplay)
 	FVector2f SourceTextureOffset;
 
+	/** Maintain compatibility with lights created before an inconsistency in the EV lighting unit was fixed */
+	UPROPERTY(meta = (Hidden))
+	bool bLightRequiresBrokenEVMath = false;
+
 	UFUNCTION(BlueprintCallable, Category = "Rendering|Lighting")
 	ENGINE_API void SetSourceTexture(UTexture* NewValue);
 
@@ -103,4 +107,6 @@ public:
 	ENGINE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif // WITH_EDITOR
 	//~ End UObject Interface
+
+	ENGINE_API virtual void Serialize(FArchive& Ar) override;
 };

@@ -619,5 +619,8 @@ FORTNITE_MAIN_VERSION(UpgradeWidgetBlueprintLegacySequencePlayer, 201)
 // Changed clockwise detection algorithm for PCGSplineDirection node with the correct one, but add a version to not break previous nodes.
 FORTNITE_MAIN_VERSION(PCGSplineDirectionClockwiseFix, 202)
 
+// Rect Lights set in EV units had the wrong intensity (older files need a flag set to keep the old look)
+FORTNITE_MAIN_VERSION(RectLightFixedEVUnitConversion, 203)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef FORTNITE_MAIN_VERSION
