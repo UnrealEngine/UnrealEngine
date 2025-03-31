@@ -37,6 +37,7 @@
 #include "Blueprint/WidgetBlueprintLibrary.h"
 #include "Editor/SRigHierarchy.h"
 #include "Rigs/FKControlRig.h"
+#include "SEnumCombo.h"
 
 #define LOCTEXT_NAMESPACE "ControlRigOutliner"
 
@@ -96,7 +97,7 @@ FText FMultiRigData::GetDisplayName(const FRigTreeDisplaySettings& InSettings) c
 			{
 				const FRigElementKey& RigElementKey = Key.GetValue();
 				const FRigControlElement* ControlElement = Hierarchy->Find<FRigControlElement>(RigElementKey);
-				bool bIncludeNameSpace = true;
+				EElementNameDisplayMode ElementNameDisplayMode = InSettings.NameDisplayMode;
 				if(ControlElement)
 				{
 					// animation channels should not show their module name if they belong to a control
@@ -106,12 +107,12 @@ FText FMultiRigData::GetDisplayName(const FRigTreeDisplaySettings& InSettings) c
 						const FRigElementKey ParentElementKey = Hierarchy->GetFirstParent(RigElementKey);
 						if(Hierarchy->GetModuleFName(ParentElementKey) == Hierarchy->GetModuleFName(RigElementKey))
 						{
-							bIncludeNameSpace = false;
+							ElementNameDisplayMode = EElementNameDisplayMode::ForceShort;
 						}
 					}
 				}
 				
-				const FText DisplayNameForUI = Hierarchy->GetDisplayNameForUI(RigElementKey, !InSettings.bUseShortName);
+				const FText DisplayNameForUI = Hierarchy->GetDisplayNameForUI(RigElementKey, ElementNameDisplayMode);
 				if (!DisplayNameForUI.IsEmpty())
 				{
 					CachedDisplayName = DisplayNameForUI;
@@ -1517,8 +1518,8 @@ const FRigTreeDisplaySettings& SSearchableMultiRigHierarchyTreeView::GetDisplayS
 	Settings.FilterText = FilterText;
 	Settings.bShowAnimationChannels = UControlRigEditorSettings::Get()->bShowAnimationChannels;
 	Settings.bArrangeByModules = UControlRigEditorSettings::Get()->bArrangeByModules;
-	Settings.bUseShortName = UControlRigEditorSettings::Get()->bUseShortName;
 	Settings.bFocusOnSelection = UControlRigEditorSettings::Get()->bFocusOnSelection;
+	Settings.NameDisplayMode = UControlRigEditorSettings::Get()->ElementNameDisplayMode;
 	return Settings;
 }
 
@@ -1533,7 +1534,28 @@ TSharedRef<SWidget> SSearchableMultiRigHierarchyTreeView::OnGetOptionsMenu()
 		const FControlRigEditModeCommands& EditModeActions = FControlRigEditModeCommands::Get();
 		MenuBuilder.AddMenuEntry(Actions.ArrangeByModules);
 		MenuBuilder.AddMenuEntry(Actions.ShowAnimationChannels);
-		MenuBuilder.AddMenuEntry(Actions.ShowFullPaths);
+
+		MenuBuilder.AddWidget(
+			SNew(SVerticalBox)
+
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			.Padding(3)
+			[
+				SNew(SEnumComboBox, StaticEnum<EElementNameDisplayMode>())
+				.CurrentValue_Lambda([this]() -> int32
+				{
+					return static_cast<int32>(GetElementNameDisplayMode());
+				})
+				.OnEnumSelectionChanged_Lambda([this](int32 InEnumValue, ESelectInfo::Type)
+				{
+					SetElementNameDisplayMode(static_cast<EElementNameDisplayMode>(InEnumValue));
+				})
+			]
+			,
+			LOCTEXT("ElementNameDisplayMode", "Name Mode")
+		);
+		
 		MenuBuilder.AddMenuEntry(Actions.FocusOnSelection);
 		MenuBuilder.AddMenuEntry(EditModeActions.ToggleModuleManipulators);
 	}
@@ -1563,12 +1585,6 @@ void SSearchableMultiRigHierarchyTreeView::BindCommands()
 		FExecuteAction::CreateSP(this, &SSearchableMultiRigHierarchyTreeView::ToggleShowAnimationChannels),
 		FCanExecuteAction(),
 		FIsActionChecked::CreateSP(this, &SSearchableMultiRigHierarchyTreeView::IsShowingAnimationChannels));
-
-	CommandList->MapAction(
-		Commands.ShowFullPaths,
-		FExecuteAction::CreateSP(this, &SSearchableMultiRigHierarchyTreeView::ToggleShortNames),
-		FCanExecuteAction(),
-		FIsActionChecked::CreateSP(this, &SSearchableMultiRigHierarchyTreeView::IsShowingFullPaths));
 
 	CommandList->MapAction(
 		FControlRigEditModeCommands::Get().ToggleModuleManipulators,
@@ -1617,22 +1633,22 @@ void SSearchableMultiRigHierarchyTreeView::ToggleShowAnimationChannels()
 	TreeView->RequestTreeViewRefresh();
 }
 
-bool SSearchableMultiRigHierarchyTreeView::IsShowingFullPaths() const
-{
-	return !UControlRigEditorSettings::Get()->bUseShortName;
-}
-
-void SSearchableMultiRigHierarchyTreeView::ToggleShortNames()
+EElementNameDisplayMode SSearchableMultiRigHierarchyTreeView::GetElementNameDisplayMode() const
 {
 	UControlRigEditorSettings* EditorSettings = UControlRigEditorSettings::Get();
-	EditorSettings->bUseShortName = !EditorSettings->bUseShortName;
+	return EditorSettings->ElementNameDisplayMode;
+}
 
-	if (FProperty* Property = UControlRigEditorSettings::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UControlRigEditorSettings, bUseShortName)))
+void SSearchableMultiRigHierarchyTreeView::SetElementNameDisplayMode(EElementNameDisplayMode InElementNameDisplayMode)
+{
+	UControlRigEditorSettings* EditorSettings = UControlRigEditorSettings::Get();
+	EditorSettings->ElementNameDisplayMode = InElementNameDisplayMode;
+
+	if (FProperty* Property = UControlRigEditorSettings::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UControlRigEditorSettings, ElementNameDisplayMode)))
 	{
 		FPropertyChangedEvent PropertyChangedEvent(Property, EPropertyChangeType::ValueSet);
 		EditorSettings->PostEditChangeProperty(PropertyChangedEvent);
 	}
-	
 	TreeView->RequestTreeViewRefresh();
 }
 
@@ -1699,8 +1715,8 @@ void SControlRigOutliner::Construct(const FArguments& InArgs, FControlRigEditMod
 	DisplaySettings.bShowConnectors = false;
 	DisplaySettings.bShowAnimationChannels = true;
 	DisplaySettings.bArrangeByModules = true;
-	DisplaySettings.bUseShortName = true;
 	DisplaySettings.bFocusOnSelection = true;
+	DisplaySettings.NameDisplayMode = EElementNameDisplayMode::AssetDefault;
 
 	FMultiRigTreeDelegates RigTreeDelegates;
 	RigTreeDelegates.OnGetDisplaySettings = FOnGetRigTreeDisplaySettings::CreateSP(this, &SControlRigOutliner::GetDisplaySettings);

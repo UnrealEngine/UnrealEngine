@@ -265,8 +265,9 @@ class SSearchableMultiRigHierarchyTreeView : public SCompoundWidget
 {
 public:
 
-	SLATE_BEGIN_ARGS(SSearchableMultiRigHierarchyTreeView) {}
-	SLATE_ARGUMENT(FMultiRigTreeDelegates, RigTreeDelegates)
+	SLATE_BEGIN_ARGS(SSearchableMultiRigHierarchyTreeView)
+	{}
+		SLATE_ARGUMENT(FMultiRigTreeDelegates, RigTreeDelegates)
 		SLATE_ARGUMENT(FText, InitialFilterText)
 	SLATE_END_ARGS()
 
@@ -282,8 +283,8 @@ public:
 	void ToggleArrangeByModules();
 	bool IsShowingAnimationChannels() const;
 	void ToggleShowAnimationChannels();
-	bool IsShowingFullPaths() const;
-	void ToggleShortNames();
+	EElementNameDisplayMode GetElementNameDisplayMode() const;
+	void SetElementNameDisplayMode(EElementNameDisplayMode InElementNameDisplayMode);
 	void ToggleModuleManipulators();
 	bool CanToggleModuleManipulators() const;
 	bool IsFocusingOnSelection() const;

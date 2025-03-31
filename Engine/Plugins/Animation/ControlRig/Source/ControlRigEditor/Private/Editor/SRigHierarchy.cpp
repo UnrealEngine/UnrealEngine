@@ -13,6 +13,7 @@
 #include "Widgets/Layout/SSpacer.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Text/STextBlock.h"
+#include "SEnumCombo.h"
 #include "K2Node_VariableGet.h"
 #include "RigVMBlueprintUtils.h"
 #include "ControlRigHierarchyCommands.h"
@@ -400,12 +401,6 @@ void SRigHierarchy::BindCommands()
 		FExecuteAction::CreateLambda([this]() { DisplaySettings.bHideParentsOnFilter = !DisplaySettings.bHideParentsOnFilter; RefreshTreeView(); }),
 		FCanExecuteAction(),
 		FIsActionChecked::CreateLambda([this]() { return DisplaySettings.bHideParentsOnFilter; }));
-
-	CommandList->MapAction(
-		Commands.ShowFullPaths,
-		FExecuteAction::CreateLambda([this]() { DisplaySettings.bUseShortName = !DisplaySettings.bUseShortName; RefreshTreeView(); }),
-		FCanExecuteAction(),
-		FIsActionChecked::CreateLambda([this]() { return !DisplaySettings.bUseShortName; }));
 
 	CommandList->MapAction(
 		Commands.ShowImportedBones,
@@ -1195,7 +1190,46 @@ TSharedRef< SWidget > SRigHierarchy::CreateFilterMenu()
 	{
 		MenuBuilder.AddMenuEntry(Actions.FilteringFlattensHierarchy);
 		MenuBuilder.AddMenuEntry(Actions.HideParentsWhenFiltering);
-		MenuBuilder.AddMenuEntry(Actions.ShowFullPaths);
+
+		MenuBuilder.AddWidget(
+			SNew(SVerticalBox)
+
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			.Padding(3)
+			[
+				SNew(SEnumComboBox, StaticEnum<EElementNameDisplayMode>())
+				.CurrentValue_Lambda([this]() -> int32
+				{
+					const IControlRigBaseEditor* StrongEditor = ControlRigEditor.Pin().Get();
+					check(StrongEditor);
+					
+					if (UControlRigBlueprint* Blueprint = StrongEditor->GetControlRigBlueprint())
+					{
+						return static_cast<int32>(Blueprint->HierarchySettings.ElementNameDisplayMode);
+					}
+					
+					return static_cast<int32>(EElementNameDisplayMode::AssetDefault);
+				})
+				.OnEnumSelectionChanged_Lambda([this](int32 InEnumValue, ESelectInfo::Type)
+				{
+					IControlRigBaseEditor* StrongEditor = ControlRigEditor.Pin().Get();
+					check(StrongEditor);
+										
+					if (UControlRigBlueprint* Blueprint = StrongEditor->GetControlRigBlueprint())
+					{
+						FScopedTransaction Transaction(LOCTEXT("HierarchySetElementNameDisplayMode", "Change Name Mode"));
+						Blueprint->Modify();
+						Blueprint->HierarchySettings.ElementNameDisplayMode = static_cast<EElementNameDisplayMode>(InEnumValue);
+						StrongEditor->Compile();
+					}
+				})
+			],
+			LOCTEXT("ElementNameDisplayMode", "Name Mode"),
+			false,
+			true,
+			LOCTEXT("NameModeToolTip", "Defines how the names of the elements will be shown in the tree view")
+		);
 	}
 	MenuBuilder.EndSection();
 

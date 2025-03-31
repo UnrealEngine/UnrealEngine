@@ -34,6 +34,7 @@
 
 #if WITH_EDITOR
 #include "Misc/MessageDialog.h"
+#include "Settings/ControlRigSettings.h"
 #endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneControlRigParameterSection)
@@ -865,6 +866,8 @@ UMovieSceneControlRigParameterSection::UMovieSceneControlRigParameterSection() :
 
 	static const FMovieSceneChannelMetaData MetaData("Weight", LOCTEXT("WeightChannelText", "Weight"));
 	ChannelProxy = MakeShared<FMovieSceneChannelProxy>(Weight, MetaData, TMovieSceneExternalValue<float>());
+
+	UControlRigEditorSettings::Get()->OnSettingChanged().AddUObject(this, &UMovieSceneControlRigParameterSection::OnControlRigEditorSettingChanged);
 
 #else
 
@@ -1801,6 +1804,12 @@ EMovieSceneChannelProxyType UMovieSceneControlRigParameterSection::CacheChannelP
 	FMovieSceneChannelProxyData Channels;
 	ControlChannelMap.Empty();
 
+#if WITH_EDITOR
+	const EElementNameDisplayMode ElementNameDisplayMode = UControlRigEditorSettings::Get()->ElementNameDisplayMode;
+#else
+	const EElementNameDisplayMode ElementNameDisplayMode = EElementNameDisplayMode::AssetDefault;
+#endif
+
 	// Need to create the channels in sorted orders, only if we have controls
 	if (ControlRig)
 	{
@@ -1914,7 +1923,7 @@ EMovieSceneChannelProxyType UMovieSceneControlRigParameterSection::CacheChannelP
 					if (const FRigControlElement* ParentControlElement = Cast<FRigControlElement>(Hierarchy->GetFirstParent(ControlElement)))
 					{
 						ParentControlName = ParentControlElement->GetFName();
-						Group = Hierarchy->GetDisplayNameForUI(ParentControlElement);
+						Group = Hierarchy->GetDisplayNameForUI(ParentControlElement, ElementNameDisplayMode);
 					}
 				}
 
@@ -1933,7 +1942,7 @@ EMovieSceneChannelProxyType UMovieSceneControlRigParameterSection::CacheChannelP
 							if (Group.IsEmpty())
 							{
 								ControlChannelMap.Add(Scalar.ParameterName, FChannelMapInfo(ControlIndex, SortOrder, FloatChannelIndex, INDEX_NONE, NAME_None, MaskIndex, CategoryIndex));
-								Group = Hierarchy->GetDisplayNameForUI(ControlElement);
+								Group = Hierarchy->GetDisplayNameForUI(ControlElement, ElementNameDisplayMode);
 								if (bEnabled)
 								{
 									++CategoryIndex;
@@ -1947,7 +1956,7 @@ EMovieSceneChannelProxyType UMovieSceneControlRigParameterSection::CacheChannelP
 							}
 
 							FParameterFloatChannelEditorData EditorData(ControlRig, Scalar.ParameterName, bEnabled, Group, SortOrder);
-							EditorData.MetaData.DisplayText = Hierarchy->GetDisplayNameForUI(ControlElement);
+							EditorData.MetaData.DisplayText = Hierarchy->GetDisplayNameForUI(ControlElement, ElementNameDisplayMode);
 							EditorData.MetaData.PropertyMetaData.Add(UIMin, FString::SanitizeFloat(ControlElement->Settings.MinimumValue.Get<float>()));
 							EditorData.MetaData.PropertyMetaData.Add(UIMax, FString::SanitizeFloat(ControlElement->Settings.MaximumValue.Get<float>()));
 							Channels.Add(Scalar.ParameterCurve, EditorData.MetaData, EditorData.ExternalValues);
@@ -1968,7 +1977,7 @@ EMovieSceneChannelProxyType UMovieSceneControlRigParameterSection::CacheChannelP
 							if (Group.IsEmpty())
 							{
 								ControlChannelMap.Add(Bool.ParameterName, FChannelMapInfo(ControlIndex, SortOrder, BoolChannelIndex, INDEX_NONE, BoolChannelTypeName, MaskIndex, CategoryIndex));
-								Group = Hierarchy->GetDisplayNameForUI(ControlElement);
+								Group = Hierarchy->GetDisplayNameForUI(ControlElement, ElementNameDisplayMode);
 								if (bEnabled)
 								{
 									++CategoryIndex;
@@ -1982,7 +1991,7 @@ EMovieSceneChannelProxyType UMovieSceneControlRigParameterSection::CacheChannelP
 							}
 
 							FMovieSceneChannelMetaData MetaData(Bool.ParameterName, Group, Group, bEnabled);
-							MetaData.DisplayText = Hierarchy->GetDisplayNameForUI(ControlElement);
+							MetaData.DisplayText = Hierarchy->GetDisplayNameForUI(ControlElement, ElementNameDisplayMode);
 							MetaData.SortOrder = SortOrder++;
 							BoolChannelIndex += 1;
 							ControlIndex += 1;
@@ -2005,7 +2014,7 @@ EMovieSceneChannelProxyType UMovieSceneControlRigParameterSection::CacheChannelP
 								if (Group.IsEmpty())
 								{
 									ControlChannelMap.Add(Enum.ParameterName, FChannelMapInfo(ControlIndex, SortOrder, EnumChannelIndex, INDEX_NONE, EnumChannelTypeName, MaskIndex, CategoryIndex));
-									Group = Hierarchy->GetDisplayNameForUI(ControlElement);
+									Group = Hierarchy->GetDisplayNameForUI(ControlElement, ElementNameDisplayMode);
 									if (bEnabled)
 									{
 										++CategoryIndex;
@@ -2019,7 +2028,7 @@ EMovieSceneChannelProxyType UMovieSceneControlRigParameterSection::CacheChannelP
 								}
 
 								FMovieSceneChannelMetaData MetaData(Enum.ParameterName, Group, Group, bEnabled);
-								MetaData.DisplayText = Hierarchy->GetDisplayNameForUI(ControlElement);
+								MetaData.DisplayText = Hierarchy->GetDisplayNameForUI(ControlElement, ElementNameDisplayMode);
 								EnumChannelIndex += 1;
 								ControlIndex += 1;
 								MetaData.SortOrder = SortOrder++;
@@ -2039,7 +2048,7 @@ EMovieSceneChannelProxyType UMovieSceneControlRigParameterSection::CacheChannelP
 								if (Group.IsEmpty())
 								{
 									ControlChannelMap.Add(Integer.ParameterName, FChannelMapInfo(ControlIndex, SortOrder, IntegerChannelIndex, INDEX_NONE, IntegerChannelTypeName, MaskIndex, CategoryIndex));
-									Group = Hierarchy->GetDisplayNameForUI(ControlElement);
+									Group = Hierarchy->GetDisplayNameForUI(ControlElement, ElementNameDisplayMode);
 									if (bEnabled)
 									{
 										++CategoryIndex;
@@ -2053,7 +2062,7 @@ EMovieSceneChannelProxyType UMovieSceneControlRigParameterSection::CacheChannelP
 								}
 
 								FMovieSceneChannelMetaData MetaData(Integer.ParameterName, Group, Group, bEnabled);
-								MetaData.DisplayText = Hierarchy->GetDisplayNameForUI(ControlElement);
+								MetaData.DisplayText = Hierarchy->GetDisplayNameForUI(ControlElement, ElementNameDisplayMode);
 								IntegerChannelIndex += 1;
 								ControlIndex += 1;
 								MetaData.SortOrder = SortOrder++;
@@ -2082,7 +2091,7 @@ EMovieSceneChannelProxyType UMovieSceneControlRigParameterSection::CacheChannelP
 								{
 									++CategoryIndex;
 								}
-								Group = Hierarchy->GetDisplayNameForUI(ControlElement);
+								Group = Hierarchy->GetDisplayNameForUI(ControlElement, ElementNameDisplayMode);
 							}
 							else
 							{
@@ -2118,7 +2127,7 @@ EMovieSceneChannelProxyType UMovieSceneControlRigParameterSection::CacheChannelP
 								{
 									++CategoryIndex;
 								}
-								Group = Hierarchy->GetDisplayNameForUI(ControlElement);
+								Group = Hierarchy->GetDisplayNameForUI(ControlElement, ElementNameDisplayMode);
 							}
 							else
 							{
@@ -2197,7 +2206,7 @@ EMovieSceneChannelProxyType UMovieSceneControlRigParameterSection::CacheChannelP
 								{
 									++CategoryIndex;
 								}
-								Group = Hierarchy->GetDisplayNameForUI(ControlElement);
+								Group = Hierarchy->GetDisplayNameForUI(ControlElement, ElementNameDisplayMode);
 							}
 							else
 							{
@@ -2801,6 +2810,21 @@ bool UMovieSceneControlRigParameterSection::RenameParameterName(const FName& Old
 	}
 	return bWasReplaced;
 }
+
+#if WITH_EDITOR
+
+void UMovieSceneControlRigParameterSection::OnControlRigEditorSettingChanged(UObject* InSettingsChanged, struct FPropertyChangedEvent& InPropertyChangedEvent)
+{
+	if(InPropertyChangedEvent.Property)
+	{
+		if(InPropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(UControlRigEditorSettings, ElementNameDisplayMode))
+		{
+			ReconstructChannelProxy();
+		}
+	}
+}
+
+#endif
 
 void UMovieSceneControlRigParameterSection::RecreateWithThisControlRig(UControlRig* InControlRig, bool bSetDefault)
 {

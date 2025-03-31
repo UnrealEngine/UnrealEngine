@@ -222,7 +222,7 @@ void SControlRigEditModeTools::Construct(const FArguments& InArgs, TSharedPtr<FC
 	DisplaySettings.bShowIconColors = true;
 	DisplaySettings.bShowAnimationChannels = true;
 	DisplaySettings.bArrangeByModules = false;
-	DisplaySettings.bUseShortName = false;
+	DisplaySettings.NameDisplayMode = EElementNameDisplayMode::AssetDefault;
 #if USE_LOCAL_DETAILS
 	FRigTreeDelegates RigTreeDelegates;
 	RigTreeDelegates.OnGetHierarchy = FOnGetRigTreeHierarchy::CreateSP(this, &SControlRigEditModeTools::GetHierarchy);

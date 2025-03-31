@@ -232,6 +232,18 @@ public:
 
 #if WITH_EDITOR
 	/**
+	 * Returns true if this hierarchy has unique short names for a given element type.
+	 */
+	bool HasOnlyUniqueShortNames(ERigElementType InElementType) const;
+
+	/**
+	 * Returns true if in this hierarchy a given short name is unique
+	 */
+	bool HasUniqueShortName(ERigElementType InElementType, const FRigName& InName) const;
+	bool HasUniqueShortName(ERigElementType InElementType, const FString& InName) const;
+	bool HasUniqueShortName(const FRigBaseElement* InElement) const;
+	
+	/**
 	* Add dependent hierarchies that listens to changes made to this hierarchy
 	* Note: By default, only changes to the initial states of this hierarchy is mirrored to the listening hierarchies
 	*/	
@@ -2154,8 +2166,8 @@ public:
 	/**
 	 * Returns the display label for an element to be used for the UI
 	 */
-	FText GetDisplayNameForUI(const FRigBaseElement* InElement, bool bIncludeModuleName = true) const;
-	FText GetDisplayNameForUI(const FRigElementKey& InKey, bool bIncludeModuleName = true) const;
+	FText GetDisplayNameForUI(const FRigBaseElement* InElement, EElementNameDisplayMode InNameMode = EElementNameDisplayMode::AssetDefault) const;
+	FText GetDisplayNameForUI(const FRigElementKey& InKey, EElementNameDisplayMode InNameMode = EElementNameDisplayMode::AssetDefault) const;
 
 	/**
 	 * Returns the modified event, which can be used to 
@@ -5497,6 +5509,8 @@ private:
 #if WITH_EDITOR
 	mutable TArray<FRigElementKey> ReceivedNameSpaceBasedKeys;
 #endif
+
+	mutable THierarchyCache< TSet< FRigElementKey > > NonUniqueShortNamesCache;
 	
 	friend class URigHierarchyController;
 	friend class UControlRig;

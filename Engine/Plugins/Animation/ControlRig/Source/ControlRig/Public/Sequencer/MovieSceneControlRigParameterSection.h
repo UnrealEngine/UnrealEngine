@@ -278,6 +278,9 @@ public:
 
 	bool RenameParameterName(const FName& OldParameterName, const FName& NewParameterName, TOptional<ERigControlType> ControlType);
 
+#if WITH_EDITOR
+	void OnControlRigEditorSettingChanged(UObject* InSettingsChanged, struct FPropertyChangedEvent& InPropertyChangedEvent);
+#endif
 
 private:
 

@@ -51,8 +51,8 @@ FRigTreeElement::FRigTreeElement(const FRigHierarchyKey& InKey, TWeakPtr<SRigHie
 		{
 			if(InKey.IsElement())
 			{
-				LongName = Hierarchy->GetDisplayNameForUI(InKey.GetElement(), true);
-				ShortName = Hierarchy->GetDisplayNameForUI(InKey.GetElement(), false);
+				LongName = Hierarchy->GetDisplayNameForUI(InKey.GetElement(), EElementNameDisplayMode::ForceLong);
+				ShortName = Hierarchy->GetDisplayNameForUI(InKey.GetElement(), EElementNameDisplayMode::ForceShort);
 			}
 			
 			const FRigTreeDisplaySettings& Settings = InTreeView.Pin()->GetRigTreeDelegates().GetDisplaySettings();
@@ -256,10 +256,10 @@ void SRigHierarchyItem::Construct(const FArguments& InArgs, const TSharedRef<STa
 
 FText SRigHierarchyItem::GetNameForUI() const
 {
-	return GetName(Delegates.GetDisplaySettings().bUseShortName);
+	return GetName(Delegates.GetDisplaySettings().NameDisplayMode);
 }
 
-FText SRigHierarchyItem::GetName(bool bUseShortName) const
+FText SRigHierarchyItem::GetName(EElementNameDisplayMode InNameDisplayMode) const
 {
 	if(WeakRigTreeElement.Pin()->bIsTransient)
 	{
@@ -270,10 +270,32 @@ FText SRigHierarchyItem::GetName(bool bUseShortName) const
 	{
 		return FText::FromName(WeakRigTreeElement.Pin()->ChannelName);
 	}
-	if(bUseShortName)
+
+	if(InNameDisplayMode == EElementNameDisplayMode::AssetDefault)
+	{
+		if(const URigHierarchy* Hierarchy = Delegates.GetHierarchy())
+		{
+			if(const UControlRig* ControlRig = Cast<UControlRig>(Hierarchy->GetOuter()))
+			{
+				InNameDisplayMode = ControlRig->HierarchySettings.ElementNameDisplayMode;
+			}
+		}
+	}
+
+	if(InNameDisplayMode == EElementNameDisplayMode::Auto)
+	{
+		if(const URigHierarchy* Hierarchy = Delegates.GetHierarchy())
+		{
+			const FRigElementKey& Key = WeakRigTreeElement.Pin()->Key.GetElement();
+			InNameDisplayMode = Hierarchy->HasUniqueShortName(Key.Type, Key.Name) ? EElementNameDisplayMode::ForceShort : EElementNameDisplayMode::ForceLong;
+		}
+	}
+
+	if(InNameDisplayMode == EElementNameDisplayMode::ForceShort)
 	{
 		return WeakRigTreeElement.Pin()->ShortName;
 	}
+	
 	return WeakRigTreeElement.Pin()->LongName;
 }
 
@@ -287,8 +309,8 @@ FText SRigHierarchyItem::GetItemTooltip() const
 			return ToolTip.GetValue();
 		}
 	}
-	const FText FullName = GetName(false);
-	const FText ShortName = GetName(true);
+	const FText FullName = GetName(EElementNameDisplayMode::ForceLong);
+	const FText ShortName = GetName(EElementNameDisplayMode::ForceShort);
 	if(FullName.EqualTo(ShortName))
 	{
 		return FText();
@@ -656,8 +678,8 @@ bool SRigHierarchyTreeView::AddElement(const FRigBaseElement* InElement)
 								}
 							}
 
-							const bool bUseShortName = GetRigTreeDelegates().GetDisplaySettings().bUseShortName;
-							const FText Label = Hierarchy->GetDisplayNameForUI(ConnectorKey, !bUseShortName);
+							const EElementNameDisplayMode NameDisplayMode = GetRigTreeDelegates().GetDisplaySettings().NameDisplayMode;
+							const FText Label = Hierarchy->GetDisplayNameForUI(ConnectorKey, NameDisplayMode);
 							TagArguments.Text(Label);
 							TagArguments.TooltipText(FText::FromName(ConnectorKey.Name));
 							TagArguments.Color(BackgroundColor);

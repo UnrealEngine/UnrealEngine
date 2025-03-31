@@ -8,6 +8,7 @@
 
 #include "CoreMinimal.h"
 #include "RigVMSettings.h"
+#include "Rigs/RigHierarchyDefines.h"
 #include "ControlRigGizmoLibrary.h"
 
 #if WITH_EDITOR
@@ -145,10 +146,10 @@ public:
 	bool bShowAnimationChannels;
 
 	/**
-	 * If turned on the controls in the Anim Outliner will be displayed using their short name, without their NameSpace.
+	 * Defines how the element names will be displayed in treeviews, anim outliner etc
 	 */
 	UPROPERTY(EditAnywhere, config, Category = Outliner)
-	bool bUseShortName;
+	EElementNameDisplayMode ElementNameDisplayMode;
 
 	/**
 	 * If turned on the Anim Outliner will focus on the selection.

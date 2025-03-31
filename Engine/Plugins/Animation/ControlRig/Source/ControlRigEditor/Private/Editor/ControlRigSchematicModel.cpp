@@ -75,7 +75,7 @@ const FText& FControlRigSchematicRigElementKeyNode::GetLabel() const
 				for(const FRigElementKey& Connector : Connectors)
 				{
 					static const FText NodeLabelConnectionFormat = LOCTEXT("NodeLabelConnectionFormat", "{0}\nConnection: {1}");
-					const FText ConnectorShortestPath = Hierarchy->GetDisplayNameForUI(Connector, true);
+					const FText ConnectorShortestPath = Hierarchy->GetDisplayNameForUI(Connector, EElementNameDisplayMode::ForceLong);
 					LabelText = FText::Format(NodeLabelConnectionFormat, LabelText, ConnectorShortestPath);
 				}
 			}
@@ -1172,7 +1172,7 @@ bool FControlRigSchematicModel::GetContextMenuForNode(const FSchematicGraphNode*
 				// note: this is a copy on purpose since it is passed into the lambda
 				for(const FRigElementKey Connector : Connectors)
 				{
-					FText Label = ModularRig->GetHierarchy()->GetDisplayNameForUI(Connector, false);
+					FText Label = ModularRig->GetHierarchy()->GetDisplayNameForUI(Connector, EElementNameDisplayMode::ForceShort);
 					const FText Description = FText::FromString(FString::Printf(TEXT("Disconnect %s"), *Label.ToString()));
 					
 					OutMenu.AddMenuEntry(Description, Description, FSlateIcon(), FUIAction(

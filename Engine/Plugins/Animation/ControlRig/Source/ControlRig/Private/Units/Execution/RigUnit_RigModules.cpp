@@ -76,7 +76,7 @@ FRigUnit_GetItemShortName_Execute()
 
 	if(const URigHierarchy* Hierarchy = ExecuteContext.Hierarchy)
 	{
-		ShortName = *Hierarchy->GetDisplayNameForUI(Item).ToString();
+		ShortName = *Hierarchy->GetDisplayNameForUI(Item, EElementNameDisplayMode::ForceShort).ToString();
 	}
 
 	if(ShortName.IsNone())

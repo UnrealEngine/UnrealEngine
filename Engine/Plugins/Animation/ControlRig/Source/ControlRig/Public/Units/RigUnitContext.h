@@ -48,9 +48,14 @@ struct CONTROLRIG_API FRigHierarchySettings
 	GENERATED_BODY();
 
 	FRigHierarchySettings()
-		: ProceduralElementLimit(2000)
+		: ElementNameDisplayMode(EElementNameDisplayMode::Auto)
+		, ProceduralElementLimit(2000)
 	{
 	}
+
+	// The way to display this hierarchy's element names in the user interface
+	UPROPERTY(EditAnywhere, Category = "Hierarchy Settings")
+	EElementNameDisplayMode ElementNameDisplayMode;
 
 	// Sets the limit for the number of elements to create procedurally
 	UPROPERTY(EditAnywhere, Category = "Hierarchy Settings")

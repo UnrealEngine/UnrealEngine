@@ -783,6 +783,7 @@ void URigHierarchy::Reset_Impl(bool bResetElements)
 	TopologyVersion = 0;
 	MetadataVersion = 0;
 	bEnableDirtyPropagation = true;
+	NonUniqueShortNamesCache.Reset();
 
 	if(bResetElements)
 	{
@@ -1275,6 +1276,105 @@ uint32 URigHierarchy::GetTopologyHash(bool bIncludeTopologyVersion, bool bInclud
 }
 
 #if WITH_EDITOR
+
+bool URigHierarchy::HasOnlyUniqueShortNames(ERigElementType InElementType) const
+{
+	if(!NonUniqueShortNamesCache.IsValid(TopologyVersion))
+	{
+		TSet<FRigElementKey> NonUniqueShortNames;
+		int32 MaxNum = 0;
+		for(int32 FlatIndex = 0; FlatIndex < ElementsPerType.Num(); FlatIndex++)
+		{
+			MaxNum = FMath::Max(MaxNum, ElementsPerType[FlatIndex].Num());
+		}
+
+		TSet<FName> UniqueNames;
+		UniqueNames.Reserve(MaxNum);
+
+		for(int32 FlatIndex = 0; FlatIndex < ElementsPerType.Num(); FlatIndex++)
+		{
+			UniqueNames.Reset();
+			
+			for(const FRigBaseElement* Element : ElementsPerType[FlatIndex])
+			{
+				FName Name = Element->GetFName();
+				const FRigHierarchyModulePath Path(Name);
+				if(Path.IsValid())
+				{
+					Name = Path.GetElementFName();
+				}
+				if(UniqueNames.Contains(Name))
+				{
+					NonUniqueShortNames.Add({Name, Element->GetType()});
+				}
+				UniqueNames.Add(Name);
+			}
+		}
+
+		NonUniqueShortNamesCache.Set(NonUniqueShortNames, TopologyVersion);
+	}
+
+	// if we don't have any non-unique short names - exit early
+	if(NonUniqueShortNamesCache.Get().IsEmpty())
+	{
+		return true;
+	}
+
+	// if there's any non-unique short names and we queried for all element types - exit early
+	if(InElementType == ERigElementType::All)
+	{
+		return false;
+	}
+
+	// if we find any non-unique short name for the given element type...
+	const uint8 InElementTypeAsUInt8 = static_cast<uint8>(InElementType);
+	for(const FRigElementKey& Key : NonUniqueShortNamesCache.Get())
+	{
+		if ((InElementTypeAsUInt8 & static_cast<uint8>(Key.Type)) != 0)
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+
+bool URigHierarchy::HasUniqueShortName(ERigElementType InElementType, const FRigName& InName) const
+{
+	FName Name = InName.GetFName();
+	if(Name.IsNone())
+	{
+		return true;
+	}
+	
+	if(HasOnlyUniqueShortNames(ERigElementType::All))
+	{
+		return true;
+	}
+
+	const FRigHierarchyModulePath Path(InName.ToString());
+	if(Path.IsValid())
+	{
+		Name = Path.GetElementFName(); 
+	}
+
+	return !NonUniqueShortNamesCache.Get().Contains({Name, InElementType});
+}
+
+bool URigHierarchy::HasUniqueShortName(ERigElementType InElementType, const FString& InName) const
+{
+	if(InName.IsEmpty())
+	{
+		return true;
+	}
+	return HasUniqueShortName(InElementType, FRigName(InName));
+}
+
+bool URigHierarchy::HasUniqueShortName(const FRigBaseElement* InElement) const
+{
+	return HasUniqueShortName(InElement->GetType(), FRigName(InElement->GetFName()));
+}
+
 void URigHierarchy::RegisterListeningHierarchy(URigHierarchy* InHierarchy)
 {
 	if (InHierarchy)
@@ -2838,16 +2938,48 @@ FRigName URigHierarchy::GetSafeNewComponentName(const FRigElementKey& InElementK
 	return FRigName(UniqueName);
 }
 
-FText URigHierarchy::GetDisplayNameForUI(const FRigBaseElement* InElement, bool bIncludeModuleName) const
+FText URigHierarchy::GetDisplayNameForUI(const FRigBaseElement* InElement, EElementNameDisplayMode InNameMode) const
 {
 	check(InElement);
 
+#if WITH_EDITOR
+	
 	const FName& DisplayName = InElement->GetDisplayName();
 	FString DisplayNameString = DisplayName.ToString();
 	
 	const FRigHierarchyModulePath ModulePath(DisplayNameString);
 	(void)ModulePath.Split(nullptr, &DisplayNameString);
-	
+
+	if(InNameMode == EElementNameDisplayMode::AssetDefault)
+	{
+		InNameMode = EElementNameDisplayMode::Auto;
+
+		if(const UControlRig* ControlRig = Cast<UControlRig>(GetOuter()))
+		{
+			InNameMode = ControlRig->HierarchySettings.ElementNameDisplayMode;
+		}
+	}
+
+	bool bIncludeModuleName;
+	switch(InNameMode)
+	{
+		case EElementNameDisplayMode::Auto:
+		{
+			bIncludeModuleName = !HasUniqueShortName(InElement);
+			break;
+		}
+		case EElementNameDisplayMode::ForceShort:
+		{
+			bIncludeModuleName = false;
+			break;
+		}
+		case EElementNameDisplayMode::ForceLong:
+		default:
+		{
+			bIncludeModuleName = true;
+			break;
+		}
+	}
 	if(bIncludeModuleName)
 	{
 		const FName ModuleName = GetNameMetadata(InElement->Key, ModuleMetadataName, NAME_None);
@@ -2859,13 +2991,18 @@ FText URigHierarchy::GetDisplayNameForUI(const FRigBaseElement* InElement, bool 
 	}
 
 	return FText::FromString(*DisplayNameString);
+#else
+
+	return FText::FromName(InElement->GetFName());
+
+#endif
 }
 
-FText URigHierarchy::GetDisplayNameForUI(const FRigElementKey& InKey, bool bIncludeModuleName) const
+FText URigHierarchy::GetDisplayNameForUI(const FRigElementKey& InKey, EElementNameDisplayMode InNameMode) const
 {
 	if(const FRigBaseElement* Element = Find(InKey))
 	{
-		return GetDisplayNameForUI(Element, bIncludeModuleName);
+		return GetDisplayNameForUI(Element, InNameMode);
 	}
 	return FText();
 }

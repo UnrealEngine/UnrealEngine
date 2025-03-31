@@ -153,7 +153,8 @@ void SRigConnectorTargetComboButton::PopulateButtonBox()
 						SNew( STextBlock )
 						.Text_Lambda([this, Hierarchy]()
 						{
-							return Hierarchy->GetDisplayNameForUI(TargetKey.Get(), true);
+							const EElementNameDisplayMode NameDisplayMode = RigTreeDelegates.GetDisplaySettings().NameDisplayMode;
+							return Hierarchy->GetDisplayNameForUI(TargetKey.Get(), NameDisplayMode);
 						})
 						.Font( IDetailLayoutBuilder::GetDetailFont() )
 					]

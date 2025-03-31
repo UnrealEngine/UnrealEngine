@@ -102,9 +102,6 @@ public:
 	/* Arrange the controls by modules in a modular rig */
 	TSharedPtr< FUICommandInfo > ArrangeByModules;
 
-	/* Show full paths */
-	TSharedPtr< FUICommandInfo > ShowFullPaths;
-
 	/* Show imported bones */
 	TSharedPtr< FUICommandInfo > ShowImportedBones;
 

@@ -20,7 +20,7 @@ struct CONTROLRIGEDITOR_API FRigTreeDisplaySettings
 
 		bFlattenHierarchyOnFilter = false;
 		bHideParentsOnFilter = false;
-		bUseShortName = false;
+		NameDisplayMode = EElementNameDisplayMode::AssetDefault;
 		bShowImportedBones = true;
 		bShowBones = true;
 		bShowControls = true;
@@ -42,8 +42,8 @@ struct CONTROLRIGEDITOR_API FRigTreeDisplaySettings
 	/** Hide parents when text filtering is active */
 	bool bHideParentsOnFilter;
 
-	/** When true, the elements will show their short name */
-	bool bUseShortName;
+	/** The mode used to determine how names are displayed */
+	EElementNameDisplayMode NameDisplayMode;
 
 	/** Whether or not to show imported bones in the hierarchy */
 	bool bShowImportedBones;
@@ -297,7 +297,7 @@ private:
  	FRigTreeDelegates Delegates;
 
 	FText GetNameForUI() const;
-	FText GetName(bool bUseShortName) const;
+	FText GetName(EElementNameDisplayMode InNameDisplayMode) const;
 	FText GetItemTooltip() const;
 
 	friend class SRigHierarchyTreeView; 

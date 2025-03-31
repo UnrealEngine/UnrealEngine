@@ -2572,3 +2572,25 @@ private:
 	friend struct FRigUnit_DiscardMatches;
 	friend struct FRigUnit_SetDefaultMatch;
 };
+
+/* 
+ * Defines how to retrieve the UI name for an element
+ */
+UENUM(BlueprintType)
+enum class EElementNameDisplayMode : uint8
+{
+	// Relies on the setting in the referenced asset. The setting for each asset can be changed
+	// in the class defaults - HierarchySettings of the Control Rig.
+	// With this setting you can have different name display mode for each control rig in the sequencer.
+	AssetDefault,
+	
+	// Shows full paths only for elements that need it
+	Auto,
+
+	// Always shows short names
+	// (potentially resulting in clashing labels)
+	ForceShort,
+
+	// Always shows full paths
+	ForceLong,
+};

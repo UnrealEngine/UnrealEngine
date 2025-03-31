@@ -4260,7 +4260,7 @@ void FRigControlElementDetails::CustomizeAvailableSpaces(IDetailLayoutBuilder& D
 	DisplaySettings.bShowIconColors = true;
 	DisplaySettings.bShowAnimationChannels = true;
 	DisplaySettings.bArrangeByModules = false;
-	DisplaySettings.bUseShortName = false;
+	DisplaySettings.NameDisplayMode = EElementNameDisplayMode::AssetDefault;
 
 	const TSharedRef<SHorizontalBox> HeaderContentWidget = SNew(SHorizontalBox);
 	HeaderContentWidget->AddSlot()
