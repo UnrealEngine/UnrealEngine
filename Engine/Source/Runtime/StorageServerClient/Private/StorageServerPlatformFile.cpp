@@ -1087,6 +1087,7 @@ bool FStorageServerPlatformFile::ShouldBeUsed(IPlatformFile* Inner, const TCHAR*
 		return false;
 
 	bool bPreferFileSystem = false;
+	TArray<FString> HostNames;
 
 #if WITH_COTF
 	UE::Cook::ICookOnTheFlyModule& CookOnTheFlyModule = FModuleManager::LoadModuleChecked<UE::Cook::ICookOnTheFlyModule>(TEXT("CookOnTheFly"));
@@ -1146,6 +1147,11 @@ bool FStorageServerPlatformFile::ShouldBeUsed(IPlatformFile* Inner, const TCHAR*
 							}
 							else
 #endif 
+							if (RemoteHostNameStr.StartsWith("hostname://"))
+							{
+								HostNames.Add(RemoteHostNameStr);
+							}
+							else
 							{
 								HostAddrs.Add(RemoteHostNameStr);
 							}
@@ -1180,6 +1186,8 @@ bool FStorageServerPlatformFile::ShouldBeUsed(IPlatformFile* Inner, const TCHAR*
 	{
 		UE_LOG(LogStorageServerPlatformFile, Display, TEXT("Using connection settings from command line: -ZenStorePort='%d'"), HostPort);
 	}
+	// add hostnames as last resort
+	HostAddrs.Append(HostNames);
 
 	if (!bPreferFileSystem || UE::IsUsingZenPakFileStreaming())
 	{

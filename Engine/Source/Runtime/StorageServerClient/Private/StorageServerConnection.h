@@ -148,6 +148,7 @@ private:
 
 	TArray<FString> SortHostAddressesByLocalSubnet(TArrayView<const FString> HostAddresses, const int32 Port);
 	static bool IsPlatformSocketAddress(const FString Address); 
+	static bool IsHostnameAddress(const FString Address); 
 	TUniquePtr<IStorageServerHttpClient> CreateHttpClient(const FString Address, const int32 Port);
 	TSharedPtr<FInternetAddr> StringToInternetAddr(const FString Address, const int32 Port);
 	bool HandshakeRequest();

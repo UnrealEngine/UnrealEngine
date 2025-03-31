@@ -381,9 +381,35 @@ namespace AutomationTool.Tasks
 			}
 		}
 
+		private static string GetHostNameFQDN()
+		{
+			string hostName = Dns.GetHostName();
+
+			// take first hostname that contains '.'
+			if (!hostName.Contains('.', StringComparison.InvariantCulture))
+			{
+				IPAddress[] ipAddresses = Dns.GetHostAddresses("");
+
+				foreach (IPAddress ipAddress in ipAddresses)
+				{
+					string hostNameTemp = Dns.GetHostEntry(ipAddress).HostName;
+					if (hostNameTemp.Contains('.', StringComparison.InvariantCulture))
+					{
+						hostName = hostNameTemp;
+						break;
+					}
+				}
+			}
+
+			return hostName;
+		}
+
 		private static string[] GetHostAddresses()
 		{
-			return Dns.GetHostAddresses("", System.Net.Sockets.AddressFamily.InterNetwork).Select(addr => addr.ToString()).ToArray();
+			return Dns.GetHostAddresses("", System.Net.Sockets.AddressFamily.InterNetwork)
+				.Select(addr => addr.ToString())
+				.Append($"hostname://{GetHostNameFQDN()}")
+				.ToArray();
 		}
 
 		/// <summary>

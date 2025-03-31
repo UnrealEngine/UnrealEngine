@@ -471,6 +471,18 @@ void FZenStoreWriter::Initialize(const FCookInfo& Info)
 						{
 							Writer->WriteValue(Address->ToString(false));
 						}
+						FString MachineHostName;
+						if (SocketSubsystem->GetHostName(MachineHostName))
+						{
+							// Try to acquire FQDN
+							FAddressInfoResult GAIRequest = SocketSubsystem->GetAddressInfo(*MachineHostName, nullptr, EAddressInfoFlags::AllResultsWithMapping | EAddressInfoFlags::OnlyUsableAddresses | EAddressInfoFlags::AllResults | EAddressInfoFlags::FQDomainName, NAME_None);
+							if (GAIRequest.ReturnCode == SE_NO_ERROR && !GAIRequest.CanonicalNameResult.IsEmpty())
+							{
+								MachineHostName = GAIRequest.CanonicalNameResult;
+							}
+
+							Writer->WriteValue(TEXT("hostname://") + MachineHostName);
+						}
 #if PLATFORM_MAC
 						// Store the Bonjour hostname when on a mac so that the client can attempt to connect via USB.
 						// This is done since the "Link Local" IP of the USB connection changes everytime

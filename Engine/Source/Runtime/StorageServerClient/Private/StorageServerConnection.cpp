@@ -730,16 +730,23 @@ TArray<FString> FStorageServerConnection::SortHostAddressesByLocalSubnet(TArrayV
 		localAddrStringSubnet = localAddrStringSubnet.LeftChop(localAddrStringSubnet.Len() - localLastDotPos);
 	}
 
-	TArray<FString> PlatformSocketAddress;
+	TArray<FString> PlatformSocketAddresses;
 	TArray<FString> IPV6Loopback;
 	TArray<FString> IPV4Loopback;
 	TArray<FString> RegularAddresses;
+	TArray<FString> HostnameAddresses;
 
 	for (const FString& HostAddress : HostAddresses)
 	{
 		if (IsPlatformSocketAddress(HostAddress))
 		{
-			PlatformSocketAddress.Push(HostAddress);
+			PlatformSocketAddresses.Push(HostAddress);
+			continue;
+		}
+
+		if (IsHostnameAddress(HostAddress))
+		{
+			HostnameAddresses.Push(HostAddress);
 			continue;
 		}
 
@@ -800,25 +807,11 @@ TArray<FString> FStorageServerConnection::SortHostAddressesByLocalSubnet(TArrayV
 		}
 	}
 
-	for (const FString& PlatformAddr : PlatformSocketAddress)
-	{
-		Result.Push(PlatformAddr);
-	}
-
-	for (const FString& Addrv6lb : IPV6Loopback)
-	{
-		Result.Push(Addrv6lb);
-	}
-
-	for (const FString& Addrv4lb : IPV4Loopback)
-	{
-		Result.Push(Addrv4lb);
-	}
-
-	for (const FString& RegularAddr : RegularAddresses)
-	{
-		Result.Push(RegularAddr);
-	}
+	Result.Append(PlatformSocketAddresses);
+	Result.Append(IPV6Loopback);
+	Result.Append(IPV4Loopback);
+	Result.Append(RegularAddresses);
+	Result.Append(HostnameAddresses);
 
 	return Result;
 }
@@ -826,6 +819,11 @@ TArray<FString> FStorageServerConnection::SortHostAddressesByLocalSubnet(TArrayV
 bool FStorageServerConnection::IsPlatformSocketAddress(const FString Address)
 {
 	return Address.StartsWith(TEXT("platform://"));
+}
+
+bool FStorageServerConnection::IsHostnameAddress(const FString Address)
+{
+	return Address.StartsWith(TEXT("hostname://"));
 }
 
 TUniquePtr<IStorageServerHttpClient> FStorageServerConnection::CreateHttpClient(const FString Address, const int32 Port)
@@ -854,17 +852,24 @@ TSharedPtr<FInternetAddr> FStorageServerConnection::StringToInternetAddr(const F
 {
 	TSharedPtr<FInternetAddr> Result = TSharedPtr<FInternetAddr>();
 
+	ISocketSubsystem& SocketSubsystem = *ISocketSubsystem::Get();
+
 	if (IsPlatformSocketAddress(HostAddr))
 	{
 		return Result;
 	}
 
-	ISocketSubsystem& SocketSubsystem = *ISocketSubsystem::Get();
-
 	// Numeric IPV6 addresses can be enclosed in brackets, and must have the brackets stripped before calling GetAddressFromString
 	FString ModifiedHostAddr;
 	const FString* EffectiveHostAddr = &HostAddr;
-	if (!HostAddr.IsEmpty() && HostAddr[0] == TEXT('[') && HostAddr[HostAddr.Len() - 1] == TEXT(']'))
+	bool bIsHostname = false;
+	if (IsHostnameAddress(HostAddr))
+	{
+		ModifiedHostAddr = FStringView(HostAddr).RightChop(11); // cut off "hostname://"
+		EffectiveHostAddr = &ModifiedHostAddr;
+		bIsHostname = true;
+	}
+	else if (!HostAddr.IsEmpty() && HostAddr[0] == TEXT('[') && HostAddr[HostAddr.Len() - 1] == TEXT(']'))
 	{
 #if PLATFORM_HAS_BSD_SOCKETS && !PLATFORM_HAS_BSD_IPV6_SOCKETS
 		// If the platform doesn't have IPV6 BSD Sockets, then handle an attempt at conversion of loopback addresses, and skip and warn about other addresses
@@ -884,7 +889,10 @@ TSharedPtr<FInternetAddr> FStorageServerConnection::StringToInternetAddr(const F
 		EffectiveHostAddr = &ModifiedHostAddr;
 	}
 
-	Result = SocketSubsystem.GetAddressFromString(*EffectiveHostAddr);
+	if (!bIsHostname)
+	{
+		Result = SocketSubsystem.GetAddressFromString(*EffectiveHostAddr);
+	}
 	if (!Result.IsValid() || !Result->IsValid())
 	{
 		FAddressInfoResult GAIRequest = SocketSubsystem.GetAddressInfo(**EffectiveHostAddr, nullptr, EAddressInfoFlags::Default, NAME_None);
