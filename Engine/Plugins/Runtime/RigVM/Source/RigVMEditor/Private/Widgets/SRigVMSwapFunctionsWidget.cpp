@@ -481,6 +481,9 @@ void SRigVMSwapFunctionsWidget::Construct(const FArguments& InArgs)
 	};
 	static const TSharedRef<FRigVMTreeFilter> DefaultPathFilter = FRigVMTreePathFilter::Create();
 
+	// enable show engine content by default (this filter has to be inverted)
+	DefaultFilters[0]->SetEnabled(false);
+
 	PickTargetContext = FRigVMSwapFunctionContext::Create();
 	PickFunctionRefsContext = FRigVMSwapFunctionContext::Create();
 	SourcePreviewEnvironment = MakeShareable(new FRigVMMinimalEnvironment());

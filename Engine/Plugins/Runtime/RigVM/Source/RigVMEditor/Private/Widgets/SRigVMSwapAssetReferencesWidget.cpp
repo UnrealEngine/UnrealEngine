@@ -118,6 +118,9 @@ void SRigVMSwapAssetReferencesWidget::Construct(const FArguments& InArgs)
 	};
 	static const TSharedRef<FRigVMTreeFilter> DefaultPathFilter = FRigVMTreePathFilter::Create();
 
+	// enable show engine content by default (this filter has to be inverted)
+	DefaultFilters[0]->SetEnabled(false);
+
 	OnGetReferences = InArgs._OnGetReferences;
 	OnSwapReference = InArgs._OnSwapReference;
 	SourceAssetFilters = InArgs._SourceAssetFilters;
