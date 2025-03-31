@@ -56,7 +56,7 @@ public class ChaosVisualDebuggerTarget : TargetRules
 		GlobalDefinitions.Add("ASSETREGISTRY_FORCE_PREMADE_REGISTRY_IN_EDITOR=1");
 		GlobalDefinitions.Add("UE_IS_COOKED_EDITOR=1");
 		GlobalDefinitions.Add("UE_FORCE_USE_PAKS=1");
-		GlobalDefinitions.Add("UE_FORCE_USE_IOSTORE=1");
+		GlobalDefinitions.Add("UE_FORCE_USE_IOSTORE=0");
 
 		// this will allow shader compiling to work based on whether or not the shaders directory is present
 		// to determine if we should allow shader compilation

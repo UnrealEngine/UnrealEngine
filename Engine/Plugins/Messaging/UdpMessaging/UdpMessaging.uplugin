@@ -25,7 +25,8 @@
 		"LiveLinkHub",
 		"TimeSynchronizationWriter",
 		"LiveLinkProviderSample",
-		"SpatialMetricsProfiler"
+		"SpatialMetricsProfiler",
+		"ChaosVisualDebugger"
 	],
 	"Modules" :
 	[
@@ -47,7 +48,8 @@
 				"LiveLinkHub",
 				"TimeSynchronizationWriter",
 				"LiveLinkProviderSample",
-				"SpatialMetricsProfiler"
+				"SpatialMetricsProfiler",
+				"ChaosVisualDebugger"
 			]
 		}
 	]

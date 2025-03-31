@@ -48,7 +48,7 @@ int32 RunChaosVisualDebugger(const TCHAR* CommandLine)
 	const bool bIsRunningCommand = FParse::Value(CommandLine, TEXT("-RUN="), Command);
 
 	const FString CommandLineString = CommandLine;
-	const FString FinalCommandLine = bIsRunningCommand ? CommandLine : CommandLineString + TEXT(" EDITOR");
+	const FString FinalCommandLine = bIsRunningCommand ? CommandLine : CommandLineString + TEXT(" EDITOR -messaging");
 
 	// start up the main loop
 	const int32 Result = GEngineLoop.PreInit(*FinalCommandLine);
