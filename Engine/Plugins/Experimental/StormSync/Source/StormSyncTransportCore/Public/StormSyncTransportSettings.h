@@ -45,6 +45,11 @@ public:
 	/** Returns the port tcp server is configured to run on */
 	uint16 GetTcpServerPort() const;
 
+	/**
+	 * Returns th port offset range when trying to acquire an available socket for the Tcp server.
+	 */
+	uint16 GetTcpServerPortMaxOffset() const { return TcpServerPortMaxOffset; }
+
 	/** Returns inactive timeout period. The amount of time in seconds to consider a client to be inactive */
 	uint32 GetInactiveTimeoutSeconds() const;
 
@@ -109,8 +114,15 @@ private:
 	 * Can be specified on the command line with `-StormSyncServerEndpoint=`
 	 */
 	UPROPERTY(config, EditAnywhere, Category = "Server")
-	uint16 TcpServerPort = 40999;
+	uint16 TcpServerPort = 40990;
 
+	/**
+	 * Specifies the port offset range when trying to acquire an available socket for the Tcp server.
+	 * The range of ports will be [TcpServerPort, TcpServerPort + TcpServerPortMaxOffset - 1].
+	 */
+	UPROPERTY(config, EditAnywhere, Category = "Server")
+	uint16 TcpServerPortMaxOffset = 10;
+	
 	/**
 	 * User friendly name to describe this server on the network (defaults to hostname if left to empty)
 	 */

@@ -150,7 +150,7 @@ void FStormSyncPushMessageService::HandlePushRequestMessage(const FStormSyncTran
 		Message->Modifiers = FileModifiers;
 
 		Message->HostName = FStormSyncTransportNetworkUtils::GetServerName();
-		Message->HostAddress = FStormSyncTransportNetworkUtils::GetTcpEndpointAddress();
+		Message->HostAddress = FStormSyncTransportNetworkUtils::GetCurrentTcpServerEndpointAddress();
 		Message->HostAdapterAddresses = FStormSyncTransportNetworkUtils::GetLocalAdapterAddresses();
 
 		UE_LOG(LogStormSyncClient, Display, TEXT("FStormSyncPushMessageService::HandlePushRequestMessage - Sending back to %s sync response: %s"), *RemoteAddress.ToString(), *Message->ToString());
@@ -273,7 +273,7 @@ FStormSyncTransportPushResponse FStormSyncPushMessageService::CreatePushResponse
 	
 	// Fill in payload with network info for this device
 	Payload.HostName = FStormSyncTransportNetworkUtils::GetServerName();
-	Payload.HostAddress = FStormSyncTransportNetworkUtils::GetTcpEndpointAddress();
+	Payload.HostAddress = FStormSyncTransportNetworkUtils::GetCurrentTcpServerEndpointAddress();
 	Payload.HostAdapterAddresses = FStormSyncTransportNetworkUtils::GetLocalAdapterAddresses();
 	
 	return Payload;

@@ -15,7 +15,7 @@ public:
 	virtual void StartupModule() override;
 	virtual void ShutdownModule() override;
 
-	//~ Begin IStormSyncTransportClientModule
+	//~ Begin IStormSyncTransportServerModule
 	virtual void StartDiscoveryManager() override;
 	virtual void StartServerEndpoint(const FString& InEndpointFriendlyName) override;
 	virtual TSharedPtr<IStormSyncTransportServerLocalEndpoint> CreateServerLocalEndpoint(const FString& InEndpointFriendlyName) const override;
@@ -24,9 +24,12 @@ public:
 	virtual FStormSyncHeartbeatEmitter& GetHeartbeatEmitter() const override;
 	virtual bool IsRunning() const override;
 	virtual bool GetServerStatus(FText& OutStatusText) const override;
-	//~ End IStormSyncTransportClientModule
+	//~ End IStormSyncTransportServerModule
 
 private:
+	/** Returns the current address (ip:port) the tcp server is bound to. */
+	FString GetCurrentTcpServerEndpointAddress() const;
+	
 	/** Starts the heart beat emitter if it was not started already. */
 	void ConditionalStartHeartBeatEmitter();
 

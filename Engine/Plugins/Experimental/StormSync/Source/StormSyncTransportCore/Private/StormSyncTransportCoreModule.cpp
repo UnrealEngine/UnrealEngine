@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Modules/ModuleManager.h"
+#include "StormSyncTransportCoreModule.h"
 
-IMPLEMENT_MODULE(FDefaultModuleImpl, StormSyncTransportCore)
+IMPLEMENT_MODULE(FStormSyncTransportCoreModule, StormSyncTransportCore)

@@ -4,12 +4,12 @@
 
 #include "Async/TaskGraphInterfaces.h"
 #include "HAL/RunnableThread.h"
-#include "IStormSyncTransportClientModule.h"
 #include "IStormSyncTransportServerModule.h"
 #include "MessageEndpointBuilder.h"
 #include "StormSyncCoreDelegates.h"
 #include "StormSyncHeartbeatEmitter.h"
 #include "StormSyncTransportMessages.h"
+#include "StormSyncTransportNetworkUtils.h"
 #include "StormSyncTransportServerLog.h"
 
 FStormSyncDiscoveryManager::FStormSyncDiscoveryManager(double InHeartbeatTimeout, double InInactiveSourceTimeout, float InTickInterval, bool bInEnableDiscoveryPeriodicPublish)
@@ -159,8 +159,8 @@ void FStormSyncDiscoveryManager::PublishConnectMessage()
 	TUniquePtr<FStormSyncTransportConnectMessage> Message(FMessageEndpoint::MakeMessage<FStormSyncTransportConnectMessage>());
 	if (Message.IsValid())
 	{
-		Message->StormSyncServerAddressId = IStormSyncTransportServerModule::Get().GetServerEndpointMessageAddressId();
-		Message->StormSyncClientAddressId = IStormSyncTransportClientModule::Get().GetClientEndpointMessageAddressId();
+		Message->StormSyncServerAddressId = FStormSyncTransportNetworkUtils::GetServerEndpointMessageAddress();
+		Message->StormSyncClientAddressId = FStormSyncTransportNetworkUtils::GetClientEndpointMessageAddress();
 
 		LastPublishTime = FApp::GetCurrentTime();
 		MessageEndpoint->Publish(Message.Release());
@@ -283,8 +283,8 @@ void FStormSyncDiscoveryManager::RegisterConnection(const FMessageAddress& InMes
 	TUniquePtr<FStormSyncTransportConnectMessage> Message(FMessageEndpoint::MakeMessage<FStormSyncTransportConnectMessage>());
 	if (Message.IsValid())
 	{
-		Message->StormSyncServerAddressId = IStormSyncTransportServerModule::Get().GetServerEndpointMessageAddressId();
-		Message->StormSyncClientAddressId = IStormSyncTransportClientModule::Get().GetClientEndpointMessageAddressId();
+		Message->StormSyncServerAddressId = FStormSyncTransportNetworkUtils::GetServerEndpointMessageAddress();
+		Message->StormSyncClientAddressId = FStormSyncTransportNetworkUtils::GetClientEndpointMessageAddress();
 		MessageEndpoint->Send(Message.Release(), InMessageAddress);
 	}
 }

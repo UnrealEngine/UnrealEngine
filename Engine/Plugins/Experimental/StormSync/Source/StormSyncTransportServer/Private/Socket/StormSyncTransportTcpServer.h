@@ -103,7 +103,7 @@ public:
 	 */
 	void StopListening();
 
-	/** Endpoint address we're currently listening on (ip:port) */
+	/** Returns endpoint address we're currently listening on (ip:port) or empty string if not active. */
 	FString GetEndpointAddress() const;
 
 	/** Returns whether underlying FTcpListener has been created, is currently active and listening for incoming connections */
@@ -113,8 +113,14 @@ private:
 	/** The amount of time in seconds to consider a client to be inactive, if it has not sent data in this interval. */
 	uint32 DefaultInactiveTimeoutSeconds;
 
-	/** The endpoint used when creating the tcp listener */
-	TUniquePtr<FIPv4Endpoint> Endpoint;
+	/** The desired endpoint for creating the tcp listener. The actual endpoint may be different in case of collision. */
+	FIPv4Endpoint DesiredEndpoint;
+	
+	struct FSocketDeleter
+	{
+		void operator()(FSocket* InSocket) const;
+	};
+	TUniquePtr<FSocket, FSocketDeleter> Socket;
 
 	/** Our instance of tcp listener, created in StartListening() */
 	TUniquePtr<FTcpListener> SocketListener;
@@ -127,12 +133,6 @@ private:
 
 	/** Map of currently connected and active clients */
 	TMap<FIPv4Endpoint, TUniquePtr<FClientConnection>> ClientConnections;
-
-	/** The ip address for our endpoint and tcp listener */
-	FIPv4Address EndpointAddress;
-	
-	/** The port for our endpoint and tcp listener */
-	uint16 EndpointPort;
 
 	/** For the thread */
 	std::atomic<bool> bStopping = false;

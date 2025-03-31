@@ -80,7 +80,6 @@ FString UStormSyncTransportSettings::GetTcpServerAddress() const
 
 uint16 UStormSyncTransportSettings::GetTcpServerPort() const
 {
-	
 	return TcpServerPort;
 }
 

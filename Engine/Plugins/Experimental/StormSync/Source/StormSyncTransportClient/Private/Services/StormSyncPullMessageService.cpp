@@ -99,7 +99,7 @@ void FStormSyncPullMessageService::RequestPullPackages(const FMessageAddress& In
 
 		// Fill in Pull Request Message with network info for this device
 		PullRequestMessage->HostName = FStormSyncTransportNetworkUtils::GetServerName();
-		PullRequestMessage->HostAddress = FStormSyncTransportNetworkUtils::GetTcpEndpointAddress();
+		PullRequestMessage->HostAddress = FStormSyncTransportNetworkUtils::GetCurrentTcpServerEndpointAddress();
 		PullRequestMessage->HostAdapterAddresses = FStormSyncTransportNetworkUtils::GetLocalAdapterAddresses();
 
 		UE_LOG(LogStormSyncClient, Display, TEXT("FStormSyncPullMessageService::RequestPullPackages - FileDependencies: %d"), FileDependencies.Num());
@@ -343,7 +343,7 @@ FStormSyncTransportPullResponse FStormSyncPullMessageService::CreatePullResponse
 	
 	// Fill in payload with network info for this device
 	Payload.HostName = FStormSyncTransportNetworkUtils::GetServerName();
-	Payload.HostAddress = FStormSyncTransportNetworkUtils::GetTcpEndpointAddress();
+	Payload.HostAddress = FStormSyncTransportNetworkUtils::GetCurrentTcpServerEndpointAddress();
 	Payload.HostAdapterAddresses = FStormSyncTransportNetworkUtils::GetLocalAdapterAddresses();
 	
 	return Payload;

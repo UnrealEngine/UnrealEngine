@@ -2,6 +2,7 @@
 
 #include "StormSyncTransportServerModule.h"
 
+#include "IStormSyncTransportCoreModule.h"
 #include "IStormSyncTransportLocalEndpoint.h"
 #include "MessageEndpoint.h"
 #include "Misc/CoreDelegates.h"
@@ -31,10 +32,19 @@ void FStormSyncTransportServerModule::StartupModule()
 
 	// Register for engine initialization completed so we can broadcast presence over the network and start heartbeats
 	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FStormSyncTransportServerModule::OnPostEngineInit);
+
+	IStormSyncTransportCoreModule::Get().OnGetCurrentTcpServerEndpointAddress().BindRaw(this, &FStormSyncTransportServerModule::GetCurrentTcpServerEndpointAddress);
+	IStormSyncTransportCoreModule::Get().OnGetServerEndpointMessageAddress().BindRaw(this, &FStormSyncTransportServerModule::GetServerEndpointMessageAddressId);
 }
 
 void FStormSyncTransportServerModule::ShutdownModule()
 {
+	if (IStormSyncTransportCoreModule::IsAvailable())
+	{
+		IStormSyncTransportCoreModule::Get().OnGetCurrentTcpServerEndpointAddress().Unbind();
+		IStormSyncTransportCoreModule::Get().OnGetServerEndpointMessageAddress().Unbind();
+	}
+
 	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
 
 	if (ServerEndpoint.IsValid())
@@ -144,6 +154,11 @@ bool FStormSyncTransportServerModule::GetServerStatus(FText& OutStatusText) cons
 	}
 	
 	return bIsRunning;
+}
+
+FString FStormSyncTransportServerModule::GetCurrentTcpServerEndpointAddress() const
+{
+	return ServerEndpoint ? ServerEndpoint->GetTcpServerEndpointAddress() : FString();
 }
 
 void FStormSyncTransportServerModule::ConditionalStartHeartBeatEmitter()

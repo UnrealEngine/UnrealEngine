@@ -4,6 +4,7 @@
 
 #include "StormSyncCommandLineUtils.h"
 #include "StormSyncCoreUtils.h"
+#include "IStormSyncTransportCoreModule.h"
 #include "IStormSyncTransportLocalEndpoint.h"
 #include "MessageEndpoint.h"
 #include "Misc/CoreDelegates.h"
@@ -28,12 +29,19 @@ void FStormSyncTransportClientModule::StartupModule()
 	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FStormSyncTransportClientModule::OnPostEngineInit);
 
 	FStormSyncCoreDelegates::OnServiceDiscoveryReceivedWakeup.AddRaw(this, &FStormSyncTransportClientModule::OnWakeup);
+	
+	IStormSyncTransportCoreModule::Get().OnGetClientEndpointMessageAddress().BindRaw(this, &FStormSyncTransportClientModule::GetClientEndpointMessageAddressId);
 }
 
 void FStormSyncTransportClientModule::ShutdownModule()
 {
 	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
 	FStormSyncCoreDelegates::OnServiceDiscoveryReceivedWakeup.RemoveAll(this);
+
+	if (IStormSyncTransportCoreModule::IsAvailable())
+	{
+		IStormSyncTransportCoreModule::Get().OnGetClientEndpointMessageAddress().Unbind();
+	}
 	
 	if (ClientEndpoint.IsValid())
 	{

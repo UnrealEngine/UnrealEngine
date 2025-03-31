@@ -23,8 +23,7 @@ namespace UnrealBuildTool.Rules
 					"Networking",
 					"Sockets",
 					"StormSyncCore",
-					"StormSyncTransportCore",
-					"StormSyncTransportClient",
+					"StormSyncTransportCore"
 				}
 			);
 

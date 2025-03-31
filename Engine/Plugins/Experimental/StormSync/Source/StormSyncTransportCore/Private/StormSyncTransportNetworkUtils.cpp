@@ -3,9 +3,18 @@
 #include "StormSyncTransportNetworkUtils.h"
 
 #include "Algo/Transform.h"
+#include "IStormSyncTransportCoreModule.h"
+#include "Interfaces/IPv4/IPv4Endpoint.h"
 #include "StormSyncTransportCoreLog.h"
 #include "StormSyncTransportSettings.h"
-#include "Interfaces/IPv4/IPv4Endpoint.h"
+
+namespace UE::StormSyncTransportCore::Utils::Private
+{
+	FString ExecuteIfBound(IStormSyncTransportCoreModule::FOnGetEndpointConfig& InDelegate, const FString& InDefaultValue)
+	{
+		return InDelegate.IsBound() ? InDelegate.Execute() : InDefaultValue;
+	}
+}
 
 FString FStormSyncTransportNetworkUtils::GetServerName()
 {
@@ -58,4 +67,22 @@ TArray<FString> FStormSyncTransportNetworkUtils::GetLocalAdapterAddresses()
 	});
 	
 	return AdapterAddresses;
+}
+
+FString FStormSyncTransportNetworkUtils::GetCurrentTcpServerEndpointAddress()
+{
+	using namespace UE::StormSyncTransportCore::Utils::Private;
+	return ExecuteIfBound(IStormSyncTransportCoreModule::Get().OnGetCurrentTcpServerEndpointAddress(), FString());
+}
+
+FString FStormSyncTransportNetworkUtils::GetServerEndpointMessageAddress()
+{
+	using namespace UE::StormSyncTransportCore::Utils::Private;
+	return ExecuteIfBound(IStormSyncTransportCoreModule::Get().OnGetServerEndpointMessageAddress(), FString());
+}
+
+FString FStormSyncTransportNetworkUtils::GetClientEndpointMessageAddress()
+{
+	using namespace UE::StormSyncTransportCore::Utils::Private;
+	return ExecuteIfBound(IStormSyncTransportCoreModule::Get().OnGetClientEndpointMessageAddress(), FString());
 }

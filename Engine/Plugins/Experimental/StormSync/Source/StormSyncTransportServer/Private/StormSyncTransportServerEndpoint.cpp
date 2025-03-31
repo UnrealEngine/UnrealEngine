@@ -250,7 +250,7 @@ void FStormSyncTransportServerEndpoint::SendSyncResponse(const FStormSyncTranspo
 		Message->Modifiers = FileModifiers;
 
 		Message->HostName = FStormSyncTransportNetworkUtils::GetServerName();
-		Message->HostAddress = FStormSyncTransportNetworkUtils::GetTcpEndpointAddress();
+		Message->HostAddress = FStormSyncTransportNetworkUtils::GetCurrentTcpServerEndpointAddress();
 		Message->HostAdapterAddresses = FStormSyncTransportNetworkUtils::GetLocalAdapterAddresses();
 
 		UE_LOG(LogStormSyncServer, Display, TEXT("FStormSyncTransportServerEndpoint::SendSyncResponse - Sending back to %s sync response: %s"), *RemoteAddress.ToString(), *Message->ToString());

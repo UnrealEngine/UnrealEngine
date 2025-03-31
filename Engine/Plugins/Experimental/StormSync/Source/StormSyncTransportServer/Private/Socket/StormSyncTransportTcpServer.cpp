@@ -4,14 +4,13 @@
 
 #include "Common/TcpListener.h"
 #include "StormSyncTransportServerLog.h"
+#include "StormSyncTransportSettings.h"
 #include "StormSyncTransportTcpPackets.h"
 
 FStormSyncTransportTcpServer::FStormSyncTransportTcpServer(const FIPv4Address& InEndpointAddress, const uint16 InEndpointPort, const uint32 InInactiveTimeoutSeconds)
 	: DefaultInactiveTimeoutSeconds(InInactiveTimeoutSeconds)
-	, EndpointAddress(InEndpointAddress)
-	, EndpointPort(InEndpointPort)
+	, DesiredEndpoint(InEndpointAddress, InEndpointPort)
 {
-	Endpoint = MakeUnique<FIPv4Endpoint>(EndpointAddress, EndpointPort);
 	Thread = FRunnableThread::Create(this, TEXT("FStormSyncServerListener"), 128 * 1024, TPri_Normal);
 }
 
@@ -153,15 +152,40 @@ bool FStormSyncTransportTcpServer::Tick()
 bool FStormSyncTransportTcpServer::StartListening()
 {
 	check(!SocketListener);
+	
+	const uint16 MaxPortOffset = UStormSyncTransportSettings::Get().GetTcpServerPortMaxOffset();
+	
+	FSocket* RawSocket = nullptr;
 
-	SocketListener = MakeUnique<FTcpListener>(*Endpoint, FTimespan::FromSeconds(1), false);
-	if (SocketListener->IsActive())
+	for (uint16 PortOffset = 0; PortOffset < MaxPortOffset && !RawSocket; ++PortOffset)
 	{
-		SocketListener->OnConnectionAccepted().BindRaw(this, &FStormSyncTransportTcpServer::OnIncomingConnection);
-		UE_LOG(LogStormSyncServer, Display, TEXT("Started listening on %s:%d"), *SocketListener->GetLocalEndpoint().Address.ToString(), SocketListener->GetLocalEndpoint().Port);
-		return true;
+		FIPv4Endpoint ListenEndPoint(DesiredEndpoint.Address, DesiredEndpoint.Port + PortOffset);
+
+		RawSocket = FTcpSocketBuilder(TEXT("FStormSyncTransportTcpServer"))
+		.BoundToEndpoint(ListenEndPoint)
+		.Listening(8) // Max number of connections in queue before refusing them
+		.WithSendBufferSize(2 * 1024 * 1024).Build();
 	}
 
+	if (RawSocket)
+	{
+		// Wrap socket in a smart pointer so it is managed. It is not managed by FTcpListener.
+		Socket.Reset(RawSocket);
+
+		const FTimespan SleepTime =  FTimespan::FromSeconds(1);	// default argument.
+		constexpr bool bSocketReusable = false;
+
+		SocketListener = MakeUnique<FTcpListener>(*Socket, SleepTime, bSocketReusable);
+
+		if (SocketListener->IsActive())
+		{
+			SocketListener->OnConnectionAccepted().BindRaw(this, &FStormSyncTransportTcpServer::OnIncomingConnection);
+			UE_LOG(LogStormSyncServer, Display, TEXT("Started listening on %s"), *SocketListener->GetLocalEndpoint().ToString());
+			return true;
+		}
+	}
+
+	Socket.Reset();
 	UE_LOG(LogStormSyncServer, Error, TEXT("Could not create Tcp Listener!"));
 	return false;
 }
@@ -172,9 +196,11 @@ void FStormSyncTransportTcpServer::StopListening()
 
 	if (SocketListener.IsValid())
 	{
-		UE_LOG(LogStormSyncServer, Display, TEXT("No longer listening on %s:%d"), *SocketListener->GetLocalEndpoint().Address.ToString(), SocketListener->GetLocalEndpoint().Port);
+		UE_LOG(LogStormSyncServer, Display, TEXT("No longer listening on %s"), *SocketListener->GetLocalEndpoint().ToString());
 		SocketListener.Reset();
 	}
+
+	Socket.Reset();
 
 	for (const TTuple<FIPv4Endpoint, TUniquePtr<FClientConnection>>& Connection : ClientConnections) 
 	{
@@ -191,7 +217,12 @@ void FStormSyncTransportTcpServer::StopListening()
 
 FString FStormSyncTransportTcpServer::GetEndpointAddress() const
 {
-	return Endpoint->ToString();
+	if (SocketListener && SocketListener->IsActive())
+	{
+		return SocketListener->GetLocalEndpoint().ToString();
+	}
+
+	return FString(); 
 }
 
 bool FStormSyncTransportTcpServer::IsActive() const
@@ -236,7 +267,7 @@ void FStormSyncTransportTcpServer::HandleIncomingBuffer(const FIPv4Endpoint& InE
 
 void FStormSyncTransportTcpServer::HandleReceivedBuffer(const FIPv4Endpoint& InEndpoint, const TSharedPtr<FSocket>& InClientSocket, const TArray<uint8>& InBytes)
 {
-	UE_LOG(LogStormSyncServer, Display, TEXT("Handle received buffer via %s:%d (Buffer Size: %d)"), *InEndpoint.Address.ToString(), InEndpoint.Port, InBytes.Num());
+	UE_LOG(LogStormSyncServer, Display, TEXT("Handle received buffer via %s (Buffer Size: %d)"), *InEndpoint.ToString(), InBytes.Num());
 	ReceivedBufferEvent.Broadcast(InEndpoint, InClientSocket, MakeShared<TArray<uint8>>(InBytes));
 
 	// Fully received buffer, clean up connection and the state associated with it
@@ -299,4 +330,12 @@ bool FStormSyncTransportTcpServer::SendMessage(const FString& InMessage, const F
 
 	UE_LOG(LogStormSyncServer, Verbose, TEXT("Trying to send message to disconnected client %s - Message: %s"), *InEndpoint.ToString(), *InMessage);
 	return false;
+}
+
+void FStormSyncTransportTcpServer::FSocketDeleter::operator()(FSocket* InSocket) const
+{
+	if (InSocket)
+	{
+		ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM)->DestroySocket(InSocket);
+	}
 }

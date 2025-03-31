@@ -26,4 +26,16 @@ public:
 	 * endpoint settings appended to the address list.
 	 */
 	static TArray<FString> GetLocalAdapterAddresses();
+
+	/**
+	 * Returns the current tcp server endpoint address (ip:port).
+	 * @remark This is potentially different than the configured endpoint address in case of port collisions, it may be on a different one.
+	 */
+	static FString GetCurrentTcpServerEndpointAddress();
+
+	/** Returns the current message bus server endpoint address. */
+	static FString GetServerEndpointMessageAddress();
+
+	/** Returns the current message bus client endpoint address. */
+	static FString GetClientEndpointMessageAddress();
 };
