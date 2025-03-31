@@ -175,8 +175,8 @@ void FMovieSceneMixerRootMotionComponentData::Initialize()
 
 FAnimNextConvertRootMotionToWorldSpaceTask::FAnimNextConvertRootMotionToWorldSpaceTask(const TSharedPtr<FMovieSceneMixerRootMotionComponentData>& InRootMotionData, const FTransform& InTransformOrigin, const FTransform& InBaseTransform, ESpaceConversions InConversions)
 	: WeakRootMotionData(InRootMotionData)
-	, TransformOrigin(InTransformOrigin)
 	, BaseTransform(InBaseTransform)
+	, TransformOrigin(InTransformOrigin)
 	, Conversions(InConversions)
 {
 }
