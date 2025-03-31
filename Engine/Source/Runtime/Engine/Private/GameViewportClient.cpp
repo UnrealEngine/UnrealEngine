@@ -49,6 +49,7 @@
 #include "Logging/MessageLog.h"
 #include "Blueprint/UserWidget.h"
 #include "GameFramework/GameUserSettings.h"
+#include "Engine/CoreSettings.h"
 #include "Engine/UserInterfaceSettings.h"
 #include "Slate/SceneViewport.h"
 #include "Slate/SGameLayerManager.h"
@@ -1785,8 +1786,11 @@ void UGameViewportClient::Draw(FViewport* InViewport, FCanvas* SceneCanvas)
 
 	FinalizeViews(&ViewFamily, PlayerViewMap);
 
-	// Update level streaming.
-	MyWorld->UpdateLevelStreaming();
+	if (!GUseUnifiedTimeBudgetForStreaming)
+	{
+		// Update level streaming.
+		MyWorld->UpdateLevelStreaming();
+	}
 
 	// Find largest rectangle bounded by all rendered views.
 	uint32 MinX=InViewport->GetSizeXY().X, MinY=InViewport->GetSizeXY().Y, MaxX=0, MaxY=0;

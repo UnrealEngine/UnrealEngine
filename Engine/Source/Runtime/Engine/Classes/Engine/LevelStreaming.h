@@ -10,6 +10,7 @@
 #include "LatentActions.h"
 #include "ProfilingDebugging/ProfilingHelpers.h"
 #include "GameFramework/UpdateLevelVisibilityLevelInfo.h"
+#include "Misc/Timeout.h"
 
 #if WITH_EDITOR
 #include "Folder.h"
@@ -396,7 +397,7 @@ private:
 	ENGINE_API bool UpdateTargetState();
 
 	/** Update the load process of the streaming level. Out parameters instruct calling code how to proceed. */
-	ENGINE_API void UpdateStreamingState(bool& bOutUpdateAgain, bool& bOutRedetermineTarget);
+	ENGINE_API void UpdateStreamingState(bool& bOutUpdateAgain, bool& bOutRedetermineTarget, const TOptional<const UE::FTimeout>& InExternalTimeout);
 
 	/** Update internal variables when the level is added from the streaming levels array */
 	ENGINE_API void OnLevelAdded();
@@ -791,7 +792,7 @@ private:
 	/** Determine what the streaming levels target state should be. Returns whether the streaming level should be in the consider list. */
 	static bool UpdateTargetState(ULevelStreaming* StreamingLevel) { return StreamingLevel->UpdateTargetState(); }
 	/** Update the load process of the streaming level. Out parameters instruct calling code how to proceed. */
-	static void UpdateStreamingState(ULevelStreaming* StreamingLevel, bool& bOutUpdateAgain, bool& bOutRedetermineTarget) { StreamingLevel->UpdateStreamingState(bOutUpdateAgain, bOutRedetermineTarget); }
+	static void UpdateStreamingState(ULevelStreaming* StreamingLevel, bool& bOutUpdateAgain, bool& bOutRedetermineTarget, const TOptional<const UE::FTimeout>& InExternalTimeout) { StreamingLevel->UpdateStreamingState(bOutUpdateAgain, bOutRedetermineTarget, InExternalTimeout); }
 
 	/** Friend classes to manipulate the streaming level more extensively */
 	friend class UEngine;

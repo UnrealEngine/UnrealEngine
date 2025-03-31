@@ -17,6 +17,7 @@
 #include "ComponentInstanceDataCache.h"
 #include "Experimental/ConcurrentLinearAllocator.h"
 #include "Misc/ScopeRWLock.h"
+#include "Misc/Timeout.h"
 #include "Misc/TransactionallySafeRWLock.h"
 #include "Physics/Experimental/AsyncPhysicsStateProcessorInterface.h"
 #include "ActorComponent.generated.h"
@@ -44,12 +45,12 @@ public:
 	FRegisterComponentContext(UWorld* InWorld);
 	~FRegisterComponentContext();
 
-	FRegisterComponentContext& SetIncrementalUpdateTimeLimitMs(double Value);
+	FRegisterComponentContext& SetIncrementalUpdateTimeout(const UE::FTimeout& InTimeout);
 	FRegisterComponentContext& SetIncrementalUpdateAddPrimitiveBatchSize(int32 Value);
 	FRegisterComponentContext& SetIncrementalUpdateNumComponentsToUpdate(int32 Value);
 	FRegisterComponentContext& SetAsyncRegisterLevelContext(FAsyncRegisterLevelContext* Value);
 
-	double GetIncrementalUpdateTimeLimitMs() const { return IncrementalUpdateTimeLimitMs; }
+	const UE::FTimeout& GetIncrementalUpdateTimeout() const { return Timeout; }
 	int32 GetIncrementalUpdateAddPrimitiveBatchSize() const { return IncrementalUpdateAddPrimitiveBatchSize; }
 	int32 GetIncrementalUpdateNumComponentsToUpdate() const { return IncrementalUpdateNumComponentsToUpdate; }
 
@@ -67,7 +68,7 @@ private:
 	bool OnIncrementalRegisterComponentsDone();
 
 	UWorld* World;
-	double	IncrementalUpdateTimeLimitMs;
+	UE::FTimeout Timeout;
 	int32	IncrementalUpdateAddPrimitiveBatchSize;
 	int32	IncrementalUpdateNumComponentsToUpdate;
 	FAsyncRegisterLevelContext* AsyncRegisterLevelContext;

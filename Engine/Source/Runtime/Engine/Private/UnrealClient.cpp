@@ -34,6 +34,7 @@
 #include "Stats/StatsTrace.h"
 #include "Stats/ThreadIdleStats.h"
 #include "RHIUtilities.h"
+#include "Engine/CoreSettings.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogClient, Log, All);
 
@@ -1726,8 +1727,11 @@ void FViewport::Draw( bool bShouldPresent /*= true */)
 		// if this is a game viewport, and game rendering is disabled, then we don't want to actually draw anything
 		if ( World && World->IsGameWorld() && !bIsGameRenderingEnabled)
 		{
-			// since we aren't drawing the viewport, we still need to update streaming
-			World->UpdateLevelStreaming();
+			if (!GUseUnifiedTimeBudgetForStreaming)
+			{
+				// since we aren't drawing the viewport, we still need to update streaming
+				World->UpdateLevelStreaming(); 
+			}
 		}
 		else
 		{
@@ -1808,7 +1812,7 @@ void FViewport::Draw( bool bShouldPresent /*= true */)
 
 				GInputLatencyTimer.GameThreadTrigger = false;
 			}
-			else if (World && World->IsGameWorld())
+			else if (World && World->IsGameWorld() && !GUseUnifiedTimeBudgetForStreaming)
 			{
 				// since we aren't drawing the viewport, we still need to update streaming
 				World->UpdateLevelStreaming();

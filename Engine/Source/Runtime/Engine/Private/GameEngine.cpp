@@ -1821,7 +1821,7 @@ void UGameEngine::Tick( float DeltaSeconds, bool bIdleMode )
 	}
 #endif
 
-	// Update subsystems.
+	if (!GUseUnifiedTimeBudgetForStreaming)
 	{
 		// This assumes that UObject::StaticTick only calls ProcessAsyncLoading.
 		SCOPE_TIME_GUARD(TEXT("UGameEngine::Tick - StaticTick"));
@@ -1918,7 +1918,7 @@ void UGameEngine::Tick( float DeltaSeconds, bool bIdleMode )
 		}
 
 		// streamingServer
-		if( GIsServer == true )
+		if( GIsServer == true && !GUseUnifiedTimeBudgetForStreaming)
 		{
 			SCOPE_CYCLE_COUNTER(STAT_UpdateLevelStreaming);
 			Context.World()->UpdateLevelStreaming();
@@ -1986,14 +1986,22 @@ void UGameEngine::Tick( float DeltaSeconds, bool bIdleMode )
 	}
 
 	const bool bRenderingSuspended = IsRenderingSuspended();
+	const bool bIsRenderingScene = !bIdleMode && !IsRunningDedicatedServer() && !IsRunningCommandlet() && FEmbeddedCommunication::IsAwakeForRendering();
 
-	if (!bIdleMode && !IsRunningDedicatedServer() && !IsRunningCommandlet() && FEmbeddedCommunication::IsAwakeForRendering())
+	if (bIsRenderingScene && !bRenderingSuspended)
+	{
+		RedrawViewports();
+	}
+
+	if (GUseUnifiedTimeBudgetForStreaming)
+	{
+		HandleUnifiedStreaming(DeltaSeconds);
+	}
+
+	if (bIsRenderingScene)
 	{
 		if (!bRenderingSuspended)
 		{
-			// Render everything.
-			RedrawViewports();
-
 			// CPU/GPU synchronization is achieved by calling EndDrawingViewport. If no viewports are updated (because the game is hidden),
 			// we need to explicitly wait for the GPU to finish here, to prevent the CPU from submitting work faster than the GPU
 			// can process it, which leads to an unbounded accumulation of resources.
@@ -2010,9 +2018,10 @@ void UGameEngine::Tick( float DeltaSeconds, bool bIdleMode )
 				GetRendererModule().PostRenderAllViewports();
 			}
 		}
-		else
+		else if (!GUseUnifiedTimeBudgetForStreaming)
 		{
 			// Still need to call UpdateLevelStreaming() even when not rendering
+			// unless we are using the unified streaming budget
 			if (GameViewport && GameViewport->Viewport)
 			{
 				if (FViewportClient* ViewportClient = GameViewport->Viewport->GetClient())

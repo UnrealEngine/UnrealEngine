@@ -127,7 +127,7 @@ FAutoConsoleVariableRef CVarPrecachePSOsOnComponentRecreateRenderContext(
 
 FRegisterComponentContext::FRegisterComponentContext(UWorld* InWorld)
 	: World(InWorld)
-	, IncrementalUpdateTimeLimitMs(0)
+	, Timeout(UE::FTimeout::AlwaysExpired())
 	, IncrementalUpdateAddPrimitiveBatchSize(0)
 	, IncrementalUpdateNumComponentsToUpdate(0)
 	, AsyncRegisterLevelContext(nullptr)
@@ -183,9 +183,9 @@ void FRegisterComponentContext::SendRenderDynamicData(FRegisterComponentContext*
 	}
 }
 
-FRegisterComponentContext& FRegisterComponentContext::SetIncrementalUpdateTimeLimitMs(double Value)
+FRegisterComponentContext& FRegisterComponentContext::SetIncrementalUpdateTimeout(const UE::FTimeout& InTimeout)
 {
-	IncrementalUpdateTimeLimitMs = Value;
+	Timeout = InTimeout;
 	return *this;
 }
 

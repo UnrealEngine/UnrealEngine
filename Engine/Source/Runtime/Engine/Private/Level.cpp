@@ -1819,7 +1819,7 @@ void ULevel::IncrementalUpdateComponents(int32 NumComponentsToUpdate, bool bReru
 
 	FRegisterComponentContext LocalContext(OwningWorld);
 	FRegisterComponentContext& Context = InContext ? *InContext : LocalContext;
-	Context.SetIncrementalUpdateTimeLimitMs(InContext ? InContext->GetIncrementalUpdateTimeLimitMs() : 0);
+	Context.SetIncrementalUpdateTimeout(InContext ? InContext->GetIncrementalUpdateTimeout() : UE::FTimeout::AlwaysExpired());
 	Context.SetIncrementalUpdateNumComponentsToUpdate(NumComponentsToUpdate);
 	Context.SetIncrementalUpdateAddPrimitiveBatchSize(InContext ? InContext->GetIncrementalUpdateAddPrimitiveBatchSize() : 0);
 	Context.SetAsyncRegisterLevelContext(AsyncRegisterLevelContext.Get());
@@ -1915,20 +1915,8 @@ bool ULevel::IncrementalPreRegisterComponents(FRegisterComponentContext& Context
 		}
 	};
 
-	const double StartTime = FPlatformTime::Seconds();
-	const double TimeLimitMs = Context.GetIncrementalUpdateTimeLimitMs();
-	const bool bConsiderTimeLimit = TimeLimitMs >= 0;
+	const UE::FTimeout& Timeout = Context.GetIncrementalUpdateTimeout();
 	
-	ON_SCOPE_EXIT
-	{
-		if (bConsiderTimeLimit)
-		{
-			const double ElapsedTimeMs = (FPlatformTime::Seconds() - StartTime) * 1000;
-			const double IncrementalUpdateTimeLimitMs = bConsiderTimeLimit ? FMath::Max<double>(0.0, TimeLimitMs - ElapsedTimeMs) : -1;
-			Context.SetIncrementalUpdateTimeLimitMs(IncrementalUpdateTimeLimitMs);
-		}
-	};
-
 	check(OwningWorld);
 	
 	while (CurrentActorIndexForIncrementalUpdate < Actors.Num())
@@ -1940,12 +1928,9 @@ bool ULevel::IncrementalPreRegisterComponents(FRegisterComponentContext& Context
 			FActorPreRegistrationAccessor::IncrementalPreRegisterComponents(Actor);
 		}
 
-		if (bConsiderTimeLimit)
+		if (Timeout.IsExpired())
 		{
-			if (const double ElapseTimeMs = (FPlatformTime::Seconds() - StartTime) * 1000; ElapseTimeMs > TimeLimitMs)
-			{
-				break;
-			}
+			break;
 		}
 	}
 
@@ -2110,22 +2095,10 @@ bool ULevel::IncrementalPreUnregisterComponents(FUnregisterComponentContext& Con
 			}
 		}
 	};
-
-	const double StartTime = FPlatformTime::Seconds();
-	const double TimeLimitMs = Context.GetIncrementalRemoveTimeLimitMs();
-	const bool bConsiderTimeLimit = TimeLimitMs >= 0;
-
-	ON_SCOPE_EXIT
-	{
-		if (bConsiderTimeLimit)
-		{
-			const double ElapsedTimeMs = (FPlatformTime::Seconds() - StartTime) * 1000;
-			const double IncrementalUpdateTimeLimitMs = bConsiderTimeLimit ? FMath::Max<double>(0.0, TimeLimitMs - ElapsedTimeMs) : -1;
-			Context.SetIncrementalRemoveTimeLimitMs(IncrementalUpdateTimeLimitMs);
-		}
-	};
-
+	
 	check(OwningWorld);
+
+	const UE::FTimeout& Timeout = Context.GetIncrementalRemoveTimeout();
 
 	while (CurrentActorIndexForUnregisterComponents < Actors.Num())
 	{
@@ -2136,12 +2109,9 @@ bool ULevel::IncrementalPreUnregisterComponents(FUnregisterComponentContext& Con
 			FActorPreRegistrationAccessor::IncrementalPreUnregisterComponents(Actor);
 		}
 
-		if (bConsiderTimeLimit)
+		if (Timeout.IsExpired())
 		{
-			if (const double ElapseTimeMs = (FPlatformTime::Seconds() - StartTime) * 1000; ElapseTimeMs > TimeLimitMs)
-			{
-				break;
-			}
+			break;
 		}
 	}
 

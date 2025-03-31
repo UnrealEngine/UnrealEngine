@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "Misc/Timeout.h"
+
 class UWorld;
 
 class FUnregisterComponentContext
@@ -9,21 +11,21 @@ class FUnregisterComponentContext
 public:
 	FUnregisterComponentContext(UWorld* InWorld)
 		: World(InWorld)
-		, IncrementalRemoveTimeLimitMs(0)
+		, Timeout(UE::FTimeout::AlwaysExpired())
 	{}
 
-	FUnregisterComponentContext& SetIncrementalRemoveTimeLimitMs(double Value)
+	FUnregisterComponentContext& SetIncrementalRemoveTimeout(const UE::FTimeout& InTimeout)
 	{
-		IncrementalRemoveTimeLimitMs = Value;
+		Timeout = InTimeout;
 		return *this;
 	}
 	
-	double GetIncrementalRemoveTimeLimitMs() const
+	const UE::FTimeout& GetIncrementalRemoveTimeout() const
 	{
-		return IncrementalRemoveTimeLimitMs;
+		return Timeout;
 	}
 
 private:
 	UWorld* World;
-	double	IncrementalRemoveTimeLimitMs;
+	UE::FTimeout Timeout;
 };

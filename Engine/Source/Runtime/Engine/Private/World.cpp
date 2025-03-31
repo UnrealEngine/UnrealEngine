@@ -3141,25 +3141,36 @@ DEFINE_STAT(STAT_UpdateStreamingState);
  * @param	CurrentTask		Description of last task performed
  * @param	StartTime		StartTime, used to calculate time passed
  * @param	Level			Level work has been performed on
- * @param	TimeLimit		The amount of time that is allowed to be used
+ * @param	Timeout			The amount of time that is allowed to be used
  *
  * @return true if time limit has been exceeded, false otherwise
  */
-static bool IsTimeLimitExceeded( const TCHAR* CurrentTask, double StartTime, ULevel* Level, double TimeLimit )
+static bool IsTimeLimitExceeded(const UE::FTimeout& Timeout, const TCHAR* CurrentTask, ULevel* Level)
 {
-	bool bIsTimeLimitExceed = false;
+	const bool bIsTimeLimitExceed = Timeout.IsExpired();
 
-	double CurrentTime	= FPlatformTime::Seconds();
-	// Delta time in ms.
-	double DeltaTime	= (CurrentTime - StartTime) * 1000;
-	if( DeltaTime > TimeLimit )
+	if (UE_LOG_ACTIVE(LogStreaming, Display))
 	{
-		// Log if a single event took way too much time.
-		if( DeltaTime > 20.0 )
+		// We only want to warn for large gaps in time limit checks so store the previous elapsed time
+		static double LastElapsed = 0.0;
+		if (bIsTimeLimitExceed)
 		{
-			UE_LOG(LogStreaming, Display, TEXT("UWorld::AddToWorld: %s for %s took (less than) %5.2f ms"), CurrentTask, *Level->GetOutermost()->GetName(), DeltaTime );
+			if (LastElapsed > 0.0)
+			{
+				const double DeltaMS = (Timeout.GetElapsedSeconds() - LastElapsed) * 1000.0;
+				constexpr double WarningLimit = 20.0;
+				if (DeltaMS > WarningLimit)
+				{
+					// Log if a single event took way too much time, this could also activate after an unrelated stall
+					UE_LOG(LogStreaming, Display, TEXT("UWorld::AddToWorld: %s for %s took (less than) %5.2f ms"), CurrentTask, *Level->GetOutermost()->GetName(), float(DeltaMS) );
+				}
+				LastElapsed = 0.0;
+			}
 		}
-		bIsTimeLimitExceed = true;
+		else
+		{
+			LastElapsed = Timeout.GetElapsedSeconds();
+		}
 	}
 
 	return bIsTimeLimitExceed;
@@ -3359,7 +3370,7 @@ void UWorld::SetLevelPendingVisibilityState(ULevel* InLevel, ELevelPendingVisibi
 	}
 }
 
-void UWorld::AddToWorld( ULevel* Level, const FTransform& LevelTransform, bool bConsiderTimeLimit, FNetLevelVisibilityTransactionId TransactionId, ULevelStreaming* InOwningLevelStreaming)
+void UWorld::AddToWorld(ULevel* Level, const FTransform& LevelTransform, bool bConsiderTimeLimit, const TOptional<const UE::FTimeout>& ExternalTimeout, FNetLevelVisibilityTransactionId TransactionId, ULevelStreaming* InOwningLevelStreaming)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(AddToWorld);
 	SCOPE_CYCLE_COUNTER(STAT_AddToWorldTime);
@@ -3395,34 +3406,43 @@ void UWorld::AddToWorld( ULevel* Level, const FTransform& LevelTransform, bool b
 
 	// Don't consider the time limit if the match hasn't started as we need to ensure that the levels are fully loaded
 	bConsiderTimeLimit &= bMatchStarted && bIsGameWorld;
-	double TimeLimit = 0.0;
 
+	UE::FTimeout Timeout = UE::FTimeout::Never();
 	if (bExecuteNextStep && bConsiderTimeLimit)
 	{
-		float ExtraTimeLimit = 0.0f;
-		// Give the actor initialization code more time if we're performing a high priority load or are in seamless travel
-		if (AWorldSettings* WorldSettings = GetWorldSettings(false, false))
+		if (ExternalTimeout.IsSet())
 		{
-			if (WorldSettings->bHighPriorityLoading || WorldSettings->bHighPriorityLoadingLocal || IsInSeamlessTravel())
-			{
-				ExtraTimeLimit = GPriorityLevelStreamingActorsUpdateExtraTime;
-			}
-		}
-		if (GAdaptiveAddToWorld.IsEnabled())
-		{
-			GAdaptiveAddToWorld.SetExtraTimeSlice(ExtraTimeLimit);
-			TimeLimit = GAdaptiveAddToWorld.GetTimeSlice();
+			// Use the external timeout if specified, usually set from GetUnifiedTimeBudgetForStreaming
+			Timeout = ExternalTimeout.GetValue();
 		}
 		else
 		{
-			TimeLimit = GLevelStreamingActorsUpdateTimeLimit + ExtraTimeLimit;
+			double TimeLimit = 0.0;
+			float ExtraTimeLimit = 0.0f;
+			// Give the actor initialization code more time if we're performing a high priority load or are in seamless travel
+			if (AWorldSettings* WorldSettings = GetWorldSettings(false, false))
+			{
+				if (WorldSettings->bHighPriorityLoading || WorldSettings->bHighPriorityLoadingLocal || IsInSeamlessTravel())
+				{
+					ExtraTimeLimit = GPriorityLevelStreamingActorsUpdateExtraTime;
+				}
+			}
+			if (GAdaptiveAddToWorld.IsEnabled())
+			{
+				GAdaptiveAddToWorld.SetExtraTimeSlice(ExtraTimeLimit);
+				TimeLimit = GAdaptiveAddToWorld.GetTimeSlice();
+			}
+			else
+			{
+				TimeLimit = GLevelStreamingActorsUpdateTimeLimit + ExtraTimeLimit;
+			}
+
+			// Remove cumulated time since UpdateLevelStreaming
+			TimeLimit = FMath::Max<double>(0.0, TimeLimit - GAddToWorldTimeCumul);
+			Timeout.SetTimeoutSeconds(TimeLimit / 1000.0);
 		}
-
-		// Remove cumulated time since UpdateLevelStreaming
-		TimeLimit = FMath::Max<double>(0.0, TimeLimit - GAddToWorldTimeCumul);
-
 		// Make sure to test time limit (which includes GAddToWorldTimeCumul) before allowing to begin making visible a level
-		bExecuteNextStep = (!bConsiderTimeLimit || !IsTimeLimitExceeded(TEXT("computing time limit"), StartTime, Level, TimeLimit));
+		bExecuteNextStep = !IsTimeLimitExceeded(Timeout, TEXT("computing time limit"), Level);
 	}
 
 	// Don't make this level visible if it's currently being made invisible
@@ -3458,7 +3478,7 @@ void UWorld::AddToWorld( ULevel* Level, const FTransform& LevelTransform, bool b
 		PerformLastStepTime = 0.0;
 #endif
 
-		bExecuteNextStep = (!bConsiderTimeLimit || !IsTimeLimitExceeded(TEXT("begin making visible"), StartTime, Level, TimeLimit));
+		bExecuteNextStep = (!bConsiderTimeLimit || !IsTimeLimitExceeded(Timeout, TEXT("begin making visible"), Level));
 	}
 
 	int32 StartWorkUnitsRemaining = Level->GetEstimatedAddToWorldWorkUnitsRemaining();
@@ -3475,7 +3495,7 @@ void UWorld::AddToWorld( ULevel* Level, const FTransform& LevelTransform, bool b
 		FLevelUtils::ApplyLevelTransform(TransformParams);
 
 		Level->bAlreadyMovedActors = true;
-		bExecuteNextStep = (!bConsiderTimeLimit || !IsTimeLimitExceeded( TEXT("moving actors"), StartTime, Level, TimeLimit));
+		bExecuteNextStep = (!bConsiderTimeLimit || !IsTimeLimitExceeded( Timeout, TEXT("moving actors"), Level));
 	}
 
 	if( bExecuteNextStep && !Level->bAlreadyShiftedActors )
@@ -3492,7 +3512,7 @@ void UWorld::AddToWorld( ULevel* Level, const FTransform& LevelTransform, bool b
 		}
 		
 		Level->bAlreadyShiftedActors = true;
-		bExecuteNextStep = (!bConsiderTimeLimit || !IsTimeLimitExceeded( TEXT("shifting actors"), StartTime, Level, TimeLimit ));
+		bExecuteNextStep = (!bConsiderTimeLimit || !IsTimeLimitExceeded( Timeout, TEXT("shifting actors"), Level));
 	}
 
 #if WITH_EDITOR
@@ -3568,10 +3588,8 @@ void UWorld::AddToWorld( ULevel* Level, const FTransform& LevelTransform, bool b
 		// Incremental update components
 		{
 			// Prepare context used to store batch/parallelize AddPrimitive calls
-			const double ElapsedTimeMs = (FPlatformTime::Seconds() - StartTime) * 1000;
-			const double IncrementalUpdateTimeLimitMs = bConsiderTimeLimit ? FMath::Max<double>(0.0, TimeLimit - ElapsedTimeMs) : -1;
 			FRegisterComponentContext Context = FRegisterComponentContext(this)
-				.SetIncrementalUpdateTimeLimitMs(IncrementalUpdateTimeLimitMs)
+				.SetIncrementalUpdateTimeout(Timeout)
 				.SetIncrementalUpdateAddPrimitiveBatchSize(FMath::Max<int32>(0, GLevelStreamingAddPrimitiveGranularity));
 
 			// Incrementally update components.
@@ -3585,7 +3603,7 @@ void UWorld::AddToWorld( ULevel* Level, const FTransform& LevelTransform, bool b
 				{
 					break;
 				}
-				bTimeLimitExceeded = IsTimeLimitExceeded(TEXT("updating components"), StartTime, Level, TimeLimit);
+				bTimeLimitExceeded = IsTimeLimitExceeded(Timeout, TEXT("updating components"), Level);
 				bHasRunningTasks = AsyncRegisterLevelContext ? AsyncRegisterLevelContext->IsRunningAsync() : false;
 				if (AsyncRegisterLevelContext && bTimeLimitExceeded && bHasRunningTasks)
 				{
@@ -3604,7 +3622,7 @@ void UWorld::AddToWorld( ULevel* Level, const FTransform& LevelTransform, bool b
 
 		// We are done once all components are attached.
 		Level->bAlreadyUpdatedComponents	= Level->bAreComponentsCurrentlyRegistered;
-		bExecuteNextStep					= Level->bAreComponentsCurrentlyRegistered && (!bConsiderTimeLimit || !IsTimeLimitExceeded(TEXT("updating components"), StartTime, Level, TimeLimit));
+		bExecuteNextStep					= Level->bAreComponentsCurrentlyRegistered && (!bConsiderTimeLimit || !IsTimeLimitExceeded(Timeout, TEXT("updating components"), Level));
 	}
 
 #if WITH_EDITOR
@@ -3636,8 +3654,11 @@ void UWorld::AddToWorld( ULevel* Level, const FTransform& LevelTransform, bool b
 				Level->ClearActorsSeamlessTraveledFlag();
 			}
 
-			const double PreventNextStepTimeLimit = GLevelStreamingForceRouteActorInitializeNextFrame ? 0.0 : TimeLimit;
-			bExecuteNextStep = (!bConsiderTimeLimit || !IsTimeLimitExceeded( TEXT("initializing network actors"), StartTime, Level, PreventNextStepTimeLimit ));
+			if (bConsiderTimeLimit)
+			{
+				// Only check GLevelStreamingForceRouteActorInitializeNextFrame if this is an incremental add
+				bExecuteNextStep = !GLevelStreamingForceRouteActorInitializeNextFrame && !IsTimeLimitExceeded(Timeout, TEXT("initializing network actors"), Level);
+			}
 		}
 
 		// Route various initialization functions and set volumes.
@@ -3652,10 +3673,10 @@ void UWorld::AddToWorld( ULevel* Level, const FTransform& LevelTransform, bool b
 			do 
 			{
 				Level->RouteActorInitialize(NumActorsToProcess);
-			} while (!Level->IsFinishedRouteActorInitialization() && !IsTimeLimitExceeded(TEXT("routing Initialize on actors"), StartTime, Level, TimeLimit));
+			} while (!Level->IsFinishedRouteActorInitialization() && !IsTimeLimitExceeded(Timeout, TEXT("routing Initialize on actors"), Level));
 			bStartup = 0;
 
-			bExecuteNextStep = Level->IsFinishedRouteActorInitialization() && (!bConsiderTimeLimit || !IsTimeLimitExceeded( TEXT("routing Initialize on actors"), StartTime, Level, TimeLimit ));
+			bExecuteNextStep = Level->IsFinishedRouteActorInitialization() && (!bConsiderTimeLimit || !IsTimeLimitExceeded(Timeout,  TEXT("routing Initialize on actors"), Level ));
 		}
 		
 		if( bExecuteNextStep )
@@ -3669,7 +3690,7 @@ void UWorld::AddToWorld( ULevel* Level, const FTransform& LevelTransform, bool b
 
 				Level->SortActorList();
 				Level->bAlreadySortedActorList = true;
-				bExecuteNextStep = (!bConsiderTimeLimit || !IsTimeLimitExceeded( TEXT("sorting actor list"), StartTime, Level, TimeLimit ));
+				bExecuteNextStep = (!bConsiderTimeLimit || !IsTimeLimitExceeded(Timeout, TEXT("sorting actor list"), Level));
 			}
 
 			bPerformedLastStep = true;
@@ -3801,9 +3822,9 @@ void UWorld::AddToWorld( ULevel* Level, const FTransform& LevelTransform, bool b
 }
 
 // Cumulated time doing IncrementalUnregisterComponents in UWorld::RemoveFromWorld since last call to UWorld::UpdateLevelStreaming.
-static double GRemoveFromWorldUnregisterComponentTimeCumul = 0.0;
+static double GRemoveFromWorldTimeCumul = 0.0;
 
-void UWorld::RemoveFromWorld( ULevel* Level, bool bAllowIncrementalRemoval, FNetLevelVisibilityTransactionId TransactionId, ULevelStreaming* InOwningLevelStreaming)
+void UWorld::RemoveFromWorld(ULevel* Level, bool bAllowIncrementalRemoval, const TOptional<const UE::FTimeout>& ExternalTimeout, FNetLevelVisibilityTransactionId TransactionId, ULevelStreaming* InOwningLevelStreaming)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(RemoveFromWorld);
 	SCOPE_CYCLE_COUNTER(STAT_RemoveFromWorldTime);
@@ -3854,45 +3875,41 @@ void UWorld::RemoveFromWorld( ULevel* Level, bool bAllowIncrementalRemoval, FNet
 	// To be removed from the world a world must be visible and not pending being made visible (this may be redundent, but for safety)
 	if ( (!HasAnyLevelMakingVisible() || (bIsCandidateForRemoval && !IsLevelMakingVisible(Level))) && (Level->bIsVisible || Level->bIsBeingRemoved) )
 	{
-#if PERF_TRACK_DETAILED_ASYNC_STATS
-		// Keep track of timing.
-		double PerfTrackStartTime = FPlatformTime::Seconds();
-#endif
+		double StartTime = FPlatformTime::Seconds();
 		bool bWaitForCompletion = false;
 		bool bFinishRemovingLevel = true;
-		if ( bAllowIncrementalRemoval && GLevelStreamingUnregisterComponentsTimeLimit > 0.0 )
+
+		// Can't do an incremental removal if there is no time limit
+		bAllowIncrementalRemoval = bAllowIncrementalRemoval && (ExternalTimeout.IsSet() || GLevelStreamingUnregisterComponentsTimeLimit > 0.0);
+
+		if (bAllowIncrementalRemoval)
 		{
+			// Check external timeout or time limit (which includes GRemoveFromWorldTimeCumul) before allowing to begin making invisible a level
+			const UE::FTimeout Timeout = ExternalTimeout.IsSet() ? ExternalTimeout.GetValue()
+				: UE::FTimeout(FMath::Max<double>(0.0, GLevelStreamingUnregisterComponentsTimeLimit - GRemoveFromWorldTimeCumul) / 1000.0);
+
 			bFinishRemovingLevel = false;
 			if (!IsLevelMakingInvisible(Level) && (MakingInvisibleLevels.Num() < FMath::Max<int32>(1, GMaximumMakingInvisibleLevels)))
 			{
-				// Make sure to test time limit (which includes GRemoveFromWorldUnregisterComponentTimeCumul) before allowing to begin making invisible a level
-				double TimeLimit = FMath::Max<double>(0.0, GLevelStreamingUnregisterComponentsTimeLimit - GRemoveFromWorldUnregisterComponentTimeCumul);
-				if (TimeLimit > 0.0)
+				if (!Timeout.IsExpired())
 				{
 					TRACE_BEGIN_REGION(*WriteToString<256>(TEXT("RemoveFromWorld: "), Level->GetPackage()->GetName()));
 
-					double StartTime = FPlatformTime::Seconds();
 					// Mark level as being in process of being made invisible. 
 					// This will prevent this level from being unloaded or made visible in the meantime
 					SetLevelPendingVisibilityState(Level, ELevelPendingVisibilityState::MakingInvisible);
 
 					BeginRemoval();
-
-					// Take into consideration time taken by BeginRemoval
-					double DeltaTime = (FPlatformTime::Seconds() - StartTime) * 1000;
-					GRemoveFromWorldUnregisterComponentTimeCumul += DeltaTime;
 				}
 			}
 
 			if (IsLevelMakingInvisible(Level))
 			{
-				double TimeLimit = FMath::Max<double>(0.0, GLevelStreamingUnregisterComponentsTimeLimit - GRemoveFromWorldUnregisterComponentTimeCumul);
-				if (TimeLimit > 0.0)
+				if (!Timeout.IsExpired())
 				{
 					FUnregisterComponentContext Context = FUnregisterComponentContext(this)
-						.SetIncrementalRemoveTimeLimitMs(TimeLimit);
+						.SetIncrementalRemoveTimeout(Timeout);
 
-					double StartTime = FPlatformTime::Seconds();
 					// Incrementally unregister actor components. 
 					// This avoids spikes on the renderthread and gamethread when we subsequently call ClearLevelComponents() further down
 					check(bIsGameWorld);
@@ -3908,10 +3925,7 @@ void UWorld::RemoveFromWorld( ULevel* Level, bool bAllowIncrementalRemoval, FNet
 						{
 							break;
 						}
-					} while (!IsTimeLimitExceeded(TEXT("unregistering components"), StartTime, Level, TimeLimit));
-
-					double DeltaTime = (FPlatformTime::Seconds() - StartTime) * 1000;
-					GRemoveFromWorldUnregisterComponentTimeCumul += DeltaTime;
+					} while (!IsTimeLimitExceeded(Timeout, TEXT("unregistering components"), Level));
 				}
 			}
 		}
@@ -3932,7 +3946,7 @@ void UWorld::RemoveFromWorld( ULevel* Level, bool bAllowIncrementalRemoval, FNet
 
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(RemoveFromWorld_Extension);
-			check(bWaitForCompletion == !(bAllowIncrementalRemoval && GLevelStreamingUnregisterComponentsTimeLimit > 0.0));
+			check(bWaitForCompletion == !bAllowIncrementalRemoval);
 			bool bOutHasCompleted = true;
 			RemoveLevelFromWorldExtensionEvent.Broadcast(Level, bWaitForCompletion, bOutHasCompleted);
 			if (!bOutHasCompleted)
@@ -3946,7 +3960,6 @@ void UWorld::RemoveFromWorld( ULevel* Level, bool bAllowIncrementalRemoval, FNet
 			// The level can be removed from the pending visibility state
 			SetLevelPendingVisibilityState(Level, ELevelPendingVisibilityState::None);
 			TRACE_CPUPROFILER_EVENT_SCOPE(RemoveFromWorld_FinishRemovingLevel);
-			double StartTime = FPlatformTime::Seconds();
 
 			for (int32 ActorIdx = 0; ActorIdx < Level->Actors.Num(); ActorIdx++)
 			{
@@ -4029,20 +4042,19 @@ void UWorld::RemoveFromWorld( ULevel* Level, bool bAllowIncrementalRemoval, FNet
 
 			Level->bIsBeingRemoved = false;
 
-			// Keep track of time spent completing the incremental removal of the level
-			if (bAllowIncrementalRemoval)
-			{
-				double DeltaTime = (FPlatformTime::Seconds() - StartTime) * 1000;
-				GRemoveFromWorldUnregisterComponentTimeCumul += DeltaTime;
-			}
-
 			TRACE_END_REGION(*WriteToString<256>(TEXT("RemoveFromWorld: "), Level->GetPackage()->GetName()));
 		} // if ( bFinishRemovingLevel )
 
-		Level->bIsDisassociatingLevel = false;
+		// Keep track of time spent for entire incremental removal
+		if (bAllowIncrementalRemoval)
+		{
+			double DeltaTime = (FPlatformTime::Seconds() - StartTime) * 1000;
+			GRemoveFromWorldTimeCumul += DeltaTime;
+		}
 
+		Level->bIsDisassociatingLevel = false;
 #if PERF_TRACK_DETAILED_ASYNC_STATS
-		UE_LOG(LogStreaming, Display, TEXT("UWorld::RemoveFromWorld for %s took %5.2f ms"), *Level->GetOutermost()->GetName(), (FPlatformTime::Seconds() - PerfTrackStartTime) * 1000.0);
+		UE_LOG(LogStreaming, Display, TEXT("UWorld::RemoveFromWorld for %s took %5.2f ms"), *Level->GetOutermost()->GetName(), (FPlatformTime::Seconds() - StartTime) * 1000.0);
 #endif // PERF_TRACK_DETAILED_ASYNC_STATS
 	}
 }
@@ -4675,7 +4687,7 @@ void UWorld::FlushAsyncLevelRequests()
 	}
 }
 
-void UWorld::UpdateLevelStreaming()
+void UWorld::UpdateLevelStreaming(const TOptional<const UE::FTimeout>& ExternalTimeout)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UWorld::UpdateLevelStreaming);
 	SCOPE_CYCLE_COUNTER(STAT_UpdateLevelStreamingTime);
@@ -4688,7 +4700,7 @@ void UWorld::UpdateLevelStreaming()
 
 	// Reset counters
 	GAddToWorldTimeCumul = 0.0;
-	GRemoveFromWorldUnregisterComponentTimeCumul = 0.0;
+	GRemoveFromWorldTimeCumul = 0.0;
 
 	// do nothing if level streaming is frozen
 	if (bIsLevelStreamingFrozen)
@@ -4750,7 +4762,7 @@ void UWorld::UpdateLevelStreaming()
 				while (bUpdateAgain && bShouldContinueToConsider)
 				{
 					bool bRedetermineTarget = false;
-					FStreamingLevelPrivateAccessor::UpdateStreamingState(StreamingLevel, bUpdateAgain, bRedetermineTarget);
+					FStreamingLevelPrivateAccessor::UpdateStreamingState(StreamingLevel, bUpdateAgain, bRedetermineTarget, ExternalTimeout);
 
 					if (bRedetermineTarget)
 					{

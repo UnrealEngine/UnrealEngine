@@ -1750,7 +1750,7 @@ void UEditorEngine::Tick( float DeltaSeconds, bool bIdleMode )
 	// Update the timer manager
 	TimerManager->Tick(DeltaSeconds);
 
-	// Update subsystems.
+	if (!GUseUnifiedTimeBudgetForStreaming)
 	{
 		// This assumes that UObject::StaticTick only calls ProcessAsyncLoading.
 		StaticTick(DeltaSeconds, !!GAsyncLoadingUseFullTimeLimit, GAsyncLoadingTimeLimit / 1000.f);
@@ -2121,7 +2121,7 @@ void UEditorEngine::Tick( float DeltaSeconds, bool bIdleMode )
 				UpdateTransitionType(PlayWorld);
 
 				// Update streaming for dedicated servers in PIE
-				if (PieContext.RunAsDedicated)
+				if (PieContext.RunAsDedicated && !GUseUnifiedTimeBudgetForStreaming)
 				{
 					SCOPE_CYCLE_COUNTER(STAT_UpdateLevelStreaming);
 					PlayWorld->UpdateLevelStreaming();
@@ -2358,6 +2358,11 @@ void UEditorEngine::Tick( float DeltaSeconds, bool bIdleMode )
 				}
 			}
 		}
+	}
+
+	if (GUseUnifiedTimeBudgetForStreaming)
+	{
+		HandleUnifiedStreaming(DeltaSeconds);
 	}
 
 	// Rendering resources are normally flushed when a 3D viewport is drawn. If no viewports are updated (because the editor is hidden, or no realtime viewports are visible),
@@ -2607,8 +2612,11 @@ bool UEditorEngine::UpdateSingleViewportClient(FEditorViewportClient* InViewport
 			// this ourselves!
 			if( PlayWorld != NULL && bIsSimulatingInEditor && InViewportClient->IsSimulateInEditorViewport() )
 			{
-				// Update level streaming.
-				InViewportClient->GetWorld()->UpdateLevelStreaming();
+				if (!GUseUnifiedTimeBudgetForStreaming)
+				{
+					// Update level streaming.
+					InViewportClient->GetWorld()->UpdateLevelStreaming();
+				}
 
 				// Also make sure hit proxies are refreshed for SIE viewports, as the user may be trying to grab an object or widget manipulator that's moving!
 				if( InViewportClient->IsRealtime() && (GInvalidateHitProxiesEachSIEFrameCVar->GetInt() != 0))

@@ -121,6 +121,8 @@ protected:
 	//~ End UObject Interface
 };
 
+/** Whether to use unified TimeBudget to manage ProcessAsyncLoading and UpdateLevelStreaming */
+extern ENGINE_API int32 GUseUnifiedTimeBudgetForStreaming;
 /** Whether to allow background level streaming. */
 extern ENGINE_API int32 GUseBackgroundLevelStreaming;
 /** Maximum amount of time to spend doing asynchronous loading (ms per frame). */

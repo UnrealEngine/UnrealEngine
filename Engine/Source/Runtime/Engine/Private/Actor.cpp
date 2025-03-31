@@ -85,6 +85,7 @@
 #include "WorldPartition/DataLayer/DataLayerManager.h"
 #include "WorldPartition/ContentBundle/ContentBundlePaths.h"
 #include "WorldPartition/ActorInstanceGuids.h"
+#include "Engine/CoreSettings.h"
 
 DEFINE_LOG_CATEGORY(LogActor);
 
@@ -6090,19 +6091,7 @@ bool AActor::IncrementalRegisterComponents(int32 NumComponentsToRegister, FRegis
 	const int32 ComponentCount = Components.Num();
 	TSet<UActorComponent*> RegisteredParents;
 
-	const double StartTime = FPlatformTime::Seconds();
-	const double TimeLimitMs = Context ? Context->GetIncrementalUpdateTimeLimitMs() : 0;
-	const bool bConsiderTimeLimit = Context && TimeLimitMs >= 0;
-
-	ON_SCOPE_EXIT
-	{
-		if (bConsiderTimeLimit)
-		{
-			const double ElapsedTimeMs = (FPlatformTime::Seconds() - StartTime) * 1000;
-			const double IncrementalUpdateTimeLimitMs = bConsiderTimeLimit ? FMath::Max<double>(0.0, TimeLimitMs - ElapsedTimeMs) : -1;
-			Context->SetIncrementalUpdateTimeLimitMs(IncrementalUpdateTimeLimitMs);
-		}
-	};
+	const UE::FTimeout* Timeout = Context ? &Context->GetIncrementalUpdateTimeout() : nullptr;
 
 	for (int32 CompIdx = 0; CompIdx < ComponentCount; CompIdx++)
 	{
@@ -6143,12 +6132,14 @@ bool AActor::IncrementalRegisterComponents(int32 NumComponentsToRegister, FRegis
 		if ((CompIdx + 1 < ComponentCount) && (NumRegisteredComponentsThisRun >= NumComponentsToRegister))
 		{
 			NumRegisteredComponentsThisRun = 0;
-			if (!bConsiderTimeLimit)
+			if (Timeout == nullptr)
 			{
+				// If there is no time limit, stop at NumComponentsToRegister
 				break;
 			}
-			else if (const double ElapseTimeMs = (FPlatformTime::Seconds() - StartTime) * 1000; ElapseTimeMs > TimeLimitMs)
+			else if (Timeout->IsExpired())
 			{
+				// If there is a time limit, only stop if we're out of time
 				break;
 			}
 		}

@@ -1672,10 +1672,6 @@ public:
 	UPROPERTY()
 	FColor C_BrushShape;
 
-	/** Fudge factor for tweaking the distance based miplevel determination. No longer used. */
-	UE_DEPRECATED(5.2, "This setting is no longer used.")
-	float StreamingDistanceFactor;
-
 	/** The save directory for newly created screenshots */
 	UPROPERTY(config, EditAnywhere, Category = Screenshots)
 	FDirectoryPath GameScreenshotSaveDirectory;
@@ -2655,6 +2651,20 @@ public:
 		return true;
 	}
 
+	/** 
+	 * Computes the amount of time in seconds that should be used for unified asset/level streaming for this frame.
+	 * This is only used if UseUnifiedTimeBudgetForStreaming is enabled, and can be overridden by a game engine.
+	 * @param DeltaSeconds		How long the last frame tick took
+	 * @param bHighPriority		True if this is considered a high priority load such as during a loading screen
+	 */
+	ENGINE_API virtual double GetUnifiedTimeBudgetForStreaming(float DeltaSeconds, bool bHighPriority);
+
+	/**
+	 * Called once per frame to execute unified async asset and level streaming using the time budget from GetUnifiedTimeBudgetForStreaming.
+	 * This is only used if UseUnifiedTimeBudgetForStreaming is enabled, and can be overridden by a game engine.
+	 */
+	ENGINE_API virtual void HandleUnifiedStreaming(float DeltaSeconds);
+
 	/**
 	 * @return true if level streaming should prefer to stream levels from disk instead of duplicating them from editor world
 	 */
@@ -2854,12 +2864,6 @@ public:
 	 * @param OverrideDuration		How long the streaming system should keep checking this location if bOverrideLocation is true, in seconds. 0 means just for the next Tick.
 	 */
 	ENGINE_API void AddTextureStreamingLoc(FVector InLoc, float BoostFactor, bool bOverrideLocation, float OverrideDuration);
-
-	UE_DEPRECATED(5.1, "This is deprecated to follow inclusive naming rules. Use AddTextureStreamingLoc() instead.")
-	void AddTextureStreamingSlaveLoc(FVector InLoc, float BoostFactor, bool bOverrideLocation, float OverrideDuration)
-	{
-		AddTextureStreamingLoc(InLoc, BoostFactor, bOverrideLocation, OverrideDuration);
-	}
 
 	/** 
 	 * Obtain a world object pointer from an object with has a world context.

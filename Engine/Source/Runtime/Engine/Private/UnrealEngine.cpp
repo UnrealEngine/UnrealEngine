@@ -11853,11 +11853,77 @@ void UEngine::SetMaxFPS(const float MaxFPS)
 	ConsoleVariable->Set(MaxFPS, ThisSetReason);
 }
 
-/**
-* Enables or disables the ScreenSaver (desktop only)
-*
-* @param bEnable	If true the enable the screen saver, if false disable it.
-*/
+double UEngine::GetUnifiedTimeBudgetForStreaming(float DeltaSeconds, bool bHighPriority)
+{
+	double UnifiedTime = (GAsyncLoadingTimeLimit + GLevelStreamingActorsUpdateTimeLimit) / 1000.0f;
+	if (bHighPriority)
+	{
+		UnifiedTime += (GPriorityAsyncLoadingExtraTime + GPriorityLevelStreamingActorsUpdateExtraTime) / 1000.0f;
+	}
+
+	// TODO handle FPS scaling
+	return UnifiedTime;
+}
+
+void UEngine::HandleUnifiedStreaming(float DeltaSeconds)
+{
+	SCOPED_NAMED_EVENT(Streaming, FColor::Silver);
+	SCOPE_TIME_GUARD(TEXT("UEngine::HandleUnifiedStreaming"));
+
+	// Give the async loading code more time if we're performing a high priority load or are in seamless travel
+	bool bIsHighPriorityLoad = false;
+
+	for (int32 WorldIdx = 0; WorldIdx < WorldList.Num(); ++WorldIdx)
+	{
+		FWorldContext& Context = WorldList[WorldIdx];
+		if (Context.World() != nullptr && Context.World()->ShouldTick())
+		{
+			AWorldSettings* WorldSettings = Context.World()->GetWorldSettings();
+			if (WorldSettings && (WorldSettings->bHighPriorityLoadingLocal || WorldSettings->bHighPriorityLoading || Context.World()->IsInSeamlessTravel()))
+			{
+				bIsHighPriorityLoad = true;
+				break;
+			}
+		}
+	}
+
+	// Start the timeout before first async load
+	double UnifiedBudget = GetUnifiedTimeBudgetForStreaming(DeltaSeconds, bIsHighPriorityLoad);
+	UE::FTimeout StreamingTimeout(UnifiedBudget);
+
+	double AsyncLoadBudget = (GAsyncLoadingTimeLimit / 1000.0);
+	if (bIsHighPriorityLoad)
+	{
+		AsyncLoadBudget += (GPriorityAsyncLoadingExtraTime / 1000.0);
+	}
+
+	// Handle async loading on the game thread right before level streaming so they can share a budget
+	// Use the full time during high priority loads to match the existing code in UWorld::Tick
+	StaticTick(DeltaSeconds, (GAsyncLoadingUseFullTimeLimit || bIsHighPriorityLoad), AsyncLoadBudget);
+
+	// If the process async loading did not use the full time budget it will be granted to UpdateLevelStreaming for all ticking worlds
+	// If process async loading exceeded the budget - UpdateLevelStreaming will amortize the hitch
+	for (int32 WorldIdx = 0; WorldIdx < WorldList.Num(); ++WorldIdx)
+	{
+		FWorldContext& Context = WorldList[WorldIdx];
+		if (Context.World() != nullptr && Context.World()->ShouldTick())
+		{
+			Context.World()->UpdateLevelStreaming(StreamingTimeout);
+		}
+	}
+
+	// If the Update LevelStreaming did not use full time budget, use the rest for async asset loading
+	constexpr double ExtraProcessingThreshold = 0.05 * 0.001;
+	double RemainingTime = StreamingTimeout.GetRemainingSeconds();
+
+	if (RemainingTime > ExtraProcessingThreshold)
+	{
+		constexpr bool bUseTimeLimit = true;
+		constexpr bool bUseFullTimeLimit = false;
+		ProcessAsyncLoading(bUseTimeLimit, bUseFullTimeLimit, RemainingTime);
+	}
+}
+
 void UEngine::EnableScreenSaver( bool bEnable )
 {
 #if PLATFORM_DESKTOP

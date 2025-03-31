@@ -2993,31 +2993,46 @@ public:
 	void PropagateLightingScenarioChange();
 
 	/**
-	 * Associates the passed in level with the world. The work to make the level visible is spread across several frames and this
-	 * function has to be called till it returns true for the level to be visible/ associated with the world and no longer be in
-	 * a limbo state.
+	 * Associates the passed in level with the world. If using a time limit the work to make the level visible can be spread across several frames
+	 * so this function has to be called multiple time for the level to be visible/ associated with the world and no longer be in a limbo state.
 	 *
 	 * @param Level				Level object we should add
 	 * @param LevelTransform	Transformation to apply to each actor in the level
-	 * @param bConsiderTimeLimie optional bool indicating if we should consider timelimit or not, default is true
+	 * @param bConsiderTimeLimit optional bool indicating if time-slicing will be used to limit the amount of work done, defaults to false
+	 * @param ExternalTimeout optional timeout that will override the default behavior if bConsiderTimeLimit is true
 	 * @param TransactionId optional parameter that carries the current transaction id associated with calls updating LevelVisibility used when communicating level visibility with server
 	 * @param OwningLevelStreaming optional parameter, the ULevelStreaming object driving this level's presence in the world
 	 */
-	void AddToWorld(ULevel* Level, const FTransform& LevelTransform = FTransform::Identity, bool bConsiderTimeLimit = true, FNetLevelVisibilityTransactionId TransactionId = FNetLevelVisibilityTransactionId(), ULevelStreaming* OwningLevelStreaming = nullptr);
+	void AddToWorld(ULevel* Level, const FTransform& LevelTransform = FTransform::Identity, bool bConsiderTimeLimit = false, const TOptional<const UE::FTimeout>& ExternalTimeout = TOptional<const UE::FTimeout>(), FNetLevelVisibilityTransactionId TransactionId = FNetLevelVisibilityTransactionId(), ULevelStreaming* OwningLevelStreaming = nullptr);
+
+	UE_DEPRECATED(5.6, "Use version that requires passing the ExternalTimout, bConsiderTimeLimit now defaults to false to match common usage")
+	void AddToWorld(ULevel* Level, const FTransform& LevelTransform, bool bConsiderTimeLimit, FNetLevelVisibilityTransactionId TransactionId, ULevelStreaming* OwningLevelStreaming = nullptr)
+	{
+		AddToWorld(Level, LevelTransform, bConsiderTimeLimit, TOptional<const UE::FTimeout>(), TransactionId, OwningLevelStreaming);
+	}
 
 	/** 
-	 * Dissociates the passed in level from the world. The removal is blocking.
+	 * Dissociates the passed in level from the world. The removal is blocking unless bAllowIncrementalRemoval is set
 	 *
 	 * @param Level			Level object we should remove
+	 * @param bAllowIncrementalRemoval optional bool indicating if time-slicing will be used to remove objects from scene, defaults to false
+	 * @param ExternalTimeout optional timeout that will override the default behavior if bAllowIncrementalRemoval is true
 	 * @param TransactionId optional parameter that carries the current transaction id associated with calls updating LevelVisibility used when communicating level visibility with server
 	 * @param OwningLevelStreaming optional parameter, the ULevelStreaming object driving this level's presence in the world
 	 */
-	void RemoveFromWorld(ULevel* Level, bool bAllowIncrementalRemoval = false, FNetLevelVisibilityTransactionId TransactionId = FNetLevelVisibilityTransactionId(), ULevelStreaming* OwningLevelStreaming = nullptr);
+	void RemoveFromWorld(ULevel* Level, bool bAllowIncrementalRemoval = false, const TOptional<const UE::FTimeout>& ExternalTimeout = TOptional<const UE::FTimeout>(), FNetLevelVisibilityTransactionId TransactionId = FNetLevelVisibilityTransactionId(), ULevelStreaming* OwningLevelStreaming = nullptr);
 
+	UE_DEPRECATED(5.6, "Use version that requires passing the optional ExternalTimout")
+	void RemoveFromWorld(ULevel* Level, bool bAllowIncrementalRemoval, FNetLevelVisibilityTransactionId TransactionId, ULevelStreaming* OwningLevelStreaming = nullptr)
+	{
+		RemoveFromWorld(Level, bAllowIncrementalRemoval, TOptional<const UE::FTimeout>(), TransactionId, OwningLevelStreaming);
+	}
 	/**
 	 * Updates sub-levels (load/unload/show/hide) using streaming levels current state
+	 *
+	 * @param ExternalTimeout Optional soft limit to the time this function is allowed to take [time-slicing].
 	 */
-	void UpdateLevelStreaming();
+	void UpdateLevelStreaming(const TOptional<const UE::FTimeout>& ExternalTimeout = TOptional<const UE::FTimeout>());
 
 	/** Releases PhysicsScene manually */
 	void ReleasePhysicsScene();
