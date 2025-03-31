@@ -3809,7 +3809,7 @@ namespace UE::InterchangeUsdTranslator::Private
 		}
 
 		const float Weight = 1.0f;
-		return UsdUtils::ApplyBlendShape(OutMeshDescription, BlendShape.GetPrim(), Weight, InbetweenName);
+		return UsdUtils::ApplyBlendShape(OutMeshDescription, BlendShape.GetPrim(), Options.AdditionalTransform, Weight, InbetweenName);
 	}
 
 	// Volume animations need a special property reader because in USD it's an animation of the file path attribute within

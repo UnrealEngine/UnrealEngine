@@ -190,7 +190,8 @@ namespace UsdUtils
 	USDUTILITIES_API bool ApplyBlendShape(
 		FMeshDescription& InOutMeshDescription,
 		const pxr::UsdPrim& InBlendShapePrim,
-		float Weight = 1.0f,
+		const FTransform& AdditionalTransform,
+		float Weight = 1.0f,		
 		const FString InInbetweenName = {}
 	);
 #endif	  // USE_USD_SDK
@@ -256,7 +257,8 @@ namespace UsdToUnreal
 		const FUsdStageInfo& StageInfo,
 		uint32 PointIndexOffset,
 		TSet<FString>& UsedMorphTargetNames,
-		UsdUtils::FBlendShapeMap& OutBlendShapes
+		UsdUtils::FBlendShapeMap& OutBlendShapes,
+		const FUsdMeshConversionOptions& Options = FUsdMeshConversionOptions::DefaultOptions
 	);
 	USDUTILITIES_API bool ConvertBlendShape(
 		const pxr::UsdSkelBlendShape& UsdBlendShape,
@@ -264,7 +266,8 @@ namespace UsdToUnreal
 		int32 LODIndex,
 		uint32 PointIndexOffset,
 		TSet<FString>& UsedMorphTargetNames,
-		UsdUtils::FBlendShapeMap& OutBlendShapes
+		UsdUtils::FBlendShapeMap& OutBlendShapes,
+		const FUsdMeshConversionOptions& Options
 	);
 
 	/**

@@ -566,7 +566,8 @@ namespace UsdSkelRootTranslatorImpl
 							LODIndex,
 							NumPointsBeforeThisMesh,
 							InOutUsedMorphTargetNames,
-							*OutBlendShapes
+							*OutBlendShapes,
+							Options
 						);
 					}
 				}
