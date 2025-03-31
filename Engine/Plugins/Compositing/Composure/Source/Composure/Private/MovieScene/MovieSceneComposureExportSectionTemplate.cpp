@@ -55,6 +55,8 @@ struct FExportIntermediateBuffersViewExtension : ISceneViewExtension
 	 */
 	static TSharedRef<FExportIntermediateBuffersViewExtension, ESPMode::ThreadSafe> Create(ACompositingElement* InCompShotElement, USceneCaptureComponent2D* InSceneCapture, const TArray<FString>& InBuffersToCapture);
 
+	virtual ~FExportIntermediateBuffersViewExtension() = default;
+
 private:
 
 	virtual void SetupViewFamily( FSceneViewFamily& InViewFamily ) override;

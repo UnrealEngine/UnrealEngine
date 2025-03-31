@@ -32,6 +32,8 @@ public:
 		, bIsOcioEnabledRenderThread(false)
 	{ }
 
+	virtual ~FCineCameraCaptureSceneViewExtension() = default;
+
 	//~ Begin FSceneViewExtensionBase Interface
 	virtual void SetupViewFamily(FSceneViewFamily& InViewFamily) override {};
 	virtual void SetupView(FSceneViewFamily& InViewFamily, FSceneView& InView) override
