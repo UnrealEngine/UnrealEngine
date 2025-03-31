@@ -5861,6 +5861,11 @@ void UEdGraphSchema_K2::DroppedAssetsOnGraph(const TArray<FAssetData>& Assets, c
 			FVector2D Position = GraphPosition + (AssetIdx * FVector2D(XOffset, 0.0f));
 
 			UObject* Asset = Assets[AssetIdx].GetAsset();
+			if (!Asset)
+			{
+				UE_LOG(LogBlueprint, Warning, TEXT("Failed to load Asset '%s'."), *Assets[AssetIdx].GetFullName());
+				continue;
+			}
 
 			UClass* AssetClass = Asset->GetClass();		
 			if (UBlueprint* BlueprintAsset = Cast<UBlueprint>(Asset))
