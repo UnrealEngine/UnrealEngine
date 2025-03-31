@@ -30,6 +30,9 @@ public:
 	UPROPERTY(EditAnywhere, Config, Category="Data Validation")
 	bool bEnableMaterialValidation = true;
 
+	UPROPERTY(Config)
+	bool bMaterialValidationAllowCompilingShaders = true;
+
 	UPROPERTY(EditAnywhere, Config, Category="Data Validation", meta=(EditCondition="bEnableMaterialValidation"))
 	TArray<FMaterialEditorValidationPlatform> MaterialValidationPlatforms;
 };

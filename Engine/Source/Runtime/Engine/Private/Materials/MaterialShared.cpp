@@ -4962,6 +4962,27 @@ void UMaterialInterface::AnalyzeMaterialCompilationInCallback(TFunctionRef<void 
 		MaterialTranslator.bUsesAOMaterialMask ||
 		MaterialTranslator.bUsesLightmapUVs ||
 		MaterialTranslator.bUsesVertexPosition;
+	OutResult.EstimatedNumTextureSamplesVS = TempOutput.EstimatedNumTextureSamplesVS;
+	OutResult.EstimatedNumTextureSamplesPS = TempOutput.EstimatedNumTextureSamplesPS;
+#endif
+}
+
+void UMaterialInterface::AnalyzeMaterialTranslationOutput(FMaterialResource* MaterialResource, EShaderPlatform ShaderPlatform, FMaterialAnalysisResult& OutResult)
+{
+#if WITH_EDITORONLY_DATA
+	FStaticParameterSet StaticParamSet;
+	MaterialResource->GetStaticParameterSet(ShaderPlatform, StaticParamSet);
+
+	FMaterialCompilationOutput TempOutput;
+	FHLSLMaterialTranslator MaterialTranslator(MaterialResource, TempOutput, StaticParamSet, ShaderPlatform, MaterialResource->GetQualityLevel(), MaterialResource->GetFeatureLevel());
+
+	const EHLSLMaterialTranslatorResult TranslationResult = MaterialTranslator.Translate(true);
+
+	OutResult.bTranslationSuccess = TranslationResult == EHLSLMaterialTranslatorResult::Success;
+	OutResult.EstimatedNumTextureSamplesVS = TempOutput.EstimatedNumTextureSamplesVS;
+	OutResult.EstimatedNumTextureSamplesPS = TempOutput.EstimatedNumTextureSamplesPS;
+#else
+	OutResult = {};
 #endif
 }
 

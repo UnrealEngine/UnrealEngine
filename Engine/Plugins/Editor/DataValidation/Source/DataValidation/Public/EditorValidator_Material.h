@@ -30,7 +30,7 @@ protected:
 private:
 	struct FShaderValidationPlatform
 	{
-		FName ShaderPlatformName; 
+		FName ShaderPlatformName;
 		EShaderPlatform ShaderPlatform;
 		ERHIFeatureLevel::Type FeatureLevel;
 		EMaterialQualityLevel::Type MaterialQualityLevel;

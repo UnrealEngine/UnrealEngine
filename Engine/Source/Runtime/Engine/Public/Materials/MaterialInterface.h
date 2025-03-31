@@ -229,6 +229,15 @@ struct FMaterialAnalysisResult
 
 	/** Whether any vertex data is used */
 	bool bRequiresVertexData = false;
+
+	/** If material translation was success, valid in AnalyzeMaterialTranslationOutput */
+	bool bTranslationSuccess = false;
+
+	/** Estimated amount of VS samplers used */
+	uint16 EstimatedNumTextureSamplesVS = 0;
+
+	/** Estimated amount of PS samplers used */
+	uint16 EstimatedNumTextureSamplesPS = 0;
 };
 
 USTRUCT()
@@ -1181,6 +1190,9 @@ public:
 
 	/** Return insight on what (e.g. texture coordinates, vertex data, etc) is used in the shader graph compiled by a callback */
 	ENGINE_API void AnalyzeMaterialCompilationInCallback(TFunctionRef<void (FMaterialCompiler*)> InCompilationCallback, FMaterialAnalysisResult& OutResult);
+
+	/** Return insight on errors or warnings generated during translation */
+	ENGINE_API void AnalyzeMaterialTranslationOutput(FMaterialResource* MaterialResource, EShaderPlatform ShaderPlatform, FMaterialAnalysisResult& OutResult);
 
 #if WITH_EDITOR
 	/** Checks to see if the given property references the texture */

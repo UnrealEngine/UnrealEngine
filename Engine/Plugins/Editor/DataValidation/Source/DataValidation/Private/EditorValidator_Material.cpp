@@ -11,6 +11,8 @@
 #include "Misc/DataValidation.h"
 #include "Widgets/Input/SComboBox.h"
 
+#define LOCTEXT_NAMESPACE "MaterialValidator"
+
 static TAutoConsoleVariable<bool> bCVarEdAllowMaterialValidator(
 	TEXT("Editor.EnableMaterialAssetValidator"),
 	false,
@@ -120,6 +122,88 @@ EDataValidationResult UEditorValidator_Material::ValidateLoadedAsset_Implementat
 	UMaterialInstance* OriginalMaterialInstance = Cast<UMaterialInstance>(InAsset); // Can be null
 	UMaterial* OriginalMaterial = OriginalMaterialInstance ? OriginalMaterialInstance->GetMaterial() : Cast<UMaterial>(InAsset);
 
+	if (!ensureAlways(OriginalMaterial))
+	{
+		return EDataValidationResult::NotValidated;
+	}
+
+	const bool bAllowCompilingShaders = GetDefault<UDataValidationSettings>()->bMaterialValidationAllowCompilingShaders;
+
+	bool bTranslationFailed = false;
+	TArray<int32> RetryWithCompilation;
+
+	TArray<FMaterialResource*> TranslationResources;
+	for (int32 ValidationPlatformIndex = 0; ValidationPlatformIndex < ValidationPlatforms.Num(); ++ValidationPlatformIndex)
+	{
+		const FShaderValidationPlatform& ValidationPlatform = ValidationPlatforms[ValidationPlatformIndex];
+
+		FMaterialResource* MaterialResource = FindOrCreateMaterialResource(TranslationResources, OriginalMaterial, OriginalMaterialInstance, ValidationPlatform.FeatureLevel, ValidationPlatform.MaterialQualityLevel);
+
+		FMaterialAnalysisResult Result;
+		OriginalMaterial->AnalyzeMaterialTranslationOutput(MaterialResource, ValidationPlatform.ShaderPlatform, Result);
+
+		if (!Result.bTranslationSuccess) // translation failed, report errors and early out
+		{
+			for (const FString& ErrorText: MaterialResource->GetCompileErrors())
+			{
+				AssetFails(InAsset, FText::Format(
+					LOCTEXT("MaterialValidator_TranslationError", "Failed to translate Material for platform {0} due to '{1}'."),
+					FText::FromName(ValidationPlatform.ShaderPlatformName), FText::FromString(ErrorText)
+				));
+			}
+
+			if (MaterialResource->GetCompileErrors().IsEmpty())
+			{
+				AssetFails(InAsset, LOCTEXT("MaterialValidator_TranslationFailedButNoError", "Material translation failed with no error."));
+			}
+
+			bTranslationFailed = true;
+		}
+		else // translation success, check if we run out of samplers
+		{
+			const uint32 MaxSamplers = FDataDrivenShaderPlatformInfo::GetMaxSamplers(ValidationPlatform.ShaderPlatform);
+
+			const bool bTooManyEstimatedSamplers = Result.EstimatedNumTextureSamplesVS > MaxSamplers || Result.EstimatedNumTextureSamplesPS > MaxSamplers;
+
+			if (bAllowCompilingShaders && bTooManyEstimatedSamplers)
+			{
+				RetryWithCompilation.Add(ValidationPlatformIndex);
+			}
+			else
+			{
+				// We want to show these to users only as warnings. Because they are based on estimated numbers and can generate false positive errors.
+
+				if (Result.EstimatedNumTextureSamplesVS > MaxSamplers)
+				{
+					AssetWarning(InAsset, FText::Format(
+						LOCTEXT("MaterialValidator_EstimatedVSOverPlatformLimit", "Estimated amount of VS samplers ({0}) is larger than supported on shader platform ({1}), shader will likely not compile for a shader platform '{2}'."),
+						Result.EstimatedNumTextureSamplesVS, MaxSamplers, FText::FromName(ValidationPlatform.ShaderPlatformName)
+					));
+				}
+
+				if (Result.EstimatedNumTextureSamplesPS > MaxSamplers)
+				{
+					AssetWarning(InAsset, FText::Format(
+						LOCTEXT("MaterialValidator_EstimatedPSOverPlatformLimit", "Estimated amount of PS samplers ({0}) is larger than supported on shader platform ({1}), shader will likely not compile for a shader platform '{2}'."),
+						Result.EstimatedNumTextureSamplesPS, MaxSamplers, FText::FromName(ValidationPlatform.ShaderPlatformName)
+					));
+				}
+			}
+		}
+	}
+
+	FMaterial::DeferredDeleteArray(TranslationResources);
+
+	if (bTranslationFailed) // early out if translation failed
+	{
+		return EDataValidationResult::Invalid;
+	}
+
+	if (RetryWithCompilation.IsEmpty()) // assume validation is ok and early out
+	{
+		return EDataValidationResult::Valid;
+	}
+
 	// Right now calling CacheShaders multiple times on the same UMaterial(Instance) will not work as we don't clean up stale compilation jobs.
 	// So to work around this we create a duplicate assets and compile cache shaders for them instead.
 	UMaterialInstance* MaterialInstance = DuplicateMaterialInstance(OriginalMaterialInstance);
@@ -129,12 +213,13 @@ EDataValidationResult UEditorValidator_Material::ValidateLoadedAsset_Implementat
 		return EDataValidationResult::NotValidated;
 	}
 
-	TArray<FMaterialResource*> Resources;
+	TArray<FMaterialResource*> CompilationResources;
 	TMap<FMaterialResource*, TArray<FName>> ResourceToShaderPlatformNames;
 
-	for (const FShaderValidationPlatform& ValidationPlatform: ValidationPlatforms)
+	for (const int32 ValidationPlatformIndex: RetryWithCompilation)
 	{
-		FMaterialResource* CurrentResource = FindOrCreateMaterialResource(Resources, Material, MaterialInstance, ValidationPlatform.FeatureLevel, ValidationPlatform.MaterialQualityLevel);
+		const FShaderValidationPlatform& ValidationPlatform = ValidationPlatforms[ValidationPlatformIndex];
+		FMaterialResource* CurrentResource = FindOrCreateMaterialResource(CompilationResources, Material, MaterialInstance, ValidationPlatform.FeatureLevel, ValidationPlatform.MaterialQualityLevel);
 
 		if (ensure(CurrentResource))
 		{
@@ -143,7 +228,7 @@ EDataValidationResult UEditorValidator_Material::ValidateLoadedAsset_Implementat
 		}
 	}
 
-	if (Resources.IsEmpty())
+	if (CompilationResources.IsEmpty())
 	{
 		return EDataValidationResult::NotValidated;
 	}
@@ -151,7 +236,7 @@ EDataValidationResult UEditorValidator_Material::ValidateLoadedAsset_Implementat
 	FAssetCompilingManager::Get().FinishAllCompilation();
 
 	bool bCompileErrors = false;
-	for (FMaterialResource* Resource: Resources)
+	for (FMaterialResource* Resource: CompilationResources)
 	{
 		if (!Resource->IsCompilationFinished())
 		{
@@ -163,16 +248,19 @@ EDataValidationResult UEditorValidator_Material::ValidateLoadedAsset_Implementat
 
 		for (const FString& ErrorText: Resource->GetCompileErrors())
 		{
-			UE_LOG(LogContentValidation, Error, TEXT("Failed to compile Material for platform %s due to '%s'."), *ShaderPlatformNameString, *ErrorText);
+			AssetFails(InAsset, FText::Format(
+				LOCTEXT("MaterialValidator_CompilationError", "Failed to compile Material for platform {0} due to '{1}'."),
+				FText::FromString(ShaderPlatformNameString), FText::FromString(ErrorText)
+			));
 			bCompileErrors = true;
 		}
 	}
 
 	ResourceToShaderPlatformNames.Empty();
 
-	FMaterial::DeferredDeleteArray(Resources);
+	FMaterial::DeferredDeleteArray(CompilationResources);
 
-	return !bCompileErrors ? EDataValidationResult::Valid : EDataValidationResult::Invalid;
+	return bCompileErrors ? EDataValidationResult::Invalid : EDataValidationResult::Valid;
 }
 
 UMaterial* UEditorValidator_Material::DuplicateMaterial(UMaterial* OriginalMaterial)
@@ -412,3 +500,5 @@ void FMaterialEditorValidationShaderPlatform::UnregisterCustomPropertyTypeLayout
 		PropertyModule->UnregisterCustomPropertyTypeLayout(CustomPropertyTypeLayoutName);
 	}
 }
+
+#undef LOCTEXT_NAMESPACE
