@@ -743,7 +743,9 @@ void STableTreeView::TreeView_BuildViewColumnMenu(FMenuBuilder& MenuBuilder)
 
 void STableTreeView::TreeView_BuildExportMenu(FMenuBuilder& MenuBuilder)
 {
-	MenuBuilder.BeginSection("Export", LOCTEXT("ContextMenu_Section_Export", "Export"));
+	MenuBuilder.SetSearchable(false);
+
+	MenuBuilder.BeginSection("Export");
 	{
 		MenuBuilder.AddMenuEntry
 		(
