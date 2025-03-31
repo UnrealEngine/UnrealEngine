@@ -84,6 +84,8 @@ private:
 
 	void ConfigureRealTimeViewportsOverride(bool bEnable);
 
+	void RenderSelectionAsBoxes(const FSceneView* View, FViewport* Viewport, FPrimitiveDrawInterface* PDI);
+
 private:
 	/** This selection set is updated from actor selection changed event.  We change state on components as they are selected so we have to maintain or own list **/
 	TArray<TWeakObjectPtr<UGeometryCollectionComponent>> SelectedGeometryComponents;
