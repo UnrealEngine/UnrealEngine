@@ -447,11 +447,23 @@ bool UMetaHumanDepthGenerator::Process(UFootageCaptureData* InFootageCaptureData
 		return false;
 	}
 
+	if (!IsValid(InFootageCaptureData->ImageSequences[0]) || !IsValid(InFootageCaptureData->ImageSequences[1]))
+	{
+		UE_LOG(LogMetaHumanDepthGeneration, Error, TEXT("Provided image sequences are invalid"));
+		return false;
+	}
+	
 	if (!InOptions->CameraCalibrationOverride)
 	{
 		if (InFootageCaptureData->CameraCalibrations.IsEmpty())
 		{
 			UE_LOG(LogMetaHumanDepthGeneration, Error, TEXT("Generating depth images is not possible without a Camera Calibration"));
+			return false;
+		}
+
+		if (!IsValid(InFootageCaptureData->CameraCalibrations[0]))
+		{
+			UE_LOG(LogMetaHumanDepthGeneration, Error, TEXT("Provided calibration is invalid"));
 			return false;
 		}
 
