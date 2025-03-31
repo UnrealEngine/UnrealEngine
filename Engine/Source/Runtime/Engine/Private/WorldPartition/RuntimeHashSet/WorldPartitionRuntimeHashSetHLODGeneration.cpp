@@ -21,6 +21,8 @@
 #include "UObject/SavePackage.h"
 #include "HAL/PlatformFileManager.h"
 
+#define LOCTEXT_NAMESPACE "WorldPartitionRuntimeHashSetHLODGeneration"
+
 #if WITH_EDITOR
 class FHLODStreamingGenerationContext : public IStreamingGenerationContext
 {
@@ -208,7 +210,7 @@ bool UWorldPartitionRuntimeHashSet::SetupHLODActors(const IStreamingGenerationCo
 
 				const FCellUniqueId CellUniqueId = GetCellUniqueId(CellDescInstance);
 
-				UE_LOG(LogWorldPartition, Display, TEXT("[%d / %d] Processing cell %s..."), ++CellDescInstanceIndex, CellDescInstances.Num(), *CellUniqueId.Name);
+				UE_LOG(LogWorldPartition, Display, TEXT("[%d / %d] %s %s..."), ++CellDescInstanceIndex, CellDescInstances.Num(), *LOCTEXT("ProcessingCell", "Processing cell").ToString(), *CellUniqueId.Name);
 
 				FBox CellBounds;
 				TArray<IStreamingGenerationContext::FActorInstance> ActorInstances;
@@ -293,7 +295,7 @@ bool UWorldPartitionRuntimeHashSet::SetupHLODActors(const IStreamingGenerationCo
 			HLODStreamingGenerationContext->ActorSetInstanceList.Reserve(HLODActorGuids.Num());
 			HLODStreamingGenerationContext->ActorSetContainerInstance.ActorDescViewMap = &HLODStreamingGenerationContext->ActorDescViewMap;
 
-			UE_LOG(LogWorldPartition, Log, TEXT("Creating HLOD context:"));
+			UE_LOG(LogWorldPartition, Log, TEXT("%s"), *LOCTEXT("CreatingHLODContext:", "Creating HLOD context:").ToString());
 			for (const FGuid& HLODActorGuid : HLODActorGuids)
 			{
 				FWorldPartitionActorDescInstance* HLODActorDescInstance = WorldPartition->GetActorDescInstance(HLODActorGuid);
@@ -342,3 +344,5 @@ bool UWorldPartitionRuntimeHashSet::SetupHLODActors(const IStreamingGenerationCo
 	return false;
 }
 #endif
+
+#undef LOCTEXT_NAMESPACE

@@ -28,6 +28,8 @@
 #include "Misc/ScopedSlowTask.h"
 #include "Modules/ModuleManager.h"
 
+#define LOCTEXT_NAMESPACE "RuntimeSpatialHashHLOD"
+
 DEFINE_LOG_CATEGORY_STATIC(LogWorldPartitionRuntimeSpatialHashHLOD, Log, All);
 
 static void SavePackage(UPackage* Package, ISourceControlHelper* SourceControlHelper)
@@ -150,9 +152,9 @@ static TArray<FGuid> GenerateHLODActorsForGrid(UWorldPartition* WorldPartition, 
 		}
 	});
 
-	UE_LOG(LogWorldPartitionRuntimeSpatialHashHLOD, Verbose, TEXT("Building HLODs for grid %s..."), *RuntimeGrid.GridName.ToString());
+	UE_LOG(LogWorldPartitionRuntimeSpatialHashHLOD, Verbose, TEXT("%s %s..."), *LOCTEXT("BuildingHLODsForGrid", "Building HLODs for grid").ToString(), *RuntimeGrid.GridName.ToString());
 
-	FScopedSlowTask SlowTask(NbCellsToProcess, FText::FromString(FString::Printf(TEXT("Building HLODs for grid %s..."), *RuntimeGrid.GridName.ToString())));
+	FScopedSlowTask SlowTask(NbCellsToProcess, FText::FromString(FString::Printf(TEXT("%s %s..."), *LOCTEXT("BuildingHLODsForGrid", "Building HLODs for grid").ToString(), *RuntimeGrid.GridName.ToString())));
 	SlowTask.MakeDialog();
 
 	TArray<FGuid> GridHLODActors;
@@ -179,11 +181,11 @@ static TArray<FGuid> GenerateHLODActorsForGrid(UWorldPartition* WorldPartition, 
 				const FGuid CellGuid = UWorldPartitionRuntimeSpatialHash::GetCellGuid(RuntimeGrid.GridName, RuntimeGrid.CellSize, CellGlobalCoord, GridCellDataChunk.GetDataLayersID(), GridCellDataChunk.GetContentBundleID());
 				const FString CellName = UWorldPartitionRuntimeSpatialHash::GetCellNameString(OuterWorld, RuntimeGrid.GridName, CellGlobalCoord, GridCellDataChunk.GetDataLayersID(), GridCellDataChunk.GetContentBundleID());
 
-				UE_LOG(LogWorldPartitionRuntimeSpatialHashHLOD, Verbose, TEXT("Creating HLOD for cell %s at %s..."), *CellName, *CellCoord.ToString());
+				UE_LOG(LogWorldPartitionRuntimeSpatialHashHLOD, Verbose, TEXT("%s %s -> %s..."), *CellName, *LOCTEXT("CreatingHLODCell", "Creating HLOD for cell").ToString() , *CellCoord.ToString());
 
 				TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*CellCoord.ToString());
 
-				UE_LOG(LogWorldPartitionRuntimeSpatialHashHLOD, Display, TEXT("[%d / %d] Processing cell %s..."), (int32)SlowTask.CompletedWork + 1, (int32)SlowTask.TotalAmountOfWork, *CellName);
+				UE_LOG(LogWorldPartitionRuntimeSpatialHashHLOD, Display, TEXT("[%d / %d] %s %s..."), (int32)SlowTask.CompletedWork + 1, (int32)SlowTask.TotalAmountOfWork, *LOCTEXT("ProcessingCell", "Processing cell").ToString(), *CellName);
 
 				// We know the cell's 2D bound but must figure out the bounds in Z
 				FBox CellBounds = FBox(FVector(CellBounds2D.Min, MAX_dbl), FVector(CellBounds2D.Max, -MAX_dbl));
@@ -673,3 +675,5 @@ void UWorldPartitionRuntimeSpatialHash::PostSetupHLODActors(const UWorldPartitio
 }
 
 #endif // #if WITH_EDITOR
+
+#undef LOCTEXT_NAMESPACE

@@ -33,6 +33,8 @@
 #include "WorldPartition/HLOD/HLODProviderInterface.h"
 #include "WorldPartition/IWorldPartitionEditorModule.h"
 
+#define LOCTEXT_NAMESPACE "WorldPartitionHLODsBuilder"
+
 DEFINE_LOG_CATEGORY_STATIC(LogWorldPartitionHLODsBuilder, All, All);
 
 static const FString DistributedBuildWorkingDirName = TEXT("HLODTemp");
@@ -410,7 +412,7 @@ bool UWorldPartitionHLODsBuilder::BuildHLODActors()
 
 				AWorldPartitionHLOD* HLODActor = CastChecked<AWorldPartitionHLOD>(ActorRef.GetActor());
 
-				UE_LOG(LogWorldPartitionHLODsBuilder, Display, TEXT("[%d / %d] Building HLOD actor %s..."), CurrentActor + 1, HLODActorsToBuild.Num(), *HLODActor->GetActorLabel());
+				UE_LOG(LogWorldPartitionHLODsBuilder, Display, TEXT("[%d / %d] %s %s..."), CurrentActor + 1, HLODActorsToBuild.Num(), *LOCTEXT("BuildingHLODActor", "Building HLOD actor").ToString(), *HLODActor->GetActorLabel());
 
 				// Simulate an engine tick to make sure engine & render resources that are queued for deletion are processed.
 				FWorldPartitionHelpers::FakeEngineTick(World);
@@ -1086,3 +1088,5 @@ bool UWorldPartitionHLODsBuilder::AddBuildProducts(const TArray<FString>& BuildP
 	}
 	return bRet;
 }
+
+#undef LOCTEXT_NAMESPACE
