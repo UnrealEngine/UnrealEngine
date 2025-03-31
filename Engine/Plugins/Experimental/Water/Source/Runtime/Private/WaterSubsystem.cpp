@@ -185,7 +185,7 @@ FWaterBodyManager* UWaterSubsystem::GetWaterBodyManager(const UWorld* InWorld)
 {
 	if (UWaterSubsystem* Subsystem = GetWaterSubsystem(InWorld))
 	{
-		return &Subsystem->GetWaterBodyManagerInternal();
+		return &Subsystem->WaterBodyManager;
 	}
 
 	return nullptr;
@@ -261,7 +261,7 @@ void UWaterSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	UWorld* World = GetWorld();
 	check(World != nullptr);
 
-	GetWaterBodyManagerInternal().Initialize(World);
+	WaterBodyManager.Initialize(World);
 
 	bUsingSmoothedTime = false;
 	FConsoleVariableDelegate NotifyWaterScalabilityChanged = FConsoleVariableDelegate::CreateUObject(this, &UWaterSubsystem::NotifyWaterScalabilityChangedInternal);
@@ -303,13 +303,6 @@ void UWaterSubsystem::PostInitialize()
 	check(World);
 
 #if WITH_EDITOR
-	// Register for heightmap streaming notifications
-	if (ULandscapeSubsystem* LandscapeSubsystem = World->GetSubsystem<ULandscapeSubsystem>())
-	{
-		check(!OnHeightmapStreamedHandle.IsValid());
-		OnHeightmapStreamedHandle = LandscapeSubsystem->GetOnHeightmapStreamedDelegate().AddUObject(this, &UWaterSubsystem::OnHeightmapStreamed);
-	}
-
 	if (GEngine)
 	{
 		GEngine->OnActorMoved().AddUObject(this, &UWaterSubsystem::OnActorMoved);
@@ -325,15 +318,6 @@ void UWaterSubsystem::Deinitialize()
 	check(World != nullptr);
 
 #if WITH_EDITOR
-	if (OnHeightmapStreamedHandle.IsValid())
-	{
-		if (ULandscapeSubsystem* LandscapeSubsystem = World->GetSubsystem<ULandscapeSubsystem>())
-		{
-			LandscapeSubsystem->GetOnHeightmapStreamedDelegate().Remove(OnHeightmapStreamedHandle);
-		}
-		OnHeightmapStreamedHandle.Reset();
-	}
-
 	if (GEngine)
 	{
 		GEngine->OnActorMoved().RemoveAll(this);
@@ -352,7 +336,7 @@ void UWaterSubsystem::Deinitialize()
 	World->OnBeginPostProcessSettings.RemoveAll(this);
 	World->RemovePostProcessVolume(&UnderwaterPostProcessVolume);
 
-	GetWaterBodyManagerInternal().Deinitialize();
+	WaterBodyManager.Deinitialize();
 
 #if WITH_EDITOR
 	GetDefault<UWaterRuntimeSettings>()->OnSettingsChange.RemoveAll(this);
@@ -371,7 +355,7 @@ void UWaterSubsystem::ApplyRuntimeSettings(const UWaterRuntimeSettings* Settings
 #if WITH_EDITOR
 	// Update sprites since we may have changed the sprite Z offset setting.
 
-	GetWaterBodyManagerInternal().ForEachWaterBodyComponent([](UWaterBodyComponent* Component)
+	WaterBodyManager.ForEachWaterBodyComponent([](UWaterBodyComponent* Component)
 	{
 		Component->UpdateWaterSpriteComponent();
 		return true;
@@ -441,21 +425,7 @@ void UWaterSubsystem::OnActorMoved(AActor* MovedActor)
 		OnWaterTerrainActorChanged(MovedActor);
 	}
 }
-
-void UWaterSubsystem::OnHeightmapStreamed(const FOnHeightmapStreamedContext& InContext)
-{
-	UE_LOG(LogWater, Verbose, TEXT("UWaterSubsystem::OnHeightmapStreamed() -- Rebuilding Water Info Texture..."));
-	MarkWaterZonesInRegionForRebuild(InContext.GetUpdateRegion(), EWaterZoneRebuildFlags::UpdateWaterInfoTexture, /* DebugRequestingObject = */ this);
-}
 #endif // WITH_EDITOR
-
-FWaterBodyManager& UWaterSubsystem::GetWaterBodyManagerInternal()
-{
-	// #todo_water [roey]: Remove these pragmas when we can move WaterBodyManager to private.
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	return WaterBodyManager;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-}
 
 bool UWaterSubsystem::IsShallowWaterSimulationEnabled() const
 {
@@ -563,7 +533,7 @@ void UWaterSubsystem::SetOceanFloodHeight(float InFloodHeight)
 				OceanBodyComponent->SetHeightOffset(InFloodHeight);
 			}
 
-			GetWaterBodyManagerInternal().ForEachWaterBodyComponent([this](UWaterBodyComponent* WaterBodyComponent)
+			WaterBodyManager.ForEachWaterBodyComponent([this](UWaterBodyComponent* WaterBodyComponent)
 			{
 				WaterBodyComponent->UpdateMaterialInstances();
 				return true;
@@ -728,7 +698,7 @@ void UWaterSubsystem::NotifyWaterScalabilityChangedInternal(IConsoleVariable* CV
 void UWaterSubsystem::NotifyWaterVisibilityChangedInternal(IConsoleVariable* CVar)
 {
 	// Water body visibility depends on various CVars. All need to update the visibility in water body components : 
-	GetWaterBodyManagerInternal().ForEachWaterBodyComponent([](UWaterBodyComponent* WaterBodyComponent)
+	WaterBodyManager.ForEachWaterBodyComponent([](UWaterBodyComponent* WaterBodyComponent)
 	{
 		WaterBodyComponent->UpdateVisibility();
 		return true;
@@ -800,7 +770,7 @@ void UWaterSubsystem::ComputeUnderwaterPostProcess(FVector ViewLocation, FSceneV
 
 	TArray<FHitResult> Hits;
 	TArray<FWaterBodyPostProcessQuery, TInlineAllocator<4>> WaterBodyQueriesToProcess;
-	const bool bWorldHasWater  = GetWaterBodyManagerInternal().HasAnyWaterBodies();
+	const bool bWorldHasWater  = WaterBodyManager.HasAnyWaterBodies();
 	if (bWorldHasWater && World->SweepMultiByChannel(Hits, ViewLocation, ViewLocation + FVector(0, 0, TraceDistance), FQuat::Identity, UnderwaterTraceChannel, FCollisionShape::MakeSphere(TraceDistance), TraceSimple))
 	{
 		if (Hits.Num() > 1)

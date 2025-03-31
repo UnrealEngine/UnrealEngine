@@ -15,7 +15,7 @@
 #include "Utils/PCGGraphExecutionLogging.h"
 
 #include "Landscape.h"
-#include "LandscapeProxy.h"
+#include "LandscapeSubsystem.h"
 #include "StaticMeshCompiler.h"
 #include "TextureCompiler.h"
 #include "Algo/AnyOf.h"
@@ -1265,18 +1265,10 @@ void FPCGActorAndComponentMapping::RegisterDelegates()
 		}
 	}
 
-	// Considering that some landscape might already be loaded, we should attach to their change callbacks now
-	UPCGActorHelpers::ForEachActorInWorld<ALandscapeProxy>(World, [this](AActor* InActor)
+	if (ULandscapeSubsystem* LandscapeSubsystem = World->GetSubsystem<ULandscapeSubsystem>())
 	{
-		if (ALandscapeProxy* LandscapeProxy = Cast<ALandscapeProxy>(InActor))
-		{
-			if (!LandscapeProxy->OnComponentDataChanged.IsBoundToObject(this))
-			{
-				LandscapeProxy->OnComponentDataChanged.AddRaw(this, &FPCGActorAndComponentMapping::OnLandscapeChanged);
-			}
-		}
-		return true;
-	});
+		LandscapeSubsystem->OnLandscapeProxyComponentDataChanged().AddRaw(this, &FPCGActorAndComponentMapping::OnLandscapeChanged);
+	}
 }
 
 void FPCGActorAndComponentMapping::UnregisterDelegates()
@@ -1307,6 +1299,11 @@ void FPCGActorAndComponentMapping::UnregisterDelegates()
 			LevelInstanceSubsystem->OnLevelInstancesUpdated().RemoveAll(this);
 			LevelInstanceSubsystem->OnLevelInstanceEditCancelled().RemoveAll(this);
 		}
+	}
+
+	if (ULandscapeSubsystem* LandscapeSubsystem = World->GetSubsystem<ULandscapeSubsystem>())
+	{
+		LandscapeSubsystem->OnLandscapeProxyComponentDataChanged().RemoveAll(this);
 	}
 }
 
@@ -1553,13 +1550,6 @@ void FPCGActorAndComponentMapping::OnActorAdded_Internal(AActor* InActor, bool b
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGActorAndComponentMapping::OnActorAdded);
 	check(!PCGActorAndComponentMapping::ShouldIgnoreActor(InActor) && InActor->GetWorld() == GetWorld());
 
-	if (ALandscapeProxy* LandscapeProxy = Cast<ALandscapeProxy>(InActor))
-	{
-		if (!LandscapeProxy->OnComponentDataChanged.IsBoundToObject(this))
-		{
-			LandscapeProxy->OnComponentDataChanged.AddRaw(this, &FPCGActorAndComponentMapping::OnLandscapeChanged);
-		}
-	}
 
 	if (!bShouldDirty || DelayedChangedActors.Contains(InActor))
 	{
@@ -1612,11 +1602,6 @@ void FPCGActorAndComponentMapping::OnActorDeleted_Internal(AActor* InActor, bool
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGActorAndComponentMapping::OnActorDeleted);
 	check(InActor && InActor->GetWorld() == GetWorld());
-
-	if (ALandscapeProxy* LandscapeProxy = Cast<ALandscapeProxy>(InActor))
-	{
-		LandscapeProxy->OnComponentDataChanged.RemoveAll(this);
-	}
 
 	if (!bShouldDirty)
 	{

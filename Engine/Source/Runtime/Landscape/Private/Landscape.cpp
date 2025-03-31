@@ -7030,7 +7030,11 @@ void ALandscapeProxy::InvalidateGeneratedComponentData(const TArray<ULandscapeCo
 		}
 
 		FLandscapeProxyComponentDataChangedParams ChangeParams(Iter.Value());
+		Subsystem->GetDelegateAccess().OnLandscapeProxyComponentDataChangedDelegate.Broadcast(Iter.Key(), ChangeParams);
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		Proxy->OnComponentDataChanged.Broadcast(Iter.Key(), ChangeParams);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif // WITH_EDITOR
 
 		Proxy->UpdateRenderingMethod();

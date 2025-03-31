@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "UObject/ObjectMacros.h"
 #include "Subsystems/WorldSubsystem.h"
+#include "LandscapeProxy.h"
 #include "LandscapeSubsystem.generated.h"
 
 class ALandscapeProxy;
@@ -67,15 +68,30 @@ namespace UE::Landscape
 struct FOnHeightmapStreamedContext
 {
 private:
+	const ALandscape* Landscape = nullptr;
 	const FBox2D& UpdateRegion;
 	const TSet<class ULandscapeComponent*>& LandscapeComponentsInvolved;
 
 public:
-	const FBox2D& GetUpdateRegion() const { return UpdateRegion; }
-	const TSet<class ULandscapeComponent*>& GetLandscapeComponentsInvolved() const { return LandscapeComponentsInvolved; }
+	const ALandscape* GetLandscape() const 
+	{ 
+		return Landscape; 
+	}
 
-	FOnHeightmapStreamedContext(const FBox2D& updateRegion, const TSet<class ULandscapeComponent*>& landscapeComponentsInvolved)
-		: UpdateRegion(updateRegion), LandscapeComponentsInvolved(landscapeComponentsInvolved)
+	const FBox2D& GetUpdateRegion() const 
+	{ 
+		return UpdateRegion; 
+	}
+
+	const TSet<class ULandscapeComponent*>& GetLandscapeComponentsInvolved() const 
+	{ 
+		return LandscapeComponentsInvolved; 
+	}
+
+	FOnHeightmapStreamedContext(const ALandscape* InLandscape, const FBox2D& InUpdateRegion, const TSet<class ULandscapeComponent*>& InLandscapeComponentsInvolved)
+		: Landscape(InLandscape)
+		, UpdateRegion(InUpdateRegion)
+		, LandscapeComponentsInvolved(InLandscapeComponentsInvolved)
 	{}
 };
 
@@ -170,8 +186,28 @@ public:
 	/** Returns true if there are some landscapes in the editor world that have been automatically modified and are in need of being saved (see LandscapeDirtyingMode) */
 	LANDSCAPE_API bool HasModifiedLandscapes() const;
 	LANDSCAPE_API bool GetDirtyOnlyInMode() const;
-	FLandscapeNotificationManager* GetNotificationManager() { return NotificationManager; }
-	FOnHeightmapStreamedDelegate& GetOnHeightmapStreamedDelegate() { return OnHeightmapStreamed; }
+	
+	FLandscapeNotificationManager* GetNotificationManager() 
+	{ 
+		return NotificationManager; 
+	}
+
+	UE_DEPRECATED(5.6, "Use OnHeightmapStreamed()")
+	FOnHeightmapStreamedDelegate& GetOnHeightmapStreamedDelegate() 
+	{ 
+		return OnHeightmapStreamedDelegate;
+	}
+
+	FOnHeightmapStreamedDelegate::RegistrationType& OnHeightmapStreamed()
+	{ 
+		return OnHeightmapStreamedDelegate;
+	}
+
+	FOnLandscapeProxyComponentDataChanged::RegistrationType& OnLandscapeProxyComponentDataChanged() const
+	{
+		return OnLandscapeProxyComponentDataChangedDelegate;
+	}
+
 	bool AnyViewShowCollisions() const { return bAnyViewShowCollisions; }  //! Returns true if any view has view collisions enabled.
 	FDateTime GetAppCurrentDateTime();
 
@@ -202,6 +238,20 @@ public:
 
 	// Wait unit we're able to continue a landscape export task (Max concurrent nanite mesh builds is defined by  landscape.Nanite.MaxSimultaneousMultithreadBuilds and landscape.Nanite.MultithreadBuild CVars)
 	void WaitLaunchNaniteBuild(); 
+
+	// Helper class reserved for friends that are allowed to fire the subsystem's inner callbacks
+	class FDelegateAccess
+	{
+		friend ULandscapeSubsystem;
+		friend ALandscape;
+		friend ALandscapeProxy;
+
+		FDelegateAccess(FOnHeightmapStreamedDelegate& InOnHeightmapStreamed, FOnLandscapeProxyComponentDataChanged& InOnLandscapeProxyComponentDataChanged);
+
+		FOnHeightmapStreamedDelegate& OnHeightmapStreamedDelegate;
+		FOnLandscapeProxyComponentDataChanged& OnLandscapeProxyComponentDataChangedDelegate;
+	};
+	FDelegateAccess GetDelegateAccess() const;
 #endif // WITH_EDITOR
 
 	// runs per-tick edge fixup on ALL landscape groups in the subsystem
@@ -252,10 +302,11 @@ private:
 	FLandscapeGrassMapsBuilder* GrassMapsBuilder = nullptr;
 
 #if WITH_EDITORONLY_DATA
+	mutable FOnHeightmapStreamedDelegate OnHeightmapStreamedDelegate;
+	mutable FOnLandscapeProxyComponentDataChanged OnLandscapeProxyComponentDataChangedDelegate;
+
 	class FLandscapePhysicalMaterialBuilder* PhysicalMaterialBuilder = nullptr;
-	
 	FLandscapeNotificationManager* NotificationManager = nullptr;
-	FOnHeightmapStreamedDelegate OnHeightmapStreamed;
 	bool bAnyViewShowCollisions = false;
 	FDateTime AppCurrentDateTime; // Represents FDateTime::Now(), at the beginning of the frame (useful to get a human-readable date/time that is fixed during the frame)
 	int32 LastTickFrameNumber = -1;

@@ -4094,8 +4094,8 @@ bool ALandscape::PrepareTextureResources(bool bInWaitForStreaming)
 		// Notify that heightmaps have been streamed.
 		if (ULandscapeSubsystem* LandscapeSubsystem = GetWorld()->GetSubsystem<ULandscapeSubsystem>())
 		{
-			FOnHeightmapStreamedContext Context(HeightmapUpdateRegion, StreamedInHeightmapComponents);
-			LandscapeSubsystem->GetOnHeightmapStreamedDelegate().Broadcast(Context);
+			FOnHeightmapStreamedContext Context(this, HeightmapUpdateRegion, StreamedInHeightmapComponents);
+			LandscapeSubsystem->GetDelegateAccess().OnHeightmapStreamedDelegate.Broadcast(Context);
 		}
 	}
 

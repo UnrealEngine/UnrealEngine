@@ -9,6 +9,7 @@
 #include "EngineUtils.h"
 #include "LandscapeComponent.h"
 #include "LandscapeProxy.h"
+#include "LandscapeSubsystem.h"
 #include "WaterUtils.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "WaterViewExtension.h"
@@ -251,11 +252,39 @@ void AWaterZone::PostRegisterAllComponents()
 	{
 		WaterZoneIndex = Manager->AddWaterZone(this);
 	}
+
+#if WITH_EDITOR
+	// Register for landscape notifications
+	if (ULandscapeSubsystem* LandscapeSubsystem = GetWorld()->GetSubsystem<ULandscapeSubsystem>())
+	{
+		check(!OnHeightmapStreamedHandle.IsValid());
+		OnHeightmapStreamedHandle = LandscapeSubsystem->OnHeightmapStreamed().AddUObject(this, &AWaterZone::OnLandscapeHeightmapStreamed);
+
+		check(!OnLandscapeComponentDataChangedHandle.IsValid());
+		OnLandscapeComponentDataChangedHandle = LandscapeSubsystem->OnLandscapeProxyComponentDataChanged().AddUObject(this, &AWaterZone::OnLandscapeComponentDataChanged);
+	}
+#endif // WITH_EDITOR
 }
 
 void AWaterZone::PostUnregisterAllComponents()
 {
 	Super::PostUnregisterAllComponents();
+
+#if WITH_EDITOR
+	if (ULandscapeSubsystem* LandscapeSubsystem = GetWorld()->GetSubsystem<ULandscapeSubsystem>())
+	{
+		if (OnHeightmapStreamedHandle.IsValid())
+		{
+			LandscapeSubsystem->OnHeightmapStreamed().Remove(OnHeightmapStreamedHandle);
+		}
+		if (OnLandscapeComponentDataChangedHandle.IsValid())
+		{
+			LandscapeSubsystem->OnLandscapeProxyComponentDataChanged().Remove(OnLandscapeComponentDataChangedHandle);
+		}
+	}
+	OnHeightmapStreamedHandle.Reset();
+	OnLandscapeComponentDataChangedHandle.Reset();
+#endif // WITH_EDITOR
 
 	// We must check for the index because UnregisterAllComponents can be called multiple times in a row by PostEditChangeProperty, etc.
 	FWaterBodyManager* Manager = UWaterSubsystem::GetWaterBodyManager(GetWorld());
@@ -481,6 +510,36 @@ void AWaterZone::GetStreamingBounds(FBox& OutRuntimeBounds, FBox& OutEditorBound
 {
 	OutRuntimeBounds = OutEditorBounds = GetZoneBounds();
 }
+
+void AWaterZone::OnLandscapeHeightmapStreamed(const FOnHeightmapStreamedContext& InContext)
+{
+	if (bAutoIncludeLandscapesAsTerrain)
+	{
+		UE_LOG(LogWater, Verbose, TEXT("AWaterZone::OnLandscapeHeightmapStreamed() -- Rebuilding Water Info Texture..."));
+		// Invalidate the region corresponding the heightmap being streamed in so that the water info is always up-to-date with the current landscape (i.e. ground) height :
+		const FBox2D& UpdateRegion = InContext.GetUpdateRegion();
+		MarkForRebuild(EWaterZoneRebuildFlags::UpdateWaterInfoTexture, FBox2D(FVector2D(UpdateRegion.Min), FVector2D(UpdateRegion.Max)), reinterpret_cast<const UObject*>(InContext.GetLandscape()));
+	}
+}
+
+void AWaterZone::OnLandscapeComponentDataChanged(ALandscapeProxy* InLandscape, const FLandscapeProxyComponentDataChangedParams& InChangeParams)
+{
+	// TODO [jonathan.bard] : if that is a problem, we could add more info to FLandscapeProxyComponentDataChangedParams and tell exactly what has changed (heightmap, weightmap, etc.)
+	//  because so far, the water info only needs to be notified about heightmap changes
+	if (bAutoIncludeLandscapesAsTerrain)
+	{
+		UE_LOG(LogWater, Verbose, TEXT("AWaterZone::OnLandscapeComponentDataChanged() -- Rebuilding Water Info Texture..."));
+		// Invalidate the region corresponding to each of the changed components. Use a combined region, because 99% of times, the component are contiguous and laid out in a square :
+		FBox CombinedBounds;
+		InChangeParams.ForEachComponent([&CombinedBounds](const ULandscapeComponent* InLandscapeComponent)
+			{
+				FBox LandscapeComponentBounds = InLandscapeComponent->GetLocalBounds().TransformBy(InLandscapeComponent->GetComponentTransform()).GetBox();
+				CombinedBounds += LandscapeComponentBounds;
+			});
+		MarkForRebuild(EWaterZoneRebuildFlags::UpdateWaterInfoTexture, FBox2D(FVector2D(CombinedBounds.Min), FVector2D(CombinedBounds.Max)), InLandscape);
+	}
+}
+
 #endif // WITH_EDITOR
 
 void AWaterZone::SetFarMeshMaterial(UMaterialInterface* InFarDistanceMaterial)

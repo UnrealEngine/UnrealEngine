@@ -13,6 +13,7 @@
 #include "LandscapeDataAccess.h"
 #include "LandscapeInfoMap.h"
 #include "LandscapeProxy.h"
+#include "LandscapeSubsystem.h"
 
 #include "Async/ParallelFor.h"
 #include "Engine/Engine.h"
@@ -1022,7 +1023,11 @@ void UPCGLandscapeCache::SetupLandscapeCallbacks()
 		ALandscapeProxy* Landscape = CastChecked<ALandscapeProxy>(FoundLandscape);
 
 		Landscapes.Add(Landscape);
-		Landscape->OnComponentDataChanged.AddUObject(this, &UPCGLandscapeCache::OnLandscapeChanged);
+	}
+
+	if (ULandscapeSubsystem* LandscapeSubsystem = World->GetSubsystem<ULandscapeSubsystem>())
+	{
+		LandscapeSubsystem->OnLandscapeProxyComponentDataChanged().AddUObject(this, &UPCGLandscapeCache::OnLandscapeChanged);
 	}
 
 	// Also track when the landscape is moved, added, or deleted
@@ -1042,14 +1047,6 @@ void UPCGLandscapeCache::SetupLandscapeCallbacks()
 
 void UPCGLandscapeCache::TeardownLandscapeCallbacks()
 {
-	for (TWeakObjectPtr<ALandscapeProxy> LandscapeWeakPtr : Landscapes)
-	{
-		if (ALandscapeProxy* Landscape = LandscapeWeakPtr.Get())
-		{
-			Landscape->OnComponentDataChanged.RemoveAll(this);
-		}
-	}
-
 	if (GEngine)
 	{
 		GEngine->OnActorMoved().RemoveAll(this);
@@ -1059,6 +1056,11 @@ void UPCGLandscapeCache::TeardownLandscapeCallbacks()
 
 	if (UWorld* World = GetWorld())
 	{
+	    if (ULandscapeSubsystem* LandscapeSubsystem = World->GetSubsystem<ULandscapeSubsystem>())
+	    {
+		    LandscapeSubsystem->OnLandscapeProxyComponentDataChanged().RemoveAll(this);
+	    }
+
 		if (!World->IsPlayInEditor() && World->IsPartitionedWorld() && World->PersistentLevel)
 		{
 			World->PersistentLevel->OnLoadedActorAddedToLevelEvent.RemoveAll(this);
@@ -1127,7 +1129,6 @@ void UPCGLandscapeCache::OnLandscapeDeleted(AActor* Actor)
 	RemoveComponentFromCache(LandscapeProxy);
 
 	Landscapes.Remove(LandscapeProxy);
-	LandscapeProxy->OnComponentDataChanged.RemoveAll(this);
 
 	CacheLock.WriteUnlock();
 }
@@ -1142,10 +1143,6 @@ void UPCGLandscapeCache::OnLandscapeAdded(AActor* Actor)
 	if (ALandscapeProxy* LandscapeProxy = Cast<ALandscapeProxy>(Actor))
 	{
 		Landscapes.Add(LandscapeProxy);
-		if (!LandscapeProxy->OnComponentDataChanged.IsBoundToObject(this))
-		{
-			LandscapeProxy->OnComponentDataChanged.AddUObject(this, &UPCGLandscapeCache::OnLandscapeChanged);
-		}
 
 		// Note: Landscape Proxies have no components at this stage, so they will need to be added on demand
 	}

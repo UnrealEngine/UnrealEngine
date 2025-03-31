@@ -5,16 +5,17 @@
 #include "GameFramework/Actor.h"
 #include "WaterZoneActor.generated.h"
 
+class ALandscapeProxy;
+class AWaterBody;
+class FLandscapeProxyComponentDataChangedParams;
 class UBillboardComponent;
+class UBoxComponent;
 class UTexture2D;
 class UTextureRenderTarget2D;
 class UTextureRenderTarget2DArray;
-namespace EEndPlayReason { enum Type : int; }
-
-class UWaterMeshComponent;
-class UBoxComponent;
-class AWaterBody;
 class UWaterBodyComponent;
+class UWaterMeshComponent;
+namespace EEndPlayReason { enum Type : int; }
 
 enum class EWaterZoneRebuildFlags
 {
@@ -175,6 +176,12 @@ private:
 
 	/** Called when the Bounds component is modified. Updates the value of ZoneExtent to match the new bounds */
 	void OnBoundsComponentModified();
+
+	/** Called whenever a landscape component has its heightmap streamed */
+	void OnLandscapeHeightmapStreamed(const struct FOnHeightmapStreamedContext& InContext);
+
+	/** Called whenever a landscape component has its heightmap updated */
+	void OnLandscapeComponentDataChanged(ALandscapeProxy* InLandscape, const FLandscapeProxyComponentDataChangedParams& InChangeParams);
 #endif // WITH_EDITOR
 
 private:
@@ -262,6 +269,8 @@ private:
 	UPROPERTY()
 	bool bEnableNonTesselatedLODMesh_DEPRECATED;
 
+	FDelegateHandle OnHeightmapStreamedHandle;
+	FDelegateHandle OnLandscapeComponentDataChangedHandle;
 #endif // WITH_EDITORONLY_DATA
 };
 DEFINE_ACTORDESC_TYPE(AWaterZone, FWaterZoneActorDesc);

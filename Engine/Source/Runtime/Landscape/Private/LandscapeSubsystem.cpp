@@ -72,6 +72,24 @@ static FAutoConsoleVariable CVarMaxAsyncNaniteProxiesPerSecond(
 	6.0f,
 	TEXT("Number of Async nanite proxies to dispatch per second"));
 
+int32 LiveRebuildNaniteOnModification = 0;
+static FAutoConsoleVariableRef CVarLiveRebuildNaniteOnModification(
+	TEXT("landscape.Nanite.LiveRebuildOnModification"),
+	LiveRebuildNaniteOnModification,
+	TEXT("Trigger a rebuild of Nanite representation immediately when a modification is performed (World Partition Maps Only)"));
+
+int32 LandscapeMultithreadNaniteBuild = 1;
+static FAutoConsoleVariableRef CVarLandscapeMultithreadNaniteBuild(
+	TEXT("landscape.Nanite.MultithreadBuild"),
+	LandscapeMultithreadNaniteBuild,
+	TEXT("Multithread nanite landscape build in (World Partition Maps Only)"));
+
+int32 LandscapeMaxSimultaneousMultithreadNaniteBuilds = -1;
+static FAutoConsoleVariableRef CVarLandscapeMaxSimultaneousMultithreadNaniteBuilds(
+	TEXT("landscape.Nanite.MaxSimultaneousMultithreadBuilds"),
+	LandscapeMaxSimultaneousMultithreadNaniteBuilds,
+	TEXT("Max number of simultaneous Nanite static mesh tasks (-1 = unlimited )"));
+
 extern int32 GGrassMapUseRuntimeGeneration;
 
 DECLARE_CYCLE_STAT(TEXT("LandscapeSubsystem Tick"), STAT_LandscapeSubsystemTick, STATGROUP_Landscape);
@@ -207,10 +225,10 @@ namespace UE::Landscape
 	{
 		if (GEditor)
 		{
-			if (UWorld* World = GEditor->GetEditorWorldContext().World())
+		if (UWorld* World = GEditor->GetEditorWorldContext().World())
+		{
+			if (ULandscapeSubsystem* LandscapeSubsystem = World->GetSubsystem<ULandscapeSubsystem>())
 			{
-				if (ULandscapeSubsystem* LandscapeSubsystem = World->GetSubsystem<ULandscapeSubsystem>())
-				{
 					LandscapeSubsystem->MarkModifiedLandscapesAsDirty(InBuildFlags);
 				}
 			}
@@ -227,10 +245,10 @@ namespace UE::Landscape
 	{
 		if (GEditor)
 		{
-			if (UWorld* World = GEditor->GetEditorWorldContext().World())
+		if (UWorld* World = GEditor->GetEditorWorldContext().World())
+		{
+			if (ULandscapeSubsystem* LandscapeSubsystem = World->GetSubsystem<ULandscapeSubsystem>())
 			{
-				if (ULandscapeSubsystem* LandscapeSubsystem = World->GetSubsystem<ULandscapeSubsystem>())
-				{
 					LandscapeSubsystem->BuildGrassMaps(InBuildFlags);
 				}
 			}
@@ -247,10 +265,10 @@ namespace UE::Landscape
 	{
 		if (GEditor)
 		{
-			if (UWorld* World = GEditor->GetEditorWorldContext().World())
+		if (UWorld* World = GEditor->GetEditorWorldContext().World())
+		{
+			if (ULandscapeSubsystem* LandscapeSubsystem = World->GetSubsystem<ULandscapeSubsystem>())
 			{
-				if (ULandscapeSubsystem* LandscapeSubsystem = World->GetSubsystem<ULandscapeSubsystem>())
-				{
 					LandscapeSubsystem->BuildPhysicalMaterial(InBuildFlags);
 				}
 			}
@@ -267,10 +285,10 @@ namespace UE::Landscape
 	{
 		if (GEditor)
 		{
-			if (UWorld* World = GEditor->GetEditorWorldContext().World())
+		if (UWorld* World = GEditor->GetEditorWorldContext().World())
+		{
+			if (ULandscapeSubsystem* LandscapeSubsystem = World->GetSubsystem<ULandscapeSubsystem>())
 			{
-				if (ULandscapeSubsystem* LandscapeSubsystem = World->GetSubsystem<ULandscapeSubsystem>())
-				{
 					LandscapeSubsystem->BuildNanite(InBuildFlags);
 				}
 			}
@@ -287,14 +305,14 @@ namespace UE::Landscape
 	{
 		if (GEditor)
 		{
-			if (UWorld* World = GEditor->GetEditorWorldContext().World())
+		if (UWorld* World = GEditor->GetEditorWorldContext().World())
+		{
+			if (ULandscapeSubsystem* LandscapeSubsystem = World->GetSubsystem<ULandscapeSubsystem>())
 			{
-				if (ULandscapeSubsystem* LandscapeSubsystem = World->GetSubsystem<ULandscapeSubsystem>())
-				{
 					LandscapeSubsystem->BuildAll(InBuildFlags);
-				}
 			}
 		}
+	}
 	}
 
 	static FAutoConsoleCommand CmdLandscapeRebuildPhysicalMaterial(
@@ -756,13 +774,13 @@ void ULandscapeSubsystem::Tick(float DeltaTime)
 
 	static TArray<ALandscapeProxy*> ActiveProxies;
 	{
-		ActiveProxies.Reset(Proxies.Num());
+	ActiveProxies.Reset(Proxies.Num());
 
 		for (TObjectPtr<ALandscapeProxy> ProxyPtr : Proxies)
-		{
+	{
 			ALandscapeProxy* Proxy = ProxyPtr.Get();
 			ActiveProxies.Add(Proxy);
-
+			
 			// Update the proxies proxy
 			{
 				if (!Proxy->GetDisableRuntimeGrassMapGeneration())
@@ -834,8 +852,8 @@ void ULandscapeSubsystem::Tick(float DeltaTime)
 				Landscape->TickLayers(DeltaTime);
 			}
 
-			Proxy->UpdatePhysicalMaterialTasks();
-		}
+				Proxy->UpdatePhysicalMaterialTasks();
+			}
 
 		Proxy->GetAsyncWorkMonitor().Tick(DeltaTime);
 
@@ -1187,7 +1205,7 @@ void ULandscapeSubsystem::BuildNanite(UE::Landscape::EBuildFlags InBuildFlags, T
 		TStatId(),
 		&AsyncEvents,
 		ENamedThreads::GameThread);
-
+	
 	FinishAllNaniteBuildsInFlightNow(EFinishAllNaniteBuildsInFlightFlags::DisplaySlowTaskDialog);
 	check(NaniteBuildsInFlight == 0);
 
@@ -1570,24 +1588,6 @@ bool ULandscapeSubsystem::FinishAllNaniteBuildsInFlightNow(EFinishAllNaniteBuild
 	return !bCancelled && !AreNaniteBuildsInProgress();
 }
 
-int32 LiveRebuildNaniteOnModification = 0;
-static FAutoConsoleVariableRef CVarLiveRebuildNaniteOnModification(
-	TEXT("landscape.Nanite.LiveRebuildOnModification"),
-	LiveRebuildNaniteOnModification,
-	TEXT("Trigger a rebuild of Nanite representation immediately when a modification is performed (World Partition Maps Only)"));
-
-int32 LandscapeMultithreadNaniteBuild = 1;
-static FAutoConsoleVariableRef CVarLandscapeMultithreadNaniteBuild(
-	TEXT("landscape.Nanite.MultithreadBuild"),
-	LandscapeMultithreadNaniteBuild,
-	TEXT("Multithread nanite landscape build in (World Partition Maps Only)"));
-
-int32 LandscapeMaxSimultaneousMultithreadNaniteBuilds = -1;
-static FAutoConsoleVariableRef CVarLandscapeMaxSimultaneousMultithreadNaniteBuilds(
-	TEXT("landscape.Nanite.MaxSimultaneousMultithreadBuilds"),
-	LandscapeMaxSimultaneousMultithreadNaniteBuilds,
-	TEXT("Max number of simultaneous Nanite static mesh tasks (-1 = unlimited )"));
-
 bool ULandscapeSubsystem::IsMultithreadedNaniteBuildEnabled()
 {
 	return LandscapeMultithreadNaniteBuild > 0;
@@ -1639,6 +1639,16 @@ void ULandscapeSubsystem::WaitLaunchNaniteBuild()
 	}
 
 	check((LandscapeMultithreadNaniteBuild != 0) || (NaniteStaticMeshesInFlight <= 1));
+}
+
+ULandscapeSubsystem::FDelegateAccess::FDelegateAccess(FOnHeightmapStreamedDelegate& InOnHeightmapStreamed, FOnLandscapeProxyComponentDataChanged& InOnLandscapeProxyComponentDataChanged) 
+	: OnHeightmapStreamedDelegate(InOnHeightmapStreamed)
+	, OnLandscapeProxyComponentDataChangedDelegate(InOnLandscapeProxyComponentDataChanged)
+{}
+
+ULandscapeSubsystem::FDelegateAccess ULandscapeSubsystem::GetDelegateAccess() const
+{
+	return FDelegateAccess(OnHeightmapStreamedDelegate, OnLandscapeProxyComponentDataChangedDelegate);
 }
 
 #endif // WITH_EDITOR

@@ -212,8 +212,6 @@ private:
 
 	void OnWaterTerrainActorChanged(const AActor* TerrainActor);
 
-	FWaterBodyManager& GetWaterBodyManagerInternal();
-
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	void ShowOnScreenDebugInfo(const FVector& InViewLocation, const FUnderwaterPostProcessDebugInfo& InDebugInfo);
 #endif // !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
@@ -269,9 +267,6 @@ private:
 	TMultiMap<const AActor*, TWeakObjectPtr<UWaterTerrainComponent>> WaterTerrainActors;
 
 #if WITH_EDITOR
-	FDelegateHandle OnHeightmapStreamedHandle;
-	void OnHeightmapStreamed(const struct FOnHeightmapStreamedContext& InContext);
-
 	/** By default, there is no water subsystem allowed on preview worlds except when explicitly requested : */
 	static bool bAllowWaterSubsystemOnPreviewWorld;
 #endif // WITH_EDITOR
