@@ -238,6 +238,13 @@ void UMoverComponent::BeginPlay()
 	}
 }
 
+void UMoverComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	ModeFSM->ClearAllMovementModes();
+	
+	Super::EndPlay(EndPlayReason);
+}
+
 void UMoverComponent::BindProcessGeneratedMovement(FMover_ProcessGeneratedMovement ProcessGeneratedMovementEvent)
 {
 	ProcessGeneratedMovement = ProcessGeneratedMovementEvent;

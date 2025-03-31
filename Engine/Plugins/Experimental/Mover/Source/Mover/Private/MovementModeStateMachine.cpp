@@ -68,13 +68,18 @@ void UMovementModeStateMachine::UnregisterMovementMode(FName ModeName)
 
 void UMovementModeStateMachine::ClearAllMovementModes()
 {
-	Modes.Empty();
+	if (Modes.Contains(CurrentModeName))
+	{
+		Modes[CurrentModeName]->Deactivate();		
+	}
 
 	for (TPair<FName, TObjectPtr<UBaseMovementMode>>& Element : Modes)
 	{
 		Element.Value->OnUnregistered();
 	}
 
+	Modes.Empty();
+	
 	ConstructDefaultModes();	// Note that we're resetting to our defaults so we keep the null movement mode
 }
 
