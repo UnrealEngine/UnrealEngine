@@ -11,7 +11,7 @@ class ULiveLinkRole;
 
 /** Settings object for a livelinkhub subject. */
 UCLASS()
-class ULiveLinkHubSubjectSettings : public ULiveLinkSubjectSettings
+class LIVELINKHUB_API ULiveLinkHubSubjectSettings : public ULiveLinkSubjectSettings
 {
 	GENERATED_BODY()
 public:
@@ -23,6 +23,7 @@ public:
 	{
 		return *OutboundName;
 	}
+
 	//~ End ULiveLinkSubjectSettings interface
 
 	//~ Begin UObject interface
@@ -30,7 +31,17 @@ public:
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	//~ End UObject interface
 
-public:
+	static FName GetOutboundNamePropertyName()
+	{
+		return GET_MEMBER_NAME_CHECKED(ULiveLinkHubSubjectSettings, OutboundName);
+	}
+
+	static FName GetSubjectNamePropertyName()
+	{
+		return GET_MEMBER_NAME_CHECKED(ULiveLinkHubSubjectSettings, SubjectName);
+	}
+
+private:
 	/** Name of this subject. */
 	UPROPERTY(VisibleAnywhere, Category = "LiveLink")
 	FString SubjectName;
@@ -50,12 +61,4 @@ public:
 private:
 	/* Previous outbound name to be used for noticing clients to remove this entry from their subject list. */
 	FName PreviousOutboundName;
-
-	struct FNameChangeInfo
-	{
-		UClass* SubjectRole = nullptr;
-		FLiveLinkStaticDataStruct LastStaticData;
-	};
-
-	friend class FLiveLinkHubSubjectSettingsDetailCustomization;
 };

@@ -6,6 +6,8 @@
 #include "DetailWidgetRow.h"
 #include "IDetailPropertyRow.h"
 #include "LiveLinkHubSubjectSettings.h"
+#include "Misc/ConfigCacheIni.h"
+
 
 #define LOCTEXT_NAMESPACE "LiveLinkHubSubjectSettingsDetailCustomization"
 
@@ -19,53 +21,64 @@ void FLiveLinkHubSubjectSettingsDetailsCustomization::CustomizeDetails(IDetailLa
 		return;
 	}
 
-	TSharedRef<IPropertyHandle> OutboundProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(ULiveLinkHubSubjectSettings, OutboundName));
-	if (IDetailPropertyRow* PropertyRow = InDetailBuilder.EditDefaultProperty(OutboundProperty))
+	const bool bIsInLiveLinkHubApp = GConfig->GetBoolOrDefault(TEXT("LiveLink"), TEXT("bCreateLiveLinkHubInstance"), false, GEngineIni);
+
+	if (bIsInLiveLinkHubApp)
 	{
-		FResetToDefaultOverride ResetOverride;
+		TSharedRef<IPropertyHandle> OutboundProperty = InDetailBuilder.GetProperty(ULiveLinkHubSubjectSettings::GetOutboundNamePropertyName());
+		if (IDetailPropertyRow* PropertyRow = InDetailBuilder.EditDefaultProperty(OutboundProperty))
+		{
+			FResetToDefaultOverride ResetOverride;
 
-		PropertyRow->CustomWidget()
-			.OverrideResetToDefault(FResetToDefaultOverride::Create(
-				FIsResetToDefaultVisible::CreateLambda([](TSharedPtr<IPropertyHandle> PropertyHandle)
-					{
-						TSharedPtr<IPropertyHandle> SubjectNameProperty = PropertyHandle->GetParentHandle()->GetChildHandle(GET_MEMBER_NAME_CHECKED(ULiveLinkHubSubjectSettings, SubjectName));
+			const FName SubjectNamePropertyName = ULiveLinkHubSubjectSettings::GetSubjectNamePropertyName();
+
+			PropertyRow->CustomWidget()
+				.OverrideResetToDefault(FResetToDefaultOverride::Create(
+					FIsResetToDefaultVisible::CreateLambda([SubjectNamePropertyName](TSharedPtr<IPropertyHandle> PropertyHandle)
+						{
+							TSharedPtr<IPropertyHandle> SubjectNameProperty = PropertyHandle->GetParentHandle()->GetChildHandle(SubjectNamePropertyName);
 						
-						if (SubjectNameProperty && SubjectNameProperty->IsValidHandle())
+							if (SubjectNameProperty && SubjectNameProperty->IsValidHandle())
+							{
+								FText OutboundName;
+								FText SubjectName;
+								PropertyHandle->GetValueAsDisplayText(OutboundName);
+								SubjectNameProperty->GetValueAsDisplayText(SubjectName);
+								return !OutboundName.EqualTo(SubjectName);
+							}
+							return false;
+						}),
+					FResetToDefaultHandler::CreateLambda([SubjectNamePropertyName](TSharedPtr<IPropertyHandle> PropertyHandle)
 						{
-							FText OutboundName;
-							FText SubjectName;
-							PropertyHandle->GetValueAsDisplayText(OutboundName);
-							SubjectNameProperty->GetValueAsDisplayText(SubjectName);
-							return !OutboundName.EqualTo(SubjectName);
-						}
-						return false;
-					}),
-				FResetToDefaultHandler::CreateLambda([](TSharedPtr<IPropertyHandle> PropertyHandle)
-					{
-						TSharedPtr<IPropertyHandle> SubjectNameProperty = PropertyHandle->GetParentHandle()->GetChildHandle(GET_MEMBER_NAME_CHECKED(ULiveLinkHubSubjectSettings, SubjectName));
+							TSharedPtr<IPropertyHandle> SubjectNameProperty = PropertyHandle->GetParentHandle()->GetChildHandle(SubjectNamePropertyName);
 
-						if (SubjectNameProperty && SubjectNameProperty->IsValidHandle())
-						{
-							FString SubjectName;
-							SubjectNameProperty->GetValueAsDisplayString(SubjectName);
-							PropertyHandle->SetValue(*SubjectName);
-						}
-					})
-			))
-			.NameContent()
-			[
-				OutboundProperty->CreatePropertyNameWidget()
-			]
-			.ValueContent()
-			[
-				OutboundProperty->CreatePropertyValueWidget()
-			];
+							if (SubjectNameProperty && SubjectNameProperty->IsValidHandle())
+							{
+								FString SubjectName;
+								SubjectNameProperty->GetValueAsDisplayString(SubjectName);
+								PropertyHandle->SetValue(*SubjectName);
+							}
+						})
+				))
+				.NameContent()
+				[
+					OutboundProperty->CreatePropertyNameWidget()
+				]
+				.ValueContent()
+				[
+					OutboundProperty->CreatePropertyValueWidget()
+				];
+		}
+
+		InDetailBuilder.HideProperty(GET_MEMBER_NAME_CHECKED(ULiveLinkHubSubjectSettings, InterpolationProcessor), ULiveLinkSubjectSettings::StaticClass());
+		InDetailBuilder.HideProperty(GET_MEMBER_NAME_CHECKED(ULiveLinkHubSubjectSettings, FrameRate), ULiveLinkSubjectSettings::StaticClass());
+		InDetailBuilder.HideProperty(GET_MEMBER_NAME_CHECKED(ULiveLinkHubSubjectSettings, bRebroadcastSubject), ULiveLinkSubjectSettings::StaticClass());
+		InDetailBuilder.HideProperty(GET_MEMBER_NAME_CHECKED(ULiveLinkHubSubjectSettings, Translators), ULiveLinkSubjectSettings::StaticClass());
 	}
-
-	InDetailBuilder.HideProperty(GET_MEMBER_NAME_CHECKED(ULiveLinkHubSubjectSettings, InterpolationProcessor), ULiveLinkSubjectSettings::StaticClass());
-	InDetailBuilder.HideProperty(GET_MEMBER_NAME_CHECKED(ULiveLinkHubSubjectSettings, FrameRate), ULiveLinkSubjectSettings::StaticClass());
-	InDetailBuilder.HideProperty(GET_MEMBER_NAME_CHECKED(ULiveLinkHubSubjectSettings, bRebroadcastSubject), ULiveLinkSubjectSettings::StaticClass());
-	InDetailBuilder.HideProperty(GET_MEMBER_NAME_CHECKED(ULiveLinkHubSubjectSettings, Translators), ULiveLinkSubjectSettings::StaticClass());
+	else
+	{
+		InDetailBuilder.HideProperty(ULiveLinkHubSubjectSettings::GetOutboundNamePropertyName(), ULiveLinkHubSubjectSettings::StaticClass());
+	}
 }
 
 #undef LOCTEXT_NAMESPACE
