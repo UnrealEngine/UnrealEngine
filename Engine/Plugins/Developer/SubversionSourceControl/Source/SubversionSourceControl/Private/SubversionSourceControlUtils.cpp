@@ -465,6 +465,9 @@ void ParseLogResults(const FString& InFilename, const TArray<FXmlFile>& ResultsX
 		{
 			TArray< TSharedRef<FSubversionSourceControlRevision, ESPMode::ThreadSafe> > Revisions;
 
+			// find the repository filename of this file
+			FString RepoName = GetRepoName(InFilename, UserName);
+			
 			const TArray<FXmlNode*> LogChildren = LogNode->GetChildrenNodes();
 			for(auto LogEntryIter(LogChildren.CreateConstIterator()); LogEntryIter; LogEntryIter++)
 			{
@@ -498,9 +501,6 @@ void ParseLogResults(const FString& InFilename, const TArray<FXmlFile>& ResultsX
 				{
 					SourceControlRevision->Date = GetDate(DateNode->GetContent());
 				}
-
-				// find the repository filename of this file
-				FString RepoName = GetRepoName(InFilename, UserName);
 
 				// to find the operation that was performed on this file, we need to look at the paths in this log entry
 				const FXmlNode* PathsNode = LogEntryNode->FindChildNode(Paths);
