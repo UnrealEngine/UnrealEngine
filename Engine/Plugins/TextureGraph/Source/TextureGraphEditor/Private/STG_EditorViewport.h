@@ -84,9 +84,6 @@ public:
 
 	void									InitPreviewMesh();
 
-	/** Call back for when the user changes preview scene settings in the UI */
-	void									OnAssetViewerSettingsChanged(const FName& InPropertyName);
-
 	/** @return The editor viewport client */
 	class FEditorViewportClient&			GetViewportClient();
 	void									OnObjectPropertyChanged(UObject* ObjectBeingModified, FPropertyChangedEvent& PropertyChangedEvent);

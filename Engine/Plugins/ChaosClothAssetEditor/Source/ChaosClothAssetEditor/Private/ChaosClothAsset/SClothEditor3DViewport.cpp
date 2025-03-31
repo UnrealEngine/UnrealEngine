@@ -2,6 +2,7 @@
 
 #include "ChaosClothAsset/SClothEditor3DViewport.h"
 
+#include "AdvancedPreviewSceneMenus.h"
 #include "ClothEditorViewportToolbarSections.h"
 #include "ChaosClothAsset/ClothEditor3DViewportClient.h"
 #include "ChaosClothAsset/SClothEditor3DViewportToolBar.h"
@@ -51,6 +52,11 @@ void SChaosClothAssetEditor3DViewport::Construct(const FArguments& InArgs, const
 			]
 		]
 	];
+	
+	if (TSharedPtr<UE::Chaos::ClothAsset::FChaosClothPreviewScene> PreviewScene = GetPreviewScene().Pin())
+	{
+		UE::AdvancedPreviewScene::BindDefaultOnSettingsChangedHandler(PreviewScene, Client);
+	}
 }
 
 TWeakPtr<UE::Chaos::ClothAsset::FChaosClothPreviewScene> SChaosClothAssetEditor3DViewport::GetPreviewScene()

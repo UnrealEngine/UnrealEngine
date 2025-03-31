@@ -289,8 +289,6 @@ FAnimationViewportClient::~FAnimationViewportClient()
 	}
 	OnPhysicsCreatedDelegateHandle.Reset();
 	OnMeshChangedDelegateHandle.Reset();
-	
-	UAssetViewerSettings::Get()->OnAssetViewerSettingsChanged().RemoveAll(this);
 }
 
 void FAnimationViewportClient::Initialize()
@@ -313,11 +311,6 @@ void FAnimationViewportClient::Initialize()
         	UpdateBonesToDraw();
         }));
 	}
-
-	// Register delegate to update the show flags when the post processing is turned on or off
-	UAssetViewerSettings::Get()->OnAssetViewerSettingsChanged().AddSP(this, &FAnimationViewportClient::OnAssetViewerSettingsChanged);
-	// Set correct flags according to current profile settings
-	UAssetViewerSettings::GetCurrentUserProjectProfile().SetShowFlags(EngineShowFlags);
 
 	// Setup bones to draw on initialise
 	UpdateBonesToDraw();
@@ -2614,31 +2607,6 @@ int32 FAnimationViewportClient::GetShowMeshStats() const
 	return ConfigOption->ShowMeshStats;
 }
 
-void FAnimationViewportClient::OnAssetViewerSettingsChanged(const FName& InPropertyName)
-{
-	if (InPropertyName == GET_MEMBER_NAME_CHECKED(FPreviewSceneProfile, bPostProcessingEnabled) || InPropertyName == NAME_None)
-	{
-		UAssetViewerSettings* Settings = UAssetViewerSettings::Get();
-		const int32 ProfileIndex = GetPreviewScene()->GetCurrentProfileIndex();
-		if (Settings->Profiles.IsValidIndex(ProfileIndex))
-		{			
-			Settings->Profiles[ProfileIndex].SetShowFlags(EngineShowFlags);
-			SetAdvancedShowFlagsForScene(Settings->Profiles[ProfileIndex].bPostProcessingEnabled);
-		}
-	}
-}
-
-void FAnimationViewportClient::SetAdvancedShowFlagsForScene(const bool bAdvancedShowFlags)
-{	
-	if (bAdvancedShowFlags)
-	{
-		EngineShowFlags.EnableAdvancedFeatures();
-	}
-	else
-	{
-		EngineShowFlags.DisableAdvancedFeatures();
-	}
-}
 void FAnimationViewportClient::SetPlaybackSpeedMode(EAnimationPlaybackSpeeds::Type InMode)
 {
 	if (FAnimationEditorPreviewScene* AnimationEditorPreviewScene = GetAnimPreviewScenePtr().Get())

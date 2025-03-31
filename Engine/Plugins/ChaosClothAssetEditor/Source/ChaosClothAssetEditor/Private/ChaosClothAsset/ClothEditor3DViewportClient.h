@@ -114,9 +114,6 @@ private:
 	// IInputBehaviorSource
 	virtual const UInputBehaviorSet* GetInputBehaviors() const override;
 
-	void OnAssetViewerSettingsChanged(const FName& InPropertyName);
-	void SetAdvancedShowFlagsForScene(const bool bAdvancedShowFlags);
-
 	void ComponentSelectionChanged(UObject* NewSelection);
 
 	// Update the selected components based on hitproxy

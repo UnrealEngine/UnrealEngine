@@ -173,10 +173,6 @@ protected:
 	// FEditorViewportClient interface
 	virtual void PerspectiveCameraMoved() override;
 
-	/** Call back for when the user changes preview scene settings in the UI */
-	void OnAssetViewerSettingsChanged(const FName& InPropertyName);
-	/** Used to (re)-set the viewport show flags related to post processing*/
-	void SetAdvancedShowFlagsForScene(const bool bAdvancedShowFlags);
 	/** Used to update the display of simple collision **/
 	void UpdateSimpleCollisionDisplay();
 	/** Used to update the display of complex collision **/

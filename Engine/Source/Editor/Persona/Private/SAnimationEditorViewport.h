@@ -548,7 +548,6 @@ private:
 	void OnSetTurnTableSpeed(int32 SpeedIndex);
 	void OnSetTurnTableMode(int32 ModeIndex);
 	bool IsTurnTableModeSelected(int32 ModeIndex) const;
-	void OnAssetViewerSettingsChanged(const FName& InPropertyName);
 
 	FPersonaViewportKeyDownDelegate OnKeyDownDelegate;
 

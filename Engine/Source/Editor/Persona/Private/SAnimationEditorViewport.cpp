@@ -294,13 +294,13 @@ TSharedPtr<SWidget> SAnimationEditorViewport::BuildViewportToolbar()
 
 	FToolMenuContext ViewportToolbarContext;
 	{
-		ViewportToolbarContext.AppendCommandList(GetCommandList());
-		
 		if (TSharedPtr<IPersonaPreviewScene> PreviewScene = PreviewScenePtr.Pin())
 		{
 			ViewportToolbarContext.AppendCommandList(PreviewScene->GetCommandList());
 		}
-	
+
+		ViewportToolbarContext.AppendCommandList(GetCommandList());
+		
 		if (TSharedPtr<SAnimationEditorViewportTabBody> TabBody = TabBodyPtr.Pin())
 		{
 			ViewportToolbarContext.AppendCommandList(TabBody->GetCommandList());
@@ -435,8 +435,6 @@ SAnimationEditorViewportTabBody::~SAnimationEditorViewportTabBody()
 	LevelViewportClient.Reset();
 
 	PendingTransaction.Reset();
-	
-	UAssetViewerSettings::Get()->OnAssetViewerSettingsChanged().RemoveAll(this);
 }
 
 bool SAnimationEditorViewportTabBody::CanUseGizmos() const
@@ -907,7 +905,10 @@ void SAnimationEditorViewportTabBody::Construct(const FArguments& InArgs, const 
 
 	AddSkinWeightProfileNotification();
 	
-	UAssetViewerSettings::Get()->OnAssetViewerSettingsChanged().AddSP(this, &SAnimationEditorViewportTabBody::OnAssetViewerSettingsChanged);
+	if (TSharedPtr<FAnimationEditorPreviewScene> PreviewScene = PreviewScenePtr.Pin())
+	{
+		UE::AdvancedPreviewScene::BindDefaultOnSettingsChangedHandler(PreviewScene, LevelViewportClient);
+	}
 }
 
 void SAnimationEditorViewportTabBody::BindCommands()
@@ -1479,11 +1480,6 @@ int32 SAnimationEditorViewportTabBody::GetLODModelCount() const
 		return PreviewComponent->GetSkeletalMeshAsset()->GetResourceForRendering()->LODRenderData.Num();
 	}
 	return 0;
-}
-
-void SAnimationEditorViewportTabBody::OnAssetViewerSettingsChanged(const FName& InPropertyName)
-{
-	RefreshViewport();
 }
 
 void SAnimationEditorViewportTabBody::OnShowMorphTargets()

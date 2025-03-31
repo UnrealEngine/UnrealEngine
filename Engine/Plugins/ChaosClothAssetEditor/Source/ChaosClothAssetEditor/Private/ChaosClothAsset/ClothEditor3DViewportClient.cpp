@@ -63,9 +63,6 @@ FChaosClothAssetEditor3DViewportClient::FChaosClothAssetEditor3DViewportClient(F
 
 	InPreviewScene->SetGizmoDataBinder(DataBinder);
 
-	// Set correct flags according to current profile settings
-	SetAdvancedShowFlagsForScene(UAssetViewerSettings::Get()->Profiles[GetMutableDefault<UEditorPerProjectUserSettings>()->AssetViewerProfileIndex].bPostProcessingEnabled);
-
 	//
 	// Input behaviors
 	//
@@ -83,10 +80,6 @@ FChaosClothAssetEditor3DViewportClient::FChaosClothAssetEditor3DViewportClient(F
 
 void FChaosClothAssetEditor3DViewportClient::RegisterDelegates()
 {
-	// Remove any existing delegate in case this function is called twice
-	UAssetViewerSettings::Get()->OnAssetViewerSettingsChanged().RemoveAll(this);
-	UAssetViewerSettings::Get()->OnAssetViewerSettingsChanged().AddSP(this, &FChaosClothAssetEditor3DViewportClient::OnAssetViewerSettingsChanged);
-
 	USelection* const SelectedComponents = ModeTools->GetSelectedComponents();
 	SelectedComponents->SelectionChangedEvent.RemoveAll(this);
 	SelectedComponents->SelectionChangedEvent.AddSP(this, &FChaosClothAssetEditor3DViewportClient::ComponentSelectionChanged);
@@ -95,8 +88,7 @@ void FChaosClothAssetEditor3DViewportClient::RegisterDelegates()
 FChaosClothAssetEditor3DViewportClient::~FChaosClothAssetEditor3DViewportClient()
 {
 	DeleteViewportGizmo();
-
-	UAssetViewerSettings::Get()->OnAssetViewerSettingsChanged().RemoveAll(this);
+	
 	if (USelection* const SelectedComponents = ModeTools->GetSelectedComponents())
 	{
 		SelectedComponents->SelectionChangedEvent.RemoveAll(this);
@@ -449,33 +441,4 @@ void FChaosClothAssetEditor3DViewportClient::ComponentSelectionChanged(UObject* 
 	}
 }
 
-
-void FChaosClothAssetEditor3DViewportClient::OnAssetViewerSettingsChanged(const FName& InPropertyName)
-{
-	if (InPropertyName == GET_MEMBER_NAME_CHECKED(FPreviewSceneProfile, bPostProcessingEnabled) || InPropertyName == NAME_None)
-	{
-		const UAssetViewerSettings* const Settings = UAssetViewerSettings::Get();
-		const TSharedPtr<const FChaosClothPreviewScene> PinnedClothPreviewScene = ClothPreviewScene.Pin();
-		if (Settings && PinnedClothPreviewScene)
-		{
-			const int32 ProfileIndex = PinnedClothPreviewScene->GetCurrentProfileIndex();
-			if (Settings->Profiles.IsValidIndex(ProfileIndex))
-			{
-				SetAdvancedShowFlagsForScene(Settings->Profiles[ProfileIndex].bPostProcessingEnabled);
-			}
-		}
-	}
-}
-
-void FChaosClothAssetEditor3DViewportClient::SetAdvancedShowFlagsForScene(const bool bAdvancedShowFlags)
-{
-	if (bAdvancedShowFlags)
-	{
-		EngineShowFlags.EnableAdvancedFeatures();
-	}
-	else
-	{
-		EngineShowFlags.DisableAdvancedFeatures();
-	}
-}
 } // namespace UE::Chaos::ClothAsset

@@ -110,8 +110,6 @@ protected:
 
 	void OnFeatureLevelChanged(ERHIFeatureLevel::Type InNewFeatureLevel);
 
-	void OnAssetViewerSettingsChanged(const FName& InPropertyName);
-
 	TSharedRef<SWidget> GenerateToolbarMenu();
 
 	static void AddActionMenu(UToolMenu* InMenu);

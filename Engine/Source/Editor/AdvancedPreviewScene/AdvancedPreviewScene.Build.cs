@@ -14,6 +14,7 @@ public class AdvancedPreviewScene : ModuleRules
 
         PrivateDependencyModuleNames.AddRange(
             new string[] {
+				"CommonMenuExtensions",
                 "Core",
                 "CoreUObject",
                 "Engine",

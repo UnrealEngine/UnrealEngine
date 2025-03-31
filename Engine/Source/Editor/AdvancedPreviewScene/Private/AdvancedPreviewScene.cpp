@@ -24,6 +24,7 @@
 #include "Framework/Commands/UICommandList.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Editor.h"
+#include "ShowFlagMenuCommands.h"
 
 FAdvancedPreviewScene::FAdvancedPreviewScene(ConstructionValues CVS, float InFloorOffset)
 	: FPreviewScene(CVS)
@@ -232,6 +233,15 @@ void FAdvancedPreviewScene::SetProfileIndex(const int32 InProfileIndex)
 	DefaultSettings->OnAssetViewerSettingsChanged().Broadcast(NAME_None);
 }
 
+FPreviewSceneProfile* FAdvancedPreviewScene::GetCurrentProfile() const
+{
+	if (DefaultSettings->Profiles.IsValidIndex(CurrentProfileIndex))
+	{
+		return &DefaultSettings->Profiles[CurrentProfileIndex];
+	}
+	return nullptr;
+}
+
 void FAdvancedPreviewScene::Tick(float DeltaTime)
 {
 	checkf(DefaultSettings && DefaultSettings->Profiles.IsValidIndex(CurrentProfileIndex), TEXT("Invalid default settings pointer or current profile index"));
@@ -428,9 +438,25 @@ void FAdvancedPreviewScene::BindCommands()
 		FCanExecuteAction(),
 		FIsActionChecked::CreateRaw(this, &FAdvancedPreviewScene::IsEnvironmentEnabled)
 	);
+	
+	UICommandList->MapAction(Commands.ToggleGrid,
+		FExecuteAction::CreateRaw(this, &FAdvancedPreviewScene::HandleToggleGrid),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateRaw(this, &FAdvancedPreviewScene::IsGridEnabled)
+	);
+	
+	// Override the grid toggle command so that toggling the grid toggles the setting first
+	UICommandList->MapAction(FShowFlagMenuCommands::Get().FindCommandForFlag(FEngineShowFlags::SF_Grid),
+		FExecuteAction::CreateRaw(this, &FAdvancedPreviewScene::HandleToggleGrid),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateRaw(this, &FAdvancedPreviewScene::IsGridEnabled)
+	);
 
 	UICommandList->MapAction(Commands.TogglePostProcessing,
-		FExecuteAction::CreateRaw(this, &FAdvancedPreviewScene::HandleTogglePostProcessing));
+		FExecuteAction::CreateRaw(this, &FAdvancedPreviewScene::HandleTogglePostProcessing),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateRaw(this, &FAdvancedPreviewScene::IsPostProcessingEnabled)
+	);
 }
 
 TSharedRef<FUICommandList> FAdvancedPreviewScene::CreateCommandList()
@@ -458,6 +484,20 @@ bool FAdvancedPreviewScene::IsFloorEnabled() const
 	return DefaultSettings->Profiles[CurrentProfileIndex].bShowFloor;
 }
 
+void FAdvancedPreviewScene::HandleToggleGrid()
+{
+	FProperty* GridProperty = FindFProperty<FProperty>(FPreviewSceneProfile::StaticStruct(), GET_MEMBER_NAME_CHECKED(FPreviewSceneProfile, bShowGrid));
+	DefaultSettings->Profiles[CurrentProfileIndex].bShowGrid = !DefaultSettings->Profiles[CurrentProfileIndex].bShowGrid;
+
+	FPropertyChangedEvent PropertyEvent(GridProperty);
+	DefaultSettings->PostEditChangeProperty(PropertyEvent);
+}
+
+bool FAdvancedPreviewScene::IsGridEnabled() const
+{
+	return DefaultSettings->Profiles[CurrentProfileIndex].bShowGrid;
+}
+
 void FAdvancedPreviewScene::HandleTogglePostProcessing()
 {
 	FPreviewSceneProfile& Profile = DefaultSettings->Profiles[CurrentProfileIndex];
@@ -471,6 +511,11 @@ void FAdvancedPreviewScene::HandleTogglePostProcessing()
 	DefaultSettings->PostEditChangeProperty(PropertyEvent);	
 }
 
+bool FAdvancedPreviewScene::IsPostProcessingEnabled() const
+{
+	return DefaultSettings->Profiles[CurrentProfileIndex].bPostProcessingEnabled;
+}
+
 void FAdvancedPreviewScene::OnAssetViewerSettingsRefresh(const FName& InPropertyName)
 {
 	// If the profile was changed, update the current index and the scene.
@@ -482,6 +527,8 @@ void FAdvancedPreviewScene::OnAssetViewerSettingsRefresh(const FName& InProperty
 		UILightingRigRotationDelta = 0.0f;
 
 		UpdateScene(DefaultSettings->Profiles[CurrentProfileIndex]);
+		
+		OnProfileChangedDelegate.Broadcast(DefaultSettings->Profiles[CurrentProfileIndex], InPropertyName);
 	}
 	else if (DefaultSettings->Profiles.IsValidIndex(CurrentProfileIndex))
 	{
@@ -496,5 +543,7 @@ void FAdvancedPreviewScene::OnAssetViewerSettingsRefresh(const FName& InProperty
 		PreviousRotation = DefaultSettings->Profiles[CurrentProfileIndex].LightingRigRotation;
 
 		UpdateScene(DefaultSettings->Profiles[CurrentProfileIndex], bUpdateSkyLight || bNameNone, bUpdateEnvironment || bNameNone, bUpdatePostProcessing || bNameNone, bUpdateDirectionalLight || bNameNone);
+		
+		OnProfileChangedDelegate.Broadcast(DefaultSettings->Profiles[CurrentProfileIndex], InPropertyName);
 	}
 }

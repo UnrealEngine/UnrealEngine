@@ -205,8 +205,6 @@ private:
 
 	void SetFloorAndEnvironmentVisibility(bool bVisible);
 
-	void OnAssetViewerSettingsChanged(const FName& InPropertyName);
-
 	/** Returns the appropriate margin for the overlay, based on the current viewport toolbar configuration */
 	FMargin GetOverlayMargin() const;
 private:

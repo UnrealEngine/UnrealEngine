@@ -285,22 +285,16 @@ void SMaterialEditor3DPreviewViewport::Construct(const FArguments& InArgs)
 
 	SetPreviewAsset( GUnrealEd->GetThumbnailManager()->EditorSphere );
 
-	UAssetViewerSettings* Settings = UAssetViewerSettings::Get();
-	const int32 ProfileIndex = AdvancedPreviewScene->GetCurrentProfileIndex();
-	if (Settings->Profiles.IsValidIndex(ProfileIndex))
-	{
-		AdvancedPreviewScene->SetEnvironmentVisibility(Settings->Profiles[ProfileIndex].bShowEnvironment, true);
-	}
-
 	OnPropertyChangedHandle = FCoreUObjectDelegates::FOnObjectPropertyChanged::FDelegate::CreateRaw(this, &SMaterialEditor3DPreviewViewport::OnPropertyChanged);
 	OnPropertyChangedHandleDelegateHandle = FCoreUObjectDelegates::OnObjectPropertyChanged.Add(OnPropertyChangedHandle);
+	
+	UE::AdvancedPreviewScene::BindDefaultOnSettingsChangedHandler(AdvancedPreviewScene, EditorViewportClient);
 }
 
 SMaterialEditor3DPreviewViewport::~SMaterialEditor3DPreviewViewport()
 {
 	CastChecked<UEditorEngine>(GEngine)->OnPreviewFeatureLevelChanged().Remove(PreviewFeatureLevelChangedHandle);
 	
-	UAssetViewerSettings::Get()->OnAssetViewerSettingsChanged().RemoveAll(this);
 	if (PreviewMeshComponent != nullptr)
 	{
 		PreviewMeshComponent->OverrideMaterials.Empty();
@@ -898,27 +892,6 @@ bool SMaterialEditor3DPreviewViewport::IsTogglePreviewBackgroundChecked() const
 	return false;
 }
 
-
-void SMaterialEditor3DPreviewViewport::OnAssetViewerSettingsChanged(const FName& InPropertyName)
-{
-	if (InPropertyName == GET_MEMBER_NAME_CHECKED(FPreviewSceneProfile, bRotateLightingRig) || InPropertyName == NAME_None)
-	{
-		UAssetViewerSettings* Settings = UAssetViewerSettings::Get();
-		const int32 ProfileIndex = AdvancedPreviewScene->GetCurrentProfileIndex();
-		if (Settings->Profiles.IsValidIndex(ProfileIndex) &&
-			Settings->Profiles[ProfileIndex].bRotateLightingRig
-			&& !EditorViewportClient->IsRealtime())
-		{
-			EditorViewportClient->SetRealtime(true);
-		}
-	}
-	else
-	{
-		// If the profile changes, refresh the viewport for it to take effect
-		RefreshViewport();
-	}
-}
-
 TSharedRef<class SEditorViewport> SMaterialEditor3DPreviewViewport::GetViewportWidget()
 {
 	return SharedThis(this);
@@ -937,7 +910,6 @@ void SMaterialEditor3DPreviewViewport::OnFloatingButtonClicked()
 TSharedRef<FEditorViewportClient> SMaterialEditor3DPreviewViewport::MakeEditorViewportClient() 
 {
 	EditorViewportClient = MakeShareable( new FMaterialEditorViewportClient(MaterialEditorPtr, *AdvancedPreviewScene.Get(), SharedThis(this)) );
-	UAssetViewerSettings::Get()->OnAssetViewerSettingsChanged().AddRaw(this, &SMaterialEditor3DPreviewViewport::OnAssetViewerSettingsChanged);
 	EditorViewportClient->SetViewLocation( FVector::ZeroVector );
 	EditorViewportClient->SetViewRotation( FRotator(-15.0f, -90.0f, 0.0f) );
 	EditorViewportClient->SetViewLocationForOrbiting( FVector::ZeroVector );
@@ -985,8 +957,11 @@ TSharedPtr<SWidget> SMaterialEditor3DPreviewViewport::BuildViewportToolbar()
 			{
 				const FName AssetViewerProfileMenuName = "MaterialEditor.ViewportToolbar.AssetViewerProfile";
 				RightSection.AddEntry(UE::UnrealEd::CreateAssetViewerProfileSubmenu());
-				UE::AdvancedPreviewScene::Menus::ExtendAdvancedPreviewSceneSettings(AssetViewerProfileMenuName);
 				UE::MaterialEditor::ExtendPreviewSceneSettingsSubmenu(AssetViewerProfileMenuName);
+				UE::AdvancedPreviewScene::Menus::ExtendAdvancedPreviewSceneSettings(
+					AssetViewerProfileMenuName,
+					UE::AdvancedPreviewScene::Menus::FSettingsOptions().ShowToggleGrid(false)
+				);
 				UE::UnrealEd::ExtendPreviewSceneSettingsWithTabEntry(AssetViewerProfileMenuName);
 			}
 		}
@@ -994,9 +969,9 @@ TSharedPtr<SWidget> SMaterialEditor3DPreviewViewport::BuildViewportToolbar()
 
 	FToolMenuContext ViewportToolbarContext;
 	{
-		ViewportToolbarContext.AppendCommandList(GetCommandList());
 		ViewportToolbarContext.AppendCommandList(AdvancedPreviewScene->GetCommandList());
-
+		ViewportToolbarContext.AppendCommandList(GetCommandList());
+		
 		// Add the UnrealEd viewport toolbar context.
 		{
 			UUnrealEdViewportToolbarContext* const ContextObject =

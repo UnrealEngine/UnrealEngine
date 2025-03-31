@@ -31,6 +31,9 @@ public:
 	/** Toggles floor visibility */
 	TSharedPtr< FUICommandInfo > ToggleFloor;
 
+	/** Toggles the grid */
+	TSharedPtr< FUICommandInfo > ToggleGrid;
+	
 	/** Toggles post processing */
 	TSharedPtr< FUICommandInfo > TogglePostProcessing;
 

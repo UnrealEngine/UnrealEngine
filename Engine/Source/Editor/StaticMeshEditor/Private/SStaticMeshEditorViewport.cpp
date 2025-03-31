@@ -81,7 +81,7 @@ void SStaticMeshEditorViewport::Construct(const FArguments& InArgs)
 
 	FCoreUObjectDelegates::OnObjectPropertyChanged.AddRaw(this, &SStaticMeshEditorViewport::OnObjectPropertyChanged);
 	
-	UAssetViewerSettings::Get()->OnAssetViewerSettingsChanged().AddSP(this, &SStaticMeshEditorViewport::OnAssetViewerSettingsChanged);
+	UE::AdvancedPreviewScene::BindDefaultOnSettingsChangedHandler(PreviewScene, EditorViewportClient);
 }
 
 void SStaticMeshEditorViewport::PopulateViewportOverlays(TSharedRef<SOverlay> Overlay)
@@ -126,8 +126,6 @@ SStaticMeshEditorViewport::~SStaticMeshEditorViewport()
 	{
 		EditorViewportClient->Viewport = NULL;
 	}
-	
-	UAssetViewerSettings::Get()->OnAssetViewerSettingsChanged().RemoveAll(this);
 }
 
 void SStaticMeshEditorViewport::PopulateOverlayText(const TArrayView<FOverlayTextItem> TextItems)
@@ -325,11 +323,6 @@ void SStaticMeshEditorViewport::SetFloorAndEnvironmentVisibility(bool bVisible)
 	{
 		EditorViewportClient->SetFloorAndEnvironmentVisibility(bVisible);
 	}
-}
-
-void SStaticMeshEditorViewport::OnAssetViewerSettingsChanged(const FName& InPropertyName)
-{
-	RefreshViewport();
 }
 
 FMargin SStaticMeshEditorViewport::GetOverlayMargin() const
@@ -838,9 +831,9 @@ void SStaticMeshEditorViewport::BindCommands()
 
 	CommandList->MapAction(
 		Commands.SetShowGrid,
-		FExecuteAction::CreateSP( EditorViewportClientRef, &FStaticMeshEditorViewportClient::SetShowGrid ),
+		FExecuteAction::CreateRaw( PreviewScene.Get(), &FAdvancedPreviewScene::HandleToggleGrid ),
 		FCanExecuteAction(),
-		FIsActionChecked::CreateSP( EditorViewportClientRef, &FStaticMeshEditorViewportClient::IsSetShowGridChecked ) );
+		FIsActionChecked::CreateRaw( PreviewScene.Get(), &FAdvancedPreviewScene::IsGridEnabled ) );
 
 	CommandList->MapAction(
 		Commands.SetShowBounds,
@@ -1039,8 +1032,8 @@ TSharedPtr<SWidget> SStaticMeshEditorViewport::BuildViewportToolbar()
 
 	FToolMenuContext ViewportToolbarContext;
 	{
-		ViewportToolbarContext.AppendCommandList(GetCommandList());
 		ViewportToolbarContext.AppendCommandList(PreviewScene->GetCommandList());
+		ViewportToolbarContext.AppendCommandList(GetCommandList());
 
 		// Add the UnrealEd viewport toolbar context.
 		{

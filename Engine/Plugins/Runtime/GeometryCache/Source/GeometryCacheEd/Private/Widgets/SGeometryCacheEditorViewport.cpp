@@ -3,6 +3,7 @@
 #include "SGeometryCacheEditorViewport.h"
 
 #include "AdvancedPreviewScene.h"
+#include "AdvancedPreviewSceneMenus.h"
 #include "AssetViewerSettings.h"
 #include "Editor/EditorPerProjectUserSettings.h"
 #include "Editor/UnrealEdEngine.h"
@@ -43,9 +44,6 @@ public:
 	virtual bool CanSetWidgetMode(UE::Widget::EWidgetMode NewMode) const override { return false; }
 	virtual bool CanCycleWidgetMode() const override { return false; }
 
-	void OnAssetViewerSettingsChanged(const FName& InPropertyName);
-	void SetAdvancedShowFlagsForScene(const bool bAdvancedShowFlags);
-
 private:
 	TWeakPtr<SGeometryCacheEditorViewport> GeometryCacheEditorViewportPtr;
 };
@@ -78,23 +76,16 @@ FGeometryCacheEditorViewportClient::FGeometryCacheEditorViewportClient(FAdvanced
 	//This seems to be needed to get the correct world time in the preview.
 	SetIsSimulateInEditorViewport(true);
 
-	// Register delegate to update the show flags when the post-processing is turned on or off
-	UAssetViewerSettings::Get()->OnAssetViewerSettingsChanged().AddRaw(this, &FGeometryCacheEditorViewportClient::OnAssetViewerSettingsChanged);
-
 	UEditorPerProjectUserSettings* PerProjectSettings = GetMutableDefault<UEditorPerProjectUserSettings>();
 	UAssetViewerSettings* DefaultSettings = UAssetViewerSettings::Get();
 	PerProjectSettings->AssetViewerProfileIndex = DefaultSettings->Profiles.IsValidIndex(PerProjectSettings->AssetViewerProfileIndex) ? PerProjectSettings->AssetViewerProfileIndex : 0;
 
 	FAdvancedPreviewScene* PreviewSceneCasted = static_cast<FAdvancedPreviewScene*>(PreviewScene);
 	PreviewSceneCasted->SetProfileIndex(PerProjectSettings->AssetViewerProfileIndex);
-
-	// Set correct flags according to current profile settings
-	SetAdvancedShowFlagsForScene(UAssetViewerSettings::Get()->Profiles[PerProjectSettings->AssetViewerProfileIndex].bPostProcessingEnabled);
 }
 
 FGeometryCacheEditorViewportClient::~FGeometryCacheEditorViewportClient()
 {
-	UAssetViewerSettings::Get()->OnAssetViewerSettingsChanged().RemoveAll(this);
 }
 
 FLinearColor FGeometryCacheEditorViewportClient::GetBackgroundColor() const
@@ -125,32 +116,6 @@ void FGeometryCacheEditorViewportClient::Draw(FViewport* InViewport, FCanvas* Ca
 	FEditorViewportClient::Draw(InViewport, Canvas);
 }
 
-void FGeometryCacheEditorViewportClient::OnAssetViewerSettingsChanged(const FName& InPropertyName)
-{
-	if (InPropertyName == GET_MEMBER_NAME_CHECKED(FPreviewSceneProfile, bPostProcessingEnabled) || InPropertyName == NAME_None)
-	{
-		FAdvancedPreviewScene* PreviewSceneCasted = static_cast<FAdvancedPreviewScene*>(PreviewScene);
-		UAssetViewerSettings* Settings = UAssetViewerSettings::Get();
-		const int32 ProfileIndex = PreviewSceneCasted->GetCurrentProfileIndex();
-		if (Settings->Profiles.IsValidIndex(ProfileIndex))
-		{
-			SetAdvancedShowFlagsForScene(Settings->Profiles[ProfileIndex].bPostProcessingEnabled);
-		}
-	}
-}
-
-void FGeometryCacheEditorViewportClient::SetAdvancedShowFlagsForScene(const bool bAdvancedShowFlags)
-{
-	if (bAdvancedShowFlags)
-	{
-		EngineShowFlags.EnableAdvancedFeatures();
-	}
-	else
-	{
-		EngineShowFlags.DisableAdvancedFeatures();
-	}
-}
-
 ////// EDITOR			////////////////
 
 void SGeometryCacheEditorViewport::Construct(const FArguments& InArgs)
@@ -158,9 +123,12 @@ void SGeometryCacheEditorViewport::Construct(const FArguments& InArgs)
 	PreviewGeometryCacheComponent = nullptr;
 
 	AdvancedPreviewScene = MakeShareable(new FAdvancedPreviewScene(FPreviewScene::ConstructionValues()));
-	AdvancedPreviewScene->SetFloorVisibility(false);
 
 	SEditorViewport::Construct(SEditorViewport::FArguments());
+	
+	UE::AdvancedPreviewScene::BindDefaultOnSettingsChangedHandler(AdvancedPreviewScene, Client);
+	
+	AdvancedPreviewScene->SetFloorVisibility(false, /* bDirect */ true);
 }
 
 SGeometryCacheEditorViewport::~SGeometryCacheEditorViewport()

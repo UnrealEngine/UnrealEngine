@@ -876,7 +876,7 @@ void SNiagaraSystemViewport::Construct(const FArguments& InArgs, TSharedRef<FNia
 		);
 	}
 	
-	UAssetViewerSettings::Get()->OnAssetViewerSettingsChanged().AddSP(this, &SNiagaraSystemViewport::OnAssetViewerSettingsChanged);
+	UE::AdvancedPreviewScene::BindDefaultOnSettingsChangedHandler(AdvancedPreviewScene, Client);
 }
 
 SNiagaraSystemViewport::~SNiagaraSystemViewport()
@@ -893,8 +893,6 @@ SNiagaraSystemViewport::~SNiagaraSystemViewport()
 	{
 		SystemViewportClient->Viewport = NULL;
 	}
-	
-	UAssetViewerSettings::Get()->OnAssetViewerSettingsChanged().RemoveAll(this);
 }
 
 void SNiagaraSystemViewport::CreateThumbnail(UObject* InScreenShotOwner, TOptional<FGuid> InEmitterToCaptureThumbnailFor)
@@ -1056,11 +1054,6 @@ void SNiagaraSystemViewport::OnScreenShotCaptured(UTexture2D* ScreenShot)
 {
 	OnThumbnailCapturedDelegate.ExecuteIfBound(ScreenShot, EmitterToCaptureThumbnailFor);
 	EmitterToCaptureThumbnailFor.Reset();
-}
-
-void SNiagaraSystemViewport::OnAssetViewerSettingsChanged(const FName& InPropertyName)
-{
-	RefreshViewport();
 }
 
 void SNiagaraSystemViewport::BindCommands()
@@ -1312,8 +1305,8 @@ TSharedPtr<SWidget> SNiagaraSystemViewport::BuildViewportToolbar()
 
 	FToolMenuContext ViewportToolbarContext;
 	{
-		ViewportToolbarContext.AppendCommandList(GetCommandList());
 		ViewportToolbarContext.AppendCommandList(AdvancedPreviewScene->GetCommandList());
+		ViewportToolbarContext.AppendCommandList(GetCommandList());
 
 		// Add the UnrealEd viewport toolbar context.
 		{

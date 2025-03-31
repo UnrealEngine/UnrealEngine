@@ -2,6 +2,7 @@
 
 #include "STG_EditorViewport.h"
 #include "AdvancedPreviewScene.h"
+#include "AdvancedPreviewSceneMenus.h"
 #include "AssetViewerSettings.h"
 #include "Brushes/SlateBorderBrush.h"
 #include "Brushes/SlateImageBrush.h"
@@ -260,6 +261,8 @@ void STG_EditorViewport::Construct(const FArguments& InArgs)
 
 	FCoreUObjectDelegates::OnObjectPropertyChanged.AddRaw(this, &STG_EditorViewport::OnObjectPropertyChanged);
 	
+	UE::AdvancedPreviewScene::BindDefaultOnSettingsChangedHandler(PreviewScene, EditorViewportClient);
+	
 	GenerateRendermodeToolbar();
 }
 
@@ -318,7 +321,6 @@ TSharedRef<SEditorViewport> STG_EditorViewport::GetViewportWidget()
 TSharedRef<FEditorViewportClient> STG_EditorViewport::MakeEditorViewportClient()
 {
 	EditorViewportClient = MakeShareable(new FTG_EditorViewportClient(TextureGraphPtr, *PreviewScene.Get(), SharedThis(this)));
-	UAssetViewerSettings::Get()->OnAssetViewerSettingsChanged().AddRaw(this, &STG_EditorViewport::OnAssetViewerSettingsChanged);
 	EditorViewportClient->SetViewLocation(FVector::ZeroVector);
 	EditorViewportClient->SetViewRotation(FRotator(-25.0f, -135.0f, 0.0f));
 	EditorViewportClient->SetViewLocationForOrbiting(FVector::ZeroVector, 500);
@@ -574,21 +576,6 @@ void STG_EditorViewport::GenerateRendermodeToolbar()
 	GenerateRenderModesList();
 	
 	RenderModeToolBar->Init();
-}
-
-void STG_EditorViewport::OnAssetViewerSettingsChanged(const FName& InPropertyName)
-{
-	/*if (InPropertyName == GET_MEMBER_NAME_CHECKED(FPreviewSceneProfile, bRotateLightingRig) || InPropertyName == NAME_None)
-	{
-		UAssetViewerSettings* Settings = UAssetViewerSettings::Get();
-		const int32 ProfileIndex = AdvancedPreviewScene->GetCurrentProfileIndex();
-		if (Settings->Profiles.IsValidIndex(ProfileIndex) &&
-			Settings->Profiles[ProfileIndex].bRotateLightingRig
-			&& !EditorViewportClient->IsRealtime())
-		{
-			EditorViewportClient->SetRealtime(true);
-		}
-	}*/
 }
 
 TSharedPtr<FExtender> STG_EditorViewport::GetExtenders() const

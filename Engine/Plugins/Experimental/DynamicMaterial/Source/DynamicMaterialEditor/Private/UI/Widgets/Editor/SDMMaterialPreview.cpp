@@ -3,6 +3,7 @@
 #include "UI/Widgets/Editor/SDMMaterialPreview.h"
 
 #include "AdvancedPreviewScene.h"
+#include "AdvancedPreviewSceneMenus.h"
 #include "AssetViewerSettings.h"
 #include "Components/StaticMeshComponent.h"
 #include "DynamicMaterialEditorCommands.h"
@@ -59,11 +60,6 @@ SDMMaterialPreview::~SDMMaterialPreview()
 		Editor->OnPreviewFeatureLevelChanged().RemoveAll(this);
 	}
 
-	if (UAssetViewerSettings* AssetViewerSettings = UAssetViewerSettings::Get())
-	{
-		AssetViewerSettings->OnAssetViewerSettingsChanged().RemoveAll(this);
-	}
-
 	if (UDynamicMaterialEditorSettings* EditorSettings = UDynamicMaterialEditorSettings::Get())
 	{
 		EditorSettings->GetOnSettingsChanged().RemoveAll(this);
@@ -106,17 +102,7 @@ void SDMMaterialPreview::Construct(const FArguments& InArgs, const TSharedRef<SD
 		SetPreviewType(EditorSettings->PreviewMesh);
 	}
 
-	if (UAssetViewerSettings* AssetViewerSettings = UAssetViewerSettings::Get())
-	{
-		AssetViewerSettings->OnAssetViewerSettingsChanged().AddSP(this, &SDMMaterialPreview::OnAssetViewerSettingsChanged);
-
-		const int32 ProfileIndex = PreviewScene->GetCurrentProfileIndex();
-
-		if (AssetViewerSettings->Profiles.IsValidIndex(ProfileIndex))
-		{
-			PreviewScene->SetEnvironmentVisibility(AssetViewerSettings->Profiles[ProfileIndex].bShowEnvironment, /* Direct */ true);
-		}
-	}
+	UE::AdvancedPreviewScene::BindDefaultOnSettingsChangedHandler(PreviewScene, EditorViewportClient);
 
 	FCoreUObjectDelegates::OnObjectPropertyChanged.AddSP(this, &SDMMaterialPreview::OnPropertyChanged);
 
@@ -444,10 +430,6 @@ void SDMMaterialPreview::OnFeatureLevelChanged(ERHIFeatureLevel::Type InNewFeatu
 		World->ChangeFeatureLevel(InNewFeatureLevel);
 	}
 	
-}
-
-void SDMMaterialPreview::OnAssetViewerSettingsChanged(const FName& InPropertyName)
-{
 }
 
 TSharedRef<SWidget> SDMMaterialPreview::GenerateToolbarMenu()
