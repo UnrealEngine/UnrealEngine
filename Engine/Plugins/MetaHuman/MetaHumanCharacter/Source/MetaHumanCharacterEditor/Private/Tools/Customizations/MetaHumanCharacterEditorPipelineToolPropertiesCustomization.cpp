@@ -167,10 +167,10 @@ void FMetaHumanCharacterEditorPipelineToolPropertiesCustomization::CustomizeDeta
 		[
 			SNew(SComboBox<TSharedPtr<FPipelineOption>>)
 			.OptionsSource(&PipelineOptions)
-			.OnGenerateWidget_Lambda([this](const TSharedPtr<FPipelineOption>& PipelineSelection)
+			.OnGenerateWidget_Lambda([this](const TSharedPtr<FPipelineOption>& InSelectedPipeline)
 			{
 				return SNew(STextBlock)
-					.Text(PipelineSelection->Name);
+					.Text(InSelectedPipeline->Name);
 			})
 			.OnSelectionChanged_Lambda([this, Collection](TSharedPtr<FPipelineOption> InSelectedPipeline, ESelectInfo::Type)
 			{
