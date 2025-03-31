@@ -145,11 +145,11 @@ void* FunctionMapReportError(void* OldFunction, const char* Where)
     std::string FunctionDescription = GetFunctionDescription(OldFunction);
 	if (Where)
 	{
-		ReportError(__FILE__, __LINE__, __builtin_return_address(0), "Could not find function %p '%s' where '%s'.", OldFunction, FunctionDescription.c_str(), Where);
+		AUTORTFM_REPORT_ERROR("Could not find function %p '%s' where '%s'.", OldFunction, FunctionDescription.c_str(), Where);
 	}
 	else
 	{
-		ReportError(__FILE__, __LINE__, __builtin_return_address(0), "Could not find function %p '%s'.", OldFunction, FunctionDescription.c_str());
+		AUTORTFM_REPORT_ERROR("Could not find function %p '%s'.", OldFunction, FunctionDescription.c_str());
 	}
 	return nullptr;
 }
