@@ -6,7 +6,6 @@
 #include "RenderUtils.h"
 #include "SkeletalRenderPublic.h"
 #include "SkinningDefinitions.h"
-#include "InstanceCulling/InstanceCullingManager.h"
 #include "ViewData.h"
 
 // TODO: these are prototype macros for how we might expose SceneUB for direct binding. 
@@ -100,6 +99,8 @@ BEGIN_UNIFORM_BUFFER_STRUCT(FNaniteSkinningParameters, RENDERER_API)
 END_UNIFORM_BUFFER_STRUCT()
 
 DECLARE_SCENE_UB_STRUCT(FNaniteSkinningParameters, NaniteSkinning, RENDERER_API)
+
+using FLoadBalancer = TInstanceCullingLoadBalancer<SceneRenderingAllocator>;
 
 // Reference pose transform provider
 struct FTransformBlockHeader
@@ -567,6 +568,7 @@ void FSkinningSceneExtension::FUpdater::PreSceneUpdate(FRDGBuilder& GraphBuilder
 				if (SceneData->HeaderData.IsValidIndex(PersistentIndex.Index))
 				{
 					FSkinningSceneExtension::FHeaderData& Data = SceneData->HeaderData[PersistentIndex.Index];
+					SceneData->LoadBalancer.SubReservedInstances(Data.NumInstanceSceneDataEntries);
 
 					if (Data.ObjectSpaceBufferOffset != INDEX_NONE)
 					{
@@ -610,6 +612,8 @@ void FSkinningSceneExtension::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilde
 		return;
 	}
 
+	TRACE_CPUPROFILER_EVENT_SCOPE(FSkinningSceneExtension::FUpdater::PostSceneUpdate);
+
 	// Cache the updated PrimitiveSceneInfos (this is safe as long as we only access it in updater funcs and RDG setup tasks)
 	AddedList = ChangeSet.AddedPrimitiveSceneInfos;
 
@@ -619,6 +623,8 @@ void FSkinningSceneExtension::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilde
 		SceneData->TaskHandles[InitHeaderDataTask] = GraphBuilder.AddSetupTask(
 			[this]
 			{
+				TRACE_CPUPROFILER_EVENT_SCOPE(FSkinningSceneExtension::FUpdater::PostSceneUpdate::AddPrimitives);
+
 				// Skip any non-Nanite primitives, or rigid Nanite primitives
 				for (auto PrimitiveSceneInfo : AddedList)
 				{
@@ -638,6 +644,8 @@ void FSkinningSceneExtension::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilde
 					const int32 PersistentIndex = PrimitiveSceneInfo->GetPersistentIndex().Index;
 
 					FHeaderData NewHeader;
+					NewHeader.InstanceSceneDataOffset = PrimitiveSceneInfo->GetInstanceSceneDataOffset();
+					NewHeader.NumInstanceSceneDataEntries = PrimitiveSceneInfo->GetNumInstanceSceneDataEntries();
 					NewHeader.PrimitiveSceneInfo = PrimitiveSceneInfo;
 					NewHeader.MaxTransformCount = SkinnedProxy->GetMaxBoneTransformCount();
 					NewHeader.MaxInfluenceCount = SkinnedProxy->GetMaxBoneInfluenceCount();
@@ -645,6 +653,7 @@ void FSkinningSceneExtension::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilde
 					NewHeader.bHasScale = SkinnedProxy->HasScale();
 					NewHeader.AnimationMinScreenSize = FMath::Clamp(SkinnedProxy->GetAnimationMinScreenSize(), -1.0f, 1.0f); 
 
+					SceneData->LoadBalancer.AddReservedInstances(NewHeader.NumInstanceSceneDataEntries);
 					SceneData->HeaderData.EmplaceAt(PersistentIndex, NewHeader);
 
 					if (!bForceFullUpload)
@@ -653,11 +662,53 @@ void FSkinningSceneExtension::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilde
 					}
 				}
 			},
-			MakeArrayView({ SceneData->TaskHandles[FreeBufferSpaceTask] }),
+			SceneData->TaskHandles[FreeBufferSpaceTask],
 			UE::Tasks::ETaskPriority::Normal,
 			bEnableAsync
 		);
 	}
+
+	SceneData->LoadBalancer.LoadBalancer = GraphBuilder.AllocObject<FLoadBalancer>();
+
+	SceneData->TaskHandles[FillLoadBalancerDataTask] = GraphBuilder.AddSetupTask(
+		[this, &PrimitiveUpdates = ChangeSet.PrimitiveUpdates]
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(FSkinningSceneExtension::FUpdater::PostSceneUpdate::FillLoadBalancerData);
+
+			PrimitiveUpdates.ForEachUpdateCommand(ESceneUpdateCommandFilter::Updated, EPrimitiveUpdateDirtyFlags::InstanceData, [&](const FPrimitiveUpdateCommand& Cmd)
+			{
+				FPrimitiveSceneInfo* PrimitiveSceneInfo = Cmd.GetSceneInfo();
+
+				if (!PrimitiveSceneInfo->Proxy->IsNaniteMesh())
+				{
+					return;
+				}
+
+				auto* NaniteProxy = static_cast<Nanite::FSceneProxyBase*>(PrimitiveSceneInfo->Proxy);
+				if (!NaniteProxy->IsSkinnedMesh())
+				{
+					return;
+				}
+
+				FHeaderData& UpdateHeader = SceneData->HeaderData[PrimitiveSceneInfo->GetPersistentIndex().Index];
+
+				SceneData->LoadBalancer.SubReservedInstances(UpdateHeader.NumInstanceSceneDataEntries);
+				UpdateHeader.InstanceSceneDataOffset = PrimitiveSceneInfo->GetInstanceSceneDataOffset();
+				UpdateHeader.NumInstanceSceneDataEntries = PrimitiveSceneInfo->GetNumInstanceSceneDataEntries();
+				SceneData->LoadBalancer.AddReservedInstances(UpdateHeader.NumInstanceSceneDataEntries);
+			});
+
+			SceneData->LoadBalancer.LoadBalancer->ReserveStorage(SceneData->LoadBalancer.NumReservedItems, SceneData->LoadBalancer.NumReservedItems);
+
+			for (FHeaderData& HeaderDataItem : SceneData->HeaderData)
+			{
+				SceneData->LoadBalancer.LoadBalancer->Add(HeaderDataItem.InstanceSceneDataOffset, HeaderDataItem.NumInstanceSceneDataEntries, 0);
+			}
+		},
+		MakeArrayView({ SceneData->TaskHandles[InitHeaderDataTask], SceneData->TaskHandles[FreeBufferSpaceTask] }),
+		UE::Tasks::ETaskPriority::Normal,
+		bEnableAsync
+	);
 }
 
 static bool IsValidSkinnedSceneInfo(const FPrimitiveSceneInfo* SceneInfo)
@@ -993,8 +1044,6 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(
 	}
 }
 
-using FLoadBalancer = TInstanceCullingLoadBalancer<SceneRenderingAllocator>;
-
 class FNaniteSkinningUpdateViewDataCS : public FGlobalShader
 {
 	DECLARE_GLOBAL_SHADER(FNaniteSkinningUpdateViewDataCS);
@@ -1037,15 +1086,15 @@ IMPLEMENT_GLOBAL_SHADER(FNaniteSkinningUpdateViewDataCS, "/Engine/Private/Nanite
 
 void FSkinningSceneExtension::FRenderer::UpdateViewData(FRDGBuilder& GraphBuilder, const FRendererViewDataManager& ViewDataManager)
 {
-	SceneData->WaitForHeaderDataUpdateTasks();
-
-	FLoadBalancer LoadBalancer;
-	for (FHeaderData& HeaderDataItem : SceneData->HeaderData)
+	if (!SceneData->LoadBalancer.LoadBalancer)
 	{
-		LoadBalancer.Add(HeaderDataItem.PrimitiveSceneInfo->GetInstanceSceneDataOffset(), HeaderDataItem.PrimitiveSceneInfo->GetNumInstanceSceneDataEntries(), 0);
+		return;
 	}
 
-	FLoadBalancer::FGPUData LoadBalancerGpuData = LoadBalancer.Upload(GraphBuilder);
+	SceneData->TaskHandles[FillLoadBalancerDataTask].Wait();
+
+	FLoadBalancer::FGPUData LoadBalancerGpuData = SceneData->LoadBalancer.LoadBalancer->Upload(GraphBuilder);
+	SceneData->LoadBalancer.LoadBalancer = nullptr;
 
 	{
 		FNaniteSkinningUpdateViewDataCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FNaniteSkinningUpdateViewDataCS::FParameters>();
@@ -1314,4 +1363,3 @@ void FSkinningSceneExtension::ProvideAnimRuntimeTransforms(FSkinningTransformPro
 } // Nanite
 
 IMPLEMENT_SCENE_UB_STRUCT_EX(FNaniteSkinningParameters, NaniteSkinning, Nanite::GetDefaultSkinningParameters);
-

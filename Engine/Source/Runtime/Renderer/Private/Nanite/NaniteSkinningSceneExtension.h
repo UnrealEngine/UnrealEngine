@@ -11,6 +11,7 @@
 #include "NaniteDefinitions.h"
 #include "SkinningDefinitions.h"
 #include "RendererPrivateUtils.h"
+#include "InstanceCulling/InstanceCullingManager.h"
 #include "Matrix3x4.h"
 #include "Delegates/DelegateCombinations.h"
 #include "Delegates/Delegate.h"
@@ -97,6 +98,7 @@ private:
 		UploadHeaderDataTask,
 		UploadHierarchyDataTask,
 		UploadTransformDataTask,
+		FillLoadBalancerDataTask,
 
 		NumTasks
 	};
@@ -104,6 +106,8 @@ private:
 	struct FHeaderData
 	{
 		FPrimitiveSceneInfo* PrimitiveSceneInfo	= nullptr;
+		uint32 InstanceSceneDataOffset			= 0;
+		uint32 NumInstanceSceneDataEntries		= 0;
 		uint32 ObjectSpaceBufferOffset			= INDEX_NONE;
 		uint32 ObjectSpaceBufferCount			= 0;
 		uint32 HierarchyBufferOffset			= INDEX_NONE;
@@ -188,6 +192,23 @@ private:
 	TUniquePtr<FBuffers> Buffers;
 	TUniquePtr<FUploader> Uploader;
 	TStaticArray<UE::Tasks::FTask, NumTasks> TaskHandles;
+
+	struct
+	{
+		TInstanceCullingLoadBalancer<SceneRenderingAllocator>* LoadBalancer = nullptr;
+		int32 NumReservedItems = 0;
+
+		void AddReservedInstances(int32 NumInstances)
+		{
+			NumReservedItems += FMath::DivideAndRoundUp<int32>(NumInstances, TInstanceCullingLoadBalancer<SceneRenderingAllocator>::ThreadGroupSize) + 1;
+		}
+
+		void SubReservedInstances(int32 NumInstances)
+		{
+			NumReservedItems -= FMath::DivideAndRoundUp<int32>(NumInstances, TInstanceCullingLoadBalancer<SceneRenderingAllocator>::ThreadGroupSize) + 1;
+		}
+
+	} LoadBalancer;
 
 	bool Tick(float DeltaTime);
 
