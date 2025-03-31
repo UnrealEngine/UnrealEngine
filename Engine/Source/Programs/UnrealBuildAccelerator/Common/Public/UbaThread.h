@@ -5,11 +5,13 @@
 #include "UbaBinaryReaderWriter.h"
 #include "UbaEvent.h"
 
+#define UBA_TRACK_THREADS 0
+
 namespace uba
 {
 	class Event;
 	struct GroupAffinity;
-
+	using TraverseThreadFunc = Function<void(u32 tid, void* context, u32 skipCallstack)>;
 
 	class Thread
 	{
@@ -30,13 +32,15 @@ namespace uba
 		Event m_finished;
 		#endif
 
+		#if UBA_TRACK_THREADS
 		Thread* m_next = nullptr;
 		Thread* m_prev = nullptr;
+		#endif
 
 		Thread(const Thread&) = delete;
 		void operator=(const Thread&) = delete;
 
-		friend bool TraverseAllThreads(const Function<void(u32 tid, void* context)>& func);
+		friend bool TraverseAllThreads(const TraverseThreadFunc& func);
 	};
 
 
@@ -47,5 +51,5 @@ namespace uba
 	};
 	bool SetThreadGroupAffinity(void* nativeThreadHandle, const GroupAffinity& affinity);
 	bool AlternateThreadGroupAffinity(void* nativeThreadHandle);
-	bool TraverseAllThreads(const Function<void(u32 tid, void* context)>& func);
+	bool TraverseAllThreads(const TraverseThreadFunc& func);
 }
