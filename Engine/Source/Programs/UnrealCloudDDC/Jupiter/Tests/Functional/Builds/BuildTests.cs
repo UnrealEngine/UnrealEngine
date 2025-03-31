@@ -303,27 +303,27 @@ namespace Jupiter.FunctionalTests.Builds
 			// build 0 is the oldest build while build 5 is the newest build
 			(_searchBuild0Id, CbObject searchBuild0Object) = GetSearchBuild0(_creationBaseline);
 			await buildStore.PutBuildAsync(TestNamespace, SearchBucketId, _searchBuild0Id, searchBuild0Object, ttl);
-			await buildStore.FinalizeBuildAsync(TestNamespace, SearchBucketId, _searchBuild0Id);
+			await buildStore.FinalizeBuildAsync(TestNamespace, SearchBucketId, _searchBuild0Id, ttl);
 
 			(_searchBuild1Id, CbObject searchBuild1Object) = GetSearchBuild1(_creationBaseline);
 			await buildStore.PutBuildAsync(TestNamespace, SearchBucketId, _searchBuild1Id, searchBuild1Object, ttl);
-			await buildStore.FinalizeBuildAsync(TestNamespace, SearchBucketId, _searchBuild1Id);
+			await buildStore.FinalizeBuildAsync(TestNamespace, SearchBucketId, _searchBuild1Id, ttl);
 
 			(_searchBuild2Id, CbObject searchBuild2Object) = GetSearchBuild2(_creationBaseline);
 			await buildStore.PutBuildAsync(TestNamespace, SearchBucketId, _searchBuild2Id, searchBuild2Object, ttl);
-			await buildStore.FinalizeBuildAsync(TestNamespace, SearchBucketId, _searchBuild2Id);
+			await buildStore.FinalizeBuildAsync(TestNamespace, SearchBucketId, _searchBuild2Id, ttl);
 
 			(_searchBuild3Id, CbObject searchBuild3Object) = GetSearchBuild3(_creationBaseline);
 			await buildStore.PutBuildAsync(TestNamespace, SearchBucketId, _searchBuild3Id, searchBuild3Object, ttl);
-			await buildStore.FinalizeBuildAsync(TestNamespace, SearchBucketId, _searchBuild3Id);
+			await buildStore.FinalizeBuildAsync(TestNamespace, SearchBucketId, _searchBuild3Id, ttl);
 			
 			(_searchBuild4Id, CbObject searchBuild4Object) = GetSearchBuild4(_creationBaseline);
 			await buildStore.PutBuildAsync(TestNamespace, SearchBucketId, _searchBuild4Id, searchBuild4Object, ttl);
-			await buildStore.FinalizeBuildAsync(TestNamespace, SearchBucketId, _searchBuild4Id);
+			await buildStore.FinalizeBuildAsync(TestNamespace, SearchBucketId, _searchBuild4Id, ttl);
 
 			(_searchBuild5Id, CbObject searchBuild5Object) = GetSearchBuild5(_creationBaseline);
 			await buildStore.PutBuildAsync(TestNamespace, SearchBucketId, _searchBuild5Id, searchBuild5Object, ttl);
-			await buildStore.FinalizeBuildAsync(TestNamespace, SearchBucketId, _searchBuild5Id);
+			await buildStore.FinalizeBuildAsync(TestNamespace, SearchBucketId, _searchBuild5Id, ttl);
 		}
 
 		protected abstract Task Teardown(IServiceProvider provider);

@@ -33,7 +33,7 @@ public class MemoryBuildStore : IBuildStore
 		return Task.CompletedTask;
 	}
 
-	public Task FinalizeBuildAsync(NamespaceId ns, BucketId bucket, CbObjectId buildId)
+	public Task FinalizeBuildAsync(NamespaceId ns, BucketId bucket, CbObjectId buildId, uint ttl)
 	{
 		string key = BuildKey(ns, bucket, buildId);
 

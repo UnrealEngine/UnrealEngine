@@ -10,7 +10,7 @@ namespace Jupiter.Implementation;
 public interface IBuildStore
 {
 	Task PutBuildAsync(NamespaceId ns, BucketId bucket, CbObjectId buildId, CbObject buildObject, uint ttl);
-	Task FinalizeBuildAsync(NamespaceId ns, BucketId bucket, CbObjectId buildId);
+	Task FinalizeBuildAsync(NamespaceId ns, BucketId bucket, CbObjectId buildId, uint ttl);
 	Task<BuildRecord?> GetBuildAsync(NamespaceId ns, BucketId bucket, CbObjectId buildId);
 	IAsyncEnumerable<BuildMetadata> ListBuildsAsync(NamespaceId ns, BucketId bucket, bool includeTTL = false);
 

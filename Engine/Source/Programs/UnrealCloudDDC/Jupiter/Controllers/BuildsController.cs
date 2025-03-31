@@ -182,7 +182,8 @@ namespace Jupiter.Controllers
 			Tracer.CurrentSpan.SetAttribute("bucket", bucket.ToString());
 			Tracer.CurrentSpan.SetAttribute("namespace", ns.ToString());
 
-			await _buildStore.FinalizeBuildAsync(ns, bucket, buildId);
+			uint ttl = (uint)_namespacePolicyResolver.GetPoliciesForNs(ns).DefaultTTL.TotalSeconds;
+			await _buildStore.FinalizeBuildAsync(ns, bucket, buildId, ttl);
 
 			return Ok();
 		}

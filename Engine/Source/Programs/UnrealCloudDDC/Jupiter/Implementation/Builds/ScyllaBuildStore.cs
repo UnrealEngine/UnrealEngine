@@ -80,16 +80,16 @@ public class ScyllaBuildStore : IBuildStore
 		await _mapper.InsertAsync<ScyllaBuildEntry>(new ScyllaBuildEntry(ns, bucket, buildId, buildObject), insertNulls: false, ttl: (int)ttl);
 	}
 
-	public async Task FinalizeBuildAsync(NamespaceId ns, BucketId bucket, CbObjectId buildId)
+	public async Task FinalizeBuildAsync(NamespaceId ns, BucketId bucket, CbObjectId buildId, uint ttl)
 	{
-		await _mapper.UpdateAsync<ScyllaBuildEntry>("SET is_finalized = true WHERE namespace = ? and bucket_id = ? AND build_id = ?", ns.ToString(), bucket.ToString(), buildId.ToByteArray());
+		await _mapper.UpdateAsync<ScyllaBuildEntry>("USING TTL ? SET is_finalized = true WHERE namespace = ? and bucket_id = ? AND build_id = ?", (int)ttl, ns.ToString(), bucket.ToString(), buildId.ToByteArray());
 	}
 
 	public async Task<BuildRecord?> GetBuildAsync(NamespaceId ns, BucketId bucket, CbObjectId buildId)
 	{
 		ScyllaBuildEntry? buildEntry = await _mapper.SingleOrDefaultAsync<ScyllaBuildEntry>("WHERE namespace = ? AND bucket_id = ? AND build_id = ?", ns.ToString(), bucket.ToString(), buildId.ToByteArray());
 
-		if (buildEntry != null)
+		if (buildEntry != null && buildEntry.BuildObject != null) 
 		{
 			return new BuildRecord {BuildObject = new CbObject(buildEntry.BuildObject), IsFinalized = buildEntry.IsFinalized};
 		}
@@ -191,7 +191,7 @@ public class ScyllaBuildEntry
 	public byte[] BuildId { get; set; }
 
 	[Cassandra.Mapping.Attributes.Column("build_object")]
-	public byte[] BuildObject { get; set; }
+	public byte[]? BuildObject { get; set; }
 
 	[Cassandra.Mapping.Attributes.Column("is_finalized")]
 	public bool IsFinalized { get; set; }
