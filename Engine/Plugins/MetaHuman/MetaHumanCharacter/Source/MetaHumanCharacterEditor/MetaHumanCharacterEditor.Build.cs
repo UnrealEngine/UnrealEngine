@@ -13,6 +13,7 @@ public class MetaHumanCharacterEditor : ModuleRules
 		{
 			"MetaHumanCoreTechLib",
 			"RigLogicModule",
+			"MetaHumanSDKEditor",
 		});
 
 
@@ -65,7 +66,6 @@ public class MetaHumanCharacterEditor : ModuleRules
 			"TextureUtilitiesCommon",
 
 			"StaticMeshDescription",
-			"MetaHumanSDKEditor",
 			"MetaHumanIdentity",
 			"MetaHumanConfig",
 			"MetaHumanPipeline",
@@ -74,7 +74,6 @@ public class MetaHumanCharacterEditor : ModuleRules
 			"MetaHumanCharacterPaletteEditor",
 			"InterchangeDNA",
 			"HTTP",
-			"MetaHumanSDKEditor",
 			"MetaHumanSDKRuntime",
 			"PhysicsCore",
 			"LiveLinkInterface",
