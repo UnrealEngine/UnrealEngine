@@ -797,7 +797,7 @@ void UDMMaterialProperty::SetOutputProcessor(UMaterialFunctionInterface* InFunct
 	OnOutputProcessorUpdated();
 }
 
-bool UDMMaterialProperty::IsValidForModel(UDynamicMaterialModelEditorOnlyData& InMaterialModel) const
+bool UDMMaterialProperty::IsValidForModel(const UDynamicMaterialModelEditorOnlyData& InMaterialModel) const
 {
 	return FDMMaterialUtils::IsMaterialPropertyActive({
 		FDMUtils::MaterialPropertyTypeToMaterialProperty(MaterialProperty),
