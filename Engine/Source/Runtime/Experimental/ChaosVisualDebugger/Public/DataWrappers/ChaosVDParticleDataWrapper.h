@@ -254,6 +254,40 @@ struct FChaosVDParticleVelocities : public FChaosVDWrapperDataBase
 
 CVD_IMPLEMENT_SERIALIZER(FChaosVDParticleVelocities)
 
+USTRUCT()
+struct FChaosVDParticleBounds : public FChaosVDWrapperDataBase
+{
+	GENERATED_BODY()
+
+	FChaosVDParticleBounds()
+	{
+	}
+
+	CHAOSVDRUNTIME_API bool Serialize(FArchive& Ar);
+
+	template <typename TOther>
+	void CopyFrom(const TOther& Other)
+	{
+		MMin = Other.WorldSpaceInflatedBounds().Min();
+		MMax = Other.WorldSpaceInflatedBounds().Max();
+		bHasValidData = true;
+	}
+
+	template <typename TOther>
+	void CopyTo(TOther& Other) const
+	{
+		// TODO:
+	}
+
+	UPROPERTY(VisibleAnywhere, Category = "Particle Bounds Min")
+	FVector MMin = FVector(ForceInit);
+
+	UPROPERTY(VisibleAnywhere, Category = "Particle Bounds Max")
+	FVector MMax = FVector(ForceInit);
+};
+
+CVD_IMPLEMENT_SERIALIZER(FChaosVDParticleBounds)
+
 /** Simplified UStruct version of FParticleDynamics.
  * Used to be able to show the values in the editor and allow changes via the Property Editor.
  */
@@ -706,6 +740,9 @@ struct FChaosVDParticleDataWrapper : public FChaosVDWrapperDataBase
 
 	UPROPERTY(VisibleAnywhere, Category= "Particle Velocities")
 	FChaosVDParticleVelocities ParticleVelocities;
+
+	UPROPERTY(VisibleAnywhere, Category = "Particle Inflated Bounds")
+	FChaosVDParticleBounds ParticleInflatedBounds;
 
 	UPROPERTY(VisibleAnywhere, Category= "Particle Kinematic Target")
 	FChaosVDKinematicTarget ParticleKinematicTarget;

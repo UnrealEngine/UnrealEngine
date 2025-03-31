@@ -567,6 +567,15 @@ FBox FChaosVDSceneParticle::GetBoundingBox() const
 	return CachedBounds;
 }
 
+FBox FChaosVDSceneParticle::GetInflatedBoundingBox() const
+{
+	if (ParticleDataPtr && ParticleDataPtr->ParticleInflatedBounds.HasValidData())
+	{
+		return FBox(ParticleDataPtr->ParticleInflatedBounds.MMin, ParticleDataPtr->ParticleInflatedBounds.MMax);
+	}
+	return GetBoundingBox();
+}
+
 Chaos::TAABB<double, 3> FChaosVDSceneParticle::GetChaosBoundingBox() const
 {
 	FBox Bounds = GetBoundingBox();

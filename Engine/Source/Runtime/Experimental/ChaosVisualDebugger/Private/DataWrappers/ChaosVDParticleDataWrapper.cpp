@@ -74,6 +74,21 @@ bool FChaosVDParticleVelocities::Serialize(FArchive& Ar)
 	return !Ar.IsError();
 }
 
+bool FChaosVDParticleBounds::Serialize(FArchive& Ar)
+{
+	Ar << bHasValidData;
+
+	if (!bHasValidData)
+	{
+		return !Ar.IsError();
+	}
+
+	Ar << MMin;
+	Ar << MMax;
+
+	return !Ar.IsError();
+}
+
 bool FChaosVDParticleDynamics::Serialize(FArchive& Ar)
 {
 	Ar << bHasValidData;
@@ -186,6 +201,8 @@ bool FChaosVDVSmooth::Serialize(FArchive& Ar)
 
 bool FChaosVDParticleDataWrapper::Serialize(FArchive& Ar)
 {
+	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
+
 	Ar << bHasValidData;
 	if (!bHasValidData)
 	{
@@ -219,6 +236,12 @@ bool FChaosVDParticleDataWrapper::Serialize(FArchive& Ar)
 
 	Ar << ParticlePositionRotation;
 	Ar << ParticleVelocities;
+
+	// Bounds data was not exported prior to this version
+	if (Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) >= FFortniteMainBranchObjectVersion::ParticleInflatedBoundsInChaosVisualDebugger)
+	{
+		Ar << ParticleInflatedBounds;
+	}
 
 	Ar << ParticleDynamics;
 	Ar << ParticleDynamicsMisc;

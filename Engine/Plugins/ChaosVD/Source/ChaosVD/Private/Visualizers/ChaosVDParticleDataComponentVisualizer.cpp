@@ -285,6 +285,19 @@ void FChaosVDParticleDataComponentVisualizer::DrawVisualizationForParticleData(c
 		FChaosVDDebugDrawUtils::DrawBox(PDI, ParticleBounds.GetExtent(), FColor::Red, Location, FText::GetEmpty(), InVisualizationContext.DebugDrawSettings->DepthPriority, LineThickness);
 	}
 
+	if (InVisualizationContext.IsVisualizationFlagEnabled(EChaosVDParticleDataVisualizationFlags::InflatedBounds))
+	{
+		FBox ParticleInflatedBounds = InParticleInstance.GetInflatedBoundingBox();
+		bool bShowInflatedBounds = (ParticleInflatedBounds != ParticleBounds) || !InVisualizationContext.IsVisualizationFlagEnabled(EChaosVDParticleDataVisualizationFlags::Bounds);
+		if (bShowInflatedBounds)
+		{
+			FTransform Location;
+			Location.SetLocation(ParticleInflatedBounds.GetCenter());
+			FColor InflatedBoundsColour = FColor(0xC7, 0x6E, 0x10);	// Dark Orange
+			FChaosVDDebugDrawUtils::DrawBox(PDI, ParticleInflatedBounds.GetExtent(), InflatedBoundsColour, Location, FText::GetEmpty(), InVisualizationContext.DebugDrawSettings->DepthPriority, LineThickness);
+		}
+	}
+
 	if (ParticleData->ParticleVelocities.HasValidData())
 	{
 		DrawParticleVector(PDI, OwnerCoMLocation, ParticleData->ParticleVelocities.MV,EChaosVDParticleDataVisualizationFlags::Velocity, InVisualizationContext, LineThickness); 

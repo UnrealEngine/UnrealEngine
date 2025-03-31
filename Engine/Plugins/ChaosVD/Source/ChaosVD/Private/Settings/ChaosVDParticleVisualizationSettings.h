@@ -43,6 +43,7 @@ enum class EChaosVDParticleDataVisualizationFlags : uint32
 	DrawDataOnlyForSelectedParticle	= 1 << 8,
 	
 	Bounds = 1 << 10,
+	InflatedBounds = 1 << 11,
 
 	EnableDraw	= 1 << 9
 };

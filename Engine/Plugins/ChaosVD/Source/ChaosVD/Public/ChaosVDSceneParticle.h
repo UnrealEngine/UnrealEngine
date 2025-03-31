@@ -77,6 +77,7 @@ public:
 	}
 
 	FBox GetBoundingBox() const;
+	FBox GetInflatedBoundingBox() const;
 	Chaos::TAABB<double, 3> GetChaosBoundingBox() const;
 
 	// BEGIN IChaosVDCollisionDataProvider Interface

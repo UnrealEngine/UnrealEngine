@@ -622,5 +622,8 @@ FORTNITE_MAIN_VERSION(PCGSplineDirectionClockwiseFix, 202)
 // Rect Lights set in EV units had the wrong intensity (older files need a flag set to keep the old look)
 FORTNITE_MAIN_VERSION(RectLightFixedEVUnitConversion, 203)
 
+// Add particle bounds to data exported to CVD
+FORTNITE_MAIN_VERSION(ParticleInflatedBoundsInChaosVisualDebugger, 204)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef FORTNITE_MAIN_VERSION

@@ -122,6 +122,8 @@ FChaosVDParticleDataWrapper FChaosVDDataWrapperUtils::BuildParticleDataWrapperFr
 		WrappedParticleData.ParticlePositionRotation.CopyFrom<Chaos::FGeometryParticleHandle, FChaosVDParticlePositionRotation::EAccessorType::XR>(*ParticleHandlePtr);
 	}
 
+	WrappedParticleData.ParticleInflatedBounds.CopyFrom(*ParticleHandlePtr);
+
 	if (const Chaos::TPBDRigidClusteredParticleHandleImp<Chaos::FReal, 3, true>* ClusteredParticle = ParticleHandlePtr->CastToClustered())
 	{
 		WrappedParticleData.ParticleCluster.CopyFrom(*ClusteredParticle);
