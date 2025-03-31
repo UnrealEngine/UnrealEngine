@@ -67,6 +67,11 @@ public:
 	 */
 	void SetPipeline(TNotNull<UMetaHumanCollectionPipeline*> InPipeline);
 	
+	/**
+	 * Sets the Pipeline to be an instance of the given class
+	 */
+	void SetPipelineFromClass(TSubclassOf<UMetaHumanCollectionPipeline> InPipelineClass);
+
 	/** Convenience function to access the editor pipeline */
 	const UMetaHumanCollectionEditorPipeline* GetEditorPipeline() const;
 #endif
@@ -163,7 +168,7 @@ public:
 #if WITH_EDITORONLY_DATA
 	/** The mode for determining which folder to unpack the Collection's assets to */
 	UPROPERTY(EditAnywhere, Category = "Build")
-	EMetaHumanCharacterUnpackPathMode UnpackPathMode;
+	EMetaHumanCharacterUnpackPathMode UnpackPathMode = EMetaHumanCharacterUnpackPathMode::Relative;
 
 	/** The folder path that assets will be unpacked to. Interpreted according to UnpackPathMode. */
 	UPROPERTY(EditAnywhere, Category = "Build", meta = (EditCondition = "UnpackPathMode != EMetaHumanCharacterUnpackPathMode::SubfolderNamedForPalette", EditConditionHides))

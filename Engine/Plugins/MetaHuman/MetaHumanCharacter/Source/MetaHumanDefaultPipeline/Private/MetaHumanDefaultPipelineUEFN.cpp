@@ -36,3 +36,13 @@ void UMetaHumanDefaultPipelineUEFN::SetDefaultEditorPipeline()
 }
 
 #endif
+
+void UMetaHumanDefaultPipelineUEFN::SetUEFNProjectFile(const FString& InFilePath)
+{
+	UefnProjectFilePath.FilePath = InFilePath;
+}
+
+FString UMetaHumanDefaultPipelineUEFN::GetUEFNProjectFile() const
+{
+	return UefnProjectFilePath.FilePath;
+}

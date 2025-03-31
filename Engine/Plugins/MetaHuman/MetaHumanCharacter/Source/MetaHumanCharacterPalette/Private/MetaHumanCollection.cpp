@@ -120,6 +120,14 @@ void UMetaHumanCollection::SetPipeline(TNotNull<UMetaHumanCollectionPipeline*> I
 	OnPipelineChanged.Broadcast();
 }
 
+void UMetaHumanCollection::SetPipelineFromClass(TSubclassOf<UMetaHumanCollectionPipeline> InPipelineClass)
+{
+	if (InPipelineClass)
+	{
+		SetPipeline(NewObject<UMetaHumanCollectionPipeline>(this, InPipelineClass));
+	}
+}
+
 const UMetaHumanCollectionEditorPipeline* UMetaHumanCollection::GetEditorPipeline() const
 {
 	return Pipeline ? Pipeline->GetEditorPipeline() : nullptr;

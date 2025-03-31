@@ -33,17 +33,6 @@ void FMetaHumanCharacterEditorCommands::RegisterCommands()
 	UI_COMMAND(AutoRigFaceBlendShapes, "Auto-Rig (With Blend Shapes)", "Calls Auto-Rigging service and retrieves full DNA (blend shapes included).", EUserInterfaceActionType::Button, FInputChord{});
 	UI_COMMAND(CreateMeshFromDNA, "Create mesh from DNA", "Imports a DNA file and creates the face skeletal mesh.", EUserInterfaceActionType::Button, FInputChord{});
 
-	UI_COMMAND(Build, "Build", "Builds the Character", EUserInterfaceActionType::Button, FInputChord{});
-
-	UI_COMMAND(BuildLegacyCinematic, "Cinematic", "Builds the legacy Cinematic Quality MetaHuman", EUserInterfaceActionType::Button, FInputChord{});
-	UI_COMMAND(BuildLegacyHigh, "High", "Builds the legacy High Quality MetaHuman ", EUserInterfaceActionType::Button, FInputChord{});
-	UI_COMMAND(BuildLegacyMedium, "Medium", "Builds the legacy Medium Quality MetaHuman", EUserInterfaceActionType::Button, FInputChord{});
-	UI_COMMAND(BuildLegacyLow, "Low", "Builds the legacy Low Quality MetaHuman", EUserInterfaceActionType::Button, FInputChord{});
-
-	UI_COMMAND(BuildUEFNHigh, "High", "Builds the High Quality MetaHuman for UEFN", EUserInterfaceActionType::Button, FInputChord{});
-	UI_COMMAND(BuildUEFNMedium, "Medium", "Builds the Medium Quality MetaHuman for UEFN", EUserInterfaceActionType::Button, FInputChord{});
-	UI_COMMAND(BuildUEFNLow, "Low", "Builds the Low Quality MetaHuman for UEFN", EUserInterfaceActionType::Button, FInputChord{});
-
 	UI_COMMAND(RefreshPreview, "Refresh Preview", "Rebuild the preview actor", EUserInterfaceActionType::Button, FInputChord{});
 }
 

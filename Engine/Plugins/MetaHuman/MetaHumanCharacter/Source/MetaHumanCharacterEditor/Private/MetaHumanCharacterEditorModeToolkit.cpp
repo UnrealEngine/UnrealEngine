@@ -25,6 +25,7 @@
 #include "Tools/MetaHumanCharacterEditorPresetsTool.h"
 #include "Tools/MetaHumanCharacterEditorSkinTool.h"
 #include "Tools/MetaHumanCharacterEditorSubTools.h"
+#include "Tools/MetaHumanCharacterEditorPipelineTools.h"
 #include "UI/Views/SMetaHumanCharacterEditorConformToolView.h"
 #include "UI/Views/SMetaHumanCharacterEditorEyesToolView.h"
 #include "UI/Views/SMetaHumanCharacterEditorBlendToolView.h"
@@ -33,6 +34,7 @@
 #include "UI/Views/SMetaHumanCharacterEditorPresetsToolView.h"
 #include "UI/Views/SMetaHumanCharacterEditorSkinToolView.h"
 #include "UI/Views/SMetaHumanCharacterEditorToolView.h"
+#include "UI/Views/SMetaHumanCharacterEditorPipelineToolView.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SBorder.h"
@@ -302,6 +304,10 @@ TSharedRef<SWidget> FMetaHumanCharacterEditorModeToolkit::CreateToolView(UIntera
 	{
 		return SNew(SMetaHumanCharacterEditorSkinToolView, SkinTool);
 	}
+	else if (UMetaHumanCharacterEditorPipelineTool* PipelineTool = Cast<UMetaHumanCharacterEditorPipelineTool>(Tool))
+	{
+		return SNew(SMetaHumanCharacterEditorPipelineToolView, PipelineTool);
+	}
 	else
 	{
 		return CreateToolDetailsView(Tool);
@@ -538,7 +544,10 @@ void FMetaHumanCharacterEditorModeToolkit::HandleAutoActivatingTools()
 
 	const TArray<FName> AutoActivatingToolNames =
 	{
-		FMetaHumanCharacterEditorToolCommands::Get().LoadPresetsTools->GetCommandName()
+		FMetaHumanCharacterEditorToolCommands::Get().LoadPresetsTools->GetCommandName(),
+		FMetaHumanCharacterEditorToolCommands::Get().LoadWardrobeTools->GetCommandName(),
+		FMetaHumanCharacterEditorToolCommands::Get().LoadCostumeTools->GetCommandName(),
+		FMetaHumanCharacterEditorToolCommands::Get().LoadPipelineTools->GetCommandName(),
 	};
 
 	const FName PaletteName = ToolkitBuilder->GetActivePaletteName();

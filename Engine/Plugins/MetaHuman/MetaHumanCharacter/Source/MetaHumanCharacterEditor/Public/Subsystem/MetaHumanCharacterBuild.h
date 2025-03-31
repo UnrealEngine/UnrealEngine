@@ -12,16 +12,15 @@
 struct METAHUMANCHARACTEREDITOR_API FMetaHumanCharacterEditorBuildParameters
 {
 	/**
-	 * Absolute location where the built assets will end up in. If empty, build will create
-	 * assets at relative location from the character asset. Note that in both cases this
-	 * will append <CharacterName> to the final directory.
+	 * Absolute location where the built assets will end up in. If empty, build will unpack
+	 * assets in respect to the options set by the palette.
 	 */
 	FString AbsoluteBuildPath;
 
 	/**
-	 * If true, AbsoluteBuildPath will be interpreted as a path to a .uefnproject file
+	 * A path to a .uefnproject file. Works only for UEFN pipelines.
 	 */
-	bool bBuildForUEFN = false;
+	FString UefnProjectFilePath;
 
 	/**
 	 * Specifies the pipeline override to use to build the character.

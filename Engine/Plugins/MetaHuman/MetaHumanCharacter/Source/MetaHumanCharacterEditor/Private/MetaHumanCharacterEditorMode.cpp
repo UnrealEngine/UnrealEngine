@@ -15,6 +15,7 @@
 #include "Tools/MetaHumanCharacterEditorPresetsTool.h"
 #include "Tools/MetaHumanCharacterEditorSkinTool.h"
 #include "Tools/MetaHumanCharacterEditorWardrobeTools.h"
+#include "Tools/MetaHumanCharacterEditorPipelineTools.h"
 #include "ToolTargetManager.h"
 #include "ToolTargets/PrimitiveComponentToolTarget.h"
 #include "ToolTargets/SkeletalMeshComponentToolTarget.h"
@@ -195,6 +196,11 @@ void UMetaHumanCharacterEditorMode::RegisterModeTools()
 	UMetaHumanCharacterEditorCostumeToolBuilder* CostumeToolBuilder = NewObject<UMetaHumanCharacterEditorCostumeToolBuilder>(this);
 	CostumeToolBuilder->ToolType = EMetaHumanCharacterCostumeEditingTool::Costume;
 	RegisterToolHelper(ToolCommands.BeginCostumeTool, CostumeToolBuilder);
+
+	// Pipeline Tools
+	UMetaHumanCharacterEditorPipelineToolBuilder* PipelineToolBuilder = NewObject<UMetaHumanCharacterEditorPipelineToolBuilder>(this);
+	PipelineToolBuilder->ToolType = EMetaHumanCharacterPipelineEditingTool::Pipeline;
+	RegisterToolHelper(ToolCommands.BeginPipelineTool, PipelineToolBuilder);
 }
 
 void UMetaHumanCharacterEditorMode::RegisterModeToolTargetFactories()

@@ -97,25 +97,8 @@ private:
 	/** Called when the light rotation changes so the world can be updated */
 	void OnLightRotationChanged(float InRotation);
 
-	/** Returns true if it's safe to call Build */
-	bool CanBuild() const;
-
-	/** Returns true if it's safe to call BuildLegacy for a given quality level */
-	bool CanBuildLegacy(EMetaHumanQualityLevel InQuality) const;
-
-	/** Returns true if it's safe to call BuildUEFN for a given quality level */
-	bool CanBuildUEFN(EMetaHumanQualityLevel InQuality) const;
-
 	/** Re-runs the preview build pipeline to regenerate the content used by the preview actor */
 	void RefreshPreview();
-
-	/**
-	 * Generate assets from the character and put them in their own packages, to make them usable
-	 * from other systems.
-	 */
-	void Build();
-	void BuildLegacy(EMetaHumanQualityLevel InQuality);
-	void BuildUEFN(EMetaHumanQualityLevel InQuality);
 
 	void ExtendToolbar();
 	void ExtendMenu();

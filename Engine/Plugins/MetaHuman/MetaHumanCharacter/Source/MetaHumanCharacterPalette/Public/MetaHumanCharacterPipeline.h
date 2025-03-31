@@ -14,6 +14,30 @@
 
 #include "MetaHumanCharacterPipeline.generated.h"
 
+UINTERFACE(MinimalAPI, meta = (CannotImplementInterfaceInBlueprint))
+class UMetaHumanPipelineUEFNInterface : public UInterface
+{
+	GENERATED_BODY()
+};
+
+/**
+ * Interface used for UEFN pipelines.
+ */
+class METAHUMANCHARACTERPALETTE_API IMetaHumanPipelineUEFNInterface
+{
+	GENERATED_BODY()
+public:
+	/**
+	 * Sets a UEFN project to be used for this pipeline.
+	 */
+	virtual void SetUEFNProjectFile(const FString&) = 0;
+
+	/**
+	 * Returns a path to the UEFN project used by this pipeline.
+	 */
+	virtual FString GetUEFNProjectFile() const = 0;
+};
+
 class AActor;
 class UMetaHumanCharacterEditorPipeline;
 class UMetaHumanCharacterInstance;

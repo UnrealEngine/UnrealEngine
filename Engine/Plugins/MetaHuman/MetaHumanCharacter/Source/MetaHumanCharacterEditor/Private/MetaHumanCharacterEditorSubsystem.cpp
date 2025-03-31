@@ -922,6 +922,37 @@ bool UMetaHumanCharacterEditorSubsystem::TryGenerateCharacterAssets(
 	return true;
 }
 
+bool UMetaHumanCharacterEditorSubsystem::CanBuildMetaHuman(TNotNull<const UMetaHumanCharacter*> InCharacter, FText& OutErrorMessage)
+{
+	OutErrorMessage = FText::GetEmpty();
+
+	if (!CharacterDataMap.Contains(InCharacter))
+	{
+		OutErrorMessage = LOCTEXT("BuildDisabled_CharacterNotLoaded", "Character data is not loaded.");
+		return false;
+	}
+
+	if (IsRequestingHighResolutionTextures(InCharacter))
+	{
+		OutErrorMessage = LOCTEXT("BuildDisabled_RequestingHighResTextures", "Requesting HighRes texture in progress.");
+		return false;
+	}
+
+	if (IsAutoRiggingFace(InCharacter))
+	{
+		OutErrorMessage = LOCTEXT("BuildDisabled_FaceAutoRigInProgress", "Face auto rig in progress.");
+		return true;
+	}
+
+	if (!InCharacter->HasFaceDNA())
+	{
+		OutErrorMessage = LOCTEXT("BuildDisabled_NoFaceDNA", "Character is not auto-rigged.");
+		return false;
+	}
+
+	return true;
+}
+
 void UMetaHumanCharacterEditorSubsystem::ApplyFaceState(TNotNull<const UMetaHumanCharacter*> InCharacter, TSharedRef<const FMetaHumanCharacterIdentity::FState> InState)
 {
 	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];

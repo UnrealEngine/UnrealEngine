@@ -14,11 +14,13 @@
 #include "Tools/MetaHumanCharacterEditorBodyEditingTools.h"
 #include "Tools/MetaHumanCharacterEditorConformTool.h"
 #include "Tools/MetaHumanCharacterEditorSubTools.h"
+#include "Tools/MetaHumanCharacterEditorPipelineTools.h"
 #include "Tools/Customizations/MetaHumanCharacterEditorWardrobeToolCustomization.h"
 #include "Tools/Customizations/MetaHumanCharacterEditorCostumeToolCustomization.h"
 #include "Tools/Customizations/MetaHumanCharacterEditorBodyToolCustomizations.h"
 #include "Tools/Customizations/MetaHumanCharacterEditorLegacyBodyToolCustomizations.h"
 #include "Tools/Customizations/MetaHumanCharacterImportTemplatePropertiesCustomization.h"
+#include "Tools/Customizations/MetaHumanCharacterEditorPipelineToolPropertiesCustomization.h"
 #include "UI/Viewport/SMetaHumanCharacterEditorViewportToolBar.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
@@ -52,6 +54,9 @@ void FMetaHumanCharacterEditorModule::StartupModule()
 
 	PropertyModule.RegisterCustomClassLayout(UMetaHumanCharacterImportTemplateProperties::StaticClass()->GetFName(),
 											FOnGetDetailCustomizationInstance::CreateStatic(&FMetaHumanCharacterImportTemplatePropertiesCustomization::MakeInstance));
+
+	PropertyModule.RegisterCustomClassLayout(UMetaHumanCharacterEditorPipelineToolProperties::StaticClass()->GetFName(),
+											FOnGetDetailCustomizationInstance::CreateStatic(&FMetaHumanCharacterEditorPipelineToolPropertiesCustomization::MakeInstance));
 
 	FMetaHumanCharacterEditorCommands::Register();
 	FMetaHumanCharacterEditorDebugCommands::Register();

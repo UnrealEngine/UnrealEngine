@@ -53,7 +53,6 @@
 #include "MetaHumanIdentityParts.h"
 #include "MetaHumanIdentityPose.h"
 #include "MetaHumanRigEvaluatedState.h"
-#include "Subsystem/MetaHumanCharacterBuild.h"
 #include "Cloud/MetaHumanARServiceRequest.h"
 #include "ImageUtils.h"
 #include "Logging/StructuredLog.h"
@@ -410,37 +409,6 @@ void FMetaHumanCharacterEditorToolkit::ExtendToolbar()
 	ToolkitCommands->MapAction(FMetaHumanCharacterEditorCommands::Get().CreateMeshFromDNA,
 		FExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CreateMeshFromDNA),
 		FCanExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CanCreateMeshFromDNA));
-	ToolkitCommands->MapAction(FMetaHumanCharacterEditorCommands::Get().Build,
-		FExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::Build),
-		FCanExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CanBuild));
-
-	ToolkitCommands->MapAction(FMetaHumanCharacterEditorCommands::Get().BuildLegacyCinematic,
-							   FExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::BuildLegacy, EMetaHumanQualityLevel::Cinematic),
-							   FCanExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CanBuildLegacy, EMetaHumanQualityLevel::Cinematic));
-
-	ToolkitCommands->MapAction(FMetaHumanCharacterEditorCommands::Get().BuildLegacyHigh,
-							   FExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::BuildLegacy, EMetaHumanQualityLevel::High),
-							   FCanExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CanBuildLegacy, EMetaHumanQualityLevel::High));
-
-	ToolkitCommands->MapAction(FMetaHumanCharacterEditorCommands::Get().BuildLegacyMedium,
-							   FExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::BuildLegacy, EMetaHumanQualityLevel::Medium),
-							   FCanExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CanBuildLegacy, EMetaHumanQualityLevel::Medium));
-
-	ToolkitCommands->MapAction(FMetaHumanCharacterEditorCommands::Get().BuildLegacyLow,
-							   FExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::BuildLegacy, EMetaHumanQualityLevel::Low),
-							   FCanExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CanBuildLegacy, EMetaHumanQualityLevel::Low));
-
-	ToolkitCommands->MapAction(FMetaHumanCharacterEditorCommands::Get().BuildUEFNHigh,
-							   FExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::BuildUEFN, EMetaHumanQualityLevel::High),
-							   FCanExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CanBuildUEFN, EMetaHumanQualityLevel::High));
-
-	ToolkitCommands->MapAction(FMetaHumanCharacterEditorCommands::Get().BuildUEFNMedium,
-							   FExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::BuildUEFN, EMetaHumanQualityLevel::Medium),
-							   FCanExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CanBuildUEFN, EMetaHumanQualityLevel::Medium));
-
-	ToolkitCommands->MapAction(FMetaHumanCharacterEditorCommands::Get().BuildUEFNLow,
-							   FExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::BuildUEFN, EMetaHumanQualityLevel::Low),
-							   FCanExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CanBuildUEFN, EMetaHumanQualityLevel::Low));
 	
 	ToolkitCommands->MapAction(FMetaHumanCharacterEditorCommands::Get().RefreshPreview,
 		FExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::RefreshPreview));
@@ -482,36 +450,6 @@ void FMetaHumanCharacterEditorToolkit::ExtendToolbar()
 				}
 			}),
 		LOCTEXT("AutoRigButtonLabel", "Auto-Rig Face")));
-
-	Section.AddEntry(FToolMenuEntry::InitComboButton(
-		TEXT("BuildButton"),
-		FToolUIActionChoice(FUIAction(FExecuteAction(),
-							FCanExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CanBuild))),
-							FNewToolMenuDelegate::CreateLambda([this](UToolMenu* InToolMenu)
-							{
-								const FMetaHumanCharacterEditorCommands& Commands = FMetaHumanCharacterEditorCommands::Get();
-
-								FToolMenuSection& BuildSection = InToolMenu->AddSection(TEXT("BuildSubmenu"), LOCTEXT("BuildSectionLabel", "Build"));
-								{
-									BuildSection.AddMenuEntry(Commands.Build);
-								}
-
-								FToolMenuSection& LegacyBuildSection = InToolMenu->AddSection(TEXT("LegacyBuildSubmenu"), LOCTEXT("LegacyBuildSectionLabel", "Build (Legacy)"));
-								{
-									LegacyBuildSection.AddMenuEntry(Commands.BuildLegacyCinematic);
-									LegacyBuildSection.AddMenuEntry(Commands.BuildLegacyHigh);
-									LegacyBuildSection.AddMenuEntry(Commands.BuildLegacyMedium);
-									LegacyBuildSection.AddMenuEntry(Commands.BuildLegacyLow);
-								}
-
-								FToolMenuSection& UEFNBuildSection = InToolMenu->AddSection(TEXT("UEFNBuildSubmenu"), LOCTEXT("UEFNBuildSectionLabel", "Build (UEFN)"));
-								{
-									UEFNBuildSection.AddMenuEntry(Commands.BuildUEFNHigh);
-									UEFNBuildSection.AddMenuEntry(Commands.BuildUEFNMedium);
-									UEFNBuildSection.AddMenuEntry(Commands.BuildUEFNLow);
-								}
-							}),
-							LOCTEXT("BuildButtonLabel", "Build")));
 
 	Section.AddEntry(FToolMenuEntry::InitToolBarButton(FMetaHumanCharacterEditorCommands::Get().RefreshPreview));
 
@@ -560,7 +498,6 @@ void FMetaHumanCharacterEditorToolkit::ExtendMenu()
 			Section.AddMenuEntry(FMetaHumanCharacterEditorCommands::Get().DownloadHighResTextures4k);
 			Section.AddMenuEntry(FMetaHumanCharacterEditorCommands::Get().DownloadHighResTextures8k);
 			Section.AddMenuEntry(FMetaHumanCharacterEditorCommands::Get().AutoRigFaceJointsOnly);
-			Section.AddMenuEntry(FMetaHumanCharacterEditorCommands::Get().Build);
 			Section.AddMenuEntry(FMetaHumanCharacterEditorCommands::Get().CreateMeshFromDNA);
 		}
 
@@ -1148,49 +1085,6 @@ void FMetaHumanCharacterEditorToolkit::LoadLightingScenariosInWorld(const TArray
 	OnLightingStudioEnvironmentChanged(PreviewActor->GetCharacter()->ViewportSettings.CharacterEnvironment);
 }
 
-bool FMetaHumanCharacterEditorToolkit::CanBuild() const
-{
-	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
-
-	UMetaHumanCharacter* MetaHumanCharacter = Cast<UMetaHumanCharacterAssetEditor>(OwningAssetEditor)->GetObjectToEdit();
-	check(MetaHumanCharacter);
-
-	return !HasActiveTool() &&
-		!MetaHumanCharacterSubsystem->IsRequestingHighResolutionTextures(MetaHumanCharacter) &&
-		!MetaHumanCharacterSubsystem->IsAutoRiggingFace(MetaHumanCharacter) &&
-		MetaHumanCharacter->HasFaceDNA();
-}
-
-bool FMetaHumanCharacterEditorToolkit::CanBuildLegacy(EMetaHumanQualityLevel InQuality) const
-{
-	if (CanBuild())
-	{
-		const UMetaHumanCharacterPaletteProjectSettings* Settings = GetDefault<UMetaHumanCharacterPaletteProjectSettings>();
-
-		if (const TSoftClassPtr<UMetaHumanCollectionPipeline>* FoundPipeline = Settings->DefaultCharacterLegacyPipelines.Find(InQuality))
-		{
-			return !(*FoundPipeline).IsNull();
-		}
-	}
-
-	return false;
-}
-
-bool FMetaHumanCharacterEditorToolkit::CanBuildUEFN(EMetaHumanQualityLevel InQuality) const
-{
-	if (CanBuild())
-	{
-		const UMetaHumanCharacterPaletteProjectSettings* Settings = GetDefault<UMetaHumanCharacterPaletteProjectSettings>();
-
-		if (const TSoftClassPtr<UMetaHumanCollectionPipeline>* FoundPipeline = Settings->DefaultCharacterUEFNPipelines.Find(InQuality))
-		{
-			return !(*FoundPipeline).IsNull();
-		}
-	}
-
-	return false;
-}
-
 void FMetaHumanCharacterEditorToolkit::RefreshPreview()
 {
 	UMetaHumanCharacter* MetaHumanCharacter = CastChecked<UMetaHumanCharacterAssetEditor>(OwningAssetEditor)->GetObjectToEdit();
@@ -1214,78 +1108,6 @@ void FMetaHumanCharacterEditorToolkit::RefreshPreview()
 		EMetaHumanCharacterPaletteBuildQuality::Preview,
 		GetTargetPlatformManagerRef().GetRunningTargetPlatform(),
 		UMetaHumanCollectionEditorPipeline::FOnBuildComplete());
-}
-
-void FMetaHumanCharacterEditorToolkit::Build()
-{
-	UMetaHumanCharacter* MetaHumanCharacter = Cast<UMetaHumanCharacterAssetEditor>(OwningAssetEditor)->GetObjectToEdit();
-	check(MetaHumanCharacter);
-
-	FMetaHumanCharacterEditorBuild::BuildMetaHumanCharacter(MetaHumanCharacter);
-}
-
-void FMetaHumanCharacterEditorToolkit::BuildLegacy(EMetaHumanQualityLevel InQuality)
-{
-	UMetaHumanCharacter* MetaHumanCharacter = Cast<UMetaHumanCharacterAssetEditor>(OwningAssetEditor)->GetObjectToEdit();
-	check(MetaHumanCharacter);
-
-	const UMetaHumanCharacterPaletteProjectSettings* Settings = GetDefault<UMetaHumanCharacterPaletteProjectSettings>();
-
-	if (const TSoftClassPtr<UMetaHumanCollectionPipeline>* FoundPipeline = Settings->DefaultCharacterLegacyPipelines.Find(InQuality))
-	{
-		FMetaHumanCharacterEditorBuildParameters Params;
-		Params.PipelineOverride = *FoundPipeline;
-
-		FMetaHumanCharacterEditorBuild::BuildMetaHumanCharacter(MetaHumanCharacter, Params);
-	}
-	else
-	{
-		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Failed to find build pipeline for {QualityLevel}", StaticEnum<EMetaHumanQualityLevel>()->GetNameStringByValue((int64) InQuality));
-	}
-}
-
-void FMetaHumanCharacterEditorToolkit::BuildUEFN(EMetaHumanQualityLevel InQuality)
-{
-	if (InQuality == EMetaHumanQualityLevel::Cinematic)
-	{
-		return;
-	}
-
-	UMetaHumanCharacter* MetaHumanCharacter = Cast<UMetaHumanCharacterAssetEditor>(OwningAssetEditor)->GetObjectToEdit();
-	check(MetaHumanCharacter);
-
-	const UMetaHumanCharacterPaletteProjectSettings* Settings = GetDefault<UMetaHumanCharacterPaletteProjectSettings>();
-
-	if (const TSoftClassPtr<UMetaHumanCollectionPipeline>* FoundPipeline = Settings->DefaultCharacterUEFNPipelines.Find(InQuality))
-	{
-		IDesktopPlatform* DesktopPlatform = FDesktopPlatformModule::Get();
-		TArray<FString> OutFilenames;
-
-		const void* ParentWindowHandle = FSlateApplication::Get().FindBestParentWindowHandleForDialogs(nullptr);
-		const FString DialogTitle = LOCTEXT("OpenUEFNProjectFile", "UEFN Project").ToString();
-		const FString DefaultPath = TEXT("");
-		const FString DefaultFile = TEXT("");
-		const FString FileTypes = TEXT("UEFN Project (*.uefnproject)|*.uefnproject");
-		if (DesktopPlatform->OpenFileDialog(ParentWindowHandle, DialogTitle, DefaultFile, DefaultPath, FileTypes, EFileDialogFlags::None, OutFilenames))
-		{
-			check(!OutFilenames.IsEmpty());
-
-			const FString& UEFNProjectFilename = OutFilenames[0];
-
-			const FMetaHumanCharacterEditorBuildParameters Params
-			{
-				.AbsoluteBuildPath = FPaths::ConvertRelativePathToFull(UEFNProjectFilename),
-				.bBuildForUEFN = true,
-				.PipelineOverride = *FoundPipeline
-			};
-
-			FMetaHumanCharacterEditorBuild::BuildMetaHumanCharacter(MetaHumanCharacter, Params);
-		}
-	}
-	else
-	{
-		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Failed to find build pipeline for {QualityLevel}", StaticEnum<EMetaHumanQualityLevel>()->GetNameStringByValue((int64) InQuality));
-	}
 }
 
 #undef LOCTEXT_NAMESPACE

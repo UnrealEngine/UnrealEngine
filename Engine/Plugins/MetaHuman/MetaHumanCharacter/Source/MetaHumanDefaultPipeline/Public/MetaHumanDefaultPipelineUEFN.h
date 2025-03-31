@@ -17,7 +17,7 @@
  * content this pipeline depends on.
  */
 UCLASS(Abstract)
-class METAHUMANDEFAULTPIPELINE_API UMetaHumanDefaultPipelineUEFN : public UMetaHumanDefaultPipelineLegacy
+class METAHUMANDEFAULTPIPELINE_API UMetaHumanDefaultPipelineUEFN : public UMetaHumanDefaultPipelineLegacy, public IMetaHumanPipelineUEFNInterface
 {
 	GENERATED_BODY()
 
@@ -33,4 +33,11 @@ public:
 #endif
 	//~End UMetaHumanDefaultPipelineLegacy interface
 
+	UPROPERTY(EditAnywhere, Category = "Build", Meta = (FilePathFilter = "UEFN Project (*.uefnproject)|*.uefnproject"))
+	FFilePath UefnProjectFilePath;
+
+	//~Begin IMetaHumanPipelineUEFNInterface interface
+	virtual void SetUEFNProjectFile(const FString& InFilePath) override;
+	virtual FString GetUEFNProjectFile() const override;
+	//~End IMetaHumanPipelineUEFNInterface interface
 };

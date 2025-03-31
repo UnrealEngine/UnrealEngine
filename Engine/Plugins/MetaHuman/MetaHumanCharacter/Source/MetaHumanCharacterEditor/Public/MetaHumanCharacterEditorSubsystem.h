@@ -369,6 +369,12 @@ public:
 		UObject* InOuterForGeneratedAssets,
 		struct FMetaHumanCharacterGeneratedAssets& OutGeneratedAssets);
 
+	/**
+	 * Checks if MetaHuman character is ready for building. If the character cannot be built,
+	 * outputs the error message describing the reason why.
+	 */
+	bool CanBuildMetaHuman(TNotNull<const UMetaHumanCharacter*> InCharacter, FText& OutErrorMessage);
+
 public:
 	//
 	// Skin Material Editing

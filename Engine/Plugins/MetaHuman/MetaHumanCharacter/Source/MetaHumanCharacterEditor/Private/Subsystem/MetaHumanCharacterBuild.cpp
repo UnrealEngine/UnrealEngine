@@ -302,15 +302,17 @@ void FMetaHumanCharacterEditorBuild::BuildMetaHumanCharacter(TNotNull<UMetaHuman
 		}
 	};
 
-	FString TargetBuildPath = InParams.AbsoluteBuildPath;
+	FString TargetBuildPath = InParams.AbsoluteBuildPath.IsEmpty()
+		? InMetaHumanCharacter->GetInternalCollection()->GetUnpackFolder()
+		: InParams.AbsoluteBuildPath;
 
-	if (InParams.bBuildForUEFN)
+	if (!InParams.UefnProjectFilePath.IsEmpty())
 	{
 		bool bWasLoaded = false;
 
 		FString TargetUEFNPluginFilename;
 		FText LoadFailReason;
-		if (UE::MetaHuman::Build::GetTargetUEFNRootPluginForProject(TargetBuildPath, TargetUEFNPluginFilename, LoadFailReason))
+		if (UE::MetaHuman::Build::GetTargetUEFNRootPluginForProject(InParams.UefnProjectFilePath, TargetUEFNPluginFilename, LoadFailReason))
 		{
 			FPluginUtils::FLoadPluginParams LoadParams =
 			{
@@ -337,10 +339,7 @@ void FMetaHumanCharacterEditorBuild::BuildMetaHumanCharacter(TNotNull<UMetaHuman
 	}
 
 	// Path to location the MetaHuman assets will be stored
-		// Path to location the MetaHuman assets will be stored
-	const FString AbsBuildPath = TargetBuildPath.IsEmpty()
-		? FPackageName::GetLongPackagePath(CharacterPath) / CharacterName
-		: TargetBuildPath / CharacterName;
+	const FString AbsBuildPath = TargetBuildPath / CharacterName;
 
 	TSubclassOf<UMetaHumanCollectionPipeline> OverridePipelineClass = InParams.PipelineOverride.LoadSynchronous();
 
@@ -417,14 +416,7 @@ void FMetaHumanCharacterEditorBuild::BuildMetaHumanCharacter(TNotNull<UMetaHuman
 	// Select the character being built as the option for the Character slot
 	Instance->SetSingleSlotSelection(UE::MetaHuman::CharacterPipelineSlots::Character, InMetaHumanCharacter->GetInternalCollectionKey());
 
-	// TODO: This needs to be changed to respect the unpack mode of the pipeline
-	if (InParams.AbsoluteBuildPath.IsEmpty())
-	{
-		// Set a relative path that is empty, so that the assets go into the same folder as the collection
-		Collection->UnpackPathMode = EMetaHumanCharacterUnpackPathMode::Relative;
-		Collection->UnpackFolderPath.Empty();
-	}
-	else
+	if (!InParams.AbsoluteBuildPath.IsEmpty())
 	{
 		Collection->UnpackPathMode = EMetaHumanCharacterUnpackPathMode::Absolute;
 		Collection->UnpackFolderPath = TargetBuildPath / CharacterName;
