@@ -54,6 +54,9 @@ public:
 	
 	UFUNCTION(BlueprintCallable, Category = MotorModel)
 	void RemoveMotorSimComponent(TScriptInterface<IAudioMotorSim> InComponent);
+
+	UFUNCTION(BlueprintCallable, Category = MotorModel)
+	void RemoveAllMotorSimComponents();
 	
 	UFUNCTION(BlueprintPure, Category = State)
 	float GetRpm() const { return CachedRuntimeContext.Rpm; }

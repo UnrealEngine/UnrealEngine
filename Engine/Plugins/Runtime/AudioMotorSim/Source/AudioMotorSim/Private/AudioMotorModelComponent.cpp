@@ -219,6 +219,12 @@ void UAudioMotorModelComponent::RemoveMotorSimComponent(TScriptInterface<IAudioM
 	}
 }
 
+void UAudioMotorModelComponent::RemoveAllMotorSimComponents()
+{
+	StopOutput();
+	SimComponents.Empty();
+}
+
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 void UAudioMotorModelComponent::DebugPrintRuntimeInfo() const
 {
