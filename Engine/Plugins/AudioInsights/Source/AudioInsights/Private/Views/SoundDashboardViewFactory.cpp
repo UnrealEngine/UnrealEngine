@@ -201,7 +201,25 @@ namespace UE::Audio::Insights
 				"AudioInsights.Icon.SoundDashboard.ProceduralSource",
 				FText::GetEmpty(),
 				FLinearColor(0.98f, 0.32f, 0.006f),
-				FilterCategory)
+				FilterCategory),
+
+				MakeShared<FSoundDashboardFilter>(
+				ESoundDashboardFilterFlags::SoundWave,
+				"SoundWave",
+				LOCTEXT("SoundDashboard_Filter_SoundWaveNameText", "Sound Wave"),
+				"AudioInsights.Icon.SoundDashboard.SoundWave",
+				FText::GetEmpty(),
+				FLinearColor(FColor::Purple),
+				FilterCategory),
+
+				MakeShared<FSoundDashboardFilter>(
+				ESoundDashboardFilterFlags::SoundCue,
+				"SoundCueTemplate",
+				LOCTEXT("SoundDashboard_Filter_SoundCueTemplateNameText", "Sound Cue Template"),
+				"AudioInsights.Icon.SoundDashboard.SoundCue",
+				FText::GetEmpty(),
+				FLinearColor(FColor::Red),
+				FilterCategory),
 			};
 
 			SAssignNew(SoundsFilterBar, SAudioFilterBar<ESoundDashboardFilterFlags>)
@@ -284,6 +302,12 @@ namespace UE::Audio::Insights
 
 				case ESoundDashboardEntryType::ProceduralSource:
 					return FSlateColor(FColor::Orange);
+
+				case ESoundDashboardEntryType::SoundWave:
+					return FSlateColor(FColor::Purple);
+
+				case ESoundDashboardEntryType::SoundCueTemplate:
+					return FSlateColor(FColor::Red);
 
 				case ESoundDashboardEntryType::None:
 				default:
@@ -596,6 +620,10 @@ namespace UE::Audio::Insights
 								return FName("AudioInsights.Icon.SoundDashboard.SoundCue");
 							case ESoundDashboardEntryType::ProceduralSource:
 								return FName("AudioInsights.Icon.SoundDashboard.ProceduralSource");
+							case ESoundDashboardEntryType::SoundWave:
+								return FName("AudioInsights.Icon.SoundDashboard.SoundWave");
+							case ESoundDashboardEntryType::SoundCueTemplate:
+								return FName("AudioInsights.Icon.SoundDashboard.SoundCue");
 							case ESoundDashboardEntryType::None:
 							default:
 								break;
@@ -830,7 +858,8 @@ namespace UE::Audio::Insights
 
 				const FName SoundAssetDisplayName = FName(SoundAssetDashboardEntry.GetDisplayName().ToString());
 
-				if (SoundAssetDashboardEntry.EntryType == ESoundDashboardEntryType::SoundCue)
+				if (SoundAssetDashboardEntry.EntryType == ESoundDashboardEntryType::SoundCue
+					|| SoundAssetDashboardEntry.EntryType == ESoundDashboardEntryType::SoundCueTemplate)
 				{
 					AudioDebugger.SetMuteSoundCue(SoundAssetDisplayName, true /* bInOnOff */);
 				}
@@ -868,7 +897,8 @@ namespace UE::Audio::Insights
 
 				const FName SoundAssetDisplayName = FName(SoundAssetDashboardEntry.GetDisplayName().ToString());
 
-				if (SoundAssetDashboardEntry.EntryType == ESoundDashboardEntryType::SoundCue)
+				if (SoundAssetDashboardEntry.EntryType == ESoundDashboardEntryType::SoundCue
+					|| SoundAssetDashboardEntry.EntryType == ESoundDashboardEntryType::SoundCueTemplate)
 				{
 					AudioDebugger.SetSoloSoundCue(SoundAssetDisplayName, true /* bInOnOff */);
 				}

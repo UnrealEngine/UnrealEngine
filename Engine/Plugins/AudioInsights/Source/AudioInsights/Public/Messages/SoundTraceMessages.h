@@ -21,20 +21,15 @@ namespace UE::Audio::Insights
 		MetaSound,
 		SoundCue,
 		ProceduralSource,
+		SoundWave,
+		SoundCueTemplate
 	};
 
 	// Trace messages
 	struct FSoundMessageBase
 	{
 		FSoundMessageBase() = default;
-		FSoundMessageBase(const Trace::IAnalyzer::FOnEventContext& InContext)
-		{
-			const Trace::IAnalyzer::FEventData& EventData = InContext.EventData;
-
-			DeviceId  = static_cast<::Audio::FDeviceId>(EventData.GetValue<uint32>("DeviceId"));
-			Timestamp = InContext.EventTime.AsSeconds(EventData.GetValue<uint64>("Timestamp"));
-			PlayOrder = EventData.GetValue<uint32>("PlayOrder");
-		}
+		FSoundMessageBase(const Trace::IAnalyzer::FOnEventContext& InContext);
 
 		::Audio::FDeviceId DeviceId = INDEX_NONE;
 		uint32 PlayOrder = INDEX_NONE;
@@ -44,52 +39,13 @@ namespace UE::Audio::Insights
 	struct FSoundStartMessage : public FSoundMessageBase
 	{
 		FSoundStartMessage() = default;
-
-		FSoundStartMessage(const Trace::IAnalyzer::FOnEventContext& InContext)
-			: FSoundMessageBase(InContext)
-		{
-			const Trace::IAnalyzer::FEventData& EventData = InContext.EventData;
-			EventData.GetString("Name", Name);
-		}
+		FSoundStartMessage(const Trace::IAnalyzer::FOnEventContext& InContext);
 
 		FString Name;
-		ESoundDashboardEntryType EntryType = ESoundDashboardEntryType::None;
+		ESoundDashboardEntryType EntryType;
 	};
 
 	using FSoundStopMessage = FSoundMessageBase;
-
-	struct FMetaSoundStartMessage : public FSoundStartMessage
-	{
-		FMetaSoundStartMessage() = default;
-
-		FMetaSoundStartMessage(const UE::Trace::IAnalyzer::FOnEventContext& InContext)
-			: FSoundStartMessage(InContext)
-		{
-			EntryType = ESoundDashboardEntryType::MetaSound;
-		}
-	};
-
-	struct FSoundCueStartMessage : public FSoundStartMessage
-	{
-		FSoundCueStartMessage() = default;
-
-		FSoundCueStartMessage(const UE::Trace::IAnalyzer::FOnEventContext& InContext)
-			: FSoundStartMessage(InContext)
-		{
-			EntryType = ESoundDashboardEntryType::SoundCue;
-		}
-	};
-
-	struct FProceduralSourceStartMessage : public FSoundStartMessage
-	{
-		FProceduralSourceStartMessage() = default;
-
-		FProceduralSourceStartMessage(const UE::Trace::IAnalyzer::FOnEventContext& InContext)
-			: FSoundStartMessage(InContext)
-		{
-			EntryType = ESoundDashboardEntryType::ProceduralSource;
-		}
-	};
 
 	struct FSoundPriorityMessage : public FSoundMessageBase
 	{
@@ -197,17 +153,7 @@ namespace UE::Audio::Insights
 	class FSoundDashboardEntry : public IObjectTreeDashboardEntry
 	{
 	public:
-		FSoundDashboardEntry()
-		{
-			constexpr uint32 DataPointsCapacity = 256;
-
-			PriorityDataPoints.SetCapacity(DataPointsCapacity);
-			DistanceDataPoints.SetCapacity(DataPointsCapacity);
-			AmplitudeDataPoints.SetCapacity(DataPointsCapacity);
-			VolumeDataPoints.SetCapacity(DataPointsCapacity);
-			PitchDataPoints.SetCapacity(DataPointsCapacity);
-		}
-
+		FSoundDashboardEntry();
 		virtual ~FSoundDashboardEntry() = default;
 
 		virtual TObjectPtr<UObject> GetObject() override { return FSoftObjectPath(Name).ResolveObject(); }

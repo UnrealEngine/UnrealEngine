@@ -1702,6 +1702,11 @@ private:
 	/** Updates audio engine subsystems on this device. */
 	void UpdateAudioEngineSubsystems();
 
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+	/** Notify Audio Insights that an active sound has started playing. */
+	void SendSoundStartedTraceMessage(const FActiveSound& InActiveSound) const;
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
+
 public:
 
 	/**

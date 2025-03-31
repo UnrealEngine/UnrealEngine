@@ -15,6 +15,7 @@ namespace UE::Audio::Insights
 		MetaSound = 1 << 0,
 		SoundCue  = 1 << 1,
 		ProceduralSource = 1 << 2,
+		SoundWave = 1 << 3,
 	};
 
 	ENUM_CLASS_FLAGS(ESoundDashboardFilterFlags);

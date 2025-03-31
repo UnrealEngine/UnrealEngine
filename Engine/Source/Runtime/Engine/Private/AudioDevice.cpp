@@ -240,6 +240,21 @@ FAutoConsoleVariableRef CVarEnableRelativeRenderCostVoiceLimit(
 	ECVF_Default);
 
 #if UE_AUDIO_PROFILERTRACE_ENABLED
+UE_TRACE_EVENT_BEGIN(Audio, SoundStart)
+	UE_TRACE_EVENT_FIELD(uint32, DeviceId)
+	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
+	UE_TRACE_EVENT_FIELD(uint32, PlayOrder)
+	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, Name)
+	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, SoundClassName)
+	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, SoundSuperClassName)
+UE_TRACE_EVENT_END()
+
+UE_TRACE_EVENT_BEGIN(Audio, SoundStop)
+	UE_TRACE_EVENT_FIELD(uint32, DeviceId)
+	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
+	UE_TRACE_EVENT_FIELD(uint32, PlayOrder)
+UE_TRACE_EVENT_END()
+
 UE_TRACE_EVENT_BEGIN(Audio, VirtualLoopStopOrRealize)
 	UE_TRACE_EVENT_FIELD(uint32, DeviceId)
 	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
@@ -2223,6 +2238,16 @@ bool FAudioDevice::HandleSetDynamicSoundCommand(const TCHAR* Cmd, FOutputDevice&
 #if UE_AUDIO_PROFILERTRACE_ENABLED
 void FAudioDevice::OnTraceStarted(FTraceAuxiliary::EConnectionType TraceType, const FString& TraceDestination)
 {
+	for (const FActiveSound* ActiveSound : ActiveSounds)
+	{
+		if (ActiveSound == nullptr)
+		{
+			continue;
+		}
+
+		SendSoundStartedTraceMessage(*ActiveSound);
+	}
+
 	for (auto& [ActiveSound, VirtualLoop] : VirtualLoops)
 	{
 		VirtualLoop.OnTraceStarted();
@@ -5007,6 +5032,36 @@ void FAudioDevice::UpdateAudioEngineSubsystems()
 	});
 }
 
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+void FAudioDevice::SendSoundStartedTraceMessage(const FActiveSound& InActiveSound) const
+{
+	const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioMixerChannel);
+	TObjectPtr<USoundBase> SoundBasePtr = InActiveSound.GetSound();
+
+	if (bChannelEnabled && SoundBasePtr)
+	{
+		TObjectPtr<UObject> SoundObjectPtr = FSoftObjectPath(InActiveSound.GetSound()->GetPathName()).ResolveObject();
+		if (SoundObjectPtr == nullptr)
+		{
+			return;
+		}
+
+		const FString SoundClassName = SoundObjectPtr->GetClass()->GetName();
+
+		const TObjectPtr<UClass> SoundSuperClass = SoundObjectPtr->GetClass()->GetSuperClass();
+		const FString SuperClassName = SoundSuperClass ? SoundSuperClass->GetName() : FString();
+
+		UE_TRACE_LOG(Audio, SoundStart, AudioMixerChannel)
+			<< SoundStart.DeviceId(InActiveSound.AudioDevice->DeviceID)
+			<< SoundStart.Timestamp(FPlatformTime::Cycles64())
+			<< SoundStart.PlayOrder(InActiveSound.PlayOrder)
+			<< SoundStart.Name(*SoundObjectPtr->GetPathName())
+			<< SoundStart.SoundClassName(*SoundClassName)
+			<< SoundStart.SoundSuperClassName(*SuperClassName);
+	}
+}
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
+
 FDelegateHandle FAudioDevice::AddPreRenderDelegate(const FOnAudioDevicePreRender::FDelegate& InDelegate)
 {
 	FScopeLock LockCallbacks(&RenderStateCallbackListCritSec);
@@ -5334,6 +5389,10 @@ void FAudioDevice::AddNewActiveSoundInternal(const FActiveSound& InNewActiveSoun
 	}
 
 	NotifySubsystemsActiveSoundCreated(*ActiveSound);
+
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+	SendSoundStartedTraceMessage(*ActiveSound);
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
 }
 
 void FAudioDevice::InitSoundParams(FActiveSound& InOutActiveSound, TArray<FAudioParameter> InDefaultParams, bool bInIsVirtualLoopRealizing) const
@@ -5844,6 +5903,17 @@ void FAudioDevice::RemoveActiveSound(FActiveSound* ActiveSound)
 	// Perform the notification if not sound not set to re-trigger
 	const uint64 ComponentID = ActiveSound->GetAudioComponentID();
 	UAudioComponent::PlaybackCompleted(ComponentID, false);
+
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+	const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioMixerChannel);
+	if (bChannelEnabled)
+	{
+		UE_TRACE_LOG(Audio, SoundStop, AudioMixerChannel)
+			<< SoundStop.DeviceId(ActiveSound->AudioDevice->DeviceID)
+			<< SoundStop.Timestamp(FPlatformTime::Cycles64())
+			<< SoundStop.PlayOrder(ActiveSound->PlayOrder);
+	}
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
 
 	const int32 NumRemoved = ActiveSounds.RemoveSwap(ActiveSound);
 	if (!ensureMsgf(NumRemoved > 0, TEXT("Attempting to remove an already removed ActiveSound '%s'"), ActiveSound->Sound ? *ActiveSound->Sound->GetName() : TEXT("N/A")))
