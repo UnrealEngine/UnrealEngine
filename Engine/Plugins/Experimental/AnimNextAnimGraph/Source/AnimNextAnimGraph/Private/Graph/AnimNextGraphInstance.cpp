@@ -177,6 +177,10 @@ void FAnimNextGraphInstance::ExecuteLatentPins(const TConstArrayView<UE::AnimNex
 	if (URigVM* VM = GetAnimationGraph()->RigVM)
 	{
 		FAnimNextExecuteContext& AnimNextContext = ExtendedExecuteContext.GetPublicDataSafe<FAnimNextExecuteContext>();
+		if (ModuleInstance)
+		{
+			AnimNextContext.SetOwningObject(ModuleInstance->GetObject());
+		}
 
 		// Insert our context data for the scope of execution
 		FAnimNextGraphLatentPropertiesContextData ContextData(ModuleInstance, this, LatentHandles, DestinationBasePtr, bIsFrozen);
