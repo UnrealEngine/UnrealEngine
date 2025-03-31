@@ -3571,7 +3571,8 @@ namespace impl
 		}
 		
 		UCustomizableInstancePrivate* InstancePrivate = Instance->GetPrivate();
-
+		check(InstancePrivate); // Already checked in GetPrivate. Make static analyzer happy.
+		
 		if (InstancePrivate->HasCOInstanceFlags(PendingLODsUpdate))
 		{
 			InstancePrivate->ClearCOInstanceFlags(PendingLODsUpdate);
