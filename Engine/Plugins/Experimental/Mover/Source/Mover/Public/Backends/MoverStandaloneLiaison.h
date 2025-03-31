@@ -177,9 +177,11 @@ protected:
 	int32 CurrentSimFrame;
 
 	FMoverInputCmdContext LastProducedInputCmd;
-	FMoverInputCmdContext LastUsedInputCmd;
+
 	FMoverSyncState CachedLastSyncState;
 	FMoverAuxStateContext CachedLastAuxState;
+
+	FRWLock StateDataLock;	// used when reading/writing to our cached state (sync/aux) data
 
 	FMoverStandaloneProduceInputTickFunction ProduceInputTickFunction;
 	FMoverStandaloneSimulateMovementTickFunction SimulateMovementTickFunction;
