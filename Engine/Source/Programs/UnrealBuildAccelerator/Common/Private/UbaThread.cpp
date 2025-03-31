@@ -447,13 +447,15 @@ namespace uba
 			for (int i = 0; i < 32 && fp; i++) {
 				uint64_t *stack = (uint64_t *)fp;
 				uint64_t return_addr = stack[1];
+				fp = stack[0];
+				if (!fp)
+					break;
 				if (i > 0)
 					callstack[callstackCount++] = (void*)return_addr;
-				fp = stack[0];
 			}
 			g.Execute();
 
-			func(0, callstack, callstackCount);
+			func(i+1, callstack, callstackCount);
 		}
 #endif
 		return true;
