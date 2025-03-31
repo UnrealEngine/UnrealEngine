@@ -23,10 +23,7 @@ struct FSkeletalAnimationRootMotionOverride
 	
 	UPROPERTY()
 	FTransform RootMotion = FTransform::Identity;
-	
-	UPROPERTY()
-	FTransform PreviousTransform = FTransform::Identity;
-	
+
 	UPROPERTY()
 	int32 ChildBoneIndex = INDEX_NONE;
 
@@ -39,6 +36,9 @@ struct FSkeletalAnimationRootMotionOverride
 struct FMovieSceneRootMotionSettings
 {
 	TOptional<FSkeletalAnimationRootMotionOverride> RootMotionOverride;
+
+	FVector RootBaseLocation = FVector(EForceInit::ForceInit);
+	FQuat   RootBaseRotation = FQuat(EForceInit::ForceInit);
 
 	// What space to apply root motion in. Defaults to animation space.
 	EMovieSceneRootMotionSpace RootMotionSpace = EMovieSceneRootMotionSpace::AnimationSpace;
@@ -79,7 +79,7 @@ private:
 	mutable FTransactionallySafeRWLock RootMotionLock;
 };
 
-// Task that converts the root motion attribute on the top pose of the pose stack to world space by adding on the blended transform track value.
+// Task that converts the root motion attribute on the top pose of the pose stack to world space by adding on the actor transformation, root base transform, and/or transform origin.
 USTRUCT()
 struct FAnimNextConvertRootMotionToWorldSpaceTask : public FAnimNextEvaluationTask
 {
@@ -87,15 +87,39 @@ struct FAnimNextConvertRootMotionToWorldSpaceTask : public FAnimNextEvaluationTa
 
 	DECLARE_ANIM_EVALUATION_TASK(FAnimNextConvertRootMotionToWorldSpaceTask)
 
-	FAnimNextConvertRootMotionToWorldSpaceTask() = default;
-	FAnimNextConvertRootMotionToWorldSpaceTask(const TSharedPtr<FMovieSceneMixerRootMotionComponentData>& InRootMotionData);
+	/** Enum specifying which conversions to perform */
+	enum class ESpaceConversions : uint8
+	{
+		None = 0,
+		/** Convert the root motion from animation space to world space */
+		AnimationToWorld = 1 << 0,
+		/** Convert the root motion from transform origin space to world space (used when there is no transform track in Sequencer) */
+		TransformOriginToWorld = 1 << 1,
+		/** Convert the root motion from component -> actor space using the inverse component rotation only */
+		ComponentToActorRotation = 1 << 2,
+		/** Apply RootBaseTransform as Root = Root * RootBaseTransform */
+		PreBaseTransform = 1 << 3,
+		/** Apply RootBaseTransform as Root = RootBaseTransform * Root */
+		PostBaseTransform = 1 << 4,
+	};
 
-	static FAnimNextConvertRootMotionToWorldSpaceTask Make(const TSharedPtr<FMovieSceneMixerRootMotionComponentData>& InRootMotionData);
+	FAnimNextConvertRootMotionToWorldSpaceTask() = default;
+	FAnimNextConvertRootMotionToWorldSpaceTask(const TSharedPtr<FMovieSceneMixerRootMotionComponentData>& InRootMotionData, const FTransform& InTransformOrigin, const FTransform& InBaseTransform, ESpaceConversions InConversions);
+
+	static FAnimNextConvertRootMotionToWorldSpaceTask Make(const TSharedPtr<FMovieSceneMixerRootMotionComponentData>& InRootMotionData, const FTransform& InTransformOrigin, const FTransform& InBaseTransform, ESpaceConversions InConversions);
 
 	virtual void Execute(UE::AnimNext::FEvaluationVM& VM) const override;
 
+	/** Weak pointer to the root motion data for all mixed animations. May be null if only a transform origin transformation is required. */
 	TWeakPtr<FMovieSceneMixerRootMotionComponentData> WeakRootMotionData;
+	/** Base transformation to apply to the root in Actor space, before transform origins. Can be used in place of a transform track. */
+	FTransform BaseTransform;
+	/** Transform origin to apply to the root, if Conversions & ESpaceConversions::TransformOriginToWorld */
+	FTransform TransformOrigin;
+	/** Bitmask specifying the conversions to perform */
+	ESpaceConversions Conversions;
 };
+ENUM_CLASS_FLAGS(FAnimNextConvertRootMotionToWorldSpaceTask::ESpaceConversions);
 
 // Task that gets the final mixed root transform and stores it in the root motion data for later application.
 // TODO: it's not ideal that we're writing things outside of the animation system during an evaluation task. 

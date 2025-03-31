@@ -290,6 +290,17 @@ bool UMovieSceneTransformOriginSystem::IsRelevantImpl(UMovieSceneEntitySystemLin
 	return false;
 }
 
+bool UMovieSceneTransformOriginSystem::GetTransformOrigin(UE::MovieScene::FInstanceHandle InstanceHandle, FTransform& OutTransform) const
+{
+	if (TransformOriginsByInstanceID.IsValidIndex(InstanceHandle.InstanceID))
+	{
+		OutTransform = TransformOriginsByInstanceID[InstanceHandle.InstanceID];
+		return true;
+	}
+
+	return false;
+}
+
 void UMovieSceneTransformOriginSystem::OnLink()
 {
 	UMovieSceneTransformOriginInstantiatorSystem* Instantiator = Linker->LinkSystem<UMovieSceneTransformOriginInstantiatorSystem>();

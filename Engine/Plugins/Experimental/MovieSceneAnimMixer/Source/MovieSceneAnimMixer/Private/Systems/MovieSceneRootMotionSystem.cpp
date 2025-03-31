@@ -173,14 +173,17 @@ void FMovieSceneMixerRootMotionComponentData::Initialize()
 	}
 }
 
-FAnimNextConvertRootMotionToWorldSpaceTask::FAnimNextConvertRootMotionToWorldSpaceTask(const TSharedPtr<FMovieSceneMixerRootMotionComponentData>& InRootMotionData)
+FAnimNextConvertRootMotionToWorldSpaceTask::FAnimNextConvertRootMotionToWorldSpaceTask(const TSharedPtr<FMovieSceneMixerRootMotionComponentData>& InRootMotionData, const FTransform& InTransformOrigin, const FTransform& InBaseTransform, ESpaceConversions InConversions)
 	: WeakRootMotionData(InRootMotionData)
+	, TransformOrigin(InTransformOrigin)
+	, BaseTransform(InBaseTransform)
+	, Conversions(InConversions)
 {
 }
 
-FAnimNextConvertRootMotionToWorldSpaceTask FAnimNextConvertRootMotionToWorldSpaceTask::Make(const TSharedPtr<FMovieSceneMixerRootMotionComponentData>& InRootMotionData)
+FAnimNextConvertRootMotionToWorldSpaceTask FAnimNextConvertRootMotionToWorldSpaceTask::Make(const TSharedPtr<FMovieSceneMixerRootMotionComponentData>& InRootMotionData, const FTransform& InTransformOrigin, const FTransform& InBaseTransform, ESpaceConversions InConversions)
 {
-	return FAnimNextConvertRootMotionToWorldSpaceTask(InRootMotionData);
+	return FAnimNextConvertRootMotionToWorldSpaceTask(InRootMotionData, InTransformOrigin, InBaseTransform, InConversions);
 }
 
 void FAnimNextConvertRootMotionToWorldSpaceTask::Execute(UE::AnimNext::FEvaluationVM& VM) const
@@ -199,24 +202,50 @@ void FAnimNextConvertRootMotionToWorldSpaceTask::Execute(UE::AnimNext::FEvaluati
 		return;
 	}
 
+	const FAnimMixerComponentTypes* AnimMixerComponents = FAnimMixerComponentTypes::Get();
 
-	FAnimMixerComponentTypes* AnimMixerComponents = FAnimMixerComponentTypes::Get();
+	FTransformAnimationAttribute* RootMotionAttribute = (*Keyframe)->Attributes.Find<FTransformAnimationAttribute>(AnimMixerComponents->RootTransformAttributeId);
+	if (!RootMotionAttribute)
+	{
+		return;
+	}
+
+	FTransform RelativeTransform = RootMotionAttribute->Value;
+
 	TSharedPtr<FMovieSceneMixerRootMotionComponentData> RootMotionData = WeakRootMotionData.Pin();
 	if (RootMotionData)
 	{
-		if (FTransformAnimationAttribute* RootMotionAttribute = (*Keyframe)->Attributes.Find<FTransformAnimationAttribute>(AnimMixerComponents->RootTransformAttributeId))
+		if (EnumHasAnyFlags(Conversions, ESpaceConversions::ComponentToActorRotation))
 		{
-			FTransform RelativeTransform = RootMotionAttribute->Value;
-
 			TOptional<FQuat> InverseMeshToActorRotation = RootMotionData->GetInverseMeshToActorRotation();
 			if (InverseMeshToActorRotation.IsSet())
 			{
 				RelativeTransform.SetTranslation(InverseMeshToActorRotation.GetValue() * RelativeTransform.GetTranslation());
 			}
+		}
 
-			RootMotionAttribute->Value = RelativeTransform * RootMotionData->ActorTransform;
+		if (EnumHasAnyFlags(Conversions, ESpaceConversions::PreBaseTransform))
+		{
+			RelativeTransform = RelativeTransform * BaseTransform;
+		}
+		else if (EnumHasAnyFlags(Conversions, ESpaceConversions::PostBaseTransform))
+		{
+			RelativeTransform = BaseTransform * RelativeTransform;
+		}
+
+		if (EnumHasAnyFlags(Conversions, ESpaceConversions::AnimationToWorld))
+		{
+			RelativeTransform *= RootMotionData->ActorTransform;
 		}
 	}
+
+	// Doesn't really make sense to mix both AnimationToWorld & TransformOriginToWorld
+	if (EnumHasAnyFlags(Conversions, ESpaceConversions::TransformOriginToWorld))
+	{
+		RelativeTransform *= TransformOrigin;
+	}
+
+	RootMotionAttribute->Value = RelativeTransform;
 }
 
 FAnimNextStoreRootTransformTask::FAnimNextStoreRootTransformTask(const TSharedPtr<FMovieSceneMixerRootMotionComponentData>& InRootMotionData, bool bInComponentHasKeyedTransform, bool bInRootComponentHasKeyedTransform)
@@ -551,6 +580,7 @@ void UMovieSceneRootMotionSystem::OnRun(FSystemTaskPrerequisites& InPrerequisite
 	FEntityTaskBuilder()
 	.Read(BuiltInComponents->BoundObjectKey)
 	.FilterAll({ TrackComponents->ComponentTransform.PropertyTag, BuiltInComponents->CustomPropertyIndex })
+	.FilterNone({ BuiltInComponents->Tags.NeedsUnlink })
 	.Iterate_PerAllocation(&Linker->EntityManager,
 		[this](const FEntityAllocation* Allocation, const FObjectKey* RootMotionTargets)
 		{

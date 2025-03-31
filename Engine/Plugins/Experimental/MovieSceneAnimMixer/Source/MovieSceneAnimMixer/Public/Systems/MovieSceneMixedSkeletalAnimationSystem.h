@@ -55,12 +55,6 @@ struct FMovieSceneSkeletalAnimationEvaluationTask : public FAnimNextEvaluationTa
 
 	UPROPERTY()
 	FMixedAnimSkeletalAnimationData AnimationData;
-
-	UPROPERTY()
-	FTransform RootBaseTransform;
-
-	UPROPERTY()
-	EMovieSceneRootMotionSpace RootMotionSpace = EMovieSceneRootMotionSpace::AnimationSpace;
 };
 
 // System to handle creating evaluation tasks from skeletal animation track sections for the anim mixer.

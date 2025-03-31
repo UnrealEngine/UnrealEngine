@@ -64,6 +64,10 @@ public:
 	UMovieSceneTransformOriginSystem(const FObjectInitializer& ObjInit);
 
 public:
+
+
+	MOVIESCENETRACKS_API bool GetTransformOrigin(UE::MovieScene::FInstanceHandle InstanceHandle, FTransform& OutTransform) const;
+
 	const TSparseArray<FTransform>& GetTransformOriginsByInstanceID() const { return TransformOriginsByInstanceID; }
 
 

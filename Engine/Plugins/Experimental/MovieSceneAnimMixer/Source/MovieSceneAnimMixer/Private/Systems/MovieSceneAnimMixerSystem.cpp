@@ -19,6 +19,7 @@
 
 #include "Systems/WeightAndEasingEvaluatorSystem.h"
 #include "Systems/MovieScenePiecewiseDoubleBlenderSystem.h"
+#include "Systems/MoviesceneTransformOriginSystem.h"
 #include "EvaluationVM/Tasks/ExecuteProgram.h"
 #include "EvaluationVM/Tasks/BlendKeyframes.h"
 #include "EvaluationVM/Tasks/ApplyAdditiveKeyframe.h"
@@ -67,19 +68,24 @@ namespace UE::MovieScene
 	struct FEvaluateAnimMixers
 	{
 		TMap<FMovieSceneAnimMixerKey, TSharedPtr<FMovieSceneAnimMixer>>* Mixers;
-		UMovieSceneRootMotionSystem* RootMotionSystem;
+		const UMovieSceneRootMotionSystem* RootMotionSystem;
+		const UMovieSceneTransformOriginSystem* TransformOriginSystem;
 
-		FEvaluateAnimMixers(TMap<FMovieSceneAnimMixerKey, TSharedPtr<FMovieSceneAnimMixer>>* InMixers, UMovieSceneRootMotionSystem* InRootMotionSystem)
+		FEvaluateAnimMixers(TMap<FMovieSceneAnimMixerKey, TSharedPtr<FMovieSceneAnimMixer>>* InMixers, UMovieSceneEntitySystemLinker* InLinker)
 			: Mixers(InMixers)
-			, RootMotionSystem(InRootMotionSystem)
 		{
+			RootMotionSystem = InLinker->FindSystem<UMovieSceneRootMotionSystem>();
+			TransformOriginSystem = InLinker->FindSystem<UMovieSceneTransformOriginSystem>();
 		}
 
 		void ForEachEntity(
 			FObjectComponent MeshComponent,
 			const TInstancedStruct<FMovieSceneMixedAnimationTarget>& Target,
-			TSharedPtr<FAnimNextEvaluationTask>& MixerTask) const
+			TSharedPtr<FAnimNextEvaluationTask>& MixerTask
+			) const
 		{
+			using ESpaceConversions = FAnimNextConvertRootMotionToWorldSpaceTask::ESpaceConversions;
+
 			TSharedPtr<FMovieSceneAnimMixer> Mixer = Mixers->FindRef(FMovieSceneAnimMixerKey({ MeshComponent.GetObject(), Target }));
 			if (!Mixer)
 			{
@@ -92,6 +98,12 @@ namespace UE::MovieScene
 				Mixer->EvaluationProgram = nullptr;
 				return;
 			}
+
+			USceneComponent* Component = Cast<USceneComponent>(MeshComponent.GetObject());
+			USceneComponent* Root = Component ? Component->GetOwner()->GetRootComponent() : nullptr;
+
+			const bool bComponentHasKeyedTransform = (Component && RootMotionSystem->IsTransformKeyed(Component));
+			const bool bRootComponentHasKeyedTransform = (Root && RootMotionSystem->IsTransformKeyed(Root));
 
 			// Create a new eval program
 			Mixer->EvaluationProgram = MakeShared<UE::AnimNext::FEvaluationProgram>();
@@ -208,10 +220,39 @@ namespace UE::MovieScene
 					// Evaluate the pose itself
 					Mixer->EvaluationProgram->AppendTaskPtr(MixerEntry->EvalTask);
 
-					if (RootMotion && MixerEntry->RootMotionSettings && MixerEntry->RootMotionSettings->RootMotionSpace == EMovieSceneRootMotionSpace::AnimationSpace)
+					FTransform TransformOrigin;
+					ESpaceConversions Conversion = ESpaceConversions::None;
+
+					EMovieSceneRootMotionSpace ThisRootSpace = MixerEntry->RootMotionSettings
+						? MixerEntry->RootMotionSettings->RootMotionSpace
+						: EMovieSceneRootMotionSpace::AnimationSpace;
+
+					FTransform RootBaseTransform = MixerEntry->RootMotionSettings
+						? FTransform(MixerEntry->RootMotionSettings->RootBaseRotation, MixerEntry->RootMotionSettings->RootBaseLocation)
+						: FTransform::Identity;
+
+					if (ThisRootSpace == EMovieSceneRootMotionSpace::AnimationSpace)
+					{
+						Conversion = ESpaceConversions::ComponentToActorRotation | ESpaceConversions::PreBaseTransform;
+						if (bRootComponentHasKeyedTransform)
+						{
+							Conversion |= ESpaceConversions::AnimationToWorld;
+						}
+						else if (TransformOriginSystem && TransformOriginSystem->GetTransformOrigin(MixerEntry->InstanceHandle, TransformOrigin))
+						{
+							Conversion |= ESpaceConversions::TransformOriginToWorld;
+						}
+					}
+					else if (RootBaseTransform.GetLocation().IsZero() || !RootBaseTransform.GetRotation().IsIdentity())
+					{
+						Conversion = ESpaceConversions::PostBaseTransform;
+					}
+
+					if (Conversion != ESpaceConversions::None)
 					{
 						// Need to convert root motion attribute to world space for blending, insert task to do that
-						Mixer->EvaluationProgram->AppendTask(FAnimNextConvertRootMotionToWorldSpaceTask::Make(RootMotion));
+						Mixer->EvaluationProgram->AppendTask(FAnimNextConvertRootMotionToWorldSpaceTask::Make(
+							RootMotion, TransformOrigin, RootBaseTransform, Conversion));
 					}
 
 					if (MixerEntry->bRequiresBlend)
@@ -256,12 +297,6 @@ namespace UE::MovieScene
 
 			if (RootMotion)
 			{
-				USceneComponent* Component = Cast<USceneComponent>(MeshComponent.GetObject());
-				USceneComponent* Root      = Component ? Component->GetOwner()->GetRootComponent() : nullptr;
-
-				const bool bComponentHasKeyedTransform     = (Component && RootMotionSystem->IsTransformKeyed(Component));
-				const bool bRootComponentHasKeyedTransform = (Root      && RootMotionSystem->IsTransformKeyed(Root));
-
 				// Add task to store the final root motion result
 				Mixer->EvaluationProgram->AppendTask(FAnimNextStoreRootTransformTask::Make(RootMotion, bComponentHasKeyedTransform, bRootComponentHasKeyedTransform));
 			}
@@ -336,6 +371,7 @@ UMovieSceneAnimMixerSystem::UMovieSceneAnimMixerSystem(const FObjectInitializer&
 		DefineImplicitPrerequisite(UMovieSceneBoundSceneComponentInstantiator::StaticClass(), GetClass());
 		DefineImplicitPrerequisite(UWeightAndEasingEvaluatorSystem::StaticClass(), GetClass());
 		DefineImplicitPrerequisite(UMovieSceneComponentTransformSystem::StaticClass(), GetClass());
+		DefineImplicitPrerequisite(UMovieSceneTransformOriginSystem::StaticClass(), GetClass());
 		DefineImplicitPrerequisite(UByteChannelEvaluatorSystem::StaticClass(), GetClass());
 		DefineComponentConsumer(GetClass(), BuiltInComponents->BoundObjectKey);
 		DefineComponentConsumer(GetClass(), BuiltInComponents->BoundObject);
@@ -430,6 +466,7 @@ void UMovieSceneAnimMixerSystem::OnRun(FSystemTaskPrerequisites& InPrerequisites
 
 		FEntityTaskBuilder()
 		.ReadEntityIDs()
+		.Read(BuiltInComponents->InstanceHandle)
 		.Read(BuiltInComponents->BoundObjectKey)
 		.Write(AnimMixerComponents->Target)
 		.Write(AnimMixerComponents->MixerEntry)
@@ -441,6 +478,7 @@ void UMovieSceneAnimMixerSystem::OnRun(FSystemTaskPrerequisites& InPrerequisites
 		[this, &NewMixers, BuiltInComponents, AnimMixerComponents]
 		(
 			FMovieSceneEntityID EntityID,
+			FInstanceHandle InstanceHandle,
 			FObjectKey BoundObjectKey,
 			TInstancedStruct<FMovieSceneMixedAnimationTarget>& Target,
 			TSharedPtr<FMovieSceneAnimMixerEntry>& InOutMixerEntry,
@@ -471,6 +509,7 @@ void UMovieSceneAnimMixerSystem::OnRun(FSystemTaskPrerequisites& InPrerequisites
 
 				FMovieSceneAnimMixerEntry* Entry = InOutMixerEntry.Get();
 
+				Entry->InstanceHandle = InstanceHandle;
 				Entry->EntityID = EntityID;
 				Entry->EvalTask = Task;
 				Entry->Priority = Priority;
@@ -626,7 +665,7 @@ void UMovieSceneAnimMixerSystem::OnSchedulePersistentTasks(UE::MovieScene::IEnti
 		.Read(AnimMixerComponents->MeshComponent)
 		.Read(AnimMixerComponents->Target)
 		.Write(AnimMixerComponents->MixerTask)
-		.Schedule_PerEntity<FEvaluateAnimMixers>(&Linker->EntityManager, TaskScheduler, &Mixers, Linker->FindSystem<UMovieSceneRootMotionSystem>());
+		.Schedule_PerEntity<FEvaluateAnimMixers>(&Linker->EntityManager, TaskScheduler, &Mixers, Linker);
 
 	TaskScheduler->AddPrerequisite(UpdateTask, MixTask);
 }

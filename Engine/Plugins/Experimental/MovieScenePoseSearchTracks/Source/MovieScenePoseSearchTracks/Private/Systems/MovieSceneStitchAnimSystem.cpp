@@ -37,55 +37,12 @@ namespace UE::MovieScene
 	struct FUpdateStitchAnimTask
 	{
 		const UMovieSceneEntitySystemLinker* EntityLinker;
+		const UMovieSceneTransformOriginSystem* TransformOriginSystem;
 
 		FUpdateStitchAnimTask(const UMovieSceneEntitySystemLinker* InLinker)
 			: EntityLinker(InLinker)
 		{
-		}
-
-		FTransform GetTransformOrigin(FInstanceHandle InstanceHandle) const
-		{
-			FTransform TransformOrigin = FTransform::Identity;
-
-			if (!EntityLinker)
-			{
-				return TransformOrigin;
-			}
-
-			const FSequenceInstance& Instance = EntityLinker->GetInstanceRegistry()->GetInstance(InstanceHandle);
-			TSharedRef<FSharedPlaybackState> SharedPlaybackState = Instance.GetSharedPlaybackState();
-			const IMovieScenePlaybackClient* Client = SharedPlaybackState->FindCapability<IMovieScenePlaybackClient>();
-			FMovieSceneSequenceID SequenceID = Instance.GetSequenceID();
-			const UObject* InstanceData = Client ? Client->GetInstanceData() : nullptr;
-			const IMovieSceneTransformOrigin* RawInterface = Cast<const IMovieSceneTransformOrigin>(InstanceData);
-
-			const bool bHasInterface = RawInterface || (InstanceData && InstanceData->GetClass()->ImplementsInterface(UMovieSceneTransformOrigin::StaticClass()));
-			if (bHasInterface)
-			{
-				// Retrieve the current origin
-				TransformOrigin = RawInterface ? RawInterface->GetTransformOrigin() : IMovieSceneTransformOrigin::Execute_BP_GetTransformOrigin(InstanceData);
-			}
-
-			const UMovieSceneTransformOriginSystem* TransformOriginSystem = EntityLinker->FindSystem<UMovieSceneTransformOriginSystem>();
-
-			if (!TransformOriginSystem)
-			{
-				return TransformOrigin;
-			}
-
-			const TSparseArray<FTransform>& TransformOrigins = TransformOriginSystem->GetTransformOriginsByInstanceID();
-			const TMap<FMovieSceneSequenceID, UE::MovieScene::FInstanceHandle> SequenceIDToInstanceHandle = TransformOriginSystem->GetSequenceIDToInstanceHandle();
-
-			if (SequenceIDToInstanceHandle.Contains(SequenceID))
-			{
-				const UE::MovieScene::FInstanceHandle CurrentHandle = SequenceIDToInstanceHandle[SequenceID];
-				if (TransformOrigins.IsValidIndex(CurrentHandle.InstanceID))
-				{
-					TransformOrigin = TransformOrigins[CurrentHandle.InstanceID];
-				}
-			}
-
-			return TransformOrigin;
+			TransformOriginSystem = EntityLinker->FindSystem<UMovieSceneTransformOriginSystem>();
 		}
 
 		// Chooses a context object for motion matching calls based on the anim target for the track
@@ -178,9 +135,10 @@ namespace UE::MovieScene
 					// We use the previous time for the initial time, as it will match the transform from the actor which hasn't
 					// yet been set for this frame.
 					AnimTask->InitialTime = PreviousTimeSeconds;
-					AnimTask->SequenceTransformOrigin = StitchAnim.TargetTransformSpace == EMovieSceneRootMotionSpace::AnimationSpace
-						? GetTransformOrigin(InstanceHandle)
-						: FTransform::Identity;
+					if (StitchAnim.TargetTransformSpace == EMovieSceneRootMotionSpace::AnimationSpace && TransformOriginSystem)
+					{
+						TransformOriginSystem->GetTransformOrigin(InstanceHandle, AnimTask->SequenceTransformOrigin);
+					}
 
 					const AActor* Actor = Cast<AActor>(BoundObject);
 					if (!Actor)
@@ -234,6 +192,7 @@ UMovieSceneStitchAnimSystem::UMovieSceneStitchAnimSystem(const FObjectInitialize
 		DefineImplicitPrerequisite(UMovieSceneEvalTimeSystem::StaticClass(), GetClass());
 		DefineImplicitPrerequisite(UMovieSceneGenericBoundObjectInstantiator::StaticClass(), GetClass());
 		DefineImplicitPrerequisite(UMovieSceneBoundSceneComponentInstantiator::StaticClass(), GetClass());
+		DefineImplicitPrerequisite(UMovieSceneTransformOriginSystem::StaticClass(), GetClass());
 		DefineComponentConsumer(GetClass(), PoseSearchTrackComponents->StitchAnim);
 		DefineImplicitPrerequisite(GetClass(), UMovieSceneRestorePreAnimatedStateSystem::StaticClass());
 		DefineComponentProducer(GetClass(), AnimMixerComponents->Task);

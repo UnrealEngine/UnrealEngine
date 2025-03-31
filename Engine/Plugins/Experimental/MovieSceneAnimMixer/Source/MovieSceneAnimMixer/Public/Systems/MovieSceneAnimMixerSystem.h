@@ -39,6 +39,7 @@ struct FMovieSceneAnimMixerEntry
 	bool bAdditive = false;
 	bool bRequiresBlend = true;
 	UE::MovieScene::FMovieSceneEntityID EntityID;
+	UE::MovieScene::FInstanceHandle InstanceHandle;
 
 
 	FORCEINLINE bool operator<(const FMovieSceneAnimMixerEntry& RHS) const

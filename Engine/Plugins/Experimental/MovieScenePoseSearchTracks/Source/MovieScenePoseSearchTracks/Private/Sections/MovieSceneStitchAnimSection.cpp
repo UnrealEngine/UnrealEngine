@@ -143,14 +143,17 @@ void FMovieSceneStitchAnimEvaluationTask::Execute(UE::AnimNext::FEvaluationVM& V
 	AnimSpace.Current = AnimSequence->ExtractRootTrackTransform(FAnimExtractContext((double)AnimationTime), nullptr);
 	AnimSpace.Target = AnimSequence->ExtractRootTrackTransform(FAnimExtractContext((double)(AnimationTime + (TimeToTarget * MatchedAssetPlayRate))), nullptr);
 
+	FTransform TargetTransformWorldSpace = StitchData.TargetTransform;
 	if (InverseMeshToActorRotation)
 	{
 		AnimSpace.Initial.SetTranslation(InverseMeshToActorRotation.GetValue() * AnimSpace.Initial.GetTranslation());
 		AnimSpace.Current.SetTranslation(InverseMeshToActorRotation.GetValue() * AnimSpace.Current.GetTranslation());
 		AnimSpace.Target.SetTranslation(InverseMeshToActorRotation.GetValue() * AnimSpace.Target.GetTranslation());
+		TargetTransformWorldSpace.SetRotation(InverseMeshToActorRotation.GetValue() * TargetTransformWorldSpace.GetRotation());
+		TargetTransformWorldSpace.NormalizeRotation();
 	}
 
-	FTransform TargetTransformWorldSpace = StitchData.TargetTransform * SequenceTransformOrigin;
+	TargetTransformWorldSpace *= SequenceTransformOrigin;
 
 	FTransform WorldSpaceProjectedFromStart = AnimSpace.Current.GetRelativeTransform(AnimSpace.Initial) * InitialRootTransform;
 	FTransform WorldSpaceProjectedFromTarget = AnimSpace.Current.GetRelativeTransform(AnimSpace.Target) * TargetTransformWorldSpace;
@@ -265,6 +268,9 @@ void UMovieSceneStitchAnimSection::ImportEntityImpl(UMovieSceneEntitySystemLinke
 	TSharedPtr<FMovieSceneStitchAnimEvaluationTask> EvalTask = MakeShared<FMovieSceneStitchAnimEvaluationTask>();
 	EvalTask->StitchData = StitchData;
 
+	FMovieSceneRootMotionSettings RootMotionSettings;
+	RootMotionSettings.RootMotionSpace = EMovieSceneRootMotionSpace::WorldSpace;
+
 	OutImportedEntity->AddBuilder(
 		FEntityBuilder()
 		.Add(PoseSearchTrackComponents->StitchAnim, StitchData)
@@ -275,7 +281,7 @@ void UMovieSceneStitchAnimSection::ImportEntityImpl(UMovieSceneEntitySystemLinke
 		.Add(AnimMixerComponents->Priority, MixedAnimationPriority)
 		.Add(AnimMixerComponents->Target, MixedAnimationTarget)
 		.Add(AnimMixerComponents->Task, EvalTask)
-		.Add(AnimMixerComponents->RootMotionSettings, FMovieSceneRootMotionSettings{TOptional<FSkeletalAnimationRootMotionOverride>(), EMovieSceneRootMotionSpace::WorldSpace})
+		.Add(AnimMixerComponents->RootMotionSettings, RootMotionSettings)
 		.AddTag(AnimMixerComponents->Tags.RequiresBlending)
 	);
 }
