@@ -192,6 +192,9 @@ protected:
 	virtual void SetReferencedAssets(TSet<Metasound::Frontend::IMetaSoundAssetManager::FAssetRef>&& InAssetRefs) override;
 #endif // #if WITH_EDITOR
 
+	UE_DEPRECATED(5.6, "AccessPtrs are actively being deprecated. Writable access outside of the builder API "
+		"is particularly problematic as in so accessing, the builder's caches are reset which can cause major "
+		"editor performance regressions.")
 	Metasound::Frontend::FDocumentAccessPtr GetDocumentAccessPtr() override;
 	Metasound::Frontend::FConstDocumentAccessPtr GetDocumentConstAccessPtr() const override;
 

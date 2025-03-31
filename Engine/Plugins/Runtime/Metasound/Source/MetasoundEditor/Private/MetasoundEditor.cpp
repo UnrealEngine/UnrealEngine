@@ -582,10 +582,8 @@ namespace Metasound
 					{
 						if (GetHoveredGraph() == OwningGraph)
 						{
-							FConstDocumentHandle DocumentHandle= OwningGraph->GetDocumentHandle();
-							const FMetasoundFrontendGraphClass& RootGraphClass = DocumentHandle->GetRootGraphClass();
-							const bool bIsPreset = RootGraphClass.PresetOptions.bIsPreset;
-
+							const UMetaSoundBuilderBase& Builder = OwningGraph->GetBuilderChecked();
+							const bool bIsPreset = Builder.IsPreset();
 							if (bIsPreset)
 							{
 								Message = FText::Format(LOCTEXT("DropTargetFailIsPreset", "'{0}': Graph is Preset"), GraphMember->GetDisplayName());

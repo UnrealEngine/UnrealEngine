@@ -2143,7 +2143,7 @@ bool UMetasoundEditorGraphSchema::ShouldHidePinDefaultValue(UEdGraphPin* Pin) co
 	{
 		if (const FMetasoundFrontendClass* Class = Builder.FindDependency(Node->ClassID))
 		{
-			return Class->Style.Display.bShowLiterals;
+			return !Class->Style.Display.bShowLiterals;
 		}
 	}
 
@@ -2563,7 +2563,7 @@ void UMetasoundEditorGraphSchema::GetConversionActions(FGraphActionMenuBuilder& 
 
 		if (AccessFilters.HasInputFilters())
 		{
-			if (!Result->CanConnectInputOfTypeAndAccess(AccessFilters.InputTypeName, AccessFilters.InputAccessType))
+			if (!Result->CanConnectOutputOfTypeAndAccess(AccessFilters.InputTypeName, AccessFilters.InputAccessType))
 			{
 				return;
 			}
@@ -2571,7 +2571,7 @@ void UMetasoundEditorGraphSchema::GetConversionActions(FGraphActionMenuBuilder& 
 
 		if (AccessFilters.HasOutputFilters())
 		{
-			if (!Result->CanConnectOutputOfTypeAndAccess(AccessFilters.OutputTypeName, AccessFilters.OutputAccessType))
+			if (!Result->CanConnectInputOfTypeAndAccess(AccessFilters.OutputTypeName, AccessFilters.OutputAccessType))
 			{
 				return;
 			}

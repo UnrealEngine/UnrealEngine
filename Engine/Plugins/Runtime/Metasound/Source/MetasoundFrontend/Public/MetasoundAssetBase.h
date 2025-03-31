@@ -229,7 +229,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	FText GetDisplayName(FString&& InTypeName) const;
 #endif // WITH_EDITORONLY_DATA
 
-	// Returns an access pointer to the document.
+	UE_DEPRECATED(5.6, "AccessPtrs are actively being deprecated. Writable access outside of the builder API "
+		" is particularly problematic as in so accessing, the builder's caches are reset which can cause major "
+		"editor performance regressions.")
 	virtual Metasound::Frontend::FDocumentAccessPtr GetDocumentAccessPtr() = 0;
 
 	// Returns an access pointer to the document.

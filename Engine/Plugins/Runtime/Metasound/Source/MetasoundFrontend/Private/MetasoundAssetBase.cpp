@@ -305,6 +305,7 @@ void FMetasoundAssetBase::UpdateAndRegisterForExecution(Metasound::Frontend::FMe
 	}
 
 #if WITH_EDITOR
+	FMetaSoundFrontendDocumentBuilder* DocBuilder = nullptr;
 	if (InRegistrationOptions.bRebuildReferencedAssetClasses)
 	{
 		RebuildReferencedAssetClasses();
@@ -333,8 +334,8 @@ void FMetasoundAssetBase::UpdateAndRegisterForExecution(Metasound::Frontend::FMe
 		// Only attempt asset versioning if owner is asset (dependency versioning on runtime MetaSound instances isn't supported nor necessary).
 		if (Owner->IsAsset())
 		{
-			FMetaSoundFrontendDocumentBuilder& DocBuilder = IDocumentBuilderRegistry::GetChecked().FindOrBeginBuilding(Owner);
-			VersionDependencies(DocBuilder, InRegistrationOptions.bAutoUpdateLogWarningOnDroppedConnection);
+			DocBuilder = &IDocumentBuilderRegistry::GetChecked().FindOrBeginBuilding(Owner);
+			VersionDependencies(*DocBuilder, InRegistrationOptions.bAutoUpdateLogWarningOnDroppedConnection);
 		}
 #else // !WITH_EDITORONLY_DATA
 		constexpr bool bDidUpdate = false;
@@ -521,7 +522,10 @@ bool FMetasoundAssetBase::IsInterfaceDeclared(const FMetasoundFrontendVersion& I
 
 void FMetasoundAssetBase::SetDocument(FMetasoundFrontendDocument InDocument, bool bMarkDirty)
 {
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FMetasoundFrontendDocument* Document = GetDocumentAccessPtr().Get();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 	*Document = MoveTemp(InDocument);
 	if (bMarkDirty)
 	{
@@ -576,9 +580,15 @@ bool FMetasoundAssetBase::VersionAsset(FMetaSoundFrontendDocumentBuilder& Builde
 #if WITH_EDITOR
 void FMetasoundAssetBase::CacheRegistryMetadata()
 {
+	METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(MetaSoundAssetBase::CacheRegistryMetadata);
+
 	using namespace Metasound::Frontend;
 
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FMetasoundFrontendDocument* Document = GetDocumentAccessPtr().Get();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 	if (!ensure(Document))
 	{
 		return;
@@ -807,7 +817,9 @@ bool FMetasoundAssetBase::MarkMetasoundDocumentDirty() const
 
 Metasound::Frontend::FDocumentHandle FMetasoundAssetBase::GetDocumentHandle()
 {
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	return Metasound::Frontend::IDocumentController::CreateDocumentHandle(GetDocumentAccessPtr());
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 Metasound::Frontend::FConstDocumentHandle FMetasoundAssetBase::GetDocumentHandle() const
@@ -829,7 +841,10 @@ bool FMetasoundAssetBase::ImportFromJSON(const FString& InJSON)
 {
 	METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(MetaSoundAssetBase::ImportFromJSON);
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FMetasoundFrontendDocument* Document = GetDocumentAccessPtr().Get();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 	if (ensure(nullptr != Document))
 	{
 		bool bSuccess = Metasound::Frontend::ImportJSONToMetasound(InJSON, *Document);
@@ -848,7 +863,10 @@ bool FMetasoundAssetBase::ImportFromJSONAsset(const FString& InAbsolutePath)
 {
 	METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(MetaSoundAssetBase::ImportFromJSONAsset);
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	Metasound::Frontend::FDocumentAccessPtr DocumentPtr = GetDocumentAccessPtr();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 	if (FMetasoundFrontendDocument* Document = DocumentPtr.Get())
 	{
 		bool bSuccess = Metasound::Frontend::ImportJSONAssetToMetasound(InAbsolutePath, *Document);
@@ -873,7 +891,10 @@ const FMetasoundFrontendDocument& FMetasoundAssetBase::GetConstDocumentChecked()
 
 FMetasoundFrontendDocument& FMetasoundAssetBase::GetDocumentChecked()
 {
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FMetasoundFrontendDocument* Document = GetDocumentAccessPtr().Get();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 	check(nullptr != Document);
 	return *Document;
 }
