@@ -3690,8 +3690,11 @@ void FSplineComponentVisualizer::GenerateContextMenuSections(FMenuBuilder& InMen
 		InMenuBuilder.AddMenuEntry(FSplineComponentVisualizerCommands::Get().DiscontinuousSpline);
 	}
 	InMenuBuilder.EndSection();
-	
-	GenerateAttributeMenuSection(InMenuBuilder);
+
+	if (SplineComp && SplineComp->SupportsAttributes())
+	{
+		GenerateAttributeMenuSection(InMenuBuilder);
+	}
 }
 
 void FSplineComponentVisualizer::GenerateSelectSplinePointsSubMenu(FMenuBuilder& MenuBuilder) const
