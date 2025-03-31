@@ -138,7 +138,7 @@ void USwimmingMode::GenerateMove_Implementation(const FMoverTickStartData& Start
 		}
 		else
 		{
-			Params.MoveInputType = EMoveInputType::Invalid;
+			Params.MoveInputType = EMoveInputType::None;
 			Params.MoveInput = FVector::ZeroVector;
 		}
 		Params.OrientationIntent = IntendedOrientation_WorldSpace;

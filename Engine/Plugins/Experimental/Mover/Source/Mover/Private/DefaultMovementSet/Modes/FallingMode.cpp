@@ -56,7 +56,7 @@ void UFallingMode::GenerateMove_Implementation(const FMoverTickStartData& StartS
 	}
 	else
 	{
-		Params.MoveInputType = EMoveInputType::Invalid;
+		Params.MoveInputType = EMoveInputType::None;
 		Params.MoveInput = FVector::ZeroVector;
 	}
 

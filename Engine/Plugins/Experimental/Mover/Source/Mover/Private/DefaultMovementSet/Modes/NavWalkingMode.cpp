@@ -75,7 +75,7 @@ void UNavWalkingMode::GenerateMove_Implementation(const FMoverTickStartData& Sta
 	}
 	else
 	{
-		Params.MoveInputType = EMoveInputType::Invalid;
+		Params.MoveInputType = EMoveInputType::None;
 		Params.MoveInput = FVector::ZeroVector;
 	}
 

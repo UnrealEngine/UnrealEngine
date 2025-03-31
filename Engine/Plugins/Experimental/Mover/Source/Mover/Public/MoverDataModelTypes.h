@@ -21,6 +21,9 @@ enum class EMoveInputType : uint8
 
 	/** Move with a given velocity (units per second) */
 	Velocity,
+
+	/** No move input of any type */
+	None,
 };
 
 
@@ -79,7 +82,7 @@ public:
 
 
 	FCharacterDefaultInputs()
-		: MoveInputType(EMoveInputType::Invalid)
+		: MoveInputType(EMoveInputType::None)
 		, MoveInput(ForceInitToZero)
 		, OrientationIntent(ForceInitToZero)
 		, ControlRotation(ForceInitToZero)

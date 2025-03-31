@@ -64,7 +64,7 @@ void UAsyncFallingMode::GenerateMove_Implementation(const FMoverTickStartData& S
 	}
 	else
 	{
-		Params.MoveInputType = EMoveInputType::Invalid;
+		Params.MoveInputType = EMoveInputType::None;
 		Params.MoveInput = FVector::ZeroVector;
 	}
 

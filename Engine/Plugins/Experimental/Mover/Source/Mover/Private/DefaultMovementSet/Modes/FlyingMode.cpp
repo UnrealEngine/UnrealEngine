@@ -34,7 +34,7 @@ void UFlyingMode::GenerateMove_Implementation(const FMoverTickStartData& StartSt
 	}
 	else
 	{
-		Params.MoveInputType = EMoveInputType::Invalid;
+		Params.MoveInputType = EMoveInputType::None;
 		Params.MoveInput = FVector::ZeroVector;
 	}
 
