@@ -206,11 +206,11 @@ void UDMMaterialValueMediaStreamDynamic::OnComponentRemoved()
 
 	SetValue(nullptr);
 }
+#endif
 
 void UDMMaterialValueMediaStreamDynamic::CopyParametersFrom_Implementation(UObject* InOther)
 {
 	// Overridden to do nothing
 }
-#endif
 
 #undef LOCTEXT_NAMESPACE

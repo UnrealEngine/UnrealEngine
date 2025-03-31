@@ -68,7 +68,7 @@ void FDMThroughputPropertyRowGenerator::AddComponentProperties(FDMComponentPrope
 				continue;
 			}
 
-			const int32 StartRow = InParams.PropertyRows.Num();
+			const int32 StartRow = InParams.PropertyRows->Num();
 
 			for (const FDMMaterialStageConnectorChannel& Channel : InputMap[InputIdx].Channels)
 			{
@@ -83,9 +83,9 @@ void FDMThroughputPropertyRowGenerator::AddComponentProperties(FDMComponentPrope
 				}
 			}
 
-			for (int32 PropertyRowIdx = StartRow; PropertyRowIdx < InParams.PropertyRows.Num(); ++PropertyRowIdx)
+			for (int32 PropertyRowIdx = StartRow; PropertyRowIdx < InParams.PropertyRows->Num(); ++PropertyRowIdx)
 			{
-				FDMPropertyHandle& PropertyRow = InParams.PropertyRows[PropertyRowIdx];
+				FDMPropertyHandle& PropertyRow = (*InParams.PropertyRows)[PropertyRowIdx];
 
 				if (PropertyRow.NameOverride.IsSet())
 				{

@@ -6,6 +6,7 @@
 
 #include "Containers/ContainersFwd.h"
 #include "Delegates/Delegate.h"
+#include "Misc/NotNull.h"
 #include "Templates/SharedPointerFwd.h"
 #include "UI/Utils/IDMWidgetLibrary.h"
 
@@ -29,11 +30,11 @@ struct FDMComponentPropertyRowGeneratorParams
 	UDynamicMaterialModelBase* PreviewMaterialModelBase = nullptr;
 	UDynamicMaterialModelBase* OriginalMaterialModelBase = nullptr;
 	UObject* Object = nullptr;
-	TArray<FDMPropertyHandle>& PropertyRows;
+	TNotNull<TArray<FDMPropertyHandle>*> PropertyRows;
 	TSet<UObject*>& ProcessedObjects;
 
 	FDMComponentPropertyRowGeneratorParams(TArray<FDMPropertyHandle>& InPropertyRows, TSet<UObject*>& InProcessedObjects)
-		: PropertyRows(InPropertyRows)
+		: PropertyRows(&InPropertyRows)
 		, ProcessedObjects(InProcessedObjects)
 	{
 	}

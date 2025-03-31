@@ -76,7 +76,7 @@ void FDMMaterialValuePropertyRowGenerator::AddComponentProperties(FDMComponentPr
 
 		Handle.bEnabled = true;
 
-		InParams.PropertyRows.Add(Handle);
+		InParams.PropertyRows->Add(Handle);
 	}
 
 	const TArray<FName>& Properties = Value->GetEditableProperties();

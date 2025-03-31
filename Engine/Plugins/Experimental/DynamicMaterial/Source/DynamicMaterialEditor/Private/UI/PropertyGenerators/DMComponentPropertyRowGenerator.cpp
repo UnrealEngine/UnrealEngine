@@ -106,7 +106,7 @@ void FDMComponentPropertyRowGenerator::AddPropertyEditRows(FDMComponentPropertyR
 		}
 	}
 
-	FDMPropertyHandle& Handle = InParams.PropertyRows.Add_GetRef(FDMWidgetLibrary::Get().GetPropertyHandle(InParams.CreatePropertyHandleParams(InProperty->GetFName())));
+	FDMPropertyHandle& Handle = InParams.PropertyRows->Add_GetRef(FDMWidgetLibrary::Get().GetPropertyHandle(InParams.CreatePropertyHandleParams(InProperty->GetFName())));
 	Handle.bEnabled = !IsDynamic(InParams);
 }
 

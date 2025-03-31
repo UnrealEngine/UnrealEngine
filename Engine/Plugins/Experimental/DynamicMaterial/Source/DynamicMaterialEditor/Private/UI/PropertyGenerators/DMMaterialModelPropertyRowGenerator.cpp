@@ -90,7 +90,7 @@ void FDMMaterialModelPropertyRowGenerator::AddGlobalValue(FDMComponentPropertyRo
 	FDMComponentPropertyRowGeneratorParams GlobalValueParams = InParams;
 	GlobalValueParams.Object = InComponent;
 
-	FDMPropertyHandle& ComponentHandle = InParams.PropertyRows.Add_GetRef(FDMWidgetLibrary::Get().GetPropertyHandle(
+	FDMPropertyHandle& ComponentHandle = InParams.PropertyRows->Add_GetRef(FDMWidgetLibrary::Get().GetPropertyHandle(
 		GlobalValueParams.CreatePropertyHandleParams(UDMMaterialValue::ValueName)
 	));
 
@@ -120,7 +120,7 @@ void FDMMaterialModelPropertyRowGenerator::AddVariable(FDMComponentPropertyRowGe
 	FDMComponentPropertyRowGeneratorParams VariableParams = InParams;
 	VariableParams.Object = InObject;
 
-	FDMPropertyHandle& ValueHandle = InParams.PropertyRows.Add_GetRef(FDMWidgetLibrary::Get().GetPropertyHandle(
+	FDMPropertyHandle& ValueHandle = InParams.PropertyRows->Add_GetRef(FDMWidgetLibrary::Get().GetPropertyHandle(
 		VariableParams.CreatePropertyHandleParams(InPropertyName)
 	));
 

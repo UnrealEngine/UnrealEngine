@@ -76,7 +76,7 @@ void FDMMaterialEffectFunctionPropertyRowGenerator::AddComponentProperties(FDMCo
 
 		FDMComponentPropertyRowGeneratorParams ValueParams = InParams;
 		ValueParams.Object = Value;
-		ValueParams.PropertyRows = ValuePropertyRows;
+		ValueParams.PropertyRows = &ValuePropertyRows;
 
 		FDynamicMaterialEditorModule::GeneratorComponentPropertyRows(ValueParams);
 
@@ -119,7 +119,7 @@ void FDMMaterialEffectFunctionPropertyRowGenerator::AddComponentProperties(FDMCo
 
 		}
 
-		InParams.PropertyRows.Append(ValuePropertyRows);
+		InParams.PropertyRows->Append(ValuePropertyRows);
 	}
 }
 

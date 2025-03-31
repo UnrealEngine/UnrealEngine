@@ -54,7 +54,7 @@ void FDMMaterialValueMediaStreamPropertyRowGenerator::AddComponentProperties(FDM
 
 void FDMMaterialValueMediaStreamPropertyRowGenerator::AddSourceProperty(FDMComponentPropertyRowGeneratorParams& InParams)
 {
-	FDMPropertyHandle& NewHandle = InParams.PropertyRows.Add_GetRef(
+	FDMPropertyHandle& NewHandle = InParams.PropertyRows->Add_GetRef(
 		IDMWidgetLibrary::Get().GetPropertyHandle(InParams.CreatePropertyHandleParams(TEXT("Source")))
 	);
 }
@@ -72,22 +72,22 @@ void FDMMaterialValueMediaStreamPropertyRowGenerator::AddPlayerProperty(FDMCompo
 
 	const FName VideoPlayerCategory = TEXT("Video Player");
 
-	FDMPropertyHandle& ControlHandle = InParams.PropertyRows.Add_GetRef(
+	FDMPropertyHandle& ControlHandle = InParams.PropertyRows->Add_GetRef(
 		IDMWidgetLibrary::Get().GetPropertyHandle(InParams.CreatePropertyHandleParams(TEXT("Control")))
 	);
 	ControlHandle.CategoryOverrideName = VideoPlayerCategory;
 
-	FDMPropertyHandle& TextureHandle = InParams.PropertyRows.Add_GetRef(
+	FDMPropertyHandle& TextureHandle = InParams.PropertyRows->Add_GetRef(
 		IDMWidgetLibrary::Get().GetPropertyHandle(InParams.CreatePropertyHandleParams(TEXT("MediaTexture")))
 	);
 	TextureHandle.CategoryOverrideName = VideoPlayerCategory;
 
-	FDMPropertyHandle& TextureConfigHandle = InParams.PropertyRows.Add_GetRef(
+	FDMPropertyHandle& TextureConfigHandle = InParams.PropertyRows->Add_GetRef(
 		IDMWidgetLibrary::Get().GetPropertyHandle(InParams.CreatePropertyHandleParams(TEXT("TextureConfig")))
 	);
 	TextureConfigHandle.CategoryOverrideName = VideoPlayerCategory;
 
-	FDMPropertyHandle& PlayerConfigHandle = InParams.PropertyRows.Add_GetRef(
+	FDMPropertyHandle& PlayerConfigHandle = InParams.PropertyRows->Add_GetRef(
 		IDMWidgetLibrary::Get().GetPropertyHandle(InParams.CreatePropertyHandleParams(TEXT("PlayerConfig")))
 	);
 	PlayerConfigHandle.CategoryOverrideName = VideoPlayerCategory;

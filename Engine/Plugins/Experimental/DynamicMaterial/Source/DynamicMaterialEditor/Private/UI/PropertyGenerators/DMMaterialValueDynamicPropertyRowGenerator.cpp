@@ -63,11 +63,11 @@ void FDMMaterialValueDynamicPropertyRowGenerator::AddComponentProperties(FDMComp
 
 		Handle.bEnabled = true;
 
-		InParams.PropertyRows.Add(Handle);
+		InParams.PropertyRows->Add(Handle);
 	}
 
 	const TArray<FName>& Properties = ParentValue->GetEditableProperties();
-	const int32 StartRow = InParams.PropertyRows.Num();
+	const int32 StartRow = InParams.PropertyRows->Num();
 
 	for (const FName& Property : Properties)
 	{
@@ -82,10 +82,10 @@ void FDMMaterialValueDynamicPropertyRowGenerator::AddComponentProperties(FDMComp
 		}
 	}
 
-	const int32 EndRow = InParams.PropertyRows.Num();
+	const int32 EndRow = InParams.PropertyRows->Num();
 
 	for (int32 RowIndex = StartRow; RowIndex < EndRow; ++RowIndex)
 	{
-		InParams.PropertyRows[RowIndex].bEnabled = false;
+		(*InParams.PropertyRows)[RowIndex].bEnabled = false;
 	}
 }

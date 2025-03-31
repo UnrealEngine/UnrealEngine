@@ -83,7 +83,7 @@ void FDMMaterialStageFunctionPropertyRowGenerator::AddComponentProperties(FDMCom
 
 			FDMComponentPropertyRowGeneratorParams ValueParams = InParams;
 			ValueParams.Object = Value;
-			ValueParams.PropertyRows = ValuePropertyRows;
+			ValueParams.PropertyRows = &ValuePropertyRows;
 
 			FDynamicMaterialEditorModule::GeneratorComponentPropertyRows(ValueParams);
 
@@ -142,7 +142,7 @@ void FDMMaterialStageFunctionPropertyRowGenerator::AddComponentProperties(FDMCom
 
 	FDynamicMaterialEditorModule::GeneratorComponentPropertyRows(FunctionParams);
 
-	InParams.PropertyRows.Append(AllValuePropertyRows);
+	InParams.PropertyRows->Append(AllValuePropertyRows);
 }
 
 #undef LOCTEXT_NAMESPACE

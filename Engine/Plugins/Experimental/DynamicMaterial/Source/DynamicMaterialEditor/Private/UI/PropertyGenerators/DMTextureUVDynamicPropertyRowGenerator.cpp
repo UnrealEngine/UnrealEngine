@@ -128,7 +128,7 @@ void UE::DynamicMaterialEditor::Private::AddTextureUVDynamicPropertyRow(FDMCompo
 	FDMComponentPropertyRowGeneratorParams ComponentParams = InParams;
 	ComponentParams.Object = InComponent;
 
-	FDMPropertyHandle& NewHandle = InParams.PropertyRows.Add_GetRef(FDMWidgetLibrary::Get().GetPropertyHandle(ComponentParams.CreatePropertyHandleParams(InProperty)));
+	FDMPropertyHandle& NewHandle = InParams.PropertyRows->Add_GetRef(FDMWidgetLibrary::Get().GetPropertyHandle(ComponentParams.CreatePropertyHandleParams(InProperty)));
 
 	NewHandle.ResetToDefaultOverride = FResetToDefaultOverride::Create(
 		FIsResetToDefaultVisible::CreateStatic(&UE::DynamicMaterialEditor::Private::CanResetTextureUVDynamicDynamicPropertyToDefault),
@@ -170,7 +170,7 @@ void UE::DynamicMaterialEditor::Private::AddTextureUVDynamicVisualizerRow(FDMCom
 	VisualizerHandle.ValueWidget = SNew(SDMTextureUVVisualizerProperty, EditorWidget.ToSharedRef(), Stage).TextureUVDynamic(InTextureUVDynamic);
 	VisualizerHandle.CategoryOverrideName = TEXT("Texture UV");
 	VisualizerHandle.bEnabled = true;
-	InParams.PropertyRows.Add(VisualizerHandle);
+	InParams.PropertyRows->Add(VisualizerHandle);
 }
 
 
