@@ -30,7 +30,8 @@ namespace AutomationTool
 	[ParamHelp("run", "Run the game after it is built (including server, if -server)", ParamType = typeof(bool))]
 	[ParamHelp("zenstore", "Save cooked output data to the Zen storage server", ParamType = typeof(bool))]
 	[ParamHelp("iterate", "Uses the iterative cooking/deploy", ParamType = typeof(bool))]
-	[ParamHelp("snapshot", "Uses incremental cook on top of the most recently published snapshot", ParamType = typeof(bool))]
+	[ParamHelp("snapshot", "Imports the most recently published project snapshot (if cooking, this forces the use of -cookincremental)", ParamType = typeof(bool))]
+	[ParamHelp("cookincremental", "Cooks incrementally using previously-cooked data or a published snapshot as a base", ParamType = typeof(bool))]
 	public interface IProjectParamsHelpers
 	{
 	}
@@ -401,6 +402,7 @@ namespace AutomationTool
 			this.KeepFileOpenLog = InParams.KeepFileOpenLog;
 			this.FastCook = InParams.FastCook;
 			this.Snapshot = InParams.Snapshot;
+			this.IncrementalCook = InParams.IncrementalCook;
 			this.Devices = InParams.Devices;
 			this.DeviceNames = InParams.DeviceNames;
 			this.ServerDevice = InParams.ServerDevice;
@@ -612,6 +614,7 @@ namespace AutomationTool
 			bool? IterativeDeploy = null,
 			bool? FastCook = null,
 			bool? Snapshot = null,
+			bool? IncrementalCook = null,
 			bool? IgnoreCookErrors = null,
 			bool? KeepFileOpenLog = null,
 			bool? CodeSign = null,
@@ -965,6 +968,9 @@ namespace AutomationTool
 			this.IterativeDeploy = GetParamValueIfNotSpecified(Command, IterativeDeploy, this.IterativeDeploy, new string[] {"iterativedeploy", "iterate" } );
 			this.FastCook = GetParamValueIfNotSpecified(Command, FastCook, this.FastCook, "FastCook");
 			this.Snapshot = GetParamValueIfNotSpecified(Command, Snapshot, this.Snapshot, "Snapshot");
+
+			// -snapshot implies the use of -cookincremental for cooking.
+			this.IncrementalCook = this.Snapshot || GetParamValueIfNotSpecified(Command, IncrementalCook, this.IncrementalCook, "cookincremental");
 			this.IgnoreCookErrors = GetParamValueIfNotSpecified(Command, IgnoreCookErrors, this.IgnoreCookErrors, "IgnoreCookErrors");
 			this.KeepFileOpenLog = GetParamValueIfNotSpecified(Command, KeepFileOpenLog, this.KeepFileOpenLog, "KeepFileOpenLog");
 
@@ -2054,10 +2060,16 @@ namespace AutomationTool
 		public bool FastCook;
 
 		/// <summary>
-		/// Cook: Retrieve the most recently published snapshot and cook incrementally on top of that
+		/// Imports the most recently published project snapshot (if cooking, this forces the use of -cookincremental)
 		/// </summary>
-		[Help("Snapshot", "Uses incremental cooking on top of the most recently published snapshot for the project")]
+		[Help("snapshot", "Imports the most recently published project snapshot (if cooking, this forces the use of -cookincremental)")]
 		public bool Snapshot;
+
+		/// <summary>
+		/// Cook: Cooks incrementally using previously-cooked data or a published snapshot as a base
+		/// </summary>
+		[Help("cookincremental", "Cooks incrementally using previously-cooked data or a published snapshot as a base")]
+		public bool IncrementalCook;
 
 		/// <summary>
 		/// Cook: Ignores cook errors and continues with packaging etc.

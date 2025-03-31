@@ -55,7 +55,7 @@ namespace AutomationScripts
 			{
 				CommandletParams += " -FastCook";
 			}
-			if (Params.Snapshot)
+			if (Params.IncrementalCook)
 			{
 				CommandletParams += " -cookincremental";
 			}
@@ -101,7 +101,7 @@ namespace AutomationScripts
 			return CommandletParams;
 		}
 
-		public static void GetCookByTheBookCommandletParams(ProjectParams Params, out string CommandletParams, out string[] Maps, out string[] DirectoriesToCook, out string InternationalizationPreset, out string[] CulturesToCook, out string PlatformsToCook)
+		private static HashSet<string> GetPlatformsToCook(ProjectParams Params)
 		{
 			var PlatformsToCookSet = new HashSet<string>();
 			if (!Params.NoClient)
@@ -125,6 +125,12 @@ namespace AutomationScripts
 				}
 			}
 
+			return PlatformsToCookSet;
+		}
+
+		public static void GetCookByTheBookCommandletParams(ProjectParams Params, out string CommandletParams, out string[] Maps, out string[] DirectoriesToCook, out string InternationalizationPreset, out string[] CulturesToCook, out string PlatformsToCook)
+		{
+			var PlatformsToCookSet = GetPlatformsToCook(Params);
 			PlatformsToCook = CombineCommandletParams(PlatformsToCookSet);
 
 			if (Params.Clean.HasValue && Params.Clean.Value && !Params.IterativeCooking)
@@ -244,6 +250,18 @@ namespace AutomationScripts
 
 		public static void Cook(ProjectParams Params)
 		{
+			if (Params.Snapshot)
+			{
+				Logger.LogInformation("********** SNAPSHOT IMPORT STARTED **********");
+
+				var ImportStartTime = DateTime.UtcNow;
+				string PlatformsToCook = CombineCommandletParams(GetPlatformsToCook(Params));
+				ImportSnapshots(Params, PlatformsToCook);
+
+				Logger.LogInformation("Snapshot import time: {0:0.00} s", (DateTime.UtcNow - ImportStartTime).TotalMilliseconds / 1000);
+				Logger.LogInformation("********** SNAPSHOT IMPORT COMPLETED **********");
+			}
+
 			if ((!Params.Cook && !(Params.CookOnTheFly && !Params.SkipServer)) || Params.SkipCook)
 			{
 				return;
@@ -296,11 +314,6 @@ namespace AutomationScripts
 
 					// get the parameters to CBTB
 					GetCookByTheBookCommandletParams(Params, out CommandletParams, out MapsToCook, out DirectoriesToCook, out InternationalizationPreset, out CulturesToCook, out PlatformsToCook);
-
-					if (Params.Snapshot)
-					{
-						ImportSnapshots(Params, PlatformsToCook);
-					}
 
 					// run a blocking cook
 					CookCommandlet(Params.RawProjectPath, Params.UnrealExe, MapsToCook, DirectoriesToCook, InternationalizationPreset, CulturesToCook, PlatformsToCook, CommandletParams);
