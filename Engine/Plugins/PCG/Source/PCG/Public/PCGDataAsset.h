@@ -17,6 +17,7 @@ namespace PCGLevelToAssetConstants
 	const FName RelativeTransformAttributeName = TEXT("RelativeTransform");
 	const FName IgnoreParentRotationAttributeName = TEXT("IgnoreParentRotation");
 	const FName IgnoreParentScaleAttributeName = TEXT("IgnoreParentScale");
+	const FName ExcludedActorTag = TEXT("PCGLevelToAssetExclude");
 }
 
 /** Container for PCG data exported as standalone objects */
