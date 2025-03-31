@@ -111,7 +111,12 @@ void FChaosVDSceneStreaming::UpdateStreamingSourceLocation(const FVector& NewLoc
 
 bool FChaosVDSceneStreaming::IsInStreamingRange(const FBox& Bounds) const
 {
-	return bIsStreamingSystemEnabled ? SteamingViewBox.Intersect(Bounds) : true;
+	if (bIsStreamingSystemEnabled)
+	{
+		return Bounds.IsValid ? SteamingViewBox.Intersect(Bounds) : false;
+	}
+
+	return true;
 }
 
 void FChaosVDSceneStreaming::UpdateStreamingStateForObject(const TSharedRef<FChaosVDBaseSceneObject>& InSceneObject) const
