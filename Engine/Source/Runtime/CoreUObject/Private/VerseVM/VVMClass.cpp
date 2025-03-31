@@ -509,7 +509,7 @@ void VClass::CreateShapeForUStruct(
 					V_DIE_UNLESS(SuperEntry->IsProperty());
 					ShapeFields.FindOrAdd({Context, *Entry.Name}, *SuperEntry);
 				}
-				else
+				else if (!ShapeFields.Contains({Context, *Entry.Name}))
 				{
 					VValue FieldType = Entry.Type.Follow();
 					V_DIE_UNLESS(!FieldType.IsUninitialized() && !FieldType.IsPlaceholder());
