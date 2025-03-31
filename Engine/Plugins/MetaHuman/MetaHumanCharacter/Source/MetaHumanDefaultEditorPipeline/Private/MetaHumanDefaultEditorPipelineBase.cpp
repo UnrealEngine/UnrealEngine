@@ -285,7 +285,7 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(
 
 										if (FPackageName::GetPackageMountPoint(DependencyPackage->GetName()) == UE_PLUGIN_NAME)
 										{
-											if (ObjectProperty->IsA(FSoftClassProperty::StaticClass()))
+											if (SoftObjectProperty->IsA(FSoftClassProperty::StaticClass()))
 											{
 												CollectedDependencies.Add(DependencyPackage->FindAssetInPackage());
 											}
