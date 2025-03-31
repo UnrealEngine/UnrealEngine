@@ -108,6 +108,7 @@ public:
 		const FLightSceneInfo& LightSceneInfo,
 		const FProjectedShadowInfo* InProjectedShadowInfo = nullptr);
 
+private:
 	bool bCollectorSupportsBatching = false;
 };
 
@@ -118,30 +119,3 @@ bool IsTranslucencyLightingVolumeUsingVoxelMarkingSupported();
 bool IsTranslucencyLightingVolumeUsingVoxelMarking();
 
 bool IsTranslucencyLightingVolumeUsingBlueNoise();
-
-void InjectTranslucencyLightingVolume(
-	FRDGBuilder& GraphBuilder,
-	const FViewInfo& View,
-	const uint32 ViewIndex,
-	const FScene* Scene,
-	const FSceneRenderer& Renderer,
-	const FTranslucentLightInjectionCollector& Collector,
-	FTranslucencyLightingVolumeTextures& Textures);
-
-void InjectSimpleTranslucencyLightingVolumeArray(
-	FRDGBuilder& GraphBuilder,
-	const FViewInfo& View,
-	const uint32 ViewIndex,
-	const uint32 ViewCount,
-	const FTranslucencyLightingVolumeTextures& Textures,
-	const FSimpleLightArray& SimpleLights);
-
-void InjectTranslucencyLightingVolumeAmbientCubemap(
-	FRDGBuilder& GraphBuilder,
-	const TArrayView<const FViewInfo> Views,
-	const FTranslucencyLightingVolumeTextures& Textures);
-
-void FilterTranslucencyLightingVolume(
-	FRDGBuilder& GraphBuilder,
-	const TArrayView<const FViewInfo> Views,
-	FTranslucencyLightingVolumeTextures& Textures);

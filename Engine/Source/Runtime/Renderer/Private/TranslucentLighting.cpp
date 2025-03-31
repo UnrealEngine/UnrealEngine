@@ -1137,9 +1137,10 @@ void FTranslucencyLightingVolumeTextures::Init(FRDGBuilder& GraphBuilder, TArray
 
 		for (int32 ViewIndex = 0; ViewIndex < ViewCount; ++ViewIndex)
 		{
+			const FViewInfo& View = Views[ViewIndex];
 			for (int32 CascadeIndex = 0; CascadeIndex < TVC_MAX; ++CascadeIndex)
 			{
-				const uint32 TextureIndex = FTranslucencyLightingVolumeTextures::GetIndex(Views[ViewIndex], CascadeIndex);
+				const uint32 TextureIndex = FTranslucencyLightingVolumeTextures::GetIndex(View, CascadeIndex);
 				check(TextureIndex <= NumViewsWithTextures * TVC_MAX);
 
 				FRDGTextureRef AmbientTexture = GraphBuilder.CreateTexture(
@@ -1777,7 +1778,7 @@ void InjectTranslucencyLightingVolume(
 
 				InjectTranslucencyLightingVolumeBatch(GraphBuilder, View, ViewIndex,
 					BatchedLocalLights.Num(), BatchedLocalLightsRDG,
-					Collector.InjectionDataPerView[ViewIndex].bAnyBatchedLightsWithVirtualShadowMaps,
+					LightInjectionData.bAnyBatchedLightsWithVirtualShadowMaps,
 					VolumeCascadeIndex, VolumeAmbientTexture, VolumeDirectionalTexture,
 					Renderer);
 			}
@@ -2285,6 +2286,89 @@ void FilterTranslucencyLightingVolume(
 			}
 		}
 	}
+}
+
+static void SplitSimpleLightsByView(TConstArrayView<FViewInfo> Views, const FSimpleLightArray& SimpleLights, TArrayView<FSimpleLightArray> OutSimpleLightsByView)
+{
+	check(OutSimpleLightsByView.Num() == Views.Num());
+
+	for (int32 LightIndex = 0; LightIndex < SimpleLights.InstanceData.Num(); ++LightIndex)
+	{
+		for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
+		{
+			FSimpleLightPerViewEntry PerViewEntry = SimpleLights.GetViewDependentData(LightIndex, ViewIndex, Views.Num());
+			OutSimpleLightsByView[ViewIndex].InstanceData.Add(SimpleLights.InstanceData[LightIndex]);
+			OutSimpleLightsByView[ViewIndex].PerViewData.Add(PerViewEntry);
+		}
+	}
+}
+
+void FDeferredShadingSceneRenderer::RenderTranslucencyLightingVolume(FRDGBuilder& GraphBuilder, FTranslucencyLightingVolumeTextures& Textures, const FSortedLightSetSceneInfo& SortedLightSet)
+{
+	if (!GUseTranslucentLightingVolumes || !ViewFamily.EngineShowFlags.DirectLighting || !RHISupportsVolumeTextureRendering(ViewFamily.GetShaderPlatform()))
+	{
+		return;
+	}
+
+	RDG_EVENT_SCOPE(GraphBuilder, "TranslucencyLightingVolume");
+	SCOPE_CYCLE_COUNTER(STAT_TranslucentInjectTime);
+
+	const TArray<FSortedLightSceneInfo, SceneRenderingAllocator>& SortedLights = SortedLightSet.SortedLights;
+	const FSimpleLightArray& SimpleLights = SortedLightSet.SimpleLights;
+	const int32 SimpleLightsEnd = SortedLightSet.SimpleLightsEnd;
+
+	if (SimpleLights.InstanceData.Num() > 0)
+	{
+		auto& SimpleLightsByView = *GraphBuilder.AllocObject<TArray<FSimpleLightArray, SceneRenderingAllocator>>();
+		SimpleLightsByView.SetNum(Views.Num());
+
+		SplitSimpleLightsByView(Views, SimpleLights, SimpleLightsByView);
+
+		for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
+		{
+			FSimpleLightArray& SimpleLightArray = SimpleLightsByView[ViewIndex];
+
+			if (SimpleLightArray.InstanceData.Num() > 0)
+			{
+				const FViewInfo& View = Views[ViewIndex];
+				RDG_GPU_MASK_SCOPE(GraphBuilder, View.GPUMask);
+				RDG_EVENT_SCOPE(GraphBuilder, "InjectSimpleLightsTranslucentLighting");
+				InjectSimpleTranslucencyLightingVolumeArray(GraphBuilder, View, ViewIndex, Views.Num(), Textures, SimpleLightArray);
+			}
+		}
+	}
+
+	// Shadowed and light function lights
+	{
+		FTranslucentLightInjectionCollector Collector(GraphBuilder, Views, bAreLightsInLightGrid);
+
+		// Collect all the light injection data
+		for (int32 LightIndex = SimpleLightsEnd; LightIndex < SortedLights.Num(); LightIndex++)
+		{
+			const FSortedLightSceneInfo& SortedLightInfo = SortedLights[LightIndex];
+			const FLightSceneInfo& LightSceneInfo = *SortedLightInfo.LightSceneInfo;
+			const FLightSceneProxy& LightSceneProxy = *LightSceneInfo.Proxy;
+
+			const bool bDrawShadows = SortedLightInfo.SortKey.Fields.bShadowed;
+			const FLightOcclusionType OcclusionType = GetLightOcclusionType(LightSceneProxy, ViewFamily);
+			const bool bSupportShadowMaps = bDrawShadows && OcclusionType == FLightOcclusionType::Shadowmap;
+
+			// Collect all the light injection data
+			CollectLightForTranslucencyLightingVolumeInjection(&LightSceneInfo, bSupportShadowMaps, Collector);
+		}
+
+		// Run light injection for each view
+		for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
+		{
+			FViewInfo& View = Views[ViewIndex];
+			RDG_GPU_MASK_SCOPE(GraphBuilder, View.GPUMask);
+			RDG_EVENT_SCOPE(GraphBuilder, "InjectTranslucencyLightingVolume(View=%d)", ViewIndex);
+			InjectTranslucencyLightingVolume(GraphBuilder, View, ViewIndex, Scene, *this, Collector, Textures);
+		}
+	}
+
+	InjectTranslucencyLightingVolumeAmbientCubemap(GraphBuilder, Views, Textures);
+	FilterTranslucencyLightingVolume(GraphBuilder, Views, Textures);
 }
 
 class FTranslucentLightingMaterialPSOCollector : public IPSOCollector

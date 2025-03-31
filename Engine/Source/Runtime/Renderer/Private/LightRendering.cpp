@@ -1096,21 +1096,6 @@ public:
 
 IMPLEMENT_GLOBAL_SHADER(FDeferredLightOverlapPS, "/Engine/Private/StationaryLightOverlapShaders.usf", "OverlapPixelMain", SF_Pixel);
 
-static void SplitSimpleLightsByView(TArrayView<const FViewInfo> Views, const FSimpleLightArray& SimpleLights, TArrayView<FSimpleLightArray> SimpleLightsByView)
-{
-	check(SimpleLightsByView.Num() == Views.Num());
-
-	for (int32 LightIndex = 0; LightIndex < SimpleLights.InstanceData.Num(); ++LightIndex)
-	{
-		for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
-		{
-			FSimpleLightPerViewEntry PerViewEntry = SimpleLights.GetViewDependentData(LightIndex, ViewIndex, Views.Num());
-			SimpleLightsByView[ViewIndex].InstanceData.Add(SimpleLights.InstanceData[LightIndex]);
-			SimpleLightsByView[ViewIndex].PerViewData.Add(PerViewEntry);
-		}
-	}
-}
-
 /** Gathers simple lights from visible primtives in the passed in views. */
 void FSceneRenderer::GatherSimpleLights(const FSceneViewFamily& ViewFamily, const TArray<FViewInfo>& Views, FSimpleLightArray& SimpleLights)
 {
@@ -1431,7 +1416,6 @@ FHairStrandsTransmittanceMaskData CreateDummyHairStrandsTransmittanceMaskData(FR
 void FDeferredShadingSceneRenderer::RenderLights(
 	FRDGBuilder& GraphBuilder,
 	FMinimalSceneTextures& SceneTextures,
-	FTranslucencyLightingVolumeTextures& TranslucencyLightingVolumeTextures,
 	FRDGTextureRef LightingChannelsTexture,
 	const FSortedLightSetSceneInfo& SortedLightSet)
 {
@@ -1450,7 +1434,6 @@ void FDeferredShadingSceneRenderer::RenderLights(
 	SCOPE_CYCLE_COUNTER(STAT_LightingDrawTime);
 	SCOPE_CYCLE_COUNTER(STAT_LightRendering);
 
-	const FSimpleLightArray& SimpleLights = SortedLightSet.SimpleLights;
 	const TArray<FSortedLightSceneInfo, SceneRenderingAllocator>& SortedLights = SortedLightSet.SortedLights;
 	const int32 SimpleLightsEnd = SortedLightSet.SimpleLightsEnd;
 	const int32 UnbatchedLightStart = SortedLightSet.UnbatchedLightStart;
@@ -1470,63 +1453,6 @@ void FDeferredShadingSceneRenderer::RenderLights(
 		{
 			// Update the stencil buffer, marking simple/complex Substrate material only once for all the following passes.
 			Substrate::AddSubstrateStencilPass(GraphBuilder, Views, SceneTextures);
-		}
-
-		if (ViewFamily.EngineShowFlags.DirectLighting && GUseTranslucentLightingVolumes && RHISupportsVolumeTextureRendering(ViewFamily.GetShaderPlatform()))
-		{
-			RDG_EVENT_SCOPE(GraphBuilder, "InjectTranslucencyLightingVolume");
-			SCOPE_CYCLE_COUNTER(STAT_TranslucentInjectTime);
-
-			if (SimpleLights.InstanceData.Num() > 0)
-			{
-				auto& SimpleLightsByView = *GraphBuilder.AllocObject<TArray<FSimpleLightArray, SceneRenderingAllocator>>();
-				SimpleLightsByView.SetNum(Views.Num());
-
-				SplitSimpleLightsByView(Views, SimpleLights, SimpleLightsByView);
-
-				for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
-				{
-					FSimpleLightArray& SimpleLightArray = SimpleLightsByView[ViewIndex];
-
-					if (SimpleLightArray.InstanceData.Num() > 0)
-					{
-						FViewInfo& View = Views[ViewIndex];
-						RDG_GPU_MASK_SCOPE(GraphBuilder, View.GPUMask);
-						RDG_EVENT_SCOPE(GraphBuilder, "InjectSimpleLightsTranslucentLighting");
-						InjectSimpleTranslucencyLightingVolumeArray(GraphBuilder, View, ViewIndex, Views.Num(), TranslucencyLightingVolumeTextures, SimpleLightArray);
-					}
-				}
-			}
-
-			// Shadowed and light function lights
-			{
-				FTranslucentLightInjectionCollector Collector(GraphBuilder, Views, bAreLightsInLightGrid);
-
-				// Collect all the light injection data
-				for (int32 LightIndex = SimpleLightsEnd; LightIndex < SortedLights.Num(); LightIndex++)
-				{
-					const FSortedLightSceneInfo& SortedLightInfo = SortedLights[LightIndex];
-					const FLightSceneInfo& LightSceneInfo = *SortedLightInfo.LightSceneInfo;
-					const FLightSceneProxy& LightSceneProxy = *LightSceneInfo.Proxy;
-
-					const bool bDrawShadows = SortedLightInfo.SortKey.Fields.bShadowed;
-					const FLightOcclusionType OcclusionType = GetLightOcclusionType(LightSceneProxy, ViewFamily);
-					const bool bSupportShadowMaps = bDrawShadows && OcclusionType == FLightOcclusionType::Shadowmap;
-
-					// Collect all the light injection data
-					CollectLightForTranslucencyLightingVolumeInjection(
-						GraphBuilder, SceneTextures, TranslucencyLightingVolumeTextures, &LightSceneInfo, bSupportShadowMaps, Collector);
-				}
-
-				// Run light injection for each view
-				for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
-				{
-					FViewInfo& View = Views[ViewIndex];
-					RDG_GPU_MASK_SCOPE(GraphBuilder, View.GPUMask);
-					RDG_EVENT_SCOPE(GraphBuilder, "InjectTranslucencyLightingVolume(View=%d)", ViewIndex);
-					InjectTranslucencyLightingVolume(GraphBuilder, View, ViewIndex, Scene, *this, Collector, TranslucencyLightingVolumeTextures);
-				}
-			}
 		}
 
 		// The shadow scene renderer is not optional in the deferred renderer
@@ -2169,11 +2095,11 @@ void FDeferredShadingSceneRenderer::RenderLights(
 
 						if (bIsHairPass)
 						{
-							RenderDeferredShadowProjections(GraphBuilder, SceneTextures, TranslucencyLightingVolumeTextures, &LightSceneInfo, nullptr, ScreenShadowMaskSubPixelTexture);
+							RenderDeferredShadowProjections(GraphBuilder, SceneTextures, &LightSceneInfo, nullptr, ScreenShadowMaskSubPixelTexture);
 						}
 						else
 						{
-							RenderDeferredShadowProjections(GraphBuilder, SceneTextures, TranslucencyLightingVolumeTextures, &LightSceneInfo, ScreenShadowMaskTexture, nullptr);
+							RenderDeferredShadowProjections(GraphBuilder, SceneTextures, &LightSceneInfo, ScreenShadowMaskTexture, nullptr);
 						}
 					}
 
