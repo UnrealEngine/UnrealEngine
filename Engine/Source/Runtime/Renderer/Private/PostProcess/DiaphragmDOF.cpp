@@ -1579,7 +1579,7 @@ bool DiaphragmDOF::AddPasses(
 	FBokehModel BokehModel;
 	BokehModel.Compile(View, CocModel);
 
-	FDOFViewState* DOFViewState;
+	FDOFViewState* DOFViewState = nullptr;
 	TStaticArray<bool, (int)EDiaphragmDOFBokehLUTFormat::MAX> HasCachedBokehLUT {};
 	if (View.ViewState)
 	{
