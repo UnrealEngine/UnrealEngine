@@ -153,6 +153,13 @@ static uint32 Activity_RemainingKiB(FActivity* Activity)
 }
 
 ////////////////////////////////////////////////////////////////////////////////
+static void Activity_CallSink(FActivity* Activity)
+{
+	FTicketStatus& SinkArg = *(FTicketStatus*)Activity;
+	Activity->Sink(SinkArg);
+}
+
+////////////////////////////////////////////////////////////////////////////////
 static FActivity* Activity_Alloc(uint32 BufferSize)
 {
 	BufferSize = (BufferSize + 15) & ~15;
