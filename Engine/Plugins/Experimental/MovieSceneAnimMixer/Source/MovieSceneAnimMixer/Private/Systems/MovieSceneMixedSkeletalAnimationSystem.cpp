@@ -29,7 +29,7 @@
 #include "Systems/MovieSceneComponentTransformSystem.h"
 #include "Systems/MovieSceneQuaternionInterpolationRotationSystem.h"
 #include "Systems/ByteChannelEvaluatorSystem.h"
-#include "Systems/MoviesceneTransformOriginSystem.h"
+#include "Systems/MovieSceneTransformOriginSystem.h"
 #include "EntitySystem/MovieSceneBoundObjectInstantiator.h"
 #include "EntitySystem/MovieSceneBoundSceneComponentInstantiator.h"
 #include "EntitySystem/MovieSceneEntityMutations.h"
