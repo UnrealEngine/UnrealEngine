@@ -37,6 +37,10 @@
 			"value": "@.Payload.EventName == 'Core.IoStoreChunk' && search(@.Payload.PakChunk, \"pakchunk50\")"
 		},
 		{
+			"name": "IsCreativeChunk",
+			"value": "@.Payload.EventName == 'Core.IoStoreChunk' && search(@.Payload.PakChunk, \"pakchunk13\")"
+		},
+		{
 			"name": "IsGameChunk",
 			"value": "@.Payload.EventName == 'Core.IoStoreChunk' && search(@.Payload.PakChunk, \"pakchunk10\") && !search(@.Payload.PakChunk, \"pakchunk100\") "
 		},
@@ -895,6 +899,14 @@
 		{
 			"id": "package-fnbr-size",
 			"filter": "$[?( $(IsFNBRChunk) )]",
+			"groupBy": "$.Payload.Build_BranchName,$.Payload.Horde_TemplateName,$.Payload.Platform,$.Payload.InstallType",
+			"property": "$.Payload.CompressedSize",
+			"function": "Sum",
+			"interval": "00:30:00"
+		},
+		{
+			"id": "package-creative-size",
+			"filter": "$[?( $(IsCreativeChunk) )]",
 			"groupBy": "$.Payload.Build_BranchName,$.Payload.Horde_TemplateName,$.Payload.Platform,$.Payload.InstallType",
 			"property": "$.Payload.CompressedSize",
 			"function": "Sum",

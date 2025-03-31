@@ -791,6 +791,10 @@
 									"alias": "FNBR"
 								},
 								{
+									"id": "package-creative-size",
+									"alias": "Creative"
+								},
+								{
 									"id": "package-juno-size",
 									"alias": "Juno"
 								}
