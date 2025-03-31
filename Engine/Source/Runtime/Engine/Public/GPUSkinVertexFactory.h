@@ -822,6 +822,7 @@ private:
 	TStaticArray<FRHIBuffer*, EVertexAttribute::NumAttributes> SourceStreamBuffers{ InPlace, nullptr };
 	TStaticArray<TRefCountPtr<FRHIStreamSourceSlot>, EVertexAttribute::NumAttributes> StreamSourceSlots;
 	TStaticArray<FRHIShaderResourceView*, EShaderResource::NumShaderResources> SRVs{ InPlace, nullptr };
+	FRHIShaderResourceView* PreSkinnedTangentSRV = nullptr;
 	uint32 UpdatedFrameNumber = ~0u;
 	EVertexAttributeFlags VertexAttributesRequested;
 	EVertexAttributeFlags VertexAttributesToBind = EVertexAttributeFlags::None;

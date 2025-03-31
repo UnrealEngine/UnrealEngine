@@ -1418,6 +1418,7 @@ void FGPUSkinPassthroughVertexFactory::InitRHI(FRHICommandListBase& RHICmdList)
 	if (Data.TangentsSRV)
 	{
 		TangentFormat = Data.TangentsSRV->GetDesc().Common.Format;
+		PreSkinnedTangentSRV = Data.TangentsSRV;
 	}
 
 	FLocalVertexFactory::InitRHI(RHICmdList);
@@ -1449,7 +1450,7 @@ void FGPUSkinPassthroughVertexFactory::UpdateLooseUniformBuffer(FRHICommandListB
 	Parameters.FrameNumber = InFrameNumber;
 	Parameters.PositionBuffer = PositionSRV;
 	Parameters.PreviousPositionBuffer = PrevPositionSRV;
-	Parameters.PreSkinnedTangentBuffer = InSourceVertexFactory->GetTangentsSRV();
+	Parameters.PreSkinnedTangentBuffer = PreSkinnedTangentSRV;
 	LooseParametersUniformBuffer.UpdateUniformBufferImmediate(RHICmdList, Parameters);
 }
 
@@ -1477,11 +1478,14 @@ void FGPUSkinPassthroughVertexFactory::SetVertexAttributes(FRHICommandListBase& 
 		}
 	}
 
-	for (int32 Index = 0; Index < EVertexAttribute::NumAttributes; ++Index)
+	if (bNeedUniformBufferUpdate || bNeedLooseUniformBufferUpdate)
 	{
-		if (FRHIStreamSourceSlot* Slot = StreamSourceSlots[Index])
+		for (int32 Index = 0; Index < EVertexAttribute::NumAttributes; ++Index)
 		{
-			RHICmdList.UpdateStreamSourceSlot(Slot, InDesc.StreamBuffers[Index] ? InDesc.StreamBuffers[Index] : SourceStreamBuffers[Index]);
+			if (FRHIStreamSourceSlot* Slot = StreamSourceSlots[Index])
+			{
+				RHICmdList.UpdateStreamSourceSlot(Slot, InDesc.StreamBuffers[Index] ? InDesc.StreamBuffers[Index] : SourceStreamBuffers[Index]);
+			}
 		}
 	}
 
