@@ -4,6 +4,7 @@
 
 #include "Algo/Unique.h"
 #include "AssetDataGatherer.h"
+#include "AssetDataGathererPrivate.h"
 #include "AssetRegistry/ARFilter.h"
 #include "AssetRegistry/AssetDependencyGatherer.h"
 #include "AssetRegistry/AssetRegistryTelemetry.h"
@@ -206,43 +207,6 @@ namespace UE::AssetRegistry::Impl
 
 namespace UE::AssetRegistry
 {
-
-/**
- * How the editor, when run with -game or (under more limited circumstances) -server, performs its asset registry scan
- */
-enum class EEditorGameScanMode
-{
-	Sync,
-	Async,
-	None
-};
-
-EEditorGameScanMode GetEditorGameScanMode()
-{
-	FString EditorGameScansAR = TEXT("Sync");
-	EEditorGameScanMode Result = EEditorGameScanMode::Sync;
-
-	GConfig->GetString(TEXT("AssetRegistry"), TEXT("EditorGameScansAR"), EditorGameScansAR, GEngineIni);
-	if (EditorGameScansAR.Equals(TEXT("Async"), ESearchCase::IgnoreCase))
-	{
-		Result = EEditorGameScanMode::Async;
-	}
-	else if (EditorGameScansAR.Equals(TEXT("False"), ESearchCase::IgnoreCase))
-	{
-		Result = EEditorGameScanMode::None;
-	}
-	else if (EditorGameScansAR.Equals(TEXT("True"), ESearchCase::IgnoreCase))
-	{
-		Result = EEditorGameScanMode::Sync;
-	}
-	else
-	{
-		ensureMsgf(EditorGameScansAR.Equals(TEXT("Sync"), ESearchCase::IgnoreCase), 
-			TEXT("Valid values for EditorGameScansAR are: true|false|sync|async. Received %s"), *EditorGameScansAR);
-	}
-
-	return Result;
-}
 
 /** 
  * Tracks high-priority waiters on a lock, in an thread- and transactionally-safe manner.
@@ -1931,23 +1895,7 @@ bool FAssetRegistryImpl::TryConstructGathererIfNeeded()
 		return false;
 	}
 
-	TArray<FString> PathsDenyList;
-	TArray<FString> ContentSubPathsDenyList;
-	if (FConfigFile* EngineIni = GConfig->FindConfigFile(GEngineIni))
-	{
-		EngineIni->GetArray(TEXT("AssetRegistry"), TEXT("BlacklistPackagePathScanFilters"), PathsDenyList);
-		EngineIni->GetArray(TEXT("AssetRegistry"), TEXT("BlacklistContentSubPathScanFilters"), ContentSubPathsDenyList);
-	}
-
-	// If EditorGameScanMode is set to allow async then we will use async for any editor build (editor, game, or server)
-	// Otherwise we will use async for commandlets and editor proper
-	bool bAsyncGatherEnabled = (!IsRunningGame() && !IsRunningDedicatedServer())
-#if WITH_EDITOR
-		|| (GetEditorGameScanMode() == EEditorGameScanMode::Async)
-#endif
-		;
-
-	GlobalGatherer = MakeUnique<FAssetDataGatherer>(PathsDenyList, ContentSubPathsDenyList, bAsyncGatherEnabled, *this);
+	GlobalGatherer = MakeUnique<FAssetDataGatherer>(*this);
 	UpdateMaxSecondsPerFrame();
 
 	// Read script packages if all initial plugins have been loaded, otherwise do nothing; we wait for the callback.
@@ -9902,7 +9850,8 @@ bool ShouldSearchAllAssetsAtStart()
 #if WITH_EDITOR
 	else
 	{
-		bSearchAllAssetsAtStart = GetEditorGameScanMode() != EEditorGameScanMode::None;
+		using namespace UE::AssetDataGather::Private;
+		bSearchAllAssetsAtStart = GGatherSettings.GetEditorGameScanMode() != EEditorGameScanMode::None;
 	}
 #endif
 #if WITH_EDITOR || !UE_BUILD_SHIPPING

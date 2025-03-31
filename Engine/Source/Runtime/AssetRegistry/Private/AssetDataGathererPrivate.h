@@ -577,8 +577,7 @@ protected:
 class FAssetDataDiscovery : public FRunnable
 {
 public:
-	FAssetDataDiscovery(const TArray<FString>& InLongPackageNamesDenyList,
-		const TArray<FString>& InMountRelativePathsDenyList, bool bInAsyncEnabled);
+	FAssetDataDiscovery();
 	virtual ~FAssetDataDiscovery();
 
 
@@ -843,21 +842,71 @@ private:
 };
 
 /**
+* How the editor, when run with -game or (under more limited circumstances) -server, performs its asset registry scan
+*/
+enum class EEditorGameScanMode : uint8
+{
+	Sync,
+	Async,
+	None
+};
+
+/**
  * Settings about whether to use cache data for the AssetDataGatherer; these settings are shared by
  * FPreloader, FAssetDataGatherer, and FAssetDataDiscovery.
  */
-struct FPreloadSettings
+struct FGatherSettings
 {
 public:
+	static constexpr int32 SingleThreadFilesPerBatch = 3;
+	static constexpr int32 ExpectedMaxBatchSize = 100;
+	static constexpr int32 MinSecondsToElapseBeforeCacheWrite = 30;
+	static constexpr int32 MinAssetReadsBeforeCacheWrite = 100000;
+	static constexpr int32 CacheShardAssetCount = 250000;
+	static constexpr uint32 CacheSerializationMagic = 0xA46B0FDA; // Versioning and integrity checking
+	static constexpr uint64 CurrentVersion = FAssetRegistryVersion::LatestVersion | (uint64(CacheSerializationMagic) << 32);
+	static inline const FTimespan CachePruneAge = FTimespan(7, 0, 0, 0);
+
+	/** How long we wait on the gatherer thread between asking the discovery thread for no results. */
+	static constexpr float PollDiscoveryPeriodSeconds = .005f;
+
+	/**
+	 * The maximum number of threads used in the ParallelFor in FAssetDataDiscovery::TickInternal.
+	 * Higher values cause more time spent waking up workers. Lower values cause more time spent running the DirectoryEnumeration on each thread.
+	 * Current value was chosen based on experiments on an SSD drive with a warm disk cache.
+	 */
+	static inline int32 GARDiscoverThreads = 15;
+	/**
+	 * Minimum batch sized used used in the ParallelFor in FAssetDataDiscovery::TickInternal.
+	 * In theory higher minimum values could reduce the cost of waking up workers, but in practice it does not have a significant effect.
+	 */
+	static inline int32 GARDiscoverMinBatchSize = 1;
+	/**
+	 * The maximum number of threads used in the ParallelFor around ReadAssetFile in FAssetDataGatherer::TickInternal.
+	 * Very high numbers of threads does not reduce wall time of the gather because the threads become IO limited.
+	 * Capping the number of threads allows those threads to be used in other async operations in Engine startup.
+	 */
+	static inline int32 GARGatherThreads = 60;
+
+	/**
+	 * The maximum number of the gatherer's cache files that can be loaded in parallel in LoadCacheFiles.
+	 * The amount of memory used when reading the cache rises proportional to this value.
+	 * Other than the memory cost, it should be set as high as possible to load the cache faster.
+	 */
+	static inline int32 GARGatherCacheParallelism = 16;
+
 	void Initialize();
+	bool IsAsyncEnabled() const;
 	bool IsGatherCacheReadEnabled() const;
 	bool IsGatherCacheWriteEnabled() const;
 	bool IsDiscoveryCacheReadEnabled() const;
 	EFeatureEnabled IsDiscoveryCacheWriteEnabled() const;
 	bool IsDiscoveryCacheInvalidateEnabled() const;
-	bool IsPreloadCache() const;
+	bool IsPreloadGatherCache() const;
+	bool IsPreloadDiscoveryCache() const;
 	bool IsGatherDependsData() const;
 	bool IsForceDependsGathering() const;
+	EEditorGameScanMode GetEditorGameScanMode() const;
 	FString GetLegacyCacheFilename() const;
 	FString GetLegacyNonMonolithicCacheDirectory() const;
 	const FString& GetCacheBaseFilename() const;
@@ -874,12 +923,93 @@ private:
 	bool bDiscoveryCacheReadEnabled = false;
 	EFeatureEnabled DiscoveryCacheWriteEnabled = EFeatureEnabled::Never;
 	bool bDiscoveryCacheInvalidateEnabled = false;
-	bool bPreloadCache = false;
+	bool bPreloadGatherCache = false;
+	bool bAsyncEnabled = false;
 	bool bInitialized = false;
+	EEditorGameScanMode EditorGameScanMode = EEditorGameScanMode::None;
 };
-extern FPreloadSettings GPreloadSettings;
+extern FGatherSettings GGatherSettings;
 
 /** Checks if the given path, for a given file type, matches the naming conventions for said type. */
 bool DoesPathContainInvalidCharacters(const EGatherableFileType FileType, FStringView FilePath);
+
+///////////////////////////////////////////////////////
+// Inline implementations
+///////////////////////////////////////////////////////
+
+inline bool FGatherSettings::IsAsyncEnabled() const
+{
+	return bAsyncEnabled;
+}
+
+inline bool FGatherSettings::IsGatherCacheReadEnabled() const
+{
+	return bGatherCacheReadEnabled;
+}
+
+inline bool FGatherSettings::IsGatherCacheWriteEnabled() const
+{
+	return bGatherCacheWriteEnabled;
+}
+
+inline bool FGatherSettings::IsDiscoveryCacheReadEnabled() const
+{
+	return bDiscoveryCacheReadEnabled;
+}
+
+inline EFeatureEnabled FGatherSettings::IsDiscoveryCacheWriteEnabled() const
+{
+	return DiscoveryCacheWriteEnabled;
+}
+
+inline bool FGatherSettings::IsDiscoveryCacheInvalidateEnabled() const
+{
+	return bDiscoveryCacheInvalidateEnabled;
+}
+
+inline bool FGatherSettings::IsPreloadGatherCache() const
+{
+	return bGatherCacheReadEnabled && bPreloadGatherCache;
+}
+
+inline bool FGatherSettings::IsPreloadDiscoveryCache() const
+{
+	return IsDiscoveryCacheReadEnabled() && bPreloadGatherCache;
+}
+
+inline bool FGatherSettings::IsGatherDependsData() const
+{
+	return bGatherDependsData;
+}
+
+inline bool FGatherSettings::IsForceDependsGathering() const
+{
+	return bForceDependsGathering;
+}
+
+inline EEditorGameScanMode FGatherSettings::GetEditorGameScanMode() const
+{
+	return EditorGameScanMode;
+}
+
+inline FString FGatherSettings::GetLegacyCacheFilename() const
+{
+	return CacheBaseFilename + TEXT(".bin");
+}
+
+inline FString FGatherSettings::GetLegacyNonMonolithicCacheDirectory() const
+{
+	return GetAssetRegistryCacheRootFolder() / TEXT("AssetRegistryCache");
+}
+
+inline const FString& FGatherSettings::GetCacheBaseFilename() const
+{
+	return CacheBaseFilename;
+}
+
+inline const FString& FGatherSettings::GetAssetRegistryCacheRootFolder() const
+{
+	return AssetRegistryCacheRootFolder;
+}
 
 } // namespace UE::AssetDataGather::Private

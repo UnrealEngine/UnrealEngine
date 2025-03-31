@@ -35,7 +35,7 @@ namespace UE::AssetDataGather::Private
 
 FString FAssetDataDiscoveryCache::GetCacheFileName() const
 {
-	return FPaths::Combine(GPreloadSettings.GetAssetRegistryCacheRootFolder(),
+	return FPaths::Combine(GGatherSettings.GetAssetRegistryCacheRootFolder(),
 		TEXT("CachedAssetRegistryDiscovery.bin"));
 }
 
@@ -48,9 +48,9 @@ void FAssetDataDiscoveryCache::LoadAndUpdateCache()
 	TRACE_CPUPROFILER_EVENT_SCOPE(AssetDataGatherLoadDiscoveryCache);
 	bInitialized = true;
 
-	WriteEnabled = GPreloadSettings.IsDiscoveryCacheWriteEnabled();
+	WriteEnabled = GGatherSettings.IsDiscoveryCacheWriteEnabled();
 	CachedVolumes.Empty();
-	if (!GPreloadSettings.IsDiscoveryCacheReadEnabled() && WriteEnabled == EFeatureEnabled::Never)
+	if (!GGatherSettings.IsDiscoveryCacheReadEnabled() && WriteEnabled == EFeatureEnabled::Never)
 	{
 		return;
 	}
@@ -81,16 +81,16 @@ void FAssetDataDiscoveryCache::LoadAndUpdateCache()
 		}
 	}
 
-	bool bInvalidateEnabled = GPreloadSettings.IsDiscoveryCacheInvalidateEnabled();
-	bool bReadEnabled = GPreloadSettings.IsDiscoveryCacheReadEnabled() && (bPlatformSupported || !bInvalidateEnabled);
+	bool bInvalidateEnabled = GGatherSettings.IsDiscoveryCacheInvalidateEnabled();
+	bool bReadEnabled = GGatherSettings.IsDiscoveryCacheReadEnabled() && (bPlatformSupported || !bInvalidateEnabled);
 	// Precalculate IfPlatformSupported -> Never if we already know the project doesn't support it
 	if (WriteEnabled == EFeatureEnabled::IfPlatformSupported && !bPlatformSupported)
 	{
 		WriteEnabled = EFeatureEnabled::Never;
 	}
 
-	if ((!bReadEnabled && GPreloadSettings.IsDiscoveryCacheReadEnabled()) ||
-		(WriteEnabled == EFeatureEnabled::Never && GPreloadSettings.IsDiscoveryCacheWriteEnabled() != EFeatureEnabled::Never))
+	if ((!bReadEnabled && GGatherSettings.IsDiscoveryCacheReadEnabled()) ||
+		(WriteEnabled == EFeatureEnabled::Never && GGatherSettings.IsDiscoveryCacheWriteEnabled() != EFeatureEnabled::Never))
 	{
 		const TCHAR* MissingOperation = (!bReadEnabled && WriteEnabled == EFeatureEnabled::Never) ? TEXT("read or written") :
 			(!bReadEnabled ? TEXT("read") : TEXT("written"));
