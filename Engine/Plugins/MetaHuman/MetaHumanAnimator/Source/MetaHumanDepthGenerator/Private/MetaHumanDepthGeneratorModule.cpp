@@ -73,27 +73,6 @@ void AddAutoReimportExemption()
 	}
 }
 
-void SetIncludeFromExport(bool bInclude)
-{
-	UEditorLoadingSavingSettings* Settings = GetMutableDefault<UEditorLoadingSavingSettings>();
-
-	FAutoReimportDirectoryConfig DirectoryConfig;
-	DirectoryConfig.SourceDirectory = GetDefaultRootFolder();
-
-	FAutoReimportWildcard Wildcard;
-	Wildcard.Wildcard = FString::Format(TEXT("*/{0}/*.exr"), { UMetaHumanGenerateDepthWindowOptions::ImageSequenceDirectoryName });
-	DirectoryConfig.Wildcards.Add(MoveTemp(Wildcard));
-
-	int32 FoundIndex = Settings->AutoReimportDirectorySettings.Find(DirectoryConfig);
-
-	if (FoundIndex != INDEX_NONE)
-	{
-		Settings->AutoReimportDirectorySettings[FoundIndex].Wildcards[0].bInclude = bInclude;
-		Settings->SaveConfig();
-		Settings->OnSettingChanged().Broadcast(GET_MEMBER_NAME_CHECKED(UEditorLoadingSavingSettings, AutoReimportDirectorySettings));
-	}
-}
-
 }
 #endif
 
@@ -138,13 +117,6 @@ void FMetaHumanDepthGeneratorModule::PostEngineInit()
 {
 #if WITH_EDITOR
 	UE::MetaHuman::Private::AddAutoReimportExemption();
-#endif
-}
-
-void FMetaHumanDepthGeneratorModule::SetIncludeFromExport(bool bInclude)
-{
-#if WITH_EDITOR
-	UE::MetaHuman::Private::SetIncludeFromExport(bInclude);
 #endif
 }
 

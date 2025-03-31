@@ -64,6 +64,4 @@ private:
 #if WITH_EDITOR
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent) override;
 #endif
-
-	void ToogleDepthFilesExclusion();
 };
