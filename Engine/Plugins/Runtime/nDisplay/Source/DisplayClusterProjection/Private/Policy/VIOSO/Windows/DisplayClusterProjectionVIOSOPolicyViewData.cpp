@@ -219,6 +219,8 @@ bool FDisplayClusterProjectionVIOSOPolicyViewData::RenderVIOSO_RenderThread(FRHI
 		case ERenderDevice::D3D12:
 		{
 			// Insert an outer query that encloses the whole batch
+			//experimental: add resource barrier
+			RHICmdList.Transition(FRHITransitionInfo(RenderTargetTexture, ERHIAccess::Unknown, ERHIAccess::RTV));
 			RHICmdList.EnqueueLambda([ViosoViewData = SharedThis(this), RenderTargetTexture = RenderTargetTexture, ShaderResourceTexture= ShaderResourceTexture](FRHICommandList& ExecutingCmdList)
 				{
 					ID3D12DynamicRHI* D3D12RHI = GetID3D12DynamicRHI();
@@ -229,15 +231,10 @@ bool FDisplayClusterProjectionVIOSOPolicyViewData::RenderVIOSO_RenderThread(FRHI
 					RenderInput.renderTarget = D3D12RHI->RHIGetResource(RenderTargetTexture);
 					RenderInput.rtvHandlePtr = RTVHandle.ptr;
 
-					//experimental: add resource barrier
-					D3D12RHI->RHITransitionResource(ExecutingCmdList, RenderTargetTexture, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES);
-
-					if (ViosoViewData->WarperInterface->Render(&RenderInput, VWB_STATEMASK_ALL))
-					{
-						//experimental: add resource barrier
-						D3D12RHI->RHITransitionResource(ExecutingCmdList, RenderTargetTexture, D3D12_RESOURCE_STATE_PRESENT, D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES);
-					}
+					ViosoViewData->WarperInterface->Render(&RenderInput, VWB_STATEMASK_ALL);
 				});
+			//experimental: add resource barrier
+			RHICmdList.Transition(FRHITransitionInfo(RenderTargetTexture, ERHIAccess::RTV, ERHIAccess::Present));
 
 			return true;
 

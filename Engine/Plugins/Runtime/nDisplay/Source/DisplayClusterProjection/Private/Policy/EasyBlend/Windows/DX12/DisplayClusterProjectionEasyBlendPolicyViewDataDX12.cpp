@@ -148,7 +148,9 @@ bool FDisplayClusterProjectionEasyBlendPolicyViewDataDX12::ApplyWarpBlend_Render
 	{
 		return false;
 	}
-
+	
+	// Setup In/Out EasyBlend textures
+	RHICmdList.Transition(FRHITransitionInfo(OutputTexture, ERHIAccess::Unknown, ERHIAccess::RTV));
 	// Insert an outer query that encloses the whole batch
 	RHICmdList.EnqueueLambda(
 	[ViewData = SharedThis(this), InputTexture = InputTexture, OutputTexture = OutputTexture, InViewLocation = InViewInfo.ViewLocation](FRHICommandList& ExecutingCmdList)
@@ -189,15 +191,11 @@ bool FDisplayClusterProjectionEasyBlendPolicyViewDataDX12::ApplyWarpBlend_Render
 
 		if (SrcTexture && DestTexture && D3D12CommandQueue)
 		{
-			// Setup In/Out EasyBlend textures
-			D3D12DynamicRHI->RHITransitionResource(ExecutingCmdList, OutputTexture, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES);
-
 			// Render EasyBlend on proxy
 			const EasyBlendSDKError Result2 = EasyBlendAPI->EasyBlendSDK_TransformInputToOutputDX12_CommandQueue(ViewData->EasyBlendMeshData.Get(), SrcTexture, DestTexture, RTVHandle);
-
-			D3D12DynamicRHI->RHITransitionResource(ExecutingCmdList, OutputTexture, D3D12_RESOURCE_STATE_PRESENT, D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES);
 		}
 	});
+	RHICmdList.Transition(FRHITransitionInfo(OutputTexture, ERHIAccess::RTV, ERHIAccess::Present));
 
 	return true;
 }
