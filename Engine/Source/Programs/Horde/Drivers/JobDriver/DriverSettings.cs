@@ -1,5 +1,6 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
+using HordeCommon.Rpc.Tasks;
 using JobDriver.Execution;
 using JobDriver.Utility;
 
@@ -14,6 +15,11 @@ namespace JobDriver
 		/// The executor to use for jobs
 		/// </summary>
 		public string Executor { get; set; } = WorkspaceExecutor.Name;
+		
+		/// <summary>
+		/// Whether to use Wine for executing the job. This normally is configured via <see cref="RpcJobOptions"/>
+		/// </summary>
+		public bool UseWine { get; set; } = false;
 
 		/// <summary>
 		/// Settings for the local executor
