@@ -41,6 +41,10 @@
 					"group": "Cook_Profile_TargetPlatforms"
 				},
 				{
+					"name": "Horde TemplateName",
+					"group": "Horde TemplateName"
+				},
+				{
 					"name": "Horde JobName",
 					"group": "Horde_JobName"
 				},
