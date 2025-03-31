@@ -5,6 +5,7 @@
 #include "Math/NumericLimits.h"
 #include "Misc/Build.h"
 #include "Trace/Config.h"
+#include "Containers/StringFwd.h"
 
 ////////////////////////////////////////////////////////////////////////////////
 #if !defined(UE_CALLSTACK_TRACE_ENABLED)
@@ -36,6 +37,15 @@ void CallstackTrace_Create(class FMalloc* Malloc);
  * Initializes callstack tracing. On some platforms this has to be delayed due to initialization order.
  */
 void CallstackTrace_Initialize();
+
+/**
+ * Filter modules that should be considered for callstack tracing. Only used on
+ * platforms that supports custom stack walking. See platform implementations for
+ * details.
+ * @param ModuleName Name of the module to be filtered
+ * @return True if module should ignored for stack walking, false otherwise
+ */
+bool CallstackTrace_FilterModule(FStringView ModuleName);
 
 /**
  * Capture the current callstack, and trace the definition if it has not already been encountered. The returned value

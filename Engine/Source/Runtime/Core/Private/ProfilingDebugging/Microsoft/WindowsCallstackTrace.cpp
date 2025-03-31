@@ -271,11 +271,10 @@ void FBacktracer::AddModule(UPTRINT ModuleBase, const TCHAR* Name)
 	const auto* NtHeader = (IMAGE_NT_HEADERS*)(ModuleBase + DosHeader->e_lfanew);
 	const IMAGE_FILE_HEADER* FileHeader = &(NtHeader->FileHeader);
 
-	if(!GFullBacktraces)
+	if (!GFullBacktraces)
 	{
-		int32 NameLen = FCString::Strlen(Name);
-		if (!(NameLen > 4 && FCString::Strcmp(Name + NameLen - 4, TEXT(".exe")) == 0) && // we want always load an .exe file
-			(FCString::Strfind(Name, TEXT("Binaries")) == nullptr || FCString::Strfind(Name, TEXT("ThirdParty")) != nullptr))
+		FStringView NameView(Name);
+		if (!NameView.EndsWith(TEXTVIEW(".exe")) && CallstackTrace_FilterModule(NameView))
 		{
 			return;
 		}
@@ -880,6 +879,14 @@ void CallstackTrace_InitializeInternal()
 	Modules_Initialize();
 	GModulesAreInitialized = true;
 }
+
+////////////////////////////////////////////////////////////////////////////////
+#if PLATFORM_WINDOWS
+bool CallstackTrace_FilterModule(FStringView ModuleName)
+{
+	return !ModuleName.Contains(TEXTVIEW("Binaries")) && ModuleName.Contains(TEXTVIEW("ThirdParty"));
+}
+#endif
 
 ////////////////////////////////////////////////////////////////////////////////
 uint32 CallstackTrace_GetCurrentId()
