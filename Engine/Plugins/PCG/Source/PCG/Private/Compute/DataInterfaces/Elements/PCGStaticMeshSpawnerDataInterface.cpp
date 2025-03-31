@@ -356,34 +356,12 @@ bool UPCGStaticMeshSpawnerDataProvider::PrepareForExecute_GameThread(UPCGDataBin
 	{
 		CreatePrimitiveDescriptors(Context, InBinding);
 
-		for (const FPCGProceduralISMComponentDescriptor& PrimitiveDescriptor : PrimitiveDescriptors)
-		{
-			UE_LOG(LogPCG, Verbose, TEXT("Request '%s' to load."), *PrimitiveDescriptor.StaticMesh.ToString());
-
-			PrimitiveDescriptor.StaticMesh.LoadAsync({});
-		}
-
 		bPrimitiveDescriptorsCreated = true;
 
 		if (Context->AsyncState.ShouldStop())
 		{
 			return false;
 		}
-	}
-
-	if (!bStaticMeshesLoaded)
-	{
-		for (const FPCGProceduralISMComponentDescriptor& PrimitiveDescriptor : PrimitiveDescriptors)
-		{
-			if (PrimitiveDescriptor.StaticMesh.IsPending())
-			{
-				UE_LOG(LogPCG, Verbose, TEXT("Waiting for '%s' to load."), *PrimitiveDescriptor.StaticMesh.ToString());
-
-				return false;
-			}
-		}
-
-		bStaticMeshesLoaded = true;
 	}
 
 	if (!bPrimitivesSetUp)
@@ -454,9 +432,7 @@ void UPCGStaticMeshSpawnerDataProvider::Reset()
 	PrimitiveDescriptors.Empty();
 	CustomFloatCount = 0;
 	bPrimitivesSetUp = false;
-	NumPrimitivesProcessed = 0;
 	NumPrimitivesSetup = 0;
-	bStaticMeshesLoaded = false;
 
 	Super::Reset();
 }
@@ -586,12 +562,21 @@ void UPCGStaticMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext* 
 				break;
 			}
 
+			UStaticMesh* StaticMesh = Cast<UStaticMesh>(FSoftObjectPath(MeshPathString).TryLoad());
+			if (!StaticMesh)
+			{
+				PCG_KERNEL_VALIDATION_ERR(InContext, Settings,
+					FText::Format(PCGStaticMeshSpawnerDataInterface::CouldNotLoadStaticMeshFormat, FText::FromString(MeshPathString)));
+
+				continue;
+			}
+
 			FPCGProceduralISMComponentDescriptor Descriptor;
 			Descriptor = SelectorByAttribute->TemplateDescriptor;
 			Descriptor.NumInstances = StringKeyAndInstanceCount.Value;
 			Descriptor.LocalBounds = LocalBounds;
 			Descriptor.NumCustomFloats = CustomFloatCount;
-			Descriptor.StaticMesh = FSoftObjectPath(MeshPathString);
+			Descriptor.StaticMesh = StaticMesh;
 
 			// Sanity check instance count.
 			if (!ensure(Descriptor.NumInstances <= TotalInputPointCount))
@@ -601,6 +586,11 @@ void UPCGStaticMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext* 
 
 			PrimitiveStringKeys.Add(StringKeyAndInstanceCount.Key);
 			PrimitiveDescriptors.Add(MoveTemp(Descriptor));
+
+			if (Settings->bApplyMeshBoundsToPoints)
+			{
+				PrimitiveMeshBounds.Add(Descriptor.StaticMesh->GetBoundingBox());
+			}
 		}
 
 		PrimitiveSelectionCDF.SetNumZeroed(PrimitiveDescriptors.Num());
@@ -645,7 +635,7 @@ void UPCGStaticMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext* 
 				break;
 			}
 
-			if (!Entry.Descriptor.StaticMesh.IsNull())
+			if (UStaticMesh* StaticMesh = Entry.Descriptor.StaticMesh.LoadSynchronous())
 			{
 				const float Weight = float(Entry.Weight) / TotalWeight;
 				CumulativeWeight += Weight;
@@ -656,7 +646,7 @@ void UPCGStaticMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext* 
 				Descriptor = Entry.Descriptor;
 				Descriptor.LocalBounds = LocalBounds;
 				Descriptor.NumCustomFloats = CustomFloatCount;
-				Descriptor.StaticMesh = Entry.Descriptor.StaticMesh;
+				Descriptor.StaticMesh = StaticMesh;
 
 				int32 InstanceCount = FMath::CeilToInt(TotalInputPointCount * Weight);
 
@@ -678,6 +668,11 @@ void UPCGStaticMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext* 
 				Descriptor.NumInstances = FMath::Min(InstanceCount, TotalInputPointCount);
 
 				PrimitiveDescriptors.Add(MoveTemp(Descriptor));
+
+				if (Settings->bApplyMeshBoundsToPoints)
+				{
+					PrimitiveMeshBounds.Add(Descriptor.StaticMesh->GetBoundingBox());
+				}
 			}
 			else
 			{
@@ -710,6 +705,7 @@ void UPCGStaticMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext* 
 	Primitives.SelectionCDF = PrimitiveSelectionCDF;
 	Primitives.PrimitiveStringKeys = PrimitiveStringKeys;
 	Primitives.PrimitiveMeshBounds = PrimitiveMeshBounds;
+	Primitives.NumInstancesAllPrimitives = static_cast<uint32>(TotalInstanceCount);
 
 	// Useful for debugging instance counts.
 	//UE_LOG(LogPCG, Log, TEXT("Input points %d, total instance count %d (+ %.2f%%)"), TotalInputPointCount, Primitives.NumInstancesAllPrimitives, (float(Primitives.NumInstancesAllPrimitives - TotalInputPointCount) / TotalInputPointCount) * 100.0f);
@@ -731,11 +727,9 @@ bool UPCGStaticMeshSpawnerDataProvider::SetupPrimitives(FPCGContext* InContext, 
 		return true;
 	}
 
-	Primitives->NumInstancesAllPrimitives = 0;
-
-	while (NumPrimitivesProcessed < PrimitiveDescriptors.Num())
+	while (NumPrimitivesSetup < PrimitiveDescriptors.Num())
 	{
-		const FPCGProceduralISMComponentDescriptor& Desc = PrimitiveDescriptors[NumPrimitivesProcessed];
+		const FPCGProceduralISMComponentDescriptor& Desc = PrimitiveDescriptors[NumPrimitivesSetup];
 
 		FPCGProceduralISMCBuilderParameters Params;
 		Params.Descriptor = Desc;
@@ -743,28 +737,17 @@ bool UPCGStaticMeshSpawnerDataProvider::SetupPrimitives(FPCGContext* InContext, 
 
 		UPCGManagedProceduralISMComponent* MISMC = PCGManagedProceduralISMComponent::GetOrCreateManagedProceduralISMC(TargetActor, InContext->SourceComponent.Get(), Settings->UID, Params);
 
-		if (MISMC)
-		{
-			MISMC->SetCrc(InContext->DependenciesCrc);
+		check(MISMC);
+		MISMC->SetCrc(InContext->DependenciesCrc);
 
-			// Don't bother registering the resource change as we're transient anyway.
-			//InContext->TouchedResources.Emplace(MISMC);
+		// Don't bother registering the resource change as we're transient anyway.
+		//InContext->TouchedResources.Emplace(MISMC);
 
-			Primitives->Primitives.Add(MISMC->GetComponent());
+		Primitives->Primitives.Add(MISMC->GetComponent());
 
-			if (Settings->bApplyMeshBoundsToPoints)
-			{
-				PrimitiveMeshBounds.Add(Desc.StaticMesh->GetBoundingBox());
-			}
+		++NumPrimitivesSetup;
 
-			Primitives->NumInstancesAllPrimitives += Desc.NumInstances;
-
-			++NumPrimitivesSetup;
-		}
-
-		++NumPrimitivesProcessed;
-
-		if (NumPrimitivesProcessed < PrimitiveDescriptors.Num() && InContext->AsyncState.ShouldStop())
+		if (NumPrimitivesSetup < PrimitiveDescriptors.Num() && InContext->AsyncState.ShouldStop())
 		{
 			return false;
 		}
