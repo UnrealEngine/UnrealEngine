@@ -676,7 +676,6 @@ FS3Response FS3Client::FS3Request::Perform(EMethod Method, const ANSICHAR* Url, 
 	}
 	else if (Method == EMethod::Put)
 	{
-		curl_easy_setopt(Curl, CURLOPT_PUT, 1L);
 		curl_easy_setopt(Curl, CURLOPT_UPLOAD, 1L);
 		curl_easy_setopt(Curl, CURLOPT_INFILESIZE, ContentLength);
 		curl_easy_setopt(Curl, CURLOPT_READDATA, this);

@@ -1219,9 +1219,9 @@ void FCurlHttpRequest::FinishRequest()
 			// If content length wasn't received through response header 
 			if (Response->ContentLength == 0)
 			{
-				double ContentLengthDownload = 0.0;
+				curl_off_t ContentLengthDownload = 0;
 				if (CVarHttpCurlReadContentLengthWhenFinish.GetValueOnAnyThread() && 
-					CURLE_OK == curl_easy_getinfo(EasyHandle, CURLINFO_CONTENT_LENGTH_DOWNLOAD, &ContentLengthDownload) && 
+					CURLE_OK == curl_easy_getinfo(EasyHandle, CURLINFO_CONTENT_LENGTH_DOWNLOAD_T, &ContentLengthDownload) && 
 					ContentLengthDownload > 0.0)
 				{
 					Response->ContentLength = static_cast< uint64 >(ContentLengthDownload);
