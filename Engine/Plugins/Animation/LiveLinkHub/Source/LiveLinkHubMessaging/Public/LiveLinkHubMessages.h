@@ -122,11 +122,11 @@ struct LIVELINKHUBMESSAGING_API FLiveLinkHubTimecodeSettings
 
 	/** The number of frame to keep in memory. The provider will not be synchronized until the buffer is full at least once. */
 	UPROPERTY(config, EditAnywhere, Category = "Timecode", meta = (ClampMin = "2", UIMin = "2", ClampMax = "10", UIMax = "10"))
-	int32 BufferSize;
+	int32 BufferSize = 2;
 
 	/** How timecode should be evaluated. */
 	UPROPERTY(config, EditAnywhere, Category = "Timecode")
-	ELiveLinkTimecodeProviderEvaluationType EvaluationType;
+	ELiveLinkTimecodeProviderEvaluationType EvaluationType = ELiveLinkTimecodeProviderEvaluationType::Lerp;
 
 	/** Assign the settings to a new timecode provider and override the current engine settings. */
 	void AssignTimecodeSettingsAsProviderToEngine() const;
