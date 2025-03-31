@@ -9,6 +9,7 @@
 #include "GeometryCollectionMaterialInterfaceNodes.generated.h"
 
 class UMaterialInterface;
+class UTexture2D;
 
 /**
 * Make a array from a user defined list of material objects
@@ -213,6 +214,38 @@ private:
 public:
 	FAssignMaterialInterfaceToCollectionDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
 };
+
+
+/**
+ * Duplicate the given material and replace the target texture with the override texture on the newly-created material
+ */
+USTRUCT(Meta = (MeshResizing, Experimental))
+struct FMaterialInterfaceTextureOverrideDataflowNode : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FMaterialInterfaceTextureOverrideDataflowNode, "MaterialInterfaceTextureOverride", "Materials", "Material Texture Override")
+
+public:
+
+	FMaterialInterfaceTextureOverrideDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+
+private:
+
+	UPROPERTY(meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "Material"))
+	TObjectPtr<UMaterialInterface> Material;
+
+	UPROPERTY(EditAnywhere, Category = "Override")
+	TObjectPtr<const UTexture2D> TargetTexture;
+
+	UPROPERTY(EditAnywhere, Category = "Override")
+	TObjectPtr<UTexture2D> OverrideTexture;
+
+	//~ Begin FDataflowNode interface
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+	//~ End FDataflowNode interface
+};
+
+
 
 namespace UE::Dataflow
 {

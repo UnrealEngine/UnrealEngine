@@ -9,6 +9,7 @@ namespace UE::Dataflow
 	void RegisterTextureAssetNodes()
 	{
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowTextureTerminalNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowTextureToImageNode);
 	}
 }
 
@@ -69,5 +70,45 @@ void FDataflowTextureTerminalNode::SetAssetValue(TObjectPtr<UObject> Asset, UE::
 		{
 			DataflowTextureAssetNodes::Private::UpdateTexture2DFromImage(*AssetToSet, InImage.GetImage());
 		}
+	}
+}
+
+
+FDataflowTextureToImageNode::FDataflowTextureToImageNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterInputConnection(&TextureAsset);
+	RegisterOutputConnection(&Image);
+}
+
+void FDataflowTextureToImageNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	if (Out->IsA(&Image))
+	{
+		if (const TObjectPtr<const UTexture2D> InTextureAsset = GetValue(Context, &TextureAsset))
+		{
+			if (const FSharedImageConstRef CpuCopy = InTextureAsset->GetCPUCopy())
+			{
+				FImage TempImage;
+				CpuCopy->CopyTo(TempImage, ERawImageFormat::RGBA32F, EGammaSpace::Linear);
+				const TArrayView64<FVector4f> Buffer = { (FVector4f*)TempImage.AsRGBA32F().GetData(), TempImage.AsRGBA32F().Num() };
+
+				FDataflowImage OutImage;
+				OutImage.CreateRGBA32F(CpuCopy->GetWidth(), CpuCopy->GetHeight());
+				OutImage.CopyRGBAPixels(Buffer);
+
+				SetValue(Context, OutImage, &Image);
+				return;
+			}
+			else
+			{
+				// TODO: Find out if we can get access to GPU textures somehow
+
+				Context.Warning(TEXT("Input texture asset not available on the CPU"), this, Out);
+			}
+		}
+
+		FDataflowImage EmptyImage;
+		SetValue(Context, EmptyImage, &Image);
 	}
 }

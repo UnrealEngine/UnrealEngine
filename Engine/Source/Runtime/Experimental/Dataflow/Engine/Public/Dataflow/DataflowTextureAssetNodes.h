@@ -32,6 +32,34 @@ public:
 	FDataflowTextureTerminalNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
 };
 
+
+/**
+* Import a texture asset as an image. Texture must have CPU availability.
+*/
+USTRUCT(Meta = (Experimental))
+struct FDataflowTextureToImageNode : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FDataflowTextureToImageNode, "TextureToImage", "Image", "Texture Image")
+
+public:
+
+	FDataflowTextureToImageNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+
+private:
+
+	UPROPERTY(EditAnywhere, Category = "Texture", meta = (DataflowInput))
+	TObjectPtr<UTexture2D> TextureAsset = nullptr;
+
+	UPROPERTY(meta = (DataflowOutput))
+	FDataflowImage Image;
+
+	//~ Begin FDataflowNode interface
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+	//~ End FDataflowNode interface
+};
+
+
 namespace UE::Dataflow
 {
 	void RegisterTextureAssetNodes();

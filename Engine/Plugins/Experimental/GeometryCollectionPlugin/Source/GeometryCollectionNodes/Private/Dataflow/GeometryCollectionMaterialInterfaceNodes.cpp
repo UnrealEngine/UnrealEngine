@@ -3,9 +3,13 @@
 #include "Dataflow/GeometryCollectionMaterialInterfaceNodes.h"
 #include "Dataflow/DataflowCore.h"
 #include "Dataflow/DataflowObject.h"
+#include "Dataflow/DataflowObjectInterface.h"
 #include "GeometryCollection/GeometryCollection.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialInstanceConstant.h"
+#include "Engine/Texture2D.h"
 
 namespace UE::Dataflow
 {
@@ -18,6 +22,7 @@ namespace UE::Dataflow
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FSetIntoMaterialInterfaceArrayDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FAddToMaterialInterfaceArrayDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FAssignMaterialInterfaceToCollectionDataflowNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMaterialInterfaceTextureOverrideDataflowNode);
 
 		DATAFLOW_NODE_REGISTER_GETTER_FOR_ASSET(UMaterialInterface, FGetMaterialInterfaceAssetDataflowNode);
 	}
@@ -325,3 +330,72 @@ void FAssignMaterialInterfaceToCollectionDataflowNode::Evaluate(UE::Dataflow::FC
 		SetValue(Context, InMaterialIndex, &MaterialIndex);
 	}
 }
+
+
+FMaterialInterfaceTextureOverrideDataflowNode::FMaterialInterfaceTextureOverrideDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterInputConnection(&Material);
+	RegisterOutputConnection(&Material, &Material);
+}
+
+void FMaterialInterfaceTextureOverrideDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+#if WITH_EDITOR
+	if (Out->IsA(&Material) && TargetTexture && OverrideTexture)
+	{
+		if (TObjectPtr<const UMaterialInterface> SourceMaterial = GetValue<TObjectPtr<UMaterialInterface>>(Context, &Material))
+		{
+			while (const UMaterialInstanceDynamic* const InMID = Cast<const UMaterialInstanceDynamic>(SourceMaterial))
+			{
+				SourceMaterial = InMID->Parent;
+			}
+
+			if (const UMaterialInstanceConstant* const SourceMIC = Cast<const UMaterialInstanceConstant>(SourceMaterial))
+			{
+				if (UMaterialInstanceConstant* const DuplicateMaterial = DuplicateObject<UMaterialInstanceConstant>(SourceMIC, nullptr))
+				{				
+					for (FTextureParameterValue& Param : DuplicateMaterial->TextureParameterValues)
+					{
+						if (Param.ParameterValue == TargetTexture)
+						{
+							DuplicateMaterial->SetTextureParameterValueEditorOnly(Param.ParameterInfo, OverrideTexture);
+						}
+					}
+
+					if (const TObjectPtr<UMaterialInterface> OutMI = CastChecked<UMaterialInterface>(DuplicateMaterial))		// should be a straightforward upcast
+					{
+						// TODO: Make a MaterialTerminalNode so we can also save this out as an asset
+
+						SetValue(Context, OutMI, &Material);
+						return;
+					}
+				}
+				else
+				{
+					Context.Warning(TEXT("Error creating duplicate material"), this, Out);
+				}
+			}
+			else
+			{
+				// TODO: handle non-UMaterialInstanceConstant materials
+
+				Context.Warning(TEXT("Input material is not a UMaterialInstanceConstant"), this, Out);
+			}
+		}
+		else
+		{
+			Context.Warning(TEXT("Input material or its parent is not UMaterialInstanceConstant"), this, Out);
+		}
+	}
+#else	// WITH_EDITOR
+
+	// TODO: Do something sensible for non-editor execution
+
+	Context.Error(TEXT("FMaterialInterfaceTextureOverrideDataflowNode is only available in Editor"), this, Out);
+
+#endif	// WITH_EDITOR
+
+	SafeForwardInput(Context, &Material, &Material);
+}
+

@@ -544,6 +544,14 @@ void FDuplicateMeshUVChannelNode::Evaluate(UE::Dataflow::FContext& Context, cons
 					SetValue(Context, NewUVLayerIndex, &NewUVChannel);
 					return;
 				}
+				else
+				{
+					Context.Warning(TEXT("Invalid Source UV Channel or the Mesh does not have an AttributeSet"), this, Out);
+				}
+			}
+			else
+			{
+				Context.Warning(TEXT("Mesh is missing DynamicMesh object"), this, Out);
 			}
 		}
 	}

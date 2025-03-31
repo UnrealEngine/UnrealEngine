@@ -10,6 +10,7 @@
 #include "MeshResizing/UVUnwrapNode.h"
 #include "MeshResizing/UVMeshTransformNode.h"
 #include "MeshResizing/AlignUVMeshNode.h"
+#include "MeshResizing/MeshResizingTextureNodes.h"
 
 namespace UE::MeshResizing
 {
@@ -31,6 +32,7 @@ namespace UE::MeshResizing
 			RegisterUVUnwrapNodes();
 			RegisterUVMeshTransformNodes();
 			RegisterAlignUVMeshNodes();
+			RegisterTextureNodes();
 
 			DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMeshWarpNode);
 			DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FGenerateRBFResizingWeightsNode);

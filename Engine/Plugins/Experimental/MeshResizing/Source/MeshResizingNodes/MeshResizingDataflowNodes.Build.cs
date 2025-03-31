@@ -29,7 +29,8 @@ public class MeshResizingDataflowNodes : ModuleRules
 				"GeometryFramework",
 				"MeshConversionEngineTypes",
 				"MeshResizingCore",
-				"DynamicMesh"
+				"DynamicMesh",
+				"ImageCore"
 			}
 			);
 
