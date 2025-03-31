@@ -485,18 +485,17 @@ public:
 		}
 	}
 
-	/** Get the currently selected client, or an invalid optional when nothing is selected. */
-	TOptional<FLiveLinkHubClientId> GetSelectedClient() const
+	/** Get the currently selected clients. */
+	TArray<FLiveLinkHubClientId> GetSelectedClients() const
 	{
-		TOptional<FLiveLinkHubClientId> ClientId;
+		TArray<FLiveLinkHubClientId> ClientIds;
 
 		TArray<FClientTreeItemPtr> SelectedClients = TreeView->GetSelectedItems();
-		if (SelectedClients.Num())
-		{
-			ClientId = SelectedClients[0]->ClientId;
-		}
+		Algo::TransformIf(SelectedClients, ClientIds, 
+			[](const FClientTreeItemPtr& ClientPtr) { return ClientPtr.IsValid(); },
+			[](const FClientTreeItemPtr& ClientPtr) { return ClientPtr->ClientId; });
 
-		return ClientId;
+		return ClientIds;
 	}
 
 private:
@@ -572,9 +571,9 @@ private:
     {
 		if (InKeyEvent.GetKey() == EKeys::Delete || InKeyEvent.GetKey() == EKeys::BackSpace)
     	{
-			if (TOptional<FLiveLinkHubClientId> Id = GetSelectedClient())
+			for (const FLiveLinkHubClientId& ClientId : GetSelectedClients())
 			{
-				OnRemoveClientFromSessionDelegate.ExecuteIfBound(*Id);
+				OnRemoveClientFromSessionDelegate.ExecuteIfBound(ClientId);
 			}
     		return FReply::Handled();
     	}
@@ -585,9 +584,9 @@ private:
 	/** Remove the selected client from the list. This will stop all livelink messages from being transmitted to it. */
 	void RemoveSelectedClient() const
 	{
-		if (TOptional<FLiveLinkHubClientId> Id = GetSelectedClient())
+		for (const FLiveLinkHubClientId& ClientId : GetSelectedClients())
 		{
-			OnRemoveClientFromSessionDelegate.ExecuteIfBound(*Id);
+			OnRemoveClientFromSessionDelegate.ExecuteIfBound(ClientId);
 		}
 	}
 

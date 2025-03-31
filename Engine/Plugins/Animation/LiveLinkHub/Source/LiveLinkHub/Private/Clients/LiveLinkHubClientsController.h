@@ -94,12 +94,11 @@ private:
 				// fallthrough
 			case ILiveLinkHubClientsModel::EClientEventType::Modified:
 			{
-				if (TOptional<FLiveLinkHubClientId> SelectedClient = ClientsView->GetSelectedClient())
+				TArray<FLiveLinkHubClientId> ClientIds = ClientsView->GetSelectedClients();
+
+				if (ClientIds.Num())
 				{
-					if (ClientIdentifier == *SelectedClient)
-					{
-						UpdateClientDetails(ClientIdentifier);
-					}
+					UpdateClientDetails(ClientIds[ClientIds.Num() - 1]);
 				}
 				break;
 			}
@@ -125,6 +124,8 @@ private:
 	{
 		if (TOptional<FLiveLinkHubUEClientInfo> ClientInfo = ClientsModel->GetClientInfo(Client))
 		{
+			DisplayedClientId = Client;
+
 			UEClientInfo->InitializeAs<FLiveLinkHubUEClientInfo>(*ClientInfo);
 			if (StructDetailsView)
 			{
@@ -155,11 +156,11 @@ private:
 		{
 			if (TSharedPtr<ILiveLinkHubSession> CurrentSession = SessionManager->GetCurrentSession())
 			{
-				if (TOptional<FLiveLinkHubClientId> SelectedClient = ClientsView->GetSelectedClient())
+				if (Client == DisplayedClientId)
 				{
-					// Clear client details if it was selected.
-					if (Client == *SelectedClient)
+					if (UEClientInfo)
 					{
+						// Clear client details if it was selected.
 						UEClientInfo->Reset();
 						StructDetailsView->SetStructureData(nullptr);
 					}
@@ -177,6 +178,8 @@ private:
 	TSharedPtr<ILiveLinkHubClientsModel> ClientsModel;
 	/** Holds a struct representing information about the currently selected client. */
 	TSharedPtr<TStructOnScope<FLiveLinkHubUEClientInfo>> UEClientInfo;
+	/** ID of the client displayed in the panel. */
+	FLiveLinkHubClientId DisplayedClientId;
 	/** Holds the details view created with the property editor module. */
 	TSharedPtr<IStructureDetailsView> StructDetailsView;
 	/** Delegate called when one of the connection's info has changed. */
