@@ -6,6 +6,7 @@
 #include "ChaosVDEngine.h"
 #include "ChaosVDModule.h"
 #include "ChaosVDRecordingDetails.h"
+#include "ChaosVDSettingsManager.h"
 #include "ChaosVDStyle.h"
 #include "ChaosVisualDebugger/ChaosVisualDebuggerTrace.h"
 #include "Editor.h"
@@ -20,6 +21,7 @@
 #include "Chaos/ChaosVDEngineEditorBridge.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Misc/ScopedSlowTask.h"
+#include "Settings/ChaosVDGeneralSettings.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/SChaosVDMainTab.h"
@@ -29,6 +31,7 @@
 
 #define LOCTEXT_NAMESPACE "ChaosVisualDebugger"
 
+class UChaosVDGeneralSettings;
 const FName SChaosVDRecordingControls::RecordingControlsToolbarName = FName("ChaosVD.MainToolBar.RecordingControls");
 
 void SChaosVDRecordingControls::Construct(const FArguments& InArgs, const TSharedRef<SChaosVDMainTab>& InMainTabSharedRef)
@@ -594,6 +597,17 @@ void SChaosVDRecordingControls::SetSessionRecordingState(bool bIsRecording, ECha
 	{
 		TArray<FString, TInlineAllocator<1>> RecordingArgs;
 
+		int32 RemainingRetries = 4;
+
+		if (UChaosVDGeneralSettings* Settings = FChaosVDSettingsManager::Get().GetSettingsObject<UChaosVDGeneralSettings>())
+		{
+			RemainingRetries = Settings->MaxConnectionRetries;
+		}
+		else
+		{
+			UE_LOG(LogChaosVDEditor, Warning, TEXT("Failed to obtain setting object. Setting the retries attempts to connect to a session to 4 as a fallback."))
+		}
+
 		if (RecordingMode == EChaosVDRecordingMode::Live)
 		{
 			FChaosVDStartRecordingCommandMessage RecordingParams;
@@ -611,10 +625,10 @@ void SChaosVDRecordingControls::SetSessionRecordingState(bool bIsRecording, ECha
 
 			// Once the start recording command is issue, we can try to connect to the created session (if everything went well).
 			// If it didn't go well, this will take care of update the UI to notify the user
-			constexpr int32 RemainingRetries = 4;
-			ExecuteAsyncConnectionAttemptTaskWithRetry(RemainingRetries, [WeakThis = AsWeak(), SessionInfoAsWeak = SessionInfoRef.ToWeakPtr()]()
+			ExecuteAsyncConnectionAttemptTaskWithRetry(RemainingRetries, [WeakThis = AsWeak(), SessionInstanceId = SessionInfoRef->InstanceId]()
 			{
-				TSharedPtr<FChaosVDSessionInfo> SessionInfoPtr = SessionInfoAsWeak.Pin();
+				TSharedPtr<FChaosVDRemoteSessionsManager> RemoteSessionManagerPtr = FChaosVDEngineEditorBridge::Get().GetRemoteSessionsManager();
+				TSharedPtr<FChaosVDSessionInfo> SessionInfoPtr = RemoteSessionManagerPtr ? RemoteSessionManagerPtr->GetSessionInfo(SessionInstanceId).Pin() : nullptr;
 
 				if (!SessionInfoPtr)
 				{
@@ -640,7 +654,6 @@ void SChaosVDRecordingControls::SetSessionRecordingState(bool bIsRecording, ECha
 
 			// Once the start recording command is issued, we need to check if the recording started, which might take a few frames.
 			// This will take care of retrying, waiting and update the UI to notify the user if needed.
-			constexpr int32 RemainingRetries = 4;
 			ExecuteAsyncConnectionAttemptTaskWithRetry(RemainingRetries, [WeakThis = AsWeak()]()
 			{
 				TSharedPtr<SChaosVDRecordingControls> Controls = StaticCastSharedPtr<SChaosVDRecordingControls>(WeakThis.Pin());
