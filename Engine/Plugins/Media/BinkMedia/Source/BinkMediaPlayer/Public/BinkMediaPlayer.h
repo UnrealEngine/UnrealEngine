@@ -202,6 +202,15 @@ public:
 	bool IsStopped() const;
 
 	/**
+	 * Checks whether playback is "GoTo'ing".
+	 *
+	 * @return true if playback is gotoing, false otherwise.
+	 * @see IsPaused, IsPlaying, Stop
+	 */
+	UFUNCTION(BlueprintCallable, Category="Media|BinkMediaPlayer")
+	bool IsGotoing() const;
+
+	/**
 	 * Opens the specified media URL.
 	 *
 	 * @param NewUrl The URL to open.

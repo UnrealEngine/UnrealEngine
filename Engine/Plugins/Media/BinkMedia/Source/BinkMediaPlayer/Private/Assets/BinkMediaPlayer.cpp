@@ -168,6 +168,17 @@ bool UBinkMediaPlayer::IsPlaying() const
     return false;
 }
 
+bool UBinkMediaPlayer::IsGotoing() const
+{
+	if (bnk)
+	{
+		BINKPLUGININFO bpinfo = {};
+		BinkPluginInfo(bnk, &bpinfo);
+		return bpinfo.PlaybackState == 2;
+	}
+	return false;
+}
+
 bool UBinkMediaPlayer::OpenUrl( const FString& NewUrl ) 
 {
 	if (NewUrl.IsEmpty()) 
@@ -497,7 +508,7 @@ void UBinkMediaPlayer::HandleMediaPlayerMediaOpened( FString OpenedUrl )
 void UBinkMediaPlayer::Tick(float DeltaTime) 
 {
 	// Check for if we should issue the reached end event
-	if (bnk && !reached_end && !IsPlaying() && !IsPaused() && !IsLooping()) 
+	if (bnk && !reached_end && !IsPlaying() && !IsGotoing() && !IsPaused() && !IsLooping()) 
 	{
 		OnMediaReachedEnd.Broadcast();
 		reached_end = true;
