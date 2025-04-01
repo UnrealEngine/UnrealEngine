@@ -898,7 +898,7 @@ namespace UE::Sanitizer::RaceDetector::Platform {
 		UPTRINT TotalAddressSpace = (UPTRINT)si.lpMaximumApplicationAddress - (UPTRINT)si.lpMinimumApplicationAddress;
 
 		// Reserve 7/8 of the space for the shadow so that we leave the application with 1/8 of the total address space
-		ShadowSize = 7 * (TotalAddressSpace >> 3);
+		ShadowSize = Align(7 * (TotalAddressSpace >> 3), PageSize);
 
 		// Because page faults are super slow when attached with a debugger
 		// we're going to use a bitmap view where each 4KB page of the shadow bitmap
