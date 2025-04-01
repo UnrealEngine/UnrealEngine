@@ -315,7 +315,8 @@ TSharedPtr<FUbaHordeMetaClient::HordeMachinePromise, ESPMode::ThreadSafe> FUbaHo
 			Info.Port = PortNumber;
 			FString::ToHexBlob(NonceString, Info.Nonce, HORDE_NONCE_SIZE);
 
-			FString HordeMachineSummary = FString::Printf(TEXT("UBA Horde machine assigned (%s) on '%s' [%s:%u]"), *OsFamily, *ClusterId, *Info.GetConnectionAddress(), (uint32)Info.GetConnectionPort().Port);
+			TStringBuilder<512> HordeMachineSummary;
+			HordeMachineSummary.Appendf(TEXT("UBA Horde machine assigned (%s) on '%s' [%s:%u]"), *OsFamily, *ClusterId, *Info.GetConnectionAddress(), (uint32)Info.GetConnectionPort().Port);
 
 #if WITH_SSL
 			if (TSharedPtr<FJsonValue> EncryptionValue = OutJson->AsObject()->TryGetField(TEXT("encryption")))
@@ -328,16 +329,16 @@ TSharedPtr<FUbaHordeMetaClient::HordeMachinePromise, ESPMode::ThreadSafe> FUbaHo
 						FString KeyString = KeyValue ? KeyValue->AsString() : FString();
 						if (KeyString.IsEmpty())
 						{
-							HordeMachineSummary += TEXT(" [AES key missing]");
+							HordeMachineSummary << TEXT(" [AES key missing]");
 						}
 						else if (KeyString.Len() != sizeof(Info.Key) * 2)
 						{
-							HordeMachineSummary += TEXT(" [AES key corrupted]");
+							HordeMachineSummary << TEXT(" [AES key corrupted]");
 						}
 						else
 						{
 							FString::ToHexBlob(KeyString, Info.Key, sizeof(Info.Key));
-							HordeMachineSummary += TEXT(" [AES key received]");
+							HordeMachineSummary << TEXT(" [AES key received]");
 						}
 					}
 				}
@@ -346,10 +347,11 @@ TSharedPtr<FUbaHordeMetaClient::HordeMachinePromise, ESPMode::ThreadSafe> FUbaHo
 
 			if (TSharedPtr<FJsonValue> LeaseIdValue = OutJson->AsObject()->TryGetField(TEXT("leaseId")))
 			{
-				HordeMachineSummary += FString::Format(TEXT(": {0}lease/{1}"), { this->ServerUrl, LeaseIdValue->AsString() });
+				Info.LeaseLink = FString::Format(TEXT("{0}lease/{1}"), { this->ServerUrl, LeaseIdValue->AsString() });
+				HordeMachineSummary << TEXT(": ") << Info.LeaseLink;
 			}
 
-			UE_LOG(LogUbaHorde, Display, TEXT("%s"), *HordeMachineSummary);
+			UE_LOG(LogUbaHorde, Display, TEXT("%s"), HordeMachineSummary.ToString());
 		});
 
 	Request->ProcessRequest();

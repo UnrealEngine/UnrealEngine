@@ -47,6 +47,7 @@ struct FHordeRemoteMachineInfo
 	uint8 Key[HORDE_KEY_SIZE] = {};
 	TArray<uint8> CertificateData; // X.509 certificate for SSL connections in Pkcs12 format.
 	bool bRunsWindowOS = false;
+	FString LeaseLink;
 
 	static constexpr uint16 UbaPort = 7001;
 	static constexpr uint16 UbaProxyPort = 7002;
