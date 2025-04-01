@@ -308,4 +308,17 @@ protected:
 	 * If not supported references to the asset are going to be nulled in unpacked assets
 	 */
 	virtual bool IsAssetSupported(UObject* InObject) const;
+
+private:
+
+	/**
+	 * Gather dependencies of the generated assets so they can be unpacked in the target folder of the pipeline.
+	 * Dependencies are added as metadata in InGeneratedAssets to be unpacked later
+	 */
+	void CollectCommonDependencies(FMetaHumanCharacterGeneratedAssets& InGeneratedAssets, TNotNull<UObject*> InOuterForGeneratedAssets) const;
+
+	/**
+	 * Remove LODs if specified by the pipeline
+	 */
+	void RemoveLODsIfNeeded(FMetaHumanCharacterGeneratedAssets& InGeneratedAssets) const;
 };

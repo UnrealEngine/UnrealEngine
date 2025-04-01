@@ -45,6 +45,46 @@ extern UNREALED_API UEditorEngine* GEditor;
 
 #define LOCTEXT_NAMESPACE "MetaHumanDefaultEditorPipelineBase"
 
+namespace UE::MetaHuman::Private
+{
+	static constexpr TStaticArray<EFaceTextureType, 6> GetAnimatedMapTypes()
+	{
+		constexpr TStaticArray<EFaceTextureType, 6> AnimatedMapTypes =
+		{
+			EFaceTextureType::Basecolor_Animated_CM1,
+			EFaceTextureType::Basecolor_Animated_CM2,
+			EFaceTextureType::Basecolor_Animated_CM3,
+
+			EFaceTextureType::Normal_Animated_WM1,
+			EFaceTextureType::Normal_Animated_WM2,
+			EFaceTextureType::Normal_Animated_WM3,
+		};
+
+		return AnimatedMapTypes;
+	}
+
+	/** Reparent the Skin LOD Materials so they form a hierarchy */
+	static void ReparentSkinLODMaterials(const FMetaHumanCharacterGeneratedAssets& InGeneratedAssets)
+	{
+		const FMetaHumanCharacterFaceMaterialSet NewFaceMaterialSet = FMetaHumanCharacterSkinMaterials::GetHeadMaterialsFromMesh(InGeneratedAssets.FaceMesh);
+
+		TArray<TObjectPtr<UMaterialInstance>> SkinMaterialChain;
+		NewFaceMaterialSet.Skin.GenerateValueArray(SkinMaterialChain);
+
+		for (int32 Index = 0; Index < SkinMaterialChain.Num() - 1; ++Index)
+		{
+			UMaterialInstance* NewParent = SkinMaterialChain[Index];
+			UMaterialInstanceConstant* Material = Cast<UMaterialInstanceConstant>(SkinMaterialChain[Index + 1]);
+
+			if (Material && NewParent)
+			{
+				FMetaHumanCharacterSkinMaterials::SetMaterialInstanceParent(Material, NewParent);
+			}
+		}
+	}
+}
+
+
 void UMetaHumanDefaultEditorPipelineBase::PostEditChangeProperty(struct FPropertyChangedEvent& InPropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(InPropertyChangedEvent);
@@ -65,8 +105,8 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(
 	const FOnBuildComplete& OnComplete) const
 {
 	const FText SlowTaskMessage = Quality == EMetaHumanCharacterPaletteBuildQuality::Preview
-		? LOCTEXT("BuildSlowTaskMessage_Preview", "Building Character for preview...")
-		: LOCTEXT("BuildSlowTaskMessage_Production", "Building Character...");
+		? LOCTEXT("BuildSlowTaskMessage_Preview", "Assembling Character for preview...")
+		: LOCTEXT("BuildSlowTaskMessage_Production", "Assembling Character...");
 	FScopedSlowTask SlowTask(1, SlowTaskMessage);
 	SlowTask.MakeDialog();
 
@@ -156,18 +196,6 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(
 					GeneratedAssets.FaceMesh->SetFlags(RF_Public);
 					GeneratedAssets.BodyMesh->SetFlags(RF_Public);
 
-					// List of animated maps
-					constexpr TStaticArray<EFaceTextureType, 6> AnimatedMapTypes =
-					{
-						EFaceTextureType::Basecolor_Animated_CM1,
-						EFaceTextureType::Basecolor_Animated_CM2,
-						EFaceTextureType::Basecolor_Animated_CM3,
-
-						EFaceTextureType::Normal_Animated_WM1,
-						EFaceTextureType::Normal_Animated_WM2,
-						EFaceTextureType::Normal_Animated_WM3,
-					};
-
 					if (bBakeMaterials && IsValid(MaterialBakingSettings))
 					{
 						// Output to the unpack folder of defined by palette
@@ -198,9 +226,9 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(
 						const FMetaHumanCharacterFaceMaterialSet BakedFaceMaterialSet = FMetaHumanCharacterSkinMaterials::GetHeadMaterialsFromMesh(GeneratedAssets.FaceMesh);
 
 						BakedFaceMaterialSet.ForEachSkinMaterial<UMaterialInstanceConstant>(
-							[&AnimatedMapTypes, &GeneratedAssets](EMetaHumanCharacterSkinMaterialSlot, UMaterialInstanceConstant* BakedSkinMaterial)
+							[&GeneratedAssets](EMetaHumanCharacterSkinMaterialSlot, UMaterialInstanceConstant* BakedSkinMaterial)
 							{
-								for (EFaceTextureType AnimatedMapType : AnimatedMapTypes)
+								for (EFaceTextureType AnimatedMapType : UE::MetaHuman::Private::GetAnimatedMapTypes())
 								{
 									if (const TObjectPtr<UTexture2D>* FoundAnimatedMap = GeneratedAssets.SynthesizedFaceTextures.Find(AnimatedMapType))
 									{
@@ -212,350 +240,13 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(
 						);
 					}
 
+					RemoveLODsIfNeeded(GeneratedAssets);
+
+					UE::MetaHuman::Private::ReparentSkinLODMaterials(GeneratedAssets);
+
 					if (bUnpackCommonDependencies)
 					{
-						// Garbage collection may run while duplicating dependencies (when duplicating blueprints for example),
-						// so prevent assets there were already generated from being GC'ed
-						TArray<UObject*> GeneratedAssetPointers;
-						Algo::Transform(GeneratedAssets.Metadata, GeneratedAssetPointers, [](const FMetaHumanGeneratedAssetMetadata& Metadata)
-						{
-							return Metadata.Object;
-						});
-
-						const TGCObjectsScopeGuard GCGuard{ GeneratedAssetPointers };
-
-						// Build a list of dependencies to check
-						TSet<UObject*> CollectedDependencies;
-
-						// Assets are generated in memory, which means they won't report dependencies through the asset registry
-						// Do a first pass on all object projects
-						for (const FMetaHumanGeneratedAssetMetadata& Metadata : GeneratedAssets.Metadata)
-						{
-							UObject* Object = Metadata.Object;
-
-							if (UMaterialInterface* Material = Cast<UMaterialInterface>(Object))
-							{
-								// Material parameters of generated assets need special treatment since they are not properties
-								// and won't be reported back as dependencies by the asset registry
-								TArray<FMaterialParameterInfo> TextureParams;
-								TArray<FGuid> Guids;
-								Material->GetAllTextureParameterInfo(TextureParams, Guids);
-
-								for (const FMaterialParameterInfo& TextureParam : TextureParams)
-								{
-									UTexture* Texture = nullptr;
-									const bool bOverrideOnly = true;
-									if (Material->GetTextureParameterValue(TextureParam, Texture, bOverrideOnly))
-									{
-										if (FPackageName::GetPackageMountPoint(Texture->GetPackage()->GetName()) == UE_PLUGIN_NAME)
-										{
-											CollectedDependencies.Add(Texture);
-										}
-									}
-								}
-							}
-
-							for (TFieldIterator<FProperty> PropertyIt{ Object->GetClass() }; PropertyIt; ++PropertyIt)
-							{
-								FProperty* Property = *PropertyIt;
-								if (FObjectProperty* ObjectProperty = CastField<FObjectProperty>(Property))
-								{
-									if (UObject* Dependency = ObjectProperty->GetObjectPropertyValue_InContainer(Object))
-									{
-										UPackage* DependencyPackage = Dependency->GetPackage();
-
-										if (FPackageName::GetPackageMountPoint(DependencyPackage->GetName()) == UE_PLUGIN_NAME)
-										{
-											if (ObjectProperty->IsA<FClassProperty>())
-											{
-												CollectedDependencies.Add(DependencyPackage->FindAssetInPackage());
-											}
-											else
-											{
-												CollectedDependencies.Add(Dependency);
-											}
-										}
-									}
-								}
-								else if (FSoftObjectProperty* SoftObjectProperty = CastField<FSoftObjectProperty>(Property))
-								{
-									if (UObject* Dependency = SoftObjectProperty->GetObjectPropertyValue_InContainer(Object))
-									{
-										UPackage* DependencyPackage = Dependency->GetPackage();
-
-										if (FPackageName::GetPackageMountPoint(DependencyPackage->GetName()) == UE_PLUGIN_NAME)
-										{
-											if (SoftObjectProperty->IsA(FSoftClassProperty::StaticClass()))
-											{
-												CollectedDependencies.Add(DependencyPackage->FindAssetInPackage());
-											}
-											else
-											{
-												CollectedDependencies.Add(Dependency);
-											}
-										}
-
-										CollectedDependencies.Add(Dependency);
-									}
-								}
-								else if (FWeakObjectProperty* WeakObjectProperty = CastField<FWeakObjectProperty>(Property))
-								{
-									if (UObject* Dependency = WeakObjectProperty->GetObjectPtrPropertyValue_InContainer(Object))
-									{
-										if (FPackageName::GetPackageMountPoint(Dependency->GetPackage()->GetName()) == UE_PLUGIN_NAME)
-										{
-											CollectedDependencies.Add(Dependency);
-										}
-									}
-								}
-							}
-						}
-
-						// Now do a pass checking dependencies as reported by the asset registry
-
-						IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
-
-						// Collect all dependencies recursively
-						TArray<UObject*> DependenciesStack = CollectedDependencies.Array();
-						while (!DependenciesStack.IsEmpty())
-						{
-							UObject* Object = DependenciesStack.Pop();
-
-							TArray<FAssetIdentifier> AssetDependencyIdentifiers;
-							AssetRegistry.GetDependencies(Object->GetPackage()->GetFName(), AssetDependencyIdentifiers);
-
-							for (const FAssetIdentifier& AssetDependencyIdentifier : AssetDependencyIdentifiers)
-							{
-								if (AssetDependencyIdentifier.IsPackage())
-								{
-									TArray<FAssetData> AssetsInPackage;
-									AssetRegistry.GetAssetsByPackageName(AssetDependencyIdentifier.PackageName, AssetsInPackage);
-
-									if (!AssetsInPackage.IsEmpty())
-									{
-										const FAssetData& PrimaryAssetData = AssetsInPackage[0];
-
-										const FName PackageRoot = FPackageName::GetPackageMountPoint(PrimaryAssetData.PackageName.ToString());
-
-										// Skip dependencies that are not in the plugin
-										if (PackageRoot == UE_PLUGIN_NAME)
-										{
-											if (UObject* DependencyAsset = PrimaryAssetData.GetAsset())
-											{
-												if (DependencyAsset->IsAsset() && !CollectedDependencies.Contains(DependencyAsset))
-												{
-													CollectedDependencies.Add(DependencyAsset);
-													DependenciesStack.Add(DependencyAsset);
-												}
-											}
-										}
-									}
-								}
-							}
-						}
-
-						FScopedSlowTask DuplicatingDependenciesSlowTask{ CollectedDependencies.Num() * 2.0f, LOCTEXT("DuplicatingDependenciesTask", "Duplicating Dependencies") };
-						DuplicatingDependenciesSlowTask.MakeDialog();
-
-						// Keep track of dependencies already duplicated
-						TMap<UObject*, FMetaHumanGeneratedAssetMetadata> DuplicatedDependencies;
-
-						// Perform the duplication of each collected dependency
-						for (UObject* DependencyAsset : CollectedDependencies)
-						{
-							DuplicatingDependenciesSlowTask.EnterProgressFrame(1.0f, FText::Format(LOCTEXT("DuplicatingDependency", "Duplicating '{0}'"), FText::FromName(DependencyAsset->GetFName())));
-
-							const FName DuplicatedDependencyName = MakeUniqueObjectName(CharacterPalette, DependencyAsset->GetClass(), *DependencyAsset->GetName());
-
-							// If the asset is not supported by the pipeline, set the duplicated dependency to nullptr so any references to it can be updated in unpacked assets
-							UObject* DuplicatedDependency = IsAssetSupported(DependencyAsset) ? DuplicateObject(DependencyAsset, CharacterPalette, DuplicatedDependencyName) : nullptr;
-
-							FString RelativePath;
-							const FString PackageRoot = FPackageName::SplitPackageNameRoot(DependencyAsset->GetPackage()->GetFName(), &RelativePath);
-
-							const bool bIsCommonDependency = true;
-							const FString DependencyPath = CommonDependenciesPath.Path / FPaths::GetPath(RelativePath);
-
-							DuplicatedDependencies.Emplace(DependencyAsset, FMetaHumanGeneratedAssetMetadata(DuplicatedDependency, DependencyPath, DependencyAsset->GetName(), bIsCommonDependency));
-						}
-
-						// Collect all valid duplicated dependencies metadata
-						// Append then to the list of generated assets
-						for (const TPair<UObject*, FMetaHumanGeneratedAssetMetadata>& DuplicatedDependencyPair : DuplicatedDependencies)
-						{
-							const FMetaHumanGeneratedAssetMetadata& DuplicatedMetadata = DuplicatedDependencyPair.Value;
-
-							if (DuplicatedMetadata.Object)
-							{
-								GeneratedAssets.Metadata.Add(DuplicatedMetadata);
-							}
-						}
-
-						// Make a set of all object points so we can replace references
-						TSet<UObject*> ObjectsToReplaceWithin;
-						Algo::Transform(GeneratedAssets.Metadata, ObjectsToReplaceWithin, [](const FMetaHumanGeneratedAssetMetadata& Metadata)
-										{
-											return Metadata.Object;
-										});
-
-						// Perform the actual reference placement
-						for (const TPair<UObject*, FMetaHumanGeneratedAssetMetadata>& DependencyPair : DuplicatedDependencies)
-						{
-							UObject* OldObject = DependencyPair.Key;
-							UObject* ObjectToReplaceWith = DependencyPair.Value.Object;
-
-							DuplicatingDependenciesSlowTask.EnterProgressFrame(1.0f, FText::Format(LOCTEXT("ReplacingReferences", "Replacing references for '{0}'"), FText::FromName(OldObject->GetFName())));
-
-							if (UBlueprint* OldBlueprint = Cast<UBlueprint>(OldObject))
-							{
-								UClass* OldClass = OldBlueprint->GeneratedClass;
-								UClass* ClassToReplaceWith = ObjectToReplaceWith ? CastChecked<UBlueprint>(ObjectToReplaceWith)->GeneratedClass : nullptr;
-
-								// Replace any references to the blueprint generated classes
-								TArray<UObject*> ClassesToReplace = { OldClass };
-								ObjectTools::ForceReplaceReferences(ClassToReplaceWith, ClassesToReplace, ObjectsToReplaceWithin);
-							}
-
-							// TODO: Replace this with the batched version once its available
-							// Replace references to objects
-							TArray<UObject*> ObjectsToReplace = { OldObject };
-							ObjectTools::ForceReplaceReferences(ObjectToReplaceWith, ObjectsToReplace, ObjectsToReplaceWithin);
-						}
-					}
-
-					// Get the face material set before removing LODs so unused materials can be removed later
-					const FMetaHumanCharacterFaceMaterialSet OldFaceMaterialSet = FMetaHumanCharacterSkinMaterials::GetHeadMaterialsFromMesh(GeneratedAssets.FaceMesh);
-
-					bool bFaceLODsModified = false;
-					bool bBodyLODsModified = false;
-
-					const int32 NumFaceLODs = GeneratedAssets.FaceMesh->GetLODNum();
-
-					// Configure the LODs of the exported character
-					if (!LODProperties.FaceLODs.IsEmpty() && (LODProperties.FaceLODs.Num() < NumFaceLODs))
-					{
-						FMetaHumanCharacterEditorBuild::StripLODsFromMesh(GeneratedAssets.FaceMesh, LODProperties.FaceLODs);
-						bFaceLODsModified = true;
-					}
-
-					if (!LODProperties.BodyLODs.IsEmpty() && (LODProperties.BodyLODs.Num() < GeneratedAssets.BodyMesh->GetLODNum()))
-					{
-						FMetaHumanCharacterEditorBuild::StripLODsFromMesh(GeneratedAssets.BodyMesh, LODProperties.BodyLODs);
-						bBodyLODsModified = true;
-					}
-
-					if (LODProperties.bOverrideFaceLODSettings)
-					{
-						GeneratedAssets.FaceMesh->SetLODSettings(LODProperties.FaceLODSettings.LoadSynchronous());
-						bFaceLODsModified = true;
-					}
-
-					if (LODProperties.bOverrideBodyLODSettings)
-					{
-						GeneratedAssets.BodyMesh->SetLODSettings(LODProperties.BodyLODSettings.LoadSynchronous());
-						bBodyLODsModified = true;
-					}
-
-					// Call PostEditChange to build the skeletal mesh in case LODs were modified
-					if (bFaceLODsModified)
-					{
-						GeneratedAssets.FaceMesh->PostEditChange();
-					}
-
-					if (bBodyLODsModified)
-					{
-						GeneratedAssets.BodyMesh->PostEditChange();
-					}
-
-					// Get the new face material set from the face mesh after removing LODs and unused materials
-					const FMetaHumanCharacterFaceMaterialSet NewFaceMaterialSet = FMetaHumanCharacterSkinMaterials::GetHeadMaterialsFromMesh(GeneratedAssets.FaceMesh);
-
-					if (bFaceLODsModified)
-					{
-						// Remove all unused materials from the list of generated assets if they are no longer used by the face mesh
-						OldFaceMaterialSet.ForEachSkinMaterial<UMaterialInstance>(
-							[&NewFaceMaterialSet, &GeneratedAssets](EMetaHumanCharacterSkinMaterialSlot SkinMaterialSlot, UMaterialInstance* OldMaterialInstance)
-							{
-								if (!NewFaceMaterialSet.Skin.Contains(SkinMaterialSlot))
-								{
-									GeneratedAssets.RemoveAssetMetadata(OldMaterialInstance);
-								}
-							}
-						);
-
-						if (NewFaceMaterialSet.Eyes == nullptr && OldFaceMaterialSet.Eyes != nullptr)
-						{
-							GeneratedAssets.RemoveAssetMetadata(OldFaceMaterialSet.Eyes);
-						}
-
-						if (NewFaceMaterialSet.Eyelashes == nullptr && OldFaceMaterialSet.Eyelashes != nullptr)
-						{
-							GeneratedAssets.RemoveAssetMetadata(OldFaceMaterialSet.Eyelashes);
-						}
-
-						if (NewFaceMaterialSet.EyelashesHiLods == nullptr && OldFaceMaterialSet.EyelashesHiLods != nullptr)
-						{
-							GeneratedAssets.RemoveAssetMetadata(OldFaceMaterialSet.EyelashesHiLods);
-						}
-					}
-
-					// Reparent the Skin LOD Materials so they form a hierarchy
-
-					TArray<TObjectPtr<UMaterialInstance>> SkinMaterialChain;
-					NewFaceMaterialSet.Skin.GenerateValueArray(SkinMaterialChain);
-
-					for (int32 Index = 0; Index < SkinMaterialChain.Num() - 1; ++Index)
-					{
-						UMaterialInstance* NewParent = SkinMaterialChain[Index];
-						UMaterialInstanceConstant* Material = Cast<UMaterialInstanceConstant>(SkinMaterialChain[Index + 1]);
-
-						if (Material && NewParent)
-						{
-							FMetaHumanCharacterSkinMaterials::SetMaterialInstanceParent(Material, NewParent);
-						}
-					}
-
-					// Remove Textures that are not used based on features enabled in the remaining materials
-					auto IsStaticSwitchEnabled = [](const TArray<FSkeletalMaterial>& Materials, FName ParamName)
-					{
-						return Algo::AnyOf(Materials, [ParamName](const FSkeletalMaterial& Material)
-						{
-							bool bIsEnabled = false;
-
-							if (UMaterialInterface* MaterialInterface = Material.MaterialInterface)
-							{
-								FGuid Guid;
-								const bool bOverridenOnly = false;
-								Material.MaterialInterface->GetStaticSwitchParameterValue(ParamName, bIsEnabled, Guid, bOverridenOnly);
-							}
-
-							return bIsEnabled;
-						});
-					};
-
-					if (!IsStaticSwitchEnabled(GeneratedAssets.FaceMesh->GetMaterials(), FMetaHumanCharacterSkinMaterials::UseAnimatedMapsParamName))
-					{
-						// Remove the animated maps if they are not being used by any of the face materials
-
-						for (EFaceTextureType AnimatedMap : AnimatedMapTypes)
-						{
-							UTexture2D* AnimatedMapToRemove = GeneratedAssets.SynthesizedFaceTextures[AnimatedMap];
-							GeneratedAssets.RemoveAssetMetadata(AnimatedMapToRemove);
-							GeneratedAssets.SynthesizedFaceTextures.Remove(AnimatedMap);
-							AnimatedMapToRemove->MarkAsGarbage();
-						}
-					}
-
-					// Remove the cavity map if not being used by any of the face materials
-					if (!IsStaticSwitchEnabled(GeneratedAssets.FaceMesh->GetMaterials(), FMetaHumanCharacterSkinMaterials::UseCavityParamName))
-					{
-						if (const TObjectPtr<UTexture2D>* FoundCavityMap = GeneratedAssets.SynthesizedFaceTextures.Find(EFaceTextureType::Cavity))
-						{
-							UTexture2D* CavityMap = *FoundCavityMap;
-							GeneratedAssets.RemoveAssetMetadata(CavityMap);
-							GeneratedAssets.SynthesizedFaceTextures.Remove(EFaceTextureType::Cavity);
-							CavityMap->MarkAsGarbage();
-						}
+						CollectCommonDependencies(GeneratedAssets, CharacterPalette);
 					}
 
 					FMetaHumanCharacterPartOutput& OutputStruct = PartOutput.InitializeAs<FMetaHumanCharacterPartOutput>();
@@ -1329,6 +1020,340 @@ UBlueprint* UMetaHumanDefaultEditorPipelineBase::WriteActorBlueprintHelper(
 bool UMetaHumanDefaultEditorPipelineBase::IsAssetSupported(UObject* InObject) const
 {
 	return true;
+}
+
+void UMetaHumanDefaultEditorPipelineBase::CollectCommonDependencies(FMetaHumanCharacterGeneratedAssets& InGeneratedAssets, TNotNull<UObject*> InOuterForGeneratedAssets) const
+{
+	// Garbage collection may run while duplicating dependencies (when duplicating blueprints for example),
+	// so prevent assets there were already generated from being GC'ed
+	TArray<UObject*> GeneratedAssetPointers;
+	Algo::Transform(InGeneratedAssets.Metadata, GeneratedAssetPointers, [](const FMetaHumanGeneratedAssetMetadata& Metadata)
+					{
+						return Metadata.Object;
+					});
+
+	const TGCObjectsScopeGuard GCGuard{ GeneratedAssetPointers };
+
+	// Build a list of dependencies to check
+	TSet<UObject*> CollectedDependencies;
+
+	// Assets are generated in memory, which means they won't report dependencies through the asset registry
+	// Do a first pass on all object projects
+	for (const FMetaHumanGeneratedAssetMetadata& Metadata : InGeneratedAssets.Metadata)
+	{
+		UObject* Object = Metadata.Object;
+
+		if (UMaterialInterface* Material = Cast<UMaterialInterface>(Object))
+		{
+			// Material parameters of generated assets need special treatment since they are not properties
+			// and won't be reported back as dependencies by the asset registry
+			TArray<FMaterialParameterInfo> TextureParams;
+			TArray<FGuid> Guids;
+			Material->GetAllTextureParameterInfo(TextureParams, Guids);
+
+			for (const FMaterialParameterInfo& TextureParam : TextureParams)
+			{
+				UTexture* Texture = nullptr;
+				const bool bOverrideOnly = true;
+				if (Material->GetTextureParameterValue(TextureParam, Texture, bOverrideOnly))
+				{
+					if (FPackageName::GetPackageMountPoint(Texture->GetPackage()->GetName()) == UE_PLUGIN_NAME)
+					{
+						CollectedDependencies.Add(Texture);
+					}
+				}
+			}
+		}
+
+		for (TFieldIterator<FProperty> PropertyIt{ Object->GetClass() }; PropertyIt; ++PropertyIt)
+		{
+			FProperty* Property = *PropertyIt;
+			if (FObjectProperty* ObjectProperty = CastField<FObjectProperty>(Property))
+			{
+				if (UObject* Dependency = ObjectProperty->GetObjectPropertyValue_InContainer(Object))
+				{
+					UPackage* DependencyPackage = Dependency->GetPackage();
+
+					if (FPackageName::GetPackageMountPoint(DependencyPackage->GetName()) == UE_PLUGIN_NAME)
+					{
+						if (ObjectProperty->IsA<FClassProperty>())
+						{
+							CollectedDependencies.Add(DependencyPackage->FindAssetInPackage());
+						}
+						else
+						{
+							CollectedDependencies.Add(Dependency);
+						}
+					}
+				}
+			}
+			else if (FSoftObjectProperty* SoftObjectProperty = CastField<FSoftObjectProperty>(Property))
+			{
+				if (UObject* Dependency = SoftObjectProperty->GetObjectPropertyValue_InContainer(Object))
+				{
+					UPackage* DependencyPackage = Dependency->GetPackage();
+
+					if (FPackageName::GetPackageMountPoint(DependencyPackage->GetName()) == UE_PLUGIN_NAME)
+					{
+						if (SoftObjectProperty->IsA(FSoftClassProperty::StaticClass()))
+						{
+							CollectedDependencies.Add(DependencyPackage->FindAssetInPackage());
+						}
+						else
+						{
+							CollectedDependencies.Add(Dependency);
+						}
+					}
+
+					CollectedDependencies.Add(Dependency);
+				}
+			}
+			else if (FWeakObjectProperty* WeakObjectProperty = CastField<FWeakObjectProperty>(Property))
+			{
+				if (UObject* Dependency = WeakObjectProperty->GetObjectPtrPropertyValue_InContainer(Object))
+				{
+					if (FPackageName::GetPackageMountPoint(Dependency->GetPackage()->GetName()) == UE_PLUGIN_NAME)
+					{
+						CollectedDependencies.Add(Dependency);
+					}
+				}
+			}
+		}
+	}
+
+	// Now do a pass checking dependencies as reported by the asset registry
+
+	IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
+
+	// Collect all dependencies recursively
+	TArray<UObject*> DependenciesStack = CollectedDependencies.Array();
+	while (!DependenciesStack.IsEmpty())
+	{
+		UObject* Object = DependenciesStack.Pop();
+
+		TArray<FAssetIdentifier> AssetDependencyIdentifiers;
+		AssetRegistry.GetDependencies(Object->GetPackage()->GetFName(), AssetDependencyIdentifiers);
+
+		for (const FAssetIdentifier& AssetDependencyIdentifier : AssetDependencyIdentifiers)
+		{
+			if (AssetDependencyIdentifier.IsPackage())
+			{
+				TArray<FAssetData> AssetsInPackage;
+				AssetRegistry.GetAssetsByPackageName(AssetDependencyIdentifier.PackageName, AssetsInPackage);
+
+				if (!AssetsInPackage.IsEmpty())
+				{
+					const FAssetData& PrimaryAssetData = AssetsInPackage[0];
+
+					const FName PackageRoot = FPackageName::GetPackageMountPoint(PrimaryAssetData.PackageName.ToString());
+
+					// Skip dependencies that are not in the plugin
+					if (PackageRoot == UE_PLUGIN_NAME)
+					{
+						if (UObject* DependencyAsset = PrimaryAssetData.GetAsset())
+						{
+							if (DependencyAsset->IsAsset() && !CollectedDependencies.Contains(DependencyAsset))
+							{
+								CollectedDependencies.Add(DependencyAsset);
+								DependenciesStack.Add(DependencyAsset);
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+
+	FScopedSlowTask DuplicatingDependenciesSlowTask{ CollectedDependencies.Num() * 2.0f, LOCTEXT("DuplicatingDependenciesTask", "Duplicating Dependencies") };
+	DuplicatingDependenciesSlowTask.MakeDialog();
+
+	// Keep track of dependencies already duplicated
+	TMap<UObject*, FMetaHumanGeneratedAssetMetadata> DuplicatedDependencies;
+
+	// Perform the duplication of each collected dependency
+	for (UObject* DependencyAsset : CollectedDependencies)
+	{
+		DuplicatingDependenciesSlowTask.EnterProgressFrame(1.0f, FText::Format(LOCTEXT("DuplicatingDependency", "Duplicating '{0}'"), FText::FromName(DependencyAsset->GetFName())));
+
+		const FName DuplicatedDependencyName = MakeUniqueObjectName(InOuterForGeneratedAssets, DependencyAsset->GetClass(), *DependencyAsset->GetName());
+
+		// If the asset is not supported by the pipeline, set the duplicated dependency to nullptr so any references to it can be updated in unpacked assets
+		UObject* DuplicatedDependency = IsAssetSupported(DependencyAsset) ? DuplicateObject(DependencyAsset, InOuterForGeneratedAssets, DuplicatedDependencyName) : nullptr;
+
+		FString RelativePath;
+		const FString PackageRoot = FPackageName::SplitPackageNameRoot(DependencyAsset->GetPackage()->GetFName(), &RelativePath);
+
+		const bool bIsCommonDependency = true;
+		const FString DependencyPath = CommonDependenciesPath.Path / FPaths::GetPath(RelativePath);
+
+		DuplicatedDependencies.Emplace(DependencyAsset, FMetaHumanGeneratedAssetMetadata(DuplicatedDependency, DependencyPath, DependencyAsset->GetName(), bIsCommonDependency));
+	}
+
+	// Collect all valid duplicated dependencies metadata
+	// Append then to the list of generated assets
+	for (const TPair<UObject*, FMetaHumanGeneratedAssetMetadata>& DuplicatedDependencyPair : DuplicatedDependencies)
+	{
+		const FMetaHumanGeneratedAssetMetadata& DuplicatedMetadata = DuplicatedDependencyPair.Value;
+
+		if (DuplicatedMetadata.Object)
+		{
+			InGeneratedAssets.Metadata.Add(DuplicatedMetadata);
+		}
+	}
+
+	// Make a set of all object points so we can replace references
+	TSet<UObject*> ObjectsToReplaceWithin;
+	Algo::Transform(InGeneratedAssets.Metadata, ObjectsToReplaceWithin, [](const FMetaHumanGeneratedAssetMetadata& Metadata)
+					{
+						return Metadata.Object;
+					});
+
+	// Perform the actual reference placement
+	for (const TPair<UObject*, FMetaHumanGeneratedAssetMetadata>& DependencyPair : DuplicatedDependencies)
+	{
+		UObject* OldObject = DependencyPair.Key;
+		UObject* ObjectToReplaceWith = DependencyPair.Value.Object;
+
+		DuplicatingDependenciesSlowTask.EnterProgressFrame(1.0f, FText::Format(LOCTEXT("UpdatingReferences", "Updating references for '{0}'"), FText::FromName(OldObject->GetFName())));
+
+		if (UBlueprint* OldBlueprint = Cast<UBlueprint>(OldObject))
+		{
+			UClass* OldClass = OldBlueprint->GeneratedClass;
+			UClass* ClassToReplaceWith = ObjectToReplaceWith ? CastChecked<UBlueprint>(ObjectToReplaceWith)->GeneratedClass : nullptr;
+
+			// Replace any references to the blueprint generated classes
+			TArray<UObject*> ClassesToReplace = { OldClass };
+			ObjectTools::ForceReplaceReferences(ClassToReplaceWith, ClassesToReplace, ObjectsToReplaceWithin);
+		}
+
+		// TODO: Replace this with the batched version once its available
+		// Replace references to objects
+		TArray<UObject*> ObjectsToReplace = { OldObject };
+		ObjectTools::ForceReplaceReferences(ObjectToReplaceWith, ObjectsToReplace, ObjectsToReplaceWithin);
+	}
+}
+
+void UMetaHumanDefaultEditorPipelineBase::RemoveLODsIfNeeded(FMetaHumanCharacterGeneratedAssets& InGeneratedAssets) const
+{
+	// Get the face material set before removing LODs so unused materials can be removed later
+	const FMetaHumanCharacterFaceMaterialSet OldFaceMaterialSet = FMetaHumanCharacterSkinMaterials::GetHeadMaterialsFromMesh(InGeneratedAssets.FaceMesh);
+
+	bool bFaceLODsModified = false;
+	bool bBodyLODsModified = false;
+
+	const int32 NumFaceLODs = InGeneratedAssets.FaceMesh->GetLODNum();
+
+	// Configure the LODs of the exported character
+	if (!LODProperties.FaceLODs.IsEmpty() && (LODProperties.FaceLODs.Num() < NumFaceLODs))
+	{
+		FMetaHumanCharacterEditorBuild::StripLODsFromMesh(InGeneratedAssets.FaceMesh, LODProperties.FaceLODs);
+		bFaceLODsModified = true;
+	}
+
+	if (!LODProperties.BodyLODs.IsEmpty() && (LODProperties.BodyLODs.Num() < InGeneratedAssets.BodyMesh->GetLODNum()))
+	{
+		FMetaHumanCharacterEditorBuild::StripLODsFromMesh(InGeneratedAssets.BodyMesh, LODProperties.BodyLODs);
+		bBodyLODsModified = true;
+	}
+
+	if (LODProperties.bOverrideFaceLODSettings)
+	{
+		InGeneratedAssets.FaceMesh->SetLODSettings(LODProperties.FaceLODSettings.LoadSynchronous());
+		bFaceLODsModified = true;
+	}
+
+	if (LODProperties.bOverrideBodyLODSettings)
+	{
+		InGeneratedAssets.BodyMesh->SetLODSettings(LODProperties.BodyLODSettings.LoadSynchronous());
+		bBodyLODsModified = true;
+	}
+
+	// Call PostEditChange to build the skeletal mesh in case LODs were modified
+	if (bFaceLODsModified)
+	{
+		InGeneratedAssets.FaceMesh->PostEditChange();
+	}
+
+	if (bBodyLODsModified)
+	{
+		InGeneratedAssets.BodyMesh->PostEditChange();
+	}
+
+	// Get the new face material set from the face mesh after removing LODs and unused materials
+	const FMetaHumanCharacterFaceMaterialSet NewFaceMaterialSet = FMetaHumanCharacterSkinMaterials::GetHeadMaterialsFromMesh(InGeneratedAssets.FaceMesh);
+
+	if (bFaceLODsModified)
+	{
+		// Remove all unused materials from the list of generated assets if they are no longer used by the face mesh
+		OldFaceMaterialSet.ForEachSkinMaterial<UMaterialInstance>(
+			[&NewFaceMaterialSet, &InGeneratedAssets](EMetaHumanCharacterSkinMaterialSlot SkinMaterialSlot, UMaterialInstance* OldMaterialInstance)
+			{
+				if (!NewFaceMaterialSet.Skin.Contains(SkinMaterialSlot))
+				{
+					InGeneratedAssets.RemoveAssetMetadata(OldMaterialInstance);
+				}
+			}
+		);
+
+		if (NewFaceMaterialSet.Eyes == nullptr && OldFaceMaterialSet.Eyes != nullptr)
+		{
+			InGeneratedAssets.RemoveAssetMetadata(OldFaceMaterialSet.Eyes);
+		}
+
+		if (NewFaceMaterialSet.Eyelashes == nullptr && OldFaceMaterialSet.Eyelashes != nullptr)
+		{
+			InGeneratedAssets.RemoveAssetMetadata(OldFaceMaterialSet.Eyelashes);
+		}
+
+		if (NewFaceMaterialSet.EyelashesHiLods == nullptr && OldFaceMaterialSet.EyelashesHiLods != nullptr)
+		{
+			InGeneratedAssets.RemoveAssetMetadata(OldFaceMaterialSet.EyelashesHiLods);
+		}
+	}
+
+	// Remove Textures that are not used based on features enabled in the remaining materials
+	auto IsStaticSwitchEnabled = [](const TArray<FSkeletalMaterial>& Materials, FName ParamName)
+	{
+		return Algo::AnyOf(Materials,
+						   [ParamName](const FSkeletalMaterial& Material)
+						   {
+							   bool bIsEnabled = false;
+
+							   if (UMaterialInterface* MaterialInterface = Material.MaterialInterface)
+							   {
+								   FGuid Guid;
+								   const bool bOverridenOnly = false;
+								   Material.MaterialInterface->GetStaticSwitchParameterValue(ParamName, bIsEnabled, Guid, bOverridenOnly);
+							   }
+
+							   return bIsEnabled;
+						   });
+	};
+
+	if (!IsStaticSwitchEnabled(InGeneratedAssets.FaceMesh->GetMaterials(), FMetaHumanCharacterSkinMaterials::UseAnimatedMapsParamName))
+	{
+		// Remove the animated maps if they are not being used by any of the face materials
+
+		for (EFaceTextureType AnimatedMap : UE::MetaHuman::Private::GetAnimatedMapTypes())
+		{
+			UTexture2D* AnimatedMapToRemove = InGeneratedAssets.SynthesizedFaceTextures[AnimatedMap];
+			InGeneratedAssets.RemoveAssetMetadata(AnimatedMapToRemove);
+			InGeneratedAssets.SynthesizedFaceTextures.Remove(AnimatedMap);
+			AnimatedMapToRemove->MarkAsGarbage();
+		}
+	}
+
+	// Remove the cavity map if not being used by any of the face materials
+	if (!IsStaticSwitchEnabled(InGeneratedAssets.FaceMesh->GetMaterials(), FMetaHumanCharacterSkinMaterials::UseCavityParamName))
+	{
+		if (const TObjectPtr<UTexture2D>* FoundCavityMap = InGeneratedAssets.SynthesizedFaceTextures.Find(EFaceTextureType::Cavity))
+		{
+			UTexture2D* CavityMap = *FoundCavityMap;
+			InGeneratedAssets.RemoveAssetMetadata(CavityMap);
+			InGeneratedAssets.SynthesizedFaceTextures.Remove(EFaceTextureType::Cavity);
+			CavityMap->MarkAsGarbage();
+		}
+	}
 }
 
 #undef LOCTEXT_NAMESPACE
