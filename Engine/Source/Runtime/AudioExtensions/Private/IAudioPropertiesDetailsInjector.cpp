@@ -3,3 +3,5 @@
 #include "IAudioPropertiesDetailsInjector.h"
 
 IAudioPropertiesDetailsInjector::~IAudioPropertiesDetailsInjector() {};
+
+IAudioPropertiesDetailsInjectorBuilder::~IAudioPropertiesDetailsInjectorBuilder() {};

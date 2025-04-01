@@ -4,6 +4,7 @@
 
 #include "IAudioPropertiesDetailsInjector.h"
 #include "DetailLayoutBuilder.h"
+#include "Features/IModularFeatures.h"
 #include "IPropertyUtilities.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyHandle.h"
@@ -44,36 +45,16 @@ void FSoundBaseDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)
 void FSoundBaseDetails::InjectPropertySheetView(IDetailLayoutBuilder& DetailBuilder)
 {
 	check(FModuleManager::Get().IsModuleLoaded("AudioPropertiesEditor"))
+	
+	IModularFeatures::FScopedLockModularFeatureList ScopedLockModularFeatureList;
+	TArray<IAudioPropertiesDetailsInjectorBuilder*> AvailableDetailsInjectorBuilders = IModularFeatures::Get().GetModularFeatureImplementations<IAudioPropertiesDetailsInjectorBuilder>(AudioPropertiesDetailsInjector::BuilderModularFeatureName);
 
-	FString ModuleFileName = "UnrealEditor-AudioPropertiesEditor.dll";
-
-#if !IS_MONOLITHIC
-	ModuleFileName = FModuleManager::Get().GetModuleFilename("AudioPropertiesEditor");
-#endif
-
-	void* AudioPropertiesEditorModuleDllHandle = FPlatformProcess::GetDllHandle(*ModuleFileName);
-
-	if (!AudioPropertiesEditorModuleDllHandle)
+	if(IAudioPropertiesDetailsInjectorBuilder* Builder = AvailableDetailsInjectorBuilders[0])
 	{
-		return;
-	}
-
-	typedef IAudioPropertiesDetailsInjector* (*CreateInjectorFunc)();
-	CreateInjectorFunc CreateInjector = (CreateInjectorFunc)FPlatformProcess::GetDllExport(AudioPropertiesEditorModuleDllHandle, TEXT("CreateAudioPropertiesDetailsInjectorExtern"));
-
-	if (!CreateInjector)
-	{
-		return;
-	}
-
-	IAudioPropertiesDetailsInjector* RawInjector = CreateInjector();
-	if (RawInjector != nullptr)
-	{
-		AudioPropertiesInjector = TSharedPtr<IAudioPropertiesDetailsInjector>(RawInjector);
+		AudioPropertiesInjector = TSharedPtr<IAudioPropertiesDetailsInjector>(Builder->CreateAudioPropertiesDetailsInjector());
 	}
 	
-
-	if (!AudioPropertiesInjector.IsValid())
+	if (!AudioPropertiesInjector || !AudioPropertiesInjector.IsValid())
 	{
 		return;
 	}
