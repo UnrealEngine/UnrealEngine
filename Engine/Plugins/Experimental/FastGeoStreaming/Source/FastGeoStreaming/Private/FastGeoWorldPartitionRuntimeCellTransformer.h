@@ -18,8 +18,9 @@ public:
 	virtual void Transform(ULevel* InLevel) override;
 
 private:
+	bool IsBlueprintActorWithLogic(AActor* InActor) const;
 	bool CanTransformActor(AActor* InActor) const;
-	bool CanRemoveActor(AActor* InActor) const;
+	bool CanRemoveActor(AActor* InActor, TSet<UActorComponent*>& InIgnoredComponents) const;
 #endif
 
 #if WITH_EDITORONLY_DATA
