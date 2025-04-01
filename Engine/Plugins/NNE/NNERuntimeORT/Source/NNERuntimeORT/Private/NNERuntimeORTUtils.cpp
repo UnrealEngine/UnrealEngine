@@ -60,6 +60,15 @@ Microsoft::WRL::ComPtr<ID3D12Device1> CreateD3D12Device(IUnknown* AdapterPtr)
 }
 #endif // PLATFORM_WINDOWS
 
+bool IsRHID3D12Available()
+{
+#if PLATFORM_WINDOWS
+	return IsRHID3D12();
+#else
+	return false;
+#endif // PLATFORM_WINDOWS
+}
+
 // Check for DirectX 12-compatible hardware.
 // Use DXGI to enumerate adapters and try to create a d3d12 device using the default adapter
 bool IsD3D12Available()

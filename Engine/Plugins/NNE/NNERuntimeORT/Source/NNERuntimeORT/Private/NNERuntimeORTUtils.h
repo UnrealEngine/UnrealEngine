@@ -12,6 +12,8 @@ namespace UE::NNERuntimeORT::Private
 
 	class FEnvironment;
 
+	bool IsRHID3D12Available();
+
 	bool IsD3D12Available();
 
 	bool IsD3D12DeviceNPUAvailable();

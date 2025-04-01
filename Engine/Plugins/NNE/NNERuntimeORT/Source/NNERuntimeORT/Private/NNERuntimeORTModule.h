@@ -8,7 +8,7 @@
 #include "UObject/WeakObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
-class UNNERuntimeORTDml;
+class UNNERuntimeORTDmlProxy;
 class UNNERuntimeORTCpu;
 
 namespace UE::NNERuntimeORT::Private
@@ -19,7 +19,7 @@ namespace UE::NNERuntimeORT::Private
 class FNNERuntimeORTModule : public IModuleInterface
 {
 private:
-	TWeakObjectPtr<UNNERuntimeORTDml> NNERuntimeORTDml{ nullptr };
+	TWeakObjectPtr<UNNERuntimeORTDmlProxy> NNERuntimeORTDml{ nullptr };
 	TWeakObjectPtr<UNNERuntimeORTCpu> NNERuntimeORTCpu{ nullptr };
 
 	virtual void StartupModule() override;
