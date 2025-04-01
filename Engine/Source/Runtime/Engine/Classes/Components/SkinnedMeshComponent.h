@@ -340,7 +340,7 @@ private:
 
 public:
 	UFUNCTION(BlueprintPure, Category = "Components|SkinnedMesh")
-	UMeshDeformerInstance* GetMeshDeformerInstance() const;
+	ENGINE_API UMeshDeformerInstance* GetMeshDeformerInstance() const;
 
 	/** 
 	 * Gets the MeshDeformer for the given LOD.
