@@ -46,7 +46,7 @@ struct CameraModelImpl : CameraModel
 
         for (size_t i = 0; i < projections_count; i++)
         {
-            if (std::string(curProjections[i]->getImage()->getModelTag()) == std::string(this->getTag()))
+            if (std::string(curProjections[i]->getImage()->getModelTag()) == this->modelTag)
             {
                 modelProjections.push_back(curProjections[i]);
             }

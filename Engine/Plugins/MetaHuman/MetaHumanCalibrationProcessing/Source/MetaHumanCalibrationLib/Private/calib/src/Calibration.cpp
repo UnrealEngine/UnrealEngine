@@ -114,7 +114,7 @@ std::optional<Eigen::MatrixX<real_t>> detectPattern(const Eigen::MatrixX<real_t>
         return std::nullopt;
     }
 
-    for (size_t i = 0; i < points_cv.size(); i++)
+    for (size_t i = 0; i < points_cv.size(); i++) //-V621 //-V654
     {
         points_cv[i].x /= scale;
         points_cv[i].y /= scale;
