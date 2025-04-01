@@ -307,6 +307,25 @@ FBurleyParameter GetBurleyParameters(uint SubsurfaceProfileInt, FGBufferData GBu
 }
 #endif
 
+// BufferUV back to grid posistion of the input
+uint2 ConvertUVPos2Input0GridPos(float2 BufferUV)
+{
+	return clamp(BufferUV, 0, 1) * SubsurfaceInput0_Extent - 0.5f;
+}
+
+uint ExtractSubsurfaceProfileIntWithInvalid(float2 UV,float Depth)
+{
+	uint ProfileID = SSS_PROFILE_ID_INVALID;
+
+	// the invalid status be determined by the scene depth.
+	if (Depth > 0)
+	{
+		uint2 PosOfSampledUV = ConvertUVPos2Input0GridPos(UV);
+		ProfileID = ProfileIdTexture[PosOfSampledUV];
+	}
+	return ProfileID;
+}
+
 // from https://github.com/iryoku/separable-sss/tree/master/Demo
 // Jorge Jimenez http://www.iryoku.com/
 // http://www.iryoku.com/translucency/downloads/Real-Time-Realistic-Skin-Translucency.pdf
@@ -838,7 +857,7 @@ void SetupIndirectCS(uint3 DT_ID : SV_DispatchThreadID,
 	}
 #endif // SUBSURFACE_HALF_RES
 
-#if !SUBSURFACE_FORCE_SEPARABLE && ENABLE_PROFILE_ID_CACHE
+#if ENABLE_PROFILE_ID_CACHE
 	uint ProfileId = GetSubsurfaceProfileId(BufferUV);
 #endif
 
@@ -888,7 +907,7 @@ void SetupIndirectCS(uint3 DT_ID : SV_DispatchThreadID,
 		Type |= TYPE_IN_VIEWPORT;
 		SetupTexture[Pos] = OutColor;
 
-#if !SUBSURFACE_FORCE_SEPARABLE && ENABLE_PROFILE_ID_CACHE
+#if ENABLE_PROFILE_ID_CACHE
 		ProfileIdTexture[Pos] = ProfileId;
 #endif
 	}

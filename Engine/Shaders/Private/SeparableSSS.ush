@@ -274,10 +274,16 @@ float4 SSSSBlurPS(uint2 BufferPos, float2 BufferUV, float2 dir, bool initStencil
 	SeparableFilterParameters.SubsurfaceProfileInt = SubsurfaceProfileInt;
 	FillBurleyParameters(SSSData, SeparableFilterParameters);
 #else
+
+#if ENABLE_PROFILE_ID_CACHE
+	const uint SubsurfaceProfileInt = ExtractSubsurfaceProfileIntWithInvalid(BufferUV, colorM.a);
+#else
 	const FGBufferData GBufferData = GetGBufferData(BufferUV);
 	// 0..255, which SubSurface profile to pick
 	// ideally this comes from a half res buffer as well - there are some minor artifacts
 	const uint SubsurfaceProfileInt = ExtractSubsurfaceProfileInt(GBufferData);
+#endif
+
 	SeparableFilterParameters.SubsurfaceProfileInt = SubsurfaceProfileInt;
 #endif
 
@@ -312,7 +318,11 @@ float4 SSSSBlurPS(uint2 BufferPos, float2 BufferUV, float2 dir, bool initStencil
 			// Fetch color and depth for current sample:
 			float2 LocalUV = BufferUV + UVOffset * Side;
 			float4 color = SSSSSampleSceneColor(LocalUV);
+#if ENABLE_PROFILE_ID_CACHE
+			uint LocalSubsurfaceProfileInt = ExtractSubsurfaceProfileIntWithInvalid(LocalUV,color.a);
+#else
 			uint LocalSubsurfaceProfileInt = SSSSSampleProfileId(LocalUV);
+#endif
 			float3 ColorTint = LocalSubsurfaceProfileInt == SubsurfaceProfileInt ? 1.0f : BoundaryColorBleed;
 
 

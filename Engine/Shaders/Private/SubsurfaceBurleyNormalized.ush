@@ -489,25 +489,6 @@ uint ExtractSubsurfaceProfileIntWithInvalid(FGBufferData BufferData)
 }
 #endif
 
-// BufferUV back to grid posistion of the input
-uint2 ConvertUVPos2Input0GridPos(float2 BufferUV)
-{
-	return clamp(BufferUV, 0, 1) * SubsurfaceInput0_Extent - 0.5f;
-}
-
-uint ExtractSubsurfaceProfileIntWithInvalid(float2 UV,float Depth)
-{
-	uint ProfileID = SSS_PROFILE_ID_INVALID;
-
-	// the invalid status be determined by the scene depth.
-	if (Depth > 0)
-	{
-		uint2 PosOfSampledUV = ConvertUVPos2Input0GridPos(UV);
-		ProfileID = ProfileIdTexture[PosOfSampledUV];
-	}
-	return ProfileID;
-}
-
 #define BILATERAL_FILTER_DEFAULT_NORMAL float3(1.0f,0.0f,0.0f)
 
 struct BurleySampleDiffuseNormal
@@ -733,7 +714,7 @@ BurleySampleDiffuseNormal SampleSSSColorConsideringLocalShared(float2 CenterUV, 
 	// Fix border flickering when mipmaps got garbage data.
 	float2 ClampedUV = ClampUVLevel(CenterUV + UVOffset, SubsurfaceInput0_UVViewportBilinearMin, SubsurfaceInput0_UVViewportBilinearMax, MipLevel);
 
-#if !(ENABLE_PROFILE_ID_CACHE && (SUBSURFACE_FORCE_SEPARABLE !=1))
+#if !(ENABLE_PROFILE_ID_CACHE)
 	#if SUBTRATE_GBUFFER_FORMAT==1
 	const FSubstrateSubsurfaceHeader SSSHeader = LoadSubstrateSSSHeader(ClampedUV);
 	#else
@@ -760,7 +741,7 @@ BurleySampleDiffuseNormal SampleSSSColorConsideringLocalShared(float2 CenterUV, 
 	Sample.WorldNormal.xyz = GetBilateralNormal(ClampedUV, SubsurfaceInput0_Extent);
 #endif
 
-#if ENABLE_PROFILE_ID_CACHE && (SUBSURFACE_FORCE_SEPARABLE !=1)
+#if ENABLE_PROFILE_ID_CACHE
 	Sample.ProfileID = ExtractSubsurfaceProfileIntWithInvalid(ClampedUV,Sample.DiffuseLighting.w);
 #else
 	Sample.ProfileID = ExtractSubsurfaceProfileIntWithInvalid(SSSHeader);
@@ -784,7 +765,7 @@ BurleySampleDiffuseNormal SampleSSSColorConsideringLocalShared(float2 CenterUV, 
 			Sample.WorldNormal.xyz = GetBilateralNormal(ClampedUV, SubsurfaceInput0_Extent);
 #endif
 
-#if ENABLE_PROFILE_ID_CACHE && (SUBSURFACE_FORCE_SEPARABLE != 1)
+#if ENABLE_PROFILE_ID_CACHE
 			Sample.ProfileID = ExtractSubsurfaceProfileIntWithInvalid(ClampedUV, Sample.DiffuseLighting.w);
 #else
 			Sample.ProfileID = ExtractSubsurfaceProfileIntWithInvalid(SSSHeader);
@@ -801,7 +782,7 @@ BurleySampleDiffuseNormal SampleSSSColorConsideringLocalShared(float2 CenterUV, 
 	Sample.WorldNormal.xyz = GetBilateralNormal(ClampedUV, SubsurfaceInput0_Extent);
 #endif
 	
-#if ENABLE_PROFILE_ID_CACHE && (SUBSURFACE_FORCE_SEPARABLE != 1)
+#if ENABLE_PROFILE_ID_CACHE
 	Sample.ProfileID = ExtractSubsurfaceProfileIntWithInvalid(ClampedUV, Sample.DiffuseLighting.w);
 #else
 	Sample.ProfileID = ExtractSubsurfaceProfileIntWithInvalid(SSSHeader);

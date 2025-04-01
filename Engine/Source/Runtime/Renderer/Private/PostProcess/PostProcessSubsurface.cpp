@@ -1007,7 +1007,7 @@ void AddSubsurfaceViewPass(
 	//We run in separable mode under two conditions: 1) Run Burley fallback mode. 2) when the screen is in half resolution.
 	const bool bForceRunningInSeparable = CVarSSSBurleyQuality.GetValueOnRenderThread() == 0 || bHalfRes;
 
-	const bool bUseProfileIdCache = !bForceRunningInSeparable && IsProfileIdCacheEnabled();
+	const bool bUseProfileIdCache = IsProfileIdCacheEnabled();
 
 	const int32 MinGenerateMipsTileCount = FMath::Max(0, CVarSSSMipmapsMinTileCount.GetValueOnRenderThread());
 
