@@ -580,7 +580,7 @@ namespace uba
 			});
 		ev2.IsSet();
 
-		TraverseAllThreads([&](u32 tid, void** callstack, u32 callstackCount)
+		TraverseAllThreads([&](u32 tid, void** callstack, u32 callstackCount, const tchar* desc)
 			{
 				static u8* writerMem = new u8[4096];
 				BinaryWriter writer(writerMem, 0, 4096);

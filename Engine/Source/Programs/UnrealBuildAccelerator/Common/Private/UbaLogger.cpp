@@ -5,6 +5,7 @@
 #include "UbaFileAccessor.h"
 #include "UbaPlatform.h"
 #include "UbaStringBuffer.h"
+#include "UbaThread.h"
 #include "UbaTimer.h"
 
 #if PLATFORM_WINDOWS
@@ -22,18 +23,8 @@ namespace uba
 {
 	CustomAssertHandler* g_assertHandler;
 
-	ANALYSIS_NORETURN void UbaAssert(const tchar* text, const char* file, u32 line, const char* expr, bool allowTerminate, u32 terminateCode, void* context, u32 skipCallstackCount)
+	void ParseCallstack(StringBufferBase& out, BinaryReader& reader)
 	{
-		static ReaderWriterLock& assertLock = *new ReaderWriterLock(); // Leak to prevent asan annoyances during shutdown when asserts happen
-		SCOPED_WRITE_LOCK(assertLock, lock);
-
-		static u8* writerMem = new u8[4096];
-		BinaryWriter writer(writerMem, 0, 4096);
-		WriteCallstackInfo(writer, 2, context);
-
-		static auto& sb = *new StringBuffer<16*1024>();
-		WriteAssertInfo(sb.Clear(), text, file, line, expr, context);
-
 		StringView searchPaths[3];
 		StringBuffer<512> currentModuleDir;
 		LoggerWithWriter logger(g_nullLogWriter);
@@ -49,8 +40,23 @@ namespace uba
 		readlink("/proc/self/exe", executable, sizeof_array(executable));
 		#endif
 
+		ParseCallstackInfo(out, reader, executable, searchPaths);
+	}
+
+	ANALYSIS_NORETURN void UbaAssert(const tchar* text, const char* file, u32 line, const char* expr, bool allowTerminate, u32 terminateCode, void* context, u32 skipCallstackCount)
+	{
+		static ReaderWriterLock& assertLock = *new ReaderWriterLock(); // Leak to prevent asan annoyances during shutdown when asserts happen
+		SCOPED_WRITE_LOCK(assertLock, lock);
+
+		static u8* writerMem = new u8[4096];
+		BinaryWriter writer(writerMem, 0, 4096);
+		WriteCallstackInfo(writer, 2, context);
+
+		static auto& sb = *new StringBuffer<16*1024>();
+		WriteAssertInfo(sb.Clear(), text, file, line, expr, context);
+
 		BinaryReader reader(writerMem, 0, writer.GetPosition());
-		ParseCallstackInfo(sb, reader, executable, searchPaths);
+		ParseCallstack(sb, reader);
 
 		if (g_assertHandler)
 		{
@@ -522,11 +528,11 @@ namespace uba
 			mod.handled = false;
 		}
 
-		out.Append(TCV("\n CALLSTACK")).Append(isRunningWine ? TC(" (Wine)") : TC("")).Append(':');
+		out.Append(TCV("\n CALLSTACK")).Append(isRunningWine ? TCV(" (Wine)") : TCV("")).Append(':');
 
 		if (entries.empty())
 		{
-			out.Appendf(TC("\n   <No entries available>"));
+			out.Append(TCV("\n   <No entries available>"));
 			return;
 		}
 
@@ -571,7 +577,7 @@ namespace uba
 			out.Append(TCV("\n   "));
 			if (entry.moduleIndex == ~0u)
 			{
-				out.Appendf(TC("<Unknown>: 0x%llx"), entry.memoryOffset);
+				out.Append(TCV("<Unknown>"));
 				continue;
 			}
 			auto& mod = modules[entry.moduleIndex];
@@ -601,10 +607,10 @@ namespace uba
 					if (auto lastSlash = TStrrchr(fileName, '\\'))
 						fileName = lastSlash + 1;
 					if (gotSymbol)
-						out.Appendf(TC(" ("));
+						out.Append(TCV(" ("));
 					out.Appendf(TC("%s:%u"), fileName, line.LineNumber);
 					if (gotSymbol)
-						out.Appendf(TC(")"));
+						out.Append(TCV(")"));
 					gotLine = true;
 				}
 				if (gotSymbol || gotLine)
@@ -739,5 +745,53 @@ namespace uba
 			ct->time = 0;
 		}
 	#endif
+	}
+
+	void TraverseAllCallstacks(const Function<void(const CallstackInfo&)>& func)
+	{
+		UnorderedMap<CasKey, CallstackInfo> callstacks;
+
+		TraverseAllThreads([&](u32 tid, void** callstack, u32 callstackCount, const tchar* desc)
+			{
+				StackBinaryWriter<4096> stackWriter;
+				WriteCallstackInfo(stackWriter, callstack, callstackCount);
+
+				CasKeyHasher hasher;
+				hasher.Update(stackWriter.GetData(), stackWriter.GetPosition());
+
+				auto insres = callstacks.try_emplace(ToCasKey(hasher, false));
+				CallstackInfo& cs = insres.first->second;
+				cs.threadIds.push_back(tid);
+				if (!insres.second)
+					return;
+				if (desc)
+					cs.desc = desc;
+				cs.data.resize(stackWriter.GetPosition());
+				memcpy(cs.data.data(), stackWriter.GetData(), cs.data.size());
+			});
+		for (auto& kv : callstacks)
+		{
+			CallstackInfo& cs = kv.second;
+			StringBuffer<1024> temp;
+			if (!cs.desc.empty())
+				temp.Append(cs.desc).Append(TCV(" - "));
+			temp.Append(TCV("Thread Ids: "));
+			for (u32 tid : cs.threadIds)
+				if (temp.count < temp.capacity - 5)
+					temp.AppendValue(tid).Append(' ');
+			cs.desc = temp.data;
+			func(cs);
+		}
+	}
+
+	void PrintAllCallstacks(Logger& logger)
+	{
+		TraverseAllCallstacks([&](const CallstackInfo& cs)
+			{
+				BinaryReader stackReader(cs.data.data(), 0, cs.data.size());
+				static auto& sb = *new StringBuffer<16*1024>();
+				ParseCallstack(sb.Clear(), stackReader);
+				logger.Info(TC("%s%s"), cs.desc.c_str(), sb.data);
+			});
 	}
 }

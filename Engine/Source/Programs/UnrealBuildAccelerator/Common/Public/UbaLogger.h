@@ -3,7 +3,7 @@
 #pragma once
 
 #include "UbaLogWriter.h"
-#include "UbaSynchronization.h"
+#include "UbaMemory.h"
 #include <stdarg.h>
 
 #define UBA_DEBUG_LOGGER 0
@@ -95,4 +95,8 @@ namespace uba
 
 	void ParseCallstackInfo(StringBufferBase& out, BinaryReader& reader, const tchar* executable, const StringView* searchPaths);
 	void PrintContentionSummary(class Logger& logger);
+
+	struct CallstackInfo { Vector<u8> data; Vector<u32> threadIds; TString desc; };
+	void TraverseAllCallstacks(const Function<void(const CallstackInfo&)>& func);
+	void PrintAllCallstacks(Logger& logger);
 }

@@ -241,13 +241,16 @@ namespace uba
 			auto tg = MakeGuard([&]() { CloseHandle(hThread); });
 			if (SuspendThread(hThread) == -1)
 				continue;
+			PWSTR threadDesc = nullptr;
+			GetThreadDescription(hThread, &threadDesc);
+			LocalFree(threadDesc);
 			CONTEXT ctx;
 			memset(&ctx, 0, sizeof(CONTEXT));
 			ctx.ContextFlags = CONTEXT_FULL;
 			GetThreadContext(hThread, &ctx);
 			void* callstack[100];
 			u32 callstackCount = GetCallstack(callstack, 100, 1, &ctx);
-			func(te32.th32ThreadID, callstack, callstackCount);
+			func(te32.th32ThreadID, callstack, callstackCount, threadDesc);
 			ResumeThread(hThread);
 		}
 		while (Thread32Next(hSnapshot, &te32));
@@ -269,7 +272,7 @@ namespace uba
 			{
 				void* callstack[100];
 				u32 callstackCount = GetCallstack(callstack, 100, 1, context);
-				(*s_func)(syscall(SYS_gettid), callstack, callstackCount);
+				(*s_func)(syscall(SYS_gettid), callstack, callstackCount, nullptr);
 				s_ev.Set();
 			};
 		sigaction(SIGUSR1, &sa, NULL);
@@ -455,7 +458,7 @@ namespace uba
 			}
 			g.Execute();
 
-			func(i+1, callstack, callstackCount);
+			func(i+1, callstack, callstackCount, nullptr);
 		}
 #endif
 		return true;

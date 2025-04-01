@@ -157,11 +157,17 @@ namespace uba
 			{
 				if (TimeToMs(GetTime() - startTimer) > 3000)
 				{
-					m_server.m_logger.Error(TC("Connection has waited 3 seconds to stop... something is stuck (Active worker count: %u). Need someone to attach a debugger to process to get callstacks"), m_activeWorkerCount.load());
+					m_server.m_logger.Error(TC("Connection has waited 3 seconds to stop... something is stuck (Active worker count: %u)"), m_activeWorkerCount.load());
+					PrintAllCallstacks(m_server.m_logger);
 					return false;
 				}
 				Sleep(1);
 			}
+
+			static bool printOnce = true;
+			if (printOnce)
+				PrintAllCallstacks(m_server.m_logger);
+			printOnce = false;
 
 			if (!m_disconnectCallbackCalled.IsSet(60000)) // This should never time out!
 				m_server.m_logger.Warning(TC("This should never happen!! Unknown consequences"));

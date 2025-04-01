@@ -11,7 +11,7 @@ namespace uba
 {
 	class Event;
 	struct GroupAffinity;
-	using TraverseThreadFunc = Function<void(u32 tid, void** callstack, u32 callstackCount)>;
+	using TraverseThreadFunc = Function<void(u32 tid, void** callstack, u32 callstackCount, const tchar* description)>;
 
 	class Thread
 	{

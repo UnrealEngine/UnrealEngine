@@ -1608,44 +1608,15 @@ namespace uba
 
 		if (reader.ReadBool()) // crashdump
 		{
-			struct Callstack { Vector<u8> data; Vector<u32> threadIds; };
-			UnorderedMap<CasKey, Callstack> callstacks;
-			StackBinaryWriter<SendMaxSize> stackWriter;
-
-			TraverseAllThreads([&](u32 tid, void** callstack, u32 callstackCount)
+			TraverseAllCallstacks([&](const CallstackInfo& cs)
 				{
-					stackWriter.Reset();
-					u32* infoSize = (u32*)stackWriter.AllocWrite(sizeof(u32));
-					WriteCallstackInfo(stackWriter, callstack, callstackCount);
-					*infoSize = u32(stackWriter.GetPosition() - 4);
-
-					CasKeyHasher hasher;
-					hasher.Update(stackWriter.GetData(), stackWriter.GetPosition());
-
-					auto insres = callstacks.try_emplace(ToCasKey(hasher, false));
-					Callstack& cs = insres.first->second;
-					cs.threadIds.push_back(tid);
-					if (!insres.second)
-						return;
-					cs.data.resize(stackWriter.GetPosition());
-					memcpy(cs.data.data(), stackWriter.GetData(), cs.data.size());
+					BinaryReader stackReader(cs.data.data(), 0, cs.data.size());
+					StackBinaryWriter<SendMaxSize> stackWriter;
+					GetSymbols(UBA_AGENT_EXECUTABLE, IsArmBinary, stackReader, stackWriter);
+					BinaryReader resultReader(stackWriter.GetData(), 0, stackWriter.GetPosition());
+					TString infoString = resultReader.ReadString();
+					m_logger.Info(TC("%s%s"), cs.desc.c_str(), infoString.c_str());
 				});
-
-			for (auto& kv : callstacks)
-			{
-				Callstack& cs = kv.second;
-				BinaryReader stackReader(cs.data.data(), 0, cs.data.size());
-				stackWriter.Reset();
-				GetSymbols(UBA_AGENT_EXECUTABLE, IsArmBinary, stackReader, stackWriter);
-				BinaryReader resultReader(stackWriter.GetData(), 0, stackWriter.GetPosition());
-
-				StringBuffer<1024> tids(TC("Thread Ids: "));
-				for (u32 tid : cs.threadIds)
-					if (tids.count < tids.capacity - 5)
-						tids.AppendValue(tid).Append(' ');
-				TString infoString = resultReader.ReadString();
-				m_logger.Info(TC("%s%s"), tids.data, infoString.c_str());
-			}
 		}
 	}
 
