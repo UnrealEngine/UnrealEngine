@@ -146,7 +146,7 @@ bool UMetaHumanHeadTranslationPreProcessor::FMetaHumanHeadTranslationPreProcesso
 	{
 		const int32 HeadPoseMode = FCString::Atoi(*MetaHumanLiveLinkSourceFrameData->MetaData.StringMetaData["HeadPoseMode"]);
 
-		if (HeadPoseMode == 1 && CaptureNeutralHeadTranslationCountdown == 0) // Camera relative head translation, convert into body relative if translation has finished smoothing
+		if (HeadPoseMode == 1 && CaptureNeutralHeadTranslationCountdown == 0 && !NeutralHeadTranslation.IsZero()) // Camera relative head translation, convert into body relative if translation has finished smoothing
 		{
 			FrameData[HeadXIndex] = HeadTranslation.X - NeutralHeadTranslation.X;
 			FrameData[HeadYIndex] = HeadTranslation.Y - NeutralHeadTranslation.Y;

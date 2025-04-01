@@ -13,7 +13,10 @@ public:
 
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, Category = "Params")
-	bool bHeadPose = true;
+	UPROPERTY(EditAnywhere, Category = "Control")
+	bool bHeadOrientation = true;
+
+	UPROPERTY(EditAnywhere, Category = "Control")
+	bool bHeadTranslation = true;
 	
 };

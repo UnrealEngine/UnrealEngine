@@ -3,6 +3,7 @@
 #include "MetaHumanNetworkLiveLinkSource.h"
 
 #include "MetaHumanCalibrationPreProcessor.h"
+#include "MetaHumanHeadTranslationPreProcessor.h"
 #include "Async/Async.h"
 #include "Common/UdpSocketBuilder.h"
 #include "Common/UdpSocketReceiver.h"
@@ -237,6 +238,7 @@ void FMetaHumanNetworkLiveLinkSource::OnRemoteSubjectsReceived(const FMetaHumanN
 				UMetaHumanNetworkLiveLinkSubjectSettings* SubjectSettings = NewObject<UMetaHumanNetworkLiveLinkSubjectSettings>(GetTransientPackage(), UMetaHumanNetworkLiveLinkSubjectSettings::StaticClass());
 				SubjectSettings->PreProcessors.Add(NewObject<UMetaHumanCalibrationPreProcessor>(SubjectSettings));
 				SubjectSettings->PreProcessors.Add(NewObject<UMetaHumanSmoothingPreProcessor>(SubjectSettings));
+				SubjectSettings->PreProcessors.Add(NewObject<UMetaHumanHeadTranslationPreProcessor>(SubjectSettings));
 				SubjectSettings->InterpolationProcessor = NewObject<ULiveLinkBasicFrameInterpolationProcessor>(SubjectSettings);
 				SubjectSettings->Role = Role;
 		
@@ -303,38 +305,61 @@ void FMetaHumanNetworkLiveLinkSource::ProcessPacket(const FMetaHumanNetworkLiveL
 
 	// Pass on the provided head pose property values if enabled
 	const UMetaHumanNetworkLiveLinkSubjectSettings* SubjectSettings = Cast<UMetaHumanNetworkLiveLinkSubjectSettings>(LiveLinkClient->GetSubjectSettings(SubjectKey));
+	TArray<float> HeadPose = InPacket.GetHeadPose();
 	constexpr int32 HeadPoseValueCount = FMetaHumanNetworkLiveLinkSourcePacket::HeadPoseValueCount;
-	TArray<float> HeadPose;
-	if (SubjectSettings->bHeadPose)
+	if (HeadPose.Num() != HeadPoseValueCount)
 	{
-		HeadPose = InPacket.GetHeadPose();
-			
-		if (HeadPose.Num() != HeadPoseValueCount)
-		{
-			UE_LOG(LogMetaHumanNetworkLiveLinkSource, Error, TEXT("Expected %d head pose values in packet but received %d."), HeadPoseValueCount, HeadPose.Num())
-			return;
-		}
-	}
-	else
-	{
-		HeadPose.Init(0.0, HeadPoseValueCount);
+		UE_LOG(LogMetaHumanNetworkLiveLinkSource, Error, TEXT("Expected %d head pose values in packet but received %d."), HeadPoseValueCount, HeadPose.Num())
+		return;
 	}
 	
-	FrameData.PropertyValues.Add(1); // HeadControlSwitch
+	const bool bHeadOrientation = SubjectSettings->bHeadOrientation;
+	const bool bHeadTranslation = SubjectSettings->bHeadTranslation;
 
+	// If either head orientation or translation is enabled then set HeadControlSwitch to 1.0 so that we drive the head movement in the rig.
+	// Otherwise we should set the value to 0.0 as we are not providing any head movement information.
+	FrameData.PropertyValues.Add(bHeadOrientation || bHeadTranslation); // HeadControlSwitch
+	
 	// 0 - Roll
 	// 1 - Pitch
 	// 2 - Yaw
 	// 3 - X
 	// 4 - Y
 	// 5 - Z
-	for (const float HeadPoseValue : HeadPose)
+
+	if (bHeadOrientation)
 	{
-		FrameData.PropertyValues.Add(HeadPoseValue);
+		FrameData.PropertyValues.Add(HeadPose[0]); // Roll
+		FrameData.PropertyValues.Add(HeadPose[1]); // Pitch
+		FrameData.PropertyValues.Add(HeadPose[2]); // Yaw
+	}
+	else
+	{
+		FrameData.PropertyValues.Add(0); // Roll
+		FrameData.PropertyValues.Add(0); // Pitch
+		FrameData.PropertyValues.Add(0); // Yaw
 	}
 
+	int32 HeadPoseMode = 0;
+	if (bHeadTranslation)
+	{
+		HeadPoseMode = 1;
+		FrameData.PropertyValues.Add(HeadPose[3]); // X 
+		FrameData.PropertyValues.Add(HeadPose[4]); // Y
+		FrameData.PropertyValues.Add(HeadPose[5]); // Z
+	}
+	else
+	{
+		FrameData.PropertyValues.Add(0); // X
+		FrameData.PropertyValues.Add(0); // Y
+		FrameData.PropertyValues.Add(0); // Z
+	}
+	
 	FrameData.PropertyValues.Add(1); // MHFDSVersion
 	FrameData.PropertyValues.Add(1); // DisableFaceOverride
+
+	// Provide the head pose mode value as expected by the head translation preprocessor.
+	FrameData.MetaData.StringMetaData.Add("HeadPoseMode", FString::Printf(TEXT("%i"), HeadPoseMode));
 	
 	LiveLinkClient->PushSubjectFrameData_AnyThread(SubjectKey, MoveTemp(FrameDataStruct));
 }
