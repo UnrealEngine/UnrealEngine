@@ -8,6 +8,7 @@
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
 #include "Tools/MetaHumanCharacterEditorConformTool.h"
+#include "Tools/MetaHumanCharacterEditorBodyConformTool.h"
 #include "UI/Widgets/SMetaHumanCharacterEditorToolPanel.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SScrollBox.h"
@@ -16,7 +17,7 @@
 
 #define LOCTEXT_NAMESPACE "SMetaHumanCharacterEditorConformToolView"
 
-void SMetaHumanCharacterEditorConformToolView::Construct(const FArguments& InArgs, UMetaHumanCharacterEditorConformTool* InTool)
+void SMetaHumanCharacterEditorConformToolView::Construct(const FArguments& InArgs, UMetaHumanCharacterEditorToolWithSubTools* InTool)
 {
 	SMetaHumanCharacterEditorToolView::Construct(SMetaHumanCharacterEditorToolView::FArguments(), InTool);
 }
@@ -25,10 +26,16 @@ UInteractiveToolPropertySet* SMetaHumanCharacterEditorConformToolView::GetToolPr
 {
 	TArray<UObject*> ToolProperties;
 	const UMetaHumanCharacterEditorConformTool* ConformTool = Cast<UMetaHumanCharacterEditorConformTool>(Tool);
+	const UMetaHumanCharacterEditorBodyConformTool* BodyConformTool = Cast<UMetaHumanCharacterEditorBodyConformTool>(Tool);
+
+	constexpr bool bOnlyEnabled = true;
 	if (IsValid(ConformTool))
 	{
-		constexpr bool bOnlyEnabled = true;
 		ToolProperties = ConformTool->GetToolProperties(bOnlyEnabled);
+	}
+	else if (IsValid(BodyConformTool))
+	{
+		ToolProperties = BodyConformTool->GetToolProperties(bOnlyEnabled);
 	}
 
 	UObject* const* SubToolProperties = Algo::FindByPredicate(ToolProperties,

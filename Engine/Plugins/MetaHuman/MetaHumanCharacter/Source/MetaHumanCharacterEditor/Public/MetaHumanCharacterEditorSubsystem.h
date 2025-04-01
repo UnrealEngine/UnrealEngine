@@ -173,6 +173,19 @@ struct FImportFromDNAParams
 	bool bAdaptNeck = true;
 };
 
+USTRUCT()
+struct FImportBodyFromDNAParams
+{
+	GENERATED_BODY()
+
+	// Set to true to import the DNA and create a fully rigged Character which cannot be edited (and any other options will be ignored); if false, the DNA will be fitted to give an editable mesh
+	UPROPERTY(EditAnywhere, Category = "Import DNA Options")
+	bool bImportWholeRig = true;
+
+	// Set the fit options  to use when importing a MetaHuman DNA body asset
+	UPROPERTY(EditAnywhere, Category = "Import DNA Options", meta = (EditCondition = "!bImportWholeRig", EditConditionHides))
+	EMetaHumanCharacterBodyFitOptions BodyFitOptions = EMetaHumanCharacterBodyFitOptions::FitFromMeshAndSkeleton;
+};
 
 
 USTRUCT()
@@ -199,7 +212,6 @@ struct FImportFromTemplateParams
 	bool bAdaptNeck = true;
 
 };
-
 
 
 
@@ -676,7 +688,7 @@ public:
 	 * EHeadFitToTargetMeshes::Head vertices must always be supplied in the InTargetVertices, using the supplied fitting options.
 	 * Returns true if successful, false otherwise
 	 */
-	bool FitStateToTargetVertices(TNotNull<UMetaHumanCharacter*> InCharacter, const TMap<EHeadFitToTargetMeshes, TArray<FVector>>& InTargetVertices, const FFitToTargetOptions & InFitToTargetOptions);
+	bool FitStateToTargetVertices(TNotNull<UMetaHumanCharacter*> InCharacter, const TMap<EHeadFitToTargetMeshes, TArray<FVector3f>>& InTargetVertices, const FFitToTargetOptions & InFitToTargetOptions);
 
 	/**
 	 * Fit the state to the supplied face DNA, using the supplied fitting options. Returns true if successful, false otherwise
@@ -749,7 +761,7 @@ private:
 	/**
 	 * Get the data for performing import from template mesh
 	 */
-	bool GetDataForConforming(TNotNull<UObject*> InTemplateMesh, UObject* InTemplateLeftEyeMesh, UObject* InTemplateRightEyeMesh, UObject* InTemplateTeethMesh, const FImportFromTemplateParams& InImportParams, TMap<EHeadFitToTargetMeshes, TArray<FVector>>& OutVertices) const;
+	bool GetDataForConforming(TNotNull<UObject*> InTemplateMesh, UObject* InTemplateLeftEyeMesh, UObject* InTemplateRightEyeMesh, UObject* InTemplateTeethMesh, const FImportFromTemplateParams& InImportParams, TMap<EHeadFitToTargetMeshes, TArray<FVector3f>>& OutVertices) const;
 
 
 public:
@@ -800,6 +812,36 @@ public:
 	 * Same as GetBodyState, but creates a copy owned by the caller for convenience.
 	 */
 	TSharedRef<FMetaHumanCharacterBodyIdentity::FState> CopyBodyState(TNotNull<const UMetaHumanCharacter*> InCharacter) const;
+
+	/**
+	* Updates the body editing state with the given DNA.
+	*/
+	TSharedPtr<IDNAReader> ApplyBodyDNA(TNotNull<const UMetaHumanCharacter*> InCharacter, TSharedRef<IDNAReader> InBodyDNAReader);
+
+	/**
+	 * Commits the Body DNA into the Character asset in order to be serialized when the asset is saved.
+	 */
+	void CommitBodyDNA(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, TSharedRef<class IDNAReader> InBodyDNAReader);
+
+	/**
+	* Either fits the Character body state to the input body DNA, or imports the DNA as-is, depending on options
+	*/
+	bool ImportFromBodyDna(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, TSharedRef<class IDNAReader> InBodyDna, const FImportBodyFromDNAParams& InImportOptions);
+
+	/**
+	 * Fits the Character body state to the conformed mesh of the input asset, which must be a SkelMesh or Static Mesh which has the correct number of vertices.
+	 */
+	bool ImportFromBodyTemplate(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, TNotNull<UObject*> InTemplateMesh, EMetaHumanCharacterBodyFitOptions InBodyFitOptions);
+
+	/**
+	 * Get the data for performing import from body template mesh
+	 */
+	bool GetDataForBodyConforming(TNotNull<UObject*> InTemplateMesh, TArray<FVector3f>& OutVertices) const;
+
+	/**
+	 * Fit the state to the supplied body DNA. Returns true if successful, false otherwise
+	 */
+	bool FitToBodyDna(TNotNull<UMetaHumanCharacter*> InCharacter, TSharedRef<class IDNAReader> InBodyDna, EMetaHumanCharacterBodyFitOptions InBodyFitOptions);
 
 	/**
 	 * Sets the body shape blendable type on the body editing state

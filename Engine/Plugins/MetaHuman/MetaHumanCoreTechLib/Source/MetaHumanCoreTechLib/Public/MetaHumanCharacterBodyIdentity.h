@@ -23,6 +23,15 @@ enum class EBodyBlendOptions : uint8
 	Both UMETA(Tooltip="Blend both skeleton and shaping"),
 };
 
+
+UENUM(BlueprintType)
+enum class EMetaHumanCharacterBodyFitOptions : uint8
+{
+	FitFromMeshOnly,
+	FitFromMeshAndSkeleton,
+	FitFromMeshToFixedSkeleton
+};
+
 class METAHUMANCORETECHLIB_API FMetaHumanCharacterBodyIdentity
 {
 public:
@@ -122,6 +131,12 @@ public:
 
 	/** Set legacy body type */
 	EMetaHumanBodyType GetLegacyBodyType() const;
+
+	/* Fit the Character to the supplied DNA */ 
+	bool FitToBodyDna(TSharedRef<class IDNAReader> InBodyDna, EMetaHumanCharacterBodyFitOptions InBodyFitOptions);
+
+	/* Fit the Character to the supplied vertices */ 
+	bool FitToTarget(const TArray<FVector3f>& InVertices, const TArray<FVector3f>& InComponentJointTranslations, EMetaHumanCharacterBodyFitOptions InBodyFitOptions);
 
 	/** Serialize/Deserialize */
 	bool Serialize(FSharedBuffer& OutArchive) const;

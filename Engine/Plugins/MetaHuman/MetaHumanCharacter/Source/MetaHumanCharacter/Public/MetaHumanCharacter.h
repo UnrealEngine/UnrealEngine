@@ -1029,13 +1029,28 @@ public:
 	/**
 	 * Stores the Body State data in a compressed buffer
 	 */
-	void SetBodyFaceData(const FSharedBuffer& InBodyStateData);
+	void SetBodyStateData(const FSharedBuffer& InBodyStateData);
 
 	/**
 	 * Retrieves the Body State data from the internal bulk data
 	 */
 	[[nodiscard]] FSharedBuffer GetBodyStateData() const;
 
+	/**
+	 * Stores Body DNA in a compressed buffer
+	 */
+	void SetBodyDNABuffer(TConstArrayView<uint8> InBodyDNABuffer);
+
+	/**
+	 * Returns true if the character has a body DNA stored in it
+	 */
+	bool HasBodyDNA() const;
+
+	/**
+	 * Returns a buffer with the Body DNA from the internal bulk data
+	 */
+	[[nodiscard]] TArray<uint8> GetBodyDNABuffer() const;
+	
 	/**
 	 * Returns true if the character has any synthesized textures stored in it
 	 */
@@ -1162,6 +1177,9 @@ private:
 
 	// Stores the Character Body State
 	UE::Serialization::FEditorBulkData BodyStateBulkData;
+
+	// Stores the Character Body DNA (optional)
+	UE::Serialization::FEditorBulkData BodyDNABulkData;
 
 	// Stores the Synthesized Face Textures data
 	TSortedMap<EFaceTextureType, UE::Serialization::FEditorBulkData> SynthesizedFaceTexturesData;

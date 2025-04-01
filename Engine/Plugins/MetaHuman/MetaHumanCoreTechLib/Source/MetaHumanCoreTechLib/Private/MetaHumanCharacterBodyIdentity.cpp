@@ -7,6 +7,7 @@
 #include "terse/archives/binary/InputArchive.h"
 #include "terse/archives/binary/OutputArchive.h"
 #include <nls/math/Math.h>
+#include <rig/RigGeometry.h>
 #include "Misc/Paths.h"
 #include "Misc/FileHelper.h"
 #include "DNAUtils.h"
@@ -517,6 +518,63 @@ EMetaHumanBodyType FMetaHumanCharacterBodyIdentity::FState::GetLegacyBodyType() 
 	return Impl->LegacyBodyType;
 }
 
+bool FMetaHumanCharacterBodyIdentity::FState::FitToBodyDna(TSharedRef<class IDNAReader> InBodyDna, EMetaHumanCharacterBodyFitOptions InBodyFitOptions)
+{
+	check(Impl->MHCBodyState);
+
+	TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::FitToTargetOptions FitToTargetOptions;
+	FitToTargetOptions.fitSkeleton = InBodyFitOptions != EMetaHumanCharacterBodyFitOptions::FitFromMeshToFixedSkeleton;
+	bool bUseDnaSkeleton = InBodyFitOptions == EMetaHumanCharacterBodyFitOptions::FitFromMeshAndSkeleton;
+
+	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::State> NewBodyState = Impl->MHCBodyState->Clone();
+
+	if (!Impl->MHCBodyAPI->FitToTarget(*NewBodyState, FitToTargetOptions, bUseDnaSkeleton, InBodyDna->Unwrap()))
+	{
+		return false;
+	}
+
+	Impl->MHCBodyState = NewBodyState;
+
+	return true;
+}
+
+bool FMetaHumanCharacterBodyIdentity::FState::FitToTarget(const TArray<FVector3f>& InVertices, const TArray<FVector3f>& InComponentJointTranslations, EMetaHumanCharacterBodyFitOptions InBodyFitOptions)
+{
+	check(Impl->MHCBodyState);
+
+	TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::FitToTargetOptions FitToTargetOptions;
+	FitToTargetOptions.fitSkeleton = InBodyFitOptions != EMetaHumanCharacterBodyFitOptions::FitFromMeshToFixedSkeleton;
+
+	TArray<FVector3f> VerticesDNASpace;
+	VerticesDNASpace.AddUninitialized(InVertices.Num());
+	for (int32 I = 0; I < InVertices.Num(); ++I)
+	{
+		VerticesDNASpace[I] = FVector3f{ InVertices[I].X, InVertices[I].Z, InVertices[I].Y };
+	}
+	const Eigen::Map<const Eigen::Matrix<float, 3, -1>> VerticesEigen((const float*)VerticesDNASpace.GetData(), 3, VerticesDNASpace.Num());
+
+	TArray<FVector3f> JointTranslationsDNASpace;
+	// Fill joint translations if fitting from skeleton
+	if (InBodyFitOptions == EMetaHumanCharacterBodyFitOptions::FitFromMeshAndSkeleton)
+	{
+		JointTranslationsDNASpace.AddUninitialized(InComponentJointTranslations.Num());
+		for (int32 I = 0; I < InComponentJointTranslations.Num(); ++I)
+		{
+			JointTranslationsDNASpace[I] = FVector3f{ InComponentJointTranslations[I].X, InComponentJointTranslations[I].Z, InComponentJointTranslations[I].Y };
+		}
+	}
+	const Eigen::Map<const Eigen::Matrix<float, 3, -1>> JointsEigen((const float*)JointTranslationsDNASpace.GetData(), 3, JointTranslationsDNASpace.Num());
+
+	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::State> NewBodyState = Impl->MHCBodyState->Clone();
+	if (!Impl->MHCBodyAPI->FitToTarget(*NewBodyState, FitToTargetOptions, VerticesEigen, JointsEigen))
+	{
+		return false;
+	}
+
+	Impl->MHCBodyState = NewBodyState;
+
+	return true;
+}
 
 bool FMetaHumanCharacterBodyIdentity::FState::Serialize(FSharedBuffer& OutArchive) const
 {

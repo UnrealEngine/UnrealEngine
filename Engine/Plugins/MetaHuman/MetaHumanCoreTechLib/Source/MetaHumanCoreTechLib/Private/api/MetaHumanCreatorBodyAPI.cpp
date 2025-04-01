@@ -547,12 +547,46 @@ bool MetaHumanCreatorBodyAPI::FitToTarget(State& state, const FitToTargetOptions
         bseOptions.regularization = 0.1f;
 
         m->ptr.FitToTarget(*newState, bseOptions, InVertices, InJoints);
+
+        for (int constraintIndex = 0; constraintIndex < newState->GetConstraintNum(); constraintIndex++)
+        {
+            newState->RemoveConstraintTarget(constraintIndex);
+        }
+        
         state.m->ptr = newState;
         return true;
     }
     catch (const std::exception& e)
     {
         TITAN_HANDLE_EXCEPTION("failure to fit body to target: {}", e.what());
+    }
+}
+
+bool MetaHumanCreatorBodyAPI::FitToTarget(State& state, const FitToTargetOptions& options, bool fitFromJoints, const dna::Reader* InDnaReader) const
+{
+    try
+    {
+        TITAN_RESET_ERROR;
+
+        RigGeometry<float> rigGeometry;
+        TITAN_CHECK_OR_RETURN(rigGeometry.Init(InDnaReader, true), false, "cannot load rig geometry");
+        Eigen::Ref<const Eigen::Matrix<float, 3, -1>> vertices = rigGeometry.GetMesh(0).Vertices();
+
+        Eigen::Matrix3Xf joints = Eigen::Matrix3Xf::Zero(3, 0);
+        if (fitFromJoints)
+        {
+            joints = Eigen::Matrix3Xf::Zero(3, rigGeometry.GetJointRig().NumJoints());
+            for (int i = 0; i < rigGeometry.GetJointRig().NumJoints(); ++i)
+            {
+                joints.col(i) = Affine<float,3,3>(rigGeometry.GetBindMatrix(i)).Translation();
+            }
+        }
+
+        return FitToTarget(state, options, vertices, joints);
+    }
+    catch (const std::exception& e)
+    {
+        TITAN_HANDLE_EXCEPTION("failure to fit to target: {}", e.what());
     }
 }
 

@@ -542,8 +542,36 @@ void FMetaHumanCharacterSkelMeshUtils::UpdateBindPoseFromSource(TNotNull<USkelet
 	InTargetSkelMesh->CalculateInvRefMatrices(); // Needs to be called after RefSkelModifier is destroyed
 }
 
+static FAssetData GetFirstAssetData(const FName& InPackageName)
+{
+	const IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
+	TArray<FAssetData> AnimBPData;
+	AssetRegistry.GetAssetsByPackageName(InPackageName, AnimBPData);
+	if (!AnimBPData.IsEmpty())
+	{
+		return AnimBPData[0];
+	}
 
-void FMetaHumanCharacterSkelMeshUtils::PopulateSkelMeshData(TNotNull<USkeletalMesh*> InSkelMesh, TSharedPtr<IDNAReader> InDNAReader)
+	return FAssetData();
+}
+
+static void SetPostProcessAnimBP(TNotNull<USkeletalMesh*> InSkelMesh, const FAssetData& InAnimBPData)
+{
+	if (InAnimBPData.IsInstanceOf(UAnimBlueprint::StaticClass()))
+	{
+		// UE editor is going through this route
+		UAnimBlueprint* LoadedAnimBP = Cast<UAnimBlueprint>(InAnimBPData.GetAsset());
+		InSkelMesh->SetPostProcessAnimBlueprint(LoadedAnimBP->GetAnimBlueprintGeneratedClass());
+	}
+	else if (InAnimBPData.IsInstanceOf(UAnimBlueprintGeneratedClass::StaticClass()))
+	{
+		// Cooked UEFN seems to be going via this route
+		UAnimBlueprintGeneratedClass* LoadedAnimBP = Cast<UAnimBlueprintGeneratedClass>(InAnimBPData.GetAsset());
+		InSkelMesh->SetPostProcessAnimBlueprint(LoadedAnimBP);
+	}
+}
+
+void FMetaHumanCharacterSkelMeshUtils::PopulateSkelMeshData(TNotNull<USkeletalMesh*> InSkelMesh, TSharedPtr<IDNAReader> InDNAReader, bool bIsFaceMesh)
 {
 	TObjectPtr<UDNAAsset> DNAAsset = NewObject<UDNAAsset>(InSkelMesh);
 	DNAAsset->SetBehaviorReader(InDNAReader);
@@ -556,45 +584,54 @@ void FMetaHumanCharacterSkelMeshUtils::PopulateSkelMeshData(TNotNull<USkeletalMe
 	// Update bind pose. TODO: This should be moved to skeleton creation in Interchange.
 	const TSharedRef<FDNAToSkelMeshMap> FaceDnaToSkelMeshMap = MakeShareable(USkelMeshDNAUtils::CreateMapForUpdatingNeutralMesh(InSkelMesh));
 	FaceDnaToSkelMeshMap->MapJoints(InDNAReader.Get());
-	USkelMeshDNAUtils::UpdateJoints(InSkelMesh, InDNAReader.Get(), &FaceDnaToSkelMeshMap.Get());
+	UE::MetaHuman::UpdateJoints(InSkelMesh, InDNAReader.Get(), &FaceDnaToSkelMeshMap.Get(), EMetaHumanCharacterOrientation::Y_UP);
 
-	const IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
-	TArray<FAssetData> AnimBPData;
-	AssetRegistry.GetAssetsByPackageName(TEXT("/" UE_PLUGIN_NAME "/Face/ABP_Face_PostProcess"), AnimBPData);
-	if (!AnimBPData.IsEmpty())
+	if (bIsFaceMesh)
 	{
-		FAssetData& AnimBPAsset = AnimBPData[0];
-		if (AnimBPAsset.IsValid())
+		if (FAssetData FaceAnimBPAsset = GetFirstAssetData(TEXT("/" UE_PLUGIN_NAME "/Face/ABP_Face_PostProcess")); FaceAnimBPAsset.IsValid())
 		{
-			if (AnimBPAsset.IsInstanceOf(UAnimBlueprint::StaticClass()))
+			SetPostProcessAnimBP(InSkelMesh, FaceAnimBPAsset);
+		}
+
+		TArray<FSkeletalMaterial>& MeshMaterials = InSkelMesh->GetMaterials();
+		for (FSkeletalMaterial& Material : MeshMaterials)
+		{
+			const FString Name = Material.MaterialSlotName.ToString();
+			// TODO: Do this in a proper way through MetaHumanCharacteSkinMaterials.
+			if (Name == "eyeshell_shader_shader")
 			{
-				// UE editor is going through this route
-				UAnimBlueprint* LoadedAnimBP = Cast<UAnimBlueprint>(AnimBPAsset.GetAsset());
-				InSkelMesh->SetPostProcessAnimBlueprint(LoadedAnimBP->GetAnimBlueprintGeneratedClass());
+				UMaterial* EyeShellMaterial = LoadObject<UMaterial>(nullptr, TEXT("/" UE_PLUGIN_NAME "/Materials/M_EyeOcclusion.M_EyeOcclusion"));
+				Material.MaterialInterface = EyeShellMaterial;
 			}
-			else if (AnimBPAsset.IsInstanceOf(UAnimBlueprintGeneratedClass::StaticClass()))
+			else if (!Name.Contains("head") && !Name.Contains("teeth") && !Name.Contains("eyeLeft") && !Name.Contains("eyeRight") && !Name.Contains("body") && !Name.Contains("combined"))
 			{
-				// Cooked UEFN seems to be going via this route
-				UAnimBlueprintGeneratedClass* LoadedAnimBP = Cast<UAnimBlueprintGeneratedClass>(AnimBPAsset.GetAsset());
-				InSkelMesh->SetPostProcessAnimBlueprint(LoadedAnimBP);
+				UMaterial* EmptyMaterial = LoadObject<UMaterial>(nullptr, TEXT("/" UE_PLUGIN_NAME "/Materials/M_Hide.M_Hide"));
+				Material.MaterialInterface = EmptyMaterial;
 			}
 		}
 	}
-
-	TArray<FSkeletalMaterial>& MeshMaterials = InSkelMesh->GetMaterials();
-	for (FSkeletalMaterial& Material : MeshMaterials)
+	else
 	{
-		const FString Name = Material.MaterialSlotName.ToString();
-		// TODO: Do this in a proper way through MetaHumanCharacteSkinMaterials.
-		if (Name == "eyeshell_shader_shader")
+		if (FAssetData BodyAnimBPAsset = GetFirstAssetData(TEXT("/" UE_PLUGIN_NAME "/Body/ABP_Body_PostProcess")); BodyAnimBPAsset.IsValid())
 		{
-			UMaterial* EyeShellMaterial = LoadObject<UMaterial>(nullptr, TEXT("/" UE_PLUGIN_NAME "/Materials/M_EyeOcclusion.M_EyeOcclusion"));
-			Material.MaterialInterface = EyeShellMaterial;
-		}
-		else if (!Name.Contains("head") && !Name.Contains("teeth") && !Name.Contains("eyeLeft") && !Name.Contains("eyeRight") && !Name.Contains("body") && !Name.Contains("combined"))
-		{
-			UMaterial* EmptyMaterial = LoadObject<UMaterial>(nullptr, TEXT("/" UE_PLUGIN_NAME "/Materials/M_Hide.M_Hide"));
-			Material.MaterialInterface = EmptyMaterial;
+			SetPostProcessAnimBP(InSkelMesh, BodyAnimBPAsset);
 		}
 	}
+}
+
+TArray<FVector3f> FMetaHumanCharacterSkelMeshUtils::GetComponentSpaceJointTranslations(TNotNull<USkeletalMesh*> InSkelMesh)
+{
+	TArray<FTransform> RawBonePose = InSkelMesh->GetRefSkeleton().GetRawRefBonePose();
+	TArray<FTransform> ComponentTransforms;
+	FAnimationRuntime::FillUpComponentSpaceTransforms(InSkelMesh->GetRefSkeleton(), RawBonePose, ComponentTransforms);
+
+	TArray<FVector3f> ComponentSpaceTranslations;
+	ComponentSpaceTranslations.AddUninitialized(ComponentTransforms.Num());
+	for (int32 I = 0; I < ComponentTransforms.Num(); I++)
+	{
+		FVector ComponentTranslation = ComponentTransforms[I].GetTranslation();
+		ComponentSpaceTranslations[I] = FVector3f(ComponentTranslation.X, ComponentTranslation.Y, ComponentTranslation.Z);
+	}
+
+	return ComponentSpaceTranslations;
 }

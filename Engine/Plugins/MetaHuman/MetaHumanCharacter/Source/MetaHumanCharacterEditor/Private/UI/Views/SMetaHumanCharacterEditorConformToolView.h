@@ -8,7 +8,7 @@
 
 class FReply;
 class IDetailsView;
-class UMetaHumanCharacterEditorConformTool;
+class UMetaHumanCharacterEditorToolWithSubTools;
 
 /** View for displaying the Conform Tool in the MetahHumanCharacter editor */
 class SMetaHumanCharacterEditorConformToolView
@@ -22,7 +22,7 @@ public:
 	SLATE_END_ARGS()
 
 	/** Constructs the widget */
-	void Construct(const FArguments& InArgs, UMetaHumanCharacterEditorConformTool* InTool);
+	void Construct(const FArguments& InArgs, UMetaHumanCharacterEditorToolWithSubTools* InTool);
 
 protected:
 	//~ Begin SMetaHumanCharacterEditorToolView interface

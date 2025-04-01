@@ -82,6 +82,11 @@ FMetaHumanCharacterEditorStyle::FMetaHumanCharacterEditorStyle()
 	Set(TEXT("MetaHumanCharacterEditorTools.ResetFaceTool"), new IMAGE_BRUSH_SVG("UI/Icons/Tool_16", Icon16));
 
 	Set(TEXT("MetaHumanCharacterEditorTools.LoadBodyTools"), new IMAGE_BRUSH_SVG("UI/Icons/BodyToolsCategory", Icon16));
+
+	Set(TEXT("MetaHumanCharacterEditorTools.BeginBodyConformTools"), new IMAGE_BRUSH_SVG("UI/Icons/ConformTool_16", Icon16));
+	Set(TEXT("MetaHumanCharacterEditorTools.BeginBodyConformImportBodyDNATool"), new IMAGE_BRUSH_SVG("UI/Icons/ConformTool_16", Icon16));
+	Set(TEXT("MetaHumanCharacterEditorTools.BeginBodyConformImportBodyTemplateTool"), new IMAGE_BRUSH_SVG("UI/Icons/ConformTool_16", Icon16));
+	
 	Set(TEXT("MetaHumanCharacterEditorTools.BeginBodyFitTool"), new IMAGE_BRUSH_SVG("UI/Icons/BodyToolsCategory_16", Icon16));
 	Set(TEXT("MetaHumanCharacterEditorTools.BeginLegacyBodyTool"), new IMAGE_BRUSH_SVG("UI/Icons/BodyToolsCategory_16", Icon16));
 	Set(TEXT("MetaHumanCharacterEditorTools.BeginBodyBlendTool"), new IMAGE_BRUSH_SVG("UI/Icons/BodyToolsCategory_16", Icon16));

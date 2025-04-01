@@ -135,6 +135,14 @@ void UMetaHumanCharacterImportDNAProperties::Import()
 
 		if (bFitted)
 		{
+			// Add command change to undo stack
+			TUniquePtr<FConformToolCommandChange> CommandChange = MakeUnique<FConformToolCommandChange>(
+				OwnerTool->GetOriginalState(),
+				Character,
+				OwnerTool->GetToolManager());
+
+			OwnerTool->GetToolManager()->GetContextTransactionsAPI()->AppendChange(Character, MoveTemp(CommandChange), LOCTEXT("ConformToolDNACommandChangeUndo", "Conform Tool DNA Import"));
+			
 			OwnerTool->GetToolManager()->DisplayMessage(LOCTEXT("DNAImported", "DNA imported successfully"),
 				EToolMessageLevel::UserNotification);
 		}
@@ -172,6 +180,14 @@ void UMetaHumanCharacterImportIdentityProperties::Import()
 
 	if (bFitted)
 	{
+		// Add command change to undo stack
+		TUniquePtr<FConformToolCommandChange> CommandChange = MakeUnique<FConformToolCommandChange>(
+			OwnerTool->GetOriginalState(),
+			Character,
+			OwnerTool->GetToolManager());
+
+		OwnerTool->GetToolManager()->GetContextTransactionsAPI()->AppendChange(Character, MoveTemp(CommandChange), LOCTEXT("ConformToolIdentityCommandChangeUndo", "Conform Tool Identity Import"));
+
 		OwnerTool->GetToolManager()->DisplayMessage(LOCTEXT("IdentityImported", "Identity imported successfully"),
 			EToolMessageLevel::UserNotification);
 	}
@@ -220,11 +236,20 @@ void UMetaHumanCharacterImportTemplateProperties::Import()
 	}
 
 	ImportTemplateTask.EnterProgressFrame(1.5f);
-	bool bFitted = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>()->ImportFromTemplate(Character, ImportedMetaHumanTemplate, ImportedLeftEyeMesh,
+	UMetaHumanCharacterEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
+	bool bFitted = Subsystem->ImportFromTemplate(Character, ImportedMetaHumanTemplate, ImportedLeftEyeMesh,
 		ImportedRightEyeMesh, ImportedTeethMesh, ImportOptions);
 
 	if (bFitted)
 	{
+		// Add command change to undo stack
+		TUniquePtr<FConformToolCommandChange> CommandChange = MakeUnique<FConformToolCommandChange>(
+			OwnerTool->GetOriginalState(),
+			Character,
+			OwnerTool->GetToolManager());
+
+		OwnerTool->GetToolManager()->GetContextTransactionsAPI()->AppendChange(Character, MoveTemp(CommandChange), LOCTEXT("ConformToolTemplateCommandChangeUndo", "Conform Tool Template Import"));
+		
 		OwnerTool->GetToolManager()->DisplayMessage(LOCTEXT("TemplateImported", "Template Mesh imported successfully"),
 			EToolMessageLevel::UserNotification);
 	}
@@ -273,18 +298,11 @@ void UMetaHumanCharacterEditorConformTool::Shutdown(EToolShutdownType InShutdown
 	ImportDNAProperties->SaveProperties(this);
 	ImportIdentityProperties->SaveProperties(this);
 	ImportTemplateProperties->SaveProperties(this);
+}
 
-	// Add command change to undo stack
-	UMetaHumanCharacter* MetaHumanCharacter = UE::ToolTarget::GetTargetMetaHumanCharacter(Target);
-	check(MetaHumanCharacter);
-	const UMetaHumanCharacterEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
-	TUniquePtr<FConformToolCommandChange> CommandChange = MakeUnique<FConformToolCommandChange>(
-		OriginalState.ToSharedRef(),
-		MetaHumanCharacter,
-		GetToolManager());
-
-	GetToolManager()->GetContextTransactionsAPI()->AppendChange(MetaHumanCharacter, MoveTemp(CommandChange), LOCTEXT("ConformToolCommandChangeUndo", "Conform Tool Import"));
-
+TSharedRef<const FMetaHumanCharacterIdentity::FState> UMetaHumanCharacterEditorConformTool::GetOriginalState() const
+{
+	return OriginalState.ToSharedRef();
 }
 
 #undef LOCTEXT_NAMESPACE

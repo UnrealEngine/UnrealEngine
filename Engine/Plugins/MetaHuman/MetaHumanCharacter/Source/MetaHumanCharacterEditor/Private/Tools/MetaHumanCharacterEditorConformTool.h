@@ -126,6 +126,8 @@ public:
 	virtual void Shutdown(EToolShutdownType InShutdownType) override;
 	//~End UMetaHumanCharacterEditorToolWithSubTools interface
 
+	TSharedRef<const FMetaHumanCharacterIdentity::FState> GetOriginalState() const;
+
 private:
 
 	UPROPERTY()

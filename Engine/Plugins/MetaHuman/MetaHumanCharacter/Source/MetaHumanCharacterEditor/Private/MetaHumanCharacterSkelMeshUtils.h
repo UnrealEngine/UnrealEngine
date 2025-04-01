@@ -104,7 +104,10 @@ struct FMetaHumanCharacterSkelMeshUtils
 
 	static void PopulateSkelMeshData(
 		TNotNull<USkeletalMesh*> InSkelMesh, 
-		TSharedPtr<IDNAReader> InDNAReader);
+		TSharedPtr<IDNAReader> InDNAReader,
+		bool bIsFaceMesh);
+
+	static TArray<FVector3f> GetComponentSpaceJointTranslations(TNotNull<USkeletalMesh*> InSkelMesh);
 };
 
 ENUM_CLASS_FLAGS(FMetaHumanCharacterSkelMeshUtils::EUpdateFlags);

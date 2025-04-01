@@ -68,6 +68,9 @@ public:
 
 	// Body tools
 	TSharedPtr<FUICommandInfo> LoadBodyTools;
+	TSharedPtr<FUICommandInfo> BeginBodyConformTools;
+	TSharedPtr<FUICommandInfo> BeginBodyConformImportBodyDNATool;
+	TSharedPtr<FUICommandInfo> BeginBodyConformImportBodyTemplateTool;
 	TSharedPtr<FUICommandInfo> BeginBodyFitTool;
 	TSharedPtr<FUICommandInfo> BeginLegacyBodyTool;
 	TSharedPtr<FUICommandInfo> BeginBodyBlendTool;

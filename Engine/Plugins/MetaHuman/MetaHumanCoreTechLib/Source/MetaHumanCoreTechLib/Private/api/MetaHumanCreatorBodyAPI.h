@@ -141,6 +141,11 @@ public:
                                const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& InVertices,
                                const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& InJoints) const;
 
+    TITAN_API bool FitToTarget(State& state,
+                               const FitToTargetOptions& options,
+                               bool fitFromJoints,
+                               const dna::Reader* InDnaReader) const;
+
     //! Calculate measurements on the combined body vertices
     TITAN_API bool GetMeasurements(Eigen::Ref<const Eigen::Matrix<float, 3, -1>> combinedBodyAndFaceVertices, Eigen::VectorXf& measurements, std::vector<std::string>& measurementNames) const;
 

@@ -178,6 +178,7 @@ void UMetaHumanCharacter::Serialize(FArchive& InAr)
 	FaceStateBulkData.Serialize(InAr, this);
 	FaceDNABulkData.Serialize(InAr, this);
 	BodyStateBulkData.Serialize(InAr, this);
+	BodyDNABulkData.Serialize(InAr, this);
 
 	for (TPair<EFaceTextureType, UE::Serialization::FEditorBulkData>& TextureBulkDataPair : SynthesizedFaceTexturesData)
 	{
@@ -242,7 +243,7 @@ TArray<uint8> UMetaHumanCharacter::GetFaceDNABuffer() const
 	return {};
 }
 
-void UMetaHumanCharacter::SetBodyFaceData(const FSharedBuffer& InBodyStateData)
+void UMetaHumanCharacter::SetBodyStateData(const FSharedBuffer& InBodyStateData)
 {
 	UE::MetaHuman::CompressAndUpdateBulkData(BodyStateBulkData, InBodyStateData, this);
 }
@@ -250,6 +251,30 @@ void UMetaHumanCharacter::SetBodyFaceData(const FSharedBuffer& InBodyStateData)
 FSharedBuffer UMetaHumanCharacter::GetBodyStateData() const
 {
 	return UE::MetaHuman::GetBufferBulkData(BodyStateBulkData);
+}
+
+void UMetaHumanCharacter::SetBodyDNABuffer(TConstArrayView<uint8> InBodyDNABuffer)
+{
+	BodyDNABulkData.UpdatePayload(FSharedBuffer::MakeView(InBodyDNABuffer.GetData(), InBodyDNABuffer.Num()));
+}
+
+bool UMetaHumanCharacter::HasBodyDNA() const
+{
+	return BodyDNABulkData.HasPayloadData();
+}
+
+TArray<uint8> UMetaHumanCharacter::GetBodyDNABuffer() const
+{
+	if (BodyDNABulkData.HasPayloadData())
+	{
+		TArray<uint8> DNABuffer;
+		FSharedBuffer Payload = BodyDNABulkData.GetPayload().Get();
+		DNABuffer.Append((const uint8*)Payload.GetData(), Payload.GetSize());
+	
+		return DNABuffer;
+	}
+
+	return {};
 }
 
 bool UMetaHumanCharacter::HasSynthesizedTextures() const

@@ -81,7 +81,16 @@ namespace UE::MetaHuman
 		{"head_lod7_mesh", "head_LOD57_shader_shader"},
 		{"teeth_lod7_mesh", "teeth_shader_shader"},
 		{"eyeLeft_lod7_mesh", "eyeLeft_shader_shader"},
-		{"eyeRight_lod7_mesh", "eyeRight_shader_shader"}
+		{"eyeRight_lod7_mesh", "eyeRight_shader_shader"},
+		/* body meshes */
+		{"body_lod0_mesh", "body_shader_shader"},
+		{"body_lod1_mesh", "body_shader_shader"},
+		{"body_lod2_mesh", "body_shader_shader"},
+		{"body_lod3_mesh", "body_shader_shader"},
+		{"combined_lod0_mesh", "body_shader_shader"},
+		{"combined_lod1_mesh", "body_shader_shader"},
+		{"combined_lod2_mesh", "body_shader_shader"},
+		{"combined_lod3_mesh", "body_shader_shader"}
 	};
 }
 
@@ -422,8 +431,10 @@ bool UMetaHumanInterchangeDnaTranslator::Translate(UInterchangeBaseNodeContainer
 
 				FVector FlippedTranslation = FVector(JointTranslation.X, JointTranslation.Z, -JointTranslation.Y);
 				FRotator RotationDNA(JointRotationVector.X, JointRotationVector.Y, JointRotationVector.Z);
-				RotationDNA.Pitch += 90.0;
-				DNATransform.SetRotation(RotationDNA.Quaternion());
+				FQuat YUpToZUpRotation = FQuat(FRotator(0, 0, 90));
+				FQuat TransformRotation = YUpToZUpRotation * FQuat(RotationDNA);
+
+				DNATransform.SetRotation(TransformRotation);
 				DNATransform.SetTranslation(FlippedTranslation);
 
 				FTransform AbsoluteSpine3Inverse = CombinedMissingJointTransform.Inverse();

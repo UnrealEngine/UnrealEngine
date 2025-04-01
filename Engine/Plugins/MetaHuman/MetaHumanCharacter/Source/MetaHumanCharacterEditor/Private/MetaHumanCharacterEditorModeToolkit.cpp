@@ -17,6 +17,7 @@
 #include "Toolkits/AssetEditorModeUILayer.h"
 #include "Tools/EdModeInteractiveToolsContext.h"
 #include "Tools/MetaHumanCharacterEditorConformTool.h"
+#include "Tools/MetaHumanCharacterEditorBodyConformTool.h"
 #include "Tools/MetaHumanCharacterEditorEyesTool.h"
 #include "Tools/MetaHumanCharacterEditorFaceEditingTools.h"
 #include "Tools/MetaHumanCharacterEditorBodyEditingTools.h"
@@ -288,6 +289,10 @@ TSharedRef<SWidget> FMetaHumanCharacterEditorModeToolkit::CreateToolView(UIntera
 	{
 		return SNew(SMetaHumanCharacterEditorConformToolView, ConformTool);
 	}
+	else if (UMetaHumanCharacterEditorBodyConformTool* BodyConformTool = Cast<UMetaHumanCharacterEditorBodyConformTool>(Tool))
+	{
+		return SNew(SMetaHumanCharacterEditorConformToolView, BodyConformTool);
+	}
 	else if (UMetaHumanCharacterEditorEyesTool* EyesTool = Cast<UMetaHumanCharacterEditorEyesTool>(Tool))
 	{
 		return SNew(SMetaHumanCharacterEditorEyesToolView, EyesTool);
@@ -418,6 +423,7 @@ void FMetaHumanCharacterEditorModeToolkit::RegisterPalettes()
 
 	const TArray<TSharedPtr<FUICommandInfo>> BodyCommands =
 	{
+		Commands.BeginBodyConformTools,
 		Commands.BeginBodyFitTool,
 		Commands.BeginLegacyBodyTool,
 		Commands.BeginBodyBlendTool

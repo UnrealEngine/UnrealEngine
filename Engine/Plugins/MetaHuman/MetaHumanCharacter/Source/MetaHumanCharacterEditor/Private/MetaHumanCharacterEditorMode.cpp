@@ -6,6 +6,7 @@
 #include "MetaHumanCharacterEditorModeToolkit.h"
 #include "Tools/EdModeInteractiveToolsContext.h"
 #include "Tools/MetaHumanCharacterEditorBodyEditingTools.h"
+#include "Tools/MetaHumanCharacterEditorBodyConformTool.h"
 #include "Tools/MetaHumanCharacterEditorConformTool.h"
 #include "Tools/MetaHumanCharacterEditorCostumeTools.h"
 #include "Tools/MetaHumanCharacterEditorEyesTool.h"
@@ -142,6 +143,9 @@ void UMetaHumanCharacterEditorMode::RegisterModeTools()
 	RegisterToolHelper(ToolCommands.BeginPresetsTool, PresetsToolBuilder);
 
 	// Body Tools
+	UMetaHumanCharacterEditorBodyConformToolBuilder* BodyConformToolBuilder = NewObject<UMetaHumanCharacterEditorBodyConformToolBuilder>(this);
+	RegisterToolHelper(ToolCommands.BeginBodyConformTools, BodyConformToolBuilder);
+
 	UMetaHumanCharacterEditorBodyToolBuilder* BodyFitToolBuilder = NewObject<UMetaHumanCharacterEditorBodyToolBuilder>(this);
 	BodyFitToolBuilder->ToolType = EMetaHumanCharacterBodyEditingTool::Fit;
 	RegisterToolHelper(ToolCommands.BeginBodyFitTool, BodyFitToolBuilder);

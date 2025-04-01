@@ -82,14 +82,15 @@ USkeletalMesh* FInterchangeDnaModule::ImportSync(const FString& InNewRigAssetNam
 				ImportAssetParameters.bFollowRedirectors = false;
 				ImportAssetParameters.ReimportAsset = nullptr;
 				ImportAssetParameters.bReplaceExisting = true;
-				ImportAssetParameters.DestinationName = InNewRigAssetName;				
+				ImportAssetParameters.DestinationName = InNewRigAssetName;
 
 				const FString PipelinePath = TEXT("/Interchange/Pipelines/DefaultAssetsPipeline");
 				UInterchangeGenericAssetsPipeline* PipeAsset = LoadObject<UInterchangeGenericAssetsPipeline>(nullptr, *PipelinePath);
 				PipeAsset->CommonMeshesProperties->bKeepSectionsSeparate = true;
-				PipeAsset->CommonMeshesProperties->bImportLods = true;				
-				
-				PipeAsset->MeshPipeline->bCreatePhysicsAsset = false;				
+				PipeAsset->CommonMeshesProperties->bImportLods = true;
+				PipeAsset->CommonMeshesProperties->bUseFullPrecisionUVs = true;
+
+				PipeAsset->MeshPipeline->bCreatePhysicsAsset = false;
 
 				// TODO: For now we recognize Face and Body DNAs so we need to add a way to determine what DNA we are importing.
 				USkeleton* PluginSkeleton = nullptr;

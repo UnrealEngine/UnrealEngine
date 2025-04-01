@@ -128,3 +128,11 @@ void AMetaHumanCharacterEditorActor::UpdateFaceComponentMesh(USkeletalMesh* InFa
 		FaceComponent->SetSkeletalMesh(InFaceMesh);
 	}
 }
+
+void AMetaHumanCharacterEditorActor::UpdateBodyComponentMesh(USkeletalMesh* InBodyMesh)
+{
+	if (InBodyMesh)
+	{
+		BodyComponent->SetSkeletalMesh(InBodyMesh);
+	}
+}

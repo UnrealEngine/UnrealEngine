@@ -46,6 +46,7 @@ public:
 	virtual void OnBodyMeshUpdated() override;
 	virtual void SetDrivingSkeletalMesh(USkeletalMeshComponent* DrivingSkelMeshComponent) override;
 	virtual void UpdateFaceComponentMesh(USkeletalMesh* InFaceMesh) override;
+	virtual void UpdateBodyComponentMesh(USkeletalMesh* InBodyMesh) override;
 	// End IMetaHumanCharacterEditorActorInterface
 
 protected:

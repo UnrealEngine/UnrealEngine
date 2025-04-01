@@ -1792,8 +1792,7 @@ void BodyShapeEditor::FitToTarget(State& State,
     }
     else
     {
-        LOG_ERROR("Failed to fit to target.");
-        return;
+        CARBON_CRITICAL("Failed to fit to target. Invalid number of input vertices or joints.");
     }
 
     Affine<float, 3, 3> transform;

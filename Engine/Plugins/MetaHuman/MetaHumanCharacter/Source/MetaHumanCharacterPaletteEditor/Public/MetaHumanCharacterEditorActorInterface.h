@@ -111,4 +111,7 @@ public:
 	/** Updates Face Mesh with the new object when it is created in the character **/
 	virtual void UpdateFaceComponentMesh(USkeletalMesh* InFaceMesh) = 0;
 
+	/** Updates Body Mesh with the new object when it is created in the character **/
+	virtual void UpdateBodyComponentMesh(USkeletalMesh* InBodyMesh) = 0;
+
 };
