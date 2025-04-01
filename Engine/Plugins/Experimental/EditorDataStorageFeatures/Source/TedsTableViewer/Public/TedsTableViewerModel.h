@@ -47,6 +47,9 @@ namespace UE::Editor::DataStorage
 		// Get a specific column that the table viewer is displaying by name
 		TEDSTABLEVIEWER_API TSharedPtr<FTedsTableViewerColumn> GetColumn(const FName& ColumnName) const;
 
+		// Get the index of a column by name (INDEX_NONE if column doesn't exist)
+		TEDSTABLEVIEWER_API int32 GetColumnIndex(const FName& ColumnName) const;
+
 		// Execute a delegate for each column in the model
 		TEDSTABLEVIEWER_API void ForEachColumn(const TFunctionRef<void(const TSharedRef<FTedsTableViewerColumn>&)>& Delegate) const;
 
@@ -63,6 +66,9 @@ namespace UE::Editor::DataStorage
 
 		TEDSTABLEVIEWER_API IUiProvider* GetDataStorageUiProvider() const;
 
+		// Check whether a row is allowed to be displayed in the table viewer
+		TEDSTABLEVIEWER_API bool IsRowDisplayable(RowHandle InRowHandle) const;
+
 	protected:
 
 		// Generate the actual columns to display in the UI using TEDS UI
@@ -74,9 +80,6 @@ namespace UE::Editor::DataStorage
 		bool Tick(float DeltaTime);
 
 		void Refresh();
-
-		// Check whether a row is allowed to be displayed in the table viewer
-		bool IsRowDisplayable(RowHandle InRowHandle) const;
 
 		void ValidateRequestedColumns();
 

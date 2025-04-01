@@ -126,6 +126,15 @@ namespace UE::Editor::DataStorage
 		return nullptr;
 	}
 
+	int32 FTedsTableViewerModel::GetColumnIndex(const FName& ColumnName) const
+	{
+		return ColumnsView.IndexOfByPredicate([ColumnName]
+			(const TSharedRef<FTedsTableViewerColumn>& InColumn)
+		{
+			return InColumn->GetColumnName() == ColumnName;
+		});
+	}
+
 	void FTedsTableViewerModel::ForEachColumn(const TFunctionRef<void(const TSharedRef<FTedsTableViewerColumn>&)>& Delegate) const
 	{
 		for(const TSharedRef<FTedsTableViewerColumn>& Column : ColumnsView)

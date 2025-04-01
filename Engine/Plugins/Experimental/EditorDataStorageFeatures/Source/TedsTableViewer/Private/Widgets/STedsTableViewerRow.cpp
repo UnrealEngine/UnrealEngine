@@ -36,4 +36,32 @@ namespace UE::Editor::DataStorage
 
 		return SNullWidget::NullWidget;
 	}
+
+	TSharedRef<SWidget> SHierarchyViewerRow::GenerateWidgetForColumn(const FName& ColumnName)
+	{
+		TSharedRef<SWidget> ActualWidget = STedsTableViewerRow::GenerateWidgetForColumn(ColumnName);
+
+		// We show the expander arrow on the first column only
+		if (TableViewerModel->GetColumnIndex(ColumnName) == 0)
+		{
+			return SNew(SBox)
+				.MinDesiredHeight(20.0f)
+				[
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.Padding(6.f, 0.f, 0.f, 0.f)
+					[
+						SNew(SExpanderArrow, SharedThis(this)).IndentAmount(12)
+					]
+					+ SHorizontalBox::Slot()
+					.FillWidth(1.0f)
+					[
+						ActualWidget
+					]
+				];
+		}
+
+		return ActualWidget;
+	}
 } // namespace UE::Editor::DataStorage

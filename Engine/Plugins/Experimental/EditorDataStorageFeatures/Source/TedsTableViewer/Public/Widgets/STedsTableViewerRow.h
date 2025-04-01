@@ -10,7 +10,7 @@ namespace UE::Editor::DataStorage
 {
 	class STedsTableViewer;
 	
-	/** Widget that represents a row.  Generates widgets for each column on demand. */
+	/** Widget that represents a row in the table viewer.  Generates widgets for each column on demand. */
 	class STedsTableViewerRow
 		: public SMultiColumnTableRow< TableViewerItemPtr >
 	{
@@ -34,5 +34,12 @@ namespace UE::Editor::DataStorage
 
 		TSharedPtr<FTedsTableViewerModel> TableViewerModel;
 		TableViewerItemPtr Item;
+	};
+
+	/** Widget that represents a row in the hierarchy viewers.  Generates widgets for each column and adds an expander arrow to the very first column. */
+	class SHierarchyViewerRow : public STedsTableViewerRow
+	{
+	public:
+		virtual TSharedRef<SWidget> GenerateWidgetForColumn( const FName& ColumnName ) override;
 	};
 } // namespace UE::Editor::DataStorage
