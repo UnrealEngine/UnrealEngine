@@ -37,6 +37,11 @@ namespace HordeServer
 					dashboardConfigResponse.RobomergeUrl = _staticBuildConfig.RobomergeUrl.ToString().TrimEnd('/');
 				}
 
+				if (_staticBuildConfig.CommitsViewerUrl != null)
+				{
+					dashboardConfigResponse.CommitsViewerUrl = _staticBuildConfig.CommitsViewerUrl.ToString().TrimEnd('/');
+				}
+
 				dashboardConfigResponse.DeviceProblemCooldownMinutes = _staticBuildConfig.DeviceProblemCooldownMinutes;
 			}
 		}

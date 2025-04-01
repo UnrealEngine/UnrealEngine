@@ -46,6 +46,11 @@ namespace HordeServer
 		public Uri? RobomergeUrl { get; set; }
 
 		/// <summary>
+		/// Url of Commits Viewer
+		/// </summary>
+		public Uri? CommitsViewerUrl { get; set; }
+
+		/// <summary>
 		/// The Jira service account user name
 		/// </summary>
 		public string? JiraUsername { get; set; }

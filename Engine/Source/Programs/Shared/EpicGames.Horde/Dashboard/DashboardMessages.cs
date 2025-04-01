@@ -36,6 +36,11 @@ namespace EpicGames.Horde.Dashboard
 		public string? RobomergeUrl { get; set; }
 
 		/// <summary>
+		/// Url of Commits Viewer
+		/// </summary>
+		public string? CommitsViewerUrl { get; set; }
+
+		/// <summary>
 		/// Help email address that users can contact with issues
 		/// </summary>
 		public string? HelpEmailAddress { get; set; }

@@ -1282,6 +1282,12 @@ namespace HordeServer.Notifications.Sinks
 								suspectMessage += $"<{swarmLink}|View changes in Swarm>";
 							}
 
+							Uri? commitsViewerLink = GetCommitsViewerLinkForSpan(span);
+							if (commitsViewerLink != null)
+							{
+								suspectMessage += $"(<{commitsViewerLink}|View changes in Commits Viewer>)";
+							}
+
 							Uri? robomergeTrackChangesLink = GetRobomergeTrackChangesUrlForSpan(span);
 							if (robomergeTrackChangesLink != null)
 							{
@@ -1505,6 +1511,30 @@ namespace HordeServer.Notifications.Sinks
 			else
 			{
 				return new Uri(_settings.RobomergeUrl, $"trackchange/{span.FirstFailure.CommitId}");
+			}
+		}
+
+		Uri? GetCommitsViewerLinkForSpan(IIssueSpan span)
+		{
+			if (_settings.CommitsViewerUrl == null || span.LastSuccess == null)
+			{
+				return null;
+			}
+			else
+			{
+				string depot_stream = span.StreamName.TrimStart('/');
+				string[] depot_stream_split = depot_stream.Split(new[] { '/' }, 2);
+
+				// If for some reason the stream is not split correctly for CV, return null
+				if (depot_stream_split.Length != 2)
+				{
+					return null;
+				}
+
+				string query_string = $"?depot={depot_stream_split[0]}&stream={depot_stream_split[1]}" +
+					$"&query_range[CL][start_cl]={span.LastSuccess.CommitId.GetPerforceChange() + 1}&query_range[CL][end_cl]={span.FirstFailure.CommitId}";
+
+				return new Uri(_settings.CommitsViewerUrl, query_string);
 			}
 		}
 
