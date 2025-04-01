@@ -119,7 +119,7 @@ TAutoConsoleVariable<bool> CVarEnableUpdateOptimization(
 
 TAutoConsoleVariable<bool> CVarEnableRealTimeMorphTargets(
 	TEXT("mutable.EnableRealTimeMorphTargets"),
-	true,
+	false,
 	TEXT("Enable or disable generation of realtime morph targets."));
 
 
