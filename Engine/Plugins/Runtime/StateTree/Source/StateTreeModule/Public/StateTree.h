@@ -103,31 +103,52 @@ class STATETREEMODULE_API UStateTree : public UDataAsset
 
 public:
 	/** @return Default instance data. */
-	const FStateTreeInstanceData& GetDefaultInstanceData() const { return DefaultInstanceData; }
+	const FStateTreeInstanceData& GetDefaultInstanceData() const
+	{
+		return DefaultInstanceData;
+	}
 
 	/** @return Shared instance data. */
 	TSharedPtr<FStateTreeInstanceData> GetSharedInstanceData() const;
 
 	/** @return Number of context data views required for StateTree execution (Tree params, context data, External data). */
-	int32 GetNumContextDataViews() const { return NumContextData; }
+	int32 GetNumContextDataViews() const
+	{
+		return NumContextData;
+	}
 
 	/** @return List of external data required by the state tree */
-	TConstArrayView<FStateTreeExternalDataDesc> GetExternalDataDescs() const { return ExternalDataDescs; }
+	TConstArrayView<FStateTreeExternalDataDesc> GetExternalDataDescs() const
+	{
+		return ExternalDataDescs;
+	}
 
 	/** @return List of context data enforced by the schema that must be provided through the execution context. */
-	TConstArrayView<FStateTreeExternalDataDesc> GetContextDataDescs() const { return ContextDataDescs; }
+	TConstArrayView<FStateTreeExternalDataDesc> GetContextDataDescs() const
+	{
+		return ContextDataDescs;
+	}
 
 	/** @return true if the other StateTree has compatible context data. */
 	bool HasCompatibleContextData(const UStateTree& Other) const;
 	
 	/** @return List of default parameters of the state tree. Default parameter values can be overridden at runtime by the execution context. */
-	const FInstancedPropertyBag& GetDefaultParameters() const { return Parameters; }
+	const FInstancedPropertyBag& GetDefaultParameters() const
+	{
+		return Parameters;
+	}
 
 	/** @return true if the tree asset can be used at runtime. */
 	bool IsReadyToRun() const;
 
 	/** @return schema that was used to compile the StateTree. */
-	const UStateTreeSchema* GetSchema() const { return Schema; }
+	const UStateTreeSchema* GetSchema() const
+	{
+		return Schema;
+	}
+
+	/** @return Pointer to a frame or null if frame not found */
+	const FCompactStateTreeFrame* GetFrameFromHandle(const FStateTreeStateHandle StateHandle) const;
 
 	/** @return Pointer to a state or null if state not found */ 
 	const FCompactStateTreeState* GetStateFromHandle(const FStateTreeStateHandle StateHandle) const;
@@ -271,6 +292,10 @@ private:
 	UPROPERTY(Instanced)
 	TObjectPtr<UStateTreeSchema> Schema = nullptr;
 
+	/** Runtime frames */
+	UPROPERTY()
+	TArray<FCompactStateTreeFrame> Frames;
+
 	/** Runtime states, root state at index 0 */
 	UPROPERTY()
 	TArray<FCompactStateTreeState> States;
@@ -326,6 +351,10 @@ private:
 	UPROPERTY(Transient)
 	TArray<FStateTreeExternalDataDesc> ExternalDataDescs;
 
+	/** Mask used to test the global tasks completion. */
+	UPROPERTY()
+	uint32 CompletionGlobalTasksMask = 0;
+
 	/** Number of context data, include parameters and all context data. */
 	UPROPERTY()
 	uint16 NumContextData = 0;
@@ -349,6 +378,10 @@ private:
 	/** Number of global tasks. */
 	UPROPERTY()
 	uint16 GlobalTasksNum = 0;
+
+	/** How the global tasks control the completion of the frame. */
+	UPROPERTY()
+	EStateTreeTaskCompletionType CompletionGlobalTasksControl = EStateTreeTaskCompletionType::Any;
 
 	/** The parameter data type used by the schema. */
 	UPROPERTY()
@@ -393,6 +426,7 @@ private:
 
 	friend struct FStateTreeInstance;
 	friend struct FStateTreeExecutionContext;
+	friend struct FStateTreeTasksCompletionStatus;
 	friend struct FStateTreeMinimalExecutionContext;
 	friend struct FStateTreeReadOnlyExecutionContext;
 	friend struct FStateTreeWeakExecutionContext;

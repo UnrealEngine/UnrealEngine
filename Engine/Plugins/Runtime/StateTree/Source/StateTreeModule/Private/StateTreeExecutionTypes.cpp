@@ -241,6 +241,7 @@ FRecordedStateTreeExecutionFrame::FRecordedStateTreeExecutionFrame(const FStateT
 	bIsGlobalFrame = ExecutionFrame.bIsGlobalFrame;
 }
 
+//Deprecated
 //----------------------------------------------------------------------//
 // FFinishedTask
 //----------------------------------------------------------------------//

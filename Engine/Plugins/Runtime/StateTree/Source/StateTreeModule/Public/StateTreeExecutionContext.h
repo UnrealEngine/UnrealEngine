@@ -645,6 +645,7 @@ public:
 	 */
 	void FinishTask(const FStateTreeTaskBase& Task, EStateTreeFinishTaskType FinishType);
 	
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED(5.6, "Use the weak context to finish a task async or FinishTask(FStateTreeTaskBase, EStateTreeFinishTaskType) to finish the current task.")
 	/**
 	 * Finishes a task.
@@ -652,6 +653,7 @@ public:
 	 * If called outside of the tick processing, then the request is buffered and handled on the next tick.
 	 */
 	void FinishTask(const UE::StateTree::FFinishedTask& Task, EStateTreeFinishTaskType FinishType);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/** @return data view of the specified handle relative to given frame. */
 	static FStateTreeDataView GetDataViewFromInstanceStorage(FStateTreeInstanceStorage& InstanceDataStorage, FStateTreeInstanceStorage* CurrentlyProcessedSharedInstanceStorage, const FStateTreeExecutionFrame* ParentFrame, const FStateTreeExecutionFrame& CurrentFrame, const FStateTreeDataHandle Handle);
@@ -781,7 +783,13 @@ protected:
 	/**
 	 * Tick evaluators and global tasks of a specific frame.
 	 */
-	EStateTreeRunStatus TickEvaluatorsAndGlobalTasksForFrame(const float DeltaTime, const bool bTickGlobalTasks, const int32 FrameIndex, const FStateTreeExecutionFrame* CurrentParentFrame, const TNotNull<const FStateTreeExecutionFrame*> CurrentFrame);
+	EStateTreeRunStatus TickEvaluatorsAndGlobalTasksForFrame(const float DeltaTime, const bool bTickGlobalTasks, const int32 FrameIndex, const FStateTreeExecutionFrame* CurrentParentFrame, const TNotNull<FStateTreeExecutionFrame*> CurrentFrame);
+
+	UE_DEPRECATED(5.6, "Use the non const version of TickEvaluatorsAndGlobalTasksForFrame")
+	EStateTreeRunStatus TickEvaluatorsAndGlobalTasksForFrame(const float DeltaTime, const bool bTickGlobalTasks, const int32 FrameIndex, const FStateTreeExecutionFrame* CurrentParentFrame, const FStateTreeExecutionFrame* CurrentFrame)
+	{
+		return TickEvaluatorsAndGlobalTasksForFrame(DeltaTime, bTickGlobalTasks, FrameIndex, CurrentParentFrame, TNotNull<FStateTreeExecutionFrame*>(const_cast<FStateTreeExecutionFrame*>(CurrentFrame)));
+	}
 
 	/**
 	 * Starts evaluators and global tasks.
@@ -800,7 +808,13 @@ protected:
 	void CallStopOnEvaluatorsAndGlobalTasks(const FStateTreeExecutionFrame* ParentFrame, const FStateTreeExecutionFrame& Frame, const FStateTreeTransitionResult& Transition, const FStateTreeIndex16 LastInitializedTaskIndex = FStateTreeIndex16());
 
 	/** Starts temporary instances of global evaluators and tasks for a given frame. */
-	EStateTreeRunStatus StartTemporaryEvaluatorsAndGlobalTasks(const FStateTreeExecutionFrame* CurrentParentFrame, const FStateTreeExecutionFrame& CurrentFrame);
+	EStateTreeRunStatus StartTemporaryEvaluatorsAndGlobalTasks(const FStateTreeExecutionFrame* CurrentParentFrame, FStateTreeExecutionFrame& CurrentFrame);
+
+	UE_DEPRECATED(5.6, "Use the non const version of StartTemporaryEvaluatorsAndGlobalTasks")
+	EStateTreeRunStatus StartTemporaryEvaluatorsAndGlobalTasks(const FStateTreeExecutionFrame* CurrentParentFrame, const FStateTreeExecutionFrame& CurrentFrame)
+	{
+		return StartTemporaryEvaluatorsAndGlobalTasks(CurrentParentFrame, const_cast<FStateTreeExecutionFrame&>(CurrentFrame));
+	}
 
 	/** Stops temporary global evaluators and tasks for the provided frame. */
 	void StopTemporaryEvaluatorsAndGlobalTasks(const FStateTreeExecutionFrame* CurrentParentFrame, const FStateTreeExecutionFrame& CurrentFrame);
@@ -813,7 +827,6 @@ protected:
 
 	struct FTickTaskResult
 	{
-		EStateTreeRunStatus Status;
 		bool bShouldTickTasks = true;
 	};
 	struct FTickTaskArguments
@@ -821,15 +834,16 @@ protected:
 		FTickTaskArguments() = default;
 		float DeltaTime = 0.f;
 		int32 TasksBegin = 0;
-		int32 TasksEnd = 0;
+		int32 TasksNum = 0;
 		int32 Indent = 0;
 		const FStateTreeExecutionFrame* ParentFrame = nullptr;
-		const FStateTreeExecutionFrame* Frame = nullptr;
+		FStateTreeExecutionFrame* Frame = nullptr;
 		UE::StateTree::FActiveStateID StateID;
+		UE::StateTree::FTasksCompletionStatus* TasksCompletionStatus = nullptr;
 		bool bIsGlobalTasks = false;
 		bool bShouldTickTasks = true;
 	};
-	/** Ticks tasks for a specific state or frame. */
+	/** Ticks tasks and updates the bindings for a specific state or frame. */
 	FTickTaskResult TickTasks(const FTickTaskArguments& Args);
 
 	/** Common functionality shared by the tick methods. */
@@ -885,24 +899,30 @@ protected:
 	 */
 	bool TriggerTransitions();
 
-	/** Adds the state to the completed list and adds task to the finished list. */
-	void FinishTaskInternal(UE::StateTree::FFinishedTask::EReasonType Reason, UE::StateTree::FActiveFrameID ActiveFrameID, UE::StateTree::FActiveStateID ActiveStateID, int32 TaskIndex, EStateTreeRunStatus RunStatus);
-
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_DEPRECATED(5.6, "Replaced with FStateTreeTasksCompletionStatus")
 	/** Confirms that the frame and state ID are valid and the task index is correct. */
 	bool IsFinishedTaskValid(const UE::StateTree::FFinishedTask& Task) const;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
+	UE_DEPRECATED(5.6, "Replaced with FStateTreeTasksCompletionStatus")
 	/**
 	 * Removes stale entries and fills the completed states list.
 	 * The tree can be in a different state from when a finished task was added to the pending list and the finished task may not be valid.
 	 * @param bMarkTaskProcessed when true, marks the tasks as processed. When false, only used the already marked tasks.
 	 */
 	void UpdateCompletedStateList(bool bMarkTaskProcessed);
-	UE_DEPRECATED(5.6, "Use UpdateCompletedStateList with the bMarkTaskProcessed argument")
+
+	UE_DEPRECATED(5.6, "Replaced with FStateTreeTasksCompletionStatus")
 	void UpdateCompletedStateList();
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_DEPRECATED(5.6, "Replaced with FStateTreeTasksCompletionStatus")
 	/** Adds the state to the completed list from a finished task. */
 	void MarkStateCompleted(UE::StateTree::FFinishedTask& FinisedTask);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
+	UE_DEPRECATED(5.6, "Replaced with FStateTreeTasksCompletionStatus")
 	/** In the list of completed states, returns the run status when it's completed by a global task. */
 	EStateTreeRunStatus GetGlobalTasksCompletedStatesStatus() const;
 
@@ -1050,28 +1070,6 @@ protected:
 	UE_DEPRECATED(5.6, "CompletedStateRunStatus is not used.")
 	TOptional<EStateTreeRunStatus> CompletedStateRunStatus;
 #endif
-
-	/**
-	 * UpdateCompletedStateList is called once per context. Either from TickTasks or TickTransitions.
-	 * User can call TickTasks and wait some frame before calling TickTransitions.
-	 */
-	bool bCompletedStatesUpdated = false;
-
-	/** State that was completed in this frame. */
-	struct FCompletedState : UE::StateTree::FFinishedTask
-	{
-		FCompletedState() = default;
-		FCompletedState(UE::StateTree::FFinishedTask Other)
-			: UE::StateTree::FFinishedTask(Other)
-		{
-		};
-	};
-
-	/**
-	 * Completed states while ticking.
-	 * Build from the PendingCompletedStates list and maintained by the CompleteTask function.
-	 */
-	TArray<FCompletedState, TInlineAllocator<4>> CompletedStates;
 
 	/** Next transition, used by RequestTransition(). */
 	FStateTreeTransitionResult NextTransition;

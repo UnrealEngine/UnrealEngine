@@ -360,6 +360,10 @@ public:
 	/** How to treat child states when this State is selected.  */
 	UPROPERTY(EditDefaultsOnly, Category = "State")
 	EStateTreeStateSelectionBehavior SelectionBehavior = EStateTreeStateSelectionBehavior::TrySelectChildrenInOrder;
+	
+	/** How tasks will complete the state. Only tasks that are considered for completion can complete the state. */
+	UPROPERTY(EditDefaultsOnly, Category = "State")
+	EStateTreeTaskCompletionType TasksCompletion = EStateTreeTaskCompletionType::Any;
 
 	/** Subtree to run as extension of this State. */
 	UPROPERTY(EditDefaultsOnly, Category = "State", Meta=(DirectStatesOnly, SubtreesOnly))

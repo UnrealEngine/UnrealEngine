@@ -27,6 +27,10 @@ struct STATETREEMODULE_API FStateTreeTaskBase : public FStateTreeNodeBase
 		, bShouldAffectTransitions(false)
 		, bConsideredForScheduling(true)
 		, bTaskEnabled(true)
+#if WITH_EDITORONLY_DATA
+		, bConsideredForCompletion(true)
+		, bCanEditConsideredForCompletion(true)
+#endif
 	{
 	}
 	
@@ -135,6 +139,19 @@ struct STATETREEMODULE_API FStateTreeTaskBase : public FStateTreeNodeBase
 
 	UPROPERTY()
 	EStateTreeTransitionPriority TransitionHandlingPriority = EStateTreeTransitionPriority::Normal;
+
+#if WITH_EDITORONLY_DATA
+	/**
+	 * True if the task is considered for completion.
+	 * False if the task runs in the background without affecting the state completion.
+	 */
+	UPROPERTY()
+	uint8 bConsideredForCompletion : 1;
+
+	/** True if the user can edit bConsideredForCompletion in the editor. */
+	UPROPERTY()
+	uint8 bCanEditConsideredForCompletion : 1;
+#endif
 };
 
 /**

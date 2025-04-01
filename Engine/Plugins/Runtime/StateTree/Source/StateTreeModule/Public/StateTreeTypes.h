@@ -11,6 +11,7 @@
 #include "GameplayTagContainer.h"
 #include "StateTreeDelegate.h"
 #include "StateTreeIndexTypes.h"
+#include "StateTreeTasksStatus.h"
 #include "StateTreeTypes.generated.h"
 
 STATETREEMODULE_API DECLARE_LOG_CATEGORY_EXTERN(LogStateTree, Warning, All);
@@ -644,6 +645,27 @@ struct STATETREEMODULE_API FCompactStateTransition
 };
 
 /**
+ *  Runtime representation of a StateTree frame.
+ */
+USTRUCT()
+struct STATETREEMODULE_API FCompactStateTreeFrame
+{
+	GENERATED_BODY()
+
+	/** The root state of the frame (e.g. Root state or a subtree). */
+	UPROPERTY()
+	FStateTreeStateHandle RootState = FStateTreeStateHandle::Invalid;
+
+	/**
+	 * The max number of masks needed by the frame.
+	 * It is the worst case of all the possible active state combinations for the frame.
+	 * It includes the global tasks.
+	 */
+	UPROPERTY()
+	uint8 NumberOfTasksStatusMasks = 0;
+};
+
+/**
  *  Runtime representation of a StateTree state.
  */
 USTRUCT()
@@ -681,12 +703,18 @@ struct STATETREEMODULE_API FCompactStateTreeState
 		return bHasTickTriggerTransitions || (bHasEvent && bHasEventTriggerTransitions) || (bHasBroadcastedDelegates && bHasDelegateTriggerTransitions);
 	}
 
-	/** @return True if the state has any transitions that tick on completion. */
-	bool ShouldTickCompletionTransitions(bool bSucceeded) const
+	/**
+	 * A state can complete with Stopped, Succeeded, and Failed.
+	 * The state can contain transitions that trigger on any completes, or only if the state succeeded, or only if the state failed.
+	 * @param bSucceeded Whenever the state completion succeeded.
+	 * @param bFailed Whenever the state completion failed.
+	 * @return True if the state has any transitions that tick on completion.
+	 */
+	bool ShouldTickCompletionTransitions(bool bSucceeded, bool bFailed) const
 	{
 		return bHasCompletedTriggerTransitions
 			|| (bHasSucceededTriggerTransitions && bSucceeded)
-			|| (bHasFailedTriggerTransitions && !bSucceeded);
+			|| (bHasFailedTriggerTransitions && bFailed);
 	}
 
 	/** Description of an event required to enter the state. */
@@ -760,6 +788,29 @@ struct STATETREEMODULE_API FCompactStateTreeState
 	 */
 	UPROPERTY()
 	float CustomTickRate = 0.f;
+
+	/** Mask used to test the tasks completion. */
+	UPROPERTY()
+	uint32 CompletionTasksMask = 0;
+
+	/**
+	 * Index in the mask buffer used by the state. 
+	 * CompletionTasksMaskBufferIndex = (Final Task Bit) / (size of mask:32)
+	 */
+	UPROPERTY()
+	uint8 CompletionTasksMaskBufferIndex = 0;
+	
+	/**
+	 * Offset, in bits, of the first flag inside the mask.
+	 * Used to access the bit from the state task index.
+	 * CompletionTasksMaskBitsOffset = (Final Task Bit) % (size of mask:32)
+	 */
+	UPROPERTY()
+	uint8 CompletionTasksMaskBitsOffset = 0;
+
+	/** How the tasks control the completion of the state. */
+	UPROPERTY()
+	EStateTreeTaskCompletionType CompletionTasksControl = EStateTreeTaskCompletionType::Any;
 
 	/** Number of enter conditions */
 	UPROPERTY()

@@ -216,6 +216,67 @@ namespace UE::StateTree::Compiler
 		return ::DuplicateObject(&(*InstanceObject), &(*Owner), NewObjectName);
 	}
 
+	struct FCompletionTasksMaskResult
+	{
+		FStateTreeTasksCompletionStatus::FMaskType Mask;
+		int32 MaskBufferIndex;	// Index of FStateTreeTasksCompletionStatus::Buffer.
+		int32 MaskFirstTaskBitOffset; // Inside FStateTreeTasksCompletionStatus::Buffer[MaskBufferIndex], the bit offset of the first task.
+		int32 FullMaskEndTaskBitOffset; // the next bit that the next child can take in the full FStateTreeTasksCompletionStatus::Buffer.
+	};
+
+	/** Makes the completion mask for the state or frame. */
+	FCompletionTasksMaskResult MakeCompletionTasksMask(int32 FullStartBitIndex, TConstArrayView<FStateTreeEditorNode> AllTasks, TConstArrayView<int32> ValidTasks)
+	{
+		FStateTreeTasksCompletionStatus::FMaskType Mask = 0;
+		int32 NumberOfBitsNeeded = 0;
+		const int32 NumberOfTasks = ValidTasks.Num();
+
+		// No task, state/frame needs at least one flag to set the state itself completes (ie. for linked state).
+		//Each state will take at least 1 bit.
+		if (NumberOfTasks == 0)
+		{
+			Mask = 1;
+			NumberOfBitsNeeded = 1;
+		}
+		else
+		{
+			for (int32 Index = 0; Index < NumberOfTasks; ++Index)
+			{
+				const int32 TaskIndex = ValidTasks[Index];
+				const FStateTreeTaskBase& Task = AllTasks[TaskIndex].Node.Get<FStateTreeTaskBase>();
+				Mask <<= 1;
+				if (Task.bConsideredForCompletion)
+				{
+					Mask |= 1;
+				}
+			}
+			NumberOfBitsNeeded = NumberOfTasks;
+		}
+
+		constexpr int32 NumberOfBitsPerMask = sizeof(FStateTreeTasksCompletionStatus::FMaskType) * 8;
+
+		// Is the new amount of bits bring up over the next buffer?
+		const int32 CurrentEndBitIndex = FullStartBitIndex + NumberOfBitsNeeded;
+		if (CurrentEndBitIndex / NumberOfBitsPerMask != FullStartBitIndex / NumberOfBitsPerMask)
+		{
+			// Do not shift the mask. Use the next int32
+			const int32 NewMaskBufferIndex = CurrentEndBitIndex / NumberOfBitsPerMask;
+			const int32 NewMaskFirstTaskBitOffset = 0;
+			const int32 NewMaskEndTaskBitOffset = (NewMaskBufferIndex * NumberOfBitsPerMask) + NumberOfBitsNeeded;
+			return { .Mask = Mask, .MaskBufferIndex = NewMaskBufferIndex, .MaskFirstTaskBitOffset = NewMaskFirstTaskBitOffset, .FullMaskEndTaskBitOffset = NewMaskEndTaskBitOffset };
+		}
+		else
+		{
+			const int32 NewMaskBufferIndex = FullStartBitIndex / NumberOfBitsPerMask;
+			const int32 NewMaskFirstTaskBitOffset = FullStartBitIndex % NumberOfBitsPerMask;
+			const int32 NewMaskEndTaskBitOffset = CurrentEndBitIndex;
+
+			Mask <<= NewMaskFirstTaskBitOffset;
+
+			return { .Mask = Mask, .MaskBufferIndex = NewMaskBufferIndex, .MaskFirstTaskBitOffset = NewMaskFirstTaskBitOffset, .FullMaskEndTaskBitOffset = NewMaskEndTaskBitOffset };
+		}
+	}
+
 }; // UE::StateTree::Compiler
 
 bool FStateTreeCompiler::Compile(UStateTree& InStateTree)
@@ -564,6 +625,14 @@ bool FStateTreeCompiler::CreateStateRecursive(UStateTreeState& State, const FSta
 	}
 	StateTree->States[StateIdx].ChildrenEnd = uint16(ChildrenEnd); // Not using CompactState here because the array may have changed.
 	
+	// create sub frame info
+	if (!Parent.IsValid())
+	{
+		FCompactStateTreeFrame& CompactFrame = StateTree->Frames.AddDefaulted_GetRef();
+		CompactFrame.RootState = FStateTreeStateHandle((uint16)StateIdx);
+		CompactFrame.NumberOfTasksStatusMasks = 0;
+	}
+
 	return true;
 }
 
@@ -575,7 +644,7 @@ bool FStateTreeCompiler::CreateConditions(UStateTreeState& State, const FString&
 	{
 		const bool bIsFirst = Index == 0;
 		const FStateTreeEditorNode& CondNode = Conditions[Index];
-		// First operand should be copied as we dont have a previous item to operate on.
+		// First operand should be copied as we don't have a previous item to operate on.
 		const EStateTreeExpressionOperand Operand = bIsFirst ? EStateTreeExpressionOperand::Copy : CondNode.ExpressionOperand;
 		// First indent must be 0 to make the parentheses calculation match.
 		const int32 CurrIndent = bIsFirst ? 0 : FMath::Clamp((int32)CondNode.ExpressionIndent, 0, UE::StateTree::MaxExpressionIndent);
@@ -645,9 +714,12 @@ bool FStateTreeCompiler::CreateGlobalTasks()
 		return false;
 	}
 	StateTree->GlobalTasksBegin = uint16(GlobalTasksBegin);
+	StateTree->CompletionGlobalTasksMask = 0;
 
-	for (FStateTreeEditorNode& TaskNode : EditorData->GlobalTasks)
+	TArray<int32, TInlineAllocator<32>> ValidTaskNodeIndex;
+	for (int32 TaskIndex = 0; TaskIndex < EditorData->GlobalTasks.Num(); ++TaskIndex)
 	{
+		FStateTreeEditorNode& TaskNode = EditorData->GlobalTasks[TaskIndex];
 		// Silently ignore empty nodes.
 		if (!TaskNode.Node.IsValid())
 		{
@@ -661,6 +733,28 @@ bool FStateTreeCompiler::CreateGlobalTasks()
 			bSucceeded = false;
 			continue;
 		}
+
+		ValidTaskNodeIndex.Add(TaskIndex);
+	}
+
+	if (ValidTaskNodeIndex.Num() > FStateTreeTasksCompletionStatus::MaxNumberOfTasksPerGroup)
+	{
+		Log.Reportf(EMessageSeverity::Error, FStateTreeBindableStructDesc(),
+			TEXT("Exceeds the maximum number of global tasks (%d)"), FStateTreeTasksCompletionStatus::MaxNumberOfTasksPerGroup);
+		return false;
+	}
+	
+	constexpr int32 CompletionGlobalTaskStartBitIndex = 0;
+	const UE::StateTree::Compiler::FCompletionTasksMaskResult MaskResult = UE::StateTree::Compiler::MakeCompletionTasksMask(CompletionGlobalTaskStartBitIndex, EditorData->GlobalTasks, ValidTaskNodeIndex);
+	StateTree->CompletionGlobalTasksMask = MaskResult.Mask;
+	GlobalTaskEndBit = MaskResult.FullMaskEndTaskBitOffset;
+	StateTree->CompletionGlobalTasksControl = EditorData->GlobalTasksCompletion;
+
+	if (MaskResult.MaskFirstTaskBitOffset != 0)
+	{
+		ensureMsgf(false, TEXT("Invalid bit offset %d. The Global task should start at 0."), MaskResult.MaskFirstTaskBitOffset);
+		Log.Reportf(EMessageSeverity::Error, FStateTreeBindableStructDesc(), TEXT("Internal Error. Global task bit offset starts at 0."));
+		return false;
 	}
 	
 	const int32 GlobalTasksNum = Nodes.Num() - GlobalTasksBegin;
@@ -681,27 +775,37 @@ bool FStateTreeCompiler::CreateStateTasksAndParameters()
 	bool bSucceeded = true;
 
 	// Index of the first instance data per state. Accumulated depth first.
-	TArray<int32> FirstInstanceDataIndex;
-	FirstInstanceDataIndex.Init(0, StateTree->States.Num());
-	
-	for (int32 i = 0; i < StateTree->States.Num(); i++)
+	struct FTaskAndParametersCompactState
 	{
-		FCompactStateTreeState& CompactState = StateTree->States[i];
-		const FStateTreeStateHandle CompactStateHandle(i);
-		UStateTreeState* State = SourceStates[i];
+		int32 FirstInstanceDataIndex = 0;
+		int32 NextBitIndexForCompletionMask = 0;
+		bool bProcessed = false;
+	};
+	TArray<FTaskAndParametersCompactState> StateInfos;
+	StateInfos.SetNum(StateTree->States.Num());
+	
+	for (int32 StateIndex = 0; StateIndex < StateTree->States.Num(); ++StateIndex)
+	{
+		FCompactStateTreeState& CompactState = StateTree->States[StateIndex];
+		const FStateTreeStateHandle CompactStateHandle(StateIndex);
+		UStateTreeState* State = SourceStates[StateIndex];
 		check(State != nullptr);
 
 		// Carry over instance data count from parent.
 		if (CompactState.Parent.IsValid())
 		{
 			const FCompactStateTreeState& ParentCompactState = StateTree->States[CompactState.Parent.Index];
-			const int32 InstanceDataBegin = FirstInstanceDataIndex[CompactState.Parent.Index] + (int32)ParentCompactState.InstanceDataNum;
-			FirstInstanceDataIndex[i] = InstanceDataBegin;
+
+			check(StateInfos[StateIndex].bProcessed == false);
+			check(!bSucceeded || StateInfos[CompactState.Parent.Index].bProcessed == true);
+
+			const int32 InstanceDataBegin = StateInfos[CompactState.Parent.Index].FirstInstanceDataIndex + (int32)ParentCompactState.InstanceDataNum;
+			StateInfos[StateIndex].FirstInstanceDataIndex = InstanceDataBegin;
 
 			CompactState.Depth = ParentCompactState.Depth + 1;
 		}
 
-		int32 InstanceDataIndex = FirstInstanceDataIndex[i];
+		int32 InstanceDataIndex = StateInfos[StateIndex].FirstInstanceDataIndex;
 
 		FStateTreeCompilerLogStateScope LogStateScope(State, Log);
 
@@ -834,8 +938,10 @@ bool FStateTreeCompiler::CreateStateTasksAndParameters()
 		
 		bool bCreateTaskSucceeded = true;
 		int32 EnabledTasksNum = 0;
-		for (FStateTreeEditorNode& TaskNode : Tasks)
+		TArray<int32, TInlineAllocator<32>> ValidTaskNodeIndex;
+		for (int32 TaskIndex = 0; TaskIndex < Tasks.Num(); ++TaskIndex)
 		{
+			FStateTreeEditorNode& TaskNode = Tasks[TaskIndex];
 			// Silently ignore empty nodes.
 			if (!TaskNode.Node.IsValid())
 			{
@@ -855,6 +961,8 @@ bool FStateTreeCompiler::CreateStateTasksAndParameters()
 				bCreateTaskSucceeded = false;
 				continue;
 			}
+
+			ValidTaskNodeIndex.Add(TaskIndex);
 		}
 
 		if (!bCreateTaskSucceeded)
@@ -863,13 +971,23 @@ bool FStateTreeCompiler::CreateStateTasksAndParameters()
 		}
 		
 		const int32 TasksNum = Nodes.Num() - TasksBegin;
+		check(ValidTaskNodeIndex.Num() == TasksNum);
 		if (const auto Validation = UE::StateTree::Compiler::IsValidCount8(TasksNum); Validation.DidFail())
 		{
 			Validation.Log(Log, TEXT("TasksNum"));
 			return false;
 		}
 
-		const int32 InstanceDataNum = InstanceDataIndex - FirstInstanceDataIndex[i];
+		// Create tasks
+		if (TasksNum > FStateTreeTasksCompletionStatus::MaxNumberOfTasksPerGroup)
+		{
+			Log.Reportf(EMessageSeverity::Error, LinkedParamsDesc,
+				TEXT("Exceeds the maximum number of tasks (%d)"), FStateTreeTasksCompletionStatus::MaxNumberOfTasksPerGroup);
+			bSucceeded = false;
+			continue;
+		}
+
+		const int32 InstanceDataNum = InstanceDataIndex - StateInfos[StateIndex].FirstInstanceDataIndex;
 		if (const auto Validation = UE::StateTree::Compiler::IsValidCount8(InstanceDataNum); Validation.DidFail())
 		{
 			Validation.Log(Log, TEXT("InstanceDataNum"));
@@ -880,11 +998,79 @@ bool FStateTreeCompiler::CreateStateTasksAndParameters()
 		CompactState.EnabledTasksNum = uint8(EnabledTasksNum);
 		CompactState.InstanceDataNum = uint8(InstanceDataNum);
 
+		// Create completion mask
+		{
+			int32 StartBitIndex = 0;
+			if (CompactState.Parent.IsValid())
+			{
+				StartBitIndex = StateInfos[CompactState.Parent.Index].NextBitIndexForCompletionMask;
+			}
+			else
+			{
+				// Frame need an extra buffer for global tasks.
+				//Subtree do not contains global task.
+				const bool bFrameWithoutGlobalTasks = CompactState.Type == EStateTreeStateType::Subtree && StateIndex != 0;
+				StartBitIndex = bFrameWithoutGlobalTasks ? 0 : GlobalTaskEndBit;
+			}
+
+			const UE::StateTree::Compiler::FCompletionTasksMaskResult MaskResult = UE::StateTree::Compiler::MakeCompletionTasksMask(StartBitIndex, Tasks, ValidTaskNodeIndex);
+
+			const int32 CompletionTasksMaskBufferIndex = MaskResult.MaskBufferIndex;
+			if (const auto Validation = UE::StateTree::Compiler::IsValidCount8(CompletionTasksMaskBufferIndex); Validation.DidFail())
+			{
+				Validation.Log(Log, TEXT("CompletionTasksMaskBufferIndex"));
+				bSucceeded = false;
+				continue;
+			}
+			const int32 CompletionTasksMaskBitsOffset = MaskResult.MaskFirstTaskBitOffset;
+			if (const auto Validation = UE::StateTree::Compiler::IsValidCount8(CompletionTasksMaskBitsOffset); Validation.DidFail())
+			{
+				Validation.Log(Log, TEXT("CompletionTasksMaskBitsOffset"));
+				bSucceeded = false;
+				continue;
+			}
+
+			CompactState.CompletionTasksMask = MaskResult.Mask;
+			CompactState.CompletionTasksControl = State->TasksCompletion;
+			CompactState.CompletionTasksMaskBufferIndex = static_cast<uint8>(CompletionTasksMaskBufferIndex);
+			CompactState.CompletionTasksMaskBitsOffset = static_cast<uint8>(CompletionTasksMaskBitsOffset);
+			StateInfos[StateIndex].NextBitIndexForCompletionMask = MaskResult.FullMaskEndTaskBitOffset;
+
+			// Find Frame and update the number of masks.
+			{
+				FStateTreeStateHandle FrameHandle = CompactStateHandle;
+				while (true)
+				{
+					const FCompactStateTreeState* ParentState = StateTree->GetStateFromHandle(FrameHandle);
+					check(ParentState);
+					if (!ParentState->Parent.IsValid())
+					{
+						break;
+					}
+					FrameHandle = ParentState->Parent;
+				}
+				FCompactStateTreeFrame* FoundFrame = StateTree->Frames.FindByPredicate([FrameHandle](const FCompactStateTreeFrame& Frame)
+					{
+						return Frame.RootState == FrameHandle;
+					});
+				if (FoundFrame == nullptr)
+				{
+					Log.Reportf(EMessageSeverity::Error, LinkedParamsDesc, TEXT("The parent frame can't be found"));
+					bSucceeded = false;
+					continue;
+				}
+
+				FoundFrame->NumberOfTasksStatusMasks = FMath::Max(FoundFrame->NumberOfTasksStatusMasks, static_cast<uint8>(CompactState.CompletionTasksMaskBufferIndex+1));
+			}
+		}
+
 		if (!CreateBindingsForNodes(Tasks, FStateTreeIndex16(TasksBegin), InstanceStructs))
 		{
 			bSucceeded = false;
 			continue;
 		}
+
+		StateInfos[StateIndex].bProcessed = true;
 	}
 	
 	return bSucceeded;

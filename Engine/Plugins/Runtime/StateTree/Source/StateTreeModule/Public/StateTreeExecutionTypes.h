@@ -6,6 +6,7 @@
 #include "StateTreeEvents.h"
 #include "StateTreeExecutionExtension.h"
 #include "StateTreeStatePath.h"
+#include "StateTreeTasksStatus.h"
 #include "UObject/ObjectKey.h"
 
 #include "StateTreeExecutionTypes.generated.h"
@@ -66,6 +67,7 @@ enum class EStateTreeRunStatus : uint8
 
 
 /** Status describing how a task finished. */
+UENUM()
 enum class EStateTreeFinishTaskType : uint8
 {	
 	/** The task execution failed. */
@@ -311,7 +313,8 @@ struct STATETREEMODULE_API FStateTreeActiveStates
 {
 	GENERATED_BODY()
 
-	static constexpr uint8 MaxStates = 8;	// Max number of active states
+	/** Max number of active states. */
+	static constexpr uint8 MaxStates = 8;
 
 	FStateTreeActiveStates() = default;
 	
@@ -345,7 +348,7 @@ struct STATETREEMODULE_API FStateTreeActiveStates
 		{
 			return false;
 		}
-		
+
 		States[NumStates] = StateHandle;
 		StateIDs[NumStates] = StateID;
 		++NumStates;
@@ -475,16 +478,28 @@ struct STATETREEMODULE_API FStateTreeActiveStates
 	}
 	
 	/** Returns last state in the array, or invalid state if the array is empty. */
-	FStateTreeStateHandle Last() const { return NumStates > 0 ? States[NumStates - 1] : FStateTreeStateHandle::Invalid; }
+	FStateTreeStateHandle Last() const
+	{
+		return NumStates > 0 ? States[NumStates - 1] : FStateTreeStateHandle::Invalid;
+	}
 	
 	/** Returns number of states in the array. */
-	int32 Num() const { return NumStates; }
+	int32 Num() const
+	{
+		return NumStates;
+	}
 
 	/** Returns true if the index is within array bounds. */
-	bool IsValidIndex(const int32 Index) const { return Index >= 0 && Index < (int32)NumStates; }
+	bool IsValidIndex(const int32 Index) const
+	{
+		return Index >= 0 && Index < (int32)NumStates;
+	}
 	
 	/** Returns true if the array is empty. */
-	bool IsEmpty() const { return NumStates == 0; } 
+	bool IsEmpty() const
+	{
+		return NumStates == 0;
+	}
 
 	/** Returns a specified state in the array. */
 	FORCEINLINE const FStateTreeStateHandle& operator[](const int32 Index) const
@@ -690,7 +705,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 namespace UE::StateTree
 {
 /** Describes a finished task waiting to be processed by an execution context. */
-struct FFinishedTask
+struct
+UE_DEPRECATED(5.6, "Replaced with FStateTreeTasksCompletionStatus")
+FFinishedTask
 {
 	enum class EReasonType : uint8
 	{
@@ -866,11 +883,15 @@ struct STATETREEMODULE_API FStateTreeExecutionFrame
 
 	/** The root state of the frame (e.g. Root state or a subtree). */
 	UPROPERTY()
-	FStateTreeStateHandle RootState = FStateTreeStateHandle::Root; 
+	FStateTreeStateHandle RootState = FStateTreeStateHandle::Root;
 	
 	/** Active states in this frame */
 	UPROPERTY()
 	FStateTreeActiveStates ActiveStates;
+
+	/** Flag to track the completion of a global task or a task from a state in the ActiveStates. */
+	UPROPERTY(Transient)
+	FStateTreeTasksCompletionStatus ActiveTasksStatus;
 
 	/** Unique frame id for this frame. Can be used to identify the frame. */
 	UE::StateTree::FActiveFrameID FrameID;
@@ -990,9 +1011,6 @@ public:
 	UPROPERTY()
 	TArray<FStateTreeTransitionDelayedState> DelayedTransitions;
 
-	/** Pending finished tasks that need processing. */
-	TArray<UE::StateTree::FFinishedTask> FinishedTasks;
-
 	/** Used by state tree random-based operations. */
 	UPROPERTY()
 	FRandomStream RandomStream;
@@ -1034,7 +1052,7 @@ public:
 	UPROPERTY()
 	FStateTreeIndex16 LastExitedNodeIndex = FStateTreeIndex16::Invalid;
 
-	/** Result of last tick */
+	/** Result of last TickTasks */
 	UPROPERTY()
 	EStateTreeRunStatus LastTickStatus = EStateTreeRunStatus::Failed;
 
@@ -1054,18 +1072,28 @@ public:
 	UPROPERTY()
 	uint16 StateChangeCount = 0;
 
+	/** A task that completed a state or a global task that completed a global frame. */
+	UPROPERTY()
+	bool bHasPendingCompletedState = false;
+
 #if WITH_EDITORONLY_DATA
-	UE_DEPRECATED(5.6, "Use DelayedCompletedTasks for trigerring completion transitions.")
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_DEPRECATED(5.6, "Replaced with FStateTreeTasksCompletionStatus")
+	/** Pending finished tasks that need processing. */
+	TArray<UE::StateTree::FFinishedTask> FinishedTasks;
+
+	UE_DEPRECATED(5.6, "Use FinishTask to completed a state.")
 	/** Handle of the state that was first to report state completed (success or failure), used to trigger completion transitions. */
 	UPROPERTY()
 	FStateTreeIndex16 CompletedFrameIndex = FStateTreeIndex16::Invalid; 
 	
-	UE_DEPRECATED(5.6, "Use DelayedCompletedTasks for trigerring completion transitions.")
+	UE_DEPRECATED(5.6, "Use FinishTask to completed a state.")
 	UPROPERTY()
 	FStateTreeStateHandle CompletedStateHandle = FStateTreeStateHandle::Invalid;
 
 	UE_DEPRECATED(5.6, "CurrentExecutionContext is not needed anymore. Use FrameID and StateID.")
 	FStateTreeExecutionContext* CurrentExecutionContext = nullptr;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif //WITH_EDITORONLY_DATA
 };
 

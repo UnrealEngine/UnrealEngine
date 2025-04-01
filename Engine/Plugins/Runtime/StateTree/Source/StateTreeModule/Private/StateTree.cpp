@@ -57,6 +57,14 @@ FGuid UStateTree::GetNodeIdFromIndex(const FStateTreeIndex16 NodeIndex) const
 	return Entry != nullptr ? Entry->Id : FGuid();
 }
 
+const FCompactStateTreeFrame* UStateTree::GetFrameFromHandle(const FStateTreeStateHandle StateHandle) const
+{
+	return Frames.FindByPredicate([StateHandle](const FCompactStateTreeFrame& Frame)
+		{
+			return Frame.RootState == StateHandle;
+		});
+}
+
 const FCompactStateTreeState* UStateTree::GetStateFromHandle(const FStateTreeStateHandle StateHandle) const
 {
 	return States.IsValidIndex(StateHandle.Index) ? &States[StateHandle.Index] : nullptr;
@@ -174,6 +182,7 @@ namespace UE::StateTree::Compiler
 void UStateTree::ResetCompiled()
 {
 	Schema = nullptr;
+	Frames.Reset();
 	States.Reset();
 	Transitions.Reset();
 	Nodes.Reset();

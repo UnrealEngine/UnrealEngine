@@ -131,14 +131,14 @@ struct FStateTreeTest_WeakContext_FinishTask : FStateTreeTestBase
 				TStateTreeEditorNode<FTestTask_PrintValue>& Tree1State2Task1 = State2.AddTask<FTestTask_PrintValue>(FName(TEXT("Tree1State2Task1")));
 				Tree1State2Task1.GetNode().CustomEnterStateFunc = [&WeakContext](FStateTreeExecutionContext& Context, const FTestTask_PrintValue* Task)
 					{
-						WeakContext.ContextTree1State1Task1 = Context.MakeWeakExecutionContext();
-						WeakContext.TaskTree1State1Task1 = Context.MakeWeakTaskRef(*Task);
+						WeakContext.ContextTree1State2Task1 = Context.MakeWeakExecutionContext();
+						WeakContext.TaskTree1State2Task1 = Context.MakeWeakTaskRef(*Task);
 					};
 				TStateTreeEditorNode<FTestTask_PrintValue>& Tree1State2Task2 = State2.AddTask<FTestTask_PrintValue>(FName(TEXT("Tree1State2Task2")));
 				Tree1State2Task2.GetNode().CustomEnterStateFunc = [&WeakContext](FStateTreeExecutionContext& Context, const FTestTask_PrintValue* Task)
 					{
-						WeakContext.ContextTree1State1Task2 = Context.MakeWeakExecutionContext();
-						WeakContext.TaskTree1State1Task2 = Context.MakeWeakTaskRef(*Task);
+						WeakContext.ContextTree1State2Task2 = Context.MakeWeakExecutionContext();
+						WeakContext.TaskTree1State2Task2 = Context.MakeWeakTaskRef(*Task);
 					};
 			}
 		}
@@ -214,15 +214,15 @@ struct FStateTreeTest_WeakContext_FinishTask : FStateTreeTestBase
 					.Then("Tree1State1Task2", TEXT("EnterState0"))
 					.Then("Tree1State2Task1", TEXT("EnterState0"))
 					.Then("Tree1State2Task2", TEXT("EnterState0")));
-				AITEST_FALSE(TEXT("FinishTask should not Tick"), Exec.Expect("Tree1RootTask1", TEXT("Tick0")));
+				AITEST_TRUE(TEXT("FinishTask should not Tick"), Exec.Expect("Tree1RootTask1", TEXT("Tick0")));
 				AITEST_FALSE(TEXT("FinishTask should not Tick"), Exec.Expect("Tree1RootTask2", TEXT("Tick0")));
-				AITEST_FALSE(TEXT("FinishTask should not Tick"), Exec.Expect("Tree1State1Task1", TEXT("Tick0")));
-				AITEST_FALSE(TEXT("FinishTask should not Tick"), Exec.Expect("Tree1State1Task2", TEXT("Tick0")));
-				AITEST_FALSE(TEXT("FinishTask should not Tick"), Exec.Expect("Tree1State2Task1", TEXT("Tick0")));
-				AITEST_FALSE(TEXT("FinishTask should not Tick"), Exec.Expect("Tree1State2Task2", TEXT("Tick0")));
+				AITEST_TRUE(TEXT("FinishTask should not Tick"), Exec.Expect("Tree1State1Task1", TEXT("Tick0")));
+				AITEST_TRUE(TEXT("FinishTask should not Tick"), Exec.Expect("Tree1State1Task2", TEXT("Tick0")));
+				AITEST_TRUE(TEXT("FinishTask should not Tick"), Exec.Expect("Tree1State2Task1", TEXT("Tick0")));
+				AITEST_TRUE(TEXT("FinishTask should not Tick"), Exec.Expect("Tree1State2Task2", TEXT("Tick0")));
 				Exec.LogClear();
 			}
-			// Test Weak::FinishTask of a task after the current task, during the tick tasks.
+			// Test Weak::FinishTask of a task after the current task, during the tick tasks. Complete with Failure. The following task should not run.
 			{
 				WeakContext.bWhen_TaskTree1State1Task1_Finish_TaskTree1State1Task2 = true;
 				FTestStateTreeExecutionContext Exec(StateTree1, StateTree1, InstanceData);
@@ -284,6 +284,7 @@ struct FStateTreeTest_WeakContext_FinishTask : FStateTreeTestBase
 					.Then("Tree1State1Task2", TEXT("ExitState0"))
 					.Then("Tree1GlobalTask2", TEXT("ExitState0"))
 					.Then("Tree1GlobalTask1", TEXT("ExitState0")));
+				AITEST_FALSE(TEXT("FinishTask should not Tick"), Exec.Expect("Tree1State2Task1", TEXT("Tick0")));
 				Exec.LogClear();
 				WeakContext.bWhen_Tree1GlobalTask1_Finish_Tree1GlobalTask2 = false;
 			}
@@ -303,8 +304,7 @@ struct FStateTreeTest_WeakContext_FinishTask : FStateTreeTestBase
 
 				AITEST_TRUE(TEXT("Tick should Tick"), Exec.Expect("Tree1GlobalTask1", TEXT("Tick0"))
 					.Then("Tree1State1Task2", TEXT("Tick0")));
-				AITEST_FALSE(TEXT("FinishTask should not Tick"), Exec.Expect("Tree1State2Task1", TEXT("Tick0")));
-				AITEST_TRUE(TEXT("Tick should Tick"), Exec.Expect("Tree1State2Task2", TEXT("ExitState0"))
+				AITEST_TRUE(TEXT("Tick should exit"), Exec.Expect("Tree1State2Task2", TEXT("ExitState0"))
 					.Then("Tree1GlobalTask1", TEXT("ExitState0")));
 				Exec.LogClear();
 				WeakContext.bWhen_TaskTree1State1Task2_Finish_Tree1GlobalTask2 = false;

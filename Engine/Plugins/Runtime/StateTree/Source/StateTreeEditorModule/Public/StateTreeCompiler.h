@@ -97,6 +97,9 @@ private:
 	TArray<FInstancedStruct> InstanceStructs;
 	TArray<FInstancedStruct> SharedInstanceStructs;
 	
+	/** Cached result of MakeCompletionTasksMask for global tasks. Indicates where state tasks should start. */
+	int32 GlobalTaskEndBit = 0;
+
 	FStateTreePropertyBindingCompiler BindingsCompiler;
 
 	/** The Compile function executed. */
