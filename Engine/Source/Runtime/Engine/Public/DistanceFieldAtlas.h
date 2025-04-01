@@ -415,6 +415,9 @@ private:
 	/** Handle generic finish compilation */
 	void FinishCompilationForObjects(TArrayView<UObject* const> InObjects) override;
 
+	/** Mark compilation of the provided objects as canceled. */
+	void MarkCompilationAsCanceled(TArrayView<UObject* const> InObjects) override;
+
 	/** Return whether the task has become invalid and should be cancelled (i.e. reference unreachable objects) */
 	bool IsTaskInvalid(FAsyncDistanceFieldTask* Task) const;
 

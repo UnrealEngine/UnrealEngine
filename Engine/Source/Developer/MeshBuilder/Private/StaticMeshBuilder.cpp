@@ -304,6 +304,11 @@ static bool InitNaniteBuildInput(FStaticMeshNaniteBuildContext& Context, Nanite:
 	FMeshDescriptionHelper MeshDescriptionHelper(&BuildSettings);
 	MeshDescriptionHelper.SetupRenderMeshDescription(Context.StaticMesh, MeshDescription, true, bNeedTangents);
 
+	if (UE::Tasks::FCancellationTokenScope::IsCurrentWorkCanceled())
+	{
+		return false;
+	}
+
 	// Prepare the PerSectionIndices array so we can optimize the index buffer for the GPU
 	TArray<TArray<uint32>> PerSectionIndices;
 	PerSectionIndices.AddDefaulted(MeshDescription.PolygonGroups().Num());
@@ -625,6 +630,11 @@ static bool BuildNanite(
 	Nanite::IBuilderModule::FOutputMeshData FallbackMeshData;
 	Nanite::IBuilderModule::FOutputMeshData RayTracingFallbackMeshData;
 	
+	if (UE::Tasks::FCancellationTokenScope::IsCurrentWorkCanceled())
+	{
+		return false;
+	}
+
 	if (!Context.Builder->Build(
 			NaniteResources,
 			InputMeshData,
@@ -654,6 +664,11 @@ static bool BuildNanite(
 		}
 		return bHasValidSections;
 	};
+
+	if (UE::Tasks::FCancellationTokenScope::IsCurrentWorkCanceled())
+	{
+		return false;
+	}
 
 	// Copy over the output data to the static mesh LOD data
 	// Certain output LODs might be empty if the builder decided it wasn't needed (then remove these LODs again)
@@ -697,6 +712,11 @@ static bool BuildNanite(
 			// Initialize the mesh description as empty
 			FStaticMeshAttributes(LOD0MeshDescription).Register();
 		}
+	}
+
+	if (UE::Tasks::FCancellationTokenScope::IsCurrentWorkCanceled())
+	{
+		return false;
 	}
 
 	if (bGenerateRayTracingFallback)
@@ -771,10 +791,20 @@ bool FStaticMeshBuilder::Build(FStaticMeshRenderData& StaticMeshRenderData, cons
 	UStaticMesh* StaticMesh = BuildParameters.StaticMesh;
 	const FStaticMeshLODGroup& LODGroup = BuildParameters.LODGroup;
 
+	if (UE::Tasks::FCancellationTokenScope::IsCurrentWorkCanceled())
+	{
+		return false;
+	}
+
 	if (!StaticMesh->IsMeshDescriptionValid(0))
 	{
 		//Warn the user that there is no mesh description data
 		UE_LOG(LogStaticMeshBuilder, Error, TEXT("Cannot find a valid mesh description to build the asset."));
+		return false;
+	}
+
+	if (UE::Tasks::FCancellationTokenScope::IsCurrentWorkCanceled())
+	{
 		return false;
 	}
 
@@ -796,6 +826,11 @@ bool FStaticMeshBuilder::Build(FStaticMeshRenderData& StaticMeshRenderData, cons
 
 	FStaticMeshNaniteBuildContext NaniteBuildContext;
 	const bool bBuildNanite = PrepareNaniteStaticMeshBuild(NaniteBuildContext, StaticMesh, BuildParameters.TargetPlatform);
+
+	if (UE::Tasks::FCancellationTokenScope::IsCurrentWorkCanceled())
+	{
+		return false;
+	}
 
 	FRayTracingFallbackBuildContext RayTracingFallbackBuildContext;
 	bool bBuildRayTracingFallback = false;
@@ -848,6 +883,11 @@ bool FStaticMeshBuilder::Build(FStaticMeshRenderData& StaticMeshRenderData, cons
 		}
 	}
 
+	if (UE::Tasks::FCancellationTokenScope::IsCurrentWorkCanceled())
+	{
+		return false;
+	}
+
 	TFunction<void(const FMeshDescription&, const FMeshDescription&)> CheckReduction = [&](const FMeshDescription& InitMesh, const FMeshDescription& ReducedMesh)
 	{
 		FBox BBoxInitMesh = InitMesh.ComputeBoundingBox();
@@ -892,6 +932,12 @@ bool FStaticMeshBuilder::Build(FStaticMeshRenderData& StaticMeshRenderData, cons
 		if (bIsMeshDescriptionValid)
 		{
 			MeshDescriptionHelper.SetupRenderMeshDescription(StaticMesh, MeshDescriptions[LodIndex], false, true);
+
+			if (UE::Tasks::FCancellationTokenScope::IsCurrentWorkCanceled())
+			{
+				return false;
+			}
+
 			//Make sure the cache is good before looking for the active reduction
 			if (SrcModel.CacheMeshDescriptionTrianglesCount == MAX_uint32)
 			{
@@ -918,6 +964,12 @@ bool FStaticMeshBuilder::Build(FStaticMeshRenderData& StaticMeshRenderData, cons
 				//Set the overlapping threshold
 				float ComparisonThreshold = StaticMesh->GetSourceModel(BaseReduceLodIndex).BuildSettings.bRemoveDegenerates ? THRESH_POINTS_ARE_SAME : 0.0f;
 				MeshDescriptionHelper.FindOverlappingCorners(MeshDescriptions[LodIndex], ComparisonThreshold);
+
+				if (UE::Tasks::FCancellationTokenScope::IsCurrentWorkCanceled())
+				{
+					return false;
+				}
+
 				if (LodIndex > 0)
 				{
 					
@@ -947,6 +999,11 @@ bool FStaticMeshBuilder::Build(FStaticMeshRenderData& StaticMeshRenderData, cons
 			}
 		}
 
+		if (UE::Tasks::FCancellationTokenScope::IsCurrentWorkCanceled())
+		{
+			return false;
+		}
+
 		// Reduce LODs
 		if (bUseReduction)
 		{
@@ -955,6 +1012,11 @@ bool FStaticMeshBuilder::Build(FStaticMeshRenderData& StaticMeshRenderData, cons
 			float OverlappingThreshold = LODBuildSettings.bRemoveDegenerates ? THRESH_POINTS_ARE_SAME : 0.0f;
 			FOverlappingCorners OverlappingCorners;
 			FStaticMeshOperations::FindOverlappingCorners(OverlappingCorners, MeshDescriptions[BaseReduceLodIndex], OverlappingThreshold);
+
+			if (UE::Tasks::FCancellationTokenScope::IsCurrentWorkCanceled())
+			{
+				return false;
+			}
 
 			int32 OldSectionInfoMapCount = StaticMesh->GetSectionInfoMap().GetSectionNumber(LodIndex);
 
@@ -1068,6 +1130,11 @@ bool FStaticMeshBuilder::Build(FStaticMeshRenderData& StaticMeshRenderData, cons
 
 		FBoxSphereBounds LODBounds;
 
+		if (UE::Tasks::FCancellationTokenScope::IsCurrentWorkCanceled())
+		{
+			return false;
+		}
+
 		// Build the vertex and index buffer
 		UE::Private::StaticMeshBuilder::BuildVertexBuffer(
 			StaticMesh,
@@ -1145,6 +1212,11 @@ bool FStaticMeshBuilder::Build(FStaticMeshRenderData& StaticMeshRenderData, cons
 
 		for (int32 LodIndex = 0; LodIndex < NumRayTracingLODs; ++LodIndex)
 		{
+			if (UE::Tasks::FCancellationTokenScope::IsCurrentWorkCanceled())
+			{
+				return false;
+			}
+
 			TRACE_CPUPROFILER_EVENT_SCOPE_STR("FStaticMeshBuilder::Build Ray Tracing Proxy");
 			SlowTask.EnterProgressFrame(1);
 			FScopedSlowTask BuildLODSlowTask(3);
@@ -1309,6 +1381,11 @@ bool FStaticMeshBuilder::Build(FStaticMeshRenderData& StaticMeshRenderData, cons
 		}
 	}
 	
+	if (UE::Tasks::FCancellationTokenScope::IsCurrentWorkCanceled())
+	{
+		return false;
+	}
+
 	return true;
 }
 
@@ -1342,6 +1419,11 @@ bool FStaticMeshBuilder::BuildMeshVertexPositions(
 
 	FMeshDescriptionHelper MeshDescriptionHelper(&BuildSettings);
 	MeshDescriptionHelper.SetupRenderMeshDescription(StaticMesh, MeshDescription, false, false);
+	
+	if (UE::Tasks::FCancellationTokenScope::IsCurrentWorkCanceled())
+	{
+		return false;
+	}
 
 	const FPolygonGroupArray& PolygonGroups = MeshDescription.PolygonGroups();
 

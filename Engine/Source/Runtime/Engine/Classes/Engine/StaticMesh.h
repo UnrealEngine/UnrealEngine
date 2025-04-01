@@ -19,6 +19,7 @@
 #include "Interfaces/Interface_AsyncCompilation.h"
 #include "MeshUVChannelInfo.h"
 #include "Engine/StreamableRenderAsset.h"
+#include "Tasks/Task.h"
 #include "Templates/UniquePtr.h"
 #include "StaticMeshSourceData.h"
 #include "UObject/PerPlatformProperties.h"
@@ -186,6 +187,8 @@ public:
 		, BuildContext(nullptr)
 	{
 	}
+
+	void MarkAsCanceled();
 
 	FORCEINLINE TStatId GetStatId() const
 	{
@@ -2254,11 +2257,12 @@ public:
 	FStaticMeshCompilationContext(const FStaticMeshCompilationContext&) = delete;
 	FStaticMeshCompilationContext& operator=(const FStaticMeshCompilationContext&) = delete;
 	// Movable
-	FStaticMeshCompilationContext(FStaticMeshCompilationContext&&) = default;
-	FStaticMeshCompilationContext& operator=(FStaticMeshCompilationContext&&) = default;
+	FStaticMeshCompilationContext(FStaticMeshCompilationContext&&) = delete;
+	FStaticMeshCompilationContext& operator=(FStaticMeshCompilationContext&&) = delete;
 
 	bool bShouldComputeExtendedBounds = false;
 	bool bIsEditorLoadingPackage = false;
+	UE::Tasks::FCancellationToken CancellationToken;
 };
 
 class FStaticMeshPostLoadContext : public FStaticMeshCompilationContext

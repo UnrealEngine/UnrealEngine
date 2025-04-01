@@ -640,15 +640,34 @@ namespace UE::Tasks
 
 		void Cancel()
 		{
-			bCanceled = true;
+			bCanceled.store(true, std::memory_order_relaxed);
 		}
 
 		bool IsCanceled() const
 		{
-			return bCanceled;
+			return bCanceled.load(std::memory_order_relaxed);
 		}
 
 	private:
 		std::atomic<bool> bCanceled{ false };
+	};
+
+	class FCancellationTokenScope
+	{
+	public:
+		CORE_API FCancellationTokenScope(FCancellationToken& CancellationToken);
+		CORE_API ~FCancellationTokenScope();
+
+		CORE_API static FCancellationToken* GetCurrentCancellationToken();
+
+		static bool IsCurrentWorkCanceled()
+		{
+			if (FCancellationToken* CurrentCancellationToken = GetCurrentCancellationToken())
+			{
+				return CurrentCancellationToken->IsCanceled();
+			}
+
+			return false;
+		}
 	};
 }

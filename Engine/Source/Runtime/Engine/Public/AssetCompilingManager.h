@@ -76,6 +76,14 @@ public:
 	ENGINE_API void FinishCompilationForObjects(TArrayView<UObject* const> InObjects);
 
 	/**
+	 * Mark compilation of the provided objects as canceled.
+	 * This is a hint that the compilations are no longer needed and may leave the objects in a bad state.
+	 * There is no guarantee that anything will be canceled, but if supported, it might remove heavy CPU work earlier.
+	 * If you need to make sure that any activity is done on these objects, a call to FinishCompilationForObjects is still required.
+	 */
+	ENGINE_API void MarkCompilationAsCanceled(TArrayView<UObject* const> InObjects);
+
+	/**
 	 * Cancel any pending work and blocks until it is safe to shut down.
 	 */
 	ENGINE_API void Shutdown();

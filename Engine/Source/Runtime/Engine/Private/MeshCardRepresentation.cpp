@@ -653,6 +653,36 @@ void FCardRepresentationAsyncQueue::FinishCompilationForObjects(TArrayView<UObje
 	}
 }
 
+void FCardRepresentationAsyncQueue::MarkCompilationAsCanceled(TArrayView<UObject* const> InObjects)
+{
+	TSet<UStaticMesh*> StaticMeshes;
+	for (UObject* Object : InObjects)
+	{
+		if (UStaticMesh* StaticMesh = Cast<UStaticMesh>(Object))
+		{
+			StaticMeshes.Add(StaticMesh);
+		}
+	}
+
+	if (StaticMeshes.Num())
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FCardRepresentationAsyncQueue::MarkCompilationAsCanceled);
+
+		CancelAndDeleteTaskByPredicate(
+		    [&StaticMeshes](FAsyncCardRepresentationTask* Task)
+		    {
+			    // Mark canceled is only a hint and should be non-blocking so only remove or cancel tasks that are either not started or already finished.
+			    if (Task->AsyncTask == nullptr || Task->AsyncTask->IsDone())
+			    {
+				    return StaticMeshes.Contains(Task->GenerateSource) || StaticMeshes.Contains(Task->StaticMesh);
+			    }
+
+				return false;
+		    }
+		);
+	}
+}
+
 void FCardRepresentationAsyncQueue::BlockUntilBuildComplete(UStaticMesh* InStaticMesh, bool bWarnIfBlocked)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FCardRepresentationAsyncQueue::BlockUntilBuildComplete);

@@ -244,12 +244,32 @@ void FStaticMeshAsyncBuildWorker::DoWork()
 
 	if (PostLoadContext.IsValid())
 	{
+		UE::Tasks::FCancellationTokenScope CancellationScope(PostLoadContext->CancellationToken);
 		StaticMesh->ExecutePostLoadInternal(*PostLoadContext);
 	}
 
 	if (BuildContext.IsValid())
 	{
+		UE::Tasks::FCancellationTokenScope CancellationScope(BuildContext->CancellationToken);
 		BuildContext->bHasRenderDataChanged = StaticMesh->ExecuteBuildInternal(BuildContext->BuildParameters);
+	}
+}
+
+void FStaticMeshAsyncBuildWorker::MarkAsCanceled()
+{
+	if (FStaticMeshCompilingManager::Get().IsAsyncCompilationCancelable())
+	{
+	    TRACE_CPUPROFILER_EVENT_SCOPE(FStaticMeshAsyncBuildWorker::MarkAsCanceled);
+    
+	    if (PostLoadContext.IsValid())
+	    {
+		    PostLoadContext->CancellationToken.Cancel();
+	    }
+    
+	    if (BuildContext.IsValid())
+	    {
+		    BuildContext->CancellationToken.Cancel();
+	    }
 	}
 }
 
@@ -3957,6 +3977,11 @@ void FStaticMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, UStatic
 			RequestOwner.Wait();
 		}
 
+		if (UE::Tasks::FCancellationTokenScope::IsCurrentWorkCanceled())
+		{
+			return;
+		}
+
 		if (!MeshDataBuffer.IsNull())
 		{
 			COOK_STAT(Timer.AddHit(MeshDataBuffer.GetSize()));
@@ -4022,6 +4047,11 @@ void FStaticMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, UStatic
 				{
 					if (Owner->IsMeshDescriptionValid(LodIndex))
 					{
+						if (UE::Tasks::FCancellationTokenScope::IsCurrentWorkCanceled())
+						{
+							return;
+						}
+
 						Owner->BuildFromMeshDescription(*Owner->GetMeshDescription(LodIndex), LODResources[LodIndex]);
 					}
 					else
@@ -4048,6 +4078,12 @@ void FStaticMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, UStatic
 				}
 
 				ComputeUVDensities();
+
+				if (UE::Tasks::FCancellationTokenScope::IsCurrentWorkCanceled())
+				{
+					return;
+				}
+
 				if(Owner->bSupportUniformlyDistributedSampling)
 				{
 					BuildAreaWeighedSamplingData();
@@ -4082,6 +4118,11 @@ void FStaticMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, UStatic
 				bHasNaniteFallbackMesh = true;
 			}
 			
+			if (UE::Tasks::FCancellationTokenScope::IsCurrentWorkCanceled())
+			{
+				return;
+			}
+
 			bLODsShareStaticLighting = Owner->CanLODsShareStaticLighting();
 			FLargeMemoryWriter Ar(0, /*bIsPersistent=*/ true);
 			Serialize(Ar, Owner, /*bCooked=*/ false);
@@ -7172,61 +7213,64 @@ void UStaticMesh::PostLoad()
 	FStaticMeshAsyncBuildScope AsyncBuildScope(this);
 #endif
 
-	FStaticMeshPostLoadContext Context;
-	BeginPostLoadInternal(Context);
-
-#if WITH_EDITOR
-	if (FStaticMeshCompilingManager::Get().IsAsyncCompilationAllowed(this))
+	// Scope for the FStaticMeshPostLoadContext
 	{
-		FModuleManager::Get().LoadModuleChecked<IMeshUtilities>(TEXT("MeshUtilities"));
- 
-		// Load the mesh builder module in order to cache data for the running platform.
-		ITargetPlatformManagerModule& TargetPlatformManager = GetTargetPlatformManagerRef();
-		ITargetPlatform* RunningPlatform = TargetPlatformManager.GetRunningTargetPlatform();
-		check(RunningPlatform);
-		IMeshBuilderModule::GetForPlatform(RunningPlatform);
+		TUniquePtr<FStaticMeshPostLoadContext> Context = MakeUnique<FStaticMeshPostLoadContext>();
+		BeginPostLoadInternal(*Context);
 
-		// Additionally, load the mesh builder modules for any other platforms we care about.
-		const TArray<ITargetPlatform*>& TargetPlatforms = TargetPlatformManager.GetActiveTargetPlatforms();
-		for (ITargetPlatform* Platform : TargetPlatforms)
+	#if WITH_EDITOR
+		if (FStaticMeshCompilingManager::Get().IsAsyncCompilationAllowed(this))
 		{
-			if (Platform != RunningPlatform)
+			FModuleManager::Get().LoadModuleChecked<IMeshUtilities>(TEXT("MeshUtilities"));
+ 
+			// Load the mesh builder module in order to cache data for the running platform.
+			ITargetPlatformManagerModule& TargetPlatformManager = GetTargetPlatformManagerRef();
+			ITargetPlatform* RunningPlatform = TargetPlatformManager.GetRunningTargetPlatform();
+			check(RunningPlatform);
+			IMeshBuilderModule::GetForPlatform(RunningPlatform);
+
+			// Additionally, load the mesh builder modules for any other platforms we care about.
+			const TArray<ITargetPlatform*>& TargetPlatforms = TargetPlatformManager.GetActiveTargetPlatforms();
+			for (ITargetPlatform* Platform : TargetPlatforms)
 			{
-				IMeshBuilderModule::GetForPlatform(Platform);
+				if (Platform != RunningPlatform)
+				{
+					IMeshBuilderModule::GetForPlatform(Platform);
+				}
+			}
+
+			FQueuedThreadPool* StaticMeshThreadPool = FStaticMeshCompilingManager::Get().GetThreadPool();
+			EQueuedWorkPriority BasePriority = FStaticMeshCompilingManager::Get().GetBasePriority(this);
+
+			// We assume that complex collision mesh are small and fast to compute so stalling
+			// on them should be fast. This is required to avoid stalling on the RenderData of the
+			// ComplexCollisionMesh during the async build of this mesh.
+			if (ComplexCollisionMesh && ComplexCollisionMesh->IsCompiling())
+			{
+				FStaticMeshCompilingManager::Get().FinishCompilation({ ComplexCollisionMesh });
+			}
+
+			AsyncTask = MakeUnique<FStaticMeshAsyncBuildTask>(this, MoveTemp(Context));
+			if (!HasAnyDependenciesCompiling())
+			{
+				AsyncTask->StartBackgroundTask(StaticMeshThreadPool, BasePriority, EQueuedWorkFlags::DoNotRunInsideBusyWait, GetBuildRequiredMemoryEstimate(), TEXT("StaticMesh"));
+			}
+
+			if (IsNaniteAssembly())
+			{
+				FStaticMeshCompilingManager::Get().AddStaticMeshesWithDependencies({this});
+			}
+			else
+			{
+				FStaticMeshCompilingManager::Get().AddStaticMeshes({this});
 			}
 		}
-
-		FQueuedThreadPool* StaticMeshThreadPool = FStaticMeshCompilingManager::Get().GetThreadPool();
-		EQueuedWorkPriority BasePriority = FStaticMeshCompilingManager::Get().GetBasePriority(this);
-
-		// We assume that complex collision mesh are small and fast to compute so stalling
-		// on them should be fast. This is required to avoid stalling on the RenderData of the
-		// ComplexCollisionMesh during the async build of this mesh.
-		if (ComplexCollisionMesh && ComplexCollisionMesh->IsCompiling())
-		{
-			FStaticMeshCompilingManager::Get().FinishCompilation({ ComplexCollisionMesh });
-		}
-
-		AsyncTask = MakeUnique<FStaticMeshAsyncBuildTask>(this, MakeUnique<FStaticMeshPostLoadContext>(MoveTemp(Context)));
-		if (!HasAnyDependenciesCompiling())
-		{
-			AsyncTask->StartBackgroundTask(StaticMeshThreadPool, BasePriority, EQueuedWorkFlags::DoNotRunInsideBusyWait, GetBuildRequiredMemoryEstimate(), TEXT("StaticMesh"));
-		}
-
-		if (IsNaniteAssembly())
-		{
-			FStaticMeshCompilingManager::Get().AddStaticMeshesWithDependencies({this});
-		}
 		else
+	#endif
 		{
-			FStaticMeshCompilingManager::Get().AddStaticMeshes({this});
+			ExecutePostLoadInternal(*Context);
+			FinishPostLoadInternal(*Context);
 		}
-	}
-	else
-#endif
-	{
-		ExecutePostLoadInternal(Context);
-		FinishPostLoadInternal(Context);
 	}
 
 	if (IsResourcePSOPrecachingEnabled() &&
@@ -7454,6 +7498,11 @@ void UStaticMesh::ExecutePostLoadInternal(FStaticMeshPostLoadContext& Context)
 	{
 		// Generate and cache render data
 		CacheDerivedData();
+	}
+
+	if (UE::Tasks::FCancellationTokenScope::IsCurrentWorkCanceled())
+	{
+		return;
 	}
 
 	GetBodySetup()->CreatePhysicsMeshes();

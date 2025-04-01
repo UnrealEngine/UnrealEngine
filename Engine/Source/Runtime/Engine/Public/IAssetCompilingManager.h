@@ -51,6 +51,14 @@ struct IAssetCompilingManager
 	virtual void FinishCompilationForObjects(TArrayView<UObject* const> InObjects) {} /* Optional for backward compatibility */
 
 	/**
+	 * Mark compilation of the provided objects as canceled.
+	 * This is a hint that the compilations are no longer needed and may leave the objects in a bad state.
+	 * There is no guarantee that anything will be canceled, but if supported, it might remove heavy CPU work earlier.
+	 * If you need to make sure that any activity is done on these objects, a call to FinishCompilationForObjects is still required.
+	 */
+	virtual void MarkCompilationAsCanceled(TArrayView<UObject* const> InObjects) {} /* Optional for backward compatibility */
+
+	/**
 	 * Blocks until completion of all assets.
 	 */
 	virtual void FinishAllCompilation() = 0;

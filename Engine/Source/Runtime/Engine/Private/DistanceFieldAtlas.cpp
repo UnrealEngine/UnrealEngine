@@ -439,6 +439,36 @@ void FDistanceFieldAsyncQueue::FinishCompilationForObjects(TArrayView<UObject* c
 	}
 }
 
+void FDistanceFieldAsyncQueue::MarkCompilationAsCanceled(TArrayView<UObject* const> InObjects)
+{
+	TSet<UStaticMesh*> StaticMeshes;
+	for (UObject* Object : InObjects)
+	{
+		if (UStaticMesh* StaticMesh = Cast<UStaticMesh>(Object))
+		{
+			StaticMeshes.Add(StaticMesh);
+		}
+	}
+
+	if (StaticMeshes.Num())
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FDistanceFieldAsyncQueue::MarkCompilationAsCanceled);
+
+		CancelAndDeleteTaskByPredicate(
+			[&StaticMeshes](FAsyncDistanceFieldTask* Task)
+			{
+				// Mark canceled is only a hint and should be non-blocking so only remove or cancel tasks that are either not started or already finished.
+				if (Task->AsyncTask == nullptr || Task->AsyncTask->IsDone())
+				{
+					return StaticMeshes.Contains(Task->GenerateSource) || StaticMeshes.Contains(Task->StaticMesh);
+				}
+
+				return false;
+			}
+		);
+	}
+}
+
 bool FDistanceFieldAsyncQueue::IsTaskInvalid(FAsyncDistanceFieldTask* Task) const
 {
 	return (Task->StaticMesh && Task->StaticMesh->IsUnreachable()) || (Task->GenerateSource && Task->GenerateSource->IsUnreachable());

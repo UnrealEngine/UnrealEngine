@@ -482,7 +482,18 @@ bool UStaticMesh::ExecuteBuildInternal(const FBuildParameters& BuildParameters)
 
 	// Free existing render data and recache.
 	CacheDerivedData();
+
+	if (UE::Tasks::FCancellationTokenScope::IsCurrentWorkCanceled())
+	{
+		return false;
+	}
+
 	PrepareDerivedDataForActiveTargetPlatforms();
+
+	if (UE::Tasks::FCancellationTokenScope::IsCurrentWorkCanceled())
+	{
+		return false;
+	}
 
 	if (BuildParameters.bInEnforceLightmapRestrictions)
 	{

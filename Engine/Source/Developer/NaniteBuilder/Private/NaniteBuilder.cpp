@@ -505,9 +505,19 @@ static bool BuildIntermediateResources(
 		NANITE_BUILD_TIME_LOG_SCOPE(Reduce);
 		TRACE_CPUPROFILER_EVENT_SCOPE(Nanite::Build::DAG.Reduce);
 		
+		if (UE::Tasks::FCancellationTokenScope::IsCurrentWorkCanceled())
+		{
+			return false;
+		}
+		
 		uint32 ClusterStart = 0;
 		for( int32 MeshIndex = 0; MeshIndex < ClusterCountPerMesh.Num(); MeshIndex++ )
 		{
+			if (UE::Tasks::FCancellationTokenScope::IsCurrentWorkCanceled())
+			{
+				break;
+			}
+
 			uint32 NumClusters = ClusterCountPerMesh[ MeshIndex ];
 			Resources.ClusterDAG.ReduceMesh( ClusterStart, NumClusters, MeshIndex );
 			ClusterStart += NumClusters;
@@ -518,6 +528,11 @@ static bool BuildIntermediateResources(
 				Resources.MaxMipLevel = FMath::Max(Resources.MaxMipLevel, Resources.ClusterDAG.Groups.Last().MipLevel);
 			}
 		}
+	}
+
+	if (UE::Tasks::FCancellationTokenScope::IsCurrentWorkCanceled())
+	{
+		return false;
 	}
 
 	if (bIsAssembly)
@@ -724,9 +739,19 @@ bool FBuilderModule::Build(
 		return false;
 	}
 
+	if (UE::Tasks::FCancellationTokenScope::IsCurrentWorkCanceled())
+	{
+		return false;
+	}
+
 	if (OutFallbackMeshData != nullptr)
 	{
 		BuildFallbackMesh(Intermediate, InputMeshData, InputAssemblyData, Settings, bFallbackIsReduced, *OutFallbackMeshData);
+	}
+
+	if (UE::Tasks::FCancellationTokenScope::IsCurrentWorkCanceled())
+	{
+		return false;
 	}
 
 	if (OutRayTracingFallbackMeshData != nullptr)
@@ -743,6 +768,11 @@ bool FBuilderModule::Build(
 			// so it's not available for the second BuildFallbackMesh(...) any more.
 			*OutRayTracingFallbackMeshData = *OutFallbackMeshData;
 		}
+	}
+
+	if (UE::Tasks::FCancellationTokenScope::IsCurrentWorkCanceled())
+	{
+		return false;
 	}
 
 	{
@@ -765,12 +795,18 @@ bool FBuilderModule::Build(
 	
 		FImposterAtlas ImposterAtlas( Resources.ImposterAtlas, Intermediate.MeshBounds );
 
+		UE::Tasks::FCancellationToken* CancellationToken = UE::Tasks::FCancellationTokenScope::GetCurrentCancellationToken();
 		ParallelFor( TEXT("Nanite.BuildData.PF"), FMath::Square(FImposterAtlas::AtlasSize), 1,
 			[&]( int32 TileIndex )
 			{
 				FIntPoint TilePos(
 					TileIndex % FImposterAtlas::AtlasSize,
 					TileIndex / FImposterAtlas::AtlasSize);
+
+				if (CancellationToken && CancellationToken->IsCanceled())
+				{
+					return;
+				}
 
 				for( int32 ClusterIndex = 0; ClusterIndex < RootChildren.Num(); ClusterIndex++ )
 				{
@@ -779,6 +815,11 @@ bool FBuilderModule::Build(
 			} );
 	}
 #endif
+	
+	if (UE::Tasks::FCancellationTokenScope::IsCurrentWorkCanceled())
+	{
+		return false;
+	}
 
 #if NANITE_STRIP_DATA
 	Resources = FResources();

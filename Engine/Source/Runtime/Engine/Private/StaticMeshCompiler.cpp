@@ -18,6 +18,7 @@
 #include "Templates/GuardValueAccessors.h"
 #include "ProfilingDebugging/CountersTrace.h"
 #include "TextureCompiler.h"
+#include "StaticMeshResources.h"
 #include "ShaderCompiler.h"
 #include "ContentStreaming.h"
 #include "EngineUtils.h"
@@ -59,6 +60,13 @@ static TAutoConsoleVariable<bool> CVarAsyncStaticMeshDebugDraw(
 	TEXT("Any static meshes that were waited on due to being too close to the player will have their bounding box drawn in red for a couple of seconds."),
 	ECVF_Default);
 
+static bool GAsyncStaticMeshCompilationCancelable = false;
+static FAutoConsoleVariableRef CVarAsyncStaticMeshCompilationCancelable(
+	TEXT("Editor.AsyncStaticMeshCompilationCancelable"),
+	GAsyncStaticMeshCompilationCancelable,
+	TEXT("Whether or not to allow early cancelation of static meshes during async compilation."),
+	ECVF_Default);
+
 namespace StaticMeshCompilingManagerImpl
 {
 	static void EnsureInitializedCVars()
@@ -84,6 +92,53 @@ FStaticMeshCompilingManager::FStaticMeshCompilingManager()
 	StaticMeshCompilingManagerImpl::EnsureInitializedCVars();
 
 	PostReachabilityAnalysisHandle = FCoreUObjectDelegates::PostReachabilityAnalysis.AddRaw(this, &FStaticMeshCompilingManager::OnPostReachabilityAnalysis);
+}
+
+bool FStaticMeshCompilingManager::IsAsyncCompilationCancelable() const
+{
+	return GAsyncStaticMeshCompilationCancelable;
+}
+
+void FStaticMeshCompilingManager::MarkCompilationAsCanceled(TArrayView<UObject* const> InObjects)
+{
+	if (GetNumRemainingMeshes() && InObjects.Num())
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FStaticMeshCompilingManager::MarkCompilationAsCanceled);
+
+		TSet<UStaticMesh*> StaticMeshes;
+		for (UObject* Object : InObjects)
+		{
+			if (UStaticMesh* StaticMesh = Cast<UStaticMesh>(Object))
+			{
+				StaticMeshes.Add(StaticMesh);
+			}
+		}
+
+		if (StaticMeshes.Num())
+		{
+			auto CancelOrMarkCanceled = [&StaticMeshes](TSet<TWeakObjectPtr<UStaticMesh>>& Set)
+			{
+				for (auto Iterator = Set.CreateIterator(); Iterator; ++Iterator)
+				{
+					UStaticMesh* StaticMesh = Iterator->GetEvenIfUnreachable();
+					if (StaticMesh && StaticMeshes.Contains(StaticMesh))
+					{
+						UE_LOG(LogStaticMesh, Verbose, TEXT("Canceling static mesh %s async compilation as requested"), *StaticMesh->GetName());
+
+						// On success, we can remove them from the list right away.
+						// Otherwise, they are marked as canceled and will finish ASAP if the tasks support early cancellation.
+						if (StaticMesh->TryCancelAsyncTasks())
+						{
+							Iterator.RemoveCurrent();
+						}
+					}
+				}
+			};
+
+			CancelOrMarkCanceled(RegisteredStaticMesh);
+			CancelOrMarkCanceled(StaticMeshesWithPendingDependencies);
+		}
+	}
 }
 
 void FStaticMeshCompilingManager::OnPostReachabilityAnalysis()
@@ -282,6 +337,10 @@ void FStaticMeshCompilingManager::PostCompilation(UStaticMesh* StaticMesh)
 			TUniquePtr<FStaticMeshAsyncBuildTask> LocalAsyncTask = MoveTemp(StaticMesh->AsyncTask);
 			LocalAsyncTask->EnsureCompletion();
 
+			const bool bWasCanceled = 
+				LocalAsyncTask->GetTask().BuildContext.IsValid() ? LocalAsyncTask->GetTask().BuildContext->CancellationToken.IsCanceled() : false ||
+				LocalAsyncTask->GetTask().PostLoadContext.IsValid() ? LocalAsyncTask->GetTask().PostLoadContext->CancellationToken.IsCanceled() : false;
+
 			// if it has dependencies, remove it from each dependent's reverse lookup
 			for (UStaticMesh* Dependency : StaticMesh->GetCachedNaniteAssemblyReferences())
 			{
@@ -298,10 +357,22 @@ void FStaticMeshCompilingManager::PostCompilation(UStaticMesh* StaticMesh)
 				}
 			}
 
-			// Do not do anything else if the staticmesh is being garbage collected
-			if (StaticMesh->IsUnreachable())
+			// Do not do anything else if the staticmesh is being garbage collected or has been canceled
+			if (bWasCanceled || StaticMesh->IsUnreachable())
 			{
-				StaticMesh->ReleaseAsyncProperty();
+				{
+					FStaticMeshAsyncBuildScope AsyncBuildScope(StaticMesh);
+					// Invalidate the render data to make sure nothing tries to access it as it might 
+					// be in an invalid state after cancelation.
+					StaticMesh->SetRenderData(nullptr);
+					StaticMesh->ReleaseAsyncProperty();
+				}
+
+				// Notify other systems that this static mesh has been canceled.
+				// This might be a redundant call but the first one might have raced with distance field and 
+				// mesh card tasks that can be added from worker threads.
+				FAssetCompilingManager::Get().MarkCompilationAsCanceled({ StaticMesh });
+
 				return;
 			}
 

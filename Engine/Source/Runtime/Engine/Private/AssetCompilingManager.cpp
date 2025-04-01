@@ -580,6 +580,24 @@ void FAssetCompilingManager::FinishCompilationForObjects(TArrayView<UObject* con
 }
 
 /**
+ * Finish compilation of the requested objects.
+ */
+void FAssetCompilingManager::MarkCompilationAsCanceled(TArrayView<UObject* const> InObjects)
+{
+#if WITH_EDITOR
+	if (InObjects.Num())
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FAssetCompilingManager::MarkCompilationAsCanceled);
+
+		for (IAssetCompilingManager* AssetCompilingManager : AssetCompilingManagers)
+		{
+			AssetCompilingManager->MarkCompilationAsCanceled(InObjects);
+		}
+	}
+#endif
+}
+
+/**
  * Cancel any pending work and blocks until it is safe to shut down.
  */
 void FAssetCompilingManager::Shutdown()

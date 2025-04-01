@@ -553,5 +553,23 @@ namespace UE::Tasks
 			}
 			return false;
 		}
+
+		static thread_local FCancellationToken* CancellationToken = nullptr;
+	}
+
+	FCancellationTokenScope::FCancellationTokenScope(FCancellationToken& CancellationToken)
+	{
+		check(Private::CancellationToken == nullptr);
+		Private::CancellationToken = &CancellationToken;
+	}
+
+	FCancellationTokenScope::~FCancellationTokenScope()
+	{
+		Private::CancellationToken = nullptr;
+	}
+
+	FCancellationToken* FCancellationTokenScope::GetCurrentCancellationToken()
+	{
+		return Private::CancellationToken;
 	}
 }

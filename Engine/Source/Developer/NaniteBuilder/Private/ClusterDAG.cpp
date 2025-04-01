@@ -226,8 +226,14 @@ void FClusterDAG::ReduceMesh( uint32 ClusterRangeStart, uint32 ClusterRangeNum, 
 
 	bool bFirstLevel = true;
 
+	UE::Tasks::FCancellationToken* CancellationToken = UE::Tasks::FCancellationTokenScope::GetCurrentCancellationToken();
 	while( true )
 	{
+		if (CancellationToken && CancellationToken->IsCanceled())
+		{
+			return;
+		}
+
 		TArrayView< FCluster > LevelClusters( &Clusters[ LevelOffset ], bFirstLevel ? ClusterRangeNum : (Clusters.Num() - LevelOffset) );
 		bFirstLevel = false;
 
@@ -316,6 +322,11 @@ void FClusterDAG::ReduceMesh( uint32 ClusterRangeStart, uint32 ClusterRangeNum, 
 			{
 				FCluster& Cluster = LevelClusters[ ClusterIndex ];
 
+				if (CancellationToken && CancellationToken->IsCanceled())
+				{
+					return;
+				}
+
 				for( int32 EdgeIndex = 0; EdgeIndex < Cluster.ExternalEdges.Num(); EdgeIndex++ )
 				{
 					if( Cluster.ExternalEdges[ EdgeIndex ] )
@@ -337,6 +348,11 @@ void FClusterDAG::ReduceMesh( uint32 ClusterRangeStart, uint32 ClusterRangeNum, 
 				}
 			});
 
+		if (CancellationToken && CancellationToken->IsCanceled())
+		{
+			return;
+		}
+
 		check( ExternalEdgeOffset == ExternalEdges.Num() );
 
 		TAtomic< uint32 > NumAdjacency(0);
@@ -346,6 +362,11 @@ void FClusterDAG::ReduceMesh( uint32 ClusterRangeStart, uint32 ClusterRangeNum, 
 			[&]( uint32 ClusterIndex )
 			{
 				FCluster& Cluster = LevelClusters[ ClusterIndex ];
+
+				if (CancellationToken && CancellationToken->IsCanceled())
+				{
+					return;
+				}
 
 				for( int32 EdgeIndex = 0; EdgeIndex < Cluster.ExternalEdges.Num(); EdgeIndex++ )
 				{
@@ -398,6 +419,11 @@ void FClusterDAG::ReduceMesh( uint32 ClusterRangeStart, uint32 ClusterRangeNum, 
 					} );
 			});
 
+		if (CancellationToken && CancellationToken->IsCanceled())
+		{
+			return;
+		}
+
 		FDisjointSet DisjointSet( LevelClusters.Num() );
 
 		for( uint32 ClusterIndex = 0; ClusterIndex < (uint32)LevelClusters.Num(); ClusterIndex++ )
@@ -424,6 +450,11 @@ void FClusterDAG::ReduceMesh( uint32 ClusterRangeStart, uint32 ClusterRangeNum, 
 			return 0.5f * ( Bounds.Min + Bounds.Max );
 		};
 		Partitioner.BuildLocalityLinks( DisjointSet, TotalBounds, TArrayView< const int32 >(), GetCenter );
+
+		if (CancellationToken && CancellationToken->IsCanceled())
+		{
+			return;
+		}
 
 		auto* RESTRICT Graph = Partitioner.NewGraph( NumAdjacency );
 
@@ -481,6 +512,11 @@ void FClusterDAG::ReduceMesh( uint32 ClusterRangeStart, uint32 ClusterRangeNum, 
 		ParallelFor( TEXT("Nanite.BuildDAG.PF"), Partitioner.Ranges.Num(), 1,
 			[&]( int32 PartitionIndex )
 			{
+				if (CancellationToken && CancellationToken->IsCanceled())
+				{
+					return;
+				}
+
 				auto& Range = Partitioner.Ranges[ PartitionIndex ];
 
 				TArrayView< uint32 > Children( &Partitioner.Indexes[ Range.Begin ], Range.End - Range.Begin );
@@ -495,6 +531,11 @@ void FClusterDAG::ReduceMesh( uint32 ClusterRangeStart, uint32 ClusterRangeNum, 
 
 				ReduceGroup( RayTracingScene.Get(), NumClusters, Children, MaxClusterSize, MaxParents, ClusterGroupIndex, MeshIndex );
 			} );
+
+		if (CancellationToken && CancellationToken->IsCanceled())
+		{
+			return;
+		}
 
 		check( LevelOffset < NumClusters );
 
