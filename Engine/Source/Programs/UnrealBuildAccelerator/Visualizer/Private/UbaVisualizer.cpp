@@ -2915,22 +2915,15 @@ namespace uba
 		{
 			if (posY + GraphHeight >= progressRect.top && posY + GraphHeight - 5 < progressRect.bottom)
 			{
-				POINT cursorPos;
-				GetCursorPos(&cursorPos);
-				ScreenToClient(m_hwnd, &cursorPos);
-
-				if (cursorPos.x < m_progressRectLeft)
-				{
-					return;
-				}
-
-				outResult.activeProcessGraphSelected = true;
-
 				float timeScale = (m_horizontalScaleValue * m_zoomValue) * 5.0f;
 				float startOffset = -(m_scrollPosX / timeScale);
 				// active process counts array has one entry for every 100ms so convert to an index on that time scale
-				u32 timeOffset100Ms = (u32)round(startOffset + float(cursorPos.x - m_progressRectLeft) / timeScale);
-				outResult.activeProcessCount = m_traceView.activeProcessCounts[timeOffset100Ms];
+				u32 timeOffset100Ms = (u32)round(startOffset + float(pos.x - m_progressRectLeft) / timeScale);
+				if (timeOffset100Ms < m_traceView.activeProcessCounts.size())
+				{
+					outResult.activeProcessGraphSelected = true;
+					outResult.activeProcessCount = m_traceView.activeProcessCounts[timeOffset100Ms];
+				}
 			}
 			posY += GraphHeight;
 		}

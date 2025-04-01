@@ -40,6 +40,8 @@ namespace uba
 		strings.clear();
 		statusMap.clear();
 		cacheWrites.clear();
+		activeProcessCounts.clear();
+		maxActiveProcessCount = 0;
 		startTime = 0;
 		totalProcessActiveCount = 0;
 		totalProcessExitedCount = 0;
