@@ -3944,10 +3944,10 @@ bool FName::IsValidXName(const FStringView& InName, const FString& InInvalidChar
 				{
 					if (FText::IsWhitespace(ch))
 					{
-						InvalidCharacters.Append(FString::Printf(TEXT(" U+%04X"), ch));
+						InvalidCharacters.Appendf(TEXT(" U+%04X"), ch);
 						continue;
 					}
-					InvalidCharacters.Append(FString::Printf(TEXT(" %c"), ch));
+					InvalidCharacters.Appendf(TEXT(" %c"), ch);
 				}
 				Args.Add(TEXT("InvalidCharacters"), FText::FromString(InvalidCharacters));
 

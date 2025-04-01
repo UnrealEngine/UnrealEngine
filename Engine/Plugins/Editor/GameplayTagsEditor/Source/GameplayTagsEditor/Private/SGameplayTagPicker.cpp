@@ -606,12 +606,12 @@ TSharedRef<ITableRow> SGameplayTagPicker::OnGenerateRow(TSharedPtr<FGameplayTagN
 
 			bIsExplicitTag = Node->bIsExplicitTag;
 
-			TooltipString.Append(FString::Printf(TEXT("\n(%s%s)"), bIsExplicitTag ? TEXT("") : TEXT("Implicit "), *AllSources));
+			TooltipString.Appendf(TEXT("\n(%s%s)"), bIsExplicitTag ? TEXT("") : TEXT("Implicit "), *AllSources);
 
 			// tag comments
 			if (!Node->DevComment.IsEmpty())
 			{
-				TooltipString.Append(FString::Printf(TEXT("\n\n%s"), *Node->DevComment));
+				TooltipString.Appendf(TEXT("\n\n%s"), *Node->DevComment);
 			}
 
 			// info related to conflicts
@@ -631,7 +631,7 @@ TSharedRef<ITableRow> SGameplayTagPicker::OnGenerateRow(TSharedPtr<FGameplayTagN
 			}
 		}
 
-		TooltipText = FText::FromString(TooltipString);
+		TooltipText = FText::FromString(MoveTemp(TooltipString));
 	}
 
 	TSharedPtr<SComboButton> ActionsCombo = SNew(SComboButton)

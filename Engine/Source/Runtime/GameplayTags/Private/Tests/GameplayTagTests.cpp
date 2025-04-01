@@ -96,7 +96,7 @@ public:
 		FString CSV(TEXT(",Tag,CategoryText,"));
 		for (int32 Count = 0; Count < UE_ARRAY_COUNT(TestTags); Count++)
 		{
-			CSV.Append(FString::Printf(TEXT("\r\n%d,%.*s"), Count, TestTags[Count].Len(), TestTags[Count].GetData()));
+			CSV.Appendf(TEXT("\r\n%d,%.*s"), Count, TestTags[Count].Len(), TestTags[Count].GetData());
 		}
 
 		DataTable->CreateTableFromCSVString(CSV);

@@ -452,12 +452,12 @@ TSharedRef<ITableRow> SGameplayTagWidget::OnGenerateRow(TSharedPtr<FGameplayTagN
 			{
 				TagSource = FName(TEXT("Implicit"));
 			}
-			TooltipString.Append(FString::Printf(TEXT(" (%s)"), *TagSource.ToString()));
+			TooltipString.Appendf(TEXT(" (%s)"), *TagSource.ToString());
 
 			// tag comments
 			if (!Node->DevComment.IsEmpty())
 			{
-				TooltipString.Append(FString::Printf(TEXT("\n\n%s"), *Node->DevComment));
+				TooltipString.Appendf(TEXT("\n\n%s"), *Node->DevComment);
 			}
 
 			// info related to conflicts
@@ -477,7 +477,7 @@ TSharedRef<ITableRow> SGameplayTagWidget::OnGenerateRow(TSharedPtr<FGameplayTagN
 			}
 		}
 
-		TooltipText = FText::FromString(TooltipString);
+		TooltipText = FText::FromString(MoveTemp(TooltipString));
 	}
 
 	return SNew(STableRow< TSharedPtr<FGameplayTagNode> >, OwnerTable)
