@@ -87,21 +87,49 @@ class FMultiRigData
 {
 
 public:
-	FMultiRigData() {};
-	FMultiRigData(UControlRig* InControlRig, FRigElementKey InKey) : ControlRig(InControlRig), Key(InKey) {};
-	FMultiRigData(UControlRig* InControlRig, FName InModuleName) : ControlRig(InControlRig), ModuleName(InModuleName) {};
+	enum EMultiRigDataType
+	{
+		EMultiRigDataType_ControlRig,
+		EMultiRigDataType_Element,
+		EMultiRigDataType_Module,
+		EMultiRigDataType_Component,
+		EMultiRigDataType_Actor,
+
+		EMultiRigDataType_MAX
+	};
+	
+	FMultiRigData() { Type = EMultiRigDataType_ControlRig; };
+	FMultiRigData(UControlRig* InControlRig, FRigElementKey InKey) : WeakControlRig(InControlRig), Type(EMultiRigDataType_Element), Key(InKey) {};
+	FMultiRigData(UControlRig* InControlRig, EMultiRigDataType InType, FName InName) : WeakControlRig(InControlRig), Type(InType), Name(InName) {};
 	FText GetName() const;
 	FText GetDisplayName(const FRigTreeDisplaySettings& DisplaySettings) const;
-	FText GetToolTipText() const;
+	FText GetToolTipText(const FRigTreeDisplaySettings& Settings) const;
 	bool operator == (const FMultiRigData & Other) const;
 	bool IsValid() const;
 	URigHierarchy* GetHierarchy() const;
+	bool IsModularRig() const;
+	FRigModuleInstance* GetModuleInstance() const;
 
-	TWeakObjectPtr<UControlRig> ControlRig;
-	TOptional<FRigElementKey> Key;
-	TOptional<FName> ModuleName;
+	bool IsControlElement() const { return Type == EMultiRigDataType_Element && Key.IsSet() && Key.GetValue().IsValid(); }
+	bool IsModule() const { return Type == EMultiRigDataType_Module && Name.IsSet() && !Name.GetValue().IsNone(); }
+	bool IsControlRig() const { return Type == EMultiRigDataType_ControlRig && WeakControlRig.IsValid(); }
+	bool IsActor() const { return Type == EMultiRigDataType_Actor && !Name->IsNone(); }
+	bool IsComponent() const { return Type == EMultiRigDataType_Component && !Name->IsNone(); }
+
+	FRigElementKey GetElementKey() const { return Key.IsSet() ? Key.GetValue() : FRigElementKey(); }
+	FName GetItemName() const { return Name.IsSet() ? Name.GetValue() : NAME_None; }
+	
+	void SetElementKey(const FRigElementKey& InKey) { Type = EMultiRigDataType_Element; Key = InKey; }
+	void SetItemName(EMultiRigDataType InType, const FName& InName) { Type = InType; Name = InName; }
+	
+	TWeakObjectPtr<UControlRig> WeakControlRig;
+	EMultiRigDataType Type;
 
 private:
+	
+	TOptional<FName> Name;
+	TOptional<FRigElementKey> Key;
+	
 	mutable TOptional<FText> CachedDisplayName;
 };
 
@@ -281,8 +309,6 @@ public:
 
 	bool IsArrangedByModules() const;
 	void ToggleArrangeByModules();
-	bool IsShowingAnimationChannels() const;
-	void ToggleShowAnimationChannels();
 	EElementNameDisplayMode GetElementNameDisplayMode() const;
 	void SetElementNameDisplayMode(EElementNameDisplayMode InElementNameDisplayMode);
 	void ToggleModuleManipulators();

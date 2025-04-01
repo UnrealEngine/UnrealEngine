@@ -30,7 +30,6 @@ struct CONTROLRIGEDITOR_API FRigTreeDisplaySettings
 		bShowConnectors = true;
 		bShowComponents = false;
 		bShowIconColors = true;
-		bShowAnimationChannels = true;
 		bArrangeByModules = false;
 	}
 	
@@ -71,9 +70,6 @@ struct CONTROLRIGEDITOR_API FRigTreeDisplaySettings
 
 	/** Whether to tint the icons with the element color */
 	bool bShowIconColors;
-
-	/** Whether or not to show animation channels */
-	bool bShowAnimationChannels;
 
 	/** Whether or not to arrange the controls into modules (only for modular rigs) */
 	bool bArrangeByModules;

@@ -111,9 +111,6 @@ public:
 	/* Show controls */
 	TSharedPtr< FUICommandInfo > ShowControls;
 
-	/* Show animation channels */
-	TSharedPtr< FUICommandInfo > ShowAnimationChannels;
-
 	/* Show spaces */
 	TSharedPtr< FUICommandInfo > ShowNulls;
 

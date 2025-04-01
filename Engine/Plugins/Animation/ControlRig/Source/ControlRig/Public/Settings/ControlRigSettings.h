@@ -140,12 +140,6 @@ public:
 	bool bArrangeByModules;
 
 	/**
-	 * If turned on the animation channel controls in the Anim Outliner will be displayed.
-	 */
-	UPROPERTY(EditAnywhere, config, Category = Outliner)
-	bool bShowAnimationChannels;
-
-	/**
 	 * Defines how the element names will be displayed in treeviews, anim outliner etc
 	 */
 	UPROPERTY(EditAnywhere, config, Category = Outliner)
