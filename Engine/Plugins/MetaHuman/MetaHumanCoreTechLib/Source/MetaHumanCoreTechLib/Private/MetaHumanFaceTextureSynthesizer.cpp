@@ -84,16 +84,15 @@ public:
 			if (FJsonSerializer::Deserialize(Reader, DescriptorObject) && DescriptorObject.IsValid())
 			{
 				bool Result = DescriptorObject->TryGetNumberField(TEXT("resolution_LF"), OutTextureModelParams.resolution_LF);
+
 				FString OutString;
-				Result &= DescriptorObject->TryGetStringField(TEXT("color_space"), OutString);
-				OutTextureModelParams.color_space = std::string(*FAnsiString(*OutString));
-				Result &= DescriptorObject->TryGetStringField(TEXT("sl_model_type"), OutString);
-				OutTextureModelParams.sl_model_type = std::string(*FAnsiString(*OutString));
+				Result &= DescriptorObject->TryGetStringField(TEXT("ts_model_version"), OutString);
+				OutTextureModelParams.ts_model_version = std::string(*FAnsiString(*OutString));
 				Result &= DescriptorObject->TryGetNumberField(TEXT("n_characters"), OutTextureModelParams.n_HF_index);
-				Result &= DescriptorObject->TryGetNumberField(TEXT("sigma"), OutTextureModelParams.sigma);
 				Result &= DescriptorObject->TryGetNumberField(TEXT("v_ui_axis_transform"), OutTextureModelParams.v_ui_axis_transform);
-				Result &= DescriptorObject->TryGetNumberField(TEXT("max_RGB_distance"), OutTextureModelParams.max_RGB_distance);
-				const TSharedPtr<FJsonObject>* MapObject;		
+				Result &= DescriptorObject->TryGetNumberField(TEXT("v0_range_min"), OutTextureModelParams.v0_range_min);
+				Result &= DescriptorObject->TryGetNumberField(TEXT("v0_range_max"), OutTextureModelParams.v0_range_max);
+				const TSharedPtr<FJsonObject>* MapObject;
 				Result &= DescriptorObject->TryGetObjectField(TEXT("n_textures_of_type_per_chr"), MapObject);
 				OutTextureModelParams.n_textures_of_type_per_chr.clear();
 				if (Result && MapObject && MapObject->Get())
@@ -142,22 +141,16 @@ bool FMetaHumanFaceTextureSynthesizer::Init(const FString& InTextureSynthesisFol
 	// Store the HF maps in the data provider as they are used during synthesis
 	Impl->ModelDataProvider.ModelData.Load(InTextureSynthesisFolderPath);
 
-	// Load the model params before initializing the model instance
-	TITAN_NAMESPACE::ts::TextureModelParams TSModelParams = {};
-	if (!FTextureSynthesisModelDataProvider::LoadTextureModelParamsFromJSON(InTextureSynthesisFolderPath + TEXT("/model_params.json"), TSModelParams))
-	{
-		return false;
-	}
 
-	// Store the max HF index for later translating float values to HF indices
-	Impl->MaxHighFrequencyIndex = TSModelParams.n_HF_index; 
-
-	Impl->TextureModel = MakeShared<TITAN_NAMESPACE::ts::TextureModel>(TSModelParams);
-	if (!Impl->TextureModel->Load(Impl->ModelDataProvider))
+	Impl->TextureModel = MakeShared<TITAN_NAMESPACE::ts::TextureModel>();
+	if (!Impl->TextureModel->Load(TCHAR_TO_UTF8(*(InTextureSynthesisFolderPath / FString("ts_params.json"))), Impl->ModelDataProvider))
 	{
 		return false;
 	}
 	Impl->ModelDataProvider.ModelData.SynthesisModelData.Reset();
+	TITAN_NAMESPACE::ts::TextureModelParams TSModelParams = Impl->TextureModel->Parameters();
+	// Store the max HF index for later translating float values to HF indices
+	Impl->MaxHighFrequencyIndex = TSModelParams.n_HF_index;
 
 	if (InNumThreads > 0)
 	{
@@ -318,7 +311,7 @@ bool FMetaHumanFaceTextureSynthesizer::SynthesizeAlbedo(const FTextureSynthesisP
 		.map_id = map_id,
 		.resolution = GetTextureSizeX()
 	};
-	if (!Impl->TextureModel->Synthesize(ImageRawData, SynthesizeParams, Impl->ModelDataProvider, Impl->TextureSynthesisThreadPool.IsValid() ? Impl->TextureSynthesisThreadPool.Get() : nullptr))
+	if (!Impl->TextureModel->SynthesizeAlbedo(ImageRawData, SynthesizeParams, Impl->ModelDataProvider, Impl->TextureSynthesisThreadPool.IsValid() ? Impl->TextureSynthesisThreadPool.Get() : nullptr))
 	{
 		return false;
 	} 
@@ -400,7 +393,7 @@ bool FMetaHumanFaceTextureSynthesizer::SynthesizeAlbedoWithHF(const FTextureSynt
 
 	check(OutAlbedoImage.GetImageSizeBytes() == 4 * SynthesizeParams.resolution * SynthesizeParams.resolution);
 	Eigen::Vector4<uint8_t>* ImageRawData = reinterpret_cast<Eigen::Vector4<uint8_t>*>(OutAlbedoImage.RawData);
-	if (!Impl->TextureModel->Synthesize(ImageRawData, SynthesizeParams, OverrideModelData, Impl->TextureSynthesisThreadPool.IsValid() ? Impl->TextureSynthesisThreadPool.Get() : nullptr))
+	if (!Impl->TextureModel->SynthesizeAlbedo(ImageRawData, SynthesizeParams, OverrideModelData, Impl->TextureSynthesisThreadPool.IsValid() ? Impl->TextureSynthesisThreadPool.Get() : nullptr))
 	{
 		return false;
 	}

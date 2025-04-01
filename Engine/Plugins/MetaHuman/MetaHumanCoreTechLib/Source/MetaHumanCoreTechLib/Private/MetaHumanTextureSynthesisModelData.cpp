@@ -115,7 +115,14 @@ namespace UE::MetaHuman
 
 		if (FPaths::FileExists(ModelDataPath))
 		{
-			OutBufferedModelData = LoadFromNPY(ModelDataPath, sizeof(uint8));
+			if (frequency == TITAN_NAMESPACE::ts::Frequency::LF)
+			{
+				OutBufferedModelData = LoadFromNPY(ModelDataPath, sizeof(uint16));
+			}
+			else
+			{
+				OutBufferedModelData = LoadFromNPY(ModelDataPath, sizeof(uint8));
+			}
 		}
 	}
 
@@ -215,8 +222,7 @@ void FMetaHumanTextureSynthesizerModelData::LoadMapsFromFolder(const FString& In
 	SynthesisModelData.Add(TITAN_NAMESPACE::ts::Data_Type::pca_mu, UE::MetaHuman::LoadFromNPY(InModelDataFolderPath + TEXT("/skin_tones_pca_mu.npy"), sizeof(float)));
 	SynthesisModelData.Add(TITAN_NAMESPACE::ts::Data_Type::pca_S, UE::MetaHuman::LoadFromNPY(InModelDataFolderPath + TEXT("/skin_tones_pca_S.npy"), sizeof(float)));
 	SynthesisModelData.Add(TITAN_NAMESPACE::ts::Data_Type::pca_T, UE::MetaHuman::LoadFromNPY(InModelDataFolderPath + TEXT("/skin_tones_pca_T.npy"), sizeof(float)));
-	SynthesisModelData.Add(TITAN_NAMESPACE::ts::Data_Type::pca_V, UE::MetaHuman::LoadFromNPY(InModelDataFolderPath + TEXT("/skin_tones_pca_V.npy"), sizeof(float)));
-	SynthesisModelData.Add(TITAN_NAMESPACE::ts::Data_Type::v_to_v_ui_map, UE::MetaHuman::LoadFromNPY(InModelDataFolderPath + TEXT("/v_to_v_ui_map.npy"), sizeof(float)));
+	SynthesisModelData.Add(TITAN_NAMESPACE::ts::Data_Type::v1_ranges, UE::MetaHuman::LoadFromNPY(InModelDataFolderPath + TEXT("/v1_ranges.npy"), sizeof(float)));
 }
 
 bool FMetaHumanTextureSynthesizerModelData::IsValidForSynthesis() const

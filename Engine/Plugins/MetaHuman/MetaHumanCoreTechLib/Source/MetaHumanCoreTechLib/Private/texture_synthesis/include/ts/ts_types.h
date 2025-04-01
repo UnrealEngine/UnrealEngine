@@ -6,6 +6,7 @@
 #include <string>
 #include <map>
 #include <vector>
+#include <array>
 
 CARBON_NAMESPACE_BEGIN(TITAN_NAMESPACE::ts)
 
@@ -15,10 +16,8 @@ enum Data_Type : uint8_t
     pca_mu,
     pca_S,
     pca_T,
-    pca_V,
-    v_to_v_ui_map,
-
-	Count,
+    v1_ranges,
+    Count,
 };
 
 enum TextureType : uint8_t
@@ -36,24 +35,32 @@ enum Frequency : uint8_t
 
 struct TextureModelParams
 {
-    // int resolution;
+    std::string ts_model_version;
     int resolution_LF;
-    std::string color_space;
-    std::string sl_model_type;
     int n_HF_index;
-    int sigma;
     std::map<TextureType, int> n_textures_of_type_per_chr;
     int v_ui_axis_transform;
-    float max_RGB_distance;
+    float v0_range_min;
+    float v0_range_max;
 
     TextureModelParams(const JsonElement& j);
     TextureModelParams() {}
-    bool IsValidTextureType(const std::string& texture_type) const;
 
     static constexpr TextureType ALL_TEXTURE_TYPES[3] = { TextureType::ALBEDO, TextureType::NORMAL, TextureType::CAVITY }; 
     static const char* TextureTypeToStr(TextureType texture_type);
     static const char* FrequencyToStr(Frequency frequency);
     static TextureType TextureStrToTextureType(const std::string& texture_str);
+};
+
+struct CalibrationParams
+{
+    std::array<float, 2> alpha_L;
+    std::array<float, 2> alpha_H;
+    std::array<float, 2> alpha_h_redness;
+    std::array<float, 2> alpha_s_satu;
+    std::array<float, 2> LF_yellow_offset;
+
+    CalibrationParams(const JsonElement& j);
 };
 
 CARBON_NAMESPACE_END(TITAN_NAMESPACE::ts)

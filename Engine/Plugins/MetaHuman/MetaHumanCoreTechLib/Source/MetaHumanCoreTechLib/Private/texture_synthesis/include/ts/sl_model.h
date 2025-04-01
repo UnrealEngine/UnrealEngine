@@ -33,7 +33,6 @@ public:
     bool is_valid() const;
     ImageType synthesize_neutral_LF(const Vector2& v) const;
     Vector3 skin_tone(const Vector2& v) const { return m_skin_tones_pca.Reconstruct(v); }
-    MatrixType coeff_all() const { return m_skin_tones_pca.CoeffAll(); }
     const MatrixType& LF_model() const;
     Vector2 ProjectSkinTone(const Vector3& skin_tone) const;
     static VectorX linear_regression(const Vector2& v, const MatrixType& B);

@@ -20,11 +20,7 @@ bool SLModel::Load(IModel_Data_Provider& modelDataProvider)
     Eigen::VectorX<Scalar> mu = detail::ModelDataToEigenMap<float>(modelDataProvider.load(Data_Type::pca_mu));
     MatrixType S = detail::ModelDataToEigenMap<float>(modelDataProvider.load(Data_Type::pca_S));
     MatrixType T = detail::ModelDataToEigenMap<float>(modelDataProvider.load(Data_Type::pca_T));
-    MatrixType V = detail::ModelDataToEigenMap<float>(modelDataProvider.load(Data_Type::pca_V));
-    m_skin_tones_pca = PCA<MatrixType>(std::move(mu),
-                                       std::move(S),
-                                       std::move(T),
-                                       std::move(V));
+    m_skin_tones_pca = PCA<MatrixType>(mu, S, T);
 
     // Load LF model
     m_LF_model = detail::ModelDataToEigenMap<float>(modelDataProvider.load(TextureType::ALBEDO));

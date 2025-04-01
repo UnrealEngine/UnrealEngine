@@ -7,14 +7,10 @@ CARBON_NAMESPACE_BEGIN(TITAN_NAMESPACE::ts)
 
 TextureModelParams::TextureModelParams(const JsonElement& j)
 {
-    // resolution = j["resolution"].Get<int>();
+    ts_model_version = j["ts_model_version"].Get<std::string>();
     resolution_LF = j["resolution_LF"].Get<int>();
-    color_space = j["color_space"].Get<std::string>();
-    sl_model_type = j["sl_model_type"].Get<std::string>();
     n_HF_index = j["n_characters"].Get<int>();
-    sigma = j["sigma"].Get<int>();
     v_ui_axis_transform = j["v_ui_axis_transform"].Get<int>();
-    max_RGB_distance = j["max_RGB_distance"].Get<float>();
 
     // Parse texture type as string
     std::map<std::string, int> temp_texture_type_str = j["n_textures_of_type_per_chr"].Get<std::map<std::string, int>>();
@@ -22,6 +18,10 @@ TextureModelParams::TextureModelParams(const JsonElement& j)
     {
         n_textures_of_type_per_chr.emplace(TextureModelParams::TextureStrToTextureType(ntextures_of_type.first), ntextures_of_type.second);
     }
+
+    std::vector<std::string> v0_range_str = j["v0_range"].Get<std::vector<std::string>>();
+    v0_range_min = std::stof(v0_range_str[0]);
+    v0_range_max = std::stof(v0_range_str[1]);
 }
 
 const char* TextureModelParams::TextureTypeToStr(TextureType texture_type)
@@ -51,6 +51,15 @@ TextureType TextureModelParams::TextureStrToTextureType(const std::string& textu
 
     LOG_ERROR("Unknown texture type");
     return TextureType::ALBEDO;
+}
+
+CalibrationParams::CalibrationParams(const JsonElement& j)
+{
+    alpha_L = { j["alpha_L"][0].Get<float>(), j["alpha_L"][1].Get<float>() };
+    alpha_H = { j["alpha_H"][0].Get<float>(), j["alpha_H"][1].Get<float>() };
+    alpha_h_redness = { j["alpha_h_redness"][0].Get<float>(), j["alpha_h_redness"][1].Get<float>() };
+    alpha_s_satu = { j["alpha_s_satu"][0].Get<float>(), j["alpha_s_satu"][1].Get<float>() };
+    LF_yellow_offset = { j["LF_yellow_offset"][0].Get<float>(), j["LF_yellow_offset"][1].Get<float>() };
 }
 
 CARBON_NAMESPACE_END(TITAN_NAMESPACE::ts)

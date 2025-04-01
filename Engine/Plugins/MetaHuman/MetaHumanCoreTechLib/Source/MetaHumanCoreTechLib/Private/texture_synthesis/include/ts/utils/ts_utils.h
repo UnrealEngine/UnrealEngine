@@ -8,6 +8,7 @@
 #include <carbon/utils/TaskThreadPool.h>
 #include <ts/model_data_provider_interface.h>
 #include <ts/utils/cached_data_provider.h>
+#include <ts/ts_types.h>
 #include <Eigen/Dense>
 
 #include <cstdint>
@@ -52,13 +53,15 @@ namespace detail {
     Eigen::Matrix<Eigen::Vector3f, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor> ResizeImage(const Eigen::Matrix<Eigen::Vector3f, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>& image, const int new_size, const Eigen::Vector3f& offset = Eigen::Vector3f::Zero(), TaskThreadPool* threadPool = nullptr);
     Eigen::Matrix<Eigen::Vector3f, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor> ModelDataToImageType(const Model_Data& model_data);
     Eigen::Matrix<Eigen::Vector3f, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor> uint8_to_fp(const uint8_t* imageData, int resolution);
-    Eigen::Matrix<Eigen::Vector3f, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor> uint8_to_fp(const Eigen::Matrix<Eigen::Vector3<uint8_t>, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>& in);
+    Eigen::Matrix<Eigen::Vector3f, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor> uint16_to_fp(const uint8_t* imageData, int resolution);
     Eigen::Map<const Eigen::Matrix<Eigen::Vector3f, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>> reshape_square_hwc2hwc(Eigen::Ref<const Eigen::VectorXf> src);
     Eigen::Matrix<Eigen::Vector3f, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor> uint16_to_fp_reshape_square_hwc2hwc(Eigen::Ref<const Eigen::VectorX<std::uint16_t>> in, TaskThreadPool* threadPool = nullptr);
     Eigen::Matrix<Eigen::Vector3f, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor> uint8_to_fp_reshape_square_hwc2hwc(Eigen::Ref<const Eigen::VectorX<std::uint8_t>> in, TaskThreadPool* threadPool = nullptr);
     void uint16_to_fp_reshape_square_hwc2hwc(Eigen::Ref<const Eigen::VectorX<std::uint16_t>> in, Eigen::Matrix<Eigen::Vector3f, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>& out, TaskThreadPool* threadPool = nullptr);
     void uint8_to_fp_reshape_square_hwc2hwc(Eigen::Ref<const Eigen::VectorX<std::uint8_t>> in, Eigen::Matrix<Eigen::Vector3f, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>& out, TaskThreadPool* threadPool = nullptr);
     Eigen::Matrix<Eigen::Vector3f, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor> normalize_normal_map(const Eigen::Matrix<Eigen::Vector3f, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>& normal_map);
+    void LoadTSParams(const std::string& ts_params_path, TextureModelParams& model_params, std::vector<CalibrationParams>& calibration_params);
+    float Interpolate(const std::array<float, 2>& extremes, const float x);
 }
 
 //
@@ -140,24 +143,6 @@ inline CachedModelData load_npy_model_data(const std::string& npy_path, CachedMo
             (void)lock;
             result = CachedModelData::allocate(n_cols, n_rows, sizeof(T), 1);
         }
-
-//         if (character_id >= 0)
-//         {
-//             // seek to the row corresponding to the character id
-// #ifdef _MSC_VER
-//             if (_fseeki64(pFile, (uint64_t)character_id * n_cols * sizeof(T), SEEK_CUR)) {
-// #elif defined(__APPLE__)
-//             static_assert(sizeof(off_t)==sizeof(uint64_t), "not enough bits to seek in large NPY files with");
-//             if (fseeko(pFile, (uint64_t)character_id * n_cols * sizeof(T), SEEK_CUR)) {
-// #else
-//             static_assert(sizeof(off_t)==sizeof(uint64_t), "not enough bits to seek in large NPY files with");
-//             if (fseeko64(pFile, (uint64_t)character_id * n_cols * sizeof(T), SEEK_CUR)) {
-// #endif
-//                 ConcurrencyPolicy::raise_critical_error();
-//                 fclose(pFile);
-//                 CARBON_CRITICAL("Failure to read NPY data");
-//             }
-//         }
 
         if(fread(result.data<void*>(), 1, result.allocation_size(), pFile) != result.allocation_size()) {
             // wether this is a eof or an actual error matters less at this point, we need to signal that the read has failed regardless

@@ -3,6 +3,7 @@
 #include <ts/utils/ts_utils.h>
 #include <ts/ResizeHelper.h>
 #include <carbon/Math.h>
+#include <carbon/io/Utils.h>
 #include <carbon/utils/Timer.h>
 
 CARBON_NAMESPACE_BEGIN(TITAN_NAMESPACE::ts)
@@ -38,10 +39,32 @@ ImageType uint8_to_fp(const uint8_t* imageData, int resolution) {
     return out;
 }
 
+ImageType uint16_to_fp(const uint8_t* imageData, int resolution) {
+    Eigen::Map<const Eigen::Matrix<uint16_t, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>> in_map(reinterpret_cast<const uint16_t*>(imageData), resolution, resolution * 3);
+
+    Eigen::Matrix<float, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor> float_in = in_map.cast<float>();
+
+    float_in = float_in * (2.0f / 65535.0f);
+    float_in.array() -= 1.0f;
+
+    Eigen::Matrix<Eigen::Vector3f, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor> out(resolution, resolution);
+    for (int i = 0; i < resolution; ++i) {
+        for (int j = 0; j < resolution; ++j) {
+            out(i, j) = Eigen::Vector3f(float_in(i, j * 3), float_in(i, j * 3 + 1), float_in(i, j * 3 + 2));
+        }
+    }
+
+    return out;
+}
+
 ImageType ModelDataToImageType(const Model_Data& model_data)
 {
-    CARBON_ASSERT(model_data.word_size() == 1, "Incorrect word size");
-    return detail::uint8_to_fp(model_data.data<uint8_t>(), model_data.cols());
+    if (model_data.word_size() != 1 && model_data.word_size() != 2)
+        CARBON_ASSERT(model_data.word_size() == 1 || model_data.word_size() == 2, "Incorrect word size");
+    if (model_data.word_size() == 1)
+        return detail::uint8_to_fp(model_data.data<uint8_t>(), model_data.cols());
+    else
+        return detail::uint16_to_fp(model_data.data<uint8_t>(), model_data.cols());
 }
 
 Eigen::Map<const ImageType> reshape_square_hwc2hwc(Eigen::Ref<const Eigen::VectorXf> src)
@@ -137,6 +160,33 @@ ImageType normalize_normal_map(const ImageType& normal_map)
     }
 
     return normal_map_normalized;
+}
+
+void LoadTSParams(const std::string& ts_params_path, 
+                  TextureModelParams& model_params,
+                  std::vector<CalibrationParams>& calibration_params)
+{   
+    const JsonElement ts_params_json = ReadJson(ReadFile(ts_params_path));
+
+    // TextureModel parameters
+    const JsonElement& model_json = ts_params_json["model"];
+    model_params = TextureModelParams(model_json);
+    const int n_characters = model_params.n_HF_index;
+
+    // Calibration Parameters
+    const JsonElement& calibration_json = ts_params_json["calibration"];
+    calibration_params.clear();
+    calibration_params.reserve(n_characters);
+    for (int chr_i = 0; chr_i < n_characters; ++chr_i)
+    {
+        const JsonElement& chr_json = calibration_json[chr_i];
+        calibration_params.push_back(CalibrationParams(chr_json));
+    }
+}
+
+float Interpolate(const std::array<float, 2>& extremes, const float x)
+{
+    return (1.0f - x) * extremes[0] + x * extremes[1];
 }
 
 } // namespace detail
