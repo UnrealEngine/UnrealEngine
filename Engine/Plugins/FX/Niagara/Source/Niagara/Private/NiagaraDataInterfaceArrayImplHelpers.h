@@ -538,6 +538,11 @@ struct FNDIArrayImplHelper<bool> : public FNDIArrayImplHelperBase<bool>
 	{
 		OutString.Append(Value ? TEXT("True") : TEXT("False"));
 	}
+
+	static bool IsNearlyEqual(bool Lhs, bool Rhs, float Tolerance)
+	{
+		return !!Lhs == !!Rhs;
+	}
 };
 
 template<>
