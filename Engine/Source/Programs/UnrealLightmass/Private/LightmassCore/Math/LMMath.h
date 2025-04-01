@@ -4,16 +4,16 @@
 
 #include "CoreMinimal.h"
 
+#define USE_SSE2_FOR_MERSENNE_TWISTER 1
+#if USE_SSE2_FOR_MERSENNE_TWISTER
+	#include <emmintrin.h>
+#endif
+
 namespace Lightmass
 {
 
 // always use SSE for now
 #include "LMMathSSE.h"
-
-#define USE_SSE2_FOR_MERSENNE_TWISTER 1
-#if USE_SSE2_FOR_MERSENNE_TWISTER
-	#include <emmintrin.h>
-#endif
 
 bool GetBarycentricWeights(
 	const FVector4f& Position0,
