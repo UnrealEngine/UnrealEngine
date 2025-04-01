@@ -18,6 +18,7 @@ namespace uba
 		UBA_VISUALIZER_FLAG(DetailedData, false, L"detailed data (use -UbaDetailedTrace for even more)") \
 		UBA_VISUALIZER_FLAG(CpuMemStats, true, L"cpu/mem stats") \
 		UBA_VISUALIZER_FLAG(NetworkStats, true, L"network stats") \
+		UBA_VISUALIZER_FLAG(ActiveProcessGraph, false, L"graph of active processes over time") \
 		UBA_VISUALIZER_FLAG(DriveStats, true, L"drive stats") \
 		UBA_VISUALIZER_FLAG(ProcessBars, true, L"process bars") \
 		UBA_VISUALIZER_FLAG(FinishedProcesses, true, L"finished process bars") \
@@ -101,6 +102,7 @@ namespace uba
 			u64 memTotal = 0;
 			u64 recvBytes = 0;
 			u64 sendBytes = 0;
+			u64 procActive = 0;
 			float cpuLoad = 0;
 			struct Drive
 			{
@@ -124,6 +126,8 @@ namespace uba
 			bool workSelected = false;
 			u32 workTrack = ~0u;
 			u32 workIndex = ~0u;
+			bool activeProcessGraphSelected = false;
+			u16 activeProcessCount = 0u;
 			TString hyperLink;
 		};
 		u64 GetPlayTime();
@@ -165,6 +169,7 @@ namespace uba
 		void UpdateTheme();
 		bool ActiveProcessesShouldFillHeight();
 		StringBuffer<128> GetWorldTime(u64 time);
+		StringBuffer<128> GetWorldTime(float seconds);
 
 		StringBuffer<256> m_namedTrace;
 		StringBuffer<256> m_fileName;
@@ -198,6 +203,7 @@ namespace uba
 		COLORREF m_cpuColor = {};
 		COLORREF m_memColor = {};
 		COLORREF m_driveColor = {};
+		COLORREF m_activeProcColor = {};
 		HBRUSH m_backgroundBrush = 0;
 		HBRUSH m_tooltipBackgroundBrush = 0;
 		HPEN m_textPen = 0;
@@ -207,6 +213,7 @@ namespace uba
 		HPEN m_cpuPen = 0;
 		HPEN m_memPen = 0;
 		HPEN m_drivePen = 0;
+		HPEN m_activeProcPen = 0;
 		HPEN m_processUpdatePen = 0;
 		HPEN m_checkboxPen = 0;
 		int m_boxHeight = 12;
@@ -262,6 +269,8 @@ namespace uba
 		bool m_processSelected = false;
 		u32 m_sessionSelectedIndex = ~0u;
 		bool m_statsSelected = false;
+		bool m_activeProcessGraphSelected = false;
+		u64 m_activeProcessCount = 0u;
 		Stats m_stats;
 		u32 m_buttonSelected = ~0u;
 		float m_timelineSelected = 0;

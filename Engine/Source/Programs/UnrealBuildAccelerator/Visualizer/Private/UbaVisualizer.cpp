@@ -417,6 +417,7 @@ namespace uba
 			m_processSelected = false;
 			m_sessionSelectedIndex = ~0u;
 			m_statsSelected = false;
+			m_activeProcessGraphSelected = false;
 			m_buttonSelected = ~0u;
 			m_timelineSelected = 0;
 			m_fetchedFilesSelected = ~0u;
@@ -485,6 +486,7 @@ namespace uba
 			m_cpuColor = RGB(170, 170, 0);
 			m_memColor = RGB(170, 0, 255);
 			m_driveColor = RGB(170, 65, 55);
+			m_activeProcColor = RGB(0, 170, 170);
 		}
 		else
 		{
@@ -521,6 +523,7 @@ namespace uba
 			m_cpuColor = RGB(200, 130, 0); // Orange
 			m_memColor = RGB(170, 0, 255); // Purple
 			m_driveColor = RGB(255, 115, 96);
+			m_activeProcColor = RGB(0, 170, 170);
 		}
 
 		m_textPen = CreatePen(PS_SOLID, 1, m_textColor);
@@ -529,6 +532,7 @@ namespace uba
 		m_cpuPen = CreatePen(PS_SOLID, 1, m_cpuColor);
 		m_memPen = CreatePen(PS_SOLID, 1, m_memColor);
 		m_drivePen = CreatePen(PS_SOLID, 1, m_driveColor);
+		m_activeProcPen = CreatePen(PS_SOLID, 1, m_activeProcColor);
 	}
 
 	void Visualizer::ThreadLoop()
@@ -713,6 +717,7 @@ namespace uba
 			m_processSelected = false;
 			m_sessionSelectedIndex = ~0u;
 			m_statsSelected = false;
+			m_activeProcessGraphSelected = false;
 			m_buttonSelected = ~0u;
 			m_timelineSelected = 0;
 			m_fetchedFilesSelected = ~0u;
@@ -1104,6 +1109,67 @@ namespace uba
 
 			SetTextColor(hdc, m_textColor);
 			posY += 3;
+		}
+
+		bool showProcessGraph = m_config.showActiveProcessGraph;
+		if (showProcessGraph)
+		{
+			if (posY + GraphHeight >= progressRect.top && posY + GraphHeight - 5 < progressRect.bottom)
+			{
+				int posX = int(m_scrollPosX) + progressRect.left;
+				int graphBaseY = posY + GraphHeight - 4;
+				double graphHeight = double(GraphHeight - 2);
+
+				Vector<POINT> line;
+
+				SelectObject(hdc, m_activeProcPen);
+				bool isFirstUpdate = true;
+				bool isFirstDraw = true;
+				u64 prevValue = 0;
+				int prevX = 0;
+				int prevY = 0;
+				u64 e = m_traceView.activeProcessCounts.size();
+				line.clear();
+				for (u64 i = 0; i != e; ++i)
+				{
+					auto value = m_traceView.activeProcessCounts[i];
+					int x = posX + int(float(i/10.f) * scaleX);
+					int y = graphBaseY;
+
+					isFirstUpdate = i == 0;
+
+					double div = double(m_traceView.maxActiveProcessCount);
+					y -= int(double(value) * graphHeight / div);
+
+					if (prevValue <= 0)
+						prevY = y;
+
+					if (x > clientRect.left)
+					{
+						if (isFirstUpdate)
+						{
+							line.push_back({ x, y }); //MoveToEx(hdc, x, y, NULL);
+							isFirstDraw = false;
+						}
+						else
+						{
+							if (isFirstDraw)
+								line.push_back({ prevX, prevY }); // MoveToEx(hdc, prevX, prevY, NULL);
+							line.push_back({ x, y }); // LineTo(hdc, x, y);
+							isFirstDraw = false;
+						}
+					}
+					if (x > clientRect.right)
+						break;
+					isFirstUpdate = false;
+					prevX = x;
+					prevY = y;
+					prevValue = value;
+				}
+				if (line.size() > 1)
+					Polyline(hdc, line.data(), int(line.size()));
+			}
+			posY += GraphHeight;
 		}
 		
 		if (m_config.showActiveProcesses && !m_trace.m_activeProcesses.empty())
@@ -1854,10 +1920,12 @@ namespace uba
 					b.Append('0');
 				b.AppendValue(milliseconds);
 
+				StringBuffer<128> wt = GetWorldTime(timelineSelected);
+
 				SetActiveFont(m_popupFont);
 				DrawTextLogger logger(m_hwnd, hdc, m_popupFont.height, m_tooltipBackgroundBrush);
 
-				logger.Info(L"%s", b.data);
+				logger.Info(L"%s (%s)", b.data, wt.data);
 				logger.DrawAtPos(left + 4, timelineTop - 20);
 			}
 		}
@@ -2205,6 +2273,15 @@ namespace uba
 				logger.SetColor(m_driveColor).Info(L"  %c: %u%% R:%s/s W:%s/s", pair.first, pair.second.busyPercent, BytesToText(pair.second.readPerSecond).str, BytesToText(pair.second.writePerSecond).str);
 
 			logger.AddSpace(3);
+			logger.DrawAtCursor();
+		}
+		else if (m_activeProcessGraphSelected)
+		{
+			SetActiveFont(m_popupFont);
+			DrawTextLogger logger(m_hwnd, hdc, m_popupFont.height, m_tooltipBackgroundBrush);
+			logger.AddSpace(3);
+			logger.AddSpace(3);
+			logger.SetColor(m_activeProcColor).Info(L"  Active Processes: %u", m_activeProcessCount);
 			logger.DrawAtCursor();
 		}
 		else if (m_buttonSelected != ~0u)
@@ -2833,6 +2910,31 @@ namespace uba
 
 		outResult.section = 1;
 
+		bool showProcessGraph = m_config.showActiveProcessGraph;
+		if (showProcessGraph)
+		{
+			if (posY + GraphHeight >= progressRect.top && posY + GraphHeight - 5 < progressRect.bottom)
+			{
+				POINT cursorPos;
+				GetCursorPos(&cursorPos);
+				ScreenToClient(m_hwnd, &cursorPos);
+
+				if (cursorPos.x < m_progressRectLeft)
+				{
+					return;
+				}
+
+				outResult.activeProcessGraphSelected = true;
+
+				float timeScale = (m_horizontalScaleValue * m_zoomValue) * 5.0f;
+				float startOffset = -(m_scrollPosX / timeScale);
+				// active process counts array has one entry for every 100ms so convert to an index on that time scale
+				u32 timeOffset100Ms = (u32)round(startOffset + float(cursorPos.x - m_progressRectLeft) / timeScale);
+				outResult.activeProcessCount = m_traceView.activeProcessCounts[timeOffset100Ms];
+			}
+			posY += GraphHeight;
+		}
+
 		TraceView::ProcessLocation& outLocation = outResult.processLocation;
 
 		if (m_config.showActiveProcesses && !m_trace.m_activeProcesses.empty())
@@ -3250,6 +3352,8 @@ namespace uba
 			res.sessionSelectedIndex == m_sessionSelectedIndex &&
 			res.statsSelected == m_statsSelected && memcmp(&res.stats, &m_stats, sizeof(Stats)) == 0 &&
 			res.buttonSelected == m_buttonSelected && res.timelineSelected == m_timelineSelected &&
+			res.activeProcessGraphSelected == m_activeProcessGraphSelected && 
+			res.activeProcessCount == m_activeProcessCount && 
 			res.fetchedFilesSelected == m_fetchedFilesSelected &&
 			res.workSelected == m_workSelected && res.workTrack == m_workTrack && res.workIndex == m_workIndex &&
 			res.hyperLink == m_hyperLinkSelected)
@@ -3259,6 +3363,8 @@ namespace uba
 		m_sessionSelectedIndex = res.sessionSelectedIndex;
 		m_statsSelected = res.statsSelected;
 		m_stats = res.stats;
+		m_activeProcessGraphSelected = res.activeProcessGraphSelected;
+		m_activeProcessCount = res.activeProcessCount;
 		m_buttonSelected = res.buttonSelected;
 		m_timelineSelected = res.timelineSelected;
 		m_fetchedFilesSelected = res.fetchedFilesSelected;
@@ -3355,8 +3461,13 @@ namespace uba
 
 	StringBuffer<128> Visualizer::GetWorldTime(u64 time)
 	{
+		return GetWorldTime(TimeToS(time));
+	}
+
+	StringBuffer<128> Visualizer::GetWorldTime(float seconds)
+	{
 		time_t rawTime = m_traceView.traceSystemStartTimeUs / 1'000'000;
-		rawTime += TimeToMs(time)/1000;
+		rawTime += (time_t)seconds;
 		struct tm timeinfo;
 		localtime_s(&timeinfo, &rawTime);
 		StringBuffer<128> buffer;
@@ -3425,7 +3536,7 @@ namespace uba
 			{
 				m_trace.ReadFile(m_traceView, m_fileName.data, m_replay != 0);
 				m_traceView.finished = m_replay == 0;
-				PostNewTitle(GetTitlePrefix(title).Appendf(L"%s (v%u) - %s", m_fileName.data, m_traceView.version, GetWorldTime(0).data));
+				PostNewTitle(GetTitlePrefix(title).Appendf(L"%s (v%u) - %s", m_fileName.data, m_traceView.version, GetWorldTime((u64)0).data));
 			}
 			else if (m_usingNamed)
 			{

@@ -163,6 +163,7 @@ namespace uba
 		Vector<Session> sessions;
 		Vector<WorkTrack> workTracks;
 		Vector<tchar*> strings;
+		Vector<u16> activeProcessCounts;
 		Map<u64, StatusUpdate> statusMap;
 		Map<u32, CacheWrite> cacheWrites;
 		u64 realStartTime = 0;
@@ -176,6 +177,7 @@ namespace uba
 		u32 progressProcessesTotal = 0;
 		u32 progressProcessesDone = 0;
 		u32 progressErrorCount = 0;
+		u16 maxActiveProcessCount = 0;
 		bool remoteExecutionDisabled = false;
 		bool finished = true;
 	};

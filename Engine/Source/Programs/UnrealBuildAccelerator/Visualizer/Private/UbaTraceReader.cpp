@@ -1449,6 +1449,17 @@ namespace uba
 
 		TraceView::Process& process = session.processors[active.processorIndex].processes[active.processIndex];
 
+		// active process counts array has one entry for every 100ms of the duration of the trace
+		u32 endCountIndex = (u32)round(TimeToMs(time) / 100);
+		u32 startCountIndex = (u32)round(TimeToMs(process.start) / 100);
+		
+		out.activeProcessCounts.resize(endCountIndex, 0u);
+		for (u32 c = startCountIndex; c < endCountIndex; ++c)
+		{
+			u16& count = out.activeProcessCounts[c];
+			count++;
+			out.maxActiveProcessCount = Max(out.maxActiveProcessCount, count);
+		}
 		process.stop = time;
 		process.bitmapDirty = true;
 		return &process;
