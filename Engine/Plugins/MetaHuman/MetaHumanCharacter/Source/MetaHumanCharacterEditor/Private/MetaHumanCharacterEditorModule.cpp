@@ -2,7 +2,7 @@
 
 #include "MetaHumanCharacterEditorModule.h"
 #include "MetaHumanCharacter.h"
-#include "ThumbnailRendering/MetaHumanCharacterThumbnailRenderer.h"
+#include "MetaHumanCharacterThumbnailRenderer.h"
 #include "MetaHumanCharacterEditorCommands.h"
 #include "MetaHumanCharacterEditorLog.h"
 #include "MetaHumanCharacterEditorStyle.h"

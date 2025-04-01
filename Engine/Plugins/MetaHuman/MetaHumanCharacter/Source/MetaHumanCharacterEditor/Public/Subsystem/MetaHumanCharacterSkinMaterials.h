@@ -187,4 +187,9 @@ struct FMetaHumanCharacterSkinMaterials
 	 * Set the parent of InMaterial to InNewParent preserving overrides and static switches
 	 */
 	METAHUMANCHARACTEREDITOR_API static void SetMaterialInstanceParent(TNotNull<class UMaterialInstanceConstant*> InMaterial, TNotNull<class UMaterialInterface*> InNewParent);
+
+	/**
+	* Returns the active mask texture used for the eyelashes mesh given the input eyelashes properties
+	*/
+	static class UTexture2D* GetEyelashesMask(const FMetaHumanCharacterEyelashesProperties& InEyelashesProperties);
 };

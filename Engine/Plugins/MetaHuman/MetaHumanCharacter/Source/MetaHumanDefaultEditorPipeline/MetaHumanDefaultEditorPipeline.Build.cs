@@ -35,7 +35,12 @@ public class MetaHumanDefaultEditorPipeline : ModuleRules
 			"DataflowEngine",
 			"MetaHumanSDKEditor",
 			"PerformanceCaptureCore",
-			"IKRig"
+			"IKRig",
+			"FileUtilities",
+			"JsonUtilities",
+			"RigLogicModule",
+			"Projects",
+			"RenderCore",
 		});
 	}
 }

@@ -13,6 +13,7 @@
 #include "MetaHumanCharacterAnalytics.h"
 #include "MetaHumanCollection.h"
 #include "MetaHumanCollectionEditorPipeline.h"
+#include "MetaHumanCharacterEditorSubsystem.h"
 
 #include "DNACalibDNAReader.h"
 #include "Commands/DNACalibSetLODsCommand.h"
@@ -44,6 +45,8 @@
 #include "GeometryScript/MeshBasicEditFunctions.h"
 #include "GeometryScript/CreateNewAssetUtilityFunctions.h"
 #include "GeometryScript/MeshBoneWeightFunctions.h"
+#include "Interfaces/ITargetPlatformManagerModule.h"
+
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterBuild"
 
@@ -395,74 +398,104 @@ void FMetaHumanCharacterEditorBuild::BuildMetaHumanCharacter(TNotNull<UMetaHuman
 		return;
 	}
 
-	const FString InstanceName = FString::Format(TEXT("{0}_Instance"), { CharacterName });
-
-	// This Instance will reference the unpacked assets, so that the actor blueprint can find them
-	UMetaHumanCharacterInstance* Instance = Cast<UMetaHumanCharacterInstance>(CreateNewGeneratedAsset(
-		AbsBuildPath,
-		InstanceName,
-		UMetaHumanCharacterInstance::StaticClass(),
-		Collection->GetDefaultInstance(),
-		bMakePackageTransient));
-
-	if (!Instance)
-	{
-		ShowNotification(LOCTEXT("ErrorCreatingInstance", "Failed to create MetaHuman Character Instance asset"), SNotificationItem::ECompletionState::CS_Fail);
-		return;
-	}
-
-	Instance->SetMetaHumanCollection(Collection);
-
-	// Select the character being built as the option for the Character slot
-	Instance->SetSingleSlotSelection(UE::MetaHuman::CharacterPipelineSlots::Character, InMetaHumanCharacter->GetInternalCollectionKey());
-
 	if (!InParams.AbsoluteBuildPath.IsEmpty())
 	{
 		Collection->UnpackPathMode = EMetaHumanCharacterUnpackPathMode::Absolute;
 		Collection->UnpackFolderPath = TargetBuildPath / CharacterName;
 	}
 
-	// For legacy export, newly created objects (Instance, Collection and Blueprint) and it's packages are marked as
-	// transient as we don't want to export them but they'll be targets for the GC. Since BP compilation triggers
-	// GC, we need to keep Instance and Collection in memory throughout this process. Currently the build process is
-	// synchronous, so we can just reclaim the memory once we leave the scope.
-	// In non-legacy export we don't care about GC as we're creating non-transient packages.
-	TGCObjectsScopeGuard<UObject> GCGuard_InstanceAndPallete({ Instance, Collection });
-
-	const FString BlueprintShortName = FString::Format(TEXT("BP_{0}"), { CharacterName });
-	UBlueprint* GeneratedBlueprint = Collection->GetEditorPipeline()->WriteActorBlueprint(Collection->GetUnpackFolder() / BlueprintShortName);
-
-	if (!GeneratedBlueprint)
+	if (Collection->GetEditorPipeline()->GetEditorActorClass())
 	{
-		const FText SuccessMessageText = FText::GetEmpty();
-		const FText FailureMessageText = LOCTEXT("BlueprintGenerationFailed", "MetaHuman Blueprint generation failed");
-		ReportErrors(false, SuccessMessageText, FailureMessageText);
+		const FString InstanceName = FString::Format(TEXT("{0}_Instance"), { CharacterName });
 
-		return;
-	}
+		// This Instance will reference the unpacked assets, so that the actor blueprint can find them
+		UMetaHumanCharacterInstance* Instance = Cast<UMetaHumanCharacterInstance>(CreateNewGeneratedAsset(
+			AbsBuildPath,
+			InstanceName,
+			UMetaHumanCharacterInstance::StaticClass(),
+			Collection->GetDefaultInstance(),
+			bMakePackageTransient));
 
-	// Make sure that BP doesn't get GC'ed
-	TGCObjectScopeGuard<UBlueprint> GCGuard_Blueprint(GeneratedBlueprint);
-
-	Collection->UnpackAssets(FOnMetaHumanCharacterAssetsUnpacked::CreateLambda(
-		[Instance, Collection, GeneratedBlueprint, InMetaHumanCharacter, OverridePipelineClass](EMetaHumanCharacterAssetsUnpackResult Result)
+		if (!Instance)
 		{
-			const bool bWasSuccessful = Result != EMetaHumanCharacterAssetsUnpackResult::Failed;
-			const FText SuccessMessageText = LOCTEXT("CharacterBuildSucceeded", "MetaHuman Character build succeeded");
-			const FText FailureMessageText = LOCTEXT("CharacterBuildFailed", "MetaHuman Character build failed");
+			ShowNotification(LOCTEXT("ErrorCreatingInstance", "Failed to create MetaHuman Character Instance asset"), SNotificationItem::ECompletionState::CS_Fail);
+			return;
+		}
 
-			ReportErrors(bWasSuccessful, SuccessMessageText, FailureMessageText);
+		Instance->SetMetaHumanCollection(Collection);
 
-			if (bWasSuccessful)
+		// Select the character being built as the option for the Character slot
+		Instance->SetSingleSlotSelection(UE::MetaHuman::CharacterPipelineSlots::Character, InMetaHumanCharacter->GetInternalCollectionKey());
+
+		// For legacy export, newly created objects (Instance, Collection and Blueprint) and it's packages are marked as
+		// transient as we don't want to export them but they'll be targets for the GC. Since BP compilation triggers
+		// GC, we need to keep Instance and Collection in memory throughout this process. Currently the build process is
+		// synchronous, so we can just reclaim the memory once we leave the scope.
+		// In non-legacy export we don't care about GC as we're creating non-transient packages.
+		TGCObjectsScopeGuard<UObject> GCGuard_InstanceAndPallete({ Instance, Collection });
+
+		const FString BlueprintShortName = FString::Format(TEXT("BP_{0}"), { CharacterName });
+		UBlueprint* GeneratedBlueprint = Collection->GetEditorPipeline()->WriteActorBlueprint(Collection->GetUnpackFolder() / BlueprintShortName);
+
+		if (!GeneratedBlueprint)
+		{
+			const FText SuccessMessageText = FText::GetEmpty();
+			const FText FailureMessageText = LOCTEXT("BlueprintGenerationFailed", "MetaHuman Blueprint generation failed");
+			ReportErrors(false, SuccessMessageText, FailureMessageText);
+
+			return;
+		}
+
+		// Make sure that BP doesn't get GC'ed
+		TGCObjectScopeGuard<UBlueprint> GCGuard_Blueprint(GeneratedBlueprint);
+
+		Collection->UnpackAssets(FOnMetaHumanCharacterAssetsUnpacked::CreateLambda(
+			[Instance, Collection, GeneratedBlueprint, InMetaHumanCharacter, OverridePipelineClass](EMetaHumanCharacterAssetsUnpackResult Result)
 			{
-				UE::MetaHuman::Analytics::RecordBuildPipelineCharacterEvent(InMetaHumanCharacter, OverridePipelineClass);
-			}
+				const bool bWasSuccessful = Result != EMetaHumanCharacterAssetsUnpackResult::Failed;
+				const FText SuccessMessageText = LOCTEXT("CharacterBuildSucceeded", "MetaHuman Character build succeeded");
+				const FText FailureMessageText = LOCTEXT("CharacterBuildFailed", "MetaHuman Character build failed");
 
-			Instance->OnInstanceUpdatedNative.AddLambda([Instance, Collection, GeneratedBlueprint]()
-			{
-				Collection->GetEditorPipeline()->UpdateActorBlueprint(Instance, GeneratedBlueprint);
-			});
-		}));
+				ReportErrors(bWasSuccessful, SuccessMessageText, FailureMessageText);
+
+				if (bWasSuccessful)
+				{
+					UE::MetaHuman::Analytics::RecordBuildPipelineCharacterEvent(InMetaHumanCharacter, OverridePipelineClass);
+				}
+
+				Instance->OnInstanceUpdatedNative.AddLambda([Instance, Collection, GeneratedBlueprint]()
+					{
+						Collection->GetEditorPipeline()->UpdateActorBlueprint(Instance, GeneratedBlueprint);
+					});
+			}));
+	}
+	else
+	{
+		// No Actor class supported by the pipeline, simply run a build of the data (typically the DCC pipeline)
+		TGCObjectsScopeGuard<UObject> GCGuard_InstanceAndPallete({ Collection });
+		
+		Collection->GetEditorPipeline()->BuildCollection(
+			Collection,
+			TArray<FMetaHumanPaletteItemPath>(),
+			FInstancedStruct(),
+			EMetaHumanCharacterPaletteBuildQuality::Production,
+			GetTargetPlatformManagerRef().GetRunningTargetPlatform(),
+			UMetaHumanCollectionEditorPipeline::FOnBuildComplete::CreateLambda(
+				[InMetaHumanCharacter, OverridePipelineClass](EMetaHumanBuildStatus Result)
+				{
+					const bool bWasSuccessful = Result != EMetaHumanBuildStatus::Failed;
+					const FText SuccessMessageText = LOCTEXT("CharacterBuildSucceeded", "MetaHuman Character build succeeded");
+					const FText FailureMessageText = LOCTEXT("CharacterBuildFailed", "MetaHuman Character build failed");
+
+					ReportErrors(bWasSuccessful, SuccessMessageText, FailureMessageText);
+
+					if (bWasSuccessful)
+					{
+						UE::MetaHuman::Analytics::RecordBuildPipelineCharacterEvent(InMetaHumanCharacter, OverridePipelineClass);
+					}
+				}
+			));
+	}
 }
 
 void FMetaHumanCharacterEditorBuild::StripLODsFromMesh(TNotNull<USkeletalMesh*> InSkeletalMesh, const TArray<int32>& InLODsToKeep)

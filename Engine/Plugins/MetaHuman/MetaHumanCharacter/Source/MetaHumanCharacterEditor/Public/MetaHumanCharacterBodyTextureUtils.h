@@ -29,8 +29,8 @@ public:
 	/**
 	 * Utilities to get the default chest and body textures
 	 */
-	static TMap<EChestTextureType, TObjectPtr<class UTexture2D>> GetChestTextures(const FMetaHumanCharacterSkinProperties& InSkinProperties);
-	static TMap<EBodyTextureType, TObjectPtr<class UTexture2D>> GetBodyTextures(const FMetaHumanCharacterSkinProperties& InSkinProperties);
+	METAHUMANCHARACTEREDITOR_API static TMap<EChestTextureType, TObjectPtr<class UTexture2D>> GetChestTextures(const FMetaHumanCharacterSkinProperties& InSkinProperties);
+	METAHUMANCHARACTEREDITOR_API static TMap<EBodyTextureType, TObjectPtr<class UTexture2D>> GetBodyTextures(const FMetaHumanCharacterSkinProperties& InSkinProperties);
 
 	/**
 	 * Get the skin tone and update the body material with rgb bias parameters and textures. Updates the rgb bias and textures for the chest in the face material to match

@@ -387,6 +387,8 @@ public:
 	 */
 	bool CanBuildMetaHuman(TNotNull<const UMetaHumanCharacter*> InCharacter, FText& OutErrorMessage);
 
+	[[nodiscard]] class UMaterialInstanceConstant* TryGetBodyMaterialInstance(TNotNull<const UMetaHumanCharacter*> InCharacter);
+
 public:
 	//
 	// Skin Material Editing

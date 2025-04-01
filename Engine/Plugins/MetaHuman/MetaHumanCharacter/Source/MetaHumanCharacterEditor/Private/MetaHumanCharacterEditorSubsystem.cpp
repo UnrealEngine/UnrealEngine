@@ -16,13 +16,14 @@
 #include "MetaHumanCharacterInstance.h"
 #include "MetaHumanCharacterActorInterface.h"
 #include "MetaHumanCharacterAnimInstance.h"
-#include "ThumbnailRendering/MetaHumanCharacterThumbnailRenderer.h"
+#include "MetaHumanCharacterThumbnailRenderer.h"
 #include "MetaHumanCollection.h"
 #include "MetaHumanCollectionEditorPipeline.h"
 #include "MetaHumanIdentity.h"
 #include "MetaHumanIdentityParts.h"
 #include "MetaHumanIdentityPose.h"
 #include "MetaHumanInvisibleDrivingActor.h"
+
 #include "Subsystem/MetaHumanCharacterBuild.h"
 #include "Interfaces/IPluginManager.h"
 #include "Engine/AssetManager.h"
@@ -951,6 +952,29 @@ bool UMetaHumanCharacterEditorSubsystem::CanBuildMetaHuman(TNotNull<const UMetaH
 	}
 
 	return true;
+}
+
+UMaterialInstanceConstant* UMetaHumanCharacterEditorSubsystem::TryGetBodyMaterialInstance(TNotNull<const UMetaHumanCharacter*> InCharacter)
+{
+	// Create instance of body material and set params
+	UMaterialInstanceDynamic* BodyPreviewMaterialInstance = FMetaHumanCharacterSkinMaterials::GetBodyPreviewMaterialInstance(EMetaHumanCharacterSkinPreviewMaterial::Editable);
+
+	const FMetaHumanCharacterSkinTextureSet FinalSkinTextureSet =
+		InCharacter->SkinSettings.GetFinalSkinTextureSet(FMetaHumanCharacterSkinTextureSet
+			{
+				//.Chest = FMetaHumanCharacterBodyTextureUtils::GetChestTextures(InSkinSettings.Skin),
+				.Body = FMetaHumanCharacterBodyTextureUtils::GetBodyTextures(InCharacter->SkinSettings.Skin)
+			});
+
+	// Update the Body Material Parameters to match
+	FMetaHumanCharacterFaceMaterialSet FaceMaterialSet;
+	FMetaHumanCharacterBodyTextureUtils::GetSkinToneAndUpdateMaterials(InCharacter->SkinSettings.Skin,
+		FaceTextureSynthesizer,
+		FinalSkinTextureSet,
+		FaceMaterialSet,
+		BodyPreviewMaterialInstance);
+
+	return FMetaHumanCharacterSkinMaterials::CreateMaterialInstanceCopy(BodyPreviewMaterialInstance, GetTransientPackage());
 }
 
 void UMetaHumanCharacterEditorSubsystem::ApplyFaceState(TNotNull<const UMetaHumanCharacter*> InCharacter, TSharedRef<const FMetaHumanCharacterIdentity::FState> InState)
