@@ -107,7 +107,7 @@ protected:
 	FString BodyComponentName = "Body";
 
 	UPROPERTY()
-	EMetaHumanBodyType BodyType = EMetaHumanBodyType::f_med_nrw;
+	EMetaHumanBodyType BodyType = EMetaHumanBodyType::BlendableBody;
 
 	/*
 	 * Enable evaluation of the body procedural control rig, the head movement IK control rig and the arm and finger pose drivers.
@@ -136,7 +136,7 @@ protected:
 	 * When enabled, evaluation for LODs can still be controlled via the LOD threshold.
 	 * When disabled, neck correctives will not be evaluated which will result in higher performance but decreases mesh deformation quality.
 	 */
-	UPROPERTY(EditDefaultsOnly, Category = Face)
+	UPROPERTY(EditDefaultsOnly, Category = Face, meta = (EditCondition = "BodyType!=EMetaHumanBodyType::BlendableBody", EditConditionHides))
 	bool bEnableNeckCorrectives = true;
 
 	/*
@@ -144,7 +144,7 @@ protected:
 	 * For example if you have the threshold set to 2, it will evaluate until including LOD 2 (based on 0 index). In case the LOD level gets set to 3, it will stop evaluating neck correctives.
 	 * Setting it to -1 will always evaluate it and disable LODing.
 	 */
-	UPROPERTY(EditDefaultsOnly, Category = Face, meta = (EditCondition = "bEnableNeckCorrectives==true", EditConditionHides))
+	UPROPERTY(EditDefaultsOnly, Category = Face, meta = (EditCondition = "bEnableNeckCorrectives==true && BodyType!=EMetaHumanBodyType::BlendableBody", EditConditionHides))
 	int32 NeckCorrectivesLODThreshold = INDEX_NONE;
 
 	/*
@@ -152,7 +152,7 @@ protected:
 	 * When enabled, evaluation for LODs can still be controlled via the LOD threshold.
 	 * When disabled, the neck procedural control rig will not be evaluated which will result in higher performance but decreases mesh deformation quality.
 	 */
-	UPROPERTY(EditDefaultsOnly, Category = Face)
+	UPROPERTY(EditDefaultsOnly, Category = Face, meta = (EditCondition = "BodyType!=EMetaHumanBodyType::BlendableBody", EditConditionHides))
 	bool bEnableNeckProcControlRig = true;
 
 	/*
@@ -160,7 +160,7 @@ protected:
 	 * For example if you have the threshold set to 2, it will evaluate until including LOD 2 (based on 0 index). In case the LOD level gets set to 3, it will stop evaluating the neck procedural control rig.
 	 * Setting it to -1 will always evaluate it and disable LODing.
 	 */
-	UPROPERTY(EditDefaultsOnly, Category = Face, meta = (EditCondition = "bEnableNeckProcControlRig==true", EditConditionHides))
+	UPROPERTY(EditDefaultsOnly, Category = Face, meta = (EditCondition = "bEnableNeckProcControlRig==true && BodyType!=EMetaHumanBodyType::BlendableBody", EditConditionHides))
 	int32 NeckProcControlRigLODThreshold = INDEX_NONE;
 
 	//////////////////////////////////////////////////////////////////////////////

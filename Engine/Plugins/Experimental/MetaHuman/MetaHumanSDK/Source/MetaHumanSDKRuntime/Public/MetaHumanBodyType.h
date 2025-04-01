@@ -26,6 +26,7 @@ enum class EMetaHumanBodyType : uint8
 	m_tal_nrw,
 	m_tal_ovw,
 	m_tal_unw,
+	BlendableBody,
 	Count UMETA(Hidden)
 };
 
