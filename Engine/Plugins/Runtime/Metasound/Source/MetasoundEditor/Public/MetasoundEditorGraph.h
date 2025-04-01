@@ -364,6 +364,7 @@ public:
 	friend class Metasound::Editor::FEditor;
 
 protected:
+	void SetMemberNameInternal(const FName& InNewName, bool bPropagateToPinNames, bool bPostTransaction);
 
 	UPROPERTY()
 	FMetasoundEditorGraphVertexBreadcrumb Breadcrumb;
