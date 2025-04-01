@@ -141,7 +141,7 @@ void LexFromString(EFeatureEnabledReadWrite& OutValue, FStringView Text)
 
 EEditorGameScanMode GetEditorGameScanModeFromConfig()
 {
-#if !WITH_EDITOR
+#if WITH_EDITOR
 	FString EditorGameScansAR = TEXT("Sync");
 	EEditorGameScanMode Result = EEditorGameScanMode::Sync;
 
