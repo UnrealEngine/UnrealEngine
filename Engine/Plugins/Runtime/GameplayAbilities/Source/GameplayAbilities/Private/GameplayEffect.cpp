@@ -1387,7 +1387,7 @@ EDataValidationResult FGameplayEffectModifierMagnitude::IsDataValid(FDataValidat
 		return CustomMagnitude.IsDataValid(Context, FString::Printf(TEXT("%s.%s"), *PathName, TEXT("CustomMagnitude")));
 	}
 
-	return EDataValidationResult::Invalid;
+	return EDataValidationResult::Valid;
 }
 #endif // WITH_EDITOR
 
