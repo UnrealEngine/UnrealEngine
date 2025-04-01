@@ -1391,6 +1391,14 @@ void AActor::PostMigrate(const FUObjectMigrationContext& MigrationContext)
 			bool bTickFunctionsRegisteredOnOwningServer = bTickFunctionsRegistered;
 			RegisterAllActorTickFunctions(false, false);
 			bTickFunctionsRegistered = bTickFunctionsRegisteredOnOwningServer;
+
+			// We will always add ourselves to the list when borrowed, even if destroyed
+			// The reason is that we never want to GC it, and always want to return it during a sync point
+			if (bActorIsBeingDestroyed)
+			{
+				constexpr bool bOnlyAddIfUnique = true;
+				GetLevel()->TryAddActorToList(this, bOnlyAddIfUnique);
+			}
 		}
 	}
 }

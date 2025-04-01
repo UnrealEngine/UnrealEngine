@@ -72,9 +72,9 @@ void DeserializeNameTables(FArchive& Ar, FRemoteObjectData& OutObjectData)
 	Ar << OutObjectData.PathNames;
 }
 
-FString GenerateRemoteObjectFilename(FRemoteObjectId ObjectId, FRemoteServerId DestinationServerId)
+FString GenerateRemoteObjectFilename(FRemoteObjectId ObjectId, FRemoteServerId OwnerServerId)
 {
-	return FPaths::Combine(*FPaths::ProjectSavedDir(), *(FString::Printf(TEXT("%s_%s.remote"), *ObjectId.ToString(), *DestinationServerId.ToString())));
+	return FPaths::Combine(*FPaths::ProjectSavedDir(), *(FString::Printf(TEXT("%s-%s_%s.remote"), *UE::RemoteObject::GetGlobalServerId().ToString(), *ObjectId.ToString(), *OwnerServerId.ToString())));
 }
 
 void LoadObjectFromDisk(const FUObjectMigrationContext& MigrationContext)

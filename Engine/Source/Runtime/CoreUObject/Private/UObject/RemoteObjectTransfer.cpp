@@ -360,9 +360,23 @@ public:
 		}
 		else
 		{
-			// We are intercepting a request to pull-migrate since we believe the object resides in our database, migrate it "from" the database
-			FUObjectMigrationContext MigrationContext { .ObjectId = ObjectId, .RemoteServerId = DatabaseId, .OwnerServerId = DatabaseId, .PhysicsServerId = DatabaseId, .RequestId = RequestId, .MigrationSide = EObjectMigrationSide::Receive };
+			UE_LOG(LogRemoteObject, Log, TEXT("%hs: Restoring ObjectId %s from Database and Forwarding to %s"), __func__, *ObjectId.ToString(), *DestinationServerId.ToString());
+			// We are intercepting a request to pull-migrate since we believe the object resides in our database, migrate it "from" the database to us
+			// Inside the database call, it will fix-up these migration context parameters to make us the owner
+			FUObjectMigrationContext MigrationContext { .ObjectId = ObjectId, .RemoteServerId = DatabaseId, .OwnerServerId = DatabaseId, .PhysicsServerId = DatabaseId, .RequestId = RequestId, .MigrationSide = EObjectMigrationSide::Receive};
 			RestoreRemoteObjectDataDelegate.Execute(MigrationContext);
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+			// We assume we have it restored, now forward it
+			TWeakObjectPtr WeakObjPtr { ObjectId };
+			ensureMsgf(!WeakObjPtr.IsExplicitlyNull() && WeakObjPtr.IsValid(true) && !WeakObjPtr.IsRemote(), TEXT("Expected RemoteObjectId %s to be restored from Database and thus locally owned"), *ObjectId.ToString());
+#endif
+
+			// If we didn't expect it locally, send it on to the final destination
+			if (DestinationServerId != GetGlobalServerId())
+			{
+				MigrateObjectToRemoteServer(RequestId, ObjectId, DestinationServerId);
+			}
 		}
 	}
 
@@ -972,6 +986,8 @@ void StoreObjectToDatabase(UObject* Object)
 			return;
 		}
 
+		// This ensure should never fire.  We shouldn't be able to store a non-locally-owned Object into the Database (that is the job of the Owning Server).  A scenario where I've seen this:
+		// We borrowed an Object that was Marked As Garbage and didn't return it to the Owning Server before a GC.
 		ensureMsgf(false, TEXT("%hs was about to store non-locally-owned Object %s to Server %s's Database; making it remote instead"), __func__, *GetNameSafe(Object), *LocalServerId.ToString());
 		MarkAsRemote(Object, OwnerServerId);
 		return;
