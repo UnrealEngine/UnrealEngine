@@ -84,7 +84,6 @@
 #include "Templates/GuardValueAccessors.h"
 #include "UObject/UObjectGlobalsInternal.h"
 #include "Serialization/AsyncPackageLoader.h"
-#include "Containers/VersePath.h"
 #include "AutoRTFM/AutoRTFM.h"
 #include "UObject/PropertyOptional.h"
 #include "UObject/ObjectHandlePrivate.h"
@@ -97,9 +96,6 @@
 #else
 #include "UObject/VerseValueProperty.h"
 #endif
-
-#include "Interfaces/IPluginManager.h"
-
 
 DEFINE_LOG_CATEGORY(LogUObjectGlobals);
 
@@ -631,32 +627,6 @@ UObject* StaticFindObjectSafe(UClass* Class, FTopLevelAssetPath ObjectPath, bool
 	{
 		return nullptr;
 	}
-}
-
-FORCENOINLINE UObject* StaticFindObject(UClass* Class, const UE::Core::FVersePath& VersePath)
-{
-	IPluginManager& PluginManager = IPluginManager::Get();
-
-	FName   PackageName;
-	FString LeafPath;
-	if (!PluginManager.TrySplitVersePath(VersePath, PackageName, LeafPath))
-	{
-		return nullptr;
-	}
-
-	// Make sure there's a trailing leafname - assume that's the root level object
-	int32 LastSlashIndex;
-	if (!LeafPath.FindLastChar(TEXT('/'), LastSlashIndex))
-	{
-		return nullptr;
-	}
-
-	LeafPath[LastSlashIndex] = TEXT('.');
-
-	FString ObjectPath = FString::Printf(TEXT("/%s%s"), *PackageName.ToString(), *LeafPath);
-
-	UObject* Result = StaticFindObject(Class, nullptr, *ObjectPath);
-	return Result;
 }
 
 //
