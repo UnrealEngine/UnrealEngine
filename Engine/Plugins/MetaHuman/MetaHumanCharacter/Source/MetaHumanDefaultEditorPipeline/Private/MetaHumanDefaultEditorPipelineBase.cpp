@@ -363,7 +363,7 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(
 						// Perform the duplication of each collected dependency
 						for (UObject* DependencyAsset : CollectedDependencies)
 						{
-							DuplicatingDependenciesSlowTask.EnterProgressFrame(1.0f, FText::Format(LOCTEXT("DuplicatingDependency", "Duplicating '{Dependency}'"), FText::FromName(DependencyAsset->GetFName())));
+							DuplicatingDependenciesSlowTask.EnterProgressFrame(1.0f, FText::Format(LOCTEXT("DuplicatingDependency", "Duplicating '{0}'"), FText::FromName(DependencyAsset->GetFName())));
 
 							const FName DuplicatedDependencyName = MakeUniqueObjectName(CharacterPalette, DependencyAsset->GetClass(), *DependencyAsset->GetName());
 
