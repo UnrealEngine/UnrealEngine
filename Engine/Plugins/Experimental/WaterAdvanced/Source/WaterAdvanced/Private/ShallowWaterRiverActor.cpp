@@ -69,7 +69,7 @@ UShallowWaterRiverComponent::UShallowWaterRiverComponent(const FObjectInitialize
 
 }
 
-TObjectPtr<AFFTOceanPatchActor> UShallowWaterRiverComponent::FindOrCreateFFTOceanPatchSingleton(UWorld* World)
+TObjectPtr<UTextureRenderTarget2D> UShallowWaterRiverComponent::GetSharedFFTOceanPatchNormalRTFromSubsystem(UWorld* World)
 {
 	if (World != nullptr)
 	{
@@ -77,15 +77,7 @@ TObjectPtr<AFFTOceanPatchActor> UShallowWaterRiverComponent::FindOrCreateFFTOcea
 
 		if (OceanPatchSubsystem != nullptr)
 		{
-			TObjectPtr<AFFTOceanPatchActor> OceanPatchActor = OceanPatchSubsystem->GetFFTOceanPatchActor(World);
-			if (OceanPatchActor != nullptr)
-			{
-				return OceanPatchActor;
-			}
-			else
-			{
-				UE_LOG(LogShallowWater, Warning, TEXT("No valid FFT ocean patch actor."));	
-			}
+			return OceanPatchSubsystem->GetOceanNormalRT(World);
 		}
 		else
 		{
@@ -629,20 +621,15 @@ void UShallowWaterRiverComponent::Rebuild()
 		RiverSimSystem->SetVariableTextureRenderTarget(FName("NormalRT"), BakedWaterSurfaceNormalRT);
 	}
 
-	TObjectPtr<AFFTOceanPatchActor> OceanPatchActor = FindOrCreateFFTOceanPatchSingleton(GetWorld());
-	if (OceanPatchActor == nullptr)
+	TObjectPtr<UTextureRenderTarget2D>  OceanPatchNormalRT = GetSharedFFTOceanPatchNormalRTFromSubsystem(GetWorld());
+
+	if (OceanPatchNormalRT == nullptr)
 	{
-		UE_LOG(LogShallowWater, Warning, TEXT("UShallowWaterRiverComponent::Rebuild() - No valid ocean patch actor can be found"));
-		return;
-	}
-		
-	if (OceanPatchActor->OceanNormalRT == nullptr)
-	{
-		UE_LOG(LogShallowWater, Warning, TEXT("UShallowWaterRiverComponent::Rebuild() - ocean patch actor isn't initialized"));
+		UE_LOG(LogShallowWater, Warning, TEXT("UShallowWaterRiverComponent::Rebuild() - ocean patch normal RT is not initialized"));
 		return;
 	}
 
-	NormalDetailRT = OceanPatchActor->OceanNormalRT;
+	NormalDetailRT = OceanPatchNormalRT;
 	RiverSimSystem->SetVariableTextureRenderTarget(FName("NormalDetailRT"), NormalDetailRT);
 
 	bIsInitialized = true;
@@ -969,20 +956,15 @@ void UShallowWaterRiverComponent::OnWaterInfoTextureArrayCreated(const UTextureR
 
 void UShallowWaterRiverComponent::UpdateRenderState()
 {
-	TObjectPtr<AFFTOceanPatchActor> OceanPatchActor = FindOrCreateFFTOceanPatchSingleton(GetWorld());
-	if (OceanPatchActor == nullptr)
+	TObjectPtr<UTextureRenderTarget2D>  OceanPatchNormalRT = GetSharedFFTOceanPatchNormalRTFromSubsystem(GetWorld());
+
+	if (OceanPatchNormalRT == nullptr)
 	{
-		UE_LOG(LogShallowWater, Warning, TEXT("UShallowWaterRiverComponent::UpdateRenderState() - No valid ocean patch actor can be found"));
+		UE_LOG(LogShallowWater, Warning, TEXT("UShallowWaterRiverComponent::Rebuild() - ocean patch normal RT is not initialized"));
 		return;
 	}
-
-	if (OceanPatchActor->OceanNormalRT == nullptr)
-	{
-		UE_LOG(LogShallowWater, Warning, TEXT("UShallowWaterRiverComponent::UpdateRenderState() - ocean patch actor isn't initialized"));
-		return;
-	}
-
-	NormalDetailRT = OceanPatchActor->OceanNormalRT;
+	
+	NormalDetailRT = OceanPatchNormalRT;
 
 	if (BakedSimMaterial == nullptr)
 	{

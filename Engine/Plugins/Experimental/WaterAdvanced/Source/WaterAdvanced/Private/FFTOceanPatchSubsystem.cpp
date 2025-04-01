@@ -1,8 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "FFTOceanPatchSubsystem.h"
-#include "ShallowWaterRiverSettings.h"
+#include "ShallowWaterSettings.h"
 #include "Engine/World.h"
+#include "Engine/AssetManager.h"
+#include "NiagaraComponent.h"
+#include "NiagaraFunctionLibrary.h"
+#include "ShallowWaterCommon.h"
+#include "NiagaraComponent.h"
+#include "Engine/TextureRenderTarget2D.h"
 
 UFFTOceanPatchSubsystem::UFFTOceanPatchSubsystem()
 {
@@ -10,13 +16,7 @@ UFFTOceanPatchSubsystem::UFFTOceanPatchSubsystem()
 
 bool UFFTOceanPatchSubsystem::ShouldCreateSubsystem(UObject* Outer) const
 {
-	TObjectPtr<UShallowWaterRiverSettings> TmpSettings = GetMutableDefault<UShallowWaterRiverSettings>();
-	if (TmpSettings && !TmpSettings->UseFFTPatch)
-	{
-		return false;
-	}
-
-		if (!FApp::CanEverRender() || IsRunningDedicatedServer())
+	if (!FApp::CanEverRender() || IsRunningDedicatedServer())
 	{
 		return false;
 	}
@@ -33,9 +33,30 @@ bool UFFTOceanPatchSubsystem::ShouldCreateSubsystem(UObject* Outer) const
 	return Super::ShouldCreateSubsystem(Outer);	
 }
 
-void UFFTOceanPatchSubsystem::OnWorldBeginPlay(UWorld& InWorld)
+void UFFTOceanPatchSubsystem::PostInitialize()
 {
-	FFTOceanPatchActor = nullptr;
+	Super::PostInitialize();
+
+	Settings = GetMutableDefault<UShallowWaterSettings>();
+
+	if (!Settings)
+	{
+		ensureMsgf(false, TEXT("UShallowWaterSubsystem::PostInitialize() - UShallowWaterSettings is not valid"));
+		return;
+	}
+
+	TArray< FSoftObjectPath> ObjectsToLoad;
+	ObjectsToLoad.Add(Settings->DefaultOceanPatchNiagaraSystem.ToSoftObjectPath());
+
+	UAssetManager::GetStreamableManager().RequestAsyncLoad(ObjectsToLoad,
+	FStreamableDelegate::CreateWeakLambda(this, [this]()
+		{
+			// continue with initialization		
+		})
+	);	
+
+	FFTOceanSystem = nullptr;
+	OceanNormalRT = nullptr;
 }
 
 TStatId UFFTOceanPatchSubsystem::GetStatId() const
@@ -43,29 +64,51 @@ TStatId UFFTOceanPatchSubsystem::GetStatId() const
 	RETURN_QUICK_DECLARE_CYCLE_STAT(UFFTOceanPatchSubsystem, STATGROUP_Tickables);
 }
 
-TObjectPtr<AFFTOceanPatchActor> UFFTOceanPatchSubsystem::GetFFTOceanPatchActor(UWorld *InWorld)
+TObjectPtr<UTextureRenderTarget2D> UFFTOceanPatchSubsystem::GetOceanNormalRT(UWorld* World)
 {
-	if (FFTOceanPatchActor == nullptr)
+	if (FFTOceanSystem == nullptr)
 	{
-		FFTOceanPatchActor = NewObject<AFFTOceanPatchActor>((UObject*) InWorld, NAME_None, RF_Transient);
+		Settings = GetMutableDefault<UShallowWaterSettings>();		
+		UNiagaraSystem *NiagaraOceanSimulation = Settings->DefaultOceanPatchNiagaraSystem.Get();
 
-		if (FFTOceanPatchActor != nullptr)
+		if (NiagaraOceanSimulation == nullptr)
 		{
-			FFTOceanPatchActor->PostLoad();
-			FFTOceanPatchActor->Initialize(InWorld);
+			UE_LOG(LogShallowWater, Warning, TEXT("UFFTOceanPatchSubsystem::GetOceanNormalRT - Ocean simulation system not loaded"));	
+			return nullptr;
+		}
 
-			if (!FFTOceanPatchActor->IsInitialized())
+		FFTOceanSystem = UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, NiagaraOceanSimulation,
+			FVector(0,0,0), FRotator::ZeroRotator, FVector::OneVector, false,
+			false,
+			ENCPoolMethod::None, false);
+		
+		if (FFTOceanSystem == nullptr)
+		{
+			UE_LOG(LogShallowWater, Warning, TEXT("UFFTOceanPatchSubsystem::GetOceanNormalRT - Cannot spawn fft ocean system"));	
+			return nullptr;
+		}
+
+		if (World && World->bIsWorldInitialized)
+		{
+			if (!FFTOceanSystem->IsRegistered())
 			{
-				FFTOceanPatchActor = nullptr;
-
-				return nullptr;
+				FFTOceanSystem->RegisterComponentWithWorld(World);
 			}
 		}
 		else
 		{
+			UE_LOG(LogShallowWater, Warning, TEXT("UFFTOceanPatchSubsystem::GetOceanNormalRT - World not initialized"));	
 			return nullptr;
-		}		
+		}
+
+		FFTOceanSystem->SetVisibleFlag(true);
+		FFTOceanSystem->SetAsset(NiagaraOceanSimulation);
+
+		OceanNormalRT = NewObject<UTextureRenderTarget2D>(this, NAME_None, RF_Transient);
+		OceanNormalRT->InitAutoFormat(1, 1);
+		FFTOceanSystem->SetVariableTextureRenderTarget(FName("OceanNormalRT"), OceanNormalRT);
+		FFTOceanSystem->Activate();		
 	}
 
-	return FFTOceanPatchActor;
+	return OceanNormalRT;
 }

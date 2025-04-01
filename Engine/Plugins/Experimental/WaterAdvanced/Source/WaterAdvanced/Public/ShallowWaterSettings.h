@@ -24,6 +24,8 @@ public:
 	TSoftObjectPtr<UNiagaraSystem> DefaultShallowWaterNiagaraSimulation;
 	UPROPERTY(Config, BlueprintReadOnly, EditAnywhere, Category = "Shallow Water Simulation")
 	TSoftObjectPtr<UNiagaraDataChannelAsset> DefaultShallowWaterCollisionNDC;
+	UPROPERTY(Config, BlueprintReadOnly, EditAnywhere, Category="Shallow Water River")
+	TSoftObjectPtr<UNiagaraSystem> DefaultOceanPatchNiagaraSystem;
 	UPROPERTY(Config, BlueprintReadOnly, EditAnywhere, Category="Shallow Water Simulation")
 	FShallowWaterSimParameters ShallowWaterSimParameters;
 	UPROPERTY(Config, BlueprintReadOnly, EditAnywhere, Category="Shallow Water Simulation")
