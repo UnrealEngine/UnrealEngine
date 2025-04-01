@@ -426,6 +426,7 @@ ULevel::ULevel( const FObjectInitializer& ObjectInitializer )
 	,	PrecomputedVolumetricLightmap(new FPrecomputedVolumetricLightmap())
 	,	RouteActorInitializationState(ERouteActorInitializationState::Preinitialize)
 	,	RouteActorInitializationIndex(0)
+	,   RouteActorEndPlayForRemoveFromWorldIndex(0)
 {
 #if WITH_EDITORONLY_DATA
 	LevelColor = FLinearColor::White;
@@ -3879,6 +3880,35 @@ void ULevel::RouteActorInitialize(int32 NumActorsToProcess)
 			break;
 		}
 	}
+}
+
+void ULevel::RouteActorEndPlayForRemoveFromWorld(int32 NumActorsToProcess)
+{
+	const bool bFullProcessing = (NumActorsToProcess <= 0);
+
+	while (RouteActorEndPlayForRemoveFromWorldIndex < Actors.Num())
+	{
+		if (AActor* const Actor = Actors[RouteActorEndPlayForRemoveFromWorldIndex])
+		{
+			Actor->RouteEndPlay(EEndPlayReason::RemovedFromWorld);
+		}
+
+		++RouteActorEndPlayForRemoveFromWorldIndex;
+		if (!bFullProcessing && (--NumActorsToProcess == 0))
+		{
+			return;
+		}
+	}
+}
+
+void ULevel::ResetRouteActorEndPlayForRemoveFromWorld()
+{
+	RouteActorEndPlayForRemoveFromWorldIndex = 0;
+}
+
+bool ULevel::IsFinishedRouteActorEndPlayForRemoveFromWorld() const
+{
+	return RouteActorEndPlayForRemoveFromWorldIndex >= Actors.Num();
 }
 
 UPackage* ULevel::CreateMapBuildDataPackage() const

@@ -871,6 +871,7 @@ private:
 	TSet<UActorComponent*> PreRegisteringActorComponents;
 	friend struct FLevelRegistrationAccessor;
 	friend struct FLevelPendingVisibilityStateAccessor;
+	friend struct FLevelRemoveFromWorldAccessor;
 
 protected:
 
@@ -916,6 +917,7 @@ private:
 	};
 	ERouteActorInitializationState RouteActorInitializationState;
 	int32 RouteActorInitializationIndex;
+	int32 RouteActorEndPlayForRemoveFromWorldIndex;
 
 public:
 	// Used internally to determine which actors should go on the world's NetworkActor list
@@ -1486,6 +1488,10 @@ public:
 #endif
 
 private:
+	void RouteActorEndPlayForRemoveFromWorld(int32 NumActorsToProcess);
+	void ResetRouteActorEndPlayForRemoveFromWorld();
+	bool IsFinishedRouteActorEndPlayForRemoveFromWorld() const;
+
 	bool IncrementalPreRegisterComponents(FRegisterComponentContext& Context);
 	bool IncrementalRegisterComponents(FRegisterComponentContext& Context);
 	bool IncrementalPreUnregisterComponents(FUnregisterComponentContext& Context);
@@ -1547,6 +1553,28 @@ private:
 	void OnMultipleLSAsPopupDismissed();
 
 #endif // WITH_EDITOR
+};
+
+/** Accessor used by World when removing level */
+struct FLevelRemoveFromWorldAccessor
+{
+private:
+	ENGINE_API static void RouteActorEndPlayForRemoveFromWorld(ULevel* InLevel, int32 InNumActorsToProcess)
+	{
+		InLevel->RouteActorEndPlayForRemoveFromWorld(InNumActorsToProcess);
+	}
+
+	ENGINE_API static void ResetRouteActorEndPlayForRemoveFromWorld(ULevel* InLevel)
+	{
+		InLevel->ResetRouteActorEndPlayForRemoveFromWorld();
+	}
+
+	ENGINE_API static bool IsFinishedRouteActorEndPlayForRemoveFromWorld(ULevel* InLevel)
+	{ 
+		return InLevel->IsFinishedRouteActorEndPlayForRemoveFromWorld();
+	}
+
+	friend class UWorld;
 };
 
 /** Accessor used by World/ActorComponent for component registration/unregistration. */

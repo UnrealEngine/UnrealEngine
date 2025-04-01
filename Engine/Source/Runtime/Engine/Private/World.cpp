@@ -3830,6 +3830,16 @@ void UWorld::RemoveFromWorld(ULevel* Level, bool bAllowIncrementalRemoval, const
 	SCOPE_CYCLE_COUNTER(STAT_RemoveFromWorldTime);
 	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(RemoveFromWorld);
 
+	UE::FTimeout Timeout = UE::FTimeout::Never();
+	// Can't do an incremental removal if there is no time limit
+	bAllowIncrementalRemoval = bAllowIncrementalRemoval && (ExternalTimeout.IsSet() || GLevelStreamingUnregisterComponentsTimeLimit > 0.0);
+	if (bAllowIncrementalRemoval)
+	{
+		// Check external timeout or time limit (which includes GRemoveFromWorldTimeCumul) before allowing to begin making invisible a level
+		Timeout = ExternalTimeout.IsSet() ? ExternalTimeout.GetValue()
+			: UE::FTimeout(FMath::Max<double>(0.0, GLevelStreamingUnregisterComponentsTimeLimit - GRemoveFromWorldTimeCumul) / 1000.0);
+	}
+
 	FScopeCycleCounterUObject ScopeContext(Level);
 	check(IsValid(Level));
 	check(!Level->IsUnreachable());
@@ -3843,6 +3853,8 @@ void UWorld::RemoveFromWorld(ULevel* Level, bool bAllowIncrementalRemoval, const
 
 	auto BeginRemoval = [Level, bIsGameWorld, this, OwningLevelStreaming]()
 	{
+		check(!Level->bIsBeingRemoved);
+
 		FWorldDelegates::PreLevelRemovedFromWorld.Broadcast(Level, this);
 		Level->bIsBeingRemoved = true;
 
@@ -3879,15 +3891,8 @@ void UWorld::RemoveFromWorld(ULevel* Level, bool bAllowIncrementalRemoval, const
 		bool bWaitForCompletion = false;
 		bool bFinishRemovingLevel = true;
 
-		// Can't do an incremental removal if there is no time limit
-		bAllowIncrementalRemoval = bAllowIncrementalRemoval && (ExternalTimeout.IsSet() || GLevelStreamingUnregisterComponentsTimeLimit > 0.0);
-
 		if (bAllowIncrementalRemoval)
 		{
-			// Check external timeout or time limit (which includes GRemoveFromWorldTimeCumul) before allowing to begin making invisible a level
-			const UE::FTimeout Timeout = ExternalTimeout.IsSet() ? ExternalTimeout.GetValue()
-				: UE::FTimeout(FMath::Max<double>(0.0, GLevelStreamingUnregisterComponentsTimeLimit - GRemoveFromWorldTimeCumul) / 1000.0);
-
 			bFinishRemovingLevel = false;
 			if (!IsLevelMakingInvisible(Level) && (MakingInvisibleLevels.Num() < FMath::Max<int32>(1, GMaximumMakingInvisibleLevels)))
 			{
@@ -3937,7 +3942,7 @@ void UWorld::RemoveFromWorld(ULevel* Level, bool bAllowIncrementalRemoval, const
 			bWaitForCompletion = true;
 			check(bFinishRemovingLevel);
 		}
-		else
+		else if (!Level->bIsBeingRemoved)
 		{
 			BeginRemoval();
 			bWaitForCompletion = true;
@@ -3957,92 +3962,101 @@ void UWorld::RemoveFromWorld(ULevel* Level, bool bAllowIncrementalRemoval, const
 
 		if (bFinishRemovingLevel)
 		{
-			// The level can be removed from the pending visibility state
-			SetLevelPendingVisibilityState(Level, ELevelPendingVisibilityState::None);
 			TRACE_CPUPROFILER_EVENT_SCOPE(RemoveFromWorld_FinishRemovingLevel);
 
-			for (int32 ActorIdx = 0; ActorIdx < Level->Actors.Num(); ActorIdx++)
+			// Route various initialization functions and set volumes.
+			if (!Timeout.IsExpired() && !FLevelRemoveFromWorldAccessor::IsFinishedRouteActorEndPlayForRemoveFromWorld(Level))
 			{
-				if (AActor* Actor = Level->Actors[ActorIdx])
+				TRACE_CPUPROFILER_EVENT_SCOPE(RemoveFromWorld_RouteActorEndPlay);
+				const int32 NumActorsToProcess = (!bAllowIncrementalRemoval || !bIsGameWorld || IsRunningCommandlet()) ? 0 : GLevelStreamingRouteActorEndPlayForRemoveFromWorldGranularity;
+				do
 				{
-					Actor->RouteEndPlay(EEndPlayReason::RemovedFromWorld);
-				}
+					FLevelRemoveFromWorldAccessor::RouteActorEndPlayForRemoveFromWorld(Level, NumActorsToProcess);
+				} while (!FLevelRemoveFromWorldAccessor::IsFinishedRouteActorEndPlayForRemoveFromWorld(Level) && !IsTimeLimitExceeded(Timeout, TEXT("routing actor EndPlay"), Level));
 			}
 
-			// Remove any pawns from the pawn list that are about to be streamed out
-			for (APawn* Pawn : TActorRange<APawn>(this))
+			if (!Timeout.IsExpired() && FLevelRemoveFromWorldAccessor::IsFinishedRouteActorEndPlayForRemoveFromWorld(Level))
 			{
-				if (Pawn->IsInLevel(Level))
+				// The level can be removed from the pending visibility state
+				SetLevelPendingVisibilityState(Level, ELevelPendingVisibilityState::None);
+
+				// Remove any pawns from the pawn list that are about to be streamed out
+				for (APawn* Pawn : TActorRange<APawn>(this))
 				{
-					AController* Controller = Pawn->GetController();
-					// This should have happened as part of the RouteEndPlay above, but ensuring to validate this assumption and maintain behavior
-					// with RemovePawn having been deprecated
-					if (!ensure(Controller == nullptr || (Controller->GetPawn() == Pawn)))
+					if (Pawn->IsInLevel(Level))
 					{
-						Controller->UnPossess();
+						AController* Controller = Pawn->GetController();
+						// This should have happened as part of the RouteEndPlay above, but ensuring to validate this assumption and maintain behavior
+						// with RemovePawn having been deprecated
+						if (!ensure(Controller == nullptr || (Controller->GetPawn() == Pawn)))
+						{
+							Controller->UnPossess();
+						}
+					}
+					else if (UCharacterMovementComponent* CharacterMovement = Cast<UCharacterMovementComponent>(Pawn->GetMovementComponent()))
+					{
+						// otherwise force floor check in case the floor was streamed out from under it
+						CharacterMovement->bForceNextFloorCheck = true;
 					}
 				}
-				else if (UCharacterMovementComponent* CharacterMovement = Cast<UCharacterMovementComponent>(Pawn->GetMovementComponent()))
+
+				Level->ReleaseRenderingResources();
+
+				// Remove from the world's level array and destroy actor components.
+				IStreamingManager::Get().RemoveLevel(Level);
+
+				Level->ClearLevelComponents();
+
+				if (bIsGameWorld && !Level->bClientOnlyVisible)
 				{
-					// otherwise force floor check in case the floor was streamed out from under it
-					CharacterMovement->bForceNextFloorCheck = true;
-				}
-			}
+					FUpdateLevelVisibilityLevelInfo LevelVisibility(Level, false);
+					const FName UnmappedPackageName = LevelVisibility.PackageName;
 
-			Level->ReleaseRenderingResources();
-
-			// Remove from the world's level array and destroy actor components.
-			IStreamingManager::Get().RemoveLevel(Level);
-
-			Level->ClearLevelComponents();
-
-			if (bIsGameWorld && !Level->bClientOnlyVisible)
-			{
-				FUpdateLevelVisibilityLevelInfo LevelVisibility(Level, false);
-				const FName UnmappedPackageName = LevelVisibility.PackageName;
-
-				// notify server that the client has removed this level
-				for (FLocalPlayerIterator It(GEngine, this); It; ++It)
-				{
-					if (APlayerController* LocalPlayerController = It->GetPlayerController(this))
+					// notify server that the client has removed this level
+					for (FLocalPlayerIterator It(GEngine, this); It; ++It)
 					{
-						LevelVisibility.PackageName = LocalPlayerController->NetworkRemapPath(UnmappedPackageName, false);
-						LevelVisibility.VisibilityRequestId = TransactionId;
-						LocalPlayerController->ServerUpdateLevelVisibility(LevelVisibility);
+						if (APlayerController* LocalPlayerController = It->GetPlayerController(this))
+						{
+							LevelVisibility.PackageName = LocalPlayerController->NetworkRemapPath(UnmappedPackageName, false);
+							LevelVisibility.VisibilityRequestId = TransactionId;
+							LocalPlayerController->ServerUpdateLevelVisibility(LevelVisibility);
+						}
 					}
 				}
+
+				// We expect level that use the bRequireFullVisibilityToRender flag to already be !visible at this point
+				check(!Level->bRequireFullVisibilityToRender || !Level->bIsVisible);
+				Level->bIsVisible = false;
+
+				// Notify world composition: will place a level at original position
+				if (WorldComposition)
+				{
+					WorldComposition->OnLevelRemovedFromWorld(Level);
+				}
+
+				// Make sure level always has OwningWorld in the editor
+				if (bIsGameWorld)
+				{
+					Levels.Remove(Level);
+					Level->OwningWorld = nullptr;
+				}
+
+				// let the universe know we have removed a level
+				FWorldDelegates::LevelRemovedFromWorld.Broadcast(Level, this);
+				BroadcastLevelsChanged();
+
+				// If the level requires full visibility to be rendered, we already made it non visible in BeginRemoval()
+				if (!Level->bRequireFullVisibilityToRender)
+				{
+					ULevelStreaming::BroadcastLevelVisibleStatus(this, Level->GetOutermost()->GetFName(), false);
+				}
+
+				FLevelRemoveFromWorldAccessor::ResetRouteActorEndPlayForRemoveFromWorld(Level);
+				Level->bIsBeingRemoved = false;
+
+				TRACE_END_REGION(*WriteToString<256>(TEXT("RemoveFromWorld: "), Level->GetPackage()->GetName()));
 			}
 
-			// We expect level that use the bRequireFullVisibilityToRender flag to already be !visible at this point
-			check(!Level->bRequireFullVisibilityToRender || !Level->bIsVisible);
-			Level->bIsVisible = false;
-
-			// Notify world composition: will place a level at original position
-			if (WorldComposition)
-			{
-				WorldComposition->OnLevelRemovedFromWorld(Level);
-			}
-
-			// Make sure level always has OwningWorld in the editor
-			if (bIsGameWorld)
-			{
-				Levels.Remove(Level);
-				Level->OwningWorld = nullptr;
-			}
-
-			// let the universe know we have removed a level
-			FWorldDelegates::LevelRemovedFromWorld.Broadcast(Level, this);
-			BroadcastLevelsChanged();
-
-			// If the level requires full visibility to be rendered, we already made it non visible in BeginRemoval()
-			if (!Level->bRequireFullVisibilityToRender)
-			{
-				ULevelStreaming::BroadcastLevelVisibleStatus(this, Level->GetOutermost()->GetFName(), false);
-			}
-
-			Level->bIsBeingRemoved = false;
-
-			TRACE_END_REGION(*WriteToString<256>(TEXT("RemoveFromWorld: "), Level->GetPackage()->GetName()));
 		} // if ( bFinishRemovingLevel )
 
 		// Keep track of time spent for entire incremental removal

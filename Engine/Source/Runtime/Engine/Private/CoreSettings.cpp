@@ -21,6 +21,7 @@ int32 GLevelStreamingComponentsRegistrationGranularity = 10;
 int32 GLevelStreamingAddPrimitiveGranularity = 120;
 int32 GLevelStreamingComponentsUnregistrationGranularity = 5;
 int32 GLevelStreamingRouteActorInitializationGranularity = 10;
+int32 GLevelStreamingRouteActorEndPlayForRemoveFromWorldGranularity = 0;
 int32 GLevelStreamingForceGCAfterLevelStreamedOut = 1;
 int32 GLevelStreamingContinuouslyIncrementalGCWhileLevelsPendingPurge = 1;
 int32 GLevelStreamingAllowLevelRequestsWhileAsyncLoadingInMatch = 1;
@@ -112,6 +113,13 @@ static FAutoConsoleVariableRef CVarLevelStreamingRouteActorInitializationGranula
 	TEXT("s.LevelStreamingRouteActorInitializationGranularity"),
 	GLevelStreamingRouteActorInitializationGranularity,
 	TEXT("Batching granularity used to initialize actors during level streaming. If this is zero, we process all actors and stages in one pass."),
+	ECVF_Default
+);
+
+static FAutoConsoleVariableRef CVarLevelStreamingRouteActorEndPlayForRemoveFromWorldGranularity(
+	TEXT("s.LevelStreamingRouteActorEndPlayForRemoveFromWorldGranularity"),
+	GLevelStreamingRouteActorEndPlayForRemoveFromWorldGranularity,
+	TEXT("Batching granularity used to call EndPlay on actors when removing streaming level. If this is zero, we process all actors in one pass."),
 	ECVF_Default
 );
 
