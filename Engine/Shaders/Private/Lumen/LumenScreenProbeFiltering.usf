@@ -527,45 +527,45 @@ RWTexture2D<float> RWScreenProbeExtraAOWithBorder;
 	#endif
 #endif
 
-#if SCREEN_PROBE_EXTRA_AO
-	void WriteExtraAO(uint2 ScreenProbeAtlasCoord, uint2 IrradianceProbeTexelCoord, float AO)
+void WriteExtraAO(uint2 ScreenProbeAtlasCoord, uint2 IrradianceProbeTexelCoord, float AO)
+{
+	RWScreenProbeExtraAOWithBorder[ScreenProbeAtlasCoord * IRRADIANCE_PROBE_WITH_BORDER_RES + IrradianceProbeTexelCoord] = AO;
+}
+
+#if SCREEN_PROBE_EXTRA_AO && WAVE_OP_WAVE_SIZE == 0
+float IntegrateExtraAO(float3 ProbeTexelDirection)
+{
+	float InvHemisphereResolution = 1.0f / ScreenProbeGatherOctahedronResolution;
+
+	float TotalAO = 0;
+	float TotalWeight = 0;
+
+	for (uint TexelY = 0; TexelY < ScreenProbeGatherOctahedronResolution; TexelY++)
 	{
-		RWScreenProbeExtraAOWithBorder[ScreenProbeAtlasCoord * IRRADIANCE_PROBE_WITH_BORDER_RES + IrradianceProbeTexelCoord] = AO;
-	}
-
-	float IntegrateExtraAO(float3 ProbeTexelDirection)
-	{
-		float InvHemisphereResolution = 1.0f / ScreenProbeGatherOctahedronResolution;
-
-		float TotalAO = 0;
-		float TotalWeight = 0;
-
-		for (uint TexelY = 0; TexelY < ScreenProbeGatherOctahedronResolution; TexelY++)
+		for (uint TexelX = 0; TexelX < ScreenProbeGatherOctahedronResolution; TexelX++)
 		{
-			for (uint TexelX = 0; TexelX < ScreenProbeGatherOctahedronResolution; TexelX++)
+			float2 ProbeTexelCenter = float2(0.5, 0.5);
+			float2 ReadProbeUV = (float2(TexelX, TexelY) + ProbeTexelCenter) * InvHemisphereResolution;
+			float3 WorldConeDirection = EquiAreaSphericalMapping(ReadProbeUV);
+			float NdotL = dot(WorldConeDirection, ProbeTexelDirection);
+
+			if (NdotL > 0)
 			{
-				float2 ProbeTexelCenter = float2(0.5, 0.5);
-				float2 ReadProbeUV = (float2(TexelX, TexelY) + ProbeTexelCenter) * InvHemisphereResolution;
-				float3 WorldConeDirection = EquiAreaSphericalMapping(ReadProbeUV);
-				float NdotL = dot(WorldConeDirection, ProbeTexelDirection);
+				float SampleWeight = saturate(NdotL);
+				float AO = SharedAO[TexelY][TexelX];
 
-				if (NdotL > 0)
+				if (AO >= 0)
 				{
-					float SampleWeight = saturate(NdotL);
-					float AO = SharedAO[TexelY][TexelX];
-
-					if (AO >= 0)
-					{
-						TotalAO += AO * SampleWeight;
-						TotalWeight += SampleWeight;
-					}
+					TotalAO += AO * SampleWeight;
+					TotalWeight += SampleWeight;
 				}
 			}
-		}	
+		}
+	}	
 
-		return TotalAO / TotalWeight;
-	}
-#endif // SCREEN_PROBE_EXTRA_AO
+	return TotalAO / TotalWeight;
+}
+#endif
 
 #if COMPILER_SUPPORTS_WAVE_SIZE && WAVE_OP_WAVE_SIZE > 0 && THREADGROUP_SIZE == 8
 	WAVESIZE(WAVE_OP_WAVE_SIZE)
