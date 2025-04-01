@@ -103,7 +103,7 @@ typedef size_t uintptr_t;
 
 #ifdef U_TZSET
     /* Use the predefined value. */
-#elif (U_PLATFORM == U_PF_OS400 || U_PLATFORM == U_PF_DURANGO || PLATFORM_HOLOLENS)
+#elif (U_PLATFORM == U_PF_OS400 || U_PLATFORM == U_PF_DURANGO)
    /* not defined */
 #elif  (defined(U_PLATFORM_HAS_TZSET) && U_PLATFORM_HAS_TZSET == 0)
    /* not defined */

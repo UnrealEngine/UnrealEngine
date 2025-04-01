@@ -338,18 +338,6 @@ private:
 
 	virtual void GetDynamicMeshElements(const TArray<const FSceneView*>& Views, const FSceneViewFamily& ViewFamily, uint32 VisibilityMap, class FMeshElementCollector& Collector) const override
 	{
-#if PLATFORM_HOLOLENS
-		if (MaterialToUse == UMaterial::GetDefaultMaterial(MD_Surface))
-		{
-			// On HoloLens, the default surface material does not render efficiently.
-			// When used with scene understanding, which creates more meshes than spatial mapping,
-			// rendering with this material will cause a significant performance hit.
-			// Since the ARSessionConfig defaults to this surface, and ommitting a default material or setting
-			// the material to null will also default to this surface, short-circuit here if we are on a HoloLens.
-			return;
-		}
-#endif
-
 		static const FBoxSphereBounds InfiniteBounds(FSphere(FVector::ZeroVector, HALF_WORLD_MAX));
 
 #ifdef DEBUG_BRICK_CULLING

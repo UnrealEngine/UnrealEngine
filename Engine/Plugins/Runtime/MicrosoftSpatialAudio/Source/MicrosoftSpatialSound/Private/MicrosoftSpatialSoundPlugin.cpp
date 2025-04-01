@@ -399,19 +399,13 @@ uint32 FMicrosoftSpatialSound::Run()
 	return 0;
 }
 
-#if PLATFORM_DESKTOP
+#if PLATFORM_CPU_ARM_FAMILY
+	#if (defined(__aarch64__) || defined(_M_ARM64))
+		#define TARGET_ARCH TEXT("arm64")
+	#endif
+#else
 	#if PLATFORM_64BITS
 		#define TARGET_ARCH TEXT("x64")
-	#endif
-#else //HoloLens
-	#if PLATFORM_CPU_ARM_FAMILY
-		#if (defined(__aarch64__) || defined(_M_ARM64))
-			#define TARGET_ARCH TEXT("arm64")
-		#endif
-	#else
-		#if PLATFORM_64BITS
-			#define TARGET_ARCH TEXT("x64")
-		#endif
 	#endif
 #endif
 

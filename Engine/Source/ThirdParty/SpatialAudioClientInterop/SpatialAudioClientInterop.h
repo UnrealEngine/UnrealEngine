@@ -4,7 +4,7 @@
 #include "Windows/AllowWindowsPlatformTypes.h"
 #endif
 
-#if !__UNREAL__ || (PLATFORM_HOLOLENS || PLATFORM_WINDOWS)
+#if !__UNREAL__ || PLATFORM_WINDOWS
 #include <Windows.h>
 #include <spatialaudioclient.h>
 #include <stdint.h>

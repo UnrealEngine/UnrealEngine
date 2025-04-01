@@ -18,10 +18,6 @@
 #define ULANG_PLATFORM_WINDOWS 0
 #endif
 
-#if !defined(ULANG_PLATFORM_HOLOLENS)
-#define ULANG_PLATFORM_HOLOLENS 0
-#endif
-
 #if !defined(ULANG_PLATFORM_MAC)
 #define ULANG_PLATFORM_MAC 0
 #endif

@@ -11,7 +11,7 @@
 //
 // Windows only include
 //
-#if (PLATFORM_WINDOWS || PLATFORM_HOLOLENS)
+#if (PLATFORM_WINDOWS)
 
 #pragma warning(push)
 #pragma warning(disable: 4005)

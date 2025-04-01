@@ -21,7 +21,7 @@
  * Whether to load OggVorbis DLLs
  **/
 #ifndef WITH_OGGVORBIS_DLL
-	#define WITH_OGGVORBIS_DLL (PLATFORM_WINDOWS || PLATFORM_HOLOLENS)
+	#define WITH_OGGVORBIS_DLL (PLATFORM_WINDOWS)
 #endif
 
 

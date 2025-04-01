@@ -16,7 +16,7 @@ namespace PhysDLLHelper
 	const static int32 NumModuleLoadRetries = 5;
 	const static float ModuleReloadDelay = 0.5f;
 
-#if PLATFORM_WINDOWS || PLATFORM_HOLOLENS || PLATFORM_MAC
+#if PLATFORM_WINDOWS || PLATFORM_MAC
 	void* PxFoundationHandle = nullptr;
 	void* PhysX3CommonHandle = nullptr;
 	void* PhysX3Handle = nullptr;
@@ -25,7 +25,7 @@ namespace PhysDLLHelper
 	void* nvToolsExtHandle = nullptr;
 #endif
 
-#if PLATFORM_WINDOWS || PLATFORM_HOLOLENS
+#if PLATFORM_WINDOWS
 
 	FString PhysXBinariesRoot = TEXT("Binaries/ThirdParty/PhysX3/");
 	FString APEXBinariesRoot = TEXT("Binaries/ThirdParty/PhysX3/");
@@ -38,15 +38,9 @@ namespace PhysDLLHelper
 #endif
 
 #if PLATFORM_64BITS
-	#if PLATFORM_HOLOLENS
-		FString RootPhysXPath(PhysXBinariesRoot + TEXT("HoloLens/") + VSDirectory);
-		FString RootAPEXPath(APEXBinariesRoot + TEXT("HoloLens/") + VSDirectory);
-		FString RootSharedPath(SharedBinariesRoot + TEXT("HoloLens/") + VSDirectory);
-	#else
-		FString RootPhysXPath(PhysXBinariesRoot + TEXT("Win64/") + VSDirectory);
-		FString RootAPEXPath(APEXBinariesRoot + TEXT("Win64/") + VSDirectory);
-		FString RootSharedPath(SharedBinariesRoot + TEXT("Win64/") + VSDirectory);
-	#endif
+	FString RootPhysXPath(PhysXBinariesRoot + TEXT("Win64/") + VSDirectory);
+	FString RootAPEXPath(APEXBinariesRoot + TEXT("Win64/") + VSDirectory);
+	FString RootSharedPath(SharedBinariesRoot + TEXT("Win64/") + VSDirectory);
 
 #if PLATFORM_CPU_X86_FAMILY
 	FString ArchName(TEXT("_x64"));
@@ -57,15 +51,9 @@ namespace PhysDLLHelper
 #endif
 
 #else
-	#if PLATFORM_HOLOLENS
-		FString RootPhysXPath(PhysXBinariesRoot + TEXT("HoloLens/") + VSDirectory);
-		FString RootAPEXPath(APEXBinariesRoot + TEXT("HoloLens/") + VSDirectory);
-		FString RootSharedPath(SharedBinariesRoot + TEXT("HoloLens/") + VSDirectory);
-	#else
-		FString RootPhysXPath(PhysXBinariesRoot + TEXT("Win32/") + VSDirectory);
-		FString RootAPEXPath(APEXBinariesRoot + TEXT("Win32/") + VSDirectory);
-		FString RootSharedPath(SharedBinariesRoot + TEXT("Win32/") + VSDirectory);
-	#endif
+	FString RootPhysXPath(PhysXBinariesRoot + TEXT("Win32/") + VSDirectory);
+	FString RootAPEXPath(APEXBinariesRoot + TEXT("Win32/") + VSDirectory);
+	FString RootSharedPath(SharedBinariesRoot + TEXT("Win32/") + VSDirectory);
 
 #if PLATFORM_CPU_X86_FAMILY
 	FString ArchName(TEXT("_x86"));
@@ -163,7 +151,7 @@ void* LoadPhysicsLibrary(const FString& PathEnd)
 PHYSICSCORE_API bool LoadPhysXModules(bool bLoadCookingModule)
 {
 	bool bHasToolsExtensions = false;
-#if PLATFORM_WINDOWS || PLATFORM_HOLOLENS
+#if PLATFORM_WINDOWS
 	PxFoundationHandle = LoadPhysicsLibrary(RootSharedPath + "PxFoundation" + PhysXSuffix);
 	PhysX3CommonHandle = LoadPhysicsLibrary(RootPhysXPath + "PhysX3Common" + PhysXSuffix);
 	const FString nvToolsExtPath = RootPhysXPath + "nvToolsExt" + ArchBits + "_1.dll";
@@ -223,7 +211,7 @@ PHYSICSCORE_API bool LoadPhysXModules(bool bLoadCookingModule)
  */
 PHYSICSCORE_API void UnloadPhysXModules()
 {
-#if PLATFORM_WINDOWS || PLATFORM_HOLOLENS || PLATFORM_MAC
+#if PLATFORM_WINDOWS || PLATFORM_MAC
 	FPlatformProcess::FreeDllHandle(PxPvdSDKHandle);
 	FPlatformProcess::FreeDllHandle(PhysX3Handle);
 	if(PhysX3CookingHandle)

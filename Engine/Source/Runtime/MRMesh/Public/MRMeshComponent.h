@@ -25,12 +25,6 @@ struct FDynamicMeshVertex;
 DECLARE_STATS_GROUP(TEXT("MRMesh"), STATGROUP_MRMESH, STATCAT_Advanced);
 DEFINE_LOG_CATEGORY_STATIC(LogMrMesh, Warning, All);
 
-
-//@todo JoeG - remove
-#ifndef PLATFORM_HOLOLENS
-#define PLATFORM_HOLOLENS 0
-#endif
-
 class IMRMesh
 {
 public:
@@ -147,7 +141,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Mesh Reconstruction")
 	MRMESH_API virtual void SetWireframeMaterial(class UMaterialInterface* InMaterial);
 
-	/** Updates from HoloLens or iOS */
+	/** Updates from iOS */
 	MRMESH_API void UpdateMesh(const FVector& InLocation, const FQuat& InRotation, const FVector& Scale, TArray<FVector>& Vertices, TArray<MRMESH_INDEX_TYPE>& Indices, TArray<FVector2D> UVData = {}, TArray<FPackedNormal> TangentXZData = {}, TArray<FColor> ColorData = {});
 	MRMESH_API void UpdateMesh(const FVector& InLocation, const FQuat& InRotation, const FVector& Scale, TArray<FVector3f>& Vertices, TArray<MRMESH_INDEX_TYPE>& Indices, TArray<FVector2D> UVData = {}, TArray<FPackedNormal> TangentXZData = {}, TArray<FColor> ColorData = {});
 

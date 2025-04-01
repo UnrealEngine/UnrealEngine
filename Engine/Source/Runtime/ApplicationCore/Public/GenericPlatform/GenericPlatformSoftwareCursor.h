@@ -8,7 +8,7 @@
 #include "Math/Vector2D.h"
 
 // Windows has special needs with RECT, and we don't need this class on Windows anyway, so just skip it
-#if !PLATFORM_WINDOWS && !PLATFORM_HOLOLENS
+#if !PLATFORM_WINDOWS
 
 class FGenericPlatformSoftwareCursor : public ICursor
 {

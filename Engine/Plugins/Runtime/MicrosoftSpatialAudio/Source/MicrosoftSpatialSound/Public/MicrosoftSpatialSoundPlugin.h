@@ -115,7 +115,7 @@ public:
 
 	virtual bool SupportsPlatform(const FString& PlatformName) override
 	{
-		return (PlatformName == TEXT("Windows")) || (PlatformName == TEXT("XboxOne")) || (PlatformName == TEXT("HoloLens"));
+		return (PlatformName == TEXT("Windows")) || (PlatformName == TEXT("XboxOne"));
 	}
 
 	// Microsoft spatial sound dynamic objects render objects externally from the audio renderer

@@ -299,7 +299,6 @@ public:
 		return SharedThis(this);
 	}
 
-	// Native stereo layers severely impact performance on Hololens
 	virtual class IStereoLayers* GetStereoLayers() override
 	{
 		return this;

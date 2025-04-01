@@ -8,7 +8,7 @@
 #define LOCTEXT_NAMESPACE "FOpenXRHandTrackingEditorModule"
 
 /**
- * Module for the HoloLens platform editor module.
+ * Module for the editor module.
  */
 class FOpenXRHandTrackingEditorModule
 	: public IModuleInterface

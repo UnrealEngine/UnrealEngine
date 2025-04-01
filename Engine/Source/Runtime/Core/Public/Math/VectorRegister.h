@@ -11,7 +11,7 @@
 // Platform specific vector intrinsics include.
 #if PLATFORM_ENABLE_VECTORINTRINSICS_NEON
 #include "Math/UnrealMathNeon.h"
-#elif defined(__cplusplus_cli) && !PLATFORM_HOLOLENS
+#elif defined(__cplusplus_cli)
 #include "Math/UnrealMathFPU.h" // there are compile issues with UnrealMathSSE in managed mode, so use the FPU version
 #elif PLATFORM_ENABLE_VECTORINTRINSICS
 #include "Math/UnrealMathSSE.h"

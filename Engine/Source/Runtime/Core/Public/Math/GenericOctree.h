@@ -313,11 +313,6 @@ public:
 	{
 		// LWC_TODO: not sure this is correct for VectorRegister = VectorRegister4Double
 		union MaskType { VectorRegister4Float v;  VectorRegister4Int i; 
-#if PLATFORM_HOLOLENS
-			MaskType() 
-				: v(MakeVectorRegister(0.0f, 0.0f, 0.0f, 0.0f))
-				{}
-#endif
 		} Mask;
 
 		Mask.v = MakeVectorRegister(1u, 2u, 4u, 8u);
