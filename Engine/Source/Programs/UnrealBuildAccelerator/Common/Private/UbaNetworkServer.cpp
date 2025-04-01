@@ -164,11 +164,6 @@ namespace uba
 				Sleep(1);
 			}
 
-			static bool printOnce = true;
-			if (printOnce)
-				PrintAllCallstacks(m_server.m_logger);
-			printOnce = false;
-
 			if (!m_disconnectCallbackCalled.IsSet(60000)) // This should never time out!
 				m_server.m_logger.Warning(TC("This should never happen!! Unknown consequences"));
 			return true;

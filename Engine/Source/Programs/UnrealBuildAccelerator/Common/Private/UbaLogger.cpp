@@ -754,7 +754,9 @@ namespace uba
 		TraverseAllThreads([&](u32 tid, void** callstack, u32 callstackCount, const tchar* desc)
 			{
 				StackBinaryWriter<4096> stackWriter;
+				u32* stackSize = (u32*)stackWriter.AllocWrite(sizeof(u32));
 				WriteCallstackInfo(stackWriter, callstack, callstackCount);
+				*stackSize = u32(stackWriter.GetPosition() - 4);
 
 				CasKeyHasher hasher;
 				hasher.Update(stackWriter.GetData(), stackWriter.GetPosition());
@@ -789,6 +791,7 @@ namespace uba
 		TraverseAllCallstacks([&](const CallstackInfo& cs)
 			{
 				BinaryReader stackReader(cs.data.data(), 0, cs.data.size());
+				stackReader.Skip(4); // Skip the size
 				static auto& sb = *new StringBuffer<16*1024>();
 				ParseCallstack(sb.Clear(), stackReader);
 				logger.Info(TC("%s%s"), cs.desc.c_str(), sb.data);
