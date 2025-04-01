@@ -60,6 +60,7 @@ void FCategoryDrivenContentBuilderBase::InitCategoryToolbarContainerWidget()
 	else
 	{
 		CategoryToolbarVBox->ClearChildren();
+		CategoryToolbarVBox->SetVisibility(CategoryToolbarVisibility);
 	}
 
 	float ToolbarBoxWidth = UE::CategoryDrivenContentBuilderBase::Private::UnlabelledButtonToolbarButtonWidth;
