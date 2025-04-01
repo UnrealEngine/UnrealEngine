@@ -34,6 +34,7 @@ ENUM_CLASS_FLAGS(ERayTracingPrimaryRaysFlag);
 struct FRayTracingPrimaryRaysOptions
 {
 	bool bEnabled;
+	bool bForceOpaque;
 	int32 SamplerPerPixel;
 	int32 ApplyHeightFog;
 	float PrimaryRayBias;
@@ -42,6 +43,7 @@ struct FRayTracingPrimaryRaysOptions
 	int32 EnableEmmissiveAndIndirectLighting;
 	int32 EnableDirectLighting;
 	int32 EnableShadows;
+	int32 ShadowsTranslucencyType;
 	float MinRayDistance;
 	float MaxRayDistance;
 	int32 EnableRefraction;

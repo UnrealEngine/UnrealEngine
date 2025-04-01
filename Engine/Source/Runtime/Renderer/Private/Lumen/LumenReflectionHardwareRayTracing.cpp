@@ -152,7 +152,9 @@ class FLumenReflectionHardwareRayTracing : public FLumenHardwareRayTracingShader
 		SHADER_PARAMETER(float, SampleSceneColorNormalTreshold)
 		SHADER_PARAMETER(int32, SampleSceneColor)
 	
+		SHADER_PARAMETER(uint32, HitLightingForceOpaque)
 		SHADER_PARAMETER(uint32, HitLightingShadowMode)
+		SHADER_PARAMETER(uint32, HitLightingShadowTranslucencyMode)
 		SHADER_PARAMETER(uint32, HitLightingDirectLighting)
 		SHADER_PARAMETER(uint32, HitLightingSkylight)
 		SHADER_PARAMETER(uint32, UseReflectionCaptures)
@@ -468,7 +470,9 @@ void DispatchRayGenOrComputeShader(
 		Parameters->SampleSceneColorNormalTreshold = SampleSceneColorNormalTreshold;
 		Parameters->SampleSceneColor = bSampleSceneColorAtHit ? 1 : 0;
 		
+		Parameters->HitLightingForceOpaque = LumenHardwareRayTracing::UseHitLightingForceOpaque();
 		Parameters->HitLightingShadowMode = LumenHardwareRayTracing::GetHitLightingShadowMode();
+		Parameters->HitLightingShadowTranslucencyMode = LumenHardwareRayTracing::GetHitLightingShadowTranslucencyMode();
 		Parameters->HitLightingDirectLighting = LumenHardwareRayTracing::UseHitLightingDirectLighting() ? 1 : 0;
 		Parameters->HitLightingSkylight = LumenHardwareRayTracing::UseHitLightingSkylight(DiffuseIndirectMethod) ? 1 : 0;
 		Parameters->UseReflectionCaptures = LumenHardwareRayTracing::UseReflectionCapturesForHitLighting();
@@ -696,7 +700,9 @@ class FRayTracedTranslucencyHardwareRayTracing : public FLumenHardwareRayTracing
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, CompactedTraceTexelAllocator)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, CompactedTraceTexelData)
 
+		SHADER_PARAMETER(uint32, TranslucencyForceOpaque)	
 		SHADER_PARAMETER(uint32, HitLightingShadowMode)
+		SHADER_PARAMETER(uint32, HitLightingShadowTranslucencyMode)
 		SHADER_PARAMETER(uint32, HitLightingDirectLighting)
 		SHADER_PARAMETER(uint32, HitLightingSkylight)
 		SHADER_PARAMETER(uint32, UseReflectionCaptures)
@@ -806,7 +812,9 @@ namespace RayTracedTranslucency
 			Parameters->CompactedTraceTexelAllocator = GraphBuilder.CreateSRV(CompactedTraceTexelAllocator, PF_R32_UINT);
 			Parameters->CompactedTraceTexelData = GraphBuilder.CreateSRV(CompactedTraceTexelData, PF_R32_UINT);
 
+			Parameters->TranslucencyForceOpaque = RayTracedTranslucency::UseForceOpaque();
 			Parameters->HitLightingShadowMode = LumenHardwareRayTracing::GetHitLightingShadowMode();
+			Parameters->HitLightingShadowTranslucencyMode = LumenHardwareRayTracing::GetHitLightingShadowTranslucencyMode();
 			Parameters->HitLightingDirectLighting = LumenHardwareRayTracing::UseHitLightingDirectLighting() ? 1 : 0;
 			Parameters->HitLightingSkylight = LumenHardwareRayTracing::UseHitLightingSkylight(DiffuseIndirectMethod) ? 1 : 0;
 			Parameters->UseReflectionCaptures = LumenHardwareRayTracing::UseReflectionCapturesForHitLighting();

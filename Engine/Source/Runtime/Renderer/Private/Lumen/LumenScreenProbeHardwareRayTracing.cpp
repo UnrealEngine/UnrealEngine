@@ -118,7 +118,9 @@ class FLumenScreenProbeGatherHardwareRayTracing : public FLumenHardwareRayTracin
 		SHADER_PARAMETER_STRUCT_INCLUDE(FScreenProbeParameters, ScreenProbeParameters)
 
 		// Constants
+		SHADER_PARAMETER(uint32, HitLightingForceOpaque)
 		SHADER_PARAMETER(uint32, HitLightingShadowMode)
+		SHADER_PARAMETER(uint32, HitLightingShadowTranslucencyMode)
 		SHADER_PARAMETER(uint32, HitLightingDirectLighting)
 		SHADER_PARAMETER(uint32, HitLightingSkylight)
 		SHADER_PARAMETER(float, NearFieldMaxTraceDistance)
@@ -347,7 +349,9 @@ void DispatchRayGenOrComputeShader(
 		const bool bUseFarField = LumenScreenProbeGather::UseFarField(*View.Family);
 		const float NearFieldMaxTraceDistance = Lumen::GetMaxTraceDistance(View);
 		
+		Parameters->HitLightingForceOpaque = LumenHardwareRayTracing::UseHitLightingForceOpaque();
 		Parameters->HitLightingShadowMode = LumenHardwareRayTracing::GetHitLightingShadowMode();
+		Parameters->HitLightingShadowTranslucencyMode = LumenHardwareRayTracing::GetHitLightingShadowTranslucencyMode();
 		Parameters->HitLightingDirectLighting = LumenHardwareRayTracing::UseHitLightingDirectLighting() ? 1 : 0;
 		Parameters->HitLightingSkylight = LumenHardwareRayTracing::UseHitLightingSkylight(DiffuseIndirectMethod) ? 1 : 0;
 		Parameters->NearFieldMaxTraceDistance = NearFieldMaxTraceDistance;

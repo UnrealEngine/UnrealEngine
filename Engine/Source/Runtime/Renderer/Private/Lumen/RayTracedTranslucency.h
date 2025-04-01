@@ -7,6 +7,7 @@
 namespace RayTracedTranslucency
 {
 	bool IsEnabled(const FViewInfo& View);
+	bool UseForceOpaque();
 	bool UseRayTracedRefraction();
 	bool AllowTranslucentReflectionInReflections();
 	float GetPathThroughputThreshold();

@@ -165,12 +165,14 @@ struct FRayTracedLightingContext
 	bool bAcceptFirstHitAndEndSearch;
 	bool bIsShadowRay;
 	bool bUseBookmark;
+	bool bForceOpaque;
 	bool bMeshSectionVisibilityTest;
 	bool bForceClosestHitShader;
 	
 	// Hit-lighting
 	float HitLightingShadowMaxTraceDistance;
 	uint HitLightingShadowMode;
+	uint HitLightingShadowTranslucencyMode;
 	bool bHitLightingDirectLighting;
 	bool bHitLightingSkylight;
 	bool bUseReflectionCaptures;
@@ -203,10 +205,12 @@ FRayTracedLightingContext CreateRayTracedLightingContext(
 	Context.bAcceptFirstHitAndEndSearch = false;
 	Context.bIsShadowRay = false;
 	Context.bUseBookmark = false;
+	Context.bForceOpaque = false;
 	Context.bMeshSectionVisibilityTest = bMeshSectionVisibilityTest;
 	Context.bForceClosestHitShader = false;
 	
 	Context.HitLightingShadowMode = 1;
+	Context.HitLightingShadowTranslucencyMode = 1;
 	Context.bHitLightingDirectLighting = true;
 	Context.bHitLightingSkylight = false;
 	Context.bUseReflectionCaptures = false;
@@ -326,7 +330,7 @@ bool TraceLumenHitLightingRay(
 	inout FLumenRayHitBookmark Bookmark,
 	inout FPackedMaterialClosestHitPayload Payload)
 {
-	uint RayFlags = 0;
+	uint RayFlags = Context.bForceOpaque ? RAY_FLAG_FORCE_OPAQUE : 0;
 
 	// "Avoid Self Intersections" will force ray to be two-sided in order to minimize leaking
 	#if AVOID_SELF_INTERSECTIONS_MODE == AVOID_SELF_INTERSECTIONS_MODE_DISABLED
@@ -688,6 +692,7 @@ float3 CalculateDirectLighting(
 		/*MaxNormalBias*/ 0.05f,
 		Context.HitLightingShadowMaxTraceDistance,
 		Context.HitLightingShadowMode,
+		Context.HitLightingShadowTranslucencyMode,
 		Context.bHitLightingDirectLighting,
 		/*bShouldDoEmissiveAndIndirectLighting*/ false,
 		/*bTopLayerRayTraceSkyLightContribution*/ false,

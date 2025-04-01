@@ -64,7 +64,9 @@ RaytracingAccelerationStructure FarFieldTLAS;
 	RWStructuredBuffer<uint> RWInstanceHitCountBuffer;	
 #endif // LUMEN_HARDWARE_INLINE_RAYTRACING
 
+uint HitLightingForceOpaque;
 uint HitLightingShadowMode;
+uint HitLightingShadowTranslucencyMode;
 uint HitLightingDirectLighting;
 uint HitLightingSkylight;
 uint UseReflectionCaptures;
@@ -223,7 +225,9 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenReflectionHardwareRayTracing)
 				Context.bHitLightingDirectLighting = HitLightingDirectLighting != 0;
 				Context.bHitLightingSkylight = HitLightingSkylight != 0;
 				Context.bUseReflectionCaptures = UseReflectionCaptures != 0;
+				Context.bForceOpaque = HitLightingForceOpaque;
 				Context.HitLightingShadowMode = HitLightingShadowMode;
+				Context.HitLightingShadowTranslucencyMode = HitLightingShadowTranslucencyMode;
 				Context.HitLightingShadowMaxTraceDistance = NearFieldMaxTraceDistance;
 
 				Result = TraceAndCalculateRayTracedLighting(TLAS, FarFieldTLAS, Ray, Context, RayHitBookmark);

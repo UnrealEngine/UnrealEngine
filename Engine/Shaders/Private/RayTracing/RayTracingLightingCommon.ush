@@ -321,7 +321,8 @@ float3 ComputeDirectLighting(
 	in RaytracingAccelerationStructure FarFieldTLAS,
 	inout FPackedMaterialClosestHitPayload Payload,
 	inout RandomSequence RandSequence,
-	in uint ReflectedShadowsType,
+	in uint ShadowsType,
+	in uint ShadowsTranslucencyType,
 	float ShadowMaxNormalBias,
 	float MaxTraceDistance)
 {
@@ -392,8 +393,9 @@ float3 ComputeDirectLighting(
 		}
 
 		float ShadowRayLength = 0.0;
-		if (ReflectedShadowsType == 2)
+		if (ShadowsType == RAY_TRACING_SHADOWS_TYPE_SOFT)
 		{
+			// TODO: Make a permutation for this case? It adds pressure on the live state when not used
 			float4 Result = SampleAreaLightDirection(LightData, TranslatedWorldPosition, Payload.GetWorldNormal(), LightType, RandSequence);
 			ShadowRayDirection = Result.xyz;
 			ShadowRayLength = Result.w;
@@ -408,7 +410,7 @@ float3 ComputeDirectLighting(
 			Lit = 0;
 		}
 
-		const bool ApplyShadow = (Lit && ReflectedShadowsType != 0);
+		const bool ApplyShadow = (Lit && ShadowsType != RAY_TRACING_SHADOWS_TYPE_OFF);
 
 		FRayDesc ShadowRay;
 		ShadowRay.Origin = TranslatedWorldPosition;
@@ -420,8 +422,10 @@ float3 ComputeDirectLighting(
 		ApplyPositionBias(ShadowRay, bBackFace ? -Payload.GetWorldNormal() : Payload.GetWorldNormal(), ShadowMaxNormalBias);
 
 		uint RayFlags = RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH	// Terminate immediatly after detecting a hit
+		                | (ShadowsTranslucencyType == RAY_TRACING_SHADOWS_TRANSLUCENCY_TYPE_OPAQUE ? RAY_FLAG_FORCE_OPAQUE : 0) // Optionally skip Any Hit Shader
 						| RAY_FLAG_SKIP_CLOSEST_HIT_SHADER;			// Skip Closest Hit shader, only run Any Hit shader
-		const uint InstanceInclusionMask = (ApplyShadow) ? RAY_TRACING_MASK_SHADOW | RAY_TRACING_MASK_TRANSLUCENT_SHADOW : 0;
+		const uint TranslucencyMask = (ShadowsTranslucencyType == RAY_TRACING_SHADOWS_TRANSLUCENCY_TYPE_FRACTIONAL_VISIBILITY ? RAY_TRACING_MASK_TRANSLUCENT_SHADOW : 0);
+		const uint InstanceInclusionMask = (ApplyShadow) ? (RAY_TRACING_MASK_SHADOW | TranslucencyMask) : 0;
 
 		Payload.SetShadowRay();
 		Payload.SetMinimalPayloadMode();
@@ -487,7 +491,8 @@ void AccumulateResults(
 	in uint2 PixelCoord,
 	in float ShadowMaxNormalBias,
 	float MaxTraceDistance,
-	in uint ReflectedShadowsType,
+	in uint ShadowsType,
+	in uint ShadowsTranslucencyType,
 	in uint ShouldDoDirectLighting,
 	in uint ShouldDoEmissiveAndIndirectLighting,
 	in bool bRayTraceSkyLightContribution,
@@ -507,7 +512,7 @@ void AccumulateResults(
 		// Save and restore original payload HitT, as it's modified during shadow ray tracing
 		float OldHitT = Payload.HitT;
 
-		DirectLighting = ComputeDirectLighting(TranslatedWorldPosition, ViewDirection, RayCone, TLAS, FarFieldTLAS, Payload, RandSequence, ReflectedShadowsType, ShadowMaxNormalBias, MaxTraceDistance);
+		DirectLighting = ComputeDirectLighting(TranslatedWorldPosition, ViewDirection, RayCone, TLAS, FarFieldTLAS, Payload, RandSequence, ShadowsType, ShadowsTranslucencyType, ShadowMaxNormalBias, MaxTraceDistance);
 
 		Payload.HitT = OldHitT;
 	}
@@ -545,7 +550,8 @@ FMaterialClosestHitPayload TraceRayAndAccumulateResults(
 	in uint2 PixelCoord,
 	in float ShadowMaxNormalBias,
 	float MaxTraceDistance,
-	in uint ReflectedShadowsType,
+	in uint ShadowsType,
+	in uint ShadowsTranslucencyType,
 	in uint ShouldDoDirectLighting,
 	in uint ShouldDoEmissiveAndIndirectLighting,
 	in bool bRayTraceSkyLightContribution,
@@ -585,7 +591,8 @@ FMaterialClosestHitPayload TraceRayAndAccumulateResults(
 		PixelCoord,
 		ShadowMaxNormalBias,
 		MaxTraceDistance,
-		ReflectedShadowsType,
+		ShadowsType,
+		ShadowsTranslucencyType,
 		ShouldDoDirectLighting,
 		ShouldDoEmissiveAndIndirectLighting,
 		bRayTraceSkyLightContribution,

@@ -35,7 +35,9 @@
 int SamplesPerPixel;
 int MaxRefractionRays;
 int HeightFog;
-int ReflectedShadowsType;
+int ForceOpaqueRays;
+int ShadowsType;
+int ShadowsTranslucencyType;
 int ShouldDoDirectLighting;
 int ShouldDoEmissiveAndIndirectLighting;
 int UpscaleFactor;
@@ -135,7 +137,7 @@ RAY_TRACING_ENTRY_RAYGEN(RayTracingPrimaryRaysRGS)
 	for (uint RefractionRayIndex = 0; RefractionRayIndex < MaxRefractionRays; ++RefractionRayIndex)
 	{
 		const bool bIsCameraRay = !bHasScattered;
-		const uint RefractionRayFlags = bIsCameraRay ? RAY_FLAG_CULL_BACK_FACING_TRIANGLES : 0;
+		const uint RefractionRayFlags = (bIsCameraRay ? RAY_FLAG_CULL_BACK_FACING_TRIANGLES : 0) | (ForceOpaqueRays ? RAY_FLAG_FORCE_OPAQUE : 0);
 		const uint RefractionInstanceInclusionMask = (!bPrimaryView && bIsCameraRay) || !TranslucencyRefraction ? RAY_TRACING_MASK_TRANSLUCENT : (RAY_TRACING_MASK_OPAQUE | RAY_TRACING_MASK_TRANSLUCENT | RAY_TRACING_MASK_HAIR_STRANDS);
 		const bool bRefractionRayTraceSkyLightContribution = false;
 		const bool bRefractionDecoupleSampleGeneration = true;
@@ -161,7 +163,8 @@ RAY_TRACING_ENTRY_RAYGEN(RayTracingPrimaryRaysRGS)
 			PixelCoord,
 			MaxNormalBias,
 			MaxTraceDistance,
-			ReflectedShadowsType,
+			ShadowsType,
+			ShadowsTranslucencyType,
 			ShouldDoDirectLighting,
 			ShouldDoEmissiveAndIndirectLighting,
 			bRefractionRayTraceSkyLightContribution,
@@ -299,7 +302,7 @@ RAY_TRACING_ENTRY_RAYGEN(RayTracingPrimaryRaysRGS)
 			ReflectionRay.Direction = GenerateReflectedRayDirection(Ray.Direction, Payload.WorldNormal, PayloadRoughness, RandSample);
 			ApplyPositionBias(ReflectionRay, Payload.WorldNormal, MaxNormalBias);
 
-			const uint ReflectionRayFlags = RAY_FLAG_CULL_BACK_FACING_TRIANGLES;
+			const uint ReflectionRayFlags = RAY_FLAG_CULL_BACK_FACING_TRIANGLES | (ForceOpaqueRays ? RAY_FLAG_FORCE_OPAQUE : 0);
 			const uint ReflectionInstanceInclusionMask = (RAY_TRACING_MASK_OPAQUE | RAY_TRACING_MASK_TRANSLUCENT | RAY_TRACING_MASK_HAIR_STRANDS);
 			const bool bReflectionRayTraceSkyLightContribution = false;
 			const bool bReflectionDecoupleSampleGeneration = true;
@@ -316,7 +319,8 @@ RAY_TRACING_ENTRY_RAYGEN(RayTracingPrimaryRaysRGS)
 				PixelCoord,
 				MaxNormalBias,
 				MaxTraceDistance,
-				ReflectedShadowsType,
+				ShadowsType,
+				ShadowsTranslucencyType,
 				ShouldDoDirectLighting,
 				ShouldDoEmissiveAndIndirectLighting,
 				bReflectionRayTraceSkyLightContribution,

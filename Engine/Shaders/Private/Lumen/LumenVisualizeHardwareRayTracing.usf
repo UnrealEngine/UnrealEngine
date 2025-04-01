@@ -456,7 +456,9 @@ RaytracingAccelerationStructure FarFieldTLAS;
 uint ThreadCount;
 uint GroupCount;
 
+uint HitLightingForceOpaque;
 uint HitLightingShadowMode;
+uint HitLightingShadowTranslucencyMode;
 uint HitLightingDirectLighting;
 uint HitLightingSkylight;
 uint UseReflectionCaptures;
@@ -554,7 +556,9 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenVisualizeHardwareRayTracing)
 			Context.bHitLightingDirectLighting = HitLightingDirectLighting != 0;
 			Context.bHitLightingSkylight = HitLightingSkylight != 0;
 			Context.bUseReflectionCaptures = UseReflectionCaptures != 0;
+			Context.bForceOpaque = HitLightingForceOpaque;
 			Context.HitLightingShadowMode = HitLightingShadowMode;
+			Context.HitLightingShadowTranslucencyMode = HitLightingShadowTranslucencyMode;
 			Context.HitLightingShadowMaxTraceDistance = MaxTraceDistance;
 
 			Result = TraceAndCalculateRayTracedLighting(TLAS, FarFieldTLAS, Ray, Context);

@@ -201,7 +201,9 @@ RaytracingAccelerationStructure FarFieldTLAS;
 	RWStructuredBuffer<uint> RWInstanceHitCountBuffer;
 #endif // LUMEN_HARDWARE_INLINE_RAYTRACING
 
+uint HitLightingForceOpaque;
 uint HitLightingShadowMode;
+uint HitLightingShadowTranslucencyMode;
 uint HitLightingDirectLighting;
 uint HitLightingSkylight;
 float NearFieldSceneRadius;
@@ -287,9 +289,10 @@ void TraceRadianceCacheProbeTexel(
 			Context.bHitLightingDirectLighting = HitLightingDirectLighting != 0;
 			Context.bHitLightingSkylight = HitLightingSkylight != 0;
 			Context.bUseReflectionCaptures = false;
+			Context.bForceOpaque = HitLightingForceOpaque;
 			Context.HitLightingShadowMode = HitLightingShadowMode;
+			Context.HitLightingShadowTranslucencyMode = HitLightingShadowTranslucencyMode;
 			Context.HitLightingShadowMaxTraceDistance = NearFieldMaxTraceDistance;
-			
 			Result = TraceAndCalculateRayTracedLighting(TLAS, FarFieldTLAS, Ray, Context);
 		}
 		#elif RAY_TRACING_PASS == RAY_TRACING_PASS_DEFAULT

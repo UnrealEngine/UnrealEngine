@@ -33,8 +33,10 @@ class FRayTracingPrimaryRaysRGS : public FGlobalShader
 		SHADER_PARAMETER(int32, SamplesPerPixel)
 		SHADER_PARAMETER(int32, MaxRefractionRays)
 		SHADER_PARAMETER(int32, HeightFog)
+		SHADER_PARAMETER(int32, ForceOpaqueRays)
 		SHADER_PARAMETER(int32, ShouldDoDirectLighting)
-		SHADER_PARAMETER(int32, ReflectedShadowsType)
+		SHADER_PARAMETER(int32, ShadowsType)
+		SHADER_PARAMETER(int32, ShadowsTranslucencyType)
 		SHADER_PARAMETER(int32, ShouldDoEmissiveAndIndirectLighting)
 		SHADER_PARAMETER(int32, UpscaleFactor)
 		SHADER_PARAMETER(int32, ShouldUsePreExposure)
@@ -147,7 +149,9 @@ void RenderRayTracingPrimaryRaysView(
 	PassParameters->MaxRefractionRays = TranslucencyOptions.MaxRefractionRays > -1 ? TranslucencyOptions.MaxRefractionRays : View.FinalPostProcessSettings.RayTracingTranslucencyRefractionRays;
 	PassParameters->HeightFog = HeightFog;
 	PassParameters->ShouldDoDirectLighting = TranslucencyOptions.EnableDirectLighting;
-	PassParameters->ReflectedShadowsType = TranslucencyOptions.EnableShadows > -1 ? TranslucencyOptions.EnableShadows : (int32)View.FinalPostProcessSettings.RayTracingTranslucencyShadows;
+	PassParameters->ForceOpaqueRays = TranslucencyOptions.bForceOpaque;
+	PassParameters->ShadowsType = TranslucencyOptions.EnableShadows > -1 ? TranslucencyOptions.EnableShadows : (int32)View.FinalPostProcessSettings.RayTracingTranslucencyShadows;
+	PassParameters->ShadowsTranslucencyType = TranslucencyOptions.ShadowsTranslucencyType;
 	PassParameters->ShouldDoEmissiveAndIndirectLighting = TranslucencyOptions.EnableEmmissiveAndIndirectLighting;
 	PassParameters->UpscaleFactor = UpscaleFactor;
 	PassParameters->TranslucencyMinRayDistance = FMath::Min(TranslucencyOptions.MinRayDistance, TranslucencyOptions.MaxRayDistance);

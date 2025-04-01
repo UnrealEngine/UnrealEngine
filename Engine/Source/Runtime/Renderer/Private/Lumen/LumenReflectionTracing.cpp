@@ -201,6 +201,14 @@ static TAutoConsoleVariable<int32> CVarRayTracedTranslucencyAllowed(
 	TEXT("Enabling this will disable r.RayTracing.Translucency and translucency front layer reflection."),
 	ECVF_Scalability | ECVF_RenderThreadSafe);
 
+static TAutoConsoleVariable<bool> CVarRayTracedTranslucencyForceOpaque(
+	TEXT("r.RayTracedTranslucency.ForceOpaque"),
+	false,
+	TEXT("Force rays traced for ray traced translucency to be tagged as opaque so that the Any-Hit shader does not need to be executed.\n")
+	TEXT("Enabling this may produced artifacts with masked materials seen in translucent reflections and refractions (default: off)"),
+	ECVF_Scalability | ECVF_RenderThreadSafe);
+
+
 static TAutoConsoleVariable<int32> CVarRayTracedTranslucencyUseRayTracedRefraction(
 	TEXT("r.RayTracedTranslucency.UseRayTracedRefraction"),
 	0,
@@ -302,6 +310,11 @@ bool RayTracedTranslucency::IsEnabled(const FViewInfo& View)
 		&& View.AntiAliasingMethod != AAM_MSAA
 		&& LumenHardwareRayTracing::IsRayGenSupported()
 		&& Lumen::UseHardwareRayTracing(*View.Family);
+}
+
+bool RayTracedTranslucency::UseForceOpaque()
+{
+	return CVarRayTracedTranslucencyForceOpaque.GetValueOnRenderThread();
 }
 
 bool RayTracedTranslucency::UseRayTracedRefraction()
