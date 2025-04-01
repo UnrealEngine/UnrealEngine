@@ -125,7 +125,7 @@ public:
 	bool OnAllowDrop(TSharedPtr<FDragDropOperation> DragDropOperation);
 
 	/** Drag-Drop action delegate for the Controllers Panel List */
-	FReply OnControllerListViewDragDrop(TSharedPtr<FDragDropOperation> DragDropOperation);
+	FReply OnControllerListViewDragDrop(TSharedPtr<FDragDropOperation> InDragDropOperation);
 
 	/** Fetches the Remote Control preset associated with the parent panel */
 	virtual URemoteControlPreset* GetPreset() override;
@@ -188,8 +188,8 @@ private:
 	 */
 	void OnControllerValueChanged(TSharedPtr<FRCControllerModel> InControllerModel, bool bInIsMultiController);
 
-	/** Creates a new Controller for the given Remote Control Property and also binds to it */
-	void CreateAutoBindForProperty(TSharedPtr<const FRemoteControlProperty> RemoteControlProperty);
+	/** Creates a new Controller for the given Remote Control Property and also binds to it. Returns true if operation succeeded, false if nothing happened */
+	bool CreateAutoBindForProperty(TSharedPtr<const FRemoteControlProperty> RemoteControlProperty);
 
 	/** The row generator used to represent each Controller as a row, when used with SListView */
 	TSharedPtr<IPropertyRowGenerator> PropertyRowGenerator;

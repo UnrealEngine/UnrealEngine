@@ -851,33 +851,50 @@ bool SRCControllerPanelList::OnAllowDrop(TSharedPtr<FDragDropOperation> DragDrop
 		// Fetch the Exposed Entity
 		const TArray<FGuid>& ExposedEntitiesIds = DragDropOp->GetSelectedFieldsId();
 
-		// Check if Entity is supported by controllers and currently only 1 dragged entity dragged is supported
-		return ExposedEntitiesIds.Num() == 1 && IsEntitySupported(ExposedEntitiesIds[0]);
-	}
-
-	return false;
-}
-
-FReply SRCControllerPanelList::OnControllerListViewDragDrop(TSharedPtr<FDragDropOperation> DragDropOperation)
-{
-	if (TSharedPtr<FExposedEntityDragDrop> DragDropOp = GetExposedEntityDragDrop(DragDropOperation))
-	{
-		// Fetch the Exposed Entity
-		const FGuid ExposedEntityId = DragDropOp->GetNodeId();
-
-		if (URemoteControlPreset* Preset = GetPreset())
+		// Check if Entity is supported by controllers
+		// Allow drop if at least one entity is supported.
+		for (const FGuid& EntityId : ExposedEntitiesIds)
 		{
-			if (TSharedPtr<const FRemoteControlProperty> RemoteControlProperty = Preset->GetExposedEntity<FRemoteControlProperty>(ExposedEntityId).Pin())
+			if (IsEntitySupported(EntityId))
 			{
-				CreateAutoBindForProperty(RemoteControlProperty);
+				return true;
 			}
 		}
 	}
-	
+	return false;
+}
+
+FReply SRCControllerPanelList::OnControllerListViewDragDrop(TSharedPtr<FDragDropOperation> InDragDropOperation)
+{
+	URemoteControlPreset* const Preset = GetPreset();
+	if (!Preset)
+	{
+		return FReply::Handled();
+	}
+
+	if (TSharedPtr<FExposedEntityDragDrop> DragDropOp = GetExposedEntityDragDrop(InDragDropOperation))
+	{
+		FScopedTransaction Transaction(LOCTEXT("AutoBindEntities", "Auto bind entities to controllers"));
+
+		bool bModified = false;
+		for (const FGuid& ExposedEntityId : DragDropOp->GetSelectedFieldsId())
+		{
+			if (TSharedPtr<const FRemoteControlProperty> RemoteControlProperty = Preset->GetExposedEntity<FRemoteControlProperty>(ExposedEntityId).Pin())
+			{
+				bModified |= CreateAutoBindForProperty(RemoteControlProperty);
+			}
+		}
+
+		if (!bModified)
+		{
+			Transaction.Cancel();
+		}
+	}
+
 	return FReply::Handled();
 }
 
-void SRCControllerPanelList::CreateAutoBindForProperty(TSharedPtr<const FRemoteControlProperty> RemoteControlProperty)
+bool SRCControllerPanelList::CreateAutoBindForProperty(TSharedPtr<const FRemoteControlProperty> RemoteControlProperty)
 {
 	if (URemoteControlPreset* Preset = GetPreset())
 	{
@@ -926,8 +943,10 @@ void SRCControllerPanelList::CreateAutoBindForProperty(TSharedPtr<const FRemoteC
 			// Step 3. Create Bind Behaviour and Bind to the property
 			constexpr bool bExecuteBind = true;
 			CreateBindBehaviourAndAssignTo(NewController, RemoteControlProperty.ToSharedRef(), bExecuteBind);
+			return true;
 		}
 	}
+	return false;
 }
 
 void SRCControllerPanelList::CreateBindBehaviourAndAssignTo(URCController* Controller, TSharedRef<const FRemoteControlProperty> InRemoteControlProperty, const bool bExecuteBind)
