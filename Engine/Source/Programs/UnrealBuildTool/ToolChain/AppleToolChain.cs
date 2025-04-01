@@ -492,6 +492,21 @@ namespace UnrealBuildTool
 			Arguments.Add("-Wno-unknown-warning-option");
 			Arguments.Add("-Wno-range-loop-analysis");
 			Arguments.Add("-Wno-single-bit-bitfield-constant-conversion");
+
+			// Various new warning from Xcode16.3. Disable for now.
+			VersionNumber AppleClangVersion = ((AppleToolChainInfo)Info).AppleClangVersion;
+			if (AppleClangVersion >= new VersionNumber(17))
+			{
+				// "implicit conversion loses integer precision:" in many files
+				Arguments.Add("-Wno-shorten-64-to-32");
+				
+				// clang17 is detecting some uses of cxx-extensions,
+				// such as: "error: variable length arrays in C++ are a Clang extension" 
+				Arguments.Add("-Wno-vla-extension");
+				
+				// From Engine/Plugins/Runtime/Metasound/Source/MetasoundFrontend/Public/MetasoundPrimitives/Time/AudioBuffers.h
+				Arguments.Add("-Wno-extra-qualification");
+			}
 		}
 
 		/// <inheritdoc/>

@@ -241,7 +241,7 @@ public:
 	template<typename MenuOrSectionType>
 	static int32 GetNumAssetsSelected(const MenuOrSectionType& MenuOrSection)
 	{
-		if (const UContentBrowserAssetContextMenuContext* Context = UContentBrowserAssetContextMenuContext::template FindContextWithAssets(MenuOrSection))
+		if (const UContentBrowserAssetContextMenuContext* Context = UContentBrowserAssetContextMenuContext::FindContextWithAssets(MenuOrSection))
 		{
 			return Context->SelectedAssets.Num();
 		}
@@ -251,7 +251,7 @@ public:
 	template<typename ExpectedType, typename MenuOrSectionType>
 	static ExpectedType* LoadSingleSelectedAsset(const MenuOrSectionType& MenuOrSection)
 	{
-		if (const UContentBrowserAssetContextMenuContext* Context = UContentBrowserAssetContextMenuContext::template FindContextWithAssets(MenuOrSection))
+		if (const UContentBrowserAssetContextMenuContext* Context = UContentBrowserAssetContextMenuContext::FindContextWithAssets(MenuOrSection))
 		{
 			if (ensure(Context->SelectedAssets.Num() == 1))
 			{

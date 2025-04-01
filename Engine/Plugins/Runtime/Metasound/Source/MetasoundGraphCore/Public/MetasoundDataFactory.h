@@ -1079,7 +1079,7 @@ namespace Metasound
 							// to pass ownership of the proxy to the TUniquePtr<>.
 							TUniquePtr<Audio::IProxyData> DeprecatedProxyDataPtr(InLiteral.Value.Get<TSharedPtr<Audio::IProxyData>>().Get());
 
-							auto Result = FFactoryForDeprecatedPtr::template CreateExplicitArgs(InSettings, (const TUniquePtr<Audio::IProxyData>&)DeprecatedProxyDataPtr);
+							auto Result = FFactoryForDeprecatedPtr::CreateExplicitArgs(InSettings, (const TUniquePtr<Audio::IProxyData>&)DeprecatedProxyDataPtr);
 
 							(void)DeprecatedProxyDataPtr.Release();
 							return Result;
@@ -1133,7 +1133,7 @@ namespace Metasound
 								DeprecatedArray.Emplace(ProxyDataPtr.Get());
 							}
 
-							auto Result = FFactoryForDeprecatedPtr::template CreateExplicitArgs(InSettings, (const TArray<TUniquePtr<Audio::IProxyData>>&)DeprecatedArray);
+							auto Result = FFactoryForDeprecatedPtr::CreateExplicitArgs(InSettings, (const TArray<TUniquePtr<Audio::IProxyData>>&)DeprecatedArray);
 
 							for (TUniquePtr<Audio::IProxyData>& DeprecatedPtr : DeprecatedArray)
 							{
