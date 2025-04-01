@@ -160,7 +160,7 @@ void FRewindDebuggerAnimation::ApplyPoseToMesh(const IAnimationProvider* Animati
 			AnimationProvider->GetSkeletalMeshComponentSpacePose(*PoseMessage, *SkeletalMeshInfo, ComponentWorldTransform, MeshComponent->GetEditableComponentSpaceTransforms());
 			MeshComponent->ApplyEditedComponentSpaceTransforms();
 
-			GameplayProvider->GetObjectTransform(FObjectTrace::GetObjectId(MeshComponent)/*ObjectId*/, Frame.StartTime, Frame.EndTime, ComponentWorldTransform);
+			GameplayProvider->GetObjectTransform(ObjectId, Frame.StartTime, Frame.EndTime, ComponentWorldTransform);
 			
 			if (bQueueForReset)
 			{
