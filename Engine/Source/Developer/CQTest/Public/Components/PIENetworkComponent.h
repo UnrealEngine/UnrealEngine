@@ -66,6 +66,9 @@ NETWORK_TEST_CLASS(MyFixtureName, "Network.Example")
  */
 struct FBasePIENetworkComponentState
 {
+	/** Default virtual destructor. */
+	virtual ~FBasePIENetworkComponentState() = default;
+
 	/** Reference to the session's world. */
 	UWorld* World = nullptr;
 
