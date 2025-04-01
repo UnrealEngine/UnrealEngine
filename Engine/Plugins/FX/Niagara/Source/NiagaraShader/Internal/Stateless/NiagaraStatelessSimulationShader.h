@@ -9,7 +9,7 @@
 
 namespace NiagaraStateless
 {
-	static constexpr uint32 MaxGpuSpawnInfos = 4;
+	static constexpr uint32 MaxGpuSpawnInfos = 8;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FSpawnInfoShaderParameters, NIAGARASHADER_API)
 		SHADER_PARAMETER_SCALAR_ARRAY(uint32,	SpawnInfo_NumActive, [MaxGpuSpawnInfos])

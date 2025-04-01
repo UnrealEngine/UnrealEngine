@@ -15,6 +15,7 @@
 
 #include "Algo/Copy.h"
 #include "Interfaces/ITargetPlatform.h"
+#include "UObject/Package.h"
 #include "UObject/UObjectIterator.h"
 
 namespace NiagaraStatelessInternal
@@ -295,6 +296,11 @@ const UNiagaraStatelessEmitterTemplate* UNiagaraStatelessEmitter::GetEmitterTemp
 void UNiagaraStatelessEmitter::CacheFromCompiledData()
 {
 	StatelessEmitterData = MakeShareable(new FNiagaraStatelessEmitterData(), FNiagaraStatelessEmitterData::FDeleter());
+
+#if WITH_NIAGARA_DEBUG_EMITTER_NAME
+	StatelessEmitterData->DebugSimulationName = GetPackage()->GetFName();
+	StatelessEmitterData->DebugEmitterName = GetFName();
+#endif
 	StatelessEmitterData->EmitterTemplate = GetEmitterTemplate();
 
 	// Build data set

@@ -33,6 +33,11 @@ struct FNiagaraStatelessEmitterData
 	FNiagaraStatelessEmitterData() = default;
 	~FNiagaraStatelessEmitterData();
 
+#if WITH_NIAGARA_DEBUG_EMITTER_NAME
+	FName											DebugSimulationName;
+	FName											DebugEmitterName;
+#endif
+
 	TSharedPtr<FNiagaraDataSetCompiledData>			ParticleDataSetCompiledData;
 	TArray<int32>									ComponentOffsets;
 
