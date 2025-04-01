@@ -41,7 +41,7 @@ def launch():
     # Global variables can be inited after QT has been started (they may show dialogues if there are errors)
     SETTINGS.init()
     CONFIG.init(SETTINGS.CONFIG)
-    
+
     # parse arguments
     args = parse_arguments()
 
@@ -80,6 +80,13 @@ def launch():
 
     # Logging start.
     LOGGER.info('----==== Switchboard ====----')
+
+    # Log unhandled exceptions.
+    def except_hook(exc_type: type[BaseException], exc_value: BaseException, exc_traceback):
+        exc_info=(exc_type, exc_value, exc_traceback)
+        LOGGER.critical('Unhandled exception', exc_info=exc_info)
+
+    sys.excepthook = except_hook
 
     # this will pump the event loop every 200ms so we can react faster on a SIGINT.
     # otherwise it will take several seconds before sigint_handler is called.

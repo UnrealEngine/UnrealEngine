@@ -5,6 +5,7 @@ from enum import IntEnum
 from io import StringIO
 import logging
 import os
+import re
 import sys
 import tempfile
 from typing import cast, Optional
@@ -23,8 +24,11 @@ class SBLevels(IntEnum):
 
 
 class QtHandler(logging.Handler):
+    LEADING_SPACES_RE = re.compile(r'^( +)', re.MULTILINE)
+
     def __init__(self):
         super().__init__()
+        self.formatter = logging.Formatter()
 
     def emit(self, record: logging.LogRecord):
         html_record = self.format(record)
@@ -62,7 +66,13 @@ class QtHandler(logging.Handler):
                 color = '#ff00ff'
 
         time_str = datetime.datetime.now().strftime('%H:%M:%S')
-        msg = record.getMessage().replace('<', '&lt;')  # HTML escape
+        msg = self.formatter.format(record) if self.formatter else record.getMessage()
+
+        # HTML escapes
+        msg = re.sub(self.LEADING_SPACES_RE, lambda m: '&nbsp;' * len(m.group(1)), msg)
+        msg = msg.replace('<', '&lt;')
+        msg = msg.replace('\n', '<br>')
+
         logger_name = f" &lt;{record.name}>" if record.name != DEFAULT_LOGGER_NAME else ""
 
         return f"""

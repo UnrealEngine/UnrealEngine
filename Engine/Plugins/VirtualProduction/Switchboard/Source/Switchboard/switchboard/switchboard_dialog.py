@@ -10,7 +10,6 @@ import threading
 import time
 import re
 import sys
-import json
 from typing import Callable, List, Optional, Set, Union
 
 from pathlib import Path
@@ -1065,30 +1064,16 @@ class SwitchboardDialog(QtCore.QObject):
 
         title = ['Switchboard']
 
-        # The objective is to show the UE version associated with Switchboard,
-        # which is not guaranteed to be the same as the engine_dir settings.
-        # We will rely on the location of this application, and get the associated
-        # Build.version file to get the version. An alternative to this could be to
-        # query it from the UnrealEditor executable (not SBL due to possible mis-redeployment).
+        buildver_data = ugs_utils.get_sb_buildver()
+        buildver = [
+            (f"{buildver_data.get('MajorVersion', '?')}"
+             f".{buildver_data.get('MinorVersion', '?')}"
+             f".{buildver_data.get('PatchVersion', '?')}"),
+            str(buildver_data.get('Changelist', '(unknown CL)')),
+            str(buildver_data.get('BranchName', '(unknown branch)'))
+        ]
 
-        sbmod_dir = Path(os.path.dirname(sys.modules['switchboard'].__file__))
-
-        for parent in sbmod_dir.parents:
-            if parent.name == "Engine":
-                buildver_path = parent / "Build" / "Build.version"
-                try:
-                    buildver_data = json.load(open(buildver_path, "r"))
-                    buildver = [
-                        f"{buildver_data['MajorVersion']}.{buildver_data['MinorVersion']}.{buildver_data['PatchVersion']}",
-                        str(buildver_data['Changelist']),
-                        str(buildver_data['BranchName'])
-                    ]
-
-                    title.append(f" (Unreal Engine {'-'.join(buildver)})")
-                except Exception as e:
-                    LOGGER.warning(f"Error while parsing {buildver_path}: {e}")
-
-                break
+        title.append(f" (Unreal Engine {'-'.join(buildver)})")
 
         project_name = CONFIG.PROJECT_NAME.get_value()
 
@@ -2039,13 +2024,13 @@ class SwitchboardDialog(QtCore.QObject):
         value = self.window.logger_level_comboBox.currentText()
 
         if value == 'Message':
-            LOGGER.setLevel(switchboard_logging.SBLevels.MESSAGE)
+            switchboard_logging.QT_HANDLER.setLevel(switchboard_logging.SBLevels.MESSAGE)
         elif value == 'OSC':
-            LOGGER.setLevel(switchboard_logging.SBLevels.OSC)
+            switchboard_logging.QT_HANDLER.setLevel(switchboard_logging.SBLevels.OSC)
         elif value == 'Debug':
-            LOGGER.setLevel(logging.DEBUG)
+            switchboard_logging.QT_HANDLER.setLevel(logging.DEBUG)
         else:
-            LOGGER.setLevel(logging.INFO)
+            switchboard_logging.QT_HANDLER.setLevel(logging.INFO)
 
     def logger_autoscroll_stateChanged(self, value):
         if QtCore.Qt.CheckState(value) == QtCore.Qt.Checked:

@@ -1523,12 +1523,14 @@ class DeviceUnreal(Device):
         self.send_osc_message(osc.RECORD_STOP, 1)
 
     def _request_roles_file(self):
-        uproject_path = CONFIG.UPROJECT_PATH.get_value(
-            self.name).replace('"', '')
-        roles_filename = DeviceUnreal.csettings["roles_filename"].get_value(
-            self.name)
-        roles_file_path = os.path.join(
-            os.path.dirname(uproject_path), "Config", "Tags", roles_filename)
+        roles_filename = DeviceUnreal.csettings["roles_filename"].get_value(self.name)
+        if not roles_filename:
+            LOGGER.warning(f'{self.name}: Roles filename is unset; not requesting')
+            return
+
+        uproject_path: str = CONFIG.UPROJECT_PATH.get_value(self.name).replace('"', '')
+        uproject_dir = os.path.dirname(uproject_path)
+        roles_file_path = os.path.join(uproject_dir, "Config", "Tags", roles_filename)
         _, msg = message_protocol.create_copy_file_from_listener_message(roles_file_path)
         self.unreal_client.send_message(msg)
 
@@ -2746,10 +2748,14 @@ class DeviceUnreal(Device):
                 f"Error was '{message['error']}''")
 
     def on_file_received(self, source_path, content):
-        if source_path.endswith(DeviceUnreal.csettings["roles_filename"].get_value(self.name)):
-            self._on_receive_roles(content)
-        elif source_path.endswith('.version') or source_path.endswith('.target'):
+        if source_path.endswith('.version') or source_path.endswith('.target'):
             self._on_receive_version_file(source_path, content)
+            return
+
+        roles_filename = DeviceUnreal.csettings["roles_filename"].get_value(self.name)
+        if roles_filename and source_path.endswith(roles_filename):
+            self._on_receive_roles(content)
+            return
 
     def _on_receive_roles(self, content):
         decoded_content = base64.b64decode(content).decode()
@@ -2784,6 +2790,14 @@ class DeviceUnreal(Device):
             if source_path.endswith('Build.version'):
                 device._synced_changelist = changelist
                 device._synced_compatible_cl = compatible_cl
+
+                # Warn the user if the remote workspace points to a different branch
+                sb_buildver = ugs_utils.get_sb_buildver()
+                local_branch = sb_buildver.get('BranchName')
+                remote_branch = data.get('BranchName')
+                if local_branch is None or local_branch != remote_branch:
+                    LOGGER.warn(f'{self.name}: Workspace BranchName differs! ({remote_branch})')
+
             elif source_path.endswith('UnrealEditor.version'):
                 device._built_eng_changelist = changelist
                 device._built_eng_compatible_cl = compatible_cl
@@ -2794,7 +2808,8 @@ class DeviceUnreal(Device):
         self.device_qt_handler.signal_device_built_changelist_changed.emit(self)
 
     def on_file_receive_failed(self, source_path, error):
-        if source_path.endswith(DeviceUnreal.csettings["roles_filename"].get_value(self.name)):
+        roles_filename = DeviceUnreal.csettings["roles_filename"].get_value(self.name)
+        if roles_filename and source_path.endswith(roles_filename):
             roles = self.setting_roles.get_value()
             if len(roles) > 0:
                 LOGGER.error(
