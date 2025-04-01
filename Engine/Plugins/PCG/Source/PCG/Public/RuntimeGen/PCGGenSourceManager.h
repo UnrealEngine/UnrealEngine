@@ -30,10 +30,13 @@ public:
 	TSet<IPCGGenSourceBase*> PCG_API GetAllGenSources(const APCGWorldActor* InPCGWorldActor);
 
 	/** Adds a UPCGGenSource to be tracked by the GenSourceManager. */
-	bool PCG_API RegisterGenSource(IPCGGenSourceBase* InGenSource);
+	bool PCG_API RegisterGenSource(IPCGGenSourceBase* InGenSource, FName InGenSourceName = NAME_None);
 
 	/** Removes a UPCGGenSource from being tracked by the GenSourceManager. */
 	bool PCG_API UnregisterGenSource(const IPCGGenSourceBase* InGenSource);
+
+	/** Removes a UPCGGenSource from being tracked by the GenSourceManaged on a name-basis. */
+	bool PCG_API UnregisterGenSource(FName InGenSourceName);
 
 protected:
 	void OnGameModePostLogin(AGameModeBase* InGameMode, APlayerController* InPlayerController);
@@ -43,7 +46,10 @@ protected:
 	void UpdatePerTickGenSources(const APCGWorldActor* InPCGWorldActor);
 
 protected:
-	/** Tracks registered generation sources, such as UPCGGenSourceComponent and UPCGGenSourcePlayer. */
+	/** Tracks named registered generation sources, such as UPCGGenSourcePlayer. */
+	TMap<FName, IPCGGenSourceBase*> RegisteredNamedGenSources;
+
+	/** Tracks unnamed registered generation sources, such as UPCGGenSourceComponent. */
 	TSet<IPCGGenSourceBase*> RegisteredGenSources;
 
 #if WITH_EDITORONLY_DATA
@@ -53,9 +59,6 @@ protected:
 
 	/** Pool of GenSources dedicated to WorldPartition StreamingSources. This list grows as necessary and refreshes every tick. */
 	TArray<UPCGGenSourceWPStreamingSource*> WorldPartitionGenSources;
-
-	/** There may be more generation sources in 'WorldPartitionGenSources' than there are streaming sources in the world, so we only use the first N generation sources. */
-	int32 NumWorldPartitionStreamingSources = 0;
 
 	const UWorld* World = nullptr;
 	bool bDirty = false;

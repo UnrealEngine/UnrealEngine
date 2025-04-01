@@ -62,13 +62,22 @@ TSet<IPCGGenSourceBase*> FPCGGenSourceManager::GetAllGenSources(const APCGWorldA
 		bDirty = false;
 	}
 
-	TSet<IPCGGenSourceBase*> AllGenSources = RegisteredGenSources;
+	TSet<IPCGGenSourceBase*> AllGenSources;
+	AllGenSources.Reserve(RegisteredGenSources.Num() + RegisteredNamedGenSources.Num());
+	AllGenSources.Append(RegisteredGenSources);
 
-	// Acquire a generation source for each active streaming source.
-	for (int32 I = 0; I < NumWorldPartitionStreamingSources; ++I)
+	for (const TPair<FName, IPCGGenSourceBase*>& NamedGenSource : RegisteredNamedGenSources)
 	{
-		check(WorldPartitionGenSources.IsValidIndex(I));
-		AllGenSources.Add(WorldPartitionGenSources[I]);
+		AllGenSources.Add(NamedGenSource.Value);
+	}
+
+	// Acquire a generation source for each active streaming source that doesn't have a generation source already (based on name collision test).
+	for (UPCGGenSourceWPStreamingSource* WPGenSource : WorldPartitionGenSources)
+	{
+		if (WPGenSource && WPGenSource->StreamingSource && !RegisteredNamedGenSources.Contains(WPGenSource->StreamingSource->Name))
+		{
+			AllGenSources.Add(WPGenSource);
+		}
 	}
 
 #if WITH_EDITOR
@@ -82,7 +91,7 @@ TSet<IPCGGenSourceBase*> FPCGGenSourceManager::GetAllGenSources(const APCGWorldA
 	return AllGenSources;
 }
 
-bool FPCGGenSourceManager::RegisterGenSource(IPCGGenSourceBase* InGenSource)
+bool FPCGGenSourceManager::RegisterGenSource(IPCGGenSourceBase* InGenSource, FName InGenSourceName)
 {
 	if (UPCGGenSourceComponent* GenSourceComponent = Cast<UPCGGenSourceComponent>(InGenSource))
 	{
@@ -92,7 +101,22 @@ bool FPCGGenSourceManager::RegisterGenSource(IPCGGenSourceBase* InGenSource)
 		}
 	}
 
-	return RegisteredGenSources.Add(InGenSource).IsValidId();
+	if (InGenSourceName == NAME_None)
+	{
+		return RegisteredGenSources.Add(InGenSource).IsValidId();
+	}
+	else
+	{
+		if (RegisteredNamedGenSources.Find(InGenSourceName))
+		{
+			return false;
+		}
+		else
+		{
+			RegisteredNamedGenSources.Add(InGenSourceName, InGenSource);
+			return true;
+		}
+	}
 }
 
 bool FPCGGenSourceManager::UnregisterGenSource(const IPCGGenSourceBase* InGenSource)
@@ -105,7 +129,28 @@ bool FPCGGenSourceManager::UnregisterGenSource(const IPCGGenSourceBase* InGenSou
 		}
 	}
 
-	return RegisteredGenSources.Remove(InGenSource) > 0;
+	// Start by removing from the unnamed gen sources.
+	// @todo_pcg We could remove from named sources here too, but that might be limiting for more complex cases, BUT it might be less error-prone too.
+	if (RegisteredGenSources.Remove(InGenSource) > 0)
+	{
+		return true;
+	}
+	else // Then try to remove from the named sources
+	{
+		if (const FName* GenSourceNamePtr = RegisteredNamedGenSources.FindKey(const_cast<IPCGGenSourceBase*>(InGenSource)))
+		{
+			FName GenSourceName = *GenSourceNamePtr;
+			return UnregisterGenSource(GenSourceName);
+		}
+	}
+
+	return false;
+}
+
+bool FPCGGenSourceManager::UnregisterGenSource(FName InGenSourceName)
+{
+	// Note: unnamed generation sources can't be unregistered by name, by definition.
+	return RegisteredNamedGenSources.Remove(InGenSourceName) > 0;
 }
 
 void FPCGGenSourceManager::OnGameModePostLogin(AGameModeBase* InGameMode, APlayerController* InPlayerController)
@@ -120,8 +165,7 @@ void FPCGGenSourceManager::OnGameModePostLogin(AGameModeBase* InGameMode, APlaye
 	UPCGGenSourcePlayer* GenSource = NewObject<UPCGGenSourcePlayer>();
 	GenSource->SetPlayerController(InPlayerController);
 
-	FSetElementId ElementId = RegisteredGenSources.Add(GenSource);
-	if (ElementId.IsValidId())
+	if (RegisterGenSource(GenSource, InPlayerController->GetFName()))
 	{
 		GenSource->AddToRoot();
 	}
@@ -129,61 +173,75 @@ void FPCGGenSourceManager::OnGameModePostLogin(AGameModeBase* InGameMode, APlaye
 
 void FPCGGenSourceManager::OnGameModePostLogout(AGameModeBase* InGameMode, AController* InController)
 {
-	if (InController->GetWorld() != World)
+	if (!InController || InController->GetWorld() != World)
 	{
 		return;
 	}
 
 	ensure(IsInGameThread());
 
-	for (IPCGGenSourceBase* GenSource : RegisteredGenSources)
+	IPCGGenSourceBase* GenSource = nullptr;
+	if (RegisteredNamedGenSources.RemoveAndCopyValue(InController->GetFName(), GenSource))
 	{
+		check(GenSource);
 		if (UPCGGenSourcePlayer* GenSourcePlayer = Cast<UPCGGenSourcePlayer>(GenSource))
 		{
-			if (GenSourcePlayer->GetPlayerController() == InController || !GenSourcePlayer->IsValid())
-			{
-				GenSourcePlayer->RemoveFromRoot();
-				RegisteredGenSources.Remove(GenSourcePlayer);
-				break;
-			}
+			GenSourcePlayer->RemoveFromRoot();
+		}
+		else
+		{
+			// The gen source we removed isn't a player controller gen source, so let's put it back.
+			RegisteredNamedGenSources.Add(InController->GetFName(), GenSource);
 		}
 	}
 }
 
 void FPCGGenSourceManager::UpdatePerTickGenSources(const APCGWorldActor* InPCGWorldActor)
 {
-	if (const UWorld* InWorld = InPCGWorldActor->GetWorld())
+	// Start by updating, adding and removing WP generation sources if it's needed.
+	// TODO: Grab StreamingSourceProviders instead of StreamingSources?
+	// TODO: Is it possible to avoid adding a StreamingSource for the Player, which we already capture in OnGameModePostLogin?
+	// Note: GetStreamingSources only works in GameWorld, so StreamingSources do not act as generation sources in editor.
+	const TArray<FWorldPartitionStreamingSource>* WPStreamingSources = nullptr;
+
+	if (InPCGWorldActor->bEnableWorldPartitionGenerationSources &&
+		InPCGWorldActor->GetWorld() &&
+		InPCGWorldActor->GetWorld()->GetWorldPartition())
 	{
-		if (const UWorldPartition* WorldPartition = InWorld->GetWorldPartition())
+		WPStreamingSources = &InPCGWorldActor->GetWorld()->GetWorldPartition()->GetStreamingSources();
+	}
+
+	const int NumWPStreamingSources = WPStreamingSources ? WPStreamingSources->Num() : 0;
+	const int NumWPGenerationSources = WorldPartitionGenSources.Num();
+	const int NumGenerationSourcesToUpdate = FMath::Min(NumWPStreamingSources, NumWPGenerationSources);
+	const int NumGenerationSourcesToRemove = FMath::Max(0, NumWPGenerationSources - NumWPStreamingSources);
+	const int NumGenerationSourcesToAdd = FMath::Max(0, NumWPStreamingSources - NumWPGenerationSources);
+	check((NumGenerationSourcesToRemove == 0 && NumGenerationSourcesToAdd == 0) || ((NumGenerationSourcesToRemove > 0) != (NumGenerationSourcesToAdd > 0)));
+	
+	for (int I = 0; I < NumGenerationSourcesToAdd; ++I)
+	{
+		UPCGGenSourceWPStreamingSource* GenSource = WorldPartitionGenSources.Add_GetRef(NewObject<UPCGGenSourceWPStreamingSource>());
+		// New generation sources need to be rooted.
+		GenSource->AddToRoot();
+	}
+	
+	check((NumGenerationSourcesToUpdate + NumGenerationSourcesToAdd == 0) || WPStreamingSources);
+	// Implementation note: not really needed but we need to appease the static analysis gods
+	if (WPStreamingSources)
+	{
+		for (int I = 0; I < NumGenerationSourcesToUpdate + NumGenerationSourcesToAdd; ++I)
 		{
-			// TODO: Grab StreamingSourceProviders instead of StreamingSources?
-			// TODO: Is it possible to avoid adding a StreamingSource for the Player, which we already capture in OnGameModePostLogin?
-			// Note: GetStreamingSources only works in GameWorld, so StreamingSources do not act as generation sources in editor.
-			const TArray<FWorldPartitionStreamingSource>& StreamingSources = WorldPartition->GetStreamingSources();
-
-			NumWorldPartitionStreamingSources = StreamingSources.Num();
-
-			for (int32 I = 0; I < NumWorldPartitionStreamingSources; ++I)
-			{
-				const bool bCreateNewWorldPartitionGenSource = I >= WorldPartitionGenSources.Num();
-
-				// Allocate new WP generation sources as necessary.
-				UPCGGenSourceWPStreamingSource* GenSource = bCreateNewWorldPartitionGenSource ? WorldPartitionGenSources.Add_GetRef(NewObject<UPCGGenSourceWPStreamingSource>()) : WorldPartitionGenSources[I];
-
-				// Capture each streaming source in a single generation source.
-				if (GenSource)
-				{
-					if (bCreateNewWorldPartitionGenSource)
-					{
-						// New generation sources need to be rooted.
-						GenSource->AddToRoot();
-					}
-
-					GenSource->StreamingSource = &StreamingSources[I];
-				}
-			}
+			WorldPartitionGenSources[I]->StreamingSource = &(*WPStreamingSources)[I];
 		}
 	}
+	
+	for (int I = NumGenerationSourcesToUpdate + NumGenerationSourcesToAdd; I < NumGenerationSourcesToUpdate + NumGenerationSourcesToAdd + NumGenerationSourcesToRemove; ++I)
+	{
+		// Unused generation sources need to be forgotten & removed from root
+		WorldPartitionGenSources[I]->RemoveFromRoot();
+	}
+
+	WorldPartitionGenSources.SetNum(NumGenerationSourcesToUpdate + NumGenerationSourcesToAdd);
 
 #if WITH_EDITOR
 	EditorCameraGenSource->EditorViewportClient = nullptr;

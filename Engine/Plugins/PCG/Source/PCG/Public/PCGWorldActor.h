@@ -76,6 +76,10 @@ public:
 	bool bTreatEditorViewportAsGenerationSource = false;
 #endif
 
+	/** Allows World Partition streaming sources to act as Runtime Generation Sources. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = RuntimeGeneration)
+	bool bEnableWorldPartitionGenerationSources = true;
+
 private:
 	friend class FPCGActorAndComponentMapping;
 
