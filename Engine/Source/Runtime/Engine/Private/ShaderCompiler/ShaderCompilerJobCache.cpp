@@ -11,6 +11,7 @@
 #include "DerivedDataRequestOwner.h"
 #include "Math/UnitConversion.h"
 #include "Misc/FileHelper.h"
+#include "ODSC/ODSCManager.h"
 #include "ProfilingDebugging/CookStats.h"
 #include "ProfilingDebugging/DiagnosticTable.h"
 #include "ProfilingDebugging/LoadTimeTracker.h"
@@ -147,6 +148,14 @@ namespace ShaderCompiler
 } // namespace ShaderCompiler
 
 
+/** The ODSC server is a special cook commandlet where we don't want to use the material map DDC. */
+static bool IsRunningCookCommandletAndNotODSCServer()
+{
+	static const bool bIsCookCommandlet = IsRunningCookCommandlet();
+	static const bool bIsODSCServer = FParse::Param(FCommandLine::Get(), TEXT("odsc"));
+	return bIsCookCommandlet && !bIsODSCServer;
+}
+
 bool IsShaderJobCacheDDCEnabled()
 {
 #if WITH_EDITOR
@@ -171,8 +180,22 @@ bool IsShaderJobCacheDDCEnabled()
 
 bool IsMaterialMapDDCEnabled()
 {
-	// If we are loading individual shaders from the shader job cache for ODSC, don't attempt to load full material maps.  Always load/cache material maps in cooks.
-	return (IsShaderJobCacheDDCEnabled() == false) || IsRunningCookCommandlet();
+	// If we are loading individual shaders from the shader job cache for ODSC, don't attempt to load full material maps. 
+	// Otherwise always load/cache material maps in cooks.
+	return (IsShaderJobCacheDDCEnabled() == false) || IsRunningCookCommandletAndNotODSCServer();
+}
+
+bool ShouldCompileODSCOnlyShaders()
+{
+#if WITH_EDITOR
+	static const bool bIsODSCEditor = !IsMaterialMapDDCEnabled();
+	return bIsODSCEditor;
+#elif WITH_ODSC
+	static const bool bIsODSCClient = FODSCManager::IsODSCActive();
+	return bIsODSCClient;
+#else
+	return false;
+#endif
 }
 
 static bool IsShaderJobCacheDDCRemotePolicyEnabled()

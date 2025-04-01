@@ -819,7 +819,10 @@ enum class EShaderPermutationPrecacheRequest : uint8
 	NotUsed,			//< Permutation is not used with current cvar/configuration/feature level
 };
 
+/** Get the shader permutation flags associated with a platform layout. */
 RENDERCORE_API EShaderPermutationFlags GetShaderPermutationFlags(const FPlatformTypeLayoutParameters& LayoutParams);
+/** Set global additional flags that are always added in GetShaderPermutationFlags(). Expected to be called once at startup. */
+RENDERCORE_API void SetAdditionalShaderPermutationFlags(EShaderPermutationFlags AdditionalFlags);
 
 namespace Freeze
 {

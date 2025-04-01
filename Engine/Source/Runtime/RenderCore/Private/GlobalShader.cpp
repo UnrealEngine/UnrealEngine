@@ -653,7 +653,9 @@ bool FGlobalShaderMap::IsEmpty() const
 bool FGlobalShaderMap::IsComplete(const ITargetPlatform* TargetPlatform) const
 {
 	FGlobalShaderMapId ShaderMapId(Platform, TargetPlatform);
-	const EShaderPermutationFlags PermutationFlags = ShaderMapId.GetShaderPermutationFlags();
+	
+	// IsODSCOnly shaders aren't in shader map so don't include when gathering for IsComplete().
+	const EShaderPermutationFlags PermutationFlags = ShaderMapId.GetShaderPermutationFlags() & ~EShaderPermutationFlags::IsODSCOnly;
 
 	// traverse all global shader types
 	for (TLinkedList<FShaderType*>::TIterator ShaderTypeIt(FShaderType::GetTypeList()); ShaderTypeIt; ShaderTypeIt.Next())

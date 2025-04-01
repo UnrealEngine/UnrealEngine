@@ -19,6 +19,7 @@ enum class EShaderPermutationFlags : uint32
 {
 	None = 0u,
 	HasEditorOnlyData = (1u << 0),
+	IsODSCOnly = (1u << 1),
 };
 ENUM_CLASS_FLAGS(EShaderPermutationFlags);
 

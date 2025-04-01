@@ -21,11 +21,9 @@
 
 static EShaderPermutationFlags GetCurrentShaderPermutationFlags()
 {
-	EShaderPermutationFlags Result = EShaderPermutationFlags::None;
-#if WITH_EDITORONLY_DATA 
-	Result |= EShaderPermutationFlags::HasEditorOnlyData;
-#endif
-	return Result;
+	FPlatformTypeLayoutParameters LayoutParams;
+	LayoutParams.InitializeForCurrent();
+	return GetShaderPermutationFlags(LayoutParams);
 }
 
 #ifndef ALLOW_SHADERMAP_TRACKING

@@ -135,7 +135,6 @@
 	#include "Settings/EditorExperimentalSettings.h"
 	#include "PIEPreviewDeviceProfileSelectorModule.h"
 	#include "Serialization/BulkDataRegistry.h"
-	#include "ShaderCompiler.h"
 	#include "Virtualization/VirtualizationSystem.h"
 	#include "AnimationUtils.h"
 	#include "UObject/ICookInfo.h"
@@ -3047,6 +3046,19 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 			// create a manager, but it won't do anything internally
 			GShaderCompilingManager = new FShaderCompilingManager();
 		}
+	}
+
+	{
+		EShaderPermutationFlags Flags = EShaderPermutationFlags::None;
+		
+		bool bSupportCookedEditor = false;
+		GConfig->GetBool(TEXT("CookedEditorSettings"), TEXT("bSupportCookedEditor"), bSupportCookedEditor, GGameIni);
+		Flags |= bSupportCookedEditor ? EShaderPermutationFlags::HasEditorOnlyData : EShaderPermutationFlags::None;
+		
+		const bool bShouldCompileODSCOnlyShaders = ShouldCompileODSCOnlyShaders();
+		Flags |= bShouldCompileODSCOnlyShaders ? EShaderPermutationFlags::IsODSCOnly : EShaderPermutationFlags::None;
+
+		SetAdditionalShaderPermutationFlags(Flags);
 	}
 
 	{

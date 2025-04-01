@@ -56,6 +56,12 @@ bool CreateShadersOnLoad();
 extern ENGINE_API bool IsShaderJobCacheDDCEnabled();
 extern ENGINE_API bool IsMaterialMapDDCEnabled();
 
+/**
+ * Returns true if we should compile shaders that are only compiled in on demand shader compilation
+ * modes and not stored in cooked shader maps. This can be useful for debug shaders.
+ */
+extern ENGINE_API bool ShouldCompileODSCOnlyShaders();
+
 struct FJobObjectLimitationInfo;
 
 struct FShaderJobCacheStoredOutput;

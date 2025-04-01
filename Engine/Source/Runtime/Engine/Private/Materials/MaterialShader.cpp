@@ -3095,7 +3095,9 @@ bool FMaterialShaderMap::IsComplete(const FMaterial* Material, bool bSilent)
 	const EShaderPlatform Platform = LocalContent->GetShaderPlatform();
 	const FMaterialShaderParameters MaterialParameters(Material);
 
-	const FMaterialShaderMapLayout& Layout = AcquireMaterialShaderMapLayout(Platform, ShaderMapId.GetPermutationFlags(), MaterialParameters);
+	// IsODSCOnly shaders aren't in shader map so don't include when gathering for IsComplete().
+	EShaderPermutationFlags Flags = ShaderMapId.GetPermutationFlags() & ~EShaderPermutationFlags::IsODSCOnly;
+	const FMaterialShaderMapLayout& Layout = AcquireMaterialShaderMapLayout(Platform, Flags, MaterialParameters);
 	if (Layout.ShaderMapHash == LocalContent->ShaderContentHash)
 	{
 		return true;

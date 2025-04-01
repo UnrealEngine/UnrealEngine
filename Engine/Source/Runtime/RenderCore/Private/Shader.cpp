@@ -2814,17 +2814,18 @@ void ShaderMapAppendKey(EShaderPlatform Platform, FShaderKeyGenerator& KeyGen)
 	}
 }
 
+static EShaderPermutationFlags GAdditionalShaderPermutationFlags = EShaderPermutationFlags::None;
+
+void SetAdditionalShaderPermutationFlags(EShaderPermutationFlags AdditionalFlags)
+{
+	check(GAdditionalShaderPermutationFlags == EShaderPermutationFlags::None);
+	GAdditionalShaderPermutationFlags = AdditionalFlags;
+}
+
 EShaderPermutationFlags GetShaderPermutationFlags(const FPlatformTypeLayoutParameters& LayoutParams)
 {
-	EShaderPermutationFlags Result = EShaderPermutationFlags::None;
-
-	static bool bProjectSupportsCookedEditor = []()
-	{
-		bool bSupportCookedEditorConfigValue = false;
-		return GConfig->GetBool(TEXT("CookedEditorSettings"), TEXT("bSupportCookedEditor"), bSupportCookedEditorConfigValue, GGameIni) && bSupportCookedEditorConfigValue;
-	}();
-
-	if (bProjectSupportsCookedEditor || LayoutParams.WithEditorOnly())
+	EShaderPermutationFlags Result = GAdditionalShaderPermutationFlags;
+	if (LayoutParams.WithEditorOnly())
 	{
 		Result |= EShaderPermutationFlags::HasEditorOnlyData;
 	}
