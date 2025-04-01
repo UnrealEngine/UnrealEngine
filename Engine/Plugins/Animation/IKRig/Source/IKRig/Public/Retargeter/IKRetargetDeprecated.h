@@ -167,7 +167,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=DeprecatedSettings, meta=(DeprecatedProperty))
 	bool bWarping = false;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=DeprecatedSettings, meta=(DeprecatedProperty))
-	EWarpingDirectionSource DirectionSource = EWarpingDirectionSource::RootBone;
+	EWarpingDirectionSource DirectionSource = EWarpingDirectionSource::Goals;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=DeprecatedSettings, meta=(DeprecatedProperty))
 	EBasicAxis ForwardDirection = EBasicAxis::Y;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=DeprecatedSettings, meta=(DeprecatedProperty))
