@@ -44,6 +44,7 @@ protected:
 	int32 HeadPoseMode = 0;
 	TMap<FName, double> Timestamps;
 	FQualifiedFrameTime SceneTime;
+	float HeadControlSwitch = 0;
 
 	bool IsRunning() const;
 	const bool* GetIsRunningPtr() const;

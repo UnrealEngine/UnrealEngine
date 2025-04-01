@@ -119,6 +119,8 @@ void FMetaHumanVideoBaseLiveLinkSubject::ExtractPipelineData(TSharedPtr<UE::Meta
 
 	HeadPoseMode = bHeadTranslation ? 1 : 0;
 
+	HeadControlSwitch = (bHeadOrientation || bHeadTranslation) ? 1 : 0;
+
 	const double CurrentSampleTime = InPipelineData->GetData<double>(VideoSource->Name + TEXT(".UE Image Sample Time Out"));
 
 	if (InPipelineData->GetFrameNumber() == 0)

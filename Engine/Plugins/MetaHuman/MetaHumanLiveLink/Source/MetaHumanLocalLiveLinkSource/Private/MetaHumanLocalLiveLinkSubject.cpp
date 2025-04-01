@@ -182,7 +182,7 @@ bool FMetaHumanLocalLiveLinkSubject::PushFrameData()
 	const FRotator HeadRotator = HeadPose.Rotator();
 	const FVector HeadTranslation = Animation.Pose.GetTranslation();
 
-	FrameData.PropertyValues.Add(1); // HeadControlSwitch
+	FrameData.PropertyValues.Add(HeadControlSwitch);
 	FrameData.PropertyValues.Add(HeadRotator.Roll);
 	FrameData.PropertyValues.Add(HeadRotator.Pitch);
 	FrameData.PropertyValues.Add(HeadRotator.Yaw);
