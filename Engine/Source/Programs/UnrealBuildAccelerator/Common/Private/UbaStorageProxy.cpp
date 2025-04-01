@@ -251,7 +251,9 @@ namespace uba
 				file.memory = memory;
 				auto f = file.beginMessage;
 				file.beginMessage = nullptr;
-				UBA_ASSERT(f);
+				UBA_ASSERTF(f, TC("No begin message connected to %s. Should not happen"), m.hint);
+				if (!f)
+					return;
 				file.error = error;
 				fileLock.Leave();
 
