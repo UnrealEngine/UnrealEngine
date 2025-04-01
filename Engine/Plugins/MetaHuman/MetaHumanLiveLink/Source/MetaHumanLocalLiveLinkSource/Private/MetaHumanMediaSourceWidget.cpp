@@ -14,6 +14,10 @@
 #include "UObject/Package.h"
 #include "AssetRegistry/AssetData.h"
 
+#if WITH_EDITOR
+#include "DetailLayoutBuilder.h"
+#endif
+
 #define LOCTEXT_NAMESPACE "MetaHumanLocalLiveLinkSource"
 
 
@@ -62,6 +66,11 @@ public:
 
 	TSharedPtr<SCheckBox> AdvancedCheckBox;
 
+	TSharedPtr<SCheckBox> FilteredWidget;
+	TSharedPtr<SNumericEntryBox<float>> StartTimeoutWidget;
+	TSharedPtr<SNumericEntryBox<float>> FormatWaitTimeWidget;
+	TSharedPtr<SNumericEntryBox<float>> SampleTimeoutWidget;
+
 	bool CanCreate() const;
 
 	TObjectPtr<UMediaPlayer> VideoPlayer;
@@ -73,6 +82,8 @@ public:
 
 	bool IsBundle() const;
 	EVisibility GetTrackVisibility() const;
+	bool IsTrackEnabled() const;
+	FText GetTrackTooltip() const;
 	EVisibility GetAdvancedVisibility() const;
 
 	//~ Begin FGCObject interface
@@ -116,10 +127,14 @@ void SMetaHumanMediaSourceWidgetImpl::Construct(const FArguments& InArgs, SMetaH
 
 	VideoTrackCombo = SNew(SMetaHumanStringCombo, &VideoTrackItems)
 					  .Visibility(this, &SMetaHumanMediaSourceWidgetImpl::GetTrackVisibility)
+					  .IsEnabled(this, &SMetaHumanMediaSourceWidgetImpl::IsTrackEnabled)
+					  .ToolTipText(this, &SMetaHumanMediaSourceWidgetImpl::GetTrackTooltip)
 					  .OnItemSelected(this, &SMetaHumanMediaSourceWidgetImpl::OnVideoTrackSelected);
 
 	VideoTrackFormatCombo = SNew(SMetaHumanStringCombo, &VideoTrackFormatItems)
 							.Visibility(this, &SMetaHumanMediaSourceWidgetImpl::GetTrackVisibility)
+							.IsEnabled(this, &SMetaHumanMediaSourceWidgetImpl::IsTrackEnabled)
+							.ToolTipText(this, &SMetaHumanMediaSourceWidgetImpl::GetTrackTooltip)
 							.OnItemSelected(this, &SMetaHumanMediaSourceWidgetImpl::OnVideoTrackFormatSelected);
 
 	AudioDeviceCombo = SNew(SMetaHumanStringCombo, &AudioDeviceItems)
@@ -127,13 +142,76 @@ void SMetaHumanMediaSourceWidgetImpl::Construct(const FArguments& InArgs, SMetaH
 
 	AudioTrackCombo = SNew(SMetaHumanStringCombo, &AudioTrackItems)
 					  .Visibility(this, &SMetaHumanMediaSourceWidgetImpl::GetTrackVisibility)
+					  .IsEnabled(this, &SMetaHumanMediaSourceWidgetImpl::IsTrackEnabled)
+					  .ToolTipText(this, &SMetaHumanMediaSourceWidgetImpl::GetTrackTooltip)
 					  .OnItemSelected(this, &SMetaHumanMediaSourceWidgetImpl::OnAudioTrackSelected);
 
 	AudioTrackFormatCombo = SNew(SMetaHumanStringCombo, &AudioTrackFormatItems)
 						    .Visibility(this, &SMetaHumanMediaSourceWidgetImpl::GetTrackVisibility)
+							.IsEnabled(this, &SMetaHumanMediaSourceWidgetImpl::IsTrackEnabled)
+							.ToolTipText(this, &SMetaHumanMediaSourceWidgetImpl::GetTrackTooltip)
 							.OnItemSelected(this, &SMetaHumanMediaSourceWidgetImpl::OnAudioTrackFormatSelected);
 
 	AdvancedCheckBox = SNew(SCheckBox);
+
+	FilteredWidget = SNew(SCheckBox)
+		.Visibility(this, &SMetaHumanMediaSourceWidgetImpl::GetAdvancedVisibility)
+		.ToolTipText(LOCTEXT("FilteredTooltip", "Filter the formats to show only the most relevant ones"))
+		.IsChecked_Lambda([this]()
+		{
+			return bVideoTrackFormatItemsFiltered ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+		})
+		.OnCheckStateChanged_Lambda([this](ECheckBoxState InState)
+		{
+			bVideoTrackFormatItemsFiltered = (InState == ECheckBoxState::Checked);
+
+			OnVideoTrackSelected(VideoTrackCombo->CurrentItem);
+		});
+
+	StartTimeoutWidget = SNew(SNumericEntryBox<float>)
+		.Visibility(this, &SMetaHumanMediaSourceWidgetImpl::GetAdvancedVisibility)
+#if WITH_EDITOR
+		.Font(IDetailLayoutBuilder::GetDetailFont())
+#endif
+		.ToolTipText(LOCTEXT("StartTimeoutTooltip", "Timeout for waiting for media to open"))
+		.Value_Lambda([this]()
+		{
+			return StartTimeout;
+		})
+		.OnValueCommitted_Lambda([this](float InValue, ETextCommit::Type)
+		{
+			StartTimeout = InValue;
+		});
+
+	FormatWaitTimeWidget = SNew(SNumericEntryBox<float>)
+		.Visibility(this, &SMetaHumanMediaSourceWidgetImpl::GetAdvancedVisibility)
+#if WITH_EDITOR
+		.Font(IDetailLayoutBuilder::GetDetailFont())
+#endif
+		.ToolTipText(LOCTEXT("FormatWaitTimeTooltip", "Time to wait for format changes to take effect"))
+		.Value_Lambda([this]()
+		{
+			return FormatWaitTime;
+		})
+		.OnValueCommitted_Lambda([this](float InValue, ETextCommit::Type)
+		{
+			FormatWaitTime = InValue;
+		});
+
+	SampleTimeoutWidget = SNew(SNumericEntryBox<float>)
+		.Visibility(this, &SMetaHumanMediaSourceWidgetImpl::GetAdvancedVisibility)
+#if WITH_EDITOR
+		.Font(IDetailLayoutBuilder::GetDetailFont())
+#endif
+		.ToolTipText(LOCTEXT("SampleTimeoutTooltip", "Timeout for waiting on first media sample to arrive"))
+		.Value_Lambda([this]()
+		{
+			return SampleTimeout;
+		})
+		.OnValueCommitted_Lambda([this](float InValue, ETextCommit::Type)
+		{
+			SampleTimeout = InValue;
+		});
 
 	PopulateDevices();
 
@@ -316,18 +394,7 @@ void SMetaHumanMediaSourceWidgetImpl::Construct(const FArguments& InArgs, SMetaH
 						+ SHorizontalBox::Slot()
 						.AutoWidth()
 						[
-							SNew(SCheckBox)
-							.Visibility(this, &SMetaHumanMediaSourceWidgetImpl::GetAdvancedVisibility)
-							.IsChecked_Lambda([this]()
-							{
-								return bVideoTrackFormatItemsFiltered ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
-							})
-							.OnCheckStateChanged_Lambda([this](ECheckBoxState InState)
-							{
-								bVideoTrackFormatItemsFiltered = (InState == ECheckBoxState::Checked);
-	
-								OnVideoTrackSelected(VideoTrackCombo->CurrentItem);
-							})
+							FilteredWidget.ToSharedRef()
 						]
 					]
 					+ SVerticalBox::Slot()
@@ -347,16 +414,7 @@ void SMetaHumanMediaSourceWidgetImpl::Construct(const FArguments& InArgs, SMetaH
 						+ SHorizontalBox::Slot()
 						.AutoWidth()
 						[
-							SNew(SNumericEntryBox<float>)
-							.Visibility(this, &SMetaHumanMediaSourceWidgetImpl::GetAdvancedVisibility)
-							.Value_Lambda([this]()
-							{
-								return StartTimeout;
-							})
-							.OnValueCommitted_Lambda([this](float InValue, ETextCommit::Type)
-							{
-								StartTimeout = InValue;
-							})
+							StartTimeoutWidget.ToSharedRef()
 						]
 					]
 					+ SVerticalBox::Slot()
@@ -376,16 +434,7 @@ void SMetaHumanMediaSourceWidgetImpl::Construct(const FArguments& InArgs, SMetaH
 						+ SHorizontalBox::Slot()
 						.AutoWidth()
 						[
-							SNew(SNumericEntryBox<float>)
-							.Visibility(this, &SMetaHumanMediaSourceWidgetImpl::GetAdvancedVisibility)
-							.Value_Lambda([this]()
-							{
-								return FormatWaitTime;
-							})
-							.OnValueCommitted_Lambda([this](float InValue, ETextCommit::Type)
-							{
-								FormatWaitTime = InValue;
-							})
+							FormatWaitTimeWidget.ToSharedRef()
 						]
 					]
 					+ SVerticalBox::Slot()
@@ -405,16 +454,7 @@ void SMetaHumanMediaSourceWidgetImpl::Construct(const FArguments& InArgs, SMetaH
 						+ SHorizontalBox::Slot()
 						.AutoWidth()
 						[
-							SNew(SNumericEntryBox<float>)
-							.Visibility(this, &SMetaHumanMediaSourceWidgetImpl::GetAdvancedVisibility)
-							.Value_Lambda([this]()
-							{
-								return SampleTimeout;
-							})
-							.OnValueCommitted_Lambda([this](float InValue, ETextCommit::Type)
-							{
-								SampleTimeout = InValue;
-							})
+							SampleTimeoutWidget.ToSharedRef()
 						]
 					]
 				]
@@ -693,12 +733,22 @@ bool SMetaHumanMediaSourceWidgetImpl::IsBundle() const
 
 EVisibility SMetaHumanMediaSourceWidgetImpl::GetTrackVisibility() const
 {
-	return IsBundle() ? EVisibility::Collapsed : EVisibility::Visible;
+	return EVisibility::Visible;
 }
 
 EVisibility SMetaHumanMediaSourceWidgetImpl::GetAdvancedVisibility() const
 {
-	return AdvancedCheckBox->IsChecked() ? EVisibility::Visible : EVisibility::Collapsed;
+	return EVisibility::Visible;
+}
+
+bool SMetaHumanMediaSourceWidgetImpl::IsTrackEnabled() const 
+{ 
+	return !IsBundle(); 
+}
+
+FText SMetaHumanMediaSourceWidgetImpl::GetTrackTooltip() const 
+{ 
+	return IsBundle() ? LOCTEXT("DisabledBundle", "Disabled for Media Bundles") : FText();
 }
 
 FMetaHumanMediaSourceCreateParams SMetaHumanMediaSourceWidgetImpl::GetCreateParams() const
@@ -742,6 +792,65 @@ bool SMetaHumanMediaSourceWidget::CanCreate() const
 FMetaHumanMediaSourceCreateParams SMetaHumanMediaSourceWidget::GetCreateParams() const
 {
 	return Impl->GetCreateParams();
+}
+
+TSharedPtr<SWidget> SMetaHumanMediaSourceWidget::GetWidget(EWidgetType InWidgetType) const
+{
+	TSharedPtr<SWidget> Widget;
+
+	switch (InWidgetType)
+	{
+		case EWidgetType::VideoDevice:
+			Widget = Impl->VideoDeviceCombo;
+			break;
+
+		case EWidgetType::VideoTrack:
+			Widget = Impl->VideoTrackCombo;
+			break;
+
+		case EWidgetType::VideoTrackFormat:
+			Widget = Impl->VideoTrackFormatCombo;
+			break;
+
+		case EWidgetType::AudioDevice:
+			Widget = Impl->AudioDeviceCombo;
+			break;
+
+		case EWidgetType::AudioTrack:
+			Widget = Impl->AudioTrackCombo;
+			break;
+
+		case EWidgetType::AudioTrackFormat:
+			Widget = Impl->AudioTrackFormatCombo;
+			break;
+
+		case EWidgetType::Filtered:
+			Widget = Impl->FilteredWidget;
+			break;
+
+		case EWidgetType::StartTimeout:
+			Widget = Impl->StartTimeoutWidget;
+			break;
+
+		case EWidgetType::FormatWaitTime:
+			Widget = Impl->FormatWaitTimeWidget;
+			break;
+
+		case EWidgetType::SampleTimeout:
+			Widget = Impl->SampleTimeoutWidget;
+			break;
+
+		default:
+			check(false);
+			break;
+	}
+
+	return Widget;
+}
+
+void SMetaHumanMediaSourceWidget::Repopulate()
+{
+	Impl->PopulateDevices();
 }
 
 #undef LOCTEXT_NAMESPACE

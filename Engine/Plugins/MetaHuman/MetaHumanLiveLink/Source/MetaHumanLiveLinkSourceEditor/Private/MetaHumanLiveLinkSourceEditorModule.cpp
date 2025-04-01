@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MetaHumanLiveLinkSourceEditorModule.h"
+#include "MetaHumanLiveLinkSourceStyle.h"
 
 #include "PropertyEditorModule.h"
 #include "Modules/ModuleManager.h"
@@ -26,6 +27,8 @@ void FMetaHumanLiveLinkSourceEditorModule::StartupModule()
 	ClassesToUnregisterOnShutdown.Add(CalibrationPreProcessorClassName);
 	ClassesToUnregisterOnShutdown.Add(SmoothingPreProcessorClassName);
 	ClassesToUnregisterOnShutdown.Add(HeadTranslationPreProcessorClassName);
+
+	FMetaHumanLiveLinkSourceStyle::Register();
 }
 
 void FMetaHumanLiveLinkSourceEditorModule::ShutdownModule()
@@ -36,6 +39,8 @@ void FMetaHumanLiveLinkSourceEditorModule::ShutdownModule()
 	{
 		PropertyEditorModule.UnregisterCustomPropertyTypeLayout(ClassToUnregisterOnShutdown);
 	}
+
+	FMetaHumanLiveLinkSourceStyle::Unregister();
 }
 
 IMPLEMENT_MODULE(FMetaHumanLiveLinkSourceEditorModule, MetaHumanLiveLinkSourceEditor)

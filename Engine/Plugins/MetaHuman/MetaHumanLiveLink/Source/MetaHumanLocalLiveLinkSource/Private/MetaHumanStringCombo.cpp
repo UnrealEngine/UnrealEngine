@@ -4,6 +4,10 @@
 
 #include "Widgets/Text/STextBlock.h"
 
+#if WITH_EDITOR
+#include "DetailLayoutBuilder.h"
+#endif
+
 
 
 void SMetaHumanStringCombo::Construct(const FArguments& InArgs, const TArray<FComboItemType>* InItemSource)
@@ -16,6 +20,9 @@ void SMetaHumanStringCombo::Construct(const FArguments& InArgs, const TArray<FCo
 			.OnSelectionChanged(this, &SMetaHumanStringCombo::OnSelectionChanged)
 			[
 				SNew(STextBlock)
+#if WITH_EDITOR
+				.Font(IDetailLayoutBuilder::GetDetailFont())
+#endif
 				.Text(this, &SMetaHumanStringCombo::GetCurrentItemLabel)
 			];
 

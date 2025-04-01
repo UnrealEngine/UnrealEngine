@@ -4,18 +4,15 @@
 
 #include "IDetailCustomization.h"
 
+#include "MetaHumanMediaSourceCustomization.h"
 
 
-class FMetaHumanVideoLiveLinkSourceCustomization : public IDetailCustomization
+
+class FMetaHumanVideoLiveLinkSourceCustomization : public IDetailCustomization, public FMetaHumanMediaSourceCustomization
 {
 public:
 
 	static TSharedRef<IDetailCustomization> MakeInstance();
 
 	virtual void CustomizeDetails(IDetailLayoutBuilder& InDetailBuilder) override;
-
-private:
-
-	TSharedPtr<class SMetaHumanMediaSourceWidget> MediaSource;
-	TSharedPtr<class SEditableTextBox> SubjectName;
 };

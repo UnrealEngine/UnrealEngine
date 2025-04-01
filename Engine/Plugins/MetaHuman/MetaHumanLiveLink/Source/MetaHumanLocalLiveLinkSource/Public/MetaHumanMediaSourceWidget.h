@@ -27,6 +27,24 @@ public:
 	FMetaHumanMediaSourceCreateParams GetCreateParams() const;
 	bool CanCreate() const;
 
+	enum EWidgetType
+	{
+		VideoDevice = 0,
+		VideoTrack,
+		VideoTrackFormat,
+		AudioDevice,
+		AudioTrack,
+		AudioTrackFormat,
+		Filtered,
+		StartTimeout,
+		FormatWaitTime,
+		SampleTimeout,
+	};
+
+	TSharedPtr<SWidget> GetWidget(EWidgetType InWidgetType) const;
+
+	void Repopulate();
+
 private:
 
 	TSharedPtr<class SMetaHumanMediaSourceWidgetImpl> Impl;
