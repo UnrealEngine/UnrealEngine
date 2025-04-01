@@ -186,7 +186,7 @@ bool FStateTreeTasksCompletionStatus::Serialize(FArchive& Ar)
 	{
 		int8 NewBufferNum = 0;
 		Ar << NewBufferNum;
-		if (NewBufferNum != NewBufferNum)
+		if (NewBufferNum != BufferNum)
 		{
 			this->~FStateTreeTasksCompletionStatus();
 			BufferNum = NewBufferNum;
