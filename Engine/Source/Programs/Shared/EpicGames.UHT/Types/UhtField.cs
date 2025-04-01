@@ -70,6 +70,22 @@ namespace EpicGames.UHT.Types
 	}
 
 	/// <summary>
+	/// Controls how the verse name is appended to the builder
+	/// </summary>
+	public enum UhtVerseFullNameMode
+	{
+		/// <summary>
+		/// Default mode
+		/// </summary>
+		Default,
+
+		/// <summary>
+		/// Fully qualified mode
+		/// </summary>
+		Qualified,
+	}
+
+	/// <summary>
 	/// Represents a UField
 	/// </summary>
 	public abstract class UhtField : UhtObject
@@ -106,7 +122,7 @@ namespace EpicGames.UHT.Types
 			get
 			{
 				StringBuilder builder = new();
-				AppendVersePath(builder);
+				AppendVerseFullName(builder, UhtVerseFullNameMode.Default);
 				return builder.ToString();
 			}
 		}
@@ -138,19 +154,27 @@ namespace EpicGames.UHT.Types
 		/// Append the verse path to the given builder
 		/// </summary>
 		/// <param name="builder">Destination builder</param>
-		/// <exception cref="UhtException"></exception>
-		public void AppendVersePath(StringBuilder builder)
+		/// <param name="mode">Controls how the name is generated</param>
+		public void AppendVerseFullName(StringBuilder builder, UhtVerseFullNameMode mode)
 		{
-			AppendVersePath(builder, 0);
+			builder.Append('(');
+			AppendVersePathInternal(builder, mode);
+			if (!String.IsNullOrEmpty(VerseModule))
+			{
+				builder.Append('/').Append(VerseModule);
+			}
+			AppendVersePath(builder, mode, true);
+			builder.Append(":)");
+			AppendVerseName(builder, mode);
 		}
 
 		/// <summary>
 		/// Append the verse path to the given builder
 		/// </summary>
 		/// <param name="builder">Destination builder</param>
-		/// <param name="depth">Recusions depth</param>
+		/// <param name="mode">Controls how the name is generated</param>
 		/// <exception cref="UhtException"></exception>
-		protected void AppendVersePath(StringBuilder builder, int depth)
+		protected virtual void AppendVersePathInternal(StringBuilder builder, UhtVerseFullNameMode mode)
 		{
 			if (!IsVerseField)
 			{
@@ -158,33 +182,35 @@ namespace EpicGames.UHT.Types
 			}
 			if (Outer is UhtField outerField)
 			{
-				outerField.AppendVersePath(builder, depth + 1);
+				outerField.AppendVersePathInternal(builder, mode);
+				AppendVersePath(builder, mode, false);
 			}
 			else
 			{
-				UhtModule module = Module;
-				builder.Append('(').Append(module.Module.VersePath);
-				if (!String.IsNullOrEmpty(VerseModule))
-				{
-					builder.Append('/').Append(VerseModule);
-				}
+				builder.Append(Module.Module.VersePath);
 			}
-			if (depth != 0)
+		}
+
+		/// <summary>
+		/// Helper method that appends only this path contribution to the verse path.
+		/// </summary>
+		/// <param name="builder"></param>
+		/// <param name="mode">Controls how the name is generated</param>
+		/// <param name="isTopLevel">If true, this is the type that initiated the verse path</param>
+		protected virtual void AppendVersePath(StringBuilder builder, UhtVerseFullNameMode mode, bool isTopLevel)
+		{
+			if (!isTopLevel)
 			{
-				builder.Append('/');
+				builder.Append('/').Append(VerseName);
 			}
-			else
-			{
-				builder.Append(":)");
-			}
-			AppendVersePathPath(builder);
 		}
 
 		/// <summary>
 		/// Helper method that appends only this instance contribution to the verse path.
 		/// </summary>
 		/// <param name="builder"></param>
-		protected virtual void AppendVersePathPath(StringBuilder builder)
+		/// <param name="mode">Controls how the name is generated</param>
+		protected virtual void AppendVerseName(StringBuilder builder, UhtVerseFullNameMode mode)
 		{
 			builder.Append(VerseName);
 		}
@@ -233,10 +259,11 @@ namespace EpicGames.UHT.Types
 		/// </summary>
 		/// <param name="builder">Destination builder</param>
 		/// <param name="fieldObj">Field to serialize</param>
+		/// <param name="mode">Controls the type of string generated</param>
 		/// <returns>Builder</returns>
-		public static StringBuilder AppendVersePath(this StringBuilder builder, UhtField fieldObj)
+		public static StringBuilder AppendVersePath(this StringBuilder builder, UhtField fieldObj, UhtVerseFullNameMode mode)
 		{
-			fieldObj.AppendVersePath(builder);
+			fieldObj.AppendVerseFullName(builder, mode);
 			return builder;
 		}
 

@@ -581,7 +581,7 @@ namespace EpicGames.UHT.Types
 				case UhtObjectCppForm.TNonNullPtr:
 				case UhtObjectCppForm.TInterfaceInstance:
 				case UhtObjectCppForm.TSubclassOf:
-					builder.AppendVersePath(type);
+					builder.AppendVersePath(type, UhtVerseFullNameMode.Default);
 					break;
 
 				default:

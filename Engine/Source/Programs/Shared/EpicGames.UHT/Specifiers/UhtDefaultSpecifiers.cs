@@ -122,7 +122,7 @@ namespace EpicGames.UHT.Parsers
 		[UhtSpecifier(Extends = UhtTableNames.Default, ValueType = UhtSpecifierValueType.None, When = UhtSpecifierWhen.Immediate)]
 		private static void BlueprintableSpecifier(UhtSpecifierContext specifierContext)
 		{
-			SetMetaData(specifierContext, "IsBlueprintBase", true);
+			SetMetaData(specifierContext, UhtNames.IsBlueprintBase, true);
 			SetMetaData(specifierContext, "BlueprintType", true);
 		}
 
@@ -135,7 +135,7 @@ namespace EpicGames.UHT.Parsers
 		[UhtSpecifier(Extends = UhtTableNames.Default, ValueType = UhtSpecifierValueType.None, When = UhtSpecifierWhen.Immediate)]
 		private static void NotBlueprintableSpecifier(UhtSpecifierContext specifierContext)
 		{
-			SetMetaData(specifierContext, "IsBlueprintBase", false);
+			SetMetaData(specifierContext, UhtNames.IsBlueprintBase, false);
 			specifierContext.MetaData.Remove("BlueprintType", specifierContext.MetaNameIndex);
 		}
 

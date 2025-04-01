@@ -48,17 +48,20 @@ void ConstructUVerseClassNoInit(
 		});
 }
 
-void ConstructUVerseEnum(UEnum*& OutEnum, const UECodeGen_Private::FEnumParams& Params)
+void ConstructUVerseEnum(UEnum*& OutEnum, const UECodeGen_Private::FVerseEnumParams& Params)
 {
-	UECodeGen_Private::ConstructUEnumHelper<UVerseEnum>(OutEnum, Params, [](UVerseEnum* VerseEnum, const UECodeGen_Private::FEnumParams& Params) {
+	UECodeGen_Private::ConstructUEnumHelper<UVerseEnum>(OutEnum, Params, [](UVerseEnum* VerseEnum, const UECodeGen_Private::FVerseEnumParams& Params) {
 		EnumAddFlags(VerseEnum->VerseEnumFlags, EVerseEnumFlags::UHTNative);
+		VerseEnum->QualifiedName = Params.QaulifiedName;
 	});
 }
 
-void ConstructUVerseStruct(UScriptStruct*& OutStruct, const UECodeGen_Private::FStructParams& Params)
+void ConstructUVerseStruct(UScriptStruct*& OutStruct, const UECodeGen_Private::FVerseStructParams& Params)
 {
-	UECodeGen_Private::ConstructUScriptStructHelper<UVerseStruct>(OutStruct, Params, [](UVerseStruct* VerseStruct, const UECodeGen_Private::FStructParams& Params) {
+	UECodeGen_Private::ConstructUScriptStructHelper<UVerseStruct>(OutStruct, Params, [](UVerseStruct* VerseStruct, const UECodeGen_Private::FVerseStructParams& Params) {
 		VerseStruct->VerseClassFlags |= VCLASS_UHTNative;
+		VerseStruct->Guid = FGuid(FCrc::Strihash_DEPRECATED(*VerseStruct->GetName()), GetTypeHash(VerseStruct->GetPackage()->GetName()), 0, 0);
+		VerseStruct->QualifiedName = Params.QaulifiedName;
 	});
 }
 
@@ -76,9 +79,9 @@ void ConstructUVerseFunction(UFunction** SingletonPtr, const UECodeGen_Private::
 		});
 }
 
-void ConstructUVerseClass(UClass*& OutClass, const UECodeGen_Private::FClassParams& Params)
+void ConstructUVerseClass(UClass*& OutClass, const UECodeGen_Private::FVerseClassParams& Params)
 {
-	UECodeGen_Private::ConstructUClassHelper<UVerseClass>(OutClass, Params, [](UVerseClass* VerseClass, const UECodeGen_Private::FClassParams& Params) {
+	UECodeGen_Private::ConstructUClassHelper<UVerseClass>(OutClass, Params, [](UVerseClass* VerseClass, const UECodeGen_Private::FVerseClassParams& Params) {
 		if (int32 NumImplementedInterfaces = Params.NumImplementedInterfaces)
 		{
 			for (const UECodeGen_Private::FImplementedInterfaceParams *ImplementedInterface = Params.ImplementedInterfaceArray, *ImplementedInterfaceEnd = ImplementedInterface + NumImplementedInterfaces;
@@ -95,6 +98,9 @@ void ConstructUVerseClass(UClass*& OutClass, const UECodeGen_Private::FClassPara
 				}
 			}
 		}
+
+		VerseClass->PackageRelativeVersePath = VerseClass->GetFName().ToString();
+		VerseClass->MangledPackageVersePath = FName(UTF8_TO_TCHAR(Params.MangledPackageVersePath));
 	});
 }
 

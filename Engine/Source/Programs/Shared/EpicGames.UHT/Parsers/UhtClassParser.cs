@@ -1,6 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using EpicGames.Core;
 using EpicGames.UHT.Tables;
@@ -111,6 +110,14 @@ namespace EpicGames.UHT.Parsers
 					}
 
 					specifiers.ParseDeferred();
+
+					// Handle verse default settings
+					if (classObj.IsVerseField)
+					{
+						classObj.MetaData.Add(UhtNames.IsBlueprintBase, "false");
+						classObj.MetaData.Add(UhtNames.DisplayName, classObj.VerseName!);
+						classObj.ClassFlags |= EClassFlags.EditInlineNew | EClassFlags.HasInstancedReference;
+					}
 
 					UhtCompilerDirective compilerDirective = topScope.HeaderParser.GetCurrentCompositeCompilerDirective();
 					if ((compilerDirective & UhtCompilerDirective.WithTests) != 0)

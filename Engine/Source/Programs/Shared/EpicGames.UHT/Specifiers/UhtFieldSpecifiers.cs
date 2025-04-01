@@ -43,6 +43,39 @@ namespace EpicGames.UHT.Parsers
 				{
 					fieldObj.FieldExportFlags |= UhtFieldExportFlags.NoVerseAlias;
 				}
+				else if (key.Equals("parametric", StringComparison.OrdinalIgnoreCase))
+				{
+					if (fieldObj is UhtScriptStruct scriptStruct)
+					{
+						scriptStruct.ScriptStructExportFlags |= UhtScriptStructExportFlags.IsVerseParametric;
+					}
+					else
+					{
+						fieldObj.LogError($"Verse specifier option '{key}' is only valid on USTRUCTs");
+					}
+				}
+				else if (key.Equals("experimental", StringComparison.OrdinalIgnoreCase))
+				{
+					if (fieldObj is UhtClass classObj)
+					{
+						classObj.MetaData.Add(classObj.Session.Config!.ValkyrieDevelopmentStatusKey, classObj.Session.Config!.ValkyrieDevelopmentStatusValueExperimental);
+					}
+					else
+					{
+						fieldObj.LogError($"Verse specifier option '{key}' is only valid on UCLASSes");
+					}
+				}
+				else if (key.Equals("deprecated", StringComparison.OrdinalIgnoreCase))
+				{
+					if (fieldObj is UhtClass classObj)
+					{
+						classObj.MetaData.Add(classObj.Session.Config!.ValkyrieDeprecationStatusKey, classObj.Session.Config!.ValkyrieDeprecationStatusValueDeprecated);
+					}
+					else
+					{
+						fieldObj.LogError($"Verse specifier option '{key}' is only valid on UCLASSes");
+					}
+				}
 				else
 				{
 					fieldObj.LogError($"Verse specifier option '{key}' is unknown");

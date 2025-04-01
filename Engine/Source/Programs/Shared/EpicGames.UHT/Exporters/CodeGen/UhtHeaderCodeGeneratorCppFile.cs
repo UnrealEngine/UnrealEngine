@@ -475,13 +475,17 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					}
 					builder.Append("\t};\r\n");
 				}
-				builder.Append("\tstatic const UECodeGen_Private::FEnumParams EnumParams;\r\n");
+				builder.Append("\tstatic const UECodeGen_Private::").AppendEnumParamsType(enumObj).Append(" EnumParams;\r\n");
 				builder.Append("};\r\n");
 			}
 
 			// Statics definition
 			{
-				builder.Append("const UECodeGen_Private::FEnumParams ").Append(staticsName).Append("::EnumParams = {\r\n");
+				builder.Append("const UECodeGen_Private::").AppendEnumParamsType(enumObj).Append(' ').Append(staticsName).Append("::EnumParams = {\r\n");
+				if (enumObj.IsVerseField)
+				{
+					builder.Append("\t{\r\n");
+				}
 				builder.Append("\t(UObject*(*)())").Append(GetSingletonName(enumObj.Package, true)).Append(",\r\n");
 				builder.Append('\t').Append(enumDisplayNameFn).Append(",\r\n");
 				builder.Append('\t').AppendUTF8LiteralString(enumObj.SourceName).Append(",\r\n");
@@ -501,6 +505,11 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				builder.Append('\t').Append(enumObj.EnumFlags.HasAnyFlags(EEnumFlags.Flags) ? "EEnumFlags::Flags" : "EEnumFlags::None").Append(",\r\n");
 				builder.Append("\t(uint8)UEnum::ECppForm::").Append(enumObj.CppForm.ToString()).Append(",\r\n");
 				builder.Append('\t').AppendMetaDataParams(enumObj, staticsName, MetaDataParamsName).Append("\r\n");
+				if (enumObj.IsVerseField)
+				{
+					builder.Append("\t},\r\n");
+					builder.Append("\t\"").AppendVersePath(enumObj, UhtVerseFullNameMode.Qualified).Append("\"\r\n");
+				}
 				builder.Append("};\r\n");
 			}
 
@@ -688,7 +697,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					builder.Append("\t\treturn (UScriptStruct::ICppStructOps*)new UScriptStruct::TCppStructOps<").Append(scriptStruct.SourceName).Append(">();\r\n");
 					builder.Append("\t}\r\n");
 				}
-				builder.Append("\tstatic const UECodeGen_Private::FStructParams StructParams;\r\n");
+				builder.Append("\tstatic const UECodeGen_Private::").AppendStructParamsType(scriptStruct).Append(" StructParams;\r\n");
 				builder.Append("};\r\n");
 			}
 
@@ -696,7 +705,11 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			{
 				AppendPropertiesDefs(builder, context, properties, 0);
 
-				builder.Append("const UECodeGen_Private::FStructParams ").Append(staticsName).Append("::StructParams = {\r\n");
+				builder.Append("const UECodeGen_Private::").AppendStructParamsType(scriptStruct).Append(' ').Append(staticsName).Append("::StructParams = {\r\n");
+				if (scriptStruct.IsVerseField)
+				{
+					builder.Append("\t{\r\n");
+				}
 				builder.Append("\t(UObject* (*)())").Append(GetSingletonName(scriptStruct.Package, true)).Append(",\r\n");
 				builder.Append('\t').Append(GetSingletonName(scriptStruct.SuperScriptStruct, true)).Append(",\r\n");
 				if (scriptStruct.ScriptStructFlags.HasAnyFlags(EStructFlags.Native))
@@ -715,6 +728,11 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				builder.Append("\tRF_Public|RF_Transient|RF_MarkAsNative,\r\n");
 				builder.Append($"\tEStructFlags(0x{(uint)(scriptStruct.ScriptStructFlags & ~EStructFlags.ComputedFlags):X8}),\r\n");
 				builder.Append('\t').AppendMetaDataParams(scriptStruct, staticsName, MetaDataParamsName).Append("\r\n");
+				if (scriptStruct.IsVerseField)
+				{
+					builder.Append("\t},\r\n");
+					builder.Append("\t\"").AppendVersePath(scriptStruct, UhtVerseFullNameMode.Qualified).Append("\"\r\n");
+				}
 				builder.Append("};\r\n");
 			}
 
@@ -1919,7 +1937,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				builder.Append("\t\tTCppClassTypeTraits<").AppendClassSourceNameOrInterfaceName(classObj).Append(">::IsAbstract,\r\n");
 				builder.Append("\t};\r\n");
 
-				builder.Append("\tstatic const UECodeGen_Private::FClassParams ClassParams;\r\n");
+				builder.Append("\tstatic const UECodeGen_Private::").AppendClassParamsType(classObj).Append(" ClassParams;\r\n");
 
 				builder.Append("};\r\n");
 			}
@@ -1961,7 +1979,11 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 				// Class parameters
 				EClassFlags classFlags = classObj.ClassFlags & EClassFlags.SaveInCompiledInClasses;
-				builder.Append("const UECodeGen_Private::FClassParams ").Append(staticsName).Append("::ClassParams = {\r\n");
+				builder.Append("const UECodeGen_Private::").AppendClassParamsType(classObj).Append(' ').Append(staticsName).Append("::ClassParams = {\r\n");
+				if (classObj.IsVerseField)
+				{
+					builder.Append("\t{\r\n");
+				}
 				builder.Append("\t&").Append(classObj.SourceName).Append("::StaticClass,\r\n");
 				if (classObj.Config.Length > 0)
 				{
@@ -1982,6 +2004,11 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				builder.Append('\t').Append(hasInterfaces ? "UE_ARRAY_COUNT(InterfaceParams)" : "0").Append(",\r\n");
 				builder.Append($"\t0x{(uint)classFlags:X8}u,\r\n");
 				builder.Append('\t').AppendMetaDataParams(classObj, staticsName, MetaDataParamsName).Append("\r\n");
+				if (classObj.IsVerseField)
+				{
+					builder.Append("\t},\r\n");
+					builder.Append("\t\"").Append(VerseNameMangling.MangleCasedName(classObj.Module.Module.VersePath).Result).Append("\"\r\n");
+				}
 				builder.Append("};\r\n");
 			}
 
@@ -2396,6 +2423,42 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					builder.Append("UECodeGen_Private::ConstructUSparseDelegateFunction");
 					break;
 			}
+			return builder;
+		}
+
+		/// <summary>
+		/// Append the name of the class params
+		/// </summary>
+		/// <param name="builder">Destination builder</param>
+		/// <param name="classObj">Class in question</param>
+		/// <returns></returns>
+		public static StringBuilder AppendClassParamsType(this StringBuilder builder, UhtClass classObj)
+		{
+			builder.Append(classObj.IsVerseField ? "FVerseClassParams" : "FClassParams");
+			return builder;
+		}
+
+		/// <summary>
+		/// Append the name of the struct params
+		/// </summary>
+		/// <param name="builder">Destination builder</param>
+		/// <param name="structObj">Struct in question</param>
+		/// <returns></returns>
+		public static StringBuilder AppendStructParamsType(this StringBuilder builder, UhtStruct structObj)
+		{
+			builder.Append(structObj.IsVerseField ? "FVerseStructParams" : "FStructParams");
+			return builder;
+		}
+
+		/// <summary>
+		/// Append the name of the enum params
+		/// </summary>
+		/// <param name="builder">Destination builder</param>
+		/// <param name="enumObj">enum in question</param>
+		/// <returns></returns>
+		public static StringBuilder AppendEnumParamsType(this StringBuilder builder, UhtEnum enumObj)
+		{
+			builder.Append(enumObj.IsVerseField ? "FVerseEnumParams" : "FEnumParams");
 			return builder;
 		}
 	}

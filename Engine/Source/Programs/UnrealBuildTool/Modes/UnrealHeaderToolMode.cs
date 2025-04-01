@@ -28,34 +28,34 @@ namespace UnrealBuildTool.Modes
 		/// <summary>
 		/// Types that have been renamed, treat the old deprecated name as the new name for code generation
 		/// </summary>
-		private readonly IReadOnlyDictionary<StringView, StringView> _typeRedirectMap;
+		private readonly Dictionary<StringView, StringView> _typeRedirectMap;
 
 		/// <summary>
 		/// Meta data that have been renamed, treat the old deprecated name as the new name for code generation
 		/// </summary>
-		private readonly IReadOnlyDictionary<string, string> _metaDataRedirectMap;
+		private readonly Dictionary<string, string> _metaDataRedirectMap;
 
 		/// <summary>
 		/// Supported units in the game
 		/// </summary>
-		private readonly IReadOnlySet<StringView> _units;
+		private readonly HashSet<StringView> _units;
 
 		/// <summary>
 		/// Special parsed struct names that do not require a prefix
 		/// </summary>
 		[System.Diagnostics.CodeAnalysis.SuppressMessage("CodeQuality", "IDE0052:Remove unread private members", Justification = "<Pending>")]
-		private readonly IReadOnlySet<StringView> _structsWithNoPrefix;
+		private readonly HashSet<StringView> _structsWithNoPrefix;
 
 		/// <summary>
 		/// Special parsed struct names that have a 'T' prefix
 		/// </summary>
-		private readonly IReadOnlySet<StringView> _structsWithTPrefix;
+		private readonly HashSet<StringView> _structsWithTPrefix;
 
 		/// <summary>
 		/// Mapping from 'human-readable' macro substring to # of parameters for delegate declarations
 		/// Index 0 is 1 parameter, Index 1 is 2, etc...
 		/// </summary>
-		private readonly IReadOnlyList<StringView> _delegateParameterCountStrings;
+		private readonly List<StringView> _delegateParameterCountStrings;
 
 		/// <summary>
 		/// Default version of generated code. Defaults to oldest possible, unless specified otherwise in config.
@@ -137,6 +137,26 @@ namespace UnrealBuildTool.Modes
 		/// </summary>
 		private readonly string _defaultDocumentationPolicy = "";
 
+		/// <summary>
+		/// Settings to use for the development status
+		/// </summary>
+		public string _valkyrieDevelopmentStatusKey = "Valkyrie_DevelopmentStatus";
+
+		/// <summary>
+		/// Settings to use for the development status
+		/// </summary>
+		public string _valkyrieDevelopmentStatusValueExperimental = "Experimental";
+
+		/// <summary>
+		/// Settings to use for the deprecation status
+		/// </summary>
+		public string _valkyrieDeprecationStatusKey = "Valkyrie_DeprecationStatus";
+
+		/// <summary>
+		/// Settings to use for the deprecation status
+		/// </summary>
+		public string _valkyrieDeprecationStatusValueDeprecated = "Deprecated";
+
 		#region IUhtConfig Implementation
 		/// <inheritdoc/>
 		public EGeneratedCodeVersion DefaultGeneratedCodeVersion => _defaultGeneratedCodeVersion;
@@ -191,6 +211,18 @@ namespace UnrealBuildTool.Modes
 
 		/// <inheritdoc/>
 		public string DefaultDocumentationPolicy => _defaultDocumentationPolicy;
+
+		/// <inheritdoc/>
+		public string ValkyrieDevelopmentStatusKey => _valkyrieDevelopmentStatusKey;
+
+		/// <inheritdoc/>
+		public string ValkyrieDevelopmentStatusValueExperimental => _valkyrieDevelopmentStatusValueExperimental;
+
+		/// <inheritdoc/>
+		public string ValkyrieDeprecationStatusKey => _valkyrieDeprecationStatusKey;
+
+		/// <inheritdoc/>
+		public string ValkyrieDeprecationStatusValueDeprecated => _valkyrieDeprecationStatusValueDeprecated;
 
 		/// <inheritdoc/>
 		public void RedirectTypeIdentifier(ref UhtToken Token)
@@ -294,6 +326,30 @@ namespace UnrealBuildTool.Modes
 			_defaultDocumentationPolicy = GetString("UnrealHeaderTool", "DefaultDocumentationPolicy", "");
 		}
 
+		/// <summary>
+		/// Read any game configuration for the editor...
+		/// </summary>
+		/// <param name="ProjectPath"></param>
+		public void ProjectSpecificConfigs(string? ProjectPath)
+		{
+			if (string.IsNullOrEmpty(ProjectPath))
+			{
+				return;
+			}
+			DirectoryReference? ProjectDirectory = DirectoryReference.FromString(ProjectPath);
+			if (ProjectDirectory == null)
+			{
+				return;
+			}
+
+			ConfigHierarchy editorConfig = ConfigCache.ReadHierarchy(ConfigHierarchyType.Editor, ProjectDirectory, BuildHostPlatform.Current.Platform, "");
+
+			_valkyrieDevelopmentStatusKey = GetString(editorConfig, "/Script/Engine.ValkyrieMetaData", "DevelopmentStatusKey", _valkyrieDevelopmentStatusKey);
+			_valkyrieDevelopmentStatusValueExperimental = GetString(editorConfig, "/Script/Engine.ValkyrieMetaData", "DevelopmentStatusValue_Experimental", _valkyrieDevelopmentStatusValueExperimental);
+			_valkyrieDeprecationStatusKey = GetString(editorConfig, "/Script/Engine.ValkyrieMetaData", "DeprecationStatusKey", _valkyrieDeprecationStatusKey);
+			_valkyrieDeprecationStatusValueDeprecated = GetString(editorConfig, "/Script/Engine.ValkyrieMetaData", "DeprecationStatusValue_Deprecated", _valkyrieDeprecationStatusValueDeprecated);
+		}
+
 		private bool GetBoolean(string SectionName, string KeyName, bool bDefault)
 		{
 			if (_ini.TryGetValue(SectionName, KeyName, out bool value))
@@ -305,7 +361,12 @@ namespace UnrealBuildTool.Modes
 
 		private string GetString(string SectionName, string KeyName, string Default)
 		{
-			if (_ini.TryGetValue(SectionName, KeyName, out string? value))
+			return GetString(_ini, SectionName, KeyName, Default);
+		}
+
+		private static string GetString(ConfigHierarchy config, string SectionName, string KeyName, string Default)
+		{
+			if (config.TryGetValue(SectionName, KeyName, out string? value))
 			{
 				return value;
 			}
@@ -338,9 +399,9 @@ namespace UnrealBuildTool.Modes
 			return Default;
 		}
 
-		private IReadOnlyDictionary<StringView, StringView> GetRedirectsStringView(string Section, string Key, string OldKeyName, string NewKeyName)
+		private Dictionary<StringView, StringView> GetRedirectsStringView(string Section, string Key, string OldKeyName, string NewKeyName)
 		{
-			Dictionary<StringView, StringView> Redirects = new();
+			Dictionary<StringView, StringView> Redirects = [];
 
 			if (_ini.TryGetValues(Section, Key, out IReadOnlyList<string>? StringList))
 			{
@@ -363,9 +424,9 @@ namespace UnrealBuildTool.Modes
 			return Redirects;
 		}
 
-		private IReadOnlyDictionary<string, string> GetRedirectsString(string Section, string Key, string OldKeyName, string NewKeyName)
+		private Dictionary<string, string> GetRedirectsString(string Section, string Key, string OldKeyName, string NewKeyName)
 		{
-			Dictionary<string, string> Redirects = new();
+			Dictionary<string, string> Redirects = [];
 
 			if (_ini.TryGetValues(Section, Key, out IReadOnlyList<string>? StringList))
 			{
@@ -388,9 +449,9 @@ namespace UnrealBuildTool.Modes
 			return Redirects;
 		}
 
-		private IReadOnlyList<StringView> GetList(string Section, string Key)
+		private List<StringView> GetList(string Section, string Key)
 		{
-			List<StringView> List = new();
+			List<StringView> List = [];
 
 			if (_ini.TryGetValues(Section, Key, out IReadOnlyList<string>? StringList))
 			{
@@ -402,7 +463,7 @@ namespace UnrealBuildTool.Modes
 			return List;
 		}
 
-		private IReadOnlySet<StringView> GetHashSet(string Section, string Key, StringViewComparer Comparer)
+		private HashSet<StringView> GetHashSet(string Section, string Key, StringViewComparer Comparer)
 		{
 			HashSet<StringView> Set = new(Comparer);
 
@@ -435,8 +496,7 @@ namespace UnrealBuildTool.Modes
 					{
 						if (Properties.TryGetValue("Name", out string? PolicyName))
 						{
-							UhtDocumentationPolicy? Policy = null;
-							if (!_documentationPolicies.TryGetValue(PolicyName, out Policy))
+							if (!_documentationPolicies.TryGetValue(PolicyName, out UhtDocumentationPolicy? Policy))
 							{
 								Policy = new UhtDocumentationPolicy();
 							}
@@ -545,30 +605,24 @@ namespace UnrealBuildTool.Modes
 	/// <summary>
 	/// File manager for the test harness
 	/// </summary>
-	public class UhtTestFileManager : IUhtFileManager
+	/// <remarks>
+	/// Construct a new instance of the test file manager
+	/// </remarks>
+	/// <param name="RootDirectory">Root directory of the UE</param>
+	public class UhtTestFileManager(string RootDirectory) : IUhtFileManager
 	{
 		/// <summary>
 		/// Collection of test fragments that can be read
 		/// </summary>
-		public Dictionary<string, UhtSourceFragment> SourceFragments = new();
+		public Dictionary<string, UhtSourceFragment> SourceFragments = [];
 
 		/// <summary>
 		/// All output segments generated by code gen
 		/// </summary>
-		public SortedDictionary<string, string> Outputs = new();
+		public SortedDictionary<string, string> Outputs = [];
 
-		private readonly IUhtFileManager InnerManager;
-		private readonly string? RootDirectory;
-
-		/// <summary>
-		/// Construct a new instance of the test file manager
-		/// </summary>
-		/// <param name="RootDirectory">Root directory of the UE</param>
-		public UhtTestFileManager(string RootDirectory)
-		{
-			this.RootDirectory = RootDirectory;
-			InnerManager = new UhtStdFileManager();
-		}
+		private readonly UhtStdFileManager InnerManager = new();
+		private readonly string? RootDirectory = RootDirectory;
 
 		/// <inheritdoc/>
 		public string GetFullFilePath(string FilePath)
@@ -692,11 +746,11 @@ namespace UnrealBuildTool.Modes
 			};
 
 			// Read the testing script
-			List<ScriptFragment> ScriptFragments = new();
+			List<ScriptFragment> ScriptFragments = [];
 			int ManifestIndex = -1;
 			int ConsoleIndex = -1;
 			UhtSourceFile ScriptSourceFile = new(Session, Script);
-			Dictionary<string, int> OutputFragments = new();
+			Dictionary<string, int> OutputFragments = [];
 			Session.Try(ScriptSourceFile, () =>
 			{
 				ScriptSourceFile.Read();
@@ -753,7 +807,7 @@ namespace UnrealBuildTool.Modes
 					int BodyEndPos = BodyStartPos;
 					while (true)
 					{
-						using UhtTokenSaveState SaveState = new UhtTokenSaveState(Reader);
+						using UhtTokenSaveState SaveState = new(Reader);
 						UhtToken Token = Reader.GetLine();
 						if (Token.TokenType == UhtTokenType.EndOfFile)
 						{
@@ -978,21 +1032,21 @@ namespace UnrealBuildTool.Modes
 			// Create output directory
 			Directory.CreateDirectory(TestOutputDirectory);
 
-			List<string> Scripts = new();
+			List<string> Scripts = [];
 			foreach (string Script in Directory.EnumerateFiles(TestDirectory, "*.uhttest"))
 			{
 				Scripts.Add(Path.GetFileName(Script));
 			}
 			Scripts.Sort(StringComparer.OrdinalIgnoreCase);
 
-			List<string> Directories = new();
+			List<string> Directories = [];
 			foreach (string Directory in Directory.EnumerateDirectories(TestDirectory))
 			{
 				Directories.Add(Path.GetFileName(Directory));
 			}
 			Directories.Sort(StringComparer.OrdinalIgnoreCase);
 
-			List<string> Manifests = new();
+			List<string> Manifests = [];
 			foreach (string Manifest in Directory.EnumerateFiles(TestDirectory, "*.uhtmanifest"))
 			{
 				Manifests.Add(Path.GetFileName(Manifest));
@@ -1065,7 +1119,7 @@ namespace UnrealBuildTool.Modes
 		/// </summary>
 		/// <param name="ExporterTable">Defined exporters</param>
 		/// <param name="Config">Configuration</param>
-		private static void PrintUsage(UhtExporterTable ExporterTable, IUhtConfig Config)
+		private static void PrintUsage(UhtExporterTable ExporterTable, UhtConfigImpl Config)
 		{
 			Console.WriteLine("UnrealBuildTool -Mode=UnrealHeaderTool [ProjectFile ManifestFile] -OR [\"-Target...\"] [Options]");
 			Console.WriteLine("");
@@ -1123,7 +1177,7 @@ namespace UnrealBuildTool.Modes
 				UhtTables Tables = new();
 
 				// Initialize the config
-				IUhtConfig Config = new UhtConfigImpl(Arguments);
+				UhtConfigImpl Config = new(Arguments);
 
 				// Parse the global options
 				UhtGlobalOptions Options = new(Arguments);
@@ -1189,7 +1243,7 @@ namespace UnrealBuildTool.Modes
 					XmlConfig.ApplyTo(BuildConfiguration);
 					Arguments.ApplyTo(BuildConfiguration);
 
-					CommandLineArguments LocalArguments = new(new string[] { Arguments[TargetArgumentIndex] });
+					CommandLineArguments LocalArguments = new([Arguments[TargetArgumentIndex]]);
 					List<TargetDescriptor> TargetDescriptors = TargetDescriptor.ParseCommandLine(LocalArguments, BuildConfiguration, Logger);
 					if (TargetDescriptors.Count == 0)
 					{
@@ -1225,6 +1279,12 @@ namespace UnrealBuildTool.Modes
 				}
 
 				string? ProjectPath = ProjectFile != null ? Path.GetDirectoryName(ProjectFile) : null;
+				Config.ProjectSpecificConfigs(ProjectPath);
+
+				Logger.LogInformation("ValkyrieDevelopmentStatusKey = {ValkyrieDevelopmentStatusKey}", Config.ValkyrieDevelopmentStatusKey);
+				Logger.LogInformation("ValkyrieDevelopmentStatusValueExperimental = {ValkyrieDevelopmentStatusValueExperimental}", Config.ValkyrieDevelopmentStatusValueExperimental);
+				Logger.LogInformation("ValkyrieDeprecationStatusKey = {ValkyrieDeprecationStatusKey}", Config.ValkyrieDeprecationStatusKey);
+				Logger.LogInformation("ValkyrieDeprecationStatusValueDeprecated = {ValkyrieDeprecationStatusValueDeprecated}", Config.ValkyrieDeprecationStatusValueDeprecated);
 
 				UhtSession Session = new(Logger)
 				{

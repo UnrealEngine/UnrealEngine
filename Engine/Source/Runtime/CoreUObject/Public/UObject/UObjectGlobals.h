@@ -3990,6 +3990,11 @@ namespace UECodeGen_Private
 #endif
 	};
 
+	struct FVerseEnumParams : FEnumParams
+	{
+		const char*					QaulifiedName;
+	};
+
 	struct FStructParams
 	{
 		UObject*                          (*OuterFunc)();
@@ -4006,6 +4011,11 @@ namespace UECodeGen_Private
 		uint16                              NumMetaData;
 		const FMetaDataPairParam*           MetaDataArray;
 #endif
+	};
+
+	struct FVerseStructParams : FStructParams
+	{
+		const char*							QaulifiedName;
 	};
 
 	struct FPackageParams
@@ -4048,6 +4058,11 @@ namespace UECodeGen_Private
 		uint16                                      NumMetaData;
 		const FMetaDataPairParam*                   MetaDataArray;
 #endif
+	};
+
+	struct FVerseClassParams : FClassParams
+	{
+		const char*									MangledPackageVersePath;
 	};
 
 	COREUOBJECT_API void ConstructUFunction(UFunction** SingletonPtr, const FFunctionParams& Params);

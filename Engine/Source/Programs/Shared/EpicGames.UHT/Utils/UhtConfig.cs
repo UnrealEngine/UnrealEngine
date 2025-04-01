@@ -111,6 +111,26 @@ namespace EpicGames.UHT.Utils
 		public IReadOnlyDictionary<string, UhtDocumentationPolicy> DocumentationPolicies { get; }
 
 		/// <summary>
+		/// Settings to use for the development status
+		/// </summary>
+		public string ValkyrieDevelopmentStatusKey { get; }
+
+		/// <summary>
+		/// Settings to use for the development status
+		/// </summary>
+		public string ValkyrieDevelopmentStatusValueExperimental { get; }
+
+		/// <summary>
+		/// Settings to use for the deprecation status
+		/// </summary>
+		public string ValkyrieDeprecationStatusKey { get; }
+
+		/// <summary>
+		/// Settings to use for the deprecation status
+		/// </summary>
+		public string ValkyrieDeprecationStatusValueDeprecated { get; }
+
+		/// <summary>
 		/// Default documentation policy to be used if none is specified
 		/// </summary>
 		public string DefaultDocumentationPolicy { get; }

@@ -136,6 +136,11 @@ namespace EpicGames.UHT.Parsers
 					// Process the deferred specifiers
 					specifiers.ParseDeferred();
 
+					if (scriptStruct.IsVerseField)
+					{
+						scriptStruct.MetaData.Add(UhtNames.IsBlueprintBase, "false");
+					}
+
 					UhtCompilerDirective compilerDirective = topScope.HeaderParser.GetCurrentCompositeCompilerDirective();
 					if ((compilerDirective & UhtCompilerDirective.WithTests) != 0)
 					{

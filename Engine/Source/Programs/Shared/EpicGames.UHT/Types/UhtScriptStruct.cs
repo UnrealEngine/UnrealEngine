@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Text;
 using System.Text.Json.Serialization;
 using EpicGames.Core;
 using EpicGames.UHT.Parsers;
@@ -607,6 +608,11 @@ namespace EpicGames.UHT.Types
 		/// "IsCoreType" specifier present
 		/// </summary>
 		IsCoreType = 1 << 3,
+
+		/// <summary>
+		/// "Parametric" specifier present
+		/// </summary>
+		IsVerseParametric = 1 << 4,
 	}
 
 	/// <summary>
@@ -932,6 +938,26 @@ namespace EpicGames.UHT.Types
 			}
 		}
 		#endregion
+
+
+		/// <inheritdoc/>
+		protected override void AppendVersePath(StringBuilder builder, UhtVerseFullNameMode mode, bool isTopLevel)
+		{
+			if (!isTopLevel || (mode == UhtVerseFullNameMode.Qualified && ScriptStructExportFlags.HasAnyFlags(UhtScriptStructExportFlags.IsVerseParametric)))
+			{
+				builder.Append('/').Append(VerseName);
+			}
+		}
+
+		/// <inheritdoc/>
+		protected override void AppendVerseName(StringBuilder builder, UhtVerseFullNameMode mode)
+		{
+			builder.Append(VerseName);
+			if (mode == UhtVerseFullNameMode.Qualified && ScriptStructExportFlags.HasAnyFlags(UhtScriptStructExportFlags.IsVerseParametric))
+			{
+				builder.Append("(t)");
+			}
+		}
 
 		/// <inheritdoc/>
 		public override void CollectReferences(IUhtReferenceCollector collector)

@@ -651,7 +651,11 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					{
 						builder.Append("namespace verse { using ").Append(scriptStruct.EngineName).Append(" = ").Append(scriptStruct.SourceName).Append("; }\r\n");
 					}
-					builder.Append("V_DECLARE_STRUCT_RUNTIME_TRAITS(, ").Append(scriptStruct.SourceName).Append(", \"").AppendVerseUEPackageName(scriptStruct).Append("\", \"").AppendVersePath(scriptStruct).Append("\")\r\n");
+					builder
+						.Append("V_DECLARE_STRUCT_RUNTIME_TRAITS(, ")
+						.Append(scriptStruct.SourceName).Append(", \"")
+						.AppendVerseUEPackageName(scriptStruct).Append("\", \"")
+						.AppendVersePath(scriptStruct, UhtVerseFullNameMode.Default).Append("\")\r\n");
 				}
 
 				Session.Tables!.CodeGeneratorInjectorTable.Inject(builder, scriptStruct, UhtCodeGeneratorInjectionLocation.Header);
