@@ -96,6 +96,14 @@ void FSkeletalMeshVertexClothBuffer::ReleaseRHIForStreaming(FRHIResourceReplaceB
 	}
 }
 
+void FSkeletalMeshVertexClothBuffer::SetMetadata(const TArray<FClothBufferIndexMapping>& InClothIndexMapping, uint32 InStride, uint32 InNumVertices)
+{
+	ClothIndexMapping = InClothIndexMapping;
+	Stride = InStride;
+	NumVertices = InNumVertices;
+}
+
+
 /**
 * Initialize the RHI resource for this vertex buffer
 */

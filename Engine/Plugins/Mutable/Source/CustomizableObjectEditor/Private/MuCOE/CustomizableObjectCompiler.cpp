@@ -1396,7 +1396,7 @@ void FCustomizableObjectCompiler::FinishCompilationTask()
 		ModelStreamableBulkData->ClothingStreamables.Empty(32);
 
 		uint64 ClothingDataOffsetInBytes = 0;
-		for (TPair<uint32, FClothingMeshData>& MeshData : CompilationContext->ClothingPerMeshData)
+		for (TPair<uint32, FClothingMeshDataSource>& MeshData : CompilationContext->ClothingPerMeshData)
 		{
 			const uint32 DataSizeInBytes = (uint32)MeshData.Value.Data.Num() * sizeof(FCustomizableObjectMeshToMeshVertData);
 			FClothingStreamable& ResourceMeshData = ModelStreamableBulkData->ClothingStreamables.FindOrAdd(MeshData.Key);

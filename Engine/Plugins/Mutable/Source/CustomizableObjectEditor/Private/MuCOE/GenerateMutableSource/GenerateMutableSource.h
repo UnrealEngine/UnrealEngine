@@ -271,7 +271,9 @@ struct FRealTimeMorphMeshData
 	uint32 SourceId = 0;
 };
 
-struct FClothingMeshData
+
+/** See FClothingMeshData. */
+struct FClothingMeshDataSource
 {
 	int32 ClothingAssetIndex = INDEX_NONE;
 	int32 ClothingAssetLOD = INDEX_NONE;
@@ -466,7 +468,7 @@ struct FMutableCompilationContext
 
 	/** Data used for Clothing reconstruction. */
 	TArray<FCustomizableObjectClothingAssetData> ClothingAssetsData;
-	TMap<uint32, FClothingMeshData> ClothingPerMeshData;
+	TMap<uint32, FClothingMeshDataSource> ClothingPerMeshData;
 
 	/** Stores the physics assets gathered from the SkeletalMesh nodes during compilation, to be used in mesh generation in-game */
 	TArray<TSoftObjectPtr<UPhysicsAsset>> PhysicsAssets;

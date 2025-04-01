@@ -130,6 +130,8 @@ public:
 	void InitRHIForStreaming(FRHIBuffer* IntermediateBuffer, FRHIResourceReplaceBatcher& Batcher);
 	void ReleaseRHIForStreaming(FRHIResourceReplaceBatcher& Batcher);
 
+	ENGINE_API void SetMetadata(const TArray<FClothBufferIndexMapping>& ClothIndexMapping, uint32 Stride, uint32 NumVertices);
+	
 private:
 	FShaderResourceViewRHIRef VertexBufferSRV;
 

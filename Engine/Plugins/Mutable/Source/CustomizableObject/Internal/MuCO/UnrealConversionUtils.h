@@ -9,9 +9,14 @@
 
 #include "MuR/Ptr.h"
 #include "Containers/Array.h"
+#include "Containers/ArrayView.h"
 #include "Containers/Map.h"
 #include "Tasks/Task.h"
 
+struct FClothBufferIndexMapping;
+struct FMeshToMeshVertData;
+struct FCustomizableObjectMeshToMeshVertData;
+struct FClothingMeshData;
 struct FMorphTargetMeshData;
 
 namespace mu
@@ -29,6 +34,18 @@ class USkeleton;
 
 namespace UnrealConversionUtils
 {
+	struct FSectionClothData
+	{
+		int32 SectionIndex;
+		int32 LODIndex;
+		int32 BaseVertex;
+		TArrayView<const uint16> SectionIndex16View;
+		TArrayView<const uint32> SectionIndex32View;
+		TArrayView<const int32> ClothingDataIndicesView;
+		TArrayView<const FCustomizableObjectMeshToMeshVertData> ClothingDataView;
+		TArray<FMeshToMeshVertData> MappingData;
+	};
+	
 	/*
 	 * Shared methods between mutable instance update and viewport mesh generation
 	 * These are the result of stripping up parts of the reference code to be able to share it on the two
@@ -138,4 +155,12 @@ namespace UnrealConversionUtils
 
 	CUSTOMIZABLEOBJECT_API UE::Tasks::FTask ConvertSkeletalMeshFromRuntimeData(USkeletalMesh* SkeletalMesh, int32 LODIndex, int32 SectionIndex, UModelResources* ModelResources, mu::FMesh* Result);
 
+	void GetSectionClothData(const mu::FMesh& MutableMesh, int32 LODIndex, const TMap<uint32, FClothingMeshData>& ClothingMeshData, TArray<FSectionClothData>& SectionsClothData, int32& NumClothingDataNotFound);
+	
+	void CopyMeshToMeshClothData(TArray<FSectionClothData>& SectionsClothData);
+
+	/** Based on FSkeletalMeshLODModel::GetClothMappingData() */
+	void CreateClothMapping(const FSectionClothData& SectionClothData, TArray<FMeshToMeshVertData>& MappingData, TArray<FClothBufferIndexMapping>& ClothIndexMapping);
+	
+	void ClothVertexBuffers(FSkeletalMeshLODRenderData& LODResource, const mu::FMesh& MutableMesh, const TMap<uint32, FClothingMeshData>& ClothingMeshData, int32 LODIndex);
 }

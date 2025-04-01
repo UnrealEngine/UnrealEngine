@@ -1941,7 +1941,7 @@ TSharedPtr<mu::FMesh> ConvertSkeletalMeshToMutable(
 			const int32 ClothDataStride = bUseMutlipleInfluences ? NumInfluencesPerVertex : 1;
 			const int32 NumClothMappingDataVerts = ClothMappingData.Num() / ClothDataStride;
 
-			FClothingMeshData ClothingMeshData;
+			FClothingMeshDataSource ClothingMeshData;
 
 			const FCustomizableObjectClothingAssetData& ClothingAssetData = Context.ClothingAssetsData[ClothingAssetIndex];
 
@@ -1974,11 +1974,11 @@ TSharedPtr<mu::FMesh> ConvertSkeletalMeshToMutable(
 
 			ClothingUniqueHash = DataHash == InvalidResourceId ? DataHash + 1 : DataHash;
 
-			const FClothingMeshData* FoundHash = Context.ClothingPerMeshData.Find(ClothingUniqueHash);
+			const FClothingMeshDataSource* FoundHash = Context.ClothingPerMeshData.Find(ClothingUniqueHash);
 
 			bool bIsDataAlreadyCollected = false;
 
-			auto CompareClothingData = [](const FClothingMeshData& A, const FClothingMeshData& B) -> bool
+			auto CompareClothingData = [](const FClothingMeshDataSource& A, const FClothingMeshDataSource& B) -> bool
 				{
 					return A.ClothingAssetIndex == B.ClothingAssetIndex &&
 						A.ClothingAssetLOD == B.ClothingAssetLOD &&
@@ -2038,7 +2038,7 @@ TSharedPtr<mu::FMesh> ConvertSkeletalMeshToMutable(
 
 			if (!bIsDataAlreadyCollected)
 			{
-				FClothingMeshData& NewClothingMeshData = Context.ClothingPerMeshData.FindOrAdd(ClothingUniqueHash);
+				FClothingMeshDataSource& NewClothingMeshData = Context.ClothingPerMeshData.FindOrAdd(ClothingUniqueHash);
 
 				check(NewClothingMeshData.ClothingAssetIndex == INDEX_NONE);
 				check(NewClothingMeshData.Data.IsEmpty());

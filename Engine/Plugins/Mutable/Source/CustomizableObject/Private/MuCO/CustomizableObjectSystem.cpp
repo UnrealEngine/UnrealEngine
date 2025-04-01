@@ -4861,7 +4861,7 @@ int32 UCustomizableObjectSystemPrivate::BlockTillAllRequestsFinished(float TimeL
 
 void LoadMorphTargets(FMutableStreamRequest& MutableDataStreamer, const TSharedRef<const mu::FMesh>& Mesh, TMap<uint32, FMorphTargetMeshData>& StreamingResult)
 {
-	MUTABLE_CPUPROFILER_SCOPE(RealTimeMorphStreaming);
+	MUTABLE_CPUPROFILER_SCOPE(LoadMorphTargets);
 
 	if (!CVarEnableRealTimeMorphTargets.GetValueOnAnyThread())
 	{
@@ -4917,6 +4917,65 @@ void LoadMorphTargets(FMutableStreamRequest& MutableDataStreamer, const TSharedR
 			Block,
 			MutablePrivate::EStreamableDataType::RealTimeMorph,
 			MakeArrayView(reinterpret_cast<uint8*>(ReadDestData.Data.GetData()), ReadDestData.Data.Num() * sizeof(FMorphTargetVertexData)));
+	}
+}
+
+
+void LoadClothing(FMutableStreamRequest& MutableDataStreamer, const TSharedRef<const mu::FMesh>& Mesh, TMap<uint32, FClothingMeshData>& StreamingResult)
+{
+	MUTABLE_CPUPROFILER_SCOPE(LoadClothing);
+
+	TArray<uint32> ClothingStreamableBlocksToStream;
+
+	const TSharedPtr<FModelStreamableBulkData>& ModelStreamableBulkData = MutableDataStreamer.GetModelStreamableBulkData();
+
+	for (uint64 ResourceId : Mesh->GetStreamedResources())
+	{
+		FCustomizableObjectStreameableResourceId TypedResourceId = BitCast<FCustomizableObjectStreameableResourceId>(ResourceId);
+
+		if (TypedResourceId.Type == static_cast<uint8>(FCustomizableObjectStreameableResourceId::EType::Clothing))
+		{
+			check(TypedResourceId.Id != 0 && TypedResourceId.Id <= TNumericLimits<uint32>::Max());
+			
+			if (ModelStreamableBulkData->ClothingStreamables.Contains(TypedResourceId.Id))
+			{
+				ClothingStreamableBlocksToStream.AddUnique(TypedResourceId.Id);
+			}
+			else
+			{
+				UE_LOG(LogMutable, Error, TEXT("Invalid streamed clothing data block [%d] found."), TypedResourceId.Id);
+			}
+		}
+	}
+	
+	// Clothing blocks to stream 
+	for (const int32 BlockId : ClothingStreamableBlocksToStream)
+	{
+		MUTABLE_CPUPROFILER_SCOPE(ClothingStreamingRequest_Alloc);
+
+		const FClothingStreamable& ClothingStreamable = ModelStreamableBulkData->ClothingStreamables[BlockId];
+		const FMutableStreamableBlock& Block = ClothingStreamable.Block;
+
+		FClothingMeshData& ReadDestData = StreamingResult.FindOrAdd(BlockId);
+
+		// Only request blocks once.
+		if (ReadDestData.Data.Num())
+		{
+			continue;
+		}
+
+		ReadDestData.ClothingAssetIndex = ClothingStreamable.ClothingAssetIndex;
+		ReadDestData.ClothingAssetLOD = ClothingStreamable.ClothingAssetLOD;
+
+		check(ClothingStreamable.Size % sizeof(FCustomizableObjectMeshToMeshVertData) == 0);
+		const uint32 NumElems = ClothingStreamable.Size / sizeof(FCustomizableObjectMeshToMeshVertData);
+
+		ReadDestData.Data.SetNumUninitialized(NumElems);
+
+		MutableDataStreamer.AddBlock(
+			Block,
+			MutablePrivate::EStreamableDataType::Clothing,
+			MakeArrayView(reinterpret_cast<uint8*>(ReadDestData.Data.GetData()), ReadDestData.Data.Num() * sizeof(FCustomizableObjectMeshToMeshVertData)));
 	}
 }
 

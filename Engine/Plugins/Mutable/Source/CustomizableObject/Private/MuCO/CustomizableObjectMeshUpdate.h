@@ -41,6 +41,9 @@ struct FMutableMeshOperationData
 	/** Serialized data per block. */
 	TMap<uint32, FMorphTargetMeshData> MorphTargetMeshData;
 
+	/** Serialized data per block. */
+	TMap<uint32, FClothingMeshData> ClothingMeshData;
+
 	UE::Tasks::FTaskEvent Event = UE::Tasks::FTaskEvent(TEXT("Task_Mutable_UpdateMesh_End"));
 
 	/** SkeletalMesh */
