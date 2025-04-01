@@ -704,7 +704,14 @@ TArray<FPCGTaskId> UPCGLandscapeData::PrepareForSpatialQuery(FPCGContext* InCont
 		return true;
 	},
 	InContext->ExecutionSource.Get());
+
+#if WITH_EDITOR
+	// Creation of new cache entries is not thread safe because of FLandscapeComponentDataInterface 
+	Params.bCanExecuteOnlyOnMainThread = true;
+#else
+	// Outside of editor we can only load existing entries which is thread safe
 	Params.bCanExecuteOnlyOnMainThread = false;
+#endif
 
 	return { InContext->ScheduleGeneric(Params) };
 }
