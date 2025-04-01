@@ -3023,6 +3023,10 @@ bool FFileSystemCacheStore::RunInitialSpeedTest(const FFileSystemCacheStoreParam
 
 void FFileSystemCacheStoreParams::Parse(const TCHAR* Name, const TCHAR* Config)
 {
+	auto RegisterInheritedCommandlineArg = [](const FStringView ArgName)
+	{
+		FCommandLine::RegisterArgument(ArgName, ECommandLineArgumentFlags::EditorContext | ECommandLineArgumentFlags::CommandletContext | ECommandLineArgumentFlags::Inherit);
+	};
 	CacheName = Name;
 
 	// Default remote behavior based on historical cache names.
@@ -3051,6 +3055,7 @@ void FFileSystemCacheStoreParams::Parse(const TCHAR* Name, const TCHAR* Config)
 	if (FParse::Value(Config, TEXT("CommandLineOverride="), Key) &&
 		FParse::Value(FCommandLine::Get(), *(Key + TEXT("=")), CachePath))
 	{
+		RegisterInheritedCommandlineArg(Key);
 		UE_LOG(LogDerivedDataCache, Log, TEXT("%s: Found command line override %s=%s"), Name, *Key, *CachePath);
 	}
 

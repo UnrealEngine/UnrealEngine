@@ -9,6 +9,7 @@
 #include "Settings/LevelEditorPlaySettings.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "Net/OnlineEngineInterface.h"
+#include "Misc/StringBuilder.h"
 
 void UEditorEngine::StartPlayInNewProcessSession(FRequestPlaySessionParams& InRequestParams)
 {
@@ -347,7 +348,14 @@ void UEditorEngine::LaunchNewProcess(const FRequestPlaySessionParams& InParams, 
 		// Otherwise hosts just connect and accept whatever the server's settings are.
 		NamedArguments.Add(TEXT("PlayWorldURL"), UnrealURLParams);
 	}
-	NamedArguments.Add(TEXT("SubprocessCommandLine"), FCommandLine::GetSubprocessCommandline());
+	TStringBuilder<64> SubprocessCommandLine;
+	ECommandLineArgumentFlags CommandLineArgFlags = ECommandLineArgumentFlags::ServerContext;
+	if (!bIsDedicatedServer)
+	{
+		CommandLineArgFlags = ECommandLineArgumentFlags::ClientContext;
+	}
+	FCommandLine::BuildSubprocessCommandLine(CommandLineArgFlags, SubprocessCommandLine);
+	NamedArguments.Add(TEXT("SubprocessCommandLine"), *SubprocessCommandLine);
 	NamedArguments.Add(TEXT("CommandLineParams"), CommandLine);
 
 	FString FinalCommandLine = FString::Format(

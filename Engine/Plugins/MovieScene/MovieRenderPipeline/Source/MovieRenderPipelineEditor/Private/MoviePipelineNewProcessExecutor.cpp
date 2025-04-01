@@ -18,6 +18,7 @@
 #include "MoviePipelineEditorBlueprintLibrary.h"
 #include "MoviePipelineGameMode.h"
 #include "MoviePipelineUtils.h"
+#include "Misc/StringBuilder.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MoviePipelineNewProcessExecutor)
 
@@ -202,7 +203,9 @@ void UMoviePipelineNewProcessExecutor::Execute_Implementation(UMoviePipelineQueu
 	NamedArguments.Add(TEXT("GameNameOrProjectFile"), GameNameOrProjectFile);
 	NamedArguments.Add(TEXT("PlayWorld"), TEXT("MoviePipelineEntryMap")); // Boot up on an empty map, the executor will immediately transition to the correct one.
 	NamedArguments.Add(TEXT("UnrealURL"), UnrealURLParams); // Pass the command line arguments for this job
-	NamedArguments.Add(TEXT("SubprocessCommandLine"), FCommandLine::GetSubprocessCommandline());
+	TStringBuilder<64> SubprocessCommandLine;
+	FCommandLine::BuildSubprocessCommandLine(ECommandLineArgumentFlags::GameContexts, SubprocessCommandLine);
+	NamedArguments.Add(TEXT("SubprocessCommandLine"), *SubprocessCommandLine);
 	NamedArguments.Add(TEXT("CommandLineParams"), CommandLineArgs);
 	NamedArguments.Add(TEXT("MoviePipelineArgs"), MoviePipelineArgs);
 

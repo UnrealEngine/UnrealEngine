@@ -136,7 +136,7 @@ bool FNetworkPlatformFile::InitializeInternal(IPlatformFile* Inner, const TCHAR*
 	// lets see we can test whether the server is up. 
 	if (Out.Num())
 	{
-		FCommandLine::AddToSubprocessCommandline( *FString::Printf( TEXT("-FileHostIP=%s"), HostIP ) );
+		FCommandLine::AddToSubprocessCommandLine( *FString::Printf( TEXT("-FileHostIP=%s"), HostIP ), ECommandLineArgumentFlags::AllContexts );
 		bIsUsable = true; 
 	}
 	return bIsUsable;

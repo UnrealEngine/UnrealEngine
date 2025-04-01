@@ -4,6 +4,7 @@
 
 #include "CoreTypes.h"
 #include "Containers/Array.h"
+#include "Containers/StringView.h"
 #include "Containers/UnrealString.h"
 
 /*-----------------------------------------------------------------------------
@@ -19,6 +20,27 @@
 	#endif
 #endif
 
+
+enum class ECommandLineArgumentFlags
+{
+	None = 0x0000,
+
+	//~ Application context for a commandline argument
+	EditorContext = 0x0001,
+	ClientContext = 0x0002,
+	ServerContext = 0x0004,
+	CommandletContext = 0x0008,
+	ProgramContext = 0x0010,
+
+	GameContexts = 0x0006,
+	AllContexts = 0x001F,
+
+	// Indicates this argument should be automatically inherited by subprocesses.
+	// To be combined with one or more application context to inherit to.
+	Inherit = 0x0020,
+};
+
+ENUM_CLASS_FLAGS(ECommandLineArgumentFlags)
 
 struct FCommandLine
 {
@@ -72,17 +94,44 @@ struct FCommandLine
 	CORE_API static void Append(const TCHAR* AppendString);
 
 	/**
+	* Registers a command line argument and associates it with a set of flags and optionally a description.
+	*
+	* @param Name 				Argument name on the commandline that should be inherited.
+	* @param Flags 				Flags to be associated with the argument.
+	*/
+	CORE_API static void RegisterArgument(FStringView Name, ECommandLineArgumentFlags Flags, FStringView Description = FStringView());
+
+	/**
 	 * Adds a new parameter to subprocess command line. If Param
 	 * does not start with a space, one is added.
 	 *
 	 * @param Param Command line param string.
 	 */
+	UE_DEPRECATED(5.6, "Use AddToSubprocessCommandLine version with capital L and flags argument.")
 	CORE_API static void AddToSubprocessCommandline( const TCHAR* Param );
 
-	/** 
-	 * Returns the subprocess command line string 
+	/**
+	 * Adds a new parameter to subprocess command line. If Param
+	 * does not start with a space, one is added.
+	 *
+	 * @param Param Command line param string.
+	 * @param ApplicationContextFlags The one or more application context flags to which this parameter applies.
 	 */
+	CORE_API static void AddToSubprocessCommandLine( const TCHAR* Param, ECommandLineArgumentFlags ApplicationContextFlags );
+
+	/** 
+	 * Returns the subprocess command line string (without inherited or context specific arguments)
+	 */
+	UE_DEPRECATED(5.6, "Use BuildSubprocessCommandLine instead.")
 	CORE_API static const FString& GetSubprocessCommandline();
+
+	/**
+	* Builds a commandline of inheritable and subprocess arguments for a specified application context.
+	*
+	* @param Flags 				The flags indicating the subprocess context we want a commandline for.
+	* @param Flags 				The flags indicating the subprocess context we want a commandline for.
+	*/
+	CORE_API static void BuildSubprocessCommandLine(ECommandLineArgumentFlags ApplicationContextFlags, FStringBuilderBase& OutCommandline);
 
 	/** 
 	* Removes the executable name from the passed CmdLine, denoted by parentheses.
@@ -154,9 +203,18 @@ private:
 	static TCHAR LoggingCmdLine[MaxCommandLineSize];
 	/** character buffer containing the original command line filtered for logging purposes */
 	static TCHAR LoggingOriginalCmdLine[MaxCommandLineSize];
-	/** subprocess command line */
-	static FString& GetSubprocessCommandLine_Internal();
+	/** subprocess command lines */
+	static FString& GetSubprocessCommandLine_Internal(ECommandLineArgumentFlags ContextFlags);
+	/** add subprocess command lines */
+	static void AddToSubprocessCommandLine_Internal(const TCHAR* Param, ECommandLineArgumentFlags ApplicationContextFlags);
 	/** What version of the command line this is, incremented on any modification to the command line */
 	static uint32 CmdLineVersion;
+
+	struct FRegisteredArgData
+	{
+		ECommandLineArgumentFlags Flags = ECommandLineArgumentFlags::None;
+		FString Description;
+	};
+	static TMap<FString, FRegisteredArgData> RegisteredArgs;
 };
 

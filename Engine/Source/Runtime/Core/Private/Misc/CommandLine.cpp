@@ -18,11 +18,24 @@ TCHAR FCommandLine::CmdLine[FCommandLine::MaxCommandLineSize] = {};
 TCHAR FCommandLine::OriginalCmdLine[FCommandLine::MaxCommandLineSize] = {};
 TCHAR FCommandLine::LoggingCmdLine[FCommandLine::MaxCommandLineSize] = {};
 TCHAR FCommandLine::LoggingOriginalCmdLine[FCommandLine::MaxCommandLineSize] = {};
+TMap<FString, FCommandLine::FRegisteredArgData> FCommandLine::RegisteredArgs;
 
-FString& FCommandLine::GetSubprocessCommandLine_Internal()
+class FInitializedCommandlinesArray : public TArray<FString>
 {
-	static FString SubprocessCommandLine = TEXT(" -Multiprocess");
-	return SubprocessCommandLine;
+public:
+	FInitializedCommandlinesArray()
+	{
+		SetNum((int)ECommandLineArgumentFlags::AllContexts);
+		this->operator[]((int)ECommandLineArgumentFlags::AllContexts - 1) = TEXT(" -Multiprocess");
+	}
+};
+
+FString& FCommandLine::GetSubprocessCommandLine_Internal(ECommandLineArgumentFlags ContextFlags)
+{
+	static FInitializedCommandlinesArray SubprocessCommandLines;
+	int Index = (int)(ContextFlags & ECommandLineArgumentFlags::AllContexts) - 1;
+	check(Index >= 0);
+	return SubprocessCommandLines[Index];
 }
 
 bool FCommandLine::IsInitialized()
@@ -337,9 +350,21 @@ void FCommandLine::BuildCommandLineAllowList(TCHAR* CommandLine, uint32 ArrayCou
 }
 #endif
 
-void FCommandLine::AddToSubprocessCommandline( const TCHAR* Param )
+void FCommandLine::RegisterArgument(FStringView Name, ECommandLineArgumentFlags Flags, FStringView Description)
 {
-	FString& SubprocessCommandLine = GetSubprocessCommandLine_Internal();
+	if ((Flags & ECommandLineArgumentFlags::AllContexts) == ECommandLineArgumentFlags::None)
+	{
+		return;
+	}
+
+	FRegisteredArgData& RegisteredArg = RegisteredArgs.FindOrAdd(FString(Name));
+	RegisteredArg.Flags |= Flags;
+	RegisteredArg.Description = Description;
+}
+
+void FCommandLine::AddToSubprocessCommandLine_Internal(const TCHAR* Param, ECommandLineArgumentFlags ApplicationContextFlags)
+{
+	FString& SubprocessCommandLine = GetSubprocessCommandLine_Internal(ApplicationContextFlags);
 
 	check( Param != NULL );
 	if (Param[0] != ' ')
@@ -349,9 +374,75 @@ void FCommandLine::AddToSubprocessCommandline( const TCHAR* Param )
 	SubprocessCommandLine += Param;
 }
 
+void FCommandLine::AddToSubprocessCommandline( const TCHAR* Param )
+{
+	AddToSubprocessCommandLine_Internal(Param, ECommandLineArgumentFlags::AllContexts);
+}
+
+void FCommandLine::AddToSubprocessCommandLine( const TCHAR* Param, ECommandLineArgumentFlags ApplicationContextFlags )
+{
+	if ((ApplicationContextFlags & ECommandLineArgumentFlags::AllContexts) == ECommandLineArgumentFlags::None)
+	{
+		return;
+	}
+
+	AddToSubprocessCommandLine_Internal(Param, ApplicationContextFlags);
+}
+
 const FString& FCommandLine::GetSubprocessCommandline()
 {
-	return GetSubprocessCommandLine_Internal();
+	// Get exclusively the arguments that are applied to an AllContexts run
+	return GetSubprocessCommandLine_Internal(ECommandLineArgumentFlags::AllContexts);
+}
+
+void FCommandLine::BuildSubprocessCommandLine(ECommandLineArgumentFlags ApplicationContextFlags, FStringBuilderBase& OutCommandline)
+{
+	if ((ApplicationContextFlags & ECommandLineArgumentFlags::AllContexts) == ECommandLineArgumentFlags::None)
+	{
+		return;
+	}
+
+	// Append all explicitly supplied subprocess arguments
+	for (int ContextPermutation = 1; ContextPermutation < (int)ECommandLineArgumentFlags::AllContexts; ++ContextPermutation)
+	{
+		if (ContextPermutation & (int)ApplicationContextFlags)
+		{
+			OutCommandline.Append(GetSubprocessCommandLine_Internal((ECommandLineArgumentFlags)ContextPermutation));
+		}
+	}
+	OutCommandline.Append(GetSubprocessCommandLine_Internal(ECommandLineArgumentFlags::AllContexts));
+
+	// Append all inherited arguments
+	const TCHAR* Stream = Get();
+	FString NextToken;
+	while (FParse::Token(Stream, NextToken, false))
+	{
+		if (NextToken.StartsWith(TEXT("-")))
+		{
+			FStringView NextTokenView(NextToken);
+			NextTokenView.RightChopInline(1); //Chop the leading dash from the view
+			for (const TPair<FString, FRegisteredArgData>& RegisteredArg : RegisteredArgs)
+			{
+				if ((RegisteredArg.Value.Flags & ECommandLineArgumentFlags::Inherit) != ECommandLineArgumentFlags::Inherit)
+				{
+					continue;
+				}
+
+				if (((RegisteredArg.Value.Flags & ApplicationContextFlags) != ECommandLineArgumentFlags::None) && NextTokenView.StartsWith(RegisteredArg.Key))
+				{
+					if ((NextTokenView.Len() == RegisteredArg.Key.Len()) || (NextTokenView[RegisteredArg.Key.Len()] == TCHAR('=')))
+					{
+						if (OutCommandline.Len() != 0)
+						{
+							OutCommandline.AppendChar(TCHAR(' '));
+						}
+						OutCommandline.Append(NextToken);
+						break;
+					}
+				}
+			}
+		}
+	}
 }
 
 /** 

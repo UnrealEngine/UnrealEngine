@@ -595,11 +595,17 @@ FString FLauncherWorker::CreateUATCommand( const ILauncherProfileRef& InProfile,
 	}
 
 	FString AdditionalCommandLine;
-	FString AddCmdLine = FString::Printf(TEXT("%s%s %s %s"),
+	TStringBuilder<64> InheritableGameOptions;
+	ECommandLineArgumentFlags CommandLineContextFlags = ECommandLineArgumentFlags::ClientContext | ECommandLineArgumentFlags::ServerContext;
+	FCommandLine::BuildSubprocessCommandLine(CommandLineContextFlags, InheritableGameOptions);
+	FString EscapedInheritableGameOptions(InheritableGameOptions);
+	EscapedInheritableGameOptions.ReplaceInline(TEXT("\""), TEXT("\\\""));
+	FString AddCmdLine = FString::Printf(TEXT("%s%s %s %s%s"),
 		*SessionCommands,
 		*RoleCommands,
 		*LocalizationCommands,
-		*InProfile->GetAdditionalCommandLineParameters());
+		*InProfile->GetAdditionalCommandLineParameters(),
+		*EscapedInheritableGameOptions);
 	if (!AddCmdLine.TrimStartAndEnd().IsEmpty()) // don't bother with -addcmdline if it's empty
 	{
 		AdditionalCommandLine = FString::Printf(TEXT(" -addcmdline=\"%s\""), *AddCmdLine);
@@ -675,13 +681,26 @@ FString FLauncherWorker::CreateUATCommand( const ILauncherProfileRef& InProfile,
 				UATCommand += TEXT(" -encryptinifiles");
 			}
 
+			TStringBuilder<64> InheritableCookOptions;
+			FCommandLine::BuildSubprocessCommandLine(ECommandLineArgumentFlags::CommandletContext, InheritableCookOptions);
 			FString AdditionalOptions = InProfile->GetCookOptions();
-			if (!AdditionalOptions.IsEmpty())
+			if (!AdditionalOptions.IsEmpty() || (InheritableCookOptions.Len() > 0))
 			{
 				UATCommand += TEXT(" -additionalcookeroptions=\"");
 
 				// Escape any quotes in the argument list
 				UATCommand += AdditionalOptions.Replace(TEXT("\""), TEXT("\\\""));
+
+				if (InheritableCookOptions.Len() > 0)
+				{
+					if (!AdditionalOptions.IsEmpty())
+					{
+						UATCommand += TEXT(" ");
+					}
+					FString EscapedInheritableCookOptions(InheritableCookOptions);
+					EscapedInheritableCookOptions.ReplaceInline(TEXT("\""), TEXT("\\\""));
+					UATCommand += EscapedInheritableCookOptions;
+				}
 
 				// If the additional options ends with a slash, make sure we don't escape the quote
 				if (UATCommand.EndsWith("\\"))
@@ -819,6 +838,37 @@ FString FLauncherWorker::CreateUATCommand( const ILauncherProfileRef& InProfile,
 			if (InProfile->IsImportingZenSnapshot())
 			{
 				UATCommand += TEXT(" -snapshot");
+			}
+
+			TStringBuilder<64> InheritableCookOptions;
+			FCommandLine::BuildSubprocessCommandLine(ECommandLineArgumentFlags::CommandletContext, InheritableCookOptions);
+
+			FString AdditionalOptions = InProfile->GetCookOptions();
+			if (!AdditionalOptions.IsEmpty() || (InheritableCookOptions.Len() > 0))
+			{
+				UATCommand += TEXT(" -additionalcookeroptions=\"");
+
+				// Escape any quotes in the argument list
+				UATCommand += AdditionalOptions.Replace(TEXT("\""), TEXT("\\\""));
+
+				if (InheritableCookOptions.Len() > 0)
+				{
+					if (!AdditionalOptions.IsEmpty())
+					{
+						UATCommand += TEXT(" ");
+					}
+					FString EscapedInheritableCookOptions(InheritableCookOptions);
+					EscapedInheritableCookOptions.ReplaceInline(TEXT("\""), TEXT("\\\""));
+					UATCommand += EscapedInheritableCookOptions;
+				}
+
+				// If the additional options ends with a slash, make sure we don't escape the quote
+				if (UATCommand.EndsWith("\\"))
+				{
+					UATCommand += TEXT("\\");
+				}
+
+				UATCommand += TEXT("\"");
 			}
 
 			if (FDerivedDataCacheInterface* DDC = GetDerivedDataCache())

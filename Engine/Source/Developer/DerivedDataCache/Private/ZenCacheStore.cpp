@@ -2031,6 +2031,10 @@ void FZenCacheStore::GetChunks(
 
 void FZenCacheStoreParams::Parse(const TCHAR* NodeName, const TCHAR* Config)
 {
+	auto RegisterInheritedCommandlineArg = [](const FStringView ArgName)
+	{
+		FCommandLine::RegisterArgument(ArgName, ECommandLineArgumentFlags::EditorContext | ECommandLineArgumentFlags::CommandletContext | ECommandLineArgumentFlags::Inherit);
+	};
 	Name = NodeName;
 
 	if (FString ServerId; FParse::Value(Config, TEXT("ServerID="), ServerId))
@@ -2064,6 +2068,7 @@ void FZenCacheStoreParams::Parse(const TCHAR* NodeName, const TCHAR* Config)
 	{
 		if (FParse::Value(FCommandLine::Get(), *(OverrideName + TEXT("=")), Host))
 		{
+			RegisterInheritedCommandlineArg(OverrideName);
 			UE_LOG(LogDerivedDataCache, Log, TEXT("%s: Found command line override for Host %s=%s"), NodeName, *OverrideName, *Host);
 		}
 	}

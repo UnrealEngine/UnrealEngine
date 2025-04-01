@@ -180,11 +180,11 @@ bool FSandboxPlatformFile::Initialize(IPlatformFile* Inner, const TCHAR* CmdLine
 		{
 			if (InjectedTargetDirectory.Len())
 			{
-				FCommandLine::AddToSubprocessCommandline(*FString::Printf(TEXT("-InjectedSandbox=%s;%s"), *InjectedSourceDirectory, *InjectedTargetDirectory));
+				FCommandLine::AddToSubprocessCommandLine(*FString::Printf(TEXT("-InjectedSandbox=%s;%s"), *InjectedSourceDirectory, *InjectedTargetDirectory), ECommandLineArgumentFlags::AllContexts);
 			}
 			else
 			{
-				FCommandLine::AddToSubprocessCommandline(*FString::Printf(TEXT("-Sandbox=%s"), *SandboxDirectory));
+				FCommandLine::AddToSubprocessCommandLine(*FString::Printf(TEXT("-Sandbox=%s"), *SandboxDirectory), ECommandLineArgumentFlags::AllContexts);
 			}
 		}
 	}

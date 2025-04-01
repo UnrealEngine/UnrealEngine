@@ -1593,7 +1593,9 @@ FProcHandle FShaderCompilingManager::LaunchWorker(const FString& WorkingDirector
 			WorkerParameters += FString(TEXT(" -core "));
 		}
 	}
-	WorkerParameters += FCommandLine::GetSubprocessCommandline();
+	TStringBuilder<64> SubprocessCommandLine;
+	FCommandLine::BuildSubprocessCommandLine(ECommandLineArgumentFlags::ProgramContext, SubprocessCommandLine);
+	WorkerParameters += SubprocessCommandLine;
 
 #if USE_SHADER_COMPILER_WORKER_TRACE
 	// When doing utrace functionality we can't run with -nothreading, since it won't create the utrace thread to send events.

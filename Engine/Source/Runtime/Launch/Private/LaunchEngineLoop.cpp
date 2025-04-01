@@ -6142,7 +6142,7 @@ bool FEngineLoop::AppInit( )
 	{
 		GIsBuildMachine = true;
 		// propagate to subprocesses, especially because some - like ShaderCompileWorker - use DDC, for which this switch matters
-		FCommandLine::AddToSubprocessCommandline(TEXT(" -buildmachine"));
+		FCommandLine::AddToSubprocessCommandLine(TEXT(" -buildmachine"), ECommandLineArgumentFlags::AllContexts);
 	}
 #endif // !UE_BUILD_SHIPPING
 
