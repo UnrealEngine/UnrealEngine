@@ -771,7 +771,6 @@ private:
 	/** Handler for column view widget creation */
 	TSharedRef<ITableRow> MakeColumnViewWidget(TSharedPtr<FAssetViewItem> AssetItem, const TSharedRef<STableViewBase>& OwnerTable);
 
-
 	/** Handler for when any asset item widget gets destroyed */
 	void AssetItemWidgetDestroyed(const TSharedPtr<FAssetViewItem>& Item);
 	
@@ -864,7 +863,10 @@ private:
 
 	/** Gets the scaled item height for the list view */
 	float GetListViewItemHeight() const;
-	
+
+	/** Gets the padding for the list view rows */
+	FMargin GetListViewItemPadding() const;
+
 	/** Gets the final scaled item height for the tile view */
 	float GetTileViewItemHeight() const;
 
@@ -1144,6 +1146,7 @@ private:
 	int32 ListViewThumbnailResolution;
 	int32 ListViewThumbnailSize;
 	int32 ListViewThumbnailPadding;
+	float ListViewItemHeight;
 	int32 TileViewThumbnailResolution;
 	int32 TileViewThumbnailSize;
 	int32 TileViewThumbnailPadding;

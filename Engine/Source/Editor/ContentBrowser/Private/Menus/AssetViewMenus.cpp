@@ -110,7 +110,7 @@ FDelayedAutoRegisterHelper SAssetView::AssetViewOptionsMenuRegistration(
 
 						ViewTypeSection.AddMenuEntry(
 							"TileView",
-							LOCTEXT("TileViewOption", "Tiles"),
+							LOCTEXT("TileViewOption", "Grid"),
 							LOCTEXT("TileViewOptionToolTip", "View assets as tiles in a grid."),
 							FSlateIcon(),
 							FUIAction(
@@ -134,18 +134,21 @@ FDelayedAutoRegisterHelper SAssetView::AssetViewOptionsMenuRegistration(
 							EUserInterfaceActionType::RadioButton
 						);
 
-						ViewTypeSection.AddMenuEntry(
-							"ColumnView",
-							LOCTEXT("ColumnViewOption", "Columns"),
-							LOCTEXT("ColumnViewOptionToolTip", "View assets in a list with columns of details."),
-							FSlateIcon(),
-							FUIAction(
-								FExecuteAction::CreateSP(AssetView, &SAssetView::SetCurrentViewTypeFromMenu, EAssetViewType::Column),
-								FCanExecuteAction(),
-								FIsActionChecked::CreateSP(AssetView, &SAssetView::IsCurrentViewType, EAssetViewType::Column)
-							),
-							EUserInterfaceActionType::RadioButton
-						);
+						if (!UE::Editor::ContentBrowser::IsNewStyleEnabled())
+						{
+							ViewTypeSection.AddMenuEntry(
+								"ColumnView",
+								LOCTEXT("ColumnViewOption", "Columns"),
+								LOCTEXT("ColumnViewOptionToolTip", "View assets in a list with columns of details."),
+								FSlateIcon(),
+								FUIAction(
+									FExecuteAction::CreateSP(AssetView, &SAssetView::SetCurrentViewTypeFromMenu, EAssetViewType::Column),
+									FCanExecuteAction(),
+									FIsActionChecked::CreateSP(AssetView, &SAssetView::IsCurrentViewType, EAssetViewType::Column)
+								),
+								EUserInterfaceActionType::RadioButton
+							);
+						}
 
 						const FText CustomViewLabel = AssetView->ViewExtender
 							? AssetView->ViewExtender->GetViewDisplayName()
@@ -263,8 +266,8 @@ FDelayedAutoRegisterHelper SAssetView::AssetViewOptionsMenuRegistration(
 
 						ThumbnailSection.AddEntry(FToolMenuEntry::InitSubMenu(
 							"ThumbnailSize",
-							LOCTEXT("ThumbnailSize", "Thumbnail Size"),
-							LOCTEXT("ThumbnailSizeToolTip", "Adjust the size of thumbnails."),
+							FToolUIActionChoice(),
+							Private::GetThumbnailSizeWidget(),
 							FNewToolMenuDelegate::CreateLambda(CreateThumbnailSizeSubMenu)
 						));
 

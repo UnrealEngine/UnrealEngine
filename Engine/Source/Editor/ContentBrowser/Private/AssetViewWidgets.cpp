@@ -88,6 +88,7 @@
 #include "Widgets/SNullWidget.h"
 #include "Widgets/SOverlay.h"
 #include "Widgets/SToolTip.h"
+#include "Widgets/Layout/SWidgetSwitcher.h"
 #include "Widgets/Text/SInlineEditableTextBlock.h"
 
 class FDragDropEvent;
@@ -128,18 +129,18 @@ bool IsTopLevelFolder(const FName InFolderPath)
 // FAssetViewModeUtils
 ///////////////////////////////
 
-TSharedRef<SWidget> FAssetViewItemHelper::CreateListItemContents(SAssetListItem* const InListItem, const TSharedRef<SWidget>& InThumbnail, FName& OutItemShadowBorder)
+TSharedRef<SWidget> FAssetViewItemHelper::CreateListItemContents(SAssetListItem* const InListItem, const TSharedRef<SWidget>& InThumbnail, FName& OutItemShadowBorder, const FMargin& InFolderOverlayPadding)
 {
-	return CreateListTileItemContents(InListItem, InThumbnail, OutItemShadowBorder);
+	return CreateListTileItemContents(InListItem, InThumbnail, OutItemShadowBorder, InFolderOverlayPadding);
 }
 
-TSharedRef<SWidget> FAssetViewItemHelper::CreateTileItemContents(SAssetTileItem* const InTileItem, const TSharedRef<SWidget>& InThumbnail, FName& OutItemShadowBorder)
+TSharedRef<SWidget> FAssetViewItemHelper::CreateTileItemContents(SAssetTileItem* const InTileItem, const TSharedRef<SWidget>& InThumbnail, FName& OutItemShadowBorder, const FMargin& InFolderOverlayPadding)
 {
-	return CreateListTileItemContents(InTileItem, InThumbnail, OutItemShadowBorder);
+	return CreateListTileItemContents(InTileItem, InThumbnail, OutItemShadowBorder, InFolderOverlayPadding);
 }
 
 template <typename T>
-TSharedRef<SWidget> FAssetViewItemHelper::CreateListTileItemContents(T* const InTileOrListItem, const TSharedRef<SWidget>& InThumbnail, FName& OutItemShadowBorder)
+TSharedRef<SWidget> FAssetViewItemHelper::CreateListTileItemContents(T* const InTileOrListItem, const TSharedRef<SWidget>& InThumbnail, FName& OutItemShadowBorder, const FMargin& InFolderOverlayPadding)
 {
 	TSharedRef<SOverlay> ItemContentsOverlay = SNew(SOverlay);
 
@@ -168,7 +169,7 @@ TSharedRef<SWidget> FAssetViewItemHelper::CreateListTileItemContents(T* const In
 		// Folder base
 		// clang-format off
 		ItemContentsOverlay->AddSlot()
-		.Padding(FMargin(5))
+		.Padding(InFolderOverlayPadding)
 		[
 			SNew(SBorder)
 			.BorderImage(DropShadowImage)
@@ -1840,8 +1841,8 @@ void SAssetListItem::Construct( const FArguments& InArgs )
 	ItemHeight = InArgs._ItemHeight;
 	IsSelectedExclusively = InArgs._IsSelectedExclusively;
 	HighlightText = InArgs._HighlightText;
-
 	ThumbnailPadding = InArgs._ThumbnailPadding;
+	CurrentThumbnailSize = InArgs._CurrentThumbnailSize;
 
 	if ( AssetItem.IsValid() && AssetThumbnail.IsValid() )
 	{
@@ -1853,6 +1854,14 @@ void SAssetListItem::Construct( const FArguments& InArgs )
 		ThumbnailConfig.ThumbnailLabel = InArgs._ThumbnailLabel;
 		ThumbnailConfig.HighlightedText = InArgs._HighlightText;
 		ThumbnailConfig.HintColorAndOpacity = InArgs._ThumbnailHintColorAndOpacity;
+
+		if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
+		{
+			ThumbnailConfig.GenericThumbnailSize = MakeAttributeSP(this, &SAssetListItem::GetGenericThumbnailSize);
+			ThumbnailConfig.AssetSystemInfoProvider = MakeShared<FAssetSystemContentBrowserInfoProvider>(AssetItem);
+			ThumbnailConfig.bAllowAssetStatusThumbnailOverlay = true;
+			ThumbnailConfig.bShowAssetChip = true;
+		}
 
 		if(!AssetItem->GetItem().IsSupported())
 		{
@@ -1874,6 +1883,15 @@ void SAssetListItem::Construct( const FArguments& InArgs )
 		}
 
 		ThumbnailWidget = AssetThumbnail->MakeThumbnailWidget(ThumbnailConfig);
+
+		if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
+		{
+			// Use the same tooltip as the Thumbnail
+			if (const TSharedPtr<IToolTip>& ThumbnailTooltip = ThumbnailWidget->GetToolTip())
+			{
+				SetToolTip(ThumbnailTooltip);
+			}
+		}
 	}
 	else
 	{
@@ -1886,9 +1904,9 @@ void SAssetListItem::OnAssetDataChanged()
 {
 	SAssetViewItem::OnAssetDataChanged();
 
-	if (ClassTextWidget.IsValid())
+	if (PathTextWidget.IsValid())
 	{
-		ClassTextWidget->SetText(GetAssetClassText());
+		PathTextWidget->SetText(GetAssetPathText());
 	}
 
 	if (AssetThumbnail)
@@ -1937,11 +1955,61 @@ FSlateColor SAssetListItem::GetColumnTextColor(FIsSelected InIsSelected) const
 	return FSlateColor::UseForeground();
 }
 
-TSharedRef<SWidget> SAssetListItem::GenerateWidgetForColumn( const FName& ColumnName, FIsSelected InIsSelected )
+FText SAssetListItem::GetAssetPathText() const
 {
+	return AssetItem
+		? FText::AsCultureInvariant(AssetItem->GetItem().GetVirtualPath().ToString())
+		: FText();
+}
+
+FText SAssetListItem::GetAssetTagText(FName InTag) const
+{
+	if (AssetItem)
+	{
+		// Check custom type
+		{
+			FText TagText;
+			if (AssetItem->GetCustomColumnDisplayValue(InTag, TagText))
+			{
+				return TagText;
+			}
+		}
+
+		// Check display tags
+		{
+			const FTagDisplayItem* FoundTagItem = CachedDisplayTags.FindByPredicate([InTag](const FTagDisplayItem& TagItem)
+			{
+				return TagItem.TagKey == InTag;
+			});
+			
+			if (FoundTagItem)
+			{
+				return FoundTagItem->DisplayValue;
+			}
+		}
+
+	}
+	
+	return FText();
+}
+
+int32 SAssetListItem::GetWidgetSwitcherIndex() const
+{
+	return CurrentThumbnailSize.IsSet() && CurrentThumbnailSize.Get() >= EThumbnailSize::Large ? 1 : 0;
+}
+
+TSharedRef<SWidget> SAssetListItem::GenerateWidgetForColumn(const FName& ColumnName, FIsSelected InIsSelected)
+{
+	if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
+	{
+		return GenerateWidgetForColumnNewStyle(ColumnName, InIsSelected);
+	}
+
 	TSharedPtr<SWidget> Content;
 
-	if ( ColumnName == "Name" )
+	using namespace UE::ContentBrowser::Private;
+
+	if (ColumnName == "Name")
 	{
 		FName ItemShadowBorderName;
 		TSharedRef<SWidget> ItemContents = FAssetViewItemHelper::CreateListItemContents(this, ThumbnailWidget.ToSharedRef(), ItemShadowBorderName);
@@ -1979,7 +2047,7 @@ TSharedRef<SWidget> SAssetListItem::GenerateWidgetForColumn( const FName& Column
 				.Padding(0, 1)
 				[
 					SAssignNew(InlineRenameWidget, SInlineEditableTextBlock)
-					.Font(UE::ContentBrowser::Private::FContentBrowserStyle::Get().GetFontStyle("ContentBrowser.AssetTileViewNameFont"))
+					.Font(FContentBrowserStyle::Get().GetFontStyle("ContentBrowser.AssetTileViewNameFont"))
 					.Text( GetNameText() )
 					.OnBeginTextEdit(this, &SAssetListItem::HandleBeginNameChange)
 					.OnTextCommitted(this, &SAssetListItem::HandleNameCommitted)
@@ -1996,7 +2064,7 @@ TSharedRef<SWidget> SAssetListItem::GenerateWidgetForColumn( const FName& Column
 				[
 					// Class
 					SAssignNew(ClassTextWidget, STextBlock)
-					.Font(UE::ContentBrowser::Private::FContentBrowserStyle::Get().GetFontStyle("ContentBrowser.AssetListViewClassFont"))
+					.Font(FContentBrowserStyle::Get().GetFontStyle("ContentBrowser.AssetListViewClassFont"))
 					.Text(GetAssetClassText())
 					.HighlightText(HighlightText)
 					.ColorAndOpacity(this, &SAssetListItem::GetColumnTextColor, InIsSelected)
@@ -2023,6 +2091,161 @@ TSharedRef<SWidget> SAssetListItem::GenerateWidgetForColumn( const FName& Column
 			];
 	}
 	
+	HandleSourceControlStateChanged();
+
+	return Content.ToSharedRef();
+}
+
+int32 SAssetListItem::GetGenericThumbnailSize() const
+{
+	const int32 ThumbnailSizeIdx = (int32)CurrentThumbnailSize.Get();
+	if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
+	{
+		static int32 GenericThumbnailSizes[(int32)EThumbnailSize::MAX] = { 22, 24, 32, 48, 64, 80 };
+		return GenericThumbnailSizes[ThumbnailSizeIdx];
+	}
+	else
+	{
+		static int32 GenericThumbnailSizes[(int32)EThumbnailSize::MAX] = { 24, 32, 64, 128, 160, 200 };
+		return GenericThumbnailSizes[ThumbnailSizeIdx];
+	}
+}
+
+TSharedRef<SWidget> SAssetListItem::GenerateWidgetForColumnNewStyle(const FName& ColumnName, FIsSelected InIsSelected)
+{
+	TSharedPtr<SWidget> Content;
+
+	if (ColumnName == "Name")
+	{
+		FName ItemShadowBorderName;
+		TSharedRef<SWidget> ItemContents = FAssetViewItemHelper::CreateListItemContents(this, ThumbnailWidget.ToSharedRef(), ItemShadowBorderName);
+
+		const FSlateBrush* IconBrush;
+		if (IsFolder())
+		{
+			if (ContentBrowserUtils::IsItemDeveloperContent(AssetItem->GetItem()))
+			{
+				IconBrush = UE::ContentBrowser::Private::FContentBrowserStyle::Get().GetBrush("ContentBrowser.ColumnViewDeveloperFolderIcon");
+			}
+			else
+			{
+				IconBrush = UE::ContentBrowser::Private::FContentBrowserStyle::Get().GetBrush("ContentBrowser.ColumnViewFolderIcon");
+			}
+		}
+		else
+		{
+			if (!AssetItem->GetItem().IsSupported()) 
+			{
+				IconBrush = FAppStyle::GetBrush("Icons.WarningWithColor");
+			}
+			else
+			{
+				IconBrush = UE::ContentBrowser::Private::FContentBrowserStyle::Get().GetBrush("ContentBrowser.FileImage");
+			}
+		}
+
+		Content = SNew(SBorder)
+		.BorderImage(this, &SAssetViewItem::GetBorderImage)
+		.Padding(0.f)
+		.AddMetaData<FTagMetaData>(FTagMetaData(AssetItem->GetItem().GetVirtualPath()))
+		[
+			SNew(SHorizontalBox)
+
+			// Viewport
+			+SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			[
+				SNew( SBox )
+				.WidthOverride( this, &SAssetListItem::GetThumbnailBoxSize )
+				.HeightOverride( this, &SAssetListItem::GetThumbnailBoxSize )
+				[
+					SNew(SWidgetSwitcher)
+					.WidgetIndex(this, &SAssetListItem::GetWidgetSwitcherIndex)
+
+					+ SWidgetSwitcher::Slot()
+					.VAlign(VAlign_Fill)
+					.HAlign(HAlign_Fill)
+					[
+						SNew(SImage)
+						.Image(IconBrush)
+						.ColorAndOpacity(this, &SAssetViewItem::GetAssetColor)
+					]
+
+					+ SWidgetSwitcher::Slot()
+					.VAlign(VAlign_Fill)
+					.HAlign(HAlign_Fill)
+					[
+						ItemContents
+					]
+				]
+			]
+
+			+SHorizontalBox::Slot()
+			.AutoWidth()
+			.Padding(6, 0, 0, 0)
+			.VAlign(VAlign_Center)
+			[
+				SAssignNew(InlineRenameWidget, SInlineEditableTextBlock)
+				.Font(UE::ContentBrowser::Private::FContentBrowserStyle::Get().GetFontStyle("ContentBrowser.AssetTileViewNameFont"))
+				.Text( GetNameText() )
+				.OnBeginTextEdit(this, &SAssetListItem::HandleBeginNameChange)
+				.OnTextCommitted(this, &SAssetListItem::HandleNameCommitted)
+				.OnVerifyTextChanged(this, &SAssetListItem::HandleVerifyNameChanged)
+				.HighlightText(HighlightText)
+				.IsSelected(IsSelectedExclusively)
+				.IsReadOnly(this, &SAssetListItem::IsNameReadOnly)
+				.ColorAndOpacity(this, &SAssetListItem::GetColumnTextColor, InIsSelected)
+			]
+		];
+
+		if(AssetItem.IsValid())
+		{
+			AssetItem->OnRenameRequested().BindSP(InlineRenameWidget.Get(), &SInlineEditableTextBlock::EnterEditingMode);
+			AssetItem->OnRenameCanceled().BindSP(InlineRenameWidget.Get(), &SInlineEditableTextBlock::ExitEditingMode);
+		}
+
+	}
+	else if (ColumnName == "RevisionControl")
+	{
+		Content = SNew(SBox)
+			.WidthOverride(16.0f)
+			.HeightOverride(16.0f)
+			.VAlign(VAlign_Center)
+			.HAlign(HAlign_Center)
+			[
+				GenerateSourceControlIconWidget()
+			];
+	}
+	else if (ColumnName == "Class")
+	{
+		Content = SNew(SBox)
+			.VAlign(VAlign_Center)
+			[
+				SAssignNew(ClassTextWidget, STextBlock)
+				.Text(GetAssetClassText())
+				.HighlightText(HighlightText)
+			];
+	}
+	else if (ColumnName == "Path")
+	{
+		Content =  SNew(SBox)
+			.VAlign(VAlign_Center)
+			[
+				SAssignNew(PathTextWidget, STextBlock)
+				.Text(GetAssetPathText())
+				.HighlightText(HighlightText)
+			];
+	}
+	else
+	{
+		Content =  SNew(SBox)
+			.VAlign(VAlign_Center)
+			[
+				SNew(STextBlock)
+				.Text(TAttribute<FText>::Create(TAttribute<FText>::FGetter::CreateSP(this, &SAssetListItem::GetAssetTagText, ColumnName)))
+			];
+	}
 	HandleSourceControlStateChanged();
 
 	return Content.ToSharedRef();
@@ -2147,7 +2370,7 @@ void SAssetTileItem::Construct( const FArguments& InArgs )
 	}
 
 	FName ItemShadowBorderName;
-	TSharedRef<SWidget> ItemContents = FAssetViewItemHelper::CreateTileItemContents(this, Thumbnail.ToSharedRef(), ItemShadowBorderName);
+	TSharedRef<SWidget> ItemContents = FAssetViewItemHelper::CreateTileItemContents(this, Thumbnail.ToSharedRef(), ItemShadowBorderName, FMargin(5.f));
 
 	if (bShowType)
 	{
