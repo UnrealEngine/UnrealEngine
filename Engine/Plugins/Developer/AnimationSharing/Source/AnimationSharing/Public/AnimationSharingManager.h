@@ -271,9 +271,8 @@ struct FPerActorData
 	FUpdateActorHandle UpdateActorHandleDelegate;	
 };
 
-
 UCLASS()
-class UAnimSharingInstance : public UObject
+class ANIMATIONSHARING_API UAnimSharingInstance : public UObject
 {
 	GENERATED_BODY()
 
@@ -388,7 +387,7 @@ public:
 	void SetPermutationSlaveComponent(uint8 StateIndex, uint32 ActorIndex, uint32 PermutationIndex) { SetPermutationFollowerComponent(StateIndex, ActorIndex, PermutationIndex); }
 	
 	/** Determines a permutation index for the given actor and state */
-	uint32 DeterminePermutationIndex(uint32 ActorIndex, uint8 State) const;
+	virtual uint32 DeterminePermutationIndex(uint32 ActorIndex, uint8 State) const;
 
 	/** Marks the component as either used/not-used, this is used to disable ticking of components which are not in use*/
 	void SetComponentUsage(bool bUsage, uint8 StateIndex, uint32 ComponentIndex);
@@ -454,6 +453,14 @@ public:
 
 	/** Holds the current frame world time */
 	float WorldTime;
+
+private:
+
+#if UE_BUILD_DEVELOPMENT
+	void GetAnimAssetNameAndData(const uint32 StateIdx, const uint32 CompIdx, FString& AnimAssetName, float& AnimTime, float& AnimLength) const;
+	FString GetDebugStateString(uint8 State, const uint32 CompIdx, uint32 OnDemandInstanceIndex) const;
+#endif // #if UE_BUILD_DEVELOPMENT
+
 };
 
 USTRUCT()
@@ -555,6 +562,8 @@ protected:
 	
 	/** Populates all data required for a Skeleton setup */
 	void SetupPerSkeletonData(const FPerSkeletonAnimationSharingSetup& SkeletonSetup);
+
+	virtual UAnimSharingInstance* CreateAnimSharingInstance();
 
 	/** Dealing with Actor data and handles */
 	uint32 CreateActorHandle(uint8 SkeletonIndex, uint32 ActorIndex) const;

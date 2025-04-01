@@ -37,6 +37,12 @@ public:
 
 	/** Creates an animation sharing manager for the given UWorld (must be a Game World) */
 	static bool CreateAnimationSharingManager(UWorld* InWorld, const UAnimationSharingSetup* Setup);
+	
+	/** Creates an animation sharing manager for the given UWorld (must be a Game World) - with 
+		custom func that is responsible for creation and initialisation */
+	using FCreateAnimationSharingManagerFunc = TFunction<UAnimationSharingManager*(UWorld* InWorld)>;
+	static bool CreateAnimationSharingManager(UWorld* InWorld, FCreateAnimationSharingManagerFunc CreateAnimationSharingManagerFunc);
+
 private:	
 	static void OnWorldCleanup(UWorld* World, bool bSessionEnded, bool bCleanupResources);
 	static TMap<const UWorld*, TObjectPtr<UAnimationSharingManager>> WorldAnimSharingManagers;

@@ -31,13 +31,22 @@ void FAnimSharingModule::AddReferencedObjects(FReferenceCollector& Collector)
 
 bool FAnimSharingModule::CreateAnimationSharingManager(UWorld* InWorld, const UAnimationSharingSetup* Setup)
 {
-	if (InWorld && InWorld->IsGameWorld() && Setup && UAnimationSharingManager::AnimationSharingEnabled() && !WorldAnimSharingManagers.Contains(InWorld))
+	return CreateAnimationSharingManager(InWorld, [Setup] (UWorld* InWorld)
+		{
+			UAnimationSharingManager* Manager = NewObject<UAnimationSharingManager>(InWorld);
+			Manager->Initialise(Setup);
+			return Manager;
+		} 
+	);
+}
+
+bool FAnimSharingModule::CreateAnimationSharingManager(UWorld* InWorld, FCreateAnimationSharingManagerFunc CreateAnimationSharingManagerFunc)
+{
+	if (InWorld && InWorld->IsGameWorld() && CreateAnimationSharingManagerFunc && UAnimationSharingManager::AnimationSharingEnabled() && !WorldAnimSharingManagers.Contains(InWorld))
 	{
 		UE_SCOPED_ENGINE_ACTIVITY(TEXT("Initializing Animation Sharing"));
-		UAnimationSharingManager* Manager = NewObject<UAnimationSharingManager>(InWorld);
-		Manager->Initialise(Setup);
-		WorldAnimSharingManagers.Add(InWorld, Manager);
-		
+		UAnimationSharingManager* Manager = CreateAnimationSharingManagerFunc(InWorld);
+		WorldAnimSharingManagers.Add(InWorld, Manager);	
 		OnAnimationSharingManagerCreated.Broadcast(Manager, InWorld);
 
 		return true;
