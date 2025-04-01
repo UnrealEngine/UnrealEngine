@@ -546,9 +546,14 @@ void SGraphNode::SetOwner( const TSharedRef<SGraphPanel>& OwnerPanel )
 	GraphNode->DEPRECATED_NodeWidget = SharedThis(this);
 
 	/*Once we have an owner, and if hide Unused pins is enabled, we need to remake our pins to drop the hidden ones*/
-	if(OwnerGraphPanelPtr.Pin()->GetPinVisibility() != SGraphEditor::Pin_Show 
+	const bool bNeedToHideUnusedPins = OwnerGraphPanelPtr.Pin()->GetPinVisibility() != SGraphEditor::Pin_Show 
 		&& LeftNodeBox.IsValid()
-		&& RightNodeBox.IsValid())
+		&& RightNodeBox.IsValid();
+
+	//If there is node factory, we need to remake pins.
+	const TSharedPtr<FGraphNodeFactory> NodeFactory = OwnerGraphPanelPtr.Pin()->GetNodeFactory();
+
+	if(bNeedToHideUnusedPins || NodeFactory.IsValid())
 	{
 		this->LeftNodeBox->ClearChildren();
 		this->RightNodeBox->ClearChildren();
@@ -1258,6 +1263,15 @@ void SGraphNode::CreatePinWidgets()
 
 TSharedPtr<SGraphPin> SGraphNode::CreatePinWidget(UEdGraphPin* Pin) const
 {
+	if(OwnerGraphPanelPtr.IsValid())
+	{
+		const TSharedPtr<FGraphNodeFactory> NodeFactory = OwnerGraphPanelPtr.Pin()->GetNodeFactory();
+		if(NodeFactory.IsValid())
+		{
+			return NodeFactory->CreatePinWidget(Pin);	
+		}
+	}
+	
 	return FNodeFactory::CreatePinWidget(Pin);
 }
 

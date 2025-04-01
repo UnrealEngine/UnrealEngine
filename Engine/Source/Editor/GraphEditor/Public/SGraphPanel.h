@@ -227,6 +227,9 @@ public:
 	/** Sets the current widget factory. */
 	void SetNodeFactory(const TSharedRef<class FGraphNodeFactory>& NewNodeFactory);
 
+	/** Gets the current widget factory. */
+	TSharedPtr<class FGraphNodeFactory> GetNodeFactory() const;
+
 protected:
 
 	void NotifyGraphChanged ( const struct FEdGraphEditAction& InAction);

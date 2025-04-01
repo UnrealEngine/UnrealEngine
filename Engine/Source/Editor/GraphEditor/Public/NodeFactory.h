@@ -40,7 +40,11 @@ public:
 	/** Create a widget for the supplied node */
 	virtual TSharedPtr<SGraphNode> CreateNodeWidget(UEdGraphNode* InNode);
 
-	/** Create a widget for the supplied pin */
+	/**
+	 * Create a widget for the supplied pin
+	 * It would be possible to need to update the pins of nodes that existed before setting the factory.
+	 * If so, use UEdGraph::NotifyGraphChanged() to refresh pins after setting the factory for SGraphEditor or SGraphPanel.
+	 */
 	virtual TSharedPtr<SGraphPin> CreatePinWidget(UEdGraphPin* InPin);
 
 	/** Create a pin connection factory for the supplied schema */

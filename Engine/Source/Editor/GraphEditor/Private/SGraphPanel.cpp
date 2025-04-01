@@ -2672,3 +2672,8 @@ void SGraphPanel::SetNodeFactory(const TSharedRef<class FGraphNodeFactory>& NewN
 {
 	NodeFactory = NewNodeFactory;
 }
+
+TSharedPtr<FGraphNodeFactory> SGraphPanel::GetNodeFactory() const
+{
+	return NodeFactory;
+}
