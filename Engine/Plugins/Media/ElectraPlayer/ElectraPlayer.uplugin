@@ -18,8 +18,7 @@
     {
       "Name": "ElectraPlayerPluginHandler",
       "Type": "RuntimeNoCommandlet",
-      "LoadingPhase": "PreLoadingScreen",
-      "TargetDenyList": [ "Server" ]
+      "LoadingPhase": "PreLoadingScreen"
     },
     {
       "Name": "ElectraPlayerRuntime",
