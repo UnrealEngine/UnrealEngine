@@ -48,7 +48,7 @@ namespace UE::NaniteDisplacedMesh::Private
 
 	
 	static TAutoConsoleVariable<bool> CVarNaniteDisplacedMeshEstimate(
-		TEXT("r.CookMemory.NaniteDisplacedMeshEstimate"), true,
+		TEXT("r.CookMemory.NaniteDisplacedMeshEstimate"), false,
 		TEXT("Enable memory estimates for nanite displaced mesh asset cooks"),
 		ECVF_ReadOnly
 	); 
