@@ -13,38 +13,8 @@
 #include "OnDemandHttpClient.h"
 #include "Statistics.h"
 
-namespace UE::IoStore
-{
-
-////////////////////////////////////////
-// START EXTERN CVARS
-////////////////////////////////////////
-
-extern int32 GIasHttpHealthCheckWaitTime;
-extern int32 GOnDemandBackendThreadPriorityIndex;
-extern int32 GIasHttpTimeOutMs;
-extern int32 GIasHttpConnectionCount;
-extern int32 GIasHttpRecvBufKiB;
-extern int32 GIasHttpRetryCount;
-extern int32 GIasHttpFailTimeOutMs;
-extern bool GIasHttpAllowChunkedXfer;
-extern int32 GIasHttpConcurrentRequests;
-extern int32 GIasHttpRateLimitKiBPerSecond;
-extern int32 GIasHttpPollTimeoutMs;
-
-extern UE::Tasks::ETaskPriority GetRequestCompletionTaskPriority();
-
 // TODO - Maybe do LexToString/LexFromString (dupe code in UnrealEngine.cpp ThreadPriorityToString)
-const int32 GREPLACEOnDemandBackendThreadPriorities[5] =
-{
-	EThreadPriority::TPri_Lowest,
-	EThreadPriority::TPri_BelowNormal,
-	EThreadPriority::TPri_SlightlyBelowNormal,
-	EThreadPriority::TPri_Normal,
-	EThreadPriority::TPri_AboveNormal
-};
-
-const TCHAR* LexToString(EThreadPriority Priority)
+static const TCHAR* LexToString(EThreadPriority Priority)
 {
 	switch (Priority)
 	{
@@ -68,6 +38,36 @@ const TCHAR* LexToString(EThreadPriority Priority)
 			break;
 	};
 }
+
+namespace UE::IoStore
+{
+
+////////////////////////////////////////
+// START EXTERN CVARS
+////////////////////////////////////////
+
+extern int32 GIasHttpHealthCheckWaitTime;
+extern int32 GOnDemandBackendThreadPriorityIndex;
+extern int32 GIasHttpTimeOutMs;
+extern int32 GIasHttpConnectionCount;
+extern int32 GIasHttpRecvBufKiB;
+extern int32 GIasHttpRetryCount;
+extern int32 GIasHttpFailTimeOutMs;
+extern bool GIasHttpAllowChunkedXfer;
+extern int32 GIasHttpConcurrentRequests;
+extern int32 GIasHttpRateLimitKiBPerSecond;
+extern int32 GIasHttpPollTimeoutMs;
+
+extern UE::Tasks::ETaskPriority GetRequestCompletionTaskPriority();
+
+const int32 GREPLACEOnDemandBackendThreadPriorities[5] =
+{
+	EThreadPriority::TPri_Lowest,
+	EThreadPriority::TPri_BelowNormal,
+	EThreadPriority::TPri_SlightlyBelowNormal,
+	EThreadPriority::TPri_Normal,
+	EThreadPriority::TPri_AboveNormal
+};
 
 ////////////////////////////////////////
 // END EXTERN CVARS
