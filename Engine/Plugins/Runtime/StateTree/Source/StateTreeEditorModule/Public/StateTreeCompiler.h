@@ -98,6 +98,9 @@ private:
 	TArray<FInstancedStruct> SharedInstanceStructs;
 	
 	FStateTreePropertyBindingCompiler BindingsCompiler;
+
+	/** The Compile function executed. */
+	bool bCompiled = false;
 };
 
 

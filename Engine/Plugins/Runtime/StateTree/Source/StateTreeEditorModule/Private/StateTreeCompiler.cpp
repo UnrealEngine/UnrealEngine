@@ -220,6 +220,13 @@ namespace UE::StateTree::Compiler
 
 bool FStateTreeCompiler::Compile(UStateTree& InStateTree)
 {
+	if (bCompiled)
+	{
+		Log.Reportf(EMessageSeverity::Error, TEXT("Internal error. The compiler has already been executed. Create a new compiler instance."));
+		return false;
+	}
+	bCompiled = true;
+
 	StateTree = &InStateTree;
 	EditorData = Cast<UStateTreeEditorData>(StateTree->EditorData);
 	if (!EditorData)
