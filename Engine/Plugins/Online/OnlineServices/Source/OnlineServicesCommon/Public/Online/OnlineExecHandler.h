@@ -283,6 +283,18 @@ inline bool ParseOnlineExecParams(const TCHAR*& Cmd, FName& Value, IOnlineServic
 	return true;
 }
 
+inline bool ParseOnlineExecParams(const TCHAR*& Cmd, FUtf8String& Value, IOnlineServices* Services = nullptr)
+{
+	FString StringValue;
+	if (!ParseOnlineExecParams(Cmd, StringValue))
+	{
+		return false;
+	}
+
+	Value = StringCast<UTF8CHAR>(*StringValue, StringValue.Len());
+	return true;
+}
+
 inline bool ParseOnlineExecParams(const TCHAR*& Cmd, uint8& Value, IOnlineServices* Services)
 {
 	FString Token;

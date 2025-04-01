@@ -5,6 +5,7 @@
 #include "Online/OnlineMeta.h"
 #include "Containers/Map.h"
 #include "Containers/UnrealString.h"
+#include "Containers/Utf8String.h"
 #include "Internationalization/Text.h"
 #include "Misc/TVariant.h"
 #include "Templates/SharedPointer.h"
@@ -24,6 +25,7 @@ template <typename... Ts> FString ToLogString(const TVariant<Ts...>& Variant);
 template <typename T, ESPMode Mode> FString ToLogString(const TSharedRef<T, Mode>& Ref);
 inline FString ToLogString(const FString& String);
 inline FString ToLogString(const FName& Name);
+inline FString ToLogString(const FUtf8String& Name);
 inline FString ToLogString(const FText& Text);
 inline FString ToLogString(uint8 Value);
 inline FString ToLogString(int8 Value);
@@ -113,6 +115,11 @@ inline FString ToLogString(const FString& String)
 inline FString ToLogString(const FName& Name)
 {
 	return Name.ToString();
+}
+
+inline FString ToLogString(const FUtf8String& String)
+{
+	return FString(StringCast<TCHAR>(*String, String.Len()));
 }
 
 inline FString ToLogString(const FText& Text)
