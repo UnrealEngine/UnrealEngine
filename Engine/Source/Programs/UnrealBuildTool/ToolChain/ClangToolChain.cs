@@ -777,6 +777,19 @@ namespace UnrealBuildTool
 			if (CompileEnvironment.Architecture == UnrealArch.Arm64)
 			{
 				Arguments.Add("-fsigned-char");
+
+				switch (CompileEnvironment.MinArm64CpuTarget)
+				{
+					case Arm64TargetCpuType.Graviton2:
+						Arguments.Add("-march=armv8.2-a+fp16+rcpc+dotprod+crypto");
+						Arguments.Add("-mtune=neoverse-n1");
+						break;
+
+					case Arm64TargetCpuType.Graviton3:
+						Arguments.Add("-mcpu=neoverse-512tvb+bf16+rng+crypto");
+						Arguments.Add("-mtune=neoverse-v1");
+						break;
+				}
 			}
 		}
 

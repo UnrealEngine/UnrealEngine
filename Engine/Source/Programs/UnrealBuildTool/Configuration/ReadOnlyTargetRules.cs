@@ -558,6 +558,8 @@ namespace UnrealBuildTool
 
 		public MinimumCpuArchitectureX64 MinCpuArchX64 => Inner.MinCpuArchX64;
 
+		public Arm64TargetCpuType MinArm64CpuTarget => Inner.MinArm64CpuTarget;
+
 		internal bool bNoManifestChanges => Inner.bNoManifestChanges;
 
 		public string? BuildVersion => Inner.BuildVersion;

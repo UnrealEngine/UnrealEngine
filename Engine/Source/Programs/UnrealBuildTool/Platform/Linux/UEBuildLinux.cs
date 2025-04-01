@@ -198,12 +198,7 @@ namespace UnrealBuildTool
 		public bool IsLTOEnabled(ReadOnlyTargetRules Target)
 		{
 			// Force LTO on if using PGO, or if specified in the target rules.
-			if (Target.bAllowLTCG || Target.bPGOOptimize || Target.bPGOProfile)
-			{
-				return true;
-			}
-
-			return false;
+			return Target.bAllowLTCG || Target.bPGOOptimize || Target.bPGOProfile;
 		}
 
 		public override void ValidateTarget(TargetRules Target)
@@ -672,7 +667,8 @@ namespace UnrealBuildTool
 			{
 				Options |= ClangToolChainOptions.EnableLinkTimeOptimization;
 
-				if (Target.bPreferThinLTO)
+				// Prefer Thin LTO for PGO builds, even if it's not explicitly specified
+				if (Target.bPreferThinLTO || Target.bPGOOptimize || Target.bPGOProfile)
 				{
 					Options |= ClangToolChainOptions.EnableThinLTO;
 				}

@@ -127,9 +127,30 @@ namespace UnrealBuildTool
 		AVX512,
 
 		/// <summary>
-		/// Use the default minimum architecure
+		/// Use the default minimum architecture
 		/// </summary>
 		Default = None,
+	}
+
+	/// <summary>
+	/// Target ARM64 CPU for codegen. This defines different ARM ISA and extension targets
+	/// </summary>
+	public enum Arm64TargetCpuType
+	{
+		/// <summary>
+		/// Default ARMv8.0-A ISA target CPU, supported by every 64 bit ARM CPU
+		/// </summary>
+		Default,
+
+		/// <summary>
+		/// AWS Graviton2 CPU - ARM Neoverse N1 uArch with ARMv8.2-A ISA + FP16 + rcpc + dotprod + crypto extensions
+		/// </summary>
+		Graviton2,
+
+		/// <summary>
+		/// AWS Graviton3 CPU - ARM Neoverse V1 uArch with AMRv8.4-A ISA + SVE + bf16 + rng + crypto extensions
+		/// </summary>
+		Graviton3,
 	}
 
 	/// <summary>
@@ -695,6 +716,13 @@ namespace UnrealBuildTool
 		public MinimumCpuArchitectureX64 MinCpuArchX64 = MinimumCpuArchitectureX64.Default;
 
 		/// <summary>
+		/// Select a minimum ARM64 target CPU. This will change what ARMv8(9)-A ISA + extension code will be compiled for.
+		/// Changing it from default will guarantee not to work on all ARM64 CPUs.
+		/// Currently supported by clang compiler only
+		/// </summary>
+		public Arm64TargetCpuType MinArm64CpuTarget = Arm64TargetCpuType.Default;
+
+		/// <summary>
 		/// The amount of the stack usage to report static analysis warnings.
 		/// </summary>
 		public int AnalyzeStackSizeWarning = 300000;
@@ -857,6 +885,7 @@ namespace UnrealBuildTool
 			CppStandard = Other.CppStandard;
 			CStandard = Other.CStandard;
 			MinCpuArchX64 = Other.MinCpuArchX64;
+			MinArm64CpuTarget = Other.MinArm64CpuTarget;
 			bEnableCoroutines = Other.bEnableCoroutines;
 			IncludeOrderVersion = Other.IncludeOrderVersion;
 			bDeterministic = Other.bDeterministic;

@@ -383,14 +383,18 @@ namespace UnrealBuildTool
 					else if (CompileEnvironment.OptimizationLevel == OptimizationMode.SizeAndSpeed)
 					{
 						Arguments.Add("-Os");
-						if (Architecture == UnrealArch.Arm64)
-						{
-							Arguments.Add("-moutline");
-						}
 					}
 					else
 					{
-						Arguments.Add("-O3");
+						if (CompileEnvironment.bPGOOptimize || CompileEnvironment.bPGOProfile)
+						{
+							// -Os tends to be both faster and smaller than -O3 when PGO is enabled
+							Arguments.Add("-Os");
+						}
+						else
+						{
+							Arguments.Add("-O3");
+						}
 					}
 				}
 			}
@@ -488,8 +492,6 @@ namespace UnrealBuildTool
 		/// <inheritdoc/>
 		protected override void GetCompileArguments_Global(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
 		{
-			base.GetCompileArguments_Global(CompileEnvironment, Arguments);
-
 			// build up the commandline common to C and C++
 
 			// These aren't supported on Linux at this time
@@ -573,6 +575,8 @@ namespace UnrealBuildTool
 				Arguments.Add($"-target {CompileEnvironment.Architecture.LinuxName}");        // Set target triple
 				Arguments.Add($"--sysroot=\"{NormalizeCommandLinePath(LinuxInfo.BaseLinuxPath!, CompileEnvironment.RootPaths)}\"");
 			}
+
+			base.GetCompileArguments_Global(CompileEnvironment, Arguments);
 		}
 
 		/// <inheritdoc/>
@@ -831,6 +835,7 @@ namespace UnrealBuildTool
 			if (LinkEnvironment.Configuration == CppConfiguration.Shipping)
 			{
 				Arguments.Add("-Wl,--icf=all"); // Enables ICF (Identical Code Folding). [all, safe] safe == fold functions that can be proven not to have their address taken.
+				Arguments.Add("-Wl,-O3");
 			}
 		}
 
@@ -887,7 +892,7 @@ namespace UnrealBuildTool
 				Logger.LogInformation("Compressing debug files");
 			}
 
-			Logger.LogInformation("Targeted minimum CPU architecture: {0}", (CompileEnvironment.Architecture == UnrealArch.X64) ? CompileEnvironment.MinCpuArchX64 : "default");
+			Logger.LogInformation("Targeted minimum CPU architecture: {0}", (CompileEnvironment.Architecture == UnrealArch.X64) ? CompileEnvironment.MinCpuArchX64 : CompileEnvironment.MinArm64CpuTarget);
 
 			if (CompileEnvironment.bPGOOptimize)
 			{

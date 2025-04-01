@@ -1004,6 +1004,17 @@ int32 tchar_main(int32 ArgC, TCHAR* ArgV[])
 	#define UE_FORCE_CRASH() UE_FORCE_CRASH_AT_OFFSET(3)
 #endif
 
+#ifndef UE_WORKAROUND_CLANG_SVE_LTO_BUGS
+#	define UE_WORKAROUND_CLANG_SVE_LTO_BUGS 0
+#endif
+
+// workaround for LTO generating invalid SVE code that crashes clang
+#if UE_WORKAROUND_CLANG_SVE_LTO_BUGS
+#	define UE_NO_PROFILE_SVE_BUG UE_NO_PROFILE_ATTRIBUTE
+#else
+#	define UE_NO_PROFILE_SVE_BUG
+#endif
+
 //--------------------------------------------------------------------------------------------
 // POD types refactor for porting old code:
 //

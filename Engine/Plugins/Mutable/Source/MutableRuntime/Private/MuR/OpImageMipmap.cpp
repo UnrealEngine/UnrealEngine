@@ -43,6 +43,7 @@ namespace OpImageMipmapInternal
 	}
 
 	template<int32 PIXEL_SIZE>
+	UE_NO_PROFILE_SVE_BUG
 	inline void GenerateNextMipmapUint8SimpleAverage(const uint8* SourceData, uint8* DestData, FIntVector2 SourceSize)
 	{
 		check(SourceSize[0] > 1 || SourceSize[1] > 1);

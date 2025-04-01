@@ -424,7 +424,7 @@ namespace UnrealBuildTool
 		Binned3,
 
 		/// <summary>
-		/// Default for Desktop\Editor targets that allows allocator selection to be overriden with a command line
+		/// Default for Desktop\Editor targets that allows allocator selection to be overridden with a command line
 		/// </summary>
 		None,
 	}
@@ -2601,6 +2601,16 @@ namespace UnrealBuildTool
 		[CommandLine("-MinCpuArchX64")]
 		[XmlConfigFile(Category = "BuildConfiguration")]
 		public MinimumCpuArchitectureX64 MinCpuArchX64 { get; set; } = MinimumCpuArchitectureX64.Default;
+
+		/// <summary>
+		/// Select a minimum ARM64 target CPU. This will change what ARMv8(9)-A ISA + extension code will be compiled for.
+		/// Changing it from default will guarantee not to work on all ARM64 CPUs.
+		/// Currently supported by clang compiler only
+		/// </summary>
+		[RequiresUniqueBuildEnvironment]
+		[CommandLine("-MinArm64CpuTarget")]
+		[XmlConfigFile(Category = "BuildConfiguration")]
+		public Arm64TargetCpuType MinArm64CpuTarget { get; set; } = Arm64TargetCpuType.Default;
 
 		/// <summary>
 		/// Do not allow manifest changes when building this target. Used to cause earlier errors when building multiple targets with a shared build environment.
