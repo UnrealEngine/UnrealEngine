@@ -6,6 +6,7 @@
 #include "MassEntityManager.h"
 #include "MassExecutionContext.h"
 #include "MassExecutor.h"
+#include "MassProcessingContext.h"
 
 
 #define LOCTEXT_NAMESPACE "MassTest"

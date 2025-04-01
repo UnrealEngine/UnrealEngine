@@ -16,6 +16,7 @@
 #include "MassEntityUtils.h"
 #include "MassEntityBuilder.h"
 #include "MassTypeManager.h"
+#include "MassProcessingContext.h"
 
 #define CHECK_SYNC_API() testableCheckf(IsProcessing() == false, TEXT("Synchronous API function %hs called during mass processing. Use asynchronous API instead."), __FUNCTION__)
 #define CHECK_SYNC_API_RETURN(ReturnValue) testableCheckfReturn(IsProcessing() == false, return ReturnValue, TEXT("Synchronous API function %hs called during mass processing. Use asynchronous API instead."), __FUNCTION__)
@@ -959,12 +960,7 @@ void FMassEntityManager::BatchDestroyEntityChunks(TConstArrayView<FMassArchetype
 	TRACE_CPUPROFILER_EVENT_SCOPE(Mass_BatchDestroyEntityChunks);
 
 	TArray<FMassEntityHandle> EntitiesRemoved;
-	// note that it's important to place the context instance in the same scope as the loop below that updates 
-	// FMassEntityManager.EntityData, otherwise, if there are commands flushed as part of FMassProcessingContext's 
-	// destruction the commands will work on outdated information (which might result in crashes).
-	FMassProcessingContext ProcessingContext(*this, /*TimeDelta=*/0.0f);
-	ProcessingContext.bFlushCommandBuffer = false;
-	ProcessingContext.CommandBuffer = MakeShareable(new FMassCommandBuffer());
+	FMassProcessingContext ProcessingContext(*this);
 
 	for (const FMassArchetypeEntityCollection& EntityCollection : Collections)
 	{

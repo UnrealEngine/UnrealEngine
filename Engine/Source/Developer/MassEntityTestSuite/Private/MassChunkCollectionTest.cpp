@@ -6,6 +6,7 @@
 #include "MassExecutionContext.h"
 #include "Algo/RandomShuffle.h"
 #include "MassExecutor.h"
+#include "MassProcessingContext.h"
 #include "Algo/Compare.h"
 #include "Algo/RemoveIf.h"
 

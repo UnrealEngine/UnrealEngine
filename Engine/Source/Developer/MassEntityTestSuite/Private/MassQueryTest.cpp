@@ -3,7 +3,7 @@
 #include "AITestsCommon.h"
 #include "Engine/World.h"
 #include "MassEntityManager.h"
-#include "MassProcessingTypes.h"
+#include "MassProcessingContext.h"
 #include "MassEntityTestTypes.h"
 #include "MassExecutor.h"
 #include "MassExecutionContext.h"

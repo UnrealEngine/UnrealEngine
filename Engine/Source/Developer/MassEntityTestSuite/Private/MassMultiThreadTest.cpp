@@ -7,6 +7,7 @@
 #include "MassExecutor.h"
 #include "MassEntityView.h"
 #include "MassExecutionContext.h"
+#include "MassProcessingContext.h"
 
 #define LOCTEXT_NAMESPACE "MassTest"
 
@@ -42,8 +43,8 @@ struct FMTTestBase : FEntityTestBase
 			CompositeProcessor->SetGroupName(TEXT("Test"));
 			CompositeProcessor->SetProcessors(MakeArrayView<UMassProcessor*>((UMassProcessor**)Processors.GetData(), Processors.Num()));
 
-			FMassProcessingContext Context(*EntityManager, /*DeltaTime=*/0);
-			FinishEvent = UE::Mass::Executor::TriggerParallelTasks(*CompositeProcessor, Context, []() {});
+			FMassProcessingContext Context(*EntityManager);
+			FinishEvent = UE::Mass::Executor::TriggerParallelTasks(*CompositeProcessor, MoveTemp(Context), []() {});
 		}
 
 		if (FinishEvent->IsComplete())

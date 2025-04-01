@@ -39,33 +39,26 @@ struct FProcessorAuxDataBase
 	GENERATED_BODY()
 };
 
-USTRUCT(BlueprintType)
-struct MASSENTITY_API FMassProcessingContext
+USTRUCT(BlueprintType, meta = (Deprecated = "5.6"))
+struct MASSENTITY_API FMassProcessingContext_DEPRECATED
 {
 	GENERATED_BODY()
 
-	TSharedPtr<FMassEntityManager> EntityManager;
-	
 	UPROPERTY()
 	float DeltaSeconds = 0.f;
 
 	UPROPERTY()
 	FInstancedStruct AuxData;
 
-	/** 
-	 * If set to "true" the MassExecutor will flush commands at the end of given execution function. 
-	 * If "false" the caller is responsible for manually flushing the commands.
-	 */
 	UPROPERTY()
 	bool bFlushCommandBuffer = true; 
-		
-	TSharedPtr<FMassCommandBuffer> CommandBuffer;
-	
-	FMassProcessingContext() = default;
-	FMassProcessingContext(FMassEntityManager& InEntityManager, const float InDeltaSeconds);
-	FMassProcessingContext(TSharedPtr<FMassEntityManager>& InEntityManager, const float InDeltaSeconds);
-	~FMassProcessingContext();
 };
+
+namespace UE::Mass
+{
+	struct FProcessingContext;
+}
+using FMassProcessingContext = UE::Mass::FProcessingContext;
 
 /** 
  *  Runtime-usable array of MassProcessor copies

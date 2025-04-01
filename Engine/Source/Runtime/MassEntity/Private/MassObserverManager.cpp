@@ -7,6 +7,8 @@
 #include "MassProcessingTypes.h"
 #include "MassObserverRegistry.h"
 #include "MassDebugger.h"
+#include "MassProcessingContext.h"
+
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassObserverManager)
 
@@ -139,28 +141,17 @@ bool FMassObserverManager::OnPostEntitiesCreated(const FMassArchetypeEntityColle
 
 bool FMassObserverManager::OnPostEntitiesCreated(TConstArrayView<FMassArchetypeEntityCollection> EntityCollections)
 {
-	FMassProcessingContext ProcessingContext(EntityManager, /*DeltaSeconds=*/0.f);
-	// requesting not to flush commands since handling creation of new entities can result in multiple collections of
-	// processors being executed and flushing commands between these runs would ruin EntityCollection since entities could
-	// get their composition changed and get moved to new archetypes
-	ProcessingContext.bFlushCommandBuffer = false;
-	ProcessingContext.CommandBuffer = MakeShareable(new FMassCommandBuffer());
-
-	if (OnPostEntitiesCreated(ProcessingContext, EntityCollections))
-	{
-		EntityManager.FlushCommands(ProcessingContext.CommandBuffer);
-		return true;
-	}
-	return false;
+	UE::Mass::FProcessingContext ProcessingContext(EntityManager, /*DeltaSeconds=*/0.f);
+	return OnPostEntitiesCreated(ProcessingContext, EntityCollections);
 }
 
 // DEPRECATED
-bool FMassObserverManager::OnPostEntitiesCreated(FMassProcessingContext& ProcessingContext, const FMassArchetypeEntityCollection& EntityCollection)
+bool FMassObserverManager::OnPostEntitiesCreated(UE::Mass::FProcessingContext& ProcessingContext, const FMassArchetypeEntityCollection& EntityCollection)
 {
 	return OnPostEntitiesCreated(ProcessingContext, MakeArrayView(&EntityCollection, 1));
 }
 
-bool FMassObserverManager::OnPostEntitiesCreated(FMassProcessingContext& ProcessingContext, TConstArrayView<FMassArchetypeEntityCollection> EntityCollections)
+bool FMassObserverManager::OnPostEntitiesCreated(UE::Mass::FProcessingContext& ProcessingContext, TConstArrayView<FMassArchetypeEntityCollection> EntityCollections)
 {
 	if (!ensureMsgf(EntityManager.IsDuringEntityCreation() == false, TEXT("Entity creation not done yet.")))
 	{
@@ -169,13 +160,11 @@ bool FMassObserverManager::OnPostEntitiesCreated(FMassProcessingContext& Process
 
 	TRACE_CPUPROFILER_EVENT_SCOPE_STR("OnPostEntitiesCreated")
 
-	check(ProcessingContext.EntityManager);
-
 	bool bReturnValue = false;
 
 	for (const FMassArchetypeEntityCollection& Collection : EntityCollections)
 	{
-		const FMassArchetypeCompositionDescriptor& ArchetypeComposition = ProcessingContext.EntityManager->GetArchetypeComposition(Collection.GetArchetype());
+		const FMassArchetypeCompositionDescriptor& ArchetypeComposition = ProcessingContext.GetEntityManager()->GetArchetypeComposition(Collection.GetArchetype());
 		bReturnValue = OnCompositionChanged(ProcessingContext, Collection, ArchetypeComposition, EMassObservedOperation::Add) || bReturnValue;
 	}
 
@@ -184,24 +173,15 @@ bool FMassObserverManager::OnPostEntitiesCreated(FMassProcessingContext& Process
 
 bool FMassObserverManager::OnPreEntitiesDestroyed(const FMassArchetypeEntityCollection& EntityCollection)
 {
-	FMassProcessingContext ProcessingContext(EntityManager, /*DeltaSeconds=*/0.f);
-	ProcessingContext.bFlushCommandBuffer = false;
-	ProcessingContext.CommandBuffer = MakeShareable(new FMassCommandBuffer());
-
-	if (OnPreEntitiesDestroyed(ProcessingContext, EntityCollection))
-	{
-		EntityManager.FlushCommands(ProcessingContext.CommandBuffer);
-		return true;
-	}
-	return false;
+	UE::Mass::FProcessingContext ProcessingContext(EntityManager);
+	return OnPreEntitiesDestroyed(ProcessingContext, EntityCollection);
 }
 
-bool FMassObserverManager::OnPreEntitiesDestroyed(FMassProcessingContext& ProcessingContext, const FMassArchetypeEntityCollection& EntityCollection)
+bool FMassObserverManager::OnPreEntitiesDestroyed(UE::Mass::FProcessingContext& ProcessingContext, const FMassArchetypeEntityCollection& EntityCollection)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE_STR("OnPreEntitiesDestroyed")
 
-	check(ProcessingContext.EntityManager);
-	const FMassArchetypeCompositionDescriptor& ArchetypeComposition = ProcessingContext.EntityManager->GetArchetypeComposition(EntityCollection.GetArchetype());
+	const FMassArchetypeCompositionDescriptor& ArchetypeComposition = ProcessingContext.GetEntityManager()->GetArchetypeComposition(EntityCollection.GetArchetype());
 	
 	return OnCompositionChanged(ProcessingContext, EntityCollection, ArchetypeComposition, EMassObservedOperation::Remove);
 }
@@ -212,7 +192,7 @@ bool FMassObserverManager::OnPreEntityDestroyed(const FMassArchetypeCompositionD
 	return OnCompositionChanged(Entity, ArchetypeComposition, EMassObservedOperation::Remove);
 }
 
-bool FMassObserverManager::OnCompositionChanged(FMassProcessingContext& ProcessingContext, const FMassArchetypeEntityCollection& EntityCollection, const FMassArchetypeCompositionDescriptor& CompositionDelta, const EMassObservedOperation Operation)
+bool FMassObserverManager::OnCompositionChanged(UE::Mass::FProcessingContext& ProcessingContext, const FMassArchetypeEntityCollection& EntityCollection, const FMassArchetypeCompositionDescriptor& CompositionDelta, const EMassObservedOperation Operation)
 {
 	using UE::Mass::ObserverManager::Tweakables::InlineAllocatorElementsForOverlapTypes;
 
@@ -248,6 +228,12 @@ bool FMassObserverManager::OnCompositionChanged(FMassProcessingContext& Processi
 	return false;
 }
 
+bool FMassObserverManager::OnCompositionChanged(const FMassArchetypeEntityCollection& EntityCollection, const FMassArchetypeCompositionDescriptor& Composition, const EMassObservedOperation Operation)
+{
+	UE::Mass::FProcessingContext LocalContext(EntityManager, /*DeltaSeconds=*/0.f);
+	return OnCompositionChanged(LocalContext, EntityCollection, Composition, Operation);
+}
+
 bool FMassObserverManager::OnCompositionChanged(const FMassEntityHandle Entity, const FMassArchetypeCompositionDescriptor& CompositionDelta, const EMassObservedOperation Operation)
 {
 	using UE::Mass::ObserverManager::Tweakables::InlineAllocatorElementsForOverlapTypes;
@@ -260,7 +246,7 @@ bool FMassObserverManager::OnCompositionChanged(const FMassEntityHandle Entity, 
 	if (bHasFragmentsOverlap || bHasTagsOverlap)
 	{
 		TArray<const UScriptStruct*, TInlineAllocator<InlineAllocatorElementsForOverlapTypes>> ObservedTypesOverlap;
-		FMassProcessingContext ProcessingContext(EntityManager, /*DeltaSeconds=*/0.f);
+		UE::Mass::FProcessingContext ProcessingContext(EntityManager, /*DeltaSeconds=*/0.f);
 		ProcessingContext.bFlushCommandBuffer = false;
 		const FMassArchetypeHandle ArchetypeHandle = EntityManager.GetArchetypeForEntity(Entity);
 
@@ -303,7 +289,7 @@ void FMassObserverManager::OnElementOperation(TNotNull<const UScriptStruct*> Ele
 	}
 }
 
-void FMassObserverManager::HandleFragmentsImpl(FMassProcessingContext& ProcessingContext, const FMassArchetypeEntityCollection& EntityCollection
+void FMassObserverManager::HandleFragmentsImpl(UE::Mass::FProcessingContext& ProcessingContext, const FMassArchetypeEntityCollection& EntityCollection
 	, TArrayView<const UScriptStruct*> ObservedTypes
 	/*, const FMassFragmentBitSet& FragmentsBitSet*/, FMassObserversMap& HandlersContainer)
 {	
@@ -324,7 +310,7 @@ void FMassObserverManager::HandleSingleElementImpl(const UScriptStruct& Fragment
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(MassObserver_HandleSingleEntityImpl);
 
-	FMassProcessingContext ProcessingContext(EntityManager, /*DeltaSeconds=*/0.f);
+	UE::Mass::FProcessingContext ProcessingContext(EntityManager, /*DeltaSeconds=*/0.f);
 	ProcessingContext.bFlushCommandBuffer = false;
 	ProcessingContext.AuxData.InitializeAs(&FragmentType);
 	FMassRuntimePipeline& Pipeline = (*HandlersContainer).FindChecked(&FragmentType);

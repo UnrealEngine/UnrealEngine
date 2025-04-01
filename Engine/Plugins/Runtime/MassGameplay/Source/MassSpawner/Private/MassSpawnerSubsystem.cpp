@@ -10,11 +10,11 @@
 #include "StructUtils/InstancedStruct.h"
 #include "VisualLogger/VisualLogger.h"
 #include "MassSpawner.h"
-#include "MassObserverProcessor.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "MassSimulationSubsystem.h"
 #include "MassProcessor.h"
 #include "MassEntityUtils.h"
+#include "MassProcessingContext.h"
 
 //----------------------------------------------------------------------//
 //  UMassSpawnerSubsystem

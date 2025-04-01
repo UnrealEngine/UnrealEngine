@@ -11,6 +11,7 @@
 #include "Engine/World.h"
 #include "MassCommandBuffer.h"
 #include "MassEntityTrace.h"
+#include "MassProcessingContext.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassProcessingPhaseManager)
 
@@ -85,7 +86,7 @@ void FMassProcessingPhase::ExecuteTick(float DeltaTime, ELevelTick TickType, ENa
 		bool bWorkRequested = false;
 		if (PhaseProcessor->IsEmpty() == false)
 		{
-			const FGraphEventRef PipelineCompletionEvent = UE::Mass::Executor::TriggerParallelTasks(*PhaseProcessor, Context, [this, DeltaTime]()
+			const FGraphEventRef PipelineCompletionEvent = UE::Mass::Executor::TriggerParallelTasks(*PhaseProcessor, MoveTemp(Context), [this, DeltaTime]()
 				{
 					OnParallelExecutionDone(DeltaTime);
 				}
@@ -585,6 +586,11 @@ void FMassProcessingPhaseManager::OnPhaseEnd(FMassProcessingPhase& Phase)
 #if WITH_MASSENTITY_DEBUG
 		UE_VLOG_UELOG(Owner.Get(), LogMass, Log, TEXT("Phase Processing is now Paused"));
 #endif // WITH_MASSENTITY_DEBUG
+	}
+
+	if (GetEntityManagerRef().Defer().HasPendingCommands())
+	{
+		GetEntityManagerRef().FlushCommands();
 	}
 }
 

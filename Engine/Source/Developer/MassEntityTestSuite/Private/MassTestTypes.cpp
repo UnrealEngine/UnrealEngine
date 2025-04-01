@@ -4,6 +4,7 @@
 #include "MassEntityManager.h"
 #include "MassExecutor.h"
 #include "MassExecutionContext.h"
+#include "MassProcessingContext.h"
 #include "Engine/World.h"
 
 

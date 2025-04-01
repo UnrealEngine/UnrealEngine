@@ -1,0 +1,146 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "MassExecutionContext.h"
+#include "MassCommandBuffer.h"
+#include "MassEntityManager.h"
+#include "StructUtils/InstancedStruct.h"
+
+
+namespace UE::Mass
+{
+	struct MASSENTITY_API FProcessingContext
+	{
+		UE_DEPRECATED_FORGAME(5.6, "This constructor is deprecated. Use one of the other ones.")
+		FProcessingContext() = default;
+		UE_DEPRECATED_FORGAME(5.6, "This constructor is deprecated. Use one of the other ones.")
+		FProcessingContext(const FProcessingContext&) = default;
+
+		FProcessingContext(FProcessingContext&&) = default;
+
+		explicit FProcessingContext(FMassEntityManager& InEntityManager, const float InDeltaSeconds = 0.f);
+		explicit FProcessingContext(const TSharedRef<FMassEntityManager>& InEntityManager, const float InDeltaSeconds = 0.f);
+		explicit FProcessingContext(TSharedRef<FMassEntityManager>&& InEntityManager, const float InDeltaSeconds = 0.f);
+		explicit FProcessingContext(const TSharedPtr<FMassEntityManager>& InEntityManager, const float InDeltaSeconds = 0.f);
+		~FProcessingContext();
+		
+		[[nodiscard]] FMassExecutionContext& GetExecutionContext() &;
+		[[nodiscard]] FMassExecutionContext&& GetExecutionContext() &&;
+
+		void SetCommandBuffer(TSharedPtr<FMassCommandBuffer>&& InCommandBuffer);
+		void SetCommandBuffer(const TSharedPtr<FMassCommandBuffer>& InCommandBuffer);
+
+		const TSharedRef<FMassEntityManager>& GetEntityManager() const;
+
+		UE_DEPRECATED_FORGAME(5.6, "Direct access to FProcessingContext.EntityManager has been deprecated. Use GetEntityManager instead.")
+		TSharedRef<FMassEntityManager> EntityManager;
+
+		float DeltaSeconds = 0.f;
+
+		FInstancedStruct AuxData;
+
+		/** 
+		 * If set to "true" the MassExecutor will flush commands at the end of given execution function. 
+		 * If "false" the caller is responsible for manually flushing the commands.
+		 */
+		bool bFlushCommandBuffer = true; 
+
+		UE_DEPRECATED_FORGAME(5.6, "Direct access to FProcessingContext's CommandBuffer has been deprecated. Use SetCommandBuffer()")
+		TSharedPtr<FMassCommandBuffer> CommandBuffer;
+
+	protected:
+		uint8 ExecutionContextBuffer[sizeof(FMassExecutionContext)];
+		FMassExecutionContext* ExecutionContextPtr = nullptr;
+	};
+
+	//----------------------------------------------------------------------//
+	// INLINES
+	//----------------------------------------------------------------------//
+	// @todo remove the depracation disabling once CommandBuffer and EntityManager are moved to `protected` and un-deprecated (around UE5.8)
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	inline FProcessingContext::FProcessingContext(FMassEntityManager& InEntityManager, const float InDeltaSeconds)
+		: FProcessingContext(/*MoveTemp*/(InEntityManager.AsShared()), InDeltaSeconds)
+	{
+
+	}
+
+	inline FProcessingContext::FProcessingContext(const TSharedRef<FMassEntityManager>& InEntityManager, const float InDeltaSeconds)
+		: EntityManager(InEntityManager)
+		, DeltaSeconds(InDeltaSeconds)
+	{
+		
+	}
+
+	inline FProcessingContext::FProcessingContext(TSharedRef<FMassEntityManager>&& InEntityManager, const float InDeltaSeconds)
+		: EntityManager(MoveTemp(InEntityManager))
+		, DeltaSeconds(InDeltaSeconds)
+	{
+		
+	}
+
+	inline FProcessingContext::FProcessingContext(const TSharedPtr<FMassEntityManager>& InEntityManager, const float InDeltaSeconds)
+		: FProcessingContext(InEntityManager.ToSharedRef(), InDeltaSeconds)
+	{
+		
+	}
+
+	inline FMassExecutionContext& FProcessingContext::GetExecutionContext() &
+	{
+		if (ExecutionContextPtr == nullptr)
+		{
+			ExecutionContextPtr = new(&ExecutionContextBuffer) FMassExecutionContext(*EntityManager, DeltaSeconds);
+
+			if (CommandBuffer.IsValid() == false)
+			{
+				CommandBuffer = MakeShareable(new FMassCommandBuffer());
+			}
+
+			ExecutionContextPtr->SetDeferredCommandBuffer(CommandBuffer);
+			
+			ExecutionContextPtr->SetFlushDeferredCommands(false);
+			ExecutionContextPtr->SetAuxData(AuxData);
+			ExecutionContextPtr->SetExecutionType(EMassExecutionContextType::Processor);
+		}
+		return *ExecutionContextPtr;
+	}
+
+	inline FMassExecutionContext&& FProcessingContext::GetExecutionContext() &&
+	{
+		// Note: it's fine to store a reference to created execution context
+		// while nulling-out the pointer, since the FMassExecutionContext data
+		// lives in the ExecutionContextBuffer buffer. Nulling out ExecutionContextPtr
+		// only signals that the execution context has been moved out.
+
+		FMassExecutionContext& LocalExecutionContext = GetExecutionContext();
+		ExecutionContextPtr = nullptr;
+		CommandBuffer.Reset();
+
+		return MoveTemp(LocalExecutionContext);
+	}
+
+	inline void FProcessingContext::SetCommandBuffer(TSharedPtr<FMassCommandBuffer>&& InCommandBuffer)
+	{
+		checkf(ExecutionContextPtr == nullptr, TEXT("Setting command buffer after ExecutionContext creation is not supported"));
+		if (ExecutionContextPtr == nullptr)
+		{
+			CommandBuffer = MoveTemp(InCommandBuffer);
+		}
+	}
+
+	inline void FProcessingContext::SetCommandBuffer(const TSharedPtr<FMassCommandBuffer>& InCommandBuffer)
+	{
+		checkf(ExecutionContextPtr == nullptr, TEXT("Setting command buffer after ExecutionContext creation is not supported"));
+		if (ExecutionContextPtr == nullptr)
+		{
+			CommandBuffer = InCommandBuffer;
+		}
+	}
+
+	inline const TSharedRef<FMassEntityManager>& FProcessingContext::GetEntityManager() const
+	{
+		return EntityManager;
+	}
+
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+} // namespace UE::Mass

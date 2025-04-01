@@ -9,7 +9,6 @@
 #include "MassSpawnerTypes.h"
 #include "MassSpawnerSubsystem.h"
 #include "MassSimulationSubsystem.h"
-#include "EnvironmentQuery/EnvQuery.h"
 #include "VisualLogger/VisualLogger.h"
 #include "MassEntityConfigAsset.h"
 #include "MassEntityManager.h"
@@ -19,6 +18,7 @@
 #include "MassSpawnLocationProcessor.h"
 #include "MassExecutor.h"
 #include "MassEntityUtils.h"
+#include "MassProcessingContext.h"
 #if WITH_EDITOR
 #include "Engine/Texture2D.h"
 #endif

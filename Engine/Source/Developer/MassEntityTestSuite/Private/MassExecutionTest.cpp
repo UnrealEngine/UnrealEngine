@@ -4,6 +4,7 @@
 #include "MassProcessingTypes.h"
 #include "MassEntityTestTypes.h"
 #include "MassExecutor.h"
+#include "MassProcessingContext.h"
 
 #define LOCTEXT_NAMESPACE "MassTest"
 
@@ -55,26 +56,6 @@ struct FExecution_EmptyPipeline : FExecutionTestBase
 	}
 };
 IMPLEMENT_AI_INSTANT_TEST(FExecution_EmptyPipeline, "System.Mass.Execution.EmptyPipeline");
-
-
-struct FExecution_InvalidProcessingContext : FExecutionTestBase
-{
-	virtual bool InstantTest() override
-	{
-		CA_ASSUME(EntityManager);
-		const float DeltaSeconds = 0.f;
-		FMassProcessingContext ProcessingContext;
-		// test assumption
-		AITEST_NULL("FMassProcessingContext\'s default constructor is expected to set FMassProcessingContext.EntitySubsystem to null", ProcessingContext.EntityManager.Get());
-		
-		AITEST_SCOPED_CHECK(TEXT("ProcessingContext.EntityManager is null"), 1);
-		// note that using RunProcessorsView is to bypass reasonable tests UE::Mass::Executor::Run(Pipeline,...) does that are 
-		// reported via ensures which are not handled by the automation framework
-		UE::Mass::Executor::RunProcessorsView(TArrayView<UMassProcessor*>(), ProcessingContext);
-		return true;
-	}
-};
-IMPLEMENT_AI_INSTANT_TEST(FExecution_InvalidProcessingContext, "System.Mass.Execution.InvalidProcessingContext");
 
 
 #if WITH_MASSENTITY_DEBUG
