@@ -282,6 +282,7 @@ static void InstallPackage(const TArray<FString>& Args)
 	FOnDemandInstallArgs InstallArgs;
 	InstallArgs.PackageIds.Add(PackageId);
 	InstallArgs.ContentHandle = DefaultContentHandle;
+	InstallArgs.Options = EOnDemandInstallOptions::InstallSoftReferences;
 
 	IoStore->Install(
 		MoveTemp(InstallArgs),
