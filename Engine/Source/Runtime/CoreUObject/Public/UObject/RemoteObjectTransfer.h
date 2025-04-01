@@ -48,9 +48,6 @@ namespace UE::RemoteObject::Transfer
 
 		/** The serialized data of the object being sent */
 		FRemoteObjectData ObjectData;
-
-		/** Whether this migration is part of a multi-server commit */
-		bool bForMultiServerCommit = false;
 	};
 
 	constexpr FRemoteTransactionId PushMigrationRequestId = FRemoteTransactionId(0xFFFFFFFFu);

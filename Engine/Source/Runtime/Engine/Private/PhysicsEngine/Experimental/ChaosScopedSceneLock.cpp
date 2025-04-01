@@ -184,8 +184,16 @@ void FScopedSceneLock_Chaos::LockScene()
 		SceneLock->ReadLock();
 		break;
 	case EPhysicsInterfaceScopedLockType::Write:
-		SceneLock->WriteLock();
-		break;
+		{
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+			if (TransactionMode == EPhysicsInterfaceScopedTransactionMode::MultiServer)
+			{
+				UE::RemoteExecutor::TransactionRequiresMultiServerCommit(TEXT("Physics Write Lock"));
+			}
+#endif
+			SceneLock->WriteLock();
+			break;
+		}
 	}
 
 	bHasLock = true;
@@ -279,19 +287,23 @@ void FScopedSceneLock_Chaos::LockSceneForConstraint(FPhysicsConstraintHandle con
 	LockScene();
 }
 
-FScopedSceneLockWithContext_Chaos::FScopedSceneLockWithContext_Chaos(const FPhysicsActorHandle& InActorHandle, EPhysicsInterfaceScopedLockType InLockType, EPhysicsInterfaceScopedThreadContext InThreadContext)
+FScopedSceneLockWithContext_Chaos::FScopedSceneLockWithContext_Chaos(const FPhysicsActorHandle& InActorHandle, EPhysicsInterfaceScopedLockType InLockType, EPhysicsInterfaceScopedThreadContext InThreadContext, EPhysicsInterfaceScopedTransactionMode InTransactionMode)
 	: FScopedSceneLock_Chaos(InLockType)
 {
 	ThreadContext = InThreadContext;
-
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	TransactionMode = InTransactionMode;
+#endif
 	Solver = GetSolverForActor(InActorHandle);
 	LockScene();
 }
 
-FScopedSceneLockWithContext_Chaos::FScopedSceneLockWithContext_Chaos(FPhysicsConstraintHandle const* InConstraintHandle, EPhysicsInterfaceScopedLockType InLockType, EPhysicsInterfaceScopedThreadContext InThreadContext)
+FScopedSceneLockWithContext_Chaos::FScopedSceneLockWithContext_Chaos(FPhysicsConstraintHandle const* InConstraintHandle, EPhysicsInterfaceScopedLockType InLockType, EPhysicsInterfaceScopedThreadContext InThreadContext, EPhysicsInterfaceScopedTransactionMode InTransactionMode)
 	: FScopedSceneLock_Chaos(InLockType)
 {
 	ThreadContext = InThreadContext;
-
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	TransactionMode = InTransactionMode;
+#endif
 	LockSceneForConstraint(InConstraintHandle);
 }

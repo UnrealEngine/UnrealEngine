@@ -1298,6 +1298,22 @@ void UPrimitiveComponent::Serialize(FArchive& Ar)
 }
 
 #if UE_WITH_REMOTE_OBJECT_HANDLE
+
+bool UPrimitiveComponent::CanSendMigratedPhysicsState(const FUObjectMigrationContext* MigrationContext, EObjectMigrationSendType ObjMigrationSendType) const
+{
+	if (!HasValidPhysicsState())
+	{
+		return false;
+	}
+
+	if (ObjMigrationSendType == EObjectMigrationSendType::ReturnBorrowed)
+	{
+		return MigrationContext->bForMultiServerCommit;
+	}
+
+	return true;
+}
+
 void UPrimitiveComponent::MigratePhysicsState(FArchive& Ar)
 {
 	const FUObjectMigrationContext* MigrationContext = Ar.GetMigrationContext();
@@ -1317,28 +1333,22 @@ void UPrimitiveComponent::MigratePhysicsState(FArchive& Ar)
 			return;
 		}
 
-		const bool bFinishedDestroy = HasAnyFlags(EObjectFlags::RF_MirroredGarbage);
-		if (ObjMigrationRecvType == EObjectMigrationRecvType::ReturnedLoan || bFinishedDestroy)
+		if (const bool bFinishedDestroy = HasAnyFlags(EObjectFlags::RF_MirroredGarbage))
 		{
 			return;
 		}
 
-		if (HasValidPhysicsState())
-		{
-			ApplyMigratedPhysicsState(MoveTemp(MigratedStateDataBuffer));
-		}
-		else if (FPhysScene* PhysicsScene = FPhysicsInterface::GetCurrentSceneForComponent(this))
+		FPhysScene* PhysicsScene = FPhysicsInterface::GetCurrentSceneForComponent(this);
+		if (ensure(PhysicsScene))
 		{
 			PhysicsScene->PushPendingSerializedStateForObject(this, MoveTemp(MigratedStateDataBuffer));
-			OnComponentPhysicsStateChanged.AddUniqueDynamic(this, &UPrimitiveComponent::HandlePostMigrationPhysicsStateChanged);
 		}
 	}
 	else if (Ar.IsSaving())
 	{		
 		const EObjectMigrationSendType ObjMigrationSendType = MigrationContext->GetObjectMigrationSendType(this);
-		const bool bCanSendPhysicsState = ObjMigrationSendType != EObjectMigrationSendType::ReturnBorrowed && HasValidPhysicsState();
 
-		if (bCanSendPhysicsState)
+		if (CanSendMigratedPhysicsState(MigrationContext, ObjMigrationSendType))
 		{
 			const Chaos::ESerializedDataContext PhysicsDataContext = ObjMigrationSendType == EObjectMigrationSendType::ReassignOwnership ? Chaos::ESerializedDataContext::Internal : Chaos::ESerializedDataContext::External;
 			Chaos::FSerializedMultiPhysicsState MigratedState(PhysicsDataContext);
@@ -1411,6 +1421,50 @@ void UPrimitiveComponent::ApplyMigratedPhysicsState(Chaos::FSerializedDataBuffer
 
 			BodyInstance.ApplySerializedState(MoveTemp(DataBuffer), SerializationDataContext);
 		}	
+	}
+}
+
+void UPrimitiveComponent::PostMigrate(const struct FUObjectMigrationContext& MigrationContext)
+{
+	Super::PostMigrate(MigrationContext);
+
+	if (MigrationContext.MigrationSide == EObjectMigrationSide::Receive)
+	{
+		EObjectMigrationRecvType RecvType = MigrationContext.GetObjectMigrationRecvType(this);
+
+		if (RecvType == EObjectMigrationRecvType::ReturnedLoan)
+		{
+			if (bPhysicsStateCreated)
+			{
+				// Collision settings might have been changed by the borrowing server
+				// TODO: Only do this if we know these settings were changed. Currently we don't have an easy way of knowing at this point
+				BodyInstance.UpdatePhysicsFilterData();
+			}
+			else
+			{
+				FPhysScene* PhysicsScene = FPhysicsInterface::GetCurrentSceneForComponent(this);
+				Chaos::FSerializedDataBufferPtr RawMigratedData = PhysicsScene ? PhysicsScene->PopPendingSerializedStateForObject(this) : nullptr;
+				
+				if (!ensure(!RawMigratedData))
+				{
+					UE_LOG(LogPrimitiveComponent, Error, TEXT("[%hs] Received a loaned object that destroyed our physics state, but we still have pending data to process. This should not happen..."), __func__);
+				}
+
+				// If the borrowing server destroyed the object, we will not receive a physics state to apply, but the component flag bPhysicsStateCreated will be migrated as false
+				// If so, we need to destroy our local physics state.
+				bPhysicsStateCreated = true;
+				DestroyPhysicsState();
+			}
+		}
+
+		if (HasValidPhysicsState())
+		{
+			ApplyMigratedPhysicsState();
+		}
+		else
+		{
+			OnComponentPhysicsStateChanged.AddUniqueDynamic(this, &UPrimitiveComponent::HandlePostMigrationPhysicsStateChanged);
+		}
 	}
 }
 #endif

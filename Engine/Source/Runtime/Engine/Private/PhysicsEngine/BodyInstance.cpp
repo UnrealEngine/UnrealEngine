@@ -3468,7 +3468,7 @@ void FBodyInstance::ApplySerializedState(Chaos::FSerializedDataBufferPtr&& InSer
 	FPhysicsCommand::ExecuteWrite(ActorHandle, [&InSerializedState, DataContext](const FPhysicsActorHandle& Actor)
 	{
 		FChaosEngineInterface::ApplySerializedStateToParticle(Actor, MoveTemp(InSerializedState), DataContext);
-	}, LockContext);
+	}, LockContext, EPhysicsInterfaceScopedTransactionMode::Normal);
 }
 
 void FBodyInstance::SerializeState(Chaos::FSerializedDataBuffer& OutSerializedState, Chaos::ESerializedDataContext DataContext)

@@ -675,6 +675,24 @@ void USkeletalMeshComponent::PostMigrate(const struct FUObjectMigrationContext& 
 	Super::PostMigrate(MigrationContext);
 
 	AnimationMode = RestoreAnimationMode;
+
+	if (!HasValidPhysicsState())
+	{
+		// If PerPolyCollision is disabled, the primitive component physics state initialization is skipped, therefore we need to listen to
+		// a skeletal mesh component specific delegate
+		if (!bEnablePerPolyCollision)
+		{
+			OnComponentPhysicsStateChanged.RemoveDynamic(this, &USkeletalMeshComponent::HandlePostMigrationPhysicsStateChanged);
+
+			RegisterOnPhysicsCreatedDelegate(FOnSkelMeshPhysicsCreated::CreateLambda([WeakThis = TWeakObjectPtr<USkeletalMeshComponent>(this)]()
+			{
+				if (USkeletalMeshComponent* SKComponent = WeakThis.Get())
+				{
+					SKComponent->HandlePostMigrationPhysicsStateChanged(SKComponent, EComponentPhysicsStateChange::Created);
+				}
+			}));
+		}
+	}
 }
 #endif
 
@@ -3860,35 +3878,23 @@ void USkeletalMeshComponent::MigratePhysicsState(FArchive& Ar)
 			UE_LOG(LogSkeletalMesh, Verbose, TEXT("Migrated an empty physics state (this can be expected) | [%s] will use its default physics state or the one already had | Migration Context [%s]."), *GetPathNameSafe(this), ToString(ObjMigrationRecvType));
 			return;
 		}
-	
-		if (ObjMigrationRecvType == EObjectMigrationRecvType::ReturnedLoan)
+
+		if (const bool bFinishedDestroy = HasAnyFlags(EObjectFlags::RF_MirroredGarbage))
 		{
 			return;
 		}
-
-		if (HasValidPhysicsState())
-		{
-			ApplyMigratedPhysicsState(MoveTemp(MigratedStateData));
-		}
-		else if (FPhysScene* PhysicsScene = FPhysicsInterface::GetCurrentSceneForComponent(this))
+		
+		FPhysScene* PhysicsScene = FPhysicsInterface::GetCurrentSceneForComponent(this);
+		if (ensure(PhysicsScene))
 		{
 			PhysicsScene->PushPendingSerializedStateForObject(this, MoveTemp(MigratedStateData));
-
-			RegisterOnPhysicsCreatedDelegate(FOnSkelMeshPhysicsCreated::CreateLambda([WeakThis = TWeakObjectPtr<USkeletalMeshComponent>(this)]()
-			{
-				if (USkeletalMeshComponent* SKComponent = WeakThis.Get())
-				{
-					SKComponent->ApplyMigratedPhysicsState();
-				}
-			}));
 		}
 	}
 	else if (Ar.IsSaving())
 	{
 		const EObjectMigrationSendType ObjMigrationSendType = MigrationContext->GetObjectMigrationSendType(this);
-		const bool bCanSendPhysicsState = ObjMigrationSendType != EObjectMigrationSendType::ReturnBorrowed && HasValidPhysicsState();
 
-		if (bCanSendPhysicsState)
+		if (CanSendMigratedPhysicsState(MigrationContext, ObjMigrationSendType))
 		{
 			Chaos::FSerializedMultiPhysicsState MigratedState(ObjMigrationSendType == EObjectMigrationSendType::ReassignOwnership ? Chaos::ESerializedDataContext::Internal : Chaos::ESerializedDataContext::External);
 			MigratedState.SetNumOfBodies(Bodies.Num());

@@ -264,12 +264,13 @@ public:
 				.OwnerServerId = OwnerServerId,
 				.PhysicsServerId = OwnerServerId,
 				.RequestId = ActiveRequest->RequestId,
-				.MigrationSide = EObjectMigrationSide::Send
+				.MigrationSide = EObjectMigrationSide::Send,
+				.bForMultiServerCommit = true
 			};
 
 			TSet<UObject*> SentObjects;
 			FRemoteObjectData ObjectData = SerializeObjectData(Object, SentObjects, MultiServerCommitReferencedObjects, &MigrationContext);
-			FMigrateSendParams SendRemoteObjectParams = { .MigrationContext = MigrationContext, .ObjectData = ObjectData, .bForMultiServerCommit = true };
+			FMigrateSendParams SendRemoteObjectParams = { .MigrationContext = MigrationContext, .ObjectData = ObjectData};
 
 			UE_AUTORTFM_OPEN
 			{

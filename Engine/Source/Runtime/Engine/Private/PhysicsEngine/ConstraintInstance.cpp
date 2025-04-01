@@ -728,7 +728,7 @@ void FConstraintInstance::ApplySerializedState(Chaos::FSerializedDataBufferPtr&&
 	FPhysicsCommand::ExecuteWrite(ConstraintHandle, [&InSerializedState, this, DataContext](const FPhysicsConstraintHandle& Constraint)
 	{
 		FChaosEngineInterface::ApplySerializedStateToConstraint(Constraint, MoveTemp(InSerializedState), DataContext);
-	}, LockContext);
+	}, LockContext, EPhysicsInterfaceScopedTransactionMode::Normal);
 }
 
 void FConstraintInstance::CopyConstraintGeometryFrom(const FConstraintInstance* FromInstance)

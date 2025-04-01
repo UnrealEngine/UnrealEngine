@@ -72,6 +72,9 @@ struct COREUOBJECT_API FUObjectMigrationContext
 	/** Which side of the migration does this context apply to? Sending or Receiving? */
 	EObjectMigrationSide MigrationSide;
 
+	/** Whether this migration is part of a multi-server commit */
+	bool bForMultiServerCommit = false;
+
 	/** Are the values of this context valid? */
 	bool IsValid() const;
 

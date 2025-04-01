@@ -50,6 +50,8 @@ struct FNavigableGeometryExport;
 struct FPSOPrecacheParams;
 struct FOverlapResult;
 
+enum class EObjectMigrationSendType : uint8;
+
 namespace PrimitiveComponentCVars
 {
 	extern float HitDistanceToleranceCVar;
@@ -3161,12 +3163,17 @@ public:
 protected:
 
 	UFUNCTION()
-	void HandlePostMigrationPhysicsStateChanged(UPrimitiveComponent* ChangedComponent, EComponentPhysicsStateChange StateChange);
+	ENGINE_API virtual void HandlePostMigrationPhysicsStateChanged(UPrimitiveComponent* ChangedComponent, EComponentPhysicsStateChange StateChange);
 
 #if UE_WITH_REMOTE_OBJECT_HANDLE
+
+	ENGINE_API bool CanSendMigratedPhysicsState(const FUObjectMigrationContext* MigrationContext, EObjectMigrationSendType ObjMigrationSendType) const;
+
 	ENGINE_API virtual void MigratePhysicsState(FArchive& Ar) override;
 	
 	ENGINE_API virtual void ApplyMigratedPhysicsState(Chaos::FSerializedDataBufferPtr MigratedStateData = nullptr) override;
+
+	ENGINE_API virtual void PostMigrate(const struct FUObjectMigrationContext& MigrationContext) override;
 #endif
 
 protected:

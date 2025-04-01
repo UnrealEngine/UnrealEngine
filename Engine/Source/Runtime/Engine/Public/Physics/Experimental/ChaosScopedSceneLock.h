@@ -18,6 +18,12 @@ enum class EPhysicsInterfaceScopedThreadContext : uint8
 	Internal
 };
 
+enum class EPhysicsInterfaceScopedTransactionMode : uint8
+{
+	Normal,
+	MultiServer
+};
+
 class USkeletalMeshComponent;
 class FChaosScene;
 
@@ -69,11 +75,14 @@ protected:
 
 	EPhysicsInterfaceScopedThreadContext ThreadContext = EPhysicsInterfaceScopedThreadContext::External;
 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	/** By default, any physics write operation needs to be done as part of a multi-server commit transaction */
+	EPhysicsInterfaceScopedTransactionMode TransactionMode = EPhysicsInterfaceScopedTransactionMode::MultiServer;
+#endif
 };
 
 struct UE_INTERNAL FScopedSceneLockWithContext_Chaos : FScopedSceneLock_Chaos
 {
-	ENGINE_API FScopedSceneLockWithContext_Chaos(const FPhysicsActorHandle& InActorHandle, EPhysicsInterfaceScopedLockType InLockType, EPhysicsInterfaceScopedThreadContext InThreadContext);
-	ENGINE_API FScopedSceneLockWithContext_Chaos(FPhysicsConstraintHandle const* InConstraintHandle, EPhysicsInterfaceScopedLockType InLockType, EPhysicsInterfaceScopedThreadContext InThreadContext);
+	ENGINE_API FScopedSceneLockWithContext_Chaos(const FPhysicsActorHandle& InActorHandle, EPhysicsInterfaceScopedLockType InLockType, EPhysicsInterfaceScopedThreadContext InThreadContext, EPhysicsInterfaceScopedTransactionMode InTransactionMode);
+	ENGINE_API FScopedSceneLockWithContext_Chaos(FPhysicsConstraintHandle const* InConstraintHandle, EPhysicsInterfaceScopedLockType InLockType, EPhysicsInterfaceScopedThreadContext InThreadContext, EPhysicsInterfaceScopedTransactionMode InTransactionMode);
 };
-
