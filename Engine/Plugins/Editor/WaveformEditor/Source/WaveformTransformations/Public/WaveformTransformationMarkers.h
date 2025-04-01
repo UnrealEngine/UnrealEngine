@@ -52,5 +52,6 @@ public:
 
 #if WITH_EDITOR
 	void OverwriteSoundWaveData(USoundWave& InOutSoundWave) override;
+	void GetTransformationInfo(FWaveformTransformationInfo& InOutTransformationInfo) const override;
 #endif //WITH_EDITOR
 };

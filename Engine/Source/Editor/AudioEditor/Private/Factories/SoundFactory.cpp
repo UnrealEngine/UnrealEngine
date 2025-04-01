@@ -667,7 +667,11 @@ UObject* USoundFactory::CreateObject
 		// Store the current file path and timestamp for re-import purposes
 		Sound->AssetImportData->Update(CurrentFilename);
 
+#if WITH_EDITORONLY_DATA
 		// Setup the cue points
+		Sound->CuePointOrigin = ESoundWaveCuePointOrigin::WaveFile;
+#endif //WITH_EDITORONLY_DATA
+
 		int TotalNum = WaveInfo.WaveCues.Num() + WaveInfo.WaveSampleLoops.Num();
 		Sound->CuePoints.Reset(TotalNum);
 		TSet<int32> WaveCuePointIDs;

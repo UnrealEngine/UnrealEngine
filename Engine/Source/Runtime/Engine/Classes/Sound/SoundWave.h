@@ -65,6 +65,17 @@ inline const TCHAR* LexToString(const EDecompressionType InType)
 #undef CASE_TO_STRING
 }
 
+/**
+ * Dictates whether to use the CuePoints and Loop Regions from the .wav file or from the waveform editor
+ * Marker transformations during playback
+ */
+UENUM()
+enum class ESoundWaveCuePointOrigin : uint8
+{
+	WaveFile = 0,
+	MarkerTransformation,
+};
+
 /** Precache states */
 enum class ESoundWavePrecacheState
 {
@@ -606,6 +617,7 @@ public:
 	ENGINE_API const FWaveTransformUObjectConfiguration& UpdateTransformations();
 	ENGINE_API TArray<uint8> CreateNewCueData(const char ChunkName[4]);
 	ENGINE_API void OverwriteSoundWaveDataWithTransformationData();
+	ENGINE_API FWaveformTransformationInfo GetWaveformTransformationInfo() const;
 
 #endif
 
@@ -770,9 +782,15 @@ protected:
 	UPROPERTY(Category = Info, AssetRegistrySearchable, VisibleAnywhere)
 	int32 ImportedSampleRate;
 
-	/** Cue point data parsed fro the .wav file. Contains "Loop Regions" as cue points as well! */
+	/** Cue point data parsed from the .wav file. Contains "Loop Regions" as cue points as well! */
 	UPROPERTY(Category = Info, VisibleAnywhere, BlueprintGetter = GetCuePoints)
 	TArray<FSoundWaveCuePoint> CuePoints;
+
+	/** Dictates whether to use the CuePoints and Loop Regions from the .wav file or from the waveform editor 
+	 *	Marker transformations during playback.
+	 */
+	UPROPERTY(Category = Info, EditAnywhere)
+	ESoundWaveCuePointOrigin CuePointOrigin;
 #endif
 
 	ENGINE_API virtual void SerializeCuePoints(FArchive& Ar, const bool bIsLoadingFromCookedArchive);

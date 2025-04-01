@@ -65,6 +65,12 @@ void UWaveformTransformationMarkers::OverwriteSoundWaveData(USoundWave& InOutSou
 	}
 }
 
+void UWaveformTransformationMarkers::GetTransformationInfo(FWaveformTransformationInfo& InOutTransformationInfo) const
+{
+	check(Markers != nullptr);
+	InOutTransformationInfo.AllCuePoints.Append(Markers->WaveCues);
+}
+
 void UWaveCueArray::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);

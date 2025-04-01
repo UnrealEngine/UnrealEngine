@@ -102,6 +102,14 @@ struct FWaveTransformUObjectConfiguration
 	TArray<FSoundWaveCuePoint> WaveCues; // List of cues parsed from the wave file
 };
 
+#if WITH_EDITORONLY_DATA
+// Information to be retrieved from each transformation (Add members as needed when new transformation types are added)
+struct FWaveformTransformationInfo
+{
+	TArray<FSoundWaveCuePoint> AllCuePoints; // Cue Points and Loop Regions
+};
+#endif //WITH_EDITORONLY_DATA
+
 // Base class to hold editor configurable properties for an arbitrary transformation of audio waveform data
 UCLASS(Abstract, EditInlineNew, MinimalAPI)
 class UWaveformTransformationBase : public UObject
@@ -115,6 +123,7 @@ public:
 	
 #if WITH_EDITOR
 	virtual void OverwriteSoundWaveData(USoundWave& InOutSoundWave) {};
+	virtual void GetTransformationInfo(FWaveformTransformationInfo& InOutTransformationInfo) const {};
 #endif //WITH_EDITOR
 
 	virtual bool IsEditorOnly() const override { return true; }

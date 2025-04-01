@@ -348,6 +348,7 @@ void FSoundWaveData::SetAllCuePoints(const TArray<FSoundWaveCuePoint>& InCuePoin
 {
 	CuePoints.Reset();
 	LoopRegions.Reset();
+
 	for (const FSoundWaveCuePoint& CuePoint : InCuePoints)
 	{
 		if (!CuePoint.IsLoopRegion())
@@ -963,6 +964,8 @@ USoundWave::USoundWave(const FObjectInitializer& ObjectInitializer)
 	EnvelopeFollowerAttackTime = 10;
 	EnvelopeFollowerReleaseTime = 100;
 	bEnableCloudStreaming = false;
+
+	CuePointOrigin = ESoundWaveCuePointOrigin::WaveFile;
 #endif
 
 	bCachedSampleRateFromPlatformSettings = false;
@@ -2520,8 +2523,23 @@ ISoundWaveLoadingBehaviorUtil::FClassData USoundWave::GetOwnerLoadingBehavior(co
 
 TArray<FSoundWaveCuePoint> USoundWave::GetCuePointsScaledForSampleRate(const float InSampleRate) const
 {
-	TArray<FSoundWaveCuePoint> CuePointsScaled = CuePoints;
+	TArray<FSoundWaveCuePoint> CuePointsScaled;
+
+	switch (CuePointOrigin)
+	{
+	case ESoundWaveCuePointOrigin::WaveFile:
+		CuePointsScaled = CuePoints;
+		break;
+	case ESoundWaveCuePointOrigin::MarkerTransformation:
+		CuePointsScaled = GetWaveformTransformationInfo().AllCuePoints;
+		break;
+	default:
+		CuePointsScaled = CuePoints;
+		break;
+	}
+
 	ScaleCuePointsForSampleRate(InSampleRate, CuePointsScaled);
+
 	return CuePointsScaled;
 }
 
@@ -4678,6 +4696,20 @@ void USoundWave::OverwriteSoundWaveDataWithTransformationData()
 	RawData.UpdatePayload(Buffer);
 }
 
+FWaveformTransformationInfo USoundWave::GetWaveformTransformationInfo() const
+{
+	FWaveformTransformationInfo TransformationInfo;
+	for (TObjectPtr<UWaveformTransformationBase> Transformation : Transformations)
+	{
+		if (Transformation)
+		{
+			Transformation->GetTransformationInfo(TransformationInfo);
+		}
+	}
+
+	return TransformationInfo;
+}
+
 #endif // #if WITH_EDITOR
 
 void USoundWave::CacheInheritedLoadingBehavior() const
@@ -4743,7 +4775,19 @@ void USoundWave::SerializeCuePoints(FArchive& Ar, const bool bIsLoadingFromCooke
 #if WITH_EDITORONLY_DATA
 	if (Ar.IsCooking())
 	{
-		PlatformCuePoints = CuePoints;
+		switch (CuePointOrigin)
+		{
+		case ESoundWaveCuePointOrigin::WaveFile:
+			PlatformCuePoints = CuePoints;
+			break;
+		case ESoundWaveCuePointOrigin::MarkerTransformation:
+			PlatformCuePoints = GetWaveformTransformationInfo().AllCuePoints;
+			break;
+		default:
+			PlatformCuePoints = CuePoints;
+			break;
+		}
+
 		float ResampleRatio = -1.0f;
 		const ITargetPlatform* CookingTarget = Ar.CookingTarget();
 		if (ensure(CookingTarget))
@@ -4763,6 +4807,7 @@ void USoundWave::SerializeCuePoints(FArchive& Ar, const bool bIsLoadingFromCooke
 	else if (Ar.IsLoading() && !bIsLoadingFromCookedArchive)
 	{
 		SoundWaveDataPtr->SetAllCuePoints(GetCuePointsScaledForSampleRate(GetSampleRateForCurrentPlatform()));
+
 		return;
 	}
 #endif
