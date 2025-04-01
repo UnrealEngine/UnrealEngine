@@ -136,7 +136,7 @@ void FPropertyTableCell::SetValueFromString( const FString& InString )
 	}
 
 	TSharedRef< IPropertyHandle > Handle = PropertyEditor->GetPropertyHandle();
-	Handle->SetValueFromFormattedString( InString );
+	Handle->SetValueFromFormattedString(InString, EPropertyValueSetFlags::InstanceObjects);
 }
 
 TWeakObjectPtr< UObject > FPropertyTableCell::GetObject() const
