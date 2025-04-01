@@ -219,8 +219,9 @@ namespace HordeServer.Experimental.Notifications
 		/// Add the filter for a specific badge
 		/// </summary>
 		/// <param name="badge">Badge to filter by</param>
+		/// <param name="shouldMatch">Whether or not the filter should match the exact badge</param>
 		/// <returns>A reference to the current <see cref="IJobStepNotificationStateQueryBuilder"/></returns>
-		public IJobStepNotificationStateQueryBuilder AddBadgeFilter(string badge);
+		public IJobStepNotificationStateQueryBuilder AddBadgeFilter(string badge, bool shouldMatch);
 
 		/// <summary>
 		/// Add the filter for a specific channel

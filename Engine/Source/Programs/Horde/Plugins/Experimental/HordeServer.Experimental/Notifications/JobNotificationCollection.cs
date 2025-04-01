@@ -233,9 +233,16 @@ namespace HordeServer.Experimental.Notifications
 				return this;
 			}
 
-			public IJobStepNotificationStateQueryBuilder AddBadgeFilter(string badge)
+			public IJobStepNotificationStateQueryBuilder AddBadgeFilter(string badge, bool shouldMatch)
 			{
-				Filter &= _filterBuilder.Eq(x => x.Badge, badge);
+				if (shouldMatch)
+				{
+					Filter &= _filterBuilder.Eq(x => x.Badge, badge);
+				}
+				else
+				{
+					Filter &= _filterBuilder.Ne(x => x.Badge, badge);
+				}
 				return this;
 			}
 

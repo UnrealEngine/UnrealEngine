@@ -643,7 +643,7 @@ namespace HordeServer.Experimental.Notifications
 			builder.AddJobAndParentJobFilter(jobId);
 			builder.AddTemplateAndParentTemplateFilter(templateId);
 			builder.AddRecipientFilter(recipient);
-			builder.AddBadgeFilter(PendingBadge);
+			builder.AddBadgeFilter(PendingBadge, true);
 			IReadOnlyList<IJobStepNotificationStateRef>? jobStepNotificationStates = await _jobNotificationCollection.GetJobStepNotificationStatesAsync(builder, cancellationToken);
 			if (jobStepNotificationStates is null)
 			{
@@ -1114,10 +1114,13 @@ namespace HordeServer.Experimental.Notifications
 		/// <returns>True if a job step notification needed to be updated, otherwise returns false</returns>
 		async Task<bool> UpdateAndSendSlackNotificationsForStepAsync(IJob job, IJobStep step, List<LogData> jobStepEventData, IJobStep? underlyingStep = null, CancellationToken cancellationToken = default)
 		{
+			string badge = GetBadgeForStep(step);
+
 			// Update our job step if it's being monitored and send an updated summary and post to the thread if needed
 			IJobStepNotificationStateQueryBuilder builder = JobNotificationCollection.CreateJobStepNotificationStateQueryBuilder();
 			builder.AddJobFilter(job.Id);
 			builder.AddJobStepFilter(step.Id);
+			builder.AddBadgeFilter(badge, false);
 			IReadOnlyList<IJobStepNotificationStateRef>? jobStepNotificationStates = await _jobNotificationCollection.GetJobStepNotificationStatesAsync(builder, cancellationToken);
 			if (jobStepNotificationStates is null || jobStepNotificationStates.Count == 0)
 			{
@@ -1125,7 +1128,6 @@ namespace HordeServer.Experimental.Notifications
 				return false;
 			}
 
-			string badge = GetBadgeForStep(step);
 			foreach (IJobStepNotificationStateRef jobStepNotificationState in jobStepNotificationStates)
 			{
 				string channel = jobStepNotificationState.Channel;
