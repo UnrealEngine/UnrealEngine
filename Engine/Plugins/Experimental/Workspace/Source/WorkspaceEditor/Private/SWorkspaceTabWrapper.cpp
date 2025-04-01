@@ -10,11 +10,12 @@
 
 #define LOCTEXT_NAMESPACE "SWorkspaceTabWrapper"
 
-void SWorkspaceTabWrapper::Construct( const FArguments& InArgs, TSharedPtr<class FTabInfo> InTabInfo, TSharedPtr<UE::Workspace::FWorkspaceEditor> InWorkspaceEditor, UObject* InDocumentID)
+void SWorkspaceTabWrapper::Construct( const FArguments& InArgs, TSharedPtr<class FTabInfo> InTabInfo, const UE::Workspace::FWorkspaceEditorContext& InEditorContext)
 {
 	Content = InArgs._Content.Widget;
-	WeakWorkspaceEditor = InWorkspaceEditor;
-	WeakDocumentObject = InDocumentID;
+	WeakWorkspaceEditor = StaticCastSharedRef<UE::Workspace::FWorkspaceEditor>(InEditorContext.WorkspaceEditor);
+	WeakDocumentObject = InEditorContext.Document.Object;
+	Export = InEditorContext.Document.Export;
 
 	if (InTabInfo->GetTab().IsValid())
 	{
@@ -224,20 +225,56 @@ void SWorkspaceTabWrapper::RebuildBreadcrumbTrail() const
 	BreadcrumbTrail->ClearCrumbs(false);
 
 	TArray<TSharedPtr<UE::Workspace::FWorkspaceBreadcrumb>> Breadcrumbs;
-	if (UObject* DocumentID = WeakDocumentObject.Get())
+	TArray<FWorkspaceOutlinerItemExport> Exports;
+
+	if (Export.GetFirstAssetPath().IsValid())
 	{
-		if (const TSharedPtr<UE::Workspace::FWorkspaceEditor> SharedWorkspaceEditor = WeakWorkspaceEditor.Pin())
+		if (FWorkspaceOutlinerAssetReferenceItemData::IsAssetReference(Export))
 		{
-			const UE::Workspace::FWorkspaceEditorModule& WorkspaceEditorModule = FModuleManager::LoadModuleChecked<UE::Workspace::FWorkspaceEditorModule>("WorkspaceEditor");
-			if(const UE::Workspace::FObjectDocumentArgs* DocumentArgs = WorkspaceEditorModule.FindObjectDocumentType(DocumentID))
+			// Prepend outer asset/export chain
+			TArray<FSoftObjectPath> AssetPaths;
+			Export.GetAssetPaths(AssetPaths);
+			Export.GetExports(Exports);
+		}
+		else
+		{
+			Exports.Add(Export);
+		}
+
+		for (const FWorkspaceOutlinerItemExport& DocumentExport : Exports)
+		{
+			UObject* DocumentID = DocumentExport.GetFirstAssetOfType<UObject>();
+			check(DocumentID);
+			if (const TSharedPtr<UE::Workspace::FWorkspaceEditor> SharedWorkspaceEditor = WeakWorkspaceEditor.Pin())
 			{
-				if(DocumentArgs->OnGetDocumentBreadcrumbTrail.IsBound())
+				const UE::Workspace::FWorkspaceEditorModule& WorkspaceEditorModule = FModuleManager::LoadModuleChecked<UE::Workspace::FWorkspaceEditorModule>("WorkspaceEditor");
+				if(const UE::Workspace::FObjectDocumentArgs* DocumentArgs = WorkspaceEditorModule.FindObjectDocumentType(DocumentID))
 				{
-					DocumentArgs->OnGetDocumentBreadcrumbTrail.Execute(UE::Workspace::FWorkspaceEditorContext(SharedWorkspaceEditor.ToSharedRef(), DocumentID), Breadcrumbs);
+					if(DocumentArgs->OnGetDocumentBreadcrumbTrail.IsBound())
+					{
+						DocumentArgs->OnGetDocumentBreadcrumbTrail.Execute(UE::Workspace::FWorkspaceEditorContext(SharedWorkspaceEditor.ToSharedRef(), { DocumentExport, DocumentID}), Breadcrumbs);
+					}
 				}
 			}
 		}
 	}
+	else
+	{
+		if (UObject* DocumentID = WeakDocumentObject.Get())
+	    {
+		    if (const TSharedPtr<UE::Workspace::FWorkspaceEditor> SharedWorkspaceEditor = WeakWorkspaceEditor.Pin())
+		    {
+			    const UE::Workspace::FWorkspaceEditorModule& WorkspaceEditorModule = FModuleManager::LoadModuleChecked<UE::Workspace::FWorkspaceEditorModule>("WorkspaceEditor");
+			    if(const UE::Workspace::FObjectDocumentArgs* DocumentArgs = WorkspaceEditorModule.FindObjectDocumentType(DocumentID))
+			    {
+				    if(DocumentArgs->OnGetDocumentBreadcrumbTrail.IsBound())
+				    {
+					    DocumentArgs->OnGetDocumentBreadcrumbTrail.Execute(UE::Workspace::FWorkspaceEditorContext(SharedWorkspaceEditor.ToSharedRef(), { FWorkspaceOutlinerItemExport(), DocumentID}), Breadcrumbs);
+				    }
+			    }
+		    }
+	    }
+	}	
 
 	// Widgets have to be added in reverse order
 	for (int32 Index = Breadcrumbs.Num() - 1; Index >= 0; --Index)
@@ -258,7 +295,7 @@ const FSlateBrush* SWorkspaceTabWrapper::GetTabIcon() const
 			{
 				if(DocumentArgs->OnGetTabIcon.IsBound())
 				{
-					return DocumentArgs->OnGetTabIcon.Execute(UE::Workspace::FWorkspaceEditorContext(SharedWorkspaceEditor.ToSharedRef(), DocumentID));
+					return DocumentArgs->OnGetTabIcon.Execute(UE::Workspace::FWorkspaceEditorContext(SharedWorkspaceEditor.ToSharedRef(), { Export, DocumentID }));
 				}
 			}
 		}			

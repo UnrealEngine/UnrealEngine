@@ -790,7 +790,7 @@ void FAnimNextEditorModule::RegisterWorkspaceDocumentTypes(Workspace::IWorkspace
 			return;
 		}
 
-		URigVMEdGraph* RigVMEdGraph = Cast<URigVMEdGraph>(InContext.Object);
+		URigVMEdGraph* RigVMEdGraph = Cast<URigVMEdGraph>(InContext.Document.Object);
 		if (RigVMEdGraph == nullptr)
 		{
 			return;
@@ -819,7 +819,7 @@ void FAnimNextEditorModule::RegisterWorkspaceDocumentTypes(Workspace::IWorkspace
 			return;
 		}
 
-		URigVMEdGraph* RigVMEdGraph = Cast<URigVMEdGraph>(InContext.Object);
+		URigVMEdGraph* RigVMEdGraph = Cast<URigVMEdGraph>(InContext.Document.Object);
 		if (RigVMEdGraph == nullptr)
 		{
 			return;
@@ -865,7 +865,7 @@ void FAnimNextEditorModule::RegisterWorkspaceDocumentTypes(Workspace::IWorkspace
 				return;
 			}
 
-			URigVMEdGraph* RigVMEdGraph = Cast<URigVMEdGraph>(InContext.Object);
+			URigVMEdGraph* RigVMEdGraph = Cast<URigVMEdGraph>(InContext.Document.Object);
 			if (RigVMEdGraph == nullptr)
 			{
 				return;
@@ -906,7 +906,7 @@ void FAnimNextEditorModule::RegisterWorkspaceDocumentTypes(Workspace::IWorkspace
 				return;
 			}
 
-			URigVMEdGraph* RigVMEdGraph = Cast<URigVMEdGraph>(InContext.Object);
+			URigVMEdGraph* RigVMEdGraph = Cast<URigVMEdGraph>(InContext.Document.Object);
 			if (RigVMEdGraph == nullptr)
 			{
 				return;
@@ -928,7 +928,7 @@ void FAnimNextEditorModule::RegisterWorkspaceDocumentTypes(Workspace::IWorkspace
 		});
 	GraphArgs.OnGraphSelectionChanged = Workspace::FOnGraphSelectionChanged::CreateLambda([this](const Workspace::FWorkspaceEditorContext& InContext, const FGraphPanelSelectionSet& NewSelection)
 	{
-		URigVMEdGraph* RigVMEdGraph = Cast<URigVMEdGraph>(InContext.Object);
+		URigVMEdGraph* RigVMEdGraph = Cast<URigVMEdGraph>(InContext.Document.Object);
 		if (RigVMEdGraph == nullptr)
 		{
 			return;
@@ -1003,7 +1003,7 @@ void FAnimNextEditorModule::RegisterWorkspaceDocumentTypes(Workspace::IWorkspace
 	{
 		TWeakPtr<Workspace::IWorkspaceEditor> WeakWorkspaceEditor = InContext.WorkspaceEditor;
 
-		if (UAnimNextEdGraph* EdGraph = Cast<UAnimNextEdGraph>(InContext.Object))
+		if (UAnimNextEdGraph* EdGraph = Cast<UAnimNextEdGraph>(InContext.Document.Object))
 		{
 			UAnimNextRigVMAssetEditorData* EditorData = EdGraph->GetTypedOuter<UAnimNextRigVMAssetEditorData>();
 			if(EditorData)
@@ -1074,7 +1074,7 @@ void FAnimNextEditorModule::RegisterWorkspaceDocumentTypes(Workspace::IWorkspace
 
 	GraphDocumentArgs.OnGetDocumentBreadcrumbTrail = Workspace::FOnGetDocumentBreadcrumbTrail::CreateLambda([](const Workspace::FWorkspaceEditorContext& InContext, TArray<TSharedPtr<Workspace::FWorkspaceBreadcrumb>>& OutBreadcrumbs)
 	{
-		if (URigVMEdGraph* EdGraph = Cast<URigVMEdGraph>(InContext.Object))
+		if (URigVMEdGraph* EdGraph = Cast<URigVMEdGraph>(InContext.Document.Object))
 		{
 			if (UAnimNextRigVMAssetEditorData* EditorData = EdGraph->GetTypedOuter<UAnimNextRigVMAssetEditorData>())
 			{
@@ -1140,11 +1140,11 @@ void FAnimNextEditorModule::RegisterWorkspaceDocumentTypes(Workspace::IWorkspace
 							}
 						);
 						GraphCrumb->OnClicked = Workspace::FWorkspaceBreadcrumb::FOnBreadcrumbClicked::CreateLambda(
-							[WeakEditorData, WeakEdGraph, WeakWorkspaceEditor]
+							[WeakEditorData, WeakEdGraph, WeakWorkspaceEditor, Export = InContext.Document.Export]
 							{
 								if (const TSharedPtr<Workspace::IWorkspaceEditor> SharedWorkspaceEditor = WeakWorkspaceEditor.Pin())
 								{
-									SharedWorkspaceEditor->OpenObjects({ WeakEdGraph.Get() });
+									SharedWorkspaceEditor->OpenExports({ Export });
 								}
 							}
 						);
@@ -1170,11 +1170,11 @@ void FAnimNextEditorModule::RegisterWorkspaceDocumentTypes(Workspace::IWorkspace
 					TWeakPtr<Workspace::IWorkspaceEditor> WeakWorkspaceEditor = InContext.WorkspaceEditor;
 					OuterGraphCrumb->OnGetLabel = Workspace::FWorkspaceBreadcrumb::FOnGetBreadcrumbLabel::CreateLambda([AssetName = OuterAsset->GetFName()]{ return FText::FromName(AssetName); });
 					OuterGraphCrumb->OnClicked = Workspace::FWorkspaceBreadcrumb::FOnBreadcrumbClicked::CreateLambda(
-						[WeakOuterAsset, WeakWorkspaceEditor]
+						[WeakOuterAsset, WeakWorkspaceEditor, Export = InContext.Document.Export]
 						{
 							if (const TSharedPtr<Workspace::IWorkspaceEditor> SharedWorkspaceEditor = WeakWorkspaceEditor.Pin())
 							{
-								SharedWorkspaceEditor->OpenObjects({WeakOuterAsset.Get()});
+								SharedWorkspaceEditor->OpenExports({Export});
 							}
 						}
 					);

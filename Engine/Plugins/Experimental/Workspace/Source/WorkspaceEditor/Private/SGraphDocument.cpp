@@ -10,10 +10,11 @@
 namespace UE::Workspace
 {
 
-void SGraphDocument::Construct(const FArguments& InArgs, TSharedRef<FWorkspaceEditor> InHostingApp, UEdGraph* InGraph)
+void SGraphDocument::Construct(const FArguments& InArgs, TSharedRef<FWorkspaceEditor> InHostingApp, const FWorkspaceDocument& InWorkspaceDocument)
 {
 	HostingAppPtr = InHostingApp;
-	EdGraph = InGraph;
+	EdGraph = InWorkspaceDocument.GetTypedObject<UEdGraph>();
+	Document = InWorkspaceDocument;
 
 	BindCommands();
 
@@ -33,13 +34,13 @@ void SGraphDocument::Construct(const FArguments& InArgs, TSharedRef<FWorkspaceEd
 	{
 		if(OnCreateActionMenu.IsBound())
 		{
-			return OnCreateActionMenu.Execute(FWorkspaceEditorContext(HostingAppPtr.Pin().ToSharedRef(), EdGraph), InGraph, InNodePosition, InDraggedPins, bInAutoExpand, InOnMenuClosed);
+			return OnCreateActionMenu.Execute(FWorkspaceEditorContext(HostingAppPtr.Pin().ToSharedRef(), Document), InGraph, InNodePosition, InDraggedPins, bInAutoExpand, InOnMenuClosed);
 		}
 		return FActionMenuContent();
 	});
 	Events.OnSelectionChanged = SGraphEditor::FOnSelectionChanged::CreateLambda([this, OnGraphSelectionChanged = InArgs._OnGraphSelectionChanged](const TSet<UObject*>& NewSelection)
 	{
-		OnGraphSelectionChanged.ExecuteIfBound(FWorkspaceEditorContext(HostingAppPtr.Pin().ToSharedRef(), EdGraph), NewSelection);
+		OnGraphSelectionChanged.ExecuteIfBound(FWorkspaceEditorContext(HostingAppPtr.Pin().ToSharedRef(), Document), NewSelection);
 
 		if (const TSharedPtr<FWorkspaceEditor> SharedWorkspaceEditor = HostingAppPtr.Pin())
 		{
@@ -48,19 +49,19 @@ void SGraphDocument::Construct(const FArguments& InArgs, TSharedRef<FWorkspaceEd
 	});
 	Events.OnTextCommitted = ::FOnNodeTextCommitted::CreateLambda([this, OnNodeTextCommitted = InArgs._OnNodeTextCommitted](const FText& NewText, ETextCommit::Type CommitInfo, UEdGraphNode* NodeBeingChanged)
 	{
-		OnNodeTextCommitted.ExecuteIfBound(FWorkspaceEditorContext(HostingAppPtr.Pin().ToSharedRef(), EdGraph), NewText, CommitInfo, NodeBeingChanged);
+		OnNodeTextCommitted.ExecuteIfBound(FWorkspaceEditorContext(HostingAppPtr.Pin().ToSharedRef(), Document), NewText, CommitInfo, NodeBeingChanged);
 	});
 	Events.OnNodeDoubleClicked = FSingleNodeEvent::CreateLambda([this, OnNodeDoubleClicked = InArgs._OnNodeDoubleClicked](UEdGraphNode* InNode)
 	{
-		OnNodeDoubleClicked.ExecuteIfBound(FWorkspaceEditorContext(HostingAppPtr.Pin().ToSharedRef(), EdGraph), InNode);
+		OnNodeDoubleClicked.ExecuteIfBound(FWorkspaceEditorContext(HostingAppPtr.Pin().ToSharedRef(), Document), InNode);
 	});
 
 	ChildSlot
 	[
 		SAssignNew(GraphEditor, SGraphEditor)
 		.AdditionalCommands(CommandList)
-		.IsEditable(this, &SGraphDocument::IsEditable, InGraph)
-		.GraphToEdit(InGraph)
+		.IsEditable(this, &SGraphDocument::IsEditable, EdGraph)
+		.GraphToEdit(EdGraph)
 		.GraphEvents(Events)
 		.AssetEditorToolkit(HostingAppPtr)
 		.OnNavigateHistoryBack(InArgs._OnNavigateHistoryBack)		
@@ -99,8 +100,8 @@ void SGraphDocument::BindCommands()
 
 bool SGraphDocument::CanDeleteSelectedNodes() const
 {
-	const bool bCan = OnCanCutSelectedNodes.IsBound()
-		? IsEditable(EdGraph) && OnCanCutSelectedNodes.Execute(FWorkspaceEditorContext(HostingAppPtr.Pin().ToSharedRef(), EdGraph), GraphEditor->GetSelectedNodes())
+	const bool bCan = OnCanDeleteSelectedNodes.IsBound()
+		? IsEditable(EdGraph) && OnCanDeleteSelectedNodes.Execute(FWorkspaceEditorContext(HostingAppPtr.Pin().ToSharedRef(), Document), GraphEditor->GetSelectedNodes())
 		: false;
 	return bCan;
 }
@@ -108,13 +109,13 @@ bool SGraphDocument::CanDeleteSelectedNodes() const
 void SGraphDocument::DeleteSelectedNodes()
 {
 	const FGraphPanelSelectionSet SelectedNodes = GraphEditor->GetSelectedNodes();
-	OnDeleteSelectedNodes.ExecuteIfBound(FWorkspaceEditorContext(HostingAppPtr.Pin().ToSharedRef(), EdGraph), SelectedNodes);
+	OnDeleteSelectedNodes.ExecuteIfBound(FWorkspaceEditorContext(HostingAppPtr.Pin().ToSharedRef(), Document), SelectedNodes);
 }
 
 bool SGraphDocument::CanCutSelectedNodes() const
 {
 	const bool bCan = OnCanCutSelectedNodes.IsBound() 
-		? IsEditable(EdGraph) && OnCanCutSelectedNodes.Execute(FWorkspaceEditorContext(HostingAppPtr.Pin().ToSharedRef(), EdGraph), GraphEditor->GetSelectedNodes())
+		? IsEditable(EdGraph) && OnCanCutSelectedNodes.Execute(FWorkspaceEditorContext(HostingAppPtr.Pin().ToSharedRef(), Document), GraphEditor->GetSelectedNodes())
 		: false;
 	return bCan;
 }
@@ -122,13 +123,13 @@ bool SGraphDocument::CanCutSelectedNodes() const
 void SGraphDocument::CutSelectedNodes()
 {
 	const FGraphPanelSelectionSet SelectedNodes = GraphEditor->GetSelectedNodes();
-	OnCutSelectedNodes.ExecuteIfBound(FWorkspaceEditorContext(HostingAppPtr.Pin().ToSharedRef(), EdGraph), SelectedNodes);
+	OnCutSelectedNodes.ExecuteIfBound(FWorkspaceEditorContext(HostingAppPtr.Pin().ToSharedRef(), Document), SelectedNodes);
 }
 
 bool SGraphDocument::CanCopySelectedNodes() const
 {
 	const bool bCan = OnCanCopySelectedNodes.IsBound()
-		? OnCanCopySelectedNodes.Execute(FWorkspaceEditorContext(HostingAppPtr.Pin().ToSharedRef(), EdGraph), GraphEditor->GetSelectedNodes())
+		? OnCanCopySelectedNodes.Execute(FWorkspaceEditorContext(HostingAppPtr.Pin().ToSharedRef(), Document), GraphEditor->GetSelectedNodes())
 		: false;
 	return bCan;
 }
@@ -136,7 +137,7 @@ bool SGraphDocument::CanCopySelectedNodes() const
 void SGraphDocument::CopySelectedNodes()
 {
 	const FGraphPanelSelectionSet SelectedNodes = GraphEditor->GetSelectedNodes();
-	OnCopySelectedNodes.ExecuteIfBound(FWorkspaceEditorContext(HostingAppPtr.Pin().ToSharedRef(), EdGraph), SelectedNodes);
+	OnCopySelectedNodes.ExecuteIfBound(FWorkspaceEditorContext(HostingAppPtr.Pin().ToSharedRef(), Document), SelectedNodes);
 }
 
 bool SGraphDocument::CanPasteNodes() const
@@ -145,7 +146,7 @@ bool SGraphDocument::CanPasteNodes() const
 	FPlatformApplicationMisc::ClipboardPaste(TextToImport);
 
 	const bool bCan = OnCanPasteNodes.IsBound()
-		? IsEditable(EdGraph) && !TextToImport.IsEmpty() && OnCanPasteNodes.Execute(FWorkspaceEditorContext(HostingAppPtr.Pin().ToSharedRef(), EdGraph), TextToImport)
+		? IsEditable(EdGraph) && !TextToImport.IsEmpty() && OnCanPasteNodes.Execute(FWorkspaceEditorContext(HostingAppPtr.Pin().ToSharedRef(), Document), TextToImport)
 		: false;
 	return bCan;
 }
@@ -155,13 +156,13 @@ void SGraphDocument::PasteNodes()
 	FString TextToImport;
 	FPlatformApplicationMisc::ClipboardPaste(TextToImport);
 
-	OnPasteNodes.ExecuteIfBound(FWorkspaceEditorContext(HostingAppPtr.Pin().ToSharedRef(), EdGraph), GraphEditor->GetPasteLocation(), TextToImport);
+	OnPasteNodes.ExecuteIfBound(FWorkspaceEditorContext(HostingAppPtr.Pin().ToSharedRef(), Document), GraphEditor->GetPasteLocation(), TextToImport);
 }
 
 bool SGraphDocument::CanDuplicateSelectedNodes() const
 {
 	const bool bCan = OnCanDuplicateSelectedNodes.IsBound()
-		? IsEditable(EdGraph) && OnCanDuplicateSelectedNodes.Execute(FWorkspaceEditorContext(HostingAppPtr.Pin().ToSharedRef(), EdGraph), GraphEditor->GetSelectedNodes())
+		? IsEditable(EdGraph) && OnCanDuplicateSelectedNodes.Execute(FWorkspaceEditorContext(HostingAppPtr.Pin().ToSharedRef(), Document), GraphEditor->GetSelectedNodes())
 		: false;
 	return bCan;
 }
@@ -169,7 +170,7 @@ bool SGraphDocument::CanDuplicateSelectedNodes() const
 void SGraphDocument::DuplicateSelectedNodes()
 {
 	const FGraphPanelSelectionSet SelectedNodes = GraphEditor->GetSelectedNodes();
-	OnDuplicateSelectedNodes.ExecuteIfBound(FWorkspaceEditorContext(HostingAppPtr.Pin().ToSharedRef(), EdGraph), GraphEditor->GetPasteLocation(), SelectedNodes);
+	OnDuplicateSelectedNodes.ExecuteIfBound(FWorkspaceEditorContext(HostingAppPtr.Pin().ToSharedRef(), Document), GraphEditor->GetPasteLocation(), SelectedNodes);
 }
 
 bool SGraphDocument::CanSelectAllNodes() const
@@ -182,7 +183,6 @@ void SGraphDocument::SelectAllNodes()
 {
 	GraphEditor->SelectAllNodes();
 }
-
 
 bool SGraphDocument::IsEditable(UEdGraph* InGraph) const
 {

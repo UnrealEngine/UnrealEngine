@@ -84,6 +84,7 @@ private:
 	friend class FWorkspaceOutlinerSourceControlColumn;
 	friend class FWorkspaceOutlinerFileStateColumn;
 	friend class FWorkspaceAssetReferenceOutlinerItemDetails;
+	friend struct FWorkspaceDocument;
 	friend SWorkspaceTabWrapper;
 	friend FWorkspaceEditorContext;
 };

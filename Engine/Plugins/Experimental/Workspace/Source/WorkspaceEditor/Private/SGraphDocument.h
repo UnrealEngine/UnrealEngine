@@ -48,7 +48,7 @@ class SGraphDocument : public SCompoundWidget
 
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, TSharedRef<FWorkspaceEditor> InHostingApp, UEdGraph* InGraph);
+	void Construct(const FArguments& InArgs, TSharedRef<FWorkspaceEditor> InHostingApp, const FWorkspaceDocument& InDocument);
 	
 	void BindCommands();
 	
@@ -77,6 +77,7 @@ class SGraphDocument : public SCompoundWidget
 
 	// The graph we are editing
 	UEdGraph* EdGraph = nullptr;
+	FWorkspaceDocument Document;
 
 	// The graph editor we wrap
 	TSharedPtr<SGraphEditor> GraphEditor;

@@ -73,7 +73,7 @@ void FAnimNextStateTreeEditorModule::StartupModule()
 	Workspace::FObjectDocumentArgs StateTreeDocumentArgs(
 		Workspace::FOnMakeDocumentWidget::CreateLambda([](const Workspace::FWorkspaceEditorContext& InContext)-> TSharedRef<SWidget>
 		{
-			UAnimNextStateTree* AnimNextStateTree = CastChecked<UAnimNextStateTree>(InContext.Object);
+			UAnimNextStateTree* AnimNextStateTree = InContext.Document.GetTypedObject<UAnimNextStateTree>();
 			UStateTree* StateTree = AnimNextStateTree->StateTree;
 
 			TWeakPtr<Workspace::IWorkspaceEditor> WeakWorkspaceEditor = InContext.WorkspaceEditor;
@@ -133,7 +133,7 @@ void FAnimNextStateTreeEditorModule::StartupModule()
 	
 	StateTreeDocumentArgs.OnGetTabName = Workspace::FOnGetTabName::CreateLambda([](const Workspace::FWorkspaceEditorContext& InContext)
 	{
-		UAnimNextStateTree* AnimNextStateTree = CastChecked<UAnimNextStateTree>(InContext.Object);
+		UAnimNextStateTree* AnimNextStateTree = InContext.Document.GetTypedObject<UAnimNextStateTree>();
 		return FText::FromName(AnimNextStateTree->GetFName());
 	});
 
@@ -141,7 +141,7 @@ void FAnimNextStateTreeEditorModule::StartupModule()
 
 	StateTreeDocumentArgs.OnGetDocumentBreadcrumbTrail = Workspace::FOnGetDocumentBreadcrumbTrail::CreateLambda([](const Workspace::FWorkspaceEditorContext& InContext, TArray<TSharedPtr<Workspace::FWorkspaceBreadcrumb>>& OutBreadcrumbs)
 	{
-		if (const UAnimNextStateTree* AnimNextStateTree = CastChecked<UAnimNextStateTree>(InContext.Object))
+		if (UAnimNextStateTree* AnimNextStateTree = InContext.Document.GetTypedObject<UAnimNextStateTree>())
 		{
 			const TSharedPtr<Workspace::FWorkspaceBreadcrumb>& GraphCrumb = OutBreadcrumbs.Add_GetRef(MakeShared<Workspace::FWorkspaceBreadcrumb>());
 			GraphCrumb->OnGetLabel = Workspace::FWorkspaceBreadcrumb::FOnGetBreadcrumbLabel::CreateLambda([StateTreeName = AnimNextStateTree->GetFName()]{ return FText::FromName(StateTreeName); });
@@ -152,6 +152,18 @@ void FAnimNextStateTreeEditorModule::StartupModule()
 					return AnimNextStateTree->GetPackage()->IsDirty();
 				}
 			);
+
+			TWeakPtr<Workspace::IWorkspaceEditor> WeakWorkspaceEditor = InContext.WorkspaceEditor;
+			TWeakObjectPtr<UAnimNextStateTree> WeakStateTree = AnimNextStateTree;
+			GraphCrumb->OnClicked = Workspace::FWorkspaceBreadcrumb::FOnBreadcrumbClicked::CreateLambda(
+			[WeakWorkspaceEditor, Export = InContext.Document.Export]
+			{
+				if (const TSharedPtr<Workspace::IWorkspaceEditor> SharedWorkspaceEditor = WeakWorkspaceEditor.Pin())
+				{
+					SharedWorkspaceEditor->OpenExports({ Export });
+				}
+			}
+		);
 		}
 	});
 
@@ -257,13 +269,13 @@ void FAnimNextStateTreeEditorModule::StartupModule()
 					const uint32 NumSelectedExports = WorkspaceItemContext->SelectedExports.Num();				
 					if (NumSelectedExports == 1)
 					{
-						const FWorkspaceOutlinerItemExport& SelectedExport = WorkspaceItemContext->SelectedExports[0];
+						const FWorkspaceOutlinerItemExport& SelectedExport = WorkspaceItemContext->SelectedExports[0].GetResolvedExport();
 
-						if(WorkspaceItemContext->SelectedExports[0].GetData().GetScriptStruct() == FAnimNextStateTreeOutlinerData::StaticStruct())
+						if(SelectedExport.GetData().GetScriptStruct() == FAnimNextStateTreeOutlinerData::StaticStruct())
 						{
 							if (UAnimNextStateTree* LoadedStateTree = SelectedExport.GetFirstAssetOfType<UAnimNextStateTree>())
 							{
-								WorkspaceEditor->OpenAssets({LoadedStateTree });
+								WorkspaceEditor->OpenExports({ WorkspaceItemContext->SelectedExports[0] });
 
 								return true;
 							}
@@ -273,7 +285,7 @@ void FAnimNextStateTreeEditorModule::StartupModule()
 							if (UAnimNextStateTree* SelectionStateTree = SelectedExport.GetFirstAssetOfType<UAnimNextStateTree>())
 							{
 								// First open editor for state-tree
-								WorkspaceEditor->OpenAssets({SelectionStateTree });
+								WorkspaceEditor->OpenExports({ WorkspaceItemContext->SelectedExports[0] });
 
 								// Then select the double-clicked state
 								SelectStateExports(WorkspaceItemContext->SelectedExports);
@@ -300,9 +312,9 @@ void FAnimNextStateTreeEditorModule::StartupModule()
 					if (NumSelectedExports >= 1)
 					{
 						// Selecting AnimStateTree asset itself
-						if (NumSelectedExports == 1 && WorkspaceItemContext->SelectedExports[0].GetData().GetScriptStruct() == FAnimNextStateTreeOutlinerData::StaticStruct())
+						if (NumSelectedExports == 1 && WorkspaceItemContext->SelectedExports[0].GetResolvedExport().GetData().GetScriptStruct() == FAnimNextStateTreeOutlinerData::StaticStruct())
 						{
-							const FWorkspaceOutlinerItemExport& SelectedExport = WorkspaceItemContext->SelectedExports[0];
+							const FWorkspaceOutlinerItemExport& SelectedExport = WorkspaceItemContext->SelectedExports[0].GetResolvedExport();
 							if (UAnimNextStateTree* LoadedStateTree = Cast<UAnimNextStateTree>(SelectedExport.GetFirstAssetPath().ResolveObject()))
 							{
 								WorkspaceEditor->SetDetailsObjects({ LoadedStateTree->StateTree->EditorData } );

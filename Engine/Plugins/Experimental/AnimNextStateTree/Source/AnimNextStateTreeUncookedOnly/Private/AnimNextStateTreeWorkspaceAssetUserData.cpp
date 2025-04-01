@@ -64,11 +64,16 @@ void UAnimNextStateTreeWorkspaceAssetUserData::GetAssetRegistryTags(FAssetRegist
 
 					for (const UObject* ReferredObject : ReferencedObjects)
 					{
-						FSoftObjectPath Path = ReferredObject;
-						FWorkspaceOutlinerItemExport& GraphReference = OutlinerExports.Exports.Add_GetRef(FWorkspaceOutlinerItemExport(FName(Path.ToString()), StateExport));
-						GraphReference.GetData().InitializeAsScriptStruct(FWorkspaceOutlinerAssetReferenceItemData::StaticStruct());
-						FWorkspaceOutlinerAssetReferenceItemData& ReferenceData = GraphReference.GetData().GetMutable<FWorkspaceOutlinerAssetReferenceItemData>();
-						ReferenceData.ReferredObjectPath = Path;
+						// GetObjectReferences will return null for unset object reference(s)
+						if (ReferredObject != nullptr)
+						{
+							FSoftObjectPath Path = ReferredObject;
+							FWorkspaceOutlinerItemExport& GraphReference = OutlinerExports.Exports.Add_GetRef(FWorkspaceOutlinerItemExport(FName(Path.ToString()), StateExport));
+							GraphReference.GetData().InitializeAsScriptStruct(FWorkspaceOutlinerAssetReferenceItemData::StaticStruct());
+							FWorkspaceOutlinerAssetReferenceItemData& ReferenceData = GraphReference.GetData().GetMutable<FWorkspaceOutlinerAssetReferenceItemData>();
+							ReferenceData.ReferredObjectPath = Path;
+						}
+						
 					}
 				}
 				

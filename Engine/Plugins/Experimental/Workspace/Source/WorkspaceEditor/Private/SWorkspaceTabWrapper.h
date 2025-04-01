@@ -18,7 +18,7 @@ public:
 		SLATE_DEFAULT_SLOT(FArguments, Content)
 	SLATE_END_ARGS()
 	
-	void Construct(const FArguments& InArgs, TSharedPtr<class FTabInfo> InTabInfo, TSharedPtr<UE::Workspace::FWorkspaceEditor> InWorkspaceEditor, UObject* InDocumentID);
+	void Construct(const FArguments& InArgs, TSharedPtr<class FTabInfo> InTabInfo, const UE::Workspace::FWorkspaceEditorContext& InEditorContext);
 	TSharedRef<SWidget> GetContent() const { return Content.ToSharedRef(); }
 	TWeakObjectPtr<UObject> GetDocumentObject() const { return WeakDocumentObject; }
 	
@@ -35,6 +35,7 @@ protected:
 	TSharedPtr<SWidget> Content = nullptr;
 	TWeakPtr<UE::Workspace::FWorkspaceEditor> WeakWorkspaceEditor = nullptr;
 	TWeakObjectPtr<UObject> WeakDocumentObject = nullptr;
+	FWorkspaceOutlinerItemExport Export;
 
 	TSharedPtr<SScrollBox> BreadcrumbTrailScrollBox = nullptr;
 	TSharedPtr<SBreadcrumbTrail<TSharedPtr<UE::Workspace::FWorkspaceBreadcrumb>>> BreadcrumbTrail = nullptr;	

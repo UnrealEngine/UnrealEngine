@@ -15,6 +15,7 @@
 #include "Framework/Commands/GenericCommands.h"
 #include "Outliner/WorkspaceOutlinerColumns.h"
 #include "Outliner/WorkspaceOutlinerMode.h"
+#include "Outliner/WorkspaceOutlinerTreeItem.h"
 
 #define LOCTEXT_NAMESPACE "SWorkspaceView"
 
@@ -168,7 +169,7 @@ void SWorkspaceView::Construct(const FArguments& InArgs, UWorkspace* InWorkspace
 	];
 }
 
-void SWorkspaceView::SelectObject(UObject* InObject)
+void SWorkspaceView::SelectObject(UObject* InObject) const
 {
 	FWorkspaceOutlinerItemExport Export(InObject->GetFName(), InObject);
 
@@ -179,6 +180,26 @@ void SWorkspaceView::SelectObject(UObject* InObject)
 	}
 }
 
+void SWorkspaceView::SelectExport(const FWorkspaceOutlinerItemExport& InExport) const
+{
+	FSceneOutlinerTreeItemPtr FoundItem = SceneWorkspaceOutliner->GetTreeItem(FSceneOutlinerTreeItemID(GetTypeHash(InExport)));
+	if(FoundItem.IsValid())
+	{
+		SceneWorkspaceOutliner->SetItemSelection(FoundItem, true, ESelectInfo::OnMouseClick);	// Not direct, so we get callbacks
+	}
+}
+
+void SWorkspaceView::GetWorkspaceExportData(FWorkspaceOutlinerItemExport& InOutPartialExport) const
+{
+	FSceneOutlinerTreeItemPtr FoundItem = SceneWorkspaceOutliner->GetTreeItem(FSceneOutlinerTreeItemID(GetTypeHash(InOutPartialExport)));
+	if(FoundItem.IsValid())
+	{
+		if (const FWorkspaceOutlinerTreeItem* TreeItem = FoundItem->CastTo<FWorkspaceOutlinerTreeItem>())
+		{
+			InOutPartialExport = TreeItem->Export;
+		}
+	}
+}
 }
 
 #undef LOCTEXT_NAMESPACE

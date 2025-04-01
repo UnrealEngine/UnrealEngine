@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "WorkspaceTabPayload.h"
 #include "WorkflowOrientedApp/WorkflowUObjectDocuments.h"
 
 class FWorkflowCentricApplication;
@@ -16,7 +17,7 @@ namespace UE::Workspace
 namespace UE::Workspace
 {
 
-struct FAssetDocumentSummoner : public FDocumentTabFactoryForObjects<UObject>
+struct FAssetDocumentSummoner : public FDocumentTabFactory
 {
 public:
 	// Delegate called to save the state of a document
@@ -34,11 +35,20 @@ private:
 	virtual void SaveState(TSharedPtr<SDockTab> Tab, TSharedPtr<FTabPayload> Payload) const override;
 	virtual bool IsPayloadSupported(TSharedRef<FTabPayload> Payload) const override;
 	virtual TAttribute<FText> ConstructTabLabelSuffix(const FWorkflowTabSpawnInfo& Info) const override;
+	virtual TSharedRef<SWidget> CreateTabBody(const FWorkflowTabSpawnInfo& Info) const override;
+	virtual const FSlateBrush* GetTabIcon(const FWorkflowTabSpawnInfo& Info) const override;
 
-	// FDocumentTabFactoryForObjects interface
-	virtual TAttribute<FText> ConstructTabNameForObject(UObject* DocumentID) const override;
-	virtual const FSlateBrush* GetTabIconForObject(const FWorkflowTabSpawnInfo& Info, UObject* DocumentID) const override;
-	virtual TSharedRef<SWidget> CreateTabBodyForObject(const FWorkflowTabSpawnInfo& Info, UObject* DocumentID) const override;
+	virtual bool IsPayloadValid(TSharedRef<FTabPayload> Payload) const override
+	{
+		if (Payload->PayloadType == FTabPayload_WorkspaceDocument::DocumentPayloadName)
+		{
+			return Payload->IsValid();
+		}
+		return false;
+	}
+
+	// Creates the label for the tab
+	virtual TAttribute<FText> ConstructTabName(const FWorkflowTabSpawnInfo& Info) const override;
 
 	// The hosting app
 	TWeakPtr<FWorkspaceEditor> HostingAppPtr;

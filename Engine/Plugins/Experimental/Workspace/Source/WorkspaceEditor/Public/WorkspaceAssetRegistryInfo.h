@@ -198,6 +198,27 @@ public:
 			}
 		}
 	}
+	// Returns all valid FWorkspaceOutlinerItemExports found in path segments, starting from the end. e.g:
+	//  - "SoftObjectPath" - "Foo" - "SoftObjectPathTwo" - "Bar" will return "SoftObjectPath" - "Bar" , "SoftObjectPathTwo" - "Foo"
+	void GetExports(TArray<FWorkspaceOutlinerItemExport>& OutExports) const
+	{
+		if(Path.PathSegments.Num() > 0)
+		{
+			bool bFirstExport = true;
+			const int32 NumSegments = Path.PathSegments.Num();
+			for (int32 SegmentIndex = NumSegments - 1; SegmentIndex >= 0; SegmentIndex--)
+			{				
+				FSoftObjectPath ObjectPath = Path.PathSegments[SegmentIndex].ToString();
+				if (ObjectPath.IsValid() && ObjectPath.IsAsset())
+				{
+					FWorkspaceOutlinerItemExport Export;
+					Export.Path.PathSegments.Append(&Path.PathSegments[0], bFirstExport ? NumSegments : SegmentIndex + 1);
+					OutExports.Add(Export);
+					bFirstExport = false;
+				}
+			}
+		}
+	}
 
 	FString GetFullPath() const
 	{
@@ -223,6 +244,10 @@ public:
 	{
 		return GetTypeHash(Export.Path);
 	}
+
+	// Returns the inner ReferredExport from the item data only valid for asset references, otherwise will return *this
+	WORKSPACEEDITOR_API FWorkspaceOutlinerItemExport& GetResolvedExport();	
+	WORKSPACEEDITOR_API const FWorkspaceOutlinerItemExport& GetResolvedExport() const;
 };
 
 USTRUCT()
@@ -240,6 +265,19 @@ struct WORKSPACEEDITOR_API FWorkspaceOutlinerAssetReferenceItemData : public FWo
 
 	UPROPERTY()
 	bool bRecursiveReference = false;
+
+	static bool IsAssetReference(const FWorkspaceOutlinerItemExport& InExport)
+	{
+		if (InExport.HasData())
+		{
+			if (InExport.GetData().GetScriptStruct() == FWorkspaceOutlinerAssetReferenceItemData::StaticStruct())
+			{
+				return true;
+			}			
+		}
+		
+		return false;
+	}
 };
 
 namespace UE::Workspace

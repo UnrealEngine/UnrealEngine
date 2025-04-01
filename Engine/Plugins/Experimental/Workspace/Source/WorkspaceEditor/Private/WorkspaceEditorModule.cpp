@@ -27,10 +27,9 @@ namespace UE::Workspace
 
 TMap<FOutlinerItemDetailsId, TSharedPtr<IWorkspaceOutlinerItemDetails>> FWorkspaceEditorModule::OutlinerItemDetails;
 
-FWorkspaceEditorContext::FWorkspaceEditorContext(const TSharedRef<IWorkspaceEditor>& InWorkspaceEditor, UObject* InObject)
-	: WorkspaceEditor(InWorkspaceEditor)
-	, Object(InObject)
+FWorkspaceDocument::FWorkspaceDocument(const FWorkspaceOutlinerItemExport& InExport, UObject* InObject) : Export(InExport), Object(InObject)
 {
+	check(InObject);
 	FWorkspaceEditorModule& WorkspaceEditorModule = FModuleManager::Get().LoadModuleChecked<FWorkspaceEditorModule>("WorkspaceEditor");
 	const FObjectDocumentArgs* FoundArgs = WorkspaceEditorModule.ObjectDocumentArgs.Find(InObject->GetClass()->GetClassPathName());
 	while(FoundArgs && FoundArgs->OnRedirectWorkspaceContext.IsBound())
@@ -40,6 +39,14 @@ FWorkspaceEditorContext::FWorkspaceEditorContext(const TSharedRef<IWorkspaceEdit
 	}
 
 	Object = InObject;
+}
+
+FWorkspaceEditorContext::FWorkspaceEditorContext(const TSharedRef<IWorkspaceEditor>& InWorkspaceEditor, UObject* InObject, const FWorkspaceOutlinerItemExport& InExport) : FWorkspaceEditorContext(InWorkspaceEditor, { InExport, InObject })
+{
+}
+
+FWorkspaceEditorContext::FWorkspaceEditorContext(const TSharedRef<IWorkspaceEditor>& InWorkspaceEditor, const FWorkspaceDocument& InDocument) : WorkspaceEditor(InWorkspaceEditor), Document(InDocument)
+{
 }
 
 void FWorkspaceEditorModule::StartupModule()
@@ -83,7 +90,7 @@ FObjectDocumentArgs FWorkspaceEditorModule::CreateGraphDocumentArgs(const FGraph
 	Args.OnMakeDocumentWidget = FOnMakeDocumentWidget::CreateLambda([InArgs](const FWorkspaceEditorContext& InContext)
 	{
 		TWeakPtr<FWorkspaceEditor> WeakWorkspaceEditor = StaticCastSharedRef<FWorkspaceEditor>(InContext.WorkspaceEditor);
-		return SNew(SGraphDocument, StaticCastSharedRef<FWorkspaceEditor>(InContext.WorkspaceEditor), CastChecked<UEdGraph>(InContext.Object))
+		return SNew(SGraphDocument, StaticCastSharedRef<FWorkspaceEditor>(InContext.WorkspaceEditor), InContext.Document)
 			.OnCreateActionMenu_Lambda([OnCreateActionMenu = InArgs.OnCreateActionMenu](const FWorkspaceEditorContext& InContext, UEdGraph* InGraph, const FVector2D& InNodePosition, const TArray<UEdGraphPin*>& InDraggedPins, bool bInAutoExpand, SGraphEditor::FActionMenuClosed InOnMenuClosed)
 			{
 				if(OnCreateActionMenu.IsBound())
@@ -114,7 +121,7 @@ FObjectDocumentArgs FWorkspaceEditorModule::CreateGraphDocumentArgs(const FGraph
 	});
 	Args.OnGetTabName = FOnGetTabName::CreateLambda([](const FWorkspaceEditorContext& InContext)
 	{
-		if(UEdGraph* Graph = Cast<UEdGraph>(InContext.Object))
+		if(UEdGraph* Graph = Cast<UEdGraph>(InContext.Document.Object))
 		{
 			if (const UEdGraphSchema* Schema = Graph->GetSchema())
 			{
@@ -142,7 +149,7 @@ FObjectDocumentArgs FWorkspaceEditorModule::CreateGraphDocumentArgs(const FGraph
 			GraphDocument->GraphEditor->GetViewLocation(ViewLocation, ZoomAmount);
 		}
 	
-		return TInstancedStruct<FGraphDocumentState>::Make(InContext.Object, ViewLocation, ZoomAmount);
+		return TInstancedStruct<FGraphDocumentState>::Make(InContext.Document.Object, InContext.Document.Export, ViewLocation, ZoomAmount);
 	});
 	Args.OnSetDocumentState = FOnSetDocumentState::CreateLambda([](const FWorkspaceEditorContext& InContext, TSharedRef<SWidget> InWidget, const TInstancedStruct<FWorkspaceDocumentState>& InDocumentState)
 	{

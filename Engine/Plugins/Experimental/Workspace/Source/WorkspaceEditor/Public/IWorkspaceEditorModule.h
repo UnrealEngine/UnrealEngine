@@ -42,16 +42,37 @@ namespace WorkspaceTabs
 	WORKSPACEEDITOR_API extern const FName BottomRightDocumentArea;
 }
 
-// Context passed to workspace editor delegates
-struct FWorkspaceEditorContext
+struct WORKSPACEEDITOR_API FWorkspaceDocument
 {
-	FWorkspaceEditorContext(const TSharedRef<IWorkspaceEditor>& InWorkspaceEditor, UObject* InObject);
+	FWorkspaceOutlinerItemExport Export;
+	UObject* Object = nullptr;
+	
+	FWorkspaceDocument() = default;
+	FWorkspaceDocument(const FWorkspaceOutlinerItemExport& InExport, UObject* InObject);
+
+	bool operator==(const FWorkspaceDocument& InOther) const
+	{
+		// Comparing object and export path (disregarding export data struct)
+		return Object == InOther.Object && GetTypeHash(Export) == GetTypeHash(InOther.Export);
+	}
+
+	UObject* GetObject() const { check(Object); return Object; }
+	template<class ObjectClass>
+	ObjectClass* GetTypedObject() const { return CastChecked<ObjectClass>(Object); }
+};
+
+// Context passed to workspace editor delegates
+struct WORKSPACEEDITOR_API FWorkspaceEditorContext
+{
+	FWorkspaceEditorContext(const TSharedRef<IWorkspaceEditor>& InWorkspaceEditor, const FWorkspaceDocument& InDocument);
+	FWorkspaceEditorContext(const TSharedRef<IWorkspaceEditor>& InWorkspaceEditor, UObject* InObject, const FWorkspaceOutlinerItemExport& InExport);
+	FWorkspaceEditorContext() = delete;
 
 	// The current workspace editor
 	TSharedRef<IWorkspaceEditor> WorkspaceEditor;
 
-	// The object being edited
-	UObject* Object;
+	// The document (object + export) being edited
+	FWorkspaceDocument Document;
 };
 
 struct FWorkspaceBreadcrumb : TSharedFromThis<FWorkspaceBreadcrumb>

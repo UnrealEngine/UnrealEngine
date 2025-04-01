@@ -79,7 +79,7 @@ TSharedPtr<SWidget> FWorkspaceOutlinerMode::CreateContextMenu()
 
 					const bool bSelectionContainsValidAssetPath = MenuContext->SelectedExports.Num() && MenuContext->SelectedExports.ContainsByPredicate([](const FWorkspaceOutlinerItemExport& Export)
 					{
-						return Export.GetFirstAssetPath().IsValid();
+						return Export.GetFirstAssetPath().IsValid() || Export.GetResolvedExport().GetFirstAssetPath().IsValid();
 					});
 					
 					FToolMenuSection& AssetsSection = InMenu->AddSection("Assets", LOCTEXT("AssetSectionLabel", "Assets"));
@@ -249,11 +249,6 @@ void FWorkspaceOutlinerMode::HandleItemSelection(const FSceneOutlinerItemSelecti
 					[](const FSceneOutlinerTreeItemPtr& InItem)
 					{
 						FWorkspaceOutlinerTreeItem* TreeItem = InItem->CastTo<FWorkspaceOutlinerTreeItem>();
-						if (TreeItem->Export.HasData() && TreeItem->Export.GetData().GetScriptStruct() == FWorkspaceOutlinerAssetReferenceItemData::StaticStruct())
-						{
-							return TreeItem->Export.GetData().GetMutable<FWorkspaceOutlinerAssetReferenceItemData>().ReferredExport;
-						}
-
 						return TreeItem->Export;
 					});
 
@@ -406,11 +401,6 @@ void FWorkspaceOutlinerMode::OpenItems(TArrayView<const FSceneOutlinerTreeItemPt
 			FWorkspaceOutlinerItemExport Export = [&TreeItem]()
 			{
 				const FWorkspaceOutlinerTreeItem* OutlinerTreeItem = TreeItem->CastTo<FWorkspaceOutlinerTreeItem>();
-				if (OutlinerTreeItem->Export.HasData() && OutlinerTreeItem->Export.GetData().GetScriptStruct() == FWorkspaceOutlinerAssetReferenceItemData::StaticStruct())
-				{
-					return OutlinerTreeItem->Export.GetData().Get<FWorkspaceOutlinerAssetReferenceItemData>().ReferredExport;
-				}
-
 				return TreeItem->Export;
 			}();
 			
@@ -429,7 +419,7 @@ void FWorkspaceOutlinerMode::OpenItems(TArrayView<const FSceneOutlinerTreeItemPt
 			{
 				if (const TSharedPtr<UE::Workspace::IWorkspaceEditor> SharedWorkspaceEditor = StaticCastSharedPtr<UE::Workspace::IWorkspaceEditor>(WeakWorkspaceEditor.Pin()))
 				{
-					SharedWorkspaceEditor->OpenAssets({TreeItem->Export.GetFirstAssetPath().TryLoad()});
+					SharedWorkspaceEditor->OpenExports({TreeItem->Export});
 				}
 			}
 		}

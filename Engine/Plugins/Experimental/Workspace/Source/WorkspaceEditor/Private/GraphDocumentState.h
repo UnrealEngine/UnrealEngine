@@ -13,8 +13,8 @@ struct FGraphDocumentState : public FWorkspaceDocumentState
 
 	FGraphDocumentState() = default;
 
-	FGraphDocumentState(const UObject* InObject, const FVector2D& InViewLocation, float InZoomAmount)
-		: FWorkspaceDocumentState(InObject)
+	FGraphDocumentState(const UObject* InObject, const FWorkspaceOutlinerItemExport& InExport, const FVector2D& InViewLocation, float InZoomAmount)
+		: FWorkspaceDocumentState(InObject, InExport)
 		, ViewLocation(InViewLocation)
 		, ZoomAmount(InZoomAmount)
 	{}

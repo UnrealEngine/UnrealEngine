@@ -26,6 +26,8 @@
 #include "ContextObjectStore.h"
 #include "SGraphDocument.h"
 #include "WorkspaceSchema.h"
+#include "WorkspaceTabPayload.h"
+#include "SWorkspaceView.h"
 
 #define LOCTEXT_NAMESPACE "WorkspaceEditor"
 
@@ -251,14 +253,15 @@ void FWorkspaceEditor::RestoreEditedObjectState()
 	{
 		if (UObject* Object = DocumentState.Get().Object.TryLoad())
 		{
-			if(const TSharedPtr<SDockTab> DockTab = OpenDocument(Object, FDocumentTracker::RestorePreviousDocument))
+			const FWorkspaceOutlinerItemExport& Export = DocumentState.Get().Export;
+			if(const TSharedPtr<SDockTab> DockTab = OpenDocument(Object, Export, FDocumentTracker::RestorePreviousDocument))
 			{
 				const TSharedRef<SWorkspaceTabWrapper> TabWrapper = StaticCastSharedRef<SWorkspaceTabWrapper>(DockTab->GetContent());	
 				FWorkspaceEditorModule& WorkspaceEditorModule = FModuleManager::LoadModuleChecked<FWorkspaceEditorModule>("WorkspaceEditor");
 				const FObjectDocumentArgs* DocumentArgs = WorkspaceEditorModule.FindObjectDocumentType(Object);
 				if(DocumentArgs != nullptr && DocumentArgs->OnSetDocumentState.IsBound())
 				{
-					DocumentArgs->OnSetDocumentState.Execute(FWorkspaceEditorContext(SharedThis(this), Object), TabWrapper->GetContent(), DocumentState);
+					DocumentArgs->OnSetDocumentState.Execute(FWorkspaceEditorContext(SharedThis(this), { Export, Object }), TabWrapper->GetContent(), DocumentState);
 				}
 			}
 		}
@@ -281,7 +284,13 @@ void FWorkspaceEditor::SaveEditedObjectState() const
 
 TSharedPtr<SDockTab> FWorkspaceEditor::OpenDocument(const UObject* InForObject, FDocumentTracker::EOpenDocumentCause InCause)
 {
-	const TSharedRef<FTabPayload_UObject> Payload = FTabPayload_UObject::Make(InForObject);
+	FWorkspaceOutlinerItemExport Export(InForObject->GetFName(), InForObject->GetPackage());
+	return OpenDocument(InForObject, Export, InCause);
+}
+
+TSharedPtr<SDockTab> FWorkspaceEditor::OpenDocument(const UObject* InForObject, const FWorkspaceOutlinerItemExport& InExport, FDocumentTracker::EOpenDocumentCause InCause)
+{
+	const TSharedRef<FTabPayload_WorkspaceDocument> Payload = FTabPayload_WorkspaceDocument::Make(InForObject, InExport);
 	const bool bIsSupportedDocument = DocumentManager->FindSupportingFactory(Payload).IsValid();
 	if (bIsSupportedDocument)
 	{
@@ -297,11 +306,11 @@ TSharedPtr<SDockTab> FWorkspaceEditor::OpenDocument(const UObject* InForObject, 
 		if(DocumentArgs != nullptr && DocumentArgs->OnGetDocumentState.IsBound())
 		{
 			const TSharedRef<SWorkspaceTabWrapper> TabWrapper = StaticCastSharedRef<SWorkspaceTabWrapper>(NewTab->GetContent());
-			RecordDocumentState(DocumentArgs->OnGetDocumentState.Execute(FWorkspaceEditorContext(SharedThis(this), const_cast<UObject*>(InForObject)), TabWrapper->GetContent()));
+			RecordDocumentState(DocumentArgs->OnGetDocumentState.Execute(FWorkspaceEditorContext(SharedThis(this), { InExport, const_cast<UObject*>(InForObject) }), TabWrapper->GetContent()));
 		}
 		else
 		{
-			RecordDocumentState(TInstancedStruct<FWorkspaceDocumentState>::Make(InForObject));
+			RecordDocumentState(TInstancedStruct<FWorkspaceDocumentState>::Make(InForObject, InExport));
 		}
 	}
 
@@ -323,6 +332,30 @@ void FWorkspaceEditor::OpenAssets(TConstArrayView<FAssetData> InAssets)
 		if(UObject* LoadedAsset = InAssets.Last().GetAsset())
 		{
 			WorkspaceView->SelectObject(LoadedAsset);
+		}
+	}
+}
+
+void FWorkspaceEditor::OpenExports(TConstArrayView<FWorkspaceOutlinerItemExport> InExports)
+{
+	TArray<const FWorkspaceOutlinerItemExport*> OpenedExports;
+	for(const FWorkspaceOutlinerItemExport& Export : InExports)
+	{
+		FWorkspaceOutlinerItemExport QualifiedExport = Export;
+		WorkspaceView->GetWorkspaceExportData(QualifiedExport);
+		
+		if(UObject* LoadedAsset = QualifiedExport.GetFirstAssetPath().TryLoad())
+		{
+			OpenDocument(LoadedAsset, QualifiedExport, FDocumentTracker::EOpenDocumentCause::NavigatingCurrentDocument);
+			OpenedExports.AddUnique(&QualifiedExport);
+		}
+	}
+
+	if(OpenedExports.Num() > 0)
+	{
+		if(const FWorkspaceOutlinerItemExport* LoadedExport = OpenedExports.Last())
+		{
+			WorkspaceView->SelectExport(*LoadedExport);
 		}
 	}
 }
@@ -354,7 +387,7 @@ void FWorkspaceEditor::OpenObjects(TConstArrayView<UObject*> InObjects)
 					check(TabContentWidget->GetType() == TEXT("SGraphEditor"));
 				}
 
-				DocumentSubObjectArgs->OnPostDocumentOpenedForSubObject.ExecuteIfBound(FWorkspaceEditorContext(SharedThis(this), Object), TabContentWidget, OriginalObject);
+				DocumentSubObjectArgs->OnPostDocumentOpenedForSubObject.ExecuteIfBound(FWorkspaceEditorContext(SharedThis(this), { FWorkspaceOutlinerItemExport(), Object }), TabContentWidget, OriginalObject);
 			}
 		}
 	}
@@ -652,9 +685,10 @@ void FWorkspaceEditor::SaveAsset_Execute()
 void FWorkspaceEditor::CloseDocumentTab(const UObject* DocumentID) const
 {
 	UWorkspaceState* State = Workspace->GetState();
-	State->DocumentStates.Remove(TInstancedStruct<FWorkspaceDocumentState>::Make(DocumentID));
+	FWorkspaceOutlinerItemExport Export;
+	State->DocumentStates.Remove(TInstancedStruct<FWorkspaceDocumentState>::Make(DocumentID, Export));
 
-	const TSharedRef<FTabPayload_UObject> Payload = FTabPayload_UObject::Make(DocumentID);
+	const TSharedRef<FTabPayload_WorkspaceDocument> Payload = FTabPayload_WorkspaceDocument::Make(DocumentID);
 	DocumentManager->CloseTab(Payload);
 }
 
@@ -734,13 +768,13 @@ void FWorkspaceEditor::RecordDocumentState(const TInstancedStruct<FWorkspaceDocu
 
 void FWorkspaceEditor::NavigateBack()
 {
-	const TSharedRef<FTabPayload_UObject> Payload = FTabPayload_UObject::Make(nullptr);
+	const TSharedRef<FTabPayload_WorkspaceDocument> Payload = FTabPayload_WorkspaceDocument::Make(nullptr);
 	TSharedPtr<SDockTab> OpenedTab = DocumentManager->OpenDocument(Payload, FDocumentTracker::NavigateBackwards);
 }
 
 void FWorkspaceEditor::NavigateForward()
 {
-	const TSharedRef<FTabPayload_UObject> Payload = FTabPayload_UObject::Make(nullptr);
+	const TSharedRef<FTabPayload_WorkspaceDocument> Payload = FTabPayload_WorkspaceDocument::Make(nullptr);
 	TSharedPtr<SDockTab> OpenedTab = DocumentManager->OpenDocument(Payload, FDocumentTracker::NavigateForwards);
 }
 

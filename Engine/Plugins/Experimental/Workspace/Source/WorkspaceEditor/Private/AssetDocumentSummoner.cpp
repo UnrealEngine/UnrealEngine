@@ -11,6 +11,7 @@
 #include "Widgets/Layout/SSpacer.h"
 #include "WorkspaceDocumentState.h"
 #include "SWorkspaceTabWrapper.h"
+#include "WorkspaceTabPayload.h"
 #include "Modules/ModuleManager.h"
 
 #define LOCTEXT_NAMESPACE "AssetDocumentSummoner"
@@ -18,8 +19,10 @@
 namespace UE::Workspace
 {
 
+const FName FTabPayload_WorkspaceDocument::DocumentPayloadName(TEXT("WorkspaceDocumentPayload"));
+
 FAssetDocumentSummoner::FAssetDocumentSummoner(FName InIdentifier, TSharedPtr<FWorkspaceEditor> InHostingApp, bool bInAllowUnsupportedClasses /*= false*/)
-	: FDocumentTabFactoryForObjects<UObject>(InIdentifier, InHostingApp)
+	: FDocumentTabFactory(InIdentifier, InHostingApp)
 	, HostingAppPtr(InHostingApp)
 	, bAllowUnsupportedClasses(bInAllowUnsupportedClasses)
 {
@@ -51,7 +54,7 @@ void FAssetDocumentSummoner::SaveState(TSharedPtr<SDockTab> Tab, TSharedPtr<FTab
 {
 	if(TSharedPtr<FWorkspaceEditor> WorkspaceEditor = HostingAppPtr.Pin())
 	{
-		UObject* Object = Payload->IsValid() ? FTabPayload_UObject::CastChecked<UObject>(Payload) : nullptr;
+		UObject* Object = Payload->IsValid() ? FTabPayload_WorkspaceDocument::CastChecked<UObject>(Payload.ToSharedRef()) : nullptr;
 		if(Object)
 		{
 			TSharedRef<SWorkspaceTabWrapper> TabWrapper = StaticCastSharedRef<SWorkspaceTabWrapper>(Tab->GetContent());
@@ -59,19 +62,20 @@ void FAssetDocumentSummoner::SaveState(TSharedPtr<SDockTab> Tab, TSharedPtr<FTab
 			const FObjectDocumentArgs* DocumentArgs = WorkspaceEditorModule.FindObjectDocumentType(Object);
 			if(DocumentArgs && DocumentArgs->OnGetDocumentState.IsBound())
 			{
-				WorkspaceEditor->RecordDocumentState(DocumentArgs->OnGetDocumentState.Execute(FWorkspaceEditorContext(WorkspaceEditor.ToSharedRef(), Object), TabWrapper->GetContent()));
+				WorkspaceEditor->RecordDocumentState(DocumentArgs->OnGetDocumentState.Execute(FWorkspaceEditorContext(WorkspaceEditor.ToSharedRef(), { FTabPayload_WorkspaceDocument::GetExport(Payload.ToSharedRef()), Object }), TabWrapper->GetContent()));
 			}
 			else
 			{
-				WorkspaceEditor->RecordDocumentState(TInstancedStruct<FWorkspaceDocumentState>::Make(Object));
+				WorkspaceEditor->RecordDocumentState(TInstancedStruct<FWorkspaceDocumentState>::Make(Object, FTabPayload_WorkspaceDocument::GetExport(Payload.ToSharedRef())));
 			}
 		}
 	}
 }
 
-TAttribute<FText> FAssetDocumentSummoner::ConstructTabNameForObject(UObject* DocumentID) const
+TAttribute<FText> FAssetDocumentSummoner::ConstructTabName(const FWorkflowTabSpawnInfo& Info) const
 {
 	TSharedPtr<FWorkspaceEditor> WorkspaceEditor = HostingAppPtr.Pin();
+	UObject* DocumentID = FTabPayload_WorkspaceDocument::CastChecked<UObject>(Info.Payload.ToSharedRef());
 	if(!WorkspaceEditor.IsValid() || DocumentID == nullptr)
 	{
 		return LOCTEXT("NoneObjectName", "None");
@@ -82,7 +86,7 @@ TAttribute<FText> FAssetDocumentSummoner::ConstructTabNameForObject(UObject* Doc
 	{
 		if(DocumentArgs->OnGetTabName.IsBound())
 		{
-			return DocumentArgs->OnGetTabName.Execute(FWorkspaceEditorContext(WorkspaceEditor.ToSharedRef(), DocumentID));
+			return DocumentArgs->OnGetTabName.Execute(FWorkspaceEditorContext(WorkspaceEditor.ToSharedRef(), DocumentID, FTabPayload_WorkspaceDocument::GetExport(Info.Payload.ToSharedRef())));
 		}
 	}
 
@@ -99,7 +103,7 @@ TAttribute<FText> FAssetDocumentSummoner::ConstructTabNameForObject(UObject* Doc
 
 bool FAssetDocumentSummoner::IsPayloadSupported(TSharedRef<FTabPayload> Payload) const
 {
-	UObject* Object = Payload->IsValid() ? FTabPayload_UObject::CastChecked<UObject>(Payload) : nullptr;
+	UObject* Object = FTabPayload_WorkspaceDocument::CastChecked<UObject>(Payload);
 	if(Object)
 	{
 		FWorkspaceEditorModule& WorkspaceEditorModule = FModuleManager::LoadModuleChecked<FWorkspaceEditorModule>("WorkspaceEditor");
@@ -114,7 +118,7 @@ bool FAssetDocumentSummoner::IsPayloadSupported(TSharedRef<FTabPayload> Payload)
 
 TAttribute<FText> FAssetDocumentSummoner::ConstructTabLabelSuffix(const FWorkflowTabSpawnInfo& Info) const
 {
-	UObject* Object = Info.Payload->IsValid() ? FTabPayload_UObject::CastChecked<UObject>(Info.Payload) : nullptr;
+	UObject* Object = FTabPayload_WorkspaceDocument::CastChecked<UObject>(Info.Payload.ToSharedRef());
 	if(Object)
 	{
 		return MakeAttributeLambda([WeakObject = TWeakObjectPtr<UObject>(Object)]()
@@ -134,38 +138,42 @@ TAttribute<FText> FAssetDocumentSummoner::ConstructTabLabelSuffix(const FWorkflo
 	return FText::GetEmpty();
 }
 
-TSharedRef<SWidget> FAssetDocumentSummoner::CreateTabBodyForObject(const FWorkflowTabSpawnInfo& Info, UObject* DocumentID) const
+TSharedRef<SWidget> FAssetDocumentSummoner::CreateTabBody(const FWorkflowTabSpawnInfo& Info) const
 {
 	TSharedPtr<SWidget> TabContent = SNullWidget::NullWidget;
 
 	const TSharedPtr<FWorkspaceEditor> WorkspaceEditor = HostingAppPtr.Pin();
 	check(WorkspaceEditor.IsValid());
-	
+
+	UObject* DocumentID = FTabPayload_WorkspaceDocument::CastChecked<UObject>(Info.Payload.ToSharedRef());
 	const FWorkspaceEditorModule& WorkspaceEditorModule = FModuleManager::LoadModuleChecked<FWorkspaceEditorModule>("WorkspaceEditor");
+
+	FWorkspaceEditorContext Context(WorkspaceEditor.ToSharedRef(), DocumentID, FTabPayload_WorkspaceDocument::GetExport(Info.Payload.ToSharedRef()));
 	if(const FObjectDocumentArgs* DocumentArgs = WorkspaceEditorModule.FindObjectDocumentType(DocumentID))
 	{
 		if(DocumentArgs->OnMakeDocumentWidget.IsBound())
 		{
-			TabContent = DocumentArgs->OnMakeDocumentWidget.Execute(FWorkspaceEditorContext(WorkspaceEditor.ToSharedRef(), DocumentID));
+			TabContent = DocumentArgs->OnMakeDocumentWidget.Execute(Context);
 		}
 	}
 
-	return SNew(SWorkspaceTabWrapper, Info.TabInfo, WorkspaceEditor, DocumentID)
+	return SNew(SWorkspaceTabWrapper, Info.TabInfo, Context)
 	[
 		TabContent.ToSharedRef()
 	];
 }
 
-const FSlateBrush* FAssetDocumentSummoner::GetTabIconForObject(const FWorkflowTabSpawnInfo& Info, UObject* DocumentID) const
+const FSlateBrush* FAssetDocumentSummoner::GetTabIcon(const FWorkflowTabSpawnInfo& Info) const
 {
 	if(TSharedPtr<FWorkspaceEditor> WorkspaceEditor = HostingAppPtr.Pin())
 	{
+		UObject* DocumentID = FTabPayload_WorkspaceDocument::CastChecked<UObject>(Info.Payload.ToSharedRef());
 		FWorkspaceEditorModule& WorkspaceEditorModule = FModuleManager::LoadModuleChecked<FWorkspaceEditorModule>("WorkspaceEditor");
 		if(const FObjectDocumentArgs* DocumentArgs = WorkspaceEditorModule.FindObjectDocumentType(DocumentID))
 		{
 			if(DocumentArgs->OnGetTabIcon.IsBound())
 			{
-				return DocumentArgs->OnGetTabIcon.Execute(FWorkspaceEditorContext(WorkspaceEditor.ToSharedRef(), DocumentID));
+				return DocumentArgs->OnGetTabIcon.Execute(FWorkspaceEditorContext(WorkspaceEditor.ToSharedRef(), DocumentID, FTabPayload_WorkspaceDocument::GetExport(Info.Payload.ToSharedRef())));
 			}
 		}
 

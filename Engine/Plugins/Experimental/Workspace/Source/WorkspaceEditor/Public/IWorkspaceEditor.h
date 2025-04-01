@@ -34,6 +34,9 @@ public:
 	// Open the supplied assets for editing within the workspace editor
 	virtual void OpenAssets(TConstArrayView<FAssetData> InAssets) = 0;
 
+	// Open the supplied exports for editing within the workspace editor
+	virtual void OpenExports(TConstArrayView<FWorkspaceOutlinerItemExport> InExports) = 0;
+
 	// Open the supplied objects for editing within the workspace editor
 	virtual void OpenObjects(TConstArrayView<UObject*> InObjects) = 0;
 

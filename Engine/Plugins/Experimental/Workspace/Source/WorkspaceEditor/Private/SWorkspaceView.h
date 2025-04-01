@@ -5,6 +5,7 @@
 #include "ContentBrowserDelegates.h"
 #include "Widgets/SCompoundWidget.h"
 
+struct FWorkspaceOutlinerItemExport;
 class UWorkspace;
 class UWorkSpaceAssetUserData;
 
@@ -20,7 +21,10 @@ class SWorkspaceView : public SCompoundWidget
 
 	void Construct(const FArguments& InArgs, UWorkspace* InWorkspace, TSharedRef<UE::Workspace::IWorkspaceEditor> InWorkspaceEditor);
 
-	void SelectObject(UObject* InObject);
+	void SelectObject(UObject* InObject) const;
+	void SelectExport(const FWorkspaceOutlinerItemExport& InExport) const;
+	// Tries to lookup the FWorkspaceOutlinerItemExport path within the outliner, and copies over its TInstancedStruct<FWorkspaceOutlinerItemData> value
+	void GetWorkspaceExportData(FWorkspaceOutlinerItemExport& InOutPartialExport) const;
 	
 private:
 	UWorkspace* Workspace = nullptr;
