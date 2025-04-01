@@ -305,9 +305,11 @@ namespace uba
 
 	void NetworkClient::Disconnect()
 	{
-		m_isDisconnecting = true;
 		{
 			SCOPED_READ_LOCK(m_connectionsLock, lock);
+			if (m_isDisconnecting)
+				return;
+			m_isDisconnecting = true;
 			for (auto& c : m_connections)
 			{
 				OnDisconnected(c, 0);

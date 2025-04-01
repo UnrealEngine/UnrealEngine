@@ -244,6 +244,7 @@ namespace uba
 	{
 		auto& file = m.file;
 		u8* memory = nullptr;
+		StringView hint(m.hint);
 
 		auto sendResponses = MakeGuard([&]()
 			{
@@ -251,7 +252,7 @@ namespace uba
 				file.memory = memory;
 				auto f = file.beginMessage;
 				file.beginMessage = nullptr;
-				UBA_ASSERTF(f, TC("No begin message connected to %s. Should not happen"), m.hint);
+				UBA_ASSERTF(f, TC("No begin message connected to %s. Should not happen"), hint.data);
 				if (!f)
 					return;
 				file.error = error;
@@ -280,8 +281,6 @@ namespace uba
 
 		if (error || !m.message.ProcessAsyncResults(m.reader))
 			return;
-
-		StringView hint(m.hint);
 
 		u16 fetchId = m.reader.ReadU16();
 		if (fetchId == 0)

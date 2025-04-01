@@ -3956,11 +3956,15 @@ namespace uba
 
 		auto CreateFileFunc = [this, ph = ProcessHandle(&process), rules = startInfo.rules](TrackWorkScope& tracker, const StringView& fileName, const DependencyCrawler::AccessFileFunc& func)
 			{
+				auto& process = *static_cast<ProcessImpl*>(ph.m_process);
+				if (process.IsCancelled())
+					return false;
+
 				CreateFileResponse out;
 				{
 					tracker.AddHint(fileName);
 
-					if (!CreateFileForRead(out, tracker, fileName, ToStringKey(fileName), *static_cast<ProcessImpl*>(ph.m_process), *rules))
+					if (!CreateFileForRead(out, tracker, fileName, ToStringKey(fileName), process, *rules))
 						return false;
 				}
 
