@@ -929,6 +929,10 @@ void FPCGEditor::BindCommands()
 		PCGEditorCommands.SelectNamedRerouteDeclaration,
 		FExecuteAction::CreateSP(this, &FPCGEditor::OnSelectNamedRerouteDeclaration),
 		FCanExecuteAction::CreateSP(this, &FPCGEditor::CanSelectNamedRerouteDeclaration));
+
+	GraphEditorCommands->MapAction(
+		PCGEditorCommands.JumpToSource,
+		FExecuteAction::CreateSP(this, &FPCGEditor::OnJumpToSource));
 }
 
 void FPCGEditor::OnFind()
@@ -1543,6 +1547,26 @@ bool FPCGEditor::CanSelectNamedRerouteDeclaration() const
 	}
 
 	return false;
+}
+
+void FPCGEditor::OnJumpToSource()
+{
+	if (!InternalValidationOnAction())
+	{
+		return;
+	}
+
+	for (UObject* Object : GraphEditorWidget->GetSelectedNodes())
+	{
+		const UPCGEditorGraphNodeBase* PCGEditorGraphNode = Cast<const UPCGEditorGraphNodeBase>(Object);
+		const UPCGNode* PCGNode = PCGEditorGraphNode ? PCGEditorGraphNode->GetPCGNode() : nullptr;
+		const UPCGSettings* Settings = PCGNode ? PCGNode->GetSettings() : nullptr;
+
+		if (Settings)
+		{
+			JumpToDefinition(Settings->GetClass());
+		}
+	}
 }
 
 FReply FPCGEditor::OnSpawnNodeByShortcut(FInputChord InChord, const FVector2D& InPosition, UPCGEditorGraph* InGraph)

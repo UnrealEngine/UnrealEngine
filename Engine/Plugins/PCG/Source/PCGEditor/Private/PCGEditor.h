@@ -303,6 +303,9 @@ private:
 	/** Whether the user can find the declaration from the selection */
 	bool CanSelectNamedRerouteDeclaration() const;
 
+	/** Jumps to source definition for the selected nodes. */
+	void OnJumpToSource();
+
 	/** Internal method that validates a few things (& logs errors) prior to executing actions. */
 	bool InternalValidationOnAction();
 

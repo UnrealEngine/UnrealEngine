@@ -40,6 +40,7 @@ public:
 	TSharedPtr<FUICommandInfo> RenameNode;
 	TSharedPtr<FUICommandInfo> SelectNamedRerouteUsages;
 	TSharedPtr<FUICommandInfo> SelectNamedRerouteDeclaration;
+	TSharedPtr<FUICommandInfo> JumpToSource;
 };
 
 struct FPCGSpawnNodeCommandInfo
