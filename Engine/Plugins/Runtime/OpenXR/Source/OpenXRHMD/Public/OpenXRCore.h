@@ -149,6 +149,7 @@ enum class EOpenXRLayerCreationFlags : uint32
 {
 	None = 0u,
 	EquirectLayer2Supported = (1u << 0),
+	DepthTestSupported = (1u << 1),
 };
 
 ENUM_CLASS_FLAGS(EOpenXRLayerCreationFlags);

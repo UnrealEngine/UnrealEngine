@@ -2996,6 +2996,7 @@ void FOpenXRHMD::SetupFrameLayers_RenderThread(FRHICommandListImmediate& RHICmdL
 
 	PipelinedLayerStateRendering.NativeOverlays.Reset(NativeLayers.Num());
 	PipelinedLayerStateRendering.NativeOverlaySwapchains.Reset(NativeLayers.Num());
+	PipelinedLayerStateRendering.CompositionDepthTestLayers.Reset(NativeLayers.Num());
 
 	// Set up our OpenXR info per native layer. Emulated layers have everything in FLayerDesc.
 	for (const FOpenXRLayer& Layer : NativeLayers)
@@ -3007,7 +3008,11 @@ void FOpenXRHMD::SetupFrameLayers_RenderThread(FRHICommandListImmediate& RHICmdL
 		
 		EOpenXRLayerCreationFlags LayerCreationFlags = EOpenXRLayerCreationFlags::None;
 		LayerCreationFlags |= IsExtensionEnabled(XR_KHR_COMPOSITION_LAYER_EQUIRECT2_EXTENSION_NAME) ? EOpenXRLayerCreationFlags::EquirectLayer2Supported : EOpenXRLayerCreationFlags::None;
+		LayerCreationFlags |= IsExtensionEnabled(XR_FB_COMPOSITION_LAYER_DEPTH_TEST_EXTENSION_NAME) ? EOpenXRLayerCreationFlags::DepthTestSupported : EOpenXRLayerCreationFlags::None;
+
 		TArray<FXrCompositionLayerUnion> Headers = Layer.CreateOpenXRLayer(InvTrackingToWorld, WorldToMeters, Space, LayerCreationFlags);
+		Layer.ApplyCompositionDepthTestLayer(Headers, LayerCreationFlags, PipelinedLayerStateRendering.CompositionDepthTestLayers);
+
 		PipelinedLayerStateRendering.NativeOverlays.Append(Headers);
 		UpdateLayerSwapchainTexture(Layer, RHICmdList);
 	}
@@ -3839,6 +3844,7 @@ void FOpenXRHMD::OnFinishRendering_RHIThread(IRHICommandContext& RHICmdContext)
 		XrCompositionLayerProjection Layer = {};
 		XrCompositionLayerAlphaBlendFB LayerAlphaBlend = { XR_TYPE_COMPOSITION_LAYER_ALPHA_BLEND_FB };
 		XrCompositionLayerColorScaleBiasKHR ColorScaleBias = { XR_TYPE_COMPOSITION_LAYER_COLOR_SCALE_BIAS_KHR };
+		XrCompositionLayerDepthTestFB LayerDepthTest = { XR_TYPE_COMPOSITION_LAYER_DEPTH_TEST_FB };
 		if (EnumHasAnyFlags(PipelinedLayerStateRHI.LayerStateFlags, EOpenXRLayerStateFlags::SubmitBackgroundLayer))
 		{
 			Layer.type = XR_TYPE_COMPOSITION_LAYER_PROJECTION;
@@ -3875,6 +3881,15 @@ void FOpenXRHMD::OnFinishRendering_RHIThread(IRHICommandContext& RHICmdContext)
 				ColorScaleBias.colorBias = PipelinedLayerStateRHI.LayerColorScaleAndBias.ColorBias;
 
 				Layer.next = &ColorScaleBias;
+			}
+
+			if (IsExtensionEnabled(XR_FB_COMPOSITION_LAYER_DEPTH_TEST_EXTENSION_NAME) && 
+				EnumHasAnyFlags(PipelinedLayerStateRendering.LayerStateFlags, EOpenXRLayerStateFlags::SubmitDepthLayer))
+			{
+				LayerDepthTest.next = const_cast<void*>(Layer.next);
+				LayerDepthTest.depthMask = true;
+				LayerDepthTest.compareOp = XR_COMPARE_OP_LESS_FB;
+				Layer.next = &LayerDepthTest;
 			}
 
 			for (IOpenXRExtensionPlugin* Module : ExtensionPlugins)
