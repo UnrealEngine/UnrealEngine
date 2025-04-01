@@ -37,8 +37,6 @@ UK2Node_GetEnumeratorName::UK2Node_GetEnumeratorName(const FObjectInitializer& O
 
 void UK2Node_GetEnumeratorName::AllocateDefaultPins()
 {
-	const UEdGraphSchema_K2* Schema = GetDefault<UEdGraphSchema_K2>();
-
 	CreatePin(EGPD_Input, UEdGraphSchema_K2::PC_Byte, EnumeratorPinName);
 	CreatePin(EGPD_Output, UEdGraphSchema_K2::PC_Name, UEdGraphSchema_K2::PN_ReturnValue);
 }
@@ -58,10 +56,10 @@ FText UK2Node_GetEnumeratorName::GetCompactNodeTitle() const
 	return NSLOCTEXT("K2Node", "CastSymbol", "\x2022");
 }
 
-UEnum* UK2Node_GetEnumeratorName::GetEnum() const
+UEnum* UK2Node_GetEnumeratorName::GetConnectedEnum() const
 {
 	const UEdGraphPin* InputPin = FindPinChecked(EnumeratorPinName);
-	const UEdGraphPin* EnumPin = InputPin->LinkedTo.Num() ? InputPin->LinkedTo[0] : InputPin;
+	const UEdGraphPin* EnumPin = InputPin->LinkedTo.Num() ? InputPin->LinkedTo[0] : nullptr;
 	return EnumPin ? Cast<UEnum>(EnumPin->PinType.PinSubCategoryObject.Get()) : nullptr;
 }
 
@@ -88,8 +86,8 @@ void UK2Node_GetEnumeratorName::EarlyValidation(class FCompilerResultsLog& Messa
 {
 	Super::EarlyValidation(MessageLog);
 
-	const UEnum* Enum = GetEnum();
-	if (nullptr == Enum)
+	const UEnum* Enum = GetConnectedEnum();
+	if (Enum == nullptr)
 	{
 		MessageLog.Error(*NSLOCTEXT("K2Node", "GetNumEnumEntries_NoIntput_Error", "@@ Must have non-default Enum input").ToString(), this);
 	}
@@ -118,31 +116,26 @@ FName UK2Node_GetEnumeratorName::GetFunctionName() const
 	return FunctionName;
 }
 
-void UK2Node_GetEnumeratorName::UpdatePinType()
-{
-	UEdGraphPin* EnumPin = FindPinChecked(EnumeratorPinName);
-	UEnum* Enum = GetEnum();
-	if (EnumPin->PinType.PinSubCategoryObject != Enum)
-	{
-		EnumPin->PinType.PinSubCategoryObject = Enum;
-		PinTypeChanged(EnumPin);
-	}
-}
-
 void UK2Node_GetEnumeratorName::PostReconstructNode()
 {
-	UpdatePinType();
+	UEdGraphPin* EnumPin = FindPinChecked(EnumeratorPinName);
+	EnumPin->PinType.PinSubCategoryObject = GetConnectedEnum();
 
 	Super::PostReconstructNode();
 }
 
-void UK2Node_GetEnumeratorName::NotifyPinConnectionListChanged(UEdGraphPin* Pin)
+void UK2Node_GetEnumeratorName::NodeConnectionListChanged()
 {
-	Super::NotifyPinConnectionListChanged(Pin);
+	Super::NodeConnectionListChanged();
 
-	if (Pin == FindPinChecked(EnumeratorPinName))
+	// The corresponding SGraphPinEnum will effectively "cache" enum info (eg: it assumes a specific enumerator count).
+	// If our connected enum type changes for any reason, then we need to rebuild the widget.
+
+	UEdGraphPin* EnumPin = FindPinChecked(EnumeratorPinName);
+	UEnum* Enum = GetConnectedEnum();
+	if (EnumPin->PinType.PinSubCategoryObject != Enum)
 	{
-		UpdatePinType();
+		ReconstructNode();
 	}
 }
 
@@ -150,8 +143,8 @@ void UK2Node_GetEnumeratorName::ExpandNode(class FKismetCompilerContext& Compile
 {
 	Super::ExpandNode(CompilerContext, SourceGraph);
 
-	UEnum* Enum = GetEnum();
-	if(NULL == Enum)
+	UEnum* Enum = GetConnectedEnum();
+	if (Enum == nullptr)
 	{
 		CompilerContext.MessageLog.Error(*NSLOCTEXT("K2Node", "GetEnumeratorNam_Error_MustHaveValidName", "@@ must have a valid enum defined").ToString(), this);
 		return;
@@ -166,18 +159,18 @@ void UK2Node_GetEnumeratorName::ExpandNode(class FKismetCompilerContext& Compile
 	CallGetName->AllocateDefaultPins();
 	check(CallGetName->IsNodePure());
 		
-	//OPUTPUT PIN
+	// OUTPUT PIN
 	UEdGraphPin* OrgReturnPin = FindPinChecked(UEdGraphSchema_K2::PN_ReturnValue);
 	UEdGraphPin* NewReturnPin = CallGetName->GetReturnValuePin();
 	check(NewReturnPin);
 	CompilerContext.MovePinLinksToIntermediate(*OrgReturnPin, *NewReturnPin);
 
-	//ENUM PIN
+	// ENUM PIN
 	UEdGraphPin* EnumPin = CallGetName->FindPinChecked(TEXT("Enum"));
 	Schema->TrySetDefaultObject(*EnumPin, Enum);
 	check(EnumPin->DefaultObject == Enum);
 
-	//VALUE PIN
+	// VALUE PIN
 	UEdGraphPin* OrgInputPin = FindPinChecked(EnumeratorPinName);
 	UEdGraphPin* IndexPin = CallGetName->FindPinChecked(TEXT("EnumeratorValue"));
 	check(EGPD_Input == IndexPin->Direction && UEdGraphSchema_K2::PC_Byte == IndexPin->PinType.PinCategory);
@@ -185,7 +178,7 @@ void UK2Node_GetEnumeratorName::ExpandNode(class FKismetCompilerContext& Compile
 
 	if (!IndexPin->LinkedTo.Num())
 	{
-		//MAKE LITERAL BYTE FROM LITERAL ENUM
+		// MAKE LITERAL BYTE FROM LITERAL ENUM
 		const FString EnumLiteral = IndexPin->GetDefaultAsString();
 		const int32 NumericValue = IntCastChecked<int32, int64>(Enum->GetValueByName(*EnumLiteral));
 		if (NumericValue == INDEX_NONE) 

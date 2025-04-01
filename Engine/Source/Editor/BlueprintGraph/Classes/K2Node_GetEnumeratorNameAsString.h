@@ -22,6 +22,8 @@ class UK2Node_GetEnumeratorNameAsString : public UK2Node_GetEnumeratorName
 {
 	GENERATED_UCLASS_BODY()
 
+public:
+
 	//~ Begin UEdGraphNode Interface
 	virtual void AllocateDefaultPins() override;
 	virtual FText GetTooltipText() const override;
@@ -34,6 +36,8 @@ class UK2Node_GetEnumeratorNameAsString : public UK2Node_GetEnumeratorName
 	virtual FText GetMenuCategory() const override;
 	virtual bool ShouldDrawCompact() const override { return false; }
 	//~ End UK2Node Interface
+
+private:
 
 	virtual FName GetFunctionName() const override;
 };

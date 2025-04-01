@@ -26,7 +26,7 @@ class UK2Node_GetEnumeratorName : public UK2Node
 {
 	GENERATED_UCLASS_BODY()
 
-	static FName EnumeratorPinName;
+public:
 
 	//~ Begin UEdGraphNode Interface
 	virtual void AllocateDefaultPins() override;
@@ -44,14 +44,18 @@ class UK2Node_GetEnumeratorName : public UK2Node
 	virtual bool IsConnectionDisallowed(const UEdGraphPin* MyPin, const UEdGraphPin* OtherPin, FString& OutReason) const override;
 	virtual void EarlyValidation(class FCompilerResultsLog& MessageLog) const override;
 	virtual void PostReconstructNode() override;
-	virtual void NotifyPinConnectionListChanged(UEdGraphPin* Pin) override;
+	virtual void NodeConnectionListChanged() override;
 	virtual void GetMenuActions(FBlueprintActionDatabaseRegistrar& ActionRegistrar) const override;
 	virtual FText GetMenuCategory() const override;
 	virtual int32 GetNodeRefreshPriority() const override { return EBaseNodeRefreshPriority::Low_UsesDependentWildcard; }
 	//~ End UK2Node Interface
 
-	void UpdatePinType();
-	class UEnum* GetEnum() const;
+protected:
+
+	static FName EnumeratorPinName;
+
+private:
+
+	UEnum* GetConnectedEnum() const;
 	virtual FName GetFunctionName() const;
 };
-

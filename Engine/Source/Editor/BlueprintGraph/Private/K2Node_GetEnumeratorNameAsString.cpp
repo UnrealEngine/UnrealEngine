@@ -22,8 +22,6 @@ UK2Node_GetEnumeratorNameAsString::UK2Node_GetEnumeratorNameAsString(const FObje
 
 void UK2Node_GetEnumeratorNameAsString::AllocateDefaultPins()
 {
-	const UEdGraphSchema_K2* Schema = GetDefault<UEdGraphSchema_K2>();
-
 	CreatePin(EGPD_Input, UEdGraphSchema_K2::PC_Byte, EnumeratorPinName);
 	CreatePin(EGPD_Output, UEdGraphSchema_K2::PC_String, UEdGraphSchema_K2::PN_ReturnValue);
 }
