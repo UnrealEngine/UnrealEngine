@@ -375,7 +375,7 @@ namespace uba
 					casEntryLock.Execute();
 					if (proxy)
 						proxy->client.Disconnect();
-					m_client.Disconnect();
+					m_client.Disconnect(false); // Can't flush since we might be in a job
 					return false;
 				}
 

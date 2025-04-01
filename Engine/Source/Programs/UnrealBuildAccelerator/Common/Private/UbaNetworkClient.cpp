@@ -303,8 +303,10 @@ namespace uba
 		return true;
 	}
 
-	void NetworkClient::Disconnect()
+	void NetworkClient::Disconnect(bool flushWork)
 	{
+		auto fg = MakeGuard([&]() { if (flushWork) FlushWork(); });
+
 		{
 			SCOPED_READ_LOCK(m_connectionsLock, lock);
 			if (m_isDisconnecting)
@@ -324,8 +326,6 @@ namespace uba
 			m_connections.clear();
 			m_connectionsIt = m_connections.end();
 		}
-
-		FlushWork();
 	}
 
 	bool NetworkClient::StartListen(NetworkBackend& backend, u16 port, const tchar* ip)

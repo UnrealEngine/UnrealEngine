@@ -38,7 +38,7 @@ namespace uba
 		~NetworkClient();
 
 		bool Connect(NetworkBackend& backend, const tchar* ip, u16 port = DefaultPort, bool* timedOut = nullptr);
-		void Disconnect();
+		void Disconnect(bool flushWork = true);
 
 		bool StartListen(NetworkBackend& backend, u16 port = DefaultPort, const tchar* ip = TC("0.0.0.0"));
 		bool SetConnectionCount(u32 count);
