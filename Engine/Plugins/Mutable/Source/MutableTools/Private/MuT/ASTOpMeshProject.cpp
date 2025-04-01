@@ -126,21 +126,21 @@ namespace mu
 				// Move the format down all the paths
 				Ptr<ASTOpSwitch> nop = mu::Clone<ASTOpSwitch>(SourceAt);
 
-				if (nop->def)
+				if (nop->Default)
 				{
 					Ptr<ASTOpMeshProject> defOp = mu::Clone<ASTOpMeshProject>(this);
-					defOp->Mesh = nop->def.child();
-					nop->def = defOp;
+					defOp->Mesh = nop->Default.child();
+					nop->Default = defOp;
 				}
 
 				// We need to copy the options because we change them
-				for (int32 CaseIndex = 0; CaseIndex < nop->cases.Num(); ++CaseIndex)
+				for (int32 CaseIndex = 0; CaseIndex < nop->Cases.Num(); ++CaseIndex)
 				{
-					if (nop->cases[CaseIndex].branch)
+					if (nop->Cases[CaseIndex].Branch)
 					{
 						Ptr<ASTOpMeshProject> bOp = mu::Clone<ASTOpMeshProject>(this);
-						bOp->Mesh = nop->cases[CaseIndex].branch.child();
-						nop->cases[CaseIndex].branch = bOp;
+						bOp->Mesh = nop->Cases[CaseIndex].Branch.child();
+						nop->Cases[CaseIndex].Branch = bOp;
 					}
 				}
 

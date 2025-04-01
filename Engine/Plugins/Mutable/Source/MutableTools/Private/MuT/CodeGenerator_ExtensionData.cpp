@@ -93,19 +93,19 @@ class Node;
 		}
 
 		Ptr<ASTOpSwitch> Op = new ASTOpSwitch;
-		Op->type = EOpType::ED_SWITCH;
+		Op->Type = EOpType::ED_SWITCH;
 
 		// Variable
 		if (Switch->Parameter)
 		{
 			FScalarGenerationResult ParamResult; 
 			GenerateScalar(ParamResult, Options, Switch->Parameter.get());
-			Op->variable = ParamResult.op;
+			Op->Variable = ParamResult.op;
 		}
 		else
 		{
 			// This argument is required
-			Op->variable = GenerateMissingScalarCode(TEXT("Switch variable"), 0.0f, Switch->GetMessageContext());
+			Op->Variable = GenerateMissingScalarCode(TEXT("Switch variable"), 0.0f, Switch->GetMessageContext());
 		}
 
 		// Options
@@ -126,7 +126,7 @@ class Node;
 				// This argument is required
 				Branch = GenerateMissingExtensionDataCode(TEXT("Switch option"), Switch->GetMessageContext());
 			}
-			Op->cases.Emplace(static_cast<int16_t>(OptionIndex), Op, Branch);
+			Op->Cases.Emplace(static_cast<int16_t>(OptionIndex), Op, Branch);
 		}
 
 		OutResult.Op = Op;

@@ -238,19 +238,19 @@ namespace mu
 		}
 
 		Ptr<ASTOpSwitch> op = new ASTOpSwitch();
-		op->type = EOpType::SC_SWITCH;
+		op->Type = EOpType::SC_SWITCH;
 
 		// Variable value
 		if (node.Parameter)
 		{
 			FScalarGenerationResult ChildResult;
 			GenerateScalar(ChildResult, Options, node.Parameter.get());
-			op->variable = ChildResult.op;
+			op->Variable = ChildResult.op;
 		}
 		else
 		{
 			// This argument is required
-			op->variable = GenerateMissingScalarCode(TEXT("Switch variable"), 0.0f, Typed->GetMessageContext());
+			op->Variable = GenerateMissingScalarCode(TEXT("Switch variable"), 0.0f, Typed->GetMessageContext());
 		}
 
 		// Options
@@ -268,7 +268,7 @@ namespace mu
 				// This argument is required
 				branch = GenerateMissingScalarCode(TEXT("Switch option"), 1.0f, Typed->GetMessageContext());
 			}
-			op->cases.Emplace((int16_t)t, op, branch);
+			op->Cases.Emplace((int16_t)t, op, branch);
 		}
 
 		result.op = op;

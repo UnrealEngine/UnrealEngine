@@ -23,34 +23,29 @@ template <class SCALAR> class vec4;
 	public:
 
 		//! Type of switch
-		EOpType type;
+		EOpType Type;
 
 		//! Variable whose value will be used to choose the switch branch.
-		ASTChild variable;
+		ASTChild Variable;
 
 		//! Default branch in case none matches the value in the variable.
-		ASTChild def;
+		ASTChild Default;
 
 		struct FCase
 		{
 			FCase(int32 cond, Ptr<ASTOp> parent, Ptr<ASTOp> b)
-				: condition(cond)
-				, branch(parent.get(), b)
+				: Condition(cond)
+				, Branch(parent.get(), b)
 			{
 			}
 
-			int32 condition;
-			ASTChild branch;
+			int32 Condition;
+			ASTChild Branch;
 
-			//!
-			bool operator==(const FCase& other) const
-			{
-				return condition == other.condition &&
-					branch == other.branch;
-			}
+			bool operator==(const FCase& other) const = default;
 		};
 
-		TArray<FCase> cases;
+		TArray<FCase> Cases;
 
 	public:
 
@@ -59,7 +54,7 @@ template <class SCALAR> class vec4;
 		~ASTOpSwitch() override;
 
 		// ASTOp interface
-		virtual EOpType GetOpType() const override { return type; }
+		virtual EOpType GetOpType() const override { return Type; }
 		virtual uint64 Hash() const override;
 		virtual void ForEachChild(const TFunctionRef<void(ASTChild&)> f) override;
 		virtual bool IsEqual(const ASTOp& otherUntyped) const override;
@@ -70,6 +65,7 @@ template <class SCALAR> class vec4;
 		virtual void GetBlockLayoutSize(uint64 BlockId, int32* pBlockX, int32* pBlockY, FBlockLayoutSizeCache* cache) override;
 		virtual void GetLayoutBlockSize(int32* pBlockX, int32* pBlockY) override;
 		virtual Ptr<ASTOp> OptimiseSemantic(const FModelOptimizationOptions&, int32 Pass) const override;
+		Ptr<ASTOp> OptimiseSink(const FModelOptimizationOptions&, FOptimizeSinkContext&) const override;
 		virtual bool GetNonBlackRect(FImageRect& maskUsage) const override;
 		virtual bool IsImagePlainConstant(FVector4f& colour) const override;
 		virtual Ptr<ImageSizeExpression> GetImageSizeExpression() const override;

@@ -3,11 +3,11 @@
 #include "MuT/ASTOpMeshMaskDiff.h"
 #include "MuT/ASTOpMeshAddTags.h"
 #include "MuT/ASTOpSwitch.h"
-
-#include "HAL/PlatformMath.h"
+#include "MuT/ASTOpMeshPrepareLayout.h"
 #include "MuR/ModelPrivate.h"
 #include "MuR/RefCounted.h"
 #include "MuR/Types.h"
+#include "HAL/PlatformMath.h"
 
 namespace mu
 {
@@ -104,34 +104,81 @@ namespace mu
 			ResultOp = NewAt;
 			break;
 		}
+
+		case EOpType::ME_PREPARELAYOUT:
+		{
+			// Ignore the prepare op in the source: it doesn't contribute to the diff generation.
+			const ASTOpMeshPrepareLayout* Prepare = static_cast<const ASTOpMeshPrepareLayout*>(Source.child().get());
+
+			Ptr<ASTOpMeshMaskDiff> NewAt = mu::Clone<ASTOpMeshMaskDiff>(this);
+			NewAt->Source = Prepare->Mesh.child();
+			ResultOp = NewAt;
+			break;
+		}
+
 		case EOpType::ME_SWITCH:
 		{
 			// Move the mask diff down all the paths
 			Ptr<ASTOpSwitch> NewOp = mu::Clone<ASTOpSwitch>(Fragment.child().get());
 
-			if (NewOp->def)
+			if (NewOp->Default)
 			{
 				Ptr<ASTOpMeshMaskDiff> defOp = mu::Clone<ASTOpMeshMaskDiff>(this);
-				defOp->Fragment = NewOp->def.child();
-				NewOp->def = defOp;
+				defOp->Fragment = NewOp->Default.child();
+				NewOp->Default = defOp;
 			}
 
 			// We need to copy the options because we change them
-			for (int32 v = 0; v < NewOp->cases.Num(); ++v)
+			for (int32 v = 0; v < NewOp->Cases.Num(); ++v)
 			{
-				if (NewOp->cases[v].branch)
+				if (NewOp->Cases[v].Branch)
 				{
 					Ptr<ASTOpMeshMaskDiff> bOp = mu::Clone<ASTOpMeshMaskDiff>(this);
-					bOp->Fragment = NewOp->cases[v].branch.child();
-					NewOp->cases[v].branch = bOp;
+					bOp->Fragment = NewOp->Cases[v].Branch.child();
+					NewOp->Cases[v].Branch = bOp;
 				}
 			}
 
 			ResultOp = NewOp;
 			break;
 		}
+
 		default:
 			break;
+		}
+
+		// If we didn't optimize the fragment, see ifg we can optimize the source.
+		if (!ResultOp)
+		{
+			EOpType SourceType = Source->GetOpType();
+			switch (SourceType)
+			{
+
+			case EOpType::ME_ADDTAGS:
+			{
+				// Tags in the source can be ignored for mask generation.
+				const ASTOpMeshAddTags* Add = static_cast<const ASTOpMeshAddTags*>(Source.child().get());
+
+				Ptr<ASTOpMeshMaskDiff> NewAt = mu::Clone<ASTOpMeshMaskDiff>(this);
+				NewAt->Source = Add->Source.child();
+				ResultOp = NewAt;
+				break;
+			}
+
+			case EOpType::ME_PREPARELAYOUT:
+			{
+				// Ignore the prepare op in the source: it doesn't contribute to the diff generation.
+				const ASTOpMeshPrepareLayout* Prepare = static_cast<const ASTOpMeshPrepareLayout*>(Source.child().get());
+
+				Ptr<ASTOpMeshMaskDiff> NewAt = mu::Clone<ASTOpMeshMaskDiff>(this);
+				NewAt->Source = Prepare->Mesh.child();
+				ResultOp = NewAt;
+				break;
+			}
+
+			default:
+				break;
+			}
 		}
 
 		return ResultOp;

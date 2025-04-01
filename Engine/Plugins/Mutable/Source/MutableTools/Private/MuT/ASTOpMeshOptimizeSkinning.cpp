@@ -172,10 +172,10 @@ namespace mu
 		case EOpType::ME_SWITCH:
 		{
 			Ptr<ASTOpSwitch> NewOp = mu::Clone<ASTOpSwitch>(at);
-			NewOp->def = Visit(NewOp->def.child(), CurrentSinkOp);
-			for (auto& c : NewOp->cases)
+			NewOp->Default = Visit(NewOp->Default.child(), CurrentSinkOp);
+			for (ASTOpSwitch::FCase& c : NewOp->Cases)
 			{
-				c.branch = Visit(c.branch.child(), CurrentSinkOp);
+				c.Branch = Visit(c.Branch.child(), CurrentSinkOp);
 			}
 			NewAt = NewOp;
 			break;

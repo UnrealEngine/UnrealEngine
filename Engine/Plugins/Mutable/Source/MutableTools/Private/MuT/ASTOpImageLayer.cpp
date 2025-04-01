@@ -548,12 +548,12 @@ namespace mu
 
 				// If at least a switch option is a plain colour, sink the layer into the switch
 				bool bWorthSinking = false;
-				for (int32 v = 0; v < BlendSwitch->cases.Num(); ++v)
+				for (int32 v = 0; v < BlendSwitch->Cases.Num(); ++v)
 				{
-					if (BlendSwitch->cases[v].branch)
+					if (BlendSwitch->Cases[v].Branch)
 					{
 						// \TODO: Use the smarter query function to detect plain images?
-						if (BlendSwitch->cases[v].branch->GetOpType() == EOpType::IM_PLAINCOLOUR)
+						if (BlendSwitch->Cases[v].Branch->GetOpType() == EOpType::IM_PLAINCOLOUR)
 						{
 							bWorthSinking = true;
 							break;
@@ -573,28 +573,28 @@ namespace mu
 
 					Ptr<ASTOpSwitch> NewSwitch = mu::Clone<ASTOpSwitch>(BlendSwitch);
 
-					if (NewSwitch->def)
+					if (NewSwitch->Default)
 					{
 						Ptr<ASTOpImageLayer> defOp = mu::Clone<ASTOpImageLayer>(this);
-						defOp->blend = BlendSwitch->def.child();
+						defOp->blend = BlendSwitch->Default.child();
 						if (bMaskIsCompatibleSwitch)
 						{
-							defOp->mask = MaskSwitch->def.child();
+							defOp->mask = MaskSwitch->Default.child();
 						}
-						NewSwitch->def = defOp;
+						NewSwitch->Default = defOp;
 					}
 
-					for (int32 v = 0; v < NewSwitch->cases.Num(); ++v)
+					for (int32 v = 0; v < NewSwitch->Cases.Num(); ++v)
 					{
-						if (NewSwitch->cases[v].branch)
+						if (NewSwitch->Cases[v].Branch)
 						{
 							Ptr<ASTOpImageLayer> BranchOp = mu::Clone<ASTOpImageLayer>(this);
-							BranchOp->blend = BlendSwitch->cases[v].branch.child();
+							BranchOp->blend = BlendSwitch->Cases[v].Branch.child();
 							if (bMaskIsCompatibleSwitch)
 							{
-								BranchOp->mask = MaskSwitch->cases[v].branch.child();
+								BranchOp->mask = MaskSwitch->Cases[v].Branch.child();
 							}
-							NewSwitch->cases[v].branch = BranchOp;
+							NewSwitch->Cases[v].Branch = BranchOp;
 						}
 					}
 
@@ -623,12 +623,12 @@ namespace mu
 
 				// If at least a switch option is a plain colour, sink the layer into the switch
 				bool bWorthSinking = false;
-				for (int32 v = 0; v < MaskSwitch->cases.Num(); ++v)
+				for (int32 v = 0; v < MaskSwitch->Cases.Num(); ++v)
 				{
-					if (MaskSwitch->cases[v].branch)
+					if (MaskSwitch->Cases[v].Branch)
 					{
 						// \TODO: Use the smarter query function to detect plain images?
-						if (MaskSwitch->cases[v].branch->GetOpType() == EOpType::IM_PLAINCOLOUR)
+						if (MaskSwitch->Cases[v].Branch->GetOpType() == EOpType::IM_PLAINCOLOUR)
 						{
 							bWorthSinking = true;
 							break;
@@ -640,20 +640,20 @@ namespace mu
 				{
 					Ptr<ASTOpSwitch> NewSwitch = mu::Clone<ASTOpSwitch>(MaskSwitch);
 
-					if (NewSwitch->def)
+					if (NewSwitch->Default)
 					{
 						Ptr<ASTOpImageLayer> defOp = mu::Clone<ASTOpImageLayer>(this);
-						defOp->mask = MaskSwitch->def.child();
-						NewSwitch->def = defOp;
+						defOp->mask = MaskSwitch->Default.child();
+						NewSwitch->Default = defOp;
 					}
 
-					for (int32 v = 0; v < NewSwitch->cases.Num(); ++v)
+					for (int32 v = 0; v < NewSwitch->Cases.Num(); ++v)
 					{
-						if (NewSwitch->cases[v].branch)
+						if (NewSwitch->Cases[v].Branch)
 						{
 							Ptr<ASTOpImageLayer> BranchOp = mu::Clone<ASTOpImageLayer>(this);
-							BranchOp->mask = MaskSwitch->cases[v].branch.child();
-							NewSwitch->cases[v].branch = BranchOp;
+							BranchOp->mask = MaskSwitch->Cases[v].Branch.child();
+							NewSwitch->Cases[v].Branch = BranchOp;
 						}
 					}
 

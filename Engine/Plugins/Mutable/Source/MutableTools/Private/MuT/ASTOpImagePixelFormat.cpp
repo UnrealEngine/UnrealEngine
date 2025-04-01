@@ -401,10 +401,10 @@ namespace mu
 		{
 			// We move the op down all the paths
 			Ptr<ASTOpSwitch> newOp = mu::Clone<ASTOpSwitch>(at);
-			newOp->def = Visit(newOp->def.child(), currentFormatOp);
-			for (auto& c : newOp->cases)
+			newOp->Default = Visit(newOp->Default.child(), currentFormatOp);
+			for (ASTOpSwitch::FCase& c : newOp->Cases)
 			{
-				c.branch = Visit(c.branch.child(), currentFormatOp);
+				c.Branch = Visit(c.Branch.child(), currentFormatOp);
 			}
 			newAt = newOp;
 			break;

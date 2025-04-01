@@ -393,8 +393,8 @@ namespace mu
         }
 
 		Ptr<ASTOpSwitch> SwitchOp = new ASTOpSwitch();
-		SwitchOp->type = EOpType::ME_SWITCH;
-		SwitchOp->variable = Variable;
+		SwitchOp->Type = EOpType::ME_SWITCH;
+		SwitchOp->Variable = Variable;
 
         // Options
 		bool bFirstValidConnectionFound = false;
@@ -449,7 +449,7 @@ namespace mu
 					}
 
 					Ptr<ASTOp> Branch = BranchResult.MeshOp;
-					SwitchOp->cases.Emplace(OptionIndices[ValidOptionIndex], SwitchOp, Branch);
+					SwitchOp->Cases.Emplace(OptionIndices[ValidOptionIndex], SwitchOp, Branch);
 				}
 
 				Result.MeshOp = SwitchOp;

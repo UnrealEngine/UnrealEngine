@@ -298,20 +298,20 @@ namespace mu
 			// Move the resize down all the paths
 			Ptr<ASTOpSwitch> NewOp = mu::Clone<ASTOpSwitch>(SourceAt);
 
-			if (NewOp->def)
+			if (NewOp->Default)
 			{
 				Ptr<ASTOpImageResize> DefOp = mu::Clone<ASTOpImageResize>(this);
-				DefOp->Source = NewOp->def.child();
-				NewOp->def = DefOp;
+				DefOp->Source = NewOp->Default.child();
+				NewOp->Default = DefOp;
 			}
 
-			for (ASTOpSwitch::FCase& Case : NewOp->cases)
+			for (ASTOpSwitch::FCase& Case : NewOp->Cases)
 			{
-				if (Case.branch)
+				if (Case.Branch)
 				{
 					Ptr<ASTOpImageResize> CaseOp = mu::Clone<ASTOpImageResize>(this);
-					CaseOp->Source = Case.branch.child();
-					Case.branch = CaseOp;
+					CaseOp->Source = Case.Branch.child();
+					Case.Branch = CaseOp;
 				}
 			}
 

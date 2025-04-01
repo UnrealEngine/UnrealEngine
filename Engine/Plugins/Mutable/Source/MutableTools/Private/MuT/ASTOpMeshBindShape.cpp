@@ -11,6 +11,7 @@
 #include "MuT/ASTOpSwitch.h"
 #include "MuT/ASTOpMeshRemoveMask.h"
 #include "MuT/ASTOpMeshAddTags.h"
+#include "MuT/ASTOpMeshPrepareLayout.h"
 
 
 namespace mu
@@ -237,22 +238,22 @@ namespace mu
 				// Move the operation down all the paths
 				Ptr<ASTOpSwitch> NewSwitch = mu::Clone<ASTOpSwitch>(MeshAt);
 
-				if (NewSwitch->def)
+				if (NewSwitch->Default)
 				{
 					Ptr<ASTOpMeshBindShape> NewBind = mu::Clone<ASTOpMeshBindShape>(this);
-					NewBind->Mesh = MeshSwitch->def.child();
-					NewBind->Shape = ShapeSwitch->def.child();
-					NewSwitch->def = NewBind;
+					NewBind->Mesh = MeshSwitch->Default.child();
+					NewBind->Shape = ShapeSwitch->Default.child();
+					NewSwitch->Default = NewBind;
 				}
 
-				for (int32 v = 0; v < NewSwitch->cases.Num(); ++v)
+				for (int32 v = 0; v < NewSwitch->Cases.Num(); ++v)
 				{
-					if (NewSwitch->cases[v].branch)
+					if (NewSwitch->Cases[v].Branch)
 					{
 						Ptr<ASTOpMeshBindShape> NewBind = mu::Clone<ASTOpMeshBindShape>(this);
-						NewBind->Mesh = MeshSwitch->cases[v].branch.child();
-						NewBind->Shape = ShapeSwitch->FindBranch(MeshSwitch->cases[v].condition);
-						NewSwitch->cases[v].branch = NewBind;
+						NewBind->Mesh = MeshSwitch->Cases[v].Branch.child();
+						NewBind->Shape = ShapeSwitch->FindBranch(MeshSwitch->Cases[v].Condition);
+						NewSwitch->Cases[v].Branch = NewBind;
 					}
 				}
 
@@ -313,20 +314,20 @@ namespace mu
 				// Move the operation down all the paths
 				Ptr<ASTOpSwitch> NewSwitch = mu::Clone<ASTOpSwitch>(MeshAt);
 
-				if (NewSwitch->def)
+				if (NewSwitch->Default)
 				{
 					Ptr<ASTOpMeshBindShape> NewBind = mu::Clone<ASTOpMeshBindShape>(this);
-					NewBind->Mesh = NewSwitch->def.child();
-					NewSwitch->def = NewBind;
+					NewBind->Mesh = NewSwitch->Default.child();
+					NewSwitch->Default = NewBind;
 				}
 
-				for (int32 v = 0; v < NewSwitch->cases.Num(); ++v)
+				for (int32 v = 0; v < NewSwitch->Cases.Num(); ++v)
 				{
-					if (NewSwitch->cases[v].branch)
+					if (NewSwitch->Cases[v].Branch)
 					{
 						Ptr<ASTOpMeshBindShape> NewBind = mu::Clone<ASTOpMeshBindShape>(this);
-						NewBind->Mesh = NewSwitch->cases[v].branch.child();
-						NewSwitch->cases[v].branch = NewBind;
+						NewBind->Mesh = NewSwitch->Cases[v].Branch.child();
+						NewSwitch->Cases[v].Branch = NewBind;
 					}
 				}
 
@@ -388,6 +389,20 @@ namespace mu
 				break;
 			}
 
+			case EOpType::ME_PREPARELAYOUT:
+			{
+				Ptr<ASTOpMeshPrepareLayout> New = mu::Clone<ASTOpMeshPrepareLayout>(MeshAt);
+				if (New->Mesh)
+				{
+					Ptr<ASTOpMeshBindShape> NewBind = mu::Clone<ASTOpMeshBindShape>(this);
+					NewBind->Mesh = New->Mesh.child();
+					New->Mesh = NewBind;
+				}
+
+				NewOp = New;
+				break;
+			}
+
 			default:
 				break;
 
@@ -406,20 +421,20 @@ namespace mu
 				// Move the operation down all the paths
 				Ptr<ASTOpSwitch> NewSwitch = mu::Clone<ASTOpSwitch>(ShapeAt);
 
-				if (NewSwitch->def)
+				if (NewSwitch->Default)
 				{
 					Ptr<ASTOpMeshBindShape> NewBind = mu::Clone<ASTOpMeshBindShape>(this);
-					NewBind->Shape = NewSwitch->def.child();
-					NewSwitch->def = NewBind;
+					NewBind->Shape = NewSwitch->Default.child();
+					NewSwitch->Default = NewBind;
 				}
 
-				for (int32 v = 0; v < NewSwitch->cases.Num(); ++v)
+				for (int32 v = 0; v < NewSwitch->Cases.Num(); ++v)
 				{
-					if (NewSwitch->cases[v].branch)
+					if (NewSwitch->Cases[v].Branch)
 					{
 						Ptr<ASTOpMeshBindShape> NewBind = mu::Clone<ASTOpMeshBindShape>(this);
-						NewBind->Shape = NewSwitch->cases[v].branch.child();
-						NewSwitch->cases[v].branch = NewBind;
+						NewBind->Shape = NewSwitch->Cases[v].Branch.child();
+						NewSwitch->Cases[v].Branch = NewBind;
 					}
 				}
 
@@ -471,7 +486,6 @@ namespace mu
 	}
 
 
-	//-------------------------------------------------------------------------------------------------
 	FSourceDataDescriptor ASTOpMeshBindShape::GetSourceDataDescriptor(FGetSourceDataDescriptorContext* Context) const
 	{
 		if (Mesh)

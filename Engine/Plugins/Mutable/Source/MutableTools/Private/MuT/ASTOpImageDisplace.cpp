@@ -208,23 +208,23 @@ namespace mu
 					// Move the format down all the paths
 					auto nop = mu::Clone<ASTOpSwitch>(sourceAt);
 
-					if (nop->def)
+					if (nop->Default)
 					{
 						Ptr<ASTOpImageDisplace> defOp = mu::Clone<ASTOpImageDisplace>(this);
-						defOp->Source = typedSource->def.child();
-						defOp->DisplacementMap = typedDisplacementMap->def.child();
-						nop->def = defOp;
+						defOp->Source = typedSource->Default.child();
+						defOp->DisplacementMap = typedDisplacementMap->Default.child();
+						nop->Default = defOp;
 					}
 
 					// We need to copy the options because we change them
-					for (size_t v = 0; v < nop->cases.Num(); ++v)
+					for (size_t v = 0; v < nop->Cases.Num(); ++v)
 					{
-						if (nop->cases[v].branch)
+						if (nop->Cases[v].Branch)
 						{
 							Ptr<ASTOpImageDisplace> bOp = mu::Clone<ASTOpImageDisplace>(this);
-							bOp->Source = typedSource->cases[v].branch.child();
-							bOp->DisplacementMap = typedDisplacementMap->FindBranch(typedSource->cases[v].condition);
-							nop->cases[v].branch = bOp;
+							bOp->Source = typedSource->Cases[v].Branch.child();
+							bOp->DisplacementMap = typedDisplacementMap->FindBranch(typedSource->Cases[v].Condition);
+							nop->Cases[v].Branch = bOp;
 						}
 					}
 
@@ -238,21 +238,21 @@ namespace mu
 				// Make a project for every path
 				Ptr<ASTOpSwitch> nop = mu::Clone<ASTOpSwitch>(sourceAt.get());
 
-				if (nop->def)
+				if (nop->Default)
 				{
 					Ptr<ASTOpImageDisplace> defOp = mu::Clone<ASTOpImageDisplace>(this);
-					defOp->Source = nop->def.child();
-					nop->def = defOp;
+					defOp->Source = nop->Default.child();
+					nop->Default = defOp;
 				}
 
 				// We need to copy the options because we change them
-				for (size_t o = 0; o < nop->cases.Num(); ++o)
+				for (size_t o = 0; o < nop->Cases.Num(); ++o)
 				{
-					if (nop->cases[o].branch)
+					if (nop->Cases[o].Branch)
 					{
 						Ptr<ASTOpImageDisplace> bOp = mu::Clone<ASTOpImageDisplace>(this);
-						bOp->Source = nop->cases[o].branch.child();
-						nop->cases[o].branch = bOp;
+						bOp->Source = nop->Cases[o].Branch.child();
+						nop->Cases[o].Branch = bOp;
 					}
 				}
 

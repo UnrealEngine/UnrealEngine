@@ -402,7 +402,7 @@ mu::Ptr<ASTOp> Sink_MeshFormatAST::Visit(const mu::Ptr<ASTOp>& at, const ASTOpMe
 
 	case EOpType::ME_REMOVEMASK:
 	{
-		auto newOp = mu::Clone<ASTOpMeshRemoveMask>(at);
+		Ptr<ASTOpMeshRemoveMask> newOp = mu::Clone<ASTOpMeshRemoveMask>(at);
 		newOp->source = Visit(newOp->source.child(), currentFormatOp);
 		newAt = newOp;
 		break;
@@ -410,7 +410,7 @@ mu::Ptr<ASTOp> Sink_MeshFormatAST::Visit(const mu::Ptr<ASTOp>& at, const ASTOpMe
 
 	case EOpType::ME_CONDITIONAL:
 	{
-		auto newOp = mu::Clone<ASTOpConditional>(at);
+		Ptr<ASTOpConditional> newOp = mu::Clone<ASTOpConditional>(at);
 		newOp->yes = Visit(newOp->yes.child(), currentFormatOp);
 		newOp->no = Visit(newOp->no.child(), currentFormatOp);
 		newAt = newOp;
@@ -419,11 +419,11 @@ mu::Ptr<ASTOp> Sink_MeshFormatAST::Visit(const mu::Ptr<ASTOp>& at, const ASTOpMe
 
 	case EOpType::ME_SWITCH:
 	{
-		auto newOp = mu::Clone<ASTOpSwitch>(at);
-		newOp->def = Visit(newOp->def.child(), currentFormatOp);
-		for (auto& c : newOp->cases)
+		Ptr<ASTOpSwitch> newOp = mu::Clone<ASTOpSwitch>(at);
+		newOp->Default = Visit(newOp->Default.child(), currentFormatOp);
+		for (ASTOpSwitch::FCase& c : newOp->Cases)
 		{
-			c.branch = Visit(c.branch.child(), currentFormatOp);
+			c.Branch = Visit(c.Branch.child(), currentFormatOp);
 		}
 		newAt = newOp;
 		break;

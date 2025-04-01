@@ -683,7 +683,7 @@ namespace mu
 					case EOpType::ME_ADDTAGS:
 					{
 						const ASTOpMeshAddTags* AddTags = static_cast<const ASTOpMeshAddTags*>(SubgraphRoot.get());
-						if (AddTags->Source->GetParentCount()==1)
+						if (AddTags->Source && AddTags->Source->GetParentCount()==1)
 						{
 							// We could resolve the constant if there are no other constraints since this op's mesh op is only referenced once.
 							bGetFromChildren = true;
@@ -707,12 +707,7 @@ namespace mu
 					}
 
 					case EOpType::LA_FROMMESH:
-					{
-						// We want to reduce this type of operation regardless of it having special ops below.
-						bHasSpecialOpInSubgraph = false;
-						break;
-					}
-
+					case EOpType::ME_EXTRACTLAYOUTBLOCK:
 					case EOpType::ME_APPLYLAYOUT:
 					{
 						// We want to reduce this type of operation regardless of it having special ops below.

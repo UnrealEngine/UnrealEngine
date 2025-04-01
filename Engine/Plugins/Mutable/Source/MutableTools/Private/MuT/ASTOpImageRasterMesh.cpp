@@ -302,23 +302,23 @@ namespace mu
 		{
 			// Make an image for every path
 			auto nop = mu::Clone<ASTOpSwitch>(sourceAt.get());
-			nop->type = EOpType::IM_SWITCH;
+			nop->Type = EOpType::IM_SWITCH;
 
-			if (nop->def)
+			if (nop->Default)
 			{
 				Ptr<ASTOpImageRasterMesh> defOp = mu::Clone<ASTOpImageRasterMesh>(this);
-				defOp->mesh = nop->def.child();
-				nop->def = defOp;
+				defOp->mesh = nop->Default.child();
+				nop->Default = defOp;
 			}
 
 			// We need to copy the options because we change them
-			for (size_t o = 0; o < nop->cases.Num(); ++o)
+			for (size_t o = 0; o < nop->Cases.Num(); ++o)
 			{
-				if (nop->cases[o].branch)
+				if (nop->Cases[o].Branch)
 				{
 					Ptr<ASTOpImageRasterMesh> bOp = mu::Clone<ASTOpImageRasterMesh>(this);
-					bOp->mesh = nop->cases[o].branch.child();
-					nop->cases[o].branch = bOp;
+					bOp->mesh = nop->Cases[o].Branch.child();
+					nop->Cases[o].Branch = bOp;
 				}
 			}
 
@@ -362,21 +362,21 @@ namespace mu
 				// Make a project for every path
 				auto nop = mu::Clone<ASTOpSwitch>(imageAt.get());
 
-				if (nop->def)
+				if (nop->Default)
 				{
 					Ptr<ASTOpImageRasterMesh> defOp = mu::Clone<ASTOpImageRasterMesh>(this);
-					defOp->image = nop->def.child();
-					nop->def = defOp;
+					defOp->image = nop->Default.child();
+					nop->Default = defOp;
 				}
 
 				// We need to copy the options because we change them
-				for (size_t o = 0; o < nop->cases.Num(); ++o)
+				for (size_t o = 0; o < nop->Cases.Num(); ++o)
 				{
-					if (nop->cases[o].branch)
+					if (nop->Cases[o].Branch)
 					{
 						Ptr<ASTOpImageRasterMesh> bOp = mu::Clone<ASTOpImageRasterMesh>(this);
-						bOp->image = nop->cases[o].branch.child();
-						nop->cases[o].branch = bOp;
+						bOp->image = nop->Cases[o].Branch.child();
+						nop->Cases[o].Branch = bOp;
 					}
 				}
 

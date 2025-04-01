@@ -324,10 +324,10 @@ namespace mu
 			{
 				// We move the mask creation down all the paths
 				Ptr<ASTOpSwitch> NewOp = mu::Clone<ASTOpSwitch>(at);
-				NewOp->def = Visit(NewOp->def.child(), CurrentSinkingOp);
-				for (ASTOpSwitch::FCase& c : NewOp->cases)
+				NewOp->Default = Visit(NewOp->Default.child(), CurrentSinkingOp);
+				for (ASTOpSwitch::FCase& c : NewOp->Cases)
 				{
-					c.branch = Visit(c.branch.child(), CurrentSinkingOp);
+					c.Branch = Visit(c.Branch.child(), CurrentSinkingOp);
 				}
 				Result = NewOp;
 				break;

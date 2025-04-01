@@ -179,12 +179,12 @@ namespace mu
                          )
                     {
                         Ptr<ASTOpSwitch> switchOp = new ASTOpSwitch();
-                        switchOp->type = GetSwitchForType(GetOpDataType(topConditional->GetOpType()));
+                        switchOp->Type = GetSwitchForType(GetOpDataType(topConditional->GetOpType()));
 
 						ASTOpBoolEqualIntConst* firstCompare = static_cast<ASTOpBoolEqualIntConst*>(topConditional->condition.child().get());
-                        switchOp->variable = firstCompare->Value.child();
+                        switchOp->Variable = firstCompare->Value.child();
 
-                        auto current = n;
+						Ptr<ASTOp> current = n;
                         while(current)
                         {
                             bool valid = false;
@@ -209,9 +209,9 @@ namespace mu
                                 {
                                     auto compareValue = compare->Value.child();
                                     check(compare);
-                                    if ( compareValue == switchOp->variable.child() )
+                                    if ( compareValue == switchOp->Variable.child() )
                                     {
-                                        switchOp->cases.Emplace( compare->Constant, switchOp, conditional->yes.child() );
+                                        switchOp->Cases.Emplace( compare->Constant, switchOp, conditional->yes.child() );
 
                                         current = conditional->no.child();
                                         valid = true;
@@ -221,13 +221,13 @@ namespace mu
 
                             if (!valid)
                             {
-                                switchOp->def = current;
+                                switchOp->Default = current;
                                 current = nullptr;
                             }
                         }
 
                         const int MIN_CONDITIONS_TO_CREATE_SWITCH = 3;
-                        if (switchOp->cases.Num()>=MIN_CONDITIONS_TO_CREATE_SWITCH)
+                        if (switchOp->Cases.Num()>=MIN_CONDITIONS_TO_CREATE_SWITCH)
                         {
                             ASTOp::Replace(n,switchOp);
                             n = switchOp;
@@ -261,18 +261,18 @@ namespace mu
                 {
                     bool first = true;
 					EOpType caseType = EOpType::NONE;
-                    for (const ASTOpSwitch::FCase& c:topSwitch->cases)
+                    for (const ASTOpSwitch::FCase& c:topSwitch->Cases)
                     {
-                        if ( c.branch )
+                        if ( c.Branch )
                         {
                             if (first)
                             {
                                 first = false;
-                                caseType = c.branch->GetOpType();
+                                caseType = c.Branch->GetOpType();
                             }
                             else
                             {
-                                if (caseType!=c.branch->GetOpType())
+                                if (caseType!=c.Branch->GetOpType())
                                 {
                                     caseType=EOpType::NONE;
                                     break;

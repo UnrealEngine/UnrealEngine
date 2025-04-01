@@ -417,7 +417,7 @@ namespace mu
 					// Move the swizzle down all the paths
 					Ptr<ASTOpSwitch> nop = mu::Clone<ASTOpSwitch>(channelSourceAt);
 
-					if (nop->def)
+					if (nop->Default)
 					{
 						Ptr<ASTOpImageSwizzle> defOp = mu::Clone<ASTOpImageSwizzle>(this);
 						for (int c = 0; c < MUTABLE_OP_MAX_SWIZZLE_CHANNELS; ++c)
@@ -425,15 +425,15 @@ namespace mu
 							const ASTOpSwitch* ChannelSwitch = static_cast<const ASTOpSwitch*>(Sources[c].child().get());
 							if (ChannelSwitch)
 							{
-								defOp->Sources[c] = ChannelSwitch->def.child();
+								defOp->Sources[c] = ChannelSwitch->Default.child();
 							}
 						}
-						nop->def = defOp;
+						nop->Default = defOp;
 					}
 
-					for (int32 v = 0; v < nop->cases.Num(); ++v)
+					for (int32 v = 0; v < nop->Cases.Num(); ++v)
 					{
-						if (nop->cases[v].branch)
+						if (nop->Cases[v].Branch)
 						{
 							Ptr<ASTOpImageSwizzle> branchOp = mu::Clone<ASTOpImageSwizzle>(this);
 							for (int c = 0; c < MUTABLE_OP_MAX_SWIZZLE_CHANNELS; ++c)
@@ -441,10 +441,10 @@ namespace mu
 								const ASTOpSwitch* ChannelSwitch = static_cast<const ASTOpSwitch*>(Sources[c].child().get());
 								if (ChannelSwitch)
 								{
-									branchOp->Sources[c] = ChannelSwitch->cases[v].branch.child();
+									branchOp->Sources[c] = ChannelSwitch->Cases[v].Branch.child();
 								}
 							}
-							nop->cases[v].branch = branchOp;
+							nop->Cases[v].Branch = branchOp;
 						}
 					}
 
@@ -1207,10 +1207,10 @@ namespace mu
 		{
 			// We move the op down all the paths
 			Ptr<ASTOpSwitch> newOp = mu::Clone<ASTOpSwitch>(at);
-			newOp->def = Visit(newOp->def.child(), CurrentSwizzleOp);
-			for (auto& c : newOp->cases)
+			newOp->Default = Visit(newOp->Default.child(), CurrentSwizzleOp);
+			for (ASTOpSwitch::FCase& c : newOp->Cases)
 			{
-				c.branch = Visit(c.branch.child(), CurrentSwizzleOp);
+				c.Branch = Visit(c.Branch.child(), CurrentSwizzleOp);
 			}
 			newAt = newOp;
 			break;

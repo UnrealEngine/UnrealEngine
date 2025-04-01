@@ -143,22 +143,22 @@ namespace mu
 				// Move the operation down all the paths
 				Ptr<ASTOpSwitch> NewSwitch = mu::Clone<ASTOpSwitch>(BaseAt);
 
-				if (NewSwitch->def)
+				if (NewSwitch->Default)
 				{
 					Ptr<ASTOpMeshDifference> NewDiff = mu::Clone<ASTOpMeshDifference>(this);
-					NewDiff->Base = BaseSwitch->def.child();
-					NewDiff->Target = TargetSwitch->def.child();
-					NewSwitch->def = NewDiff;
+					NewDiff->Base = BaseSwitch->Default.child();
+					NewDiff->Target = TargetSwitch->Default.child();
+					NewSwitch->Default = NewDiff;
 				}
 
-				for (int32 v = 0; v < NewSwitch->cases.Num(); ++v)
+				for (int32 v = 0; v < NewSwitch->Cases.Num(); ++v)
 				{
-					if (NewSwitch->cases[v].branch)
+					if (NewSwitch->Cases[v].Branch)
 					{
 						Ptr<ASTOpMeshDifference> NewDiff = mu::Clone<ASTOpMeshDifference>(this);
-						NewDiff->Base = BaseSwitch->cases[v].branch.child();
-						NewDiff->Target = TargetSwitch->FindBranch(BaseSwitch->cases[v].condition);
-						NewSwitch->cases[v].branch = NewDiff;
+						NewDiff->Base = BaseSwitch->Cases[v].Branch.child();
+						NewDiff->Target = TargetSwitch->FindBranch(BaseSwitch->Cases[v].Condition);
+						NewSwitch->Cases[v].Branch = NewDiff;
 					}
 				}
 
@@ -219,20 +219,20 @@ namespace mu
 				// Move the operation down all the paths
 				Ptr<ASTOpSwitch> NewSwitch = mu::Clone<ASTOpSwitch>(BaseAt);
 
-				if (NewSwitch->def)
+				if (NewSwitch->Default)
 				{
 					Ptr<ASTOpMeshDifference> NewDiff = mu::Clone<ASTOpMeshDifference>(this);
-					NewDiff->Base = NewSwitch->def.child();
-					NewSwitch->def = NewDiff;
+					NewDiff->Base = NewSwitch->Default.child();
+					NewSwitch->Default = NewDiff;
 				}
 
-				for (int32 v = 0; v < NewSwitch->cases.Num(); ++v)
+				for (int32 v = 0; v < NewSwitch->Cases.Num(); ++v)
 				{
-					if (NewSwitch->cases[v].branch)
+					if (NewSwitch->Cases[v].Branch)
 					{
 						Ptr<ASTOpMeshDifference> NewDiff = mu::Clone<ASTOpMeshDifference>(this);
-						NewDiff->Base = NewSwitch->cases[v].branch.child();
-						NewSwitch->cases[v].branch = NewDiff;
+						NewDiff->Base = NewSwitch->Cases[v].Branch.child();
+						NewSwitch->Cases[v].Branch = NewDiff;
 					}
 				}
 
@@ -296,20 +296,20 @@ namespace mu
 				// Move the operation down all the paths
 				Ptr<ASTOpSwitch> NewSwitch = mu::Clone<ASTOpSwitch>(TargetAt);
 
-				if (NewSwitch->def)
+				if (NewSwitch->Default)
 				{
 					Ptr<ASTOpMeshDifference> NewDiff = mu::Clone<ASTOpMeshDifference>(this);
-					NewDiff->Target = NewSwitch->def.child();
-					NewSwitch->def = NewDiff;
+					NewDiff->Target = NewSwitch->Default.child();
+					NewSwitch->Default = NewDiff;
 				}
 
-				for (int32 v = 0; v < NewSwitch->cases.Num(); ++v)
+				for (int32 v = 0; v < NewSwitch->Cases.Num(); ++v)
 				{
-					if (NewSwitch->cases[v].branch)
+					if (NewSwitch->Cases[v].Branch)
 					{
 						Ptr<ASTOpMeshDifference> NewDiff = mu::Clone<ASTOpMeshDifference>(this);
-						NewDiff->Target = NewSwitch->cases[v].branch.child();
-						NewSwitch->cases[v].branch = NewDiff;
+						NewDiff->Target = NewSwitch->Cases[v].Branch.child();
+						NewSwitch->Cases[v].Branch = NewDiff;
 					}
 				}
 

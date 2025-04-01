@@ -370,20 +370,20 @@ namespace mu
 			// Move the layer operation down base paths
 			Ptr<ASTOpSwitch> nop = mu::Clone<ASTOpSwitch>(baseSwitch);
 
-			if (nop->def)
+			if (nop->Default)
 			{
 				Ptr<ASTOpImageLayerColor> defOp = mu::Clone<ASTOpImageLayerColor>(this);
-				defOp->base = nop->def.child();
-				nop->def = defOp;
+				defOp->base = nop->Default.child();
+				nop->Default = defOp;
 			}
 
-			for (int32 v = 0; v < nop->cases.Num(); ++v)
+			for (int32 v = 0; v < nop->Cases.Num(); ++v)
 			{
-				if (nop->cases[v].branch)
+				if (nop->Cases[v].Branch)
 				{
 					Ptr<ASTOpImageLayerColor> bOp = mu::Clone<ASTOpImageLayerColor>(this);
-					bOp->base = nop->cases[v].branch.child();
-					nop->cases[v].branch = bOp;
+					bOp->base = nop->Cases[v].Branch.child();
+					nop->Cases[v].Branch = bOp;
 				}
 			}
 

@@ -280,10 +280,10 @@ namespace mu
 		{
 			// We move down all the paths
 			Ptr<ASTOpSwitch> newOp = mu::Clone<ASTOpSwitch>(at);
-			newOp->def = Visit(newOp->def.child(), currentCropOp);
-			for (auto& c : newOp->cases)
+			newOp->Default = Visit(newOp->Default.child(), currentCropOp);
+			for (auto& c : newOp->Cases)
 			{
-				c.branch = Visit(c.branch.child(), currentCropOp);
+				c.Branch = Visit(c.Branch.child(), currentCropOp);
 			}
 			newAt = newOp;
 			break;

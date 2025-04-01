@@ -1177,19 +1177,19 @@ namespace mu
 		}
 
         Ptr<ASTOpSwitch> op = new ASTOpSwitch();
-        op->type = EOpType::IM_SWITCH;
+        op->Type = EOpType::IM_SWITCH;
 
 		// Variable value
 		if (Node->Parameter )
 		{
 			FScalarGenerationResult ParamResult;
 			GenerateScalar(ParamResult, Options, Node->Parameter.get());
-			op->variable = ParamResult.op;
+			op->Variable = ParamResult.op;
 		}
 		else
 		{
 			// This argument is required
-            op->variable = GenerateMissingScalarCode(TEXT("Switch variable"), 0.0f, Node->GetMessageContext() );
+            op->Variable = GenerateMissingScalarCode(TEXT("Switch variable"), 0.0f, Node->GetMessageContext() );
 		}
 
 		// Options
@@ -1209,7 +1209,7 @@ namespace mu
                 branch = GenerateMissingImageCode(TEXT("Switch option"), EImageFormat::RGBA_UByte, Node->GetMessageContext(), Options);
             }
 
-            op->cases.Emplace(int16(OptionIndex),op,branch);
+            op->Cases.Emplace(int16(OptionIndex),op,branch);
         }
 
         Ptr<ASTOp> switchAt = op;

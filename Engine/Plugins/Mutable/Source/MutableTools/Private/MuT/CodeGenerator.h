@@ -955,9 +955,9 @@ namespace mu
         // Create the switch to cover all the options
         Ptr<ASTOp> lastSwitch;
         Ptr<ASTOpSwitch> SwitchOp = new ASTOpSwitch();
-		SwitchOp->type = OPTYPE;
-		SwitchOp->variable = Variable;
-		SwitchOp->def = nullptr;
+		SwitchOp->Type = OPTYPE;
+		SwitchOp->Variable = Variable;
+		SwitchOp->Default = nullptr;
 
 		for (int32 RowIndex = 0; RowIndex < NumRows; ++RowIndex)
         {
@@ -968,7 +968,7 @@ namespace mu
 
 			if (Branch || TYPE != ETableColumnType::Mesh)
 			{
-				SwitchOp->cases.Add(ASTOpSwitch::FCase(Condition, SwitchOp, Branch));
+				SwitchOp->Cases.Add(ASTOpSwitch::FCase(Condition, SwitchOp, Branch));
 			}
         }
 

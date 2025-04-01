@@ -118,21 +118,21 @@ namespace mu
 			// Move the format down all the paths
 			Ptr<ASTOpSwitch> nop = mu::Clone<ASTOpSwitch>(Mask.child());
 
-			if (nop->def)
+			if (nop->Default)
 			{
 				Ptr<ASTOpImageMakeGrowMap> defOp = mu::Clone<ASTOpImageMakeGrowMap>(this);
-				defOp->Mask = nop->def.child();
-				nop->def = defOp;
+				defOp->Mask = nop->Default.child();
+				nop->Default = defOp;
 			}
 
 			// We need to copy the options because we change them
-			for (size_t v = 0; v < nop->cases.Num(); ++v)
+			for (size_t v = 0; v < nop->Cases.Num(); ++v)
 			{
-				if (nop->cases[v].branch)
+				if (nop->Cases[v].Branch)
 				{
 					Ptr<ASTOpImageMakeGrowMap> bOp = mu::Clone<ASTOpImageMakeGrowMap>(this);
-					bOp->Mask = nop->cases[v].branch.child();
-					nop->cases[v].branch = bOp;
+					bOp->Mask = nop->Cases[v].Branch.child();
+					nop->Cases[v].Branch = bOp;
 				}
 			}
 

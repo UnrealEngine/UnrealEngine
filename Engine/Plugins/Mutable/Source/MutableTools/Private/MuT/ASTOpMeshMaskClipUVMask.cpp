@@ -9,6 +9,7 @@
 #include "MuT/ASTOpConditional.h"
 #include "MuT/ASTOpMeshRemoveMask.h"
 #include "MuT/ASTOpMeshAddTags.h"
+#include "MuT/ASTOpMeshPrepareLayout.h"
 #include "MuT/ASTOpSwitch.h"
 
 
@@ -193,6 +194,14 @@ namespace mu
 					break;
 				}
 
+				case EOpType::ME_PREPARELAYOUT:
+				{
+					// Ignore the prepare op in the source: it doesn't contribute to the mask generation (the one in the SourceUV is used for UVs).
+					const ASTOpMeshPrepareLayout* typedAt = static_cast<const ASTOpMeshPrepareLayout*>(at.get());
+					newAt = Visit(typedAt->Mesh.child());
+					break;
+				}
+
 				case EOpType::ME_CONDITIONAL:
 				{
 					// We move the mask creation down the two paths
@@ -210,10 +219,10 @@ namespace mu
 				{
 					// We move the mask creation down all the paths
 					Ptr<ASTOpSwitch> newOp = mu::Clone<ASTOpSwitch>(at);
-					newOp->def = Visit(newOp->def.child());
-					for (ASTOpSwitch::FCase& c : newOp->cases)
+					newOp->Default = Visit(newOp->Default.child());
+					for (ASTOpSwitch::FCase& c : newOp->Cases)
 					{
-						c.branch = Visit(c.branch.child());
+						c.Branch = Visit(c.Branch.child());
 					}
 					newAt = newOp;
 					break;
@@ -319,10 +328,10 @@ namespace mu
 				{
 					// We move the mask creation down all the paths
 					Ptr<ASTOpSwitch> newOp = mu::Clone<ASTOpSwitch>(at);
-					newOp->def = Visit(newOp->def.child());
-					for (ASTOpSwitch::FCase& c : newOp->cases)
+					newOp->Default = Visit(newOp->Default.child());
+					for (ASTOpSwitch::FCase& c : newOp->Cases)
 					{
-						c.branch = Visit(c.branch.child());
+						c.Branch = Visit(c.Branch.child());
 					}
 					newAt = newOp;
 					break;
