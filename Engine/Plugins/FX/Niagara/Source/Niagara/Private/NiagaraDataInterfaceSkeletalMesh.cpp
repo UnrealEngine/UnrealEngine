@@ -1811,7 +1811,7 @@ bool FNDISkeletalMesh_InstanceData::Init(UNiagaraDataInterfaceSkeletalMesh* Inte
 		{
 			const FBoxSphereBounds LocalBounds = Mesh->GetBounds();
 			PreSkinnedLocalBoundsCenter = FVector3f(LocalBounds.Origin);
-			PreSkinnedLocalBoundsExtents = FVector3f(LocalBounds.BoxExtent);
+			PreSkinnedLocalBoundsExtents = FVector3f(LocalBounds.BoxExtent) * 2.0f;
 		}
 	}
 
