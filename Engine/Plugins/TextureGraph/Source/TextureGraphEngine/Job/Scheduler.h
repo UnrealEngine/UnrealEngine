@@ -43,6 +43,7 @@ class TEXTUREGRAPHENGINE_API Scheduler
 {
 private:
 	static const double					IdleTimeInterval;				/// Start an Idle Batch after <this many> milliseconds
+	static const double					IdleBusyTimeInterval;			/// Start an Idle Batch (during busy times) after <this many> milliseconds
 	static const double					IdleBatchTimeLimit;				/// Start an Idle Batch after <this many> milliseconds
 	static const double					CurrentBatchWarningLimit;		/// Scheduler starts spewing out warnings if the current batch doesn't finish ater <this many> milliseconds
 
@@ -82,6 +83,7 @@ private:
 	JobBatchPtr							CurrentHighPriorityBatch;		/// The current high priority batch job
 
 	double								TimeSinceIdle = 0;				/// time since scheduler has been idle
+	double								TimeSinceIdleBatchRan = 0;		/// time since scheduler has been idle
 
 	bool								bCaptureNextBatch = false;		/// set the next incoming batch to get captured by RenderDoc
 	bool								bIsDisableIdle = false;			/// Disable idle services or not
@@ -93,7 +95,7 @@ private:
 	void								StopServices();
 
 	AsyncJobResultPtr					UpdateIdleBatch(size_t index);
-	void								UpdateIdle();
+	void								UpdateIdle(bool bForce);
 
 public:
 										Scheduler();
