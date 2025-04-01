@@ -337,55 +337,62 @@ FMaterialInterfaceTextureOverrideDataflowNode::FMaterialInterfaceTextureOverride
 {
 	RegisterInputConnection(&Material);
 	RegisterOutputConnection(&Material, &Material);
+	RegisterInputConnection(&TargetTexture);
+	RegisterInputConnection(&OverrideTexture);
 }
 
 void FMaterialInterfaceTextureOverrideDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
 #if WITH_EDITOR
-	if (Out->IsA(&Material) && TargetTexture && OverrideTexture)
+	if (Out->IsA(&Material) && TargetTexture)
 	{
-		if (TObjectPtr<const UMaterialInterface> SourceMaterial = GetValue<TObjectPtr<UMaterialInterface>>(Context, &Material))
-		{
-			while (const UMaterialInstanceDynamic* const InMID = Cast<const UMaterialInstanceDynamic>(SourceMaterial))
-			{
-				SourceMaterial = InMID->Parent;
-			}
+		const TObjectPtr<UTexture2D> InOverrideTexture = GetValue(Context, &OverrideTexture);
 
-			if (const UMaterialInstanceConstant* const SourceMIC = Cast<const UMaterialInstanceConstant>(SourceMaterial))
+		if (InOverrideTexture)
+		{
+			if (TObjectPtr<const UMaterialInterface> SourceMaterial = GetValue<TObjectPtr<UMaterialInterface>>(Context, &Material))
 			{
-				if (UMaterialInstanceConstant* const DuplicateMaterial = DuplicateObject<UMaterialInstanceConstant>(SourceMIC, nullptr))
-				{				
-					for (FTextureParameterValue& Param : DuplicateMaterial->TextureParameterValues)
+				while (const UMaterialInstanceDynamic* const InMID = Cast<const UMaterialInstanceDynamic>(SourceMaterial))
+				{
+					SourceMaterial = InMID->Parent;
+				}
+
+				if (const UMaterialInstanceConstant* const SourceMIC = Cast<const UMaterialInstanceConstant>(SourceMaterial))
+				{
+					if (UMaterialInstanceConstant* const DuplicateMaterial = DuplicateObject<UMaterialInstanceConstant>(SourceMIC, nullptr))
 					{
-						if (Param.ParameterValue == TargetTexture)
+						for (FTextureParameterValue& Param : DuplicateMaterial->TextureParameterValues)
 						{
-							DuplicateMaterial->SetTextureParameterValueEditorOnly(Param.ParameterInfo, OverrideTexture);
+							if (Param.ParameterValue == TargetTexture)
+							{
+								DuplicateMaterial->SetTextureParameterValueEditorOnly(Param.ParameterInfo, InOverrideTexture);
+							}
+						}
+
+						if (const TObjectPtr<UMaterialInterface> OutMI = CastChecked<UMaterialInterface>(DuplicateMaterial))		// should be a straightforward upcast
+						{
+							// TODO: Make a MaterialTerminalNode so we can also save this out as an asset
+
+							SetValue(Context, OutMI, &Material);
+							return;
 						}
 					}
-
-					if (const TObjectPtr<UMaterialInterface> OutMI = CastChecked<UMaterialInterface>(DuplicateMaterial))		// should be a straightforward upcast
+					else
 					{
-						// TODO: Make a MaterialTerminalNode so we can also save this out as an asset
-
-						SetValue(Context, OutMI, &Material);
-						return;
+						Context.Warning(TEXT("Error creating duplicate material"), this, Out);
 					}
 				}
 				else
 				{
-					Context.Warning(TEXT("Error creating duplicate material"), this, Out);
+					// TODO: handle non-UMaterialInstanceConstant materials
+
+					Context.Warning(TEXT("Input material is not a UMaterialInstanceConstant"), this, Out);
 				}
 			}
 			else
 			{
-				// TODO: handle non-UMaterialInstanceConstant materials
-
-				Context.Warning(TEXT("Input material is not a UMaterialInstanceConstant"), this, Out);
+				Context.Warning(TEXT("Input material or its parent is not UMaterialInstanceConstant"), this, Out);
 			}
-		}
-		else
-		{
-			Context.Warning(TEXT("Input material or its parent is not UMaterialInstanceConstant"), this, Out);
 		}
 	}
 #else	// WITH_EDITOR

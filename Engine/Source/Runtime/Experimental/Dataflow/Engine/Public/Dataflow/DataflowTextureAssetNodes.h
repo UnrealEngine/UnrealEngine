@@ -60,6 +60,33 @@ private:
 };
 
 
+/**
+* Create a transient texture asset from an image
+*/
+USTRUCT(meta = (DataflowTerminal))
+struct FDataflowImageToTextureNode : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FDataflowImageToTextureNode, "ImageToTexture", "Image", "Image Texture")
+
+private:
+	UPROPERTY(meta = (DataflowInput, DataflowIntrinsic))
+	FDataflowImage Image;
+
+	UPROPERTY(EditAnywhere, Category = "Texture", meta = (DataflowInput))
+	FName TextureName;
+
+	UPROPERTY(meta = (DataflowOutput))
+	TObjectPtr<UTexture2D> TransientTexture = nullptr;
+
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+
+public:
+	FDataflowImageToTextureNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+};
+
+
+
 namespace UE::Dataflow
 {
 	void RegisterTextureAssetNodes();

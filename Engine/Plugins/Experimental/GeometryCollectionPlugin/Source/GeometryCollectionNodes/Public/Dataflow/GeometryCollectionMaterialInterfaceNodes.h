@@ -234,10 +234,10 @@ private:
 	UPROPERTY(meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "Material"))
 	TObjectPtr<UMaterialInterface> Material;
 
-	UPROPERTY(EditAnywhere, Category = "Override")
+	UPROPERTY(EditAnywhere, Category = "Override", meta = (DataflowInput))
 	TObjectPtr<const UTexture2D> TargetTexture;
 
-	UPROPERTY(EditAnywhere, Category = "Override")
+	UPROPERTY(EditAnywhere, Category = "Override", meta=(DataflowInput))
 	TObjectPtr<UTexture2D> OverrideTexture;
 
 	//~ Begin FDataflowNode interface

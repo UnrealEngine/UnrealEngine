@@ -10,6 +10,7 @@ namespace UE::Dataflow
 	{
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowTextureTerminalNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowTextureToImageNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowImageToTextureNode);
 	}
 }
 
@@ -85,30 +86,69 @@ void FDataflowTextureToImageNode::Evaluate(UE::Dataflow::FContext& Context, cons
 {
 	if (Out->IsA(&Image))
 	{
-		if (const TObjectPtr<const UTexture2D> InTextureAsset = GetValue(Context, &TextureAsset))
+		if (const TObjectPtr<UTexture2D> InTextureAsset = GetValue(Context, &TextureAsset))
 		{
+			FImage TempImage;
 			if (const FSharedImageConstRef CpuCopy = InTextureAsset->GetCPUCopy())
 			{
-				FImage TempImage;
 				CpuCopy->CopyTo(TempImage, ERawImageFormat::RGBA32F, EGammaSpace::Linear);
-				const TArrayView64<FVector4f> Buffer = { (FVector4f*)TempImage.AsRGBA32F().GetData(), TempImage.AsRGBA32F().Num() };
-
-				FDataflowImage OutImage;
-				OutImage.CreateRGBA32F(CpuCopy->GetWidth(), CpuCopy->GetHeight());
-				OutImage.CopyRGBAPixels(Buffer);
-
-				SetValue(Context, OutImage, &Image);
-				return;
 			}
+//#if WITH_EDITORONLY_DATA
+//			else if (InTextureAsset->Source.IsValid())
+//			{
+//				FImage MipImage;
+//				InTextureAsset->Source.GetMipImage(MipImage, 0);
+//				MipImage.CopyTo(TempImage, ERawImageFormat::RGBA32F, EGammaSpace::Linear);
+//			}
+//#endif
 			else
 			{
-				// TODO: Find out if we can get access to GPU textures somehow
+				// TODO: Handle more ways to get image data from textures
+				Context.Warning(TEXT("Unable to read image from texture"));
 
-				Context.Warning(TEXT("Input texture asset not available on the CPU"), this, Out);
+				FDataflowImage EmptyImage;
+				SetValue(Context, EmptyImage, &Image);
+				return;
 			}
+
+			const TArrayView64<FVector4f> Buffer = { (FVector4f*)TempImage.AsRGBA32F().GetData(), TempImage.AsRGBA32F().Num() };
+			FDataflowImage OutImage;
+			OutImage.CreateRGBA32F(TempImage.GetWidth(), TempImage.GetHeight());
+			OutImage.CopyRGBAPixels(Buffer);
+
+			SetValue(Context, OutImage, &Image);
+			return;
 		}
 
 		FDataflowImage EmptyImage;
 		SetValue(Context, EmptyImage, &Image);
+	}
+}
+
+
+FDataflowImageToTextureNode::FDataflowImageToTextureNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterInputConnection(&Image);
+	RegisterInputConnection(&TextureName);
+	RegisterOutputConnection(&TransientTexture);
+}
+
+
+void FDataflowImageToTextureNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	if (Out->IsA(&TransientTexture))
+	{
+		const FName InName = GetValue(Context, &TextureName);
+		UObject* Package = GetTransientPackage();
+		const FName UniqueName = MakeUniqueObjectName(Package, UTexture2D::StaticClass(), InName);
+		TObjectPtr<UTexture2D> OutTexture = NewObject<UTexture2D>(Package, UniqueName, RF_Transient);
+
+		const FDataflowImage InImage = GetValue(Context, &Image);
+
+		DataflowTextureAssetNodes::Private::UpdateTexture2DFromImage(*OutTexture, InImage.GetImage());
+
+		SetValue(Context, OutTexture, &TransientTexture);
+		return;
 	}
 }
