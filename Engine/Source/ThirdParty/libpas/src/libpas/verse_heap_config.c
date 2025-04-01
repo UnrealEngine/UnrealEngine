@@ -200,14 +200,16 @@ void* verse_heap_allocate_medium_segregated_page(
     pas_segregated_heap* heap, pas_physical_memory_transaction* transaction, pas_segregated_page_role role)
 {
     verse_heap_runtime_config* runtime_config;
-	void* result;
+    pas_allocation_result allocation_result;
     PAS_ASSERT(role == pas_segregated_page_exclusive_role);
     runtime_config = (verse_heap_runtime_config*)heap->runtime_config;
     PAS_ASSERT(VERSE_HEAP_CHUNK_SIZE == VERSE_HEAP_MEDIUM_SEGREGATED_PAGE_SIZE);
-    result = (void*)verse_heap_runtime_config_allocate_chunks(
-		runtime_config, VERSE_HEAP_CHUNK_SIZE, transaction, pas_primordial_page_is_committed).begin;
-	verse_heap_mark_bits_page_commit_controller_create_not_large((uintptr_t)result);
-	return result;
+    allocation_result = verse_heap_runtime_config_allocate_chunks(
+        runtime_config, VERSE_HEAP_CHUNK_SIZE, transaction, pas_primordial_page_is_committed);
+    if (!allocation_result.did_succeed)
+        return NULL;
+    verse_heap_mark_bits_page_commit_controller_create_not_large(allocation_result.begin);
+    return (void*)allocation_result.begin;
 }
 
 pas_segregated_shared_page_directory* verse_heap_segregated_shared_page_directory_selector(
