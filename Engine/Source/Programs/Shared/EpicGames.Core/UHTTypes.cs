@@ -126,6 +126,8 @@ namespace EpicGames.Core
 			public UHTVerseScope VerseScope { get; set; } = UHTVerseScope.PublicAPI;
 			public bool HasVerse { get; set; } = false;
 			public string VerseMountPoint { get; set; } = "";
+			public bool AlwaysExportStructs { get; set; } = true;
+			public bool AlwaysExportEnums { get; set; } = true;
 
 			public override string ToString()
 			{

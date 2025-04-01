@@ -229,7 +229,8 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				}
 
 				builder.Append('\t');
-				if (!scriptStruct.ScriptStructFlags.HasAnyFlags(EStructFlags.RequiredAPI))
+				if (!scriptStruct.ScriptStructFlags.HasAnyFlags(EStructFlags.RequiredAPI) && 
+				    (Module.Module.AlwaysExportStructs || scriptStruct.ScriptStructExportFlags.HasAnyFlags(UhtScriptStructExportFlags.MinimalAPI)))
 				{
 					builder.Append(Module.Api);
 				}
@@ -451,7 +452,8 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				{
 					builder.Append("\tfriend struct Z_Construct_UScriptStruct_").Append(scriptStruct.SourceName).Append("_Statics; \\\r\n");
 					builder.Append('\t');
-					if (!scriptStruct.ScriptStructFlags.HasAnyFlags(EStructFlags.RequiredAPI))
+					if (!scriptStruct.ScriptStructFlags.HasAnyFlags(EStructFlags.RequiredAPI) && 
+					    (Module.Module.AlwaysExportStructs || scriptStruct.ScriptStructExportFlags.HasAnyFlags(UhtScriptStructExportFlags.MinimalAPI)))
 					{
 						builder.Append(Module.Api);
 					}
@@ -472,7 +474,8 @@ namespace EpicGames.UHT.Exporters.CodeGen
 							.Append(", ")
 							.Append(fastArrayProperty.SourceName)
 							.Append(", ");
-						if (!scriptStruct.ScriptStructFlags.HasAnyFlags(EStructFlags.RequiredAPI))
+						if (!scriptStruct.ScriptStructFlags.HasAnyFlags(EStructFlags.RequiredAPI) && 
+						    (Module.Module.AlwaysExportStructs || scriptStruct.ScriptStructExportFlags.HasAnyFlags(UhtScriptStructExportFlags.MinimalAPI)))
 						{
 							builder.Append(Module.Api);
 						}
@@ -710,7 +713,14 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			if (enumObj.CppForm == UhtEnumCppForm.EnumClass || enumObj.UnderlyingType != UhtEnumUnderlyingType.Unspecified)
 			{	
 				// Forward declare the StaticEnum<> specialization for enum classes
-				builder.Append("template<> ").Append(Module.Api).Append("UEnum* StaticEnum<").Append(enumObj.CppType).Append(">();\r\n");
+				if (Module.Module.AlwaysExportEnums || enumObj.EnumExportFlags.HasAnyFlags(UhtEnumExportFlags.MinimalAPI))
+				{
+					builder.Append("template<> ").Append(Module.Api).Append("UEnum* StaticEnum<").Append(enumObj.CppType).Append(">();\r\n");
+				}
+				else
+				{
+					builder.Append("template<> ").Append("UEnum* StaticEnum<").Append(enumObj.CppType).Append(">();\r\n");
+				}
 			}
 
 			// Verse declarations

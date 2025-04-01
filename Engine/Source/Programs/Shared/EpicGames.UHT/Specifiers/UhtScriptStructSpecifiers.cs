@@ -81,5 +81,12 @@ namespace EpicGames.UHT.Parsers
 			UhtScriptStruct scriptStruct = (UhtScriptStruct)specifierContext.Type;
 			scriptStruct.ScriptStructExportFlags |= UhtScriptStructExportFlags.IsCoreType;
 		}
+		
+		[UhtSpecifier(Extends = UhtTableNames.ScriptStruct, ValueType = UhtSpecifierValueType.Legacy)]
+		private static void MinimalAPISpecifier(UhtSpecifierContext specifierContext)
+		{
+			UhtScriptStruct scriptStruct = (UhtScriptStruct)specifierContext.Type;
+			scriptStruct.ScriptStructExportFlags |= UhtScriptStructExportFlags.MinimalAPI;
+		}
 	}
 }

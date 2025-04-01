@@ -22,5 +22,12 @@ namespace EpicGames.UHT.Parsers
 			UhtEnum enumObj = (UhtEnum)specifierContext.Type;
 			enumObj.EnumFlags |= EEnumFlags.Flags;
 		}
+		
+		[UhtSpecifier(Extends = UhtTableNames.Enum, ValueType = UhtSpecifierValueType.Legacy)]
+		private static void MinimalAPISpecifier(UhtSpecifierContext specifierContext)
+		{
+			UhtEnum enumObj = (UhtEnum)specifierContext.Type;
+			enumObj.EnumExportFlags |= UhtEnumExportFlags.MinimalAPI;
+		}
 	}
 }
