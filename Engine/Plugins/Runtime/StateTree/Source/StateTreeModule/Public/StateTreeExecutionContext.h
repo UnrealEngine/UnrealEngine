@@ -785,12 +785,6 @@ protected:
 	 */
 	EStateTreeRunStatus TickEvaluatorsAndGlobalTasksForFrame(const float DeltaTime, const bool bTickGlobalTasks, const int32 FrameIndex, const FStateTreeExecutionFrame* CurrentParentFrame, const TNotNull<FStateTreeExecutionFrame*> CurrentFrame);
 
-	UE_DEPRECATED(5.6, "Use the non const version of TickEvaluatorsAndGlobalTasksForFrame")
-	EStateTreeRunStatus TickEvaluatorsAndGlobalTasksForFrame(const float DeltaTime, const bool bTickGlobalTasks, const int32 FrameIndex, const FStateTreeExecutionFrame* CurrentParentFrame, const FStateTreeExecutionFrame* CurrentFrame)
-	{
-		return TickEvaluatorsAndGlobalTasksForFrame(DeltaTime, bTickGlobalTasks, FrameIndex, CurrentParentFrame, TNotNull<FStateTreeExecutionFrame*>(const_cast<FStateTreeExecutionFrame*>(CurrentFrame)));
-	}
-
 	/**
 	 * Starts evaluators and global tasks.
 	 * @return run status returned by the global tasks.
