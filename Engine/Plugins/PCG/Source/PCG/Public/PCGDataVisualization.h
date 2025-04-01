@@ -13,6 +13,16 @@ class UPCGData;
 class UPCGSettingsInterface;
 struct FPCGContext;
 
+class FAdvancedPreviewScene;
+struct FStreamableHandle;
+
+using FPCGSetupSceneFunc = TFunction<void(
+	FAdvancedPreviewScene* InScene,
+	const TArray<UObject*>& InResources,
+	FVector& OutViewLocation,
+	float& OutOrbitDistance,
+	TArray<TObjectPtr<UObject>>& OutManagedResources)>;
+
 enum class EPCGTableVisualizerColumnSortingMode
 {
 	None,
@@ -83,5 +93,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		Data->SetDomainFromDomainID(DomainID, Selector);
 		return Selector.GetDomainName().ToString();
 	}
+
+	/** Initiates an async load on any resources this data needs in order to be visualized. */
+	virtual TArray<TSharedPtr<FStreamableHandle>> LoadRequiredResources(const UPCGData* Data) const { return {}; }
+
+	/** Optionally provide a function to setup the data viewport. */
+	virtual FPCGSetupSceneFunc GetViewportSetupFunc(const UPCGData* Data) const { return FPCGSetupSceneFunc(); }
 };
 #endif

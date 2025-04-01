@@ -40,6 +40,7 @@
 #include "Widgets/SPCGEditorGraphParamsView.h"
 #include "Widgets/SPCGEditorGraphProfilingView.h"
 #include "Widgets/SPCGEditorNodeSource.h"
+#include "Widgets/AssetEditorViewport/SPCGEditorViewport.h"
 
 #include "AssetToolsModule.h"
 #include "EdGraphUtilities.h"
@@ -93,6 +94,11 @@ namespace FPCGEditor_private
 	const FName LogID = FName(TEXT("Log"));
 	const FName NodeSourceID = FName(TEXT("NodeSource"));
 	const FName UserParamsID = FName(TEXT("UserParams"));
+	const FName ViewportID[] = {
+		FName(TEXT("Viewport")),
+		FName(TEXT("Viewport2")),
+		FName(TEXT("Viewport3")),
+		FName(TEXT("Viewport4")) };
 
 	const FText UserParamsTabName = LOCTEXT("UserParamsTab", "Graph Parameters");
 }
@@ -152,6 +158,7 @@ void FPCGEditor::Initialize(const EToolkitMode::Type InMode, const TSharedPtr<cl
 	for (int AttributesIndex = 0; AttributesIndex < 4; ++AttributesIndex)
 	{
 		AttributesWidgets.Add(CreateAttributesWidget());
+		AttributesWidgets[AttributesIndex]->SetViewportWidget(CreateViewportWidget());
 	}
 	
 	DeterminismWidget = CreateDeterminismWidget();
@@ -560,6 +567,7 @@ void FPCGEditor::RegisterTabSpawners(const TSharedRef<FTabManager>& InTabManager
 	WorkspaceMenuCategory = InTabManager->AddLocalWorkspaceMenuCategory(LOCTEXT("WorkspaceMenu_PCGEditor", "PCG Editor"));
 	TSharedRef<FWorkspaceItem> DetailsGroup = WorkspaceMenuCategory->AddGroup(LOCTEXT("WorkspaceMenu_PCGEditor_Details", "Details"));
 	TSharedRef<FWorkspaceItem> AttributesGroup = WorkspaceMenuCategory->AddGroup(LOCTEXT("WorkspaceMenu_PCGEditor_Attributes", "Attributes"));
+	TSharedRef<FWorkspaceItem> ViewportGroup = WorkspaceMenuCategory->AddGroup(LOCTEXT("WorkspaceMenu_PCGEditor_Viewport", "Data Viewport"));
 	const TSharedRef<FWorkspaceItem>& WorkspaceMenuCategoryRef = WorkspaceMenuCategory.ToSharedRef();
 
 	FAssetEditorToolkit::RegisterTabSpawners(InTabManager);
@@ -630,8 +638,23 @@ void FPCGEditor::RegisterTabSpawners(const TSharedRef<FTabManager>& InTabManager
 		.SetGroup(WorkspaceMenuCategoryRef);
 
 	InTabManager->RegisterTabSpawner(FPCGEditor_private::UserParamsID, FOnSpawnTab::CreateSP(this, &FPCGEditor::SpawnTab_UserParams))
-		.SetDisplayName(FPCGEditor_private::UserParamsTabName)
-		.SetGroup(WorkspaceMenuCategoryRef);
+		.SetDisplayName(FPCGEditor_private::UserParamsTabName);
+
+	InTabManager->RegisterTabSpawner(FPCGEditor_private::ViewportID[0], FOnSpawnTab::CreateSP(this, &FPCGEditor::SpawnTab_Viewport, 0))
+		.SetDisplayName(LOCTEXT("ViewportTab1", "Data Viewport 1"))
+		.SetGroup(ViewportGroup);
+
+	InTabManager->RegisterTabSpawner(FPCGEditor_private::ViewportID[1], FOnSpawnTab::CreateSP(this, &FPCGEditor::SpawnTab_Viewport, 1))
+		.SetDisplayName(LOCTEXT("ViewportTab2", "Data Viewport 2"))
+		.SetGroup(ViewportGroup);
+
+	InTabManager->RegisterTabSpawner(FPCGEditor_private::ViewportID[2], FOnSpawnTab::CreateSP(this, &FPCGEditor::SpawnTab_Viewport, 2))
+		.SetDisplayName(LOCTEXT("ViewportTab3", "Data Viewport 3"))
+		.SetGroup(ViewportGroup);
+
+	InTabManager->RegisterTabSpawner(FPCGEditor_private::ViewportID[3], FOnSpawnTab::CreateSP(this, &FPCGEditor::SpawnTab_Viewport, 3))
+		.SetDisplayName(LOCTEXT("ViewportTab4", "Data Viewport 4"))
+		.SetGroup(ViewportGroup);
 }
 
 void FPCGEditor::UnregisterTabSpawners(const TSharedRef<class FTabManager>& InTabManager)
@@ -2860,6 +2883,11 @@ TSharedRef<SPCGEditorGraphUserParametersView> FPCGEditor::CreateGraphParamsWidge
 	return SNew(SPCGEditorGraphUserParametersView, SharedThis(this));
 }
 
+TSharedRef<SPCGEditorViewport> FPCGEditor::CreateViewportWidget()
+{
+	return SNew(SPCGEditorViewport);
+}
+
 void FPCGEditor::OnSelectedNodesChanged(const TSet<UObject*>& NewSelection)
 {
 	TArray<TWeakObjectPtr<UObject>> SelectedObjects;
@@ -3280,6 +3308,18 @@ TSharedRef<SDockTab> FPCGEditor::SpawnTab_UserParams(const FSpawnTabArgs& Args)
 		];
 }
 
+TSharedRef<SDockTab> FPCGEditor::SpawnTab_Viewport(const FSpawnTabArgs& Args, int ViewportIndex)
+{
+	TAttribute<FText> Label = TAttribute<FText>::Create(TAttribute<FText>::FGetter::CreateRaw(this, &FPCGEditor::GetViewportTabLabel, ViewportIndex));
+
+	return SNew(SDockTab)
+		.Label(Label)
+		.TabColorScale(GetTabColorScale())
+		[
+			AttributesWidgets[ViewportIndex]->GetViewportWidget().ToSharedRef()
+		];
+}
+
 FText FPCGEditor::GetDetailsTabLabel(int DetailsIndex)
 {
 	if (DetailsIndex == 0)
@@ -3306,6 +3346,18 @@ FText FPCGEditor::GetAttributesTabLabel(int AttributesIndex)
 	else
 	{
 		return FText::Format(LOCTEXT("PCGAttributesTitle_Multi", "Attributes {0}"), AttributesIndex + 1);
+	}
+}
+
+FText FPCGEditor::GetViewportTabLabel(int ViewportIndex)
+{
+	if (ViewportIndex == 0)
+	{
+		return LOCTEXT("PCGViewportTitle", "Data Viewport");
+	}
+	else
+	{
+		return FText::Format(LOCTEXT("PCGViewportTitle_Multi", "Data Viewport {0}"), ViewportIndex + 1);
 	}
 }
 

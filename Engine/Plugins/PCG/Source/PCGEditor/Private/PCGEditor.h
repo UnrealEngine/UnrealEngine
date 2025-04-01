@@ -24,6 +24,7 @@ class SPCGEditorGraphNodePalette;
 class SPCGEditorGraphProfilingView;
 class SPCGEditorNodeSource;
 class SPCGEditorGraphUserParametersView;
+class SPCGEditorViewport;
 class UEdGraphNode;
 class UPCGComponent;
 class UPCGEditorGraph;
@@ -349,6 +350,9 @@ private:
 	/** Create a new user graph parameters tab widget */
 	TSharedRef<SPCGEditorGraphUserParametersView> CreateGraphParamsWidget();
 
+	/** Create a new viewport widget */
+	TSharedRef<SPCGEditorViewport> CreateViewportWidget();
+
 	/** Called when the selection changes in the GraphEditor */
 	void OnSelectedNodesChanged(const TSet<UObject*>& NewSelection);
 
@@ -409,10 +413,12 @@ private:
 	TSharedRef<SDockTab> SpawnTab_Log(const FSpawnTabArgs& Args);
 	TSharedRef<SDockTab> SpawnTab_NodeSource(const FSpawnTabArgs& Args);
 	TSharedRef<SDockTab> SpawnTab_UserParams(const FSpawnTabArgs& Args);
+	TSharedRef<SDockTab> SpawnTab_Viewport(const FSpawnTabArgs& Args, int ViewportIndex);
 
 	FText GetDetailsTabLabel(int DetailsIndex);
 	FText GetDetailsViewObjectName(int DetailsIndex);
 	FText GetAttributesTabLabel(int AttributesIndex);
+	FText GetViewportTabLabel(int ViewportIndex);
 
 	TSharedPtr<SGraphEditor> GraphEditorWidget;
 	TArray<TSharedPtr<SPCGEditorGraphDetailsView>> PropertyDetailsWidgets;

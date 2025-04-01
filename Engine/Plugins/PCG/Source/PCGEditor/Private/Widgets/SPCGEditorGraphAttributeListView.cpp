@@ -25,7 +25,9 @@
 #include "PCGEditorGraph.h"
 #include "PCGEditorStyle.h"
 #include "Nodes/PCGEditorGraphNodeBase.h"
+#include "Widgets/AssetEditorViewport/SPCGEditorViewport.h"
 
+#include "Engine/StreamableManager.h"
 #include "Fonts/FontMeasure.h"
 #include "Framework/Commands/GenericCommands.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
@@ -753,6 +755,7 @@ void SPCGEditorGraphAttributeListView::RefreshAttributeList()
 	ListViewItems.Empty();
 	ListViewHeader->ClearColumns();
 	InfoTextBlock->SetText(FText::GetEmpty());
+	ViewportWidget->SetupScene({}, FPCGSetupSceneFunc());
 	DataPtr.Reset();
 
 	const FPCGDataCollection* InspectionData = GetInspectionData();
@@ -811,6 +814,43 @@ void SPCGEditorGraphAttributeListView::RefreshAttributeList()
 	{
 		const FPCGTableVisualizerInfo TableVisualizerInfo = DataVisualization->GetTableVisualizerInfoWithDomain(PCGData, MetadataDomainID);
 		DataToVisualize = TableVisualizerInfo.Data;
+
+		if (DataToVisualize != DataPtr.Get())
+		{
+			LoadHandles = DataVisualization->LoadRequiredResources(DataToVisualize);
+		}
+
+		bool bAllResourcesLoaded = true;
+		TArray<UObject*> LoadedResources;
+
+		for (TSharedPtr<FStreamableHandle> LoadHandle : LoadHandles)
+		{
+			if (!LoadHandle.IsValid())
+			{
+				continue;
+			}
+
+			if (LoadHandle->HasLoadCompleted())
+			{
+				LoadedResources.Add(LoadHandle->GetLoadedAsset());
+			}
+			else
+			{
+				bAllResourcesLoaded = false;
+			}
+		}
+
+		if (bAllResourcesLoaded)
+		{
+			ViewportWidget->SetupScene(LoadedResources, DataVisualization->GetViewportSetupFunc(PCGData));
+		}
+		else
+		{
+			// Poll next tick.
+			bNeedsRefresh = true;
+			DataPtr = DataToVisualize;
+			return;
+		}
 
 		for (const FPCGTableVisualizerColumnInfo& ColumnInfo : TableVisualizerInfo.ColumnInfos)
 		{

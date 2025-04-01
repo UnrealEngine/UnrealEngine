@@ -22,6 +22,7 @@ class FPCGEditor;
 class FPCGMetadataAttributeBase;
 class FUICommandList;
 class SPCGEditorGraphAttributeListView;
+class SPCGEditorViewport;
 class UPCGComponent;
 class UPCGData;
 class UPCGEditorGraphNodeBase;
@@ -37,6 +38,7 @@ class SComboButton;
 class SHeaderRow;
 class SSearchBox;
 struct FSlateBrush;
+struct FStreamableHandle;
 
 namespace PCGEditorGraphAttributeListView
 {
@@ -154,6 +156,9 @@ public:
 	bool IsLocked() const { return bIsLocked; }
 	void SetIsLocked(bool bInIsLocked) { bIsLocked = bInIsLocked; }
 
+	TSharedPtr<SPCGEditorViewport> GetViewportWidget() const { return ViewportWidget; }
+	void SetViewportWidget(TSharedPtr<SPCGEditorViewport> InViewportWidget) { ViewportWidget = InViewportWidget; }
+
 private:
 	TSharedRef<SHeaderRow> CreateHeaderRowWidget() const;
 
@@ -252,6 +257,9 @@ private:
 	/** Pointer back to the PCG editor that owns us */
 	TWeakPtr<FPCGEditor> PCGEditorPtr;
 
+	/** Data visualization viewport. */
+	TSharedPtr<SPCGEditorViewport> ViewportWidget;
+
 	/** Cached PCGGraphNode being viewed */
 	TWeakObjectPtr<UPCGEditorGraphNodeBase> PCGEditorGraphNode;
 	bool bPCGEditorGraphNodeChanged = false;
@@ -311,4 +319,7 @@ private:
 
 	/** Used to ensure data collapsed for inspection is kept alive. */
 	TWeakObjectPtr<const UPCGData> DataPtr = nullptr;
+
+	/** Handles for any resources the data needs to load before visualization. */
+	TArray<TSharedPtr<FStreamableHandle>> LoadHandles;
 };
