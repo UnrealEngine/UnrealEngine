@@ -48,6 +48,8 @@ public:
 	virtual void GetRayTraceLODModelData(FLODModelData& OutLODModelData, int32 LODLevel) const { GetLODModelData(OutLODModelData, LODLevel); }
 	// Setup the vertex factory for the mesh
 	virtual void SetupVertexFactory(FRHICommandListBase& RHICmdList, class FNiagaraMeshVertexFactory& InVertexFactory, const FLODModelData& LODModelData) const = 0;
+	// Setup the vertex factory for the mesh in the raytracing scene
+	virtual void SetupRayTraceVertexFactory(FRHICommandListBase& RHICmdList, class FNiagaraMeshVertexFactory& InVertexFactory, const FLODModelData& LODModelData) const { SetupVertexFactory(RHICmdList, InVertexFactory, LODModelData); }
 
 	UE_DEPRECATED(5.4, "SetupVertexFactory requires an RHI command list.")
 	virtual void SetupVertexFactory(class FNiagaraMeshVertexFactory& InVertexFactory, const FLODModelData& LODModelData) const final {}

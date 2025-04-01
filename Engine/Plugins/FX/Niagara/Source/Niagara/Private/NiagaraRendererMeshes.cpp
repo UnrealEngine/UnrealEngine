@@ -1681,7 +1681,7 @@ void FNiagaraRendererMeshes::GetDynamicRayTracingInstances(FRayTracingInstanceCo
 		}
 		VertexFactory.EnablePrimitiveIDElement(ParticleMeshRenderData.bUseGPUScene);
 		VertexFactory.InitResource(RHICmdList);
-		MeshData.RenderableMesh->SetupVertexFactory(RHICmdList, VertexFactory, LODModel);
+		MeshData.RenderableMesh->SetupRayTraceVertexFactory(RHICmdList, VertexFactory, LODModel);
 
 		PreparePerMeshData(ParticleMeshRenderData, VertexFactory, *SceneProxy, MeshData);
 

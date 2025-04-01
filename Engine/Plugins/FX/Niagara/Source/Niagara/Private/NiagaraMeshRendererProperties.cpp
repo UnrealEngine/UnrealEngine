@@ -172,6 +172,15 @@ public:
 		InVertexFactory.SetData(RHICmdList, Data);
 	}
 
+#if RHI_RAYTRACING
+	void SetupRayTraceVertexFactory(FRHICommandListBase& RHICmdList, class FNiagaraMeshVertexFactory& InVertexFactory, const FLODModelData& LODModelData) const override
+	{
+		FStaticMeshDataType Data;
+		InitVertexFactoryComponents(*RenderData->RayTracingProxy->LODs[LODModelData.LODIndex].VertexBuffers, &InVertexFactory, Data);
+		InVertexFactory.SetData(RHICmdList, Data);
+	}
+#endif
+
 	void GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials) const override
 	{
 		const UStaticMesh* StaticMesh = WeakStaticMesh.Get();
