@@ -143,7 +143,7 @@ void FSceneCullingRenderer::DebugRender(FRDGBuilder& GraphBuilder, TArrayView<FV
 		TBitArray<> ValidCellsMask(false, MaxCellCount);
 		for (int32 Index = 0; Index < MaxCellCount; ++Index)
 		{
-			ValidCellsMask[Index] =  (SceneCulling.CellHeaders[Index].ItemChunksOffset & FSceneCulling::InvalidCellFlag) == 0; 
+			ValidCellsMask[Index] =  IsValidCell(SceneCulling.CellHeaders[Index]); 
 		}
 		FRDGBuffer* ValidCellsMaskRdg = CreateStructuredBuffer(GraphBuilder, TEXT("SceneCulling.Debug.ValidCellsMaskRdg"), TConstArrayView<uint32>(ValidCellsMask.GetData(), FBitSet::CalculateNumWords(ValidCellsMask.Num())));
 

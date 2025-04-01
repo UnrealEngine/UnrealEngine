@@ -114,9 +114,29 @@ void FSceneCulling::TestSphere(const FSphere& Sphere, ResultConsumerType& Result
 	}
 }
 
-// works for both packed and not
-template <typename CellHeaderType>
-inline bool IsValidCell(const CellHeaderType& CellHeader)
+inline bool IsValidCell(const FCellHeader& CellHeader)
 {
-	return (CellHeader.ItemChunksOffset & FSceneCulling::InvalidCellFlag) == 0;
+	return CellHeader.bIsValid;
+}
+
+inline bool IsValidCell(const FPackedCellHeader& CellHeader)
+{
+	// For a valid cell the value is always nonzero
+	return CellHeader.Packed1 != 0u;
+}
+
+inline FCellHeader UnpackCellHeader(const FPackedCellHeader& Packed)
+{
+	const uint64& Bits = reinterpret_cast<const uint64&>(Packed);
+	FCellHeader CellHeader;
+	CellHeader.ItemChunksOffset = uint32(Bits >> (2u * INSTANCE_HIERARCHY_CELL_HEADER_COUNT_BITS)) & ((1u << INSTANCE_HIERARCHY_CELL_HEADER_OFFSET_BITS) - 1u);
+	CellHeader.NumStaticChunks  = uint32(Bits >> INSTANCE_HIERARCHY_CELL_HEADER_COUNT_BITS) & ((1u << INSTANCE_HIERARCHY_CELL_HEADER_COUNT_BITS) - 1u);
+	CellHeader.NumDynamicChunks  = uint32(Bits) & ((1u << INSTANCE_HIERARCHY_CELL_HEADER_COUNT_BITS) - 1u);
+	CellHeader.bIsValid = CellHeader.NumDynamicChunks != 0u;
+	if (CellHeader.bIsValid)
+	{
+		CellHeader.NumDynamicChunks -= 1u;
+	}
+	CellHeader.NumItemChunks = CellHeader.NumDynamicChunks + CellHeader.NumStaticChunks;
+	return CellHeader;
 }

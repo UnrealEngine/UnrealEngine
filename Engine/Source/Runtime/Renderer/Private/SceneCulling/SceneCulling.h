@@ -40,9 +40,6 @@ class FSceneCulling : public ISceneExtension
 {
 	DECLARE_SCENE_EXTENSION(RENDERER_API, FSceneCulling);
 public:
-	static constexpr uint32 InvalidCellFlag = 1U << 31;
-	static constexpr uint32 TempCellFlag = 1U << 30;
-
 	friend class FSceneCullingRenderer;
 
 	FSceneCulling(FScene& InScene);

@@ -9,6 +9,9 @@
 #define  INSTANCE_HIERARCHY_ITEM_CHUNK_COMPRESSED_PAYLOAD_MASK  ((1u << 31u) - 1u)
 #define  INSTANCE_HIERARCHY_MAX_CHUNK_SIZE  (64u)
 
+#define  INSTANCE_HIERARCHY_CELL_HEADER_OFFSET_BITS (22u) // 22 for offset
+#define  INSTANCE_HIERARCHY_CELL_HEADER_COUNT_BITS (21u)  // 2x21 for static/dynamic
+
 #ifdef __cplusplus
 #include "HLSLTypeAliases.h"
 
@@ -22,8 +25,8 @@ namespace UE::HLSL
 // Representation in hierarchy buffer
 struct FPackedCellHeader
 {
-	uint ItemChunksOffset;
-	uint NumStaticDynamicItemChunks; // 2x16 bits: (Static << 16) + Dynamic
+	uint Packed0;
+	uint Packed1;
 };
 
 // Unpacked version of the struct
@@ -33,17 +36,8 @@ struct FCellHeader
 	uint ItemChunksOffset;
 	uint NumStaticChunks;
 	uint NumDynamicChunks;
+	bool bIsValid;
 };
-
-inline FCellHeader UnpackCellHeader(FPackedCellHeader Packed)
-{
-	FCellHeader Result;
-	Result.ItemChunksOffset = Packed.ItemChunksOffset;
-	Result.NumStaticChunks = Packed.NumStaticDynamicItemChunks >> 16;
-	Result.NumDynamicChunks = Packed.NumStaticDynamicItemChunks & 0xFFFFu;
-	Result.NumItemChunks = Result.NumDynamicChunks + Result.NumStaticChunks;
-	return Result;
-}
 
 struct FCellBlockData
 {
