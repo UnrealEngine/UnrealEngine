@@ -30,6 +30,20 @@ FString GetServerURL()
 	return ServerURL;
 }
 
+FString GetTelemetryAPI()
+{
+	static FString TelemetryAPI;
+
+	if (TelemetryAPI.IsEmpty())
+	{
+		if (false == FParse::Value(FCommandLine::Get(), TEXT("HordeTelemetryApi="), TelemetryAPI))
+		{
+			TelemetryAPI = FPlatformMisc::GetEnvironmentVariable(TEXT("UE_HORDE_TELEMETRY_API"));
+		}
+	}
+	return TelemetryAPI;
+}
+
 TSharedPtr<IAnalyticsProvider> FAnalyticsHorde::CreateAnalyticsProvider(const FAnalyticsProviderConfigurationDelegate& GetConfigValue) const
 {
 	if (GetConfigValue.IsBound())
@@ -46,8 +60,16 @@ TSharedPtr<IAnalyticsProvider> FAnalyticsHorde::CreateAnalyticsProvider(const FA
 				TArray<FString> AltDomains;
 				AnalyicsProviderET->SetUrlDomain(HordeServerURL, AltDomains);
 			}
+
+			// Check if we have specified a Horde API to use
+			const FString HordeTelemetryAPI = GetTelemetryAPI();
+
+			if (!HordeTelemetryAPI.IsEmpty())
+			{
+			AnalyicsProviderET->SetUrlPath(HordeTelemetryAPI);
+			}
 		}
-		
+
 		return AnalyicsProviderET;
 	}
 

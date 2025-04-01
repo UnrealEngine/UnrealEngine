@@ -19,34 +19,6 @@
 		{
 			"name": "IsEditorPerf",
 			"value": "search(@.Payload.Horde_TemplateName, \"EditorPerf Test\")"
-		},
-		{
-			"name": "IsFrontendChunk",
-			"value": "@.Payload.EventName == 'Core.IoStoreChunk' && search(@.Payload.PakChunk, \"pakchunk30\")"
-		},
-		{
-			"name": "IsCosmeticsChunk",
-			"value": "@.Payload.EventName == 'Core.IoStoreChunk' && search(@.Payload.PakChunk, \"pakchunk100\")"
-		},
-		{
-			"name": "IsJunoChunk",
-			"value": "@.Payload.EventName == 'Core.IoStoreChunk' && search(@.Payload.PakChunk, \"pakchunk60\")"
-		},
-		{
-			"name": "IsFNBRChunk",
-			"value": "@.Payload.EventName == 'Core.IoStoreChunk' && search(@.Payload.PakChunk, \"pakchunk50\")"
-		},
-		{
-			"name": "IsCreativeChunk",
-			"value": "@.Payload.EventName == 'Core.IoStoreChunk' && search(@.Payload.PakChunk, \"pakchunk13\")"
-		},
-		{
-			"name": "IsGameChunk",
-			"value": "@.Payload.EventName == 'Core.IoStoreChunk' && search(@.Payload.PakChunk, \"pakchunk10\") && !search(@.Payload.PakChunk, \"pakchunk100\") "
-		},
-		{
-			"name": "IsSharedChunk",
-			"value": "@.Payload.EventName == 'Core.IoStoreChunk' && search(@.Payload.PakChunk, \"pakchunk40\")"
 		}
 	],
 	"metrics": [
@@ -865,89 +837,9 @@
 			"interval": "00:30:00"
 		},
 		{
-			"id": "package-cosmetics-size",
-			"filter": "$[?( $(IsCosmeticsChunk) )]",
-			"groupBy": "$.Payload.Build_BranchName,$.Payload.Horde_TemplateName,$.Payload.Platform,$.Payload.InstallType",
-			"property": "$.Payload.CompressedSize",
-			"function": "Sum",
-			"interval": "00:30:00"
-		},
-		{
-			"id": "package-frontend-size",
-			"filter": "$[?( $(IsFrontendChunk) )]",
-			"groupBy": "$.Payload.Build_BranchName,$.Payload.Horde_TemplateName,$.Payload.Platform,$.Payload.InstallType",
-			"property": "$.Payload.CompressedSize",
-			"function": "Sum",
-			"interval": "00:30:00"
-		},
-		{
-			"id": "package-game-size",
-			"filter": "$[?( $(IsGameChunk) )]",
-			"groupBy": "$.Payload.Build_BranchName,$.Payload.Horde_TemplateName,$.Payload.Platform,$.Payload.InstallType",
-			"property": "$.Payload.CompressedSize",
-			"function": "Sum",
-			"interval": "00:30:00"
-		},
-		{
-			"id": "package-shared-size",
-			"filter": "$[?( $(IsSharedChunk) )]",
-			"groupBy": "$.Payload.Build_BranchName,$.Payload.Horde_TemplateName,$.Payload.Platform,$.Payload.InstallType",
-			"property": "$.Payload.CompressedSize",
-			"function": "Sum",
-			"interval": "00:30:00"
-		},
-		{
-			"id": "package-fnbr-size",
-			"filter": "$[?( $(IsFNBRChunk) )]",
-			"groupBy": "$.Payload.Build_BranchName,$.Payload.Horde_TemplateName,$.Payload.Platform,$.Payload.InstallType",
-			"property": "$.Payload.CompressedSize",
-			"function": "Sum",
-			"interval": "00:30:00"
-		},
-		{
-			"id": "package-creative-size",
-			"filter": "$[?( $(IsCreativeChunk) )]",
-			"groupBy": "$.Payload.Build_BranchName,$.Payload.Horde_TemplateName,$.Payload.Platform,$.Payload.InstallType",
-			"property": "$.Payload.CompressedSize",
-			"function": "Sum",
-			"interval": "00:30:00"
-		},
-		{
-			"id": "package-juno-size",
-			"filter": "$[?( $(IsJunoChunk) )]",
-			"groupBy": "$.Payload.Build_BranchName,$.Payload.Horde_TemplateName,$.Payload.Platform,$.Payload.InstallType",
-			"property": "$.Payload.CompressedSize",
-			"function": "Sum",
-			"interval": "00:30:00"
-		},
-		{
-			"id": "package-installed-total-size",
-			"filter": "$[?(@.Payload.EventName == 'Core.IoStoreChunk' && @.Payload.SchemaVersion>=8 && @.Payload.InstallType=='Installed' )]",
-			"groupBy": "$.Payload.Build_BranchName,$.Payload.Horde_TemplateName,$.Payload.Platform",
-			"property": "$.Payload.CompressedSize",
-			"function": "Sum",
-			"interval": "00:30:00"
-		},
-		{
-			"id": "package-optional-total-size",
-			"filter": "$[?(@.Payload.EventName == 'Core.IoStoreChunk' && @.Payload.SchemaVersion>=8 && @.Payload.InstallType=='Optional' )]",
-			"groupBy": "$.Payload.Build_BranchName,$.Payload.Horde_TemplateName,$.Payload.Platform",
-			"property": "$.Payload.CompressedSize",
-			"function": "Sum",
-			"interval": "00:30:00"
-		},
-		{
-			"id": "package-ias-total-size",
-			"filter": "$[?(@.Payload.EventName == 'Core.IoStoreChunk' && @.Payload.SchemaVersion>=8 && @.Payload.InstallType=='IAS' )]",
-			"groupBy": "$.Payload.Build_BranchName,$.Payload.Horde_TemplateName,$.Payload.Platform",
-			"property": "$.Payload.CompressedSize",
-			"function": "Sum",
-			"interval": "00:30:00"
-		},
-		{
-			"id": "package-iad-total-size",
-			"filter": "$[?(@.Payload.EventName == 'Core.IoStoreChunk' && @.Payload.SchemaVersion>=8 && @.Payload.InstallType=='IAD' )]",
-			"groupBy": "$.Payload.Build_BranchName,$.Payload.Horde_TemplateName,$.Payload.Platform",
+			"id": "package-total-size",
+			"filter": "$[?(@.Payload.EventName == 'Core.IoStoreChunk' && @.Payload.SchemaVersion>=8 )]",
+			"groupBy": "$.Payload.Build_BranchName,$.Payload.Horde_TemplateName,$.Payload.Platform, $.Payload.InstallType",
 			"property": "$.Payload.CompressedSize",
 			"function": "Sum",
 			"interval": "00:30:00"

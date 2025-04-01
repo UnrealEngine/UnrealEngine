@@ -749,54 +749,7 @@
 							"display": "Value",
 							"metrics": [
 								{
-									"id": "package-installed-total-size",
-									"alias": "Installed"
-								},
-								{
-									"id": "package-optional-total-size",
-									"alias": "Optional"
-								},
-								{
-									"id": "package-ias-total-size",
-									"alias": "IAS"
-								},
-								{
-									"id": "package-iad-total-size",
-									"alias": "IAD"
-								}
-							]
-						},
-						{
-							"name": "Size Per Product",
-							"display": "Value",
-							"metrics": [
-								{
-									"id": "package-frontend-size",
-									"alias": "Frontend"
-								},
-								{
-									"id": "package-cosmetics-size",
-									"alias": "Cosmetics"
-								},
-								{
-									"id": "package-shared-size",
-									"alias": "Shared"
-								},
-								{
-									"id": "package-game-size",
-									"alias": "Game"
-								},
-								{
-									"id": "package-fnbr-size",
-									"alias": "FNBR"
-								},
-								{
-									"id": "package-creative-size",
-									"alias": "Creative"
-								},
-								{
-									"id": "package-juno-size",
-									"alias": "Juno"
+									"id": "package-total-size"	
 								}
 							]
 						},

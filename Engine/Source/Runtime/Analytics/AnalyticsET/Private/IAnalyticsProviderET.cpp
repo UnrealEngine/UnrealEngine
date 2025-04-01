@@ -302,8 +302,6 @@ FAnalyticsProviderET::FAnalyticsProviderET(const FAnalyticsET::Config& ConfigVal
 		Config.APIEndpointET = TEXT("datarouter/api/v1/public/data");
 	}
 
-	UE_LOG(LogAnalytics, Display, TEXT("[%s] APIServer = %s%s. AppVersion = %s"), *Config.APIKeyET, *Config.APIServerET, *Config.APIEndpointET, *Config.AppVersionET);
-
 	if (Config.APIServerET.IsEmpty())
 	{
 		UE_LOG(LogAnalytics, Warning, TEXT("AnalyticsET: APIServerET is empty for APIKey (%s), creating as a NULL provider!"), *Config.APIKeyET);
@@ -390,7 +388,7 @@ FAnalyticsProviderET::~FAnalyticsProviderET()
 bool FAnalyticsProviderET::StartSession(FString InSessionID, const TArray<FAnalyticsEventAttribute>& Attributes)
 {
 	LLM_SCOPE_BYNAME(TEXT("Analytics"));
-	UE_LOG(LogAnalytics, Log, TEXT("[%s] AnalyticsET::StartSession"), *Config.APIKeyET);
+	UE_LOG(LogAnalytics, Display, TEXT("[%s] AnalyticsET::StartSession ( APIServer = %s%s. AppVersion = %s )"), *Config.APIKeyET, *Config.APIServerET, *Config.APIEndpointET, *Config.AppVersionET);
 
 	// end/flush previous session before staring new one
 	if (bSessionInProgress)
