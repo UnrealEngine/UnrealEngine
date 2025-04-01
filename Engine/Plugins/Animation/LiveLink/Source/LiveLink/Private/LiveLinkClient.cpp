@@ -1151,10 +1151,20 @@ void FLiveLinkClient::PauseSubject_AnyThread(FLiveLinkSubjectName SubjectName)
 						UE_LOG(LogLiveLink, Warning, TEXT("Could not pause subject %s since it's not in a valid state."), *SubjectName.ToString());
 					}
 				}
-				else
-				{
-					LiveSubject->PauseSubject();
-				}
+			}
+		}
+	}
+}
+
+void FLiveLinkClient::UnpauseSubject_AnyThread(FLiveLinkSubjectName SubjectName)
+{
+	if (Collection)
+	{
+		if (const FLiveLinkCollectionSubjectItem* SubjectItem = Collection->FindSubject(SubjectName))
+		{
+			if (FLiveLinkSubject* LiveSubject = SubjectItem->GetLiveSubject())
+			{
+				LiveSubject->UnpauseSubject();
 			}
 		}
 	}

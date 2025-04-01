@@ -182,7 +182,14 @@ void FLiveLinkSubjectUIEntry::RemoveFromClient() const
 
 void FLiveLinkSubjectUIEntry::PauseSubject()
 {
-	Client->PauseSubject_AnyThread(SubjectKey.SubjectName);
+	if (IsPaused())
+	{
+		Client->UnpauseSubject_AnyThread(SubjectKey.SubjectName);
+	}
+	else
+	{
+		Client->PauseSubject_AnyThread(SubjectKey.SubjectName);
+	}
 }
 
 bool FLiveLinkSubjectUIEntry::IsPaused() const
@@ -779,9 +786,7 @@ FText FLiveLinkSubjectsView::GetPauseSubjectLabel() const
 {
 	FText Label = LOCTEXT("PauseSubjectLabel", "Pause Subject");
 
-	TArray<FLiveLinkSubjectUIEntryPtr> Selected;
-	SubjectsTreeView->GetSelectedItems(Selected);
-	if (Selected.Num() && Selected[0]->IsPaused())
+	if (IsSelectedSubjectPaused())
 	{
 		Label = LOCTEXT("UnpauseSubjectLabel", "Unpause Subject");
 	}
@@ -793,14 +798,23 @@ FText FLiveLinkSubjectsView::GetPauseSubjectToolTip() const
 {
 	FText ToolTip = LOCTEXT("PauseSubjectToolTip", "Pause a subject, the last received data will be used for evaluation.");
 
-	TArray<FLiveLinkSubjectUIEntryPtr> Selected;
-	SubjectsTreeView->GetSelectedItems(Selected);
-	if (Selected.Num() && Selected[0]->IsPaused())
+	if (IsSelectedSubjectPaused())
 	{
 		ToolTip = LOCTEXT("UnpauseSubjectToolTip", "Unpause Subject and resume operating on live data.");
 	}
 
 	return ToolTip;
+}
+
+bool FLiveLinkSubjectsView::IsSelectedSubjectPaused() const
+{
+	TArray<FLiveLinkSubjectUIEntryPtr> Selected;
+	SubjectsTreeView->GetSelectedItems(Selected);
+	if (Selected.Num())
+	{
+		return Selected[0]->IsPaused();
+	}
+	return false;
 }
 
 #undef LOCTEXT_NAMESPACE /**LiveLinkClientPanel*/

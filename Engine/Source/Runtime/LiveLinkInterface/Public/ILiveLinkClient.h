@@ -129,8 +129,11 @@ public:
 	/** Clear the subject from the specific source */
 	virtual void RemoveSubject_AnyThread(const FLiveLinkSubjectKey& SubjectName) = 0;
 
-	/** Pause/Unpause a subject. It will keep it's subject snapshot until it's unpaused. */
+	/** Pause a subject. It will keep its subject snapshot until it's unpaused. */
 	virtual void PauseSubject_AnyThread(FLiveLinkSubjectName SubjectName) = 0;
+
+	/** Unpause a subject, resuming its normal operation. */
+	virtual void UnpauseSubject_AnyThread(FLiveLinkSubjectName SubjectName) = 0;
 
 	/** Clear the stored frames associated with the enabled subject */
 	virtual void ClearSubjectsFrames_AnyThread(FLiveLinkSubjectName SubjectName) = 0;

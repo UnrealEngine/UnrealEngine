@@ -295,7 +295,17 @@ void ULiveLinkBlueprintLibrary::PauseSubject(const FLiveLinkSubjectName SubjectN
 	if (ModularFeatures.IsModularFeatureAvailable(ILiveLinkClient::ModularFeatureName))
 	{
 		ILiveLinkClient& LiveLinkClient = ModularFeatures.GetModularFeature<ILiveLinkClient>(ILiveLinkClient::ModularFeatureName);
-		return LiveLinkClient.PauseSubject_AnyThread(SubjectName);
+		LiveLinkClient.PauseSubject_AnyThread(SubjectName);
+	}
+}
+
+void ULiveLinkBlueprintLibrary::UnpauseSubject(const FLiveLinkSubjectName SubjectName)
+{
+	IModularFeatures& ModularFeatures = IModularFeatures::Get();
+	if (ModularFeatures.IsModularFeatureAvailable(ILiveLinkClient::ModularFeatureName))
+	{
+		ILiveLinkClient& LiveLinkClient = ModularFeatures.GetModularFeature<ILiveLinkClient>(ILiveLinkClient::ModularFeatureName);
+		LiveLinkClient.UnpauseSubject_AnyThread(SubjectName);
 	}
 }
 

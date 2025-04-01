@@ -193,8 +193,12 @@ private:
 	// Create the subjects tree view
 	void CreateSubjectsTreeView(const TSharedPtr<FUICommandList>& InCommandList);
 
+	/** Get the label for the pause subject context menu entry. */
 	FText GetPauseSubjectLabel() const;
+	/** Get the tooltip for the pause subject context menu entry. */
 	FText GetPauseSubjectToolTip() const;
+	/** Returns whether the selected subject is paused. */
+	bool IsSelectedSubjectPaused() const;
 
 public:
 	// Subject tree widget

@@ -187,9 +187,13 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "LiveLink")
 	static TSubclassOf<ULiveLinkRole> GetLiveLinkSubjectRole(const FLiveLinkSubjectName SubjectName);
 
-	/** Pause / unpause a subject, freezing its evaluation to the last data it received. */
+	/** Pause a subject, freezing its evaluation to the last data it received. */
 	UFUNCTION(BlueprintCallable, Category = "LiveLink")
 	static void PauseSubject(const FLiveLinkSubjectName SubjectName);
+	
+	/** Unpause a subject, resuming its normal operation. */
+	UFUNCTION(BlueprintCallable, Category = "LiveLink")
+	static void UnpauseSubject(const FLiveLinkSubjectName SubjectName);
 
 	UE_DEPRECATED(4.23, "EvaluateLiveLinkFrame with Subject Represention is deprecated, recreate the node.")
 	UFUNCTION(BlueprintCallable, CustomThunk, Category = LiveLink, meta = (DeprecatedFunction, CustomStructureParam = "OutBlueprintData", BlueprintInternalUseOnly = "true", AllowAbstract = "false"))

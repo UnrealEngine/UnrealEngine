@@ -69,8 +69,11 @@ public:
 	/** Pause/Unpause subject. */
 	virtual bool IsPaused() const = 0;
 
-	/** Pause/Unpause subject. */
+	/** Pause subject. */
 	virtual void PauseSubject() = 0;
+
+	/** Unpause subject. */
+	virtual void UnpauseSubject() = 0;
 
 protected:
 	virtual const FLiveLinkSubjectFrameData& GetFrameSnapshot() const = 0;

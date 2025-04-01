@@ -494,7 +494,12 @@ bool FLiveLinkSubject::IsPaused() const
 
 void FLiveLinkSubject::PauseSubject()
 {
-	bPaused = !bPaused;
+	bPaused = true;
+}
+
+void FLiveLinkSubject::UnpauseSubject()
+{
+	bPaused = false;
 }
 
 void FLiveLinkSubject::PreprocessFrame(const FLiveLinkStaticDataStruct& InStaticData, FLiveLinkFrameDataStruct& InOutFrameData)

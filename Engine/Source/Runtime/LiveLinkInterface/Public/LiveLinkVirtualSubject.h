@@ -47,6 +47,7 @@ public:
 	virtual void SetStaticDataAsRebroadcasted(const bool bInSent) override { bHasStaticDataBeenRebroadcast = bInSent; }
 	LIVELINKINTERFACE_API virtual bool IsPaused() const override;
 	LIVELINKINTERFACE_API virtual void PauseSubject() override;
+	LIVELINKINTERFACE_API virtual void UnpauseSubject() override;
 
 protected:
 	virtual const FLiveLinkSubjectFrameData& GetFrameSnapshot() const override { return CurrentFrameSnapshot; }

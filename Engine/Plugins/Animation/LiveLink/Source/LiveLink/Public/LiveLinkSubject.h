@@ -87,6 +87,7 @@ public:
 	virtual void PreprocessFrame(const FLiveLinkStaticDataStruct& InStaticData, FLiveLinkFrameDataStruct& InOutFrameData) override;
 	virtual bool IsPaused() const override;
 	virtual void PauseSubject() override;
+	virtual void UnpauseSubject() override;
 
 protected:
 	virtual const FLiveLinkSubjectFrameData& GetFrameSnapshot() const override { return FrameSnapshot; }

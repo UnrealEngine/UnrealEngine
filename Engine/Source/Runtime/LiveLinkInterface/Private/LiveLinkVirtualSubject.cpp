@@ -67,7 +67,12 @@ bool ULiveLinkVirtualSubject::IsPaused() const
 
 void ULiveLinkVirtualSubject::PauseSubject()
 {
-	bPaused = !bPaused;
+	bPaused = true;
+}
+
+void ULiveLinkVirtualSubject::UnpauseSubject()
+{
+	bPaused = false;
 }
 
 bool ULiveLinkVirtualSubject::HasValidStaticData() const
