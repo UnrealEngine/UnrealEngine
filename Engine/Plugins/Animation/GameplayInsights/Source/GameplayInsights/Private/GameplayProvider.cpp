@@ -109,6 +109,7 @@ static UClass* FindClassByPathName(const FString& RawTargePathName, bool bCheckB
 
 FGameplayProvider::FGameplayProvider(TraceServices::IAnalysisSession& InSession)
 	: Session(InSession)
+	, TransformTimeline(InSession.GetLinearAllocator())
 	, EndPlayEvent(nullptr)
 	, PawnPossession(InSession.GetLinearAllocator())
 	, ObjectLifetimes(InSession.GetLinearAllocator())
@@ -496,6 +497,20 @@ void FGameplayProvider::AppendObject(uint64 InObjectId, uint64 InOuterId, uint64
 	}
 }
 
+void FGameplayProvider::AppendObjectTransform(uint64 InObjectId, double InProfileTime, double InRecordingTime, const FTransform& Transform)
+{
+	Session.WriteAccessCheck();
+
+	bHasAnyData = true;
+
+	FObjectTransformMessage Message;
+	Message.ObjectId = InObjectId;
+	Message.RecordingTime = InRecordingTime;
+	Message.Transform = Transform;
+
+	TransformTimeline.AppendEvent(InProfileTime, Message);
+}
+
 void FGameplayProvider::AppendObjectLifetimeBegin(uint64 InObjectId, double InProfileTime, double InRecordingTime)
 {
 	Session.WriteAccessCheck();
@@ -612,6 +627,22 @@ uint64 FGameplayProvider::FindPossessingController(uint64 PawnId, double Time) c
 		return TraceServices::EEventEnumerate::Continue;
 	});
 	return ControllerId;
+}
+
+bool FGameplayProvider::GetObjectTransform(uint64 InObjectId, double InStartTime, double InEndTime, FTransform& OutTransform) const
+{
+	bool bSuccess = false;
+	TransformTimeline.EnumerateEvents(InStartTime, InEndTime, [&OutTransform, InObjectId, &bSuccess](bool bStart, double Time, const FObjectTransformMessage& TransformMessage)
+	{
+		if (TransformMessage.ObjectId == InObjectId)
+		{
+			bSuccess = true;
+			OutTransform = TransformMessage.Transform;
+		}
+		
+		return TraceServices::EEventEnumerate::Continue;
+	});
+	return bSuccess;
 }
 
 TRange<double> FGameplayProvider::GetObjectTraceLifetime(uint64 ObjectId) const

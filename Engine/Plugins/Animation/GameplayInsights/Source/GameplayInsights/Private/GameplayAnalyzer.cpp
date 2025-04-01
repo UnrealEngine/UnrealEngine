@@ -20,6 +20,7 @@ void FGameplayAnalyzer::OnAnalysisBegin(const FOnAnalysisContext& Context)
 	Builder.RouteEvent(RouteId_RecordingInfo, "Object", "RecordingInfo");
 	Builder.RouteEvent(RouteId_Class, "Object", "Class");
 	Builder.RouteEvent(RouteId_Object, "Object", "Object");
+	Builder.RouteEvent(RouteId_ObjectTransform, "Object", "ObjectTransform");
 	Builder.RouteEvent(RouteId_ObjectEvent, "Object", "ObjectEvent");
 	Builder.RouteEvent(RouteId_ObjectLifetimeBegin, "Object", "ObjectLifetimeBegin");
 	Builder.RouteEvent(RouteId_ObjectLifetimeBegin2, "Object", "ObjectLifetimeBegin2");
@@ -103,6 +104,17 @@ bool FGameplayAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventCont
 		uint64 OuterId = EventData.GetValue<uint64>("OuterId");
 		uint64 ClassId = EventData.GetValue<uint64>("ClassId");
 		GameplayProvider.AppendObject(Id, OuterId, ClassId, *ObjectName, *ObjectPathName);
+		break;
+	}
+	case RouteId_ObjectTransform:
+	{
+		uint64 Cycle = EventData.GetValue<uint64>("Cycle");
+		double RecordingTime = EventData.GetValue<double>("RecordingTime");
+		uint64 Id = EventData.GetValue<uint64>("Id");
+		TArrayView<const double> TransformArray = EventData.GetArrayView<double>("Transform");
+		FTransform Transform;
+	 	FMemory::Memcpy(&Transform, &TransformArray[0], sizeof(FTransform));
+		GameplayProvider.AppendObjectTransform(Id, Context.EventTime.AsSeconds(Cycle), RecordingTime, Transform);
 		break;
 	}
 	case RouteId_ObjectEvent:

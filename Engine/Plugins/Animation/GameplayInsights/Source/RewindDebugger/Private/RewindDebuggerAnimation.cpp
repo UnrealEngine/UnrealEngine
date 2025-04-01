@@ -128,7 +128,6 @@ void FRewindDebuggerAnimation::ApplyPoseToMesh(const IAnimationProvider* Animati
 	// Update mesh based on pose
 	if (PoseMessage)
 	{
-		FTransform ComponentWorldTransform;
 		if (const FSkeletalMeshInfo* SkeletalMeshInfo = AnimationProvider->FindSkeletalMeshInfo(PoseMessage->MeshId))
 		{
 			if (bApplyMesh)
@@ -157,8 +156,11 @@ void FRewindDebuggerAnimation::ApplyPoseToMesh(const IAnimationProvider* Animati
 				}
 			}
 			
+			FTransform ComponentWorldTransform;
 			AnimationProvider->GetSkeletalMeshComponentSpacePose(*PoseMessage, *SkeletalMeshInfo, ComponentWorldTransform, MeshComponent->GetEditableComponentSpaceTransforms());
 			MeshComponent->ApplyEditedComponentSpaceTransforms();
+
+			GameplayProvider->GetObjectTransform(FObjectTrace::GetObjectId(MeshComponent)/*ObjectId*/, Frame.StartTime, Frame.EndTime, ComponentWorldTransform);
 			
 			if (bQueueForReset)
 			{
@@ -174,6 +176,7 @@ void FRewindDebuggerAnimation::ApplyPoseToMesh(const IAnimationProvider* Animati
 			}
 
 			MeshComponent->SetWorldTransform(ComponentWorldTransform, false, nullptr, ETeleportType::TeleportPhysics);
+			
 			MeshComponent->SetForcedLOD(PoseMessage->LodIndex + 1);
 			MeshComponent->UpdateLODStatus();
 			MeshComponent->UpdateChildTransforms(EUpdateTransformFlags::None, ETeleportType::TeleportPhysics);

@@ -22,6 +22,7 @@ private:
 		RouteId_World,
 		RouteId_Class,
 		RouteId_Object,
+		RouteId_ObjectTransform,
 		RouteId_ObjectEvent,
 		RouteId_ObjectLifetimeBegin,
 		RouteId_ObjectLifetimeBegin2,

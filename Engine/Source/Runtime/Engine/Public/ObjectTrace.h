@@ -64,6 +64,9 @@ struct FObjectTrace
 
 	/** Helper function to output an object */
 	ENGINE_API static void OutputObject(const UObject* InObject);
+
+	/** Helper function to output an object transform */
+	ENGINE_API static void OutputObjectTransform(const UObject* InObject, const FTransform& InTransform, ETeleportType InTeleportType);
 	
 	/** Helper function to output object create event */
 	ENGINE_API static void OutputObjectLifetimeBegin(const UObject* InObject);
@@ -125,6 +128,9 @@ struct FObjectTrace
 
 #define TRACE_OBJECT_EVENT(Object, Event) \
 	if(CAN_TRACE_OBJECT(Object)) { UNCONDITIONAL_TRACE_OBJECT_EVENT(Object, Event); }
+
+#define TRACE_OBJECT_TRANSFORM(Object, Transform, Teleport) \
+	if(CAN_TRACE_OBJECT(Object)) { FObjectTrace::OutputObjectTransform(Object, Transform, Teleport); }
 	
 #define TRACE_OBJECT_LIFETIME_BEGIN(Object) \
 	if(CAN_TRACE_OBJECT(Object)) { FObjectTrace::OutputObjectLifetimeBegin(Object); }
@@ -168,6 +174,7 @@ struct FObjectTrace
 
 #define TRACE_CLASS(Class)
 #define TRACE_OBJECT(Object)
+#define TRACE_OBJECT_TRANSFORM(Object, Transform, Teleport)
 #define TRACE_OBJECT_EVENT(Object, Event)
 #define TRACE_WORLD(World)
 #define TRACE_PAWN_POSSESS(Controller, Pawn)

@@ -3789,8 +3789,6 @@ int32 ULevel::GetEstimatedAddToWorldWorkUnitsRemaining() const
 
 void ULevel::RouteActorInitialize(int32 NumActorsToProcess)
 {
-	TRACE_OBJECT_EVENT(this, RouteActorInitialize);
-
 	const bool bFullProcessing = (NumActorsToProcess <= 0);
 	switch (RouteActorInitializationState)
 	{

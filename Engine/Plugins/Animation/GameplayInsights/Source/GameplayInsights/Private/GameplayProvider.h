@@ -54,6 +54,10 @@ public:
 	/** Add an object message */
 	void AppendObject(uint64 InObjectId, uint64 InOuterId, uint64 InClassId, const TCHAR* InObjectName, const TCHAR* InObjectPathName);
 
+	
+	/** Add an object transform */
+	void AppendObjectTransform(uint64 InObjectId, double InProfileTime, double InRecordingTime, const FTransform& Transform);
+	
 	/** Add an object create message */
 	void AppendObjectLifetimeBegin(uint64 InObjectId, double InProfileTime, double InRecordingTime);
 	
@@ -95,7 +99,9 @@ public:
 
 	/** Search PawnPossession timeline to find the Controller Object Id for a Pawn (or 0 if none)*/
 	virtual uint64 FindPossessingController(uint64 Pawn, double Time) const override;
-	
+
+	/** find the Transform of an object within a frame that Starts at InStartTime, and ends at InEndTime */
+	virtual bool GetObjectTransform(uint64 InObjectId, double InStartTime, double InEndTime, FTransform& OutTransform) const override;
 
 	/** find the Trace time range for which an object existed */
 	virtual TRange<double> GetObjectTraceLifetime(uint64 ObjectId) const override;
@@ -126,6 +132,7 @@ private:
 
 	/** Map from object Ids to timeline index */
 	TMap<uint64, uint32> ObjectIdToEventTimelines;
+	TMap<uint64, uint32> ObjectIdToTransformTimeline;
 	TMap<uint64, uint32> ObjectIdToPropertiesStorage;
 
 	struct FPawnPossessMessage
@@ -133,6 +140,13 @@ private:
 		uint64 ControllerId = 0;
 		uint64 PawnId = 0;
 	};
+	
+	struct FObjectTransformMessage
+   	{
+   		uint64 ObjectId = 0;
+		double RecordingTime;
+   		FTransform Transform;
+   	};
 	
 	struct FObjectExistsMessage
 	{
@@ -150,6 +164,7 @@ private:
 
 	/** Message storage */
 	TArray<TSharedRef<TraceServices::TPointTimeline<FObjectEventMessage>>> EventTimelines;
+	TraceServices::TPointTimeline<FObjectTransformMessage> TransformTimeline;
 	TArray<TSharedRef<FObjectPropertiesStorage>> PropertiesStorage;
 	TSharedPtr<TraceServices::TPointTimeline<FViewMessage>> ViewTimeline;
 
@@ -176,7 +191,6 @@ private:
 	
 	// Timeline containing intervals where an object exists - In Rewind Debugger recording time units, to avoid excessive conversions
 	TraceServices::TIntervalTimeline<FObjectExistsMessage> ObjectRecordingLifetimes;
-
 
 	// map from controller id to index in the PawnPossession timeline, for lookup when ending events
 	TMap<uint64, uint64> ActivePawnPossession;

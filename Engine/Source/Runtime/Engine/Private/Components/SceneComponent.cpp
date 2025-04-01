@@ -23,6 +23,7 @@
 #include "Logging/MessageLog.h"
 #include "Net/UnrealNetwork.h"
 #include "ComponentUtils.h"
+#include "ObjectTrace.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "UObject/UObjectAnnotation.h"
 #include "Widgets/Notifications/SNotificationList.h"
@@ -921,6 +922,8 @@ void USceneComponent::PropagateTransformUpdate(bool bTransformChanged, EUpdateTr
 	FPlatformMisc::Prefetch(AttachedChildren.GetData());
 	if (bTransformChanged)
 	{
+		TRACE_OBJECT_TRANSFORM(this, GetComponentToWorld(), Teleport);
+		
 		//QUICK_SCOPE_CYCLE_COUNTER(STAT_USceneComponent_PropagateTransformUpdate_TransformChanged);
 		{
 			// Then update bounds

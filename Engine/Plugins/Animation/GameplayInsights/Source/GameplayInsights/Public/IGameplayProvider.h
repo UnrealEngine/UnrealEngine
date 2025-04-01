@@ -141,4 +141,5 @@ public:
 	virtual TRange<double> GetObjectRecordingLifetime(uint64 ObjectId) const = 0;
 	virtual double GetRecordingDuration() const = 0;
 	virtual FSlateIcon FindIconForClass(uint64 ClassId) const = 0;
+	virtual bool GetObjectTransform(uint64 InObjectId, double InStartTime, double InEndTime, FTransform& OutTransform) const = 0;
 };
