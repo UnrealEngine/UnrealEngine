@@ -1072,9 +1072,38 @@ TSharedPtr<IDNAReader> UMetaHumanCharacterEditorSubsystem::ApplyFaceDNA(TNotNull
 	{
 		return Dna;
 	}
-	
 
 	return nullptr;
+}
+
+void UMetaHumanCharacterEditorSubsystem::EnableSkeletalPostProcessing(TNotNull<const UMetaHumanCharacter*> InCharacter)
+{
+	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
+
+	if (USkeletalMesh* FaceMesh = CharacterData->FaceMesh)
+	{
+		FMetaHumanCharacterSkelMeshUtils::SetPostProcessAnimBP(FaceMesh, TEXT("/" UE_PLUGIN_NAME "/Face/ABP_Face_PostProcess"));
+	}
+
+	if (USkeletalMesh* BodyMesh = CharacterData->BodyMesh)
+	{
+		FMetaHumanCharacterSkelMeshUtils::SetPostProcessAnimBP(BodyMesh, TEXT("/" UE_PLUGIN_NAME "/Body/ABP_Body_PostProcess"));
+	}
+}
+
+void UMetaHumanCharacterEditorSubsystem::DisableSkeletalPostProcessing(TNotNull<const UMetaHumanCharacter*> InCharacter)
+{
+	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
+
+	if (USkeletalMesh* FaceMesh = CharacterData->FaceMesh)
+	{
+		FMetaHumanCharacterSkelMeshUtils::SetPostProcessAnimBP(FaceMesh, {});
+	}
+
+	if (USkeletalMesh* BodyMesh = CharacterData->BodyMesh)
+	{
+		FMetaHumanCharacterSkelMeshUtils::SetPostProcessAnimBP(BodyMesh, {});
+	}
 }
 
 void UMetaHumanCharacterEditorSubsystem::ImportFaceDNA(TNotNull<const UMetaHumanCharacter*> InCharacter, TSharedRef<IDNAReader> InFaceDNAReader)
@@ -1113,6 +1142,8 @@ void UMetaHumanCharacterEditorSubsystem::CommitFaceDNA(TNotNull<UMetaHumanCharac
 		InCharacter->SetFaceDNABuffer(ReadStreamFromDNA(OutDna.Get(), EDNADataLayer::All), /*bInCharacterIsEditable*/false);
 		InCharacter->MarkPackageDirty();
 	}
+
+	EnableSkeletalPostProcessing(InCharacter);
 }
 
 void UMetaHumanCharacterEditorSubsystem::ResetCharacterFace(TNotNull<const UMetaHumanCharacter*> InCharacter)
@@ -1314,7 +1345,6 @@ void UMetaHumanCharacterEditorSubsystem::OnAutoRigFaceRequestCompleted(const UE:
 			UE::MetaHuman::ShowNotification(LOCTEXT("AutoRiggingCheckDNAFailed", "Auto-Rigging failed due to incompatible DNA"), SNotificationItem::CS_Fail);
 		}
 
-
 		if (CVarMHCharacterSaveAutoRiggedDNA.GetValueOnAnyThread())
 		{
 			TSharedPtr<IDNAReader> BodyDna;
@@ -1327,7 +1357,6 @@ void UMetaHumanCharacterEditorSubsystem::OnAutoRigFaceRequestCompleted(const UE:
 			WriteDNAToFile(InResponse.Dna.Get(), EDNADataLayer::All, *(FPaths::ProjectSavedDir() + FString(TEXT("MetaHumanCharacterAutorig.dna"))));
 			WriteDNAToFile(BodyDna.Get(), EDNADataLayer::All, *(FPaths::ProjectSavedDir() + FString(TEXT("MetaHumanCharacterBody.dna"))));
 		}
-
 	}
 	else
 	{

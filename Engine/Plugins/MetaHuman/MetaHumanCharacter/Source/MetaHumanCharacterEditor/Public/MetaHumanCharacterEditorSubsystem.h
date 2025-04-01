@@ -609,6 +609,18 @@ public:
 	 * Create a face skeletal mesh from the imported DNA.
 	 */
 	void ImportFaceDNA(TNotNull<const UMetaHumanCharacter*> InCharacter, TSharedRef<IDNAReader> InFaceDNAReader);
+
+	/**
+	 * Enable skeletal post-processing.
+	 * This will enable running the face and body rig and correctives.
+	 */
+	void EnableSkeletalPostProcessing(TNotNull<const UMetaHumanCharacter*> InCharacter);
+
+	/**
+	 * Disable skeletal post-processing.
+	 * This will enable running the face and body rig and correctives.
+	 */
+	void DisableSkeletalPostProcessing(TNotNull<const UMetaHumanCharacter*> InCharacter);
 	
 	/**
 	 * Commits the Face DNA into the Character asset in order to be serialized when the asset is saved.

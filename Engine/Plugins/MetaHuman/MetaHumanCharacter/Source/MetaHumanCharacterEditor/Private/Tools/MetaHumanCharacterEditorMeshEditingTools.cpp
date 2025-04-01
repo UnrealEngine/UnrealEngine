@@ -13,6 +13,7 @@
 #include "Engine/StaticMesh.h"
 #include "SceneView.h"
 #include "RBF/RBFSolver.h"
+#include "MetaHumanCharacterEditorSubsystem.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterEditor"
 
@@ -90,6 +91,11 @@ void UMetaHumanCharacterEditorMeshEditingTool::Setup()
 	{
 		CreateManipulator(ManipulatorPosition);
 	}
+
+	if (UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get())
+	{
+		MetaHumanCharacterSubsystem->DisableSkeletalPostProcessing(MetaHumanCharacter);
+	}
 }
 
 void UMetaHumanCharacterEditorMeshEditingTool::CreateManipulator(const FVector3f& InPosition)
@@ -151,6 +157,11 @@ void UMetaHumanCharacterEditorMeshEditingTool::UpdateManipulatorPositions(const 
 
 void UMetaHumanCharacterEditorMeshEditingTool::Shutdown(EToolShutdownType InShutdownType)
 {
+	if (UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get())
+	{
+		MetaHumanCharacterSubsystem->EnableSkeletalPostProcessing(MetaHumanCharacter);
+	}
+
 	MeshStateChangeTransactor->CommitShutdownState(GetToolManager(), MetaHumanCharacter, InShutdownType, GetCommandChangeDescription());
 
 	MeshEditingToolProperties->SaveProperties(this, GetCommandChangeDescription().ToString());

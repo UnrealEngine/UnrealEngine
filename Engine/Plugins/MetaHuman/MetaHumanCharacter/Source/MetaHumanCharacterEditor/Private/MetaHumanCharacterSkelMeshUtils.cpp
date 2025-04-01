@@ -555,19 +555,27 @@ static FAssetData GetFirstAssetData(const FName& InPackageName)
 	return FAssetData();
 }
 
-static void SetPostProcessAnimBP(TNotNull<USkeletalMesh*> InSkelMesh, const FAssetData& InAnimBPData)
+void FMetaHumanCharacterSkelMeshUtils::SetPostProcessAnimBP(TNotNull<USkeletalMesh*> InSkelMesh, FName PackageName)
 {
-	if (InAnimBPData.IsInstanceOf(UAnimBlueprint::StaticClass()))
+	FAssetData AnimBPAsset = GetFirstAssetData(PackageName);
+	if (AnimBPAsset.IsValid())
 	{
-		// UE editor is going through this route
-		UAnimBlueprint* LoadedAnimBP = Cast<UAnimBlueprint>(InAnimBPData.GetAsset());
-		InSkelMesh->SetPostProcessAnimBlueprint(LoadedAnimBP->GetAnimBlueprintGeneratedClass());
+		if (AnimBPAsset.IsInstanceOf(UAnimBlueprint::StaticClass()))
+		{
+			// UE editor is going through this route
+			UAnimBlueprint* LoadedAnimBP = Cast<UAnimBlueprint>(AnimBPAsset.GetAsset());
+			InSkelMesh->SetPostProcessAnimBlueprint(LoadedAnimBP->GetAnimBlueprintGeneratedClass());
+		}
+		else if (AnimBPAsset.IsInstanceOf(UAnimBlueprintGeneratedClass::StaticClass()))
+		{
+			// Cooked UEFN seems to be going via this route
+			UAnimBlueprintGeneratedClass* LoadedAnimBP = Cast<UAnimBlueprintGeneratedClass>(AnimBPAsset.GetAsset());
+			InSkelMesh->SetPostProcessAnimBlueprint(LoadedAnimBP);
+		}
 	}
-	else if (InAnimBPData.IsInstanceOf(UAnimBlueprintGeneratedClass::StaticClass()))
+	else
 	{
-		// Cooked UEFN seems to be going via this route
-		UAnimBlueprintGeneratedClass* LoadedAnimBP = Cast<UAnimBlueprintGeneratedClass>(InAnimBPData.GetAsset());
-		InSkelMesh->SetPostProcessAnimBlueprint(LoadedAnimBP);
+		InSkelMesh->SetPostProcessAnimBlueprint(nullptr);
 	}
 }
 
@@ -588,10 +596,7 @@ void FMetaHumanCharacterSkelMeshUtils::PopulateSkelMeshData(TNotNull<USkeletalMe
 
 	if (bIsFaceMesh)
 	{
-		if (FAssetData FaceAnimBPAsset = GetFirstAssetData(TEXT("/" UE_PLUGIN_NAME "/Face/ABP_Face_PostProcess")); FaceAnimBPAsset.IsValid())
-		{
-			SetPostProcessAnimBP(InSkelMesh, FaceAnimBPAsset);
-		}
+		SetPostProcessAnimBP(InSkelMesh, TEXT("/" UE_PLUGIN_NAME "/Face/ABP_Face_PostProcess"));
 
 		TArray<FSkeletalMaterial>& MeshMaterials = InSkelMesh->GetMaterials();
 		for (FSkeletalMaterial& Material : MeshMaterials)
@@ -612,10 +617,7 @@ void FMetaHumanCharacterSkelMeshUtils::PopulateSkelMeshData(TNotNull<USkeletalMe
 	}
 	else
 	{
-		if (FAssetData BodyAnimBPAsset = GetFirstAssetData(TEXT("/" UE_PLUGIN_NAME "/Body/ABP_Body_PostProcess")); BodyAnimBPAsset.IsValid())
-		{
-			SetPostProcessAnimBP(InSkelMesh, BodyAnimBPAsset);
-		}
+		SetPostProcessAnimBP(InSkelMesh, TEXT("/" UE_PLUGIN_NAME "/Body/ABP_Body_PostProcess"));
 	}
 }
 

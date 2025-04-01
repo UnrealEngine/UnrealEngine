@@ -107,6 +107,8 @@ struct FMetaHumanCharacterSkelMeshUtils
 		TSharedPtr<IDNAReader> InDNAReader,
 		bool bIsFaceMesh);
 
+	static void SetPostProcessAnimBP(TNotNull<USkeletalMesh*> InSkelMesh, FName PackageName);
+
 	static TArray<FVector3f> GetComponentSpaceJointTranslations(TNotNull<USkeletalMesh*> InSkelMesh);
 };
 
