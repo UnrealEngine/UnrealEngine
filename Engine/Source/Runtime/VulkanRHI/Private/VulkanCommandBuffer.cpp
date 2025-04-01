@@ -252,10 +252,6 @@ void FVulkanCommandBuffer::SetSubmitted()
 	FScopeLock Lock(CommandBufferPool->GetCS());
 	State = FVulkanCommandBuffer::EState::Submitted;
 	SubmittedTime = FPlatformTime::Seconds();
-
-#if RHI_NEW_GPU_PROFILER
-	FlushProfilerEvents(EventStream, SubmittedTime);
-#endif // RHI_NEW_GPU_PROFILER
 }
 
 FVulkanCommandBufferPool::FVulkanCommandBufferPool(FVulkanDevice& InDevice, FVulkanContextCommon& InContext)
