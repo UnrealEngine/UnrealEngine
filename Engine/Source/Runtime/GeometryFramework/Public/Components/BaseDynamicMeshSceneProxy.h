@@ -324,6 +324,8 @@ public:
 
 protected:
 	TPimplPtr<FCardRepresentationData> MeshCards;
+
+	UE_DEPRECATED(5.6, "Use MeshCards.IsValid() instead")
 	bool bMeshCardsValid = false;
 
 	// Helper to set lumen cards
