@@ -19,6 +19,7 @@
 CSV_DECLARE_CATEGORY_EXTERN(VSM);
 
 extern TAutoConsoleVariable<int32> CVarNaniteShadowsUpdateStreaming;
+extern TAutoConsoleVariable<int32> CVarVsmUseFarShadowRules;
 
 TAutoConsoleVariable<int32> CVarVSMMaterialVisibility(
 	TEXT("r.Shadow.Virtual.Nanite.MaterialVisibility"),
@@ -499,7 +500,7 @@ TSharedPtr<FVirtualShadowMapPerLightCacheEntry> FShadowSceneRenderer::AddLocalLi
 	return PerLightCacheEntry;
 }
 
-void FShadowSceneRenderer::AddDirectionalLightShadow(FLightSceneInfo& LightSceneInfo, FViewInfo& View, TArray<FProjectedShadowInfo*, SceneRenderingAllocator>& OutShadowInfosThatNeedCulling)
+void FShadowSceneRenderer::AddDirectionalLightShadow(FLightSceneInfo& LightSceneInfo, FViewInfo& View, float MaxNonFarCascadeDistance, TArray<FProjectedShadowInfo*, SceneRenderingAllocator>& OutShadowInfosThatNeedCulling)
 {
 	const int32 ViewIndex = View.SceneRendererPrimaryViewId;
 	FLightSceneInfo::FPersistentId LightId = LightSceneInfo.Id;
@@ -514,7 +515,7 @@ void FShadowSceneRenderer::AddDirectionalLightShadow(FLightSceneInfo& LightScene
 	auto AddLegacySetup = [&](const TSharedPtr<FVirtualShadowMapClipmap>& Clipmap, bool bQueueforNonNaniteCulling)
 	{
 		FProjectedShadowInfo* ProjectedShadowInfo = SceneRenderer.Allocator.Create<FProjectedShadowInfo>();
-		ProjectedShadowInfo->SetupClipmapProjection(&LightSceneInfo, &View, Clipmap, ProjectedShadowInfo->GetMaxNonFarCascadeDistance());
+		ProjectedShadowInfo->SetupClipmapProjection(&LightSceneInfo, &View, Clipmap, CVarVsmUseFarShadowRules.GetValueOnRenderThread() != 0 ? MaxNonFarCascadeDistance : -1.0f);
 	
 		// This is needed to get it into the line for ending up in the SortedShadowsForShadowDepthPass.VirtualShadowMapShadows which is what drives the shadow rendering.
 		VisibleLightInfo.AllProjectedShadows.Add(ProjectedShadowInfo);

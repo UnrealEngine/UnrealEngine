@@ -68,7 +68,7 @@ public:
 	/**
 	 * Add a directional light for processing this frame.
 	 */
-	void AddDirectionalLightShadow(FLightSceneInfo& LightSceneInfo, FViewInfo& View, TArray<FProjectedShadowInfo*, SceneRenderingAllocator>& OutShadowInfosThatNeedCulling);
+	void AddDirectionalLightShadow(FLightSceneInfo& LightSceneInfo, FViewInfo& View, float MaxNonFarCascadeDistance, TArray<FProjectedShadowInfo*, SceneRenderingAllocator>& OutShadowInfosThatNeedCulling);
 
 	/**
 	 * Call after view-dependent setup has been processed (InitView etc) but before any rendering activity has been kicked off.

@@ -328,7 +328,7 @@ static TAutoConsoleVariable<int32> CVarAlwaysAllocateMaxResolutionAtlases(
 	ECVF_RenderThreadSafe
 );
 
-static TAutoConsoleVariable<int32> CVarVsmUseFarShadowRules(
+TAutoConsoleVariable<int32> CVarVsmUseFarShadowRules(
 	TEXT("r.Shadow.Virtual.UseFarShadowCulling"),
 	1,
 	TEXT("Switch between implementing the far shadow culling logic for VSMs."),
@@ -5676,7 +5676,7 @@ void FSceneRenderer::AddViewDependentWholeSceneShadowsForView(
 			if (bNeedsVirtualShadowMap)
 			{
 				FShadowSceneRenderer& ShadowSceneRenderer = GetSceneExtensionsRenderers().GetRenderer<FShadowSceneRenderer>();
-				ShadowSceneRenderer.AddDirectionalLightShadow(LightSceneInfo, View, ShadowInfosThatNeedCulling);
+				ShadowSceneRenderer.AddDirectionalLightShadow(LightSceneInfo, View, MaxNonFarCascadeDistance, ShadowInfosThatNeedCulling);
 			}
 		}
 	}
