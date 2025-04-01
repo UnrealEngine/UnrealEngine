@@ -555,8 +555,14 @@ void SGraphNode::SetOwner( const TSharedRef<SGraphPanel>& OwnerPanel )
 
 	if(bNeedToHideUnusedPins || NodeFactory.IsValid())
 	{
-		this->LeftNodeBox->ClearChildren();
-		this->RightNodeBox->ClearChildren();
+		if (this->LeftNodeBox.IsValid())
+		{
+			this->LeftNodeBox->ClearChildren();
+		}
+		if (this->RightNodeBox.IsValid())
+		{
+			this->RightNodeBox->ClearChildren();
+		}
 		CreatePinWidgets();
 	}
 
