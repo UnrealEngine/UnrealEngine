@@ -17,6 +17,7 @@
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
 #include "SLiveLinkDataView.h"
+#include "Styling/SlateStyleRegistry.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SCheckBox.h"
@@ -204,8 +205,14 @@ public:
 		EntryPtr = Args._Entry;
 		bReadOnly = Args._ReadOnly;
 
+		const ISlateStyle* LiveLinkStyle = FSlateStyleRegistry::FindSlateStyle("LiveLinkStyle");
+		OkayIcon = LiveLinkStyle->GetBrush("LiveLink.Subject.Okay");
+		WarningIcon = LiveLinkStyle->GetBrush("LiveLink.Subject.Warning");
+		PauseIcon = LiveLinkStyle->GetBrush("LiveLink.Subject.Pause");
+
 		SMultiColumnTableRow<FLiveLinkSubjectUIEntryPtr>::Construct(
 			FSuperRowType::FArguments()
+			.Style(&FAppStyle().GetWidgetStyle<FTableRowStyle>("TableView.AlternatingRow"))
 			.Padding(1.0f),
 			OwnerTableView
 		);
@@ -237,6 +244,7 @@ public:
 				.FillWidth(1.0f)
 				[
 					SNew(STextBlock)
+					.ColorAndOpacity(this, &SLiveLinkClientPanelSubjectRow::GetSubjectTextColor)
 					.Text(MakeAttributeSP(this, &SLiveLinkClientPanelSubjectRow::GetItemText))
 				];
 		}
@@ -244,6 +252,7 @@ public:
 		{
 			auto RoleAttribute = MakeAttributeSP(this, &SLiveLinkClientPanelSubjectRow::GetItemRole);
 			return SNew(STextBlock)
+				.ColorAndOpacity(this, &SLiveLinkClientPanelSubjectRow::GetSubjectTextColor)
 				.Text(EntryPtr->IsSubject() ? RoleAttribute : FText::GetEmpty());
 		}
 		else if (ColumnName == SubjectTreeUI::ActionsColumnName)
@@ -272,10 +281,10 @@ public:
 					.HAlign(HAlign_Center)
 					.VAlign(VAlign_Center)
 					[
-						SNew(STextBlock)
-						.Font(FAppStyle::Get().GetFontStyle("FontAwesome.8"))
+						SNew(SImage)
+						.Image(this, &SLiveLinkClientPanelSubjectRow::GetSubjectIcon)
 						.ColorAndOpacity(this, &SLiveLinkClientPanelSubjectRow::OnGetActivityColor)
-						.Text(FEditorFontGlyphs::Circle)
+						.ToolTipText(this, &SLiveLinkClientPanelSubjectRow::GetSubjectIconToolTip)
 					];
 			}
 		}
@@ -307,7 +316,14 @@ private:
 	{
 		if (EntryPtr->IsSubjectEnabled())
 		{
-			return EntryPtr->IsSubjectValid() ? GetDefault<ULiveLinkSettings>()->GetValidColor() : GetDefault<ULiveLinkSettings>()->GetInvalidColor();
+			if (!EntryPtr->IsPaused())
+			{
+				return EntryPtr->IsSubjectValid() ? GetDefault<ULiveLinkSettings>()->GetValidColor() : GetDefault<ULiveLinkSettings>()->GetInvalidColor();
+			}
+			else
+			{
+				return GetDefault<ULiveLinkSettings>()->GetPausedColor();
+			}
 		}
 
 		return FLinearColor(0.f, 0.f, 0.f, 0.f);
@@ -319,10 +335,69 @@ private:
 		return bReadOnly.Get() ? EVisibility::Collapsed : EVisibility::Visible;
 	}
 
+	/** Get the icon for a subject's status. */
+	const FSlateBrush* GetSubjectIcon() const
+	{
+		const FSlateBrush* IconBrush = nullptr;
+
+		if (EntryPtr->IsSubjectEnabled())
+		{
+			if (!EntryPtr->IsPaused())
+			{
+				IconBrush = EntryPtr->IsSubjectValid() ? OkayIcon : WarningIcon;
+			}
+			else
+			{
+				IconBrush = PauseIcon;
+			}
+		}
+		else
+		{
+			// No icon for disabled subjects, we rely on setting the text color to subdued foreground.
+		}
+
+		return IconBrush;
+	}
+
+	/** Get the tooltip for a subject's status icon. */
+	FText GetSubjectIconToolTip() const
+	{
+		FText IconToolTip;
+
+		if (EntryPtr->IsSubjectEnabled())
+		{
+			IconToolTip = EntryPtr->IsSubjectValid() ? LOCTEXT("ValidSubjectToolTip", "Subject is operating normally.") : LOCTEXT("InvalidSubjectToolTip", "Subject is invalid.");
+		}
+		else
+		{
+			IconToolTip = LOCTEXT("SubjectDisabledToolTip", "Subject is disabled.");
+		}
+
+		return IconToolTip;
+	}
+
+	/** Get the text color for a subject. */
+	FSlateColor GetSubjectTextColor() const
+	{
+		FSlateColor TextColor = FSlateColor::UseForeground();
+
+		if (EntryPtr->IsSubject() && !EntryPtr->IsSubjectEnabled())
+		{
+			TextColor = FSlateColor::UseSubduedForeground();
+		}
+
+		return TextColor;
+	}
+
 	FLiveLinkSubjectUIEntryPtr EntryPtr;
 
 	/** Returns whether the panel is in read-only mode. */
 	TAttribute<bool> bReadOnly;
+
+	//~ Status icons
+	const FSlateBrush* OkayIcon = nullptr;
+	const FSlateBrush* WarningIcon = nullptr;
+	const FSlateBrush* PauseIcon = nullptr;
 };
 
 class SLiveLinkClientPanelSourcesRow : public SMultiColumnTableRow<FLiveLinkSourceUIEntryPtr>
@@ -341,6 +416,7 @@ public:
 
 		SMultiColumnTableRow<FLiveLinkSourceUIEntryPtr>::Construct(
 			FSuperRowType::FArguments()
+			.Style(&FAppStyle().GetWidgetStyle<FTableRowStyle>("TableView.AlternatingRow"))
 			.Padding(1.0f),
 			OwnerTableView
 		);

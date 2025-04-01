@@ -146,6 +146,10 @@ public:
 	UPROPERTY(config, EditAnywhere, Category = "LiveLink|UI")
 	FLinearColor InvalidColor;
 
+	/** Color for Subjects that are currently paused. */
+	UPROPERTY(config, EditAnywhere, Category = "LiveLink|UI")
+	FLinearColor PausedColor;
+
 	/** Font size of Source names shown in LiveLink Debug View. */
 	UPROPERTY(config, EditAnywhere, Category = "LiveLink|UI|Debug")
 	uint8 TextSizeSource;
@@ -163,6 +167,7 @@ public:
 	double GetTimeWithoutFrameToBeConsiderAsInvalid() const { return TimeWithoutFrameToBeConsiderAsInvalid; }
 	FLinearColor GetValidColor() const { return ValidColor; }
 	FLinearColor GetInvalidColor() const { return InvalidColor; }
+	FLinearColor GetPausedColor() const { return PausedColor; }
 	float GetMessageBusPingRequestFrequency() const { return MessageBusPingRequestFrequency; }
 	float GetMessageBusHeartbeatFrequency() const { return MessageBusHeartbeatFrequency; }
 	double GetMessageBusHeartbeatTimeout() const { return MessageBusHeartbeatTimeout; }

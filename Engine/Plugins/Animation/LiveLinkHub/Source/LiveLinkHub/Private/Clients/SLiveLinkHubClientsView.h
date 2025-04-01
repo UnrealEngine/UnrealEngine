@@ -244,6 +244,7 @@ public:
 
 		SMultiColumnTableRow<TSharedPtr<FClientTreeViewItem>>::Construct(
 			FSuperRowType::FArguments()
+			.Style(&FAppStyle().GetWidgetStyle<FTableRowStyle>("TableView.AlternatingRow"))
 			.Padding(1.0f),
 			InOwnerTableView
 		);
