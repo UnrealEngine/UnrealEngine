@@ -2713,7 +2713,7 @@ void FStaticMeshRenderData::InitResources(ERHIFeatureLevel::Type InFeatureLevel,
 					{
 						RayTracingLOD.RayTracingGeometry->GroupHandle = RayTracingGeometryGroupHandle;
 
-						const bool bHasStreamableData = RayTracingLOD.StreamableData.GetBulkDataSize() > 0;
+						const bool bHasStreamableData = RayTracingLOD.StreamableData.GetBulkDataSize() > 0 && RayTracingLOD.GetRequestSize() > 0;
 
 						if (bHasStreamableData)
 						{
