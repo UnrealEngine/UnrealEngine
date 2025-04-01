@@ -104,7 +104,7 @@ TSharedPtr<SGraphPin> FGraphPinHandle::FindInGraphPanel(const SGraphPanel& InPan
 SGraphPin::SGraphPin()
 	: GraphPinObj(nullptr)
 	, PinColorModifier(FLinearColor::White)
-	, CachedNodeOffset(FVector2D::ZeroVector)
+	, CachedNodeOffset(FVector2f::ZeroVector)
 	, Custom_Brush_Connected(nullptr)
 	, Custom_Brush_Disconnected(nullptr)
 	, bGraphDataInvalid(false)
@@ -898,7 +898,7 @@ FReply SGraphPin::OnDrop( const FGeometry& MyGeometry, const FDragDropEvent& Dra
 
 void SGraphPin::Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime )
 {
-	CachedNodeOffset = FVector2D(AllottedGeometry.AbsolutePosition)/AllottedGeometry.Scale - OwnerNodePtr.Pin()->GetUnscaledPosition();
+	CachedNodeOffset = AllottedGeometry.AbsolutePosition / AllottedGeometry.Scale - UE::Slate::CastToVector2f(OwnerNodePtr.Pin()->GetUnscaledPosition());
 	CachedNodeOffset.Y += AllottedGeometry.Size.Y * 0.5f;
 
 	if (!ValueInspectorTooltip.IsValid() && IsHovered() && FKismetDebugUtilities::CanInspectPinValue(GetPinObj()))
@@ -908,7 +908,7 @@ void SGraphPin::Tick( const FGeometry& AllottedGeometry, const double InCurrentT
 
 		if (ValueTooltip.IsValid())
 		{
-			FVector2D TooltipLocation;
+			FVector2f TooltipLocation;
 			GetInteractiveTooltipLocation(TooltipLocation);
 			ValueTooltip->MoveTooltip(TooltipLocation);
 		}
@@ -961,7 +961,7 @@ EVisibility SGraphPin::IsPinVisibleAsAdvanced() const
 	return (bIsAdvancedPin && bHideAdvancedPin && bCanBeHidden) ? EVisibility::Collapsed : EVisibility::Visible;
 }
 
-FVector2D SGraphPin::GetNodeOffset() const
+UE::Slate::FDeprecateVector2DResult SGraphPin::GetNodeOffset() const
 {
 	return CachedNodeOffset;
 }
@@ -1399,6 +1399,13 @@ FText SGraphPin::GetTooltipText() const
 
 void SGraphPin::GetInteractiveTooltipLocation(FVector2D& InOutDesiredLocation) const
 {
+	FVector2f TempVector2f;
+	GetInteractiveTooltipLocation(TempVector2f);
+	InOutDesiredLocation = FVector2D(TempVector2f);
+}
+
+void SGraphPin::GetInteractiveTooltipLocation(FVector2f& InOutDesiredLocation) const
+{
 	TSharedPtr<SGraphNode> OwnerNode = OwnerNodePtr.Pin();
 	if (OwnerNode.IsValid())
 	{
@@ -1406,7 +1413,7 @@ void SGraphPin::GetInteractiveTooltipLocation(FVector2D& InOutDesiredLocation) c
 		if (GraphPanel.IsValid())
 		{
 			// Reset to the pin's location in graph space.
-			InOutDesiredLocation = FVector2D(OwnerNode->GetPosition2f()) + CachedNodeOffset;
+			InOutDesiredLocation = OwnerNode->GetPosition2f() + CachedNodeOffset;
 			
 			// Shift the desired location to the right edge of the pin's geometry.
 			InOutDesiredLocation.X += GetTickSpaceGeometry().Size.X;

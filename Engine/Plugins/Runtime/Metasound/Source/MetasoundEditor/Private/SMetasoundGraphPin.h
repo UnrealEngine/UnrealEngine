@@ -69,7 +69,7 @@ namespace Metasound
 				const bool bIsHoveringPin,
 				TSharedPtr<SMetasoundPinValueInspector>& OutPinInspector,
 				TWeakPtr<FPinValueInspectorTooltip>& OutInspectorTooltip,
-				TFunctionRef<void(FVector2D&)> InGetTooltipLocation)
+				TFunctionRef<void(FVector2f&)> InGetTooltipLocation)
 			{
 				if (bIsHoveringPin)
 				{
@@ -90,7 +90,7 @@ namespace Metasound
 							TSharedPtr<FPinValueInspectorTooltip> NewTooltip = OutInspectorTooltip.Pin();
 							if (NewTooltip.IsValid())
 							{
-								FVector2D TooltipLocation;
+								FVector2f TooltipLocation;
 								InGetTooltipLocation(TooltipLocation);
 								NewTooltip->MoveTooltip(TooltipLocation);
 							}
@@ -138,7 +138,7 @@ namespace Metasound
 				const bool bIsHoveringPin,
 				TSharedPtr<FMetasoundPinAudioInspector>& OutPinAudioInspector,
 				TWeakPtr<FPinValueInspectorTooltip>& OutInspectorTooltip,
-				TFunctionRef<void(FVector2D&)> InGetTooltipLocation)
+				TFunctionRef<void(FVector2f&)> InGetTooltipLocation)
 			{
 				if (bIsHoveringPin)
 				{
@@ -151,7 +151,7 @@ namespace Metasound
 							TSharedPtr<FPinValueInspectorTooltip> NewTooltip = OutInspectorTooltip.Pin();
 							if (NewTooltip.IsValid())
 							{
-								FVector2D TooltipLocation;
+								FVector2f TooltipLocation;
 								InGetTooltipLocation(TooltipLocation);
 								NewTooltip->MoveTooltip(TooltipLocation);
 							}
@@ -533,7 +533,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					if (bIsHoveringPin || PinInspector.IsValid())
 					{
 						UpdatePinInspector(*GraphPin, bIsHoveringPin, PinInspector, ParentPinType::ValueInspectorTooltip,
-						[this](FVector2D& OutTooltipLocation)
+						[this](FVector2f& OutTooltipLocation)
 						{
 							ParentPinType::GetInteractiveTooltipLocation(OutTooltipLocation);
 						});
@@ -549,7 +549,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 								if (Vertex->TypeName == GetMetasoundDataTypeName<FAudioBuffer>())
 								{
 									UpdatePinAudioInspector(*GraphPin, bIsHoveringPin, PinAudioInspector, ParentPinType::ValueInspectorTooltip,
-									[this](FVector2D& OutTooltipLocation)
+									[this](FVector2f& OutTooltipLocation)
 									{
 										ParentPinType::GetInteractiveTooltipLocation(OutTooltipLocation);
 									});

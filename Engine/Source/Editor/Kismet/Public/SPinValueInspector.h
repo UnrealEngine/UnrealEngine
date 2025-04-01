@@ -85,7 +85,7 @@ class KISMET_API FPinValueInspectorTooltip
 {
 public:
 	/** Moves the tooltip to the new location */
-	void MoveTooltip(const FVector2D& InNewLocation);
+	void MoveTooltip(const UE::Slate::FDeprecateVector2DParameter& InNewLocation);
 
 	/** 
 	 * Dismisses the current tooltip, if it is not currently hovered

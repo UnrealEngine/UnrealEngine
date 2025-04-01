@@ -232,7 +232,7 @@ public:
 	EVisibility IsPinVisibleAsAdvanced() const;
 
 	/** Gets Node Offset */
-	FVector2D GetNodeOffset() const;
+	UE::Slate::FDeprecateVector2DResult GetNodeOffset() const;
 
 	/** Returns whether or not this pin is currently connectable */
 	bool GetIsConnectable() const;
@@ -321,7 +321,9 @@ protected:
 	FText GetTooltipText() const;
 
 	/** Gets the window location (in screen coords) for an interactive tooltip (e.g. pin value inspector) */
+	UE_DEPRECATED(5.6, "Use the version of the function accepting FVector2f; this Slate API no longer interfaces directly with double-precision scalars and vectors.")
 	void GetInteractiveTooltipLocation(FVector2D& InOutDesiredLocation) const;
+	void GetInteractiveTooltipLocation(FVector2f& InOutDesiredLocation) const;
 
 	TOptional<EMouseCursor::Type> GetPinCursor() const;
 
@@ -371,7 +373,7 @@ protected:
 	FLinearColor PinColorModifier;
 
 	/** Cached offset from owning node to approximate position of culled pins */
-	FVector2D CachedNodeOffset;
+	FDeprecateSlateVector2D CachedNodeOffset;
 
 	/** Set of pins that are currently being hovered */
 	TSet< FEdGraphPinReference > HoverPinSet;
