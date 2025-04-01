@@ -140,6 +140,12 @@ public:
 	}
 
 #if WITH_EDITORONLY_DATA
+	/** Conditionally updates the GUID if it was never set. Used for collection deprecation only. */
+	void ValidateGUIDForDeprecation()
+	{
+		ValidateGUID();
+	}
+
 	static FOnSmartObjectComponentChanged& GetOnSmartObjectComponentChanged()
 	{
 		return OnSmartObjectComponentChanged;

@@ -424,38 +424,57 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 
 		for (TTuple<FSmartObjectHandle, FSoftObjectPath>& HandleToPath : RegisteredIdToObjectMap_DEPRECATED)
 		{
-			FSmartObjectHandle Handle = HandleToPath.Key;
-			USmartObjectComponent* Component = Cast<USmartObjectComponent>(HandleToPath.Value.ResolveObject());
-			if (Component)
+			if (USmartObjectComponent* Component = Cast<USmartObjectComponent>(HandleToPath.Value.ResolveObject()))
 			{
-				Handle = FSmartObjectHandleFactory::CreateHandleFromComponent(Component);
+				// Component may not be registered yet so enforce Guid validation
+				Component->ValidateGUIDForDeprecation();
+				FSmartObjectHandle Handle = FSmartObjectHandleFactory::CreateHandleFromComponent(Component);
+				if (Handle.IsValid())
+				{
+					HandleToComponentMappings.Add(Handle, Component);
+					continue;
+				}
 			}
-			bConversionSuccessful = bConversionSuccessful && Handle.IsValid();
-			HandleToComponentMappings.Add(Handle, Component);
+
+			bConversionSuccessful = false;
+			break;
 		}
 
 		RegisteredIdToObjectMap_DEPRECATED.Empty();
-		HandleToComponentMappings.Shrink();
 
 		// Try updating all entries
-		for (FSmartObjectCollectionEntry& CollectionEntry : CollectionEntries)
+		if (bConversionSuccessful)
 		{
-			if (USmartObjectComponent* Component = Cast<USmartObjectComponent>(CollectionEntry.GetPath().ResolveObject()))
+			for (FSmartObjectCollectionEntry& CollectionEntry : CollectionEntries)
 			{
-				const FSmartObjectHandle Handle = FSmartObjectHandleFactory::CreateHandleFromComponent(Component);
-				bConversionSuccessful = bConversionSuccessful && Handle.IsValid();
-				CollectionEntry.Handle = Handle;
-				CollectionEntry.Component = Component;
-			}
-			else
-			{
+				if (USmartObjectComponent* Component = Cast<USmartObjectComponent>(CollectionEntry.GetPath().ResolveObject()))
+				{
+					// Component may not be registered yet so enforce Guid validation
+					Component->ValidateGUIDForDeprecation();
+					const FSmartObjectHandle Handle = FSmartObjectHandleFactory::CreateHandleFromComponent(Component);
+					if (Handle.IsValid())
+					{
+						CollectionEntry.Handle = Handle;
+						CollectionEntry.Component = Component;
+						continue;
+					}
+				}
+
 				bConversionSuccessful = false;
+				break;
 			}
 		}
 
 		if (!bConversionSuccessful)
 		{
 			UE_VLOG_UELOG(Owner, LogSmartObject, Error, TEXT("Unable to convert existing collection '%s'. Please rebuild your collections."), *GetPathNameSafe(Owner));
+			HandleToComponentMappings.Reset();
+			CollectionEntries.Reset();
+			DefinitionReferences.Reset();
+		}
+		else
+		{
+			HandleToComponentMappings.Shrink();
 		}
 	}
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
