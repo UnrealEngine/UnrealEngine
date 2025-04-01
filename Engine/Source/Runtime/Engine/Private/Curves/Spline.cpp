@@ -404,30 +404,17 @@ FSpline::FSpline(const FSpline& Other)
 
 FSpline& FSpline::operator=(const FSpline& Other)
 {
-	Reset();
-	
 	CurrentImplementation = Other.CurrentImplementation;
 
 	switch (CurrentImplementation)
 	{
-	default: break;		// Intentionally doing nothing
+	default:
+		break;
 	case 1:
-		if (Other.LegacyData)
-		{
-			FLegacySpline Temp = *Other.LegacyData;
-			LegacyData = MakeShared<FLegacySpline>(Temp);
-		}
-		else
-			{ LegacyData = MakeShared<FLegacySpline>(); }
+		*LegacyData = Other.LegacyData ? *Other.LegacyData : FLegacySpline();
 		break;
 	case 2:
-		if (Other.NewData)
-		{
-			FNewSpline Temp = *Other.NewData;
-			NewData = MakeShared<FNewSpline>(Temp);
-		}
-		else
-			{ NewData = MakeShared<FNewSpline>(); }
+		*NewData = Other.NewData ? *Other.NewData : FNewSpline();
 		break;
 	}
 	

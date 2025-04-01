@@ -393,7 +393,8 @@ public:
 	virtual bool AllowsSplinePointLeaveTangentEditing() const { return true; }
 
 	ENGINE_API void ApplyComponentInstanceData(struct FSplineInstanceData* ComponentInstanceData, const bool bPostUCS);
-
+	ENGINE_API void ApplyComponentInstanceData(struct FSplineComponentInstanceData* ComponentInstanceData, const bool bPostUCS);
+	
 	/** Reset the spline to its default shape (a spline of two points) */
 	ENGINE_API void ResetToDefault();
 	ENGINE_API bool CanResetToDefault() const;
@@ -1085,7 +1086,44 @@ public:
 	FSplineCurves SplineCurvesPreUCS;
 };
 
+/** Used to store spline data during RerunConstructionScripts */
+USTRUCT()
+struct FSplineComponentInstanceData : public FSceneComponentInstanceData
+{
+	GENERATED_BODY()
+public:
+	FSplineComponentInstanceData()
+		: bSplineHasBeenEdited(false)
+	{}
+	explicit FSplineComponentInstanceData(const USplineComponent* SourceComponent)
+		: FSceneComponentInstanceData(SourceComponent)
+		, bSplineHasBeenEdited(false)
+	{}
+	virtual ~FSplineComponentInstanceData() = default;
 
+	virtual bool ContainsData() const override
+	{
+		return Super::ContainsData() || bSplineHasBeenEdited;
+	}
+
+	virtual void ApplyToComponent(UActorComponent* Component, const ECacheApplyPhase CacheApplyPhase) override
+	{
+		Super::ApplyToComponent(Component, CacheApplyPhase);
+		CastChecked<USplineComponent>(Component)->ApplyComponentInstanceData(this, (CacheApplyPhase == ECacheApplyPhase::PostUserConstructionScript));
+	}
+
+	UPROPERTY()
+	bool bSplineHasBeenEdited;
+
+	UPROPERTY()
+	FSpline Spline;
+
+	UPROPERTY()
+	bool bClosedLoop = false;
+
+	UPROPERTY()
+	FSpline SplinePreUCS;
+};
 
 ENGINE_API EInterpCurveMode ConvertSplinePointTypeToInterpCurveMode(ESplinePointType::Type SplinePointType);
 ENGINE_API ESplinePointType::Type ConvertInterpCurveModeToSplinePointType(EInterpCurveMode InterpCurveMode);
