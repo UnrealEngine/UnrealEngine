@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using HordeServer.Notifications;
-using HordeServer.Notifications.Sinks;
+using HordeServer.Experimental.Notifications;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace HordeServer.Tests
@@ -20,7 +19,8 @@ namespace HordeServer.Tests
 		{
 			base.ConfigureServices(services);
 
-			services.AddSingleton<INotificationSink, ExperimentalSlackNotificationSink>();
+			services.AddSingleton<JobNotificationCollection>();
+			services.AddSingleton<IJobNotificationCollection>(sp => sp.GetRequiredService<JobNotificationCollection>());
 		}
 	}
 }
