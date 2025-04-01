@@ -28,7 +28,7 @@ public:
 #endif
 
 // Can change this guid to force SubUV derived data to be regenerated on next load
-#define SUBUV_DERIVEDDATA_VER TEXT("67E9AF86DF8B4D8E97B7A614A73CD4BF")
+#define SUBUV_DERIVEDDATA_VER TEXT("9E83F251AF83E44D8192C237A7C2433E")
 
 /** 
  * More bounding vertices results in reduced overdraw, but adds more triangle overhead.
