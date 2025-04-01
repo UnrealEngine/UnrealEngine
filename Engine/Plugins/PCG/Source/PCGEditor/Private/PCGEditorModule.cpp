@@ -705,6 +705,62 @@ void FPCGEditorModule::PopulateMenuActions(FMenuBuilder& MenuBuilder)
 				}
 			})),
 		NAME_None);
+
+	MenuBuilder.AddMenuEntry(
+		LOCTEXT("GenerateAllComponents", "Generate all PCG components"),
+		LOCTEXT("GenerateAllComponents_Tooltip", "Generate or refresh all the loaded PCG components, whenever they are dirty or not."),
+		FSlateIcon(),
+		FUIAction(
+			FExecuteAction::CreateLambda([]()
+			{
+				if (UPCGSubsystem* PCGSubsystem = UPCGSubsystem::GetSubsystemForCurrentWorld())
+				{
+					PCGSubsystem->GenerateAllPCGComponents(/*bForce=*/true);
+				}
+			})),
+		NAME_None);
+
+	MenuBuilder.AddMenuEntry(
+	LOCTEXT("GenerateAllComponents", "Generate all dirty PCG components"),
+	LOCTEXT("GenerateAllComponents_Tooltip", "Generate or refresh all the loaded and dirty PCG components."),
+	FSlateIcon(),
+	FUIAction(
+		FExecuteAction::CreateLambda([]()
+		{
+			if (UPCGSubsystem* PCGSubsystem = UPCGSubsystem::GetSubsystemForCurrentWorld())
+			{
+				PCGSubsystem->GenerateAllPCGComponents(/*bForce=*/false);
+			}
+		})),
+	NAME_None);
+
+	MenuBuilder.AddMenuEntry(
+	LOCTEXT("CleanupAllComponents", "Cleanup all PCG components"),
+	LOCTEXT("CleanupAllComponents_Tooltip", "Cleanup all the loaded PCG components."),
+	FSlateIcon(),
+	FUIAction(
+		FExecuteAction::CreateLambda([]()
+		{
+			if (UPCGSubsystem* PCGSubsystem = UPCGSubsystem::GetSubsystemForCurrentWorld())
+			{
+				PCGSubsystem->CleanupAllPCGComponents(/*bPurge=*/false);
+			}
+		})),
+	NAME_None);
+
+	MenuBuilder.AddMenuEntry(
+	LOCTEXT("PurgeAllComponents", "Purge all PCG components"),
+	LOCTEXT("PurgeAllComponents_Tooltip", "Cleanup all the loaded PCG components and also remove any ghost resources on the components owners."),
+	FSlateIcon(),
+	FUIAction(
+		FExecuteAction::CreateLambda([]()
+		{
+			if (UPCGSubsystem* PCGSubsystem = UPCGSubsystem::GetSubsystemForCurrentWorld())
+			{
+				PCGSubsystem->CleanupAllPCGComponents(/*bPurge=*/true);
+			}
+		})),
+	NAME_None);
 }
 
 void FPCGEditorModule::RegisterSettings()

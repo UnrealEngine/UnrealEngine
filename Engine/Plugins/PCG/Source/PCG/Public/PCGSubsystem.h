@@ -344,6 +344,12 @@ public:
 	/** Returns how many times InElement is present in the cache. */
 	uint32 GetGraphCacheEntryCount(IPCGElement* InElement) const;
 
+	/** Will gather all the components registered, and ask for generate. */
+	void GenerateAllPCGComponents(bool bForce) const;
+
+	/** Will gather all the components registered, and ask for cleanup. */
+	void CleanupAllPCGComponents(bool bPurge) const;
+
 	/** Get graph warnings and errors for all nodes. */
 	UE_DEPRECATED(5.6, "Use IPCGEditorModule::GetNodeVisualLogs instead")
 	const FPCGNodeVisualLogs& GetNodeVisualLogs() const;

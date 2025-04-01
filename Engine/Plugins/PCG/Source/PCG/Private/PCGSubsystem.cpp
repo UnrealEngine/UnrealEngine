@@ -1821,6 +1821,29 @@ uint32 UPCGSubsystem::GetGraphCacheEntryCount(IPCGElement* InElement) const
 	return GraphExecutor ? GraphExecutor->GetGraphCacheEntryCount(InElement) : 0;
 }
 
+void UPCGSubsystem::GenerateAllPCGComponents(bool bForce) const
+{
+	for (UPCGComponent* Component : ActorAndComponentMapping.GetAllRegisteredComponents())
+	{
+		Component->Generate(bForce);
+	}
+}
+
+void UPCGSubsystem::CleanupAllPCGComponents(bool bPurge) const
+{
+	for (UPCGComponent* Component : ActorAndComponentMapping.GetAllRegisteredComponents())
+	{
+		if (bPurge)
+		{
+			Component->CleanupLocalDeleteAllGeneratedObjects({});
+		}
+		else
+		{
+			Component->Cleanup(/*bRemoveComponents=*/true);
+		}
+	}
+}
+
 const FPCGNodeVisualLogs& UPCGSubsystem::GetNodeVisualLogs() const
 {
 	if (IPCGEditorModule* PCGEditorModule = IPCGEditorModule::Get())
