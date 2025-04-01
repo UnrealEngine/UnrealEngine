@@ -2,24 +2,20 @@
 
 
 #include "ChaosMoverStateMachine.h"
+
 #include "Backends/ChaosMoverSubsystem.h"
+#include "ChaosMover/ChaosMoverDeveloperSettings.h"
+#include "ChaosMover/ChaosMoverLog.h"
+#include "MoveLibrary/MovementMixer.h"
+#include "MoveLibrary/MovementUtils.h"
 #include "MovementModeTransition.h"
+#include "MoverComponent.h"
 #include "MoverDeveloperSettings.h"
 #include "MoverLog.h"
-#include "MoveLibrary/MovementUtils.h"
-#include "MoverComponent.h"
-#include "MoveLibrary/MovementMixer.h"
 #include "Templates/SubclassOf.h"
 
 namespace UE::ChaosMover
 {
-	static int32 SkipGenerateMoveIfOverridden = 1;
-	FAutoConsoleVariableRef CVarSkipGenerateMoveIfOverridden(
-		TEXT("chaosmover.perf.SkipGenerateMoveIfOverridden"),
-		SkipGenerateMoveIfOverridden,
-		TEXT("If true and we have a layered move fully overriding movement, then we will skip calling OnGenerateMove on the active movement mode for better performance\n")
-	);
-
 	FMoverStateMachine::FMoverStateMachine()
 	{
 	}
@@ -28,12 +24,12 @@ namespace UE::ChaosMover
 	{
 	}
 
-	void FMoverStateMachine::RegisterMovementMode(FName ModeName, TObjectPtr<UBaseMovementMode> Mode, bool bIsDefaultMode)
+	void FMoverStateMachine::RegisterMovementMode(FName ModeName, TWeakObjectPtr<UBaseMovementMode> Mode, bool bIsDefaultMode)
 	{
 		// JAH TODO: add validation and warnings for overwriting modes
 		// JAH TODO: add validation of Mode
 
-		Modes.Add(ModeName, TWeakObjectPtr<UBaseMovementMode>(Mode.Get()));
+		Modes.Add(ModeName, Mode);
 
 		if (bIsDefaultMode)
 		{
@@ -79,18 +75,18 @@ namespace UE::ChaosMover
 		DefaultModeName = NewDefaultModeName;
 	}
 
-	void FMoverStateMachine::RegisterGlobalTransition(TObjectPtr<UBaseMovementModeTransition> Transition)
+	void FMoverStateMachine::RegisterGlobalTransition(TWeakObjectPtr<UBaseMovementModeTransition> Transition)
 	{
-		GlobalTransitions.Add(TWeakObjectPtr<UBaseMovementModeTransition>(Transition.Get()));
+		GlobalTransitions.Add(Transition);
 
 		Transition->OnRegistered();
 	}
 
-	void FMoverStateMachine::UnregisterGlobalTransition(TObjectPtr<UBaseMovementModeTransition> Transition)
+	void FMoverStateMachine::UnregisterGlobalTransition(TWeakObjectPtr<UBaseMovementModeTransition> Transition)
 	{
 		Transition->OnUnregistered();
 
-		GlobalTransitions.Remove(TWeakObjectPtr<UBaseMovementModeTransition>(Transition.Get()));
+		GlobalTransitions.Remove(Transition);
 	}
 
 	void FMoverStateMachine::ClearAllGlobalTransitions()
@@ -120,7 +116,7 @@ namespace UE::ChaosMover
 				if ((NextModeName != NAME_None) &&
 					(NextModeName != DesiredNextModeName || bShouldReenter != bShouldNextModeReenter))
 				{
-					UE_LOG(LogMover, Log, TEXT("%s (%s) Overwriting of queued mode change (%s, reenter: %i) with (%s, reenter: %i)"), *OwnerActorName, *UEnum::GetValueAsString(OwnerActorLocalNetRole), *NextModeName.ToString(), bShouldNextModeReenter, *DesiredNextModeName.ToString(), bShouldReenter);
+					UE_LOG(LogChaosMover, Log, TEXT("%s (%s) Overwriting of queued mode change (%s, reenter: %i) with (%s, reenter: %i)"), *OwnerActorName, *UEnum::GetValueAsString(OwnerActorLocalNetRole), *NextModeName.ToString(), bShouldNextModeReenter, *DesiredNextModeName.ToString(), bShouldReenter);
 				}
 
 				if (Modes.Contains(DesiredNextModeName))
@@ -129,7 +125,7 @@ namespace UE::ChaosMover
 				}
 				else
 				{
-					UE_LOG(LogMover, Warning, TEXT("Attempted to queue an unregistered movement mode: %s on owner %s"), *DesiredNextModeName.ToString(), *OwnerActorName);
+					UE_LOG(LogChaosMover, Warning, TEXT("Attempted to queue an unregistered movement mode: %s on owner %s"), *DesiredNextModeName.ToString(), *OwnerActorName);
 				}
 			}
 		}
@@ -254,11 +250,11 @@ namespace UE::ChaosMover
 			// Merge proposed movement from the current mode with movement from layered moves
 			if (!CurrentModeName.IsNone() && Modes.Contains(CurrentModeName))
 			{
-				UBaseMovementMode* CurrentMode = Modes[CurrentModeName].Get();
+				TStrongObjectPtr<UBaseMovementMode> CurrentMode = Modes[CurrentModeName].Pin();
 				FProposedMove CombinedMove;
 				bool bHasModeMoveContribution = false;
 
-				if (!SkipGenerateMoveIfOverridden ||
+				if (!CVars::bSkipGenerateMoveIfOverridden ||
 					!(bHasLayeredMoveContributions && CombinedLayeredMove.MixMode == EMoveMixMode::OverrideAll))
 				{
 					QUICK_SCOPE_CYCLE_COUNTER(STAT_GenerateMoveFromMode);
@@ -364,7 +360,7 @@ namespace UE::ChaosMover
 					// if we've done this sub step a lot before go ahead and just advance time to avoid freezing editor
 					if (NumConsecutiveFullRefundedSubsteps >= MaxConsecutiveFullRefundedSubsteps)
 					{
-						UE_LOG(LogMover, Warning, TEXT("Movement mode %s and %s on %s are stuck giving time back to each other. Overriding to advance to next substep."),
+						UE_LOG(LogChaosMover, Warning, TEXT("Movement mode %s and %s on %s are stuck giving time back to each other. Overriding to advance to next substep."),
 							*CurrentModeName.ToString(),
 							*OutputState.MovementEndState.NextModeName.ToString(),
 							*OwnerActorName);
@@ -417,21 +413,21 @@ namespace UE::ChaosMover
 	}
 
 
-	const UBaseMovementMode* FMoverStateMachine::GetCurrentMode() const
+	const TWeakObjectPtr<UBaseMovementMode> FMoverStateMachine::GetCurrentMode() const
 	{
 		if (CurrentModeName != NAME_None && Modes.Contains(CurrentModeName))
 		{
-			return Modes[CurrentModeName].Get();
+			return Modes[CurrentModeName];
 		}
 
 		return nullptr;
 	}
 
-	const UBaseMovementMode* FMoverStateMachine::FindMovementMode(FName ModeName) const
+	const TWeakObjectPtr<UBaseMovementMode> FMoverStateMachine::FindMovementMode(FName ModeName) const
 	{
 		if (ModeName != NAME_None && Modes.Contains(ModeName))
 		{
-			return Modes[ModeName].Get();
+			return Modes[ModeName];
 		}
 
 		return nullptr;
@@ -458,10 +454,10 @@ namespace UE::ChaosMover
 		ClearQueuedMode();
 	}
 
-	void FMoverStateMachine::InitDefaultModesAndTransitions(TObjectPtr<UImmediateMovementModeTransition> InImmediateMovementModeTransition, TObjectPtr<UNullMovementMode> InNullMovementMode)
+	void FMoverStateMachine::InitDefaultModesAndTransitions(const TWeakObjectPtr<UImmediateMovementModeTransition> InImmediateMovementModeTransition, const TWeakObjectPtr<UNullMovementMode> InNullMovementMode)
 	{
-		ImmediateMovementModeTransitionWeakPtr = TWeakObjectPtr<UImmediateMovementModeTransition>(InImmediateMovementModeTransition.Get());
-		NullMovementModeWeakPtr = TWeakObjectPtr<UNullMovementMode>(InNullMovementMode.Get());
+		ImmediateMovementModeTransitionWeakPtr = InImmediateMovementModeTransition;
+		NullMovementModeWeakPtr = InNullMovementMode;
 	}
 
 	void FMoverStateMachine::AdvanceToNextMode()
@@ -484,7 +480,7 @@ namespace UE::ChaosMover
 
 						CurrentModeName = NextModeName;
 
-						UE_LOG(LogMover, Verbose, TEXT("AdvanceToNextMode: %s (%s) from %s to %s"),
+						UE_LOG(LogChaosMover, Verbose, TEXT("AdvanceToNextMode: %s (%s) from %s to %s"),
 							*OwnerActorName, *UEnum::GetValueAsString(OwnerActorLocalNetRole), *CurrentModeName.ToString(), *NextModeName.ToString());
 
 						TWeakObjectPtr<UBaseMovementMode> PreviousMovementMode = FoundPreviousMovementMode ? *FoundPreviousMovementMode : TWeakObjectPtr<UBaseMovementMode>();

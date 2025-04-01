@@ -11,6 +11,7 @@ namespace UE::ChaosMover
 		CHAOSMOVER_API extern bool bForceSingleThreadedGT;
 		CHAOSMOVER_API extern bool bForceSingleThreadedPT;
 		CHAOSMOVER_API extern bool bDrawGroundQueries;
+		CHAOSMOVER_API extern bool bSkipGenerateMoveIfOverridden;
 	}
 };
 

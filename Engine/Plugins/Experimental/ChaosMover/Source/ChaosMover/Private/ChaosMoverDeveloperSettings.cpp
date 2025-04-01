@@ -19,5 +19,10 @@ namespace UE::ChaosMover
 		bool bDrawGroundQueries = false;
 		FAutoConsoleVariableRef CVarChaosMoverDrawGroundQueries(TEXT("ChaosMover.DebugDraw.GroundQueries"),
 			bDrawGroundQueries, TEXT("Draw ground queries."));
+
+		bool bSkipGenerateMoveIfOverridden = true;
+		FAutoConsoleVariableRef CVarChaosMoverSkipGenerateMoveIfOverridden(TEXT("ChaosMover.Perf.SkipGenerateMoveIfOverridden"),
+			bSkipGenerateMoveIfOverridden, TEXT("If true and we have a layered move fully overriding movement, then we will skip calling OnGenerateMove on the active movement mode for better performance\n")
+		);
 	}
 }

@@ -9,24 +9,31 @@ class UChaosMoverBackendComponent;
 
 namespace UE::ChaosMover
 {
-	class FSimulation;
-
 	struct FAsyncCallbackInput : public Chaos::FSimCallbackInput
 	{
 		TArray<FSimulationInputData> InputData;
+		TArray<TWeakObjectPtr<UChaosMoverBackendComponent>> Backends;
+		Chaos::FPhysicsSolver* PhysicsSolver;
+		int32 NetworkPhysicsTickOffset;
+
 		void Reset()
 		{
 			InputData.Empty();
+			Backends.Empty();
+			PhysicsSolver = nullptr;
+			NetworkPhysicsTickOffset = 0;
 		}
 	};
 
 	struct FAsyncCallbackOutput : public Chaos::FSimCallbackOutput
 	{
 		TArray<FSimulationOutputData> OutputData;
+		TArray<TWeakObjectPtr<UChaosMoverBackendComponent>> Backends;
 		TArray<FMoverTimeStep> TimeStep;
 		void Reset()
 		{
 			OutputData.Empty();
+			Backends.Empty();
 			TimeStep.Empty();
 		}
 	};
@@ -38,14 +45,6 @@ namespace UE::ChaosMover
 		Chaos::ESimCallbackOptions::ContactModification |
 		Chaos::ESimCallbackOptions::Rewind>
 	{
-	public:
-		virtual ~FAsyncCallback();
-
-		TArray<TSharedPtr<UE::ChaosMover::FSimulation>> Simulations;
-		TArray<TWeakObjectPtr<UChaosMoverBackendComponent>> Backends;
-		Chaos::FPhysicsSolver* PhysicsSolver;
-		int32 NetworkPhysicsTickOffset = 0;
-
 	protected:
 		virtual void OnPreSimulate_Internal() override;
 		virtual void OnContactModification_Internal(Chaos::FCollisionContactModifier& Modifier) override;

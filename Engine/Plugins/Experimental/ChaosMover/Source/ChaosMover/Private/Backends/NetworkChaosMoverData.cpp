@@ -2,14 +2,14 @@
 
 #include "NetworkChaosMoverData.h"
 
-#include "ChaosMover/ChaosMoverSimulation.h"
 #include "ChaosMover/Backends/ChaosMoverBackend.h"
+#include "ChaosMover/ChaosMoverSimulation.h"
 
 void FNetworkChaosMoverInputData::ApplyData(UActorComponent* NetworkComponent) const
 {
 	if (UChaosMoverBackendComponent* BackendComp = Cast<UChaosMoverBackendComponent>(NetworkComponent))
 	{
-		BackendComp->ApplyNetInputData(InputCmdContext);
+		BackendComp->GetSimulation()->ApplyNetInputData(InputCmdContext);
 	}
 }
 
@@ -17,7 +17,7 @@ void FNetworkChaosMoverInputData::BuildData(const UActorComponent* NetworkCompon
 {
 	if (const UChaosMoverBackendComponent* BackendComp = Cast<const UChaosMoverBackendComponent>(NetworkComponent))
 	{
-		BackendComp->BuildNetInputData(InputCmdContext);
+		BackendComp->GetSimulation()->BuildNetInputData(InputCmdContext);
 	}
 }
 
@@ -84,7 +84,7 @@ void FNetworkChaosMoverStateData::ApplyData(UActorComponent* NetworkComponent) c
 	{
 		if (UChaosMoverBackendComponent* BackendComp = Cast<UChaosMoverBackendComponent>(NetworkComponent))
 		{
-			BackendComp->ApplyNetStateData(SyncState);
+			BackendComp->GetSimulation()->ApplyNetStateData(SyncState);
 		}
 	}
 }
@@ -95,7 +95,7 @@ void FNetworkChaosMoverStateData::BuildData(const UActorComponent* NetworkCompon
 	{
 		if (const UChaosMoverBackendComponent* BackendComp = Cast<const UChaosMoverBackendComponent>(NetworkComponent))
 		{
-			BackendComp->BuildNetStateData(SyncState);
+			BackendComp->GetSimulation()->BuildNetStateData(SyncState);
 		}
 	}
 }

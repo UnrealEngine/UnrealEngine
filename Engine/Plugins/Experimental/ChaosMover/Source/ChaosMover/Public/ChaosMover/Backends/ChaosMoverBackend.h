@@ -3,19 +3,22 @@
 #pragma once
 
 #include "Backends/MoverBackendLiaison.h"
+#include "Chaos/Character/CharacterGroundConstraint.h"
 #include "Chaos/Declares.h"
+#include "ChaosMover/ChaosMoverSimulation.h"
 #include "ChaosMover/ChaosMoverSimulationTypes.h"
 #include "Components/ActorComponent.h"
 
 #include "ChaosMoverBackend.generated.h"
 
-namespace UE::ChaosMover
-{
-	class FSimulation;
-}
-
 class UMoverComponent;
 class UNetworkPhysicsComponent;
+
+namespace Chaos
+{
+	class FCharacterGroundConstraint;
+	class FCharacterGroundConstraintProxy;
+}
 
 UCLASS(Within = MoverComponent)
 class CHAOSMOVER_API UChaosMoverBackendComponent : public UActorComponent, public IMoverBackendLiaisonInterface
@@ -46,17 +49,24 @@ public:
 	virtual void ConsumeOutputData(const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationOutputData& OutputData);
 	virtual void FinalizeFrame(double ResultsTimeInSeconds);
 
-	void ApplyNetInputData(const FMoverInputCmdContext& InNetInputCmd);
-	void BuildNetInputData(FMoverInputCmdContext& OutNetInputCmd) const;
-	void ApplyNetStateData(const FMoverSyncState& InNetSyncState);
-	void BuildNetStateData(FMoverSyncState& OutNetSyncState) const;
-	void RegisterSimulation() const;
+	UChaosMoverSimulation* GetSimulation()
+	{
+		return Simulation;
+	}
+
+	const UChaosMoverSimulation* GetSimulation() const
+	{
+		return Simulation;
+	}
 
 protected:
-	virtual TSharedPtr<UE::ChaosMover::FSimulation> CreateSimulation();
 	virtual void InitSimulation();
-	void InitSimulationStateMachine();
+	virtual void DeinitSimulation();
+	virtual void CreatePhysics();
+	virtual void DestroyPhysics();
+
 	virtual void GenerateInput(const FMoverTimeStep& TimeStep, UE::ChaosMover::FSimulationInputData& InputData);
+
 	/**
 	 * Flushes the queue of movement mode change events, which causes all movement mode change callbacks to be called
 	 */
@@ -76,14 +86,19 @@ protected:
 	UPROPERTY(Transient)
 	TObjectPtr<UNetworkPhysicsComponent> NetworkPhysicsComponent;
 
-	TSharedPtr<UE::ChaosMover::FSimulation> Simulation;
+	UPROPERTY(Transient)
+	TObjectPtr<UNullMovementMode> NullMovementMode;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UImmediateMovementModeTransition> ImmediateModeTransition;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UChaosMoverSimulation> Simulation;
+
 	UE::Mover::FSimulationOutputRecord SimOutputRecord;
+	TUniquePtr<Chaos::FCharacterGroundConstraint> CharacterGroundConstraint;
+
 	bool bIsUsingAsyncPhysics = false;
-	bool bIsInputProducer = true;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UMoverBlackboard> MoverBlackboard_Async;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UMovementMixer> MovementMixer_Async;
+	bool bWantsDestroySim = false;
+	bool bWantsCreateSim = false;
 };

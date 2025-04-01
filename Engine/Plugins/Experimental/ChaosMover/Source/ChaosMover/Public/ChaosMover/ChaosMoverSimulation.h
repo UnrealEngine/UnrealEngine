@@ -2,54 +2,114 @@
 
 #pragma once
 
+#include "Chaos/Declares.h"
 #include "ChaosMover/ChaosMoverSimulationTypes.h"
-#include "UObject/WeakObjectPtrTemplates.h"
 #include "ChaosMoverStateMachine.h"
 #include "MoveLibrary/MovementMixer.h"
 #include "MoveLibrary/MoverBlackboard.h"
+#include "UObject/WeakObjectPtrTemplates.h"
+
+#include "ChaosMoverSimulation.generated.h"
 
 namespace Chaos
 {
+	class FCharacterGroundConstraintProxy;
 	class FCollisionContactModifier;
 }
 
 namespace UE::ChaosMover
 {
-	class CHAOSMOVER_API FSimulation
+	struct FMovementModeChangeEvent;
+}
+
+UCLASS(BlueprintType)
+class CHAOSMOVER_API UChaosMoverSimulation : public UObject
+{
+	GENERATED_BODY()
+
+public:
+
+	UChaosMoverSimulation();
+
+	UFUNCTION(BlueprintPure, Category = Mover)
+	const UMoverBlackboard* GetBlackboard() const
 	{
-	public:
-		FSimulation() = default;
-		FSimulation(const FSimulation&) = delete;
-		const FSimulation& operator=(const FSimulation&) = delete;
-		virtual ~FSimulation();
+		return Blackboard;
+	}
 
-		void Init(const FMoverSyncState& InitialSyncState);
-		void SimulationTick(const FMoverTimeStep& TimeStep, const FSimulationInputData& InputData, FSimulationOutputData& OutputData);
-		void ModifyContacts(Chaos::FCollisionContactModifier& Modifier);
+	UFUNCTION(BlueprintPure, Category = Mover)
+	UMoverBlackboard* GetBlackboard_Mutable()
+	{
+		return Blackboard;
+	}
 
-		void InitNetInputData(const FMoverInputCmdContext& InNetInputCmd);
-		void ApplyNetInputData(const FMoverInputCmdContext& InNetInputCmd);
-		void BuildNetInputData(FMoverInputCmdContext& OutNetInputCmd) const;
-		void ApplyNetStateData(const FMoverSyncState& InNetSyncState);
-		void BuildNetStateData(FMoverSyncState& OutNetSyncState) const;
+	UFUNCTION(BlueprintPure, Category = Mover)
+	const UBaseMovementMode* GetCurrentMovementMode() const;
 
-	protected:
-		virtual void OnInit();
-		virtual void OnPreSimulationTick(const FMoverTimeStep& TimeStep, const FSimulationInputData& InputData);
-		virtual void OnSimulationTick(const FMoverTimeStep& TimeStep, const FSimulationInputData& InputData, FSimulationOutputData& OutputData);
-		virtual void OnPostSimulationTick(const FMoverTimeStep& TimeStep, const FSimulationOutputData& OutputData);
-		virtual void OnModifyContacts(Chaos::FCollisionContactModifier& Modifier);
+	UFUNCTION(BlueprintPure, Category = Mover)
+	const UBaseMovementMode* FindMovementModeByName(const FName& Name) const;
 
-		FMoverSyncState SyncState;
-
-	public:
-		FMoverStateMachine MoverStateMachine;
-		TWeakObjectPtr<UMoverBlackboard> SimBlackboardWeakPtr;
-		TWeakObjectPtr<UMovementMixer> MovementMixerWeakPtr;
-
-	private:
-		FMoverInputCmdContext InputCmd;
-		bool bInputCmdOverridden = false;
+	struct FInitParams
+	{
+		TMap<FName, TWeakObjectPtr<UBaseMovementMode>> ModesToRegister;
+		TArray<TWeakObjectPtr<UBaseMovementModeTransition>> TransitionsToRegister;
+		FMoverSyncState InitialSyncState;
+		FName StartingMovementMode = NAME_None;
+		TWeakObjectPtr<UNullMovementMode> NullMovementMode = nullptr;
+		TWeakObjectPtr<UImmediateMovementModeTransition> ImmediateModeTransition = nullptr;
+		TWeakObjectPtr<UMovementMixer> MovementMixer = nullptr;
+		Chaos::FCharacterGroundConstraintProxy* CharacterConstraintProxy = nullptr;
+		Chaos::FConstPhysicsObjectHandle PhysicsObject = nullptr;
+		Chaos::FPhysicsSolver* Solver = nullptr;
+		UWorld* World = nullptr;
 	};
 
-} // namespace UE::ChaosMover
+	void Init(const FInitParams& InitParams);
+	void Deinit();
+	void SimulationTick(const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData, UE::ChaosMover::FSimulationOutputData& OutputData);
+	void ModifyContacts(Chaos::FCollisionContactModifier& Modifier) const;
+
+	const TArray<UE::ChaosMover::FMovementModeChangeEvent>& GetQueuedModeChangeEvents() const;
+	void ClearQueuedModeChangeEvents();
+
+	void InitNetInputData(const FMoverInputCmdContext& InNetInputCmd);
+	void ApplyNetInputData(const FMoverInputCmdContext& InNetInputCmd);
+	void BuildNetInputData(FMoverInputCmdContext& OutNetInputCmd) const;
+	void ApplyNetStateData(const FMoverSyncState& InNetSyncState);
+	void BuildNetStateData(FMoverSyncState& OutNetSyncState) const;
+
+protected:
+	virtual void OnInit();
+	virtual void OnDeinit();
+	virtual void OnPreSimulationTick(const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData);
+	virtual void OnSimulationTick(const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData, UE::ChaosMover::FSimulationOutputData& OutputData);
+	virtual void OnPostSimulationTick(const FMoverTimeStep& TimeStep, UE::ChaosMover::FSimulationOutputData& OutputData);
+	virtual void OnModifyContacts(Chaos::FCollisionContactModifier& Modifier) const;
+
+	virtual void PreSimulationTickCharacter(const IChaosCharacterMovementModeInterface& CharacterMode, const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData);
+	virtual void PostSimulationTickCharacter(const IChaosCharacterMovementModeInterface& CharacterMode, const FMoverTimeStep& TimeStep, UE::ChaosMover::FSimulationOutputData& OutputData);
+	virtual void PostSimulationTickCharacterConstraint(const IChaosCharacterConstraintMovementModeInterface& CharacterConstraintMode, const FMoverTimeStep& TimeStep, UE::ChaosMover::FSimulationOutputData& OutputData);
+
+	Chaos::FPBDRigidParticleHandle* GetControlledParticle() const;
+	void EnableCharacterConstraint();
+	void DisableCharacterConstraint();
+
+	FMoverSyncState CurrentSyncState;
+	FVector DeltaPosition;
+	FRotator DeltaRotation;
+
+	UE::ChaosMover::FMoverStateMachine StateMachine;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMoverBlackboard> Blackboard = nullptr;
+
+	TWeakObjectPtr<UMovementMixer> MovementMixerWeakPtr = nullptr;
+	Chaos::FCharacterGroundConstraintProxy* CharacterConstraintProxy = nullptr;
+	Chaos::FConstPhysicsObjectHandle PhysicsObject = nullptr;
+	Chaos::FPhysicsSolver* Solver = nullptr;
+	UWorld* World = nullptr;
+
+private:
+	FMoverInputCmdContext InputCmd;
+	bool bInputCmdOverridden = false;
+};

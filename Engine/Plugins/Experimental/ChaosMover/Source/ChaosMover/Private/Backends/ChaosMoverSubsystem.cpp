@@ -29,7 +29,6 @@ void UChaosMoverSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 		if (Chaos::FPhysicsSolver* Solver = PhysScene->GetSolver())
 		{
 			AsyncCallback = Solver->CreateAndRegisterSimCallbackObject_External<UE::ChaosMover::FAsyncCallback>();
-			AsyncCallback->PhysicsSolver = Solver;
 
 			if (FNetworkPhysicsCallback* SolverCallback = static_cast<FNetworkPhysicsCallback*>(Solver->GetRewindCallback()))
 			{
@@ -74,23 +73,11 @@ void UChaosMoverSubsystem::Deinitialize()
 void UChaosMoverSubsystem::Register(TWeakObjectPtr<UChaosMoverBackendComponent> InBackend)
 {
 	Backends.AddUnique(InBackend);
-	bBackendsListDirty = true;
 }
 
 void UChaosMoverSubsystem::Unregister(TWeakObjectPtr<UChaosMoverBackendComponent> InBackend)
 {
 	Backends.Remove(InBackend);
-	bBackendsListDirty = true;
-}
-
-void UChaosMoverSubsystem::RegisterSimulation(TSharedPtr<UE::ChaosMover::FSimulation> Simulation)
-{
-	AsyncCallback->Simulations.Add(Simulation);
-}
-
-void UChaosMoverSubsystem::UnregisterAllSimulations()
-{
-	AsyncCallback->Simulations.Empty();
 }
 
 void UChaosMoverSubsystem::InjectInputs_External(int32 PhysicsStep, int32 NumSteps)
@@ -101,37 +88,32 @@ void UChaosMoverSubsystem::InjectInputs_External(int32 PhysicsStep, int32 NumSte
 	}
 
 	// Clear invalid data before we attempt to use it.
-	bBackendsListDirty |= Backends.RemoveAllSwap([](const TWeakObjectPtr<UChaosMoverBackendComponent> Backend) {
-		return (Backend.IsValid() == false);
-		}) > 0;
-
-	// Copy a list of active backends to the callback
-	if (bBackendsListDirty)
-	{
-		AsyncCallback->Backends.Empty();
-		for (int Idx = 0; Idx < Backends.Num(); ++Idx)
-		{
-			Backends[Idx]->RegisterSimulation();
-			AsyncCallback->Backends.Add(Backends[Idx]);
-		}
-		bBackendsListDirty = false;
-	}
-
-	// Refresh the network physics tick offset in the async callback
-	const int32 NetPhysicsTickOffset = GetNetworkPhysicsTickOffset();
-	AsyncCallback->NetworkPhysicsTickOffset = NetPhysicsTickOffset;
+	Backends.RemoveAllSwap([](const TWeakObjectPtr<UChaosMoverBackendComponent> Backend) {
+		return !Backend.IsValid();
+		});
 
 	UE::ChaosMover::FAsyncCallbackInput* AsyncInput = AsyncCallback->GetProducerInputData_External();
 	AsyncInput->Reset();
 	AsyncInput->InputData.SetNum(Backends.Num());
 
-	double DeltaSeconds = 0.0;
-	if (const UWorld* World = GetWorld())
+	for (TWeakObjectPtr<UChaosMoverBackendComponent>& Backend : Backends)
 	{
-		if (const FPhysScene* Scene = World->GetPhysicsScene())
+		AsyncInput->Backends.Add(Backend);
+	}
+
+	// Refresh the network physics tick offset in the async input
+	const int32 NetPhysicsTickOffset = GetNetworkPhysicsTickOffset();
+	AsyncInput->NetworkPhysicsTickOffset = NetPhysicsTickOffset;
+
+	double DeltaSeconds = 0.0;
+	if (UWorld* World = GetWorld())
+	{
+		if (FPhysScene* Scene = World->GetPhysicsScene())
 		{
-			if (const Chaos::FPhysicsSolver* Solver = Scene->GetSolver())
+			if (Chaos::FPhysicsSolver* Solver = Scene->GetSolver())
 			{
+				AsyncInput->PhysicsSolver = Solver;
+
 				if (Solver->IsUsingAsyncResults())
 				{
 					DeltaSeconds = Solver->GetAsyncDeltaTime();
@@ -164,14 +146,14 @@ void UChaosMoverSubsystem::OnPostPhysicsTick(FChaosScene* Scene)
 	// Pop each async output
 	while (Chaos::TSimCallbackOutputHandle<UE::ChaosMover::FAsyncCallbackOutput> AsyncOutput = AsyncCallback->PopFutureOutputData_External())
 	{
-		auto LambdaParallelUpdate = [&AsyncOutput, this](int32 Idx) {
-			if (UChaosMoverBackendComponent* Backend = AsyncCallback->Backends[Idx].Get())
+		auto LambdaParallelUpdate = [&AsyncOutput](int32 Idx) {
+			if (UChaosMoverBackendComponent* Backend = AsyncOutput->Backends[Idx].Get())
 			{
 				Backend->ConsumeOutputData(AsyncOutput->TimeStep[Idx], AsyncOutput->OutputData[Idx]);
 			}
 		};
 
-		Chaos::PhysicsParallelFor(AsyncCallback->Backends.Num(), LambdaParallelUpdate, ForceSingleThread);
+		Chaos::PhysicsParallelFor(AsyncOutput->Backends.Num(), LambdaParallelUpdate, ForceSingleThread);
 	}
 
 	double ResultsTime = 0.0;
@@ -184,14 +166,14 @@ void UChaosMoverSubsystem::OnPostPhysicsTick(FChaosScene* Scene)
 	}
 
 	// Call finalize frame
-	auto LambdaParallelUpdate = [ResultsTime, this](int32 Idx) {
-		if (UChaosMoverBackendComponent* Backend = AsyncCallback->Backends[Idx].Get())
+	auto LambdaParallelUpdate = [this, &ResultsTime](int32 Idx) {
+		if (UChaosMoverBackendComponent* Backend = Backends[Idx].Get())
 		{
 			Backend->FinalizeFrame(ResultsTime);
 		}
 	};
 
-	Chaos::PhysicsParallelFor(AsyncCallback->Backends.Num(), LambdaParallelUpdate, ForceSingleThread);
+	Chaos::PhysicsParallelFor(Backends.Num(), LambdaParallelUpdate, ForceSingleThread);
 }
 
 int32 UChaosMoverSubsystem::GetNetworkPhysicsTickOffset() const

@@ -90,3 +90,13 @@ void UChaosCharacterMovementMode::UpdateConstraintSettings(Chaos::FCharacterGrou
 	ConstraintSettings.SwingTorqueLimit = FUnitConversion::Convert(SwingTorqueLimit, EUnit::NewtonMeters, EUnit::KilogramCentimetersSquaredPerSecondSquared);
 	ConstraintSettings.TargetHeight = TargetHeight;
 }
+
+float UChaosCharacterMovementMode::GetMaxWalkSlopeCosine() const
+{
+	if (const USharedChaosCharacterMovementSettings* SharedSettingsPtr = SharedSettings.Get())
+	{
+		return SharedSettingsPtr->GetMaxWalkableSlopeCosine();
+	}
+
+	return 0.707f;
+}

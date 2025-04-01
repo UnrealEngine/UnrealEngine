@@ -2,7 +2,8 @@
 
 #pragma once
 
-#include "MovementMode.h"
+#include "ChaosMover/ChaosMovementMode.h"
+#include "ChaosMover/ChaosMoverSimulationTypes.h"
 
 #include "ChaosCharacterMovementMode.generated.h"
 
@@ -14,8 +15,10 @@ namespace Chaos
 /**
  * Base class for all Chaos character movement modes
  */
-UCLASS(Blueprintable, BlueprintType, EditInlineNew, DefaultToInstanced)
-class CHAOSMOVER_API UChaosCharacterMovementMode : public UBaseMovementMode
+UCLASS(Abstract, Blueprintable, BlueprintType, EditInlineNew, DefaultToInstanced)
+class CHAOSMOVER_API UChaosCharacterMovementMode :	public UChaosMovementMode,
+													public IChaosCharacterMovementModeInterface,
+													public IChaosCharacterConstraintMovementModeInterface
 {
 	GENERATED_BODY()
 
@@ -25,33 +28,41 @@ public:
 	virtual void OnRegistered(const FName ModeName) override;
 	virtual void OnUnregistered() override;
 
-	// Update the constraint settings with the data defined by this mode
-	virtual void UpdateConstraintSettings(Chaos::FCharacterGroundConstraintSettings& ConstraintSettings) const;
+	// IChaosCharacterConstraintMovementModeInterface
+	virtual bool ShouldEnableConstraint() const override
+	{
+		return true;
+	}
 
-	float GetTargetHeight() const
+	virtual void UpdateConstraintSettings(Chaos::FCharacterGroundConstraintSettings& ConstraintSettings) const override;
+
+	// IChaosCharacterMovementModeInterface
+	virtual float GetTargetHeight() const override
 	{
 		return TargetHeight;
 	}
 
-	void SetTargetHeightOverride(float InTargetHeight);
-	void ClearTargetHeightOverride();
-
-	float GetQueryRadius() const
+	virtual float GetGroundQueryRadius() const override
 	{
 		return QueryRadius;
 	}
 
-	void SetQueryRadiusOverride(float InQueryRadius);
-	void ClearQueryRadiusOverride();
+	virtual float GetMaxWalkSlopeCosine() const override;
 
-	bool ShouldCharacterRemainUpright() const
+	virtual bool ShouldCharacterRemainUpright() const override
 	{
 		return bShouldCharacterRemainUpright;
 	}
 
+protected:
+	void SetTargetHeightOverride(float InTargetHeight);
+	void ClearTargetHeightOverride();
+
+	void SetQueryRadiusOverride(float InQueryRadius);
+	void ClearQueryRadiusOverride();
+
 	TObjectPtr<const class USharedChaosCharacterMovementSettings> SharedSettings;
 
-protected:
 	// Maximum force the character can apply to reach the motion target
 	UPROPERTY(EditAnywhere, Category = "Constraint Settings", meta = (ClampMin = "0", UIMin = "0", ForceUnits = "Newtons"))
 	float RadialForceLimit = 1500.0f;

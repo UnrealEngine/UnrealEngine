@@ -4,9 +4,9 @@
 
 #include "CoreMinimal.h"
 #include "Engine/EngineTypes.h"
-#include "Templates/SubclassOf.h"
-#include "MovementMode.h"
 #include "InstantMovementEffect.h"
+#include "MovementMode.h"
+#include "Templates/SubclassOf.h"
 
 namespace UE::ChaosMover
 {
@@ -25,13 +25,13 @@ namespace UE::ChaosMover
 		FMoverStateMachine();
 		virtual ~FMoverStateMachine();
 
-		void RegisterMovementMode(FName ModeName, TObjectPtr<UBaseMovementMode> Mode, bool bIsDefaultMode = false);
+		void RegisterMovementMode(FName ModeName, TWeakObjectPtr<UBaseMovementMode> Mode, bool bIsDefaultMode = false);
 
 		void UnregisterMovementMode(FName ModeName);
 		void ClearAllMovementModes();
 
-		void RegisterGlobalTransition(TObjectPtr<UBaseMovementModeTransition> Transition);
-		void UnregisterGlobalTransition(TObjectPtr<UBaseMovementModeTransition> Transition);
+		void RegisterGlobalTransition(TWeakObjectPtr<UBaseMovementModeTransition> Transition);
+		void UnregisterGlobalTransition(TWeakObjectPtr<UBaseMovementModeTransition> Transition);
 		void ClearAllGlobalTransitions();
 
 		void SetDefaultMode(FName NewDefaultModeName);
@@ -44,11 +44,14 @@ namespace UE::ChaosMover
 		void OnSimulationPreRollback(const FMoverSyncState* InvalidSyncState, const FMoverSyncState* SyncState, const FMoverAuxStateContext* InvalidAuxState, const FMoverAuxStateContext* AuxState);
 		void OnSimulationRollback(const FMoverSyncState* SyncState, const FMoverAuxStateContext* AuxState);
 
-		FName GetCurrentModeName() const { return CurrentModeName; }
+		FName GetCurrentModeName() const
+		{
+			return CurrentModeName;
+		}
 
-		const UBaseMovementMode* GetCurrentMode() const;
+		const TWeakObjectPtr<UBaseMovementMode> GetCurrentMode() const;
 
-		const UBaseMovementMode* FindMovementMode(FName ModeName) const;
+		const TWeakObjectPtr<UBaseMovementMode> FindMovementMode(FName ModeName) const;
 
 		void QueueLayeredMove(TSharedPtr<FLayeredMoveBase> Move);
 
@@ -60,7 +63,7 @@ namespace UE::ChaosMover
 		void SetOwnerActorName(const FString& InOwnerActorName);
 		void SetOwnerActorLocalNetRole(ENetRole InOwnerActorLocalNetRole);
 
-		void InitDefaultModesAndTransitions(TObjectPtr<UImmediateMovementModeTransition> ImmediateMovementModeTransition, TObjectPtr<UNullMovementMode> NullMovementMode);
+		void InitDefaultModesAndTransitions(const TWeakObjectPtr<UImmediateMovementModeTransition> ImmediateMovementModeTransition, const TWeakObjectPtr<UNullMovementMode> NullMovementMode);
 
 	protected:
 
