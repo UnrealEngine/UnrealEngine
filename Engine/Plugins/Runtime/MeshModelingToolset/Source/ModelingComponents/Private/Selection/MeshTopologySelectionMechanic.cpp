@@ -113,6 +113,7 @@ void UMeshTopologySelectionMechanic::Shutdown()
 	{
 		PreviewGeometryActor->Destroy();
 		PreviewGeometryActor = nullptr;
+		DrawnTriangleSetComponent = nullptr;
 	}
 }
 
