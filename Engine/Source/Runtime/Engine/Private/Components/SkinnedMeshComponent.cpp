@@ -112,6 +112,12 @@ static FAutoConsoleVariableRef CVarSkinnedMeshRenderNanite(
 	)
 );
 
+static TAutoConsoleVariable<int32> CVarSkinnedMeshSyncStreamingLODClamp(
+	TEXT("r.SkinnedMesh.SyncStreamingLODClamp"),
+	1,
+	TEXT("Whether to sync streaming LOD index clamp among components with SyncAttachParentLOD enabled in the attachment tree."),
+	ECVF_Default);
+
 bool ShouldRenderNaniteSkinnedMeshes()
 {
 	return NaniteSkinnedMeshesSupported() && GSkinnedMeshRenderNanite != 0;
@@ -481,6 +487,7 @@ USkinnedMeshComponent::USkinnedMeshComponent(const FObjectInitializer& ObjectIni
 	bExternalEvaluationRateLimited = false;
 	bExternalTickRateControlled = false;
 
+	MaxFirstLODIdxInAttachmentTree = 0;
 	bMipLevelCallbackRegistered = false;
 
 	bFollowerShouldTickPose = false;
@@ -4441,6 +4448,24 @@ bool USkinnedMeshComponent::UpdateLODStatus_Internal(int32 InLeaderPoseComponent
 	const int32 OldPredictedLODLevel = GetPredictedLODLevel();
 	int32 NewPredictedLODLevel = OldPredictedLODLevel;
 
+	if (CVarSkinnedMeshSyncStreamingLODClamp.GetValueOnAnyThread() != 0)
+	{
+		// Pull parent value which has already been updated if this can use it. Otherwise, recompute using this as root
+		if (bSyncAttachParentLOD && GetAttachParent() && GetAttachParent()->IsA<USkinnedMeshComponent>())
+		{
+			const USkinnedMeshComponent* ParentComponent = Cast<USkinnedMeshComponent>(GetAttachParent());
+			MaxFirstLODIdxInAttachmentTree = ParentComponent->MaxFirstLODIdxInAttachmentTree;
+		}
+		else
+		{
+			MaxFirstLODIdxInAttachmentTree = ComputeMaxFirstLODIdxInAttachmentTree();
+		}
+	}
+	else
+	{
+		MaxFirstLODIdxInAttachmentTree = 0;
+	}
+
 	if (GetSkinnedAsset() != nullptr)
 	{
 #if WITH_EDITOR
@@ -4472,7 +4497,8 @@ bool USkinnedMeshComponent::UpdateLODStatus_Internal(int32 InLeaderPoseComponent
 			}
 			else if (bSyncAttachParentLOD && GetAttachParent() && GetAttachParent()->IsA(USkinnedMeshComponent::StaticClass()))
 			{
-				NewPredictedLODLevel = FMath::Clamp(CastChecked<USkinnedMeshComponent>(GetAttachParent())->GetPredictedLODLevel(), 0, MaxLODIndex);
+				const USkinnedMeshComponent* ParentComponent = CastChecked<USkinnedMeshComponent>(GetAttachParent());
+				NewPredictedLODLevel = FMath::Min(FMath::Max(ParentComponent->GetPredictedLODLevel(), (int32)MaxFirstLODIdxInAttachmentTree), MaxLODIndex);
 			}
 			else if (MeshObject)
 			{
@@ -4563,6 +4589,31 @@ bool USkinnedMeshComponent::UpdateLODStatus_Internal(int32 InLeaderPoseComponent
 	}
 
 	return bLODChanged;
+}
+
+uint8 USkinnedMeshComponent::ComputeMaxFirstLODIdxInAttachmentTree() const
+{
+	const TArray<TObjectPtr<USceneComponent>>& LocalAttachChildren = GetAttachChildren();
+	uint8 Result = 0;
+	
+	for (const TObjectPtr<USceneComponent>& AttachChild : LocalAttachChildren)
+	{
+		const USkinnedMeshComponent* AttachSkinnedMeshComponent = Cast<USkinnedMeshComponent>(AttachChild);
+		if (AttachSkinnedMeshComponent && AttachSkinnedMeshComponent->bSyncAttachParentLOD)
+		{
+			const uint8 ChildResult = AttachSkinnedMeshComponent->ComputeMaxFirstLODIdxInAttachmentTree();
+			Result = FMath::Max(Result, ChildResult);
+		}
+	}
+
+	if (GetSkinnedAsset() && GetSkinnedAsset()->IsStreamable() && MeshObject)
+	{
+		const FSkeletalMeshRenderData& RenderData = MeshObject->GetSkeletalMeshRenderData();
+		Result = FMath::Max(Result, RenderData.PendingFirstLODIdx);
+		Result = FMath::Max(Result, RenderData.CurrentFirstLODIdx);
+	}
+
+	return Result;
 }
 
 void USkinnedMeshComponent::FinalizeBoneTransform()

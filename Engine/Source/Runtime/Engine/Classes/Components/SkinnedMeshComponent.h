@@ -738,6 +738,9 @@ protected:
 	/** Record of the tick rate we are using when externally controlled */
 	uint8 ExternalTickRate;
 
+	/** The highest streaming LOD index clamp among components with SyncAttachParentLOD enabled in the attachment tree */
+	uint8 MaxFirstLODIdxInAttachmentTree;
+
 protected:
 	/** used to cache previous bone transform or not */
 	uint8 bHasValidBoneTransform:1;
@@ -1522,6 +1525,9 @@ protected:
 
 	/** Helper function for UpdateLODStatus, called with a valid index for InLeaderPoseComponentPredictedLODLevel when updating LOD status for follower components */
 	ENGINE_API bool UpdateLODStatus_Internal(int32 InLeaderPoseComponentPredictedLODLevel, bool bRequestedByLeaderPoseComponent = false);
+
+	/** Traverse the attachment tree and compute the highest streaming LOD index clamp among components with SyncAttachParentLOD enabled */
+	uint8 ComputeMaxFirstLODIdxInAttachmentTree() const;
 
 public:
 	/**
