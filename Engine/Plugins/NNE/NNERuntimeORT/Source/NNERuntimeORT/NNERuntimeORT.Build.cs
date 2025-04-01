@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using UnrealBuildTool;
+using System;
 
 public class NNERuntimeORT : ModuleRules
 {
@@ -32,6 +33,11 @@ public class NNERuntimeORT : ModuleRules
 				"DirectML",
 				"DX12"
 			});
+
+			if (Version.TryParse(Target.WindowsPlatform.WindowsSdkVersion, out Version WindowsSdkVersion) && WindowsSdkVersion.Build >= 26100 /* Windows 11, version 24H2 */)
+			{
+				PublicDefinitions.Add("ORT_USE_NEW_DXCORE_FEATURES");
+			}
 		}
 
 		if (Target.bBuildEditor)
