@@ -4,6 +4,7 @@
 
 #include "PCGData.h"
 #include "PCGElement.h"
+#include "PCGGraphExecutionStateInterface.h"
 #include "PCGPin.h"
 #include "Graph/PCGPinDependencyExpression.h"
 #include "Graph/PCGStackContext.h"
