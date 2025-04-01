@@ -360,10 +360,17 @@ void UMoverNetworkPhysicsLiaisonComponent::PerformPreSimulate_Internal(const FPh
 	FMoverDefaultSyncState& InputSyncState = Input.SyncState.SyncStateCollection.FindOrAddMutableDataByType<FMoverDefaultSyncState>();
 	InputSyncState.SetTransforms_WorldSpace(CharacterParticle->GetX(), FRotator(CharacterParticle->GetR()), CharacterParticle->GetV() - LocalGroundVelocity + AIMoveVelocity);
 
-	FCharacterDefaultInputs* CharacterDefaultInputs = Input.InputCmd.InputCollection.FindMutableDataByType<FCharacterDefaultInputs>();
-	if (CharacterDefaultInputs && !CharacterDefaultInputs->SuggestedMovementMode.IsNone())
+	FCharacterDefaultInputs& CharacterDefaultInputs = Input.InputCmd.InputCollection.FindOrAddMutableDataByType<FCharacterDefaultInputs>();
+	if (!CharacterDefaultInputs.SuggestedMovementMode.IsNone())
 	{
-		MoverComp.QueueNextMode(CharacterDefaultInputs->SuggestedMovementMode);
+		MoverComp.QueueNextMode(CharacterDefaultInputs.SuggestedMovementMode);
+		CharacterDefaultInputs.SuggestedMovementMode = NAME_None;
+	}
+
+	// Make sure we have a valid input for the update
+	if (CharacterDefaultInputs.GetMoveInputType() == EMoveInputType::Invalid)
+	{
+		CharacterDefaultInputs.SetMoveInput(EMoveInputType::DirectionalIntent, FVector::ZeroVector);
 	}
 
 	// Cache the particle XR before calling the parent, because the parent will teleport if the target is too far away and change the particle's transform
@@ -452,11 +459,6 @@ void UMoverNetworkPhysicsLiaisonComponent::PerformPreSimulate_Internal(const FPh
 			1.0e10,
 			0.5f
 			});
-	}
-
-	if (CharacterDefaultInputs)
-	{
-		CharacterDefaultInputs->SuggestedMovementMode = NAME_None; // Should have already been set this frame
 	}
 }
 

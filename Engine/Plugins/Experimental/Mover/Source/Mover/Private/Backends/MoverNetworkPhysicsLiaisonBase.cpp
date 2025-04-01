@@ -406,9 +406,9 @@ void UMoverNetworkPhysicsLiaisonComponentBase::BeginPlay()
 	if (UPhysicsMoverManager* MoverManager = UWorld::GetSubsystem<UPhysicsMoverManager>(GetWorld()))
 	{
 		MoverManager->RegisterPhysicsMoverComponent(this);
-	}
 
-	InitializeSimOutputData();
+		InitializeSimOutputData();
+	}
 }
 
 void UMoverNetworkPhysicsLiaisonComponentBase::EndPlay(const EEndPlayReason::Type EndPlayReason)
@@ -781,7 +781,9 @@ void UMoverNetworkPhysicsLiaisonComponentBase::PerformPreSimulate_Internal(const
 	//@todo DanH: Invoking the FSM OnSimulationTick can sometimes trigger AdvanceToNextMode to happen on the PT
 	// Tick the actual simulation. This is where the proposed moves are queried and executed, affecting change to the moving actor's gameplay state and captured in the output sim state
 	FMoverTickStartData TickStartData(Input.InputCmd, Input.SyncState, FMoverAuxStateContext());
-	FMoverTickEndData TickEndData(&Input.SyncState, nullptr);
+	FMoverTickEndData TickEndData;
+	TickEndData.SyncState = TickStartData.SyncState;
+
 	MoverComp.ModeFSM->OnSimulationTick(MoverComp.UpdatedComponent, MoverComp.UpdatedCompAsPrimitive, MoverComp.GetSimBlackboard_Mutable(), TickStartData, TimeStep, TickEndData);
 
 	// Set the output sync state and fill in the movement mode
