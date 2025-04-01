@@ -21,6 +21,12 @@ class ITableRow;
 class STableViewBase;
 class SToolInputAssetPicker;
 
+enum class EThumbnailDisplayMode
+{
+	AssetThumbnail,
+	AssetName
+};
+
 /**
 * SToolInputAssetComboPanel provides a similar UI to SComboPanel but
 * specifically for picking Assets. The standard widget is a SComboButton
@@ -87,6 +93,7 @@ public:
 		, _bForceShowEngineContent(false)
 		, _bForceShowPluginContent(false)
 		, _AssetViewType(EAssetViewType::Tile)
+		, _ThumbnailDisplayMode(EThumbnailDisplayMode::AssetThumbnail)
 	{
 		}
 
@@ -132,6 +139,9 @@ public:
 		/** Sets the type of display we want the asset view to take. */
 		SLATE_ARGUMENT(EAssetViewType::Type, AssetViewType)
 
+		/** Display mode of the asset thumbnail */
+		SLATE_ARGUMENT(EThumbnailDisplayMode, ThumbnailDisplayMode)
+
 	SLATE_END_ARGS()
 
 
@@ -142,7 +152,10 @@ public:
 	 */
 	void Construct( const FArguments& InArgs );
 
+	// refresh the thumbnail using the AssetComboPanel's Property
 	void RefreshThumbnailFromProperty();
+	// refresh the thumbnail using provided AssetData, for cases where Property may not be available
+	void RefreshThumbnail(const FAssetData& InAssetData) const;
 
 protected:
 
@@ -151,6 +164,7 @@ protected:
 	FVector2D FlyoutSize;
 	TSharedPtr<IPropertyHandle> Property;
 	UClass* AssetClassType = nullptr;
+	EThumbnailDisplayMode ThumbnailDisplayMode;
 
 
 	/** Delegate to invoke when selection changes. */
