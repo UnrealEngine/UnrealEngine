@@ -153,6 +153,11 @@ namespace Gauntlet
 		public bool CreateGifFromScreenshots { get; set; }
 
 		/// <summary>
+		/// Whether or not this role should skip the cleaning of its device's artifact between each test run
+		/// </summary>
+		public bool SkipCleanDeviceArtifacts { get; set; }
+
+		/// <summary>
 		/// Is this role Null?
 		/// </summary>
 		public bool IsNullRole() { return RoleModifier == ERoleModifier.Null; }
@@ -1635,7 +1640,10 @@ namespace Gauntlet
 
 				try
 				{
-					Device.CleanArtifacts();
+					if (!Role.SkipCleanDeviceArtifacts)
+					{
+						Device.CleanArtifacts();
+					}
 
 					if (RoleNeedsInstall(Role))
 					{

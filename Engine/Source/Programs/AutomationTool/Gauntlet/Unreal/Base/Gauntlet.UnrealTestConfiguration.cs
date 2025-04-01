@@ -505,6 +505,11 @@ namespace Gauntlet
 		/// Whether this role will create a gif from screenshots produced as an artifact
 		/// </summary>
 		public bool CreateGifFromScreenshots;
+
+		/// <summary>
+		/// Whether or not this role should skip the cleaning of its device's artifact between each test run
+		/// </summary>
+		public bool SkipCleanDeviceArtifacts { get; set; }
 	}
 
 	/// <summary>
