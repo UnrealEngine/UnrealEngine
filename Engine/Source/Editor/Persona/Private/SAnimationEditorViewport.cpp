@@ -299,13 +299,13 @@ TSharedPtr<SWidget> SAnimationEditorViewport::BuildViewportToolbar()
 			ViewportToolbarContext.AppendCommandList(PreviewScene->GetCommandList());
 		}
 
-		ViewportToolbarContext.AppendCommandList(GetCommandList());
-		
 		if (TSharedPtr<SAnimationEditorViewportTabBody> TabBody = TabBodyPtr.Pin())
 		{
 			ViewportToolbarContext.AppendCommandList(TabBody->GetCommandList());
 		}
 
+		ViewportToolbarContext.AppendCommandList(GetCommandList());
+		
 		// Add extenders
 		{
 			Extenders.Add(UE::AnimationEditor::GetViewModesLegacyExtenders(TabBodyPtr));
