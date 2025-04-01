@@ -5,7 +5,7 @@
 #include "Stateless/NiagaraStatelessParticleSimExecData.h"
 #include "Stateless/NiagaraStatelessSimulationShader.h"
 
-#include "Engine.h"
+#include "Engine/Engine.h"
 
 void FNiagaraStatelessEmitterData::FDeleter::operator()(FNiagaraStatelessEmitterData* EmitterData) const
 {
