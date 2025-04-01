@@ -80,6 +80,9 @@ public:
 	// Gets the compatibility hash
 	int32 GetCompatibilityHash() const;
 
+	// Gets the content hash
+	int32 GetContentHash() const;
+
 private:
 
 	// Calls UpdateNetwork to update the internal representation.
@@ -99,6 +102,10 @@ private:
 	// Compatibility hash used for testing if inputs to one network are compatible with another
 	UPROPERTY(VisibleAnywhere, Category = "Network Properties")
 	int32 CompatibilityHash = 0;
+
+	// Content hash which can be used to see when the network data has changed
+	UPROPERTY(VisibleAnywhere, Category = "Network Properties")
+	int32 ContentHash = 0;
 
 	// File data used by NNE
 	UPROPERTY()

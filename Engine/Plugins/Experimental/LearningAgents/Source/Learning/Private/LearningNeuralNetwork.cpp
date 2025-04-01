@@ -126,6 +126,11 @@ int32 ULearningNeuralNetworkData::GetCompatibilityHash() const
 	return CompatibilityHash;
 }
 
+int32 ULearningNeuralNetworkData::GetContentHash() const
+{
+	return ContentHash;
+}
+
 void ULearningNeuralNetworkData::UpdateNetwork()
 {
 	if (FileData.Num() > 0)
@@ -152,6 +157,10 @@ void ULearningNeuralNetworkData::UpdateNetwork()
 		{
 			UpdatedModel = RuntimeCPU->CreateModelCPU(ModelData);
 		}
+
+		// Compute the content hash
+
+		ContentHash = CityHash32((const char*)FileData.GetData(), FileData.Num());
 
 		// If we are not in the editor we can now clear the FileData and FileType since these will be
 		// using additional memory and we are not going to save this asset and so don't require them.
