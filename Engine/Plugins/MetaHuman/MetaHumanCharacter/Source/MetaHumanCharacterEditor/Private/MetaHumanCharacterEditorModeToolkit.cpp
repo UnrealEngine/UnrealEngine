@@ -416,6 +416,14 @@ void FMetaHumanCharacterEditorModeToolkit::RegisterPalettes()
 	};
 	ToolkitBuilder->AddPalette(MakeShared<FToolPalette>(Commands.LoadPresetsTools, PresetsCommands));
 
+	const TArray<TSharedPtr<FUICommandInfo>> BodyCommands =
+	{
+		Commands.BeginBodyFitTool,
+		Commands.BeginLegacyBodyTool,
+		Commands.BeginBodyBlendTool
+	};
+	ToolkitBuilder->AddPalette(MakeShared<FToolPalette>(Commands.LoadBodyTools, BodyCommands));
+
 	const TArray<TSharedPtr<FUICommandInfo>> HeadToolsCommand =
 	{
 		Commands.BeginFaceBlendTool,
@@ -426,14 +434,6 @@ void FMetaHumanCharacterEditorModeToolkit::RegisterPalettes()
 		Commands.BeginFaceSculptTool,
 	};
 	ToolkitBuilder->AddPalette(MakeShared<FToolPalette>(Commands.LoadHeadTools, HeadToolsCommand));
-
-	const TArray<TSharedPtr<FUICommandInfo>> BodyCommands =
-	{
-		Commands.BeginBodyFitTool,
-		Commands.BeginLegacyBodyTool,
-		Commands.BeginBodyBlendTool
-	};
-	ToolkitBuilder->AddPalette(MakeShared<FToolPalette>(Commands.LoadBodyTools, BodyCommands));
 
 	const TArray<TSharedPtr<FUICommandInfo>> MaterialsCommands =
 	{

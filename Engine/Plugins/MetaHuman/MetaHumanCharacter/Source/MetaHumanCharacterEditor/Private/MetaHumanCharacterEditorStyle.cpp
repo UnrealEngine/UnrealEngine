@@ -163,6 +163,21 @@ FMetaHumanCharacterEditorStyle::FMetaHumanCharacterEditorStyle()
 	Set(TEXT("Makeup.Lips.Hollywood"), new IMAGE_BRUSH(TEXT("UI/LipsMakeup/Hollywood"), Icon512));
 	Set(TEXT("Makeup.Lips.Cupid"), new IMAGE_BRUSH(TEXT("UI/LipsMakeup/Cupid"), Icon512));
 
+	// Teeth
+	Set(TEXT("Teeth.Preview"), new IMAGE_BRUSH(TEXT("UI/Teeth/teeth-preview"), Icon512));
+	Set(TEXT("Teeth.EmptyElipse"), new IMAGE_BRUSH(TEXT("UI/Teeth/teeth-preview-elipse"), Icon24));
+	Set(TEXT("Teeth.FullElipse"), new IMAGE_BRUSH(TEXT("UI/Teeth/teeth-preview-circle-pressed"), Icon24));
+	Set(TEXT("Teeth.Arrow"), new IMAGE_BRUSH(TEXT("UI/Teeth/teeth-preview-arrow"), FVector2D(14.f, 6.f)));
+
+	Set("MetaHumanCharacterEditorTools.Teeth.Slider", FSliderStyle()
+		.SetNormalBarImage(IMAGE_BRUSH(TEXT("UI/Teeth/teeth-slider-back"), FVector2D(30.f, 60.f), FLinearColor::White))
+		.SetHoveredBarImage(IMAGE_BRUSH(TEXT("UI/Teeth/teeth-slider-back"), FVector2D(30.f, 60.f), FLinearColor::White))
+		.SetDisabledBarImage(FSlateNoResource())
+		.SetNormalThumbImage(IMAGE_BRUSH(TEXT("UI/Teeth/teeth-handler-pressed"), Icon20))
+		.SetHoveredThumbImage(IMAGE_BRUSH(TEXT("UI/Teeth/teeth-handler-pressed"), Icon20))
+		.SetDisabledThumbImage(FSlateNoResource())
+		.SetBarThickness(60.f));
+
 	// Animation
 	Set(TEXT("Viewport.AnimationBar.Play"), new IMAGE_BRUSH(TEXT("UI/Viewport/AnimationBar/Play"), Icon20));
 	Set(TEXT("Viewport.AnimationBar.Stop"), new IMAGE_BRUSH(TEXT("UI/Viewport/AnimationBar/Stop"), Icon20));

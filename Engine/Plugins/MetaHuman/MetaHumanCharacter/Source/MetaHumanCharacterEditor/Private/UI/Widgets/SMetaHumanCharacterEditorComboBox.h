@@ -74,6 +74,31 @@ public:
 			];
 	}
 
+	/** Gets the Enum name by the given index. */
+	void SetSelectedItem(TEnum InItem) const
+	{
+		TSharedPtr<TEnum> ItemToSelect = nullptr;
+		for (const TSharedPtr<TEnum>& ItemPtr : ComboBoxOptions)
+		{
+			if (!ItemPtr.IsValid())
+			{
+				continue;
+			}
+
+			const TEnum Item = *ItemPtr.Get();
+			if (Item == InItem)
+			{
+				ItemToSelect = ItemPtr;
+			}
+		}
+
+		if (ComboBox.IsValid() && ItemToSelect.IsValid())
+		{
+			ComboBox->SetSelectedItem(ItemToSelect);
+			OnSelectionChanged.ExecuteIfBound(static_cast<FEnumType>(InItem));
+		}
+	}
+
 private:
 	/** Gets the Enum name by the given index. */
 	FString GetEnumName(int64 EnumIndex) const

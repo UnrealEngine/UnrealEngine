@@ -69,6 +69,24 @@ public:
 	FMetaHumanCharacterEyelashesProperties Eyelashes;
 };
 
+UENUM()
+enum class EMetaHumanCharacterTeethPropertyType : uint8
+{
+	ToothLength,
+	ToothSpacing,
+	UpperShift,
+	LowerShift,
+	Overbite,
+	Overjet,
+	WornDown,
+	Polycanine,
+	RecedingGums,
+	Narrowness,
+
+	Count UMETA(Hidden)
+};
+ENUM_RANGE_BY_COUNT(EMetaHumanCharacterTeethPropertyType, EMetaHumanCharacterTeethPropertyType::Count);
+
 UCLASS()
 class UMetaHumanCharacterHeadModelTeethProperties : public UMetaHumanCharacterHeadModelSubToolBase
 {
@@ -95,6 +113,9 @@ public:
 	FOnTeethPropertyValueSetDelegate OnTeethPropertyValueSetDelegate;
 
 public:
+	UPROPERTY(EditAnywhere, Category = "Teeth")
+	EMetaHumanCharacterTeethPropertyType EditableProperty = EMetaHumanCharacterTeethPropertyType::ToothLength;
+
 	UPROPERTY(EditAnywhere, Category = "Teeth", meta = (ShowOnlyInnerProperties))
 	FMetaHumanCharacterTeethProperties Teeth;
 };

@@ -93,7 +93,6 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorToolView::CreatePropertyNumericEntr
 					.PreventThrottling(true)
 					.MaxFractionalDigits(FractionalDigits)
 					.LinearDeltaSensitivity(1.0)
-					.Delta(.001f)
 					.LabelPadding(FMargin(3))
 					.LabelLocation(SNumericEntryBox<float>::ELabelLocation::Inside)
 					.Label()

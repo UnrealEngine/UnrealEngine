@@ -4,7 +4,9 @@
 
 #include "SMetaHumanCharacterEditorToolView.h"
 
+enum class EMetaHumanCharacterTeethPropertyType : uint8;
 struct FSlateBrush;
+template<typename TEnum> class SMetaHumanCharacterEditorComboBox;
 class SVerticalBox;
 class UMetaHumanCharacterEditorHeadModelTool;
 
@@ -52,6 +54,15 @@ private:
 	/** Creates the section widget for showing the Teeth parameters properties. */
 	TSharedRef<SWidget> CreateTeethSubToolViewParametersSection();
 
+	/** Called when a property is being edited on a teeth slider. */
+	void OnTeethSliderPropertyEdited(FProperty* Property);
+
+	/** Called when the teeth editable property has changed. */
+	void OnTeethEditablePropertyValueChanged(uint8 Value, FProperty* Property, void* PropertyContainerPtr);
+
+	/** Called when the value of a property has been changed on a teeth slider. */
+	void OnTeethSliderValueChanged(const float Value, bool bIsInteractive, FProperty* Property, void* PropertyContainerPtr);
+
 	/** Gets the Eyelashes section brush according to the given item value. */
 	const FSlateBrush* GetEyelashesSectionBrush(uint8 InItem);
 
@@ -63,6 +74,12 @@ private:
 
 	/** Gets the visibility for the Teeth subtool view. */
 	EVisibility GetTeethSubToolViewVisibility() const;
+
+	/** Reference to the box container of the current teeth editable property. */
+	TSharedPtr<SVerticalBox> TeethEditablePropertyBox;
+
+	/** Reference to the box container of the current teeth editable property. */
+	TSharedPtr<SMetaHumanCharacterEditorComboBox<EMetaHumanCharacterTeethPropertyType>> TeethEditablePropertyComboBox;
 
 	/** Reference to the Eyelashes subtool view. */
 	TSharedPtr<SVerticalBox> EyelashesSubToolView;

@@ -5,6 +5,7 @@
 #include "Algo/Find.h"
 #include "MetaHumanCharacterEditorStyle.h"
 #include "Tools/MetaHumanCharacterEditorHeadModelTool.h"
+#include "UI/Widgets/SMetaHumanCharacterEditorTeethSlidersPanel.h"
 #include "UI/Widgets/SMetaHumanCharacterEditorTileView.h"
 #include "UI/Widgets/SMetaHumanCharacterEditorToolPanel.h"
 #include "Widgets/Layout/SScrollBox.h"
@@ -15,7 +16,6 @@
 void SMetaHumanCharacterEditorHeadModelToolView::Construct(const FArguments& InArgs, UMetaHumanCharacterEditorHeadModelTool* InTool)
 {
 	SMetaHumanCharacterEditorToolView::Construct(SMetaHumanCharacterEditorToolView::FArguments(), InTool);
-
 }
 
 UInteractiveToolPropertySet* SMetaHumanCharacterEditorHeadModelToolView::GetToolProperties() const
@@ -93,7 +93,6 @@ void SMetaHumanCharacterEditorHeadModelToolView::OnPropertySetsModified()
 		}
 	}
 }
-
 
 UInteractiveToolPropertySet* SMetaHumanCharacterEditorHeadModelToolView::GetEyelashesProperties() const
 {
@@ -290,19 +289,13 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorHeadModelToolView::CreateTeethSubTo
 		return SNullWidget::NullWidget;
 	}
 
+	FProperty* EditablePropertyProperty = UMetaHumanCharacterHeadModelTeethProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterHeadModelTeethProperties, EditableProperty));
 	FProperty* ColorProperty = FMetaHumanCharacterTeethProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterTeethProperties, Color));
-	FProperty* ToothLengthProperty = FMetaHumanCharacterTeethProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterTeethProperties, ToothLength));
-	FProperty* ToothSpacingProperty = FMetaHumanCharacterTeethProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterTeethProperties, ToothSpacing));
-	FProperty* UpperShiftProperty = FMetaHumanCharacterTeethProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterTeethProperties, UpperShift));
-	FProperty* LowerShiftProperty = FMetaHumanCharacterTeethProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterTeethProperties, LowerShift));
-	FProperty* OverbiteProperty = FMetaHumanCharacterTeethProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterTeethProperties, Overbite));
-	FProperty* OverjetProperty = FMetaHumanCharacterTeethProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterTeethProperties, Overjet));
-	FProperty* WornDownProperty = FMetaHumanCharacterTeethProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterTeethProperties, WornDown));
-	FProperty* PolycanineProperty = FMetaHumanCharacterTeethProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterTeethProperties, Polycanine));
-	FProperty* RecedingGumsProperty = FMetaHumanCharacterTeethProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterTeethProperties, RecedingGums));
-	FProperty* NarrownessProperty = FMetaHumanCharacterTeethProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterTeethProperties, Narrowness));
 	FProperty* VariationProperty = FMetaHumanCharacterTeethProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterTeethProperties, Variation));
 	FProperty* JawOpenProperty = FMetaHumanCharacterTeethProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterTeethProperties, JawOpen));
+
+	const FString EditableTeethPropertyName = StaticEnum<EMetaHumanCharacterTeethPropertyType>()->GetAuthoredNameStringByValue(static_cast<int64>(HeadModelProperties->EditableProperty));
+	FProperty* TeethProperty = FMetaHumanCharacterTeethProperties::StaticStruct()->FindPropertyByName(*EditableTeethPropertyName);
 
 	const TSharedRef<SWidget> TeetParametersWidget =
 		SNew(SMetaHumanCharacterEditorToolPanel)
@@ -311,6 +304,65 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorHeadModelToolView::CreateTeethSubTo
 		[
 			SNew(SVerticalBox)
 
+			// Teeth panel section
+			+ SVerticalBox::Slot()
+			.MinHeight(24.f)
+			.Padding(4.f)
+			.AutoHeight()
+			[
+				SNew(SMetaHumanCharacterEditorTeethSlidersPanel)
+				.OnTeethSliderPropertyEdited(this, &SMetaHumanCharacterEditorHeadModelToolView::OnTeethSliderPropertyEdited)
+				.OnTeethSliderValueChanged(this, &SMetaHumanCharacterEditorHeadModelToolView::OnTeethSliderValueChanged, static_cast<void*>(TeethProperties))
+				.OnGetTeethSliderValue(this, &SMetaHumanCharacterEditorHeadModelToolView::GetFloatPropertyValue, static_cast<void*>(TeethProperties))
+			]
+
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			[
+				SNew(SSeparator)
+				.Thickness(1.f)
+			]
+
+			// Teeth Editable Property section
+			+ SVerticalBox::Slot()
+			.MinHeight(24.f)
+			.Padding(2.f, 0.f)
+			.AutoHeight()
+			[
+				SNew(SHorizontalBox)
+
+				+SHorizontalBox::Slot()
+				.FillWidth(.3f)
+				.VAlign(VAlign_Center)
+				.Padding(4.f, 2.f)
+				[
+					SAssignNew(TeethEditablePropertyComboBox, SMetaHumanCharacterEditorComboBox<EMetaHumanCharacterTeethPropertyType>)
+					.InitiallySelectedItem(HeadModelProperties->EditableProperty)
+					.OnSelectionChanged(this, &SMetaHumanCharacterEditorHeadModelToolView::OnTeethEditablePropertyValueChanged, EditablePropertyProperty, static_cast<void*>(HeadModelProperties))
+				]
+
+				+ SHorizontalBox::Slot()
+				.FillWidth(.7f)
+				.VAlign(VAlign_Center)
+				.Padding(20.f, 2.f, 40.f, 2.f)
+				[
+					SAssignNew(TeethEditablePropertyBox, SVerticalBox)
+
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					[
+						CreatePropertyNumericEntry(TEXT(""), TeethProperty, TeethProperties)
+					]
+				]
+			]
+
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			[
+				SNew(SSeparator)
+				.Thickness(1.f)
+			]
+
 			// Color color picker section
 			+ SVerticalBox::Slot()
 			.MinHeight(24.f)
@@ -318,96 +370,6 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorHeadModelToolView::CreateTeethSubTo
 			.AutoHeight()
 			[
 				CreatePropertyColorPickerWidget(TEXT("Color"), ColorProperty, TeethProperties)
-			]
-
-			// ToothLength spin box section
-			+ SVerticalBox::Slot()
-			.MinHeight(24.f)
-			.Padding(2.f, 0.f)
-			.AutoHeight()
-			[
-				CreatePropertySpinBoxWidget(TEXT("Tooth Length"), ToothLengthProperty, TeethProperties)
-			]
-
-			// ToothSpacing spin box section
-			+ SVerticalBox::Slot()
-			.MinHeight(24.f)
-			.Padding(2.f, 0.f)
-			.AutoHeight()
-			[
-				CreatePropertySpinBoxWidget(TEXT("Tooth Spacing"), ToothSpacingProperty, TeethProperties)
-			]
-
-			// UpperShift spin box section
-			+ SVerticalBox::Slot()
-			.MinHeight(24.f)
-			.Padding(2.f, 0.f)
-			.AutoHeight()
-			[
-				CreatePropertySpinBoxWidget(TEXT("Upper Shift"), UpperShiftProperty, TeethProperties)
-			]
-
-			// LowerShift spin box section
-			+ SVerticalBox::Slot()
-			.MinHeight(24.f)
-			.Padding(2.f, 0.f)
-			.AutoHeight()
-			[
-				CreatePropertySpinBoxWidget(TEXT("Lower Shift"), LowerShiftProperty, TeethProperties)
-			]
-
-			// Overbite spin box section
-			+ SVerticalBox::Slot()
-			.MinHeight(24.f)
-			.Padding(2.f, 0.f)
-			.AutoHeight()
-			[
-				CreatePropertySpinBoxWidget(TEXT("Overbite"), OverbiteProperty, TeethProperties)
-			]
-
-			// Overjet spin box section
-			+ SVerticalBox::Slot()
-			.MinHeight(24.f)
-			.Padding(2.f, 0.f)
-			.AutoHeight()
-			[
-				CreatePropertySpinBoxWidget(TEXT("Overjet"), OverjetProperty, TeethProperties)
-			]
-
-			// WornDown spin box section
-			+ SVerticalBox::Slot()
-			.MinHeight(24.f)
-			.Padding(2.f, 0.f)
-			.AutoHeight()
-			[
-				CreatePropertySpinBoxWidget(TEXT("Worn Down"), WornDownProperty, TeethProperties)
-			]
-
-			// Polycanine spin box section
-			+ SVerticalBox::Slot()
-			.MinHeight(24.f)
-			.Padding(2.f, 0.f)
-			.AutoHeight()
-			[
-				CreatePropertySpinBoxWidget(TEXT("Polycanine"), PolycanineProperty, TeethProperties)
-			]
-
-			// RecedingGums spin box section
-			+ SVerticalBox::Slot()
-			.MinHeight(24.f)
-			.Padding(2.f, 0.f)
-			.AutoHeight()
-			[
-				CreatePropertySpinBoxWidget(TEXT("Receding Gums"), RecedingGumsProperty, TeethProperties)
-			]
-
-			// Narrowness spin box section
-			+ SVerticalBox::Slot()
-			.MinHeight(24.f)
-			.Padding(2.f, 0.f)
-			.AutoHeight()
-			[
-				CreatePropertySpinBoxWidget(TEXT("Narrowness"), NarrownessProperty, TeethProperties)
 			]
 
 			// Variation spin box section
@@ -430,6 +392,49 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorHeadModelToolView::CreateTeethSubTo
 		];
 
 	return TeetParametersWidget;
+}
+
+void SMetaHumanCharacterEditorHeadModelToolView::OnTeethSliderPropertyEdited(FProperty* Property)
+{
+	const UEnum* EnumPtr = StaticEnum<EMetaHumanCharacterTeethPropertyType>();
+	if (TeethEditablePropertyComboBox.IsValid() && EnumPtr)
+	{
+		const int64 EnumValue = EnumPtr->GetValueByName(*Property->GetName());
+		const EMetaHumanCharacterTeethPropertyType TeethPropertyType = static_cast<EMetaHumanCharacterTeethPropertyType>(EnumValue);
+		TeethEditablePropertyComboBox->SetSelectedItem(TeethPropertyType);
+
+		OnPreEditChangeProperty(Property, *Property->GetName());
+	}
+}
+
+void SMetaHumanCharacterEditorHeadModelToolView::OnTeethEditablePropertyValueChanged(uint8 Value, FProperty* Property, void* PropertyContainerPtr)
+{
+	UMetaHumanCharacterHeadModelTeethProperties* HeadModelProperties = Cast<UMetaHumanCharacterHeadModelTeethProperties>(GetTeethProperties());
+	FMetaHumanCharacterTeethProperties* TeethProperties = IsValid(HeadModelProperties) ? &HeadModelProperties->Teeth : nullptr;
+	if (!TeethProperties)
+	{
+		return;
+	}
+
+	if (TeethEditablePropertyBox.IsValid())
+	{
+		const FString TeethPropertyName = StaticEnum<EMetaHumanCharacterTeethPropertyType>()->GetAuthoredNameStringByValue(Value);
+		FProperty* TeethProperty = FMetaHumanCharacterTeethProperties::StaticStruct()->FindPropertyByName(*TeethPropertyName);
+
+		TeethEditablePropertyBox->ClearChildren();
+		TeethEditablePropertyBox->AddSlot()
+			.AutoHeight()
+			[
+				CreatePropertyNumericEntry(TEXT(""), TeethProperty, TeethProperties)
+			];
+	}
+
+	OnEnumPropertyValueChanged(Value, Property, PropertyContainerPtr);
+}
+
+void SMetaHumanCharacterEditorHeadModelToolView::OnTeethSliderValueChanged(const float Value, bool bIsInteractive, FProperty* Property, void* PropertyContainerPtr)
+{
+	OnFloatPropertyValueChanged(Value, bIsInteractive, Property, PropertyContainerPtr);
 }
 
 const FSlateBrush* SMetaHumanCharacterEditorHeadModelToolView::GetEyelashesSectionBrush(uint8 InItem)

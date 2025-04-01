@@ -66,6 +66,12 @@ public:
 	TSharedPtr<FUICommandInfo> PresetProperties;
 	TSharedPtr<FUICommandInfo> ApplyPreset;
 
+	// Body tools
+	TSharedPtr<FUICommandInfo> LoadBodyTools;
+	TSharedPtr<FUICommandInfo> BeginBodyFitTool;
+	TSharedPtr<FUICommandInfo> BeginLegacyBodyTool;
+	TSharedPtr<FUICommandInfo> BeginBodyBlendTool;
+
 	// Head tools
 	TSharedPtr<FUICommandInfo> LoadHeadTools;
 	TSharedPtr<FUICommandInfo> BeginConformTools;
@@ -79,12 +85,6 @@ public:
 	TSharedPtr<FUICommandInfo> BeginFaceMoveTool;
 	TSharedPtr<FUICommandInfo> BeginFaceSculptTool;
 	TSharedPtr<FUICommandInfo> BeginFaceBlendTool;
-
-	// Body tools
-	TSharedPtr<FUICommandInfo> LoadBodyTools;
-	TSharedPtr<FUICommandInfo> BeginBodyFitTool;
-	TSharedPtr<FUICommandInfo> BeginLegacyBodyTool;
-	TSharedPtr<FUICommandInfo> BeginBodyBlendTool;
 
 	// Materials tools
 	TSharedPtr<FUICommandInfo> LoadMaterialsTools;

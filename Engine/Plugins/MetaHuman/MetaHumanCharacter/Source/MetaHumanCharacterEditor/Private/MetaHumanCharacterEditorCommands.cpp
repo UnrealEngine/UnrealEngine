@@ -83,6 +83,11 @@ void FMetaHumanCharacterEditorToolCommands::RegisterCommands()
 	UI_COMMAND(PresetProperties, "Presets Properties", "Edit Preset Properties", EUserInterfaceActionType::ToggleButton, FInputChord{});
 	UI_COMMAND(ApplyPreset, "Apply Preset", "Apply the Preset", EUserInterfaceActionType::ToggleButton, FInputChord{});
 
+	UI_COMMAND(LoadBodyTools, "Body", "Body Editing Tools", EUserInterfaceActionType::RadioButton, FInputChord{});
+	UI_COMMAND(BeginBodyFitTool, "Body Fit", "Body Fit Tool", EUserInterfaceActionType::ToggleButton, FInputChord{});
+	UI_COMMAND(BeginLegacyBodyTool, "Legacy Body", "Legacy Body Tool", EUserInterfaceActionType::ToggleButton, FInputChord{});
+	UI_COMMAND(BeginBodyBlendTool, "Blend", "Tool for body blending", EUserInterfaceActionType::ToggleButton, FInputChord{});
+
 	UI_COMMAND(LoadHeadTools, "Head", "Head Geometry Editing", EUserInterfaceActionType::RadioButton, FInputChord{});
 	UI_COMMAND(BeginConformTools, "Conform", "Tool to conform head geometry", EUserInterfaceActionType::ToggleButton, FInputChord{});
 	UI_COMMAND(BeginConformImportDNATool, "Import DNA", "Conform or Import from DNA", EUserInterfaceActionType::ToggleButton, FInputChord{});
@@ -95,11 +100,6 @@ void FMetaHumanCharacterEditorToolCommands::RegisterCommands()
 	UI_COMMAND(BeginFaceMoveTool, "Move", "Face Move Tool", EUserInterfaceActionType::ToggleButton, FInputChord{});
 	UI_COMMAND(BeginFaceSculptTool, "Sculpt", "Face Sculpt Tool", EUserInterfaceActionType::ToggleButton, FInputChord{});
 	UI_COMMAND(BeginFaceBlendTool, "Blend", "Tool for face blending", EUserInterfaceActionType::ToggleButton, FInputChord{});
-
-	UI_COMMAND(LoadBodyTools, "Body", "Body Editing Tools", EUserInterfaceActionType::RadioButton, FInputChord{});
-	UI_COMMAND(BeginBodyFitTool, "Body Fit", "Body Fit Tool", EUserInterfaceActionType::ToggleButton, FInputChord{});
-	UI_COMMAND(BeginLegacyBodyTool, "Legacy Body", "Legacy Body Tool", EUserInterfaceActionType::ToggleButton, FInputChord{});
-	UI_COMMAND(BeginBodyBlendTool, "Blend", "Tool for body blending", EUserInterfaceActionType::ToggleButton, FInputChord{});
 
 	UI_COMMAND(LoadMaterialsTools, "Materials", "Materials Editing Tools", EUserInterfaceActionType::RadioButton, FInputChord{});
 	UI_COMMAND(BeginSkinTool, "Skin", "Skin Edit", EUserInterfaceActionType::ToggleButton, FInputChord{});
@@ -119,14 +119,14 @@ void FMetaHumanCharacterEditorToolCommands::RegisterCommands()
 void FMetaHumanCharacterEditorToolCommands::GetToolDefaultObjectList(TArray<UInteractiveTool*>& OutToolCDOs)
 {
 	OutToolCDOs.Add(GetMutableDefault<UMetaHumanCharacterEditorPresetsTool>());
+	OutToolCDOs.Add(GetMutableDefault<UMetaHumanCharacterEditorBodyFitTool>());
+	OutToolCDOs.Add(GetMutableDefault<UMetaHumanCharacterEditorLegacyBodyTool>());
 	OutToolCDOs.Add(GetMutableDefault<UMetaHumanCharacterEditorConformTool>());
 	OutToolCDOs.Add(GetMutableDefault<UMetaHumanCharacterEditorHeadModelTool>());
 	OutToolCDOs.Add(GetMutableDefault<UMetaHumanCharacterEditorResetTool>());
 	OutToolCDOs.Add(GetMutableDefault<UMetaHumanCharacterEditorFaceMoveTool>());
 	OutToolCDOs.Add(GetMutableDefault<UMetaHumanCharacterEditorFaceSculptTool>());
 	OutToolCDOs.Add(GetMutableDefault<UMetaHumanCharacterEditorFaceBlendTool>());
-	OutToolCDOs.Add(GetMutableDefault<UMetaHumanCharacterEditorBodyFitTool>());
-	OutToolCDOs.Add(GetMutableDefault<UMetaHumanCharacterEditorLegacyBodyTool>());
 	OutToolCDOs.Add(GetMutableDefault<UMetaHumanCharacterEditorSkinTool>());
 	OutToolCDOs.Add(GetMutableDefault<UMetaHumanCharacterEditorEyesTool>());
 	OutToolCDOs.Add(GetMutableDefault<UMetaHumanCharacterEditorMakeupTool>());
