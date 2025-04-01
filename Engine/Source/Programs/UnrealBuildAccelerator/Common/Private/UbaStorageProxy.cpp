@@ -225,12 +225,7 @@ namespace uba
 				}, file.beginMessage);
 
 			if (!res)
-			{
-				delete file.beginMessage;
-				file.beginMessage = nullptr;
-				file.error = true;
 				return false;
-			}
 		}
 
 		auto& deferredResponse = file.beginMessage->deferredResponses.emplace_back();

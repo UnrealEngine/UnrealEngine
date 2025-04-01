@@ -488,6 +488,8 @@ namespace uba
 				message.m_error = 12; // should never happen
 			else
 				message.m_error = 6;
+			if (async)
+				message.Done(false);
 			return false;
 		}
 
@@ -542,6 +544,8 @@ namespace uba
 					if (!connection.connected)
 					{
 						message.m_error = 7;
+						if (async)
+							message.Done(false);
 						return false;
 					}
 
