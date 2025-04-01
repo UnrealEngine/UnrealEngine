@@ -902,7 +902,7 @@ void FMetaHumanPerformanceEditorToolkit::HandleSourceDataChanged(UFootageCapture
 			}
 		}
 
-		if (ViewIndex >= 0 && ViewIndex < InFootageCaptureData->DepthSequences.Num())
+		if (Performance->InputType == EDataInputType::DepthFootage && ViewIndex >= 0 && ViewIndex < InFootageCaptureData->DepthSequences.Num())
 		{
 			const TObjectPtr<class UImgMediaSource> DepthSequence = InFootageCaptureData->DepthSequences[ViewIndex];
 
