@@ -138,6 +138,8 @@ public:
 
 	float GetSegmentLength(const int32 Index, const float Param, const FVector& Scale3D = FVector(1.0f)) const;
 	float GetSplineLength() const;
+	int32 GetNumPoints() const;
+	int32 GetNumSegments() const;
 	
     void SetClosedLoop(bool bInClosedLoop);
 
@@ -1391,6 +1393,16 @@ float FNewSpline::GetSegmentLength(const int32 Index, const float Param, const F
 float FNewSpline::GetSplineLength() const
 {
     return EvaluateAttribute<float>(ParamToLengthAttrName, 1.f);
+}
+
+int32 FNewSpline::GetNumPoints() const
+{
+	return IsClosedLoop() ? FTangentBezierSpline::GetNumPoints() - 1 : FTangentBezierSpline::GetNumPoints();
+}
+
+int32 FNewSpline::GetNumSegments() const
+{
+	return FTangentBezierSpline::GetNumPoints() - 1;
 }
 
 void FNewSpline::SetClosedLoop(bool bInClosedLoop)
