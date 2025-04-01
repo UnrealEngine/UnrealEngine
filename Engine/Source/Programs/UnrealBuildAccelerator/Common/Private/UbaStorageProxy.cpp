@@ -288,7 +288,7 @@ namespace uba
 			m_logger.Error(TC("FetchBegin failed for cas file %s (%s)."), CasKeyString(file.casKey).str, hint.data);
 			return;
 		}
-		if (fetchId == u64(~0))
+		if (fetchId == FetchCasIdDisallowed)
 		{
 			file.disallowed = true;
 			error = true;
@@ -493,7 +493,7 @@ namespace uba
 		{
 			if (file.disallowed)
 			{
-				writer.WriteU16(u16(~0));
+				writer.WriteU16(FetchCasIdDisallowed);
 				return true;
 			}
 			else
@@ -502,7 +502,7 @@ namespace uba
 				return false;
 			}
 		}
-		u16 fetchId = u16(~0);
+		u16 fetchId = FetchCasIdDone;
 
 		u64 headerSize = sizeof(u16) + Get7BitEncodedCount(file.size) + sizeof(u8);
 		u64 fetchedSize = Min(file.size, m_client.GetMessageMaxSize() - m_client.GetMessageReceiveHeaderSize() - headerSize);

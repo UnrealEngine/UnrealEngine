@@ -506,7 +506,7 @@ namespace uba
 
 				if (casEntry->disallowed)
 				{
-					writer.WriteU16(u16(~0));
+					writer.WriteU16(FetchCasIdDisallowed);
 					m_logger.Warning(TC("Client %u is asking for cas content of file that is not allowed to be transferred (%s)"), hint.data);
 					return true;
 				}
@@ -649,7 +649,7 @@ namespace uba
 
 				if (!left)
 				{
-					*fetchId = u16(~0);
+					*fetchId = FetchCasIdDone;
 					u64 sendCasTime = GetTime() - start;
 					stats.sendCas += Timer{sendCasTime, 1};
 					return true;
@@ -1040,7 +1040,7 @@ namespace uba
 		SCOPED_FUTEX(m_availableIdsLock, lock);
 		if (m_availableIds.empty())
 		{
-			UBA_ASSERT(m_availableIdsHigh < u16(~0) - 1);
+			UBA_ASSERT(m_availableIdsHigh < u16(~0) - 2);
 			return m_availableIdsHigh++;
 		}
 		u16 storeId = m_availableIds.back();

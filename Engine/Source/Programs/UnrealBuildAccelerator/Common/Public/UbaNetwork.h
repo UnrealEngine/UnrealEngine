@@ -127,6 +127,9 @@ namespace uba
 		}
 	}
 
+	constexpr u16 FetchCasIdDone = u16(~0);
+	constexpr u16 FetchCasIdDisallowed = u16(~0) - 1;
+
 	// Response types for SessionMessageType_ProcessAvailable
 	enum SessionProcessAvailableResponse : u32
 	{

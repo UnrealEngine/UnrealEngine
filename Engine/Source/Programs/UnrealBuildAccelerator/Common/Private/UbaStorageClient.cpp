@@ -365,7 +365,7 @@ namespace uba
 				fetchId = reader.ReadU16();
 				if (fetchId == 0)
 					return m_logger.Error(TC("Failed to fetch cas %s (%s)"), casFile.data, hint);
-				if (fetchId == u16(~0))
+				if (fetchId == FetchCasIdDisallowed)
 				{
 					m_client.Disconnect();
 					return m_logger.Error(TC("Disallowed cas %s (%s)"), casFile.data, hint);
@@ -530,7 +530,7 @@ namespace uba
 				{
 					if (sendSegmentMessage)
 					{
-						if (fetchId == u16(~0))
+						if (fetchId == FetchCasIdDone)
 							return m_logger.Error(TC("Cas content error. Server believes %s was only one segment but client sees more. Size: %llu Left to read: %llu ResponseSize: %u. (%s)"), hint, fileSize, left, responseSize, casFile.data);
 						readBuffer = slot;
 						u32 error;
@@ -601,7 +601,7 @@ namespace uba
 						{
 							if (sendSegmentMessage)
 							{
-								if (fetchId == u16(~0))
+								if (fetchId == FetchCasIdDone)
 									return m_logger.Error(TC("Cas content error (2). Server believes %s was only one segment but client sees more. UncompressedSize: %llu LeftUncompressed: %llu Size: %llu Left to read: %llu ResponseSize: %u. (%s)"), hint, actualSize, leftUncompressed, fileSize, left, responseSize, casFile.data);
 
 								u64 capacity = maxReadSize - u64(readPosition - readBuffer);
