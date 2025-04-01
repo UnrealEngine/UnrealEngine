@@ -45,6 +45,7 @@
 #include "FilePackageStore.h"
 #include "Compression/OodleDataCompression.h"
 #include "IO/IoStore.h"
+#include "Experimental/IO/IoStatusError.h"
 #include "String/RemoveFrom.h"
 #include "Algo/AnyOf.h"
 
@@ -6485,15 +6486,17 @@ bool UE::PakFile::Private::FHandleMountPaksExDelegate::HandleDelegate(
 		{
 			Args.Result = MakeValue(UE::FMountPaksExArgs::FMountResult{ Pak.PakFile.GetReference() });
 		}
-		else if (IoMountStatus.GetErrorCode() == EIoErrorCode::PendingEncryptionKey)
+		else if ((IoMountStatus.GetErrorCode() == EIoErrorCode::PendingEncryptionKey) && 
+			!EnumHasAnyFlags(PakMountArgs.MountOptions.MountFlags, FPakMountOptions::EMountFlags::ReportDecryptionFailure))
 		{
 			// Don't consider this an error, but we have no pak to return
 			Args.Result = MakeValue(UE::FMountPaksExArgs::FMountResult{ nullptr });
 		}
 		else
 		{
-			// TODO: @Daniel.Lamb use FError here
-			Args.Result = MakeError(IoMountStatus.ToString());
+			// Experimental error handling
+			UE::UnifiedError::FError Error = UE::UnifiedError::IoStore::ConvertError(IoMountStatus);
+			Args.Result = MakeError(MoveTemp(Error));
 		}
 	}
 

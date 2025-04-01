@@ -1001,6 +1001,7 @@ struct FPakMountOptions
 		None = 0,
 		/** Make soft references available */
 		WithSoftReferences = 1 << 0,
+		ReportDecryptionFailure = 1 << 1,
 	};
 
 	EMountFlags MountFlags = EMountFlags::None;

@@ -6,6 +6,8 @@
 #include "InstallBundleManagerUtil.h"
 #include "InstallBundleCache.h"
 
+#include "Experimental/UnifiedError/UnifiedError.h"
+
 #include "Containers/StaticArray.h"
 #include "Templates/ValueOrError.h"
 
@@ -558,7 +560,7 @@ protected:
 
 	void MountPaks(FContentRequestRef Request);
 
-	static bool MountPaksInList(TArrayView<TPair<FString, FPakMountOptions>> Paths, TValueOrError<void, FString>& OutResult, ELogVerbosity::Type LogVerbosityOverride);
+	static bool MountPaksInList(TArrayView<TPair<FString, FPakMountOptions>> Paths, TValueOrError<void, UE::UnifiedError::FError>& OutResult, ELogVerbosity::Type LogVerbosityOverride);
 
 	void UnmountPaks(FContentReleaseRequestRef Request);
 

@@ -8,6 +8,7 @@
 #include "Containers/Map.h"
 #include "Containers/Set.h"
 #include "Containers/UnrealString.h"
+#include "Experimental/UnifiedError/UnifiedError.h"
 #include "CoreTypes.h"
 #include "Delegates/Delegate.h"
 #include "GenericPlatform/GenericPlatformFile.h"
@@ -93,7 +94,7 @@ struct FMountPaksExArgs
 	int32 Order = INDEX_NONE;
 	FPakMountOptions MountOptions;
 	// TODO: @Daniel.Lamb - this should use FError
-	TValueOrError<FMountResult, FString> Result = MakeValue();
+	TValueOrError<FMountResult, UE::UnifiedError::FError> Result = MakeValue();
 };
 }
 

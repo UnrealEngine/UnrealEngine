@@ -1583,12 +1583,12 @@ void FDefaultInstallBundleManager::MountPaks(FContentRequestRef Request)
 
 	auto MountPaksWorkFunc =
 		[ContentPaths = GetPakMountList(Request, BundleInfo)
-		, LogVerbosityOverride = Request->LogVerbosityOverride](TValueOrError<void, FString>& OutResult) mutable -> bool
+		, LogVerbosityOverride = Request->LogVerbosityOverride](TValueOrError<void, UE::UnifiedError::FError>& OutResult) mutable -> bool
 	{
 		return MountPaksInList(ContentPaths, OutResult, LogVerbosityOverride);
 	};
 
-	auto OnPakMountCompleteFunc = [this, WeakThis = AsWeak(), Request](bool bMountedPaks, const TValueOrError<void, FString>& MountResult) mutable
+	auto OnPakMountCompleteFunc = [this, WeakThis = AsWeak(), Request](bool bMountedPaks, const TValueOrError<void, UE::UnifiedError::FError>& MountResult) mutable
 	{
 		TSharedPtr<IInstallBundleManager> PinnedThis = WeakThis.Pin();
 		if (!PinnedThis)
@@ -1607,8 +1607,7 @@ void FDefaultInstallBundleManager::MountPaks(FContentRequestRef Request)
 		{
 			// TODO: Improve this with FError - currently the error code is lost
 			Request->Result = EInstallBundleResult::InstallError;
-			// Request->OptionalErrorCode = MoveTemp(ErrorCode);
-			Request->OptionalErrorText = FText::AsCultureInvariant(MountResult.GetError()); // Not currently localized 
+			Request->OptionalErrorText = MountResult.GetError().GetErrorMessage(); 
 			Request->StepResult = EContentRequestStepResult::Done;
 
 			StatsEnd(Request->BundleName, EContentRequestState::Mounting);
@@ -1639,7 +1638,7 @@ void FDefaultInstallBundleManager::MountPaks(FContentRequestRef Request)
 	{
 		if (!bIsAsyncMount)
 		{
-			TValueOrError<void, FString> MountResult = MakeValue();
+			TValueOrError<void, UE::UnifiedError::FError> MountResult = MakeValue();
 			const bool bMountedPaks = MountPaksWorkFunc(MountResult);
 			OnPakMountCompleteFunc(bMountedPaks, MountResult);
 		}
@@ -1649,7 +1648,7 @@ void FDefaultInstallBundleManager::MountPaks(FContentRequestRef Request)
 				[MountPaksWorkFunc = MoveTemp(MountPaksWorkFunc)
 				, OnPakMountCompleteFunc = MoveTemp(OnPakMountCompleteFunc)]() mutable
 			{
-				TValueOrError<void, FString> MountResult = MakeValue();
+				TValueOrError<void, UE::UnifiedError::FError> MountResult = MakeValue();
 				const bool bMountedPaks = MountPaksWorkFunc(MountResult);
 				ExecuteOnGameThread(UE_SOURCE_LOCATION, 
 					[OnPakMountCompleteFunc = MoveTemp(OnPakMountCompleteFunc)
@@ -1776,7 +1775,7 @@ void FDefaultInstallBundleManager::MountPaks(FContentRequestRef Request)
 	}
 }
 
-bool FDefaultInstallBundleManager::MountPaksInList(TArrayView<TPair<FString, FPakMountOptions>> Paths, TValueOrError<void, FString>& OutResult, ELogVerbosity::Type LogVerbosityOverride)
+bool FDefaultInstallBundleManager::MountPaksInList(TArrayView<TPair<FString, FPakMountOptions>> Paths, TValueOrError<void, UE::UnifiedError::FError>& OutResult, ELogVerbosity::Type LogVerbosityOverride)
 {
 	if (Paths.Num() > 0 && !FCoreDelegates::MountPaksEx.IsBound())
 	{
@@ -1805,7 +1804,7 @@ bool FDefaultInstallBundleManager::MountPaksInList(TArrayView<TPair<FString, FPa
 	{
 		if (Args.Result.HasError())
 		{
-			LOG_INSTALL_BUNDLE_MAN_OVERRIDE(LogVerbosityOverride, Error, TEXT("Failed to mount pak %s, error: %s"), Args.PakFilePath, *Args.Result.GetError());
+			LOG_INSTALL_BUNDLE_MAN_OVERRIDE(LogVerbosityOverride, Error, TEXT("Failed to mount pak %s, error: %s"), Args.PakFilePath, *Args.Result.GetError().GetErrorMessage().ToString());
 
 			if (!OutResult.HasError())
 			{
