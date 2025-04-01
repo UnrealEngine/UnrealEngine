@@ -144,6 +144,7 @@ namespace PCGComponent
 UPCGComponent::UPCGComponent(const FObjectInitializer& InObjectInitializer)
 	: Super(InObjectInitializer)
 {
+	ExecutionState.Component = this;
 	GraphInstance = InObjectInitializer.CreateDefaultSubobject<UPCGGraphInstance>(this, TEXT("PCGGraphInstance"));
 	SchedulingPolicyClass = UPCGSchedulingPolicyDistanceAndDirection::StaticClass();
 
@@ -2215,7 +2216,7 @@ void UPCGComponent::RefreshAfterGraphChanged(UPCGGraphInterface* InGraph, EPCGCh
 			CleanupLocal(/*bRemoveComponents=*/true);
 		}
 
-		ClearInspectionData();
+		ExecutionState.GetInspection().ClearInspectionData();
 
 		return;
 	}
@@ -3085,15 +3086,15 @@ UPCGData* UPCGComponent::GetOriginalActorPCGData() const
 	return Data;
 }
 
-UPCGComponent* UPCGComponent::GetOriginalComponent()
+UPCGComponent* UPCGComponent::GetOriginalComponent() const
 {
 	if (!IsLocalComponent())
 	{
-		return this;
+		return const_cast<UPCGComponent*>(this);
 	}
 
-	APCGPartitionActor* PartitionActor = Cast<APCGPartitionActor>(GetOwner());
-	return ensure(PartitionActor) ? PartitionActor->GetOriginalComponent(this) : this;
+	const APCGPartitionActor* PartitionActor = Cast<APCGPartitionActor>(GetOwner());
+	return ensure(PartitionActor) ? PartitionActor->GetOriginalComponent(this) : const_cast<UPCGComponent*>(this);
 }
 
 const UPCGComponent* UPCGComponent::GetConstOriginalComponent() const
@@ -4047,5 +4048,98 @@ void FPCGComponentInstanceData::AddReferencedObjects(FReferenceCollector& Collec
 
 	Collector.AddReferencedObject(SourceComponent);
 }
+
+UPCGData* FPCGComponentExecutionState::GetSelfData() const
+{
+	check(Component);
+	return Component->GetActorPCGData();
+}
+
+int32 FPCGComponentExecutionState::GetSeed() const
+{
+	check(Component);
+	return Component->Seed;
+}
+
+FString FPCGComponentExecutionState::GetDebugName() const
+{
+	check(Component && Component->GetOwner());
+	return Component->GetOwner()->GetName();
+}
+
+FTransform FPCGComponentExecutionState::GetTransform() const
+{
+	check(Component && Component->GetOwner());
+	return Component->GetOwner()->GetTransform();
+}
+
+UWorld* FPCGComponentExecutionState::GetWorld() const
+{
+	check(Component);
+	return Component->GetWorld();
+}
+
+FBox FPCGComponentExecutionState::GetBounds() const
+{
+	check(Component);
+	return Component->GetGridBounds();
+}
+
+UPCGGraph* FPCGComponentExecutionState::GetGraph() const
+{
+	check(Component);
+	return Component->GetGraph();
+}
+
+UPCGGraphInstance* FPCGComponentExecutionState::GetGraphInstance() const
+{
+	check(Component);
+	return Component->GetGraphInstance();
+}
+
+void FPCGComponentExecutionState::OnGraphExecutionAborted(bool bQuiet, bool bCleanupUnusedResources)
+{
+	check(Component);
+	Component->OnProcessGraphAborted(bQuiet, bCleanupUnusedResources);
+}
+
+void FPCGComponentExecutionState::Cancel()
+{
+	check(Component);
+	Component->CancelGeneration();
+}
+
+#if WITH_EDITOR
+const PCGUtils::FExtraCapture& FPCGComponentExecutionState::GetExtraCapture() const
+{
+	check(Component);
+	return Component->ExtraCapture;
+}
+
+PCGUtils::FExtraCapture& FPCGComponentExecutionState::GetExtraCapture()
+{
+	check(Component);
+	return Component->ExtraCapture;
+}
+
+const FPCGGraphExecutionInspection& FPCGComponentExecutionState::GetInspection() const
+{
+	check(Component);
+	return Component->ExecutionInspection;
+}
+
+FPCGGraphExecutionInspection& FPCGComponentExecutionState::GetInspection()
+{
+	check(Component);
+	return Component->ExecutionInspection;
+}
+
+void FPCGComponentExecutionState::RegisterDynamicTracking(const UPCGSettings* InSettings, const TArrayView<TPair<FPCGSelectionKey, bool>>& InDynamicKeysAndCulling)
+{
+	check(Component);
+	Component->RegisterDynamicTracking(InSettings, InDynamicKeysAndCulling);
+}
+
+#endif // WITH_EDITOR
 
 #undef LOCTEXT_NAMESPACE

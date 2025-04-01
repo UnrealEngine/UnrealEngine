@@ -483,8 +483,8 @@ void UPCGDataCollectionDataProvider::Initialize(const UComputeDataInterface* InD
 	bExposeElementCounters = DataInterface->bExposeElementCounters;
 
 #if WITH_EDITOR
-	const UPCGComponent* SourceComponent = Binding->GetSourceComponent().Get();
-	if (ProducerSettings->bIsInspecting && SourceComponent && SourceComponent->IsInspecting())
+	const IPCGGraphExecutionSource* ExecutionSource = Binding->GetExecutionSource();
+	if (ProducerSettings->bIsInspecting && ExecutionSource && ExecutionSource->GetExecutionState().GetInspection().IsInspecting())
 	{
 		ExportMode |= EPCGExportMode::Inspection;
 	}

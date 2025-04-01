@@ -197,7 +197,7 @@ bool FPCGGetPropertyFromObjectPathElement::ExecuteInternal(FPCGContext* Context)
 
 #if WITH_EDITOR
 	FPCGDynamicTrackingHelper DynamicTrackingHelper;
-	UPCGComponent* SourceComponent = Context->SourceComponent.Get();
+	UPCGComponent* SourceComponent = Cast<UPCGComponent>(Context->ExecutionSource.Get());
 	const bool IsDynamicallyTracking = (SourceComponent && Context->Node) ? Context->Node->IsInputPinConnected(PCGPinConstants::DefaultInputLabel) : false;
 	if (IsDynamicallyTracking)
 	{

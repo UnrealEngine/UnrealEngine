@@ -240,8 +240,8 @@ public:
 	virtual bool UseSeed() const { return bUseSeed; }
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-	// Get the seed, combined with optional PCGComponent seed
-	int GetSeed(const UPCGComponent* InSourceComponent = nullptr) const;
+	// Get the seed, combined with optional ExecutionSource seed
+	int GetSeed(const IPCGGraphExecutionSource* InExecutionSource = nullptr) const;
 
 	UE_DEPRECATED(5.6, "Use GetSettingsCrc instead")
 	const FPCGCrc& GetCachedCrc() const;

@@ -689,14 +689,15 @@ bool FPCGSpatialNoise::ExecuteInternal(FPCGContext* Context) const
 	PCGSpatialNoise::FSharedParams SharedParams;
 	SharedParams.Context = Context;
 
-	if (!Context->SourceComponent.IsValid())
+	UPCGComponent* SourceComponent = Cast<UPCGComponent>(Context->ExecutionSource.Get());
+	if (!SourceComponent)
 	{
 		PCGE_LOG(Error, GraphAndLog, LOCTEXT("NoSourceComponent", "No Source Component."));
 		return true;		
 	}
 
 	{
-		AActor* Actor = Context->SourceComponent->GetOwner();
+		AActor* Actor = SourceComponent->GetOwner();
 		if (!Actor)
 		{
 			PCGE_LOG(Error, GraphAndLog, LOCTEXT("NoActor", "Source Component has no actor"));

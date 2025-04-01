@@ -69,7 +69,7 @@ public:
 class PCGEXTERNALDATAINTEROP_API FPCGLoadAlembicElement : public FPCGExternalDataElement
 {
 public:
-	virtual void GetDependenciesCrc(const FPCGDataCollection& InInput, const UPCGSettings* InSettings, UPCGComponent* InComponent, FPCGCrc& OutCrc) const override;
+	virtual void GetDependenciesCrc(const FPCGGetDependenciesCrcParams& InParams, FPCGCrc& OutCrc) const override;
 protected:
 	virtual FPCGContext* CreateContext() override;
 	virtual bool PrepareLoad(FPCGExternalDataContext* Context) const override;

@@ -12,6 +12,7 @@ static const FPCGTaskId InvalidPCGTaskId = (uint64)-1;
 using FPCGPinId = uint64;
 
 class IPCGElement;
+class IPCGGraphExecutionSource;
 class UPCGComponent;
 class UPCGGraph;
 struct FPCGContext;
@@ -20,7 +21,7 @@ struct FPCGStack;
 namespace PCGLog
 {
 	/** Returns the component's owner name. In the case of commandlets, owner full object path will be returned. */
-	FString GetComponentOwnerName(const UPCGComponent* InComponent, bool bUseLabel = false, FString InDefaultName = TEXT("MISSINGOWNER"));
+	FString GetExecutionSourceName(const IPCGGraphExecutionSource* InExecutionSource, bool bUseLabel = false, FString InDefaultName = TEXT("MISSINGOWNER"));
 }
 
 namespace PCGPinIdHelpers
@@ -510,14 +511,14 @@ struct FPCGScheduleGraphParams
 {
 	FPCGScheduleGraphParams(
 		UPCGGraph* InGraph,
-		UPCGComponent* InSourceComponent,
+		IPCGGraphExecutionSource* InExecutionSource,
 		FPCGElementPtr InPreGraphElement,
 		FPCGElementPtr InInputElement,
 		TArray<FPCGTaskId> InExternalDependencies,
 		const FPCGStack* InFromStack,
 		bool bInAllowHierarchicalGeneration)
 		: Graph(InGraph)
-		, SourceComponent(InSourceComponent)
+		, ExecutionSource(InExecutionSource)
 		, PreGraphElement(InPreGraphElement)
 		, InputElement(InInputElement)
 		, ExternalDependencies(MoveTemp(InExternalDependencies))
@@ -529,8 +530,8 @@ struct FPCGScheduleGraphParams
 	// Graph to execute
 	UPCGGraph* Graph = nullptr;
 
-	// PCG component associated with this task. Can be null.
-	UPCGComponent* SourceComponent = nullptr;
+	// PCG execution source associated with this task. Can be null.
+	IPCGGraphExecutionSource* ExecutionSource = nullptr;
 
 	// First task to run.
 	FPCGElementPtr PreGraphElement;
@@ -550,19 +551,19 @@ struct FPCGScheduleGraphParams
 
 struct FPCGScheduleGenericParams
 {
-	FPCGScheduleGenericParams(TFunction<bool(FPCGContext*)> InOperation, UPCGComponent* InSourceComponent)
-		: Operation(MoveTemp(InOperation)), SourceComponent(InSourceComponent)
+	FPCGScheduleGenericParams(TFunction<bool(FPCGContext*)> InOperation, IPCGGraphExecutionSource* InExecutionSource)
+		: Operation(MoveTemp(InOperation)), ExecutionSource(InExecutionSource)
 	{
 	}
 
 	FPCGScheduleGenericParams(
 		TFunction<bool(FPCGContext*)> InOperation, 
-		UPCGComponent* InSourceComponent, 
+		IPCGGraphExecutionSource* InExecutionSource, 
 		const TArray<FPCGTaskId>& InExecutionDependencies, 
 		const TArray<FPCGTaskId>& InDataDependencies, 
 		bool bInSupportBasePointDataInput)
 		: Operation(MoveTemp(InOperation))
-		, SourceComponent(InSourceComponent)
+		, ExecutionSource(InExecutionSource)
 		, ExecutionDependencies(InExecutionDependencies)
 		, DataDependencies(InDataDependencies)
 		, bSupportBasePointDataInput(bInSupportBasePointDataInput)
@@ -572,12 +573,12 @@ struct FPCGScheduleGenericParams
 	FPCGScheduleGenericParams(
 		TFunction<bool(FPCGContext*)> InOperation, 
 		TFunction<void(FPCGContext*)> InAbortOperation, 
-		UPCGComponent* InSourceComponent, 
+		IPCGGraphExecutionSource* InExecutionSource,
 		const TArray<FPCGTaskId>& InExecutionDependencies, 
 		const TArray<FPCGTaskId>& InDataDependencies = {}, 
 		bool bInSupportBasePointDataInput = false)
 		: Operation(MoveTemp(InOperation))
-		, SourceComponent(InSourceComponent)
+		, ExecutionSource(InExecutionSource)
 		, AbortOperation(MoveTemp(InAbortOperation))
 		, ExecutionDependencies(InExecutionDependencies)
 		, DataDependencies(InDataDependencies)
@@ -588,8 +589,8 @@ struct FPCGScheduleGenericParams
 	// Callback that takes a Context as argument and returns true if the task is done, false otherwise
 	TFunction<bool(FPCGContext*)> Operation;
 
-	// PCG component associated with this task. Can be null.
-	UPCGComponent* SourceComponent = nullptr;
+	// PCG execution source associated with this task. Can be null.
+	IPCGGraphExecutionSource* ExecutionSource = nullptr;
 
 	// Callback that is called if the task is aborted (cancelled) before fully executed.
 	TFunction<void(FPCGContext*)> AbortOperation;

@@ -136,13 +136,13 @@ void FPCGGenerateGrassMapsContext::AddExtraStructReferencedObjects(FReferenceCol
 	}
 }
 
-void FPCGGenerateGrassMapsElement::GetDependenciesCrc(const FPCGDataCollection& InInput, const UPCGSettings* InSettings, UPCGComponent* InComponent, FPCGCrc& OutCrc) const
+void FPCGGenerateGrassMapsElement::GetDependenciesCrc(const FPCGGetDependenciesCrcParams& InParams, FPCGCrc& OutCrc) const
 {
 	FPCGCrc Crc;
-	IPCGElement::GetDependenciesCrc(InInput, InSettings, InComponent, Crc);
+	IPCGElement::GetDependenciesCrc(InParams, Crc);
 
 	// todo_pcg: Technically this could be fancier and hash the set of landscape components that overlap with the generation volume.
-	if (const UPCGData* Data = InComponent ? InComponent->GetActorPCGData() : nullptr)
+	if (const UPCGData* Data = InParams.ExecutionSource ? InParams.ExecutionSource->GetExecutionState().GetSelfData() : nullptr)
 	{
 		Crc.Combine(Data->GetOrComputeCrc(/*bFullDataCrc=*/false));
 	}
@@ -163,7 +163,7 @@ bool FPCGGenerateGrassMapsElement::ExecuteInternal(FPCGContext* InContext) const
 	check(Context);
 
 	const UPCGGenerateGrassMapsSettings* Settings = Context->GetInputSettings<UPCGGenerateGrassMapsSettings>();
-	const UPCGComponent* SourceComponent = Context->SourceComponent.IsValid() ? Context->SourceComponent.Get() : nullptr;
+	const UPCGComponent* SourceComponent = Cast<UPCGComponent>(Context->ExecutionSource.Get());
 	check(Settings);
 	check(SourceComponent);
 

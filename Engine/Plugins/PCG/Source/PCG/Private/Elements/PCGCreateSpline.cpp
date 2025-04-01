@@ -176,23 +176,27 @@ bool FPCGCreateSplineElement::ExecuteInternal(FPCGContext* Context) const
 		if (Settings->Mode != EPCGCreateSplineMode::CreateDataOnly)
 		{
 			check(IsInGameThread());
-			SplineComponent = NewObject<USplineComponent>(SplineActor);
-			SplineComponent->ComponentTags.Add(Context->SourceComponent.Get()->GetFName());
-			SplineComponent->ComponentTags.Add(PCGHelpers::DefaultPCGTag);
-
-			SplineComponent->RegisterComponent();
-			SplineActor->AddInstanceComponent(SplineComponent);
-
-			if (!SplineComponent->AttachToComponent(SplineActor->GetRootComponent(), FAttachmentTransformRules(EAttachmentRule::KeepRelative, EAttachmentRule::KeepWorld, EAttachmentRule::KeepWorld, false)))
+			if (UPCGComponent* SourceComponent = CastChecked<UPCGComponent>(Context->ExecutionSource.Get()))
 			{
-				PCGLog::Component::LogComponentAttachmentFailedWarning(Context);
+				SplineComponent = NewObject<USplineComponent>(SplineActor);
+				SplineComponent->ComponentTags.Add(SourceComponent->GetFName());
+				SplineComponent->ComponentTags.Add(PCGHelpers::DefaultPCGTag);
+
+				SplineComponent->RegisterComponent();
+				SplineActor->AddInstanceComponent(SplineComponent);
+
+				if (!SplineComponent->AttachToComponent(SplineActor->GetRootComponent(), FAttachmentTransformRules(EAttachmentRule::KeepRelative, EAttachmentRule::KeepWorld, EAttachmentRule::KeepWorld, false)))
+				{
+					PCGLog::Component::LogComponentAttachmentFailedWarning(Context);
+				}
+
+				SplineData->ApplyTo(SplineComponent);
+
+				UPCGManagedComponent* ManagedComponent = NewObject<UPCGManagedComponent>(SourceComponent);
+				ManagedComponent->GeneratedComponent = SplineComponent;
+
+				SourceComponent->AddToManagedResources(ManagedComponent);
 			}
-
-			SplineData->ApplyTo(SplineComponent);
-
-			UPCGManagedComponent* ManagedComponent = NewObject<UPCGManagedComponent>(Context->SourceComponent.Get());
-			ManagedComponent->GeneratedComponent = SplineComponent;
-			Context->SourceComponent->AddToManagedResources(ManagedComponent);
 		}
 
 		// Execute PostProcess Functions

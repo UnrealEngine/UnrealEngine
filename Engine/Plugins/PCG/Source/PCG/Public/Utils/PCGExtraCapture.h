@@ -98,7 +98,7 @@ namespace PCGUtils
 
 		const TCapturedMessageMap& GetCapturedMessages() const { return CapturedMessages; }
 
-		FCallTreeInfo CalculateCallTreeInfo(const UPCGComponent* Component, const FPCGStack& RootStack) const;
+		FCallTreeInfo CalculateCallTreeInfo(const IPCGGraphExecutionSource* ExecutionSource, const FPCGStack& RootStack) const;
 
 	private:
 		TCapturedMessageMap CapturedMessages;

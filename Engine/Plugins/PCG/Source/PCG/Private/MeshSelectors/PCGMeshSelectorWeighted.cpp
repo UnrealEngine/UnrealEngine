@@ -219,7 +219,7 @@ bool UPCGMeshSelectorWeighted::SelectMeshInstances(
 			const int64& InMetadataEntry = InRanges.MetadataEntryRange[InPointIndex];
 			const int32& InSeed = InRanges.SeedRange[InPointIndex];
 			
-			FRandomStream RandomSource = PCGHelpers::GetRandomStreamFromSeed(InSeed, Settings, Context.SourceComponent.Get());
+			FRandomStream RandomSource = PCGHelpers::GetRandomStreamFromSeed(InSeed, Settings, Context.ExecutionSource.Get());
 			const int RandomWeightedPick = RandomSource.RandRange(0, TotalWeight - 1);
 
 			int RandomPick = 0;

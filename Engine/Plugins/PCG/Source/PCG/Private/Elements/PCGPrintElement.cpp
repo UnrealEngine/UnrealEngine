@@ -82,7 +82,8 @@ bool FPCGPrintElement::ExecuteInternal(FPCGContext* Context) const
 	TArray<FString> Prefixes;
 
 	// Build the message prefixes
-	const UPCGComponent* Component = Context->SourceComponent->GetOriginalComponent();
+	UPCGComponent* SourceComponent = Cast<UPCGComponent>(Context->ExecutionSource.Get());
+	const UPCGComponent* Component = SourceComponent ? SourceComponent->GetOriginalComponent() : nullptr;
 	if (Settings->bPrintPerComponent && Component)
 	{
 		if (Settings->bPrefixWithOwner)
@@ -154,7 +155,7 @@ bool FPCGPrintElement::ExecuteInternal(FPCGContext* Context) const
 	}
 
 #if WITH_EDITOR
-	if (Settings->bPrintToScreen && GEngine)
+	if (Settings->bPrintToScreen && GEngine && SourceComponent)
 	{
 		if (UEditorEngine* Editor = static_cast<UEditorEngine*>(GEngine))
 		{
@@ -168,11 +169,11 @@ bool FPCGPrintElement::ExecuteInternal(FPCGContext* Context) const
 			// Add the stack hash to include the loop indices
 			HashKey32 = HashCombine(HashKey32, GetTypeHash(Context->Stack));
 
-			check(Context->SourceComponent.IsValid());
-			UPCGManagedDebugStringMessageKey* ManagedMessageKey = FPCGContext::NewObject_AnyThread<UPCGManagedDebugStringMessageKey>(Context, Context->SourceComponent.Get());
+			check(SourceComponent);
+			UPCGManagedDebugStringMessageKey* ManagedMessageKey = FPCGContext::NewObject_AnyThread<UPCGManagedDebugStringMessageKey>(Context, SourceComponent);
 			ManagedMessageKey->HashKey = static_cast<uint64>(HashKey32);
 
-			Context->SourceComponent->AddToManagedResources(ManagedMessageKey);
+			SourceComponent->AddToManagedResources(ManagedMessageKey);
 
 			// Count 0 as infinite duration to match other debug features in PCG
 			const double Duration = Settings->PrintToScreenDuration > 0.0 ? Settings->PrintToScreenDuration : std::numeric_limits<double>::max();

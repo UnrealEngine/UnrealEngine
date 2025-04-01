@@ -135,7 +135,9 @@ struct FPCGGraphTask
 	int32 StackIndex = INDEX_NONE;
 
 	FPCGElementPtr Element; // Added to have tasks that aren't node-bound
-	TWeakObjectPtr<UPCGComponent> SourceComponent = nullptr;
+
+	TWeakInterfacePtr<IPCGGraphExecutionSource> ExecutionSource = nullptr;
+
 	const UPCGNode* Node = nullptr;
 	FPCGContext* Context = nullptr;
 	TSharedPtr<const FPCGStackContext> StackContext;
@@ -162,7 +164,8 @@ struct FPCGGraphTask
 struct FPCGGraphScheduleTask
 {
 	TArray<FPCGGraphTask> Tasks;
-	TWeakObjectPtr<UPCGComponent> SourceComponent = nullptr;
+
+	TWeakInterfacePtr<IPCGGraphExecutionSource> ExecutionSource = nullptr;
 	int32 FirstTaskIndex = 0;
 	int32 LastTaskIndex = 0;
 	bool bHasAbortCallbacks = false;

@@ -229,13 +229,13 @@ void UPCGDataBinding::ApplyElementCounts_GameThread()
 	UpdateCountsOnDebugData(DataToDebug);
 }
 
-TWeakObjectPtr<UPCGComponent> UPCGDataBinding::GetSourceComponent() const
+IPCGGraphExecutionSource* UPCGDataBinding::GetExecutionSource() const
 {
 	if (TSharedPtr<FPCGContextHandle> SharedHandle = ContextHandle.Pin())
 	{
 		if (FPCGContext* ContextPtr = SharedHandle->GetContext())
 		{
-			return ContextPtr->SourceComponent;
+			return ContextPtr->ExecutionSource.Get();
 		}
 	}
 

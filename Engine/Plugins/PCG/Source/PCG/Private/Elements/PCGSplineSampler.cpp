@@ -1503,21 +1503,21 @@ FPCGElementPtr UPCGSplineSamplerSettings::CreateElement() const
 	return MakeShared<FPCGSplineSamplerElement>();
 }
 
-void FPCGSplineSamplerElement::GetDependenciesCrc(const FPCGDataCollection& InInput, const UPCGSettings* InSettings, UPCGComponent* InComponent, FPCGCrc& OutCrc) const
+void FPCGSplineSamplerElement::GetDependenciesCrc(const FPCGGetDependenciesCrcParams& InParams, FPCGCrc& OutCrc) const
 {
 	FPCGCrc Crc;
-	IPCGElement::GetDependenciesCrc(InInput, InSettings, InComponent, Crc);
+	IPCGElement::GetDependenciesCrc(InParams, Crc);
 
-	if (const UPCGSplineSamplerSettings* Settings = Cast<UPCGSplineSamplerSettings>(InSettings))
+	if (const UPCGSplineSamplerSettings* Settings = Cast<UPCGSplineSamplerSettings>(InParams.Settings))
 	{
 		bool bUnbounded;
-		PCGSettingsHelpers::GetOverrideValue(InInput, Settings, GET_MEMBER_NAME_CHECKED(FPCGSplineSamplerParams, bUnbounded), Settings->SamplerParams.bUnbounded, bUnbounded);
-		const bool bBoundsConnected = InInput.GetInputsByPin(PCGSplineSamplerConstants::BoundingShapeLabel).Num() > 0;
+		PCGSettingsHelpers::GetOverrideValue(*InParams.InputData, Settings, GET_MEMBER_NAME_CHECKED(FPCGSplineSamplerParams, bUnbounded), Settings->SamplerParams.bUnbounded, bUnbounded);
+		const bool bBoundsConnected = InParams.InputData->GetInputsByPin(PCGSplineSamplerConstants::BoundingShapeLabel).Num() > 0;
 
 		// If we're operating in bounded mode then we'll use actor bounds, and therefore take dependency on actor data.
-		if (!bUnbounded && !bBoundsConnected && InComponent)
+		if (!bUnbounded && !bBoundsConnected && InParams.ExecutionSource)
 		{
-			if (const UPCGData* Data = InComponent->GetActorPCGData())
+			if (const UPCGData* Data = InParams.ExecutionSource->GetExecutionState().GetSelfData())
 			{
 				Crc.Combine(Data->GetOrComputeCrc(/*bFullDataCrc=*/false));
 			}
@@ -1550,9 +1550,9 @@ bool FPCGSplineSamplerElement::ExecuteInternal(FPCGContext* Context) const
 		BoundingShape = Context->InputData.GetSpatialUnionOfInputsByPin(Context, PCGSplineSamplerConstants::BoundingShapeLabel, bUnionCreated);
 
 		// Fallback to getting bounds from actor
-		if (!BoundingShape && Context->SourceComponent.IsValid())
+		if (!BoundingShape && Context->ExecutionSource.IsValid())
 		{
-			BoundingShape = Cast<UPCGSpatialData>(Context->SourceComponent->GetActorPCGData());
+			BoundingShape = Cast<UPCGSpatialData>(Context->ExecutionSource->GetExecutionState().GetSelfData());
 		}
 	}
 	else if (BoundingShapeInputs.Num() > 0)

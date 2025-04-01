@@ -233,7 +233,8 @@ bool FPCGAddComponentElement::ExecuteInternal(FPCGContext* InContext) const
 	TArray<FPCGTaggedData> TargetActors = Context->InputData.GetInputsByPin(PCGAddComponentConstants::TargetActorPinLabel);
 
 	// Early outs & validation
-	if (Inputs.Num() == 0 || !Context->SourceComponent.Get())
+	const UPCGComponent* SourceComponent = Cast<UPCGComponent>(Context->ExecutionSource.Get());
+	if (Inputs.Num() == 0 || !SourceComponent)
 	{
 		return true;
 	}
@@ -340,7 +341,7 @@ bool FPCGAddComponentElement::ExecuteInternal(FPCGContext* InContext) const
 		else
 		{
 			// Wrap on default actor namely the owner of the PCG component.
-			TargetActorAccessor = MakeUnique<FPCGConstantValueAccessor<FSoftObjectPath>>(FSoftObjectPath(Context->SourceComponent->GetOwner()));
+			TargetActorAccessor = MakeUnique<FPCGConstantValueAccessor<FSoftObjectPath>>(FSoftObjectPath(SourceComponent->GetOwner()));
 			TargetActorKeys = MakeUnique<FPCGAttributeAccessorKeysSingleObjectPtr<void>>();
 		}
 
@@ -404,7 +405,7 @@ void FPCGAddComponentElement::AddComponents(FPCGAddComponentContext* Context,
 	check(OutputComponentAccessor && OutputComponentKeys);
 
 	// TODO: implement component reuse
-	UPCGComponent* SourceComponent = Context->SourceComponent.Get();
+	UPCGComponent* SourceComponent = Cast<UPCGComponent>(Context->ExecutionSource.Get());
 	check(SourceComponent);
 	const bool bIsInPreviewMode = SourceComponent->IsInPreviewMode();
 	const EObjectFlags ObjectFlags = bIsInPreviewMode ? RF_Transient : RF_NoFlags;

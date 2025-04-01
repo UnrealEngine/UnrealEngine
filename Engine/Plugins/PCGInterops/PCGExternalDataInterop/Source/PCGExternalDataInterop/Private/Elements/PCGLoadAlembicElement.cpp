@@ -74,12 +74,12 @@ void UPCGLoadAlembicSettings::SetupFromStandard(EPCGLoadAlembicStandardSetup InS
 	}
 }
 
-void FPCGLoadAlembicElement::GetDependenciesCrc(const FPCGDataCollection& InInput, const UPCGSettings* InSettings, UPCGComponent* InComponent, FPCGCrc& OutCrc) const
+void FPCGLoadAlembicElement::GetDependenciesCrc(const FPCGGetDependenciesCrcParams& InParams, FPCGCrc& OutCrc) const
 {
 	FPCGCrc Crc;
-	FPCGExternalDataElement::GetDependenciesCrc(InInput, InSettings, InComponent, Crc);
+	FPCGExternalDataElement::GetDependenciesCrc(InParams, Crc);
 
-	if (const UPCGLoadAlembicSettings* Settings = Cast<UPCGLoadAlembicSettings>(InSettings))
+	if (const UPCGLoadAlembicSettings* Settings = Cast<UPCGLoadAlembicSettings>(InParams.Settings))
 	{
 		const FDateTime FileTimeStamp = IFileManager::Get().GetTimeStamp(*Settings->AlembicFilePath.FilePath);
 		if (FileTimeStamp != FDateTime::MinValue())

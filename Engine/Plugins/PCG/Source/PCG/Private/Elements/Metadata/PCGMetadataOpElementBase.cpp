@@ -988,13 +988,13 @@ bool FPCGMetadataElementBase::ExecuteInternal(FPCGContext* Context) const
 	});
 }
 
-void FPCGMetadataElementBase::GetDependenciesCrc(const FPCGDataCollection& InInput, const UPCGSettings* InSettings, UPCGComponent* InComponent, FPCGCrc& OutCrc) const
+void FPCGMetadataElementBase::GetDependenciesCrc(const FPCGGetDependenciesCrcParams& InParams, FPCGCrc& OutCrc) const
 {
 	FPCGCrc Crc;
-	IPCGElement::GetDependenciesCrc(InInput, InSettings, InComponent, Crc);
+	IPCGElement::GetDependenciesCrc(InParams, Crc);
 
 	// Add the default values to the crc
-	if (const UPCGMetadataSettingsBase* Settings = Cast<UPCGMetadataSettingsBase>(InSettings))
+	if (const UPCGMetadataSettingsBase* Settings = Cast<UPCGMetadataSettingsBase>(InParams.Settings))
 	{
 		FArchiveCrc32 Crc32;
 		/*

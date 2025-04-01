@@ -1087,13 +1087,11 @@ void FPCGBlueprintExecutionContext::AddExtraStructReferencedObjects(FReferenceCo
 	}
 }
 
-FPCGContext* FPCGExecuteBlueprintElement::Initialize(const FPCGDataCollection& InputData, TWeakObjectPtr<UPCGComponent> SourceComponent, const UPCGNode* Node)
+FPCGContext* FPCGExecuteBlueprintElement::Initialize(const FPCGInitializeElementParams& InParams)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGExecuteBlueprintElement::Initialize);
 	FPCGBlueprintExecutionContext* Context = new FPCGBlueprintExecutionContext();
-	Context->InputData = InputData;
-	Context->SourceComponent = SourceComponent;
-	Context->Node = Node;
+	Context->InitFromParams(InParams);
 
 	const UPCGBlueprintSettings* Settings = Context->GetInputSettings<UPCGBlueprintSettings>();
 	if (Settings && Settings->BlueprintElementInstance)
@@ -1101,9 +1099,9 @@ FPCGContext* FPCGExecuteBlueprintElement::Initialize(const FPCGDataCollection& I
 		Context->BlueprintElementInstance = CastChecked<UPCGBlueprintElement>(StaticDuplicateObject(Settings->BlueprintElementInstance, GetTransientPackage(), FName()));
 
 #if !WITH_EDITOR
-		if (SourceComponent.IsValid() && SourceComponent->GetOwner())
+		if (Context->ExecutionSource.IsValid())
 		{
-			Context->BlueprintElementInstance->SetInstanceWorld(SourceComponent->GetOwner()->GetWorld());
+			Context->BlueprintElementInstance->SetInstanceWorld(Context->ExecutionSource->GetExecutionState().GetWorld());
 		}
 #endif
 	}

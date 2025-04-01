@@ -347,12 +347,12 @@ bool FPCGPathfindingElement::PrepareDataInternal(FPCGContext* InContext) const
 				return EPCGTimeSliceInitResult::NoOperation;
 			}
 			
-			if (UWorld* World = Context->SourceComponent.Get() ? Context->SourceComponent->GetWorld() : nullptr)
+			if (UWorld* World = Context->ExecutionSource.Get() ? Context->ExecutionSource->GetExecutionState().GetWorld() : nullptr)
 			{
 				FPCGWorldRaycastQueryParams PathTraceParams = Settings->PathTraceParams;
 				PathTraceParams.Initialize();
 
-				TWeakObjectPtr<UPCGComponent> OriginatingComponent = Context->SourceComponent;
+				TWeakObjectPtr<UPCGComponent> OriginatingComponent = Cast<UPCGComponent>(Context->ExecutionSource.Get());
 				FCollisionObjectQueryParams ObjectQueryParams(PathTraceParams.CollisionChannel);
 				FCollisionQueryParams Params;
 				Params.bTraceComplex = PathTraceParams.bTraceComplex;

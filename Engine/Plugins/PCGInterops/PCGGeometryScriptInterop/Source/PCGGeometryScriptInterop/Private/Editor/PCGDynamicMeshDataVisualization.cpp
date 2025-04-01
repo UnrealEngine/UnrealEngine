@@ -18,7 +18,7 @@
 void FPCGDynamicMeshDataVisualization::ExecuteDebugDisplay(FPCGContext* Context, const UPCGSettingsInterface* SettingsInterface, const UPCGData* Data, AActor* TargetActor) const
 {
 	const UPCGDynamicMeshData* DynMeshData = CastChecked<UPCGDynamicMeshData>(Data);
-	UPCGComponent* SourcePCGComponent = Context->SourceComponent.Get();
+	UPCGComponent* SourcePCGComponent = Cast<UPCGComponent>(Context->ExecutionSource.Get());
 	if (!DynMeshData || !SourcePCGComponent)
 	{
 		return;

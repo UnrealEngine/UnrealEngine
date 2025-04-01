@@ -279,9 +279,9 @@ void FPCGEditor::SetStackBeingInspected(const FPCGStack& FullStack)
 
 	if (NewComponent && NewComponent != LastComponent)
 	{
-		if (LastComponent && LastComponent->IsInspecting())
+		if (LastComponent && LastComponent->GetExecutionState().GetInspection().IsInspecting())
 		{
-			LastComponent->DisableInspection();
+			LastComponent->GetExecutionState().GetInspection().DisableInspection();
 		}
 
 		LastValidPCGComponentBeingInspected = NewComponent;
@@ -342,12 +342,12 @@ void FPCGEditor::UpdateAfterInspectedStackChanged()
 		// Implementation note: if we're inspecting and have not pre-run the graph, then it probably makes sense to enable inspection by default. 
 		// TODO This could be selected with a cvar though.
 		const bool bHasBeenGeneratedThisSession = Component->bGenerated && Component->WasGeneratedThisSession();
-		const bool bWasInspecting = Component->IsInspecting();
+		const bool bWasInspecting = Component->GetExecutionState().GetInspection().IsInspecting();
 		const bool bNeedsInspection = Algo::AnyOf(AttributesWidgets, [](const TSharedPtr<SPCGEditorGraphAttributeListView>& ALV) { return ALV->GetNodeBeingInspected() != nullptr; });
 
 		if (!bHasBeenGeneratedThisSession || (bNeedsInspection && !bWasInspecting))
 		{
-			Component->EnableInspection();
+			Component->GetExecutionState().GetInspection().EnableInspection();
 			UpdateDebugAfterComponentSelection(Component, Component, true);
 		}
 	}
@@ -2769,17 +2769,17 @@ void FPCGEditor::OnClose()
 
 	if (PCGComponentBeingInspected.IsValid())
 	{
-		if (PCGComponentBeingInspected->IsInspecting())
+		if (PCGComponentBeingInspected->GetExecutionState().GetInspection().IsInspecting())
 		{
-			PCGComponentBeingInspected->DisableInspection();
+			PCGComponentBeingInspected->GetExecutionState().GetInspection().DisableInspection();
 		}
 	}
 
 	if (LastValidPCGComponentBeingInspected.IsValid())
 	{
-		if (LastValidPCGComponentBeingInspected->IsInspecting())
+		if (LastValidPCGComponentBeingInspected->GetExecutionState().GetInspection().IsInspecting())
 		{
-			LastValidPCGComponentBeingInspected->DisableInspection();
+			LastValidPCGComponentBeingInspected->GetExecutionState().GetInspection().DisableInspection();
 		}
 	}
 

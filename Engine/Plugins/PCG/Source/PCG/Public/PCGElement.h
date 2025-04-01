@@ -2,14 +2,16 @@
 
 #pragma once
 
+#include "PCGData.h"
+
 #include "Logging/LogVerbosity.h"
 #include "Templates/SharedPointer.h"
-#include "UObject/WeakObjectPtrTemplates.h"
+#include "UObject/WeakInterfacePtr.h"
 
+class IPCGGraphExecutionSource;
 class UPCGSettingsInterface;
 struct FPCGContext;
 struct FPCGCrc;
-struct FPCGDataCollection;
 
 class IPCGElement;
 class IPCGGraphCache;
@@ -42,7 +44,7 @@ namespace EPCGElementLogMode
 	UE_LOG(LogPCG, \
 		Verbosity, \
 		TEXT("[%s - %s]: %s"), \
-		(CustomContext) ? *((CustomContext)->GetComponentName()) : TEXT("UnknownComponent"), \
+		(CustomContext) ? *((CustomContext)->GetExecutionSourceName()) : TEXT("UnknownSource"), \
 		(CustomContext) ? *((CustomContext)->GetTaskName()) : TEXT("UnknownTask"), \
 		*Message.ToString())
 
@@ -91,6 +93,39 @@ namespace PCGElementHelpers
 };
 
 /**
+ * Struct containing params to initialize IPCGElement
+ */
+struct FPCGInitializeElementParams
+{
+	FPCGInitializeElementParams(const FPCGDataCollection* InInputData, TWeakInterfacePtr<IPCGGraphExecutionSource> InExecutionSource, const UPCGNode* InNode)
+		: InputData(InInputData)
+		, ExecutionSource(InExecutionSource)
+		, Node(InNode)
+	{
+		check(InputData);
+	}
+	
+	const FPCGDataCollection* InputData;
+	TWeakInterfacePtr<IPCGGraphExecutionSource> ExecutionSource;
+	const UPCGNode* Node;
+};
+
+struct FPCGGetDependenciesCrcParams
+{
+	FPCGGetDependenciesCrcParams(const FPCGDataCollection* InInputData, const UPCGSettings* InSettings, IPCGGraphExecutionSource* InExecutionSource)
+		: InputData(InInputData)
+		, Settings(InSettings)
+		, ExecutionSource(InExecutionSource)
+	{
+		check(InputData);
+	}
+
+	const FPCGDataCollection* InputData;
+	const UPCGSettings* Settings;
+	IPCGGraphExecutionSource* ExecutionSource;
+};
+
+/**
 * Base class for the processing bit of a PCG node/settings
 */
 class PCG_API IPCGElement
@@ -99,6 +134,9 @@ public:
 	virtual ~IPCGElement() = default;
 
 	/** Creates a custom context object paired to this element */
+	virtual FPCGContext* Initialize(const FPCGInitializeElementParams& InParams);
+
+	UE_DEPRECATED(5.6, "Use/Implement version with FPCGInitializeElementParams parameter instead")
 	virtual FPCGContext* Initialize(const FPCGDataCollection& InputData, TWeakObjectPtr<UPCGComponent> SourceComponent, const UPCGNode* Node);
 
 	/** Returns true if the element, in its current phase can be executed only from the main thread */
@@ -121,10 +159,13 @@ public:
 	 * external data) changes then this value should change. For some elements it is inefficient or not possible to output a Crc here. These can return an invalid
 	 * Crc and the Crc can either be computed during execution, or afterwards based on output data.
 	 */
+	virtual void GetDependenciesCrc(const FPCGGetDependenciesCrcParams& InParams, FPCGCrc& OutCrc) const;
+
+	UE_DEPRECATED(5.6, "Use/Implement version with FPCGGetDependenciesCrcParams parameter instead")
 	virtual void GetDependenciesCrc(const FPCGDataCollection& InInput, const UPCGSettings* InSettings, UPCGComponent* InComponent, FPCGCrc& OutCrc) const;
 
 	/** Gather input data (pre-context creation) and tries to retrieve matching data from the cache if the element is cacheable. */
-	EPCGCachingStatus RetrieveResultsFromCache(IPCGGraphCache* Cache, const UPCGNode* Node, const FPCGDataCollection& Input, UPCGComponent* Component, FPCGDataCollection& Output, FPCGCrc* OutCrc = nullptr) const;
+	EPCGCachingStatus RetrieveResultsFromCache(IPCGGraphCache* Cache, const UPCGNode* Node, const FPCGDataCollection& Input, IPCGGraphExecutionSource* ExecutionSource, FPCGDataCollection& Output, FPCGCrc* OutCrc = nullptr) const;
 
 	/** Public function that executes the element on the appropriately created context.
 	* The caller should call the Execute function until it returns true.

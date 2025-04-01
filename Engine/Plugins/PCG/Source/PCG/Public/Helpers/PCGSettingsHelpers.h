@@ -84,10 +84,10 @@ namespace PCGSettingsHelpers
 		const UPCGSpatialData* BoundingShape = Context->InputData.GetSpatialUnionOfInputsByPin(Context, BoundingShapeLabel, bOutUnionWasCreated);
 
 		// Fallback to getting bounds from actor
-		if (!BoundingShape && Context->SourceComponent.IsValid())
+		if (!BoundingShape && Context->ExecutionSource.IsValid())
 		{
 			check(bOutUnionWasCreated == false);
-			BoundingShape = Cast<UPCGSpatialData>(Context->SourceComponent->GetActorPCGData());
+			BoundingShape = Cast<UPCGSpatialData>(Context->ExecutionSource->GetExecutionState().GetSelfData());
 		}
 
 		return BoundingShape;

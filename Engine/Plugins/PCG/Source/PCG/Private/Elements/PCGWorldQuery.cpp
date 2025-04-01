@@ -95,14 +95,14 @@ bool FPCGWorldVolumetricQueryElement::ExecuteInternal(FPCGContext* Context) cons
 	
 	// TODO: Add params pin + Apply param data overrides
 
-	check(Context->SourceComponent.IsValid());
-	UWorld* World = Context->SourceComponent->GetWorld();
+	check(Context->ExecutionSource.IsValid());
+	UWorld* World = Context->ExecutionSource->GetExecutionState().GetWorld();
 
 	UPCGWorldVolumetricData* Data = FPCGContext::NewObject_AnyThread<UPCGWorldVolumetricData>(Context);
 	Data->Initialize(World);
 	Data->QueryParams = QueryParams;
 	Data->QueryParams.Initialize();
-	Data->OriginatingComponent = Context->SourceComponent;
+	Data->OriginatingComponent = Cast<UPCGComponent>(Context->ExecutionSource.Get());
 
 	PCGWorldQuery::ExtractActorFiltersIfNeeded(Settings->QueryParams, Context, Data);
 
@@ -177,7 +177,7 @@ bool FPCGWorldRayHitQueryElement::ExecuteInternal(FPCGContext* Context) const
 	// TODO: Might want to revisit this for 3D partitioning. The reasoning here is that ray origin should be the same
 	// if we are partitioned or non-partitioned. But with 3D partitioning we might want something different.
 	// Since it is not yet widely used, we'll stick with same behavior for all cases.
-	UPCGComponent* SourceComponent = Context->SourceComponent.Get();
+	UPCGComponent* SourceComponent = Cast<UPCGComponent>(Context->ExecutionSource.Get());
 	UPCGComponent* OriginalComponent = SourceComponent ? SourceComponent->GetOriginalComponent() : nullptr;
 	AActor* Owner = OriginalComponent ? OriginalComponent->GetOwner() : nullptr;
 	FTransform Transform = Owner ? Owner->GetTransform() : FTransform::Identity;
@@ -210,13 +210,13 @@ bool FPCGWorldRayHitQueryElement::ExecuteInternal(FPCGContext* Context) const
 		}
 	}
 
-	check(Context->SourceComponent.IsValid());
-	UWorld* World = Context->SourceComponent->GetWorld();
+	check(SourceComponent);
+	UWorld* World = SourceComponent->GetWorld();
 
 	UPCGWorldRayHitData* Data = FPCGContext::NewObject_AnyThread<UPCGWorldRayHitData>(Context);
 	Data->QueryParams = QueryParams;
 	Data->QueryParams.Initialize();
-	Data->OriginatingComponent = Context->SourceComponent;
+	Data->OriginatingComponent = SourceComponent;
 	Data->CollisionShape = Settings->CollisionShape;
 	Data->Initialize(World, Transform, /*InBounds=*/FBox(EForceInit::ForceInit), LocalBounds);
 
@@ -239,14 +239,14 @@ bool FPCGWorldRayHitQueryElement::ExecuteInternal(FPCGContext* Context) const
 
 			if (Data->Bounds.IsValid)
 			{
-				BoundsCheck = [Data, Component=Context->SourceComponent.Get()](const AActor* OtherActor) -> bool
+				BoundsCheck = [Data, SourceComponent](const AActor* OtherActor) -> bool
 				{
-					const FBox OtherActorBounds = OtherActor ? PCGHelpers::GetGridBounds(OtherActor, Component) : FBox(EForceInit::ForceInit);
+					const FBox OtherActorBounds = OtherActor ? PCGHelpers::GetGridBounds(OtherActor, SourceComponent) : FBox(EForceInit::ForceInit);
 					return OtherActorBounds.Intersect(Data->Bounds);
 				};
 			}
 
-			TArray<AActor*> LandscapeActors = PCGActorSelector::FindActors(ActorSelector, Context->SourceComponent.Get(), BoundsCheck, SelfIgnoreCheck);
+			TArray<AActor*> LandscapeActors = PCGActorSelector::FindActors(ActorSelector, SourceComponent, BoundsCheck, SelfIgnoreCheck);
 			for (AActor* Landscape : LandscapeActors)
 			{
 				if (ALandscapeProxy* LandscapeProxy = Cast<ALandscapeProxy>(Landscape))

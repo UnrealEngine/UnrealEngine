@@ -103,18 +103,18 @@ void UPCGCustomComputeKernelDataProvider::Initialize(const UComputeDataInterface
 	const UPCGCustomKernelDataInterface* DataInterface = CastChecked<UPCGCustomKernelDataInterface>(InDataInterface);
 
 	UPCGDataBinding* Binding = CastChecked<UPCGDataBinding>(InBinding);
-	const UPCGComponent* SourceComponent = Binding->GetSourceComponent().Get();
-	check(SourceComponent);
+	const IPCGGraphExecutionSource* ExecutionSource = Binding->GetExecutionSource();
+	check(ExecutionSource);
 	check(DataInterface->Settings);
 	check(DataInterface->Kernel);
 
 	Kernel = DataInterface->Kernel;
 	ThreadCountMultiplier = DataInterface->Kernel->GetThreadCountMultiplier();
-	Seed = static_cast<uint32>(DataInterface->Settings->GetSeed(SourceComponent));
+	Seed = static_cast<uint32>(DataInterface->Settings->GetSeed(ExecutionSource));
 	SeedSettings = static_cast<uint32>(DataInterface->Settings->Seed);
-	SeedComponent = static_cast<uint32>(SourceComponent->Seed);
+	SeedComponent = static_cast<uint32>(ExecutionSource->GetExecutionState().GetSeed());
 
-	SourceComponentBounds = SourceComponent->GetGridBounds();
+	SourceComponentBounds = ExecutionSource->GetExecutionState().GetBounds();
 }
 
 bool UPCGCustomComputeKernelDataProvider::PrepareForExecute_GameThread(UPCGDataBinding* InBinding)

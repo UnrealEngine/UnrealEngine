@@ -247,7 +247,7 @@ void IPCGElement::PreExecute(FPCGContext* Context) const
 	check(Context);
 	// Check for early outs (task cancelled + node disabled)
 	// Early out to stop execution
-	if (Context->InputData.bCancelExecution || (!Context->SourceComponent.IsExplicitlyNull() && !Context->SourceComponent.IsValid()))
+	if (Context->InputData.bCancelExecution || (!Context->ExecutionSource.GetWeakObjectPtr().IsExplicitlyNull() && !Context->ExecutionSource.IsValid()))
 	{
 		Context->OutputData.bCancelExecution = true;
 
@@ -346,8 +346,8 @@ void IPCGElement::PreExecutePrimaryLoopElement(FPCGContext* Context, const UPCGS
 		SubCollection.TaggedData.Sort([](const FPCGTaggedData& A, const FPCGTaggedData& B) { return A.OriginalIndex < B.OriginalIndex; });
 		SubCollection.ComputeCrcs(bShouldComputeFullOutputDataCrc);
 
-		FPCGGetFromCacheParams CacheParams = { .Node = Context->Node, .Element = this, .Component = Context->SourceComponent.Get() };
-		GetDependenciesCrc(SubCollection, Settings, Context->SourceComponent.Get(), CacheParams.Crc);
+		FPCGGetFromCacheParams CacheParams = { .Node = Context->Node, .Element = this, .ExecutionSource = Context->ExecutionSource.Get() };
+		GetDependenciesCrc(FPCGGetDependenciesCrcParams(&SubCollection, Settings, Context->ExecutionSource.Get()), CacheParams.Crc);
 
 		FPCGDataCollection SubCollectionOutput;
 		if(Context->GetFromCache(CacheParams, SubCollectionOutput))
@@ -583,10 +583,10 @@ void IPCGElement::PostExecute(FPCGContext* Context) const
 	
 #if WITH_EDITOR
 	// Register the element to the component indicating the element has run and can have dynamic tracked keys.
-	if (Settings && Settings->CanDynamicallyTrackKeys() && Context->SourceComponent.IsValid())
+	if (Settings && Settings->CanDynamicallyTrackKeys() && Context->ExecutionSource.IsValid())
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(IPCGElement::PostExecute::RegisterDynamicTracking);
-		Context->SourceComponent->RegisterDynamicTracking(Settings, {});
+		Context->ExecutionSource->GetExecutionState().RegisterDynamicTracking(Settings, {});
 	}
 #endif // WITH_EDITOR
 
@@ -652,7 +652,7 @@ void IPCGElement::PostExecutePrimaryLoopElement(FPCGContext* Context, const UPCG
 				SubCollection.ComputeCrcs(bShouldComputeFullOutputDataCrc);
 
 				FPCGCrc DependenciesCrc;
-				GetDependenciesCrc(SubCollection, Settings, Context->SourceComponent.Get(), DependenciesCrc);
+				GetDependenciesCrc(FPCGGetDependenciesCrcParams(&SubCollection, Settings, Context->ExecutionSource.Get()), DependenciesCrc);
 
 				SubCollectionOutput.ComputeCrcs(bShouldComputeFullOutputDataCrc);
 
@@ -818,8 +818,9 @@ bool IPCGElement::DebugDisplay(FPCGContext* Context) const
 
 	// If the graph is not being inspected, or the current component is being inspected, then we know we should display
 	// debug, if not then we do further checks.
-	UPCGGraph* Graph = Context->SourceComponent.Get() ? Context->SourceComponent->GetGraph() : nullptr;
-	if (Graph && Graph->IsInspecting() && !Context->SourceComponent->IsInspecting() && Graph->DebugFlagAppliesToIndividualComponents())
+	UPCGComponent* SourceComponent = Cast<UPCGComponent>(Context->ExecutionSource.Get());
+	UPCGGraph* Graph = SourceComponent ? SourceComponent->GetGraph() : nullptr;
+	if (Graph && Graph->IsInspecting() && !SourceComponent->GetExecutionState().GetInspection().IsInspecting() && Graph->DebugFlagAppliesToIndividualComponents())
 	{
 		// If we're no doing HiGen, or if the current component is not a local component (and therefore will not have children),
 		// then do not display debug.
@@ -830,14 +831,14 @@ bool IPCGElement::DebugDisplay(FPCGContext* Context) const
 
 		// If a child of this component is being inspected (a local component on smaller grid and overlapping) then we still show debug,
 		// because this data is available to that child for use.
-		if (UPCGSubsystem* Subsystem = UPCGSubsystem::GetInstance(Context->SourceComponent->GetWorld()))
+		if (UPCGSubsystem* Subsystem = UPCGSubsystem::GetInstance(SourceComponent->GetExecutionState().GetWorld()))
 		{
-			const uint32 ThisGenerationGridSize = Context->SourceComponent->GetGenerationGridSize();
+			const uint32 ThisGenerationGridSize = SourceComponent->GetGenerationGridSize();
 
 			bool bFoundInspectedChildComponent = false;
-			Subsystem->ForAllOverlappingComponentsInHierarchy(Context->SourceComponent.Get(), [ThisGenerationGridSize, &bFoundInspectedChildComponent](UPCGComponent* InLocalComponent)
+			Subsystem->ForAllOverlappingComponentsInHierarchy(SourceComponent, [ThisGenerationGridSize, &bFoundInspectedChildComponent](UPCGComponent* InLocalComponent)
 			{
-				if (InLocalComponent->GetGenerationGridSize() < ThisGenerationGridSize && InLocalComponent->IsInspecting())
+				if (InLocalComponent->GetGenerationGridSize() < ThisGenerationGridSize && InLocalComponent->GetExecutionState().GetInspection().IsInspecting())
 				{
 					bFoundInspectedChildComponent = true;
 				}
@@ -1013,10 +1014,30 @@ void IPCGElement::CleanupAndValidateOutput(FPCGContext* Context) const
 
 FPCGContext* IPCGElement::Initialize(const FPCGDataCollection& InputData, TWeakObjectPtr<UPCGComponent> SourceComponent, const UPCGNode* Node)
 {
-	FPCGContext* Context = CreateContext();
-	Context->InputData = InputData;
-	Context->SourceComponent = SourceComponent;
-	Context->Node = Node;
+	return nullptr;
+}
+
+FPCGContext* IPCGElement::Initialize(const FPCGInitializeElementParams& InParams)
+{
+	check(InParams.InputData);
+	// For backward compatibility (call the old signature)
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FPCGContext* Context = Initialize(*InParams.InputData, Cast<UPCGComponent>(InParams.ExecutionSource.GetObject()), InParams.Node);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	
+	if (!Context)
+	{
+		Context = CreateContext();
+		Context->InitFromParams(InParams);
+	}
+	else
+	{
+		Context->ExecutionSource = InParams.ExecutionSource;
+
+		const UPCGSettings* Settings = InParams.Node ? InParams.Node->GetSettings() : nullptr;
+		const FString SettingsName = Settings ? Settings->GetName() : TEXT("Unknown");
+		UE_LOG(LogPCG, Warning, TEXT("This node '%s' implements a deprecated version of Initialize. Please implement version with FPCGInitializeElementParams parameter."), *SettingsName);
+	}
 
 	return Context;
 }
@@ -1052,35 +1073,55 @@ bool IPCGElement::ShouldVerifyIfOutputsAreUsedMultipleTimes(const UPCGSettings* 
 
 void IPCGElement::GetDependenciesCrc(const FPCGDataCollection& InInput, const UPCGSettings* InSettings, UPCGComponent* InComponent, FPCGCrc& OutCrc) const
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("IPCGElement::GetDependenciesCrc (%s)"), InSettings ? *InSettings->GetFName().ToString() : TEXT("")));
-
-	// Start from a random prime.
-	FPCGCrc Crc(1000003);
-
-	// The cached data CRCs are computed in FPCGGraphExecutor::BuildTaskInput and incorporate data CRC, tags, output pin label and input pin label.
-	for (const FPCGCrc& DataCrc : InInput.DataCrcs)
-	{
-		Crc.Combine(DataCrc);
-	}
-
-	if (InSettings)
-	{
-		FPCGCrc SettingsCrc = InSettings->GetSettingsCrc();
-		if (ensure(SettingsCrc.IsValid()))
-		{
-			Crc.Combine(SettingsCrc);
-		}
-	}
-
-	if (InComponent && (!InSettings || InSettings->UseSeed()))
-	{
-		Crc.Combine(InComponent->Seed);
-	}
-
-	OutCrc = Crc;
+	// do nothing
 }
 
-EPCGCachingStatus IPCGElement::RetrieveResultsFromCache(IPCGGraphCache* Cache, const UPCGNode* Node, const FPCGDataCollection& Input, UPCGComponent* Component, FPCGDataCollection& Output, FPCGCrc* OutCrc) const
+void IPCGElement::GetDependenciesCrc(const FPCGGetDependenciesCrcParams& InParams, FPCGCrc& OutCrc) const
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("IPCGElement::GetDependenciesCrc (%s)"), InParams.Settings ? *InParams.Settings->GetName() : TEXT("")));
+	
+	check(InParams.InputData);
+	FPCGCrc CopyCrc(OutCrc);
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	GetDependenciesCrc(*InParams.InputData, InParams.Settings, Cast<UPCGComponent>(InParams.ExecutionSource), OutCrc);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	// Call to deprecated method didn't yield a different Crc so we calculate it here
+	if (!OutCrc.IsValid() || CopyCrc == OutCrc)
+	{
+		// Start from a random prime.
+		FPCGCrc Crc(1000003);
+
+		// The cached data CRCs are computed in FPCGGraphExecutor::BuildTaskInput and incorporate data CRC, tags, output pin label and input pin label.
+		for (const FPCGCrc& DataCrc : InParams.InputData->DataCrcs)
+		{
+			Crc.Combine(DataCrc);
+		}
+
+		if (InParams.Settings)
+		{
+			FPCGCrc SettingsCrc = InParams.Settings->GetSettingsCrc();
+			if (ensure(SettingsCrc.IsValid()))
+			{
+				Crc.Combine(SettingsCrc);
+			}
+		}
+
+		if (InParams.ExecutionSource && (!InParams.Settings || InParams.Settings->UseSeed()))
+		{
+			Crc.Combine(InParams.ExecutionSource->GetExecutionState().GetSeed());
+		}
+
+		OutCrc = Crc;
+	}
+	else
+	{
+		const FString SettingsName = InParams.Settings ? InParams.Settings->GetName() : TEXT("Unknown");
+		UE_LOG(LogPCG, Warning, TEXT("This node '%s' implements a deprecated version of GetDependenciesCrc. Please implement version with FPCGGetDependenciesCrcParams parameter."), *SettingsName);
+	}
+}
+
+EPCGCachingStatus IPCGElement::RetrieveResultsFromCache(IPCGGraphCache* Cache, const UPCGNode* Node, const FPCGDataCollection& Input, IPCGGraphExecutionSource* ExecutionSource, FPCGDataCollection& Output, FPCGCrc* OutCrc) const
 {
 	if (!Cache)
 	{
@@ -1091,11 +1132,11 @@ EPCGCachingStatus IPCGElement::RetrieveResultsFromCache(IPCGGraphCache* Cache, c
 	const UPCGSettings* Settings = SettingsInterface ? SettingsInterface->GetSettings() : nullptr;
 	const bool bCacheable = IsCacheableInstance(SettingsInterface);
 
-	FPCGGetFromCacheParams Params = { .Node = Node, .Element = this, .Component = Component };
+	FPCGGetFromCacheParams Params = { .Node = Node, .Element = this, .ExecutionSource = ExecutionSource };
 
 	if (Settings && bCacheable)
 	{
-		GetDependenciesCrc(Input, Settings, Component, Params.Crc);
+		GetDependenciesCrc(FPCGGetDependenciesCrcParams(&Input, Settings, ExecutionSource), Params.Crc);
 
 		if (OutCrc)
 		{

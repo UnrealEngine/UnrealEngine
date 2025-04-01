@@ -84,7 +84,7 @@ namespace PCGEditorGraphNodeBase
 			if (!Settings || !Settings->IsA<UPCGRerouteSettings>())
 			{
 				// Task will be displayed as active if it was executed.
-				return InComponentBeingDebugged->WasNodeExecuted(PCGNode, *InStackBeingInspected);
+				return InComponentBeingDebugged->GetExecutionState().GetInspection().WasNodeExecuted(PCGNode, *InStackBeingInspected);
 			}
 			else
 			{

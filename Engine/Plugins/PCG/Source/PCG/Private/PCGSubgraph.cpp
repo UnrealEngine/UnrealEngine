@@ -613,13 +613,10 @@ void FPCGSubgraphContext::AddExtraStructReferencedObjects(FReferenceCollector& C
 	Collector.AddReferencedObjects(ReferencedObjects);
 }
 
-FPCGContext* FPCGSubgraphElement::Initialize(const FPCGDataCollection& InputData, TWeakObjectPtr<UPCGComponent> SourceComponent, const UPCGNode* Node)
+FPCGContext* FPCGSubgraphElement::Initialize(const FPCGInitializeElementParams& InParams)
 {
 	FPCGSubgraphContext* Context = new FPCGSubgraphContext();
-	Context->InputData = InputData;
-	Context->SourceComponent = SourceComponent;
-	Context->Node = Node;
-
+	Context->InitFromParams(InParams);
 	Context->InitializeUserParametersStruct();
 
 	return Context;
@@ -745,10 +742,10 @@ bool FPCGSubgraphElement::ExecuteInternal(FPCGContext* InContext) const
 		{
 			bIsRecursive = (bIsDynamic && Context->Stack->HasObject(Subgraph)) || Subgraph->Contains(Context->Stack->GetGraphForCurrentFrame());
 		}
-		else if(Context->SourceComponent.Get())
+		else if(Context->ExecutionSource.Get())
 		{
-			const UPCGGraph* CurrentComponentGraph = Context->SourceComponent->GetGraph();
-			bIsRecursive = (Subgraph == CurrentComponentGraph || Subgraph->Contains(CurrentComponentGraph));
+			const UPCGGraph* CurrentSourceGraph = Context->ExecutionSource->GetExecutionState().GetGraph();
+			bIsRecursive = (Subgraph == CurrentSourceGraph || Subgraph->Contains(CurrentSourceGraph));
 		}
 	}
 
@@ -784,7 +781,7 @@ bool FPCGSubgraphElement::ExecuteInternal(FPCGContext* InContext) const
 				// Higen is not allowed in dynamic subgraphs, entire subgraph is executed on the same grid as this subgraph node.
 				FPCGTaskId SubgraphTaskId = Context->ScheduleGraph(FPCGScheduleGraphParams(
 					Subgraph,
-					Context->SourceComponent.Get(),
+					Context->ExecutionSource.Get(),
 					MakeShared<FPCGInputForwardingElement>(PreSubgraphInputData),
 					MakeShared<FPCGInputForwardingElement>(SubgraphInputData),
 					/*Dependencies=*/{},
@@ -824,7 +821,7 @@ bool FPCGSubgraphElement::ExecuteInternal(FPCGContext* InContext) const
 									ContextPtr->SubgraphTaskIds.Reset();
 								}
 							},
-							Context->SourceComponent.Get(),
+							Context->ExecutionSource.Get(),
 							Context->SubgraphTaskIds));
 					}
 

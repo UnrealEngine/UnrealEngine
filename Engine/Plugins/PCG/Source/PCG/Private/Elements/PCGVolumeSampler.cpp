@@ -252,10 +252,10 @@ namespace PCGVolumeSamplerHelpers
 				Context->TrackObject(OutState.BoundingShape);
 			}
 
-			if (!OutState.BoundingShape && Context->SourceComponent.IsValid())
+			if (!OutState.BoundingShape && Context->ExecutionSource.IsValid())
 			{
 				// Create a bounding shape from the actor data
-				OutState.BoundingShape = Cast<UPCGSpatialData>(Context->SourceComponent->GetActorPCGData());
+				OutState.BoundingShape = Cast<UPCGSpatialData>(Context->ExecutionSource->GetExecutionState().GetSelfData());
 				bUsedDefaultBoundingShape = true;
 			}
 		}
@@ -441,22 +441,22 @@ bool FPCGVolumeSamplerElement::ExecuteInternal(FPCGContext* Context) const
 	});
 }
 
-void FPCGVolumeSamplerElement::GetDependenciesCrc(const FPCGDataCollection& InInput, const UPCGSettings* InSettings, UPCGComponent* InComponent, FPCGCrc& OutCrc) const
+void FPCGVolumeSamplerElement::GetDependenciesCrc(const FPCGGetDependenciesCrcParams& InParams, FPCGCrc& OutCrc) const
 {
 	FPCGCrc Crc;
-	IPCGElement::GetDependenciesCrc(InInput, InSettings, InComponent, Crc);
+	IPCGElement::GetDependenciesCrc(InParams, Crc);
 
-	if (const UPCGVolumeSamplerSettings* Settings = Cast<UPCGVolumeSamplerSettings>(InSettings))
+	if (const UPCGVolumeSamplerSettings* Settings = Cast<UPCGVolumeSamplerSettings>(InParams.Settings))
 	{
 		bool bUnbounded;
-		PCGSettingsHelpers::GetOverrideValue(InInput, Settings, GET_MEMBER_NAME_CHECKED(UPCGVolumeSamplerSettings, bUnbounded), Settings->bUnbounded, bUnbounded);
-		const bool bBoundsConnected = InInput.GetInputsByPin(PCGVolumeSamplerConstants::BoundingShapeLabel).Num() > 0;
+		PCGSettingsHelpers::GetOverrideValue(*InParams.InputData, Settings, GET_MEMBER_NAME_CHECKED(UPCGVolumeSamplerSettings, bUnbounded), Settings->bUnbounded, bUnbounded);
+		const bool bBoundsConnected = InParams.InputData->GetInputsByPin(PCGVolumeSamplerConstants::BoundingShapeLabel).Num() > 0;
 
 		// If we're operating in bounded mode and there is no bounding shape connected then we'll use actor bounds, and therefore take
 		// dependency on actor data.
-		if (!bUnbounded && !bBoundsConnected && InComponent)
+		if (!bUnbounded && !bBoundsConnected && InParams.ExecutionSource)
 		{
-			if (const UPCGData* Data = InComponent->GetActorPCGData())
+			if (const UPCGData* Data = InParams.ExecutionSource->GetExecutionState().GetSelfData())
 			{
 				Crc.Combine(Data->GetOrComputeCrc(/*bFullDataCrc=*/false));
 			}

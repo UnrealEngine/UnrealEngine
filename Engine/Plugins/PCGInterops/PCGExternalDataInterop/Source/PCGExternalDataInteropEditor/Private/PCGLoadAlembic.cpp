@@ -2,6 +2,7 @@
 
 #include "PCGLoadAlembic.h"
 #include "PCGAssetExporterUtils.h"
+#include "PCGGraphExecutionStateInterface.h"
 #include "PCGModule.h"
 
 #include "Elements/PCGLoadAlembicElement.h"
@@ -64,7 +65,8 @@ void UPCGLoadAlembicFunctionLibrary::LoadAlembicFileToPCGInternal(const FPCGLoad
 	Settings->AttributeMapping = InSettings.AttributeMapping;
 
 	FPCGLoadAlembicElement Element;
-	FPCGContext* Context = Element.Initialize(FPCGDataCollection(), TWeakObjectPtr<UPCGComponent>(), nullptr);
+	FPCGDataCollection InputData;
+	FPCGContext* Context = Element.Initialize(FPCGInitializeElementParams(&InputData, nullptr, nullptr));
 	Context->AsyncState.NumAvailableTasks = 1; // TODO : change this
 	FPCGTaggedData& DataSettings = Context->InputData.TaggedData.Emplace_GetRef();
 	DataSettings.Data = Settings;

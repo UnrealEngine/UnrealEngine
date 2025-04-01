@@ -16,6 +16,7 @@ class AActor;
 class APCGWorldActor;
 class ALandscape;
 class ALandscapeProxy;
+class IPCGGraphExecutionSource;
 class UPCGComponent;
 class UPCGGraph;
 class UPCGMetadata;
@@ -36,8 +37,8 @@ namespace PCGHelpers
 	PCG_API int ComputeSeed(int A, int B);
 	PCG_API int ComputeSeed(int A, int B, int C);
 	PCG_API int ComputeSeedFromPosition(const FVector& InPosition);
-	PCG_API FRandomStream GetRandomStreamFromSeed(int32 Seed, const UPCGSettings* OptionalSettings = nullptr, const UPCGComponent* OptionalComponent = nullptr);
-	PCG_API FRandomStream GetRandomStreamFromTwoSeeds(int32 SeedA, int32 SeedB, const UPCGSettings* OptionalSettings = nullptr, const UPCGComponent* OptionalComponent = nullptr);
+	PCG_API FRandomStream GetRandomStreamFromSeed(int32 Seed, const UPCGSettings* OptionalSettings = nullptr, const IPCGGraphExecutionSource* OptionalExecutionSource = nullptr);
+	PCG_API FRandomStream GetRandomStreamFromTwoSeeds(int32 SeedA, int32 SeedB, const UPCGSettings* OptionalSettings = nullptr, const IPCGGraphExecutionSource* OptionalExecutionSource = nullptr);
 
 	PCG_API bool IsInsideBounds(const FBox& InBox, const FVector& InPosition);
 	PCG_API bool IsInsideBoundsXY(const FBox& InBox, const FVector& InPosition);
@@ -79,6 +80,9 @@ namespace PCGHelpers
 
 	/** If hierarchical generation is enabled, returns all relevant grid sizes for the graph, otherwise returns partition grid size from world actor. */
 	PCG_API bool GetGenerationGridSizes(const UPCGGraph* InGraph, const APCGWorldActor* InWorldActor, PCGHiGenGrid::FSizeArray& OutGridSizes, bool& bOutHasUnbounded);
+
+	PCG_API int32 GetGenerationGridSize(const IPCGGraphExecutionSource* InExecutionSource);
+	PCG_API bool IsRuntimeGeneration(const IPCGGraphExecutionSource* InExecutionSource);
 
 #if WITH_EDITOR
 	PCG_API void GetGeneratedActorsFolderPath(const AActor* InTargetActor, FString& OutFolderPath);

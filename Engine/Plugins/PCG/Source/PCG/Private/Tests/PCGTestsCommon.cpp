@@ -111,7 +111,7 @@ namespace PCGTestsCommon
 	TUniquePtr<FPCGContext> InitializeTestContext(IPCGElement* InElement, const FPCGDataCollection& InputData, UPCGComponent* InSourceComponent, const UPCGNode* InNode)
 	{
 		check(InElement);
-		TUniquePtr<FPCGContext> Context{ InElement->Initialize(InputData, InSourceComponent, InNode) };
+		TUniquePtr<FPCGContext> Context{ InElement->Initialize(FPCGInitializeElementParams(&InputData, InSourceComponent, InNode)) };
 		Context->InitializeSettings();
 		Context->AsyncState.NumAvailableTasks = 1;
 		return Context;

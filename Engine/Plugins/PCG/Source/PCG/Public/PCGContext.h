@@ -4,6 +4,7 @@
 
 #include "PCGData.h"
 #include "PCGNode.h" // IWYU pragma: keep
+#include "PCGGraphExecutionStateInterface.h"
 #include "Helpers/PCGAsyncState.h"
 #include "Utils/PCGExtraCapture.h"
 
@@ -19,6 +20,7 @@ class UPCGGraphInterface;
 class UPCGSettingsInterface;
 class UPCGSpatialData;
 struct FPCGGetFromCacheParams;
+struct FPCGInitializeElementParams;
 struct FPCGSettingsOverridableParam;
 struct FPCGStack;
 struct FPCGStoreInCacheParams;
@@ -79,10 +81,25 @@ struct PCG_API FPCGContext
 	friend struct FPCGGraphActiveTask;
 	friend struct FPCGGraphTask;
 
+	// Note: We need to explicitly disable warnings on these constructors/operators for clang to be happy with deprecated variables
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FPCGContext() = default;
+	FPCGContext(const FPCGContext&) = default;
+	FPCGContext(FPCGContext&&) = default;
+	FPCGContext& operator=(const FPCGContext&) = default;
+	FPCGContext& operator=(FPCGContext&&) = default;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 	virtual ~FPCGContext();
+
+	void InitFromParams(const FPCGInitializeElementParams& InParams);
 
 	FPCGDataCollection InputData;
 	FPCGDataCollection OutputData;
+
+	TWeakInterfacePtr<IPCGGraphExecutionSource> ExecutionSource = nullptr;
+
+	UE_DEPRECATED(5.6, "Use ExecutionSource instead")
 	TWeakObjectPtr<UPCGComponent> SourceComponent = nullptr;
 
 	/** Used to track when data transformations (such as CPU readback) occurred on the input data collection as part of the element prepare data. */
@@ -148,7 +165,12 @@ struct PCG_API FPCGContext
 	FPCGTaskId GetGraphExecutionTaskId() const;
 
 	FString GetTaskName() const;
+
+	UE_DEPRECATED(5.6, "Use GetExecutionSourceName() instead")
 	FString GetComponentName() const;
+
+	FString GetExecutionSourceName() const;
+
 	bool ShouldStop() const { return AsyncState.ShouldStop(); }
 
 	AActor* GetTargetActor(const UPCGSpatialData* InSpatialData) const;

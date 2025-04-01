@@ -37,7 +37,7 @@ bool FPCGDebugElement::ExecuteInternal(FPCGContext* Context) const
 
 #if WITH_EDITOR
 	// Early validation: if we don't have a valid PCG component, we're not going to add the debug display info.
-	if (!Context->SourceComponent.IsValid())
+	if (!Context->ExecutionSource.IsValid())
 	{
 		return true;
 	}

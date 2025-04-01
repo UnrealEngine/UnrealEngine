@@ -4,17 +4,18 @@
 
 #if WITH_EDITOR
 
-#include "PCGComponent.h"
 #include "PCGContext.h"
+#include "PCGGraphExecutionStateInterface.h"
+#include "PCGSettings.h"
 
 void FPCGDynamicTrackingHelper::EnableAndInitialize(const FPCGContext* InContext, int32 OptionalNumElements)
 {
-	if (InContext && InContext->SourceComponent.IsValid())
+	if (InContext && InContext->ExecutionSource.IsValid())
 	{
 		const UPCGSettings* Settings = InContext->GetOriginalSettings<UPCGSettings>();
 		if (Settings && Settings->CanDynamicallyTrackKeys())
 		{
-			CachedComponent = InContext->SourceComponent;
+			CachedExecutionSource = InContext->ExecutionSource;
 			bDynamicallyTracked = true;
 			DynamicallyTrackedKeysAndCulling.Reserve(OptionalNumElements);
 		}
@@ -31,11 +32,11 @@ void FPCGDynamicTrackingHelper::AddToTracking(FPCGSelectionKey&& InKey, bool bIs
 
 void FPCGDynamicTrackingHelper::Finalize(const FPCGContext* InContext)
 {
-	if (InContext && bDynamicallyTracked && CachedComponent == InContext->SourceComponent)
+	if (InContext && bDynamicallyTracked && CachedExecutionSource == InContext->ExecutionSource)
 	{
-		if (UPCGComponent* SourceComponent = CachedComponent.Get())
+		if (IPCGGraphExecutionSource* ExecutionSource = CachedExecutionSource.Get())
 		{
-			SourceComponent->RegisterDynamicTracking(InContext->GetOriginalSettings<UPCGSettings>(), DynamicallyTrackedKeysAndCulling);
+			ExecutionSource->GetExecutionState().RegisterDynamicTracking(InContext->GetOriginalSettings<UPCGSettings>(), DynamicallyTrackedKeysAndCulling);
 		}
 	}
 }
@@ -44,10 +45,10 @@ void FPCGDynamicTrackingHelper::AddSingleDynamicTrackingKey(FPCGContext* InConte
 {
 	if (InContext)
 	{
-		if (UPCGComponent* SourceComponent = InContext->SourceComponent.Get())
+		if (IPCGGraphExecutionSource* ExecutionSource = InContext->ExecutionSource.Get())
 		{
 			TPair<FPCGSelectionKey, bool> NewPair(std::forward<FPCGSelectionKey>(InKey), bIsCulled);
-			SourceComponent->RegisterDynamicTracking(InContext->GetOriginalSettings<UPCGSettings>(), MakeArrayView(&NewPair, 1));
+			ExecutionSource->GetExecutionState().RegisterDynamicTracking(InContext->GetOriginalSettings<UPCGSettings>(), MakeArrayView(&NewPair, 1));
 		}
 	}
 }

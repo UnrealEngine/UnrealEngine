@@ -6,7 +6,7 @@
 #include "PCGContext.h"
 #include "Data/PCGPointData.h"
 #include "Elements/PCGPointMatchAndSet.h"
-#include "Helpers/PCGBlueprintHelpers.h"
+#include "Helpers/PCGHelpers.h"
 #include "Math/RandomStream.h"
 #include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
 #include "Metadata/Accessors/IPCGAttributeAccessorTpl.h"
@@ -200,7 +200,7 @@ void UPCGMatchAndSetWeightedByCategory::MatchAndSet_Implementation(
 	}
 
 	//TODO: implement async loop?
-	const UPCGComponent* SourceComponent = Context.SourceComponent.Get();
+	const IPCGGraphExecutionSource* ExecutionSource = Context.ExecutionSource.Get();
 	const TArray<FPCGPoint>& InPoints = InPointData->GetPoints();
 
 	TUniquePtr<const IPCGAttributeAccessor> InputAccessor = PCGAttributeAccessorHelpers::CreateConstAccessor(InPointData, InputSource);
@@ -227,7 +227,7 @@ void UPCGMatchAndSetWeightedByCategory::MatchAndSet_Implementation(
 		return;
 	}
 
-	auto GetValueIndex = [this, InSettings, SourceComponent, &InPoints](int32 CategoryIndex, int32 PointIndex) -> int32
+	auto GetValueIndex = [this, InSettings, ExecutionSource, &InPoints](int32 CategoryIndex, int32 PointIndex) -> int32
 	{
 		const FPCGMatchAndSetWeightedByCategoryEntryList& Category = Categories[CategoryIndex];
 		const int32 TotalWeight = Category.GetTotalWeight();
@@ -239,7 +239,7 @@ void UPCGMatchAndSetWeightedByCategory::MatchAndSet_Implementation(
 
 		const FPCGPoint& Point = InPoints[PointIndex];
 
-		FRandomStream RandomSource = UPCGBlueprintHelpers::GetRandomStreamFromPoint(Point, InSettings, SourceComponent);
+		FRandomStream RandomSource = PCGHelpers::GetRandomStreamFromSeed(Point.Seed, InSettings, ExecutionSource);
 		int RandomWeightedPick = RandomSource.RandRange(0, TotalWeight - 1);
 
 		int RandomPick = 0;

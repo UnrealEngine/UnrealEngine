@@ -46,41 +46,41 @@ namespace PCGHelpers
 		return ComputeSeed(static_cast<int>(InPosition.X), static_cast<int>(InPosition.Y), static_cast<int>(InPosition.Z));
 	}
 
-	FRandomStream GetRandomStreamFromSeed(int32 InSeed, const UPCGSettings* OptionalSettings, const UPCGComponent* OptionalComponent)
+	FRandomStream GetRandomStreamFromSeed(int32 InSeed, const UPCGSettings* OptionalSettings, const IPCGGraphExecutionSource* OptionalExecutionSource)
 	{
 		int Seed = InSeed;
 
-		if (OptionalSettings && OptionalComponent)
+		if (OptionalSettings && OptionalExecutionSource)
 		{
-			Seed = PCGHelpers::ComputeSeed(Seed, OptionalSettings->Seed, OptionalComponent->Seed);
+			Seed = PCGHelpers::ComputeSeed(Seed, OptionalSettings->Seed, OptionalExecutionSource->GetExecutionState().GetSeed());
 		}
 		else if (OptionalSettings)
 		{
 			Seed = PCGHelpers::ComputeSeed(Seed, OptionalSettings->Seed);
 		}
-		else if (OptionalComponent)
+		else if (OptionalExecutionSource)
 		{
-			Seed = PCGHelpers::ComputeSeed(Seed, OptionalComponent->Seed);
+			Seed = PCGHelpers::ComputeSeed(Seed, OptionalExecutionSource->GetExecutionState().GetSeed());
 		}
 
 		return FRandomStream(Seed);
 	}
 
-	FRandomStream GetRandomStreamFromTwoSeeds(int32 SeedA, int32 SeedB, const UPCGSettings* OptionalSettings, const UPCGComponent* OptionalComponent)
+	FRandomStream GetRandomStreamFromTwoSeeds(int32 SeedA, int32 SeedB, const UPCGSettings* OptionalSettings, const IPCGGraphExecutionSource* OptionalExecutionSource)
 	{
 		int Seed = PCGHelpers::ComputeSeed(SeedA, SeedB);
 
-		if (OptionalSettings && OptionalComponent)
+		if (OptionalSettings && OptionalExecutionSource)
 		{
-			Seed = PCGHelpers::ComputeSeed(Seed, OptionalSettings->Seed, OptionalComponent->Seed);
+			Seed = PCGHelpers::ComputeSeed(Seed, OptionalSettings->Seed, OptionalExecutionSource->GetExecutionState().GetSeed());
 		}
 		else if (OptionalSettings)
 		{
 			Seed = PCGHelpers::ComputeSeed(Seed, OptionalSettings->Seed);
 		}
-		else if (OptionalComponent)
+		else if (OptionalExecutionSource)
 		{
-			Seed = PCGHelpers::ComputeSeed(Seed, OptionalComponent->Seed);
+			Seed = PCGHelpers::ComputeSeed(Seed, OptionalExecutionSource->GetExecutionState().GetSeed());
 		}
 
 		return FRandomStream(Seed);
@@ -548,6 +548,30 @@ namespace PCGHelpers
 		{
 			OutGridSizes.Add(PCGHiGenGrid::UnboundedGridSize());
 			return true;
+		}
+	}
+
+	int32 GetGenerationGridSize(const IPCGGraphExecutionSource* InExecutionSource)
+	{
+		if (const UPCGComponent* PCGComponent = Cast<UPCGComponent>(InExecutionSource))
+		{
+			return PCGComponent->GetGenerationGridSize();
+		}
+		else
+		{
+			return PCGHiGenGrid::UninitializedGridSize();
+		}
+	}
+
+	bool IsRuntimeGeneration(const IPCGGraphExecutionSource* InExecutionSource)
+	{
+		if (const UPCGComponent* PCGComponent = Cast<UPCGComponent>(InExecutionSource))
+		{
+			return PCGComponent->IsManagedByRuntimeGenSystem();
+		}
+		else
+		{
+			return false;
 		}
 	}
 

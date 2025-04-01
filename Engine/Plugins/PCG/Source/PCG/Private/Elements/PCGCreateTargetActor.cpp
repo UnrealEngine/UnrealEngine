@@ -361,7 +361,8 @@ bool FPCGCreateTargetActorElement::ExecuteInternal(FPCGContext* Context) const
 		return true;
 	}
 
-	const bool bHasAuthority = !Context->SourceComponent.IsValid() || (Context->SourceComponent->GetOwner() && Context->SourceComponent->GetOwner()->HasAuthority());
+	UPCGComponent* SourceComponent = Cast<UPCGComponent>(Context->ExecutionSource.Get());
+	const bool bHasAuthority = !SourceComponent || (SourceComponent->GetOwner() && SourceComponent->GetOwner()->HasAuthority());
 	const bool bSpawnedActorRequiresAuthority = CastChecked<AActor>(Settings->TemplateActorClass->GetDefaultObject())->GetIsReplicated();
 
 	if (!bHasAuthority && bSpawnedActorRequiresAuthority)
@@ -377,7 +378,7 @@ bool FPCGCreateTargetActorElement::ExecuteInternal(FPCGContext* Context) const
 	SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 	SpawnParams.OverrideLevel = TargetActor->GetLevel();
 
-	if (PCGHelpers::IsRuntimeOrPIE() || (Context->SourceComponent.IsValid() && Context->SourceComponent->IsInPreviewMode()))
+	if (PCGHelpers::IsRuntimeOrPIE() || (SourceComponent && SourceComponent->IsInPreviewMode()))
 	{
 		SpawnParams.ObjectFlags |= RF_Transient | RF_NonPIEDuplicateTransient;
 	}
@@ -410,7 +411,7 @@ bool FPCGCreateTargetActorElement::ExecuteInternal(FPCGContext* Context) const
 			// since CreateTargetActor settings are already overriden by the inputdata, it doesn't matter here and we can just ignore it
 			// but for future reference if we want to have better reusing and stable generation across, we need to fix this.
 			FPCGDataCollection EmptyCollection;
-			GetDependenciesCrc(EmptyCollection, Settings, Context->SourceComponent.Get(), Context->DependenciesCrc);
+			GetDependenciesCrc(FPCGGetDependenciesCrcParams(&EmptyCollection, Settings, Context->ExecutionSource.Get()), Context->DependenciesCrc);
 
 #if WITH_EDITOR
 			if (DataLayerCrc != 0)
@@ -435,21 +436,24 @@ bool FPCGCreateTargetActorElement::ExecuteInternal(FPCGContext* Context) const
 			const FPCGCrc AdditionalCRC = PCGCreateTargetActor::GetAdditionalDependenciesCrc(SpawnDefaultActorParams, TargetActor);
 			ResourceCrc.Combine(AdditionalCRC);
 
-			Context->SourceComponent->ForEachManagedResource([&ReusableResource, ResourceCrc, &Context](UPCGManagedResource* InResource)
+			if (SourceComponent)
 			{
-				if (ReusableResource)
+				SourceComponent->ForEachManagedResource([&ReusableResource, ResourceCrc, &Context](UPCGManagedResource* InResource)
 				{
-					return;
-				}
-
-				if (UPCGManagedActors* Resource = Cast<UPCGManagedActors>(InResource))
-				{
-					if (Resource->GetCrc().IsValid() && Resource->GetCrc() == ResourceCrc && Resource->GetConstGeneratedActors().Num() == 1 && Resource->GetConstGeneratedActors()[0].IsValid())
+					if (ReusableResource)
 					{
-						ReusableResource = Resource;
+						return;
 					}
-				}
-			});
+
+					if (UPCGManagedActors* Resource = Cast<UPCGManagedActors>(InResource))
+					{
+						if (Resource->GetCrc().IsValid() && Resource->GetCrc() == ResourceCrc && Resource->GetConstGeneratedActors().Num() == 1 && Resource->GetConstGeneratedActors()[0].IsValid())
+						{
+							ReusableResource = Resource;
+						}
+					}
+				});
+			}
 		}
 	}
 		
@@ -493,7 +497,7 @@ bool FPCGCreateTargetActorElement::ExecuteInternal(FPCGContext* Context) const
 	// Create Resource if it isn't reused
 	if (!ReusableResource)
 	{
-		if (UPCGComponent* SourceComponent = Context->SourceComponent.Get())
+		if (SourceComponent)
 		{
 			UPCGManagedActors* ManagedActors = NewObject<UPCGManagedActors>(SourceComponent);
 			if (ResourceCrc.IsValid())

@@ -606,9 +606,9 @@ UPCGNode* UPCGSettings::CreateNode() const
 	return NewObject<UPCGNode>();
 }
 
-int UPCGSettings::GetSeed(const UPCGComponent* InSourceComponent) const
+int UPCGSettings::GetSeed(const IPCGGraphExecutionSource* InExecutionSource) const
 {
-	return !UseSeed() ? PCGValueConstants::DefaultSeed : (InSourceComponent ? PCGHelpers::ComputeSeed(Seed, InSourceComponent->Seed) : Seed);
+	return !UseSeed() ? PCGValueConstants::DefaultSeed : (InExecutionSource ? PCGHelpers::ComputeSeed(Seed, InExecutionSource->GetExecutionState().GetSeed()) : Seed);
 }
 
 #if WITH_EDITOR

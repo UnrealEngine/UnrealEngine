@@ -6,9 +6,10 @@
 
 #include "Elements/PCGActorSelector.h"
 #include "Containers/Array.h"
+#include "UObject/WeakInterfacePtr.h"
 
 struct FPCGContext;
-class UPCGComponent;
+class IPCGGraphExecutionSource;
 
 /**
 * Simple helper class to factorize the logic for gathering dynamic tracking keys and pushing them to the component.
@@ -34,7 +35,7 @@ public:
 
 private:
 	bool bDynamicallyTracked = false;
-	TWeakObjectPtr<UPCGComponent> CachedComponent;
+	TWeakInterfacePtr<IPCGGraphExecutionSource> CachedExecutionSource;
 	TArray<TPair<FPCGSelectionKey, bool>, TInlineAllocator<16>> DynamicallyTrackedKeysAndCulling;
 };
 

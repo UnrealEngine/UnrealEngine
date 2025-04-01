@@ -919,7 +919,7 @@ bool FPCGEditorConnectionDrawingPolicy::UpdateParamsIfDebugging(UEdGraphPin* Out
 	const FPCGStack* PCGStack = Editor ? Editor->GetStackBeingInspected() : nullptr;
 	UPCGComponent* PCGComponent = Editor ? Editor->GetPCGComponentBeingInspected() : nullptr;
 
-	if (!Editor || !PCGStack || !PCGComponent || !PCGComponent->IsInspecting())
+	if (!Editor || !PCGStack || !PCGComponent || !PCGComponent->GetExecutionState().GetInspection().IsInspecting())
 	{
 		return false;
 	}
@@ -930,7 +930,7 @@ bool FPCGEditorConnectionDrawingPolicy::UpdateParamsIfDebugging(UEdGraphPin* Out
 	StackFrames.Emplace(NodeToInspect);
 	StackFrames.Emplace(PinToInspect);
 
-	if (const FPCGDataCollection* DataCollection = PCGComponent->GetInspectionData(Stack))
+	if (const FPCGDataCollection* DataCollection = PCGComponent->GetExecutionState().GetInspection().GetInspectionData(Stack))
 	{
 		if (DataCollection->TaggedData.Num() > 1)
 		{

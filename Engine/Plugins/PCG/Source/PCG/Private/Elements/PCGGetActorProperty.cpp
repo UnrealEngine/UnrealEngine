@@ -173,30 +173,33 @@ bool FPCGGetActorPropertyElement::IsCacheable(const UPCGSettings* InSettings) co
 	}
 }
 
-void FPCGGetActorPropertyElement::GetDependenciesCrc(const FPCGDataCollection& InInput, const UPCGSettings* InSettings, UPCGComponent* InComponent,
-	FPCGCrc& OutCrc) const
+void FPCGGetActorPropertyElement::GetDependenciesCrc(const FPCGGetDependenciesCrcParams& InParams, FPCGCrc& OutCrc) const
 {
 	FPCGCrc Crc;
-	IPCGElement::GetDependenciesCrc(InInput, InSettings, InComponent, Crc);
+	IPCGElement::GetDependenciesCrc(InParams, Crc);
 
 	// If we track self or original, we are dependent on the actor data
-	if (const UPCGGetActorPropertySettings* Settings = Cast<const UPCGGetActorPropertySettings>(InSettings))
+	if (const UPCGGetActorPropertySettings* Settings = Cast<const UPCGGetActorPropertySettings>(InParams.Settings))
 	{
 		if (Settings->bAlwaysRequeryActors)
 		{
 			return;
 		}
 
-		const bool bDependsOnSelfOrHierarchy = (Settings->ActorSelector.ActorFilter == EPCGActorFilter::Self || Settings->ActorSelector.ActorFilter == EPCGActorFilter::Original);
-		UPCGComponent* ComponentToCheck = (Settings->ActorSelector.ActorFilter == EPCGActorFilter::Original) ? InComponent->GetOriginalComponent() : InComponent;
-
-		// If it is depending on Self, we need to CRC the tags (as they will be passed to the output data)
-		// and also the owner path.
-		if (bDependsOnSelfOrHierarchy && ComponentToCheck)
+		UPCGComponent* PCGComponent = Cast<UPCGComponent>(InParams.ExecutionSource);
+		if (PCGComponent)
 		{
-			if (const AActor* Owner = ComponentToCheck->GetOwner())
+			const bool bDependsOnSelfOrHierarchy = (Settings->ActorSelector.ActorFilter == EPCGActorFilter::Self || Settings->ActorSelector.ActorFilter == EPCGActorFilter::Original);
+			UPCGComponent* ComponentToCheck = (Settings->ActorSelector.ActorFilter == EPCGActorFilter::Original) ? PCGComponent->GetOriginalComponent() : PCGComponent;
+
+			// If it is depending on Self, we need to CRC the tags (as they will be passed to the output data)
+			// and also the owner path.
+			if (bDependsOnSelfOrHierarchy && ComponentToCheck)
 			{
-				Crc.Combine(UPCGActorHelpers::ComputeHashFromActorTagsAndReference(Owner, /*bIncludeTags=*/true, /*bIncludeActorReference=*/true));
+				if (const AActor* Owner = ComponentToCheck->GetOwner())
+				{
+					Crc.Combine(UPCGActorHelpers::ComputeHashFromActorTagsAndReference(Owner, /*bIncludeTags=*/true, /*bIncludeActorReference=*/true));
+				}
 			}
 		}
 	}

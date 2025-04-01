@@ -11,7 +11,7 @@
 #include "UObject/ObjectKey.h"
 
 #if WITH_EDITOR
-class FPCGGraphExecutionInspection
+class PCG_API FPCGGraphExecutionInspection
 {
 public:
 	friend struct FPCGComponentInstanceData;

@@ -301,6 +301,12 @@ bool UPCGStaticMeshSpawnerDataProvider::PrepareForExecute_GameThread(UPCGDataBin
 		return true;
 	}
 
+	UPCGComponent* SourceComponent = Cast<UPCGComponent>(Context->ExecutionSource.Get());
+	if (!ensure(SourceComponent))
+	{
+		return true;
+	}
+
 	const UPCGMeshSelectorByAttribute* SelectorByAttribute = Cast<UPCGMeshSelectorByAttribute>(Settings->MeshSelectorParameters);
 	if (SelectorAttributeId == INDEX_NONE && SelectorByAttribute)
 	{
@@ -375,7 +381,7 @@ bool UPCGStaticMeshSpawnerDataProvider::PrepareForExecute_GameThread(UPCGDataBin
 
 		if (NumPrimitivesSetup > 0)
 		{
-			Context->SourceComponent->NotifyProceduralInstancesInUse();
+			SourceComponent->NotifyProceduralInstancesInUse();
 
 			// Signal not finished. Compute graph element will wait a frame, giving time for GPU Scene to be updated.
 			return false;
@@ -462,7 +468,13 @@ void UPCGStaticMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext* 
 		return;
 	}
 
-	const FBox LocalBounds = InContext->SourceComponent->GetGridBounds().ShiftBy(-InContext->SourceComponent->GetOwner()->GetActorLocation());
+	UPCGComponent* SourceComponent = Cast<UPCGComponent>(InContext->ExecutionSource.Get());
+	if (!SourceComponent)
+	{
+		return;
+	}
+
+	const FBox LocalBounds = SourceComponent->GetGridBounds().ShiftBy(-SourceComponent->GetOwner()->GetActorLocation());
 
 	if (Settings->InstanceDataPackerParameters && Settings->InstanceDataPackerParameters->GetAttributeNames(/*OutNames=*/nullptr))
 	{
@@ -735,7 +747,10 @@ bool UPCGStaticMeshSpawnerDataProvider::SetupPrimitives(FPCGContext* InContext, 
 		Params.Descriptor = Desc;
 		Params.bAllowDescriptorChanges = false;
 
-		UPCGManagedProceduralISMComponent* MISMC = PCGManagedProceduralISMComponent::GetOrCreateManagedProceduralISMC(TargetActor, InContext->SourceComponent.Get(), Settings->UID, Params);
+		UPCGComponent* SourceComponent = Cast<UPCGComponent>(InContext->ExecutionSource.Get());
+		check(SourceComponent);
+
+		UPCGManagedProceduralISMComponent* MISMC = PCGManagedProceduralISMComponent::GetOrCreateManagedProceduralISMC(TargetActor, SourceComponent, Settings->UID, Params);
 
 		check(MISMC);
 		MISMC->SetCrc(InContext->DependenciesCrc);

@@ -703,7 +703,7 @@ TArray<FPCGTaskId> UPCGLandscapeData::PrepareForSpatialQuery(FPCGContext* InCont
 				
 		return true;
 	},
-	InContext->SourceComponent.Get());
+	InContext->ExecutionSource.Get());
 	Params.bCanExecuteOnlyOnMainThread = false;
 
 	return { InContext->ScheduleGeneric(Params) };

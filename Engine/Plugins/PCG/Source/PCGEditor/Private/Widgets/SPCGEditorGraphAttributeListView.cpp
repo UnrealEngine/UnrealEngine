@@ -730,7 +730,7 @@ const FPCGDataCollection* SPCGEditorGraphAttributeListView::GetInspectionData(co
 	StackFrames.Emplace(PCGNode);
 	StackFrames.Emplace(Pin);
 
-	return PCGComponent->GetInspectionData(Stack);
+	return PCGComponent->GetExecutionState().GetInspection().GetInspectionData(Stack);
 }
 
 const FPCGDataCollection* SPCGEditorGraphAttributeListView::GetInspectionData() const

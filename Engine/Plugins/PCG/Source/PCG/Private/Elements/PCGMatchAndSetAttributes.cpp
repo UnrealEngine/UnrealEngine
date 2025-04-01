@@ -556,12 +556,12 @@ private:
 class FPCGMatchAndSetPartition : public FPCGDataPartitionBase<FPCGMatchAndSetPartition, PCGMetadataValueKey>
 {
 public:
-	FPCGMatchAndSetPartition(FPCGContext* InContext, const UPCGMatchAndSetAttributesSettings* InSettings, const UPCGComponent* InSourceComponent, const UPCGParamData* InParamData) 
+	FPCGMatchAndSetPartition(FPCGContext* InContext, const UPCGMatchAndSetAttributesSettings* InSettings, const IPCGGraphExecutionSource* InExecutionSource, const UPCGParamData* InParamData) 
 		: FPCGDataPartitionBase<FPCGMatchAndSetPartition, PCGMetadataValueKey>()
 		, Context(InContext)
 		, Settings(InSettings)
 		, ParamData(InParamData)
-		, SourceComponent(InSourceComponent)
+		, ExecutionSource(InExecutionSource)
 	{
 	}
 
@@ -757,12 +757,12 @@ public:
 			// Generate a random value from the seed
 			for (int32 Index = 0; Index < SeedRange.Num(); ++Index)
 			{
-				Weights.Add(PCGHelpers::GetRandomStreamFromSeed(SeedRange[Index], Settings, SourceComponent).FRand());
+				Weights.Add(PCGHelpers::GetRandomStreamFromSeed(SeedRange[Index], Settings, ExecutionSource).FRand());
 			}
 		}
 		else
 		{
-			FRandomStream RandomStream = PCGHelpers::GetRandomStreamFromSeed(0, Settings, SourceComponent);
+			FRandomStream RandomStream = PCGHelpers::GetRandomStreamFromSeed(0, Settings, ExecutionSource);
 			for (int32 i = 0; i < NumElements; ++i)
 			{
 				Weights.Add(RandomStream.FRand());
@@ -893,7 +893,7 @@ private:
 	const UPCGMatchAndSetAttributesSettings* Settings = nullptr;
 	const UPCGParamData* ParamData = nullptr;
 	FPCGAttributeSetPartition AttributeSetPartition;
-	const UPCGComponent* SourceComponent = nullptr;
+	const IPCGGraphExecutionSource* ExecutionSource = nullptr;
 
 	// Per point data iteration data
 	TUniquePtr<const IPCGAttributeAccessor> InputAttributeAccessor;
@@ -954,7 +954,7 @@ bool FPCGMatchAndSetAttributesElement::PrepareDataInternal(FPCGContext* InContex
 			return EPCGTimeSliceInitResult::NoOperation;
 		}
 
-		FPCGMatchAndSetPartition* Partition = new FPCGMatchAndSetPartition(Context, Settings, Context->SourceComponent.Get(), ParamData);
+		FPCGMatchAndSetPartition* Partition = new FPCGMatchAndSetPartition(Context, Settings, Context->ExecutionSource.Get(), ParamData);
 		check(Partition);
 
 		// If there are provided max distance entries, we should have either 1 or the same cardinality as the inputs

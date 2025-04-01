@@ -54,7 +54,8 @@ bool FPCGWaitLandscapeReadyElement::ExecuteInternal(FPCGContext* InContext) cons
 		auto BoundsCheck = [](const AActor*) -> bool { return true; };
 		auto SelfIgnoreCheck = [](const AActor*) -> bool { return true; };
 
-		TArray<AActor*> FoundLandscapeProxies = PCGActorSelector::FindActors(ActorSelector, Context->SourceComponent.Get(), BoundsCheck, SelfIgnoreCheck);
+		const UPCGComponent* SourceComponent = Cast<UPCGComponent>(Context->ExecutionSource.Get());
+		TArray<AActor*> FoundLandscapeProxies = PCGActorSelector::FindActors(ActorSelector, SourceComponent, BoundsCheck, SelfIgnoreCheck);
 
 		for (AActor* Proxy : FoundLandscapeProxies)
 		{
@@ -96,39 +97,30 @@ bool FPCGWaitLandscapeReadyElement::ExecuteInternal(FPCGContext* InContext) cons
 	}
 
 	// At this point, we need to go to sleep for at least the remainder of the frame
-	UPCGSubsystem* Subsystem = Context->SourceComponent.IsValid() ? Context->SourceComponent->GetSubsystem() : nullptr;
-	if (ensure(Subsystem))
-	{
-		Context->bIsPaused = true;
+	Context->bIsPaused = true;
 
-		Subsystem->ScheduleGeneric(
-			[ContextHandle = Context->GetOrCreateHandle()]() // Normal execution: wake up the current task
+	Context->ScheduleGeneric(FPCGScheduleGenericParams(
+		[ContextHandle = Context->GetOrCreateHandle()](FPCGContext*) // Normal execution: wake up the current task
+		{
+			FPCGContext::FSharedContext<FPCGWaitLandscapeReadyElementContext> SharedContext(ContextHandle);
+			if (FPCGWaitLandscapeReadyElementContext* ContextPtr = SharedContext.Get())
 			{
-				FPCGContext::FSharedContext<FPCGWaitLandscapeReadyElementContext> SharedContext(ContextHandle);
-				if (FPCGWaitLandscapeReadyElementContext* ContextPtr = SharedContext.Get())
-				{
-					ContextPtr->bIsPaused = false;
-				}
-				return true;
-			},
-			[ContextHandle = Context->GetOrCreateHandle()]() // On abort: wakeup and cancel
+				ContextPtr->bIsPaused = false;
+			}
+			return true;
+		},
+		[ContextHandle = Context->GetOrCreateHandle()](FPCGContext*) // On abort: wakeup and cancel
+		{
+			FPCGContext::FSharedContext<FPCGWaitLandscapeReadyElementContext> SharedContext(ContextHandle);
+			if (FPCGWaitLandscapeReadyElementContext* ContextPtr = SharedContext.Get())
 			{
-				FPCGContext::FSharedContext<FPCGWaitLandscapeReadyElementContext> SharedContext(ContextHandle);
-				if (FPCGWaitLandscapeReadyElementContext* ContextPtr = SharedContext.Get())
-				{
-					ContextPtr->bIsPaused = false;
-					ContextPtr->OutputData.bCancelExecution = true;
-				}
-				return true;
-			},
-			Context->SourceComponent.Get(),
-			{});
+				ContextPtr->bIsPaused = false;
+				ContextPtr->OutputData.bCancelExecution = true;
+			}
+		},
+		Context->ExecutionSource.Get(),
+		{}));
 
-		return false;
-	}
-	else
-	{
-		return true;
-	}
+	return false;
 }
 

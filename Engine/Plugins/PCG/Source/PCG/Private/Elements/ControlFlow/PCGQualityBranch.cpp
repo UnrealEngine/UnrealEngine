@@ -9,6 +9,7 @@
 #include "PCGPin.h"
 #include "PCGSubsystem.h"
 #include "Elements/PCGGather.h"
+#include "Helpers/PCGHelpers.h"
 
 #define LOCTEXT_NAMESPACE "FPCGQualityBranchElement"
 
@@ -137,10 +138,10 @@ FPCGElementPtr UPCGQualityBranchSettings::CreateElement() const
 	return MakeShared<FPCGQualityBranchElement>();
 }
 
-void FPCGQualityBranchElement::GetDependenciesCrc(const FPCGDataCollection& InInput, const UPCGSettings* InSettings, UPCGComponent* InComponent, FPCGCrc& OutCrc) const
+void FPCGQualityBranchElement::GetDependenciesCrc(const FPCGGetDependenciesCrcParams& InParams, FPCGCrc& OutCrc) const
 {
 	FPCGCrc Crc;
-	IPCGElement::GetDependenciesCrc(InInput, InSettings, InComponent, Crc);
+	IPCGElement::GetDependenciesCrc(InParams, Crc);
 
 	// Add the quality level to CRC so that we can fully refresh when quality level changes.
 	Crc.Combine(UPCGSubsystem::GetPCGQualityLevel());
@@ -155,7 +156,7 @@ bool FPCGQualityBranchElement::ExecuteInternal(FPCGContext* Context) const
 	const UPCGQualityBranchSettings* Settings = Context->GetInputSettings<UPCGQualityBranchSettings>();
 	check(Settings);
 
-	if (Context->SourceComponent.IsValid() && !Context->SourceComponent->IsManagedByRuntimeGenSystem())
+	if (!PCGHelpers::IsRuntimeGeneration(Context->ExecutionSource.Get()))
 	{
 		PCGLog::LogWarningOnGraph(LOCTEXT("UsedOutsideOfRuntimeGen", "Using Runtime Quality Branch node in a non-RuntimeGen execution domain. Set your PCG component's 'Generation Trigger' to 'Generate At Runtime'."), Context);
 	}

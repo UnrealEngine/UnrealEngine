@@ -51,7 +51,8 @@ bool FPCGSpawnSplineElement::ExecuteInternal(FPCGContext* InContext) const
 	const UPCGSpawnSplineSettings* Settings = InContext->GetInputSettings<UPCGSpawnSplineSettings>();
 	check(Settings);
 
-	if (!*Settings->SplineComponent || !InContext->SourceComponent.IsValid())
+	UPCGComponent* SourceComponent = Cast<UPCGComponent>(InContext->ExecutionSource.Get());
+	if (!*Settings->SplineComponent || !SourceComponent)
 	{
 		return true;
 	}
@@ -103,7 +104,7 @@ bool FPCGSpawnSplineElement::ExecuteInternal(FPCGContext* InContext) const
 
 		check(IsInGameThread());
 		USplineComponent* SplineComponent = NewObject<USplineComponent>(TargetActor, *SplineComponentToSpawn);
-		SplineComponent->ComponentTags.Add(InContext->SourceComponent.Get()->GetFName());
+		SplineComponent->ComponentTags.Add(SourceComponent->GetFName());
 		SplineComponent->ComponentTags.Add(PCGHelpers::DefaultPCGTag);
 
 		// Also propagate the tags on the tagged data to the component.
@@ -119,9 +120,9 @@ bool FPCGSpawnSplineElement::ExecuteInternal(FPCGContext* InContext) const
 
 		InSplineData->ApplyTo(SplineComponent);
 
-		UPCGManagedComponent* ManagedComponent = NewObject<UPCGManagedComponent>(InContext->SourceComponent.Get());
+		UPCGManagedComponent* ManagedComponent = NewObject<UPCGManagedComponent>(SourceComponent);
 		ManagedComponent->GeneratedComponent = SplineComponent;
-		InContext->SourceComponent->AddToManagedResources(ManagedComponent);
+		SourceComponent->AddToManagedResources(ManagedComponent);
 
 		if (!Settings->PropertyOverrideDescriptions.IsEmpty())
 		{

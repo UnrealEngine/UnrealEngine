@@ -67,10 +67,10 @@ bool FPCGElevationIsolinesElement::ExecuteInternal(FPCGContext* InContext) const
 	const UPCGSpatialData* BoundingShape = InContext->InputData.GetSpatialUnionOfInputsByPin(InContext, TEXT("BoundingShape"), bOutUnionDataCreated);
 
 	// Fallback to getting bounds from actor
-	if (!BoundingShape && InContext->SourceComponent.IsValid())
+	if (!BoundingShape && InContext->ExecutionSource.IsValid())
 	{
 		check(!bOutUnionDataCreated);
-		BoundingShape = Cast<UPCGSpatialData>(InContext->SourceComponent->GetActorPCGData());
+		BoundingShape = Cast<UPCGSpatialData>(InContext->ExecutionSource->GetExecutionState().GetSelfData());
 	}
 
 	if (!BoundingShape)

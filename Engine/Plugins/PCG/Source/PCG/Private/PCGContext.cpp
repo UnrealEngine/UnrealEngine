@@ -65,6 +65,17 @@ FPCGContextHandle::~FPCGContextHandle()
 	}
 }
 
+void FPCGContext::InitFromParams(const FPCGInitializeElementParams& InParams)
+{
+	ExecutionSource = InParams.ExecutionSource;
+	InputData = *InParams.InputData;
+	Node = InParams.Node;
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	SourceComponent = Cast<UPCGComponent>(ExecutionSource.Get());
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
 UPCGBasePointData* FPCGContext::NewPointData_AnyThread(FPCGContext* Context)
 {
 	if (CVarPCGEnablePointArrayData.GetValueOnAnyThread())
@@ -110,11 +121,11 @@ int FPCGContext::GetSeed() const
 {
 	if (const UPCGSettings* Settings = GetInputSettings<UPCGSettings>())
 	{
-		return Settings->GetSeed(SourceComponent.Get());
+		return Settings->GetSeed(ExecutionSource.Get());
 	}
-	else if (SourceComponent.IsValid())
+	else if (ExecutionSource.IsValid())
 	{
-		return SourceComponent->Seed;
+		return ExecutionSource->GetExecutionState().GetSeed();
 	}
 	else
 	{
@@ -124,7 +135,12 @@ int FPCGContext::GetSeed() const
 
 FString FPCGContext::GetComponentName() const
 {
-	return PCGLog::GetComponentOwnerName(SourceComponent.Get(), /*bUseLabel=*/false, /*InDefaultName=*/TEXT("Non-PCG Component"));
+	return GetExecutionSourceName();
+}
+
+FString FPCGContext::GetExecutionSourceName() const
+{
+	return PCGLog::GetExecutionSourceName(ExecutionSource.Get(), /*bUseLabel=*/false, /*InDefaultName=*/TEXT("Non-PCG Component"));
 }
 
 AActor* FPCGContext::GetTargetActor(const UPCGSpatialData* InSpatialData) const
@@ -133,9 +149,9 @@ AActor* FPCGContext::GetTargetActor(const UPCGSpatialData* InSpatialData) const
 	{
 		return InSpatialData->TargetActor.Get();
 	}
-	else if (SourceComponent.IsValid() && SourceComponent->GetOwner())
+	else if (UPCGComponent* PCGComponent = Cast<UPCGComponent>(ExecutionSource.Get()))
 	{
-		return SourceComponent->GetOwner();
+		return PCGComponent->GetOwner();
 	}
 	else
 	{
@@ -513,7 +529,7 @@ void FPCGContext::AddStructReferencedObjects(FReferenceCollector& Collector)
 
 FPCGTaskId FPCGContext::ScheduleGraph(const FPCGScheduleGraphParams& InParams)
 {
-	if (GraphExecutor && InParams.SourceComponent)
+	if (GraphExecutor && InParams.ExecutionSource)
 	{
 		return GraphExecutor->ScheduleGraph(InParams);
 	}

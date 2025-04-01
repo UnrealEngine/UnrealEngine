@@ -61,18 +61,18 @@ bool FPCGSanityCheckPointDataElement::ExecuteInternal(FPCGContext* Context) cons
 	{
 		PCGE_LOG(Error, GraphAndLog, FText::Format(LOCTEXT("NotEnoughPoints", "Expected at least {0} Points, found {1}"), Settings->MinPointCount, InputPointCount));
 
-		if (Context->SourceComponent.IsValid())
+		if (Context->ExecutionSource.IsValid())
 		{
-			Context->SourceComponent->CancelGeneration();
+			Context->ExecutionSource->GetExecutionState().Cancel();
 		}
 	}
 	else if (InputPointCount > Settings->MaxPointCount)
 	{
 		PCGE_LOG(Error, GraphAndLog, FText::Format(LOCTEXT("TooManyPoints", "Expected less than {0} Points, found {1}"), Settings->MaxPointCount, InputPointCount));
 
-		if (Context->SourceComponent.IsValid())
+		if (Context->ExecutionSource.IsValid())
 		{
-			Context->SourceComponent->CancelGeneration();
+			Context->ExecutionSource->GetExecutionState().Cancel();
 		}
 	}
 	else

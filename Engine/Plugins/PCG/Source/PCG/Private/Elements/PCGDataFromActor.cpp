@@ -353,12 +353,13 @@ bool FPCGDataFromActorElement::ExecuteInternal(FPCGContext* InContext) const
 	const UPCGDataFromActorSettings* Settings = Context->GetInputSettings<UPCGDataFromActorSettings>();
 	check(Settings);
 
+	UPCGComponent* PCGComponent = Cast<UPCGComponent>(Context->ExecutionSource.Get());
+
 	if (!Context->bPerformedQuery)
 	{
 		Context->ComponentSelector = Settings->ComponentSelector;
 
 		TFunction<bool(const AActor*)> BoundsCheck = [](const AActor*) -> bool { return true; };
-		const UPCGComponent* PCGComponent = Context->SourceComponent.IsValid() ? Context->SourceComponent.Get() : nullptr;
 		const AActor* Self = PCGComponent ? PCGComponent->GetOwner() : nullptr;
 		if (Self && Settings->ActorSelector.bMustOverlapSelf)
 		{
@@ -408,7 +409,7 @@ bool FPCGDataFromActorElement::ExecuteInternal(FPCGContext* InContext) const
 		// or just gather all registered components (which is way faster than going through all actors in the world).
 		if (Settings->Mode == EPCGGetDataFromActorMode::GetDataFromPCGComponent && Settings->ActorSelector.ActorFilter == EPCGActorFilter::AllWorldActors)
 		{
-			UPCGSubsystem* Subsystem = Context->SourceComponent.IsValid() ? Context->SourceComponent->GetSubsystem() : nullptr;
+			UPCGSubsystem* Subsystem = PCGComponent ? PCGComponent->GetSubsystem() : nullptr;
 			if (Subsystem)
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE(FPCGDataFromActorElement::Execute::FindPCGComponents);
@@ -473,7 +474,7 @@ bool FPCGDataFromActorElement::ExecuteInternal(FPCGContext* InContext) const
 
 			Context->ComponentSelector.ComponentList = std::move(ComponentsFromInput);
 
-			Context->FoundActors = PCGActorSelector::FindActors(&Settings->ActorSelector, &Context->ComponentSelector, Context->SourceComponent.Get(), BoundsCheck, SelfIgnoreCheck, ActorsFromInput);
+			Context->FoundActors = PCGActorSelector::FindActors(&Settings->ActorSelector, &Context->ComponentSelector, PCGComponent, BoundsCheck, SelfIgnoreCheck, ActorsFromInput);
 			Context->bPerformedQuery = true;
 
 #if WITH_EDITOR
@@ -531,42 +532,33 @@ bool FPCGDataFromActorElement::ExecuteInternal(FPCGContext* InContext) const
 
 			if (!WaitOnTaskIds.IsEmpty())
 			{
-				UPCGSubsystem* Subsystem = Context->SourceComponent.IsValid() ? Context->SourceComponent->GetSubsystem() : nullptr;
-				if (Subsystem)
-				{
-					// Add a trivial task after these generations that wakes up this task
-					Context->bIsPaused = true;
+				// Add a trivial task after these generations that wakes up this task
+				Context->bIsPaused = true;
 
-					Subsystem->ScheduleGeneric(
-						[ContextHandle = Context->GetOrCreateHandle()]() // Normal execution: Wake up the current task
+				Context->ScheduleGeneric(FPCGScheduleGenericParams(
+					[ContextHandle = Context->GetOrCreateHandle()](FPCGContext*) // Normal execution: Wake up the current task
+					{
+						FPCGContext::FSharedContext<FPCGDataFromActorContext> SharedContext(ContextHandle);
+						if (FPCGDataFromActorContext* ContextPtr = SharedContext.Get())
 						{
-							FPCGContext::FSharedContext<FPCGDataFromActorContext> SharedContext(ContextHandle);
-							if (FPCGDataFromActorContext* ContextPtr = SharedContext.Get())
-							{
-								ContextPtr->bIsPaused = false;
-							}
-							return true;
-						}, 
-						[ContextHandle = Context->GetOrCreateHandle()]() // On Abort: Wake up on abort, clear all results and mark as cancelled
+							ContextPtr->bIsPaused = false;
+						}
+						return true;
+					}, 
+					[ContextHandle = Context->GetOrCreateHandle()](FPCGContext*) // On Abort: Wake up on abort, clear all results and mark as cancelled
+					{
+						FPCGContext::FSharedContext<FPCGDataFromActorContext> SharedContext(ContextHandle);
+						if (FPCGDataFromActorContext* ContextPtr = SharedContext.Get())
 						{
-							FPCGContext::FSharedContext<FPCGDataFromActorContext> SharedContext(ContextHandle);
-							if (FPCGDataFromActorContext* ContextPtr = SharedContext.Get())
-							{
-								ContextPtr->bIsPaused = false;
-								ContextPtr->FoundActors.Reset();
-								ContextPtr->OutputData.bCancelExecution = true;
-							}
-							return true;
-						},
-						Context->SourceComponent.Get(),
-						WaitOnTaskIds);
+							ContextPtr->bIsPaused = false;
+							ContextPtr->FoundActors.Reset();
+							ContextPtr->OutputData.bCancelExecution = true;
+						}
+					},
+					Context->ExecutionSource.Get(),
+					WaitOnTaskIds));
 
-					return false;
-				}
-				else
-				{
-					PCGE_LOG(Error, GraphAndLog, LOCTEXT("UnableToWaitForGenerationTasks", "Unable to wait for end of generation tasks"));
-				}
+				return false;
 			}
 		}
 	}
@@ -575,7 +567,7 @@ bool FPCGDataFromActorElement::ExecuteInternal(FPCGContext* InContext) const
 	{
 #if WITH_EDITOR
 		// Remove ignored change origins now that we've completed the wait tasks.
-		UPCGComponent* OriginalComponent = Context->SourceComponent->GetOriginalComponent();
+		UPCGComponent* OriginalComponent = PCGComponent ? PCGComponent->GetOriginalComponent() : nullptr;
 		if (ensure(OriginalComponent))
 		{
 			for (TObjectKey<UObject>& IgnoredChangeOriginKey : Context->IgnoredChangeOrigins)
@@ -623,7 +615,7 @@ void FPCGDataFromActorElement::GatherWaitTasks(AActor* FoundActor, FPCGContext* 
 	const UPCGDataFromActorSettings* Settings = Context->GetInputSettings<UPCGDataFromActorSettings>();
 	check(Settings);
 
-	UPCGComponent* SourceComponent = Context->SourceComponent.IsValid() ? Context->SourceComponent.Get() : nullptr;
+	UPCGComponent* SourceComponent = Cast<UPCGComponent>(Context->ExecutionSource.Get());
 	UPCGComponent* SourceOriginalComponent = SourceComponent ? SourceComponent->GetOriginalComponent() : nullptr;
 
 	if (!SourceOriginalComponent)
@@ -875,7 +867,7 @@ void FPCGDataFromActorElement::ProcessActor(FPCGContext* InContext, const UPCGDa
 	FPCGDataFromActorContext* Context = static_cast<FPCGDataFromActorContext*>(InContext);
 	check(Settings);
 
-	UPCGComponent* SourceComponent = Context->SourceComponent.IsValid() ? Context->SourceComponent.Get() : nullptr;
+	UPCGComponent* SourceComponent = CastChecked<UPCGComponent>(Context->ExecutionSource.Get());
 	const UPCGComponent* SourceOriginalComponent = SourceComponent ? SourceComponent->GetOriginalComponent() : nullptr;
 
 	if (!FoundActor || !IsValid(FoundActor) || !SourceOriginalComponent)
@@ -1038,13 +1030,13 @@ bool FPCGDataFromActorElement::IsCacheable(const UPCGSettings* InSettings) const
 	}
 }
 
-void FPCGDataFromActorElement::GetDependenciesCrc(const FPCGDataCollection& InInput, const UPCGSettings* InSettings, UPCGComponent* InComponent, FPCGCrc& OutCrc) const
+void FPCGDataFromActorElement::GetDependenciesCrc(const FPCGGetDependenciesCrcParams& InParams, FPCGCrc& OutCrc) const
 {
 	FPCGCrc Crc;
-	IPCGElement::GetDependenciesCrc(InInput, InSettings, InComponent, Crc);
+	IPCGElement::GetDependenciesCrc(InParams, Crc);
 
 	// If we track self or original, we are dependent on the actor data
-	if (const UPCGDataFromActorSettings* Settings = Cast<const UPCGDataFromActorSettings>(InSettings))
+	if (const UPCGDataFromActorSettings* Settings = Cast<const UPCGDataFromActorSettings>(InParams.Settings))
 	{
 		if (Settings->bAlwaysRequeryActors)
 		{
@@ -1054,9 +1046,10 @@ void FPCGDataFromActorElement::GetDependenciesCrc(const FPCGDataCollection& InIn
 		const bool bDependsOnSelfOrHierarchy = (Settings->ActorSelector.ActorFilter == EPCGActorFilter::Self || Settings->ActorSelector.ActorFilter == EPCGActorFilter::Original);
 		const bool bDependsOnSelfBounds = Settings->ActorSelector.bMustOverlapSelf;
 
-		if (InComponent && (bDependsOnSelfOrHierarchy || bDependsOnSelfBounds))
+		UPCGComponent* PCGComponent = Cast<UPCGComponent>(InParams.ExecutionSource);
+		if (PCGComponent && (bDependsOnSelfOrHierarchy || bDependsOnSelfBounds))
 		{
-			UPCGComponent* ComponentToCheck = (Settings->ActorSelector.ActorFilter == EPCGActorFilter::Original) ? InComponent->GetOriginalComponent() : InComponent;
+			UPCGComponent* ComponentToCheck = (Settings->ActorSelector.ActorFilter == EPCGActorFilter::Original) ? PCGComponent->GetOriginalComponent() : PCGComponent;
 			const UPCGData* ActorData = ComponentToCheck ? ComponentToCheck->GetActorPCGData() : nullptr;
 
 			if (ActorData)
@@ -1083,9 +1076,9 @@ void FPCGDataFromActorElement::GetDependenciesCrc(const FPCGDataCollection& InIn
 		const bool bDependsOnComponentData = Settings->Mode == EPCGGetDataFromActorMode::GetDataFromPCGComponent || Settings->Mode == EPCGGetDataFromActorMode::GetDataFromPCGComponentOrParseComponents;
 		const bool bDependsOnLocalComponentBounds = Settings->bComponentsMustOverlapSelf || !Settings->bGetDataOnAllGrids;
 
-		if (InComponent && bDependsOnComponentData && bDependsOnLocalComponentBounds)
+		if (PCGComponent && bDependsOnComponentData && bDependsOnLocalComponentBounds)
 		{
-			if (const UPCGData* LocalActorData = InComponent->GetActorPCGData())
+			if (const UPCGData* LocalActorData = PCGComponent->GetActorPCGData())
 			{
 				Crc.Combine(LocalActorData->GetOrComputeCrc(/*bFullDataCrc=*/false));
 			}

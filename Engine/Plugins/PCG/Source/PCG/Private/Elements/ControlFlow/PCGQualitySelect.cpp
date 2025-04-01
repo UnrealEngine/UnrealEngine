@@ -9,6 +9,7 @@
 #include "PCGPin.h"
 #include "PCGSubsystem.h"
 #include "Elements/PCGGather.h"
+#include "Helpers/PCGHelpers.h"
 
 #define LOCTEXT_NAMESPACE "FPCGQualitySelectElement"
 
@@ -114,10 +115,10 @@ FPCGElementPtr UPCGQualitySelectSettings::CreateElement() const
 	return MakeShared<FPCGQualitySelectElement>();
 }
 
-void FPCGQualitySelectElement::GetDependenciesCrc(const FPCGDataCollection& InInput, const UPCGSettings* InSettings, UPCGComponent* InComponent, FPCGCrc& OutCrc) const
+void FPCGQualitySelectElement::GetDependenciesCrc(const FPCGGetDependenciesCrcParams& InParams, FPCGCrc& OutCrc) const
 {
 	FPCGCrc Crc;
-	IPCGElement::GetDependenciesCrc(InInput, InSettings, InComponent, Crc);
+	IPCGElement::GetDependenciesCrc(InParams, Crc);
 
 	// Add the quality level to CRC so that we can fully refresh when quality level changes.
 	Crc.Combine(UPCGSubsystem::GetPCGQualityLevel());
@@ -132,7 +133,7 @@ bool FPCGQualitySelectElement::ExecuteInternal(FPCGContext* Context) const
 	const UPCGQualitySelectSettings* Settings = Context->GetInputSettings<UPCGQualitySelectSettings>();
 	check(Settings);
 
-	if (Context->SourceComponent.IsValid() && !Context->SourceComponent->IsManagedByRuntimeGenSystem())
+	if (!PCGHelpers::IsRuntimeGeneration(Context->ExecutionSource.Get()))
 	{
 		PCGLog::LogWarningOnGraph(LOCTEXT("UsedOutsideOfRuntimeGen", "Using Runtime Quality Select node in a non-RuntimeGen execution domain. Set your PCG component's 'Generation Trigger' to 'Generate At Runtime'."), Context);
 	}

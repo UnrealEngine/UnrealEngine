@@ -4,10 +4,10 @@
 
 #include "PCGComponent.h"
 #include "Data/PCGPointData.h"
+#include "Elements/PCGCreatePoints.h"
 #include "Helpers/PCGAsync.h"
 #include "Helpers/PCGHelpers.h"
 #include "Helpers/PCGSettingsHelpers.h"
-
 #include "GameFramework/Actor.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGCreatePointsSphere)
@@ -375,7 +375,7 @@ bool FPCGCreatePointsSphereElement::ExecuteInternal(FPCGContext* InContext) cons
 	const UPCGCreatePointsSphereSettings* Settings = InContext->GetInputSettings<UPCGCreatePointsSphereSettings>();
 
 	// Used for culling, regardless of generation coordinate space
-	const UPCGSpatialData* CullingShape = Settings->bCullPointsOutsideVolume ? Cast<UPCGSpatialData>(InContext->SourceComponent->GetActorPCGData()) : nullptr;
+	const UPCGSpatialData* CullingShape = Settings->bCullPointsOutsideVolume ? Cast<UPCGSpatialData>(InContext->ExecutionSource->GetExecutionState().GetSelfData()) : nullptr;
 
 	// Early out if the culling shape isn't valid
 	if (!CullingShape && Settings->bCullPointsOutsideVolume)
@@ -441,17 +441,16 @@ bool FPCGCreatePointsSphereElement::ExecuteInternal(FPCGContext* InContext) cons
 	TArray<FPCGPoint>& OutputPoints = PointData->GetMutablePoints();
 	Output.Data = PointData;
 
-	FTransform LocalTransform = FTransform::Identity;
+	FTransform LocalTransform = Settings->CoordinateSpace == EPCGCoordinateSpace::World ? FTransform::Identity : InContext->ExecutionSource->GetExecutionState().GetTransform();
 
 	if (Settings->CoordinateSpace == EPCGCoordinateSpace::OriginalComponent)
 	{
-		check(InContext->SourceComponent->GetOriginalComponent() && InContext->SourceComponent->GetOriginalComponent()->GetOwner());
-		LocalTransform = InContext->SourceComponent->GetOriginalComponent()->GetOwner()->GetActorTransform();
-	}
-	else if (Settings->CoordinateSpace == EPCGCoordinateSpace::LocalComponent)
-	{
-		check(InContext->SourceComponent->GetOwner());
-		LocalTransform = InContext->SourceComponent->GetOwner()->GetActorTransform();
+		UPCGComponent* SourceComponent = Cast<UPCGComponent>(InContext->ExecutionSource.Get());
+		if (SourceComponent)
+		{
+			check(SourceComponent->GetOriginalComponent() && SourceComponent->GetOriginalComponent()->GetOwner());
+			LocalTransform = SourceComponent->GetOriginalComponent()->GetOwner()->GetActorTransform();
+		}
 	}
 
 	// Point scale should not be relative to the coordinate space
@@ -500,37 +499,23 @@ bool FPCGCreatePointsSphereElement::ExecuteInternal(FPCGContext* InContext) cons
 	return true;
 }
 
-void FPCGCreatePointsSphereElement::GetDependenciesCrc(const FPCGDataCollection& InInput, const UPCGSettings* InSettings, UPCGComponent* InComponent, FPCGCrc& OutCrc) const
+void FPCGCreatePointsSphereElement::GetDependenciesCrc(const FPCGGetDependenciesCrcParams& InParams, FPCGCrc& OutCrc) const
 {
 	FPCGCrc Crc;
-	IPCGElement::GetDependenciesCrc(InInput, InSettings, InComponent, Crc);
+	IPCGElement::GetDependenciesCrc(InParams, Crc);
 
-	if (const UPCGCreatePointsSphereSettings* Settings = Cast<UPCGCreatePointsSphereSettings>(InSettings))
+	if (const UPCGCreatePointsSphereSettings* Settings = Cast<UPCGCreatePointsSphereSettings>(InParams.Settings))
 	{
 		int CoordinateSpace = static_cast<int>(EPCGCoordinateSpace::World);
 		bool bCullPointsOutsideVolume = false;
-		PCGSettingsHelpers::GetOverrideValue(InInput, Settings, GET_MEMBER_NAME_CHECKED(UPCGCreatePointsSphereSettings, CoordinateSpace), static_cast<int>(Settings->CoordinateSpace), CoordinateSpace);
-		PCGSettingsHelpers::GetOverrideValue(InInput, Settings, GET_MEMBER_NAME_CHECKED(UPCGCreatePointsSphereSettings, bCullPointsOutsideVolume), Settings->bCullPointsOutsideVolume, bCullPointsOutsideVolume);
+		PCGSettingsHelpers::GetOverrideValue(*InParams.InputData, Settings, GET_MEMBER_NAME_CHECKED(UPCGCreatePointsSphereSettings, CoordinateSpace), static_cast<int>(Settings->CoordinateSpace), CoordinateSpace);
+		PCGSettingsHelpers::GetOverrideValue(*InParams.InputData, Settings, GET_MEMBER_NAME_CHECKED(UPCGCreatePointsSphereSettings, bCullPointsOutsideVolume), Settings->bCullPointsOutsideVolume, bCullPointsOutsideVolume);
 
 		EPCGCoordinateSpace EnumCoordinateSpace = static_cast<EPCGCoordinateSpace>(CoordinateSpace);
 
-		if (InComponent)
+		if (UPCGData* Data = PCGCreatePointsHelper::GetDependenciesData(InParams.ExecutionSource, EnumCoordinateSpace, bCullPointsOutsideVolume))
 		{
-			const UPCGData* Data = nullptr;
-
-			if (bCullPointsOutsideVolume || EnumCoordinateSpace == EPCGCoordinateSpace::LocalComponent)
-			{
-				Data = InComponent->GetActorPCGData();
-			}
-			else if (EnumCoordinateSpace == EPCGCoordinateSpace::OriginalComponent)
-			{
-				Data = InComponent->GetOriginalActorPCGData();
-			}
-
-			if (Data)
-			{
-				Crc.Combine(Data->GetOrComputeCrc(/*bFullDataCrc=*/false));
-			}
+			Crc.Combine(Data->GetOrComputeCrc(/*bFullDataCrc=*/false));
 		}
 	}
 

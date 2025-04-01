@@ -18,6 +18,7 @@
 #include "ComputeWorkerInterface.h"
 #include "ComputeFramework/ComputeFramework.h"
 #include "ComputeFramework/ComputeKernelCompileResult.h"
+#include "Engine/World.h"
 #include "Logging/LogVerbosity.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGComputeGraphElement)
@@ -91,7 +92,7 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGComputeGraphElement::ExecuteInternal);
 	check(InContext);
-	check(InContext->SourceComponent.IsValid());
+	check(InContext->ExecutionSource.IsValid());
 
 	FPCGComputeGraphContext* Context = static_cast<FPCGComputeGraphContext*>(InContext);
 
@@ -116,8 +117,8 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(GetComputeGraph);
 
-		const UPCGComponent* Component = InContext->SourceComponent.Get();
-		const UPCGGraph* TopGraph = Component ? Component->GetGraph() : nullptr;
+		const IPCGGraphExecutionSource* Source = InContext->ExecutionSource.Get();
+		const UPCGGraph* TopGraph = Source ? Source->GetExecutionState().GetGraph() : nullptr;
 		if (!ensure(TopGraph))
 		{
 			return true;
@@ -128,13 +129,16 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 
 		if (TopGraph->IsHierarchicalGenerationEnabled() && !DynamicSubgraph)
 		{
-			if (Component->IsLocalComponent() || Component->IsPartitioned())
+			if (const UPCGComponent* Component = Cast<UPCGComponent>(Source))
 			{
-				Context->GenerationGridSize = Component->GetGenerationGridSize();
+				if (Component->IsLocalComponent() || Component->IsPartitioned())
+				{
+					Context->GenerationGridSize = Component->GetGenerationGridSize();
+				}
 			}
 		}
 
-		if (UPCGSubsystem* Subsystem = Context->SourceComponent->GetSubsystem())
+		if (UPCGSubsystem* Subsystem = UWorld::GetSubsystem<UPCGSubsystem>(Source->GetExecutionState().GetWorld()))
 		{
 			Context->ComputeGraph.Reset(Subsystem->GetComputeGraph(DynamicSubgraph ? DynamicSubgraph : TopGraph, Context->GenerationGridSize, ComputeGraphIndex));
 		}
@@ -458,12 +462,14 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 	case EPCGComputeGraphExecutionPhase::ScheduleComputeGraph: // Fallthrough
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(ScheduleComputeGraph);
+		IPCGGraphExecutionSource* ExecutionSource = Context->ExecutionSource.Get();
+		check(ExecutionSource&& ExecutionSource->GetExecutionState().GetWorld());
 
 		const bool bGraphEnqueued = Context->ComputeGraphInstance->EnqueueWork(
 			Context->ComputeGraph.Get(),
-			InContext->SourceComponent->GetScene(),
+			InContext->ExecutionSource->GetExecutionState().GetWorld()->Scene,
 			ComputeTaskExecutionGroup::EndOfFrameUpdate,
-			InContext->SourceComponent->GetOwner()->GetFName(),
+			FName(*InContext->ExecutionSource->GetExecutionState().GetDebugName()),
 			/*InFallbackDelegate=*/FSimpleDelegate::CreateLambda([ContextHandle = Context->GetOrCreateHandle()]()
 			{
 				// This render thread delegate will be executed if SubmitWork fails at any stage.
@@ -567,10 +573,10 @@ void FPCGComputeGraphElement::PostExecuteInternal(FPCGContext* InContext) const
 		for (TSoftObjectPtr<const UPCGNode> NodePtr : Context->DataBinding->Graph->KernelToNode)
 		{
 			const UPCGNode* Node = NodePtr.Get();
-			UPCGComponent* Component = Context->SourceComponent.Get();
-			if (Component && Context->Stack && Node)
+			IPCGGraphExecutionSource* ExecutionSource = Context->ExecutionSource.Get();
+			if (ExecutionSource && Context->Stack && Node)
 			{
-				Component->NotifyNodeExecuted(Node, Context->Stack, /*InTimer=*/nullptr, /*bUsedCache*/false);
+				ExecutionSource->GetExecutionState().GetInspection().NotifyNodeExecuted(Node, Context->Stack, /*InTimer=*/nullptr, /*bUsedCache*/false);
 			}
 		}
 	}
@@ -650,7 +656,7 @@ bool FPCGComputeGraphElement::ExecuteDebugDraw(FPCGComputeGraphContext* InContex
 
 bool FPCGComputeGraphElement::StoreDataForInspection(FPCGComputeGraphContext* InContext) const
 {
-	if (!InContext || !InContext->DataBinding || InContext->DataBinding->DataToInspect.IsEmpty() || !InContext->SourceComponent.IsValid())
+	if (!InContext || !InContext->DataBinding || InContext->DataBinding->DataToInspect.IsEmpty() || !InContext->ExecutionSource.IsValid())
 	{
 		return true;
 	}
@@ -709,7 +715,7 @@ bool FPCGComputeGraphElement::StoreDataForInspection(FPCGComputeGraphContext* In
 		const UPCGNode* Node = Cast<UPCGNode>(SettingsAndData.Key->GetOuter());
 
 		// TODO: Input data not yet supported.
-		InContext->SourceComponent->StoreInspectionData(InContext->Stack, Node, /*InTimer=*/nullptr, /*InInputData=*/{}, SettingsAndData.Get<1>(), /*bUsedCache*/false);
+		InContext->ExecutionSource->GetExecutionState().GetInspection().StoreInspectionData(InContext->Stack, Node, /*InTimer=*/nullptr, /*InInputData=*/{}, SettingsAndData.Get<1>(), /*bUsedCache*/false);
 	}
 
 	InContext->DataBinding->DataToInspect.Empty();
@@ -719,7 +725,7 @@ bool FPCGComputeGraphElement::StoreDataForInspection(FPCGComputeGraphContext* In
 
 void FPCGComputeGraphElement::LogCompilationMessages(FPCGComputeGraphContext* InContext) const
 {
-	if (InContext->SourceComponent.IsValid() && InContext->Stack)
+	if (InContext->ExecutionSource.IsValid() && InContext->Stack)
 	{
 		using FNodeAndCompileMessages = const TPair<TObjectKey<const UPCGNode>, TArray<FComputeKernelCompileMessage>>;
 		for (FNodeAndCompileMessages& NodeAndCompileMessages : InContext->ComputeGraph->KernelToCompileMessages)

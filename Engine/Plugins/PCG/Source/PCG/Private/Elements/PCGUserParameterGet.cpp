@@ -70,8 +70,8 @@ namespace PCGUserParameterGet
 			FConstStructView GraphFromNodeParameters = GraphFromNode->GetUserParametersStruct() ? GraphFromNode->GetUserParametersStruct()->GetValue() : FConstStructView{};
 
 			// If we don't have a graph instance, we just use the user parameters from the node graph owner.
-			const UPCGComponent* SourceComponent = InContext.SourceComponent.Get();
-			const UPCGGraphInstance* GraphInstance = SourceComponent ? SourceComponent->GetGraphInstance() : nullptr;
+			const IPCGGraphExecutionSource* ExecutionSource = InContext.ExecutionSource.Get();
+			const UPCGGraphInstance* GraphInstance = ExecutionSource ? ExecutionSource->GetExecutionState().GetGraphInstance() : nullptr;
 
 			// If there is no user parameters, just use the one from the graph.
 			// Go down the graph instance chain and take all layouts. Revert back to original graph node params if none were found

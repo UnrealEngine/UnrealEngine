@@ -794,7 +794,7 @@ void FPCGEditorModule::ClearExecutionMetadata(UPCGComponent* InComponent)
 	if (InComponent)
 	{
 		ClearExecutedStacks(InComponent);
-		InComponent->ClearInspectionData();
+		InComponent->GetExecutionState().GetInspection().ClearInspectionData();
 
 		GetNodeVisualLogsMutable().ClearLogs(InComponent);
 	}

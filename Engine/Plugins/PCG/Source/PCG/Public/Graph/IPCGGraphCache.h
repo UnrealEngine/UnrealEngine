@@ -5,6 +5,7 @@
 #include "PCGCrc.h"
 
 class IPCGElement;
+class IPCGGraphExecutionSource;
 class UPCGComponent;
 class UPCGNode;
 struct FPCGDataCollection;
@@ -13,7 +14,11 @@ struct FPCGGetFromCacheParams
 {
 	const UPCGNode* Node = nullptr;
 	const IPCGElement* Element = nullptr;
+
+	UE_DEPRECATED(5.6, "Use ExecutionSource instead")
 	const UPCGComponent* Component = nullptr;
+
+	const IPCGGraphExecutionSource* ExecutionSource = nullptr;
 	FPCGCrc Crc;
 };
 

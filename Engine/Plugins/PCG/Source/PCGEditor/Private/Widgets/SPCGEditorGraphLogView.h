@@ -9,9 +9,9 @@
 class STableViewBase;
 
 class FPCGEditor;
-class UPCGComponent;
 class UPCGEditorGraphNode;
 class UPCGEditorGraph;
+class IPCGGraphExecutionSource;
 class UPCGNode;
 struct FPCGStack;
 
@@ -82,8 +82,8 @@ private:
 	/** Cached PCGGraph being viewed */
 	UPCGEditorGraph* PCGEditorGraph = nullptr;
 
-	/** Cached PCGComponent being viewed */
-	TWeakObjectPtr<UPCGComponent> GetPCGComponent() const;
+	/** Cached PCG Execution source being viewed */
+	IPCGGraphExecutionSource* GetExecutionSource() const;
 
 	TSharedPtr<SHeaderRow> ListViewHeader;
 	TSharedPtr<SListView<PCGLogListViewItemPtr>> ListView;

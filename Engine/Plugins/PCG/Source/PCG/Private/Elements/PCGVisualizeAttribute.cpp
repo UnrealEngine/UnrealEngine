@@ -31,7 +31,8 @@ bool FPCGVisualizeAttribute::ExecuteInternal(FPCGContext* Context) const
 		return true;
 	}
 
-	if (!ensure(Context->SourceComponent.IsValid()))
+	UPCGComponent* SourceComponent = Cast<UPCGComponent>(Context->ExecutionSource.Get());
+	if (!ensure(SourceComponent))
 	{
 		return true;
 	}
@@ -104,9 +105,9 @@ bool FPCGVisualizeAttribute::ExecuteInternal(FPCGContext* Context) const
 			TargetActor->Modify(/*bAlwaysMarkDirty=*/false);
 			DebugDrawComponent->RegisterComponent();
 			TargetActor->AddInstanceComponent(DebugDrawComponent);
-			UPCGManagedDebugDrawComponent* ManagedComponent = NewObject<UPCGManagedDebugDrawComponent>(Context->SourceComponent.Get());
+			UPCGManagedDebugDrawComponent* ManagedComponent = NewObject<UPCGManagedDebugDrawComponent>(SourceComponent);
 			ManagedComponent->GeneratedComponent = DebugDrawComponent;
-			Context->SourceComponent->AddToManagedResources(ManagedComponent);
+			SourceComponent->AddToManagedResources(ManagedComponent);
 		}
 
 		const TArray<FPCGPoint>& Points = PointData->GetPoints();

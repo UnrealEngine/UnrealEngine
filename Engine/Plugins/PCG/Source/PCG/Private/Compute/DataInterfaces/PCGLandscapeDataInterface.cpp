@@ -284,11 +284,11 @@ void UPCGLandscapeDataProvider::Initialize(const UComputeDataInterface* InDataIn
 
 	const UPCGLandscapeDataInterface* DataInterface = CastChecked<UPCGLandscapeDataInterface>(InDataInterface);
 	UPCGDataBinding* Binding = CastChecked<UPCGDataBinding>(InBinding);
-	const UPCGComponent* SourceComponent = Binding->GetSourceComponent().Get();
-	check(SourceComponent);
+	const IPCGGraphExecutionSource* ExecutionSource = Binding->GetExecutionSource();
+	check(ExecutionSource);
 
-	const UWorld* World = SourceComponent->GetWorld();
-	const FBox ComponentBounds = SourceComponent->GetGridBounds();
+	const UWorld* World = ExecutionSource->GetExecutionState().GetWorld();
+	const FBox ComponentBounds = ExecutionSource->GetExecutionState().GetBounds();
 
 	auto TestLandscape = [World, &ComponentBounds](const ALandscape* InLandscape)
 	{

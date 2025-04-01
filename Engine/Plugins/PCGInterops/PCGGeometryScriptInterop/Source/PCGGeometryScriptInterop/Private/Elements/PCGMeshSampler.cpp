@@ -401,7 +401,7 @@ bool FPCGMeshSamplerElement::PrepareDataInternal(FPCGContext* InContext) const
 
 	check(Context);
 
-	if (!Context->SourceComponent.IsValid())
+	if (!Context->ExecutionSource.IsValid())
 	{
 		return true;
 	}

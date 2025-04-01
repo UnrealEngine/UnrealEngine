@@ -590,7 +590,7 @@ void FPCGGraphCompiler::CreateGridLinkages(
 						static_cast<FPCGGridLinkageContext*>(InContext));
 				};
 
-				FPCGGenericElement::FContextAllocator ContextAllocator = [](const FPCGDataCollection&, TWeakObjectPtr<UPCGComponent>, const UPCGNode*)
+				FPCGGenericElement::FContextAllocator ContextAllocator = [](const FPCGInitializeElementParams&)
 				{
 					return new FPCGGridLinkageContext();
 				};

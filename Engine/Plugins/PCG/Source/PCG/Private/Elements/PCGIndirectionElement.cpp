@@ -215,7 +215,7 @@ void FPCGIndirectionContext::SetupInnerContext()
 
 	// TODO: there are some types of settings that might require a bit more information to be able to do their processing correctly
 	// namely (dynamic) subgraphs, so YMMV.
-	InnerContext = InnerElement->Initialize(InnerInput, SourceComponent, nullptr);
+	InnerContext = InnerElement->Initialize(FPCGInitializeElementParams(&InnerInput, ExecutionSource.Get(), nullptr));
 	check(InnerContext);
 	InitializeGraphExecutor(InnerContext);
 	InnerContext->InitializeSettings();

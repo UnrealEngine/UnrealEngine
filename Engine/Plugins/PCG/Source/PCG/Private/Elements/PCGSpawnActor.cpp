@@ -480,8 +480,12 @@ bool FPCGSpawnActorElement::SpawnAndPrepareSubgraphs(FPCGSubgraphContext* Contex
 			return true;
 		}
 	}
-
-	UPCGSubsystem* Subsystem = Context->SourceComponent.IsValid() ? Context->SourceComponent->GetSubsystem() : nullptr;
+	UPCGComponent* SourceComponent = Cast<UPCGComponent>(Context->ExecutionSource.Get());
+	if (!SourceComponent)
+	{
+		PCGE_LOG(Error, GraphAndLog, LOCTEXT("InvalidSourceComponent", "Invalid SourceComponent."));
+		return true;
+	}
 
 	// Check if we can reuse existing resources - note that this is done on a per-settings basis when collapsed,
 	// Otherwise we'll check against merged crc 
@@ -492,7 +496,7 @@ bool FPCGSpawnActorElement::SpawnAndPrepareSubgraphs(FPCGSubgraphContext* Contex
 		// Compute CRC if it has not been computed (it likely isn't, but this is to futureproof this)
 		if (!Context->DependenciesCrc.IsValid())
 		{
-			GetDependenciesCrc(Context->InputData, Settings, Context->SourceComponent.Get(), Context->DependenciesCrc);
+			GetDependenciesCrc(FPCGGetDependenciesCrcParams(&Context->InputData, Settings, Context->ExecutionSource.Get()), Context->DependenciesCrc);
 		}
 
 		if (Context->DependenciesCrc.IsValid())
@@ -500,7 +504,7 @@ bool FPCGSpawnActorElement::SpawnAndPrepareSubgraphs(FPCGSubgraphContext* Contex
 			if (Settings->Option == EPCGSpawnActorOption::CollapseActors)
 			{
 				TArray<UPCGManagedISMComponent*> MISMCs;
-				Context->SourceComponent->ForEachManagedResource([&MISMCs, &Context](UPCGManagedResource* InResource)
+				SourceComponent->ForEachManagedResource([&MISMCs, &Context](UPCGManagedResource* InResource)
 				{
 					if (UPCGManagedISMComponent* Resource = Cast<UPCGManagedISMComponent>(InResource))
 					{
@@ -539,7 +543,7 @@ bool FPCGSpawnActorElement::SpawnAndPrepareSubgraphs(FPCGSubgraphContext* Contex
 	const bool bGenerateOutputsWithActorReference = (Settings->Option != EPCGSpawnActorOption::CollapseActors) && Context->Node && Context->Node->IsOutputPinConnected(PCGPinConstants::DefaultOutputLabel);
 #endif
 
-	const bool bHasAuthority = !Context->SourceComponent.IsValid() || (Context->SourceComponent->GetOwner() && Context->SourceComponent->GetOwner()->HasAuthority());
+	const bool bHasAuthority = SourceComponent->GetOwner() && SourceComponent->GetOwner()->HasAuthority();
 
 	TArray<FPCGTaggedData> Inputs = Context->InputData.GetInputsByPin(PCGPinConstants::DefaultInputLabel);
 	for (const FPCGTaggedData& Input : Inputs)
@@ -622,7 +626,7 @@ bool FPCGSpawnActorElement::SpawnAndPrepareSubgraphs(FPCGSubgraphContext* Contex
 					// Exception case here: if we've spawned actors but are merging the PCG inputs,
 					// normally this node is taken as a subgraph node (e.g. no need to do anything more than forwarding the inputs)
 					// However, if we`re in the spawn by attribute case, we need to dispatch it here.
-					if (Settings->Option != EPCGSpawnActorOption::NoMerging && Subsystem)
+					if (Settings->Option != EPCGSpawnActorOption::NoMerging)
 					{
 						// TODO: maybe consider a version that would support multi PCG
 						if (UPCGGraphInterface* GraphInterface = UPCGSpawnActorSettings::GetGraphInterfaceFromActorSubclass(Element.Key))
@@ -637,13 +641,14 @@ bool FPCGSpawnActorElement::SpawnAndPrepareSubgraphs(FPCGSubgraphContext* Contex
 
 							UPCGGraph* Graph = GraphInterface->GetGraph();
 
-							FPCGTaskId SubgraphTaskId = Subsystem->ScheduleGraph(Graph,
-								Context->SourceComponent.Get(),
+							FPCGTaskId SubgraphTaskId = Context->ScheduleGraph(FPCGScheduleGraphParams(
+								Graph,
+								Context->ExecutionSource.Get(),
 								MakeShared<FPCGTrivialElement>(),// TODO: prepare user parameters like in subgraph/loop
 								MakeShared<FPCGInputForwardingElement>(SubgraphInputData),
 								/*Dependencies=*/{},
 								&InvocationStack,
-								/*bAllowHierarchicalGeneration=*/false);
+								/*bAllowHierarchicalGeneration=*/false));
 
 							if (SubgraphTaskId != InvalidPCGTaskId)
 							{
@@ -686,8 +691,8 @@ bool FPCGSpawnActorElement::SpawnAndPrepareSubgraphs(FPCGSubgraphContext* Contex
 		}
 		else
 		{
-			Subsystem->ScheduleGeneric(
-				[ContextHandle = Context->GetOrCreateHandle()]() // Normal execution: Wake up the current task
+			Context->ScheduleGeneric(FPCGScheduleGenericParams(
+				[ContextHandle = Context->GetOrCreateHandle()](FPCGContext*) // Normal execution: Wake up the current task
 				{
 					FPCGContext::FSharedContext<FPCGSubgraphContext> SharedContext(ContextHandle);
 					if (FPCGSubgraphContext* ContextPtr = SharedContext.Get())
@@ -696,7 +701,7 @@ bool FPCGSpawnActorElement::SpawnAndPrepareSubgraphs(FPCGSubgraphContext* Contex
 					}
 					return true;
 				},
-				[ContextHandle = Context->GetOrCreateHandle()]() // On Abort: Wake up & cancel
+				[ContextHandle = Context->GetOrCreateHandle()](FPCGContext*) // On Abort: Wake up & cancel
 				{
 					FPCGContext::FSharedContext<FPCGSubgraphContext> SharedContext(ContextHandle);
 					if (FPCGSubgraphContext* ContextPtr = SharedContext.Get())
@@ -705,8 +710,8 @@ bool FPCGSpawnActorElement::SpawnAndPrepareSubgraphs(FPCGSubgraphContext* Contex
 						ContextPtr->OutputData.bCancelExecution = true;
 					}
 				},
-				Context->SourceComponent.Get(),
-				Context->SubgraphTaskIds);
+				Context->ExecutionSource.Get(),
+				Context->SubgraphTaskIds));
 		}
 
 		return false;
@@ -773,7 +778,13 @@ void FPCGSpawnActorElement::CollapseIntoTargetActor(FPCGSubgraphContext* Context
 	{
 		const FPCGISMComponentBuilderParams& ISMCParams = ISMCBuilderTransforms.Key;
 
-		UPCGManagedISMComponent* MISMC = UPCGActorHelpers::GetOrCreateManagedISMC(TargetActor, Context->SourceComponent.Get(), ISMCParams, Context);
+		UPCGComponent* SourceComponent = Cast<UPCGComponent>(Context->ExecutionSource.Get());
+		if (!SourceComponent)
+		{
+			continue;
+		}
+
+		UPCGManagedISMComponent* MISMC = UPCGActorHelpers::GetOrCreateManagedISMC(TargetActor, SourceComponent, ISMCParams, Context);
 		if (!MISMC)
 		{
 			continue;
@@ -867,7 +878,8 @@ void FPCGSpawnActorElement::SpawnActors(FPCGSubgraphContext* Context, AActor* Ta
 	SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 	SpawnParams.OverrideLevel = TargetActor->GetLevel();
 
-	if (PCGHelpers::IsRuntimeOrPIE() || (Context->SourceComponent.IsValid() && Context->SourceComponent->IsInPreviewMode()))
+	UPCGComponent* SourceComponent = Cast<UPCGComponent>(Context->ExecutionSource.Get());
+	if (PCGHelpers::IsRuntimeOrPIE() || (SourceComponent && SourceComponent->IsInPreviewMode()))
 	{
 		SpawnParams.ObjectFlags |= RF_Transient | RF_NonPIEDuplicateTransient;
 	}
@@ -890,7 +902,7 @@ void FPCGSpawnActorElement::SpawnActors(FPCGSubgraphContext* Context, AActor* Ta
 	const bool bOnLoadCallGenerate = (Settings->GenerationTrigger == EPCGSpawnActorGenerationTrigger::Default ||
 		Settings->GenerationTrigger == EPCGSpawnActorGenerationTrigger::DoNotGenerateInEditor);
 #endif
-	UPCGSubsystem* Subsystem = (Context->SourceComponent.Get() ? Context->SourceComponent->GetSubsystem() : nullptr);
+	UPCGSubsystem* Subsystem = UWorld::GetSubsystem<UPCGSubsystem>(SourceComponent->GetWorld());
 
 	// Try to reuse actors if they are preexisting
 	UPCGManagedActors* ReusedManagedActorsResource = nullptr;
@@ -903,7 +915,7 @@ void FPCGSpawnActorElement::SpawnActors(FPCGSubgraphContext* Context, AActor* Ta
 		// Since it is spawning by attribute, all point data will be different.
 		SingleInputCollection.ComputeCrcs(/*bFullDataCrc=*/true);
 
-		GetDependenciesCrc(SingleInputCollection, Settings, Context->SourceComponent.Get(), InputDependenciesCrc);
+		GetDependenciesCrc(FPCGGetDependenciesCrcParams(&SingleInputCollection, Settings, Context->ExecutionSource.Get()), InputDependenciesCrc);
 
 #if WITH_EDITOR
 		if (DataLayerCrc != 0)
@@ -919,7 +931,7 @@ void FPCGSpawnActorElement::SpawnActors(FPCGSubgraphContext* Context, AActor* Ta
 
 		if (InputDependenciesCrc.IsValid())
 		{
-			Context->SourceComponent->ForEachManagedResource([&ReusedManagedActorsResource, &InputDependenciesCrc, &Context, NumPoints = PointData->GetNumPoints()](UPCGManagedResource* InResource)
+			SourceComponent->ForEachManagedResource([&ReusedManagedActorsResource, &InputDependenciesCrc, &Context, NumPoints = PointData->GetNumPoints()](UPCGManagedResource* InResource)
 			{
 				if (ReusedManagedActorsResource)
 				{
@@ -980,7 +992,7 @@ void FPCGSpawnActorElement::SpawnActors(FPCGSubgraphContext* Context, AActor* Ta
 		TArray<FName> NewActorTags = GetNewActorTags(Context, TargetActor, Settings->bInheritActorTags, Settings->TagsToAddOnActors);
 
 		// Create managed resource for actor tracking
-		UPCGManagedActors* ManagedActors = NewObject<UPCGManagedActors>(Context->SourceComponent.Get());
+		UPCGManagedActors* ManagedActors = NewObject<UPCGManagedActors>(SourceComponent);
 		ManagedActors->SetCrc(InputDependenciesCrc);
 		ManagedActors->bSupportsReset = !Settings->bDeleteActorsBeforeGeneration;
 
@@ -1057,7 +1069,7 @@ void FPCGSpawnActorElement::SpawnActors(FPCGSubgraphContext* Context, AActor* Ta
 			PCGE_LOG(Error, GraphAndLog, LOCTEXT("ActorOverridesFailed", "At least one actor property override failed."));
 		}
 
-		Context->SourceComponent->AddToManagedResources(ManagedActors);
+		SourceComponent->AddToManagedResources(ManagedActors);
 
 		PCGE_LOG(Verbose, LogOnly, FText::Format(LOCTEXT("GenerationInfo", "Generated {0} actors"), PointData->GetNumPoints()));
 	}
@@ -1072,10 +1084,10 @@ void FPCGSpawnActorElement::SpawnActors(FPCGSubgraphContext* Context, AActor* Ta
 		{
 #if WITH_EDITOR
 			// For both pre-existing and new actors, we need to make sure we're inline with loading/generation as needed
-			if (PCGComponent->GetEditingMode() != Context->SourceComponent->GetEditingMode())
+			if (PCGComponent->GetEditingMode() != SourceComponent->GetEditingMode())
 			{
-				PCGComponent->SetEditingMode(/*CurrentEditingMode=*/Context->SourceComponent->GetEditingMode(), /*SerializedEditingMode=*/Context->SourceComponent->GetEditingMode());
-				PCGComponent->ChangeTransientState(Context->SourceComponent->GetEditingMode());
+				PCGComponent->SetEditingMode(/*CurrentEditingMode=*/SourceComponent->GetEditingMode(), /*SerializedEditingMode=*/SourceComponent->GetEditingMode());
+				PCGComponent->ChangeTransientState(SourceComponent->GetEditingMode());
 			}
 #endif // WITH_EDITOR
 
@@ -1119,10 +1131,13 @@ TArray<FName> FPCGSpawnActorElement::GetNewActorTags(FPCGContext* Context, AActo
 		// and find the original actor tags
 		if (APCGPartitionActor* PartitionActor = Cast<APCGPartitionActor>(TargetActor))
 		{
-			if (UPCGComponent* OriginalComponent = PartitionActor->GetOriginalComponent(Context->SourceComponent.Get()))
+			if (UPCGComponent* SourceComponent = Cast<UPCGComponent>(Context->ExecutionSource.Get()))
 			{
-				check(OriginalComponent->GetOwner());
-				NewActorTags = OriginalComponent->GetOwner()->Tags;
+				if (UPCGComponent* OriginalComponent = PartitionActor->GetOriginalComponent(SourceComponent))
+				{
+					check(OriginalComponent->GetOwner());
+					NewActorTags = OriginalComponent->GetOwner()->Tags;
+				}
 			}
 		}
 		else

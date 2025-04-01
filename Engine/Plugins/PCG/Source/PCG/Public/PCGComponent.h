@@ -4,6 +4,7 @@
 
 #include "PCGCommon.h"
 #include "PCGGraphExecutionInspection.h"
+#include "PCGGraphExecutionStateInterface.h"
 #include "PCGNode.h"
 #include "PCGSettings.h"
 #include "Graph/PCGStackContext.h"
@@ -86,13 +87,44 @@ namespace PCGTestsCommon
 	struct FTestData;
 }
 
+class FPCGComponentExecutionState : public IPCGGraphExecutionState
+{
+	friend class UPCGComponent;
+
+public:
+	virtual UPCGData* GetSelfData() const override;
+	virtual int32 GetSeed() const override;
+	virtual FString GetDebugName() const override;
+	virtual FTransform GetTransform() const override;
+	virtual UWorld* GetWorld() const override;
+	virtual FBox GetBounds() const override;
+	virtual UPCGGraph* GetGraph() const override;
+	virtual UPCGGraphInstance* GetGraphInstance() const override;
+	virtual void OnGraphExecutionAborted(bool bQuiet, bool bCleanupUnusedResources) override;
+	virtual void Cancel() override;
+
+#if WITH_EDITOR
+	virtual const PCGUtils::FExtraCapture& GetExtraCapture() const override;
+	virtual PCGUtils::FExtraCapture& GetExtraCapture() override;
+
+	virtual const FPCGGraphExecutionInspection& GetInspection() const override;
+	virtual FPCGGraphExecutionInspection& GetInspection() override;
+
+	void RegisterDynamicTracking(const UPCGSettings* InSettings, const TArrayView<TPair<FPCGSelectionKey, bool>>& InDynamicKeysAndCulling);
+#endif // WITH_EDITOR
+
+private:
+	UPCGComponent* Component = nullptr;
+};
+
 UCLASS(BlueprintType, ClassGroup = (Procedural), meta = (BlueprintSpawnableComponent, PrioritizeCategories = "PCG"))
-class PCG_API UPCGComponent : public UActorComponent
+class PCG_API UPCGComponent : public UActorComponent, public IPCGGraphExecutionSource
 {
 	UPCGComponent(const FObjectInitializer& InObjectInitializer);
 
 	GENERATED_BODY()
 
+	friend class FPCGComponentExecutionState;
 	friend class UPCGManagedActors;
 	friend class UPCGSubsystem;
 	friend class FPCGGraphExecutor;
@@ -101,6 +133,11 @@ class PCG_API UPCGComponent : public UActorComponent
 	friend struct FPCGWorldPartitionBuilder;
 
 public:
+	/** ~Begin IPCGGraphExecutionSource interface */
+	virtual IPCGGraphExecutionState& GetExecutionState() override { return ExecutionState; }
+	virtual const IPCGGraphExecutionState& GetExecutionState() const override { return ExecutionState; }
+	/** ~End IPCGGraphExecutionSource interface */
+
 	/** ~Begin UObject interface */
 	virtual void Serialize(FArchive& Ar) override;
 	virtual void PostLoad() override;
@@ -140,7 +177,7 @@ public:
 	UPCGData* GetOriginalActorPCGData() const;
 
 	/** If this is a local component returns self, otherwise returns the original component. */
-	UPCGComponent* GetOriginalComponent();
+	UPCGComponent* GetOriginalComponent() const;
 	const UPCGComponent* GetConstOriginalComponent() const;
 
 	UPCGSchedulingPolicyBase* GetRuntimeGenSchedulingPolicy() const { return SchedulingPolicy; }
@@ -492,31 +529,28 @@ public:
 
 #if WITH_EDITOR
 
-	const FPCGGraphExecutionInspection& GetExecutionInspection() const { return ExecutionInspection; }
-
-	// todo_pcg: uncomment deprecation once this is moved to upcoming execution state
-	//UE_DEPRECATED(5.6, "Use FPCGGraphExecutionInspection::IsInspecting() instead")
+	UE_DEPRECATED(5.6, "Use FPCGGraphExecutionInspection::IsInspecting() instead")
 	bool IsInspecting() const;
 
-	//UE_DEPRECATED(5.6, "Use FPCGGraphExecutionInspection::EnableInspection() instead")
+	UE_DEPRECATED(5.6, "Use FPCGGraphExecutionInspection::EnableInspection() instead")
 	void EnableInspection();
 
-	//UE_DEPRECATED(5.6, "Use FPCGGraphExecutionInspection::DisableInspection() instead")
+	UE_DEPRECATED(5.6, "Use FPCGGraphExecutionInspection::DisableInspection() instead")
 	void DisableInspection();
 
-	//UE_DEPRECATED(5.6, "Use FPCGGraphExecutionInspection::StoreInspectionData() instead")
+	UE_DEPRECATED(5.6, "Use FPCGGraphExecutionInspection::StoreInspectionData() instead")
 	void StoreInspectionData(const FPCGStack* InStack, const UPCGNode* InNode, const PCGUtils::FCallTime* InTimer, const FPCGDataCollection& InInputData, const FPCGDataCollection& InOutputData, bool bUsedCache);
 
-	//UE_DEPRECATED(5.6, "Use FPCGGraphExecutionInspection::GetInspectionData() instead")
+	UE_DEPRECATED(5.6, "Use FPCGGraphExecutionInspection::GetInspectionData() instead")
 	const FPCGDataCollection* GetInspectionData(const FPCGStack& InStack) const;
 
-	//UE_DEPRECATED(5.6, "Use FPCGGraphExecutionInspection::ClearInspectionData() instead")
+	UE_DEPRECATED(5.6, "Use FPCGGraphExecutionInspection::ClearInspectionData() instead")
 	void ClearInspectionData(bool bClearPerNodeExecutionData = true);
 
-	//UE_DEPRECATED(5.6, "Use FPCGGraphExecutionInspection::WasNodeExecuted() instead")
+	UE_DEPRECATED(5.6, "Use FPCGGraphExecutionInspection::WasNodeExecuted() instead")
 	bool WasNodeExecuted(const UPCGNode* InNode, const FPCGStack& Stack) const;
 
-	//UE_DEPRECATED(5.6, "Use FPCGGraphExecutionInspection::NotifyNodeExecuted() instead")
+	UE_DEPRECATED(5.6, "Use FPCGGraphExecutionInspection::NotifyNodeExecuted() instead")
 	void NotifyNodeExecuted(const UPCGNode* InNode, const FPCGStack* InStack, const PCGUtils::FCallTime* InTimer, bool bNodeUsedCache);
 		
 	struct UE_DEPRECATED(5.6, "Use FPCGGraphExecutionInspection::FNodeExecutionNotificationData instead") NodeExecutedNotificationData
@@ -761,6 +795,9 @@ public:
 #if PCG_EXECUTION_CACHE_VALIDATION_ENABLED
 	bool bCanCreateExecutionCache = false;
 #endif
+
+private:
+	FPCGComponentExecutionState ExecutionState;
 };
 
 /** Used to store generated resources data during RerunConstructionScripts */

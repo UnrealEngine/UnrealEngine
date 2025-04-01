@@ -58,30 +58,34 @@ const UPCGSettings* UPCGBlueprintHelpers::GetSettings(FPCGContext& Context)
 
 UPCGData* UPCGBlueprintHelpers::GetActorData(FPCGContext& Context)
 {
-	return Context.SourceComponent.IsValid() ? Context.SourceComponent->GetActorPCGData() : nullptr;
+	UPCGComponent* PCGComponent = GetComponent(Context);
+	return PCGComponent ? PCGComponent->GetActorPCGData() : nullptr;
 }
 
 UPCGData* UPCGBlueprintHelpers::GetInputData(FPCGContext& Context)
 {
-	return Context.SourceComponent.IsValid() ? Context.SourceComponent->GetInputPCGData() : nullptr;
+	UPCGComponent* PCGComponent = GetComponent(Context);
+	return PCGComponent ? PCGComponent->GetInputPCGData() : nullptr;
 }
 
 UPCGComponent* UPCGBlueprintHelpers::GetComponent(FPCGContext& Context)
 {
-	return Context.SourceComponent.Get();
+	return Cast<UPCGComponent>(Context.ExecutionSource.Get());
 }
 
 UPCGComponent* UPCGBlueprintHelpers::GetOriginalComponent(FPCGContext& Context)
 {
-	if (Context.SourceComponent.IsValid() &&
-		Cast<APCGPartitionActor>(Context.SourceComponent->GetOwner()) &&
-		Cast<APCGPartitionActor>(Context.SourceComponent->GetOwner())->GetOriginalComponent(Context.SourceComponent.Get()))
+	UPCGComponent* SourceComponent = Cast<UPCGComponent>(Context.ExecutionSource.Get());
+	APCGPartitionActor* PartitionActor = SourceComponent ? Cast<APCGPartitionActor>(SourceComponent->GetOwner()) : nullptr;
+	UPCGComponent* OriginalComponent = PartitionActor ? PartitionActor->GetOriginalComponent(SourceComponent) : nullptr;
+
+	if (OriginalComponent)
 	{
-		return Cast<APCGPartitionActor>(Context.SourceComponent->GetOwner())->GetOriginalComponent(Context.SourceComponent.Get());
+		return OriginalComponent;
 	}
 	else
 	{
-		return Context.SourceComponent.Get();
+		return SourceComponent;
 	}
 }
 

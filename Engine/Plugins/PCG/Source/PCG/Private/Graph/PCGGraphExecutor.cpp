@@ -232,40 +232,43 @@ void FPCGGraphExecutor::Compile(UPCGGraph* Graph)
 	GraphCompiler.Compile(Graph);
 }
 
-FPCGTaskId FPCGGraphExecutor::Schedule(UPCGComponent* Component, const TArray<FPCGTaskId>& ExternalDependencies, const FPCGStack* InFromStack)
+FPCGTaskId FPCGGraphExecutor::Schedule(IPCGGraphExecutionSource* ExecutionSource, const TArray<FPCGTaskId>& ExternalDependencies, const FPCGStack* InFromStack)
 {
-	check(Component);
-	UPCGGraph* Graph = Component->GetGraph();
+	check(ExecutionSource);
+	UPCGGraph* Graph = ExecutionSource->GetExecutionState().GetGraph();
 
-	return Schedule(Graph, Component, GetPreGraphElement(), GetFetchInputElement(), ExternalDependencies, InFromStack, /*bAllowHierarchicalGeneration=*/true);
+	return Schedule(Graph, ExecutionSource, GetPreGraphElement(), GetFetchInputElement(), ExternalDependencies, InFromStack, /*bAllowHierarchicalGeneration=*/true);
 }
 
 FPCGTaskId FPCGGraphExecutor::Schedule(
 	UPCGGraph* Graph,
-	UPCGComponent* SourceComponent,
+	IPCGGraphExecutionSource* ExecutionSource,
 	FPCGElementPtr PreGraphElement,
 	FPCGElementPtr InputElement,
 	const TArray<FPCGTaskId>& ExternalDependencies,
 	const FPCGStack* InFromStack,
 	bool bAllowHierarchicalGeneration)
 {
-	return ScheduleGraph(FPCGScheduleGraphParams(Graph, SourceComponent, PreGraphElement, InputElement, ExternalDependencies, InFromStack, bAllowHierarchicalGeneration));
+	return ScheduleGraph(FPCGScheduleGraphParams(Graph, ExecutionSource, PreGraphElement, InputElement, ExternalDependencies, InFromStack, bAllowHierarchicalGeneration));
 }
 
 FPCGTaskId FPCGGraphExecutor::ScheduleGraph(const FPCGScheduleGraphParams& InParams)
 {
-	check(InParams.SourceComponent);
+	check(InParams.ExecutionSource);
 
-	PCGGraphExecutionLogging::LogGraphSchedule(InParams.SourceComponent, InParams.Graph);
+	PCGGraphExecutionLogging::LogGraphSchedule(InParams.ExecutionSource, InParams.Graph);
 	
 	FPCGTaskId ScheduledId = InvalidPCGTaskId;
 
 	uint32 GenerationGridSize = PCGHiGenGrid::UninitializedGridSize();
 	if (InParams.bAllowHierarchicalGeneration && InParams.Graph->IsHierarchicalGenerationEnabled())
 	{
-		if (InParams.SourceComponent->IsLocalComponent() || InParams.SourceComponent->IsPartitioned())
+		if (const UPCGComponent* PCGComponent = Cast<UPCGComponent>(InParams.ExecutionSource))
 		{
-			GenerationGridSize = InParams.SourceComponent->GetGenerationGridSize();
+			if (PCGComponent->IsLocalComponent() || PCGComponent->IsPartitioned())
+			{
+				GenerationGridSize = PCGComponent->GetGenerationGridSize();
+			}
 		}
 	}
 
@@ -281,7 +284,7 @@ FPCGTaskId FPCGGraphExecutor::ScheduleGraph(const FPCGScheduleGraphParams& InPar
 	else
 	{
 		FPCGStack ComponentStack;
-		ComponentStack.PushFrame(InParams.SourceComponent);
+		ComponentStack.PushFrame(Cast<UObject>(InParams.ExecutionSource));
 		StackContextPtr->PrependParentStack(&ComponentStack);		
 	}
 
@@ -291,7 +294,7 @@ FPCGTaskId FPCGGraphExecutor::ScheduleGraph(const FPCGScheduleGraphParams& InPar
 		PCGEditorModule->OnScheduleGraph(*StackContextPtr);
 	}
 
-	if (UPCGSubsystem* Subsystem = InParams.SourceComponent->GetSubsystem())
+	if (UPCGSubsystem* Subsystem = UWorld::GetSubsystem<UPCGSubsystem>(InParams.ExecutionSource->GetExecutionState().GetWorld()))
 	{
 		Subsystem->OnScheduleGraph(*StackContextPtr);
 	}
@@ -300,7 +303,7 @@ FPCGTaskId FPCGGraphExecutor::ScheduleGraph(const FPCGScheduleGraphParams& InPar
 	// Assign this component to the tasks
 	for (FPCGGraphTask& Task : CompiledTasks)
 	{
-		Task.SourceComponent = InParams.SourceComponent;
+		Task.ExecutionSource = InParams.ExecutionSource;
 		Task.StackContext = StackContextPtr;
 	}
 
@@ -310,7 +313,7 @@ FPCGTaskId FPCGGraphExecutor::ScheduleGraph(const FPCGScheduleGraphParams& InPar
 		check(CompiledTasks[0].Node == InParams.Graph->GetInputNode());
 
 #if WITH_EDITOR
-		bAnyNonRuntimeGenComponentScheduled = bAnyNonRuntimeGenComponentScheduled || InParams.SourceComponent->GenerationTrigger != EPCGComponentGenerationTrigger::GenerateAtRuntime;
+		bAnyNonRuntimeGenComponentScheduled = bAnyNonRuntimeGenComponentScheduled || !PCGHelpers::IsRuntimeGeneration(InParams.ExecutionSource);
 #endif
 
 		// Setup fetch task on input node
@@ -320,7 +323,7 @@ FPCGTaskId FPCGGraphExecutor::ScheduleGraph(const FPCGScheduleGraphParams& InPar
 
 		FPCGGraphScheduleTask& ScheduledTask = ScheduledTasks.Emplace_GetRef();
 		ScheduledTask.Tasks = MoveTemp(CompiledTasks);
-		ScheduledTask.SourceComponent = InParams.SourceComponent;
+		ScheduledTask.ExecutionSource = InParams.ExecutionSource;
 
 		// Offset task node ids
 		FPCGGraphCompiler::OffsetNodeIds(ScheduledTask.Tasks, NextTaskId, InvalidPCGTaskId);
@@ -353,40 +356,40 @@ FPCGTaskId FPCGGraphExecutor::ScheduleGraph(const FPCGScheduleGraphParams& InPar
 	return ScheduledId;
 }
 
-TArray<UPCGComponent*> FPCGGraphExecutor::Cancel(UPCGComponent* InComponent)
+TArray<IPCGGraphExecutionSource*> FPCGGraphExecutor::Cancel(IPCGGraphExecutionSource* InExecutionSource)
 {
-	auto CancelIfSameComponent = [InComponent](TWeakObjectPtr<UPCGComponent> Component)
+	auto CancelIfSameExecutionSource = [InExecutionSource](TWeakInterfacePtr<IPCGGraphExecutionSource> ExecutionSource)
 	{
-		return Component.IsValid() && InComponent == Component;
+		return ExecutionSource.IsValid() && InExecutionSource == ExecutionSource.Get();
 	};
 
-	return Cancel(CancelIfSameComponent).Array();
+	return Cancel(CancelIfSameExecutionSource).Array();
 }
 
-TArray<UPCGComponent*> FPCGGraphExecutor::Cancel(UPCGGraph* InGraph)
+TArray<IPCGGraphExecutionSource*> FPCGGraphExecutor::Cancel(UPCGGraph* InGraph)
 {
-	auto CancelIfComponentUsesGraph = [InGraph](TWeakObjectPtr<UPCGComponent> Component)
+	auto CancelIfComponentUsesGraph = [InGraph](TWeakInterfacePtr<IPCGGraphExecutionSource> ExecutionSource)
 	{
-		return (Component.IsValid() && Component->GetGraph() == InGraph);
+		return (ExecutionSource.IsValid() && ExecutionSource->GetExecutionState().GetGraph() == InGraph);
 	};
 
 	return Cancel(CancelIfComponentUsesGraph).Array();
 }
 
-TArray<UPCGComponent*> FPCGGraphExecutor::CancelAll()
+TArray<IPCGGraphExecutionSource*> FPCGGraphExecutor::CancelAll()
 {
-	auto CancelAllGeneration = [](TWeakObjectPtr<UPCGComponent> Component)
+	auto CancelAllGeneration = [](TWeakInterfacePtr<IPCGGraphExecutionSource> ExecutionSource)
 	{
-		return Component.IsValid();
+		return ExecutionSource.IsValid();
 	};
 
 	return Cancel(CancelAllGeneration).Array();
 }
 
-TSet<UPCGComponent*> FPCGGraphExecutor::Cancel(TFunctionRef<bool(TWeakObjectPtr<UPCGComponent>)> CancelFilter)
+TSet<IPCGGraphExecutionSource*> FPCGGraphExecutor::Cancel(TFunctionRef<bool(TWeakInterfacePtr<IPCGGraphExecutionSource>)> CancelFilter)
 {
 	check(IsInGameThread());
-	TSet<UPCGComponent*> CancelledComponents;
+	TSet<IPCGGraphExecutionSource*> CancelledExecutionSources;
 	
 	// Prevent any scheduling while cancelling
 	SchedulingDisabled = true;
@@ -400,9 +403,9 @@ TSet<UPCGComponent*> FPCGGraphExecutor::Cancel(TFunctionRef<bool(TWeakObjectPtr<
 		PCGGraphExecutor::TScopeLock ScopeLock(ScheduleLock);
 		for (const FPCGGraphScheduleTask& ScheduledTask : ScheduledTasks)
 		{
-			if (CancelFilter(ScheduledTask.SourceComponent))
+			if (CancelFilter(ScheduledTask.ExecutionSource))
 			{
-				CancelledComponents.Add(ScheduledTask.SourceComponent.Get());
+				CancelledExecutionSources.Add(ScheduledTask.ExecutionSource.Get());
 			}
 		}
 	}
@@ -412,41 +415,41 @@ TSet<UPCGComponent*> FPCGGraphExecutor::Cancel(TFunctionRef<bool(TWeakObjectPtr<
 		PCGGraphExecutor::TScopeLock ScopeLock(LiveTasksLock);
 		for (const FPCGGraphTask& Task : ReadyTasks)
 		{
-			if (CancelFilter(Task.SourceComponent))
+			if (CancelFilter(Task.ExecutionSource))
 			{
-				CancelledComponents.Add(Task.SourceComponent.Get());
+				CancelledExecutionSources.Add(Task.ExecutionSource.Get());
 			}
 		}
 
-		auto GatherCancelledComponentsForActiveTasks = [&CancelFilter, &CancelledComponents](const TArray<TSharedPtr<FPCGGraphActiveTask>>& InActiveTasks)
+		auto GatherCancelledExecutionSourcesForActiveTasks = [&CancelFilter, &CancelledExecutionSources](const TArray<TSharedPtr<FPCGGraphActiveTask>>& InActiveTasks)
 		{
 			for (const TSharedPtr<FPCGGraphActiveTask>& Task : InActiveTasks)
 			{
-				if (Task->Context && CancelFilter(Task->Context->SourceComponent))
+				if (Task->Context && CancelFilter(Task->Context->ExecutionSource))
 				{
-					CancelledComponents.Add(Task->Context->SourceComponent.Get());
+					CancelledExecutionSources.Add(Task->Context->ExecutionSource.Get());
 				}
 			}
 		};
 
-		GatherCancelledComponentsForActiveTasks(ActiveTasks);
-		GatherCancelledComponentsForActiveTasks(ActiveTasksGameThreadOnly);
-		GatherCancelledComponentsForActiveTasks(PausedTasks);
+		GatherCancelledExecutionSourcesForActiveTasks(ActiveTasks);
+		GatherCancelledExecutionSourcesForActiveTasks(ActiveTasksGameThreadOnly);
+		GatherCancelledExecutionSourcesForActiveTasks(PausedTasks);
 	}
 
 	// In one instance this function was observed to return nullptr in the CancelledComponents set.
 	// All the cancel filter lambdas check the ptr is valid, so it's not clear why. It seems perhaps
 	// the SourceComponent weak ptr became nullptr between calling CancelFilter and adding the component
 	// to the set.
-	ensure(CancelledComponents.Remove(nullptr) == 0);
+	ensure(CancelledExecutionSources.Remove(nullptr) == 0);
 
 	// Early out - nothing to cancel
-	if (CancelledComponents.IsEmpty())
+	if (CancelledExecutionSources.IsEmpty())
 	{
-		return CancelledComponents;
+		return CancelledExecutionSources;
 	}
 
-	PCGGraphExecutionLogging::LogComponentCancellation(CancelledComponents);
+	PCGGraphExecutionLogging::LogExecutionSourceCancellation(CancelledExecutionSources);
 
 	auto TryAbortScheduledTasks = [](FPCGGraphScheduleTask& ScheduledTask)
 	{
@@ -475,7 +478,7 @@ TSet<UPCGComponent*> FPCGGraphExecutor::Cancel(TFunctionRef<bool(TWeakObjectPtr<
 			for (int32 ScheduledTaskIndex = ScheduledTasks.Num() - 1; ScheduledTaskIndex >= 0; --ScheduledTaskIndex)
 			{
 				FPCGGraphScheduleTask& ScheduledTask = ScheduledTasks[ScheduledTaskIndex];
-				if (CancelledComponents.Contains(ScheduledTask.SourceComponent.Get()))
+				if (CancelledExecutionSources.Contains(ScheduledTask.ExecutionSource.Get()))
 				{
 					CancelledScheduledTasks.Add(ScheduledTask.Tasks[ScheduledTask.LastTaskIndex].NodeId);
 
@@ -495,10 +498,10 @@ TSet<UPCGComponent*> FPCGGraphExecutor::Cancel(TFunctionRef<bool(TWeakObjectPtr<
 
 					if (bContainsDependency)
 					{
-						UPCGComponent* TaskComponent = ScheduledTask.SourceComponent.Get();
-						if (TaskComponent && !CancelledComponents.Contains(TaskComponent))
+						IPCGGraphExecutionSource* TaskExecutionSource = ScheduledTask.ExecutionSource.Get();
+						if (TaskExecutionSource && !CancelledExecutionSources.Contains(TaskExecutionSource))
 						{
-							CancelledComponents.Add(TaskComponent);
+							CancelledExecutionSources.Add(TaskExecutionSource);
 							bStableCancellationSet = false;
 						}
 
@@ -517,12 +520,12 @@ TSet<UPCGComponent*> FPCGGraphExecutor::Cancel(TFunctionRef<bool(TWeakObjectPtr<
 		{
 			TArray<TTuple<TSharedPtr<FPCGGraphActiveTask>, UE::Tasks::TTask<bool>>> CancelledActiveTasks;
 			{
-				auto CancelActiveTasks = [&CancelledComponents, &CancelledActiveTasks](TArray<TSharedPtr<FPCGGraphActiveTask>>& InActiveTasks)
+				auto CancelActiveTasks = [&CancelledExecutionSources, &CancelledActiveTasks](TArray<TSharedPtr<FPCGGraphActiveTask>>& InActiveTasks)
 				{
 					for (int32 ActiveTaskIndex = InActiveTasks.Num() - 1; ActiveTaskIndex >= 0; --ActiveTaskIndex)
 					{
 						TSharedPtr<FPCGGraphActiveTask> ActiveTask = InActiveTasks[ActiveTaskIndex];
-						if (ActiveTask->Context && CancelledComponents.Contains(ActiveTask->Context->SourceComponent.Get()))
+						if (ActiveTask->Context && CancelledExecutionSources.Contains(ActiveTask->Context->ExecutionSource.Get()))
 						{
 							// While we have lock Task can't complete, but we can't wait on this task with the lock neither so we capture it here 
 							// and are going to wait on it outside of the LiveTaskLock
@@ -553,7 +556,7 @@ TSet<UPCGComponent*> FPCGGraphExecutor::Cancel(TFunctionRef<bool(TWeakObjectPtr<
 				check(ActiveTask->Element);
 				ActiveTask->Element->Abort(ActiveTask->Context.Get());
 												
-				bStableCancellationSet &= !CancelNextTasks(ActiveTask->NodeId, CancelledComponents);
+				bStableCancellationSet &= !CancelNextTasks(ActiveTask->NodeId, CancelledExecutionSources);
 			}
 		}
 
@@ -566,7 +569,7 @@ TSet<UPCGComponent*> FPCGGraphExecutor::Cancel(TFunctionRef<bool(TWeakObjectPtr<
 				{
 					FPCGGraphTask& Task = ReadyTasks[ReadyTaskIndex];
 
-					if (CancelledComponents.Contains(Task.SourceComponent.Get()))
+					if (CancelledExecutionSources.Contains(Task.ExecutionSource.Get()))
 					{
 						CancelledReadyTasks.Add(MoveTemp(Task));
 						ReadyTasks.RemoveAtSwap(ReadyTaskIndex);
@@ -585,7 +588,7 @@ TSet<UPCGComponent*> FPCGGraphExecutor::Cancel(TFunctionRef<bool(TWeakObjectPtr<
 				RemoveTaskFromInputSuccessors(CancelledTaskId, CancelledReadyTask.Inputs);
 
 				FPCGContext::Release(CancelledReadyTask.Context);
-				bStableCancellationSet &= !CancelNextTasks(CancelledTaskId, CancelledComponents);
+				bStableCancellationSet &= !CancelNextTasks(CancelledTaskId, CancelledExecutionSources);
 			}
 		}
 
@@ -598,7 +601,7 @@ TSet<UPCGComponent*> FPCGGraphExecutor::Cancel(TFunctionRef<bool(TWeakObjectPtr<
 				for (int32 PausedTaskIndex = PausedTasks.Num() - 1; PausedTaskIndex >= 0; --PausedTaskIndex)
 				{
 					TSharedPtr<FPCGGraphActiveTask> Task = PausedTasks[PausedTaskIndex];
-					if (Task->Context && CancelledComponents.Contains(Task->Context->SourceComponent.Get()))
+					if (Task->Context && CancelledExecutionSources.Contains(Task->Context->ExecutionSource.Get()))
 					{
 						check(Task->TaskIndex == PausedTaskIndex);
 						CancelledPausedTasks.Add(Task);
@@ -636,7 +639,7 @@ TSet<UPCGComponent*> FPCGGraphExecutor::Cancel(TFunctionRef<bool(TWeakObjectPtr<
 				FPCGTaskId CancelledTaskId = CancelledPausedTask->NodeId;
 				RemoveTaskFromInputSuccessors(CancelledTaskId, CancelledPausedTask->Inputs);
 								
-				bStableCancellationSet &= !CancelNextTasks(CancelledTaskId, CancelledComponents);
+				bStableCancellationSet &= !CancelNextTasks(CancelledTaskId, CancelledExecutionSources);
 			}
 		}
 	}
@@ -646,7 +649,7 @@ TSet<UPCGComponent*> FPCGGraphExecutor::Cancel(TFunctionRef<bool(TWeakObjectPtr<
 	UpdateGenerationNotification();
 #endif
 
-	return CancelledComponents;
+	return CancelledExecutionSources;
 }
 
 bool FPCGGraphExecutor::IsGraphCurrentlyExecuting(const UPCGGraph* InGraph)
@@ -654,9 +657,9 @@ bool FPCGGraphExecutor::IsGraphCurrentlyExecuting(const UPCGGraph* InGraph)
 	bool bAnyPresent = false;
 
 	// This makes use of the Cancel function which runs over all tasks, but it always returns false so no tasks are cancelled.
-	auto CheckIfAnyGraphTasksPresent = [InGraph, &bAnyPresent](TWeakObjectPtr<UPCGComponent> Component)
+	auto CheckIfAnyGraphTasksPresent = [InGraph, &bAnyPresent](TWeakInterfacePtr<IPCGGraphExecutionSource> ExecutionSource)
 	{
-		bAnyPresent |= Component.IsValid() && Component->GetGraph() == InGraph;
+		bAnyPresent |= ExecutionSource.IsValid() && ExecutionSource->GetExecutionState().GetGraph() == InGraph;
 		return false;
 	};
 
@@ -708,19 +711,19 @@ void FPCGGraphExecutor::SetExecutionCacheData(FPCGTaskId InGraphExecutionTaskId,
 FPCGTaskId FPCGGraphExecutor::ScheduleGeneric(const FPCGScheduleGenericParams& Params)
 {
 	return ScheduleSingleElement(MakeShared<FPCGGenericElement>(Params.Operation, Params.AbortOperation, Params.bSupportBasePointDataInput, Params.bCanExecuteOnlyOnMainThread),
-		!!Params.AbortOperation, Params.SourceComponent, Params.ExecutionDependencies, Params.DataDependencies);
+		!!Params.AbortOperation, Params.ExecutionSource, Params.ExecutionDependencies, Params.DataDependencies);
 }
 
-FPCGTaskId FPCGGraphExecutor::ScheduleGeneric(TFunction<bool()> InOperation, UPCGComponent* InSourceComponent, const TArray<FPCGTaskId>& TaskExecutionDependencies)
+FPCGTaskId FPCGGraphExecutor::ScheduleGeneric(TFunction<bool()> InOperation, IPCGGraphExecutionSource* InExecutionSource, const TArray<FPCGTaskId>& TaskExecutionDependencies)
 {
 	return ScheduleGeneric(
 		InOperation,
 		TFunction<void()>(),
-		InSourceComponent,
+		InExecutionSource,
 		TaskExecutionDependencies);
 }
 
-FPCGTaskId FPCGGraphExecutor::ScheduleGeneric(TFunction<bool()> InOperation, TFunction<void()> InAbortOperation, UPCGComponent* InSourceComponent, const TArray<FPCGTaskId>& TaskExecutionDependencies)
+FPCGTaskId FPCGGraphExecutor::ScheduleGeneric(TFunction<bool()> InOperation, TFunction<void()> InAbortOperation, IPCGGraphExecutionSource* InExecutionSource, const TArray<FPCGTaskId>& TaskExecutionDependencies)
 {
 	// Since we have no context, the generic task will consume no input (no data dependencies).
 	return ScheduleGenericWithContext(
@@ -735,32 +738,32 @@ FPCGTaskId FPCGGraphExecutor::ScheduleGeneric(TFunction<bool()> InOperation, TFu
 				AbortOperation();
 			}
 		},
-		InSourceComponent,
+		InExecutionSource,
 		TaskExecutionDependencies,
 		/*TaskDataDependencies=*/{});
 }
 
-FPCGTaskId FPCGGraphExecutor::ScheduleGenericWithContext(TFunction<bool(FPCGContext*)> InOperation, UPCGComponent* InSourceComponent, const TArray<FPCGTaskId>& TaskExecutionDependencies, const TArray<FPCGTaskId>& TaskDataDependencies, bool bSupportBasePointDataInput)
+FPCGTaskId FPCGGraphExecutor::ScheduleGenericWithContext(TFunction<bool(FPCGContext*)> InOperation, IPCGGraphExecutionSource* InExecutionSource, const TArray<FPCGTaskId>& TaskExecutionDependencies, const TArray<FPCGTaskId>& TaskDataDependencies, bool bSupportBasePointDataInput)
 {
 	return ScheduleGenericWithContext(
 		InOperation,
 		TFunction<void(FPCGContext*)>(),
-		InSourceComponent,
+		InExecutionSource,
 		TaskExecutionDependencies,
 		TaskDataDependencies,
 		bSupportBasePointDataInput);
 }
 
-FPCGTaskId FPCGGraphExecutor::ScheduleGenericWithContext(TFunction<bool(FPCGContext*)> InOperation, TFunction<void(FPCGContext*)> InAbortOperation, UPCGComponent* InSourceComponent, const TArray<FPCGTaskId>& TaskExecutionDependencies, const TArray<FPCGTaskId>& TaskDataDependencies, bool bSupportBasePointDataInput)
+FPCGTaskId FPCGGraphExecutor::ScheduleGenericWithContext(TFunction<bool(FPCGContext*)> InOperation, TFunction<void(FPCGContext*)> InAbortOperation, IPCGGraphExecutionSource* InExecutionSource, const TArray<FPCGTaskId>& TaskExecutionDependencies, const TArray<FPCGTaskId>& TaskDataDependencies, bool bSupportBasePointDataInput)
 {
 	return ScheduleSingleElement(MakeShared<FPCGGenericElement>(InOperation, InAbortOperation, bSupportBasePointDataInput),
-		!!InAbortOperation, InSourceComponent, TaskExecutionDependencies, TaskDataDependencies);
+		!!InAbortOperation, InExecutionSource, TaskExecutionDependencies, TaskDataDependencies);
 }
 
-FPCGTaskId FPCGGraphExecutor::ScheduleSingleElement(TSharedRef<IPCGElement> Element, bool bHasAbortCallbacks, UPCGComponent* InSourceComponent, const TArray<FPCGTaskId>& TaskExecutionDependencies, const TArray<FPCGTaskId>& TaskDataDependencies)
+FPCGTaskId FPCGGraphExecutor::ScheduleSingleElement(TSharedRef<IPCGElement> Element, bool bHasAbortCallbacks, IPCGGraphExecutionSource* InExecutionSource, const TArray<FPCGTaskId>& TaskExecutionDependencies, const TArray<FPCGTaskId>& TaskDataDependencies)
 {
 #if WITH_EDITOR
-	bAnyNonRuntimeGenComponentScheduled = bAnyNonRuntimeGenComponentScheduled || (InSourceComponent ? (InSourceComponent->GenerationTrigger != EPCGComponentGenerationTrigger::GenerateAtRuntime) : true);
+	bAnyNonRuntimeGenComponentScheduled = bAnyNonRuntimeGenComponentScheduled || !PCGHelpers::IsRuntimeGeneration(InExecutionSource);
 #endif
 
 	// Build task & element to hold the operation to perform
@@ -780,7 +783,7 @@ FPCGTaskId FPCGGraphExecutor::ScheduleSingleElement(TSharedRef<IPCGElement> Elem
 		TaskInput.bIsUsedMultipleTimes = false;
 	}
 
-	Task.SourceComponent = InSourceComponent;
+	Task.ExecutionSource = InExecutionSource;
 	Task.Element = Element;
 
 	{
@@ -791,7 +794,7 @@ FPCGTaskId FPCGGraphExecutor::ScheduleSingleElement(TSharedRef<IPCGElement> Elem
 
 		FPCGGraphScheduleTask& ScheduledTask = ScheduledTasks.Emplace_GetRef();
 		ScheduledTask.Tasks.Add(Task);
-		ScheduledTask.SourceComponent = InSourceComponent;
+		ScheduledTask.ExecutionSource = InExecutionSource;
 		ScheduledTask.bHasAbortCallbacks = bHasAbortCallbacks;
 	}
 	return Task.NodeId;
@@ -1131,12 +1134,12 @@ void FPCGGraphExecutor::PostTaskExecute(TSharedPtr<FPCGGraphActiveTask> ActiveTa
 			});
 		}
 		
-		if (UPCGComponent* SourceComponent = ActiveTask.Context->SourceComponent.Get())
+		if (IPCGGraphExecutionSource* ExecutionSource = ActiveTask.Context->ExecutionSource.Get())
 		{
 			if (ActiveTask.StackIndex != INDEX_NONE)
 			{
 				const FPCGStack* Stack = ActiveTask.StackContext->GetStack(ActiveTask.StackIndex);
-				SourceComponent->StoreInspectionData(Stack, ActiveTask.Context->Node, &ActiveTask.Context->Timer, ActiveTask.Context->InputData, ActiveTask.Context->OutputData, /*bUsedCache=*/false);
+				ExecutionSource->GetExecutionState().GetInspection().StoreInspectionData(Stack, ActiveTask.Context->Node, &ActiveTask.Context->Timer, ActiveTask.Context->InputData, ActiveTask.Context->OutputData, /*bUsedCache=*/false);
 			}
 		}
 #endif // WITH_EDITOR
@@ -1303,7 +1306,7 @@ void FPCGGraphExecutor::PrepareForExecute(FPCGGraphTask& Task, FCachedResult*& O
 	{
 		PCGGraphExecutor::TScopeLock ScopeLock(CachingResultsLock);
 		FCachedResult LocalCachedResult;
-		CacheStatus = Task.Element->RetrieveResultsFromCache(&GraphCache, Task.Node, Task.TaskInput, Task.SourceComponent.Get(), LocalCachedResult.Output, &DependenciesCrc);
+		CacheStatus = Task.Element->RetrieveResultsFromCache(&GraphCache, Task.Node, Task.TaskInput, Task.ExecutionSource.Get(), LocalCachedResult.Output, &DependenciesCrc);
 
 		bResultAlreadyInCache = (CacheStatus == EPCGCachingStatus::Cached);
 		if (bResultAlreadyInCache)
@@ -1332,12 +1335,12 @@ void FPCGGraphExecutor::PrepareForExecute(FPCGGraphTask& Task, FCachedResult*& O
 		check(OutCachedResult);
 #if WITH_EDITOR
 		// Doing this now since we're about to modify ReadyTasks potentially reallocating while Task is a reference. 
-		if (UPCGComponent* SourceComponent = Task.SourceComponent.Get())
+		if (IPCGGraphExecutionSource* ExecutionSource = Task.ExecutionSource.Get())
 		{
 			if (Task.StackIndex != INDEX_NONE)
 			{
 				const FPCGStack* Stack = Task.GetStack();
-				SourceComponent->StoreInspectionData(Stack, Task.Node, nullptr, Task.TaskInput, OutCachedResult->Output, /*bUsedCache=*/true);
+				ExecutionSource->GetExecutionState().GetInspection().StoreInspectionData(Stack, Task.Node, nullptr, Task.TaskInput, OutCachedResult->Output, /*bUsedCache=*/true);
 			}
 		}
 #endif
@@ -1361,7 +1364,7 @@ void FPCGGraphExecutor::PrepareForExecute(FPCGGraphTask& Task, FCachedResult*& O
 	check(!Task.Context);
 	
 	{
-		Task.Context = Task.Element->Initialize(Task.TaskInput, Task.SourceComponent, Task.Node);
+		Task.Context = Task.Element->Initialize(FPCGInitializeElementParams(&Task.TaskInput, Task.ExecutionSource.Get(), Task.Node));
 		Task.Context->GraphExecutor = this;
 
 		// Skip PostLoad only when not on GameThread
@@ -1900,11 +1903,11 @@ TArray<FPCGTaskId> FPCGGraphExecutor::ProcessCachedResultsInternal(TArray<FCache
 	return NextTasks;
 }
 
-bool FPCGGraphExecutor::CancelNextTasks(FPCGTaskId CancelledTask, TSet<UPCGComponent*>& OutCancelledComponents)
+bool FPCGGraphExecutor::CancelNextTasks(FPCGTaskId CancelledTask, TSet<IPCGGraphExecutionSource*>& OutCancelledExecutionSources)
 {
 	check(IsInGameThread());
 
-	bool bAddedComponents = false;
+	bool bNewCancellations = false;
 
 	TSet<FPCGTaskId> LocalSuccessors;
 	{
@@ -1918,10 +1921,10 @@ bool FPCGGraphExecutor::CancelNextTasks(FPCGTaskId CancelledTask, TSet<UPCGCompo
 			{
 				if (FPCGGraphTask* Task = Tasks.Find(Successor))
 				{
-					if (!OutCancelledComponents.Contains(Task->SourceComponent.Get()))
+					if (!OutCancelledExecutionSources.Contains(Task->ExecutionSource.Get()))
 					{
-						OutCancelledComponents.Add(Task->SourceComponent.Get());
-						bAddedComponents = true;
+						OutCancelledExecutionSources.Add(Task->ExecutionSource.Get());
+						bNewCancellations = true;
 					}
 
 					if (Task->Element)
@@ -1938,7 +1941,7 @@ bool FPCGGraphExecutor::CancelNextTasks(FPCGTaskId CancelledTask, TSet<UPCGCompo
 
 	for (FPCGTaskId Successor : LocalSuccessors)
 	{
-		bAddedComponents |= CancelNextTasks(Successor, OutCancelledComponents);
+		bNewCancellations |= CancelNextTasks(Successor, OutCancelledExecutionSources);
 	}
 
 	{
@@ -1950,10 +1953,10 @@ bool FPCGGraphExecutor::CancelNextTasks(FPCGTaskId CancelledTask, TSet<UPCGCompo
 		{
 			for (const TSharedPtr<FPCGGraphActiveTask>& ActiveTask : ActiveTaskSuccessors)
 			{
-				if (!OutCancelledComponents.Contains(ActiveTask->Context->SourceComponent.Get()))
+				if (!OutCancelledExecutionSources.Contains(ActiveTask->Context->ExecutionSource.Get()))
 				{
-					OutCancelledComponents.Add(ActiveTask->Context->SourceComponent.Get());
-					bAddedComponents = true;
+					OutCancelledExecutionSources.Add(ActiveTask->Context->ExecutionSource.Get());
+					bNewCancellations = true;
 				}
 
 				// Do not call abort as this is an ActiveTask and will be processed by the Cancellation of it's component
@@ -1966,15 +1969,15 @@ bool FPCGGraphExecutor::CancelNextTasks(FPCGTaskId CancelledTask, TSet<UPCGCompo
 		PCGGraphExecutor::TScopeLock ScopeLock(ScheduleLock);
 		for (FPCGGraphScheduleTask& ScheduledTask : ScheduledTasks)
 		{
-			if (!OutCancelledComponents.Contains(ScheduledTask.SourceComponent.Get()) &&
+			if (!OutCancelledExecutionSources.Contains(ScheduledTask.ExecutionSource.Get()) &&
 				Algo::AnyOf(ScheduledTask.Tasks[ScheduledTask.FirstTaskIndex].Inputs, [CancelledTask](const FPCGGraphTaskInput& Input) { return Input.TaskId == CancelledTask; }))
 			{
-				OutCancelledComponents.Add(ScheduledTask.SourceComponent.Get());
-				bAddedComponents = true;
+				OutCancelledExecutionSources.Add(ScheduledTask.ExecutionSource.Get());
+				bNewCancellations = true;
 			}
 		}
 	}
-	return bAddedComponents;
+	return bNewCancellations;
 }
 
 void FPCGGraphExecutor::RemoveTaskFromInputSuccessors(FPCGTaskId CancelledTask, const TArray<FPCGGraphTaskInput>& CancelledTaskInputs)
@@ -2014,7 +2017,7 @@ void FPCGGraphExecutor::BuildTaskInput(FPCGGraphTask& Task, TArray<FPCGTaskId>& 
 
 		const FString Message = FString::Printf(
 			TEXT("[%s] %s - BuildTaskInput - too many data items arriving on single data pin '%s', only first data item will be used"),
-			(Task.SourceComponent.Get() && Task.SourceComponent->GetOwner()) ? *Task.SourceComponent->GetOwner()->GetName() : TEXT("MissingComponent"),
+			Task.ExecutionSource.Get() ? *Task.ExecutionSource->GetExecutionState().GetDebugName() : TEXT("Missing Execution Source"),
 			Task.Node ? *Task.Node->GetNodeTitle(EPCGNodeTitleType::ListView).ToString() : TEXT("MissingNode"),
 			DownstreamPin.IsSet() ? *DownstreamPin.GetValue().Label.ToString() : TEXT("NoPin"));
 
@@ -2688,7 +2691,7 @@ bool FPCGPreGraphElement::ExecuteInternal(FPCGContext* Context) const
 	check(Context);
 
 	check(IsInGameThread());
-	UPCGComponent* Component = Context->SourceComponent.Get();
+	UPCGComponent* Component = Cast<UPCGComponent>(Context->ExecutionSource.Get());
 
 	// Early out if the component has been deleted/is invalid
 	if (!Component)
@@ -2721,7 +2724,7 @@ bool FPCGFetchInputElement::ExecuteInternal(FPCGContext* Context) const
 	Context->OutputData = Context->InputData;
 
 	// Second: fetch the inputs provided by the component
-	UPCGComponent* Component = Context->SourceComponent.Get();
+	UPCGComponent* Component = Cast<UPCGComponent>(Context->ExecutionSource.Get());
 	
 	// Early out if the component has been deleted/is invalid
 	if (!Component)
@@ -2830,13 +2833,11 @@ FPCGGenericElement::FPCGGenericElement(TFunction<bool(FPCGContext*)> InOperation
 {
 }
 
-FPCGContext* FPCGGenericElement::Initialize(const FPCGDataCollection& InputData, TWeakObjectPtr<UPCGComponent> SourceComponent, const UPCGNode* Node)
+FPCGContext* FPCGGenericElement::Initialize(const FPCGInitializeElementParams& InParams)
 {
 	check(ContextAllocator);
-	FPCGContext* Context = ContextAllocator(InputData, SourceComponent, Node);
-	Context->InputData = InputData;
-	Context->SourceComponent = SourceComponent;
-	Context->Node = Node;
+	FPCGContext* Context = ContextAllocator(InParams);
+	Context->InitFromParams(InParams);
 
 	return Context;
 }
@@ -2881,14 +2882,15 @@ namespace PCGGraphExecutor
 		check(InContext);
 		TRACE_CPUPROFILER_EVENT_SCOPE(PCGGraphExecutor::ExecuteGridLinkage);
 
-		if (!InContext->SourceComponent.IsValid())
+		UPCGComponent* SourceComponent = Cast<UPCGComponent>(InContext->ExecutionSource.Get());
+		if (!SourceComponent)
 		{
 			// Source no longer exists, nothing to be done.
 			return true;
 		}
 
 		// Non-hierarchical generation - no linkage required - data should just pass through.
-		if (!InContext->SourceComponent->GetGraph()->IsHierarchicalGenerationEnabled()
+		if (!InContext->ExecutionSource->GetExecutionState().GetGraph()->IsHierarchicalGenerationEnabled()
 			|| !ensure(PCGHiGenGrid::IsValidGrid(InFromGrid) || InFromGrid == EPCGHiGenGrid::Unbounded))
 		{
 			InContext->OutputData = InContext->InputData;
@@ -2941,13 +2943,13 @@ namespace PCGGraphExecutor
 
 			PCGGraphExecutionLogging::LogGridLinkageTaskExecuteStore(InContext, InGenerationGrid, FromGridSize, ToGridSize, InResourceKey, Data.TaggedData.Num());
 			
-			InContext->SourceComponent->StoreOutputDataForPin(InResourceKey, Data);
+			SourceComponent->StoreOutputDataForPin(InResourceKey, Data);
 		}
 		else if (InToGrid == InGenerationGrid && FromGridSize != ToGridSize)
 		{
 			PCGGraphExecutionLogging::LogGridLinkageTaskExecuteRetrieve(InContext, InGenerationGrid, FromGridSize, ToGridSize, InResourceKey);
 
-			UPCGSubsystem* Subsystem = UPCGSubsystem::GetInstance(InContext->SourceComponent->GetWorld());
+			UPCGSubsystem* Subsystem = UPCGSubsystem::GetInstance(SourceComponent->GetWorld());
 			if (!ensure(Subsystem))
 			{
 				return false;
@@ -2957,15 +2959,15 @@ namespace PCGGraphExecutor
 			bool bComponentWithDataIsOriginalComponent = false;
 			if (FromGridSize == PCGHiGenGrid::UnboundedGridSize())
 			{
-				ComponentWithData = InContext->SourceComponent->GetOriginalComponent();
+				ComponentWithData = SourceComponent->GetOriginalComponent();
 				bComponentWithDataIsOriginalComponent = true;
 			}
 			else
 			{
-				const AActor* ComponentActor = InContext->SourceComponent->GetOwner();
+				const AActor* ComponentActor = SourceComponent->GetOwner();
 				if (ComponentActor)
 				{
-					const UPCGComponent* OriginalComponent = InContext->SourceComponent->GetOriginalComponent();
+					const UPCGComponent* OriginalComponent = SourceComponent->GetOriginalComponent();
 					if (!ensure(OriginalComponent))
 					{
 						return false;
@@ -2985,7 +2987,7 @@ namespace PCGGraphExecutor
 				// Nothing we can do currently if PCG component not present. One idea is to schedule an artifact-less execution but that
 				// comes with complications - artifacts/side effects are an integral part of execution. Most likely we'll do a cleanup
 				// pass of any unwanted artifacts/local-components later.
-				PCGGraphExecutionLogging::LogGridLinkageTaskExecuteRetrieveNoLocalComponent(InContext, InResourceKey);
+				PCGGraphExecutionLogging::LogGridLinkageTaskExecuteRetrieveNoLocalSource(InContext, InResourceKey);
 				return true;
 			}
 
@@ -3042,7 +3044,7 @@ namespace PCGGraphExecutor
 					}
 					else
 					{
-						FPCGScheduleGenericParams Params(MoveTemp(WakeUpLambda), InContext->SourceComponent.Get());
+						FPCGScheduleGenericParams Params(MoveTemp(WakeUpLambda), InContext->ExecutionSource.Get());
 						Params.bCanExecuteOnlyOnMainThread = false;
 						Params.ExecutionDependencies = { ComponentWithData->GetGenerationTaskId() };
 
@@ -3059,7 +3061,7 @@ namespace PCGGraphExecutor
 			{
 				PCGGraphExecutionLogging::LogGridLinkageTaskExecuteRetrieveScheduleGraph(InContext, ComponentWithData, InResourceKey);
 
-				EPCGComponentGenerationTrigger GenTrigger = (InContext->SourceComponent->IsManagedByRuntimeGenSystem()) ?
+				EPCGComponentGenerationTrigger GenTrigger = PCGHelpers::IsRuntimeGeneration(InContext->ExecutionSource.Get()) ?
 					EPCGComponentGenerationTrigger::GenerateAtRuntime : EPCGComponentGenerationTrigger::GenerateOnDemand;
 
 				// Wake up this task after graph has generated.
@@ -3071,7 +3073,7 @@ namespace PCGGraphExecutor
 				}
 				else
 				{
-					FPCGScheduleGenericParams Params(MoveTemp(WakeUpLambda), InContext->SourceComponent.Get());
+					FPCGScheduleGenericParams Params(MoveTemp(WakeUpLambda), InContext->ExecutionSource.Get());
 					Params.bCanExecuteOnlyOnMainThread = false;
 					Params.ExecutionDependencies = { GraphTaskId };
 
@@ -3120,7 +3122,7 @@ FPCGElementPtr UPCGGridLinkageSettings::CreateElement() const
 			static_cast<FPCGGridLinkageContext*>(InContext));
 	};
 
-	FPCGGenericElement::FContextAllocator ContextAllocator = [](const FPCGDataCollection&, TWeakObjectPtr<UPCGComponent>, const UPCGNode*)
+	FPCGGenericElement::FContextAllocator ContextAllocator = [](const FPCGInitializeElementParams&)
 	{
 		return new FPCGGridLinkageContext();
 	};

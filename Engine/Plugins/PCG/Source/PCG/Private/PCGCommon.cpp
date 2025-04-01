@@ -27,6 +27,23 @@ namespace PCGLog
 
 		return InDefaultName;
 	}
+
+	FString GetExecutionSourceName(const IPCGGraphExecutionSource* InExecutionSource, bool bUseLabel, FString InDefaultSource)
+	{
+		const UPCGComponent* PCGComponent = Cast<UPCGComponent>(InExecutionSource);
+		if (PCGComponent)
+		{
+			return GetComponentOwnerName(PCGComponent, bUseLabel, InDefaultSource);
+		}
+		else if (InExecutionSource)
+		{
+			return InExecutionSource->GetExecutionState().GetDebugName();
+		}
+		else
+		{
+			return InDefaultSource;
+		}
+	}
 }
 
 namespace PCGFeatureSwitches

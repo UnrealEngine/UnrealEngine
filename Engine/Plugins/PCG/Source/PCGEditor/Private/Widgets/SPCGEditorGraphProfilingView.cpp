@@ -701,8 +701,8 @@ FReply SPCGEditorGraphProfilingView::Refresh()
 		return FReply::Handled();
 	}
 
-	const UPCGComponent* Component = GetPCGComponent().Get();
-	if (!Component)
+	const IPCGGraphExecutionSource* ExecutionSource = GetExecutionSource();
+	if (!ExecutionSource)
 	{
 		return FReply::Handled();
 	}
@@ -716,7 +716,7 @@ FReply SPCGEditorGraphProfilingView::Refresh()
 		EditorNodeLookup.Add(EditorNode->GetPCGNode(), EditorNode);
 	}
 
-	PCGUtils::FCallTreeInfo TreeInfo = Component->ExtraCapture.CalculateCallTreeInfo(Component, PCGStack);
+	PCGUtils::FCallTreeInfo TreeInfo = ExecutionSource->GetExecutionState().GetExtraCapture().CalculateCallTreeInfo(ExecutionSource, PCGStack);
 
 	ListViewItems.Reserve(TreeInfo.Children.Num());
 
@@ -799,7 +799,7 @@ void SPCGEditorGraphProfilingView::OnDebugStackChanged(const FPCGStack& InPCGSta
 	RequestRefresh();
 }
 
-TWeakObjectPtr<UPCGComponent> SPCGEditorGraphProfilingView::GetPCGComponent() const
+IPCGGraphExecutionSource* SPCGEditorGraphProfilingView::GetExecutionSource() const
 {
 	return PCGEditorPtr.IsValid() ? PCGEditorPtr.Pin()->GetPCGComponentBeingInspected() : nullptr;
 }

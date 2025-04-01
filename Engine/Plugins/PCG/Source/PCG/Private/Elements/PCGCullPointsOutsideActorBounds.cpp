@@ -42,7 +42,7 @@ bool FPCGCullPointsOutsideActorBoundsElement::ExecuteInternal(FPCGContext* Conte
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGCullPointsOutsideActorBoundsElement::Execute);
 
-	if (!Context->SourceComponent.IsValid())
+	if (!Context->ExecutionSource.IsValid())
 	{
 		return true;
 	}
@@ -51,7 +51,7 @@ bool FPCGCullPointsOutsideActorBoundsElement::ExecuteInternal(FPCGContext* Conte
 	check(Settings);
 
 	// Initialize directly. Could also have gone through PCGComponent::CreateActorPCGDataCollection.
-	const FBox BoundsBox = Context->SourceComponent->GetGridBounds().ExpandBy(Settings->BoundsExpansion);
+	const FBox BoundsBox = Context->ExecutionSource->GetExecutionState().GetBounds().ExpandBy(Settings->BoundsExpansion);
 
 	const TArray<FPCGTaggedData>& Inputs = Context->InputData.TaggedData;
 	for (const FPCGTaggedData& Input : Inputs)
@@ -174,16 +174,16 @@ bool FPCGCullPointsOutsideActorBoundsElement::ExecuteInternal(FPCGContext* Conte
 	return true;
 }
 
-void FPCGCullPointsOutsideActorBoundsElement::GetDependenciesCrc(const FPCGDataCollection& InInput, const UPCGSettings* InSettings, UPCGComponent* InComponent, FPCGCrc& OutCrc) const
+void FPCGCullPointsOutsideActorBoundsElement::GetDependenciesCrc(const FPCGGetDependenciesCrcParams& InParams, FPCGCrc& OutCrc) const
 {
 	FPCGCrc Crc;
-	IPCGElement::GetDependenciesCrc(InInput, InSettings, InComponent, Crc);
+	IPCGElement::GetDependenciesCrc(InParams, Crc);
 
 	// The culling volume depends on the component transform.
-	const UPCGData* ActorData = InComponent ? InComponent->GetActorPCGData() : nullptr;
-	if (ActorData)
+	const UPCGData* SelfData = InParams.ExecutionSource ? InParams.ExecutionSource->GetExecutionState().GetSelfData() : nullptr;
+	if (SelfData)
 	{
-		Crc.Combine(ActorData->GetOrComputeCrc(/*bFullDataCrc=*/false));
+		Crc.Combine(SelfData->GetOrComputeCrc(/*bFullDataCrc=*/false));
 	}
 
 	OutCrc = Crc;

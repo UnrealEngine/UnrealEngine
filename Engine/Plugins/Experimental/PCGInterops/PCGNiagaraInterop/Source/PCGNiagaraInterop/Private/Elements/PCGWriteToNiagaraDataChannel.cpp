@@ -103,7 +103,7 @@ bool FPCGWriteToNiagaraDataChannelElement::ExecuteInternal(FPCGContext* InContex
 
 	int InputNum = 0;
 
-	UWorld* World = InContext->SourceComponent.IsValid() ? InContext->SourceComponent->GetWorld() : nullptr;
+	UWorld* World = InContext->ExecutionSource.IsValid() ? InContext->ExecutionSource->GetExecutionState().GetWorld() : nullptr;
 	if (!World)
 	{
 		return true;

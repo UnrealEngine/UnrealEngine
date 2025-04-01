@@ -275,9 +275,9 @@ FReply SPCGEditorGraphLogView::Clear()
 		return FReply::Handled();
 	}
 
-	if (const UPCGComponent* Component = GetPCGComponent().Get())
+	if (IPCGGraphExecutionSource* ExecutionSource = GetExecutionSource())
 	{
-		Component->ExtraCapture.ResetCapturedMessages();
+		ExecutionSource->GetExecutionState().GetExtraCapture().ResetCapturedMessages();
 		Refresh();
 	}
 
@@ -300,9 +300,9 @@ FReply SPCGEditorGraphLogView::Refresh()
 		return FReply::Handled();
 	}
 
-	const UPCGComponent* Component = GetPCGComponent().Get();
+	const IPCGGraphExecutionSource* ExecutionSource = GetExecutionSource();
 
-	if (!Component)
+	if (!ExecutionSource)
 	{
 		return FReply::Handled();
 	}
@@ -356,14 +356,14 @@ void SPCGEditorGraphLogView::CreateAndAddItem(const UPCGEditorGraphNode* InPCGEd
 
 	check(PCGEditor);
 
-	const UPCGComponent* Component = GetPCGComponent().Get();
+	IPCGGraphExecutionSource* ExecutionSource = GetExecutionSource();
 
-	if (!Component || !InPCGEditorNode || !InPCGNode)
+	if (!ExecutionSource || !InPCGEditorNode || !InPCGNode)
 	{
 		return;
 	}
 
-	const TArray<PCGUtils::FCapturedMessage>* CapturedMessagesPtr = Component->ExtraCapture.GetCapturedMessages().Find(InPCGNode);
+	const TArray<PCGUtils::FCapturedMessage>* CapturedMessagesPtr = ExecutionSource->GetExecutionState().GetExtraCapture().GetCapturedMessages().Find(InPCGNode);
 	if (!CapturedMessagesPtr)
 	{
 		return;
@@ -405,7 +405,7 @@ void SPCGEditorGraphLogView::CreateAndAddItem(const UPCGEditorGraphNode* InPCGEd
 	}
 }
 
-TWeakObjectPtr<UPCGComponent> SPCGEditorGraphLogView::GetPCGComponent() const
+IPCGGraphExecutionSource* SPCGEditorGraphLogView::GetExecutionSource() const
 {
 	return PCGEditorPtr.IsValid() ? PCGEditorPtr.Pin()->GetPCGComponentBeingInspected() : nullptr;
 }

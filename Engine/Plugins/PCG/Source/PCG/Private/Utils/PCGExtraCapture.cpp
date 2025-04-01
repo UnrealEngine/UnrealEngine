@@ -145,12 +145,12 @@ namespace PCGUtils
 	}
 }
 
-PCGUtils::FCallTreeInfo PCGUtils::FExtraCapture::CalculateCallTreeInfo(const UPCGComponent* Component, const FPCGStack& RootStack) const
+PCGUtils::FCallTreeInfo PCGUtils::FExtraCapture::CalculateCallTreeInfo(const IPCGGraphExecutionSource* ExecutionSource, const FPCGStack& RootStack) const
 {
 	FCallTreeInfo RootInfo;
 
 	// Basically, what we want is - visit all entries in the "NodeToStacksInWhichNodeExecuted" and build our information from there.
-	TMap<TObjectKey<const UPCGNode>, TSet<FPCGGraphExecutionInspection::FNodeExecutedNotificationData>> NodeToStacksInWhichNodeExecuted = Component->GetExecutionInspection().GetExecutedNodeStacks();
+	TMap<TObjectKey<const UPCGNode>, TSet<FPCGGraphExecutionInspection::FNodeExecutedNotificationData>> NodeToStacksInWhichNodeExecuted = ExecutionSource->GetExecutionState().GetInspection().GetExecutedNodeStacks();
 
 	TArray<const UPCGNode*> NodePath;
 	TArray<int32> NodePathLoop;
@@ -275,9 +275,9 @@ PCGUtils::FScopedCall::FScopedCall(const IPCGElement& InOwner, FPCGContext* InCo
 
 PCGUtils::FScopedCall::~FScopedCall()
 {
-	if (Context && Context->SourceComponent.IsValid())
+	if (Context && Context->ExecutionSource.IsValid())
 	{
-		Context->SourceComponent->ExtraCapture.Update(*this);
+		Context->ExecutionSource->GetExecutionState().GetExtraCapture().Update(*this);
 	}
 	OutputDevice.ScopedCall = nullptr;
 }

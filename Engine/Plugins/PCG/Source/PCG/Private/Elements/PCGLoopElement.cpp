@@ -295,7 +295,7 @@ bool FPCGLoopElement::ExecuteInternal(FPCGContext* InContext) const
 			FPCGElementPtr InputElement = MakeShared<FPCGLoopInputForwardingElement>(InputDataCollection, PreviousTaskId, FeedbackPinNames);
 			FPCGTaskId SubgraphTaskId = Context->ScheduleGraph(FPCGScheduleGraphParams(
 				Subgraph,
-				Context->SourceComponent.Get(),
+				Context->ExecutionSource.Get(),
 				PreGraphElement,
 				InputElement,
 				Dependencies,
@@ -353,7 +353,7 @@ bool FPCGLoopElement::ExecuteInternal(FPCGContext* InContext) const
 							ContextPtr->OutputData.bCancelExecution = true;
 						}
 					},
-					Context->SourceComponent.Get(),
+					Context->ExecutionSource.Get(),
 					Context->SubgraphTaskIds));
 			}
 
@@ -450,7 +450,7 @@ bool FPCGLoopInputForwardingElement::ExecuteInternal(FPCGContext* Context) const
 	// Retrieve data from previous task if needed
 	if (PreviousIterationTaskId != InvalidPCGTaskId && !FeedbackPinNames.IsEmpty())
 	{
-		check(Context && Context->SourceComponent.IsValid());
+		check(Context && Context->ExecutionSource.IsValid());
 		FPCGDataCollection PreviousTaskOutput;
 		if (Context->GetOutputData(PreviousIterationTaskId, PreviousTaskOutput))
 		{

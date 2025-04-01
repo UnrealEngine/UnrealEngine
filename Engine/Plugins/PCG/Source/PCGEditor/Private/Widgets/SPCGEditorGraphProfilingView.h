@@ -87,8 +87,8 @@ private:
 	/** Called when user changes commits text to the search box */
 	void OnSearchTextCommitted(const FText& InText, ETextCommit::Type InCommitType);
 
-	/** Returns the current PCG component */
-	TWeakObjectPtr<UPCGComponent> GetPCGComponent() const;
+	/** Returns the current PCG execution source */
+	IPCGGraphExecutionSource* GetExecutionSource() const;
 
 	/** Pointer back to the PCG editor that owns us */
 	TWeakPtr<FPCGEditor> PCGEditorPtr;

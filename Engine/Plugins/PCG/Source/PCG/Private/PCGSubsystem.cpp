@@ -811,7 +811,7 @@ FPCGTaskId UPCGSubsystem::ScheduleGraph(
 
 FPCGTaskId UPCGSubsystem::ScheduleGraph(const FPCGScheduleGraphParams& InParams)
 {
-	if (InParams.SourceComponent)
+	if (InParams.ExecutionSource)
 	{
 		return GraphExecutor->ScheduleGraph(InParams);
 	}
@@ -889,12 +889,12 @@ void UPCGSubsystem::CancelGeneration(UPCGComponent* Component, bool bCleanupUnus
 		ActorAndComponentMapping.DispatchToRegisteredLocalComponents(Component, LocalCancel);
 	}
 
-	TArray<UPCGComponent*> CancelledComponents = GraphExecutor->Cancel(Component);
-	for (UPCGComponent* CancelledComponent : CancelledComponents)
+	TArray<IPCGGraphExecutionSource*> CancelledExecutionSources = GraphExecutor->Cancel(Component);
+	for (IPCGGraphExecutionSource* CancelledExecutionSource : CancelledExecutionSources)
 	{
-		if (CancelledComponent)
+		if (CancelledExecutionSource)
 		{
-			CancelledComponent->OnProcessGraphAborted(/*bQuiet=*/true, bCleanupUnusedResources);
+			CancelledExecutionSource->GetExecutionState().OnGraphExecutionAborted(/*bQuiet=*/true, bCleanupUnusedResources);
 		}
 	}	
 }
@@ -908,12 +908,12 @@ void UPCGSubsystem::CancelGeneration(UPCGGraph* Graph)
 		return;
 	}
 
-	TArray<UPCGComponent*> CancelledComponents = GraphExecutor->Cancel(Graph);
-	for (UPCGComponent* CancelledComponent : CancelledComponents)
+	TArray<IPCGGraphExecutionSource*> CancelledExecutionSources = GraphExecutor->Cancel(Graph);
+	for (IPCGGraphExecutionSource* CancelledExecutionSource : CancelledExecutionSources)
 	{
-		if (ensure(CancelledComponent))
+		if (ensure(CancelledExecutionSource))
 		{
-			CancelledComponent->OnProcessGraphAborted(/*bQuiet=*/true);
+			CancelledExecutionSource->GetExecutionState().OnGraphExecutionAborted(/*bQuiet=*/true);
 		}
 	}
 }
@@ -922,12 +922,12 @@ void UPCGSubsystem::CancelAllGeneration()
 {
 	check(GraphExecutor);
 
-	TArray<UPCGComponent*> CancelledComponents = GraphExecutor->CancelAll();
-	for (UPCGComponent* CancelledComponent : CancelledComponents)
+	TArray<IPCGGraphExecutionSource*> CancelledExecutionSources = GraphExecutor->CancelAll();
+	for (IPCGGraphExecutionSource* CancelledExecutionSource : CancelledExecutionSources)
 	{
-		if (ensure(CancelledComponent))
+		if (ensure(CancelledExecutionSource))
 		{
-			CancelledComponent->OnProcessGraphAborted(/*bQuiet=*/true);
+			CancelledExecutionSource->GetExecutionState().OnGraphExecutionAborted(/*bQuiet=*/true);
 		}
 	}
 }

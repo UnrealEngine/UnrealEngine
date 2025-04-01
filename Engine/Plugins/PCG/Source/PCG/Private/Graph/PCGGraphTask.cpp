@@ -75,7 +75,7 @@ bool FPCGGraphTask::IsApproximatelyEqual(const FPCGGraphTask& Other) const
 
 	return (Inputs == Other.Inputs)
 		&& (Node == Other.Node)
-		&& (SourceComponent == Other.SourceComponent)
+		&& (ExecutionSource == Other.ExecutionSource)
 		&& bElementsMatch
 		&& (Context == Other.Context)
 		&& (NodeId == Other.NodeId)
