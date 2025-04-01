@@ -178,13 +178,19 @@ public:
 	void BlendPresets(int32 InGizmoIndex, const TArray<TPair<float, const FState*>>& InStates, EBlendOptions InBlendOptions, bool bInBlendSymmetrically);
 
 	/** Translate the gizmo */
-	void TranslateGizmo(int32 InGizmoIndex, const FVector3f& InDelta);
+	void TranslateGizmo(int32 InGizmoIndex, const FVector3f& InDelta, bool bInSymmetric);
 
 	/** Rotate the gizmo */
-	void RotateGizmo(int32 InGizmoIndex, const FVector3f& InDelta);
+	void RotateGizmo(int32 InGizmoIndex, const FVector3f& InDelta, bool bInSymmetric);
+
+	/** Scale the gizmo */
+	void SetGizmoScale(int32 InGizmoIndex, float InScale, bool bInSymmetric);
+
+	/** Get the gizmo scale */
+	void GetGizmoScale(int32 InGizmoIndex, float& OutScale) const;
 
 	/** Translate the landmarks */
-	void TranslateLandmark(int32 InLandmarkIndex, const FVector3f& InDelta);
+	void TranslateLandmark(int32 InLandmarkIndex, const FVector3f& InDelta, bool bInSymmetric);
 
 	/* Update the face state from body (bind pose, vertices) */
 	void SetBodyJointsAndBodyFaceVertices(const TArray<FTransform>& InBodyJoints, const TArray<FVector3f>& InVertices);

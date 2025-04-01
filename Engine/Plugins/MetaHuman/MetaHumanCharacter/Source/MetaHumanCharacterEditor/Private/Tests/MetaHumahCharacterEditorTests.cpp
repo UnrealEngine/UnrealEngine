@@ -436,10 +436,10 @@ bool FMetaHumanCharacterAutoRigServiceTest::RunTest(const FString& InParams)
 	TSharedRef<FDNAToSkelMeshMap> FaceDnaToSkelMeshMap = MakeShared<FDNAToSkelMeshMap>(*MetaHumanCharacterSubsystem->GetFaceDnaToSkelMeshMap(Character));
 	FaceDnaToSkelMeshMap->MapJoints(DNAReader.Get());
 	UTEST_FALSE("MetaHuman Character FaceStateData has data", Character->GetFaceStateData().GetSize() == 0);
-
-	// TODO: Calling Randomize then calling AutorigService should ideally attach updated DNA to updated SkeletalMesh.
+	
+	// TODO: Calling Reset then calling AutorigService should ideally attach updated DNA to updated SkeletalMesh.
 	// TODO: Until AutoRigService calls are implemented the test will work with a copy of Archetype DNA from the MH Character.
-	MetaHumanCharacterSubsystem->RandomizeCharacterFace(Character, 1.0f);
+	MetaHumanCharacterSubsystem->ResetCharacterFace(Character);
 	MetaHumanCharacterSubsystem->AutoRigFace(Character, UE::MetaHuman::ERigType::JointsOnly);
 
 	// Fetch updated DNA.

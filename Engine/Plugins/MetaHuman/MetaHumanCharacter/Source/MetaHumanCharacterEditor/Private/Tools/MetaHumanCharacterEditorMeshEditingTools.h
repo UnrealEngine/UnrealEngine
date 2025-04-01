@@ -40,8 +40,14 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Manipulators", meta = (UIMin = "0", UIMax = "5", ClampMin = "0", ClampMax = "5"))
 	float Size = 1.0f;
 
+	UPROPERTY(EditAnywhere, Category = "Manipulators", meta = (UIMin = "0.01", UIMax = "1", ClampMin = "0.01", ClampMax = "1"))
+	float Speed = 1.0f;
+
 	UPROPERTY(EditAnywhere, Category = "Manipulators")
 	bool bHideWhileDragging = true;
+
+	UPROPERTY(EditAnywhere, Category = "Manipulators")
+	bool bSymmetricModeling = true;
 };
 
 UCLASS(Abstract)

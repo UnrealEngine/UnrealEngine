@@ -65,7 +65,7 @@ void UMetaHumanCharacterEditorMeshEditingTool::Setup()
 	// Initialize state change transactor
 	InitStateChangeTransactor();
 
-	MeshStateChangeTransactor->GetStateChangedDelegate(MetaHumanCharacter).AddWeakLambda(this, [this]
+	DelegateHandle = MeshStateChangeTransactor->GetStateChangedDelegate(MetaHumanCharacter).AddWeakLambda(this, [this]
 	{
 		const TArray<FVector3f> Positions = GetManipulatorPositions();
 		if (ManipulatorComponents.Num() != Positions.Num())
@@ -160,6 +160,9 @@ void UMetaHumanCharacterEditorMeshEditingTool::Shutdown(EToolShutdownType InShut
 		ManipulatorsActor->Destroy();
 		ManipulatorsActor = nullptr;
 	}
+
+	MeshStateChangeTransactor->GetStateChangedDelegate(MetaHumanCharacter).Remove(DelegateHandle);
+	DelegateHandle.Reset();
 }
 
 void UMetaHumanCharacterEditorMeshEditingTool::OnTick(float InDeltaTime)

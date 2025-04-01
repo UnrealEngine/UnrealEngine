@@ -604,9 +604,9 @@ public:
 	void CommitFaceDNA(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, TSharedRef<class IDNAReader> InFaceDNAReader);
 
 	/**
-	 * Randomizes character face.
+	 * Reset character face.
 	 */
-	void RandomizeCharacterFace(TNotNull<const UMetaHumanCharacter*> InCharacter, float InMagnitude);
+	void ResetCharacterFace(TNotNull<const UMetaHumanCharacter*> InCharacter);
 
 	/**
 	 * Returns the list of Face Gizmo positions from the Character's state
@@ -617,7 +617,7 @@ public:
 	 * Translates the given gizmo by a delta.
 	 * This function updates the character's Face mesh and returns the list of updated gizmo positions
 	 */
-	[[nodiscard]] TArray<FVector3f> TranslateFaceGizmo(TNotNull<const UMetaHumanCharacter*> InCharacter, TSharedRef<const FMetaHumanCharacterIdentity::FState> InState, int32 InLandmarkIndex, const FVector3f& InDelta);
+	[[nodiscard]] TArray<FVector3f> TranslateFaceGizmo(TNotNull<const UMetaHumanCharacter*> InCharacter, TSharedRef<const FMetaHumanCharacterIdentity::FState> InState, int32 InLandmarkIndex, const FVector3f& InDelta, bool bInTranslateSymmetrically);
 
 	/**
 	 * Returns the list of Face Landmark positions from the Character's state
@@ -628,7 +628,7 @@ public:
 	 * Translates the given landmark by a delta.
 	 * This function updates the character's Face mesh and returns the list of updated landmark positions
 	 */
-	[[nodiscard]] TArray<FVector3f> TranslateFaceLandmark(TNotNull<const UMetaHumanCharacter*> InCharacter, TSharedRef<const FMetaHumanCharacterIdentity::FState> InState, int32 InLandmarkIndex, const FVector3f& InDelta);
+	[[nodiscard]] TArray<FVector3f> TranslateFaceLandmark(TNotNull<const UMetaHumanCharacter*> InCharacter, TSharedRef<const FMetaHumanCharacterIdentity::FState> InState, int32 InLandmarkIndex, const FVector3f& InDelta, bool bInTranslateSymmetrically);
 
 	/**
 	 * Adds additional custom landmark manipulator on a given mesh surface point.

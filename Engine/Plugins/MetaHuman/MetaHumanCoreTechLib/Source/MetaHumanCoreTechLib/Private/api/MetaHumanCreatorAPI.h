@@ -206,13 +206,13 @@ public:
 
     bool HasGizmo(int GizmoIndex) const;
 
-    bool TranslateGizmo(int GizmoIndex, const float DeltaXYZ[3]);
+    bool TranslateGizmo(int GizmoIndex, const float DeltaXYZ[3], bool bInSymmetric);
 
-    bool SetGizmoRotation(int GizmoIndex, const float Eulers[3]);
+    bool SetGizmoRotation(int GizmoIndex, const float Eulers[3], bool bInSymmetric);
 
     bool GetGizmoRotation(int GizmoIndex, float Euler[3]) const;
 
-    bool SetGizmoScale(int GizmoIndex, float scale);
+    bool SetGizmoScale(int GizmoIndex, float scale, bool bInSymmetric);
 
     bool GetGizmoScale(int GizmoIndex, float& scale) const;
 
@@ -224,7 +224,7 @@ public:
 
     bool GetFaceScale(float& scale) const;
 
-    bool TranslateLandmark(int LandmarkIndex, const float DeltaXYZ[3]);
+    bool TranslateLandmark(int LandmarkIndex, const float DeltaXYZ[3], bool bInSymmetric);
 
     bool AddLandmark(int VertexIndex);
 

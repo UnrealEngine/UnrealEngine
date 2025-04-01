@@ -264,13 +264,13 @@ bool FTestMetaHumanCharacterIdentityTest::RunTest(const FString& InParameters)
 
 								bResult &= CheckNumVertices(State, ExpectedNumVertices);
 
-								State->TranslateGizmo(1 /*gizmo index*/, {1.0f, 1.0f, 11.0f}); // delta translation
+								State->TranslateGizmo(1 /*gizmo index*/, {1.0f, 1.0f, 11.0f}, /*bInSymmetric*/ true); // delta translation
 								bResult &= CheckNumVertices(State, ExpectedNumVertices);
 
-								State->RotateGizmo(2 /*gizmo index*/, { 5.0f, -10.0f, 0.0f }); // delta eulers
+								State->RotateGizmo(2 /*gizmo index*/, { 5.0f, -10.0f, 0.0f }, /*bInSymmetric*/ true); // delta eulers
 								bResult &= CheckNumVertices(State, ExpectedNumVertices);
 
-								State->TranslateLandmark(10 /*landmark index*/, { 0.5f, -0.1f, 1.0f }); // delta translation
+								State->TranslateLandmark(10 /*landmark index*/, { 0.5f, -0.1f, 1.0f }, /*bInSymmetric*/ true); // delta translation
 								bResult &= CheckNumVertices(State, ExpectedNumVertices);
 
 								// reset the neck exclusion mask so fitting to target should give the same result for the head mesh vertices

@@ -148,9 +148,9 @@ void UMetaHumanCharacterEditorMode::RegisterModeTools()
 	UMetaHumanCharacterEditorHeadModelToolBuilder* HeadModelToolBuilder = NewObject<UMetaHumanCharacterEditorHeadModelToolBuilder>(this);
 	RegisterToolHelper(ToolCommands.BeginHeadModelTools, HeadModelToolBuilder);
 
-	UMetaHumanCharacterEditorFaceEditingToolBuilder* RandomizeFaceToolBuilder = NewObject<UMetaHumanCharacterEditorFaceEditingToolBuilder>(this);
-	RandomizeFaceToolBuilder->ToolType = EMetaHumanCharacterFaceEditingTool::Randomize;
-	RegisterToolHelper(ToolCommands.RandomizeFaceTool, RandomizeFaceToolBuilder);
+	UMetaHumanCharacterEditorFaceEditingToolBuilder* ResetFaceToolBuilder = NewObject<UMetaHumanCharacterEditorFaceEditingToolBuilder>(this);
+	ResetFaceToolBuilder->ToolType = EMetaHumanCharacterFaceEditingTool::Reset;
+	RegisterToolHelper(ToolCommands.ResetFaceTool, ResetFaceToolBuilder);
 
 	UMetaHumanCharacterEditorFaceEditingToolBuilder* FaceMoveToolBuilder = NewObject<UMetaHumanCharacterEditorFaceEditingToolBuilder>(this);
 	FaceMoveToolBuilder->ToolType = EMetaHumanCharacterFaceEditingTool::Move;

@@ -1213,7 +1213,7 @@ bool MetaHumanCreatorAPI::Evaluate(const State& State, float* OutVertices) const
 
     try
     {
-        TITAN_RESET_ERROR;
+		TITAN_RESET_ERROR;
         Eigen::Matrix3Xf Vertices = Eigen::Matrix3Xf::Zero(3, m->patchBlendModelDataManipulator->Size());
 
         // evaluate the face model (only joints + specified model mesh IDs)
@@ -2966,7 +2966,7 @@ bool MetaHumanCreatorAPI::State::Blend(int GizmoIndex, const std::vector<std::pa
     }
 }
 
-bool MetaHumanCreatorAPI::State::TranslateGizmo(int GizmoIndex, const float DeltaXYZ[3])
+bool MetaHumanCreatorAPI::State::TranslateGizmo(int GizmoIndex, const float DeltaXYZ[3], bool bInSymmetric)
 {
     try
     {
@@ -2991,7 +2991,7 @@ bool MetaHumanCreatorAPI::State::TranslateGizmo(int GizmoIndex, const float Delt
         pos.array() += 2.0f / (1.0f + (- 2.0f * delta.array() * bboxExtension).exp()) - 1.0f;
         
         newFaceState->SetPatchTranslation(GizmoIndex, pos);
-        if (m->settings->DmtWithSymmetry())
+        if (bInSymmetric && m->dmtGizmoData->HasSymmetry())
         {
             newFaceState->SymmetricRegionCopy(m->dmtGizmoData->symmetries, GizmoIndex, /*includingPcaWeights=*/false);
         }
@@ -3006,7 +3006,7 @@ bool MetaHumanCreatorAPI::State::TranslateGizmo(int GizmoIndex, const float Delt
     }
 }
 
-bool MetaHumanCreatorAPI::State::SetGizmoRotation(int GizmoIndex, const float Eulers[3])
+bool MetaHumanCreatorAPI::State::SetGizmoRotation(int GizmoIndex, const float Eulers[3], bool bInSymmetric)
 {
     try
     {
@@ -3015,7 +3015,7 @@ bool MetaHumanCreatorAPI::State::SetGizmoRotation(int GizmoIndex, const float Eu
 
         auto newFaceState = std::make_shared<PatchBlendModel<float>::State>(*m->faceState);
         newFaceState->SetPatchRotationEulerDegrees(GizmoIndex, Eigen::Map<const Eigen::Vector3f>(Eulers));
-        if (m->settings->DmtWithSymmetry())
+        if (bInSymmetric && m->dmtGizmoData->HasSymmetry())
         {
             newFaceState->SymmetricRegionCopy(m->dmtGizmoData->symmetries, GizmoIndex, /*includingPcaWeights=*/false);
         }
@@ -3046,7 +3046,7 @@ bool MetaHumanCreatorAPI::State::GetGizmoRotation(int GizmoIndex, float Euler[3]
     }
 }
 
-bool MetaHumanCreatorAPI::State::SetGizmoScale(int GizmoIndex, float scale)
+bool MetaHumanCreatorAPI::State::SetGizmoScale(int GizmoIndex, float scale, bool bInSymmetric)
 {
     try
     {
@@ -3055,7 +3055,7 @@ bool MetaHumanCreatorAPI::State::SetGizmoScale(int GizmoIndex, float scale)
 
         auto newFaceState = std::make_shared<PatchBlendModel<float>::State>(*m->faceState);
         newFaceState->SetPatchScale(GizmoIndex, scale);
-        if (m->settings->DmtWithSymmetry())
+        if (bInSymmetric && m->dmtGizmoData->HasSymmetry())
         {
             newFaceState->SymmetricRegionCopy(m->dmtGizmoData->symmetries, GizmoIndex, /*includingPcaWeights=*/false);
         }
@@ -3145,7 +3145,7 @@ bool MetaHumanCreatorAPI::State::GetFaceScale(float& scale) const
     }
 }
 
-bool MetaHumanCreatorAPI::State::TranslateLandmark(int LandmarkIndex, const float DeltaXYZ[3])
+bool MetaHumanCreatorAPI::State::TranslateLandmark(int LandmarkIndex, const float DeltaXYZ[3], bool bInSymmetric)
 {
     try
     {
@@ -3153,7 +3153,7 @@ bool MetaHumanCreatorAPI::State::TranslateLandmark(int LandmarkIndex, const floa
         const Eigen::Vector3f delta = Eigen::Map<const Eigen::Vector3f>(DeltaXYZ);
         auto newState = std::make_shared<PatchBlendModel<float>::State>(*m->State());
 
-        m->dmtModel->ForwardDmtDelta(*newState, LandmarkIndex, delta, m->settings->m->dmtSettings.symmetricDmt, m->settings->m->dmtSettings.dmtPcaThreshold);
+        m->dmtModel->ForwardDmtDelta(*newState, LandmarkIndex, delta, bInSymmetric, m->settings->m->dmtSettings.dmtPcaThreshold);
         if (m->combinedState)
         {
             m->combinedState = newState;

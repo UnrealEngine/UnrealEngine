@@ -79,7 +79,7 @@ FMetaHumanCharacterEditorStyle::FMetaHumanCharacterEditorStyle()
 	Set(TEXT("MetaHumanCharacterEditorTools.BeginFaceMoveTool"), new IMAGE_BRUSH("UI/Icons/FaceMoveTool_16", Icon16));
 	Set(TEXT("MetaHumanCharacterEditorTools.BeginFaceSculptTool"), new IMAGE_BRUSH("UI/Icons/FaceSculptTool_16", Icon16));
 	Set(TEXT("MetaHumanCharacterEditorTools.BeginFaceBlendTool"), new IMAGE_BRUSH("UI/Icons/FaceBlendTool_16", Icon16));
-	Set(TEXT("MetaHumanCharacterEditorTools.RandomizeFaceTool"), new IMAGE_BRUSH_SVG("UI/Icons/Tool_16", Icon16));
+	Set(TEXT("MetaHumanCharacterEditorTools.ResetFaceTool"), new IMAGE_BRUSH_SVG("UI/Icons/Tool_16", Icon16));
 
 	Set(TEXT("MetaHumanCharacterEditorTools.LoadBodyTools"), new IMAGE_BRUSH_SVG("UI/Icons/BodyToolsCategory", Icon16));
 	Set(TEXT("MetaHumanCharacterEditorTools.BeginBodyFitTool"), new IMAGE_BRUSH_SVG("UI/Icons/BodyToolsCategory_16", Icon16));

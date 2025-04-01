@@ -9,6 +9,7 @@
 #include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/Layout/SSeparator.h"
 #include "DragAndDrop/AssetDragDropOp.h"
+#include "AssetRegistry/IAssetRegistry.h"
 #include "MetaHumanCharacter.h"
 
 #define LOCTEXT_NAMESPACE "SMetaHumanCharacterEditorBlendToolView"
@@ -83,9 +84,13 @@ void SMetaHumanCharacterEditorBlendToolView::OnBlendToolItemsActivated(TArrayVie
 	{
 		for (const FContentBrowserItem& BrowserItem : ActivatedItems)
 		{
-			FAssetData AssetData;
-			if (BrowserItem.Legacy_TryGetAssetData(AssetData))
+			FString ItemFilename;
+			if (BrowserItem.GetItemPhysicalPath(ItemFilename) && FPaths::FileExists(ItemFilename))
 			{
+				const FNameBuilder ItemInternalPath(BrowserItem.GetInternalPath());
+				const FStringView AssetPath(ItemInternalPath);
+				const FAssetData AssetData = IAssetRegistry::GetChecked().GetAssetByObjectPath(FSoftObjectPath(AssetPath));
+
 				if (UMetaHumanCharacter* Character = Cast<UMetaHumanCharacter>(AssetData.GetAsset()))
 				{
 					BlendTool->BlendToMetaHumanCharacterPreset(Character);

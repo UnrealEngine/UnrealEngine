@@ -1115,11 +1115,11 @@ void UMetaHumanCharacterEditorSubsystem::CommitFaceDNA(TNotNull<UMetaHumanCharac
 	}
 }
 
-void UMetaHumanCharacterEditorSubsystem::RandomizeCharacterFace(TNotNull<const UMetaHumanCharacter*> InCharacter, float InMagnitude)
+void UMetaHumanCharacterEditorSubsystem::ResetCharacterFace(TNotNull<const UMetaHumanCharacter*> InCharacter)
 {
 	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
 
-	CharacterData->FaceState->Randomize(InMagnitude);
+	CharacterData->FaceState->Reset();
 
 	UpdateFaceMeshInternal(CharacterData, CharacterData->FaceState->Evaluate(), GetUpdateOptionForEditing(), /*bInUpdateVertexNormals*/ false);
 }
@@ -1135,12 +1135,13 @@ TArray<FVector3f> UMetaHumanCharacterEditorSubsystem::TranslateFaceGizmo(
 	TNotNull<const UMetaHumanCharacter*> InCharacter,
 	TSharedRef<const FMetaHumanCharacterIdentity::FState> InState,
 	int32 InGizmoIndex,
-	const FVector3f& InDelta)
+	const FVector3f& InDelta,
+	bool bInTranslateSymmetrically)
 {
 	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
 
 	CharacterData->FaceState = MakeShared<FMetaHumanCharacterIdentity::FState>(*InState); 
-	CharacterData->FaceState->TranslateGizmo(InGizmoIndex, InDelta);
+	CharacterData->FaceState->TranslateGizmo(InGizmoIndex, InDelta, bInTranslateSymmetrically);
 
 	const FMetaHumanRigEvaluatedState FaceVerticesAndVertexNormals = CharacterData->FaceState->Evaluate();
 	UpdateFaceMeshInternal(CharacterData, FaceVerticesAndVertexNormals, GetUpdateOptionForEditing(), /*bInUpdateVertexNormals*/ false);
@@ -1161,12 +1162,13 @@ TArray<FVector3f> UMetaHumanCharacterEditorSubsystem::TranslateFaceLandmark(
 	TNotNull<const UMetaHumanCharacter*> InCharacter, 
 	TSharedRef<const FMetaHumanCharacterIdentity::FState> InState, 
 	int32 InLandmarkIndex, 
-	const FVector3f& InDelta)
+	const FVector3f& InDelta,
+	bool bInTranslateSymmetrically)
 {
 	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
 
 	CharacterData->FaceState = MakeShared<FMetaHumanCharacterIdentity::FState>(*InState);
-	CharacterData->FaceState->TranslateLandmark(InLandmarkIndex, InDelta);
+	CharacterData->FaceState->TranslateLandmark(InLandmarkIndex, InDelta, bInTranslateSymmetrically);
 	
 	const FMetaHumanRigEvaluatedState FaceVerticesAndVertexNormals = CharacterData->FaceState->Evaluate();
 	UpdateFaceMeshInternal(CharacterData, FaceVerticesAndVertexNormals, GetUpdateOptionForEditing(), /*bInUpdateVertexNormals*/ false);

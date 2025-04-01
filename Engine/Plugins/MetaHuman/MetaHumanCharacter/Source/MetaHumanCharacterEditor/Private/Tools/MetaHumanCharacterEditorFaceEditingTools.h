@@ -13,7 +13,7 @@
 UENUM()
 enum class EMetaHumanCharacterFaceEditingTool : uint8
 {
-	Randomize,
+	Reset,
 	Move,
 	Sculpt,
 	Blend,
@@ -32,7 +32,7 @@ public:
 	//~End UInteractiveToolWithToolTargetsBuilder interface
 
 	UPROPERTY()
-	EMetaHumanCharacterFaceEditingTool ToolType = EMetaHumanCharacterFaceEditingTool::Randomize;
+	EMetaHumanCharacterFaceEditingTool ToolType = EMetaHumanCharacterFaceEditingTool::Reset;
 
 protected:
 
@@ -41,32 +41,16 @@ protected:
 	//~End UInteractiveToolWithToolTargetsBuilder interface
 };
 
-UCLASS()
-class UMetaHumanCharacterEditorRandomizeToolProperties : public UInteractiveToolPropertySet
-{
-	GENERATED_BODY()
-
-public:
-
-	UPROPERTY(EditAnywhere, Category = "Randomize", meta = (DisplayPriority = 1))
-	float Magnitude = 1.0f;
-
-	/**
-	 * CallInEditor function to add a button to allow the user to re-randomize the face using the same magnitude
-	 */
-	UFUNCTION(CallInEditor, Category = "Randomize", meta = (DisplayName = "Randomize", DisplayPriority = 10))
-	void RandomizeAction();
-};
 
 UCLASS()
-class UMetaHumanCharacterEditorRandomizeTool : public USingleSelectionTool
+class UMetaHumanCharacterEditorResetTool : public USingleSelectionTool
 {
 	GENERATED_BODY()
 
 public:
 	//~Begin USingleTargetWithSelectionTool interface
 	virtual void Setup() override;
-	virtual void Shutdown(EToolShutdownType InShutdownType) override;
+	//virtual void Shutdown(EToolShutdownType InShutdownType) override;
 
 	virtual bool HasCancel() const { return true; }
 	virtual bool HasAccept() const { return true; }
@@ -74,20 +58,14 @@ public:
 	//~End USingleTargetWithSelectionTool interface#
 
 	/**
-	 * Randomizes the character face using the magnitude from UMetaHumanCharacterEditorRandomizeToolProperties
+	 * Resets the character face to the average face.
 	 */
-	void Randomize();
+	void Reset();
 
 private:
 
-	UPROPERTY()
-	TObjectPtr<UMetaHumanCharacterEditorRandomizeToolProperties> RandomizeProperties;
-
 	// Hold the original state of the character, used to undo changes on cancel
 	TSharedPtr<FMetaHumanCharacterIdentity::FState> OriginalState;
-
-	// Hold the state of the character before the next randomization, used to undo the action
-	TSharedPtr<FMetaHumanCharacterIdentity::FState> BeginRandomizeState;
 };
 
 UCLASS()

@@ -91,7 +91,7 @@ void FMetaHumanCharacterEditorToolCommands::RegisterCommands()
 	UI_COMMAND(BeginHeadModelTools, "Model", "Tool to edit head model", EUserInterfaceActionType::ToggleButton, FInputChord{});
 	UI_COMMAND(BeginHeadModelEyelashesTool, "Eyelashes", "Eyelashes Edit", EUserInterfaceActionType::ToggleButton, FInputChord{});
 	UI_COMMAND(BeginHeadModelTeethTool, "Teeth", "Teeth Edit", EUserInterfaceActionType::ToggleButton, FInputChord{});
-	UI_COMMAND(RandomizeFaceTool, "Randomize", "Randomize the Face Mesh", EUserInterfaceActionType::ToggleButton, FInputChord{});
+	UI_COMMAND(ResetFaceTool, "Reset", "Resets the Face Mesh", EUserInterfaceActionType::ToggleButton, FInputChord{});
 	UI_COMMAND(BeginFaceMoveTool, "Move", "Face Move Tool", EUserInterfaceActionType::ToggleButton, FInputChord{});
 	UI_COMMAND(BeginFaceSculptTool, "Sculpt", "Face Sculpt Tool", EUserInterfaceActionType::ToggleButton, FInputChord{});
 	UI_COMMAND(BeginFaceBlendTool, "Blend", "Tool for face blending", EUserInterfaceActionType::ToggleButton, FInputChord{});
@@ -121,7 +121,7 @@ void FMetaHumanCharacterEditorToolCommands::GetToolDefaultObjectList(TArray<UInt
 	OutToolCDOs.Add(GetMutableDefault<UMetaHumanCharacterEditorPresetsTool>());
 	OutToolCDOs.Add(GetMutableDefault<UMetaHumanCharacterEditorConformTool>());
 	OutToolCDOs.Add(GetMutableDefault<UMetaHumanCharacterEditorHeadModelTool>());
-	OutToolCDOs.Add(GetMutableDefault<UMetaHumanCharacterEditorRandomizeTool>());
+	OutToolCDOs.Add(GetMutableDefault<UMetaHumanCharacterEditorResetTool>());
 	OutToolCDOs.Add(GetMutableDefault<UMetaHumanCharacterEditorFaceMoveTool>());
 	OutToolCDOs.Add(GetMutableDefault<UMetaHumanCharacterEditorFaceSculptTool>());
 	OutToolCDOs.Add(GetMutableDefault<UMetaHumanCharacterEditorFaceBlendTool>());

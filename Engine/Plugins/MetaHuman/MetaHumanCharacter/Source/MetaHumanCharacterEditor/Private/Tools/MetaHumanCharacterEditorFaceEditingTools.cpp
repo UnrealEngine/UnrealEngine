@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MetaHumanCharacterEditorFaceEditingTools.h"
+#include "MetaHumanCharacterEditorMeshEditingTools.h"
 #include "MetaHumanCharacterEditorToolTargetUtil.h"
 #include "MetaHumanCharacterEditorSubsystem.h"
 #include "MetaHumanCharacterEditorActor.h"
@@ -88,12 +89,12 @@ UInteractiveTool* UMetaHumanCharacterEditorFaceEditingToolBuilder::BuildTool(con
 
 	switch (ToolType)
 	{
-		case EMetaHumanCharacterFaceEditingTool::Randomize:
+		case EMetaHumanCharacterFaceEditingTool::Reset:
 		{
-			UMetaHumanCharacterEditorRandomizeTool* RandomizeTool = NewObject<UMetaHumanCharacterEditorRandomizeTool>(InSceneState.ToolManager);
-			RandomizeTool->SetTarget(Target);
+			UMetaHumanCharacterEditorResetTool* ResetTool = NewObject<UMetaHumanCharacterEditorResetTool>(InSceneState.ToolManager);
+			ResetTool->SetTarget(Target);
 
-			return RandomizeTool;
+			return ResetTool;
 		}
 
 		case EMetaHumanCharacterFaceEditingTool::Move:
@@ -142,24 +143,14 @@ const FToolTargetTypeRequirements& UMetaHumanCharacterEditorFaceEditingToolBuild
 }
 
 // -----------------------------------------------------
-// RandomizeTool implementation ------------------------
+// ResetTool implementation ------------------------
 // -----------------------------------------------------
 
-void UMetaHumanCharacterEditorRandomizeToolProperties::RandomizeAction()
-{
-	GetTypedOuter<UMetaHumanCharacterEditorRandomizeTool>()->Randomize();
-}
-
-void UMetaHumanCharacterEditorRandomizeTool::Setup()
+void UMetaHumanCharacterEditorResetTool::Setup()
 {
 	Super::Setup();
 
-	SetToolDisplayName(LOCTEXT("RandomizeToolName", "Randomize"));
-
-	RandomizeProperties = NewObject<UMetaHumanCharacterEditorRandomizeToolProperties>(this);
-	AddToolPropertySource(RandomizeProperties);
-
-	RandomizeProperties->RestoreProperties(this);
+	SetToolDisplayName(LOCTEXT("ResetToolName", "Reset"));
 
 	// This is actually the call to Randomize button.
 	UMetaHumanCharacter* MetaHumanCharacter = UE::ToolTarget::GetTargetMetaHumanCharacter(Target);
@@ -169,56 +160,20 @@ void UMetaHumanCharacterEditorRandomizeTool::Setup()
 	const UMetaHumanCharacterEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
 	OriginalState = Subsystem->CopyFaceState(MetaHumanCharacter);
 
-	RandomizeProperties->WatchProperty(RandomizeProperties->Magnitude, [this](float)
-									   {
-											Randomize();
-									   });
+	Reset();
 }
 
-void UMetaHumanCharacterEditorRandomizeTool::Shutdown(EToolShutdownType InShutdownType)
+void UMetaHumanCharacterEditorResetTool::Reset()
 {
 	UMetaHumanCharacterEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
 
 	UMetaHumanCharacter* MetaHumanCharacter = UE::ToolTarget::GetTargetMetaHumanCharacter(Target);
 	check(MetaHumanCharacter);
 
-	RandomizeProperties->SaveProperties(this);
+	Subsystem->ResetCharacterFace(MetaHumanCharacter);
 
-	// If BeginRandomizeState is valid it means the user has made some changes so we create a transaction
-	// that can be reversed
-	if (BeginRandomizeState.IsValid())
-	{
-		if (InShutdownType == EToolShutdownType::Accept)
-		{
-			Subsystem->CommitFaceState(MetaHumanCharacter, Subsystem->GetFaceState(MetaHumanCharacter));
-		}
-		else
-		{
-			// When canceling no need to create command change, just apply the previous state.
-			Subsystem->CommitFaceState(MetaHumanCharacter, OriginalState.ToSharedRef());
-		}
-
-		const FText CommandChangeDescription = FText::Format(LOCTEXT("FaceRandomizerCommandChangeUndo", "{0} Randomize Face Tool"),
-															 UEnum::GetDisplayValueAsText(InShutdownType));
-
-		TUniquePtr<FMetaHumanCharacterEditorFaceToolCommandChange> CommandChange = MakeUnique<FMetaHumanCharacterEditorFaceToolCommandChange>(BeginRandomizeState.ToSharedRef(), MetaHumanCharacter, GetToolManager());
-		GetToolManager()->GetContextTransactionsAPI()->AppendChange(MetaHumanCharacter, MoveTemp(CommandChange), CommandChangeDescription);
-	}
-}
-
-void UMetaHumanCharacterEditorRandomizeTool::Randomize()
-{
-	UMetaHumanCharacterEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
-
-	UMetaHumanCharacter* MetaHumanCharacter = UE::ToolTarget::GetTargetMetaHumanCharacter(Target);
-	check(MetaHumanCharacter);
-
-	BeginRandomizeState = Subsystem->CopyFaceState(MetaHumanCharacter);
-
-	Subsystem->RandomizeCharacterFace(MetaHumanCharacter, RandomizeProperties->Magnitude);
-
-	TUniquePtr<FMetaHumanCharacterEditorFaceToolCommandChange> CommandChange = MakeUnique<FMetaHumanCharacterEditorFaceToolCommandChange>(BeginRandomizeState.ToSharedRef(), MetaHumanCharacter, GetToolManager());
-	GetToolManager()->GetContextTransactionsAPI()->AppendChange(MetaHumanCharacter, MoveTemp(CommandChange), LOCTEXT("FaceRandomizerCommandChange", "Randomize Face"));
+	TUniquePtr<FMetaHumanCharacterEditorFaceToolCommandChange> CommandChange = MakeUnique<FMetaHumanCharacterEditorFaceToolCommandChange>(OriginalState.ToSharedRef(), MetaHumanCharacter, GetToolManager());
+	GetToolManager()->GetContextTransactionsAPI()->AppendChange(MetaHumanCharacter, MoveTemp(CommandChange), LOCTEXT("FaceResetCommandChange", "Reset Face"));
 }
 
 // -----------------------------------------------------
@@ -342,7 +297,7 @@ TArray<FVector3f> UMetaHumanCharacterEditorFaceMoveTool::TranslateManipulator(in
 {
 	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterEditorSubsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
 	TSharedRef<FMetaHumanCharacterIdentity::FState> BeginDragState = Cast<UFaceStateChangeTransactor>(MeshStateChangeTransactor.GetObject())->GetBeginDragState();
-	return MetaHumanCharacterEditorSubsystem->TranslateFaceGizmo(MetaHumanCharacter, BeginDragState, SelectedManipulator, BeginDragMoveDelta);
+	return MetaHumanCharacterEditorSubsystem->TranslateFaceGizmo(MetaHumanCharacter, BeginDragState, SelectedManipulator, BeginDragMoveDelta * MeshEditingToolProperties->Speed, MeshEditingToolProperties->bSymmetricModeling);
 }
 
 // -----------------------------------------------------
@@ -621,7 +576,7 @@ TArray<FVector3f> UMetaHumanCharacterEditorFaceSculptTool::TranslateManipulator(
 {
 	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterEditorSubsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
 	TSharedRef<FMetaHumanCharacterIdentity::FState> BeginDragState = Cast<UFaceStateChangeTransactor>(MeshStateChangeTransactor.GetObject())->GetBeginDragState();
-	return MetaHumanCharacterEditorSubsystem->TranslateFaceLandmark(MetaHumanCharacter, BeginDragState, SelectedManipulator, BeginDragMoveDelta);
+	return MetaHumanCharacterEditorSubsystem->TranslateFaceLandmark(MetaHumanCharacter, BeginDragState, SelectedManipulator, BeginDragMoveDelta * MeshEditingToolProperties->Speed, MeshEditingToolProperties->bSymmetricModeling);
 }
 
 // -----------------------------------------------------
