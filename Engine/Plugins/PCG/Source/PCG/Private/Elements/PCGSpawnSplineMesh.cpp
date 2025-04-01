@@ -177,6 +177,9 @@ bool FPCGSpawnSplineMeshElement::ExecuteInternal(FPCGContext* InContext) const
 		const int NumSegments = SplineData->GetNumSegments();
 		const bool bIsClosed = SplineData->IsClosed();
 
+		const bool bStartRollOverridden = Settings->SplineMeshParamsOverride.ContainsByPredicate([](const FPCGObjectPropertyOverrideDescription& It) { return It.PropertyTarget == GET_MEMBER_NAME_CHECKED(FPCGSplineMeshParams, StartRollDegrees); });
+		const bool bEndRollOverridden = Settings->SplineMeshParamsOverride.ContainsByPredicate([](const FPCGObjectPropertyOverrideDescription& It) { return It.PropertyTarget == GET_MEMBER_NAME_CHECKED(FPCGSplineMeshParams, EndRollDegrees); });
+
 		if (IterState.ElementIndex == 0)
 		{
 			// Copy the descriptor, for the overrides
@@ -184,7 +187,7 @@ bool FPCGSpawnSplineMeshElement::ExecuteInternal(FPCGContext* InContext) const
 			IterState.SMCBuilderParams.SplineMeshParams = Settings->SplineMeshParams;
 			IterState.DescriptionOverrides.UpdateTemplateObject(&IterState.SMCBuilderParams.Descriptor);
 			IterState.ParamsOverrides.UpdateTemplateObject(&IterState.SMCBuilderParams.SplineMeshParams);
-		}		
+		}
 
 		while (IterState.ElementIndex < NumSegments)
 		{
@@ -231,11 +234,21 @@ bool FPCGSpawnSplineMeshElement::ExecuteInternal(FPCGContext* InContext) const
 			IterState.SMCBuilderParams.SplineMeshParams.EndTangent = ArriveTangent;
 
 			// Set Roll (Rotation)
-			const FQuat StartRotation = Transform.GetRotation();
-			const FQuat EndRotation = NextTransform.GetRotation();
+			if (!bStartRollOverridden || !bEndRollOverridden)
+			{
+				const FQuat StartRotation = Transform.GetRotation();
+				const FQuat EndRotation = NextTransform.GetRotation();
 
-			IterState.SMCBuilderParams.SplineMeshParams.StartRollDegrees = StartRotation.Rotator().Roll;
-			IterState.SMCBuilderParams.SplineMeshParams.EndRollDegrees = EndRotation.Rotator().Roll;
+				if (!bStartRollOverridden)
+				{
+					IterState.SMCBuilderParams.SplineMeshParams.StartRollDegrees = StartRotation.Rotator().Roll;
+				}
+				
+				if (!bEndRollOverridden)
+				{
+					IterState.SMCBuilderParams.SplineMeshParams.EndRollDegrees = EndRotation.Rotator().Roll;
+				}
+			}
 
 			// Set Scale
 			FVector StartScale = Transform.GetScale3D() * Bounds.GetExtent();

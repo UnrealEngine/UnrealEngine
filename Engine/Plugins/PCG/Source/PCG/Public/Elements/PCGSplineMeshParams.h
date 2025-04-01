@@ -68,7 +68,8 @@ struct FPCGSplineMeshParams
 	UPROPERTY(meta = (PCG_NotOverridable))
 	FVector StartTangent = FVector::ZeroVector;
 
-	UPROPERTY(meta = (PCG_NotOverridable))
+	/** Start roll of the mesh. Computed automatically so can't be set there, but can be overridden in the Spline Mesh Params Overrides, if needed. */
+	UPROPERTY(VisibleAnywhere, Category = "Spline Mesh Params", meta = (PCG_NotOverridable))
 	float StartRollDegrees = 0.0f;
 
 	UPROPERTY(meta = (PCG_NotOverridable))
@@ -80,7 +81,8 @@ struct FPCGSplineMeshParams
 	UPROPERTY(meta = (PCG_NotOverridable))
 	FVector EndTangent = FVector::ZeroVector;
 
-	UPROPERTY(meta = (PCG_NotOverridable))
+	/** End roll of the mesh. Computed automatically so can't be set there, but can be overridden in the Spline Mesh Params Overrides, if needed. */
+	UPROPERTY(VisibleAnywhere, Category = "Spline Mesh Params", meta = (PCG_NotOverridable))
 	float EndRollDegrees = 0.0f;
 
 	UPROPERTY(meta = (PCG_NotOverridable))
