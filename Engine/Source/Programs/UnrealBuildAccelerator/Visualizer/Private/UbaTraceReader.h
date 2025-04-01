@@ -160,10 +160,16 @@ namespace uba
 		const Session& GetSession(const ProcessLocation& loc);
 		void Clear();
 
+		struct ActiveProcessCount
+		{
+			u64 time;
+			u16 count;
+		};
+
 		Vector<Session> sessions;
 		Vector<WorkTrack> workTracks;
 		Vector<tchar*> strings;
-		Vector<u16> activeProcessCounts;
+		Vector<ActiveProcessCount> activeProcessCounts;
 		Map<u64, StatusUpdate> statusMap;
 		Map<u32, CacheWrite> cacheWrites;
 		u64 realStartTime = 0;
