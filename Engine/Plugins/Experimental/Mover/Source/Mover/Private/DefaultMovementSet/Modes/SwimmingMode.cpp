@@ -52,7 +52,7 @@ void USwimmingMode::GenerateMove_Implementation(const FMoverTickStartData& Start
 
 		const float ImmersionDepth = WaterData.ImmersionDepth + CapsuleHalfHeight;
 		const float ImmersionPercent = FMath::Clamp(ImmersionDepth * ReciprocalCapsuleHeight, UE_KINDA_SMALL_NUMBER, 1.f);
-		const float IdealDepth = CommonLegacySettings->SwimmingIdealImmersionDepth;
+		const float IdealDepth = CommonLegacySettings->SwimmingIdealImmersionDepth + CapsuleHalfHeight;
 		const float IdealImmersionPercent = FMath::Clamp(IdealDepth * ReciprocalOriginalCapsuleHeight, UE_KINDA_SMALL_NUMBER, 1.f);
 
 		const float GravityForce = GetMoverComponent()->GetGravityAcceleration().Z;

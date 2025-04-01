@@ -149,7 +149,7 @@ void UPhysicsDrivenSwimmingMode::SimulationTick_Implementation(const FSimulation
 
 	if (WaterResult.IsSwimmableVolume())
 	{
-		const bool bIsWithinReach = FloorResult.FloorDist <= TargetHeight;
+		const bool bIsWithinReach = FloorResult.FloorDist <= TargetHeight + CommonLegacySettings->MaxStepHeight;
 		const bool bWalkTrigger = WaterResult.WaterSplineData.ImmersionDepth < CommonLegacySettings->SwimmingStopImmersionDepth;
 		const bool bFallTrigger = FMath::Clamp((WaterResult.WaterSplineData.ImmersionDepth + TargetHeight) / (2 * TargetHeight), -2.f, 2.f) < -1.f;
 	
