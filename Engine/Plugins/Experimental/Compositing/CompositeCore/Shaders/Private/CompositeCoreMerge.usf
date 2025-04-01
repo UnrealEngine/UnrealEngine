@@ -27,7 +27,7 @@ SCREEN_PASS_TEXTURE_VIEWPORT(Output)
 #define INPUT_PASS_TEXTURE(StructName) \
 	INPUT_PASS_TEXTURE_MEMBER(StructName, Texture2D, Texture) \
 	INPUT_PASS_TEXTURE_MEMBER(StructName, SamplerState, Sampler) \
-    INPUT_PASS_TEXTURE_MEMBER(StructName, uint, bAlphaIsOpacity) \
+    INPUT_PASS_TEXTURE_MEMBER(StructName, uint, bInvertedAlpha) \
     INPUT_PASS_TEXTURE_MEMBER(StructName, uint, SourceEncoding) \
     INPUT_PASS_TEXTURE_MEMBER(StructName, uint, DistortionUV)
     
@@ -107,9 +107,9 @@ float2 CalcInputUVs(float2 ViewportUV, float2 ViewportSize, float2 ViewportMin, 
     return (ViewportUV * ViewportSize + ViewportMin) * ExtentInverse;
 }
 
-float GetOpacity(float InAlpha, uint bAlphaIsOpacity)
+float GetOpacity(float InAlpha, uint bInvertedAlpha)
 {
-	return select(bAlphaIsOpacity > 0, InAlpha, 1.0 - InAlpha);
+	return select(bInvertedAlpha > 0, 1.0 - InAlpha, InAlpha);
 }
 
 float SafeDiv(float A, float B)
@@ -147,8 +147,8 @@ void MainPS(
     Color1.rgb = Decode(Color1.rgb, Tex1_SourceEncoding);
 
     // Normalize alpha as opacity
-    Color0.a = GetOpacity(Color0.a, Tex0_bAlphaIsOpacity);
-    Color1.a = GetOpacity(Color1.a, Tex1_bAlphaIsOpacity);
+	Color0.a = GetOpacity(Color0.a, Tex0_bInvertedAlpha);
+	Color1.a = GetOpacity(Color1.a, Tex1_bInvertedAlpha);
 
     {
         // NOTE: This is necessary to extract the solid colors behind translucent alpha holdout masks.

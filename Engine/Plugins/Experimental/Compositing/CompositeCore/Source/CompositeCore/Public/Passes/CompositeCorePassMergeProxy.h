@@ -20,13 +20,13 @@ namespace UE
 {
 	namespace CompositeCore
 	{
-		class COMPOSITECORE_API FMergePassProxy : public ICompositeCorePassProxy
+		class COMPOSITECORE_API FMergePassProxy : public FCompositeCorePassProxy
 		{
 		public:
 			/** Constructor. */
-			FMergePassProxy(ECompositeCorePassInput Input0, ECompositeCorePassInput Input1);
+			FMergePassProxy(UE::CompositeCore::FPassInputArray InPassInputs);
 
-			FScreenPassTexture Add(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPostProcessMaterialInputs& Inputs, ISceneViewExtension::EPostProcessingPass InLocation) const override;
+			FScreenPassTexture Add(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPostProcessMaterialInputs& Inputs, const FIntRect& OutputViewRect, ISceneViewExtension::EPostProcessingPass InLocation) const override;
 
 			/** Merge operation. */
 			ECompositeCoreMergeOp MergeOp = ECompositeCoreMergeOp::Over;

@@ -25,7 +25,7 @@ class FCompositeCoreMergeShader : public FGlobalShader
 	BEGIN_SHADER_PARAMETER_STRUCT(FInputPassTextureParameters, )
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, Texture)
 		SHADER_PARAMETER_SAMPLER(SamplerState, Sampler)
-		SHADER_PARAMETER(uint32, bAlphaIsOpacity)
+		SHADER_PARAMETER(uint32, bInvertedAlpha)
 		SHADER_PARAMETER(uint32, SourceEncoding)
 		SHADER_PARAMETER(uint32, DistortionUV)
 	END_SHADER_PARAMETER_STRUCT()
@@ -70,7 +70,7 @@ namespace UE
 
 		FCompositeCoreMergeShader::FInputPassTextureParameters GetPassTextureParameters(
 			const FScreenPassTexture& InTexture,
-			const ECompositeCorePassInput InputType,
+			const UE::CompositeCore::FPassInput PassInput,
 			const FSceneViewFamily* Family,
 			const ISceneViewExtension::EPostProcessingPass InLocation,
 			const bool bUseLensDistortion)
@@ -79,11 +79,11 @@ namespace UE
 
 			Parameters.Texture = InTexture.Texture;
 			Parameters.Sampler = TStaticSamplerState<SF_Bilinear>::GetRHI();
-			Parameters.bAlphaIsOpacity = (InputType == ECompositeCorePassInput::CompositeTexture) ? 1 : 0;
+			Parameters.bInvertedAlpha = PassInput.IsSet() ? PassInput.GetValue().bInvertedAlpha : true;
 			Parameters.SourceEncoding = static_cast<uint32>(ESourceEncoding::Linear);
 
 			// After-tonemap scene color may have encoding manually applied, as opposed to _SRGB textures
-			if (InputType == ECompositeCorePassInput::Default && InLocation >= ISceneViewExtension::EPostProcessingPass::Tonemap)
+			if (!PassInput.IsSet() && InLocation >= ISceneViewExtension::EPostProcessingPass::Tonemap)
 			{
 				if ((Family->EngineShowFlags.Tonemapper == 0) || (Family->EngineShowFlags.PostProcessing == 0))
 				{
@@ -99,24 +99,16 @@ namespace UE
 
 			if (bUseLensDistortion)
 			{
-				const bool bOutputIsDistorted = !(InLocation == ISceneViewExtension::EPostProcessingPass::SSRInput ||
-					InLocation == ISceneViewExtension::EPostProcessingPass::TranslucencyAfterDOF);
+				const bool bInputIsDistorted = PassInput.IsSet() ? PassInput.GetValue().bDistorted
+					: InLocation >= ISceneViewExtension::EPostProcessingPass::SSRInput;
 
-				if (bOutputIsDistorted)
+				const bool bOutputIsDistorted = InLocation <= ISceneViewExtension::EPostProcessingPass::SSRInput;
+
+				// Distortion mismatch?
+				if (bInputIsDistorted != bOutputIsDistorted)
 				{
-					// If output is distorted, we must sample undistorted textures with undistorted UVs
-					if (InputType == ECompositeCorePassInput::CompositeRenderPass)
-					{
-						DistortionUV = EDistortionUV::Undistorted;
-					}
-				}
-				else
-				{
-					// If output is undistorted, we must sample distorted textures with distorted UVs
-					if (InputType == ECompositeCorePassInput::Default || InputType == ECompositeCorePassInput::CompositeTexture)
-					{
-						DistortionUV = EDistortionUV::Distorted;
-					}
+					// Sample according to input distortion
+					DistortionUV = bInputIsDistorted ? EDistortionUV::Distorted : EDistortionUV::Undistorted;
 				}
 			}
 
@@ -125,13 +117,12 @@ namespace UE
 			return Parameters;
 		}
 
-		FMergePassProxy::FMergePassProxy(ECompositeCorePassInput Input0, ECompositeCorePassInput Input1)
-			: ICompositeCorePassProxy(Input0)
+		FMergePassProxy::FMergePassProxy(UE::CompositeCore::FPassInputArray InPassInputs)
+			: FCompositeCorePassProxy(MoveTemp(InPassInputs))
 		{
-			InputTypes.Add(Input1);
 		}
 
-		FScreenPassTexture FMergePassProxy::Add(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPostProcessMaterialInputs& Inputs, ISceneViewExtension::EPostProcessingPass InLocation) const
+		FScreenPassTexture FMergePassProxy::Add(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPostProcessMaterialInputs& Inputs, const FIntRect& OutputViewRect, ISceneViewExtension::EPostProcessingPass InLocation) const
 		{
 			RDG_EVENT_SCOPE_STAT(GraphBuilder, FCompositeCoreMerge, "CompositeCore.Merge");
 			RDG_GPU_STAT_SCOPE(GraphBuilder, FCompositeCoreMerge);
@@ -160,7 +151,7 @@ namespace UE
 			FScreenPassRenderTarget Output = Inputs.OverrideOutput;
 			if (!Output.IsValid())
 			{
-				Output = FScreenPassRenderTarget::CreateFromInput(GraphBuilder, Input0, InView.GetOverwriteLoadAction(), TEXT("CompositeCoreMergeOutput"));
+				Output = CreateOutputRenderTarget(GraphBuilder, InView, OutputViewRect, Input0.Texture->Desc, TEXT("CompositeCoreMergeOutput"));
 			}
 
 			const FLensDistortionLUT& LensDistortionLUT = LensDistortion::GetLUTUnsafe(InView);
@@ -171,8 +162,8 @@ namespace UE
 			PassParameters->Input0 = GetScreenPassTextureViewportParameters(FScreenPassTextureViewport(Input0));
 			PassParameters->Input1 = GetScreenPassTextureViewportParameters(FScreenPassTextureViewport(Input1));
 			PassParameters->Output = GetScreenPassTextureViewportParameters(FScreenPassTextureViewport(Output));
-			PassParameters->Tex0 = GetPassTextureParameters(Input0, InputTypes[0], Family, InLocation, bUseLensDistortion);
-			PassParameters->Tex1 = GetPassTextureParameters(Input1, InputTypes[1], Family, InLocation, bUseLensDistortion);
+			PassParameters->Tex0 = GetPassTextureParameters(Input0, PassInputs[0], Family, InLocation, bUseLensDistortion);
+			PassParameters->Tex1 = GetPassTextureParameters(Input1, PassInputs[1], Family, InLocation, bUseLensDistortion);
 			if (bUseLensDistortion)
 			{
 				PassParameters->DistortingDisplacementTexture = LensDistortionLUT.DistortingDisplacementTexture;

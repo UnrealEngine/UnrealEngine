@@ -68,10 +68,6 @@ public:
 	/* Reset built-in composite render pass options. */
 	void ResetBuiltInRenderPassOptions();
 
-	/* Set a texture override to be used instead of the separate composited render. */
-	UFUNCTION(BlueprintCallable, Category = "Composite Core")
-	virtual void SetCompositeTextureOverride(UTexture* InTextureOverride);
-
 	/** True if the project settings are valid for the CompositeCore plugin to work. */
 	static bool IsProjectSettingsValid();
 

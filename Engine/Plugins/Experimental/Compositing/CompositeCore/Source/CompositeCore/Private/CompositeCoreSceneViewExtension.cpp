@@ -6,15 +6,11 @@
 
 #include "CommonRenderResources.h"
 #include "Components/PrimitiveComponent.h"
-#include "Containers/Map.h"
 #include "Containers/Set.h"
 #include "EngineUtils.h"
 #include "Engine/Texture.h"
-#include "FXRenderingUtils.h"
 #include "HDRHelper.h"
-#include "Materials/Material.h"
 #include "PixelShaderUtils.h"
-#include "PostProcess/LensDistortion.h"
 #include "PostProcess/PostProcessMaterialInputs.h"
 #include "Rendering/CustomRenderPass.h"
 #include "RenderGraphBuilder.h"
@@ -103,7 +99,7 @@ class FCompositeCoreCustomRenderPass : public FCustomRenderPassBase
 public:
 	IMPLEMENT_CUSTOM_RENDER_PASS(FCompositeCoreCustomRenderPass);
 
-	FCompositeCoreCustomRenderPass(const FIntPoint& InRenderTargetSize, FCompositeCoreSceneViewExtension* InParentExtension, FSceneView& InView, int32 InDilationSize)
+	FCompositeCoreCustomRenderPass(const FIntPoint& InRenderTargetSize, FCompositeCoreSceneViewExtension* InParentExtension, const FSceneView& InView, int32 InDilationSize)
 		: FCustomRenderPassBase(TEXT("CompositeCoreCustomRenderPass"), ERenderMode::DepthAndBasePass, ERenderOutput::SceneColorAndAlpha, InRenderTargetSize)
 		, ParentExtension(InParentExtension)
 		, ViewId(InView.GetViewKey())
@@ -192,11 +188,6 @@ void FCompositeCoreSceneViewExtension::UnregisterPrimitives_GameThread(const TAr
 	}
 }
 
-void FCompositeCoreSceneViewExtension::SetCompositeTextureOverride_GameThread(UTexture* InTextureOverride)
-{
-	CompositeTextureOverride = InTextureOverride;
-}
-
 void FCompositeCoreSceneViewExtension::SetPostRenderWork_GameThread(UE::CompositeCore::FPostRenderWork&& InWork)
 {
 	ENQUEUE_RENDER_COMMAND(CopyCompositeCoreRenderWork)(
@@ -205,6 +196,22 @@ void FCompositeCoreSceneViewExtension::SetPostRenderWork_GameThread(UE::Composit
 			TSharedPtr<FCompositeCoreSceneViewExtension> SVE = StaticCastSharedPtr<FCompositeCoreSceneViewExtension>(WeakThis.Pin());
 			if (SVE.IsValid())
 			{
+				SVE->ExternalInputs_RenderThread.Reset();
+
+				for (int32 Index=0; Index < InWork.ExternalInputs.Num(); ++Index)
+				{
+					TStrongObjectPtr<UTexture> ExternalInput = InWork.ExternalInputs[Index].Pin();
+					
+					if (ExternalInput.IsValid())
+					{
+						if (FTextureResource* TexResource = ExternalInput->GetResource())
+						{
+							const int32 ExternalId = UE::CompositeCore::EXTERNAL_RANGE_START_ID + Index;
+							SVE->ExternalInputs_RenderThread.Add(ExternalId, CreateRenderTarget(TexResource->GetTextureRHI(), TEXT("CompositeExternalInput")));
+						}
+					}
+				}
+
 				SVE->PostRenderWork_RenderThread = MoveTemp(InWork);
 			}
 		});
@@ -219,6 +226,7 @@ void FCompositeCoreSceneViewExtension::ResetPostRenderWork_GameThread()
 			if (SVE.IsValid())
 			{
 				SVE->PostRenderWork_RenderThread.Reset();
+				SVE->ExternalInputs_RenderThread.Reset();
 			}
 		});
 }
@@ -226,6 +234,13 @@ void FCompositeCoreSceneViewExtension::ResetPostRenderWork_GameThread()
 void FCompositeCoreSceneViewExtension::SetBuiltInRenderPassOptions_GameThread(const UE::CompositeCore::FBuiltInRenderPassOptions& InOptions)
 {
 	BuiltInRenderPassOptions = InOptions;
+}
+
+/* Called by the custom render pass to store its view render target for this frame. */
+
+void FCompositeCoreSceneViewExtension::CollectCustomRenderTarget(uint32 InViewId, const TRefCountPtr<IPooledRenderTarget>& InRenderTarget)
+{
+	CustomRenderTargetPerView_RenderThread.Add(InViewId, InRenderTarget);
 }
 
 bool FCompositeCoreSceneViewExtension::IsActiveThisFrame_Internal(const FSceneViewExtensionContext& Context) const
@@ -271,6 +286,10 @@ void FCompositeCoreSceneViewExtension::SetupViewFamily(FSceneViewFamily& InViewF
 
 void FCompositeCoreSceneViewExtension::SetupView(FSceneViewFamily& InViewFamily, FSceneView& InView)
 {
+}
+
+void FCompositeCoreSceneViewExtension::BeginRenderViewFamily(FSceneViewFamily& InViewFamily)
+{
 	// Disable custom render pass for view families without primitive alpha holdout support.
 	if (InViewFamily.EngineShowFlags.AllowPrimitiveAlphaHoldout == 0)
 	{
@@ -280,83 +299,88 @@ void FCompositeCoreSceneViewExtension::SetupView(FSceneViewFamily& InViewFamily,
 	const TWeakObjectPtr<UWorld> WorldPtr = GetWorld();
 	check(WorldPtr.IsValid());
 
-	TSet<FPrimitiveComponentId> CompositeCorePrimitiveIds;
-	for (const TWeakObjectPtr<UPrimitiveComponent>& PrimitivePtr : CompositePrimitives)
+	for (int32 ViewIndex = 0; ViewIndex < InViewFamily.Views.Num(); ++ViewIndex)
 	{
-		TStrongObjectPtr<UPrimitiveComponent> Primitive = PrimitivePtr.Pin();
-		// Collect only those primitives that use the bHoldout flag
-		// The user can directly change this flag outside of this VE.
-		if (Primitive.IsValid() && Primitive->bHoldout)
-		{
-			const FPrimitiveComponentId PrimId = Primitive->GetPrimitiveSceneId();
+		const FSceneView& InView = *InViewFamily.Views[ViewIndex];
 
-			if (InView.ShowOnlyPrimitives.IsSet())
+		TSet<FPrimitiveComponentId> CompositeCorePrimitiveIds;
+		for (const TWeakObjectPtr<UPrimitiveComponent>& PrimitivePtr : CompositePrimitives)
+		{
+			TStrongObjectPtr<UPrimitiveComponent> Primitive = PrimitivePtr.Pin();
+			// Collect only those primitives that use the bHoldout flag
+			// The user can directly change this flag outside of this VE.
+			if (Primitive.IsValid() && Primitive->bHoldout)
 			{
-				if (InView.ShowOnlyPrimitives.GetValue().Contains(PrimId))
+				const FPrimitiveComponentId PrimId = Primitive->GetPrimitiveSceneId();
+
+				if (InView.ShowOnlyPrimitives.IsSet())
+				{
+					if (InView.ShowOnlyPrimitives.GetValue().Contains(PrimId))
+					{
+						CompositeCorePrimitiveIds.Add(Primitive->GetPrimitiveSceneId());
+					}
+				}
+				else if (!InView.HiddenPrimitives.Contains(PrimId))
 				{
 					CompositeCorePrimitiveIds.Add(Primitive->GetPrimitiveSceneId());
 				}
 			}
-			else if (!InView.HiddenPrimitives.Contains(PrimId))
-			{
-				CompositeCorePrimitiveIds.Add(Primitive->GetPrimitiveSceneId());
-			}
 		}
-	}
 
-	if (CompositeCorePrimitiveIds.IsEmpty())
-	{
-		return;
-	}
+		if (CompositeCorePrimitiveIds.IsEmpty())
+		{
+			return;
+		}
 
-	// Extract the custom render target size
-	FIntPoint RenderTargetViewSize;
-	if (InView.PrimaryScreenPercentageMethod == EPrimaryScreenPercentageMethod::TemporalUpscale)
-	{
-		// Note: This is equivalent to FViewInfo::GetSecondaryViewRectSize
-		FIntRect OutputRect = FIntRect(0, 0,
-			FMath::CeilToInt(InView.UnscaledViewRect.Width() * InViewFamily.SecondaryViewFraction),
-			FMath::CeilToInt(InView.UnscaledViewRect.Height() * InViewFamily.SecondaryViewFraction)
+		// Extract the custom render target size
+		FIntPoint RenderTargetViewSize;
+		if (InView.PrimaryScreenPercentageMethod == EPrimaryScreenPercentageMethod::TemporalUpscale)
+		{
+			// Note: This is equivalent to FViewInfo::GetSecondaryViewRectSize
+			FIntRect OutputRect = FIntRect(0, 0,
+				FMath::CeilToInt(InView.UnscaledViewRect.Width() * InViewFamily.SecondaryViewFraction),
+				FMath::CeilToInt(InView.UnscaledViewRect.Height() * InViewFamily.SecondaryViewFraction)
+			);
+			QuantizeSceneBufferSize(OutputRect.Max, RenderTargetViewSize);
+		}
+		else
+		{
+			RenderTargetViewSize = InView.UnscaledViewRect.Size();
+		}
+
+		// Create a new custom render pass to render the composite primitive(s)
+		FCompositeCoreCustomRenderPass* CustomRenderPass = new FCompositeCoreCustomRenderPass(
+			RenderTargetViewSize,
+			this,
+			InView,
+			BuiltInRenderPassOptions.OutputDilationSize
 		);
-		QuantizeSceneBufferSize(OutputRect.Max, RenderTargetViewSize);
+
+		FSceneInterface::FCustomRenderPassRendererInput PassInput{};
+		PassInput.EngineShowFlags = InViewFamily.EngineShowFlags;
+		PassInput.EngineShowFlags.DisableFeaturesForUnlit();
+		PassInput.EngineShowFlags.SetTranslucency(true);
+		PassInput.EngineShowFlags.SetUnlitViewmode(BuiltInRenderPassOptions.bEnableUnlitViewmode);
+		PassInput.EngineShowFlags.SetAllowPrimitiveAlphaHoldout(false);
+		if (BuiltInRenderPassOptions.ViewUserFlagsOverride.IsSet())
+		{
+			PassInput.bOverridesPostVolumeUserFlags = true;
+			PassInput.PostVolumeUserFlags = BuiltInRenderPassOptions.ViewUserFlagsOverride.GetValue();
+		}
+		// Note: Incoming view location is invalid for scene captures
+		PassInput.ViewLocation = InView.ViewMatrices.GetViewOrigin();
+		PassInput.ViewRotationMatrix = InView.ViewMatrices.GetViewMatrix().RemoveTranslation();
+		PassInput.ViewRotationMatrix.RemoveScaling();
+
+		// Note: Projection matrix here is without jitter, GetProjectionNoAAMatrix() is invalid (not yet available).
+		PassInput.ProjectionMatrix = InView.ViewMatrices.GetProjectionMatrix();
+		PassInput.ViewActor = InView.ViewActor;
+		PassInput.ShowOnlyPrimitives = CompositeCorePrimitiveIds;
+		PassInput.CustomRenderPass = CustomRenderPass;
+		PassInput.bIsSceneCapture = true;
+
+		WorldPtr.Get()->Scene->AddCustomRenderPass(&InViewFamily, PassInput);
 	}
-	else
-	{
-		RenderTargetViewSize = InView.UnscaledViewRect.Size();
-	}
-
-	// Create a new custom render pass to render the composite primitive(s)
-	FCompositeCoreCustomRenderPass* CustomRenderPass = new FCompositeCoreCustomRenderPass(
-		RenderTargetViewSize,
-		this,
-		InView,
-		BuiltInRenderPassOptions.OutputDilationSize
-	);
-
-	FSceneInterface::FCustomRenderPassRendererInput PassInput{};
-	PassInput.EngineShowFlags = InViewFamily.EngineShowFlags;
-	PassInput.EngineShowFlags.DisableFeaturesForUnlit();
-	PassInput.EngineShowFlags.SetTranslucency(true);
-	PassInput.EngineShowFlags.SetUnlitViewmode(BuiltInRenderPassOptions.bEnableUnlitViewmode);
-	PassInput.EngineShowFlags.SetAllowPrimitiveAlphaHoldout(false);
-	if (BuiltInRenderPassOptions.ViewUserFlagsOverride.IsSet())
-	{
-		PassInput.bOverridesPostVolumeUserFlags = true;
-		PassInput.PostVolumeUserFlags = BuiltInRenderPassOptions.ViewUserFlagsOverride.GetValue();
-	}
-	// Note: Incoming view location is invalid for scene captures
-	PassInput.ViewLocation = InView.ViewMatrices.GetViewOrigin();
-	PassInput.ViewRotationMatrix = InView.ViewMatrices.GetViewMatrix().RemoveTranslation();
-	PassInput.ViewRotationMatrix.RemoveScaling();
-
-	// Note: Projection matrix here is without jitter, GetProjectionNoAAMatrix() is invalid (not yet available).
-	PassInput.ProjectionMatrix = InView.ViewMatrices.GetProjectionMatrix();
-	PassInput.ViewActor = InView.ViewActor;
-	PassInput.ShowOnlyPrimitives = CompositeCorePrimitiveIds;
-	PassInput.CustomRenderPass = CustomRenderPass;
-	PassInput.bIsSceneCapture = true;
-
-	WorldPtr.Get()->Scene->AddCustomRenderPass(&InViewFamily, PassInput);
 }
 
 void FCompositeCoreSceneViewExtension::PreRenderViewFamily_RenderThread(FRDGBuilder& GraphBuilder, FSceneViewFamily& InViewFamily)
@@ -377,198 +401,102 @@ void FCompositeCoreSceneViewExtension::SubscribeToPostProcessingPass(EPostProces
 	{
 		return;
 	}
-	
-	if (PassId == EPostProcessingPass::BeforeDOF)
+
+	if (GetRenderWork().FramePasses.Contains(PassId))
 	{
-		// We use BeforeDOF as an input processing step for simplicity, since PrePostProcessPass_RenderThread has a different interface.
-		InOutPassCallbacks.Add(FAfterPassCallbackDelegate::CreateRaw(this, &FCompositeCoreSceneViewExtension::InputProcessing_RenderThread));
-	}
-	if (PassId == EPostProcessingPass::SSRInput && GetRenderWork().FramePasses.Contains(ISceneViewExtension::EPostProcessingPass::SSRInput))
-	{
-		InOutPassCallbacks.Add(FAfterPassCallbackDelegate::CreateRaw(this, &FCompositeCoreSceneViewExtension::SSRInputWork_RenderThread));
-	}
-	else if (PassId == EPostProcessingPass::Tonemap && GetRenderWork().FramePasses.Contains(ISceneViewExtension::EPostProcessingPass::Tonemap))
-	{
-		InOutPassCallbacks.Add(FAfterPassCallbackDelegate::CreateRaw(this, &FCompositeCoreSceneViewExtension::TonemapWork_RenderThread));
-	}
-	else if (PassId == EPostProcessingPass::VisualizeDepthOfField && GetRenderWork().FramePasses.Contains(ISceneViewExtension::EPostProcessingPass::VisualizeDepthOfField))
-	{
-		InOutPassCallbacks.Add(FAfterPassCallbackDelegate::CreateRaw(this, &FCompositeCoreSceneViewExtension::EndOfPostProcessing_RenderThread));
+		InOutPassCallbacks.Add(FAfterPassCallbackDelegate::CreateRaw(this, &FCompositeCoreSceneViewExtension::PostProcessWork_RenderThread, PassId));
 	}
 }
 
 bool FCompositeCoreSceneViewExtension::IsActiveForView(const FSceneView& InView) const
 {
-	constexpr bool bEvenIfPendingKill = false;
-	constexpr bool bThreadSafeTest = true;
-
 	bool bIsActive = InView.Family->bIsMainViewFamily;
 	bIsActive &= !InView.bIsSceneCapture;
 	bIsActive &= static_cast<bool>(InView.Family->EngineShowFlags.AllowPrimitiveAlphaHoldout);
-	bIsActive &= CustomRenderTargetPerView_RenderThread.Contains(InView.GetViewKey()) || CompositeTextureOverride.IsValid(bEvenIfPendingKill, bThreadSafeTest);
+	bIsActive &= CustomRenderTargetPerView_RenderThread.Contains(InView.GetViewKey()) || !ExternalInputs_RenderThread.IsEmpty();
 
 	return bIsActive;
 }
 
-FScreenPassTexture FCompositeCoreSceneViewExtension::InputProcessing_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPostProcessMaterialInputs& Inputs)
+TSortedMap<int32, FScreenPassTextureSlice> FCompositeCoreSceneViewExtension::CreateInputOverridesMap(FRDGBuilder& GraphBuilder, const FSceneView& InView) const
 {
-	using namespace UE::CompositeCore::Private;
+	using namespace UE::CompositeCore;
 
-	// Reset composite textures for view.
-	// NOTE: all post-processing SVE callbacks occur on *the same view*, so this is allowed.
-	CompositeRenderPass_RenderThread = CompositeTexture_RenderThread = FScreenPassTexture();
+	TSortedMap<int32, FScreenPassTextureSlice> InputOverrides;
+	InputOverrides.Reserve(2 + ExternalInputs_RenderThread.Num());
 
-	// Prepare texture inputs for following post-processing passes
 	{
-		const TRefCountPtr<IPooledRenderTarget>* CompositeRenderPassPtr = CustomRenderTargetPerView_RenderThread.Find(InView.GetViewKey());
-		if (CompositeRenderPassPtr != nullptr)
-		{
-			CompositeRenderPass_RenderThread = FScreenPassTexture{ GraphBuilder.RegisterExternalTexture(*CompositeRenderPassPtr) };
-		}
-
-		constexpr bool bEvenIfPendingKill = false;
-		constexpr bool bThreadSafeTest = true;
-		if (CompositeTextureOverride.IsValid(bEvenIfPendingKill, bThreadSafeTest))
-		{
-			if (FTextureResource* TextureResource = CompositeTextureOverride.GetEvenIfUnreachable()->GetResource())
-			{
-				const FTextureRHIRef& TextureRHI = TextureResource->GetTextureRHI();
-				if (TextureRHI.IsValid())
-				{
-					FRDGTextureRef CompositeTextureRDG = GraphBuilder.FindExternalTexture(TextureRHI.GetReference());
-
-					if (CompositeTextureRDG == nullptr)
-					{
-						CompositeTextureRDG = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(TextureRHI.GetReference(), TEXT("CompositeTextureOverride")));
-					}
-					
-					FScreenPassTexture Input{ CompositeTextureRDG };
-					
-					const FScreenPassTextureSlice SceneColorSlice = Inputs.GetInput(EPostProcessMaterialInput::SceneColor);
-					const FScreenPassTextureViewport SceneColorViewport = FScreenPassTextureViewport(SceneColorSlice);
-
-					FRDGTextureDesc OutputDesc = GetPostProcessingDesc(SceneColorSlice.TextureSRV->Desc.Texture->Desc, Inputs.OutputFormat);
-					FScreenPassRenderTarget Output = FScreenPassRenderTarget(GraphBuilder.CreateTexture(OutputDesc, TEXT("CompositeTextureCopy")), SceneColorViewport.Rect, InView.GetOverwriteLoadAction());
-	
-					// TODO: We could avoid the copy if the texture override format is usable as scene color.
-					{
-						const FScreenPassTextureViewport InputViewport(Input);
-						const FScreenPassTextureViewport OutputViewport(Output);
-
-						TShaderMapRef<FCopyRectPS> PixelShader(GetGlobalShaderMap(InView.GetFeatureLevel()));
-
-						FCopyRectPS::FParameters* Parameters = GraphBuilder.AllocParameters<FCopyRectPS::FParameters>();
-						Parameters->InputTexture = Input.Texture;
-						Parameters->InputSampler = TStaticSamplerState<SF_Bilinear>::GetRHI();
-						Parameters->RenderTargets[0] = Output.GetRenderTargetBinding();
-
-						AddDrawScreenPass(GraphBuilder, RDG_EVENT_NAME("DrawTexture"), InView, OutputViewport, InputViewport, PixelShader, Parameters);
-					}
-
-					CompositeTexture_RenderThread = Output;
-				}
-			}
-		}
+		FScreenPassTexture ScreenTex = FScreenPassTexture{ GSystemTextures.GetBlackDummy(GraphBuilder) };
+		InputOverrides.Emplace(BUILT_IN_EMPTY_ID, FScreenPassTextureSlice::CreateFromScreenPassTexture(GraphBuilder, ScreenTex));
 	}
 
-	// Texture processing
-	for (TPair<ECompositeCorePassInput, TArray<const ICompositeCorePassProxy*>> Processing : GetRenderWork().InputProcessing)
+	const TRefCountPtr<IPooledRenderTarget>* CompositeRenderPassPtr = CustomRenderTargetPerView_RenderThread.Find(InView.GetViewKey());
+	if (CompositeRenderPassPtr != nullptr)
 	{
-		const ECompositeCorePassInput ActiveTextureInput = Processing.Key;
-		const TArray<const ICompositeCorePassProxy*>& Passes = Processing.Value;
-
-		if (!ensureMsgf(ActiveTextureInput != ECompositeCorePassInput::Default, TEXT("Processing is expected to run on composite textures.")))
-		{
-			continue;
-		}
-
-		TSortedMap<ECompositeCorePassInput, FScreenPassTextureSlice> TextureInputs;
-		if (CompositeRenderPass_RenderThread.IsValid())
-		{
-			TextureInputs.Emplace(ECompositeCorePassInput::CompositeRenderPass, FScreenPassTextureSlice::CreateFromScreenPassTexture(GraphBuilder, CompositeRenderPass_RenderThread));
-		}
-		if (CompositeTexture_RenderThread.IsValid())
-		{
-			TextureInputs.Emplace(ECompositeCorePassInput::CompositeTexture, FScreenPassTextureSlice::CreateFromScreenPassTexture(GraphBuilder, CompositeTexture_RenderThread));
-		}
-
-		FScreenPassTexture Output;
-
-		for (const ICompositeCorePassProxy* Pass : Passes)
-		{
-			if (FScreenPassTextureSlice* SliceInput = TextureInputs.Find(ActiveTextureInput))
-			{
-				FPostProcessMaterialInputs PassInputs = Inputs;
-				PassInputs.SetInput(EPostProcessMaterialInput::SceneColor, *SliceInput);
-				PassInputs.OverrideOutput = FScreenPassRenderTarget{};
-
-				// Register pass and update output
-				Output = Pass->Add(GraphBuilder, InView, PassInputs, ISceneViewExtension::EPostProcessingPass::BeforeDOF);
-
-				// Update active input for the next pass
-				TextureInputs[ActiveTextureInput] = FScreenPassTextureSlice::CreateFromScreenPassTexture(GraphBuilder, Output);
-			}
-		}
-
-		// Update composite textures for later callbacks in post-processing
-		if (Output.IsValid())
-		{
-			switch (ActiveTextureInput)
-			{
-			case ECompositeCorePassInput::CompositeRenderPass:
-				CompositeRenderPass_RenderThread = Output;
-				break;
-			case ECompositeCorePassInput::CompositeTexture:
-				CompositeTexture_RenderThread = Output;
-				break;
-
-			default:
-				checkNoEntry();
-				break;
-			}
-		}
+		const FScreenPassTexture ScreenTex = FScreenPassTexture{ GraphBuilder.RegisterExternalTexture(*CompositeRenderPassPtr) };
+		InputOverrides.Emplace(BUILT_IN_CRP_ID, FScreenPassTextureSlice::CreateFromScreenPassTexture(GraphBuilder, ScreenTex));
 	}
 
-	return Inputs.ReturnUntouchedSceneColorForPostProcessing(GraphBuilder);
+	for (const auto& Pair : ExternalInputs_RenderThread)
+	{
+		const FScreenPassTexture ScreenTex = FScreenPassTexture{ GraphBuilder.RegisterExternalTexture(Pair.Value) };
+		InputOverrides.Emplace(Pair.Key, FScreenPassTextureSlice::CreateFromScreenPassTexture(GraphBuilder, ScreenTex));
+	}
+
+	return InputOverrides;
 }
 
-FScreenPassTexture FCompositeCoreSceneViewExtension::PostProcessWork_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPostProcessMaterialInputs& Inputs, ISceneViewExtension::EPostProcessingPass InLocation)
+bool FCompositeCoreSceneViewExtension::ApplyPasses_Recursive(FRDGBuilder& GraphBuilder, const FSceneView& InView,
+	const FPostProcessMaterialInputs& Inputs, ISceneViewExtension::EPostProcessingPass InLocation,
+	const TArray<const FCompositeCorePassProxy*> InPasses, const TSortedMap<int32, FScreenPassTextureSlice>& InputOverrides,
+	const FIntRect& SceneColorRect, int32 RecursionLevel, FScreenPassTexture& Output)
 {
-	using namespace UE::CompositeCore::Private;
-
-	TSortedMap<ECompositeCorePassInput, FScreenPassTextureSlice> TextureInputs;
-	TextureInputs.Emplace(ECompositeCorePassInput::Default, Inputs.GetInput(EPostProcessMaterialInput::SceneColor));
-	if (CompositeRenderPass_RenderThread.IsValid())
+	if (InPasses.IsEmpty())
 	{
-		TextureInputs.Emplace(ECompositeCorePassInput::CompositeRenderPass, FScreenPassTextureSlice::CreateFromScreenPassTexture(GraphBuilder, CompositeRenderPass_RenderThread));
-	}
-	if (CompositeTexture_RenderThread.IsValid())
-	{
-		TextureInputs.Emplace(ECompositeCorePassInput::CompositeTexture, FScreenPassTextureSlice::CreateFromScreenPassTexture(GraphBuilder, CompositeTexture_RenderThread));
+		return false;
 	}
 
-	FScreenPassTexture Output;
-	const TArray<const ICompositeCorePassProxy*>& Passes = GetRenderWork().FramePasses[InLocation];
-	for (int32 Index = 0; Index < Passes.Num(); ++Index)
+	// Default pass inputs
+	FPostProcessMaterialInputs BasePassInputs = Inputs;
+	
+	// Iterate over all passes
+	for (int32 Index = 0; Index < InPasses.Num(); ++Index)
 	{
-		const ICompositeCorePassProxy* Pass = Passes[Index];
-		const bool bIsLastPass = (Index == Passes.Num() - 1);
+		const FCompositeCorePassProxy* Pass = InPasses[Index];
+		
+		// Output override only applies to the (base) last pass
+		const bool bIsLastPass = (Index == InPasses.Num() - 1) && (RecursionLevel == 0);
 
-		// Update pass inputs
-		FPostProcessMaterialInputs PassInputs = Inputs;
-		int32 ConnectedInputs = 0;
-		for (int32 InputIndex = 0; InputIndex < Pass->GetNumInputs() && InputIndex < TextureInputs.Num(); ++InputIndex)
+		// Update inputs for the current pass
+		FPostProcessMaterialInputs PassInputs = BasePassInputs;
+
+		for (int32 InputIndex = 0; InputIndex < Pass->GetNumInputs(); ++InputIndex)
 		{
-			if (FScreenPassTextureSlice* SliceInput = TextureInputs.Find(Pass->GetPassInput(InputIndex)))
+			if (!ensureMsgf(InputIndex <= static_cast<int32>(EPostProcessMaterialInput::Velocity), TEXT("Inputs exceeding the number of post-process material inputs is currently not allowed.")))
 			{
-				PassInputs.SetInput(static_cast<EPostProcessMaterialInput>(InputIndex), *SliceInput);
-				ConnectedInputs++;
+				break;
 			}
-		}
 
-		if (ConnectedInputs == 0)
-		{
-			continue;
+			// Apply input overrides
+			const UE::CompositeCore::FPassInput& PassInput = Pass->GetPassInput(InputIndex);
+			if (PassInput.IsSet())
+			{
+				if (const FScreenPassTextureSlice* SliceInput = InputOverrides.Find(PassInput.GetValue().Id))
+				{
+					PassInputs.SetInput(static_cast<EPostProcessMaterialInput>(InputIndex), *SliceInput);
+				}
+			}
+
+			// Recursively apply sub-passes per input index, automatically overriding inputs.
+			const TArray<const FCompositeCorePassProxy*>* SubPasses = Pass->GetSubPasses(InputIndex);
+			if (SubPasses)
+			{
+				FScreenPassTexture SubPassOutput;
+				if (ApplyPasses_Recursive(GraphBuilder, InView, Inputs, InLocation, *SubPasses, InputOverrides, SceneColorRect, RecursionLevel + 1, SubPassOutput))
+				{
+					PassInputs.SetInput(static_cast<EPostProcessMaterialInput>(InputIndex), FScreenPassTextureSlice::CreateFromScreenPassTexture(GraphBuilder, SubPassOutput));
+				}
+			}
 		}
 
 		// Only apply the output override on the last pass
@@ -578,11 +506,27 @@ FScreenPassTexture FCompositeCoreSceneViewExtension::PostProcessWork_RenderThrea
 		}
 
 		// Register pass and update output
-		Output = Pass->Add(GraphBuilder, InView, PassInputs, InLocation);
+		Output = Pass->Add(GraphBuilder, InView, PassInputs, SceneColorRect, InLocation);
 
 		// Update input 0 for the next pass
-		TextureInputs[ECompositeCorePassInput::Default] = FScreenPassTextureSlice::CreateFromScreenPassTexture(GraphBuilder, Output);
+		BasePassInputs.SetInput(EPostProcessMaterialInput::SceneColor, FScreenPassTextureSlice::CreateFromScreenPassTexture(GraphBuilder, Output));
 	}
+
+	return true;
+}
+
+FScreenPassTexture FCompositeCoreSceneViewExtension::PostProcessWork_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPostProcessMaterialInputs& Inputs, ISceneViewExtension::EPostProcessingPass InLocation)
+{
+	using namespace UE::CompositeCore;
+
+	TSortedMap<int32, FScreenPassTextureSlice> InputOverrides = CreateInputOverridesMap(GraphBuilder, InView);
+	const FIntRect& SceneColorRect = Inputs.GetInput(EPostProcessMaterialInput::SceneColor).ViewRect;
+	const TArray<const FCompositeCorePassProxy*>& Passes = GetRenderWork().FramePasses[InLocation];
+
+	FScreenPassTexture Output;
+	
+	constexpr int32 RecursionLevel = 0;
+	ApplyPasses_Recursive(GraphBuilder, InView, Inputs, InLocation, Passes, InputOverrides, SceneColorRect, RecursionLevel, Output);
 
 	if (Output.IsValid())
 	{
@@ -592,21 +536,6 @@ FScreenPassTexture FCompositeCoreSceneViewExtension::PostProcessWork_RenderThrea
 	{
 		return Inputs.ReturnUntouchedSceneColorForPostProcessing(GraphBuilder);
 	}
-}
-
-FScreenPassTexture FCompositeCoreSceneViewExtension::SSRInputWork_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPostProcessMaterialInputs& Inputs)
-{
-	return PostProcessWork_RenderThread(GraphBuilder, InView, Inputs, ISceneViewExtension::EPostProcessingPass::SSRInput);
-}
-
-FScreenPassTexture FCompositeCoreSceneViewExtension::TonemapWork_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPostProcessMaterialInputs& Inputs)
-{
-	return PostProcessWork_RenderThread(GraphBuilder, InView, Inputs, ISceneViewExtension::EPostProcessingPass::Tonemap);
-}
-
-FScreenPassTexture FCompositeCoreSceneViewExtension::EndOfPostProcessing_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPostProcessMaterialInputs& Inputs)
-{
-	return PostProcessWork_RenderThread(GraphBuilder, InView, Inputs, ISceneViewExtension::EPostProcessingPass::VisualizeDepthOfField);
 }
 
 void FCompositeCoreSceneViewExtension::PostRenderViewFamily_RenderThread(FRDGBuilder& GraphBuilder, FSceneViewFamily& InViewFamily)

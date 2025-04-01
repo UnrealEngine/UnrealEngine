@@ -7,7 +7,6 @@
 #include "Containers/ContainersFwd.h"
 #include "RenderGraphFwd.h"
 #include "RendererInterface.h"
-#include "ScreenPass.h"
 
 #include "CompositeCoreSettings.h"
 #include "Passes/CompositeCorePassProxy.h"
@@ -15,6 +14,7 @@
 class FViewInfo;
 struct FScreenPassRenderTarget;
 struct FScreenPassTexture;
+struct FScreenPassTextureSlice;
 class UMaterialInterface;
 class UTexture;
 
@@ -30,9 +30,6 @@ public:
 	/* Unregister primitives for compositing. */
 	void UnregisterPrimitives_GameThread(const TArray<UPrimitiveComponent*>& InPrimitiveComponents);
 
-	/* Set a texture override to be used instead of the separate composited render. */
-	void SetCompositeTextureOverride_GameThread(UTexture* InTextureOverride);
-
 	/* Set post-processing render work to be enqueued on the render thread. */
 	void SetPostRenderWork_GameThread(UE::CompositeCore::FPostRenderWork&& InWork);
 
@@ -43,16 +40,13 @@ public:
 	void SetBuiltInRenderPassOptions_GameThread(const UE::CompositeCore::FBuiltInRenderPassOptions& InOptions);
 
 	/* Called by the custom render pass to store its view render target for this frame. */
-	template<typename T>
-	void CollectCustomRenderTarget(uint32 InViewId, T InRenderTarget)
-	{
-		CustomRenderTargetPerView_RenderThread.Add(InViewId, InRenderTarget);
-	}
+	void CollectCustomRenderTarget(uint32 InViewId, const TRefCountPtr<IPooledRenderTarget>& InRenderTarget);
 
 	//~ Begin ISceneViewExtension Interface
 	virtual int32 GetPriority() const override;
 	virtual void SetupViewFamily(FSceneViewFamily& InViewFamily) override;
 	virtual void SetupView(FSceneViewFamily& InViewFamily, FSceneView& InView) override;
+	virtual void BeginRenderViewFamily(FSceneViewFamily& InViewFamily) override;
 	virtual void PreRenderViewFamily_RenderThread(FRDGBuilder& GraphBuilder, FSceneViewFamily& InViewFamily) override;
 	virtual void PreRenderView_RenderThread(FRDGBuilder& GraphBuilder, FSceneView& InView) override;
 	virtual void PrePostProcessPass_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPostProcessingInputs& Inputs) override;
@@ -73,12 +67,16 @@ private:
 	/* Active check to avoid work in post-processing. */
 	bool IsActiveForView(const FSceneView& InView) const;
 
-	/* Callbacks for processing passes. */
-	FScreenPassTexture InputProcessing_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPostProcessMaterialInputs& Inputs);
-	FScreenPassTexture PostProcessWork_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPostProcessMaterialInputs& Inputs, ISceneViewExtension::EPostProcessingPass InLocation);
-	FScreenPassTexture SSRInputWork_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPostProcessMaterialInputs& Inputs);
-	FScreenPassTexture TonemapWork_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPostProcessMaterialInputs& Inputs);
-	FScreenPassTexture EndOfPostProcessing_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPostProcessMaterialInputs& Inputs);
+	TSortedMap<int32, FScreenPassTextureSlice> CreateInputOverridesMap(FRDGBuilder& GraphBuilder, const FSceneView& InView) const;
+
+	bool ApplyPasses_Recursive(FRDGBuilder& GraphBuilder, const FSceneView& InView,
+		const FPostProcessMaterialInputs& Inputs, ISceneViewExtension::EPostProcessingPass InLocation,
+		const TArray<const FCompositeCorePassProxy*> InPasses, const TSortedMap<int32, FScreenPassTextureSlice>& InputOverrides,
+		const FIntRect& SceneColorRect, int32 Level, FScreenPassTexture& Output);
+
+	/* Callback for processing passes. */
+	FScreenPassTexture PostProcessWork_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& InView,
+		const FPostProcessMaterialInputs& Inputs, ISceneViewExtension::EPostProcessingPass InLocation);
 
 	/* Collection of primitives to render as a custom render pass and composite after post-processing. .*/
 	TSet<TWeakObjectPtr<UPrimitiveComponent>> CompositePrimitives;
@@ -86,19 +84,13 @@ private:
 	/* Built-in composite render pass options. .*/
 	UE::CompositeCore::FBuiltInRenderPassOptions BuiltInRenderPassOptions;
 
-	/* Composite texture override use directly instead of the separate composited render. */
-	TWeakObjectPtr<UTexture> CompositeTextureOverride;
+	/* Array of external texture inputs. */
+	TMap<UE::CompositeCore::ResourceId, TRefCountPtr<IPooledRenderTarget>> ExternalInputs_RenderThread;
 
 	/* Custom render pass render targets for each active view .*/
 	TMap<uint32, TRefCountPtr<IPooledRenderTarget>> CustomRenderTargetPerView_RenderThread;
 
-	/* Custom actor render work. */
+	/* Custom render work. */
 	TOptional<UE::CompositeCore::FPostRenderWork> PostRenderWork_RenderThread;
-
-	/* Composite render pass screen texture, only valid in post-processing callbacks. */
-	FScreenPassTexture CompositeRenderPass_RenderThread;
-
-	/* Composite screen texture, only valid in post-processing callbacks. */
-	FScreenPassTexture CompositeTexture_RenderThread;
 };
 

@@ -4,6 +4,11 @@
 
 #include "Passes/CompositeCorePassMergeProxy.h"
 
+#include "FXRenderingUtils.h"
+#include "RenderGraphBuilder.h"
+#include "RenderGraphUtils.h"
+#include "ScreenPass.h"
+
 namespace UE
 {
 	namespace CompositeCore
@@ -20,15 +25,21 @@ namespace UE
 			static FPostRenderWork DefaultRenderWork = []() -> FPostRenderWork
 				{
 					FPostRenderWork RenderWork;
+					TArray<const FCompositeCorePassProxy*>& SSRInputWork = RenderWork.FramePasses.Add(ISceneViewExtension::EPostProcessingPass::SSRInput);
+					TArray<const FCompositeCorePassProxy*>& AfterTonemapWork = RenderWork.FramePasses.Add(ISceneViewExtension::EPostProcessingPass::Tonemap);
 
-					constexpr ECompositeCorePassInput Input0 = ECompositeCorePassInput::Default;
-					constexpr ECompositeCorePassInput Input1 = ECompositeCorePassInput::CompositeRenderPass;
+					FPassInputArray PassInputs;
+					// Input 0: Default
+					PassInputs.Add({});
+					
+					// Input 1: Built-in custom render pass
+					FPassResourceDesc Desc;
+					Desc.Id = BUILT_IN_CRP_ID;
+					Desc.bInvertedAlpha = true;
+					PassInputs.Add(Desc);
 
-					TArray<const ICompositeCorePassProxy*>& SSRInputWork = RenderWork.FramePasses.Add(ISceneViewExtension::EPostProcessingPass::SSRInput);
-					TArray<const ICompositeCorePassProxy*>& AfterTonemapWork = RenderWork.FramePasses.Add(ISceneViewExtension::EPostProcessingPass::Tonemap);
-
-					SSRInputWork.Add(RenderWork.FrameAllocator->Create<FMergePassProxy>(Input0, Input1));
-					AfterTonemapWork.Add(RenderWork.FrameAllocator->Create<FMergePassProxy>(Input0, Input1));
+					SSRInputWork.Add(RenderWork.FrameAllocator->Create<FMergePassProxy>(PassInputs));
+					AfterTonemapWork.Add(RenderWork.FrameAllocator->Create<FMergePassProxy>(PassInputs));
 
 					return RenderWork;
 				}();
@@ -37,10 +48,20 @@ namespace UE
 		}
 
 		FPostRenderWork::FPostRenderWork()
-			: InputProcessing{}
-			, FramePasses{}
+			: FramePasses{}
 			, FrameAllocator{new FSceneRenderingBulkObjectAllocator}
 		{ }
 	}
 }
 
+FScreenPassRenderTarget FCompositeCorePassProxy::CreateOutputRenderTarget(FRDGBuilder& GraphBuilder,
+	const FSceneView& InView, const FIntRect& OutputViewRect, FRDGTextureDesc OutputDesc, const TCHAR* InName)
+{
+	OutputDesc.Format	= FSceneTexturesConfig::Get().ColorFormat;
+	OutputDesc.NumMips	= 1;
+	OutputDesc.Depth	= 1;
+	OutputDesc.Flags	= TexCreate_RenderTargetable | TexCreate_ShaderResource; // TexCreate_UAV;
+	OutputDesc.Extent	= OutputViewRect.Size();
+
+	return FScreenPassRenderTarget(GraphBuilder.CreateTexture(OutputDesc, InName), OutputViewRect, InView.GetOverwriteLoadAction());
+}

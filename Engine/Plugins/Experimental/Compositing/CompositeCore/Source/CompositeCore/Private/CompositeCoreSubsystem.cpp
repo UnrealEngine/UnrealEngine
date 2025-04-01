@@ -136,14 +136,6 @@ void UCompositeCoreSubsystem::ResetBuiltInRenderPassOptions()
 	}
 }
 
-void UCompositeCoreSubsystem::SetCompositeTextureOverride(UTexture* InTextureOverride)
-{
-	if (CompositeCoreViewExtension.IsValid())
-	{
-		CompositeCoreViewExtension->SetCompositeTextureOverride_GameThread(InTextureOverride);
-	}
-}
-
 bool UCompositeCoreSubsystem::IsProjectSettingsValid()
 {
 	const URendererSettings* RendererSettings = GetDefault<URendererSettings>();
