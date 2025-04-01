@@ -229,6 +229,110 @@ void FDynamicMesh3::Copy(const FDynamicMesh3& copy, bool bNormals, bool bColors,
 	TopologyChangeStamp.store(copy.TopologyChangeStamp);
 }
 
+void FDynamicMesh3::AppendWithOffsets(const FDynamicMesh3& ToAppend, FAppendInfo* OutAppendInfo)
+{
+	FAppendInfo LocalAppendInfo;
+	FAppendInfo* UseAppendInfo = OutAppendInfo ? OutAppendInfo : &LocalAppendInfo;
+
+	UseAppendInfo->VertexOffset = MaxVertexID();
+	UseAppendInfo->TriangleOffset = MaxTriangleID();
+	UseAppendInfo->EdgeOffset = MaxEdgeID();
+	UseAppendInfo->GroupOffset = HasTriangleGroups() ? MaxGroupID() : 0;
+	UseAppendInfo->NumVertex = ToAppend.MaxVertexID();
+	UseAppendInfo->NumTriangle = ToAppend.MaxTriangleID();
+	UseAppendInfo->NumEdge = ToAppend.MaxEdgeID();
+
+	if (HasAttributes())
+	{
+		for (int32 NormalLayerIdx = 0, N = FMath::Min(3, Attributes()->NumNormalLayers()); NormalLayerIdx < N; ++NormalLayerIdx)
+		{
+			UseAppendInfo->NormalOverlayOffsets[NormalLayerIdx] = Attributes()->GetNormalLayer(NormalLayerIdx)->MaxElementID();
+		}
+	}
+
+	Vertices.Add(ToAppend.Vertices);
+	auto MatchOptional = []<typename T>(TOptional<TDynamicVector<T>>& Src, const TOptional<TDynamicVector<T>>& ToAppend, int32 NumDefault, T DefaultValue = T())
+	{
+		if (Src.IsSet())
+		{
+			if (ToAppend.IsSet())
+			{
+				Src->Add(*ToAppend);
+			}
+			else
+			{
+				Src->Resize(NumDefault, DefaultValue);
+			}
+		}
+	};
+	MatchOptional(VertexNormals, ToAppend.VertexNormals, Vertices.Num(), FVector3f::UnitY());
+	MatchOptional(VertexColors, ToAppend.VertexColors, Vertices.Num(), FVector3f::One());
+	MatchOptional(VertexUVs, ToAppend.VertexUVs, Vertices.Num(), FVector2f::Zero());
+
+	VertexRefCounts.Append(ToAppend.VertexRefCounts);
+	VertexEdgeLists.AppendWithElementOffset(ToAppend.VertexEdgeLists, UseAppendInfo->EdgeOffset);
+
+	Triangles.Add(ToAppend.Triangles);
+	for (int32 Idx = UseAppendInfo->TriangleOffset, N = Triangles.Num(); Idx < N; ++Idx)
+	{
+		Triangles[Idx].A += UseAppendInfo->VertexOffset;
+		Triangles[Idx].B += UseAppendInfo->VertexOffset;
+		Triangles[Idx].C += UseAppendInfo->VertexOffset;
+	}
+	TriangleEdges.Add(ToAppend.TriangleEdges);
+	for (int32 Idx = UseAppendInfo->TriangleOffset, N = Triangles.Num(); Idx < N; ++Idx)
+	{
+		TriangleEdges[Idx].A += UseAppendInfo->EdgeOffset;
+		TriangleEdges[Idx].B += UseAppendInfo->EdgeOffset;
+		TriangleEdges[Idx].C += UseAppendInfo->EdgeOffset;
+	}
+	TriangleRefCounts.Append(ToAppend.TriangleRefCounts);
+
+	if (TriangleGroups.IsSet())
+	{
+		GroupIDCounter += ToAppend.MaxGroupID();
+		if (ToAppend.TriangleGroups.IsSet())
+		{
+			TriangleGroups->Add(*ToAppend.TriangleGroups);
+			for (int32 Idx = UseAppendInfo->TriangleOffset, N = Triangles.Num(); Idx < N; ++Idx)
+			{
+				(*TriangleGroups)[Idx] += UseAppendInfo->GroupOffset;
+			}
+		}
+		else
+		{
+			TriangleGroups->Resize(MaxTriangleID(), 0);
+		}
+	}
+
+	Edges.Add(ToAppend.Edges);
+	for (int32 Idx = UseAppendInfo->EdgeOffset, N = Edges.Num(); Idx < N; ++Idx)
+	{
+		Edges[Idx].Tri.A += UseAppendInfo->TriangleOffset;
+		if (Edges[Idx].Tri.B != INDEX_NONE)
+		{
+			Edges[Idx].Tri.B += UseAppendInfo->TriangleOffset;
+		}
+		Edges[Idx].Vert.A += UseAppendInfo->VertexOffset;
+		Edges[Idx].Vert.B += UseAppendInfo->VertexOffset;
+	}
+	EdgeRefCounts.Append(ToAppend.EdgeRefCounts);
+
+	if (HasAttributes())
+	{
+		if (ToAppend.HasAttributes())
+		{
+			AttributeSet->Append(*ToAppend.AttributeSet, *UseAppendInfo);
+		}
+		else
+		{
+			AttributeSet->AppendDefaulted(*UseAppendInfo);
+		}
+	}
+	
+	UpdateChangeStamps(true, true);
+}
+
 void FDynamicMesh3::CompactCopy(const FDynamicMesh3& copy, bool bNormals, bool bColors, bool bUVs, bool bAttributes, FCompactMaps* CompactInfo)
 {
 	if (copy.IsCompact() && ((!bAttributes || !HasAttributes()) || AttributeSet->IsCompact())) {
@@ -1052,7 +1156,7 @@ bool FDynamicMesh3::IsSameAs_Helper(const FDynamicMesh3& m2, const FSameAsOption
 					if (OutMeshDifferenceInfo)
 					{
 						OutMeshDifferenceInfo->Reason = FMeshDifferenceInfo::EReason::Group;
-						OutMeshDifferenceInfo->Detail = FString::Printf(TEXT("Triangle Group: %d != %d"), GetTriangleGroup(Tid), GetTriangleGroup(TidM2));
+						OutMeshDifferenceInfo->Detail = FString::Printf(TEXT("Triangle Group: %d != %d"), GetTriangleGroup(Tid), m2.GetTriangleGroup(TidM2));
 						OutMeshDifferenceInfo->SetTID(Tid, TidM2);
 					}
 					return false;

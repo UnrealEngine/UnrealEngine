@@ -1902,6 +1902,9 @@ void FDynamicMeshEditor::AppendMesh(const FDynamicMesh3* AppendMesh,
 	TFunction<FVector3d(int, const FVector3d&)> NormalTransform,
 	bool bReverseOrientation)
 {
+	// TODO: add a 'fast path' w/ the new Mesh->AppendWithOffsets, and build IndexMapsOut from the offsets
+	// (this could always be used w/ identical results if both meshes are compact, and perhaps via a flag in the non-compact case)
+
 	// todo: handle this case by making a copy?
 	check(AppendMesh != Mesh);
 

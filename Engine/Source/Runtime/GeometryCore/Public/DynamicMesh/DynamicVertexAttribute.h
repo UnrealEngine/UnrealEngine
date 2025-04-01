@@ -185,6 +185,33 @@ public:
 		}
 		return true;
 	}
+
+	virtual bool Append(const TDynamicAttributeBase<ParentType>& Source, const UE::Geometry::FDynamicMesh3::FAppendInfo& Info) override
+	{
+		AttribValueType BufferData[AttribDimension];
+		int BufferSize = sizeof(BufferData);
+
+		int32 NewMaxID = Info.NumVertex + Info.VertexOffset;
+		if (NewMaxID * AttribDimension > AttribValues.Num())
+		{
+			AttribValues.SetNum(NewMaxID * AttribDimension);
+		}
+		for (int32 Idx = 0; Idx < Info.NumVertex; ++Idx)
+		{
+			if (!ensure(Source.CopyOut(Idx, BufferData, BufferSize)))
+			{
+				return false;
+			}
+			SetValue(Idx + Info.VertexOffset, BufferData);
+		}
+		return true;
+	}
+
+	virtual void AppendDefaulted(const UE::Geometry::FDynamicMesh3::FAppendInfo& Info) override
+	{
+		AttribValues.SetMinimumSize((Info.NumVertex + Info.VertexOffset) * AttribDimension, GetDefaultAttributeValue());
+	}
+
 	virtual bool CopyOut(int RawID, void* Buffer, int BufferSize) const override
 	{
 		if (sizeof(AttribValueType)*AttribDimension != BufferSize)

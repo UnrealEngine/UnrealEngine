@@ -173,6 +173,22 @@ public:
 		SourceVertexIds[InVertexId] = InSourceVertexId;
 	}
 
+	virtual bool Append(const TDynamicAttributeBase<FDynamicMesh3>& Source, const FDynamicMesh3::FAppendInfo& Mapping) override
+	{
+		// Non-manifold vertex mapping only supports a single source mesh, so appended vertices cannot preserve sources ...
+		// Instead, we always append defaulted elements
+		AppendDefaulted(Mapping);
+		return true;
+	}
+	virtual void AppendDefaulted(const FDynamicMesh3::FAppendInfo& Mapping) override
+	{
+		const int32 NewNum = Mapping.VertexOffset + Mapping.NumVertex;
+		if (NewNum > SourceVertexIds.Num())
+		{
+			SourceVertexIds.Resize(NewNum, INDEX_NONE);
+		}
+	}
+
 	// Any topo operation on the mesh will invalidate the non-manifold information.
 	virtual void OnSplitEdge(const DynamicMeshInfo::FEdgeSplitInfo& ) override
 	{

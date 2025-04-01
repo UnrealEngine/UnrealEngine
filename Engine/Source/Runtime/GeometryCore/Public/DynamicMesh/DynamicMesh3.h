@@ -241,6 +241,33 @@ public:
 	  */
 	GEOMETRYCORE_API bool Copy(const FMeshShapeGenerator* Generator);
 
+	// Tracks how IDs are offset and number of elements appended by a mesh append operation
+	struct FAppendInfo
+	{
+		// Offsets for base mesh element IDs
+		int32 VertexOffset = 0, TriangleOffset = 0, EdgeOffset = 0, GroupOffset = 0;
+
+		// Offsets for normals/tangents overlay element; will remain zero if the corresponding 'normal layer' is not present
+		int32 NormalOverlayOffsets[3]{ 0,0,0 };
+
+		// The number appended of each element type -- including 'invalid' slots, i.e. the amount by which MaxID increased
+		int32 NumVertex = 0, NumTriangle = 0, NumEdge = 0;
+	};
+
+	/**
+	 * Append the ToAppend mesh geometry to this mesh, preserving element IDs aside from a constant offset.
+	 *
+	 * Attributes from the ToAppend mesh will only be included if they already exist on this mesh. 
+	 * If more attributes are needed, consider calling EnableMatchingAttributes.
+	 * 
+	 * Note that OutAppendInfo optionally provides some offsets for convenience, but callers may also compute the offset for any element type
+	 * by storing the corresponding MaxID before calling AppendWithOffsets.
+	 * 
+	 * @param ToAppend Mesh to append
+	 * @param OutAppendInfo Optionally stores offsets and number of IDs appended for mesh elements.
+	 */
+	GEOMETRYCORE_API void AppendWithOffsets(const FDynamicMesh3& ToAppend, FAppendInfo* OutAppendInfo = nullptr);
+
 	/** 
 	 * Copy input mesh while compacting, i.e. removing unused vertices/triangles/edges. 
 	 * Note that it is currently unsafe to hold on to the attribute set pointer (returned from Attributes())
@@ -1776,6 +1803,8 @@ protected:
 private:
 	virtual EMeshResult CanCollapseEdgeInternal(int vKeep, int vRemove, double collapse_t,
 		const FCollapseEdgeOptions& Options, FEdgeCollapseInfo* OutCollapseInfo) const;
+
+	friend class FDynamicMeshAttributeSet;
 };
 
 

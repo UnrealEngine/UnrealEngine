@@ -73,6 +73,21 @@ public:
 		return RefCounts[Index];
 	}
 
+	// Append all ref counts from another RefCountVector, offsetting FreeIndices to refer to their corresponded new array positions
+	// Note this does not try to 'fill in' original free indices, by design -- all existing IDs remain untouched, and all new IDs are simply offsets of the Other's IDs
+	void Append(const FRefCountVector& Other)
+	{
+		size_t OrigNum = RefCounts.Num();
+		size_t OrigFree = FreeIndices.Num();
+		RefCounts.Add(Other.RefCounts);
+		FreeIndices.Add(Other.FreeIndices);
+		for (size_t Idx = OrigFree, N = FreeIndices.Num(); Idx < N; ++Idx)
+		{
+			FreeIndices[Idx] += OrigNum;
+		}
+		UsedCount += Other.UsedCount;
+	}
+
 	int Allocate()
 	{
 		UsedCount++;

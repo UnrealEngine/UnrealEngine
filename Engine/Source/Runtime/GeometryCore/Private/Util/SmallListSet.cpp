@@ -6,8 +6,6 @@
 
 using namespace UE::Geometry;
 
-const int32 FSmallListSet::NullValue = -1;
-
 void FSmallListSet::Resize(int32 NewSize)
 {
 	int32 CurSize = (int32)ListHeads.GetLength();
@@ -97,6 +95,79 @@ void FSmallListSet::Compact(int32 MaxListIndex)
 	LinkedListElements = MoveTemp(NewLinkedListElements);
 	FreeHeadIndex = NullValue;
 	FreeBlocks.Clear();
+}
+
+
+void FSmallListSet::AppendWithElementOffset(const FSmallListSet& Other, int32 ElementOffset)
+{
+	int32 OrigListBlocksNum = ListBlocks.Num();
+	int32 OrigListHeadsNum = ListHeads.Num();
+	int32 OrigLinkedListElementsNum = LinkedListElements.Num();
+	int32 OrigFreeHeadIndex = FreeHeadIndex;
+
+	// Append ListHeads indices
+	ListHeads.Add(Other.ListHeads);
+	for (int32 Idx = OrigListHeadsNum, N = ListHeads.Num(); Idx < N; ++Idx)
+	{
+		// Offset appended non-null indices to point to appended ListBlock indices
+		if (ListHeads[Idx] != NullValue)
+		{
+			ListHeads[Idx] += (int32)OrigListBlocksNum;
+		}
+	}
+
+	// Append LinkedListElements entries
+	LinkedListElements.Add(Other.LinkedListElements);
+	for (int32 Idx = OrigLinkedListElementsNum, N = LinkedListElements.Num(); Idx < N; Idx += 2)
+	{
+		// Offset the element data
+		LinkedListElements[Idx] += ElementOffset;
+		// Offset appended non-null pointer indices to refer to appended indices
+		int32& Link = LinkedListElements[Idx + 1];
+		if (Link != NullValue)
+		{
+			Link += OrigLinkedListElementsNum;
+		}
+	}
+
+	// Append ListBlocks entries
+	ListBlocks.Add(Other.ListBlocks);
+	for (int32 Idx = OrigListBlocksNum, N = ListBlocks.Num(); Idx < N; Idx += BLOCKSIZE + 2)
+	{
+		int32 BlockNumEls = ListBlocks[Idx];
+		for (int32 SubIdx = 0, SubIdxNum = FMath::Min(BLOCKSIZE, BlockNumEls); SubIdx < SubIdxNum; ++SubIdx)
+		{
+			ListBlocks[Idx + 1 + SubIdx] += ElementOffset;
+		}
+		if (ListBlocks[Idx + BLOCKSIZE + 1] != NullValue)
+		{
+			ListBlocks[Idx + BLOCKSIZE + 1] += OrigLinkedListElementsNum;
+		}
+	}
+
+	// If we had a non-empty free list on Other, need to transfer it too
+	if (Other.FreeHeadIndex != NullValue)
+	{
+		FreeHeadIndex = Other.FreeHeadIndex + OrigLinkedListElementsNum;
+		// If both were non-empty, need to walk Other's free list to attach its tail to our original head
+		if (OrigFreeHeadIndex != NullValue)
+		{
+			int32 WalkListIndex = FreeHeadIndex;
+			while (true)
+			{
+				int32 NextIndex = LinkedListElements[WalkListIndex + 1];
+				if (NextIndex == NullValue)
+				{
+					break;
+				}
+				WalkListIndex = NextIndex;
+			}
+			checkSlow(LinkedListElements[WalkListIndex + 1] == NullValue);
+			LinkedListElements[WalkListIndex + 1] = OrigFreeHeadIndex;
+		}
+	}
+
+	AllocatedCount += Other.AllocatedCount;
 }
 
 

@@ -659,6 +659,13 @@ protected:
 	 * @param FailMode Desired behavior if mesh is found invalid
 	 */
 	GEOMETRYCORE_API virtual bool CheckValidity(bool bAllowNonmanifold, EValidityCheckFailMode FailMode) const;
+
+private:
+
+	// Called by FDynamicMesh3 during a mesh append, to append a corresponding attribute set
+	void Append(const FDynamicMeshAttributeSet& ToAppend, const FDynamicMesh3::FAppendInfo& AppendInfo);
+	// Called by FDynamicMesh3 during a mesh append, to defaulted attributes when the ToAppend mesh did not have an attribute set
+	void AppendDefaulted(const FDynamicMesh3::FAppendInfo& AppendInfo);
 };
 
 

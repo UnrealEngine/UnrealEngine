@@ -196,6 +196,34 @@ public:
 		}
 		return true;
 	}
+
+	virtual bool Append(const TDynamicAttributeBase& Source, const UE::Geometry::FDynamicMesh3::FAppendInfo& Info) override
+	{
+		int32 NewMaxID = Info.NumTriangle + Info.TriangleOffset;
+		if (NewMaxID * AttribDimension > AttribValues.Num())
+		{
+			AttribValues.SetNum(NewMaxID * AttribDimension);
+		}
+
+		AttribValueType BufferData[AttribDimension];
+		int BufferSize = sizeof(BufferData);
+		for (int32 Idx = 0; Idx < Info.NumTriangle; ++Idx)
+		{
+			if (!ensure(Source.CopyOut(Idx, BufferData, BufferSize)))
+			{
+				return false;
+			}
+			SetValue(Idx + Info.TriangleOffset, BufferData);
+		}
+		return true;
+	}
+
+	virtual void AppendDefaulted(const UE::Geometry::FDynamicMesh3::FAppendInfo& Info) override
+	{
+		int32 NewMaxID = Info.NumTriangle + Info.TriangleOffset;
+		AttribValues.SetMinimumSize(NewMaxID * AttribDimension, GetDefaultAttributeValue());
+	}
+
 	virtual bool CopyOut(int RawID, void* Buffer, int BufferSize) const override
 	{
 		if (sizeof(AttribValueType) * AttribDimension != BufferSize)

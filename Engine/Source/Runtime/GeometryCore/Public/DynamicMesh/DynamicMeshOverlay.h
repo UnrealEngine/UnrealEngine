@@ -247,6 +247,47 @@ public:
 		checkSlow(IsCompact());
 	}
 
+	void Append(const TDynamicMeshOverlay& ToAppend, const FDynamicMesh3::FAppendInfo& AppendInfo)
+	{
+		// We expect to be appending s.t. the intial ElementTriangles map to the pre-append triangles
+		if (!ensure(ElementTriangles.Num() == AppendInfo.TriangleOffset * 3))
+		{
+			ElementTriangles.SetNum(AppendInfo.TriangleOffset * 3);
+		}
+		check(ToAppend.ElementTriangles.Num() == AppendInfo.NumTriangle * 3);
+
+		int32 ElementIDOffset = ElementsRefCounts.GetMaxIndex();
+		int32 ElementTrianglesOffset = ElementTriangles.Num();
+		ElementTriangles.Add(ToAppend.ElementTriangles);
+		for (int32 Idx = ElementTrianglesOffset, N = ElementTriangles.Num(); Idx < N; ++Idx)
+		{
+			int32& ElID = ElementTriangles[Idx];
+			if (ElID != IndexConstants::InvalidID)
+			{
+				ElID += ElementIDOffset;
+			}
+		}
+
+		checkSlow(ElementIDOffset == ParentVertices.Num()); // ParentVertices must be 1:1 with Element IDs
+		ParentVertices.Add(ToAppend.ParentVertices);
+		for (int32 Idx = 0; Idx < ToAppend.ParentVertices.Num(); ++Idx)
+		{
+			int32& Parent = ParentVertices[Idx + ElementIDOffset];
+			if (Parent != IndexConstants::InvalidID)
+			{
+				Parent += AppendInfo.VertexOffset;
+			}
+		}
+		ElementsRefCounts.Append(ToAppend.ElementsRefCounts);
+		Elements.Add(ToAppend.Elements);
+	}
+	void AppendDefaulted(const FDynamicMesh3::FAppendInfo& AppendInfo)
+	{
+		// Note: ElementRefCounts, Elements and ParentVertices remain unchanged, since the new triangles are unset
+		checkSlow(ElementTriangles.Num() * 3 == AppendInfo.TriangleOffset);
+		ElementTriangles.Resize(3 * (AppendInfo.TriangleOffset + AppendInfo.NumTriangle), IndexConstants::InvalidID);
+	}
+
 	/** Discard all elements. */
 	void ClearElements();
 

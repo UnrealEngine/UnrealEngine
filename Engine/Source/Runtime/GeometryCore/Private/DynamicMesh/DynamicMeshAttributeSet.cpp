@@ -195,6 +195,146 @@ void FDynamicMeshAttributeSet::CompactCopy(const FCompactMaps& CompactMaps, cons
 }
 
 
+void FDynamicMeshAttributeSet::Append(const FDynamicMeshAttributeSet& ToAppend, const FDynamicMesh3::FAppendInfo& AppendInfo)
+{
+	auto AppendHelper = [&AppendInfo]<typename T>(T & Target, const T * ToAppend)
+	{
+		if (ToAppend)
+		{
+			Target.Append(*ToAppend, AppendInfo);
+		}
+		else
+		{
+			Target.AppendDefaulted(AppendInfo);
+		}
+	};
+
+	for (int32 Idx = 0; Idx < NumUVLayers(); ++Idx)
+	{
+		AppendHelper(UVLayers[Idx], ToAppend.GetUVLayer(Idx));
+	}
+	for (int32 Idx = 0; Idx < NumNormalLayers(); ++Idx)
+	{
+		AppendHelper(NormalLayers[Idx], ToAppend.GetNormalLayer(Idx));
+	}
+	if (ColorLayer.IsValid())
+	{
+		AppendHelper(*ColorLayer, ToAppend.ColorLayer.Get());
+	}
+	if (MaterialIDAttrib.IsValid())
+	{
+		AppendHelper(*MaterialIDAttrib, ToAppend.MaterialIDAttrib.Get());
+	}
+
+	for (int Idx = 0; Idx < NumPolygroupLayers(); ++Idx)
+	{
+		AppendHelper(PolygroupLayers[Idx], Idx < ToAppend.NumPolygroupLayers() ? ToAppend.GetPolygroupLayer(Idx) : nullptr);
+	}
+
+	for (int Idx = 0; Idx < NumWeightLayers(); ++Idx)
+	{
+		AppendHelper(WeightLayers[Idx], Idx < ToAppend.NumWeightLayers() ? ToAppend.GetWeightLayer(Idx) : nullptr);
+	}
+
+	// if both have bones, attempt to combine the bones and update weights accordingly
+	if (HasBones() && ToAppend.HasBones())
+	{
+		const bool bSameSkeletons = GetBoneNames()->IsSameAs(*ToAppend.GetBoneNames());
+		if (!bSameSkeletons)
+		{
+			AppendBonesUnique(ToAppend);
+		}
+		for (TPair<FName, TUniquePtr<FDynamicMeshVertexSkinWeightsAttribute>>& AttribPair : SkinWeightAttributes)
+		{
+			FDynamicMeshVertexSkinWeightsAttribute* ToAttrib = ToAppend.GetSkinWeightsAttribute(AttribPair.Key);
+			if (ToAttrib && !bSameSkeletons)
+			{
+				// Make a copy of the to-append skinning weights so we can reindex them w.r.t the new skeleton
+				// TODO: add a method to do this reindexing in-place on just the appended weights
+				FDynamicMeshVertexSkinWeightsAttribute CopyAppendMeshAttrib;
+				CopyAppendMeshAttrib.Copy(*ToAttrib);
+				CopyAppendMeshAttrib.ReindexBoneIndicesToSkeleton(ToAppend.GetBoneNames()->GetAttribValues(), GetBoneNames()->GetAttribValues());
+				AppendHelper(*AttribPair.Value, &CopyAppendMeshAttrib);
+			}
+			else
+			{
+				AppendHelper(*AttribPair.Value, ToAttrib);
+			}
+		}
+	}
+	else
+	{
+		// If only one had bones, we don't need to update bones; just transfer skin weights via standard append logic
+		for (TPair<FName, TUniquePtr<FDynamicMeshVertexSkinWeightsAttribute>>& AttribPair : SkinWeightAttributes)
+		{
+			AppendHelper(*AttribPair.Value, ToAppend.GetSkinWeightsAttribute(AttribPair.Key));
+		}
+	}
+
+	for (TPair<FName, TUniquePtr<FDynamicMeshAttributeBase>>& AttribPair : GenericAttributes)
+	{
+		const TUniquePtr<FDynamicMeshAttributeBase>* AppendAttr = ToAppend.GenericAttributes.Find(AttribPair.Key);
+		AppendHelper(*AttribPair.Value, AppendAttr ? AppendAttr->Get() : nullptr);
+	}
+
+	for (int32 Idx = 0; Idx < SculptLayers.NumLayers(); ++Idx)
+	{
+		AppendHelper(SculptLayers.Layers[Idx], ToAppend.SculptLayers.GetLayer(Idx));
+	}
+}
+
+void FDynamicMeshAttributeSet::AppendDefaulted(const FDynamicMesh3::FAppendInfo& AppendInfo)
+{
+	auto AppendHelper = [&AppendInfo]<typename T>(T & Target)
+	{
+		Target.AppendDefaulted(AppendInfo);
+	};
+
+	for (int32 Idx = 0; Idx < NumUVLayers(); ++Idx)
+	{
+		AppendHelper(UVLayers[Idx]);
+	}
+	for (int32 Idx = 0; Idx < NumNormalLayers(); ++Idx)
+	{
+		AppendHelper(NormalLayers[Idx]);
+	}
+	if (ColorLayer.IsValid())
+	{
+		AppendHelper(*ColorLayer);
+	}
+	if (MaterialIDAttrib.IsValid())
+	{
+		AppendHelper(*MaterialIDAttrib);
+	}
+
+	for (int Idx = 0; Idx < NumPolygroupLayers(); ++Idx)
+	{
+		AppendHelper(PolygroupLayers[Idx]);
+	}
+
+	for (int Idx = 0; Idx < NumWeightLayers(); ++Idx)
+	{
+		AppendHelper(WeightLayers[Idx]);
+	}
+
+	for (const TPair<FName, TUniquePtr<FDynamicMeshVertexSkinWeightsAttribute>>& AttribPair : SkinWeightAttributes)
+	{
+		AppendHelper(*AttribPair.Value);
+	}
+
+	// Note: In the 'defaulted' case, there is nothing to append re the Bone attributes (since they are not tied to the base mesh elements)
+
+	for (const TPair<FName, TUniquePtr<FDynamicMeshAttributeBase>>& AttribPair : GenericAttributes)
+	{
+		AppendHelper(*AttribPair.Value);
+	}
+
+	for (int32 Idx = 0; Idx < SculptLayers.NumLayers(); ++Idx)
+	{
+		AppendHelper(SculptLayers.Layers[Idx]);
+	}
+}
+
 
 
 void FDynamicMeshAttributeSet::CompactInPlace(const FCompactMaps& CompactMaps)

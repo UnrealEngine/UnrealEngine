@@ -27,6 +27,8 @@ public:
 	bool Apply(UE::Geometry::FDynamicMeshAttributeBase* Attribute, bool bRevert) const override;
 };
 
+// TODO: Can this class inherit from UE::Geometry::TDynamicMeshScalarTriangleAttribute<int32>
+// and then only need to implement a smaller subset of the methods? (On* and IsValid?)
 class FDynamicMeshSourceTriangleIdAttribute final :
 	public UE::Geometry::FDynamicMeshAttributeBase
 {
@@ -107,6 +109,39 @@ public:
 			SetValue(MapTID.Value, SourceTId);
 		}
 		return true;
+	}
+
+	virtual bool Append(const TDynamicAttributeBase& Source, const UE::Geometry::FDynamicMesh3::FAppendInfo& Info) override
+	{
+		int32 NewMaxID = Info.NumTriangle + Info.TriangleOffset;
+		if (NewMaxID > SourceTriangleIds.Num())
+		{
+			SourceTriangleIds.SetNum(NewMaxID);
+		}
+		for (int32 Idx = 0; Idx < Info.NumTriangle; ++Idx)
+		{
+			int32 TargetID = Idx + Info.TriangleOffset;
+			if (!Parent->IsTriangle(TargetID))
+			{
+				continue;
+			}
+			int32 SourceTID;
+			if (!ensure(Source.CopyOut(Idx, &SourceTID, sizeof(SourceTID))))
+			{
+				return false;
+			}
+			SetValue(Idx + Info.TriangleOffset, SourceTID);
+		}
+		return true;
+	}
+
+	virtual void AppendDefaulted(const UE::Geometry::FDynamicMesh3::FAppendInfo& Info) override
+	{
+		int32 NewMaxID = Info.NumTriangle + Info.TriangleOffset;
+		if (NewMaxID > SourceTriangleIds.Num())
+		{
+			SourceTriangleIds.Resize(NewMaxID, INDEX_NONE);
+		}
 	}
 
 	bool CopyOut(int RawID, void* Buffer, int BufferSize) const override

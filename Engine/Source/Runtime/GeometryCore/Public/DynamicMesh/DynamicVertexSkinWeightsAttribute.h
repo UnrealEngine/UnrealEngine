@@ -293,6 +293,36 @@ public:
 		}
 		return true;
 	}
+
+	virtual bool Append(const TDynamicAttributeBase<ParentType>& Source, const UE::Geometry::FDynamicMesh3::FAppendInfo& Info) override
+	{
+		// Don't snarf the FBoneWeight as a concrete object, since it _may_ contain a pointer
+		// and we don't want it to destruct.
+		constexpr int32 BufferSize = sizeof(FBoneWeights);
+		int8 BufferData[BufferSize];
+
+		int32 NewMaxID = Info.NumVertex + Info.VertexOffset;
+		if (NewMaxID > VertexBoneWeights.Num())
+		{
+			VertexBoneWeights.SetNum(NewMaxID);
+		}
+		for (int32 Idx = 0; Idx < Info.NumVertex; ++Idx)
+		{
+			if (!ensure(Source.CopyOut(Idx, BufferData, BufferSize)))
+			{
+				return false;
+			}
+			SetValue(Idx + Info.VertexOffset, *reinterpret_cast<FBoneWeights*>(BufferData));
+		}
+		return true;
+	}
+
+	virtual void AppendDefaulted(const UE::Geometry::FDynamicMesh3::FAppendInfo& Info) override
+	{
+		int32 NewMaxID = Info.NumVertex + Info.VertexOffset;
+		VertexBoneWeights.SetMinimumSize(NewMaxID, FBoneWeights{});
+	}
+
 	bool CopyOut(int RawID, void* Buffer, int BufferSize) const override
 	{
 		if (sizeof(FBoneWeights) != BufferSize)
