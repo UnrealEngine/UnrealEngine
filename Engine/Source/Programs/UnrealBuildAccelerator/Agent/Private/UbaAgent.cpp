@@ -1028,7 +1028,9 @@ namespace uba
 
 			if (useListen)
 			{
-				client->StartListen(*networkBackend, port);
+				if (!client->StartListen(*networkBackend, port))
+					return logger.Error(TC("Failed to get start listening on port %u"), port);
+
 				u64 startTime = GetTime();
 				while (!client->IsOrWasConnected(200))
 				{

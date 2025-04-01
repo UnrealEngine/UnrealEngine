@@ -338,12 +338,10 @@ namespace uba
 
 	bool NetworkClient::StartListen(NetworkBackend& backend, u16 port, const tchar* ip)
 	{
-		backend.StartListen(m_logger, port, ip, [&](void* connection, const sockaddr& remoteSockAddr)
+		return backend.StartListen(m_logger, port, ip, [&](void* connection, const sockaddr& remoteSockAddr)
 			{
 				return AddConnection(backend, connection, nullptr);
 			});
-
-		return true;
 	}
 
 	bool NetworkClient::SetConnectionCount(u32 count)
