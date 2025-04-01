@@ -9,10 +9,15 @@
 #include "Common.ush"
 #include "BlockCompressionCommon.ush"
 #include "BCCompressionCommon.ush"
+#include "ASTCCompressionCommon.ush"
 #include "ETCCompressionCommon.ush"
 
 #ifndef ETC_PROFILE
 #define ETC_PROFILE 0
+#endif
+
+#ifndef ASTC_PROFILE
+#define ASTC_PROFILE 0
 #endif
 
 #ifndef PACK_RG32_RGBA16
@@ -87,7 +92,9 @@ void CompressBaseColorCS(
 
 	float3 BlockBaseColor[16];
 	ReadBlockRGB(RenderTexture0, TextureSampler0, SampleUV, TexelUVSize, BlockBaseColor);
-#if ETC_PROFILE
+#if ASTC_PROFIlE
+	OutCompressTexture0_64bit[ThreadId.xy + DestPos0] = PackRG32(CompressBlock_ETC2_SRGB(BlockBaseColor));
+#elif ETC_PROFILE
 	OutCompressTexture0_64bit[ThreadId.xy + DestPos0] = PackRG32(CompressBlock_ETC2_SRGB(BlockBaseColor));
 #else
 	OutCompressTexture0_64bit[ThreadId.xy + DestPos0] = PackRG32(CompressBC1Block_SRGB(BlockBaseColor));
@@ -133,7 +140,10 @@ void CompressBaseColorNormalSpecularCS(
 	{
 		BlockSpecular[i].z = round(BlockSpecular[i].z);
 	}
-#if ETC_PROFILE
+#if ASTC_PROFILE
+	OutCompressTexture0_128bit[ThreadId.xy + DestPos0] = CompressBlock_ASTC_SRGBA(BlockBaseColor, BlockNormalX);
+	OutCompressTexture1_128bit[ThreadId.xy + DestPos1] = CompressBlock_ASTC_RGBA(BlockSpecular, BlockNormalY);
+#elif ETC_PROFILE
 	OutCompressTexture0_128bit[ThreadId.xy + DestPos0] = CompressBlock_ETC2_SRGBA(BlockBaseColor, BlockNormalX);
 	OutCompressTexture1_128bit[ThreadId.xy + DestPos1] = CompressBlock_ETC2_RGBA(BlockSpecular, BlockNormalY);
 #else
@@ -166,7 +176,10 @@ void CompressBaseColorNormalRoughnessCS(
 	const float BlockNormalZ[16]={ 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 
 								   1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0};
 	ReadBlockRGB(RenderTexture1, TextureSampler2, SampleUV, TexelUVSize, BlockNormalXRougnnessY);
-#if ETC_PROFILE
+#if ASTC_PROFILE
+	OutCompressTexture0_64bit[ThreadId.xy + DestPos0] = PackRG32(CompressBlock_ETC2_RGB(BlockBaseColor));
+	OutCompressTexture1_128bit[ThreadId.xy + DestPos1] = CompressBlock_ASTC_RGBA(BlockNormalXRougnnessY, BlockNormalZ);
+#elif ETC_PROFILE
 	OutCompressTexture0_64bit[ThreadId.xy + DestPos0] = PackRG32(CompressBlock_ETC2_RGB(BlockBaseColor));
 	OutCompressTexture1_128bit[ThreadId.xy + DestPos1] = CompressBlock_ETC2_RGBA(BlockNormalXRougnnessY, BlockNormalZ);
 #else
@@ -222,7 +235,11 @@ void CompressBaseColorNormalSpecularYCoCgCS(
 		BlockSpecular[i].z = round(BlockSpecular[i].z);
 	}
 
-#if ETC_PROFILE
+#if ASTC_PROFILE
+	OutCompressTexture0_128bit[ThreadId.xy + DestPos0] = CompressBlock_ASTC_YCoCg(BlockBaseColor);
+	OutCompressTexture1_128bit[ThreadId.xy + DestPos1] = CompressBlock_ETC2_RG(BlockNormalX, BlockNormalY);
+	OutCompressTexture2_64bit[ThreadId.xy + DestPos2] = PackRG32(CompressBlock_ETC2_RGB(BlockSpecular));
+#elif ETC_PROFILE
 	OutCompressTexture0_128bit[ThreadId.xy + DestPos0] = CompressBlock_ETC2_YCoCg(BlockBaseColor);
 	OutCompressTexture1_128bit[ThreadId.xy + DestPos1] = CompressBlock_ETC2_RG(BlockNormalX, BlockNormalY);
 	OutCompressTexture2_64bit[ThreadId.xy + DestPos2] = PackRG32(CompressBlock_ETC2_RGB(BlockSpecular));
@@ -280,7 +297,11 @@ void CompressBaseColorNormalSpecularMaskYCoCgCS(
 		BlockSpecular[i].z = round(BlockSpecular[i].z);
 	}
 
-#if ETC_PROFILE
+#if ASTC_PROFILE
+	OutCompressTexture0_128bit[ThreadId.xy + DestPos0] = CompressBlock_ASTC_YCoCg(BlockBaseColor);
+	OutCompressTexture1_128bit[ThreadId.xy + DestPos1] = CompressBlock_ETC2_RG(BlockNormalX, BlockNormalY);
+	OutCompressTexture2_128bit[ThreadId.xy + DestPos2] = CompressBlock_ASTC_RGBA(BlockSpecular, BlockMask);
+#elif ETC_PROFILE
 	OutCompressTexture0_128bit[ThreadId.xy + DestPos0] = CompressBlock_ETC2_YCoCg(BlockBaseColor);
 	OutCompressTexture1_128bit[ThreadId.xy + DestPos1] = CompressBlock_ETC2_RG(BlockNormalX, BlockNormalY);
 	OutCompressTexture2_128bit[ThreadId.xy + DestPos2] = CompressBlock_ETC2_RGBA(BlockSpecular, BlockMask);
@@ -330,7 +351,9 @@ void CompressMask4CS(
 	float BlockW[16];
 	ReadBlockX(RenderTexture1, TextureSampler0, SampleUV, TexelUVSize, BlockW);
 
-#if ETC_PROFILE
+#if ASTC_PROFILE
+	OutCompressTexture0_128bit[ThreadId.xy + DestPos0] = CompressBlock_ASTC_RGBA(BlockXYZ, BlockW);
+#elif ETC_PROFILE
 	OutCompressTexture0_128bit[ThreadId.xy + DestPos0] = CompressBlock_ETC2_RGBA(BlockXYZ, BlockW);
 #else
 	OutCompressTexture0_128bit[ThreadId.xy + DestPos0] = CompressBC3Block(BlockXYZ, BlockW);
@@ -365,7 +388,9 @@ void CompressDisplacementCS(
 
 	float Block[16];
 	ReadBlockX(RenderTexture0, TextureSampler0, SampleUV, TexelUVSize, Block);
-#if ETC_PROFILE
+#if ASTC_PROFILE
+	OutCompressTexture0_64bit[ThreadId.xy + DestPos0] = PackRG32(CompressBlock_ETC2_Alpha(Block));
+#elif ETC_PROFILE
 	OutCompressTexture0_64bit[ThreadId.xy + DestPos0] = PackRG32(CompressBlock_ETC2_Alpha(Block));
 #else
 	OutCompressTexture0_64bit[ThreadId.xy + DestPos0] = PackRG32(CompressBC4Block(Block));

@@ -26,6 +26,7 @@
 #include "SimpleMeshDrawCommandPass.h"
 #include "StaticMeshBatch.h"
 #include "SceneRendering.h"
+#include "RHIResourceUtils.h"
 
 CSV_DECLARE_CATEGORY_EXTERN(VirtualTexturing);
 
@@ -57,6 +58,18 @@ namespace RuntimeVirtualTexture
 	    TEXT("r.VT.RenderCaptureNextPagesDraws"),
 	    RenderCaptureNextRVTPagesDraws,
 	    TEXT("Trigger a render capture during the next RVT RenderPages draw calls."));
+
+	static TAutoConsoleVariable<bool> CVarRVTAstc(
+		TEXT("r.VT.RVT.ASTC"),
+		0,
+		TEXT("Use ASTC compression instead of ETC2 when the hardware supports it."),
+		ECVF_ReadOnly);
+
+	static TAutoConsoleVariable<bool> CVarRVTAstcHigh(
+		TEXT("r.VT.RVT.ASTC.High"),
+		0,
+		TEXT("When using ASTC compression, produce higher quality output at roughly 2x the time spent encoding."),
+		ECVF_Default);
 
 	BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FEtcParameters, )
 		SHADER_PARAMETER_ARRAY(FVector4f, ALPHA_DISTANCE_TABLES, [16])
@@ -108,6 +121,369 @@ namespace RuntimeVirtualTexture
 		return EtcParametersUniformBuffer.GetUniformBufferRef();
 	}
 
+	static const uint8 TritsToInteger[243] = 
+	{
+		0, 1, 2,
+		4, 5, 6,
+		8, 9, 10,
+
+		16, 17, 18,
+		20, 21, 22,
+		24, 25, 26,
+
+		3, 7, 15,
+		19, 23, 27,
+		12, 13, 14,
+
+		32, 33, 34,
+		36, 37, 38,
+		40, 41, 42,
+
+		48, 49, 50,
+		52, 53, 54,
+		56, 57, 58,
+
+		35, 39, 47,
+		51, 55, 59,
+		44, 45, 46,
+
+		64, 65, 66,
+		68, 69, 70,
+		72, 73, 74,
+
+		80, 81, 82,
+		84, 85, 86,
+		88, 89, 90,
+
+		67, 71, 79,
+		83, 87, 91,
+		76, 77, 78,
+
+		128, 129, 130,
+		132, 133, 134,
+		136, 137, 138,
+
+		144, 145, 146,
+		148, 149, 150,
+		152, 153, 154,
+
+		131, 135, 143,
+		147, 151, 155,
+		140, 141, 142,
+
+		160, 161, 162,
+		164, 165, 166,
+		168, 169, 170,
+
+		176, 177, 178,
+		180, 181, 182,
+		184, 185, 186,
+
+		163, 167, 175,
+		179, 183, 187,
+		172, 173, 174,
+
+		192, 193, 194,
+		196, 197, 198,
+		200, 201, 202,
+
+		208, 209, 210,
+		212, 213, 214,
+		216, 217, 218,
+
+		195, 199, 207,
+		211, 215, 219,
+		204, 205, 206,
+
+		96, 97, 98,
+		100, 101, 102,
+		104, 105, 106,
+
+		112, 113, 114,
+		116, 117, 118,
+		120, 121, 122,
+
+		99, 103, 111,
+		115, 119, 123,
+		108, 109, 110,
+
+		224, 225, 226,
+		228, 229, 230,
+		232, 233, 234,
+
+		240, 241, 242,
+		244, 245, 246,
+		248, 249, 250,
+
+		227, 231, 239,
+		243, 247, 251,
+		236, 237, 238,
+
+		28, 29, 30,
+		60, 61, 62,
+		92, 93, 94,
+
+		156, 157, 158,
+		188, 189, 190,
+		220, 221, 222,
+
+		31, 63, 127,
+		159, 191, 255,
+		252, 253, 254
+	};
+
+	static const uint8 QuintsToInteger[125] =
+	{
+		0, 1, 2, 3, 4,
+		8, 9, 10, 11, 12,
+		16, 17, 18, 19, 20,
+		24, 25, 26, 27, 28,
+		5, 13, 21, 29, 6,
+
+		32, 33, 34, 35, 36,
+		40, 41, 42, 43, 44,
+		48, 49, 50, 51, 52,
+		56, 57, 58, 59, 60,
+		37, 45, 53, 61, 14,
+
+		64, 65, 66, 67, 68,
+		72, 73, 74, 75, 76,
+		80, 81, 82, 83, 84,
+		88, 89, 90, 91, 92,
+		69, 77, 85, 93, 22,
+
+		96, 97, 98, 99, 100,
+		104, 105, 106, 107, 108,
+		112, 113, 114, 115, 116,
+		120, 121, 122, 123, 124,
+		101, 109, 117, 125, 30,
+
+		102, 103, 70, 71, 38,
+		110, 111, 78, 79, 46,
+		118, 119, 86, 87, 54,
+		126, 127, 94, 95, 62,
+		39, 47, 55, 63, 31
+	};
+
+	// from [ARM:astc-encoder] quantization_and_transfer_table quant_and_xfer_tables
+	#define WEIGHT_QUANTIZE_NUM 32
+	static const uint8 ScrambleTable[12 * WEIGHT_QUANTIZE_NUM] = {
+		// quantization method 0, range 0..1
+		//{
+			0, 1,
+			0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+		//},
+		// quantization method 1, range 0..2
+		//{
+			0, 1, 2,
+			0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+		//},
+		// quantization method 2, range 0..3
+		//{
+			0, 1, 2, 3,
+			0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+		//},
+		// quantization method 3, range 0..4
+		//{
+			0, 1, 2, 3, 4,
+			0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+		//},
+		// quantization method 4, range 0..5
+		//{
+			0, 2, 4, 5, 3, 1,
+			0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+		//},
+		// quantization method 5, range 0..7
+		//{
+			0, 1, 2, 3, 4, 5, 6, 7,
+			0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+		//},
+		// quantization method 6, range 0..9
+		//{
+			0, 2, 4, 6, 8, 9, 7, 5, 3, 1,
+			0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+		//},
+		// quantization method 7, range 0..11
+		//{
+			0, 4, 8, 2, 6, 10, 11, 7, 3, 9, 5, 1,
+			0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+		//},
+		// quantization method 8, range 0..15
+		//{
+			0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
+			0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+		//},
+		// quantization method 9, range 0..19
+		//{
+			0, 4, 8, 12, 16, 2, 6, 10, 14, 18, 19, 15, 11, 7, 3, 17, 13, 9, 5, 1,
+			0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+		//},
+		// quantization method 10, range 0..23
+		//{
+			0, 8, 16, 2, 10, 18, 4, 12, 20, 6, 14, 22, 23, 15, 7, 21, 13, 5, 19,
+			11, 3, 17, 9, 1, 0, 0, 0, 0, 0, 0, 0, 0,
+		//},
+		// quantization method 11, range 0..31
+		//{
+			0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19,
+			20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31,
+		//}
+	};
+
+	static const uint8 ColorScrambleTable48[256] = {
+		  0,   0,   0,  16,  16,  16,  16,  16,  32,  32,  32,  32,  32,  32,   2,   2,
+		  2,   2,   2,  18,  18,  18,  18,  18,  34,  34,  34,  34,  34,  34,   4,   4,
+		  4,   4,   4,  20,  20,  20,  20,  20,  20,  36,  36,  36,  36,  36,   6,   6,
+		  6,   6,   6,  22,  22,  22,  22,  22,  22,  38,  38,  38,  38,  38,  38,   8,
+		  8,   8,   8,   8,  24,  24,  24,  24,  24,  40,  40,  40,  40,  40,  40,  10,
+		 10,  10,  10,  10,  26,  26,  26,  26,  26,  42,  42,  42,  42,  42,  42,  12,
+		 12,  12,  12,  12,  28,  28,  28,  28,  28,  28,  44,  44,  44,  44,  44,  14,
+		 14,  14,  14,  14,  30,  30,  30,  30,  30,  30,  46,  46,  46,  46,  46,  46,
+		 47,  47,  47,  47,  47,  47,  31,  31,  31,  31,  31,  31,  15,  15,  15,  15,
+		 15,  45,  45,  45,  45,  45,  29,  29,  29,  29,  29,  29,  13,  13,  13,  13,
+		 13,  43,  43,  43,  43,  43,  43,  27,  27,  27,  27,  27,  11,  11,  11,  11,
+		 11,  41,  41,  41,  41,  41,  41,  25,  25,  25,  25,  25,   9,   9,   9,   9,
+		  9,  39,  39,  39,  39,  39,  39,  23,  23,  23,  23,  23,  23,   7,   7,   7,
+		  7,   7,  37,  37,  37,  37,  37,  21,  21,  21,  21,  21,  21,   5,   5,   5,
+		  5,   5,  35,  35,  35,  35,  35,  35,  19,  19,  19,  19,  19,   3,   3,   3,
+		  3,   3,  33,  33,  33,  33,  33,  33,  17,  17,  17,  17,  17,   1,   1,   1 
+	};
+
+	static const uint8 ColorScrambleTable80[256] = {
+		0,   0,  16,  16,  16,  32,  32,  32,  48,  48,  48,  64,  64,  64,  64,   2,
+		2,   2,  18,  18,  18,  34,  34,  34,  50,  50,  50,  66,  66,  66,  66,   4,
+		4,   4,  20,  20,  20,  36,  36,  36,  52,  52,  52,  52,  68,  68,  68,   6,
+		6,   6,  22,  22,  22,  38,  38,  38,  54,  54,  54,  54,  70,  70,  70,   8,
+		8,   8,  24,  24,  24,  40,  40,  40,  40,  56,  56,  56,  72,  72,  72,  10,
+		10,  10,  26,  26,  26,  42,  42,  42,  42,  58,  58,  58,  74,  74,  74,  12,
+		12,  12,  28,  28,  28,  28,  44,  44,  44,  60,  60,  60,  76,  76,  76,  14,
+		14,  14,  30,  30,  30,  30,  46,  46,  46,  62,  62,  62,  78,  78,  78,  78,
+		79,  79,  79,  79,  63,  63,  63,  47,  47,  47,  31,  31,  31,  31,  15,  15,
+		15,  77,  77,  77,  61,  61,  61,  45,  45,  45,  29,  29,  29,  29,  13,  13,
+		13,  75,  75,  75,  59,  59,  59,  43,  43,  43,  43,  27,  27,  27,  11,  11,
+		11,  73,  73,  73,  57,  57,  57,  41,  41,  41,  41,  25,  25,  25,   9,   9,
+		9,  71,  71,  71,  55,  55,  55,  55,  39,  39,  39,  23,  23,  23,   7,   7,
+		7,  69,  69,  69,  53,  53,  53,  53,  37,  37,  37,  21,  21,  21,   5,   5,
+		5,  67,  67,  67,  67,  51,  51,  51,  35,  35,  35,  19,  19,  19,   3,   3,
+		3,  65,  65,  65,  65,  49,  49,  49,  33,  33,  33,  17,  17,  17,   1,   1
+	};
+
+	static const uint8 ColorScrambleTable192[256] = {
+		  0,  64, 128, 128,   2,  66, 130, 130,   4,  68, 132, 132,   6,  70, 134, 134,
+		  8,  72, 136, 136,  10,  74, 138, 138,  12,  76, 140, 140,  14,  78, 142, 142,
+		 16,  80, 144, 144,  18,  82, 146, 146,  20,  84, 148, 148,  22,  86, 150, 150,
+		 24,  88, 152, 152,  26,  90, 154, 154,  28,  92, 156, 156,  30,  94, 158, 158,
+		 32,  96, 160, 160,  34,  98, 162, 162,  36, 100, 164, 164,  38, 102, 166, 166,
+		 40, 104, 168, 168,  42, 106, 170, 170,  44, 108, 172, 172,  46, 110, 174, 174,
+		 48, 112, 176, 176,  50, 114, 178, 178,  52, 116, 180, 180,  54, 118, 182, 182,
+		 56, 120, 184, 184,  58, 122, 186, 186,  60, 124, 188, 188,  62, 126, 190, 190,
+		191, 191, 127,  63, 189, 189, 125,  61, 187, 187, 123,  59, 185, 185, 121,  57,
+		183, 183, 119,  55, 181, 181, 117,  53, 179, 179, 115,  51, 177, 177, 113,  49,
+		175, 175, 111,  47, 173, 173, 109,  45, 171, 171, 107,  43, 169, 169, 105,  41,
+		167, 167, 103,  39, 165, 165, 101,  37, 163, 163,  99,  35, 161, 161,  97,  33,
+		159, 159,  95,  31, 157, 157,  93,  29, 155, 155,  91,  27, 153, 153,  89,  25,
+		151, 151,  87,  23, 149, 149,  85,  21, 147, 147,  83,  19, 145, 145,  81,  17,
+		143, 143,  79,  15, 141, 141,  77,  13, 139, 139,  75,  11, 137, 137,  73,   9,
+		135, 135,  71,   7, 133, 133,  69,   5, 131, 131,  67,   3, 129, 129,  65,   1
+	};
+
+	BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FAstcParameters, )
+		SHADER_PARAMETER_SRV(Buffer<uint>, TritsToInteger)
+		SHADER_PARAMETER_SRV(Buffer<uint>, QuintsToInteger)
+		SHADER_PARAMETER_SRV(Buffer<uint>, ScrambleTable)
+		SHADER_PARAMETER_SRV(Buffer<uint>, ColorScrambleTable48)
+		SHADER_PARAMETER_SRV(Buffer<uint>, ColorScrambleTable80)
+		SHADER_PARAMETER_SRV(Buffer<uint>, ColorScrambleTable192)
+	END_GLOBAL_SHADER_PARAMETER_STRUCT()
+
+	IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FAstcParameters, "AstcParameters");
+
+	class FAstcParametersUniformBuffer : public TUniformBuffer<FAstcParameters>
+	{
+		typedef TUniformBuffer<FAstcParameters> Super;
+	public:
+		virtual void InitRHI(FRHICommandListBase& RHICmdList) override
+		{
+			FAstcParameters Parameters;
+
+			{
+				const FRHIBufferCreateDesc CreateDesc =
+					FRHIBufferCreateDesc::CreateVertex<uint8>(TEXT("TritsToInteger"), 243)
+					.AddUsage(EBufferUsageFlags::Static | EBufferUsageFlags::ShaderResource)
+					.SetInitialState(ERHIAccess::VertexOrIndexBuffer | ERHIAccess::SRVMask);
+				Parameters.TritsToInteger = RHICmdList.CreateShaderResourceView(
+					UE::RHIResourceUtils::CreateBufferWithArray(RHICmdList, CreateDesc, TritsToInteger),
+					FRHIViewDesc::CreateBufferSRV()
+					.SetType(FRHIViewDesc::EBufferType::Typed)
+					.SetFormat(PF_R8_UINT));
+			}
+			{
+				const FRHIBufferCreateDesc CreateDesc =
+					FRHIBufferCreateDesc::CreateVertex<uint8>(TEXT("QuintsToInteger"), 125)
+					.AddUsage(EBufferUsageFlags::Static | EBufferUsageFlags::ShaderResource)
+					.SetInitialState(ERHIAccess::VertexOrIndexBuffer | ERHIAccess::SRVMask);
+				Parameters.QuintsToInteger = RHICmdList.CreateShaderResourceView(
+					UE::RHIResourceUtils::CreateBufferWithArray(RHICmdList, CreateDesc, QuintsToInteger),
+					FRHIViewDesc::CreateBufferSRV()
+					.SetType(FRHIViewDesc::EBufferType::Typed)
+					.SetFormat(PF_R8_UINT));
+			}
+			{
+				const FRHIBufferCreateDesc CreateDesc =
+					FRHIBufferCreateDesc::CreateVertex<uint8>(TEXT("ScrambleTable"), 12 * WEIGHT_QUANTIZE_NUM)
+					.AddUsage(EBufferUsageFlags::Static | EBufferUsageFlags::ShaderResource)
+					.SetInitialState(ERHIAccess::VertexOrIndexBuffer | ERHIAccess::SRVMask);
+				Parameters.ScrambleTable = RHICmdList.CreateShaderResourceView(
+					UE::RHIResourceUtils::CreateBufferWithArray(RHICmdList, CreateDesc, ScrambleTable),
+					FRHIViewDesc::CreateBufferSRV()
+					.SetType(FRHIViewDesc::EBufferType::Typed)
+					.SetFormat(PF_R8_UINT));
+			}
+			{
+				const FRHIBufferCreateDesc CreateDesc =
+					FRHIBufferCreateDesc::CreateVertex<uint8>(TEXT("ColorScrambleTable48"), 256)
+					.AddUsage(EBufferUsageFlags::Static | EBufferUsageFlags::ShaderResource)
+					.SetInitialState(ERHIAccess::VertexOrIndexBuffer | ERHIAccess::SRVMask);
+				Parameters.ColorScrambleTable48 = RHICmdList.CreateShaderResourceView(
+					UE::RHIResourceUtils::CreateBufferWithArray(RHICmdList, CreateDesc, ColorScrambleTable48),
+					FRHIViewDesc::CreateBufferSRV()
+					.SetType(FRHIViewDesc::EBufferType::Typed)
+					.SetFormat(PF_R8_UINT));
+			}
+			{
+				const FRHIBufferCreateDesc CreateDesc =
+					FRHIBufferCreateDesc::CreateVertex<uint8>(TEXT("ColorScrambleTable80"), 256)
+					.AddUsage(EBufferUsageFlags::Static | EBufferUsageFlags::ShaderResource)
+					.SetInitialState(ERHIAccess::VertexOrIndexBuffer | ERHIAccess::SRVMask);
+				Parameters.ColorScrambleTable80 = RHICmdList.CreateShaderResourceView(
+					UE::RHIResourceUtils::CreateBufferWithArray(RHICmdList, CreateDesc, ColorScrambleTable80),
+					FRHIViewDesc::CreateBufferSRV()
+					.SetType(FRHIViewDesc::EBufferType::Typed)
+					.SetFormat(PF_R8_UINT));
+			}
+			{
+				const FRHIBufferCreateDesc CreateDesc =
+					FRHIBufferCreateDesc::CreateVertex<uint8>(TEXT("ColorScrambleTable192"), 256)
+					.AddUsage(EBufferUsageFlags::Static | EBufferUsageFlags::ShaderResource)
+					.SetInitialState(ERHIAccess::VertexOrIndexBuffer | ERHIAccess::SRVMask);
+				Parameters.ColorScrambleTable192 = RHICmdList.CreateShaderResourceView(
+					UE::RHIResourceUtils::CreateBufferWithArray(RHICmdList, CreateDesc, ColorScrambleTable192),
+					FRHIViewDesc::CreateBufferSRV()
+					.SetType(FRHIViewDesc::EBufferType::Typed)
+					.SetFormat(PF_R8_UINT));
+			}
+
+			SetContentsNoUpdate(Parameters);
+			Super::InitRHI(RHICmdList);
+		}
+	};
+
+	const TUniformBufferRef<FAstcParameters>& GetAstcParametersUniformBufferRef()
+	{
+		static TGlobalResource<FAstcParametersUniformBuffer> AstcParametersUniformBuffer;
+		return AstcParametersUniformBuffer.GetUniformBufferRef();
+	}
+
 	bool UseEtcProfile(EShaderPlatform ShaderPlatform)
 	{
 		switch (ShaderPlatform)
@@ -125,6 +501,34 @@ namespace RuntimeVirtualTexture
 			break;
 		}
 		return false;
+	}
+
+	bool UseAstcProfile(EShaderPlatform ShaderPlatform)
+	{
+		if (!CVarRVTAstc.GetValueOnAnyThread()) {
+			return false;
+		}
+		switch (ShaderPlatform)
+		{
+		case SP_METAL:
+		case SP_METAL_MRT:
+		case SP_METAL_SIM:
+		case SP_METAL_TVOS:
+		case SP_METAL_MRT_TVOS:
+		case SP_VULKAN_ES3_1_ANDROID:
+		case SP_OPENGL_ES3_1_ANDROID:
+		case SP_VULKAN_SM5_ANDROID:
+			return true;
+		default:
+			break;
+		}
+		return false;
+	}
+
+	bool UseAstcHighProfile(EShaderPlatform ShaderPlatform)
+	{
+		return UseAstcProfile(ShaderPlatform) && CVarRVTAstcHigh.GetValueOnAnyThread();
+
 	}
 
 	/** For platforms that do not support 2-channel images, write 64bit compressed texture outputs into RGBA16 instead of RG32. */
@@ -1199,6 +1603,7 @@ namespace RuntimeVirtualTexture
 			SHADER_PARAMETER(FUintVector2, DestPos1)
 			SHADER_PARAMETER(FUintVector2, DestPos2)
 			SHADER_PARAMETER_STRUCT_REF(FEtcParameters, EtcParameters)
+			SHADER_PARAMETER_STRUCT_REF(FAstcParameters, AstcParameters)
 			SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float4>, RenderTexture0)
 			SHADER_PARAMETER_SAMPLER(SamplerState, TextureSampler0)
 			SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float4>, RenderTexture1)
@@ -1213,11 +1618,25 @@ namespace RuntimeVirtualTexture
 			SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint4>, OutCompressTexture2_128bit)
 		END_SHADER_PARAMETER_STRUCT()
 
+		class FAstcHighProfile : SHADER_PERMUTATION_BOOL("ASTC_HIGH_PROFILE");
+		using FPermutationDomain = TShaderPermutationDomain<FAstcHighProfile>;
+
 		static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 		{
 			FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 			OutEnvironment.SetDefine(TEXT("ETC_PROFILE"), UseEtcProfile(Parameters.Platform) ? 1 : 0);
+			OutEnvironment.SetDefine(TEXT("ASTC_PROFILE"), UseAstcProfile(Parameters.Platform) ? 1 : 0);
 			OutEnvironment.SetDefine(TEXT("PACK_RG32_RGBA16"), UseRGBA16(Parameters.Platform) ? 1 : 0);
+		}
+
+		static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+		{
+			FPermutationDomain PermutationVector(Parameters.PermutationId);
+			if (PermutationVector.Get<FAstcHighProfile>())
+			{
+				return UseAstcHighProfile(Parameters.Platform);
+			}
+			return true;
 		}
 
 		FShader_VirtualTextureCompress()
@@ -1264,7 +1683,10 @@ namespace RuntimeVirtualTexture
 	void AddCompressPass(FRDGBuilder& GraphBuilder, ERHIFeatureLevel::Type FeatureLevel, FShader_VirtualTextureCompress::FParameters* Parameters, FIntVector GroupCount)
 	{
 		FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(FeatureLevel);
-		TShaderMapRef< FShader_VirtualTextureCompress_CS< MaterialType > > ComputeShader(GlobalShaderMap);
+
+		FShader_VirtualTextureCompress::FPermutationDomain PermutationVector;
+		PermutationVector.Set<FShader_VirtualTextureCompress::FAstcHighProfile>(UseAstcHighProfile(GShaderPlatformForFeatureLevel[FeatureLevel]));
+		TShaderMapRef< FShader_VirtualTextureCompress_CS< MaterialType > > ComputeShader(GlobalShaderMap, PermutationVector);
 
 		FComputeShaderUtils::AddPass(
 			GraphBuilder,
@@ -1638,6 +2060,7 @@ namespace RuntimeVirtualTexture
 			PassParameters->DestPos1 = GraphSetup.bDirectAliasing ? FUintVector2(DestBox1.Min.X / 4, DestBox1.Min.Y / 4) : FUintVector2(0, 0);
 			PassParameters->DestPos2 = GraphSetup.bDirectAliasing ? FUintVector2(DestBox2.Min.X / 4, DestBox2.Min.Y / 4) : FUintVector2(0, 0);
 			PassParameters->EtcParameters = GetEtcParametersUniformBufferRef();
+			PassParameters->AstcParameters = GetAstcParametersUniformBufferRef();
 			PassParameters->RenderTexture0 = GraphSetup.RenderTexture0;
 			PassParameters->TextureSampler0 = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 			PassParameters->RenderTexture1 = GraphSetup.RenderTexture1;
