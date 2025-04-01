@@ -131,5 +131,5 @@ private:
 namespace UE::Interchange::MaterialX
 {
 	// Load necessary material functions, this function can only be called in the Game Thread
-	bool AreMaterialFunctionPackagesLoaded();
+	INTERCHANGEIMPORT_API bool AreMaterialFunctionPackagesLoaded();
 }
