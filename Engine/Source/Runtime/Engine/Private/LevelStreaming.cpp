@@ -96,6 +96,14 @@ namespace LevelStreamingCVars
 		TEXT("Whether incremental removal of a streaming level can be done while there's a pending visible streaming level being processed.\n")
 		TEXT("0: Disable, 1: Enable"),
 		ECVF_Default);
+
+	int32 GLevelStreamingPriorityBias = 0;
+	FAutoConsoleVariableRef CVarLevelStreamingPriorityBias(
+		TEXT("LevelStreaming.LevelStreamingPriorityBias"),
+		GLevelStreamingPriorityBias,
+		TEXT("PriorityBias added to level streaming priority when making async load requests"),
+		ECVF_Default
+	);
 }
 
 bool ULevelStreaming::DefaultAllowClientUseMakingInvisibleTransactionRequests()
@@ -1746,7 +1754,7 @@ bool ULevelStreaming::RequestLevel(UWorld* PersistentWorld, bool bAllowLevelLoad
 		}
 #endif
 		LastAsyncLoadPackagePath = PackagePath;
-		AsyncRequestIDs.Add(LoadPackageAsync(PackagePath, DesiredPackageName, FLoadPackageAsyncDelegate::CreateUObject(this, &ULevelStreaming::AsyncLevelLoadComplete), PackageFlags, PIEInstanceID, GetPriority(), InstancingContextPtr));
+		AsyncRequestIDs.Add(LoadPackageAsync(PackagePath, DesiredPackageName, FLoadPackageAsyncDelegate::CreateUObject(this, &ULevelStreaming::AsyncLevelLoadComplete), PackageFlags, PIEInstanceID, LevelStreamingCVars::GLevelStreamingPriorityBias + GetPriority(), InstancingContextPtr));
 
 		// streamingServer: server loads everything?
 		// Editor immediately blocks on load and we also block if background level streaming is disabled.
