@@ -183,8 +183,11 @@ namespace uba
 		}
 	}
 
-	void WorkManagerImpl::FlushWork()
+	bool WorkManagerImpl::FlushWork(u32 timeoutMs)
 	{
+		u64 startTime = GetTime();
+		auto hasTimedOut = [&]() { return timeoutMs ? (timeoutMs < TimeToMs(GetTime() - startTime)) : false; };
+
 		while (true)
 		{
 			SCOPED_FUTEX_READ(m_workLock, lock);
@@ -192,10 +195,18 @@ namespace uba
 			lock.Leave();
 			if (workEmpty)
 				break;
+			if (hasTimedOut())
+				return false;
 			Sleep(5);
 		}
+
 		while (m_activeWorkerCount)
+		{
+			if (hasTimedOut())
+				return false;
 			Sleep(5);
+		}
+		return true;
 	}
 
 	WorkManagerImpl::Worker* WorkManagerImpl::PopWorkerNoLock()

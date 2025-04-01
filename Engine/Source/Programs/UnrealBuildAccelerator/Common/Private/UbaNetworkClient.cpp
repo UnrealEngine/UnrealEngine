@@ -305,7 +305,15 @@ namespace uba
 
 	void NetworkClient::Disconnect(bool flushWork)
 	{
-		auto fg = MakeGuard([&]() { if (flushWork) FlushWork(); });
+		auto fg = MakeGuard([&]()
+			{
+				if (!flushWork)
+					return;
+				if (FlushWork(30*1000))
+					return;
+				m_logger.Error(TC("NetworkClient has waited 30 seconds for all work to finish... something is stuck"));
+				PrintAllCallstacks(m_logger);
+			});
 
 		{
 			SCOPED_READ_LOCK(m_connectionsLock, lock);
