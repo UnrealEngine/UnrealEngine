@@ -53,5 +53,6 @@ class CUSTOMIZABLEOBJECT_API UCustomizableObjectSkeletalMesh : public USkeletalM
 
 	/** Mesh IDs per LOD */
 	TArray<mu::FResourceID> MeshIDs;
+	TArray<TArray<uint32>> SurfaceIDs;
 	TArray<TPair<uint32, FName>> SkinWeightProfileIDs;
 };

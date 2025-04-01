@@ -428,8 +428,18 @@ namespace MutableMeshPreviewUtils
 			LODResource.ActiveBoneIndices.Add(0);
 			LODResource.RequiredBones.Add(0);
 			
+			// SurfaceIDs. Required to copy index buffers with padding
+			const int32 NumSurfaces = InMutableMesh->Surfaces.Num();
+			TArray<uint32> SurfaceIDs;
+			SurfaceIDs.SetNum(NumSurfaces);
+
+			for (int32 SurfaceIndex = 0; SurfaceIndex < NumSurfaces; ++SurfaceIndex)
+			{
+				SurfaceIDs[SurfaceIndex] = InMutableMesh->GetSurfaceId(SurfaceIndex);
+			}
+
 			// Copy index buffers or fail to generate the mesh
-			if (!UnrealConversionUtils::CopyMutableIndexBuffers(LODResource, InMutableMesh))
+			if (!UnrealConversionUtils::CopyMutableIndexBuffers(LODResource, InMutableMesh, SurfaceIDs))
 			{
 				return false;
 			}

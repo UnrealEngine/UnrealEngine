@@ -30,6 +30,7 @@ void UCustomizableObjectSkeletalMesh::InitMutableStreamingData(const TSharedRef<
 	State = InOperationData->GetCapturedDescriptor().GetState();
 
 	MeshIDs.Init(MAX_uint64, MAX_MESH_LOD_COUNT);
+	SurfaceIDs.SetNum(MAX_MESH_LOD_COUNT);
 
 	const int32 FirstLOD = InOperationData->bStreamMeshLODs ?
 		InOperationData->FirstLODAvailable[ComponentName] :
@@ -39,6 +40,12 @@ void UCustomizableObjectSkeletalMesh::InitMutableStreamingData(const TSharedRef<
 	{
 		const FInstanceUpdateData::FLOD& LOD = InOperationData->InstanceUpdateData.LODs[InstanceUpdateFirstLOD + LODIndex];
 		MeshIDs[LODIndex] = LOD.MeshID;
+
+		SurfaceIDs[LODIndex].SetNum(LOD.SurfaceCount);
+		for (int32 SurfaceIndex = 0; SurfaceIndex < LOD.SurfaceCount; ++SurfaceIndex)
+		{
+			SurfaceIDs[LODIndex][SurfaceIndex] = InOperationData->InstanceUpdateData.Surfaces[LOD.FirstSurface + SurfaceIndex].SurfaceId;
+		}
 	}
 
 	const UModelResources& ModelResources = CustomizableObject.GetPrivate()->GetModelResourcesChecked();

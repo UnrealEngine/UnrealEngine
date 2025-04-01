@@ -463,7 +463,8 @@ namespace UnrealConversionUtils
 
 	bool CopyMutableIndexBuffers(
 		FSkeletalMeshLODRenderData& LODResource,
-		const mu::FMesh* InMutableMesh)
+		const mu::FMesh* InMutableMesh,
+		const TArray<uint32>& SurfaceIDs)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(CopyMutableIndexBuffers);
 
@@ -490,11 +491,29 @@ namespace UnrealConversionUtils
 			LODResource.MultiSizeIndexContainer.CreateIndexBuffer(ElementSize);
 		}
 		
-		check(LODResource.MultiSizeIndexContainer.GetDataTypeSize() == ElementSize)
+		check(LODResource.MultiSizeIndexContainer.GetDataTypeSize() == ElementSize);
 		
-		LODResource.MultiSizeIndexContainer.GetIndexBuffer()->Insert(0, IndexCount);
-		FMemory::Memcpy(LODResource.MultiSizeIndexContainer.GetIndexBuffer()->GetPointerTo(0), DataPtr, IndexCount * ElementSize);
+		const int32 MaxNumIndices = LODResource.RenderSections.Last().BaseIndex + (LODResource.RenderSections.Last().NumTriangles * 3);
+		LODResource.MultiSizeIndexContainer.GetIndexBuffer()->Insert(0, MaxNumIndices);
 
+		if (IndexCount == MaxNumIndices)
+		{
+			FMemory::Memcpy(LODResource.MultiSizeIndexContainer.GetIndexBuffer()->GetPointerTo(0), DataPtr, IndexCount * ElementSize);
+		}
+		else
+		{
+			for (const mu::FMeshSurface& Surface : InMutableMesh->Surfaces)
+			{
+				const int32 SectionIndex = SurfaceIDs.Find(Surface.Id);
+				if (LODResource.RenderSections.IsValidIndex(SectionIndex) && !Surface.SubMeshes.IsEmpty())
+				{
+					void* DestPtr = LODResource.MultiSizeIndexContainer.GetIndexBuffer()->GetPointerTo(LODResource.RenderSections[SectionIndex].BaseIndex);
+					const int32 DataOffset = Surface.SubMeshes[0].IndexBegin * ElementSize;
+					const int32 DataSize = Surface.SubMeshes.Last().IndexEnd * ElementSize - DataOffset;
+					FMemory::Memcpy(DestPtr, DataPtr + DataOffset, DataSize);
+				}
+			}
+		}
 		return true;
 	}
 
