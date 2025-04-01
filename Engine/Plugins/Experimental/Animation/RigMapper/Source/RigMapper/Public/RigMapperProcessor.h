@@ -7,6 +7,12 @@
 #include "Misc/FrameTime.h"
 #include "RigMapperProcessor.generated.h"
 
+DECLARE_STATS_GROUP(TEXT("RigMapper"), STATGROUP_RigMapper, STATCAT_Advanced);
+
+DECLARE_CYCLE_STAT_EXTERN(TEXT("Get Rig Mapper"), STAT_RigMapperGetRigMapper, STATGROUP_RigMapper, RIGMAPPER_API);
+DECLARE_CYCLE_STAT_EXTERN(TEXT("Load Definition"), STAT_RigMapperLoadDefinition, STATGROUP_RigMapper, RIGMAPPER_API);
+
+
 /**
  * A helper struct to gain performance when doing some batch remapping with the Rig Mapper pipeline
  * Useful when remapping frames every tick, or numerous frames at once, or when using chained definitions...
@@ -25,45 +31,40 @@ struct RIGMAPPER_API FRigMapperProcessor
 	FRigMapperProcessor() = default;
 	explicit FRigMapperProcessor(const TArray<URigMapperDefinition*>& InDefinitions);
 	explicit FRigMapperProcessor(URigMapperDefinition* InDefinition);
-	explicit FRigMapperProcessor(TSharedPtr<FacialRigMapping::FRigMapper> InRigMapper);
-	explicit FRigMapperProcessor(const TArray<TSharedPtr<FacialRigMapping::FRigMapper>>& InRigMappers);
-
-	/** Loads a set of rig mappers from a set of definition assets */
-	static bool LoadDefinitions(const TArray<URigMapperDefinition*>& Definitions, TArray<TSharedPtr<FacialRigMapping::FRigMapper>>& RigMappers);
 
 	/** @returns whether we have at least one rig mapper initialized, and all rig mappers are valid */
 	bool IsValid() const;
 
 	/** @returns the input names expected by the first rig mapper */
-	const TArray<FString>& GetInputNames() const;
+	const TArray<FName>& GetInputNames() const;
 
 	/** @returns the output names given by the last rig mapper */
-	const TArray<FString>& GetOutputNames() const;
+	const TArray<FName>& GetOutputNames() const;
 
 	/** Evaluates a set of frames all at once - retrieve and/or cache curve names using @GetOutputNames for performance */
-	bool EvaluateFrames(const TArray<FString>& CurveNames, const TArray<FPoseValues>& InFrameValues, TArray<FPoseValues>& OutFrameValues);
+	bool EvaluateFrames(const TArray<FName>& CurveNames, const TArray<FPoseValues>& InFrameValues, TArray<FPoseValues>& OutFrameValues);
 
 	/** Evaluates a set of frames all at once */
-	bool EvaluateFrames(const TArray<FString>& CurveNames, const TArray<FPoseValues>& InFrameValues, TArray<FString>& OutCurveNames, TArray<FPoseValues>& OutFrameValues);
+	bool EvaluateFrames(const TArray<FName>& CurveNames, const TArray<FPoseValues>& InFrameValues, TArray<FName>& OutCurveNames, TArray<FPoseValues>& OutFrameValues);
 
 	/** Evaluates a set of frames all at once, interpolating between them using the given frame times */
-	bool EvaluateFrames_Interp(const TArray<FString>& CurveNames, const TArray<FPoseValues>& InFrameValues, TArray<FPoseValues>& OutFrameValues, const TArray<FFrameTime>& FrameTimes);
+	bool EvaluateFrames_Interp(const TArray<FName>& CurveNames, const TArray<FPoseValues>& InFrameValues, TArray<FPoseValues>& OutFrameValues, const TArray<FFrameTime>& FrameTimes);
 
 	/** Evaluates a single frame - retrieve and/or cache curve names using @GetOutputNames for performance */
-	bool EvaluateFrame(const TArray<FString>& CurveNames, const FPoseValues& InCurveValues, FPoseValues& OutCurveValues);
+	bool EvaluateFrame(const TArray<FName>& CurveNames, const FPoseValues& InCurveValues, FPoseValues& OutCurveValues);
 
 	/** Evaluates a single frame */
-	bool EvaluateFrame(const TArray<FString>& CurveNames, const FPoseValues& InCurveValues, TArray<FString>& OutCurveNames, FPoseValues& OutCurveValues);
+	bool EvaluateFrame(const TArray<FName>& CurveNames, const FPoseValues& InCurveValues, TArray<FName>& OutCurveNames, FPoseValues& OutCurveValues);
 
 private:
 	/** Evaluates a single frame for a single rig mapper */
-	bool EvaluateFrame_Internal(const TArray<FString>& CurveNames, const FPoseValues& InCurveValues, FPoseValues& OutCurveValues, int32 RigIndex);
+	bool EvaluateFrame_Internal(const TArray<FName>& CurveNames, const FPoseValues& InCurveValues, FPoseValues& OutCurveValues, int32 RigIndex);
 	
 private:
 	using FIndexCache = TArray<int32>;
 
 	/** The rig mappers loaded from definitions */
-	TArray<TSharedPtr<FacialRigMapping::FRigMapper>> RigMappers;
+	TArray<FacialRigMapping::FRigMapper> RigMappers;
 
 	/** An index map for each rig mapper's input - if the input curve names change between two calls, it will be rebuilt */
 	TArray<FIndexCache> IndexCache;

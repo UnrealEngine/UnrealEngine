@@ -197,8 +197,14 @@ bool URigMapperEditorSubsystem::ConvertCurveValuesToCsv(TArray<FString>& CurveNa
 
 	// todo: bOutputIntermediateCsvFiles
 	// const FString BaseFilePath = FPaths::GetBaseFilename(OutputFile.FilePath, false);;
-	
-	RigMapperProcessor.EvaluateFrames(CurveNames, CurveValuesPerFrame, CurveNames, CurveValuesPerFrame);
+	TArray<FName> CurveNamesConverted;
+	CurveNamesConverted.Reserve(CurveNames.Num());
+	for (const FString& Str : CurveNames)
+	{
+		CurveNamesConverted.Add(FName(*Str));
+	}
+
+	RigMapperProcessor.EvaluateFrames(CurveNamesConverted, CurveValuesPerFrame, CurveNamesConverted, CurveValuesPerFrame);
 
 	WriteCurveValuesToCsv(OutputFile, CurveNames, FrameTimes, CurveValuesPerFrame);
 	
@@ -221,6 +227,14 @@ bool URigMapperEditorSubsystem::ConvertCsv(const FFilePath& InputFile, const FFi
 
 bool URigMapperEditorSubsystem::ConvertCurveValuesToAnimSequence(TArray<FString>& CurveNames, const TArray<FFrameTime>& FrameTimes, FFrameValues& CurveValuesPerFrame, UAnimSequence* Target, const TArray<URigMapperDefinition*>& Definitions)
 {
+	TArray<FName> CurveNamesConverted;
+	CurveNamesConverted.Reserve(CurveNames.Num());
+	for (const FString& Str : CurveNames)
+	{
+		CurveNamesConverted.Add(FName(*Str));
+	}
+
+
 	FRigMapperProcessor RigMapperProcessor(Definitions);
 	if (!RigMapperProcessor.IsValid())
 	{
@@ -228,7 +242,7 @@ bool URigMapperEditorSubsystem::ConvertCurveValuesToAnimSequence(TArray<FString>
 		return false;
 	}
 	FFrameValues ConvertedCurveValuesPerFrame;
-	if (!RigMapperProcessor.EvaluateFrames(CurveNames, CurveValuesPerFrame, CurveNames, ConvertedCurveValuesPerFrame))
+	if (!RigMapperProcessor.EvaluateFrames(CurveNamesConverted, CurveValuesPerFrame, CurveNamesConverted, ConvertedCurveValuesPerFrame))
 	{
 		UE_LOG(LogRigMapperEditor, Error, TEXT("Rig Mapper Processor failed to evaluate frames"))
 		return false;
@@ -453,12 +467,19 @@ UMovieSceneControlRigParameterSection* URigMapperEditorSubsystem::ConvertAnimSeq
 
 bool URigMapperEditorSubsystem::ConvertCurveValuesToControlRigSection(TArray<FString>& CurveNames, const TArray<FFrameTime>& FrameTimes, FFrameValues& CurveValuesPerFrame, UMovieSceneControlRigParameterSection* Target, const TArray<URigMapperDefinition*>& Definitions)
 {
+	TArray<FName> CurveNamesConverted;
+	CurveNamesConverted.Reserve(CurveNames.Num());
+	for (const FString& Str : CurveNames)
+	{
+		CurveNamesConverted.Add(FName(*Str));
+	}
+
 	FRigMapperProcessor RigMapperProcessor(Definitions);
 	if (!RigMapperProcessor.IsValid())
 	{
 		return false;
 	}
-	RigMapperProcessor.EvaluateFrames(CurveNames, CurveValuesPerFrame, CurveNames, CurveValuesPerFrame);
+	RigMapperProcessor.EvaluateFrames(CurveNamesConverted, CurveValuesPerFrame, CurveNamesConverted, CurveValuesPerFrame);
 
 	return AddCurveValuesToControlRigSection(Target, CurveNames, FrameTimes, CurveValuesPerFrame);
 }

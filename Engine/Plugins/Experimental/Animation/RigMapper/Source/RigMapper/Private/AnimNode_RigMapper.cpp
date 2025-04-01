@@ -228,25 +228,25 @@ bool FAnimNode_RigMapper::InitializeRigMapping(USkeletalMesh* TargetMesh)
 	LoadedDefinitions = MoveTemp(DefinitionsToLoad);
 	
 	// Cache a map of curve indices to bulk get current curve values for the current pose
-	const TArray<FString>& InputNames = RigMapperProcessor.GetInputNames();
+	const TArray<FName>& InputNames = RigMapperProcessor.GetInputNames();
 	InputCurveMappings.Empty();
 	InputCurveMappings.Reserve(InputNames.Num());
 	for (int32 InputIndex = 0; InputIndex < InputNames.Num(); InputIndex++)
 	{
-		InputCurveMappings.Add(*InputNames[InputIndex], InputIndex);
+		InputCurveMappings.Add(InputNames[InputIndex], InputIndex);
 	}
 
 	// Cache a map of curve indices to bulk set the new curve values for the output pose
-	const TArray<FString>& OutputNames = RigMapperProcessor.GetOutputNames();
+	const TArray<FName>& OutputNames = RigMapperProcessor.GetOutputNames();
 	OutputCurveMappings.Empty();
 	OutputCurveMappings.Reserve(OutputNames.Num());
 	for (int32 OutputIndex = 0; OutputIndex < OutputNames.Num(); OutputIndex++)
 	{
-		const FString& CurveName = OutputNames[OutputIndex];
+		const FName& CurveName = OutputNames[OutputIndex];
 
 		// We need to cache the matching input curve index to allow lerping depending on the node's Alpha
 		int32 InputIndex = InputNames.Find(CurveName);
-		OutputCurveMappings.Add(*OutputNames[OutputIndex], OutputIndex, InputIndex);
+		OutputCurveMappings.Add(OutputNames[OutputIndex], OutputIndex, InputIndex);
 	}
 	
 	return true;

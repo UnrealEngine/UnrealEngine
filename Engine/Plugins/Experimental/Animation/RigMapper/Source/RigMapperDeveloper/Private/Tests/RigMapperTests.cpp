@@ -323,14 +323,14 @@ using FRigMapperIndexMap = TArray<int32>;
 
 FRigMapperIndexMap MakeIndexMap(const TSharedPtr<FacialRigMapping::FRigMapper>& InOutputRig, const TSharedPtr<FacialRigMapping::FRigMapper>& InInputRig)
 {
-	const TArray<FString> FromOutputs = InOutputRig->GetOutputNames();
-	const TArray<FString> ToInputs =  InInputRig->GetInputNames();
+	const TArray<FName> FromOutputs = InOutputRig->GetOutputNames();
+	const TArray<FName> ToInputs =  InInputRig->GetInputNames();
 
 	FRigMapperIndexMap IndexMapping;
 
 	IndexMapping.Reserve(ToInputs.Num());
 
-	for (const FString& Input : ToInputs)
+	for (const FName& Input : ToInputs)
 	{
 		IndexMapping.Add(FromOutputs.Find(Input));
 	}
@@ -395,12 +395,12 @@ void EvaluateRigMapping(const TMap<FString, double>& InInputs, const TArray<FRig
 		if (i == 0)
 		{
 
-			const TArray<FString>& InputNames = RigMapper->GetInputNames();
+			const TArray<FName>& InputNames = RigMapper->GetInputNames();
 			for (int32 n = 0; n < InputNames.Num(); n++)
 			{
-				if (InInputs.Find(*InputNames[n]))
+				if (const double* FoundInput = InInputs.Find(InputNames[n].ToString()); FoundInput != nullptr)
 				{
-					RigMapper->SetDirectValue(n, InInputs[*InputNames[n]]);
+					RigMapper->SetDirectValue(n, *FoundInput);
 				}
 			}
 		}
@@ -432,7 +432,11 @@ void EvaluateRigMapping(const TMap<FString, double>& InInputs, const TArray<FRig
 	// Set outputs from last rig mapper's output values 
 	if (!InOutRigMappers.IsEmpty())
 	{
-		OutOutputs = InOutRigMappers.Last()->GetOutputValues();
+		OutOutputs.Empty();
+		for (const TPair<FName, double> OutputPair : InOutRigMappers.Last()->GetOutputValues())
+		{
+			OutOutputs.Add(OutputPair.Key.ToString(), OutputPair.Value);
+		}
 	}
 }
 
@@ -561,7 +565,7 @@ bool FRigMapperProcessorTest::RunTest(const FString& InParameters)
 	}
 
 	// set up some sample inputs
-	TArray<FString> InputNames;
+	TArray<FName> InputNames;
 	InputNames.Add(TEXT("InputVal1"));
 	InputNames.Add(TEXT("InputVal2"));
 	InputNames.Add(TEXT("InputVal3"));
@@ -582,7 +586,7 @@ bool FRigMapperProcessorTest::RunTest(const FString& InParameters)
 		UE_LOG(LogRigMapperTest, Error, TEXT("RigMapperProcessor failed to evaluate input values"));
 		return false;
 	}
-	const TArray<FString>& OutputNames = Processor.GetOutputNames();
+	const TArray<FName>& OutputNames = Processor.GetOutputNames();
 
 	// check that the outputs are correct
 
@@ -619,7 +623,7 @@ bool FRigMapperProcessorTest::RunTest(const FString& InParameters)
 	//		OutputVal10 = TestMultFeature3 = 0.096
 	//		OutputVal11 = TestSDKFeature3 = 0.35
 
-	int32 OutputIndex = OutputNames.Find(FString(TEXT("OutputVal9")));
+	int32 OutputIndex = OutputNames.Find(FName(TEXT("OutputVal9")));
 	if (!OutputValues.IsValidIndex(OutputIndex))
 	{
 		UE_LOG(LogRigMapperTest, Error, TEXT("Invalid index for Output Value 9 (TestWSFeature3): %d"), OutputIndex);
@@ -636,7 +640,7 @@ bool FRigMapperProcessorTest::RunTest(const FString& InParameters)
 		return false;
 	}
 
-	OutputIndex = OutputNames.Find(FString(TEXT("OutputVal10")));
+	OutputIndex = OutputNames.Find(FName(TEXT("OutputVal10")));
 	if (!OutputValues.IsValidIndex(OutputIndex))
 	{
 		UE_LOG(LogRigMapperTest, Error, TEXT("Invalid index for Output Value 10 (TestMultFeature3): %d"), OutputIndex);
@@ -653,7 +657,7 @@ bool FRigMapperProcessorTest::RunTest(const FString& InParameters)
 		return false;
 	}
 
-	OutputIndex = OutputNames.Find(FString(TEXT("OutputVal11")));
+	OutputIndex = OutputNames.Find(FName(TEXT("OutputVal11")));
 	if (!OutputValues.IsValidIndex(OutputIndex))
 	{
 		UE_LOG(LogRigMapperTest, Error, TEXT("Invalid index for Output Value 11 (TestSdkFeature3): %d"), OutputIndex);

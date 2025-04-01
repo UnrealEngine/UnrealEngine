@@ -11,136 +11,206 @@ class URigMapperDefinition;
 
 namespace FacialRigMapping
 {
-	class FEvalNode;
-	using EvalPtr = TSharedPtr<FEvalNode>;
+	class FNodePtr;
+
+	class FInputNode;
+	class FEvalNodeWeightedSum;
+	class FEvalNodePiecewiseLinear;
+	class FEvalNodeMultiply;
+
+	struct FNodeCollection
+	{
+		TArray<FInputNode> InputNodes;
+		TArray<FEvalNodeWeightedSum> WeightedSumNodes;
+		TArray<FEvalNodePiecewiseLinear> PiecewiseLinearNodes;
+		TArray<FEvalNodeMultiply> MultiplyNodes;
+	};
+
+	enum class ENodeType : uint8
+	{
+		None,
+		Input,
+		WeightedSum,
+		PiecewiseLinear,
+		Multiply
+	};
 
 	/**
-	 * 
+	 * Lighweight pointer/proxy to a node in the FNodeCollection.
+	 */
+	class FNodePtr
+	{
+	public:
+		FNodePtr() = default;
+		FNodePtr(ENodeType InNodeType, int32 InDataIndex);
+
+		bool TryGetValue(const FNodeCollection& NodeCollection, double& OutValue) const;
+		double GetValue(const FNodeCollection& NodeCollection) const;
+		void SetDirect(FNodeCollection& NodeCollection, double Value);
+		void Reset(FNodeCollection& NodeCollection);
+
+		bool IsValid() const
+		{
+			return NodeType != ENodeType::None;
+		}
+
+		bool IsInitialized(const FNodeCollection& NodeCollection) const;
+
+		friend bool operator==(const FNodePtr& Lhs, const FNodePtr& Rhs)
+		{
+			return Lhs.DataIndex == Rhs.DataIndex && Lhs.NodeType == Rhs.NodeType;
+		}
+
+		friend uint32 GetTypeHash(const FNodePtr& Node)
+		{
+			return HashCombineFast(GetTypeHash(Node.DataIndex), GetTypeHash(Node.NodeType));
+		}
+
+	private:
+		int32 DataIndex = INDEX_NONE;
+		ENodeType NodeType = ENodeType::None;
+	};
+
+	/**
+	 * Rig Mapper node representation loaded from URigMapperDefinition
 	 */
 	class RIGMAPPER_API FRigMapper
 	{
 	public:
 		bool LoadDefinition(const URigMapperDefinition* Definition);
 		bool SetDirectValue(int32 Index, double Value);
-		bool SetDirectValue(const FString& InputName, double Value);
+		bool SetDirectValue(const FName& InputName, double Value);
 		void Reset();
 		bool IsValid() const;
 
-		TMap<FString,double> GetOutputValues(bool bSkipUnset = false) const;
-		const TArray<FString>& GetOutputNames() const;
+		TMap<FName,double> GetOutputValues(bool bSkipUnset = false) const;
+		const TArray<FName>& GetOutputNames() const;
 		void GetOutputValuesInOrder(TArray<double>& OutValues) const;
 		void GetOptionalOutputValuesInOrder(TArray<TOptional<double>>& OutValues) const;
 		void GetOptionalFloatOutputValuesInOrder(TArray<TOptional<float>>& OutValues) const;
-		
-		void SetDirty() const;
 
-		const TArray<FString>& GetInputNames() const;
+		void SetDirty();
+
+		const TArray<FName>& GetInputNames() const;
 
 	private:
-		TMap<FString, EvalPtr> Nodes;
-		
-		TArray<EvalPtr> OutputNodes;
-		TArray<FString> OutputNames;
-		
-		TArray<EvalPtr> InputNodes;
-		TArray<FString> InputNames;
+		TMap<FName, FNodePtr> Nodes;
+		FNodeCollection NodeCollection;
+
+		TArray<FNodePtr> OutputNodes;
+		TArray<FName> OutputNames;
+
+		TArray<FNodePtr> InputNodes;
+		TArray<FName> InputNames;
 	};
 
-	/**
-	 *
-	 */
-	class FEvalNode
+
+	class FInputNode
 	{
 	public:
-		explicit FEvalNode(const FString& InName);
-		virtual ~FEvalNode(){}
-	
-		double GetValue() const;
-		bool TryGetValue(double &OutValue) const;
-		void SetDirect(double Value);
-		void Reset();
-
-		virtual void Initialize(const TMap<FString, EvalPtr>& Nodes) {}
+		bool TryGetValue(const FNodeCollection& NodeCollection, double& OutValue) const
+		{
+			if (CachedValue.IsSet())
+			{
+				OutValue = CachedValue.GetValue();
+				return true;
+			}
+			return false;
+		}
 		
-		bool IsInitialized() const;
+		void SetDirect(double Value)
+		{
+			CachedValue = Value;
+		}
+		
+		void Reset()
+		{
+			CachedValue.Reset();
+		}
 
 	protected:
-		bool bInitialized = false;
-		
-	private:
-		virtual bool Evaluate(double &OutValue) const { return false; }
-
-		FString Name;
 		mutable TOptional<double> CachedValue;
 	};
-
-	/**
-	 *
-	 */
-	class FEvalInputNode : public FEvalNode
+	
+	template<typename DerivedNode>
+	class TEvalNode
 	{
 	public:
-		explicit FEvalInputNode(const FString& InName) : FEvalNode(InName) {}
-		
-		virtual void Initialize(const TMap<FString, EvalPtr>& Nodes) override { bInitialized = true; }
+		bool TryGetValue(const FNodeCollection& NodeCollection, double& OutValue) const
+		{
+			if (bInitialized)
+			{
+				if (!CachedValue.IsSet())
+				{
+					double Value;
+					if (static_cast<const DerivedNode*>(this)->Evaluate(NodeCollection, Value))
+					{
+						CachedValue = Value;
+						OutValue = Value;
+						return true;
+					}
+				}
+				else
+				{
+					OutValue = CachedValue.GetValue();
+					return true;
+				}
+			}
+			return false;
+		}
+
+		bool IsInitialized() const
+		{
+			return bInitialized;
+		}
+
+		void SetDirect(double Value)
+		{
+			CachedValue = Value;
+		}
+
+		void Reset()
+		{
+			CachedValue.Reset();
+		}
+
+	protected:
+		mutable TOptional<double> CachedValue;
+		bool bInitialized = false;
 	};
 
-	/**
-	 * 
-	 */
-	class FEvalNodeWeightedSum : public FEvalNode
+	class FEvalNodeWeightedSum : public TEvalNode<FEvalNodeWeightedSum>
 	{
 	public:
-		FEvalNodeWeightedSum(const FRigMapperWsFeature& FeatureDefinition);
+		void Initialize(const FRigMapperWsFeature& FeatureDefinition, const TMap<FName, FNodePtr>& Nodes);
+		bool Evaluate(const FNodeCollection& NodeCollection, double& OutValue) const;
 
 	private:
-		virtual bool Evaluate(double &OutValue) const override;
-
-		virtual void Initialize(const TMap<FString, EvalPtr>& Nodes) override;
-
-		TMap<FString, double> WeightedLinkedInputNames;
-	
-		TMap<EvalPtr, double> WeightedLinkedInputs;
-
+		TArray<TPair<FNodePtr, double>> WeightedLinkedInputs;
 		TRange<double> Range;
 	};
 
-	/**
-	 *
-	 */
-	class FEvalNodePiecewiseLinear :public FEvalNode
+	class FEvalNodePiecewiseLinear : public TEvalNode<FEvalNodePiecewiseLinear>
 	{
 	public:
-		FEvalNodePiecewiseLinear(const FRigMapperSdkFeature& FeatureDefinition);
+		void Initialize(const FRigMapperSdkFeature& FeatureDefinition, const TMap<FName, FNodePtr>& Nodes);
+		bool Evaluate(const FNodeCollection& NodeCollection, double& OutValue) const;
 
-	public:
-		static bool Evaluate_Static(const double InputValue, const TArray<TPair<double,double>>& Keys, double &OutValue);
-		
-	private:
-		virtual bool Evaluate(double &OutValue) const override;
-		
-		virtual void Initialize(const TMap<FString, EvalPtr>& Nodes) override;
+		static bool Evaluate_Static(const double InputValue, TConstArrayView<TPair<double, double>> Keys, double& OutValue);
 
 	private:
-		FString LinkedInputName;
-		EvalPtr LinkedInput;
-		TArray<TPair<double,double>> Keys;
+		FNodePtr LinkedInput;
+		// 95% only have 2 elements in this array.
+		TArray<TPair<double, double>, TInlineAllocator<2>> Keys;
 	};
 
-	/**
-	 * 
-	 */
-	class FEvalNodeMultiply : public FEvalNode
+	class FEvalNodeMultiply : public TEvalNode<FEvalNodeMultiply>
 	{
 	public:
-		explicit FEvalNodeMultiply(const FRigMapperMultiplyFeature& FeatureDefinition);
+		void Initialize(const FRigMapperMultiplyFeature& FeatureDefinition, const TMap<FName, FNodePtr>& Nodes);
+		bool Evaluate(const FNodeCollection& NodeCollection, double& OutValue) const;
 
 	private:
-		virtual bool Evaluate(double &OutValue) const override;
-
-		virtual void Initialize(const TMap<FString, EvalPtr>& Nodes) override;
-
-		TArray<FString> LinkedInputNames;
-		TArray<EvalPtr> LinkedInputs;
+		TArray<FNodePtr, TInlineAllocator<2>> LinkedInputs;
 	};
 }
