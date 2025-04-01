@@ -1390,6 +1390,7 @@ TArray<int32> UAvaRundown::StopPages(const TArray<int32>& InPageIds, EAvaRundown
 
 TArray<int32> UAvaRundown::StopPages(const TArray<int32>& InPageIds, EAvaRundownPageStopOptions InOptions, bool bInPreview, const FName& InPreviewChannelName)
 {
+	const bool bForceNoTransition = EnumHasAnyFlags(InOptions, EAvaRundownPageStopOptions::ForceNoTransition);
 	TArray<int32> StoppedPageIds;
 	StoppedPageIds.Reserve(InPageIds.Num());
 
@@ -1404,24 +1405,25 @@ TArray<int32> UAvaRundown::StopPages(const TArray<int32>& InPageIds, EAvaRundown
 			continue;
 		}
 
-		if (SelectedPage.HasTransitionLogic(this))
+		// Force stop all transitions for the selected page (if any).
+		if (bForceNoTransition)
 		{
-			if (!EnumHasAnyFlags(InOptions, EAvaRundownPageStopOptions::ForceNoTransition))
-			{
-				if (StopPageWithTransition(TransitionBuilder, SelectedPage, bInPreview, InPreviewChannelName))
-				{
-					StoppedPageIds.Add(PageId);
-				}
-				continue;
-			}
-
-			// Force stop all page transitions for the given page, then stop the page without TL.
 			StopPageTransitionsForPage(SelectedPage, bInPreview, InPreviewChannelName);
 		}
 
-		if (StopPageNoTransition(SelectedPage, bInPreview, InPreviewChannelName))
+		if (SelectedPage.HasTransitionLogic(this) && !bForceNoTransition)
 		{
-			StoppedPageIds.Add(PageId);
+			if (StopPageWithTransition(TransitionBuilder, SelectedPage, bInPreview, InPreviewChannelName))
+			{
+				StoppedPageIds.Add(PageId);
+			}
+		}
+		else
+		{
+			if (StopPageNoTransition(SelectedPage, bInPreview, InPreviewChannelName))
+			{
+				StoppedPageIds.Add(PageId);
+			}
 		}
 	}
 	return StoppedPageIds;
@@ -2570,19 +2572,35 @@ bool UAvaRundown::CanStartTransitionForPage(const FAvaRundownPage& InPage, bool 
 	return true;
 }
 
-void UAvaRundown::StopPageTransitionsForPage(const FAvaRundownPage& InPage, bool bInIsPreview, const FName& InPreviewChannelName)
+int32 UAvaRundown::StopPageTransitionsForPage(const FAvaRundownPage& InPage, bool bInIsPreview, const FName& InPreviewChannelName)
+{
+	// Implementation note: there can only be one transition at the moment and all playing pages are part of it.
+	// This is why this function is equivalent to stopping the transitions in a given channel.
+	// Keeping the function around for future evolution of the system.
+	const FName ChannelName = bInIsPreview ? InPreviewChannelName : InPage.GetChannelName();
+	return StopPageTransitionsForChannel(ChannelName);
+}
+
+int32 UAvaRundown::StopPageTransitionsForChannel(const FName InChannelName)
+{
+	return StopPageTransitionsByPredicate([InChannelName](UAvaRundownPageTransition* InTransition)
+	{
+		return InTransition->GetChannelName() == InChannelName;
+	});
+}
+
+int32 UAvaRundown::StopPageTransitionsByPredicate(TFunctionRef<bool(UAvaRundownPageTransition*)> InPredicate)
 {
 	TArray<UAvaRundownPageTransition*> TransitionsToStop;
 	TransitionsToStop.Reserve(PageTransitions.Num());
 
 	// Note: we build a separate list because stopping the transitions should
 	// lead to the transitions being removed from PageTransitions (through the events).
-	const FName ChannelName = bInIsPreview ? InPreviewChannelName : InPage.GetChannelName();
 	for (UAvaRundownPageTransition* PageTransition : PageTransitions)
 	{
-		if (PageTransition && PageTransition->GetChannelName() == ChannelName)
+		if (PageTransition && InPredicate(PageTransition))
 		{
-			TransitionsToStop.Add(PageTransition);	
+			TransitionsToStop.Add(PageTransition);
 		}
 	}
 
@@ -2598,6 +2616,8 @@ void UAvaRundown::StopPageTransitionsForPage(const FAvaRundownPage& InPage, bool
 			PageTransitions.Remove(Transition);
 		}
 	}
+
+	return TransitionsToStop.Num();
 }
 
 UAvaRundownPagePlayer* UAvaRundown::FindPlayerForProgramPage(int32 InPageId) const

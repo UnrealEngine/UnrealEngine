@@ -217,47 +217,10 @@ private:
 	{
 		TMap<FGuid, FPlaybackInstanceInfo> InstanceByIds;
 
-		/*
-		 * Return a relevance factor for status reporting, based on what we would like to see in the page status.
-		 */
-		static int GetStatusRelevance(EAvaPlaybackStatus InPlaybackStatus)
-		{
-			switch (InPlaybackStatus)
-			{
-			case EAvaPlaybackStatus::Unknown: return 0;
-			case EAvaPlaybackStatus::Missing: return 1;
-			case EAvaPlaybackStatus::Syncing: return 2;
-			case EAvaPlaybackStatus::Available: return 3;
-			case EAvaPlaybackStatus::Loading: return 4;
-			case EAvaPlaybackStatus::Loaded: return 5;
-			case EAvaPlaybackStatus::Starting: return 6;
-			case EAvaPlaybackStatus::Started: return 7;
-			case EAvaPlaybackStatus::Unloading: return 3;
-			case EAvaPlaybackStatus::Error: return 1;
-			default: return 0;
-			}
-		}
-		
 		TOptional<EAvaPlaybackStatus> GetInstanceStatus(const FGuid& InInstanceId) const
 		{
-			// If the request is for a specific instance, check if we have it.
-			if (InInstanceId.IsValid())
-			{
-				const FPlaybackInstanceInfo* Instance = InstanceByIds.Find(InInstanceId);
-				return Instance ? TOptional(Instance->Status) : TOptional<EAvaPlaybackStatus>();
-			}
-			
-			// If the instanceId is not specified, return the most relevant status we have already received.
-			// Todo: investigate why this happens and if there is better way to handle this (like better request handling).
-			TOptional<EAvaPlaybackStatus> MostRelevantStatus;
-			for (const TPair<FGuid, FPlaybackInstanceInfo>& PlaybackInfo :  InstanceByIds)
-			{
-				if (!MostRelevantStatus.IsSet() || GetStatusRelevance(PlaybackInfo.Value.Status) > GetStatusRelevance(MostRelevantStatus.GetValue()))
-				{
-					MostRelevantStatus = PlaybackInfo.Value.Status;
-				}
-			}
-			return MostRelevantStatus;
+			const FPlaybackInstanceInfo* Instance = InstanceByIds.Find(InInstanceId);
+			return Instance ? TOptional(Instance->Status) : TOptional<EAvaPlaybackStatus>();
 		}
 
 		const FPlaybackInstanceInfo* GetInstanceInfo(const FGuid& InInstanceId) const
@@ -267,12 +230,8 @@ private:
 
 		FPlaybackInstanceInfo* GetOrAddInstanceInfo(const FGuid& InInstanceId)
 		{
-			if (InInstanceId.IsValid())
-			{
-				FPlaybackInstanceInfo* Instance = InstanceByIds.Find(InInstanceId);
-				return Instance ? Instance : &InstanceByIds.Emplace(InInstanceId);
-			}
-			return nullptr;
+			FPlaybackInstanceInfo* Instance = InstanceByIds.Find(InInstanceId);
+			return Instance ? Instance : &InstanceByIds.Emplace(InInstanceId);
 		}
 		
 		void SetInstanceStatus(const FGuid& InInstanceId, EAvaPlaybackStatus InStatus)

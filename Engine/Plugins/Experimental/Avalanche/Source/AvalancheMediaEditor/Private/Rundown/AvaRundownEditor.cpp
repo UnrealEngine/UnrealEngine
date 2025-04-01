@@ -1466,6 +1466,40 @@ void FAvaRundownEditor::TakeToProgramCommand(const TArray<FString>& InArgs)
 	}
 }
 
+void FAvaRundownEditor::StopPageTransitionCommand(const TArray<FString>& InArgs)
+{
+	UAvaRundown* Rundown = AvaRundown.Get();
+	if (!Rundown)
+	{
+		UE_LOG(LogAvaRundown, Error, TEXT("No valid rundown available."));
+		return;
+	}
+
+	const UAvaBroadcast& Broadcast = UAvaBroadcast::Get();
+	TArray<FString> ChannelNames;
+	ChannelNames.Reserve(Broadcast.GetChannelNameCount());
+	for (int32 ChannelIndex = 0; ChannelIndex < Broadcast.GetChannelNameCount(); ++ChannelIndex)
+	{
+		ChannelNames.Add(Broadcast.GetChannelName(ChannelIndex).ToString());
+	}
+	
+	// Arguments have to be channel names, but we support partial name match.
+	for (const FString& Argument : InArgs)
+	{
+		for (const FString& ChannelName : ChannelNames)
+		{
+			if (ChannelName == Argument || ChannelName.Contains(Argument))
+			{
+				const int32 NumTransitionsStopped = Rundown->StopPageTransitionsForChannel(FName(*ChannelName)); 
+				if (NumTransitionsStopped > 0)
+				{
+					UE_LOG(LogAvaRundown, Log, TEXT("Stopped %d transition(s) on channel %s."), NumTransitionsStopped, *ChannelName);
+				}
+			}
+		}
+	}
+}
+
 void FAvaRundownEditor::StartChannelCommand(const TArray<FString>& InArgs)
 {
 	UAvaBroadcast& Broadcast = UAvaBroadcast::Get();
@@ -1559,6 +1593,10 @@ TArray<int32> FAvaRundownEditor::ArgumentsToPageIds(const TArray<FString>& InArg
 				PageIds.Append(Rundown->GetPlayingPageIds());
 			}
 		}
+		else if (Arg == TEXT("selected")) // selected pages for the current list (in focus)
+		{
+			PageIds.Append(GetSelectedPagesOnFocusedWidget());
+		}
 		else if (UAvaBroadcast::Get().GetChannelIndex(FName(Arg)) != INDEX_NONE)
 		{
 			// Any playing pages on the specified channel.
@@ -1597,6 +1635,7 @@ const FAvaRundownEditor::FBindableMacroCommands& FAvaRundownEditor::GetBindableM
 		BindableMacroCommands.Add(GetName(EAvaRundownEditorMacroCommand::PreviewNext), [this](const TArray<FString>& InArgs){PlayNextPageCommand(InArgs, /*bInPreview*/ true);});
 		BindableMacroCommands.Add(GetName(EAvaRundownEditorMacroCommand::ContinuePreview), [this](const TArray<FString>& InArgs){ContinuePageCommand(InArgs, /*bInPreview*/ true);});
 		BindableMacroCommands.Add(GetName(EAvaRundownEditorMacroCommand::TakeToProgram), [this](const TArray<FString>& InArgs){TakeToProgramCommand(InArgs);});
+		BindableMacroCommands.Add(GetName(EAvaRundownEditorMacroCommand::StopPageTransition), [this](const TArray<FString>& InArgs){StopPageTransitionCommand(InArgs);});
 		BindableMacroCommands.Add(GetName(EAvaRundownEditorMacroCommand::StartChannel), [this](const TArray<FString>& InArgs){StartChannelCommand(InArgs);});
 		BindableMacroCommands.Add(GetName(EAvaRundownEditorMacroCommand::StopChannel), [this](const TArray<FString>& InArgs){StopChannelCommand(InArgs);});
 	}

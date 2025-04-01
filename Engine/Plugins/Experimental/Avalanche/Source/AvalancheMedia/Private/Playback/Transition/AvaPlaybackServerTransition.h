@@ -105,4 +105,10 @@ protected:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UAvaPlayableTransition> PlayableTransition;
+
+	/** Re-entry guard for stop() function. */
+	bool bIsStopping = false;
+
+	/** Indicate if the "finish" event has been sent. There is 2 possible paths to send the finish event but we only want to send once. */
+	bool bIsFinishedSent = false;
 };

@@ -100,8 +100,18 @@ public:
 		
 	virtual FString GetReferencerName() const override { return TEXT("FServerPlaybackInstanceTransitions"); }
 	//~ End FGCObject
-
+	
+	/** Map Key: TransitionId. */
 	TMap<FGuid, TObjectPtr<UAvaPlaybackServerTransition>> Transitions;
+
+	/** Transitions marked for stop and discard. */
+	TSet<FGuid> MarkedForStopAndDiscard;
+
+	UAvaPlaybackServerTransition* FindTransition(const FGuid& InTransitionId) const
+	{
+		const TObjectPtr<UAvaPlaybackServerTransition>* FoundTransition = Transitions.Find(InTransitionId);
+		return FoundTransition ? (*FoundTransition).Get() : nullptr;
+	}
 };
 
 FAvaPlaybackServer::FAvaPlaybackServer()
@@ -720,21 +730,17 @@ void FAvaPlaybackServer::HandlePlayableTransitionStartRequest(const FAvaPlayback
 
 void FAvaPlaybackServer::HandlePlayableTransitionStopRequest(const FAvaPlaybackTransitionStopRequest& InMessage, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& InContext)
 {
-	check(PlaybackInstanceTransitions);
-	
-	if (const TObjectPtr<UAvaPlaybackServerTransition>* FoundTransition = PlaybackInstanceTransitions->Transitions.Find(InMessage.TransitionId))
+	if (!PlaybackInstanceTransitions)
 	{
-		if (*FoundTransition)
-		{
-			(*FoundTransition)->Stop();
-			
-			// That should have removed the transition from the list.
-			if (PlaybackInstanceTransitions->Transitions.Contains(InMessage.TransitionId))
-			{
-				UE_LOG(LogAvaPlaybackServer, Error,
-					TEXT("Stopping Transition \"%s\" didn't remove it from the active list."), *InMessage.TransitionId.ToString());
-			}
-		}
+		UE_LOG(LogAvaPlaybackServer, Error, 
+			TEXT("Stopping Transition \"%s\" failed because transition collection is not available."), *InMessage.TransitionId.ToString());
+		// todo: should reply with an error message to client. (need a request id)
+		return;
+	}
+	
+	if (PlaybackInstanceTransitions->Transitions.Contains(InMessage.TransitionId))
+	{
+		PlaybackInstanceTransitions->MarkedForStopAndDiscard.Add(InMessage.TransitionId);
 	}
 	else
 	{
@@ -863,10 +869,29 @@ void FAvaPlaybackServer::Tick()
 	// Execute the pending commands in batch for this tick.
 	ExecutePendingPlaybackCommands(CurrentTimeUtc);
 
-	// Try to resolve the instance for loaded transitions.
-	for (const TPair<FGuid, TObjectPtr<UAvaPlaybackServerTransition>>& Transition : PlaybackInstanceTransitions->Transitions)
+	if (PlaybackInstanceTransitions)
 	{
-		Transition.Value->TryResolveInstances(*this);
+		for (const FGuid& TransitionId : PlaybackInstanceTransitions->MarkedForStopAndDiscard)
+		{
+			if (UAvaPlaybackServerTransition* Transition = PlaybackInstanceTransitions->FindTransition(TransitionId))
+			{
+				Transition->Stop();	// Should remove from active list.
+
+				if (PlaybackInstanceTransitions->Transitions.Contains(TransitionId))
+				{
+					UE_LOG(LogAvaPlaybackServer, Error, TEXT("Playback Transition %s is still in the list after being stopped."), *TransitionId.ToString());
+					PlaybackInstanceTransitions->Transitions.Remove(TransitionId);	// Remove anyway.
+				}
+			}
+		}
+		
+		PlaybackInstanceTransitions->MarkedForStopAndDiscard.Reset();
+
+		// Try to resolve the instance for loaded transitions.
+		for (const TPair<FGuid, TObjectPtr<UAvaPlaybackServerTransition>>& Transition : PlaybackInstanceTransitions->Transitions)
+		{
+			Transition.Value->TryResolveInstances(*this);
+		}
 	}
 	
 	// TODO:
@@ -1497,6 +1522,9 @@ void FAvaPlaybackServer::UnloadPlayback(const FMessageAddress& InReplyToAddress,
 				{
 					if (Transition.Value && Transition.Value->ContainsInstance(InInstanceId))
 					{
+						// Force Take out should also force stop the transition.
+						PlaybackInstanceTransitions->MarkedForStopAndDiscard.Add(Transition.Value->GetTransitionId());
+						
 						UE_LOG(LogAvaPlaybackServer, Error, TEXT("%s Unloading instance \"%s\" (id:%s) while it is part of transition %s."),
 							*UE::AvaPlayback::Utils::GetBriefFrameInfo(), *Instance->GetSourcePath().GetAssetName(), *InInstanceId.ToString(), *Transition.Value->GetTransitionId().ToString());
 					}
@@ -1684,6 +1712,12 @@ void FAvaPlaybackServer::SendAllPlaybackStatusesForChannelAndAssetPath(const FMe
 	for (TPair<EAvaPlaybackStatus, TArray<FPlaybackInstanceReference>>& StatusEntry :  InstancesPerStatus)
 	{
 		SendPlaybackStatuses(InSendTo, InChannelName, StatusEntry.Value, StatusEntry.Key);
+	}
+
+	// In the case there is no playing instances, return the status of the unloaded asset as playback status.
+	if (InstancesPerStatus.IsEmpty())
+	{
+		SendPlaybackStatus(InSendTo, FGuid(), InChannelName, InAssetPath, GetUnloadedPlaybackStatus(InAssetPath));
 	}
 }
 

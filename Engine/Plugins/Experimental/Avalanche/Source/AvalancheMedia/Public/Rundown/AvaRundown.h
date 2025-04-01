@@ -776,9 +776,25 @@ public:
 	UAvaRundownPageTransition* GetPageTransition(const FGuid& InTransitionId) const;
 
 	bool CanStartTransitionForPage(const FAvaRundownPage& InPage, bool bInIsPreview, const FName& InPreviewChannelName, FString* OutFailureReason) const;
+	
+	/**
+	 * Stop transitions involving the given page playing in the specified channel.
+	 * @return number of transitions stopped.
+	 */
+	int32 StopPageTransitionsForPage(const FAvaRundownPage& InPage, bool bInIsPreview, const FName& InPreviewChannelName);
 
-	void StopPageTransitionsForPage(const FAvaRundownPage& InPage, bool bInIsPreview, const FName& InPreviewChannelName);
+	/**
+	 * Stop all current transitions in the specified channel.
+	 * @return number of transitions stopped.
+	 */
+	int32 StopPageTransitionsForChannel(const FName InChannelName);
 
+	/**
+	 * Stop transitions that return true for the given predicate.
+	 * @return number of transitions stopped.
+	 */
+	int32 StopPageTransitionsByPredicate(TFunctionRef<bool(UAvaRundownPageTransition*)> InPredicate);
+	
 	const TArray<TObjectPtr<UAvaRundownPagePlayer>>& GetPagePlayers() const { return PagePlayers; }
 	
 	UAvaRundownPagePlayer* FindPlayerForProgramPage(int32 InPageId) const;

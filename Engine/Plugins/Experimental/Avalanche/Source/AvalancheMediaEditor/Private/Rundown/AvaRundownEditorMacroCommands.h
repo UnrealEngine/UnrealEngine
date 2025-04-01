@@ -23,6 +23,7 @@ enum class EAvaRundownEditorMacroCommand : uint8
 	PreviewNext,
 	ContinuePreview,
 	TakeToProgram,
+	StopPageTransition,
 	StartChannel,
 	StopChannel
 };
