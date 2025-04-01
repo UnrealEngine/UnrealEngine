@@ -80,7 +80,7 @@ namespace UE::MetaHuman
 			TC_Normalmap,
 			TC_Normalmap,
 
-			TC_Default		// Cavity
+			TC_Masks		// Cavity
 		};
 
 		static constexpr TextureGroup TextureTypeToTextureGroup[] =
