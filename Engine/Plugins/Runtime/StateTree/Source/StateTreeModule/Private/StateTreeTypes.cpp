@@ -98,6 +98,23 @@ FStateTreeStateHandle FStateTreeStateHandle::FromCompletionStatus(const EStateTr
 	return {};
 }
 
+FString FStateTreeStateHandle::Describe() const
+{
+	switch (Index)
+	{
+	case InvalidIndex:
+		return TEXT("Invalid");
+	case SucceededIndex:
+		return TEXT("Succeeded");
+	case FailedIndex:
+		return TEXT("Failed");
+	case StoppedIndex:
+		return TEXT("Stopped");
+	default:
+		return FString::Printf(TEXT("%d"), Index);
+	}
+}
+
 bool FStateTreeStateLink::Serialize(FStructuredArchive::FSlot Slot)
 {
 	Slot.GetUnderlyingArchive().UsingCustomVersion(FStateTreeCustomVersion::GUID);
@@ -118,7 +135,40 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		}
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
-#endif // WITH_EDITORONLY_DAT
+#endif // WITH_EDITORONLY_DATA
+}
+
+FString FStateTreeDataHandle::Describe() const
+{
+	switch (Source)
+	{
+	case EStateTreeDataSourceType::None:
+		return TEXT("None");
+	case EStateTreeDataSourceType::GlobalInstanceData:
+		return FString::Printf(TEXT("Global[%d]"), Index);
+	case EStateTreeDataSourceType::GlobalInstanceDataObject:
+		return FString::Printf(TEXT("GlobalO[%d]"), Index);
+	case EStateTreeDataSourceType::ActiveInstanceData:
+		return FString::Printf(TEXT("Active[%d]"), Index);
+	case EStateTreeDataSourceType::ActiveInstanceDataObject:
+		return FString::Printf(TEXT("ActiveO[%d]"), Index);
+	case EStateTreeDataSourceType::SharedInstanceData:
+		return FString::Printf(TEXT("Shared[%d]"), Index);
+	case EStateTreeDataSourceType::SharedInstanceDataObject:
+		return FString::Printf(TEXT("SharedO[%d]"), Index);
+	case EStateTreeDataSourceType::ContextData:
+		return FString::Printf(TEXT("Context[%d]"), Index);
+	case EStateTreeDataSourceType::GlobalParameterData:
+		return TEXT("GlobalParam");
+	case EStateTreeDataSourceType::ExternalGlobalParameterData:
+		return TEXT("ExternalGlobalParam");
+	case EStateTreeDataSourceType::SubtreeParameterData:
+		return FString::Printf(TEXT("SubtreeParam[%d]"), Index);
+	case EStateTreeDataSourceType::StateParameterData:
+		return FString::Printf(TEXT("LinkedParam[%d]"), Index);
+	default:
+		return TEXT("---");
+	}
 }
 
 bool FCompactEventDesc::DoesEventMatchDesc(const FStateTreeEvent& Event) const

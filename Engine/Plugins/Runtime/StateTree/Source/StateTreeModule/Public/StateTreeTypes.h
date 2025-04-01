@@ -259,17 +259,7 @@ struct STATETREEMODULE_API FStateTreeStateHandle
 	bool operator==(const FStateTreeStateHandle& RHS) const { return Index == RHS.Index; }
 	bool operator!=(const FStateTreeStateHandle& RHS) const { return Index != RHS.Index; }
 
-	FString Describe() const
-	{
-		switch (Index)
-		{
-		case InvalidIndex:		return TEXT("Invalid");
-		case SucceededIndex:	return TEXT("Succeeded");
-		case FailedIndex: 		return TEXT("Failed");
-		case StoppedIndex: 		return TEXT("Stopped");
-		default: 				return FString::Printf(TEXT("%d"), Index);
-		}
-	}
+	FString Describe() const;
 
 	UPROPERTY()
 	uint16 Index = InvalidIndex;
@@ -363,9 +353,9 @@ struct STATETREEMODULE_API FStateTreeDataHandle
 		Hash = HashCombineFast(Hash, GetTypeHash(Handle.StateHandle));
 		return Hash;
 	}
-	
+
 	FStateTreeDataHandle() = default;
-	
+
 	explicit FStateTreeDataHandle(const EStateTreeDataSourceType InSource, const uint16 InIndex, const FStateTreeStateHandle InStateHandle = FStateTreeStateHandle::Invalid)
 		: Source(InSource)
 		, Index(InIndex)
@@ -408,7 +398,7 @@ struct STATETREEMODULE_API FStateTreeDataHandle
 	{
 		return Source == RHS.Source && Index == RHS.Index && StateHandle == RHS.StateHandle;
 	}
-	
+
 	bool operator!=(const FStateTreeDataHandle& RHS) const
 	{
 		return !(*this == RHS);
@@ -435,7 +425,7 @@ struct STATETREEMODULE_API FStateTreeDataHandle
 			|| Source == EStateTreeDataSourceType::ActiveInstanceDataObject
 			|| Source == EStateTreeDataSourceType::SharedInstanceDataObject;
 	}
-	
+
 	FStateTreeDataHandle ToObjectSource() const
 	{
 		switch (Source)
@@ -450,41 +440,9 @@ struct STATETREEMODULE_API FStateTreeDataHandle
 			return *this;
 		}
 	}
-	
-	FString Describe() const
-	{
 
-		switch (Source)
-		{
-		case EStateTreeDataSourceType::None:
-			return TEXT("None");
-		case EStateTreeDataSourceType::GlobalInstanceData:
-			return FString::Printf(TEXT("Global[%d]"), Index);
-		case EStateTreeDataSourceType::GlobalInstanceDataObject:
-			return FString::Printf(TEXT("GlobalO[%d]"), Index);
-		case EStateTreeDataSourceType::ActiveInstanceData:
-			return FString::Printf(TEXT("Active[%d]"), Index);
-		case EStateTreeDataSourceType::ActiveInstanceDataObject:
-			return FString::Printf(TEXT("ActiveO[%d]"), Index);
-		case EStateTreeDataSourceType::SharedInstanceData:
-			return FString::Printf(TEXT("Shared[%d]"), Index);
-		case EStateTreeDataSourceType::SharedInstanceDataObject:
-			return FString::Printf(TEXT("SharedO[%d]"), Index);
-		case EStateTreeDataSourceType::ContextData:
-			return FString::Printf(TEXT("Context[%d]"), Index);
-		case EStateTreeDataSourceType::GlobalParameterData:
-			return FString::Printf(TEXT("GlobalParam"));
-		case EStateTreeDataSourceType::ExternalGlobalParameterData:
-			return FString::Printf(TEXT("ExternalGlobalParam"));
-		case EStateTreeDataSourceType::SubtreeParameterData:
-			return FString::Printf(TEXT("SubtreeParam[%d]"), Index);
-		case EStateTreeDataSourceType::StateParameterData:
-			return FString::Printf(TEXT("LinkedParam[%d]"), Index);
-		default:
-			return TEXT("---");
-		}
-	}
-	
+	FString Describe() const;
+
 private:
 	UPROPERTY()
 	EStateTreeDataSourceType Source = EStateTreeDataSourceType::None;
