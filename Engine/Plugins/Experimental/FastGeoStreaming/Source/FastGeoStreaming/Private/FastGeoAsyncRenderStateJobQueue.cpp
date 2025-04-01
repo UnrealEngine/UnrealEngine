@@ -65,12 +65,7 @@ bool FFastGeoAsyncRenderStateJobQueue::AreAsyncTasksExecuted() const
 
 bool FFastGeoAsyncRenderStateJobQueue::IsCompleted() const
 {
-	if (!PendingJobs.IsValid() && PipedJobs.IsEmpty() && PipeTasks.IsEmpty())
-	{
-		check(AreAsyncTasksExecuted());
-		return true;
-	}
-	return false;
+	return AreAsyncTasksExecuted() && PipedJobs.IsEmpty() && PipeTasks.IsEmpty();
 }
 
 void FFastGeoAsyncRenderStateJobQueue::Launch()
