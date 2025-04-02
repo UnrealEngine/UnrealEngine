@@ -120,16 +120,13 @@ UEnum* VEnumeration::CreateUEType(FAllocationContext Context)
 	{
 		UeEnum->VerseEnumFlags |= EVerseEnumFlags::NativeBound;
 	}
-
-#if WITH_EDITOR
-	UeEnum->SetMetaData(TEXT("IsBlueprintBase"), TEXT("false"));
-#endif
+	UeEnum->QualifiedName = FUtf8String(QualifiedName);
+	UeEnum->CppType = FString(UeName);
 
 	// Initialize the UVerseEnum
 	TArray<TPair<FName, int64>> NameValuePairs;
 	// TODO: Initialize the enumerator array - currently not used
-	UeEnum->Initialize(FUtf8String(QualifiedName), MoveTemp(NameValuePairs), UEnum::ECppForm::EnumClass);
-	UeEnum->CppType = FString(UeName);
+	UeEnum->SetEnums(NameValuePairs, UEnum::ECppForm::EnumClass);
 
 	return UeEnum;
 }

@@ -96,6 +96,8 @@ public:
 
 	void InvokeDefaultFactoryFunction(uint8* InStructData) const;
 
+	void SetNativeBound();
+
 private:
 #if WITH_EDITORONLY_DATA
 	UPROPERTY()

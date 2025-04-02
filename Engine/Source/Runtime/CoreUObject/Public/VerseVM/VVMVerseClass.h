@@ -298,6 +298,8 @@ public:
 	COREUOBJECT_API bool IsExplicitlyCastable() const { return (SolClassFlags & VCLASS_Castable) != VCLASS_None; }
 	COREUOBJECT_API bool IsUHTNative() const { return (SolClassFlags & VCLASS_UHTNative) != VCLASS_None; }
 
+	FORCEINLINE void SetNativeBound() { SolClassFlags |= VCLASS_NativeBound; }
+
 	COREUOBJECT_API const FVerseClassVarAccessors* FindAccessors(FName VarName) const
 	{
 		const UVerseClass* VerseClass = this;

@@ -43,6 +43,11 @@ UVerseStruct::UVerseStruct(const FObjectInitializer& ObjectInitializer)
 {
 }
 
+void UVerseStruct::SetNativeBound()
+{
+	VerseClassFlags |= VCLASS_NativeBound;
+}
+
 void UVerseStruct::Serialize(FArchive& Ar)
 {
 	// If this is a UHT VNI objects, we want to track the cooking state and don't perform any serialization.

@@ -41,15 +41,14 @@ public:
 	UPROPERTY()
 	FUtf8String QualifiedName;
 
-	void Initialize(FUtf8String&& InQualifiedName, TArray<TPair<FName, int64>>&& InNames, UEnum::ECppForm InCppForm)
-	{
-		QualifiedName = MoveTemp(InQualifiedName);
-		SetEnums(InNames, InCppForm);
-	}
-
 	// UObject interface.
 	virtual void Serialize(FArchive& Ar) override;
 	virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
+
+	FORCEINLINE void SetNativeBound()
+	{
+		VerseEnumFlags |= EVerseEnumFlags::NativeBound;
+	}
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 	Verse::TWriteBarrier<Verse::VEnumeration> Enumeration;
