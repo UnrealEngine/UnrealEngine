@@ -350,6 +350,7 @@ void FMetaHumanCharacterEditorPipelineToolPropertiesCustomization::CustomizeDeta
 					+ SHorizontalBox::Slot()
 					[
 						SNew(SDirectoryPicker)
+							.Message(LOCTEXT("DCCArchiveFolder_Tooltip", "Choose a folder on disk to place the archive file with the assets generated for DCC."))
 							.Directory(PipelineToolProperties->OverrideParams.AbsoluteBuildPath)
 							.OnDirectoryChanged(SDirectoryPicker::FOnDirectoryChanged::CreateLambda([PipelineToolProperties](const FString& InDirectory)
 								{

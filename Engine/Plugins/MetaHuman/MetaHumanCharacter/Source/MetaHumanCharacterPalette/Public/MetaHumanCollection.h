@@ -11,6 +11,27 @@
 class UMetaHumanCollectionPipeline;
 class UMetaHumanCollectionEditorPipeline;
 
+#if WITH_EDITORONLY_DATA
+UENUM()
+enum class EMetaHumanCharacterUnpackPathMode : uint8
+{
+	/**
+	 * Assets will be unpacked to a subfolder of the Palette's current folder.
+	 * The subfolder will have the same name as the Palette.
+	 *
+	 * For example, when a Palette called A is at path /Game/Palettes, its assets
+	 * would be unpacked to the /Game/Palettes/A folder.
+	 */
+	SubfolderNamedForPalette UMETA(Hidden),
+
+	/** UnpackFolderPath is a relative path from the folder containing the Palette */
+	Relative,
+
+	/** UnpackFolderPath is an absolute path */
+	Absolute
+};
+#endif
+
 /**
  * A collection of character parts (e.g. MetaHuman Characters, clothing, hairstyles) that target 
  * slots on a Character Pipeline.
@@ -167,11 +188,11 @@ public:
 	
 #if WITH_EDITORONLY_DATA
 	/** The mode for determining which folder to unpack the Collection's assets to */
-	UPROPERTY(EditAnywhere, Category = "Build")
+	UPROPERTY(EditAnywhere, Category = "Targets", DisplayName = "Root Relative", meta = (Tooltip = "The mode for determining whether the Root path is relative to the character asset path"))
 	EMetaHumanCharacterUnpackPathMode UnpackPathMode = EMetaHumanCharacterUnpackPathMode::Relative;
 
 	/** The folder path that assets will be unpacked to. Interpreted according to UnpackPathMode. */
-	UPROPERTY(EditAnywhere, Category = "Build", meta = (EditCondition = "UnpackPathMode != EMetaHumanCharacterUnpackPathMode::SubfolderNamedForPalette", EditConditionHides))
+	UPROPERTY(EditAnywhere, Category = "Targets", DisplayName = "Root Path", meta = (EditCondition = "UnpackPathMode != EMetaHumanCharacterUnpackPathMode::SubfolderNamedForPalette", EditConditionHides, Tooltip = "Project directory to place the generated assets"))
 	FString UnpackFolderPath;
 
 	/** Returns the folder path where the assets will be unpacked, depending on the UnpackPathMode */

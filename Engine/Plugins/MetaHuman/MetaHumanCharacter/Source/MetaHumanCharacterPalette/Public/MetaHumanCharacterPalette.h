@@ -100,23 +100,6 @@ public:
 
 #if WITH_EDITORONLY_DATA
 UENUM()
-enum class EMetaHumanCharacterUnpackPathMode : uint8
-{
-	/**
-	 * Assets will be unpacked to a subfolder of the Palette's current folder.
-	 * The subfolder will have the same name as the Palette.
-	 *
-	 * For example, when a Palette called A is at path /Game/Palettes, its assets
-	 * would be unpacked to the /Game/Palettes/A folder.
-	 */
-	SubfolderNamedForPalette,
-	/** UnpackFolderPath is a relative path from the folder containing the Palette */
-	Relative,
-	/** UnpackFolderPath is an absolute path */
-	Absolute
-};
-
-UENUM()
 enum class EMetaHumanCharacterAssetsUnpackResult : uint8
 {
 	Succeeded,
