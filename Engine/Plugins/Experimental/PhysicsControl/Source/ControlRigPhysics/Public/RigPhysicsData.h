@@ -59,25 +59,21 @@ struct FRigPhysicsVisualizationSettings
 UENUM()
 enum class ERigPhysicsKinematicTargetSpace : uint8
 {
-	/** Target is in world space */
+	// Target is in world space
 	World,
-	/** Target is in the space of the component */
+	// Target is in the space of the component
 	Component,
-	/**
-	 * Target is specified relative to the bone that controls the (kinematic) body, with the offset applied 
-	 * in the space of that body. 
-	 */
+	// Target is specified relative to the bone that controls the (kinematic) body, with the offset
+	// applied in the space of that body.
 	OffsetInBoneSpace,
-	/**
-	 * Target is specified relative to the bone that controls the (kinematic) body, with the offset applied
-	 * in world space. 
-	 */
+	// Target is specified relative to the bone that controls the (kinematic) body, with the offset
+	// applied in world space.
 	OffsetInWorldSpace,
-	/**
-	 * Target is specified relative to the bone that controls the (kinematic) body, with the offset applied
-	 * in component space. 
-	 */
+	// Target is specified relative to the bone that controls the (kinematic) body, with the offset
+	// applied in component space.
 	OffsetInComponentSpace,
+	// Ignore the specified target, and just track the bone
+	IgnoreTarget
 };
 
 /** Specifies what space the simulation should run in */
@@ -338,14 +334,14 @@ struct FRigPhysicsSimulationSpaceSettings
 	// simulation state.
 	// A value of zero will disable this detection
 	UPROPERTY(EditAnywhere, Category = Settings, meta = (ClampMin = "0.0"))
-	float LinearAccelerationThresholdForTeleport = 100000;
+	float LinearAccelerationThresholdForTeleport = 10000;
 
-	// If the angular acceleration (rand/s/s) is above this threshold, the movement is treated as a teleport.
+	// If the angular acceleration (deg/s/s) is above this threshold, the movement is treated as a teleport.
 	// The calculated accelerations and velocities will be set to zero, without resetting the
 	// simulation state.
 	// A value of zero will disable this detection
 	UPROPERTY(EditAnywhere, Category = Settings, meta = (ClampMin = "0.0"))
-	float AngularAccelerationThresholdForTeleport = 100000;
+	float AngularAccelerationThresholdForTeleport = 10000;
 
 	// If the linear position change is above this threshold, the movement is treated as a teleport.
 	// The calculated accelerations and velocities will be set to zero, without resetting the
@@ -359,7 +355,7 @@ struct FRigPhysicsSimulationSpaceSettings
 	// simulation state.
 	// A value of zero will disable this detection
 	UPROPERTY(EditAnywhere, Category = Settings, meta = (ClampMin = "0.0"))
-	float OrientationChangeThresholdForTeleport = 45;
+	float OrientationChangeThresholdForTeleport = 30;
 
 	// How much of the simulation frame's linear velocity to pass onto the bodies (linear ether
 	// drag). This relies on there being drag authored on the bodies. If set to zero, the only drag
@@ -522,23 +518,22 @@ struct CONTROLRIGPHYSICS_API FRigPhysicsSolverSettings
 	bool bUseManifolds = true;
 
 	// If any object in the simulation exceeds this distance from the simulation origin, we will
-	// reset the entire simulation. This is to detect problems/explosions.
+	// reset the pose and velocity of the entire simulation. This is to detect problems/explosions.
 	// Disabled when the value is zero.
 	UPROPERTY(EditAnywhere, Category = Settings, meta = (ClampMin = "0.0"))
-	float DistanceThresholdForReset = 0;
+	float PositionThresholdForReset = 0;
 
-	// If any object in the simulation exceeds this velocity, we will reset the entire simulation
-	// (not just that object). This is to detect problems/explosions - for example if the target
-	// animation has teleports etc. Disabled when the value is zero.
+	// If any kinematic object in the simulation exceeds this speed, we will reset the velocities
+	// of all objects in the simulation.This is to detect problems - for example if the
+	// target animation has teleports etc. Disabled when the value is zero.
 	UPROPERTY(EditAnywhere, Category = Settings, meta = (ClampMin = "0.0"))
-	float SpeedThresholdForReset = 10000.0f;
+	float KinematicSpeedThresholdForReset = 5000.0f;
 
-	// The number of frames/updates to make sure a reset persists for. This can be useful when the
-	// resets are needed to deal with teleports that do not always complete in a single frame. For
-	// example, a value of 3 will disable simulation for 3 frames following a teleport, and then
-	// reset the simulation state to the input pose before continuing. Disabled when the value is zero.
-	UPROPERTY(EditAnywhere, Category = Settings, meta = (ClampMin = "0"))
-	int ResetCooldownFrames = 3;
+	// If any kinematic object in the simulation exceeds this acceleration, we will reset the
+	// velocities of all objects in the simulation.This is to detect problems - for example if the
+	// target animation has teleports etc. Disabled when the value is zero.
+	UPROPERTY(EditAnywhere, Category = Settings, meta = (ClampMin = "0.0"))
+	float KinematicAccelerationThresholdForReset = 25000.0f;
 };
 
 /**

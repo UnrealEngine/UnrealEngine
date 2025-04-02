@@ -48,3 +48,4 @@ const FSlateIcon& FRigPhysicsSolverComponent::GetIconForUI() const
 	return SolverIcon;
 }
 #endif
+

@@ -627,6 +627,9 @@ ImmediatePhysics::FActorHandle* FRigPhysicsSimulation::CreateBody(
 //======================================================================================================================
 void FRigPhysicsSimulation::Instantiate(const FRigPhysicsSolverComponent* SolverComponent)
 {
+	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
+	QUICK_SCOPE_CYCLE_COUNTER(STAT_RigPhysics_Instantiate);
+
 	if (!bNeedToInstantiate || !OwningControlRig)
 	{
 		return;
@@ -712,6 +715,9 @@ void FRigPhysicsSimulation::InstantiatePhysicsBodies(
 	const FRigPhysicsSolverComponent* SolverComponent,
 	FRigPhysicsIgnorePairs&           IgnorePairs)
 {
+	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
+	QUICK_SCOPE_CYCLE_COUNTER(STAT_RigPhysics_InstantiatePhysicsBodies);
+
 	const URigHierarchy* Hierarchy = OwningControlRig->GetHierarchy();
 
 	const FRigPhysicsSolverSettings& SolverSettings = SolverComponent->SolverSettings;
@@ -725,6 +731,8 @@ void FRigPhysicsSimulation::InstantiatePhysicsBodies(
 		if (const FRigPhysicsBodyComponent* PhysicsComponent = Cast<FRigPhysicsBodyComponent>(
 			Hierarchy->FindComponent(ComponentKey)))
 		{
+			Record.PhysicsComponent = PhysicsComponent;
+
 			const FRigPhysicsCollision& Collision = PhysicsComponent->Collision;
 			const FRigPhysicsDynamics& Dynamics = PhysicsComponent->Dynamics;
 			const FPhysicsControlModifierData& BodyData = PhysicsComponent->BodyData;
@@ -764,6 +772,9 @@ void FRigPhysicsSimulation::InstantiatePhysicsJoints(
 	const FRigPhysicsSolverComponent* SolverComponent,
 	FRigPhysicsIgnorePairs&           IgnorePairs)
 {
+	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
+	QUICK_SCOPE_CYCLE_COUNTER(STAT_RigPhysics_InstantiatePhysicsJoints);
+
 	const URigHierarchy* Hierarchy = OwningControlRig->GetHierarchy();
 
 	const FRigPhysicsSolverSettings& SolverSettings = SolverComponent->SolverSettings;
@@ -863,6 +874,9 @@ void FRigPhysicsSimulation::InstantiateControls(
 	const FRigPhysicsSolverComponent* SolverComponent,
 	FRigPhysicsIgnorePairs&           IgnorePairs)
 {
+	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
+	QUICK_SCOPE_CYCLE_COUNTER(STAT_RigPhysics_InstantiateControls);
+
 	const URigHierarchy* Hierarchy = OwningControlRig->GetHierarchy();
 
 	for (TPair<FRigComponentKey, FRigControlRecord>& ControlRecordPair : ControlRecords)
@@ -902,10 +916,10 @@ void FRigPhysicsSimulation::InstantiateControls(
 }
 
 //======================================================================================================================
-void FRigPhysicsSimulation::UpdateBodyPrePhysics(
-	const FRigVMExecuteContext&       ExecuteContext,
+void FRigPhysicsSimulation::UpdateBodyRecordPrePhysics(
 	const FRigPhysicsSolverComponent* SolverComponent,
-	const FRigBodyRecord&             Record, 
+	const float                       DeltaTime,
+	FRigBodyRecord&                   Record, 
 	const FRigPhysicsBodyComponent*   PhysicsComponent)
 {
 	URigHierarchy* Hierarchy = OwningControlRig->GetHierarchy();
@@ -915,8 +929,56 @@ void FRigPhysicsSimulation::UpdateBodyPrePhysics(
 	}
 	const FRigComponentKey ComponentKey = PhysicsComponent->GetKey();
 
+	// Shuffle the record data
+	Record.PrevSourceComponentSpaceVelocity = Record.SourceComponentSpaceVelocity;
+	Record.PrevSourceComponentSpaceAngularVelocity = Record.SourceComponentSpaceAngularVelocity;
+	Record.PrevSourceComponentSpaceTM = Record.SourceComponentSpaceTM;
+
+	FRigElementKey SourceKey = PhysicsComponent->BodySolverSettings.SourceBone;
+	if (!SourceKey.IsValid())
+	{
+		SourceKey = ComponentKey.ElementKey;
+	}
+	if (SourceKey.IsValid())
+	{
+		Record.SourceComponentSpaceTM = Hierarchy->GetGlobalTransform(SourceKey);
+	}
+
+	if (UpdateCounter == PreviousUpdateCounter + 1)
+	{
+		Record.SourceComponentSpaceVelocity = UE::PhysicsControl::CalculateLinearVelocity(
+			Record.PrevSourceComponentSpaceTM.GetTranslation(), Record.SourceComponentSpaceTM.GetTranslation(), DeltaTime);
+		Record.SourceComponentSpaceAngularVelocity = UE::PhysicsControl::CalculateAngularVelocity(
+			Record.PrevSourceComponentSpaceTM.GetRotation(), Record.SourceComponentSpaceTM.GetRotation(), DeltaTime);
+	}
+	else
+	{
+		Record.PrevSourceComponentSpaceTM = Record.SourceComponentSpaceTM;
+		Record.SourceComponentSpaceVelocity = FVector::ZeroVector;
+		Record.SourceComponentSpaceAngularVelocity = FVector::ZeroVector;
+	}
+}
+
+//======================================================================================================================
+void FRigPhysicsSimulation::UpdateBodyPrePhysics(
+	const FRigVMExecuteContext&       ExecuteContext, 
+	const FRigPhysicsSolverComponent* SolverComponent,
+	const FRigBodyRecord&             Record, 
+	const FRigPhysicsBodyComponent*   PhysicsComponent)
+{
+	const FRigComponentKey ComponentKey = PhysicsComponent->GetKey();
+
+	FPhysicsControlModifierData BodyData = PhysicsComponent->BodyData;
+	ERigPhysicsKinematicTargetSpace KinematicTargetSpace = PhysicsComponent->KinematicTargetSpace;
+
+	if (SolverComponent->TrackInputCounter > 0)
+	{
+		BodyData.MovementType = EPhysicsMovementType::Kinematic;
+		KinematicTargetSpace = ERigPhysicsKinematicTargetSpace::IgnoreTarget;
+	}
+
 	UpdateBodyFromModifierData(
-		Record.ActorHandle, Simulation.Get(), PhysicsComponent->BodyData, SimulationSpaceData.Gravity);
+		Record.ActorHandle, Simulation.Get(), BodyData, SimulationSpaceData.Gravity);
 
 	if (Record.ActorHandle->GetIsKinematic())
 	{
@@ -949,19 +1011,17 @@ void FRigPhysicsSimulation::UpdateBodyPrePhysics(
 			}
 			if (SourceKey.IsValid())
 			{
-				FTransform SourceComponentSpaceTM = Hierarchy->GetGlobalTransform(SourceKey);
-
 				switch (PhysicsComponent->KinematicTargetSpace)
 				{
 				case ERigPhysicsKinematicTargetSpace::OffsetInBoneSpace:
 				{
-					KinematicTargetCS = PhysicsComponent->KinematicTarget * SourceComponentSpaceTM;
+					KinematicTargetCS = PhysicsComponent->KinematicTarget * Record.SourceComponentSpaceTM.ToTransform();
 					break;
 				}
 				case ERigPhysicsKinematicTargetSpace::OffsetInWorldSpace:
 				{
 					// Convert the bone to WS, apply the target, and convert back
-					FTransform BoneWS = SourceComponentSpaceTM * SimulationSpaceState.ComponentTM;
+					FTransform BoneWS = Record.SourceComponentSpaceTM.ToTransform() * SimulationSpaceState.ComponentTM;
 					FTransform KinematicTargetWS = BoneWS * PhysicsComponent->KinematicTarget;
 					// Danny TODO figure out which of the GetRelativeTransform versions this is
 					KinematicTargetCS = SimulationSpaceState.ComponentTM.Inverse() * KinematicTargetWS;
@@ -969,7 +1029,12 @@ void FRigPhysicsSimulation::UpdateBodyPrePhysics(
 				}
 				case ERigPhysicsKinematicTargetSpace::OffsetInComponentSpace:
 				{
-					KinematicTargetCS = SourceComponentSpaceTM * PhysicsComponent->KinematicTarget;
+					KinematicTargetCS = Record.SourceComponentSpaceTM.ToTransform() * PhysicsComponent->KinematicTarget;
+					break;
+				}
+				case ERigPhysicsKinematicTargetSpace::IgnoreTarget:
+				{
+					KinematicTargetCS = Record.SourceComponentSpaceTM.ToTransform();
 					break;
 				}
 				default:
@@ -1054,6 +1119,9 @@ void FRigPhysicsSimulation::UpdateJointPrePhysics(
 				return;
 			}
 
+			// Danny TODO now all transforms are being cached in the record, get them from there
+			// rather than the hierarchy
+
 			// Note that the drive operates between a parent and child part, so we
 			// don't need to worry about global/component (etc) space.
 			const FTransform ChildTM = Hierarchy->GetGlobalTransform(ChildSourceKey);
@@ -1125,10 +1193,61 @@ static UE::PhysicsControl::FPosQuat CalculateTargetTM(
 }
 
 //======================================================================================================================
+void FRigPhysicsSimulation::CheckForResetsPrePhysics(
+	FRigPhysicsSolverComponent* SolverComponent, const float DeltaTime)
+{
+	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
+	QUICK_SCOPE_CYCLE_COUNTER(STAT_RigPhysics_CheckForResetsPrePhysics);
+	const FRigPhysicsSolverSettings& SolverSettings = SolverComponent->SolverSettings;
+
+	double SpeedThresholdForResetSquared = SolverSettings.KinematicSpeedThresholdForReset > 0 ?
+		FMath::Square(SolverSettings.KinematicSpeedThresholdForReset) : TNumericLimits<double>::Max();
+
+	double AccelerationThresholdForResetSquared = SolverSettings.KinematicAccelerationThresholdForReset > 0 ?
+		FMath::Square(SolverSettings.KinematicAccelerationThresholdForReset) : TNumericLimits<double>::Max();
+
+	double HighestSpeedSq = -1.0;
+	double HighestAccelerationSq = -1.0;
+
+	for (TPair<FRigComponentKey, FRigBodyRecord>& BodyRecordPair : BodyRecords)
+	{
+		const FRigComponentKey& ComponentKey = BodyRecordPair.Key;
+		FRigBodyRecord& Record = BodyRecordPair.Value;
+
+		if (Record.ActorHandle && Record.ActorHandle->GetIsKinematic())
+		{
+			const FVector Velocity = Record.SourceComponentSpaceVelocity;
+			const FVector Acceleration =
+				DeltaTime > SMALL_NUMBER && (UpdateCounter == PreviousUpdateCounter + 1)
+				? (Record.SourceComponentSpaceVelocity - Record.PrevSourceComponentSpaceVelocity) / DeltaTime
+				: FVector::ZeroVector;
+
+			HighestSpeedSq = FMath::Max(HighestSpeedSq, Velocity.SquaredLength());
+			HighestAccelerationSq = FMath::Max(HighestAccelerationSq, Acceleration.SquaredLength());
+		}
+	}
+
+	if (HighestSpeedSq > SpeedThresholdForResetSquared || HighestAccelerationSq > AccelerationThresholdForResetSquared)
+	{
+		if (HighestSpeedSq > SpeedThresholdForResetSquared)
+		{
+			UE_LOG(LogRigPhysics, Warning, TEXT("Speed %f triggered reset in %s"),
+				FMath::Sqrt(HighestSpeedSq), *OwningControlRig->GetName());
+		}
+		if (HighestAccelerationSq > AccelerationThresholdForResetSquared)
+		{
+			UE_LOG(LogRigPhysics, Warning, TEXT("Acceleration %f triggered reset in %s"),
+				FMath::Sqrt(HighestAccelerationSq), *OwningControlRig->GetName());
+		}
+		SolverComponent->TrackInputCounter = FMath::Max(SolverComponent->TrackInputCounter, 2);
+	}
+}
+
+//======================================================================================================================
 void FRigPhysicsSimulation::UpdatePrePhysics(
-	const FRigVMExecuteContext&       ExecuteContext, 
-	const FRigPhysicsSolverComponent* SolverComponent, 
-	const float                       DeltaTime)
+	const FRigVMExecuteContext& ExecuteContext, 
+	FRigPhysicsSolverComponent* SolverComponent, 
+	const float                 DeltaTime)
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_RigPhysics_UpdatePrePhysics);
@@ -1146,35 +1265,62 @@ void FRigPhysicsSimulation::UpdatePrePhysics(
 	{
 		const FRigComponentKey& ComponentKey = BodyRecordPair.Key;
 		FRigBodyRecord& Record = BodyRecordPair.Value;
-
-		if (const FRigPhysicsBodyComponent* PhysicsComponent = Cast<FRigPhysicsBodyComponent>(
-			Hierarchy->FindComponent(ComponentKey)))
+		if (const FRigPhysicsBodyComponent* PhysicsComponent = Record.PhysicsComponent)
 		{
-			UpdateBodyPrePhysics(ExecuteContext, SolverComponent, Record, PhysicsComponent);
+			UpdateBodyRecordPrePhysics(SolverComponent, DeltaTime, Record, PhysicsComponent);
 		}
 	}
 
-	for (TPair<FRigComponentKey, FRigJointRecord>& JointRecordPair : JointRecords)
+	CheckForResetsPrePhysics(SolverComponent, DeltaTime);
+	if (SolverComponent->TrackInputCounter > 0)
 	{
-		const FRigComponentKey& ComponentKey = JointRecordPair.Key;
-		FRigJointRecord& JointRecord = JointRecordPair.Value;
+		UE_LOG(LogRigPhysics, Warning, TEXT("Forcing tracking of input for %s"), *OwningControlRig->GetName());
+	}
 
-		if (const FRigPhysicsJointComponent* JointComponent = Cast<FRigPhysicsJointComponent>(
-			Hierarchy->FindComponent(ComponentKey)))
+
+	{
+		DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
+		QUICK_SCOPE_CYCLE_COUNTER(STAT_RigPhysics_UpdateBodiesPrePhysics);
+		for (TPair<FRigComponentKey, FRigBodyRecord>& BodyRecordPair : BodyRecords)
 		{
-			UpdateJointPrePhysics(JointRecord, JointComponent, Hierarchy, DeltaTime);
+			const FRigComponentKey& ComponentKey = BodyRecordPair.Key;
+			FRigBodyRecord& Record = BodyRecordPair.Value;
+			if (const FRigPhysicsBodyComponent* PhysicsComponent = Record.PhysicsComponent)
+			{
+				UpdateBodyPrePhysics(ExecuteContext, SolverComponent, Record, PhysicsComponent);
+			}
 		}
 	}
 
-	for (TPair<FRigComponentKey, FRigControlRecord>& ControlRecordPair : ControlRecords)
 	{
-		const FRigComponentKey& ComponentKey = ControlRecordPair.Key;
-		FRigControlRecord& ControlRecord = ControlRecordPair.Value;
-
-		if (const FRigPhysicsControlComponent* ControlComponent = Cast<FRigPhysicsControlComponent>(
-			Hierarchy->FindComponent(ComponentKey)))
+		DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
+		QUICK_SCOPE_CYCLE_COUNTER(STAT_RigPhysics_UpdateJointsPrePhysics);
+		for (TPair<FRigComponentKey, FRigJointRecord>& JointRecordPair : JointRecords)
 		{
-			UpdateControlPrePhysics(ControlRecord, ControlComponent, Hierarchy, DeltaTime);
+			const FRigComponentKey& ComponentKey = JointRecordPair.Key;
+			FRigJointRecord& JointRecord = JointRecordPair.Value;
+
+			if (const FRigPhysicsJointComponent* JointComponent = Cast<FRigPhysicsJointComponent>(
+				Hierarchy->FindComponent(ComponentKey)))
+			{
+				UpdateJointPrePhysics(JointRecord, JointComponent, Hierarchy, DeltaTime);
+			}
+		}
+	}
+
+	{
+		DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
+		QUICK_SCOPE_CYCLE_COUNTER(STAT_RigPhysics_UpdateControlsPrePhysics);
+		for (TPair<FRigComponentKey, FRigControlRecord>& ControlRecordPair : ControlRecords)
+		{
+			const FRigComponentKey& ComponentKey = ControlRecordPair.Key;
+			FRigControlRecord& ControlRecord = ControlRecordPair.Value;
+
+			if (const FRigPhysicsControlComponent* ControlComponent = Cast<FRigPhysicsControlComponent>(
+				Hierarchy->FindComponent(ComponentKey)))
+			{
+				UpdateControlPrePhysics(ControlRecord, ControlComponent, Hierarchy, DeltaTime);
+			}
 		}
 	}
 }
@@ -1287,7 +1433,8 @@ void FRigPhysicsSimulation::UpdateControlPrePhysics(
 //======================================================================================================================
 // Note that we read back into a target bone, which may have been specified explicitly, or will
 // otherwise default to the physics element parent.
-void FRigPhysicsSimulation::UpdatePostPhysics(const FRigPhysicsSolverComponent* SolverComponent, float Alpha)
+void FRigPhysicsSimulation::UpdatePostPhysics(
+	FRigPhysicsSolverComponent* SolverComponent, const float Alpha, const float DeltaTime)
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_RigPhysics_UpdatePostPhysics);
@@ -1300,11 +1447,9 @@ void FRigPhysicsSimulation::UpdatePostPhysics(const FRigPhysicsSolverComponent* 
 	bool bGotInvalidSimulationData = false;
 	URigHierarchy* Hierarchy = OwningControlRig->GetHierarchy();
 
-	double SpeedThresholdForResetSquared = SolverSettings.SpeedThresholdForReset > 0 ?
-		FMath::Square(SolverSettings.SpeedThresholdForReset) : TNumericLimits<double>::Max();
-
-	double DistanceThresholdForResetSquared = SolverSettings.DistanceThresholdForReset > 0 ?
-		FMath::Square(SolverSettings.DistanceThresholdForReset) : TNumericLimits<double>::Max();
+	double PositionThresholdForResetSquared = SolverSettings.PositionThresholdForReset > 0 ?
+		FMath::Square(SolverSettings.PositionThresholdForReset) : TNumericLimits<double>::Max();
+	double HighestPosition = -1.0;
 
 	// Traverse using the sorted keys
 	for (const FRigComponentKey& ComponentKey : SortedBodyComponentKeys)
@@ -1312,14 +1457,12 @@ void FRigPhysicsSimulation::UpdatePostPhysics(const FRigPhysicsSolverComponent* 
 		FRigBodyRecord& Record = *BodyRecords.Find(ComponentKey);
 		if (Record.ActorHandle && Record.TargetElementKey.IsValid())
 		{
+			// Check the simulation output
 			FTransform SimSpaceTM = Record.ActorHandle->GetWorldTransform();
 			double DistSq = SimSpaceTM.GetTranslation().SquaredLength();
-			if (!SimSpaceTM.IsValid() || DistSq > DistanceThresholdForResetSquared)
+			if (!SimSpaceTM.IsValid() || DistSq > PositionThresholdForResetSquared)
 			{
-				bGotInvalidSimulationData = true;
-			}
-			else if (Record.ActorHandle->GetLinearVelocity().SquaredLength() > SpeedThresholdForResetSquared)
-			{
+				HighestPosition = FMath::Max(HighestPosition, SimSpaceTM.GetTranslation().Length());
 				bGotInvalidSimulationData = true;
 			}
 
@@ -1333,7 +1476,7 @@ void FRigPhysicsSimulation::UpdatePostPhysics(const FRigPhysicsSolverComponent* 
 				// This can cause joint separation. We probably want an option to blend
 				// in local (joint) space, perhaps splitting the alpha into orientation
 				// and position.
-				FTransform CurrentTM = Hierarchy->GetGlobalTransform(Record.TargetElementKey);
+				FTransform CurrentTM = Record.SourceComponentSpaceTM.ToTransform();
 				FQuat TargetQ = FQuat::Slerp(
 					CurrentTM.GetRotation(), Record.TargetComponentSpaceTM.GetRotation(), Alpha);
 				FVector TargetT = FMath::Lerp(
@@ -1346,22 +1489,30 @@ void FRigPhysicsSimulation::UpdatePostPhysics(const FRigPhysicsSolverComponent* 
 
 	if (bGotInvalidSimulationData)
 	{
+		if (HighestPosition > 0)
+		{
+			UE_LOG(LogRigPhysics, Warning, TEXT("Position %f triggered teleport in %s - resetting pose"),
+				HighestPosition, *OwningControlRig->GetName());
+		}
 		// Avoid cached transforms being used in controls by bumping the update counter. 
 		UpdateCounter += 1;
-		ResetCooldownCounter = SolverSettings.ResetCooldownFrames;
+		// Set this to 3 since it gets decremented at the end of the update, and we need it to take
+		// effect at the start of the next update.
+		SolverComponent->TrackInputCounter = FMath::Max(SolverComponent->TrackInputCounter, 3);
 	}
 
-	// If we found something invalid, or we're in cooldown, then we force the simulation to be as
-	// good as we can make it, and we don't write back to the hierarchy.
-	if (bGotInvalidSimulationData || ResetCooldownCounter > 0)
+	// If we found something invalid then we force the simulation to be as good as we can make it,
+	// and we don't write back to the hierarchy.
+	if (HighestPosition > 0)
 	{
+		UE_LOG(LogRigPhysics, Warning, TEXT("Resetting state to input pose in %s"), 
+			*OwningControlRig->GetName());
 		for (TPair<FRigComponentKey, FRigBodyRecord>& BodyRecordPair : BodyRecords)
 		{
 			const FRigComponentKey& ComponentKey = BodyRecordPair.Key;
 			const FRigBodyRecord& Record = BodyRecordPair.Value;
 
-			if (const FRigPhysicsBodyComponent* PhysicsComponent = Cast<FRigPhysicsBodyComponent>(
-				Hierarchy->FindComponent(ComponentKey)))
+			if (const FRigPhysicsBodyComponent* PhysicsComponent = Record.PhysicsComponent)
 			{
 				if (Record.ActorHandle && !Record.ActorHandle->GetIsKinematic())
 				{
@@ -1373,13 +1524,13 @@ void FRigPhysicsSimulation::UpdatePostPhysics(const FRigPhysicsSolverComponent* 
 					}
 					if (SourceKey.IsValid())
 					{
-						FTransform SourceComponentSpaceTM = Hierarchy->GetGlobalTransform(SourceKey);
+						FTransform SourceComponentSpaceTM = Record.SourceComponentSpaceTM.ToTransform();
 						const FTransform SourceSimulationSpaceTM =
 							ConvertComponentSpaceTransformToSimSpace(SolverSettings, SourceComponentSpaceTM);
 						Record.ActorHandle->SetWorldTransform(SourceSimulationSpaceTM);
-						Record.ActorHandle->SetLinearVelocity(FVector::ZeroVector);
-						Record.ActorHandle->SetAngularVelocity(FVector::ZeroVector);
 					}
+					Record.ActorHandle->SetLinearVelocity(FVector::ZeroVector);
+					Record.ActorHandle->SetAngularVelocity(FVector::ZeroVector);
 				}
 			}
 		}
@@ -1397,7 +1548,6 @@ void FRigPhysicsSimulation::UpdatePostPhysics(const FRigPhysicsSolverComponent* 
 				// rely on our bodies being sorted so we work out from the leaf nodes so as
 				// not to disturb previously set bodies.
 				Hierarchy->SetGlobalTransform(Record.TargetElementKey, Record.TargetComponentSpaceTM, false, true);
-
 			}
 		}
 	}
@@ -1405,14 +1555,17 @@ void FRigPhysicsSimulation::UpdatePostPhysics(const FRigPhysicsSolverComponent* 
 
 //======================================================================================================================
 void FRigPhysicsSimulation::StepSimulation(
-	const FRigVMExecuteContext&       ExecuteContext, 
-	const FRigPhysicsSolverComponent* SolverComponent, 
-	const float                       DeltaTimeOverride, 
-	const float                       SimulationSpaceDeltaTimeOverride,
-	const float                       Alpha)
+	const FRigVMExecuteContext& ExecuteContext,
+	FRigPhysicsSolverComponent* SolverComponent,
+	const float                 DeltaTimeOverride,
+	const float                 SimulationSpaceDeltaTimeOverride,
+	const float                 Alpha)
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_RigPhysics_StepSimulation);
+
+	// Increment the update counter at the start - and always update it so this tells us our "frame number".
+	++UpdateCounter;
 
 	float PhysicsDeltaTime = ExecuteContext.GetDeltaTime();
 	if (DeltaTimeOverride > 0.0f)
@@ -1441,11 +1594,6 @@ void FRigPhysicsSimulation::StepSimulation(
 	if (!Simulation)
 	{
 		return;
-	}
-
-	if (ResetCooldownCounter > 0)
-	{
-		--ResetCooldownCounter;
 	}
 
 	const FRigPhysicsSolverSettings& SolverSettings = SolverComponent->SolverSettings;
@@ -1506,10 +1654,15 @@ void FRigPhysicsSimulation::StepSimulation(
 		Simulation->Simulate(
 			PhysicsDeltaTime, SolverSettings.MaxDeltaTime, MaxTimeSteps,
 			SimulationSpaceData.Gravity, &ChaosJointSolverSettings);
+
+		PreviousUpdateCounter = UpdateCounter;
 	}
 
 	// Always do a read-back, even for zero Dt
-	UpdatePostPhysics(SolverComponent, Alpha);
+	UpdatePostPhysics(SolverComponent, Alpha, PhysicsDeltaTime);
 
-	++UpdateCounter;
+	if (SolverComponent->TrackInputCounter > 0)
+	{
+		--SolverComponent->TrackInputCounter;
+	}
 }

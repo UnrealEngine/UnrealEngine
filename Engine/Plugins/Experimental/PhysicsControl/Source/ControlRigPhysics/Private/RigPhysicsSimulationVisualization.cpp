@@ -347,9 +347,7 @@ void FRigPhysicsSimulation::Draw(
 	for (const TPair<FRigComponentKey, FRigBodyRecord>& BodyRecordPair : BodyRecords)
 	{
 		const FRigBodyRecord& Record = BodyRecordPair.Value;
-		const ImmediatePhysics::FActorHandle* ActorHandle = Record.ActorHandle;
-
-		if (ActorHandle)
+		if (const ImmediatePhysics::FActorHandle* ActorHandle = Record.ActorHandle)
 		{
 			DrawActor(DI, VisualizationSettings, SpaceTransform, *ActorHandle);
 		}
@@ -357,9 +355,7 @@ void FRigPhysicsSimulation::Draw(
 	for (const TPair<FRigComponentKey, FRigJointRecord>& JointRecordPair : JointRecords)
 	{
 		const FRigJointRecord& Record = JointRecordPair.Value;
-		const ImmediatePhysics::FJointHandle* JointHandle = Record.JointHandle;
-
-		if (JointHandle)
+		if (const ImmediatePhysics::FJointHandle* JointHandle = Record.JointHandle)
 		{
 			DrawJoint(DI, VisualizationSettings, SpaceTransform, *JointHandle);
 		}

@@ -25,6 +25,11 @@ public:
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Physics, meta = (ShowOnlyInnerProperties))
 	FRigPhysicsSimulationSpaceSettings SimulationSpaceSettings;
 
+	// If we have to reset, then we can be told to track the input kinematically for a number of
+	// frames - this will be set > 0 and will be decremented each update. When it reaches 0, things
+	// can go to the desired simulation state.
+	int32 TrackInputCounter = 0;
+
 	virtual void Save(FArchive& Ar) override;
 	virtual void Load(FArchive& Ar) override;
 

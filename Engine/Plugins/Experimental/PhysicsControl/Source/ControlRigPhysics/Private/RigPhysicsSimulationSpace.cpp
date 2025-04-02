@@ -7,6 +7,8 @@
 #include "Rigs/RigHierarchyController.h"
 #include "ControlRig.h"
 
+#include "PhysicsControlHelpers.h"
+
 #include "Physics/ImmediatePhysics/ImmediatePhysicsActorHandle.h"
 #include "Physics/ImmediatePhysics/ImmediatePhysicsJointHandle.h"
 #include "Physics/ImmediatePhysics/ImmediatePhysicsSimulation.h"
@@ -131,19 +133,6 @@ void FRigPhysicsSimulation::InitSimulationSpace(
 }
 
 //======================================================================================================================
-FVector CalculateAngularVelocity(const FQuat& PrevQ, const FQuat& CurrentQ, float Dt)
-{
-	const FQuat DeltaQ = (CurrentQ * PrevQ.Inverse()).GetShortestArcWith(FQuat::Identity);
-	return DeltaQ.ToRotationVector() / Dt;
-}
-
-//======================================================================================================================
-FVector CalculateLinearVelocity(const FVector& PrevP, const FVector& CurrentP, float Dt)
-{
-	return (CurrentP - PrevP) / Dt;
-}
-
-//======================================================================================================================
 // Note - don't use the space conversion functions here as the state won't have been set yet.
 FRigPhysicsSimulation::FSimulationSpaceData FRigPhysicsSimulation::UpdateSimulationSpaceStateAndCalculateData(
 	const FRigPhysicsSolverComponent* SolverComponent, const float Dt)
@@ -213,26 +202,26 @@ FRigPhysicsSimulation::FSimulationSpaceData FRigPhysicsSimulation::UpdateSimulat
 	// finite difference approximations, but this wouldn't necessarily be correct.
 
 	// World-space component linear velocity and acceleration
-	SimulationSpaceData.LinearVelocity = CalculateLinearVelocity(
+	SimulationSpaceData.LinearVelocity = UE::PhysicsControl::CalculateLinearVelocity(
 		SimulationSpaceState.PrevSimulationSpaceTM.GetTranslation(),
 		SimulationSpaceState.SimulationSpaceTM.GetTranslation(), SimulationSpaceState.Dt);
 	const FVector PrevSpaceLinearVel = 
 		SimulationSpaceState.PrevDt < SMALL_NUMBER 
 		? SimulationSpaceData.LinearVelocity 
-		: CalculateLinearVelocity(
+		: UE::PhysicsControl::CalculateLinearVelocity(
 			SimulationSpaceState.PrevPrevSimulationSpaceTM.GetTranslation(),
 			SimulationSpaceState.PrevSimulationSpaceTM.GetTranslation(), SimulationSpaceState.PrevDt);
 	SimulationSpaceData.LinearAcceleration =
 		(SimulationSpaceData.LinearVelocity - PrevSpaceLinearVel) / SimulationSpaceState.Dt;
 
 	// World-space component angular velocity and acceleration
-	SimulationSpaceData.AngularVelocity = CalculateAngularVelocity(
+	SimulationSpaceData.AngularVelocity = UE::PhysicsControl::CalculateAngularVelocity(
 		SimulationSpaceState.PrevSimulationSpaceTM.GetRotation(),
 		SimulationSpaceState.SimulationSpaceTM.GetRotation(), SimulationSpaceState.Dt);
 	const FVector PrevSpaceAngularVel = 
 		SimulationSpaceState.PrevDt < SMALL_NUMBER 
 		? SimulationSpaceData.AngularVelocity
-		: CalculateAngularVelocity(
+		: UE::PhysicsControl::CalculateAngularVelocity(
 			SimulationSpaceState.PrevPrevSimulationSpaceTM.GetRotation(),
 			SimulationSpaceState.PrevSimulationSpaceTM.GetRotation(), SimulationSpaceState.PrevDt);
 	SimulationSpaceData.AngularAcceleration =
@@ -242,23 +231,52 @@ FRigPhysicsSimulation::FSimulationSpaceData FRigPhysicsSimulation::UpdateSimulat
 	SimulationSpaceData.LinearVelocity.Z *= SimulationSpaceSettings.VelocityScaleZ;
 	SimulationSpaceData.LinearAcceleration.Z *= SimulationSpaceSettings.VelocityScaleZ;
 
+	bool bLinearAccelerationTrigger = SimulationSpaceSettings.LinearAccelerationThresholdForTeleport > 0 &&
+		SimulationSpaceData.LinearAcceleration.SquaredLength() >
+		FMath::Square(SimulationSpaceSettings.LinearAccelerationThresholdForTeleport);
+	bool bAngularAccelerationTrigger = SimulationSpaceSettings.AngularAccelerationThresholdForTeleport > 0 &&
+		SimulationSpaceData.AngularAcceleration.SquaredLength() >
+		FMath::Square(FMath::DegreesToRadians(SimulationSpaceSettings.AngularAccelerationThresholdForTeleport));
+	bool bPositionTrigger = SimulationSpaceSettings.PositionChangeThresholdForTeleport > 0 &&
+		SimulationSpaceData.LinearVelocity.SquaredLength() >
+		FMath::Square(SimulationSpaceSettings.PositionChangeThresholdForTeleport / SimulationSpaceState.Dt);
+	bool bOrientationTrigger = SimulationSpaceSettings.OrientationChangeThresholdForTeleport > 0 &&
+		SimulationSpaceData.AngularVelocity.SquaredLength() >
+		FMath::Square(FMath::DegreesToRadians(
+			SimulationSpaceSettings.OrientationChangeThresholdForTeleport / SimulationSpaceState.Dt));
+
 	// Clamped world-space motion of the simulation space
-	if (
-		(SimulationSpaceSettings.LinearAccelerationThresholdForTeleport > 0 &&
-			SimulationSpaceData.LinearAcceleration.SquaredLength() >
-			FMath::Square(SimulationSpaceSettings.LinearAccelerationThresholdForTeleport)) ||
-		(SimulationSpaceSettings.AngularAccelerationThresholdForTeleport > 0 &&
-			SimulationSpaceData.AngularAcceleration.SquaredLength() >
-			FMath::Square(SimulationSpaceSettings.AngularAccelerationThresholdForTeleport)) ||
-		(SimulationSpaceSettings.PositionChangeThresholdForTeleport > 0 &&
-			SimulationSpaceData.LinearVelocity.SquaredLength() >
-			FMath::Square(SimulationSpaceSettings.PositionChangeThresholdForTeleport / SimulationSpaceState.Dt)) ||
-		(SimulationSpaceSettings.OrientationChangeThresholdForTeleport > 0 &&
-			SimulationSpaceData.AngularVelocity.SquaredLength() >
-			FMath::Square(FMath::DegreesToRadians(
-				SimulationSpaceSettings.OrientationChangeThresholdForTeleport / SimulationSpaceState.Dt)))
-		)
+	if (bLinearAccelerationTrigger || bAngularAccelerationTrigger || bPositionTrigger || bOrientationTrigger)
 	{
+		if (bLinearAccelerationTrigger)
+		{
+			UE_LOG(LogRigPhysics, Log, TEXT("Detected linear Acceleration (%f > %f) teleport in %s"),
+				SimulationSpaceData.LinearAcceleration.Length(), 
+				SimulationSpaceSettings.LinearAccelerationThresholdForTeleport,
+				*OwningControlRig->GetName());
+		}
+		if (bAngularAccelerationTrigger)
+		{
+			UE_LOG(LogRigPhysics, Log, TEXT("Detected angular Acceleration (%f > %f) teleport in %s"),
+				SimulationSpaceData.AngularAcceleration.Length(),
+				SimulationSpaceSettings.AngularAccelerationThresholdForTeleport,
+				*OwningControlRig->GetName());
+		}
+		if (bPositionTrigger)
+		{
+			UE_LOG(LogRigPhysics, Log, TEXT("Detected position (%f > %f) teleport in %s"),
+				SimulationSpaceData.LinearVelocity.Length() * SimulationSpaceState.Dt,
+				SimulationSpaceSettings.PositionChangeThresholdForTeleport,
+				*OwningControlRig->GetName());
+		}
+		if (bOrientationTrigger)
+		{
+			UE_LOG(LogRigPhysics, Log, TEXT("Detected orientation (%f > %f) teleport in %s"),
+				FMath::RadiansToDegrees(SimulationSpaceData.AngularVelocity.Length() * SimulationSpaceState.Dt),
+				SimulationSpaceSettings.OrientationChangeThresholdForTeleport,
+				*OwningControlRig->GetName());
+		}
+
 		// Note that a teleport detection shouldn't change the pose, or the current motion. We just
 		// don't want to bring in that unwanted global motion.
 		SimulationSpaceData.LinearVelocity = FVector::ZeroVector;

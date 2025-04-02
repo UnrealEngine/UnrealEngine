@@ -61,6 +61,31 @@ FRigUnit_AddPhysicsSolver_Execute()
 }
 
 //======================================================================================================================
+FRigUnit_TrackInputPose_Execute()
+{
+	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT();
+	if (!ExecuteContext.Hierarchy)
+	{
+		return;
+	}
+	if (UControlRig* ControlRig = Cast<UControlRig>(ExecuteContext.Hierarchy->GetOuter()))
+	{
+		if (FRigPhysicsSolverComponent* SolverComponent = Cast<FRigPhysicsSolverComponent>(
+			ExecuteContext.Hierarchy->FindComponent(PhysicsSolverComponentKey)))
+		{
+			if (bForceNumberOfFrames)
+			{
+				SolverComponent->TrackInputCounter = NumberOfFrames;
+			}
+			else
+			{
+				SolverComponent->TrackInputCounter = FMath::Max(SolverComponent->TrackInputCounter, NumberOfFrames);
+			}
+		}
+	}
+}
+
+//======================================================================================================================
 FRigUnit_StepPhysicsSolver_Execute()
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT();

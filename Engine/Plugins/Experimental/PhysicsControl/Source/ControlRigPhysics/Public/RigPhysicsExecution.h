@@ -137,6 +137,39 @@ struct CONTROLRIGPHYSICS_API FRigUnit_StepPhysicsSolver : public FRigUnit_Physic
 	FRigPhysicsVisualizationSettings VisualizationSettings;
 };
 
+
+/**
+ * Forces tracking of the input animation (on all physics bodies) for the next N frames
+ */
+USTRUCT(meta = (DisplayName = "Track Input Pose", Keywords = "Simulate"))
+struct CONTROLRIGPHYSICS_API FRigUnit_TrackInputPose : public FRigUnit_PhysicsBaseMutable
+{
+	GENERATED_BODY()
+
+	FRigUnit_TrackInputPose()
+	{
+		PhysicsSolverComponentKey.ElementKey.Type = ERigElementType::Bone;
+		PhysicsSolverComponentKey.Name = FRigPhysicsSolverComponent::GetDefaultName();
+	}
+
+	RIGVM_METHOD()
+	virtual void Execute() override;
+
+	// The solver to relate this new physics element to
+	UPROPERTY(meta = (Input))
+	FRigComponentKey PhysicsSolverComponentKey;
+
+	// The number of frames to track the input pose for
+	UPROPERTY(meta = (Input, ClampMin = "0"))
+	int NumberOfFrames = 1;
+
+	// If true, then the number will be forced, potentially reducing the number. If false, then the
+	// NumberOfFrames will only be used to increase the number of frames remaining.
+	UPROPERTY(meta = (Input))
+	bool bForceNumberOfFrames = false;
+};
+
+
 // Adds a set of physics components including the body, joint and controls
 USTRUCT(meta = (DisplayName = "Add Physics Components", Keywords = "Construction,Create,New", Varying))
 struct CONTROLRIGPHYSICS_API FRigUnit_AddPhysicsComponents : public FRigUnit_PhysicsBaseMutable

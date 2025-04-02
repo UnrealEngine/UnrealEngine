@@ -63,6 +63,9 @@ struct FRigBodyRecord
 {
 	GENERATED_BODY()
 
+	// The component that generated us;
+	const FRigPhysicsBodyComponent* PhysicsComponent = nullptr;
+
 	// Things that are set during instantiation
 	ImmediatePhysics::FActorHandle* ActorHandle = nullptr;
 
@@ -72,6 +75,16 @@ struct FRigBodyRecord
 	// The final/simulated TM is stored before writing it into the output, so we can avoid
 	// corrupting the output if anything is bad and we need to reset.
 	FTransform TargetComponentSpaceTM;
+
+	// These are updated for all records in UpdatePrePhysics. The times/validity are determined by
+	// the CurrentDeltaTime, PrevDeltaTime and update counters in the simulation itself.
+	UE::PhysicsControl::FPosQuat SourceComponentSpaceTM;
+	FVector                      SourceComponentSpaceVelocity = FVector::ZeroVector;
+	FVector                      SourceComponentSpaceAngularVelocity = FVector::ZeroVector;
+
+	UE::PhysicsControl::FPosQuat PrevSourceComponentSpaceTM;
+	FVector                      PrevSourceComponentSpaceVelocity = FVector::ZeroVector;
+	FVector                      PrevSourceComponentSpaceAngularVelocity = FVector::ZeroVector;
 };
 
 //======================================================================================================================
@@ -143,11 +156,11 @@ public:
 	// If it is zero, then delta time is taken from the execute context
 	// If it is negative, then the simulation isn't stepped.
 	void StepSimulation(
-		const FRigVMExecuteContext&       ExecuteContext, 
-		const FRigPhysicsSolverComponent* SolverComponent, 
-		const float                       DeltaTimeOverride, 
-		const float                       SimulationSpaceDeltaTimeOverride,
-		const float                       Alpha);
+		const FRigVMExecuteContext& ExecuteContext, 
+		FRigPhysicsSolverComponent* SolverComponent, 
+		const float                 DeltaTimeOverride, 
+		const float                 SimulationSpaceDeltaTimeOverride,
+		const float                 Alpha);
 
 	// Draws shapes etc AND (potentially) enables the low-level Chaos debug draw
 	void Draw(
@@ -239,11 +252,17 @@ private:
 
 	void UpdatePrePhysics(
 		const FRigVMExecuteContext&       ExecuteContext, 
-		const FRigPhysicsSolverComponent* SolverComponent, 
+		FRigPhysicsSolverComponent*       SolverComponent, 
 		const float                       DeltaTime);
 
+	void UpdateBodyRecordPrePhysics(
+		const FRigPhysicsSolverComponent* SolverComponent,
+		const float                       DeltaTime,
+		FRigBodyRecord&                   Record,
+		const FRigPhysicsBodyComponent*   PhysicsComponent);
+
 	void UpdateBodyPrePhysics(
-		const FRigVMExecuteContext&       ExecuteContext,
+		const FRigVMExecuteContext&       ExecuteContext, 
 		const FRigPhysicsSolverComponent* SolverComponent,
 		const FRigBodyRecord&             Record, 
 		const FRigPhysicsBodyComponent*   PhysicsComponent);
@@ -260,9 +279,14 @@ private:
 		const URigHierarchy*               Hierarchy,
 		const float                        DeltaTime);
 
-	void UpdatePostPhysics(const FRigPhysicsSolverComponent* SolverComponent, const float Alpha);
+	void UpdatePostPhysics(
+		FRigPhysicsSolverComponent* SolverComponent, 
+		const float                 Alpha, 
+		const float                 DeltaTime);
 
 	void InitSimulationSpace(const FTransform& ComponentToWorld, const FTransform& BoneToComponent);
+
+	void CheckForResetsPrePhysics(FRigPhysicsSolverComponent* SolverComponent, const float DeltaTime);
 
 	FSimulationSpaceData UpdateSimulationSpaceStateAndCalculateData(
 		const FRigPhysicsSolverComponent* SolverComponent, const float Dt);
@@ -333,9 +357,8 @@ private:
 	// Note that the universe will roll over before a uint64 does
 	uint64 UpdateCounter = 0;
 
-	// If we have to reset, then we can be told to wait a few frames - this will be set > 0 and will
-	// be decremented each update. When it reaches 0, things can continue.
-	int ResetCooldownCounter = 0;
+	// The update counter when PrevSourceComponentSpaceTM etc were written. Check this before using them
+	uint64 PreviousUpdateCounter = 0;
 
 	// This will be set to false after instantiation, which can happen manually during construction,
 	// or be postponed until there is a simulation step.

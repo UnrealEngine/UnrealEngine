@@ -4,6 +4,7 @@
 
 #include "UObject/NameTypes.h"
 #include "Math/Vector.h"
+#include "Math/Quat.h"
 
 struct FBodyInstance;
 struct FPhysicsControlData;
@@ -46,6 +47,17 @@ PHYSICSCONTROL_API FBodyInstance* GetBodyInstance(UPrimitiveComponent* Component
  * the root without finding a physical bone.
  */
 PHYSICSCONTROL_API FName GetPhysicalParentBone(USkeletalMeshComponent* SkeletalComponent, FName BoneName);
+
+FORCEINLINE FVector CalculateAngularVelocity(const FQuat& PrevQ, const FQuat& CurrentQ, float Dt)
+{
+	const FQuat DeltaQ = (CurrentQ * PrevQ.Inverse()).GetShortestArcWith(FQuat::Identity);
+	return DeltaQ.ToRotationVector() / Dt;
+}
+
+FORCEINLINE FVector CalculateLinearVelocity(const FVector& PrevP, const FVector& CurrentP, float Dt)
+{
+	return (CurrentP - PrevP) / Dt;
+}
 
 /**
  * Converts strength/damping ratio/extra damping into spring stiffness/damping.
