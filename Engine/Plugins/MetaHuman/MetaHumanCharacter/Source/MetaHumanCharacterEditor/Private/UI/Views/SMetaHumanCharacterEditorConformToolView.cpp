@@ -137,22 +137,22 @@ FText SMetaHumanCharacterEditorConformToolView::GetWarning() const
 	UMetaHumanCharacterImportSubToolBase* SubToolProperties = Cast<UMetaHumanCharacterImportSubToolBase>(GetToolProperties());
 	if (IsValid(Cast<UMetaHumanCharacterImportIdentityProperties>(SubToolProperties)))
 	{
-		Warning = LOCTEXT("IdentityConformWarning", "Importing from Identity can modify the vertices and joints positions\nof the face.\n\nThe originating File or Asset will be unaffected.");
+		Warning = LOCTEXT("IdentityConformWarning", "Conforming to a MetaHuman Identity Asset will reposition joints and\nvertices to best align Head and Body.\n\nThe originating File or Asset won’t be modified.");
 	}
 	else if (IsValid(Cast<UMetaHumanCharacterImportTemplateProperties>(SubToolProperties)))
 	{
-		Warning = LOCTEXT("TemplateConformWarning", "Importing from Template can modify the vertices and joints positions\nof the face if 'Adapt Neck' is set to 'true'.\n\nThe originating File or Asset will be unaffected.");
+		Warning = LOCTEXT("TemplateConformWarning", "The Adapt Neck option will reposition joints and vertices to best align \nHead and Body.\n\nThe originating File or Asset won’t be modified.");
 	}
 	else if (IsValid(Cast<UMetaHumanCharacterImportDNAProperties>(SubToolProperties)))
 	{
 		UMetaHumanCharacterImportDNAProperties* Props = Cast<UMetaHumanCharacterImportDNAProperties>(SubToolProperties);
 		if (Props->ImportOptions.bImportWholeRig)
 		{
-			Warning = LOCTEXT("DNAImportRigWarning", "Importing DNA as Whole Rig will give you a fully rigged Character.");
+			Warning = LOCTEXT("DNAImportRigWarning", "The Import Whole Rig option imports Neutral Pose and all Expressions\nfrom the MetaHuman DNA file and sets the Asset to a Rigged State.\n\nBody and Head alignment will depend entirely on the data, and the\nBody needs to have been set correctly prior to Conforming the Head.");
 		}
 		else if (Props->ImportOptions.bAdaptNeck)
 		{
-			Warning = LOCTEXT("DNAConformWarning", "Importing from DNA can modify the vertices and joints positions\nof the face if 'Adapt Neck' is set to 'true'.");
+			Warning = LOCTEXT("DNAConformWarning", "The Adapt Neck option will reposition joints and vertices to best align \nHead and Body.\n\nThe originating File or Asset won’t be modified.");
 		}
 	}
 
