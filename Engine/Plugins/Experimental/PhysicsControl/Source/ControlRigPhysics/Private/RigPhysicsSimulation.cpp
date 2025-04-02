@@ -731,8 +731,6 @@ void FRigPhysicsSimulation::InstantiatePhysicsBodies(
 		if (const FRigPhysicsBodyComponent* PhysicsComponent = Cast<FRigPhysicsBodyComponent>(
 			Hierarchy->FindComponent(ComponentKey)))
 		{
-			Record.PhysicsComponent = PhysicsComponent;
-
 			const FRigPhysicsCollision& Collision = PhysicsComponent->Collision;
 			const FRigPhysicsDynamics& Dynamics = PhysicsComponent->Dynamics;
 			const FPhysicsControlModifierData& BodyData = PhysicsComponent->BodyData;
@@ -1265,7 +1263,8 @@ void FRigPhysicsSimulation::UpdatePrePhysics(
 	{
 		const FRigComponentKey& ComponentKey = BodyRecordPair.Key;
 		FRigBodyRecord& Record = BodyRecordPair.Value;
-		if (const FRigPhysicsBodyComponent* PhysicsComponent = Record.PhysicsComponent)
+		if (const FRigPhysicsBodyComponent* PhysicsComponent = Cast<FRigPhysicsBodyComponent>(
+			Hierarchy->FindComponent(ComponentKey)))
 		{
 			UpdateBodyRecordPrePhysics(SolverComponent, DeltaTime, Record, PhysicsComponent);
 		}
@@ -1285,7 +1284,8 @@ void FRigPhysicsSimulation::UpdatePrePhysics(
 		{
 			const FRigComponentKey& ComponentKey = BodyRecordPair.Key;
 			FRigBodyRecord& Record = BodyRecordPair.Value;
-			if (const FRigPhysicsBodyComponent* PhysicsComponent = Record.PhysicsComponent)
+			if (const FRigPhysicsBodyComponent* PhysicsComponent = Cast<FRigPhysicsBodyComponent>(
+				Hierarchy->FindComponent(ComponentKey)))
 			{
 				UpdateBodyPrePhysics(ExecuteContext, SolverComponent, Record, PhysicsComponent);
 			}
@@ -1512,7 +1512,8 @@ void FRigPhysicsSimulation::UpdatePostPhysics(
 			const FRigComponentKey& ComponentKey = BodyRecordPair.Key;
 			const FRigBodyRecord& Record = BodyRecordPair.Value;
 
-			if (const FRigPhysicsBodyComponent* PhysicsComponent = Record.PhysicsComponent)
+			if (const FRigPhysicsBodyComponent* PhysicsComponent = Cast<FRigPhysicsBodyComponent>(
+				Hierarchy->FindComponent(ComponentKey)))
 			{
 				if (Record.ActorHandle && !Record.ActorHandle->GetIsKinematic())
 				{

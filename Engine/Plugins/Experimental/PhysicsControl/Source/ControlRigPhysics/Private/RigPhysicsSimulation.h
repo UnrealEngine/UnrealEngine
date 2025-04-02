@@ -63,9 +63,6 @@ struct FRigBodyRecord
 {
 	GENERATED_BODY()
 
-	// The component that generated us;
-	const FRigPhysicsBodyComponent* PhysicsComponent = nullptr;
-
 	// Things that are set during instantiation
 	ImmediatePhysics::FActorHandle* ActorHandle = nullptr;
 
