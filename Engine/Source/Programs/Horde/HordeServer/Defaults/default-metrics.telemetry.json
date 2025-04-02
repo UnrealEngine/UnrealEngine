@@ -839,7 +839,7 @@
 		{
 			"id": "package-total-size",
 			"filter": "$[?(@.Payload.EventName == 'Core.IoStoreChunk' && @.Payload.SchemaVersion>=8 )]",
-			"groupBy": "$.Payload.Build_BranchName,$.Payload.Horde_TemplateName,$.Payload.Platform, $.Payload.InstallType",
+			"groupBy": "$.Payload.Build_BranchName,$.Payload.Horde_TemplateName,$.Payload.Platform,$.Payload.InstallType",
 			"property": "$.Payload.CompressedSize",
 			"function": "Sum",
 			"interval": "00:30:00"
