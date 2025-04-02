@@ -76,7 +76,7 @@ static FAutoConsoleCommandWithWorldArgsAndOutputDevice CmdSendLookAtPlayerReques
 			}
 
 			UMassEntitySubsystem* EntitySubsystem = World->GetSubsystem<UMassEntitySubsystem>();
-			if (ActorSubsystem == nullptr)
+			if (EntitySubsystem == nullptr)
 			{
 				OutputDevice.Log(ELogVerbosity::Error, TEXT("Command failed: unable to find UMassEntitySubsystem"));
 				return;
