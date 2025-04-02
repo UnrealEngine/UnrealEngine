@@ -31,7 +31,7 @@ void ULiveLinkHubSettings::CalculateExampleOutput()
 	if (const TObjectPtr<ULiveLinkHubNamingTokens> Tokens = GetNamingTokens())
 	{
 		FNamingTokenFilterArgs Filter;
-		Filter.NamespacesToInclude.Add(Tokens->GetNamespace());
+		Filter.AdditionalNamespacesToInclude.Add(Tokens->GetNamespace());
 		
 		check(GEngine);
 		const FNamingTokenResultData TemplateData = GEngine->GetEngineSubsystem<UNamingTokensEngineSubsystem>()->EvaluateTokenString(

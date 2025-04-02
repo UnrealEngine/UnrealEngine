@@ -187,7 +187,7 @@ FCaptureConvertVideoDataThirdParty::FResult FCaptureConvertVideoDataThirdParty::
 			FNamingTokenFilterArgs VideoEncoderTokenArgs;
 			const TObjectPtr<const UCaptureManagerVideoEncoderTokens> Tokens = Settings->GetVideoEncoderNamingTokens();
 			check(Tokens);
-			VideoEncoderTokenArgs.NamespacesToInclude.Add(Tokens->GetNamespace());
+			VideoEncoderTokenArgs.AdditionalNamespacesToInclude.Add(Tokens->GetNamespace());
 
 			FStringFormatNamedArguments VideoEncoderFormatArgs;
 			VideoEncoderFormatArgs.Add(Tokens->GetToken(FString(VideoEncoderTokens::InputKey)).Name, WrapInQuotes(VideoFilePath));

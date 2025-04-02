@@ -204,7 +204,7 @@ UIngestCapability_ProcessHandle* FIngestJobExecutor::RunIngest(FIngestJob& InJob
 			const TObjectPtr<const UCaptureManagerGeneralTokens> Tokens = GetDefault<UCaptureManagerSettings>()->GetGeneralNamingTokens();
 			check(Tokens);
 
-			GeneralNamingTokenArgs.NamespacesToInclude.Add(Tokens->GetNamespace());
+			GeneralNamingTokenArgs.AdditionalNamespacesToInclude.Add(Tokens->GetNamespace());
 
 			const FIngestJob::FSettings Settings = InJob.GetSettings();
 			// If everything is working correctly the upload host name should never be empty.

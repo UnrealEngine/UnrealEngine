@@ -18,11 +18,12 @@ struct FNamingTokenFilterArgs
 	GENERATED_BODY()
 	
 	/**
-	 * Namespaces to always be included during evaluation. Namespaces added here won't require the 'namespace.' string prefixed to tokens.
+	 * Namespaces to always be included during evaluation. Namespaces added here won't require the 'namespace' string prefixed to tokens.
 	 * This does not filter out any namespaces.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=NamingTokens)
-	TArray<FString> NamespacesToInclude;
+	TArray<FString> AdditionalNamespacesToInclude;
+	
 	/** Include global namespaces. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=NamingTokens)
 	bool bIncludeGlobal = true;

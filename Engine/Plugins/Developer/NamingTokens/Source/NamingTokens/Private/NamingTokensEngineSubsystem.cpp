@@ -209,7 +209,7 @@ FNamingTokenResultData UNamingTokensEngineSubsystem::EvaluateTokenText(const FTe
 		DelegatePair.Value.Execute(Namespaces);
 	}
 
-	Namespaces.Append(InFilter.NamespacesToInclude); // Tokens could have been written without the namespace but should still be scoped to the filter.
+	Namespaces.Append(InFilter.AdditionalNamespacesToInclude); // Tokens could have been written without the namespace but should still be scoped to the filter.
 
 	FNamingTokensEvaluationData EvaluationData;
 	EvaluationData.Contexts = InContexts;
@@ -316,10 +316,7 @@ TSet<FString> UNamingTokensEngineSubsystem::GetNamingTokenNamespacesFromString(c
 	while (Matcher.FindNext())
 	{
 		const FString Namespace = Matcher.GetCaptureGroup(1);
-		if (InFilter.NamespacesToInclude.IsEmpty() || InFilter.NamespacesToInclude.Contains(Namespace))
-		{
-			Namespaces.Add(Namespace);
-		}
+		Namespaces.Add(Namespace);
 	}
 
 	// Add any global namespaces.
@@ -333,7 +330,7 @@ TSet<FString> UNamingTokensEngineSubsystem::GetNamingTokenNamespacesFromString(c
 
 FString UNamingTokensEngineSubsystem::GetFormattedTokensStringForDisplay(const FNamingTokenFilterArgs& InFilter) const
 {
-	TSet<FString> Namespaces = TSet<FString>(InFilter.NamespacesToInclude);
+	TSet<FString> Namespaces = TSet<FString>(InFilter.AdditionalNamespacesToInclude);
 
 	if (InFilter.bIncludeGlobal)
 	{

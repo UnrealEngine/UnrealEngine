@@ -60,7 +60,7 @@ FText FLiveLinkHubSettingsCustomization::GetDisplayTokenText() const
 		FNamingTokenFilterArgs Args;
 		if (const TObjectPtr<ULiveLinkHubNamingTokens> Tokens = GetDefault<ULiveLinkHubSettings>()->GetNamingTokens())
 		{
-			Args.NamespacesToInclude.Add(Tokens->GetNamespace());
+			Args.AdditionalNamespacesToInclude.Add(Tokens->GetNamespace());
 		}
 		FormattedTokensString = GEngine->GetEngineSubsystem<UNamingTokensEngineSubsystem>()->GetFormattedTokensStringForDisplay(MoveTemp(Args));
 	}

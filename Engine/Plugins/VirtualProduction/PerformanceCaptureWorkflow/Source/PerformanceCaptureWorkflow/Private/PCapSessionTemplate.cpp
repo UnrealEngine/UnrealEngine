@@ -76,7 +76,7 @@ FPCapTokenisedString UPCapSessionTemplate::UpdateStringTemplate(FPCapTokenisedSt
 		NamingTokensContext->SessionTemplate = this;
 
 		FNamingTokenFilterArgs NamingTokenFilters;
-		NamingTokenFilters.NamespacesToInclude = { FString("pcap") , FString("tr")};
+		NamingTokenFilters.AdditionalNamespacesToInclude = { FString("pcap") , FString("tr")};
 
 		FNamingTokenResultData NamingTokenResultData = GEngine->GetEngineSubsystem<UNamingTokensEngineSubsystem>()->EvaluateTokenText(FText::FromString(Template.Template), NamingTokenFilters, {NamingTokensContext});
 		
@@ -100,7 +100,7 @@ FPCapTokenisedFolderPath UPCapSessionTemplate::UpdateFolderPathTemplate(FPCapTok
 		NamingTokensContext->SessionTemplate = this;
 
 		FNamingTokenFilterArgs NamingTokenFilters;
-		NamingTokenFilters.NamespacesToInclude = { FString("pcap") };
+		NamingTokenFilters.AdditionalNamespacesToInclude = { FString("pcap") };
 
 		FNamingTokenResultData NamingTokenResultData = GEngine->GetEngineSubsystem<UNamingTokensEngineSubsystem>()->EvaluateTokenText(FText::FromString(Template.FolderPathTemplate), NamingTokenFilters, {NamingTokensContext});
 		

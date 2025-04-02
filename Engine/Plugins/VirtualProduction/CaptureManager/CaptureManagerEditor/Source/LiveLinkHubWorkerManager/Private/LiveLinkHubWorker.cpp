@@ -112,7 +112,7 @@ FString FLiveLinkHubImportWorker::EvaluateSettings(const FUploadDataHeader& InHe
 			FNamingTokenFilterArgs NamingTokenArgs;
 			if (const TObjectPtr<const UCaptureManagerIngestNamingTokens> Tokens = Settings->GetGeneralNamingTokens())
 			{
-				NamingTokenArgs.NamespacesToInclude.Add(Tokens->GetNamespace());
+				NamingTokenArgs.AdditionalNamespacesToInclude.Add(Tokens->GetNamespace());
 			}
 
 			// Evaluate Storage Paths

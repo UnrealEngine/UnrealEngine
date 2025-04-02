@@ -59,7 +59,7 @@ void FCaptureManagerEditorSettingsCustomization::CustomizeDetails(IDetailLayoutB
 	FNamingTokenFilterArgs ImportArgs = DefaultArgs;
 	if (const TObjectPtr<const UCaptureManagerIngestNamingTokens> Tokens = GetDefault<UCaptureManagerEditorSettings>()->GetGeneralNamingTokens())
 	{
-		ImportArgs.NamespacesToInclude.Add(Tokens->GetNamespace());
+		ImportArgs.AdditionalNamespacesToInclude.Add(Tokens->GetNamespace());
 	}
 	BuildSlate(ImportTokensHandle, ImportTokensRow, ImportArgs);
 
@@ -71,7 +71,7 @@ void FCaptureManagerEditorSettingsCustomization::CustomizeDetails(IDetailLayoutB
 	FNamingTokenFilterArgs VideoArgs = DefaultArgs;
 	if (const TObjectPtr<const UCaptureManagerVideoNamingTokens> VideoTokens = GetDefault<UCaptureManagerEditorSettings>()->GetVideoNamingTokens())
 	{
-		VideoArgs.NamespacesToInclude.Add(VideoTokens->GetNamespace());
+		VideoArgs.AdditionalNamespacesToInclude.Add(VideoTokens->GetNamespace());
 	}
 	BuildSlate(VideoTokensHandle, VideoTokensRow, VideoArgs);
 
@@ -83,7 +83,7 @@ void FCaptureManagerEditorSettingsCustomization::CustomizeDetails(IDetailLayoutB
 	FNamingTokenFilterArgs AudioArgs = DefaultArgs;
 	if (const TObjectPtr<const UCaptureManagerAudioNamingTokens> AudioTokens = GetDefault<UCaptureManagerEditorSettings>()->GetAudioNamingTokens())
 	{
-		AudioArgs.NamespacesToInclude.Add(AudioTokens->GetNamespace());
+		AudioArgs.AdditionalNamespacesToInclude.Add(AudioTokens->GetNamespace());
 	}
 	BuildSlate(AudioTokensHandle, AudioTokensRow, AudioArgs);
 
@@ -95,7 +95,7 @@ void FCaptureManagerEditorSettingsCustomization::CustomizeDetails(IDetailLayoutB
 	FNamingTokenFilterArgs CalibArgs = DefaultArgs;
 	if (const TObjectPtr<const UCaptureManagerCalibrationNamingTokens> CalibTokens = GetDefault<UCaptureManagerEditorSettings>()->GetCalibrationNamingTokens())
 	{
-		CalibArgs.NamespacesToInclude.Add(CalibTokens->GetNamespace());
+		CalibArgs.AdditionalNamespacesToInclude.Add(CalibTokens->GetNamespace());
 	}
 	BuildSlate(CalibTokensHandle, CalibTokensRow, CalibArgs);
 
@@ -107,7 +107,7 @@ void FCaptureManagerEditorSettingsCustomization::CustomizeDetails(IDetailLayoutB
 	FNamingTokenFilterArgs LensFileArgs = DefaultArgs;
 	if (const TObjectPtr<const UCaptureManagerLensFileNamingTokens> LensFileTokens = GetDefault<UCaptureManagerEditorSettings>()->GetLensFileNamingTokens())
 	{
-		LensFileArgs.NamespacesToInclude.Add(LensFileTokens->GetNamespace());
+		LensFileArgs.AdditionalNamespacesToInclude.Add(LensFileTokens->GetNamespace());
 	}
 	BuildSlate(LensFileTokensHandle, LensFileTokensRow, LensFileArgs);
 

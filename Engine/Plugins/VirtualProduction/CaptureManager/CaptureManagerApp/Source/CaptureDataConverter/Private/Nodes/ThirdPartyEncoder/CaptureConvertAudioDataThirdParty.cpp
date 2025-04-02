@@ -118,7 +118,7 @@ FCaptureConvertAudioDataThirdParty::FResult FCaptureConvertAudioDataThirdParty::
 			FNamingTokenFilterArgs AudioEncoderTokenArgs;
 			const TObjectPtr<const UCaptureManagerAudioEncoderTokens> Tokens = Settings->GetAudioEncoderNamingTokens();
 			check(Tokens);
-			AudioEncoderTokenArgs.NamespacesToInclude.Add(Tokens->GetNamespace());
+			AudioEncoderTokenArgs.AdditionalNamespacesToInclude.Add(Tokens->GetNamespace());
 
 			FStringFormatNamedArguments AudioEncoderFormatArgs;
 			AudioEncoderFormatArgs.Add(Tokens->GetToken(FString(AudioEncoderTokens::InputKey)).Name, WrapInQuotes(AudioFilePath));

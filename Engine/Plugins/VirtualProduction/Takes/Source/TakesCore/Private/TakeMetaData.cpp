@@ -145,7 +145,7 @@ FNamingTokenResultData UTakeMetaData::ProcessTokens(const FText& InText, UTakeRe
 	InContext->TakeMetaData = this;
 
 	FNamingTokenFilterArgs NamingTokenFilters;
-	NamingTokenFilters.NamespacesToInclude = { ITakeRecorderNamingTokensModule::GetTakeRecorderNamespace() };
+	NamingTokenFilters.AdditionalNamespacesToInclude = { ITakeRecorderNamingTokensModule::GetTakeRecorderNamespace() };
 	return GEngine->GetEngineSubsystem<UNamingTokensEngineSubsystem>()->EvaluateTokenText(InText,
 		NamingTokenFilters, { InContext });
 }

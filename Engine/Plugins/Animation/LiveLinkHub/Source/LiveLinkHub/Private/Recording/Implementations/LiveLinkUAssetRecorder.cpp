@@ -209,7 +209,7 @@ bool FLiveLinkUAssetRecorder::GetSavePresetPackageName(FString& OutName)
 
 	const TObjectPtr<ULiveLinkHubNamingTokens> Tokens = GetDefault<ULiveLinkHubSettings>()->GetNamingTokens();
 	FNamingTokenFilterArgs Filter;
-	Filter.NamespacesToInclude.Add(Tokens->GetNamespace());
+	Filter.AdditionalNamespacesToInclude.Add(Tokens->GetNamespace());
 	check(GEditor);
 	FNamingTokenResultData TemplateData = GEngine->GetEngineSubsystem<UNamingTokensEngineSubsystem>()->EvaluateTokenString(GetDefault<ULiveLinkHubSettings>()->FilenameTemplate,
 		Filter);

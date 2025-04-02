@@ -147,7 +147,7 @@ UE::CaptureManager::FCreateAssetsData FIngestCaptureDataProcess::PrepareAssetsDa
 			FNamingTokenFilterArgs NamingTokenArgs;
 			if (const TObjectPtr<const UCaptureManagerIngestNamingTokens> Tokens = Settings->GetGeneralNamingTokens())
 			{
-				NamingTokenArgs.NamespacesToInclude.Add(Tokens->GetNamespace());
+				NamingTokenArgs.AdditionalNamespacesToInclude.Add(Tokens->GetNamespace());
 			}
 
 			// Evaluate Asset Folder
@@ -167,7 +167,7 @@ UE::CaptureManager::FCreateAssetsData FIngestCaptureDataProcess::PrepareAssetsDa
 			FNamingTokenFilterArgs VideoEvaluationArgs = NamingTokenArgs;
 			if (const TObjectPtr<const UCaptureManagerVideoNamingTokens> Tokens = Settings->GetVideoNamingTokens())
 			{
-				VideoEvaluationArgs.NamespacesToInclude.Add(Tokens->GetNamespace());
+				VideoEvaluationArgs.AdditionalNamespacesToInclude.Add(Tokens->GetNamespace());
 			}
 
 			for (int32 Index = 0; Index < InIngestCaptureData.Video.Num(); ++Index)
@@ -237,7 +237,7 @@ UE::CaptureManager::FCreateAssetsData FIngestCaptureDataProcess::PrepareAssetsDa
 			FNamingTokenFilterArgs AudioEvaluationArgs = NamingTokenArgs;
 			if (const TObjectPtr<const UCaptureManagerAudioNamingTokens> Tokens = Settings->GetAudioNamingTokens())
 			{
-				AudioEvaluationArgs.NamespacesToInclude.Add(Tokens->GetNamespace());
+				AudioEvaluationArgs.AdditionalNamespacesToInclude.Add(Tokens->GetNamespace());
 			}
 
 			for (int32 Index = 0; Index < InIngestCaptureData.Audio.Num(); ++Index)
@@ -272,7 +272,7 @@ UE::CaptureManager::FCreateAssetsData FIngestCaptureDataProcess::PrepareAssetsDa
 			FNamingTokenFilterArgs CalibEvaluationArgs = NamingTokenArgs;
 			if (const TObjectPtr<const UCaptureManagerCalibrationNamingTokens> Tokens = Settings->GetCalibrationNamingTokens())
 			{
-				CalibEvaluationArgs.NamespacesToInclude.Add(Tokens->GetNamespace());
+				CalibEvaluationArgs.AdditionalNamespacesToInclude.Add(Tokens->GetNamespace());
 			}
 
 			for (const FIngestCaptureData::FCalibration& Calibration : InIngestCaptureData.Calibration)

@@ -50,7 +50,7 @@ void FCaptureManagerSettingsCustomization::CustomizeDetails(IDetailLayoutBuilder
 
 	FNamingTokenFilterArgs BaseArgs =
 	{
-		.NamespacesToInclude = {},
+		.AdditionalNamespacesToInclude = {},
 		.bIncludeGlobal = false
 	};
 
@@ -62,7 +62,7 @@ void FCaptureManagerSettingsCustomization::CustomizeDetails(IDetailLayoutBuilder
 	FNamingTokenFilterArgs GeneralArgs = BaseArgs;
 	if (const TObjectPtr<const UCaptureManagerGeneralTokens> Tokens = GetDefault<UCaptureManagerSettings>()->GetGeneralNamingTokens())
 	{
-		GeneralArgs.NamespacesToInclude.Add(Tokens->GetNamespace());
+		GeneralArgs.AdditionalNamespacesToInclude.Add(Tokens->GetNamespace());
 	}
 	BuildSlate(GeneralTokensHandle, GeneralTokensRow, GeneralArgs);
 
@@ -74,7 +74,7 @@ void FCaptureManagerSettingsCustomization::CustomizeDetails(IDetailLayoutBuilder
 	FNamingTokenFilterArgs VideoArgs = BaseArgs;
 	if (const TObjectPtr<const UCaptureManagerVideoEncoderTokens> VideoTokens = GetDefault<UCaptureManagerSettings>()->GetVideoEncoderNamingTokens())
 	{
-		VideoArgs.NamespacesToInclude.Add(VideoTokens->GetNamespace());
+		VideoArgs.AdditionalNamespacesToInclude.Add(VideoTokens->GetNamespace());
 	}
 	BuildSlate(VideoTokensHandle, VideoTokensRow, VideoArgs);
 	
@@ -86,7 +86,7 @@ void FCaptureManagerSettingsCustomization::CustomizeDetails(IDetailLayoutBuilder
 	FNamingTokenFilterArgs AudioArgs = BaseArgs;
 	if (const TObjectPtr<const UCaptureManagerAudioEncoderTokens> AudioTokens = GetDefault<UCaptureManagerSettings>()->GetAudioEncoderNamingTokens())
 	{
-		AudioArgs.NamespacesToInclude.Add(AudioTokens->GetNamespace());
+		AudioArgs.AdditionalNamespacesToInclude.Add(AudioTokens->GetNamespace());
 	}
 	BuildSlate(AudioTokensHandle, AudioTokensRow, AudioArgs);
 }
