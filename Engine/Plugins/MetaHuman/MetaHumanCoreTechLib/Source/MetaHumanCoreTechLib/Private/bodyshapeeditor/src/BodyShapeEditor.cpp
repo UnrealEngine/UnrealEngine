@@ -992,35 +992,33 @@ void BodyShapeEditor::Init(std::shared_ptr<BodyLogic<float>> bodyLogic,
 
     {
         // create a linear evaluation matrix
-        BodyGeometry<float>::State geometryState;
-        Eigen::MatrixXf identityEvaluationMatrix = Eigen::MatrixXf::Zero(m->rigGeometry->GetMesh(0).NumVertices() * 3, (int)m->rawLocalIndices.size());
-        Eigen::MatrixXf jointEvaluationMatrix = Eigen::MatrixXf::Zero(m->rigGeometry->GetBindMatrices().size() * 3, (int)m->rawLocalIndices.size());
+		Eigen::MatrixXf identityEvaluationMatrix = Eigen::MatrixXf::Zero(m->rigGeometry->GetMesh(0).NumVertices() * 3, (int)m->rawLocalIndices.size());
+		Eigen::MatrixXf jointEvaluationMatrix = Eigen::MatrixXf::Zero(m->rigGeometry->GetBindMatrices().size() * 3, (int)m->rawLocalIndices.size());
 		Eigen::VectorXf zeroRawControls = Eigen::VectorXf::Zero(m->rigLogic->NumRawControls());
 		DiffData<float> zeroJoints = m->rigLogic->EvaluateJoints(0, zeroRawControls);
 		BodyGeometry<float>::State zeroState;
 		m->rigGeometry->EvaluateBodyGeometry(0, zeroJoints, zeroRawControls, zeroState);
 		Eigen::Matrix3Xf zeroVertices = zeroState.Vertices().Matrix();
 		auto calcEvalMatrices = [&](int start, int end) {
-			std::shared_ptr<BodyGeometry<float>::State> geometryState = m->StatePool.Aquire();
+			BodyGeometry<float>::State geometryState;
 			for (int i = start; i < end; ++i)
 			{
 				Eigen::VectorXf rawControls = Eigen::VectorXf::Zero(m->rigLogic->NumRawControls());
 				rawControls[(int)m->rawLocalIndices[i]] = 1.0f;
 				DiffData<float> joints = m->rigLogic->EvaluateJoints(0, rawControls);
-				m->rigGeometry->EvaluateBodyGeometry(0, joints, rawControls, *geometryState);
-				identityEvaluationMatrix.col(i) = (geometryState->Vertices().Matrix() - zeroVertices).reshaped();
-				for (int ji = 0; ji < (int)geometryState->GetWorldMatrices().size(); ++ji)
+				m->rigGeometry->EvaluateBodyGeometry(0, joints, rawControls, geometryState);
+				identityEvaluationMatrix.col(i) = (geometryState.Vertices().Matrix() - zeroVertices).reshaped();
+				for (int ji = 0; ji < (int)geometryState.GetWorldMatrices().size(); ++ji)
 				{
 					jointEvaluationMatrix.col(i).segment(3 * ji,
-						3) = geometryState->GetWorldMatrices()[ji].translation() -
+						3) = geometryState.GetWorldMatrices()[ji].translation() -
 						m->rigGeometry->GetBindMatrices()[ji].translation();
 				}
 			}
 			};
 
 		m->threadPool->AddTaskRangeAndWait((int)m->rawLocalIndices.size(), calcEvalMatrices);
-
-		m->StatePool.Clear();
+		
         m->identityVertexEvaluationMatrix = identityEvaluationMatrix.sparseView(0, 0);
         m->identityVertexEvaluationMatrix.makeCompressed();
 
@@ -1095,31 +1093,36 @@ void BodyShapeEditor::Init(const dna::Reader* reader,
                            const std::vector<int>& maxSkinWeightsPerVertexForEachLod,
                            std::shared_ptr<const LodGeneration<float>> combinedLodGenerationData)
 {
+
     auto rigLogic = std::make_shared<BodyLogic<float>>();
     auto rigGeometry = std::make_shared<BodyGeometry<float>>(m->threadPool);
     std::shared_ptr<BodyGeometry<float>> combinedArchetypeRigGeometry = nullptr;
     std::shared_ptr<RigLogic<float>> combinedArchetypeRigLogic;
-    if (!rigLogic->Init(reader))
-    {
-        CARBON_CRITICAL("failed to decode rig");
-    }
-    if (!rigGeometry->Init(reader))
-    {
-        CARBON_CRITICAL("failed to decode rig");
-    }
-    if (InCombinedArchetypeBodyDnaReader)
-    {
-        combinedArchetypeRigGeometry = std::make_shared<BodyGeometry<float>>(m->threadPool);
-        if (!combinedArchetypeRigGeometry->Init(InCombinedArchetypeBodyDnaReader))
-        {
-            CARBON_CRITICAL("failed to decode body archetype");
-        }
-        combinedArchetypeRigLogic = std::make_shared<RigLogic<float>>();
-        if (!combinedArchetypeRigLogic->Init(InCombinedArchetypeBodyDnaReader))
-        {
-            CARBON_CRITICAL("failed to decode body archetype");
-        }
-    }
+
+	{
+		if (!rigLogic->Init(reader))
+		{
+			CARBON_CRITICAL("failed to decode rig");
+		}
+		if (!rigGeometry->Init(reader))
+		{
+			CARBON_CRITICAL("failed to decode rig");
+		}
+		if (InCombinedArchetypeBodyDnaReader)
+		{
+			combinedArchetypeRigGeometry = std::make_shared<BodyGeometry<float>>(m->threadPool);
+			if (!combinedArchetypeRigGeometry->Init(InCombinedArchetypeBodyDnaReader))
+			{
+				CARBON_CRITICAL("failed to decode body archetype");
+			}
+			combinedArchetypeRigLogic = std::make_shared<RigLogic<float>>();
+			if (!combinedArchetypeRigLogic->Init(InCombinedArchetypeBodyDnaReader))
+			{
+				CARBON_CRITICAL("failed to decode body archetype");
+			}
+		}
+
+	}
     
     const auto pcaJsonStringView = reader->getMetaDataValue("pca_model");
     const JsonElement pcaModelJson = ReadJson(std::string { pcaJsonStringView.data(), pcaJsonStringView.size() });
@@ -1201,14 +1204,16 @@ void BodyShapeEditor::EvaluateConstraintRange(const State& State, av::ArrayView<
     Eigen::VectorXf maxVals = Eigen::VectorXf::Constant(Constraints.size(), -1000000.0f);
     Eigen::VectorXf pose = Eigen::VectorXf::Zero(m->rigLogic->NumGUIControls());
 
-    for (size_t i = 0; i < m->globalIndices.size(); i++)
-    {
-        pose.setZero();
-        pose[m->globalIndices[i]] = 3.0f;
-        Eigen::VectorXf measurements = GetMeasurements(pose);
-        minVals = minVals.cwiseMin(measurements);
-        maxVals = maxVals.cwiseMax(measurements);
-        pose[m->globalIndices[i]] = -3.0f;
+	const float rawControlRange = 5.f;
+
+	for (size_t i = 0; i < m->globalIndices.size(); i++)
+	{
+		pose.setZero();
+		pose[m->globalIndices[i]] = rawControlRange;
+		Eigen::VectorXf measurements = GetMeasurements(pose);
+		minVals = minVals.cwiseMin(measurements);
+		maxVals = maxVals.cwiseMax(measurements);
+		pose[m->globalIndices[i]] = -rawControlRange;
         measurements = GetMeasurements(pose);
         minVals = minVals.cwiseMin(measurements);
         maxVals = maxVals.cwiseMax(measurements);
