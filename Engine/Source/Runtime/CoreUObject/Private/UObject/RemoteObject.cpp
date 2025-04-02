@@ -641,14 +641,7 @@ FRemoteObjectId FRemoteObjectId::Generate(UObjectBase* InObject, EInternalObject
 
 FString FRemoteObjectId::ToString() const
 {
-	if (!IsAsset())
-	{
-		return FString::Printf(TEXT("%llu-%llu"), ServerId, SerialNumber);
-	}
-	else
-	{
-		return FString::Printf(TEXT("Asset-%llu"), SerialNumber);
-	}
+	return FString::Printf(TEXT("%s-%llu"), *GetServerId().ToString(), SerialNumber);
 }
 
 FRemoteObjectId::FRemoteObjectId(const UObjectBase* Object)
@@ -685,6 +678,21 @@ FRemoteServerId::FRemoteServerId(const FString& InText)
 			UE_LOG(LogRemoteObject, Warning, TEXT("Clamping ServerId number %u to the maximum allowed %u"), ServerIdNumber, (uint32)ERemoteServerIdConstants::Max);
 			Id = (uint32)ERemoteServerIdConstants::Max;
 		}		
+	}
+}
+
+FString FRemoteServerId::ToString() const
+{
+	switch (Id)
+	{
+		case (uint32)ERemoteServerIdConstants::Asset:
+			return TEXT("Asset");
+
+		case (uint32)ERemoteServerIdConstants::Database:
+			return TEXT("Database");
+
+		default:
+			return FString::FromInt(Id);
 	}
 }
 

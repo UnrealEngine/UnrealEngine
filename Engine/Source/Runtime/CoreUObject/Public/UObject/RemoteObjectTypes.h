@@ -42,14 +42,11 @@ struct FRemoteServerId
 		checkf(Id < (uint32)ERemoteServerIdConstants::FirstReserved, TEXT("Remote server id can not be greater than %u, got: %u"), (uint32)ERemoteServerIdConstants::FirstReserved - 1, Id);
 	}
 	explicit COREUOBJECT_API FRemoteServerId(const FString& InText);
+	COREUOBJECT_API FString ToString() const;
 
 	uint32 GetIdNumber() const
 	{
 		return Id;
-	}
-	FString ToString() const
-	{
-		return FString::FromInt(Id);
 	}
 	bool IsValid() const
 	{
@@ -74,6 +71,14 @@ struct FRemoteServerId
 	void operator = (FRemoteServerId Other)
 	{
 		Id = Other.Id;
+	}
+	bool IsAsset() const
+	{
+		return (Id == (uint32)ERemoteServerIdConstants::Asset);
+	}
+	bool IsDatabase() const
+	{
+		return (Id == (uint32)ERemoteServerIdConstants::Database);
 	}
 
 	friend COREUOBJECT_API FArchive& operator<<(FArchive& Ar, FRemoteServerId& Id);
@@ -162,7 +167,7 @@ public:
 
 	FORCEINLINE bool IsAsset() const
 	{
-		return GetServerId() == FRemoteServerId(ERemoteServerIdConstants::Asset);
+		return GetServerId().IsAsset();
 	}
 
 	COREUOBJECT_API FString ToString() const;
