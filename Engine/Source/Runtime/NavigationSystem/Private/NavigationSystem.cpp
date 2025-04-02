@@ -760,6 +760,7 @@ UNavigationSystemV1::UNavigationSystemV1(const FObjectInitializer& ObjectInitial
 	{
 		FDelegatesInitializer()
 		{
+			UNavigationSystemBase::GetSupportsDynamicChangesDelegate().BindStatic(&UNavigationSystemV1::SupportsDynamicChanges);
 			UNavigationSystemBase::GetAddNavigationElementDelegate().BindStatic(&UNavigationSystemV1::AddNavigationElement);
 			UNavigationSystemBase::GetRemoveNavigationElementDelegate().BindStatic(&UNavigationSystemV1::RemoveNavigationElement);
 			UNavigationSystemBase::GetUpdateNavigationElementDelegate().BindStatic(&UNavigationSystemV1::OnNavigationElementUpdated);
@@ -3390,6 +3391,17 @@ void UNavigationSystemV1::RegisterComponentToNavOctree(UActorComponent* Comp)
 			RegisterNavRelevantObjectStatic(*NavInterface, *Comp);
 		}
 	}
+}
+
+bool UNavigationSystemV1::SupportsDynamicChanges(UWorld* World)
+{
+	if (IsNavigationSystemStatic())
+	{
+		return false;
+	}
+
+	UNavigationSystemV1* NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
+	return NavSys && NavSys->RequiresNavOctree();
 }
 
 FNavigationElementHandle UNavigationSystemV1::AddNavigationElement(UWorld* World, FNavigationElement&& Element)

@@ -130,6 +130,7 @@ namespace FNavigationSystem
 	class FDelegates
 	{
 	public:
+		FSupportsDynamicChangesSignature SupportsDynamicChangesDelegate;
 		FAddNavigationElementSignature AddNavigationElementDelegate;
 		FUpdateNavigationElementSignature UpdateNavigationElementDelegate;
 		FRemoveNavigationElementSignature RemoveNavigationElementDelegate;
@@ -235,6 +236,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	void ResetDelegates()
 	{
 		new(&Delegates)FDelegates();
+	}
+
+	bool SupportsDynamicChanges(UWorld* World)
+	{
+		return Delegates.SupportsDynamicChangesDelegate.Execute(World);
 	}
 
 	FNavigationElementHandle AddNavigationElement(UWorld* World, FNavigationElement&& Element)
@@ -442,6 +448,11 @@ void UNavigationSystemBase::SetDefaultObstacleArea(TSubclassOf<UNavAreaBase> InA
 
 
 void UNavigationSystemBase::ResetEventDelegates() { FNavigationSystem::ResetDelegates(); }
+
+FNavigationSystem::FSupportsDynamicChangesSignature& UNavigationSystemBase::GetSupportsDynamicChangesDelegate()
+{
+	return FNavigationSystem::Delegates.SupportsDynamicChangesDelegate;
+}
 
 FNavigationSystem::FAddNavigationElementSignature& UNavigationSystemBase::GetAddNavigationElementDelegate()
 {
