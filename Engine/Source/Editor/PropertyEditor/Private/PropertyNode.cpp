@@ -1569,18 +1569,31 @@ void FPropertyNode::ToggleEditConditionState()
 	}
 	else
 	{
+		// The strategy for getting the pointer to the vaue of the edit condition is to use the value pointer of the property
+		// that is being conditioned and then walk back that property's offset to find the owning struct's base address. 
+		// This owning struct's base address is then offset forward by the edit condition's property to find the edit condition's value pointer.
+		// 
+		// The assumption is that the edit condition property is on the same struct/class as the property that is being "conditioned".
+		// 
+		// Since the edit condition is inline, there will not be a PropertyNode available, therefore it is necessary to use
+		// the FProperty API to find the value pointer for the edit condition.
+		//
+		// It is also not possible to use the conditioned property's parent node as above since the parent may not point to the struct that either
+		// property is in.  In the case of property directly on the SparseClassData, the parent node is often a category or object node.
+		// 
+		// Care must also be taken for properties in sparse class data structs that are sub-structs containers within the sparse class data.
+		// Therefore, no assumptions can be made about the relationship between the sparse class data's pointer and the offset of the properties
+		// that are conditioned or used as edit conditions without walking up that relationship chain.
 		FObjectPropertyNode* ObjectPropertyNode = ComplexParentNode->AsObjectNode();
 		if (ObjectPropertyNode)
 		{
 			for (int32 Index = 0; Index < ObjectPropertyNode->GetInstancesNum(); ++Index)
 			{
 				UObject* Object = ObjectPropertyNode->GetUObject(Index);
-				uint8* SparseClassData = GetStartAddressFromObject(Object);
-
-				// Compute offset from the object containing the EditConditionProperty to the property itself
-				uint8* ValuePtr = EditConditionProperty->ContainerPtrToValuePtr<uint8>(SparseClassData);
-
-				// Toggle the value
+				uint8* ConditionedPropertyAddress = GetValueAddressFromObject(Object);
+				const int32 ConditionedPropertyOffset = GetProperty()->GetOffset_ForInternal();
+				uint8* OwningStructStartAddress = ConditionedPropertyAddress - ConditionedPropertyOffset;
+				uint8* ValuePtr = EditConditionProperty->ContainerPtrToValuePtr<uint8>(OwningStructStartAddress);
 				OldValue &= EditConditionProperty->GetPropertyValue(ValuePtr);
 				EditConditionProperty->SetPropertyValue(ValuePtr, !OldValue);
 			}
@@ -1600,7 +1613,6 @@ void FPropertyNode::ToggleEditConditionState()
 				TArray<UObject*> ArchetypeInstances;
 				Object->GetArchetypeInstances(ArchetypeInstances);
 				
-				
 				for (int32 InstanceIndex = 0; InstanceIndex < ArchetypeInstances.Num(); ++InstanceIndex)
 				{
 					uint8* ArchetypeBaseOffset;
@@ -1610,8 +1622,10 @@ void FPropertyNode::ToggleEditConditionState()
 					}
 					else
 					{
-						uint8* SparseClassData = GetStartAddressFromObject(ArchetypeInstances[InstanceIndex]);
-						ArchetypeBaseOffset = SparseClassData;
+						uint8* ConditionedPropertyAddress = GetValueAddressFromObject(ArchetypeInstances[InstanceIndex]);
+						const int32 ConditionedPropertyOffset = GetProperty()->GetOffset_ForInternal();
+						uint8* OwningStructStartAddress = ConditionedPropertyAddress - ConditionedPropertyOffset;
+						ArchetypeBaseOffset = EditConditionProperty->ContainerPtrToValuePtr<uint8>(OwningStructStartAddress);
 					}
 					
 					uint8* ArchetypeValueAddr = EditConditionProperty->ContainerPtrToValuePtr<uint8>(ArchetypeBaseOffset);
