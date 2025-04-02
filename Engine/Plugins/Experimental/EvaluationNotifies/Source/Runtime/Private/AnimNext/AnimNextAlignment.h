@@ -27,6 +27,7 @@ struct FEvaluationNotify_AlignmentInstance : public FEvaluationNotify_BaseInstan
 	float GetWeight(float Time, const FAlignmentWarpCurve& WarpCurve) const; 
 
 	FBoneReference AlignBone;
+	bool bDisabled = false;
 	bool bFirstFrame = true;
 	float ActualStartTime = 0;
 	float PreviousFrame = 0;

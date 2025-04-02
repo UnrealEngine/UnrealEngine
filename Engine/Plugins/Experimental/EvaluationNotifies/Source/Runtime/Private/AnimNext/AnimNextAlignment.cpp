@@ -205,18 +205,35 @@ FTransform GetModelSpaceTransform(const UE::AnimNext::FLODPoseStack& Pose, FBone
 bool FEvaluationNotify_AlignmentInstance::GetTargetTransform(UE::AnimNext::FEvaluationNotifiesTrait::FInstanceData& TraitInstanceData, FTransform& Transform)
 {
 	const UNotifyState_Alignment* AlignmentNotify = CastChecked<UNotifyState_Alignment>(AnimNotify);
+	
 	return TraitInstanceData.DataInterface->GetVariable(AlignmentNotify->TransformName, Transform) == EPropertyBagResult::Success;
 }
 
 void FEvaluationNotify_AlignmentInstance::Update(UE::AnimNext::FEvaluationNotifiesTrait::FInstanceData& TraitInstanceData, UE::AnimNext::FEvaluationVM& VM)
 {
-	UNotifyState_AlignmentBase* AlignmentNotify = CastChecked<UNotifyState_AlignmentBase>(AnimNotify);
+	if (bDisabled)
+	{
+		return;
+	}
 	
+	UNotifyState_AlignmentBase* AlignmentNotify = CastChecked<UNotifyState_AlignmentBase>(AnimNotify);
+
 	if (const TUniquePtr<UE::AnimNext::FKeyframeState>* Keyframe = VM.PeekValue<TUniquePtr<UE::AnimNext::FKeyframeState>>(UE::AnimNext::KEYFRAME_STACK_NAME, 0))
 	{
 		if (bFirstFrame)
 		{
 			bFirstFrame = false;
+			
+			if (AlignmentNotify->Disable != NAME_None)
+			{
+				TraitInstanceData.DataInterface->GetVariable(AlignmentNotify->Disable, bDisabled);
+				
+				if (bDisabled)
+				{
+					return;
+				}
+			}
+			
 			ActualStartTime = CurrentTime;
 
 			const UE::AnimNext::FLODPoseStack& Pose = Keyframe->Get()->Pose;

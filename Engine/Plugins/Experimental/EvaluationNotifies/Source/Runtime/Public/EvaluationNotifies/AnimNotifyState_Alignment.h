@@ -108,6 +108,10 @@ class UNotifyState_AlignmentBase : public UAnimNotifyState
 		
 	UPROPERTY(EditAnywhere, Category = TargetTransform)
 	EAlignmentUpdateMode UpdateMode;
+	
+	// Bool variable which will disable this notify
+	UPROPERTY(EditAnywhere, Category = TargetTransform)
+	FName Disable;
 
 	// Steering will rotate the character based on the difference between the animated movement direction and the warped movement direction, to keep the character facing their direction of movement
 	UPROPERTY(EditAnywhere, Category = Steering)
