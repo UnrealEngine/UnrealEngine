@@ -908,6 +908,7 @@ private:
 
 	friend class FStaticMeshComponentRecreateRenderStateContext;
 	friend class FStaticMeshComponentHelper;
+	friend class FInstancedStaticMeshComponentHelper;
 };
 
 /** Vertex data stored per-LOD */

@@ -3481,18 +3481,12 @@ bool UPrimitiveComponent::ShouldDispatchWakeEvents(FName BoneName) const
 
 void UPrimitiveComponent::GetNavigationData(FNavigationRelevantData& OutData) const
 {
-	AddNavigationModifier(OutData);
+	FPrimitiveComponentHelper::GetNavigationData(*this, OutData);
 }
 
 void UPrimitiveComponent::AddNavigationModifier(FNavigationRelevantData& OutData) const
 {
-	if (bFillCollisionUnderneathForNavmesh || bRasterizeAsFilledConvexVolume)
-	{
-		FCompositeNavModifier CompositeNavModifier;
-		CompositeNavModifier.SetFillCollisionUnderneathForNavmesh(bFillCollisionUnderneathForNavmesh);
-		CompositeNavModifier.SetRasterizeAsFilledConvexVolume(bRasterizeAsFilledConvexVolume);
-		OutData.Modifiers.Add(CompositeNavModifier);
-	}
+	FPrimitiveComponentHelper::AddNavigationModifier(*this, OutData);
 }
 
 bool UPrimitiveComponent::IsNavigationRelevant() const 

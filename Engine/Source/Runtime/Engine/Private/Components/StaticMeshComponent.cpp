@@ -3047,34 +3047,7 @@ void UStaticMeshComponent::ComputeHLODHash(FHLODHashBuilder& HashBuilder) const
 
 bool UStaticMeshComponent::DoCustomNavigableGeometryExport(FNavigableGeometryExport& GeomExport) const
 {
-	const FVector Scale3D = GetComponentToWorld().GetScale3D();
-
-	if (!Scale3D.IsZero())
-	{
-		if (const UStaticMesh* Mesh = GetStaticMesh())
-		{
-			if (ensureMsgf(!Mesh->IsCompiling(), TEXT("%s is not considered relevant to navigation until associated mesh is compiled."), *GetFullName()))
-			{
-				if (const UNavCollisionBase* NavCollision = Mesh->GetNavCollision())
-				{
-					if (ShouldExportAsObstacle(*NavCollision))
-					{
-						// skip default export
-						return false;
-					}
-
-					const bool bHasData = NavCollision->ExportGeometry(GetComponentToWorld(), GeomExport);
-					if (bHasData)
-					{
-						// skip default export
-						return false;
-					}
-				}
-			}
-		}
-	}
-
-	return true;
+	return FStaticMeshComponentHelper::DoCustomNavigableGeometryExport(*this, GeomExport);
 }
 
 UMaterialInterface* UStaticMeshComponent::GetMaterialFromCollisionFaceIndex(int32 FaceIndex, int32& SectionIndex) const
@@ -3254,59 +3227,17 @@ bool UStaticMeshComponent::CanMeshPaintTextureColors() const
 
 bool UStaticMeshComponent::IsNavigationRelevant() const
 {
-	if (const UStaticMesh* Mesh = GetStaticMesh())
-	{
-		// Pending compilation, update to the navigation system will be done once compilation finishes.
-		return !Mesh->IsCompiling() && Mesh->IsNavigationRelevant() && Super::IsNavigationRelevant();
-	}
-
-	return false;
+	return FStaticMeshComponentHelper::IsNavigationRelevant(*this);
 }
 
 FBox UStaticMeshComponent::GetNavigationBounds() const
 {
-	if (const UStaticMesh* Mesh = GetStaticMesh())
-	{
-#if WITH_EDITOR
-		// @see GetNavigationData
-		if (!Mesh->IsCompiling())
-#endif // WITH_EDITOR
-		{
-			return Mesh->GetNavigationBounds(GetComponentTransform());
-		}
-	}
-
-	return Super::GetNavigationBounds();
+	return FStaticMeshComponentHelper::GetNavigationBounds(*this);
 }
 
 void UStaticMeshComponent::GetNavigationData(FNavigationRelevantData& Data) const
 {
-	Super::GetNavigationData(Data);
-
-	const FVector Scale3D = GetComponentToWorld().GetScale3D();
-	if (!Scale3D.IsZero())
-	{
-		if (const UStaticMesh* Mesh = GetStaticMesh())
-		{
-#if WITH_EDITOR
-			// In Editor it's possible that compilation of a StaticMesh gets triggered on a newly registered component for
-			// which a pending update is queued for the Navigation system.
-			// Then GetNavigationData is called when the pending update is processed but we don't consider the current component
-			// relevant to navigation until associated mesh is compiled.
-			// On mesh post compilation the component will reregister with the right mesh.
-			if (!Mesh->IsCompiling())
-#endif // WITH_EDITOR
-			{
-				if (UNavCollisionBase* NavCollision = Mesh->GetNavCollision())
-				{
-					if (ShouldExportAsObstacle(*NavCollision))
-					{
-						NavCollision->GetNavigationModifier(Data.Modifiers, GetComponentTransform());
-					}
-				}
-			}
-		}
-	}
+	FStaticMeshComponentHelper::GetNavigationData(*this, Data);
 }
 
 bool UStaticMeshComponent::ShouldExportAsObstacle(const UNavCollisionBase& InNavCollision) const

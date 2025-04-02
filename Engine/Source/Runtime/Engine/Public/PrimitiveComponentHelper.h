@@ -12,6 +12,8 @@
 #include "RenderUtils.h"
 #include "SceneTypes.h"
 #include "Engine/EngineTypes.h"
+#include "AI/Navigation/NavigationRelevantData.h"
+#include "AI/NavigationModifier.h"
 
 /** Helper class used to share implementation for different PrimitiveComponent types */
 class FPrimitiveComponentHelper
@@ -19,6 +21,12 @@ class FPrimitiveComponentHelper
 public:
 	template<class T>
 	static FPrimitiveMaterialPropertyDescriptor GetUsedMaterialPropertyDesc(const T& Component, ERHIFeatureLevel::Type FeatureLevel);
+
+	template<class T>
+	static void GetNavigationData(const T& Component, FNavigationRelevantData& OutData);
+
+	template<class T>
+	static void AddNavigationModifier(const T& Component, FNavigationRelevantData& OutData);
 };
 
 template<class T>
@@ -64,4 +72,22 @@ FPrimitiveMaterialPropertyDescriptor FPrimitiveComponentHelper::GetUsedMaterialP
 	}
 
 	return Result;
+}
+
+template<class T>
+void FPrimitiveComponentHelper::GetNavigationData(const T& Component, FNavigationRelevantData& OutData)
+{
+	FPrimitiveComponentHelper::AddNavigationModifier(Component, OutData);
+}
+
+template<class T>
+void FPrimitiveComponentHelper::AddNavigationModifier(const T& Component, FNavigationRelevantData& OutData)
+{
+	if (Component.bFillCollisionUnderneathForNavmesh || Component.bRasterizeAsFilledConvexVolume)
+	{
+		FCompositeNavModifier CompositeNavModifier;
+		CompositeNavModifier.SetFillCollisionUnderneathForNavmesh(Component.bFillCollisionUnderneathForNavmesh);
+		CompositeNavModifier.SetRasterizeAsFilledConvexVolume(Component.bRasterizeAsFilledConvexVolume);
+		OutData.Modifiers.Add(CompositeNavModifier);
+	}
 }

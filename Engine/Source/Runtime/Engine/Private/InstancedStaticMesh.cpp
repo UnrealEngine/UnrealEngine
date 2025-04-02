@@ -5200,33 +5200,7 @@ void UInstancedStaticMeshComponent::PartialNavigationUpdates(const TConstArrayVi
 
 bool UInstancedStaticMeshComponent::DoCustomNavigableGeometryExport(FNavigableGeometryExport& GeomExport) const
 {
-	if (GetStaticMesh() && GetStaticMesh()->GetNavCollision())
-	{
-		UNavCollisionBase* NavCollision = GetStaticMesh()->GetNavCollision();
-		if (ShouldExportAsObstacle(*NavCollision))
-		{
-			return false;
-		}
-		
-		if (NavCollision->HasConvexGeometry())
-		{
-			NavCollision->ExportGeometry(FTransform::Identity, GeomExport);
-		}
-		else
-		{
-			UBodySetup* BodySetup = GetStaticMesh()->GetBodySetup();
-			if (BodySetup)
-			{
-				GeomExport.ExportRigidBodySetup(*BodySetup, FTransform::Identity);
-			}
-		}
-
-		// Hook per instance transform delegate
-		GeomExport.SetNavDataPerInstanceTransformDelegate(FNavDataPerInstanceTransformDelegate::CreateUObject(this, &UInstancedStaticMeshComponent::GetNavigationPerInstanceTransforms));
-	}
-
-	// we don't want "regular" collision export for this component
-	return false;
+	return FInstancedStaticMeshComponentHelper::DoCustomNavigableGeometryExport(*this, GeomExport, FNavDataPerInstanceTransformDelegate::CreateUObject(this, &UInstancedStaticMeshComponent::GetNavigationPerInstanceTransforms));
 }
 
 extern float DebugLineLifetime;
@@ -5373,21 +5347,7 @@ bool UInstancedStaticMeshComponent::ComponentOverlapMultiImpl(TArray<struct FOve
 
 void UInstancedStaticMeshComponent::GetNavigationData(FNavigationRelevantData& Data) const
 {
-	AddNavigationModifier(Data);
-
-	// Navigation data will get refreshed once async compilation finishes
-	if (GetStaticMesh() && !GetStaticMesh()->IsCompiling() && GetStaticMesh()->GetNavCollision())
-	{
-		UNavCollisionBase* NavCollision = GetStaticMesh()->GetNavCollision();
-		if (ShouldExportAsObstacle(*NavCollision))
-		{
-			Data.Modifiers.MarkAsPerInstanceModifier();
-			NavCollision->GetNavigationModifier(Data.Modifiers, FTransform::Identity);
-
-			// Hook per instance transform delegate
-			Data.NavDataPerInstanceTransformDelegate = FNavDataPerInstanceTransformDelegate::CreateUObject(this, &UInstancedStaticMeshComponent::GetNavigationPerInstanceTransforms);
-		}
-	}
+	FInstancedStaticMeshComponentHelper::GetNavigationData(*this, Data, FNavDataPerInstanceTransformDelegate::CreateUObject(this, &UInstancedStaticMeshComponent::GetNavigationPerInstanceTransforms));
 }
 
 FBox UInstancedStaticMeshComponent::GetNavigationBounds() const
@@ -5412,35 +5372,12 @@ bool UInstancedStaticMeshComponent::ShouldSkipDirtyAreaOnAddOrRemove() const
 
 FBox UInstancedStaticMeshComponent::GetInstanceNavigationBounds() const
 {
-	if (const UStaticMesh* Mesh = GetStaticMesh())
-	{
-		const UNavCollisionBase* NavCollision = Mesh->GetNavCollision();
-		const FBox NavBounds = NavCollision ? NavCollision->GetBounds() : FBox();
-		return NavBounds.IsValid ? NavBounds : Mesh->GetBounds().GetBox();
-	}
-
-	return FBox();
+	return FInstancedStaticMeshComponentHelper::GetInstanceNavigationBounds(*this);
 }
 
 void UInstancedStaticMeshComponent::GetNavigationPerInstanceTransforms(const FBox& AreaBox, TArray<FTransform>& InstanceData) const
 {
-	const FBox InstanceBounds = GetInstanceNavigationBounds();
-	if (InstanceBounds.IsValid)
-	{
-		const FBox LocalAreaBox = AreaBox.InverseTransformBy(GetComponentTransform());
-		for (const auto& InstancedData : PerInstanceSMData)
-		{
-			const FTransform InstanceToComponent(InstancedData.Transform);
-			if (!InstanceToComponent.GetScale3D().IsZero())
-			{
-				const FBoxSphereBounds TransformedInstanceBounds = InstanceBounds.TransformBy(InstancedData.Transform);
-				if (LocalAreaBox.Intersect(TransformedInstanceBounds.GetBox()))
-				{
-					InstanceData.Add(InstanceToComponent*GetComponentTransform());
-				}
-			}
-		}
-	}
+	FInstancedStaticMeshComponentHelper::GetNavigationPerInstanceTransforms(*this, AreaBox, InstanceData);
 }
 
 void UInstancedStaticMeshComponent::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)

@@ -3,6 +3,9 @@
 #pragma once
 
 #include "Rendering/NaniteResourcesHelper.h"
+#include "AI/Navigation/NavigationRelevantData.h"
+#include "AI/Navigation/NavCollisionBase.h"
+#include "AI/NavigationSystemHelpers.h"
 #include "MeshComponentHelper.h"
 #include "StaticMeshResources.h"
 #include "NaniteVertexFactory.h"
@@ -27,6 +30,18 @@ public:
 
 	template<class T>
 	static void CollectPSOPrecacheData(const T& Component, const FPSOPrecacheParams& BasePrecachePSOParams, FMaterialInterfacePSOPrecacheParamsList& OutParams);
+
+	template<class T>
+	static bool IsNavigationRelevant(const T& Component);
+
+	template<class T>
+	static FBox GetNavigationBounds(const T& Component);
+
+	template<class T>
+	static void GetNavigationData(const T& Component, FNavigationRelevantData& Data);
+
+	template<class T>
+	static bool DoCustomNavigableGeometryExport(const T& Component, FNavigableGeometryExport& GeomExport);
 };
 
 template<class T>
@@ -188,4 +203,119 @@ void FStaticMeshComponentHelper::CollectPSOPrecacheData(const T& Component, cons
 	{
 		FStaticMeshComponentHelper::CollectPSOPrecacheDataImpl(Component, &FLocalVertexFactory::StaticType, BasePrecachePSOParams, SMC_GetElements, OutParams);
 	}
+}
+
+template<class T>
+bool FStaticMeshComponentHelper::IsNavigationRelevant(const T& Component)
+{
+	if (const UStaticMesh* Mesh = Component.GetStaticMesh())
+	{
+		// Pending compilation, update to the navigation system will be done once compilation finishes.
+		return !Mesh->IsCompiling() && Mesh->IsNavigationRelevant() && Component.Super::IsNavigationRelevant();
+	}
+	return false;
+}
+
+template<class T>
+FBox FStaticMeshComponentHelper::GetNavigationBounds(const T& Component)
+{
+	if (const UStaticMesh* Mesh = Component.GetStaticMesh())
+	{
+#if WITH_EDITOR
+		// @see GetNavigationData
+		if (!Mesh->IsCompiling())
+#endif // WITH_EDITOR
+		{
+			return Mesh->GetNavigationBounds(Component.GetComponentTransform());
+		}
+	}
+
+	return Component.Super::GetNavigationBounds();
+}
+
+template<class T>
+void FStaticMeshComponentHelper::GetNavigationData(const T& Component, FNavigationRelevantData& Data)
+{
+	Component.Super::GetNavigationData(Data);
+
+	const FVector Scale3D = Component.GetComponentTransform().GetScale3D();
+	if (!Scale3D.IsZero())
+	{
+		if (const UStaticMesh* Mesh = Component.GetStaticMesh())
+		{
+#if WITH_EDITOR
+			// In Editor it's possible that compilation of a StaticMesh gets triggered on a newly registered component for
+			// which a pending update is queued for the Navigation system.
+			// Then GetNavigationData is called when the pending update is processed but we don't consider the current component
+			// relevant to navigation until associated mesh is compiled.
+			// On mesh post compilation the component will reregister with the right mesh.
+			if (!Mesh->IsCompiling())
+#endif // WITH_EDITOR
+			{
+				if (UNavCollisionBase* NavCollision = Mesh->GetNavCollision())
+				{
+					if (Component.ShouldExportAsObstacle(*NavCollision))
+					{
+						NavCollision->GetNavigationModifier(Data.Modifiers, Component.GetComponentTransform());
+					}
+				}
+			}
+		}
+	}
+}
+
+/** Helper to get information from a UObject if available */
+namespace UObjectHelper
+{
+	template<typename T, typename = void>
+	struct THasGetFullName : std::false_type {};
+
+	template<typename T>
+	struct THasGetFullName<T, std::void_t<decltype(std::declval<T>().GetFullName())>> : std::true_type {};
+
+	template<typename T>
+	FString GetFullNameIfAvailable(T& Object)
+	{
+		if constexpr (THasGetFullName<T>::value)
+		{
+			return Object.GetFullName();
+		}
+		else
+		{
+			return FString("None");
+		}
+	}
+}
+
+template<class T>
+bool FStaticMeshComponentHelper::DoCustomNavigableGeometryExport(const T& Component, FNavigableGeometryExport& GeomExport)
+{
+	const FVector Scale3D = Component.GetComponentTransform().GetScale3D();
+
+	if (!Scale3D.IsZero())
+	{
+		if (const UStaticMesh* Mesh = Component.GetStaticMesh())
+		{
+			if (ensureMsgf(!Mesh->IsCompiling(), TEXT("Component %s is not considered relevant to navigation until associated mesh is compiled."), *UObjectHelper::GetFullNameIfAvailable(Component)))
+			{
+				if (const UNavCollisionBase* NavCollision = Mesh->GetNavCollision())
+				{
+					if (Component.ShouldExportAsObstacle(*NavCollision))
+					{
+						// skip default export
+						return false;
+					}
+
+					const bool bHasData = NavCollision->ExportGeometry(Component.GetComponentTransform(), GeomExport);
+					if (bHasData)
+					{
+						// skip default export
+						return false;
+					}
+				}
+			}
+		}
+	}
+
+	return true;
 }
