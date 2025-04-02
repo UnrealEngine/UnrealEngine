@@ -13,7 +13,7 @@ UTakeRecorderLiveLinkSource::UTakeRecorderLiveLinkSource(const FObjectInitialize
 	, bReduceKeys(false)
 	, SubjectName(NAME_None)
 	, bSaveSubjectSettings(true)
-	, bUseSourceTimecode(true)
+	, bUseSourceTimecode(false)
 	, bDiscardSamplesBeforeStart(true)
 {
 	TrackTint = FColor(74, 108, 164);
