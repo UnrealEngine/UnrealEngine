@@ -431,6 +431,20 @@ namespace UE::Audio::Insights
 
 					return ValueText;
 				})
+			]
+			// Number of children text (if is not leaf item)
+			+ SHorizontalBox::Slot()
+			.Padding(6.0f, 2.0f, 0.0f, 2.0f)
+			.AutoWidth()
+			[
+				InColumn == "Name" && !InRowData->Children.IsEmpty()
+					? SNew(STextBlock)
+					  .ColorAndOpacity(FSlateColor(FColor::White.WithAlpha(128)))
+					  .Text_Lambda([InRowData]()
+					  {
+					      return FText::FromString("(" + FString::FromInt(InRowData->Children.Num()) + ")");
+					  })
+					: SNullWidget::NullWidget
 			];
 	}
 
