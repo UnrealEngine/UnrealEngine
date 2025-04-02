@@ -186,7 +186,12 @@ namespace Metasound
 			FMetaSoundClassInterfaceInfo InterfaceInfo;
 #endif // WITH_EDITORONLY_DATA
 
-			// If true, class query data was successfully loaded from manager, false if not.
+			// If true, class info is valid and accurately reflects
+			// that from what was provided on construction. If false,
+			// info was constructed from AssetData that failed to
+			// provide all expected tags or tag values (indicating tag
+			// data is out-of-date). Default constructed info is considered
+			// invalid as well.
 			uint8 bIsValid : 1;
 		};
 	} // namespace Frontend

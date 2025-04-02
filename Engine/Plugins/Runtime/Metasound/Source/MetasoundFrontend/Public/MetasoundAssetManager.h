@@ -215,13 +215,14 @@ namespace Metasound::Frontend
 #if WITH_EDITORONLY_DATA
 		struct FVersionAssetResults
 		{
-			TArray<UPackage*> VersionedPackages;
-			TArray<FTopLevelAssetPath> UnversionedPackages;
+			TArray<FTopLevelAssetPath> FailedPackages;
+			TArray<UPackage*> PackagesToReserialize;
+			TArray<FTopLevelAssetPath> PackagesUpToDate;
 
 			// Returns whether or not documents were found and loaded/attempted to version
 			bool DocumentsFoundInPackages() const
 			{
-				return !VersionedPackages.IsEmpty() || !UnversionedPackages.IsEmpty();
+				return !PackagesToReserialize.IsEmpty() || !PackagesUpToDate.IsEmpty() || !FailedPackages.IsEmpty();
 			}
 		};
 

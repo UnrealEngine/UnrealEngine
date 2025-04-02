@@ -137,19 +137,7 @@ namespace Metasound::Editor
 						Notify->SetCompletionState(SNotificationItem::CS_Pending);
 					}
 
-					IMetaSoundAssetManager::FVersionAssetResults Results;
-					{
-						FGCScopeGuard Guard;
-						UE::Tasks::FTask ProcessDocuments = UE::Tasks::Launch(UE_SOURCE_LOCATION, [&Results, FolderPaths, bRecursePaths]()
-						{
-							Results = IMetaSoundAssetManager::GetChecked().VersionAssetsInFolders(FolderPaths, bRecursePaths);
-						});
-
-						// TODO: Report progress and tick instead of immediate wait.
-						// Make this a more generic utility for future folder/object utility calls.
-						ProcessDocuments.Wait();
-					}
-
+					const IMetaSoundAssetManager::FVersionAssetResults Results = IMetaSoundAssetManager::GetChecked().VersionAssetsInFolders(FolderPaths, bRecursePaths);
 					if (!Results.DocumentsFoundInPackages())
 					{
 						if (Notify.IsValid())
@@ -158,7 +146,7 @@ namespace Metasound::Editor
 						}
 						UE_LOG(LogMetasoundEditor, Display, TEXT("No MetaSound(s) Versioned: Folder/child folder(s) contain(s) no MetaSound asset(s)."));
 					}
-					else if (Results.VersionedPackages.IsEmpty())
+					else if (Results.PackagesToReserialize.IsEmpty())
 					{
 						if (Notify.IsValid())
 						{
@@ -166,14 +154,23 @@ namespace Metasound::Editor
 						}
 						UE_LOG(LogMetasoundEditor, Display, TEXT("No MetaSound(s) Versioned: Folder/child folder(s) contain(s) no MetaSound asset(s) requiring versioning."));
 					}
+					else if (!Results.FailedPackages.IsEmpty())
+					{
+						if (Notify.IsValid())
+						{
+							Notify->SetCompletionState(SNotificationItem::CS_Fail);
+						}
+						UE_LOG(LogMetasoundEditor, Display, TEXT("%i MetaSound(s) Reserialized but '%i' failed: See output log for details."), Results.PackagesToReserialize.Num(), Results.FailedPackages.Num());
+						FEditorFileUtils::PromptToCheckoutPackages(false, Results.PackagesToReserialize);
+					}
 					else
 					{
 						if (Notify.IsValid())
 						{
 							Notify->SetCompletionState(SNotificationItem::CS_Success);
 						}
-						UE_LOG(LogMetasoundEditor, Display, TEXT("%i MetaSound(s) Successfully Versioned."), Results.VersionedPackages.Num());
-						FEditorFileUtils::PromptToCheckoutPackages(false, Results.VersionedPackages);
+						UE_LOG(LogMetasoundEditor, Display, TEXT("%i MetaSound(s) Successfully Reserialized."), Results.PackagesToReserialize.Num());
+						FEditorFileUtils::PromptToCheckoutPackages(false, Results.PackagesToReserialize);
 					}
 					
 					if (Notify.IsValid())
