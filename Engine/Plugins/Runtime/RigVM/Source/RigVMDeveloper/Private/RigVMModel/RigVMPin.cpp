@@ -626,6 +626,19 @@ void URigVMPin::IncrementVersion(bool bAffectParentPin, bool bAffectSubPins)
 			SubPin->IncrementVersion(false, true);
 		}
 	}
+
+	if(IsRootPin())
+	{
+		// pin changes may affect the event name on a node
+		// so we need to invalidate the node as well.
+		if(URigVMNode* Node = GetNode())
+		{
+			if(Node->IsEvent())
+			{
+				Node->IncrementVersion();
+			}
+		}
+	}
 }
 
 int32 URigVMPin::GetArraySize() const

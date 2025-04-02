@@ -1739,7 +1739,7 @@ URigVMUnitNode* URigVMController::AddUnitNodeWithDefaults(UScriptStruct* InScrip
 	FString ExportedDefaultValue;
 	if (InDefaults.IsValid())
 	{
-		InDefaults.GetScriptStruct()->ExportText(ExportedDefaultValue, InDefaults.GetMemory(), nullptr, nullptr, PPF_None, nullptr, true);
+		InDefaults.GetScriptStruct()->ExportText(ExportedDefaultValue, InDefaults.GetMemory(), nullptr, nullptr, (PPF_ExternalEditor | PPF_IncludeTransient), nullptr, true);
 	}
 	else
 	{
@@ -1780,6 +1780,8 @@ URigVMUnitNode* URigVMController::AddUnitNodeWithDefaults(UScriptStruct* InScrip
 			StructInstance->OnUnitNodeCreated(UnitNodeCreatedContext);
 		}
 	}
+
+	Node->IncrementVersion();
 
 	if (bSetupUndoRedo)
 	{
@@ -17270,6 +17272,8 @@ void URigVMController::AddPinsForTemplate(const FRigVMTemplate* InTemplate, cons
 	}
 
 	AddExecutePins(ERigVMPinDirection::Output);
+
+	InNode->IncrementVersion();
 }
 
 void URigVMController::ConfigurePinFromProperty(FProperty* InProperty, URigVMPin* InOutPin, ERigVMPinDirection InPinDirection) const
@@ -19308,7 +19312,7 @@ void URigVMController::CreateDefaultValueForStructIfRequired(UScriptStruct* InSt
 		// before ExportText() because ExportText() appends to it.
 		InOutDefaultValue.Reset();
 
-		InStruct->ExportText(InOutDefaultValue, TempBuffer.GetData(), TempBuffer.GetData(), nullptr, PPF_None, nullptr);
+		InStruct->ExportText(InOutDefaultValue, TempBuffer.GetData(), TempBuffer.GetData(), nullptr, (PPF_ExternalEditor | PPF_IncludeTransient), nullptr);
 		InStruct->DestroyStruct(TempBuffer.GetData());
 	}
 }
