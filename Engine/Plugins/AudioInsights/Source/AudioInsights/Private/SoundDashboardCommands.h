@@ -19,13 +19,11 @@ namespace UE::Audio::Insights
 		TSharedPtr<const FUICommandInfo> GetBrowseCommand() const { return Browse; }
 		TSharedPtr<const FUICommandInfo> GetEditCommand() const   { return Edit; }
 		TSharedPtr<const FUICommandInfo> GetHideCommand() const   { return Hide; }
-		TSharedPtr<const FUICommandInfo> GetInfoCommand() const   { return Info; }
 		
 	private:
 		TSharedPtr<FUICommandInfo> Pin;
 		TSharedPtr<FUICommandInfo> Browse;
 		TSharedPtr<FUICommandInfo> Edit;
 		TSharedPtr<FUICommandInfo> Hide;
-		TSharedPtr<FUICommandInfo> Info;
 	};
 } // namespace UE::Audio::Insights

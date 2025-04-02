@@ -21,7 +21,6 @@ namespace UE::Audio::Insights
 		UI_COMMAND(Browse, "Browse To Asset", "Browses to the selected sound asset in the content browser.", EUserInterfaceActionType::Button, FInputChord(EKeys::B, EModifierKey::Control));
 		UI_COMMAND(Edit, "Edit", "Opens the selected sound for edit.", EUserInterfaceActionType::Button, FInputChord(EKeys::E, EModifierKey::Control));
 		UI_COMMAND(Hide, "Hide", "Hides the selected sound.", EUserInterfaceActionType::Button, FInputChord(EKeys::H, EModifierKey::Control));
-		UI_COMMAND(Info, "More Information", "Provides more information about this sound.", EUserInterfaceActionType::Button, FInputChord(EKeys::I, EModifierKey::Control));
 	}
 } // namespace UE::Audio::Insights
 

@@ -94,7 +94,6 @@ namespace UE::Audio::Insights
 		CommandList->MapAction(Commands.GetEditCommand(),   FExecuteAction::CreateRaw(this, &FSoundDashboardViewFactory::OpenSoundAsset));
 #endif // WITH_EDITOR
 		CommandList->MapAction(Commands.GetHideCommand(), FExecuteAction::CreateRaw(this, &FSoundDashboardViewFactory::HideSound));
-		CommandList->MapAction(Commands.GetInfoCommand(), FExecuteAction::CreateRaw(this, &FSoundDashboardViewFactory::SoundInfo));
 	}
 
 #if WITH_EDITOR
@@ -480,7 +479,6 @@ namespace UE::Audio::Insights
 			MenuBuilder.AddMenuEntry(Commands.GetEditCommand(),   NAME_None, TAttribute<FText>(), TAttribute<FText>(), FSlateStyle::Get().CreateIcon("AudioInsights.Icon.SoundDashboard.Edit"));
 #endif // WITH_EDITOR
 			MenuBuilder.AddMenuEntry(Commands.GetHideCommand(), NAME_None, TAttribute<FText>(), TAttribute<FText>(), FSlateStyle::Get().CreateIcon("AudioInsights.Icon.SoundDashboard.Hide"));
-			MenuBuilder.AddMenuEntry(Commands.GetInfoCommand(), NAME_None, TAttribute<FText>(), TAttribute<FText>(), FSlateStyle::Get().CreateIcon("AudioInsights.Icon.SoundDashboard.Info"));
 		}
 
 		MenuBuilder.EndSection();
@@ -1036,11 +1034,6 @@ namespace UE::Audio::Insights
 #endif // WITH_EDITOR
 
 	void FSoundDashboardViewFactory::HideSound()
-	{
-		// @TODO UE-220744: pending to implement
-	}
-
-	void FSoundDashboardViewFactory::SoundInfo() const
 	{
 		// @TODO UE-220744: pending to implement
 	}

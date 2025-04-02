@@ -99,7 +99,6 @@ namespace UE::Audio::Insights
 		void OpenSoundAsset() const;
 #endif
 		void HideSound();
-		void SoundInfo() const;
 
 		TSharedPtr<FUICommandList> CommandList;
 		TSharedPtr<SWidget> SoundsFilterBar;
