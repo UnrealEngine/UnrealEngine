@@ -8,6 +8,12 @@ namespace Gauntlet
 				: base(Msg)
 		{
 		}
+
+		public TestException(string Message, System.Exception InnerException)
+			: base(Message, InnerException)
+		{
+		}
+
 		public TestException(string Format, params object[] Args)
 				: base(string.Format(Format, Args))
 		{
@@ -20,6 +26,12 @@ namespace Gauntlet
 				: base(Msg)
 		{
 		}
+
+		public DeviceException(string Message, System.Exception InnerException)
+			: base(Message, InnerException)
+		{
+		}
+
 		public DeviceException(string Format, params object[] Args)
 				: base(Format, Args)
 		{
