@@ -75,7 +75,6 @@ private:
 
 	TMap<FGuid, bool> SourcesReachableMap;
 
-	static const int32 NumIngestJobExecutors = 2;
 	TSharedRef<UE::CaptureManager::FIngestPipelineManager> IngestPipelineManager;
 	TSharedRef<UE::CaptureManager::FUnrealEndpointManager> UnrealEndpointManager;
 	TSharedRef<UE::CaptureManager::FIngestJobSettingsManager> IngestJobSettingsManager;

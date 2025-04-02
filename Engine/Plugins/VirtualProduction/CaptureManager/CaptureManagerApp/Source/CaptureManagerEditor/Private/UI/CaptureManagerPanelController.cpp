@@ -10,10 +10,8 @@
 
 #include "IDetailsView.h"
 #include "PropertyEditorModule.h"
-#include "Serialization/BufferArchive.h"
 
-#include "Misc/FileHelper.h"
-#include "Async/Event.h"
+#include "Settings/CaptureManagerSettings.h"
 
 #include "Engine/Engine.h"
 #include "Ingest/LiveLinkDeviceCapability_Ingest.h"
@@ -22,6 +20,25 @@
 #define LOCTEXT_NAMESPACE "CaptureManagerPanelController"
 
 DEFINE_LOG_CATEGORY_STATIC(LogCaptureManagerPanelController, Log, All);
+
+namespace UE::CaptureManager::Private
+{
+static int32 GetNumberOfIngestExecutors()
+{
+	const UCaptureManagerSettings* Settings = GetDefault<UCaptureManagerSettings>();
+	check(Settings);
+
+	// Fallback for safety, just in case we can't find the settings
+	int32 NumExecutors = 1;
+
+	if (Settings)
+	{
+		NumExecutors = Settings->NumIngestExecutors;
+	}
+
+	return NumExecutors;
+}
+}
 
 TSharedPtr<FCaptureManagerPanelController> FCaptureManagerPanelController::MakeInstance()
 {
@@ -67,8 +84,10 @@ void FCaptureManagerPanelController::CreateViews()
 void FCaptureManagerPanelController::CreateIngestManagementViews()
 {
 	using namespace UE::CaptureManager;
+	using namespace UE::CaptureManager::Private;
 
-	IngestJobProcessorWidget = SNew(SIngestJobProcessor).NumExecutors(NumIngestJobExecutors);
+	const int32 NumExecutors = GetNumberOfIngestExecutors();
+	IngestJobProcessorWidget = SNew(SIngestJobProcessor).NumExecutors(NumExecutors);
 	IngestJobDetailsView = CreateIngestJobDetailsView().ToSharedPtr();
 	FinishedChangingPropertiesHandle = IngestJobDetailsView->OnFinishedChangingProperties().AddRaw(this, &FCaptureManagerPanelController::OnFinishedEditingJobProperties);
 
