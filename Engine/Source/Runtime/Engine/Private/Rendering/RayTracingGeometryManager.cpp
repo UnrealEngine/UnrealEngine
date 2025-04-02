@@ -930,10 +930,15 @@ bool FRayTracingGeometryManager::RequestRayTracingGeometryStreamIn(FRHICommandLi
 		}
 	}
 
-	checkf(RegisteredGeometry.StreamableBVHSize > 0 || RegisteredGeometry.StreamableBuffersSize > 0, TEXT("FRayTracingStreamableAsset should have data to stream."));
-
 	// TODO: Support DDC streaming
 
+	if (RegisteredGeometry.StreamableBuffersSize == 0 && RegisteredGeometry.StreamableBVHSize == 0)
+	{
+		// no offline data -> build from VB/IB at runtime
+
+		RegisteredGeometry.Status = FRegisteredGeometry::FStatus::StreamedIn;
+	}
+	else
 	{
 		if (NumStreamingRequests >= GRayTracingStreamingMaxPendingRequests)
 		{
@@ -970,6 +975,27 @@ bool FRayTracingGeometryManager::RequestRayTracingGeometryStreamIn(FRHICommandLi
 		RegisteredGeometry.StreamableAsset->IssueRequest(StreamingRequest.Request, StreamingRequest.RequestBuffer, StreamingRequest.bBuffersOnly);
 
 		RegisteredGeometry.Status = FRegisteredGeometry::FStatus::Streaming;
+	}
+
+	if (RegisteredGeometry.Status == FRegisteredGeometry::FStatus::StreamedIn)
+	{
+		{
+			FRHIResourceReplaceBatcher Batcher(RHICmdList, 1);
+			FRayTracingGeometryInitializer IntermediateInitializer = Geometry->Initializer;
+			IntermediateInitializer.Type = ERayTracingGeometryInitializerType::StreamingSource;
+			IntermediateInitializer.OfflineData = nullptr;
+
+			FRayTracingGeometryRHIRef IntermediateRayTracingGeometry = RHICmdList.CreateRayTracingGeometry(IntermediateInitializer);
+
+			Geometry->SetRequiresBuild(IntermediateInitializer.OfflineData == nullptr || IntermediateRayTracingGeometry->IsCompressed());
+
+			Geometry->InitRHIForStreaming(IntermediateRayTracingGeometry, Batcher);
+
+			// When Batcher goes out of scope it will add commands to copy the BLAS buffers on RHI thread.
+			// We need to do it before we build the current geometry (also on RHI thread).
+		}
+
+		Geometry->RequestBuildIfNeeded(RHICmdList, ERTAccelerationStructureBuildPriority::Normal);
 	}
 
 	return true;
