@@ -15,6 +15,7 @@
 #include "Materials/MaterialExpressionScalarParameter.h"
 #include "Materials/MaterialExpressionVectorParameter.h"
 #include "Materials/MaterialExpressionComposite.h"
+#include "Materials/MaterialExpressionColorRamp.h"
 #include "Materials/MaterialExpressionPinBase.h"
 #include "Materials/MaterialExpressionTextureSampleParameter.h"
 #include "MaterialLayersFunctionsCustomization.h"
@@ -47,6 +48,8 @@
 #include "Curves/CurveLinearColorAtlas.h"
 #include "RenderUtils.h"
 #include "MaterialShared.h"
+#include "SColorGradientEditor.h"
+
 
 #define LOCTEXT_NAMESPACE "MaterialEditor"
 
@@ -1085,6 +1088,51 @@ void FMaterialExpressionCompositeDetails::CustomizeDetails(IDetailLayoutBuilder&
 				PinBaseRow->DisplayName(LOCTEXT("OutPinsComposite", "Output Pins"));
 				PinBaseRow->Visibility(EVisibility::Visible);
 			}
+		}
+	}
+}
+
+TSharedRef<class IDetailCustomization> FMaterialExpressionColorRampCustomization::MakeInstance()
+{
+	return MakeShareable(new FMaterialExpressionColorRampCustomization);
+}
+
+void FMaterialExpressionColorRampCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)
+{
+	IDetailCategoryBuilder& Category = DetailBuilder.EditCategory("MaterialExpressionColorRamp");
+
+	// Hide default ColorCurve details
+	TSharedPtr<IPropertyHandle> GradientProperty = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMaterialExpressionColorRamp, ColorCurve));
+	DetailBuilder.HideProperty(GradientProperty);
+
+	TArray<TWeakObjectPtr<UObject>> CustomizedObjects;
+	DetailBuilder.GetObjectsBeingCustomized(CustomizedObjects);
+	if (CustomizedObjects.Num() > 0)
+	{
+		UMaterialExpressionColorRamp* ColorRamp = Cast<UMaterialExpressionColorRamp>(CustomizedObjects[0].Get());
+		if (ColorRamp)
+		{
+			TSharedPtr<SColorGradientEditor> GradientEditor = SNew(SColorGradientEditor)
+				.ViewMinInput(0.0f)
+				.ViewMaxInput(1.0f)
+				.ClampStopsToViewRange(true);
+			GradientEditor->SetCurveOwner(ColorRamp->ColorCurve);
+
+			// Recompile shader when the curve is modified
+			ColorRamp->ColorCurve->OnUpdateCurve.AddUObject(ColorRamp, &UMaterialExpressionColorRamp::HandleCurvePropertyChanged);
+			
+			Category.AddCustomRow(FText::FromString("Color Gradient"))
+				.NameContent()
+				[
+					SNew(STextBlock)
+						.Text(FText::FromString("Color Gradient"))
+						.Font(FCoreStyle::GetDefaultFontStyle("Regular", 8))
+				]
+				.ValueContent()
+				.MinDesiredWidth(300.f)
+				[
+					GradientEditor.ToSharedRef()
+				];
 		}
 	}
 }

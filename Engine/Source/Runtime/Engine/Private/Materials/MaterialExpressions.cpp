@@ -70,6 +70,7 @@
 #include "Materials/MaterialExpressionClamp.h"
 #include "Materials/MaterialExpressionCollectionParameter.h"
 #include "Materials/MaterialExpressionCollectionTransform.h"
+#include "Materials/MaterialExpressionColorRamp.h"
 #include "Materials/MaterialExpressionComment.h"
 #include "Materials/MaterialExpressionComposite.h"
 #include "Materials/MaterialExpressionComponentMask.h"
@@ -4730,6 +4731,154 @@ int32 UMaterialExpressionLinearInterpolate::Compile(class FMaterialCompiler* Com
 void UMaterialExpressionLinearInterpolate::GetCaption(TArray<FString>& OutCaptions) const
 {
 	OutCaptions.Add(TEXT("Lerp"));
+}
+#endif // WITH_EDITOR
+
+//
+//	UMaterialExpressionColorRamp
+//
+UMaterialExpressionColorRamp::UMaterialExpressionColorRamp(const FObjectInitializer& ObjectInitializer) 
+	: Super(ObjectInitializer)
+{
+	// Initialize ColorCurve RGB value showing a white->black gradient
+	ColorCurve = ObjectInitializer.CreateDefaultSubobject<UCurveLinearColor>(this, TEXT("ColorCurve"));
+	for (int i = 0; i < 3; i++)
+	{
+		if (FRichCurve* Curve = &ColorCurve->FloatCurves[i])
+		{
+			Curve->Reset();
+			Curve->AddKey(0.f, 1.f);
+			Curve->AddKey(1.f, 0.f);
+		}
+	}
+}
+
+#if WITH_EDITOR
+void UMaterialExpressionColorRamp::HandleCurvePropertyChanged(UCurveBase* Curve, EPropertyChangeType::Type ChangeType)
+{
+	if (Material)
+	{
+		UMaterialExpression::RefreshNode(true);
+	}
+}
+
+int32 UMaterialExpressionColorRamp::Compile(FMaterialCompiler* Compiler, int32 OutputIndex)
+{
+	if (!ColorCurve)
+	{
+		return Compiler->Errorf(TEXT("Missing ColorCurve"));
+	}
+
+	// If the input is constant, evaluate at compile time.
+	if (!Input.GetTracedInput().Expression)
+	{
+		FLinearColor ColorValue = ColorCurve->GetLinearColorValue(ConstInput);
+		return Compiler->Constant4(ColorValue.R, ColorValue.G, ColorValue.B, ColorValue.A);
+	}
+
+	// If the input is dynamic, evaluate with translator
+	int32 InputCode = Compiler->ComponentMask(Input.Compile(Compiler), true, false, false, false);
+
+	// Helper lambda to evaluate a curve using vectorized multiply–add operations
+	auto EvaluateCurve = [Compiler](const FRichCurve& Curve, int32 InValue) -> int32
+		{
+			const int32 NumKeys = Curve.Keys.Num();
+			if (NumKeys == 0) { return Compiler->Constant(0.0f); }
+
+			if (NumKeys == 1) { return Compiler->Constant(Curve.Keys[0].Value); }
+
+			if (NumKeys == 2)
+			{
+				const float StartTime = Curve.Keys[0].Time;
+				const float EndTime = Curve.Keys[1].Time;
+				const float StartValue = Curve.Keys[0].Value;
+				const float EndValue = Curve.Keys[1].Value;
+
+				int32 TimeDelta = Compiler->Constant(EndTime - StartTime);
+				int32 TimeDiff = Compiler->Sub(InValue, Compiler->Constant(StartTime));
+				int32 Fraction = Compiler->Div(TimeDiff, TimeDelta);
+
+				return Compiler->Lerp(Compiler->Constant(StartValue), Compiler->Constant(EndValue), Fraction);
+			}
+
+			// Turn input into a vector4
+			int32 InValueVec = Compiler->AppendVector(Compiler->AppendVector(InValue, InValue), Compiler->AppendVector(InValue, InValue));
+
+			int32 Result = Compiler->Constant(Curve.Keys[0].Value);
+			int32 i = 0;
+
+			// Use vector operations for segments of 4
+			for (; i < NumKeys - 4; i += 4)
+			{
+				int32 StartTimeVec = Compiler->Constant4(
+					Curve.Keys[i].Time,
+					Curve.Keys[i + 1].Time,
+					Curve.Keys[i + 2].Time,
+					Curve.Keys[i + 3].Time
+				);
+				int32 EndTimeVec = Compiler->Constant4(
+					Curve.Keys[i + 1].Time,
+					Curve.Keys[i + 2].Time,
+					Curve.Keys[i + 3].Time,
+					Curve.Keys[i + 4].Time
+				);
+				int32 StartValueVec = Compiler->Constant4(
+					Curve.Keys[i].Value,
+					Curve.Keys[i + 1].Value,
+					Curve.Keys[i + 2].Value,
+					Curve.Keys[i + 3].Value
+				);
+				int32 EndValueVec = Compiler->Constant4(
+					Curve.Keys[i + 1].Value,
+					Curve.Keys[i + 2].Value,
+					Curve.Keys[i + 3].Value,
+					Curve.Keys[i + 4].Value
+				);
+
+				int32 TimeDeltaVec = Compiler->Sub(EndTimeVec, StartTimeVec);
+				int32 ValueDeltaVec = Compiler->Sub(EndValueVec, StartValueVec);
+
+				int32 TimeDiffVec = Compiler->Sub(InValueVec, StartTimeVec);
+				int32 FractionVec = Compiler->Div(TimeDiffVec, TimeDeltaVec);
+				int32 SatFractionVec = Compiler->Saturate(FractionVec);
+
+				int32 ContributionVec = Compiler->Mul(ValueDeltaVec, SatFractionVec);
+				int32 ContributionSum = Compiler->Dot(ContributionVec, Compiler->Constant4(1.0f, 1.0f, 1.0f, 1.0f));
+				Result = Compiler->Add(Result, ContributionSum);
+			}
+
+			// Use scalar operations for the remaining keys
+			for (; i < NumKeys - 1; i++)
+			{
+				const float StartTime = Curve.Keys[i].Time;
+				const float EndTime = Curve.Keys[i + 1].Time;
+				const float StartValue = Curve.Keys[i].Value;
+				const float EndValue = Curve.Keys[i + 1].Value;
+
+				int32 TimeDelta = Compiler->Constant(EndTime - StartTime);
+				int32 ValueDelta = Compiler->Constant(EndValue - StartValue);
+
+				int32 TimeDiff = Compiler->Sub(InValue, Compiler->Constant(StartTime));
+				int32 Fraction = Compiler->Div(TimeDiff, TimeDelta);
+				int32 SatFraction = Compiler->Saturate(Fraction);
+
+				int32 Contribution = Compiler->Mul(ValueDelta, SatFraction);
+				Result = Compiler->Add(Result, Contribution);
+			}
+			return Result;
+		};
+
+	int32 Red = EvaluateCurve(ColorCurve->FloatCurves[0], InputCode);
+	int32 Green = EvaluateCurve(ColorCurve->FloatCurves[1], InputCode);
+	int32 Blue = EvaluateCurve(ColorCurve->FloatCurves[2], InputCode);
+	int32 Alpha = EvaluateCurve(ColorCurve->FloatCurves[3], InputCode);
+	int32 FinalVector = Compiler->AppendVector(Compiler->AppendVector(Red, Green), Compiler->AppendVector(Blue, Alpha));
+	return FinalVector;
+}
+
+void UMaterialExpressionColorRamp::GetCaption(TArray<FString>& OutCaptions) const
+{
+	OutCaptions.Add(TEXT("Color Ramp"));
 }
 #endif // WITH_EDITOR
 

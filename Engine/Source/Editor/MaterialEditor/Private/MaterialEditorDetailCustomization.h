@@ -143,6 +143,20 @@ public:
 	virtual void CustomizeDetails(IDetailLayoutBuilder& DetailLayout) override;
 };
 
+/**
+ * Customizes the details of a Color Ramp node, adding a gradient slider to the panel
+ */
+class FMaterialExpressionColorRampCustomization : public IDetailCustomization
+{
+public:
+
+	/** Makes a new instance of this detail layout class for a specific detail view requesting it */
+	static TSharedRef<class IDetailCustomization> MakeInstance();
+
+	/** IDetailCustomization interface */
+	virtual void CustomizeDetails(IDetailLayoutBuilder& DetailLayout) override;
+};
+
 class FMaterialDetailCustomization : public IDetailCustomization
 {
 public:
