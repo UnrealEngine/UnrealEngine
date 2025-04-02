@@ -645,6 +645,11 @@ static bool BuildNanite(
 			&InputAssemblyData
 	))
 	{
+		if (UE::Tasks::FCancellationTokenScope::IsCurrentWorkCanceled())
+		{
+			return false;
+		}
+
 		UE_LOGFMT_NSLOC(LogStaticMesh, Warning, "StaticMesh", "NaniteHiResBuildError", "Failed to build Nanite for HiRes static mesh. See previous line(s) for details.");
 		return false;
 	}
