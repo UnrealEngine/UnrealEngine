@@ -23,6 +23,6 @@ struct FSerializableEvaluationProgram
 	
 	FSerializableEvaluationProgram(const UE::AnimNext::FEvaluationProgram& Other);
 	
-	UPROPERTY(VisibleAnywhere, Category = "Tasks", meta = (ExpandByDefault))
+	UPROPERTY(EditAnywhere, Category = "Tasks", meta = (ExpandByDefault))
 	TArray<FInstancedStruct> Tasks;	
 };

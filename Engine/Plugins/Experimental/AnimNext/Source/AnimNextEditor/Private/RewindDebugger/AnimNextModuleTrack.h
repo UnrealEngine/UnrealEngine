@@ -17,7 +17,7 @@ class UPropertyBagDetailsObject : public UObject
 	GENERATED_BODY()
 
 public:
-	UPROPERTY(VisibleAnywhere, Category=Details, meta=(ShowOnlyInnerProperties))
+	UPROPERTY(EditAnywhere, Category=Details, meta=(ShowOnlyInnerProperties))
 	FInstancedPropertyBag Properties;
 };
 
