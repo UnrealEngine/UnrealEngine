@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-#include "PoseSearchChooserColumn.h"
+#include "PoseSearch/Chooser/PoseSearchChooserColumn.h"
 #include "ChooserIndexArray.h"
 #include "ChooserPropertyAccess.h"
 #include "IChooserParameterBool.h"

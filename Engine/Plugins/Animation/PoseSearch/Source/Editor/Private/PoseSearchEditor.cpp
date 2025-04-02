@@ -19,6 +19,7 @@
 
 #include "Trace/PoseSearchTraceAnalyzer.h"
 #include "Trace/PoseSearchTraceModule.h"
+#include "PoseSearchColumnEditor.h"
 
 DEFINE_LOG_CATEGORY(LogPoseSearchEditor);
 
@@ -76,6 +77,8 @@ void FEditorModule::StartupModule()
 		// Register Ed Modes used by PoseSearchDatabase and PoseSearchInteractionAsset
 		FEditorModeRegistry::Get().RegisterMode<FDatabaseEdMode>(FDatabaseEdMode::EdModeId, LOCTEXT("PoseSearchDatabaseEdModeName", "PoseSearchDatabase"));
 		FEditorModeRegistry::Get().RegisterMode<FInteractionAssetEdMode>(FInteractionAssetEdMode::EdModeId, LOCTEXT("FPoseSearchInteractionAssetEdModeName", "PoseSearchInteractionAsset"));
+
+		UE::PoseSearchEditor::RegisterPoseSearchChooserWidgets();
 	}
 
 	RegisterPropertyTypeCustomizations();

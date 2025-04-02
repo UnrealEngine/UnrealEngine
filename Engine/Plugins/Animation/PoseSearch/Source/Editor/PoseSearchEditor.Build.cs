@@ -36,7 +36,8 @@ public class PoseSearchEditor : ModuleRules
 				"SlateCore",
 				"RewindDebuggerInterface",
 				"UnrealEd",
-				"InputCore"
+				"InputCore",
+				"ChooserEditor"
 			}
 		);
 
