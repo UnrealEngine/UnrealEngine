@@ -169,6 +169,7 @@ FLiveLinkHubCaptureManagerMode::FLiveLinkHubCaptureManagerMode(TSharedPtr<FLiveL
 					(
 						FTabManager::NewStack()
 						->SetSizeCoefficient(0.5f)
+						->SetHideTabWell(true)
 						->AddTab("LiveLinkDevices", ETabState::OpenedTab)
 					)
 					->Split

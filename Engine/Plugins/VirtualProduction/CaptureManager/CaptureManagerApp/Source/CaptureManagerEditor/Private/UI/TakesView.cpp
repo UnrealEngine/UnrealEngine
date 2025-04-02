@@ -14,6 +14,7 @@
 
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SComboBox.h"
+#include "SPositiveActionButton.h"
 
 #include "Ingest/LiveLinkDeviceCapability_Ingest.h"
 #include "Ingest/IngestCapability_Events.h"
@@ -23,7 +24,7 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogTakesView, Log, All);
 
-static const FText JobPresetText = LOCTEXT("JobPresetText", "Job Preset");
+static const FText JobPipelineText = LOCTEXT("JobPipelineText", "Pipeline");
 
 static const FString OuterPackageName = TEXT("CaptureDevices");
 
@@ -31,6 +32,7 @@ STakesView::STakesView() = default;
 
 void STakesView::Construct(
 	const FArguments& InArgs,
+	TSharedRef<UE::CaptureManager::FIngestPipelineManager> InIngestPipelineManager,
 	TSharedRef<UE::CaptureManager::FIngestJobSettingsManager> InIngestJobsSettingsManager,
 	TUniquePtr<FGetCurrentSelectionDelegate> InGetCurrentSelectionDelegate
 )
@@ -38,21 +40,22 @@ void STakesView::Construct(
 	GetCurrentSelectionDelegate = MoveTemp(InGetCurrentSelectionDelegate);
 	check(GetCurrentSelectionDelegate);
 
+	IngestPipelineManager = InIngestPipelineManager.ToSharedPtr();
 	IngestJobSettingsManager = InIngestJobsSettingsManager.ToSharedPtr();
 	OnAddTakesToIngestQueue = InArgs._OnAddTakesToIngestQueue;
+	CurrentPipeline = IngestPipelineManager->GetSelectedPipeline();
 	CurrentPresetName = IngestJobSettingsManager->GetSelectedPreset().DisplayName;
 
-	TArray<FText> PresetDisplayNames = IngestJobSettingsManager->GetPresetDisplayNames();
-	PresetDisplayNames.Sort(FText::FSortPredicate());
-
-	for (const FText& PresetDisplayName : PresetDisplayNames)
+	TArray<UE::CaptureManager::FPipelineDetails> Pipelines = IngestPipelineManager->GetPipelines();
+	for (const UE::CaptureManager::FPipelineDetails& Pipeline : Pipelines)
 	{
-		IngestJobPresetNames.Emplace(MakeShared<FText>(PresetDisplayName));
+		PipelineNames.Emplace(MakeShared<FText>(Pipeline.DisplayName));
 	}
 
-	AddToQueueButton = SNew(SButton)
-		.HAlign(EHorizontalAlignment::HAlign_Center)
+	AddToQueueButton = SNew(SPositiveActionButton)
+		.Icon(FAppStyle::Get().GetBrush("Icons.Plus"))
 		.Text(LOCTEXT("AddToQueueText", "Add to Queue"))
+		.ToolTipText(LOCTEXT("AddToQueue_Tooltip", "Add selected takes to the ingest jobs list"))
 		.OnClicked_Raw(this, &STakesView::OnAddToQueueButtonClicked);
 
 	IContentBrowserSingleton& ContentBrowser = FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser").Get();
@@ -62,10 +65,6 @@ void STakesView::Construct(
 	ChildSlot
 		[
 			SNew(SVerticalBox)
-				+ SVerticalBox::Slot()
-				[
-					ContentBrowser.CreateAssetPicker(TakesPickerConfig)
-				]
 				+ SVerticalBox::Slot()
 				.VAlign(EVerticalAlignment::VAlign_Bottom)
 				.AutoHeight()
@@ -78,7 +77,7 @@ void STakesView::Construct(
 						.VAlign(EVerticalAlignment::VAlign_Center)
 						[
 							SNew(STextBlock)
-								.Text(JobPresetText)
+								.Text(JobPipelineText)
 						]
 						+ SHorizontalBox::Slot()
 						.Padding(2.0f)
@@ -86,9 +85,9 @@ void STakesView::Construct(
 						.VAlign(EVerticalAlignment::VAlign_Center)
 						[
 							SNew(SComboBox<TSharedRef<FText>>)
-								.OptionsSource(&IngestJobPresetNames)
-								.OnGenerateWidget_Raw(this, &STakesView::OnGeneratePresetNameWidget)
-								.OnSelectionChanged_Raw(this, &STakesView::OnPresetSelectionChanged)
+								.OptionsSource(&PipelineNames)
+								.OnGenerateWidget_Raw(this, &STakesView::OnGeneratePipelineNameWidget)
+								.OnSelectionChanged_Raw(this, &STakesView::OnPipelineSelectionChanged)
 								.Content()
 								[
 									SNew(STextBlock)
@@ -96,7 +95,13 @@ void STakesView::Construct(
 										.Text_Lambda(
 											[this]()
 											{
-												return CurrentPresetName;
+												return CurrentPipeline.DisplayName;
+											}
+										)
+										.ToolTipText_Lambda(
+											[this]()
+											{
+												return CurrentPipeline.ToolTip;
 											}
 										)
 								]
@@ -108,6 +113,10 @@ void STakesView::Construct(
 						[
 							AddToQueueButton.ToSharedRef()
 						]
+				]
+				+ SVerticalBox::Slot()
+				[
+					ContentBrowser.CreateAssetPicker(TakesPickerConfig)
 				]
 		];
 }
@@ -174,21 +183,18 @@ FReply STakesView::OnAddToQueueButtonClicked()
 	return FReply::Handled();
 }
 
-TSharedRef<SWidget> STakesView::OnGeneratePresetNameWidget(TSharedRef<FText> InText)
+TSharedRef<SWidget> STakesView::OnGeneratePipelineNameWidget(TSharedRef<FText> InText)
 {
 	return SNew(STextBlock).Text(*InText);
 }
 
-void STakesView::OnPresetSelectionChanged(TSharedPtr<FText> InText, ESelectInfo::Type InSelectType)
+void STakesView::OnPipelineSelectionChanged(TSharedPtr<FText> InText, ESelectInfo::Type InSelectType)
 {
-	check(IngestJobSettingsManager);
+	check(IngestPipelineManager);
 
-	if (InText)
+	if (TOptional<UE::CaptureManager::FPipelineDetails> SelectedPipeline = IngestPipelineManager->SelectPipelineByDisplayName(*InText))
 	{
-		if (IngestJobSettingsManager->SelectPresetByDisplayName(*InText))
-		{
-			CurrentPresetName = *InText;
-		}
+		CurrentPipeline = SelectedPipeline.GetValue();
 	}
 }
 
@@ -302,6 +308,7 @@ void FTakesView::CreateTakesView()
 		return;
 	}
 
+	TSharedRef<UE::CaptureManager::FIngestPipelineManager> IngestPipelineManager = Controller->GetIngestPipelineManager();
 	TSharedRef<UE::CaptureManager::FIngestJobSettingsManager> IngestJobSettingsManager = Controller->GetIngestJobSettingsManager();
 
 	ILiveLinkDeviceModule& Module = ILiveLinkDeviceModule::Get();
@@ -347,7 +354,7 @@ void FTakesView::CreateTakesView()
 				});
 	}
 
-	SAssignNew(TakesTileView, STakesView, MoveTemp(IngestJobSettingsManager), MoveTemp(GetCurrentSelectionDelegate))
+	SAssignNew(TakesTileView, STakesView, MoveTemp(IngestPipelineManager), MoveTemp(IngestJobSettingsManager), MoveTemp(GetCurrentSelectionDelegate))
 		.OnAddTakesToIngestQueue_Raw(this, &FTakesView::AddTakesToIngestQueue)
 		.TakesPickerConfig(TakesPickerConfig);
 }

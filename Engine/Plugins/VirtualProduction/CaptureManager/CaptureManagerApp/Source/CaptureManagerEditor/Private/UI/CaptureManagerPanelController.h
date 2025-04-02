@@ -14,6 +14,7 @@
 namespace UE::CaptureManager
 {
 class FCaptureSourceManager;
+class FIngestPipelineManager;
 class FIngestJobSettingsManager;
 class SIngestJobProcessor;
 class FCaptureEvent;
@@ -46,6 +47,7 @@ public:
 
 	TSharedRef<UE::CaptureManager::SIngestJobProcessor> GetIngestJobProcessorWidget() const;
 	TSharedRef<SWidget> GetIngestJobDetailsWidget() const;
+	TSharedRef<UE::CaptureManager::FIngestPipelineManager> GetIngestPipelineManager() const;
 	TSharedRef<UE::CaptureManager::FIngestJobSettingsManager> GetIngestJobSettingsManager() const;
 
 	TObjectPtr<ULiveLinkDevice> GetCaptureDevice(FGuid InDeviceId) const;
@@ -72,6 +74,7 @@ private:
 	TMap<FGuid, bool> SourcesReachableMap;
 
 	static const int32 NumIngestJobExecutors = 2;
+	TSharedRef<UE::CaptureManager::FIngestPipelineManager> IngestPipelineManager;
 	TSharedRef<UE::CaptureManager::FIngestJobSettingsManager> IngestJobSettingsManager;
 	TSharedPtr<UE::CaptureManager::SIngestJobProcessor> IngestJobProcessorWidget;
 	TSharedPtr<IDetailsView> IngestJobDetailsView;

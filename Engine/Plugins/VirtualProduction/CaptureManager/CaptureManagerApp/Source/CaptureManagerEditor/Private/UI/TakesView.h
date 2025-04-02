@@ -15,10 +15,12 @@
 #include "IContentBrowserSingleton.h"
 
 #include "IngestManagement/IngestJobSettingsManager.h"
+#include "IngestManagement/IngestPipelineManager.h"
 
 class FCaptureManagerPanelController;
 class FCaptureSourcesView;
 class SEditableTextBox;
+class SPositiveActionButton;
 class SSearchBox;
 class SSlateBoxBrush;
 class ULiveLinkDevice;
@@ -42,7 +44,8 @@ public:
 	~STakesView() = default;
 
 	void Construct(
-		const FArguments& InArgs, 
+		const FArguments& InArgs,
+		TSharedRef<UE::CaptureManager::FIngestPipelineManager> InIngestPipelineManager,
 		TSharedRef<UE::CaptureManager::FIngestJobSettingsManager> IngestJobsSettingsManager,
 		TUniquePtr<FGetCurrentSelectionDelegate> GetCurrentSelectionDelegate
 	);
@@ -50,15 +53,17 @@ public:
 
 private:
 	FReply OnAddToQueueButtonClicked();
-	TSharedRef<SWidget> OnGeneratePresetNameWidget(TSharedRef<FText> InText);
-	void OnPresetSelectionChanged(TSharedPtr<FText> InText, ESelectInfo::Type InSelectType);
+	TSharedRef<SWidget> OnGeneratePipelineNameWidget(TSharedRef<FText> InText);
+	void OnPipelineSelectionChanged(TSharedPtr<FText> InText, ESelectInfo::Type InSelectType);
 	TArray<TStrongObjectPtr<UTakeVirtualAsset>> GetSelectedTakeAssets() const;
 
 	TUniquePtr<FGetCurrentSelectionDelegate> GetCurrentSelectionDelegate;
-	TSharedPtr<SButton> AddToQueueButton;
+	TSharedPtr<SPositiveActionButton> AddToQueueButton;
 	FOnAddTakesToIngestQueue OnAddTakesToIngestQueue;
 
-	TArray<TSharedRef<FText>> IngestJobPresetNames;
+	TSharedPtr<UE::CaptureManager::FIngestPipelineManager> IngestPipelineManager;
+	TArray<TSharedRef<FText>> PipelineNames;
+	UE::CaptureManager::FPipelineDetails CurrentPipeline;
 	TSharedPtr<UE::CaptureManager::FIngestJobSettingsManager> IngestJobSettingsManager;
 	FText CurrentPresetName;
 };

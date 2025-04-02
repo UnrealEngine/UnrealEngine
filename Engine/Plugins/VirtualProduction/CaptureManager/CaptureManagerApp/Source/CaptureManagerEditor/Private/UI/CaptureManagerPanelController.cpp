@@ -31,6 +31,7 @@ TSharedPtr<FCaptureManagerPanelController> FCaptureManagerPanelController::MakeI
 }
 
 FCaptureManagerPanelController::FCaptureManagerPanelController(FPrivateToken InPrivateToken) :
+	IngestPipelineManager(MakeShared<UE::CaptureManager::FIngestPipelineManager>()),
 	IngestJobSettingsManager(MakeShared<UE::CaptureManager::FIngestJobSettingsManager>())
 {
 	using namespace UE::CaptureManager;
@@ -79,6 +80,11 @@ TSharedRef<UE::CaptureManager::SIngestJobProcessor> FCaptureManagerPanelControll
 TSharedRef<SWidget> FCaptureManagerPanelController::GetIngestJobDetailsWidget() const
 {
 	return IngestJobDetailsView.ToSharedRef();
+}
+
+TSharedRef<UE::CaptureManager::FIngestPipelineManager> FCaptureManagerPanelController::GetIngestPipelineManager() const
+{
+	return IngestPipelineManager;
 }
 
 TSharedRef<UE::CaptureManager::FIngestJobSettingsManager> FCaptureManagerPanelController::GetIngestJobSettingsManager() const
