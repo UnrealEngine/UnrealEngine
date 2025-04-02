@@ -26,6 +26,7 @@ namespace UnrealBuildTool.Rules
 					"SlateCore", 
 					"ToolMenus", 
 					"UnrealEd",
+					"UMG",
 					"WaveformTransformations",
 				}
 			);

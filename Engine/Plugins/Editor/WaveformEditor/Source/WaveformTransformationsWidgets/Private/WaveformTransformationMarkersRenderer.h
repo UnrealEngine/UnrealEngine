@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "IWaveformTransformation.h"
+#include "Sound/SoundWave.h"
 #include "WaveformTransformationMarkers.h"
 #include "WaveformTransformationRendererBase.h"
 #include "WaveformTransformationsWidgetsSettings.h"
@@ -29,7 +31,11 @@ private:
 	void SetLoopColors(const TArray<FLinearColor>& InColors);
 
 	bool IsPositionInInteractionRange(const int32 InFramePosition, const FVector2D& InLocalCursorPosition, const FGeometry& WidgetGeometry) const;
+	bool IsPositionInLoopArea(const FVector2D& InLocalCursorPosition, const FGeometry& WidgetGeometry, const FSoundWaveCuePoint* CueMarker, bool IncludeHandleArea = true) const;
+	bool IsPositionInLoopHandleArea(const FVector2D& InLocalCursorPosition, const FGeometry& WidgetGeometry, const FSoundWaveCuePoint& CueMarker, bool IsLeftHandle) const;
 	bool SetMarkerInInteractionRange(const FVector2D& InLocalCursorPosition, const FGeometry& WidgetGeometry);
+	bool SelectLoopArea(const FVector2D& InLocalCursorPosition, const FGeometry& WidgetGeometry);
+	void SetActiveLoopRegion(int32 CuePointID);
 	static FVector2D GetLocalCursorPosition(const FPointerEvent& MouseEvent, const FGeometry& EventGeometry);
 
 	TArray<TRange<float>> InteractionRanges;
@@ -37,23 +43,33 @@ private:
 	enum class EMarkerInteractionType : uint8
 	{
 		None = 0,
-		ScrubbingMarkerHandle
+		ScrubbingMarkerHandleRight,
+		ScrubbingMarkerHandleLeft,
+		LoopHandle,
+		MarkerHandle,
+		RightClickMarker,
 	} MarkerInteractionType = EMarkerInteractionType::None;
 
 	class FMarkerInInteractionRange
 	{
 	public:
-		void SetMarkerInInteractionRange(FSoundWaveCuePoint* InMarkerPtr, const bool InIsLoopRegionEndMarker = false);
-		const FSoundWaveCuePoint* GetMarker() const { return MarkerPtr; }
-		void SetMarkerPosition(const float InPosition);
+		void SetMarkerInInteractionRange(FSoundWaveCuePoint* InMarkerPtr, const bool InIsLoopRegionEndMarker = false, int32 GrabXOffset = 0);
+		FSoundWaveCuePoint* GetMarker() const { return MarkerPtr; }
+		void SetMarkerPosition(const float InPosition, bool bIsLeft);
+		void SetMinLoopSize(int32 value) { check(value > 0); MinLoopSize = value; }
+		const int32 GetMinLoopSize() { return MinLoopSize; }
 		
 	private:
 		FSoundWaveCuePoint* MarkerPtr = nullptr;
 		bool IsLoopRegionEndMarker = false;
+		int32 GrabOffset = 0;
+		int32 MinLoopSize = 10;
 	} MarkerInInteractionRange;
 
-	EMarkerInteractionType GetInteractionTypeFromCursorPosition(const FVector2D& InLocalCursorPosition, const FGeometry& WidgetGeometry);
+	EMarkerInteractionType EvaluateInteractionTypeFromCursorPosition(const FVector2D& InLocalCursorPosition, const FGeometry& WidgetGeometry, const FKey MouseButton);
 	void SetPropertyValueDependingOnInteractionType(const FPointerEvent& MouseEvent, const FGeometry& WidgetGeometry);
+
+	void ShowConvertToLoopAtMarker(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent, FSoundWaveCuePoint* CueToModify);
 
 	TArray<FSoundWaveCuePoint> CuePoints;
 	TArray<FSoundWaveCuePoint> LoopPoints;
@@ -62,11 +78,19 @@ private:
 
 	double PixelsPerFrame = 0.0;
 
+	// Ensures handles are always visible to a user and we can avoid overlapping handle regions when loop regions are too small, in future consider dynamic relative size based on window size
+	static constexpr float LoopHandlePixelWidth = 7.0f; 
+
+	FVector2D MousePosition;
+	FSoundWaveCuePoint* MarkerToModify = nullptr;
+	int32 SelectedCue = INDEX_NONE;
+	int32 HighlightedCue = INDEX_NONE;
+
 	FLinearColor MarkerColor = WaveformTransformationWidgetSharedDefaults::DefaultMarkerColor;
 	TArray<FLinearColor> LoopColors = WaveformTransformationWidgetSharedDefaults::DefaultLoopColors;
 	FLinearColor LabelTextColor = WaveformTransformationWidgetSharedDefaults::DefaultLabelTextColor;
 	float LabelFontSize = WaveformTransformationWidgetSharedDefaults::DefaultLabelFontSize;
 
 	TSharedPtr<IPropertyHandle> MarkersHandle;
-
+	TWeakPtr<SWindow> CreateLoopMenuWindow;
 };

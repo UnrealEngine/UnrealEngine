@@ -74,6 +74,7 @@ struct FSoundWaveCuePoint
 	int32 FrameLength = 0;
 
 	bool IsLoopRegion() const { return bIsLoopRegion; }
+	void SetLoopRegion(bool value) { bIsLoopRegion = value; }
 
 #if WITH_EDITORONLY_DATA
 	void ScaleFrameValues(float Factor)
@@ -85,6 +86,7 @@ struct FSoundWaveCuePoint
 
 	friend class USoundFactory;
 	friend class USoundWave;
+
 private:
 	// intentionally kept private.
 	// only USoundFactory should modify this value on import

@@ -21,6 +21,8 @@ public:
 	//Uninitialize and empty wavecue array
 	void Reset();
 
+	void EnableLoopRegion(FSoundWaveCuePoint* OutSoundWaveCue);
+
 	UPROPERTY(EditAnywhere, Category = "Markers")
 	TArray<FSoundWaveCuePoint> WaveCues;
 

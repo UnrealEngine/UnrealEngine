@@ -117,3 +117,9 @@ void UWaveCueArray::Reset()
 	bIsInitialized = false;
 }
 #endif
+
+void UWaveCueArray::EnableLoopRegion(FSoundWaveCuePoint* OutSoundWaveCue)
+{
+	check(OutSoundWaveCue != nullptr);
+	OutSoundWaveCue->SetLoopRegion(true);
+}
