@@ -28,6 +28,7 @@
 #include "Interfaces/IPluginManager.h"
 #include "Engine/AssetManager.h"
 #include "Engine/SkeletalMesh.h"
+#include "Engine/SkeletalMeshLODSettings.h"
 #include "Engine/Texture.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/LODSyncComponent.h"
@@ -63,6 +64,7 @@
 #include "Misc/ObjectThumbnail.h"
 #include "UObject/ObjectSaveContext.h"
 #include "RenderingThread.h"
+#include "ControlRigBlueprint.h"
 
 extern UNREALED_API UEditorEngine* GEditor;
 
@@ -2145,14 +2147,24 @@ const UMetaHumanCharacterEditorSubsystem::FMetaHumanCharacterIdentityModels& UMe
 USkeletalMesh* UMetaHumanCharacterEditorSubsystem::GetFaceArchetypeMesh(EMetaHumanCharacterTemplateType InTemplateType)
 {
 	USkeletalMesh* FaceArchetypeMesh = nullptr;
-	
+
 	if (InTemplateType == EMetaHumanCharacterTemplateType::MetaHuman)
 	{
 		TSharedPtr<IDNAReader> ArchetypeDnaReader = nullptr;
 		FaceArchetypeMesh = FMetaHumanCharacterSkelMeshUtils::CreateArchetypeSkelMeshFromDNA(EMetaHumanImportDNAType::Face, ArchetypeDnaReader);
 		if (FaceArchetypeMesh)
 		{
-			FMetaHumanCharacterSkelMeshUtils::PopulateSkelMeshData(FaceArchetypeMesh, ArchetypeDnaReader, true /*bIsFace*/);
+			const bool bIsFace = true;
+			FMetaHumanCharacterSkelMeshUtils::PopulateSkelMeshData(FaceArchetypeMesh, ArchetypeDnaReader, bIsFace);
+
+			// Assign the physics asset to the newly create skeletal mesh
+			FaceArchetypeMesh->SetPhysicsAsset(GetFaceArchetypePhysicsAsset(InTemplateType));
+
+			// Assign the LOD Settings to the face mesh
+			FaceArchetypeMesh->SetLODSettings(GetFaceArchetypeLODSettings(InTemplateType));
+
+			// Assign the Face Board Control Rig
+			FaceArchetypeMesh->SetDefaultAnimatingRig(GetFaceArchetypeDefaultAnimatingRig(InTemplateType));
 		}
 		else
 		{
@@ -2167,41 +2179,99 @@ USkeletalMesh* UMetaHumanCharacterEditorSubsystem::GetBodyArchetypeMesh(EMetaHum
 {
 	USkeletalMesh* BodyArchetypeMesh = nullptr;
 
-	if (InTemplateType == EMetaHumanCharacterTemplateType::MetaHuman)
+	if (ensureAlways(InTemplateType == EMetaHumanCharacterTemplateType::MetaHuman))
 	{
 		TSharedPtr<IDNAReader> ArchetypeDnaReader = nullptr;
 		BodyArchetypeMesh = FMetaHumanCharacterSkelMeshUtils::CreateArchetypeSkelMeshFromDNA(EMetaHumanImportDNAType::Body, ArchetypeDnaReader);
 		if (BodyArchetypeMesh)
 		{
 			FMetaHumanCharacterSkelMeshUtils::PopulateSkelMeshData(BodyArchetypeMesh, ArchetypeDnaReader, false /*bIsFace*/);
+
+			// Assign the LOD settings
+			BodyArchetypeMesh->SetLODSettings(GetBodyArchetypeLODSettings(InTemplateType));
+
+			// Assign the Body Control Rig
+			BodyArchetypeMesh->SetDefaultAnimatingRig(GetBodyArchetypeDefaultAnimatingRig(InTemplateType));
 		}
 		else
 		{
-			UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Failed to load the body archetype DNA file from plugin content"));
+			UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Failed to load the body archetype DNA file from plugin content");
 		}
-	}
-	else
-	{
-		check(false);
 	}
 
 	return BodyArchetypeMesh;
+}
+
+UPhysicsAsset* UMetaHumanCharacterEditorSubsystem::GetFaceArchetypePhysicsAsset(EMetaHumanCharacterTemplateType InTemplateType)
+{
+	UPhysicsAsset* FaceArchetypePhysics = nullptr;
+
+	if (ensureAlways(InTemplateType == EMetaHumanCharacterTemplateType::MetaHuman))
+	{
+		FaceArchetypePhysics = LoadObject<UPhysicsAsset>(nullptr, TEXT("/Script/Engine.PhysicsAsset'/" UE_PLUGIN_NAME "/Face/PHYS_Face.PHYS_Face'"));
+	}
+
+	return FaceArchetypePhysics;
+}
+
+USkeletalMeshLODSettings* UMetaHumanCharacterEditorSubsystem::GetFaceArchetypeLODSettings(EMetaHumanCharacterTemplateType InTemplateType)
+{
+	USkeletalMeshLODSettings* FaceArchetypeLODSettings = nullptr;
+
+	if (ensureAlways(InTemplateType == EMetaHumanCharacterTemplateType::MetaHuman))
+	{
+		FaceArchetypeLODSettings = LoadObject<USkeletalMeshLODSettings>(nullptr, TEXT("/Script/Engine.SkeletalMeshLODSettings'/" UE_PLUGIN_NAME "/Face/Face_LODSettings.Face_LODSettings'"));
+	}
+
+	return FaceArchetypeLODSettings;
+}
+
+UControlRigBlueprint* UMetaHumanCharacterEditorSubsystem::GetFaceArchetypeDefaultAnimatingRig(EMetaHumanCharacterTemplateType InTemplateType)
+{
+	UControlRigBlueprint* FaceArchetypeDefaultAnimatingRig = nullptr;
+
+	if (ensureAlways(InTemplateType == EMetaHumanCharacterTemplateType::MetaHuman))
+	{
+		FaceArchetypeDefaultAnimatingRig = LoadObject<UControlRigBlueprint>(nullptr, TEXT("/Script/ControlRigDeveloper.ControlRigBlueprint'/" UE_PLUGIN_NAME "/Face/Face_ControlBoard_CtrlRig.Face_ControlBoard_CtrlRig'"));
+	}
+
+	return FaceArchetypeDefaultAnimatingRig;
 }
 
 UPhysicsAsset* UMetaHumanCharacterEditorSubsystem::GetBodyArchetypePhysicsAsset(EMetaHumanCharacterTemplateType InTemplateType)
 {
 	UPhysicsAsset* BodyArchetypePhysics = nullptr;
 
-	if (InTemplateType == EMetaHumanCharacterTemplateType::MetaHuman)
+	if (ensureAlways(InTemplateType == EMetaHumanCharacterTemplateType::MetaHuman))
 	{
 		BodyArchetypePhysics = LoadObject<UPhysicsAsset>(nullptr, TEXT("/Script/Engine.PhysicsAsset'/" UE_PLUGIN_NAME "/Body/IdentityTemplate/PHYS_Body.PHYS_Body'"));
 	}
-	else
-	{
-		check(false);
-	}
 
 	return BodyArchetypePhysics;
+}
+
+USkeletalMeshLODSettings* UMetaHumanCharacterEditorSubsystem::GetBodyArchetypeLODSettings(EMetaHumanCharacterTemplateType InTemplateType)
+{
+	USkeletalMeshLODSettings* BodyArchetypeLODSettings = nullptr;
+
+	if (ensureAlways(InTemplateType == EMetaHumanCharacterTemplateType::MetaHuman))
+	{
+		BodyArchetypeLODSettings = LoadObject<USkeletalMeshLODSettings>(nullptr, TEXT("/Script/Engine.SkeletalMeshLODSettings'/" UE_PLUGIN_NAME "/Body/IdentityTemplate/Body_LODSettings.Body_LODSettings'"));
+	}
+
+	return BodyArchetypeLODSettings;
+}
+
+UControlRigBlueprint* UMetaHumanCharacterEditorSubsystem::GetBodyArchetypeDefaultAnimatingRig(EMetaHumanCharacterTemplateType InTemplateType)
+{
+	UControlRigBlueprint* BodyArchetypeDefaultAnimatingRig = nullptr;
+
+	if (ensureAlways(InTemplateType == EMetaHumanCharacterTemplateType::MetaHuman))
+	{
+		BodyArchetypeDefaultAnimatingRig = LoadObject<UControlRigBlueprint>(nullptr, TEXT("/Script/ControlRigDeveloper.ControlRigBlueprint'/" UE_PLUGIN_NAME "/Body/MetaHuman_ControlRig.MetaHuman_ControlRig'"));
+	}
+
+	return BodyArchetypeDefaultAnimatingRig;
 }
 
 FString UMetaHumanCharacterEditorSubsystem::GetFaceIdentityTemplateModelPath(EMetaHumanCharacterTemplateType InTemplateType)
