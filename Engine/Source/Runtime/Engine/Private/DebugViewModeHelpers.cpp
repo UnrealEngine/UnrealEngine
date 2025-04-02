@@ -5,27 +5,22 @@
 =============================================================================*/
 
 #include "DebugViewModeHelpers.h"
+
+#include "ActorEditorUtils.h"
+#include "Components/PrimitiveComponent.h"
+#include "DataDrivenShaderPlatformInfo.h"
 #include "DebugViewModeInterface.h"
-#include "Materials/MaterialInterface.h"
-#include "MaterialDomain.h"
-#include "MeshMaterialShader.h"
-#include "RenderingThread.h"
-#include "ShaderCompiler.h"
-#include "Misc/ScopedSlowTask.h"
-#include "Misc/FeedbackContext.h"
 #include "Engine/Level.h"
 #include "Engine/World.h"
-#include "Components/PrimitiveComponent.h"
-#include "ActorEditorUtils.h"
-#include "DataDrivenShaderPlatformInfo.h"
+#include "MaterialDomain.h"
+#include "Materials/MaterialInterface.h"
+#include "MeshMaterialShader.h"
+#include "Misc/ScopedSlowTask.h"
+#include "Misc/FeedbackContext.h"
+#include "RenderingThread.h"
+#include "ShaderCompiler.h"
 
 #define LOCTEXT_NAMESPACE "LogDebugViewMode"
-
-static TAutoConsoleVariable<bool> CVarEnableDebugViewModeHelpers(
-	TEXT("DebugViewModeHelpers.Enable"),
-	true,
-	TEXT("Specifies whether to enable the debug view mode shaders. Typically only disabled for a special case editor build, if it doesn't require them"),
-	ECVF_Default);
 
 const TCHAR* DebugViewShaderModeToString(EDebugViewShaderMode InShaderMode)
 {
@@ -66,81 +61,79 @@ const TCHAR* DebugViewShaderModeToString(EDebugViewShaderMode InShaderMode)
 
 #if WITH_DEBUG_VIEW_MODES
 
-static bool PlatformSupportsDebugViewShaders(EShaderPlatform Platform)
+bool IsDebugViewShaderModeODSCOnly()
 {
-	// List of platforms that have been tested and proved functional.
-	return FDataDrivenShaderPlatformInfo::GetSupportsDebugViewShaders(Platform);
+	// If we return true here then the debug mode shaders would _only_ compile through ODSC.
+	// This would save on always compiling the debug shader types for any loaded materials in render commandlets (where ODSC is off).
+	// BUT the DVSM_OutputMaterialTextureScales mode _is_ used in commandlets to build texture streaming data, so we can't take advantage of this (yet).
+	return false;
 }
 
-bool AllowDebugViewVSDSHS(EShaderPlatform Platform)
+bool SupportDebugViewShaderMode(EDebugViewShaderMode ShaderMode, EShaderPlatform Platform)
 {
-	if(!CVarEnableDebugViewModeHelpers.GetValueOnAnyThread())
+	// Quad modes don't compile/work on Metal or Playstation. 
+	// Needs further testing for other platforms.
+	const bool bSupportQuadComplexityModes = !IsMobilePlatform(Platform) && 
+		!FDataDrivenShaderPlatformInfo::GetIsLanguageSony(Platform) && 
+		!FDataDrivenShaderPlatformInfo::GetIsLanguageMetal(Platform);
+	
+	switch (ShaderMode)
 	{
+	case DVSM_LODColoration:
+	case DVSM_VisualizeGPUSkinCache:
+	case DVSM_VirtualTexturePendingMips:
+		return true;
+
+	case DVSM_QuadComplexity:
+		return bSupportQuadComplexityModes;
+
+#if WITH_EDITORONLY_DATA
+	// All shader complexity modes requires editor data.
+	case DVSM_ShaderComplexity:
+	case DVSM_LWCComplexity:
+		return true;
+	case DVSM_ShaderComplexityContainedQuadOverhead:
+	case DVSM_ShaderComplexityBleedingQuadOverhead:
+		return bSupportQuadComplexityModes;
+
+	// All texture streaming modes require editor data and are not supported on mobile.
+	case DVSM_PrimitiveDistanceAccuracy:
+	case DVSM_MeshUVDensityAccuracy:
+	case DVSM_MaterialTextureScaleAccuracy:
+	case DVSM_RequiredTextureResolution:
+	case DVSM_OutputMaterialTextureScales:
+		return !IsMobilePlatform(Platform);
+#endif
+
+	default:
 		return false;
 	}
-	return IsPCPlatform(Platform); 
 }
 
 bool AllowDebugViewShaderMode(EDebugViewShaderMode ShaderMode, EShaderPlatform Platform, ERHIFeatureLevel::Type FeatureLevel)
 {
-#if WITH_EDITOR
-	// Those options are used to test compilation on specific platforms
-	static const bool bForceQuadOverdraw = FParse::Param(FCommandLine::Get(), TEXT("quadoverdraw"));
-	static const bool bForceStreamingAccuracy = FParse::Param(FCommandLine::Get(), TEXT("streamingaccuracy"));
-	static const bool bForceTextureStreamingBuild = FParse::Param(FCommandLine::Get(), TEXT("streamingbuild"));
-
-	switch (ShaderMode)
+	// Only allow debug modes which are supported.
+	if (!SupportDebugViewShaderMode(ShaderMode, Platform))
 	{
-	case DVSM_None:
-		return false;
-	case DVSM_ShaderComplexity:
-	case DVSM_LODColoration:
-		return IsPCPlatform(Platform);
-	case DVSM_ShaderComplexityContainedQuadOverhead:
-	case DVSM_ShaderComplexityBleedingQuadOverhead:
-	case DVSM_QuadComplexity:
-		return (bForceQuadOverdraw || (PlatformSupportsDebugViewShaders(Platform)));
-	case DVSM_PrimitiveDistanceAccuracy:
-	case DVSM_MeshUVDensityAccuracy:
-		return FeatureLevel >= ERHIFeatureLevel::SM5 && (bForceStreamingAccuracy || PlatformSupportsDebugViewShaders(Platform));
-	case DVSM_MaterialTextureScaleAccuracy:
-	case DVSM_RequiredTextureResolution:
-	case DVSM_OutputMaterialTextureScales:
-	case DVSM_VirtualTexturePendingMips:
-		return FeatureLevel >= ERHIFeatureLevel::SM5 && (bForceTextureStreamingBuild || PlatformSupportsDebugViewShaders(Platform));
-	case DVSM_VisualizeGPUSkinCache:
-	case DVSM_LWCComplexity:
-		return PlatformSupportsDebugViewShaders(Platform);
-	default:
 		return false;
 	}
+
+#if WITH_EDITORONLY_DATA
+	bool bRequireODSCShaders = IsDebugViewShaderModeODSCOnly();
 #else
-	return ShaderMode == DVSM_ShaderComplexity;
+	bool bRequireODSCShaders = true;
 #endif
-}
 
-bool ShouldCompileDebugViewModeShader(const FMeshMaterialShaderPermutationParameters& Parameters)
-{
-	if(!CVarEnableDebugViewModeHelpers.GetValueOnAnyThread())
+	// Don't allow debug modes if we require ODSC but can't compile ODSC shaders.
+	if (bRequireODSCShaders && !ShouldCompileODSCOnlyShaders())
 	{
-		return false;
-	}
-
-	if (!PlatformSupportsDebugViewShaders(Parameters.Platform))
-	{
-		return false;
-	}
-
-	if (!EnumHasAllFlags(Parameters.Flags, EShaderPermutationFlags::HasEditorOnlyData))
-	{
-		// Debug view shaders only in editor
 		return false;
 	}
 
 	return true;
 }
 
-#endif // !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+#endif // WITH_DEBUG_VIEW_MODES
 
 
 int32 GetNumActorsInWorld(UWorld* InWorld)

@@ -2409,18 +2409,15 @@ public:
 	int32 ViewModeParam;
 	FName ViewModeParamName;
 
-	bool bUsedDebugViewVSDSHS;
 	FORCEINLINE EDebugViewShaderMode GetDebugViewShaderMode() const { return DebugViewShaderMode; }
 	FORCEINLINE int32 GetViewModeParam() const { return ViewModeParam; }
 	FORCEINLINE const FName& GetViewModeParamName() const { return ViewModeParamName; }
 	ENGINE_API EDebugViewShaderMode ChooseDebugViewShaderMode() const;
-	FORCEINLINE bool UseDebugViewVSDSHS() const { return bUsedDebugViewVSDSHS; }
 	FORCEINLINE bool UseDebugViewPS() const { return DebugViewShaderMode != DVSM_None; }
 #else
 	FORCEINLINE EDebugViewShaderMode GetDebugViewShaderMode() const { return DVSM_None; }
 	FORCEINLINE int32 GetViewModeParam() const { return -1; }
 	FORCEINLINE FName GetViewModeParamName() const { return NAME_None; }
-	FORCEINLINE bool UseDebugViewVSDSHS() const { return false; }
 	FORCEINLINE bool UseDebugViewPS() const { return false; }
 #endif
 

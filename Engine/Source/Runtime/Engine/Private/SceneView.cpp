@@ -3007,7 +3007,6 @@ FSceneViewFamily::FSceneViewFamily(const ConstructionValues& CVS)
 	{
 		DebugViewShaderMode = DVSM_None;
 	}
-	bUsedDebugViewVSDSHS = DebugViewShaderMode != DVSM_None && AllowDebugViewVSDSHS(GetShaderPlatform());
 #endif
 
 	bCurrentlyBeingEdited = false;

@@ -27,14 +27,6 @@ IMPLEMENT_STATIC_UNIFORM_BUFFER_STRUCT(FDebugViewModePassUniformParameters, "Deb
 
 #if WITH_DEBUG_VIEW_MODES
 
-int32 GCacheShaderComplexityShaders = 0;
-static FAutoConsoleVariableRef CVarCacheShaderComplexityShaders(
-	TEXT("r.ShaderComplexity.CacheShaders"),
-	GCacheShaderComplexityShaders,
-	TEXT("If non zero, store the shader complexity shaders in the material shader map, to prevent compile on-the-fly lag. (default=0)"),
-	ECVF_ReadOnly
-);
-
 int32 GShaderComplexityBaselineForwardVS = 134;
 static FAutoConsoleVariableRef CVarShaderComplexityBaselineForwardVS(
 	TEXT("r.ShaderComplexity.Baseline.Forward.VS"),
@@ -159,6 +151,12 @@ TRDGUniformBufferRef<FDebugViewModePassUniformParameters> CreateDebugViewModePas
 	return GraphBuilder.CreateUniformBuffer(UniformBufferParameters);
 }
 
+static bool ShouldCompileDebugViewModeShaders(const FMeshMaterialShaderPermutationParameters& Parameters)
+{
+	EShaderPermutationFlags Flags = IsDebugViewShaderModeODSCOnly() ? EShaderPermutationFlags::IsODSCOnly : EShaderPermutationFlags::HasEditorOnlyData | EShaderPermutationFlags::IsODSCOnly;
+	return EnumHasAnyFlags(Parameters.Flags, Flags);
+}
+
 FDebugViewModeVS::FDebugViewModeVS() = default;
 FDebugViewModeVS::FDebugViewModeVS(const FMeshMaterialShaderType::CompiledShaderInitializerType& Initializer)
 	: FMeshMaterialShader(Initializer)
@@ -166,7 +164,7 @@ FDebugViewModeVS::FDebugViewModeVS(const FMeshMaterialShaderType::CompiledShader
 
 bool FDebugViewModeVS::ShouldCompilePermutation(const FMeshMaterialShaderPermutationParameters& Parameters)
 {
-	return AllowDebugViewVSDSHS(Parameters.Platform) && EnumHasAllFlags(Parameters.Flags, EShaderPermutationFlags::HasEditorOnlyData);
+	return ShouldCompileDebugViewModeShaders(Parameters);
 }
 
 void FDebugViewModeVS::GetShaderBindings(
@@ -269,7 +267,7 @@ FDebugViewModePS::FDebugViewModePS(const FMeshMaterialShaderType::CompiledShader
 
 bool FDebugViewModePS::ShouldCompilePermutation(const FMeshMaterialShaderPermutationParameters& Parameters)
 {
-	return ShouldCompileDebugViewModeShader(Parameters);
+	return ShouldCompileDebugViewModeShaders(Parameters);
 }
 
 void FDebugViewModePS::ModifyCompilationEnvironment(const FMaterialShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -283,7 +281,7 @@ void FDebugViewModePS::ModifyCompilationEnvironment(const FMaterialShaderPermuta
 	TCHAR BufferRegister[] = { 'u', '0', 0 };
 	BufferRegister[1] += GetQuadOverdrawUAVIndex(Parameters.Platform);
 	OutEnvironment.SetDefine(TEXT("QUAD_BUFFER_REGISTER"), BufferRegister);
-	OutEnvironment.SetDefine(TEXT("OUTPUT_QUAD_OVERDRAW"), !FDataDrivenShaderPlatformInfo::GetIsLanguageMetal(Parameters.Platform));
+	OutEnvironment.SetDefine(TEXT("OUTPUT_QUAD_OVERDRAW"), SupportDebugViewShaderMode(DVSM_QuadComplexity, Parameters.Platform));
 	OutEnvironment.SetDefine(TEXT("WRITE_PENDING_VIRTUALTEXTURE_MIPS"), 1u);
 
 	for (int i = 0; i < DVSM_MAX; ++i)

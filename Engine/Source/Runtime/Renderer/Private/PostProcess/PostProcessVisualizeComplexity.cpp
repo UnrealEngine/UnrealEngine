@@ -46,7 +46,7 @@ public:
 		const FPermutationDomain PermutationVector(Parameters.PermutationId);
 		if (PermutationVector.Get<FVisualizeComplexityApplyPS::FQuadOverdraw>() == FVisualizeComplexityApplyPS::EQuadOverdraw::Enable)
 		{
-			return AllowDebugViewShaderMode(DVSM_QuadComplexity, Parameters.Platform, GetMaxSupportedFeatureLevel(Parameters.Platform));
+			return SupportDebugViewShaderMode(DVSM_QuadComplexity, Parameters.Platform);
 		}
 		return true;
 	}

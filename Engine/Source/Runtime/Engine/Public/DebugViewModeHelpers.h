@@ -43,13 +43,15 @@ enum EDebugViewShaderMode
 ENGINE_API const TCHAR* DebugViewShaderModeToString(EDebugViewShaderMode InShaderMode);
 
 #if WITH_DEBUG_VIEW_MODES
-/** Returns true if the vertex shader (and potential hull and domain) should be compiled on the given platform. */
-ENGINE_API bool AllowDebugViewVSDSHS(EShaderPlatform Platform);
-/** Returns true if the shader mode can be enabled. This is only for UI elements as no shader platform is actually passed. */
+/** Returns true debug view shaders are only ODSC compiled (in editor or cooked builds). Returns false if they are can be compiled for editor only shader maps as well as ODSC. */
+ENGINE_API bool IsDebugViewShaderModeODSCOnly();
+/** Returns true if a specific debug view supported for a platform. Can be used as input for shader cooking. */
+ENGINE_API bool SupportDebugViewShaderMode(EDebugViewShaderMode ShaderMode, EShaderPlatform Platform);
+/** Returns true if a specific debug view can be displayed at runtime. */
 ENGINE_API bool AllowDebugViewShaderMode(EDebugViewShaderMode ShaderMode, EShaderPlatform Platform, ERHIFeatureLevel::Type FeatureLevel);
-ENGINE_API bool ShouldCompileDebugViewModeShader(const FMeshMaterialShaderPermutationParameters& Parameters);
 #else
-FORCEINLINE bool AllowDebugViewVSDSHS(EShaderPlatform Platform)  { return false; }
+FORCEINLINE bool IsDebugViewShaderModeODSCOnly() { return false; }
+FORCEINLINE bool SupportDebugViewShaderMode(EDebugViewShaderMode ShaderMode, EShaderPlatform Platform) { return false; }
 FORCEINLINE bool AllowDebugViewShaderMode(EDebugViewShaderMode ShaderMode, EShaderPlatform Platform, ERHIFeatureLevel::Type FeatureLevel) { return false; }
 #endif
 

@@ -32,7 +32,9 @@ struct FDebugPSIn
 	float3 TangentToWorld1 : TEXCOORD4;
 	float3 TangentToWorld2 : TEXCOORD5;
 	FStereoPSInput StereoInput;
+#if (OUTPUT_QUAD_OVERDRAW)
 	uint SvPrimitiveID : SV_PrimitiveID;
+#endif
 };
 
 // This one is only compatible if no previous stage outputed SV_PrimitiveID (i.e. geometry shader)
