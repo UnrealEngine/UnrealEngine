@@ -892,6 +892,8 @@ void ComputeSkyEnvMapDiffuseIrradianceCS(uint3 ThreadId : SV_DispatchThreadID)
 
 #include "HeightFogCommon.ush"
 
+float3 SkyLightPosition;
+
 #if PERMUTATION_DEPTHTEXTURE
 Texture2D DepthTexture;
 #endif
@@ -919,11 +921,25 @@ void RenderRealTimeReflectionHeightFogPS(
 
 #if PERMUTATION_DEPTHTEXTURE
 	float DeviceZ = DepthTexture.Load(int3(SVPos.xy, 0)).x;
-	const float HeightFogDistance = ConvertFromDeviceZ(DeviceZ);
 #else
-	const float HeightFogDistance = 100000.0f * 10.0f;	// 10 kilometers
+	float DeviceZ = FarDepthValue;
 #endif
-	float4 HeightFogInscatteringAndOpacity = CalculateHeightFog(normalize(ScreenVector)* HeightFogDistance);
+
+#if HAS_INVERTED_Z_BUFFER
+	DeviceZ = max(1.0e-10, DeviceZ); // For ConvertFromDeviceZ to return a valid value (non inf).
+#endif
+
+	float SceneDepth = ConvertFromDeviceZ(DeviceZ);
+	float3 WorldPositionRelativeToCamera = ScreenVector.xyz * SceneDepth;
+
+	// Evaluate the height fog the actual sky light position to match the capture position.
+	const float ExcludeDistance = 0;
+	const float EyeIndex = 0;
+	const bool bOverrideOrigin = true;
+	const float3 OverrideRayStartRelativeToOrigin = SkyLightPosition;
+	const float OverrideRayLength = length(WorldPositionRelativeToCamera);
+	const float3 OverrideRayDir = WorldPositionRelativeToCamera / max(0.000001, OverrideRayLength);
+	float4 HeightFogInscatteringAndOpacity = GetExponentialHeightFog(WorldPositionRelativeToCamera, ExcludeDistance, EyeIndex, PrimaryView, bOverrideOrigin, OverrideRayStartRelativeToOrigin, OverrideRayDir, OverrideRayLength);
 
 	const float OutputPreExposure = (ResolvedView.RealTimeReflectionCapture ? ResolvedView.RealTimeReflectionCapturePreExposure : ResolvedView.PreExposure);
 	HeightFogInscatteringAndOpacity.rgb *= OutputPreExposure;
