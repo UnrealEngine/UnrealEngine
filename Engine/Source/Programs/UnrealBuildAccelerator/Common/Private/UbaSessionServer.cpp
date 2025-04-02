@@ -2428,24 +2428,25 @@ namespace uba
 		}
 
 		GetSymbols(application.c_str(), isClientArm, reader, writer);
-		return true;
 
-		#if 0
-		bool isClientArm = reader.ReadBool();
-		CasKey detoursSymbolsKey;
-		StringBuffer<> dir;
-		if (GetDirectoryOfCurrentModule(m_logger, dir))
+		if constexpr (DownloadDebugSymbols)
 		{
-			bool deferCreation = true;
-			auto ChangeToSymbolExtension = [](StringBufferBase& str) -> StringBufferBase& { IsWindows ? str.Resize(str.count - 3).Append("pdb") : str.Resize(str.count - 2).Append("debug"); return str; };
-			if (!m_storage.StoreCasFile(detoursSymbolsKey, ChangeToSymbolExtension(dir).data, CasKeyZero, deferCreation) || detoursSymbolsKey == CasKeyZero)
+			CasKey detoursSymbolsKey;
+			StringBuffer<> dir;
+			if (GetDirectoryOfCurrentModule(m_logger, dir))
 			{
-				StringBuffer<> dir2;
-				if (GetAlternativeUbaPath(m_logger, dir2, dir, IsWindows && isClientArm))
-					m_storage.StoreCasFile(detoursSymbolsKey, ChangeToSymbolExtension(dir2.Append(UBA_DETOURS_LIBRARY)).data, CasKeyZero, deferCreation);
+				bool deferCreation = true;
+				auto ChangeToSymbolExtension = [](StringBufferBase& str) -> StringBufferBase& { IsWindows ? str.Resize(str.count - 3).Append("pdb") : str.Resize(str.count - 2).Append("debug"); return str; };
+				if (!m_storage.StoreCasFile(detoursSymbolsKey, ChangeToSymbolExtension(dir).data, CasKeyZero, deferCreation) || detoursSymbolsKey == CasKeyZero)
+				{
+					StringBuffer<> dir2;
+					if (GetAlternativeUbaPath(m_logger, dir2, dir, IsWindows && isClientArm))
+						m_storage.StoreCasFile(detoursSymbolsKey, ChangeToSymbolExtension(dir2.Append(UBA_DETOURS_LIBRARY)).data, CasKeyZero, deferCreation);
+				}
 			}
+			writer.WriteCasKey(detoursSymbolsKey);
 		}
-		writer.WriteCasKey(detoursSymbolsKey);
-		#endif
+
+		return true;
 	}
 }

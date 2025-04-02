@@ -458,7 +458,7 @@ namespace uba
 			}
 			g.Execute();
 
-			func(i+1, callstack, callstackCount, nullptr);
+			func(thread, callstack, callstackCount, nullptr);
 		}
 #endif
 		return true;

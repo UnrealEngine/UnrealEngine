@@ -523,7 +523,7 @@ namespace uba
 				}
 
 				#if !PLATFORM_WINDOWS
-				while (PollStdPipes(outReader, errReader))
+				while (PollStdPipes(outReader, errReader, 500) && !IsCancelled())
 					continue;
 				#endif
 			}
@@ -603,7 +603,7 @@ namespace uba
 		m_session.m_debugLogger->Info(TC("ProcessExitedStart (%u)"), m_id);
 		#endif
 
-		UBA_ASSERT(!m_parentProcess || !m_parentProcess->m_hasExited);
+		UBA_ASSERT(m_cancelled || !m_parentProcess || !m_parentProcess->m_hasExited);
 
 		m_hasExited = true;
 
@@ -1853,14 +1853,13 @@ namespace uba
 			arguments2.push_back(nullptr);
 			auto argsArray = arguments2.data();
 
-			short flags = POSIX_SPAWN_SETPGROUP;
-
 			posix_spawnattr_t attr;
 			int res = posix_spawnattr_init(&attr);
 			UBA_ASSERTF(res == 0, TC("posix_spawnattr_init (%s)"), strerror(errno));
 			auto attrGuard = MakeGuard([&]() { posix_spawnattr_destroy(&attr); });
 
-			res = posix_spawnattr_setflags(&attr, flags);
+			// We set process group because we want to make sure that all processes get killed when ctrl-c is pressed
+			res = posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETPGROUP);
 			UBA_ASSERTF(res == 0, TC("posix_spawnattr_setflags (%s)"), strerror(errno));
 			res = posix_spawnattr_setpgroup(&attr, getpgrp());
 			UBA_ASSERTF(res == 0, TC("posix_spawnattr_setpgroup (%s)"), strerror(errno));
@@ -2244,10 +2243,8 @@ namespace uba
 	void ProcessImpl::WaitForParent()
 	{
 		u64 startTime = GetTime();
-		while (!m_waitForParent.IsSet(500))
+		while (!m_waitForParent.IsSet(500) && !IsCancelled())
 		{
-			if (IsCancelled())
-				break;
 			if (TimeToMs(GetTime() - startTime) > 120 * 1000) // 
 			{
 				startTime = GetTime();
@@ -2262,7 +2259,7 @@ namespace uba
 		{
 			auto& childProcess = *(ProcessImpl*)child.m_process;
 			childProcess.m_waitForParent.Set();
-			while (!childProcess.m_hasExited)
+			while (!childProcess.m_hasExited && !IsCancelled())
 				Sleep(10);
 		}
 	}

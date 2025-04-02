@@ -2340,23 +2340,24 @@ namespace uba
 		if (!msg.Send(responseReader, m_stats.customMsg))
 			return false;
 		writer.AllocWrite(responseReader.GetLeft());
-		return true;
 
-#if 0
-		CasKey detoursSymbolsKey = msgReader.ReadCasKey();
-		if (detoursSymbolsKey == CasKeyZero)
-			return true;
-		StringBuffer<128> symbolsFile(UBA_DETOURS_LIBRARY);
-		#if PLATFORM_WINDOWS
-		symbolsFile.Resize(symbolsFile.count - 3).Append("pdb");
-		#else
-		symbolsFile.Resize(symbolsFile.count - 2).Append("debug");
-		#endif
-		Storage::RetrieveResult result;
-		StringBuffer<> throwaway;
-		if (m_storage.RetrieveCasFile(result, AsCompressed(detoursSymbolsKey, false), symbolsFile.data))
-			WriteBinFile(throwaway, symbolsFile.data, detoursSymbolsKey, KeyToString(StringKeyZero), DefaultAttributes());
-#endif
+		if constexpr (DownloadDebugSymbols)
+		{
+			CasKey detoursSymbolsKey = responseReader.ReadCasKey();
+			if (detoursSymbolsKey == CasKeyZero)
+				return true;
+			StringBuffer<128> symbolsFile(UBA_DETOURS_LIBRARY);
+			#if PLATFORM_WINDOWS
+			symbolsFile.Resize(symbolsFile.count - 3).Append("pdb");
+			#else
+			symbolsFile.Resize(symbolsFile.count - 2).Append("debug");
+			#endif
+			Storage::RetrieveResult result;
+			StringBuffer<> throwaway;
+			if (m_storage.RetrieveCasFile(result, AsCompressed(detoursSymbolsKey, false), symbolsFile.data))
+				WriteBinFile(throwaway, symbolsFile, detoursSymbolsKey, KeyToString(StringKeyZero), DefaultAttributes());
+		}
+		return true;
 	}
 
 
