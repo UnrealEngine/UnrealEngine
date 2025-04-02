@@ -2434,7 +2434,10 @@ void SAutomationWindow::HandleSessionManagerCanSelectSession( const TSharedPtr<I
 
 void SAutomationWindow::HandleSessionManagerSelectionChanged( const TSharedPtr<ISessionInfo>& SelectedSession )
 {
-	FindWorkers();
+	if (!GIsAutomationTesting)
+	{
+		FindWorkers();
+	}
 }
 
 
