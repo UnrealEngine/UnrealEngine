@@ -1297,7 +1297,7 @@ bool FEvaluableOutlinerItemModel::IsDeactivated() const
 		}
 	}
 
-	return true;
+	return false;
 }
 
 void FEvaluableOutlinerItemModel::SetIsDeactivated(const bool bInIsDeactivated)
