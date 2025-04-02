@@ -1109,12 +1109,22 @@ struct GAMEPLAYABILITIES_API FGameplayEffectSpec
 	/**
 	 * Get the computed magnitude of the modifier on the spec with the specified index
 	 * 
-	 * @param ModifierIndx			Modifier to get
+	 * @param ModifierIdx			Modifier to get
 	 * @param bFactorInStackCount	If true, the calculation will include the stack count
 	 * 
 	 * @return Computed magnitude
 	 */
+	UE_DEPRECATED(5.6, "Versions using bFactorInStackCount are deprecated, please use GetModifierMagnitude(int32 ModifierIdx) instead.")
 	float GetModifierMagnitude(int32 ModifierIdx, bool bFactorInStackCount) const;
+
+	/**
+	 * Get the computed magnitude of the modifier on the spec with the specified index
+	 * 
+	 * @param ModifierIdx			Modifier to get
+	 * 
+	 * @return Computed magnitude
+	 */
+	float GetModifierMagnitude(int32 ModifierIdx) const;
 
 	/** Fills out the modifier magnitudes inside the Modifier Specs */
 	void CalculateModifierMagnitudes();
@@ -2374,6 +2384,10 @@ public:
 	/** Policy for how to handle duration expiring on this gameplay effect */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = Stacking, meta = (EditConditionHides, EditCondition = "StackingType != EGameplayEffectStackingType::None"))
 	EGameplayEffectStackingExpirationPolicy StackExpirationPolicy;
+
+	/** If true, the calculation will include the stack count for Modifier Magnitudes */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = Stacking, meta = (EditConditionHides, EditCondition = "StackingType != EGameplayEffectStackingType::None"))
+	bool bFactorInStackCount;
 
 	// ----------------------------------------------------------------------
 	//	Granted abilities
