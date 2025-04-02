@@ -52,14 +52,14 @@ enum class EStateTreeRunStatus : uint8
 	/** Tree is still running. */
 	Running,
 	
-	/** Tree execution has stopped on failure. */
-	Failed,
+	/** The State Tree was requested to stop without a particular success or failure state. */
+	Stopped,
 	
 	/** Tree execution has stopped on success. */
 	Succeeded,
 
-	/** The State Tree was requested to stop without a particular success or failure state. */
-	Stopped,
+	/** Tree execution has stopped on failure. */
+	Failed,
 
 	/** Status not set. */
 	Unset,
@@ -71,10 +71,10 @@ UENUM()
 enum class EStateTreeFinishTaskType : uint8
 {	
 	/** The task execution failed. */
-	Failed = (uint8)EStateTreeRunStatus::Failed,
+	Failed,
 	
 	/** The task execution succeed. */
-	Succeeded = (uint8)EStateTreeRunStatus::Succeeded,
+	Succeeded
 };
 
 
