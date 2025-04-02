@@ -67,7 +67,8 @@ namespace PCGComputeHelpers
 		{
 			if (IPCGEditorModule* PCGEditorModule = IPCGEditorModule::Get())
 			{
-				FPCGStack StackWithNode = Context->Stack ? *Context->Stack : FPCGStack();
+				const FPCGStack* Stack = Context->GetStack();
+				FPCGStack StackWithNode = Stack ? *Stack : FPCGStack();
 				StackWithNode.PushFrame(Settings->GetOuter());
 
 				PCGEditorModule->GetNodeVisualLogsMutable().Log(StackWithNode, ELogVerbosity::Warning, InText);
@@ -84,7 +85,7 @@ namespace PCGComputeHelpers
 		{
 			if (IPCGEditorModule* PCGEditorModule = IPCGEditorModule::Get())
 			{
-				FPCGStack StackWithNode = Context->Stack ? *Context->Stack : FPCGStack();
+				FPCGStack StackWithNode = Context->GetStack() ? *Context->GetStack() : FPCGStack();
 				StackWithNode.PushFrame(Settings->GetOuter());
 
 				PCGEditorModule->GetNodeVisualLogsMutable().Log(StackWithNode, ELogVerbosity::Error, InText);

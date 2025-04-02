@@ -1377,7 +1377,10 @@ void FPCGGraphExecutor::PrepareForExecute(FPCGGraphTask& Task, FCachedResult*& O
 		Task.Context->TaskId = Task.NodeId;
 		Task.Context->CompiledTaskId = Task.CompiledTaskId;
 		Task.Context->DependenciesCrc = DependenciesCrc;
+		Task.Context->StackHandle = Task.GetStackHandle();
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		Task.Context->Stack = Task.GetStack();
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		// Safe to remove async flags on CombineParams here
 		PCGGraphExecutor::ClearAsyncFlags(Task.CombineParamsAsyncObjects);
@@ -2911,7 +2914,7 @@ namespace PCGGraphExecutor
 				if (ToGridSize == PCGHiGenGrid::UnboundedGridSize())
 				{
 					PCGEditorModule->GetNodeVisualLogsMutable().Log(
-						*InContext->Stack,
+						*InContext->GetStack(),
 						ELogVerbosity::Error,
 						FText::Format(
 							NSLOCTEXT("PCGGraphCompiler", "InvalidLinkageToUnbounded", "Could not read data across grid levels - cannot read from grid size {0} to Unbounded domain."),
@@ -2921,7 +2924,7 @@ namespace PCGGraphExecutor
 				else
 				{
 					PCGEditorModule->GetNodeVisualLogsMutable().Log(
-						*InContext->Stack,
+						*InContext->GetStack(),
 						ELogVerbosity::Error,
 						FText::Format(
 							NSLOCTEXT("PCGGraphCompiler", "InvalidLinkageInvalidGridSizes", "Could not read data across grid levels - origin grid size {0} must be greater than destination grid size {1}. Graph default grid size may need increasing."),

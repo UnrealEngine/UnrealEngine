@@ -19,7 +19,7 @@ void PCGUtils::FExtraCapture::ResetCapturedMessages()
 
 void PCGUtils::FExtraCapture::Update(const PCGUtils::FScopedCall& InScopedCall)
 {
-	if (!InScopedCall.Context || !InScopedCall.Context->Stack)
+	if (!InScopedCall.Context || !InScopedCall.Context->GetStack())
 	{
 		return;
 	}

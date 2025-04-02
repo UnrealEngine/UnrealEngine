@@ -90,7 +90,8 @@ UPCGBasePointData* FPCGContext::NewPointData_AnyThread(FPCGContext* Context)
 
 FPCGTaskId FPCGContext::GetGraphExecutionTaskId() const
 {
-	return ensure(Stack) ? Stack->GetGraphExecutionTaskId() : InvalidPCGTaskId;
+	const FPCGStack* StackPtr = GetStack();
+	return ensure(StackPtr) ? StackPtr->GetGraphExecutionTaskId() : InvalidPCGTaskId;
 }
 
 FString FPCGContext::GetTaskName() const
@@ -489,7 +490,8 @@ void FPCGContext::LogVisual(ELogVerbosity::Type InVerbosity, const FText& InMess
 {
 	if (IPCGEditorModule* PCGEditorModule = IPCGEditorModule::Get())
 	{
-		FPCGStack StackWithNode = Stack ? FPCGStack(*Stack) : FPCGStack();
+		const FPCGStack* StackPtr = GetStack();
+		FPCGStack StackWithNode = StackPtr ? FPCGStack(*StackPtr) : FPCGStack();
 		StackWithNode.PushFrame(Node);
 		PCGEditorModule->GetNodeVisualLogsMutable().Log(StackWithNode, InVerbosity, InMessage);
 	}
@@ -499,7 +501,8 @@ bool FPCGContext::HasVisualLogs() const
 {
 	if (IPCGEditorModule* PCGEditorModule = IPCGEditorModule::Get())
 	{
-		FPCGStack StackWithNode = Stack ? FPCGStack(*Stack) : FPCGStack();
+		const FPCGStack* StackPtr = GetStack();
+		FPCGStack StackWithNode = StackPtr ? FPCGStack(*StackPtr) : FPCGStack();
 		StackWithNode.PushFrame(Node);
 		return PCGEditorModule->GetNodeVisualLogs().HasLogs(StackWithNode);
 	}

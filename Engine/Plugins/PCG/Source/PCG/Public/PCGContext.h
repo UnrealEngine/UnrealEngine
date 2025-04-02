@@ -118,7 +118,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	EPCGExecutionPhase CurrentPhase = EPCGExecutionPhase::NotExecuted;
 	TArray<TPair<FPCGDataCollection, FPCGDataCollection>> CachedInputToOutputInternalResults;
 
-	/** The current call stack. */
+	/** Get the current call stack. */
+	const FPCGStack* GetStack() const { return StackHandle.GetStack(); }
+
+	UE_DEPRECATED(5.6, "Access the stack via GetStack()")
 	const FPCGStack* Stack = nullptr;
 
 	bool CanExecuteOnlyOnMainThread() const { return bOverrideSettingsOnMainThread; } 
@@ -313,6 +316,9 @@ private:
 
 	// Graph Executor that scheduled the task
 	FPCGGraphExecutor* GraphExecutor = nullptr;
+
+	/** Handle for the current call stack. */
+	FPCGStackHandle StackHandle;
 
 #if WITH_EDITOR
 	friend class PCGUtils::FExtraCapture;

@@ -94,6 +94,7 @@ struct FPCGGraphTask
 #endif
 
 	const FPCGStack* GetStack() const;
+	FPCGStackHandle GetStackHandle() const;
 	FPCGTaskId GetGraphExecutionTaskId() const;
 	bool CanExecuteOnlyOnMainThread() const;
 

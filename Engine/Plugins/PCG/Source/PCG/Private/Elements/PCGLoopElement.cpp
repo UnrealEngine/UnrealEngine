@@ -277,7 +277,8 @@ bool FPCGLoopElement::ExecuteInternal(FPCGContext* InContext) const
 			}
 
 			// Prepare the invocation stack - which is the stack up to this node, and then this node, then a loop index
-			FPCGStack InvocationStack = ensure(Context->Stack) ? *Context->Stack : FPCGStack();
+			const FPCGStack* Stack = Context->GetStack();
+			FPCGStack InvocationStack = ensure(Stack) ? *Stack : FPCGStack();
 
 			TArray<FPCGStackFrame>& StackFrames = InvocationStack.GetStackFramesMutable();
 			StackFrames.Reserve(StackFrames.Num() + 2);

@@ -167,7 +167,7 @@ bool FPCGPrintElement::ExecuteInternal(FPCGContext* Context) const
 			}
 
 			// Add the stack hash to include the loop indices
-			HashKey32 = HashCombine(HashKey32, GetTypeHash(Context->Stack));
+			HashKey32 = HashCombine(HashKey32, GetTypeHash(Context->GetStack()));
 
 			check(SourceComponent);
 			UPCGManagedDebugStringMessageKey* ManagedMessageKey = FPCGContext::NewObject_AnyThread<UPCGManagedDebugStringMessageKey>(Context, SourceComponent);

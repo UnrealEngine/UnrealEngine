@@ -17,6 +17,7 @@ class UPCGComponent;
 class UPCGGraph;
 struct FPCGContext;
 struct FPCGStack;
+struct FPCGStackContext;
 
 namespace PCGLog
 {
@@ -606,6 +607,22 @@ struct FPCGScheduleGenericParams
 
 	// When false, generic element can be executed outside of the game thread.
 	bool bCanExecuteOnlyOnMainThread = true;
+};
+
+/** A handle to a call stack which holds onto the stack memory. */
+struct PCG_API FPCGStackHandle
+{
+	FPCGStackHandle() = default;
+	FPCGStackHandle(TSharedPtr<const FPCGStackContext> InStackContext, int32 InStackIndex);
+
+	bool IsValid() const;
+
+	const FPCGStack* GetStack() const;
+
+private:
+	TSharedPtr<const FPCGStackContext> StackContext;
+
+	int32 StackIndex = INDEX_NONE;
 };
 
 // Enable to debug if some PCG Elements are creating some data that should be pre-created by the graph PreGraph element

@@ -73,13 +73,13 @@ bool FPCGGetSubgraphDepthElement::ExecuteInternal(FPCGContext* Context) const
 	bool bRecursive = Settings->Mode == EPCGSubgraphDepthMode::RecursiveDepth;
 	const UPCGGraph* TargetGraph = nullptr;
 
-	if (!ensure(Context->Stack))
+	const FPCGStack* Stack = Context->GetStack();
+	if (!ensure(Stack))
 	{
 		PCGE_LOG(Error, LogOnly, LOCTEXT("ContextHasNoExecutionStack", "The execution context is malformed and has no call stack."));
 		return true;
 	}
 
-	const FPCGStack* Stack = Context->Stack;
 	const TArray<FPCGStackFrame>& StackFrames = Stack->GetStackFrames();
 
 	// Find target graph first

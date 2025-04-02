@@ -738,9 +738,9 @@ bool FPCGSubgraphElement::ExecuteInternal(FPCGContext* InContext) const
 	bool bIsRecursive = false;
 	if (Subgraph)
 	{
-		if (Context->Stack)
+		if (const FPCGStack* Stack = Context->GetStack())
 		{
-			bIsRecursive = (bIsDynamic && Context->Stack->HasObject(Subgraph)) || Subgraph->Contains(Context->Stack->GetGraphForCurrentFrame());
+			bIsRecursive = (bIsDynamic && Stack->HasObject(Subgraph)) || Subgraph->Contains(Stack->GetGraphForCurrentFrame());
 		}
 		else if(Context->ExecutionSource.Get())
 		{
@@ -774,7 +774,8 @@ bool FPCGSubgraphElement::ExecuteInternal(FPCGContext* InContext) const
 				}
 
 				// Prepare the invocation stack - which is the stack up to this node, and then this node and the 'not-a-loop index' which we use to differentiate dynamic vs static subgraphs
-				FPCGStack InvocationStack = ensure(Context->Stack) ? *Context->Stack : FPCGStack();
+				const FPCGStack* Stack = Context->GetStack();
+				FPCGStack InvocationStack = ensure(Stack) ? *Stack : FPCGStack();
 				InvocationStack.GetStackFramesMutable().Emplace(Context->Node);
 				InvocationStack.GetStackFramesMutable().Emplace(INDEX_NONE); // not a loop index
 

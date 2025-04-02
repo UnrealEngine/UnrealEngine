@@ -283,3 +283,19 @@ namespace PCGQualityHelpers
 		return SelectedPinLabel;
 	}
 }
+
+FPCGStackHandle::FPCGStackHandle(TSharedPtr<const FPCGStackContext> InStackContext, int32 InStackIndex)
+	: StackContext(InStackContext)
+	, StackIndex(InStackIndex)
+{
+}
+
+bool FPCGStackHandle::IsValid() const
+{
+	return StackContext && StackIndex >= 0 && StackIndex < StackContext->GetNumStacks();
+}
+
+const FPCGStack* FPCGStackHandle::GetStack() const
+{
+	return IsValid() ? StackContext->GetStack(StackIndex) : nullptr;
+}

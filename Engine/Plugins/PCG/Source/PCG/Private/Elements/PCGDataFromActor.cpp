@@ -660,13 +660,13 @@ void FPCGDataFromActorElement::GatherWaitTasks(AActor* FoundActor, FPCGContext* 
 			const FPCGTaskId GenerateTask = Component->GenerateLocalGetTaskId(EPCGComponentGenerationTrigger::GenerateOnDemand, /*bForce=*/false);
 			if (GenerateTask != InvalidPCGTaskId)
 			{
-				PCGGraphExecutionLogging::LogGraphScheduleDependency(Component, Context->Stack);
+				PCGGraphExecutionLogging::LogGraphScheduleDependency(Component, Context->GetStack());
 
 				OutWaitTasks.Add(GenerateTask);
 			}
 			else
 			{
-				PCGGraphExecutionLogging::LogGraphScheduleDependencyFailed(Component, Context->Stack);
+				PCGGraphExecutionLogging::LogGraphScheduleDependencyFailed(Component, Context->GetStack());
 			}
 		}
 	}

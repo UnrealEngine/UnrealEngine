@@ -87,7 +87,8 @@ bool FPCGInputOutputElement::SupportsGPUResidentData(FPCGContext* InContext) con
 	check(InContext);
 
 	const UPCGGraphInputOutputSettings* Settings = InContext->GetOriginalSettings<UPCGGraphInputOutputSettings>();
-	if (!Settings || !ensure(InContext->Stack))
+	const FPCGStack* Stack = InContext->GetStack();
+	if (!Settings || !ensure(Stack))
 	{
 		return false;
 	}
@@ -99,7 +100,7 @@ bool FPCGInputOutputElement::SupportsGPUResidentData(FPCGContext* InContext) con
 	else
 	{
 		// The output node of subgraphs can return GPU data proxies, but the top graph output must read back.
-		return !InContext->Stack->IsCurrentFrameInRootGraph();
+		return !Stack->IsCurrentFrameInRootGraph();
 	}
 }
 

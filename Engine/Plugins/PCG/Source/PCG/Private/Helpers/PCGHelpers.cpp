@@ -606,9 +606,9 @@ namespace PCGHelpers
 		{
 			GetGeneratedActorsFolderPath(InTargetActor, OutFolderPath);
 		}
-		else if (AttachOptions == EPCGAttachOptions::InGraphFolder && InContext && InContext->Stack && InContext->Stack->GetRootGraph())
+		else if (AttachOptions == EPCGAttachOptions::InGraphFolder && InContext && InContext->GetStack() && InContext->GetStack()->GetRootGraph())
 		{
-			OutFolderPath = InContext->Stack->GetRootGraph()->GetName() + "_Generated";
+			OutFolderPath = InContext->GetStack()->GetRootGraph()->GetName() + "_Generated";
 		}
 		else // Generated folder
 		{

@@ -45,13 +45,12 @@ bool FPCGGetLoopIndexElement::ExecuteInternal(FPCGContext* Context) const
 	const UPCGGetLoopIndexSettings* Settings = Context->GetInputSettings<UPCGGetLoopIndexSettings>();
 	check(Settings);
 
-	if (!ensure(Context->Stack))
+	const FPCGStack* Stack = Context->GetStack();
+	if (!ensure(Stack))
 	{
 		PCGE_LOG(Error, LogOnly, LOCTEXT("ContextHasNoExecutionStack", "The execution context is malformed and has no call stack."));
 		return true;
 	}
-
-	const FPCGStack* Stack = Context->Stack;
 
 	int LoopIndex = INDEX_NONE;
 

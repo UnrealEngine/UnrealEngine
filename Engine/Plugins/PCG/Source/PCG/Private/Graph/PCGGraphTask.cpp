@@ -18,6 +18,11 @@ const FPCGStack* FPCGGraphTask::GetStack() const
 	return (StackContext && StackIndex != INDEX_NONE) ? StackContext->GetStack(StackIndex) : nullptr;
 }
 
+FPCGStackHandle FPCGGraphTask::GetStackHandle() const
+{
+	return FPCGStackHandle(StackContext, StackIndex);
+}
+
 FPCGTaskId FPCGGraphTask::GetGraphExecutionTaskId() const
 {
 	return StackContext ? StackContext->GetGraphExecutionTaskId() : InvalidPCGTaskId;

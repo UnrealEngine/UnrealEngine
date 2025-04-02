@@ -430,8 +430,11 @@ bool FPCGCreateTargetActorElement::ExecuteInternal(FPCGContext* Context) const
 		{
 			ResourceCrc = Context->DependenciesCrc;
 
-			const FPCGCrc StackCRC = Context->Stack->GetCrc();
-			ResourceCrc.Combine(StackCRC);
+			if (const FPCGStack* Stack = Context->GetStack())
+			{
+				const FPCGCrc StackCRC = Stack->GetCrc();
+				ResourceCrc.Combine(StackCRC);
+			}
 
 			const FPCGCrc AdditionalCRC = PCGCreateTargetActor::GetAdditionalDependenciesCrc(SpawnDefaultActorParams, TargetActor);
 			ResourceCrc.Combine(AdditionalCRC);

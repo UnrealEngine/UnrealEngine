@@ -27,7 +27,8 @@
 
 FPCGComputeGraphContext::~FPCGComputeGraphContext()
 {
-	TWeakObjectPtr<const UPCGGraph> GraphWeak = Stack ? Stack->GetNearestNonInlinedGraphForCurrentFrame() : nullptr;
+	const FPCGStack* StackPtr = GetStack();
+	TWeakObjectPtr<const UPCGGraph> GraphWeak = StackPtr ? StackPtr->GetNearestNonInlinedGraphForCurrentFrame() : nullptr;
 
 	// Can be here on a worker thread, after unpinning the context in one of the async tasks.
 	// Will execute immediately if on game thread, otherwise on next game thread frame.
@@ -119,13 +120,14 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 
 		const IPCGGraphExecutionSource* Source = InContext->ExecutionSource.Get();
 		const UPCGGraph* TopGraph = Source ? Source->GetExecutionState().GetGraph() : nullptr;
-		if (!ensure(TopGraph))
+		const FPCGStack* StackPtr = Context->GetStack();
+		if (!ensure(TopGraph) || !ensure(StackPtr))
 		{
 			return true;
 		}
 
 		// Higen is always disabled within dynamic subgraphs - will retrieve Uninitialized tasks (which are always cooked).
-		const UPCGGraph* DynamicSubgraph = InContext->Stack ? InContext->Stack->GetNearestDynamicSubgraphForCurrentFrame() : nullptr;
+		const UPCGGraph* DynamicSubgraph = StackPtr ? StackPtr->GetNearestDynamicSubgraphForCurrentFrame() : nullptr;
 
 		if (TopGraph->IsHierarchicalGenerationEnabled() && !DynamicSubgraph)
 		{
@@ -185,7 +187,8 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 			Context->DataBinding->InitializeTables(Context);
 		});
 
-		const UPCGGraph* Graph = Context->Stack ? Context->Stack->GetNearestNonInlinedGraphForCurrentFrame() : nullptr;
+		const FPCGStack* StackPtr = Context->GetStack();
+		const UPCGGraph* Graph = StackPtr ? StackPtr->GetNearestNonInlinedGraphForCurrentFrame() : nullptr;
 		const UPCGGraph::FComputeGraphInstanceKey Key = { Context->GenerationGridSize, ComputeGraphIndex };
 
 		if (!ensure(Graph))
@@ -561,8 +564,8 @@ void FPCGComputeGraphElement::PostExecuteInternal(FPCGContext* InContext) const
 {
 	check(InContext);
 	FPCGComputeGraphContext* Context = static_cast<FPCGComputeGraphContext*>(InContext);
-
-	if (!Context->DataBinding)
+	const FPCGStack* Stack = Context->GetStack();
+	if (!Context->DataBinding || !ensure(Stack))
 	{
 		return;
 	}
@@ -574,9 +577,9 @@ void FPCGComputeGraphElement::PostExecuteInternal(FPCGContext* InContext) const
 		{
 			const UPCGNode* Node = NodePtr.Get();
 			IPCGGraphExecutionSource* ExecutionSource = Context->ExecutionSource.Get();
-			if (ExecutionSource && Context->Stack && Node)
+			if (ExecutionSource && Stack && Node)
 			{
-				ExecutionSource->GetExecutionState().GetInspection().NotifyNodeExecuted(Node, Context->Stack, /*InTimer=*/nullptr, /*bUsedCache*/false);
+				ExecutionSource->GetExecutionState().GetInspection().NotifyNodeExecuted(Node, Stack, /*InTimer=*/nullptr, /*bUsedCache*/false);
 			}
 		}
 	}
@@ -715,7 +718,7 @@ bool FPCGComputeGraphElement::StoreDataForInspection(FPCGComputeGraphContext* In
 		const UPCGNode* Node = Cast<UPCGNode>(SettingsAndData.Key->GetOuter());
 
 		// TODO: Input data not yet supported.
-		InContext->ExecutionSource->GetExecutionState().GetInspection().StoreInspectionData(InContext->Stack, Node, /*InTimer=*/nullptr, /*InInputData=*/{}, SettingsAndData.Get<1>(), /*bUsedCache*/false);
+		InContext->ExecutionSource->GetExecutionState().GetInspection().StoreInspectionData(InContext->GetStack(), Node, /*InTimer=*/nullptr, /*InInputData=*/{}, SettingsAndData.Get<1>(), /*bUsedCache*/false);
 	}
 
 	InContext->DataBinding->DataToInspect.Empty();
@@ -725,7 +728,7 @@ bool FPCGComputeGraphElement::StoreDataForInspection(FPCGComputeGraphContext* In
 
 void FPCGComputeGraphElement::LogCompilationMessages(FPCGComputeGraphContext* InContext) const
 {
-	if (InContext->ExecutionSource.IsValid() && InContext->Stack)
+	if (InContext->ExecutionSource.IsValid() && InContext->GetStack())
 	{
 		using FNodeAndCompileMessages = const TPair<TObjectKey<const UPCGNode>, TArray<FComputeKernelCompileMessage>>;
 		for (FNodeAndCompileMessages& NodeAndCompileMessages : InContext->ComputeGraph->KernelToCompileMessages)
@@ -755,7 +758,7 @@ void FPCGComputeGraphElement::LogCompilationMessages(FPCGComputeGraphContext* In
 				{
 					if (IPCGEditorModule* PCGEditorModule = IPCGEditorModule::Get())
 					{
-						FPCGStack StackWithNode = *InContext->Stack;
+						FPCGStack StackWithNode = *InContext->GetStack();
 						StackWithNode.PushFrame(NodeAndCompileMessages.Get<0>().ResolveObjectPtr());
 
 						FText LogText;
