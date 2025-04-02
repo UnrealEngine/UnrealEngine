@@ -660,7 +660,8 @@ USkeletalMesh* FMetaHumanCharacterSkelMeshUtils::CreateArchetypeSkelMeshFromDNA(
 	if (FFileHelper::LoadFileToArray(DNADataAsBuffer, *DNAPath))
 	{
 		FString ArchetypeAssetName = GetTransientArchetypeMeshAssetName(InImportDNAType);
-		if (OutArchetypeDnaReader = ReadDNAFromBuffer(&DNADataAsBuffer, EDNADataLayer::All))
+		OutArchetypeDnaReader = ReadDNAFromBuffer(&DNADataAsBuffer, EDNADataLayer::All);
+		if (OutArchetypeDnaReader)
 		{
 			SkelMeshAsset = GetSkeletalMeshAssetFromDNA(OutArchetypeDnaReader, TEXT("/Engine/Transient"), ArchetypeAssetName, InImportDNAType);
 		}
