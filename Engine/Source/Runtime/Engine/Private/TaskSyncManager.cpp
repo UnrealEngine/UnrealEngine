@@ -426,6 +426,8 @@ FName FActiveSyncPoint::DiagnosticContext(bool bDetailed)
 
 bool FActiveSyncPoint::DispatchManually()
 {
+	UE::TScopeLock WorkScope(WorkLock);
+
 	if (CanDispatchManually())
 	{
 		ensure(FrameStatus == ESyncPointStatus::DispatchWaitingForTrigger || FrameStatus == ESyncPointStatus::DispatchWaitingForWork);
