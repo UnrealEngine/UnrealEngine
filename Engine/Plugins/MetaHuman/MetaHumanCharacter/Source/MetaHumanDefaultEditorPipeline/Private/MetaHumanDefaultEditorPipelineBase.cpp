@@ -85,6 +85,12 @@ namespace UE::MetaHuman::Private
 }
 
 
+UMetaHumanDefaultEditorPipelineBase::UMetaHumanDefaultEditorPipelineBase()
+{
+	Specification = CreateDefaultSubobject<UMetaHumanCharacterEditorPipelineSpecification>("Specification");
+	Specification->BuildInputStruct = FMetaHumanBuildInputBase::StaticStruct();
+}
+
 void UMetaHumanDefaultEditorPipelineBase::PostEditChangeProperty(struct FPropertyChangedEvent& InPropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(InPropertyChangedEvent);
@@ -121,6 +127,15 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(
 		// Runtime pipeline must inherit from UMetaHumanDefaultPipelineBase
 		OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed);
 		return;
+	}
+
+	FMetaHumanBuildInputBase Input;
+	{
+		const FMetaHumanBuildInputBase* InputPtr = BuildInput.GetPtr<FMetaHumanBuildInputBase>();
+		if (InputPtr)
+		{
+			Input = *InputPtr;
+		}
 	}
 
 	TMap<FName, FMetaHumanParameterValue> ConstantParameters;
@@ -184,9 +199,20 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(
 				UMetaHumanCharacter* Character = CastChecked<UMetaHumanCharacter>(PrincipalAsset);
 
 				UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterEditorSubsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
-
 				FMetaHumanCharacterGeneratedAssets GeneratedAssets;
-				if (MetaHumanCharacterEditorSubsystem->TryGenerateCharacterAssets(Character, CharacterPalette, GeneratedAssets))
+
+				if (Quality == EMetaHumanCharacterPaletteBuildQuality::Preview
+					&& Input.EditorPreviewCharacter == Item.GetItemKey())
+				{
+					FMetaHumanCharacterPreviewAssets PreviewAssets;
+					if (MetaHumanCharacterEditorSubsystem->TryGetCharacterPreviewAssets(Character, PreviewAssets))
+					{
+						FMetaHumanCharacterPartOutput& OutputStruct = PartOutput.InitializeAs<FMetaHumanCharacterPartOutput>();
+						OutputStruct.GeneratedAssets.FaceMesh = PreviewAssets.FaceMesh;
+						OutputStruct.GeneratedAssets.BodyMesh = PreviewAssets.BodyMesh;
+					}
+				}
+				else if (MetaHumanCharacterEditorSubsystem->TryGenerateCharacterAssets(Character, CharacterPalette, GeneratedAssets))
 				{
 					check(GeneratedAssets.FaceMesh);
 					check(GeneratedAssets.BodyMesh);
@@ -249,24 +275,23 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(
 						CollectCommonDependencies(GeneratedAssets, CharacterPalette);
 					}
 
-					FMetaHumanCharacterPartOutput& OutputStruct = PartOutput.InitializeAs<FMetaHumanCharacterPartOutput>();
-
-					OutputStruct.GeneratedAssets = GeneratedAssets;
-				}
-
-				// Downsize any textures if specified in the pipeline
-				if (!MaxTextureResolutions.Face.IsEmpty())
-				{
-					for (const TPair<EFaceTextureType, EMetaHumanBuildTextureResolution>& TargetResolutionPair : MaxTextureResolutions.Face)
+					// Downsize any textures if specified in the pipeline
+					if (!MaxTextureResolutions.Face.IsEmpty())
 					{
-						EFaceTextureType TextureType = TargetResolutionPair.Key;
-						EMetaHumanBuildTextureResolution TargetResolution = TargetResolutionPair.Value;
-
-						if (const TObjectPtr<UTexture2D>* FoundTexture = GeneratedAssets.SynthesizedFaceTextures.Find(TextureType))
+						for (const TPair<EFaceTextureType, EMetaHumanBuildTextureResolution>& TargetResolutionPair : MaxTextureResolutions.Face)
 						{
-							FMetaHumanCharacterEditorBuild::DownsizeTexture(*FoundTexture, static_cast<int32>(TargetResolution), TargetPlatform);
+							EFaceTextureType TextureType = TargetResolutionPair.Key;
+							EMetaHumanBuildTextureResolution TargetResolution = TargetResolutionPair.Value;
+
+							if (const TObjectPtr<UTexture2D>* FoundTexture = GeneratedAssets.SynthesizedFaceTextures.Find(TextureType))
+							{
+								FMetaHumanCharacterEditorBuild::DownsizeTexture(*FoundTexture, static_cast<int32>(TargetResolution), TargetPlatform);
+							}
 						}
 					}
+
+					FMetaHumanCharacterPartOutput& OutputStruct = PartOutput.InitializeAs<FMetaHumanCharacterPartOutput>();
+					OutputStruct.GeneratedAssets = GeneratedAssets;
 				}
 			}
 			else if (USkeletalMesh* Mesh = Cast<USkeletalMesh>(PrincipalAsset))
@@ -655,8 +680,7 @@ TSharedRef<FMetaHumanCharacterPaletteItem> UMetaHumanDefaultEditorPipelineBase::
 
 TNotNull<const UMetaHumanCharacterEditorPipelineSpecification*> UMetaHumanDefaultEditorPipelineBase::GetSpecification() const
 {
-	// TODO: Return a spec that includes build input for character editor meshes?
-	return GetDefault<UMetaHumanCharacterEditorPipelineSpecification>();
+	return Specification;
 }
 
 TSubclassOf<AActor> UMetaHumanDefaultEditorPipelineBase::GetEditorActorClass() const

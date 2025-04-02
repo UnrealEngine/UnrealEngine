@@ -10,6 +10,7 @@
 #include "MetaHumanCharacterEditorMode.h"
 #include "MetaHumanCharacterEditorUILayer.h"
 #include "MetaHumanCharacterEditorCommands.h"
+#include "MetaHumanCharacterEditorPipelineSpecification.h"
 #include "MetaHumanCharacterEditorSubsystem.h"
 #include "MetaHumanCharacterEditorActorInterface.h"
 #include "MetaHumanCharacterEnvironmentLightRig.h"
@@ -1103,10 +1104,27 @@ void FMetaHumanCharacterEditorToolkit::RefreshPreview()
 		return;
 	}
 
+	FInstancedStruct BuildInput;
+	{
+		const TObjectPtr<UScriptStruct> BuildInputStruct = MetaHumanCharacter->GetInternalCollection()->GetEditorPipeline()->GetSpecification()->BuildInputStruct;
+		if (BuildInputStruct
+			&& BuildInputStruct->IsChildOf(FMetaHumanBuildInputBase::StaticStruct()))
+		{
+			// Initialize to the struct that the pipeline is expecting.
+			//
+			// Any properties defined in sub-structs of FMetaHumanBuildInputBase will be left as
+			// their default values.
+			BuildInput.InitializeAs(BuildInputStruct);
+
+			FMetaHumanBuildInputBase& TypedBuildInput = BuildInput.GetMutable<FMetaHumanBuildInputBase>();
+			TypedBuildInput.EditorPreviewCharacter = MetaHumanCharacter->GetInternalCollectionKey();
+		}
+	}
+
 	MetaHumanCharacter->GetInternalCollection()->GetEditorPipeline()->BuildCollection(
 		MetaHumanCharacter->GetMutableInternalCollection(),
 		TArray<FMetaHumanPaletteItemPath>(),
-		FInstancedStruct(),
+		BuildInput,
 		EMetaHumanCharacterPaletteBuildQuality::Preview,
 		GetTargetPlatformManagerRef().GetRunningTargetPlatform(),
 		UMetaHumanCollectionEditorPipeline::FOnBuildComplete());

@@ -135,6 +135,24 @@ struct FMetaHumanCharacterEditorData
 	FOnStudioLightRotationChanged EnvironmentLightRotationChangedDelegate;
 };
 
+/** 
+ * The set of assets needed for the preview build.
+ * 
+ * Importantly, these assets belong to the editor subsystem and must not be modified by the preview 
+ * build.
+ */
+USTRUCT()
+struct FMetaHumanCharacterPreviewAssets
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TObjectPtr<USkeletalMesh> FaceMesh;
+
+	UPROPERTY()
+	TObjectPtr<USkeletalMesh> BodyMesh;
+};
+
 USTRUCT()
 struct FImportFromIdentityParams
 {
@@ -380,6 +398,17 @@ public:
 		TNotNull<const UMetaHumanCharacter*> InCharacter,
 		UObject* InOuterForGeneratedAssets,
 		struct FMetaHumanCharacterGeneratedAssets& OutGeneratedAssets);
+
+	/** 
+	 * Fetches editor-owned assets needed for the preview build, such as the meshes being actively
+	 * edited by the Character asset editor.
+	 * 
+	 * These assets are still owned by the editor and must NOT be modified by callers of this 
+	 * function.
+	 */
+	[[nodiscard]] bool TryGetCharacterPreviewAssets(
+		TNotNull<const UMetaHumanCharacter*> InCharacter,
+		FMetaHumanCharacterPreviewAssets& OutPreviewAssets);
 
 	/**
 	 * Checks if MetaHuman character is ready for building. If the character cannot be built,

@@ -8,6 +8,26 @@
 
 class UMetaHumanCollectionPipeline;
 
+/** 
+ * The Build Input struct that will be set by the Character editor for builds initiated from there.
+ * 
+ * If your pipeline has a custom Build Input struct, have it inherit from this one for 
+ * compatibility with the Character editor.
+ */
+USTRUCT(BlueprintType)
+struct FMetaHumanBuildInputBase
+{
+	GENERATED_BODY()
+
+	/**
+	 * The Character being edited by this Character editor.
+	 * 
+	 * Pipelines should use the preview assets for this Character when building.
+	 */
+	UPROPERTY()
+	FMetaHumanPaletteItemKey EditorPreviewCharacter;
+};
+
 /**
  * The editor-only component of a UMetaHumanCollectionPipeline.
  */

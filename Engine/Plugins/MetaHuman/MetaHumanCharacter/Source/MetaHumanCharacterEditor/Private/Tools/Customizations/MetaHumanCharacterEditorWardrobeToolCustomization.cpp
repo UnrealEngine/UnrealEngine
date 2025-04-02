@@ -496,10 +496,28 @@ protected:
 			}
 		}
 
+		FInstancedStruct BuildInput;
+		if (const UMetaHumanCharacter* MetaHumanCharacter = Collection->GetTypedOuter<UMetaHumanCharacter>())
+		{
+			const TObjectPtr<UScriptStruct> BuildInputStruct = MetaHumanCharacter->GetInternalCollection()->GetEditorPipeline()->GetSpecification()->BuildInputStruct;
+			if (BuildInputStruct
+				&& BuildInputStruct->IsChildOf(FMetaHumanBuildInputBase::StaticStruct()))
+			{
+				// Initialize to the struct that the pipeline is expecting.
+				//
+				// Any properties defined in sub-structs of FMetaHumanBuildInputBase will be left as
+				// their default values.
+				BuildInput.InitializeAs(BuildInputStruct);
+
+				FMetaHumanBuildInputBase& TypedBuildInput = BuildInput.GetMutable<FMetaHumanBuildInputBase>();
+				TypedBuildInput.EditorPreviewCharacter = MetaHumanCharacter->GetInternalCollectionKey();
+			}
+		}
+
 		Collection->GetEditorPipeline()->BuildCollection(
 			Collection,
 			TArray<FMetaHumanPaletteItemPath>(),
-			FInstancedStruct(),
+			BuildInput,
 			EMetaHumanCharacterPaletteBuildQuality::Preview,
 			GetTargetPlatformManagerRef().GetRunningTargetPlatform(),
 			UMetaHumanCollectionEditorPipeline::FOnBuildComplete());

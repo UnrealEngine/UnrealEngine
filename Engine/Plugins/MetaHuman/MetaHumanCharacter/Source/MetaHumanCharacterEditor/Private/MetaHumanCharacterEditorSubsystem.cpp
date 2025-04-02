@@ -922,6 +922,24 @@ bool UMetaHumanCharacterEditorSubsystem::TryGenerateCharacterAssets(
 	return true;
 }
 
+bool UMetaHumanCharacterEditorSubsystem::TryGetCharacterPreviewAssets(
+	TNotNull<const UMetaHumanCharacter*> InCharacter,
+	FMetaHumanCharacterPreviewAssets& OutPreviewAssets)
+{
+	TSharedRef<FMetaHumanCharacterEditorData>* CharacterDataPtr = CharacterDataMap.Find(InCharacter);
+	if (!CharacterDataPtr)
+	{
+		return false;
+	}
+
+	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = *CharacterDataPtr;
+
+	OutPreviewAssets.FaceMesh = CharacterData->FaceMesh;
+	OutPreviewAssets.BodyMesh = CharacterData->BodyMesh;
+
+	return true;
+}
+
 bool UMetaHumanCharacterEditorSubsystem::CanBuildMetaHuman(TNotNull<const UMetaHumanCharacter*> InCharacter, FText& OutErrorMessage)
 {
 	OutErrorMessage = FText::GetEmpty();

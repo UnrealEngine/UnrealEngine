@@ -17,6 +17,7 @@
 
 class AActor;
 class ITargetPlatform;
+class UMetaHumanCharacterEditorPipelineSpecification;
 class UMetaHumanCharacterInstance;
 
 USTRUCT()
@@ -224,6 +225,8 @@ class METAHUMANDEFAULTEDITORPIPELINE_API UMetaHumanDefaultEditorPipelineBase : p
 	GENERATED_BODY()
 
 public:
+	UMetaHumanDefaultEditorPipelineBase();
+
 	//~Begin UObject interface
 	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& InPropertyChangedEvent) override;
 	//~End UObject interface
@@ -308,6 +311,9 @@ protected:
 	 * If not supported references to the asset are going to be nulled in unpacked assets
 	 */
 	virtual bool IsAssetSupported(UObject* InObject) const;
+
+	UPROPERTY()
+	TObjectPtr<UMetaHumanCharacterEditorPipelineSpecification> Specification;
 
 private:
 
