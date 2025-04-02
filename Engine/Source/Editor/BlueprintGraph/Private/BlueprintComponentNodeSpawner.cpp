@@ -113,12 +113,6 @@ UBlueprintComponentNodeSpawner* UBlueprintComponentNodeSpawner::Create(const FCo
 		return NodeSpawner;
 	}
 
-	if (!FKismetEditorUtilities::IsClassABlueprintSpawnableComponent(ComponentClass))
-	{
-		// loaded class that is marked as abstract or not spawnable, don't create an entry:
-		return nullptr;
-	}
-
 	if (ComponentClass->ClassWithin && ComponentClass->ClassWithin != UObject::StaticClass())
 	{
 		// we can't support 'Within' markup on components at this time (core needs to be aware of non-CDO archetypes
@@ -239,18 +233,22 @@ UEdGraphNode* UBlueprintComponentNodeSpawner::Invoke(UEdGraph* ParentGraph, FBin
 			NewNode->TemplateType = Class;
 		}
 
-		UBlueprint* Blueprint = NewNode->GetBlueprint();
+		UActorComponent* ComponentTemplate = nullptr;
+		if (FKismetEditorUtilities::IsClassABlueprintSpawnableComponent(Class))
+		{
+			UBlueprint* Blueprint = NewNode->GetBlueprint();
 
-		FName DesiredComponentName = NewNode->MakeNewComponentTemplateName(Blueprint->GeneratedClass, Class);
-		UActorComponent* ComponentTemplate = NewObject<UActorComponent>(Blueprint->GeneratedClass, Class, DesiredComponentName, RF_ArchetypeObject | RF_Public | RF_Transactional);
+			FName DesiredComponentName = NewNode->MakeNewComponentTemplateName(Blueprint->GeneratedClass, Class);
+			ComponentTemplate = NewObject<UActorComponent>(Blueprint->GeneratedClass, Class, DesiredComponentName, RF_ArchetypeObject | RF_Public | RF_Transactional);
 
-		Blueprint->ComponentTemplates.Add(ComponentTemplate);
+			Blueprint->ComponentTemplates.Add(ComponentTemplate);
+		}
 
 		// set the name of the template as the default for the TemplateName param
 		UEdGraphPin* TemplateNamePin = NewNode->GetTemplateNamePinChecked();
 		if (TemplateNamePin != nullptr)
 		{
-			TemplateNamePin->DefaultValue = ComponentTemplate->GetName();
+			TemplateNamePin->DefaultValue = ComponentTemplate ? ComponentTemplate->GetName() : TEXT("");
 		}
 		NewNode->ReconstructNode();
 	}

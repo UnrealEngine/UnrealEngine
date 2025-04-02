@@ -5895,10 +5895,16 @@ void UEdGraphSchema_K2::DroppedAssetsOnGraph(const TArray<FAssetData>& Assets, c
 				const FScopedTransaction Transaction(LOCTEXT("CreateAddComponentFromAsset", "Add Component From Asset"), UEdGraphSchemaImpl::ShouldActuallyTransact());
 
 				FComponentTypeEntry ComponentType = { FString(), FString(), DestinationComponentType.GetGCPtr() };
-
-				IBlueprintNodeBinder::FBindingSet Bindings;
-				Bindings.Add(Asset);
-				UBlueprintComponentNodeSpawner::Create(ComponentType)->Invoke(Graph, Bindings, GraphPosition);
+				if (const UBlueprintComponentNodeSpawner* Spawner = UBlueprintComponentNodeSpawner::Create(ComponentType))
+				{
+					IBlueprintNodeBinder::FBindingSet Bindings;
+					Bindings.Add(Asset);
+					Spawner->Invoke(Graph, Bindings, GraphPosition);
+				}
+				else
+				{
+					UE_LOG(LogBlueprint, Warning, TEXT("Component Node could not be created for dropped Asset '%s'."), *Asset->GetName());
+				}
 			}
 		}
 	}

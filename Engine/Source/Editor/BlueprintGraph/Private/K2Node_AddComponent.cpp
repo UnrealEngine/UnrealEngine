@@ -574,7 +574,7 @@ void UK2Node_AddComponent::MakeNewComponentTemplate()
 		// Determine the type of the component needed
 		UClass* ComponentClass = Cast<UClass>(ReturnPin->PinType.PinSubCategoryObject.Get());
 
-		if (ComponentClass)
+		if (ComponentClass && FKismetEditorUtilities::IsClassABlueprintSpawnableComponent(ComponentClass))
 		{
 			ensure(nullptr != Cast<UBlueprintGeneratedClass>(Blueprint->GeneratedClass));
 
@@ -611,7 +611,6 @@ void UK2Node_AddComponent::MakeNewComponentTemplate()
 		else
 		{
 			// Clear the template connection; can't resolve the type of the component to create
-			ensure(false);
 			TemplateNamePin->DefaultValue = TEXT("");
 		}
 	}
