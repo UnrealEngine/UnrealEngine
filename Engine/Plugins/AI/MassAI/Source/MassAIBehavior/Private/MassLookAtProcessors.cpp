@@ -631,7 +631,7 @@ void UMassLookAtTargetGridProcessor::Execute(FMassEntityManager& EntityManager, 
 		UMassLookAtSubsystem& LookAtSubsystem = Context.GetMutableSubsystemChecked<UMassLookAtSubsystem>();
 		const TConstArrayView<FTransformFragment> LocationList = Context.GetFragmentView<FTransformFragment>();
 		const TArrayView<FMassLookAtTargetFragment> CellLocationList = Context.GetMutableFragmentView<FMassLookAtTargetFragment>();
-		TArray<TTuple<const FMassEntityHandle, FMassLookAtTargetFragment&, const FBox&>> AllUpdates;
+		TArray<TTuple<const FMassEntityHandle, FMassLookAtTargetFragment&, const FBox>> AllUpdates;
 
 		for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 		{
