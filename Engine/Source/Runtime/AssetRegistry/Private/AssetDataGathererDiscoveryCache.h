@@ -113,6 +113,7 @@ public:
 	FString LastError;
 	FFileJournalId JournalIdOnDisk = FileJournalIdInvalid;
 	FFileJournalEntryHandle NextJournalEntryOnDisk = FileJournalEntryHandleInvalid;
+	uint64 JournalMaximumSize = 0;
 	bool bJournalAvailable = false;
 };
 FArchive& operator<<(FArchive& Ar, FCachedVolumeInfo& Data);

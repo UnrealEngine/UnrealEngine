@@ -1080,6 +1080,20 @@ bool IPlatformFile::FileJournalIsAvailable(const TCHAR* VolumeOrPath, ELogVerbos
 	return false;
 }
 
+uint64 IPlatformFile::FileJournalGetMaximumSize(const TCHAR* VolumeOrPath, ELogVerbosity::Type* OutErrorLevel,
+	FString* OutError) const
+{
+	if (OutErrorLevel)
+	{
+		*OutErrorLevel = ELogVerbosity::Display;
+	}
+	if (OutError)
+	{
+		*OutError = UE::PlatformFileJournal::Private::PlatformNotAvailableMessage;
+	}
+	return 0;
+}
+
 EFileJournalResult IPlatformFile::FileJournalGetLatestEntry(const TCHAR* VolumeOrPath,
 	FFileJournalId& OutJournalId, FFileJournalEntryHandle& OutEntryHandle, FString* OutError)
 {

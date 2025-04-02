@@ -643,6 +643,14 @@ public:
 		ELogVerbosity::Type* OutErrorLevel = nullptr, FString* OutError = nullptr);
 
 	/**
+	* Return the maximum size of the FileJournal for the specified VolumeName, if available, zero otherwise. Optionally returns
+	* a user-displayable string for why the journal is not available and a severity level for the reason. VolumeName 
+	* may be a VolumeName as returned by FileJournalGetVolumeName or any path to a file or directory on the Volume.
+	*/
+	CORE_API virtual uint64 FileJournalGetMaximumSize(const TCHAR* VolumeOrPath = nullptr,
+		ELogVerbosity::Type* OutErrorLevel = nullptr, FString* OutError = nullptr) const;
+
+	/**
 	 * Report the current end of the journal for the given volume, to be used as the StartingJournalEntry
 	 * in FileJournalGetModifiedDirectories. If !FileJournalIsAvaiable for the given volume, sets OutEntryHandle
 	 * to FileJournalEntryHandleInvalid. Returns EFileJournalResult::Success if successful, otherwise an error code

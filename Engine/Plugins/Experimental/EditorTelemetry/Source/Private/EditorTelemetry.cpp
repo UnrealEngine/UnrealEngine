@@ -1036,7 +1036,7 @@ void FEditorTelemetry::StartSession()
 				{ TEXT("InitialSearchCompleted"), Data.bInitialSearchCompleted },
 			});
 		});
-		Router.OnTelemetry<FFileJournalTelemetry>([this](const FFileJournalTelemetry& Data){
+		Router.OnTelemetry<FFileJournalErrorTelemetry>([this](const FFileJournalErrorTelemetry& Data){
 			FStudioTelemetry::Get().RecordEvent(TEXT("Editor.AssetRegistry.FileJournalError"),
 			{
 				{ TEXT("SchemaVersion"), 1 },
@@ -1044,6 +1044,14 @@ void FEditorTelemetry::StartSession()
 				{ TEXT("ErrorString"), Data.ErrorString },
 			});
 		});
+		Router.OnTelemetry<FFileJournalWrappedTelemetry>([this](const FFileJournalWrappedTelemetry& Data) {
+			FStudioTelemetry::Get().RecordEvent(TEXT("Editor.AssetRegistry.FileJournalWrapped"),
+				{
+					{ TEXT("SchemaVersion"), 1 },
+					{ TEXT("VolumeName"), Data.VolumeName},
+					{ TEXT("JournalMaximumSize"), Data.JournalMaximumSize},
+				});
+			});
 	}
 
 	{

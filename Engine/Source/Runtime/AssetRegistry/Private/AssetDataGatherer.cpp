@@ -199,6 +199,15 @@ void FGatherSettings::Initialize()
 		|| !GIsEditor;
 	bGatherCacheReadEnabled = !bNoAssetRegistryCache && !bNoAssetRegistryCacheRead;
 	bGatherCacheWriteEnabled = !bNoAssetRegistryCache && !bNoAssetRegistryCacheWrite;
+
+	if (IsInGameThread())
+	{
+		// Ensure the TelemetryRouter is initialized from the game thread. It may need to load modules upon first access, so we 
+		// fetch the singleton here to allow the module loading to remain an implementation detail. 
+		// Modules can only be loaded from the game thread so we ensure we only attempt this during initialization on the game thread.
+		static_cast<void>(FTelemetryRouter::Get());
+	}
+
 	bool bPlatformSupportsDiscoveryCacheInvalidation = FPlatformFileManager::Get().GetPlatformFile().FileJournalIsAvailable();
 
 	bool bSkipInvalidate = FParse::Param(FCommandLine::Get(), TEXT("AssetRegistryCacheSkipInvalidate"));
@@ -2189,7 +2198,7 @@ void FAssetDataDiscovery::TickInternal(bool bTickAll)
 
 							UE_LOG(LogAssetRegistry, Warning, TEXT("Failed to FileJournalIterateDirectory, failing to cache this directory due to:\n  %s"), *OutError);
 
-							UE::Telemetry::AssetRegistry::FFileJournalTelemetry Telemetry;
+							UE::Telemetry::AssetRegistry::FFileJournalErrorTelemetry Telemetry;
 							Telemetry.Directory = Data.DirLocalAbsPath.ToString();
 							Telemetry.ErrorString = OutError;
 							FTelemetryRouter::Get().ProvideTelemetry(Telemetry);

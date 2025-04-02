@@ -158,6 +158,42 @@ bool FWindowsPlatformFile::FileJournalIsAvailable(const TCHAR* VolumeOrPath, ELo
 	}
 }
 
+uint64 FWindowsPlatformFile::FileJournalGetMaximumSize(const TCHAR* VolumeOrPath, ELogVerbosity::Type* OutErrorLevel,
+	FString* OutError) const
+{
+	using namespace UE::WindowsPlatformFileJournal::Private;
+
+	if (!VolumeOrPath)
+	{
+		return 0;
+	}
+
+	HANDLE JournalHandle;
+	TStringBuilder<16> NormalizedVolumeName;
+	EFileJournalResult Result = CreateJournalWindowsHandle(VolumeOrPath, JournalHandle, NormalizedVolumeName, OutError);
+	if (Result != EFileJournalResult::Success)
+	{
+		if (OutErrorLevel)
+		{
+			*OutErrorLevel = ELogVerbosity::Error;
+		}
+		return 0;
+	}
+	ON_SCOPE_EXIT{ ::CloseHandle(JournalHandle); };
+
+	USN_JOURNAL_DATA_V1 JournalDescriptor;
+	Result = GetJournalDescriptor(JournalHandle, *NormalizedVolumeName, JournalDescriptor, OutError);
+	if (Result != EFileJournalResult::Success)
+	{
+		if (OutErrorLevel)
+		{
+			*OutErrorLevel = ELogVerbosity::Error;
+		}
+		return 0;
+	}
+	
+	return JournalDescriptor.MaximumSize;
+}
 
 EFileJournalResult FWindowsPlatformFile::FileJournalGetLatestEntry(const TCHAR* VolumeName,
 	FFileJournalId& OutJournalId, FFileJournalEntryHandle& OutEntryHandle, FString* OutError)
@@ -521,7 +557,7 @@ EFileJournalResult FWindowsPlatformFile::FileJournalReadModified(const TCHAR* Vo
 						*OutError = FString::Printf(TEXT("NTFS Journal has wrapped for volume '%s'; the number of files written to this volume exceeded the buffer size of the journal and some entries were dropped.")
 							TEXT("\r\nIf this happens frequently increase the buffer size of the journal:")
 							TEXT("\r\nLaunch cmd.exe as admin and run command `fsutil usn createJournal %s m=<SizeInBytes>`")
-							TEXT("\r\nSizeInBytes defaults to 33554432 (32MB). You can see the current value via `fsutil usn queryJournal %s`, 'Maximum Size' field."),
+							TEXT("\r\n<SizeInBytes> defaults to 33554432 (32MB), Recommended <SizeInBytes> is 0x40000000 (1GB). You can see the current value via `fsutil usn queryJournal %s`, 'Maximum Size' field."),
 							VolumeName, VolumeName, VolumeName);
 					}
 					return EFileJournalResult::JournalWrapped;
@@ -794,7 +830,7 @@ EFileJournalResult GetJournalDescriptor(HANDLE JournalWindowsHandle, const TCHAR
 				// Can also create using DeviceIoControl with FSCTL_CREATE_USN_JOURNAL
 				*OutError = FString::Printf(TEXT("NTFS Journal is not active for volume '%s'. ")
 					TEXT("Launch cmd.exe as admin and run command `fsutil usn createJournal %s m=<SizeInBytes>`. ")
-					TEXT("Recommended <SizeInBytes> is 1000000000 (1GB)."),
+					TEXT("Recommended <SizeInBytes> is 0x40000000 (1GB)."),
 					VolumeName, VolumeName);
 			}
 			return EFileJournalResult::JournalNotActive;
@@ -918,6 +954,27 @@ bool FWindowsPlatformFile::FileJournalIsAvailable(const TCHAR* VolumeOrPath, ELo
 	}
 #endif
 	return IPlatformFile::FileJournalIsAvailable(VolumeOrPath, OutErrorLevel, OutError);
+}
+
+uint64 FWindowsPlatformFile::FileJournalGetMaximumSize(const TCHAR* VolumeOrPath, ELogVerbosity::Type* OutErrorLevel,
+	FString* OutError) const
+{
+	using namespace UE::WindowsPlatformFileJournal::Private;
+
+#if !WITH_EDITOR
+	if (OutErrorLevel)
+	{
+		*OutErrorLevel = ELogVerbosity::Display;
+		OutErrorLevel = nullptr;
+	}
+	if (OutError)
+	{
+		*OutError = OnlyAvailableInEditorMessage;
+		OutError = nullptr;
+	}
+#endif
+
+	return IPlatformFile::FileJournalGetMaximumSize(VolumeOrPath, OutErrorLevel, OutError);
 }
 
 EFileJournalResult  FWindowsPlatformFile::FileJournalGetLatestEntry(const TCHAR* VolumeName,

@@ -88,7 +88,7 @@ namespace UE::Telemetry::AssetRegistry
     };
 
 	// Information about a failure in our FileJournal area
-	struct FFileJournalTelemetry
+	struct FFileJournalErrorTelemetry
 	{
 		static constexpr inline FGuid TelemetryID = FGuid(0x761ebe19, 0x2f0c427e, 0xaec0f06d, 0xe116ff82);
 
@@ -97,5 +97,14 @@ namespace UE::Telemetry::AssetRegistry
 
 		// The error string returned from our lower level FileJournal calls
 		FString ErrorString;
+	};
+
+	struct FFileJournalWrappedTelemetry
+	{
+		static constexpr inline FGuid TelemetryID = FGuid(0x542713AA, 0x04724D77, 0x8F7E2319, 0xA0204815);
+
+		FString VolumeName;
+		// Size of journal that wrapped
+		uint64 JournalMaximumSize;
 	};
 }
