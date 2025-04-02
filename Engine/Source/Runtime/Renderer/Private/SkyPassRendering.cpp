@@ -125,14 +125,34 @@ bool FSkyPassMeshProcessor::Process(
 			return false;
 		}
 
-		// Mask sky pixels so we can skip them when rendering per-pixel fog
-		PassDrawRenderState.SetDepthStencilState(TStaticDepthStencilState<
-			false, CF_DepthNearOrEqual,
-			true, CF_Always, SO_Keep, SO_Keep, SO_Replace,
-			false, CF_Always, SO_Keep, SO_Keep, SO_Keep,
-			0x00, STENCIL_MOBILE_SKY_MASK>::GetRHI());
-		
-		PassDrawRenderState.SetStencilRef(STENCIL_MOBILE_SKY_MASK); 
+		if (SkyPassType == SPT_Default)
+		{
+			// Mask sky pixels so we can skip them when rendering per-pixel fog (USE_VERTEX_FOG is applying for on sky pixels).
+			PassDrawRenderState.SetDepthStencilState(TStaticDepthStencilState<
+				false, CF_DepthNearOrEqual,
+				true, CF_Always, SO_Keep, SO_Keep, SO_Replace,
+				false, CF_Always, SO_Keep, SO_Keep, SO_Keep,
+				0x00, STENCIL_MOBILE_SKY_MASK>::GetRHI());
+
+			PassDrawRenderState.SetStencilRef(STENCIL_MOBILE_SKY_MASK);
+		}
+		else if (SkyPassType == SPT_RealTimeCapture_DepthWrite)
+		{
+			// Capturing real time sky light, writing depth only.
+			PassDrawRenderState.SetDepthStencilState(TStaticDepthStencilState<
+				true, CF_DepthNearOrEqual>::GetRHI());
+		}
+		else if (SkyPassType == SPT_RealTimeCapture_DepthNop)
+		{
+
+			// Capturing real time sky light, no depth writes.
+			PassDrawRenderState.SetDepthStencilState(TStaticDepthStencilState<
+				false, CF_Always>::GetRHI());
+		}
+		else
+		{
+			check(false);
+		}
 		
 		TMobileBasePassShaderElementData<LightMapPolicyType> ShaderElementData(nullptr, false);
 		ShaderElementData.InitializeMeshMaterialData(ViewIfDynamicMeshCommand, PrimitiveSceneProxy, MeshBatch, StaticMeshId, false);

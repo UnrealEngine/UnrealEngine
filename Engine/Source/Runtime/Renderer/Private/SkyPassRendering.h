@@ -26,6 +26,14 @@ public:
 	FMeshPassProcessorRenderState PassDrawRenderState;
 	EShadingPath ShadingPath;
 
+	enum ESkyPassType
+	{
+		SPT_Default,
+		SPT_RealTimeCapture_DepthWrite,
+		SPT_RealTimeCapture_DepthNop,
+	};
+	ESkyPassType SkyPassType = SPT_Default;
+
 private:
 	bool TryAddMeshBatch(
 		const FMeshBatch& RESTRICT MeshBatch,
