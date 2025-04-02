@@ -976,6 +976,9 @@ namespace Audio
 			}
 		}
 
+		// Only after submixes have finished rendering audio, update the source state in the source manager to reflect sound-doneness, etc
+		SourceManager->UpdateSourceState();
+
 		{
 			CSV_SCOPED_TIMING_STAT(Audio, EndpointSubmixes);
 			SCOPE_CYCLE_COUNTER(STAT_AudioMixerEndpointSubmixes);

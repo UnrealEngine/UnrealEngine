@@ -3566,9 +3566,11 @@ namespace Audio
 			AUDIO_MIXER_CHECK(SourceDataOverridePlugin.IsValid());
 			LLM_SCOPE(ELLMTag::AudioMixerPlugins);
 			SourceDataOverridePlugin->OnAllSourcesProcessed();
-		}
+		}		
+	}
 
-		// Update the game thread copy of source doneness
+	void FMixerSourceManager::UpdateSourceState()
+	{
 		RenderThreadPhase = ESourceManagerRenderThreadPhase::UpdateGameThreadCopies;
 		for (int32 SourceId = 0; SourceId < NumTotalSources; ++SourceId)
 		{		
