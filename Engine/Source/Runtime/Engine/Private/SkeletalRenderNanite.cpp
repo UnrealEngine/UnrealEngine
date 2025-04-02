@@ -454,6 +454,7 @@ void FSkeletalMeshObjectNanite::ProcessUpdatedDynamicData(FRHICommandList& RHICm
 	FSkeletalMeshObjectLOD& LOD = LODs[RayTracingLODIndex];
 
 	const uint32 RevisionNumber = DynamicData->RevisionNumber;
+	bool bRecreating = DynamicData->bRecreating;
 
 	for (int32 SectionIdx = 0; SectionIdx < Sections.Num(); SectionIdx++)
 	{
@@ -492,7 +493,7 @@ void FSkeletalMeshObjectNanite::ProcessUpdatedDynamicData(FRHICommandList& RHICm
 			RevisionNumber,
 			SectionIdx,
 			RayTracingLODIndex,
-			DynamicData->bRecreating,
+			bRecreating,
 			SkinCacheEntryForRayTracing);
 	}
 }

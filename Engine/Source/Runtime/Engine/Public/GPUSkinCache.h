@@ -142,7 +142,7 @@ public:
 		uint32 RevisionNumber, 
 		int32 Section,
 		int32 LOD,
-		bool bRecreating,
+		bool& bRecreating,
 		FGPUSkinCacheEntry*& InOutEntry
 		);
 

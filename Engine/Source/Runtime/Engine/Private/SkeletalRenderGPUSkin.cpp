@@ -958,6 +958,7 @@ void FSkeletalMeshObjectGPUSkin::ProcessUpdatedDynamicData(FRHICommandList& RHIC
 
 	bool bAllowAddToSkinCache = bGPUSkinCacheEnabled;
 	bool bAllSectionsUsingSkinCache = true;
+	bool bRecreating = DynamicData->bRecreating;
 
 	for (int32 SectionIdx = 0; SectionIdx < Sections.Num(); SectionIdx++)
 	{
@@ -1032,7 +1033,7 @@ void FSkeletalMeshObjectGPUSkin::ProcessUpdatedDynamicData(FRHICommandList& RHIC
 				CurrentRevisionNumber,
 				SectionIdx,
 				LODIndex,
-				DynamicData->bRecreating,
+				bRecreating,
 				Mode == EGPUSkinCacheEntryMode::RayTracing ? SkinCacheEntryForRayTracing : SkinCacheEntry);
 
 			bAllowAddToSkinCache = bSectionUsingSkinCache;

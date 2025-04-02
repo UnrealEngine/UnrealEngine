@@ -2147,7 +2147,7 @@ bool FGPUSkinCache::ProcessEntry(
 	uint32 RevisionNumber, 
 	int32 Section,
 	int32 LODIndex,
-	bool bRecreating,
+	bool& bRecreating,
 	FGPUSkinCacheEntry*& InOutEntry
 	)
 {
