@@ -773,11 +773,10 @@ void UCookCommandlet::ConditionalCollectGarbage(uint32 TickResults, UCookOnTheFl
 		NumObjectsBeforeGC, MemStatsBeforeGC, AllocatorStatsBeforeGC,
 		NumObjectsAfterGC, MemStatsAfterGC, AllocatorStatsAfterGC, GCDurationSeconds);
 
-	if (!COTFS.IsCookWorkerMode() && !bSoft)
+	// Only check stalling in this is the director and if garbage collection was triggered by OOM.
+	bool bRunStallDetector = !COTFS.IsCookWorkerMode() && bWasDueToOOM;
+	if (bRunStallDetector)
 	{
-		// Only check stalling in the director and if it's not a SoftGC.
-		// SoftGC cannot cause OOM stalls because it keeps packages in memory that will be used dater.
-
 		bool bCookStalled = COTFS.IsStalled();
 		if (bCookStalled)
 		{
