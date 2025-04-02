@@ -17,6 +17,8 @@
 #include "BoneContainer.h"
 #include "ClothingSystemRuntimeTypes.h"
 #include "StateStream/SkinnedMeshStateStreamHandle.h"
+#include "Async/RecursiveMutex.h"
+#include "Misc/ScopeLock.h"
 
 #if WITH_EDITORONLY_DATA
 #include "Animation/MeshDeformerGeometryReadback.h"
@@ -1671,7 +1673,20 @@ public:
 	*/
 	ENGINE_API virtual bool ShouldUpdateTransform(bool bLODHasChanged) const;
 
+	class FRenderStateLockScope
+	{
+	public:
+		FRenderStateLockScope(USkinnedMeshComponent* InComponent)
+			: Lock(InComponent->RenderStateLock)
+		{}
+
+	private:
+		UE::TScopeLock<UE::FRecursiveMutex> Lock;
+	};
+
 protected:
+	friend class FRenderStateLockScope;
+	UE::FRecursiveMutex RenderStateLock;
 
 	/** Flip the editable space base buffer */
 	ENGINE_API void FlipEditableSpaceBases();

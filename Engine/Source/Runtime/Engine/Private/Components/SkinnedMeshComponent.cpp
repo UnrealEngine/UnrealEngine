@@ -1056,6 +1056,8 @@ EPreviousBoneTransformUpdateMode USkinnedMeshComponent::GetPreviousBoneTransform
 void USkinnedMeshComponent::CreateRenderState_Concurrent(FRegisterComponentContext* Context)
 {
 	LLM_SCOPE(ELLMTag::SkeletalMesh);
+	UE::TScopeLock Lock(RenderStateLock);
+
 
 #if WITH_STATE_STREAM_ACTOR
 	if (true) // This branch is here to easily toggle between statestream and not.. will be removed once we are on par
@@ -1256,6 +1258,8 @@ void USkinnedMeshComponent::CreateRenderState_Concurrent(FRegisterComponentConte
 
 void USkinnedMeshComponent::DestroyRenderState_Concurrent()
 {
+	UE::TScopeLock Lock(RenderStateLock);
+
 #if WITH_STATE_STREAM_ACTOR
 	MeshHandle = {};
 #endif
