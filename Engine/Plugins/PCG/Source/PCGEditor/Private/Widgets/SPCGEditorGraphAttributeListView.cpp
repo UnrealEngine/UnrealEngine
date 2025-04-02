@@ -143,7 +143,8 @@ TSharedRef<SWidget> SPCGListViewItemRow::GenerateWidgetForColumn(const FName& Co
 
 	if (FPCGColumnData* PCGColumnData = SharedAttributeListView->PCGColumnData.Find(ColumnId))
 	{
-		if (PCGColumnData->DataAccessor.IsValid() && PCGColumnData->DataKeys.IsValid())
+		// We have to make sure the data is still valid otherwise this will crash.
+		if (ensure(SharedAttributeListView->DataPtr.IsValid()) && PCGColumnData->DataAccessor.IsValid() && PCGColumnData->DataKeys.IsValid())
 		{
 			int32 Index = InternalItem->Index;
 			auto Callback = [&PCGColumnData, Index, &RowText, &bShouldComputeCellWidth, &bIsClickable] (auto Dummy)
@@ -628,6 +629,13 @@ void SPCGEditorGraphAttributeListView::Tick(const FGeometry& AllottedGeometry, c
 	}
 }
 
+void SPCGEditorGraphAttributeListView::RequestRefresh()
+{
+	bNeedsRefresh = true;
+	// When we ask for refresh, we should also release the hold on the visualized data
+	DataPtr.Reset();
+}
+
 TSharedRef<SHeaderRow> SPCGEditorGraphAttributeListView::CreateHeaderRowWidget() const
 {
 	return SNew(SHeaderRow);
@@ -848,7 +856,7 @@ void SPCGEditorGraphAttributeListView::RefreshAttributeList()
 		{
 			// Poll next tick.
 			bNeedsRefresh = true;
-			DataPtr = DataToVisualize;
+			DataPtr.Reset(DataToVisualize);
 			return;
 		}
 
@@ -878,7 +886,7 @@ void SPCGEditorGraphAttributeListView::RefreshAttributeList()
 		FocusOnDataCallback.Reset();
 	}
 
-	DataPtr = DataToVisualize;
+	DataPtr.Reset(DataToVisualize);
 
 	ListView->SetItemsSource(&ListViewItems);
 	ListView->RequestListRefresh();

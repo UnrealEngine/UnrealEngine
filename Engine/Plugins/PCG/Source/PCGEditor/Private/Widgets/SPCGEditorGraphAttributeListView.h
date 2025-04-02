@@ -148,7 +148,7 @@ public:
 
 	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 
-	void RequestRefresh() { bNeedsRefresh = true; }
+	void RequestRefresh();
 
 	UPCGEditorGraphNodeBase* GetNodeBeingInspected() const;
 	void SetNodeBeingInspected(UPCGEditorGraphNodeBase* InNode);
@@ -317,8 +317,12 @@ private:
 
 	TSharedPtr<FPCGListViewUpdater> CurrentUpdateTask = nullptr;
 
-	/** Used to ensure data collapsed for inspection is kept alive. */
-	TWeakObjectPtr<const UPCGData> DataPtr = nullptr;
+	/** In some cases, like when inspecting temporary collapsed point data, there is no owner of the data.
+	* As a temporary solution, since the ALV needs the data for visualization and double-click functionality,
+	* it can store a strong reference to the data to keep it alive during inspection. 
+	* @todo_pcg: Replace this with AddReferencedObjects
+	*/
+	TStrongObjectPtr<const UPCGData> DataPtr = nullptr;
 
 	/** Handles for any resources the data needs to load before visualization. */
 	TArray<TSharedPtr<FStreamableHandle>> LoadHandles;

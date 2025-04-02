@@ -3182,10 +3182,7 @@ void FPCGEditor::OnMapChanged(UWorld* InWorld, EMapChangeType InMapChangedType)
 {
 	if (InMapChangedType != EMapChangeType::SaveMap)
 	{
-		if (DebugObjectTreeWidget.IsValid())
-		{
-			DebugObjectTreeWidget->RequestRefresh();
-		}
+		RefreshViewsOnLevelChange();
 
 		// Subsystem has been torn down and rebuilt.
 		if (GEditor)
@@ -3212,6 +3209,22 @@ void FPCGEditor::OnLevelActorDeleted(AActor* InActor)
 	if (DebugObjectTreeWidget.IsValid())
 	{
 		DebugObjectTreeWidget->RequestRefresh();
+	}
+}
+
+void FPCGEditor::RefreshViewsOnLevelChange()
+{
+	if (DebugObjectTreeWidget.IsValid())
+	{
+		DebugObjectTreeWidget->RequestRefresh();
+	}
+
+	for (TSharedPtr<SPCGEditorGraphAttributeListView>& AttributeWidget : AttributesWidgets)
+	{
+		if (AttributeWidget.IsValid())
+		{
+			AttributeWidget->RequestRefresh();
+		}
 	}
 }
 

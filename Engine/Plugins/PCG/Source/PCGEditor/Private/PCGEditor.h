@@ -405,6 +405,8 @@ private:
 	void OnEndPIE(bool bIsSimulating);
 	void OnLevelActorDeleted(AActor* InActor);
 
+	void RefreshViewsOnLevelChange();
+
 	TSharedRef<SDockTab> SpawnTab_GraphEditor(const FSpawnTabArgs& Args);
 	TSharedRef<SDockTab> SpawnTab_PropertyDetails(const FSpawnTabArgs& Args, int PropertyDetailsIndex);
 	TSharedRef<SDockTab> SpawnTab_Palette(const FSpawnTabArgs& Args);
