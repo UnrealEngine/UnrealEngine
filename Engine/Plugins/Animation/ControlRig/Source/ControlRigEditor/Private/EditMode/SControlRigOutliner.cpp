@@ -27,6 +27,8 @@
 #include "Rigs/RigHierarchyController.h"
 #include "ControlRigObjectBinding.h"
 #include "ModularRig.h"
+#include "MovieScene.h"
+#include "MovieSceneNameableTrack.h"
 #include "Settings/ControlRigSettings.h"
 #include "Widgets/Layout/SSpacer.h"
 #include "Widgets/Images/SImage.h"
@@ -74,10 +76,11 @@ FText FMultiRigData::GetName() const
 	if (UControlRig* ControlRigPtr = WeakControlRig.Get())
 	{
 		FString ControlRigName = ControlRigPtr->GetName();
-		if (ControlRigPtr->IsAdditive())
+		if (UMovieSceneNameableTrack* Track = Cast<UMovieSceneNameableTrack>(ControlRigPtr->GetOuter()))
 		{
-			return FText::Format(LOCTEXT("ControlTitle", "{0} (layered)"), FText::AsCultureInvariant(ControlRigName));
+			ControlRigName = Track->GetDisplayName().ToString();
 		}
+		
 		return FText::Format(LOCTEXT("ControlTitle", "{0}"), FText::AsCultureInvariant(ControlRigName));
 	}
 	
@@ -1157,6 +1160,41 @@ void SMultiRigHierarchyTreeView::RefreshTreeView()
 
 	// rebuild elements
 	static FMultiRigData EmptyParentData(nullptr, FRigElementKey());
+
+	FControlRigEditMode* EditMode = Delegates.GetEditMode();
+	const TWeakPtr<ISequencer>& WeakSequencer = EditMode->GetWeakSequencer();
+	
+	TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin();
+
+	auto GetAscestorName = [Sequencer](UObject* Object, FString& InOutName)
+	{
+		if (Sequencer && Object)
+		{
+			FGuid Id = Sequencer->FindCachedObjectId(*Object, Sequencer->GetFocusedTemplateID());
+			if (UMovieScene* MovieScene = Sequencer->GetFocusedMovieSceneSequence()->GetMovieScene())
+			{
+				const FString* Name = nullptr;
+				if (FMovieSceneSpawnable* Spawnable = MovieScene->FindSpawnable(Id))
+				{
+					Name = &Spawnable->GetName();
+				}
+				else if (FMovieScenePossessable* Possesable = MovieScene->FindPossessable(Id))
+				{
+					Name = &Possesable->GetName();
+				}
+				else if (FMovieSceneBinding* Binding = MovieScene->FindBinding(Id))
+				{
+					Name = &Binding->GetName();
+				}
+
+				if (Name && !Name->IsEmpty())
+				{
+					InOutName = *Name;
+				}
+			}
+		}
+	};
+	
 	for (const TWeakObjectPtr<UControlRig>& ControlRigPtr : ControlRigs)
 	{
 		if (UControlRig* ControlRig  = ControlRigPtr.Get())
@@ -1172,14 +1210,22 @@ void SMultiRigHierarchyTreeView::RefreshTreeView()
 						if (!Component->HasAnyFlags(RF_DefaultSubObject))
 						{
 							FMultiRigData Data;
-							Data.SetItemName(FMultiRigData::EMultiRigDataType_Component, *Component->GetName());
+
+							FString ComponentName = Component->GetName();
+							GetAscestorName(Component, ComponentName);
+							
+							Data.SetItemName(FMultiRigData::EMultiRigDataType_Component, *ComponentName);
 							DataHierarchy.Add(Data);
 						}
 					}
 					else if (AActor* Actor = Cast<AActor>(ParentObject))
 					{
 						FMultiRigData Data;
-						Data.SetItemName(FMultiRigData::EMultiRigDataType_Actor, *Actor->GetActorLabel());
+
+						FString ActorName = Actor->GetActorLabel();
+						GetAscestorName(Actor, ActorName);
+	
+						Data.SetItemName(FMultiRigData::EMultiRigDataType_Actor, *ActorName);
 						DataHierarchy.Add(Data);
 					}
 					ParentObject = ParentObject->GetOuter();
@@ -1209,7 +1255,7 @@ void SMultiRigHierarchyTreeView::RefreshTreeView()
 						{
 							FMultiRigData ParentData;
 							ParentData.WeakControlRig = ControlRig;
-							if (Module->ParentModuleName.IsNone())
+							if (Settings.bFlattenModules || Module->ParentModuleName.IsNone())
 							{
 								ParentData = CRData;
 							}
@@ -1515,6 +1561,7 @@ const FRigTreeDisplaySettings& SSearchableMultiRigHierarchyTreeView::GetDisplayS
 	}
 	Settings.FilterText = FilterText;
 	Settings.bArrangeByModules = UControlRigEditorSettings::Get()->bArrangeByModules;
+	Settings.bFlattenModules = UControlRigEditorSettings::Get()->bFlattenModules;
 	Settings.bFocusOnSelection = UControlRigEditorSettings::Get()->bFocusOnSelection;
 	Settings.NameDisplayMode = UControlRigEditorSettings::Get()->ElementNameDisplayMode;
 	return Settings;
@@ -1530,6 +1577,7 @@ TSharedRef<SWidget> SSearchableMultiRigHierarchyTreeView::OnGetOptionsMenu()
 		const FControlRigHierarchyCommands& Actions = FControlRigHierarchyCommands::Get();
 		const FControlRigEditModeCommands& EditModeActions = FControlRigEditModeCommands::Get();
 		MenuBuilder.AddMenuEntry(Actions.ArrangeByModules);
+		MenuBuilder.AddMenuEntry(Actions.FlattenModules);
 
 		MenuBuilder.AddWidget(
 			SNew(SVerticalBox)
@@ -1569,6 +1617,12 @@ void SSearchableMultiRigHierarchyTreeView::BindCommands()
 		FExecuteAction::CreateSP(this, &SSearchableMultiRigHierarchyTreeView::ToggleArrangeByModules),
 		FCanExecuteAction(),
 		FIsActionChecked::CreateSP(this, &SSearchableMultiRigHierarchyTreeView::IsArrangedByModules));
+		
+	CommandList->MapAction(
+		Commands.FlattenModules,
+		FExecuteAction::CreateSP(this, &SSearchableMultiRigHierarchyTreeView::ToggleFlattenModules),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateSP(this, &SSearchableMultiRigHierarchyTreeView::IsShowingFlatModules));
 
 	CommandList->MapAction(
 		Commands.FocusOnSelection,
@@ -1598,6 +1652,24 @@ void SSearchableMultiRigHierarchyTreeView::ToggleArrangeByModules()
 	EditorSettings->bArrangeByModules = !EditorSettings->bArrangeByModules;
 
 	if (FProperty* Property = UControlRigEditorSettings::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UControlRigEditorSettings, bArrangeByModules)))
+	{
+		FPropertyChangedEvent PropertyChangedEvent(Property, EPropertyChangeType::ValueSet);
+		EditorSettings->PostEditChangeProperty(PropertyChangedEvent);
+	}
+	TreeView->RequestTreeViewRefresh();
+}
+
+bool SSearchableMultiRigHierarchyTreeView::IsShowingFlatModules() const
+{
+	return UControlRigEditorSettings::Get()->bFlattenModules;
+}
+
+void SSearchableMultiRigHierarchyTreeView::ToggleFlattenModules()
+{
+	UControlRigEditorSettings* EditorSettings = UControlRigEditorSettings::Get();
+	EditorSettings->bFlattenModules = !EditorSettings->bFlattenModules;
+
+	if (FProperty* Property = UControlRigEditorSettings::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UControlRigEditorSettings, bFlattenModules)))
 	{
 		FPropertyChangedEvent PropertyChangedEvent(Property, EPropertyChangeType::ValueSet);
 		EditorSettings->PostEditChangeProperty(PropertyChangedEvent);
@@ -1686,6 +1758,7 @@ void SControlRigOutliner::Construct(const FArguments& InArgs, FControlRigEditMod
 	DisplaySettings.bFlattenHierarchyOnFilter = true;
 	DisplaySettings.bShowConnectors = false;
 	DisplaySettings.bArrangeByModules = true;
+	DisplaySettings.bFlattenModules = false;
 	DisplaySettings.bFocusOnSelection = true;
 	DisplaySettings.NameDisplayMode = EElementNameDisplayMode::AssetDefault;
 
@@ -1705,6 +1778,11 @@ void SControlRigOutliner::Construct(const FArguments& InArgs, FControlRigEditMod
 			]
 		];
 	SetEditMode(InEditMode);
+
+	if (TSharedPtr<ISequencer> Sequencer = InEditMode.GetWeakSequencer().Pin())
+	{
+		Sequencer->OnMovieSceneDataChanged().AddSP(this, &SControlRigOutliner::OnSequencerTreeViewChanged);
+	}
 }
 
 void SControlRigOutliner::OnObjectsReplaced(const TMap<UObject*, UObject*>& OldToNewInstanceMap)
@@ -1723,6 +1801,19 @@ void SControlRigOutliner::OnObjectsReplaced(const TMap<UObject*, UObject*>& OldT
 		}
 	}
 	if (bNewControlRig)
+	{
+		HierarchyTreeView->GetTreeView()->RequestTreeViewRefresh();
+	}
+}
+
+void SControlRigOutliner::OnSequencerTreeViewChanged(EMovieSceneDataChangeType MovieSceneDataChange)
+{
+	if (MovieSceneDataChange == EMovieSceneDataChangeType::MovieSceneStructureItemAdded ||
+		MovieSceneDataChange == EMovieSceneDataChangeType::MovieSceneStructureItemRemoved ||
+		MovieSceneDataChange == EMovieSceneDataChangeType::MovieSceneStructureItemsChanged ||
+		MovieSceneDataChange == EMovieSceneDataChangeType::RefreshAllImmediately ||
+		MovieSceneDataChange == EMovieSceneDataChangeType::RefreshTree
+		)
 	{
 		HierarchyTreeView->GetTreeView()->RequestTreeViewRefresh();
 	}
@@ -1811,7 +1902,6 @@ void SControlRigOutliner::HandleSelectionChanged(TSharedPtr<FMultiRigTreeElement
 	{
 		if (!Data.IsControlElement())
 		{
-				
 			TArray<FRigElementKey>& Keys = SelectedRigAndKeys.FindOrAdd(Data.WeakControlRig.Get());
 			const FRigTreeDisplaySettings& Settings = HierarchyTreeView->GetDisplaySettings();
 			if (Settings.FilterText.IsEmpty() || !Settings.bFlattenHierarchyOnFilter)
@@ -1838,6 +1928,10 @@ void SControlRigOutliner::HandleSelectionChanged(TSharedPtr<FMultiRigTreeElement
 					if (Data.GetHierarchy()->GetModuleName(ControlElement->GetKey()) == Data.GetItemName())
 					{
 						Keys.AddUnique(ControlElement->GetKey());
+
+						FMultiRigData ChildData(Data.WeakControlRig.Get(), ControlElement->GetKey());
+						TSharedPtr<FMultiRigTreeElement> ChildElement = HierarchyTreeView->GetTreeView()->FindElement(ChildData);
+						AddToSelection.AddUnique(ChildElement);
 					}
 					return true;
 				});
@@ -1848,6 +1942,10 @@ void SControlRigOutliner::HandleSelectionChanged(TSharedPtr<FMultiRigTreeElement
 				for (const FRigElementKey ControlKey : Data.GetHierarchy()->GetControlKeys())
 				{
 					Keys.AddUnique(ControlKey);
+
+					FMultiRigData ChildData(Data.WeakControlRig.Get(), ControlKey);
+					TSharedPtr<FMultiRigTreeElement> ChildElement = HierarchyTreeView->GetTreeView()->FindElement(ChildData);
+					AddToSelection.AddUnique(ChildElement);
 				}
 			}
 		}

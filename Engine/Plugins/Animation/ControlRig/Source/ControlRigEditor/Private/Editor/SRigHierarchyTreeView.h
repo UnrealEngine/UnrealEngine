@@ -31,6 +31,7 @@ struct CONTROLRIGEDITOR_API FRigTreeDisplaySettings
 		bShowComponents = false;
 		bShowIconColors = true;
 		bArrangeByModules = false;
+		bFlattenModules = false;
 	}
 	
 	FText FilterText;
@@ -73,6 +74,9 @@ struct CONTROLRIGEDITOR_API FRigTreeDisplaySettings
 
 	/** Whether or not to arrange the controls into modules (only for modular rigs) */
 	bool bArrangeByModules;
+
+	/** Whether or not to arrange the modules in a flat list (only for modular rigs) */
+	bool bFlattenModules;
 
 	/** Whether or not to expand and focus the selection when this changes */
 	bool bFocusOnSelection;
