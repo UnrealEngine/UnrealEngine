@@ -36,6 +36,7 @@ interface TrackedChange {
 
 interface TrackChangeResults {
     originalCL: TrackedCL,
+    swarmURL?: string,
     changes: any
 }
 
@@ -58,7 +59,7 @@ export async function trackChange(robo: RoboMerge, logger: ContextualLogger, ini
     })()
 
     const graph = robo.graph.graph
-    let data: TrackChangeResults = {originalCL: initialCL, changes: {}}
+    let data: TrackChangeResults = {originalCL: initialCL, swarmURL: PerforceContext.getServerContext(robo.roboMergeLogger).swarmURL, changes: {}}
 
     const getStreamFromPath = (path: string) => {
         const match = path.match(/\/\/[^\/]*\/[^\/]*/)
@@ -281,7 +282,8 @@ export async function trackChange(robo: RoboMerge, logger: ContextualLogger, ini
         }
 
         if (includeInResults) {
-            data.changes[`${clToConsider.cl}`] = {streamDisplayName, mergeMethod: changeToConsider.mergeMethod, sourceCL: changeToConsider.sourceCL?.cl}
+            const swarmLink = p4.swarmURL ? `${p4.swarmURL}/changes/${clToConsider.cl}` : undefined
+            data.changes[`${clToConsider.cl}`] = {streamDisplayName, swarmLink, mergeMethod: changeToConsider.mergeMethod, sourceCL: changeToConsider.sourceCL?.cl}
         }
     }
 

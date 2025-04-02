@@ -91,9 +91,14 @@ async function generateChangeList(dataObj) {
 		placedChanges.add(orderedChanges[i])
 	}
 	for (const cl of orderedChanges) {
+		const changeDetails = dataObj.changes[cl.toString()]
 		html += '<tr valign="middle">'
-		html += `<td><b>${dataObj.changes[cl.toString()].streamDisplayName}</b></td>`
-		html += `<td><a href="https://p4-swarm.epicgames.net/changes/${cl}" target="_blank">CL#${cl}</a></td>`
+		html += `<td><b>${changeDetails.streamDisplayName}</b></td>`
+		if (changeDetails.swarmLink) {
+			html += `<td><a href="${changeDetails.swarmLink}" target="_blank">CL#${cl}</a></td>`
+		} else {
+			html += `<td>CL#${cl}</td>`
+		}
 		html += `${formatGitHubCommit(gitHubCommits.get(cl))}`
 		html += '</tr>'
 	}
@@ -110,16 +115,19 @@ function createGraph(changes) {
 		'node [shape=box, style=filled, fontname="sans-serif", fillcolor=moccasin];'
 	]
 	for (let change in changes) {
-		const attrs = [
-			['label', `<<b>${getStreamGraphName(changes[change].streamDisplayName)}</b><br/>${change}>`],
-			['tooltip', `"https://p4-swarm.epicgames.net/changes/${change}"`],
-			['URL', `"https://p4-swarm.epicgames.net/changes/${change}"`],
+		const changeDetails = changes[change]
+		let attrs = [
+			['label', `<<b>${getStreamGraphName(changeDetails.streamDisplayName)}</b><br/>${change}>`],
+			['tooltip', `"${changeDetails.swarmLink}"` || `"CL# ${change}"`],
 			['target', `"_blank"`],
 			['margin', `"0.5,0.1"`],
 			['fontsize', 15],
-		];
-		const attrStrs = attrs.map(([key, value]) => `${key}=${value}`);
-		lines.push(`_${change} [${attrStrs.join(', ')}];`);		
+		]
+		if (changeDetails.swarmLink) {
+			attrs.push(['URL', `"${changeDetails.swarmLink}"`])
+		}
+		const attrStrs = attrs.map(([key, value]) => `${key}=${value}`)
+		lines.push(`_${change} [${attrStrs.join(', ')}];`);	
 	}
 	for (let change in changes) {
 		if (changes[change].sourceCL in changes) {
@@ -163,6 +171,9 @@ async function buildResults(data) {
 	} else {
 		const $errorPanel = $('#error-panel');
 		$('pre', $errorPanel).html('No results found.')
+		if (data.data.swarmURL) {
+			$('.swarmURL').html(`<a href="${data.data.swarmURL}/changes/${data.originalCL.cl}" target="_blank">CL# ${data.originalCL.cl}</a>`)
+		}
 		$errorPanel.show();
 	}
 	receivedTrackingResults()

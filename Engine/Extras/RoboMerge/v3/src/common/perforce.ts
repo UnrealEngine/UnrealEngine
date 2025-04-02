@@ -331,6 +331,7 @@ interface ServerConfig {
 	serverAddress?: string
 	serverVersion: number
 	multiServerEnvironment: boolean
+	swarmURL?: string
 }
 
 export class ResolveResult {
@@ -522,7 +523,13 @@ export class PerforceContext {
 		let resp = output[0];
 	
 		if (resp && resp.User) {
-			const rawServerVersion = await PerforceContext._execP4(logger, null, ["-u", resp.User, "-ztag","-F","%serverVersion%","info"], { serverAddress} )
+
+			const [rawServerVersion, serversOutput, swarmOutput] = await Promise.all([
+				PerforceContext._execP4(logger, null, ["-u", resp.User, "-ztag","-F","%serverVersion%","info"], { serverAddress} ),
+				PerforceContext.execAndParse(logger, null, ["-u", resp.User, "servers"], { serverAddress }),
+				PerforceContext._execP4(logger, null, ["-u", resp.User, "-ztag", "-F", "%value%", "property", "-l", "-n", "P4.Swarm.URL"], { serverAddress })
+			])
+
 			const match = rawServerVersion.match(/.*\/(\d+\.\d+)\/.*/)
 			if (!match) {
 				throw new Error(`Unable to parse server version from ${rawServerVersion}`)
@@ -532,13 +539,12 @@ export class PerforceContext {
 				throw new Error(`Robomerge requires a minimum server version of ${MIN_SERVER_VERSION}`)
 			}
 	
-			const serversOutput = await PerforceContext.execAndParse(logger, null, ["-u", resp.User, "servers"], { serverAddress });
-
 			let serverConfig: ServerConfig = {
 				username: resp.User,
 				serverAddress,
 				serverVersion,
-				multiServerEnvironment: serversOutput.length > 1
+				multiServerEnvironment: serversOutput.length > 1,
+				swarmURL: swarmOutput.length > 0 ? swarmOutput.trim() : undefined
 			}
 			this.servers.set(serverID, serverConfig)
 
@@ -604,6 +610,10 @@ export class PerforceContext {
 
 	get multiServerEnvironment() {
 		return this._serverConfig.multiServerEnvironment
+	}
+
+	get swarmURL() {
+		return this._serverConfig.swarmURL
 	}
 
 	// get a list of all pending changes for this user

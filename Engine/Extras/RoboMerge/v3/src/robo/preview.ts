@@ -15,7 +15,7 @@ export async function getPreview(cl: number, singleBot?: string) {
 
 	let p4 = PerforceContext.getServerContext(logger)
 
-	const status = new Status(new Date(), 'preview', logger)
+	const status = new Status(new Date(), `preview:${p4.swarmURL}/changes/${cl}`, logger)
 
 	const bots: [string, string][] = []
 	for (const entry of (await p4.describe(cl, undefined, true)).entries) {

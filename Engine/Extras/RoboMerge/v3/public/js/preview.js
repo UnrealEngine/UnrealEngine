@@ -139,7 +139,6 @@ function reloadData()
 	window.location.href = url;
 }
 
-
 function doit(query)
 {
 	const clgroups = query.match(/cl=([^&]*)/);
@@ -188,6 +187,14 @@ function doit(query)
 				false)
 			);
 			$('.bots').html([...botNames].map(s => `<tt>${s.toLowerCase()}</tt>`).join(', '))
+			const swarmURL = data.version.match(/preview:(.*)/)[1]
+			const cl = swarmURL.match(/.*\/(\d+)/)[1]
+			if (swarmURL.startsWith("http")) {
+				$('.swarmURL').html(`<a href="${swarmURL}" target="_blank">CL# ${cl}</a>`)
+			}
+			else {
+				$('.swarmURL').html(`CL# ${cl}`)
+			}
 			if (data.validationWarnings && data.validationWarnings.length > 0) {
 				const $warningPanel = $('#warning-panel');
 				const warningMsg = "Warning:" + data.validationWarnings.join('\n').replace(/\t/g, '    ')
