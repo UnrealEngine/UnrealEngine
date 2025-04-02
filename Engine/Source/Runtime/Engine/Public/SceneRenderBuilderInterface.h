@@ -101,9 +101,6 @@ public:
 	// Returns a linear allocator for allocating objects that can be used safely in command functions.
 	virtual FConcurrentLinearBulkObjectAllocator& GetAllocator() = 0;
 
-	DECLARE_MULTICAST_DELEGATE_OneParam(FOnPreSceneRender, FRDGBuilder&);
-	static ENGINE_API FOnPreSceneRender& OnPreSceneRender();
-
 private:
 	friend class FSceneRenderGroupScope;
 	virtual void BeginGroup(FString&& Name, ESceneRenderGroupFlags Flags) = 0;

@@ -898,11 +898,6 @@ void FSceneRenderProcessor::Execute()
 
 				FRDGBuilder GraphBuilder(RHICmdList, RDG_EVENT_NAME("%s", FunctionInputs.FullPath), ERDGBuilderFlags::Parallel, Scene->GetShaderPlatform());
 
-				if (SceneUpdateInputs)
-				{
-					ISceneRenderBuilder::OnPreSceneRender().Broadcast(GraphBuilder);
-				}
-
 			#if WITH_MGPU
 				if (Renderer.ViewFamily.bForceCopyCrossGPU)
 				{

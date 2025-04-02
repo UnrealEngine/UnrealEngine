@@ -113,7 +113,7 @@ private:
 
 	void PresentWindow_RenderThread(FRHICommandListImmediate& RHICmdList, const FSlateDrawWindowPassInputs& DrawPassInputs, const FSlateDrawWindowPassOutputs& DrawPassOutputs);
 
-	void DrawWindows_RenderThread(FRHICommandListImmediate& RHICmdList, TConstArrayView<FSlateDrawWindowPassInputs> Windows);
+	void DrawWindows_RenderThread(FRHICommandListImmediate& RHICmdList, TConstArrayView<FSlateDrawWindowPassInputs> Windows, TConstArrayView<FRenderThreadUpdateContext> DeferredUpdates);
 
 	/** Loads all known textures from Slate styles */
 	void LoadUsedTextures();
@@ -172,9 +172,6 @@ private:
 	void FlushPendingDeletes();
 
 	TArray<FRenderThreadUpdateContext, FConcurrentLinearArrayAllocator> DeferredUpdateContexts;
-	FDelegateHandle DeferredUpdateDelegate;
-
-	void UpdateDeferredWidgets(FRDGBuilder& GraphBuilder);
 
 	bool bIsStandaloneStereoOnlyDevice = false;
 	bool bUpdateHDRDisplayInformation = false;
