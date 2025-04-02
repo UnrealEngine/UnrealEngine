@@ -190,13 +190,15 @@ public:
 	int32 								LODIndex				= INDEX_NONE;
 	bool								bRegenDepLODs			= false;
 	bool								bBuildNaniteFallback	= false;
+	Nanite::FMeshDataSectionArray		NaniteFallbackMeshSections;
 
 	FContext(
 		const FSkeletalMeshBuildParameters& InBuildParameters,
 		const FMeshDescription* InSourceMeshDescription,
 		FMeshDescription* OutFallbackMeshDescription,
 		bool bInBuildNanite,
-		bool bInBuildNaniteFallback
+		bool bInBuildNaniteFallback,
+		Nanite::FMeshDataSectionArray&& InNaniteFallbackMeshSections = {}
 	)
 		: SkeletalMesh(InBuildParameters.SkeletalMesh)
 		, MeshUtilities(&FModuleManager::Get().LoadModuleChecked<IMeshUtilities>("MeshUtilities"))
@@ -206,6 +208,7 @@ public:
 		, LODIndex(InBuildParameters.LODIndex)
 		, bRegenDepLODs(InBuildParameters.bRegenDepLODs)
 		, bBuildNaniteFallback(bInBuildNaniteFallback)
+		, NaniteFallbackMeshSections(InNaniteFallbackMeshSections)
 	{
 		if (bInBuildNanite && SkeletalMesh->IsNaniteEnabled())
 		{
@@ -277,6 +280,30 @@ public:
 			InlineReductionCacheDatas[LODIndex].SetCacheGeometryInfo(LODModel);
 		}
 
+		// For Nanite fallbacks, it's possible that all triangles of a given mesh section were simplified out. Add empty mesh
+		// sections for any unrepresented materials.
+		for (const Nanite::FMeshDataSection& FallbackSection : NaniteFallbackMeshSections)
+		{
+			if (LODModel.Sections.FindByPredicate(
+				[&FallbackSection](const FSkelMeshSection& Section)
+				{
+					return Section.MaterialIndex == FallbackSection.MaterialIndex;
+				}) == nullptr)
+			{
+				// Add an empty mesh section for this material
+				FSkelMeshSection& NewSection = LODModel.Sections.Emplace_GetRef();
+				FMemory::Memzero(NewSection);
+
+				NewSection.MaterialIndex				= FallbackSection.MaterialIndex;
+				NewSection.bDisabled 					= true;
+				NewSection.bCastShadow					= EnumHasAnyFlags(FallbackSection.Flags, Nanite::EMeshDataSectionFlags::CastShadow);
+				NewSection.bVisibleInRayTracing			= EnumHasAnyFlags(FallbackSection.Flags, Nanite::EMeshDataSectionFlags::VisibleInRayTracing);
+				NewSection.OriginalDataSectionIndex		= LODModel.Sections.Num() - 1;
+				NewSection.ChunkedParentSectionIndex	= INDEX_NONE;
+				NewSection.CorrespondClothAssetIndex	= INDEX_NONE;
+			}
+		}
+
 		// Re-Apply the user section changes, the UserSectionsData is map to original section and should match the built LODModel
 		LODModel.SyncronizeUserSectionsDataArray();
 	}
@@ -313,6 +340,8 @@ public:
 		{
 			check(FallbackMeshDescription);
 			BuildNaniteFallbackMeshDescription(SkeletalMesh, FallbackMeshData, *FallbackMeshDescription);
+
+			NaniteFallbackMeshSections = MoveTemp(FallbackMeshData.Sections);
 		}
 
 		return true;
@@ -629,6 +658,7 @@ bool FSkeletalMeshBuilder::Build(FSkeletalMeshRenderData& OutRenderData, const F
 		TRACE_CPUPROFILER_EVENT_SCOPE(FSkeletalMeshBuilder::BuildNanite);
 
 		FMeshDescription FallbackMeshDescription;
+		Nanite::FMeshDataSectionArray NaniteFallbackMeshSections;
 		{
 			SkeletalMeshBuilderPrivate::FContext NaniteContext(
 				SkeletalMeshBuildParameters,
@@ -645,6 +675,7 @@ bool FSkeletalMeshBuilder::Build(FSkeletalMeshRenderData& OutRenderData, const F
 			NaniteContext.BuildLODModel();
 
 			BuildNanite(SlowTask, NaniteContext, OutRenderData);
+			NaniteFallbackMeshSections = MoveTemp(NaniteContext.NaniteFallbackMeshSections);
 		}
 
 		SkeletalMeshBuilderPrivate::FContext Context(
@@ -652,7 +683,8 @@ bool FSkeletalMeshBuilder::Build(FSkeletalMeshRenderData& OutRenderData, const F
 			&FallbackMeshDescription,
 			nullptr /* FallbackMeshDescription */,
 			false /* bBuildNanite */,
-			false /* bBuildNaniteFallback */
+			false /* bBuildNaniteFallback */,
+			MoveTemp(NaniteFallbackMeshSections)
 		);
 
 		SlowTask.EnterProgressFrame(1.0f);

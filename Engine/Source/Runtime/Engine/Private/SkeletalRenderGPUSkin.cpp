@@ -846,6 +846,12 @@ void FSkeletalMeshObjectGPUSkin::UpdateBufferData(FRHICommandList& RHICmdList, E
 	for (int32 SectionIdx = 0; SectionIdx < Sections.Num(); SectionIdx++)
 	{
 		const FSkelMeshRenderSection& Section = Sections[SectionIdx];
+
+		if (!Section.IsValid())
+		{
+			continue;
+		}
+
 		FGPUBaseSkinVertexFactory* VertexFactory = VertexFactories[SectionIdx].Get();
 		FGPUBaseSkinVertexFactory::FShaderDataType& ShaderData = VertexFactory->GetShaderData();
 
@@ -957,7 +963,14 @@ void FSkeletalMeshObjectGPUSkin::ProcessUpdatedDynamicData(FRHICommandList& RHIC
 	{
 		const FSkelMeshRenderSection& Section = Sections[SectionIdx];
 
+		if (!Section.IsValid())
+		{
+			continue;
+		}
+
 		FGPUBaseSkinVertexFactory* VertexFactory = VertexFactoryData.VertexFactories[SectionIdx].Get();
+		check(VertexFactory != nullptr);
+
 		FGPUBaseSkinVertexFactory::FShaderDataType& ShaderData = VertexFactory->GetShaderData();
 
 		ShaderData.SetRevisionNumbers(CurrentRevisionNumber, PreviousRevisionNumber);
@@ -1155,7 +1168,7 @@ void FSkeletalMeshObjectGPUSkin::UpdateRayTracingGeometry_Internal(
 				Segment.NumPrimitives = Section.NumTriangles;
 
 				// TODO: If we are at a dropped LOD, route material index through the LODMaterialMap in the LODInfo struct.
-				Segment.bEnabled = !MeshObject->IsMaterialHidden(LODIndex, Section.MaterialIndex) && !Section.bDisabled && Section.bVisibleInRayTracing;
+				Segment.bEnabled = !MeshObject->IsMaterialHidden(LODIndex, Section.MaterialIndex) && Section.IsValid() && Section.bVisibleInRayTracing;
 				Initializer.Segments.Add(Segment);
 			}
 
@@ -1672,7 +1685,7 @@ void FSkeletalMeshObjectGPUSkin::FSkeletalMeshObjectLOD::UpdateMorphVertexBuffer
 		for (int32 i = 0; i < LodData.RenderSections.Num(); ++i)
 		{
 			const FSkelMeshRenderSection& RenderSection = LodData.RenderSections[i];
-			if (!RenderSection.bRecomputeTangent)
+			if (RenderSection.NumTriangles > 0 && !RenderSection.bRecomputeTangent)
 			{
 				bAllSectionsDoGPURecomputeTangent = false;
 				break;
@@ -1845,7 +1858,7 @@ const FVertexFactory* FSkeletalMeshObjectGPUSkin::GetStaticSkinVertexFactory(int
 	}
 
 	const FGPUBaseSkinVertexFactory* VertexFactory = LOD.GPUSkinVertexFactories.VertexFactories[ChunkIdx].Get();
-	check(VertexFactory->IsReadyForStaticMeshCaching());
+	check(VertexFactory == nullptr || VertexFactory->IsReadyForStaticMeshCaching());
 	return VertexFactory;
 }
 
@@ -1889,7 +1902,8 @@ void FSkeletalMeshObjectGPUSkin::RefreshClothingTransforms(const FMatrix& InNewL
 
 		for(int32 SectionIndex = 0; SectionIndex < NumSections; ++SectionIndex)
 		{
-			if(LOD.GPUSkinVertexFactories.VertexFactories.IsValidIndex(SectionIndex))
+			if (LOD.GPUSkinVertexFactories.VertexFactories.IsValidIndex(SectionIndex) &&
+				LOD.GPUSkinVertexFactories.VertexFactories[SectionIndex].IsValid())
 			{
 				FGPUBaseSkinAPEXClothVertexFactory* ClothFactory = LOD.GPUSkinVertexFactories.VertexFactories[SectionIndex]->GetClothVertexFactory();
 
@@ -2289,7 +2303,11 @@ void FSkeletalMeshObjectGPUSkin::FVertexFactoryData::InitVertexFactories(
 
 	for (const FSkelMeshRenderSection& Section : Sections)
 	{
-		if (Section.HasClothingData() && bClothEnabled)
+		if (!Section.IsValid())
+		{
+			VertexFactories.Add(nullptr);
+		}
+		else if (Section.HasClothingData() && bClothEnabled)
 		{
 			constexpr int32 ClothLODBias = 0;
 			const uint32 NumClothWeights = Section.ClothMappingDataLODs.Num() ? Section.ClothMappingDataLODs[ClothLODBias].Num(): 0;
@@ -2308,9 +2326,12 @@ void FSkeletalMeshObjectGPUSkin::FVertexFactoryData::InitVertexFactories(
 
 void FSkeletalMeshObjectGPUSkin::FVertexFactoryData::ReleaseVertexFactories()
 {
-	for( int32 FactoryIdx=0; FactoryIdx < VertexFactories.Num(); FactoryIdx++)
+	for (auto& VertexFactory : VertexFactories)
 	{
-		VertexFactories[FactoryIdx]->ReleaseResource();
+		if (VertexFactory.IsValid())
+		{
+			VertexFactory->ReleaseResource();
+		}
 	}
 
 	if (PassthroughVertexFactory)

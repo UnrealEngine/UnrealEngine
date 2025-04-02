@@ -168,26 +168,25 @@ void VerifyAllLodSkeletalMeshModelIntegrity(USkinnedAsset* Owner)
 	for (int32 LODIndex = 0; LODIndex < SkelMeshModel->LODModels.Num(); LODIndex++)
 	{
 		FSkeletalMeshLODModel* LODModel = &(SkelMeshModel->LODModels[LODIndex]);
-		int32 SectionsVerticeNum = 0;
+		int32 SectionsVertexNum = 0;
 		int32 SectionsTriangleNum = 0;
 		for (const FSkelMeshSection& Section : LODModel->Sections)
 		{
-			SectionsVerticeNum += Section.GetNumVertices();
-			SectionsTriangleNum += Section.NumTriangles;
-			int32 LastSectionIndexBuffer = Section.BaseIndex + (Section.NumTriangles * 3);
-			if (Section.NumTriangles > 0)
+			if (Section.NumTriangles == 0)
 			{
-				//Remove 1 if we have at least one triangle
-				LastSectionIndexBuffer--;
+				continue; // don't validate index/vertex buffer for empty sections
 			}
 
+			SectionsVertexNum += Section.GetNumVertices();
+			SectionsTriangleNum += Section.NumTriangles;
+			int32 LastSectionIndexBuffer = Section.BaseIndex + (Section.NumTriangles * 3) - 1;
 			if (LODModel->IndexBuffer.IsValidIndex(LastSectionIndexBuffer))
 			{
 				uint32 FirstSectionIndexBufferValue = LODModel->IndexBuffer[Section.BaseIndex];
 				uint32 LastSectionIndexBufferValue = LODModel->IndexBuffer[LastSectionIndexBuffer];
 				if (FirstSectionIndexBufferValue < Section.BaseVertexIndex || LastSectionIndexBufferValue >= Section.BaseVertexIndex + Section.GetNumVertices())
 				{
-					UE_ASSET_LOG(LogSkeletalMesh, Error, Owner, TEXT("The source model is corrupted! Section triangle refer to a vertex not in the section. LOD %d"), LODIndex);
+					UE_ASSET_LOG(LogSkeletalMesh, Error, Owner, TEXT("The source model is corrupted! Section triangle refers to a vertex not in the section. LOD %d"), LODIndex);
 				}
 			}
 			else
@@ -196,9 +195,9 @@ void VerifyAllLodSkeletalMeshModelIntegrity(USkinnedAsset* Owner)
 			}
 		}
 
-		if (LODModel->NumVertices != SectionsVerticeNum)
+		if (LODModel->NumVertices != SectionsVertexNum)
 		{
-			UE_ASSET_LOG(LogSkeletalMesh, Error, Owner, TEXT("The source model is corrupted! Total sections vertice count is different from source model vertice count. LOD %d"), LODIndex);
+			UE_ASSET_LOG(LogSkeletalMesh, Error, Owner, TEXT("The source model is corrupted! Total sections vertex count is different from source model vertex count. LOD %d"), LODIndex);
 		}
 		if ((LODModel->IndexBuffer.Num() / 3) != SectionsTriangleNum)
 		{

@@ -116,6 +116,11 @@ struct FSkelMeshRenderSection
 		return NumVertices;
 	}
 
+	FORCEINLINE bool IsValid() const
+	{
+		return NumTriangles > 0 && !bDisabled;
+	}
+
 	ENGINE_API friend FArchive& operator<<(FArchive& Ar, FSkelMeshRenderSection& S);
 };
 
