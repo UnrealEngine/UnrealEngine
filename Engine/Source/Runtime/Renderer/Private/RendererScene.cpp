@@ -6602,7 +6602,13 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 			bScenesPrimitivesNeedStaticMeshElementUpdate = true;
 		}
 
-		bool bVariableRateShadingToggled = GVRSImageManager.GetNeedStaticMeshUpdate();
+		if (GVRSImageManager.GetNeedStaticMeshUpdate())
+		{
+			UE_CLOG(!GIsEditor, LogRenderer, Log, TEXT("Forcing update for all mesh draw commands: Variable rate shading toggled"));
+			bScenesPrimitivesNeedStaticMeshElementUpdate = true;
+
+			GVRSImageManager.SetNeedStaticMeshUpdate(false);
+		}
 
 		if (bScenesPrimitivesNeedStaticMeshElementUpdate || CachedDefaultBasePassDepthStencilAccess != DefaultBasePassDepthStencilAccess)
 		{
@@ -6611,26 +6617,6 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 
 			bScenesPrimitivesNeedStaticMeshElementUpdate = false;
 			CachedDefaultBasePassDepthStencilAccess = DefaultBasePassDepthStencilAccess;
-		}
-		else if (bVariableRateShadingToggled)
-		{
-			// If VRS was just toggled, mark all primitives using non-1x1 per-material shading rates as needing an update
-			for (FPrimitiveSceneInfo* PrimitiveSceneInfo : Primitives)
-			{
-				for (FMeshBatch& MeshBatch : PrimitiveSceneInfo->StaticMeshes)
-				{
-					if (MeshBatch.MaterialRenderProxy->GetMaterialNoFallback(FeatureLevel)->GetShadingRate() != EMaterialShadingRate::MSR_1x1)
-					{
-						PrimitivesNeedingStaticMeshUpdate[PrimitiveSceneInfo->PackedIndex] = true;
-						break;
-					}
-				}
-			}
-		}
-
-		if (bVariableRateShadingToggled)
-		{
-			GVRSImageManager.SetNeedStaticMeshUpdate(false);
 		}
 
 		for (FPrimitiveSceneInfo* PrimitiveSceneInfo : SceneInfosWithStaticDrawListUpdate)
