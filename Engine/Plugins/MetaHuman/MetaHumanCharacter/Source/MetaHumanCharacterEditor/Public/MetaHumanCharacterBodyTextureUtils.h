@@ -4,23 +4,8 @@
 
 #include "MetaHumanCharacter.h"
 
-#include "MetaHumanCharacterBodyTextureUtils.generated.h"
-
 class FMetaHumanFaceTextureSynthesizer;
 class UMaterialInstanceDynamic;
-
-UENUM()
-enum class EBodyTextureSize : uint8
-{
-	Size_1K = 0	UMETA(DisplayName="1K"),
-	Size_2K		UMETA(DisplayName="2K"),
-	Size_4K		UMETA(DisplayName="4K"),
-	Size_8K		UMETA(DisplayName="8K"),
-
-	Count UMETA(Hidden)
-};
-ENUM_RANGE_BY_COUNT(EBodyTextureSize, EBodyTextureSize::Count);
-
 
 // Helper class providing stateless static functions for managing body textures
 class FMetaHumanCharacterBodyTextureUtils
