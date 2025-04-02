@@ -33,17 +33,17 @@ private:
 
 	/** Is this collection a valid cloth collection */
 	UPROPERTY(Meta = (DataflowOutput))
-	bool bIsClothCollection;
+	bool bIsClothCollection = false;
 
 	/** Does this collection have a cloth sim mesh */
 	UPROPERTY(Meta = (DataflowOutput))
-	bool bHasClothSimMesh;
+	bool bHasClothSimMesh = false;
 
 	/** Does this collection have a cloth render mesh */
 	UPROPERTY(Meta = (DataflowOutput))
-	bool bHasClothRenderMesh;
+	bool bHasClothRenderMesh = false;
 
 	/** Does this collection have proxy deformer data */
 	UPROPERTY(Meta = (DataflowOutput))
-	bool bHasClothProxyDeformer;
+	bool bHasClothProxyDeformer = false;
 };

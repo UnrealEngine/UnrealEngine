@@ -42,7 +42,7 @@ private:
 
 	/** The procedural selection method */
 	UPROPERTY(EditAnywhere, Category = "Procedural Selection")
-	EChaosClothAssetProceduralSelectionType SelectionType;
+	EChaosClothAssetProceduralSelectionType SelectionType = EChaosClothAssetProceduralSelectionType::SelectAll;
 
 	/** Selection set to convert from when using Conversion selection type. */
 	UPROPERTY(EditAnywhere, Category = "Procedural Selection", Meta = (Dataflowinput, EditCondition = "SelectionType == EChaosClothAssetProceduralSelectionType::Conversion"))
