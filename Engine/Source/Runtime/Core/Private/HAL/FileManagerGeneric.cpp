@@ -699,7 +699,8 @@ void FArchiveFileReaderGeneric::Seek( int64 InPos )
 	{
 		TCHAR ErrorBuffer[1024];
 		SetError();
-		UE_CLOG( !IsSilent(), LogFileManager, Error, TEXT("SetFilePointer on %s Failed %lld/%lld: %lld %s"), *Filename, InPos, Size, Pos, FPlatformMisc::GetSystemErrorMessage(ErrorBuffer, 1024, 0));
+		UE_CLOG( !IsSilent(), LogFileManager, Error, TEXT("SetFilePointer on %s Failed %lld/%lld: %lld %s"),
+			*Filename, InPos, Size, Pos, FPlatformMisc::GetSystemErrorMessage(ErrorBuffer, 1024, FPlatformMisc::GetLastError()));
 	}
 
 	Pos = InPos;
@@ -830,7 +831,8 @@ bool FArchiveFileReaderGeneric::InternalPrecache( int64 PrecacheOffset, int64 Pr
 	if (Count!=ReadCount)
 	{
 		TCHAR ErrorBuffer[1024];
-		UE_CLOG( !IsSilent(), LogFileManager, Warning, TEXT( "ReadFile failed: Count=%lld ReadCount=%lld Error=%s" ), Count, ReadCount, FPlatformMisc::GetSystemErrorMessage( ErrorBuffer, 1024, 0 ) );
+		UE_CLOG( !IsSilent(), LogFileManager, Warning, TEXT( "ReadFile failed: Count=%lld ReadCount=%lld Error=%s" ),
+			Count, ReadCount, FPlatformMisc::GetSystemErrorMessage( ErrorBuffer, 1024, FPlatformMisc::GetLastError()) );
 		BufferCount = WriteOffset + Count;
 		BufferArray.SetNumUninitialized(BufferCount);
 		// The read failed, but we do not SetError or return false just because a precache read fails.
@@ -879,7 +881,8 @@ void FArchiveFileReaderGeneric::Serialize( void* V, int64 Length )
 					TCHAR ErrorBuffer[1024];
 					SetError();
 					UE_CLOG( !IsSilent(), LogFileManager, Warning, TEXT( "ReadFile failed: Count=%lld Length=%lld Error=%s for file %s" ), 
-						Count, Length, FPlatformMisc::GetSystemErrorMessage( ErrorBuffer, 1024, 0 ), *Filename );
+						Count, Length, FPlatformMisc::GetSystemErrorMessage( ErrorBuffer, 1024, FPlatformMisc::GetLastError()),
+						*Filename );
 				}
 				Pos += Length;
 				return;
@@ -1046,7 +1049,8 @@ void FArchiveFileWriterGeneric::LogWriteError(const TCHAR* Message)
 	{
 		bLoggingError = true;
 		TCHAR ErrorBuffer[1024];
-		UE_LOG(LogFileManager, Error, TEXT("%s: %s (%s)"), Message, *Filename, FPlatformMisc::GetSystemErrorMessage(ErrorBuffer, 1024, 0));
+		UE_LOG(LogFileManager, Error, TEXT("%s: %s (%s)"), Message, *Filename,
+			FPlatformMisc::GetSystemErrorMessage(ErrorBuffer, 1024, FPlatformMisc::GetLastError()));
 		bLoggingError = false;
 	}
 }
