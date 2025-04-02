@@ -254,6 +254,7 @@ protected:
 	TObjectPtr<UMLDeformerModel> Model = nullptr;
 
 	/** The skeletal mesh component we work with. This is mainly used for compatibility checks. */
+	UPROPERTY(Transient)
 	TObjectPtr<USkeletalMeshComponent> SkeletalMeshComponent = nullptr;
 
 	/** The cached current local space bone transforms for the current frame. */
