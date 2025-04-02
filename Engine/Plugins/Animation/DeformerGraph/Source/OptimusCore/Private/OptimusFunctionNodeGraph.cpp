@@ -23,7 +23,7 @@ void UOptimusFunctionNodeGraph::PostLoad()
 	if (ObjectVersion < FOptimusObjectVersion::FunctionGraphUseGuid)
 	{
 		check(!Guid.IsValid());
-		Guid = GetGuidForGraphWithoutGuid(TSoftObjectPtr(this));
+		Guid = GetGuidForGraphWithoutGuid(TSoftObjectPtr<UOptimusFunctionNodeGraph>(this));
 	}
 
 	check(Guid.IsValid());
