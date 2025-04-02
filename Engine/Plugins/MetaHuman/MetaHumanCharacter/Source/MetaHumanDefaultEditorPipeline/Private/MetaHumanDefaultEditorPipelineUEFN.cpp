@@ -2,6 +2,7 @@
 
 #include "MetaHumanDefaultEditorPipelineUEFN.h"
 #include "MetaHumanDefaultPipelineBase.h"
+#include "Subsystem/MetaHumanCharacterBuild.h"
 #include "MetaHumanCollection.h"
 #include "SubobjectDataSubsystem.h"
 #include "MetaHumanCharacterPipelineSpecification.h"
@@ -20,6 +21,7 @@
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Misc/ScopedSlowTask.h"
 #include "Animation/AnimBlueprint.h"
+#include "Engine/Texture2D.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanDefaultPipelineUEFN"
 
@@ -34,7 +36,7 @@ namespace UE::MetaHuman::Private
 		FSavePackageArgs SaveArgs;
 		SaveArgs.TopLevelFlags = RF_Standalone;
 
-		// Mark pacakge as private to minimize the public API of UEFN projects
+		// Mark package as private to minimize the public API of UEFN projects
 		Package->SetPackageFlags(PKG_NotExternallyReferenceable);
 
 		UPackage::SavePackage(Package, nullptr, *PackageFilename, SaveArgs);
@@ -88,6 +90,12 @@ void UMetaHumanDefaultEditorPipelineUEFN::UnpackCharacterPaletteAssets(UMetaHuma
 					for (const FMetaHumanGeneratedAssetMetadata& Metadata : CharacterOutputStruct.GeneratedAssets.Metadata)
 					{
 						UObject* Object = Metadata.Object;
+
+						if (UTexture2D* Texture = Cast<UTexture2D>(Object))
+						{
+							// Maximum resolution for textures in UEFN is 2048 so make sure all textures are resized before saving
+							FMetaHumanCharacterEditorBuild::DownsizeTexture(Texture, static_cast<int32>(EMetaHumanBuildTextureResolution::Res2048), RunningPlatform);
+						}
 
 						SavingPackagesTask.EnterProgressFrame(1.0f, FText::Format(LOCTEXT("SavingAsset", "Saving Asset '{0}'"), FText::FromName(GetFNameSafe(Object))));
 
