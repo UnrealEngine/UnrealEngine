@@ -109,7 +109,7 @@ UMovieSceneSection* UMovieSceneCommonAnimationTrack::AddNewAnimationOnRow(FFrame
 #endif
 	}
 
-	AddSection(*NewSection);
+	Super::AddSection(*NewSection);
 
 	return NewSection;
 }
