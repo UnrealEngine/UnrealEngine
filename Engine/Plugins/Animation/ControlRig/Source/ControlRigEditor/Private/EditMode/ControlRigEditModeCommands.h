@@ -29,6 +29,15 @@ public:
 	/** Toggles hiding all manipulators on all control rigs in the viewport */
 	TSharedPtr< FUICommandInfo > ToggleAllManipulators;
 
+	/** Toggles show controls as an overlay in the viewport */
+	TSharedPtr< FUICommandInfo > ToggleControlsAsOverlay;
+
+	/** Invert Transforms and channels to Rest Pose */
+	TSharedPtr< FUICommandInfo > InvertTransformsAndChannels;
+
+	/** Invert All Transforms and channels  to Rest Pose */
+	TSharedPtr< FUICommandInfo > InvertAllTransformsAndChannels;
+
 	/** Invert Transforms to Rest Pose */
 	TSharedPtr< FUICommandInfo > InvertTransforms;
 

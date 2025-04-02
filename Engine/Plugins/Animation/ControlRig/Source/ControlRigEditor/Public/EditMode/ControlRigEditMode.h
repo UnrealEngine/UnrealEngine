@@ -277,6 +277,9 @@ protected:
 
 public:
 
+	/** Toggle controls as overlay*/
+	void ToggleControlsAsOverlay();
+
 	/** Toggles visibility of acive control rig shapes inside the selected module in the viewport */
 	void ToggleModuleManipulators();
 	
@@ -322,10 +325,16 @@ public:
 	void OpenSpacePickerWidget();
 
 	/** Reset Transforms */
-	void ZeroTransforms(bool bSelectionOnly);
+	void ZeroTransforms(bool bSelectionOnly, bool bIncludeChannels = true);
 
 	/** Invert Input Pose */
-	void InvertInputPose(bool bSelectionOnly);
+	void InvertInputPose(bool bSelectionOnly, bool bIncludeChannels = true);
+
+	/** Reset Transforms for this Control Rig Controls based upon selection and channel states*/
+	static void ZeroTransforms(UControlRig* ControlRig, const FRigControlModifiedContext& Context,  bool bSelectionOnly, bool bIncludeChannels);
+
+	/** Invert Input Pose for this Control Rig Controls based upon selection and channel states*/
+	static void InvertInputPose(UControlRig* ControlRig, const FRigControlModifiedContext& Context, bool bSelectionOnly, bool bIncludeChannels);
 
 private:
 	
@@ -425,7 +434,11 @@ protected:
 	FControlRigSelected OnControlRigSelectedDelegate;
 
 	/** GetSelectedRigElements, if InControlRig is nullptr get the first one */
-	TArray<FRigElementKey> GetSelectedRigElements(UControlRig* InControlRig = nullptr) const;
+	TArray<FRigElementKey> GetSelectedRigElements() const;
+	static TArray<FRigElementKey> GetSelectedRigElements(UControlRig* InControlRig);
+
+	/** Get the rig elements, based upon the selection or if it's a channel, also will do internal additive filters(like no bools)  */
+	static TArray<FRigElementKey> GetRigElementsForSettingTransforms(UControlRig* InControlRig, bool bSelectionOnly, bool bIncludeChannels);
 
 	/* Flag to recreate shapes during tick */
 	ERecreateControlRigShape RecreateControlShapesRequired;
