@@ -15,7 +15,7 @@ namespace UE::CaptureManager
 class SIngestJobProcessor : public SCompoundWidget
 {
 public:
-	DECLARE_DELEGATE_OneParam(FSelectionChanged, TOptional<FGuid>);
+	DECLARE_DELEGATE_OneParam(FSelectionChanged, const TArray<FGuid>&);
 	DECLARE_DELEGATE_OneParam(FJobsAdded, TArray<TSharedRef<FIngestJob>>);
 	DECLARE_DELEGATE_OneParam(FJobsRemoved, TArray<FGuid>);
 	DECLARE_DELEGATE_TwoParams(FJobProcessingStateChanged, FGuid, FIngestJob::EProcessingState);

@@ -40,6 +40,7 @@ public:
 		FString DownloadFolder;
 		FVideoSettings VideoSettings;
 		FAudioSettings AudioSettings;
+		FString UploadHostName;
 	};
 
 	FIngestJob(

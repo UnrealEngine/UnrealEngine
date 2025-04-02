@@ -1,11 +1,44 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "IngestJobProcessor.h"
+
 #include "IngestJobExecutor.h"
 #include "IngestJobQueue.h"
 
+#include "CaptureManagerUnrealEndpointModule.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogCaptureManagerIngestJobProcessor, Log, All);
+
 namespace UE::CaptureManager
 {
+
+namespace Private
+{
+
+static void StopUnrealEndpointConnections()
+{
+	TSharedRef<FUnrealEndpointManager> UnrealEndpointManager = FModuleManager::LoadModuleChecked<FCaptureManagerUnrealEndpointModule>("CaptureManagerUnrealEndpoint").GetEndpointManager();
+	const TArray<TSharedRef<FUnrealEndpoint>> Endpoints = UnrealEndpointManager->GetEndpoints();
+
+	for (const TSharedRef<FUnrealEndpoint>& Endpoint : Endpoints)
+	{
+		Endpoint->StopConnection();
+	}
+
+	// Wait for all the connections to actually close
+	for (const TSharedRef<FUnrealEndpoint>& Endpoint : Endpoints)
+	{
+		const bool bIsStopped = Endpoint->WaitForConnectionState(FUnrealEndpoint::EConnectionState::Disconnected, 3'000);
+
+		if (!bIsStopped)
+		{
+			FString EndpointInfoString = UnrealEndpointInfoToString(Endpoint->GetInfo());
+			UE_LOG(LogCaptureManagerIngestJobProcessor, Warning, TEXT("Failed to stop unreal endpoint: %s"), *EndpointInfoString);
+		}
+	}
+}
+
+} // namespace Private
 
 TSharedRef<FIngestJobProcessor> FIngestJobProcessor::MakeInstance(int32 NumExecutors)
 {
@@ -22,6 +55,8 @@ FIngestJobProcessor::~FIngestJobProcessor() = default;
 
 void FIngestJobProcessor::StartProcessing()
 {
+	using namespace UE::CaptureManager::Private;
+
 	if (IsProcessing())
 	{
 		return;
@@ -44,6 +79,11 @@ void FIngestJobProcessor::StartProcessing()
 			{
 				if (--NumExecutorsRunning == 0)
 				{
+					// No more executors running, processing is complete.
+					
+					// Stop all unreal endpoints which have been started. Block until this is complete
+					StopUnrealEndpointConnections();
+
 					ProcessingStateChanged.ExecuteIfBound(EProcessingState::NotProcessing);
 				}
 			}

@@ -25,6 +25,13 @@ UDefaultJobPreset::UDefaultJobPreset(const FObjectInitializer& ObjectInitializer
 	ImageRotation = EImageRotation::None;
 	AudioFormat = EAudioFormat::WAV;
 	AudioFileNamePrefix = TEXT("audio");
+
+
+	UploadHostName = GetDefault<UCaptureManagerSettings>()->DefaultUploadHostName;
+
+	// Sanity check that the default upload host name was not empty. The capture manager settings initialization timing
+	// can be tricky, so it's best to be sure.
+	check(!UploadHostName.IsEmpty());
 }
 
 void UDefaultJobPreset::PostEditChangeProperty(struct FPropertyChangedEvent& InPropertyChangedEvent)
@@ -39,6 +46,12 @@ void UDefaultJobPreset::PostEditChangeProperty(struct FPropertyChangedEvent& InP
 	if (DownloadFolder.Path.IsEmpty())
 	{
 		DownloadFolder = GetDefault<UCaptureManagerSettings>()->DownloadDirectory;
+	}
+
+	if (UploadHostName.IsEmpty())
+	{
+		UploadHostName = GetDefault<UCaptureManagerSettings>()->DefaultUploadHostName;
+		check(!UploadHostName.IsEmpty());
 	}
 }
 

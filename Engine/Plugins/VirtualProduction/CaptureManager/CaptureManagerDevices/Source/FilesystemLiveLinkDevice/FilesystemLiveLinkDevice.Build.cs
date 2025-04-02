@@ -26,7 +26,6 @@ public class FilesystemLiveLinkDevice : ModuleRules
 			"LiveLinkCapabilities",
 			"Media",
 			"LiveLinkHubCaptureMessaging",
-			"LiveLinkHubExportClient",
 			"LiveLinkHub",
 			"LiveLinkFaceMetadata",
 			"ToolWidgets",

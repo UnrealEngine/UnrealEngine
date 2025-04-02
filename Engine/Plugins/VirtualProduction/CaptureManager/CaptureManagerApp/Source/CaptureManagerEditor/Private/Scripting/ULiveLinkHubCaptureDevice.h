@@ -2,8 +2,6 @@
 
 #pragma once
 
-#include "LiveLinkHubScriptStatus.h"
-
 #include "Ingest/IngestCapability_TakeInformation.h"
 #include "Ingest/IngestCapability_ProcessHandle.h"
 #include "Ingest/IngestCapability_Options.h"

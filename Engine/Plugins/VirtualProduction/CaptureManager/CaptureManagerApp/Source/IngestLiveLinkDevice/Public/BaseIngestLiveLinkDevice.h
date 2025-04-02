@@ -76,5 +76,5 @@ protected:
 private:
 
 	class FImpl;
-	TPimplPtr<FImpl> Impl;
+	TSharedPtr<FImpl> Impl;
 };

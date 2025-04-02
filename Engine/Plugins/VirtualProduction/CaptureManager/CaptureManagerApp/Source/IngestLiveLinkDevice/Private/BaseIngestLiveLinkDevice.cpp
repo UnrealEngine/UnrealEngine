@@ -3,7 +3,7 @@
 #include "BaseIngestLiveLinkDevice.h"
 
 #include "HAL/FileManager.h"
-#include "CaptureCommunicationManagerModule.h"
+#include "CaptureManagerUnrealEndpointModule.h"
 #include "Settings/CaptureManagerSettings.h"
 
 #include "Utils/IngestLiveLinkDeviceUtils.h"
@@ -11,27 +11,31 @@
 
 #include "CaptureDataConverter.h"
 
-#include "CaptureCommunicationManager.h"
-
 DEFINE_LOG_CATEGORY(LogIngestLiveLinkDevice);
 
 namespace UE::CaptureManager::Private
 {
-
-TSharedRef<FCommunicationManager> GetCommunicationManager()
+static void TryCleanUpWorkingDirectory(const FString& InWorkingDirectory)
 {
-	FCaptureCommunicationManagerModule& CaptureCommunicationManagerModule =
-		FModuleManager::LoadModuleChecked<FCaptureCommunicationManagerModule>("CaptureCommunicationManager");
-	return CaptureCommunicationManagerModule.GetManager();
+	const UCaptureManagerSettings* CaptureManagerSettings = GetDefault<UCaptureManagerSettings>();
+	check(CaptureManagerSettings);
+
+	const bool bShouldCleanWorkingDirectory = CaptureManagerSettings->bShouldCleanWorkingDirectory;
+	if (bShouldCleanWorkingDirectory)
+	{
+		IFileManager::Get().DeleteDirectory(*InWorkingDirectory, false, true);
+		UE_LOG(LogIngestLiveLinkDevice, Display, TEXT("Deleting directory: %s"), *InWorkingDirectory);
+	}
 }
 
-}
+} // namespace UE::CaptureManager::Private
 
-class UBaseIngestLiveLinkDevice::FImpl
+
+class UBaseIngestLiveLinkDevice::FImpl : public TSharedFromThis<UBaseIngestLiveLinkDevice::FImpl>
 {
 public:
 
-	FImpl(UBaseIngestLiveLinkDevice* InOwner, TSharedPtr<FCommunicationManager> InCommunicationManager);
+	explicit FImpl(UBaseIngestLiveLinkDevice* InOwner);
 
 	void IngestTake(int32 InTakeId, const UIngestCapability_Options* InIngestOptions, TSharedPtr<UE::CaptureManager::FTaskProgress> InTaskProgress);
 	void CancelIngest(int32 InTakeId);
@@ -43,36 +47,22 @@ private:
 													TSharedPtr<UE::CaptureManager::FTaskProgress> InTaskProgress,
 													FCaptureDataConverterParams& InParams);
 
-	void UploadTakeStateHandler(const FGuid& InTakeUploadId, double InProgress);
-	void UploadTakeFinished(const FGuid& InTakeUploadId, const FString& InMessage, int32 InCode);
-
-	void TryCleanUpWorkingDirectory(const FString& InWorkingDirectory);
-
-	struct FContext
+	struct FTakeUploadInfo
 	{
-		FString TakeName;
-		int32 TakeId = INDEX_NONE;
-		TStrongObjectPtr<const UIngestCapability_Options> IngestOptions;
-		TSharedPtr<UE::CaptureManager::FTaskProgress> TaskProgress;
-		UE::CaptureManager::FTaskProgress::FTask Task;
+		FGuid TaskId;
+		FGuid EndpointID;
 	};
 
-	UBaseIngestLiveLinkDevice* Owner;
-
-	TSharedPtr<FCommunicationManager> CommunicationManager;
-	TWeakPtr<FUploader> Uploader;
-
-	TMap<FGuid, FContext> ImportContexts;
-
 	FCriticalSection Mutex;
-	TMap<int32, int32> WorkerForTake;
 
-	TMap<int32, TUniquePtr<FCaptureDataConverter>> Converters;
+	// We hold a strong ptr to the parent UBaseIngestLiveLinkDevice, because this impl object could otherwise outlive the parent (it is shared with callbacks)
+	TStrongObjectPtr<UBaseIngestLiveLinkDevice> Owner;
+	TMap<int32, TSharedRef<FCaptureDataConverter>> Converters;
+	TMap<int32, FTakeUploadInfo> TakeUploads;
 };
 
-UBaseIngestLiveLinkDevice::FImpl::FImpl(UBaseIngestLiveLinkDevice* InOwner, TSharedPtr<FCommunicationManager> InCommunicationManager)
-	: Owner(InOwner)
-	, CommunicationManager(MoveTemp(InCommunicationManager))
+UBaseIngestLiveLinkDevice::FImpl::FImpl(UBaseIngestLiveLinkDevice* InOwner) :
+	Owner(InOwner)
 {
 }
 
@@ -81,6 +71,7 @@ void UBaseIngestLiveLinkDevice::FImpl::IngestTake(int32 InTakeId, const UIngestC
 	TStrongObjectPtr<const UIngestCapability_Options> IngestOptions(InIngestOptions);
 
 	using namespace UE::CaptureManager;
+	using namespace UE::CaptureManager::Private;
 
 	FString TakeFullPath = Owner->GetFullTakePath(InTakeId);
 
@@ -117,40 +108,121 @@ void UBaseIngestLiveLinkDevice::FImpl::IngestTake(int32 InTakeId, const UIngestC
 
 	FCaptureDataConverterResult<void> Result = RunConversion(InTakeId, IngestOptions, InTaskProgress, Params);
 
-	Converters.Remove(InTakeId);
+	{
+		FScopeLock ConvertersRemoveLock(&Mutex);
+		Converters.Remove(InTakeId);
+	}
 
 	if (Result.HasValue())
 	{
-		if (!Uploader.IsValid())
+		if (IngestOptions->UploadHostName.IsEmpty())
 		{
-			Uploader = CommunicationManager->GetUploader(Owner->GetDeviceId(),
-														 Owner->GetDisplayName().ToString(),
-														 FUploader::FUploadStateUpdate::CreateRaw(this, &FImpl::UploadTakeStateHandler),
-														 FUploader::FUploadFinished::CreateRaw(this, &FImpl::UploadTakeFinished));
+			TryCleanUpWorkingDirectory(Params.TakeOutputDirectory);
+
+			FString Message = TEXT("The upload endpoint was not specified (it was an empty string), try setting a default in the hub settings");
+			Owner->ExecuteProcessFinishedReporter(InTakeId, MakeError(FIngestCapability_Error::UnrealEndpointNotFound, MoveTemp(Message)));
+			return;
 		}
 
-		if (TSharedPtr<FUploader> SharedUploader = Uploader.Pin())
+		TSharedRef<FUnrealEndpointManager> UnrealEndpointManager = FModuleManager::LoadModuleChecked<FCaptureManagerUnrealEndpointModule>("CaptureManagerUnrealEndpoint").GetEndpointManager();
+
+		TSharedPtr<FUnrealEndpoint> UnrealEndpoint = UnrealEndpointManager->FindEndpointByPredicate(
+			[&IngestOptions](const FUnrealEndpoint& InEndpoint)
+			{
+				return InEndpoint.GetInfo().HostName == IngestOptions->UploadHostName;
+			}
+		);
+
+		// We can't upload without an unreal endpoint, so there's no point in proceeding any further
+		if (!UnrealEndpoint)
 		{
-			FScopeLock Lock(&Mutex);
+			TryCleanUpWorkingDirectory(Params.TakeOutputDirectory);
 
-			FTaskProgress::FTask UploadTask = InTaskProgress->StartTask();
+			FString Message = FString::Printf(TEXT("Upload failed because the requested endpoint was not found: %s"), *IngestOptions->UploadHostName);
+			Owner->ExecuteProcessFinishedReporter(InTakeId, MakeError(FIngestCapability_Error::UnrealEndpointNotFound, MoveTemp(Message)));
+			return;
+		}
 
-			ImportContexts.Add(TakeUploadId, { TakeName, InTakeId, IngestOptions, InTaskProgress, UploadTask });
+		// We wait until after the download and conversion to start the connection, in this way we won't require a
+		// connection for download only workflows. Note: Disconnection occurs for all endpoints at the end of job
+		// processing (in the ingest job processor).
+		UnrealEndpoint->StartConnection();
 
-			int32 Worker = SharedUploader->UploadTake(TakeUploadId, Params.TakeOutputDirectory, MoveTemp(TakeMetadata));
-			WorkerForTake.Add(InTakeId, Worker);
+		// Make sure we're not blocking the game thread. This wait should only be noticeable for the first task to
+		// connect to a particular endpoint, after that this wait should be negligible for that endpoint.
+		check(!IsInGameThread());
+		const bool bIsConnected = UnrealEndpoint->WaitForConnectionState(FUnrealEndpoint::EConnectionState::Connected, 3'000);
+
+		if (!bIsConnected)
+		{
+			TryCleanUpWorkingDirectory(Params.TakeOutputDirectory);
+
+			FString EndpointInfoString = UnrealEndpointInfoToString(UnrealEndpoint->GetInfo());
+			FString Message = FString::Printf(TEXT("Upload failed because we timed out connecting to the endpoint: %s"), *EndpointInfoString);
+			Owner->ExecuteProcessFinishedReporter(InTakeId, MakeError(FIngestCapability_Error::UnrealEndpointConnectionTimedOut, MoveTemp(Message)));
+			return;
+		}
+
+		TUniquePtr<FTakeUploadTask> TakeUploadTask = MakeUnique<FTakeUploadTask>(
+			TakeUploadId,
+			Owner->GetDeviceId(),
+			Owner->GetDisplayName().ToString(),
+			Params.TakeOutputDirectory,
+			TakeMetadata
+		);
+
+		TakeUploadTask->Progressed().BindLambda(
+			// We need to keep a link back to the task progress object, as the upload task refers to it internally
+			[TaskProgress = InTaskProgress, UploadTask = InTaskProgress->StartTask()](const double InProgressed) mutable
+			{
+				UploadTask.Update(InProgressed);
+			}
+		);
+
+		TakeUploadTask->Complete().BindLambda(
+			// We need to keep the Impl alive until the task is complete, as we need to use it
+			[Impl = SharedThis(this), TakeId = InTakeId, TakeOutputDirectory = Params.TakeOutputDirectory](const FString& InMessage, const int32 InStatusCode)
+			{
+				TryCleanUpWorkingDirectory(TakeOutputDirectory);
+
+				FScopeLock TakeUploadsRemoveLock(&Impl->Mutex);
+				Impl->TakeUploads.Remove(TakeId);
+				TakeUploadsRemoveLock.Unlock();
+
+				if (InStatusCode == 0)
+				{
+					Impl->Owner->ExecuteProcessFinishedReporter(TakeId, MakeValue<>());
+				}
+				else
+				{
+					TValueOrError<void, FIngestCapability_Error> Err = MakeError(FIngestCapability_Error::UnrealEndpointUploadError, InMessage);
+					Impl->Owner->ExecuteProcessFinishedReporter(TakeId, MoveTemp(Err));
+				}
+			}
+		);
+
+		FGuid TaskID;
+		const bool bAddOk = UnrealEndpoint->AddTakeUploadTask(MoveTemp(TakeUploadTask), TaskID);
+
+		if (bAddOk)
+		{
+			// Add an entry to the lookup table used for aborting queued upload tasks
+			FTakeUploadInfo TakeUploadInfo;
+			TakeUploadInfo.TaskId = MoveTemp(TaskID);
+			TakeUploadInfo.EndpointID = UnrealEndpoint->GetInfo().EndpointID;
+
+			FScopeLock TakeUploadsEmplaceLock(&Mutex);
+			TakeUploads.Emplace(InTakeId, MoveTemp(TakeUploadInfo));
 		}
 		else
 		{
-			TryCleanUpWorkingDirectory(*Params.TakeOutputDirectory);
-
-			FString Message = TEXT("Failed to upload take: Uploader not found");
-			Owner->ExecuteProcessFinishedReporter(InTakeId, MakeError(FIngestCapability_Error::UploaderNotFound, MoveTemp(Message)));
+			check(false);
+			UE_LOG(LogIngestLiveLinkDevice, Error, TEXT("Failed to add take upload task to queue"));
 		}
 	}
 	else
 	{
-		TryCleanUpWorkingDirectory(*Params.TakeOutputDirectory);
+		TryCleanUpWorkingDirectory(Params.TakeOutputDirectory);
 
 		FCaptureDataConverterError Error = Result.StealError();
 
@@ -161,54 +233,32 @@ void UBaseIngestLiveLinkDevice::FImpl::IngestTake(int32 InTakeId, const UIngestC
 
 void UBaseIngestLiveLinkDevice::FImpl::CancelIngest(int32 InTakeId)
 {
-	if (TUniquePtr<FCaptureDataConverter>* Converter = Converters.Find(InTakeId))
+	using namespace UE::CaptureManager;
+
+	FScopeLock ScopeLock(&Mutex);
+
+	if (TSharedRef<FCaptureDataConverter>* Converter = Converters.Find(InTakeId))
 	{
 		(*Converter)->Cancel();
 	}
 
-	int32 WorkerId = INDEX_NONE;
+	const FTakeUploadInfo* TakeUploadInfo = TakeUploads.Find(InTakeId);
 
+	if (TakeUploadInfo)
 	{
-		FScopeLock Lock(&Mutex);
-		if (int32* WorkerIdElem = WorkerForTake.Find(InTakeId))
-		{
-			WorkerId = *WorkerIdElem;
-		}
-	}
+		// Find the endpoint responsible for uploading this task
+		TSharedRef<FUnrealEndpointManager> UnrealEndpointManager = FModuleManager::LoadModuleChecked<FCaptureManagerUnrealEndpointModule>("CaptureManagerUnrealEndpoint").GetEndpointManager();
 
-	if (WorkerId != INDEX_NONE)
-	{
-		if (TSharedPtr<FUploader> SharedUploader = Uploader.Pin())
-		{
-			SharedUploader->AbortUpload(WorkerId);
-		}
-		else
-		{
-			// If `UploadTakeFinished` is not called (eg. connection between LLH and UE broke), `Uploader` will be deleted, but UI will stay in state where import is in progress 99.9%.
-			// Clicking stop button at that moment will not enter if block above, as uploader does not exist, so in that case we have to manually cleanup the workspace and put UI in proper state.
-			FScopeLock Lock(&Mutex);
-
-			TMap<FGuid, FContext> FilteredMap = ImportContexts.FilterByPredicate([InTakeId](const TPair<FGuid, FContext>& Item) -> bool
+		TSharedPtr<FUnrealEndpoint> Endpoint = UnrealEndpointManager->FindEndpointByPredicate(
+			[TakeUploadInfo](const FUnrealEndpoint& InEndpoint) -> bool
 			{
-				return Item.Value.TakeId == InTakeId;
-			});
+				return InEndpoint.GetInfo().EndpointID == TakeUploadInfo->EndpointID;
+			}
+		);
 
-			check(FilteredMap.Num() == 1);
-			TMap<FGuid, FContext>::TConstIterator FoundContext = FilteredMap.CreateConstIterator();
-			check(FoundContext);
-
-			const FContext& Context = FoundContext->Value;
-
-			const FString TakeDirectory = FPaths::Combine(Context.IngestOptions->WorkingDirectory,
-														  Context.TakeName + TEXT("_") + FoundContext->Key.ToString());
-			TryCleanUpWorkingDirectory(TakeDirectory);
-
-			FString Message = TEXT("Aborted by user");
-			Owner->ExecuteProcessFinishedReporter(InTakeId, MakeError(FIngestCapability_Error::AbortedByUser, MoveTemp(Message)));
-
-			ImportContexts.Remove(FoundContext->Key);
-
-			WorkerForTake.Remove(InTakeId);
+		if (Endpoint)
+		{
+			Endpoint->CancelTakeUploadTask(TakeUploadInfo->TaskId);
 		}
 	}
 }
@@ -254,71 +304,17 @@ FCaptureDataConverterResult<void> UBaseIngestLiveLinkDevice::FImpl::RunConversio
 		ConvertTask.Update(InProgress);
 	});
 
-	TUniquePtr<FCaptureDataConverter>& Converter = Converters.FindOrAdd(InTakeId, MakeUnique<FCaptureDataConverter>());
+	FScopeLock ScopeLock(&Mutex);
+	TSharedRef<FCaptureDataConverter> Converter = Converters.FindOrAdd(InTakeId, MakeShared<FCaptureDataConverter>());
+	ScopeLock.Unlock();
+
+	// Blocking function so do not hold the lock for this
 	return Converter->Run(InParams, MoveTemp(ProgressReporter));
-}
-
-void UBaseIngestLiveLinkDevice::FImpl::UploadTakeStateHandler(const FGuid& InTakeUploadId, double InProgress)
-{
-	if (!ensure(InTakeUploadId.IsValid()))
-	{
-		return;
-	}
-
-	FScopeLock Lock(&Mutex);
-	if (FContext* Context = ImportContexts.Find(InTakeUploadId))
-	{
-		Context->Task.Update(InProgress);
-	}
-}
-
-void UBaseIngestLiveLinkDevice::FImpl::UploadTakeFinished(const FGuid& InTakeUploadId, const FString& InMessage, int32 InCode)
-{
-	using namespace UE::CaptureManager;
-
-	if (!ensure(InTakeUploadId.IsValid()))
-	{
-		return;
-	}
-
-	FScopeLock Lock(&Mutex);
-	if (const FContext* Context = ImportContexts.Find(InTakeUploadId))
-	{
-		const FString ConversionDirectory = FPaths::Combine(Context->IngestOptions->WorkingDirectory,
-															Context->TakeName + TEXT("_") + InTakeUploadId.ToString());
-		TryCleanUpWorkingDirectory(ConversionDirectory);
-
-		if (InMessage.IsEmpty())
-		{
-			Owner->ExecuteProcessFinishedReporter(Context->TakeId, MakeValue());
-		}
-		else
-		{
-			Owner->ExecuteProcessFinishedReporter(Context->TakeId, MakeError(FIngestCapability_Error::UploaderError, InMessage));
-		}
-
-		ImportContexts.Remove(InTakeUploadId);
-
-		WorkerForTake.Remove(Context->TakeId);
-	}
-}
-
-void UBaseIngestLiveLinkDevice::FImpl::TryCleanUpWorkingDirectory(const FString& InWorkingDirectory)
-{
-	const UCaptureManagerSettings* CaptureManagerSettings = GetDefault<UCaptureManagerSettings>();
-	check(CaptureManagerSettings);
-
-	const bool bShouldCleanWorkingDirectory = CaptureManagerSettings->bShouldCleanWorkingDirectory;
-	if (bShouldCleanWorkingDirectory)
-	{
-		IFileManager::Get().DeleteDirectory(*InWorkingDirectory, false, true);
-		UE_LOG(LogIngestLiveLinkDevice, Display, TEXT("Deleting directory: %s"), *InWorkingDirectory);
-	}
 }
 
 void UBaseIngestLiveLinkDevice::OnDeviceAdded()
 {
-	Impl = MakePimpl<FImpl>(this, UE::CaptureManager::Private::GetCommunicationManager());
+	Impl = MakeShared<FImpl>(this);
 }
 
 void UBaseIngestLiveLinkDevice::OnDeviceRemoved()

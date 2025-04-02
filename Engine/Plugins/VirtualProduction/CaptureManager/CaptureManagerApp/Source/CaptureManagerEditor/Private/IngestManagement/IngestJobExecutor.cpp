@@ -109,8 +109,9 @@ uint32 FIngestJobExecutor::Run()
 		}
 		else
 		{
-			// No job found, so go back to watching the queue
+			// Job queue depleted, stop the executor
 			Promise.SetValue();
+			bStopRequested = true;
 		}
 
 		Future.Wait();
@@ -124,7 +125,10 @@ uint32 FIngestJobExecutor::Run()
 			}
 		}
 
-		FPlatformProcess::Sleep(1.0);
+		if (!bStopRequested)
+		{
+			FPlatformProcess::Sleep(1.0);
+		}
 	}
 
 	return 0;
@@ -136,7 +140,7 @@ void FIngestJobExecutor::Stop()
 
 	FScopeLock Lock(&CriticalSection);
 
-	if (IngestProcessHandle)
+	if (IsValid(IngestProcessHandle))
 	{
 		IngestProcessHandle->Cancel();
 	}
@@ -203,6 +207,8 @@ UIngestCapability_ProcessHandle* FIngestJobExecutor::RunIngest(FIngestJob& InJob
 			GeneralNamingTokenArgs.NamespacesToInclude.Add(Tokens->GetNamespace());
 
 			const FIngestJob::FSettings Settings = InJob.GetSettings();
+			// If everything is working correctly the upload host name should never be empty.
+			check(!Settings.UploadHostName.IsEmpty());
 
 			FStringFormatNamedArguments GeneralArgs;
 			{
@@ -236,6 +242,8 @@ UIngestCapability_ProcessHandle* FIngestJobExecutor::RunIngest(FIngestJob& InJob
 			AudioOptions.FileNamePrefix = AudioPrefixResult.EvaluatedText.ToString();
 			AudioOptions.Format = Settings.AudioSettings.Format;
 			IngestOptions->Audio = AudioOptions;
+
+			IngestOptions->UploadHostName = Settings.UploadHostName;
 		}
 	);
 

@@ -83,4 +83,7 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Live Link Device|Ingest")
 	FIngestCapability_AudioOptions Audio;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Live Link Device|Ingest")
+	FString UploadHostName;
 };

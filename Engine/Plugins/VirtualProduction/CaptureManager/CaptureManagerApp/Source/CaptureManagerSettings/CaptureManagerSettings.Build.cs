@@ -23,7 +23,8 @@ public class CaptureManagerSettings : ModuleRules
 			"Slate",
 			"SlateCore",
 			"Settings",
-			"UnrealEd"
+			"UnrealEd",
+			"CaptureUtils"
 		});
 	}
 }

@@ -44,7 +44,13 @@ void STakesView::Construct(
 	IngestJobSettingsManager = InIngestJobsSettingsManager.ToSharedPtr();
 	OnAddTakesToIngestQueue = InArgs._OnAddTakesToIngestQueue;
 	CurrentPipeline = IngestPipelineManager->GetSelectedPipeline();
-	CurrentPresetName = IngestJobSettingsManager->GetSelectedPreset().DisplayName;
+
+	const TStrongObjectPtr<const UIngestJobSettingsBase> SelectedPreset(IngestJobSettingsManager->GetSelectedPreset());
+
+	if (SelectedPreset)
+	{
+		CurrentPresetName = SelectedPreset->DisplayName;
+	}
 
 	TArray<UE::CaptureManager::FPipelineDetails> Pipelines = IngestPipelineManager->GetPipelines();
 	for (const UE::CaptureManager::FPipelineDetails& Pipeline : Pipelines)
@@ -175,9 +181,12 @@ FReply STakesView::OnAddToQueueButtonClicked()
 			}
 		);
 
-		const UIngestJobSettingsBase& SelectedPreset = IngestJobSettingsManager->GetSelectedPreset();
+		const TStrongObjectPtr<const UIngestJobSettingsBase> SelectedPreset(IngestJobSettingsManager->GetSelectedPreset());
 
-		OnAddTakesToIngestQueue.ExecuteIfBound(SelectedTakeAssets, SelectedPreset);
+		if (SelectedPreset)
+		{
+			OnAddTakesToIngestQueue.ExecuteIfBound(SelectedTakeAssets, *SelectedPreset);
+		}
 	}
 
 	return FReply::Handled();
@@ -282,7 +291,8 @@ void FTakesView::AddTakesToIngestQueue(const TArray<TStrongObjectPtr<UTakeVirtua
 			{
 				.Format = StaticEnum<EAudioFormat>()->GetDisplayNameTextByValue(static_cast<std::underlying_type_t<EAudioFormat>>(InJobPreset.AudioFormat)).ToString(),
 				.FileNamePrefix = InJobPreset.AudioFileNamePrefix
-			}
+			},
+			.UploadHostName = InJobPreset.UploadHostName
 		};
 
 		IngestJobs.Emplace(MakeShared<FIngestJob>(TakeAsset->CaptureDeviceId, TakeAsset->TakeId, TakeAsset->Metadata, MoveTemp(IngestJobSettings)));

@@ -22,7 +22,6 @@ public class CaptureManagerEditor : ModuleRules
 			"LiveLinkDevice",
 			"LiveLinkCapabilities",
 			"LiveLinkHub",
-			"LiveLinkHubDiscovery",
 			"Slate",
 			"SlateCore",
 			"ToolWidgets",
@@ -33,12 +32,12 @@ public class CaptureManagerEditor : ModuleRules
 			"CaptureUtils",
 			"CaptureManagerTakeMetadata",
 			"OutputLog",			
-			"CaptureCommunicationManager",
 			"CaptureDataCore",
 			"CaptureManagerSettings",
 			"ImageCore",
 			"NamingTokens",
-			"Projects"
+			"Projects",
+			"CaptureManagerUnrealEndpoint"
 		});
 	}
 }

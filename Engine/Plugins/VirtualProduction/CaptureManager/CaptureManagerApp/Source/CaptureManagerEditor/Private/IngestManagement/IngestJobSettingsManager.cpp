@@ -5,9 +5,25 @@
 namespace UE::CaptureManager
 {
 
-FIngestJobSettingsManager::FIngestJobSettingsManager()
+namespace Private
 {
-	SelectedPreset = Presets.Emplace_GetRef(NewObject<UDefaultJobPreset>()).Get();
+static TArray<TStrongObjectPtr<const UIngestJobSettingsBase>> GetIngestJobPresets()
+{
+	TArray<TStrongObjectPtr<const UIngestJobSettingsBase>> Presets;
+	Presets.Emplace(NewObject<UDefaultJobPreset>());
+	return Presets;
+}
+} // namespace UE::CaptureManager::Private
+
+FIngestJobSettingsManager::FIngestJobSettingsManager() :
+	Presets(Private::GetIngestJobPresets())
+{
+	check(!Presets.IsEmpty());
+
+	if (!Presets.IsEmpty())
+	{
+		SelectedPreset = Presets[0].Get();
+	}
 }
 
 TArray<FText> FIngestJobSettingsManager::GetPresetDisplayNames() const
@@ -45,20 +61,18 @@ bool FIngestJobSettingsManager::SelectPresetByDisplayName(const FText& DisplayNa
 	return false;
 }
 
-const UIngestJobSettingsBase& FIngestJobSettingsManager::GetSelectedPreset() const
+TStrongObjectPtr<const UIngestJobSettingsBase> FIngestJobSettingsManager::GetSelectedPreset() const
 {
 	FScopeLock Lock(&CriticalSection);
-	check(SelectedPreset);
-	return *SelectedPreset;
+	return TStrongObjectPtr<const UIngestJobSettingsBase>(SelectedPreset);
 }
 
-TObjectPtr<UIngestJobSettingsBase> FIngestJobSettingsManager::CreateSettingsFromSelectedPreset(const FGuid& JobGuid)
+void FIngestJobSettingsManager::CreateSettingsFromSelectedPreset(const FGuid& JobGuid)
 {
 	FScopeLock Lock(&CriticalSection);
 
-	TStrongObjectPtr<UIngestJobSettingsBase>& Object = Settings.Emplace_GetRef(DuplicateObject(SelectedPreset.Get(), nullptr));
+	TStrongObjectPtr<UIngestJobSettingsBase>& Object = Settings.Emplace_GetRef(DuplicateObject(SelectedPreset, nullptr));
 	Object->JobGuid = JobGuid;
-	return Object.Get();
 }
 
 int32 FIngestJobSettingsManager::RemoveSettings(const TArray<FGuid>& JobGuids)
@@ -75,23 +89,22 @@ int32 FIngestJobSettingsManager::RemoveSettings(const TArray<FGuid>& JobGuids)
 	return NumRemoved;
 }
 
-TObjectPtr<UIngestJobSettingsBase> FIngestJobSettingsManager::GetSettings(const FGuid& JobGuid) const
+TArray<TWeakObjectPtr<UIngestJobSettingsBase>> FIngestJobSettingsManager::GetSettings(const TArray<FGuid>& InJobGuids) const
 {
 	FScopeLock Lock(&CriticalSection);
 
-	const TStrongObjectPtr<UIngestJobSettingsBase>* Found = Settings.FindByPredicate(
-		[&JobGuid](const TStrongObjectPtr<const UIngestJobSettingsBase>& Entry)
-		{
-			return Entry->JobGuid == JobGuid;
-		}
-	);
+	TArray<TWeakObjectPtr<UIngestJobSettingsBase>> JobSettings;
+	JobSettings.Reserve(InJobGuids.Num());
 
-	if (Found)
+	for (const TStrongObjectPtr<UIngestJobSettingsBase>& Entry : Settings)
 	{
-		return Found->Get();
+		if (InJobGuids.Contains(Entry->JobGuid))
+		{
+			JobSettings.Emplace(Entry.Get());
+		}
 	}
 
-	return nullptr;
+	return JobSettings;
 }
 
 } // namespace UE::CaptureManager

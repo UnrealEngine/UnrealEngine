@@ -32,7 +32,9 @@ void FCaptureManagerSettingsModule::PostEngineInit()
 	{
 		UCaptureManagerSettings* Settings = GetMutableDefault<UCaptureManagerSettings>();
 		check(Settings);
-		Settings->Initialize();
+
+		// Sanity check that the default upload host name is not empty
+		check(!Settings->DefaultUploadHostName.IsEmpty());
 
 		SettingsModule->RegisterSettings("Project", "Plugins", "Capture Manager",
 			LOCTEXT("CaptureManagerSettingsName", "Capture Manager"),

@@ -10,5 +10,6 @@ namespace UE::CaptureManager
 
 CAPTUREUTILS_API TOptional<FString> GetLocalIpAddress();
 CAPTUREUTILS_API TOptional<FString> GetLocalHostName();
+CAPTUREUTILS_API FString GetLocalHostNameChecked();
 
 }

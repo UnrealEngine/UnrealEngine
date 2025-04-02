@@ -13,7 +13,8 @@ public class LiveLinkCapabilities : ModuleRules
 		PublicDependencyModuleNames.AddRange(new string[]
 		{
 			"CaptureUtils",
-			"Core"
+			"Core",
+			"CaptureManagerUnrealEndpoint" // TODO: Only needed for the ULiveLinkHubIngestClientInfo definition, move it and remove this dependency
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[]
@@ -23,7 +24,6 @@ public class LiveLinkCapabilities : ModuleRules
 			"LiveLinkDevice",
 			"Media",
 			"LiveLinkHubCaptureMessaging",
-			"LiveLinkHubExportClient",
 			"SlateCore",
 			"Slate",
 			"CaptureManagerTakeMetadata",

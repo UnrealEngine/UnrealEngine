@@ -64,16 +64,6 @@ FCommunicationManager::~FCommunicationManager()
 	Uploaders.Empty();
 }
 
-FDelegateHandle FCommunicationManager::AddConnectionStateListener(FConnectionStateChanged::FDelegate InListener)
-{
-	return ConnectionStateChanged.Add(MoveTemp(InListener));
-}
-
-void FCommunicationManager::RemoveConnectionStateListener(FDelegateHandle InListenerHandle)
-{
-	ConnectionStateChanged.Remove(InListenerHandle);
-}
-
 void FCommunicationManager::Connect(FMessageAddress InAddress, FString InIpAddress, uint16 InPort)
 {
 	Messenger->SetAddress(MoveTemp(InAddress));
@@ -88,13 +78,32 @@ void FCommunicationManager::Connect(FMessageAddress InAddress, FString InIpAddre
 
 			UE_LOG(LogUploader, Display, TEXT("Connected to the client: %s, export IP address: %s:%d"), *Messenger->GetAddress().ToString(), *IpAddress, Port);
 
-			ConnectionStateChanged.Broadcast(Messenger->GetAddress(), true);
+			ConnectionStateChangedDelegate.ExecuteIfBound(Messenger->GetAddress(), true);
 		}
 		else
 		{
 			UE_LOG(LogUploader, Error, TEXT("Failed to connect to the client: %s"), *Messenger->GetAddress().ToString());
 		}
 	}));
+}
+
+void FCommunicationManager::Disconnect()
+{
+	if (Messenger)
+	{
+		Messenger->SetDisconnectHandler(
+			FConnectStarter::FDisconnectHandler::CreateLambda(
+				[this]()
+				{
+					ConnectionStateChangedDelegate.ExecuteIfBound(Messenger->GetAddress(), false);
+				}
+			)
+		);
+		Messenger->Disconnect();
+
+		FScopeLock Lock(&Mutex);
+		Uploaders.Empty();
+	}
 }
 
 TWeakPtr<FUploader> FCommunicationManager::GetUploader(const FGuid& InCaptureSourceId,
@@ -126,6 +135,11 @@ void FCommunicationManager::RemoveUploader(FGuid InCaptureSourceId)
 bool FCommunicationManager::IsConnected() const
 {
 	return Messenger->IsConnected();
+}
+
+FCommunicationManager::FConnectionStateChanged& FCommunicationManager::ConnectionStateChanged()
+{
+	return ConnectionStateChangedDelegate;
 }
 
 TWeakPtr<FUploader> FCommunicationManager::FindUploader(const FGuid& InCaptureSourceId)
@@ -162,7 +176,7 @@ void FCommunicationManager::OnDisconnect()
 	}
 	UE_LOG(LogUploader, Display, TEXT("Disconnected from the client: %s, export IP address: %s:%d"), *Messenger->GetAddress().ToString(), *IpAddress, Port);
 
-	ConnectionStateChanged.Broadcast(Messenger->GetAddress(), false);
+	ConnectionStateChangedDelegate.ExecuteIfBound(Messenger->GetAddress(), false);
 }
 
 void FCommunicationManager::OnUploadState(const FGuid& InCaptureSourceId, const FGuid& InTakeUploadId, double InProgress)

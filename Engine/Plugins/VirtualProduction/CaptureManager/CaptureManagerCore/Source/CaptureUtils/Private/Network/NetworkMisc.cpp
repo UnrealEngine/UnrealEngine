@@ -31,12 +31,28 @@ TOptional<FString> GetLocalHostName()
 	if (ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM))
 	{
 		FString HostName;
-		SocketSubsystem->GetHostName(HostName);
+		bool bSuccess = SocketSubsystem->GetHostName(HostName);
 
-		return HostName;
+		if (bSuccess)
+		{
+			return HostName;
+		}
 	}
 
 	return {};
+}
+
+CAPTUREUTILS_API FString GetLocalHostNameChecked()
+{
+	TOptional<FString> LocalHostNameOpt = GetLocalHostName();
+
+	if (LocalHostNameOpt.IsSet())
+	{
+		return *LocalHostNameOpt;
+	}
+
+	check(false);
+	return TEXT("Unknown host");
 }
 
 }

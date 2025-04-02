@@ -60,21 +60,7 @@ FDiscoveryResponder::FDiscoveryResponder()
 	using FServerInfo = FLiveLinkHubExportServer::FServerInfo;
 	using EServerError = FLiveLinkHubExportServer::EServerError;
 
-	TOptional<FString> HostNameOpt = GetLocalIpAddress();
-
-	if (HostNameOpt.IsSet())
-	{
-		HostName = MoveTemp(HostNameOpt.GetValue());
-	}
-	else
-	{
-		UE_LOG(
-			LogLiveLinkHubDiscoveryEditor,
-			Display,
-			TEXT("Failed to determine the Host Name for the discovery responder, responding to the LLH discovery messages has been disabled")
-		);
-	}
-
+	HostName = GetLocalHostNameChecked();
 	MessageEndpoint = FMessageEndpoint::Builder("DiscoveryResponder")
 		.Handling<FDiscoveryRequest>(this, &FDiscoveryResponder::HandleDiscoveryRequest)
 		.ReceivingOnAnyThread()
@@ -116,18 +102,6 @@ void FDiscoveryResponder::HandleDiscoveryRequest(
 		return;
 	}
 
-	if (HostName.IsEmpty())
-	{
-		TOptional<FString> HostNameOpt = GetLocalIpAddress();
-
-		if (!HostNameOpt.IsSet())
-		{
-			return;
-		}
-
-		HostName = MoveTemp(HostNameOpt.GetValue());
-	}
-	
 	FDiscoveryResponse* Response = FMessageEndpoint::MakeMessage<FDiscoveryResponse>();
 	Response->ExportPort = Info.GetValue().Port;
 	Response->IPAddress = Info.GetValue().IPAddress;

@@ -74,6 +74,9 @@ public:
 	UPROPERTY(Category = "Output|Audio", EditAnywhere)
 	FString AudioFileNamePrefix;
 
+	UPROPERTY(Category = "Upload", EditAnywhere, Meta = (DisplayName = "Host Name", NoResetToDefault))
+	FString UploadHostName;
+
 	UIngestJobSettingsBase(const FObjectInitializer& ObjectInitializer);
 };
 

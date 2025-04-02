@@ -2,6 +2,7 @@
 
 #include "CaptureManagerPanelController.h"
 
+#include "CaptureManagerUnrealEndpointModule.h"
 #include "TakesView.h"
 #include "SIngestJobProcessor.h"
 
@@ -32,6 +33,7 @@ TSharedPtr<FCaptureManagerPanelController> FCaptureManagerPanelController::MakeI
 
 FCaptureManagerPanelController::FCaptureManagerPanelController(FPrivateToken InPrivateToken) :
 	IngestPipelineManager(MakeShared<UE::CaptureManager::FIngestPipelineManager>()),
+	UnrealEndpointManager(FModuleManager::LoadModuleChecked<FCaptureManagerUnrealEndpointModule>("CaptureManagerUnrealEndpoint").GetEndpointManager()),
 	IngestJobSettingsManager(MakeShared<UE::CaptureManager::FIngestJobSettingsManager>())
 {
 	using namespace UE::CaptureManager;
@@ -39,6 +41,8 @@ FCaptureManagerPanelController::FCaptureManagerPanelController(FPrivateToken InP
 	ULiveLinkDeviceSubsystem* Subsystem = GEngine->GetEngineSubsystem<ULiveLinkDeviceSubsystem>();
 	Subsystem->OnDeviceAdded().AddRaw(this, &FCaptureManagerPanelController::OnDeviceAdded);
 	Subsystem->OnDeviceRemoved().AddRaw(this, &FCaptureManagerPanelController::OnDeviceRemoved);
+
+	UnrealEndpointManager->Start();
 }
 
 FCaptureManagerPanelController::~FCaptureManagerPanelController()
@@ -49,6 +53,8 @@ FCaptureManagerPanelController::~FCaptureManagerPanelController()
 	IngestJobProcessorWidget->OnJobsRemoved().Unbind();
 	IngestJobProcessorWidget->OnProcessingStateChanged().Unbind();
 	IngestJobProcessorWidget->OnSelectionChanged().Unbind();
+
+	UnrealEndpointManager->Stop();
 }
 
 void FCaptureManagerPanelController::CreateViews()
@@ -251,6 +257,9 @@ void FCaptureManagerPanelController::OnFinishedEditingJobProperties(const FPrope
 	{
 		if (const UIngestJobSettingsBase* Settings = Cast<const UIngestJobSettingsBase>(PropertyChangedEvent.GetObjectBeingEdited(Index)))
 		{
+			// It shouldn't be possible to set an empty upload host name
+			check(!Settings->UploadHostName.IsEmpty());
+
 			// Convert the UObject into something the ingest job can truly own
 			FIngestJob::FSettings IngestJobSettings =
 			{
@@ -267,7 +276,8 @@ void FCaptureManagerPanelController::OnFinishedEditingJobProperties(const FPrope
 				{
 					.Format = StaticEnum<EAudioFormat>()->GetDisplayNameTextByValue(static_cast<std::underlying_type_t<EAudioFormat>>(Settings->AudioFormat)).ToString(),
 					.FileNamePrefix = Settings->AudioFileNamePrefix
-				}
+				},
+				.UploadHostName = Settings->UploadHostName
 			};
 
 			if (!IngestJobProcessorWidget->SetJobSettings(Settings->JobGuid, MoveTemp(IngestJobSettings)))
@@ -278,27 +288,29 @@ void FCaptureManagerPanelController::OnFinishedEditingJobProperties(const FPrope
 	}
 }
 
-void FCaptureManagerPanelController::OnIngestJobSelectionChanged(TOptional<FGuid> JobGuid)
+void FCaptureManagerPanelController::OnIngestJobSelectionChanged(const TArray<FGuid>& InJobGuids)
 {
 	using namespace UE::CaptureManager;
 
 	check(IngestJobDetailsView);
 
-	TObjectPtr<UObject> Object;
+	TArray<TWeakObjectPtr<UIngestJobSettingsBase>> SettingsForJobs = IngestJobSettingsManager->GetSettings(InJobGuids);
 
-	if (JobGuid.IsSet())
+	TArray<TWeakObjectPtr<UObject>> ObjectsForDetailsView;
+	ObjectsForDetailsView.Reserve(SettingsForJobs.Num());
+
+	for (TWeakObjectPtr<UIngestJobSettingsBase> SettingsForJob : SettingsForJobs)
 	{
-		Object = IngestJobSettingsManager->GetSettings(*JobGuid);
-		check(Object);
+		ObjectsForDetailsView.Emplace(SettingsForJob);
 	}
 
 	const bool bIsProcessing = IngestJobProcessorWidget->IsProcessing();
 
 	AsyncTask(
 		ENamedThreads::GameThread,
-		[DetailsView = IngestJobDetailsView, Object = MoveTemp(Object), bIsProcessing]()
+		[DetailsView = IngestJobDetailsView, Objects = MoveTemp(ObjectsForDetailsView), bIsProcessing]()
 		{
-			DetailsView->SetObject(Object);
+			DetailsView->SetObjects(Objects);
 			DetailsView->SetIsPropertyReadOnlyDelegate(
 				FIsPropertyReadOnly().CreateLambda(
 					[bIsProcessing](const FPropertyAndParent&)

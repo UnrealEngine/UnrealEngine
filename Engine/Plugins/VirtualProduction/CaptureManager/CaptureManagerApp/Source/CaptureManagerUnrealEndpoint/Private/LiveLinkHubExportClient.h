@@ -20,7 +20,7 @@ namespace UE::CaptureManager
 class FTcpClient;
 }
 
-class LIVELINKHUBEXPORTCLIENT_API FLiveLinkHubExportClient 
+class FLiveLinkHubExportClient
 	: public TSharedFromThis<FLiveLinkHubExportClient>
 {
 public:

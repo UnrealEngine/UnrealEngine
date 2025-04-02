@@ -24,22 +24,12 @@
 			"LoadingPhase": "Default"
 		},
 		{
-			"Name": "LiveLinkHubExportClient",
-			"Type": "Editor",
-			"LoadingPhase": "Default"
-		},
-		{
 			"Name": "LiveLinkFaceMetadata",
 			"Type": "Editor",
 			"LoadingPhase": "Default"
 		},
 		{
 			"Name": "StereoCameraMetadata",
-			"Type": "Editor",
-			"LoadingPhase": "Default"
-		},
-		{
-			"Name": "LiveLinkHubDiscovery",
 			"Type": "Editor",
 			"LoadingPhase": "Default"
 		},
@@ -59,7 +49,7 @@
 			"LoadingPhase": "Default"
 		},
 		{
-			"Name": "CaptureCommunicationManager",
+			"Name": "CaptureManagerUnrealEndpoint",
 			"Type": "Editor",
 			"LoadingPhase": "Default"
 		},

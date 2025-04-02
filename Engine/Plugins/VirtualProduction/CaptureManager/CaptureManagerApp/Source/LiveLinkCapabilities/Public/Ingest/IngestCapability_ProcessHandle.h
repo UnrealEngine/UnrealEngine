@@ -23,8 +23,9 @@ public:
 		InternalError,
 		InvalidArgument,
 		DownloaderError,
-		UploaderNotFound,
-		UploaderError,
+		UnrealEndpointNotFound,
+		UnrealEndpointConnectionTimedOut,
+		UnrealEndpointUploadError,
 		ConversionError
 	};
 

@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Discovery/DiscoveryRequester.h"
+#include "DiscoveryRequester.h"
 
 #include "LiveLinkHubCaptureMessages.h"
 
@@ -21,11 +21,13 @@ DEFINE_LOG_CATEGORY(LogLiveLinkHubDiscovery)
 namespace UE::CaptureManager
 {
 
-FDiscoveredClient::FDiscoveredClient(FString InHostName,
-									 FString InIPAddress,
-									 uint16 InExportPort,
-									 FMessageAddress InMessageAddress)
-	: HostName(MoveTemp(InHostName))
+FDiscoveredClient::FDiscoveredClient(FGuid InClientID,
+	FString InHostName,
+	FString InIPAddress,
+	uint16 InExportPort,
+	FMessageAddress InMessageAddress)
+	: ClientID(MoveTemp(InClientID))
+	, HostName(MoveTemp(InHostName))
 	, IPAddress(MoveTemp(InIPAddress))
 	, ExportPort(InExportPort)
 	, MessageAddress(MoveTemp(InMessageAddress))
@@ -33,7 +35,8 @@ FDiscoveredClient::FDiscoveredClient(FString InHostName,
 }
 
 FDiscoveredClient::FDiscoveredClient(const FDiscoveredClient& InOther)
-	: HostName(InOther.HostName)
+	: ClientID(InOther.ClientID)
+	, HostName(InOther.HostName)
 	, IPAddress(InOther.IPAddress)
 	, ExportPort(InOther.ExportPort)
 	, MessageAddress(InOther.MessageAddress)
@@ -42,7 +45,8 @@ FDiscoveredClient::FDiscoveredClient(const FDiscoveredClient& InOther)
 }
 
 FDiscoveredClient::FDiscoveredClient(FDiscoveredClient&& InOther)
-	: HostName(MoveTemp(InOther.HostName))
+	: ClientID(MoveTemp(InOther.ClientID))
+	, HostName(MoveTemp(InOther.HostName))
 	, IPAddress(MoveTemp(InOther.IPAddress))
 	, ExportPort(InOther.ExportPort)
 	, MessageAddress(MoveTemp(InOther.MessageAddress))
@@ -56,6 +60,11 @@ bool FDiscoveredClient::IsActive() const
 	const double CurrentTime = FPlatformTime::Seconds();
 
 	return CurrentTime - CurrentLastDiscoveryResponse < InactiveTimeout;
+}
+
+FGuid FDiscoveredClient::GetClientID() const
+{
+	return ClientID;
 }
 
 FString FDiscoveredClient::GetHostName() const
@@ -113,11 +122,13 @@ struct FDiscoveryRequester::FImpl
 	FCaptureTimerManager::FTimerHandle TickerHandle;
 	TSharedPtr<FMessageEndpoint> MessageEndpoint;
 
-	FClientDiscovered ClientDiscovered;
+	FClientFound ClientFoundDelegate;
+	FClientLost ClientLostDelegate;
 
 	std::atomic_bool bStarted = false;
 
 private:
+	void RemoveStaleClients();
 	mutable FCriticalSection Mutex;
 	TArray<FDiscoveredClient> KnownClients;
 
@@ -147,8 +158,6 @@ FDiscoveryRequester::FImpl::FImpl()
 			.Handling<FDiscoveryResponse>(this, &FImpl::HandleDiscoveryResponse)
 			.ReceivingOnAnyThread()
 			;
-
-		FCoreDelegates::OnPostEngineInit.AddRaw(this, &FDiscoveryRequester::FImpl::StartDiscoveryRequester);
 	}
 	else
 	{
@@ -158,6 +167,7 @@ FDiscoveryRequester::FImpl::FImpl()
 			TEXT("Failed to determine the IP address or Host Name for the discovery requester, capture source discovery has been disabled")
 		);
 	}
+
 }
 
 FDiscoveryRequester::FImpl::~FImpl()
@@ -173,27 +183,65 @@ TArray<FDiscoveredClient> FDiscoveryRequester::FImpl::GetDiscoveredClients() con
 	return KnownClients;
 }
 
+void FDiscoveryRequester::FImpl::RemoveStaleClients()
+{
+	// We store the inactive clients just so we aren't iterating and removing from the array at the same time
+	TArray<FDiscoveredClient> InactiveClients;
+
+	// Store the client IDs so we can broadcast them all at the end (outside the scope lock)
+	TArray<FGuid> LostClientIDs;
+
+	FScopeLock Lock(&Mutex);
+
+	for (const FDiscoveredClient& KnownClient : KnownClients)
+	{
+		if (!KnownClient.IsActive())
+		{
+			InactiveClients.Emplace(KnownClient);
+		}
+	}
+
+	for (const FDiscoveredClient& InActiveClient : InactiveClients)
+	{
+		FGuid ClientID = InActiveClient.GetClientID();
+		LostClientIDs.Emplace(MoveTemp(ClientID));
+		KnownClients.Remove(InActiveClient);
+	}
+
+	Lock.Unlock();
+
+	// Broadcast now we don't need the lock anymore
+	for (const FGuid& LostClientId : LostClientIDs)
+	{
+		ClientLostDelegate.Broadcast(LostClientId);
+	}
+}
+
 TArray<FDiscoveredClient> FDiscoveryRequester::GetDiscoveredClients() const
 {
 	return ImplPtr->GetDiscoveredClients();
 }
 
-FDelegateHandle FDiscoveryRequester::AddClientDiscoveredListener(FClientDiscovered::FDelegate InListener)
+FDiscoveryRequester::FClientFound& FDiscoveryRequester::ClientFound()
 {
-	return ImplPtr->ClientDiscovered.Add(MoveTemp(InListener));
+	return ImplPtr->ClientFoundDelegate;
 }
 
-void FDiscoveryRequester::RemoveClientDiscoveredListener(FDelegateHandle InListenerHandle)
+FDiscoveryRequester::FClientLost& FDiscoveryRequester::ClientLost()
 {
-	ImplPtr->ClientDiscovered.Remove(InListenerHandle);
+	return ImplPtr->ClientLostDelegate;
 }
 
 void FDiscoveryRequester::FImpl::OnTick()
 {
+	check(!IsInGameThread());
+
 	if (!bStarted)
 	{
 		return;
 	}
+
+	RemoveStaleClients();
 
 	FDiscoveryRequest* Message = FMessageEndpoint::MakeMessage<FDiscoveryRequest>();
 	Message->HostName = HostName;
@@ -206,13 +254,15 @@ void FDiscoveryRequester::FImpl::HandleDiscoveryResponse(
 	const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& InContext
 )
 {
+	check(!IsInGameThread());
+
 	FScopeLock Lock(&Mutex);
 
-	FDiscoveredClient* KnownClient = 
+	FDiscoveredClient* KnownClient =
 		KnownClients.FindByPredicate([MessageAddress = InContext->GetSender()](const FDiscoveredClient& InDiscoveredClient)
-		{
-			return InDiscoveredClient.GetMessageAddress() == MessageAddress;
-		});
+			{
+				return InDiscoveredClient.GetMessageAddress() == MessageAddress;
+			});
 
 	if (KnownClient)
 	{
@@ -220,15 +270,23 @@ void FDiscoveryRequester::FImpl::HandleDiscoveryResponse(
 		return;
 	}
 
-	FDiscoveredClient Client(InResponse.HostName, InResponse.IPAddress, InResponse.ExportPort, InContext->GetSender());
-	Client.SetLastDiscoveryResponse(FPlatformTime::Seconds());
+	// We bind the client ID to the message ID. It's just a convenient GUID.
+	FGuid ClientID;
+	bool bParseOK = FGuid::Parse(InContext->GetSender().ToString(), ClientID);
 
-	KnownClients.Emplace(Client);
+	check(bParseOK);
 
-	Mutex.Unlock();
+	if (bParseOK)
+	{
+		FDiscoveredClient Client(MoveTemp(ClientID), InResponse.HostName, InResponse.IPAddress, InResponse.ExportPort, InContext->GetSender());
+		Client.SetLastDiscoveryResponse(FPlatformTime::Seconds());
 
-	UE_LOG(LogLiveLinkHubDiscovery, Display, TEXT("New client discovered %s with IP address %s and endpoint ID: %s"), *Client.GetHostName(), *Client.GetIPAddress(), *Client.GetMessageAddress().ToString());
-	ClientDiscovered.Broadcast(Client);
+		KnownClients.Emplace(Client);
+		Mutex.Unlock();
+
+		UE_LOG(LogLiveLinkHubDiscovery, Display, TEXT("New client discovered %s with IP address %s and endpoint ID: %s"), *Client.GetHostName(), *Client.GetIPAddress(), *Client.GetClientID().ToString());
+		ClientFoundDelegate.Broadcast(Client);
+	}
 }
 
 void FDiscoveryRequester::FImpl::StartDiscoveryRequester()
@@ -244,5 +302,10 @@ FDiscoveryRequester::FDiscoveryRequester()
 }
 
 FDiscoveryRequester::~FDiscoveryRequester() = default;
+
+void FDiscoveryRequester::Start()
+{
+	ImplPtr->StartDiscoveryRequester();
+}
 
 } // namespace UE::CaptureManager

@@ -14,17 +14,17 @@ public:
 
 	TArray<FText> GetPresetDisplayNames() const;
 	bool SelectPresetByDisplayName(const FText& DisplayName);
-	const UIngestJobSettingsBase& GetSelectedPreset() const;
 
-	TObjectPtr<UIngestJobSettingsBase> CreateSettingsFromSelectedPreset(const FGuid& JobGuid);
-	TObjectPtr<UIngestJobSettingsBase> GetSettings(const FGuid& JobGuid) const;
-	int32 RemoveSettings(const TArray<FGuid>& JobGuids);
+	TStrongObjectPtr<const UIngestJobSettingsBase> GetSelectedPreset() const;
+	void CreateSettingsFromSelectedPreset(const FGuid& InJobGuid);
+	TArray<TWeakObjectPtr<UIngestJobSettingsBase>> GetSettings(const TArray<FGuid>& InJobGuids) const;
+
+	int32 RemoveSettings(const TArray<FGuid>& InJobGuids);
 
 private:
 	mutable FCriticalSection CriticalSection;
-	TObjectPtr<const UIngestJobSettingsBase> SelectedPreset;
-	TArray<TStrongObjectPtr<const UIngestJobSettingsBase>> Presets;
+	const UIngestJobSettingsBase* SelectedPreset = nullptr;
+	const TArray<TStrongObjectPtr<const UIngestJobSettingsBase>> Presets;
 	TArray<TStrongObjectPtr<UIngestJobSettingsBase>> Settings;
 };
-
 }

@@ -16,7 +16,7 @@ class CAPTUREMANAGERSETTINGS_API UCaptureManagerSettings : public UObject
 public:
 	GENERATED_BODY()
 
-	void Initialize();
+	UCaptureManagerSettings(const FObjectInitializer& InObjectInitializer);
 
 	/** Get the general naming tokens for Capture Manager. */
 	TObjectPtr<UCaptureManagerGeneralTokens> GetGeneralNamingTokens() const;
@@ -76,6 +76,10 @@ public:
 	UPROPERTY(VisibleAnywhere, Category = "Templates")
 	FText GeneralTokens;
 
+	/** The default host to target when uploading to an Unreal client (defaults to the local host if left empty) */
+	UPROPERTY(config, EditAnywhere, Category = "Upload")
+	FString DefaultUploadHostName;
+
 private:
 
 	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& InPropertyChangedEvent) override;
@@ -94,4 +98,7 @@ private:
 
 	UPROPERTY(Instanced, Transient)
 	TObjectPtr<UCaptureManagerAudioEncoderTokens> AudioEncoderNamingTokens;
+
+	FString LocalHostName;
+
 };

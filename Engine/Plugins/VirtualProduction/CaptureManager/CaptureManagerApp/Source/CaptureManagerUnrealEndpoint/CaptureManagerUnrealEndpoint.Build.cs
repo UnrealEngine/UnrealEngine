@@ -3,26 +3,27 @@
 using UnrealBuildTool;
 using System.IO;
 
-public class LiveLinkHubExportClient : ModuleRules
+public class CaptureManagerUnrealEndpoint : ModuleRules
 {
-	public LiveLinkHubExportClient(ReadOnlyTargetRules Target) : base(Target)
+	public CaptureManagerUnrealEndpoint(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
+		ShortName = "CMUnrealEndpoint";
 
 		PublicDependencyModuleNames.AddRange(new string[]
 		{
 			"Core",
 			"CoreUObject",
-			"Engine",
-			"CaptureUtils"
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
-			"UnrealEd",
-			"Sockets",
+			"CaptureManagerSettings",
 			"CaptureManagerTakeMetadata",
-			"LiveLinkHubCaptureMessaging"
+			"CaptureUtils",
+			"Engine",
+			"LiveLinkHubCaptureMessaging",
+			"MessagingCommon",
 		});
 	}
 }

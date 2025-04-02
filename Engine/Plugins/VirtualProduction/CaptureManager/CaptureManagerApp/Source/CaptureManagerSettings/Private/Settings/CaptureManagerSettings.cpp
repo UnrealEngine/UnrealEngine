@@ -2,6 +2,7 @@
 
 #include "Settings/CaptureManagerSettings.h"
 #include "Settings/CaptureManagerTemplateTokens.h"
+#include "Network/NetworkMisc.h"
 #include "Misc/Paths.h"
 
 namespace UE::CaptureManager::Private
@@ -10,22 +11,25 @@ constexpr FStringView DefaultWorkingDirectory = TEXTVIEW("CaptureManager/Working
 constexpr FStringView DefaultDownloadDirectory = TEXTVIEW("CaptureManager/Download/{yyyy}{mm}{dd}");
 }
 
-void UCaptureManagerSettings::Initialize()
+UCaptureManagerSettings::UCaptureManagerSettings(const FObjectInitializer& InObjectInitializer) :
+	Super(InObjectInitializer)
 {
+	LocalHostName = UE::CaptureManager::GetLocalHostNameChecked();
+
 	InitializeValuesIfNotSet();
 
-	GeneralNamingTokens = NewObject<UCaptureManagerGeneralTokens>(this, UCaptureManagerGeneralTokens::StaticClass());
+	GeneralNamingTokens = InObjectInitializer.CreateDefaultSubobject<UCaptureManagerGeneralTokens>(this, TEXT("GeneralNamingTokens"));
 	GeneralNamingTokens->CreateDefaultTokens();
 
-	VideoEncoderNamingTokens = NewObject<UCaptureManagerVideoEncoderTokens>(this, UCaptureManagerVideoEncoderTokens::StaticClass());
+	VideoEncoderNamingTokens = InObjectInitializer.CreateDefaultSubobject<UCaptureManagerVideoEncoderTokens>(this, TEXT("VideoEncoderNamingTokens"));
 	VideoEncoderNamingTokens->CreateDefaultTokens();
 
-	AudioEncoderNamingTokens = NewObject<UCaptureManagerAudioEncoderTokens>(this, UCaptureManagerAudioEncoderTokens::StaticClass());
+	AudioEncoderNamingTokens = InObjectInitializer.CreateDefaultSubobject<UCaptureManagerAudioEncoderTokens>(this, TEXT("AudioEncoderNamingTokens"));
 	AudioEncoderNamingTokens->CreateDefaultTokens();
 }
 
 TObjectPtr<UCaptureManagerGeneralTokens> UCaptureManagerSettings::GetGeneralNamingTokens() const
-{	
+{
 	return GeneralNamingTokens;
 }
 
@@ -58,5 +62,10 @@ void UCaptureManagerSettings::InitializeValuesIfNotSet()
 	if (DownloadDirectory.Path.IsEmpty())
 	{
 		DownloadDirectory.Path = FPaths::Combine(FPlatformProcess::UserTempDir(), Private::DefaultDownloadDirectory);
+	}
+
+	if (DefaultUploadHostName.IsEmpty())
+	{
+		DefaultUploadHostName = LocalHostName;
 	}
 }

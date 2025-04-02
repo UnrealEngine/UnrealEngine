@@ -4,7 +4,7 @@
 
 #include "LiveLinkHubExportClient.h"
 
-class LIVELINKHUBEXPORTCLIENT_API FLiveLinkHubExportManager
+class FLiveLinkHubExportManager
 {
 public:
 

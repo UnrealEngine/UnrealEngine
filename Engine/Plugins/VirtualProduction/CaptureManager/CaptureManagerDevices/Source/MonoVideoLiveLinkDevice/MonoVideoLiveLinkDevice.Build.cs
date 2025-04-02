@@ -26,7 +26,6 @@ public class MonoVideoLiveLinkDevice : ModuleRules
 			"LiveLinkCapabilities",
 			"Media",
 			"LiveLinkHubCaptureMessaging",
-			"LiveLinkHubExportClient",
 			"LiveLinkHub",
 			"ToolWidgets",
 			"Slate",

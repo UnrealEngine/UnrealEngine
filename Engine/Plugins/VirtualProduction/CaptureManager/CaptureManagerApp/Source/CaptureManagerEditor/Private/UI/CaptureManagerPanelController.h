@@ -7,6 +7,8 @@
 #include "TakeVirtualAsset.h"
 
 #include "IngestManagement/IngestJobProcessor.h"
+#include "CaptureManagerUnrealEndpointManager.h"
+
 #include "LiveLinkDeviceSubsystem.h"
 #include "LiveLinkDevice.h"
 #include "LiveLinkDeviceCapability_Connection.h"
@@ -66,7 +68,7 @@ private:
 	void OnJobsRemoved(const TArray<FGuid> JobGuids);
 	void OnProcessingStateChanged(UE::CaptureManager::FIngestJobProcessor::EProcessingState ProcessingState);
 	void OnFinishedEditingJobProperties(const FPropertyChangedEvent& PropertyChangedEvent);
-	void OnIngestJobSelectionChanged(TOptional<FGuid> JobGuid);
+	void OnIngestJobSelectionChanged(const TArray<FGuid>& InJobGuids);
 
 	TSharedPtr<FTakesView> TakesView;
 	TMap<FGuid, TStrongObjectPtr<class UConnectionStatusChangedObject>> ConnectionStatusChangedDelegates;
@@ -75,6 +77,7 @@ private:
 
 	static const int32 NumIngestJobExecutors = 2;
 	TSharedRef<UE::CaptureManager::FIngestPipelineManager> IngestPipelineManager;
+	TSharedRef<UE::CaptureManager::FUnrealEndpointManager> UnrealEndpointManager;
 	TSharedRef<UE::CaptureManager::FIngestJobSettingsManager> IngestJobSettingsManager;
 	TSharedPtr<UE::CaptureManager::SIngestJobProcessor> IngestJobProcessorWidget;
 	TSharedPtr<IDetailsView> IngestJobDetailsView;

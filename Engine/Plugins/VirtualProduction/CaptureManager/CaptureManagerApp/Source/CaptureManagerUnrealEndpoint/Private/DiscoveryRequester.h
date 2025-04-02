@@ -9,11 +9,12 @@ DECLARE_LOG_CATEGORY_EXTERN(LogLiveLinkHubDiscovery, Log, All)
 namespace UE::CaptureManager
 {
 
-class LIVELINKHUBDISCOVERY_API FDiscoveredClient
+class FDiscoveredClient
 {
 public:
 
-	FDiscoveredClient(FString InHostName, 
+	FDiscoveredClient(FGuid InClientID,
+					  FString InHostName, 
 					  FString InIPAddress, 
 					  uint16 InPort, 
 					  FMessageAddress InMessageAddress);
@@ -23,6 +24,7 @@ public:
 
 	bool IsActive() const;
 
+	FGuid GetClientID() const;
 	FString GetHostName() const;
 	FString GetIPAddress() const;
 	uint16 GetExportPort() const;
@@ -36,6 +38,7 @@ private:
 
 	static constexpr double InactiveTimeout = 5.0f;
 
+	FGuid ClientID;
 	FString HostName;
 	FString IPAddress;
 	uint16 ExportPort;
@@ -45,21 +48,22 @@ private:
 	std::atomic<double> LastDiscoveryResponse = 0.0f;
 };
 
-class LIVELINKHUBDISCOVERY_API FDiscoveryRequester
+class FDiscoveryRequester
 {
 public:
-	DECLARE_TS_MULTICAST_DELEGATE_OneParam(FClientDiscovered, const FDiscoveredClient& InClient);
+	DECLARE_TS_MULTICAST_DELEGATE_OneParam(FClientFound, const FDiscoveredClient& InClient);
+	DECLARE_TS_MULTICAST_DELEGATE_OneParam(FClientLost, const FGuid& InClientId);
 
 	FDiscoveryRequester();
 	~FDiscoveryRequester();
 
+	void Start();
 	TArray<FDiscoveredClient> GetDiscoveredClients() const;
 
-	FDelegateHandle AddClientDiscoveredListener(FClientDiscovered::FDelegate InListener);
-	void RemoveClientDiscoveredListener(FDelegateHandle InListenerHandle);
+	FClientFound& ClientFound();
+	FClientLost& ClientLost();
 
 private:
-
 	struct FImpl;
 	TUniquePtr<FImpl> ImplPtr;
 };

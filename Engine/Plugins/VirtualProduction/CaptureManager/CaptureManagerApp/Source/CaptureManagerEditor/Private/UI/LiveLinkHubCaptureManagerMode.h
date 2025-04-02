@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "CaptureManagerUnrealEndpointManager.h"
+
 #include "LiveLinkHubApplicationMode.h"
 
 #include "Framework/Docking/TabManager.h"
@@ -14,10 +16,6 @@
 #include "IMessageContext.h"
 #include "WorkflowOrientedApp/WorkflowTabManager.h"
 
-namespace UE::CaptureManager
-{
-	class FDiscoveryRequester;
-}
 
 class FCommunicationManager;
 
@@ -39,28 +37,10 @@ public:
 	virtual TArray<TSharedRef<SWidget>> GetStatusBarWidgets_Impl() override;
 	//~ End FLiveLinkHubApplicationMode interface
 private:
-
-	static constexpr float ConnectionInvokePeriod = 3.0f;
-
-	void OnConnectionStateChanged(FMessageAddress InClientAddress, bool bIsConnected);
-	void OnTick(TSharedRef<UE::CaptureManager::FDiscoveryRequester> InDiscoveryRequester, 
-				TSharedRef<FCommunicationManager> InCommunicationManager);
-
-	
-	FText GetConnectionStateText() const;
+	FText GetDiscoveredClientsText() const;
 
 private:
-	TSharedRef<UE::CaptureManager::FCaptureTimerManager> TimerManager;
-
-	FString LocalIpAddress;
-	TSharedRef<UE::CaptureManager::FDiscoveryRequester> DiscoveryRequester;
-
-	UE::CaptureManager::FCaptureTimerManager::FTimerHandle ConnectionInvoker;
-	TSharedRef<FCommunicationManager> CommunicationManager;
-	FDelegateHandle ConnectionChangedHandler;
-
+	TSharedRef<UE::CaptureManager::FUnrealEndpointManager> UnrealEndpointManager;
 	TSharedPtr<class FCaptureManagerPanelController> PanelController;
-	
-	std::atomic<bool> bIsConnected = false;
 };
 

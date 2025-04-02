@@ -10,7 +10,7 @@
 
 #include "CaptureManagerTakeMetadata.h"
 
-class CAPTURECOMMUNICATIONMANAGER_API FUploader
+class FUploader
 {
 private:
 
@@ -53,19 +53,17 @@ private:
 	friend class FCommunicationManager;
 };
 
-class CAPTURECOMMUNICATIONMANAGER_API FCommunicationManager
+class FCommunicationManager
 {
 public:
 
-	DECLARE_TS_MULTICAST_DELEGATE_TwoParams(FConnectionStateChanged, FMessageAddress InClientAddress, bool bIsConnected);
+	DECLARE_DELEGATE_TwoParams(FConnectionStateChanged, FMessageAddress InClientAddress, bool bIsConnected);
 
 	FCommunicationManager();
 	~FCommunicationManager();
 
-	FDelegateHandle AddConnectionStateListener(FConnectionStateChanged::FDelegate InListener);
-	void RemoveConnectionStateListener(FDelegateHandle InListenerHandle);
-
 	void Connect(FMessageAddress InAddress, FString InIpAddress, uint16 InPort);
+	void Disconnect();
 
 	TWeakPtr<FUploader> GetUploader(const FGuid& InCaptureSourceId,
 									const FString& InCaptureSourceName,
@@ -74,6 +72,8 @@ public:
 	void RemoveUploader(FGuid InCaptureSourceId);
 
 	bool IsConnected() const;
+
+	FConnectionStateChanged& ConnectionStateChanged();
 
 private:
 
@@ -89,7 +89,7 @@ private:
 									FUploader::FUploadStateUpdate InUploadUpdate,
 									FUploader::FUploadFinished InUploadFinished);
 
-	FConnectionStateChanged ConnectionStateChanged;
+	FConnectionStateChanged ConnectionStateChangedDelegate;
 
 	TSharedPtr<FCommMessenger> Messenger;
 	

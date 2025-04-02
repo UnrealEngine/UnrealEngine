@@ -2,12 +2,10 @@
 
 #include "LiveLinkHubCaptureManagerMode.h"
 
-
-#include "CaptureCommunicationManagerModule.h"
+#include "CaptureManagerUnrealEndpointModule.h"
 #include "CaptureManagerPanelController.h"
 #include "CaptureUtilsModule.h"
 #include "LiveLinkHubApplicationBase.h"
-#include "LiveLinkHubDiscoveryModule.h"
 #include "Network/NetworkMisc.h"
 #include "SIngestJobProcessor.h"
 #include "TakesView.h"
@@ -25,30 +23,6 @@ namespace UE::CaptureManager
 	const FName JobsListTabId("JobsListTabId");
 	const FName JobDetailsTabId("JobDetailsTabId");
 	const FName StatusBarId("StatusBarId");
-
-	static TSharedRef<UE::CaptureManager::FDiscoveryRequester> GetDiscoveryRequester()
-	{
-		FLiveLinkHubDiscovery& LiveLinkHubDiscovery =
-			FModuleManager::LoadModuleChecked<FLiveLinkHubDiscovery>("LiveLinkHubDiscovery");
-
-		return LiveLinkHubDiscovery.GetDiscoveryRequster();
-	}
-
-	static TSharedRef<FCommunicationManager> GetCommunicationManager()
-	{
-		FCaptureCommunicationManagerModule& Module =
-			FModuleManager::Get().LoadModuleChecked<FCaptureCommunicationManagerModule>("CaptureCommunicationManager");
-
-		return Module.GetManager();
-	}
-
-	static TSharedRef<FCaptureTimerManager> GetTimerManager()
-	{
-		FCaptureUtilsModule& Module =
-			FModuleManager::Get().LoadModuleChecked<FCaptureUtilsModule>("CaptureUtils");
-
-		return Module.GetTimerManager();
-	}
 }
 
 struct FTakeBrowserTabSummoner : public FWorkflowTabFactory
@@ -124,33 +98,13 @@ private:
 };
 
 FLiveLinkHubCaptureManagerMode::FLiveLinkHubCaptureManagerMode(TSharedPtr<FLiveLinkHubApplicationBase> App)
-	: FLiveLinkHubApplicationMode("CaptureManager", LOCTEXT("CaptureManagerModeLabel", "Capture Manager"), App)
-	, TimerManager(UE::CaptureManager::GetTimerManager())
-	, DiscoveryRequester(UE::CaptureManager::GetDiscoveryRequester())
-	, CommunicationManager(UE::CaptureManager::GetCommunicationManager())
+	: FLiveLinkHubApplicationMode("CaptureManager", LOCTEXT("CaptureManagerModeLabel", "Capture Manager"), App),
+	UnrealEndpointManager(FModuleManager::LoadModuleChecked<FCaptureManagerUnrealEndpointModule>("CaptureManagerUnrealEndpoint").GetEndpointManager())
 {
 	using namespace UE::CaptureManager;
 
 	TabLayout = FTabManager::NewLayout("LiveLinkCaptureManagerMode_v1.2");
 	
-	TOptional<FString> LocalIpAddressOpt = GetLocalIpAddress();
-
-	check(LocalIpAddressOpt.IsSet());
-
-	if (LocalIpAddressOpt.IsSet())
-	{
-		LocalIpAddress = LocalIpAddressOpt.GetValue();
-	}
-
-	using FConnectionStateDelegate = FCommunicationManager::FConnectionStateChanged::FDelegate;
-	ConnectionChangedHandler =
-		CommunicationManager->AddConnectionStateListener(FConnectionStateDelegate::CreateRaw(this, &FLiveLinkHubCaptureManagerMode::OnConnectionStateChanged));
-
-	ConnectionInvoker = TimerManager->AddTimer(
-		FTimerDelegate::CreateRaw(this, &FLiveLinkHubCaptureManagerMode::OnTick, DiscoveryRequester, CommunicationManager), 
-		ConnectionInvokePeriod, 
-		true);
-
 	TabLayout->AddArea
 		(
 			FTabManager::NewPrimaryArea()
@@ -220,71 +174,24 @@ FLiveLinkHubCaptureManagerMode::FLiveLinkHubCaptureManagerMode(TSharedPtr<FLiveL
 	TabFactories.RegisterFactory(MakeShared<FJobsDetailsTabSummoner>(App, PanelController));
 }
 
-FLiveLinkHubCaptureManagerMode::~FLiveLinkHubCaptureManagerMode()
-{
-	CommunicationManager->RemoveConnectionStateListener(ConnectionChangedHandler);
-	TimerManager->RemoveTimer(ConnectionInvoker);
-}
+FLiveLinkHubCaptureManagerMode::~FLiveLinkHubCaptureManagerMode() = default;
 
 TArray<TSharedRef<SWidget>> FLiveLinkHubCaptureManagerMode::GetStatusBarWidgets_Impl()
 {
-
 	return {
 		SNew(SBox)
 		.Padding(0, 4.0, 0, 0)
 		[
 			SNew(STextBlock)
-			.Text(this, &FLiveLinkHubCaptureManagerMode::GetConnectionStateText)
+			.Text(this, &FLiveLinkHubCaptureManagerMode::GetDiscoveredClientsText)
 		]
 	};
 }
 
-void FLiveLinkHubCaptureManagerMode::OnTick(TSharedRef<UE::CaptureManager::FDiscoveryRequester> InDiscoveryRequester,
-											TSharedRef<FCommunicationManager> InCommunicationManager)
+FText FLiveLinkHubCaptureManagerMode::GetDiscoveredClientsText() const
 {
-	using namespace UE::CaptureManager;
-
-	TArray<FDiscoveredClient> DiscoveredClients = InDiscoveryRequester->GetDiscoveredClients();
-
-	if (InCommunicationManager->IsConnected() || DiscoveredClients.IsEmpty())
-	{
-		return;
-	}
-
-	FDiscoveredClient* LocalActiveClient = DiscoveredClients.FindByPredicate(
-		[this](const FDiscoveredClient& InClient)
-		{
-			return InClient.GetIPAddress() == LocalIpAddress && InClient.IsActive();
-		}
-	);
-
-	if (LocalActiveClient)
-	{
-		InCommunicationManager->Connect(LocalActiveClient->GetMessageAddress(), LocalActiveClient->GetIPAddress(), LocalActiveClient->GetExportPort());
-	}
-}
-
-void FLiveLinkHubCaptureManagerMode::OnConnectionStateChanged(FMessageAddress InClientAddress, bool bInIsConnected)
-{
-	if (bInIsConnected)
-	{
-		TimerManager->RemoveTimer(ConnectionInvoker);
-	}
-	else
-	{
-		ConnectionInvoker = TimerManager->AddTimer(
-			FTimerDelegate::CreateRaw(this, &FLiveLinkHubCaptureManagerMode::OnTick, DiscoveryRequester, CommunicationManager),
-			ConnectionInvokePeriod, 
-			true);
-	}
-
-	bIsConnected = bInIsConnected;
-}
-
-
-FText FLiveLinkHubCaptureManagerMode::GetConnectionStateText() const
-{
-	return bIsConnected ? LOCTEXT("SStatusBarView_Connected", "Connected") : LOCTEXT("SStatusBarView_Disconnected", "Disconnected");
+	const int32 NumUnrealEndpoints = UnrealEndpointManager->GetNumEndpoints();
+	return FText::Format(LOCTEXT("DiscoveredClientsLabel", "Unreal Clients: {0}"), NumUnrealEndpoints);
 }
 
 #undef LOCTEXT_NAMESPACE

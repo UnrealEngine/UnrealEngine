@@ -27,7 +27,6 @@ public class CPSLiveLinkDevice : ModuleRules
 			"LiveLinkCapabilities",
 			"Media",
 			"LiveLinkHubCaptureMessaging",
-			"LiveLinkHubExportClient",
 			"LiveLinkHub",
 			"LiveLinkFaceMetadata",
 			"ToolWidgets",

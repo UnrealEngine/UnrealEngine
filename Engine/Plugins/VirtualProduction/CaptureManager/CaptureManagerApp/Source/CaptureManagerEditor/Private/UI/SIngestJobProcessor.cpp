@@ -68,7 +68,7 @@ void SIngestJobProcessor::Construct(const FArguments& Args)
 	IngestJobsView = SNew(SListView<TSharedRef<FIngestJob>>)
 		.ListItemsSource(&IngestJobs)
 		.OnGenerateRow(this, &SIngestJobProcessor::OnGenerateWidgetForList)
-		.SelectionMode(ESelectionMode::Single)
+		.SelectionMode(ESelectionMode::Multi)
 		.OnSelectionChanged(this, &SIngestJobProcessor::HandleSelectionChanged)
 		.HeaderRow
 		(
@@ -240,17 +240,22 @@ void SIngestJobProcessor::HandleProcessingStateChanged(FIngestJobProcessor::EPro
 	ProcessingStateChanged.ExecuteIfBound(ProcessingState);
 }
 
-void SIngestJobProcessor::HandleSelectionChanged(TSharedPtr<FIngestJob> InJobEntry, ESelectInfo::Type InSelectInfo)
+void SIngestJobProcessor::HandleSelectionChanged(
+	[[maybe_unused]] TSharedPtr<FIngestJob> InJobEntry,
+	[[maybe_unused]] ESelectInfo::Type InSelectInfo
+)
 {
-	TOptional<FGuid> JobGuid;
+	TArray<TSharedRef<FIngestJob>> SelectedJobs = IngestJobsView->GetSelectedItems();
 
-	// nullptr means no selection
-	if (InJobEntry)
+	TArray<FGuid> SelectedJobGuids;
+	SelectedJobGuids.Reserve(SelectedJobs.Num());
+
+	for (const TSharedRef<FIngestJob>& SelectedJob : SelectedJobs)
 	{
-		JobGuid = InJobEntry->GetGuid();
+		SelectedJobGuids.Emplace(SelectedJob->GetGuid());
 	}
 
-	SelectionChanged.ExecuteIfBound(MoveTemp(JobGuid));
+	SelectionChanged.ExecuteIfBound(SelectedJobGuids);
 }
 
 bool SIngestJobProcessor::ClearButtonIsEnabled() const
