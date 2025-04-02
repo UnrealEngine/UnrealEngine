@@ -400,6 +400,10 @@ uint2 PixelFromThreadIndex(uint Element)
 
 uint2 SwizzleThreadIndex(uint ThreadIndex)
 {
+#if 1
+	// At least currently, it seems to be faster to just compute the swizzling directly instead of using the LUT.
+	return PixelFromThreadIndex(ThreadIndex);
+#else
 	const uint2 LookupTable[64] =
 	{
 		PixelFromThreadIndex(8 * 0 + 0),
@@ -469,6 +473,7 @@ uint2 SwizzleThreadIndex(uint ThreadIndex)
 	};
 
 	return LookupTable[ThreadIndex];
+#endif
 }
 
 #endif // PLATFORM_SUPPORTS_HTILE_LOOKUP
