@@ -28,8 +28,6 @@ public:
 		return RegisterDataInterfaceClass(T::StaticClass());
 	}
 	
-	virtual void UpdateFunctionReferences(const FSoftObjectPath& InOldGraphPath, const FSoftObjectPath& InNewGraphPath) = 0;
-	
 protected:
 	virtual bool RegisterDataInterfaceClass(TSubclassOf<UOptimusComputeDataInterface> InDataInterfaceClass) = 0;
 };

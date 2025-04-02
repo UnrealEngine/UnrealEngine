@@ -62,54 +62,6 @@ bool FOptimusCoreModule::RegisterDataInterfaceClass(TSubclassOf<UOptimusComputeD
 	return false;
 }
 
-void FOptimusCoreModule::UpdateFunctionReferences(const FSoftObjectPath& InOldGraphPath, const FSoftObjectPath& InNewGraphPath)
-{
-	const FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
-	
-	// find all assets in the project
-	TArray<FAssetData> AssetDatas;
-	AssetRegistryModule.Get().GetAssetsByClass(UOptimusDeformer::StaticClass()->GetClassPathName(), AssetDatas);
-
-	FOptimusFunctionReferenceData FunctionReferenceData;
-	
-	// loop over all found assets
-	for(const FAssetData& AssetData : AssetDatas)
-	{
-		RegisterFunctionReferencesFromAsset(FunctionReferenceData, AssetData);
-	}
-	
-	if (FOptimusFunctionReferenceNodeSet* FunctionNodeArray = FunctionReferenceData.FunctionReferences.Find(InOldGraphPath))
-	{
-		for (TSoftObjectPtr<UOptimusNode_FunctionReference> FunctionNodePtr : FunctionNodeArray->Nodes)
-		{
-			UOptimusNode_FunctionReference* FunctionNode = FunctionNodePtr.LoadSynchronous();
-
-			if (FunctionNode)
-			{
-				FunctionNode->Modify();
-				FunctionNode->RefreshSerializedGraphPath(InNewGraphPath);
-				FunctionNode->MarkPackageDirty();
-			}
-		}
-	}
-}
-
-void FOptimusCoreModule::RegisterFunctionReferencesFromAsset(FOptimusFunctionReferenceData& InOutData, const FAssetData& AssetData)
-{
-	FString FunctionReferenceString = AssetData.GetTagValueRef<FString>(UOptimusDeformer::FunctionReferencesAssetTagName);
-
-	if (!FunctionReferenceString.IsEmpty())
-	{
-		FOptimusFunctionReferenceData AssetFunctionReferenceData;
-
-		FOptimusFunctionReferenceData::StaticStruct()->ImportText(*FunctionReferenceString, &AssetFunctionReferenceData, nullptr, PPF_None, nullptr, {});
-
-		for(const TPair<FSoftObjectPath, FOptimusFunctionReferenceNodeSet>& Pair : AssetFunctionReferenceData.FunctionReferences)
-		{
-			InOutData.FunctionReferences.FindOrAdd(Pair.Key).Nodes.Append(Pair.Value.Nodes);
-		}
-	}
-}
 
 IMPLEMENT_MODULE(FOptimusCoreModule, OptimusCore)
 

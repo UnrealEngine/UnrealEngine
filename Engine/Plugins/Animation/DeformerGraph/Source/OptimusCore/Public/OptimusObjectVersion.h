@@ -25,6 +25,7 @@ struct OPTIMUSCORE_API FOptimusObjectVersion
 		SkinnedMeshWriteDIColorBufferManualFetchSwizzle,
 		PropertyPinSupport,
 		KernelThreadIndexUsingTotalThreadCount,
+		FunctionGraphUseGuid,
 
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,

@@ -3,6 +3,7 @@
 #include "OptimusEditorGraphSchemaActions.h"
 
 #include "OptimusComponentSource.h"
+#include "OptimusDeformer.h"
 #include "OptimusEditorGraph.h"
 #include "OptimusEditorGraphNode.h"
 #include "OptimusEditorHelpers.h"
@@ -145,16 +146,23 @@ UEdGraphNode* FOptimusGraphSchemaAction_NewFunctionReferenceNode::PerformAction(
 	
 	if (ensure(Graph != nullptr))
 	{
-		UOptimusNode* ModelNode = Graph->GetModelGraph()->AddFunctionReferenceNode(GraphPath, InLocation);
-
-		// FIXME: Automatic connection from the given pin.
-
-		UEdGraphNode* GraphNode = Graph->FindGraphNodeFromModelNode(ModelNode);
-		if (GraphNode && bInSelectNewNode)
+		if (UOptimusDeformer* Deformer = AssetPath.LoadSynchronous())
 		{
-			Graph->SelectNodeSet({GraphNode});
+			if (UOptimusFunctionNodeGraph* FunctionGraph = Deformer->FindFunctionByGuid(FunctionGraphGuid))
+			{
+				UOptimusNode* ModelNode = Graph->GetModelGraph()->AddFunctionReferenceNode(FunctionGraph, InLocation);
+
+				// FIXME: Automatic connection from the given pin.
+
+				UEdGraphNode* GraphNode = Graph->FindGraphNodeFromModelNode(ModelNode);
+				if (GraphNode && bInSelectNewNode)
+				{
+					Graph->SelectNodeSet({GraphNode});
+				}
+				return GraphNode;	
+			}
 		}
-		return GraphNode;
+	
 	}
 
 	return nullptr;

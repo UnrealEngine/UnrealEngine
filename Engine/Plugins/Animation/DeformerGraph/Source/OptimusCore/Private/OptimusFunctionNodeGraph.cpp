@@ -1,7 +1,9 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "OptimusFunctionNodeGraph.h"
-#include "OptimusFunctionNodeGraphHeader.h"
+#include "OptimusFunctionNodeGraphHeaderWithGuid.h"
+#include "OptimusDeformer.h"
+#include "OptimusObjectVersion.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(OptimusFunctionNodeGraph)
 
@@ -13,9 +15,40 @@ UOptimusFunctionNodeGraph::UOptimusFunctionNodeGraph()
 {
 }
 
+void UOptimusFunctionNodeGraph::PostLoad()
+{
+	Super::PostLoad();
+
+	FOptimusObjectVersion::Type ObjectVersion = static_cast<FOptimusObjectVersion::Type>(GetLinkerCustomVersion(FOptimusObjectVersion::GUID));
+	if (ObjectVersion < FOptimusObjectVersion::FunctionGraphUseGuid)
+	{
+		check(!Guid.IsValid());
+		Guid = GetGuidForGraphWithoutGuid(TSoftObjectPtr(this));
+	}
+
+	check(Guid.IsValid());
+}
+
 FString UOptimusFunctionNodeGraph::GetNodeName() const
 {
 	return GetName();
+}
+
+void UOptimusFunctionNodeGraph::Init()
+{
+	Guid = FGuid::NewGuid();
+}
+
+FOptimusFunctionGraphIdentifier UOptimusFunctionNodeGraph::GetGraphIdentifier() const
+{
+	FOptimusFunctionGraphIdentifier GraphIdentifier;
+	GraphIdentifier.Asset = GetTypedOuter<UOptimusDeformer>();
+	
+	check(Guid.IsValid());
+	
+	GraphIdentifier.Guid = Guid;
+
+	return GraphIdentifier;
 }
 
 TArray<FName> UOptimusFunctionNodeGraph::GetAccessSpecifierOptions() const
@@ -23,15 +56,25 @@ TArray<FName> UOptimusFunctionNodeGraph::GetAccessSpecifierOptions() const
 	return {AccessSpecifierPublicName, AccessSpecifierPrivateName};
 }
 
-FOptimusFunctionNodeGraphHeader UOptimusFunctionNodeGraph::GetHeader() const
+FOptimusFunctionNodeGraphHeaderWithGuid UOptimusFunctionNodeGraph::GetHeaderWithGuid() const
 {
-	FOptimusFunctionNodeGraphHeader Header;
+	FOptimusFunctionNodeGraphHeaderWithGuid Header;
 
-	Header.GraphPath = const_cast<UOptimusFunctionNodeGraph*>(this);
+	Header.FunctionGraphGuid = Guid;
 	Header.FunctionName = GetFName();
 	Header.Category = Category;
 
-	return Header;
+	return Header;	
+}
+
+FGuid UOptimusFunctionNodeGraph::GetGuid() const
+{
+	return Guid;
+}
+
+FGuid UOptimusFunctionNodeGraph::GetGuidForGraphWithoutGuid(TSoftObjectPtr<UOptimusFunctionNodeGraph> InGraph)
+{
+	return FGuid::NewDeterministicGuid(InGraph.ToString());
 }
 
 

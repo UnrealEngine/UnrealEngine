@@ -7,6 +7,7 @@
 
 #include "OptimusComputeDataInterface.h"
 #include "OptimusDataType.h"
+#include "OptimusFunctionNodeGraph.h"
 #include "OptimusFunctionNodeGraphHeader.h"
 
 #include "OptimusEditorGraphSchemaActions.generated.h"
@@ -128,7 +129,9 @@ struct FOptimusGraphSchemaAction_NewFunctionReferenceNode:
 	// Inherit the base class's constructors
 	using FEdGraphSchemaAction::FEdGraphSchemaAction;
 
-	TSoftObjectPtr<UOptimusFunctionNodeGraph> GraphPath;
+	TSoftObjectPtr<UOptimusDeformer> AssetPath;
+
+	FGuid FunctionGraphGuid;
 
 	static FName StaticGetTypeId() { static FName Type("FOptimusGraphSchemaAction_NewFunctionReferenceNode"); return Type; }
 	FName GetTypeId() const override { return StaticGetTypeId(); }

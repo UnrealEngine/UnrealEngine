@@ -59,6 +59,8 @@
 
 #include "OptimusDeformerDynamicInstanceManager.h"
 #include "OptimusFunctionNodeGraphHeader.h"
+#include "OptimusFunctionNodeGraphHeaderWithGuid.h"
+#include "AssetRegistry/AssetRegistryModule.h"
 #include "Nodes/OptimusNode_FunctionReference.h"
 #include "Nodes/OptimusNode_SubGraphReference.h"
 
@@ -69,8 +71,8 @@
 static const FName DefaultResourceName("Resource");
 static const FName DefaultVariableName("Variable");
 
-const FName UOptimusDeformer::PublicFunctionsAssetTagName = TEXT("PublicFunctions");
-const FName UOptimusDeformer::FunctionReferencesAssetTagName = TEXT("FunctionReferences");
+const TCHAR* UOptimusDeformer::PublicFunctionsAssetTagName = TEXT("PublicFunctions");
+const TCHAR* UOptimusDeformer::PublicFunctionsWithGuidAssetTagName = TEXT("PublicFunctionsWithGuid");
 
 UOptimusDeformer::UOptimusDeformer()
 {
@@ -211,6 +213,18 @@ TArray<UOptimusFunctionNodeGraph*> UOptimusDeformer::GetFunctionGraphs(FName InA
 	return FunctionGraphs;
 }
 
+UOptimusFunctionNodeGraph* UOptimusDeformer::FindFunctionByGuid(FGuid InFunctionGraphGuid)
+{
+	for (UOptimusFunctionNodeGraph* FunctionNodeGraph : GetFunctionGraphs())
+	{
+		if (FunctionNodeGraph->GetGuid() == InFunctionGraphGuid)
+		{
+			return FunctionNodeGraph;
+		}
+	}
+
+	return nullptr;
+}
 
 UOptimusVariableDescription* UOptimusDeformer::AddVariable(
 	FOptimusDataTypeRef InDataTypeRef, 
@@ -1617,6 +1631,52 @@ TArray<UOptimusNode*> UOptimusDeformer::GetAllNodesOfClass(UClass* InNodeClass) 
 	}
 
 	return NodesFound;
+}
+
+void UOptimusDeformer::OnGraphRenamedOrRemoved(UOptimusNodeGraph* InGraph) const
+{
+	if (UOptimusFunctionNodeGraph* FunctionNodeGraph = Cast<UOptimusFunctionNodeGraph>(InGraph))
+	{
+		const FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
+		IAssetRegistry&	AssetRegistry = AssetRegistryModule.Get();
+
+		TArray<FAssetIdentifier> Referencers;
+		FAssetIdentifier Source(InGraph->GetPackage()->GetFName(), NAME_None);
+		AssetRegistry.GetReferencers(Source, Referencers);
+
+		Referencers.Add(Source);
+		
+		for (const FAssetIdentifier& Referencer : Referencers)
+		{
+			TArray<FAssetData> Assets;
+			AssetRegistry.GetAssetsByPackageName(Referencer.PackageName, Assets);
+
+			for (const FAssetData& Asset : Assets)
+			{
+				if (Asset.IsInstanceOf(UOptimusDeformer::StaticClass()))
+				{
+					constexpr bool bLoad = false;
+					if (UOptimusDeformer* ReferencerDeformer = Cast<UOptimusDeformer>(Asset.FastGetAsset(bLoad)))
+					{
+						ReferencerDeformer->UpdateFunctionReferenceNodeDisplayName(FunctionNodeGraph->GetGraphIdentifier());
+					}
+				}
+			}
+		}	
+	}
+}
+
+void UOptimusDeformer::UpdateFunctionReferenceNodeDisplayName(const FOptimusFunctionGraphIdentifier& InRenamedFunction)
+{
+	TArray<UOptimusNode*> FunctionNodes = GetAllNodesOfClass(UOptimusNode_FunctionReference::StaticClass());
+	for (UOptimusNode* Node: FunctionNodes)
+	{
+		UOptimusNode_FunctionReference* ReferenceNode = CastChecked<UOptimusNode_FunctionReference>(Node);
+		if (ReferenceNode->GetReferencedFunctionGraphIdentifier() == InRenamedFunction)
+		{
+			ReferenceNode->UpdateDisplayName();
+		}
+	}
 }
 
 struct FOptimusInstancedNode
@@ -3239,12 +3299,21 @@ void UOptimusDeformer::Notify(EOptimusGlobalNotifyType InNotifyType, UObject* In
 	switch (InNotifyType)
 	{
 	case EOptimusGlobalNotifyType::GraphAdded: 
-	case EOptimusGlobalNotifyType::GraphRemoved:
 	case EOptimusGlobalNotifyType::GraphIndexChanged:
-	case EOptimusGlobalNotifyType::GraphRenamed:
 		checkSlow(Cast<UOptimusNodeGraph>(InObject) != nullptr);
 		break;
+		
+	case EOptimusGlobalNotifyType::GraphRemoved:
+	case EOptimusGlobalNotifyType::GraphRenamed:
+		{
+			UOptimusNodeGraph* Graph = CastChecked<UOptimusNodeGraph>(InObject);
+			if (ensure(Graph))
+			{
+				OnGraphRenamedOrRemoved(Graph);
+			}
 
+			break;
+		}
 	case EOptimusGlobalNotifyType::ComponentBindingAdded:
 	case EOptimusGlobalNotifyType::ComponentBindingRemoved:
 	case EOptimusGlobalNotifyType::ComponentBindingIndexChanged:
@@ -3452,7 +3521,33 @@ void UOptimusDeformer::PostLoad()
 	if (Status != EOptimusDeformerStatus::HasErrors &&
 		ObjectVersion < FOptimusObjectVersion::LatestVersion)
 	{
-		Compile();
+		bool bDelayCompile = false;
+		if (ObjectVersion < FOptimusObjectVersion::FunctionGraphUseGuid)
+		{
+			TArray<UOptimusNode*> FunctionNodes = GetAllNodesOfClass(UOptimusNode_FunctionReference::StaticClass());
+			if (FunctionNodes.Num() > 0)
+			{
+				bDelayCompile = true;
+				// Before this version, external function graphs were only soft references 
+				// so in some case it is not possible make sure they are fully loaded during PostLoad.
+				// Delaying the compilation here such that it is performed after all dependencies are fully loaded (hopefully)
+				// It is best to resave the asset to avoid going down this path
+				FFunctionGraphTask::CreateAndDispatchWhenReady(
+					[WeakThis = TWeakObjectPtr(this)]()
+					{
+						if (WeakThis.IsValid())
+						{
+							WeakThis->Compile();
+						}
+					}
+				, TStatId(), NULL, ENamedThreads::GameThread);	
+			}
+		}
+
+		if (!bDelayCompile)
+		{
+			Compile();
+		}
 	}
 }
 
@@ -3823,37 +3918,19 @@ void UOptimusDeformer::GetAssetRegistryTags(FAssetRegistryTagsContext Context) c
 		Context.AddTag(FAssetRegistryTag(TEXT("PrimaryBindingClass"), *ClassPath.ToString(), FAssetRegistryTag::TT_Hidden));
 	}
 
-	// Expose all the public functions
+	// Expose all the public functions, we used to use FOptimusFunctionNodeGraphHeader, but has since switched to FOptimusFunctionNodeGraphHeaderWithGuid
 	{
-		FOptimusFunctionNodeGraphHeaderArray PublicFunctionHeadersArray;
+		FOptimusFunctionNodeGraphHeaderWithGuidArray PublicFunctionHeadersArray;
 		for (const UOptimusFunctionNodeGraph* FunctionNodeGraph: GetFunctionGraphs(UOptimusFunctionNodeGraph::AccessSpecifierPublicName))
 		{
-			PublicFunctionHeadersArray.Headers.Add(FunctionNodeGraph->GetHeader());
+			PublicFunctionHeadersArray.Headers.Add(FunctionNodeGraph->GetHeaderWithGuid());
 		}
-
 	
 		FString PublicFunctionString;
 	
-		FOptimusFunctionNodeGraphHeaderArray::StaticStruct()->ExportText(PublicFunctionString, &PublicFunctionHeadersArray, nullptr, nullptr, PPF_None, nullptr);
+		FOptimusFunctionNodeGraphHeaderWithGuidArray::StaticStruct()->ExportText(PublicFunctionString, &PublicFunctionHeadersArray, nullptr, nullptr, PPF_None, nullptr);
 
-		Context.AddTag(FAssetRegistryTag(PublicFunctionsAssetTagName, *PublicFunctionString, FAssetRegistryTag::TT_Hidden));	
-	}
-
-	// Record all nodes referencing a function, such that function nodes can react when the referencing function changes
-	{
-		FOptimusFunctionReferenceData FunctionReferenceData;
-		TArray<UOptimusNode*> FunctionNodes = GetAllNodesOfClass(UOptimusNode_FunctionReference::StaticClass());
-
-		for (UOptimusNode* Node : FunctionNodes)
-		{
-			UOptimusNode_FunctionReference* FunctionNode = CastChecked<UOptimusNode_FunctionReference>(Node);
-			FunctionReferenceData.FunctionReferences.FindOrAdd(FunctionNode->GetSerializedGraphPath()).Nodes.Add(FunctionNode);
-		}
-
-		FString FunctionReferenceString;
-		FOptimusFunctionReferenceData::StaticStruct()->ExportText(FunctionReferenceString, &FunctionReferenceData, nullptr, nullptr, PPF_None, nullptr);
-
-		Context.AddTag(FAssetRegistryTag(FunctionReferencesAssetTagName, *FunctionReferenceString, FAssetRegistryTag::TT_Hidden));	
+		Context.AddTag(FAssetRegistryTag(PublicFunctionsWithGuidAssetTagName, *PublicFunctionString, FAssetRegistryTag::TT_Hidden));
 	}
 
 	{
@@ -4223,20 +4300,8 @@ bool UOptimusDeformer::MoveGraphDirect(
 
 bool UOptimusDeformer::RenameGraphDirect(UOptimusNodeGraph* InGraph, const FString& InNewName)
 {
-	FSoftObjectPath PreviousFunctionGraphPath;
-	if (InGraph->GetGraphType() == EOptimusNodeGraphType::Function)
-	{
-		PreviousFunctionGraphPath = FSoftObjectPath(InGraph);
-	}	
-	
 	if (Optimus::RenameObject(InGraph, *InNewName, nullptr))
 	{
-		if (InGraph->GetGraphType() == EOptimusNodeGraphType::Function)
-		{
-			IOptimusCoreModule& OptimusCoreModule = IOptimusCoreModule::Get();
-			OptimusCoreModule.UpdateFunctionReferences(PreviousFunctionGraphPath, FSoftObjectPath(InGraph));
-		}
-
 		Notify(EOptimusGlobalNotifyType::GraphRenamed, InGraph);
 		return true;
 	}

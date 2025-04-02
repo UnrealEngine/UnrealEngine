@@ -11,7 +11,6 @@
 #include "OptimusNode_FunctionReference.generated.h"
 
 
-class UOptimusFunctionNodeGraph;
 
 UCLASS(Hidden)
 class UOptimusNode_FunctionReference :
@@ -42,19 +41,27 @@ public:
 	UOptimusComponentSourceBinding* GetDefaultComponentBinding(const FOptimusPinTraversalContext& InTraversalContext) const override;
 	UOptimusNodePin* GetDefaultComponentBindingPin() const override;
 
-	FSoftObjectPath GetSerializedGraphPath() const;
-	void InitializeSerializedGraphPath(const FSoftObjectPath& InInitialGraphPath);
-	void RefreshSerializedGraphPath(const FSoftObjectPath& InRenamedGraphPath);
+	void SetReferencedFunctionGraph(const FOptimusFunctionGraphIdentifier& InGraphIdentifier);
+	const FOptimusFunctionGraphIdentifier& GetReferencedFunctionGraphIdentifier();
+	void UpdateDisplayName();
 	
 protected:
+	void PostLoadNodeSpecificData() override;
 	void InitializeTransientData() override;
 	
-	/** The graph that owns us. This contains all the necessary pin information to add on
-	 * the terminal node.
-	 */
 	UPROPERTY()
-	TSoftObjectPtr<UOptimusFunctionNodeGraph> FunctionGraph;
+	FOptimusFunctionGraphIdentifier FunctionGraphIdentifier;
 
 	UPROPERTY()
 	TWeakObjectPtr<UOptimusNodePin> DefaultComponentPin;
+
+	UPROPERTY(Transient, VisibleAnywhere, Category=FunctionReference, DisplayName = "Referenced Function Graph")
+	TWeakObjectPtr<UOptimusFunctionNodeGraph> ResolvedFunctionGraph;
+	
+private:
+	UE_DEPRECATED(5.6, "Use FunctionGraphIdentifier instead.")
+	UPROPERTY(Meta = (DeprecatedProperty))
+	TSoftObjectPtr<UOptimusFunctionNodeGraph> FunctionGraph_DEPRECATED;
+
+	bool bDelayResolvingGraph = false;
 };

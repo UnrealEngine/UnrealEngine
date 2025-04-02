@@ -614,13 +614,13 @@ UOptimusNode* UOptimusNodeGraph::AddCommentNode(const FVector2D& InPosition, con
 		});	
 }
 
-UOptimusNode* UOptimusNodeGraph::AddFunctionReferenceNode(TSoftObjectPtr<UOptimusFunctionNodeGraph> InFunctionGraph, const FVector2D& InPosition)
+UOptimusNode* UOptimusNodeGraph::AddFunctionReferenceNode(UOptimusFunctionNodeGraph* InFunctionGraph, const FVector2D& InPosition)
 {
 	return AddNodeInternal(UOptimusNode_FunctionReference::StaticClass(), InPosition,
 	[InFunctionGraph](UOptimusNode *InNode)
 	{
 		UOptimusNode_FunctionReference* FunctionNode = CastChecked<UOptimusNode_FunctionReference>(InNode);
-		FunctionNode->InitializeSerializedGraphPath(InFunctionGraph.ToSoftObjectPath());
+		FunctionNode->SetReferencedFunctionGraph(InFunctionGraph->GetGraphIdentifier());
 	});
 }
 
@@ -1862,7 +1862,7 @@ bool UOptimusNodeGraph::ConvertToFunction(UOptimusNode* InSubGraphNode)
 				UOptimusFunctionNodeGraph* FunctionGraph = CastChecked<UOptimusFunctionNodeGraph>(InGraph);
 				FunctionGraph->InputBindings = SubGraph->InputBindings;
 				FunctionGraph->OutputBindings = SubGraph->OutputBindings;
-
+				FunctionGraph->Init();
 				return true;
 			});
 	
@@ -1922,7 +1922,7 @@ bool UOptimusNodeGraph::ConvertToFunction(UOptimusNode* InSubGraphNode)
 			{
 				UOptimusNode_FunctionReference* FunctionNode = Cast<UOptimusNode_FunctionReference>(InNode); 
 				UOptimusFunctionNodeGraph* FunctionGraph = Cast<UOptimusFunctionNodeGraph>(PathResolver->ResolveGraphPath(FunctionGraphPath));
-				FunctionNode->InitializeSerializedGraphPath(FunctionGraph);
+				FunctionNode->SetReferencedFunctionGraph(FunctionGraph->GetGraphIdentifier());
 				
 				return FunctionNode->SetGraphPositionDirect(ReferenceNodePosition);
 			});

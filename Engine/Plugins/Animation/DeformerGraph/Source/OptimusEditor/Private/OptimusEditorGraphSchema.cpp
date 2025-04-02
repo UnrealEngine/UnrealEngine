@@ -22,6 +22,7 @@
 #include "OptimusDeformer.h"
 #include "OptimusEditorGraphConnectionDrawingPolicy.h"
 #include "OptimusFunctionNodeGraph.h"
+#include "OptimusFunctionNodeGraphHeaderWithGuid.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Styling/SlateIconFinder.h"
 
@@ -176,7 +177,7 @@ void UOptimusEditorGraphSchema::GetGraphActions(
 				{
 					for (UOptimusFunctionNodeGraph* FunctionNodeGraph : Deformer->GetFunctionGraphs(UOptimusFunctionNodeGraph::AccessSpecifierPrivateName))
 					{
-						FOptimusFunctionNodeGraphHeader Header = FunctionNodeGraph->GetHeader();
+						FOptimusFunctionNodeGraphHeaderWithGuid Header = FunctionNodeGraph->GetHeaderWithGuid();
 				
 						TSharedPtr< FOptimusGraphSchemaAction_NewFunctionReferenceNode> Action(
 									new FOptimusGraphSchemaAction_NewFunctionReferenceNode(
@@ -185,7 +186,8 @@ void UOptimusEditorGraphSchema::GetGraphActions(
 										/* Tooltip */{}, 0, /* Keywords */{}
 								));
 
-						Action->GraphPath = Header.GraphPath;
+						Action->AssetPath = Deformer;
+						Action->FunctionGraphGuid = Header.FunctionGraphGuid;
 
 						IoActionBuilder.AddAction(Action);
 					}
@@ -203,34 +205,66 @@ void UOptimusEditorGraphSchema::GetGraphActions(
 		// This triggers the gathering of asset tags across assets
 		AssetRegistryModule.Get().GetAssetsByClass(UOptimusDeformer::StaticClass()->GetClassPathName(), AssetDatas);
 
-		for (FAssetData& AssetData : AssetDatas)
+		auto AddPublicFunctionAction = [&IoActionBuilder](const FAssetData& AssetData, const FOptimusFunctionNodeGraphHeaderWithGuid& Header)
 		{
-			FString PublicFunctionString = AssetData.GetTagValueRef<FString>(UOptimusDeformer::PublicFunctionsAssetTagName);
+			const FText FunctionName = FText::FromName(Header.FunctionName);
 
-			if (!PublicFunctionString.IsEmpty())
+			const FText Category = FText::FromName(Header.Category);
+
+			TSharedPtr< FOptimusGraphSchemaAction_NewFunctionReferenceNode> Action(
+				new FOptimusGraphSchemaAction_NewFunctionReferenceNode(
+					Category,
+					FunctionName,
+					/* Tooltip */{}, 0, /* Keywords */{}
+			));
+
+			Action->AssetPath = AssetData.GetSoftObjectPath();
+			Action->FunctionGraphGuid = Header.FunctionGraphGuid;
+
+			IoActionBuilder.AddAction(Action);	
+		};
+		
+		for (const FAssetData& AssetData : AssetDatas)
+		{
+			// Old public function exports
 			{
-				FOptimusFunctionNodeGraphHeaderArray PublicFunctionHeaderArray;
+				FString PublicFunctionString = AssetData.GetTagValueRef<FString>(UOptimusDeformer::PublicFunctionsAssetTagName);
 
-				FOptimusFunctionNodeGraphHeaderArray::StaticStruct()->ImportText(*PublicFunctionString, &PublicFunctionHeaderArray, nullptr, PPF_None, nullptr, {});
-
-				for (const FOptimusFunctionNodeGraphHeader& Header : PublicFunctionHeaderArray.Headers)
+				if (!PublicFunctionString.IsEmpty())
 				{
-					const FText FunctionName = FText::FromName(Header.FunctionName);
+					FOptimusFunctionNodeGraphHeaderArray PublicFunctionHeaderArray;
 
-					const FText Category = FText::FromName(Header.Category);
+					FOptimusFunctionNodeGraphHeaderArray::StaticStruct()->ImportText(*PublicFunctionString, &PublicFunctionHeaderArray, nullptr, PPF_None, nullptr, {});
 
-					TSharedPtr< FOptimusGraphSchemaAction_NewFunctionReferenceNode> Action(
-						new FOptimusGraphSchemaAction_NewFunctionReferenceNode(
-							Category,
-							FunctionName,
-							/* Tooltip */{}, 0, /* Keywords */{}
-					));
+					for (const FOptimusFunctionNodeGraphHeader& Header : PublicFunctionHeaderArray.Headers)
+					{
 
-					Action->GraphPath = Header.GraphPath;
-
-					IoActionBuilder.AddAction(Action);	
-				}
+						// Unfortunately we need to do a load here because we need to grab the latest Guid from the function graph
+						if (UOptimusFunctionNodeGraph* FunctionNodeGraph = Header.GraphPath.LoadSynchronous())
+						{
+							FOptimusFunctionNodeGraphHeaderWithGuid HeaderWithGuid = FunctionNodeGraph->GetHeaderWithGuid();
+							AddPublicFunctionAction(AssetData, HeaderWithGuid);
+						}
+					}
+				}	
 			}
+
+			// New public function exports
+			{
+				FString PublicFunctionString = AssetData.GetTagValueRef<FString>(UOptimusDeformer::PublicFunctionsAssetTagName);
+
+				if (!PublicFunctionString.IsEmpty())
+				{
+					FOptimusFunctionNodeGraphHeaderWithGuidArray PublicFunctionHeaderArray;
+
+					FOptimusFunctionNodeGraphHeaderWithGuidArray::StaticStruct()->ImportText(*PublicFunctionString, &PublicFunctionHeaderArray, nullptr, PPF_None, nullptr, {});
+
+					for (const FOptimusFunctionNodeGraphHeaderWithGuid& Header : PublicFunctionHeaderArray.Headers)
+					{
+						AddPublicFunctionAction(AssetData, Header);	
+					}
+				}	
+			}	
 		}	
 	}
 	

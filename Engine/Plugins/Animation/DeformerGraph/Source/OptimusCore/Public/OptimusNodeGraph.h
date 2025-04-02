@@ -169,7 +169,7 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = OptimusNodeGraph)
 	UOptimusNode* AddFunctionReferenceNode(
-		TSoftObjectPtr<UOptimusFunctionNodeGraph> InFunctionGraph,
+		UOptimusFunctionNodeGraph* InFunctionGraph,
 		const FVector2D& InPosition
 	);
 

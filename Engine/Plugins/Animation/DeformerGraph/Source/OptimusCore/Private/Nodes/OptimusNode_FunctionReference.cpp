@@ -8,24 +8,34 @@
 #include "OptimusNodePin.h"
 #include "OptimusNode_GraphTerminal.h"
 #include "OptimusComponentSource.h"
+#include "OptimusCoreModule.h"
 #include "OptimusDeformer.h"
+#include "OptimusObjectVersion.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(OptimusNode_FunctionReference)
 
 
+UOptimusFunctionNodeGraph* FOptimusFunctionGraphIdentifier::Resolve()
+{
+	return Asset->FindFunctionByGuid(Guid);
+}
+
 FName UOptimusNode_FunctionReference::GetNodeCategory() const
 {
-	return FunctionGraph->Category;
+	if (ResolvedFunctionGraph.IsValid())
+	{
+		return ResolvedFunctionGraph->Category;
+	}
 
+	return NAME_None;
 }
 
 FText UOptimusNode_FunctionReference::GetDisplayName() const
 {
-	if (FunctionGraph.IsValid())
+	if (ResolvedFunctionGraph.IsValid())
 	{
-		return FText::FromString(FunctionGraph->GetNodeName());
+		return FText::FromString(ResolvedFunctionGraph->GetNodeName());
 	}
-
 	
 	return FText::FromString("<graph missing>");
 }
@@ -33,7 +43,7 @@ FText UOptimusNode_FunctionReference::GetDisplayName() const
 
 void UOptimusNode_FunctionReference::ConstructNode()
 {
-	if (FunctionGraph.IsValid())
+	if (ResolvedFunctionGraph.IsValid())
 	{
 		const FOptimusDataTypeRegistry& TypeRegistry = FOptimusDataTypeRegistry::Get();
 		FOptimusDataTypeRef ComponentSourceType = TypeRegistry.FindType(*UOptimusComponentSourceBinding::StaticClass());
@@ -41,11 +51,11 @@ void UOptimusNode_FunctionReference::ConstructNode()
 		
 		// After a duplicate, the kernel node has no pins, so we need to reconstruct them from
 		// the bindings. We can assume that all naming clashes have already been dealt with.
-		for (const FOptimusParameterBinding& Binding: FunctionGraph->InputBindings)
+		for (const FOptimusParameterBinding& Binding: ResolvedFunctionGraph->InputBindings)
 		{
 			AddPinDirect(Binding, EOptimusNodePinDirection::Input);
 		}
-		for (const FOptimusParameterBinding& Binding: FunctionGraph->OutputBindings)
+		for (const FOptimusParameterBinding& Binding: ResolvedFunctionGraph->OutputBindings)
 		{
 			AddPinDirect(Binding, EOptimusNodePinDirection::Output);
 		}
@@ -63,7 +73,7 @@ FOptimusRoutedNodePin UOptimusNode_FunctionReference::GetPinCounterpart(
 		return {};
 	}
 
-	if (!FunctionGraph.IsValid())
+	if (!ResolvedFunctionGraph.IsValid())
 	{
 		return {};
 	}
@@ -71,14 +81,14 @@ FOptimusRoutedNodePin UOptimusNode_FunctionReference::GetPinCounterpart(
 	UOptimusNode_GraphTerminal* CounterpartNode = nullptr;
 	if (InNodePin->GetDirection() == EOptimusNodePinDirection::Input)
 	{
-		CounterpartNode = FunctionGraph->GetTerminalNode(EOptimusTerminalType::Entry);
+		CounterpartNode = ResolvedFunctionGraph->GetTerminalNode(EOptimusTerminalType::Entry);
 	}
 	else if (InNodePin->GetDirection() == EOptimusNodePinDirection::Output)
 	{
-		CounterpartNode = FunctionGraph->GetTerminalNode(EOptimusTerminalType::Return);
+		CounterpartNode = ResolvedFunctionGraph->GetTerminalNode(EOptimusTerminalType::Return);
 	}
 
-	if (!(CounterpartNode))
+	if (!ensure(CounterpartNode))
 	{
 		return {};
 	}
@@ -94,12 +104,12 @@ FOptimusRoutedNodePin UOptimusNode_FunctionReference::GetPinCounterpart(
 
 UOptimusNodeGraph* UOptimusNode_FunctionReference::GetNodeGraphToShow()
 {
-	return FunctionGraph.Get();
+	return ResolvedFunctionGraph.Get();
 }
 
 UOptimusNodeSubGraph* UOptimusNode_FunctionReference::GetReferencedSubGraph() const
 {
-	return FunctionGraph.Get();
+	return ResolvedFunctionGraph.Get();
 }
 
 UOptimusComponentSourceBinding* UOptimusNode_FunctionReference::GetDefaultComponentBinding(const FOptimusPinTraversalContext& InTraversalContext) const
@@ -136,32 +146,59 @@ UOptimusNodePin* UOptimusNode_FunctionReference::GetDefaultComponentBindingPin()
 	return DefaultComponentPin.Get();
 }
 
-FSoftObjectPath UOptimusNode_FunctionReference::GetSerializedGraphPath() const
+void UOptimusNode_FunctionReference::SetReferencedFunctionGraph(const FOptimusFunctionGraphIdentifier& InGraphIdentifier)
 {
-	return FunctionGraph.ToSoftObjectPath();
+	FunctionGraphIdentifier = InGraphIdentifier;
 }
 
-void UOptimusNode_FunctionReference::InitializeSerializedGraphPath(const FSoftObjectPath& InInitialGraphPath)
+const FOptimusFunctionGraphIdentifier& UOptimusNode_FunctionReference::GetReferencedFunctionGraphIdentifier()
 {
-	FunctionGraph = InInitialGraphPath;
+	return FunctionGraphIdentifier;
 }
 
-void UOptimusNode_FunctionReference::RefreshSerializedGraphPath(const FSoftObjectPath& InRenamedGraphPath)
+void UOptimusNode_FunctionReference::UpdateDisplayName()
 {
-	// Unlike subgraph reference where we can directly query the graph for its new name/path
-	// the function graph may not be loaded at the time of rename and thus
-	// the caller needs to provide the path to the renamed graph 
-	FunctionGraph = InRenamedGraphPath;
-	FunctionGraph.LoadSynchronous();
 	SetDisplayName(GetDisplayName());
+}
+
+void UOptimusNode_FunctionReference::PostLoadNodeSpecificData()
+{
+	Super::PostLoadNodeSpecificData();
+
+	FOptimusObjectVersion::Type ObjectVersion = static_cast<FOptimusObjectVersion::Type>(GetLinkerCustomVersion(FOptimusObjectVersion::GUID));
+	if (ObjectVersion < FOptimusObjectVersion::FunctionGraphUseGuid)
+	{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		if (!FunctionGraph_DEPRECATED.IsNull())
+		{
+			// Unfortnately we need to do a sync load here in post load to convert soft reference to hard reference.
+			// The load is not guaranteed to reach RF_LoadCompleted, hence the name "PartiallyLoadedGraph".
+			if (UOptimusFunctionNodeGraph* PartiallyLoadedGraph = FunctionGraph_DEPRECATED.LoadSynchronous())
+			{
+				FunctionGraphIdentifier.Asset = PartiallyLoadedGraph->GetTypedOuter<UOptimusDeformer>();
+				FunctionGraphIdentifier.Guid = UOptimusFunctionNodeGraph::GetGuidForGraphWithoutGuid(FunctionGraph_DEPRECATED);
+				
+				ResolvedFunctionGraph = PartiallyLoadedGraph;
+				
+				FunctionGraph_DEPRECATED.Reset();
+
+				// Suggest a resave to avoid going down this path all the time
+				UE_LOG(LogOptimusCore, Warning ,TEXT("Deformer Graph %s should be resaved to improve loading performance"), *GetPackage()->GetName());
+				Modify();
+			}
+			
+		}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
 }
 
 void UOptimusNode_FunctionReference::InitializeTransientData()
 {
 	Super::InitializeTransientData();
-	// Making sure the pointer is alive such that we avoid loading on demand everywhere
-	if (UOptimusFunctionNodeGraph* LoadedFunctionGraph = FunctionGraph.LoadSynchronous())
+	if (!ResolvedFunctionGraph.IsValid())
 	{
-		LoadedFunctionGraph->ConditionalPostLoad();
+		ResolvedFunctionGraph = FunctionGraphIdentifier.Resolve();
 	}
+	
+	UpdateDisplayName();
 }

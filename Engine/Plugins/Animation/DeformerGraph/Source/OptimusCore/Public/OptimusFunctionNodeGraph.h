@@ -9,7 +9,25 @@
 #include "OptimusFunctionNodeGraph.generated.h"
 
 
-struct FOptimusFunctionNodeGraphHeader;
+struct FOptimusFunctionNodeGraphHeaderWithGuid;
+
+USTRUCT()
+struct FOptimusFunctionGraphIdentifier
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TObjectPtr<UOptimusDeformer> Asset;
+
+	UPROPERTY()
+	FGuid Guid;
+
+	UOptimusFunctionNodeGraph* Resolve();
+	
+	bool operator==(const FOptimusFunctionGraphIdentifier& InOtherFunctionGraph) const = default;
+};
+
+
 /**
  * 
  */
@@ -24,9 +42,13 @@ public:
 	static FName AccessSpecifierPrivateName;
 
 	UOptimusFunctionNodeGraph();
+	void PostLoad() override;
 	
 	/** The name to give the node based off of this graph */
 	FString GetNodeName() const; 
+
+	void Init();
+	FOptimusFunctionGraphIdentifier GetGraphIdentifier() const;
 
 	/** The category of the node based of of this graph for listing purposes */ 
 	UPROPERTY(EditAnywhere, Category=Settings)
@@ -38,12 +60,19 @@ public:
 	UFUNCTION()
 	TArray<FName> GetAccessSpecifierOptions() const;
 
-	FOptimusFunctionNodeGraphHeader GetHeader() const;
+	FOptimusFunctionNodeGraphHeaderWithGuid GetHeaderWithGuid() const;
+	FGuid GetGuid() const;
 
+	// Used for PostLoad fixup to ensure function references hold on to the same Guid that the graph
+	// would get when it calls PostLoad()
+	static FGuid GetGuidForGraphWithoutGuid(TSoftObjectPtr<UOptimusFunctionNodeGraph> InGraph);
 protected:
 	
 #if WITH_EDITOR
 	// UObject override
 	bool CanEditChange(const FProperty* InProperty) const override;
 #endif
+
+	UPROPERTY(VisibleAnywhere, Category=Debug, AdvancedDisplay)
+	FGuid Guid;
 };

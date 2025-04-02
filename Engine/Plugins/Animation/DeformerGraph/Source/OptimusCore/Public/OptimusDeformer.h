@@ -36,6 +36,7 @@ class UOptimusFunctionNodeGraph;
 enum class EOptimusDiagnosticLevel : uint8;
 struct FOptimusCompilerDiagnostic;
 struct FOptimusCompoundAction;
+struct FOptimusFunctionGraphIdentifier;
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FOptimusCompileBegin, UOptimusDeformer *);
 DECLARE_MULTICAST_DELEGATE_OneParam(FOptimusCompileEnd, UOptimusDeformer *);
@@ -138,8 +139,8 @@ class OPTIMUSCORE_API UOptimusDeformer :
 
 public:
 
-	static const FName PublicFunctionsAssetTagName;
-	static const FName FunctionReferencesAssetTagName;
+	static const TCHAR* PublicFunctionsAssetTagName;
+	static const TCHAR* PublicFunctionsWithGuidAssetTagName;
 
 	
 	UOptimusDeformer();
@@ -184,6 +185,8 @@ public:
 
 	/// Returns all function graphs with the given access specifier. If InAccessSpecifier is None, it performs no filtering
 	TArray<UOptimusFunctionNodeGraph*> GetFunctionGraphs(FName InAccessSpecifier = NAME_None) const;
+
+	UOptimusFunctionNodeGraph* FindFunctionByGuid(FGuid InFunctionGraphGuid);
 	
 	// Variables
 	UOptimusVariableDescription* AddVariable(
@@ -534,6 +537,8 @@ private:
 	int32 GetUpdateGraphIndex() const;
 
 	TArray<UOptimusNode*> GetAllNodesOfClass(UClass* InNodeClass) const;
+	void OnGraphRenamedOrRemoved(UOptimusNodeGraph* InGraph) const;
+	void UpdateFunctionReferenceNodeDisplayName(const FOptimusFunctionGraphIdentifier& InRenamedFunction);
 	
 	/// Compile a node graph to a compute graph. Returns one or two complete compute graphs if compilation succeeded. 
 	FOptimusNodeGraphCompilationResult CompileNodeGraphToComputeGraphs(
