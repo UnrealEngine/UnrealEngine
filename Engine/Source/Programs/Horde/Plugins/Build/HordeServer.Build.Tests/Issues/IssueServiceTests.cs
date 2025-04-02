@@ -2178,6 +2178,59 @@ namespace HordeServer.Tests.Issues
 				Assert.AreEqual("Automation build drop errors in Update Version Files", issues[0].Summary);
 				Assert.AreEqual("Automation fatal errors in Update Version Files", issues[1].Summary);
 			}
+			// #6
+			// Scenario: 2 Test events + Gauntlet Framework + Device events
+			// Expected: Test events are treated as test errors and are the only 2 issues that are kept
+			{
+				IJob job = CreateJob(_mainStreamId, 160, "Test Build", _graph);
+				await using (TestJsonLogger logger = await CreateLoggerAsync(job, 0, 0))
+				{
+					logger.LogError(KnownLogEvents.Gauntlet_TestEvent, "Test encountered an error at some point");
+					logger.LogWarning(KnownLogEvents.Gauntlet_DeviceEvent, "Failed to setup device");
+					logger.LogError(KnownLogEvents.Gauntlet, "Generic Gauntlet failure");
+				}
+				IJob job2 = CreateJob(_mainStreamId, 170, "Test Build", _graph);
+				await using (TestJsonLogger logger = await CreateLoggerAsync(job2, 0, 0))
+				{
+					logger.LogError(KnownLogEvents.Gauntlet_TestEvent, "Test encountered an error at some point");
+					logger.LogError(KnownLogEvents.Gauntlet_UnrealEngineTestEvent, "Unreal Test encountered an error");
+					logger.LogWarning(KnownLogEvents.Gauntlet_DeviceEvent, "Failed to setup device");
+					logger.LogError(KnownLogEvents.Gauntlet, "Generic Gauntlet failure");
+				}
+				await UpdateCompleteStepAsync(job, 0, 0, JobStepOutcome.Failure);
+				await UpdateCompleteStepAsync(job2, 0, 0, JobStepOutcome.Failure);
+
+				IReadOnlyList<IIssue> issues = await IssueCollection.FindIssuesAsync();
+				Assert.AreEqual(2, issues.Count);
+				Assert.AreEqual("Gauntlet:test", issues[0].Fingerprints[0].Type);
+				Assert.AreEqual("Gauntlet:test", issues[1].Fingerprints[0].Type);
+				Assert.AreEqual("Automation test errors in Update Version Files", issues[0].Summary);
+				Assert.AreEqual("Automation test errors in Update Version Files", issues[1].Summary);
+			}
+			// #7
+			// Scenario: Gauntlet Framework + Device events
+			// Expected: Only one issue is generated
+			{
+				IJob job = CreateJob(_mainStreamId, 180, "Test Build", _graph);
+				await using (TestJsonLogger logger = await CreateLoggerAsync(job, 0, 0))
+				{
+					logger.LogWarning(KnownLogEvents.Gauntlet_DeviceEvent, "Failed to setup device");
+					logger.LogError(KnownLogEvents.Gauntlet, "Generic Gauntlet failure");
+				}
+				IJob job2 = CreateJob(_mainStreamId, 190, "Test Build", _graph);
+				await using (TestJsonLogger logger = await CreateLoggerAsync(job2, 0, 0))
+				{
+					logger.LogWarning(KnownLogEvents.Gauntlet_DeviceEvent, "Failed to setup device");
+					logger.LogError(KnownLogEvents.Gauntlet, "Generic Gauntlet failure");
+				}
+				await UpdateCompleteStepAsync(job, 0, 0, JobStepOutcome.Failure);
+				await UpdateCompleteStepAsync(job2, 0, 0, JobStepOutcome.Failure);
+
+				IReadOnlyList<IIssue> issues = await IssueCollection.FindIssuesAsync();
+				Assert.AreEqual(1, issues.Count);
+				Assert.AreEqual("Gauntlet:test framework", issues[0].Fingerprints[0].Type);
+				Assert.AreEqual("Automation test framework errors in Update Version Files", issues[0].Summary);
+			}
 		}
 
 		[TestMethod]

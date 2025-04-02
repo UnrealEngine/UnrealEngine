@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -52,6 +53,11 @@ namespace EpicGames.Horde.Issues.Handlers
 		const string SummaryLogType = "Summary";
 
 		/// <summary>
+		/// Max Number of lines to consider to hash
+		/// </summary>
+		const int MaxLines = 6;
+
+		/// <summary>
 		/// Max Message Length to hash
 		/// </summary>
 		const int MaxMessageLength = 2000;
@@ -60,6 +66,16 @@ namespace EpicGames.Horde.Issues.Handlers
 		/// Whether or not a severe event was reported
 		/// </summary>
 		bool _wasSevereEventReported = false;
+
+		/// <summary>
+		/// Whether or not a test event was reported
+		/// </summary>
+		bool _wasTestEventReported = false;
+
+		/// <summary>
+		/// Whether or not at least one error was reported
+		/// </summary>
+		bool _wasErrorEventReported = false;
 
 		readonly IssueHandlerContext _context;
 		readonly List<IssueEventGroup> _issues = new List<IssueEventGroup>();
@@ -84,6 +100,15 @@ namespace EpicGames.Horde.Issues.Handlers
 		{
 			KnownLogEvents.Gauntlet_BuildDropEvent,
 			KnownLogEvents.Gauntlet_FatalEvent
+		};
+
+		/// <summary>
+		///  Known Gauntlet events associated with test context
+		/// </summary>
+		static readonly HashSet<EventId> s_knownTestGauntletEvents = new HashSet<EventId>
+		{
+			KnownLogEvents.Gauntlet_TestEvent,
+			KnownLogEvents.Gauntlet_UnrealEngineTestEvent
 		};
 
 		/// <inheritdoc/>
@@ -148,10 +173,10 @@ namespace EpicGames.Horde.Issues.Handlers
 		{
 			// Use only the summary if one is found instead of the full callstack
 			string sanitized = GetSummaryProperty(issueEvent) ?? issueEvent.Render();
+			sanitized = String.Join("\n", sanitized.Split("\n", MaxLines + 1).Take(MaxLines)); // Limit the number of lines to consider
 			sanitized = sanitized.Length > MaxMessageLength ? sanitized.Substring(0, MaxMessageLength) : sanitized;
 			sanitized = sanitized.Trim().ToUpperInvariant();
-			sanitized = Regex.Replace(sanitized, @"(?<![A-Z])(?:[A-Z]:|/)[^ :]+[/\\]SYNC[/\\]", "{root}/"); // Redact things that look like workspace roots; may be different between agents
-			sanitized = Regex.Replace(sanitized, @"(?:^|\s)/[\w/.:-]+", "{path}"); // Redact path like reference
+			sanitized = Regex.Replace(sanitized, @"(?:(?<![A-Z])|HTTPS*:)(?:[A-Z]:|[/\\])[\w/\\.:+?=%-]+", "{path}"); // Redact path like reference
 			sanitized = Regex.Replace(sanitized, @"0X[0-9A-F]+", "H"); // Redact hex strings
 			sanitized = Regex.Replace(sanitized, @"\d[\d.,:]*", "n"); // Redact numbers and timestamp like things
 
@@ -232,7 +257,11 @@ namespace EpicGames.Horde.Issues.Handlers
 			if (issueEvent.EventId != null && IsMatchingEventId(issueEvent.EventId.Value))
 			{
 				bool isSevereEvent = s_knownSevereGauntletEvents.Contains(issueEvent.EventId.Value);
-				if (_wasSevereEventReported && !isSevereEvent)
+				bool isTestEvent = !isSevereEvent && s_knownTestGauntletEvents.Contains(issueEvent.EventId.Value);
+				bool isErrorEvent = issueEvent.Severity >= LogLevel.Error;
+				if ((_wasSevereEventReported && !isSevereEvent)
+					|| (_wasTestEventReported && !isTestEvent && !isSevereEvent)
+					|| (_wasErrorEventReported && !isErrorEvent))
 				{
 					return true;
 				}
@@ -248,7 +277,14 @@ namespace EpicGames.Horde.Issues.Handlers
 					string? hash = issue.Metadata.FindValues("Hash").FirstOrDefault();
 					issue.Type = $"{issue.Type}:with-callstack:{hash}";
 				}
-				_issues.Add(issue);
+
+				if (isErrorEvent && !_wasErrorEventReported)
+				{
+					// We've encountered an error event;
+					// We can ignore other issues to prevent superfluous issues from being created
+					_issues.RemoveAll((issue) => issue.Events.Any(x => x.Severity <= LogLevel.Warning));
+					_wasErrorEventReported = true;
+				}
 
 				if (isSevereEvent)
 				{
@@ -257,6 +293,15 @@ namespace EpicGames.Horde.Issues.Handlers
 					_issues.RemoveAll((issue) => !issue.Events.Any(x => s_knownSevereGauntletEvents.Contains(x.EventId!.Value)));
 					_wasSevereEventReported = true;
 				}
+				else if (isTestEvent && !_wasTestEventReported)
+				{
+					// We've encountered a test event;
+					// We can ignore other issues to prevent superfluous issues from being created
+					_issues.RemoveAll((issue) => !issue.Events.Any(x => s_knownTestGauntletEvents.Contains(x.EventId!.Value)));
+					_wasTestEventReported = true;
+				}
+
+				_issues.Add(issue);
 
 				return true;
 			}
