@@ -231,7 +231,7 @@ public:
 	void Construct(const FArguments& InArgs);
 
 private:
-	TWeakObjectPtr<UMetaHumanCharacterEditorPreviewSceneDescription> PreviewSceneDescription;
+	TObjectPtr<UMetaHumanCharacterEditorPreviewSceneDescription> PreviewSceneDescription;
 	TSharedPtr<class IDetailsView> SettingsDetailsView;
 };
 

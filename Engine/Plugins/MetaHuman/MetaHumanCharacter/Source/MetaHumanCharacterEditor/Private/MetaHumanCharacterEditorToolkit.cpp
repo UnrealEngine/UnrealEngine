@@ -328,7 +328,6 @@ void FMetaHumanCharacterEditorToolkit::PostInitAssetEditor()
 
 	ExtendToolbar();
 	ExtendMenu();
-	InitPreviewSceneDetails();
 
 	USelection* SelectedActors = EditorModeManager->GetSelectedActors();
 	USelection* SelectedComponents = EditorModeManager->GetSelectedComponents();
@@ -983,6 +982,9 @@ TSharedRef<SDockTab> FMetaHumanCharacterEditorToolkit::SpawnTab_PreviewSceneDeta
 	SAssignNew(PreviewSceneDockTab, SDockTab)
 		.Label(LOCTEXT("MHPreviewSettings", "Preview Settings"))
 		.ToolTipText(LOCTEXT("MHPreviewSettingsTooltip", "Preview Settings for MetaHuman Character"));
+
+	InitPreviewSceneDetails();
+
 	return PreviewSceneDockTab.ToSharedRef();
 }
 
@@ -993,7 +995,7 @@ void FMetaHumanCharacterEditorToolkit::InitPreviewSceneDetails()
 	check(MetaHumanCharacter);
 	AMetaHumanInvisibleDrivingActor* DrivingActor = MetaHumanCharacterSubsystem->GetInvisibleDrivingActor(MetaHumanCharacter);
 
-	UMetaHumanCharacterEditorPreviewSceneDescription* SceneDescription = NewObject<UMetaHumanCharacterEditorPreviewSceneDescription>();
+	UMetaHumanCharacterEditorPreviewSceneDescription* SceneDescription = NewObject<UMetaHumanCharacterEditorPreviewSceneDescription>(MetaHumanCharacter);
 	
 	SceneDescription->OnAnimationControllerChanged.BindLambda([DrivingActor](EMetaHumanCharacterAnimationController AnimationController, UAnimSequence* FaceAnimSequence, UAnimSequence* BodyAnimSequence)
 		{
@@ -1038,7 +1040,7 @@ void FMetaHumanCharacterEditorToolkit::InitPreviewSceneDetails()
 
 	DrivingActor->SetAnimation( FMetaHumanTemplateAnimationsMap::GetFaceTemplateAnimation(EMetaHumanTemplateFaceAnimationType::BodyROM), FMetaHumanTemplateAnimationsMap::GetBodyTemplateAnimation(EMetaHumanTemplateBodyAnimationType::BodyROM));
 
-	PreviewSettingsWidget = SNew(SMetaHumanCharacterEditorPreviewSettingsView)
+	SAssignNew(PreviewSettingsWidget, SMetaHumanCharacterEditorPreviewSettingsView)
 			.SettingsObject(SceneDescription);
 
 	if (PreviewSceneDockTab.IsValid())

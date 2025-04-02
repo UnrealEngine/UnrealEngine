@@ -28,10 +28,10 @@ void SMetaHumanCharacterEditorPreviewSettingsView::Construct(const FArguments& I
 
 	SettingsDetailsView = EditModule.CreateDetailView(DetailsViewArgs);
 
-	if(PreviewSceneDescription.IsValid())
-	{
-		SettingsDetailsView->SetObject(PreviewSceneDescription.Get());
-	}
+	check(PreviewSceneDescription);
+
+	SettingsDetailsView->SetObject(PreviewSceneDescription.Get());
+	
 
 	ChildSlot
 		[
