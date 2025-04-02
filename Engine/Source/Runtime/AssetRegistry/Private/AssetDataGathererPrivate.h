@@ -150,11 +150,13 @@ public:
 	template <typename AllocatorType>
 	void PopFront(TArray<FGatheredPathData, AllocatorType>& Out, int32 NumToPop);
 
+	/** Search the container for all files with the given directory and set their priority. */
+	void PrioritizeDirectory(FStringView DirAbsPath, EPriority Priority);
 	/**
-	 * Search the container for all files at or under the given path and set their priority.
-	 * Path might be a directory name or a file BaseNameWithPath, or a file BaseNameWithPath.Extension.
-	*/
-	void PrioritizePath(FPathExistence& QueryPath, EPriority Priority);
+	 * Search the container for all files with the given Path and set their priority.
+	 * Path may be BaseNameWithPath or the full BaseNameWithPath.Extension.
+	 */
+	void PrioritizeFile(FStringView FileAbsPathExtOptional, EPriority Priority);
 	/** How many files with blocking priority are in the container. */
 	int32 NumBlockingFiles() const;
 
@@ -186,11 +188,6 @@ private:
 		 * return nullptr if the node or any parent is not found.
 		 */
 		FTreeNode* FindNode(FStringView InRelPath);
-		/**
-		 * Recursively search the tree to find the closest parent of the given relative directory name;
-		 * returns *this if the first component of the relativepath is not in any child node.
-		 */
-		FTreeNode& FindClosestParentNode(FStringView InRelPath, FStringView& OutRemainingRelPath);
 
 		/** Add the given FilePaths as direct file children of the Node's directory. */
 		void AddFiles(TArray<FGatheredPathData>&& FilePaths);
@@ -258,8 +255,6 @@ struct FPathExistence
 
 	/** Issue the file system query if not already done. */
 	void LoadExistenceData();
-	bool HasExistenceData() const;
-	void SetConfirmedExists(bool bValue);
 
 private:
 	FString LocalAbsPath;
@@ -350,11 +345,11 @@ public:
 
 	/**
 	 * Set values of fields on the given directory indicated by InRelPath for all properties existing on InProperties.
-	 * @param bInOutMadeChanges Set to true if any changes are made. Caller is responsible for initializing to false.
+	 * Returns whether the directory was found and its property was changed; returns false if InRelPath was not a
+	 * directory or the property did not need to be changed.
 	 */
-	void TrySetDirectoryProperties(FPathExistence& QueryPath, FStringView InRelPath, FInherited& ParentData,
-		const FSetPathProperties& InProperties, FScanDirAndParentData& OutControllingDir,
-		FStringView& OutControllingDirRelPath, bool& bInOutMadeChanges);
+	bool TrySetDirectoryProperties(FStringView InRelPath, FInherited& ParentData,
+		const FSetPathProperties& InProperties, bool bConfirmedExists, FScanDirAndParentData& OutControllingDir);
 	/**
 	 * Mark that the given file has already been scanned, so that it will not be double reporting in the upcoming
 	 * directory scan, if one is upcoming.
@@ -498,11 +493,11 @@ public:
 
 	/*
 	 * Set values of fields on the given directory for all of the properties existing on InProperties.
+	 * Returns whether the directory was foundand its property was changed; returns false if LocalAbsPath was not a
+	 * directory under this MountDir or the property did not need to be changed.
 	 */
-	void TrySetDirectoryProperties(FPathExistence& QueryPath, const FSetPathProperties& InProperties,
-		FScanDirAndParentData* OutControllingDir = nullptr,
-		FStringView* OutControllingDirRelPath = nullptr,
-		bool* bOutMadeChanges = nullptr);
+	bool TrySetDirectoryProperties(FStringView LocalAbsPath, const FSetPathProperties& InProperties,
+		bool bConfirmedExists, FScanDirAndParentData* OutControllingDir);
 	/** Update all incomplete ScanDirs under this MountDir and add any that need to be scanned to OutScanRequests. */
 	void Update(TArray<FScanDirAndParentData>& OutScanRequests);
 
@@ -633,8 +628,8 @@ public:
 	/** Raise the priority until completion of scans of the given path and its subdirs. */
 	void PrioritizeSearchPath(const FString& LocalAbsPath, EPriority Priority);
 	/** Set properties on the directory, called when files are requested to be on an allow/deny list or rescanned. */
-	void TrySetDirectoryProperties(const FString& LocalAbsPath, const FSetPathProperties& Properties,
-		bool bConfirmedExists);
+	bool TrySetDirectoryProperties(const FString& LocalAbsPath,
+		const UE::AssetDataGather::Private::FSetPathProperties& Properties, bool bConfirmedExists);
 	/** Event called from the directory watcher when a directory is created. It will be scanned if IsMonitored. */
 	void OnDirectoryCreated(FStringView LocalAbsPath);
 	/** Event called from the directory watcher when files are created. Each will be reported if IsMonitored. */
@@ -678,7 +673,8 @@ private:
 	/** Handle the actions necessary for a single created file. */
 	void OnFileCreated(const FString& LocalPaths);
 	/** Helper for TrySetDirectoryProperties, called from within the critical section. */
-	void TrySetDirectoryPropertiesInternal(FPathExistence& QueryPath, const FSetPathProperties& Properties);
+	bool TrySetDirectoryPropertiesInternal(const FString& LocalAbsPath,
+		const UE::AssetDataGather::Private::FSetPathProperties& Properties, bool bConfirmedExists);
 
 	/** Add the given path as a MountPoint and update child registrations. */
 	void AddMountPointInternal(const FString& LocalAbsPath, FStringView LongPackageName, bool& bOutAlreadyExisted);
