@@ -4060,6 +4060,16 @@ BOOL Detoured_FreeLibrary(HMODULE hModule)
 	return res;
 }
 
+LSTATUS Detoured_RegOpenKeyW(HKEY hKey, LPCWSTR lpSubKey, PHKEY phkResult)
+{
+	DETOURED_CALL(RegOpenKeyW);
+	//UBA_NOT_IMPLEMENTED();
+	SuppressCreateFileDetourScope cfs;
+	auto res = True_RegOpenKeyW(hKey, lpSubKey, phkResult);
+	DEBUG_LOG_TRUE(L"RegOpenKeyW", L"(%ls) -> %ls", lpSubKey, ToString(res == ERROR_SUCCESS));
+	return res;
+}
+
 LSTATUS Detoured_RegOpenKeyExW(HKEY hKey, LPCWSTR lpSubKey, DWORD ulOptions, REGSAM samDesired, PHKEY phkResult)
 {
 	DETOURED_CALL(RegOpenKeyExW);
@@ -4067,6 +4077,16 @@ LSTATUS Detoured_RegOpenKeyExW(HKEY hKey, LPCWSTR lpSubKey, DWORD ulOptions, REG
 	SuppressCreateFileDetourScope cfs;
 	auto res = True_RegOpenKeyExW(hKey, lpSubKey, ulOptions, samDesired, phkResult);
 	DEBUG_LOG_TRUE(L"RegOpenKeyExW", L"(%ls) -> %ls", lpSubKey, ToString(res == ERROR_SUCCESS));
+	return res;
+}
+
+LSTATUS Detoured_RegCreateKeyExW(HKEY hKey, LPCWSTR lpSubKey, DWORD Reserved, LPWSTR lpClass, DWORD dwOptions, REGSAM samDesired, const LPSECURITY_ATTRIBUTES lpSecurityAttributes, PHKEY phkResult, LPDWORD lpdwDisposition)
+{
+	DETOURED_CALL(RegOpenKeyExW);
+	//UBA_NOT_IMPLEMENTED();
+	SuppressCreateFileDetourScope cfs;
+	auto res = True_RegCreateKeyExW(hKey, lpSubKey, Reserved, lpClass, dwOptions, samDesired, lpSecurityAttributes, phkResult, lpdwDisposition);
+	DEBUG_LOG_TRUE(L"RegCreateKeyExW", L"(%ls) -> %ls", lpSubKey, ToString(res == ERROR_SUCCESS));
 	return res;
 }
 
