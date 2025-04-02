@@ -256,15 +256,7 @@ size_t FUbaHordeComputeTransportAES::Recv(void* Data, size_t Size)
 			RemainingData.Empty();
 		}
 
-		// If the remaining data satisfied the requested amount, exit early
-		if (NumBytesFromRemainingData == Size)
-		{
-			return (size_t)NumBytesFromRemainingData;
-		}
-
-		// ... Otherwise, adjust the output parameters and continue receiving more data
-		Size -= NumBytesFromRemainingData;
-		Data = reinterpret_cast<int8*>(Data) + NumBytesFromRemainingData;
+		return (size_t)NumBytesFromRemainingData;
 	}
 
 	// Receive message header
