@@ -180,9 +180,8 @@ void CalculateUniformUpsampleInterpolationWeights(
 		PlaneDistances.z = abs(dot(float4(Position01, -1), ScenePlane));
 		PlaneDistances.w = abs(dot(float4(Position11, -1), ScenePlane));
 			
-		float4 RelativeDepthDifference = PlaneDistances / SceneDepth;
-
-		DepthWeights = select(CornerDepths > 0, exp2((bFoliage ? ScreenProbeInterpolationDepthWeightForFoliage : ScreenProbeInterpolationDepthWeight) * Pow2(RelativeDepthDifference)), 0.0);
+		float4 RelativeDepthDifference = abs(PlaneDistances / SceneDepth);
+		DepthWeights = select(CornerDepths > 0, exp2((bFoliage ? ScreenProbeInterpolationDepthWeightForFoliage : ScreenProbeInterpolationDepthWeight) * RelativeDepthDifference), 0.0);
 	}
 #else
 	{
@@ -205,13 +204,38 @@ struct FScreenProbeSample
 	float4 Weights;
 };
 
+float GetAdaptiveProbeInterpolationWeight(float2 ScreenCoord, float4 ScenePlane, float SceneDepth, bool bFoliage, uint2 AdaptiveProbeScreenPosition, float AdaptiveProbeDepth)
+{
+	float NewDepthWeight = 0;
+	bool bPlaneWeighting = true;
+	if (bPlaneWeighting)
+	{
+		float3 ProbePosition = GetWorldPositionFromScreenUV(GetScreenUVFromScreenProbePosition(AdaptiveProbeScreenPosition), AdaptiveProbeDepth);
+		float PlaneDistance = abs(dot(float4(ProbePosition, -1), ScenePlane));
+		float RelativeDepthDifference = abs(PlaneDistance / SceneDepth);
+		NewDepthWeight = exp2((bFoliage ? ScreenProbeInterpolationDepthWeightForFoliage : ScreenProbeInterpolationDepthWeight) * RelativeDepthDifference);
+	}
+	else
+	{
+		float DepthDifference = abs(AdaptiveProbeDepth - SceneDepth);
+		float RelativeDepthDifference = DepthDifference / SceneDepth;
+		NewDepthWeight = AdaptiveProbeDepth > 0 ? exp2(-100.0f * (RelativeDepthDifference * RelativeDepthDifference)) : 0;
+	}
+
+	float2 DistanceToScreenProbe = abs(AdaptiveProbeScreenPosition - ScreenCoord);
+	float NewCornerWeight = 1.0f - saturate(min(DistanceToScreenProbe.x, DistanceToScreenProbe.y) / (float)ScreenProbeDownsampleFactor);
+	float NewInterpolationWeight = NewDepthWeight * NewCornerWeight;
+	return NewInterpolationWeight;
+}
+
 void CalculateUpsampleInterpolationWeights(
 	float2 ScreenCoord,
 	float2 NoiseOffset,
 	float3 WorldPosition,
 	float SceneDepth,
 	float3 WorldNormal,
-	uniform bool bIsUpsamplePass,
+	bool bIsUpsamplePass,
+	bool bUseAdaptiveProbes,
 	bool bFoliage,
 	out FScreenProbeSample ScreenProbeSample)
 {
@@ -223,9 +247,7 @@ void CalculateUpsampleInterpolationWeights(
 	ScreenProbeSample.AtlasCoord[2] = ScreenTileCoord00 + uint2(0, 1);
 	ScreenProbeSample.AtlasCoord[3] = ScreenTileCoord00 + uint2(1, 1);
 
-	bool bUseAdaptiveProbesForUpsample = true;
-
-	if (bUseAdaptiveProbesForUpsample || !bIsUpsamplePass)
+	if (bUseAdaptiveProbes)
 	{		
 		float4 ScenePlane = float4(WorldNormal, dot(WorldPosition, WorldNormal));
 
@@ -246,26 +268,14 @@ void CalculateUpsampleInterpolationWeights(
 					uint2 ScreenProbeScreenPosition = bIsUpsamplePass ? GetScreenProbeScreenPosition(ScreenProbeIndex) : DecodeScreenProbeData(RWAdaptiveScreenProbeData[AdaptiveProbeIndex]);
 					uint2 ScreenProbeAtlasCoord = uint2(ScreenProbeIndex % ScreenProbeAtlasViewSize.x, ScreenProbeIndex / ScreenProbeAtlasViewSize.x);
 					float ProbeDepth = bIsUpsamplePass ? GetScreenProbeDepth(ScreenProbeAtlasCoord) : GetScreenProbeDepthFromUAV(ScreenProbeAtlasCoord);
-					
-					float NewDepthWeight = 0;
-					bool bPlaneWeighting = true;
-					if (bPlaneWeighting)
-					{
-						float3 ProbePosition = GetWorldPositionFromScreenUV(GetScreenUVFromScreenProbePosition(ScreenProbeScreenPosition), ProbeDepth);
-						float PlaneDistance = abs(dot(float4(ProbePosition, -1), ScenePlane));
-						float RelativeDepthDifference = PlaneDistance / SceneDepth;
-						NewDepthWeight = exp2((bFoliage ? ScreenProbeInterpolationDepthWeightForFoliage : ScreenProbeInterpolationDepthWeight) * Pow2(RelativeDepthDifference));
-					}
-					else
-					{
-						float DepthDifference = abs(ProbeDepth - SceneDepth);
-						float RelativeDepthDifference = DepthDifference / SceneDepth;
-						NewDepthWeight = ProbeDepth > 0 ? exp2(-100.0f * (RelativeDepthDifference * RelativeDepthDifference)) : 0;
-					}
 
-					float2 DistanceToScreenProbe = abs(ScreenProbeScreenPosition - ScreenCoord);
-					float NewCornerWeight = 1.0f - saturate(min(DistanceToScreenProbe.x, DistanceToScreenProbe.y) / (float)ScreenProbeDownsampleFactor);
-					float NewInterpolationWeight = NewDepthWeight * NewCornerWeight;
+					const float NewInterpolationWeight = GetAdaptiveProbeInterpolationWeight(
+						ScreenCoord,
+						ScenePlane,
+						SceneDepth,
+						bFoliage,
+						ScreenProbeScreenPosition,
+						ProbeDepth);
 
 					if (NewInterpolationWeight > ScreenProbeSample.Weights[CornerIndex])
 					{
@@ -277,172 +287,6 @@ void CalculateUpsampleInterpolationWeights(
 		}
 	}
 }
-
-RWStructuredBuffer<uint> RWNumAdaptiveScreenProbes;
-
-#if !WAVE_OPS
-	groupshared uint SharedNumProbesToAllocate;
-	groupshared uint SharedAdaptiveProbeBaseIndex;
-	groupshared uint2 SharedProbeScreenPositionsToAllocate[THREADGROUP_SIZE * THREADGROUP_SIZE];
-	groupshared FScreenProbeMaterial SharedScreenProbeMaterial[THREADGROUP_SIZE * THREADGROUP_SIZE];
-#endif
-
-#ifdef ScreenProbeAdaptivePlacementCS
-
-uint PlacementPassIndex;
-uint TotalAdaptiveSamples;
-
-// Keep in sync with C++
-#define ADAPTIVE_SAMPLES_PER_PASS_XY uint2(2, 2)
-
-/**
- * Place 4 adaptive samples per pass for pixels which don't have any existing Screen Probe coverage.
- */
-[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
-void ScreenProbeAdaptivePlacementCS(
-	uint3 GroupId : SV_GroupID,
-	uint3 DispatchThreadId : SV_DispatchThreadID,
-	uint3 GroupThreadId : SV_GroupThreadID)
-{
-#if !WAVE_OPS
-	uint ThreadIndex = GroupThreadId.y * THREADGROUP_SIZE + GroupThreadId.x;
-
-	if (ThreadIndex == 0)
-	{
-		SharedNumProbesToAllocate = 0;
-	}
-
-	GroupMemoryBarrierWithGroupSync();
-#endif
-
-	uint2 UniformScreenProbeCoord = DispatchThreadId.xy / ADAPTIVE_SAMPLES_PER_PASS_XY;
-	uint2 LocalSampleOffset = DispatchThreadId.xy % ADAPTIVE_SAMPLES_PER_PASS_XY;
-
-	uint2 UniformSampleScreenCoord = UniformScreenProbeCoord * ScreenProbeDownsampleFactor + GetScreenTileJitter(SCREEN_TEMPORAL_INDEX) + View.ViewRectMinAndSize.xy;
-
-	uint LinearSampleIndex = LocalSampleOffset.x + LocalSampleOffset.y * ADAPTIVE_SAMPLES_PER_PASS_XY.x + PlacementPassIndex * ADAPTIVE_SAMPLES_PER_PASS_XY.x * ADAPTIVE_SAMPLES_PER_PASS_XY.y;
-
-	// Z-order like scrambling so that each pass doesn't use nearby Hammersley16 samples
-	{
-		uint Temp = LinearSampleIndex;
-
-		if (TotalAdaptiveSamples >= 32)
-		{
-			// Swap bit 1 with 4
-			LinearSampleIndex = LinearSampleIndex & ~(1 << 1);
-			LinearSampleIndex = LinearSampleIndex & ~(1 << 4);
-			LinearSampleIndex |= ((Temp >> 1) & 0x1) << 4;
-			LinearSampleIndex |= ((Temp >> 4) & 0x1) << 1;
-		}
-		else if (TotalAdaptiveSamples >= 8)
-		{
-			// Swap bit 1 with 2
-			LinearSampleIndex = LinearSampleIndex & ~(1 << 1);
-			LinearSampleIndex = LinearSampleIndex & ~(1 << 2);
-			LinearSampleIndex |= ((Temp >> 1) & 0x1) << 2;
-			LinearSampleIndex |= ((Temp >> 2) & 0x1) << 1;
-		}
-	}
-
-	uint2 SampleSeed = Rand3DPCG16(int3(UniformScreenProbeCoord, SCREEN_TEMPORAL_INDEX)).xy;
-	uint2 AdaptiveSampleScreenCoord = UniformSampleScreenCoord + clamp(Hammersley16(LinearSampleIndex, TotalAdaptiveSamples, SampleSeed) * ScreenProbeDownsampleFactor, 0, ScreenProbeDownsampleFactor - 1);
-
-	if (all(AdaptiveSampleScreenCoord < View.ViewRectMinAndSize.xy + View.ViewRectMinAndSize.zw))
-	{
-		const FScreenProbeMaterial ScreenProbeMaterial = GetScreenProbeMaterial(AdaptiveSampleScreenCoord);
-		if (ScreenProbeMaterial.bIsValid)
-		{
-			float2 ScreenUV = (AdaptiveSampleScreenCoord + .5f) * View.BufferSizeAndInvSize.zw;
-			float3 WorldPosition = GetWorldPositionFromScreenUV(ScreenUV, ScreenProbeMaterial.SceneDepth);
-			float2 NoiseOffset = 0.0f;
-
-			FScreenProbeSample ScreenProbeSample = (FScreenProbeSample)0;
-
-			CalculateUpsampleInterpolationWeights(
-				AdaptiveSampleScreenCoord,
-				NoiseOffset,
-				WorldPosition,
-				ScreenProbeMaterial.SceneDepth,
-				ScreenProbeMaterial.WorldNormal,
-				/*bIsUpsamplePass*/ false,
-				/*bFoliage*/ ScreenProbeMaterial.bHasBackfaceDiffuse,
-				ScreenProbeSample);
-
-			bool bLightingIsValid = dot(ScreenProbeSample.Weights, 1) >= MIN_PROBE_INTERPOLATION_WEIGHT;
-
-			if (!bLightingIsValid)
-			{
-#if WAVE_OPS
-				const uint NumProbesToAllocate = WaveActiveCountBits(true);
-				
-				// Allocate space for all probes in this wave
-				uint AdaptiveProbeBaseIndex = 0;
-				if (WaveIsFirstLane())
-				{
-					InterlockedAdd(RWNumAdaptiveScreenProbes[0], NumProbesToAllocate, AdaptiveProbeBaseIndex);
-				}
-
-				AdaptiveProbeBaseIndex = WaveReadLaneFirst(AdaptiveProbeBaseIndex);
-
-				const uint AdaptiveProbeIndex = AdaptiveProbeBaseIndex + WavePrefixCountBits(true);
-				if (AdaptiveProbeIndex < MaxNumAdaptiveProbes)
-				{								
-					RWAdaptiveScreenProbeData[AdaptiveProbeIndex] = EncodeScreenProbeData(AdaptiveSampleScreenCoord);
-					uint2 ScreenTileCoord = GetScreenTileCoord(AdaptiveSampleScreenCoord);
-		
-					float2 ScreenUV = (AdaptiveSampleScreenCoord + .5f) * View.BufferSizeAndInvSize.zw;
-					uint ScreenProbeIndex = NumUniformScreenProbes + AdaptiveProbeIndex;
-					uint2 ScreenProbeAtlasCoord = uint2(ScreenProbeIndex % ScreenProbeAtlasViewSize.x, ScreenProbeIndex / ScreenProbeAtlasViewSize.x);
-					WriteDownsampledProbeMaterial(ScreenUV, ScreenProbeAtlasCoord, ScreenProbeMaterial);
-
-					uint TileProbeIndex;
-					InterlockedAdd(RWScreenTileAdaptiveProbeHeader[ScreenTileCoord], 1, TileProbeIndex);
-					uint2 AdaptiveProbeCoord = GetAdaptiveProbeCoord(ScreenTileCoord, TileProbeIndex);
-					RWScreenTileAdaptiveProbeIndices[AdaptiveProbeCoord] = AdaptiveProbeIndex;
-				}
-
-#else
-				uint SharedListIndex;
-				InterlockedAdd(SharedNumProbesToAllocate, 1, SharedListIndex);
-				SharedProbeScreenPositionsToAllocate[SharedListIndex] = AdaptiveSampleScreenCoord;
-				SharedScreenProbeMaterial[SharedListIndex] = ScreenProbeMaterial;
-#endif
-			}
-		}
-	}
-
-#if !WAVE_OPS
-	GroupMemoryBarrierWithGroupSync();
-
-	if (ThreadIndex == 0)
-	{
-		InterlockedAdd(RWNumAdaptiveScreenProbes[0], SharedNumProbesToAllocate, SharedAdaptiveProbeBaseIndex);
-	}
-
-	GroupMemoryBarrierWithGroupSync();
-
-	uint AdaptiveProbeIndex = ThreadIndex + SharedAdaptiveProbeBaseIndex;
-
-	if (ThreadIndex < SharedNumProbesToAllocate && AdaptiveProbeIndex < MaxNumAdaptiveProbes)
-	{
-		uint2 ScreenProbeScreenPosition = SharedProbeScreenPositionsToAllocate[ThreadIndex];
-		RWAdaptiveScreenProbeData[AdaptiveProbeIndex] = EncodeScreenProbeData(ScreenProbeScreenPosition);
-		uint2 ScreenTileCoord = GetScreenTileCoord(ScreenProbeScreenPosition);
-
-		uint TileProbeIndex;
-		InterlockedAdd(RWScreenTileAdaptiveProbeHeader[ScreenTileCoord], 1, TileProbeIndex);
-		uint2 AdaptiveProbeCoord = GetAdaptiveProbeCoord(ScreenTileCoord, TileProbeIndex);
-		RWScreenTileAdaptiveProbeIndices[AdaptiveProbeCoord] = AdaptiveProbeIndex;
-		
-		float2 ScreenUV = (ScreenProbeScreenPosition + .5f) * View.BufferSizeAndInvSize.zw;
-		uint ScreenProbeIndex = NumUniformScreenProbes + AdaptiveProbeIndex;
-		uint2 ScreenProbeAtlasCoord = uint2(ScreenProbeIndex % ScreenProbeAtlasViewSize.x, ScreenProbeIndex / ScreenProbeAtlasViewSize.x);
-		WriteDownsampledProbeMaterial(ScreenUV, ScreenProbeAtlasCoord, SharedScreenProbeMaterial[ThreadIndex]);
-	}
-#endif
-}
-
-#endif
 
 RWBuffer<uint> RWScreenProbeIndirectArgs;
 
@@ -1279,6 +1123,7 @@ void ScreenProbeIntegrateCS(
 				Material.SceneDepth,
 				Material.WorldNormal,
 				/*bIsUpsamplePass*/ true,
+				/*bUseAdaptiveProbes*/ true,
 				/*bFoliage*/ Material.bHasBackfaceDiffuse,
 				ScreenProbeSample);
 
@@ -1759,3 +1604,231 @@ void ScreenProbeDebugMain(uint3 DispatchThreadId : SV_DispatchThreadID)
 }
 
 #endif // ScreenProbeDebugMain
+
+#ifdef NUM_SAMPLES_PER_UNIFORM_PROBE
+uint2 GetAdaptiveSampleCoord(uint2 UniformScreenProbeCoord, uint SampleIndex)
+{
+	uint2 UniformSampleScreenCoord = UniformScreenProbeCoord * ScreenProbeDownsampleFactor + GetScreenTileJitter(SCREEN_TEMPORAL_INDEX) + View.ViewRectMinAndSize.xy;
+	uint2 SampleSeed = Rand3DPCG16(int3(UniformScreenProbeCoord, SCREEN_TEMPORAL_INDEX)).xy;
+	uint2 AdaptiveSampleScreenCoord = UniformSampleScreenCoord + clamp(Hammersley16(SampleIndex, NUM_SAMPLES_PER_UNIFORM_PROBE, SampleSeed) * ScreenProbeDownsampleFactor, 0, ScreenProbeDownsampleFactor - 1);
+	return AdaptiveSampleScreenCoord;
+}
+#endif
+
+#ifdef ScreenProbeAdaptivePlacementMarkCS
+
+#define NUM_UNIFORM_PROBES_PER_GROUP uint2(THREADGROUP_SIZE / NUM_SAMPLES_PER_UNIFORM_PROBE_X, THREADGROUP_SIZE / NUM_SAMPLES_PER_UNIFORM_PROBE_Y)
+#define SHARED_PROBE_PLACEMENT_MASK_SIZE_X (THREADGROUP_SIZE / NUM_SAMPLES_PER_UNIFORM_PROBE_X)
+#define SHARED_PROBE_PLACEMENT_MASK_SIZE_Y (THREADGROUP_SIZE / NUM_SAMPLES_PER_UNIFORM_PROBE_Y)
+
+RWTexture2D<uint> RWAdaptiveProbePlacementMask;
+groupshared uint SharedProbePlacementMask[SHARED_PROBE_PLACEMENT_MASK_SIZE_X][SHARED_PROBE_PLACEMENT_MASK_SIZE_Y];
+
+/**
+ * Mark all valid adaptive probe placement locations in RWAdaptiveProbePlacementMask
+ */
+[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
+void ScreenProbeAdaptivePlacementMarkCS(
+	uint3 GroupId : SV_GroupID,
+	uint3 DispatchThreadId : SV_DispatchThreadID,
+	uint3 GroupThreadId : SV_GroupThreadID)
+{
+	if (all(GroupThreadId.xy < uint2(SHARED_PROBE_PLACEMENT_MASK_SIZE_X, SHARED_PROBE_PLACEMENT_MASK_SIZE_Y)))
+	{
+		SharedProbePlacementMask[GroupThreadId.x][GroupThreadId.y] = 0;
+	}
+
+	GroupMemoryBarrierWithGroupSync();
+
+	uint2 NumSamplesPerUniformProbe2D = uint2(NUM_SAMPLES_PER_UNIFORM_PROBE_X, NUM_SAMPLES_PER_UNIFORM_PROBE_Y);
+	uint2 LocalUniformProbeOffset = GroupThreadId.xy / NumSamplesPerUniformProbe2D;
+	uint2 SampleIndex2D = GroupThreadId.xy % NumSamplesPerUniformProbe2D;
+
+	uint2 UniformScreenProbeCoord = GroupId.xy * NUM_UNIFORM_PROBES_PER_GROUP + LocalUniformProbeOffset;
+	uint SampleIndex = SampleIndex2D.x + NumSamplesPerUniformProbe2D.x * SampleIndex2D.y;
+
+	uint2 AdaptiveSampleScreenCoord = GetAdaptiveSampleCoord(UniformScreenProbeCoord, SampleIndex);
+
+	bool bAllocateProbe = false;
+
+	// Find probes to allocate
+	if (all(AdaptiveSampleScreenCoord < View.ViewRectMinAndSize.xy + View.ViewRectMinAndSize.zw))
+	{
+		FScreenProbeMaterial ScreenProbeMaterial = GetScreenProbeMaterial(AdaptiveSampleScreenCoord);
+		if (ScreenProbeMaterial.bIsValid)
+		{
+			float2 ScreenUV = (AdaptiveSampleScreenCoord + .5f) * View.BufferSizeAndInvSize.zw;
+			float3 WorldPosition = GetWorldPositionFromScreenUV(ScreenUV, ScreenProbeMaterial.SceneDepth);
+			float2 NoiseOffset = 0.0f;
+
+			FScreenProbeSample ScreenProbeSample = (FScreenProbeSample)0;
+
+			CalculateUpsampleInterpolationWeights(
+				AdaptiveSampleScreenCoord,
+				NoiseOffset,
+				WorldPosition,
+				ScreenProbeMaterial.SceneDepth,
+				ScreenProbeMaterial.WorldNormal,
+				/*bIsUpsamplePass*/ true,
+				/*bUseAdaptiveProbes*/ false,
+				/*bFoliage*/ ScreenProbeMaterial.bHasBackfaceDiffuse,
+				ScreenProbeSample);
+
+			bAllocateProbe = dot(ScreenProbeSample.Weights, 1) < MIN_PROBE_INTERPOLATION_WEIGHT;
+		}
+	}
+
+	if (bAllocateProbe)
+	{
+		uint SampleMask = 1u << SampleIndex;
+		InterlockedOr(SharedProbePlacementMask[LocalUniformProbeOffset.x][LocalUniformProbeOffset.y], SampleMask);
+	}
+
+	GroupMemoryBarrierWithGroupSync();
+
+	if (SampleIndex == 0 && all(UniformScreenProbeCoord < ScreenProbeViewSize))
+	{
+		RWAdaptiveProbePlacementMask[UniformScreenProbeCoord] = SharedProbePlacementMask[LocalUniformProbeOffset.x][LocalUniformProbeOffset.y];
+	}
+}
+
+#endif
+
+#ifdef ScreenProbeAdaptivePlacementSpawnCS
+
+#define NUM_UNIFORM_PROBES_PER_GROUP uint2(THREADGROUP_SIZE / NUM_SAMPLES_PER_UNIFORM_PROBE_X, THREADGROUP_SIZE / NUM_SAMPLES_PER_UNIFORM_PROBE_Y)
+
+RWStructuredBuffer<uint> RWNumAdaptiveScreenProbes;
+Texture2D<uint> AdaptiveProbePlacementMask;
+
+groupshared uint SharedNumProbesToAllocate;
+groupshared uint SharedAdaptiveProbeBaseIndex;
+
+/**
+ * Loop over all valid adaptive probe locations (based on AdaptiveProbePlacementMask) and spawn probes.
+ * In order to minimize number of probes we also check whether probe is already covered by previous spawned probes (samples with a lower index)
+ */
+[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
+void ScreenProbeAdaptivePlacementSpawnCS(
+	uint3 GroupId : SV_GroupID,
+	uint3 DispatchThreadId : SV_DispatchThreadID,
+	uint3 GroupThreadId : SV_GroupThreadID)
+{
+	if (all(GroupThreadId == 0))
+	{
+		SharedNumProbesToAllocate = 0;
+	}
+	
+	GroupMemoryBarrierWithGroupSync();
+
+	uint2 NumSamplesPerUniformProbe2D = uint2(NUM_SAMPLES_PER_UNIFORM_PROBE_X, NUM_SAMPLES_PER_UNIFORM_PROBE_Y);
+	uint2 LocalUniformProbeOffset = GroupThreadId.xy / NumSamplesPerUniformProbe2D;
+	uint2 SampleIndex2D = GroupThreadId.xy % NumSamplesPerUniformProbe2D;
+
+	uint2 UniformScreenProbeCoord = GroupId.xy * NUM_UNIFORM_PROBES_PER_GROUP + LocalUniformProbeOffset;
+	uint SampleIndex = SampleIndex2D.x + NumSamplesPerUniformProbe2D.x * SampleIndex2D.y;
+
+	bool bPlaceProbe = false;
+	uint2 AdaptiveSampleScreenCoord = 0;
+	FScreenProbeMaterial ScreenProbeMaterial = (FScreenProbeMaterial) 0;
+
+	if (all(UniformScreenProbeCoord < ScreenProbeViewSize))
+	{
+		AdaptiveSampleScreenCoord = GetAdaptiveSampleCoord(UniformScreenProbeCoord, SampleIndex);
+
+		uint SampleMask = 1u << SampleIndex;
+
+		if (AdaptiveProbePlacementMask[UniformScreenProbeCoord] & SampleMask)
+		{
+			bPlaceProbe = true;
+
+			uint2 ScreenProbeFullResScreenCoord = clamp(AdaptiveSampleScreenCoord.xy - View.ViewRectMin.xy - GetScreenTileJitter(SCREEN_TEMPORAL_INDEX), 0.0f, View.ViewSizeAndInvSize.xy - 1.0f);
+			uint2 CornerScreenTileCoord00 = min(ScreenProbeFullResScreenCoord / ScreenProbeDownsampleFactor, (uint2)ScreenProbeViewSize - 2);
+
+			ScreenProbeMaterial = GetScreenProbeMaterial(AdaptiveSampleScreenCoord);
+			float2 ScreenUV = (AdaptiveSampleScreenCoord + .5f) * View.BufferSizeAndInvSize.zw;
+			float3 WorldPosition = GetWorldPositionFromScreenUV(ScreenUV, ScreenProbeMaterial.SceneDepth);
+			float4 ScenePlane = float4(ScreenProbeMaterial.WorldNormal, dot(WorldPosition, ScreenProbeMaterial.WorldNormal));
+
+			// Check whether previous samples already cover this point
+			float4 CornerWeights = 0.0f;
+			for (uint CornerIndex = 0; CornerIndex < 4; ++CornerIndex)
+			{
+				uint2 CornerScreenTileCoord = CornerScreenTileCoord00 + uint2(CornerIndex % 2, CornerIndex / 2);
+				uint CornerPlacementMask = AdaptiveProbePlacementMask[CornerScreenTileCoord];
+
+				while (CornerPlacementMask != 0)
+				{
+					const uint CornerSampleIndex = firstbitlow(CornerPlacementMask);
+					const uint CornerBitMask = 1u << CornerSampleIndex;
+					CornerPlacementMask ^= CornerBitMask;
+
+					if (CornerSampleIndex >= SampleIndex)
+					{
+						break;
+					}
+
+					uint2 NeighborUniformScreenProbeCoord = CornerScreenTileCoord;
+					uint2 NeighborAdaptiveSampleScreenCoord = GetAdaptiveSampleCoord(NeighborUniformScreenProbeCoord, CornerSampleIndex);
+					FScreenProbeMaterial NeighborScreenProbeMaterial = GetScreenProbeMaterial(NeighborAdaptiveSampleScreenCoord);
+
+					const float NewInterpolationWeight = GetAdaptiveProbeInterpolationWeight(
+						AdaptiveSampleScreenCoord,
+						ScenePlane,
+						ScreenProbeMaterial.SceneDepth,
+						/*bFoliage*/ ScreenProbeMaterial.bHasBackfaceDiffuse,
+						/*ScreenProbeScreenPosition*/ NeighborAdaptiveSampleScreenCoord,
+						/*ProbeDepth*/ NeighborScreenProbeMaterial.SceneDepth);
+
+					CornerWeights[CornerIndex] = max(CornerWeights[CornerIndex], NewInterpolationWeight);
+
+					if (dot(CornerWeights, 1.0f) >= MIN_PROBE_INTERPOLATION_WEIGHT)
+					{
+						bPlaceProbe = false;
+						break;
+					}
+				}
+
+				if (!bPlaceProbe)
+				{
+					break;
+				}
+			}
+		}
+	}
+
+	uint SharedListIndex = 0;
+	if (bPlaceProbe)
+	{
+		InterlockedAdd(SharedNumProbesToAllocate, 1, SharedListIndex);
+	}
+
+	GroupMemoryBarrierWithGroupSync();
+
+	if (all(GroupThreadId == 0))
+	{
+		InterlockedAdd(RWNumAdaptiveScreenProbes[0], SharedNumProbesToAllocate, SharedAdaptiveProbeBaseIndex);
+	}
+
+	GroupMemoryBarrierWithGroupSync();
+
+	uint AdaptiveProbeIndex = SharedAdaptiveProbeBaseIndex + SharedListIndex;
+
+	if (bPlaceProbe && AdaptiveProbeIndex < MaxNumAdaptiveProbes)
+	{ 
+		RWAdaptiveScreenProbeData[AdaptiveProbeIndex] = EncodeScreenProbeData(AdaptiveSampleScreenCoord);
+		uint2 ScreenTileCoord = GetScreenTileCoord(AdaptiveSampleScreenCoord);
+
+		uint TileProbeIndex;
+		InterlockedAdd(RWScreenTileAdaptiveProbeHeader[ScreenTileCoord], 1, TileProbeIndex);
+		uint2 AdaptiveProbeCoord = GetAdaptiveProbeCoord(ScreenTileCoord, TileProbeIndex);
+		RWScreenTileAdaptiveProbeIndices[AdaptiveProbeCoord] = AdaptiveProbeIndex;
+		
+		float2 ScreenUV = (AdaptiveSampleScreenCoord + .5f) * View.BufferSizeAndInvSize.zw;
+		uint ScreenProbeIndex = NumUniformScreenProbes + AdaptiveProbeIndex;
+		uint2 ScreenProbeAtlasCoord = uint2(ScreenProbeIndex % ScreenProbeAtlasViewSize.x, ScreenProbeIndex / ScreenProbeAtlasViewSize.x);
+		WriteDownsampledProbeMaterial(ScreenUV, ScreenProbeAtlasCoord, ScreenProbeMaterial);
+	}
+}
+
+#endif

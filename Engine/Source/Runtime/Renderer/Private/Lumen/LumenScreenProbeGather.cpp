@@ -527,6 +527,22 @@ namespace LumenScreenProbeGather
 	{
 		return Lumen::UseWaveOps(ShaderPlatform) && CVarLumenScreenProbeGatherWaveOps.GetValueOnRenderThread() != 0;
 	}
+
+	FIntPoint GetNumSamplesPerUniformProbe2D(uint32 NumSamplesPerUniformProbe)
+	{
+		if (NumSamplesPerUniformProbe >= 16)
+		{
+			return FIntPoint(4, 4);
+		}
+		else if (NumSamplesPerUniformProbe >= 8)
+		{
+			return FIntPoint(4, 2);
+		}
+		else
+		{
+			return FIntPoint(2, 2);
+		}
+	}
 }
 
 bool LumenScreenProbeGather::UseRejectBasedOnNormal()
@@ -743,31 +759,22 @@ class FScreenProbeDownsampleDepthUniformCS : public FGlobalShader
 
 IMPLEMENT_GLOBAL_SHADER(FScreenProbeDownsampleDepthUniformCS, "/Engine/Private/Lumen/LumenScreenProbeGather.usf", "ScreenProbeDownsampleDepthUniformCS", SF_Compute);
 
-class FScreenProbeAdaptivePlacementCS : public FGlobalShader
+class FScreenProbeAdaptivePlacementMarkCS : public FGlobalShader
 {
-	DECLARE_GLOBAL_SHADER(FScreenProbeAdaptivePlacementCS)
-	SHADER_USE_PARAMETER_STRUCT(FScreenProbeAdaptivePlacementCS, FGlobalShader)
+	DECLARE_GLOBAL_SHADER(FScreenProbeAdaptivePlacementMarkCS)
+	SHADER_USE_PARAMETER_STRUCT(FScreenProbeAdaptivePlacementMarkCS, FGlobalShader)
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float>, RWScreenProbeSceneDepth)
-		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float>, RWScreenProbeWorldNormal)
-		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float>, RWScreenProbeWorldSpeed)
-		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, RWScreenProbeTranslatedWorldPosition)
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWNumAdaptiveScreenProbes)
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWAdaptiveScreenProbeData)
-		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint>, RWScreenTileAdaptiveProbeHeader)
-		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint>, RWScreenTileAdaptiveProbeIndices)
-		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint>, RWAdaptiveProbePlacementMask)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneTextureUniformParameters, SceneTexturesStruct)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSubstrateGlobalUniformParameters, Substrate)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FSceneTextureParameters, SceneTextures)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FScreenProbeGatherCommonParameters, ScreenProbeGatherCommonParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FScreenProbeParameters, ScreenProbeParameters)
-		SHADER_PARAMETER(int32, PlacementPassIndex)
-		SHADER_PARAMETER(int32, TotalAdaptiveSamples)
 	END_SHADER_PARAMETER_STRUCT()
 
-	class FWaveOps : SHADER_PERMUTATION_BOOL("WAVE_OPS");
-	using FPermutationDomain = TShaderPermutationDomain<FWaveOps>;
+	class FNumSamplesPerUniformProbe : SHADER_PERMUTATION_SPARSE_INT("NUM_SAMPLES_PER_UNIFORM_PROBE", 4, 8, 16);
+	using FPermutationDomain = TShaderPermutationDomain<FNumSamplesPerUniformProbe>;
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
@@ -782,17 +789,67 @@ class FScreenProbeAdaptivePlacementCS : public FGlobalShader
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FPermutationDomain PermutationVector(Parameters.PermutationId);
-		if (PermutationVector.Get<FWaveOps>())
-		{
-			OutEnvironment.CompilerFlags.Add(CFLAG_WaveOperations);
-		}
+		const uint32 NumSamplesPerUniformProbe = PermutationVector.Get<FNumSamplesPerUniformProbe>();
+		const FIntPoint NumSamplesPerUniformProbe2D = LumenScreenProbeGather::GetNumSamplesPerUniformProbe2D(NumSamplesPerUniformProbe);
+		OutEnvironment.SetDefine(TEXT("NUM_SAMPLES_PER_UNIFORM_PROBE_X"), NumSamplesPerUniformProbe2D.X);
+		OutEnvironment.SetDefine(TEXT("NUM_SAMPLES_PER_UNIFORM_PROBE_Y"), NumSamplesPerUniformProbe2D.Y);
 
 		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), GetGroupSize());
 	}
 };
 
-IMPLEMENT_GLOBAL_SHADER(FScreenProbeAdaptivePlacementCS, "/Engine/Private/Lumen/LumenScreenProbeGather.usf", "ScreenProbeAdaptivePlacementCS", SF_Compute);
+IMPLEMENT_GLOBAL_SHADER(FScreenProbeAdaptivePlacementMarkCS, "/Engine/Private/Lumen/LumenScreenProbeGather.usf", "ScreenProbeAdaptivePlacementMarkCS", SF_Compute);
+
+class FScreenProbeAdaptivePlacementSpawnCS : public FGlobalShader
+{
+	DECLARE_GLOBAL_SHADER(FScreenProbeAdaptivePlacementSpawnCS)
+	SHADER_USE_PARAMETER_STRUCT(FScreenProbeAdaptivePlacementSpawnCS, FGlobalShader)
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float>, RWScreenProbeSceneDepth)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float>, RWScreenProbeWorldNormal)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float>, RWScreenProbeWorldSpeed)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, RWScreenProbeTranslatedWorldPosition)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWNumAdaptiveScreenProbes)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWAdaptiveScreenProbeData)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint>, RWScreenTileAdaptiveProbeHeader)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint>, RWScreenTileAdaptiveProbeIndices)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, AdaptiveProbePlacementMask)
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneTextureUniformParameters, SceneTexturesStruct)
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSubstrateGlobalUniformParameters, Substrate)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FSceneTextureParameters, SceneTextures)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FScreenProbeGatherCommonParameters, ScreenProbeGatherCommonParameters)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FScreenProbeParameters, ScreenProbeParameters)
+	END_SHADER_PARAMETER_STRUCT()
+
+	class FNumSamplesPerUniformProbe : SHADER_PERMUTATION_SPARSE_INT("NUM_SAMPLES_PER_UNIFORM_PROBE", 4, 8, 16);
+	using FPermutationDomain = TShaderPermutationDomain<FNumSamplesPerUniformProbe>;
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return DoesPlatformSupportLumenGI(Parameters.Platform);
+	}
+
+	static int32 GetGroupSize()
+	{
+		return 8;
+	}
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FPermutationDomain PermutationVector(Parameters.PermutationId);
+		const uint32 NumSamplesPerUniformProbe = PermutationVector.Get<FNumSamplesPerUniformProbe>();
+		const FIntPoint NumSamplesPerUniformProbe2D = LumenScreenProbeGather::GetNumSamplesPerUniformProbe2D(NumSamplesPerUniformProbe);
+		OutEnvironment.SetDefine(TEXT("NUM_SAMPLES_PER_UNIFORM_PROBE_X"), NumSamplesPerUniformProbe2D.X);
+		OutEnvironment.SetDefine(TEXT("NUM_SAMPLES_PER_UNIFORM_PROBE_Y"), NumSamplesPerUniformProbe2D.Y);
+
+		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), GetGroupSize());
+	}
+};
+
+IMPLEMENT_GLOBAL_SHADER(FScreenProbeAdaptivePlacementSpawnCS, "/Engine/Private/Lumen/LumenScreenProbeGather.usf", "ScreenProbeAdaptivePlacementSpawnCS", SF_Compute);
 
 class FSetupAdaptiveProbeIndirectArgsCS : public FGlobalShader
 {
@@ -2144,8 +2201,8 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenScreenProbeGather(
 	ScreenProbeParameters.ScreenTraceNoFallbackThicknessScale = (Lumen::UseHardwareRayTracedScreenProbeGather(ViewFamily) ? 1.0f : GLumenScreenProbeScreenTracesThicknessScaleWhenNoFallback) * View.ViewMatrices.GetPerProjectionDepthThicknessScale();
 	ScreenProbeParameters.ExtraAOMaxDistanceWorldSpace = FMath::Clamp<float>(GLumenScreenProbeExtraAmbientOcclusionMaxDistanceWorldSpace, .0001f, 1000000.0f);
 	ScreenProbeParameters.ExtraAOExponent = FMath::Clamp<float>(GLumenScreenProbeExtraAmbientOcclusionExponent, .01f, 100.0f);
-	ScreenProbeParameters.ScreenProbeInterpolationDepthWeight = -10000.0f * CVarLumenScreenProbeInterpolationDepthWeight.GetValueOnRenderThread();
-	ScreenProbeParameters.ScreenProbeInterpolationDepthWeightForFoliage = -10000.0f * CVarLumenScreenProbeInterpolationDepthWeightForFoliage.GetValueOnRenderThread();
+	ScreenProbeParameters.ScreenProbeInterpolationDepthWeight = -200.0f * CVarLumenScreenProbeInterpolationDepthWeight.GetValueOnRenderThread();
+	ScreenProbeParameters.ScreenProbeInterpolationDepthWeightForFoliage = -200.0f * CVarLumenScreenProbeInterpolationDepthWeightForFoliage.GetValueOnRenderThread();
 	ScreenProbeParameters.NumUniformScreenProbes = ScreenProbeParameters.ScreenProbeViewSize.X * ScreenProbeParameters.ScreenProbeViewSize.Y;
 	ScreenProbeParameters.MaxNumAdaptiveProbes = FMath::TruncToInt(ScreenProbeParameters.NumUniformScreenProbes * GLumenScreenProbeGatherAdaptiveProbeAllocationFraction);
 	
@@ -2218,7 +2275,7 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenScreenProbeGather(
 	}
 
 	FRDGBufferRef NumAdaptiveScreenProbes = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), 1), TEXT("Lumen.ScreenProbeGather.NumAdaptiveScreenProbes"));
-	FRDGBufferRef AdaptiveScreenProbeData = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), FMath::Max<uint32>(ScreenProbeParameters.MaxNumAdaptiveProbes, 1)), TEXT("Lumen.ScreenProbeGather.daptiveScreenProbeData"));
+	FRDGBufferRef AdaptiveScreenProbeData = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), FMath::Max<uint32>(ScreenProbeParameters.MaxNumAdaptiveProbes, 1)), TEXT("Lumen.ScreenProbeGather.AdaptiveScreenProbeData"));
 
 	ScreenProbeParameters.NumAdaptiveScreenProbes = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(NumAdaptiveScreenProbes, PF_R32_UINT));
 	ScreenProbeParameters.AdaptiveScreenProbeData = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(AdaptiveScreenProbeData, PF_R32_UINT));
@@ -2238,16 +2295,45 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenScreenProbeGather(
 
 	if (ScreenProbeParameters.MaxNumAdaptiveProbes > 0 && NumAdaptiveProbes > 0)
 	{ 
-		const bool bWaveOps = LumenScreenProbeGather::UseWaveOps(View.GetShaderPlatform());
+		const FIntPoint NumSamplesPerUniformProbe2D = LumenScreenProbeGather::GetNumSamplesPerUniformProbe2D(NumAdaptiveProbes);
+		const uint32 NumSamplesPerUniformProbe = NumSamplesPerUniformProbe2D.X * NumSamplesPerUniformProbe2D.Y;
 
-		// Must be pow2 for the bit swizzle in shader to work
-		NumAdaptiveProbes = FMath::RoundUpToPowerOfTwo(NumAdaptiveProbes);
-		const int32 NumPlacementPasses = FMath::DivideAndRoundUp(NumAdaptiveProbes, LumenScreenProbeGather::AdaptiveSamplesPerPassXY.X * LumenScreenProbeGather::AdaptiveSamplesPerPassXY.Y);
-		NumAdaptiveProbes = NumPlacementPasses * LumenScreenProbeGather::AdaptiveSamplesPerPassXY.X * LumenScreenProbeGather::AdaptiveSamplesPerPassXY.Y;
+		const FIntPoint AdaptiveProbePlacementMaskSize = FIntPoint::DivideAndRoundUp(SceneTextures.Config.Extent, (int32)ScreenProbeParameters.ScreenProbeDownsampleFactor);
 
-		for (int32 PlacementPassIndex = 0; PlacementPassIndex < NumPlacementPasses; ++PlacementPassIndex)
+		FRDGTextureRef AdaptiveProbePlacementMask = GraphBuilder.CreateTexture(
+			FRDGTextureDesc::Create2D(AdaptiveProbePlacementMaskSize, PF_R16_UINT, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
+			TEXT("Lumen.ScreenProbeGather.AdaptiveProbePlacementMask"));
+
+		const FIntPoint NumUniformScreenProbes = FIntPoint::DivideAndRoundDown(View.ViewRect.Size(), (int32)ScreenProbeParameters.ScreenProbeDownsampleFactor);
+		const FIntVector GroupCount = FComputeShaderUtils::GetGroupCount(NumUniformScreenProbes * NumSamplesPerUniformProbe2D, FScreenProbeAdaptivePlacementMarkCS::GetGroupSize());
+
+		// Mark probes to be placed
 		{
-			FScreenProbeAdaptivePlacementCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FScreenProbeAdaptivePlacementCS::FParameters>();
+			FScreenProbeAdaptivePlacementMarkCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FScreenProbeAdaptivePlacementMarkCS::FParameters>();
+			PassParameters->RWAdaptiveProbePlacementMask = GraphBuilder.CreateUAV(AdaptiveProbePlacementMask);
+			PassParameters->ScreenProbeGatherCommonParameters = ScreenProbeGatherCommonParameters;
+			PassParameters->ScreenProbeParameters = ScreenProbeParameters;
+			PassParameters->SceneTexturesStruct = SceneTextures.UniformBuffer;
+			PassParameters->SceneTextures = SceneTextureParameters;
+			PassParameters->Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
+			PassParameters->ScreenProbeParameters = ScreenProbeParameters;
+
+			FScreenProbeAdaptivePlacementMarkCS::FPermutationDomain PermutationVector;
+			PermutationVector.Set<FScreenProbeAdaptivePlacementMarkCS::FNumSamplesPerUniformProbe>(NumSamplesPerUniformProbe);
+			auto ComputeShader = View.ShaderMap->GetShader<FScreenProbeAdaptivePlacementMarkCS>(PermutationVector);
+
+			FComputeShaderUtils::AddPass(
+				GraphBuilder,
+				RDG_EVENT_NAME("AdaptivePlacementMark %dx%d", NumSamplesPerUniformProbe2D.X, NumSamplesPerUniformProbe2D.Y),
+				ComputePassFlags,
+				ComputeShader,
+				PassParameters,
+				GroupCount);
+		}
+
+		// Spawn probes in previously marked locations
+		{
+			FScreenProbeAdaptivePlacementSpawnCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FScreenProbeAdaptivePlacementSpawnCS::FParameters>();
 			PassParameters->RWScreenProbeSceneDepth = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(ScreenProbeParameters.ScreenProbeSceneDepth));
 			PassParameters->RWScreenProbeWorldNormal = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(ScreenProbeParameters.ScreenProbeWorldNormal));
 			PassParameters->RWScreenProbeWorldSpeed = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(ScreenProbeParameters.ScreenProbeWorldSpeed));
@@ -2256,24 +2342,21 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenScreenProbeGather(
 			PassParameters->RWAdaptiveScreenProbeData = GraphBuilder.CreateUAV(FRDGBufferUAVDesc(AdaptiveScreenProbeData, PF_R32_UINT));
 			PassParameters->RWScreenTileAdaptiveProbeHeader = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(ScreenProbeParameters.ScreenTileAdaptiveProbeHeader));
 			PassParameters->RWScreenTileAdaptiveProbeIndices = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(ScreenProbeParameters.ScreenTileAdaptiveProbeIndices));
-			PassParameters->View = View.ViewUniformBuffer;
+			PassParameters->AdaptiveProbePlacementMask = AdaptiveProbePlacementMask;
+			PassParameters->ScreenProbeGatherCommonParameters = ScreenProbeGatherCommonParameters;
+			PassParameters->ScreenProbeParameters = ScreenProbeParameters;
 			PassParameters->SceneTexturesStruct = SceneTextures.UniformBuffer;
 			PassParameters->SceneTextures = SceneTextureParameters;
 			PassParameters->Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
 			PassParameters->ScreenProbeParameters = ScreenProbeParameters;
-			PassParameters->PlacementPassIndex = PlacementPassIndex;
-			PassParameters->TotalAdaptiveSamples = NumAdaptiveProbes;
 
-			FScreenProbeAdaptivePlacementCS::FPermutationDomain PermutationVector;
-			PermutationVector.Set<FScreenProbeAdaptivePlacementCS::FWaveOps>(bWaveOps);
-			auto ComputeShader = View.ShaderMap->GetShader<FScreenProbeAdaptivePlacementCS>(PermutationVector);
-
-			const FIntPoint NumUniformScreenProbes = FIntPoint::DivideAndRoundDown(View.ViewRect.Size(), (int32)ScreenProbeParameters.ScreenProbeDownsampleFactor);
-			const FIntVector GroupCount = FComputeShaderUtils::GetGroupCount(NumUniformScreenProbes * LumenScreenProbeGather::AdaptiveSamplesPerPassXY, FScreenProbeAdaptivePlacementCS::GetGroupSize());
+			FScreenProbeAdaptivePlacementSpawnCS::FPermutationDomain PermutationVector;
+			PermutationVector.Set<FScreenProbeAdaptivePlacementSpawnCS::FNumSamplesPerUniformProbe>(NumSamplesPerUniformProbe);
+			auto ComputeShader = View.ShaderMap->GetShader<FScreenProbeAdaptivePlacementSpawnCS>(PermutationVector);
 
 			FComputeShaderUtils::AddPass(
 				GraphBuilder,
-				RDG_EVENT_NAME("AdaptivePlacement Pass:%d", PlacementPassIndex),
+				RDG_EVENT_NAME("AdaptivePlacementSpawn"),
 				ComputePassFlags,
 				ComputeShader,
 				PassParameters,

@@ -25,8 +25,12 @@ void ScreenProbeGatherDebugCS(
 
 	if (all(DispatchThreadId == 0))
 	{
-		Print(Context, TEXT("NumScreenProbes: "));
+		Print(Context, TEXT("NumScreenProbes:         "));
 		Print(Context, GetNumScreenProbes());
+
+		Newline(Context);
+		Print(Context, TEXT("NumUniformScreenProbes:  "));
+		Print(Context, NumUniformScreenProbes);
 
 		Newline(Context);
 		Print(Context, TEXT("NumAdaptiveScreenProbes: "));
@@ -42,9 +46,24 @@ void ScreenProbeGatherDebugCS(
 			uint2 ScreenTileCoord = GetScreenTileCoord(ScreenCoord);
 			uint2 UniformScreenProbeScreenPosition = GetUniformScreenProbeScreenPosition(ScreenTileCoord);
 
-			if (all(UniformScreenProbeScreenPosition == ScreenCoord) && GetScreenProbeDepth(ScreenTileCoord) >= 0 && VisualizeProbePlacement == 1)
+			bool bVisualizeUniform = VisualizeProbePlacement != 2;
+			bool bVisualizeAdaptive = true;
+			bool bVisualizeNormals = VisualizeProbePlacement == 3;
+
+			if (all(UniformScreenProbeScreenPosition == ScreenCoord) && GetScreenProbeDepth(ScreenTileCoord) >= 0 && bVisualizeUniform)
 			{
-				DrawPoint(Context, ScreenCoord, float4(1, 1, 0, 1));
+				if (bVisualizeNormals)
+				{
+					float ProbeDepth = GetScreenProbeDepth(ScreenTileCoord);
+					float3 ProbeWorldNormal = GetScreenProbeNormal(ScreenTileCoord);
+					float3 ProbeTranslatedWorldPosition = GetTranslatedWorldPositionFromScreenUV(GetScreenUVFromScreenTileCoord(ScreenTileCoord), ProbeDepth);
+					AddCrossTWS(Context, ProbeTranslatedWorldPosition, 2.0f, float4(1, 1, 0, 1));
+					AddLineTWS(Context, ProbeTranslatedWorldPosition, ProbeTranslatedWorldPosition + 10.0f * ProbeWorldNormal, float4(1, 1, 0, 1));
+				}
+				else
+				{
+					DrawPoint(Context, ScreenCoord, float4(1, 1, 0, 1));
+				}
 			}
 
 			uint NumAdaptiveProbes = ScreenTileAdaptiveProbeHeader[ScreenTileCoord];
@@ -57,9 +76,22 @@ void ScreenProbeGatherDebugCS(
 
 				uint2 ScreenProbeScreenPosition = GetScreenProbeScreenPosition(ScreenProbeIndex);
 
-				if (all(ScreenProbeScreenPosition == ScreenCoord))
+				if (all(ScreenProbeScreenPosition == ScreenCoord) && bVisualizeAdaptive)
 				{
-					DrawPoint(Context, ScreenCoord, float4(1, 0, 1, 1));
+					if (bVisualizeNormals)
+					{
+						uint2 ScreenProbeAtlasCoord = uint2(ScreenProbeIndex % ScreenProbeAtlasViewSize.x, ScreenProbeIndex / ScreenProbeAtlasViewSize.x);
+						float2 ProbeScreenUV = GetScreenUVFromScreenProbePosition(ScreenProbeScreenPosition);
+						float ProbeSceneDepth = GetScreenProbeDepth(ScreenProbeAtlasCoord);
+						float3 ProbeWorldNormal = GetScreenProbeNormal(ScreenTileCoord);
+						float3 ProbeTranslatedWorldPosition = GetTranslatedWorldPositionFromScreenUV(ProbeScreenUV, ProbeSceneDepth);
+						AddCrossTWS(Context, ProbeTranslatedWorldPosition, 2.0f, float4(1, 0, 1, 1));
+						AddLineTWS(Context, ProbeTranslatedWorldPosition, ProbeTranslatedWorldPosition + 10.0f * ProbeWorldNormal, float4(1, 0, 1, 1));						
+					}
+					else
+					{
+						DrawPoint(Context, ScreenCoord, float4(1, 0, 1, 1));
+					}
 				}
 			}
 
