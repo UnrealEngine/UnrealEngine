@@ -82,19 +82,7 @@ bool UWorldPartitionMiniMapBuilder::PreRun(UWorld* World, FPackageSourceControlH
 		WorldToMinimap *= FScaleMatrix(Scaling);
 	}
 
-	// Gather excluded data layers
-	{
-		UDataLayerManager* DataLayerManager = UDataLayerManager::GetDataLayerManager(World);
-		for (const FActorDataLayer& ActorDataLayer : WorldMiniMap->ExcludedDataLayers)
-		{
-			const UDataLayerInstance* DataLayerInstance = DataLayerManager->GetDataLayerInstance(ActorDataLayer.Name);
-
-			if (DataLayerInstance != nullptr)
-			{
-				ExcludedDataLayerShortNames.Add(FName(DataLayerInstance->GetDataLayerShortName()));
-			}
-		}
-	}
+	ExcludedDataLayers = WorldMiniMap->ExcludedDataLayers;
 
 	return true;
 }

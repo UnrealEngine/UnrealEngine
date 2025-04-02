@@ -519,35 +519,12 @@ bool UPCGWorldPartitionBuilder::PreRun(UWorld* World, FPackageSourceControlHelpe
 	Args.bIterativeCellLoading &= World->IsPartitionedWorld();
 
 	// Setup DataLayers
-	if (UDataLayerManager* DataLayerManager = UDataLayerManager::GetDataLayerManager(World))
-	{
-		auto FillDataLayerShortNames = [World, DataLayerManager](const TArray<TObjectPtr<UDataLayerAsset>>& InDataLayerAssets, TSet<FName>& OutDataLayerShortNames)
-		{
-			for(const TObjectPtr<UDataLayerAsset>& DataLayer : InDataLayerAssets)
-			{
-				if (DataLayer != nullptr)
-				{
-					const UDataLayerInstance* DataLayerInstance = DataLayerManager->GetDataLayerInstance(DataLayer);
-					if (DataLayerInstance == nullptr)
-					{
-						UE_LOG(LogPCGWorldPartitionBuilder, Display, TEXT("World '%s' does not contain a DataLayerInstance for '%s'"), *World->GetPathName(), *DataLayer->GetPathName());
-					}
-					else
-					{
-						OutDataLayerShortNames.Add(FName(DataLayerInstance->GetDataLayerShortName()));
-					}
-				}
-			}
-		};
+	// Set Base Builder Class fields
+	bLoadNonDynamicDataLayers = Args.bLoadEditorOnlyDataLayers;
+	bLoadInitiallyActiveDataLayers = Args.bLoadActivatedRuntimeDataLayers;
 
-		// Set Base Builder Class fields
-		bLoadNonDynamicDataLayers = Args.bLoadEditorOnlyDataLayers;
-		bLoadInitiallyActiveDataLayers = Args.bLoadActivatedRuntimeDataLayers;
-
-		FillDataLayerShortNames(Args.IncludedDataLayers, DataLayerShortNames);
-		FillDataLayerShortNames(Args.ExcludedDataLayers, ExcludedDataLayerShortNames);
-	}
-
+	IncludedDataLayers.Append(Args.IncludedDataLayers);
+	ExcludedDataLayers.Append(Args.ExcludedDataLayers);
 
 	if (GetLoadingMode() == ELoadingMode::IterativeCells2D)
 	{

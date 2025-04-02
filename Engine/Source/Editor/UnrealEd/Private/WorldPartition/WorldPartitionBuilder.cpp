@@ -316,10 +316,13 @@ void UWorldPartitionBuilder::LoadDataLayers(UWorld* InWorld)
 		{
 			const FName DataLayerShortName(DataLayer->GetDataLayerShortName());
 
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			// Load all Non Excluded Data Layers + Non DynamicallyLoaded Data Layers + Initially Active Data Layers + Data Layers provided by builder
-			const bool bLoadedInEditor = !ExcludedDataLayerShortNames.Contains(DataLayerShortName) && ((bLoadNonDynamicDataLayers && !DataLayer->IsRuntime()) ||
+			const bool bLoadedInEditor = !ExcludedDataLayers.Contains(DataLayer->GetAsset()) && !ExcludedDataLayerShortNames.Contains(DataLayerShortName) && ((bLoadNonDynamicDataLayers && !DataLayer->IsRuntime()) ||
 											(bLoadInitiallyActiveDataLayers && DataLayer->GetInitialRuntimeState() == EDataLayerRuntimeState::Activated) ||
-										DataLayerShortNames.Contains(DataLayerShortName));
+											IncludedDataLayers.Contains(DataLayer->GetAsset()) || DataLayerShortNames.Contains(DataLayerShortName));
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
+			
 			if (DataLayer->IsLoadedInEditor() != bLoadedInEditor)
 			{
 				bUpdateEditorCells = true;

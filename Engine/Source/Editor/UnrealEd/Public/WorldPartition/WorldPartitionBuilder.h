@@ -147,8 +147,14 @@ protected:
 	int32 IterativeCellOverlapSize = 0;
 	FBox  IterativeWorldBounds;
 
+	UE_DEPRECATED(5.6, "Please use IncludedDataLayers")
 	TSet<FName> DataLayerShortNames;
+	UE_DEPRECATED(5.6, "Please use ExcludedDataLayers")
 	TSet<FName> ExcludedDataLayerShortNames;
+
+	TSet<TObjectPtr<UDataLayerAsset>> IncludedDataLayers;
+	TSet<TObjectPtr<UDataLayerAsset>> ExcludedDataLayers;
+
 	bool bLoadNonDynamicDataLayers = true;
 	bool bLoadInitiallyActiveDataLayers = true;
 

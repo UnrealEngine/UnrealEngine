@@ -52,7 +52,7 @@ public:
 
 	/* Datalayers excluded from MiniMap rendering */
 	UPROPERTY(EditAnywhere, Category = WorldPartitionMiniMap)
-	TSet<FActorDataLayer> ExcludedDataLayers;
+	TSet<TObjectPtr<UDataLayerAsset>> ExcludedDataLayers;
 
 	/**
 	 * Target world units per pixel for the minimap texture. 

@@ -41,7 +41,7 @@ bool UWorldPartitionNavigationDataBuilder::PreRun(UWorld* World, FPackageSourceC
 			}
 			else if (DataLayerInstance->IsRuntime())
 			{
-				DataLayerShortNames.Add(FName(DataLayerInstance->GetDataLayerShortName()));
+				IncludedDataLayers.Add(const_cast<UDataLayerAsset*>(DataLayerInstance->GetAsset()));
 			}
 		}
 	}
