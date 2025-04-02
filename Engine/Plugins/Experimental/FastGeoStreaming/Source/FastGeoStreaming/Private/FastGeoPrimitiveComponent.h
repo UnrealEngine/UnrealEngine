@@ -50,10 +50,13 @@ public:
 		
 	FSceneInterface* GetScene() const;
 	FPrimitiveSceneProxy* GetSceneProxy() const;
-	FTransform GetTransform() const;
-	FBoxSphereBounds GetBounds() const;
+	const FTransform& GetTransform() const;
+	const FBoxSphereBounds& GetBounds() const;
 	FMatrix GetRenderMatrix() const;
 	float GetLastRenderTimeOnScreen() const;
+
+	// Used by FStaticMeshComponentHelper/FInstancedStaticMeshComponentHelper
+	const FTransform& GetComponentTransform() const { return GetTransform(); }
 
 	void CreateRenderState(FRegisterComponentContext* Context);
 
@@ -99,6 +102,16 @@ public:
 	virtual void InitializeFromComponent(UActorComponent* Component) override;
 	virtual UClass* GetEditorProxyClass() const override;
 #endif
+	//~End FFastGeoComponent interface
+
+	//~ Begin Navigation
+	virtual bool IsNavigationRelevant() const;
+	virtual bool ShouldSkipNavigationDirtyAreaOnAddOrRemove() { return false; }
+	virtual FBox GetNavigationBounds() const;
+	virtual void GetNavigationData(FNavigationRelevantData& OutData) const;
+	virtual EHasCustomNavigableGeometry::Type HasCustomNavigableGeometry() const;
+	virtual bool DoCustomNavigableGeometryExport(FNavigableGeometryExport& GeomExport) const { return true; }
+	//~ End Navigation
 
 protected:
 	virtual FPrimitiveSceneProxyDesc& GetSceneProxyDesc() = 0;
@@ -121,8 +134,12 @@ protected:
 	FBoxSphereBounds WorldBounds;
 	uint8 bIsVisible : 1 = true;
 	uint8 bStaticWhenNotMoveable : 1 = true;
+	uint8 bFillCollisionUnderneathForNavmesh : 1 = false;
+	uint8 bRasterizeAsFilledConvexVolume : 1 = false;
+	uint8 bCanEverAffectNavigation : 1 = false;
 	FCustomPrimitiveData CustomPrimitiveData;
 	TEnumAsByte<enum EDetailMode> DetailMode;
+	TEnumAsByte<EHasCustomNavigableGeometry::Type> bHasCustomNavigableGeometry;
 	FBodyInstance BodyInstance;
 	TArray<URuntimeVirtualTexture*> RuntimeVirtualTextures;
 
@@ -168,6 +185,7 @@ protected:
 	static_assert((int)EPSOPrecachePriority::Highest < 1 << 2);
 #endif
 
+	friend class FPrimitiveComponentHelper;
 	friend class UFastGeoContainer;
 	friend class UFastGeoPrimitiveComponentEditorProxy;
 };

@@ -7,6 +7,9 @@
 #include "FastGeoWorldSubsystem.h"
 #include "FastGeoComponentCluster.h"
 #include "FastGeoWeakElement.h"
+#include "FastGeoLog.h"
+#include "AI/NavigationModifier.h"
+#include "AI/Navigation/NavigationRelevantData.h"
 #include "PrimitiveSceneDesc.h"
 #include "SceneInterface.h"
 #include "WorldPartition/WorldPartition.h"
@@ -14,7 +17,7 @@
 #include "PhysicsEngine/BodySetup.h"
 #include "PSOPrecache.h"
 #include "PSOPrecacheMaterial.h"
-#include "FastGeoLog.h"
+#include "PrimitiveComponentHelper.h"
 
 #if !UE_BUILD_SHIPPING
 namespace FastGeo
@@ -68,8 +71,12 @@ void FFastGeoPrimitiveComponent::Serialize(FArchive& Ar)
 	Ar << WorldBounds;
 	FArchive_Serialize_BitfieldBool(Ar, bIsVisible);
 	FArchive_Serialize_BitfieldBool(Ar, bStaticWhenNotMoveable);
+	FArchive_Serialize_BitfieldBool(Ar, bFillCollisionUnderneathForNavmesh);
+	FArchive_Serialize_BitfieldBool(Ar, bRasterizeAsFilledConvexVolume);
+	FArchive_Serialize_BitfieldBool(Ar, bCanEverAffectNavigation);
 	Ar << CustomPrimitiveData.Data;
 	Ar << DetailMode;
+	Ar << bHasCustomNavigableGeometry;
 	Ar << RuntimeVirtualTextures;
 	FBodyInstance::StaticStruct()->SerializeItem(Ar, &BodyInstance, nullptr);
 
@@ -164,8 +171,12 @@ void FFastGeoPrimitiveComponent::InitializeFromComponent(UActorComponent* Compon
 	WorldTransform = LocalTransform;
 	bIsVisible = PrimitiveComponent->IsVisible();
 	bStaticWhenNotMoveable = PrimitiveComponent->GetStaticWhenNotMoveable();
+	bFillCollisionUnderneathForNavmesh = PrimitiveComponent->bFillCollisionUnderneathForNavmesh;
+	bRasterizeAsFilledConvexVolume = PrimitiveComponent->bRasterizeAsFilledConvexVolume;
+	bCanEverAffectNavigation = PrimitiveComponent->CanEverAffectNavigation();
 	CustomPrimitiveData = PrimitiveComponent->GetCustomPrimitiveData();
 	DetailMode = PrimitiveComponent->DetailMode;
+	bHasCustomNavigableGeometry = PrimitiveComponent->bHasCustomNavigableGeometry;
 	BodyInstance.CopyBodyInstancePropertiesFrom(&PrimitiveComponent->BodyInstance);
 	RuntimeVirtualTextures = PrimitiveComponent->GetRuntimeVirtualTextures();
 
@@ -488,12 +499,12 @@ void FFastGeoPrimitiveComponent::MarkRenderStateDirty()
 	}
 }
 
-FTransform FFastGeoPrimitiveComponent::GetTransform() const
+const FTransform& FFastGeoPrimitiveComponent::GetTransform() const
 {
 	return WorldTransform;
 }
 
-FBoxSphereBounds FFastGeoPrimitiveComponent::GetBounds() const
+const FBoxSphereBounds& FFastGeoPrimitiveComponent::GetBounds() const
 {
 	return WorldBounds;
 }
@@ -667,6 +678,57 @@ void FFastGeoPrimitiveComponent::PrecachePSOs()
 
 	RequestRecreateRenderStateWhenPSOPrecacheFinished(GraphEvents);
 #endif
+}
+
+bool FFastGeoPrimitiveComponent::IsNavigationRelevant() const
+{
+	if (!bCanEverAffectNavigation)
+	{
+		return false;
+	}
+
+	if (HasCustomNavigableGeometry() >= EHasCustomNavigableGeometry::EvenIfNotCollidable)
+	{
+		return true;
+	}
+
+	auto GetCollisionEnabled = [this]() -> ECollisionEnabled::Type
+	{
+		if (!IsCollisionEnabled())
+		{
+			return ECollisionEnabled::NoCollision;
+		}
+		return BodyInstance.GetCollisionEnabled(false);
+	};
+
+	auto IsQueryCollisionEnabled = [&GetCollisionEnabled]()
+	{
+		return CollisionEnabledHasQuery(GetCollisionEnabled());
+	};
+
+	auto GetCollisionResponseToChannels = [this]()
+	{
+		return BodyInstance.GetResponseToChannels();
+	};
+
+	const FCollisionResponseContainer& ResponseToChannels = GetCollisionResponseToChannels();
+	return IsQueryCollisionEnabled() &&
+		(ResponseToChannels.GetResponse(ECC_Pawn) == ECR_Block || ResponseToChannels.GetResponse(ECC_Vehicle) == ECR_Block);
+}
+
+FBox FFastGeoPrimitiveComponent::GetNavigationBounds() const
+{
+	return GetBounds().GetBox();
+}
+
+void FFastGeoPrimitiveComponent::GetNavigationData(FNavigationRelevantData& OutData) const
+{
+	FPrimitiveComponentHelper::GetNavigationData(*this, OutData);
+}
+
+EHasCustomNavigableGeometry::Type FFastGeoPrimitiveComponent::HasCustomNavigableGeometry() const
+{
+	return bHasCustomNavigableGeometry;
 }
 
 //~ Begin IPhysicsBodyInstanceOwner interface

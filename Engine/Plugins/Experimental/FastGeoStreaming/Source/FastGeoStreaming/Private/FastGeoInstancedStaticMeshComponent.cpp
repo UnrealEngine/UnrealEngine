@@ -2,15 +2,18 @@
 
 #include "FastGeoInstancedStaticMeshComponent.h"
 #include "FastGeoComponentCluster.h"
+#include "FastGeoContainer.h"
 #include "FastGeoHLOD.h"
-#include "NaniteSceneProxy.h"
-#include "SceneInterface.h"
-#include "PhysicsEngine/BodySetup.h"
+#include "FastGeoLog.h"
+#include "AI/Navigation/NavCollisionBase.h"
+#include "AI/Navigation/NavigationRelevantData.h"
 #include "Engine/InstancedStaticMesh.h"
 #include "InstancedStaticMeshComponentHelper.h"
 #include "InstancedStaticMesh/ISMInstanceDataSceneProxy.h"
 #include "NaniteVertexFactory.h"
-#include "FastGeoLog.h"
+#include "NaniteSceneProxy.h"
+#include "PhysicsEngine/BodySetup.h"
+#include "SceneInterface.h"
 
 const FFastGeoElementType FFastGeoInstancedStaticMeshComponent::Type(&FFastGeoStaticMeshComponentBase::Type);
 
@@ -60,8 +63,9 @@ void FFastGeoInstancedStaticMeshComponent::InitializeFromComponent(UActorCompone
 	PerInstanceSMCustomData = ISMComponent->PerInstanceSMCustomData;
 	InstancingRandomSeed = ISMComponent->InstancingRandomSeed;
 
-	LocalBounds = CalculateBounds(false);
-	WorldBounds = CalculateBounds(true);
+	LocalBounds = CalculateBounds(EBoundsType::LocalBounds);
+	WorldBounds = CalculateBounds(EBoundsType::WorldBounds);
+	NavigationBounds = CalculateBounds(EBoundsType::NavigationBounds).GetBox();
 }
 
 UClass* FFastGeoInstancedStaticMeshComponent::GetEditorProxyClass() const
@@ -82,7 +86,8 @@ void FFastGeoInstancedStaticMeshComponent::ApplyWorldTransform(const FTransform&
 {
 	Super::ApplyWorldTransform(InTransform);
 
-	WorldBounds = CalculateBounds(true);
+	WorldBounds = CalculateBounds(EBoundsType::WorldBounds);
+	NavigationBounds = CalculateBounds(EBoundsType::NavigationBounds).GetBox();
 }
 
 TSharedPtr<FInstanceDataSceneProxy, ESPMode::ThreadSafe>& FFastGeoInstancedStaticMeshComponent::BuildInstanceData()
@@ -321,11 +326,12 @@ void FFastGeoInstancedStaticMeshComponent::CreateAllInstanceBodies()
 	}
 }
 
-FBoxSphereBounds FFastGeoInstancedStaticMeshComponent::CalculateBounds(bool bWorldSpace)
+FBoxSphereBounds FFastGeoInstancedStaticMeshComponent::CalculateBounds(EBoundsType BoundsType)
 {
 	if (GetStaticMesh() && PerInstanceSMData.Num() > 0)
 	{
-		const FBox InstanceBounds = GetStaticMesh()->GetBounds().GetBox();
+		const bool bWorldSpace = (BoundsType != EBoundsType::LocalBounds);
+		const FBox InstanceBounds = (BoundsType == EBoundsType::NavigationBounds) ? FInstancedStaticMeshComponentHelper::GetInstanceNavigationBounds(*this) : GetStaticMesh()->GetBounds().GetBox();
 		const FMatrix ComponentTransformMatrix = WorldTransform.ToMatrixWithScale();
 		if (InstanceBounds.IsValid)
 		{
@@ -346,6 +352,32 @@ FBoxSphereBounds FFastGeoInstancedStaticMeshComponent::CalculateBounds(bool bWor
 	}
 	return FBoxSphereBounds(FVector::ZeroVector, FVector::ZeroVector, 0.f);
 };
+
+void FFastGeoInstancedStaticMeshComponent::GetNavigationData(FNavigationRelevantData& Data) const
+{
+	FInstancedStaticMeshComponentHelper::GetNavigationData(*this, Data, FNavDataPerInstanceTransformDelegate::CreateWeakLambda(GetOwnerContainer(), [this](const FBox& AreaBox, TArray<FTransform>& InstanceData)
+	{
+		FInstancedStaticMeshComponentHelper::GetNavigationPerInstanceTransforms(*this, AreaBox, InstanceData);
+	}));
+}
+
+FBox FFastGeoInstancedStaticMeshComponent::GetNavigationBounds() const
+{
+	return NavigationBounds;
+}
+
+bool FFastGeoInstancedStaticMeshComponent::IsNavigationRelevant() const
+{
+	return PerInstanceSMData.Num() > 0 && Super::IsNavigationRelevant();
+}
+
+bool FFastGeoInstancedStaticMeshComponent::DoCustomNavigableGeometryExport(FNavigableGeometryExport& GeomExport) const
+{
+	return FInstancedStaticMeshComponentHelper::DoCustomNavigableGeometryExport(*this, GeomExport, FNavDataPerInstanceTransformDelegate::CreateWeakLambda(GetOwnerContainer(), [this](const FBox& AreaBox, TArray<FTransform>& InstanceData)
+	{
+		FInstancedStaticMeshComponentHelper::GetNavigationPerInstanceTransforms(*this, AreaBox, InstanceData);
+	}));
+}
 
 #if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
 void FFastGeoInstancedStaticMeshComponent::CollectPSOPrecacheData(const FPSOPrecacheParams& BasePrecachePSOParams, FMaterialInterfacePSOPrecacheParamsList& OutParams)

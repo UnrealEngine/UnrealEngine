@@ -5,6 +5,7 @@
 #include "Engine/AssetUserData.h"
 #include "Physics/Experimental/AsyncPhysicsStateProcessorInterface.h"
 #include "PhysicsEngine/BodyInstance.h"
+#include "AI/Navigation/NavigationElement.h"
 #include "FastGeoComponentCluster.h"
 #include "FastGeoHLOD.h"
 #include "UObject/ObjectPtr.h"
@@ -125,6 +126,8 @@ private:
 	void CollectAssetReferences();
 #endif
 	void SerializeComponentClusters(FArchive& Ar);
+	void RegisterToNavigationSystem();
+	void UnregisterFromNavigationSystem();
 
 	template <typename ThisType, typename TComponentCluster, typename TFunc>
 	static void ForEachComponentCluster(ThisType* Self, TFunc&& InFunc)
@@ -215,6 +218,7 @@ private:
 
 	// Transient data
 	TArray<FFastGeoComponent*> CollisionComponents;
+	TArray<FNavigationElementHandle> NavigationElementHandles;
 
 	bool bIsRegistered = false;
 

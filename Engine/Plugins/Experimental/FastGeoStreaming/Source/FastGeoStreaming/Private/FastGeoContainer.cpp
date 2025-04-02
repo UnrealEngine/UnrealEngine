@@ -14,6 +14,8 @@
 #include "Physics/Experimental/PhysScene_Chaos.h"
 #include "WorldPartition/WorldPartitionHelpers.h"
 #include "WorldPartition/WorldPartition.h"
+#include "NavigationSystem.h"
+#include "AI/Navigation/NavigationElement.h"
 #include "PSOPrecache.h"
 
 class FFastGeoAssetRemapArchive : public FArchiveProxy
@@ -101,8 +103,11 @@ void UFastGeoContainer::Register()
 				});
 			}
 		});
+
 		FFastGeoStreamingManager::PushAsyncCreateRenderStateJob(this);
 		FFastGeoStreamingManager::PushAsyncCreatePhysicsStateJobs(this);
+		RegisterToNavigationSystem();
+
 		bIsRegistered = true;
 	}
 
@@ -134,6 +139,8 @@ void UFastGeoContainer::Unregister()
 		{
 			ComponentCluster.OnUnregister();
 		});
+
+		UnregisterFromNavigationSystem();
 		FFastGeoStreamingManager::PushAsyncDestroyRenderStateJob(this);
 		FFastGeoStreamingManager::PushAsyncDestroyPhysicsStateJobs(this);
 		bIsRegistered = false;
@@ -194,6 +201,62 @@ UWorld* UFastGeoContainer::GetWorld() const
 {
 	check(GetLevel());
 	return GetLevel()->GetWorld();
+}
+
+void UFastGeoContainer::RegisterToNavigationSystem()
+{
+	UWorld* World = GetWorld();
+	if (!FNavigationSystem::SupportsDynamicChanges(World))
+	{
+		return;
+	}
+	
+	TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoContainer::RegisterToNavigationSystem);
+	check(NavigationElementHandles.IsEmpty());
+
+	ForEachComponentCluster([this, World](FFastGeoComponentCluster& ComponentCluster)
+	{
+		ComponentCluster.ForEachComponent<FFastGeoPrimitiveComponent>([this, World](FFastGeoPrimitiveComponent& Component)
+		{
+			if (Component.IsNavigationRelevant())
+			{
+				FNavigationElement Element(*this, reinterpret_cast<const uint64>(&Component));
+				Element.SetDirtyAreaOnRegistration(!Component.ShouldSkipNavigationDirtyAreaOnAddOrRemove());
+				Element.SetBounds(Component.GetNavigationBounds());
+				Element.SetBodySetup(Component.GetBodySetup());
+				Element.SetTransform(Component.GetTransform());
+				Element.SetGeometryExportType(Component.HasCustomNavigableGeometry());
+				Element.NavigationDataExportDelegate.BindWeakLambda(this, [&Component](const FNavigationElement& NavigationElement, FNavigationRelevantData& OutNavigationRelevantData)
+				{
+					Component.GetNavigationData(OutNavigationRelevantData);
+				});
+				Element.CustomGeometryExportDelegate.BindWeakLambda(this, [&Component](const FNavigationElement& NavigationElement, FNavigableGeometryExport& OutGeometry, bool& bOutShouldExportDefaultGeometry)
+				{
+					bOutShouldExportDefaultGeometry = Component.DoCustomNavigableGeometryExport(OutGeometry);
+				});
+				FNavigationElementHandle Handle = FNavigationSystem::AddNavigationElement(World, MoveTemp(Element));
+				if (ensure(Handle.IsValid()))
+				{
+					NavigationElementHandles.Add(Handle);
+				}
+			}
+		});
+	});
+}
+
+void UFastGeoContainer::UnregisterFromNavigationSystem()
+{
+	if (!NavigationElementHandles.IsEmpty())
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoContainer::UnregisterFromNavigationSystem);
+
+		for (FNavigationElementHandle& ElementHandle : NavigationElementHandles)
+		{
+			FNavigationSystem::RemoveNavigationElement(GetWorld(), ElementHandle);
+		}
+
+		NavigationElementHandles.Empty();
+	}
 }
 
 void UFastGeoContainer::OnCreateRenderStateBegin_GameThread()

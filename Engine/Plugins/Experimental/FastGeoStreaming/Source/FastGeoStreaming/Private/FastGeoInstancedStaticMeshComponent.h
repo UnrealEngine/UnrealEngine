@@ -28,6 +28,14 @@ public:
 #endif
 	//~ End FFastGeoComponent Interface
 
+	//~ Begin FFastGeoPrimitiveComponent interface
+	virtual void GetNavigationData(FNavigationRelevantData& Data) const override;
+	virtual FBox GetNavigationBounds() const override;
+	virtual bool IsNavigationRelevant() const override;
+	virtual bool DoCustomNavigableGeometryExport(FNavigableGeometryExport& GeomExport) const override;
+	virtual bool ShouldSkipNavigationDirtyAreaOnAddOrRemove() override { return true; }
+	//~ End FFastGeoPrimitiveComponent interface
+
 protected:
 	//~ Being FFastGeoComponent interface
 	virtual FLinearColor GetDebugColorImp() const override;
@@ -55,8 +63,14 @@ protected:
 	TSharedPtr<FInstanceDataSceneProxy, ESPMode::ThreadSafe>& BuildInstanceData();
 
 private:
+	enum class EBoundsType
+	{
+		LocalBounds,
+		WorldBounds,
+		NavigationBounds
+	};
+	FBoxSphereBounds CalculateBounds(EBoundsType BoundsType);
 	void CreateAllInstanceBodies();
-	FBoxSphereBounds CalculateBounds(bool bWorldSpace);
 
 private:
 
@@ -74,12 +88,15 @@ private:
 	// Transient data
 	TSharedPtr<FInstanceDataSceneProxy, ESPMode::ThreadSafe> DataProxy{};
 	TArray<float> InstanceRandomIDs;
+	FBox NavigationBounds;
 	
 	/** Physics representation of the instance bodies. */
 	TArray<FBodyInstance*> InstanceBodies;
 
 	/** Payload used by asynchronous destruction of physics state (see OnAsyncDestroyPhysicsState). */
 	TArray<FBodyInstance*> AsyncDestroyPhysicsStatePayload;
+
+	friend class FInstancedStaticMeshComponentHelper;
 };
 
 UCLASS()

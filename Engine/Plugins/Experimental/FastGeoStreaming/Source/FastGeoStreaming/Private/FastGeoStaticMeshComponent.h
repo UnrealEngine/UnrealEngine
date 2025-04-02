@@ -8,6 +8,7 @@
 
 class UBodySetup;
 class UMaterialInterface;
+class UNavCollisionBase;
 class FVertexFactoryType;
 struct FMaterialRelevance;
 struct FStaticMeshLODResources;
@@ -60,6 +61,13 @@ public:
 #endif
 	//~ End FFastGeoComponent interface
 
+	//~ Begin FFastGeoPrimitiveComponent interface
+	virtual bool IsNavigationRelevant() const override;
+	virtual FBox GetNavigationBounds() const override;
+	virtual void GetNavigationData(FNavigationRelevantData& Data) const override;
+	virtual bool DoCustomNavigableGeometryExport(FNavigableGeometryExport& GeomExport) const override;
+	//~ End FFastGeoPrimitiveComponent interface
+
 	//~ Begin IPhysicsBodyInstanceOwner interface
 	virtual UPhysicalMaterial* GetPhysicalMaterial() const override;
 	virtual void GetComplexPhysicalMaterials(TArray<UPhysicalMaterial*>& OutPhysMaterials, TArray<FPhysicalMaterialMaskParams>* OutPhysMaterialMasks) const override;
@@ -86,6 +94,7 @@ protected:
 	UMaterialInterface* GetMaterial(int32 MaterialIndex, bool bDoingNaniteMaterialAudit) const;
 	void GetDefaultMaterialSlotsOverlayMaterial(TArray<TObjectPtr<UMaterialInterface>>& OutMaterialSlotOverlayMaterials) const;
 	FPrimitiveMaterialPropertyDescriptor GetUsedMaterialPropertyDesc(ERHIFeatureLevel::Type FeatureLevel) const;
+	bool ShouldExportAsObstacle(const UNavCollisionBase& InNavCollision) const;
 #if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
 	virtual void CollectPSOPrecacheData(const FPSOPrecacheParams& BasePrecachePSOParams, FMaterialInterfacePSOPrecacheParamsList& OutParams);
 #endif

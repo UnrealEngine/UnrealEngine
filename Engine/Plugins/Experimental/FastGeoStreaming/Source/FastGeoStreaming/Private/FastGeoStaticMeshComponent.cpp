@@ -2,6 +2,9 @@
 
 #include "FastGeoStaticMeshComponent.h"
 #include "FastGeoContainer.h"
+#include "FastGeoLog.h"
+#include "AI/Navigation/NavCollisionBase.h"
+#include "AI/Navigation/NavigationRelevantData.h"
 #include "Materials/MaterialRelevance.h"
 #include "SceneInterface.h"
 #include "MeshComponentHelper.h"
@@ -11,7 +14,6 @@
 #include "PhysicalMaterials/PhysicalMaterial.h"
 #include "NaniteVertexFactory.h"
 #include "StaticMeshSceneProxy.h"
-#include "FastGeoLog.h"
 
 #if WITH_EDITOR
 #include "ObjectCacheEventSink.h"
@@ -73,6 +75,31 @@ FLinearColor FFastGeoStaticMeshComponentBase::GetDebugColorImp() const
 UBodySetup* FFastGeoStaticMeshComponentBase::GetBodySetup() const
 {
 	return GetStaticMesh() ? GetStaticMesh()->GetBodySetup() : nullptr;
+}
+
+bool FFastGeoStaticMeshComponentBase::IsNavigationRelevant() const
+{
+	return FStaticMeshComponentHelper::IsNavigationRelevant(*this);
+}
+
+FBox FFastGeoStaticMeshComponentBase::GetNavigationBounds() const
+{
+	return FStaticMeshComponentHelper::GetNavigationBounds(*this);
+}
+
+void FFastGeoStaticMeshComponentBase::GetNavigationData(FNavigationRelevantData& Data) const
+{
+	FStaticMeshComponentHelper::GetNavigationData(*this, Data);
+}
+
+bool FFastGeoStaticMeshComponentBase::DoCustomNavigableGeometryExport(FNavigableGeometryExport& GeomExport) const
+{
+	return FStaticMeshComponentHelper::DoCustomNavigableGeometryExport(*this, GeomExport);
+}
+
+bool FFastGeoStaticMeshComponentBase::ShouldExportAsObstacle(const UNavCollisionBase& InNavCollision) const
+{
+	return InNavCollision.IsDynamicObstacle();
 }
 
 int32 FFastGeoStaticMeshComponentBase::GetNumMaterials() const
