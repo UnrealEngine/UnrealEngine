@@ -431,9 +431,6 @@ namespace uba
 						continue;
 					}
 					
-					for (u32 i=1;i<m_proxyConnectionCount;++i)
-						proxy->client.Connect(proxyBackend, proxyHost.data, proxyPort);
-
 					u64 connectTime = GetTime() - startTime;
 					if (connectTime > MsToTime(2000))
 						m_logger.Info(TC("Took %s to connect to proxy %s:%u"), TimeToText(connectTime).str, proxyHost.data, proxyPort);
@@ -458,6 +455,9 @@ namespace uba
 							continue;
 						}
 					}
+
+					for (u32 i=1;i<m_proxyConnectionCount;++i)
+						proxy->client.Connect(proxyBackend, proxyHost.data, proxyPort);
 
 					disallowProxy.Cancel();
 					++proxy->refCount;
