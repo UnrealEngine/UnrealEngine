@@ -33,16 +33,17 @@ public:
 	virtual void CustomizeDetails(IDetailLayoutBuilder& InDetailBuilder) override;
 
 private:
-	TSoftClassPtr<UMetaHumanCollectionPipeline> GetSelectedPipeline(UMetaHumanCollection* InCollection);
-	void UpdatePipeline(UMetaHumanCollection* InCollection);
+	TSoftClassPtr<UMetaHumanCollectionPipeline> GetSelectedPipeline() const;
 	void UpdateSelectionFromCollection(UMetaHumanCollection* InCollection);
+	bool ShouldShowUEFNProjectPath() const;
+	bool ShouldShowDCCArchivePath() const;
 
 	TArray<TSharedPtr<UE::MetaHuman::Private::FPipelineOption>> PipelineOptions;
 	TArray<TSharedPtr<EMetaHumanQualityLevel>> PipelineQualities;
 	TSharedPtr<UE::MetaHuman::Private::FPipelineSelection> PipelineSelection;
 
 	TSharedPtr<class SComboButton> CustomPipelinePicker;
-	FText GetCustomPipelineText(UMetaHumanCollection* InCollection) const;
-	TSharedRef<class SWidget> GenerateCustomPipelineClassPicker(UMetaHumanCollection* InCollection);
-	void OnCustomPipelineClassPicked(UClass* InPipelineClass, UMetaHumanCollection* InCollection);
+	FText GetCustomPipelineText() const;
+	TSharedRef<class SWidget> GenerateCustomPipelineClassPicker();
+	void OnCustomPipelineClassPicked(UClass* InPipelineClass);
 };

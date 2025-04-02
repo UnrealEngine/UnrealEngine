@@ -6,11 +6,16 @@
 #include "Misc/NotNull.h"
 #include "UObject/SoftObjectPtr.h"
 
+#include "MetaHumanCharacterBuild.generated.h"
+
 /**
  * Parameters to configure MetaHuman Character build.
  */
+USTRUCT()
 struct METAHUMANCHARACTEREDITOR_API FMetaHumanCharacterEditorBuildParameters
 {
+	GENERATED_BODY()
+
 	/**
 	 * Absolute location where the built assets will end up in. If empty, build will unpack
 	 * assets in respect to the options set by the palette.

@@ -393,9 +393,16 @@ void UMetaHumanDefaultEditorPipelineDCC::BuildCollection(
 	// Project path for temporary assets used during he DCC export
 	const FString TempAssetFolderPath = FPackageName::GetLongPackagePath(CharacterPath) / CharacterName / TEXT("DCCExportAssets");
 
-	// Treat the UnpackFolderPath as a disk location
-	const FString AbsUnpackFolderPath = FPaths::ConvertRelativePathToFull(Collection->UnpackFolderPath);
-	const FString ArchivePath = AbsUnpackFolderPath / CharacterName + TEXT(".zip");
+	if (Collection->UnpackPathMode != EMetaHumanCharacterUnpackPathMode::Absolute)
+	{
+		FMessageLog(UE::MetaHuman::MessageLogName).Error(LOCTEXT("DCCExportFailure_InvalidPathMode", "DCC export only supports absolute paths."));
+		OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed);
+		return;
+	}
+
+	// Treat the UnpackFolderPath property as a full path to the output archive without the extension
+	// TODO: this should be better handled by pipeline specific properties
+	const FString ArchivePath = Collection->UnpackFolderPath + TEXT(".zip");
 	if (FPaths::FileExists(ArchivePath))
 	{
 		const FText Message = FText::Format(LOCTEXT("DCCExportFailure_ArchiveFileExists", "File {0} exists."), FText::FromString(ArchivePath));

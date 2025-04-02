@@ -13,6 +13,8 @@
 #include "ClassViewerFilter.h"
 #include "ClassViewerModule.h"
 #include "Modules/ModuleManager.h"
+#include "Algo/Contains.h"
+#include "Widgets/Input/SDirectoryPicker.h"
 
 #include "MetaHumanCollection.h"
 #include "MetaHumanCollectionPipeline.h"
@@ -122,11 +124,11 @@ FMetaHumanCharacterEditorPipelineToolPropertiesCustomization::FMetaHumanCharacte
 				LOCTEXT("PipelineToolCustomization_OptionUEFNExport", "UEFN Export"),
 				Settings->DefaultCharacterUEFNPipelines));
 
-		// Custom pipeline asset
+		// DCC
 		PipelineOptions.Emplace(
 			MakeShared<FPipelineOption>(
-				LOCTEXT("PipelineToolCustomization_OptionCustomPipelineAsset", "Custom Pipeline Asset"),
-				nullptr));
+				LOCTEXT("PipelineToolCustomization_OptionDCC", "DCC Export"),
+				Settings->DefaultCharacterDCCPipeline));
 	}
 }
 
@@ -146,7 +148,8 @@ void FMetaHumanCharacterEditorPipelineToolPropertiesCustomization::CustomizeDeta
 		return;
 	}
 
-	UMetaHumanCollection* Collection = CustomizedPipelineProperties[0].Get()->Collection;
+	UMetaHumanCharacterEditorPipelineToolProperties* PipelineToolProperties = CustomizedPipelineProperties[0].Get();
+	UMetaHumanCollection* Collection = PipelineToolProperties->Collection;
 
 	// Pipeline section
 	{
@@ -172,7 +175,7 @@ void FMetaHumanCharacterEditorPipelineToolPropertiesCustomization::CustomizeDeta
 				return SNew(STextBlock)
 					.Text(InSelectedPipeline->Name);
 			})
-			.OnSelectionChanged_Lambda([this, Collection](TSharedPtr<FPipelineOption> InSelectedPipeline, ESelectInfo::Type)
+			.OnSelectionChanged_Lambda([this, PipelineToolProperties](TSharedPtr<FPipelineOption> InSelectedPipeline, ESelectInfo::Type)
 			{
 				PipelineQualities = InSelectedPipeline->GetAvailableQualities();
 				PipelineSelection->Index = PipelineOptions.Find(InSelectedPipeline);
@@ -186,7 +189,7 @@ void FMetaHumanCharacterEditorPipelineToolPropertiesCustomization::CustomizeDeta
 					}
 				}
 				
-				UpdatePipeline(Collection);
+				PipelineToolProperties->OverrideParams.PipelineOverride = GetSelectedPipeline();
 			})
 			.InitiallySelectedItem(PipelineOptions.IsValidIndex(PipelineSelection->Index)
 				? PipelineOptions[PipelineSelection->Index]
@@ -194,7 +197,7 @@ void FMetaHumanCharacterEditorPipelineToolPropertiesCustomization::CustomizeDeta
 			[
 				SNew(STextBlock)
 				.Font(IDetailLayoutBuilder::GetDetailFont())
-				.Text_Lambda([this, Collection]()
+				.Text_Lambda([this]()
 				{
 					if (PipelineOptions.IsValidIndex(PipelineSelection->Index) && PipelineOptions[PipelineSelection->Index].IsValid())
 					{
@@ -206,39 +209,6 @@ void FMetaHumanCharacterEditorPipelineToolPropertiesCustomization::CustomizeDeta
 			]
 		];
 
-		// Custom asset selection
-		Selection.AddCustomRow(FText::GetEmpty())
-		.Visibility(TAttribute<EVisibility>::CreateLambda([this]()
-		{
-			if (PipelineOptions.IsValidIndex(PipelineSelection->Index))
-			{
-				if (IsCustomPipelineAssetOption(PipelineOptions[PipelineSelection->Index]))
-				{
-					return EVisibility::Visible;
-				}
-			}
-
-			return EVisibility::Hidden;
-		}))
-		.NameContent()
-		[
-			SNew(STextBlock)
-			.Text(LOCTEXT("PipelineToolCustomization_PipelineClass", "Pipeline Class"))
-			.Font(IDetailLayoutBuilder::GetDetailFont())
-		]
-		.ValueContent()
-		[
-			SAssignNew(CustomPipelinePicker, SComboButton)
-			.ContentPadding(FMargin(2, 2, 2, 1))
-			.MenuPlacement(MenuPlacement_BelowAnchor)
-			.ButtonContent()
-			[
-				SNew(STextBlock)
-				.Text(this, &FMetaHumanCharacterEditorPipelineToolPropertiesCustomization::GetCustomPipelineText, Collection)
-				.Font(IDetailLayoutBuilder::GetDetailFont())
-			]
-			.OnGetMenuContent(this, &FMetaHumanCharacterEditorPipelineToolPropertiesCustomization::GenerateCustomPipelineClassPicker, Collection)
-		];
 	}
 
 	// Options
@@ -270,19 +240,19 @@ void FMetaHumanCharacterEditorPipelineToolPropertiesCustomization::CustomizeDeta
 				return SNew(STextBlock)
 					.Text(FText::FromString(QualityLevelEnum->GetNameStringByIndex(static_cast<int32>(*Quality.Get()))));
 			})
-			.OnSelectionChanged_Lambda([this, Collection](TSharedPtr<EMetaHumanQualityLevel> InSelectedQuality, ESelectInfo::Type)
+			.OnSelectionChanged_Lambda([this, PipelineToolProperties](TSharedPtr<EMetaHumanQualityLevel> InSelectedQuality, ESelectInfo::Type)
 			{
 				if (InSelectedQuality.IsValid())
 				{
 					PipelineSelection->Quality = *InSelectedQuality.Get();
 				}
 				
-				UpdatePipeline(Collection);
+				PipelineToolProperties->OverrideParams.PipelineOverride = GetSelectedPipeline();
 			})
 			[
 				SNew(STextBlock)
 				.Font(IDetailLayoutBuilder::GetDetailFont())
-				.Text_Lambda([this, Collection]()
+				.Text_Lambda([this]()
 				{
 					if (PipelineSelection->Quality.IsSet())
 					{
@@ -324,11 +294,10 @@ void FMetaHumanCharacterEditorPipelineToolPropertiesCustomization::CustomizeDeta
 
 		InDetailBuilder.EditCategory("UEFN", LOCTEXT("PipelineToolCustomization_SectionUEFN", "UEFN"))
 		.AddCustomRow(FText::GetEmpty())
-		.Visibility(TAttribute<EVisibility>::CreateLambda([Collection]() -> EVisibility
+		.Visibility(TAttribute<EVisibility>::CreateLambda([this]() -> EVisibility
 		{
-			return Cast<const IMetaHumanPipelineUEFNInterface>(Collection->GetPipeline())
-				? EVisibility::Visible
-				: EVisibility::Collapsed;
+			return ShouldShowUEFNProjectPath() ? EVisibility::Visible : EVisibility::Collapsed;
+
 		}))
 		.NameContent()
 		[
@@ -344,32 +313,54 @@ void FMetaHumanCharacterEditorPipelineToolPropertiesCustomization::CustomizeDeta
 				SNew(SFilePathPicker)
 				.BrowseButtonImage(FAppStyle::GetBrush("PropertyWindow.Button_Ellipsis"))
 				.BrowseButtonStyle(FAppStyle::Get(), "HoverHintOnly")
-				.BrowseButtonToolTip(LOCTEXT("FileButtonToolTipText", "Choose a file"))
+				.BrowseButtonToolTip(LOCTEXT("UEFNProjectFilePath_ToolTipText", "Choose a file"))
 				.BrowseDirectory(FEditorDirectories::Get().GetLastDirectory(ELastDirectory::GENERIC_OPEN))
-				.BrowseTitle(LOCTEXT("PropertyEditorTitle", "Choose an UEFN project file."))
-				.FilePath(TAttribute<FString>::CreateLambda([Collection]() -> FString
+				.BrowseTitle(LOCTEXT("UEFNProjectFilePath_DialogTitle", "Choose an UEFN project file."))
+				.FilePath(TAttribute<FString>::CreateLambda([PipelineToolProperties]() -> FString
 				{
-					if (const IMetaHumanPipelineUEFNInterface* UEFNPipeline = Cast<IMetaHumanPipelineUEFNInterface>(Collection->GetPipeline()))
-					{
-						return UEFNPipeline->GetUEFNProjectFile();
-					}
-
-					return TEXT("");
+					return PipelineToolProperties->OverrideParams.UefnProjectFilePath;
 				}))
 				.FileTypeFilter(UEFNProjectFileFilter)
-				.OnPathPicked(FOnPathPicked::CreateLambda([Collection](const FString& InFilePath)
+				.OnPathPicked(FOnPathPicked::CreateLambda([PipelineToolProperties](const FString& InFilePath)
 				{
-					if (IMetaHumanPipelineUEFNInterface* UEFNPipeline = Cast<IMetaHumanPipelineUEFNInterface>(Collection->GetMutablePipeline()))
-					{
-						UEFNPipeline->SetUEFNProjectFile(InFilePath);
-					}
+					PipelineToolProperties->OverrideParams.UefnProjectFilePath = InFilePath;
 				}))
 			]
 		];
 	}
+
+	// DCC
+	{
+		InDetailBuilder.EditCategory("DCC", LOCTEXT("PipelineToolCustomization_SectionDCC", "DCC"))
+			.AddCustomRow(FText::GetEmpty())
+			.Visibility(TAttribute<EVisibility>::CreateLambda([this]() -> EVisibility
+				{
+					return ShouldShowDCCArchivePath() ? EVisibility::Visible : EVisibility::Collapsed;
+
+				}))
+			.NameContent()
+			[
+				SNew(STextBlock)
+					.Text(LOCTEXT("PipelineToolCustomization_DCCArchiveFolder", "DCC Archive Folder"))
+					.Font(IDetailLayoutBuilder::GetDetailFont())
+			]
+			.ValueContent()
+			[
+				SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot()
+					[
+						SNew(SDirectoryPicker)
+							.Directory(PipelineToolProperties->OverrideParams.AbsoluteBuildPath)
+							.OnDirectoryChanged(SDirectoryPicker::FOnDirectoryChanged::CreateLambda([PipelineToolProperties](const FString& InDirectory)
+								{
+									PipelineToolProperties->OverrideParams.AbsoluteBuildPath = InDirectory;
+								}))
+					]
+			];
+	}
 }
 
-TSoftClassPtr<UMetaHumanCollectionPipeline> FMetaHumanCharacterEditorPipelineToolPropertiesCustomization::GetSelectedPipeline(UMetaHumanCollection* InCollection)
+TSoftClassPtr<UMetaHumanCollectionPipeline> FMetaHumanCharacterEditorPipelineToolPropertiesCustomization::GetSelectedPipeline() const
 {
 	using namespace UE::MetaHuman::Private;
 
@@ -391,17 +382,6 @@ TSoftClassPtr<UMetaHumanCollectionPipeline> FMetaHumanCharacterEditorPipelineToo
 	}
 
 	return nullptr;
-}
-
-void FMetaHumanCharacterEditorPipelineToolPropertiesCustomization::UpdatePipeline(UMetaHumanCollection* InCollection)
-{
-	TSoftClassPtr<UMetaHumanCollectionPipeline> FoundPipeline = GetSelectedPipeline(InCollection);
-
-	if (!FoundPipeline.IsNull())
-	{
-		TSubclassOf<UMetaHumanCollectionPipeline> PipelineClass = FoundPipeline.LoadSynchronous();
-		InCollection->SetPipelineFromClass(PipelineClass);
-	}
 }
 
 void FMetaHumanCharacterEditorPipelineToolPropertiesCustomization::UpdateSelectionFromCollection(UMetaHumanCollection* InCollection)
@@ -444,88 +424,37 @@ void FMetaHumanCharacterEditorPipelineToolPropertiesCustomization::UpdateSelecti
 		}
 	}
 
-	// Pick the custom asset option (no pipeline assigned)
-	PipelineSelection->Index = PipelineOptions.IndexOfByPredicate(&IsCustomPipelineAssetOption);
+	// Pick the first pipeline in the list if the collection is using one that is not in the UI
+	PipelineSelection->Index = 0;
 }
 
-FText FMetaHumanCharacterEditorPipelineToolPropertiesCustomization::GetCustomPipelineText(UMetaHumanCollection* InCollection) const
+bool FMetaHumanCharacterEditorPipelineToolPropertiesCustomization::ShouldShowUEFNProjectPath() const
 {
-	if (const UMetaHumanCollectionPipeline* Pipeline = InCollection->GetPipeline())
+	TSoftClassPtr<UMetaHumanCollectionPipeline> SelectedPipeline = GetSelectedPipeline();
+	if (!SelectedPipeline.IsNull())
 	{
-		return Pipeline->GetClass()->GetDisplayNameText();
+		// Check if the selected pipeline class is in the UEFN default pipelines
+		const UMetaHumanCharacterPaletteProjectSettings* Settings = GetDefault<UMetaHumanCharacterPaletteProjectSettings>();
+
+		return Algo::ContainsBy(Settings->DefaultCharacterUEFNPipelines, SelectedPipeline.GetAssetName(), 
+			[](const TPair<EMetaHumanQualityLevel, TSoftClassPtr<UMetaHumanCollectionPipeline>>& Kvp) { return Kvp.Value.GetAssetName(); });
+		
 	}
 
-	return FText::GetEmpty();
+	return false;
 }
 
-TSharedRef<SWidget> FMetaHumanCharacterEditorPipelineToolPropertiesCustomization::GenerateCustomPipelineClassPicker(UMetaHumanCollection* InCollection)
+bool FMetaHumanCharacterEditorPipelineToolPropertiesCustomization::ShouldShowDCCArchivePath() const
 {
-	class FUserCustomPipelineFilter : public IClassViewerFilter
+	TSoftClassPtr<UMetaHumanCollectionPipeline> SelectedPipeline = GetSelectedPipeline();
+	if (!SelectedPipeline.IsNull())
 	{
-	public:
-		const UClass* BaseClass = UMetaHumanCollectionPipeline::StaticClass();
+		const UMetaHumanCharacterPaletteProjectSettings* Settings = GetDefault<UMetaHumanCharacterPaletteProjectSettings>();
 
-		virtual bool IsClassAllowed(
-			const FClassViewerInitializationOptions& InInitOptions,
-			const UClass* InClass,
-			TSharedRef<FClassViewerFilterFuncs> InFilterFuncs) override
-		{
-			if (!InClass)
-			{
-				return false;
-			}
+		return Settings->DefaultCharacterDCCPipeline.GetAssetName() == SelectedPipeline.GetAssetName();
+	}
 
-			const bool bChildOfObjectClass = InClass->IsChildOf(BaseClass);
-			const bool bMatchesFlags = !InClass->HasAnyClassFlags(CLASS_Hidden | CLASS_HideDropDown | CLASS_Deprecated | CLASS_Abstract);
-
-			return bChildOfObjectClass && bMatchesFlags;
-		}
-
-		virtual bool IsUnloadedClassAllowed(
-			const FClassViewerInitializationOptions& InInitOptions,
-			const TSharedRef<const IUnloadedBlueprintData> InUnloadedClassData,
-			TSharedRef<FClassViewerFilterFuncs> InFilterFuncs) override
-		{
-			return InUnloadedClassData->IsChildOf(BaseClass);
-		}
-	};
-
-	const UMetaHumanCollectionPipeline* Pipeline = InCollection->GetPipeline();
-
-	FClassViewerModule& ClassViewerModule = FModuleManager::LoadModuleChecked<FClassViewerModule>("ClassViewer");
-
-	// Fill in options
-	FClassViewerInitializationOptions Options;
-	Options.Mode = EClassViewerMode::ClassPicker;
-	Options.ClassFilters.Add(MakeShared<FUserCustomPipelineFilter>());
-	Options.bShowNoneOption = false;
-	Options.NameTypeToDisplay = EClassViewerNameTypeToDisplay::DisplayName;
-
-	return SNew(SBox)
-		.WidthOverride(330)
-		[
-			SNew(SVerticalBox)
-			+ SVerticalBox::Slot()
-			.FillHeight(1.0f)
-			.MaxHeight(500)
-			[
-				SNew(SBorder)
-				.Padding(4)
-				.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
-				[
-					ClassViewerModule.CreateClassViewer(Options, FOnClassPicked::CreateSP(
-						this,
-						&FMetaHumanCharacterEditorPipelineToolPropertiesCustomization::OnCustomPipelineClassPicked,
-						InCollection))
-				]
-			]
-		];
-}
-
-void FMetaHumanCharacterEditorPipelineToolPropertiesCustomization::OnCustomPipelineClassPicked(UClass* InPipelineClass, UMetaHumanCollection* InCollection)
-{
-	InCollection->SetPipelineFromClass(InPipelineClass);
-	CustomPipelinePicker->SetIsOpen(false);
+	return false;
 }
 
 #undef LOCTEXT_NAMESPACE

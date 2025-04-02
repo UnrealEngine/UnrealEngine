@@ -7,6 +7,7 @@
 #include "MetaHumanCharacterPipeline.h"
 #include "Misc/Optional.h"
 #include "BaseTools/SingleTargetWithSelectionTool.h"
+#include "Subsystem/MetaHumanCharacterBuild.h"
 
 #include "MetaHumanCharacterEditorPipelineTools.generated.h"
 
@@ -41,7 +42,8 @@ protected:
 };
 
 /**
- * The Detail Customization for this class contains the pipeline editing UI
+ * Properties used to customize the pipeline UI and generate the parameters for a pipeline assembly
+ * NOTE: this is transient and will reset when the tool closes, it is a temporary solution until we find a better solution
  */
 UCLASS(Transient)
 class UMetaHumanCharacterEditorPipelineToolProperties : public UInteractiveToolPropertySet
@@ -55,8 +57,8 @@ public:
 	UPROPERTY()
 	TObjectPtr<UMetaHumanCharacter> Character;
 
-	struct FMetaHumanCharacterEditorBuildParameters MakeBuildParams();
-	TOptional<FString> GetUEFNProjectFile() const;
+	// Build params to set in the tool to pass to FMetaHumanCharacterEditorBuild::BuildMetaHumanCharacter()
+	FMetaHumanCharacterEditorBuildParameters OverrideParams;
 };
 
 /**

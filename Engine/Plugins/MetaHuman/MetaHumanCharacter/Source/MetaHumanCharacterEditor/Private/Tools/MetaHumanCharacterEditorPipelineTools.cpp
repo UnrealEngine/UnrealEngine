@@ -11,7 +11,6 @@
 #include "TargetInterfaces/PrimitiveComponentBackedTarget.h"
 #include "Tools/MetaHumanCharacterEditorToolTargetUtil.h"
 #include "ToolTargetManager.h"
-#include "Subsystem/MetaHumanCharacterBuild.h"
 #include "Misc/PackageName.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterEditor"
@@ -61,28 +60,6 @@ const FToolTargetTypeRequirements& UMetaHumanCharacterEditorPipelineToolBuilder:
 	return TypeRequirements;
 }
 
-FMetaHumanCharacterEditorBuildParameters UMetaHumanCharacterEditorPipelineToolProperties::MakeBuildParams()
-{
-	FMetaHumanCharacterEditorBuildParameters BuildParams;
-
-	if (TOptional<FString> UefnProjectFilePath = GetUEFNProjectFile(); UefnProjectFilePath.IsSet())
-	{
-		BuildParams.UefnProjectFilePath = *UefnProjectFilePath;
-	}
-
-	return BuildParams;
-}
-
-TOptional<FString> UMetaHumanCharacterEditorPipelineToolProperties::GetUEFNProjectFile() const
-{
-	if (const IMetaHumanPipelineUEFNInterface* UEFNPipeline = Cast<IMetaHumanPipelineUEFNInterface>(Collection->GetPipeline()))
-	{
-		return UEFNPipeline->GetUEFNProjectFile();
-	}
-
-	return {};
-}
-
 void UMetaHumanCharacterEditorPipelineTool::Setup()
 {
 	Super::Setup();
@@ -101,15 +78,9 @@ void UMetaHumanCharacterEditorPipelineTool::Setup()
 
 bool UMetaHumanCharacterEditorPipelineTool::CanBuild(FText& OutErrorMsg) const
 {
-	if (TOptional<FString> UefnProjectFilePath = PropertyObject->GetUEFNProjectFile(); UefnProjectFilePath.IsSet())
+	if (!PropertyObject->Character)
 	{
-		if (UefnProjectFilePath->IsEmpty() || !FPaths::FileExists(*UefnProjectFilePath))
-		{
-			OutErrorMsg = LOCTEXT("BuildDisabled_UefnProjectFileMissing",
-				"UEFN project is not assigned.\n"
-				"Select .uefnproject file via UEFN Project File Path option.");
-			return false;
-		}
+		return false;
 	}
 
 	return UMetaHumanCharacterEditorSubsystem::Get()->CanBuildMetaHuman(PropertyObject->Character, OutErrorMsg);
@@ -119,7 +90,7 @@ void UMetaHumanCharacterEditorPipelineTool::Build() const
 {
 	FMetaHumanCharacterEditorBuild::BuildMetaHumanCharacter(
 		PropertyObject->Character,
-		PropertyObject->MakeBuildParams());
+		PropertyObject->OverrideParams);
 }
 
 #undef LOCTEXT_NAMESPACE 
