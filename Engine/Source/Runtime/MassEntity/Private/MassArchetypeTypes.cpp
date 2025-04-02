@@ -38,11 +38,34 @@ bool FMassArchetypeVersionedHandle::IsUpToDate() const
 //-----------------------------------------------------------------------------
 // FMassArchetypeEntityCollection 
 //-----------------------------------------------------------------------------
+FORCEINLINE FMassArchetypeEntityCollection::FArchetypeEntityRange FMassArchetypeEntityCollection::CreateRangeForEntity(const FMassArchetypeHandle& InArchetype, const FMassEntityHandle EntityHandle)
+{
+	if (const FMassArchetypeData* ArchetypeData = FMassArchetypeHelper::ArchetypeDataFromHandle(InArchetype))
+	{
+		const int32* TrueIndexPtr = ArchetypeData->GetInternalIndexForEntity(EntityHandle.Index);
+		check(TrueIndexPtr);
+		const int32 TrueIndex = *TrueIndexPtr;
+		checkf(TrueIndex >= 0, TEXT("Negative values are unexpected here"));
+
+		const int32 NumEntitiesPerChunk = ArchetypeData->GetNumEntitiesPerChunk();
+		const int32 ChunkIndex = TrueIndex / NumEntitiesPerChunk;
+		const int32 SubchunkStart = TrueIndex % NumEntitiesPerChunk;
+		return FArchetypeEntityRange(ChunkIndex, SubchunkStart, 1);
+	}
+
+	return FArchetypeEntityRange(0, EntityHandle.Index, 1);
+}
+
 FMassArchetypeEntityCollection::FMassArchetypeEntityCollection(const FMassArchetypeHandle& InArchetype, TConstArrayView<FMassEntityHandle> InEntities, EDuplicatesHandling DuplicatesHandling)
 	: Archetype(InArchetype)
 {
 	if (InEntities.Num() <= 0)
 	{
+		return;
+	}
+	if (InEntities.Num() == 1)
+	{
+		Ranges.Add(CreateRangeForEntity(InArchetype, InEntities[0]));
 		return;
 	}
 
@@ -121,6 +144,12 @@ FMassArchetypeEntityCollection::FMassArchetypeEntityCollection(const FMassArchet
 	}
 
 	BuildEntityRanges(MakeStridedView<const int32>(TrueIndices));
+}
+
+FMassArchetypeEntityCollection::FMassArchetypeEntityCollection(const FMassArchetypeHandle& InArchetype, const FMassEntityHandle EntityHandle)
+	: Ranges({CreateRangeForEntity(InArchetype, EntityHandle)})
+	, Archetype(InArchetype)
+{	
 }
 
 void FMassArchetypeEntityCollection::BuildEntityRanges(TStridedView<const int32> TrueIndices)
