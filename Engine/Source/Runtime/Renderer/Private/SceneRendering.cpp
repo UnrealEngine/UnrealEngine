@@ -2836,12 +2836,6 @@ FSceneRenderer::FSceneRenderer(const FSceneViewFamily* InViewFamily, FHitProxyCo
 		ViewFamily.Time = FGameTime::CreateDilated(0.0, ViewFamily.Time.GetDeltaRealTimeSeconds(), 0.0, ViewFamily.Time.GetDeltaWorldTimeSeconds());
 	}
 
-	if (HitProxyConsumer)
-	{
-		// Set the hit proxies show flag.
-		ViewFamily.EngineShowFlags.SetHitProxies(1);
-	}
-
 	// copy off the requests
 	if (ensure(InViewFamily->RenderTarget))
 	{
