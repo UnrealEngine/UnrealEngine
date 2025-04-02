@@ -16,6 +16,9 @@ namespace UE::Audio::Insights
 		SoundCue  = 1 << 1,
 		ProceduralSource = 1 << 2,
 		SoundWave = 1 << 3,
+		SoundCueTemplate = 1 << 4,
+		Pinned = 1 << 5,
+		Hidden = 1 << 6
 	};
 
 	ENUM_CLASS_FLAGS(ESoundDashboardFilterFlags);

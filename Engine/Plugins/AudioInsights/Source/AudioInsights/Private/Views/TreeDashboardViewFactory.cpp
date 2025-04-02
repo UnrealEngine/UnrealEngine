@@ -22,7 +22,10 @@ namespace UE::Audio::Insights
 	{
 		Data = InData;
 		Factory = InFactory;
-		SMultiColumnTableRow<TSharedPtr<IDashboardDataTreeViewEntry>>::Construct(FSuperRowType::FArguments(), InOwnerTable);
+
+		FSuperRowType::FArguments Args = FSuperRowType::FArguments().Style(&FSlateStyle::Get().GetWidgetStyle<FTableRowStyle>("SoundDashboard.TableViewRow"));
+
+		SMultiColumnTableRow<TSharedPtr<IDashboardDataTreeViewEntry>>::Construct(Args, InOwnerTable);
 	}
 
 	TSharedRef<SWidget> FTraceTreeDashboardViewFactory::SRowWidget::GenerateWidgetForColumn(const FName& Column)

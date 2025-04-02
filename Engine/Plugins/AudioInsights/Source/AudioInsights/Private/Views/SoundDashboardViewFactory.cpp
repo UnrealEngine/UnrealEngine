@@ -181,7 +181,7 @@ namespace UE::Audio::Insights
 				LOCTEXT("SoundDashboard_Filter_MetaSoundNameText", "MetaSound"),
 				"AudioInsights.Icon.SoundDashboard.MetaSound",
 				FText::GetEmpty(),
-				FLinearColor(0.008f, 0.76f, 0.078f),
+				FSlateStyle::Get().GetColor("SoundDashboard.MetaSoundColor"),
 				FilterCategory),
 
 				MakeShared<FSoundDashboardFilter>(
@@ -190,7 +190,7 @@ namespace UE::Audio::Insights
 				LOCTEXT("SoundDashboard_Filter_SoundCueNameText", "Sound Cue"),
 				"AudioInsights.Icon.SoundDashboard.SoundCue",
 				FText::GetEmpty(),
-				FLinearColor(0.022f, 0.49f, 0.98f),
+				FSlateStyle::Get().GetColor("SoundDashboard.SoundCueColor"),
 				FilterCategory),
 
 				MakeShared<FSoundDashboardFilter>(
@@ -199,7 +199,7 @@ namespace UE::Audio::Insights
 				LOCTEXT("SoundDashboard_Filter_ProceduralSourceNameText", "Procedural Source"),
 				"AudioInsights.Icon.SoundDashboard.ProceduralSource",
 				FText::GetEmpty(),
-				FLinearColor(0.98f, 0.32f, 0.006f),
+				FSlateStyle::Get().GetColor("SoundDashboard.ProceduralSourceColor"),
 				FilterCategory),
 
 				MakeShared<FSoundDashboardFilter>(
@@ -208,7 +208,7 @@ namespace UE::Audio::Insights
 				LOCTEXT("SoundDashboard_Filter_SoundWaveNameText", "Sound Wave"),
 				"AudioInsights.Icon.SoundDashboard.SoundWave",
 				FText::GetEmpty(),
-				FLinearColor(FColor::Purple),
+				FSlateStyle::Get().GetColor("SoundDashboard.SoundWaveColor"),
 				FilterCategory),
 
 				MakeShared<FSoundDashboardFilter>(
@@ -217,8 +217,26 @@ namespace UE::Audio::Insights
 				LOCTEXT("SoundDashboard_Filter_SoundCueTemplateNameText", "Sound Cue Template"),
 				"AudioInsights.Icon.SoundDashboard.SoundCue",
 				FText::GetEmpty(),
-				FLinearColor(FColor::Red),
+				FSlateStyle::Get().GetColor("SoundDashboard.SoundCueTemplateColor"),
 				FilterCategory),
+
+				MakeShared<FSoundDashboardFilter>(
+				ESoundDashboardFilterFlags::Pinned,
+				"Pinned",
+				LOCTEXT("SoundDashboard_Filter_PinnedNameText", "Pinned"),
+				"AudioInsights.Icon.SoundDashboard.Pin",
+				FText::GetEmpty(),
+				FSlateStyle::Get().GetColor("SoundDashboard.PinnedColor"),
+				FilterCategory),
+
+				MakeShared<FSoundDashboardFilter>(
+				ESoundDashboardFilterFlags::Hidden,
+				"Hidden",
+				LOCTEXT("SoundDashboard_Filter_HiddenNameText", "Hidden"),
+				"AudioInsights.Icon.SoundDashboard.Hide",
+				FText::GetEmpty(),
+				FSlateStyle::Get().GetColor("SoundDashboard.HiddenColor"),
+				FilterCategory)
 			};
 
 			SAssignNew(SoundsFilterBar, SAudioFilterBar<ESoundDashboardFilterFlags>)
@@ -294,19 +312,19 @@ namespace UE::Audio::Insights
 				switch (SoundDashboardEntry.EntryType)
 				{
 				case ESoundDashboardEntryType::MetaSound:
-					return FSlateColor(FColor::Green);
+					return FSlateColor(FSlateStyle::Get().GetColor("SoundDashboard.MetaSoundColor"));
 
 				case ESoundDashboardEntryType::SoundCue:
-					return FSlateColor(FColor::Blue);
+					return FSlateColor(FSlateStyle::Get().GetColor("SoundDashboard.SoundCueColor"));
 
 				case ESoundDashboardEntryType::ProceduralSource:
-					return FSlateColor(FColor::Orange);
+					return FSlateColor(FSlateStyle::Get().GetColor("SoundDashboard.ProceduralSourceColor"));
 
 				case ESoundDashboardEntryType::SoundWave:
-					return FSlateColor(FColor::Purple);
+					return FSlateColor(FSlateStyle::Get().GetColor("SoundDashboard.SoundWaveColor"));
 
 				case ESoundDashboardEntryType::SoundCueTemplate:
-					return FSlateColor(FColor::Red);
+					return FSlateColor(FSlateStyle::Get().GetColor("SoundDashboard.SoundCueTemplateColor"));
 
 				case ESoundDashboardEntryType::None:
 				default:
