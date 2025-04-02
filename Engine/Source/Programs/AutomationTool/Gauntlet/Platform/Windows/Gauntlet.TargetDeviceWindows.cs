@@ -12,6 +12,7 @@ using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 using System.Collections.Generic;
 using System.Linq;
+using UnrealBuildBase;
 
 namespace Gauntlet
 {
@@ -20,6 +21,12 @@ namespace Gauntlet
 	/// </summary>
 	public class TargetDeviceWindows : TargetDeviceDesktopCommon
 	{
+		/// <summary>
+		/// Optional executable that bootstraps the build
+		/// </summary>
+		[AutoParam]
+		public string Bootstrap { get; protected set; }
+		
 		public TargetDeviceWindows(string InName, string InCacheDir)
 			: base(InName, InCacheDir)
 		{
@@ -199,12 +206,37 @@ namespace Gauntlet
 			}
 		}
 
+		protected void BootstrapInstall(WindowsAppInstall Install)
+		{
+			if (string.IsNullOrEmpty(Bootstrap))
+			{
+				return;
+			}
+
+			string[] SearchPaths =
+			[
+				Path.GetDirectoryName(Install.ExecutablePath),
+				Path.Combine(Unreal.RootDirectory.FullName, "Engine", "Binaries", Platform.ToString())
+			];
+
+			if (SearchPaths.Select(x => Path.Combine(x, Bootstrap)).FirstOrDefault(File.Exists) is not { } BootstrapCandidate)
+			{
+				Log.Error("Failed to find bootstrapper '{0}'", Bootstrap);
+				return;
+			}
+			
+			Install.CommandArguments += " -BootstrapTarget=\"" + Install.ExecutablePath + "\"";
+			Install.ExecutablePath = BootstrapCandidate;
+		}
+
 		protected override IAppInstall InstallNativeStagedBuild(UnrealAppConfig AppConfig, NativeStagedBuild InBuild)
 		{
 			WindowsAppInstall WinApp = new WindowsAppInstall(AppConfig.Name, AppConfig.ProjectName, this);
 			WinApp.WorkingDirectory = InBuild.BuildPath;
 			WinApp.SetDefaultCommandLineArguments(AppConfig, RunOptions, InBuild.BuildPath);
 			WinApp.ExecutablePath = Path.Combine(InBuild.BuildPath, InBuild.ExecutablePath);
+
+			BootstrapInstall(WinApp);
 
 			CopyAdditionalFiles(AppConfig.FilesToCopy);
 
@@ -275,6 +307,8 @@ namespace Gauntlet
 				WinApp.ExecutablePath = BinaryPath;
 			}
 
+			BootstrapInstall(WinApp);
+
 			return WinApp;
 		}
 
@@ -291,6 +325,8 @@ namespace Gauntlet
 				PopulateDirectoryMappings(AppConfig.ProjectFile.Directory.FullName);
 			}
 
+			BootstrapInstall(WinApp);
+
 			CopyAdditionalFiles(AppConfig.FilesToCopy);
 
 			return WinApp;
@@ -303,6 +339,8 @@ namespace Gauntlet
 			WindowsAppInstall WinApp = Build.CreateAppInstall(this, AppConfig, out string BasePath);
 
 			PopulateDirectoryMappings(Path.Combine(BasePath, AppConfig.ProjectName));
+
+			BootstrapInstall(WinApp);
 
 			CopyAdditionalFiles(AppConfig.FilesToCopy);
 			return WinApp;

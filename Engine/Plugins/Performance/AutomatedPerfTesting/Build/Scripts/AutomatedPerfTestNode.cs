@@ -725,6 +725,11 @@ namespace AutomatedPerfTest
 				return "GPUPerf";
 			}
 
+			if (Config.DoGPUReshape)
+			{
+				return "GPUReshape";
+			}
+
 			return "Perf";
 		}
 

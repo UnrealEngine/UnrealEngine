@@ -77,6 +77,12 @@ namespace AutomatedPerfTest
 		public bool DoGPUPerf;
 
 		/// <summary>
+		/// Whether to run GPU Reshape's instrumentation on the target
+		/// </summary>
+		[AutoParamWithNames(false, "AutomatedPerfTest.DoGPUReshape")]
+		public bool DoGPUReshape;
+
+		/// <summary>
 		/// Whether to lock dynamic resolution. This is applied automatically when GPUPerf test is run.
 		/// </summary>
 		[AutoParamWithNames(false,"AutomatedPerfTest.LockDynamicRes")]

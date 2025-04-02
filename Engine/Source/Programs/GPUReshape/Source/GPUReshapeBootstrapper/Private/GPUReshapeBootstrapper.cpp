@@ -45,18 +45,17 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 	}
 #endif // !UE_BUILD_SHIPPING
 
+	FString BootstrapTarget;
+	if (!FParse::Value(FCommandLine::Get(), TEXT("BootstrapTarget="), BootstrapTarget))
+	{
+		UE_LOG(LogGPUReshape, Error, TEXT("Target executable path not set"));
+		return 1u;
+	}
 	
 	FString GPUReshapePath;
 	if (!FParse::Value(FCommandLine::Get(), TEXT("GRS.Path="), GPUReshapePath))
 	{
 		UE_LOG(LogGPUReshape, Error, TEXT("GPU Reshape path not set"));
-		return 1u;
-	}
-	
-	FString AppPath;
-	if (!FParse::Value(FCommandLine::Get(), TEXT("GRS.App="), AppPath))
-	{
-		UE_LOG(LogGPUReshape, Error, TEXT("Target executable path not set"));
 		return 1u;
 	}
 	
@@ -77,13 +76,17 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 	int32 Timeout = 7200;
 	FParse::Value(FCommandLine::Get(), TEXT("GRS.Timeout="), Timeout);
 	
+	FString SymbolPath = "";
+	FParse::Value(FCommandLine::Get(), TEXT("GRS.SymbolPath="), SymbolPath);
+	
 	// Start in headless mode
 	FStringBuilderBase GRSCommandLine;
 	GRSCommandLine << "headless ";
 	GRSCommandLine << "-report " << "\"" << ReportPath << "\" ";
 	GRSCommandLine << "-workspace \"" << WorkspacePath << "\" ";
 	GRSCommandLine << "-timeout " << Timeout << " ";
-	GRSCommandLine << "-app " << AppPath;
+	GRSCommandLine << "-symbol " << SymbolPath << " ";
+	GRSCommandLine << "-app " << BootstrapTarget;
 
 	for (int32_t i = 1; i < ArgC; i++)
 	{
