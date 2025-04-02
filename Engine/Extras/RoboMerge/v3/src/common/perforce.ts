@@ -1753,7 +1753,8 @@ export class PerforceContext {
 			filePath = [filePath]
 		}
 		const args = [
-			'add', 
+			'add',
+			'-f',
 			'-c', cl.toString(), 
 			...(filetype ? ['-t', filetype] : []),
 			...filePath
