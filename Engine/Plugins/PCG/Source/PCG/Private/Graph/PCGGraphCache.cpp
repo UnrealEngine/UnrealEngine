@@ -149,7 +149,7 @@ bool FPCGGraphCache::EnforceMemoryBudget()
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGGraphCache::FPCGGraphCache::EnforceMemoryBudget);
 	if (!CVarCacheEnabled.GetValueOnAnyThread())
 	{
-		return true; // Always return true so we can report that a GC might be needed
+		return false;
 	}
 
 	if (!CVarCacheMemoryBudgetEnabled.GetValueOnAnyThread())
