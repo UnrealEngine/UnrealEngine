@@ -1305,8 +1305,6 @@ static void CalculateMorphDeltaBoundsIncludingExternalMorphs(
 
 void FSkeletalMeshObjectGPUSkin::UpdateMorphVertexBuffer(FRHICommandList& RHICmdList)
 {
-	QUICK_SCOPE_CYCLE_COUNTER(STAT_FSkeletalMeshObjectGPUSkin_ProcessUpdatedDynamicData_UpdateMorphBuffer);
-
 	if (!MorphVertexBuffer)
 	{
 		return;
