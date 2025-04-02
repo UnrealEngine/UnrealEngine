@@ -66,7 +66,7 @@ public:
 	 */
 	[[nodiscard]] CORE_API bool IsBaseOf(const FVersePath& Other, FStringView* OutLeafPath = nullptr) const;
 
-	[[nodiscard]] FString ToString() const&
+	[[nodiscard]] const FString& ToString() const &
 	{
 		return PathString;
 	}
