@@ -2,10 +2,10 @@
 
 #include "ProductionFunctionLibrary.h"
 
-TArray<FCinematicProduction> UProductionFunctionLibrary::GetAllProductions()
+const TArray<FCinematicProduction> UProductionFunctionLibrary::GetAllProductions()
 {
 	const UProductionSettings* const ProductionSettings = GetDefault<UProductionSettings>();
-	return ProductionSettings->Productions;
+	return ProductionSettings->GetProductions();
 }
 
 void UProductionFunctionLibrary::SetActiveProduction(FCinematicProduction Production)

@@ -101,6 +101,15 @@ public:
 	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
 	//~ End UObject overrides
 
+	/** The customization is allowed access to the private properties */
+	friend class FProductionSettingsCustomization;
+
+	/** Returns a copy of the production list */
+	const TArray<FCinematicProduction> GetProductions() const;
+
+	/** Returns a copy of the production matching the input production ID (if it exists) */
+	TOptional<const FCinematicProduction> GetProduction(FGuid ProductionID) const;
+
 	/** Adds a new empty production to the list */
 	void AddProduction();
 
@@ -116,11 +125,11 @@ public:
 	/** Renames the production matching the input ID */
 	void RenameProduction(FGuid ProductionID, FString NewName);
 
-	/** Returns a pointer to the production matching the input ID */
-	const FCinematicProduction* GetProduction(FGuid ProductionID) const;
+	/** Returns a copy of the active production (if there is one) */
+	TOptional<const FCinematicProduction> GetActiveProduction() const;
 
-	/** Returns a pointer to the active production */
-	FCinematicProduction* GetActiveProduction() const;
+	/** Returns the unique ID of the active production */
+	FGuid GetActiveProductionID() const;
 
 	/** Sets the active production based on the input production ID */
 	void SetActiveProduction(FGuid ProductionID);
@@ -211,18 +220,20 @@ private:
 	/** Cache the default project settings that are overridden by the active production, used to reset when there is no active production */
 	void CacheProjectDefaults();
 
-public:
+	/** Returns a pointer to the active production (if it exists) */
+	const FCinematicProduction* GetActiveProductionPtr() const;
+
+private:
 	/** Name of the active production */
-	UPROPERTY(VisibleAnywhere, Category = "Default", meta=(DisplayName="Active Production"))
+	UPROPERTY(VisibleAnywhere, Category = "Default", meta = (DisplayName = "Active Production"))
 	FString ActiveProductionName;
 
 	/** List of available productions in this project */
 	UPROPERTY(config, EditAnywhere, Category = "Default")
 	TArray<FCinematicProduction> Productions;
 
-private:
-	/** Pointer to the active production (in the Productions array) */
-	FCinematicProduction* ActiveProduction;
+	/** ID of the active production (in the Productions array) */
+	FGuid ActiveProductionID;
 
 	/** Cached default project settings that are overridden by the active production, used to reset when there is no active production */
 	FString ProjectDefaultDisplayRate;

@@ -130,7 +130,8 @@ void SFolderHierarchyPanel::Construct(const FArguments& InArgs)
 										.IsEnabled_Lambda([]() -> bool
 											{
 												const UProductionSettings* const ProductionSettings = GetDefault<UProductionSettings>();
-												return (ProductionSettings->GetActiveProduction() != nullptr);
+												TOptional<const FCinematicProduction> ActiveProduction = ProductionSettings->GetActiveProduction();
+												return ActiveProduction.IsSet();
 											}
 										)
 
@@ -436,13 +437,13 @@ void SFolderHierarchyPanel::BuildTreeFromProductionTemplate()
 	FolderItemsSource.Add(RootItem);
 
 	const UProductionSettings* const ProductionSettings = GetMutableDefault<UProductionSettings>();
-	const FCinematicProduction* ActiveProduction = ProductionSettings->GetActiveProduction();
-	if (ActiveProduction)
+	TOptional<const FCinematicProduction> ActiveProduction = ProductionSettings->GetActiveProduction();
+	if (ActiveProduction.IsSet())
 	{
 		FAssetRegistryModule& AssetRegistryModule = FModuleManager::GetModuleChecked<FAssetRegistryModule>("AssetRegistry");
 
 		// Sort the folder paths from the active production's template alphabetically to put them in the order they should appear in the tree
-		TArray<FFolderTemplate> ProductionTemplate = ActiveProduction->TemplateFolders;
+		TArray<FFolderTemplate> ProductionTemplate = ActiveProduction.GetValue().TemplateFolders;
 		CachedInitialState = ProductionTemplate;
 
 		ProductionTemplate.Sort([](const FFolderTemplate& A, const FFolderTemplate& B) { return A.InternalPath < B.InternalPath; });
@@ -524,11 +525,9 @@ FReply SFolderHierarchyPanel::OnAddFolderToTemplate()
 
 	// Add the new folder to the active production's template
 	UProductionSettings* ProductionSettings = GetMutableDefault<UProductionSettings>();
-	const FCinematicProduction* ActiveProduction = ProductionSettings->GetActiveProduction();
-	check(ActiveProduction);
 
 	const bool bCreateIfMissing = (NewFolder->Status == ETemplateFolderStatus::MissingDoNotCreate) ? false : true;
-	ProductionSettings->AddTemplateFolder(ActiveProduction->ProductionID, NewFolder->Path.GetInternalPathString(), bCreateIfMissing);
+	ProductionSettings->AddTemplateFolder(ProductionSettings->GetActiveProductionID(), NewFolder->Path.GetInternalPathString(), bCreateIfMissing);
 
 	TreeView->SetItemExpansion(SelectedTreeItem, true);
 	TreeView->RequestTreeRefresh();
@@ -542,10 +541,12 @@ FReply SFolderHierarchyPanel::OnCreateTemplateFolders()
 	CreateFolderFromTemplateRecursive(RootItem);
 
 	const UProductionSettings* const ProductionSettings = GetMutableDefault<UProductionSettings>();
-	const FCinematicProduction* ActiveProduction = ProductionSettings->GetActiveProduction();
-	check(ActiveProduction);
-	
-	CachedInitialState = ActiveProduction->TemplateFolders;
+	TOptional<const FCinematicProduction> ActiveProduction = ProductionSettings->GetActiveProduction();
+
+	if (ActiveProduction.IsSet())
+	{
+		CachedInitialState = ActiveProduction.GetValue().TemplateFolders;
+	}
 
 	TreeView->RequestTreeRefresh();
 	SetExpansionRecursive(RootItem, true);
@@ -557,10 +558,7 @@ FReply SFolderHierarchyPanel::OnResetTemplateChanges()
 {
 	// Reset the active production's template to the latest cached state, then rebuild the tree view
 	UProductionSettings* ProductionSettings = GetMutableDefault<UProductionSettings>();
-	const FCinematicProduction* ActiveProduction = ProductionSettings->GetActiveProduction();
-	check(ActiveProduction);
-
-	ProductionSettings->SetTemplateFolderHierarchy(ActiveProduction->ProductionID, CachedInitialState);
+	ProductionSettings->SetTemplateFolderHierarchy(ProductionSettings->GetActiveProductionID(), CachedInitialState);
 
 	BuildTreeFromProductionTemplate();
 
@@ -647,13 +645,11 @@ void SFolderHierarchyPanel::SetTemplateFolderName(const FText& InText, ETextComm
 
 	// Remove the old path from the active production's template, and add the new path instead
 	UProductionSettings* ProductionSettings = GetMutableDefault<UProductionSettings>();
-	FCinematicProduction* ActiveProduction = ProductionSettings->GetActiveProduction();
-	check(ActiveProduction);
 
-	ProductionSettings->RemoveTemplateFolder(ActiveProduction->ProductionID, OldPath);
+	ProductionSettings->RemoveTemplateFolder(ProductionSettings->GetActiveProductionID(), OldPath);
 
 	const bool bCreateIfMissing = (TreeItem->Status == ETemplateFolderStatus::MissingDoNotCreate) ? false : true;
-	ProductionSettings->AddTemplateFolder(ActiveProduction->ProductionID, NewPath, bCreateIfMissing);
+	ProductionSettings->AddTemplateFolder(ProductionSettings->GetActiveProductionID(), NewPath, bCreateIfMissing);
 
 	// Update the name input tree item and the path of all of its children (recursively)
 	TreeItem->Path.SetPathFromString(NewPath, EContentBrowserPathType::Internal);
@@ -769,10 +765,7 @@ void SFolderHierarchyPanel::RemoveFolderFromTemplateRecursive(TSharedPtr<FTempla
 	}
 
 	UProductionSettings* ProductionSettings = GetMutableDefault<UProductionSettings>();
-	const FCinematicProduction* ActiveProduction = ProductionSettings->GetActiveProduction();
-	check(ActiveProduction);
-
-	ProductionSettings->RemoveTemplateFolder(ActiveProduction->ProductionID, TreeItem->Path.GetInternalPathString());
+	ProductionSettings->RemoveTemplateFolder(ProductionSettings->GetActiveProductionID(), TreeItem->Path.GetInternalPathString());
 
 	TreeItem->Children.Empty();
 }
@@ -782,8 +775,6 @@ void SFolderHierarchyPanel::SetChildrenPathRecursive(TSharedPtr<FTemplateFolderT
 	FAssetRegistryModule& AssetRegistryModule = FModuleManager::GetModuleChecked<FAssetRegistryModule>("AssetRegistry");
 
 	UProductionSettings* ProductionSettings = GetMutableDefault<UProductionSettings>();
-	const FCinematicProduction* ActiveProduction = ProductionSettings->GetActiveProduction();
-	check(ActiveProduction);
 
 	for (TSharedPtr<FTemplateFolderTreeItem>& Child : TreeItem->Children)
 	{
@@ -809,10 +800,10 @@ void SFolderHierarchyPanel::SetChildrenPathRecursive(TSharedPtr<FTemplateFolderT
 		}
 
 		// Remove the old path from the active production's template, and add the new path instead
-		ProductionSettings->RemoveTemplateFolder(ActiveProduction->ProductionID, OldChildPath);
+		ProductionSettings->RemoveTemplateFolder(ProductionSettings->GetActiveProductionID(), OldChildPath);
 
 		const bool bCreateIfMissing = (Child->Status == ETemplateFolderStatus::MissingDoNotCreate) ? false : true;
-		ProductionSettings->AddTemplateFolder(ActiveProduction->ProductionID, NewChildPath, bCreateIfMissing);
+		ProductionSettings->AddTemplateFolder(ProductionSettings->GetActiveProductionID(), NewChildPath, bCreateIfMissing);
 
 		SetChildrenPathRecursive(Child, NewChildPath);
 	}
@@ -823,14 +814,12 @@ void SFolderHierarchyPanel::SetTemplateFolderStatusRecursive(TSharedPtr<FTemplat
 	TreeItem->Status = NewStatus;
 
 	UProductionSettings* ProductionSettings = GetMutableDefault<UProductionSettings>();
-	const FCinematicProduction* ActiveProduction = ProductionSettings->GetActiveProduction();
-	check(ActiveProduction);
 
 	const FString Path = TreeItem->Path.GetInternalPathString();
-	ProductionSettings->RemoveTemplateFolder(ActiveProduction->ProductionID, Path);
+	ProductionSettings->RemoveTemplateFolder(ProductionSettings->GetActiveProductionID(), Path);
 
 	const bool bCreateIfMissing = (TreeItem->Status == ETemplateFolderStatus::MissingDoNotCreate) ? false : true;
-	ProductionSettings->AddTemplateFolder(ActiveProduction->ProductionID, Path, bCreateIfMissing);
+	ProductionSettings->AddTemplateFolder(ProductionSettings->GetActiveProductionID(), Path, bCreateIfMissing);
 
 	for (TSharedPtr<FTemplateFolderTreeItem>& Child : TreeItem->Children)
 	{

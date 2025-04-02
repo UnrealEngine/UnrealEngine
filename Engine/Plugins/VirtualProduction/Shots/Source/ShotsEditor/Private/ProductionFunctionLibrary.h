@@ -19,7 +19,7 @@ public:
 
 	/** Returns an array of all available Cinematic Productions */
 	UFUNCTION(BlueprintPure, Category = "Shot Management")
-	static TArray<FCinematicProduction> GetAllProductions();
+	static const TArray<FCinematicProduction> GetAllProductions();
 
 	/** 
 	 * Sets the input Production as the current Active Production 

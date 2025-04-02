@@ -2,6 +2,7 @@
 
 #include "SProductionListPanel.h"
 
+#include "Algo/Contains.h"
 #include "DesktopPlatformModule.h"
 #include "Framework/Application/MenuStack.h"
 #include "Framework/Application/SlateApplication.h"
@@ -34,7 +35,8 @@ void SProductionListPanel::Construct(const FArguments& InArgs)
 			UProductionSettings* ProductionSettings = GetMutableDefault<UProductionSettings>();
 			ProductionSettings->AddProduction();
 
-			MostRecentProductionID = ProductionSettings->Productions.Last().ProductionID;
+			const TArray<FCinematicProduction> Productions = ProductionSettings->GetProductions();
+			MostRecentProductionID = Productions.Last().ProductionID;
 			return FReply::Handled();
 		};
 
@@ -168,7 +170,8 @@ void SProductionListPanel::UpdateProductionList()
 	ProductionList.Empty();
 
 	const UProductionSettings* const ProductionSettings = GetDefault<UProductionSettings>();
-	for (const FCinematicProduction& Production : ProductionSettings->Productions)
+	const TArray<FCinematicProduction> Productions = ProductionSettings->GetProductions();
+	for (const FCinematicProduction& Production : Productions)
 	{
 		ProductionList.Add(MakeShared<FCinematicProduction>(Production));
 	}
@@ -290,7 +293,8 @@ FReply SProductionListPanel::ImportProduction()
 				ImportedProduction->ProductionID = FGuid::NewGuid();
 
 				// If the name of the production being imported already exists in the list of productions, prompt the user to confirm before actually adding it
-				const bool bProductionNameAlreadyExists = ProductionSettings->Productions.ContainsByPredicate([ProductionName = ImportedProduction->ProductionName](const FCinematicProduction& Other) { return Other.ProductionName == ProductionName; });
+				const TArray<FCinematicProduction> Productions = ProductionSettings->GetProductions();			
+				const bool bProductionNameAlreadyExists = Algo::ContainsBy(Productions, ImportedProduction->ProductionName, &FCinematicProduction::ProductionName);
 
 				bool bShouldAddProduction = true;
 				if (bProductionNameAlreadyExists)
@@ -328,21 +332,21 @@ FReply SProductionListPanel::ImportProduction()
 FReply SProductionListPanel::ExportProduction(TSharedPtr<FCinematicProduction> InItem)
 {
 	UProductionSettings* ProductionSettings = GetMutableDefault<UProductionSettings>();
-	const FCinematicProduction* ProductionToExport = ProductionSettings->GetProduction(InItem->ProductionID);
-	if (!ProductionToExport)
+	TOptional<const FCinematicProduction> ProductionToExport = ProductionSettings->GetProduction(InItem->ProductionID);
+	if (!ProductionToExport.IsSet())
 	{
 		return FReply::Handled();
 	}
 
 	// Convert the production settings to a json object that can be written to .json file on disk
-	if (const TSharedPtr<FJsonObject>& JsonObject = FJsonObjectConverter::UStructToJsonObject<FCinematicProduction>(*ProductionToExport))
+	if (const TSharedPtr<FJsonObject>& JsonObject = FJsonObjectConverter::UStructToJsonObject<FCinematicProduction>(ProductionToExport.GetValue()))
 	{
 		// Prompt the user to choose a location to save the production setting .json file
 		IDesktopPlatform* DesktopPlatform = FDesktopPlatformModule::Get();
 		const void* ParentWindowHandle = FSlateApplication::Get().FindBestParentWindowHandleForDialogs(nullptr);
 		const FString Title = TEXT("Export Production Settings");
 		const FString DefaultPath = FPaths::ProjectSavedDir();
-		const FString DefaultFile = ProductionToExport->ProductionName + ".json";
+		const FString DefaultFile = ProductionToExport.GetValue().ProductionName + ".json";
 		const FString FileTypes = TEXT("json|*.json");
 		const uint32 FileFlags = 0;
 
@@ -417,9 +421,10 @@ void SProductionListButton::Construct(const FArguments& InArgs)
 	auto GetProductionName = [this]() -> FText
 		{
 			const UProductionSettings* const ProductionSettings = GetDefault<UProductionSettings>();
-			if (const FCinematicProduction* Production = ProductionSettings->GetProduction(ProductionID.Get()))
+			TOptional<const FCinematicProduction> Production = ProductionSettings->GetProduction(ProductionID.Get());
+			if (Production.IsSet())
 			{
-				return FText::FromString(Production->ProductionName);
+				return FText::FromString(Production.GetValue().ProductionName);
 			}
 			return FText::GetEmpty();
 		};
@@ -442,7 +447,8 @@ void SProductionListButton::Construct(const FArguments& InArgs)
 			}
 
 			bool bIsNameValid = true;
-			for (const FCinematicProduction& Production : ProductionSettings->Productions)
+			const TArray<FCinematicProduction> Productions = ProductionSettings->GetProductions();
+			for (const FCinematicProduction& Production : Productions)
 			{
 				if (Production.ProductionID == ProductionID.Get())
 				{

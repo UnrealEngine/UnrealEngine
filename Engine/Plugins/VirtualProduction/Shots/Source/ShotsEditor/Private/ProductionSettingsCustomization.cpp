@@ -74,7 +74,8 @@ TSharedRef<SWidget> FProductionSettingsCustomization::BuildProductionNameMenu()
 	const UProductionSettings* const ProductionSettings = GetDefault<UProductionSettings>();
 
 	// Add a menu option with the production name for each production available in this project
-	for (const FCinematicProduction& Production : ProductionSettings->Productions)
+	const TArray<FCinematicProduction> Productions = ProductionSettings->GetProductions();
+	for (const FCinematicProduction& Production : Productions)
 	{
 		MenuBuilder.AddMenuEntry(
 			FText::FromString(Production.ProductionName),
@@ -91,12 +92,16 @@ TSharedRef<SWidget> FProductionSettingsCustomization::BuildProductionNameMenu()
 
 FText FProductionSettingsCustomization::GetActiveProductionName() const
 {
- 	const UProductionSettings* const ProductionSettings = GetDefault<UProductionSettings>();
-	if (ProductionSettings->ActiveProductionName.IsEmpty())
+	const UProductionSettings* const ProductionSettings = GetDefault<UProductionSettings>();
+
+	TOptional<const FCinematicProduction> ActiveProduction = ProductionSettings->GetActiveProduction();
+	const FString ActiveProductionName = ActiveProduction.IsSet() ? ActiveProduction.GetValue().ProductionName : FString();
+
+	if (ActiveProductionName.IsEmpty())
 	{
 		return FText::FromName(NAME_None);
 	}
-	return FText::FromString(ProductionSettings->ActiveProductionName);
+	return FText::FromString(ActiveProductionName);
 }
 
 void FProductionSettingsCustomization::SetActiveProduction(FGuid ProductionID)

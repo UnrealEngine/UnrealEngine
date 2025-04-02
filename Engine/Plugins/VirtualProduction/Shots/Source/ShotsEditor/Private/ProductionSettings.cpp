@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "ProductionSettings.h"
 
+#include "Algo/Contains.h"
+#include "Algo/Find.h"
+#include "Algo/IndexOf.h"
 #include "AssetToolsModule.h"
 #include "Engine/Engine.h"
 #include "HAL/FileManager.h"
@@ -80,10 +83,11 @@ void UProductionSettings::PostInitProperties()
 	}
 
 	// Initialize the active production based on the serialized active production name
-	ActiveProduction = Productions.FindByPredicate([ProductionName = ActiveProductionName](const FCinematicProduction& Other) { return Other.ProductionName == ProductionName; });
+	const FCinematicProduction* ActiveProduction = Algo::FindBy(Productions, ActiveProductionName, &FCinematicProduction::ProductionName);
+	ActiveProductionID = ActiveProduction ? ActiveProduction->ProductionID : FGuid();
 
 	// Apply the initial overrides to existing project settings based on the current active production
-	if (ActiveProduction)
+	if (ActiveProductionID.IsValid())
 	{
 		ApplyProjectOverrides();
 	}
@@ -118,7 +122,7 @@ void UProductionSettings::ApplyProjectOverrides()
 	UMovieSceneToolsProjectSettings* MovieSceneToolsSettings = GetMutableDefault<UMovieSceneToolsProjectSettings>();
  	FProperty* DefaultStartTimeProperty = MovieSceneToolsSettings->GetClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMovieSceneToolsProjectSettings, DefaultStartTime));
 
-	if (ActiveProduction)
+	if (ActiveProductionID.IsValid())
 	{
 		DefaultDisplayRateProperty->SetPropertyFlags(EPropertyFlags::CPF_EditConst);
 		DefaultStartTimeProperty->SetPropertyFlags(EPropertyFlags::CPF_EditConst);
@@ -149,7 +153,7 @@ void UProductionSettings::OverrideDefaultDisplayRate()
 	// If there is no active production, the level sequence project setting is reset to its default config value
 	ULevelSequenceProjectSettings* LevelSequenceSettings = GetMutableDefault<ULevelSequenceProjectSettings>();
 
-	if (ActiveProduction)
+	if (const FCinematicProduction* ActiveProduction = GetActiveProductionPtr())
 	{
 		const FText FrameRateText = ActiveProduction->DefaultDisplayRate.ToPrettyText();
 		LevelSequenceSettings->DefaultDisplayRate = FrameRateText.ToString();
@@ -172,7 +176,7 @@ void UProductionSettings::OverrideDefaultStartTime()
 	// If there is no active production, the movie scene tools project setting is reset to its default config value
 	UMovieSceneToolsProjectSettings* MovieSceneToolsSettings = GetMutableDefault<UMovieSceneToolsProjectSettings>();
 
-	if (ActiveProduction)
+	if (const FCinematicProduction* ActiveProduction = GetActiveProductionPtr())
 	{
 		MovieSceneToolsSettings->DefaultStartTime = ActiveProduction->DefaultDisplayRate.AsSeconds(FFrameNumber(ActiveProduction->DefaultStartFrame));
 	}
@@ -184,7 +188,7 @@ void UProductionSettings::OverrideDefaultStartTime()
 
 void UProductionSettings::OverrideSubsequenceHierarchicalBias()
 {
-	if (ActiveProduction)
+	if (const FCinematicProduction* ActiveProduction = GetActiveProductionPtr())
 	{
 		using namespace UE::Shots::ProductionSettings::Private;
 		const int32 HierarchicalBiasValue = (ActiveProduction->SubsequencePriority == ESubsequencePriority::TopDown) ? TopDownHBiasValue : BottomUpHBiasValue;
@@ -205,7 +209,7 @@ void UProductionSettings::OverrideSubsequenceHierarchicalBias()
 
 void UProductionSettings::OverrideDefaultAssetNames()
 {
-	if (ActiveProduction)
+	if (const FCinematicProduction* ActiveProduction = GetActiveProductionPtr())
 	{
 		IAssetTools& AssetTools = FModuleManager::GetModuleChecked<FAssetToolsModule>("AssetTools").Get();
 
@@ -240,18 +244,16 @@ void UProductionSettings::PostEditChangeProperty(struct FPropertyChangedEvent& P
 			// Make sure the production name is unique
 			const int32 ArrayIndex = PropertyChangedEvent.GetArrayIndex(PropertyChangedEvent.MemberProperty->GetFName().ToString());
 			Productions[ArrayIndex].ProductionName = GetUniqueProductionName();
-
-			// Reset the active production pointer, in case the array was reallocated
-			ActiveProduction = Productions.FindByPredicate([this](const FCinematicProduction& Other) { return Other.ProductionName == ActiveProductionName; });
 		}
 		else
 		{
 			// It is possible that a production was just deleted. If it was the active production, then that needs to be updated.
-			// This attempts to reacquire the pointer to the active production, and if it no longer exists, it will be reset to nullptr.
-			ActiveProduction = Productions.FindByPredicate([this](const FCinematicProduction& Other) { return Other.ProductionName == ActiveProductionName; });
+			const FCinematicProduction* ActiveProduction = Algo::FindBy(Productions, ActiveProductionName, &FCinematicProduction::ProductionName);
+			ActiveProductionID = ActiveProduction ? ActiveProduction->ProductionID : FGuid();
+
 			SetActiveProductionName();
 
-			if (!ActiveProduction)
+			if (!ActiveProductionID.IsValid())
 			{
 				OverrideDefaultDisplayRate();
 			}
@@ -291,9 +293,6 @@ void UProductionSettings::AddProduction(const FCinematicProduction& ProductionTo
 {
 	Productions.Add(ProductionToAdd);
 
-	// Reset the active production pointer, in case the array was reallocated
-	ActiveProduction = Productions.FindByPredicate([this](const FCinematicProduction& Other) { return Other.ProductionName == ActiveProductionName; });
-
 	TryUpdateDefaultConfigFile();
 
 	ProductionListChangedDelegate.Broadcast();
@@ -301,8 +300,7 @@ void UProductionSettings::AddProduction(const FCinematicProduction& ProductionTo
 
 void UProductionSettings::DuplicateProduction(FGuid ProductionID)
 {
-	const FCinematicProduction* ProductionToCopy = Productions.FindByPredicate([ProductionID](const FCinematicProduction& Other) { return Other.ProductionID == ProductionID; });
-	if (ProductionToCopy)
+	if (const FCinematicProduction* ProductionToCopy = Algo::FindBy(Productions, ProductionID, &FCinematicProduction::ProductionID))
 	{
 		FCinematicProduction DuplicateProduction = *ProductionToCopy;
 
@@ -311,9 +309,6 @@ void UProductionSettings::DuplicateProduction(FGuid ProductionID)
 		DuplicateProduction.ProductionName = GetUniqueProductionName(ProductionToCopy->ProductionName);
 
 		Productions.Add(DuplicateProduction);
-
-		// Reset the active production pointer, in case the array was reallocated
-		ActiveProduction = Productions.FindByPredicate([this](const FCinematicProduction& Other) { return Other.ProductionName == ActiveProductionName; });
 
 		TryUpdateDefaultConfigFile();
 
@@ -328,7 +323,7 @@ void UProductionSettings::DeleteProduction(FGuid ProductionID)
 		return;
 	}
 
-	int32 IndexToDelete = Productions.IndexOfByPredicate([ProductionID](const FCinematicProduction& Other) { return Other.ProductionID == ProductionID; });
+	const int32 IndexToDelete = Algo::IndexOfBy(Productions, ProductionID, &FCinematicProduction::ProductionID);
 
 	if (IndexToDelete != INDEX_NONE)
 	{
@@ -336,9 +331,6 @@ void UProductionSettings::DeleteProduction(FGuid ProductionID)
 		const bool bIsActiveProduction = IsActiveProduction(ProductionID);
 
 		Productions.RemoveAt(IndexToDelete);
-
-		// Reset the active production pointer
-		ActiveProduction = Productions.FindByPredicate([this](const FCinematicProduction& Other) { return Other.ProductionName == ActiveProductionName; });
 
 		if (bIsActiveProduction)
 		{
@@ -353,8 +345,7 @@ void UProductionSettings::DeleteProduction(FGuid ProductionID)
 
 void UProductionSettings::RenameProduction(FGuid ProductionID, FString NewName)
 {
-	FCinematicProduction* Production = Productions.FindByPredicate([ProductionID](const FCinematicProduction& Other) { return Other.ProductionID == ProductionID; });
-	if (Production)
+	if (FCinematicProduction* Production = Algo::FindBy(Productions, ProductionID, &FCinematicProduction::ProductionID))
 	{
 		Production->ProductionName = NewName;
 		SetActiveProductionName();
@@ -362,30 +353,48 @@ void UProductionSettings::RenameProduction(FGuid ProductionID, FString NewName)
 	}
 }
 
-const FCinematicProduction* UProductionSettings::GetProduction(FGuid ProductionID) const
+const TArray<FCinematicProduction> UProductionSettings::GetProductions() const
 {
-	if (!ProductionID.IsValid())
-	{
-		return nullptr;
-	}
-
-	return Productions.FindByPredicate([ProductionID](const FCinematicProduction& Other) { return Other.ProductionID == ProductionID; });
+	return Productions;
 }
 
-FCinematicProduction* UProductionSettings::GetActiveProduction() const
+TOptional<const FCinematicProduction> UProductionSettings::GetProduction(FGuid ProductionID) const
 {
-	return ActiveProduction;
+	if (const FCinematicProduction* Production = Algo::FindBy(Productions, ProductionID, &FCinematicProduction::ProductionID))
+	{
+		return *Production;
+	}
+	return TOptional<const FCinematicProduction>();
+}
+
+TOptional<const FCinematicProduction> UProductionSettings::GetActiveProduction() const
+{
+	return GetProduction(ActiveProductionID);
+}
+
+FGuid UProductionSettings::GetActiveProductionID() const
+{
+	return ActiveProductionID;
+}
+
+const FCinematicProduction* UProductionSettings::GetActiveProductionPtr() const
+{
+	if (ActiveProductionID.IsValid())
+	{
+		return Algo::FindBy(Productions, ActiveProductionID, &FCinematicProduction::ProductionID);
+	}
+	return nullptr;
 }
 
 void UProductionSettings::SetActiveProduction(FGuid ProductionID)
 {
 	// If the active production is currently None, before setting it and applying the project overrides, cache some project defaults to restore later if the active production is set to None again
-	if (!ActiveProduction)
+	if (!ActiveProductionID.IsValid())
 	{
 		CacheProjectDefaults();
 	}
 
-	if (ActiveProduction)
+	if (const FCinematicProduction* ActiveProduction = GetActiveProductionPtr())
 	{
 		// Unregister any default asset names that the previously active production had set
 		// Then, restore the corresponding project default asset names
@@ -402,7 +411,16 @@ void UProductionSettings::SetActiveProduction(FGuid ProductionID)
 		}
 	}
 
-	ActiveProduction = Productions.FindByPredicate([ProductionID](const FCinematicProduction& Other) { return Other.ProductionID == ProductionID; });
+	// Update the active production ID to the input ID, if it matches a production that exists in the production list
+	if (Algo::ContainsBy(Productions, ProductionID, &FCinematicProduction::ProductionID))
+	{
+		ActiveProductionID = ProductionID;
+	}
+	else
+	{
+		ActiveProductionID = FGuid();
+	}
+
 	SetActiveProductionName();
 
 	// Apply the overrides based on the new active production (even if it is None, because some properties will be reset to default)
@@ -413,16 +431,16 @@ void UProductionSettings::SetActiveProduction(FGuid ProductionID)
 
 bool UProductionSettings::IsActiveProduction(FGuid ProductionID) const
 {
-	if (ActiveProduction && ProductionID.IsValid())
+	if (ActiveProductionID.IsValid() && ProductionID.IsValid())
 	{
-		return (ProductionID == ActiveProduction->ProductionID);
+		return (ProductionID == ActiveProductionID);
 	}
 	return false;
 }
 
 FFrameRate UProductionSettings::GetActiveDisplayRate() const
 {
-	if (ActiveProduction)
+	if (const FCinematicProduction* ActiveProduction = GetActiveProductionPtr())
 	{
 		return ActiveProduction->DefaultDisplayRate;
 	}
@@ -438,7 +456,7 @@ FFrameRate UProductionSettings::GetActiveDisplayRate() const
 
 int32 UProductionSettings::GetActiveStartFrame() const
 {
-	if (ActiveProduction)
+	if (const FCinematicProduction* ActiveProduction = GetActiveProductionPtr())
 	{
 		return ActiveProduction->DefaultStartFrame;
 	}
@@ -455,7 +473,7 @@ ESubsequencePriority UProductionSettings::GetActiveSubsequencePriority() const
 {
 	using namespace UE::Shots::ProductionSettings::Private;
 
-	if (ActiveProduction)
+	if (const FCinematicProduction* ActiveProduction = GetActiveProductionPtr())
 	{
 		return ActiveProduction->SubsequencePriority;
 	}
@@ -472,8 +490,7 @@ ESubsequencePriority UProductionSettings::GetActiveSubsequencePriority() const
 
 void UProductionSettings::SetDisplayRate(FGuid ProductionID, FFrameRate DisplayRate)
 {
-	FCinematicProduction* Production = Productions.FindByPredicate([ProductionID](const FCinematicProduction& Other) { return Other.ProductionID == ProductionID; });
-	if (Production)
+	if (FCinematicProduction* Production = Algo::FindBy(Productions, ProductionID, &FCinematicProduction::ProductionID))
 	{
 		Production->DefaultDisplayRate = DisplayRate;
 
@@ -489,8 +506,7 @@ void UProductionSettings::SetDisplayRate(FGuid ProductionID, FFrameRate DisplayR
 
 void UProductionSettings::SetStartFrame(FGuid ProductionID, int32 StartFrame)
 {
-	FCinematicProduction* Production = Productions.FindByPredicate([ProductionID](const FCinematicProduction& Other) { return Other.ProductionID == ProductionID; });
-	if (Production)
+	if (FCinematicProduction* Production = Algo::FindBy(Productions, ProductionID, &FCinematicProduction::ProductionID))
 	{
 		Production->DefaultStartFrame = StartFrame;
 
@@ -505,8 +521,7 @@ void UProductionSettings::SetStartFrame(FGuid ProductionID, int32 StartFrame)
 
 void UProductionSettings::SetSubsequencePriority(FGuid ProductionID, ESubsequencePriority Priority)
 {
-	FCinematicProduction* Production = Productions.FindByPredicate([ProductionID](const FCinematicProduction& Other) { return Other.ProductionID == ProductionID; });
-	if (Production)
+	if (FCinematicProduction* Production = Algo::FindBy(Productions, ProductionID, &FCinematicProduction::ProductionID))
 	{
 		Production->SubsequencePriority = Priority;
 
@@ -521,8 +536,7 @@ void UProductionSettings::SetSubsequencePriority(FGuid ProductionID, ESubsequenc
 
 void UProductionSettings::AddNamespaceToDenyList(FGuid ProductionID, const FString& Namespace)
 {
-	FCinematicProduction* Production = Productions.FindByPredicate([ProductionID](const FCinematicProduction& Other) { return Other.ProductionID == ProductionID; });
-	if (Production)
+	if (FCinematicProduction* Production = Algo::FindBy(Productions, ProductionID, &FCinematicProduction::ProductionID))
 	{
 		Production->NamingTokenNamespaceDenyList.Add(Namespace);
 		TryUpdateDefaultConfigFile();
@@ -531,8 +545,7 @@ void UProductionSettings::AddNamespaceToDenyList(FGuid ProductionID, const FStri
 
 void UProductionSettings::RemoveNamespaceFromDenyList(FGuid ProductionID, const FString& Namespace)
 {
-	FCinematicProduction* Production = Productions.FindByPredicate([ProductionID](const FCinematicProduction& Other) { return Other.ProductionID == ProductionID; });
-	if (Production)
+	if (FCinematicProduction* Production = Algo::FindBy(Productions, ProductionID, &FCinematicProduction::ProductionID))
 	{
 		Production->NamingTokenNamespaceDenyList.Remove(Namespace);
 		TryUpdateDefaultConfigFile();
@@ -541,7 +554,7 @@ void UProductionSettings::RemoveNamespaceFromDenyList(FGuid ProductionID, const 
 
 void UProductionSettings::FilterNamingTokenNamespaces(TSet<FString>& Namespaces)
 {
-	if (ActiveProduction)
+	if (const FCinematicProduction* ActiveProduction = GetActiveProductionPtr())
 	{
 		for (const FString& Namespace : ActiveProduction->NamingTokenNamespaceDenyList)
 		{
@@ -557,8 +570,7 @@ void UProductionSettings::AddAssetNaming(FGuid ProductionID, const UClass* Asset
 		return;
 	}
 
-	FCinematicProduction* Production = Productions.FindByPredicate([ProductionID](const FCinematicProduction& Other) { return Other.ProductionID == ProductionID; });
-	if (Production)
+	if (FCinematicProduction* Production = Algo::FindBy(Productions, ProductionID, &FCinematicProduction::ProductionID))
 	{
 		Production->DefaultAssetNames.Add(AssetClass, DefaultName);
 
@@ -588,8 +600,7 @@ void UProductionSettings::RemoveAssetNaming(FGuid ProductionID, const UClass* As
 		return;
 	}
 
-	FCinematicProduction* Production = Productions.FindByPredicate([ProductionID](const FCinematicProduction& Other) { return Other.ProductionID == ProductionID; });
-	if (Production)
+	if (FCinematicProduction* Production = Algo::FindBy(Productions, ProductionID, &FCinematicProduction::ProductionID))
 	{
 		Production->DefaultAssetNames.Remove(AssetClass);
 
@@ -613,8 +624,7 @@ void UProductionSettings::RemoveAssetNaming(FGuid ProductionID, const UClass* As
 
 void UProductionSettings::AddTemplateFolder(FGuid ProductionID, const FString& Path, bool bCreateIfMissing)
 {
-	FCinematicProduction* Production = Productions.FindByPredicate([ProductionID](const FCinematicProduction& Other) { return Other.ProductionID == ProductionID; });
-	if (Production)
+	if (FCinematicProduction* Production = Algo::FindBy(Productions, ProductionID, &FCinematicProduction::ProductionID))
 	{
 		FFolderTemplate NewTemplate;
 		NewTemplate.InternalPath = Path;
@@ -627,10 +637,9 @@ void UProductionSettings::AddTemplateFolder(FGuid ProductionID, const FString& P
 
 void UProductionSettings::RemoveTemplateFolder(FGuid ProductionID, const FString& Path)
 {
-	FCinematicProduction* Production = Productions.FindByPredicate([ProductionID](const FCinematicProduction& Other) { return Other.ProductionID == ProductionID; });
-	if (Production)
+	if (FCinematicProduction* Production = Algo::FindBy(Productions, ProductionID, &FCinematicProduction::ProductionID))
 	{
-		int32 IndexToDelete = Production->TemplateFolders.IndexOfByPredicate([Path](const FFolderTemplate& Other) { return Other.InternalPath == Path; });
+		const int32 IndexToDelete = Algo::IndexOfBy(Production->TemplateFolders, Path, &FFolderTemplate::InternalPath);
 		if (Production->TemplateFolders.IsValidIndex(IndexToDelete))
 		{
 			Production->TemplateFolders.RemoveAt(IndexToDelete);
@@ -642,8 +651,7 @@ void UProductionSettings::RemoveTemplateFolder(FGuid ProductionID, const FString
 
 void UProductionSettings::SetTemplateFolderHierarchy(FGuid ProductionID, const TArray<FFolderTemplate>& TemplateHierarchy)
 {
-	FCinematicProduction* Production = Productions.FindByPredicate([ProductionID](const FCinematicProduction& Other) { return Other.ProductionID == ProductionID; });
-	if (Production)
+	if (FCinematicProduction* Production = Algo::FindBy(Productions, ProductionID, &FCinematicProduction::ProductionID))
 	{
 		Production->TemplateFolders = TemplateHierarchy;
 
@@ -653,31 +661,38 @@ void UProductionSettings::SetTemplateFolderHierarchy(FGuid ProductionID, const T
 
 void UProductionSettings::SetActiveDisplayRate(FFrameRate DisplayRate)
 {
-	if (ActiveProduction)
+	if (ActiveProductionID.IsValid())
 	{
-		SetDisplayRate(ActiveProduction->ProductionID, DisplayRate);
+		SetDisplayRate(ActiveProductionID, DisplayRate);
 	}
 }
 
 void UProductionSettings::SetActiveStartFrame(int32 StartFrame)
 {
-	if (ActiveProduction)
+	if (ActiveProductionID.IsValid())
 	{
-		SetStartFrame(ActiveProduction->ProductionID, StartFrame);
+		SetStartFrame(ActiveProductionID, StartFrame);
 	}
 }
 
 void UProductionSettings::SetActiveSubsequencePriority(ESubsequencePriority Priority)
 {
-	if (ActiveProduction)
+	if (ActiveProductionID.IsValid())
 	{
-		SetSubsequencePriority(ActiveProduction->ProductionID, Priority);
+		SetSubsequencePriority(ActiveProductionID, Priority);
 	}
 }
 
 void UProductionSettings::SetActiveProductionName()
 {
-	ActiveProductionName = ActiveProduction ? ActiveProduction->ProductionName : FString(TEXT(""));
+	if (const FCinematicProduction* ActiveProduction = GetActiveProductionPtr())
+	{
+		ActiveProductionName = ActiveProduction->ProductionName;
+	}
+	else
+	{
+		ActiveProductionName = TEXT("");
+	}
 
 	const FString ConfigSection = UProductionSettings::StaticClass()->GetPathName();
 	const FString PropertyName = GET_MEMBER_NAME_CHECKED(UProductionSettings, ActiveProductionName).ToString();
@@ -719,7 +734,8 @@ FString UProductionSettings::GetUniqueProductionName(const FString& BaseName) co
 	}
 
 	FString WorkingName = TrimmedBaseName;
-	while (Productions.ContainsByPredicate([WorkingName](const FCinematicProduction& Other) { return Other.ProductionName == WorkingName; }))
+
+	while (Algo::ContainsBy(Productions, WorkingName, &FCinematicProduction::ProductionName))
 	{
 		WorkingName = FString::Printf(TEXT("%s%d"), *TrimmedBaseName, IntSuffix);
 		IntSuffix++;

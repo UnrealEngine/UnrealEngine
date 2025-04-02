@@ -70,7 +70,8 @@ void SAssetNamingPanel::Construct(const FArguments& InArgs)
 	auto IsActiveProductionValid = []() -> bool
 		{
 			const UProductionSettings* const ProductionSettings = GetDefault<UProductionSettings>();
-			return (ProductionSettings->GetActiveProduction() != nullptr);
+			TOptional<const FCinematicProduction> ActiveProduction = ProductionSettings->GetActiveProduction();
+			return ActiveProduction.IsSet();
 		};
 
 	auto OnCreateNewNaming = [this]() -> FReply
@@ -221,9 +222,10 @@ void SAssetNamingPanel::UpdateAssetNamingList()
 	AssetNamingListItems.Empty();
 
 	const UProductionSettings* const ProductionSettings = GetDefault<UProductionSettings>();
-	if (const FCinematicProduction* ActiveProduction = ProductionSettings->GetActiveProduction())
+	TOptional<const FCinematicProduction> ActiveProduction = ProductionSettings->GetActiveProduction();
+	if (ActiveProduction.IsSet())
 	{
-		for (const TPair<TObjectPtr<const UClass>, FString>& AssetNaming : ActiveProduction->DefaultAssetNames)
+		for (const TPair<TObjectPtr<const UClass>, FString>& AssetNaming : ActiveProduction.GetValue().DefaultAssetNames)
 		{
 			AssetNamingListItems.Add(MakeShared<FAssetNamingRowData>(AssetNaming.Key, AssetNaming.Value));
 		}
@@ -326,10 +328,7 @@ void SAssetNamingRow::SetAssetClass(const UClass* SelectedClass)
 
 	// Before updating the asset class for this row, remove the old class from the active production settings list
 	UProductionSettings* ProductionSettings = GetMutableDefault<UProductionSettings>();
-	if (FCinematicProduction* ActiveProduction = ProductionSettings->GetActiveProduction())
-	{
-		ProductionSettings->RemoveAssetNaming(ActiveProduction->ProductionID, AssetNaming->Class);
-	}
+	ProductionSettings->RemoveAssetNaming(ProductionSettings->GetActiveProductionID(), AssetNaming->Class);
 
 	AssetNaming->Class = SelectedClass;
 
@@ -357,10 +356,7 @@ void SAssetNamingRow::SetDefaultAssetName(const FText& InText, ETextCommit::Type
 	AssetNaming->DefaultName = InText.ToString();
 
 	UProductionSettings* ProductionSettings = GetMutableDefault<UProductionSettings>();
-	if (FCinematicProduction* ActiveProduction = ProductionSettings->GetActiveProduction())
-	{
-		ProductionSettings->AddAssetNaming(ActiveProduction->ProductionID, AssetNaming->Class, AssetNaming->DefaultName);
-	}
+	ProductionSettings->AddAssetNaming(ProductionSettings->GetActiveProductionID(), AssetNaming->Class, AssetNaming->DefaultName);
 }
 
 bool SAssetNamingRow::ValidateDefaultAssetName(const FText& InText, FText& OutErrorMessage)
@@ -380,10 +376,7 @@ bool SAssetNamingRow::ValidateDefaultAssetName(const FText& InText, FText& OutEr
 FReply SAssetNamingRow::DeleteRow()
 {
 	UProductionSettings* ProductionSettings = GetMutableDefault<UProductionSettings>();
-	if (FCinematicProduction* ActiveProduction = ProductionSettings->GetActiveProduction())
-	{
-		ProductionSettings->RemoveAssetNaming(ActiveProduction->ProductionID, AssetNaming->Class);
-	}
+	ProductionSettings->RemoveAssetNaming(ProductionSettings->GetActiveProductionID(), AssetNaming->Class);
 
 	OnDeleteRow.ExecuteIfBound();
 

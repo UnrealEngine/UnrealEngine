@@ -298,7 +298,8 @@ TSharedRef<ITableRow> SNamingTokensPanel::OnGenerateNamingTokenNamespaceRow(TSha
 	auto IsActiveProductionValid = []() -> bool
 		{
 			const UProductionSettings* const ProductionSettings = GetDefault<UProductionSettings>();
-			return (ProductionSettings->GetActiveProduction() != nullptr);
+			TOptional<const FCinematicProduction> ActiveProduction = ProductionSettings->GetActiveProduction();
+			return ActiveProduction.IsSet();
 		};
 
 	return SNew(STableRow<TSharedPtr<FString>>, OwnerTable)
@@ -331,25 +332,23 @@ TSharedRef<ITableRow> SNamingTokensPanel::OnGenerateNamingTokenNamespaceRow(TSha
 void SNamingTokensPanel::OnNamespaceChecked(ECheckBoxState CheckBoxState, TSharedPtr<FString> Namespace)
 {
 	UProductionSettings* ProductionSettings = GetMutableDefault<UProductionSettings>();
-	if (FCinematicProduction* ActiveProduction = ProductionSettings->GetActiveProduction())
+	if (CheckBoxState == ECheckBoxState::Checked)
 	{
-		if (CheckBoxState == ECheckBoxState::Checked)
-		{
-			ProductionSettings->RemoveNamespaceFromDenyList(ActiveProduction->ProductionID, *Namespace);
-		}
-		else if (CheckBoxState == ECheckBoxState::Unchecked)
-		{
-			ProductionSettings->AddNamespaceToDenyList(ActiveProduction->ProductionID, *Namespace);
-		}
+		ProductionSettings->RemoveNamespaceFromDenyList(ProductionSettings->GetActiveProductionID(), *Namespace);
+	}
+	else if (CheckBoxState == ECheckBoxState::Unchecked)
+	{
+		ProductionSettings->AddNamespaceToDenyList(ProductionSettings->GetActiveProductionID(), *Namespace);
 	}
 }
 
 ECheckBoxState SNamingTokensPanel::GetNamespaceCheckBoxState(TSharedPtr<FString> Namespace) const
 {
 	const UProductionSettings* const ProductionSettings = GetDefault<UProductionSettings>();
-	if (FCinematicProduction* ActiveProduction = ProductionSettings->GetActiveProduction())
+	TOptional<const FCinematicProduction> ActiveProduction = ProductionSettings->GetActiveProduction();
+	if (ActiveProduction.IsSet())
 	{
-		if (ActiveProduction->NamingTokenNamespaceDenyList.Contains(*Namespace))
+		if (ActiveProduction.GetValue().NamingTokenNamespaceDenyList.Contains(*Namespace))
 		{
 			return ECheckBoxState::Unchecked;
 		}

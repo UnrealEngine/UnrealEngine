@@ -22,7 +22,8 @@ void SSequencerSettingsPanel::Construct(const FArguments& InArgs)
 	auto IsActiveProductionValid = []() -> bool
 		{
 			const UProductionSettings* const ProductionSettings = GetDefault<UProductionSettings>();
-			return (ProductionSettings->GetActiveProduction() != nullptr);
+			TOptional<const FCinematicProduction> ActiveProduction = ProductionSettings->GetActiveProduction();
+			return ActiveProduction.IsSet();
 		};
 
 	// Get a text representation of the active subsequence priority to display in the combo button below
