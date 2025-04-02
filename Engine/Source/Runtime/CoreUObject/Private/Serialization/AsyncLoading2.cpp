@@ -4261,7 +4261,7 @@ public:
 
 	virtual void NotifyScriptVersePackage(Verse::VPackage* Package) override;
 
-	virtual void NotifyCompiledVersePackage(Verse::VPackage* Package) override;
+	void NotifyCompiledVersePackage(Verse::VPackage* Package);
 
 	virtual void NotifyRegistrationComplete() override;
 
@@ -4949,6 +4949,10 @@ public:
 };
 
 static Verse::TLazyInitialized<FAsyncLoadingVerseRoot> AsyncLoadingVerseRoot;
+#endif
+
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+COREUOBJECT_API TDelegate<void(Verse::VPackage*)> NotifyCompiledVersePackageDelegate;
 #endif
 
 /**
@@ -9542,6 +9546,8 @@ FAsyncLoadingThread2::FAsyncLoadingThread2(FIoDispatcher& InIoDispatcher, IAsync
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 	Verse::FHeap::Initialize();
 	AsyncLoadingVerseRoot->SetAsyncLoadingThread(this);
+
+	NotifyCompiledVersePackageDelegate.BindRaw(this, &FAsyncLoadingThread2::NotifyCompiledVersePackage);
 #endif
 
 	UE_LOG(LogStreaming, Log, TEXT("AsyncLoading2 - Created: Event Driven Loader: %s, Async Loading Thread: %s, Async Post Load: %s"),
@@ -9553,6 +9559,8 @@ FAsyncLoadingThread2::FAsyncLoadingThread2(FIoDispatcher& InIoDispatcher, IAsync
 FAsyncLoadingThread2::~FAsyncLoadingThread2()
 {
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	NotifyCompiledVersePackageDelegate.Unbind();
+
 	AsyncLoadingVerseRoot->SetAsyncLoadingThread(nullptr);
 #endif
 
@@ -10225,6 +10233,8 @@ void FAsyncLoadingThread2::NotifyScriptVersePackage(Verse::VPackage* Package)
 void FAsyncLoadingThread2::NotifyCompiledVersePackage(Verse::VPackage* VersePackage)
 {
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	check(IsInGameThread() && !IsMultithreaded());
+
 	Verse::FAllocationContext Context = Verse::FAllocationContextPromise{};
 	UPackage* Package = VersePackage->GetOrCreateUPackage(Context);
 	FName PackageName = Package->GetFName();

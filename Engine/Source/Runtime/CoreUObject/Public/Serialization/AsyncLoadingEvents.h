@@ -27,5 +27,4 @@ enum class ENotifyRegistrationPhase
 
 COREUOBJECT_API void NotifyRegistrationEvent(const TCHAR* PackageName, const TCHAR* Name, ENotifyRegistrationType NotifyRegistrationType, ENotifyRegistrationPhase NotifyRegistrationPhase, UObject *(*InRegister)() = nullptr, bool InbDynamic = false, UObject* FinishedObject = nullptr);
 void NotifyScriptVersePackage(Verse::VPackage* Package);
-COREUOBJECT_API void NotifyCompiledVersePackage(Verse::VPackage* Package);
 COREUOBJECT_API void NotifyRegistrationComplete();

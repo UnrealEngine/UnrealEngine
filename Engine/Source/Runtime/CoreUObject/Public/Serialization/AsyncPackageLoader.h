@@ -234,9 +234,6 @@ public:
 	/// Called for built in packages (currently only VVMIntrinsics.cpp) to allow them to be imported.
 	virtual void NotifyScriptVersePackage(Verse::VPackage* Package) {}
 
-	/// Called for packages that are compiled from source but which should be importable by cooked packages.
-	virtual void NotifyCompiledVersePackage(Verse::VPackage* Package) {}
-
 	virtual void NotifyRegistrationComplete() = 0;
 
 	virtual ELoaderType GetLoaderType() const = 0;
