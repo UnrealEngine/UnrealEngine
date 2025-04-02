@@ -75,8 +75,16 @@ void FChaosClothAssetSimulationStretchConfigNode::AddProperties(FPropertyHelper&
 			 }, { FName(TEXT("XPBDEdgeSpringDamping")),
 				FName(TEXT("XPBDAnisoStretchDamping")) });
 
-			PropertyHelper.SetPropertyWeighted(FName(TEXT("XPBDAnisoSpringWarpScale")), StretchWarpScale, { FName(TEXT("XPBDAnisoStretchWarpScale")) });
-			PropertyHelper.SetPropertyWeighted(FName(TEXT("XPBDAnisoSpringWeftScale")), StretchWeftScale, { FName(TEXT("XPBDAnisoStretchWeftScale")) });
+			PropertyHelper.SetPropertyWeighted(FName(TEXT("XPBDAnisoSpringWarpScale")), StretchWarpScale, 
+				{ 
+					FName(TEXT("XPBDAnisoStretchWarpScale")),
+					FName(TEXT("EdgeSpringWarpScale"))
+				});
+			PropertyHelper.SetPropertyWeighted(FName(TEXT("XPBDAnisoSpringWeftScale")), StretchWeftScale, 
+				{ 
+					FName(TEXT("XPBDAnisoStretchWeftScale")),
+					FName(TEXT("EdgeSpringWeftScale"))
+				});
 		}
 		else
 		{
@@ -102,11 +110,31 @@ void FChaosClothAssetSimulationStretchConfigNode::AddProperties(FPropertyHelper&
 			FName(TEXT("XPBDEdgeSpringStiffness")), 
 			FName(TEXT("XPBDAnisoStretchStiffnessWarp")),
 			FName(TEXT("XPBDAnisoSpringStiffnessWarp"))});
+
+		if (bEnableStretchWarpAndWeftScale)
+		{
+			PropertyHelper.SetPropertyWeighted(FName(TEXT("EdgeSpringWarpScale")), StretchWarpScale,
+				{
+					FName(TEXT("XPBDAnisoStretchWarpScale")),
+					FName(TEXT("XPBDAnisoSpringWarpScale"))
+				});
+			PropertyHelper.SetPropertyWeighted(FName(TEXT("EdgeSpringWeftScale")), StretchWeftScale,
+				{
+					FName(TEXT("XPBDAnisoStretchWeftScale")),
+					FName(TEXT("XPBDAnisoSpringWeftScale"))
+				});
+		}
 		
 		if(bAddAreaConstraint)
 		{
 			PropertyHelper.SetPropertyWeighted(FName(TEXT("AreaSpringStiffness")), AreaStiffness,{
 				FName(TEXT("XPBDAreaSpringStiffness"))});
+
+			if (bEnableStretchWarpAndWeftScale)
+			{
+				PropertyHelper.SetPropertyWeighted(FName(TEXT("AreaSpringWarpScale")), StretchWarpScale);
+				PropertyHelper.SetPropertyWeighted(FName(TEXT("AreaSpringWeftScale")), StretchWeftScale);
+			}
 		}
 	}
 }

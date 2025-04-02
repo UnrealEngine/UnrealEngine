@@ -6,13 +6,17 @@
 #include "Chaos/PBDAxialSpringConstraintsBase.h"
 #include "Chaos/CollectionPropertyFacade.h"
 
+namespace Chaos
+{
+	class FTriangleMesh;
+}
+
 namespace Chaos::Softs
 {
 
 class FPBDAxialSpringConstraints : public FPBDAxialSpringConstraintsBase
 {
 	typedef FPBDAxialSpringConstraintsBase Base;
-	using Base::Barys;
 
 public:
 	FPBDAxialSpringConstraints(
@@ -20,7 +24,8 @@ public:
 		const TArray<TVec3<int32>>& InConstraints,
 		const TConstArrayView<FRealSingle>& StiffnessMultipliers,
 		const FSolverVec2& InStiffness,
-		bool bTrimKinematicConstraints)
+		bool bTrimKinematicConstraints,
+		bool bInitColor = true)
 		: Base(
 			Particles,
 			InConstraints,
@@ -28,7 +33,10 @@ public:
 			InStiffness,
 			bTrimKinematicConstraints)
 	{
-		InitColor(Particles);
+		if (bInitColor)
+		{
+			InitColor(Particles);
+		}
 	}
 
 	FPBDAxialSpringConstraints(
@@ -38,7 +46,8 @@ public:
 		const TArray<TVec3<int32>>& InConstraints,
 		const TConstArrayView<FRealSingle>& StiffnessMultipliers,
 		const FSolverVec2& InStiffness,
-		bool bTrimKinematicConstraints)
+		bool bTrimKinematicConstraints,
+		bool bInitColor = true)
 		: Base(
 			Particles,
 			InParticleOffset,
@@ -48,7 +57,10 @@ public:
 			InStiffness,
 			bTrimKinematicConstraints)
 	{
-		InitColor(Particles);
+		if (bInitColor)
+		{
+			InitColor(Particles);
+		}
 	}
 
 	virtual ~FPBDAxialSpringConstraints() override {}
@@ -58,13 +70,15 @@ public:
 
 protected:
 	using Base::Constraints;
+	using Base::Barys;
 	using Base::Stiffness;
 	using Base::ParticleOffset;
 	using Base::ParticleCount;
 
-private:
 	template<typename SolverParticlesOrRange>
-	CHAOS_API void InitColor(const SolverParticlesOrRange& InParticles);
+	CHAOS_API TArray<int32> InitColor(const SolverParticlesOrRange& InParticles);
+
+private:
 	template<typename SolverParticlesOrRange>
 	void ApplyHelper(SolverParticlesOrRange& InParticles, const FSolverReal Dt, const int32 ConstraintIndex, const FSolverReal ExpStiffnessValue) const;
 
@@ -91,7 +105,11 @@ public:
 			WeightMaps.FindRef(GetAreaSpringStiffnessString(PropertyCollection, AreaSpringStiffnessName.ToString())),
 			FSolverVec2(GetWeightedFloatAreaSpringStiffness(PropertyCollection, 1.f)),
 			bTrimKinematicConstraints)
+		, WarpScale(FSolverVec2(1.f))
+		, WeftScale(FSolverVec2(1.f))
 		, AreaSpringStiffnessIndex(PropertyCollection)
+		, AreaSpringWarpScaleIndex(ForceInit)
+		, AreaSpringWeftScaleIndex(ForceInit)
 	{}
 
 	FPBDAreaSpringConstraints(
@@ -110,8 +128,21 @@ public:
 			WeightMaps.FindRef(GetAreaSpringStiffnessString(PropertyCollection, AreaSpringStiffnessName.ToString())),
 			FSolverVec2(GetWeightedFloatAreaSpringStiffness(PropertyCollection, 1.f)),
 			bTrimKinematicConstraints)
+		, WarpScale(FSolverVec2(1.f))
+		, WeftScale(FSolverVec2(1.f))
 		, AreaSpringStiffnessIndex(PropertyCollection)
+		, AreaSpringWarpScaleIndex(ForceInit)
+		, AreaSpringWeftScaleIndex(ForceInit)
 	{}
+
+	/** This version of the constructor supports Warp and Weft Scale */
+	CHAOS_API FPBDAreaSpringConstraints(
+		const FSolverParticlesRange & Particles,
+		const FTriangleMesh& TriangleMesh,
+		const TArray<TVec3<FVec2f>>&FaceVertexPatternPositions,
+		const TMap<FString, TConstArrayView<FRealSingle>>&WeightMaps,
+		const FCollectionPropertyConstFacade & PropertyCollection,
+		bool bTrimKinematicConstraints = false);
 
 	virtual ~FPBDAreaSpringConstraints() override = default;
 
@@ -119,13 +150,28 @@ public:
 		const FCollectionPropertyConstFacade& PropertyCollection,
 		const TMap<FString, TConstArrayView<FRealSingle>>& WeightMaps);
 
+	CHAOS_API void ApplyProperties(const FSolverReal Dt, const int32 NumIterations);
+
 private:
+
+	void InitFromPatternData(const TArray<TVec3<FVec2f>>& FaceVertexPatternPositions, const FTriangleMesh& TriangleMesh);
+	void UpdateDists();
+
 	using FPBDAxialSpringConstraints::Constraints;
+	using FPBDAxialSpringConstraints::Barys;
 	using FPBDAxialSpringConstraints::Stiffness;
 	using FPBDAxialSpringConstraints::ParticleOffset;
 	using FPBDAxialSpringConstraints::ParticleCount;
 
+	bool bWarpWeftScaleEnabled = false;
+	FPBDWeightMap WarpScale;
+	FPBDWeightMap WeftScale;
+	TArray<FSolverReal> BaseDists; // Without Warp/Weft Scale applied
+	TArray<FSolverVec2> WarpWeftScaleBaseMultipliers;
+
 	UE_CHAOS_DECLARE_PROPERTYCOLLECTION_NAME(AreaSpringStiffness, float);
+	UE_CHAOS_DECLARE_PROPERTYCOLLECTION_NAME(AreaSpringWarpScale, float);
+	UE_CHAOS_DECLARE_PROPERTYCOLLECTION_NAME(AreaSpringWeftScale, float);
 };
 
 }  // End namespace Chaos::Softs

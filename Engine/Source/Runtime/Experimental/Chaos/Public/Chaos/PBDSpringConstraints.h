@@ -4,6 +4,11 @@
 #include "Chaos/PBDSpringConstraintsBase.h"
 #include "Chaos/CollectionPropertyFacade.h"
 
+namespace Chaos
+{
+	class FTriangleMesh;
+}
+
 namespace Chaos::Softs
 {
 
@@ -17,6 +22,7 @@ public:
 		const TConstArrayView<FRealSingle>& StiffnessMultipliers,
 		const FSolverVec2& InStiffness,
 		bool bTrimKinematicConstraints = false,
+		bool bInitColor = true,
 		typename TEnableIf<Valence >= 2 && Valence <= 4>::Type* = nullptr)
 		: Base(
 			Particles,
@@ -25,7 +31,10 @@ public:
 			InStiffness,
 			bTrimKinematicConstraints)
 	{
-		InitColor(Particles);
+		if (bInitColor)
+		{
+			InitColor(Particles);
+		}
 	}
 
 	template<int32 Valence>
@@ -37,6 +46,7 @@ public:
 		const TConstArrayView<FRealSingle>& StiffnessMultipliers,
 		const FSolverVec2& InStiffness,
 		bool bTrimKinematicConstraints = false,
+		bool bInitColor = true,
 		typename TEnableIf<Valence >= 2 && Valence <= 4>::Type* = nullptr)
 		: Base(
 			Particles,
@@ -47,7 +57,10 @@ public:
 			InStiffness,
 			bTrimKinematicConstraints)
 	{
-		InitColor(Particles);
+		if (bInitColor)
+		{
+			InitColor(Particles);
+		}
 	}
 
 	virtual ~FPBDSpringConstraints() override {}
@@ -58,6 +71,12 @@ public:
 	const TArray<int32>& GetConstraintsPerColorStartIndex() const { return ConstraintsPerColorStartIndex; }
 
 protected:
+
+	/* Returns OrigToReorderedVertices */
+	template<typename SolverParticlesOrRange>
+	CHAOS_API TArray<int32> InitColor(const SolverParticlesOrRange& InParticles);
+
+
 	typedef FPBDSpringConstraintsBase Base;
 	using Base::Constraints;
 	using Base::Stiffness;
@@ -65,8 +84,6 @@ protected:
 	using Base::ParticleCount;
 
 private:
-	template<typename SolverParticlesOrRange>
-	CHAOS_API void InitColor(const SolverParticlesOrRange& InParticles);
 	template<typename SolverParticlesOrRange>
 	void ApplyHelper(SolverParticlesOrRange& Particles, const FSolverReal Dt, const int32 ConstraintIndex, const FSolverReal ExpStiffnessValue) const;
 
@@ -93,9 +110,15 @@ public:
 			InConstraints,
 			WeightMaps.FindRef(GetEdgeSpringStiffnessString(PropertyCollection, EdgeSpringStiffnessName.ToString())),
 			FSolverVec2(GetWeightedFloatEdgeSpringStiffness(PropertyCollection, 1.f)),
-			bTrimKinematicConstraints)
+			bTrimKinematicConstraints
+		)
+		, WarpScale(FSolverVec2(1.f))
+		, WeftScale(FSolverVec2(1.f))
 		, EdgeSpringStiffnessIndex(PropertyCollection)
-	{}
+		, EdgeSpringWarpScaleIndex(ForceInit)
+		, EdgeSpringWeftScaleIndex(ForceInit)
+	{
+	}
 
 	FPBDEdgeSpringConstraints(
 		const FSolverParticles& Particles,
@@ -113,8 +136,22 @@ public:
 			WeightMaps.FindRef(GetEdgeSpringStiffnessString(PropertyCollection, EdgeSpringStiffnessName.ToString())),
 			FSolverVec2(GetWeightedFloatEdgeSpringStiffness(PropertyCollection, 1.f)),
 			bTrimKinematicConstraints)
+		, WarpScale(FSolverVec2(1.f))
+		, WeftScale(FSolverVec2(1.f))
 		, EdgeSpringStiffnessIndex(PropertyCollection)
-	{}
+		, EdgeSpringWarpScaleIndex(ForceInit)
+		, EdgeSpringWeftScaleIndex(ForceInit)
+	{
+	}
+
+	/** This version of the constructor supports Warp and Weft Scale */
+	CHAOS_API FPBDEdgeSpringConstraints(
+		const FSolverParticlesRange& Particles,
+		const FTriangleMesh& TriangleMesh,
+		const TArray<TVec3<FVec2f>>& FaceVertexPatternPositions,
+		const TMap<FString, TConstArrayView<FRealSingle>>& WeightMaps,
+		const FCollectionPropertyConstFacade& PropertyCollection,
+		bool bTrimKinematicConstraints = false);
 
 	virtual ~FPBDEdgeSpringConstraints() override = default;
 
@@ -122,10 +159,24 @@ public:
 		const FCollectionPropertyConstFacade& PropertyCollection,
 		const TMap<FString, TConstArrayView<FRealSingle>>& WeightMaps);
 
+	CHAOS_API void ApplyProperties(const FSolverReal Dt, const int32 NumIterations);
+
 private:
+
+	void InitFromPatternData(const TArray<TVec3<FVec2f>>& FaceVertexPatternPositions, const FTriangleMesh& TriangleMesh);
+	void UpdateDists();
+
 	using FPBDSpringConstraints::ParticleCount;
 
+	bool bWarpWeftScaleEnabled = false;
+	FPBDWeightMap WarpScale;
+	FPBDWeightMap WeftScale;
+	TArray<FSolverReal> BaseDists; // Without Warp/Weft Scale applied
+	TArray<FSolverVec2> WarpWeftScaleBaseMultipliers;
+
 	UE_CHAOS_DECLARE_PROPERTYCOLLECTION_NAME(EdgeSpringStiffness, float);
+	UE_CHAOS_DECLARE_PROPERTYCOLLECTION_NAME(EdgeSpringWarpScale, float);
+	UE_CHAOS_DECLARE_PROPERTYCOLLECTION_NAME(EdgeSpringWeftScale, float);
 };
 
 class FPBDBendingSpringConstraints final : public FPBDSpringConstraints
@@ -149,7 +200,9 @@ public:
 			FSolverVec2(GetWeightedFloatBendingSpringStiffness(PropertyCollection, 1.f)),
 			bTrimKinematicConstraints)
 		, BendingSpringStiffnessIndex(PropertyCollection)
-	{}
+	{
+		InitColor(Particles);
+	}
 
 	FPBDBendingSpringConstraints(
 		const FSolverParticles& Particles,
@@ -168,7 +221,9 @@ public:
 			FSolverVec2(GetWeightedFloatBendingSpringStiffness(PropertyCollection, 1.f)),
 			bTrimKinematicConstraints)
 		, BendingSpringStiffnessIndex(PropertyCollection)
-	{}
+	{
+		InitColor(Particles);
+	}
 
 	virtual ~FPBDBendingSpringConstraints() override = default;
 

@@ -2,6 +2,7 @@
 #include "Chaos/PBDAxialSpringConstraints.h"
 #include "Chaos/GraphColoring.h"
 #include "Chaos/Framework/Parallel.h"
+#include "Chaos/TriangleMesh.h"
 #include "ChaosStats.h"
 #if INTEL_ISPC
 #include "PBDAxialSpringConstraints.ispc.generated.h"
@@ -26,8 +27,10 @@ int32 Chaos_AxialSpring_ParallelConstraintCount = 100;
 FAutoConsoleVariableRef CVarChaosAxialSpringParallelConstraintCount(TEXT("p.Chaos.AxialSpring.ParallelConstraintCount"), Chaos_AxialSpring_ParallelConstraintCount, TEXT("If we have more constraints than this, use parallel-for in Apply."));
 
 template<typename SolverParticlesOrRange>
-void FPBDAxialSpringConstraints::InitColor(const SolverParticlesOrRange& InParticles)
+TArray<int32> FPBDAxialSpringConstraints::InitColor(const SolverParticlesOrRange& InParticles)
 {
+	TArray<int32> OrigToReorderedIndices; // used to reorder stiffness indices
+
 	// In dev builds we always color so we can tune the system without restarting. See Apply()
 #if UE_BUILD_SHIPPING || UE_BUILD_TEST
 	if (Constraints.Num() > Chaos_AxialSpring_ParallelConstraintCount)
@@ -39,7 +42,6 @@ void FPBDAxialSpringConstraints::InitColor(const SolverParticlesOrRange& InParti
 		TArray<TVec3<int32>> ReorderedConstraints;
 		TArray<FSolverReal> ReorderedBarys;
 		TArray<FSolverReal> ReorderedDists;
-		TArray<int32> OrigToReorderedIndices; // used to reorder stiffness indices
 		ReorderedConstraints.SetNumUninitialized(Constraints.Num());
 		ReorderedBarys.SetNumUninitialized(Constraints.Num());
 		ReorderedDists.SetNumUninitialized(Constraints.Num());
@@ -68,9 +70,10 @@ void FPBDAxialSpringConstraints::InitColor(const SolverParticlesOrRange& InParti
 		Dists = MoveTemp(ReorderedDists);
 		Stiffness.ReorderIndices(OrigToReorderedIndices);
 	}
+	return OrigToReorderedIndices;
 }
-template CHAOS_API void FPBDAxialSpringConstraints::InitColor(const FSolverParticles& InParticles);
-template CHAOS_API void FPBDAxialSpringConstraints::InitColor(const FSolverParticlesRange& InParticles);
+template CHAOS_API TArray<int32> FPBDAxialSpringConstraints::InitColor(const FSolverParticles& InParticles);
+template CHAOS_API TArray<int32> FPBDAxialSpringConstraints::InitColor(const FSolverParticlesRange& InParticles);
 
 template<typename SolverParticlesOrRange>
 void FPBDAxialSpringConstraints::ApplyHelper(SolverParticlesOrRange& Particles, const FSolverReal Dt, const int32 ConstraintIndex, const FSolverReal ExpStiffnessValue) const
@@ -199,6 +202,115 @@ void FPBDAxialSpringConstraints::Apply(SolverParticlesOrRange& Particles, const 
 template CHAOS_API void FPBDAxialSpringConstraints::Apply(FSolverParticles& Particles, const FSolverReal Dt) const;
 template CHAOS_API void FPBDAxialSpringConstraints::Apply(FSolverParticlesRange& Particles, const FSolverReal Dt) const;
 
+FPBDAreaSpringConstraints::FPBDAreaSpringConstraints(
+	const FSolverParticlesRange& Particles,
+	const FTriangleMesh& TriangleMesh,
+	const TArray<TVec3<FVec2f>>& FaceVertexPatternPositions,
+	const TMap<FString, TConstArrayView<FRealSingle>>& WeightMaps,
+	const FCollectionPropertyConstFacade& PropertyCollection,
+	bool bTrimKinematicConstraints)
+	: FPBDAxialSpringConstraints(
+		Particles,
+		TriangleMesh.GetElements(),
+		WeightMaps.FindRef(GetAreaSpringStiffnessString(PropertyCollection, AreaSpringStiffnessName.ToString())),
+		FSolverVec2(GetWeightedFloatAreaSpringStiffness(PropertyCollection, 1.f)),
+		bTrimKinematicConstraints,
+		false /*bInitColor*/
+	)
+	, WarpScale(FSolverVec2(GetWeightedFloatAreaSpringWarpScale(PropertyCollection, 1.f)),
+		WeightMaps.FindRef(GetAreaSpringWarpScaleString(PropertyCollection, AreaSpringWarpScaleName.ToString())),
+		TConstArrayView<TVec3<int32>>(Constraints),
+		ParticleOffset,
+		ParticleCount)
+	, WeftScale(FSolverVec2(GetWeightedFloatAreaSpringWeftScale(PropertyCollection, 1.f)),
+		WeightMaps.FindRef(GetAreaSpringWeftScaleString(PropertyCollection, AreaSpringWeftScaleName.ToString())),
+		TConstArrayView<TVec3<int32>>(Constraints),
+		ParticleOffset,
+		ParticleCount)
+	, AreaSpringStiffnessIndex(PropertyCollection)
+	, AreaSpringWarpScaleIndex(PropertyCollection)
+	, AreaSpringWeftScaleIndex(PropertyCollection)
+{
+	if (AreaSpringWarpScaleIndex != INDEX_NONE || AreaSpringWeftScaleIndex != INDEX_NONE)
+	{
+		InitFromPatternData(FaceVertexPatternPositions, TriangleMesh);
+	}
+
+	const TArray<int32> OrigToReorderedIndices = InitColor(Particles);
+	if (bWarpWeftScaleEnabled && OrigToReorderedIndices.Num() == Constraints.Num())
+	{
+		TArray<FSolverReal> ReorderedBaseDists;
+		TArray<FSolverVec2> ReorderedWarpWeftScaleBaseMultipliers;
+		ReorderedBaseDists.SetNumUninitialized(Constraints.Num());
+		ReorderedWarpWeftScaleBaseMultipliers.SetNumUninitialized(Constraints.Num());
+		for (int32 OrigIndex = 0; OrigIndex < Constraints.Num(); ++OrigIndex)
+		{
+			const int32 ReorderedIndex = OrigToReorderedIndices[OrigIndex];
+			ReorderedBaseDists[ReorderedIndex] = BaseDists[OrigIndex];
+			ReorderedWarpWeftScaleBaseMultipliers[ReorderedIndex] = WarpWeftScaleBaseMultipliers[OrigIndex];
+		}
+
+		BaseDists = MoveTemp(ReorderedBaseDists);
+		WarpWeftScaleBaseMultipliers = MoveTemp(ReorderedWarpWeftScaleBaseMultipliers);
+		WarpScale.ReorderIndices(OrigToReorderedIndices);
+		WeftScale.ReorderIndices(OrigToReorderedIndices);
+	}
+}
+
+void FPBDAreaSpringConstraints::InitFromPatternData(const TArray<TVec3<FVec2f>>& FaceVertexPatternPositions, const FTriangleMesh& TriangleMesh)
+{
+	BaseDists = Dists; // Use Dists calculated by base class using 3D positions
+
+	WarpWeftScaleBaseMultipliers.SetNumUninitialized(Constraints.Num());
+
+	TConstArrayView<TArray<int32>> PointToTriangleMap = TriangleMesh.GetPointToTriangleMap();
+	auto SortedElement = [](const TVec3<int32>& Element)
+		{
+			return TVec3<int32>(Element.Min(), Element.Mid(), Element.Max());
+		};
+	const TArray<TVec3<int32>>& Elements = TriangleMesh.GetElements();
+
+	for (int32 ConstraintIdx = 0; ConstraintIdx < Constraints.Num(); ++ConstraintIdx)
+	{
+		const TVec3<int32>& Constraint = Constraints[ConstraintIdx];
+		// Find corresponding triangle in original mesh (constraints get reordered by Base class init)
+		const TArray<int32>& PossibleTriangles = PointToTriangleMap[Constraint[0]];
+		const TVec3<int32> SortedConstraint = SortedElement(Constraint);
+		int32 TriangleIndex = INDEX_NONE;
+		for (const int32 Triangle : PossibleTriangles)
+		{
+			if (SortedConstraint == SortedElement(Elements[Triangle]))
+			{
+				TriangleIndex = Triangle;
+				break;
+			}
+		}
+		check(TriangleIndex != INDEX_NONE);
+
+		const TVec3<int32>& Element = Elements[TriangleIndex];
+		auto MatchIndex = [&Constraint, &Element](const int32 ConstraintAxis)
+			{
+				check(Element[0] == Constraint[ConstraintAxis] || Element[1] == Constraint[ConstraintAxis] || Element[2] == Constraint[ConstraintAxis]);
+				return Element[0] == Constraint[ConstraintAxis] ? 0 : Element[1] == Constraint[ConstraintAxis] ? 1 : 2;
+			};
+		const int32 FaceIndex1 = MatchIndex(0);
+		const int32 FaceIndex2 = MatchIndex(1);
+		const int32 FaceIndex3 = MatchIndex(2);
+
+		const FVec2f& UV1 = FaceVertexPatternPositions[TriangleIndex][FaceIndex1];
+		const FVec2f& UV2 = FaceVertexPatternPositions[TriangleIndex][FaceIndex2];
+		const FVec2f& UV3 = FaceVertexPatternPositions[TriangleIndex][FaceIndex3];
+
+		const FVec2f UV = (UV2 - UV3) * Barys[ConstraintIdx] + UV3;
+		const FSolverVec2 UVDiff = UV - UV1;
+		const FSolverVec2 UVDiffAbs = UVDiff.GetAbs();
+		const FSolverReal UVLength = UVDiffAbs.Length();
+		WarpWeftScaleBaseMultipliers[ConstraintIdx] = UVLength > UE_SMALL_NUMBER ? UVDiffAbs / UVLength : FSolverVec2(UE_INV_SQRT_2, UE_INV_SQRT_2); // Default to equally scaling warp and weft directions if zero length
+	}
+
+	bWarpWeftScaleEnabled = true;
+}
+
 void FPBDAreaSpringConstraints::SetProperties(
 	const FCollectionPropertyConstFacade& PropertyCollection,
 	const TMap<FString, TConstArrayView<FRealSingle>>& WeightMaps)
@@ -219,6 +331,81 @@ void FPBDAreaSpringConstraints::SetProperties(
 		else
 		{
 			Stiffness.SetWeightedValue(WeightedValue);
+		}
+	}
+	if (bWarpWeftScaleEnabled)
+	{
+		if (IsAreaSpringWarpScaleMutable(PropertyCollection))
+		{
+			const FSolverVec2 WeightedValue(GetWeightedFloatAreaSpringWarpScale(PropertyCollection));
+			if (IsAreaSpringWarpScaleStringDirty(PropertyCollection))
+			{
+				const FString& WeightMapName = GetAreaSpringWarpScaleString(PropertyCollection);
+				WarpScale = FPBDWeightMap(
+					WeightedValue,
+					WeightMaps.FindRef(WeightMapName),
+					TConstArrayView<TVec3<int32>>(Constraints),
+					ParticleOffset,
+					ParticleCount);
+			}
+			else
+			{
+				WarpScale.SetWeightedValue(WeightedValue);
+			}
+		}
+		if (IsAreaSpringWeftScaleMutable(PropertyCollection))
+		{
+			const FSolverVec2 WeightedValue(GetWeightedFloatAreaSpringWeftScale(PropertyCollection));
+			if (IsAreaSpringWeftScaleStringDirty(PropertyCollection))
+			{
+				const FString& WeightMapName = GetAreaSpringWeftScaleString(PropertyCollection);
+				WeftScale = FPBDWeightMap(
+					WeightedValue,
+					WeightMaps.FindRef(WeightMapName),
+					TConstArrayView<TVec3<int32>>(Constraints),
+					ParticleOffset,
+					ParticleCount);
+			}
+			else
+			{
+				WeftScale.SetWeightedValue(WeightedValue);
+			}
+		}
+	}
+}
+
+void FPBDAreaSpringConstraints::ApplyProperties(const FSolverReal Dt, const int32 NumIterations)
+{
+	FPBDAxialSpringConstraints::ApplyProperties(Dt, NumIterations);
+
+	if (bWarpWeftScaleEnabled)
+	{
+		bool bWarpScaleChanged = false;
+		WarpScale.ApplyValues(&bWarpScaleChanged);
+		bool bWeftScaleChanged = false;
+		WeftScale.ApplyValues(&bWeftScaleChanged);
+		if (bWarpScaleChanged || bWeftScaleChanged)
+		{
+			// Need to update distances
+			UpdateDists();
+		}
+	}
+}
+
+void FPBDAreaSpringConstraints::UpdateDists()
+{
+	if (bWarpWeftScaleEnabled)
+	{
+		const bool WarpScaleHasWeightMap = WarpScale.HasWeightMap();
+		const bool WeftScaleHasWeightMap = WeftScale.HasWeightMap();
+		const FSolverReal WarpScaleNoMap = (FSolverReal)WarpScale;
+		const FSolverReal WeftScaleNoMap = (FSolverReal)WeftScale;
+		for (int32 ConstraintIndex = 0; ConstraintIndex < BaseDists.Num(); ++ConstraintIndex)
+		{
+			const FSolverReal WarpScaleValue = WarpScaleHasWeightMap ? WarpScale[ConstraintIndex] : WarpScaleNoMap;
+			const FSolverReal WeftScaleValue = WeftScaleHasWeightMap ? WeftScale[ConstraintIndex] : WeftScaleNoMap;
+
+			Dists[ConstraintIndex] = BaseDists[ConstraintIndex] * FMath::Sqrt(FMath::Square(WeftScaleValue * WarpWeftScaleBaseMultipliers[ConstraintIndex][0]) + FMath::Square(WarpScaleValue * WarpWeftScaleBaseMultipliers[ConstraintIndex][1]));
 		}
 	}
 }

@@ -91,11 +91,15 @@ namespace UE::Chaos::ClothAsset::Private
 	{
 		TEXT("XPBDAnisoStretchWarpScale"),
 		TEXT("XPBDAnisoSpringWarpScale"),
+		TEXT("EdgeSpringWarpScale"),
+		TEXT("AreaSpringWarpScale"),
 	};
 	static const TArray<FString> StretchWeftScaleAliases =
 	{
 		TEXT("XPBDAnisoStretchWeftScale"),
 		TEXT("XPBDAnisoSpringWeftScale"),
+		TEXT("EdgeSpringWeftScale"),
+		TEXT("AreaSpringWeftScale"),
 	};
 	static const TArray<FString> AreaStiffnessAliases =
 	{

@@ -799,7 +799,7 @@ void FClothConstraints::AddRules(
 	CreateBendingConstraints(ConfigProperties, WeightMaps, TriangleMesh, PatternData);
 
 	// Area constraints
-	CreateAreaConstraints(ConfigProperties, WeightMaps, TriangleMesh);
+	CreateAreaConstraints(ConfigProperties, WeightMaps, TriangleMesh, PatternData);
 
 	// Long range constraints
 	CreateLongRangeConstraints(ConfigProperties, WeightMaps, Tethers, MeshScale);
@@ -980,12 +980,26 @@ void FClothConstraints::CreateStretchConstraints(
 	{
 		if (Evolution)
 		{
-			EdgeConstraints = MakeShared<Softs::FPBDEdgeSpringConstraints>(
-				Evolution->GetSoftBodyParticles(ParticleRangeId),
-				TriangleMesh.GetSurfaceElements(),
-				WeightMaps,
-				ConfigProperties,
-				/*bTrimKinematicConstraints =*/ true);
+			if (PatternData && PatternData->PatternPositions.Num())
+			{
+				EdgeConstraints = MakeShared<Softs::FPBDEdgeSpringConstraints>(
+					Evolution->GetSoftBodyParticles(ParticleRangeId),
+					TriangleMesh,
+					PatternData->WeldedFaceVertexPatternPositions,
+					WeightMaps,
+					ConfigProperties,
+					/*bTrimKinematicConstraints =*/ true);
+
+			}
+			else
+			{
+				EdgeConstraints = MakeShared<Softs::FPBDEdgeSpringConstraints>(
+					Evolution->GetSoftBodyParticles(ParticleRangeId),
+					TriangleMesh.GetSurfaceElements(),
+					WeightMaps,
+					ConfigProperties,
+					/*bTrimKinematicConstraints =*/ true);
+			}
 		}
 		else
 		{
@@ -1174,7 +1188,8 @@ void FClothConstraints::CreateBendingConstraints(
 void FClothConstraints::CreateAreaConstraints(
 	const Softs::FCollectionPropertyConstFacade& ConfigProperties,
 	const TMap<FString, TConstArrayView<FRealSingle>>& WeightMaps,
-	const FTriangleMesh& TriangleMesh)
+	const FTriangleMesh& TriangleMesh,
+	const FClothingPatternData* PatternData)
 {
 	if (Softs::FXPBDAreaSpringConstraints::IsEnabled(ConfigProperties))
 	{
@@ -1206,12 +1221,26 @@ void FClothConstraints::CreateAreaConstraints(
 	{
 		if (Evolution)
 		{
-			AreaConstraints = MakeShared<Softs::FPBDAreaSpringConstraints>(
-				Evolution->GetSoftBodyParticles(ParticleRangeId),
-				TriangleMesh.GetSurfaceElements(),
-				WeightMaps,
-				ConfigProperties,
-				/*bTrimKinematicConstraints =*/ true);
+			if (PatternData && PatternData->PatternPositions.Num())
+			{
+				AreaConstraints = MakeShared<Softs::FPBDAreaSpringConstraints>(
+					Evolution->GetSoftBodyParticles(ParticleRangeId),
+					TriangleMesh,
+					PatternData->WeldedFaceVertexPatternPositions,
+					WeightMaps,
+					ConfigProperties,
+					/*bTrimKinematicConstraints =*/ true);
+
+			}
+			else
+			{
+				AreaConstraints = MakeShared<Softs::FPBDAreaSpringConstraints>(
+					Evolution->GetSoftBodyParticles(ParticleRangeId),
+					TriangleMesh.GetSurfaceElements(),
+					WeightMaps,
+					ConfigProperties,
+					/*bTrimKinematicConstraints =*/ true);
+			}
 		}
 		else
 		{
