@@ -167,15 +167,6 @@ bool UPoseSearchDatabaseAnimMontageReflection::ApplyChanges()
 
 bool UPoseSearchDatabaseMultiAnimAssetReflection::ApplyChanges()
 {
-	// @todo: add support for InteractionAsset contatining blend spaces
-	FVector BlendParameters = FVector::ZeroVector;
-	const float PlayLength = MultiAnimAsset.GetPlayLength(BlendParameters);
-	const FFloatInterval ClampedSamplingRange(FMath::Clamp(MultiAnimAsset.SamplingRange.Min, 0.0f, PlayLength), FMath::Clamp(MultiAnimAsset.SamplingRange.Max, 0.0f, PlayLength));
-	if (ClampedSamplingRange != MultiAnimAsset.SamplingRange)
-	{
-		MultiAnimAsset.SamplingRange = ClampedSamplingRange;
-	}
-
 	if (const TSharedPtr<UE::PoseSearch::FDatabaseAssetTreeNode> AssetTreeNode = WeakAssetTreeNode.Pin())
 	{
 		if (const TSharedPtr<UE::PoseSearch::FDatabaseViewModel> ViewModel = AssetTreeNode->EditorViewModel.Pin())

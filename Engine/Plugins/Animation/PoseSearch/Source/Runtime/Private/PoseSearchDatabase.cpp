@@ -796,7 +796,7 @@ TConstArrayView<int32> UPoseSearchDatabase::GetAssetIndexesForSourceAsset(const 
 	{
 #if DO_CHECK
 		// validating the consistency of IndexesForSourceAsset retrieved from SourceAsset
-		const UE::PoseSearch::FSearchIndex& SearchIndex = GetSearchIndex();
+		const FSearchIndex& SearchIndex = GetSearchIndex();
 		for (int32 AssetIndex : *IndexesForSourceAsset)
 		{
 			const FSearchIndexAsset& SearchIndexAsset = SearchIndex.Assets[AssetIndex];
@@ -868,9 +868,49 @@ const UE::PoseSearch::FSearchIndex& UPoseSearchDatabase::GetSearchIndex() const
 	return SearchIndexPrivate;
 }
 
-int32 UPoseSearchDatabase::GetPoseIndexFromTime(float Time, const UE::PoseSearch::FSearchIndexAsset& SearchIndexAsset) const
+int32 UPoseSearchDatabase::GetPoseIndexFromTime(float RealTimeInSeconds, const UE::PoseSearch::FSearchIndexAsset& SearchIndexAsset) const
 {
-	return SearchIndexAsset.GetPoseIndexFromTime(Time, Schema->SampleRate);
+	return SearchIndexAsset.GetPoseIndexFromTime(RealTimeInSeconds, Schema->SampleRate);
+}
+
+int32 UPoseSearchDatabase::GetPoseIndex(const UObject* AnimationAsset, float AnimationAssetTime, bool bMirrored, const FVector& BlendParameters) const
+{
+	using namespace UE::PoseSearch;
+
+	int32 PoseIdx = INDEX_NONE;
+
+	if (AnimationAsset)
+	{
+		float MinSquaredLength = UE_MAX_FLT;
+		const float SampleRate = Schema->SampleRate;
+		const TConstArrayView<int32> AssetIndexesForSourceAsset = GetAssetIndexesForSourceAsset(AnimationAsset);
+
+		const FSearchIndex& SearchIndex = GetSearchIndex();
+		for (int32 AssetIndex : AssetIndexesForSourceAsset)
+		{
+			const FSearchIndexAsset& SearchIndexAsset = SearchIndex.Assets[AssetIndex];
+			if (SearchIndexAsset.IsMirrored() == bMirrored)
+			{
+				const float BlendParametersSquaredLength = (BlendParameters - SearchIndexAsset.GetBlendParameters()).SquaredLength();
+
+				// using <= so we don't have to check for PoseIdx == INDEX_NONE, since any float will be smaller or equal than UE_MAX_FLT
+				if (BlendParametersSquaredLength <= MinSquaredLength)
+				{
+					MinSquaredLength = BlendParametersSquaredLength;
+
+					const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAssetBase = GetDatabaseAnimationAsset<FPoseSearchDatabaseAnimationAssetBase>(SearchIndexAsset);
+
+					check(DatabaseAnimationAssetBase);
+					check(DatabaseAnimationAssetBase->GetAnimationAsset() == AnimationAsset);
+
+					const float RealAssetTime = AnimationAssetTime * SearchIndexAsset.GetToRealTimeFactor();
+					PoseIdx = SearchIndexAsset.GetPoseIndexFromTime(RealAssetTime, SampleRate);
+				}
+			}
+		}
+	}
+
+	return PoseIdx;
 }
 
 void UPoseSearchDatabase::AddAnimationAsset(FInstancedStruct AnimationAsset)
@@ -1626,6 +1666,7 @@ UE::PoseSearch::FSearchResult UPoseSearchDatabase::SearchContinuingPose(UE::Pose
 	}
 #endif // WITH_EDITOR && ENABLE_ANIM_DEBUG && UE_POSE_SEARCH_TRACE_ENABLED
 
+	check(Result.DebugValidate());
 	return Result;
 }
 
@@ -1898,6 +1939,7 @@ UE::PoseSearch::FSearchResult UPoseSearchDatabase::SearchPCAKDTree(UE::PoseSearc
 		Result.Database = this;
 	}
 
+	check(Result.DebugValidate());
 	return Result;
 }
 
@@ -2001,6 +2043,7 @@ UE::PoseSearch::FSearchResult UPoseSearchDatabase::SearchVPTree(UE::PoseSearch::
 		Result.Database = this;
 	}
 
+	check(Result.DebugValidate());
 	return Result;
 }
 
@@ -2167,6 +2210,7 @@ UE::PoseSearch::FSearchResult UPoseSearchDatabase::SearchBruteForce(UE::PoseSear
 		Result.Database = this;
 	}
 
+	check(Result.DebugValidate());
 	return Result;
 }
 

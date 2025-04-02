@@ -97,7 +97,7 @@ struct FSearchIndexAsset
 		int32 InFirstPoseIdx,
 		int32 InFirstSampleIdx,
 		int32 InLastSampleIdx,
-		float InToRealTimeFactor /*= 1.f*/)
+		float InToRealTimeFactor = 1.f)
 		: SourceAssetIdx(InSourceAssetIdx)
 		, bMirrored(bInMirrored)
 		, bLooping(bInLooping)
@@ -123,8 +123,8 @@ struct FSearchIndexAsset
 		const FFloatInterval& InSamplingInterval,
 		int32 SchemaSampleRate,
 		int32 InPermutationIdx,
-		FVector InBlendParameters /*= FVector::Zero()*/,
-		float InToRealTimeFactor /*= 1.f*/)
+		FVector InBlendParameters = FVector::Zero(),
+		float InToRealTimeFactor = 1.f)
 		: FSearchIndexAsset(
 			InSourceAssetIdx,
 			bInMirrored,
@@ -172,13 +172,13 @@ struct FSearchIndexAsset
 	float GetFirstSampleTime(int32 SchemaSampleRate) const { check(SchemaSampleRate > 0); return FirstSampleIdx / float(SchemaSampleRate); }
 	float GetLastSampleTime(int32 SchemaSampleRate) const { check(SchemaSampleRate > 0); return LastSampleIdx / float(SchemaSampleRate); }
 
-	int32 GetPoseIndexFromTime(float Time, int32 SchemaSampleRate) const
+	int32 GetPoseIndexFromTime(float RealTimeInSeconds, int32 SchemaSampleRate) const
 	{
 #if DO_CHECK
 		check(IsInitialized());
 #endif
 		const int32 NumPoses = GetNumPoses();
-		int32 PoseOffset = FMath::RoundToInt(SchemaSampleRate * Time) - FirstSampleIdx;
+		int32 PoseOffset = FMath::RoundToInt(SchemaSampleRate * RealTimeInSeconds) - FirstSampleIdx;
 		if (bLooping)
 		{
 			PoseOffset = FMath::WrapExclusive(PoseOffset, 0, NumPoses);

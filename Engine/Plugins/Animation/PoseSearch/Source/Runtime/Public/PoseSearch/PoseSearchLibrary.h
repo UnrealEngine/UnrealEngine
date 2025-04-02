@@ -57,15 +57,21 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED(5.6, "Use CurrentSearchResult.UpdateWithNormalizedTime or CurrentSearchResult.UpdateWithRealTime instead")
 	POSESEARCH_API void AdjustAssetTime(float AssetTime);
 
+	UE_DEPRECATED(5.6, "This API is deprecated and it'll be made private")
 	POSESEARCH_API void UpdateWantedPlayRate(const UE::PoseSearch::FSearchContext& SearchContext, const FFloatInterval& PlayRate, float TrajectorySpeedMultiplier, const FPoseSearchEvent& EventToSearch /*= FPoseSearchEvent()*/);
 
 	FVector GetEstimatedFutureRootMotionVelocity() const;
 
+	//@todo: fix all references to CurrentSearchResult before deprecating it
+	//UE_DEPRECATED(5.6, "Use SearchResult instead")
 	UE::PoseSearch::FSearchResult CurrentSearchResult;
+
+	FPoseSearchBlueprintResult SearchResult;
 
 	// Time since the last pose jump
 	float ElapsedPoseSearchTime = 0.f;
 
+	UE_DEPRECATED(5.6, "Use SearchResult.WantedPlayRate instead")
 	// wanted PlayRate to have the selected animation playing at the estimated requested speed from the query.
 	float WantedPlayRate = 1.f;
 
@@ -108,6 +114,13 @@ struct POSESEARCH_API FPoseSearchContinuingProperties
 	float PlayingAssetAccumulatedTime = 0.f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=State)
+	bool bIsPlayingAssetMirrored = false;
+
+	// PlayingAsset associated BlendParameters (if PlayingAsset is a UBlendSpace)
+	UPROPERTY(Transient, VisibleAnywhere, BlueprintReadOnly, Category=State)
+	FVector PlayingAssetBlendParameters = FVector::ZeroVector;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=State)
 	EPoseSearchInterruptMode InterruptMode = EPoseSearchInterruptMode::DoNotInterrupt;
 };
 
@@ -147,7 +160,9 @@ class POSESEARCH_API UPoseSearchLibrary : public UBlueprintFunctionLibrary
 		bool bSearch,
 		float RecordingTime)
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		TraceMotionMatching(SearchContext, CurrentState.CurrentSearchResult, CurrentState.ElapsedPoseSearchTime, DeltaTime, bSearch, CurrentState.WantedPlayRate, EPoseSearchInterruptMode::DoNotInterrupt);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 	
 	UE_DEPRECATED(5.5, "Use TraceMotionMatching with different signature instead.")

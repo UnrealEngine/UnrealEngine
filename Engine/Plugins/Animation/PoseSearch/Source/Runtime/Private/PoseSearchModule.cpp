@@ -57,6 +57,8 @@ public:
 		FPoseSearchContinuingProperties ContinuingProperties;
 		ContinuingProperties.PlayingAsset = PlayingAsset.Asset;
 		ContinuingProperties.PlayingAssetAccumulatedTime = PlayingAsset.AccumulatedTime;
+		ContinuingProperties.bIsPlayingAssetMirrored = PlayingAsset.bMirrored;
+		ContinuingProperties.PlayingAssetBlendParameters = PlayingAsset.BlendParameters;
 
 		FPoseSearchFutureProperties Future;
 		Future.Animation = FutureAsset.Asset;
@@ -85,6 +87,7 @@ public:
 				ProviderResult.TimeOffsetSeconds = SearchResult.AssetTime;
 				ProviderResult.bIsFromContinuingPlaying = SearchResult.bIsContinuingPoseSearch;
 				ProviderResult.bMirrored = SearchIndexAsset->IsMirrored();
+				ProviderResult.BlendParameters = SearchIndexAsset->GetBlendParameters();
 
 				// figuring out the WantedPlayRate
 				ProviderResult.WantedPlayRate = 1.f;

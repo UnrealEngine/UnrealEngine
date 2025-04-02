@@ -1083,6 +1083,7 @@ bool FInteractionIsland::GetResult_AnyThread(const UObject* AnimContext, FPoseSe
 
 			if (bAnimContextFound)
 			{
+				// @todo: perhaps add a custom Result.InitFrom(SearchResult, 1.f) for MM interactions
 				const UPoseSearchDatabase* Database = SearchResult.Database.Get();
 				check(Database);
 
@@ -1091,8 +1092,6 @@ bool FInteractionIsland::GetResult_AnyThread(const UObject* AnimContext, FPoseSe
 
 				const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAssetBase = Database->GetDatabaseAnimationAsset<FPoseSearchDatabaseAnimationAssetBase>(*SearchIndexAsset);
 				check(DatabaseAnimationAssetBase);
-
-				const FRole Role = SearchContext.Roles[AnimContextIndex];
 
 				Result.SelectedAnim = DatabaseAnimationAssetBase->GetAnimationAsset();
 				Result.SelectedTime = SearchResult.AssetTime;
@@ -1103,7 +1102,7 @@ bool FInteractionIsland::GetResult_AnyThread(const UObject* AnimContext, FPoseSe
 				Result.SelectedDatabase = Database;
 				Result.SearchCost = SearchResult.PoseCost;
 				Result.bIsInteraction = true;
-				Result.Role = Role;
+				Result.Role = SearchContext.Roles[AnimContextIndex];
 
 				// figuring out the WantedPlayRate
 				Result.WantedPlayRate = 1.f;

@@ -539,7 +539,15 @@ public:
 	
 	bool GetSkipSearchIfPossible() const;
 
-	int32 GetPoseIndexFromTime(float AssetTime, const UE::PoseSearch::FSearchIndexAsset& SearchIndexAsset) const;
+	UE_DEPRECATED(5.6, "Use SearchIndexAsset.GetPoseIndexFromTime instead")
+	// given RealTimeInSeconds in seconds (not a normalized time, so for blend spaces needs to be multiplied by the 
+	// blendspace length given the blend parameters). it'll return the associated pose index
+	int32 GetPoseIndexFromTime(float RealTimeInSeconds, const UE::PoseSearch::FSearchIndexAsset& SearchIndexAsset) const;
+
+	// given an AnimationAsset, a normalized time AnimationAssetTime (in [0-1] range for blend spaces), and mirror state bMirrored
+	// will retrieve the associated pose index from this database closest in distance to BlendParameters.
+	// It'll return INDEX_NONE if it cannot find a pose
+	int32 GetPoseIndex(const UObject* AnimationAsset, float AnimationAssetTime, bool bMirrored, const FVector& BlendParameters) const;
 
 	void AddAnimationAsset(FInstancedStruct AnimationAsset);
 	void RemoveAnimationAssetAt(int32 AnimationAssetIndex);

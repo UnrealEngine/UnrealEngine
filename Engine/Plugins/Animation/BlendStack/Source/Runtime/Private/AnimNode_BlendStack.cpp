@@ -948,6 +948,16 @@ float FAnimNode_BlendStack_Standalone::GetAccumulatedTime() const
 	return AnimPlayers.IsEmpty() ? 0.f : AnimPlayers[0].GetAccumulatedTime();
 }
 
+bool FAnimNode_BlendStack_Standalone::GetMirror() const
+{
+	return AnimPlayers.IsEmpty() ? false : AnimPlayers[0].GetMirror();
+}
+
+FVector FAnimNode_BlendStack_Standalone::GetBlendParameters() const
+{
+	return AnimPlayers.IsEmpty() ? FVector::ZeroVector : AnimPlayers[0].GetBlendParameters();
+}
+
 static void RequestInertialBlend(const FAnimationUpdateContext& Context, float BlendTime, const UBlendProfile* BlendProfile, EAlphaBlendOption BlendOption, FName InertialBlendNodeTag)
 {
 #if ENABLE_ANIM_DEBUG
@@ -1021,6 +1031,8 @@ void FAnimNode_BlendStack_Standalone::BlendTo(const FAnimationUpdateContext& Con
 				IPoseSearchProvider::FSearchPlayingAsset PlayingAsset;
 				PlayingAsset.Asset = GetAnimAsset();
 				PlayingAsset.AccumulatedTime = GetAccumulatedTime();
+				PlayingAsset.bMirrored = GetMirror();
+				PlayingAsset.BlendParameters = GetBlendParameters();
 
 				IPoseSearchProvider::FSearchFutureAsset FutureAsset;
 				FutureAsset.Asset = AnimationAsset;

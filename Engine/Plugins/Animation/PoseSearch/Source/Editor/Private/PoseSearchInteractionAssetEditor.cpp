@@ -226,10 +226,7 @@ void FInteractionAssetViewModel::PreviewBackwardStep()
 {
 	if (const UPoseSearchInteractionAsset* InteractionAsset = GetInteractionAsset())
 	{
-		// @todo: add support for InteractionAsset contatining blend spaces
-		FVector BlendParameters = FVector::ZeroVector;
-		const float NewPlayTime = FMath::Clamp(PlayTime - StepDeltaTime, 0.f, InteractionAsset->GetPlayLength(BlendParameters));
-		SetPlayTime(NewPlayTime, false);
+		SetPlayTime(PlayTime - StepDeltaTime, false);
 	}
 }
 
@@ -252,10 +249,7 @@ void FInteractionAssetViewModel::PreviewForwardStep()
 {
 	if (const UPoseSearchInteractionAsset* InteractionAsset = GetInteractionAsset())
 	{
-		// @todo: add support for InteractionAsset contatining blend spaces
-		FVector BlendParameters = FVector::ZeroVector;
-		const float NewPlayTime = FMath::Clamp(PlayTime + StepDeltaTime, 0.f, InteractionAsset->GetPlayLength(BlendParameters));
-		SetPlayTime(NewPlayTime, false);
+		SetPlayTime(PlayTime + StepDeltaTime, false);
 	}
 }
 
@@ -263,9 +257,8 @@ void FInteractionAssetViewModel::PreviewForwardEnd()
 {
 	if (const UPoseSearchInteractionAsset* InteractionAsset = GetInteractionAsset())
 	{
-		// @todo: add support for InteractionAsset contatining blend spaces
-		FVector BlendParameters = FVector::ZeroVector;
-		SetPlayTime(InteractionAsset->GetPlayLength(BlendParameters), false);
+		// setting play time to a big number that will be clamped internally
+		SetPlayTime(UE_MAX_FLT, false);
 	}
 }
 
@@ -285,9 +278,6 @@ void FInteractionAssetViewModel::Tick(float DeltaSeconds)
 	}
 
 	PlayTime += DeltaSeconds * DeltaTimeMultiplier;
-	// @todo: add support for InteractionAsset contatining blend spaces
-	FVector BlendParameters = FVector::ZeroVector;
-	PlayTime = FMath::Clamp(PlayTime, 0.f, InteractionAsset->GetPlayLength(BlendParameters));
 
 	FRoleToIndex InteractionAssetRoleToIndex;
 	for (int32 RoleIndex = 0; RoleIndex < InteractionAsset->GetNumRoles(); ++RoleIndex)
@@ -404,9 +394,7 @@ void FInteractionAssetViewModel::SetPlayTime(float NewPlayTime, bool bInTickPlay
 {
 	if (const UPoseSearchInteractionAsset* InteractionAsset = GetInteractionAsset())
 	{
-		// @todo: add support for InteractionAsset contatining blend spaces
-		FVector BlendParameters = FVector::ZeroVector;
-		NewPlayTime = FMath::Clamp(NewPlayTime, 0.f, InteractionAsset->GetPlayLength(BlendParameters));
+		NewPlayTime = FMath::Max(NewPlayTime, 0.f);
 		DeltaTimeMultiplier = bInTickPlayTime ? DeltaTimeMultiplier : 0.f;
 
 		if (!FMath::IsNearlyEqual(PlayTime, NewPlayTime))

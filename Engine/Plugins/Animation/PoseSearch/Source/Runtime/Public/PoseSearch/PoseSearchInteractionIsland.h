@@ -40,12 +40,15 @@ struct FInteractionSearchContextBase
 #endif // DO_CHECK
 };
 
+// @todo: make FPoseSearchContinuingProperties.PlayingAsset a TWeakObjectPtr and remove this struct!
 // Experimental, this feature might be removed without warning, not for production use
 struct FInteractionSearchContext : FInteractionSearchContextBase
 {
 	// TWeakObjectPtr version of FPoseSearchContinuingProperties to be GC friendly
 	TWeakObjectPtr<const UObject> PlayingAsset = nullptr;
 	float PlayingAssetAccumulatedTime = 0.f;
+	bool bIsPlayingAssetMirrored = false;
+	FVector PlayingAssetBlendParameters = FVector::ZeroVector;
 	EPoseSearchInterruptMode InterruptMode = EPoseSearchInterruptMode::DoNotInterrupt;
 	TArray<int32, TInlineAllocator<PreallocatedRolesNum>> TickPriorities;
 
@@ -54,6 +57,8 @@ struct FInteractionSearchContext : FInteractionSearchContextBase
 		FPoseSearchContinuingProperties ContinuingProperties;
 		ContinuingProperties.PlayingAsset = PlayingAsset.Get();
 		ContinuingProperties.PlayingAssetAccumulatedTime = PlayingAssetAccumulatedTime;
+		ContinuingProperties.bIsPlayingAssetMirrored = bIsPlayingAssetMirrored;
+		ContinuingProperties.PlayingAssetBlendParameters = PlayingAssetBlendParameters;
 		ContinuingProperties.InterruptMode = InterruptMode;
 		return ContinuingProperties;
 	}

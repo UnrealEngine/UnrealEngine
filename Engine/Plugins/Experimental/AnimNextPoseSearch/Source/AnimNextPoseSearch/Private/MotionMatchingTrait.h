@@ -143,9 +143,6 @@ struct FMotionMatchingTrait : FAdditiveTrait, IUpdate, IEvaluate
 	{
 		FMotionMatchingState MotionMatchingState;
 
-		// @todo: merge this with MotionMatchingState
-		FPoseSearchBlueprintResult MotionMatchingInteractionState;
-
 #if WITH_EDITOR
 		bool bIsPostEvaluateBeingCalled = true;
 #endif // WITH_EDITOR

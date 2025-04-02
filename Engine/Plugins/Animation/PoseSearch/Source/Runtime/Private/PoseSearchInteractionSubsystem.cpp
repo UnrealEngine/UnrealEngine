@@ -409,10 +409,14 @@ void UPoseSearchInteractionSubsystem::PopulateContinuingProperties(float DeltaSe
 					{
 						if (const FPoseSearchDatabaseAnimationAssetBase* DatabaseAsset = SearchResult->Database->GetDatabaseAnimationAsset<FPoseSearchDatabaseAnimationAssetBase>(*SearchIndexAsset))
 						{
+							check(SearchIndexAsset->GetToRealTimeFactor() > UE_KINDA_SMALL_NUMBER);
+							// in case DatabaseAsset->GetAnimationAsset() is a blendspace, SearchResult->AssetTime is a normalized time in the interval [0,1] 
+							// so we need to convert the delta time in seconds to the asset normalized time before integrating SearchResult->AssetTime
+							const float NormalizedDeltaTime = DeltaSeconds / SearchIndexAsset->GetToRealTimeFactor();
+							SearchContext.PlayingAssetAccumulatedTime = SearchResult->AssetTime + NormalizedDeltaTime;
 							SearchContext.PlayingAsset = DatabaseAsset->GetAnimationAsset();
-
-							// @todo: for blendspaces PlayingAssetAccumulatedTime should be incremented by a normalized DeltaSeconds
-							SearchContext.PlayingAssetAccumulatedTime = SearchResult->AssetTime + DeltaSeconds;
+							SearchContext.bIsPlayingAssetMirrored = SearchIndexAsset->IsMirrored();
+							SearchContext.PlayingAssetBlendParameters = SearchIndexAsset->GetBlendParameters();
 							// @todo: populate SearchContext.InterruptMode
 						}
 					}

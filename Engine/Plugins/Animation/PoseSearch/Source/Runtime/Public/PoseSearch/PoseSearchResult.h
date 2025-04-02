@@ -9,6 +9,7 @@
 class UPoseSearchDatabase;
 class UPoseSearchSchema;
 struct FGameplayTag;
+struct FPoseSearchBlueprintResult;
 
 namespace UE::PoseSearch
 {
@@ -43,11 +44,17 @@ struct FSearchResult
 	int32 BestPosePos = 0;
 #endif // WITH_EDITOR && ENABLE_ANIM_DEBUG && UE_POSE_SEARCH_TRACE_ENABLED
 
+	// Experimental, this feature might be removed without warning, not for production use
 	// Attempts to set the internal state to match the provided asset time including updating the internal DbPoseIdx. 
 	// If the provided asset time is out of bounds for the currently playing asset then this function will reset the 
 	// state back to the default state.
-	POSESEARCH_API void UpdateWithNormalizedTime(float NormalizedTime);
-	POSESEARCH_API void UpdateWithRealTime(float RealTime);
+	void UpdateWithNormalizedTime(float NormalizedTime);
+	
+	// Experimental, this feature might be removed without warning, not for production use
+	void UpdateWithRealTime(float RealTime);
+
+	// Experimental, this feature might be removed without warning, not for production use
+	bool DebugValidate() const;
 
 	bool IsValid() const
 	{
@@ -90,8 +97,6 @@ struct FSearchResult
 	// Experimental, this feature might be removed without warning, not for production use
 	POSESEARCH_API const UAnimationAsset* GetCurrentResultAnimationAsset(const FRole& Role) const;
 	
-	bool CanAdvance(float DeltaTime) const;
-
 	bool operator==(const FSearchResult& Other) const
 	{
 		// best cost of the currently selected PoseIdx (it could be equal to ContinuingPoseCost)
@@ -103,6 +108,9 @@ struct FSearchResult
 			AssetTime == Other.AssetTime &&
 			bIsContinuingPoseSearch == Other.bIsContinuingPoseSearch;
 	}
+
+	// Experimental, this feature might be removed without warning, not for production use
+	void InitFrom(const FPoseSearchBlueprintResult& BlueprintResult);
 };
 
 } // namespace UE::PoseSearch
@@ -175,5 +183,11 @@ public:
 	// AnimContexts involved in this interaction for all the roles in SelectedAnim (as UMultiAnimAsset). If the role is missing because optional the AnimContext will be null
 	// BE CAREFUL HOW YOU USE THEM! since accessing data from other actors without proper tick dependencies leads to threading problems!
 	TArray<TWeakObjectPtr<const UObject>> AnimContexts;
+
+	// Experimental, this feature might be removed without warning, not for production use
+	bool InitFrom(const UE::PoseSearch::FSearchResult& SearchResult, float InWantedPlayRate);
+
+	// Experimental, this feature might be removed without warning, not for production use
+	UAnimationAsset* GetAnimationAssetForRole();
 };
 

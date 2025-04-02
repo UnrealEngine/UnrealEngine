@@ -182,6 +182,9 @@ struct BLENDSTACK_API FAnimNode_BlendStack_Standalone : public FAnimNode_AssetPl
 	virtual float GetCurrentAssetLength() const override;
 	// End of FAnimNode_AssetPlayerBase interface
 
+	bool GetMirror() const;
+	FVector GetBlendParameters() const;
+
 	int32 GetNextPoseLinkIndex();
 
 	int32 GetMaxActiveBlends() const { return MaxActiveBlends; }

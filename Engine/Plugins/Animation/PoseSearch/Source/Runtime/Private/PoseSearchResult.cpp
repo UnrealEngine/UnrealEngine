@@ -2,15 +2,48 @@
 
 #include "PoseSearch/PoseSearchResult.h"
 #include "Animation/BlendSpace.h"
-#include "StructUtils/InstancedStruct.h"
+#include "PoseSearch/MultiAnimAsset.h"
 #include "PoseSearch/PoseSearchDatabase.h"
 #include "PoseSearch/PoseSearchSchema.h"
+#include "StructUtils/InstancedStruct.h"
 
 namespace UE::PoseSearch
 {
 
+bool FSearchResult::DebugValidate() const
+{
+	bool bIsValidated = true;
+
+#if WITH_EDITOR && ENABLE_ANIM_DEBUG
+
+	if (IsValid())
+	{
+		const FSearchIndex& SearchIndex = Database->GetSearchIndex();
+		const FSearchIndexAsset& SearchIndexAsset = SearchIndex.GetAssetForPose(PoseIdx);
+		if (const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAssetBase = Database->GetDatabaseAnimationAsset<FPoseSearchDatabaseAnimationAssetBase>(SearchIndexAsset))
+		{
+			const float RealAssetTime = AssetTime * SearchIndexAsset.GetToRealTimeFactor();
+			const int32 RecalculatedPoseIdx = SearchIndexAsset.GetPoseIndexFromTime(RealAssetTime, Database->Schema->SampleRate);
+			if (RecalculatedPoseIdx != PoseIdx)
+			{
+				bIsValidated = false;
+			}
+		}
+		else
+		{
+			bIsValidated = false;
+		}
+	}
+
+#endif // WITH_EDITOR && ENABLE_ANIM_DEBUG
+
+	return bIsValidated;
+}
+
 void FSearchResult::UpdateWithNormalizedTime(float NormalizedTime)
 {
+	check(DebugValidate());
+
 	if (IsValid())
 	{
 		// for non blend spaces the real time corrisponds to the normalized time!
@@ -41,17 +74,21 @@ void FSearchResult::UpdateWithNormalizedTime(float NormalizedTime)
 		}
 #endif // WITH_EDITOR && DO_CHECK
 		
-		PoseIdx = Database->GetPoseIndexFromTime(RealTime, SearchIndexAsset);
+		PoseIdx = SearchIndexAsset.GetPoseIndexFromTime(RealTime, Database->Schema->SampleRate);
 		AssetTime = NormalizedTime;
 	}
 	else
 	{
 		Reset();
 	}
+	
+	check(DebugValidate());
 }
 
 void FSearchResult::UpdateWithRealTime(float RealTime)
 {
+	check(DebugValidate());
+
 	if (IsValid())
 	{
 		const FSearchIndexAsset& SearchIndexAsset = Database->GetSearchIndex().GetAssetForPose(PoseIdx);
@@ -82,13 +119,15 @@ void FSearchResult::UpdateWithRealTime(float RealTime)
 		}
 #endif // WITH_EDITOR && DO_CHECK
 
-		PoseIdx = Database->GetPoseIndexFromTime(RealTime, SearchIndexAsset);
+		PoseIdx = SearchIndexAsset.GetPoseIndexFromTime(RealTime, Database->Schema->SampleRate);
 		AssetTime = NormalizedTime;
 	}
 	else
 	{
 		Reset();
 	}
+	
+	check(DebugValidate());
 }
 
 bool FSearchResult::IsEventSearchFromTag(const FGameplayTag& EventTag) const
@@ -151,26 +190,71 @@ const UAnimationAsset* FSearchResult::GetCurrentResultAnimationAsset(const FRole
 	return nullptr;
 }
 
-bool FSearchResult::CanAdvance(float DeltaTime) const
+void FSearchResult::InitFrom(const FPoseSearchBlueprintResult& BlueprintResult)
 {
-	const FSearchIndexAsset* SearchIndexAsset = GetSearchIndexAsset();
-	if (!SearchIndexAsset)
-	{
-		return false;
-	}
-	
-	if (SearchIndexAsset->IsLooping())
-	{
-		return true;
-	}
+	PoseCost = FPoseSearchCost(BlueprintResult.SearchCost, 0.f, 0.f);
+	PoseIdx = BlueprintResult.SelectedDatabase.IsValid() ? BlueprintResult.SelectedDatabase->GetPoseIndex(BlueprintResult.SelectedAnim.Get(), BlueprintResult.SelectedTime, BlueprintResult.bIsMirrored, BlueprintResult.BlendParameters) : INDEX_NONE;
+	EventPoseIdx = INDEX_NONE;
+	Database = BlueprintResult.SelectedDatabase;
+	AssetTime = BlueprintResult.SelectedTime;
+	bIsContinuingPoseSearch = BlueprintResult.bIsContinuingPoseSearch;
 
-	// leaving this if statement for debuggability
-	if (INDEX_NONE != Database->GetPoseIndexFromTime(AssetTime + DeltaTime, *SearchIndexAsset))
-	{
-		return true;
-	}
-
-	return false;
+#if WITH_EDITOR && ENABLE_ANIM_DEBUG && UE_POSE_SEARCH_TRACE_ENABLED
+	BruteForcePoseCost = FPoseSearchCost();
+	BestPosePos = 0;
+#endif // WITH_EDITOR && ENABLE_ANIM_DEBUG && UE_POSE_SEARCH_TRACE_ENABLED
 }
 
 } // namespace UE::PoseSearch
+
+bool FPoseSearchBlueprintResult::InitFrom(const UE::PoseSearch::FSearchResult& SearchResult, float InWantedPlayRate)
+{
+	using namespace UE::PoseSearch;
+
+	if (const FSearchIndexAsset* SearchIndexAsset = SearchResult.GetSearchIndexAsset())
+	{
+		const UPoseSearchDatabase* Database = SearchResult.Database.Get();
+
+		const FPoseSearchDatabaseAnimationAssetBase* DatabaseAsset = Database->GetDatabaseAnimationAsset<FPoseSearchDatabaseAnimationAssetBase>(*SearchIndexAsset);
+		check(DatabaseAsset);
+		
+#if WITH_EDITORONLY_DATA
+		SelectedAnimation_DEPRECATED = DatabaseAsset->GetAnimationAsset();
+#endif // WITH_EDITORONLY_DATA
+
+		SelectedAnim = DatabaseAsset->GetAnimationAsset();
+		SelectedTime = SearchResult.AssetTime;
+		bIsContinuingPoseSearch = SearchResult.bIsContinuingPoseSearch;
+		WantedPlayRate = InWantedPlayRate;
+		bLoop = SearchIndexAsset->IsLooping();
+		bIsMirrored = SearchIndexAsset->IsMirrored();
+		BlendParameters = SearchIndexAsset->GetBlendParameters();
+		SelectedDatabase = Database;
+		SearchCost = SearchResult.PoseCost;
+		Role = Database->Schema->GetDefaultRole();
+
+		bIsInteraction = false;
+		ActorRootTransforms.Reset();
+		ActorRootBoneTransforms.Reset();
+		AnimContexts.Reset();
+		return true;
+	}
+	
+	*this = FPoseSearchBlueprintResult();
+	return false;
+}
+
+UAnimationAsset* FPoseSearchBlueprintResult::GetAnimationAssetForRole()
+{
+	if (UAnimationAsset* AnimationAsset = Cast<UAnimationAsset>(SelectedAnim))
+	{
+		return AnimationAsset;
+	}
+	
+	if (UMultiAnimAsset* MultiAnimAsset = Cast<UMultiAnimAsset>(SelectedAnim))
+	{
+		return MultiAnimAsset->GetAnimationAsset(Role);
+	}
+
+	return nullptr;
+}

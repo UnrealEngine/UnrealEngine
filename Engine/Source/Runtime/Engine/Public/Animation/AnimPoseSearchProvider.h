@@ -30,12 +30,15 @@ public:
 		bool bIsFromContinuingPlaying = false;
 		bool bMirrored = false;
 		float WantedPlayRate = 1.f;
+		FVector BlendParameters = FVector::ZeroVector;
 	};
 
 	struct FSearchPlayingAsset
 	{
 		const UObject* Asset = nullptr;
 		float AccumulatedTime = 0.f;
+		bool bMirrored = false;
+		FVector BlendParameters = FVector::ZeroVector;
 	};
 
 	struct FSearchFutureAsset : FSearchPlayingAsset
@@ -57,17 +60,6 @@ public:
 	* @return	FSearchResult					The search result identifying the asset from AssetsToSearch or PlayingAsset that most closely matches the query
 	*/
 	virtual FSearchResult Search(const FAnimationBaseContext& GraphContext, TArrayView<const UObject*> AssetsToSearch, const FSearchPlayingAsset& PlayingAsset, const FSearchFutureAsset& FutureAsset) const = 0;
-	
-	UE_DEPRECATED(5.4, "Use the Search with FutureAsset instead")
-	virtual FSearchResult Search(const FAnimationBaseContext& GraphContext, TArrayView<const UObject*> AssetsToSearch,
-		const UObject* PlayingAsset = nullptr, float PlayingAssetAccumulatedTime = 0.f) const
-	{
-		FSearchPlayingAsset SearchPlayingAsset;
-		SearchPlayingAsset.Asset = PlayingAsset;
-		SearchPlayingAsset.AccumulatedTime = PlayingAssetAccumulatedTime;
-
-		return Search(GraphContext, AssetsToSearch, SearchPlayingAsset, FSearchFutureAsset());
-	}
 };
 
 } // namespace UE::Anim
