@@ -1168,31 +1168,46 @@ namespace mu
 			{
 			case 0:
 			{
-				AddOp(FScheduledOp(Item.At, Item, 1),
-					FScheduledOp(Args.Mesh, Item),
-					FScheduledOp(Args.Layout, Item));
+				if (!EnumHasAnyFlags(EMeshContentFlags(Item.ExecutionOptions), EMeshContentFlags::GeometryData))
+				{
+					AddOp(FScheduledOp(Item.At, Item, 1),
+						FScheduledOp(Args.Mesh, Item));
+				}
+				else
+				{
+					AddOp(FScheduledOp(Item.At, Item, 1),
+						FScheduledOp(Args.Mesh, Item),
+						FScheduledOp(Args.Layout, Item));
+				}
 				break;
 			}
 			case 1:
 			{
-				MUTABLE_CPUPROFILER_SCOPE(ME_PREPARELAYOUT)
+				MUTABLE_CPUPROFILER_SCOPE(ME_PREPARELAYOUT);
 
-				TSharedPtr<const FMesh> Base = LoadMesh(FCacheAddress(Args.Mesh, Item));
-				TSharedPtr<const FLayout> Layout = LoadLayout(FCacheAddress(Args.Layout, Item));
-
-				if (Base && Layout)
+				if (!EnumHasAnyFlags(EMeshContentFlags(Item.ExecutionOptions), EMeshContentFlags::GeometryData))
 				{
-					TSharedPtr<FMesh> Result = CloneOrTakeOver(Base);
-
-					MeshPrepareLayout(*Result, *Layout, Args.LayoutChannel, Args.bNormalizeUVs, Args.bClampUVIslands, Args.bEnsureAllVerticesHaveLayoutBlock, Args.bUseAbsoluteBlockIds );
-
-					StoreMesh(Item, Result);
+					TSharedPtr<const FMesh> Base = LoadMesh(FCacheAddress(Args.Mesh, Item));
+					StoreMesh(Item, Base);
 				}
 				else
 				{
-					StoreMesh(Item, Base);
-				}
+					TSharedPtr<const FMesh> Base = LoadMesh(FCacheAddress(Args.Mesh, Item));
+					TSharedPtr<const FLayout> Layout = LoadLayout(FCacheAddress(Args.Layout, Item));
 
+					if (Base && Layout)
+					{
+						TSharedPtr<FMesh> Result = CloneOrTakeOver(Base);
+
+						MeshPrepareLayout(*Result, *Layout, Args.LayoutChannel, Args.bNormalizeUVs, Args.bClampUVIslands, Args.bEnsureAllVerticesHaveLayoutBlock, Args.bUseAbsoluteBlockIds);
+
+						StoreMesh(Item, Result);
+					}
+					else
+					{
+						StoreMesh(Item, Base);
+					}
+				}
 
 				break;
 			}
@@ -2852,10 +2867,7 @@ namespace mu
 
 				if (Source)
 				{
-					TSharedPtr<FMesh> Result = CreateMesh(Source->GetDataSize());
-					Result->CopyFrom(*Source);
-
-					Release(Source);
+					TSharedPtr<FMesh> Result = CloneOrTakeOver(Source);
 
 					for (int32 r = 0; r < conditions.Num(); ++r)
 					{
@@ -2871,24 +2883,10 @@ namespace mu
 							TSharedPtr<const FMesh> Mask = LoadMesh(FCacheAddress(masks[r], Item));
 							if (Mask)
 							{
-								//MeshRemoveMask will make a copy of Result, try to make room for it. 
-								TSharedPtr<FMesh> IterResult = CreateMesh(Result->GetDataSize());
-
-								bool bOutSuccess = false;
 								bool bRemoveIfAllVerticesCulled = FaceCullStrategy == EFaceCullStrategy::AllVerticesCulled;
-								MeshRemoveMask(IterResult.Get(), Result.Get(), Mask.Get(), bRemoveIfAllVerticesCulled, bOutSuccess);
+								MeshRemoveMaskInline(Result.Get(), Mask.Get(), bRemoveIfAllVerticesCulled);
 
 								Release(Mask);
-
-								if (!bOutSuccess)
-								{
-									Release(IterResult);
-								}
-								else
-								{
-									Swap(Result, IterResult);
-									Release(IterResult);
-								}
 							}
 						}
 					}

@@ -572,28 +572,24 @@ namespace mu
 		MeshRemoveRecreateSurface(Result, UsedVertices, UsedFaces);
     }
 
-	void MeshRemoveMask(FMesh* Result, const FMesh* Source, const FMesh* Mask, bool bRemoveIfAllVerticesCulled, bool& bOutSuccess)
+	void MeshRemoveMaskInline(FMesh* Mesh, const FMesh* Mask, bool bRemoveIfAllVerticesCulled)
     {
         MUTABLE_CPUPROFILER_SCOPE(MeshRemoveMask);
-		bOutSuccess = true;
 
-        if (!Mask->GetVertexCount() || !Source->GetVertexCount() || !Source->GetIndexCount())
+        if (!Mask->GetVertexCount() || !Mesh->GetVertexCount() || !Mesh->GetIndexCount())
         {
-			bOutSuccess = false;
             return;
         }
-
-		Result->CopyFrom(*Source);
 
 		int32 MaskElementCount = Mask->GetVertexBuffers().GetElementCount();
 
         // For each source vertex, true if it is removed.
-        int32 ResultVertexCount = Result->GetVertexCount();
+        int32 MeshVertexCount = Mesh->GetVertexCount();
 		TBitArray<> RemovedVertices;
-		RemovedVertices.SetNum(ResultVertexCount, false);
+		RemovedVertices.SetNum(MeshVertexCount, false);
         {
 			TArray<FIdInterval> Intervals;
-            ExtractVertexIndexIntervals(Intervals, Result);
+            ExtractVertexIndexIntervals(Intervals, Mesh);
 
 			MeshVertexIdIteratorConst itMaskVI(Mask);
 			for ( int32 mv=0; mv<MaskElementCount; ++mv )
@@ -609,6 +605,6 @@ namespace mu
             }
         }
 		
-        MeshRemoveVerticesWithCullSet(Result, RemovedVertices, bRemoveIfAllVerticesCulled);
+        MeshRemoveVerticesWithCullSet(Mesh, RemovedVertices, bRemoveIfAllVerticesCulled);
 	}
 }

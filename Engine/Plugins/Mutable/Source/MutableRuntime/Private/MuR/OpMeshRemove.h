@@ -15,7 +15,8 @@ namespace mu
 	 * If bRemoveIfAllVerticesCulled is true, a face is remove if all its vertices have the bit set in VerticesToCull.
 	 * If bRemoveIfAllVerticesCulled is false, remove a face if at least one vertex is removed.
 	 */
-	extern void MeshRemoveMask(FMesh* Result, const FMesh* Source, const FMesh* Mask, bool bRemoveIfAllVerticesCulled, bool& bOutSuccess);
+	extern void MeshRemoveMaskInline(FMesh* Mesh, const FMesh* Mask, bool bRemoveIfAllVerticesCulled);
+
 
 	/** 
 	 * Remove a set of vertices and related faces from a mesh in-place. VertexToCull is a bitset where if bit i-th is set, 
