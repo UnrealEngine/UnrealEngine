@@ -13,6 +13,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "MotionWarpingComponent.h"
+#include "Algo\RandomShuffle.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ContextualAnimTypes)
 
@@ -676,6 +677,9 @@ int32 FContextualAnimSceneBindings::FindAnimSet(const UContextualAnimSceneAsset&
 				TotalWeight += AnimSetRandomWeight;
 			}
 		}
+
+		// Shuffle the list of valid sets to add an extra layer of randomness. 
+		Algo::RandomShuffle(ValidSets);
 
 		float RandomValue = FMath::RandRange(0.f, TotalWeight);
 		for (int32 Idx = 0; Idx < ValidSets.Num(); Idx++)
