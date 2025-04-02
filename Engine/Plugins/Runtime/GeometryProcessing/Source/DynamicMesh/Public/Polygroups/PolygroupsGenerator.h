@@ -71,14 +71,21 @@ public:
 	bool FindPolygroupsFromUVIslands(int32 UVLayer = 0);
 
 	/**
+	 * Find PolyGroups based on Material IDs -- i.e., connected groups of triangles with the same Material ID become a PolyGroup
+	 */
+	bool FindPolygroupsFromMaterialIDs();
+
+	/**
 	* Find Polygroups based on Seams in UV Overlay
 	*/
 	bool FindPolygroupsFromHardNormalSeams();
 
 	/**
-	 * Find Polygroups based on mesh connectivity, ie each connected-component becomes a Polygroup
+	 * Find PolyGroups based on mesh connectivity and optionally a custom indicator function
+	 * @param AreTrisConnected Optional custom function: Takes neighboring triangle IDs and returns true if they should be in the same PolyGroup
+	 * @return true if at least one polygroup was found
 	 */
-	bool FindPolygroupsFromConnectedTris();
+	bool FindPolygroupsFromConnectedTris(TFunction<bool(int32 TriA, int32 TriB)> AreTrisConnected = nullptr);
 
 	/**
 	* Find Polygroups by trying to invert triangluation of a polygon mesh

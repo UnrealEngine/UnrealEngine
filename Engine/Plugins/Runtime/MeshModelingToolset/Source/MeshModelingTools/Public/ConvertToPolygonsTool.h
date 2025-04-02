@@ -41,19 +41,21 @@ UENUM()
 enum class EConvertToPolygonsMode
 {
 	/** Convert based on Angle Tolerance between Face Normals */
-	FaceNormalDeviation UMETA(DisplayName = "Face Normal Deviation"),
+	FaceNormalDeviation = 0 UMETA(DisplayName = "Face Normal Deviation"),
 	/** Create Polygroups by merging triangle pairs into Quads */
-	FindPolygons UMETA(DisplayName = "Find Quads"),
+	FindPolygons = 1 UMETA(DisplayName = "Find Quads"),
+	/** Create PolyGroups based on Material IDs */
+	FromMaterialIDs = 7 UMETA(DisplayName = "From Material IDs"),
 	/** Create PolyGroups based on UV Islands */
-	FromUVIslands  UMETA(DisplayName = "From UV Islands"),
+	FromUVIslands = 2 UMETA(DisplayName = "From UV Islands"),
 	/** Create PolyGroups based on Hard Normal Seams */
-	FromNormalSeams  UMETA(DisplayName = "From Hard Normal Seams"),
+	FromNormalSeams = 3 UMETA(DisplayName = "From Hard Normal Seams"),
 	/** Create Polygroups based on Connected Triangles */
-	FromConnectedTris UMETA(DisplayName = "From Connected Tris"),
+	FromConnectedTris = 4 UMETA(DisplayName = "From Connected Tris"),
 	/** Create Polygroups centered on well-spaced sample points, approximating a surface Voronoi diagram */
-	FromFurthestPointSampling UMETA(DisplayName = "Furthest Point Sampling"),
+	FromFurthestPointSampling = 5 UMETA(DisplayName = "Furthest Point Sampling"),
 	/** Copy from existing Polygroup Layer */
-	CopyFromLayer UMETA(DisplayName = "Copy From Layer"),
+	CopyFromLayer = 6 UMETA(DisplayName = "Copy From Layer")
 };
 
 

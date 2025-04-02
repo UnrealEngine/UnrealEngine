@@ -33,28 +33,10 @@ bool FPolygroupsGenerator::FindPolygroupsFromUVIslands(int32 UVLayer)
 		return false;
 	}
 
-	FMeshConnectedComponents Components(Mesh);
-	Components.FindConnectedTriangles([&UV](int32 TriIdx0, int32 TriIdx1)
+	return FindPolygroupsFromConnectedTris([&UV](int32 TriIdx0, int32 TriIdx1)
 	{
 		return UV->AreTrianglesConnected(TriIdx0, TriIdx1);
 	});
-
-	int32 NumComponents = Components.Num();
-	for (int32 ci = 0; ci < NumComponents; ++ci)
-	{
-		FoundPolygroups.Add(Components.GetComponent(ci).Indices);
-	}
-
-	if (bApplyPostProcessing)
-	{
-		PostProcessPolygroups(false);
-	}
-	if (bCopyToMesh)
-	{
-		CopyPolygroupsToMesh();
-	}
-
-	return (FoundPolygroups.Num() > 0);
 }
 
 
@@ -66,41 +48,30 @@ bool FPolygroupsGenerator::FindPolygroupsFromHardNormalSeams()
 		return false;
 	}
 
-	FMeshConnectedComponents Components(Mesh);
-	Components.FindConnectedTriangles([Normals](int32 TriIdx0, int32 TriIdx1)
+	return FindPolygroupsFromConnectedTris([Normals](int32 TriIdx0, int32 TriIdx1)
 	{
 		return Normals->AreTrianglesConnected(TriIdx0, TriIdx1);
 	});
-
-	int32 NumComponents = Components.Num();
-	for (int32 ci = 0; ci < NumComponents; ++ci)
-	{
-		FoundPolygroups.Add(Components.GetComponent(ci).Indices);
-	}
-
-	if (bApplyPostProcessing)
-	{
-		PostProcessPolygroups(false);
-	}
-	if (bCopyToMesh)
-	{
-		CopyPolygroupsToMesh();
-	}
-
-	return (FoundPolygroups.Num() > 0);
 }
 
-
-bool FPolygroupsGenerator::FindPolygroupsFromConnectedTris()
+bool FPolygroupsGenerator::FindPolygroupsFromMaterialIDs()
 {
-
-	FMeshConnectedComponents Components(Mesh);
-	Components.FindConnectedTriangles([this](int32 TriIdx0, int32 TriIdx1)
+	const FDynamicMeshMaterialAttribute* Materials = Mesh->Attributes()->GetMaterialID();
+	if (!Materials)
 	{
-		FIndex3i NbrTris = Mesh->GetTriNeighbourTris(TriIdx0);
-		int NbrIndex = IndexUtil::FindTriIndex(TriIdx1, NbrTris);
-		return (NbrIndex != IndexConstants::InvalidID);
+		return false;
+	}
+
+	return FindPolygroupsFromConnectedTris([Materials](int32 TriIdx0, int32 TriIdx1)
+	{
+		return Materials->GetValue(TriIdx0) == Materials->GetValue(TriIdx1);
 	});
+}
+
+bool FPolygroupsGenerator::FindPolygroupsFromConnectedTris(TFunction<bool(int32, int32)> AreTrisConnected)
+{
+	FMeshConnectedComponents Components(Mesh);
+	Components.FindConnectedTriangles(AreTrisConnected);
 
 	int32 NumComponents = Components.Num();
 	for (int32 ci = 0; ci < NumComponents; ++ci)
@@ -119,6 +90,7 @@ bool FPolygroupsGenerator::FindPolygroupsFromConnectedTris()
 
 	return (FoundPolygroups.Num() > 0);
 }
+
 
 
 

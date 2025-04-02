@@ -125,6 +125,11 @@ public:
 			Generator.FindPolygroupsFromHardNormalSeams();
 			break;
 		}
+		case EConvertToPolygonsMode::FromMaterialIDs:
+		{
+			Generator.FindPolygroupsFromMaterialIDs();
+			break;
+		}
 		case EConvertToPolygonsMode::FromConnectedTris:
 		{
 			Generator.FindPolygroupsFromConnectedTris();
