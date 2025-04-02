@@ -77,9 +77,9 @@ ECachedDeactiveState FDeactiveStateCacheExtension::ComputeFlagsForModel(const FV
 		{
 			ThisModelFlags |= ECachedDeactiveState::Inheritable;
 		}
-	}*/
+	}
 
-	return ThisModelFlags;
+	return ThisModelFlags;*/
 }
 
 void FDeactiveStateCacheExtension::PostComputeChildrenFlags(const FViewModelPtr& ViewModel, ECachedDeactiveState& OutThisModelFlags, ECachedDeactiveState& OutPropagateToParentFlags)

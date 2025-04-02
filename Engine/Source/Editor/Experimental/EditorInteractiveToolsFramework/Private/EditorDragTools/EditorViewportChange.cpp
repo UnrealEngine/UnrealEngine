@@ -173,28 +173,20 @@ FText FEditorViewportChange::GetDesiredViewportTypeText() const
 	{
 	case LVT_Perspective:
 		return FText::FromString("Perspective");
-		break;
 	case LVT_OrthoFreelook:
 		return FText::FromString("Free Look");
-		break;
 	case LVT_OrthoTop:
 		return FText::FromString("Top");
-		break;
 	case LVT_OrthoLeft:
 		return FText::FromString("Left");
-		break;
 	case LVT_OrthoFront:
 		return FText::FromString("Front");
-		break;
 	case LVT_OrthoBack:
 		return FText::FromString("Back");
-		break;
 	case LVT_OrthoBottom:
 		return FText::FromString("Bottom");
-		break;
 	case LVT_OrthoRight:
 		return FText::FromString("Right");
-		break;
 	default:;
 	}
 

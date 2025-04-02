@@ -513,7 +513,7 @@ TSharedRef<SWidget> FModelingToolsEditorModeToolkit::MakeMenu_ModelingModeConfig
 void FModelingToolsEditorModeToolkit::ExtendSecondaryModeToolbar(UToolMenu *InModeToolbarMenu)
 {
 	return;		// disable for now
-
+#if 0
 	/*
 	 * Sanity check because the toolbar extension should happen after the ModeUILayer setup which is currently manual
 	 * for standalone asset editors
@@ -618,7 +618,7 @@ void FModelingToolsEditorModeToolkit::ExtendSecondaryModeToolbar(UToolMenu *InMo
 	Section.AddEntry(FToolMenuEntry::InitWidget("DefaultSettings", DefaultSettingsWidget, FText()));
 	
 	Section.AddSeparator(NAME_None);
-
+#endif
 }
 
 

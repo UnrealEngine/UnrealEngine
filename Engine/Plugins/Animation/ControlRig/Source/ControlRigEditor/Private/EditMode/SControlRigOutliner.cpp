@@ -146,7 +146,6 @@ FText FMultiRigData::GetToolTipText(const FRigTreeDisplaySettings& Settings) con
 	{
 		return FText::Format(LOCTEXT("SMultiRigHierarchyModuleControlTooltip", "{0}\n\nUse Alt+Click to select subtree."), GetDisplayName(Settings));
 	}
-	return FText();
 }
 
 bool FMultiRigData::operator== (const FMultiRigData & Other) const

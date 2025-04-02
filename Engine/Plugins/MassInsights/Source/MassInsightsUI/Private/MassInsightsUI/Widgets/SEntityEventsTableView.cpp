@@ -97,13 +97,10 @@ namespace MassInsightsUI
 				{
 				case MassInsightsAnalysis::EMassEntityEventType::Created:
 					return FAppStyle::GetBrush("Icons.Plus");
-					break;
 				case MassInsightsAnalysis::EMassEntityEventType::ArchetypeChange:
 					return FAppStyle::GetBrush("Icons.ArrowRight");
-					break;
 				case MassInsightsAnalysis::EMassEntityEventType::Destroyed:
 					return FAppStyle::GetBrush("Icons.X");
-					break;
 				default:
 					return FAppStyle::GetBrush("Icons.Warning");
 				}
