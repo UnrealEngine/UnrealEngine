@@ -84,7 +84,8 @@ void UCustomizableObjectNodeSwitchBase::AllocateDefaultPins(UCustomizableObjectN
 		FString PinName = GetPinPrefix(LayerIndex);
 		UEdGraphPin* InputPin = CustomCreatePin(EGPD_Input, GetCategory(), FName(*PinName));
 		FString PinDisplayName = ReloadingElementsNames[LayerIndex].IsEmpty() ? PinName : ReloadingElementsNames[LayerIndex];
-		InputPin->PinFriendlyName = FText::FromString(PinDisplayName);
+		const FString CategoryFriendlyName = UEdGraphSchema_CustomizableObject::GetPinCategoryFriendlyName(GetCategory()).ToString();
+		InputPin->PinFriendlyName = FText::FromString(CategoryFriendlyName + TEXT(" ") + FString::FromInt(LayerIndex));
 		InputPin->bDefaultValueIsIgnored = true;
 		InputPin->SetOwningNode(this);
 	}
@@ -164,6 +165,27 @@ void UCustomizableObjectNodeSwitchBase::PostPasteNode()
 	if (UEdGraphPin* SwitchPin = SwitchParameter())
 	{
 		LinkPostEditChangePropertyDelegate(*SwitchPin);
+	}
+}
+
+
+void UCustomizableObjectNodeSwitchBase::BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion)
+{
+	Super::BackwardsCompatibleFixup(CustomizableObjectCustomVersion);
+
+	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::ChangedSwitchNodesInputPinsFriendlyNames)
+	{
+		const FString CategoryFriendlyName = UEdGraphSchema_CustomizableObject::GetPinCategoryFriendlyName(GetCategory()).ToString();
+
+		for (int32 ElementIndex = 0; ElementIndex < GetNumElements(); ++ElementIndex)
+		{
+			UEdGraphPin* ElementPin = GetElementPin(ElementIndex);
+
+			if (ElementPin->PinFriendlyName.ToString().StartsWith(TEXT("Material")))
+			{
+				ElementPin->PinFriendlyName = FText::FromString(CategoryFriendlyName + TEXT(" ") + FString::FromInt(ElementIndex));
+			}
+		}
 	}
 }
 

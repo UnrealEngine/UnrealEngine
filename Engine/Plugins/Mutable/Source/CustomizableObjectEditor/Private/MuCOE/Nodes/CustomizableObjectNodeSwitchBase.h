@@ -31,6 +31,7 @@ public:
 	virtual void PostPasteNode() override;
 
 	// UCustomizableObjectNode interface
+	virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
 	virtual void PostBackwardsCompatibleFixup() override;
 	virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
 	virtual void ReconstructNode(UCustomizableObjectNodeRemapPins* RemapPins) override;
