@@ -95,7 +95,7 @@ void FMassLookAtTask::ExitState(FStateTreeExecutionContext& Context, const FStat
 	if (InstanceData.Request.IsSet())
 	{
 		MassStateTreeContext.GetMassEntityExecutionContext().Defer()
-			.PushCommand<FMassDeferredCreateCommand>([Request = InstanceData.Request](FMassEntityManager& InEntityManager)
+			.PushCommand<FMassDeferredDestroyCommand>([Request = InstanceData.Request](FMassEntityManager& InEntityManager)
 			{
 				InEntityManager.DestroyEntity(Request);
 			});

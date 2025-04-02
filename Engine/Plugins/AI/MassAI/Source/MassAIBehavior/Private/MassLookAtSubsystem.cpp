@@ -137,7 +137,7 @@ static FAutoConsoleCommandWithWorldArgsAndOutputDevice CmdSendLookAtPlayerReques
 			else
 			{
 				// Delete all entities created for debug requests
-				CommandBuffer->PushCommand<FMassDeferredCreateCommand>([](FMassEntityManager& InEntityManager)
+				CommandBuffer->PushCommand<FMassDeferredDestroyCommand>([](FMassEntityManager& InEntityManager)
 					{
 						InEntityManager.BatchDestroyEntities(DebugRequests);
 						DebugRequests.Reset();
