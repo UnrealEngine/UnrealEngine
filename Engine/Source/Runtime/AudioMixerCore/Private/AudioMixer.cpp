@@ -220,7 +220,8 @@ namespace Audio
 	bool FOutputBuffer::MixNextBuffer()
  	{
 		// If the circular queue is already full, exit.
-		if (CircularBuffer.Remainder() < static_cast<uint32>(RenderBuffer.Num()))
+		const int32 SpaceLeftInBufferInSamples = CircularBuffer.Remainder() / GetSizeForDataFormat(DataFormat);
+		if (SpaceLeftInBufferInSamples < RenderBuffer.Num())
 		{
 			return false;
 		}

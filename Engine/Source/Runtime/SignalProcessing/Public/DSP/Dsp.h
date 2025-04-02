@@ -1165,10 +1165,7 @@ namespace Audio
 		// Get number of samples that can be pushed onto the buffer before it is full.
 		uint32 Remainder() const
 		{
-			const uint32 ReadIndex = ReadCounter.GetValue();
-			const uint32 WriteIndex = WriteCounter.GetValue();
-
-			return (Capacity - 1 - WriteIndex + ReadIndex) % Capacity;
+			return Capacity - Num() - 1;
 		}
 	};
 
