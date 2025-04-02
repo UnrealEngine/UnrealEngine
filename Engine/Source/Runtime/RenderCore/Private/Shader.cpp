@@ -1328,7 +1328,10 @@ FShader* FShaderPipeline::FindOrAddShader(FShader* Shader, int32 PermutationId)
 	FShader* PrevShader = Shaders[Frequency];
 	if (PrevShader && PermutationIds[Frequency] == PermutationId)
 	{
-		delete Shader;
+		if (Shader)
+		{
+			DeleteObjectFromLayout(Shader);
+		}
 		return PrevShader;
 	}
 
