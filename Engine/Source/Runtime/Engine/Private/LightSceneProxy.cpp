@@ -54,7 +54,6 @@ FLightSceneProxy::FLightSceneProxy(const ULightComponent* InLightComponent)
 	, bUseVirtualShadowMaps(false)	// See below
 	, bCastModulatedShadows(false)
 	, bUseWholeSceneCSMForMovableObjects(false)
-	, bCastFirstPersonSelfShadow(InLightComponent->bCastFirstPersonSelfShadow)
 	, bSelected(InLightComponent->IsSelected() || InLightComponent->IsOwnerSelected())
 	, bAllowMegaLights(InLightComponent->bAllowMegaLights)
 	, MegaLightsShadowMethod(InLightComponent->MegaLightsShadowMethod)

@@ -26,6 +26,12 @@ struct FFirstPersonSelfShadowInputs
 // Whether to render first person self-shadow at all.
 bool ShouldRenderFirstPersonSelfShadow(const FSceneViewFamily& ViewFamily);
 
+// Whether the light could cast first person self-shadow. This is similar in spirit to calling Casts*Shadow() on the light proxy
+// and does not check for other conditions unrelated to the light itself, such as whether it is relevant for a given view or
+// if the current platform and configuration supports first person self-shadow at all. For these cases, consider calling
+// ShouldRenderFirstPersonSelfShadowForLight instead.
+bool LightCastsFirstPersonSelfShadow(const FLightSceneInfo& LightSceneInfo);
+
 // Whether to render first person self-shadow for a particular light.
 bool ShouldRenderFirstPersonSelfShadowForLight(const FSceneRendererBase& SceneRenderer, const FSceneViewFamily& ViewFamily, const TArray<FViewInfo>& Views, const FLightSceneInfo& LightSceneInfo);
 

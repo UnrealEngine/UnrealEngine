@@ -12,9 +12,15 @@
 
 static TAutoConsoleVariable<int32> CVarFirstPersonSelfShadow(
 	TEXT("r.FirstPerson.SelfShadow"),
-	1,
-	TEXT("Enables self shadows for first person primitives. Self shadows are achieved with HZB screen space traces."),
-	ECVF_RenderThreadSafe);
+	0,
+	TEXT("Enables self shadows for first person primitives. Self shadows are achieved with HZB screen space traces. Use r.FirstPerson.SelfShadow.LightTypes to control which shadow casting light types should cast self shadows."),
+	ECVF_RenderThreadSafe | ECVF_Scalability);
+
+static TAutoConsoleVariable<int32> CVarFirstPersonSelfShadowLightTypes(
+	TEXT("r.FirstPerson.SelfShadow.LightTypes"),
+	0,
+	TEXT("Controls which light types should cast self shadows for first person primitives. 0: Directional Lights Only, 1: Local Lights Only, 2: All Lights"),
+	ECVF_RenderThreadSafe | ECVF_Scalability);
 
 static TAutoConsoleVariable<int32> CVarFirstPersonSelfShadowCheckerboardMode(
 	TEXT("r.FirstPerson.SelfShadow.DownsampleCheckerboardMode"),
@@ -201,6 +207,17 @@ bool ShouldRenderFirstPersonSelfShadow(const FSceneViewFamily& ViewFamily)
 		&& HasFirstPersonGBufferBit(ViewFamily.GetShaderPlatform());
 }
 
+bool LightCastsFirstPersonSelfShadow(const FLightSceneInfo& LightSceneInfo)
+{
+	const bool bCastsShadow = LightSceneInfo.Proxy->CastsDynamicShadow();
+	const bool bSelfShadowEnabled = CVarFirstPersonSelfShadow.GetValueOnRenderThread() != 0;
+	const int32 EnabledSelfShadowLightTypes = FMath::Clamp(CVarFirstPersonSelfShadowLightTypes.GetValueOnRenderThread(), 0, 2);
+	const bool bLocalLightSelfShadowEnabled = EnabledSelfShadowLightTypes > 0;
+	const bool bDirectionalLightSelfShadowEnabled = EnabledSelfShadowLightTypes != 1;
+	const bool bIsDirectionalLight = LightSceneInfo.Type == LightType_Directional;
+	return bCastsShadow && bSelfShadowEnabled && ((bIsDirectionalLight && bDirectionalLightSelfShadowEnabled) || (!bIsDirectionalLight && bLocalLightSelfShadowEnabled));
+}
+
 static bool IsViewFirstPersonSelfShadowRelevant(const FViewInfo& View, const FFirstPersonViewBounds& FirstPersonViewBounds, const FLightSceneInfo& LightSceneInfo)
 {
 	// First person primitives can be expected to all be very close to one another, so lights will usually either fully affect all of them or none,
@@ -211,7 +228,7 @@ static bool IsViewFirstPersonSelfShadowRelevant(const FViewInfo& View, const FFi
 bool ShouldRenderFirstPersonSelfShadowForLight(const FSceneRendererBase& SceneRenderer, const FSceneViewFamily& ViewFamily, const TArray<FViewInfo>& Views, const FLightSceneInfo& LightSceneInfo)
 {
 	const bool bSelfShadowSupported = ShouldRenderFirstPersonSelfShadow(ViewFamily);
-	const bool bLightCastsSelfShadow = LightSceneInfo.Proxy->CastsFirstPersonSelfShadow();
+	const bool bLightCastsSelfShadow = LightCastsFirstPersonSelfShadow(LightSceneInfo);
 	if (bSelfShadowSupported && bLightCastsSelfShadow)
 	{
 		const FFirstPersonSceneExtensionRenderer* FPRenderer = SceneRenderer.GetSceneExtensionsRenderers().GetRendererPtr<FFirstPersonSceneExtensionRenderer>();
@@ -290,7 +307,7 @@ void RenderFirstPersonSelfShadow(FRDGBuilder& GraphBuilder, const FSceneRenderer
 {
 	static_assert((bool)ERHIZBuffer::IsInverted, "Inverted depth buffer is assumed because FPixelShaderUtils::AddFullscreenPass is drawing at depth 0!");
 	check(ScreenShadowMaskTexture);
-	check(LightSceneInfo.Proxy->CastsFirstPersonSelfShadow());
+	check(LightCastsFirstPersonSelfShadow(LightSceneInfo));
 
 	const FFirstPersonSceneExtensionRenderer* FPRenderer = SceneRenderer.GetSceneExtensionsRenderers().GetRendererPtr<FFirstPersonSceneExtensionRenderer>();
 	if (!ensure(FPRenderer))
