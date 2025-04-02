@@ -16236,7 +16236,7 @@ int32 FHLSLMaterialTranslator::GetPrimitiveProperty(EMaterialValueType Type, con
 	return AddInlinedCodeChunkZeroDeriv(Type, TEXT("GetPrimitiveData(Parameters).%s"), HLSLName);
 }
 
-// The compiler can run in a different state and this affects caching of sub expression, Expressions are different (e.g. View.PrevWorldViewOrigin) when using previous frame's values
+// The compiler can run in a different state and this affects caching of sub expression, Expressions are different (e.g. ResolvedView.PrevWorldViewOrigin) when using previous frame's values
 bool FHLSLMaterialTranslator::IsCurrentlyCompilingForPreviousFrame() const
 {
 	return bCompilingPreviousFrame;
