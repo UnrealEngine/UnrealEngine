@@ -85,6 +85,14 @@ void SRCControllerPanel::Construct(const FArguments& InArgs, const TSharedRef<SR
 		];
 }
 
+void SRCControllerPanel::Refresh()
+{
+	if (ControllerPanelList.IsValid())
+	{
+		ControllerPanelList->Reset();
+	}
+}
+
 END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
 SRCControllerPanel::FRCControllerPropertyInfo SRCControllerPanel::GetPropertyInfoForCustomType(const FName& InType)

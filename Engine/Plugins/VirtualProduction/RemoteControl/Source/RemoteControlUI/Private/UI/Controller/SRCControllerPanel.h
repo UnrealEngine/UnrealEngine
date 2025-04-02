@@ -55,6 +55,9 @@ public:
 	/** Constructs this widget with InArgs */
 	void Construct(const FArguments& InArgs, const TSharedRef<SRemoteControlPanel>& InPanel);
 
+	/** Called to refresh the controller list */
+	void Refresh();
+
 	/** Whether the Controller list widget currently has focus. Used for Delete Item UI command */
 	bool IsListFocused() const;
 

@@ -1427,6 +1427,11 @@ void SRemoteControlPanel::Refresh()
 	}
 
 	EntityList->Refresh();
+
+	if (ControllerPanel.IsValid())
+	{
+		ControllerPanel->Refresh();
+	}
 }
 
 void SRemoteControlPanel::AddToolbarWidget(TSharedRef<SWidget> Widget)
