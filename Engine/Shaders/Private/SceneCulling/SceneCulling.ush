@@ -97,10 +97,14 @@ FAabb UnpackAabb(uint2 Packed, uint BitsPerElement, float SizeScale = 1.0f)
 	return Aabb;
 }
 
+#define PCAF_ANY_CAST_SHADOW	(1u << 0u)
+
 struct FInstanceChunkAttributes
 {
 	FAabb Aabb;
 	float2 InstanceDrawDistanceMinMaxSquared;
+
+	uint AnyFlags; // Flags that are true if _any_ of the instances/primitive meet the criteria
 };
 
 FInstanceChunkAttributes UnpackInstanceChunkAttributes(FPackedChunkAttributes Packed, float AabbSizeScale = 1.0f, float RadiusScale = 1.0f)
@@ -108,7 +112,8 @@ FInstanceChunkAttributes UnpackInstanceChunkAttributes(FPackedChunkAttributes Pa
 	FInstanceChunkAttributes Result;
 	Result.Aabb = UnpackAabb(Packed.Aabb, SCENE_CULL_EXPLICIT_BOUNDS_BITS_PER_ELEMENT, AabbSizeScale);	
 	Result.InstanceDrawDistanceMinMaxSquared = Packed.InstanceDrawDistanceMinMaxSquared;
-
+	// The top 8 bits are flags
+	Result.AnyFlags = Packed.Aabb.x >> 24u;
 	return Result;
 }
 

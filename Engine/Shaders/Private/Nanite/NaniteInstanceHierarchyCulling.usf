@@ -69,6 +69,20 @@ bool AppendInstanceCullingWorkGroup(uint ItemChunksOffset, uint ViewGroupId, uin
 	return false;
 }
 
+void UpdateChunkPreCullStat(uint NumChunks, bool bShouldUpdate)
+{
+#if DEBUG_FLAGS
+	if (bShouldUpdate && (RenderFlags & NANITE_RENDER_FLAG_WRITE_STATS) != 0u)
+	{
+#if CULLING_PASS == CULLING_PASS_OCCLUSION_POST
+		InterlockedAdd(OutStatsBuffer[0].NumPostHierarchyChunksPreCull, NumChunks);
+#else
+		InterlockedAdd(OutStatsBuffer[0].NumMainHierarchyChunksPreCull, NumChunks);
+#endif
+	}
+#endif
+}
+
 #if CULLING_PASS == CULLING_PASS_OCCLUSION_POST
 Buffer<uint> InOccludedChunkArgs;
 StructuredBuffer<FOccludedChunkDraw> InOccludedChunkDraws;
@@ -88,6 +102,14 @@ void ProcessChunk(uint ChunkId, uint ViewGroupId, uint InOccludedViewMask)
 
 	const float LevelCellSize = CellData.BlockData.LevelCellSize;
 	FInstanceChunkAttributes ChunkAttributes = UnpackInstanceChunkAttributes(ExplicitChunkBounds[ChunkId], LevelCellSize * 2.0f, LevelCellSize * 0.5f);
+
+#if VIRTUAL_TEXTURE_TARGET
+	// Early out if none of the instances in the chunk cast shadows
+	if ((ChunkAttributes.AnyFlags & PCAF_ANY_CAST_SHADOW) == 0u)
+	{
+		return;
+	}
+#endif
 
 	FAabb CellRelativeBounds = ChunkAttributes.Aabb;
 	float3 ImplicitBoundsMin = float3(CellData.LocalCellCoord) * LevelCellSize - (LevelCellSize * 0.5f).xxx;
@@ -190,12 +212,7 @@ void InstanceHierarchyCellChunkCull_CS(uint3 GroupId : SV_GroupID, uint GroupThr
 		return;
 	}
 
-#if DEBUG_FLAGS
-	if ((RenderFlags & NANITE_RENDER_FLAG_WRITE_STATS) != 0u && WorkGroupSetup.DispatchThreadId == 0u)
-	{
-		InterlockedAdd(OutStatsBuffer[0].NumMainHierarchyChunksPreCull, WorkGroupLoadBalancer_GetNumItems());
-	}
-#endif
+	UpdateChunkPreCullStat(WorkGroupLoadBalancer_GetNumItems(), WorkGroupSetup.DispatchThreadId == 0u);
 
 	// decode payload into index
 	uint CellDrawIndex = WorkGroupSetup.WorkGroupInfo.Payload + WorkGroupSetup.Item.Payload;
@@ -221,6 +238,8 @@ void InstanceHierarchyChunkCull_CS(uint3 DispatchThreadID : SV_DispatchThreadID)
 	const uint ChunkId = OccDraw.ChunkId;
 	const uint ViewGroupId = OccDraw.ViewGroupId;
 	const uint InOccludedViewMask = OccDraw.OccludedViewMask;
+
+	UpdateChunkPreCullStat(NumChunkDraws, all(DispatchThreadID == 0u));
 #else
 	// exit if out of range
 	if (DispatchThreadID.y >= NumGroupIds || DispatchThreadID.x >= NumAllocatedChunks)
@@ -228,6 +247,7 @@ void InstanceHierarchyChunkCull_CS(uint3 DispatchThreadID : SV_DispatchThreadID)
 		return;
 	}
 
+	UpdateChunkPreCullStat(NumGroupIds * NumAllocatedChunks, all(DispatchThreadID == 0u));
 	const uint ChunkId = DispatchThreadID.x;
 
 	// early out if chunk not allocated / used by any cell
@@ -239,18 +259,6 @@ void InstanceHierarchyChunkCull_CS(uint3 DispatchThreadID : SV_DispatchThreadID)
 	const uint ViewGroupId = InGroupIds[DispatchThreadID.y];
 	const uint InOccludedViewMask = 0u;
 #endif
-
-#if DEBUG_FLAGS
-	if ((RenderFlags & NANITE_RENDER_FLAG_WRITE_STATS) != 0u && all(DispatchThreadID == 0u))
-	{
-#if CULLING_PASS == CULLING_PASS_OCCLUSION_POST
-		InterlockedAdd(OutStatsBuffer[0].NumPostHierarchyChunksPreCull, NumChunkDraws);
-#else
-		InterlockedAdd(OutStatsBuffer[0].NumMainHierarchyChunksPreCull, NumGroupIds * NumAllocatedChunks);
-#endif
-	}
-#endif
-
 
 	ProcessChunk(ChunkId, ViewGroupId, InOccludedViewMask);
 }

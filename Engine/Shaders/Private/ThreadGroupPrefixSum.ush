@@ -143,3 +143,20 @@ DECLARE_THREAD_GROUP_REDUCE_MAX(uint, uint, uint)
 DECLARE_THREAD_GROUP_REDUCE_MIN(float, asuint, asfloat)
 DECLARE_THREAD_GROUP_REDUCE_MIN(int, uint, int)
 DECLARE_THREAD_GROUP_REDUCE_MIN(uint, uint, uint)
+
+uint ThreadGroupReduceOr(uint Value, uint GroupThreadIndex)
+{
+	uint Result = Value;
+	ThreadGroupPrefixSumWorkspace[0][GroupThreadIndex] = Value;
+	GroupMemoryBarrierWithGroupSync();
+	for (uint Index = NUM_THREADS_PER_GROUP / 2U; Index > 0U; Index >>= 1U)
+	{
+		if (GroupThreadIndex < Index)
+		{
+			Result = Result | ThreadGroupPrefixSumWorkspace[0][GroupThreadIndex + Index];
+			ThreadGroupPrefixSumWorkspace[0][GroupThreadIndex] = Result;
+		}
+		GroupMemoryBarrierWithGroupSync();
+	}
+	return ThreadGroupPrefixSumWorkspace[0][0];
+} 

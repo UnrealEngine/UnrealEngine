@@ -26,30 +26,6 @@ FAabb TransformAABB(float4x4 Transform, float3 Center, float3 Extent)
 	return Result;
 }
 
-// pack a normalized AABB to an uint2, using BitsPerElement for each dimension
-// using floor on both min and max to avoid expansion when repacking already conservative bounds to the same precision.
-uint2 PackNormToUint2Floor(FAabb NormAabb, uint BitsPerElement)
-{
-	checkSlow(all(NormAabb.Min >= 0.0f) && all(NormAabb.Min <= 1.0f));
-	checkSlow(all(NormAabb.Max >= 0.0f) && all(NormAabb.Max <= 1.0f));
-
-	uint2 Result = {
-		PackNormToUintFloor(NormAabb.Min, BitsPerElement),
-		PackNormToUintFloor(NormAabb.Max, BitsPerElement)
-	};
-	return Result;
-}
-
-// pack a normalized AABB to an uint2, using BitsPerElement for each dimension
-// using floor on both min and max to avoid expansion when repacking already conservative bounds to the same precision.
-FPackedChunkAttributes PackNormToUint2Floor(FInstanceChunkAttributes InstanceCellAttributes)
-{
-	FPackedChunkAttributes Result;
-	Result.Aabb = PackNormToUint2Floor(InstanceCellAttributes.Aabb, SCENE_CULL_EXPLICIT_BOUNDS_BITS_PER_ELEMENT);
-	Result.InstanceDrawDistanceMinMaxSquared = InstanceCellAttributes.InstanceDrawDistanceMinMaxSquared;
-	return Result;
-}
-
 // pack a normalized FInstanceChunkAttributes to an uint2, using BitsPerElement for each dimension
 // rounds the upper bounds up, and the lower down to ensure conservative bounds.
 uint2 PackNormToUint2(FAabb NormAabb, uint BitsPerElement)
@@ -71,6 +47,7 @@ FPackedChunkAttributes PackNormToUint2(FInstanceChunkAttributes InstanceCellAttr
 	FPackedChunkAttributes Result;
 	Result.Aabb = PackNormToUint2(InstanceCellAttributes.Aabb, SCENE_CULL_EXPLICIT_BOUNDS_BITS_PER_ELEMENT);
 	Result.InstanceDrawDistanceMinMaxSquared = InstanceCellAttributes.InstanceDrawDistanceMinMaxSquared;
+	Result.Aabb.x |= InstanceCellAttributes.AnyFlags << 24u;
 	return Result;
 }
 
@@ -97,7 +74,8 @@ FInstanceChunkAttributes ThreadGroupReduce(FInstanceChunkAttributes InstanceCell
 	GroupMemoryBarrierWithGroupSync();
 	Result.InstanceDrawDistanceMinMaxSquared.y = ThreadGroupReduceMax(InstanceCellAttributes.InstanceDrawDistanceMinMaxSquared.y, GroupThreadIndex); 
 	GroupMemoryBarrierWithGroupSync();
-
+	Result.AnyFlags = ThreadGroupReduceOr(InstanceCellAttributes.AnyFlags, GroupThreadIndex); 
+	GroupMemoryBarrierWithGroupSync();
 	return Result;
 }
 
@@ -127,6 +105,10 @@ void ProcessInstance(uint InstanceId, FDFVector3 WorldToBlockRelativeTranslation
 			InOutAttributes.InstanceDrawDistanceMinMaxSquared.x = 0.0f;
 			InOutAttributes.InstanceDrawDistanceMinMaxSquared.y = POSITIVE_INFINITY;
 		}
+		if ((PrimitiveData.Flags & PRIMITIVE_SCENE_DATA_FLAG_CAST_SHADOWS) != 0u)
+		{
+			InOutAttributes.AnyFlags |= PCAF_ANY_CAST_SHADOW;
+		}	
 	}
 }
 
@@ -163,6 +145,7 @@ void ComputeExplicitChunkBounds(uint3 GroupId : SV_GroupID, uint GroupThreadInde
 	Attribs.Aabb.Min = float3(POSITIVE_INFINITY, POSITIVE_INFINITY, POSITIVE_INFINITY);
 	Attribs.Aabb.Max = float3(NEGATIVE_INFINITY, NEGATIVE_INFINITY, NEGATIVE_INFINITY);
 	Attribs.InstanceDrawDistanceMinMaxSquared = float2(POSITIVE_INFINITY, 0.0f);
+	Attribs.AnyFlags = 0u;
 
 	if (GroupThreadIndex < ChunkNumInstances)
 	{
@@ -183,6 +166,7 @@ void ComputeExplicitChunkBounds(uint3 GroupId : SV_GroupID, uint GroupThreadInde
 		CellRelativeNorm.Aabb.Max = saturate((GroupAttribs.Aabb.Max - CellMin) / (CellData.LocalBoundsExtent * 2.0f));
 		
 		CellRelativeNorm.InstanceDrawDistanceMinMaxSquared = GroupAttribs.InstanceDrawDistanceMinMaxSquared;
+		CellRelativeNorm.AnyFlags = GroupAttribs.AnyFlags;
 
 		OutExplicitChunkBoundsBuffer[ChunkId] = PackNormToUint2(CellRelativeNorm);
 		OutExplicitChunkCellIdsBuffer[ChunkId] = CellId;
