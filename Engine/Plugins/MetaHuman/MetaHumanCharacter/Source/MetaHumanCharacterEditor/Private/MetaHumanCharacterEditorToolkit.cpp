@@ -685,7 +685,7 @@ void FMetaHumanCharacterEditorToolkit::CreateMeshFromDNA()
 				UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
 				check(MetaHumanCharacterSubsystem);
 
-				MetaHumanCharacterSubsystem->ImportFaceDNA(MetaHumanCharacter, DNAReader.ToSharedRef());
+				MetaHumanCharacterSubsystem->ImportFaceDNA(MetaHumanCharacter, DNAReader);
 
 				UE::MetaHuman::Analytics::RecordCreateMeshFromDnaEvent(MetaHumanCharacter);
 			}

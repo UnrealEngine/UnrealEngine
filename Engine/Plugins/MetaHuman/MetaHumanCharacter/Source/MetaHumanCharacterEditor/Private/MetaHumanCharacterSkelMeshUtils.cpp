@@ -5,24 +5,25 @@
 #include "Engine/SkeletalMesh.h"
 #include "SkelMeshDNAUtils.h"
 #include "DNAAsset.h"
+#include "DNAUtils.h"
 #include "Rendering/SkeletalMeshModel.h"
 #include "Rendering/SkeletalMeshLODModel.h"
 #include "AnimationRuntime.h"
+#include "InterchangeDnaModule.h"
 #include "MetaHumanRigEvaluatedState.h"
-#include "AssetRegistry/IAssetRegistry.h"
 #include "Animation/AnimCurveMetadata.h"
 #include "Animation/AnimBlueprint.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimBlueprintGeneratedClass.h"
 #include "Materials/Material.h"
+#include "Misc/FileHelper.h"
 
 #include "MetaHumanCharacterEditorLog.h"
+#include "AssetRegistry/IAssetRegistry.h"
+#include "Interfaces/IPluginManager.h"
 
 namespace UE::MetaHuman
 {
-
-
-
 	void SetNormalForSoftSkinVertex(
 		const FVector3f& InPosition, 
 		const FVector3f& InNormal,
@@ -575,7 +576,7 @@ void FMetaHumanCharacterSkelMeshUtils::SetPostProcessAnimBP(TNotNull<USkeletalMe
 	}
 	else
 	{
-		InSkelMesh->SetPostProcessAnimBlueprint(nullptr);
+		InSkelMesh->SetPostProcessAnimBlueprint(nullptr); 
 	}
 }
 
@@ -636,4 +637,78 @@ TArray<FVector3f> FMetaHumanCharacterSkelMeshUtils::GetComponentSpaceJointTransl
 	}
 
 	return ComponentSpaceTranslations;
+}
+
+USkeletalMesh* FMetaHumanCharacterSkelMeshUtils::GetSkeletalMeshAssetFromDNA(TSharedPtr<IDNAReader>& InDNAReader, const FString& InAssetPath, const FString& InAssetName,
+										   const EMetaHumanImportDNAType InImportDNAType)
+{
+	FInterchangeDnaModule& DNAImportModule = FInterchangeDnaModule::GetModule();
+	if (USkeletalMesh* SkelMeshAsset = DNAImportModule.ImportSync(InAssetName, InAssetPath, InDNAReader, InImportDNAType))
+	{
+		return SkelMeshAsset;
+	}
+
+	return nullptr;
+}
+
+USkeletalMesh* FMetaHumanCharacterSkelMeshUtils::CreateArchetypeSkelMeshFromDNA(const EMetaHumanImportDNAType InImportDNAType, TSharedPtr<IDNAReader>& OutArchetypeDnaReader)
+{
+	USkeletalMesh* SkelMeshAsset = nullptr;
+	const FString DNAPath = GetArchetypeDNAPath(InImportDNAType);
+
+	TArray<uint8> DNADataAsBuffer;
+	if (FFileHelper::LoadFileToArray(DNADataAsBuffer, *DNAPath))
+	{
+		FString ArchetypeAssetName = GetTransientArchetypeMeshAssetName(InImportDNAType);
+		if (OutArchetypeDnaReader = ReadDNAFromBuffer(&DNADataAsBuffer, EDNADataLayer::All))
+		{
+			SkelMeshAsset = GetSkeletalMeshAssetFromDNA(OutArchetypeDnaReader, TEXT("/Engine/Transient"), ArchetypeAssetName, InImportDNAType);
+		}
+	}
+
+	return SkelMeshAsset;
+}
+
+FString FMetaHumanCharacterSkelMeshUtils::GetTransientArchetypeMeshAssetName(const EMetaHumanImportDNAType InImportDNAType)
+{
+	FString ArchetypeAssetName;
+	switch (InImportDNAType)
+	{
+	case EMetaHumanImportDNAType::Face:
+		ArchetypeAssetName = TEXT("Face");
+		break;
+	case EMetaHumanImportDNAType::Body:
+		ArchetypeAssetName = TEXT("Body");
+		break;
+	case EMetaHumanImportDNAType::Combined:
+		ArchetypeAssetName = TEXT("Combined");
+		break;
+	default:
+		ArchetypeAssetName = TEXT("Default");
+		break;
+	}
+
+	return ArchetypeAssetName;
+}
+
+FString FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAPath(const EMetaHumanImportDNAType InImportDNAType)
+{
+	const FString PluginDir = IPluginManager::Get().FindPlugin(TEXT(UE_PLUGIN_NAME))->GetContentDir();
+	FString DNAPath;
+
+	switch (InImportDNAType)
+	{
+	case EMetaHumanImportDNAType::Face:
+		DNAPath = PluginDir + TEXT("/Face/IdentityTemplate/SKM_Face.dna");
+		break;
+	case EMetaHumanImportDNAType::Body:
+		DNAPath = PluginDir + TEXT("/Body/IdentityTemplate/SKM_Body.dna");
+		break;
+	case EMetaHumanImportDNAType::Combined:
+		// TODO: Add a path to combined DNA when required
+	default:
+		break;
+	}
+
+	return DNAPath;
 }

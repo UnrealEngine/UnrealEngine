@@ -13,6 +13,7 @@
 
 class IDNAReader;
 class USkeletalMesh;
+enum class EMetaHumanImportDNAType : uint8;
 
 enum class EVertexPositionsAndNormals : uint8
 {
@@ -90,6 +91,7 @@ struct FMetaHumanCharacterSkelMeshUtils
 		const FDNAToSkelMeshMap& InDNAToSkelMeshMap,
 		ELodUpdateOption InUpdateOption, 
 		EVertexPositionsAndNormals InVertexUpdateOption);
+
 	static void UpdateLODModelVertexPositions(
 		TNotNull<USkeletalMesh*> InSkelMesh,
 		const FMetaHumanRigEvaluatedState& InVerticesAndNormals,
@@ -98,18 +100,25 @@ struct FMetaHumanCharacterSkelMeshUtils
 		ELodUpdateOption InUpdateOption, 
 		EVertexPositionsAndNormals InVertexUpdateOption);
 
-	static void UpdateBindPoseFromSource(
-		TNotNull<USkeletalMesh*> InSourceSkelMesh,
-		TNotNull<USkeletalMesh*> InTargetSkelMesh);
+	static void UpdateBindPoseFromSource(TNotNull<USkeletalMesh*> InSourceSkelMesh,	TNotNull<USkeletalMesh*> InTargetSkelMesh);
 
-	static void PopulateSkelMeshData(
-		TNotNull<USkeletalMesh*> InSkelMesh, 
-		TSharedPtr<IDNAReader> InDNAReader,
-		bool bIsFaceMesh);
+	static void PopulateSkelMeshData(TNotNull<USkeletalMesh*> InSkelMesh, TSharedPtr<IDNAReader> InDNAReader, bool bIsFaceMesh);
 
 	static void SetPostProcessAnimBP(TNotNull<USkeletalMesh*> InSkelMesh, FName PackageName);
 
 	static TArray<FVector3f> GetComponentSpaceJointTranslations(TNotNull<USkeletalMesh*> InSkelMesh);
+
+	/**
+	 * Create a USkeletalMesh asset with provided path using the dna interchange system for a given dna data and name.
+	 * The Skeletal mesh is created of a specified type and corresponding Skeleton is selected
+	 */
+	static USkeletalMesh* GetSkeletalMeshAssetFromDNA(TSharedPtr<IDNAReader>& InDNAReader, const FString& InAssetPath, const FString& InAssetName, const EMetaHumanImportDNAType InImportDNAType);
+
+	static USkeletalMesh* CreateArchetypeSkelMeshFromDNA(const EMetaHumanImportDNAType InImportDNAType, TSharedPtr<IDNAReader>& OutArchetypeDnaReader);
+	
+	static FString GetTransientArchetypeMeshAssetName(const EMetaHumanImportDNAType InImportDNAType);
+
+	static FString GetArchetypeDNAPath(const EMetaHumanImportDNAType InImportDNAType);
 };
 
 ENUM_CLASS_FLAGS(FMetaHumanCharacterSkelMeshUtils::EUpdateFlags);

@@ -160,7 +160,7 @@ void FMetaHumanCharacterSkinMaterials::SetHeadMaterialsOnMesh(const FMetaHumanCh
 void FMetaHumanCharacterSkinMaterials::SetBodyMaterialOnMesh(TNotNull<class UMaterialInterface*> InBodyMaterial, TNotNull<class USkeletalMesh*> InMesh)
 {
 	TArray<FSkeletalMaterial> MaterialSlots = InMesh->GetMaterials();
-
+	
 	UE::MetaHuman::TrySetMaterialByName(MaterialSlots, TEXT("body_shader_shader"), InBodyMaterial);
 
 	InMesh->SetMaterials(MaterialSlots);

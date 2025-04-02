@@ -118,11 +118,11 @@ bool FMetaHumanCharacterEditorTest::RunTest(const FString& InParams)
 	// Create a transient world where we can spawn an actor
 	FScopedTestWorld TestWorld;
 	UTEST_NOT_NULL_EXPR(TestWorld.World);
-
-	USkeletalMesh* FaceArchetypeMesh = LoadObject<USkeletalMesh>(nullptr, TEXT("/Script/Engine.SkeletalMesh'/" UE_PLUGIN_NAME "/Face/SKM_Face.SKM_Face'"));
+	
+	USkeletalMesh* FaceArchetypeMesh = UMetaHumanCharacterEditorSubsystem::GetFaceArchetypeMesh(EMetaHumanCharacterTemplateType::MetaHuman);
 	UTEST_NOT_NULL_EXPR(FaceArchetypeMesh);
-
-	USkeletalMesh* BodyArchetypeMesh = LoadObject<USkeletalMesh>(nullptr, TEXT("/Script/Engine.SkeletalMesh'/" UE_PLUGIN_NAME "/Body/IdentityTemplate/SKM_Body.SKM_Body'"));
+	
+	USkeletalMesh* BodyArchetypeMesh = UMetaHumanCharacterEditorSubsystem::GetBodyArchetypeMesh(EMetaHumanCharacterTemplateType::MetaHuman);
 	UTEST_NOT_NULL_EXPR(BodyArchetypeMesh);
 
 	// Create an editable character actor to test for Synthesized Textures
@@ -405,8 +405,8 @@ bool FMetaHumanCharacterAutoRigServiceTest::RunTest(const FString& InParams)
 		// In particular for handling lifetime issues with the titan texture synthesis static array of allocations
 		MetaHumanCharacterSubsystem->RemoveObjectToEdit(Character);
 	};
-
-	USkeletalMesh* FaceArchetypeMesh = LoadObject<USkeletalMesh>(nullptr, TEXT("/Script/Engine.SkeletalMesh'/" UE_PLUGIN_NAME "/Face/SKM_Face.SKM_Face'"));
+	
+	USkeletalMesh* FaceArchetypeMesh = UMetaHumanCharacterEditorSubsystem::GetFaceArchetypeMesh(EMetaHumanCharacterTemplateType::MetaHuman);
 	UTEST_NOT_NULL_EXPR(FaceArchetypeMesh);
 
 	UAssetUserData* UserData = FaceArchetypeMesh->GetAssetUserDataOfClass(UDNAAsset::StaticClass());

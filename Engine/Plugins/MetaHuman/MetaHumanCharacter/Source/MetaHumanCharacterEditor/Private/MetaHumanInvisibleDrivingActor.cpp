@@ -8,16 +8,18 @@
 #include "Engine/SkeletalMesh.h"
 #include "Animation/AnimSingleNodeInstance.h"
 #include "LiveLinkTypes.h"
+#include "MetaHumanCharacterEditorSubsystem.h"
 
 AMetaHumanInvisibleDrivingActor::AMetaHumanInvisibleDrivingActor()
 {
 	USkeletalMeshComponent* SkelMeshComponent = GetSkeletalMeshComponent();
 	if (ensure(SkelMeshComponent))
 	{
-		static ConstructorHelpers::FObjectFinder<USkeletalMesh> SkelMeshFinder(TEXT("/" UE_PLUGIN_NAME "/Body/IdentityTemplate/SKM_Body"));
-		if (SkelMeshFinder.Succeeded())
+		if (!HasAnyFlags(RF_ClassDefaultObject))
 		{
-			SkelMeshComponent->SetSkeletalMesh(SkelMeshFinder.Object);
+			// Create a new preview body for animation retargeting
+			USkeletalMesh* Mesh = UMetaHumanCharacterEditorSubsystem::GetBodyArchetypeMesh(EMetaHumanCharacterTemplateType::MetaHuman);
+			SkelMeshComponent->SetSkeletalMesh(Mesh);
 		}
 
 		static ConstructorHelpers::FClassFinder<UAnimInstance> PreviewAnimBPClassFinder(TEXT("/" UE_PLUGIN_NAME "/Animation/ABP_AnimationPreview.ABP_AnimationPreview_C"));

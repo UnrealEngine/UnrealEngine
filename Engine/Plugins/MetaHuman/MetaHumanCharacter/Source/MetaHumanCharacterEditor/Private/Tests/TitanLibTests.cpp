@@ -9,6 +9,7 @@
 #include "MetaHumanCharacterIdentity.h"
 #include "SkelMeshDNAUtils.h"
 #include "MetaHumanRigEvaluatedState.h"
+#include "MetaHumanCharacterEditorSubsystem.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -121,7 +122,7 @@ bool FTestMetaHumanCharacterIdentityTest::RunTest(const FString& InParameters)
 
 		if (InParameters == "MetaHumanCharacterIdentity_MH")
 		{
-			ExampleSkelMeshPath = TEXT("/MetaHumanCharacter/Face/SKM_Face.SKM_Face");
+			ExampleSkelMeshPath = TEXT("/MetaHumanCharacter/Face/IdentityTemplate/SKM_Face.dna");
 			MHCDataRelativePath = TEXT("/Content/Face/IdentityTemplate/");
 			ExpectedNumberOfPresets = 154;
 			ExpectedNumVertices = 69614;
@@ -138,7 +139,7 @@ bool FTestMetaHumanCharacterIdentityTest::RunTest(const FString& InParameters)
 			ExpectedNumLandmarks = 42;
 		}
 
-		USkeletalMesh* ExampleSkelMesh = LoadObject<USkeletalMesh>((UObject*)GetTransientPackage(), *ExampleSkelMeshPath);
+		USkeletalMesh* ExampleSkelMesh = UMetaHumanCharacterEditorSubsystem::GetFaceArchetypeMesh(EMetaHumanCharacterTemplateType::MetaHuman);
 		if (!ExampleSkelMesh)
 		{
 			UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Failed to load SkeletalMesh asset from path: %s"), *ExampleSkelMeshPath);

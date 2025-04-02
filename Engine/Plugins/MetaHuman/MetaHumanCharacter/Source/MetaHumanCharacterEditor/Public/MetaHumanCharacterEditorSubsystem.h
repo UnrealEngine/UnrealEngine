@@ -297,7 +297,7 @@ private:
 	/**
 	* Creates facial SkeletalMesh from DNA through DNA Interchange system and attaches it to CharacterData->FaceMesh.
 	*/
-	void CreateMeshFromDNA(TNotNull<const UMetaHumanCharacter*> InCharacter, TSharedPtr<IDNAReader>& InDNAReader, TSharedRef<FMetaHumanCharacterEditorData>& InOutCharacterData);
+	void CreateMeshFromDNA(TNotNull<const UMetaHumanCharacter*> InCharacter, TSharedPtr<IDNAReader>& InDNAReader, TSharedRef<FMetaHumanCharacterEditorData>& OutCharacterData);
 	
 	/** 
 	 * Fills in textures with image data for any pending textures that are ready.
@@ -388,6 +388,16 @@ public:
 	bool CanBuildMetaHuman(TNotNull<const UMetaHumanCharacter*> InCharacter, FText& OutErrorMessage);
 
 	[[nodiscard]] class UMaterialInstanceConstant* TryGetBodyMaterialInstance(TNotNull<const UMetaHumanCharacter*> InCharacter);
+
+	/**
+	 * Returns the Face Archetype Mesh for the given template type
+	 */
+	static USkeletalMesh* GetFaceArchetypeMesh(EMetaHumanCharacterTemplateType InTemplateType);
+
+	/**
+	 * Returns the Body Archetype Mesh for the given template type
+	 */
+	static USkeletalMesh* GetBodyArchetypeMesh(EMetaHumanCharacterTemplateType InTemplateType);
 
 public:
 	//
@@ -610,7 +620,7 @@ public:
 	/**
 	 * Create a face skeletal mesh from the imported DNA.
 	 */
-	void ImportFaceDNA(TNotNull<const UMetaHumanCharacter*> InCharacter, TSharedRef<IDNAReader> InFaceDNAReader);
+	void ImportFaceDNA(TNotNull<const UMetaHumanCharacter*> InCharacter, TSharedPtr<IDNAReader> InFaceDNAReader);
 
 	/**
 	 * Enable skeletal post-processing.
@@ -920,16 +930,6 @@ private:
 	 * If the Identity for the template doesn't exist it will be created and cached in CharacterIdentities
 	 */
 	const FMetaHumanCharacterIdentityModels& GetOrCreateCharacterIdentity(EMetaHumanCharacterTemplateType InTemplateType);
-
-	/**
-	 * Returns the Face Archetype Mesh for the given template type
-	 */
-	static USkeletalMesh* GetFaceArchetypeMesh(EMetaHumanCharacterTemplateType InTemplateType);
-
-	/**
-	 * Returns the Body Archetype Mesh for the given template type
-	 */
-	static USkeletalMesh* GetBodyArchetypeMesh(EMetaHumanCharacterTemplateType InTemplateType);
 
 	static UPhysicsAsset* GetBodyArchetypePhysicsAsset(EMetaHumanCharacterTemplateType InTemplateType);
 

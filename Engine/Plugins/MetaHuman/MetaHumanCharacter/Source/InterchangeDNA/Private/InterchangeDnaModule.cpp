@@ -100,8 +100,6 @@ USkeletalMesh* FInterchangeDnaModule::ImportSync(const FString& InNewRigAssetNam
 				}
 				else if (InImportDNAType == EMetaHumanImportDNAType::Body)
 				{
-					// TODO: Temporary rotate offset until body DNAs are Z-up.
-					PipeAsset->ImportOffsetRotation = FRotator(-90, 0, 0);
 					PluginSkeleton = LoadObject<USkeleton>(nullptr, TEXT("/Script/Engine.Skeleton'/" UE_PLUGIN_NAME "/Body/SKEL_MetaHuman_Base.SKEL_MetaHuman_Base'"));
 				}
 				else

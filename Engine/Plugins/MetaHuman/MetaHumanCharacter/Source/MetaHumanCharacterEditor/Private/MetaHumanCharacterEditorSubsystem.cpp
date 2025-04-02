@@ -560,18 +560,17 @@ TSharedPtr<FMetaHumanCharacterEditorData> UMetaHumanCharacterEditorSubsystem::Cr
 	return CharacterData;
 }
 
-void UMetaHumanCharacterEditorSubsystem::CreateMeshFromDNA(TNotNull<const UMetaHumanCharacter*> InCharacter, TSharedPtr<IDNAReader>& InDNAReader, TSharedRef<FMetaHumanCharacterEditorData>& InOutCharacterData)
+void UMetaHumanCharacterEditorSubsystem::CreateMeshFromDNA(TNotNull<const UMetaHumanCharacter*> InCharacter, TSharedPtr<IDNAReader>& InDNAReader, TSharedRef<FMetaHumanCharacterEditorData>& OutCharacterData)
 {
 	const FString PackagePath = InCharacter->GetOutermost()->GetName() / TEXT("Face");
 	const FString AssetName = FString::Format(TEXT("{0}_FaceMesh"), { InCharacter->GetName() });
 	const FString FullPath = FPackageName::GetLongPackagePath(PackagePath / AssetName);
+	
+	USkeletalMesh* FaceMesh = FMetaHumanCharacterSkelMeshUtils::GetSkeletalMeshAssetFromDNA(InDNAReader, PackagePath, AssetName, EMetaHumanImportDNAType::Face);
+	FMetaHumanCharacterSkelMeshUtils::PopulateSkelMeshData(FaceMesh, InDNAReader, true /*bIsFace*/);
 
-	FInterchangeDnaModule& DNAImportModule = FInterchangeDnaModule::GetModule();
-	USkeletalMesh* FaceMesh = DNAImportModule.ImportSync(AssetName, FullPath, InDNAReader);
-	FMetaHumanCharacterSkelMeshUtils::PopulateSkelMeshData(FaceMesh, InDNAReader, true);
-	//FaceMesh->Rename(nullptr, this);
-	InOutCharacterData->FaceMesh = DuplicateObject(FaceMesh, this);
-	InOutCharacterData->FaceDnaToSkelMeshMap = MakeShareable(USkelMeshDNAUtils::CreateMapForUpdatingNeutralMesh(FaceMesh));
+	OutCharacterData->FaceMesh = FaceMesh;
+	OutCharacterData->FaceDnaToSkelMeshMap = MakeShareable(USkelMeshDNAUtils::CreateMapForUpdatingNeutralMesh(FaceMesh));
 }
 
 void UMetaHumanCharacterEditorSubsystem::ResetTextureSynthesis()
@@ -1130,7 +1129,7 @@ void UMetaHumanCharacterEditorSubsystem::DisableSkeletalPostProcessing(TNotNull<
 	}
 }
 
-void UMetaHumanCharacterEditorSubsystem::ImportFaceDNA(TNotNull<const UMetaHumanCharacter*> InCharacter, TSharedRef<IDNAReader> InFaceDNAReader)
+void UMetaHumanCharacterEditorSubsystem::ImportFaceDNA(TNotNull<const UMetaHumanCharacter*> InCharacter, TSharedPtr<IDNAReader> InFaceDNAReader)
 {
 	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
 
@@ -1147,7 +1146,7 @@ void UMetaHumanCharacterEditorSubsystem::ImportFaceDNA(TNotNull<const UMetaHuman
 
 	FInterchangeDnaModule& DNAImportModule = FInterchangeDnaModule::GetModule();
 	USkeletalMesh* RigSkeletalMesh = DNAImportModule.ImportSync(NewRigAssetName, NewRigPath, InFaceDNAReader);
-	FMetaHumanCharacterSkelMeshUtils::PopulateSkelMeshData(RigSkeletalMesh, InFaceDNAReader, true);
+	FMetaHumanCharacterSkelMeshUtils::PopulateSkelMeshData(RigSkeletalMesh, InFaceDNAReader, true /*bIsFace*/);
 
 	UPackage* NewPackage = CreatePackage(*NewRigPath);
 	USkeletalMesh* NewAsset = DuplicateObject(RigSkeletalMesh, NewPackage, FName(NewRigAssetName));
@@ -2128,14 +2127,20 @@ const UMetaHumanCharacterEditorSubsystem::FMetaHumanCharacterIdentityModels& UMe
 USkeletalMesh* UMetaHumanCharacterEditorSubsystem::GetFaceArchetypeMesh(EMetaHumanCharacterTemplateType InTemplateType)
 {
 	USkeletalMesh* FaceArchetypeMesh = nullptr;
-
-	// TODO: Loading the skeletal meshes using LoadObject here is a temporary solution.
+	
 	if (InTemplateType == EMetaHumanCharacterTemplateType::MetaHuman)
 	{
-		FaceArchetypeMesh = LoadObject<USkeletalMesh>(nullptr, TEXT("/Script/Engine.SkeletalMesh'/" UE_PLUGIN_NAME "/Face/SKM_Face.SKM_Face'"));
+		TSharedPtr<IDNAReader> ArchetypeDnaReader = nullptr;
+		FaceArchetypeMesh = FMetaHumanCharacterSkelMeshUtils::CreateArchetypeSkelMeshFromDNA(EMetaHumanImportDNAType::Face, ArchetypeDnaReader);
+		if (FaceArchetypeMesh)
+		{
+			FMetaHumanCharacterSkelMeshUtils::PopulateSkelMeshData(FaceArchetypeMesh, ArchetypeDnaReader, true /*bIsFace*/);
+		}
+		else
+		{
+			UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Failed to load the face archetype DNA file from plugin content");
+		}
 	}
-
-	check(FaceArchetypeMesh);
 
 	return FaceArchetypeMesh;
 }
@@ -2146,7 +2151,16 @@ USkeletalMesh* UMetaHumanCharacterEditorSubsystem::GetBodyArchetypeMesh(EMetaHum
 
 	if (InTemplateType == EMetaHumanCharacterTemplateType::MetaHuman)
 	{
-		BodyArchetypeMesh = LoadObject<USkeletalMesh>(nullptr, TEXT("/Script/Engine.SkeletalMesh'/" UE_PLUGIN_NAME "/Body/IdentityTemplate/SKM_Body.SKM_Body'"));
+		TSharedPtr<IDNAReader> ArchetypeDnaReader = nullptr;
+		BodyArchetypeMesh = FMetaHumanCharacterSkelMeshUtils::CreateArchetypeSkelMeshFromDNA(EMetaHumanImportDNAType::Body, ArchetypeDnaReader);
+		if (BodyArchetypeMesh)
+		{
+			FMetaHumanCharacterSkelMeshUtils::PopulateSkelMeshData(BodyArchetypeMesh, ArchetypeDnaReader, false /*bIsFace*/);
+		}
+		else
+		{
+			UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Failed to load the body archetype DNA file from plugin content"));
+		}
 	}
 	else
 	{
@@ -2290,7 +2304,7 @@ TSharedPtr<IDNAReader> UMetaHumanCharacterEditorSubsystem::ApplyBodyDNA(TNotNull
 		
 		 FInterchangeDnaModule& DNAImportModule = FInterchangeDnaModule::GetModule();
 		 USkeletalMesh* BodyMesh = DNAImportModule.ImportSync(AssetName, FullPath, InBodyDNAReader, EMetaHumanImportDNAType::Body);
-		 FMetaHumanCharacterSkelMeshUtils::PopulateSkelMeshData(BodyMesh, InBodyDNAReader, false);
+		 FMetaHumanCharacterSkelMeshUtils::PopulateSkelMeshData(BodyMesh, InBodyDNAReader, false /*bIsFace*/);
 		 CharacterData->BodyMesh = DuplicateObject(BodyMesh, this);
 		 CharacterData->BodyDnaToSkelMeshMap = MakeShareable(USkelMeshDNAUtils::CreateMapForUpdatingNeutralMesh(BodyMesh));
 		
