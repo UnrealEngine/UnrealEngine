@@ -4,7 +4,7 @@
 
 #include "OptimusNode.h"
 #include "OptimusNodeSubGraph.h"
-
+#include "OptimusDeformer.h"
 
 #include "OptimusFunctionNodeGraph.generated.h"
 
