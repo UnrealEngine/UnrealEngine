@@ -1023,7 +1023,7 @@ namespace uba
 
 				if (allowParallel && m_workManager)
 				{
-					m_workManager->AddWork([&traverseCasFileDir, p = TString(fullPath.data)](const WorkContext&) { traverseCasFileDir(p); }, 1, TC("TraverseCasFiles"));
+					m_workManager->AddWork([&traverseCasFileDir, p = fullPath.ToString()](const WorkContext&) { traverseCasFileDir(p); }, 1, TC("TraverseCasFiles"));
 				}
 				else
 				{
@@ -1643,7 +1643,7 @@ namespace uba
 		TraverseAllCasFiles(casRoot.data, [&](const StringBufferBase& fullPath, const DirectoryEntry& e)
 			{
 				++entryCount;
-				workManager.AddWork([&, filePath = TString(fullPath.data), name = TString(e.name), lastWritten = e.lastWritten](const WorkContext&)
+				workManager.AddWork([&, filePath = fullPath.ToString(), name = TString(e.name), lastWritten = e.lastWritten](const WorkContext&)
 					{
 						StringBuffer<> timeStr;
 						writeTimeAgo(timeStr, lastWritten);
@@ -1743,7 +1743,7 @@ namespace uba
 					u64 lastWritten = e.lastWritten;
 					u64 size = e.size;
 
-					workManager.AddWork([&, p = TString(path.data), lastWritten, size](const WorkContext&)
+					workManager.AddWork([&, p = path.ToString(), lastWritten, size](const WorkContext&)
 						{
 							++foundFiles;
 							StringKey key = ToStringKey(p.data(), p.size());

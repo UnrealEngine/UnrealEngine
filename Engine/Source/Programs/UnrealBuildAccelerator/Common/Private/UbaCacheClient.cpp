@@ -641,7 +641,7 @@ namespace uba
 
 				if (!outIsMatch)
 					if (m_reportMissReason && path.count) // if empty this has already been reported
-						misses.push_back({TString(path.data), entryIndex, cacheCasKey, localCasKey });
+						misses.push_back({path.ToString(), entryIndex, cacheCasKey, localCasKey });
 				return true;
 			};
 

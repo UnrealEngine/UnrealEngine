@@ -974,7 +974,7 @@ namespace uba
 					entryType = LogEntryType_Error;
 				}
 				SCOPED_FUTEX(logLinesLock, lock);
-				logLines[logLinesIndex].push_back({ TString(name.data), entryType });
+				logLines[logLinesIndex].push_back({ name.ToString(), entryType });
 			}
 
 			logLinesAvailable.Set();

@@ -689,7 +689,7 @@ namespace uba
 		{
 			m_exitCode = GetLastError();
 			temp.Clear().Appendf(TC("Failed to copy %s to %s (%s)"), fromName.data, toName.data, LastErrorToText(m_exitCode).data);
-			m_logLines.push_back({ TString(temp.data), LogEntryType_Error });
+			m_logLines.push_back({ temp.ToString(), LogEntryType_Error });
 			return true;
 		}
 		

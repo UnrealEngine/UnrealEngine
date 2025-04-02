@@ -238,9 +238,9 @@ namespace uba
 				if (CaseInsensitiveFs)
 					fixedPath2.MakeLower();
 				if (pushFront)
-					outCodeFiles.push_front({TString(fixedPath2.data), hasPch});
+					outCodeFiles.push_front({fixedPath2.ToString(), hasPch});
 				else
-					outCodeFiles.push_back({TString(fixedPath2.data), hasPch});
+					outCodeFiles.push_back({fixedPath2.ToString(), hasPch});
 			};
 
 		auto AddRoot = [&](const StringView& path)
@@ -264,7 +264,7 @@ namespace uba
 					if (bloomFilter.IsEmpty())
 						return;
 				}
-				instance.includeRoots.push_back({TString(fixedPath2.data), bloomFilter});
+				instance.includeRoots.push_back({fixedPath2.ToString(), bloomFilter});
 			};
 
 		auto IgnoreOption = [](const StringView& path) { UBA_CRAWLER_DEBUG_PRINT("IGNORED", path.data); };
@@ -715,7 +715,7 @@ namespace uba
 						include.FixPathSeparators();
 
 						auto work = 
-						[this, ref = InstanceRef(instance), isQuote, isInclude, include2 = TString(include.data), codeFile2 = TString(codeFile.data), hf = &handledFiles, parseDefines](const WorkContext& context)
+						[this, ref = InstanceRef(instance), isQuote, isInclude, include2 = include.ToString(), codeFile2 = codeFile.ToString(), hf = &handledFiles, parseDefines](const WorkContext& context)
 							{
 								auto& instance = ref.instance;
 								auto& handledFiles = *hf;
@@ -873,7 +873,7 @@ namespace uba
 				if (isDirectory)
 				{
 					codeFilePath.Append(PathSeparator);
-					m_workManager.AddWork([this, ref = InstanceRef(instance), codeFile = TString(codeFilePath.data)](const WorkContext& context)
+					m_workManager.AddWork([this, ref = InstanceRef(instance), codeFile = codeFilePath.ToString()](const WorkContext& context)
 						{
 							TraverseInclude(context.tracker, ref.instance, codeFile);
 						}, 1, TC("CrawlBiDir"), ColorWork);
@@ -885,7 +885,7 @@ namespace uba
 						return;
 					#endif
 
-					m_workManager.AddWork([this, ref = InstanceRef(instance), codeFile = TString(codeFilePath.data)](const WorkContext& context)
+					m_workManager.AddWork([this, ref = InstanceRef(instance), codeFile = codeFilePath.ToString()](const WorkContext& context)
 						{
 							if (!ref.instance.createFileFunc(context.tracker, codeFile, {}))
 								m_logger.Warning(TC("Failed to open file %s from builtindir"), codeFile.c_str());

@@ -982,7 +982,7 @@ namespace uba
 					if (!seenIds.insert(e.id).second)
 						return;
 					lock.Leave();
-					workManager.AddWork([&, filePath = TString(fullPath.data)](const WorkContext& context)
+					workManager.AddWork([&, filePath = fullPath.ToString()](const WorkContext& context)
 						{
 							PopulateCasFromDirsRecursive(filePath.c_str(), workManager, seenIds, seenIdsLock, shouldExit);
 						}, 1, TC("PopulateCasFromDirsRecursive"), ColorWork);
@@ -1015,7 +1015,7 @@ namespace uba
 					return;
 				}
 
-				workManager.AddWork([&, fe = &fileEntry, lw = e.lastWritten, s = e.size, filePath = TString(fullPath.data)](const WorkContext& context)
+				workManager.AddWork([&, fe = &fileEntry, lw = e.lastWritten, s = e.size, filePath = fullPath.ToString()](const WorkContext& context)
 					{
 						auto feLockLeave = MakeGuard([fe]() { fe->lock.Leave(); });
 

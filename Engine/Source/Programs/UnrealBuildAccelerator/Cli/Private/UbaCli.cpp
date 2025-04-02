@@ -259,7 +259,7 @@ namespace uba
 						return PrintHelp(TC("-vfs needs a semicolon between virtual and local path"));
 					*(tchar*)semi = 0;
 					const tchar* localPath = semi + 1;
-					vfsEntries.push_back({TString(value.data), TString(localPath)});
+					vfsEntries.push_back({value.ToString(), TString(localPath)});
 				}
 				else if (name.Equals(TCV("-capacity")))
 				{
