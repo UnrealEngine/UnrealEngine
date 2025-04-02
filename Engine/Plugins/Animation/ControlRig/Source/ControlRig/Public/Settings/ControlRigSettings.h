@@ -140,12 +140,6 @@ public:
 	bool bArrangeByModules;
 
 	/**
-	 * If turned on the modules in the Anim Outliner will be arranged in a flat list.
-	 */
-	UPROPERTY(EditAnywhere, config, Category = Outliner)
-	bool bFlattenModules;
-
-	/**
 	 * Defines how the element names will be displayed in treeviews, anim outliner etc
 	 */
 	UPROPERTY(EditAnywhere, config, Category = Outliner)
