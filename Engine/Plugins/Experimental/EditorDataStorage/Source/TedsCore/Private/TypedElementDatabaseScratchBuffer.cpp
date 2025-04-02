@@ -11,9 +11,14 @@ namespace UE::Editor::DataStorage
 	{
 	}
 
-	void* FScratchBuffer::Allocate(SIZE_T Size, uint32 Alignment)
+	void* FScratchBuffer::AllocateUninitialized(SIZE_T Size, uint32 Alignment)
 	{
 		return CurrentAllocator.load()->Malloc(Size, Alignment);
+	}
+
+	void* FScratchBuffer::AllocateZeroInitialized(SIZE_T Size, uint32 Alignment)
+	{
+		return CurrentAllocator.load()->MallocAndMemset(Size, Alignment, 0);
 	}
 
 	void FScratchBuffer::BatchDelete()

@@ -237,7 +237,7 @@ namespace UE::Editor::DataStorage
 						int32 Count = 0;
 						for (FAddedColumnsBatch* const AddColumns : AddedColumnsBatchQueue)
 						{
-							Count += AddColumns->EntityCount;
+							Count += AddColumns->Entities.Num();
 						}
 						const int32 AddedColumnsBathRowsCount = Count;
 
@@ -251,7 +251,7 @@ namespace UE::Editor::DataStorage
 						Count = 0;
 						for (FRemovedColumnsBatch* const RemovedColumns : RemovedColumnsBatchQueue)
 						{
-							Count += RemovedColumns->EntityCount;
+							Count += RemovedColumns->Entities.Num();
 						}
 						const int32 RemovedColumnsBatchRowCount = Count;
 
@@ -275,8 +275,7 @@ namespace UE::Editor::DataStorage
 
 						for (FAddedColumnsBatch* const AddColumns : AddedColumnsBatchQueue)
 						{
-							TArrayView<FMassEntityHandle> Rows(AddColumns->Entities, AddColumns->EntityCount);
-							for (const FMassEntityHandle& Row : Rows)
+							for (const FMassEntityHandle& Row : AddColumns->Entities)
 							{
 								FRowOperations& Operations = RowOperations.FindOrAdd(Row);
 								Operations.ColumnsChange.AddedTags += AddColumns->AddDescriptor.Tags;
@@ -330,8 +329,7 @@ namespace UE::Editor::DataStorage
 
 						for (FRemovedColumnsBatch* const RemovedColumns : RemovedColumnsBatchQueue)
 						{
-							TArrayView<FMassEntityHandle> Rows(RemovedColumns->Entities, RemovedColumns->EntityCount);
-							for (const FMassEntityHandle& Row : Rows)
+							for (const FMassEntityHandle& Row : RemovedColumns->Entities)
 							{
 								FRowOperations& Operations = RowOperations.FindOrAdd(Row);
 								Operations.ColumnsChange.RemovedTags += RemovedColumns->RemoveDescriptor.Tags;
@@ -522,16 +520,12 @@ namespace UE::Editor::DataStorage
 				FScratchBuffer& ScratchBuffer = Environment.GetScratchBuffer();
 				
 				FAddDynamicColumnsBatch* CommandData = ScratchBuffer.Emplace<FAddDynamicColumnsBatch>();
-				TArrayView<RowHandle> ScratchRows = MakeArrayView(
-					ScratchBuffer.EmplaceArray<RowHandle>(Rows.Num()),
-					Rows.Num());
-				TArrayView<FDynamicColumnDescription> ScratchDescriptions = MakeArrayView(
-					ScratchBuffer.EmplaceArray<FDynamicColumnDescription>(DynamicColumnDescriptions.Num()),
-					DynamicColumnDescriptions.Num());
-				
-				TArrayView<const UScriptStruct*> ScratchTypes = MakeArrayView(
-					ScratchBuffer.EmplaceArray<const UScriptStruct*>(DynamicColumnDescriptions.Num()),
-					DynamicColumnDescriptions.Num());
+				TArrayView<RowHandle> ScratchRows = 
+					ScratchBuffer.AllocateUninitializedArray<RowHandle>(Rows.Num());
+				TArrayView<FDynamicColumnDescription> ScratchDescriptions = 
+					ScratchBuffer.AllocateZeroInitializedArray<FDynamicColumnDescription>(DynamicColumnDescriptions.Num());
+				TArrayView<const UScriptStruct*> ScratchTypes = 
+					ScratchBuffer.AllocateUninitializedArray<const UScriptStruct*>(DynamicColumnDescriptions.Num());
 				
 				CopyArrayViews(Rows, ScratchRows);
 				CopyArrayViews(DynamicColumnDescriptions, ScratchDescriptions);
@@ -588,7 +582,7 @@ namespace UE::Editor::DataStorage
 				checkf(UE::Mass::IsA<FMassFragment>(ObjectType), TEXT("Column [%s] can not be a tag"), *ObjectType->GetName());
 	
 				FScratchBuffer& ScratchBuffer = Environment.GetScratchBuffer();
-				void* ColumnData = ScratchBuffer.Allocate(ObjectType->GetStructureSize(), ObjectType->GetMinAlignment());
+				void* ColumnData = ScratchBuffer.AllocateUninitialized(ObjectType->GetStructureSize(), ObjectType->GetMinAlignment());
 				FAddValueColumn* AddedColumn =
 					ScratchBuffer.Emplace<FAddValueColumn>(Relocator, ObjectType, FMassEntityHandle::FromNumber(Row), ColumnData);
 
@@ -638,7 +632,7 @@ namespace UE::Editor::DataStorage
 			{
 				FScratchBuffer& ScratchBuffer = Environment.GetScratchBuffer();
 				// DynamicColumn types are derivations from their template that add no new members.  The size and alignment will be the same
-				void* ColumnData = ScratchBuffer.Allocate(Description.TemplateType->GetStructureSize(), Description.TemplateType->GetMinAlignment());
+				void* ColumnData = ScratchBuffer.AllocateUninitialized(Description.TemplateType->GetStructureSize(), Description.TemplateType->GetMinAlignment());
 				FAddDynamicColumn* AddedColumn =
 					ScratchBuffer.Emplace<FAddDynamicColumn>(Relocator, Description, FMassEntityHandle::FromNumber(Row), ColumnData);
 		
@@ -707,15 +701,14 @@ namespace UE::Editor::DataStorage
 				FAddedColumnsBatch* AddedColumns = ScratchBuffer.Emplace<FAddedColumnsBatch>();
 				TedsColumnsToMassDescriptor(AddedColumns->AddDescriptor, ColumnTypes);
 		
-				FMassEntityHandle* Entities = ScratchBuffer.EmplaceArray<FMassEntityHandle>(Rows.Num());
-				AddedColumns->Entities = Entities;
+				AddedColumns->Entities = ScratchBuffer.AllocateZeroInitializedArray<FMassEntityHandle>(Rows.Num());
+				FMassEntityHandle* Entities = AddedColumns->Entities.GetData();
 				for (RowHandle Row : Rows)
 				{
 					*Entities = FMassEntityHandle::FromNumber(Row);
 					Entities++;
 				}
-				AddedColumns->EntityCount = Rows.Num();
-
+				
 				if (bBatchDeferredCommands)
 				{
 					AddedColumnsBatchQueue.AddElement(AddedColumns);
@@ -725,13 +718,11 @@ namespace UE::Editor::DataStorage
 				this->Context.Defer().template PushCommand<FMassDeferredAddCommand>(
 					[AddedColumns](FMassEntityManager& System)
 					{
-						FMassEntityHandle* Entities = AddedColumns->Entities;
-						int32 Count = AddedColumns->EntityCount;
-						for (int32 Counter = 0; Counter < Count; ++Counter)
+						for (FMassEntityHandle& Entity : AddedColumns->Entities)
 						{
-							if (System.IsEntityValid(*Entities))
+							if (System.IsEntityValid(Entity))
 							{
-								System.AddCompositionToEntity_GetDelta(*Entities++, AddedColumns->AddDescriptor);
+								System.AddCompositionToEntity_GetDelta(Entity, AddedColumns->AddDescriptor);
 							}
 						}
 					});
@@ -771,14 +762,13 @@ namespace UE::Editor::DataStorage
 				FRemovedColumnsBatch* RemovedColumns = ScratchBuffer.Emplace<FRemovedColumnsBatch>();
 				TedsColumnsToMassDescriptorIfActiveTable(RemovedColumns->RemoveDescriptor, ColumnTypes);
 
-				FMassEntityHandle* Entities = ScratchBuffer.EmplaceArray<FMassEntityHandle>(Rows.Num());
-				RemovedColumns->Entities = Entities;
+				RemovedColumns->Entities = ScratchBuffer.EmplaceArray<FMassEntityHandle>(Rows.Num());
+				FMassEntityHandle* Entities = RemovedColumns->Entities.GetData();
 				for (RowHandle Row : Rows)
 				{
 					*Entities = FMassEntityHandle::FromNumber(Row);
 					Entities++;
 				}
-				RemovedColumns->EntityCount = Rows.Num();
 
 				if (bBatchDeferredCommands)
 				{
@@ -789,9 +779,8 @@ namespace UE::Editor::DataStorage
 					this->Context.Defer().template PushCommand<FMassDeferredRemoveCommand>(
 						[RemovedColumns](FMassEntityManager& System)
 						{
-							FMassEntityHandle* Entities = RemovedColumns->Entities;
-							int32 Count = RemovedColumns->EntityCount;
-
+							TArrayView<FMassEntityHandle> Entities = RemovedColumns->Entities;
+							
 							using EntityHandleArray = TArray<FMassEntityHandle, TInlineAllocator<32>>;
 							using EntityArchetypeLookup = TMap<FMassArchetypeHandle, EntityHandleArray, TInlineSetAllocator<32>>;
 							using ArchetypeEntityArray = TArray<FMassArchetypeEntityCollection, TInlineAllocator<32>>;
@@ -804,15 +793,14 @@ namespace UE::Editor::DataStorage
 							// This could be improved by adding an operation that would both combine the Fragments and Tags change in one bath operation.
 							if (!RemovedColumns->RemoveDescriptor.Fragments.IsEmpty())
 							{
-								for (int32 Counter = 0; Counter < Count; ++Counter)
+								for (FMassEntityHandle Entity : Entities)
 								{
-									if (System.IsEntityValid(*Entities))
+									if (System.IsEntityValid(Entity))
 									{
-										FMassArchetypeHandle Archetype = System.GetArchetypeForEntity(*Entities);
+										FMassArchetypeHandle Archetype = System.GetArchetypeForEntity(Entity);
 										EntityHandleArray& EntityCollection = LookupTable.FindOrAdd(Archetype);
-										EntityCollection.Add(*Entities);
+										EntityCollection.Add(Entity);
 									}
-									Entities++;
 								}
 
 								// Construct table (archetype) specific row (entity) collections.
@@ -830,15 +818,14 @@ namespace UE::Editor::DataStorage
 								LookupTable.Reset();
 								EntityCollections.Reset();
 
-								for (int32 Counter = 0; Counter < Count; ++Counter)
+								for (FMassEntityHandle Entity : Entities)
 								{
-									if (System.IsEntityValid(*Entities))
+									if (System.IsEntityValid(Entity))
 									{
-										FMassArchetypeHandle Archetype = System.GetArchetypeForEntity(*Entities);
+										FMassArchetypeHandle Archetype = System.GetArchetypeForEntity(Entity);
 										EntityHandleArray& EntityCollection = LookupTable.FindOrAdd(Archetype);
-										EntityCollection.Add(*Entities);
+										EntityCollection.Add(Entity);
 									}
-									Entities++;
 								}
 
 								// Construct table (archetype) specific row (entity) collections.
@@ -931,31 +918,34 @@ namespace UE::Editor::DataStorage
 
 			void* EmplaceObjectInScratch(size_t ObjectSize, size_t Alignment, void(* Construct)(void*, void*), void(* Destroy)(void*), void* SourceCommandContext)
 			{
+				struct FDestructor final
+				{
+					using DestroyFnType = decltype(Destroy);
+					FDestructor(DestroyFnType InDestroyFn, void* InObjectPtr)
+						: DestroyFn(InDestroyFn)
+						, ObjectPtr(InObjectPtr)
+					{
+					}
+					~FDestructor()
+					{
+						DestroyFn(ObjectPtr);
+					}
+					DestroyFnType DestroyFn;
+					void* ObjectPtr;
+				};
+
 				FScratchBuffer& ScratchBuffer = Environment.GetScratchBuffer();
-				void* ObjectMemory = ScratchBuffer.Allocate(ObjectSize, Alignment);
+				
+				void* ObjectMemory = ScratchBuffer.AllocateUninitialized(ObjectSize, Alignment);
 				Construct(ObjectMemory, SourceCommandContext);
+
 				// The presence of a Destroy function implies that the objects that was just added to the scratch buffer
-				// is not trivially destructable, hence needs its destructor called.
-				// The API for the scratch buffer's internal memory allocator needs us to emplace a non-trivially destructable object
-				// of some type.  FDestructor is used to fulfil that role to destroy the object that was just constructed.
+				// is not trivially destructible, hence needs its destructor called.
+				// The API for the scratch buffer's internal memory allocator needs us to emplace a non-trivially destructible object
+				// of some type. FDestructor is used to fulfill that role to destroy the object that was just constructed.
 				if (Destroy)
 				{
-					struct FDestructor
-					{
-						using DestroyFnType = decltype(Destroy);
-						using ObjectPtrType = decltype(ObjectMemory);
-						FDestructor(DestroyFnType InDestroyFn, ObjectPtrType InObjectPtr)
-							: DestroyFn(InDestroyFn)
-							, ObjectPtr(InObjectPtr)
-						{}
-						~FDestructor()
-						{
-							DestroyFn(ObjectPtr);
-						}
-						DestroyFnType DestroyFn;
-						ObjectPtrType ObjectPtr;
-					};
-					ScratchBuffer.Emplace<FDestructor>(Destroy, ObjectMemory);
+					ScratchBuffer.Emplace<FDestructor>(Destroy, ObjectMemory);	
 				}
 				return ObjectMemory;
 			}
@@ -969,8 +959,7 @@ namespace UE::Editor::DataStorage
 			struct FAddedColumnsBatch
 			{
 				FMassArchetypeCompositionDescriptor AddDescriptor;
-				FMassEntityHandle* Entities;
-				int32 EntityCount;
+				TArrayView<FMassEntityHandle> Entities;
 			};
 
 			struct FAddValueColumn
@@ -1042,8 +1031,7 @@ namespace UE::Editor::DataStorage
 			struct FRemovedColumnsBatch
 			{
 				FMassArchetypeCompositionDescriptor RemoveDescriptor;
-				FMassEntityHandle* Entities;
-				int32 EntityCount;
+				TArrayView<FMassEntityHandle> Entities;
 			};
 
 			struct FAddRow

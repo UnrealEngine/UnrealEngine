@@ -309,6 +309,7 @@ namespace UE::Editor::DataStorage
 			void(*Destroy)(void*);
 			void* SourceObject;
 		};
+		// Required as the interface doesn't not have direct access to any temporary handling of memory in the backend.
 		virtual void* EmplaceObjectInScratch(const FEmplaceObjectParams& Params) = 0;
 	};
 
@@ -640,21 +641,25 @@ namespace UE::Editor::DataStorage
 	template <typename T>
 	void ICommonQueryWithEnvironmentContext::PushCommand(T CommandContext)
 	{
-		void (*CommandFunction)(void* /*Context*/);
-
-		// If a member operator() is defined
-		CommandFunction = [](void* InInstanceOfT)
+		if constexpr(std::is_empty_v<T>)
 		{
-			T* Instance = static_cast<T*>(InInstanceOfT);
-			Instance->operator()();
-		};
-			
-		if (std::is_empty_v<T>)
-		{
-			PushCommand(CommandFunction, nullptr);
+			// The command object doesn't hold any arguments so use a cheaper path that only stores the callback.
+			PushCommand(
+				[](void*)
+				{
+					T Instance;
+					Instance->operator()();
+				}, nullptr);
 		}
 		else
 		{
+			// Wrapper lambda to store the type and call operator().
+			auto CommandFunction = [](void* InInstanceOfT)
+				{
+					T* Instance = static_cast<T*>(InInstanceOfT);
+					Instance->operator()();
+				};
+
 			FEmplaceObjectParams Params;
 
 			Params.ObjectSize = sizeof(T);

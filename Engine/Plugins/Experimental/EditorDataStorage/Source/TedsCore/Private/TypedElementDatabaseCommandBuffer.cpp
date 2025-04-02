@@ -132,9 +132,8 @@ namespace UE::Editor::DataStorage::Legacy
 		PendingColumnMappingKey Key(Row, ColumnType);
 		if (void** StoredData = PendingColumns.Find(Key); StoredData == nullptr || *StoredData == nullptr)
 		{
-			void* Data = Environment.GetScratchBuffer().Allocate(ColumnType->GetStructureSize(), ColumnType->GetMinAlignment());
 			// Initialize to zero to replicate the default from Mass.
-			FMemory::Memzero(Data, ColumnType->GetStructureSize());
+			void* Data = Environment.GetScratchBuffer().AllocateZeroInitialized(ColumnType->GetStructureSize(), ColumnType->GetMinAlignment());
 			PendingColumns.Add(PendingColumnMappingKey(Row, ColumnType), Data);
 			AddCommand(Row, FAddDataColumnCommand
 				{

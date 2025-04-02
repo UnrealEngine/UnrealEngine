@@ -331,7 +331,7 @@ void UEditorDataStorage::BatchReserveRows(int32 Count, TFunctionRef<void(UE::Edi
 {
 	if (ActiveEditorEntityManager)
 	{
-		TArrayView<FMassEntityHandle> ReservedEntities(Environment->GetScratchBuffer().EmplaceArray<FMassEntityHandle>(Count), Count);
+		TArrayView<FMassEntityHandle> ReservedEntities = Environment->GetScratchBuffer().AllocateZeroInitializedArray<FMassEntityHandle>(Count);
 		ActiveEditorEntityManager->BatchReserveEntities(ReservedEntities);
 
 		for (FMassEntityHandle ReservedEntity : ReservedEntities)
