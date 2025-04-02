@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Templates/SharedPointerFwd.h"
 #include "UObject/ObjectPtr.h"
 
 class IDetailTreeNode;
@@ -11,6 +12,8 @@ class IPropertyRowGenerator;
 class SWidget;
 class URCController;
 class URCVirtualPropertySelfContainer;
+class URemoteControlPreset;
+struct FRemoteControlProperty;
 
 namespace UE::RCUIHelpers
 {
@@ -58,4 +61,7 @@ namespace UE::RCUIHelpers
 	* Used to provide a consistent look for the type color widget across various Remote Control Logic panels
 	*/
 	TSharedRef<SWidget> GetTypeColorWidget(const FProperty* InProperty);
+
+	/** Automatically creates a controller for a given remote control property */
+	URCController* CreateControllerFromEntity(URemoteControlPreset* InPreset, const TSharedPtr<const FRemoteControlProperty>& InRemoteControlProperty);
 }

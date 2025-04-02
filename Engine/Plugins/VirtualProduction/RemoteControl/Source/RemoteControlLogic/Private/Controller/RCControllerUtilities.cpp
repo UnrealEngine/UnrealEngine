@@ -4,6 +4,7 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture.h"
 #include "Materials/MaterialInterface.h"
+#include "RemoteControlField.h"
 #include "StructUtils/PropertyBag.h"
 #include "UObject/Class.h"
 
@@ -73,6 +74,16 @@ namespace UE::RCControllers
 		}
 
 		return false;
+	}
+
+	bool CanCreateControllerFromEntity(const TSharedPtr<const FRemoteControlProperty>& InPropertyEntity)
+	{
+		if (!InPropertyEntity.IsValid() || !InPropertyEntity->IsEditable() || InPropertyEntity->FieldType != EExposedFieldType::Property)
+		{
+			// Property with error(s)
+			return false;
+		}
+		return UE::RCControllers::CanCreateControllerFromProperty(InPropertyEntity->GetProperty());
 	}
 
 	bool CanCreateControllerFromProperty(const FProperty* InProperty)
