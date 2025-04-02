@@ -14,7 +14,9 @@ void UMassLookAtTargetTrait::BuildTemplate(FMassEntityTemplateBuildContext& Buil
 	const UMassLookAtSettings* Settings = GetDefault<UMassLookAtSettings>();
 
 	BuildContext.AddFragment<FTransformFragment>();
-	BuildContext.AddFragment_GetRef<FMassLookAtTargetFragment>().Offset = Settings->GetDefaultTargetLocationOffset();
+	FMassLookAtTargetFragment& Target = BuildContext.AddFragment_GetRef<FMassLookAtTargetFragment>();
+	Target.Offset = Settings->GetDefaultTargetLocationOffset();
+	Target.Priority = Priority;
 
 	if (bShouldUseCapsuleComponentToSetTargetOffset)
 	{

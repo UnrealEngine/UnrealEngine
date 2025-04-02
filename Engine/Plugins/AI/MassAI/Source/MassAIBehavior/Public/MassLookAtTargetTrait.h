@@ -3,6 +3,7 @@
 #pragma once
 
 #include "MassEntityTraitBase.h"
+#include "MassLookAtTypes.h"
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "CoreMinimal.h"
 #endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
@@ -22,4 +23,8 @@ protected:
 	 */
 	UPROPERTY(EditAnywhere, config, Category = LookAt)
 	bool bShouldUseCapsuleComponentToSetTargetOffset = true;
+
+	/** Priority assigned to the target to influence target selection */
+	UPROPERTY(EditAnywhere, config, Category = LookAt)
+	FMassLookAtPriority Priority{static_cast<uint8>(EMassLookAtPriorities::LowestPriority)};
 };
