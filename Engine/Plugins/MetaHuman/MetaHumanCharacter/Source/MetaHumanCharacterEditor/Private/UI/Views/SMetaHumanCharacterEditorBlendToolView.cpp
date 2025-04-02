@@ -4,6 +4,7 @@
 
 #include "Tools/MetaHumanCharacterEditorFaceEditingTools.h"
 #include "Tools/MetaHumanCharacterEditorBodyEditingTools.h"
+#include "Tools/MetaHumanCharacterEditorToolTargetUtil.h"
 #include "UI/Widgets/SMetaHumanCharacterEditorBlendToolPanel.h"
 #include "UI/Widgets/SMetaHumanCharacterEditorToolPanel.h"
 #include "Widgets/Layout/SScrollBox.h"
@@ -113,6 +114,9 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorHeadBlendToolView::CreateBlendToolV
 	FProperty* BlendSymmetricallyProperty = UMetaHumanCharacterEditorFaceBlendToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorFaceBlendToolProperties, bBlendSymmetrically));
 	FProperty* BlendOptionsProperty = UMetaHumanCharacterEditorFaceBlendToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorFaceBlendToolProperties, BlendOptions));
 
+	UMetaHumanCharacterEditorMeshBlendTool* BlendTool = Cast<UMetaHumanCharacterEditorMeshBlendTool>(Tool);
+	UMetaHumanCharacter* Character = UE::ToolTarget::GetTargetMetaHumanCharacter(BlendTool->GetTarget());
+
 	const TSharedRef<SWidget> BlendToolSectionWidget =
 		SNew(SMetaHumanCharacterEditorToolPanel)
 		.Label(LOCTEXT("BlendSectionLabel", "Blend Preset Selection"))
@@ -127,7 +131,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorHeadBlendToolView::CreateBlendToolV
 			.Padding(4.f)
 			.AutoHeight()
 			[
-				SAssignNew(BlendToolPanel, SMetaHumanCharacterEditorBlendToolPanel)
+				SAssignNew(BlendToolPanel, SMetaHumanCharacterEditorBlendToolPanel, Character)
 				.OnItemDropped(this, &SMetaHumanCharacterEditorBlendToolView::OnBlendToolItemDropped)
 				.OnItemDeleted(this, &SMetaHumanCharacterEditorBlendToolView::OnBlendToolItemDeleted)
 				.OnItemsActivated(this, &SMetaHumanCharacterEditorBlendToolView::OnBlendToolItemsActivated)
@@ -175,6 +179,9 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorBodyBlendToolView::CreateBlendToolV
 	FProperty* BlendAllRegionsProperty = UMetaHumanCharacterEditorBodyBlendToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorBodyBlendToolProperties, bBlendAllRegions));
 	FProperty* BlendOptionsProperty = UMetaHumanCharacterEditorBodyBlendToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorBodyBlendToolProperties, BlendOptions));
 
+	UMetaHumanCharacterEditorMeshBlendTool* BlendTool = Cast<UMetaHumanCharacterEditorMeshBlendTool>(Tool);
+	UMetaHumanCharacter* Character = UE::ToolTarget::GetTargetMetaHumanCharacter(BlendTool->GetTarget());
+
 	const TSharedRef<SWidget> BlendToolSectionWidget =
 		SNew(SMetaHumanCharacterEditorToolPanel)
 		.Label(LOCTEXT("BlendSectionLabel", "Blend Preset Selection"))
@@ -189,7 +196,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorBodyBlendToolView::CreateBlendToolV
 			.Padding(4.f)
 			.AutoHeight()
 			[
-				SAssignNew(BlendToolPanel, SMetaHumanCharacterEditorBlendToolPanel)
+				SAssignNew(BlendToolPanel, SMetaHumanCharacterEditorBlendToolPanel, Character)
 				.OnItemDropped(this, &SMetaHumanCharacterEditorBlendToolView::OnBlendToolItemDropped)
 				.OnItemDeleted(this, &SMetaHumanCharacterEditorBlendToolView::OnBlendToolItemDeleted)
 				.OnItemsActivated(this, &SMetaHumanCharacterEditorBlendToolView::OnBlendToolItemsActivated)

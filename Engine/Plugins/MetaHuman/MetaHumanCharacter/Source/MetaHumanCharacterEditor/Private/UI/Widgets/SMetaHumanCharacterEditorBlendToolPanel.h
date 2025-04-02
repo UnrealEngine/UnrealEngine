@@ -9,6 +9,7 @@ struct FAssetData;
 class FAssetThumbnail;
 class FAssetThumbnailPool;
 struct FSlateBrush;
+class UMetaHumanCharacter;
 
 DECLARE_DELEGATE_ThreeParams(FMetaHumanCharacterOnItemDropped, const FGeometry&, const FDragDropEvent&, int32);
 DECLARE_DELEGATE_OneParam(FMetaHumanCharacterOnItemDeleted, int32);
@@ -98,7 +99,7 @@ public:
 	SLATE_END_ARGS()
 
 	/** Constructs the widget. */
-	void Construct(const FArguments& InArgs);
+	void Construct(const FArguments& InArgs, UMetaHumanCharacter* InCharacter);
 	
 	/** Gets the array of current blendable items displayed by this panel. */
 	TArray<FAssetData> GetBlendableItems() const;

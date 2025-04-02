@@ -178,7 +178,7 @@ FReply SMetaHumanCharacterEditorBlendToolThumbnail::OnDeleteButtonClicked()
 	return FReply::Handled();
 }
 
-void SMetaHumanCharacterEditorBlendToolPanel::Construct(const FArguments& InArgs)
+void SMetaHumanCharacterEditorBlendToolPanel::Construct(const FArguments& InArgs, UMetaHumanCharacter* InCharacter)
 {
 	OnItemsActivatedDelegate = InArgs._OnItemsActivated;
 
@@ -268,6 +268,7 @@ void SMetaHumanCharacterEditorBlendToolPanel::Construct(const FArguments& InArgs
 				SNew(SMetaHumanCharacterEditorPresetsView)
 				.AdditionalPresetPaths({ TEXT("/Game") })
 				.OnItemsActivated(OnItemsActivatedDelegate)
+				.ExcludedObjects({InCharacter})
 			]
 		];
 }

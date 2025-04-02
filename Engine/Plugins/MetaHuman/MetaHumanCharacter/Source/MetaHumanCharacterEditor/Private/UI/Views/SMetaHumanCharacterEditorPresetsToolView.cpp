@@ -13,6 +13,7 @@
 #include "PropertyEditorModule.h"
 #include "SPrimaryButton.h"
 #include "Tools/MetaHumanCharacterEditorPresetsTool.h"
+#include "Tools/MetaHumanCharacterEditorToolTargetUtil.h"
 #include "UI/Widgets/SMetaHumanCharacterEditorPresetsView.h"
 #include "UI/Widgets/SMetaHumanCharacterEditorToolPanel.h"
 #include "Widgets/Input/SButton.h"
@@ -80,6 +81,9 @@ void SMetaHumanCharacterEditorPresetsToolView::NotifyPostChange(const FPropertyC
 
 TSharedRef<SWidget> SMetaHumanCharacterEditorPresetsToolView::CreatePresetsToolViewPresetsViewSection()
 {
+	UMetaHumanCharacterEditorPresetsTool* PresetsTool = Cast<UMetaHumanCharacterEditorPresetsTool>(Tool);	
+	TWeakObjectPtr<UMetaHumanCharacter> Character = UE::ToolTarget::GetTargetMetaHumanCharacter(PresetsTool->GetTarget());
+
 	const TSharedRef<SWidget> PresetsViewSectionWidget =
 		SNew(SVerticalBox)
 
@@ -118,6 +122,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorPresetsToolView::CreatePresetsToolV
 			[
 				SAssignNew(PresetsView, SMetaHumanCharacterEditorPresetsView)
 				.AdditionalPresetPaths({TEXT("/Game")})
+				.ExcludedObjects({Character.Get()})
 			]
 		];
 

@@ -27,6 +27,7 @@ void SMetaHumanCharacterEditorPresetsView::Construct(const FArguments& InArgs)
 	AdditionalPresetPaths = InArgs._AdditionalPresetPaths;
 	OnSelectionChangedDelegate = InArgs._OnSelectionChanged;
 	OnItemsActivatedDelegate = InArgs._OnItemsActivated;
+	ExcludedObjects = InArgs._ExcludedObjects;
 
 	PopulatePresetPaths();
 
@@ -127,7 +128,21 @@ void SMetaHumanCharacterEditorPresetsView::MakePresetView()
 			TextFilter->SetIncludeClassName(true);
 			TextFilter->SetIncludeAssetPath(true);
 			TextFilter->SetIncludeCollectionNames(true);
-			
+			// Removing references to self in preset list.
+			FString AssetFilter;
+			const int32 NumExcludedAssets = ExcludedObjects.Num();
+			for (int32 AssetIndex = 0; AssetIndex < NumExcludedAssets; AssetIndex++)
+			{
+				AssetFilter += TEXT("!") + ExcludedObjects[AssetIndex]->GetPathName();
+				if (AssetIndex != NumExcludedAssets - 1)
+				{
+					AssetFilter += TEXT(" AND ");
+				}
+			}
+			if (!AssetFilter.IsEmpty())
+			{
+				TextFilter->SetRawFilterText(FText::FromString(AssetFilter));
+			}
 		}
 
 		const FString FolderName = GetFolderNameFromPath(PathName.ToString());

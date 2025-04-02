@@ -12,6 +12,7 @@ struct FContentBrowserItem;
 class SAssetView;
 class SSearchBox;
 class SVerticalBox;
+class UMetaHumanCharacter;
 
 /** Displays a selection of presets from specified classes/folders sorted into editor asset views. */
 class SMetaHumanCharacterEditorPresetsView : public SCompoundWidget
@@ -25,6 +26,9 @@ public:
 
 		/** The additional directory paths to add in the view. */
 		SLATE_ARGUMENT(TArray<FName>, AdditionalPresetPaths)
+
+		/** List of assets to exclude from the view. */
+		SLATE_ARGUMENT(TArray<UObject*>, ExcludedObjects)
 
 		/** Called when item selection has changed. */
 		SLATE_EVENT(FOnContentBrowserItemSelectionChanged, OnSelectionChanged)
@@ -94,4 +98,7 @@ private:
 
 	/** The array of all directory paths to display in the view. */
 	TArray<FName> PresetPaths;
+
+	/** List of objects to exclude from the presets view. */
+	TArray<UObject*> ExcludedObjects;
 };
