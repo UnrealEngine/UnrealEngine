@@ -1664,7 +1664,7 @@ void FAssetContextMenu::CacheCanExecuteVars()
 					{
 						if (IAssetTools::Get().CanAssetBePublic(AssetPath))
 						{
-							if (ShowEpicInternalContentPermissionList->PassesStartsWithFilter(AssetPath) || ShowPrivateContentPermissionList->HasFiltering() && ShowPrivateContentPermissionList->PassesStartsWithFilter(AssetPath))
+							if (ShowEpicInternalContentPermissionList->PassesStartsWithFilter(AssetPath) || (ShowPrivateContentPermissionList->HasFiltering() && ShowPrivateContentPermissionList->PassesStartsWithFilter(AssetPath)))
 							{
 								bAnyPathPassesShowEpicInternal = true;
 							}
