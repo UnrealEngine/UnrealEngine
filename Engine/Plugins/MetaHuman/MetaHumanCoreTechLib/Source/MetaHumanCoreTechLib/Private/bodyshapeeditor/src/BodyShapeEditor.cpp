@@ -995,27 +995,32 @@ void BodyShapeEditor::Init(std::shared_ptr<BodyLogic<float>> bodyLogic,
         BodyGeometry<float>::State geometryState;
         Eigen::MatrixXf identityEvaluationMatrix = Eigen::MatrixXf::Zero(m->rigGeometry->GetMesh(0).NumVertices() * 3, (int)m->rawLocalIndices.size());
         Eigen::MatrixXf jointEvaluationMatrix = Eigen::MatrixXf::Zero(m->rigGeometry->GetBindMatrices().size() * 3, (int)m->rawLocalIndices.size());
-        {
-            Eigen::VectorXf zeroRawControls = Eigen::VectorXf::Zero(m->rigLogic->NumRawControls());
-            DiffData<float> zeroJoints = m->rigLogic->EvaluateJoints(0, zeroRawControls);
-            m->rigGeometry->EvaluateBodyGeometry(0, zeroJoints, zeroRawControls, geometryState);
-            Eigen::Matrix3Xf zeroVertices = geometryState.Vertices().Matrix();
+		Eigen::VectorXf zeroRawControls = Eigen::VectorXf::Zero(m->rigLogic->NumRawControls());
+		DiffData<float> zeroJoints = m->rigLogic->EvaluateJoints(0, zeroRawControls);
+		BodyGeometry<float>::State zeroState;
+		m->rigGeometry->EvaluateBodyGeometry(0, zeroJoints, zeroRawControls, zeroState);
+		Eigen::Matrix3Xf zeroVertices = zeroState.Vertices().Matrix();
+		auto calcEvalMatrices = [&](int start, int end) {
+			std::shared_ptr<BodyGeometry<float>::State> geometryState = m->StatePool.Aquire();
+			for (int i = start; i < end; ++i)
+			{
+				Eigen::VectorXf rawControls = Eigen::VectorXf::Zero(m->rigLogic->NumRawControls());
+				rawControls[(int)m->rawLocalIndices[i]] = 1.0f;
+				DiffData<float> joints = m->rigLogic->EvaluateJoints(0, rawControls);
+				m->rigGeometry->EvaluateBodyGeometry(0, joints, rawControls, *geometryState);
+				identityEvaluationMatrix.col(i) = (geometryState->Vertices().Matrix() - zeroVertices).reshaped();
+				for (int ji = 0; ji < (int)geometryState->GetWorldMatrices().size(); ++ji)
+				{
+					jointEvaluationMatrix.col(i).segment(3 * ji,
+						3) = geometryState->GetWorldMatrices()[ji].translation() -
+						m->rigGeometry->GetBindMatrices()[ji].translation();
+				}
+			}
+			};
 
-            for (int i = 0; i < (int)m->rawLocalIndices.size(); ++i)
-            {
-                Eigen::VectorXf rawControls = Eigen::VectorXf::Zero(m->rigLogic->NumRawControls());
-                rawControls[(int)m->rawLocalIndices[i]] = 1.0f;
-                DiffData<float> joints = m->rigLogic->EvaluateJoints(0, rawControls);
-                m->rigGeometry->EvaluateBodyGeometry(0, joints, rawControls, geometryState);
-                identityEvaluationMatrix.col(i) = (geometryState.Vertices().Matrix() - zeroVertices).reshaped();
-                for (int ji = 0; ji < (int)geometryState.GetWorldMatrices().size(); ++ji)
-                {
-                    jointEvaluationMatrix.col(i).segment(3 * ji,
-                                                         3) = geometryState.GetWorldMatrices()[ji].translation() -
-                        m->rigGeometry->GetBindMatrices()[ji].translation();
-                }
-            }
-        }
+		m->threadPool->AddTaskRangeAndWait((int)m->rawLocalIndices.size(), calcEvalMatrices);
+
+		m->StatePool.Clear();
         m->identityVertexEvaluationMatrix = identityEvaluationMatrix.sparseView(0, 0);
         m->identityVertexEvaluationMatrix.makeCompressed();
 
