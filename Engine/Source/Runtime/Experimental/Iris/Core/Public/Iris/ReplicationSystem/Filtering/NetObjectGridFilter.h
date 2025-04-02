@@ -137,9 +137,9 @@ protected:
 	struct FCellBox
 	{
 		int32 MinX = 0;
-		int32 MaxX = 0;
+		int32 MaxX = -1;
 		int32 MinY = 0;
-		int32 MaxY = 0;
+		int32 MaxY = -1;
 
 		bool operator==(const FCellBox&) const;
 		bool operator!=(const FCellBox&) const;
@@ -149,7 +149,7 @@ protected:
 	struct FPerObjectInfo
 	{
 		FVector Position = FVector::ZeroVector;
-		FCellBox CellBox = {};
+		FCellBox CellBox;
 		uint32 ObjectIndex = 0U;
 		uint16 FrameCountBeforeCulling = 0U;
 

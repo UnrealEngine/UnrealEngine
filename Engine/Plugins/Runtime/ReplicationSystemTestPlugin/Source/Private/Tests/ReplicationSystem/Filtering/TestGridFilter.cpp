@@ -210,6 +210,50 @@ UE_NET_TEST_FIXTURE(FTestGridFilterFixture, TestWorldLocGridFilter)
 	}
 }
 
+UE_NET_TEST_FIXTURE(FTestGridFilterFixture, TestWorldLocGridFilterWithHugeCullDistance)
+{
+	Server->GetReplicationBridge()->SetExternalWorldLocationUpdateFunctor([&](FNetRefHandle NetHandle, const UObject* ReplicatedObject, FVector& OutLocation, float& OutCullDistance)
+	{
+		const FObjectWorldInfo& Info = GetWorldInfo(ReplicatedObject);
+		OutLocation = Info.Loc;
+		OutCullDistance = Info.CullDistance;
+	});
+
+	const UNetObjectGridFilterConfig* DefaultGridConfig = GetDefault<UNetObjectGridFilterConfig>();
+
+	// Spawn object with WorldLocation's on server
+	UObjectReplicationBridge::FRootObjectReplicationParams Params;
+	Params.bNeedsWorldLocationUpdate = true;
+	Params.bUseClassConfigDynamicFilter = true;
+
+	// We do expect and ensure
+	FTestEnsureScope SuppressEnsureScope;
+	
+	// Relevant objects
+	WorldInfoToBeAssigned.Add(FObjectWorldInfo{ .Loc = FVector::ZeroVector, .CullDistance = 200000.f });
+	UReplicatedTestObject* ServerObjectHugeCullDistance = Server->CreateObject(Params);
+
+	// Apply grid filter
+	Server->ReplicationSystem->SetFilter(ServerObjectHugeCullDistance->NetRefHandle, WorldLocFilterHandle);
+
+	// Add client
+	FReplicationSystemTestClient* Client = CreateClient();
+
+	// Set the view location of the client to (0,0,0)
+	FReplicationView ReplicationView;
+	FReplicationView::FView View = ReplicationView.Views.Emplace_GetRef();
+	View.Pos = FVector(0.0f, 0.0f, 0.0f);
+	Server->ReplicationSystem->SetReplicationView(Client->ConnectionIdOnServer, ReplicationView);
+
+	// Send and deliver packet
+	Server->PreSendUpdate();
+	Server->SendAndDeliverTo(Client, DeliverPacket);
+	Server->PostSendUpdate();
+
+	// Test that object is not filtered
+	UE_NET_ASSERT_NE(Client->GetReplicationBridge()->GetReplicatedObject(ServerObjectHugeCullDistance->NetRefHandle), nullptr);
+}
+
 UE_NET_TEST_FIXTURE(FTestGridFilterFixture, TestWorldLocationIsFrequentlyUpdatedForNonDormantObject)
 {
 	Server->GetReplicationBridge()->SetExternalWorldLocationUpdateFunctor([&](FNetRefHandle NetHandle, const UObject* ReplicatedObject, FVector& OutLocation, float& OutCullDistance)

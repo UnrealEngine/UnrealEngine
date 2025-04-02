@@ -344,7 +344,10 @@ void UNetObjectGridFilter::RemoveCellInfoForObject(const FObjectLocationInfo& Ob
 				Coord.Y = Y;
 				FCellObjects* Cell = Cells.Find(Coord);
 				checkSlow(Cell != nullptr);
-				Cell->ObjectIndices.Remove(ObjectIndex);
+				if (Cell)
+				{
+					Cell->ObjectIndices.Remove(ObjectIndex);
+				}
 			}
 		}
 	}
