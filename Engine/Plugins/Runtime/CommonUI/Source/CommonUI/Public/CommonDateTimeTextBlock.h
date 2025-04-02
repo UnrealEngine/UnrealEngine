@@ -38,6 +38,7 @@ protected:
 	
 	void UpdateUnderlyingText();
 
+	virtual FDateTime GetTimespanStartingTime() const;
 	virtual bool ShouldClearTimer(const FTimespan& TimeRemaining) const;
 
 	virtual TOptional<FText> FormatTimespan(const FTimespan& InTimespan) const;
