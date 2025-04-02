@@ -514,11 +514,19 @@ int32 FShaderCompileDistributedThreadRunnable_Interface::CompilingLoop()
 
 			if (!bCompileJobsSucceeded)
 			{
-				// Reading result from XGE job failed, so recompile shaders in current job batch locally
-				UE_LOG(LogShaderCompilers, Log, TEXT("Rescheduling shader compilation to run locally after distributed job failed: %s"), *Task->OutputFilePath);
+				// Reading result from distributed job failed, so recompile shaders in current job batch locally
+				UE_LOG(LogShaderCompilers, Display, TEXT("Rescheduling shader compilation to run locally after distributed job failed: %s"), *Task->OutputFilePath);
 
-				for (FShaderCommonCompileJobPtr Job : Task->ShaderJobs)
+				FString JobDiagnostics;
+				for (int32 JobIndex = 0; JobIndex < Task->ShaderJobs.Num(); ++JobIndex)
 				{
+					const FShaderCommonCompileJobPtr& Job = Task->ShaderJobs[JobIndex];
+
+					// Rescheduling jobs after distributed readback failed should be rare, so display all job details with default verbosity
+					JobDiagnostics.Empty();
+					Job->AppendDiagnostics(JobDiagnostics, JobIndex, Task->ShaderJobs.Num());
+					UE_LOG(LogShaderCompilers, Display, TEXT("Executing %s"), *JobDiagnostics);
+
 					FShaderCompileUtilities::ExecuteShaderCompileJob(*Job);
 				}
 			}

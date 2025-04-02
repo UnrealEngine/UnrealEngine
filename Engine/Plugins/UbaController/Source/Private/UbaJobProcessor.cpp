@@ -652,7 +652,7 @@ bool FUbaJobProcessor::ProcessOutputFile(FDistributedBuildTask* CompileTask)
 				DiagnosticsInfo.Appendf(TEXT("\n - Disk space: %lld MiB, free %lld MiB"), (long long int)TotalNumberOfBytes >> 20, (long long int)NumberOfFreeBytes >> 20);
 			}
 
-			UE_LOG(LogUbaController, Error, TEXT("Output File [%s] is invalid or does not exist%s"), *CompileTask->CommandData.OutputFileName, *DiagnosticsInfo);
+			UE_LOG(LogUbaController, Display, TEXT("Distributed job output file [%s] is invalid or does not exist%s"), *CompileTask->CommandData.OutputFileName, *DiagnosticsInfo);
 		}
 		else
 		{
