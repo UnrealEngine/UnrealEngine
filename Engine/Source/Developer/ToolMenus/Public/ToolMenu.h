@@ -195,6 +195,10 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ToolBar")
 	bool bToolBarIsFocusable;
+	
+	/** Whether different sections should have separators automatically added between them. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ToolBar")
+	bool bSeparateSections = true;
 
 	/** Whether to (ever) allow the wrap button/overflow menu. Defauls to the style. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ToolBar")

@@ -2048,6 +2048,7 @@ TSharedPtr<SWidget> SLevelViewport::BuildViewportToolbar()
 			);
 
 			ViewportToolbarMenu->StyleName = "LevelEditorViewportToolbar";
+			ViewportToolbarMenu->bSeparateSections = false;
 
 			// Add the left-aligned part of the viewport toolbar.
 			{
@@ -2139,16 +2140,14 @@ TSharedPtr<SWidget> SLevelViewport::BuildViewportToolbar()
 
 				RightSection.AddEntry(UE::LevelEditor::CreatePerformanceAndScalabilitySubmenu());
 				RightSection.AddEntry(UE::LevelEditor::CreateSettingsSubmenu());
-				RightSection.AddEntry(UE::LevelEditor::CreateViewportSizingSubmenu());
 			}
 
 			// Sections added for compatibility with old toolbar transform menu extensions
 			{
 				// Existing code might add entries via FToolBarBuilder Extenders,
-				// which seem to only work with Toolbar main sections.
-				// The following sections match the ones added in STransformViewportToolBar::MakeTransformToolBar(...),
-				// which makes use of a FToolBarBuilder. Like so, code extending the Old Transform Toolbar using these
-				// sections names as hooks should also work in the new Level Viewport Toolbar.
+				// These extenders are based off of toolbar section & extension names.
+				// The following sections names are used in STransformViewportToolBar::MakeTransformToolBar(...),
+				// This allows legacy extensions to be added directly to the toolbar.
 
 				ViewportToolbarMenu->FindOrAddSection("Transform").Alignment = EToolMenuSectionAlign::Last;
 				ViewportToolbarMenu->FindOrAddSection("LocationGridSnap").Alignment = EToolMenuSectionAlign::Last;
@@ -2156,6 +2155,14 @@ TSharedPtr<SWidget> SLevelViewport::BuildViewportToolbar()
 				ViewportToolbarMenu->FindOrAddSection("Layer2DSnap").Alignment = EToolMenuSectionAlign::Last;
 				ViewportToolbarMenu->FindOrAddSection("ScaleGridSnap").Alignment = EToolMenuSectionAlign::Last;
 				ViewportToolbarMenu->FindOrAddSection("CameraSpeed").Alignment = EToolMenuSectionAlign::Last;
+			}
+			
+			{
+				// The viewport sizing entries should _always_ be the last section.
+				// Doing otherwise breaks the customized behavior of the overflow menu.
+				FToolMenuSection& SizingSection = ViewportToolbarMenu->FindOrAddSection("ViewportSizing");
+				SizingSection.Alignment = EToolMenuSectionAlign::Last;
+				SizingSection.AddEntry(UE::LevelEditor::CreateViewportSizingSubmenu());
 			}
 		}
 	}

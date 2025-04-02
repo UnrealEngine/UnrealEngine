@@ -92,6 +92,7 @@ void UToolMenu::InitGeneratedCopy(const UToolMenu* Source, const FName InMenuNam
 	bShouldCloseWindowAfterMenuSelection = Source->bShouldCloseWindowAfterMenuSelection;
 	bCloseSelfOnly = Source->bCloseSelfOnly;
 	bSearchable = Source->bSearchable;
+	bSeparateSections = Source->bSeparateSections;
 	bToolBarIsFocusable = Source->bToolBarIsFocusable;
 	bToolBarForceSmallIcons = Source->bToolBarForceSmallIcons;
 	MenuOwner = Source->MenuOwner;
