@@ -135,7 +135,7 @@ TSharedRef<SWidget> FMoviePipelineQuickRenderMenu::GenerateQuickRenderOptionsMen
 		GenerateModesMenuSection(Menu);
 		GenerateQuickRenderMenuSection(Menu);
 		GenerateQuickRenderConfigurationMenuSection(Menu);
-		GenerateCreateMenuSection(Menu);
+		GenerateOutputMenuSection(Menu);
 		GenerateSettingsMenuSection(Menu);
 	}
 	
@@ -456,19 +456,50 @@ void FMoviePipelineQuickRenderMenu::GenerateQuickRenderConfigurationMenuSection(
 	));
 }
 
-void FMoviePipelineQuickRenderMenu::GenerateCreateMenuSection(UToolMenu* InMenu)
+void FMoviePipelineQuickRenderMenu::GenerateOutputMenuSection(UToolMenu* InMenu)
 {
-	FToolMenuSection& Section = InMenu->AddSection("MoviePipelineQuickRenderCreate", LOCTEXT("QuickRenderCreate", "Create"));
-		
-	FToolUIAction CreateSequenceAction;
-	CreateSequenceAction.ExecuteAction = FToolMenuExecuteAction::CreateLambda([](const FToolMenuContext&) { return; });
-	CreateSequenceAction.CanExecuteAction = FToolMenuCanExecuteAction::CreateLambda([](const FToolMenuContext&) { return true; });
+	// Only show the section if Quick Render mode is active
+	FToolMenuSection& Section = InMenu->AddSection("MoviePipelineQuickRenderOutput", LOCTEXT("QuickRenderOutput", "Output"));
+	Section.Visibility = TAttribute<EVisibility>::CreateLambda([]() -> EVisibility
+	{
+		return (GetQuickRenderButtonMode() == EMovieGraphQuickRenderButtonMode::QuickRender) ? EVisibility::Visible : EVisibility::Collapsed;
+	});
+
+	// Menu entry for "Play Last Render"
+	// ---------------------------------
+	FToolUIAction PlayLastRenderAction;
+	PlayLastRenderAction.ExecuteAction = FToolMenuExecuteAction::CreateLambda([](const FToolMenuContext&)
+	{
+		UMovieGraphQuickRenderSubsystem* QuickRenderSubsystem = GEditor->GetEditorSubsystem<UMovieGraphQuickRenderSubsystem>();
+		QuickRenderSubsystem->PlayLastRender();
+	});
+	PlayLastRenderAction.CanExecuteAction = FToolMenuCanExecuteAction::CreateLambda([](const FToolMenuContext&)
+	{
+		UMovieGraphQuickRenderSubsystem* QuickRenderSubsystem = GEditor->GetEditorSubsystem<UMovieGraphQuickRenderSubsystem>();
+		return QuickRenderSubsystem->CanPlayLastRender();
+	});
 	Section.AddMenuEntry(
-		"QuickRender_CreateSequenceFromCurrentViewport",
-		LOCTEXT("QuickRender_CreateSequenceFromCurrentViewportLabel", "Create Sequence from Current Viewport"),
-		LOCTEXT("QuickRender_CreateSequenceFromCurrentViewportToolTip", "Create a sequence from the current viewport."),
-		FSlateIcon(),
-		CreateSequenceAction);
+		"QuickRender_PlayLastRender",
+		LOCTEXT("QuickRender_PlayLastRenderLabel", "Play Last Render"),
+		LOCTEXT("QuickRender_PlayLastRenderToolTip", "Play the media from the last time that Quick Render ran."),
+		FSlateIcon(FAppStyle::GetAppStyleSetName(), "GenericPlay"),
+		PlayLastRenderAction);
+
+	// Menu entry for "Open Output Directory"
+	// --------------------------------------
+	FToolUIAction OpenOutputDirectoryAction;
+	OpenOutputDirectoryAction.ExecuteAction = FToolMenuExecuteAction::CreateLambda([](const FToolMenuContext&)
+	{
+		UMovieGraphQuickRenderSubsystem* QuickRenderSubsystem = GEditor->GetEditorSubsystem<UMovieGraphQuickRenderSubsystem>();
+		QuickRenderSubsystem->OpenOutputDirectory(QuickRenderModeSettings.Get());
+	});
+	OpenOutputDirectoryAction.CanExecuteAction = FToolMenuCanExecuteAction::CreateLambda([](const FToolMenuContext&) { return true; });
+	Section.AddMenuEntry(
+		"QuickRender_OpenOutputDirectory",
+		LOCTEXT("QuickRender_OpenOutputDirectoryLabel", "Open Output Directory"),
+		LOCTEXT("QuickRender_OpenOutputDirectoryToolTip", "Open the output directory that Quick Render is currently configured to save media into."),
+		FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.FolderOpen"),
+		OpenOutputDirectoryAction);
 }
 
 void FMoviePipelineQuickRenderMenu::GenerateSettingsMenuSection(UToolMenu* InMenu)

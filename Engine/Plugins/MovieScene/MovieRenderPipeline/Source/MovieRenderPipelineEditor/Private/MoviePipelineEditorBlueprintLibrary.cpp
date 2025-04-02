@@ -22,6 +22,7 @@
 #include "MoviePipelineBlueprintLibrary.h"
 #include "MoviePipelineOutputSetting.h"
 #include "Graph/MovieGraphBlueprintLibrary.h"
+#include "Graph/Nodes/MovieGraphGlobalOutputSettingNode.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MoviePipelineEditorBlueprintLibrary)
 
@@ -246,29 +247,45 @@ bool UMoviePipelineEditorBlueprintLibrary::GetDisplayOutputPathFromJob(UMoviePip
 
 FString UMoviePipelineEditorBlueprintLibrary::ResolveOutputDirectoryFromJob(UMoviePipelineExecutorJob* InJob)
 {
-	// Set up as many parameters as we can to try and resolve most of the string.
+	UMovieGraphEvaluatedConfig* EvaluatedGraph = nullptr;
 	FString FormatString;
-	GetDisplayOutputPathFromJob(InJob, FormatString);
+	
+	// Set up as many parameters as we can to try and resolve most of the string.
+	// If using the graph, don't rely on GetDisplayOutputPathFromJob() because it may not take into account variables and other more complicated ways
+	// the output path can be set. It's good for display purposes because it runs fast, but since ResolveOutputDirectoryFromJob() is not called
+	// continuously from the UI, we can take a slower approach here and ensure that the fully correct path is fetched. This needs the evaluated graph.
+	if (InJob->IsUsingGraphConfiguration())
+	{
+		FString OutTraversalError;
+		FMovieGraphTraversalContext TraversalContext;
+		TraversalContext.Job = InJob;
+
+		EvaluatedGraph = InJob->GetGraphPreset()->CreateFlattenedGraph(TraversalContext, OutTraversalError);
+
+		constexpr bool bIncludeCDOs = true;
+		constexpr bool bExactMatch = true;
+		UMovieGraphGlobalOutputSettingNode* OutputSettings = EvaluatedGraph->GetSettingForBranch<UMovieGraphGlobalOutputSettingNode>(UMovieGraphNode::GlobalsPinName, bIncludeCDOs, bExactMatch);
+		FormatString = OutputSettings->OutputDirectory.Path;
+	}
+	else
+	{
+		GetDisplayOutputPathFromJob(InJob, FormatString);
+	}
 
 	FString OutResolvedPath;
 
 	FPaths::NormalizeFilename(FormatString);
 
-	if (InJob->IsUsingGraphConfiguration() && InJob->GetGraphPreset())
+	if (InJob->IsUsingGraphConfiguration())
 	{
 		const bool bGetNextVersion = false;
 		FMovieGraphFilenameResolveParams Params;
 		Params.Job = InJob;
 		Params.InitializationTime = FDateTime::UtcNow();
 		Params.InitializationTimeOffset = FDateTime::Now() - FDateTime::UtcNow();
-
 		Params.Version = UMovieGraphBlueprintLibrary::ResolveVersionNumber(Params, bGetNextVersion);
 		Params.RenderDataIdentifier.RootBranchName = UMovieGraphNode::GlobalsPinName;
-		
-		FString OutTraversalError;
-		FMovieGraphTraversalContext TraversalContext;
-		TraversalContext.Job = InJob;
-		Params.EvaluatedConfig = InJob->GetGraphPreset()->CreateFlattenedGraph(TraversalContext, OutTraversalError);
+		Params.EvaluatedConfig = EvaluatedGraph;
 
 		FMovieGraphResolveArgs Dummy;
 		OutResolvedPath = UMovieGraphBlueprintLibrary::ResolveFilenameFormatArguments(FormatString, Params, Dummy);

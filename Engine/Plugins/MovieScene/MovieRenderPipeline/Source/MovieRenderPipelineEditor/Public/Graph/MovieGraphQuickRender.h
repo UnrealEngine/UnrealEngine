@@ -29,6 +29,24 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Quick Render")
 	void BeginQuickRender(const EMovieGraphQuickRenderMode QuickRenderMode, const UMovieGraphQuickRenderModeSettings* InQuickRenderSettings);
 
+	/**
+	 * Plays the last render that Quick Render generated, using the settings specified in Editor Preferences. If no render has been
+	 * generated in this editor session yet, this does nothing.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Quick Render")
+	void PlayLastRender();
+
+	/** Determines if the last render can be played (ie, whether a render has been performed in the current editor session or not). */
+	UFUNCTION(BlueprintCallable, Category="Quick Render")
+	bool CanPlayLastRender();
+
+	/** 
+	 * Opens the output directory that Quick Render will save media into. This is sourced from the graph that is used for rendering, which is why
+	 * settings need to be provided.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Quick Render")
+	void OpenOutputDirectory(const UMovieGraphQuickRenderModeSettings* InQuickRenderSettings);
+
 private:
 	/** Data that was cached prior to PIE starting. */
 	struct FCachedPrePieData
@@ -48,6 +66,12 @@ private:
 	 * OutOriginalToDupeMap will provide a mapping of the pre-duplicate -> duplicate graphs (may contain multiple graphs if subgraphs are involved).
 	 */
 	UMovieGraphConfig* GetQuickRenderGraph(UMovieGraphConfig* InUserSpecifiedGraph, TMap<TObjectPtr<UMovieGraphConfig>, TObjectPtr<UMovieGraphConfig>>& OutOriginalToDupeMap);
+
+	/** Generates a new queue for use with Quick Render. Adds a job to the queue, specifies the graph, and all other setup required to get the queue operational. */
+	bool GenerateAndPopulateQueue(TObjectPtr<UMoviePipelineQueue>& OutQueue, TObjectPtr<UMoviePipelineExecutorJob>& OutJob, TObjectPtr<const UMovieGraphQuickRenderModeSettings> InQuickRenderSettings);
+
+	/** Performs the required post-render clean-up, mostly clearing out temporary data members. */
+	void PerformPostRenderCleanup();
 
 	/** Applies all necessary updates to the duplicated graph to prepare it for a quick render (adjusting start/end frames, etc). */
 	void ApplyQuickRenderUpdatesToDuplicateGraph(const UWorld* InEditorWorld);
@@ -74,16 +98,22 @@ private:
 	void RestorePreRenderState(const EMovieGraphQuickRenderMode QuickRenderMode);
 
 	/**
-	 * Populates RenderingLevelSequence with the current level sequence, or sets up a new level sequence for rendering (depending on the mode that
+	 * Returns the current level sequence active in Sequencer, or sets up a new level sequence for rendering (depending on the mode that
 	 * Quick Render is using).
 	 */
-	void SetUpRenderingLevelSequence(const EMovieGraphQuickRenderMode QuickRenderMode);
+	ULevelSequence* SetUpRenderingLevelSequence(const EMovieGraphQuickRenderMode QuickRenderMode) const;
 
 	/**
-	 * Populates UtilityLevelSequence with a level sequence used for utility purposes (like overriding the camera in use, or changing level
+	 * Returns a new level sequence used for utility purposes (like overriding the camera in use, or changing level
 	 * visibility). It will be injected into the rendering level sequence as a subsequence.
 	 */
-	void SetUpUtilityLevelSequence();
+	ULevelSequence* SetUpUtilityLevelSequence() const;
+
+	/**
+	 * Populates both the rendering and utility level sequences, and assigns them to the relevant members. Returns true if everything could be set
+	 * up, otherwise false.
+	 */
+	bool SetUpAllLevelSequences(const EMovieGraphQuickRenderMode QuickRenderMode);
 
 	/** Gets the first world found of the specified type. */
 	UWorld* GetWorldOfType(EWorldType::Type WorldType);
@@ -96,6 +126,12 @@ private:
 
 	/** Does any setup needed in the PIE world prior to the render starting. */
 	void PerformPreRenderSetup(const EMovieGraphQuickRenderMode QuickRenderMode, UWorld* InEditorWorld);
+
+	/** Opens the rendered files that are in the given output data. */
+	void OpenPostRenderFileDisplayProcessor(const FMoviePipelineOutputData& InOutputData) const;
+
+	/** Takes care of post-render tasks, like opening the rendered files. */
+	void HandleJobFinished(const UMovieGraphQuickRenderModeSettings* InQuickRenderSettings, const FMoviePipelineOutputData& InGeneratedOutputData);
 
 private:
 	/** The temporary queue that is used by quick render. */
@@ -137,4 +173,7 @@ private:
 
 	/** Any data that needed to be cached prior to starting PIE. */
 	FCachedPrePieData CachedPrePieData;
+
+	/** Cache of the output data from the last render. */
+	FMoviePipelineOutputData PreviousRenderOutputData;
 };

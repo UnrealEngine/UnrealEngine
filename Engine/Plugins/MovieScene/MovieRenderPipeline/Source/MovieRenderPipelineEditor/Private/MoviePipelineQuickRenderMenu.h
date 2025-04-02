@@ -35,7 +35,7 @@ private:
 	static void GenerateModesMenuSection(UToolMenu* InMenu);
 	static void GenerateQuickRenderMenuSection(UToolMenu* InMenu);
 	static void GenerateQuickRenderConfigurationMenuSection(UToolMenu* InMenu);
-	static void GenerateCreateMenuSection(UToolMenu* InMenu);
+	static void GenerateOutputMenuSection(UToolMenu* InMenu);
 	static void GenerateSettingsMenuSection(UToolMenu* InMenu);
 
 	static FSlateIcon GetIconForQuickRenderMode(EMovieGraphQuickRenderMode QuickRenderMode);

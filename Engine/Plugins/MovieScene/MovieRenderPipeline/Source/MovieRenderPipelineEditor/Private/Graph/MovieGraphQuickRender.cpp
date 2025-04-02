@@ -6,11 +6,13 @@
 #include "Editor.h"
 #include "Engine/LevelStreaming.h"
 #include "EngineUtils.h"
+#include "HAL/FileManager.h"
 #include "LevelSequence.h"
 #include "LevelSequenceActor.h"
 #include "LevelSequenceEditorBlueprintLibrary.h"
 #include "LevelUtils.h"
 #include "Misc/MessageDialog.h"
+#include "MoviePipelineEditorBlueprintLibrary.h"
 #include "MoviePipelinePIEExecutor.h"
 #include "MoviePipelinePostRenderFileDisplayProcessor.h"
 #include "MoviePipelineQueueSubsystem.h"
@@ -90,15 +92,11 @@ void UMovieGraphQuickRenderSubsystem::BeginQuickRender(const EMovieGraphQuickRen
 	// Store a reference to the settings used, so the executor callbacks can rely on them still existing.
 	QuickRenderModeSettings = InQuickRenderSettings;
 
-	// Get/create the level sequence that should be rendered from (varies depending on the Quick Render mode).
-	SetUpRenderingLevelSequence(QuickRenderMode);
-	if (!IsValid(RenderingLevelSequence))
+	// Set up the rendering and "utility" level sequences. These are both required to do a render successfully.
+	if (!SetUpAllLevelSequences(QuickRenderMode))
 	{
 		return;
 	}
-
-	// Also set up the utility level sequence (which is used, for example, for overriding level visibility)
-	SetUpUtilityLevelSequence();
 
 	// Don't do additional work if the selected mode doesn't have what it needs to do a render. AreModePrerequisitesMet() will output the appropriate warnings.
 	if (!AreModePrerequisitesMet(QuickRenderMode))
@@ -114,45 +112,11 @@ void UMovieGraphQuickRenderSubsystem::BeginQuickRender(const EMovieGraphQuickRen
 		return;
 	}
 
-	// Allocate a new queue that will be used temporarily
-	TemporaryQueue = NewObject<UMoviePipelineQueue>(GetTransientPackage());
-
-	// Add a temp job to the queue, and give it the editor's level and the current level sequence being edited in Sequencer
-	UMoviePipelineExecutorJob* NewJob = TemporaryQueue->AllocateNewJob(UMoviePipelineExecutorJob::StaticClass());
-	NewJob->SetSequence(FSoftObjectPath(RenderingLevelSequence.Get()));
-	NewJob->Map = FSoftObjectPath(EditorWorld);
-	NewJob->JobName = FString(TEXT("QuickRender"));
-
-	// Update the job to use the quick render graph (either the default, or the one specified in the settings)
-	TMap<TObjectPtr<UMovieGraphConfig>, TObjectPtr<UMovieGraphConfig>> OriginalGraphToDupeMap;
-	const UMovieGraphConfig* QuickRenderGraph = GetQuickRenderGraph(QuickRenderModeSettings->GraphPreset.LoadSynchronous(), OriginalGraphToDupeMap);
-	if (!QuickRenderGraph)
+	// Generate a new queue, fully populated with a job to render from, the graph assigned to that job, and job-level variable overrides applied.
+	TObjectPtr<UMoviePipelineExecutorJob> NewJob = nullptr;
+	if (!GenerateAndPopulateQueue(TemporaryQueue, NewJob, QuickRenderModeSettings))
 	{
-		// GetQuickRenderGraph() will output an error to the log if a graph was not returned
 		return;
-	}
-	NewJob->SetGraphPreset(QuickRenderGraph);
-
-	// Apply any job-level variable overrides, if they were specified
-	for (const TObjectPtr<UMovieJobVariableAssignmentContainer>& IncomingVariableAssignment : QuickRenderModeSettings->GraphVariableAssignments)
-	{
-		// Map the setting's graph to the duplicate graph
-		const UMovieGraphConfig* AssignmentGraph = IncomingVariableAssignment->GetGraphConfig().LoadSynchronous();
-		const TObjectPtr<UMovieGraphConfig>* DuplicateGraph = OriginalGraphToDupeMap.Find(AssignmentGraph);
-		if (!DuplicateGraph)
-		{
-			UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Quick Render: Unable to properly set variable overrides for graph [%s]."), *AssignmentGraph->GetName());
-			continue;
-		}
-		
-		UMovieJobVariableAssignmentContainer* NewVariableAssignments = NewJob->GetOrCreateJobVariableAssignmentsForGraph(*DuplicateGraph);
-
-		for (const UMovieGraphVariable* GraphVariable : (*DuplicateGraph)->GetVariables())
-		{
-			// Copying values by serialized string isn't ideal, but it's the easiest way to transfer values between the variable assignments
-			NewVariableAssignments->SetValueSerializedString(GraphVariable, IncomingVariableAssignment->GetValueSerializedString(GraphVariable));
-			NewVariableAssignments->SetVariableAssignmentEnableState(GraphVariable, true);
-		}
 	}
 	
 	// Evaluate the graph. Walking the graph to determine which nodes are present in each branch (especially taking into consideration
@@ -194,31 +158,54 @@ void UMovieGraphQuickRenderSubsystem::BeginQuickRender(const EMovieGraphQuickRen
 	// View the job's rendered frame(s)/video(s) if requested
 	TemporaryExecutor->OnIndividualJobWorkFinished().AddLambda([this](FMoviePipelineOutputData OutputData)
 	{
-		if (QuickRenderModeSettings->PostRenderBehavior == EMovieGraphQuickRenderPostRenderActionType::PlayRenderOutput)
-		{
-			FMoviePipelinePostRenderFileDisplayProcessor PostRenderFileDisplayProcessor(GetDefault<UMovieRenderGraphEditorSettings>()->PostRenderSettings);
-			PostRenderFileDisplayProcessor.AddFiles(OutputData);
-			PostRenderFileDisplayProcessor.OpenFiles();
-		}
+		HandleJobFinished(QuickRenderModeSettings, OutputData);
 	});
 
 	// Clean up
 	TemporaryExecutor->OnExecutorFinished().AddLambda([this, QuickRenderMode](UMoviePipelineExecutorBase* InExecutor, bool bSuccess)
 	{
 		RestorePreRenderState(QuickRenderMode);
-
-		// The temp objects are part of the transient package, so manually release them when the render is finished
-		TemporaryQueue = nullptr;
-		TemporaryGraph = nullptr;
-		TemporaryExecutor = nullptr;
-		TemporaryEvaluatedGraph = nullptr;
-		RenderingLevelSequence = nullptr;
-		UtilityLevelSequence = nullptr;
-		QuickRenderModeSettings = nullptr;
+		PerformPostRenderCleanup();
 	});
 
 	// Do the render
 	Subsystem->RenderQueueInstanceWithExecutorInstance(TemporaryQueue.Get(), TemporaryExecutor.Get());
+}
+
+void UMovieGraphQuickRenderSubsystem::PlayLastRender()
+{
+	OpenPostRenderFileDisplayProcessor(PreviousRenderOutputData);
+}
+
+bool UMovieGraphQuickRenderSubsystem::CanPlayLastRender()
+{
+	return !PreviousRenderOutputData.GraphData.IsEmpty();
+}
+
+void UMovieGraphQuickRenderSubsystem::OpenOutputDirectory(const UMovieGraphQuickRenderModeSettings* InQuickRenderSettings)
+{
+	if (!InQuickRenderSettings)
+	{
+		return;
+	}
+
+	// In order to properly resolve the output directory, we have to set up a valid job.
+	TObjectPtr<UMoviePipelineExecutorJob> TempJob = nullptr;
+	TObjectPtr<UMoviePipelineQueue> TempQueue = nullptr;
+	if (!GenerateAndPopulateQueue(TempQueue, TempJob, InQuickRenderSettings))
+	{
+		return;
+	}
+
+	const FString ResolvedOutputDirectory = UMoviePipelineEditorBlueprintLibrary::ResolveOutputDirectoryFromJob(TempJob);
+
+	if (!ResolvedOutputDirectory.IsEmpty())
+	{
+		// The directory might not exist yet. Create it (if needed) so ExploreFolder() can open it.
+		IFileManager::Get().MakeDirectory(*ResolvedOutputDirectory, true);
+
+		FPlatformProcess::ExploreFolder(*ResolvedOutputDirectory);
+	}
 }
 
 UMovieGraphConfig* UMovieGraphQuickRenderSubsystem::GetQuickRenderGraph(UMovieGraphConfig* InUserSpecifiedGraph, TMap<TObjectPtr<UMovieGraphConfig>, TObjectPtr<UMovieGraphConfig>>& OutOriginalToDupeMap)
@@ -253,6 +240,77 @@ UMovieGraphConfig* UMovieGraphQuickRenderSubsystem::GetQuickRenderGraph(UMovieGr
 	TemporaryGraph = DuplicateGraph;
 
 	return TemporaryGraph.Get();
+}
+
+bool UMovieGraphQuickRenderSubsystem::GenerateAndPopulateQueue(TObjectPtr<UMoviePipelineQueue>& OutQueue, TObjectPtr<UMoviePipelineExecutorJob>& OutJob, TObjectPtr<const UMovieGraphQuickRenderModeSettings> InQuickRenderSettings)
+{
+	if (!InQuickRenderSettings)
+	{
+		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Quick Render: Invalid mode settings provided."));
+		return false;
+	}
+	
+	UWorld* EditorWorld = GetWorldOfType(EWorldType::Editor);
+	if (!EditorWorld)
+	{
+		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Quick Render: Could not find an editor world."));
+		return false;
+	}
+	
+	// Allocate a new queue that will be used temporarily
+	OutQueue = NewObject<UMoviePipelineQueue>(GetTransientPackage());
+
+	// Add a temp job to the queue, and give it the editor's level and the current level sequence being edited in Sequencer
+	OutJob = OutQueue->AllocateNewJob(UMoviePipelineExecutorJob::StaticClass());
+	OutJob->SetSequence(FSoftObjectPath(RenderingLevelSequence.Get()));
+	OutJob->Map = FSoftObjectPath(EditorWorld);
+	OutJob->JobName = FString(TEXT("QuickRender"));
+
+	// Update the job to use the quick render graph (either the default, or the one specified in the settings)
+	TMap<TObjectPtr<UMovieGraphConfig>, TObjectPtr<UMovieGraphConfig>> OriginalGraphToDupeMap;
+	const UMovieGraphConfig* QuickRenderGraph = GetQuickRenderGraph(InQuickRenderSettings->GraphPreset.LoadSynchronous(), OriginalGraphToDupeMap);
+	if (!QuickRenderGraph)
+	{
+		// GetQuickRenderGraph() will output an error to the log if a graph was not returned
+		return false;
+	}
+	OutJob->SetGraphPreset(QuickRenderGraph);
+
+	// Apply any job-level variable overrides, if they were specified
+	for (const TObjectPtr<UMovieJobVariableAssignmentContainer>& IncomingVariableAssignment : InQuickRenderSettings->GraphVariableAssignments)
+	{
+		// Map the setting's graph to the duplicate graph
+		const UMovieGraphConfig* AssignmentGraph = IncomingVariableAssignment->GetGraphConfig().LoadSynchronous();
+		const TObjectPtr<UMovieGraphConfig>* DuplicateGraph = OriginalGraphToDupeMap.Find(AssignmentGraph);
+		if (!DuplicateGraph)
+		{
+			UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Quick Render: Unable to properly set variable overrides for graph [%s]."), *AssignmentGraph->GetName());
+			continue;
+		}
+
+		UMovieJobVariableAssignmentContainer* NewVariableAssignments = OutJob->GetOrCreateJobVariableAssignmentsForGraph(*DuplicateGraph);
+
+		for (const UMovieGraphVariable* GraphVariable : (*DuplicateGraph)->GetVariables())
+		{
+			// Copying values by serialized string isn't ideal, but it's the easiest way to transfer values between the variable assignments
+			NewVariableAssignments->SetValueSerializedString(GraphVariable, IncomingVariableAssignment->GetValueSerializedString(GraphVariable));
+			NewVariableAssignments->SetVariableAssignmentEnableState(GraphVariable, true);
+		}
+	}
+
+	return true;
+}
+
+void UMovieGraphQuickRenderSubsystem::PerformPostRenderCleanup()
+{
+	// The temp objects are part of the transient package, so manually release them when the render is finished
+	TemporaryQueue = nullptr;
+	TemporaryGraph = nullptr;
+	TemporaryExecutor = nullptr;
+	TemporaryEvaluatedGraph = nullptr;
+	RenderingLevelSequence = nullptr;
+	UtilityLevelSequence = nullptr;
+	QuickRenderModeSettings = nullptr;
 }
 
 void UMovieGraphQuickRenderSubsystem::ApplyQuickRenderUpdatesToDuplicateGraph(const UWorld* InEditorWorld)
@@ -633,7 +691,7 @@ void UMovieGraphQuickRenderSubsystem::RestorePreRenderState(const EMovieGraphQui
 	}
 }
 
-void UMovieGraphQuickRenderSubsystem::SetUpRenderingLevelSequence(const EMovieGraphQuickRenderMode QuickRenderMode)
+ULevelSequence* UMovieGraphQuickRenderSubsystem::SetUpRenderingLevelSequence(const EMovieGraphQuickRenderMode QuickRenderMode) const
 {
 	auto GetCurrentLevelSequenceOrWarn = [](EMovieGraphQuickRenderMode ActiveQuickRenderMode) -> ULevelSequence*
 	{
@@ -658,35 +716,43 @@ void UMovieGraphQuickRenderSubsystem::SetUpRenderingLevelSequence(const EMovieGr
 		ULevelSequence* QuickRenderSequence = NewObject<ULevelSequence>(GetTransientPackage(), TEXT("QuickRenderSequence"), RF_Transient);
 		QuickRenderSequence->Initialize();
 
-		RenderingLevelSequence = QuickRenderSequence;
-		
-		return;
+		return QuickRenderSequence;
 	}
 
 	// Scripting may override the level sequence to use
 	ULevelSequence* LevelSequenceOverride = QuickRenderModeSettings->LevelSequenceOverride.LoadSynchronous();
 	if (IsValid(LevelSequenceOverride))
 	{
-		RenderingLevelSequence = LevelSequenceOverride;
-		return;
+		return LevelSequenceOverride;
 	}
 
 	// Otherwise, the active mode should use the level sequence that's currently active in Sequencer.
 	ULevelSequence* CurrentLevelSequence = GetCurrentLevelSequenceOrWarn(QuickRenderMode);
 	if (!CurrentLevelSequence)
 	{
-		return;
+		return nullptr;
 	}
 	
-	RenderingLevelSequence = CurrentLevelSequence;
+	return CurrentLevelSequence;
 }
 
-void UMovieGraphQuickRenderSubsystem::SetUpUtilityLevelSequence()
+ULevelSequence* UMovieGraphQuickRenderSubsystem::SetUpUtilityLevelSequence() const
 {
 	ULevelSequence* UtilitySequence = NewObject<ULevelSequence>(GetTransientPackage(), TEXT("QuickRenderUtilitySequence"), RF_Transient);
 	UtilitySequence->Initialize();
 
-	UtilityLevelSequence = UtilitySequence;
+	return UtilitySequence;
+}
+
+bool UMovieGraphQuickRenderSubsystem::SetUpAllLevelSequences(const EMovieGraphQuickRenderMode QuickRenderMode)
+{
+	// Get/create the level sequence that should be rendered from (varies depending on the Quick Render mode).
+	RenderingLevelSequence = SetUpRenderingLevelSequence(QuickRenderMode);
+
+	// Also set up the utility level sequence (which is used, for example, for overriding level visibility)
+	UtilityLevelSequence = SetUpUtilityLevelSequence();
+
+	return IsValid(RenderingLevelSequence) && IsValid(UtilityLevelSequence);
 }
 
 UWorld* UMovieGraphQuickRenderSubsystem::GetWorldOfType(EWorldType::Type WorldType)
@@ -987,6 +1053,27 @@ void UMovieGraphQuickRenderSubsystem::PerformPreRenderSetup(const EMovieGraphQui
 	{
 		AddLevelVisibilityTracks();
 	}
+}
+
+void UMovieGraphQuickRenderSubsystem::OpenPostRenderFileDisplayProcessor(const FMoviePipelineOutputData& InOutputData) const
+{
+	FMoviePipelinePostRenderFileDisplayProcessor PostRenderFileDisplayProcessor(GetDefault<UMovieRenderGraphEditorSettings>()->PostRenderSettings);
+	PostRenderFileDisplayProcessor.AddFiles(InOutputData);
+	PostRenderFileDisplayProcessor.OpenFiles();
+}
+
+void UMovieGraphQuickRenderSubsystem::HandleJobFinished(const UMovieGraphQuickRenderModeSettings* InQuickRenderSettings, const FMoviePipelineOutputData& InGeneratedOutputData)
+{
+	if (InQuickRenderSettings->PostRenderBehavior == EMovieGraphQuickRenderPostRenderActionType::PlayRenderOutput)
+	{
+		OpenPostRenderFileDisplayProcessor(InGeneratedOutputData);
+	}
+	else if (InQuickRenderSettings->PostRenderBehavior == EMovieGraphQuickRenderPostRenderActionType::OpenOutputDirectory)
+	{
+		OpenOutputDirectory(InQuickRenderSettings);
+	}
+
+	PreviousRenderOutputData = InGeneratedOutputData;
 }
 
 #undef LOCTEXT_NAMESPACE
