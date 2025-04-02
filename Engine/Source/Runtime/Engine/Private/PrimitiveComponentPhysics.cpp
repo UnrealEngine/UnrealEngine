@@ -931,7 +931,7 @@ UPrimitiveComponent * GetRootWelded(const UPrimitiveComponent* PrimComponent, FN
 		PrevSocketName = RootComponent->GetAttachSocketName();
 
 		RootBI = RootComponent->GetBodyInstance(SocketName, false);
-		if (RootBI && RootBI->WeldParent != nullptr)
+		if (RootBI && (!RootBI->IsValidBodyInstance() || RootBI->WeldParent != nullptr))
 		{
 			continue;
 		}
