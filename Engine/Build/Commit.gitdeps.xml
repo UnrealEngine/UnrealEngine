@@ -76596,7 +76596,7 @@
     <File Name="Engine/Plugins/FX/Niagara/Content/Functions/Rotation/XYZRotationToQuaternion.uasset" Hash="7229195fb3aa7ad25077426a5312083d6d43968a" />
     <File Name="Engine/Plugins/FX/Niagara/Content/Functions/SimulationStageIterationInfo.uasset" Hash="5a72c873e6baf9dbaf6b39cc7a9a47f33a07b6d9" />
     <File Name="Engine/Plugins/FX/Niagara/Content/Functions/SkeletalMesh/FindSkeletalMeshTriangleNormal.uasset" Hash="7b5484ccfe6aab9dfaafd0d7963d80c2d824e880" />
-    <File Name="Engine/Plugins/FX/Niagara/Content/Functions/Spawn/ScaleBurstSpawnCount.uasset" Hash="1815cf52b5bb2a20c7d61ffc6776a46812e9d6ad" />
+    <File Name="Engine/Plugins/FX/Niagara/Content/Functions/Spawn/ScaleBurstSpawnCount.uasset" Hash="90bf5cd2d9083637b237e7d262198dd75deeee10" />
     <File Name="Engine/Plugins/FX/Niagara/Content/Functions/SphereTraceDistanceField_GPU.uasset" Hash="94b00627fb13fd0c826112fc95c09f1ceb546e22" />
     <File Name="Engine/Plugins/FX/Niagara/Content/Functions/SphericalToCartesianCoordinates.uasset" Hash="6765b03b58f3386687a6bf60a5128bca3a34f20b" />
     <File Name="Engine/Plugins/FX/Niagara/Content/Functions/Spline/FindPositionAndTangentOnBezierSpline.uasset" Hash="87b3beb22cfda06850b2820ad07ad42595ed5657" />
@@ -115035,7 +115035,6 @@
     <Blob Hash="1814db89307036f2432c957de060a908e5154f4f" Size="5188" PackHash="33d677e2932e7db1c9cb6cf8760d2b505f2b7567" PackOffset="2026964" />
     <Blob Hash="1814f3d40b8ca6c8d72363abccc22af23d63871c" Size="15952" PackHash="506608b8a3d46b14cc711cc425db8fd2a300aa6f" PackOffset="915539" />
     <Blob Hash="181591e190f20704b8cd782bf9ca08bef63a0151" Size="63256" PackHash="092bcf6c16c21ef05166957b21332dd5d0c99ad0" PackOffset="339960" />
-    <Blob Hash="1815cf52b5bb2a20c7d61ffc6776a46812e9d6ad" Size="26782" PackHash="ed99025cf9a082c971ecde0fee62b6791e1fe131" PackOffset="8" />
     <Blob Hash="1816e3ffaefe6cdd78d84158c2c7a339f2a2fb25" Size="31008" PackHash="350a28d2e51a405cc60720ab8982eb7ca6c25596" PackOffset="678696" />
     <Blob Hash="18170cacb7de8c2fa5467cab40300d9f61e4768b" Size="795395" PackHash="060b7c1a145834065c7348d389e0d006a329c6e8" PackOffset="8" />
     <Blob Hash="181823189853b1e05b3e1d9c9f20867c262c0aaf" Size="5632" PackHash="16e413a37ae6f08eb8dfab5d5674df95d4b4b9e8" PackOffset="796168" />
@@ -146845,6 +146844,7 @@
     <Blob Hash="90bd68dc61074fd1bc4c7c3c265aa0ea5d6d90af" Size="260752" PackHash="cdd7f5662077991e64b442ee86b051685552b208" PackOffset="1554448" />
     <Blob Hash="90be130aa50bc964986713c33b4eef60ecb57b98" Size="255062" PackHash="41b5172d1a90511b194ae0a548f3be3665f4cb57" PackOffset="1758006" />
     <Blob Hash="90bee9ba89b6056d369139e2ec15b88368e5f606" Size="105301" PackHash="5e9b0fcd853b7623851b5e606560bea95dbf6ce8" PackOffset="477520" />
+    <Blob Hash="90bf5cd2d9083637b237e7d262198dd75deeee10" Size="26645" PackHash="7987b5a50a0184efebf2459dd37aaddd0f6c6b3e" PackOffset="8" />
     <Blob Hash="90c1283af27c01bb45f4fbfde42752a5eb5f80ec" Size="2656" PackHash="2414a56ed7c61497ce149a9bcc0b1983ffae755f" PackOffset="18360" />
     <Blob Hash="90c318ba3b6738430ebd82c07dbb676868a70ce6" Size="21728" PackHash="1346a6241de4642b215aef7a8b38ca4c32ea89e4" PackOffset="1971401" />
     <Blob Hash="90c34ab4a2685df80e8b274d97770e17628172db" Size="34808" PackHash="b8b543dfe6bbc314ec72cfe78c8c5fbd5e1e2305" PackOffset="1517323" />
@@ -180749,6 +180749,7 @@
     <Pack Hash="797818714963ba387b09e65eacd3ef92d15cef6d" Size="374296" CompressedSize="87701" RemotePath="UnrealEngine-31551351" />
     <Pack Hash="797b42873d1d706d68bafcca4757e66c7c744b43" Size="3965920" CompressedSize="1136793" RemotePath="UnrealEngine-25357016" />
     <Pack Hash="797cb927ceb4812b4a0558a2df19d1ddeb0996ae" Size="49010" CompressedSize="11511" RemotePath="UnrealEngine-25357016" />
+    <Pack Hash="7987b5a50a0184efebf2459dd37aaddd0f6c6b3e" Size="26653" CompressedSize="7120" RemotePath="UnrealEngine-41279616" />
     <Pack Hash="79888f615a10cba08f34eb453ea0e88b050554d1" Size="2693996" CompressedSize="986640" RemotePath="UnrealEngine-41270401" />
     <Pack Hash="798dcc76b5ebb100797d775ce50171ca73dd9e4f" Size="2833" CompressedSize="876" RemotePath="UnrealEngine-25357016" />
     <Pack Hash="798f62ee9fd928fa20f8c6624c729c483cada047" Size="3185504" CompressedSize="723701" RemotePath="UnrealEngine-25357016" />
@@ -184732,7 +184733,6 @@
     <Pack Hash="ed7ba1d0650aae7cfd383d22ae18a877d88c9554" Size="2095903" CompressedSize="1919000" RemotePath="UnrealEngine-25328963" />
     <Pack Hash="ed80de3ab64d82f4da9479bae5f2a72539d1bfb3" Size="34941206" CompressedSize="6536827" RemotePath="UnrealEngine-30428970" />
     <Pack Hash="ed868b1612ba9ed871c1f8a0cd9e30bad8f88919" Size="771332" CompressedSize="105463" RemotePath="UnrealEngine-26273095" />
-    <Pack Hash="ed99025cf9a082c971ecde0fee62b6791e1fe131" Size="26790" CompressedSize="7119" RemotePath="UnrealEngine-40165724" />
     <Pack Hash="eda9ce9c80a37a94d42834eebfe76c48dd3e7234" Size="3071112" CompressedSize="1575116" RemotePath="UnrealEngine-25357016" />
     <Pack Hash="edaba37756a25e290b97138fa4a149aade15357a" Size="109255" CompressedSize="42972" RemotePath="UnrealEngine-29750858" />
     <Pack Hash="edb8813ef86f10bb3a0adf9972767556c41d752c" Size="1364" CompressedSize="940" RemotePath="UnrealEngine-25357016" />
