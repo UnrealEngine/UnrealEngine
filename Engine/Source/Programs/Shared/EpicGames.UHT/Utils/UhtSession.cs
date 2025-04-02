@@ -1052,7 +1052,8 @@ namespace EpicGames.UHT.Utils
 		/// Run UHT on the given manifest.  Use the bHasError property to see if process was successful.
 		/// </summary>
 		/// <param name="manifestFilePath">Path to the manifest file</param>
-		public void Run(string manifestFilePath)
+		/// <param name="arguments">Any command line arguments</param>
+		public void Run(string manifestFilePath, CommandLineArguments? arguments = null)
 		{
 			if (FileManager == null)
 			{
@@ -1124,6 +1125,22 @@ namespace EpicGames.UHT.Utils
 			}
 
 			StepReadManifestFile(manifestFilePath);
+
+			if (arguments != null)
+			{
+				foreach (UhtExporter Exporter in ExporterTable)
+				{
+					if (arguments.HasOption($"-{Exporter.Name}"))
+					{
+						SetExporterStatus(Exporter.Name, true);
+					}
+					else if (arguments.HasOption($"-no{Exporter.Name}"))
+					{
+						SetExporterStatus(Exporter.Name, false);
+					}
+				}
+			}
+
 			StepPrepareModules();
 			StepPrepareHeaders();
 			StepParseHeaders();

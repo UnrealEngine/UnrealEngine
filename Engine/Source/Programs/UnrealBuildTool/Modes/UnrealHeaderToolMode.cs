@@ -1313,20 +1313,8 @@ namespace UnrealBuildTool.Modes
 					Session.ReferenceMode = UhtReferenceMode.Verify;
 				}
 
-				foreach (UhtExporter Exporter in Session.ExporterTable)
-				{
-					if (Arguments.HasOption($"-{Exporter.Name}"))
-					{
-						Session.SetExporterStatus(Exporter.Name, true);
-					}
-					else if (Arguments.HasOption($"-no{Exporter.Name}"))
-					{
-						Session.SetExporterStatus(Exporter.Name, false);
-					}
-				}
-
 				// Read and parse
-				Session.Run(ManifestPath!);
+				Session.Run(ManifestPath!, Arguments);
 				Session.LogMessages();
 				return (int)(Session.HasErrors ? CompilationResult.OtherCompilationError : CompilationResult.Succeeded);
 			}
