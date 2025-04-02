@@ -352,7 +352,7 @@ float UMusicClockComponent::GetCurrentBeatDurationSeconds() const
 {
 	if (ClockDriver)
 	{
-		return ClockDriver->CurrentBarDurationSec;
+		return ClockDriver->CurrentBeatDurationSec;
 	}
 	return 0;
 }
