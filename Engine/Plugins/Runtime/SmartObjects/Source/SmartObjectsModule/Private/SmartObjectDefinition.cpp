@@ -735,9 +735,10 @@ USmartObjectDefinition* USmartObjectDefinition::GetAssetVariation(const FInstanc
 	// Calculate hash of the parameters, will be used to look up an existing variation.
 	const uint64 VariationParametersHash = GetVariationParametersHash(VariationParameters);
 
-	const FSmartObjectDefinitionAssetVariation* ExistingVariation = Variations.FindByPredicate([VariationParametersHash](const FSmartObjectDefinitionAssetVariation& Variation)
+	const FSmartObjectDefinitionAssetVariation* ExistingVariation = Variations.FindByPredicate([VariationParametersHash, World](const FSmartObjectDefinitionAssetVariation& Variation)
 		{
-			return Variation.ParametersHash == VariationParametersHash;
+			// DefinitionAsset has been validated above in the 'Remove unused variations' section
+			return Variation.ParametersHash == VariationParametersHash && Variation.DefinitionAsset->GetOuter() == World;
 		});
 	if (ExistingVariation)
 	{
