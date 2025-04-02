@@ -354,7 +354,7 @@ public:
 			}
 			else
 			{
-				check(false);
+				checkf(false, TEXT("Invalid frame header size received (%d)"), Header.Size);
 			}
 		}
 	}
