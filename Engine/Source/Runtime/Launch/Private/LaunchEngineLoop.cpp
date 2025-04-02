@@ -1578,7 +1578,7 @@ DECLARE_CYCLE_STAT(TEXT("FEngineLoop::PreInitPostStartupScreen.AfterStats"), STA
 
 int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 {
-	ON_SCOPE_EXIT { GEnginePreInitPreStartupScreenEndTime = FPlatformTime::Seconds(); };
+	ON_SCOPE_EXIT { FBootProfiling::OnPreInitPreStartupScreenComplete(); };
 	FDelayedAutoRegisterHelper::RunAndClearDelayedAutoRegisterDelegates(EDelayedRegisterRunPhase::StartOfEnginePreInit);
 	SCOPED_BOOT_TIMING("FEngineLoop::PreInitPreStartupScreen");
 
@@ -3223,7 +3223,7 @@ void ConditionallyEnsureOnCommandletErrors(int32 InNumErrors)
 
 int32 FEngineLoop::PreInitPostStartupScreen(const TCHAR* CmdLine)
 {
-	ON_SCOPE_EXIT{ GEnginePreInitPostStartupScreenEndTime = FPlatformTime::Seconds(); };
+	ON_SCOPE_EXIT{ FBootProfiling::OnPreInitPostStartupScreenComplete(); };
 	SCOPED_BOOT_TIMING("FEngineLoop::PreInitPostStartupScreen");
 	LLM_SCOPE(ELLMTag::EnginePreInitMemory);
 
@@ -4127,6 +4127,8 @@ int32 FEngineLoop::PreInit(const TCHAR* CmdLine)
 	ArraySlackTrackInit();
 #endif
 
+	FBootProfiling::InitCounters();
+
 	const int32 rv1 = PreInitPreStartupScreen(CmdLine);
 	if (rv1 != 0)
 	{
@@ -4143,7 +4145,6 @@ int32 FEngineLoop::PreInit(const TCHAR* CmdLine)
 
 	return 0;
 }
-
 
 bool FEngineLoop::LoadCoreModules()
 {
@@ -4474,7 +4475,7 @@ int32 FEngineLoop::Init()
 #if TRACK_DISK_UTILIZATION
 		CSV_METADATA(TEXT("BootMBLoaded"), *FString::FromInt(GDiskUtilizationTracker.GetLongTermStats().TotalBytesRead / (1024 * 1024)));
 #endif
-		GEngineInitEndTime = FPlatformTime::Seconds(); 
+		FBootProfiling::OnInitComplete();
 	};
 	LLM_SCOPE(ELLMTag::EngineInitMemory);
 	SCOPED_BOOT_TIMING("FEngineLoop::Init");
