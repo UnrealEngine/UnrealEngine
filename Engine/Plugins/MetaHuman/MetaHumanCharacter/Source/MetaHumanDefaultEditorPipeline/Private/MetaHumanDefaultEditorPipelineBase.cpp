@@ -1128,8 +1128,6 @@ void UMetaHumanDefaultEditorPipelineBase::CollectCommonDependencies(FMetaHumanCh
 							CollectedDependencies.Add(Dependency);
 						}
 					}
-
-					CollectedDependencies.Add(Dependency);
 				}
 			}
 			else if (FWeakObjectProperty* WeakObjectProperty = CastField<FWeakObjectProperty>(Property))
