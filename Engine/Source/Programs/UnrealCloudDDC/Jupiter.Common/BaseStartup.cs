@@ -733,6 +733,71 @@ namespace Jupiter
 		}
 	}
 
+	/// <summary>
+	/// The definition of how a specific oidc client works, should be the same as ProviderInfo in EpicGames.Okta. This will be read by EpicGames.Okta so its definition is authoritative. 
+	/// </summary>
+	public class ProviderInfo
+	{
+		/// <summary>
+		/// The server uri to the IdP
+		/// </summary>
+		[Required] public Uri ServerUri { get; set; } = null!;
+
+		/// <summary>
+		/// The client id as set by the IdP
+		/// </summary>
+
+		[Required] public string ClientId { get; set; } = null!;
+
+		/// <summary>
+		/// The display name to use for this provider, usually the same as the provider id
+		/// </summary>
+
+		[Required] public string DisplayName { get; set; } = null!;
+
+		/// <summary>
+		/// The redirect uri - deprecated - use PossibleRedirectUri instead as supporting multiple ports is very useful when running on localhost were ports maybe taken
+		/// </summary>
+		public Uri? RedirectUri { get; set; } = null;
+		
+		/// <summary>
+		/// List of redirect uris that can be used (are whitelisted in the IdP). In priority order.
+		/// </summary>
+		[System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2227:Collection properties should be read only", Justification = "Used by the configuration system")]
+		public List<Uri>? PossibleRedirectUri { get; set; } = null!;
+
+		/// <summary>
+		/// Enable to load claims from the user profile after the token has been read. Converted it from a thin token to a think token.
+		/// </summary>
+		[Required] public bool LoadClaimsFromUserProfile { get; set; } = false;
+
+		/// <summary>
+		/// The scopes to request
+		/// </summary>
+		public string Scopes { get; set; } = "openid profile offline_access email";
+
+		/// <summary>
+		/// A string added to the local error page when failing to login, usually a good place to tell users who and how to get help.
+		/// </summary>
+		public string? GenericErrorInformation { get; set; }
+
+		/// <summary>
+		/// Can be disabled to not use the discovery documents that are part of the oidc standard to find endpoints.
+		/// </summary>
+		public bool UseDiscoveryDocument { get; set; } = true;
+
+		// We should absolutely not include client secrets here as this information is public on internet, thus you want public clients used
+		//public string? ClientSecret { get; set; } = null;
+	}
+
+	public class ClientOidcConfiguration
+	{
+		public string? DefaultProvider { get; set; } = null;
+
+		[System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2227:Collection properties should be read only", Justification = "Used by the configuration system")]
+		public Dictionary<string, ProviderInfo> Providers { get; set; } = new Dictionary<string, ProviderInfo>();
+	}
+
 	public class AuthSettings : IValidatableObject
 	{
 		/// <summary>
@@ -775,8 +840,7 @@ namespace Jupiter
 		/// <summary>
 		/// Configuration read by clients on how to interactively login locally
 		/// </summary>
-		[System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2227:Collection properties should be read only", Justification = "Used by the configuration system")]
-		public Dictionary<string, string> ClientOidcConfiguration { get; set; } = new Dictionary<string, string>();
+		public ClientOidcConfiguration? ClientOidcConfiguration { get; set; } = null;
 
 		/// <summary>
 		/// The encryption key used to encrypt the configuration - usually not modified as you then need to also distribute this key. This needs to be exactly 16 bytes

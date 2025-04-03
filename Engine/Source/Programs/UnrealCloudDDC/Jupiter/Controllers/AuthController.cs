@@ -1,5 +1,6 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
+using System;
 using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
 using System.IO;
@@ -30,17 +31,22 @@ namespace Jupiter.Controllers
 			_authSettings = authSettings;
 		}
 
-		[HttpGet("config")]
+		[HttpGet("oidc-configuration")]
 		// disable authentication on this endpoint
 		[AllowAnonymous]
 		// this endpoint always produces encrypted json
 		[Produces(MediaTypeNames.Application.Octet)]
 		public async Task<ActionResult> GetConfigAsync()
 		{
+			if (_authSettings.CurrentValue.ClientOidcConfiguration == null)
+			{
+				return BadRequest();
+			}
+
 			byte[] b = JsonSerializer.SerializeToUtf8Bytes(_authSettings.CurrentValue.ClientOidcConfiguration);
 
 			using Aes aes = Aes.Create();
-			byte[] key = StringUtils.ToHashFromHexString(_authSettings.CurrentValue.ClientOidcEncryptionKey);
+			byte[] key = Convert.FromHexString(_authSettings.CurrentValue.ClientOidcEncryptionKey);
 			aes.Key = key;
 			aes.GenerateIV();
 			// write the IV into the stream before the encrypted content
@@ -50,10 +56,10 @@ namespace Jupiter.Controllers
 			await cryptoStream.WriteAsync(b, 0, b.Length);
 			await cryptoStream.FlushFinalBlockAsync();
 
-			responseStream.Position = 0;
 			Response.ContentType = MediaTypeNames.Application.Octet;
 			Response.StatusCode = 200;
 			Response.ContentLength = responseStream.Length;
+			responseStream.Position = 0;
 			await responseStream.CopyToAsync(Response.Body);
 			return new EmptyResult();
 		}
