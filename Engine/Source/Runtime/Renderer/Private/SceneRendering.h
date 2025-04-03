@@ -1775,6 +1775,9 @@ public:
 
 	RENDERER_API FRDGTextureRef GetVolumetricCloudTexture(FRDGBuilder& GraphBuilder) const;
 
+	/** Return true if this view requires the use of debug material permutations. */
+	bool RequiresDebugMaterials() const;
+
 	/**
 	 * Collector for view-dependent data.
 	 */

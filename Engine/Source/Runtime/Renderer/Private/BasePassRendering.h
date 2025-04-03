@@ -466,8 +466,11 @@ template<typename LightMapPolicyType, bool bEnableSkyLight, EShaderFrequency Sha
 class TBasePassCS : public TBasePassComputeShaderBaseType<LightMapPolicyType>
 {
 	DECLARE_SHADER_TYPE(TBasePassCS,MeshMaterial);
-public:
 
+	class FVisualizeDim : SHADER_PERMUTATION_BOOL("VISUALIZE");
+	using FPermutationDomain = TShaderPermutationDomain<FVisualizeDim>;
+
+public:
 	static bool ShouldCompilePermutation(const FMeshMaterialShaderPermutationParameters& Parameters)
 	{
 		// Only compile skylight version for lit materials, and if the project allows them.
@@ -479,6 +482,13 @@ public:
 		const bool bTranslucent = IsTranslucentBlendMode(Parameters.MaterialParameters);
 		const bool bForceAllPermutations = SupportAllShaderPermutations && SupportAllShaderPermutations->GetValueOnAnyThread() != 0;
 		const bool bProjectSupportsStationarySkylight = !SupportStationarySkylight || SupportStationarySkylight->GetValueOnAnyThread() != 0 || bForceAllPermutations;
+
+		// Debug visualization shaders are ODSC only.
+		FPermutationDomain PermutationVector{ Parameters.PermutationId };
+		if (PermutationVector.template Get<FVisualizeDim>() && !EnumHasAllFlags(Parameters.Flags, EShaderPermutationFlags::IsODSCOnly))
+		{
+			return false;
+		}
 
 		const bool bCacheShaders = !bEnableSkyLight
 			//translucent materials need to compile skylight support to support MOVABLE skylights also.
@@ -613,10 +623,11 @@ class TBasePassPS : public TBasePassPixelShaderBaseType<LightMapPolicyType>
 {
 	DECLARE_SHADER_TYPE(TBasePassPS,MeshMaterial);
 
+	class FVisualizeDim : SHADER_PERMUTATION_BOOL("VISUALIZE");
 	class FSupportOITDim : SHADER_PERMUTATION_BOOL("PERMUTATION_SUPPORTS_OIT");
-	using FPermutationDomain = TShaderPermutationDomain<FSupportOITDim>;
-public:
+	using FPermutationDomain = TShaderPermutationDomain<FVisualizeDim, FSupportOITDim>;
 
+public:
 	static bool ShouldCompilePermutation(const FMeshMaterialShaderPermutationParameters& Parameters)
 	{
 		// Only compile skylight version for lit materials, and if the project allows them.
@@ -629,8 +640,15 @@ public:
 		const bool bForceAllPermutations = SupportAllShaderPermutations && SupportAllShaderPermutations->GetValueOnAnyThread() != 0;
 		const bool bProjectSupportsStationarySkylight = !SupportStationarySkylight || SupportStationarySkylight->GetValueOnAnyThread() != 0 || bForceAllPermutations;
 
-		// Only compiled OIT permutation for translucent surface, and if OIT sorted pixel is enabled for the current project
 		FPermutationDomain PermutationVector{ Parameters.PermutationId };
+
+		// Debug visualization shaders are ODSC only.
+		if (PermutationVector.template Get<FVisualizeDim>() && !EnumHasAllFlags(Parameters.Flags, EShaderPermutationFlags::IsODSCOnly))
+		{
+			return false;
+		}
+
+		// Only compiled OIT permutation for translucent surface, and if OIT sorted pixel is enabled for the current project
 		if (PermutationVector.template Get<FSupportOITDim>())
 		{
 			if (!bTranslucent || !OIT::IsSortedPixelsEnabledForProject(Parameters.Platform))
@@ -705,28 +723,37 @@ public:
  */
 
 template <typename LightMapPolicyType>
-void AddBasePassComputeShader(bool bEnableSkyLight, EShaderFrequency ShaderFrequency, FMaterialShaderTypes& OutShaderTypes)
+void AddBasePassComputeShader(bool bEnableSkyLight, bool bIsDebug, EShaderFrequency ShaderFrequency, FMaterialShaderTypes& OutShaderTypes)
 {
+	int32 PermutationId = 0;
+	if (bIsDebug)
+	{
+		using FMyShader = TBasePassCS<LightMapPolicyType, true, SF_Compute>;
+		typename FMyShader::FPermutationDomain PermutationVector;
+		PermutationVector.template Set<typename FMyShader::FVisualizeDim>(bIsDebug);
+		PermutationId = PermutationVector.ToDimensionValueId();
+	}
+
 	if (ShaderFrequency == SF_Compute)
 	{
 		if (bEnableSkyLight)
 		{
-			OutShaderTypes.AddShaderType<TBasePassCS<LightMapPolicyType, true, SF_Compute>>();
+			OutShaderTypes.AddShaderType<TBasePassCS<LightMapPolicyType, true, SF_Compute>>(PermutationId);
 		}
 		else
 		{
-			OutShaderTypes.AddShaderType<TBasePassCS<LightMapPolicyType, false, SF_Compute>>();
+			OutShaderTypes.AddShaderType<TBasePassCS<LightMapPolicyType, false, SF_Compute>>(PermutationId);
 		}
 	}
 	else if (ShaderFrequency == SF_WorkGraphComputeNode)
 	{
 		if (bEnableSkyLight)
 		{
-			OutShaderTypes.AddShaderType<TBasePassCS<LightMapPolicyType, true, SF_WorkGraphComputeNode>>();
+			OutShaderTypes.AddShaderType<TBasePassCS<LightMapPolicyType, true, SF_WorkGraphComputeNode>>(PermutationId);
 		}
 		else
 		{
-			OutShaderTypes.AddShaderType<TBasePassCS<LightMapPolicyType, false, SF_WorkGraphComputeNode>>();
+			OutShaderTypes.AddShaderType<TBasePassCS<LightMapPolicyType, false, SF_WorkGraphComputeNode>>(PermutationId);
 		}
 	}
 }
@@ -738,6 +765,7 @@ bool GetBasePassShader(
 	LightMapPolicyType LightMapPolicy,
 	ERHIFeatureLevel::Type FeatureLevel,
 	bool bEnableSkyLight,
+	bool bIsDebug,
 	EShaderFrequency ShaderFrequency,
 	TShaderRef<TBasePassComputeShaderPolicyParamType<LightMapPolicyType>>* ComputeShader
 )
@@ -746,7 +774,7 @@ bool GetBasePassShader(
 
 	if (ComputeShader)
 	{
-		AddBasePassComputeShader<LightMapPolicyType>(bEnableSkyLight, ShaderFrequency, ShaderTypes);
+		AddBasePassComputeShader<LightMapPolicyType>(bEnableSkyLight, bIsDebug, ShaderFrequency, ShaderTypes);
 	}
 
 	FMaterialShaders Shaders;
@@ -766,6 +794,7 @@ bool GetBasePassShader<FUniformLightMapPolicy>(
 	FUniformLightMapPolicy LightMapPolicy,
 	ERHIFeatureLevel::Type FeatureLevel,
 	bool bEnableSkyLight,
+	bool bIsDebug,
 	EShaderFrequency ShaderFrequency,
 	TShaderRef<TBasePassComputeShaderPolicyParamType<FUniformLightMapPolicy>>* ComputeShader
 );
@@ -775,15 +804,15 @@ bool GetBasePassShader<FUniformLightMapPolicy>(
  */
 
 template <typename LightMapPolicyType, EGBufferLayout GBufferLayout>
-void AddBasePassPixelShader(bool bEnableSkyLight, FMaterialShaderTypes& OutShaderTypes, bool bIsForOITPass = false)
+void AddBasePassPixelShader(bool bEnableSkyLight, bool bIsDebug, FMaterialShaderTypes& OutShaderTypes, bool bIsForOITPass = false)
 {
 	int32 PermutationId = 0;
-
-	if (bIsForOITPass)
+	if (bIsDebug || bIsForOITPass)
 	{
 		using FMyShader = TBasePassPS<LightMapPolicyType, true, GBufferLayout>;
 		typename FMyShader::FPermutationDomain PermutationVector;
-		PermutationVector.template Set<typename FMyShader::FSupportOITDim>(true);
+		PermutationVector.template Set<typename FMyShader::FVisualizeDim>(bIsDebug);
+		PermutationVector.template Set<typename FMyShader::FSupportOITDim>(bIsForOITPass);
 		PermutationId = PermutationVector.ToDimensionValueId();
 	}
 
@@ -804,6 +833,7 @@ bool GetBasePassShaders(
 	LightMapPolicyType LightMapPolicy, 
 	ERHIFeatureLevel::Type FeatureLevel,
 	bool bEnableSkyLight,
+	bool bIsDebug,
 	bool bUse128bitRT,
 	EGBufferLayout GBufferLayout,
 	TShaderRef<TBasePassVertexShaderPolicyParamType<LightMapPolicyType>>* VertexShader,
@@ -822,10 +852,10 @@ bool GetBasePassShaders(
 		switch (GBufferLayout)
 		{
 		case GBL_Default:
-			AddBasePassPixelShader<LightMapPolicyType, GBL_Default>(bEnableSkyLight, ShaderTypes, bIsForOITPass);
+			AddBasePassPixelShader<LightMapPolicyType, GBL_Default>(bEnableSkyLight, bIsDebug, ShaderTypes, bIsForOITPass);
 			break;
 		case GBL_ForceVelocity:
-			AddBasePassPixelShader<LightMapPolicyType, GBL_ForceVelocity>(bEnableSkyLight, ShaderTypes, bIsForOITPass);
+			AddBasePassPixelShader<LightMapPolicyType, GBL_ForceVelocity>(bEnableSkyLight, bIsDebug, ShaderTypes, bIsForOITPass);
 			break;
 		default:
 			check(false);
@@ -851,6 +881,7 @@ bool GetBasePassShaders<FUniformLightMapPolicy>(
 	FUniformLightMapPolicy LightMapPolicy, 
 	ERHIFeatureLevel::Type FeatureLevel,
 	bool bEnableSkyLight,
+	bool bIsDebug,
 	bool bUse128bitRT,
 	EGBufferLayout GBufferLayout,
 	TShaderRef<TBasePassVertexShaderPolicyParamType<FUniformLightMapPolicy>>* VertexShader,
@@ -1011,6 +1042,7 @@ private:
 		EPrimitiveType PrimitiveType, 
 		TArray<FPSOPrecacheData>& PSOInitializers);
 
+	const bool bIsDebug;
 	const ETranslucencyPass::Type TranslucencyPassType;
 	const bool bTranslucentBasePass;
 	const bool bOITBasePass;

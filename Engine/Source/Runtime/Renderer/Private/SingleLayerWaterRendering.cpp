@@ -1939,7 +1939,8 @@ bool FSingleLayerWaterPassMeshProcessor::Process(
 		NoLightmapPolicy,
 		FeatureLevel,
 		bRenderSkylight,
-		false,
+		false, // 128bit
+		false, // bIsDebug
 		GetSingleLayerWaterGBufferLayout(),
 		&WaterPassShaders.VertexShader,
 		&WaterPassShaders.PixelShader
@@ -1992,7 +1993,8 @@ void FSingleLayerWaterPassMeshProcessor::CollectPSOInitializers(const FSceneText
 			NoLightmapPolicy,
 			FeatureLevel,
 			bRenderSkylight,
-			false,
+			false, // 128bit
+			false, // bIsDebug
 			GBufferLayout,
 			&WaterPassShaders.VertexShader,
 			&WaterPassShaders.PixelShader

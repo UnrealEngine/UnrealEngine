@@ -79,7 +79,8 @@ bool FEditorPrimitivesBasePassMeshProcessor::ProcessDeferredShadingPath(const FM
 		NoLightmapPolicy,
 		FeatureLevel,
 		bRenderSkylight,
-		false,
+		false, // 128bit
+		false, // bIsDebug
 		GBL_Default,
 		&BasePassShaders.VertexShader,
 		&BasePassShaders.PixelShader

@@ -1676,6 +1676,7 @@ FScene::FScene(UWorld* InWorld, bool bInRequiresHitProxies, bool bInIsEditorScen
 #if RHI_RAYTRACING
 ,	RayTracingDynamicGeometryUpdateManager(nullptr)
 #endif
+,	PersistentViewStateDebugFlags(0)
 ,	NumVisibleLights_GameThread(0)
 ,	NumEnabledSkylights_GameThread(0)
 ,	SceneFrameNumber(0)
@@ -5547,6 +5548,8 @@ FViewSceneChangeSet* FScene::ProcessViewChanges(FRDGBuilder& GraphBuilder, TCons
 	ChangeSet->AddedViewIds.Reserve(Views.Num());
 	ChangeSet->RemovedViewIds.Reserve(PersistentViewStateUniqueIDs.Num());
 
+	uint64 NewViewStateDebugFlags = PersistentViewStateDebugFlags;
+
 	// deferred cleanup of any view states that are no longer in the set of allocated IDs.
 	for (auto It = PersistentViewStateUniqueIDs.CreateIterator(); It; ++It)
 	{
@@ -5555,6 +5558,8 @@ FViewSceneChangeSet* FScene::ProcessViewChanges(FRDGBuilder& GraphBuilder, TCons
 		{
 			ChangeSet->RemovedViewIds.Add(FPersistentViewId { It.GetIndex() });
 			It.RemoveCurrent();
+
+			NewViewStateDebugFlags &= ~(1ull << It.GetIndex());
 		}
 	}
 
@@ -5588,10 +5593,23 @@ FViewSceneChangeSet* FScene::ProcessViewChanges(FRDGBuilder& GraphBuilder, TCons
 				PersistentViewId = FPersistentViewId { PersistentViewStateUniqueIDs.EmplaceAtLowestFreeIndex(StartIndex, ViewStateUniqueId) };
 				ChangeSet->AddedViewIds.Emplace(PersistentViewId); 
 			}
+			
+			if (View->RequiresDebugMaterials())
+			{
+				NewViewStateDebugFlags |= (1ull << PersistentViewId.Index);
+			}
+			else
+			{
+				NewViewStateDebugFlags &= ~(1ull << PersistentViewId.Index);
+			}
 		}
 		// Note: In a future where view updates are decoupled from the rendering properly, this association should happen as part of the rendering. 
 		View->PersistentViewId = PersistentViewId;
 	}
+
+	// Track changes in combined state of view debug flags.
+	ChangeSet->bIsRequiresDebugMaterialChanged = NewViewStateDebugFlags != PersistentViewStateDebugFlags;
+	PersistentViewStateDebugFlags = NewViewStateDebugFlags;
 
 	return ChangeSet;
 }
@@ -6599,6 +6617,12 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 		{
 			// When real time capture on the sky light is toggled, we also need to recreate draw list for parameters.
 			UE_CLOG(!GIsEditor, LogRenderer, Log, TEXT("Forcing update for all mesh draw commands: SkyLight real-time capture change"));
+			bScenesPrimitivesNeedStaticMeshElementUpdate = true;
+		}
+
+		if (Parameters.ViewUpdateChangeSet && Parameters.ViewUpdateChangeSet->bIsRequiresDebugMaterialChanged)
+		{
+			UE_CLOG(!GIsEditor, LogRenderer, Log, TEXT("Forcing update for all mesh draw commands: Scene view debug rendering change"));
 			bScenesPrimitivesNeedStaticMeshElementUpdate = true;
 		}
 

@@ -644,6 +644,7 @@ bool LoadBasePassPipeline(
 				FUniformLightMapPolicy(LightMapPolicyType),
 				FeatureLevel,
 				bRenderSkylight,
+				Scene.RequiresDebugMaterials(),
 				bUseWorkGraphShaders ? SF_WorkGraphComputeNode : SF_Compute,
 				&BasePassShader
 				);
@@ -1736,6 +1737,7 @@ void CollectBasePassShadingPSOInitializers(
 				FUniformLightMapPolicy(UniformLightMapPolicyType),
 				FeatureLevel,
 				bRenderSkyLight,
+				false, // bIsDebug
 				SF_Compute,
 				&BasePassComputeShader
 			);

@@ -79,7 +79,8 @@ bool FSkyPassMeshProcessor::Process(
 			NoLightmapPolicy,
 			FeatureLevel,
 			bRenderSkylight,
-			false,
+			false, // 128bit
+			false, // bIsDebug
 			GBL_Default,
 			&SkyPassShaders.VertexShader,
 			&SkyPassShaders.PixelShader
@@ -209,8 +210,9 @@ void FSkyPassMeshProcessor::CollectPSOInitializers(const FSceneTexturesConfig& S
 		NoLightmapPolicy,
 		FeatureLevel,
 		bRenderSkylight,
-		false,
-		GBL_Default, 
+		false, // 128bit
+		false, // bIsDebug
+		GBL_Default,
 		&SkyPassShaders.VertexShader,
 		&SkyPassShaders.PixelShader
 		))

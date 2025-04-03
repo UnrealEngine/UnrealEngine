@@ -2864,6 +2864,7 @@ struct FViewSceneChangeSet
 {
 	TArray<FPersistentViewId, SceneRenderingAllocator> AddedViewIds;
 	TArray<FPersistentViewId> RemovedViewIds;
+	bool bIsRequiresDebugMaterialChanged = false;
 };
 
 /** 
@@ -3872,6 +3873,9 @@ public:
 	/** Updates a primitive's transform, called on the rendering thread. */
 	void UpdatePrimitiveTransform_RenderThread(FPrimitiveSceneProxy* PrimitiveSceneProxy, const FBoxSphereBounds& WorldBounds, const FBoxSphereBounds& LocalBounds, const FMatrix& LocalToWorld, const FVector& OwnerPosition, const TOptional<FTransform>& PreviousTransform);
 
+	/** Returns true if the scene requires the use of debug material permutations. */
+	bool RequiresDebugMaterials() const { return PersistentViewStateDebugFlags != 0; }
+
 protected:
 
 private:
@@ -4019,6 +4023,9 @@ private:
 #endif
 
 	FSceneLightInfoUpdates *SceneLightInfoUpdates;
+
+	/** Bit mask of debug request flags for all the views in PersistentViewStateUniqueIDs. */
+	uint64 PersistentViewStateDebugFlags;
 
 	/** 
 	 * The number of visible lights in the scene

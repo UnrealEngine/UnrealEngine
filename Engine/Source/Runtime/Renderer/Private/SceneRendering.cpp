@@ -116,6 +116,7 @@
 #include <type_traits>
 #include "BlueNoise.h"
 #include "Renderer/ViewSnapshotCache.h"
+#include "ShaderCompiler.h"
 
 /*-----------------------------------------------------------------------------
 	Globals
@@ -471,6 +472,11 @@ static TAutoConsoleVariable<int32> CVarCrossGPUTransferOption(
 	TEXT(" 2: optimized pull transfer (destination GPU runs copy, with transfers delayed to last view's render); (default)"),
 	ECVF_Default);
 
+static TAutoConsoleVariable<bool> CVarForceDebugMaterials(
+	TEXT("r.ForceDebugMaterials"),
+	0,
+	TEXT("Force the scene to request the use of (slow) debug visualization shader permutations. Used only for testing shader reload logic."),
+	ECVF_RenderThreadSafe);
 
 FOcclusionSubmittedFenceState FSceneRenderer::OcclusionSubmittedFence[FOcclusionQueryHelpers::MaxBufferedOcclusionFrames];
 
@@ -2455,6 +2461,14 @@ IPooledRenderTarget* FViewInfo::GetTonemappingLUT(FRHICommandList& RHICmdList, c
 		return EffectiveViewState->GetTonemappingLUT(RHICmdList, LUTSize, bUseVolumeLUT, bNeedUAV, bNeedFloatOutput);
 	}
 	return nullptr;
+}
+
+bool FViewInfo::RequiresDebugMaterials() const
+{
+	// We can only use debug materials in ODSC environments.
+	static const bool bCanUseDebugMaterials = ShouldCompileODSCOnlyShaders();
+	// todo: Add debug modes that need to use scene material debug materials.
+	return bCanUseDebugMaterials && CVarForceDebugMaterials.GetValueOnAnyThread();
 }
 
 void FDisplayInternalsData::Setup(UWorld *World)
