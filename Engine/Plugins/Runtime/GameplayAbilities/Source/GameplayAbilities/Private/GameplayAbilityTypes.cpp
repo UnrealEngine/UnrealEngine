@@ -155,7 +155,7 @@ FGameplayAbilityActivationInfo::FGameplayAbilityActivationInfo(AActor* InActor)
 {
 	// On Init, we are either Authority or NonAuthority. We haven't been given a PredictionKey and we haven't been confirmed.
 	// NonAuthority essentially means 'I'm not sure what how I'm going to do this yet'.
-	ActivationMode = (InActor->GetLocalRole() == ROLE_Authority ? EGameplayAbilityActivationMode::Authority : EGameplayAbilityActivationMode::NonAuthority);
+	ActivationMode = ((InActor && InActor->GetLocalRole() == ROLE_Authority) ? EGameplayAbilityActivationMode::Authority : EGameplayAbilityActivationMode::NonAuthority);
 }
 
 void FGameplayAbilityActivationInfo::SetPredicting(FPredictionKey PredictionKey)
