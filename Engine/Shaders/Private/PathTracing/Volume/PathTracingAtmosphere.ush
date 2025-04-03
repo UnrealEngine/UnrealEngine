@@ -113,6 +113,8 @@ float3 RayPlanetIntersectPrecise(float3 Ro, float3 Rd)
 
 #endif
 
+#ifndef PlanetCenterTranslatedWorldHi // TODO: find a better way to recognize we are coming from the cloud shader
+
 FVolumeIntersection AtmosphereIntersect(float3 Origin, float3 Direction, float TMin, float TMax)
 {
 	float3 Result = RayPlanetIntersectPrecise(Origin, Direction);
@@ -144,6 +146,8 @@ FPackedPathTracingPayload AtmosphereGetBlockerHit(float3 Origin, float3 Directio
 	}
 	return PackPathTracingPayload(Payload);
 }
+
+#endif
 
 struct FSphericalPlanetParameters {
 	float HeightKm;         // Distance from planet center (in Km)
@@ -262,6 +266,8 @@ FVolumeShadedResult AtmosphereGetDensity(float3 TranslatedWorldPos)
 	return Result;
 }
 
+#ifndef PlanetCenterTranslatedWorldHi // TODO: find a better way to recognize we are coming from the cloud shader
+
 float3 AtmosphereGetOpticalDensity(FSphericalPlanetParameters Params)
 {
 	float2 UV = ToAtmosphereOpticalDepthLUTUV(Params.HeightKm, Params.ZenithCosAngle, Atmosphere.BottomRadiusKm, Atmosphere.TopRadiusKm);
@@ -279,3 +285,5 @@ float3 AtmosphereGetTransmittance(float3 Origin, float3 Direction, float TMin, f
 	// compute transmittance
 	return exp(-Tau);
 }
+
+#endif

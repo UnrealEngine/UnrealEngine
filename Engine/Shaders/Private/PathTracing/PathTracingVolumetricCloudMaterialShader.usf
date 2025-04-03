@@ -29,7 +29,17 @@
 #define CloudClipX						PathTracingCloudParameters.CloudClipX						
 #define CloudClipY						PathTracingCloudParameters.CloudClipY
 #define CloudClipZ						PathTracingCloudParameters.CloudClipZ
+
+#define CloudLayerBotKm					PathTracingCloudParameters.CloudLayerBotKm
+#define CloudLayerTopKm					PathTracingCloudParameters.CloudLayerTopKm
 #define CloudClipDistKm                 PathTracingCloudParameters.CloudClipDistKm
+#define CloudClipRadiusKm               PathTracingCloudParameters.CloudClipRadiusKm
+
+#define CloudClipCenterKm				PathTracingCloudParameters.CloudClipCenterKm
+
+#define CloudTracingMaxDistance			PathTracingCloudParameters.CloudTracingMaxDistance
+#define CloudRoughnessCutoff			PathTracingCloudParameters.CloudRoughnessCutoff
+
 #define CloudAccelMapResolution			PathTracingCloudParameters.CloudAccelMapResolution
 #define CloudVoxelWidth					PathTracingCloudParameters.CloudVoxelWidth
 #define CloudInvVoxelWidth				PathTracingCloudParameters.CloudInvVoxelWidth
@@ -49,8 +59,8 @@ FVolumeShadedResult CloudsGetDensity(float3 TranslatedWorldPos)
 	// Measure HeightKm as the distance to the planet center
 	const FDFVector3 OC = DFMultiply(DFSubtract(TranslatedWorldPos, MakeDFVector3(PlanetCenterTranslatedWorldHi, PlanetCenterTranslatedWorldLo)), CM_TO_SKY_UNIT);
 	const float H = DFLengthDemote(OC); // HeightKm
-	float B = PathTracingCloudParameters.CloudLayerBotKm;
-	float T = PathTracingCloudParameters.CloudLayerTopKm;
+	float B = CloudLayerBotKm;
+	float T = CloudLayerTopKm;
 
 	FSampleCloudMaterialResult CloudResult = SampleCloudMaterial(AbsoluteWorldPosition, H, B, T);
 	FVolumeShadedResult Result = (FVolumeShadedResult)0;
