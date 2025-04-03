@@ -28,7 +28,7 @@ public:
 private:
 	friend class FOnlineServicesEOSGSModule;
 	friend class FOnlineServicesEpicGameModule;
-	FOnlineSessionIdRegistryEOSGS(EOnlineServices ServicesType);
+	ONLINESERVICESEOSGS_API FOnlineSessionIdRegistryEOSGS(EOnlineServices ServicesType);
 };
 
 class FOnlineSessionInviteIdRegistryEOSGS : public FOnlineSessionInviteIdStringRegistry
@@ -42,7 +42,7 @@ public:
 private:
 	friend class FOnlineServicesEOSGSModule;
 	friend class FOnlineServicesEpicGameModule;
-	FOnlineSessionInviteIdRegistryEOSGS(EOnlineServices ServicesType);
+	ONLINESERVICESEOSGS_API FOnlineSessionInviteIdRegistryEOSGS(EOnlineServices ServicesType);
 };
 
 struct FSessionModificationHandleEOSGS : FNoncopyable

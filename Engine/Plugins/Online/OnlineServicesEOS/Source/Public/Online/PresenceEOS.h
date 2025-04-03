@@ -20,7 +20,7 @@ class FPresenceEOS : public FPresenceCommon
 public:
 	using Super = FPresenceCommon;
 
-	FPresenceEOS(FOnlineServicesEpicCommon& InServices);
+	ONLINESERVICESEOS_API FPresenceEOS(FOnlineServicesEpicCommon& InServices);
 
 	virtual void Initialize() override;
 	virtual void PreShutdown() override;
