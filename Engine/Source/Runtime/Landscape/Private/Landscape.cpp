@@ -6862,10 +6862,7 @@ FLandscapeTargetLayerSettings& ALandscapeProxy::AddTargetLayer(const FName& Name
 {
 	Modify();
 
-	check(!HasTargetLayer(Name));
-	
 	FLandscapeTargetLayerSettings& Settings = TargetLayers.Add(Name, TargetLayerSettings);
-
 	if (FProperty* Property = StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(ALandscapeProxy, TargetLayers)); Property != nullptr && bPostEditChange)
 	{
 		FPropertyChangedEvent PropertyChangedEvent(Property);
