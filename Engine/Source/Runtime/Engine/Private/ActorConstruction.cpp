@@ -16,6 +16,7 @@
 #include "Engine/LevelScriptActor.h"
 #include "Engine/CullDistanceVolume.h"
 #include "Engine/SimpleConstructionScript.h"
+#include "ScopedSuspendRerunConstructionScripts.h"
 
 #if WITH_EDITOR
 #include "Editor.h"
@@ -242,6 +243,13 @@ bool AActor::HasNonTrivialUserConstructionScript() const
 #if WITH_EDITOR
 void AActor::RerunConstructionScripts()
 {
+	if (FScopedSuspendRerunConstructionScripts::IsSuspended())
+	{
+		// Queue this actor for a deferred rerun
+		FScopedSuspendRerunConstructionScripts::DeferRerun(this);
+		return;
+	}
+
 	checkf(!HasAnyFlags(RF_ClassDefaultObject), TEXT("RerunConstructionScripts should never be called on a CDO as it can mutate the transient data on the CDO which then propagates to instances!"));
 
 	FEditorScriptExecutionGuard ScriptGuard;
@@ -1411,5 +1419,4 @@ void AActor::PostCreateBlueprintComponent(UActorComponent* NewActorComp)
 		}
 	}
 }
-
 
