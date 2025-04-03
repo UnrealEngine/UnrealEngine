@@ -619,6 +619,9 @@ bool FAnalyticsProviderET::ShouldRecordEvent(const FString& EventName) const
 void FAnalyticsProviderET::RecordEvent(FString&& EventName, const TArray<FAnalyticsEventAttribute>& Attributes)
 {
 	LLM_SCOPE_BYNAME(TEXT("Analytics"));
+
+	CheckForDuplicateAttributes(EventName, Attributes);
+
 	// let higher level code filter the decision of whether to send the event
 	if (ShouldRecordEvent(EventName))
 	{
