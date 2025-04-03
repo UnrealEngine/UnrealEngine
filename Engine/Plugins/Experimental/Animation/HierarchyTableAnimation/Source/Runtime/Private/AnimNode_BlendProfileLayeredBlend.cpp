@@ -302,7 +302,9 @@ void FAnimNode_BlendProfileLayeredBlend::Evaluate_AnyThread(FPoseContext& Output
 		const TArray<const float> SourceWeights { 1.0f - BlendWeight, BlendWeight };
 		static const TArray<const int32> WeightView { 0, 1 };
 
-		UE::Anim::Attributes::BlendAttributes(SourceAttributes, SourceWeights, WeightView, BaseAttributes);
+		FStackAttributeContainer BlendedAttributes;
+		UE::Anim::Attributes::BlendAttributes(SourceAttributes, SourceWeights, WeightView, BlendedAttributes);
+		OutAttributes.MoveFrom(BlendedAttributes);
 	}
 }
 
