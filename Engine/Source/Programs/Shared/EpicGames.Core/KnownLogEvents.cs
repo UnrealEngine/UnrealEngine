@@ -375,6 +375,21 @@ namespace EpicGames.Core
 		/// Information about blobs being read
 		/// </summary>
 		public static EventId Horde_BlobRead { get; } = new EventId(1002);
+
+		/// <summary>
+		/// An event while running zen cli
+		/// </summary>
+		public static EventId ZenCli { get; } = new EventId(1100);
+
+		/// <summary>
+		/// Strongly typed zen cli event
+		/// </summary>
+		public static EventId ZenCli_Event { get; } = new EventId(1101);
+
+		/// <summary>
+		/// Maximum code for zencli events. Add new events in the 1100-1200 range.
+		/// </summary>
+		public static EventId ZenCli_Max { get; } = new EventId(1199);
 	}
 #pragma warning restore CA1707 // Identifiers should not contain underscores
 }
