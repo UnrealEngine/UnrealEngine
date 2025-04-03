@@ -20,7 +20,7 @@ namespace UE
 			TArray<FString> JointNames;
 
 			/* MORPH */
-			TOptional<FTransform> GlobalTransform;
+			//We don't have to store GlobalTransform here anymore, since The Mesh node parent bake transform was pass to the payload request.
 			//The vertex offset of the morph target in case we combine mesh node together
 			int32 VertexOffset;
 			//The name of the morph target

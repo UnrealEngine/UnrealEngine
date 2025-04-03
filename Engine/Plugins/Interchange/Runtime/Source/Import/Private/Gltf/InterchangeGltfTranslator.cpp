@@ -411,6 +411,7 @@ void UInterchangeGLTFTranslator::HandleGltfNode( UInterchangeBaseNodeContainer& 
 						const UInterchangeBaseNode* OriginalLightBaseNode = NodeContainer.GetNode(LightNodeUid);
 						if (const UInterchangeLightNode* OriginalLightNode = Cast<UInterchangeLightNode>(OriginalLightBaseNode))
 						{
+
 							//Duplicate the originalLightNode so we can set the LightProfile on it:
 							if (UInterchangeLightNode* DuplicatedObject = Cast<UInterchangeLightNode>(StaticDuplicateObject(OriginalLightNode, &NodeContainer)))
 							{

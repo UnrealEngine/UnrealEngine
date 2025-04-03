@@ -3,7 +3,9 @@
 #include "SkeletalMeshOperations.h"
 
 #include "BoneWeights.h"
+#include "Engine/SkeletalMesh.h"
 #include "MeshDescriptionAdapter.h"
+#include "Math/GenericOctree.h"
 #include "SkeletalMeshAttributes.h"
 #include "Spatial/MeshAABBTree3.h"
 
@@ -634,5 +636,817 @@ bool FSkeletalMeshOperations::GetPosedMesh(
 	return true;
 }
 
+
+void FSkeletalMeshOperations::ConvertHardEdgesToSmoothMasks(
+	const FMeshDescription& InMeshDescription,
+	TArray<uint32>& OutSmoothMasks
+)
+{
+	OutSmoothMasks.SetNumZeroed(InMeshDescription.Triangles().Num());
+
+	TSet<FTriangleID> ProcessedTriangles;
+	TArray<FTriangleID> TriangleQueue;
+	uint32 CurrentSmoothMask = 1;
+
+	const TEdgeAttributesConstRef<bool> IsEdgeHard = InMeshDescription.EdgeAttributes().GetAttributesRef<bool>(MeshAttribute::Edge::IsHard);
+
+	for (FTriangleID SeedTriangleID : InMeshDescription.Triangles().GetElementIDs())
+	{
+		if (ProcessedTriangles.Contains(SeedTriangleID))
+		{
+			continue;
+		}
+
+		TriangleQueue.Push(SeedTriangleID);
+		while (!TriangleQueue.IsEmpty())
+		{
+			const FTriangleID TriangleID = TriangleQueue.Pop(EAllowShrinking::No);
+			TArrayView<const FEdgeID> TriangleEdges = InMeshDescription.GetTriangleEdges(TriangleID);
+
+			OutSmoothMasks[TriangleID.GetValue()] = CurrentSmoothMask;
+			ProcessedTriangles.Add(TriangleID);
+
+			for (const FEdgeID EdgeID : TriangleEdges)
+			{
+				if (!IsEdgeHard.Get(EdgeID))
+				{
+					TArrayView<const FTriangleID> ConnectedTriangles = InMeshDescription.GetEdgeConnectedTriangleIDs(EdgeID);
+					for (const FTriangleID NeighborTriangleID : ConnectedTriangles)
+					{
+						if (!ProcessedTriangles.Contains(NeighborTriangleID))
+						{
+							TriangleQueue.Push(NeighborTriangleID);
+						}
+					}
+				}
+			}
+		}
+
+		CurrentSmoothMask <<= 1;
+		if (CurrentSmoothMask == 0)
+		{
+			// If we exhausted all available bits, then thunk to the more complete algorithm. For reasons unknown at this time, it doesn't generate
+			// nice smooth groups for some simpler test objects. For more complex input products it does a decent job though.
+			OutSmoothMasks.SetNumZeroed(InMeshDescription.Triangles().Num());
+			FStaticMeshOperations::ConvertHardEdgesToSmoothGroup(InMeshDescription, OutSmoothMasks);
+			break;
+		}
+	}
+}
+
+void FSkeletalMeshOperations::FixVertexInstanceStructure(FMeshDescription& SourceMeshDescription, FMeshDescription& TargetMeshDescription /*Expected to be empty*/, const TArray<uint32>& SourceSmoothingMasks, TArray<uint32>& TargetFaceSmoothingMasks)
+{
+	if (!ensure(TargetMeshDescription.IsEmpty()))
+	{
+		return;
+	}
+
+	struct FMeshAttributesHelper
+	{
+		FSkeletalMeshAttributes MeshAttributes;
+
+		//For read/write
+		TPolygonGroupAttributesRef<FName> PolygonGroupMaterialSlotNames;
+
+		//For read/write Vertex attributes:
+		TVertexAttributesRef<FVector3f> Positions;
+		FSkinWeightsVertexAttributesRef SkinWeights;
+
+		//For read/write VertexInstance attributes
+		TVertexInstanceAttributesRef<FVector3f> Normals;
+		TVertexInstanceAttributesRef<FVector3f> Tangents;
+		TVertexInstanceAttributesRef<float>		BinormalSigns;
+		TVertexInstanceAttributesRef<FVector4f> Colors;
+		TVertexInstanceAttributesRef<FVector2f> UVs;
+
+		//For read only
+		int32 NumUVChannels;
+		int32 NumberOfMorphTargets;
+		TArray<FName> MorphTargetNames; //Primarily important for the Source (or do we just move it outside of the helper?)
+		TArray<TVertexAttributesRef<FVector3f>> MorphPositionDeltas; //Vertex, SourceMeshMorphPosDeltas[0] belongs to -> SourceMorphTargetNames[0] and so on..
+		TArray<TVertexInstanceAttributesRef<FVector3f>> MorphNormals; //VertexInstance, SourceMeshMorphPosDeltas[0] belongs to -> SourceMorphTargetNames[0] and so on..
+
+		FMeshAttributesHelper(FMeshDescription& SourceMeshDescription, bool bRegisterAttributes = false)
+			: MeshAttributes(SourceMeshDescription)
+		{
+			if (bRegisterAttributes)
+			{
+				MeshAttributes.Register();
+			}
+
+			PolygonGroupMaterialSlotNames = MeshAttributes.GetPolygonGroupMaterialSlotNames();
+
+			Positions = MeshAttributes.GetVertexPositions();
+			SkinWeights = MeshAttributes.GetVertexSkinWeights();
+
+			Normals = MeshAttributes.GetVertexInstanceNormals();
+			Tangents = MeshAttributes.GetVertexInstanceTangents();
+			BinormalSigns = MeshAttributes.GetVertexInstanceBinormalSigns();
+			Colors = MeshAttributes.GetVertexInstanceColors();
+			UVs = MeshAttributes.GetVertexInstanceUVs();
+
+			NumUVChannels = UVs.GetNumChannels();
+
+			MorphTargetNames = MeshAttributes.GetMorphTargetNames();
+
+			NumberOfMorphTargets = MorphTargetNames.Num();
+			MorphPositionDeltas.Reserve(NumberOfMorphTargets);
+			MorphNormals.Reserve(NumberOfMorphTargets);
+			for (const FName& MorphTargetName : MorphTargetNames)
+			{
+				MorphPositionDeltas.Add(MeshAttributes.GetVertexMorphPositionDelta(MorphTargetName));
+				MorphNormals.Add(MeshAttributes.GetVertexInstanceMorphNormalDelta(MorphTargetName));
+			}
+		}
+	};
+
+	FMeshAttributesHelper Source(SourceMeshDescription);
+	FMeshAttributesHelper Target(TargetMeshDescription, true);
+
+	TargetMeshDescription.SuspendVertexInstanceIndexing();
+	TargetMeshDescription.SuspendEdgeIndexing();
+	TargetMeshDescription.SuspendPolygonIndexing();
+	TargetMeshDescription.SuspendPolygonGroupIndexing();
+	TargetMeshDescription.SuspendUVIndexing();
+
+	TargetMeshDescription.ReserveNewVertices(SourceMeshDescription.Vertices().Num());
+	TargetMeshDescription.ReserveNewTriangles(SourceMeshDescription.Triangles().Num());
+	TargetMeshDescription.ReserveNewVertexInstances(SourceMeshDescription.Triangles().Num() * 3);
+
+	Target.UVs.SetNumChannels(Source.NumUVChannels);
+
+	TMap<FVertexID, FVertexID> SourceToTargetVertexID;
+	SourceToTargetVertexID.Reserve(SourceMeshDescription.Vertices().Num());
+
+	//Create MorphTarget Attributes:
+	TArray<bool> UseMorphTarget;
+	UseMorphTarget.SetNumUninitialized(Source.NumberOfMorphTargets);
+	TArray<bool> UseMorphTargetNormals;
+	UseMorphTargetNormals.SetNumUninitialized(Source.NumberOfMorphTargets);
+	for (const FName& SourceMorphTargetName : Source.MorphTargetNames)
+	{
+		Target.MeshAttributes.RegisterMorphTargetAttribute(SourceMorphTargetName, Source.MeshAttributes.HasMorphTargetNormalsAttribute(SourceMorphTargetName));
+		Target.MorphPositionDeltas.Add(Target.MeshAttributes.GetVertexMorphPositionDelta(SourceMorphTargetName));
+		Target.MorphNormals.Add(Target.MeshAttributes.GetVertexInstanceMorphNormalDelta(SourceMorphTargetName));
+
+		//Validations and Normal checks:
+		int32 MorphTargetIndex = Target.MorphPositionDeltas.Num() - 1;
+
+		UseMorphTarget[MorphTargetIndex] = Target.MorphPositionDeltas[MorphTargetIndex].IsValid() && Source.MorphPositionDeltas[MorphTargetIndex].IsValid();
+		UseMorphTargetNormals[MorphTargetIndex] = Target.MorphNormals[MorphTargetIndex].IsValid() && Source.MorphNormals[MorphTargetIndex].IsValid();
+	}
+
+	//Copy PolygonGroups and MaterialSlots:
+	for (size_t PolygonGroupIndex = 0; PolygonGroupIndex < Source.PolygonGroupMaterialSlotNames.GetNumElements(); PolygonGroupIndex++)
+	{
+		FPolygonGroupID PolygonGroupID = TargetMeshDescription.CreatePolygonGroup();
+		Target.PolygonGroupMaterialSlotNames[PolygonGroupIndex] = Source.PolygonGroupMaterialSlotNames[PolygonGroupIndex];
+	}
+
+	//Copy vertices (aka Position and SkinWeights)
+	for (FVertexID SourceVertexID : SourceMeshDescription.Vertices().GetElementIDs())
+	{
+		FVertexID TargetVertexID = TargetMeshDescription.CreateVertex();
+
+		//Position:
+		Target.Positions[TargetVertexID] = Source.Positions[SourceVertexID];
+
+		//SkinWeights:
+		FVertexBoneWeights VertexBoneWeights = Source.SkinWeights.Get(SourceVertexID);
+		TArray<UE::AnimationCore::FBoneWeight> BoneWeights;
+		for (const UE::AnimationCore::FBoneWeight BoneWeight : VertexBoneWeights)
+		{
+			BoneWeights.Add(BoneWeight);
+		}
+		Target.SkinWeights.Set(TargetVertexID, BoneWeights);
+
+		//Morph Target Positions:
+		for (size_t MorphTargetIndex = 0; MorphTargetIndex < Source.NumberOfMorphTargets; MorphTargetIndex++)
+		{
+			if (!UseMorphTarget[MorphTargetIndex])
+			{
+				continue;
+			}
+			Target.MorphPositionDeltas[MorphTargetIndex][TargetVertexID] = Source.MorphPositionDeltas[MorphTargetIndex][SourceVertexID];
+		}
+
+		SourceToTargetVertexID.Add(SourceVertexID, TargetVertexID);
+	}
+
+
+	auto CopyVertexInstance = [&](FVertexInstanceID SourceVertexInstanceID, FVertexInstanceID TargetVertexInstanceID)
+		{
+			Target.Normals[TargetVertexInstanceID] = Source.Normals[SourceVertexInstanceID];
+			Target.Tangents[TargetVertexInstanceID] = Source.Tangents[SourceVertexInstanceID];
+			Target.BinormalSigns[TargetVertexInstanceID] = Source.BinormalSigns[SourceVertexInstanceID];
+			Target.Colors[TargetVertexInstanceID] = Source.Colors[SourceVertexInstanceID];
+			for (int32 UVIndex = 0; UVIndex < Source.NumUVChannels; ++UVIndex)
+			{
+				Target.UVs.Set(TargetVertexInstanceID, UVIndex, Source.UVs.Get(SourceVertexInstanceID, UVIndex));
+			}
+
+			//Copy the potential MorphTargetNormals:
+			for (size_t MorphTargetIndex = 0; MorphTargetIndex < Source.NumberOfMorphTargets; MorphTargetIndex++)
+			{
+				if (UseMorphTarget[MorphTargetIndex] && UseMorphTargetNormals[MorphTargetIndex])
+				{
+					Target.MorphNormals[MorphTargetIndex][TargetVertexInstanceID] = Source.MorphNormals[MorphTargetIndex][SourceVertexInstanceID];
+				}
+			}
+		};
+
+	TargetFaceSmoothingMasks.SetNumZeroed(SourceMeshDescription.Triangles().Num());
+	//Vertex Instances are created to be in complete order. so we don't copy over the existing VertexInstances prior to Traingle traverser.
+	for (FTriangleID TriangleID : SourceMeshDescription.Triangles().GetElementIDs())
+	{
+		FPolygonID PolygonID = SourceMeshDescription.GetTrianglePolygon(TriangleID);
+		FPolygonGroupID PolygonGroupID = SourceMeshDescription.GetTrianglePolygonGroup(TriangleID);
+
+		TArray<FVertexInstanceID> SourceVertexInstanceIDs = SourceMeshDescription.GetPolygonVertexInstances(PolygonID);
+		TArray<FVertexInstanceID> TargetVertexInstanceIDs;
+		TargetVertexInstanceIDs.SetNum(SourceVertexInstanceIDs.Num());
+
+		for (int32 Corner = 0; Corner < SourceVertexInstanceIDs.Num(); ++Corner)
+		{
+			FVertexInstanceID SourceVertexInstanceID = SourceVertexInstanceIDs[Corner];
+
+			FVertexID SourceParentVertexID = SourceMeshDescription.GetVertexInstanceVertex(SourceVertexInstanceID);
+			FVertexID TargetParentVertexID = SourceToTargetVertexID[SourceParentVertexID];
+
+			FVertexInstanceID TargetVertexInstanceID = TargetMeshDescription.CreateVertexInstance(TargetParentVertexID);
+
+			TargetVertexInstanceIDs[Corner] = TargetVertexInstanceID;
+
+			//Copy VertexInstance Values:
+			CopyVertexInstance(SourceVertexInstanceID, TargetVertexInstanceID);
+		}
+
+		FPolygonID TargetPolyongId = TargetMeshDescription.CreatePolygon(PolygonGroupID, TargetVertexInstanceIDs);
+
+		//Smooth mask:
+		if (SourceSmoothingMasks.IsValidIndex(TriangleID.GetValue()))
+		{
+			if (ensure(TargetFaceSmoothingMasks.IsValidIndex(TargetPolyongId.GetValue())))
+			{
+				TargetFaceSmoothingMasks[TargetPolyongId.GetValue()] = SourceSmoothingMasks[TriangleID.GetValue()];
+			}
+		}
+	}
+
+	TargetMeshDescription.ResumeVertexInstanceIndexing();
+	TargetMeshDescription.ResumeEdgeIndexing();
+	TargetMeshDescription.ResumePolygonIndexing();
+	TargetMeshDescription.ResumePolygonGroupIndexing();
+	TargetMeshDescription.ResumeUVIndexing();
+};
+
+void FSkeletalMeshOperations::ValidateFixComputeMeshDescriptionData(USkeletalMesh* SkeletalMesh, FMeshDescription& MeshDescription, const TArray<uint32>& FaceSmoothingMasks, int32 LODIndex)
+{
+	//As FSkeletalMeshImportData::GetMeshDescription(...) (which we replaced with direct FMeshDescription usage) is doing the following calls:
+	// - ConvertSmoothGroupToHardEdges
+	// - ValidateAndFixData
+	// - HasInvalidVertexInstanceNormalsOrTangents -> ComputeTriangleTangentsAndNormals
+	// - (Re)BuildIndexers
+	//we are implementing the same mechanism here directly:
+	{
+		//TArray<uint32> FaceSmoothingMasks;
+		//ConvertHardEdgesToSmoothMasks(MeshDescription, FaceSmoothingMasks);
+		FSkeletalMeshOperations::ConvertSmoothGroupToHardEdges(FaceSmoothingMasks, MeshDescription);
+
+		FString SkeletalMeshPath;
+		if (SkeletalMesh)
+		{
+			SkeletalMeshPath = SkeletalMesh->GetOuter()->GetPathName();
+		}
+
+		// Check if we have any broken data, including UVs and normals/tangents.
+		FSkeletalMeshOperations::ValidateAndFixData(MeshDescription, SkeletalMeshPath);
+
+		bool bHasInvalidNormals, bHasInvalidTangents;
+		FStaticMeshOperations::HasInvalidVertexInstanceNormalsOrTangents(MeshDescription, bHasInvalidNormals, bHasInvalidTangents);
+		if (bHasInvalidNormals || bHasInvalidTangents)
+		{
+			// This is required by FSkeletalMeshOperations::ComputeTangentsAndNormals to function correctly.
+			FSkeletalMeshOperations::ComputeTriangleTangentsAndNormals(MeshDescription, UE_SMALL_NUMBER, !SkeletalMeshPath.IsEmpty() ? *SkeletalMeshPath : nullptr);
+
+			EComputeNTBsFlags ComputeNTBsOptions = EComputeNTBsFlags::None;
+			if (SkeletalMesh->GetLODInfo(LODIndex) && SkeletalMesh->GetLODInfo(LODIndex)->BuildSettings.bComputeWeightedNormals)
+			{
+				ComputeNTBsOptions |= EComputeNTBsFlags::WeightedNTBs;
+			}
+
+			// This only recomputes broken normals/tangents. The ValidateAndFixData function above will have turned all non-finite normals and tangents into
+			// zero vectors.
+			FSkeletalMeshOperations::ComputeTangentsAndNormals(MeshDescription, ComputeNTBsOptions);
+
+			// We don't need the triangle tangents and normals anymore.
+			MeshDescription.TriangleAttributes().UnregisterAttribute(MeshAttribute::Triangle::Normal);
+			MeshDescription.TriangleAttributes().UnregisterAttribute(MeshAttribute::Triangle::Tangent);
+			MeshDescription.TriangleAttributes().UnregisterAttribute(MeshAttribute::Triangle::Binormal);
+		}
+
+		MeshDescription.RebuildIndexers();
+	}
+}
+
+void FSkeletalMeshOperations::ValidateAndFixInfluences(FMeshDescription& MeshDescription, bool& bOutInfluenceCountLimitHit)
+{
+	//MeshDescription influences data validation and fixing:
+	//													- Sort influences by weight and BoneIndex.
+	//													- Normalize influence weights.
+	//													- Warn about too many influences? (MAX_TOTAL_INFLUENCES)
+	//													- Make sure all verts have influences set (if none exist bone 0 with weight 1)
+	FSkeletalMeshAttributes MeshAttributes(MeshDescription);
+	FSkinWeightsVertexAttributesRef VertexSkinWeights = MeshAttributes.GetVertexSkinWeights();
+
+	bOutInfluenceCountLimitHit = false;
+
+	if (!VertexSkinWeights.IsValid())
+	{
+		return;
+	}
+
+	for (FVertexID VertexID : MeshDescription.Vertices().GetElementIDs())
+	{
+		FVertexBoneWeights BoneWeights = VertexSkinWeights.Get(VertexID);
+		const int32 InfluenceCount = BoneWeights.Num();
+
+		if (InfluenceCount == 0)
+		{
+			VertexSkinWeights.Set(VertexID, { UE::AnimationCore::FBoneWeight(0, 1.f) });
+			continue;
+		}
+
+		TArray<UE::AnimationCore::FBoneWeight> BoneWeightArray;
+		BoneWeightArray.Reserve(InfluenceCount);
+
+		float TotalWeight = 0.0f;
+		for (int32 InfluenceIndex = 0; InfluenceIndex < InfluenceCount; ++InfluenceIndex)
+		{
+			BoneWeightArray.Add(BoneWeights[InfluenceIndex]);
+			TotalWeight += BoneWeights[InfluenceIndex].GetWeight();
+		}
+
+		if (InfluenceCount && (TotalWeight != 1.0f))
+		{
+			float OneOverTotalWeight = 1.f / TotalWeight;
+
+			for (int32 InfluenceIndex = 0; InfluenceIndex < InfluenceCount; ++InfluenceIndex)
+			{
+				BoneWeightArray[InfluenceIndex].SetWeight(BoneWeights[InfluenceIndex].GetWeight() * OneOverTotalWeight);
+			}
+		}
+
+		if (InfluenceCount > MAX_TOTAL_INFLUENCES)
+		{
+			bOutInfluenceCountLimitHit = true;
+		}
+
+		BoneWeightArray.Sort([](const UE::AnimationCore::FBoneWeight& A, const UE::AnimationCore::FBoneWeight& B)
+			{
+				if (A.GetWeight() < B.GetWeight()) return false;
+				else if (A.GetWeight() > B.GetWeight()) return true;
+				else if (A.GetBoneIndex() > B.GetBoneIndex()) return false;
+				else if (A.GetBoneIndex() < B.GetBoneIndex()) return true;
+				else return false;
+			});
+
+
+		for (int32 InfluenceIndex = 0; InfluenceIndex < InfluenceCount; ++InfluenceIndex)
+		{
+			BoneWeights[InfluenceIndex].SetBoneIndex(BoneWeightArray[InfluenceIndex].GetBoneIndex());
+			BoneWeights[InfluenceIndex].SetRawWeight(BoneWeightArray[InfluenceIndex].GetRawWeight());
+		}
+	}
+}
+
+namespace RigApplicationHelpers
+{
+	struct FVertexInfo
+	{
+		FVector3f Position;
+		FVertexID VertexID;
+
+		FVertexInfo(const FVector3f& InPosition, const FVertexID InVertexID)
+			: Position(InPosition)
+			, VertexID(InVertexID)
+		{
+		}
+	};
+
+	/** Helper struct for the mesh component vert position octree */
+	struct FVertexInfoOctreeSemantics
+	{
+		enum { MaxElementsPerLeaf = 16 };
+		enum { MinInclusiveElementsPerNode = 7 };
+		enum { MaxNodeDepth = 12 };
+
+		typedef TInlineAllocator<MaxElementsPerLeaf> ElementAllocator;
+
+		/**
+		* Get the bounding box of the provided octree element. In this case, the box
+		* is merely the point specified by the element.
+		*
+		* @param	Element	Octree element to get the bounding box for
+		*
+		* @return	Bounding box of the provided octree element
+		*/
+		FORCEINLINE static FBoxCenterAndExtent GetBoundingBox(const FVertexInfo& Element)
+		{
+			return FBoxCenterAndExtent(FVector(Element.Position), FVector::ZeroVector);
+		}
+
+		/**
+		* Determine if two octree elements are equal
+		*
+		* @param	A	First octree element to check
+		* @param	B	Second octree element to check
+		*
+		* @return	true if both octree elements are equal, false if they are not
+		*/
+		FORCEINLINE static bool AreElementsEqual(const FVertexInfo& A, const FVertexInfo& B)
+		{
+			return (A.Position == B.Position && A.VertexID == B.VertexID);
+		}
+
+		/** Ignored for this implementation */
+		FORCEINLINE static void SetElementId(const FVertexInfo& Element, FOctreeElementId2 Id)
+		{
+		}
+	};
+	typedef TOctree2<FVertexInfo, FVertexInfoOctreeSemantics> TVertexInfoPosOctree;
+
+	/** Helper struct for building acceleration structures. */
+	struct FIndexAndZ
+	{
+		float Z;
+		int32 Index;
+
+		/** Initialization constructor. */
+		FIndexAndZ(int32 InIndex, const FVector3f& V)
+		{
+			Z = 0.30f * V.X + 0.33f * V.Y + 0.37f * V.Z;
+			Index = InIndex;
+		}
+	};
+
+	/** Sorting function for vertex Z/index pairs. */
+	struct FCompareIndexAndZ
+	{
+		FORCEINLINE bool operator()(FIndexAndZ const& A, FIndexAndZ const& B) const { return A.Z < B.Z; }
+	};
+
+	inline bool PointsEqual(const FVector3f& V1, const FVector3f& V2, float ComparisonThreshold)
+	{
+		if (FMath::Abs(V1.X - V2.X) > ComparisonThreshold
+			|| FMath::Abs(V1.Y - V2.Y) > ComparisonThreshold
+			|| FMath::Abs(V1.Z - V2.Z) > ComparisonThreshold)
+		{
+			return false;
+		}
+		return true;
+	}
+
+	void FindMatchingPositionVertexIndexes(const FVector3f& Position,
+		const TArray<FIndexAndZ>& SortedPositions, TVertexAttributesRef<const FVector3f> RigVertexPositions,
+		float ComparisonThreshold,
+		TArray<int32>& OutResults)
+	{
+		int32 SortedPositionNumber = SortedPositions.Num();
+		OutResults.Empty();
+		if (SortedPositionNumber == 0)
+		{
+			//No possible match
+			return;
+		}
+		FIndexAndZ PositionIndexAndZ(INDEX_NONE, Position);
+		int32 SortedIndex = SortedPositions.Num() / 2;
+		int32 StartIndex = 0;
+		int32 LastTopIndex = SortedPositions.Num();
+		int32 LastBottomIndex = 0;
+		int32 SearchIterationCount = 0;
+
+		{
+			double Increments = ((double)SortedPositions[SortedPositionNumber - 1].Z - (double)SortedPositions[0].Z) / (double)SortedPositionNumber;
+
+			//Optimize the iteration count when a value is not in the middle
+			SortedIndex = FMath::RoundToInt(((double)PositionIndexAndZ.Z - (double)SortedPositions[0].Z) / Increments);
+		}
+
+		for (SearchIterationCount = 0; SortedPositions.IsValidIndex(SortedIndex); ++SearchIterationCount)
+		{
+			if (LastTopIndex - LastBottomIndex < 5)
+			{
+				break;
+			}
+			if (FMath::Abs(PositionIndexAndZ.Z - SortedPositions[SortedIndex].Z) < ComparisonThreshold)
+			{
+				//Continue since we want the lowest start
+				LastTopIndex = SortedIndex;
+				SortedIndex = LastBottomIndex + ((LastTopIndex - LastBottomIndex) / 2);
+				if (SortedIndex <= LastBottomIndex)
+				{
+					break;
+				}
+			}
+			else if (PositionIndexAndZ.Z > SortedPositions[SortedIndex].Z + ComparisonThreshold)
+			{
+				LastBottomIndex = SortedIndex;
+				SortedIndex = SortedIndex + FMath::Max(((LastTopIndex - SortedIndex) / 2), 1);
+			}
+			else
+			{
+				LastTopIndex = SortedIndex;
+				SortedIndex = SortedIndex - FMath::Max(((SortedIndex - LastBottomIndex) / 2), 1);
+			}
+		}
+
+		//////////////////////////////////////////////////////////////////////////
+		//Closest point data (!bExactMatch)
+		float MinDistance = UE_MAX_FLT;
+		int32 ClosestIndex = LastBottomIndex;
+
+		for (int32 i = LastBottomIndex; i < SortedPositionNumber; i++)
+		{
+			//Get fast to the close position
+			if (PositionIndexAndZ.Z > SortedPositions[i].Z + ComparisonThreshold)
+			{
+				continue;
+			}
+			//break when we pass point close to the position
+			if (SortedPositions[i].Z > PositionIndexAndZ.Z + ComparisonThreshold)
+				break; // can't be any more dups
+
+			//Point is close to the position, verify it
+			const FVector3f& PositionA = RigVertexPositions[SortedPositions[i].Index];
+			if (PointsEqual(PositionA, Position, ComparisonThreshold))
+			{
+				OutResults.Add(SortedPositions[i].Index);
+			}
+		}
+	}
+
+	float GetSmallestDeltaBetweenTriangleLists(TArray<const FTriangleID>* RigTriangles, TArray<const FTriangleID>* GeoTriangles,
+		TTriangleAttributesRef<TArrayView<const FVertexID>> RigTriangleVertices, TTriangleAttributesRef<TArrayView<const FVertexID>> GeoTriangleVertices,
+		TVertexAttributesRef<const FVector3f> RigVertexPositions, TVertexAttributesRef<const FVector3f> GeoVertexPositions)
+	{
+		float SmallestTriangleDeltaSum = FLT_MAX;
+
+		for (const FTriangleID& RigTriangle : *RigTriangles)
+		{
+			const FVector3f RigPointA = RigVertexPositions[RigTriangleVertices[RigTriangle][0]];
+			const FVector3f RigPointB = RigVertexPositions[RigTriangleVertices[RigTriangle][1]];
+			const FVector3f RigPointC = RigVertexPositions[RigTriangleVertices[RigTriangle][2]];
+
+			for (const FTriangleID& GeoTriangle : *GeoTriangles)
+			{
+				const FVector3f GeoPointA = GeoVertexPositions[GeoTriangleVertices[GeoTriangle][0]];
+				const FVector3f GeoPointB = GeoVertexPositions[GeoTriangleVertices[GeoTriangle][1]];
+				const FVector3f GeoPointC = GeoVertexPositions[GeoTriangleVertices[GeoTriangle][2]];
+
+				float TriangleDeltaSum =
+					(GeoPointA - RigPointA).Size() +
+					(GeoPointB - RigPointB).Size() +
+					(GeoPointC - RigPointC).Size();
+
+				if (SmallestTriangleDeltaSum > TriangleDeltaSum)
+				{
+					SmallestTriangleDeltaSum = TriangleDeltaSum;
+				}
+			}
+		}
+
+		return SmallestTriangleDeltaSum;
+	}
+
+	void FindNearestVertexIndices(TVertexInfoPosOctree& VertexInfoPosOctree, const FVector3f& SearchPosition, TArray<FVertexInfo>& OutNearestVertices)
+	{
+		OutNearestVertices.Empty();
+		const float OctreeExtent = VertexInfoPosOctree.GetRootBounds().Extent.Size3();
+		//Use the max between 1e-4 cm and 1% of the bounding box extend
+		FVector Extend(FMath::Max(UE_KINDA_SMALL_NUMBER, OctreeExtent * 0.005f));
+
+		//Pass Extent size % of the Octree bounding box extent
+		//PassIndex 0 -> 0.5%
+		//PassIndex n -> 0.05*n
+		//PassIndex 1 -> 5%
+		//PassIndex 2 -> 10%
+		//...
+		for (int32 PassIndex = 0; PassIndex < 5; ++PassIndex)
+		{
+			// Query the octree to find the vertices close(inside the extend) to the SearchPosition
+			VertexInfoPosOctree.FindElementsWithBoundsTest(FBoxCenterAndExtent((FVector)SearchPosition, Extend), [&OutNearestVertices](const FVertexInfo& VertexInfo)
+				{
+					// Add all of the elements in the current node to the list of points to consider for closest point calculations
+					OutNearestVertices.Add(VertexInfo);
+				});
+			if (OutNearestVertices.Num() == 0)
+			{
+				float ExtentPercent = 0.05f * ((float)PassIndex + 1.0f);
+				Extend = FVector(FMath::Max(UE_KINDA_SMALL_NUMBER, OctreeExtent * ExtentPercent));
+			}
+			else
+			{
+				break;
+			}
+		}
+	}
+}// namespace RigApplicationHelpers
+
+void FSkeletalMeshOperations::ApplyRigToGeo(FMeshDescription& RigMeshDescription /*Base/From/'Other'*/, FMeshDescription& GeoMeshDescription /*Target/To*/)
+{
+	//Primarily used for "bApplyGeometryOnly" and "bApplySkinningOnly"
+	//ExistingMeshDescription vs NewMeshDescription
+	//both consists of "Geometry" and "Skinning"
+	//IF bApplyGeometryOnly is active:
+	//		then we want to apply the Rig (aka skinning) from the ExistingMeshDescription to the NewMeshDescription and hence the created 'new' NewMeshDescription is going be the result.
+	//IF bApplySkinningOnly is active:
+	//		then we want to apply the Rig (aka skinning) from the NewMeshDescription to the ExistingMeshDescription and hence the created 'new' ExistingMeshDescription is going to be the result.
+
+	using namespace RigApplicationHelpers;
+
+	FSkeletalMeshAttributes RigAttributes(RigMeshDescription);
+	FSkeletalMeshAttributes GeoAttributes(GeoMeshDescription);
+
+	TMap<const FVertexID, TArray<const FTriangleID>> RigVertexToTriangleIDs;
+	TMap<const FVertexID, TArray<const FTriangleID>> GeoVertexToTriangleIDs;
+
+	TTriangleAttributesRef<TArrayView<const FVertexID>> RigTriangleVertices = RigAttributes.GetTriangleVertexIndices();
+	TTriangleAttributesRef<TArrayView<const FVertexID>> GeoTriangleVertices = GeoAttributes.GetTriangleVertexIndices();
+
+	TVertexAttributesRef<const FVector3f> RigVertexPositions = RigAttributes.GetVertexPositions();
+	TVertexAttributesRef<const FVector3f> GeoVertexPositions = GeoAttributes.GetVertexPositions();
+
+	//Build look up table from vertexid to triangles:
+	for (FTriangleID TriangleID : RigMeshDescription.Triangles().GetElementIDs())
+	{
+		TArrayView<const FVertexID> VertexIndices = RigTriangleVertices[TriangleID];
+
+		for (const FVertexID& VertexID : VertexIndices)
+		{
+			TArray<const FTriangleID>& Triangles = RigVertexToTriangleIDs.FindOrAdd(VertexID);
+			Triangles.Add(TriangleID);
+		}
+	}
+	for (FTriangleID TriangleID : GeoMeshDescription.Triangles().GetElementIDs())
+	{
+		TArrayView<const FVertexID> VertexIndices = GeoTriangleVertices[TriangleID];
+
+		for (const FVertexID& VertexID : VertexIndices)
+		{
+			TArray<const FTriangleID>& Triangles = GeoVertexToTriangleIDs.FindOrAdd(VertexID);
+			Triangles.Add(TriangleID);
+		}
+	}
+
+	// Find the extents formed by the cached vertex positions in order to optimize the octree used later
+	FBox3f Bounds(ForceInitToZero);
+
+	for (const FVertexID VertexID : RigMeshDescription.Vertices().GetElementIDs())
+	{
+		const FVector3f& Position = RigVertexPositions[VertexID];
+		Bounds += Position;
+	}
+	for (const FVertexID VertexID : GeoMeshDescription.Vertices().GetElementIDs())
+	{
+		const FVector3f& Position = GeoVertexPositions[VertexID];
+		Bounds += Position;
+	}
+
+	//Init Octree and SortedPositions.
+	TVertexInfoPosOctree RigVertPosOctree(FVector(Bounds.GetCenter()), Bounds.GetExtent().GetMax());
+	TArray<FIndexAndZ> SortedPositions;
+
+	//Adding the rig's geometry to the oct tree.
+	//As we are going to look for Geometry's positions in the Rig's Geometry in order to find the closes match for the influence to be applied:
+	for (const FVertexID VertexID : RigMeshDescription.Vertices().GetElementIDs())
+	{
+		const FVector3f& Position = RigVertexPositions[VertexID];
+		RigVertPosOctree.AddElement(FVertexInfo(Position, VertexID));
+		SortedPositions.Add(FIndexAndZ(VertexID.GetValue(), Position));
+	}
+
+	SortedPositions.Sort(FCompareIndexAndZ());
+
+	//Start finding influences from Rig for Geo:
+	TMap<int32, int32> GeoToRigMap;
+	GeoToRigMap.Reserve(RigMeshDescription.Vertices().Num());
+
+	for (const FVertexID VertexID : GeoMeshDescription.Vertices().GetElementIDs())
+	{
+		TArray<const FTriangleID>* GeoTriangles = GeoVertexToTriangleIDs.Find(VertexID);
+
+		if (!GeoTriangles)
+		{
+			continue;
+		}
+
+		const FVector3f& SearchPosition = GeoVertexPositions[VertexID]; //Position to match.
+
+		//Important Note: FSkeletalMeshImportData::ApplyRigToGeo seem to work based on VertexInstances, it also checks the VertexCandidate Normal and UVs and only finds the candidate legitimate if they match between Rig and Geo)
+		//		As Influences (BoneIndex and BoneWeights) are Vertex (NOT VertexInstance) dependent.
+		//		Whilst original implementation in FSkeletalMeshImportData::ApplyRigToGeo was checking and validating against normals and UVs for NearestWedges,
+		//		with current implementation we try the NearestVertices with the same principle as the FindMatchingPositionVertexIndexes. (aka based on GetSmallestDeltaBetweenTriangleLists)
+
+		//First we look for identical matches: (aka FWedgePosition::FindMatchingPositionWegdeIndexes)
+		TArray<int32> VertexCandidates; //Vertex IDs from Rig.
+		FindMatchingPositionVertexIndexes(SearchPosition,
+			SortedPositions, RigVertexPositions,
+			UE_THRESH_POINTS_ARE_SAME,
+			VertexCandidates);
+
+		bool bFoundMatch = false;
+
+		if (VertexCandidates.Num() > 0)
+		{
+			int32 BestVertexIndexCandidate = INDEX_NONE; //From Rig
+			float LowestTriangleDeltaSum = 0;
+
+			for (int32 VertexCandidate : VertexCandidates)
+			{
+				TArray<const FTriangleID>* RigTriangles = RigVertexToTriangleIDs.Find(VertexCandidate);
+
+				if (!RigTriangles)
+				{
+					continue;
+				}
+
+				float CandidateSmallestTriangleDelta = GetSmallestDeltaBetweenTriangleLists(RigTriangles, GeoTriangles, RigTriangleVertices, GeoTriangleVertices, RigVertexPositions, GeoVertexPositions);
+
+				if (BestVertexIndexCandidate == INDEX_NONE || LowestTriangleDeltaSum > CandidateSmallestTriangleDelta)
+				{
+					BestVertexIndexCandidate = VertexCandidate;
+					LowestTriangleDeltaSum = CandidateSmallestTriangleDelta;
+				}
+			}
+
+			if (BestVertexIndexCandidate != INDEX_NONE)
+			{
+				GeoToRigMap.Add(VertexID, BestVertexIndexCandidate); //Aka mapping the geometry vertex id to the rig vertex id, as to which righ vertex id is the best one to use for influence.
+				bFoundMatch = true;
+			}
+		}
+
+		if (!bFoundMatch)
+		{
+			//In case exact matching didn't produce a result,
+			//then we do FindNearestWedgeIndexes.
+
+			int32 BestVertexIndexCandidate = INDEX_NONE; //From Rig
+			float LowestTriangleDeltaSum = 0;
+
+			TArray<FVertexInfo> NearestVertices;
+			FindNearestVertexIndices(RigVertPosOctree, SearchPosition, NearestVertices);
+
+			for (const FVertexInfo& VertexInfoCandidate : NearestVertices)
+			{
+				int32 VertexCandidate = VertexInfoCandidate.VertexID;
+				TArray<const FTriangleID>* RigTriangles = RigVertexToTriangleIDs.Find(VertexCandidate);
+
+				if (!RigTriangles)
+				{
+					continue;
+				}
+
+				float CandidateSmallestTriangleDelta = GetSmallestDeltaBetweenTriangleLists(RigTriangles, GeoTriangles, RigTriangleVertices, GeoTriangleVertices, RigVertexPositions, GeoVertexPositions);
+
+				if (BestVertexIndexCandidate == INDEX_NONE || LowestTriangleDeltaSum > CandidateSmallestTriangleDelta)
+				{
+					BestVertexIndexCandidate = VertexCandidate;
+					LowestTriangleDeltaSum = CandidateSmallestTriangleDelta;
+				}
+			}
+
+			if (BestVertexIndexCandidate != INDEX_NONE)
+			{
+				GeoToRigMap.Add(VertexID, BestVertexIndexCandidate); //Aka mapping the geometry vertex id to the rig vertex id, as to which righ vertex id is the best one to use for influence.
+			}
+		}
+	}
+
+	FSkinWeightsVertexAttributesRef RigVertexSkinWeights = RigAttributes.GetVertexSkinWeights();
+	FSkinWeightsVertexAttributesRef GeoVertexSkinWeights = GeoAttributes.GetVertexSkinWeights();
+	for (const FVertexID VertexID : GeoMeshDescription.Vertices().GetElementIDs())
+	{
+		const int32* RigVertexID = GeoToRigMap.Find(VertexID);
+
+		if (RigVertexID)
+		{
+			FVertexBoneWeights VertexBoneWeights = RigVertexSkinWeights.Get(*RigVertexID);
+
+			TArray<UE::AnimationCore::FBoneWeight> BoneWeights;
+			for (const UE::AnimationCore::FBoneWeight BoneWeight : VertexBoneWeights)
+			{
+				BoneWeights.Add(BoneWeight);
+			}
+			GeoVertexSkinWeights.Set(VertexID, BoneWeights);
+		}
+		else
+		{
+			//if the VertexID does not have a mapping, then set boneIndex 0 with weight 1.
+			GeoVertexSkinWeights.Set(VertexID, { UE::AnimationCore::FBoneWeight(0, 1.f) });
+		}
+	}
+}
 
 #undef LOCTEXT_NAMESPACE

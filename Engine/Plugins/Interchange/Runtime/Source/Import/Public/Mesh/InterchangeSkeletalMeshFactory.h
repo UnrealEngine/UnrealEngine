@@ -70,7 +70,7 @@ public:
 		TArray<FSkinWeightProfileInfo> ExistingSkinWeightProfileInfos;
 		TArray<ClothingAssetUtils::FClothingAssetMeshBinding> ExistingClothingBindings;
 #if WITH_EDITOR
-		TArray<FSkeletalMeshImportData> ExistingAlternateImportDataPerLOD;
+		TArray<FMeshDescription> ExistingAlternateMeshDescriptionPerLOD;
 #endif
 
 		bool IsValid() const;

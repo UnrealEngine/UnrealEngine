@@ -1,18 +1,25 @@
 // Copyright Epic Games, Inc. All Rights Reserved. 
 #include "Mesh/InterchangeMeshHelper.h"
 
+#include "Engine/SkeletalMesh.h"
 #include "Engine/SkinnedAssetCommon.h"
 #include "Engine/StaticMesh.h"
 #include "GenericPlatform/GenericPlatformMisc.h"
 #include "InterchangeHelper.h"
+#include "InterchangeImportLog.h"
 #include "InterchangeMaterialFactoryNode.h"
 #include "InterchangeSceneNode.h"
 #include "MaterialDomain.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInterface.h"
+#include "Math/GenericOctree.h"
 #include "MeshDescription.h"
 #include "MeshUVChannelInfo.h"
+#include "Mesh/InterchangeMeshPayload.h"
 #include "Nodes/InterchangeBaseNodeContainer.h"
+#include "Rendering/SkeletalMeshModel.h"
+#include "SkeletalMeshAttributes.h"
+#include "SkeletalMeshTypes.h"
 #include "StaticMeshAttributes.h"
 #include "StaticMeshOperations.h"
 
@@ -501,5 +508,333 @@ namespace UE::Interchange::Private::MeshHelper
 		FMeshMaterialArrayViewer<TObjectPtr<UMaterialInterface>> MeshMaterialArrayViewer(ExistMaterials, InMaterialSlotNames, EmplaceMaterialFunctor);
 		InternalMeshFactorySetupAssetMaterialArray<TObjectPtr<UMaterialInterface>>(MeshMaterialArrayViewer, ImportedSlotMaterialDependencies, NodeContainer, bIsReimport);
 	}
+
+	void CopyMorphTargetsMeshDescriptionToSkeletalMeshDescription(TArray<FString>& SkeletonMorphCurveMetadataNames
+		, const TMap<FString, TOptional<UE::Interchange::FMeshPayloadData>>& LodMorphTargetMeshDescriptions
+		, FMeshDescription& DestinationMeshDescription
+		, const bool bMergeMorphTargetWithSameName)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(CopyMorphTargetsMeshDescriptionToSkeletalMeshDescription)
+			const int32 OriginalMorphTargetCount = LodMorphTargetMeshDescriptions.Num();
+		TArray < TPair<FString, TArray<FString>>> KeysPerName;
+		auto FindOrAdd = [&KeysPerName](const FString& MorphTargetName)->TPair<FString, TArray<FString>>&
+			{
+				for (TPair<FString, TArray<FString>>& Pair : KeysPerName)
+				{
+					if (Pair.Key.Equals(MorphTargetName))
+					{
+						return Pair;
+					}
+				}
+
+				TPair<FString, TArray<FString>>& NewPair = KeysPerName.AddDefaulted_GetRef();
+				NewPair.Key = MorphTargetName;
+				return NewPair;
+			};
+		for (const TPair<FString, TOptional<UE::Interchange::FMeshPayloadData>>& Pair : LodMorphTargetMeshDescriptions)
+		{
+			const FString MorphTargetUniqueId(Pair.Key);
+			const TOptional<UE::Interchange::FMeshPayloadData>& MorphTargetPayloadData = Pair.Value;
+			if (!MorphTargetPayloadData.IsSet())
+			{
+				UE_LOG(LogInterchangeImport, Error, TEXT("Empty morph target optional payload data [%s]."), *MorphTargetUniqueId);
+				continue;
+			}
+
+			const FMeshDescription& SourceMeshDescription = MorphTargetPayloadData.GetValue().MeshDescription;
+			const int32 VertexOffset = MorphTargetPayloadData->VertexOffset;
+			const int32 SourceMeshVertexCount = SourceMeshDescription.Vertices().Num();
+			const int32 DestinationVertexIndexMax = VertexOffset + SourceMeshVertexCount;
+			if (DestinationMeshDescription.Vertices().Num() <= (DestinationVertexIndexMax - 1))
+			{
+				UE_LOG(LogInterchangeImport, Error, TEXT("Corrupted morph target optional payload data [%s]."), *MorphTargetUniqueId);
+				continue;
+			}
+
+			if (bMergeMorphTargetWithSameName)
+			{
+				TPair<FString, TArray<FString>>& PairMorphNameWithKeys = FindOrAdd(MorphTargetPayloadData->MorphTargetName);
+				PairMorphNameWithKeys.Value.Add(MorphTargetUniqueId);
+			}
+			else
+			{
+				TPair<FString, TArray<FString>>& NewPair = KeysPerName.AddDefaulted_GetRef();
+				NewPair.Key = MorphTargetPayloadData->MorphTargetName;
+				NewPair.Value.Add(MorphTargetUniqueId);
+			}
+		}
+
+		//Adjust the count from the merge context
+		const int32 MorphTargetCount = KeysPerName.Num();
+
+		//No morph target to import
+		if (MorphTargetCount == 0)
+		{
+			return;
+		}
+
+		SkeletonMorphCurveMetadataNames.Reserve(MorphTargetCount);
+		FSkeletalMeshAttributes DestinationMeshAttributes(DestinationMeshDescription);
+
+		const bool bUseMorphTargetNormals = true;
+
+		for (TPair<FString, TArray<FString>>& NamePerUIDs : KeysPerName)
+		{
+			const FString& MorphTargetName = NamePerUIDs.Key;
+
+			if (!DestinationMeshAttributes.GetMorphTargetNames().Contains(MorphTargetName))
+			{
+				DestinationMeshAttributes.RegisterMorphTargetAttribute(*MorphTargetName, bUseMorphTargetNormals);
+			}
+			else
+			{
+				if (!DestinationMeshAttributes.HasMorphTargetNormalsAttribute(*MorphTargetName))
+				{
+					DestinationMeshAttributes.RegisterMorphTargetAttribute(*MorphTargetName, bUseMorphTargetNormals);
+				}
+			}
+
+			TVertexAttributesRef<FVector3f> DestinationMeshMorphPosDeltas = DestinationMeshAttributes.GetVertexMorphPositionDelta(*MorphTargetName);
+			TVertexInstanceAttributesRef<FVector3f> DestinationMeshMorphNormals = DestinationMeshAttributes.GetVertexInstanceMorphNormalDelta(*MorphTargetName);
+
+			TVertexAttributesConstRef<FVector3f> DestinationMeshVertexPositions = DestinationMeshAttributes.GetVertexPositions();
+			TVertexInstanceAttributesConstRef<FVector3f> DestinationMeshVertexInstanceNormals = DestinationMeshAttributes.GetVertexInstanceNormals();
+
+			bool bHasNormals = DestinationMeshVertexInstanceNormals.IsValid() && (DestinationMeshVertexInstanceNormals.GetNumElements() > 0);
+
+			TArray<FVertexID> VertexIDsUsed;
+			TArray<FVertexInstanceID> VertexInstanceIDsUsed;
+
+			for (const FString& MorphTargetKey : NamePerUIDs.Value)
+			{
+				const TOptional<UE::Interchange::FMeshPayloadData>& MorphTargetPayloadData = LodMorphTargetMeshDescriptions.FindChecked(MorphTargetKey);
+				if (!ensure(MorphTargetPayloadData.IsSet()))
+				{
+					continue;
+				}
+
+				const FMeshDescription& MorphTargetMeshDescription = MorphTargetPayloadData.GetValue().MeshDescription;
+				const int32 VertexOffset = MorphTargetPayloadData.GetValue().VertexOffset;
+
+				FStaticMeshConstAttributes MorphTargetMeshAttributes(MorphTargetMeshDescription);
+
+				TVertexAttributesConstRef<FVector3f> MorphTargetMeshVertexPositions = MorphTargetMeshAttributes.GetVertexPositions();
+				TVertexInstanceAttributesConstRef<FVector3f> MorphTargetMeshVertexInstanceNormals = MorphTargetMeshAttributes.GetVertexInstanceNormals();
+
+				bool bSetNormals = bUseMorphTargetNormals && bHasNormals && MorphTargetMeshVertexInstanceNormals.IsValid() && (MorphTargetMeshVertexInstanceNormals.GetNumElements() > 0);
+
+				//Populate the deltas in the target mesh description
+				//Note: We don't have to apply GlobalTransform to MorphTarget Position/Normal here anymore, as it is now passed to PayloadRequest.
+				if (bSetNormals)
+				{
+					FVertexArray MorphTargetVertices = MorphTargetMeshDescription.Vertices();
+
+					for (FVertexID MorphTargetVertexID : MorphTargetMeshDescription.Vertices().GetElementIDs())
+					{
+						FVertexID DestinationVertexID = MorphTargetVertexID + VertexOffset;
+
+						if ((DestinationMeshMorphPosDeltas.GetNumElements() > DestinationVertexID) &&
+							(DestinationMeshMorphNormals.GetNumElements() > DestinationVertexID) &&
+							(MorphTargetMeshVertexPositions.GetNumElements() > MorphTargetVertexID))
+						{
+
+							FVector3f PositionDelta = MorphTargetMeshVertexPositions[MorphTargetVertexID] - DestinationMeshVertexPositions[DestinationVertexID];
+
+							VertexIDsUsed.Add(DestinationVertexID);
+
+							DestinationMeshMorphPosDeltas[DestinationVertexID] = PositionDelta;
+
+							TArrayView<const FVertexInstanceID> DestinationVertexInstanceIDs = DestinationMeshDescription.GetVertexVertexInstanceIDs(DestinationVertexID);
+							TArrayView<const FVertexInstanceID> MorphTargetVertexInstanceIDs = MorphTargetMeshDescription.GetVertexVertexInstanceIDs(MorphTargetVertexID);
+
+							VertexInstanceIDsUsed.Append(DestinationVertexInstanceIDs);
+
+							if (DestinationVertexInstanceIDs.Num() == MorphTargetVertexInstanceIDs.Num())
+							{
+								for (size_t VertexInstanceIndex = 0; VertexInstanceIndex < DestinationVertexInstanceIDs.Num(); VertexInstanceIndex++)
+								{
+									const FVertexInstanceID DestinationVertexInstanceID = DestinationVertexInstanceIDs[VertexInstanceIndex];
+									const FVertexInstanceID MorphTargetVertexInstanceID = MorphTargetVertexInstanceIDs[VertexInstanceIndex];
+
+									const FVector3f TargetVertexInstanceNormal = DestinationMeshVertexInstanceNormals.Get(DestinationVertexInstanceID);
+									const FVector3f SourceVertexInstanceNormal = MorphTargetMeshVertexInstanceNormals.Get(MorphTargetVertexInstanceID);
+									const FVector3f NDelta(SourceVertexInstanceNormal - TargetVertexInstanceNormal);
+									DestinationMeshMorphNormals.Set(DestinationVertexInstanceID, NDelta);
+								}
+							}
+							else
+							{
+								UE_LOG(LogInterchangeImport, Error, TEXT("Morph target normal expectation missmatch (DestinationVertexInstanceIDs.Num() != MorphTargetVertexInstanceIDs.Num()) in morph target key [%s]."), *MorphTargetKey);
+							}
+						}
+					}
+				}
+				else
+				{
+					for (FVertexID MorphTargetVertexID : MorphTargetMeshDescription.Vertices().GetElementIDs())
+					{
+						FVertexID DestinationVertexID = MorphTargetVertexID + VertexOffset;
+
+						if ((DestinationMeshMorphPosDeltas.GetNumElements() > DestinationVertexID) &&
+							(MorphTargetMeshVertexPositions.GetNumElements() > MorphTargetVertexID))
+						{
+							FVector3f PositionDelta = MorphTargetMeshVertexPositions[MorphTargetVertexID] - DestinationMeshVertexPositions[DestinationVertexID];
+							if (PositionDelta.IsNearlyZero())
+							{
+								continue;
+							}
+
+							DestinationMeshMorphPosDeltas[DestinationVertexID] = PositionDelta;
+						}
+					}
+				}
+			}
+
+			SkeletonMorphCurveMetadataNames.Add(MorphTargetName);
+		}
+	}
+
+	/** Helper struct for the mesh component vert position octree */
+	struct FSkeletalMeshVertPosOctreeSemantics
+	{
+		enum { MaxElementsPerLeaf = 16 };
+		enum { MinInclusiveElementsPerNode = 7 };
+		enum { MaxNodeDepth = 12 };
+
+		typedef TInlineAllocator<MaxElementsPerLeaf> ElementAllocator;
+
+		/**
+		 * Get the bounding box of the provided octree element. In this case, the box
+		 * is merely the point specified by the element.
+		 *
+		 * @param	Element	Octree element to get the bounding box for
+		 *
+		 * @return	Bounding box of the provided octree element
+		 */
+		FORCEINLINE static FBoxCenterAndExtent GetBoundingBox(const FSoftSkinVertex& Element)
+		{
+			return FBoxCenterAndExtent(FVector(Element.Position), FVector::ZeroVector);
+		}
+
+		/**
+		 * Determine if two octree elements are equal
+		 *
+		 * @param	A	First octree element to check
+		 * @param	B	Second octree element to check
+		 *
+		 * @return	true if both octree elements are equal, false if they are not
+		 */
+		FORCEINLINE static bool AreElementsEqual(const FSoftSkinVertex& A, const FSoftSkinVertex& B)
+		{
+			return (A.Position == B.Position && A.UVs[0] == B.UVs[0]);
+		}
+
+		/** Ignored for this implementation */
+		FORCEINLINE static void SetElementId(const FSoftSkinVertex& Element, FOctreeElementId2 Id)
+		{
+		}
+	};
+	typedef TOctree2<FSoftSkinVertex, FSkeletalMeshVertPosOctreeSemantics> TSKCVertPosOctree;
+
+#if WITH_EDITOR
+	void RemapSkeletalMeshVertexColorToMeshDescription(const USkeletalMesh* SkeletalMesh, const int32 LODIndex, FMeshDescription& MeshDescription)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(RemapSkeletalMeshVertexColorToMeshDescription)
+		//Make sure we have all the source data we need to do the remap
+		if (!SkeletalMesh->GetImportedModel() || !SkeletalMesh->GetImportedModel()->LODModels.IsValidIndex(LODIndex) || !SkeletalMesh->GetHasVertexColors())
+		{
+			return;
+		}
+
+		// Find the extents formed by the cached vertex positions in order to optimize the octree used later
+		FBox3f Bounds(ForceInitToZero);
+
+		FSkeletalMeshAttributes MeshAttributes(MeshDescription);
+
+		TVertexAttributesConstRef<FVector3f> VertexPositions = MeshAttributes.GetVertexPositions();
+		TVertexInstanceAttributesConstRef<FVector3f> VertexInstanceNormals = MeshAttributes.GetVertexInstanceNormals();
+		TVertexInstanceAttributesConstRef<FVector2f> VertexInstanceUVs = MeshAttributes.GetVertexInstanceUVs();
+		TVertexInstanceAttributesRef<FVector4f> VertexInstanceColors = MeshAttributes.GetVertexInstanceColors();
+
+		for (const FVertexID VertexID : MeshDescription.Vertices().GetElementIDs())
+		{
+			const FVector3f& Position = VertexPositions[VertexID];
+			Bounds += Position;
+		}
+
+		TArray<FSoftSkinVertex> Vertices;
+		SkeletalMesh->GetImportedModel()->LODModels[LODIndex].GetVertices(Vertices);
+		for (int32 SkinVertexIndex = 0; SkinVertexIndex < Vertices.Num(); ++SkinVertexIndex)
+		{
+			const FSoftSkinVertex& SkinVertex = Vertices[SkinVertexIndex];
+			Bounds += SkinVertex.Position;
+		}
+
+		TSKCVertPosOctree VertPosOctree(FVector(Bounds.GetCenter()), Bounds.GetExtent().GetMax());
+
+		// Add each old vertex to the octree
+		for (int32 SkinVertexIndex = 0; SkinVertexIndex < Vertices.Num(); ++SkinVertexIndex)
+		{
+			const FSoftSkinVertex& SkinVertex = Vertices[SkinVertexIndex];
+			VertPosOctree.AddElement(SkinVertex);
+		}
+
+		// Iterate over each new vertex position, attempting to find the old vertex it is closest to, applying
+		// the color of the old vertex to the new position if possible.
+		for (const FVertexID VertexID : MeshDescription.Vertices().GetElementIDs())
+		{
+			FVector Position = FVector(VertexPositions[VertexID]);
+
+			TArray<FSoftSkinVertex> PointsToConsider;
+			VertPosOctree.FindNearbyElements(Position, [&PointsToConsider](const FSoftSkinVertex& Vertex)
+				{
+					PointsToConsider.Add(Vertex);
+				});
+
+			if (PointsToConsider.Num() > 0)
+			{
+				//Get the closest position
+				float MaxNormalDot = -MAX_FLT;
+				float MinUVDistance = MAX_FLT;
+				int32 MatchIndex = INDEX_NONE;
+				for (int32 ConsiderationIndex = 0; ConsiderationIndex < PointsToConsider.Num(); ++ConsiderationIndex)
+				{
+					const FSoftSkinVertex& SkinVertex = PointsToConsider[ConsiderationIndex];
+					const FVector2f& SkinVertexUV = SkinVertex.UVs[0];
+
+					for (const FVertexInstanceID VertexInstanceID : MeshDescription.GetVertexVertexInstanceIDs(VertexID))
+					{
+						FVector3f Normal = VertexInstanceNormals[VertexInstanceID];
+						FVector2f UV = VertexInstanceUVs[VertexInstanceID];
+
+						const float UVDistanceSqr = FVector2f::DistSquared(UV, SkinVertexUV);
+						if (UVDistanceSqr < MinUVDistance)
+						{
+							MinUVDistance = FMath::Min(MinUVDistance, UVDistanceSqr);
+							MatchIndex = ConsiderationIndex;
+							MaxNormalDot = Normal | SkinVertex.TangentZ;
+						}
+						else if (FMath::IsNearlyEqual(UVDistanceSqr, MinUVDistance, KINDA_SMALL_NUMBER))
+						{
+							//This case is useful when we have hard edge that shared vertice, somtime not all the shared wedge have the same paint color
+							//Think about a cube where each face have different vertex color.
+							float NormalDot = Normal | SkinVertex.TangentZ;
+							if (NormalDot > MaxNormalDot)
+							{
+								MaxNormalDot = NormalDot;
+								MatchIndex = ConsiderationIndex;
+							}
+						}
+
+						if (PointsToConsider.IsValidIndex(MatchIndex))
+						{
+							VertexInstanceColors[VertexInstanceID] = PointsToConsider[MatchIndex].Color.ReinterpretAsLinear();
+						}
+					}
+				}
+			}
+		}
+	}
+#endif
 
 } //ns UE::Interchange::Private::MeshHelper

@@ -10,6 +10,7 @@
 #include "MeshTypes.h"
 #include "StaticMeshOperations.h"
 
+class USkeletalMesh;
 struct FMeshDescription;
 
 
@@ -104,4 +105,52 @@ public:
 		const FName InSkinWeightProfile = NAME_None,
 		const TMap<FName, float>& InMorphTargetWeights = {}
 		);
+
+
+
+	/**
+	 * A simpler variant of FStaticMeshOperations::ConvertHardEdgesToSmoothGroup that assumes that hard edges always form closed regions. 
+	 */
+	static SKELETALMESHDESCRIPTION_API void ConvertHardEdgesToSmoothMasks(const FMeshDescription& InMeshDescription, TArray<uint32>& OutSmoothMasks);
+
+	/**
+	 * Helper function to follow behavior generated in FSkeletalMeshImportData::GetMeshDescription, just straight on FMeshDescriptions.
+	 * FSkeletalMeshImportData::GetMeshDescription makes the VertexInstances a single usage semantics.
+	 * It also re-orders the vertexInstances to be in a straight increasing sequence, which seems to affect the normal and tangent (FSkeletalMeshOperations::Compute..) generation.
+	 *		(Which means, we can't do the restructuring in place.)
+	 * For that reason we re-create the MeshDescription into the TargetMeshDescription which is expected to be empty.
+	 */
+	static SKELETALMESHDESCRIPTION_API void FixVertexInstanceStructure(FMeshDescription& SourceMeshDescription, FMeshDescription& TargetMeshDescription /*Expected to be empty*/,
+		const TArray<uint32>& SourceSmoothingMasks, TArray<uint32>& TargetFaceSmoothingMasks);
+
+	/**
+	 * Helper function to follow behavior generated in FSkeletalMeshImportData::GetMeshDescription, just straight on FMeshDescriptions
+	 * It will do the following steps:
+	 *		- ConvertSmoothGroupToHardEdges
+	 *		- ValidateAndFixData
+	 *		- HasInvalidVertexInstanceNormalsOrTangents -> ComputeTriangleTangentsAndNormals
+	 *		- (Re)BuildIndexers
+	 */ 
+	static SKELETALMESHDESCRIPTION_API void ValidateFixComputeMeshDescriptionData(USkeletalMesh* SkeletalMesh, FMeshDescription& MeshDescription, const TArray<uint32>& FaceSmoothingMasks, int32 LODIndex);
+
+	/**
+	 * Function will do the following steps on the MeshDescription (SkeletalMeshDescription) :
+	 * - Sort influences by weight and BoneIndex.
+	 * - Normalize influence weights.
+	 * - provide flag if InfluenceCount exceeds MAX_TOTAL_INFLUENCES
+	 * - Make sure all verts have influences set (if none exist bone 0 with weight 1)
+	 * 
+	 */
+	static SKELETALMESHDESCRIPTION_API void ValidateAndFixInfluences(FMeshDescription& MeshDescription, bool& bOutInfluenceCountLimitHit);
+
+	/**
+	 * Applies the Rig / Skinning found in RigMeshDescription to the Geometry found in GeomeshDescription
+	 * Desired behavior of this function was targeting FSkeletalMeshImportData::ApplyRigToGeo.
+	 * Important distinction however: FSkeletalMeshImportData::ApplyRigToGeo seem to work based on VertexInstances,
+	 *										it also checks the VertexCandidate Normal and UVs and only finds the candidate legitimate if they match between Rig and Geo)
+	 *										As Influences (BoneIndex and BoneWeights) are Vertex (NOT VertexInstance) dependent.
+	 *										Whilst original implementation in FSkeletalMeshImportData::ApplyRigToGeo was checking and validating against normals and UVs for NearestWedges,
+	 *										with current implementation we try the NearestVertices with the same principle as the FindMatchingPositionVertexIndexes. (aka based on GetSmallestDeltaBetweenTriangleLists)
+	 */
+	static SKELETALMESHDESCRIPTION_API void ApplyRigToGeo(FMeshDescription& RigMeshDescription /*Base/From/'Other'*/, FMeshDescription& GeoMeshDescription /*Target/To*/);
 };

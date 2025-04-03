@@ -7,6 +7,12 @@ struct FStaticMaterial;
 class UInterchangeBaseNodeContainer;
 class UInterchangeSceneNode;
 class UMaterialInterface;
+class USkeletalMesh;
+
+namespace UE::Interchange
+{
+	struct FMeshPayloadData;
+}
 
 namespace UE::Interchange::Private::MeshHelper
 {
@@ -30,5 +36,14 @@ namespace UE::Interchange::Private::MeshHelper
 		, TMap<FString, FString> ImportedSlotMaterialDependencies
 		, const UInterchangeBaseNodeContainer* NodeContainer
 		, const bool bIsReimport);
+
+	INTERCHANGEIMPORT_API void CopyMorphTargetsMeshDescriptionToSkeletalMeshDescription(TArray<FString>& SkeletonMorphCurveMetadataNames
+		, const TMap<FString, TOptional<UE::Interchange::FMeshPayloadData>>& LodMorphTargetMeshDescriptions
+		, FMeshDescription& DestinationMeshDescription
+		, const bool bMergeMorphTargetWithSameName);
+
+#if WITH_EDITOR
+	INTERCHANGEIMPORT_API void RemapSkeletalMeshVertexColorToMeshDescription(const USkeletalMesh* SkeletalMesh, const int32 LODIndex, FMeshDescription& MeshDescription);
+#endif
 
 } //ns UE::Interchange::Private::MeshHelper

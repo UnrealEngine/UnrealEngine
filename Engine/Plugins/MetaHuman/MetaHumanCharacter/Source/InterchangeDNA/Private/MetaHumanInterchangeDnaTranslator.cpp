@@ -600,7 +600,6 @@ bool FDnaMeshPayloadContext::FetchMeshPayload(TSharedPtr<IDNAReader> InDNAReader
 {
 	if (FetchMeshPayloadInternal(InDNAReader, MeshGlobalTransform, OutMeshPayloadData.MeshDescription, OutMeshPayloadData.JointNames))
 	{
-		OutMeshPayloadData.GlobalTransform = MeshGlobalTransform;
 		return true;
 	}
 	return false;

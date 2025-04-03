@@ -1608,7 +1608,6 @@ bool FMeshPayloadContext::FetchMeshPayload(FFbxParser& Parser, const FTransform&
 {
 	if (FetchMeshPayloadInternal(Parser, MeshGlobalTransform, OutMeshPayloadData.MeshDescription, OutMeshPayloadData.JointNames))
 	{
-		OutMeshPayloadData.GlobalTransform = MeshGlobalTransform;
 		return true;
 	}
 	return false;

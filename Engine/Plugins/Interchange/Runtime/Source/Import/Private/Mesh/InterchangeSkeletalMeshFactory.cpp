@@ -5,6 +5,7 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Async/Async.h"
 #include "Async/ParallelFor.h"
+#include "BoneWeights.h"
 #include "ClothingAsset.h"
 #include "Components.h"
 #include "CoreGlobals.h"
@@ -32,7 +33,6 @@
 #include "InterchangeTranslatorBase.h"
 #include "MaterialDomain.h"
 #include "Materials/Material.h"
-#include "Math/GenericOctree.h"
 #include "Mesh/InterchangeMeshHelper.h"
 #include "Mesh/InterchangeMeshPayload.h"
 #include "Mesh/InterchangeMeshPayloadInterface.h"
@@ -172,8 +172,6 @@ namespace UE
 							continue;
 						}
 						MorphTargetMeshPayload->VertexOffset = VertexOffset;
-						//The Mesh node parent bake transform was pass to the payload request.
-						MorphTargetMeshPayload->GlobalTransform.Reset();
 
 						if (!MorphTargetMeshNode->GetMorphTargetName(MorphTargetMeshPayload->MorphTargetName))
 						{
@@ -183,164 +181,6 @@ namespace UE
 						MorphTargetMeshDescriptionsPerMorphTargetName.Add(MorphTargetPayloadKeyString, MorphTargetMeshPayload);
 					}
 				}
-			}
-
-			void CopyMorphTargetsMeshDescriptionToSkeletalMeshImportData(TArray<FString>& SkeletonMorphCurveMetadataNames
-																		, const TMap<FString, TOptional<UE::Interchange::FMeshPayloadData>>& LodMorphTargetMeshDescriptions
-																		, FSkeletalMeshImportData& DestinationSkeletalMeshImportData
-																		, const bool bMergeMorphTargetWithSameName)
-			{
-				TRACE_CPUPROFILER_EVENT_SCOPE(CopyMorphTargetsMeshDescriptionToSkeletalMeshImportData)
-				const int32 OriginalMorphTargetCount = LodMorphTargetMeshDescriptions.Num();
-				TArray < TPair<FString, TArray<FString>>> KeysPerName;
-				auto FindOrAdd = [&KeysPerName](const FString& MorphTargetName)->TPair<FString, TArray<FString>>&
-					{
-						for (TPair<FString, TArray<FString>>& Pair : KeysPerName)
-						{
-							if (Pair.Key.Equals(MorphTargetName))
-							{
-								return Pair;
-							}
-						}
-
-						TPair<FString, TArray<FString>>& NewPair = KeysPerName.AddDefaulted_GetRef();
-						NewPair.Key = MorphTargetName;
-						return NewPair;
-					};
-				for (const TPair<FString, TOptional<UE::Interchange::FMeshPayloadData>>& Pair : LodMorphTargetMeshDescriptions)
-				{
-					const FString MorphTargetUniqueId(Pair.Key);
-					const TOptional<UE::Interchange::FMeshPayloadData>& MorphTargetPayloadData = Pair.Value;
-					if (!MorphTargetPayloadData.IsSet())
-					{
-						UE_LOG(LogInterchangeImport, Error, TEXT("Empty morph target optional payload data [%s]."), *MorphTargetUniqueId);
-						continue;
-					}
-
-					const FMeshDescription& SourceMeshDescription = MorphTargetPayloadData.GetValue().MeshDescription;
-					const int32 VertexOffset = MorphTargetPayloadData->VertexOffset;
-					const int32 SourceMeshVertexCount = SourceMeshDescription.Vertices().Num();
-					const int32 DestinationVertexIndexMax = VertexOffset + SourceMeshVertexCount;
-					if (!DestinationSkeletalMeshImportData.Points.IsValidIndex(DestinationVertexIndexMax-1))
-					{
-						UE_LOG(LogInterchangeImport, Error, TEXT("Corrupted morph target optional payload data [%s]."), *MorphTargetUniqueId);
-						continue;
-					}
-
-					if (bMergeMorphTargetWithSameName)
-					{
-						TPair<FString, TArray<FString>>& PairMorphNameWithKeys = FindOrAdd(MorphTargetPayloadData->MorphTargetName);
-						PairMorphNameWithKeys.Value.Add(MorphTargetUniqueId);
-					}
-					else
-					{
-						TPair<FString, TArray<FString>>& NewPair = KeysPerName.AddDefaulted_GetRef();
-						NewPair.Key = MorphTargetPayloadData->MorphTargetName;
-						NewPair.Value.Add(MorphTargetUniqueId);
-					}
-				}
-				
-				//Adjust the count from the merge context
-				const int32 MorphTargetCount = KeysPerName.Num();
-
-				//No morph target to import
-				if (MorphTargetCount == 0)
-				{
-					return;
-				}
-
-				//Allocate the data
-				DestinationSkeletalMeshImportData.MorphTargetNames.AddDefaulted(MorphTargetCount);
-				DestinationSkeletalMeshImportData.MorphTargetModifiedPoints.AddDefaulted(MorphTargetCount);
-				DestinationSkeletalMeshImportData.MorphTargets.AddDefaulted(MorphTargetCount);
-
-				int32 NumMorphGroup = FMath::Min(FPlatformMisc::NumberOfWorkerThreadsToSpawn(), MorphTargetCount);
-				const int32 MorphTargetGroupSize = FMath::Max(FMath::CeilToInt(static_cast<float>(MorphTargetCount) / static_cast<float>(NumMorphGroup)), 1);
-				//Re-Adjust the group Number in case we have a reminder error (exemple MorphTargetGroupSize = 4.8 -> 5 so the number of group can be lower if there is a large amount of Group)
-				NumMorphGroup = FMath::CeilToInt(static_cast<float>(MorphTargetCount) / static_cast<float>(MorphTargetGroupSize));
-
-				ParallelFor(NumMorphGroup, [MorphTargetGroupSize,
-							MorphTargetCount,
-							NumMorphGroup,
-							&LodMorphTargetMeshDescriptions,
-							&KeysPerName,
-							bMergeMorphTargetWithSameName,
-							&DestinationSkeletalMeshImportData](const int32 MorphTargetGroupIndex)
-				{
-					const int32 MorphTargetIndexOffset = MorphTargetGroupIndex * MorphTargetGroupSize;
-					const int32 MorphTargetEndLoopCount = MorphTargetIndexOffset + MorphTargetGroupSize;
-					for (int32 MorphTargetIndex = MorphTargetIndexOffset; MorphTargetIndex < MorphTargetEndLoopCount; ++MorphTargetIndex)
-					{
-						if (!KeysPerName.IsValidIndex(MorphTargetIndex))
-						{
-							ensure(MorphTargetGroupIndex + 1 == NumMorphGroup);
-							//Executing the last morph target group, in case we do not have a full last group.
-							break;
-						}
-						//Create the morph target source data
-						FString& MorphTargetName = DestinationSkeletalMeshImportData.MorphTargetNames[MorphTargetIndex];
-						MorphTargetName = KeysPerName[MorphTargetIndex].Key;
-						TSet<uint32>& ModifiedPoints = DestinationSkeletalMeshImportData.MorphTargetModifiedPoints[MorphTargetIndex];
-						FSkeletalMeshImportData& MorphTargetData = DestinationSkeletalMeshImportData.MorphTargets[MorphTargetIndex];
-
-						TArray<FVector3f> CompressPoints;
-						for (const FString& MorphTargetKey : KeysPerName[MorphTargetIndex].Value)
-						{
-							const TOptional<UE::Interchange::FMeshPayloadData>& MorphTargetPayloadData = LodMorphTargetMeshDescriptions.FindChecked(MorphTargetKey);
-							if (!ensure(MorphTargetPayloadData.IsSet()))
-							{
-								//This error was suppose to be catch in the pre parallel for loop
-								break;
-							}
-
-							const FMeshDescription& SourceMeshDescription = MorphTargetPayloadData.GetValue().MeshDescription;
-							const FTransform GlobalTransform = MorphTargetPayloadData->GlobalTransform.IsSet() ? MorphTargetPayloadData->GlobalTransform.GetValue() : FTransform::Identity;
-							const int32 VertexOffset = MorphTargetPayloadData->VertexOffset;
-							const int32 SourceMeshVertexCount = SourceMeshDescription.Vertices().Num();
-							const int32 DestinationVertexIndexMax = VertexOffset + SourceMeshVertexCount;
-							if (!ensure(DestinationSkeletalMeshImportData.Points.IsValidIndex(DestinationVertexIndexMax - 1)))
-							{
-								//This error was suppose to be catch in the pre parallel for loop
-								break;
-							}
-							
-							CompressPoints.Reserve(CompressPoints.Num() + SourceMeshVertexCount);
-							FStaticMeshConstAttributes Attributes(SourceMeshDescription);
-							TVertexAttributesConstRef<FVector3f> VertexPositions = Attributes.GetVertexPositions();
-
-							//Reserve the point and influences
-							MorphTargetData.Points.Reset(SourceMeshVertexCount);
-							MorphTargetData.Points.AddZeroed(SourceMeshVertexCount);
-
-							for (FVertexID VertexID : SourceMeshDescription.Vertices().GetElementIDs())
-							{
-								//We can use GetValue because the Meshdescription was compacted before the copy
-								MorphTargetData.Points[VertexID.GetValue()] = (FVector3f)GlobalTransform.TransformPosition((FVector)VertexPositions[VertexID]);
-							}
-
-							for (int32 PointIdx = VertexOffset; PointIdx < DestinationSkeletalMeshImportData.Points.Num(); ++PointIdx)
-							{
-								int32 OriginalPointIdx = DestinationSkeletalMeshImportData.PointToRawMap[PointIdx] - VertexOffset;
-								if (!MorphTargetData.Points.IsValidIndex(OriginalPointIdx))
-								{
-									//We break if we get over a valid point it mean we are inspecting a different part of the mesh
-									break;
-								}
-								//Rebuild the data with only the modified point
-								if ((MorphTargetData.Points[OriginalPointIdx] - DestinationSkeletalMeshImportData.Points[PointIdx]).SizeSquared() > FMath::Square(THRESH_POINTS_ARE_SAME))
-								{
-									ModifiedPoints.Add(PointIdx);
-									CompressPoints.Add(MorphTargetData.Points[OriginalPointIdx]);
-								}
-							}
-						}
-						MorphTargetData.Points = CompressPoints;
-					}
-				}
-				, EParallelForFlags::BackgroundPriority);
-
-				SkeletonMorphCurveMetadataNames = DestinationSkeletalMeshImportData.MorphTargetNames;
-				return;
 			}
 
 			const UInterchangeSceneNode* RecursiveFindJointByName(const UInterchangeBaseNodeContainer* NodeContainer, const FString& ParentJointNodeId, const FString& JointName)
@@ -521,22 +361,23 @@ namespace UE
 				}
 			}
 
-			void RetrieveAllSkeletalMeshPayloadsAndFillImportData(const UInterchangeSkeletalMeshFactoryNode* SkeletalMeshFactoryNode
-																  , UInterchangeSkeletalMeshFactory::FImportAssetObjectLODData& ImportAssetObjectLODData
-																  , FSkeletalMeshImportData& DestinationImportData
-																  , UInterchangeSkeletalMeshFactory::FLodPayloads& LodPayloads
-																  , const UInterchangeSkeletalMeshFactory::FImportAssetObjectParams& Arguments
-																  , const UInterchangeBaseNodeContainer* NodeContainer
-																  , const FString& RootJointNodeId)
+			void RetrieveAllSkeletalMeshPayloads(const UInterchangeSkeletalMeshFactoryNode* SkeletalMeshFactoryNode
+													, UInterchangeSkeletalMeshFactory::FImportAssetObjectLODData& ImportAssetObjectLODData
+													, UInterchangeSkeletalMeshFactory::FLodPayloads& LodPayloads
+													, const UInterchangeSkeletalMeshFactory::FImportAssetObjectParams& Arguments
+													, const UInterchangeBaseNodeContainer* NodeContainer
+													, const FString& RootJointNodeId
+													, USkeletalMesh* SkeletalMesh
+													, const int32 CurrentLodIndex
+													, FMeshDescription& DestinationMeshDescription)
 			{
-				TRACE_CPUPROFILER_EVENT_SCOPE(RetrieveAllSkeletalMeshPayloadsAndFillImportData)
+				TRACE_CPUPROFILER_EVENT_SCOPE(RetrieveAllSkeletalMeshPayloads)
 				TArray<FMeshNodeContext>& MeshReferences = ImportAssetObjectLODData.MeshNodeContexts;
-				TArray<SkeletalMeshImportData::FBone>& RefBonesBinary = ImportAssetObjectLODData.RefBonesBinary;
+				const TArray<SkeletalMeshImportData::FBone>& RefBonesBinary = ImportAssetObjectLODData.RefBonesBinary;
 				const bool bSkinControlPointToTimeZero = ImportAssetObjectLODData.bUseTimeZeroAsBindPose && ImportAssetObjectLODData.bDiffPose;
 
-				FMeshDescription LodMeshDescription;
-				FSkeletalMeshAttributes SkeletalMeshAttributes(LodMeshDescription);
-				SkeletalMeshAttributes.Register();
+				FSkeletalMeshAttributes DestinationMeshAttributes(DestinationMeshDescription);
+				DestinationMeshAttributes.Register();
 				FStaticMeshOperations::FAppendSettings AppendSettings;
 				for (int32 ChannelIdx = 0; ChannelIdx < FStaticMeshOperations::FAppendSettings::MAX_NUM_UV_CHANNELS; ++ChannelIdx)
 				{
@@ -585,8 +426,6 @@ namespace UE
 				MorphTargetMeshDescriptionsPerMorphTargetName.Reserve(MorphTargetCount);
 
 				//Fill the lod mesh description using all combined mesh part
-				TArray<SkeletalMeshImportData::FMeshInfo> MeshInfos;
-				int32 MeshInfoVertexOffset = 0;
 				for(TPair<const FMeshNodeContext*, TOptional<UE::Interchange::FMeshPayloadData>>& MeshNodeContextAndFuture: LodMeshPayloadPerTranslatorPayloadKey)
 				{
 					if (!MeshNodeContextAndFuture.Key)
@@ -601,29 +440,8 @@ namespace UE
 						UE_LOG(LogInterchangeImport, Warning, TEXT("Invalid skeletal mesh payload key [%s] for SkeletalMesh asset %s."), *MeshNodeContext.TranslatorPayloadKey.UniqueId, *Arguments.AssetName);
 						continue;
 					}
-
-					// Generate the mesh info.
-					if (MeshNodeContext.SceneNode && MeshNodeContext.MeshNode)
-					{
-						SkeletalMeshImportData::FMeshInfo MeshInfo;
-						MeshInfo.Name = FName(MeshNodeContext.SceneNode->GetDisplayLabel());
-						if (MeshNodeContext.MeshNode->GetCustomVertexCount(MeshInfo.NumVertices))
-						{
-							MeshInfo.StartImportedVertex = MeshInfoVertexOffset;
-							MeshInfoVertexOffset += MeshInfo.NumVertices;
-							MeshInfos.Add(MeshInfo);
-						}
-					}
-					else
-					{
-						int32 NumVerts = 0;
-						if (MeshNodeContext.MeshNode && MeshNodeContext.MeshNode->GetCustomVertexCount(NumVerts))
-						{
-							MeshInfoVertexOffset += NumVerts;
-						}
-					}
 					
-					const int32 VertexOffset = LodMeshDescription.Vertices().Num();
+					const int32 VertexOffset = DestinationMeshDescription.Vertices().Num();
 
 					FSkeletalMeshOperations::FSkeletalMeshAppendSettings SkeletalMeshAppendSettings;
 					SkeletalMeshAppendSettings.bAppendVertexAttributes = bImportVertexAttributes;
@@ -708,10 +526,10 @@ namespace UE
 							});
 					}
 
-					FStaticMeshOperations::AppendMeshDescription(LodMeshPayload->MeshDescription, LodMeshDescription, AppendSettings);
+					FStaticMeshOperations::AppendMeshDescription(LodMeshPayload->MeshDescription, DestinationMeshDescription, AppendSettings);
 					if (MeshNodeContext.MeshNode->IsSkinnedMesh() || bIsRigidMesh)
 					{
-						FSkeletalMeshOperations::AppendSkinWeight(LodMeshPayload->MeshDescription, LodMeshDescription, SkeletalMeshAppendSettings);
+						FSkeletalMeshOperations::AppendSkinWeight(LodMeshPayload->MeshDescription, DestinationMeshDescription, SkeletalMeshAppendSettings);
 					}
 					if (bImportMorphTarget)
 					{
@@ -729,8 +547,8 @@ namespace UE
 				//      remove the ToFColor in StaticMeshBuilder
 				//      version the meshdescription properly to force the ToFColor when loading old static meshdescription
 				{
-					TVertexInstanceAttributesRef<FVector4f> VertexColor = SkeletalMeshAttributes.GetVertexInstanceColors();
-					for (FVertexInstanceID VertexInstanceID : LodMeshDescription.VertexInstances().GetElementIDs())
+					TVertexInstanceAttributesRef<FVector4f> VertexColor = DestinationMeshAttributes.GetVertexInstanceColors();
+					for (FVertexInstanceID VertexInstanceID : DestinationMeshDescription.VertexInstances().GetElementIDs())
 					{
 						const FColor LinearUint8Color = FLinearColor(VertexColor[VertexInstanceID]).ToFColor(true);
 						constexpr float ColorScale = (1.0f / 255.0f);
@@ -741,16 +559,26 @@ namespace UE
 					}
 				}
 
-				DestinationImportData = FSkeletalMeshImportData::CreateFromMeshDescription(LodMeshDescription);
-				DestinationImportData.RefBonesBinary = RefBonesBinary;
-				DestinationImportData.MeshInfos = MoveTemp(MeshInfos);
-
 				bool bMergeMorphTargetWithSameName = false;
 				SkeletalMeshFactoryNode->GetCustomMergeMorphTargetShapeWithSameName(bMergeMorphTargetWithSameName);
-				//Copy all the lod morph targets data to the DestinationImportData.
-				CopyMorphTargetsMeshDescriptionToSkeletalMeshImportData(ImportAssetObjectLODData.SkeletonMorphCurveMetadataNames, MorphTargetMeshDescriptionsPerMorphTargetName, DestinationImportData, bMergeMorphTargetWithSameName);
+				
+				//Copy all the lod morph targets data to the DestinationMeshDescription.
+				UE::Interchange::Private::MeshHelper::CopyMorphTargetsMeshDescriptionToSkeletalMeshDescription(ImportAssetObjectLODData.SkeletonMorphCurveMetadataNames, MorphTargetMeshDescriptionsPerMorphTargetName, DestinationMeshDescription, bMergeMorphTargetWithSameName);
+
+				TArray<uint32> FaceSmoothingMasks;
+				FMeshDescription FixedMeshDescription;
+				TArray<uint32> FixedFaceSmoothingMasks;
+
+				FSkeletalMeshOperations::ConvertHardEdgesToSmoothMasks(DestinationMeshDescription, FaceSmoothingMasks); //Create Smooth Masks from original mesh description
+				FSkeletalMeshOperations::FixVertexInstanceStructure(DestinationMeshDescription, FixedMeshDescription, FaceSmoothingMasks, FixedFaceSmoothingMasks);
+				FSkeletalMeshOperations::ValidateFixComputeMeshDescriptionData(SkeletalMesh, FixedMeshDescription, FixedFaceSmoothingMasks, CurrentLodIndex); //Validates and Fixes MeshDescription including re-instating Smooth masks.
+
+				DestinationMeshDescription = MoveTemp(FixedMeshDescription);
 			}
 
+			//TODO_REFACTOR_SKELETAL_MESHDESCRIPTION_USAGE:
+			//THIS CAN BE REMOVED ONCE THE FMESHDESCRIPTION REFACTOR IS COMPLETE.
+			//KEEPING IT HERE FOR NOW SO THAT DIFF AGAINST HAVE REVISION IS EASIER TO READ.
 			void ProcessImportMeshInfluences(const int32 WedgeCount, TArray<SkeletalMeshImportData::FRawBoneInfluence>& Influences)
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE(ProcessImportMeshInfluences)
@@ -900,149 +728,6 @@ namespace UE
 								Influences[i].Weight = 1.f;
 							}
 							LastVertexIndex = CurrentVertexIndex;
-						}
-					}
-				}
-			}
-
-			/** Helper struct for the mesh component vert position octree */
-			struct FSkeletalMeshVertPosOctreeSemantics
-			{
-				enum { MaxElementsPerLeaf = 16 };
-				enum { MinInclusiveElementsPerNode = 7 };
-				enum { MaxNodeDepth = 12 };
-
-				typedef TInlineAllocator<MaxElementsPerLeaf> ElementAllocator;
-
-				/**
-				 * Get the bounding box of the provided octree element. In this case, the box
-				 * is merely the point specified by the element.
-				 *
-				 * @param	Element	Octree element to get the bounding box for
-				 *
-				 * @return	Bounding box of the provided octree element
-				 */
-				FORCEINLINE static FBoxCenterAndExtent GetBoundingBox(const FSoftSkinVertex& Element)
-				{
-					return FBoxCenterAndExtent(FVector(Element.Position), FVector::ZeroVector);
-				}
-
-				/**
-				 * Determine if two octree elements are equal
-				 *
-				 * @param	A	First octree element to check
-				 * @param	B	Second octree element to check
-				 *
-				 * @return	true if both octree elements are equal, false if they are not
-				 */
-				FORCEINLINE static bool AreElementsEqual(const FSoftSkinVertex& A, const FSoftSkinVertex& B)
-				{
-					return (A.Position == B.Position && A.UVs[0] == B.UVs[0]);
-				}
-
-				/** Ignored for this implementation */
-				FORCEINLINE static void SetElementId(const FSoftSkinVertex& Element, FOctreeElementId2 Id)
-				{
-				}
-			};
-			typedef TOctree2<FSoftSkinVertex, FSkeletalMeshVertPosOctreeSemantics> TSKCVertPosOctree;
-
-			void RemapSkeletalMeshVertexColorToImportData(const USkeletalMesh* SkeletalMesh, const int32 LODIndex, FSkeletalMeshImportData* SkelMeshImportData)
-			{
-				TRACE_CPUPROFILER_EVENT_SCOPE(RemapSkeletalMeshVertexColorToImportData)
-				//Make sure we have all the source data we need to do the remap
-				if (!SkeletalMesh->GetImportedModel() || !SkeletalMesh->GetImportedModel()->LODModels.IsValidIndex(LODIndex) || !SkeletalMesh->GetHasVertexColors())
-				{
-					return;
-				}
-
-				// Find the extents formed by the cached vertex positions in order to optimize the octree used later
-				FBox Bounds(ForceInitToZero);
-				SkelMeshImportData->bHasVertexColors = true;
-
-				int32 WedgeNumber = SkelMeshImportData->Wedges.Num();
-				for (int32 WedgeIndex = 0; WedgeIndex < WedgeNumber; ++WedgeIndex)
-				{
-					SkeletalMeshImportData::FVertex& Wedge = SkelMeshImportData->Wedges[WedgeIndex];
-					const FVector Position = FVector(SkelMeshImportData->Points[Wedge.VertexIndex]);
-					Bounds += Position;
-				}
-
-				TArray<FSoftSkinVertex> Vertices;
-				SkeletalMesh->GetImportedModel()->LODModels[LODIndex].GetVertices(Vertices);
-				for (int32 SkinVertexIndex = 0; SkinVertexIndex < Vertices.Num(); ++SkinVertexIndex)
-				{
-					const FSoftSkinVertex& SkinVertex = Vertices[SkinVertexIndex];
-					Bounds += FVector(SkinVertex.Position);
-				}
-
-				TSKCVertPosOctree VertPosOctree(Bounds.GetCenter(), Bounds.GetExtent().GetMax());
-
-				// Add each old vertex to the octree
-				for (int32 SkinVertexIndex = 0; SkinVertexIndex < Vertices.Num(); ++SkinVertexIndex)
-				{
-					const FSoftSkinVertex& SkinVertex = Vertices[SkinVertexIndex];
-					VertPosOctree.AddElement(SkinVertex);
-				}
-
-				TMap<int32, FVector3f> WedgeIndexToNormal;
-				WedgeIndexToNormal.Reserve(WedgeNumber);
-				for (int32 FaceIndex = 0; FaceIndex < SkelMeshImportData->Faces.Num(); ++FaceIndex)
-				{
-					const SkeletalMeshImportData::FTriangle& Triangle = SkelMeshImportData->Faces[FaceIndex];
-					for (int32 Corner = 0; Corner < 3; ++Corner)
-					{
-						WedgeIndexToNormal.Add(Triangle.WedgeIndex[Corner], Triangle.TangentZ[Corner]);
-					}
-				}
-
-				// Iterate over each new vertex position, attempting to find the old vertex it is closest to, applying
-				// the color of the old vertex to the new position if possible.
-				for (int32 WedgeIndex = 0; WedgeIndex < WedgeNumber; ++WedgeIndex)
-				{
-					SkeletalMeshImportData::FVertex& Wedge = SkelMeshImportData->Wedges[WedgeIndex];
-					const FVector Position = FVector(SkelMeshImportData->Points[Wedge.VertexIndex]);
-					const FVector2f UV = Wedge.UVs[0];
-					const FVector3f& Normal = WedgeIndexToNormal.FindChecked(WedgeIndex);
-
-					TArray<FSoftSkinVertex> PointsToConsider;
-					VertPosOctree.FindNearbyElements(Position, [&PointsToConsider](const FSoftSkinVertex& Vertex)
-						{
-							PointsToConsider.Add(Vertex);
-						});
-
-					if (PointsToConsider.Num() > 0)
-					{
-						//Get the closest position
-						float MaxNormalDot = -MAX_FLT;
-						float MinUVDistance = MAX_FLT;
-						int32 MatchIndex = INDEX_NONE;
-						for (int32 ConsiderationIndex = 0; ConsiderationIndex < PointsToConsider.Num(); ++ConsiderationIndex)
-						{
-							const FSoftSkinVertex& SkinVertex = PointsToConsider[ConsiderationIndex];
-							const FVector2f& SkinVertexUV = SkinVertex.UVs[0];
-							const float UVDistanceSqr = FVector2f::DistSquared(UV, SkinVertexUV);
-							if (UVDistanceSqr < MinUVDistance)
-							{
-								MinUVDistance = FMath::Min(MinUVDistance, UVDistanceSqr);
-								MatchIndex = ConsiderationIndex;
-								MaxNormalDot = Normal | SkinVertex.TangentZ;
-							}
-							else if (FMath::IsNearlyEqual(UVDistanceSqr, MinUVDistance, KINDA_SMALL_NUMBER))
-							{
-								//This case is useful when we have hard edge that shared vertice, somtime not all the shared wedge have the same paint color
-								//Think about a cube where each face have different vertex color.
-								float NormalDot = Normal | SkinVertex.TangentZ;
-								if (NormalDot > MaxNormalDot)
-								{
-									MaxNormalDot = NormalDot;
-									MatchIndex = ConsiderationIndex;
-								}
-							}
-						}
-						if (PointsToConsider.IsValidIndex(MatchIndex))
-						{
-							Wedge.Color = PointsToConsider[MatchIndex].Color;
 						}
 					}
 				}
@@ -1497,12 +1182,9 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeSkeletalMeshFactory::Beg
 			BuildLODModel.SkinWeightProfiles.Reset();
 
 			//Store the LOD alternate skinning profile data
-			FSkeletalMeshImportData& SkeletalMeshImportData = ImportAssetObjectData.ExistingAlternateImportDataPerLOD.AddDefaulted_GetRef();
 			if (SkeletalMesh->HasMeshDescription(LodIndex))
 			{
-				PRAGMA_DISABLE_DEPRECATION_WARNINGS
-				SkeletalMesh->LoadLODImportedData(LodIndex, SkeletalMeshImportData);
-				PRAGMA_ENABLE_DEPRECATION_WARNINGS
+				ImportAssetObjectData.ExistingAlternateMeshDescriptionPerLOD.Add(*SkeletalMesh->GetMeshDescription(LodIndex));
 			}
 
 			//Cloth
@@ -1823,21 +1505,27 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeSkeletalMeshFactory::Imp
 		ensure(ImportAssetObjectLODData.LodIndex == CurrentLodIndex);
 
 		//Add the lod mesh data to the skeletalmesh
-		FSkeletalMeshImportData SkeletalMeshImportData;
-		//Get all meshes and morph targets payload and fill the SkeletalMeshImportData structure
-		UE::Interchange::Private::RetrieveAllSkeletalMeshPayloadsAndFillImportData(SkeletalMeshFactoryNode
-																					, ImportAssetObjectLODData
-																					, SkeletalMeshImportData
-																					, LodPayloads
-																					, Arguments
-																					, Arguments.NodeContainer
-																					, RootJointNodeId);
+		FMeshDescription MeshDescription;
+		//Get all meshes and morph targets payload and fill the MeshDescription structure
+		UE::Interchange::Private::RetrieveAllSkeletalMeshPayloads(SkeletalMeshFactoryNode
+																	, ImportAssetObjectLODData
+																	, LodPayloads
+																	, Arguments
+																	, Arguments.NodeContainer
+																	, RootJointNodeId
+																	, SkeletalMesh
+																	, CurrentLodIndex
+																	, MeshDescription);
+
 		//////////////////////////////////////////////////////////////////////////
 		//Manage vertex color, we want to use the translated source data
 		//Replace -> do nothing
 		//Ignore -> remove vertex color from import data (when we re-import, ignore have to put back the current mesh vertex color)
 		//Override -> replace the vertex color by the override color
 		{
+			FSkeletalMeshAttributes MeshAttributes(MeshDescription);
+			bool bHasVertexColor = MeshAttributes.GetVertexInstanceColors().IsValid() && (MeshAttributes.GetVertexInstanceColors().GetNumElements() > 0);
+
 			bool bReplaceVertexColor = false;
 			SkeletalMeshFactoryNode->GetCustomVertexColorReplace(bReplaceVertexColor);
 			if (!bReplaceVertexColor)
@@ -1849,15 +1537,17 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeSkeletalMeshFactory::Imp
 					if (ImportAssetObjectData.bIsReImport)
 					{
 						//Get the vertex color we have in the current asset, 
-						UE::Interchange::Private::RemapSkeletalMeshVertexColorToImportData(SkeletalMesh, LodIndex, &SkeletalMeshImportData);
+						UE::Interchange::Private::MeshHelper::RemapSkeletalMeshVertexColorToMeshDescription(SkeletalMesh, LodIndex, MeshDescription);
+						bHasVertexColor = true;
 					}
 					else
 					{
 						//Flush the vertex color
-						SkeletalMeshImportData.bHasVertexColors = false;
-						for (SkeletalMeshImportData::FVertex& Wedge : SkeletalMeshImportData.Wedges)
+						TVertexInstanceAttributesRef<FVector4f> VertexColors = MeshAttributes.GetVertexInstanceColors();
+
+						for (FVertexInstanceID VertexInstanceID : MeshDescription.VertexInstances().GetElementIDs())
 						{
-							Wedge.Color = FColor::White;
+							VertexColors[VertexInstanceID] = FVector4f(1, 1, 1, 1);
 						}
 					}
 				}
@@ -1866,19 +1556,22 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeSkeletalMeshFactory::Imp
 					FColor OverrideVertexColor;
 					if (SkeletalMeshFactoryNode->GetCustomVertexColorOverride(OverrideVertexColor))
 					{
-						SkeletalMeshImportData.bHasVertexColors = true;
-						for(SkeletalMeshImportData::FVertex& Wedge : SkeletalMeshImportData.Wedges)
+						TVertexInstanceAttributesRef<FVector4f> VertexColors = MeshAttributes.GetVertexInstanceColors();
+
+						for (FVertexInstanceID VertexInstanceID : MeshDescription.VertexInstances().GetElementIDs())
 						{
-							Wedge.Color = OverrideVertexColor;
+							VertexColors[VertexInstanceID] = OverrideVertexColor.ReinterpretAsLinear();
 						}
 					}
+
+					bHasVertexColor = true;
 				}
 			}
 
 			if (ContentInfo.bApplyGeometry)
 			{
 				// Store whether or not this mesh has vertex colors
-				SkeletalMesh->SetHasVertexColors(SkeletalMeshImportData.bHasVertexColors);
+				SkeletalMesh->SetHasVertexColors(bHasVertexColor);
 				SkeletalMesh->SetVertexColorGuid(SkeletalMesh->GetHasVertexColors() ? FGuid::NewGuid() : FGuid());
 			}
 		}
@@ -1919,15 +1612,33 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeSkeletalMeshFactory::Imp
 		
 		FSkeletalMeshLODModel& LODModel = ImportedResource->LODModels[CurrentLodIndex];
 
-		UE::Interchange::Private::ProcessImportMeshInfluences(SkeletalMeshImportData.Wedges.Num(), SkeletalMeshImportData.Influences);
+		bool bOutInfluenceCountLimitHit = false;
+		FSkeletalMeshOperations::ValidateAndFixInfluences(MeshDescription, bOutInfluenceCountLimitHit);
+
+		if (bOutInfluenceCountLimitHit)
+		{
+			UE_LOG(LogInterchangeImport, Warning, TEXT("Asset [%s] contains too many influences."), *Arguments.AssetName, MAX_TOTAL_INFLUENCES);
+		}
 
 		if (ContentInfo.bApplyGeometryOnly)
 		{
-			FSkeletalMeshImportData::ReplaceSkeletalMeshRigImportData(SkeletalMesh, &SkeletalMeshImportData, CurrentLodIndex);
+			FMeshDescription* OriginalMeshDescription = SkeletalMesh->GetMeshDescription(CurrentLodIndex);
+
+			if (OriginalMeshDescription)
+			{
+				FSkeletalMeshOperations::ApplyRigToGeo(*OriginalMeshDescription, MeshDescription);
+			}
 		}
-		else if(ContentInfo.bApplySkinningOnly)
+		else if (ContentInfo.bApplySkinningOnly)
 		{
-			FSkeletalMeshImportData::ReplaceSkeletalMeshGeometryImportData(SkeletalMesh, &SkeletalMeshImportData, CurrentLodIndex);
+			FMeshDescription* OriginalMeshDescription = SkeletalMesh->GetMeshDescription(CurrentLodIndex);
+
+			if (OriginalMeshDescription)
+			{
+				FSkeletalMeshOperations::ApplyRigToGeo(MeshDescription, *OriginalMeshDescription);
+			}
+
+			MeshDescription = *OriginalMeshDescription;
 		}
 
 		//Store the existing material import data before updating it so we can remap properly the material  and section data
@@ -1938,13 +1649,15 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeSkeletalMeshFactory::Imp
 			{
 				if (SkeletalMesh->HasMeshDescription(CurrentLodIndex))
 				{
-					FSkeletalMeshImportData LODImportData;
-					PRAGMA_DISABLE_DEPRECATION_WARNINGS
-					SkeletalMesh->LoadLODImportedData(CurrentLodIndex, LODImportData);
-					PRAGMA_ENABLE_DEPRECATION_WARNINGS
-					for (int32 SectionIndex = 0; SectionIndex < LODImportData.Materials.Num(); ++SectionIndex)
+					FMeshDescription* ExistingMeshDescription = SkeletalMesh->GetMeshDescription(CurrentLodIndex);
+					if (ExistingMeshDescription)
 					{
-						ExistingOriginalPerSectionMaterialImportName.Add(FName(*LODImportData.Materials[SectionIndex].MaterialImportName));
+						FSkeletalMeshAttributes MeshAttributes(*ExistingMeshDescription);
+						TPolygonGroupAttributesConstRef<FName> SourceImportedMaterialSlotNames = MeshAttributes.GetPolygonGroupMaterialSlotNames();
+						for (int32 MaterialSlotIndex = 0; MaterialSlotIndex < SourceImportedMaterialSlotNames.GetNumElements(); ++MaterialSlotIndex)
+						{
+							ExistingOriginalPerSectionMaterialImportName.Add(SourceImportedMaterialSlotNames[MaterialSlotIndex]);
+						}
 					}
 				}
 			}
@@ -1961,34 +1674,48 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeSkeletalMeshFactory::Imp
 
 		//Store the original fbx import data the SkeletalMeshImportData should not be modified after this
 		{
-			FMeshDescription MeshDescription;
-			if (SkeletalMeshImportData.GetMeshDescription(nullptr, &SkeletalMesh->GetLODInfo(CurrentLodIndex)->BuildSettings, MeshDescription))
-			{
-				//Restore the morph target into the imported mesh description
-				FLODUtilities::RestoreCustomImportedMorphTargetData(SkeletalMesh, CurrentLodIndex, MeshDescription, BackupImportedMorphTargetData);
-				SkeletalMesh->CreateMeshDescription(CurrentLodIndex, MoveTemp(MeshDescription));
-				SkeletalMesh->CommitMeshDescription(CurrentLodIndex);
-			}
+			//Restore the morph target into the imported mesh description
+			FLODUtilities::RestoreCustomImportedMorphTargetData(SkeletalMesh, CurrentLodIndex, MeshDescription, BackupImportedMorphTargetData);
+			SkeletalMesh->CreateMeshDescription(CurrentLodIndex, MoveTemp(MeshDescription));
+			SkeletalMesh->CommitMeshDescription(CurrentLodIndex);
 		}
 
 		//Update the bounding box if we are importing the LOD 0
 		if(CurrentLodIndex == 0)
 		{
-			FBox3f BoundingBox(SkeletalMeshImportData.Points.GetData(), SkeletalMeshImportData.Points.Num());
-			const FVector3f BoundingBoxSize = BoundingBox.GetSize();
-			if (SkeletalMeshImportData.Points.Num() > 2 && BoundingBoxSize.X < UE_THRESH_POINTS_ARE_SAME && BoundingBoxSize.Y < UE_THRESH_POINTS_ARE_SAME && BoundingBoxSize.Z < UE_THRESH_POINTS_ARE_SAME)
+			FMeshDescription* StoredMeshDescription = SkeletalMesh->GetMeshDescription(CurrentLodIndex);
+			if (StoredMeshDescription)
 			{
-				UInterchangeResultError_Generic* Message = AddMessage<UInterchangeResultError_Generic>();
-				Message->Text = FText::Format(NSLOCTEXT("InterchangeSkeletalMeshFactory", "ImportAsset_Async_ErrorMeshTooSmall", "The mesh {0} bounding box is smaller than the supported threshold[{1}]. All Vertices will be merge into one vertex.")
-					, FText::FromString(Arguments.AssetName)
-					, FText::AsNumber(UE_THRESH_POINTS_ARE_SAME));
+				const FBox BoundingBox = StoredMeshDescription->ComputeBoundingBox();
+				const FVector BoundingBoxSize = BoundingBox.GetSize();
+				if (StoredMeshDescription->Vertices().Num() > 2 && BoundingBoxSize.X < UE_THRESH_POINTS_ARE_SAME && BoundingBoxSize.Y < UE_THRESH_POINTS_ARE_SAME && BoundingBoxSize.Z < UE_THRESH_POINTS_ARE_SAME)
+				{
+					UInterchangeResultError_Generic* Message = AddMessage<UInterchangeResultError_Generic>();
+					Message->Text = FText::Format(NSLOCTEXT("InterchangeSkeletalMeshFactory", "ImportAsset_Async_ErrorMeshTooSmall", "The mesh {0} bounding box is smaller than the supported threshold[{1}]. All Vertices will be merge into one vertex.")
+						, FText::FromString(Arguments.AssetName)
+						, FText::AsNumber(UE_THRESH_POINTS_ARE_SAME));
+				}
+				FBoxSphereBounds BoxSphereBound((FBox)BoundingBox);
+				SkeletalMesh->SetImportedBounds(FBoxSphereBounds((FBox)BoundingBox));
 			}
-			FBoxSphereBounds BoxSphereBound((FBox)BoundingBox);
-			SkeletalMesh->SetImportedBounds(FBoxSphereBounds((FBox)BoundingBox));
 		}
 		//Copy the data into the game thread structure so we can finish the import in the game thread callback
 		ImportAssetObjectLODData.ExistingOriginalPerSectionMaterialImportName = ExistingOriginalPerSectionMaterialImportName;
-		ImportAssetObjectLODData.ImportedMaterials = SkeletalMeshImportData.Materials;
+
+		//Acquire and Store ImportedMaterials (Aka MaterialSlotNames)
+		{
+			FSkeletalMeshConstAttributes MeshAttributes(MeshDescription);
+			TPolygonGroupAttributesConstRef<FName> PolygonGroupMaterialSlotNames = MeshAttributes.GetPolygonGroupMaterialSlotNames();
+			ImportAssetObjectLODData.ImportedMaterials.Reserve(MeshDescription.PolygonGroups().Num());
+			for (FPolygonGroupID PolygonGroupID : MeshDescription.PolygonGroups().GetElementIDs())
+			{
+				SkeletalMeshImportData::FMaterial Material;
+				Material.MaterialImportName = PolygonGroupMaterialSlotNames[PolygonGroupID].ToString();
+				//The material interface will be added later by the factory
+				ImportAssetObjectLODData.ImportedMaterials.Add(Material);
+			}
+		}
+		
 		
 		CurrentLodIndex++;
 	}
@@ -2545,7 +2272,7 @@ void UInterchangeSkeletalMeshFactory::SetupObject_GameThread(const FSetupObjectP
 					return EmptyProfile;
 				};
 			
-			TMap<int32, FSkeletalMeshImportData> ImportDataDestPerLod;
+			TMap<int32, FMeshDescription> MeshDescriptionDestPerLod;
 			TBitArray SaveLodIndexes;
 			SaveLodIndexes.Init(false, LodCount);
 
@@ -2559,7 +2286,7 @@ void UInterchangeSkeletalMeshFactory::SetupObject_GameThread(const FSetupObjectP
 				for (int32 LodIndex = 0; LodIndex < LodCount; ++LodIndex)
 				{
 					if (!SkeletalMesh->IsValidLODIndex(LodIndex)
-						|| !ImportAssetObjectData.ExistingAlternateImportDataPerLOD.IsValidIndex(LodIndex)
+						|| !ImportAssetObjectData.ExistingAlternateMeshDescriptionPerLOD.IsValidIndex(LodIndex)
 						|| !SkeletalMesh->HasMeshDescription(LodIndex))
 					{
 						continue;
@@ -2570,37 +2297,46 @@ void UInterchangeSkeletalMeshFactory::SetupObject_GameThread(const FSetupObjectP
 						continue;
 					}
 
-					const FSkeletalMeshImportData& ExistingImportDataSrc = ImportAssetObjectData.ExistingAlternateImportDataPerLOD[LodIndex];
+					const FMeshDescription& ExistingMeshDescriptionSrc = ImportAssetObjectData.ExistingAlternateMeshDescriptionPerLOD[LodIndex];
 
-					const FString ProfileNameStr = ProfileInfo.Name.ToString();
-
-					if(!ImportDataDestPerLod.Contains(LodIndex))
+					if(!MeshDescriptionDestPerLod.Contains(LodIndex))
 					{
-						PRAGMA_DISABLE_DEPRECATION_WARNINGS
-						SkeletalMesh->LoadLODImportedData(LodIndex, ImportDataDestPerLod.Add(LodIndex));
-						PRAGMA_ENABLE_DEPRECATION_WARNINGS
+						MeshDescriptionDestPerLod.Add(LodIndex, *SkeletalMesh->GetMeshDescription(LodIndex));
 					}
-					FSkeletalMeshImportData& ImportDataDest = ImportDataDestPerLod.FindChecked(LodIndex);
+					FMeshDescription& MeshDescriptionDest = MeshDescriptionDestPerLod.FindChecked(LodIndex);
 
-					int32 PointNumberDest = ImportDataDest.Points.Num();
-					int32 VertexNumberDest = ImportDataDest.Points.Num();
+					int32 PointNumberDest = MeshDescriptionDest.Vertices().Num();
+					int32 VertexNumberDest = PointNumberDest;
 
 					const bool bIsGeneratedByEngine = !ProfileInfo.PerLODSourceFiles.Contains(LodIndex);
 
-					if (ExistingImportDataSrc.Points.Num() == PointNumberDest)
+					if (ExistingMeshDescriptionSrc.Vertices().Num() == PointNumberDest)
 					{
-						//Replace the data into the destination bulk data and save it, so the build dont complain until we reimport the new alternate skinning
-						int32 ProfileIndex = 0;
-						if (ImportDataDest.AlternateInfluenceProfileNames.Find(ProfileNameStr, ProfileIndex))
+						FSkeletalMeshAttributes AttributesDest(MeshDescriptionDest);
+						if (AttributesDest.GetSkinWeightProfileNames().Find(ProfileName))
 						{
-							ImportDataDest.AlternateInfluenceProfileNames.RemoveAt(ProfileIndex);
-							ImportDataDest.AlternateInfluences.RemoveAt(ProfileIndex);
+							AttributesDest.UnregisterSkinWeightAttribute(ProfileName);
 						}
-						int32 SrcProfileIndex = 0;
-						if (ExistingImportDataSrc.AlternateInfluenceProfileNames.Find(ProfileNameStr, SrcProfileIndex))
+
+						FSkeletalMeshConstAttributes AttributesExistingSrc(ExistingMeshDescriptionSrc);
+						if (AttributesExistingSrc.GetSkinWeightProfileNames().Find(ProfileName))
 						{
-							ImportDataDest.AlternateInfluenceProfileNames.Add(ProfileNameStr);
-							ImportDataDest.AlternateInfluences.Add(ExistingImportDataSrc.AlternateInfluences[SrcProfileIndex]);
+							AttributesDest.RegisterSkinWeightAttribute(ProfileName);
+							//Fill the SkinWeightsAttribute
+							FSkinWeightsVertexAttributesRef SkinWeightDest = AttributesDest.GetVertexSkinWeights(ProfileName);
+							FSkinWeightsVertexAttributesConstRef SkinWeightsExistingSrc = AttributesExistingSrc.GetVertexSkinWeights(ProfileName);
+							
+							for (FVertexID VertexID : ExistingMeshDescriptionSrc.Vertices().GetElementIDs())
+							{
+								FVertexBoneWeightsConst VertexBoneWeightsExistingSrc = SkinWeightsExistingSrc.Get(VertexID);
+
+								TArray<UE::AnimationCore::FBoneWeight> BoneWeights;
+								for (const UE::AnimationCore::FBoneWeight BoneWeight : VertexBoneWeightsExistingSrc)
+								{
+									BoneWeights.Add(BoneWeight);
+								}
+								SkinWeightDest.Set(VertexID, BoneWeights);
+							}
 						}
 
 						SaveLodIndexes[LodIndex] = true;
@@ -2609,7 +2345,7 @@ void UInterchangeSkeletalMeshFactory::SetupObject_GameThread(const FSetupObjectP
 					{
 						UInterchangeResultError_Generic* Message = AddMessage<UInterchangeResultError_Generic>();
 						Message->Text = FText::Format(NSLOCTEXT("InterchangeSkeletalMeshFactory", "SetupObject_GameThread_AlternateProfileLodCannotImport", "While re-importing skeletal mesh, the alternate skin weight profile '{0}' cannot be re-import for LOD {1}, because mesh topology differ.")
-							, FText::FromString(ProfileNameStr)
+							, FText::FromString(ProfileName.ToString())
 							, FText::AsNumber(LodIndex));
 						Message->AssetFriendlyName = SkeletalMesh->GetName();
 						Message->AssetType = USkeletalMesh::StaticClass();
@@ -2635,12 +2371,10 @@ void UInterchangeSkeletalMeshFactory::SetupObject_GameThread(const FSetupObjectP
 			//Save every modified lod source data
 			for (int32 LodIndex = 0; LodIndex < LodCount; ++LodIndex)
 			{
-				if(SaveLodIndexes[LodIndex] && ImportDataDestPerLod.Contains(LodIndex))
+				if(SaveLodIndexes[LodIndex] && MeshDescriptionDestPerLod.Contains(LodIndex))
 				{
-					//Resave the bulk data with the new or refreshed data
-					PRAGMA_DISABLE_DEPRECATION_WARNINGS
-					SkeletalMesh->SaveLODImportedData(LodIndex, ImportDataDestPerLod.FindChecked(LodIndex));
-					PRAGMA_ENABLE_DEPRECATION_WARNINGS
+					SkeletalMesh->CreateMeshDescription(LodIndex, MoveTemp(MeshDescriptionDestPerLod[LodIndex]));
+					SkeletalMesh->CommitMeshDescription(LodIndex);
 				}
 			}
 			
