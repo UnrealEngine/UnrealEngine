@@ -4325,8 +4325,17 @@ void ProcessCookOnTheFlyShaders(bool bReloadGlobalShaders, const TArray<uint8>& 
 		// Only update materials if we need to.
 		if (LoadedMaterials.Num())
 		{
+			// need to force material update flag when reloading default material 
+			// since it may be used by any primitive in depth/shadow passes
+			const bool bIsDefaultMaterial = LoadedMaterials.ContainsByPredicate([](UMaterialInterface* MaterialInterface)
+			{
+				UMaterial* Material = Cast<UMaterial>(MaterialInterface);
+				return Material != nullptr && Material->IsDefaultMaterial();
+			});
+			const uint32 MaterialUpdateFlags = GODSCMaterialUpdateFlags | (bIsDefaultMaterial ? 1 : 0);
+
 			// this will stop the rendering thread, and reattach components, in the destructor
-			FMaterialUpdateContext UpdateContext(GODSCMaterialUpdateFlags);
+			FMaterialUpdateContext UpdateContext(MaterialUpdateFlags);
 
 			// gather the shader maps to reattach
 			for (UMaterialInterface* Material : LoadedMaterials)
