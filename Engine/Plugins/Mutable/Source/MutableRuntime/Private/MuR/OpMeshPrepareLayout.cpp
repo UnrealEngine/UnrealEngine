@@ -146,7 +146,7 @@ namespace mu
 		if (TexCoordsBufferIndex < 0 || TexCoordsChannelIndex < 0)
 		{
 			// This is actually fine when using shared materials across LODs
-			UE_LOG(LogMutableCore, Log, TEXT("Trying to generate layout for missing UV channel %d. No layout blocks generated."), LayoutChannel);
+			UE_LOG(LogMutableCore, Warning, TEXT("Trying to generate layout for missing UV channel %d. No layout blocks generated."), LayoutChannel);
 			return;
 		}
 
