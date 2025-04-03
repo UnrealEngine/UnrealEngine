@@ -15,9 +15,9 @@ class CHAOSMOVER_API UChaosGroundMovementUtils : public UBlueprintFunctionLibrar
 	GENERATED_BODY()
 
 public:
+	/** Computes the local velocity at the supplied position of the hit object in floor result */
 	UFUNCTION(BlueprintCallable, Category = ChaosMover)
 	static FVector ComputeLocalGroundVelocity_Internal(const FVector& Position, const FFloorCheckResult& FloorResult);
 
-protected:
 	static Chaos::FPBDRigidParticleHandle* GetRigidParticleHandleFromFloorResult_Internal(const FFloorCheckResult& FloorResult);
 };

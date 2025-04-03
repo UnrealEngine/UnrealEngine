@@ -9,7 +9,10 @@ void FChaosMoverSimulationDefaultInputs::Reset()
 	UpDir = FVector::UpVector;
 	Gravity = -980.7 * UpDir;
 	PhysicsObjectGravity = 0.0f;
+	PawnCollisionHalfHeight = 40.0f;
+	PawnCollisionRadius = 30.0f;
 	PhysicsObject = nullptr;
 	OwningActor = nullptr;
+	World = nullptr;
 	CollisionChannel = ECC_Pawn;
 }

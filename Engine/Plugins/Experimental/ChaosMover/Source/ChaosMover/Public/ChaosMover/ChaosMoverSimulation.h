@@ -86,7 +86,6 @@ protected:
 	virtual void OnPostSimulationTick(const FMoverTimeStep& TimeStep, UE::ChaosMover::FSimulationOutputData& OutputData);
 	virtual void OnModifyContacts(Chaos::FCollisionContactModifier& Modifier) const;
 
-	virtual void PreSimulationTickCharacter(const IChaosCharacterMovementModeInterface& CharacterMode, const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData);
 	virtual void PostSimulationTickCharacter(const IChaosCharacterMovementModeInterface& CharacterMode, const FMoverTimeStep& TimeStep, UE::ChaosMover::FSimulationOutputData& OutputData);
 	virtual void PostSimulationTickCharacterConstraint(const IChaosCharacterConstraintMovementModeInterface& CharacterConstraintMode, const FMoverTimeStep& TimeStep, UE::ChaosMover::FSimulationOutputData& OutputData);
 
@@ -95,8 +94,8 @@ protected:
 	void DisableCharacterConstraint();
 
 	FMoverSyncState CurrentSyncState;
-	FVector DeltaPosition;
-	FRotator DeltaRotation;
+	FVector TargetDeltaPosition;
+	float TargetDeltaFacing;
 
 	UE::ChaosMover::FMoverStateMachine StateMachine;
 

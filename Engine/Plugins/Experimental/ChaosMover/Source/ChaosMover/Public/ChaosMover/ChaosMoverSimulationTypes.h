@@ -49,7 +49,7 @@ struct CHAOSMOVER_API FChaosMoverSimulationDefaultInputs : public FMoverDataStru
 	/** return newly allocated copy of this FMoverDataStructBase. MUST be overridden by derived types. */
 	virtual FMoverDataStructBase* Clone() const override
 	{
-		return new FChaosMoverSimulationDefaultInputs();
+		return new FChaosMoverSimulationDefaultInputs(*this);
 	}
 
 	/** Gets the type info of this FMoverDataStructBase. MUST be overridden by derived types. */
@@ -67,9 +67,10 @@ struct CHAOSMOVER_API FChaosMoverSimulationDefaultInputs : public FMoverDataStru
 	FVector Gravity;
 	Chaos::FPhysicsObjectHandle PhysicsObject;
 	AActor* OwningActor;
-	float BoundingCylinderRadius;
-	float BoundingCylinderfHeight;
+	UWorld* World;
 	float PhysicsObjectGravity;
+	float PawnCollisionHalfHeight;
+	float PawnCollisionRadius;
 	ECollisionChannel CollisionChannel;
 };
 
