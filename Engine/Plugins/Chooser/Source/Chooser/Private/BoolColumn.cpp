@@ -26,11 +26,10 @@ FBoolColumn::FBoolColumn()
 
 void FBoolColumn::Filter(FChooserEvaluationContext& Context, const FChooserIndexArray& IndexListIn, FChooserIndexArray& IndexListOut) const
 {
-	if (InputValue.IsValid())
+	bool Result = false;
+	if (InputValue.IsValid() && 
+		InputValue.Get<FChooserParameterBoolBase>().GetValue(Context, Result))
 	{
-		bool Result = false;
-		InputValue.Get<FChooserParameterBoolBase>().GetValue(Context,Result);
-
 		TRACE_CHOOSER_VALUE(Context, ToCStr(InputValue.Get<FChooserParameterBase>().GetDebugName()), Result);
 
 	#if WITH_EDITOR

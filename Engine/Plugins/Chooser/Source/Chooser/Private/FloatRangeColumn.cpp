@@ -52,11 +52,10 @@ bool FFloatRangeColumn::EditorTestFilter(int32 RowIndex) const
 
 void FFloatRangeColumn::Filter(FChooserEvaluationContext& Context, const FChooserIndexArray& IndexListIn, FChooserIndexArray& IndexListOut) const
 {
-	if (InputValue.IsValid())
-	{
-		double Result = 0.0f;
-		InputValue.Get<FChooserParameterFloatBase>().GetValue(Context, Result);
-		
+	double Result = 0.0f;
+	if (InputValue.IsValid() &&
+		InputValue.Get<FChooserParameterFloatBase>().GetValue(Context, Result))
+	{		
 		TRACE_CHOOSER_VALUE(Context, ToCStr(InputValue.Get<FChooserParameterBase>().GetDebugName()), Result);
 
 #if WITH_EDITOR
