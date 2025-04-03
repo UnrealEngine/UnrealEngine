@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Templates/SharedPointer.h"
+#include "Templates/PimplPtr.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
 
@@ -39,9 +40,17 @@ public:
 
 private:
 
+	/** Generated configuration. */
+	struct FConfig;
+	TPimplPtr<FConfig> Configuration;
+
 	/** The canvas to draw into. */
 	TSharedPtr<SConstraintCanvas> Canvas;
 
 	/** The media player whose video texture is shown in this widget. */
 	UMediaPlayer* MediaPlayer;
+
+	/** Internals */
+	class FInternal;
+	TSharedPtr<FInternal, ESPMode::ThreadSafe> Internal;
 };
