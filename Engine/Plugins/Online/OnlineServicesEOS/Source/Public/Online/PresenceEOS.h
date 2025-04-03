@@ -13,14 +13,14 @@
 
 namespace UE::Online {
 
-class FOnlineServicesEOS;
+class FOnlineServicesEpicCommon;
 	
 class FPresenceEOS : public FPresenceCommon
 {
 public:
 	using Super = FPresenceCommon;
 
-	FPresenceEOS(FOnlineServicesEOS& InServices);
+	FPresenceEOS(FOnlineServicesEpicCommon& InServices);
 
 	virtual void Initialize() override;
 	virtual void PreShutdown() override;

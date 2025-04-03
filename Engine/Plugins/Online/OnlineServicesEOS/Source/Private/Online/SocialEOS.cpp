@@ -26,7 +26,7 @@ ERelationship EOSEFriendStatusToERelationship(EOS_EFriendsStatus Status)
 	return ERelationship::NotFriend;
 }
 
-FSocialEOS::FSocialEOS(FOnlineServicesEOS& InServices)
+FSocialEOS::FSocialEOS(FOnlineServicesEpicCommon& InServices)
 	: FSocialCommon(InServices)
 {
 }
@@ -35,10 +35,10 @@ void FSocialEOS::Initialize()
 {
 	FSocialCommon::Initialize();
 
-	FriendsHandle = EOS_Platform_GetFriendsInterface(*GetServices<FOnlineServicesEOS>().GetEOSPlatformHandle());
+	FriendsHandle = EOS_Platform_GetFriendsInterface(*GetServices<FOnlineServicesEpicCommon>().GetEOSPlatformHandle());
 	check(FriendsHandle != nullptr);
 
-	UIHandle = EOS_Platform_GetUIInterface(*GetServices<FOnlineServicesEOS>().GetEOSPlatformHandle());
+	UIHandle = EOS_Platform_GetUIInterface(*GetServices<FOnlineServicesEpicCommon>().GetEOSPlatformHandle());
 
 	OnFriendsUpdate = EOS_RegisterComponentEventHandler(
 		this,

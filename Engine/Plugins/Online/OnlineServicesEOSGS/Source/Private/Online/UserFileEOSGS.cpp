@@ -16,7 +16,7 @@ namespace UE::Online {
 
 static const TCHAR* RequestHandleKey = TEXT("RequestHandle");
 
-FUserFileEOSGS::FUserFileEOSGS(FOnlineServicesEOSGS& InServices)
+FUserFileEOSGS::FUserFileEOSGS(FOnlineServicesEpicCommon& InServices)
 	: Super(InServices)
 {
 }
@@ -25,7 +25,7 @@ void FUserFileEOSGS::Initialize()
 {
 	Super::Initialize();
 
-	PlayerDataStorageHandle = EOS_Platform_GetPlayerDataStorageInterface(*GetServices<FOnlineServicesEOSGS>().GetEOSPlatformHandle());
+	PlayerDataStorageHandle = EOS_Platform_GetPlayerDataStorageInterface(*GetServices<FOnlineServicesEpicCommon>().GetEOSPlatformHandle());
 	check(PlayerDataStorageHandle);
 }
 

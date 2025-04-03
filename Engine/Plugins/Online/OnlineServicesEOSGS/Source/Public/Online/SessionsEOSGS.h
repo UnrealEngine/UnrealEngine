@@ -14,23 +14,35 @@
 
 namespace UE::Online {
 
-class FOnlineServicesEOSGS;
+class FOnlineServicesEpicCommon;
+class FSessionsEOSGS;
 
 class FOnlineSessionIdRegistryEOSGS : public FOnlineSessionIdRegistryLAN
 {
 public:
-	static FOnlineSessionIdRegistryEOSGS& Get();
+	UE_DEPRECATED(5.6, "This method is deprecated, please use GetRegistered(EOnlineServices)")
+	static FOnlineSessionIdRegistryEOSGS& Get() { return GetRegistered(EOnlineServices::Epic); }
+	
+	static FOnlineSessionIdRegistryEOSGS& GetRegistered(EOnlineServices Services);
+	
 private:
-	FOnlineSessionIdRegistryEOSGS();
+	friend class FOnlineServicesEOSGSModule;
+	friend class FOnlineServicesEpicGameModule;
+	FOnlineSessionIdRegistryEOSGS(EOnlineServices ServicesType);
 };
 
 class FOnlineSessionInviteIdRegistryEOSGS : public FOnlineSessionInviteIdStringRegistry
 {
 public:
-	static FOnlineSessionInviteIdRegistryEOSGS& Get();
+	UE_DEPRECATED(5.6, "This method is deprecated, please use GetRegistered(EOnlineServices)")
+	static FOnlineSessionInviteIdRegistryEOSGS& Get() { return GetRegistered(EOnlineServices::Epic); }
+
+	static FOnlineSessionInviteIdRegistryEOSGS& GetRegistered(EOnlineServices Services);
 
 private:
-	FOnlineSessionInviteIdRegistryEOSGS();
+	friend class FOnlineServicesEOSGSModule;
+	friend class FOnlineServicesEpicGameModule;
+	FOnlineSessionInviteIdRegistryEOSGS(EOnlineServices ServicesType);
 };
 
 struct FSessionModificationHandleEOSGS : FNoncopyable
@@ -85,7 +97,7 @@ public:
 	FSessionEOSGS(const FSessionEOSGS& InSession) = default;
 
 	/** This constructor should only be used by BuildSessionFromDetailsHandle, after all user ids in the session have been resolved. */
-	FSessionEOSGS(const TSharedPtr<FSessionDetailsHandleEOSGS>& InSessionDetailsHandle);
+	FSessionEOSGS(const FSessionsEOSGS& SessionsInstance, const TSharedPtr<FSessionDetailsHandleEOSGS>& InSessionDetailsHandle);
 
 	static const FSessionEOSGS& Cast(const ISession& InSession);
 
@@ -182,7 +194,7 @@ public:
 
 	using Super = FSessionsLAN;
 
-	FSessionsEOSGS(FOnlineServicesEOSGS& InOwningSubsystem);
+	FSessionsEOSGS(FOnlineServicesEpicCommon& InOwningSubsystem);
 	virtual ~FSessionsEOSGS() = default;
 
 	// TOnlineComponent
@@ -256,7 +268,7 @@ protected:
 	 */
 	TFuture<TDefaultErrorResult<FSendSingleSessionInviteImpl>> SendSingleSessionInviteImpl(FSendSingleSessionInviteImpl::Params&& Params);
 
-	static FOnlineSessionId CreateSessionId(const FString& SessionId);
+	FOnlineSessionId CreateSessionId(const FString& SessionId) const;
 	FSessionInviteId CreateSessionInviteId(const FString& SessionInviteId) const;
 
 	/**
