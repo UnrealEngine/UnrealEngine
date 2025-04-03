@@ -136,7 +136,7 @@ void MainPS(
 	ApplyPixelDepthOffsetToMaterialParameters(MaterialParameters, PixelMaterialInputs, OutDepth);
 #endif
 
-	// We store 1.0+roughness to make sure w is always greater that 0 where we write which then signifies we need lumen high quality reflections.
-	// The render target is floating point and we will still get enough accuracy.
-	OutTarget0 = float4(EncodeNormal(WorldNormal), 1.0f + Roughness);
+	// We store (1+roughness*65534)/65535 to make sure w is always greater that 0 where we write which then signifies we need lumen high quality reflections.
+	// The render target is 16-bit unorm and we will still get enough accuracy.
+	OutTarget0 = float4(EncodeNormal(WorldNormal), (1.0f + Roughness * 65534.0f) / 65535.0f);
 }

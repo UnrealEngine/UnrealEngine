@@ -489,7 +489,7 @@ FLumenMaterialData InternalReadMaterialData_FrontLayerTranslucency(uint2 InPixel
 	Out.SceneDepth = ConvertFromDeviceZ(FrontLayerTranslucencySceneDepth[InPixelPos].x);
 	float4 NormalRoughnessEncoded = FrontLayerTranslucencyNormal[InPixelPos];
 	Out.WorldNormal = DecodeNormal(NormalRoughnessEncoded.xyz);
-	Out.Roughness = saturate(NormalRoughnessEncoded.w - 1.0f); // We remove the 1.0f tag from encoded roughness
+	Out.Roughness = saturate((NormalRoughnessEncoded.w * 65535.0f - 1.0f) / 65534.0f); // We remove the 1/65535 tag from encoded roughness
 	Out.Anisotropy = 0;
 	Out.TopLayerRoughness = Out.Roughness;
 	Out.MaterialAO = 1.0f;
