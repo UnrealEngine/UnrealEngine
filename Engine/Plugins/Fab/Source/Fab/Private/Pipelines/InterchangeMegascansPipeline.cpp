@@ -7,6 +7,7 @@
 #include "InterchangeMaterialInstanceNode.h"
 #include "InterchangeMeshFactoryNode.h"
 #include "InterchangeMeshNode.h"
+#include "InterchangePipelineHelper.h"
 #include "InterchangePipelineMeshesUtilities.h"
 #include "InterchangeSceneNode.h"
 #include "InterchangeShaderGraphNode.h"
@@ -21,6 +22,7 @@
 
 #include "Nodes/InterchangeInstancedFoliageTypeFactoryNode.h"
 #include "Nodes/InterchangeUserDefinedAttribute.h"
+#include "Nodes/InterchangeSourceNode.h"
 
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
@@ -397,6 +399,10 @@ void UInterchangeMegascansPipeline::SetFoliageType(const UInterchangeStaticMeshF
 
 	UInterchangeInstancedFoliageTypeFactoryNode* InstancedFoliageTypeFactoryNode = NewObject<UInterchangeInstancedFoliageTypeFactoryNode>(BaseNodeContainer, NAME_None);
 	InstancedFoliageTypeFactoryNode->InitializeNode(FoliageTypeNodeUid, FoliageTypeNodeDisplayLabel, EInterchangeNodeContainerType::FactoryData);
+
+	UInterchangeSourceNode* SourceNode = UInterchangeSourceNode::FindOrCreateUniqueInstance(BaseNodeContainer);
+	UE::Interchange::PipelineHelper::FillSubPathFromSourceNode(InstancedFoliageTypeFactoryNode, SourceNode);
+
 	BaseNodeContainer->AddNode(InstancedFoliageTypeFactoryNode);
 	BaseNodeContainer->SetNodeParentUid(FoliageTypeNodeUid, StaticMeshFactoryNodeUid);
 

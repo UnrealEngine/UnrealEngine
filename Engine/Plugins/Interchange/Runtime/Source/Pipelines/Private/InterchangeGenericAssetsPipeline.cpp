@@ -1,4 +1,4 @@
-// Copyright Epic Games, Inc. All Rights Reserved. 
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "InterchangeGenericAssetsPipeline.h"
 
@@ -8,17 +8,21 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "CoreMinimal.h"
 #include "Engine/SkinnedAssetCommon.h"
+#include "Engine/Texture.h"
 #include "Framework/Docking/TabManager.h"
+#include "GameFramework/Actor.h"
 #include "GeometryCache.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "InterchangeAnimationTrackSetNode.h"
 #include "InterchangeAnimSequenceFactoryNode.h"
+#include "InterchangeAssetUserData.h"
 #include "InterchangeBlueprintPipelineBase.h"
 #include "InterchangeCommonPipelineDataFactoryNode.h"
 #include "InterchangeGenericAnimationPipeline.h"
 #include "InterchangeGenericMaterialPipeline.h"
 #include "InterchangeGenericMeshPipeline.h"
 #include "InterchangeGenericTexturePipeline.h"
+#include "InterchangeManager.h"
 #include "InterchangeMaterialFactoryNode.h"
 #include "InterchangeMeshNode.h"
 #include "InterchangePipelineHelper.h"
@@ -33,17 +37,20 @@
 #include "InterchangeSourceData.h"
 #include "InterchangeStaticMeshFactoryNode.h"
 #include "InterchangeStaticMeshLodDataNode.h"
-#include "InterchangeAssetUserData.h"
+#include "LevelSequence.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "Nodes/InterchangeBaseNode.h"
 #include "Nodes/InterchangeBaseNodeContainer.h"
+#include "Nodes/InterchangeSourceNode.h"
 #include "Nodes/InterchangeUserDefinedAttribute.h"
+#include "PhysicsEngine/PhysicsAsset.h"
+#include "SparseVolumeTexture/SparseVolumeTexture.h"
 #include "Styling/AppStyle.h"
 #include "Templates/SubclassOf.h"
+#include "UObject/MetaData.h"
 #include "UObject/Object.h"
 #include "UObject/ObjectMacros.h"
-#include "UObject/MetaData.h"
 #include "UObject/ReferencerFinder.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
@@ -52,7 +59,6 @@
 #include "Widgets/Layout/SSeparator.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Views/STableRow.h"
-#include "GameFramework/Actor.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(InterchangeGenericAssetsPipeline)
 
@@ -395,6 +401,8 @@ bool UInterchangeGenericAssetsPipeline::IsPropertyChangeNeedRefresh(const FPrope
 	static const TSet<FName> NeedRefreshProperties =
 	{
 		GET_MEMBER_NAME_CHECKED(UInterchangeGenericAssetsPipeline, bUseSourceNameForAsset),
+		GET_MEMBER_NAME_CHECKED(UInterchangeGenericAssetsPipeline, bSceneNameSubFolder),
+		GET_MEMBER_NAME_CHECKED(UInterchangeGenericAssetsPipeline, bAssetTypeSubFolders),
 		GET_MEMBER_NAME_CHECKED(UInterchangeGenericAssetsPipeline, AssetName)
 	};
 
@@ -1262,11 +1270,36 @@ void UInterchangeGenericAssetsPipeline::ExecutePipeline(UInterchangeBaseNodeCont
 	}
 
 	ImplementUseSourceNameForAssetOption(InBaseNodeContainer, InSourceDatas);
-	//Make sure all factory nodes have the specified strategy
-	InBaseNodeContainer->IterateNodesOfType<UInterchangeFactoryBaseNode>([ReimportStrategyClosure = ReimportStrategy](const FString& NodeUid, UInterchangeFactoryBaseNode* FactoryNode)
+
+	// Setup the source node sub paths, which will be used here but also by all other pipelines that run after us and create asset factory nodes
+	UInterchangeSourceNode* SourceNode = UInterchangeSourceNode::FindOrCreateUniqueInstance(InBaseNodeContainer);
+	if (bAssetTypeSubFolders)
+	{
+		SourceNode->SetCustomUseAssetTypeSubPathSuffix(bAssetTypeSubFolders);
+	}
+	if (bSceneNameSubFolder)
+	{
+		FString SceneNameFolderPrefix = FPaths::GetBaseFilename(InSourceDatas[0]->GetFilename());
+
+		UInterchangeManager::GetInterchangeManager().SanitizeNameInline(
+			SceneNameFolderPrefix,
+			ESanitizeNameTypeFlags::ObjectName | ESanitizeNameTypeFlags::ObjectPath | ESanitizeNameTypeFlags::LongPackage
+		);
+
+		SourceNode->SetCustomSubPathPrefix(SceneNameFolderPrefix);
+	}
+
+	InBaseNodeContainer->IterateNodesOfType<UInterchangeFactoryBaseNode>(
+		[SourceNode, ReimportStrategyClosure = ReimportStrategy](const FString& NodeUid, UInterchangeFactoryBaseNode* FactoryNode)
 		{
+			// This obviously only covers the factory nodes that were created so far. Any pipeline after this will need
+			// to call this themselves if they create additional asset factory nodes
+			UE::Interchange::PipelineHelper::FillSubPathFromSourceNode(FactoryNode, SourceNode);
+
+			// Make sure all factory nodes have the specified strategy
 			FactoryNode->SetReimportStrategyFlags(ReimportStrategyClosure);
-		});
+		}
+	);
 }
 
 void UInterchangeGenericAssetsPipeline::ExecutePostFactoryPipeline(const UInterchangeBaseNodeContainer* InBaseNodeContainer, const FString& NodeKey, UObject* CreatedAsset, bool bIsAReimport)

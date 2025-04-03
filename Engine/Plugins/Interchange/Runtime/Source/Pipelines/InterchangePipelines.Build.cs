@@ -26,6 +26,7 @@ namespace UnrealBuildTool.Rules
 					"ApplicationCore",
 					"CinematicCamera",
 					"DeveloperSettings",
+					"Foliage",
 					"GeometryCache",
 					"GLTFCore",
 					"InputCore",
@@ -33,6 +34,7 @@ namespace UnrealBuildTool.Rules
 					"LevelSequence",
 					"Slate",
 					"SlateCore",
+					"VariantManagerContent",
 				}
 			);
 

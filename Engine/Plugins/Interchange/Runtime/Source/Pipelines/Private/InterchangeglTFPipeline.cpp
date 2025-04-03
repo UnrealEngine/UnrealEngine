@@ -2,13 +2,15 @@
 
 #include "InterchangeglTFPipeline.h"
 
+#include "InterchangePipelineHelper.h"
 #include "InterchangePipelineLog.h"
 
+#include "InterchangeManager.h"
+#include "InterchangeMaterialFactoryNode.h"
+#include "InterchangeMaterialInstanceNode.h"
 #include "InterchangeMeshFactoryNode.h"
 #include "InterchangeShaderGraphNode.h"
-#include "InterchangeMaterialInstanceNode.h"
-#include "InterchangeMaterialFactoryNode.h"
-#include "InterchangeManager.h"
+#include "Nodes/InterchangeSourceNode.h"
 
 #include "Gltf/InterchangeGLTFMaterial.h"
 
@@ -340,6 +342,9 @@ void UInterchangeGLTFPipeline::ExecutePipeline(UInterchangeBaseNodeContainer* No
 		{
 			UInterchangeMaterialInstanceFactoryNode* MaterialInstanceFactoryNode = NewObject<UInterchangeMaterialInstanceFactoryNode>(NodeContainer);
 			GLTFPipelineSettings->BuildMaterialInstance(ShaderGraphNode.Value, MaterialInstanceFactoryNode);
+
+			UInterchangeSourceNode* SourceNode = UInterchangeSourceNode::FindOrCreateUniqueInstance(NodeContainer);
+			UE::Interchange::PipelineHelper::FillSubPathFromSourceNode(MaterialInstanceFactoryNode, SourceNode);
 
 			NodeContainer->ReplaceNode(ShaderGraphNode.Key, MaterialInstanceFactoryNode);
 		}

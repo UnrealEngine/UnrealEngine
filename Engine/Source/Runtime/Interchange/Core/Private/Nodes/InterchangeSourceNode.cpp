@@ -188,3 +188,21 @@ bool UInterchangeSourceNode::SetCustomUseLegacySkeletalMeshBakeTransform(const b
 	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(UseLegacySkeletalMeshBakeTransform, bool);
 }
 
+bool UInterchangeSourceNode::GetCustomSubPathPrefix(FString& AttributeValue) const
+{
+	IMPLEMENT_NODE_ATTRIBUTE_GETTER(SubPathPrefix, FString);
+}
+bool UInterchangeSourceNode::SetCustomSubPathPrefix(const FString& AttributeValue)
+{
+	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(SubPathPrefix, FString);
+}
+
+bool UInterchangeSourceNode::GetCustomUseAssetTypeSubPathSuffix(bool& AttributeValue) const
+{
+	IMPLEMENT_NODE_ATTRIBUTE_GETTER(UseAssetTypeSubPathSuffix, bool);
+}
+bool UInterchangeSourceNode::SetCustomUseAssetTypeSubPathSuffix(const bool& AttributeValue)
+{
+	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(UseAssetTypeSubPathSuffix, bool);
+}
+

@@ -2,9 +2,11 @@
 
 #include "InterchangeSparseVolumeTexturePipeline.h"
 
+#include "InterchangePipelineHelper.h"
 #include "InterchangePipelineLog.h"
 #include "InterchangeSparseVolumeTextureFactoryNode.h"
 #include "InterchangeVolumeNode.h"
+#include "Nodes/InterchangeSourceNode.h"
 #include "Nodes/InterchangeUserDefinedAttribute.h"
 #include "Volume/InterchangeVolumeDefinitions.h"
 
@@ -37,6 +39,9 @@ namespace UE::Interchange::Private
 
 			TextureFactoryNode = NewObject<UInterchangeSparseVolumeTextureFactoryNode>(BaseNodeContainer);
 			TextureFactoryNode->InitializeNode(NodeUid, DisplayLabel, NodeContainerType);
+
+			UInterchangeSourceNode* SourceNode = UInterchangeSourceNode::FindOrCreateUniqueInstance(BaseNodeContainer);
+			UE::Interchange::PipelineHelper::FillSubPathFromSourceNode(TextureFactoryNode, SourceNode);
 
 			BaseNodeContainer->AddNode(TextureFactoryNode);
 		}

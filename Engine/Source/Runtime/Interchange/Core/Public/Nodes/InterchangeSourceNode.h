@@ -21,8 +21,8 @@ struct FFrame;
 
 namespace UE::Interchange
 {
-	
-	struct FSourceNodeExtraInfoStaticData 
+
+	struct FSourceNodeExtraInfoStaticData
 	{
 		static INTERCHANGECORE_API const FString& GetApplicationVendorExtraInfoKey();
 		static INTERCHANGECORE_API const FString& GetApplicationNameExtraInfoKey();
@@ -157,18 +157,51 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Source")
 	INTERCHANGECORE_API bool SetCustomUseLegacySkeletalMeshBakeTransform(const bool& AttributeValue);
 
+	/**
+	 * Gets a prefix that should be added to factory node SubPath custom attributes.
+	 * For example this can contain the imported scene's name, so that we create an additional content folder named
+	 * after it to contain the imported assets.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Source")
+	INTERCHANGECORE_API bool GetCustomSubPathPrefix(FString& Prefix) const;
+
+	/** Sets the prefix that should be added to factory node SubPath custom attributes. */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Source")
+	INTERCHANGECORE_API bool SetCustomSubPathPrefix(const FString& Prefix);
+
+	/**
+	 * Gets whether factory nodes for this import should have a suffix named after their asset category added to their
+	 * custom sub path attribute. For example, if this is set then imported StaticMesh assets will be placed inside of
+	 * an additional content folder named "StaticMeshes".
+	 *
+	 * Note that this is done automatically for all factory nodes created by the generic assets pipeline, but must be
+	 * handled manually by calling FillSubPathFromSourceNode() from InterchangePipelineHelper.h for any factory nodes
+	 * that other pipelines may create.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Source")
+	INTERCHANGECORE_API bool GetCustomUseAssetTypeSubPathSuffix(bool& Suffix) const;
+
+	/**
+	 * Sets whether factory nodes for this import should have a suffix named after their asset category added to their
+	 * custom sub path attribute.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Source")
+	INTERCHANGECORE_API bool SetCustomUseAssetTypeSubPathSuffix(const bool& Suffix);
+
 private:
-	const UE::Interchange::FAttributeKey Macro_CustomSourceFrameRateNumeratorKey = UE::Interchange::FAttributeKey(TEXT("SourceFrameRateNumerator"));
-	const UE::Interchange::FAttributeKey Macro_CustomSourceFrameRateDenominatorKey = UE::Interchange::FAttributeKey(TEXT("SourceFrameRateDenominator"));
-	const UE::Interchange::FAttributeKey Macro_CustomSourceTimelineStartKey = UE::Interchange::FAttributeKey(TEXT("SourceTimelineStart"));
-	const UE::Interchange::FAttributeKey Macro_CustomSourceTimelineEndKey = UE::Interchange::FAttributeKey(TEXT("SourceTimelineEnd"));
-	const UE::Interchange::FAttributeKey Macro_CustomAnimatedTimeStartKey = UE::Interchange::FAttributeKey(TEXT("AnimatedTimeStart"));
-	const UE::Interchange::FAttributeKey Macro_CustomAnimatedTimeEndKey = UE::Interchange::FAttributeKey(TEXT("AnimatedTimeEnd"));
-	const UE::Interchange::FAttributeKey Macro_CustomImportUnusedMaterialKey = UE::Interchange::FAttributeKey(TEXT("ImportUnusedMaterial"));
-	const UE::Interchange::FAttributeKey Macro_CustomAxisConversionInverseTransformKey = UE::Interchange::FAttributeKey(TEXT("AxisConversionInverseTransform"));
-	const UE::Interchange::FAttributeKey Macro_CustomUseLegacySkeletalMeshBakeTransformKey = UE::Interchange::FAttributeKey(TEXT("UseLegacySkeletalMeshBakeTransform"));
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(SourceFrameRateNumerator);
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(SourceFrameRateDenominator);
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(SourceTimelineStart);
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(SourceTimelineEnd);
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(AnimatedTimeStart);
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(AnimatedTimeEnd);
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(ImportUnusedMaterial);
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(AxisConversionInverseTransform);
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(UseLegacySkeletalMeshBakeTransform);
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(SubPathPrefix);
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(UseAssetTypeSubPathSuffix);
 
 	// Extra InformationTo show in the Config Panel.
-	UE::Interchange::TMapAttributeHelper<FString, FString> ExtraInformation; 
+	UE::Interchange::TMapAttributeHelper<FString, FString> ExtraInformation;
 };
 

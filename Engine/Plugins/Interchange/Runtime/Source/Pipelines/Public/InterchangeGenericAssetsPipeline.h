@@ -57,6 +57,14 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Common")
 	bool bUseSourceNameForAsset = true;
 
+	/** Create an additional Content folder inside of the chosen import directory, and name it after the imported scene */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Common")
+	bool bSceneNameSubFolder = false;
+
+	/** Group the assets according to their type into additional Content folders created on the import directory (/Materials, /StaticMeshes, /SkeletalMeshes, etc.) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Common")
+	bool bAssetTypeSubFolders = false;
+
 	/** If set, and there is only one asset and one source, the imported asset is given this name. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Common", meta = (StandAlonePipelineProperty = "True"))
 	FString AssetName;
