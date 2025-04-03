@@ -119,7 +119,7 @@ TAutoConsoleVariable<bool> CVarEnableUpdateOptimization(
 
 TAutoConsoleVariable<bool> CVarEnableRealTimeMorphTargets(
 	TEXT("mutable.EnableRealTimeMorphTargets"),
-	false,
+	true,
 	TEXT("Enable or disable generation of realtime morph targets."));
 
 
@@ -4909,9 +4909,7 @@ void LoadMorphTargets(FMutableStreamRequest& MutableDataStreamer, const TSharedR
 		{
 			continue;
 		}
-
-		ReadDestData.NameResolutionMap = ModelStreamableBulkData->RealTimeMorphStreamables[BlockId].NameResolutionMap;
-
+		
 		check(Streamable.Size % sizeof(FMorphTargetVertexData) == 0);
 		uint32 NumElems = Streamable.Size / sizeof(FMorphTargetVertexData);
 
