@@ -45,6 +45,21 @@ public:
 		FName AnalyzerName = NAME_None,
 		FName AnalyzerOutputName = NAME_None);
 
+	UFUNCTION(BlueprintCallable, Category = "MetaSoundOutput", meta = (AdvancedDisplay = "3"))
+	bool UnwatchOutput(
+		UAudioComponent* AudioComponent,
+		FName OutputName,
+		const FOnMetasoundOutputValueChanged& OnOutputValueChanged,
+		FName AnalyzerName = NAME_None,
+		FName AnalyzerOutputName = NAME_None);
+
+	bool UnwatchOutput(
+		UAudioComponent* AudioComponent,
+		FName OutputName,
+		const FOnMetasoundOutputValueChangedNative& OnOutputValueChanged,
+		FName AnalyzerName = NAME_None,
+		FName AnalyzerOutputName = NAME_None);
+
 private:
 	TSharedPtr<Metasound::FMetasoundGeneratorHandle> GetOrCreateGeneratorHandle(UAudioComponent* AudioComponent);
 	void CleanUpInvalidGeneratorHandles();

@@ -48,6 +48,44 @@ bool UMetaSoundOutputSubsystem::WatchOutput(
 	return Handle->WatchOutput(OutputName, OnOutputValueChanged, AnalyzerName, AnalyzerOutputName);
 }
 
+bool UMetaSoundOutputSubsystem::UnwatchOutput(
+	UAudioComponent* AudioComponent,
+	const FName OutputName,
+	const FOnMetasoundOutputValueChanged& OnOutputValueChanged,
+	const FName AnalyzerName,
+	const FName AnalyzerOutputName)
+{
+	METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(UMetasoundOutputSubsystem::UnwatchOutput_Dynamic);
+
+	const TSharedPtr<Metasound::FMetasoundGeneratorHandle> Handle = GetOrCreateGeneratorHandle(AudioComponent);
+
+	if (!HandleIsValid(Handle))
+	{
+		return false;
+	}
+
+	return Handle->UnwatchOutput(OutputName, OnOutputValueChanged, AnalyzerName, AnalyzerOutputName);
+}
+
+bool UMetaSoundOutputSubsystem::UnwatchOutput(
+	UAudioComponent* AudioComponent,
+	const FName OutputName,
+	const FOnMetasoundOutputValueChangedNative& OnOutputValueChanged,
+	const FName AnalyzerName,
+	const FName AnalyzerOutputName)
+{
+	METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(UMetasoundOutputSubsystem::UnwatchOutput_Native);
+
+	const TSharedPtr<Metasound::FMetasoundGeneratorHandle> Handle = GetOrCreateGeneratorHandle(AudioComponent);
+
+	if (!HandleIsValid(Handle))
+	{
+		return false;
+	}
+
+	return Handle->UnwatchOutput(OutputName, OnOutputValueChanged, AnalyzerName, AnalyzerOutputName);
+}
+
 TSharedPtr<Metasound::FMetasoundGeneratorHandle> UMetaSoundOutputSubsystem::GetOrCreateGeneratorHandle(UAudioComponent* AudioComponent)
 {
 	METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(UMetasoundOutputSubsystem::GetOrCreateGeneratorHandle);
