@@ -302,7 +302,6 @@ protected:
 	TObjectPtr<UMaterialInterfaceEditorOnlyData> EditorOnlyData;
 
 	ENGINE_API virtual const UClass* GetEditorOnlyDataClass() const;
-	ENGINE_API UMaterialInterfaceEditorOnlyData* CreateEditorOnlyData();
 
 public:
 	virtual UMaterialInterfaceEditorOnlyData* GetEditorOnlyData() { return EditorOnlyData; }

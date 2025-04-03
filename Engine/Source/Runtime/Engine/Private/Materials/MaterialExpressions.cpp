@@ -320,6 +320,7 @@
 #include "Curves/CurveLinearColorAtlas.h"
 #include "Curves/CurveLinearColor.h"
 #include "MaterialExpressionSettings.h"
+#include "UObject/ObjectEditorOptionalSupport.h"
 
 #define LOCTEXT_NAMESPACE "MaterialExpression"
 
@@ -13291,7 +13292,10 @@ namespace MaterialFunctionInterface
 void UMaterialFunctionInterface::PostInitProperties()
 {
 #if WITH_EDITORONLY_DATA
-	EditorOnlyData = CreateEditorOnlyData();
+	// use the non-templated CreateEditorOnlyData because we need to use the virtual to get the class of the EOData
+	// additionally, pass in an overridden name because we have existing EOData in the wild that must load correctly
+	UObject* EOData = UE::EditorOptional::CreateEditorOptionalObject(this, GetEditorOnlyDataClass(), *MaterialFunctionInterface::GetEditorOnlyDataName(*GetName()));
+	EditorOnlyData = CastChecked<UMaterialFunctionInterfaceEditorOnlyData>(EOData);
 #endif
 	Super::PostInitProperties();
 
@@ -13628,16 +13632,6 @@ const UClass* UMaterialFunctionInterface::GetEditorOnlyDataClass() const
 	return UMaterialFunctionInterfaceEditorOnlyData::StaticClass();
 }
 
-UMaterialFunctionInterfaceEditorOnlyData* UMaterialFunctionInterface::CreateEditorOnlyData()
-{
-	const UClass* EditorOnlyClass = GetEditorOnlyDataClass();
-	check(EditorOnlyClass);
-	check(EditorOnlyClass->HasAllClassFlags(CLASS_Optional));
-
-	const FString EditorOnlyName = MaterialFunctionInterface::GetEditorOnlyDataName(*GetName());
-	const EObjectFlags EditorOnlyFlags = GetMaskedFlags(RF_PropagateToSubObjects);
-	return NewObject<UMaterialFunctionInterfaceEditorOnlyData>(this, EditorOnlyClass, *EditorOnlyName, EditorOnlyFlags);
-}
 #endif // WITH_EDITORONLY_DATA
 
 ///////////////////////////////////////////////////////////////////////////////

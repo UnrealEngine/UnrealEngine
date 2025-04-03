@@ -46,6 +46,7 @@
 #include "ShaderCompiler.h"
 #include "Materials/MaterialInsights.h"
 #include "UnrealEngine.h"
+#include "UObject/ObjectEditorOptionalSupport.h"
 
 #if WITH_EDITOR
 #include "ObjectCacheEventSink.h"
@@ -735,7 +736,10 @@ void UMaterialInterface::AddReferencedObjects(UObject* InThis, FReferenceCollect
 void UMaterialInterface::PostInitProperties()
 {
 #if WITH_EDITORONLY_DATA
-	EditorOnlyData = CreateEditorOnlyData();
+	// use the non-templated CreateEditorOnlyData because we need to use the virtual to get the class of the EOData
+	// additionally, pass in an overridden name because we have existing EOData in the wild that must load correctly
+	UObject* EOData = UE::EditorOptional::CreateEditorOptionalObject(this, GetEditorOnlyDataClass(), *UE::MaterialInterface::GetEditorOnlyDataName(*GetName()));
+	EditorOnlyData = CastChecked<UMaterialInterfaceEditorOnlyData>(EOData);
 #endif
 	Super::PostInitProperties();
 }
@@ -2041,17 +2045,6 @@ const UClass* UMaterialInterface::GetEditorOnlyDataClass() const
 	return UMaterialInterfaceEditorOnlyData::StaticClass();
 }
 
-
-UMaterialInterfaceEditorOnlyData* UMaterialInterface::CreateEditorOnlyData()
-{
-	const UClass* EditorOnlyClass = GetEditorOnlyDataClass();
-	check(EditorOnlyClass);
-	check(EditorOnlyClass->HasAllClassFlags(CLASS_Optional));
-
-	const FString EditorOnlyName = UE::MaterialInterface::GetEditorOnlyDataName(*GetName());
-	const EObjectFlags EditorOnlyFlags = GetMaskedFlags(RF_PropagateToSubObjects);
-	return NewObject<UMaterialInterfaceEditorOnlyData>(this, EditorOnlyClass, *EditorOnlyName, EditorOnlyFlags);
-}
 #endif // WITH_EDITORONLY_DATA
 
 bool UMaterialInterface::Rename(const TCHAR* NewName, UObject* NewOuter, ERenameFlags Flags)
