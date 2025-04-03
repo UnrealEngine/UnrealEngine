@@ -10,6 +10,7 @@
 #include "Helpers/PCGHelpers.h"
 #include "Resources/PCGDynamicMeshManagedComponent.h"
 
+#include "AdvancedPreviewScene.h"
 #include "UDynamicMesh.h"
 #include "Components/DynamicMeshComponent.h"
 
@@ -33,6 +34,42 @@ void FPCGDynamicMeshDataVisualization::ExecuteDebugDisplay(FPCGContext* Context,
 		// Modifying the dynamic mesh component would trigger a refresh, so make sure we notify the PCG Component to ignore any changes to the dyn mesh component during that time.
 		SourcePCGComponent->IgnoreChangeOriginDuringGenerationWithScope(Component, [&DynMeshData, &Component]() { DynMeshData->InitializeDynamicMeshComponentFromData(Component); });
 	}
+}
+
+FPCGSetupSceneFunc FPCGDynamicMeshDataVisualization::GetViewportSetupFunc(const UPCGData* Data) const
+{
+	return [this, WeakData=TWeakObjectPtr<const UPCGDynamicMeshData>(Cast<UPCGDynamicMeshData>(Data))](FAdvancedPreviewScene* InScene, const TArray<UObject*>& InResources, FVector& OutViewLocation, float& OutOrbitDistance, TArray<TObjectPtr<UObject>>& OutManagedResources)
+	{
+		check(InScene);
+
+		if (!WeakData.IsValid())
+		{
+			UE_LOG(LogPCG, Error, TEXT("Failed to setup data viewport, the data was lost or invalid."));
+			return;
+		}
+
+		TObjectPtr<UDynamicMeshComponent> DynamicMeshComponent = NewObject<UDynamicMeshComponent>(GetTransientPackage(), NAME_None, RF_Transient);
+		WeakData->InitializeDynamicMeshComponentFromData(DynamicMeshComponent);
+
+		OutManagedResources.Add(DynamicMeshComponent);
+
+		if (GEditor->PreviewPlatform.GetEffectivePreviewFeatureLevel() <= ERHIFeatureLevel::ES3_1)
+		{
+			DynamicMeshComponent->SetMobility(EComponentMobility::Static);
+		}
+
+		InScene->AddComponent(DynamicMeshComponent, FTransform::Identity);
+
+		const FBoxSphereBounds Bounds = DynamicMeshComponent->CalcLocalBounds();
+		InScene->SetFloorOffset(-Bounds.Origin.Z + Bounds.BoxExtent.Z);
+
+		OutViewLocation = Bounds.Origin;
+
+		if (Bounds.SphereRadius > 0.0f)
+		{
+			OutOrbitDistance = Bounds.SphereRadius * 2.0f;
+		}
+	};
 }
 
 #undef LOCTEXT_NAMESPACE
