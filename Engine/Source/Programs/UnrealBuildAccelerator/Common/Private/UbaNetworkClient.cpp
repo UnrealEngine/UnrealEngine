@@ -157,7 +157,7 @@ namespace uba
 			return false;
 
 		if (!rc.recvEvent.IsSet(5000)) // This can not happen. Since both callbacks are using rc we can't leave this function until we know we are not in the callbacks
-			return m_logger.Error(TC("Timed out waiting for connection response from server. Is this really an UbaNetworkServer we are connecting to?"));
+			return m_logger.Info(TC("Timed out waiting for connection response from server.")).ToFalse();
 
 		m_isOrWasConnected.Set();
 

@@ -122,12 +122,13 @@ namespace uba
 #endif
 	}
 
-	void Logger::Info(const tchar* format, ...)
+	Logger& Logger::Info(const tchar* format, ...)
 	{
 		va_list arg;
 		va_start(arg, format);
 		LogArg(LogEntryType_Info, format, arg);
 		va_end(arg);
+		return *this;
 	}
 
 	void Logger::Detail(const tchar* format, ...)

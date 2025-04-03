@@ -26,7 +26,7 @@ namespace uba
 		Logger() {}
 		bool Error(const tchar* format, ...);
 		bool Warning(const tchar* format, ...);
-		void Info(const tchar* format, ...);
+		Logger& Info(const tchar* format, ...);
 		void Detail(const tchar* format, ...);
 		void Debug(const tchar* format, ...);
 		void Logf(LogEntryType type, const tchar* format, ...);
@@ -37,6 +37,8 @@ namespace uba
 		virtual void EndScope() = 0;
 		virtual void Log(LogEntryType type, const tchar* str, u32 strLen) = 0;
 		virtual ~Logger() {}
+
+		bool ToFalse() { return false; }
 	};
 
 	class LoggerWithWriter : public Logger

@@ -79,6 +79,7 @@ namespace uba
 		u32 Parse(char* out, u64 outCapacity) const; // Note, return value contains length + null termination.. zero if failed
 
 		TString ToString() const { return TString(data, data + count); }
+		bool ToFalse() const { return false; }
 
 		u32 count;
 		u32 capacity;
