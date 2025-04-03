@@ -4193,15 +4193,61 @@ void SemanticTypeUtils::VisitAllDefinitions(const CTypeBase* Type, const TFuncti
 
     case ETypeKind::Interface:
     {
-        const CInterface* Interface = NormalType.AsChecked<CInterface>()._GeneralizedInterface;
-        Functor(*Interface->Definition(), Interface->Definition()->GetName());
+        const CInterface& Interface = NormalType.AsChecked<CInterface>();
+        Functor(*Interface._GeneralizedInterface, Interface.GetName());
+        if (&Interface == Interface._GeneralizedInterface)
+        {
+            return;
+        }
+        if (!VerseFN::UploadedAtFNVersion::DetectInaccessibleTypeArguments(Interface.GetPackage()->_UploadedAtFNVersion))
+        {
+            return;
+        }
+        for (auto [TypeVariable, NegativeType, PositiveType] : Interface._TypeVariableSubstitutions)
+        {
+            VisitAllDefinitions(NegativeType, Functor);
+            VisitAllDefinitions(PositiveType, Functor);
+        }
         return;
     }
 
     case ETypeKind::Class:
+    {
+        const CClass& Class = NormalType.AsChecked<CClass>();
+        Functor(*Class.Definition(), Class.Definition()->GetName());
+        if (&Class == Class._GeneralizedClass)
+        {
+            return;
+        }
+        if (!VerseFN::UploadedAtFNVersion::DetectInaccessibleTypeArguments(Class.GetPackage()->_UploadedAtFNVersion))
+        {
+            return;
+        }
+        for (auto [TypeVariable, NegativeType, PositiveType] : Class._TypeVariableSubstitutions)
+        {
+            VisitAllDefinitions(NegativeType, Functor);
+            VisitAllDefinitions(PositiveType, Functor);
+        }
+        return;
+    }
+
+    case ETypeKind::Variable:
+    {
+        const CTypeVariable& TypeVariable = NormalType.AsChecked<CTypeVariable>();
+        if (!VerseFN::UploadedAtFNVersion::DetectInaccessibleTypeArguments(TypeVariable._EnclosingScope.GetPackage()->_UploadedAtFNVersion))
+        {
+            return;
+        }
+        if (!TypeVariable._NegativeTypeVariable)
+        {
+            return;
+        }
+        VisitAllDefinitions(TypeVariable.GetType(), Functor);
+        return;
+    }
+
     case ETypeKind::Module:
     case ETypeKind::Enumeration:
-    case ETypeKind::Variable:
     {
         const CNominalType& NominalType = *NormalType.AsNominalType();
         Functor(*NominalType.Definition(), NominalType.Definition()->GetName());
@@ -4276,6 +4322,14 @@ void SemanticTypeUtils::VisitAllDefinitions(const CTypeBase* Type, const TFuncti
         const CFunctionType& FunctionType = NormalType.AsChecked<CFunctionType>();
         VisitAllDefinitions(&FunctionType.GetParamsType(), Functor);
         VisitAllDefinitions(&FunctionType.GetReturnType(), Functor);
+        for (const CTypeVariable* TypeVariable : FunctionType.GetTypeVariables())
+        {
+            if (!VerseFN::UploadedAtFNVersion::DetectInaccessibleTypeArguments(TypeVariable->_EnclosingScope.GetPackage()->_UploadedAtFNVersion))
+            {
+                continue;
+            }
+            VisitAllDefinitions(TypeVariable, Functor);
+        }
         return;
     }
 

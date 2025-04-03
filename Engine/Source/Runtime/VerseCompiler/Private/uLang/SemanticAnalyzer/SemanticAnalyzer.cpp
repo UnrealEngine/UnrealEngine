@@ -990,14 +990,11 @@ public:
             return;
         }
 
-        // If this is a parametric class, check for accessibility of the parametric type definition instead.
-        if (Dependency.IsA<CClassDefinition>())
+        // If this is a parametric type, check for accessibility of the parametric type definition instead.
+        if ((Dependency.IsA<CClassDefinition>() || Dependency.IsA<CInterface>()) && Dependency._EnclosingScope.GetKind() == CScope::EKind::Function)
         {
-            if (Dependency._EnclosingScope.GetKind() == CScope::EKind::Function)
-            {
-                DetectInaccessibleDependency(Dependee, static_cast<const CFunction&>(Dependency._EnclosingScope), GlitchNode);
-                return;
-            }
+            DetectInaccessibleDependency(Dependee, static_cast<const CFunction&>(Dependency._EnclosingScope), GlitchNode);
+            return;
         }
 
         // Produce an error if Dependency is less accessible than Dependee; i.e. if there may be
