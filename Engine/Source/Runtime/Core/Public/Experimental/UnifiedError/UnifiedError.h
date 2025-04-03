@@ -404,6 +404,53 @@ namespace UE::UnifiedError
 
 
 
+	class FTextFormatArgsPropertyExtractor : public IErrorPropertyExtractor
+	{
+	private:
+		FFormatNamedArguments& Arguments;
+	public:
+		inline  FTextFormatArgsPropertyExtractor(FFormatNamedArguments& InArguments) : Arguments(InArguments)
+		{
+		}
+
+		inline virtual void AddProperty(const FUtf8StringView& PropertyName, const FStringView& PropertyValue) override
+		{
+			Arguments.Add(UTF8_TO_TCHAR(PropertyName.GetData()), FFormatArgumentValue(FText::FromString(PropertyValue.GetData())));
+		}
+
+		inline virtual void AddProperty(const FUtf8StringView& PropertyName, const FUtf8StringView& PropertyValue)  override
+		{
+			Arguments.Add(UTF8_TO_TCHAR(PropertyName.GetData()), FFormatArgumentValue(FText::FromStringView(UTF8_TO_TCHAR(PropertyValue.GetData()))));
+		}
+
+		inline virtual void AddProperty(const FUtf8StringView& PropertyName, const int64 PropertyValue) override
+		{
+			Arguments.Add(UTF8_TO_TCHAR(PropertyName.GetData()), FFormatArgumentValue(PropertyValue));
+		}
+
+		inline virtual void AddProperty(const FUtf8StringView& PropertyName, const int32 PropertyValue) override
+		{
+			Arguments.Add(UTF8_TO_TCHAR(PropertyName.GetData()), FFormatArgumentValue(PropertyValue));
+		}
+
+		inline virtual void AddProperty(const FUtf8StringView& PropertyName, const float PropertyValue) override
+		{
+			Arguments.Add(UTF8_TO_TCHAR(PropertyName.GetData()), FFormatArgumentValue(PropertyValue));
+		}
+
+		inline virtual void AddProperty(const FUtf8StringView& PropertyName, const double PropertyValue) override
+		{
+			Arguments.Add(UTF8_TO_TCHAR(PropertyName.GetData()), FFormatArgumentValue(PropertyValue));
+		}
+
+		inline virtual void AddProperty(const FUtf8StringView& PropertyName, const FText& PropertyValue) override
+		{
+			Arguments.Add(UTF8_TO_TCHAR(PropertyName.GetData()), FFormatArgumentValue(PropertyValue));
+		}
+	};
+
+
+
 
 	CORE_API void SerializeForLog(FCbWriter& Writer, const FError& OnlineError);
 
