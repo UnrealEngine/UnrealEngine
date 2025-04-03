@@ -658,9 +658,25 @@ TSharedPtr<FImageComparisonResult> FScreenShotManager::CompareImageSequence(cons
 		FString OldExtension = FPaths::GetExtension(NewImagePath, true);
 		DeltaPath += TEXT("_Delta") + OldExtension;
 
-		// Alright we have both images in memory now, now use a FImageComparer for less strict comparison.
-		FImageTolerance Tolerance = FImageTolerance::DefaultIgnoreLess;
+		// If the metadata for the screenshot does not provide tolerance rules, use these instead.
+		const FImageTolerance DefaultTolerance = FImageTolerance::DefaultIgnoreLess;
 		FImageComparer Comparer;
+		FImageTolerance Tolerance = DefaultTolerance;
+
+		if (Metadata.bHasComparisonRules)
+		{
+			Tolerance.Red = Metadata.ToleranceRed;
+			Tolerance.Green = Metadata.ToleranceGreen;
+			Tolerance.Blue = Metadata.ToleranceBlue;
+			Tolerance.Alpha = Metadata.ToleranceAlpha;
+			Tolerance.MinBrightness = Metadata.ToleranceMinBrightness;
+			Tolerance.MaxBrightness = Metadata.ToleranceMaxBrightness;
+			Tolerance.IgnoreAntiAliasing = Metadata.bIgnoreAntiAliasing;
+			Tolerance.IgnoreColors = Metadata.bIgnoreColors;
+			Tolerance.MaximumLocalError = Metadata.MaximumLocalError;
+			Tolerance.MaximumGlobalError = Metadata.MaximumGlobalError;
+		}
+
 		FImageComparisonResult ComparisonResult = Comparer.Compare(OldImagePath, NewImagePath, Tolerance, DeltaPath);
 
 		if (!ComparisonResult.AreSimilar())

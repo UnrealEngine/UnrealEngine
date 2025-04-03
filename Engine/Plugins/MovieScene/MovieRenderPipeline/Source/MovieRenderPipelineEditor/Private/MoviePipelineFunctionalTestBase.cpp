@@ -24,8 +24,9 @@
 
 AMoviePipelineFunctionalTestBase::AMoviePipelineFunctionalTestBase()
 {
-	
+	ImageToleranceLevel = EImageTolerancePreset::IgnoreLess;
 }
+
 
 void AMoviePipelineFunctionalTestBase::PrepareTest() 
 {
@@ -156,7 +157,20 @@ void AMoviePipelineFunctionalTestBase::CompareRenderOutputToGroundTruth(FMoviePi
 	FAutomationScreenshotData Data = UAutomationBlueprintFunctionLibrary::BuildScreenshotData(GetWorld(), TestLabel, OutputSetting->OutputResolution.X, OutputSetting->OutputResolution.Y);
 
 	// Convert the Screenshot Data into Metadata
+	const FImageTolerance ImageTolerance = GetImageToleranceForPreset(ImageToleranceLevel, CustomImageTolerance);
+
 	FAutomationScreenshotMetadata MetaData(Data);
+	MetaData.bHasComparisonRules = true;
+	MetaData.ToleranceRed = ImageTolerance.Red;
+	MetaData.ToleranceGreen = ImageTolerance.Green;
+	MetaData.ToleranceBlue = ImageTolerance.Blue;
+	MetaData.ToleranceAlpha = ImageTolerance.Alpha;
+	MetaData.ToleranceMinBrightness = ImageTolerance.MinBrightness;
+	MetaData.ToleranceMaxBrightness = ImageTolerance.MaxBrightness;
+	MetaData.bIgnoreAntiAliasing = ImageTolerance.IgnoreAntiAliasing;
+	MetaData.bIgnoreColors = ImageTolerance.IgnoreColors;
+	MetaData.MaximumLocalError = ImageTolerance.MaximumLocalError;
+	MetaData.MaximumGlobalError = ImageTolerance.MaximumGlobalError;
 
 	IScreenShotToolsModule& ScreenShotModule = FModuleManager::LoadModuleChecked<IScreenShotToolsModule>("ScreenShotComparisonTools");
 	IScreenShotManagerPtr ScreenshotManager = ScreenShotModule.GetScreenShotManager();

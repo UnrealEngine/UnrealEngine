@@ -7,6 +7,7 @@
 #include "FunctionalTest.h"
 #include "Misc/AutomationTest.h"
 #include "MovieRenderPipelineDataTypes.h"
+#include "ImageComparer.h"
 
 #include "MoviePipelineFunctionalTestBase.generated.h"
 
@@ -44,6 +45,12 @@ protected:
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Movie Pipeline")
 	TObjectPtr<UMoviePipelineQueue> QueuePreset;
+
+	UPROPERTY(EditAnywhere, Category = "Movie Pipeline")
+	EImageTolerancePreset ImageToleranceLevel;
+
+	UPROPERTY(EditAnywhere, Category = "Movie Pipeline")
+	FImageTolerance CustomImageTolerance;
 
 protected:
 	UPROPERTY(Transient)

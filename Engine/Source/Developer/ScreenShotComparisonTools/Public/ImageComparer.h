@@ -29,34 +29,34 @@ struct SCREENSHOTCOMPARISONTOOLS_API FImageTolerance
 
 public:
 
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, Category = Automation)
 	uint8 Red;
 
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, Category = Automation)
 	uint8 Green;
 
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, Category = Automation)
 	uint8 Blue;
 
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, Category = Automation)
 	uint8 Alpha;
 
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, Category = Automation)
 	uint8 MinBrightness;
 
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, Category = Automation)
 	uint8 MaxBrightness;
 
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, Category = Automation)
 	bool IgnoreAntiAliasing;
 
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, Category = Automation)
 	bool IgnoreColors;
 
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, Category = Automation)
 	float MaximumLocalError;
 
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, Category = Automation)
 	float MaximumGlobalError;
 
 	FImageTolerance()
@@ -93,6 +93,32 @@ public:
 	const static FImageTolerance DefaultIgnoreAntiAliasing;
 	const static FImageTolerance DefaultIgnoreColors;
 };
+
+UENUM()
+enum class EImageTolerancePreset : uint8
+{
+	IgnoreNothing,
+	IgnoreLess,
+	IgnoreAntiAliasing,
+	IgnoreColors,
+	Custom
+};
+
+static FImageTolerance GetImageToleranceForPreset(EImageTolerancePreset Preset, FImageTolerance CustomTolerance)
+{
+	switch (Preset)
+	{
+	case EImageTolerancePreset::IgnoreNothing: return FImageTolerance::DefaultIgnoreNothing;
+	case EImageTolerancePreset::IgnoreLess: return FImageTolerance::DefaultIgnoreLess;
+	case EImageTolerancePreset::IgnoreAntiAliasing: return FImageTolerance::DefaultIgnoreAntiAliasing;
+	case EImageTolerancePreset::IgnoreColors: return FImageTolerance::DefaultIgnoreColors;
+	case EImageTolerancePreset::Custom: return CustomTolerance;
+	default:
+		check(0);
+	}
+
+	return FImageTolerance();
+}
 
 class FComparableImage;
 
