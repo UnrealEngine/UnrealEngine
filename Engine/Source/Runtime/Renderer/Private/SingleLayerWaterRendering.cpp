@@ -850,7 +850,8 @@ static void AddCopySceneWithoutWaterPass_Internal(
 	const bool bDoTiledCopy = !bCopyDepth 
 		&& RefractionDownsampleFactor == 1 
 		&& SingleLayerWaterPrepassResult 
-		&& !SingleLayerWaterPrepassResult->ViewTileClassification.IsEmpty() 
+		&& !SingleLayerWaterPrepassResult->ViewTileClassification.IsEmpty()
+		&& HasBeenProduced(SingleLayerWaterPrepassResult->RefractionMaskTexture)
 		&& CVarWaterSingleLayerTiledSceneColorCopy.GetValueOnRenderThread() != 0;
 
 	ERenderTargetLoadAction LoadAction = ERenderTargetLoadAction::ENoAction;
