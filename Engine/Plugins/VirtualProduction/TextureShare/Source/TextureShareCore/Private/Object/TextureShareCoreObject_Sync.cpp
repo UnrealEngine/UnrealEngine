@@ -54,7 +54,7 @@ bool FTextureShareCoreObject::FindSkippedSyncStepImpl(const ETextureShareSyncSte
 //////////////////////////////////////////////////////////////////////////////////////////////
 bool FTextureShareCoreObject::FrameSync(const ETextureShareSyncStep InSyncStep)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(TextureShareCore::FrameSync);
+	TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("TextureShareCore::FrameSync(%s, %s)"), *GetName(), GetTEXT(InSyncStep)));
 
 	if (!IsFrameSyncActive())
 	{
@@ -95,7 +95,7 @@ bool FTextureShareCoreObject::FrameSync(const ETextureShareSyncStep InSyncStep)
 
 bool FTextureShareCoreObject::FrameSync_RenderThread(const ETextureShareSyncStep InSyncStep)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(TextureShareCore::FrameSync_RenderThread);
+	TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("TextureShareCore::FrameSync_RenderThread(%s, %s)"), *GetName(), GetTEXT(InSyncStep)));
 
 	if (!IsFrameSyncActive_RenderThread())
 	{
@@ -137,6 +137,8 @@ bool FTextureShareCoreObject::FrameSync_RenderThread(const ETextureShareSyncStep
 
 bool FTextureShareCoreObject::BeginFrameSync()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("TextureShareCore::BeginFrameSync(%s)"), *GetName()));
+
 	UE_TS_LOG(LogTextureShareCoreProxyObjectSync, Log, TEXT("%s:BeginFrameSync()"), *GetName());
 
 	if (!IsBeginFrameSyncActive())
@@ -163,6 +165,8 @@ bool FTextureShareCoreObject::BeginFrameSync()
 
 bool FTextureShareCoreObject::BeginFrameSync_RenderThread()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("TextureShareCore::BeginFrameSync_RenderThread(%s)"), *GetName()));
+
 	UE_TS_LOG(LogTextureShareCoreProxyObjectSync, Log, TEXT("%s:BeginFrameSync_RenderThread()"), *GetName());
 
 	if (!IsBeginFrameSyncActive_RenderThread())
@@ -188,6 +192,8 @@ bool FTextureShareCoreObject::BeginFrameSync_RenderThread()
 
 bool FTextureShareCoreObject::EndFrameSync()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("TextureShareCore::EndFrameSync(%s)"), *GetName()));
+
 	if (!IsFrameSyncActive())
 	{
 		UE_TS_LOG(LogTextureShareCoreObjectSync, Error, TEXT("%s:EndFrameSync() failed: no sync for this frame"), *GetName());
@@ -214,6 +220,8 @@ bool FTextureShareCoreObject::EndFrameSync()
 
 bool FTextureShareCoreObject::EndFrameSync_RenderThread()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("TextureShareCore::EndFrameSync_RenderThread(%s)"), *GetName()));
+
 	if (!IsFrameSyncActive_RenderThread())
 	{
 		UE_TS_LOG(LogTextureShareCoreProxyObjectSync, Error, TEXT("%s:EndFrameSync_RenderThread() failed: no sync for this frame"), *GetName());
@@ -249,6 +257,8 @@ bool FTextureShareCoreObject::EndFrameSync_RenderThread()
 /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 bool FTextureShareCoreObject::DoFrameSync(const ETextureShareSyncStep InSyncStep)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("TextureShareCore::DoFrameSync(%s, %s)"), *GetName(), GetTEXT(InSyncStep)));
+
 	if (InSyncStep == ETextureShareSyncStep::FrameFlush)
 	{
 		// Always skip special flush sync pass
@@ -310,6 +320,8 @@ bool FTextureShareCoreObject::DoFrameSync(const ETextureShareSyncStep InSyncStep
 
 bool FTextureShareCoreObject::DoFrameSync_RenderThread(const ETextureShareSyncStep InSyncStep)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("TextureShareCore::DoFrameSync_RenderThread(%s, %s)"), *GetName(), GetTEXT(InSyncStep)));
+
 	if (InSyncStep == ETextureShareSyncStep::FrameProxyFlush)
 	{
 		// Always skip special flush sync pass

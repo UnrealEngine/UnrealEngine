@@ -96,6 +96,8 @@ namespace UE::TextureShareWorldSubsystemContext
 
 void FTextureShareWorldSubsystemContext::Tick_GameThread(ITextureShareObject& TextureShareObject)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(TextureShare::WorldSubsystemContext::Tick_GameThread);
+
 	using namespace UE::TextureShareWorldSubsystemContext;
 	if (TextureShareObject.BeginFrameSync())
 	{

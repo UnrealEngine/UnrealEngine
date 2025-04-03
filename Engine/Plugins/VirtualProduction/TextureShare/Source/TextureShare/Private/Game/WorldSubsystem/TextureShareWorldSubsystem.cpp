@@ -123,6 +123,8 @@ void UTextureShareWorldSubsystem::Tick(float DeltaTime)
 {
 	if (bWorldPlay)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(TextureShare::WorldSubsystem::Tick);
+
 		if (CVarTextureShareUseWorldSubsystem.GetValueOnGameThread() > 0)
 		{
 			if (TextureShare && TextureShare->IsEnabled())

@@ -138,6 +138,8 @@ bool FTextureShareObject::IsSessionActive() const
 //////////////////////////////////////////////////////////////////////////////////////////////
 bool FTextureShareObject::BeginFrameSync()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("TextureShare::BeginFrameSync(%s)"), *GetName()));
+
 	if (ITextureShareCallbacks::Get().OnTextureSharePreBeginFrameSync().IsBound())
 	{
 		ITextureShareCallbacks::Get().OnTextureSharePreBeginFrameSync().Broadcast(*this);
@@ -178,6 +180,8 @@ bool FTextureShareObject::BeginFrameSync()
 
 bool FTextureShareObject::EndFrameSync()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("TextureShare::EndFrameSync(%s)"), *GetName()));
+
 	if (!IsFrameSyncActive())
 	{
 		UE_TS_LOG(LogTextureShareObject, Log, TEXT("%s:EndFrameSync: Canceled"), *GetName());
@@ -223,6 +227,8 @@ bool FTextureShareObject::EndFrameSync()
 
 bool FTextureShareObject::FrameSync(const ETextureShareSyncStep InSyncStep)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("TextureShare::FrameSync(%s, %s)"), *GetName(), GetTEXT(InSyncStep)));
+
 	if (IsFrameSyncActive())
 	{
 		UE_TS_LOG(LogTextureShareObject, Log, TEXT("%s:FrameSync(%s)"), *GetName(), GetTEXT(InSyncStep));

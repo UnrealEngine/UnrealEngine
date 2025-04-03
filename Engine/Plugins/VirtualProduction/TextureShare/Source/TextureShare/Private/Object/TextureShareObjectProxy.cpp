@@ -188,6 +188,8 @@ bool FTextureShareObjectProxy::BeginFrameSync_RenderThread(FRHICommandListImmedi
 {
 	check(IsInRenderingThread());
 
+	TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("TextureShare::BeginFrameSync_RenderThread(%s)"), *GetName_RenderThread()));
+
 	if (!CoreObject->IsBeginFrameSyncActive_RenderThread())
 	{
 		EnumRemoveFlags(ObjectProxyFlags, ETextureShareObjectProxyFlags::FrameProxySyncActive);
@@ -247,6 +249,8 @@ bool FTextureShareObjectProxy::EndFrameSync_RenderThread(FRHICommandListImmediat
 {
 	check(IsInRenderingThread());
 
+	TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("TextureShare::EndFrameSync_RenderThread(%s)"), *GetName_RenderThread()));
+
 	if (!EnumHasAnyFlags(ObjectProxyFlags, ETextureShareObjectProxyFlags::FrameProxySyncActive))
 	{
 		return false;
@@ -286,6 +290,8 @@ bool FTextureShareObjectProxy::EndFrameSync_RenderThread(FRHICommandListImmediat
 bool FTextureShareObjectProxy::FrameSync_RenderThread(FRHICommandListImmediate& RHICmdList, const ETextureShareSyncStep InSyncStep) const
 {
 	check(IsInRenderingThread());
+
+	TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("TextureShare::FrameSync_RenderThread(%s, %s)"), *GetName_RenderThread(), GetTEXT(InSyncStep)));
 
 	if (!ResourcesProxy.IsValid())
 	{
@@ -356,7 +362,7 @@ bool FTextureShareObjectProxy::DoFrameSync_RenderThread(FRHICommandListImmediate
 	RHI_BREADCRUMB_EVENT_STAT(RHICmdList, TextureShareObjectProxyFrameSync, "TextureShareObjectProxyFrameSync");
 	SCOPED_GPU_STAT(RHICmdList, TextureShareObjectProxyFrameSync);
 
-	TRACE_CPUPROFILER_EVENT_SCOPE(TextureShare::FrameSync_RenderThread);
+	TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("TextureShare::DoFrameSync_RenderThread(%s, %s)"), *GetName_RenderThread(), GetTEXT(InSyncStep)));
 
 	// step 1: support mGPU for sender
 	ResourcesProxy->RunCrossGPUTransfer_RenderThread(ECrossGPUTransferType::BeforeSync, RHICmdList, InSyncStep);
@@ -581,7 +587,8 @@ bool FTextureShareObjectProxy::ShareResource_RenderThread(
 
 		RHI_BREADCRUMB_EVENT_STAT(RHICmdList, TextureShareObjectProxyShareResource, "TextureShareObjectProxyShareResource");
 		SCOPED_GPU_STAT(RHICmdList, TextureShareObjectProxyShareResource);
-		TRACE_CPUPROFILER_EVENT_SCOPE(TextureShare::ShareResource_RenderThread);
+
+		TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("TextureShare::ShareResource_RenderThread(%s)"), *GetName_RenderThread()));
 
 		switch (InResourceRequest.ResourceDesc.OperationType)
 		{
@@ -644,7 +651,8 @@ bool FTextureShareObjectProxy::ShareRenderTargetResource_RenderThread(
 
 		RHI_BREADCRUMB_EVENT_STAT(RHICmdList, TextureShareObjectProxyShareRenderTargetResource, "TextureShareObjectProxyShareRenderTargetResource");
 		SCOPED_GPU_STAT(RHICmdList, TextureShareObjectProxyShareRenderTargetResource);
-		TRACE_CPUPROFILER_EVENT_SCOPE(TextureShare::ShareRenderTargetResource_RenderThread);
+
+		TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("TextureShare::ShareRenderTargetResource_RenderThread(%s)"), *GetName_RenderThread()));
 
 		switch (InResourceRequest.ResourceDesc.OperationType)
 		{

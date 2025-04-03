@@ -21,7 +21,7 @@ using namespace UE::TextureShareCore;
 //////////////////////////////////////////////////////////////////////////////////////////////
 bool FTextureShareCoreObject::TryFrameProcessesConnection(FTextureShareCoreInterprocessMemory& InterprocessMemory, FTextureShareCoreInterprocessObject& LocalObject)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(TextureShareCore::Connect);
+	TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("TextureShareCore::TryFrameProcessesConnection(%s)"), *GetName()));
 
 	// Mark last acces time for current process (this value used by other processes to detect die)
 	LocalObject.Sync.UpdateLastAccessTime();
