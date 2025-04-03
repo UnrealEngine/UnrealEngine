@@ -78,6 +78,7 @@ public:
 protected:
 	virtual void SetManipulatorDragState(int32 InManipulatorIndex, bool bInIsDragging);
 	virtual void SetManipulatorHoverState(int32 InManipulatorIndex, bool bInIsHovering);
+	virtual void SetManipulatorMarkedState(int32 InManipulatorIndex, bool bInIsMarked);
 	virtual void UpdateManipulatorsScale();
 	virtual const FText GetDescription() const;
 	virtual const FText GetCommandChangeDescription() const PURE_VIRTUAL(UMetaHumanCharacterEditorMeshEditingTool::GetCommandChangeDescription, return FText(););

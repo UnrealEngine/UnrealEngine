@@ -165,6 +165,9 @@ public:
 	/** Removes a single landmark for a given landmark index. The landmark index must be in the range 0-NumLandmarks() - 1 */
 	void RemoveLandmark(int32 InLandmarkIndex);
 
+	/** Selects a face vertex given the input ray */
+	int32 SelectFaceVertex(FVector3f InOrigin, FVector3f InDirection, FVector3f& OutVertex, FVector3f& OutNormal);
+
 	/** Reset the face to the archetype */
 	void Reset();
 

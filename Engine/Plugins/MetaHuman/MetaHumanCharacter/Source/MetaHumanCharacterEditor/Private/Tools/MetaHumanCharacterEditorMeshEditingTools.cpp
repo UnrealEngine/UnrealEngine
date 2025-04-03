@@ -320,6 +320,13 @@ void UMetaHumanCharacterEditorMeshEditingTool::SetManipulatorHoverState(int32 In
 	ManipulatorMaterialInstance->SetScalarParameterValue(TEXT("Hover"), bInIsHovering ? 1.0f : 0.0f);
 }
 
+void UMetaHumanCharacterEditorMeshEditingTool::SetManipulatorMarkedState(int32 InManipulatorIndex, bool bInIsDragging)
+{
+	check(ManipulatorComponents.IsValidIndex(InManipulatorIndex));
+	UMaterialInstanceDynamic* ManipulatorMaterialInstance = CastChecked<UMaterialInstanceDynamic>(ManipulatorComponents[InManipulatorIndex]->GetMaterial(0));
+	ManipulatorMaterialInstance->SetScalarParameterValue(TEXT("Marked"), bInIsDragging ? 1.0f : 0.0f);
+}
+
 void UMetaHumanCharacterEditorMeshEditingTool::UpdateManipulatorsScale()
 {
 	for (UStaticMeshComponent* Component : ManipulatorComponents)
@@ -462,6 +469,7 @@ void UMetaHumanCharacterEditorMeshBlendTool::OnTick(float InDeltaTime)
 	{
 		const bool bIsSelected = ManipulatorIndex == SelectedManipulator;
 		SetManipulatorHoverState(ManipulatorIndex, bIsSelected);
+		SetManipulatorDragState(ManipulatorIndex, false);
 	}
  
 	if (!PendingMoveDelta.IsZero() && SelectedManipulator != INDEX_NONE)

@@ -128,8 +128,8 @@ protected:
 	virtual TArray<FVector3f> GetManipulatorPositions() override;
 	virtual TArray<FVector3f> TranslateManipulator(int32 InManipulatorIndex, const FVector3f& InDelta) override;
 	virtual void Render(IToolsContextRenderAPI* InRenderAPI) override;
-	virtual void OnTick(float InDeltaTime) override;
 	virtual bool HitTest(const FRay& InRay, FHitResult& OutHit) override;
+	virtual void OnTick(float InDeltaTime) override;
 	virtual void OnBeginDrag(const FRay& InRay) override;
 	virtual void OnUpdateDrag(const FRay& InRay) override;
 	virtual void OnEndDrag(const FRay& InRay) override;
@@ -137,18 +137,16 @@ protected:
 	//~End UMetaHumanCharacterEditorMeshEditingTool interface
 
 private:
-	// Mesh built from the tool target used as the base for interactions
-	UE::Geometry::FDynamicMesh3 BaseMesh;
-
-	// Octree used to determine if a ray intersects the base mesh
-	UE::Geometry::FDynamicMeshOctree3 Octree;
-
 	// Saves the current hit if a ray intersects the base mesh
-	FHitResult CurrentHitResult;
+	int32 HitVertexID = -1;
+	FVector HitVertex;
+	FVector HitNormal;
 
 	// Flag whether Ctrl was pressed during when a dragging operation started
 	// This is used to enter the add/remove landmark mode
 	bool CtrlToggledOnBeginDrag;
+
+	TArray<FVector3f> DebugVertices;
 };
 
 UCLASS()

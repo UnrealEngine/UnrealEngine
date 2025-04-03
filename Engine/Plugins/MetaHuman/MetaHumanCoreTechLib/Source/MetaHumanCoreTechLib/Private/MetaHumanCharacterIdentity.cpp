@@ -522,6 +522,41 @@ void FMetaHumanCharacterIdentity::FState::RemoveLandmark(int32 InLandmarkIndex)
 	Impl->CachedEvaluatedState.Reset();
 }
 
+int32 FMetaHumanCharacterIdentity::FState::SelectFaceVertex(FVector3f InOrigin, FVector3f InDirection, FVector3f& OutVertex, FVector3f& OutNormal)
+{
+	check(Impl->MHCState);
+
+	Eigen::Vector3f Origin;
+	Eigen::Vector3f Direction;
+	Eigen::Vector3f Vertex;
+	Eigen::Vector3f Normal;
+	if (Impl->InputDatabaseOrient == EMetaHumanCharacterOrientation::Y_UP)
+	{
+		Origin = Eigen::Vector3f(InOrigin[0], InOrigin[2], InOrigin[1]);
+		Direction = Eigen::Vector3f(InDirection[0], InDirection[2], InDirection[1]);
+	}
+	else
+	{
+		Origin = Eigen::Vector3f(InOrigin[0], -InOrigin[1], InOrigin[2]);
+		Direction = Eigen::Vector3f(InDirection[0], -InDirection[1], InDirection[2]);
+	}
+	int32 VertexID = static_cast<int32>(Impl->MHCState->SelectFaceVertex(Origin, Direction, Vertex, Normal));
+	if (VertexID != INDEX_NONE)
+	{
+		if (Impl->InputDatabaseOrient == EMetaHumanCharacterOrientation::Y_UP)
+		{
+			OutVertex = FVector3f{ Vertex[0], Vertex[2], Vertex[1]};
+			OutNormal = FVector3f{ Normal[0], Normal[2], Normal[1] };
+		}
+		else
+		{
+			OutVertex = FVector3f{ Vertex[0], -Vertex[1], Vertex[2] };
+			OutNormal = FVector3f{ Normal[0], -Normal[1], Normal[2] };
+		}
+	}
+	return VertexID;
+}
+
 void FMetaHumanCharacterIdentity::FState::ResetNeckExclusionMask()
 {
 	check(Impl->MHCState);

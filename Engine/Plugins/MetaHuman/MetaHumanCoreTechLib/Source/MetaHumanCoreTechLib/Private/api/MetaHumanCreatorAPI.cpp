@@ -5,6 +5,7 @@
 
 #include <bodyshapeeditor/SerializationHelper.h>
 #include <carbon/Algorithm.h>
+#include <carbon/geometry/AABBTree.h>
 #include <carbon/io/JsonIO.h>
 #include <carbon/io/NpyFileFormat.h>
 #include <carbon/io/Utils.h>
@@ -16,7 +17,6 @@
 #include <nls/geometry/QuaternionAverage.h>
 #include <nrr/AssetGeneration.h>
 #include <nls/geometry/LodGeneration.h>
-#include <nls/geometry/MeshTools.h>
 #include <nls/geometry/SnapConfig.h>
 #include <nls/math/PCG.h>
 #include <nls/serialization/ObjFileFormat.h>
@@ -39,8 +39,9 @@
 
 #include <filesystem>
 #include <map>
-#include <random>
 #include <numeric>
+#include <mutex>
+#include <random>
 
 #include <dna/Reader.h>
 #include <dna/BinaryStreamReader.h>
@@ -512,11 +513,15 @@ struct MetaHumanCreatorAPI::Private
     //! archetype face mesh
     std::shared_ptr<const Mesh<float>> faceArchetypeMesh;
 
-    //! mesh tools handling the archetype face mesh
-    mutable MeshTools meshTools;
-
     //! ranges for the regions
     std::vector<std::pair<Eigen::Vector3f, Eigen::Vector3f>> regionTranslationRanges;
+
+	//! mesh search struct
+	mutable struct MeshQuery {
+		std::mutex mutex;
+		std::shared_ptr<AABBTree<float>> aabbTree;
+		Eigen::Matrix<int, 3, -1> triangles;
+	} meshQuery;
 };
 
 
@@ -675,15 +680,18 @@ void MetaHumanCreatorAPI::State::Private::UpdateVertexDeltas(const std::shared_p
         case VertexDeltaCalculationMethod::Exact:
         {
             // make sure vertex delta perfectly fits the input when evaluated
-            const int offset = mhcApi->m->patchBlendModelDataManipulator->NumJoints();
-            auto it = mhcApi->m->masks.find(BodyBlendMaskName);
-            if (it != mhcApi->m->masks.end())
-            {
-                for (const auto& [vID, alpha] : it->second.NonzeroVerticesAndWeights())
-                {
-                    vertexDeltas.col(offset + vID) -= alpha * bodyDeltas->col(vID) / combinedScale;
-                }
-            }
+			if (bodyDeltas)
+			{
+				const int offset = mhcApi->m->patchBlendModelDataManipulator->NumJoints();
+				auto it = mhcApi->m->masks.find(BodyBlendMaskName);
+				if (it != mhcApi->m->masks.end())
+				{
+					for (const auto& [vID, alpha] : it->second.NonzeroVerticesAndWeights())
+					{
+						vertexDeltas.col(offset + vID) -= alpha * bodyDeltas->col(vID) / combinedScale;
+					}
+				}
+			}
         }
         break;
     }
@@ -1785,6 +1793,46 @@ bool TITAN_API MetaHumanCreatorAPI::UpdateFaceSkinWeightsFromBody(const std::vec
     }
 }
 
+int MetaHumanCreatorAPI::SelectVertex(const Eigen::Matrix<float, 3, -1>& Vertices, const Eigen::Vector3f& Origin, const Eigen::Vector3f& Direction) const
+{
+	std::lock_guard<std::mutex> lock(m->meshQuery.mutex);
+
+	if (!m->meshQuery.aabbTree.get())
+	{
+		int totalTriangles = 0;
+		for (int meshIndex : m->modelMeshIds)
+		{
+			totalTriangles += m->archetypeTriangulatedMeshes[meshIndex].NumTriangles();
+		}
+		m->meshQuery.triangles.resize(3, totalTriangles);
+		int triOffset = 0;
+		for (int meshIndex : m->modelMeshIds)
+		{
+			const int numTriangles = m->archetypeTriangulatedMeshes[meshIndex].NumTriangles();
+			auto range = m->patchBlendModelDataManipulator->GetRangeForMeshIndex(meshIndex);
+			m->meshQuery.triangles(Eigen::all, Eigen::seqN(triOffset, numTriangles)) = m->archetypeTriangulatedMeshes[meshIndex].Triangles().array() + range.first;
+			triOffset += numTriangles;
+		}
+		m->meshQuery.aabbTree = std::make_shared<AABBTree<float>>(Vertices.transpose(), m->meshQuery.triangles.transpose());
+	}
+	else
+	{
+		m->meshQuery.aabbTree->Update((const float*)Vertices.data(), m->threadPool.get());
+	}
+	auto [tID, bc, dist] = m->meshQuery.aabbTree->intersectRay(Origin.transpose(), Direction.transpose());
+	if (tID >= 0)
+	{
+		int bestK = 0;
+		Eigen::Vector3f dirNormalized = Direction.normalized();
+		Eigen::Matrix3f triangleVertices = Vertices(Eigen::all, m->meshQuery.triangles.col(tID).transpose());
+		Eigen::Vector3f intersection = triangleVertices * bc.transpose();
+		Eigen::RowVector3f distPerVertex = (triangleVertices.colwise() - intersection).colwise().norm();
+		distPerVertex.minCoeff(&bestK);
+		return m->meshQuery.triangles.col(tID)[bestK];
+	}
+	return -1;
+}
+
 bool MetaHumanCreatorAPI::StateToDna(const State& State, dna::Writer* InOutDnaWriter) const
 {
     try
@@ -2047,7 +2095,7 @@ bool MetaHumanCreatorAPI::State::FitToTarget(const std::map<int, Eigen::Ref<cons
         if (options.alignmentOptions == AlignmentOptions::None)
         {
             // assumes input mesh is in metric scale at the right position relative to the current body
-            if (m->bodyJointPositions)
+            if (m->bodyJointPositions && m->mhcApi->m->faceToBodySkinning)
             {
                 // get delta of common face/body joints (head, neck_01, neck_02) between input body joints and the face archetype joints
                 auto archetypeFaceJoints = m->mhcApi->m->patchBlendModel->BaseVertices().leftCols(numFaceJoints);
@@ -2189,7 +2237,7 @@ bool MetaHumanCreatorAPI::State::FitToTarget(const std::map<int, Eigen::Ref<cons
         if (result)
         {
             // record scale and translation of the target
-            if (m->mhcApi->m->faceToBodySkinning->MainFaceJointIndex() >= 0 && options.alignmentOptions != AlignmentOptions::None)
+            if (m->bodyJointPositions && m->mhcApi->m->faceToBodySkinning && m->mhcApi->m->faceToBodySkinning->MainFaceJointIndex() >= 0 && options.alignmentOptions != AlignmentOptions::None)
             {
                 auto archetypeFaceJoints = m->mhcApi->m->patchBlendModel->BaseVertices().leftCols(numFaceJoints);
                 Eigen::Matrix3Xf commonFaceJoints = m->mhcApi->m->faceToBodySkinning->ExtractCommonJointsFromFaceJoints(archetypeFaceJoints);
@@ -3272,6 +3320,41 @@ bool MetaHumanCreatorAPI::State::RemoveLandmark(int LandmarkIndex)
     {
         TITAN_HANDLE_EXCEPTION("failure to remove landmark: {}", e.what());
     }
+}
+
+int MetaHumanCreatorAPI::State::SelectFaceVertex(const Eigen::Vector3f& InOriginXYZ, const Eigen::Vector3f& InDirectionXYZ, Eigen::Vector3f& OutVertex, Eigen::Vector3f& OutNormal) const
+{
+	try
+	{
+		TITAN_RESET_ERROR;
+		int VertexID = -1;
+
+		// evaluate the current state (TODO: only evaluate the core, not all assets or LODs)
+		Eigen::Matrix<float, 3, -1> Vertices;
+		if (!m->mhcApi->Evaluate(*this, Vertices))
+		{
+			return VertexID;
+		}
+		
+		int vID= m->mhcApi->SelectVertex(Vertices, InOriginXYZ, InDirectionXYZ);
+		auto faceRange = m->mhcApi->m->patchBlendModelDataManipulator->GetRangeForMeshIndex(0);
+		
+		if (vID >= faceRange.first && vID < faceRange.second)
+		{
+			VertexID = vID - faceRange.first;
+			Eigen::Matrix<float, 3, -1> Normals(3, faceRange.second - faceRange.first);
+			// TODO: only evaluate the normal of the vertex
+			m->mhcApi->m->archetypeTriangulatedMeshes[0].CalculateVertexNormalsRef(Vertices(Eigen::all, Eigen::seq(faceRange.first, faceRange.second - 1)), Normals, VertexNormalComputationType::AreaWeighted, /*stableNormalize=*/false, m->mhcApi->m->threadPool.get());
+			OutVertex = Vertices.col(vID);
+			OutNormal = Normals.col(vID - faceRange.first);
+		}
+		
+		return VertexID;
+	}
+	catch (const std::exception& e)
+	{
+		TITAN_CHECK_OR_RETURN(false, -1, "failure to select face landmark: {}", e.what());
+	}
 }
 
 bool MetaHumanCreatorAPI::State::SetBodyJointsAndBodyFaceVertices(const float* InBodyBindPoses, const float* InBodyVertices)

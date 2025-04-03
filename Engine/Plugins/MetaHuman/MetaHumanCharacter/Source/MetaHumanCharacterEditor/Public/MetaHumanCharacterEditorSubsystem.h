@@ -708,6 +708,11 @@ public:
 	[[nodiscard]] TArray<FVector3f> TranslateFaceLandmark(TNotNull<const UMetaHumanCharacter*> InCharacter, TSharedRef<const FMetaHumanCharacterIdentity::FState> InState, int32 InLandmarkIndex, const FVector3f& InDelta, bool bInTranslateSymmetrically);
 
 	/**
+	 * Selects a vertex on the face by intersecting the ray with the current face mesh.
+	 */
+	int32 SelectFaceVertex(TNotNull<const UMetaHumanCharacter*> InCharacter, const FRay& InRay, FVector& OutHitVertex, FVector& OutHitNormal);
+
+	/**
 	 * Adds additional custom landmark manipulator on a given mesh surface point.
 	 */
 	void AddFaceLandmark(TNotNull<const UMetaHumanCharacter*> InCharacter, int32 InMeshVertexIndex);

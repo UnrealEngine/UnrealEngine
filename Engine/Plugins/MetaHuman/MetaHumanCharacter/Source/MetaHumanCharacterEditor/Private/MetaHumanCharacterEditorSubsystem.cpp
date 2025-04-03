@@ -1272,6 +1272,23 @@ TArray<FVector3f> UMetaHumanCharacterEditorSubsystem::TranslateFaceLandmark(
 	return CharacterData->FaceState->EvaluateLandmarks(FaceVerticesAndVertexNormals.Vertices);
 }
 
+int32 UMetaHumanCharacterEditorSubsystem::SelectFaceVertex(TNotNull<const UMetaHumanCharacter*> InCharacter, const FRay& InRay, FVector& OutHitVertex, FVector& OutHitNormal)
+{
+	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
+
+	FVector3f HitVertex;
+	FVector3f HitNormal;
+	FVector3f RayOrigin{ (float)InRay.Origin.X, (float)InRay.Origin.Y, (float)InRay.Origin.Z };
+	FVector3f RayDirection{ (float)InRay.Direction.X, (float)InRay.Direction.Y, (float)InRay.Direction.Z };
+	int32 HitVertexID = CharacterData->FaceState->SelectFaceVertex(RayOrigin, RayDirection, HitVertex, HitNormal);
+	if (HitVertexID != INDEX_NONE)
+	{
+		OutHitVertex = FVector{ HitVertex.X, HitVertex.Y, HitVertex.Z };
+		OutHitNormal = FVector{ HitNormal.X, HitNormal.Y, HitNormal.Z };
+	}
+	return HitVertexID;
+}
+
 void UMetaHumanCharacterEditorSubsystem::AddFaceLandmark(TNotNull<const UMetaHumanCharacter*> InCharacter, int32 InMeshVertexIndex)
 {
 	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];

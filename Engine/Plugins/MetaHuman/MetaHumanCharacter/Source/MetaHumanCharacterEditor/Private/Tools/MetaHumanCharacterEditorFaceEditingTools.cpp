@@ -8,6 +8,7 @@
 #include "MetaHumanCharacterEditorSettings.h"
 #include "MetaHumanCharacterEditorLog.h"
 #include "MetaHumanCharacter.h"
+#include "MetaHumanRigEvaluatedState.h"
 #include "TargetInterfaces/PrimitiveComponentBackedTarget.h"
 #include "DynamicMesh/MeshNormals.h"
 #include "ToolTargetManager.h"
@@ -27,6 +28,14 @@
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterEditor"
 
 extern UNREALED_API UEditorEngine* GEditor;
+
+static TAutoConsoleVariable<bool> CVarMHCharacterShowSculptingVertices
+{
+	TEXT("mh.Character.ShowSculptingVertices"),
+	false,
+	TEXT("Set to true to show the face vertices during sculpting."),
+	ECVF_Default
+};
 
 /**
  * Face Tool Command change for undo/redo transactions.
@@ -321,112 +330,81 @@ void UMetaHumanCharacterEditorFaceSculptTool::Render(IToolsContextRenderAPI* InR
 	if (FPrimitiveDrawInterface* PDI = InRenderAPI->GetPrimitiveDrawInterface())
 	{
 		// See if there is a better way to check if FHitResult is valid
-		if (CurrentHitResult.MyItem != IndexConstants::InvalidID)
+		if (HitVertexID != INDEX_NONE)
 		{
 			// TODO: Extent this to allow the user to set these properties using UInteractiveToolPropertySet's
-			const FVector StartPoint = CurrentHitResult.ImpactPoint;
-			const FVector EndPoint = StartPoint + CurrentHitResult.Normal * 5.0f;
+			const FVector StartPoint = HitVertex;
+			const FVector EndPoint = HitVertex + HitNormal * 5.0;
 			const uint8 DepthPriorityGroup = 0;
 			const float DepthBias = 0.0f;
 			const float Thickness = 0.0f;
 			const bool bScreenSpace = false;
 			PDI->DrawLine(StartPoint,
-						  EndPoint,
-						  FLinearColor::Red,
-						  DepthPriorityGroup,
-						  Thickness,
-						  DepthBias,
-						  bScreenSpace);
+				EndPoint,
+				FLinearColor::Red,
+				DepthPriorityGroup,
+				Thickness,
+				DepthBias,
+				bScreenSpace);
+		}
+
+		for (int32 k = 0; k < DebugVertices.Num(); ++k)
+		{
+			FVector pt(DebugVertices[k].X, DebugVertices[k].Y, DebugVertices[k].Z);
+			PDI->DrawPoint(pt, FLinearColor::Red, 1.0f, 0);
 		}
 	}
 }
 
 void UMetaHumanCharacterEditorFaceSculptTool::OnTick(float InDeltaTime)
 {
-	if (!GetCtrlToggle())
-	{
-		CtrlToggledOnBeginDrag = false;
-		BaseMesh.Clear();
-		Super::OnTick(InDeltaTime);
-		return;
-	}
-
-	// Update the manipulators hover state to red because it is potentially being deleted.
-	for (int32 ManipulatorIndex = 0; ManipulatorIndex < ManipulatorComponents.Num(); ++ManipulatorIndex)
-	{
-		const bool bIsSelected = ManipulatorIndex == SelectedManipulator;
-		// TODO: We are setting drag state on hover because the red color indicates deletion.
-		// Some other UI indication for removing landmark would be suitable here.
-		SetManipulatorDragState(ManipulatorIndex, bIsSelected);
-	}
-}
-
-bool UMetaHumanCharacterEditorFaceSculptTool::HitTest(const FRay& InRay, FHitResult& OutHit)
-{
-	CurrentHitResult.Reset();
-
-	if (Super::HitTest(InRay, OutHit))
-	{
-		return true;
-	}
-
-	// if not hold Ctrl there is no need to check for collisions against the mesh
 	if (GetCtrlToggle())
 	{
 		// Superclass detects if the manipulator is being hit, and updates the SelectedManipulator index.
 		if (SelectedManipulator == IndexConstants::InvalidID)
 		{
-			if (BaseMesh.VertexCount() == 0)
-			{
-				const double CurrentTime = FPlatformTime::Seconds();
-				// initialize from LOD-0 MeshDescription
-				FGetMeshParameters GetMeshParams;
-				GetMeshParams.bWantMeshTangents = true;
-				BaseMesh = UE::ToolTarget::GetDynamicMeshCopy(Target, GetMeshParams);
+			HitVertexID = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>()->SelectFaceVertex(MetaHumanCharacter, LastWorldRay, HitVertex, HitNormal);			
+		}
 
-				// Initialize the octree used for collision detection
-				const bool bParallel = true;
-				UE::Geometry::FAxisAlignedBox3d Bounds = BaseMesh.GetBounds(bParallel);
-				Octree.RootDimension = Bounds.MaxDim() / 2.0;
-				Octree.SetMaxTreeDepth(8);
-				Octree.Initialize(&BaseMesh);
-			}
-
-			const int32 HitTriangleId = Octree.FindNearestHitObject(InRay);
-			if (HitTriangleId != IndexConstants::InvalidID)
-			{
-				UE::Geometry::FTriangle3d Triangle;
-				BaseMesh.GetTriVertices(HitTriangleId, Triangle.V[0], Triangle.V[1], Triangle.V[2]);
-				UE::Geometry::FIntrRay3Triangle3d Query(InRay, Triangle);
-				Query.Find();
-
-				// Find vertex nearest to the impact point.
-				const FVector3d ImpactPoint(CurrentHitResult.ImpactPoint);
-
-				const UE::Geometry::FIndex3i& TriangleIndices = BaseMesh.GetTriangleRef(HitTriangleId);
-
-				const int32 ClosestTriangleIndex = FMathd::Min3Index(
-					UE::Geometry::DistanceSquared(ImpactPoint, BaseMesh.GetVertex(TriangleIndices[0])),
-					UE::Geometry::DistanceSquared(ImpactPoint, BaseMesh.GetVertex(TriangleIndices[1])),
-					UE::Geometry::DistanceSquared(ImpactPoint, BaseMesh.GetVertex(TriangleIndices[2])));
-				const int32 ClosestVertexIndex = TriangleIndices[ClosestTriangleIndex];
-
-				const FVector ClosestVertexPosition = BaseMesh.GetVertex(ClosestVertexIndex);
-
-				OutHit.FaceIndex = HitTriangleId;
-				OutHit.Distance = FVector::Distance(InRay.Origin, ClosestVertexPosition);
-				OutHit.Normal = UE::Geometry::FMeshNormals::ComputeVertexNormal(BaseMesh, ClosestVertexIndex);
-				OutHit.ImpactPoint = ClosestVertexPosition;
-				OutHit.MyItem = ClosestVertexIndex;
-
-				CurrentHitResult = OutHit;
-
-				return true;
-			}
+		// Update the manipulators hover state to red because it is potentially being deleted.
+		for (int32 ManipulatorIndex = 0; ManipulatorIndex < ManipulatorComponents.Num(); ++ManipulatorIndex)
+		{
+			const bool bIsSelected = ManipulatorIndex == SelectedManipulator;
+			// Some other UI indication for removing landmark would be suitable here.
+			SetManipulatorMarkedState(ManipulatorIndex, bIsSelected);
 		}
 	}
+	else
+	{
+		for (int32 ManipulatorIndex = 0; ManipulatorIndex < ManipulatorComponents.Num(); ++ManipulatorIndex)
+		{
+			SetManipulatorMarkedState(ManipulatorIndex, false);
+		}
+		CtrlToggledOnBeginDrag = false;
+		HitVertexID = INDEX_NONE;
+		Super::OnTick(InDeltaTime);
+	}
 
-	return false;
+	DebugVertices.Reset();
+	if (CVarMHCharacterShowSculptingVertices.GetValueOnAnyThread())
+	{
+		UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterEditorSubsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
+		DebugVertices = MetaHumanCharacterEditorSubsystem->GetFaceState(MetaHumanCharacter)->Evaluate().Vertices;
+		for (int32 Idx = 0; Idx < DebugVertices.Num(); ++Idx)
+		{
+			DebugVertices[Idx] = FVector3f(DebugVertices[Idx].X, DebugVertices[Idx].Z, DebugVertices[Idx].Y);
+		}
+	}
+}
+
+bool UMetaHumanCharacterEditorFaceSculptTool::HitTest(const FRay& InRay, FHitResult& OutHit)
+{
+	if (Super::HitTest(InRay, OutHit))
+	{
+		HitVertexID = INDEX_NONE;
+		return true;
+	}
+	return (HitVertexID != INDEX_NONE);
 }
 
 void UMetaHumanCharacterEditorFaceSculptTool::OnBeginDrag(const FRay& InRay)
@@ -472,9 +450,9 @@ void UMetaHumanCharacterEditorFaceSculptTool::OnEndDrag(const FRay& InRay)
 				RecreateManipulators(ManipulatorPositions);
 			}
 		}
-		else if (CurrentHitResult.MyItem != IndexConstants::InvalidID && CurrentHitResult.FaceIndex != IndexConstants::InvalidID)
+		else if (HitVertexID != INDEX_NONE)
 		{
-			GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>()->AddFaceLandmark(MetaHumanCharacter, CurrentHitResult.MyItem);
+			GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>()->AddFaceLandmark(MetaHumanCharacter, HitVertexID);
 
 			// Get the current number of landmarks since CreateManipulator changes the array
 			const int32 NumLandmarks = ManipulatorComponents.Num();
@@ -496,7 +474,7 @@ void UMetaHumanCharacterEditorFaceSculptTool::OnEndDrag(const FRay& InRay)
 void UMetaHumanCharacterEditorFaceSculptTool::OnCancelDrag()
 {
 	SelectedManipulator = INDEX_NONE;
-	CurrentHitResult.Reset();
+	HitVertexID = INDEX_NONE;
 }
 
 const FText UMetaHumanCharacterEditorFaceSculptTool::GetDescription() const

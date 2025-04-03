@@ -118,6 +118,9 @@ public:
     //! weights should be provided for each lod as a pair of number of combined model vertices at that lod and triplets from a sparse joint influence matrix
     bool TITAN_API UpdateFaceSkinWeightsFromBody(const std::vector<std::pair<int, std::vector<Eigen::Triplet<float>>>>& InCombinedBodySkinWeights, const dna::Reader* InFaceDnaReader, dna::Writer* InOutDnaWriter) const;
 
+	//! Selects a vertex from @p Vertices based on the ray defined by @p Origin and @p Direction.
+	int TITAN_API SelectVertex(const Eigen::Matrix<float, 3, -1>& Vertices, const Eigen::Vector3f& Origin, const Eigen::Vector3f& Direction) const;
+
 private:
     MetaHumanCreatorAPI();
 
@@ -231,6 +234,8 @@ public:
     bool HasLandmark(int VertexIndex) const;
 
     bool RemoveLandmark(int LandmarkIndex);
+
+	int SelectFaceVertex(const Eigen::Vector3f& InOriginXYZ, const Eigen::Vector3f& InDirectionXYZ, Eigen::Vector3f& OutVertex, Eigen::Vector3f& OutNormal) const;
 
     bool Serialize(std::string& OutArchive) const;
     bool Serialize(trio::BoundedIOStream* OutputStream) const;
