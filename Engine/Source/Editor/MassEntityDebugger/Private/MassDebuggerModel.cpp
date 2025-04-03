@@ -87,7 +87,7 @@ FString FMassDebuggerEnvironment::GetDisplayName() const
 #endif // WITH_MASSENTITY_DEBUG
 	
 	const UWorld* WorldPtr = World.Get();
-	DisplayName += WorldPtr ? WorldPtr->GetPathName() : TEXT("No World");
+	DisplayName += WorldPtr ? WorldPtr->GetDebugDisplayName() : TEXT("No World");
 	return DisplayName;
 }
 
