@@ -543,7 +543,7 @@ TArray<FVector2f> SMutableMeshViewer::GetUVs() const
 {
 	TArray<FVector2f> Lines;
 
-	if (MutableMesh)
+	if (MutableMesh && !MutableMesh->VertexBuffers.IsDescriptor())
 	{
 		int32 NumFaces = MutableMesh->GetFaceCount();
 		Lines.Reserve(NumFaces*6);

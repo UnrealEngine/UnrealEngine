@@ -463,6 +463,11 @@ namespace MutableMeshPreviewUtils
 			return nullptr;
 		}
 
+		if (InMutableMesh->GetVertexCount() == 0 || InMutableMesh->GetVertexBuffers().IsDescriptor())
+		{
+			return nullptr;
+		}
+
 		TSharedPtr<const mu::FMesh> MeshCopy;
 
 		// Buffer structures checks and corrective operations
