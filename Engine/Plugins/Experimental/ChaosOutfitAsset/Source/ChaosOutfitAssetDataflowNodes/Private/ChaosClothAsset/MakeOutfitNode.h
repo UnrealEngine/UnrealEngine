@@ -47,6 +47,6 @@ private:
 	TObjectPtr<const UChaosOutfit> Outfit;
 
 	/** The cloth assets or outfits to import into a new outfit. */
-	UPROPERTY(EditAnywhere, Category = "ClothAssetToOutfit")
+	UPROPERTY(EditAnywhere, Category = "MakeOutfit")
 	TArray<FChaosClothAssetOrArrayAnyType> ClothAssets;
 };
