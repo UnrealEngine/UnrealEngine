@@ -31,6 +31,12 @@
 void StaticFailDebug (const TCHAR* Error, const ANSICHAR* File, int32 Line, void* ProgramCounter, const TCHAR* Message);
 void StaticFailDebugV(const TCHAR* Error, const ANSICHAR* File, int32 Line, void* ProgramCounter, const TCHAR* DescriptionFormat, va_list DescriptionArgs);
 
+namespace UE::Serialization::Private
+{
+template <typename CharType>
+void AppendQuotedJsonString(TStringBuilderBase<CharType>& Builder, FUtf8StringView Value);
+} // UE::Serialization::Private
+
 namespace UE::Logging::Private
 {
 
@@ -112,11 +118,42 @@ static void LogFieldValue(TStringBuilderBase<CharType>& Out, const FCbFieldView&
 		if (FCbFieldView TextField = Accessor.AsObjectView().FindViewIgnoreCase(ANSITEXTVIEW("$text")))
 		{
 			Out.Append(TextField.AsString());
-			break;
 		}
-		[[fallthrough]];
+		else
+		{
+			Out.AppendChar('{');
+			bool bNeedsComma = false;
+			for (FCbFieldView It : Field)
+			{
+				if (bNeedsComma)
+				{
+					Out.AppendChar(',').AppendChar(' ');
+				}
+				bNeedsComma = true;
+				Serialization::Private::AppendQuotedJsonString(Out, It.GetName());
+				Out.AppendChar(':').AppendChar(' ');
+				LogFieldValue(Out, It);
+			}
+			Out.AppendChar('}');
+		}
+		break;
 	case ECbFieldType::Array:
 	case ECbFieldType::UniformArray:
+		{
+			Out.AppendChar('[');
+			bool bNeedsComma = false;
+			for (FCbFieldView It : Field)
+			{
+				if (bNeedsComma)
+				{
+					Out.AppendChar(',').AppendChar(' ');
+				}
+				bNeedsComma = true;
+				LogFieldValue(Out, It);
+			}
+			Out.AppendChar(']');
+		}
+		break;
 	case ECbFieldType::Binary:
 		CompactBinaryToCompactJson(Field.RemoveName(), Out);
 		break;
@@ -665,6 +702,47 @@ void FLogRecord::FormatMessageTo(FUtf8StringBuilderBase& Out) const
 void FLogRecord::FormatMessageTo(FWideStringBuilderBase& Out) const
 {
 	FormatRecordMessageTo(Out, *this);
+}
+
+void FLogRecord::ConvertToCommonLog(FUtf8StringBuilderBase& OutFormat, FCbWriter& OutFields) const
+{
+	using namespace Logging::Private;
+
+	for (FCbField& Field : Fields)
+	{
+		OutFields.SetName(Field.GetName());
+		if (FCbArray Array = Field.AsArray(); !Field.HasError())
+		{
+			OutFields.BeginObject();
+			OutFields.AddArray(ANSITEXTVIEW("$value"), Array);
+			TUtf8StringBuilder<256> Text;
+			LogFieldValue(Text, Field);
+			OutFields.AddString(ANSITEXTVIEW("$text"), Text);
+			OutFields.EndObject();
+		}
+		else if (FCbObject Object = Field.AsObject(); !Field.HasError() && !Object.FindView(ANSITEXTVIEW("$text")))
+		{
+			OutFields.BeginObject();
+			for (FCbField& Child : Object)
+			{
+				OutFields.AddField(Child.GetName(), Child);
+			}
+			TUtf8StringBuilder<256> Text;
+			LogFieldValue(Text, Field);
+			OutFields.AddString(ANSITEXTVIEW("$text"), Text);
+			OutFields.EndObject();
+		}
+		else
+		{
+			OutFields.AddField(Field);
+		}
+	}
+
+	// TODO: Process localized format strings to remove argument modifiers and convert escaped braces.
+	if (LIKELY(Format))
+	{
+		OutFormat.Append(Format);
+	}
 }
 
 } // UE

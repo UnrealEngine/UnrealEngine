@@ -225,6 +225,21 @@ public:
 	UE_API void FormatMessageTo(FUtf8StringBuilderBase& Out) const;
 	UE_API void FormatMessageTo(FWideStringBuilderBase& Out) const;
 
+	/**
+	 * Converts this record into a common format string and compatible fields.
+	 *
+	 * The common format string uses '{{' as a literal '{' and uses as a literal '}}'.
+	 * The common format string contains no format specifiers or format argument modifiers.
+	 * The common format string uses field names matching [A-Za-z0-9_]+.
+	 *
+	 * When a compatible field is an object, it will have a string field named $text containing the formatted value.
+	 * A compatible field will never be an array.
+	 *
+	 * @param OutFormat   Appended with a transformed version of the format from Template.
+	 * @param OutFields   Must be within an object scope. Appended with a compatible version of Fields.
+	 */
+	UE_API void ConvertToCommonLog(FUtf8StringBuilderBase& OutFormat, FCbWriter& OutFields) const;
+
 private:
 	const TCHAR* Format = nullptr;
 	const ANSICHAR* File = nullptr;
