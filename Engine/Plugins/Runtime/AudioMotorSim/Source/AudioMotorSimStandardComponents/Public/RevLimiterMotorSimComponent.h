@@ -16,7 +16,7 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RevLimiter")
 	float LimitTime = 0.f;
-	
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RevLimiter")
 	float DecelScale = 0.f;
 	
@@ -28,6 +28,12 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RevLimiter")
 	float LimiterMaxRpm = 0.f;
+	
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RevLimiter")
+	bool bRevLimitOnClutchEngaged = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RevLimiter")
+	float RecoverRPM = 0.f;
 
 	UPROPERTY(BlueprintAssignable)
 	FOnRevLimiterHit OnRevLimiterHit;
@@ -36,6 +42,8 @@ public:
 	FOnRevLimiterStateChanged OnRevLimiterStateChanged;
 
 private:
+	void RevLimitToTarget(FAudioMotorSimInputContext& Input, FAudioMotorSimRuntimeContext& RuntimeInfo);
+	
 	// Time remaining where the limiter is forcing throttle down
 	float TimeRemaining = 0.f;
 	float TimeInAir = 0.f;

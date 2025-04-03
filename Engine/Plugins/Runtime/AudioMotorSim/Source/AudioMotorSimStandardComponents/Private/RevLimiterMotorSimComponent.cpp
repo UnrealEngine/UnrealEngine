@@ -5,8 +5,35 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RevLimiterMotorSimComponent)
 
+void URevLimiterMotorSimComponent::RevLimitToTarget(FAudioMotorSimInputContext& Input, FAudioMotorSimRuntimeContext& RuntimeInfo)
+{
+	if (RuntimeInfo.Rpm >= LimiterMaxRpm && !bActive)
+	{
+		bActive = true;
+		TimeRemaining = LimitTime;
+		OnRevLimiterHit.Broadcast();
+		OnRevLimiterStateChanged.Broadcast(bActive);
+	}
+
+	if(RuntimeInfo.Rpm <= RecoverRPM && bActive)
+	{
+		bActive = false;
+		OnRevLimiterStateChanged.Broadcast(bActive);
+
+	}
+		
+	Input.Throttle = bActive ? 0.0f : Input.Throttle;
+}
+
 void URevLimiterMotorSimComponent::Update(FAudioMotorSimInputContext& Input, FAudioMotorSimRuntimeContext& RuntimeInfo)
 {
+	
+	if(bRevLimitOnClutchEngaged && Input.bClutchEngaged)
+	{
+		RevLimitToTarget(Input, RuntimeInfo);
+		return;
+	}
+	
 	if (Input.bDriving && Input.bGrounded && Input.SideSpeed < SideSpeedThreshold)
 	{
 		TimeRemaining = 0.f;
