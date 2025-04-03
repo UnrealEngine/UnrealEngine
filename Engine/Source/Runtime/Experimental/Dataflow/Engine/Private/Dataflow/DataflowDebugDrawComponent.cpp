@@ -3,6 +3,8 @@
 #include "Dataflow/DataflowDebugDrawComponent.h"
 #include "MeshElementCollector.h"
 #include "PrimitiveDrawInterface.h"
+#include "Dataflow/DataflowDebugDraw.h"
+#include "Dataflow/DataflowDebugDrawObject.h"
 
 FDebugRenderSceneProxy* UDataflowDebugDrawComponent::CreateDebugSceneProxy()
 {
@@ -81,6 +83,13 @@ FBoxSphereBounds UDataflowDebugDrawComponent::CalcBounds(const FTransform& Local
 		{
 			BoundsBuilder += Point.Position;
 		}
+		for (const TRefCountPtr<IDataflowDebugDrawObject>& Object : DebugSceneProxy->Objects)
+		{
+			if(Object.IsValid() && Object->IsA(FDataflowDebugDrawBaseObject::StaticType()))
+			{
+				BoundsBuilder += static_cast<FDataflowDebugDrawBaseObject*>(Object.GetReference())->ComputeBoundingBox();
+			}
+		}
 	}
 
 	FBoxSphereBounds ReturnBounds(BoundsBuilder);
@@ -111,6 +120,7 @@ void FDataflowDebugRenderSceneProxy::ClearAll()
 	Capsules.Reset();
 	CoordinateSystems.Reset();
 	Points.Reset();
+	Objects.Reset();
 }
 
 
@@ -134,15 +144,29 @@ void FDataflowDebugRenderSceneProxy::AddPoint(const FDebugPoint& Point)
 	Points.Add(Point);
 }
 
+void FDataflowDebugRenderSceneProxy::AddObject(const TRefCountPtr<IDataflowDebugDrawObject>& Object)
+{
+	Objects.Add(Object);
+}
+
 void FDataflowDebugRenderSceneProxy::GetDynamicMeshElementsForView(const FSceneView* View, const int32 ViewIndex, const FSceneViewFamily& ViewFamily, const uint32 VisibilityMap, FMeshElementCollector& Collector, FMaterialCache& DefaultMaterialCache, FMaterialCache& SolidMeshMaterialCache) const
 {
 	FDebugRenderSceneProxy::GetDynamicMeshElementsForView(View, ViewIndex, ViewFamily, VisibilityMap, Collector, DefaultMaterialCache, SolidMeshMaterialCache);
 
 	FPrimitiveDrawInterface* PDI = Collector.GetPDI(ViewIndex);
 
-	// Draw Lines
+	// Draw Points
 	for (const FDebugPoint& Point : Points)
 	{
 		PDI->DrawPoint(Point.Position, Point.Color, Point.Size, SDPG_World);
+	}
+
+	// Draw Objects
+	for (const TRefCountPtr<IDataflowDebugDrawObject>& Object : Objects)
+	{
+		if(Object.IsValid() && Object->IsA(FDataflowDebugDrawBaseObject::StaticType()))
+		{
+			static_cast<FDataflowDebugDrawBaseObject*>(Object.GetReference())->DrawDataflowElements(PDI);
+		}
 	}
 }

@@ -5,8 +5,8 @@
 #include "DynamicMesh/DynamicMesh3.h"
 #include "DynamicMeshBuilder.h"
 
-FDataflowDebugDraw::FDataflowDebugDraw(FDataflowDebugRenderSceneProxy* DebugRenderSceneProxy) :
-	DebugRenderSceneProxy(DebugRenderSceneProxy)
+FDataflowDebugDraw::FDataflowDebugDraw(FDataflowDebugRenderSceneProxy* InDebugRenderSceneProxy, IDataflowDebugDrawInterface::FDataflowElementsType& InDataflowElements) :
+	DebugRenderSceneProxy(InDebugRenderSceneProxy), DataflowElements(InDataflowElements)
 {
 	DebugRenderSceneProxy->DrawAlpha = 1;		// uint Alpha values below this are not rendered (default is 100 but we want to allow more translucency)
 	DebugRenderSceneProxy->ClearAll();
@@ -112,6 +112,11 @@ void FDataflowDebugDraw::ResetAllState()
 void FDataflowDebugDraw::ReservePoints(int32 NumAdditionalPoints)
 {
 	DebugRenderSceneProxy->ReservePoints(NumAdditionalPoints);
+}
+
+void FDataflowDebugDraw::DrawObject(const TRefCountPtr<IDataflowDebugDrawObject>& Object)
+{
+	DebugRenderSceneProxy->AddObject(Object);
 }
 
 void FDataflowDebugDraw::DrawPoint(const FVector& Position)

@@ -13,11 +13,13 @@
 
 #include "DataflowDebugDraw.generated.h"
 
+struct FDataflowBaseElement;
+
 class FDataflowDebugDraw : public IDataflowDebugDrawInterface
 {
 public:
 
-	DATAFLOWENGINE_API FDataflowDebugDraw(class FDataflowDebugRenderSceneProxy* DebugRenderSceneProxy);
+	DATAFLOWENGINE_API FDataflowDebugDraw(class FDataflowDebugRenderSceneProxy* DebugRenderSceneProxy, IDataflowDebugDrawInterface::FDataflowElementsType& DataflowElements);
 
 	virtual ~FDataflowDebugDraw() = default;
 
@@ -34,6 +36,7 @@ private:
 	virtual void ResetAllState() override;
 
 	virtual void ReservePoints(int32 NumAdditionalPoints) override;
+	virtual void DrawObject(const TRefCountPtr<IDataflowDebugDrawObject>& Object) override;
 	virtual void DrawPoint(const FVector& Position) override;
 	virtual void DrawLine(const FVector& Start, const FVector& End) const override;
 	virtual void DrawMesh(const IDebugDrawMesh& Mesh) const override;
@@ -45,7 +48,17 @@ private:
 	virtual void DrawOverlayText(const FString& InString) override;
 	virtual FString GetOverlayText() const override;
 
+	/** Dataflow elements non const accessor */
+	virtual IDataflowDebugDrawInterface::FDataflowElementsType& ModifyDataflowElements() { return DataflowElements; }
+
+	/** Dataflow elements const accessor */
+	virtual const IDataflowDebugDrawInterface::FDataflowElementsType& GetDataflowElements() const { return DataflowElements; }
+
+	/** Scene proxy coming from the dataflow debug draw component */
 	class FDataflowDebugRenderSceneProxy* DebugRenderSceneProxy = nullptr;
+
+	/** List of dataflow elements to filled by the debug draw */ 
+	IDataflowDebugDrawInterface::FDataflowElementsType& DataflowElements;
 
 	FLinearColor Color = FLinearColor::White;
 	double LineWidth = 1.0;

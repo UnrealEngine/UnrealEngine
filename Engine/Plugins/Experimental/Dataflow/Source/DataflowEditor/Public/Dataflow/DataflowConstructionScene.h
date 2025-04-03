@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Dataflow/DataflowContent.h"
 #include "Dataflow/DataflowEditorPreviewSceneBase.h"
 #include "Dataflow/DataflowNodeParameters.h"
 

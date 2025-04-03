@@ -11,7 +11,7 @@ namespace UE::Dataflow
 {
 	/** Simulation context that will be used by all the simulation nodes*/
 	template<typename Base = UE::Dataflow::FContextSingle>
-	class DATAFLOWSIMULATION_API TSimulationContext : public UE::Dataflow::TEngineContext<Base>
+	class TSimulationContext : public UE::Dataflow::TEngineContext<Base>
 	{
 	public:
 		DATAFLOW_CONTEXT_INTERNAL(UE::Dataflow::TEngineContext<Base>, TSimulationContext);
@@ -36,25 +36,25 @@ namespace UE::Dataflow
 		void GetTypedProxies(TArray<ProxyType*>& FilteredProxies) const;
 
 		/** Filter the physics solvers matching the groups */
-		void GetSimulationProxies(const FString& ProxyType, const TArray<FString>& SimulationGroups, TArray<FDataflowSimulationProxy*>& FilteredProxies) const;
+		DATAFLOWSIMULATION_API void GetSimulationProxies(const FString& ProxyType, const TArray<FString>& SimulationGroups, TArray<FDataflowSimulationProxy*>& FilteredProxies) const;
 
 		/** Add simulation proxy to the context */
-		void AddSimulationProxy(const FString& ProxyType, FDataflowSimulationProxy* SimulationProxy);
+		DATAFLOWSIMULATION_API void AddSimulationProxy(const FString& ProxyType, FDataflowSimulationProxy* SimulationProxy);
 		
 		/** Remove simulation proxy from the context */
-    	void RemoveSimulationProxy(const FString& ProxyType, const FDataflowSimulationProxy* SimulationProxy);
+    	DATAFLOWSIMULATION_API void RemoveSimulationProxy(const FString& ProxyType, const FDataflowSimulationProxy* SimulationProxy);
 
 		/** Reset all the simulation proxies */
-		void ResetSimulationProxies();
+		DATAFLOWSIMULATION_API void ResetSimulationProxies();
 		
 		/** Return the number of physics solvers */
-		int32 NumSimulationProxies(const FString& ProxyType) const;
+		DATAFLOWSIMULATION_API int32 NumSimulationProxies(const FString& ProxyType) const;
 
 		/** Register all the proxy groups used in the proxy */
-		void RegisterProxyGroups();
+		DATAFLOWSIMULATION_API void RegisterProxyGroups();
 
 		/** Build group bits based on the string array */
-		void BuildGroupBits(const TArray<FString>& SimulationGroups, TBitArray<>& GroupBits) const;
+		DATAFLOWSIMULATION_API void BuildGroupBits(const TArray<FString>& SimulationGroups, TBitArray<>& GroupBits) const;
 
 		/** Push another level of iteration indices */
 		void PushIterationIndex()

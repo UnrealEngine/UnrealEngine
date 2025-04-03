@@ -12,6 +12,7 @@
 #include "Dataflow/DataflowCollectionSpreadSheet.h"
 #include "Dataflow/DataflowConstructionViewport.h"
 #include "Dataflow/DataflowSimulationViewport.h"
+#include "Dataflow/DataflowContent.h"
 
 class FDocumentTracker;
 class FEditorViewportTabContent;
@@ -29,6 +30,7 @@ class FDataflowSimulationViewportClient;
 class UDataflowBaseContent;
 class FDataflowSimulationScene;
 class FDataflowSkeletonView;
+class FDataflowOutlinerView;
 class UDataflowEditor;
 class SDataflowMembersWidget;
 class FDataflowSimulationSceneProfileIndexStorage;
@@ -119,7 +121,8 @@ protected:
 	void OnNodeDeleted(const TSet<UObject*>& NewSelection);
 	void OnNodeSingleClicked(UObject* ClickedNode) const;
 	void OnAssetPropertyValueChanged(const FPropertyChangedEvent& PropertyChangedEvent);
-	void OnConstructionViewSelectionChanged(const TArray<UPrimitiveComponent*>& SelectedComponents);
+	void OnConstructionViewSelectionChanged(const TArray<UPrimitiveComponent*>& SelectedComponents, const TArray<FDataflowBaseElement*>& SelectedElements);
+	void OnSimulationViewSelectionChanged(const TArray<UPrimitiveComponent*>& SelectedComponents, const TArray<FDataflowBaseElement*>& SelectedElements);
 	// Callback to remove the closed one from the listener views
 	void OnTabClosed(TSharedRef<SDockTab> Tab);
 
@@ -144,6 +147,7 @@ private:
 	TSharedRef<SDockTab> SpawnTab_SubGraphTab(const FSpawnTabArgs& Args);
 	TSharedRef<SDockTab> SpawnTab_NodeDetails(const FSpawnTabArgs& Args);
 	TSharedRef<SDockTab> SpawnTab_SkeletonView(const FSpawnTabArgs& Args);
+	TSharedRef<SDockTab> SpawnTab_OutlinerView(const FSpawnTabArgs& Args);
 	TSharedRef<SDockTab> SpawnTab_SelectionView(const FSpawnTabArgs& Args);
 	TSharedRef<SDockTab> SpawnTab_CollectionSpreadSheet(const FSpawnTabArgs& Args);
 	TSharedRef<SDockTab> SpawnTab_AssetDetails(const FSpawnTabArgs& Args);
@@ -182,6 +186,7 @@ private:
 	static const FName SubGraphCanvasTabId;
 	static const FName NodeDetailsTabId;
 	static const FName SkeletonViewTabId;
+	static const FName OutlinerViewTabId;
 	static const FName SelectionViewTabId_1;
 	static const FName SelectionViewTabId_2;
 	static const FName SelectionViewTabId_3;
@@ -204,6 +209,7 @@ private:
 	TSharedPtr<SDataflowMembersWidget> MembersWidget;
 	TSharedPtr<UE::Dataflow::FDataflowNodeDetailExtensionHandler> NodeDetailsExtensionHandler;
 	TSharedPtr<FDataflowSkeletonView> SkeletonEditorView;
+	TSharedPtr<FDataflowOutlinerView> DataflowOutlinerView;
 	TSharedPtr<IDetailsView> AssetDetailsEditor;
 	TSharedPtr<FDataflowSelectionView> DataflowSelectionView_1;
 	TSharedPtr<FDataflowSelectionView> DataflowSelectionView_2;
@@ -248,9 +254,6 @@ private:
 	void RegisterContextHandlers();
 	void UnregisterContextHandlers();
 
-	/** Create a concrete DebugDrawInterface object */
-	TUniquePtr<IDataflowDebugDrawInterface> CreateDebugDrawObject();
-
 	/** Update the debug draw based on a change of currently selected or pinned nodes */
 	void UpdateDebugDraw();
 
@@ -267,6 +270,7 @@ private:
     FDelegateHandle OnFinishedChangingPropertiesDelegateHandle;
 	FDelegateHandle OnFinishedChangingAssetPropertiesDelegateHandle;
 	FDelegateHandle OnConstructionSelectionChangedDelegateHandle;
+	FDelegateHandle OnSimulationSelectionChangedDelegateHandle;
 	FDelegateHandle OnSimulationSceneChangedDelegateHandle;
 
 	// Delegates to communicate with Context
@@ -328,9 +332,6 @@ private:
 	FDateTime GraphEvaluationBegin;
 	FDateTime GraphEvaluationFinished;
 	bool bViewsNeedRefresh = false;
-
-	/** Persistent component used for debug drawing */
-	TObjectPtr<class UDataflowDebugDrawComponent> DebugDrawComponent;
 
 	FString DebugDrawOverlayString;
 };

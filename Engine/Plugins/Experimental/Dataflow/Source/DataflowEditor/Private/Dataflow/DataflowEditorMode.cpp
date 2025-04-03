@@ -168,7 +168,7 @@ void UDataflowEditorMode::RegisterDataflowTool(TSharedPtr<FUICommandInfo> UIComm
 					}
 
 					bool bHadSingleSelectedMesh = false;
-					if (const USelection* const SelectedComponents = GetModeManager()->GetSelectedComponents())
+					if (const USelection* const SelectedComponents = FDataflowPreviewSceneBase::GetSelectedComponents(ConstructionScene))
 					{
 						bHadSingleSelectedMesh = (SelectedComponents->Num() == 1);
 					}
@@ -182,7 +182,7 @@ void UDataflowEditorMode::RegisterDataflowTool(TSharedPtr<FUICommandInfo> UIComm
 						const TArray<UDynamicMeshComponent*> DynamicMeshComponents = ConstructionScene->GetDynamicMeshComponents();
 						if (DynamicMeshComponents.Num() == 1)
 						{
-							if (USelection* const SelectedComponents = GetModeManager()->GetSelectedComponents())
+							if (USelection* const SelectedComponents = FDataflowPreviewSceneBase::GetSelectedComponents(ConstructionScene))
 							{
 								SelectedComponents->Select(DynamicMeshComponents[0]);
 							}
@@ -252,7 +252,7 @@ void UDataflowEditorMode::AddNode(FName NewNodeType)
 bool UDataflowEditorMode::CanAddNode(FName NewNodeType) const
 {
 	const UEdGraphNode* const CurrentlySelectedNode = GetSingleSelectedNodeWithOutputType(FManagedArrayCollection::StaticType());
-	if (CurrentlySelectedNode)
+	if (CurrentlySelectedNode && GetToolManager())
 	{
 		const bool bToolActive = GetToolManager()->HasActiveTool(EToolSide::Left);
 		return !bToolActive;
@@ -476,9 +476,9 @@ void UDataflowEditorMode::CreateToolTargets(const TArray<TObjectPtr<UObject>>& A
 
 bool UDataflowEditorMode::IsComponentSelected(const UPrimitiveComponent* InComponent)
 {
-	if (const FEditorModeTools* const ModeManager = GetModeManager())
+	if (ConstructionScene && ConstructionScene->GetDataflowModeManager())
 	{
-		if (const UTypedElementSelectionSet* const TypedElementSelectionSet = ModeManager->GetEditorSelectionSet())
+		if (const UTypedElementSelectionSet* const TypedElementSelectionSet = ConstructionScene->GetDataflowModeManager()->GetEditorSelectionSet())
 		{
 			if (const FTypedElementHandle ComponentElement = UEngineElementsLibrary::AcquireEditorComponentElementHandle(InComponent))
 			{
@@ -630,7 +630,7 @@ void UDataflowEditorMode::ModeTick(float DeltaTime)
 				const TArray<UDynamicMeshComponent*> DynamicMeshComponents = ConstructionScene->GetDynamicMeshComponents();
 				if (DynamicMeshComponents.Num() == 1)
 				{
-					if (USelection* const SelectedComponents = GetModeManager()->GetSelectedComponents())
+					if (USelection* const SelectedComponents = FDataflowPreviewSceneBase::GetSelectedComponents(ConstructionScene))
 					{
 						SelectedComponents->Select(DynamicMeshComponents[0]);
 					}
@@ -737,7 +737,7 @@ void UDataflowEditorMode::SetConstructionViewMode(const FName& NewViewModeName)
 
 	if (UInteractiveTool* const ActiveTool = ToolManager->GetActiveTool(EToolSide::Left))
 	{
-		if (const USelection* const SelectedComponents = GetModeManager()->GetSelectedComponents())
+		if (const USelection* const SelectedComponents = FDataflowPreviewSceneBase::GetSelectedComponents(ConstructionScene))
 		{
 			if (SelectedComponents->Num() == 1)			// TODO: Extend this to handle multiple selected components
 			{
@@ -811,7 +811,7 @@ void UDataflowEditorMode::SetConstructionViewMode(const FName& NewViewModeName)
 			const TArray<UDynamicMeshComponent*> DynamicMeshComponents = ConstructionScene->GetDynamicMeshComponents();
 			if (DynamicMeshComponents.Num() == 1)
 			{
-				if (USelection* const SelectedComponents = GetModeManager()->GetSelectedComponents())
+				if (USelection* const SelectedComponents = FDataflowPreviewSceneBase::GetSelectedComponents(ConstructionScene))
 				{
 					SelectedComponents->Select(DynamicMeshComponents[0]);
 				}

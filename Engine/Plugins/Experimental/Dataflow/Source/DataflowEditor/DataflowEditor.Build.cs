@@ -4,8 +4,16 @@ namespace UnrealBuildTool.Rules
 {
 	public class DataflowEditor : ModuleRules
 	{
-        public DataflowEditor(ReadOnlyTargetRules Target) : base(Target)
+		public DataflowEditor(ReadOnlyTargetRules Target) : base(Target)
 		{
+
+			PrivateDependencyModuleNames.AddRange(
+				new string[]
+				{
+					"TedsOutliner",
+				}
+			);
+
 			PublicIncludePathModuleNames.AddRange(
 				new string[]
 				{
@@ -59,6 +67,7 @@ namespace UnrealBuildTool.Rules
 					"RenderCore",
 					"RHI",
 					"SceneOutliner",
+					"TedsOutliner",
 					"SharedSettingsWidgets",
 					"SkeletonEditor",
 					"Slate",
@@ -67,6 +76,7 @@ namespace UnrealBuildTool.Rules
 					"ToolMenus",
 					"ToolWidgets",
 					"TypedElementRuntime",
+					"TypedElementFramework",
 					"UnrealEd",
 					"WorkspaceMenuStructure",
 					"XmlParser",

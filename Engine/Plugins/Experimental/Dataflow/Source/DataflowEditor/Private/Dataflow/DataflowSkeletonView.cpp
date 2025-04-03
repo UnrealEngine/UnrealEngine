@@ -104,7 +104,7 @@ void FDataflowSkeletonView::UpdateViewData()
 	UpdateSkeleton();
 }
 
-void FDataflowSkeletonView::ConstructionViewSelectionChanged(const TArray<UPrimitiveComponent*>& InSelectedComponents)
+void FDataflowSkeletonView::ConstructionViewSelectionChanged(const TArray<UPrimitiveComponent*>& InSelectedComponents, const TArray<FDataflowBaseElement*>& SelectedElements)
 {
 	if (ensure(SkeletonEditor))
 	{

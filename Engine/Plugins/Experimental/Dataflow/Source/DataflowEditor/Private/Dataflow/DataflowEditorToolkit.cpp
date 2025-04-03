@@ -42,6 +42,7 @@
 #include "Dataflow/DataflowSimulationVisualization.h"
 #include "Dataflow/DataflowSchema.h"
 #include "Dataflow/DataflowSkeletonView.h"
+#include "Dataflow/DataflowOutlinerView.h"
 #include "Dataflow/DataflowSimulationViewportClient.h"
 #include "Dataflow/DataflowSubGraphNodes.h"
 #include "Dataflow/DataflowMembersWidget.h"
@@ -58,6 +59,7 @@
 #include "GraphEditorActions.h"
 #include "IDetailCustomization.h"
 #include "ISkeletonTree.h"
+#include "ISceneOutliner.h"
 #include "IStructureDetailsView.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/MessageDialog.h"
@@ -74,6 +76,7 @@
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Dataflow/DataflowOutputLog.h"
 #include "Dataflow/DataflowPath.h"
+#include "Dataflow/DataflowSimulationNodes.h"
 
 #define LOCTEXT_NAMESPACE "DataflowEditorToolkit"
 
@@ -87,19 +90,133 @@ const FName FDataflowEditorToolkit::GraphCanvasTabId(TEXT("DataflowEditor_GraphC
 const FName FDataflowEditorToolkit::SubGraphCanvasTabId(TEXT("DataflowEditor_SubGraphTab"));
 const FName FDataflowEditorToolkit::NodeDetailsTabId(TEXT("DataflowEditor_NodeDetails"));
 const FName FDataflowEditorToolkit::PreviewSceneTabId(TEXT("DataflowEditor_PreviewScene"));
+const FName FDataflowEditorToolkit::OutlinerViewTabId(TEXT("DataflowEditor_SceneOutliner"));
 const FName FDataflowEditorToolkit::SkeletonViewTabId(TEXT("DataflowEditor_SkeletonView"));
 const FName FDataflowEditorToolkit::SelectionViewTabId_1(TEXT("DataflowEditor_SelectionView_1"));
 const FName FDataflowEditorToolkit::SelectionViewTabId_2(TEXT("DataflowEditor_SelectionView_2"));
 const FName FDataflowEditorToolkit::SelectionViewTabId_3(TEXT("DataflowEditor_SelectionView_3"));
 const FName FDataflowEditorToolkit::SelectionViewTabId_4(TEXT("DataflowEditor_SelectionView_4"));
 const FName FDataflowEditorToolkit::CollectionSpreadSheetTabId_1(TEXT("DataflowEditor_CollectionSpreadSheet_1"));
-const FName FDataflowEditorToolkit::CollectionSpreadSheetTabId_2(TEXT("DataflowEditor_CollectionSpreadSheet_2"));
+const FName FDataflowEditorToolkit::CollectionSpreadSheetTabId_2(TEXT("DataflowEditor_CollectionSpreadSheet_2"))
+ ;
 const FName FDataflowEditorToolkit::CollectionSpreadSheetTabId_3(TEXT("DataflowEditor_CollectionSpreadSheet_3"));
 const FName FDataflowEditorToolkit::CollectionSpreadSheetTabId_4(TEXT("DataflowEditor_CollectionSpreadSheet_4"));
 const FName FDataflowEditorToolkit::SimulationViewportTabId(TEXT("DataflowEditor_SimulationViewport"));
 const FName FDataflowEditorToolkit::SimulationVisualizationTabId(TEXT("DataflowEditor_SimulationVisualizationTab"));
 const FName FDataflowEditorToolkit::MembersWidgetTabId(TEXT("DataflowEditor_MembersWidgetTab"));
 const FName FDataflowEditorToolkit::OutputLogTabId(TEXT("DataflowEditor_OutputLog"));
+
+namespace UE::Dataflow::Private
+{
+	/** Create a debug draw component to visualize per node informations */
+	TUniquePtr<IDataflowDebugDrawInterface> CreateDebugDrawComponent(
+		FDataflowPreviewSceneBase* DataflowScene,
+		TObjectPtr<class UDataflowDebugDrawComponent>& DebugDrawComponent)
+	{
+		if (DataflowScene && !DebugDrawComponent)
+		{
+			if (TObjectPtr<AActor> RootActor = DataflowScene->GetRootActor())
+			{
+				if (UDataflowDebugDrawComponent* Component = Cast<UDataflowDebugDrawComponent>(RootActor->FindComponentByClass<UDataflowDebugDrawComponent>()))
+				{
+					DebugDrawComponent = Cast<UDataflowDebugDrawComponent>(Component);
+				}
+				else
+				{
+					DebugDrawComponent = NewObject<UDataflowDebugDrawComponent>(RootActor, FName(LOCTEXT("DataflowDebugDrawComponent", "Dataflow Debug Draw Component").ToString(), RF_Transient));
+					DebugDrawComponent->RegisterComponentWithWorld(DataflowScene->GetWorld());
+				}
+			}
+		}
+
+		checkf(DebugDrawComponent, TEXT("Could not create or find a DebugDrawComponentComponent"));
+
+		FDataflowDebugRenderSceneProxy* SceneProxy = static_cast<FDataflowDebugRenderSceneProxy*>(DebugDrawComponent->GetSceneProxy());
+		checkf(SceneProxy, TEXT("Could not find a FDataflowDebugRenderSceneProxy on the DebugDrawComponent"));
+
+		return MakeUnique<FDataflowDebugDraw>(SceneProxy, DataflowScene->ModifySceneElements());
+	}
+
+	/** Update the debug draw component from the selected/pinned nodes matching the NodeType */
+	template<typename NodeType>
+	void UpdateDebugDrawComponent(const TObjectPtr<UDataflowBaseContent>& EditorContent,
+		const FString& RootName, FDataflowPreviewSceneBase* DataflowScene, const bool bIsConstruction, FString& DebugDrawOverlay,
+		const TSharedPtr<FEditorModeTools> EditorModeManager)
+	{
+		if(!DataflowScene || !EditorContent)
+		{
+			return;
+		}
+		DataflowScene->UnregisterSceneElements();
+		DataflowScene->ModifySceneElements().Reset();
+		
+		TObjectPtr<UDataflowDebugDrawComponent>& DebugDrawComponent = DataflowScene->ModifyDebugDrawComponent();
+		const TUniquePtr<IDataflowDebugDrawInterface> DebugDrawObject =
+				CreateDebugDrawComponent(DataflowScene, DebugDrawComponent);
+
+		TSharedPtr<FDataflowBaseElement> RootSceneElement = MakeShared<FDataflowBaseElement>(RootName, nullptr, FBox(ForceInitToZero), bIsConstruction);
+		DataflowScene->ModifySceneElements().Add(RootSceneElement);
+
+		FName CurrentViewMode;
+		if (UDataflowEditorMode* const DataflowMode = Cast<UDataflowEditorMode>(EditorModeManager->GetActiveScriptableMode(UDataflowEditorMode::EM_DataflowEditorModeId)))
+		{
+			if (const UE::Dataflow::IDataflowConstructionViewMode* const ConstructionViewMode = DataflowMode->GetConstructionViewMode())
+			{
+				CurrentViewMode = ConstructionViewMode->GetName();
+			}
+		}
+	
+		if (const TSharedPtr<UE::Dataflow::FEngineContext> DataflowContext = EditorContent->GetDataflowContext())
+		{
+			if (const UDataflowEdNode* const SelectedNode = EditorContent->GetSelectedNode())
+			{
+				if (const TSharedPtr<const FDataflowNode> SelectedDataflowNode = SelectedNode->GetDataflowNode())
+				{
+					if(SelectedDataflowNode->IsA(NodeType::StaticType()))
+					{
+						if (SelectedDataflowNode->CanDebugDrawViewMode(CurrentViewMode))
+						{
+							DebugDrawObject->ResetAllState();
+
+							FDataflowNode::FDebugDrawParameters DebugDrawParameters;
+							DebugDrawParameters.bNodeIsSelected = true;
+							DebugDrawParameters.bNodeIsPinned = false;
+							DebugDrawParameters.CurrentViewMode = CurrentViewMode;
+							SelectedDataflowNode->DebugDraw(*DataflowContext, *DebugDrawObject, DebugDrawParameters);
+						}
+					}
+				}
+			}
+
+			for (const UDataflowEdNode* const PinnedNode : EditorContent->GetDataflowAsset()->GetWireframeRenderTargets())
+			{
+				if (const TSharedPtr<const FDataflowNode> PinnedDataflowNode = PinnedNode->GetDataflowNode())
+				{
+					if(PinnedDataflowNode->IsA(NodeType::StaticType()))
+					{
+						if (PinnedDataflowNode->CanDebugDrawViewMode(CurrentViewMode))
+						{
+							DebugDrawObject->ResetAllState();
+
+							FDataflowNode::FDebugDrawParameters DebugDrawParameters;
+							DebugDrawParameters.bNodeIsSelected = false;
+							DebugDrawParameters.bNodeIsPinned = true;
+							DebugDrawParameters.CurrentViewMode = CurrentViewMode;
+							PinnedDataflowNode->DebugDraw(*DataflowContext, *DebugDrawObject, DebugDrawParameters);
+						}
+					}
+				}
+			}
+		}
+
+		DataflowScene->RegisterSceneElements(bIsConstruction);
+
+		DebugDrawComponent->UpdateBounds();
+		DebugDrawComponent->MarkRenderTransformDirty();
+
+		DebugDrawOverlay = DebugDrawObject->GetOverlayText();
+	}
+}
 
 FDataflowEditorToolkit::FDataflowEditorToolkit(UAssetEditor* InOwningAssetEditor)
 	: FBaseCharacterFXEditorToolkit(InOwningAssetEditor, FName("DataflowEditor"))
@@ -341,9 +458,13 @@ FDataflowEditorToolkit::FDataflowEditorToolkit(UAssetEditor* InOwningAssetEditor
 
 FDataflowEditorToolkit::~FDataflowEditorToolkit()
 {
-	if (DebugDrawComponent)
+	if (ConstructionScene && ConstructionScene->ModifyDebugDrawComponent())
 	{
-		DebugDrawComponent->UnregisterComponent();
+		ConstructionScene->ModifyDebugDrawComponent()->UnregisterComponent();
+	}
+	if (SimulationScene && SimulationScene->ModifyDebugDrawComponent())
+	{
+		SimulationScene->ModifyDebugDrawComponent()->UnregisterComponent();
 	}
 
 	if (IConsoleVariable* const ConsoleVar = IConsoleManager::Get().FindConsoleVariable(TEXT("p.Dataflow.EnableGraphEval")))
@@ -424,18 +545,37 @@ void FDataflowEditorToolkit::UnregisterContextHandlers()
 
 void FDataflowEditorToolkit::CreateEditorModeManager()
 {
+	auto SetSelectionName = [](const USelection* SelectionObject)
+	{
+		if(SelectionObject)
+		{
+			if(UTypedElementSelectionSet* SelectionSet = SelectionObject->GetElementSelectionSet())
+			{
+				const FName SelectionSetName(FString::Printf(TEXT("DataflowSelectionSet%p"), SelectionSet));
+				SelectionSet->SetNameForTedsIntegration(SelectionSetName);
+			}
+		}
+	};
+	
 	// Setup the construction manager / scene
 	FBaseCharacterFXEditorToolkit::CreateEditorModeManager();
 	static_cast<FDataflowPreviewSceneBase*>(ObjectScene.Get())->GetDataflowModeManager()
 		= StaticCastSharedPtr<FAssetEditorModeManager>(EditorModeManager);
 
+	SetSelectionName(EditorModeManager->GetSelectedActors());
+	SetSelectionName(EditorModeManager->GetSelectedComponents());
+	SetSelectionName(EditorModeManager->GetSelectedObjects());
+
 	// Setup the simulation manager / scene
 	SimulationModeManager = MakeShared<FAssetEditorModeManager>();
 	StaticCastSharedPtr<FAssetEditorModeManager>(SimulationModeManager)->SetPreviewScene(
 		SimulationScene.Get());
-
 	static_cast<FDataflowPreviewSceneBase*>(SimulationScene.Get())->GetDataflowModeManager()
 		= StaticCastSharedPtr<FAssetEditorModeManager>(SimulationModeManager);
+	
+	SetSelectionName(SimulationModeManager->GetSelectedActors());
+	SetSelectionName(SimulationModeManager->GetSelectedComponents());
+	SetSelectionName(SimulationModeManager->GetSelectedObjects());
 }
 
 void FDataflowEditorToolkit::NotifyPreChange(FEditPropertyChain* PropertyAboutToChange)
@@ -590,6 +730,7 @@ void FDataflowEditorToolkit::PostInitAssetEditor()
 
 	FDataflowConstructionViewportClient* ConstructionViewportClient = static_cast<FDataflowConstructionViewportClient*>(ViewportClient.Get());
 	OnConstructionSelectionChangedDelegateHandle = ConstructionViewportClient->OnSelectionChangedMulticast.AddSP(this, &FDataflowEditorToolkit::OnConstructionViewSelectionChanged);
+	OnSimulationSelectionChangedDelegateHandle = SimulationViewportClient->OnSelectionChangedMulticast.AddSP(this, &FDataflowEditorToolkit::OnSimulationViewSelectionChanged);
 
 	// Populate editor toolbar
 
@@ -988,92 +1129,23 @@ void FDataflowEditorToolkit::CreateSimulationViewportClient()
 
 //~ End FBaseAssetToolkit overrides
 
-
-TUniquePtr<IDataflowDebugDrawInterface> FDataflowEditorToolkit::CreateDebugDrawObject()
-{
-	if (ConstructionScene && !DebugDrawComponent)
-	{
-		if (TObjectPtr<AActor> RootActor = ConstructionScene->GetRootActor())
-		{
-			if (UDataflowDebugDrawComponent* Component = Cast<UDataflowDebugDrawComponent>(RootActor->FindComponentByClass<UDataflowDebugDrawComponent>()))
-			{
-				DebugDrawComponent = Cast<UDataflowDebugDrawComponent>(Component);
-			}
-			else
-			{
-				DebugDrawComponent = NewObject<UDataflowDebugDrawComponent>(RootActor, FName(LOCTEXT("DataflowDebugDrawComponent", "Dataflow Debug Draw Component").ToString(), RF_Transient));
-				DebugDrawComponent->RegisterComponentWithWorld(ConstructionScene->GetWorld());
-			}
-		}
-	}
-
-	checkf(DebugDrawComponent, TEXT("Could not create or find a DebugDrawComponentComponent"));
-
-	FDataflowDebugRenderSceneProxy* SceneProxy = static_cast<FDataflowDebugRenderSceneProxy*>(DebugDrawComponent->GetSceneProxy());
-	checkf(SceneProxy, TEXT("Could not find a FDataflowDebugRenderSceneProxy on the DebugDrawComponent"));
-
-	return MakeUnique<FDataflowDebugDraw>(SceneProxy);
-}
-
 void FDataflowEditorToolkit::UpdateDebugDraw()
 {
-	const TUniquePtr<IDataflowDebugDrawInterface> DebugDrawObject = CreateDebugDrawObject();
-
-	if (const TObjectPtr<UDataflowBaseContent>& EditorContent = GetEditorContent())
+	if(TObjectPtr<UDataflowBaseContent>& EditorContent = GetEditorContent())
 	{
-		if (const TSharedPtr<UE::Dataflow::FEngineContext> DataflowContext = EditorContent->GetDataflowContext())
+		if(EditorContent->GetDataflowAsset() && EditorContent->GetDataflowAsset()->Type == EDataflowType::Construction)
 		{
-			FName CurrentViewMode;
-			if (UDataflowEditorMode* const DataflowMode = Cast<UDataflowEditorMode>(EditorModeManager->GetActiveScriptableMode(UDataflowEditorMode::EM_DataflowEditorModeId)))
-			{
-				if (const UE::Dataflow::IDataflowConstructionViewMode* const ConstructionViewMode = DataflowMode->GetConstructionViewMode())
-				{
-					CurrentViewMode = ConstructionViewMode->GetName();
-				}
-			}
-
-			if (const UDataflowEdNode* const SelectedNode = EditorContent->GetSelectedNode())
-			{
-				if (const TSharedPtr<const FDataflowNode> SelectedDataflowNode = SelectedNode->GetDataflowNode())
-				{
-					if (SelectedDataflowNode->CanDebugDrawViewMode(CurrentViewMode))
-					{
-						DebugDrawObject->ResetAllState();
-
-						FDataflowNode::FDebugDrawParameters DebugDrawParameters;
-						DebugDrawParameters.bNodeIsSelected = true;
-						DebugDrawParameters.bNodeIsPinned = false;
-						DebugDrawParameters.CurrentViewMode = CurrentViewMode;
-
-						SelectedDataflowNode->DebugDraw(*DataflowContext, *DebugDrawObject, DebugDrawParameters);
-					}
-				}
-			}
-
-			for (const UDataflowEdNode* const PinnedNode : EditorContent->GetDataflowAsset()->GetWireframeRenderTargets())
-			{
-				if (const TSharedPtr<const FDataflowNode> PinnedDataflowNode = PinnedNode->GetDataflowNode())
-				{
-					if (PinnedDataflowNode->CanDebugDrawViewMode(CurrentViewMode))
-					{
-						DebugDrawObject->ResetAllState();
-
-						FDataflowNode::FDebugDrawParameters DebugDrawParameters;
-						DebugDrawParameters.bNodeIsSelected = false;
-						DebugDrawParameters.bNodeIsPinned = true;
-						DebugDrawParameters.CurrentViewMode = CurrentViewMode;
-						PinnedDataflowNode->DebugDraw(*DataflowContext, *DebugDrawObject, DebugDrawParameters);
-					}
-				}
-			}
+			static const FString RootElementsName = "Construction Elements";
+			UE::Dataflow::Private::UpdateDebugDrawComponent<FDataflowNode>(
+				EditorContent, RootElementsName, ConstructionScene, true, DebugDrawOverlayString, EditorModeManager);
+		}
+		else
+		{
+			static const FString RootElementsName = "Simulation Elements";
+			UE::Dataflow::Private::UpdateDebugDrawComponent<FDataflowSimulationNode>(
+				EditorContent, RootElementsName, SimulationScene.Get(), false, DebugDrawOverlayString, SimulationModeManager);
 		}
 	}
-
-	DebugDrawComponent->UpdateBounds();
-	DebugDrawComponent->MarkRenderTransformDirty();
-
-	// Build DebugDraw overlay string from the DebugDraw interface
-	DebugDrawOverlayString = DebugDrawObject->GetOverlayText();
 }
 
 namespace UE::Dataflow::Private
@@ -1549,11 +1621,19 @@ void FDataflowEditorToolkit::OnNodeDeleted(const TSet<UObject*>& NewSelection)
 	}
 }
 
-void FDataflowEditorToolkit::OnConstructionViewSelectionChanged(const TArray<UPrimitiveComponent*>& SelectedComponents)
+void FDataflowEditorToolkit::OnConstructionViewSelectionChanged(const TArray<UPrimitiveComponent*>& SelectedComponents, const TArray<FDataflowBaseElement*>& SelectedElements)
 {
 	for(IDataflowViewListener* Listener : ViewListeners)
 	{
-		Listener->OnConstructionViewSelectionChanged(SelectedComponents);
+		Listener->OnConstructionViewSelectionChanged(SelectedComponents, SelectedElements);
+	}
+}
+
+void FDataflowEditorToolkit::OnSimulationViewSelectionChanged(const TArray<UPrimitiveComponent*>& SelectedComponents, const TArray<FDataflowBaseElement*>& SelectedElements)
+{
+	for(IDataflowViewListener* Listener : ViewListeners)
+	{
+		Listener->OnSimulationViewSelectionChanged(SelectedComponents, SelectedElements);
 	}
 }
 
@@ -1766,6 +1846,12 @@ void FDataflowEditorToolkit::Tick(float DeltaTime)
 			DataflowEditor->UpdateTerminalContents(InitTimeStamp);
 		}
 	}
+	if(ConstructionScene->IsSceneDirty() || SimulationScene->IsSceneDirty())
+	{
+		bViewsNeedRefresh = true;
+		ConstructionScene->ResetDirtyFlag();
+		SimulationScene->ResetDirtyFlag();
+	}
 
 	RefreshViewsIfNeeded();
 }
@@ -1977,7 +2063,7 @@ TSharedRef<SDockTab> FDataflowEditorToolkit::SpawnTab_PreviewScene(const FSpawnT
 	check(Args.GetTabId() == PreviewSceneTabId);
 
 	return SNew(SDockTab)
-		.Label(LOCTEXT("DataflowEditor_PreviewScene_TabTitle", "PreviewScene"))
+		.Label(LOCTEXT("DataflowEditor_PreviewScene_TabTitle", "Preview Scene"))
 		[
 			AdvancedPreviewSettingsWidget->AsShared()
 		];
@@ -1988,7 +2074,7 @@ TSharedRef<SDockTab> FDataflowEditorToolkit::SpawnTab_GraphCanvas(const FSpawnTa
 	check(Args.GetTabId() == GraphCanvasTabId);
 
 	TSharedRef<SDockTab> SpawnedTab = SNew(SDockTab)
-		.Label(LOCTEXT("DataflowEditor_Dataflow_TabTitle", "Dataflow Graph"))
+		.Label(LOCTEXT("DataflowEditor_DataflowGraph_TabTitle", "Dataflow Graph"))
 		[
 			GraphEditor.ToSharedRef()
 		];
@@ -2009,7 +2095,7 @@ TSharedRef<SDockTab> FDataflowEditorToolkit::SpawnTab_SubGraphTab(const FSpawnTa
 		}
 	}
 	TSharedRef<SDockTab> SpawnedTab = SNew(SDockTab)
-		.Label(LOCTEXT("DataflowEditor_Subgraph_TabTitle", "Dataflow Graph"))
+		.Label(LOCTEXT("DataflowEditor_DataflowSubgraph_TabTitle", "Dataflow Subgraph"))
 		[
 			SubgraphEditor.ToSharedRef()
 		];
@@ -2049,9 +2135,27 @@ TSharedRef<SDockTab> FDataflowEditorToolkit::SpawnTab_SkeletonView(const FSpawnT
 
 	TSharedPtr<ISkeletonTree> SkeletonEditor = SkeletonEditorView->CreateEditor(SkeletonTreeArgs);
 	return SNew(SDockTab)
-		.Label(LOCTEXT("DataflowEditor_Outliner_TabTitle", "Outliner"))
+		.Label(LOCTEXT("DataflowEditor_SkeletonTree_TabTitle", "Skeleton Tree"))
 		[
 			SkeletonEditor.ToSharedRef()
+		];
+}
+
+TSharedRef<SDockTab> FDataflowEditorToolkit::SpawnTab_OutlinerView(const FSpawnTabArgs& Args)
+{
+	check(Args.GetTabId() == OutlinerViewTabId);
+	check(DataflowEditor);
+	check(DataflowEditor->GetEditorContent());
+
+	DataflowOutlinerView = MakeShared<FDataflowOutlinerView>(ConstructionScene, SimulationScene.Get(), DataflowEditor->GetEditorContent());
+	ViewListeners.Add(DataflowOutlinerView.Get());
+
+	TSharedPtr<ISceneOutliner> DataflowOutliner = DataflowOutlinerView->CreateWidget();
+	
+	return SNew(SDockTab)
+		.Label(LOCTEXT("DataflowEditor_SceneOutliner_TabTitle", "Scene Outliner"))
+		[
+			DataflowOutliner.ToSharedRef()
 		];
 }
 
@@ -2217,7 +2321,7 @@ TSharedPtr<SWidget> FDataflowEditorToolkit::CreateSimulationVisualizationWidget(
 TSharedRef<SDockTab> FDataflowEditorToolkit::SpawnTab_SimulationVisualization(const FSpawnTabArgs& Args)
 {
 	TSharedRef<SDockTab> SimulationVisualizationTab = SNew(SDockTab)
-		.Label(LOCTEXT("SimulationVisualizationTitle", "Simulation Visualization"));
+		.Label(LOCTEXT("DataflowEditor_SimulationVisualisation_TabTitle", "Simulation Visualization"));
 
 	SimulationVisualizationWidget = CreateSimulationVisualizationWidget();
 	SimulationVisualizationTab->SetContent(SimulationVisualizationWidget.ToSharedRef());
@@ -2236,7 +2340,7 @@ TSharedRef<SDockTab> FDataflowEditorToolkit::SpawnTab_SimulationVisualization(co
 TSharedRef<SDockTab> FDataflowEditorToolkit::SpawnTab_MembersWidget(const FSpawnTabArgs& Args)
 {
 	TSharedRef<SDockTab> DataflowMembersTab = SNew(SDockTab)
-		.Label(LOCTEXT("MembersWidgetTitle", "Dataflow Members"));
+		.Label(LOCTEXT("DataflowEditor_DataflowMembers_TabTitle", "Dataflow Members"));
 
 	MembersWidget = CreateDataflowMembersWidget();
 	DataflowMembersTab->SetContent(MembersWidget.ToSharedRef());
@@ -2280,7 +2384,7 @@ void FDataflowEditorToolkit::RegisterTabSpawners(const TSharedRef<FTabManager>& 
 	const TSharedRef<FWorkspaceItem> CollectionSpreadSheetWorkspaceMenuCategoryRef = EditorMenuCategory->AddGroup(LOCTEXT("WorkspaceMenu_CollectionSpreadSheet", "Collection SpreadSheet"), FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Outliner"));
 	
 	InTabManager->RegisterTabSpawner(ViewportTabID, FOnSpawnTab::CreateSP(this, &FDataflowEditorToolkit::SpawnTab_Viewport))
-		.SetDisplayName(LOCTEXT("DataflowViewportTab", "Construction Viewport"))
+		.SetDisplayName(LOCTEXT("ConstructionViewportTab", "Construction Viewport"))
 		.SetGroup(EditorMenuCategory.ToSharedRef())
 		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Viewports"));
 
@@ -2295,17 +2399,17 @@ void FDataflowEditorToolkit::RegisterTabSpawners(const TSharedRef<FTabManager>& 
 		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Details"));
 
 	InTabManager->RegisterTabSpawner(PreviewSceneTabId, FOnSpawnTab::CreateSP(this, &FDataflowEditorToolkit::SpawnTab_PreviewScene))
-		.SetDisplayName(LOCTEXT("PreviewSceneTab", "PreviewScene"))
+		.SetDisplayName(LOCTEXT("PreviewSceneTab", "Preview Scene"))
 		.SetGroup(EditorMenuCategory.ToSharedRef())
-		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.PreviewScene"));
+		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Details"));
 	
 	InTabManager->RegisterTabSpawner(GraphCanvasTabId, FOnSpawnTab::CreateSP(this, &FDataflowEditorToolkit::SpawnTab_GraphCanvas))
-		.SetDisplayName(LOCTEXT("DataflowTab", "Dataflow Graph"))
+		.SetDisplayName(LOCTEXT("DataflowGraphTab", "Dataflow Graph"))
 		.SetGroup(EditorMenuCategory.ToSharedRef())
 		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "GraphEditor.EventGraph_16x"));
 
 	InTabManager->RegisterTabSpawner(SubGraphCanvasTabId, FOnSpawnTab::CreateSP(this, &FDataflowEditorToolkit::SpawnTab_SubGraphTab))
-		.SetDisplayName(LOCTEXT("SubgraphTab", "Dataflow Subgraph"))
+		.SetDisplayName(LOCTEXT("DataflowSubgraphTab", "Dataflow Subgraph"))
 		.SetGroup(EditorMenuCategory.ToSharedRef())
 		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "GraphEditor.EventGraph_16x"))
 		.SetMenuType(ETabSpawnerMenuType::Hidden); // hide it from menus as those tabs can only be open by the toolkit itself 
@@ -2318,60 +2422,65 @@ void FDataflowEditorToolkit::RegisterTabSpawners(const TSharedRef<FTabManager>& 
 	if (bDataflowEnableSkeletonView)
 	{
 		InTabManager->RegisterTabSpawner(SkeletonViewTabId, FOnSpawnTab::CreateSP(this, &FDataflowEditorToolkit::SpawnTab_SkeletonView))
-			.SetDisplayName(LOCTEXT("OutlinerTab", "Outliner"))
+			.SetDisplayName(LOCTEXT("SkeletonTreeTab", "Skeleton Tree"))
 			.SetGroup(EditorMenuCategory.ToSharedRef())
-			.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.SkeletonHierarchy"));
+			.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Outliner"));
 	}
+	
+	InTabManager->RegisterTabSpawner(OutlinerViewTabId, FOnSpawnTab::CreateSP(this, &FDataflowEditorToolkit::SpawnTab_OutlinerView))
+			.SetDisplayName(LOCTEXT("SceneOutlinerTab", "Scene Outliner"))
+			.SetGroup(EditorMenuCategory.ToSharedRef())
+			.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Outliner"));
 
 	InTabManager->RegisterTabSpawner(SelectionViewTabId_1, FOnSpawnTab::CreateSP(this, &FDataflowEditorToolkit::SpawnTab_SelectionView))
-		.SetDisplayName(LOCTEXT("DataflowSelectionViewTab1", "Selection View 1"))
+		.SetDisplayName(LOCTEXT("SelectionViewTab1", "Selection View 1"))
 		.SetGroup(SelectionViewWorkspaceMenuCategoryRef)
 		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Outliner"));
 
 	InTabManager->RegisterTabSpawner(SelectionViewTabId_2, FOnSpawnTab::CreateSP(this, &FDataflowEditorToolkit::SpawnTab_SelectionView))
-		.SetDisplayName(LOCTEXT("DataflowSelectionViewTab2", "Selection View 2"))
+		.SetDisplayName(LOCTEXT("SelectionViewTab2", "Selection View 2"))
 		.SetGroup(SelectionViewWorkspaceMenuCategoryRef)
 		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Outliner"));
 
 	InTabManager->RegisterTabSpawner(SelectionViewTabId_3, FOnSpawnTab::CreateSP(this, &FDataflowEditorToolkit::SpawnTab_SelectionView))
-		.SetDisplayName(LOCTEXT("DataflowSelectionViewTab3", "Selection View 3"))
+		.SetDisplayName(LOCTEXT("SelectionViewTab3", "Selection View 3"))
 		.SetGroup(SelectionViewWorkspaceMenuCategoryRef)
 		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Outliner"));
 
 	InTabManager->RegisterTabSpawner(SelectionViewTabId_4, FOnSpawnTab::CreateSP(this, &FDataflowEditorToolkit::SpawnTab_SelectionView))
-		.SetDisplayName(LOCTEXT("DataflowSelectionViewTab4", "Selection View 4"))
+		.SetDisplayName(LOCTEXT("SelectionViewTab4", "Selection View 4"))
 		.SetGroup(SelectionViewWorkspaceMenuCategoryRef)
 		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Outliner"));
 
 	InTabManager->RegisterTabSpawner(CollectionSpreadSheetTabId_1, FOnSpawnTab::CreateSP(this, &FDataflowEditorToolkit::SpawnTab_CollectionSpreadSheet))
-		.SetDisplayName(LOCTEXT("DataflowCollectionSpreadSheetTab1", "Collection SpreadSheet 1"))
+		.SetDisplayName(LOCTEXT("CollectionSpreadSheetTab1", "Collection SpreadSheet 1"))
 		.SetGroup(CollectionSpreadSheetWorkspaceMenuCategoryRef)
 		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Outliner"));
 
 	InTabManager->RegisterTabSpawner(CollectionSpreadSheetTabId_2, FOnSpawnTab::CreateSP(this, &FDataflowEditorToolkit::SpawnTab_CollectionSpreadSheet))
-		.SetDisplayName(LOCTEXT("DataflowCollectionSpreadSheetTab2", "Collection SpreadSheet 2"))
+		.SetDisplayName(LOCTEXT("CollectionSpreadSheetTab2", "Collection SpreadSheet 2"))
 		.SetGroup(CollectionSpreadSheetWorkspaceMenuCategoryRef)
 		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Outliner"));
 
 	InTabManager->RegisterTabSpawner(CollectionSpreadSheetTabId_3, FOnSpawnTab::CreateSP(this, &FDataflowEditorToolkit::SpawnTab_CollectionSpreadSheet))
-		.SetDisplayName(LOCTEXT("DataflowCollectionSpreadSheetTab3", "Collection SpreadSheet 3"))
+		.SetDisplayName(LOCTEXT("CollectionSpreadSheetTab3", "Collection SpreadSheet 3"))
 		.SetGroup(CollectionSpreadSheetWorkspaceMenuCategoryRef)
 		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Outliner"));
 
 	InTabManager->RegisterTabSpawner(CollectionSpreadSheetTabId_4, FOnSpawnTab::CreateSP(this, &FDataflowEditorToolkit::SpawnTab_CollectionSpreadSheet))
-		.SetDisplayName(LOCTEXT("DataflowCollectionSpreadSheetTab4", "Collection SpreadSheet 4"))
+		.SetDisplayName(LOCTEXT("CollectionSpreadSheetTab4", "Collection SpreadSheet 4"))
 		.SetGroup(CollectionSpreadSheetWorkspaceMenuCategoryRef)
 		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Outliner"));
 
 	InTabManager->RegisterTabSpawner(SimulationVisualizationTabId, FOnSpawnTab::CreateSP(this, &FDataflowEditorToolkit::SpawnTab_SimulationVisualization))
-		.SetDisplayName(LOCTEXT("SimulationVisualizationTabDisplayName", "Simulation Visualization"))
-		.SetGroup(AssetEditorTabsCategory.ToSharedRef());
-
+		.SetDisplayName(LOCTEXT("SimulationVisualizationTab", "Simulation Visualization"))
+		.SetGroup(AssetEditorTabsCategory.ToSharedRef())
+		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Outliner"));
 	
 	InTabManager->RegisterTabSpawner(MembersWidgetTabId, FOnSpawnTab::CreateSP(this, &FDataflowEditorToolkit::SpawnTab_MembersWidget))
-		.SetDisplayName(LOCTEXT("MembersWidgetTabDisplayName", "Dataflow Members"))
-		.SetGroup(AssetEditorTabsCategory.ToSharedRef());
-
+		.SetDisplayName(LOCTEXT("DataflowMembersTab", "Dataflow Members"))
+		.SetGroup(AssetEditorTabsCategory.ToSharedRef())
+		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Outliner"));
 
 	// Create a document manager to be able to spawn subgraph tabs
 	DocumentManager = MakeShareable(new FDocumentTracker(SubGraphCanvasTabId));
@@ -2386,7 +2495,7 @@ void FDataflowEditorToolkit::RegisterTabSpawners(const TSharedRef<FTabManager>& 
 	DocumentManager->RegisterDocumentFactory(SubGraphTabSummoner);
 	
 	InTabManager->RegisterTabSpawner(OutputLogTabId, FOnSpawnTab::CreateSP(this, &FDataflowEditorToolkit::SpawnTab_OutputLog))
-		.SetDisplayName(LOCTEXT("OutputLogTab", "Dataflow Output Log"))
+		.SetDisplayName(LOCTEXT("OutputLogTab", "Output Log"))
 		.SetGroup(EditorMenuCategory.ToSharedRef())
 		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "Log.TabIcon"));
 }
@@ -2403,6 +2512,7 @@ void FDataflowEditorToolkit::UnregisterTabSpawners(const TSharedRef<class FTabMa
 	InTabManager->UnregisterTabSpawner(SubGraphCanvasTabId);
 	InTabManager->UnregisterTabSpawner(NodeDetailsTabId);
 	InTabManager->UnregisterTabSpawner(SkeletonViewTabId);
+	InTabManager->UnregisterTabSpawner(OutlinerViewTabId);
 	InTabManager->UnregisterTabSpawner(SelectionViewTabId_1);
 	InTabManager->UnregisterTabSpawner(SelectionViewTabId_2);
 	InTabManager->UnregisterTabSpawner(SelectionViewTabId_3);
@@ -2450,7 +2560,7 @@ void FDataflowEditorToolkit::OnTabClosed(TSharedRef<SDockTab> Tab)
 	{
 		ViewListeners.Remove(DataflowCollectionSpreadSheet_4.Get());
 	}
-	else if (Tab->GetTabLabel().EqualTo(FText::FromString("Skeleton View")))
+	else if (Tab->GetTabLabel().EqualTo(FText::FromString("Skeleton Tree")))
 	{
 		ViewListeners.Remove(SkeletonEditorView.Get());
 	}
@@ -2586,7 +2696,14 @@ void FDataflowEditorToolkit::AddReferencedObjects(FReferenceCollector& Collector
 {
 	Collector.AddReferencedObjects(SelectedDataflowNodes);
 	Collector.AddReferencedObject(PrimarySelection);
-	Collector.AddReferencedObject(DebugDrawComponent);
+	if(ConstructionScene)
+	{
+		Collector.AddReferencedObject(ConstructionScene->ModifyDebugDrawComponent());
+	}
+	if(SimulationScene)
+	{
+		Collector.AddReferencedObject(SimulationScene->ModifyDebugDrawComponent());
+	}
 }
 
 const FString& FDataflowEditorToolkit::GetDebugDrawOverlayString() const

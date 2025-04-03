@@ -6,9 +6,24 @@
 #include "Containers/Array.h"
 #include "DynamicMesh/DynamicMesh3.h"
 
+struct FDataflowBaseElement;
+
+/** Dataflow object debug draw interface */
+struct DATAFLOWCORE_API IDataflowDebugDrawObject : public FRefCountedObject
+{
+	virtual ~IDataflowDebugDrawObject() = default;
+
+	static FName StaticType() { return FName("IDataflowDebugDrawObject"); }
+
+	/** Check of the object type */
+	virtual bool IsA(FName InType) const  {return false;}
+};
+
 class IDataflowDebugDrawInterface
 {
 public:
+
+	using FDataflowElementsType = TArray<TSharedPtr<FDataflowBaseElement>>;
 
 	virtual ~IDataflowDebugDrawInterface() = default;
 
@@ -24,6 +39,7 @@ public:
 	DATAFLOWCORE_API virtual void ResetAllState() = 0;
 
 	DATAFLOWCORE_API virtual void ReservePoints(int32 NumAdditionalPoints) = 0;
+	DATAFLOWCORE_API virtual void DrawObject(const TRefCountPtr<IDataflowDebugDrawObject>& Object) = 0;
 	DATAFLOWCORE_API virtual void DrawPoint(const FVector& Position) = 0;
 	DATAFLOWCORE_API virtual void DrawLine(const FVector& Start, const FVector& End) const = 0;
 
@@ -49,6 +65,12 @@ public:
 
 	DATAFLOWCORE_API virtual void DrawOverlayText(const FString& InString) = 0;
 	DATAFLOWCORE_API virtual FString GetOverlayText() const = 0;
+
+	/** Dataflow elements non const accessor */
+	DATAFLOWCORE_API virtual FDataflowElementsType& ModifyDataflowElements() = 0;
+
+	/** Dataflow elements const accessor */
+	DATAFLOWCORE_API virtual const FDataflowElementsType& GetDataflowElements() const = 0;
 
 	// TODO: More draw functions
 

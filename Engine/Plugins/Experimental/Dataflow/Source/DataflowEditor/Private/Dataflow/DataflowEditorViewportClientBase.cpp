@@ -6,6 +6,8 @@
 #include "Tools/EdModeInteractiveToolsContext.h"
 #include "BaseBehaviors/ClickDragBehavior.h"
 #include "AssetViewerSettings.h"
+#include "Dataflow/DataflowElement.h"
+#include "Dataflow/DataflowElement.h"
 
 #define LOCTEXT_NAMESPACE "DataflowEditorViewportClientBase"
 
@@ -107,11 +109,62 @@ void FDataflowEditorViewportClientBase::RegisterDelegates()
 			SyncEngineShowFlags();
 		}
 	});
+
+	if(DataflowPreviewScene)
+	{
+		OnFocusRequestDelegateHandle = DataflowPreviewScene->OnFocusRequest().AddRaw(this, &FDataflowEditorViewportClientBase::HandleFocusRequest);
+	}
 }
 
 void FDataflowEditorViewportClientBase::DeregisterDelegates()
 {
 	UAssetViewerSettings::Get()->OnAssetViewerSettingsChanged().Remove(OnAssetViewerSettingsChangedDelegateHandle);
+
+	if(DataflowPreviewScene)
+	{
+		DataflowPreviewScene->OnFocusRequest().Remove(OnFocusRequestDelegateHandle);
+	}
+}
+
+void FDataflowEditorViewportClientBase::HandleFocusRequest(const FBox& BoundingBox)
+{
+	FocusViewportOnBox(BoundingBox);
+}
+
+void FDataflowEditorViewportClientBase::Draw(const FSceneView* View, FPrimitiveDrawInterface* PDI)
+{
+	Super::Draw(View, PDI);
+}
+
+void FDataflowEditorViewportClientBase::GetSelectedElements(HHitProxy* HitProxy, TArray<FDataflowBaseElement*>& SelectedElements) const
+{
+	TArray<FDataflowBaseElement*> DataflowElements;
+	if(DataflowPreviewScene)
+	{
+		for(IDataflowDebugDrawInterface::FDataflowElementsType::ElementType& DataflowElement : DataflowPreviewScene->ModifySceneElements())
+		{
+			if(DataflowElement.IsValid())
+			{
+				DataflowElement->bIsSelected = false;
+			}
+		}
+		if (HitProxy && HitProxy->IsA(HDataflowElementHitProxy::StaticGetType()))
+		{
+			if(const HDataflowElementHitProxy* DataflowElementProxy = static_cast<HDataflowElementHitProxy*>(HitProxy))
+			{
+				if(DataflowElementProxy->ElementIndex < DataflowPreviewScene->ModifySceneElements().Num())
+				{
+					IDataflowDebugDrawInterface::FDataflowElementsType::ElementType& DataflowElement = DataflowPreviewScene->ModifySceneElements()[DataflowElementProxy->ElementIndex];
+
+					if(DataflowElement.IsValid())
+					{
+						DataflowElement->bIsSelected = true;
+						SelectedElements.Add(DataflowElement.Get());
+					}
+				}
+			}
+		}
+	}
 }
 
 #undef LOCTEXT_NAMESPACE 

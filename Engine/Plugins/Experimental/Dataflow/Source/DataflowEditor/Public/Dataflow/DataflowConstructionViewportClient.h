@@ -53,7 +53,7 @@ public:
 	// FGCObject Interface
 	virtual FString GetReferencerName() const override { return TEXT("FDataflowConstructionViewportClient"); }
 
-	DECLARE_MULTICAST_DELEGATE_OneParam(FOnSelectionChangedMulticast, const TArray<UPrimitiveComponent*>&)
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnSelectionChangedMulticast, const TArray<UPrimitiveComponent*>&, const TArray<FDataflowBaseElement*>&)
 	FOnSelectionChangedMulticast OnSelectionChangedMulticast;
 
 	FString GetOverlayString() const;

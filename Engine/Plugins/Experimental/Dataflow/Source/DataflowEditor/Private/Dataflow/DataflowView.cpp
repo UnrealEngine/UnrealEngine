@@ -49,13 +49,15 @@ bool FDataflowNodeView::SelectedNodeHaveSupportedOutputTypes(UDataflowEdNode* In
 	return false;
 }
 
-
-
-void FDataflowNodeView::OnConstructionViewSelectionChanged(const TArray<UPrimitiveComponent*>& InComponents)
+void FDataflowNodeView::OnConstructionViewSelectionChanged(const TArray<UPrimitiveComponent*>& SelectedComponents, const TArray<FDataflowBaseElement*>& SelectedElements)
 {
-	ConstructionViewSelectionChanged(InComponents);
+	ConstructionViewSelectionChanged(SelectedComponents, SelectedElements);
 }
 
+void FDataflowNodeView::OnSimulationViewSelectionChanged(const TArray<UPrimitiveComponent*>& SelectedComponents, const TArray<FDataflowBaseElement*>& SelectedElements)
+{
+	SimulationViewSelectionChanged(SelectedComponents, SelectedElements);
+}
 
 void FDataflowNodeView::OnSelectedNodeChanged(UDataflowEdNode* InNode)
 {

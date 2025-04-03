@@ -7,9 +7,39 @@
 #include "Elements/Framework/EngineElementsLibrary.h"
 #include "Selection.h"
 #include "AssetViewerSettings.h"
+#include "Dataflow/DataflowElement.h"
+#include "Elements/Columns/TypedElementHiearchyColumns.h"
+#include "Elements/Columns/TypedElementLabelColumns.h"
+#include "Elements/Common/EditorDataStorageFeatures.h"
+#include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
+#include "Elements/Columns/TypedElementMiscColumns.h"
+#include "Elements/Columns/TypedElementSelectionColumns.h"
+#include "Elements/Columns/TypedElementViewportColumns.h"
+#include "Elements/Columns/TypedElementVisibilityColumns.h"
 
 #define LOCTEXT_NAMESPACE "FDataflowPreviewSceneBase"
 
+
+namespace UE::Dataflow::Private
+{
+	static void AddObjectColumns(UE::Editor::DataStorage::ICoreProvider* DataStorage, const UE::Editor::DataStorage::RowHandle& Row, const bool bIsConstruction)
+	{
+		if(bIsConstruction)
+		{
+			DataStorage->AddColumn<FDataflowConstructionObjectTag>(Row);
+		}
+		else
+		{
+			DataStorage->AddColumn<FDataflowSimulationObjectTag>(Row);
+		}
+		DataStorage->AddColumn<FTypedElementSyncFromWorldTag>(Row);
+		DataStorage->AddColumn<FTypedElementLabelColumn>(Row);
+		DataStorage->AddColumn<FTypedElementLabelHashColumn>(Row);
+		DataStorage->AddColumn<FVisibleInEditorColumn>(Row);
+		DataStorage->AddColumn<FTableRowParentColumn>(Row);
+		DataStorage->AddColumn<FDataflowSceneTypeColumn>(Row);
+	}
+}
 
 bool bDataflowShowFloorDefault = true;
 FAutoConsoleVariableRef CVARDataflowShowFloorDefault(TEXT("p.Dataflow.Editor.ShowFloor"), bDataflowShowFloorDefault, TEXT("Show the floor in the dataflow editor[def:false]"));
@@ -17,7 +47,7 @@ FAutoConsoleVariableRef CVARDataflowShowFloorDefault(TEXT("p.Dataflow.Editor.Sho
 bool bDataflowShowEnvironmentDefault = true;
 FAutoConsoleVariableRef CVARDataflowShowEnvironmentDefault(TEXT("p.Dataflow.Editor.ShowEnvironment"), bDataflowShowEnvironmentDefault, TEXT("Show the environment in the dataflow editor[def:false]"));
 
-FDataflowPreviewSceneBase::FDataflowPreviewSceneBase(FPreviewScene::ConstructionValues ConstructionValues, UDataflowEditor* InEditor)
+FDataflowPreviewSceneBase::FDataflowPreviewSceneBase(FPreviewScene::ConstructionValues ConstructionValues, UDataflowEditor* InEditor, const FName& InActorName)
 	: FAdvancedPreviewScene(ConstructionValues)
 	, DataflowEditor(InEditor)
 {
@@ -25,7 +55,9 @@ FDataflowPreviewSceneBase::FDataflowPreviewSceneBase(FPreviewScene::Construction
 	DefaultSettings->OnAssetViewerSettingsChanged().Remove(RefreshDelegate);
 	RefreshDelegate = DefaultSettings->OnAssetViewerSettingsChanged().AddRaw(this, &FDataflowPreviewSceneBase::OnAssetViewerSettingsRefresh);
 
-	RootSceneActor = GetWorld()->SpawnActor<AActor>(AActor::StaticClass());
+	FActorSpawnParameters SpawnParameters;
+	SpawnParameters.Name = InActorName;
+	RootSceneActor = GetWorld()->SpawnActor<AActor>(AActor::StaticClass(), SpawnParameters);
 	
 	check(DataflowEditor);
 	
@@ -103,7 +135,17 @@ FBox FDataflowPreviewSceneBase::GetBoundingBox() const
 		}
 		else
 		{
-			SceneBounds += RootSceneActor->GetComponentsBoundingBox(true);
+			for(const IDataflowDebugDrawInterface::FDataflowElementsType::ElementType& SceneElement : GetSceneElements())
+			{
+				if(SceneElement.IsValid() && SceneElement->bIsSelected)
+				{
+					SceneBounds += SceneElement->BoundingBox;
+				}
+			}
+			if(!SceneBounds.IsValid)
+			{
+				SceneBounds = RootSceneActor->GetComponentsBoundingBox(true);
+			}
 		}
 	}
 	return SceneBounds;
@@ -140,6 +182,100 @@ void FDataflowPreviewSceneBase::OnAssetViewerSettingsRefresh(const FName& InProp
 void FDataflowPreviewSceneBase::SetCurrentProfileIndex(int32 NewProfileIndex)
 {
 	CurrentProfileIndex = NewProfileIndex;
+}
+
+void FDataflowPreviewSceneBase::AddSceneObject(UObject* SceneObject, const bool bIsConstruction) const
+{
+	using namespace UE::Editor::DataStorage;
+	if (ICompatibilityProvider* Compatibility = GetMutableDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName))
+	{
+		if (ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
+		{
+			RowHandle Row = Compatibility->FindRowWithCompatibleObject(SceneObject);
+			
+			if(Row == InvalidRowHandle)
+			{
+				Row = Compatibility->AddCompatibleObjectExplicit(SceneObject);
+			}
+			
+			UE::Dataflow::Private::AddObjectColumns(DataStorage, Row, bIsConstruction);
+			DataStorage->AddColumn<FDataflowSceneObjectTag>(Row, GetEditorContent()->GetDataflowOwner()->GetFName());
+		}
+	}
+}
+
+void FDataflowPreviewSceneBase::AddSceneStruct(void* SceneStruct, const TWeakObjectPtr<UScriptStruct> TypeInfo,  bool bIsConstruction) const
+{
+	using namespace UE::Editor::DataStorage;
+	if (ICompatibilityProvider* Compatibility = GetMutableDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName))
+	{
+		if (ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
+		{
+			RowHandle Row = Compatibility->FindRowWithCompatibleObjectExplicit(SceneStruct);
+			
+			if(Row == InvalidRowHandle)
+			{
+				Row = Compatibility->AddCompatibleObjectExplicit(SceneStruct, TypeInfo);
+			}
+
+			UE::Dataflow::Private::AddObjectColumns(DataStorage, Row, bIsConstruction);
+			DataStorage->AddColumn<FDataflowSceneStructTag>(Row, GetEditorContent()->GetDataflowOwner()->GetFName());
+		}
+	}
+}
+
+void FDataflowPreviewSceneBase::RemoveSceneObject(UObject* SceneObject) const
+{
+	using namespace UE::Editor::DataStorage;
+
+	if (ICompatibilityProvider* Compatibility = GetMutableDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName))
+	{
+		Compatibility->RemoveCompatibleObject(SceneObject);
+	}
+}
+
+void FDataflowPreviewSceneBase::RemoveSceneStruct(void* SceneStruct) const
+{
+	using namespace UE::Editor::DataStorage;
+
+	if (ICompatibilityProvider* Compatibility = GetMutableDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName))
+	{
+		Compatibility->RemoveCompatibleObject(SceneStruct);
+	}
+}
+
+void FDataflowPreviewSceneBase::UnregisterSceneElements()
+{
+	for(IDataflowDebugDrawInterface::FDataflowElementsType::ElementType& SceneElement : ModifySceneElements())
+	{
+		if(SceneElement.IsValid())
+		{
+			RemoveSceneStruct(SceneElement.Get());
+		}
+	}
+}
+
+void FDataflowPreviewSceneBase::RegisterSceneElements(const bool bIsConstruction)
+{
+	for(IDataflowDebugDrawInterface::FDataflowElementsType::ElementType& SceneElement : ModifySceneElements())
+	{
+		if(SceneElement.IsValid())
+		{
+			AddSceneStruct(SceneElement.Get(), FDataflowBaseElement::StaticStruct(), bIsConstruction);
+		}
+	}
+}
+
+USelection* FDataflowPreviewSceneBase::GetSelectedComponents(FDataflowPreviewSceneBase* DataflowScene)
+{
+	if( DataflowScene)
+	{
+		if(TSharedPtr<FAssetEditorModeManager> ModeManager = DataflowScene->GetDataflowModeManager())
+		{
+			return ModeManager->GetSelectedComponents();
+		}
+	}
+	return nullptr; 
 }
 
 #undef LOCTEXT_NAMESPACE

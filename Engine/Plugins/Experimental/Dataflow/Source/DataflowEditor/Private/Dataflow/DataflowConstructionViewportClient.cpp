@@ -118,8 +118,9 @@ void FDataflowConstructionViewportClient::Tick(float DeltaSeconds)
 }
 
 USelection* FDataflowConstructionViewportClient::GetSelectedComponents() 
-{ 
-	return ModeTools->GetSelectedComponents(); 
+{
+	USelection* SceneSelection = FDataflowPreviewSceneBase::GetSelectedComponents(PreviewScene);
+	return SceneSelection ? SceneSelection : ModeTools->GetSelectedComponents(); 
 }
 
 bool FDataflowConstructionViewportClient::InputKey(const FInputKeyEventArgs& EventArgs)
@@ -246,7 +247,7 @@ void FDataflowConstructionViewportClient::OnViewportClicked(HHitProxy* HitProxy)
 	TArray<UPrimitiveComponent*> CurrentlySelectedComponents;
 	if (!IsInteractiveToolActive())
 	{
-		if (USelection* SelectedComponents = ModeTools->GetSelectedComponents())
+		if (USelection* SelectedComponents = GetSelectedComponents())
 		{
 			UpdateSelectedComponentInViewport(SelectedComponents);
 
@@ -264,7 +265,12 @@ void FDataflowConstructionViewportClient::OnViewportClicked(HHitProxy* HitProxy)
 			SelectedComponents->GetSelectedObjects<UPrimitiveComponent>(CurrentlySelectedComponents);
 		}
 	}
-	OnSelectionChangedMulticast.Broadcast(CurrentlySelectedComponents);
+	
+	// Get all the scene selected elements 
+	TArray<FDataflowBaseElement*> DataflowElements;
+	GetSelectedElements(HitProxy, DataflowElements);
+	
+	OnSelectionChangedMulticast.Broadcast(CurrentlySelectedComponents, DataflowElements);
 }
 
 void FDataflowConstructionViewportClient::SetConstructionViewMode(const UE::Dataflow::IDataflowConstructionViewMode* InViewMode)
@@ -326,7 +332,7 @@ void FDataflowConstructionViewportClient::SetConstructionViewMode(const UE::Data
 
 void FDataflowConstructionViewportClient::Draw(const FSceneView* View, FPrimitiveDrawInterface* PDI)
 {
-	FEditorViewportClient::Draw(View, PDI);
+	FDataflowEditorViewportClientBase::Draw(View, PDI);
 
 	using namespace UE::Dataflow;
 	for (const TPair<FName, TUniquePtr<IDataflowConstructionVisualization>>& Visualization : FDataflowConstructionVisualizationRegistry::GetInstance().GetVisualizations())

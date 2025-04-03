@@ -22,6 +22,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "GeometryCache.h"
+#include "Dataflow/DataflowElement.h"
 
 #if WITH_EDITOR
 #include "Misc/FileHelper.h"
@@ -33,13 +34,17 @@
 //
 
 FDataflowSimulationScene::FDataflowSimulationScene(FPreviewScene::ConstructionValues ConstructionValues, UDataflowEditor* InEditor)
-	: FDataflowPreviewSceneBase(ConstructionValues, InEditor)
+	: FDataflowPreviewSceneBase(ConstructionValues, InEditor, FName("RootActor"))
 {
 	SceneDescription = NewObject<UDataflowSimulationSceneDescription>();
 	SceneDescription->SetSimulationScene(this);
 
 	SimulationGenerator = MakeShared<UE::Dataflow::FDataflowSimulationGenerator>();
-	AChaosCacheManager* const CacheManager = GetWorld()->SpawnActor<AChaosCacheManager>();
+
+	FActorSpawnParameters SpawnParameters;
+	SpawnParameters.Name = FName("Simulation Components");
+	
+	AChaosCacheManager* const CacheManager = GetWorld()->SpawnActor<AChaosCacheManager>(SpawnParameters);
 	CacheManager->SetEditorIconVisibility(false);
 	RootSceneActor = CacheManager;
 
@@ -117,12 +122,21 @@ void FDataflowSimulationScene::ResetSimulationScene()
 	// Destroy the spawned root actor
 	if(PreviewActor && GetWorld())
 	{
+		PreviewActor->ForEachComponent<UActorComponent>(true, [this](UActorComponent* ActorComponent)
+		{
+			RemoveSceneObject(ActorComponent);
+		});
+		RemoveSceneObject(PreviewActor);
+		
 		GetWorld()->EditorDestroyActor(PreviewActor, true);
 			
 		// Since deletion can be delayed, rename to avoid future name collision
 		// Call UObject::Rename directly on actor to avoid AActor::Rename which unnecessarily sunregister and re-register components
 		PreviewActor->UObject::Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors | REN_ForceNoResetLoaders);
 	}
+	RemoveSceneObject(RootSceneActor);
+
+	bPreviewSceneDirty = true;
 	
 	// Unbind the scene selection
 	UnbindSceneSelection();
@@ -215,10 +229,22 @@ void FDataflowSimulationScene::CreateSimulationScene()
 		SimulationGenerator->SetDeltaTime(DeltaTime);
 		// Setup all the skelmesh animations
 		UE::Dataflow::SetupSkeletonAnimation(PreviewActor, SceneDescription->bSkeletalMeshVisibility);
+
+		if(PreviewActor)
+		{
+			PreviewActor->ForEachComponent<UActorComponent>(true, [this](UActorComponent* ActorComponent)
+			{
+				AddSceneObject(ActorComponent, false);
+			});
+			AddSceneObject(PreviewActor, false);
+		}
+		AddSceneObject(RootSceneActor, false);
 		
 		GetWorld()->GetSubsystem<UDataflowSimulationManager>()->SetSimulationEnabled(false);
 	}
 
+	bPreviewSceneDirty = true;
+	
 	// update the selection binding since we are constantly editing the graph
 	BindSceneSelection();
 

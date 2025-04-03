@@ -15,6 +15,7 @@
 #include "DataflowNode.generated.h"
 
 class UScriptStruct;
+struct FDataflowBaseElement;
 
 namespace UE::Dataflow {
 	struct FNodeParameters {
@@ -115,9 +116,14 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #if WITH_EDITOR
 	struct FDebugDrawParameters
 	{
-		bool bNodeIsSelected;
-		bool bNodeIsPinned;
-		FName CurrentViewMode;
+		/** Boolean to check if the node is selected or not */
+		bool bNodeIsSelected = false;
+
+		/** Boolean to check if the node is pinned or not */
+		bool bNodeIsPinned = false;
+
+		/** Current view mode to use in the debug draw */
+		FName CurrentViewMode = NAME_None;
 	};
 
 	/** Override if DebugDraw has been implemented.*/

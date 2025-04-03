@@ -4,6 +4,7 @@
 #include "EditorViewportClient.h"
 #include "InputBehaviorSet.h"
 
+struct FDataflowBaseElement;
 class FEditorModeTools;
 class FPreviewScene;
 class SEditorViewport;
@@ -26,6 +27,10 @@ protected:
 	// FGCObject
 	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 
+	//~ Begin FEditorViewportClient interface
+	virtual void Draw(const FSceneView* View, FPrimitiveDrawInterface* PDI) override;
+	//~ End FEditorViewportClient interface
+
 	/** Dataflow preview scene from the toolkit */
 	FDataflowPreviewSceneBase* DataflowPreviewScene = nullptr;
 
@@ -35,7 +40,14 @@ protected:
 	/** All behaviors available to the current viewport (subclasses can add to this set) */
 	TObjectPtr<UInputBehaviorSet> BehaviorSet;
 
+protected :
+
+	/** Get all the scene selected elements */
+	void GetSelectedElements(HHitProxy* HitProxy, TArray<FDataflowBaseElement*>& SelectedElements) const;
+
 private:
+	/** Handle the focus request onto the bounding box */
+	void HandleFocusRequest(const FBox& BoundingBox);
 
 	// IInputBehaviorSource
 	virtual const UInputBehaviorSet* GetInputBehaviors() const override;
@@ -47,4 +59,6 @@ private:
 	/** Handle for callback when preview scene profile settings change */
 	FDelegateHandle OnAssetViewerSettingsChangedDelegateHandle;
 
+	/** Handle for callback when preview scene focus request is triggered */
+	FDelegateHandle OnFocusRequestDelegateHandle;
 };

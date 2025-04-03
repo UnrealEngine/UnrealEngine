@@ -39,7 +39,10 @@ public:
 	virtual void UpdateViewData() override;
 
 	/** Update the view based on changes in the construction view */
-	virtual void ConstructionViewSelectionChanged(const TArray<UPrimitiveComponent*>& InSelectedComponents) override;
+	virtual void ConstructionViewSelectionChanged(const TArray<UPrimitiveComponent*>& SelectedComponents, const TArray<FDataflowBaseElement*>& SelectedElements) override;
+	
+	/** Update the view based on changes in the simulation view */
+	virtual void SimulationViewSelectionChanged(const TArray<UPrimitiveComponent*>& SelectedComponents, const TArray<FDataflowBaseElement*>& SelectedElements) override {}
 
 	/** Add GC managed objects*/
 	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;

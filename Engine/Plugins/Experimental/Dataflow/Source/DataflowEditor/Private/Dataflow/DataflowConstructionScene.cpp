@@ -21,8 +21,10 @@
 //
 
 FDataflowConstructionScene::FDataflowConstructionScene(FPreviewScene::ConstructionValues ConstructionValues, UDataflowEditor* InEditor)
-	: FDataflowPreviewSceneBase(ConstructionValues, InEditor)
-{}
+	: FDataflowPreviewSceneBase(ConstructionValues, InEditor, FName("Construction Components"))
+{
+	RootSceneActor->GetName();
+}
 
 FDataflowConstructionScene::~FDataflowConstructionScene()
 {
@@ -136,6 +138,8 @@ void FDataflowConstructionScene::UpdateDynamicMeshComponents()
 	// cleared and rebuilt from scratch. This will genrate a 
 	// list of UPrimitiveComponents for rendering.
 	ResetDynamicMeshComponents();
+
+	AddSceneObject(RootSceneActor, true);
 
 	if (const TObjectPtr<UDataflowBaseContent>& EditorContent = GetEditorContent())
 	{
@@ -268,9 +272,9 @@ void FDataflowConstructionScene::UpdateDynamicMeshComponents()
 					}
 				}
 			}
-
 		}
 	}
+	bPreviewSceneDirty = true;
 }
 
 void FDataflowConstructionScene::ResetDynamicMeshComponents()
@@ -286,10 +290,14 @@ void FDataflowConstructionScene::ResetDynamicMeshComponents()
 			SelectedComponents->Deselect(DynamicMeshComponent);
 			DynamicMeshComponent->PushSelectionToProxy();
 		}
+		RemoveSceneObject(DynamicMeshComponent);
 		RemoveComponent(DynamicMeshComponent);
 		DynamicMeshComponent->DestroyComponent();
 	}
 	DynamicMeshComponents.Reset();
+	bPreviewSceneDirty = true;
+
+	RemoveSceneObject(RootSceneActor);
 }
 
 TObjectPtr<UDynamicMeshComponent>& FDataflowConstructionScene::AddDynamicMeshComponent(FDataflowRenderKey InKey, const FString& MeshName, UE::Geometry::FDynamicMesh3&& DynamicMesh, const TArray<UMaterialInterface*>& MaterialSet)
@@ -343,6 +351,7 @@ TObjectPtr<UDynamicMeshComponent>& FDataflowConstructionScene::AddDynamicMeshCom
 
 	AddComponent(DynamicMeshComponent, DynamicMeshComponent->GetRelativeTransform());	
 	DynamicMeshComponents.Emplace(InKey, DynamicMeshComponent);
+	AddSceneObject(DynamicMeshComponent, true);
 	return DynamicMeshComponents[InKey];
 }
 
@@ -467,6 +476,7 @@ void FDataflowConstructionScene::UpdateConstructionScene()
 		TerminalContent->SetConstructionDirty(false);
 	}
 }
+
 
 #undef LOCTEXT_NAMESPACE
 

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Dataflow/DataflowSkeletalMeshNodes.h"
+#include "Dataflow/DataflowContent.h"
 #include "Dataflow/DataflowCore.h"
 #include "Dataflow/DataflowEngine.h"
 #include "Dataflow/DataflowEngineTypes.h"
@@ -8,6 +9,13 @@
 #include "UObject/UnrealTypePrivate.h"
 #include "Animation/Skeleton.h"
 #include "Engine/SkeletalMesh.h"
+#include "SkeletalDebugRendering.h"
+#include "Dataflow/DataflowDebugDrawInterface.h"
+#include "Dataflow/DataflowElement.h"
+
+//#if WITH_EDITOR
+//#include "Dataflow/DataflowRenderingViewMode.h"
+//#endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DataflowSkeletalMeshNodes)
 
@@ -26,6 +34,117 @@ namespace UE::Dataflow
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+///
+
+void FDataflowDebugDrawSkeletonObject::PopulateDataflowElements()
+{
+	ElementsOffset = DataflowElements.Num();
+	ElementsSize = ReferenceSkeleton.GetNum();
+	
+	DataflowElements.Reserve(ElementsOffset + ElementsSize);
+	
+	for(int32 BoneIndex = 0; BoneIndex < ElementsSize; ++BoneIndex)
+	{
+		int32 ParentIndex = ReferenceSkeleton.GetParentIndex(BoneIndex);
+		FBox BoundingBox;
+		BoundingBox += ReferenceSkeleton.GetBoneAbsoluteTransform(BoneIndex).GetLocation();
+		if(ParentIndex == INDEX_NONE)
+		{
+			ParentIndex = 0;
+		}
+		else
+		{
+			ParentIndex += ElementsOffset;
+			if(ParentIndex < DataflowElements.Num())
+			{
+				DataflowElements[ParentIndex]->BoundingBox += ReferenceSkeleton.GetBoneAbsoluteTransform(BoneIndex).GetLocation();
+			}
+		}
+		if (ParentIndex < DataflowElements.Num())
+		{
+			TSharedPtr<FDataflowProxyElement> ProxyElement = MakeShared<FDataflowProxyElement>(ReferenceSkeleton.GetBoneName(BoneIndex).ToString(),
+				DataflowElements[ParentIndex].Get(), BoundingBox, true);
+			ProxyElement->ElementProxy = MakeRefCount<HDataflowElementHitProxy>(ElementsOffset + BoneIndex, FName(ProxyElement->ElementName));
+			DataflowElements.Add(ProxyElement);
+		}
+	}
+}
+
+FBox FDataflowDebugDrawSkeletonObject::ComputeBoundingBox() const
+{
+	FBox BoundingBox(ForceInitToZero);
+
+	const uint32 ElementsEnd = ElementsSize + ElementsOffset;;
+	for(uint32 ElementIndex = ElementsOffset; ElementIndex < ElementsEnd; ++ElementIndex)
+	{
+		BoundingBox += DataflowElements[ElementIndex]->BoundingBox;
+	}
+
+	return BoundingBox;
+}
+
+void FDataflowDebugDrawSkeletonObject::DrawDataflowElements(FPrimitiveDrawInterface* PDI) const
+{
+	const uint32 NumBones = ReferenceSkeleton.GetNum();
+
+	TArray<FBoneIndexType> RequiredBones;
+	TArray<TRefCountPtr<HHitProxy>> HitProxies;
+	TArray<FLinearColor> BoneColors;
+	TArray<FTransform> WorldTransforms;
+	TArray<int32> SelectedBones;
+	
+	ReferenceSkeleton.GetBoneAbsoluteTransforms(WorldTransforms);
+	RequiredBones.Reserve(NumBones);
+
+	if(NumBones == ElementsSize)
+	{
+		for(int32 BoneIndex = 0; BoneIndex < ElementsSize; ++BoneIndex)
+		{
+			IDataflowDebugDrawInterface::FDataflowElementsType::ElementType& DataflowElement = DataflowElements[ElementsOffset+BoneIndex];
+			if(DataflowElement.IsValid())
+			{
+				if(DataflowElement->bIsVisible)
+				{
+					RequiredBones.Add(BoneIndex);
+				}
+				if(DataflowElement->bIsSelected)
+				{
+					SelectedBones.Add(BoneIndex);
+				}
+				// Populate the proxies with the ones stored on the elements. 
+				if(DataflowElement->IsA(FDataflowProxyElement::StaticType()))
+				{
+					if (FDataflowProxyElement* ProxyElement = StaticCast<FDataflowProxyElement*>(DataflowElement.Get()))
+					{
+						HitProxies.Add(ProxyElement->ElementProxy);
+					}
+				}
+			}
+		}
+	}
+	
+	FSkelDebugDrawConfig DrawConfig;
+	DrawConfig.bUseMultiColorAsDefaultColor = true;
+	DrawConfig.BoneDrawMode = EBoneDrawMode::Selected;
+	DrawConfig.BoneDrawSize = 1.f;
+	DrawConfig.bAddHitProxy = true;
+	DrawConfig.bForceDraw = true;
+	DrawConfig.DefaultBoneColor = FLinearColor(0.0f,0.0f,0.025f,1.0f);
+	DrawConfig.AffectedBoneColor = FLinearColor(1.0f,1.0f,1.0f,1.0f);
+	DrawConfig.SelectedBoneColor = FLinearColor(0.2f,1.0f,0.2f,1.0f);
+	DrawConfig.ParentOfSelectedBoneColor = FLinearColor(0.85f,0.45f,0.12f,1.0f);
+	
+	SkeletalDebugRendering::DrawBones(
+		PDI, FVector::Zero(),
+		RequiredBones,
+		ReferenceSkeleton,
+		WorldTransforms,
+		SelectedBones,
+		BoneColors,
+		HitProxies,
+		DrawConfig
+	);
+}
 
 void FGetSkeletalMeshDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
@@ -60,6 +179,26 @@ void FGetSkeletalMeshDataflowNode::SetAssetProperty(UObject* Asset)
 		SkeletalMesh = SkeletalMeshAsset;
 	}
 }
+
+#if WITH_EDITOR
+void FGetSkeletalMeshDataflowNode::DebugDraw(UE::Dataflow::FContext& Context,
+		IDataflowDebugDrawInterface& DataflowRenderingInterface,
+		const FDebugDrawParameters& DebugDrawParameters) const
+{
+	if(SkeletalMesh)
+	{
+		TRefCountPtr<IDataflowDebugDrawObject> SkeletonObject(MakeDebugDrawObject<FDataflowDebugDrawSkeletonObject>(
+			DataflowRenderingInterface.ModifyDataflowElements(), SkeletalMesh->GetRefSkeleton()));
+	
+		DataflowRenderingInterface.DrawObject(SkeletonObject);
+	}
+}
+
+bool FGetSkeletalMeshDataflowNode::CanDebugDrawViewMode(const FName& ViewModeName) const
+{
+	return true;// ViewModeName == UE::Dataflow::FDataflowConstruction3DViewMode::Name;
+}
+#endif
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -96,6 +235,28 @@ void FGetSkeletonDataflowNode::SetAssetProperty(UObject* Asset)
 		Skeleton = SkeletonAsset;
 	}
 }
+
+#if WITH_EDITOR
+
+void FGetSkeletonDataflowNode::DebugDraw(UE::Dataflow::FContext& Context,
+		IDataflowDebugDrawInterface& DataflowRenderingInterface,
+		const FDebugDrawParameters& DebugDrawParameters) const
+{
+	if(Skeleton)
+	{
+		TRefCountPtr<IDataflowDebugDrawObject> SkeletonObject(MakeDebugDrawObject<FDataflowDebugDrawSkeletonObject>(
+			DataflowRenderingInterface.ModifyDataflowElements(), Skeleton->GetReferenceSkeleton()));
+	
+		DataflowRenderingInterface.DrawObject(SkeletonObject);
+	}
+}
+
+bool FGetSkeletonDataflowNode::CanDebugDrawViewMode(const FName& ViewModeName) const
+{
+	return true;//ViewModeName == UE::Dataflow::FDataflowConstruction3DViewMode::Name;
+}
+
+#endif
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 

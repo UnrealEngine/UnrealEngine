@@ -98,19 +98,27 @@ void FDataflowSimulationViewportClient::OnViewportClicked(HHitProxy* HitProxy)
 			Component->PushSelectionToProxy();
 		}
 	}
-
 	SelectedComponents->EndBatchSelectOperation();
 
 	for (UPrimitiveComponent* const Component : PreviouslySelectedComponents)
 	{
 		Component->PushSelectionToProxy();
 	}
+
+	TArray<UPrimitiveComponent*> CurrentlySelectedComponents;
+	SelectedComponents->GetSelectedObjects<UPrimitiveComponent>(CurrentlySelectedComponents);
+
+	// Get all the scene selected elements 
+	TArray<FDataflowBaseElement*> DataflowElements;
+	GetSelectedElements(HitProxy, DataflowElements);
+	
+	OnSelectionChangedMulticast.Broadcast(CurrentlySelectedComponents, DataflowElements);
 }
 
 
 void FDataflowSimulationViewportClient::Draw(const FSceneView* View, FPrimitiveDrawInterface* PDI)
 {
-	FEditorViewportClient::Draw(View, PDI);
+	FDataflowEditorViewportClientBase::Draw(View, PDI);
 
 	using namespace UE::Dataflow;
 	const TMap<FName, TUniquePtr<IDataflowSimulationVisualization>>& Visualizations = FDataflowSimulationVisualizationRegistry::GetInstance().GetVisualizations();
