@@ -5,7 +5,7 @@
 #include "PCGComponent.h"
 #include "PCGModule.h"
 #include "PCGParamData.h"
-#include "Data/PCGPointData.h"
+#include "Data/PCGBasePointData.h"
 #include "Elements/IO/PCGExternalDataContext.h"
 #include "Helpers/PCGDynamicTrackingHelpers.h"
 
@@ -127,7 +127,11 @@ bool FPCGLoadDataTableElement::PrepareLoad(FPCGExternalDataContext* Context) con
 
 	if (Settings->OutputType == EPCGExclusiveDataType::Point)
 	{
-		UPCGPointData* PointData = FPCGContext::NewObject_AnyThread<UPCGPointData>(Context);
+		UPCGBasePointData* PointData = FPCGContext::NewPointData_AnyThread(Context);
+		// Dummy implementation - note that we do initialize the points here in cases where some of the properties would not be set
+		// Set num points before creating accessors
+		PointData->SetNumPoints(DataTable->GetRowMap().Num());
+
 		check(PointData);
 		OutData = PointData;
 		OutMetadata = PointData->MutableMetadata();
@@ -241,16 +245,7 @@ bool FPCGLoadDataTableElement::ExecuteLoad(FPCGExternalDataContext* Context) con
 	UPCGData* Data = PointDataAccessorMapping.Data;
 	check(Data);
 
-	if (UPCGPointData* PointData = Cast<UPCGPointData>(Data))
-	{
-		TArray<FPCGPoint>& Points = PointData->GetMutablePoints();
-		if (Points.IsEmpty())
-		{
-			// Dummy implementation - note that we do initialize the points here in cases where some of the properties would not be set
-			Points.SetNum(DataTable->GetRowMap().Num());
-		}
-	}
-	else if (UPCGParamData* ParamData = Cast<UPCGParamData>(Data))
+	if (UPCGParamData* ParamData = Cast<UPCGParamData>(Data))
 	{
 		check(ParamData->Metadata);
 		TArray<FName> AttributeNames;

@@ -149,24 +149,24 @@ bool FPCGLoadAlembicElement::ExecuteLoad(FPCGExternalDataContext* InContext) con
 	{
 		for (const FPCGExternalDataContext::FPointDataAccessorsMapping& DataMapping : Context->PointDataAccessorsMapping)
 		{
-			UPCGPointData* PointData = Cast<UPCGPointData>(DataMapping.Data);
+			UPCGBasePointData* PointData = Cast<UPCGBasePointData>(DataMapping.Data);
 
 			if (!PointData)
 			{
 				continue;
 			}
 
-			TArray<FPCGPoint>& Points = PointData->GetMutablePoints();
+			TPCGValueRange<FTransform> TransformRange = PointData->GetTransformValueRange(/*bAllocate=*/true);
 
-			for (FPCGPoint& Point : Points)
+			for (int32 PointIndex = 0; PointIndex < PointData->GetNumPoints(); ++PointIndex)
 			{
-				Point.Transform = Point.Transform * ConversionTransform;
+				TransformRange[PointIndex] = TransformRange[PointIndex] * ConversionTransform;
 
 				if (bFlipRotationW)
 				{
-					FQuat Rotation = Point.Transform.GetRotation();
+					FQuat Rotation = TransformRange[PointIndex].GetRotation();
 					Rotation.W *= -1;
-					Point.Transform.SetRotation(Rotation);
+					TransformRange[PointIndex].SetRotation(Rotation);
 				}
 			}
 		}

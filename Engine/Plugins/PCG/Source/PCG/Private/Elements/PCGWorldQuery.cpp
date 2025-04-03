@@ -5,7 +5,6 @@
 #include "PCGComponent.h"
 #include "PCGContext.h"
 #include "PCGSubsystem.h"
-#include "Data/PCGPointData.h"
 #include "Grid/PCGLandscapeCache.h"
 #include "Helpers/PCGHelpers.h"
 #include "Helpers/PCGWorldQueryHelpers.h"

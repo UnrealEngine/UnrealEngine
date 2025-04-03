@@ -3,7 +3,7 @@
 #include "Elements/PCGCreatePointsSphere.h"
 
 #include "PCGComponent.h"
-#include "Data/PCGPointData.h"
+#include "Data/PCGBasePointData.h"
 #include "Elements/PCGCreatePoints.h"
 #include "Helpers/PCGAsync.h"
 #include "Helpers/PCGHelpers.h"
@@ -437,8 +437,7 @@ bool FPCGCreatePointsSphereElement::ExecuteInternal(FPCGContext* InContext) cons
 	TArray<FPCGTaggedData>& Outputs = InContext->OutputData.TaggedData;
 	FPCGTaggedData& Output = Outputs.Emplace_GetRef();
 
-	UPCGPointData* PointData = FPCGContext::NewObject_AnyThread<UPCGPointData>(InContext);
-	TArray<FPCGPoint>& OutputPoints = PointData->GetMutablePoints();
+	UPCGBasePointData* PointData = FPCGContext::NewPointData_AnyThread(InContext);
 	Output.Data = PointData;
 
 	FTransform LocalTransform = Settings->CoordinateSpace == EPCGCoordinateSpace::World ? FTransform::Identity : InContext->ExecutionSource->GetExecutionState().GetTransform();
@@ -456,7 +455,8 @@ bool FPCGCreatePointsSphereElement::ExecuteInternal(FPCGContext* InContext) cons
 	// Point scale should not be relative to the coordinate space
 	LocalTransform.SetScale3D(FVector::One());
 
-	OutputPoints.Reserve(OutLocalPointLocations.Num());
+	TArray<TTuple<FTransform, int32>> Points;
+	Points.Reserve(OutLocalPointLocations.Num());
 
 	for (int Index = 0; Index < OutLocalPointLocations.Num(); ++Index)
 	{
@@ -491,9 +491,22 @@ bool FPCGCreatePointsSphereElement::ExecuteInternal(FPCGContext* InContext) cons
 
 		if (!CullingShape || (CullingShape->GetDensityAtPosition(PointTransform.GetLocation()) > 0.f))
 		{
-			FPCGPoint& OutPoint = OutputPoints.Emplace_GetRef(PointTransform, 1.f, PCGHelpers::ComputeSeedFromPosition(OutLocalPointLocations[Index]));
-			OutPoint.Steepness = Settings->PointSteepness;
+			Points.Add({ PointTransform, PCGHelpers::ComputeSeedFromPosition(OutLocalPointLocations[Index]) });
 		}
+	}
+
+	PointData->SetNumPoints(Points.Num());
+	PointData->SetDensity(1.0f);
+	PointData->SetSteepness(Settings->PointSteepness);
+	PointData->AllocateProperties(EPCGPointNativeProperties::Transform | EPCGPointNativeProperties::Seed);
+
+	TPCGValueRange<FTransform> TransformRange = PointData->GetTransformValueRange(/*bAllocate=*/false);
+	TPCGValueRange<int32> SeedRange = PointData->GetSeedValueRange(/*bAllocate=*/false);
+
+	for (int32 Index = 0; Index < PointData->GetNumPoints(); ++Index)
+	{
+		TransformRange[Index] = Points[Index].Get<0>();
+		SeedRange[Index] = Points[Index].Get<1>();
 	}
 
 	return true;

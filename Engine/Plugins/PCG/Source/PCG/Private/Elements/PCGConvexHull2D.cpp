@@ -4,7 +4,7 @@
 
 #include "PCGContext.h"
 #include "PCGModule.h"
-#include "Data/PCGPointData.h"
+#include "Data/PCGBasePointData.h"
 
 #include "Math/ConvexHull2d.h"
 
@@ -28,7 +28,7 @@ bool FPCGConvexHull2DElement::ExecuteInternal(FPCGContext* Context) const
 
 	for (const FPCGTaggedData& Input : Context->InputData.GetInputsByPin(PCGPinConstants::DefaultInputLabel))
 	{
-		const UPCGPointData* PointData = Cast<UPCGPointData>(Input.Data);
+		const UPCGBasePointData* PointData = Cast<UPCGBasePointData>(Input.Data);
 
 		if (!PointData)
 		{
@@ -36,22 +36,30 @@ bool FPCGConvexHull2DElement::ExecuteInternal(FPCGContext* Context) const
 			continue;
 		}
 
-		const TArray<FPCGPoint>& Points = PointData->GetPoints();
-
 		TArray<FVector> PointsPositions;
 		TArray<int32> ConvexHullIndices;
-		Algo::Transform(Points, PointsPositions, [](const FPCGPoint& Point) { return Point.Transform.GetLocation(); });
+
+		const FConstPCGPointValueRanges InRanges(PointData);
+		Algo::Transform(InRanges.TransformRange, PointsPositions, [](const FTransform& Transform) { return Transform.GetLocation(); });
 
 		ConvexHull2D::ComputeConvexHull(PointsPositions, ConvexHullIndices);
 
 		FPCGTaggedData& Output = Outputs.Add_GetRef(Input);
-		UPCGPointData* OutputPointData = FPCGContext::NewObject_AnyThread<UPCGPointData>(Context);
-		OutputPointData->InitializeFromData(PointData);
-		TArray<FPCGPoint>& OutPoints = OutputPointData->GetMutablePoints();
-		OutPoints.Reserve(ConvexHullIndices.Num());
+		UPCGBasePointData* OutputPointData = FPCGContext::NewPointData_AnyThread(Context);
+		
+		FPCGInitializeFromDataParams InitializeFromDataParams(PointData);
+		InitializeFromDataParams.bInheritSpatialData = false;
+		OutputPointData->InitializeFromDataWithParams(InitializeFromDataParams);
+		
+		OutputPointData->SetNumPoints(ConvexHullIndices.Num());
+		OutputPointData->AllocateProperties(PointData->GetAllocatedProperties());
+
+		FPCGPointValueRanges OutRanges(OutputPointData, /*bAllocate=*/false);
+		int32 WriteIndex = 0;
 		for (int32 Index : ConvexHullIndices)
 		{
-			OutPoints.Add(Points[Index]);
+			OutRanges.SetFromValueRanges(WriteIndex, InRanges, Index);
+			++WriteIndex;
 		}
 
 		Output.Data = OutputPointData;

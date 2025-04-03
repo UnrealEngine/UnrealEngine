@@ -3,7 +3,7 @@
 #include "Elements/PCGMakeConcreteElement.h"
 
 #include "PCGContext.h"
-#include "Data/PCGPointData.h"
+#include "Data/PCGBasePointData.h"
 #include "Data/PCGSpatialData.h"
 
 #define LOCTEXT_NAMESPACE "PCGMakeConcreteElement"
@@ -58,7 +58,7 @@ bool FPCGMakeConcreteElement::ExecuteInternal(FPCGContext* InContext) const
 		Output.Pin = PCGPinConstants::DefaultOutputLabel;
 		if (!bDataIsConcrete)
 		{
-			Output.Data = InputSpatialData->ToPointData(InContext);
+			Output.Data = InputSpatialData->ToBasePointData(InContext);
 		}
 	}
 

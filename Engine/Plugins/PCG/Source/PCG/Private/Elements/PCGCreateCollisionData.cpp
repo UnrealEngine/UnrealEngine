@@ -4,7 +4,7 @@
 
 #include "PCGContext.h"
 #include "Data/PCGCollisionWrapperData.h"
-#include "Data/PCGPointData.h"
+#include "Data/PCGBasePointData.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGCreateCollisionData)
 
@@ -48,16 +48,11 @@ FPCGElementPtr UPCGCreateCollisionDataSettings::CreateElement() const
 	return MakeShared<FPCGCreateCollisionDataElement>();
 }
 
-FPCGCreateCollisionContext::~FPCGCreateCollisionContext()
+void FPCGCreateCollisionContext::AddExtraStructReferencedObjects(FReferenceCollector& Collector)
 {
-	// If the execution is cancelled between the prepare data and the execution,
-	// we might have data that's been rooted temporarily - take care of this here.
 	for (InputMeshData& ThisInputData : PerInputData)
 	{
-		if (ThisInputData.Data && ThisInputData.Data->IsRooted())
-		{
-			ThisInputData.Data->RemoveFromRoot();
-		}
+		Collector.AddReferencedObject(ThisInputData.Data);
 	}
 }
 
@@ -79,7 +74,7 @@ bool FPCGCreateCollisionDataElement::PrepareDataInternal(FPCGContext* InContext)
 		{
 			const FPCGTaggedData& Input = Inputs[InputIndex];
 
-			if (const UPCGPointData* PointData = Cast<UPCGPointData>(Input.Data))
+			if (const UPCGBasePointData* PointData = Cast<UPCGBasePointData>(Input.Data))
 			{
 				FPCGCreateCollisionContext::InputMeshData InputMeshData;
 				InputMeshData.InputIndex = InputIndex;
@@ -94,9 +89,6 @@ bool FPCGCreateCollisionDataElement::PrepareDataInternal(FPCGContext* InContext)
 				}
 				else
 				{
-					// Root object so it can't get deleted until we finish initialize and properly manage it as part of the collection.
-					InputMeshData.Data->AddToRoot();
-
 					for (const FSoftObjectPath& MeshPath : InputMeshData.MeshPaths)
 					{
 						if (!MeshPath.IsNull())
@@ -139,9 +131,6 @@ bool FPCGCreateCollisionDataElement::ExecuteInternal(FPCGContext* InContext) con
 		{
 			check(MatchingData->Data);
 			MatchingData->Data->FinalizeInitializationEx(MatchingData->MeshPaths);
-
-			// Unroot collision wrapper data object since it'll be tracked through the collection
-			MatchingData->Data->RemoveFromRoot();
 
 			Output.Data = MatchingData->Data;
 			

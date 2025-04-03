@@ -10,6 +10,7 @@
 #include "PCGClusterElement.generated.h"
 
 class UPCGPointData;
+class UPCGBasePointData;
 
 UENUM()
 enum class EPCGClusterAlgorithm
@@ -82,7 +83,17 @@ namespace PCGClusterElement
 {
 	struct FClusteringData
 	{
+		// Note: We need to explicitly disable warnings on these constructors/operators for clang to be happy with deprecated variables
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		FClusteringData() = default;
+		~FClusteringData() = default;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+		UE_DEPRECATED(5.6, "Use OutputData instead")
 		UPCGPointData* OutPointData = nullptr;
+
+		UPCGBasePointData* OutputData = nullptr;
+
 		TUniquePtr<IPCGAttributeAccessor> Accessor;
 		TUniquePtr<IPCGAttributeAccessorKeys> Keys;
 
@@ -164,4 +175,5 @@ class FPCGClusterElement : public TPCGTimeSlicedElementBase<PCGClusterElement::F
 protected:
 	virtual bool PrepareDataInternal(FPCGContext* InContext) const override;
 	virtual bool ExecuteInternal(FPCGContext* InContext) const override;
+	virtual bool SupportsBasePointDataInputs(FPCGContext* InContext) const override { return true; }
 };

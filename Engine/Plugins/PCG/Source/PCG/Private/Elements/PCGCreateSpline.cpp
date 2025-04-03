@@ -7,7 +7,7 @@
 #include "PCGContext.h"
 #include "PCGManagedResource.h"
 #include "PCGPin.h"
-#include "Data/PCGPointData.h"
+#include "Data/PCGBasePointData.h"
 #include "Data/PCGSplineData.h"
 #include "Helpers/PCGActorHelpers.h"
 #include "Helpers/PCGHelpers.h"
@@ -83,7 +83,7 @@ bool FPCGCreateSplineElement::ExecuteInternal(FPCGContext* Context) const
 			continue;
 		}
 
-		const UPCGPointData* PointData = SpatialData->ToPointData(Context);
+		const UPCGBasePointData* PointData = SpatialData->ToBasePointData(Context);
 
 		if (!PointData)
 		{
@@ -126,12 +126,12 @@ bool FPCGCreateSplineElement::ExecuteInternal(FPCGContext* Context) const
 		SplineData->InitializeFromData(PointData);
 		AActor* SplineActor = TargetActor;
 
-		const TArray<FPCGPoint>& Points = PointData->GetPoints();
+		const int32 NumPoints = PointData->GetNumPoints();
 		TArray<FSplinePoint> SplinePoints;
-		SplinePoints.Reserve(Points.Num());
+		SplinePoints.Reserve(NumPoints);
 
 		TArray<PCGMetadataEntryKey> SplineEntryKeys;
-		SplineEntryKeys.Reserve(Points.Num());
+		SplineEntryKeys.Reserve(NumPoints);
 		bool bHasAValidEntry = false;
 
 		const FTransform SplineActorTransform = SplineActor->GetTransform();
@@ -146,22 +146,24 @@ bool FPCGCreateSplineElement::ExecuteInternal(FPCGContext* Context) const
 			PointType = ESplinePointType::CurveCustomTangent;
 		}
 
-		for(int32 PointIndex = 0; PointIndex < Points.Num(); ++PointIndex)
+		FConstPCGPointValueRanges InRanges(PointData);
+
+		for(int32 PointIndex = 0; PointIndex < NumPoints; ++PointIndex)
 		{
-			const FPCGPoint& Point = Points[PointIndex];
-			const FTransform& PointTransform = Point.Transform;
+			const FTransform& PointTransform = InRanges.TransformRange[PointIndex];
 			const FVector LocalPosition = PointTransform.GetLocation() - SplineActorTransform.GetLocation();
 
+			int64 PointMetadataEntry = InRanges.MetadataEntryRange[PointIndex];
 			SplinePoints.Emplace(static_cast<float>(PointIndex),
 				LocalPosition,
-				ArriveTangentAttribute ? ArriveTangentAttribute->GetValueFromItemKey(Point.MetadataEntry) : FVector::ZeroVector,
-				LeaveTangentAttribute ? LeaveTangentAttribute->GetValueFromItemKey(Point.MetadataEntry) : FVector::ZeroVector,
+				ArriveTangentAttribute ? ArriveTangentAttribute->GetValueFromItemKey(PointMetadataEntry) : FVector::ZeroVector,
+				LeaveTangentAttribute ? LeaveTangentAttribute->GetValueFromItemKey(PointMetadataEntry) : FVector::ZeroVector,
 				PointTransform.GetRotation().Rotator(),
 				PointTransform.GetScale3D(),
 				PointType);
 
-			SplineEntryKeys.Emplace(Point.MetadataEntry);
-			bHasAValidEntry |= (Point.MetadataEntry != PCGInvalidEntryKey);
+			SplineEntryKeys.Emplace(PointMetadataEntry);
+			bHasAValidEntry |= (PointMetadataEntry != PCGInvalidEntryKey);
 		}
 
 		if (!bHasAValidEntry)

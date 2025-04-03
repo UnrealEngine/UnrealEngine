@@ -154,9 +154,9 @@ namespace PCGSurfaceSampler
 		return FIntVector2(CellMinX + (Index % CellCountX), CellMinY + (Index / CellCountX));
 	}
 
-	UPCGBasePointData* SampleSurface(FPCGContext* Context, const FSurfaceSamplerParams& ExecutionParams, const UPCGSurfaceData* InSurface, const UPCGSpatialData* InBoundingShape, const FBox& EffectiveBounds, bool bForcePointData)
+	UPCGBasePointData* SampleSurface(FPCGContext* Context, const FSurfaceSamplerParams& ExecutionParams, const UPCGSurfaceData* InSurface, const UPCGSpatialData* InBoundingShape, const FBox& EffectiveBounds, TSubclassOf<UPCGBasePointData> PointDataClass)
 	{
-		UPCGBasePointData* SampledData = bForcePointData ? FPCGContext::NewObject_AnyThread<UPCGPointData>(Context) : FPCGContext::NewPointData_AnyThread(Context);
+		UPCGBasePointData* SampledData = PointDataClass != nullptr ? FPCGContext::NewObject_AnyThread<UPCGBasePointData>(Context, GetTransientPackage(), PointDataClass) : FPCGContext::NewPointData_AnyThread(Context);
 		SampledData->InitializeFromData(InSurface);
 
 		FSurfaceSamplerData SamplerData;
@@ -170,14 +170,9 @@ namespace PCGSurfaceSampler
 
 	UPCGPointData* SampleSurface(FPCGContext* Context, const UPCGSurfaceData* InSurface, const UPCGSpatialData* InBoundingShape, const FBox& EffectiveBounds, const FSurfaceSamplerParams& ExecutionParams)
 	{
-		return CastChecked<UPCGPointData>(SampleSurface(Context, ExecutionParams, InSurface, InBoundingShape, EffectiveBounds, /*bForcePointData=*/true));
+		return CastChecked<UPCGPointData>(SampleSurface(Context, ExecutionParams, InSurface, InBoundingShape, EffectiveBounds, UPCGPointData::StaticClass()));
 	}
 
-	UPCGBasePointData* SampleSurface(FPCGContext* Context, const FSurfaceSamplerParams& ExecutionParams, const UPCGSurfaceData* InSurface, const UPCGSpatialData* InBoundingShape, const FBox& EffectiveBounds)
-	{
-		return SampleSurface(Context, ExecutionParams, InSurface, InBoundingShape, EffectiveBounds, /*bForcePointData=*/false);
-	}
-	
 	bool SampleSurface(FPCGContext* Context, const FSurfaceSamplerData& SamplerData, const UPCGSurfaceData* InSurface, const UPCGSpatialData* InBoundingShape, UPCGBasePointData* SampledData, const bool bTimeSlicingIsEnabled)
 	{
 		check(InSurface && SampledData);

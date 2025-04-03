@@ -5,7 +5,7 @@
 #include "PCGContext.h"
 #include "PCGParamData.h"
 #include "PCGPin.h"
-#include "Data/PCGPointData.h"
+#include "Data/PCGBasePointData.h"
 #include "Elements/Metadata/PCGMetadataElementCommon.h"
 #include "Helpers/PCGHelpers.h"
 #include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
@@ -17,20 +17,27 @@ namespace PCGRandomChoice
 	UPCGData* ChoosePointData(const UPCGData* InData, TArrayView<int32> InIndexes, FPCGContext* InContext)
 	{
 		// We know it is a point data
-		const UPCGPointData* InPointData = CastChecked<const UPCGPointData>(InData);
-		UPCGPointData* OutPointData = FPCGContext::NewObject_AnyThread<UPCGPointData>(InContext);
-		OutPointData->InitializeFromData(InPointData);
+		const UPCGBasePointData* InPointData = CastChecked<const UPCGBasePointData>(InData);
+		UPCGBasePointData* OutPointData = FPCGContext::NewPointData_AnyThread(InContext);
 
-		const TArray<FPCGPoint>& InPoints = InPointData->GetPoints();
-		TArray<FPCGPoint>& OutPoints = OutPointData->GetMutablePoints();
-		OutPoints.Reserve(InIndexes.Num());
+		FPCGInitializeFromDataParams InitializeFromDataParams(InPointData);
+		InitializeFromDataParams.bInheritSpatialData = false;
+		OutPointData->InitializeFromDataWithParams(InitializeFromDataParams);
+
+		OutPointData->SetNumPoints(InIndexes.Num());
+		OutPointData->AllocateProperties(InPointData->GetAllocatedProperties());
 
 		// Order needs to be stable to sort this part of the array
 		Algo::Sort(InIndexes);
 
-		for (int32 Index : InIndexes)
+		int32 WriteIndex = 0;
+		const FConstPCGPointValueRanges InRanges(InPointData);
+		FPCGPointValueRanges OutRanges(OutPointData, /*bAllocate=*/false);
+
+		for (int32 ReadIndex : InIndexes)
 		{
-			OutPoints.Add(InPoints[Index]);
+			OutRanges.SetFromValueRanges(WriteIndex, InRanges, ReadIndex);
+			++WriteIndex;
 		}
 
 		return OutPointData;
@@ -120,16 +127,16 @@ bool FPCGRandomChoiceElement::ExecuteInternal(FPCGContext* Context) const
 
 		UPCGData* (*ChooseFunc)(const UPCGData*, TArrayView<int32>, FPCGContext*) = nullptr;
 
-		if (const UPCGPointData* InputPointData = Cast<UPCGPointData>(CurrentInput.Data))
+		if (const UPCGBasePointData* InputPointData = Cast<UPCGBasePointData>(CurrentInput.Data))
 		{
-			const TArray<FPCGPoint>& InPoints = InputPointData->GetPoints();
-			NumElements = InPoints.Num();
+			const TConstPCGValueRange<int32> SeedRange = InputPointData->GetConstSeedValueRange();
+			NumElements = InputPointData->GetNumPoints();
 			ChooseFunc = &PCGRandomChoice::ChoosePointData;
 
 			// By default, combine the seed with the first point's seed so that multiple data produces different results.
-			if (!Settings->bHasCustomSeedSource && !InPoints.IsEmpty())
+			if (!Settings->bHasCustomSeedSource && NumElements > 0)
 			{
-				Seed = PCGHelpers::ComputeSeed(Seed, InPoints[0].Seed);
+				Seed = PCGHelpers::ComputeSeed(Seed, SeedRange[0]);
 			}
 		}
 		else if (const UPCGParamData* InputParamData = Cast<UPCGParamData>(CurrentInput.Data))

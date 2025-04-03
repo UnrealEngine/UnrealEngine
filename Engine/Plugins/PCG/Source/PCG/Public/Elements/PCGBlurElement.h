@@ -75,12 +75,22 @@ public:
 
 struct FPCGBlurIterState
 {
+	// Note: We need to explicitly disable warnings on these constructors/operators for clang to be happy with deprecated variables
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FPCGBlurIterState() = default;
+	~FPCGBlurIterState() = default;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 	TUniquePtr<const IPCGAttributeAccessor> InputAccessor;
 	TUniquePtr<IPCGAttributeAccessor> OutputAccessor;
 	TUniquePtr<const IPCGAttributeAccessorKeys> InputKeys;
 	TUniquePtr<IPCGAttributeAccessorKeys> OutputKeys;
 
+	UE_DEPRECATED(5.6, "Use InputData instead")
 	const UPCGPointData* InputPointData = nullptr;
+
+	const UPCGBasePointData* InputData = nullptr;
+	
 	// Need two working buffers as we are working in parallel. One for read, one for write.
 	TArray<uint8> WorkingBuffer1;
 	TArray<uint8> WorkingBuffer2;
@@ -93,5 +103,6 @@ protected:
 	virtual bool PrepareDataInternal(FPCGContext* InContext) const override;
 	virtual bool ExecuteInternal(FPCGContext* InContext) const override;
 	virtual EPCGElementExecutionLoopMode ExecutionLoopMode(const UPCGSettings* Settings) const override { return EPCGElementExecutionLoopMode::SinglePrimaryPin; }
+	virtual bool SupportsBasePointDataInputs(FPCGContext* InContext) const override { return true; }
 };
 

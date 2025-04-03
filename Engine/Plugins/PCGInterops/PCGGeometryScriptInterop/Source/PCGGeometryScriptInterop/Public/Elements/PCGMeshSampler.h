@@ -185,11 +185,14 @@ protected:
 struct FPCGMeshSamplerContext : public FPCGLoadObjectsFromPathContext
 {
 public:
-	~FPCGMeshSamplerContext();
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FPCGMeshSamplerContext() = default;
+	virtual ~FPCGMeshSamplerContext();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	using SetPointDensityFunc = void(*)(const FLinearColor&, FPCGPoint&);
 
-	void SetAttributeValues(int32 UVChannel, int32 TriangleId, const FVector& BarycentricCoord, FPCGPoint& OutPoint, int32 DataIndex);
+	void SetAttributeValues(int32 UVChannel, int32 TriangleId, const FVector& BarycentricCoord, int64& MetadataEntry, int32 DataIndex);
 	void SetPointColorAndDensity(SetPointDensityFunc SetPointDensityFuncPtr, int32 TriangleId, const FVector& BarycentricCoord, FPCGPoint& OutPoint, int32 DataIndex);
 
 protected:
@@ -206,7 +209,10 @@ public:
 	TArray<FGeometryScriptIndexList> TriangleIds;
 
 	// Output point data.
+	UE_DEPRECATED(5.6, "Use OutputData instead")
 	TArray<UPCGPointData*> OutPointData;
+
+	TArray<UPCGBasePointData*> OutputData;
 
 	// Optional attributes.
 	TArray<FPCGMetadataAttribute<FVector2D>*> UVAttributes;

@@ -5,7 +5,7 @@
 #include "PCGComponent.h"
 #include "PCGContext.h"
 #include "PCGDebugDrawComponent.h"
-#include "Data/PCGPointData.h"
+#include "Data/PCGBasePointData.h"
 #include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
 
 #define LOCTEXT_NAMESPACE "PCGVisualizeAttributeElement"
@@ -43,7 +43,7 @@ bool FPCGVisualizeAttribute::ExecuteInternal(FPCGContext* Context) const
 
 	for (const FPCGTaggedData& InputData : Inputs)
 	{
-		const UPCGPointData* PointData = Cast<const UPCGPointData>(InputData.Data);
+		const UPCGBasePointData* PointData = Cast<const UPCGBasePointData>(InputData.Data);
 		if (!PointData)
 		{
 			PCGLog::LogErrorOnGraph(LOCTEXT("InvalidInputType", "Input data type is not supported, only supports Point Data."), Context);
@@ -51,7 +51,7 @@ bool FPCGVisualizeAttribute::ExecuteInternal(FPCGContext* Context) const
 		}
 
 		// No points, early out
-		if (PointData->GetPoints().IsEmpty())
+		if (PointData->IsEmpty())
 		{
 			continue;
 		}
@@ -110,13 +110,15 @@ bool FPCGVisualizeAttribute::ExecuteInternal(FPCGContext* Context) const
 			SourceComponent->AddToManagedResources(ManagedComponent);
 		}
 
-		const TArray<FPCGPoint>& Points = PointData->GetPoints();
+		const TConstPCGValueRange<FTransform> TransformRanges = PointData->GetConstTransformValueRange();
 		TArray<FDebugRenderSceneProxy::FText3d> DebugStrings;
-		DebugStrings.Reserve(FMath::Min(Points.Num(), Settings->PointLimit));
+
+		const int32 NumPoints = FMath::Min(PointData->GetNumPoints(), Settings->PointLimit);
+		DebugStrings.Reserve(NumPoints);
 
 		// TODO: Optimize which points will be drawn by distance, or other measures, rather than by Index
 		// Debug messages are already culled by camera frustum, but a point limit is desired to prevent overloading
-		for (int I = 0; I < Points.Num() && I < Settings->PointLimit; ++I)
+		for (int I = 0; I < NumPoints; ++I)
 		{
 			FStringBuilderBase CompoundedString;
 
@@ -134,7 +136,7 @@ bool FPCGVisualizeAttribute::ExecuteInternal(FPCGContext* Context) const
 
 			CompoundedString = FString::Printf(TEXT("%s %s"), *CompoundedString, *ValuesToString[I]);
 
-			DebugStrings.Emplace(CompoundedString.ToString(), Points[I].Transform.GetLocation() + Settings->LocalOffset, Settings->Color);
+			DebugStrings.Emplace(CompoundedString.ToString(), TransformRanges[I].GetLocation() + Settings->LocalOffset, Settings->Color);
 		}
 
 		check(DebugDrawComponent);

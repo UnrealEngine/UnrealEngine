@@ -5,7 +5,7 @@
 #include "PCGContext.h"
 #include "PCGParamData.h"
 #include "PCGPin.h"
-#include "Data/PCGPointData.h"
+#include "Data/PCGBasePointData.h"
 #include "Helpers/PCGDataLayerHelpers.h"
 #include "Utils/PCGLogErrors.h"
 
@@ -133,12 +133,12 @@ bool FPCGPartitionByActorDataLayersElement::ExecuteInternal(FPCGContext* Context
 	TArray<TSoftObjectPtr<UDataLayerAsset>> IncludedDataLayerAssets = PCGDataLayerHelpers::GetDataLayerAssetsFromInput(Context, PCGDataLayerHelpers::Constants::IncludedDataLayersAttribute, Settings->IncludedDataLayers);
 	TArray<TSoftObjectPtr<UDataLayerAsset>> ExcludedDataLayerAssets = PCGDataLayerHelpers::GetDataLayerAssetsFromInput(Context, PCGDataLayerHelpers::Constants::ExcludedDataLayersAttribute, Settings->ExcludedDataLayers);
 
-	TMap<int32, UPCGPointData*> DataLayerCrcToOutputData;
+	TMap<int32, UPCGBasePointData*> DataLayerCrcToOutputData;
 
 	for (const FPCGTaggedData& Input : Inputs)
 	{
 		// @todo_pcg: support ParamData
-		const UPCGPointData* InData = Cast<UPCGPointData>(Input.Data);
+		const UPCGBasePointData* InData = Cast<UPCGBasePointData>(Input.Data);
 		if (!InData)
 		{
 			continue;
@@ -151,7 +151,7 @@ bool FPCGPartitionByActorDataLayersElement::ExecuteInternal(FPCGContext* Context
 
 		for (UPCGData* PartitionData : PartitionDataArray)
 		{
-			UPCGPointData* PartitionPointData = CastChecked<UPCGPointData>(PartitionData);
+			UPCGBasePointData* PartitionPointData = CastChecked<UPCGBasePointData>(PartitionData);
 
 			const TUniquePtr<const IPCGAttributeAccessor> Accessor = PCGAttributeAccessorHelpers::CreateConstAccessor(PartitionData, PartitionAttributeSource);
 			const TUniquePtr<const IPCGAttributeAccessorKeys> Keys = PCGAttributeAccessorHelpers::CreateConstKeys(PartitionData, PartitionAttributeSource);
@@ -185,15 +185,19 @@ bool FPCGPartitionByActorDataLayersElement::ExecuteInternal(FPCGContext* Context
 			TArray<const UDataLayerAsset*> ActorDataLayers = PCGPartitionByActorDataLayers::GetDataLayersFromActor(Actor, IncludedDataLayerAssets, ExcludedDataLayerAssets);
 			int32 DataLayerCrc = PCGPartitionByActorDataLayers::GetDataLayersCrc(ActorDataLayers);
 
-			UPCGPointData* PartitionOutputData = nullptr;
-			if (UPCGPointData** FoundOutputData = DataLayerCrcToOutputData.Find(DataLayerCrc))
+			UPCGBasePointData* PartitionOutputData = nullptr;
+			if (UPCGBasePointData** FoundOutputData = DataLayerCrcToOutputData.Find(DataLayerCrc))
 			{
 				PartitionOutputData = *FoundOutputData;
 			}
 			else
 			{
-				PartitionOutputData = FPCGContext::NewObject_AnyThread<UPCGPointData>(Context);
-				PartitionOutputData->InitializeFromData(PartitionPointData);
+				PartitionOutputData = FPCGContext::NewPointData_AnyThread(Context);
+
+				FPCGInitializeFromDataParams InitializeFromDataParams(PartitionPointData);
+				InitializeFromDataParams.bInheritSpatialData = false;
+				PartitionOutputData->InitializeFromDataWithParams(InitializeFromDataParams);
+
 				DataLayerCrcToOutputData.Add(DataLayerCrc, PartitionOutputData);
 
 				FPCGTaggedData& Output = Context->OutputData.TaggedData.Emplace_GetRef();
@@ -215,8 +219,10 @@ bool FPCGPartitionByActorDataLayersElement::ExecuteInternal(FPCGContext* Context
 			}
 
 			check(PartitionOutputData);
-			TArray<FPCGPoint>& MutablePoints = PartitionOutputData->GetMutablePoints();
-			MutablePoints.Append(PartitionPointData->GetPoints());
+			const int32 NumPoints = PartitionOutputData->GetNumPoints();
+			PartitionOutputData->SetNumPoints(NumPoints + PartitionPointData->GetNumPoints());
+			PartitionOutputData->AllocateProperties(PartitionPointData->GetAllocatedProperties());
+			PartitionPointData->CopyPointsTo(PartitionOutputData, 0, NumPoints, PartitionPointData->GetNumPoints());
 		}
 	}
 #else

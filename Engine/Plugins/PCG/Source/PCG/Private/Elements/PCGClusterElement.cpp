@@ -47,7 +47,7 @@ namespace PCGClusterElement
 
 			// Set up a few references to state data.
 			uint8& ProcessingStage = ClusteringData.ProcessingStage;
-			const TArray<FPCGPoint>& Points = ClusteringData.OutPointData->GetPoints();
+			const TConstPCGValueRange<FTransform> TransformRange = ClusteringData.OutputData->GetConstTransformValueRange();
 			const TArray<FVector, TInlineAllocator<16>>& Centroids = ClusteringData.Centroids;
 			TArray<int32>& ClusterAssignments = ClusteringData.PointToClusterAssignments;
 
@@ -56,7 +56,7 @@ namespace PCGClusterElement
 				TRACE_CPUPROFILER_EVENT_SCOPE(FPCGClusterElement::KMeans::IterationLoop);
 
 				// Find the centroid that best represents each point.
-				auto ProcessPoints = [&Points, &Centroids, &bConverged = ClusteringData.bConverged](const int32& PointIndex, int32& InOutCentroidIndex)
+				auto ProcessPoints = [&TransformRange, &Centroids, &bConverged = ClusteringData.bConverged](const int32& PointIndex, int32& InOutCentroidIndex)
 				{
 					TRACE_CPUPROFILER_EVENT_SCOPE(FPCGClusterElement::KMeans::ProcessPoints);
 
@@ -66,7 +66,7 @@ namespace PCGClusterElement
 					 * first iteration.
 					 */
 					int CentroidIndex = InOutCentroidIndex;
-					double MinDistanceSquared = FVector::DistSquared(Points[PointIndex].Transform.GetLocation(), Centroids[InOutCentroidIndex]);
+					double MinDistanceSquared = FVector::DistSquared(TransformRange[PointIndex].GetLocation(), Centroids[InOutCentroidIndex]);
 					for (CentroidIndex = 0; CentroidIndex < Centroids.Num(); ++CentroidIndex)
 					{
 						// Stabilizes against flipping centroids in the event of equidistant points
@@ -75,7 +75,7 @@ namespace PCGClusterElement
 							continue;
 						}
 
-						const double DistanceSquared = FVector::DistSquared(Points[PointIndex].Transform.GetLocation(), Centroids[CentroidIndex]);
+						const double DistanceSquared = FVector::DistSquared(TransformRange[PointIndex].GetLocation(), Centroids[CentroidIndex]);
 						if (DistanceSquared < MinDistanceSquared)
 						{
 							MinDistanceSquared = DistanceSquared;
@@ -108,18 +108,18 @@ namespace PCGClusterElement
 				}
 
 				// Update the centroids with newly added or removed points
-				auto ProcessCentroids = [Points, ClusterAssignments](const int32 CentroidIndex, FVector& OutResult)
+				auto ProcessCentroids = [TransformRange, ClusterAssignments](const int32 CentroidIndex, FVector& OutResult)
 				{
 					TRACE_CPUPROFILER_EVENT_SCOPE(FPCGClusterElement::KMeans::ProcessCentroids);
 
 					FVector CentroidSum = FVector::ZeroVector;
 					int Count = 0;
 
-					for (int PointIndex = 0; PointIndex < Points.Num(); ++PointIndex)
+					for (int PointIndex = 0; PointIndex < TransformRange.Num(); ++PointIndex)
 					{
 						if (ClusterAssignments[PointIndex] == CentroidIndex)
 						{
-							CentroidSum += Points[PointIndex].Transform.GetLocation();
+							CentroidSum += TransformRange[PointIndex].GetLocation();
 							++Count;
 						}
 					}
@@ -473,16 +473,17 @@ bool FPCGClusterElement::PrepareDataInternal(FPCGContext* InContext) const
 				PCGLog::InputOutput::LogFirstInputOnlyWarning(PCGClusterElement::Constants::InputCentroidsLabel, Context);
 			}
 
-			const UPCGPointData* CentroidPoints = Cast<UPCGPointData>(CentroidInputs[0].Data);
+			const UPCGBasePointData* CentroidPoints = Cast<UPCGBasePointData>(CentroidInputs[0].Data);
 			if (!CentroidPoints || CentroidPoints->IsEmpty())
 			{
 				return EPCGTimeSliceInitResult::NoOperation;
 			}
 
-			OutState.InitialCentroids.Reserve(CentroidPoints->GetPoints().Num());
-			for (const FPCGPoint& Point : CentroidPoints->GetPoints())
+			OutState.InitialCentroids.Reserve(CentroidPoints->GetNumPoints());
+			const TConstPCGValueRange<FTransform> TransformRange = CentroidPoints->GetConstTransformValueRange();
+			for (const FTransform& Transform : TransformRange)
 			{
-				OutState.InitialCentroids.Emplace(Point.Transform.GetLocation());
+				OutState.InitialCentroids.Emplace(Transform.GetLocation());
 			}
 		}
 
@@ -493,15 +494,20 @@ bool FPCGClusterElement::PrepareDataInternal(FPCGContext* InContext) const
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FPCGClusterElement::PrepareData::InitializeIteration);
 
-		const UPCGPointData* InputPointData = Cast<UPCGPointData>(PointInputs[IterationIndex].Data);
+		const UPCGBasePointData* InputPointData = Cast<UPCGBasePointData>(PointInputs[IterationIndex].Data);
 		if (!InputPointData || InputPointData->IsEmpty())
 		{
 			return EPCGTimeSliceInitResult::NoOperation;
 		}
 
-		UPCGPointData* OutPointData = FPCGContext::NewObject_AnyThread<UPCGPointData>(Context);
+		UPCGBasePointData* OutPointData = FPCGContext::NewPointData_AnyThread(Context);
 		OutPointData->InitializeFromData(InputPointData);
-		OutPointData->GetMutablePoints() = InputPointData->GetPointsCopy();
+
+		if (!OutPointData->HasSpatialDataParent())
+		{
+			UPCGBasePointData::SetPoints(InputPointData, OutPointData, {}, /*bCopyAll=*/true);
+		}
+
 		UPCGMetadata* OutPointMetadata = OutPointData->MutableMetadata();
 		check(OutPointMetadata);
 
@@ -511,7 +517,10 @@ bool FPCGClusterElement::PrepareDataInternal(FPCGContext* InContext) const
 			PCGMetadataElementCommon::ClearOrCreateAttribute(OutPointMetadata, Selector, 0, Context);
 		}
 
-		OutState.OutPointData = OutPointData;
+		OutState.OutputData = OutPointData;
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		OutState.OutPointData = Cast<UPCGPointData>(OutPointData);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		OutState.Accessor = PCGAttributeAccessorHelpers::CreateAccessor(OutPointData, Selector);
 		OutState.Keys = PCGAttributeAccessorHelpers::CreateKeys(OutPointData, Selector);
@@ -553,7 +562,7 @@ bool FPCGClusterElement::PrepareDataInternal(FPCGContext* InContext) const
 		{
 			if (ExecState.bSelectRandomCentroids)
 			{
-				const TArray<FPCGPoint>& Points = OutState.OutPointData->GetPoints();
+				const TConstPCGValueRange<FTransform> TransformRange = OutState.OutputData->GetConstTransformValueRange();
 
 				FRandomStream RandomStream(Settings->GetSeed());
 				TArray<int32> StartingIndices = PCGHelpers::GetRandomIndices(RandomStream, NumPoints, NumClusters);
@@ -561,7 +570,7 @@ bool FPCGClusterElement::PrepareDataInternal(FPCGContext* InContext) const
 				OutState.Centroids.Reserve(NumClusters);
 				for (int i = 0; i < NumClusters; ++i)
 				{
-					OutState.Centroids.Emplace(Points[StartingIndices[i]].Transform.GetLocation());
+					OutState.Centroids.Emplace(TransformRange[StartingIndices[i]].GetLocation());
 				}
 			}
 			else
@@ -591,13 +600,13 @@ bool FPCGClusterElement::PrepareDataInternal(FPCGContext* InContext) const
 			{
 				InitializeCentroids();
 
-				const TArray<FPCGPoint>& Points = OutPointData->GetPoints();
+				const TConstPCGValueRange<FTransform> TransformRange = OutState.OutputData->GetConstTransformValueRange();
 
 				// Normalization of point locations may be required to bring the GPD Function's Exponential Term into the -709.8 -> 709.8 range to prevent numerical overflow.
 				double MaxSquaredLength = std::numeric_limits<double>::min();
-				for (const FPCGPoint& Point : Points)
+				for (const FTransform& Transform : TransformRange)
 				{
-					MaxSquaredLength = FMath::Max(MaxSquaredLength, Point.Transform.GetLocation().SquaredLength());
+					MaxSquaredLength = FMath::Max(MaxSquaredLength, Transform.GetLocation().SquaredLength());
 				}
 
 				// Only normalize the system if needed.
@@ -614,12 +623,12 @@ bool FPCGClusterElement::PrepareDataInternal(FPCGContext* InContext) const
 					OutState.EMData.Gaussians.Emplace(OutState.Centroids[i] * OutState.EMData.ScalingFactor, FMatrix::Identity, 1.0 / NumClusters);
 				}
 
-				OutState.EMData.Probabilities.Initialize(Points.Num(), NumClusters);
+				OutState.EMData.Probabilities.Initialize(OutState.OutputData->GetNumPoints(), NumClusters);
 
-				OutState.EMData.NormalizedPointLocations.Reserve(Points.Num());
-				Algo::Transform(Points, OutState.EMData.NormalizedPointLocations, [ScalingFactor = OutState.EMData.ScalingFactor](const FPCGPoint& Point)
+				OutState.EMData.NormalizedPointLocations.Reserve(OutState.OutputData->GetNumPoints());
+				Algo::Transform(TransformRange, OutState.EMData.NormalizedPointLocations, [ScalingFactor = OutState.EMData.ScalingFactor](const FTransform& Transform)
 				{
-					return Point.Transform.GetLocation() * ScalingFactor;
+					return Transform.GetLocation() * ScalingFactor;
 				});
 
 				break;
@@ -671,10 +680,10 @@ bool FPCGClusterElement::ExecuteInternal(FPCGContext* InContext) const
 		}
 
 		// Once finished, set the attribute values.
-		check(ClusteringData.OutPointData);
+		check(ClusteringData.OutputData);
 		FPCGTaggedData& OutputData = Context->OutputData.TaggedData.Emplace_GetRef();
 		OutputData.Pin = PCGPinConstants::DefaultOutputLabel;
-		OutputData.Data = ClusteringData.OutPointData;
+		OutputData.Data = ClusteringData.OutputData;
 
 		// Update the cluster assignment attribute.
 		ClusteringData.Accessor->SetRange(MakeConstArrayView(ClusteringData.PointToClusterAssignments), 0, *ClusteringData.Keys);
@@ -702,10 +711,17 @@ bool FPCGClusterElement::ExecuteInternal(FPCGContext* InContext) const
 				OutCentroids = std::move(ClusteringData.Centroids);
 			}
 
-			UPCGPointData* OutputCentroidPointData = FPCGContext::NewObject_AnyThread<UPCGPointData>(Context);
-			TArray<FPCGPoint>& OutputCentroidPoints = OutputCentroidPointData->GetMutablePoints();
-			OutputCentroidPoints.Reserve(OutCentroids.Num());
-			Algo::Transform(OutCentroids, OutputCentroidPoints, [](const FVector& Location) { return FPCGPoint(FTransform(Location), 1.0, PCGHelpers::ComputeSeedFromPosition(Location)); });
+			UPCGBasePointData* OutputCentroidPointData = FPCGContext::NewPointData_AnyThread(Context);
+			OutputCentroidPointData->SetNumPoints(OutCentroids.Num());
+			OutputCentroidPointData->SetDensity(1.0f);
+			OutputCentroidPointData->AllocateProperties(EPCGPointNativeProperties::Transform | EPCGPointNativeProperties::Seed);
+
+			FPCGPointValueRanges OutRanges(OutputCentroidPointData, /*bAllocate=*/false);
+			for (int32 i = 0; i < OutCentroids.Num(); ++i)
+			{
+				OutRanges.TransformRange[i] = FTransform(OutCentroids[i]);
+				OutRanges.SeedRange[i] = PCGHelpers::ComputeSeedFromPosition(OutCentroids[i]);
+			}
 
 			FPCGTaggedData& OutputCentroidData = Context->OutputData.TaggedData.Emplace_GetRef();
 			OutputCentroidData.Pin = PCGClusterElement::Constants::FinalCentroidsLabel;
@@ -730,7 +746,7 @@ bool FPCGClusterElement::ExecuteInternal(FPCGContext* InContext) const
 				}
 
 				TArray<int32, TInlineAllocator<16>> CentroidElementCount;
-				CentroidElementCount.SetNumZeroed(OutputCentroidPoints.Num());
+				CentroidElementCount.SetNumZeroed(OutCentroids.Num());
 				// Tabulate the count of each ClusterID
 				for (int32 PointIndex = 0; PointIndex < ClusteringData.PointToClusterAssignments.Num(); ++PointIndex)
 				{

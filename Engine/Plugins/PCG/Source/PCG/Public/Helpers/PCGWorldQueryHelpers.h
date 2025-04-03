@@ -74,13 +74,14 @@ namespace PCGWorldQueryHelpers
 	bool CreateRayHitAttributes(const FPCGWorldRaycastQueryParams& QueryParams, UPCGMetadata* OutMetadata);
 
 	/** Applies a 'miss' hit result to the metadata. To be called if the ray misses the target and the point should be kept. */
-	bool ApplyRayMissMetadata(const FPCGWorldRaycastQueryParams& QueryParams, FPCGPoint& OutPoint, UPCGMetadata* OutMetadata);
+	bool ApplyRayMissMetadata(const FPCGWorldRaycastQueryParams& QueryParams, int64& OutMetadataEntry, UPCGMetadata* OutMetadata);
 
 	/** Applies common world ray hit results to attributes. */
 	bool ApplyRayHitMetadata(const FHitResult& HitResult,
 		const FPCGWorldRaycastQueryParams& QueryParams,
 		const FVector& RayDirection,
-		FPCGPoint& OutPoint,
+		const FTransform& InTransform, 
+		int64& OutMetadataEntry,
 		UPCGMetadata* OutMetadata,
 		TWeakObjectPtr<UWorld> World);
 }

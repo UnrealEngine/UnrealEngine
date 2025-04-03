@@ -4,7 +4,7 @@
 
 #include "PCGContext.h"
 #include "PCGPin.h"
-#include "Data/PCGPointData.h"
+#include "Data/PCGBasePointData.h"
 #include "Helpers/PCGHelpers.h"
 
 #define LOCTEXT_NAMESPACE "PCGCombinePointsElement"
@@ -27,40 +27,42 @@ bool FPCGCombinePointsElement::ExecuteInternal(FPCGContext* Context) const
 
 	for (int i = 0; i < Inputs.Num(); ++i)
 	{
-		const UPCGPointData* InputPointData = Cast<UPCGPointData>(Inputs[i].Data);
+		const UPCGBasePointData* InputPointData = Cast<UPCGBasePointData>(Inputs[i].Data);
 		if (!InputPointData)
 		{
 			PCGE_LOG(Warning, GraphAndLog, LOCTEXT("InvalidInputPointData", "The input is not point data, skipped."));
 			continue;
 		}
 
-		const TArray<FPCGPoint>& InputPoints = InputPointData->GetPoints();
-		if (InputPoints.IsEmpty())
+		if (InputPointData->IsEmpty())
 		{
 			PCGE_LOG(Warning, GraphAndLog, LOCTEXT("NoPointsFound", "No points were found in the input data, skipped."));
 			continue;
 		}
 
-		FPCGPoint InputPoint = InputPoints[0];
+		const FConstPCGPointValueRanges InRanges(InputPointData);
+		FPCGPoint InputPoint = InRanges.GetPoint(0);
 		InputPoint.ApplyScaleToBounds();
 
 		const FTransform& PointTransform = Settings->bUseFirstPointTransform ? InputPoint.Transform : Settings->PointTransform;
 		const FMatrix InversePointTransform = PointTransform.ToInverseMatrixWithScale();
 
 		FPCGTaggedData& Output = Outputs.Add_GetRef(Inputs[i]);
-		UPCGPointData* OutputPointData = FPCGContext::NewObject_AnyThread<UPCGPointData>(Context);
-		OutputPointData->InitializeFromData(InputPointData);
-		FPCGPoint& OutputPoint = OutputPointData->GetMutablePoints().Emplace_GetRef();
+		UPCGBasePointData* OutputPointData = FPCGContext::NewPointData_AnyThread(Context);
+		
+		FPCGInitializeFromDataParams InitializeFromDataParams(InputPointData);
+		InitializeFromDataParams.bInheritSpatialData = false;
+		OutputPointData->InitializeFromDataWithParams(InitializeFromDataParams);
+		
+		OutputPointData->SetNumPoints(1);
 		Output.Data = OutputPointData;
 
 		FPCGPoint OutPoint = FPCGPoint();
 		FBox OutBox(EForceInit::ForceInit);
 
-		for (int j = 0; j < InputPoints.Num(); ++j)
+		for (int j = 0; j < InputPointData->GetNumPoints(); ++j)
 		{
-			const FPCGPoint& InPoint = InputPoints[j];
-
-			OutBox += InPoint.GetLocalBounds().TransformBy(InPoint.Transform.ToMatrixWithScale() * InversePointTransform);
+			OutBox += PCGPointHelpers::GetLocalBounds(InRanges.BoundsMinRange[j], InRanges.BoundsMaxRange[j]).TransformBy(InRanges.TransformRange[j].ToMatrixWithScale() * InversePointTransform);
 		};
 
 		OutPoint.SetLocalBounds(OutBox);
@@ -72,7 +74,8 @@ bool FPCGCombinePointsElement::ExecuteInternal(FPCGContext* Context) const
 			OutPoint.ResetPointCenter(FVector(0.5));
 		}
 
-		OutputPoint = OutPoint;
+		FPCGPointValueRanges OutRanges(OutputPointData, /*bAllocate=*/false);
+		OutRanges.SetFromPoint(0, OutPoint);
 	}
 
 	return true;

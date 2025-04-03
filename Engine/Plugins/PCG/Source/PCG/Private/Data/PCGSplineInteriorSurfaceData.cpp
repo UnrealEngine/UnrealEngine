@@ -3,6 +3,7 @@
 #include "Data/PCGSplineInteriorSurfaceData.h"
 
 #include "PCGContext.h"
+#include "Data/PCGPointArrayData.h"
 #include "Data/PCGPointData.h"
 #include "Data/PCGSplineData.h"
 #include "Elements/PCGSplineSampler.h"
@@ -101,9 +102,19 @@ bool UPCGSplineInteriorSurfaceData::ProjectPoint(const FTransform& InTransform, 
 
 const UPCGPointData* UPCGSplineInteriorSurfaceData::CreatePointData(FPCGContext* Context) const
 {
+	return CastChecked<UPCGPointData>(CreateBasePointData(Context, UPCGPointData::StaticClass()));
+}
+
+const UPCGPointArrayData* UPCGSplineInteriorSurfaceData::CreatePointArrayData(FPCGContext* Context, const FBox& InBounds) const
+{
+	return CastChecked<UPCGPointArrayData>(CreateBasePointData(Context, UPCGPointArrayData::StaticClass()));
+}
+
+const UPCGBasePointData* UPCGSplineInteriorSurfaceData::CreateBasePointData(FPCGContext* Context, TSubclassOf<UPCGBasePointData> PointDataClass) const
+{
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGSplineData::CreatePointData);
 
-	UPCGPointData* Data = FPCGContext::NewObject_AnyThread<UPCGPointData>(Context);
+	UPCGBasePointData* Data = FPCGContext::NewObject_AnyThread<UPCGBasePointData>(Context, GetTransientPackage(), PointDataClass);
 	Data->InitializeFromData(this);
 
 	FPCGSplineSamplerParams SamplerParams;
@@ -115,9 +126,7 @@ const UPCGPointData* UPCGSplineInteriorSurfaceData::CreatePointData(FPCGContext*
 
 	// TODO: Ideally SampleInteriorData could just consume a UPCGSplineInteriorSurfaceData or FPCGSplineStruct, to avoid the extra copy on the spline struct.
 	PCGSplineSamplerHelpers::SampleInteriorData(Context, SplineData, /*InBoundingShape=*/nullptr, /*InProjectionTarget=*/nullptr, /*InProjectionParams=*/{}, SamplerParams, Data);
-	UE_LOG(LogPCG, Verbose, TEXT("SplineInteriorSurface generated %d points."), Data->GetPoints().Num());
-
-	SplineData->MarkAsGarbage();
+	UE_LOG(LogPCG, Verbose, TEXT("SplineInteriorSurface generated %d points."), Data->GetNumPoints());
 
 	return Data;
 }
@@ -162,7 +171,7 @@ void UPCGSplineInteriorSurfaceData::CacheData(FPCGContext* Context)
 	SamplerParams.Mode = EPCGSplineSamplingMode::Subdivision;
 	SamplerParams.SubdivisionsPerSegment = 5;
 
-	UPCGPointData* PointData = FPCGContext::NewObject_AnyThread<UPCGPointData>(Context);
+	UPCGBasePointData* PointData = FPCGContext::NewPointData_AnyThread(Context);
 	UPCGSplineData* SplineData = FPCGContext::NewObject_AnyThread<UPCGSplineData>(Context);
 	SplineData->Initialize(SplineStruct);
 
@@ -171,10 +180,11 @@ void UPCGSplineInteriorSurfaceData::CacheData(FPCGContext* Context)
 	PCGSplineSamplerHelpers::SampleLineData(Context, SplineData, /*InBoundingShape=*/nullptr, /*InProjectionTarget=*/nullptr, /*InProjectionParams=*/{}, SamplerParams, PointData);
 
 	// Cache the points which describe the polygon of our spline.
-	for (const FPCGPoint& Point : PointData->GetPoints())
+	const TConstPCGValueRange<FTransform> TransformRange = PointData->GetConstTransformValueRange();
+	for (const FTransform& PointTransform : TransformRange)
 	{
-		CachedSplinePoints.Add(Point.Transform.GetLocation());
-		CachedSplinePoints2D.Add(FVector2D(Point.Transform.GetLocation()));
+		CachedSplinePoints.Add(PointTransform.GetLocation());
+		CachedSplinePoints2D.Add(FVector2D(PointTransform.GetLocation()));
 	}
 }
 

@@ -3,7 +3,7 @@
 #include "Elements/PCGBlurElement.h"
 
 #include "PCGContext.h"
-#include "Data/PCGPointData.h"
+#include "Data/PCGBasePointData.h"
 #include "Helpers/PCGAsync.h"
 #include "Helpers/PCGHelpers.h"
 #include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
@@ -64,16 +64,17 @@ bool FPCGBlurElement::PrepareDataInternal(FPCGContext* InContext) const
 		FPCGTaggedData& OutputData = Outputs.Emplace_GetRef(Inputs[IterationIndex]);
 		OutputData.Pin = PCGPinConstants::DefaultOutputLabel;
 
-		OutState.InputPointData = Cast<UPCGPointData>(Inputs[IterationIndex].Data);
-		if (!OutState.InputPointData)
+
+		OutState.InputData = Cast<UPCGBasePointData>(Inputs[IterationIndex].Data);
+		if (!OutState.InputData)
 		{
 			return EPCGTimeSliceInitResult::NoOperation;
 		}
 
-		FPCGAttributePropertyInputSelector InputSelector = Settings->InputSource.CopyAndFixLast(OutState.InputPointData);
+		FPCGAttributePropertyInputSelector InputSelector = Settings->InputSource.CopyAndFixLast(OutState.InputData);
 
-		OutState.InputAccessor = PCGAttributeAccessorHelpers::CreateConstAccessor(OutState.InputPointData, InputSelector);
-		OutState.InputKeys = PCGAttributeAccessorHelpers::CreateConstKeys(OutState.InputPointData, InputSelector);
+		OutState.InputAccessor = PCGAttributeAccessorHelpers::CreateConstAccessor(OutState.InputData, InputSelector);
+		OutState.InputKeys = PCGAttributeAccessorHelpers::CreateConstKeys(OutState.InputData, InputSelector);
 
 		if (!OutState.InputAccessor || !OutState.InputKeys)
 		{
@@ -93,9 +94,9 @@ bool FPCGBlurElement::PrepareDataInternal(FPCGContext* InContext) const
 			return EPCGTimeSliceInitResult::NoOperation;
 		}
 
-		UPCGPointData* OutputPointData = CastChecked<UPCGPointData>(OutState.InputPointData->DuplicateData(InContext));
+		UPCGBasePointData* OutputPointData = CastChecked<UPCGBasePointData>(OutState.InputData->DuplicateData(InContext));
 
-		FPCGAttributePropertyOutputSelector OutputSelector = Settings->OutputTarget.CopyAndFixSource(&InputSelector, OutState.InputPointData);
+		FPCGAttributePropertyOutputSelector OutputSelector = Settings->OutputTarget.CopyAndFixSource(&InputSelector, OutState.InputData);
 
 		// Create attribute if needed
 		if (OutputSelector.IsBasicAttribute())
@@ -190,89 +191,98 @@ bool FPCGBlurElement::ExecuteInternal(FPCGContext* InContext) const
 				TArrayView<const AttributeType> TypedReadBuffer = MakeArrayView(reinterpret_cast<const AttributeType*>(ReadBuffer), IterState.InputKeys->GetNum());
 				TArrayView<AttributeType> TypedWriteBuffer = MakeArrayView(reinterpret_cast<AttributeType*>(WriteBuffer), IterState.InputKeys->GetNum());
 
-				const bool bIsDone = FPCGAsync::AsyncProcessingOneToOneEx(&Context->AsyncState, IterState.InputKeys->GetNum(), []() {}, [&IterState, Settings, &TypedReadBuffer, TypedWriteBuffer, GaussianExpRatio, GaussianRatio](int32 ReadIndex, int32 WriteIndex)
+				const bool bIsDone = FPCGAsync::AsyncProcessingOneToOneRangeEx(&Context->AsyncState, IterState.InputKeys->GetNum(), []() {}, [&IterState, Settings, &TypedReadBuffer, TypedWriteBuffer, GaussianExpRatio, GaussianRatio](int32 StartReadIndex, int32 StartWriteIndex, int32 Count)
 				{
-					const FPCGPoint& Point = IterState.InputPointData->GetPoints()[ReadIndex];
-					const FVector PointLocation = Point.Transform.GetLocation();
-					TArray<TTuple<int32, double>> NeighborsAndDistance;
+					const TConstPCGValueRange<FTransform> ReadTransformRange = IterState.InputData->GetConstTransformValueRange();
 
-					UPCGOctreeQueries::ForEachPointInsideSphere(IterState.InputPointData, PointLocation, Settings->SearchDistance, [&NeighborsAndDistance](const UPCGBasePointData* PointData, int32 Neighbor, double SquaredDistance)
+					int32 NumWritten = 0;
+
+					for (int32 ReadIndex = StartReadIndex; ReadIndex < StartReadIndex + Count; ++ReadIndex)
 					{
-						NeighborsAndDistance.Emplace(Neighbor, SquaredDistance);
-					});
+						const int32 WriteIndex = StartWriteIndex + NumWritten;
+						const FVector PointLocation = ReadTransformRange[ReadIndex].GetLocation();
+						TArray<TTuple<int32, double>> NeighborsAndDistance;
 
-					if (!ensure(!NeighborsAndDistance.IsEmpty()))
-					{
-						return true;
-					}
-
-					auto GetNeighborValue = [TypedReadBuffer, &IterState](int32 NeighborIndex) -> AttributeType
-					{
-						// Pointer arithmetic to know the neighbor index.
-						return TypedReadBuffer[NeighborIndex];
-					};
-
-
-					// If it is weighted by distance, we compute all the weights first, to have the sum of all of them (for normalization)
-					bool bValidWeights = false;
-					TArray<double> Weights;
-					if (Settings->BlurMode != EPCGBlurElementMode::Constant)
-					{
-						double WeightSum = 0.0;
-						bValidWeights = true;
-						Weights.Reserve(NeighborsAndDistance.Num());
-						for (const auto& [Neighbor, SquaredDistance] : NeighborsAndDistance)
+						UPCGOctreeQueries::ForEachPointInsideSphere(IterState.InputData, PointLocation, Settings->SearchDistance, [&NeighborsAndDistance](const UPCGBasePointData* PointData, int32 Neighbor, double SquaredDistance)
 						{
-							double Weight = 0.0;
-							switch (Settings->BlurMode)
+							NeighborsAndDistance.Emplace(Neighbor, SquaredDistance);
+						});
+
+						if (!ensure(!NeighborsAndDistance.IsEmpty()))
+						{
+							++NumWritten;
+							continue;
+						}
+
+						auto GetNeighborValue = [TypedReadBuffer, &IterState](int32 NeighborIndex) -> AttributeType
+						{
+							// Pointer arithmetic to know the neighbor index.
+							return TypedReadBuffer[NeighborIndex];
+						};
+
+						// If it is weighted by distance, we compute all the weights first, to have the sum of all of them (for normalization)
+						bool bValidWeights = false;
+						TArray<double> Weights;
+						if (Settings->BlurMode != EPCGBlurElementMode::Constant)
+						{
+							double WeightSum = 0.0;
+							bValidWeights = true;
+							Weights.Reserve(NeighborsAndDistance.Num());
+							for (const auto& [Neighbor, SquaredDistance] : NeighborsAndDistance)
 							{
-							case EPCGBlurElementMode::Linear:
-								Weight = 1.0 - FVector::Distance(PointLocation, IterState.InputPointData->GetPoints()[Neighbor].Transform.GetLocation()) / Settings->SearchDistance;
-								break;
-							case EPCGBlurElementMode::Gaussian:
-								Weight = GaussianRatio * FMath::Exp(-SquaredDistance * GaussianExpRatio);
-								break;
-							default:
-								checkNoEntry();
-								break;
+								double Weight = 0.0;
+								switch (Settings->BlurMode)
+								{
+								case EPCGBlurElementMode::Linear:
+									Weight = 1.0 - FVector::Distance(PointLocation, ReadTransformRange[Neighbor].GetLocation()) / Settings->SearchDistance;
+									break;
+								case EPCGBlurElementMode::Gaussian:
+									Weight = GaussianRatio * FMath::Exp(-SquaredDistance * GaussianExpRatio);
+									break;
+								default:
+									checkNoEntry();
+									break;
+								}
+
+								Weights.Add(Weight);
+								WeightSum += Weight;
 							}
 
-							Weights.Add(Weight);
-							WeightSum += Weight;
-						}
-
-						if (!FMath::IsNearlyZero(WeightSum))
-						{
-							for (double& Weight : Weights)
+							if (!FMath::IsNearlyZero(WeightSum))
 							{
-								Weight /= WeightSum;
+								for (double& Weight : Weights)
+								{
+									Weight /= WeightSum;
+								}
+							}
+							else
+							{
+								bValidWeights = false;
 							}
 						}
-						else
+
+						const double DefaultWeight = 1.0 / NeighborsAndDistance.Num();
+						const bool bUseDefaultWeight = !bValidWeights;
+
+						TypedWriteBuffer[WriteIndex] = PCG::Private::MetadataTraits<AttributeType>::ZeroValueForWeightedSum();
+
+						for (int32 i = 0; i < NeighborsAndDistance.Num(); ++i)
 						{
-							bValidWeights = false;
+							AttributeType Value = GetNeighborValue(NeighborsAndDistance[i].Get<0>());
+							const double Weight = bUseDefaultWeight ? DefaultWeight : Weights[i];
+							TypedWriteBuffer[WriteIndex] = PCG::Private::MetadataTraits<AttributeType>::WeightedSum(TypedWriteBuffer[WriteIndex], Value, Weight);
 						}
+
+						// For Quaternions, we need to normalize them
+						if constexpr (std::is_same_v<AttributeType, FQuat>)
+						{
+							TypedWriteBuffer[WriteIndex].Normalize();
+						}
+						++NumWritten;
 					}
 
-					const double DefaultWeight = 1.0 / NeighborsAndDistance.Num();
-					const bool bUseDefaultWeight = !bValidWeights;
-
-					TypedWriteBuffer[WriteIndex] = PCG::Private::MetadataTraits<AttributeType>::ZeroValueForWeightedSum();
-
-					for (int32 i = 0; i < NeighborsAndDistance.Num(); ++i)
-					{
-						AttributeType Value = GetNeighborValue(NeighborsAndDistance[i].Get<0>());
-						const double Weight = bUseDefaultWeight ? DefaultWeight : Weights[i];
-						TypedWriteBuffer[WriteIndex] = PCG::Private::MetadataTraits<AttributeType>::WeightedSum(TypedWriteBuffer[WriteIndex], Value, Weight);
-					}
-
-					// For Quaternions, we need to normalize them
-					if constexpr (std::is_same_v<AttributeType, FQuat>)
-					{
-						TypedWriteBuffer[WriteIndex].Normalize();
-					}
-
-					return true;
+					check(Count == NumWritten);
+					return Count;
 				},/*bEnableTimeSlicing=*/true);
 
 				if (!bIsDone)

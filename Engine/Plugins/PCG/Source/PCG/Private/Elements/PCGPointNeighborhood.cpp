@@ -3,7 +3,7 @@
 #include "Elements/PCGPointNeighborhood.h"
 
 #include "PCGContext.h"
-#include "Data/PCGPointData.h"
+#include "Data/PCGBasePointData.h"
 #include "Helpers/PCGAsync.h"
 #include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
 
@@ -12,7 +12,7 @@
 namespace PCGPointNeighborhood
 {
 	template<typename T>
-	void SetAttributeHelper(UPCGPointData* Data, const FName& AttributeName, const TArrayView<const T> Values)
+	void SetAttributeHelper(UPCGBasePointData* Data, const FName& AttributeName, const TArrayView<const T> Values)
 	{
 		// Discard None attributes
 		if (AttributeName == NAME_None)
@@ -70,19 +70,47 @@ bool FPCGPointNeighborhoodElement::ExecuteInternal(FPCGContext* Context) const
 
 	for (int i = 0; i < Inputs.Num(); ++i)
 	{
-		const UPCGPointData* InputPointData = Cast<UPCGPointData>(Inputs[i].Data);
+		const UPCGBasePointData* InputPointData = Cast<UPCGBasePointData>(Inputs[i].Data);
 		if (!InputPointData)
 		{
 			PCGE_LOG(Verbose, GraphAndLog, FText::Format(LOCTEXT("InvalidPointData", "Input {0} is not point data"), i));
 			continue;
 		}
 
-		const TArray<FPCGPoint>& SrcPoints = InputPointData->GetPoints();
 		FPCGTaggedData& Output = Outputs.Add_GetRef(Inputs[i]);
-		UPCGPointData* OutputPointData = FPCGContext::NewObject_AnyThread<UPCGPointData>(Context);
+		UPCGBasePointData* OutputPointData = FPCGContext::NewPointData_AnyThread(Context);
 		OutputPointData->InitializeFromData(InputPointData);
-		TArray<FPCGPoint>& OutputPoints = OutputPointData->GetMutablePoints();
-		OutputPoints.SetNumUninitialized(SrcPoints.Num());
+
+		EPCGPointNativeProperties PropertiesToAllocate = EPCGPointNativeProperties::None;
+
+		if (Settings->SetDensity != EPCGPointNeighborhoodDensityMode::None)
+		{
+			PropertiesToAllocate |= EPCGPointNativeProperties::Density;
+		}
+
+		if (Settings->bSetAveragePosition)
+		{
+			PropertiesToAllocate |= EPCGPointNativeProperties::Transform;
+		}
+
+		if (Settings->bSetAverageColor)
+		{
+			PropertiesToAllocate |= EPCGPointNativeProperties::Color;
+		}
+
+		if (Settings->bSetDistanceToAttribute || Settings->bSetAveragePositionToAttribute)
+		{
+			PropertiesToAllocate |= EPCGPointNativeProperties::MetadataEntry;
+		}
+
+		OutputPointData->SetNumPoints(InputPointData->GetNumPoints(), /*bInitializeValues=*/false);
+		if (!OutputPointData->HasSpatialDataParent())
+		{
+			OutputPointData->AllocateProperties(InputPointData->GetAllocatedProperties());
+		}
+
+		OutputPointData->AllocateProperties(PropertiesToAllocate);
+
 		Output.Data = OutputPointData;
 		
 		const FBox SearchBounds(FVector(SearchDistance * -1.0), FVector(SearchDistance));
@@ -91,7 +119,7 @@ bool FPCGPointNeighborhoodElement::ExecuteInternal(FPCGContext* Context) const
 		Params.bProjectRotations = Params.bProjectScales = false;
 		Params.ColorBlendMode = Settings->bSetAverageColor ? EPCGProjectionColorBlendMode::TargetValue : EPCGProjectionColorBlendMode::SourceValue;
 
-		auto InitializeBuffers = [Settings, &OutputDataBuffers, Count = SrcPoints.Num()]()
+		auto InitializeBuffers = [Settings, &OutputDataBuffers, Count = InputPointData->GetNumPoints()]()
 		{
 			if (Settings->bSetDistanceToAttribute)
 			{
@@ -104,53 +132,71 @@ bool FPCGPointNeighborhoodElement::ExecuteInternal(FPCGContext* Context) const
 			}
 		};
 
-		auto ProcessPoint = [Settings, &OutputPoints, &OutputDataBuffers, &SrcPoints, &SearchBounds, &SearchDistance, &Params, &InputPointData, &OutputPointData](const int32 ReadIndex, const int32 WriteIndex)
+		auto ProcessPoint = [Settings, &OutputDataBuffers, &SearchBounds, &SearchDistance, &Params, InputPointData, OutputPointData](const int32 StartReadIndex, const int32 StartWriteIndex, const int32 Count)
 		{
+			const FConstPCGPointValueRanges InRanges(InputPointData);
+			TPCGValueRange<float> DensityRange = Settings->SetDensity != EPCGPointNeighborhoodDensityMode::None ? OutputPointData->GetDensityValueRange(/*bAllocate=*/false) : TPCGValueRange<float>();
+			TPCGValueRange<FTransform> TransformRange = Settings->bSetAveragePosition ? OutputPointData->GetTransformValueRange(/*bAllocate=*/false) : TPCGValueRange<FTransform>();
+			TPCGValueRange<FVector4> ColorRange = Settings->bSetAverageColor ? OutputPointData->GetColorValueRange(/*bAllocate=*/false) : TPCGValueRange<FVector4>();
 
-			const FPCGPoint& InPoint = SrcPoints[ReadIndex];
-			FPCGPoint& OutPoint = OutputPoints[WriteIndex];
-			OutPoint = InPoint;
-
-			const FTransform InTransform(InPoint.Transform.GetLocation());
-
-			FPCGPoint ProjectionPoint = FPCGPoint();
-			// Do not pass metadata as output as we don't care about attributes (Projected point will be discarded).
-			// @todo_pcg: Maybe support the weighting average of attributes as an option.
-			InputPointData->ProjectPoint(InTransform, SearchBounds, Params, ProjectionPoint, /*OutMetadata=*/nullptr, Settings->bWeightedAverage);
-
-			const double NormalizedDistance = FVector::Distance(InPoint.Transform.GetLocation(), ProjectionPoint.Transform.GetLocation()) / SearchDistance;
-
-			if (Settings->SetDensity == EPCGPointNeighborhoodDensityMode::SetNormalizedDistanceToDensity)
+			if (!OutputPointData->HasSpatialDataParent())
 			{
-				OutPoint.Density = FMath::Clamp(NormalizedDistance, 0.0, 1.0);
-			}
-			else if (Settings->SetDensity == EPCGPointNeighborhoodDensityMode::SetAverageDensity)
-			{
-				OutPoint.Density = ProjectionPoint.Density;
+				InputPointData->CopyPointsTo(OutputPointData, StartReadIndex, StartWriteIndex, Count);
 			}
 
-			if (Settings->bSetDistanceToAttribute)
+			int32 NumWritten = 0;
+			for (int32 ReadIndex = StartReadIndex; ReadIndex < StartReadIndex + Count; ++ReadIndex)
 			{
-				OutputDataBuffers.Distances[WriteIndex] = FVector::Distance(InPoint.Transform.GetLocation(), ProjectionPoint.Transform.GetLocation());
+				const int32 WriteIndex = StartWriteIndex + NumWritten;
+
+				FVector InLocation = InRanges.TransformRange[ReadIndex].GetLocation();
+				const FTransform InTransform(InLocation);
+
+				FPCGPoint ProjectionPoint = FPCGPoint();
+				// Do not pass metadata as output as we don't care about attributes (Projected point will be discarded).
+				// @todo_pcg: Maybe support the weighting average of attributes as an option.
+				// @todo_pcg: Might be better to use ProjectPoints using a range here?
+				InputPointData->ProjectPoint(InTransform, SearchBounds, Params, ProjectionPoint, /*OutMetadata=*/nullptr, Settings->bWeightedAverage);
+
+				const double NormalizedDistance = FVector::Distance(InLocation, ProjectionPoint.Transform.GetLocation()) / SearchDistance;
+
+				if (Settings->SetDensity == EPCGPointNeighborhoodDensityMode::SetNormalizedDistanceToDensity)
+				{
+					DensityRange[WriteIndex] = FMath::Clamp(NormalizedDistance, 0.0, 1.0);
+				}
+				else if (Settings->SetDensity == EPCGPointNeighborhoodDensityMode::SetAverageDensity)
+				{
+					DensityRange[WriteIndex] = ProjectionPoint.Density;
+				}
+
+				if (Settings->bSetDistanceToAttribute)
+				{
+					OutputDataBuffers.Distances[WriteIndex] = FVector::Distance(InLocation, ProjectionPoint.Transform.GetLocation());
+				}
+
+				if (Settings->bSetAveragePosition)
+				{
+					TransformRange[WriteIndex].SetLocation(ProjectionPoint.Transform.GetLocation());
+				}
+
+				if (Settings->bSetAveragePositionToAttribute)
+				{
+					OutputDataBuffers.AveragePositions[WriteIndex] = ProjectionPoint.Transform.GetLocation();
+				}
+
+				if (Settings->bSetAverageColor)
+				{
+					ColorRange[WriteIndex] = ProjectionPoint.Color;
+				}
+
+				++NumWritten;
 			}
 
-			if (Settings->bSetAveragePosition)
-			{
-				OutPoint.Transform.SetLocation(ProjectionPoint.Transform.GetLocation());
-			}
-
-			if (Settings->bSetAveragePositionToAttribute)
-			{
-				OutputDataBuffers.AveragePositions[WriteIndex] = ProjectionPoint.Transform.GetLocation();
-			}
-
-			if (Settings->bSetAverageColor)
-			{
-				OutPoint.Color = ProjectionPoint.Color;
-			}
+			check(NumWritten == Count);
+			return Count;
 		};
 
-		FPCGAsync::AsyncProcessingOneToOneEx(&Context->AsyncState, SrcPoints.Num(), InitializeBuffers, ProcessPoint, /* bEnableTimeSlicing=*/false);
+		FPCGAsync::AsyncProcessingOneToOneRangeEx(&Context->AsyncState, InputPointData->GetNumPoints(), InitializeBuffers, ProcessPoint, /* bEnableTimeSlicing=*/false);
 
 		if (Settings->bSetDistanceToAttribute)
 		{

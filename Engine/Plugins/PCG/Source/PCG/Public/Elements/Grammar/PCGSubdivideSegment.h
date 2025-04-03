@@ -86,4 +86,5 @@ public:
 	friend class PCGSubdivideSegmentHelpers;
 protected:
 	virtual bool ExecuteInternal(FPCGContext* InContext) const override;
+	virtual bool SupportsBasePointDataInputs(FPCGContext* InContext) const override { return true; }
 };

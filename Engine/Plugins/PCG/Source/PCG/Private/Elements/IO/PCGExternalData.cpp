@@ -4,7 +4,6 @@
 #include "Elements/IO/PCGExternalDataContext.h"
 
 #include "PCGComponent.h"
-#include "Data/PCGPointData.h"
 
 #define LOCTEXT_NAMESPACE "PCGExternalData"
 

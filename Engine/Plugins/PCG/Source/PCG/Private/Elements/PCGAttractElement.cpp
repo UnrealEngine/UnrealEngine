@@ -10,6 +10,7 @@
 #include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
 #include "SpatialAlgo/PCGOctreeQueries.h"
 
+#include "Algo/Count.h"
 #include "Algo/MaxElement.h"
 
 #define LOCTEXT_NAMESPACE "PCGAttractElement"
@@ -31,7 +32,7 @@ namespace PCGAttractElement
 
 			// Process
 			int32 OutIndex = 0;
-			const int32 SourcePointCount = AttractData.SourcePointData->GetPoints().Num();
+			const int32 SourcePointCount = AttractData.SourceData->GetNumPoints();
 
 			for (int32 SourceIndex = 0; SourceIndex < SourcePointCount; ++SourceIndex)
 			{
@@ -112,7 +113,7 @@ namespace PCGAttractElement
 		// Runs a single iteration of the attract algorithm.
 		static void RunAttractIteration(const int32 Index, FAttractState& OutAttractData, const UPCGAttractSettings* AttractSettings)
 		{
-			const TArray<FPCGPoint>& SourcePoints = OutAttractData.SourcePointData->GetPoints();
+			const TConstPCGValueRange<FTransform> TransformRange = OutAttractData.SourceData->GetConstTransformValueRange();
 
 			if (AttractSettings->Mode == EPCGAttractMode::Closest)
 			{
@@ -124,8 +125,8 @@ namespace PCGAttractElement
 					bool bFoundColocatedPoint = false;
 
 					UPCGOctreeQueries::ForEachPointInsideSphere(
-						OutAttractData.TargetPointData,
-						SourcePoints[Index].Transform.GetLocation(),
+						OutAttractData.TargetData,
+						TransformRange[Index].GetLocation(),
 						AttractSettings->Distance,
 						[Index, &OutAttractData, &MinDistanceSquared, &ClosestTargetIndex, &bFoundColocatedPoint](const UPCGBasePointData* PointData, int32 TargetIndex, const double DistanceSquared)
 						{
@@ -165,22 +166,23 @@ namespace PCGAttractElement
 				else
 				{
 					// Simple closest point query
-					if (const FPCGPoint* ClosestPointInTarget = UPCGOctreeQueries::GetClosestPoint(
-						OutAttractData.TargetPointData,
-						SourcePoints[Index].Transform.GetLocation(),
+					const int32 ClosestPointIndex = UPCGOctreeQueries::GetClosestPointIndex(
+						OutAttractData.TargetData,
+						TransformRange[Index].GetLocation(),
 						/*bInDiscardCenter=*/false,
-						AttractSettings->Distance))
+						AttractSettings->Distance);
+					
+					if(ClosestPointIndex != INDEX_NONE)
 					{
-						const int32 TargetIndex = ClosestPointInTarget - OutAttractData.TargetPointData->GetPoints().GetData();
-						OutAttractData.Mapping[Index] = TargetIndex;
+						OutAttractData.Mapping[Index] = ClosestPointIndex;
 					}
 				}
 			}
 			else // Min/Max attribute test inside of search radius
 			{
 				UPCGOctreeQueries::ForEachPointInsideSphere(
-					OutAttractData.TargetPointData,
-					SourcePoints[Index].Transform.GetLocation(),
+					OutAttractData.TargetData,
+					TransformRange[Index].GetLocation(),
 					AttractSettings->Distance,
 					[Index, &OutAttractData](const UPCGBasePointData* PointData, int32 TargetIndex, const double DistanceSquared)
 					{
@@ -216,11 +218,11 @@ namespace PCGAttractElement
 
 			check(InContext);
 
-			while (OutAttractData.IterationIndex < OutAttractData.SourcePointData->GetNumPoints())
+			while (OutAttractData.IterationIndex < OutAttractData.SourceData->GetNumPoints())
 			{
 				Helpers::RunAttractIteration(OutAttractData.IterationIndex++, OutAttractData, AttractSettings);
 
-				if (OutAttractData.IterationIndex != OutAttractData.SourcePointData->GetNumPoints() && InContext->ShouldStop())
+				if (OutAttractData.IterationIndex != OutAttractData.SourceData->GetNumPoints() && InContext->ShouldStop())
 				{
 					// Not done
 					return false;
@@ -321,35 +323,36 @@ bool FPCGAttractElement::PrepareDataInternal(FPCGContext* InContext) const
 
 	Context->InitializePerIterationStates(SourceInputs.Num(), [&SourceInputs, &TargetInputs, Settings, Context](IterStateType& OutState, const ExecStateType&, const uint32 IterationIndex)
 	{
-		const UPCGPointData* SourcePointData = Cast<UPCGPointData>(SourceInputs[IterationIndex].Data);
+		const UPCGBasePointData* SourcePointData = Cast<UPCGBasePointData>(SourceInputs[IterationIndex].Data);
 
 		if (!SourcePointData || SourcePointData->IsEmpty())
 		{
 			return EPCGTimeSliceInitResult::NoOperation;
 		}
 
-		const UPCGPointData* TargetPointData = Cast<UPCGPointData>(TargetInputs[IterationIndex % TargetInputs.Num()].Data);
+		const UPCGBasePointData* TargetPointData = Cast<UPCGBasePointData>(TargetInputs[IterationIndex % TargetInputs.Num()].Data);
 
 		if (!TargetPointData)
 		{
 			return EPCGTimeSliceInitResult::NoOperation;
 		}
 
-		UPCGPointData* OutPointData = FPCGContext::NewObject_AnyThread<UPCGPointData>(Context);
+		UPCGBasePointData* OutPointData = FPCGContext::NewPointData_AnyThread(Context);
 		OutPointData->InitializeFromData(SourcePointData);
 		Context->OutputData.TaggedData.Add_GetRef(SourceInputs[IterationIndex]).Data = OutPointData;
 
 		const bool bTargetIsSource = (TargetPointData == SourcePointData);
 
-		OutState = PCGAttractElement::FAttractState
-		{
-			.TargetPointData = TargetPointData,
-			.SourcePointData = SourcePointData,
-			.OutPointData = OutPointData,
-
-			.IterationIndex = 0,
-			.bTargetIsSource = bTargetIsSource
-		};
+		OutState.TargetData = TargetPointData;
+		OutState.SourceData = SourcePointData;
+		OutState.OutputData = OutPointData;
+		OutState.IterationIndex = 0;
+		OutState.bTargetIsSource = bTargetIsSource;
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		OutState.TargetPointData = Cast<UPCGPointData>(TargetPointData);
+		OutState.SourcePointData = Cast<UPCGPointData>(SourcePointData);
+		OutState.OutPointData = Cast<UPCGPointData>(OutPointData);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		OutState.Mapping.SetNumUninitialized(SourcePointData->GetNumPoints());
 
@@ -499,40 +502,12 @@ bool FPCGAttractElement::PrepareDataInternal(FPCGContext* InContext) const
 			OutputSelector.ImportFromOtherSelector(SourceSelector);
 			OutputSelector = OutputSelector.CopyAndFixSource(&SourceSelector, OutPointData);
 
-			TUniquePtr<IPCGAttributeAccessor> OutputAccessor = PCGAttributeAccessorHelpers::CreateAccessor(OutPointData, OutputSelector);
-
-			if (!OutputAccessor)
-			{
-				PCGLog::Metadata::LogFailToCreateAccessorError(OutputSelector, Context);
-				continue;
-			}
-
 			PCGAttractElement::FAttractState::FAttributeInterpolationData& Interpolator = OutState.Interpolators.Emplace_GetRef();
 			Interpolator.SourceAccessor = std::move(SourceAccessor);
 			Interpolator.SourceKeys = std::move(SourceKeys);
 			Interpolator.TargetAccessor = std::move(TargetAccessor);
 			Interpolator.TargetKeys = std::move(TargetKeys);
-			Interpolator.OutputAccessor = std::move(OutputAccessor);
-		}
-
-		if (Settings->bOutputAttractIndex)
-		{
-			const FPCGAttributePropertyOutputNoSourceSelector AttractIndexSelector = Settings->OutputAttractIndexAttribute;
-
-			// Make sure we create the attribute if needed.
-			if(AttractIndexSelector.IsBasicAttribute())
-			{
-				OutPointData->Metadata->FindOrCreateAttribute<int32>(AttractIndexSelector.GetName(), 0, /*bAllowInterpolation=*/false);
-			}
-
-			TUniquePtr<IPCGAttributeAccessor> AttractIndexAccessor = PCGAttributeAccessorHelpers::CreateAccessor(OutPointData, AttractIndexSelector);
-			if (!AttractIndexAccessor)
-			{
-				PCGLog::Metadata::LogFailToCreateAccessorError(AttractIndexSelector, Context);
-				return EPCGTimeSliceInitResult::NoOperation;
-			}
-
-			OutState.OutputAttractIndexAccessor = std::move(AttractIndexAccessor);
+			Interpolator.OutputSelector = std::move(OutputSelector);
 		}
 
 		return EPCGTimeSliceInitResult::Success;
@@ -588,39 +563,77 @@ bool FPCGAttractElement::ExecuteInternal(FPCGContext* InContext) const
 
 		if (Settings->bRemoveUnattractedPoints)
 		{
-			TArray<FPCGPoint>& OutPoints = AttractData.OutPointData->GetMutablePoints();
-			const TArray<FPCGPoint>& SourcePoints = AttractData.SourcePointData->GetPoints();
+			const int32 NumPoints = Algo::CountIf(AttractData.Mapping, [](int32 Index)
+			{
+				return Index != INDEX_NONE;
+			});
 
-			Mapping.Reserve(AttractData.Mapping.Num());
+			AttractData.OutputData->SetNumPoints(NumPoints, /*bInitializeValues=*/false);
+			AttractData.OutputData->AllocateProperties(AttractData.SourceData->GetAllocatedProperties());
+			
+			Mapping.Reserve(NumPoints);
 
-			OutPoints.Reserve(SourcePoints.Num());
-			for (int PointIndex = 0; PointIndex < SourcePoints.Num(); ++PointIndex)
+			const FConstPCGPointValueRanges SourceRanges(AttractData.SourceData);
+			FPCGPointValueRanges OutRanges(AttractData.OutputData);
+
+			int32 WriteIndex = 0;
+			for (int PointIndex = 0; PointIndex < AttractData.SourceData->GetNumPoints(); ++PointIndex)
 			{
 				if (AttractData.Mapping[PointIndex] != INDEX_NONE)
 				{
-					OutPoints.Add(SourcePoints[PointIndex]);
+					OutRanges.SetFromValueRanges(WriteIndex, SourceRanges, PointIndex);
 					Mapping.Add(AttractData.Mapping[PointIndex]);
+					++WriteIndex;
 				}
 			}
 		}
 		else
 		{
-			AttractData.OutPointData->GetMutablePoints() = AttractData.SourcePointData->GetPoints();
+			if (!AttractData.OutputData->HasSpatialDataParent())
+			{
+				UPCGBasePointData::SetPoints(AttractData.SourceData, AttractData.OutputData, {}, /*bCopyAll=*/true);
+			}
+
 			Mapping = AttractData.Mapping;
 		}
 
 		// After we've created the points, we can now create the keys
-		AttractData.OutputKeys = PCGAttributeAccessorHelpers::CreateKeys(AttractData.OutPointData, FPCGAttributePropertyOutputSelector());
+		AttractData.OutputKeys = PCGAttributeAccessorHelpers::CreateKeys(AttractData.OutputData, FPCGAttributePropertyOutputSelector());
 
-		// Set the attact index if required
-		if (AttractData.OutputAttractIndexAccessor)
+		// After we've created the points we can now create the accessor
+		if (Settings->bOutputAttractIndex)
 		{
+			const FPCGAttributePropertyOutputNoSourceSelector AttractIndexSelector = Settings->OutputAttractIndexAttribute;
+
+			// Make sure we create the attribute if needed.
+			if (AttractIndexSelector.IsBasicAttribute())
+			{
+				AttractData.OutputData->Metadata->FindOrCreateAttribute<int32>(AttractIndexSelector.GetName(), 0, /*bAllowInterpolation=*/false);
+			}
+
+			TUniquePtr<IPCGAttributeAccessor> AttractIndexAccessor = PCGAttributeAccessorHelpers::CreateAccessor(AttractData.OutputData, AttractIndexSelector);
+			if (!AttractIndexAccessor)
+			{
+				PCGLog::Metadata::LogFailToCreateAccessorError(AttractIndexSelector, Context);
+				return true;
+			}
+
+			AttractData.OutputAttractIndexAccessor = std::move(AttractIndexAccessor);
 			AttractData.OutputAttractIndexAccessor->SetRange<int32>(Mapping, 0, *AttractData.OutputKeys);
 		}
 
 		// Apply weighting from source to target
 		while (AttractData.InterpolationIndex < AttractData.Interpolators.Num())
 		{
+			TUniquePtr<IPCGAttributeAccessor> OutputAccessor = PCGAttributeAccessorHelpers::CreateAccessor(AttractData.OutputData, AttractData.Interpolators[AttractData.InterpolationIndex].OutputSelector);
+
+			if (!OutputAccessor)
+			{
+				PCGLog::Metadata::LogFailToCreateAccessorError(AttractData.Interpolators[AttractData.InterpolationIndex].OutputSelector, Context);
+				return false;
+			}
+
+			AttractData.Interpolators[AttractData.InterpolationIndex].OutputAccessor = std::move(OutputAccessor);
 			PCGAttractElement::Helpers::InterpolatePoints(AttractData, AttractData.InterpolationIndex++, Settings);
 
 			// Check for time-slice
@@ -629,8 +642,6 @@ bool FPCGAttractElement::ExecuteInternal(FPCGContext* InContext) const
 				return false;
 			}
 		}
-
-		AttractData.OutPointData->GetMutablePoints().Shrink();
 
 		return true;
 	});

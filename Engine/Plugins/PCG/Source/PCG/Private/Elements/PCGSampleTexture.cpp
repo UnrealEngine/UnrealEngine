@@ -4,7 +4,7 @@
 
 #include "PCGContext.h"
 #include "PCGPin.h"
-#include "Data/PCGPointData.h"
+#include "Data/PCGBasePointData.h"
 #include "Data/PCGTextureData.h"
 #include "Helpers/PCGAsync.h"
 #include "Helpers/PCGHelpers.h"
@@ -62,14 +62,12 @@ bool FPCGSampleTextureElement::ExecuteInternal(FPCGContext* Context) const
 
 	for (int i = 0; i < PointInputs.Num(); ++i)
 	{
-		const UPCGPointData* PointData = Cast<UPCGPointData>(PointInputs[i].Data);
+		const UPCGBasePointData* PointData = Cast<UPCGBasePointData>(PointInputs[i].Data);
 		if (!PointData)
 		{
 			PCGE_LOG(Warning, GraphAndLog, FText::Format(LOCTEXT("InvalidPointData", "Point Input {0} is not point data."), i));
 			continue;
 		}
-
-		const TArray<FPCGPoint>& InputPoints = PointData->GetPoints();
 
 		TUniquePtr<const IPCGAttributeAccessor> InputAccessor = nullptr;
 		TUniquePtr<const IPCGAttributeAccessorKeys> InputKeys = nullptr;
@@ -77,7 +75,7 @@ bool FPCGSampleTextureElement::ExecuteInternal(FPCGContext* Context) const
 		if (Settings->TextureMappingMethod == EPCGTextureMappingMethod::UVCoordinates)
 		{
 			const FPCGAttributePropertyInputSelector UVSource = Settings->UVCoordinatesAttribute.CopyAndFixLast(PointData);
-	
+
 			InputAccessor = PCGAttributeAccessorHelpers::CreateConstAccessor(PointData, UVSource);
 			InputKeys = PCGAttributeAccessorHelpers::CreateConstKeys(PointData, UVSource);
 			if (!InputAccessor || !InputKeys)
@@ -93,69 +91,119 @@ bool FPCGSampleTextureElement::ExecuteInternal(FPCGContext* Context) const
 			}
 		}
 
-		UPCGPointData* OutPointData = FPCGContext::NewObject_AnyThread<UPCGPointData>(Context);
-		OutPointData->InitializeFromData(PointData);
+		UPCGBasePointData* OutPointData = FPCGContext::NewPointData_AnyThread(Context);
 
-		auto ProcessPoint = [Settings, BaseTextureData, &InputAccessor, &InputKeys, &InputPoints, &DensityMergeFunc, OutPointData](int32 Index, FPCGPoint& OutPoint)
+		FPCGInitializeFromDataParams InitializeFromDataParams(PointData);
+		InitializeFromDataParams.bInheritSpatialData = false;
+		OutPointData->InitializeFromDataWithParams(InitializeFromDataParams);
+
+		auto InitializeFunc = [OutPointData, PointData, Settings]()
 		{
-			OutPoint = InputPoints[Index];
+			OutPointData->SetNumPoints(PointData->GetNumPoints());
 
-			if (Settings->TextureMappingMethod == EPCGTextureMappingMethod::UVCoordinates)
+			EPCGPointNativeProperties PropertiesToAllocate = PointData->GetAllocatedProperties();
+
+			// This is based of the UPCGBaseTextureData::SamplePoint code, we should probably add a virtual to UPCGSpatialData to return the sampled properties to better futurproof this code
+			PropertiesToAllocate |= (EPCGPointNativeProperties::Color | EPCGPointNativeProperties::Density);
+			if (Settings->TextureMappingMethod != EPCGTextureMappingMethod::UVCoordinates)
 			{
-				FVector OutSamplePosition;
-				InputAccessor->Get(OutSamplePosition, Index, *InputKeys, EPCGAttributeAccessorFlags::AllowBroadcast | EPCGAttributeAccessorFlags::AllowConstructible);
-
-				if (Settings->TilingMode == EPCGTextureAddressMode::Clamp)
-				{
-					OutSamplePosition.X = FMath::Clamp(OutSamplePosition.X, 0.0, 1.0);
-					OutSamplePosition.Y = FMath::Clamp(OutSamplePosition.Y, 0.0, 1.0);
-				}
-
-				float SampleDensity = 1.0f;
-				if (BaseTextureData->SamplePointLocal(FVector2D(OutSamplePosition), OutPoint.Color, SampleDensity))
-				{
-					float ComputedDensity = DensityMergeFunc(OutPoint.Density, SampleDensity);
-
-					if (Settings->bClampOutputDensity)
-					{
-						ComputedDensity = FMath::Clamp(ComputedDensity, 0.0f, 1.0f);
-					}
-
-					OutPoint.Density = ComputedDensity;
-					return true;
-				}
-				else
-				{
-					return false;
-				}
+				PropertiesToAllocate |= EPCGPointNativeProperties::Transform;
 			}
-			else
-			{
-				if (BaseTextureData->SamplePoint(OutPoint.Transform, OutPoint.GetLocalBounds(), OutPoint, OutPointData->Metadata))
-				{
-					float ComputedDensity = DensityMergeFunc(InputPoints[Index].Density, OutPoint.Density);
 
-					if (Settings->bClampOutputDensity)
-					{
-						ComputedDensity = FMath::Clamp(ComputedDensity, 0.0f, 1.0f);
-					}
-
-					OutPoint.Density = ComputedDensity;
-					return true;
-				}
-				else
-				{
-					return false;
-				}
-			}
+			OutPointData->AllocateProperties(PropertiesToAllocate);
 		};
 
-		TArray<FPCGPoint>& OutPoints = OutPointData->GetMutablePoints();
-		OutPoints.SetNumUninitialized(InputPoints.Num());
+		auto MoveDataRangeFunc = [OutPointData](int32 RangeStartIndex, int32 MoveToIndex, int32 NumElements)
+		{
+			OutPointData->MoveRange(RangeStartIndex, MoveToIndex, NumElements);
+		};
+
+		auto FinishedFunc = [OutPointData](int32 NumPoints)
+		{
+			OutPointData->SetNumPoints(NumPoints);
+		};
+
+		auto ProcessRangeFunc = [Settings, BaseTextureData, &InputAccessor, &InputKeys, PointData, &DensityMergeFunc, OutPointData](int32 StartReadIndex, int32 StartWriteIndex, int32 Count)
+		{
+			int32 NumWritten = 0;
+
+			const FConstPCGPointValueRanges InRanges(PointData);
+			FPCGPointValueRanges OutRanges(OutPointData, /*bAllocate=*/false);
+
+			TArray<FVector> OutSampledPositions;
+			OutSampledPositions.SetNumUninitialized(Count);
+			if (Settings->TextureMappingMethod == EPCGTextureMappingMethod::UVCoordinates)
+			{
+				InputAccessor->GetRange<FVector>(OutSampledPositions, StartReadIndex, *InputKeys, EPCGAttributeAccessorFlags::AllowBroadcast | EPCGAttributeAccessorFlags::AllowConstructible);
+			}
+
+			for (int32 ReadIndex = StartReadIndex; ReadIndex < StartReadIndex + Count; ++ReadIndex)
+			{
+				const int32 WriteIndex = StartWriteIndex + NumWritten;
+
+				if (Settings->TextureMappingMethod == EPCGTextureMappingMethod::UVCoordinates)
+				{
+					FVector& OutSamplePosition = OutSampledPositions[ReadIndex - StartReadIndex];
+					
+					if (Settings->TilingMode == EPCGTextureAddressMode::Clamp)
+					{
+						OutSamplePosition.X = FMath::Clamp(OutSamplePosition.X, 0.0, 1.0);
+						OutSamplePosition.Y = FMath::Clamp(OutSamplePosition.Y, 0.0, 1.0);
+					}
+
+					float SampleDensity = 1.0f;
+					FVector4 OutColor;
+					if (BaseTextureData->SamplePointLocal(FVector2D(OutSamplePosition), OutColor, SampleDensity))
+					{
+						OutRanges.SetFromValueRanges(WriteIndex, InRanges, ReadIndex);
+						OutRanges.ColorRange[WriteIndex] = OutColor;
+
+						float ComputedDensity = DensityMergeFunc(OutRanges.DensityRange[WriteIndex], SampleDensity);
+
+						if (Settings->bClampOutputDensity)
+						{
+							ComputedDensity = FMath::Clamp(ComputedDensity, 0.0f, 1.0f);
+						}
+
+						OutRanges.DensityRange[WriteIndex] = ComputedDensity;
+						++NumWritten;
+					}
+				}
+				else
+				{
+					FPCGPoint OutPoint = InRanges.GetPoint(ReadIndex);
+					if (BaseTextureData->SamplePoint(OutPoint.Transform, OutPoint.GetLocalBounds(), OutPoint, OutPointData->Metadata))
+					{
+						OutRanges.SetFromPoint(WriteIndex, OutPoint);
+
+						float ComputedDensity = DensityMergeFunc(InRanges.DensityRange[ReadIndex], OutRanges.DensityRange[WriteIndex]);
+
+						if (Settings->bClampOutputDensity)
+						{
+							ComputedDensity = FMath::Clamp(ComputedDensity, 0.0f, 1.0f);
+						}
+
+						OutRanges.DensityRange[WriteIndex] = ComputedDensity;
+						++NumWritten;
+					}
+				}
+			}
+
+			return NumWritten;
+		};
+
 		FPCGTaggedData& Output = Outputs.Add_GetRef(PointInputs[i]);
 		Output.Data = OutPointData;
 
-		FPCGAsync::AsyncPointProcessing(Context, InputPoints.Num(), OutPoints, ProcessPoint);
+		FPCGAsync::AsyncProcessingRangeEx(
+			&Context->AsyncState,
+			PointData->GetNumPoints(),
+			InitializeFunc,
+			ProcessRangeFunc,
+			MoveDataRangeFunc,
+			FinishedFunc,
+			/*bEnableTimeSlicing=*/false);
+
 	}
 
 	return true;

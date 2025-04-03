@@ -226,7 +226,7 @@ namespace PCGWorldQueryHelpers
 		return bResult;
 	}
 
-	bool ApplyRayMissMetadata(const FPCGWorldRaycastQueryParams& QueryParams, FPCGPoint& OutPoint, UPCGMetadata* OutMetadata)
+	bool ApplyRayMissMetadata(const FPCGWorldRaycastQueryParams& QueryParams, int64& OutMetadataEntry, UPCGMetadata* OutMetadata)
 	{
 		if (!QueryParams.bGetImpact)
 		{
@@ -240,8 +240,8 @@ namespace PCGWorldQueryHelpers
 
 		if (FPCGMetadataAttribute<bool>* Attribute = OutMetadata->FindOrCreateAttribute<bool>(PCGWorldQueryConstants::ImpactAttribute, true, /*bAllowsInterpolation=*/true, /*bOverrideParent=*/false, /*bOverwriteIfTypeMismatch=*/true))
 		{
-			OutMetadata->InitializeOnSet(OutPoint.MetadataEntry);
-			Attribute->SetValue(OutPoint.MetadataEntry, false);
+			OutMetadata->InitializeOnSet(OutMetadataEntry);
+			Attribute->SetValue(OutMetadataEntry, false);
 			return true;
 		}
 
@@ -253,7 +253,8 @@ namespace PCGWorldQueryHelpers
 		const FHitResult& HitResult,
 		const FPCGWorldRaycastQueryParams& QueryParams,
 		const FVector& RayDirection,
-		FPCGPoint& OutPoint,
+		const FTransform& InTransform, 
+		int64& OutMetadataEntry,
 		UPCGMetadata* OutMetadata,
 		TWeakObjectPtr<UWorld> World)
 	{
@@ -262,7 +263,7 @@ namespace PCGWorldQueryHelpers
 			return false;
 		}
 
-		auto ApplyAttribute = [&OutPoint, OutMetadata]<typename Type>(FName AttributeName, const Type& Value, bool bShouldApply = true)
+		auto ApplyAttribute = [&OutMetadataEntry, OutMetadata]<typename Type>(FName AttributeName, const Type& Value, bool bShouldApply = true)
 		{
 			if (!bShouldApply)
 			{
@@ -271,8 +272,8 @@ namespace PCGWorldQueryHelpers
 
 			if (FPCGMetadataAttribute<Type>* Attribute = OutMetadata->GetMutableTypedAttribute<Type>(AttributeName))
 			{
-				OutMetadata->InitializeOnSet(OutPoint.MetadataEntry);
-				Attribute->SetValue(OutPoint.MetadataEntry, Value);
+				OutMetadata->InitializeOnSet(OutMetadataEntry);
+				Attribute->SetValue(OutMetadataEntry, Value);
 				return true;
 			}
 
@@ -317,7 +318,7 @@ namespace PCGWorldQueryHelpers
 						OutMetadata->FindOrCreateAttribute<float>(Layer, float());
 					}
 
-					LandscapeCache->SampleMetadataOnPoint(Landscape, OutPoint, OutMetadata);
+					LandscapeCache->SampleMetadataOnPoint(Landscape, InTransform, OutMetadataEntry, OutMetadata);
 				}
 			}
 		}

@@ -54,13 +54,11 @@ bool FPCGCombinePointsTest_Default::RunTest(const FString& Parameters)
 
 	UTEST_EQUAL("Output count", Outputs.Num(), 1);
 
-	const UPCGPointData* OutPointData = Cast<UPCGPointData>(Outputs[0].Data);
+	const UPCGBasePointData* OutPointData = Cast<UPCGBasePointData>(Outputs[0].Data);
 
 	UTEST_NOT_NULL("OutputA point data", OutPointData);
 
-	const TArray<FPCGPoint>& OutPoints = OutPointData->GetPoints();
-
-	UTEST_EQUAL("OutputA point count", OutPoints.Num(), 1);
+	UTEST_EQUAL("OutputA point count", OutPointData->GetNumPoints(), 1);
 
 	/** Point[0] at(0)->bounds(-1, 1)
 	 * Point [1] at (10) -> bounds (8, 12)
@@ -70,9 +68,10 @@ bool FPCGCombinePointsTest_Default::RunTest(const FString& Parameters)
 	 * 45 + (-1) / 2 == 22 <- check center pivot
 	 * 45 + |-1| / 2 == 23 <- check extents */
 
-	UTEST_EQUAL("Output Location", OutPoints[0].Transform.GetLocation(), FVector(22.0));
-	UTEST_EQUAL("Output Bounds Min", OutPoints[0].BoundsMin, FVector(-23.0));
-	UTEST_EQUAL("Output Bounds Max", OutPoints[0].BoundsMax, FVector(23.0));
+	const FConstPCGPointValueRanges OutRanges(OutPointData);
+	UTEST_EQUAL("Output Location", OutRanges.TransformRange[0].GetLocation(), FVector(22.0));
+	UTEST_EQUAL("Output Bounds Min", OutRanges.BoundsMinRange[0], FVector(-23.0));
+	UTEST_EQUAL("Output Bounds Max", OutRanges.BoundsMaxRange[0], FVector(23.0));
 	
 	return true;
 }
@@ -88,17 +87,16 @@ bool FPCGCombinePointsTest_SourceTransform::RunTest(const FString& Parameters)
 
 	UTEST_EQUAL("Output count", Outputs.Num(), 1);
 
-	const UPCGPointData* OutPointData = Cast<UPCGPointData>(Outputs[0].Data);
+	const UPCGBasePointData* OutPointData = Cast<UPCGBasePointData>(Outputs[0].Data);
 
 	UTEST_NOT_NULL("OutputA point data", OutPointData);
 
-	const TArray<FPCGPoint>& OutPoints = OutPointData->GetPoints();
+	UTEST_EQUAL("OutputA point count", OutPointData->GetNumPoints(), 1);
 
-	UTEST_EQUAL("OutputA point count", OutPoints.Num(), 1);
-
-	UTEST_EQUAL("Output Location", OutPoints[0].Transform.GetLocation(), FVector(0.0));
-	UTEST_EQUAL("Output Bounds Min", OutPoints[0].BoundsMin, FVector(-1.0));
-	UTEST_EQUAL("Output Bounds Max", OutPoints[0].BoundsMax, FVector(45.0));
+	const FConstPCGPointValueRanges OutRanges(OutPointData);
+	UTEST_EQUAL("Output Location", OutRanges.TransformRange[0].GetLocation(), FVector(0.0));
+	UTEST_EQUAL("Output Bounds Min", OutRanges.BoundsMinRange[0], FVector(-1.0));
+	UTEST_EQUAL("Output Bounds Max", OutRanges.BoundsMaxRange[0], FVector(45.0));
 
 	return true;
 }
@@ -114,20 +112,18 @@ bool FPCGCombinePointsTest_TransformLocation::RunTest(const FString& Parameters)
 
 	UTEST_EQUAL("Output count", Outputs.Num(), 1);
 
-	const UPCGPointData* OutPointData = Cast<UPCGPointData>(Outputs[0].Data);
+	const UPCGBasePointData* OutPointData = Cast<UPCGBasePointData>(Outputs[0].Data);
 
 	UTEST_NOT_NULL("OutputA point data", OutPointData);
 
-	const TArray<FPCGPoint>& OutPoints = OutPointData->GetPoints();
-
-	UTEST_EQUAL("OutputA point count", OutPoints.Num(), 1);
+	UTEST_EQUAL("OutputA point count", OutPointData->GetNumPoints(), 1);
 
 	// Has min at -1, max at 45 at origin
 	// Bound extents shift by (10) 
-
-	UTEST_EQUAL("Output Location", OutPoints[0].Transform.GetLocation(), FVector(10.0));
-	UTEST_EQUAL("Output Bounds Min", OutPoints[0].BoundsMin, FVector(-11.0));
-	UTEST_EQUAL("Output Bounds Max", OutPoints[0].BoundsMax, FVector(35.0));
+	const FConstPCGPointValueRanges OutRanges(OutPointData);
+	UTEST_EQUAL("Output Location", OutRanges.TransformRange[0].GetLocation(), FVector(10.0));
+	UTEST_EQUAL("Output Bounds Min", OutRanges.BoundsMinRange[0], FVector(-11.0));
+	UTEST_EQUAL("Output Bounds Max", OutRanges.BoundsMaxRange[0], FVector(35.0));
 
 	return true;
 }
@@ -143,18 +139,17 @@ bool FPCGCombinePointsTest_TransformRotation::RunTest(const FString& Parameters)
 
 	UTEST_EQUAL("Output count", Outputs.Num(), 1);
 
-	const UPCGPointData* OutPointData = Cast<UPCGPointData>(Outputs[0].Data);
+	const UPCGBasePointData* OutPointData = Cast<UPCGBasePointData>(Outputs[0].Data);
 
 	UTEST_NOT_NULL("OutputA point data", OutPointData);
 
-	const TArray<FPCGPoint>& OutPoints = OutPointData->GetPoints();
-
-	UTEST_EQUAL("OutputA point count", OutPoints.Num(), 1);
+	UTEST_EQUAL("OutputA point count", OutPointData->GetNumPoints(), 1);
 
 	// Rotate a cube around X axis
-	UTEST_EQUAL("Output Location", OutPoints[0].Transform.GetLocation(), FVector::ZeroVector);
-	UTEST_EQUAL("Output Bounds Min", OutPoints[0].BoundsMin, FVector(-1.0, -1.0, -45.0));
-	UTEST_EQUAL("Output Bounds Max", OutPoints[0].BoundsMax, FVector(45.0, 45.0, 1.0));
+	const FConstPCGPointValueRanges OutRanges(OutPointData);
+	UTEST_EQUAL("Output Location", OutRanges.TransformRange[0].GetLocation(), FVector::ZeroVector);
+	UTEST_EQUAL("Output Bounds Min", OutRanges.BoundsMinRange[0], FVector(-1.0, -1.0, -45.0));
+	UTEST_EQUAL("Output Bounds Max", OutRanges.BoundsMaxRange[0], FVector(45.0, 45.0, 1.0));
 
 	return true;
 }
@@ -170,17 +165,16 @@ bool FPCGCombinePointsTest_TransformScale::RunTest(const FString& Parameters)
 
 	UTEST_EQUAL("Output count", Outputs.Num(), 1);
 
-	const UPCGPointData* OutPointData = Cast<UPCGPointData>(Outputs[0].Data);
+	const UPCGBasePointData* OutPointData = Cast<UPCGBasePointData>(Outputs[0].Data);
 
 	UTEST_NOT_NULL("OutputA point data", OutPointData);
 
-	const TArray<FPCGPoint>& OutPoints = OutPointData->GetPoints();
+	UTEST_EQUAL("OutputA point count", OutPointData->GetNumPoints(), 1);
 
-	UTEST_EQUAL("OutputA point count", OutPoints.Num(), 1);
-
-	UTEST_EQUAL("Output Location", OutPoints[0].Transform.GetLocation(), FVector::ZeroVector);
-	UTEST_EQUAL("Output Bounds Min", OutPoints[0].BoundsMin, FVector(-0.5));
-	UTEST_EQUAL("Output Bounds Max", OutPoints[0].BoundsMax, FVector(22.5));
+	const FConstPCGPointValueRanges OutRanges(OutPointData);
+	UTEST_EQUAL("Output Location", OutRanges.TransformRange[0].GetLocation(), FVector::ZeroVector);
+	UTEST_EQUAL("Output Bounds Min", OutRanges.BoundsMinRange[0], FVector(-0.5));
+	UTEST_EQUAL("Output Bounds Max", OutRanges.BoundsMaxRange[0], FVector(22.5));
 
 	return true;
 }
@@ -196,17 +190,16 @@ bool FPCGCombinePointsTest_TransformNegScale::RunTest(const FString& Parameters)
 
 	UTEST_EQUAL("Output count", Outputs.Num(), 1);
 
-	const UPCGPointData* OutPointData = Cast<UPCGPointData>(Outputs[0].Data);
+	const UPCGBasePointData* OutPointData = Cast<UPCGBasePointData>(Outputs[0].Data);
 
 	UTEST_NOT_NULL("OutputA point data", OutPointData);
 
-	const TArray<FPCGPoint>& OutPoints = OutPointData->GetPoints();
+	UTEST_EQUAL("OutputA point count", OutPointData->GetNumPoints(), 1);
 
-	UTEST_EQUAL("OutputA point count", OutPoints.Num(), 1);
-
-	UTEST_EQUAL("Output Location", OutPoints[0].Transform.GetLocation(), FVector::ZeroVector);
-	UTEST_EQUAL("Output Bounds Min", OutPoints[0].BoundsMin, FVector(-22.5));
-	UTEST_EQUAL("Output Bounds Max", OutPoints[0].BoundsMax, FVector(0.5));
+	const FConstPCGPointValueRanges OutRanges(OutPointData);
+	UTEST_EQUAL("Output Location", OutRanges.TransformRange[0].GetLocation(), FVector::ZeroVector);
+	UTEST_EQUAL("Output Bounds Min", OutRanges.BoundsMinRange[0], FVector(-22.5));
+	UTEST_EQUAL("Output Bounds Max", OutRanges.BoundsMaxRange[0], FVector(0.5));
 
 	return true;
 }

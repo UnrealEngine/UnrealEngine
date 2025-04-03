@@ -4,7 +4,7 @@
 
 #include "PCGContext.h"
 #include "PCGParamData.h"
-#include "Data/PCGPointData.h"
+#include "Data/PCGBasePointData.h"
 #include "Elements/Metadata/PCGMetadataElementCommon.h"
 #include "Helpers/PCGPropertyHelpers.h"
 
@@ -257,14 +257,14 @@ bool FPCGSelectGrammarElement::ExecuteInternal(FPCGContext* InContext) const
 	TArray<FPCGTaggedData>& Outputs = InContext->OutputData.TaggedData;
 	for (const FPCGTaggedData& PointInput : PointInputs)
 	{
-		const UPCGPointData* InputPointData = Cast<UPCGPointData>(PointInput.Data);
-		if (!InputPointData || InputPointData->GetPoints().IsEmpty())
+		const UPCGBasePointData* InputPointData = Cast<UPCGBasePointData>(PointInput.Data);
+		if (!InputPointData || InputPointData->IsEmpty())
 		{
 			continue;
 		}
 
 		UPCGData* OutputData = InputPointData->DuplicateData(InContext);
-		UPCGPointData* OutputPointData = CastChecked<UPCGPointData>(OutputData);
+		UPCGBasePointData* OutputPointData = CastChecked<UPCGBasePointData>(OutputData);
 		check(OutputPointData->Metadata)
 		Outputs.Emplace_GetRef(PointInput).Data = OutputData;
 

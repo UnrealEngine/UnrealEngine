@@ -831,6 +831,9 @@ namespace PCGSplineSamplerHelpers
 				// @todo_pcg: ideally we could preallocate the number of points here if the Samplers could give a hint on number of points
 				const int32 NumPoints = OutPointData->GetNumPoints();
 				OutPointData->SetNumPoints(NumPoints+1);
+				// @todo_pcg: be more precise about allocation (sampler could provide properties to allocate)
+				OutPointData->AllocateProperties(EPCGPointNativeProperties::All);
+
 				FPCGPointValueRanges OutRanges(OutPointData, /*bAllocate=*/false);
 				OutRanges.SetFromPoint(NumPoints, OutPoint);
 			}
@@ -949,6 +952,9 @@ namespace PCGSplineSamplerHelpers
 					// @todo_pcg: ideally we could preallocate the number of points here if the Samplers could give a hint on number of points
 					const int32 NumPoints = OutPointData->GetNumPoints();
 					OutPointData->SetNumPoints(NumPoints + 1);
+					// @todo_pcg: be more precise about allocation (sampler could provide properties to allocate)
+					OutPointData->AllocateProperties(EPCGPointNativeProperties::All);
+					
 					FPCGPointValueRanges OutRanges(OutPointData, /*bAllocate=*/false);
 					OutRanges.SetFromPoint(NumPoints, OutPoint);
 				}
@@ -996,9 +1002,6 @@ namespace PCGSplineSamplerHelpers
 		FSamplerResult Results[2];
 		FSamplerResult* PreviousResult = &Results[0];
 		FSamplerResult* CurrentResult = &Results[1];
-
-		// @todo_pcg: be more precise about allocation (sampler could provide properties to allocate)
-		OutPointData->AllocateProperties(EPCGPointNativeProperties::All);
 
 		if (!Sampler->IsDone())
 		{

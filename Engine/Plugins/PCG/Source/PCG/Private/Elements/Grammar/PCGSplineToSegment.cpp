@@ -3,7 +3,7 @@
 #include "Elements/Grammar/PCGSplineToSegment.h"
 
 #include "PCGContext.h"
-#include "Data/PCGPointData.h"
+#include "Data/PCGBasePointData.h"
 #include "Data/PCGSplineData.h"
 #include "Helpers/PCGHelpers.h"
 
@@ -91,7 +91,7 @@ bool FPCGSplineToSegmentElement::ExecuteInternal(FPCGContext* InContext) const
 			continue;
 		}
 
-		UPCGPointData* OutputPointData = FPCGContext::NewObject_AnyThread<UPCGPointData>(InContext);
+		UPCGBasePointData* OutputPointData = FPCGContext::NewPointData_AnyThread(InContext);
 		OutputPointData->InitializeFromData(InputSplineData);
 
 		const int32 NumSegments = InputSplineData->GetNumSegments();
@@ -152,8 +152,10 @@ bool FPCGSplineToSegmentElement::ExecuteInternal(FPCGContext* InContext) const
 			bHasMetadata = true;
 		}
 
-		TArray<FPCGPoint>& OutputPoints = OutputPointData->GetMutablePoints();
-		OutputPoints.Reserve(NumSegments);
+		OutputPointData->SetNumPoints(NumSegments);
+		OutputPointData->AllocateProperties(EPCGPointNativeProperties::Transform | EPCGPointNativeProperties::Seed | EPCGPointNativeProperties::MetadataEntry | EPCGPointNativeProperties::BoundsMin | EPCGPointNativeProperties::BoundsMax);
+
+		FPCGPointValueRanges OutRanges(OutputPointData, /*bAllocate*/false);
 
 		TArray<FBox> Segments;
 		Segments.Reserve(NumSegments);
@@ -175,28 +177,27 @@ bool FPCGSplineToSegmentElement::ExecuteInternal(FPCGContext* InContext) const
 			const double AbsAngle = FMath::Acos(ArriveTangent.CosineAngle2D(LeaveTangent));
 			const double Angle = FMath::RadiansToDegrees(FMath::Sign(CrossProduct) * AbsAngle);
 
-			FPCGPoint& OutputPoint = OutputPoints.Emplace_GetRef();
 			if (bHasMetadata)
 			{
-				OutputPointData->Metadata->InitializeOnSet(OutputPoint.MetadataEntry);
+				OutputPointData->Metadata->InitializeOnSet(OutRanges.MetadataEntryRange[Index]);
 			}
 
 			// Points will be placed at the middle of the segment with bounds min and max matching control points on X (Y and Z will be set to -1 and 1 for min and max respectively)
 			// We'll also reset the point scale
 			const FVector Extents = (NextControlPoint - ControlPoint) * 0.5;
 			const double ExtentsLength = Extents.Length();
-			OutputPoint.Transform.SetLocation(ControlPoint + Extents);
-			OutputPoint.Transform.SetRotation(FRotationMatrix::MakeFromXZ(Extents, ControlPointZUp).ToQuat());
-			OutputPoint.BoundsMin = FVector(-ExtentsLength, 0.0, 0.0);
-			OutputPoint.BoundsMax = FVector(ExtentsLength, 1.0, 1.0);
+			OutRanges.TransformRange[Index].SetLocation(ControlPoint + Extents);
+			OutRanges.TransformRange[Index].SetRotation(FRotationMatrix::MakeFromXZ(Extents, ControlPointZUp).ToQuat());
+			OutRanges.BoundsMinRange[Index] = FVector(-ExtentsLength, 0.0, 0.0);
+			OutRanges.BoundsMaxRange[Index] = FVector(ExtentsLength, 1.0, 1.0);
 
-			OutputPoint.Seed = PCGHelpers::ComputeSeedFromPosition(OutputPoint.Transform.GetLocation());
+			OutRanges.SeedRange[Index] = PCGHelpers::ComputeSeedFromPosition(OutRanges.TransformRange[Index].GetLocation());
 
 			auto SetMetadata = [&](const int32 Index, const FVector& Tangent, const double Angle)
 			{
 				const int32 PreviousIndex = (Index + NumSegments - 1) % NumSegments;
-				const PCGMetadataEntryKey PreviousPointKey = OutputPoints[PreviousIndex].MetadataEntry;
-				const PCGMetadataEntryKey CurrentPointKey = OutputPoints[Index].MetadataEntry;
+				const PCGMetadataEntryKey PreviousPointKey = OutRanges.MetadataEntryRange[PreviousIndex];
+				const PCGMetadataEntryKey CurrentPointKey = OutRanges.MetadataEntryRange[Index];
 
 				if (PreviousTangentAttribute && NextTangentAttribute)
 				{

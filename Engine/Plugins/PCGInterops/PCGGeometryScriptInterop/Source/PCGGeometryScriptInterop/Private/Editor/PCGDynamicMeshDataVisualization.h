@@ -8,7 +8,6 @@
 
 class AActor;
 class UPCGData;
-class UPCGPointData;
 struct FPCGContext;
 
 class FPCGDynamicMeshDataVisualization : public IPCGSpatialDataVisualization

@@ -1270,11 +1270,9 @@ EPCGUnpackDataCollectionResult FPCGDataCollectionDesc::UnpackDataCollection(FPCG
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(UnpackPointDataItem);
 
-			UPCGPointData* OutPointData = FPCGContext::NewObject_AnyThread<UPCGPointData>(InContext);
+			UPCGBasePointData* OutPointData = FPCGContext::NewPointData_AnyThread(InContext);
 			UPCGMetadata* Metadata = OutPointData->MutableMetadata();
-			TArray<FPCGPoint>& OutPoints = OutPointData->GetMutablePoints();
-
-			OutPoints.SetNumUninitialized(NumElements);
+			OutPointData->SetNumPoints(NumElements, /*bInitializeValues=*/false);
 
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE(InitializeOutput);
@@ -1282,24 +1280,31 @@ EPCGUnpackDataCollectionResult FPCGDataCollectionDesc::UnpackDataCollection(FPCG
 				// We only need to add the entry keys if there are actually attributes to unpack.
 				if (DataDesc.HasMetadataAttributes())
 				{
+					TPCGValueRange<int64> MetadataEntryRange = OutPointData->GetMetadataEntryValueRange(/*bAllocate=*/true);
 					TArray<PCGMetadataEntryKey*> ParentEntryKeys;
 					ParentEntryKeys.Reserve(NumElements);
 
 					for (uint32 ElementIndex = 0; ElementIndex < NumElements; ++ElementIndex)
 					{
-						PCGMetadataEntryKey& EntryKey = OutPoints[ElementIndex].MetadataEntry;
+						PCGMetadataEntryKey& EntryKey = MetadataEntryRange[ElementIndex];
 						EntryKey = PCGInvalidEntryKey;
 						ParentEntryKeys.Add(&EntryKey);
 					}
 
 					Metadata->AddEntriesInPlace(ParentEntryKeys);
 				}
+				else if(OutPointData->IsA<UPCGPointData>())
+				{
+					// Special case so that we can use ParallelFor (UPCGPointArrayData doesn't need this)
+					TPCGValueRange<int64> MetadataEntryRange = OutPointData->GetMetadataEntryValueRange(/*bAllocate=*/true);
+					ParallelFor(NumElements, [&MetadataEntryRange](int32 ElementIndex)
+					{
+						MetadataEntryRange[ElementIndex] = -1;
+					});
+				}
 				else
 				{
-					ParallelFor(NumElements, [&OutPoints](int32 ElementIndex)
-					{
-						OutPoints[ElementIndex].MetadataEntry = -1;
-					});
+					OutPointData->SetMetadataEntry(-1);
 				}
 			}
 
@@ -1345,20 +1350,22 @@ EPCGUnpackDataCollectionResult FPCGDataCollectionDesc::UnpackDataCollection(FPCG
 					{
 					case POINT_POSITION_ATTRIBUTE_ID:
 					{
-						ParallelFor(NumElements, [DataAsFloat, AddressUints, &OutPoints](int32 ElementIndex)
+						TPCGValueRange<FTransform> TransformRange = OutPointData->GetTransformValueRange(/*bAlocate=*/true);
+						ParallelFor(NumElements, [DataAsFloat, AddressUints, &TransformRange](int32 ElementIndex)
 						{
 							const FVector Location = FVector(
 								DataAsFloat[AddressUints + ElementIndex * 3 + 0],
 								DataAsFloat[AddressUints + ElementIndex * 3 + 1],
 								DataAsFloat[AddressUints + ElementIndex * 3 + 2]);
 
-							OutPoints[ElementIndex].Transform.SetLocation(Location);
+							TransformRange[ElementIndex].SetLocation(Location);
 						});
 						break;
 					}
 					case POINT_ROTATION_ATTRIBUTE_ID:
 					{
-						ParallelFor(NumElements, [DataAsFloat, AddressUints, &OutPoints](int32 ElementIndex)
+						TPCGValueRange<FTransform> TransformRange = OutPointData->GetTransformValueRange(/*bAlocate=*/true);
+						ParallelFor(NumElements, [DataAsFloat, AddressUints, &TransformRange](int32 ElementIndex)
 						{
 							const FQuat Rotation = FQuat(
 								DataAsFloat[AddressUints + ElementIndex * 4 + 0],
@@ -1367,13 +1374,14 @@ EPCGUnpackDataCollectionResult FPCGDataCollectionDesc::UnpackDataCollection(FPCG
 								DataAsFloat[AddressUints + ElementIndex * 4 + 3]);
 
 							// Normalize here with default tolerance (zero quat will return identity).
-							OutPoints[ElementIndex].Transform.SetRotation(Rotation.GetNormalized());
+							TransformRange[ElementIndex].SetRotation(Rotation.GetNormalized());
 						});
 						break;
 					}
 					case POINT_SCALE_ATTRIBUTE_ID:
 					{
-						ParallelFor(NumElements, [DataAsFloat, AddressUints, &OutPoints](int32 ElementIndex)
+						TPCGValueRange<FTransform> TransformRange = OutPointData->GetTransformValueRange(/*bAlocate=*/true);
+						ParallelFor(NumElements, [DataAsFloat, AddressUints, &TransformRange](int32 ElementIndex)
 						{
 							const FVector Scale = FVector
 							(
@@ -1381,39 +1389,42 @@ EPCGUnpackDataCollectionResult FPCGDataCollectionDesc::UnpackDataCollection(FPCG
 								DataAsFloat[AddressUints + ElementIndex * 3 + 1],
 								DataAsFloat[AddressUints + ElementIndex * 3 + 2]);
 
-							OutPoints[ElementIndex].Transform.SetScale3D(Scale);
+							TransformRange[ElementIndex].SetScale3D(Scale);
 						});
 						break;
 					}
 					case POINT_BOUNDS_MIN_ATTRIBUTE_ID:
 					{
-						ParallelFor(NumElements, [DataAsFloat, AddressUints, &OutPoints](int32 ElementIndex)
+						TPCGValueRange<FVector> BoundsMinRange = OutPointData->GetBoundsMinValueRange(/*bAllocate=*/true);
+						ParallelFor(NumElements, [DataAsFloat, AddressUints, &BoundsMinRange](int32 ElementIndex)
 						{
 							const FVector BoundsMin = FVector(
 								DataAsFloat[AddressUints + ElementIndex * 3 + 0],
 								DataAsFloat[AddressUints + ElementIndex * 3 + 1],
 								DataAsFloat[AddressUints + ElementIndex * 3 + 2]);
 
-							OutPoints[ElementIndex].BoundsMin = BoundsMin;
+							BoundsMinRange[ElementIndex] = BoundsMin;
 						});
 						break;
 					}
 					case POINT_BOUNDS_MAX_ATTRIBUTE_ID:
 					{
-						ParallelFor(NumElements, [DataAsFloat, AddressUints, &OutPoints](int32 ElementIndex)
+						TPCGValueRange<FVector> BoundsMaxRange = OutPointData->GetBoundsMaxValueRange(/*bAllocate=*/true);
+						ParallelFor(NumElements, [DataAsFloat, AddressUints, &BoundsMaxRange](int32 ElementIndex)
 						{
 							const FVector BoundsMax = FVector(
 								DataAsFloat[AddressUints + ElementIndex * 3 + 0],
 								DataAsFloat[AddressUints + ElementIndex * 3 + 1],
 								DataAsFloat[AddressUints + ElementIndex * 3 + 2]);
 
-							OutPoints[ElementIndex].BoundsMax = BoundsMax;
+							BoundsMaxRange[ElementIndex] = BoundsMax;
 						});
 						break;
 					}
 					case POINT_COLOR_ATTRIBUTE_ID:
 					{
-						ParallelFor(NumElements, [DataAsFloat, AddressUints, &OutPoints](int32 ElementIndex)
+						TPCGValueRange<FVector4> ColorRange = OutPointData->GetColorValueRange(/*bAllocate=*/true);
+						ParallelFor(NumElements, [DataAsFloat, AddressUints, &ColorRange](int32 ElementIndex)
 						{
 							const FVector4 Color = FVector4(
 								DataAsFloat[AddressUints + ElementIndex * 4 + 0],
@@ -1421,31 +1432,34 @@ EPCGUnpackDataCollectionResult FPCGDataCollectionDesc::UnpackDataCollection(FPCG
 								DataAsFloat[AddressUints + ElementIndex * 4 + 2],
 								DataAsFloat[AddressUints + ElementIndex * 4 + 3]);
 
-							OutPoints[ElementIndex].Color = Color;
+							ColorRange[ElementIndex] = Color;
 						});
 						break;
 					}
 					case POINT_DENSITY_ATTRIBUTE_ID:
 					{
-						ParallelFor(NumElements, [DataAsFloat, AddressUints, &OutPoints](int32 ElementIndex)
+						TPCGValueRange<float> DensityRange = OutPointData->GetDensityValueRange(/*bAllocate=*/true);
+						ParallelFor(NumElements, [DataAsFloat, AddressUints, &DensityRange](int32 ElementIndex)
 						{
-							OutPoints[ElementIndex].Density = DataAsFloat[AddressUints + ElementIndex];
+							DensityRange[ElementIndex] = DataAsFloat[AddressUints + ElementIndex];
 						});
 						break;
 					}
 					case POINT_SEED_ATTRIBUTE_ID:
 					{
-						ParallelFor(NumElements, [DataAsInt, AddressUints, &OutPoints](int32 ElementIndex)
+						TPCGValueRange<int32> SeedRange = OutPointData->GetSeedValueRange(/*bAllocate=*/true);
+						ParallelFor(NumElements, [DataAsInt, AddressUints, &SeedRange](int32 ElementIndex)
 						{
-							OutPoints[ElementIndex].Seed = DataAsInt[AddressUints + ElementIndex];
+							SeedRange[ElementIndex] = DataAsInt[AddressUints + ElementIndex];
 						});
 						break;
 					}
 					case POINT_STEEPNESS_ATTRIBUTE_ID:
 					{
-						ParallelFor(NumElements, [DataAsFloat, AddressUints, &OutPoints](int32 ElementIndex)
+						TPCGValueRange<float> SteepnessRange = OutPointData->GetSteepnessValueRange(/*bAllocate=*/true);
+						ParallelFor(NumElements, [DataAsFloat, AddressUints, &SteepnessRange](int32 ElementIndex)
 						{
-							OutPoints[ElementIndex].Steepness = DataAsFloat[AddressUints + ElementIndex];
+							SteepnessRange[ElementIndex] = DataAsFloat[AddressUints + ElementIndex];
 						});
 						break;
 					}
@@ -1466,20 +1480,49 @@ EPCGUnpackDataCollectionResult FPCGDataCollectionDesc::UnpackDataCollection(FPCG
 			}
 
 			// TODO: It may be more efficient to create a mapping from input point index to final output point index and do everything in one pass.
-			auto DiscardInvalidPoints = [&OutPoints](int32 Index, FPCGPoint& OutPoint) -> bool
+			auto ProcessRangeFunc = [OutPointData](int32 StartReadIndex, int32 StartWriteIndex, int32 Count)
 			{
-				if (OutPoints[Index].Density == PCGComputeConstants::INVALID_DENSITY)
+				int32 NumWritten = 0;
+
+				const FConstPCGPointValueRanges InRanges(OutPointData);
+				FPCGPointValueRanges OutRanges(OutPointData, /*bAllocate=*/false);
+
+				for (int32 ReadIndex = StartReadIndex; ReadIndex < StartReadIndex + Count; ++ReadIndex)
 				{
-					return false;
+					if (InRanges.DensityRange[ReadIndex] == PCGComputeConstants::INVALID_DENSITY)
+					{
+						continue;
+					}
+
+					const int32 WriteIndex = StartWriteIndex + NumWritten;
+					OutRanges.SetFromValueRanges(WriteIndex, InRanges, ReadIndex);
+					++NumWritten;
 				}
 
-				OutPoint = OutPoints[Index];
-				return true;
+				return NumWritten;
+			};
+
+			auto MoveDataRangeFunc = [OutPointData](int32 RangeStartIndex, int32 MoveToIndex, int32 NumElements)
+			{
+				OutPointData->MoveRange(RangeStartIndex, MoveToIndex, NumElements);
+			};
+
+			auto FinishedFunc = [OutPointData](int32 NumWritten)
+			{
+				OutPointData->SetNumPoints(NumWritten);
 			};
 
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE(DiscardInvalidPoints);
-				FPCGAsync::AsyncPointProcessing(InContext, OutPoints.Num(), OutPoints, DiscardInvalidPoints);
+				FPCGAsyncState* AsyncState = InContext ? &InContext->AsyncState : nullptr;
+				FPCGAsync::AsyncProcessingRangeEx(
+					AsyncState, 
+					OutPointData->GetNumPoints(),
+					[]{},
+					ProcessRangeFunc,
+					MoveDataRangeFunc,
+					FinishedFunc,
+					/*bEnableTimeSlicing=*/false);
 			}
 		}
 		else if (TypeId == PARAM_DATA_TYPE_ID)

@@ -57,6 +57,8 @@ namespace PCGTestsCommon
 	AActor* CreateTemporaryActor();
 	UPCGParamData* CreateEmptyParamData();
 
+	UPCGBasePointData* CreateEmptyBasePointData();
+
 	/** Creates a PointData with a single point at the origin */
 	template <typename PointDataType = UPCGPointData, std::enable_if_t<std::is_base_of_v<UPCGBasePointData, PointDataType>, int> = 0>
 	PointDataType* CreateEmptyPointData()

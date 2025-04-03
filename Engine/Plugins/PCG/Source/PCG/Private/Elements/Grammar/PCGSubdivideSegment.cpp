@@ -4,9 +4,10 @@
 
 #include "PCGContext.h"
 #include "PCGParamData.h"
-#include "Data/PCGPointData.h"
+#include "Data/PCGBasePointData.h"
 #include "Elements/Metadata/PCGMetadataElementCommon.h"
 #include "Grammar/PCGGrammarParser.h"
+#include "Helpers/PCGPointHelpers.h"
 #include "Metadata/Accessors/IPCGAttributeAccessor.h"
 #include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
 #include "Metadata/Accessors/PCGAttributeAccessorKeys.h"
@@ -35,9 +36,8 @@ public:
 
 		const UPCGSubdivideSegmentSettings* Settings = nullptr;
 		FPCGContext* Context = nullptr;
-		const TArray<FPCGPoint>* InPoints = nullptr;
-		TArray<FPCGPoint>* OutPoints = nullptr;
-		UPCGMetadata* OutputMetadata = nullptr;
+		const UPCGBasePointData* InPointData = nullptr;
+		UPCGBasePointData* OutPointData = nullptr;
 	};
 
 	static void Process(FParameters& InOutParameters, const FString& InGrammar, const bool bFlipAxis, int32 AdditionalSeed, int32 Index)
@@ -55,11 +55,11 @@ public:
 			return;
 		}
 
-		const FPCGPoint& Point = (*InOutParameters.InPoints)[Index];
+		FConstPCGPointValueRanges InRanges(InOutParameters.InPointData);
+		const FPCGPoint Point = InRanges.GetPoint(Index);
+
 		FTransform TransformNoTranslation = Point.Transform;
 		TransformNoTranslation.SetLocation(FVector::ZeroVector);
-
-		const int32 FirstModuleIndex = InOutParameters.OutPoints->Num();
 
 		FBox Segment = Point.GetLocalBounds();
 		FVector PointScaledSize = Point.GetScaledLocalSize();
@@ -97,6 +97,13 @@ public:
 		FVector CurrentPos = InitialPos;
 		int32 ModuleIndex = 0;
 
+		const int32 FirstModuleIndex = InOutParameters.OutPointData->GetNumPoints();
+
+		InOutParameters.OutPointData->SetNumPoints(InOutParameters.OutPointData->GetNumPoints() + ModulesInstances.Num(), /*bInitializeValues=*/false);
+		InOutParameters.OutPointData->AllocateProperties(InOutParameters.InPointData->GetAllocatedProperties());
+		
+		FPCGPointValueRanges OutRanges(InOutParameters.OutPointData, /*bAllocateProperties=*/false);
+
 		for (int32 ModuleInstanceIndex = 0; ModuleInstanceIndex < ModulesInstances.Num(); ModuleInstanceIndex++)
 		{
 			const PCGSubdivisionBase::TModuleInstance<PCGGrammar::FTokenizedModule>& ModuleInstance = ModulesInstances[ModuleInstanceIndex];
@@ -115,10 +122,10 @@ public:
 			const FVector Position = CurrentPos + HalfStep;
 			CurrentPos = Position + HalfStep;
 
-			FPCGPoint& OutPoint = InOutParameters.OutPoints->Emplace_GetRef(Point);
+			FPCGPoint OutPoint(Point);
 			OutPoint.Transform = FTransform(Point.Transform.GetRotation(), Position + OtherDirection, Scale);
 			OutPoint.SetLocalBounds(FBox(-LocalBoundsExtents, LocalBoundsExtents));
-			InOutParameters.OutputMetadata->InitializeOnSet(OutPoint.MetadataEntry);
+			InOutParameters.OutPointData->Metadata->InitializeOnSet(OutPoint.MetadataEntry);
 			if (InOutParameters.SymbolAttribute)
 			{
 				InOutParameters.SymbolAttribute->SetValue(OutPoint.MetadataEntry, Symbol);
@@ -143,17 +150,19 @@ public:
 			{
 				InOutParameters.IsFinalPointAttribute->SetValue(OutPoint.MetadataEntry, true);
 			}
+
+			OutRanges.SetFromPoint(FirstModuleIndex + ModuleInstanceIndex, OutPoint);
 		}
 
 		if (bFlipAxis)
 		{
-			InOutParameters.CornerIndexes.Add(InOutParameters.OutPoints->Num() - 1);
+			InOutParameters.CornerIndexes.Add(InOutParameters.OutPointData->GetNumPoints() - 1);
 			InOutParameters.CornerIndexes.Add(FirstModuleIndex);
 		}
 		else
 		{
 			InOutParameters.CornerIndexes.Add(FirstModuleIndex);
-			InOutParameters.CornerIndexes.Add(InOutParameters.OutPoints->Num() - 1);
+			InOutParameters.CornerIndexes.Add(InOutParameters.OutPointData->GetNumPoints() - 1);
 		}
 	}
 };
@@ -234,7 +243,7 @@ bool FPCGSegmentSubdivisionElement::ExecuteInternal(FPCGContext* InContext) cons
 
 	for (const FPCGTaggedData& Input : Inputs)
 	{
-		const UPCGPointData* InputPointData = Cast<const UPCGPointData>(Input.Data);
+		const UPCGBasePointData* InputPointData = Cast<const UPCGBasePointData>(Input.Data);
 
 		if (!InputPointData)
 		{
@@ -244,7 +253,8 @@ bool FPCGSegmentSubdivisionElement::ExecuteInternal(FPCGContext* InContext) cons
 		TUniquePtr<const IPCGAttributeAccessor> GrammarAccessor;
 		TUniquePtr<const IPCGAttributeAccessor> FlipAxisAccessor;
 		TUniquePtr<const IPCGAttributeAccessor> SeedAccessor;
-		const FPCGAttributeAccessorKeysPoints Keys(InputPointData->GetPoints());
+		TUniquePtr<const IPCGAttributeAccessorKeys> Keys = PCGAttributeAccessorHelpers::CreateConstKeys(InputPointData, FPCGAttributePropertyOutputSelector());
+
 
 		const bool bShouldUseAccessors = Settings->GrammarSelection.bGrammarAsAttribute || Settings->bFlipAxisAsAttribute || Settings->bUseSeedAttribute;
 		constexpr int32 DefaultAdditionalSeed = 0;
@@ -281,14 +291,16 @@ bool FPCGSegmentSubdivisionElement::ExecuteInternal(FPCGContext* InContext) cons
 			}
 		}
 
-		UPCGPointData* OutputPointData = FPCGContext::NewObject_AnyThread<UPCGPointData>(InContext);
-		OutputPointData->InitializeFromData(InputPointData);
+		UPCGBasePointData* OutputPointData = FPCGContext::NewPointData_AnyThread(InContext);
+
+		FPCGInitializeFromDataParams InitializeFromDataParams(InputPointData);
+		InitializeFromDataParams.bInheritSpatialData = false;
+		OutputPointData->InitializeFromDataWithParams(InitializeFromDataParams);
 
 		Parameters.Settings = Settings;
 		Parameters.Context = InContext;
-		Parameters.InPoints = &InputPointData->GetPoints();
-		Parameters.OutPoints = &OutputPointData->GetMutablePoints();
-		Parameters.OutputMetadata = OutputPointData->Metadata;
+		Parameters.InPointData = InputPointData;
+		Parameters.OutPointData = OutputPointData;
 
 		auto CreateAndValidateAttribute = [InContext, OutputMetadata = OutputPointData->Metadata]<typename T>(const FName AttributeName, const T DefaultValue, const bool bShouldCreate, FPCGMetadataAttribute<T>*& OutAttribute) -> bool
 		{
@@ -323,21 +335,23 @@ bool FPCGSegmentSubdivisionElement::ExecuteInternal(FPCGContext* InContext) cons
 				PCGSubdivideSegmentHelpers::Process(Parameters, InGrammar, bFlipAxis, AdditionalSeed, Index);
 			};
 
-			PCGMetadataElementCommon::ApplyOnMultiAccessors<FString, bool, int32>(Keys, { GrammarAccessor.Get(), FlipAxisAccessor.Get(), SeedAccessor.Get()}, Process);
+			PCGMetadataElementCommon::ApplyOnMultiAccessors<FString, bool, int32>(*Keys, { GrammarAccessor.Get(), FlipAxisAccessor.Get(), SeedAccessor.Get()}, Process);
 		}
 		else
 		{
-			for (int32 SegmentIndex = 0; SegmentIndex < Parameters.InPoints->Num(); ++SegmentIndex)
+			for (int32 SegmentIndex = 0; SegmentIndex < Parameters.InPointData->GetNumPoints(); ++SegmentIndex)
 			{
 				PCGSubdivideSegmentHelpers::Process(Parameters, Settings->GrammarSelection.GrammarString, Settings->bShouldFlipAxis, DefaultAdditionalSeed, SegmentIndex);
 			}
 		}
 
-		if (!Parameters.OutPoints->IsEmpty())
+		if (!Parameters.OutPointData->IsEmpty())
 		{
 			// Set the extremity neighbor indexes
 			if (Parameters.ExtremityNeighborIndexAttribute)
 			{
+				TPCGValueRange<int64> MetadataEntryRange = Parameters.OutPointData->GetMetadataEntryValueRange(/*bAllocate=*/true);
+
 				// Go 2 by 2
 				check(Parameters.CornerIndexes.Num() % 2 == 0);
 
@@ -346,8 +360,8 @@ bool FPCGSegmentSubdivisionElement::ExecuteInternal(FPCGContext* InContext) cons
 					const int32 PreviousModuleIndex = Parameters.CornerIndexes[j == 0 ? Parameters.CornerIndexes.Num() - 1 : j - 1];
 					const int32 NextModuleIndex = Parameters.CornerIndexes[j == Parameters.CornerIndexes.Num() - 2 ? 0 : j + 2];
 
-					Parameters.ExtremityNeighborIndexAttribute->SetValue((*Parameters.OutPoints)[Parameters.CornerIndexes[j]].MetadataEntry, PreviousModuleIndex);
-					Parameters.ExtremityNeighborIndexAttribute->SetValue((*Parameters.OutPoints)[Parameters.CornerIndexes[j+1]].MetadataEntry, NextModuleIndex);
+					Parameters.ExtremityNeighborIndexAttribute->SetValue(MetadataEntryRange[Parameters.CornerIndexes[j]], PreviousModuleIndex);
+					Parameters.ExtremityNeighborIndexAttribute->SetValue(MetadataEntryRange[Parameters.CornerIndexes[j+1]], NextModuleIndex);
 				}
 			}
 

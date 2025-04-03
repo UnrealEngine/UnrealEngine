@@ -4,6 +4,7 @@
 
 #include "PCGContext.h"
 #include "PCGTextureReadback.h"
+#include "Data/PCGPointArrayData.h"
 #include "Data/PCGPointData.h"
 #include "Helpers/PCGAsync.h"
 #include "Helpers/PCGHelpers.h"
@@ -277,13 +278,23 @@ bool UPCGBaseTextureData::SamplePoint(const FTransform& InTransform, const FBox&
 
 const UPCGPointData* UPCGBaseTextureData::CreatePointData(FPCGContext* Context) const
 {
+	return CastChecked<UPCGPointData>(CreateBasePointData(Context, UPCGPointData::StaticClass()));
+}
+
+const UPCGPointArrayData* UPCGBaseTextureData::CreatePointArrayData(FPCGContext* Context, const FBox& InBounds) const
+{
+	return CastChecked<UPCGPointArrayData>(CreateBasePointData(Context, UPCGPointArrayData::StaticClass()));
+}
+
+const UPCGBasePointData* UPCGBaseTextureData::CreateBasePointData(FPCGContext* Context, TSubclassOf<UPCGBasePointData> PointDataClass) const
+{
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGBaseTextureData::CreatePointData);
 	// TODO: this is a trivial implementation
 	// A better sampler would allow to sample a fixed number of points in either direction
 	// or based on a given texel size
 	FBox2D LocalSurfaceBounds(FVector2D(-1.0f, -1.0f), FVector2D(1.0f, 1.0f));
 
-	UPCGPointData* Data = FPCGContext::NewObject_AnyThread<UPCGPointData>(Context);
+	UPCGBasePointData* Data = FPCGContext::NewObject_AnyThread<UPCGBasePointData>(Context, GetTransientPackage(), PointDataClass);
 	Data->InitializeFromData(this);
 
 	// Early out for invalid data
@@ -298,8 +309,6 @@ const UPCGPointData* UPCGBaseTextureData::CreatePointData(FPCGContext* Context) 
 		UE_LOG(LogPCG, Error, TEXT("Texture data was initialized with bSkipReadbackToCPU enabled - will return empty data."));
 		return Data;
 	}
-
-	TArray<FPCGPoint>& Points = Data->GetMutablePoints();
 
 	// Map target texel size to the current physical size of the texture data.
 	const FVector::FReal XSize = 2.0 * Transform.GetScale3D().X;
@@ -317,35 +326,73 @@ const UPCGPointData* UPCGBaseTextureData::CreatePointData(FPCGContext* Context) 
 
 	const FBox2D Surface(FVector2D(-1.0f, -1.0f), FVector2D(1.0f, 1.0f));
 
-	FPCGAsync::AsyncPointProcessing(Context, PointCount, Points, [this, XCount, YCount, &Surface](int32 Index, FPCGPoint& OutPoint)
+	Data->SetNumPoints(PointCount, /*bInitializeValues=*/false);
+	Data->AllocateProperties(EPCGPointNativeProperties::Transform | EPCGPointNativeProperties::Seed | EPCGPointNativeProperties::Density | EPCGPointNativeProperties::Color);
+
+	// Check if we are dealing with always allocated properties or not (if not set the constant extents
+	if (Data->GetAllocatedProperties() != EPCGPointNativeProperties::All)
 	{
-		const int X = (Index % XCount);
-		const int Y = (Index / XCount);
+		Data->SetExtents(FVector(TexelSize / 2.0));
+	}
 
-		// TODO: we should have a 0.5 bias here
-		FVector2D LocalCoordinate((2.0 * X + 0.5) / XCount - 1.0, (2.0 * Y + 0.5) / YCount - 1.0);
-		FLinearColor Color = FLinearColor(EForceInit::ForceInit);
+	auto ProcessRangeFunc = [this, XCount, YCount, &Surface, Data](int32 StartReadIndex, int32 StartWriteIndex, int32 Count)
+	{
+		int32 NumWritten = 0;
+		FPCGPointValueRanges OutRanges(Data, /*bAllocate=*/false);
 
-		if (PCGTextureSamplingHelpers::Sample<FLinearColor>(LocalCoordinate, Surface, this, Width, Height, Color, [this](int32 Index) { return ColorData[Index]; }))
+		for (int32 ReadIndex = StartReadIndex; ReadIndex < StartReadIndex + Count; ++ReadIndex)
 		{
-			const float Density = bUseDensitySourceChannel ? PCGTextureSamplingHelpers::SampleFloatChannel(Color, ColorChannel) : 1.0f;
-			if (Density > 0 || bKeepZeroDensityPoints)
+			const int X = (ReadIndex % XCount);
+			const int Y = (ReadIndex / XCount);
+
+			const int32 WriteIndex = StartWriteIndex + NumWritten;
+
+			// TODO: we should have a 0.5 bias here
+			FVector2D LocalCoordinate((2.0 * X + 0.5) / XCount - 1.0, (2.0 * Y + 0.5) / YCount - 1.0);
+			FLinearColor Color = FLinearColor(EForceInit::ForceInit);
+
+			if (PCGTextureSamplingHelpers::Sample<FLinearColor>(LocalCoordinate, Surface, this, Width, Height, Color, [this](int32 Index) { return ColorData[Index]; }))
 			{
-				FVector LocalPosition(LocalCoordinate, 0);
-				OutPoint = FPCGPoint(FTransform(Transform.TransformPosition(LocalPosition)),
-					Density,
-					PCGHelpers::ComputeSeed(X, Y));
+				const float Density = bUseDensitySourceChannel ? PCGTextureSamplingHelpers::SampleFloatChannel(Color, ColorChannel) : 1.0f;
+				if (Density > 0 || bKeepZeroDensityPoints)
+				{
+					FVector LocalPosition(LocalCoordinate, 0);
+					FPCGPoint OutPoint(FTransform(Transform.TransformPosition(LocalPosition)),
+						Density,
+						PCGHelpers::ComputeSeed(X, Y));
 
-				OutPoint.SetExtents(FVector(TexelSize / 2.0));
-				OutPoint.Color = Color;
+					// Always the same extents so property wasn't allocated
+					OutPoint.SetExtents(FVector(TexelSize / 2.0));
+					OutPoint.Color = Color;
 
-				return true;
+					OutRanges.SetFromPoint(WriteIndex, OutPoint);
+					++NumWritten;
+				}
 			}
 		}
+		
+		return NumWritten;
+	};
 
-		return false;
-	});
+	auto MoveDataRangeFunc = [Data](int32 RangeStartIndex, int32 MoveToIndex, int32 NumElements)
+	{
+		Data->MoveRange(RangeStartIndex, MoveToIndex, NumElements);
+	};
 
+	auto FinishedFunc = [Data](int32 NumWritten)
+	{
+		Data->SetNumPoints(NumWritten);
+	};
+
+	FPCGAsync::AsyncProcessingRangeEx(
+		Context ? &Context->AsyncState : nullptr,
+		PointCount,
+		[] {},
+		ProcessRangeFunc,
+		MoveDataRangeFunc,
+		FinishedFunc,
+		/*bEnableTimeSlicing=*/false);
+		
 	return Data;
 }
 

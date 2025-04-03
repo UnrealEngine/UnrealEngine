@@ -4,7 +4,7 @@
 
 #include "PCGContext.h"
 #include "PCGParamData.h"
-#include "Data/PCGPointData.h"
+#include "Data/PCGBasePointData.h"
 #include "Helpers/Parsing/PCGParsing.h"
 #include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
 
@@ -26,7 +26,7 @@ namespace PCGFilterElementsByIndex
 	{
 		int32 GetDataElementCount(const UPCGData* Data)
 		{
-			if (const UPCGPointData* PointData = Cast<UPCGPointData>(Data))
+			if (const UPCGBasePointData* PointData = Cast<UPCGBasePointData>(Data))
 			{
 				return PointData->GetNumPoints();
 			}
@@ -201,7 +201,7 @@ bool FPCGFilterElementsByIndexElement::ExecuteInternal(FPCGContext* InContext) c
 		for (const FPCGTaggedData& FilterInput : FilterInputs)
 		{
 			const UPCGData* FilterInputData = FilterInput.Data;
-			const UPCGPointData* FilterPointData = Cast<UPCGPointData>(FilterInputData);
+			const UPCGBasePointData* FilterPointData = Cast<UPCGBasePointData>(FilterInputData);
 			const UPCGParamData* FilterParamData = Cast<UPCGParamData>(FilterInputData);
 			if (!(FilterPointData || FilterParamData))
 			{
@@ -294,42 +294,55 @@ bool FPCGFilterElementsByIndexElement::ExecuteInternal(FPCGContext* InContext) c
 			});
 		};
 
-		if (const UPCGPointData* InputPointData = Cast<UPCGPointData>(PrimaryInputData))
+		if (const UPCGBasePointData* InputPointData = Cast<UPCGBasePointData>(PrimaryInputData))
 		{
-			TArray<FPCGPoint, TInlineAllocator<256>> InFilterPoints;
-			TArray<FPCGPoint, TInlineAllocator<256>> OutFilterPoints;
-			InFilterPoints.Reserve(InputPointData->GetNumPoints());
+			UPCGBasePointData* InFilterPointData = FPCGContext::NewPointData_AnyThread(InContext);
+
+			FPCGInitializeFromDataParams InitializeFromDataParams(InputPointData);
+			InitializeFromDataParams.bInheritSpatialData = false;
+
+			InFilterPointData->InitializeFromDataWithParams(InitializeFromDataParams);
+
+			const int32 NumInFilterPoints = Settings->bInvertFilter ? InputPointData->GetNumPoints() - AllFilteredIndices.GetTotalIndexCount() : AllFilteredIndices.GetTotalIndexCount();
+			InFilterPointData->SetNumPoints(NumInFilterPoints);
+			InFilterPointData->AllocateProperties(InputPointData->GetAllocatedProperties());
+
+			AddNewOutput(InFilterPointData, Constants::InFilterOutputPinLabel);
+
+			UPCGBasePointData* OutFilterPointData = nullptr;
 			if (Settings->bOutputDiscardedElements)
 			{
-				OutFilterPoints.Reserve(InputPointData->GetNumPoints());
+				OutFilterPointData = FPCGContext::NewPointData_AnyThread(InContext);
+				
+				OutFilterPointData->InitializeFromDataWithParams(InitializeFromDataParams);
+				
+				const int32 NumOutFilterPoints = InputPointData->GetNumPoints() - NumInFilterPoints;
+				OutFilterPointData->SetNumPoints(NumOutFilterPoints);
+				OutFilterPointData->AllocateProperties(InputPointData->GetAllocatedProperties());
+
+				AddNewOutput(OutFilterPointData, Constants::OutFilterOutputPinLabel);
 			}
 
-			const TArray<FPCGPoint>& InputPoints = InputPointData->GetPoints();
-			for (int PointIndex = 0; PointIndex < InputPoints.Num(); ++PointIndex)
+			const FConstPCGPointValueRanges InRanges(InputPointData);
+			FPCGPointValueRanges InFilterRanges(InFilterPointData, /*bAllocate=*/false);
+			FPCGPointValueRanges OutFilterRanges = OutFilterPointData ? FPCGPointValueRanges(OutFilterPointData, /*bAllocate=*/false) : FPCGPointValueRanges();
+			
+			int32 InFilterWritten = 0;
+			int32 OutFilterWritten = 0;
+			for (int PointIndex = 0; PointIndex < InputPointData->GetNumPoints(); ++PointIndex)
 			{
 				bool bIndexIsFiltered = AllFilteredIndices.ContainsIndex(PointIndex);
 				bIndexIsFiltered = Settings->bInvertFilter ? !bIndexIsFiltered : bIndexIsFiltered;
 				if (bIndexIsFiltered)
 				{
-					InFilterPoints.Emplace(InputPoints[PointIndex]);
+					InFilterRanges.SetFromValueRanges(InFilterWritten, InRanges, PointIndex);
+					++InFilterWritten;
 				}
 				else if (Settings->bOutputDiscardedElements)
 				{
-					OutFilterPoints.Emplace(InputPoints[PointIndex]);
+					OutFilterRanges.SetFromValueRanges(OutFilterWritten, InRanges, PointIndex);
+					++OutFilterWritten;
 				}
-			}
-
-			UPCGPointData* InFilterPointData = FPCGContext::NewObject_AnyThread<UPCGPointData>(InContext);
-			InFilterPointData->InitializeFromData(InputPointData);
-			InFilterPointData->GetMutablePoints() = std::move(InFilterPoints);
-			AddNewOutput(InFilterPointData, Constants::InFilterOutputPinLabel);
-
-			if (Settings->bOutputDiscardedElements)
-			{
-				UPCGPointData* OutFilterPointData = FPCGContext::NewObject_AnyThread<UPCGPointData>(InContext);
-				OutFilterPointData->InitializeFromData(InputPointData);
-				OutFilterPointData->GetMutablePoints() = std::move(OutFilterPoints);
-				AddNewOutput(OutFilterPointData, Constants::OutFilterOutputPinLabel);
 			}
 		}
 		else if (const UPCGParamData* InputParamData = Cast<UPCGParamData>(PrimaryInputData))

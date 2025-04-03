@@ -5,7 +5,7 @@
 #include "PCGComponent.h"
 #include "PCGContext.h"
 #include "Data/PCGIntersectionData.h"
-#include "Data/PCGPointData.h"
+#include "Data/PCGBasePointData.h"
 #include "Data/PCGSplineData.h"
 #include "Data/PCGSurfaceData.h"
 #include "Elements/PCGSurfaceSampler.h"
@@ -286,17 +286,19 @@ bool FPCGElevationIsolinesElement::ExecuteInternal(FPCGContext* InContext) const
 				}
 				else
 				{
-					UPCGPointData* OutPointData = FPCGContext::NewObject_AnyThread<UPCGPointData>(InContext);
-					TArray<FPCGPoint>& OutPoints = OutPointData->GetMutablePoints();
-					OutPoints.Reserve(Result.LinkedGridCoordinates.Num());
-					OutputData.Data = OutPointData;
-
-					for (const FTransform& Transform : FinalTransforms)
+					UPCGBasePointData* OutPointData = FPCGContext::NewPointData_AnyThread(InContext);
+					OutPointData->SetNumPoints(FinalTransforms.Num());
+					OutPointData->SetBoundsMin(CellBounds.Min);
+					OutPointData->SetBoundsMax(CellBounds.Max);
+					OutPointData->AllocateProperties(EPCGPointNativeProperties::Transform);
+					
+					TPCGValueRange<FTransform> TransformRange = OutPointData->GetTransformValueRange(/*bAllocate=*/false);
+					for (int32 Index = 0; Index < FinalTransforms.Num(); ++Index)
 					{
-						FPCGPoint& Point = OutPoints.Emplace_GetRef();
-						Point.Transform = Transform;
-						Point.SetLocalBounds(CellBounds);
+						TransformRange[Index] = FinalTransforms[Index];
 					}
+
+					OutputData.Data = OutPointData;
 				}
 			}
 

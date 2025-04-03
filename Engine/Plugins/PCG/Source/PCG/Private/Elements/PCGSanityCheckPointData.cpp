@@ -6,7 +6,7 @@
 #include "PCGContext.h"
 #include "PCGPin.h"
 
-#include "Data/PCGPointData.h"
+#include "Data/PCGBasePointData.h"
 #include "Data/PCGSpatialData.h"
 
 #define LOCTEXT_NAMESPACE "PCGSanityCheckPointDataElement"
@@ -47,14 +47,14 @@ bool FPCGSanityCheckPointDataElement::ExecuteInternal(FPCGContext* Context) cons
 	// first find the total Input bounds which will determine the size of each cell
 	for (const FPCGTaggedData& Source : Sources) 
 	{
-		const UPCGPointData* PointData = Cast<UPCGPointData>(Source.Data);
+		const UPCGBasePointData* PointData = Cast<UPCGBasePointData>(Source.Data);
 
 		if (!PointData)
 		{
 			continue;
 		}
 
-		InputPointCount += PointData->GetPoints().Num();
+		InputPointCount += PointData->GetNumPoints();
 	}
 
 	if (InputPointCount < Settings->MinPointCount)

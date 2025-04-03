@@ -94,17 +94,17 @@ bool FPCGPointNeighborhoodTest_AttrDistance::RunTest(const FString& Parameters)
 
 	UTEST_EQUAL("Output count", Outputs.Num(), 1);
 
-	const UPCGPointData* OutPointData = Cast<UPCGPointData>(Outputs[0].Data);
+	const UPCGBasePointData* OutPointData = Cast<UPCGBasePointData>(Outputs[0].Data);
 
 	UTEST_NOT_NULL("Output point data", OutPointData);
 
-	const TArray<FPCGPoint>& OutPoints = OutPointData->GetPoints();
-
-	UTEST_EQUAL("Output point count", OutPoints.Num(), 9);
+	UTEST_EQUAL("Output point count", OutPointData->GetNumPoints(), 9);
 
 	const FPCGMetadataAttribute<double>* DistanceAttr = OutPointData->Metadata->GetConstTypedAttribute<double>(DistanceAttrParameters.DistanceName);
 	UTEST_NOT_NULL("Distance Attribute exists", DistanceAttr);
-	UTEST_EQUAL("Point 4 of Distance Attribute", DistanceAttr->GetValueFromItemKey(OutPoints[4].MetadataEntry), 0.0)
+
+	const TConstPCGValueRange<int64> MetadataEntryRange = OutPointData->GetConstMetadataEntryValueRange();
+	UTEST_EQUAL("Point 4 of Distance Attribute", DistanceAttr->GetValueFromItemKey(MetadataEntryRange[4]), 0.0)
 
 	return true; 
 }
@@ -130,17 +130,17 @@ bool FPCGPointNeighborhoodTest_AttrPosition::RunTest(const FString& Parameters)
 
 	UTEST_EQUAL("Output count", Outputs.Num(), 1);
 
-	const UPCGPointData* OutPointData = Cast<UPCGPointData>(Outputs[0].Data);
+	const UPCGBasePointData* OutPointData = Cast<UPCGBasePointData>(Outputs[0].Data);
 
 	UTEST_NOT_NULL("Output point data", OutPointData);
 
-	const TArray<FPCGPoint>& OutPoints = OutPointData->GetPoints();
-
-	UTEST_EQUAL("Output point count", OutPoints.Num(), 9);
+	UTEST_EQUAL("Output point count", OutPointData->GetNumPoints(), 9);
 
 	const FPCGMetadataAttribute<FVector>* PositionAttr = OutPointData->Metadata->GetConstTypedAttribute<FVector>(PositionAttrParameters.PositionName);
 	UTEST_NOT_NULL("Average Position Attribute exists", PositionAttr);
-	UTEST_EQUAL("Point 4 of Position Attribute", PositionAttr->GetValueFromItemKey(OutPoints[4].MetadataEntry), FVector(100.0, 100.0, 0.0));
+
+	const TConstPCGValueRange<int64> MetadataEntryRange = OutPointData->GetConstMetadataEntryValueRange();
+	UTEST_EQUAL("Point 4 of Position Attribute", PositionAttr->GetValueFromItemKey(MetadataEntryRange[4]), FVector(100.0, 100.0, 0.0));
 
 	return true;
 }
@@ -166,22 +166,21 @@ bool FPCGPointNeighborhoodTest_DensityAvg::RunTest(const FString& Parameters)
 
 	UTEST_EQUAL("Output count", Outputs.Num(), 1);
 
-	const UPCGPointData* OutPointData = Cast<UPCGPointData>(Outputs[0].Data);
+	const UPCGBasePointData* OutPointData = Cast<UPCGBasePointData>(Outputs[0].Data);
 
 	UTEST_NOT_NULL("Output point data", OutPointData);
 
-	const TArray<FPCGPoint>& OutPoints = OutPointData->GetPoints();
-
-	UTEST_EQUAL("Output point count", OutPoints.Num(), 9);
+	UTEST_EQUAL("Output point count", OutPointData->GetNumPoints(), 9);
 
 	/** Steepness taken into account:
 	 * Point Bounds = 30 -> (20cm * (1 + 0.5))
 	 * Search Bounds = 450 (|-225| + 225)
 	 * Given 9 contributions:
 	 * 9 * (30 ^ 3) / (450 ^ 3) == 0.00266...*/
-	UTEST_EQUAL("Average Density in Point 0 Density Attribute", OutPoints[0].Density, 9.0f * FMath::Pow(30.0f, 3.0f) / FMath::Pow(450.0f, 3.0f));
-	UTEST_EQUAL("Average Density in Point 4 Density Attribute", OutPoints[4].Density, 9.0f * FMath::Pow(30.0f, 3.0f) / FMath::Pow(450.0f, 3.0f));
-	
+	const TConstPCGValueRange<float> DensityRange = OutPointData->GetConstDensityValueRange();
+	UTEST_EQUAL("Average Density in Point 0 Density Attribute", DensityRange[0], 9.0f * FMath::Pow(30.0f, 3.0f) / FMath::Pow(450.0f, 3.0f));
+	UTEST_EQUAL("Average Density in Point 4 Density Attribute", DensityRange[4], 9.0f * FMath::Pow(30.0f, 3.0f) / FMath::Pow(450.0f, 3.0f));
+
 	return true;
 }
 
@@ -206,18 +205,17 @@ bool FPCGPointNeighborhoodTest_DensityAvgNoBounds::RunTest(const FString& Parame
 
 	UTEST_EQUAL("Output count", Outputs.Num(), 1);
 
-	const UPCGPointData* OutPointData = Cast<UPCGPointData>(Outputs[0].Data);
+	const UPCGBasePointData* OutPointData = Cast<UPCGBasePointData>(Outputs[0].Data);
 
 	UTEST_NOT_NULL("Output point data", OutPointData);
 
-	const TArray<FPCGPoint>& OutPoints = OutPointData->GetPoints();
-
-	UTEST_EQUAL("Output point count", OutPoints.Num(), 9);
+	UTEST_EQUAL("Output point count", OutPointData->GetNumPoints(), 9);
 
 	/** Density / num points total = 1 / 9 contribution per point
 	 * 9 * 1/9 == 1 average density */ 
-	UTEST_EQUAL("Average Density in Point 0 Density Attribute", OutPoints[0].Density, 1.0f);
-	UTEST_EQUAL("Average Density in Point 4 Density Attribute", OutPoints[4].Density, 1.0f);
+	const TConstPCGValueRange<float> DensityRange = OutPointData->GetConstDensityValueRange();
+	UTEST_EQUAL("Average Density in Point 0 Density Attribute", DensityRange[0], 1.0f);
+	UTEST_EQUAL("Average Density in Point 4 Density Attribute", DensityRange[4], 1.0f);
 
 	return true;
 }
@@ -243,20 +241,19 @@ bool FPCGPointNeighborhoodTest_DensityNormal::RunTest(const FString& Parameters)
 
 	UTEST_EQUAL("Output count", Outputs.Num(), 1);
 
-	const UPCGPointData* OutPointData = Cast<UPCGPointData>(Outputs[0].Data);
+	const UPCGBasePointData* OutPointData = Cast<UPCGBasePointData>(Outputs[0].Data);
 
 	UTEST_NOT_NULL("Output point data", OutPointData);
 
-	const TArray<FPCGPoint>& OutPoints = OutPointData->GetPoints();
-
-	UTEST_EQUAL("Output point count", OutPoints.Num(), 9);
+	UTEST_EQUAL("Output point count", OutPointData->GetNumPoints(), 9);
 
 	/** Distance between each point / search distance (radius)
 	 * sqrt(100^2 + 100^2) == 100*sqrt(2) / 225
 	 * == 0.629...
 	*/
-	UTEST_EQUAL("Normalized Distance in Point 0 Density Attribute", OutPoints[0].Density, (100.0f * FMath::Sqrt(2.0f)) / 225.0f);
-	UTEST_EQUAL("Normalized Distance in Point 4 Density Attribute", OutPoints[4].Density, 0.0f);
+	const TConstPCGValueRange<float> DensityRange = OutPointData->GetConstDensityValueRange();
+	UTEST_EQUAL("Normalized Distance in Point 0 Density Attribute", DensityRange[0], (100.0f * FMath::Sqrt(2.0f)) / 225.0f);
+	UTEST_EQUAL("Normalized Distance in Point 4 Density Attribute", DensityRange[4], 0.0f);
 
 	return true;
 }
@@ -282,16 +279,15 @@ bool FPCGPointNeighborhoodTest_AvgPosition::RunTest(const FString& Parameters)
 
 	UTEST_EQUAL("Output count", Outputs.Num(), 1);
 
-	const UPCGPointData* OutPointData = Cast<UPCGPointData>(Outputs[0].Data);
+	const UPCGBasePointData* OutPointData = Cast<UPCGBasePointData>(Outputs[0].Data);
 
 	UTEST_NOT_NULL("Output point data", OutPointData);
 
-	const TArray<FPCGPoint>& OutPoints = OutPointData->GetPoints();
+	UTEST_EQUAL("Output point count", OutPointData->GetNumPoints(), 9);
 
-	UTEST_EQUAL("Output point count", OutPoints.Num(), 9);
-
-	UTEST_EQUAL("Average Position in Point 0 Location Attribute", OutPoints[0].Transform.GetLocation(), FVector(100.0, 100.0, 0.0));
-	UTEST_EQUAL("Average Position in Point 4 Location Attribute", OutPoints[4].Transform.GetLocation(), FVector(100.0, 100.0, 0.0));
+	const TConstPCGValueRange<FTransform> TransformRange = OutPointData->GetConstTransformValueRange();
+	UTEST_EQUAL("Average Position in Point 0 Location Attribute", TransformRange[0].GetLocation(), FVector(100.0, 100.0, 0.0));
+	UTEST_EQUAL("Average Position in Point 4 Location Attribute", TransformRange[4].GetLocation(), FVector(100.0, 100.0, 0.0));
 
 	return true;
 }
@@ -317,17 +313,16 @@ bool FPCGPointNeighborhoodTest_AvgColor::RunTest(const FString& Parameters)
 
 	UTEST_EQUAL("Output count", Outputs.Num(), 1);
 
-	const UPCGPointData* OutPointData = Cast<UPCGPointData>(Outputs[0].Data);
+	const UPCGBasePointData* OutPointData = Cast<UPCGBasePointData>(Outputs[0].Data);
 
 	UTEST_NOT_NULL("Output point data", OutPointData);
 
-	const TArray<FPCGPoint>& OutPoints = OutPointData->GetPoints();
+	UTEST_EQUAL("Output point count", OutPointData->GetNumPoints(), 9);
 
-	UTEST_EQUAL("Output point count", OutPoints.Num(), 9);
-
-	for (int i = 0; i < OutPoints.Num(); ++i)
+	const TConstPCGValueRange<FVector4> ColorRange = OutPointData->GetConstColorValueRange();
+	for (int i = 0; i < OutPointData->GetNumPoints(); ++i)
 	{
-		UTEST_EQUAL("Average Color in Location Attribute", OutPoints[i].Color, FVector4(1.0, 1.0, 1.0, 1.0));
+		UTEST_EQUAL("Average Color in Location Attribute", ColorRange[i], FVector4(1.0, 1.0, 1.0, 1.0));
 	}
 	
 	return true;

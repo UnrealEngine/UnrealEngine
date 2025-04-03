@@ -4,7 +4,7 @@
 
 #include "PCGContext.h"
 #include "PCGPin.h"
-#include "Data/PCGPointData.h"
+#include "Data/PCGBasePointData.h"
 #include "Helpers/PCGAsync.h"
 #include "Metadata/PCGMetadataAccessor.h"
 
@@ -54,57 +54,92 @@ bool FPCGSplitPointsElement::ExecuteInternal(FPCGContext* Context) const
 
 	for (int i = 0; i < Inputs.Num(); ++i)
 	{
-		const UPCGPointData* InputPointData = Cast<UPCGPointData>(Inputs[i].Data);
+		const UPCGBasePointData* InputPointData = Cast<UPCGBasePointData>(Inputs[i].Data);
 		if (!InputPointData)
 		{
 			PCGE_LOG(Verbose, GraphAndLog, FText::Format(LOCTEXT("InvalidPointData", "Input {0} is not point data"), i));
 			continue;
 		}
 
-		const TArray<FPCGPoint>& InputPoints = InputPointData->GetPoints();
-
 		FPCGTaggedData& OutputA = Outputs.Add_GetRef(Inputs[i]);
-		UPCGPointData* OutPointDataA = FPCGContext::NewObject_AnyThread<UPCGPointData>(Context);
+		UPCGBasePointData* OutPointDataA = FPCGContext::NewPointData_AnyThread(Context);
+
 		OutPointDataA->InitializeFromData(InputPointData);
-		TArray<FPCGPoint>& PointsA = OutPointDataA->GetMutablePoints();
-		PointsA.SetNumUninitialized(InputPoints.Num());
+
+		OutPointDataA->SetNumPoints(InputPointData->GetNumPoints());
+
+		if (!OutPointDataA->HasSpatialDataParent())
+		{
+			OutPointDataA->AllocateProperties(InputPointData->GetAllocatedProperties());
+		}
+
+		OutPointDataA->AllocateProperties(EPCGPointNativeProperties::BoundsMax);
+
 		OutputA.Data = OutPointDataA;
 		OutputA.Pin = PCGSplitPointsConstants::OutputALabel;
 
 		FPCGTaggedData& OutputB = Outputs.Add_GetRef(Inputs[i]);
-		UPCGPointData* OutPointDataB = FPCGContext::NewObject_AnyThread<UPCGPointData>(Context);
+		UPCGBasePointData* OutPointDataB = FPCGContext::NewPointData_AnyThread(Context);
+
 		OutPointDataB->InitializeFromData(InputPointData);
-		TArray<FPCGPoint>& PointsB = OutPointDataB->GetMutablePoints();
-		PointsB.SetNumUninitialized(InputPoints.Num());
+
+		OutPointDataB->SetNumPoints(InputPointData->GetNumPoints());
+
+		if (!OutPointDataB->HasSpatialDataParent())
+		{
+			OutPointDataB->AllocateProperties(InputPointData->GetAllocatedProperties());
+		}
+
+		OutPointDataB->AllocateProperties(EPCGPointNativeProperties::BoundsMin);
+
 		OutputB.Data = OutPointDataB;
 		OutputB.Pin = PCGSplitPointsConstants::OutputBLabel;
 
-		auto ProcessPoint = [Settings, SplitPosition, &InputPoints, &InputPointData, &OutPointDataA, &OutPointDataB, &PointsA, &PointsB](const int32 ReadIndex, const int32 WriteIndex)
+		auto ProcessPoint = [Settings, SplitPosition, InputPointData, OutPointDataA, OutPointDataB](const int32 StartReadIndex, const int32 StartWriteIndex, const int32 Count)
 		{
-			const FPCGPoint& InPoint = InputPoints[ReadIndex];
-			FPCGPoint PointA = InPoint;
-			FPCGPoint PointB = InPoint;
+			const FConstPCGPointValueRanges InRanges(InputPointData);
+			FPCGPointValueRanges OutRangesA(OutPointDataA, /*bAllocate=*/false);
+			FPCGPointValueRanges OutRangesB(OutPointDataB, /*bAllocate=*/false);
 
-			const FVector SplitterPosition = (InPoint.BoundsMax - InPoint.BoundsMin) * SplitPosition;
-			const FVector MinPlusSplit = InPoint.BoundsMin + SplitterPosition;
+			int32 NumWritten = 0;
 
-			FVector SplitValues = FVector::ZeroVector;
-			const int AxisIndex = static_cast<int>(Settings->SplitAxis);
-			if (ensure(AxisIndex >= 0 && AxisIndex <= 2))
+			for (int32 ReadIndex = StartReadIndex; ReadIndex < StartReadIndex + Count; ++ReadIndex)
 			{
-				SplitValues[AxisIndex] = 1.0;
+				const int32 WriteIndex = StartWriteIndex + NumWritten;
+				const FVector SplitterPosition = (InRanges.BoundsMaxRange[ReadIndex] - InRanges.BoundsMinRange[ReadIndex]) * SplitPosition;
+				const FVector MinPlusSplit = InRanges.BoundsMinRange[ReadIndex] + SplitterPosition;
+
+				FVector SplitValues = FVector::ZeroVector;
+				const int AxisIndex = static_cast<int>(Settings->SplitAxis);
+				if (ensure(AxisIndex >= 0 && AxisIndex <= 2))
+				{
+					SplitValues[AxisIndex] = 1.0;
+				}
+
+				if (!OutPointDataA->HasSpatialDataParent())
+				{
+					OutRangesA.SetFromValueRanges(WriteIndex, InRanges, ReadIndex);
+				}
+
+				// Execution for PointsA portion
+				OutRangesA.BoundsMaxRange[WriteIndex] = OutRangesA.BoundsMaxRange[WriteIndex] + SplitValues * (MinPlusSplit - OutRangesA.BoundsMaxRange[WriteIndex]);
+				
+				if(!OutPointDataB->HasSpatialDataParent())
+				{
+					OutRangesB.SetFromValueRanges(WriteIndex, InRanges, ReadIndex);
+				}
+
+				// Execution of the PointsB portion
+				OutRangesB.BoundsMinRange[WriteIndex] = OutRangesB.BoundsMinRange[WriteIndex] + SplitValues * (MinPlusSplit - OutRangesB.BoundsMinRange[WriteIndex]);
+				
+				++NumWritten;
 			}
 
-			// Execution for PointsA portion
-			PointA.BoundsMax = PointA.BoundsMax + SplitValues * (MinPlusSplit - PointA.BoundsMax);
-			PointsA[WriteIndex] = PointA;
-
-			// Execution of the PointsB portion
-			PointB.BoundsMin = PointB.BoundsMin + SplitValues * (MinPlusSplit - PointB.BoundsMin);
-			PointsB[WriteIndex] = PointB;
+			check(NumWritten == Count);
+			return Count;
 		};
 
-		FPCGAsync::AsyncProcessingOneToOneEx(&Context->AsyncState, InputPoints.Num(), /*Initialize=*/[]() {}, ProcessPoint, /*bEnableTimeSlicing=*/false);
+		FPCGAsync::AsyncProcessingOneToOneRangeEx(&Context->AsyncState, InputPointData->GetNumPoints(), /*Initialize=*/[]() {}, ProcessPoint, /*bEnableTimeSlicing=*/false);
 	}
 
 	return true;

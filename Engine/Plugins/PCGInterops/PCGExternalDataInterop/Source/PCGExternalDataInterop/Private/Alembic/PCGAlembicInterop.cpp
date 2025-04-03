@@ -5,7 +5,7 @@
 #include "Elements/PCGLoadAlembicElement.h"
 
 #include "PCGComponent.h"
-#include "Data/PCGPointData.h"
+#include "Data/PCGBasePointData.h"
 #include "Elements/Metadata/PCGMetadataElementCommon.h"
 #include "Metadata/Accessors/IPCGAttributeAccessorTpl.h"
 #include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
@@ -173,7 +173,7 @@ TUniquePtr<const IPCGAttributeAccessor> CreateAlembicPropAccessor(Alembic::AbcGe
 	return nullptr;
 }
 
-bool CreatePointAccessorAndValidate(FPCGContext* Context, UPCGPointData* PointData, const TUniquePtr<const IPCGAttributeAccessor>& AlembicPropAccessor, const FPCGAttributePropertySelector& PointPropertySelector, const FString& PropName, TUniquePtr<IPCGAttributeAccessor>& PointPropertyAccessor)
+bool CreatePointAccessorAndValidate(FPCGContext* Context, UPCGBasePointData* PointData, const TUniquePtr<const IPCGAttributeAccessor>& AlembicPropAccessor, const FPCGAttributePropertySelector& PointPropertySelector, const FString& PropName, TUniquePtr<IPCGAttributeAccessor>& PointPropertyAccessor)
 {
 	if (!PointData || !PointData->Metadata)
 	{
@@ -249,7 +249,7 @@ bool ParseAlembicObject(FPCGExternalDataContext* Context, const Alembic::Abc::IO
 			bHasCreatedData = true;
 
 			// Create point data & mapping
-			UPCGPointData* PointData = NewObject<UPCGPointData>();
+			UPCGBasePointData* PointData = FPCGContext::NewPointData_AnyThread(Context);
 			check(PointData);
 
 			UPCGMetadata* PointMetadata = PointData->MutableMetadata();
@@ -260,8 +260,7 @@ bool ParseAlembicObject(FPCGExternalDataContext* Context, const Alembic::Abc::IO
 			// We're not going to use the input keys, but we still need to provide something
 			PointDataAccessorMapping.RowKeys = MakeUnique<FPCGAttributeAccessorKeysEntries>(PCGInvalidEntryKey);
 
-			TArray<FPCGPoint>& OutPoints = PointData->GetMutablePoints();
-			OutPoints.SetNum(NumPoints);
+			PointData->SetNumPoints(NumPoints);
 
 			// If the user has provided a position remapping, don't process points right now, instead push the transformation to the row accessors
 			if (const FPCGAttributePropertySelector* RemappedPositions = Settings->AttributeMapping.Find(TEXT("Position")))
@@ -280,10 +279,11 @@ bool ParseAlembicObject(FPCGExternalDataContext* Context, const Alembic::Abc::IO
 			}
 			else // Otherwise, write the positions directly
 			{
+				TPCGValueRange<FTransform> TransformRange = PointData->GetTransformValueRange(/*bAllocate=*/true);
 				for (uint32 PointIndex = 0; PointIndex < NumPoints; ++PointIndex)
 				{
 					Alembic::Abc::P3fArraySample::value_type Position = (*Positions)[PointIndex];
-					OutPoints[PointIndex].Transform.SetLocation(FVector(Position.x, Position.y, Position.z));
+					TransformRange[PointIndex].SetLocation(FVector(Position.x, Position.y, Position.z));
 				}
 			}
 

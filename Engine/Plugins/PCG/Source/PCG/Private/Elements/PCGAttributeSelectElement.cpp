@@ -6,7 +6,7 @@
 #include "PCGCustomVersion.h"
 #include "PCGParamData.h"
 #include "PCGPin.h"
-#include "Data/PCGPointData.h"
+#include "Data/PCGBasePointData.h"
 #include "Data/PCGSpatialData.h"
 #include "Elements/Metadata/PCGMetadataElementCommon.h"
 #include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
@@ -292,7 +292,7 @@ bool FPCGAttributeSelectElement::ExecuteInternal(FPCGContext* Context) const
 		return true;
 	}
 
-	const UPCGPointData* PointData = Cast<UPCGPointData>(SpatialData);
+	const UPCGBasePointData* PointData = Cast<UPCGBasePointData>(SpatialData);
 	if (!PointData && Context->Node && Context->Node->IsOutputPinConnected(PCGAttributeSelectConstants::OutputPointLabel))
 	{
 		PCGE_LOG(Warning, GraphAndLog, FText::Format(LOCTEXT("InputMissingPointData", "No point data in input, will output nothing in the '{0}' output pin"), FText::FromName(PCGAttributeSelectConstants::OutputPointLabel)));
@@ -433,9 +433,18 @@ bool FPCGAttributeSelectElement::ExecuteInternal(FPCGContext* Context) const
 	if(PointData && Context->Node && Context->Node->IsOutputPinConnected(PCGAttributeSelectConstants::OutputPointLabel))
 #endif
 	{
-		UPCGPointData* OutputPointData = FPCGContext::NewObject_AnyThread<UPCGPointData>(Context);
-		OutputPointData->InitializeFromData(PointData);
-		OutputPointData->GetMutablePoints().Add(PointData->GetPoint(OutputIndex));
+		UPCGBasePointData* OutputPointData = FPCGContext::NewPointData_AnyThread(Context);
+		
+		FPCGInitializeFromDataParams InitializeFromDataParams(PointData);
+		InitializeFromDataParams.bInheritSpatialData = false;
+		OutputPointData->InitializeFromDataWithParams(InitializeFromDataParams);
+
+		OutputPointData->SetNumPoints(1);
+
+		const FConstPCGPointValueRanges InRanges(PointData);
+		FPCGPointValueRanges OutRanges(OutputPointData, /*bAllocate=*/false);
+
+		OutRanges.SetFromValueRanges(0, InRanges, OutputIndex);
 
 		FPCGTaggedData& PointOutput = Outputs.Add_GetRef(Inputs[0]);
 		PointOutput.Data = OutputPointData;

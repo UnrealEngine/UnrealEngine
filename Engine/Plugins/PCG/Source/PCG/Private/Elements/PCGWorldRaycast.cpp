@@ -5,7 +5,7 @@
 #include "PCGComponent.h"
 #include "PCGContext.h"
 #include "PCGPoint.h"
-#include "Data/PCGPointData.h"
+#include "Data/PCGBasePointData.h"
 #include "Helpers/PCGBlueprintHelpers.h"
 #include "Helpers/PCGHelpers.h"
 #include "Helpers/PCGSettingsHelpers.h"
@@ -14,6 +14,7 @@
 
 #include "Engine/HitResult.h"
 #include "Engine/World.h"
+#include "Misc/Optional.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGWorldRaycast)
 
@@ -277,14 +278,14 @@ bool FPCGWorldRaycastElement::PrepareDataInternal(FPCGContext* InContext) const
 		const UPCGData* FilterActorsData = !FilterActorInputData.IsEmpty() ? FilterActorInputData[Index % FilterActorInputData.Num()].Data : nullptr;
 
 		// Accept only point or param data
-		if (!OriginsData || (!OriginsData->IsA<UPCGPointData>() && !OriginsData->IsA<UPCGParamData>()))
+		if (!OriginsData || (!OriginsData->IsA<UPCGBasePointData>() && !OriginsData->IsA<UPCGParamData>()))
 		{
 			PCGLog::InputOutput::LogTypedDataNotFoundWarning(EPCGDataType::PointOrParam, Labels::OriginsInput, Context);
 			return EPCGTimeSliceInitResult::NoOperation;
 		}
 
 		// Accept only point or param data
-		if (FilterActorsData && !FilterActorsData->IsA<UPCGPointData>() && !FilterActorsData->IsA<UPCGParamData>())
+		if (FilterActorsData && !FilterActorsData->IsA<UPCGBasePointData>() && !FilterActorsData->IsA<UPCGParamData>())
 		{
 			PCGLog::InputOutput::LogTypedDataNotFoundWarning(EPCGDataType::PointOrParam, PCGWorldRayHitConstants::FilterActorPinLabel, Context);
 			return EPCGTimeSliceInitResult::NoOperation;
@@ -417,28 +418,23 @@ bool FPCGWorldRaycastElement::ExecuteInternal(FPCGContext* InContext) const
 
 		const TArray<FPCGTaggedData> OriginInputs = Context->InputData.GetInputsByPin(PCGWorldRaycastElement::Constants::Labels::OriginsInput);
 		const FPCGTaggedData& OriginInputData = OriginInputs[IterIndex];
-		const UPCGPointData* OriginInputPointData = Cast<UPCGPointData>(OriginInputData.Data);
-		const TArray<FPCGPoint>* OriginInputPoints = OriginInputPointData ? &OriginInputPointData->GetPoints() : nullptr;
+		const UPCGBasePointData* OriginInputPointData = Cast<UPCGBasePointData>(OriginInputData.Data);
 
 		TArray<FPCGTaggedData>& OutputData = Context->OutputData.TaggedData;
-		UPCGPointData* OutputPointData = FPCGContext::NewObject_AnyThread<UPCGPointData>(Context);
+		UPCGBasePointData* OutputPointData = FPCGContext::NewPointData_AnyThread(Context);
+
 		// TODO: This should initialize from the End Points point data, if Origin point data doesn't exist
-		OutputPointData->InitializeFromData(OriginInputPointData);
+		FPCGInitializeFromDataParams InitializeFromDataParams(OriginInputPointData);
+		InitializeFromDataParams.bInheritSpatialData = false;
+		OutputPointData->InitializeFromDataWithParams(InitializeFromDataParams);
+
 		FPCGTaggedData& Output = OutputData.Emplace_GetRef(OriginInputData);
 		Output.Data = OutputPointData;
 
 		UPCGMetadata* OutMetadata = OutputPointData->Metadata;
 
-		TArray<FPCGPoint>& OutputPoints = OutputPointData->GetMutablePoints();
-		// If all points will be kept, the size can be pre-allocated
-		if (Settings->bKeepOriginalPointOnMiss)
-		{
-			OutputPoints.Reserve(IterState.CachedRayOrigins.Num());
-		}
-
 		FPCGWorldRaycastQueryParams WorldQueryParams = Settings->WorldQueryParams;
 		WorldQueryParams.Initialize();
-
 
 		if (!PCGWorldQueryHelpers::CreateRayHitAttributes(WorldQueryParams, OutMetadata))
 		{
@@ -448,6 +444,12 @@ bool FPCGWorldRaycastElement::ExecuteInternal(FPCGContext* InContext) const
 		bool bAttributeSuccess = true;
 
 		const int32 PointCount = FMath::Max(IterState.CachedRayOrigins.Num(), IterState.CachedRayVectors.Num());
+		
+		TArray<TTuple<TOptional<FHitResult>, const FVector&, const FVector&>> HitResults;
+		HitResults.Reserve(PointCount);
+		
+		TArray<FHitResult> Hits;
+
 		for (int64 PointIndex = 0; PointIndex < PointCount; ++PointIndex)
 		{
 			const FVector& Origin = IterState.CachedRayOrigins[IterState.CachedRayOrigins.Num() == 1 ? 0 : PointIndex];
@@ -471,7 +473,7 @@ bool FPCGWorldRaycastElement::ExecuteInternal(FPCGContext* InContext) const
 			}
 
 			// The physics system will automatically follow the line trace path, if the collision shape is line or has no volume.
-			TArray<FHitResult> Hits;
+			Hits.Reset();
 			World->SweepMultiByObjectType(
 				Hits,
 				Origin,
@@ -480,36 +482,74 @@ bool FPCGWorldRaycastElement::ExecuteInternal(FPCGContext* InContext) const
 				ExecState.CollisionObjectQueryParams,
 				Settings->CollisionShape.ToCollisionShape(),
 				ExecState.CollisionQueryParams);
-			const TOptional<FHitResult>& HitResult = PCGWorldQueryHelpers::FilterRayHitResults(&WorldQueryParams, Cast<UPCGComponent>(Context->ExecutionSource.Get()), Hits, IterState.CachedFilterActors);
 
-			// If there's a hit, and it's within bounds, keep the point
+			TOptional<FHitResult> HitResult = PCGWorldQueryHelpers::FilterRayHitResults(&WorldQueryParams, Cast<UPCGComponent>(Context->ExecutionSource.Get()), Hits, IterState.CachedFilterActors);
 			if (HitResult.IsSet() && (Settings->bUnbounded || PCGHelpers::IsInsideBounds(ExecState.Bounds, HitResult.GetValue().ImpactPoint)))
 			{
-				const FHitResult& Hit = HitResult.GetValue();
-				// Copy the input point, if it exists
-				FPCGPoint& OutPoint = OriginInputPoints
-					? OutputPoints.Emplace_GetRef((*OriginInputPoints)[OriginInputPoints->Num() == 1 ? 0 : PointIndex])
-					: OutputPoints.Emplace_GetRef();
-
-				OutPoint.Transform = PCGWorldQueryHelpers::GetOrthonormalImpactTransform(Hit);
-				OutPoint.Density = 1.f;
-				UPCGBlueprintHelpers::SetSeedFromPosition(OutPoint);
-
-				bAttributeSuccess &= PCGWorldQueryHelpers::ApplyRayHitMetadata(Hit, WorldQueryParams, Direction, OutputPoints.Last(), OutMetadata, World);
+				HitResults.Add({ MoveTemp(HitResult), Origin, Direction });
 			}
 			else if (Settings->bKeepOriginalPointOnMiss)
 			{
+				HitResults.Add({ TOptional<FHitResult>(), Origin, Direction });
+			}
+		}
+
+		OutputPointData->SetNumPoints(HitResults.Num(), /*bInitializeValues=*/false);
+
+		if (OriginInputPointData)
+		{
+			OutputPointData->AllocateProperties(OriginInputPointData->GetAllocatedProperties());
+		}
+
+		OutputPointData->AllocateProperties(EPCGPointNativeProperties::Transform | EPCGPointNativeProperties::Seed | EPCGPointNativeProperties::MetadataEntry);
+		if (Settings->bKeepOriginalPointOnMiss)
+		{
+			OutputPointData->AllocateProperties(EPCGPointNativeProperties::Density);
+		}
+		else
+		{
+			OutputPointData->SetDensity(1.f);
+		}
+
+		const FConstPCGPointValueRanges InRanges = OriginInputPointData ? FConstPCGPointValueRanges(OriginInputPointData) : FConstPCGPointValueRanges();
+		FPCGPointValueRanges OutRanges(OutputPointData, /*bAllocate=*/false);
+
+		for (int64 PointIndex = 0; PointIndex < HitResults.Num(); ++PointIndex)
+		{
+			const TOptional<FHitResult>& HitResult = HitResults[PointIndex].Get<0>();
+			const FVector& Origin = HitResults[PointIndex].Get<1>();
+			const FVector& Direction = HitResults[PointIndex].Get<2>();
+
+			// If there's a hit, and it's within bounds, keep the point
+			if (HitResult.IsSet())
+			{
+				const FHitResult& Hit = HitResult.GetValue();
+				// Copy the input point, if it exists
+				FPCGPoint OutPoint = OriginInputPointData ? InRanges.GetPoint(OriginInputPointData->GetNumPoints() == 1 ? 0 : PointIndex) : FPCGPoint();
+
+				OutPoint.Transform = PCGWorldQueryHelpers::GetOrthonormalImpactTransform(Hit);
+				OutPoint.Density = 1.f;
+				OutPoint.Seed = PCGHelpers::ComputeSeedFromPosition(OutPoint.Transform.GetLocation());
+
+				bAttributeSuccess &= PCGWorldQueryHelpers::ApplyRayHitMetadata(Hit, WorldQueryParams, Direction, OutPoint.Transform, OutPoint.MetadataEntry, OutMetadata, World);
+
+				OutRanges.SetFromPoint(PointIndex, OutPoint);
+			}
+			else
+			{
 				// Copy the original point if possible
-				if (OriginInputPoints)
+				if (OriginInputPointData)
 				{
-					OutputPoints.Emplace_GetRef((*OriginInputPoints)[OriginInputPoints->Num() == 1 ? 0 : PointIndex]).Density = 0.f;
+					OutRanges.SetFromPoint(PointIndex, InRanges.GetPoint(OriginInputPointData->GetNumPoints() == 1 ? 0 : PointIndex));	
 				}
 				else
 				{
-					OutputPoints.Emplace(FTransform(Origin), /*InDensity=*/0.f, UPCGBlueprintHelpers::ComputeSeedFromPosition(Origin));
+					OutRanges.TransformRange[PointIndex] = FTransform(Origin);
+					OutRanges.SeedRange[PointIndex] = PCGHelpers::ComputeSeedFromPosition(Origin);
 				}
 
-				bAttributeSuccess &= PCGWorldQueryHelpers::ApplyRayMissMetadata(WorldQueryParams, OutputPoints.Last(), OutMetadata);
+				OutRanges.DensityRange[PointIndex] = 0.f;
+				bAttributeSuccess &= PCGWorldQueryHelpers::ApplyRayMissMetadata(WorldQueryParams, OutRanges.MetadataEntryRange[PointIndex], OutMetadata);
 			}
 		}
 

@@ -4,6 +4,7 @@
 
 #include "PCGContext.h"
 #include "PCGModule.h"
+#include "Data/PCGPointArrayData.h"
 #include "Data/PCGPointData.h"
 #include "Elements/PCGVolumeSampler.h"
 
@@ -12,6 +13,7 @@
 #include "GeometryScript/MeshQueryFunctions.h"
 #include "Helpers/PCGHelpers.h"
 #include "Serialization/ArchiveCrc32.h"
+#include "UObject/Package.h"
 
 UPCGDynamicMeshData::UPCGDynamicMeshData(const FObjectInitializer& ObjectInitializer)
 	: UPCGSpatialData(ObjectInitializer)
@@ -157,7 +159,7 @@ const UE::Geometry::FDynamicMeshOctree3& UPCGDynamicMeshData::GetDynamicMeshOctr
 	return DynamicMeshOctree;
 }
 
-const UPCGPointData* UPCGDynamicMeshData::ToPointData(FPCGContext* Context, const FBox& InBounds) const
+const UPCGBasePointData* UPCGDynamicMeshData::ToBasePointData(FPCGContext* Context, const FBox& InBounds, TSubclassOf<UPCGBasePointData> PointDataClass) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGPrimitiveData::CreatePointData);
 
@@ -168,10 +170,14 @@ const UPCGPointData* UPCGDynamicMeshData::ToPointData(FPCGContext* Context, cons
 	UGeometryScriptLibrary_MeshQueryFunctions::GetAllVertexPositions(DynamicMesh, VerticesList, /*bSkipGaps=*/false, /*bHasVertexIDGaps=*/Dummy);
 
 	TArray<FVector>& Vertices = *VerticesList.List.Get();
-	
-	UPCGPointData* Data = FPCGContext::NewObject_AnyThread<UPCGPointData>(Context);
-	TArray<FPCGPoint>& Points = Data->GetMutablePoints();
-	Points.Reserve(Vertices.Num());
+
+	UPCGBasePointData* Data = FPCGContext::NewObject_AnyThread<UPCGBasePointData>(Context, GetTransientPackage(), PointDataClass);
+	Data->SetNumPoints(Vertices.Num());
+	Data->AllocateProperties(EPCGPointNativeProperties::Transform | EPCGPointNativeProperties::Seed);
+
+	int32 NumWritten = 0;
+	FPCGPointValueRanges OutRanges(Data, /*bAllocate=*/false);
+
 	for (const FVector& Vertex : Vertices)
 	{
 		if (InBounds.IsValid && !InBounds.IsInside(Vertex))
@@ -179,14 +185,27 @@ const UPCGPointData* UPCGDynamicMeshData::ToPointData(FPCGContext* Context, cons
 			continue;
 		}
 		
-		FPCGPoint& Point = Points.Emplace_GetRef();
-		Point.Transform.SetLocation(Vertex);
-		PCGHelpers::ComputeSeedFromPosition(Vertex);
+		OutRanges.TransformRange[NumWritten].SetLocation(Vertex);
+		OutRanges.SeedRange[NumWritten] = PCGHelpers::ComputeSeedFromPosition(Vertex);
+
+		++NumWritten;
 	}
-	
-	UE_LOG(LogPCG, Verbose, TEXT("Dynamic Mesh extracted %d points"), Points.Num());
+
+	Data->SetNumPoints(NumWritten);
+
+	UE_LOG(LogPCG, Verbose, TEXT("Dynamic Mesh extracted %d points"), NumWritten);
 
 	return Data;
+}
+
+const UPCGPointArrayData* UPCGDynamicMeshData::ToPointArrayData(FPCGContext* Context, const FBox& InBounds) const
+{
+	return CastChecked<UPCGPointArrayData>(ToBasePointData(Context, InBounds, UPCGPointArrayData::StaticClass()));
+}
+
+const UPCGPointData* UPCGDynamicMeshData::ToPointData(FPCGContext* Context, const FBox& InBounds) const
+{
+	return CastChecked<UPCGPointData>(ToBasePointData(Context, InBounds, UPCGPointData::StaticClass()));
 }
 
 void UPCGDynamicMeshData::SetMaterials(const TArray<UMaterialInterface*>& InMaterials)

@@ -6,7 +6,7 @@
 #include "PCGData.h"
 #include "PCGParamData.h"
 #include "PCGPin.h"
-#include "Data/PCGPointData.h"
+#include "Data/PCGBasePointData.h"
 #include "Helpers/PCGDataLayerHelpers.h"
 #include "Utils/PCGLogErrors.h"
 

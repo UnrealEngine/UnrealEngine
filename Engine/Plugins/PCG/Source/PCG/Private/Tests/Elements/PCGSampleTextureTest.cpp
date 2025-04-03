@@ -124,13 +124,11 @@ protected:
 
 		UTEST_EQUAL("Output count", Outputs.Num(), 1);
 
-		const UPCGPointData* OutPointData = Cast<UPCGPointData>(Outputs[0].Data);
+		const UPCGBasePointData* OutPointData = Cast<UPCGBasePointData>(Outputs[0].Data);
 
 		UTEST_NOT_NULL("Output point data", OutPointData);
 
-		const TArray<FPCGPoint>& OutPoints = OutPointData->GetPoints();
-
-		UTEST_EQUAL("Output point count", OutPoints.Num(), 16);
+		UTEST_EQUAL("Output point count", OutPointData->GetNumPoints(), 16);
 
 		const FPCGMetadataAttribute<FVector2D>* OutputUV = OutPointData->Metadata->GetConstTypedAttribute<FVector2D>(Parameters.UVAttribute);
 		UTEST_NOT_NULL("UV Attribute exists", OutputUV);
@@ -139,12 +137,13 @@ protected:
 
 		UTEST_TRUE("Output Value Key is not default value key.", ValueKey != PCGDefaultValueKey)
 
-		for (const FPCGPoint& OutPoint : OutPoints)
+		const FConstPCGPointValueRanges OutRanges(OutPointData);
+		for (int32 PointIndex = 0; PointIndex < OutPointData->GetNumPoints(); ++PointIndex)
 		{
-			if (OutputUV->GetValueKey(OutPoint.MetadataEntry) == ValueKey)
+			if (OutputUV->GetValueKey(OutRanges.MetadataEntryRange[PointIndex]) == ValueKey)
 			{
-				UTEST_EQUAL("Point Color", OutPoint.Color, Parameters.ExpectedColor);
-				UTEST_EQUAL("Point Density", OutPoint.Density, Parameters.ExpectedDensity);
+				UTEST_EQUAL("Point Color", OutRanges.ColorRange[PointIndex], Parameters.ExpectedColor);
+				UTEST_EQUAL("Point Density", OutRanges.DensityRange[PointIndex], Parameters.ExpectedDensity);
 			}
 		}
 

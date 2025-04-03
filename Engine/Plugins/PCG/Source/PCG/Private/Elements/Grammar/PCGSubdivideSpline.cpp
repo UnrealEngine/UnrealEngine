@@ -3,7 +3,7 @@
 #include "Elements/Grammar/PCGSubdivideSpline.h"
 
 #include "PCGContext.h"
-#include "Data/PCGPointData.h"
+#include "Data/PCGBasePointData.h"
 #include "Data/PCGSplineData.h"
 #include "Elements/Metadata/PCGMetadataElementCommon.h"
 #include "Helpers/PCGHelpers.h"
@@ -26,8 +26,7 @@ namespace PCGSubdivideSplineHelpers
 		double BisectionTolerance = 0.01;
 
 		const UPCGPolyLineData* PolyLineData = nullptr;
-		TArray<FPCGPoint>* OutPoints = nullptr;
-		UPCGMetadata* OutputMetadata = nullptr;
+		UPCGBasePointData* OutputPointData = nullptr;
 
 		FPCGMetadataAttribute<FName>* SymbolAttribute = nullptr;
 		FPCGMetadataAttribute<FVector4>* DebugColorAttribute = nullptr;
@@ -223,6 +222,12 @@ namespace PCGSubdivideSplineHelpers
 
 		FVector PreviousSegmentEndPoint = (ModuleAlphas.IsEmpty() ? FVector::Zero() : InOutParameters.PolyLineData->GetLocationAtAlpha(ModuleAlphas[0]));
 		const int32 NumIterations = FMath::Min(ModulesInstances.Num(), ModuleAlphas.Num() - 1);
+
+		const int32 WriteIndex = InOutParameters.OutputPointData->GetNumPoints();
+		InOutParameters.OutputPointData->SetNumPoints(WriteIndex + NumIterations, /*bInitializeValues=*/false);
+		InOutParameters.OutputPointData->AllocateProperties(EPCGPointNativeProperties::Transform | EPCGPointNativeProperties::BoundsMin | EPCGPointNativeProperties::BoundsMax | EPCGPointNativeProperties::Seed | EPCGPointNativeProperties::MetadataEntry);
+		FPCGPointValueRanges OutRanges(InOutParameters.OutputPointData, /*bAllocate=*/false);
+
 		for (int32 ModuleInstanceIndex = 0; ModuleInstanceIndex < NumIterations; ModuleInstanceIndex++)
 		{
 			const PCGSubdivisionBase::TModuleInstance<PCGGrammar::FTokenizedModule>& ModuleInstance = ModulesInstances[ModuleInstanceIndex];
@@ -247,44 +252,44 @@ namespace PCGSubdivideSplineHelpers
 			const FRotator Rotation = FRotationMatrix::MakeFromXZ(SubdivisionDirection, CenterPointTransform.GetRotation().GetUpVector()).Rotator();
 			const FVector Scale = FVector(1.0 + ModuleInstance.ExtraScale, 1.0, 1.0);
 
-			FPCGPoint& OutPoint = InOutParameters.OutPoints->Emplace_GetRef(FTransform(Rotation, Position, Scale), /*InDensity=*/1, PCGHelpers::ComputeSeedFromPosition(Position));
+			FPCGPoint OutPoint(FTransform(Rotation, Position, Scale), /*InDensity=*/1, PCGHelpers::ComputeSeedFromPosition(Position));
 
 			const double HalfSubmoduleSize = SubdivisionSubmodule.Size * 0.5;
 			OutPoint.SetLocalBounds(FBox(FVector(-HalfSubmoduleSize, 0, 0), FVector(HalfSubmoduleSize, 1, InOutParameters.ModuleHeight)));
 
 			// Now, handle the metadata attributes
-			if (!bHasMetadata)
+			if (bHasMetadata)
 			{
-				continue;
+				InOutParameters.OutputPointData->Metadata->InitializeOnSet(OutPoint.MetadataEntry);
+				if (InOutParameters.SymbolAttribute)
+				{
+					InOutParameters.SymbolAttribute->SetValue(OutPoint.MetadataEntry, Symbol);
+				}
+
+				if (InOutParameters.DebugColorAttribute)
+				{
+					InOutParameters.DebugColorAttribute->SetValue(OutPoint.MetadataEntry, FVector4(SubdivisionSubmodule.DebugColor, 1.0));
+				}
+
+				if (InOutParameters.ModuleIndexAttribute)
+				{
+					InOutParameters.ModuleIndexAttribute->SetValue(OutPoint.MetadataEntry, ModuleInstanceIndex);
+				}
+
+				const bool bIsFirstModule = (ModuleInstanceIndex == 0);
+				if (bIsFirstModule && InOutParameters.IsFirstPointAttribute)
+				{
+					InOutParameters.IsFirstPointAttribute->SetValue(OutPoint.MetadataEntry, true);
+				}
+
+				const bool bIsFinalModule = (ModuleInstanceIndex == NumIterations - 1);
+				if (bIsFinalModule && InOutParameters.IsFinalPointAttribute)
+				{
+					InOutParameters.IsFinalPointAttribute->SetValue(OutPoint.MetadataEntry, true);
+				}
 			}
 
-			InOutParameters.OutputMetadata->InitializeOnSet(OutPoint.MetadataEntry);
-			if (InOutParameters.SymbolAttribute)
-			{
-				InOutParameters.SymbolAttribute->SetValue(OutPoint.MetadataEntry, Symbol);
-			}
-
-			if (InOutParameters.DebugColorAttribute)
-			{
-				InOutParameters.DebugColorAttribute->SetValue(OutPoint.MetadataEntry, FVector4(SubdivisionSubmodule.DebugColor, 1.0));
-			}
-
-			if (InOutParameters.ModuleIndexAttribute)
-			{
-				InOutParameters.ModuleIndexAttribute->SetValue(OutPoint.MetadataEntry, ModuleInstanceIndex);
-			}
-
-			const bool bIsFirstModule = (ModuleInstanceIndex == 0);
-			if (bIsFirstModule && InOutParameters.IsFirstPointAttribute)
-			{
-				InOutParameters.IsFirstPointAttribute->SetValue(OutPoint.MetadataEntry, true);
-			}
-
-			const bool bIsFinalModule = (ModuleInstanceIndex == NumIterations - 1);
-			if (bIsFinalModule && InOutParameters.IsFinalPointAttribute)
-			{
-				InOutParameters.IsFinalPointAttribute->SetValue(OutPoint.MetadataEntry, true);
-			}
+			OutRanges.SetFromPoint(WriteIndex + ModuleInstanceIndex, OutPoint);
 		}
 	}
 }
@@ -364,15 +369,16 @@ bool FPCGSubdivideSplineElement::ExecuteInternal(FPCGContext* InContext) const
 			}
 		}
 
-		UPCGPointData* OutputPointData = FPCGContext::NewObject_AnyThread<UPCGPointData>(InContext);
+		UPCGBasePointData* OutputPointData = FPCGContext::NewPointData_AnyThread(InContext);
 		OutputPointData->InitializeFromData(InputPolyLineData);
+		OutputPointData->SetDensity(1.0f);
+
 		FPCGTaggedData& Output = Outputs.Emplace_GetRef(Input);
 		Output.Data = OutputPointData;
 
 		// Update 'per-input' parameters
 		Parameters.PolyLineData = InputPolyLineData;
-		Parameters.OutPoints = &OutputPointData->GetMutablePoints();
-		Parameters.OutputMetadata = OutputPointData->Metadata;
+		Parameters.OutputPointData = OutputPointData;
 		Parameters.ModuleHeight = ModuleHeight;
 
 		auto CreateAndValidateAttribute = [InContext, OutputMetadata = OutputPointData->Metadata]<typename T>(const FName AttributeName, const T DefaultValue, const bool bShouldCreate, FPCGMetadataAttribute<T>*& OutAttribute) -> bool

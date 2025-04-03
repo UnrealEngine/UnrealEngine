@@ -49,28 +49,26 @@ protected:
 		UTEST_EQUAL("Output count", Outputs.Num(), 2);
 
 		// checking the PointA portion
-		const UPCGPointData* OutPointDataA = Cast<UPCGPointData>(Outputs[0].Data);
+		const UPCGBasePointData* OutPointDataA = Cast<UPCGBasePointData>(Outputs[0].Data);
 
 		UTEST_NOT_NULL("OutputA point data", OutPointDataA);
 
-		const TArray<FPCGPoint>& OutPointsA = OutPointDataA->GetPoints();
+		UTEST_EQUAL("OutputA point count", OutPointDataA->GetNumPoints(), 1);
 
-		UTEST_EQUAL("OutputA point count", OutPointsA.Num(), 1);
-
-		UTEST_EQUAL("OutputA Bounds Min", OutPointsA[0].BoundsMin, Parameters.ExpectedABoundsMin);
-		UTEST_EQUAL("OutputA Bounds Max", OutPointsA[0].BoundsMax, Parameters.ExpectedABoundsMax);
+		const FConstPCGPointValueRanges RangesA(OutPointDataA);
+		UTEST_EQUAL("OutputA Bounds Min", RangesA.BoundsMinRange[0], Parameters.ExpectedABoundsMin);
+		UTEST_EQUAL("OutputA Bounds Max", RangesA.BoundsMaxRange[0], Parameters.ExpectedABoundsMax);
 
 		// checking the PointB portion
-		const UPCGPointData* OutPointDataB = Cast<UPCGPointData>(Outputs[1].Data);
+		const UPCGBasePointData* OutPointDataB = Cast<UPCGBasePointData>(Outputs[1].Data);
 
 		UTEST_NOT_NULL("OutputB point data", OutPointDataB);
 
-		const TArray<FPCGPoint>& OutPointsB = OutPointDataB->GetPoints();
+		UTEST_EQUAL("OutputB point count", OutPointDataB->GetNumPoints(), 1);
 
-		UTEST_EQUAL("OutputB point count", OutPointsB.Num(), 1);
-
-		UTEST_EQUAL("OutputB Bounds Min", OutPointsB[0].BoundsMin, Parameters.ExpectedBBoundsMin);
-		UTEST_EQUAL("OutputB Bounds Max", OutPointsB[0].BoundsMax, Parameters.ExpectedBBoundsMax);
+		const FConstPCGPointValueRanges RangesB(OutPointDataB);
+		UTEST_EQUAL("OutputB Bounds Min", RangesB.BoundsMinRange[0], Parameters.ExpectedBBoundsMin);
+		UTEST_EQUAL("OutputB Bounds Max", RangesB.BoundsMaxRange[0], Parameters.ExpectedBBoundsMax);
 
 		return true;
 	}

@@ -4,7 +4,7 @@
 
 #include "PCGContext.h"
 #include "Data/PCGDynamicMeshData.h"
-#include "Data/PCGPointData.h"
+#include "Data/PCGBasePointData.h"
 #include "Elements/Metadata/PCGMetadataElementCommon.h"
 #include "Helpers/PCGGeometryHelpers.h"
 #include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
@@ -121,7 +121,7 @@ bool FPCGAppendMeshesFromPointsElement::PrepareDataInternal(FPCGContext* InConte
 	if (Settings->Mode == EPCGAppendMeshesFromPointsMode::StaticMeshFromAttribute)
 	{
 		const TArray<FPCGTaggedData> InputPoints = InContext->InputData.GetInputsByPin(PCGAppendMeshesFromPoints::InPointsPinLabel);
-		const UPCGPointData* InPointData = !InputPoints.IsEmpty() ? Cast<const UPCGPointData>(InputPoints[0].Data) : nullptr;
+		const UPCGBasePointData* InPointData = !InputPoints.IsEmpty() ? Cast<const UPCGBasePointData>(InputPoints[0].Data) : nullptr;
 
 		if (!InPointData)
 		{
@@ -181,7 +181,7 @@ bool FPCGAppendMeshesFromPointsElement::ExecuteInternal(FPCGContext* InContext) 
 	const TArray<FPCGTaggedData> InputDynMesh = InContext->InputData.GetInputsByPin(PCGAppendMeshesFromPoints::InDynMeshPinLabel);
 	const TArray<FPCGTaggedData> InputAppendDynMesh = InContext->InputData.GetInputsByPin(PCGAppendMeshesFromPoints::InAppendMeshPinLabel);
 
-	const UPCGPointData* InPointData = !InputPoints.IsEmpty() ? Cast<const UPCGPointData>(InputPoints[0].Data) : nullptr;
+	const UPCGBasePointData* InPointData = !InputPoints.IsEmpty() ? Cast<const UPCGBasePointData>(InputPoints[0].Data) : nullptr;
 	const UPCGDynamicMeshData* InDynMeshData = !InputDynMesh.IsEmpty() ? Cast<const UPCGDynamicMeshData>(InputDynMesh[0].Data) : nullptr;
 	const UPCGDynamicMeshData* InAppendDynMeshData = !InputAppendDynMesh.IsEmpty() ? Cast<const UPCGDynamicMeshData>(InputAppendDynMesh[0].Data) : nullptr;
 
@@ -192,7 +192,7 @@ bool FPCGAppendMeshesFromPointsElement::ExecuteInternal(FPCGContext* InContext) 
 	}
 
 	FPCGTaggedData& OutputData = InContext->OutputData.TaggedData.Emplace_GetRef(InputDynMesh[0]);
-	if (InPointData->GetPoints().IsEmpty())
+	if (InPointData->IsEmpty())
 	{
 		return true;
 	}
@@ -291,20 +291,20 @@ bool FPCGAppendMeshesFromPointsElement::ExecuteInternal(FPCGContext* InContext) 
 	UE::Geometry::FMeshIndexMappings MeshIndexMappings;
 	UE::Geometry::FDynamicMeshEditor Editor(OutDynMeshData->GetMutableDynamicMesh()->GetMeshPtr());
 
-	auto AppendMesh = [&Editor, &MeshIndexMappings](const UE::Geometry::FDynamicMesh3* MeshToAppend, const FPCGPoint& Point)
+	auto AppendMesh = [&Editor, &MeshIndexMappings](const UE::Geometry::FDynamicMesh3* MeshToAppend, const FTransform& PointTransform)
 	{
 		Editor.AppendMesh(MeshToAppend, MeshIndexMappings,
-		[&Point](int, const FVector& Position) { return Point.Transform.TransformPosition(Position); },
-		[&Point](int, const FVector& Normal)
+		[&PointTransform](int, const FVector& Position) { return PointTransform.TransformPosition(Position); },
+		[&PointTransform](int, const FVector& Normal)
 		{
-			const FVector& PointScale = Point.Transform.GetScale3D();
+			const FVector& PointScale = PointTransform.GetScale3D();
 			const double DetSign = FMathd::SignNonZero(PointScale.X * PointScale.Y * PointScale.Z); // we only need to multiply by the sign of the determinant, rather than divide by it, since we normalize later anyway
 			const FVector SafeInversePointScale(PointScale.Y * PointScale.Z * DetSign, PointScale.X * PointScale.Z * DetSign, PointScale.X * PointScale.Y * DetSign);
-			return Point.Transform.TransformVectorNoScale((SafeInversePointScale * Normal).GetSafeNormal());
+			return PointTransform.TransformVectorNoScale((SafeInversePointScale * Normal).GetSafeNormal());
 		});
 	};
 
-	const TArray<FPCGPoint>& InPoints = InPointData->GetPoints();
+	const TConstPCGValueRange<FTransform> TransformRange = InPointData->GetConstTransformValueRange();
 
 	if (Settings->Mode == EPCGAppendMeshesFromPointsMode::StaticMeshFromAttribute)
 	{
@@ -315,7 +315,7 @@ bool FPCGAppendMeshesFromPointsElement::ExecuteInternal(FPCGContext* InContext) 
 
 			for (const int32 i : It.Value)
 			{
-				AppendMesh(MeshToAppend, InPoints[i]);
+				AppendMesh(MeshToAppend, TransformRange[i]);
 			}
 		}
 	}
@@ -337,9 +337,9 @@ bool FPCGAppendMeshesFromPointsElement::ExecuteInternal(FPCGContext* InContext) 
 			return true;
 		}
 
-		for (const FPCGPoint& Point : InPoints)
+		for (const FTransform& PointTransform : TransformRange)
 		{
-			AppendMesh(MeshToAppend, Point);
+			AppendMesh(MeshToAppend, PointTransform);
 		}
 	}
 

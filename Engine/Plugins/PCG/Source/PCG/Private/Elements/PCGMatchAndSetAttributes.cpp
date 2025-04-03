@@ -1097,7 +1097,7 @@ bool FPCGMatchAndSetAttributesElement::PrepareDataInternal(FPCGContext* InContex
 			InitializeFromDataParams.bInheritSpatialData = false;
 			OutPointData->InitializeFromDataWithParams(InitializeFromDataParams);
 			OutPointData->SetNumPoints(InPointData->GetNumPoints());
-			OutPointData->AllocateProperties(InPointData->GetAllocatedProperties());
+			OutPointData->AllocateProperties(InPointData->GetAllocatedProperties() | EPCGPointNativeProperties::MetadataEntry);
 
 			OutState.OutData = OutPointData;
 		}

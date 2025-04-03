@@ -166,6 +166,18 @@ namespace PCGTestsCommon
 		return NewObject<UPCGParamData>();
 	}
 
+	UPCGBasePointData* CreateEmptyBasePointData()
+	{
+		if (CVarPCGEnablePointArrayData.GetValueOnAnyThread())
+		{
+			return CreateEmptyPointData<UPCGPointArrayData>();
+		}
+		else
+		{
+			return CreateEmptyPointData<UPCGPointData>();
+		}
+	}
+
 	TArray<FPCGDataCollection> GenerateAllowedData(const FPCGPinProperties& PinProperties)
 	{
 		TArray<FPCGDataCollection> Data;

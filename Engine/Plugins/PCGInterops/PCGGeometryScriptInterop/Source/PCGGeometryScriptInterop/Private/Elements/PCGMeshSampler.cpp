@@ -9,7 +9,6 @@
 #include "PCGPin.h"
 #include "Data/PCGPointData.h"
 #include "Helpers/PCGAsync.h"
-#include "Helpers/PCGBlueprintHelpers.h"
 #include "Helpers/PCGDynamicTrackingHelpers.h"
 #include "Helpers/PCGHelpers.h"
 #include "Metadata/PCGMetadata.h"
@@ -41,36 +40,57 @@ namespace PCGMeshSampler
 
 		TRACE_CPUPROFILER_EVENT_SCOPE(PCGMeshSampler::SampleOnePointPerVertex);
 
-		auto IterationBody = [Settings, Context, SetPointDensityPtr](int32 ReadIndex, int32 WriteIndex) -> bool
+		auto IterationBody = [Settings, Context, SetPointDensityPtr](int32 StartReadIndex, int32 StartWriteIndex, int32 Count)
 		{
+			int32 NumWritten = 0;
 			int32 DataIndex = 0;
-			while (!Context->DynamicMeshes[DataIndex] || ReadIndex >= Context->StartingIndices[DataIndex + 1])
+
+			auto UpdateDataIndex = [&DataIndex, Context](int32 InReadIndex) -> bool
 			{
-				DataIndex++;
+				bool bUpdated = false;
+				while (!Context->DynamicMeshes[DataIndex] || InReadIndex >= Context->StartingIndices[DataIndex + 1])
+				{
+					DataIndex++;
+					bUpdated = true;
+				}
+				return bUpdated;
+			};
+
+			UpdateDataIndex(StartReadIndex);
+			FPCGPointValueRanges OutRanges(Context->OutputData[DataIndex], /*bAllocate=*/false);
+
+			for (int32 ReadIndex = StartReadIndex; ReadIndex < StartReadIndex + Count; ++ReadIndex)
+			{
+				if (UpdateDataIndex(ReadIndex))
+				{
+					OutRanges = FPCGPointValueRanges(Context->OutputData[DataIndex], /*bAllocate=*/false);
+				}
+
+				const TArray<FVector>& Positions = *Context->Positions[DataIndex].List.Get();
+				const TArray<FLinearColor>& Colors = *Context->Colors[DataIndex].List.Get();
+				const TArray<FVector>& Normals = *Context->Normals[DataIndex].List.Get();
+
+				const int32 CurrentIndex = ReadIndex - Context->StartingIndices[DataIndex];
+
+				const FVector& Position = Positions[CurrentIndex];
+				const FLinearColor& Color = Colors[CurrentIndex];
+				const FVector& Normal = Normals[CurrentIndex];
+
+				FPCGPoint OutPoint{};
+				OutPoint.Transform = FTransform{ FRotationMatrix::MakeFromZ(Normal).Rotator(), Position, FVector::OneVector };
+				OutPoint.Color = Color;
+				OutPoint.Steepness = Settings->PointSteepness;
+
+				SetPointDensityPtr(Color, OutPoint);
+
+				OutPoint.Seed = PCGHelpers::ComputeSeedFromPosition(OutPoint.Transform.GetLocation());
+
+				OutRanges.SetFromPoint(CurrentIndex, OutPoint);
+				++NumWritten;
 			}
 
-			const TArray<FVector>& Positions = *Context->Positions[DataIndex].List.Get();
-			const TArray<FLinearColor>& Colors = *Context->Colors[DataIndex].List.Get();
-			const TArray<FVector>& Normals = *Context->Normals[DataIndex].List.Get();
-
-			const int32 CurrentIndex = ReadIndex - Context->StartingIndices[DataIndex];
-
-			const FVector& Position = Positions[CurrentIndex];
-			const FLinearColor& Color = Colors[CurrentIndex];
-			const FVector& Normal = Normals[CurrentIndex];
-
-			FPCGPoint OutPoint{};
-			OutPoint.Transform = FTransform{ FRotationMatrix::MakeFromZ(Normal).Rotator(), Position, FVector::OneVector };
-			OutPoint.Color = Color;
-			OutPoint.Steepness = Settings->PointSteepness;
-
-			SetPointDensityPtr(Color, OutPoint);
-
-			UPCGBlueprintHelpers::SetSeedFromPosition(OutPoint);
-
-			Context->OutPointData[DataIndex]->GetMutablePoints()[CurrentIndex] = OutPoint;
-
-			return true;
+			check(Count == NumWritten);
+			return Count;
 		};
 
 		// Small verification to catch any problem that could arise in the iteration body
@@ -79,7 +99,7 @@ namespace PCGMeshSampler
 			return true;
 		}
 
-		return FPCGAsync::AsyncProcessingOneToOneEx(&Context->AsyncState, Context->StartingIndices.Last(), []() {}, IterationBody, /*bEnableTimeSlicing=*/true);
+		return FPCGAsync::AsyncProcessingOneToOneRangeEx(&Context->AsyncState, Context->StartingIndices.Last(), []() {}, IterationBody, /*bEnableTimeSlicing=*/true);
 	}
 
 	bool SampleOnePointPerTriangle(const UPCGMeshSamplerSettings* Settings, FPCGMeshSamplerContext* Context, FPCGMeshSamplerContext::SetPointDensityFunc SetPointDensityPtr)
@@ -88,43 +108,64 @@ namespace PCGMeshSampler
 
 		TRACE_CPUPROFILER_EVENT_SCOPE(FPCGMeshSamplerElement::Execute::OnePointPerTriangle);
 
-		auto IterationBody = [Context, Settings, SetPointDensityPtr](int32 ReadIndex, int32 WriteIndex) -> bool
+		auto IterationBody = [Context, Settings, SetPointDensityPtr](int32 StartReadIndex, int32 StartWriteIndex, int32 Count)
 		{
+			int32 NumWritten = 0;
 			int32 DataIndex = 0;
-			while (!Context->DynamicMeshes[DataIndex] || ReadIndex >= Context->StartingIndices[DataIndex + 1])
+
+			auto UpdateDataIndex = [&DataIndex, Context](int32 InReadIndex) -> bool
 			{
-				DataIndex++;
+				bool bUpdated = false;
+				while (!Context->DynamicMeshes[DataIndex] || InReadIndex >= Context->StartingIndices[DataIndex + 1])
+				{
+					DataIndex++;
+					bUpdated = true;
+				}
+				return bUpdated;
+			};
+
+			UpdateDataIndex(StartReadIndex);
+			FPCGPointValueRanges OutRanges(Context->OutputData[DataIndex], /*bAllocate=*/false);
+
+			for (int32 ReadIndex = StartReadIndex; ReadIndex < StartReadIndex + Count; ++ReadIndex)
+			{
+				if (UpdateDataIndex(ReadIndex))
+				{
+					OutRanges = FPCGPointValueRanges(Context->OutputData[DataIndex], /*bAllocate=*/false);
+				}
+
+				const TArray<int32>& TriangleIds = *Context->TriangleIds[DataIndex].List.Get();
+				const int32 CurrentIndex = ReadIndex - Context->StartingIndices[DataIndex];
+
+				const int32 TriangleId = TriangleIds[CurrentIndex];
+
+				FVector Vertex1, Vertex2, Vertex3;
+				bool bIsValidTriangle;
+
+				UGeometryScriptLibrary_MeshQueryFunctions::GetTrianglePositions(Context->DynamicMeshes[DataIndex], TriangleId, bIsValidTriangle, Vertex1, Vertex2, Vertex3);
+				const FVector Normal = UGeometryScriptLibrary_MeshQueryFunctions::GetTriangleFaceNormal(Context->DynamicMeshes[DataIndex], TriangleId, bIsValidTriangle);
+				const FVector Position = (Vertex1 + Vertex2 + Vertex3) / 3.0;
+
+				FPCGPoint OutPoint{};
+				OutPoint.Transform = FTransform{ FRotationMatrix::MakeFromZ(Normal).Rotator(), Position, FVector::OneVector };
+				OutPoint.Steepness = Settings->PointSteepness;
+
+				FVector Dummy1, Dummy2, Dummy3;
+				FVector BarycentricCoord;
+				bool bIsValid = false;
+				UGeometryScriptLibrary_MeshQueryFunctions::ComputeTriangleBarycentricCoords(Context->DynamicMeshes[DataIndex], TriangleId, bIsValid, Position, Dummy1, Dummy2, Dummy3, BarycentricCoord);
+
+				Context->SetPointColorAndDensity(SetPointDensityPtr, TriangleId, BarycentricCoord, OutPoint, DataIndex);
+				Context->SetAttributeValues(Settings->UVChannel, TriangleId, BarycentricCoord, OutPoint.MetadataEntry, DataIndex);
+
+				OutPoint.Seed = PCGHelpers::ComputeSeedFromPosition(OutPoint.Transform.GetLocation());
+
+				OutRanges.SetFromPoint(CurrentIndex, OutPoint);
+				++NumWritten;
 			}
 
-			const TArray<int32>& TriangleIds = *Context->TriangleIds[DataIndex].List.Get();
-			const int32 CurrentIndex = ReadIndex - Context->StartingIndices[DataIndex];
-
-			const int32 TriangleId = TriangleIds[CurrentIndex];
-
-			FVector Vertex1, Vertex2, Vertex3;
-			bool bIsValidTriangle;
-
-			UGeometryScriptLibrary_MeshQueryFunctions::GetTrianglePositions(Context->DynamicMeshes[DataIndex], TriangleId, bIsValidTriangle, Vertex1, Vertex2, Vertex3);
-			const FVector Normal = UGeometryScriptLibrary_MeshQueryFunctions::GetTriangleFaceNormal(Context->DynamicMeshes[DataIndex], TriangleId, bIsValidTriangle);
-			const FVector Position = (Vertex1 + Vertex2 + Vertex3) / 3.0;
-
-			FPCGPoint OutPoint{};
-			OutPoint.Transform = FTransform{ FRotationMatrix::MakeFromZ(Normal).Rotator(), Position, FVector::OneVector };
-			OutPoint.Steepness = Settings->PointSteepness;
-
-			FVector Dummy1, Dummy2, Dummy3;
-			FVector BarycentricCoord;
-			bool bIsValid = false;
-			UGeometryScriptLibrary_MeshQueryFunctions::ComputeTriangleBarycentricCoords(Context->DynamicMeshes[DataIndex], TriangleId, bIsValid, Position, Dummy1, Dummy2, Dummy3, BarycentricCoord);
-
-			Context->SetPointColorAndDensity(SetPointDensityPtr, TriangleId, BarycentricCoord, OutPoint, DataIndex);
-			Context->SetAttributeValues(Settings->UVChannel, TriangleId, BarycentricCoord, OutPoint, DataIndex);
-
-			UPCGBlueprintHelpers::SetSeedFromPosition(OutPoint);
-
-			Context->OutPointData[DataIndex]->GetMutablePoints()[CurrentIndex] = OutPoint;
-
-			return true;
+			check(Count == NumWritten);
+			return Count;
 		};
 
 		// Small verification to catch any problem that could arise in the iteration body
@@ -133,7 +174,7 @@ namespace PCGMeshSampler
 			return true;
 		}
 
-		return FPCGAsync::AsyncProcessingOneToOneEx(&Context->AsyncState, Context->StartingIndices.Last(), []() {}, IterationBody, /*bEnableTimeSlicing=*/true);
+		return FPCGAsync::AsyncProcessingOneToOneRangeEx(&Context->AsyncState, Context->StartingIndices.Last(), []() {}, IterationBody, /*bEnableTimeSlicing=*/true);
 	}
 
 	bool PoissonSampling(const UPCGMeshSamplerSettings* Settings, FPCGMeshSamplerContext* Context, FPCGMeshSamplerContext::SetPointDensityFunc SetPointDensityPtr)
@@ -143,6 +184,7 @@ namespace PCGMeshSampler
 		// For Poisson sampling, we are calling a "all-in-one" function, where we don't have control for timeslicing.
 		// Since Poisson sampling can be expensive (depending on the radius used), we will do the sampling in a future, put this task to sleep,
 		// and wait for the sampling to wake us up.
+		// @todo_pcg: convert to use ScheduleGeneric + ExecutionDependencies
 		if (Context->SamplingFutures.IsEmpty())
 		{
 			// Put the task asleep
@@ -183,7 +225,7 @@ namespace PCGMeshSampler
 						return true;
 					}
 
-					TArray<FPCGPoint>& Points = Context->OutPointData[DataIndex]->GetMutablePoints();
+					TArray<FPCGPoint> Points;
 					Points.Reserve(PointSampling.Samples.Num());
 
 					int Count = 0;
@@ -209,9 +251,18 @@ namespace PCGMeshSampler
 						OutPoint.Steepness = Settings->PointSteepness;
 
 						Context->SetPointColorAndDensity(SetPointDensityPtr, TriangleId, BarycentricCoords, OutPoint, DataIndex);
-						Context->SetAttributeValues(Settings->UVChannel, TriangleId, BarycentricCoords, OutPoint, DataIndex);
+						Context->SetAttributeValues(Settings->UVChannel, TriangleId, BarycentricCoords, OutPoint.MetadataEntry, DataIndex);
 
-						UPCGBlueprintHelpers::SetSeedFromPosition(OutPoint);
+						OutPoint.Seed = PCGHelpers::ComputeSeedFromPosition(OutPoint.Transform.GetLocation());
+					}
+
+					Context->OutputData[DataIndex]->SetNumPoints(Points.Num(), /*bInitializeValues=*/false);
+					// @todo_pcg: could probably be optimzed to save a little memory
+					Context->OutputData[DataIndex]->AllocateProperties(EPCGPointNativeProperties::All);
+					FPCGPointValueRanges OutRanges(Context->OutputData[DataIndex], /*bAllocate=*/false);
+					for (int32 PointIndex = 0; PointIndex < Points.Num(); ++PointIndex)
+					{
+						OutRanges.SetFromPoint(PointIndex, Points[PointIndex]);
 					}
 
 					// Unpause the task
@@ -236,7 +287,7 @@ namespace PCGMeshSampler
 	}
 }
 
-void FPCGMeshSamplerContext::SetAttributeValues(int32 UVChannel, int32 TriangleId, const FVector& BarycentricCoord, FPCGPoint& OutPoint, int32 DataIndex)
+void FPCGMeshSamplerContext::SetAttributeValues(int32 UVChannel, int32 TriangleId, const FVector& BarycentricCoord, int64& MetadataEntry, int32 DataIndex)
 {
 	if (UVAttributes.IsValidIndex(DataIndex) && UVAttributes[DataIndex])
 	{
@@ -245,9 +296,9 @@ void FPCGMeshSamplerContext::SetAttributeValues(int32 UVChannel, int32 TriangleI
 		UGeometryScriptLibrary_MeshQueryFunctions::GetInterpolatedTriangleUV(DynamicMeshes[DataIndex], /*UVSetIndex=*/ UVChannel, TriangleId, BarycentricCoord, bHasValidUVs, InterpolatedUV);
 		if (bHasValidUVs)
 		{
-			check(OutPointData[DataIndex]);
-			OutPointData[DataIndex]->Metadata->InitializeOnSet(OutPoint.MetadataEntry);
-			UVAttributes[DataIndex]->SetValue(OutPoint.MetadataEntry, InterpolatedUV);
+			check(OutputData[DataIndex]);
+			OutputData[DataIndex]->Metadata->InitializeOnSet(MetadataEntry);
+			UVAttributes[DataIndex]->SetValue(MetadataEntry, InterpolatedUV);
 		}
 	}
 
@@ -258,22 +309,22 @@ void FPCGMeshSamplerContext::SetAttributeValues(int32 UVChannel, int32 TriangleI
 
 		if (bIsValidTriangle)
 		{
-			check(OutPointData[DataIndex]);
-			OutPointData[DataIndex]->Metadata->InitializeOnSet(OutPoint.MetadataEntry);
-			MaterialIdAttributes[DataIndex]->SetValue(OutPoint.MetadataEntry, MaterialId);
+			check(OutputData[DataIndex]);
+			OutputData[DataIndex]->Metadata->InitializeOnSet(MetadataEntry);
+			MaterialIdAttributes[DataIndex]->SetValue(MetadataEntry, MaterialId);
 
 			if (MaterialAttributes.IsValidIndex(DataIndex) && MaterialAttributes[DataIndex] && AssetMaterialList.IsValidIndex(DataIndex) && AssetMaterialList[DataIndex].IsValidIndex(MaterialId) && AssetMaterialList[DataIndex][MaterialId])
 			{
-				MaterialAttributes[DataIndex]->SetValue(OutPoint.MetadataEntry, AssetMaterialList[DataIndex][MaterialId]);
+				MaterialAttributes[DataIndex]->SetValue(MetadataEntry, AssetMaterialList[DataIndex][MaterialId]);
 			}
 		}
 	}
 
 	if (TriangleIdAttributes.IsValidIndex(DataIndex) && TriangleIdAttributes[DataIndex])
 	{
-		check(OutPointData[DataIndex]);
-		OutPointData[DataIndex]->Metadata->InitializeOnSet(OutPoint.MetadataEntry);
-		TriangleIdAttributes[DataIndex]->SetValue(OutPoint.MetadataEntry, TriangleId);
+		check(OutputData[DataIndex]);
+		OutputData[DataIndex]->Metadata->InitializeOnSet(MetadataEntry);
+		TriangleIdAttributes[DataIndex]->SetValue(MetadataEntry, TriangleId);
 	}
 }
 
@@ -364,6 +415,8 @@ void UPCGMeshSamplerSettings::GetStaticTrackedKeys(FPCGSelectionKeyToSettingsMap
 }
 #endif // WITH_EDITOR
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 FPCGMeshSamplerContext::~FPCGMeshSamplerContext()
 {
 	// The context can be destroyed if the task is canceled. In that case, we need to notify the futures that they should stop,
@@ -377,6 +430,8 @@ FPCGMeshSamplerContext::~FPCGMeshSamplerContext()
 		}
 	}
 }
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void FPCGMeshSamplerContext::AddExtraStructReferencedObjects(FReferenceCollector& Collector)
 {
@@ -581,8 +636,11 @@ bool FPCGMeshSamplerElement::PrepareDataInternal(FPCGContext* InContext) const
 		}
 
 		TArray<FPCGTaggedData>& Outputs = InContext->OutputData.TaggedData;
-		UPCGPointData* CurrentOutPointData = FPCGContext::NewObject_AnyThread<UPCGPointData>(Context);
-		Context->OutPointData.Emplace(CurrentOutPointData);
+		UPCGBasePointData* CurrentOutPointData = FPCGContext::NewPointData_AnyThread(Context);
+		Context->OutputData.Emplace(CurrentOutPointData);
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		Context->OutPointData.Emplace(Cast<UPCGPointData>(CurrentOutPointData));
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		int32 NumIterations = -1;
 
@@ -619,7 +677,9 @@ bool FPCGMeshSamplerElement::PrepareDataInternal(FPCGContext* InContext) const
 		if (NumIterations != -1)
 		{
 			Context->StartingIndices[i + 1] = Context->StartingIndices[i] + NumIterations;
-			CurrentOutPointData->GetMutablePoints().SetNumUninitialized(NumIterations);
+			CurrentOutPointData->SetNumPoints(NumIterations, /*bInitializeValues=*/false);
+			// @todo_pcg: could probably be optimzed to save a little memory 
+			CurrentOutPointData->AllocateProperties(EPCGPointNativeProperties::All);
 		}
 
 		auto CreateAttribute = [this, Context, Metadata = CurrentOutPointData->Metadata]<typename T>(const bool bShouldAdd, const FName AttributeName, T DefaultValue, bool bAllowInterpolation, TArray<FPCGMetadataAttribute<T>*>& OutAttributesArray, const TCHAR* What)
@@ -659,7 +719,7 @@ bool FPCGMeshSamplerElement::ExecuteInternal(FPCGContext* InContext) const
 
 	check(Context);
 
-	if (!Context->bDataPrepared || Context->OutPointData.IsEmpty())
+	if (!Context->bDataPrepared || Context->OutputData.IsEmpty())
 	{
 		return true;
 	}

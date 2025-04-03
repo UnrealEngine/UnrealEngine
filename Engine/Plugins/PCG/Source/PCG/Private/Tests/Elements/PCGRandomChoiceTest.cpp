@@ -7,7 +7,7 @@
 #include "PCGComponent.h"
 #include "PCGContext.h"
 #include "PCGParamData.h"
-#include "Data/PCGPointData.h"
+#include "Data/PCGBasePointData.h"
 #include "Metadata/PCGMetadata.h"
 #include "Metadata/PCGMetadataAttributeTpl.h"
 
@@ -25,19 +25,21 @@ IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGRandomChoiceTest_Fixed_ParamData, FP
 
 namespace PCGRandomChoiceTest
 {
-	UPCGPointData* CreateInputPointData(FPCGContext* Context, const int NumPoints, const int Seed = 42)
+	UPCGBasePointData* CreateInputPointData(FPCGContext* Context, const int NumPoints, const int Seed = 42)
 	{
 		check(Context);
 
-		UPCGPointData* NewPointData = NewObject<UPCGPointData>();
+		UPCGBasePointData* NewPointData = PCGTestsCommon::CreateEmptyBasePointData();
 		NewPointData->SetFlags(RF_Transient);
-		TArray<FPCGPoint>& Points = NewPointData->GetMutablePoints();
-		Points.SetNum(NumPoints);
+		NewPointData->SetNumPoints(NumPoints);
+		NewPointData->SetSeed(Seed);
+		NewPointData->AllocateProperties(EPCGPointNativeProperties::Density);
+
+		TPCGValueRange<float> DensityRange = NewPointData->GetDensityValueRange(/*bAllocate=*/false);
 		for (int i = 0; i < NumPoints; ++i)
 		{
 			// Store the index in the density
-			Points[i].Density = i;
-			Points[i].Seed = Seed;
+			DensityRange[i] = i;
 		}
 
 		FPCGTaggedData& InputData = Context->InputData.TaggedData.Emplace_GetRef();
@@ -71,18 +73,17 @@ namespace PCGRandomChoiceTest
 		return NewParamData;
 	}
 
-	bool VerifyAllPointsThere(const int NumPoints, const UPCGPointData* ChosenPointData, const UPCGPointData* DiscardedPointData)
+	bool VerifyAllPointsThere(const int NumPoints, const UPCGBasePointData* ChosenPointData, const UPCGBasePointData* DiscardedPointData)
 	{
 		check(ChosenPointData && DiscardedPointData);
 		TSet<int> IndexesSeen;
 
-		auto Check = [&IndexesSeen](const UPCGPointData* PointData)
+		auto Check = [&IndexesSeen](const UPCGBasePointData* PointData)
 		{
-			const TArray<FPCGPoint>& Points = PointData->GetPoints();
-			for (int i = 0; i < Points.Num(); ++i)
+			const TConstPCGValueRange<float> DensityRange = PointData->GetConstDensityValueRange();
+			for (int i = 0; i < PointData->GetNumPoints(); ++i)
 			{
-				const FPCGPoint& Point = Points[i];
-				const int Index = static_cast<int>(Point.Density);
+				const int Index = static_cast<int>(DensityRange[i]);
 				if (IndexesSeen.Contains(Index))
 				{
 					return false;
@@ -91,7 +92,7 @@ namespace PCGRandomChoiceTest
 				IndexesSeen.Add(Index);
 
 				// It needs to be stable so density should be ascending.
-				if (i > 0 && Points[i].Density <= Points[i - 1].Density)
+				if (i > 0 && DensityRange[i] <= DensityRange[i - 1])
 				{
 					return false;
 				}
@@ -177,7 +178,7 @@ bool FPCGRandomChoiceTest_Fixed::RunTest(const FString& Parameters)
 	Settings->FixedNumber = ExpectedNumElementsChosen;
 
 	TUniquePtr<FPCGContext> Context = TestData.InitializeTestContext();
-	const UPCGPointData* InputPointData = PCGRandomChoiceTest::CreateInputPointData(Context.Get(), NumOfPoints);
+	const UPCGBasePointData* InputPointData = PCGRandomChoiceTest::CreateInputPointData(Context.Get(), NumOfPoints);
 
 	FPCGElementPtr TestElement = TestData.Settings->GetElement();
 	while (!TestElement->Execute(Context.Get())) {}
@@ -185,14 +186,14 @@ bool FPCGRandomChoiceTest_Fixed::RunTest(const FString& Parameters)
 	TArray<FPCGTaggedData> ChosenOutputTagged = Context->OutputData.GetInputsByPin(PCGRandomChoiceConstants::ChosenEntriesLabel);
 	TArray<FPCGTaggedData> DiscardedOutputTagged = Context->OutputData.GetInputsByPin(PCGRandomChoiceConstants::DiscardedEntriesLabel);
 
-	const UPCGPointData* ChosenOutputData = ChosenOutputTagged.Num() == 1 ? Cast<const UPCGPointData>(ChosenOutputTagged[0].Data) : nullptr;
-	const UPCGPointData* DiscardedOutputData = DiscardedOutputTagged.Num() == 1 ? Cast<const UPCGPointData>(DiscardedOutputTagged[0].Data) : nullptr;
+	const UPCGBasePointData* ChosenOutputData = ChosenOutputTagged.Num() == 1 ? Cast<const UPCGBasePointData>(ChosenOutputTagged[0].Data) : nullptr;
+	const UPCGBasePointData* DiscardedOutputData = DiscardedOutputTagged.Num() == 1 ? Cast<const UPCGBasePointData>(DiscardedOutputTagged[0].Data) : nullptr;
 
 	UTEST_NOT_NULL("There is a point data in chosen points", ChosenOutputData);
 	UTEST_NOT_NULL("There is a point data in discarded points", DiscardedOutputData);
 
-	UTEST_EQUAL("There is the right number of points in chosen", ChosenOutputData->GetPoints().Num(), ExpectedNumElementsChosen);
-	UTEST_EQUAL("There is the right number of points in discarded", DiscardedOutputData->GetPoints().Num(), ExpectedNumElementsDiscarded);
+	UTEST_EQUAL("There is the right number of points in chosen", ChosenOutputData->GetNumPoints(), ExpectedNumElementsChosen);
+	UTEST_EQUAL("There is the right number of points in discarded", DiscardedOutputData->GetNumPoints(), ExpectedNumElementsDiscarded);
 
 	UTEST_TRUE("All points are there and in the right order", PCGRandomChoiceTest::VerifyAllPointsThere(NumOfPoints, ChosenOutputData, DiscardedOutputData));
 
@@ -213,7 +214,7 @@ bool FPCGRandomChoiceTest_Ratio::RunTest(const FString& Parameters)
 	Settings->Ratio = 0.25f;
 
 	TUniquePtr<FPCGContext> Context = TestData.InitializeTestContext();
-	const UPCGPointData* InputPointData = PCGRandomChoiceTest::CreateInputPointData(Context.Get(), NumOfPoints);
+	const UPCGBasePointData* InputPointData = PCGRandomChoiceTest::CreateInputPointData(Context.Get(), NumOfPoints);
 
 	FPCGElementPtr TestElement = TestData.Settings->GetElement();
 	while (!TestElement->Execute(Context.Get())) {}
@@ -221,14 +222,14 @@ bool FPCGRandomChoiceTest_Ratio::RunTest(const FString& Parameters)
 	TArray<FPCGTaggedData> ChosenOutputTagged = Context->OutputData.GetInputsByPin(PCGRandomChoiceConstants::ChosenEntriesLabel);
 	TArray<FPCGTaggedData> DiscardedOutputTagged = Context->OutputData.GetInputsByPin(PCGRandomChoiceConstants::DiscardedEntriesLabel);
 
-	const UPCGPointData* ChosenOutputData = ChosenOutputTagged.Num() == 1 ? Cast<const UPCGPointData>(ChosenOutputTagged[0].Data) : nullptr;
-	const UPCGPointData* DiscardedOutputData = DiscardedOutputTagged.Num() == 1 ? Cast<const UPCGPointData>(DiscardedOutputTagged[0].Data) : nullptr;
+	const UPCGBasePointData* ChosenOutputData = ChosenOutputTagged.Num() == 1 ? Cast<const UPCGBasePointData>(ChosenOutputTagged[0].Data) : nullptr;
+	const UPCGBasePointData* DiscardedOutputData = DiscardedOutputTagged.Num() == 1 ? Cast<const UPCGBasePointData>(DiscardedOutputTagged[0].Data) : nullptr;
 
 	UTEST_NOT_NULL("There is a point data in chosen points", ChosenOutputData);
 	UTEST_NOT_NULL("There is a point data in discarded points", DiscardedOutputData);
 
-	UTEST_EQUAL("There is the right number of points in chosen", ChosenOutputData->GetPoints().Num(), ExpectedNumElementsChosen);
-	UTEST_EQUAL("There is the right number of points in discarded", DiscardedOutputData->GetPoints().Num(), ExpectedNumElementsDiscarded);
+	UTEST_EQUAL("There is the right number of points in chosen", ChosenOutputData->GetNumPoints(), ExpectedNumElementsChosen);
+	UTEST_EQUAL("There is the right number of points in discarded", DiscardedOutputData->GetNumPoints(), ExpectedNumElementsDiscarded);
 
 	UTEST_TRUE("All points are there and in the right order", PCGRandomChoiceTest::VerifyAllPointsThere(NumOfPoints, ChosenOutputData, DiscardedOutputData));
 
@@ -247,7 +248,7 @@ bool FPCGRandomChoiceTest_SelectNone::RunTest(const FString& Parameters)
 	Settings->FixedNumber = 0;
 
 	TUniquePtr<FPCGContext> Context = TestData.InitializeTestContext();
-	const UPCGPointData* InputPointData = PCGRandomChoiceTest::CreateInputPointData(Context.Get(), NumOfPoints);
+	const UPCGBasePointData* InputPointData = PCGRandomChoiceTest::CreateInputPointData(Context.Get(), NumOfPoints);
 
 	FPCGElementPtr TestElement = TestData.Settings->GetElement();
 	while (!TestElement->Execute(Context.Get())) {}
@@ -255,13 +256,13 @@ bool FPCGRandomChoiceTest_SelectNone::RunTest(const FString& Parameters)
 	TArray<FPCGTaggedData> ChosenOutputTagged = Context->OutputData.GetInputsByPin(PCGRandomChoiceConstants::ChosenEntriesLabel);
 	TArray<FPCGTaggedData> DiscardedOutputTagged = Context->OutputData.GetInputsByPin(PCGRandomChoiceConstants::DiscardedEntriesLabel);
 
-	const UPCGPointData* ChosenOutputData = ChosenOutputTagged.Num() == 1 ? Cast<const UPCGPointData>(ChosenOutputTagged[0].Data) : nullptr;
-	const UPCGPointData* DiscardedOutputData = DiscardedOutputTagged.Num() == 1 ? Cast<const UPCGPointData>(DiscardedOutputTagged[0].Data) : nullptr;
+	const UPCGBasePointData* ChosenOutputData = ChosenOutputTagged.Num() == 1 ? Cast<const UPCGBasePointData>(ChosenOutputTagged[0].Data) : nullptr;
+	const UPCGBasePointData* DiscardedOutputData = DiscardedOutputTagged.Num() == 1 ? Cast<const UPCGBasePointData>(DiscardedOutputTagged[0].Data) : nullptr;
 
 	UTEST_NOT_NULL("There is a point data in chosen points", ChosenOutputData);
 	UTEST_NOT_NULL("There is a point data in discarded points", DiscardedOutputData);
 
-	UTEST_EQUAL("Chosen points is empty", ChosenOutputData->GetPoints().Num(), 0);
+	UTEST_EQUAL("Chosen points is empty", ChosenOutputData->GetNumPoints(), 0);
 	UTEST_EQUAL("Discarded points is the input data", DiscardedOutputData, InputPointData);
 
 	return true;
@@ -279,7 +280,7 @@ bool FPCGRandomChoiceTest_SelectAll::RunTest(const FString& Parameters)
 	Settings->Ratio = 1.0f;
 
 	TUniquePtr<FPCGContext> Context = TestData.InitializeTestContext();
-	const UPCGPointData* InputPointData = PCGRandomChoiceTest::CreateInputPointData(Context.Get(), NumOfPoints);
+	const UPCGBasePointData* InputPointData = PCGRandomChoiceTest::CreateInputPointData(Context.Get(), NumOfPoints);
 
 	FPCGElementPtr TestElement = TestData.Settings->GetElement();
 	while (!TestElement->Execute(Context.Get())) {}
@@ -287,14 +288,14 @@ bool FPCGRandomChoiceTest_SelectAll::RunTest(const FString& Parameters)
 	TArray<FPCGTaggedData> ChosenOutputTagged = Context->OutputData.GetInputsByPin(PCGRandomChoiceConstants::ChosenEntriesLabel);
 	TArray<FPCGTaggedData> DiscardedOutputTagged = Context->OutputData.GetInputsByPin(PCGRandomChoiceConstants::DiscardedEntriesLabel);
 
-	const UPCGPointData* ChosenOutputData = ChosenOutputTagged.Num() == 1 ? Cast<const UPCGPointData>(ChosenOutputTagged[0].Data) : nullptr;
-	const UPCGPointData* DiscardedOutputData = DiscardedOutputTagged.Num() == 1 ? Cast<const UPCGPointData>(DiscardedOutputTagged[0].Data) : nullptr;
+	const UPCGBasePointData* ChosenOutputData = ChosenOutputTagged.Num() == 1 ? Cast<const UPCGBasePointData>(ChosenOutputTagged[0].Data) : nullptr;
+	const UPCGBasePointData* DiscardedOutputData = DiscardedOutputTagged.Num() == 1 ? Cast<const UPCGBasePointData>(DiscardedOutputTagged[0].Data) : nullptr;
 
 	UTEST_NOT_NULL("There is a point data in chosen points", ChosenOutputData);
 	UTEST_NOT_NULL("There is a point data in discarded points", DiscardedOutputData);
 
 	UTEST_EQUAL("Chosen points is the input data", ChosenOutputData, InputPointData);
-	UTEST_EQUAL("Discarded points is empty", DiscardedOutputData->GetPoints().Num(), 0);
+	UTEST_EQUAL("Discarded points is empty", DiscardedOutputData->GetNumPoints(), 0);
 
 	return true;
 }
@@ -313,7 +314,7 @@ bool FPCGRandomChoiceTest_NoDiscard::RunTest(const FString& Parameters)
 	Settings->bOutputDiscardedEntries = false;
 
 	TUniquePtr<FPCGContext> Context = TestData.InitializeTestContext();
-	const UPCGPointData* InputPointData = PCGRandomChoiceTest::CreateInputPointData(Context.Get(), NumOfPoints);
+	const UPCGBasePointData* InputPointData = PCGRandomChoiceTest::CreateInputPointData(Context.Get(), NumOfPoints);
 
 	FPCGElementPtr TestElement = TestData.Settings->GetElement();
 	while (!TestElement->Execute(Context.Get())) {}
@@ -321,13 +322,13 @@ bool FPCGRandomChoiceTest_NoDiscard::RunTest(const FString& Parameters)
 	TArray<FPCGTaggedData> ChosenOutputTagged = Context->OutputData.GetInputsByPin(PCGRandomChoiceConstants::ChosenEntriesLabel);
 	TArray<FPCGTaggedData> DiscardedOutputTagged = Context->OutputData.GetInputsByPin(PCGRandomChoiceConstants::DiscardedEntriesLabel);
 
-	const UPCGPointData* ChosenOutputData = ChosenOutputTagged.Num() == 1 ? Cast<const UPCGPointData>(ChosenOutputTagged[0].Data) : nullptr;
-	const UPCGPointData* DiscardedOutputData = DiscardedOutputTagged.Num() == 1 ? Cast<const UPCGPointData>(DiscardedOutputTagged[0].Data) : nullptr;
+	const UPCGBasePointData* ChosenOutputData = ChosenOutputTagged.Num() == 1 ? Cast<const UPCGBasePointData>(ChosenOutputTagged[0].Data) : nullptr;
+	const UPCGBasePointData* DiscardedOutputData = DiscardedOutputTagged.Num() == 1 ? Cast<const UPCGBasePointData>(DiscardedOutputTagged[0].Data) : nullptr;
 
 	UTEST_NOT_NULL("There is a point data in chosen points", ChosenOutputData);
 	UTEST_NULL("There is no point data in discarded points", DiscardedOutputData);
 
-	UTEST_EQUAL("There is the right number of points in chosen", ChosenOutputData->GetPoints().Num(), ExpectedNumElementsChosen);
+	UTEST_EQUAL("There is the right number of points in chosen", ChosenOutputData->GetNumPoints(), ExpectedNumElementsChosen);
 
 	return true;
 }
@@ -346,8 +347,8 @@ bool FPCGRandomChoiceTest_MultiData_SameSeed::RunTest(const FString& Parameters)
 	Settings->FixedNumber = ExpectedNumElementsChosen;
 
 	TUniquePtr<FPCGContext> Context = TestData.InitializeTestContext();
-	const UPCGPointData* FirstInputPointData = PCGRandomChoiceTest::CreateInputPointData(Context.Get(), NumOfPoints);
-	const UPCGPointData* SecondInputPointData = PCGRandomChoiceTest::CreateInputPointData(Context.Get(), NumOfPoints);
+	const UPCGBasePointData* FirstInputPointData = PCGRandomChoiceTest::CreateInputPointData(Context.Get(), NumOfPoints);
+	const UPCGBasePointData* SecondInputPointData = PCGRandomChoiceTest::CreateInputPointData(Context.Get(), NumOfPoints);
 
 	FPCGElementPtr TestElement = TestData.Settings->GetElement();
 	while (!TestElement->Execute(Context.Get())) {}
@@ -355,30 +356,32 @@ bool FPCGRandomChoiceTest_MultiData_SameSeed::RunTest(const FString& Parameters)
 	TArray<FPCGTaggedData> ChosenOutputTagged = Context->OutputData.GetInputsByPin(PCGRandomChoiceConstants::ChosenEntriesLabel);
 	TArray<FPCGTaggedData> DiscardedOutputTagged = Context->OutputData.GetInputsByPin(PCGRandomChoiceConstants::DiscardedEntriesLabel);
 
-	const UPCGPointData* FirstChosenOutputData = ChosenOutputTagged.Num() == 2 ? Cast<const UPCGPointData>(ChosenOutputTagged[0].Data) : nullptr;
-	const UPCGPointData* FirstDiscardedOutputData = DiscardedOutputTagged.Num() == 2 ? Cast<const UPCGPointData>(DiscardedOutputTagged[0].Data) : nullptr;
+	const UPCGBasePointData* FirstChosenOutputData = ChosenOutputTagged.Num() == 2 ? Cast<const UPCGBasePointData>(ChosenOutputTagged[0].Data) : nullptr;
+	const UPCGBasePointData* FirstDiscardedOutputData = DiscardedOutputTagged.Num() == 2 ? Cast<const UPCGBasePointData>(DiscardedOutputTagged[0].Data) : nullptr;
 
-	const UPCGPointData* SecondChosenOutputData = ChosenOutputTagged.Num() == 2 ? Cast<const UPCGPointData>(ChosenOutputTagged[1].Data) : nullptr;
-	const UPCGPointData* SecondDiscardedOutputData = DiscardedOutputTagged.Num() == 2 ? Cast<const UPCGPointData>(DiscardedOutputTagged[1].Data) : nullptr;
+	const UPCGBasePointData* SecondChosenOutputData = ChosenOutputTagged.Num() == 2 ? Cast<const UPCGBasePointData>(ChosenOutputTagged[1].Data) : nullptr;
+	const UPCGBasePointData* SecondDiscardedOutputData = DiscardedOutputTagged.Num() == 2 ? Cast<const UPCGBasePointData>(DiscardedOutputTagged[1].Data) : nullptr;
 
 	UTEST_TRUE("There is 2 point data in chosen points", FirstChosenOutputData && SecondChosenOutputData);
 	UTEST_TRUE("There is 2 point data in discarded points", FirstDiscardedOutputData && SecondDiscardedOutputData);
 
 	check(FirstChosenOutputData && SecondChosenOutputData && FirstDiscardedOutputData && SecondDiscardedOutputData);
 
-	UTEST_EQUAL("There is the right number of points in first chosen", FirstChosenOutputData->GetPoints().Num(), ExpectedNumElementsChosen);
-	UTEST_EQUAL("There is the right number of points in second chosen", SecondChosenOutputData->GetPoints().Num(), ExpectedNumElementsChosen);
+	UTEST_EQUAL("There is the right number of points in first chosen", FirstChosenOutputData->GetNumPoints(), ExpectedNumElementsChosen);
+	UTEST_EQUAL("There is the right number of points in second chosen", SecondChosenOutputData->GetNumPoints(), ExpectedNumElementsChosen);
 
-	UTEST_EQUAL("There is the right number of points in first discarded", FirstDiscardedOutputData->GetPoints().Num(), ExpectedNumElementsDiscarded);
-	UTEST_EQUAL("There is the right number of points in second discarded", SecondDiscardedOutputData->GetPoints().Num(), ExpectedNumElementsDiscarded);
+	UTEST_EQUAL("There is the right number of points in first discarded", FirstDiscardedOutputData->GetNumPoints(), ExpectedNumElementsDiscarded);
+	UTEST_EQUAL("There is the right number of points in second discarded", SecondDiscardedOutputData->GetNumPoints(), ExpectedNumElementsDiscarded);
 
 	UTEST_TRUE("All points are there and in the right order for first data", PCGRandomChoiceTest::VerifyAllPointsThere(NumOfPoints, FirstChosenOutputData, FirstDiscardedOutputData));
 	UTEST_TRUE("All points are there and in the right order for second data", PCGRandomChoiceTest::VerifyAllPointsThere(NumOfPoints, SecondChosenOutputData, SecondDiscardedOutputData));
 
 	// If the point seeds are the same, chosen points should be exactly the same
+	const TConstPCGValueRange<float> FirstDensityRange = FirstChosenOutputData->GetConstDensityValueRange();
+	const TConstPCGValueRange<float> SecondDensityRange = SecondChosenOutputData->GetConstDensityValueRange();
 	for (int32 i = 0; i < ExpectedNumElementsChosen; ++i)
 	{
-		UTEST_TRUE(*FString::Printf(TEXT("Point %d is the same for both chosen inputs"), i), FirstChosenOutputData->GetPoints()[i].Density == SecondChosenOutputData->GetPoints()[i].Density);
+		UTEST_TRUE(*FString::Printf(TEXT("Point %d is the same for both chosen inputs"), i), FirstDensityRange[i] == SecondDensityRange[i]);
 	}
 
 	return true;
@@ -398,8 +401,8 @@ bool FPCGRandomChoiceTest_MultiData_DifferentSeed::RunTest(const FString& Parame
 	Settings->FixedNumber = ExpectedNumElementsChosen;
 
 	TUniquePtr<FPCGContext> Context = TestData.InitializeTestContext();
-	const UPCGPointData* FirstInputPointData = PCGRandomChoiceTest::CreateInputPointData(Context.Get(), NumOfPoints);
-	const UPCGPointData* SecondInputPointData = PCGRandomChoiceTest::CreateInputPointData(Context.Get(), NumOfPoints, 4653465);
+	const UPCGBasePointData* FirstInputPointData = PCGRandomChoiceTest::CreateInputPointData(Context.Get(), NumOfPoints);
+	const UPCGBasePointData* SecondInputPointData = PCGRandomChoiceTest::CreateInputPointData(Context.Get(), NumOfPoints, 4653465);
 
 	FPCGElementPtr TestElement = TestData.Settings->GetElement();
 	while (!TestElement->Execute(Context.Get())) {}
@@ -407,31 +410,33 @@ bool FPCGRandomChoiceTest_MultiData_DifferentSeed::RunTest(const FString& Parame
 	TArray<FPCGTaggedData> ChosenOutputTagged = Context->OutputData.GetInputsByPin(PCGRandomChoiceConstants::ChosenEntriesLabel);
 	TArray<FPCGTaggedData> DiscardedOutputTagged = Context->OutputData.GetInputsByPin(PCGRandomChoiceConstants::DiscardedEntriesLabel);
 
-	const UPCGPointData* FirstChosenOutputData = ChosenOutputTagged.Num() == 2 ? Cast<const UPCGPointData>(ChosenOutputTagged[0].Data) : nullptr;
-	const UPCGPointData* FirstDiscardedOutputData = DiscardedOutputTagged.Num() == 2 ? Cast<const UPCGPointData>(DiscardedOutputTagged[0].Data) : nullptr;
+	const UPCGBasePointData* FirstChosenOutputData = ChosenOutputTagged.Num() == 2 ? Cast<const UPCGBasePointData>(ChosenOutputTagged[0].Data) : nullptr;
+	const UPCGBasePointData* FirstDiscardedOutputData = DiscardedOutputTagged.Num() == 2 ? Cast<const UPCGBasePointData>(DiscardedOutputTagged[0].Data) : nullptr;
 
-	const UPCGPointData* SecondChosenOutputData = ChosenOutputTagged.Num() == 2 ? Cast<const UPCGPointData>(ChosenOutputTagged[1].Data) : nullptr;
-	const UPCGPointData* SecondDiscardedOutputData = DiscardedOutputTagged.Num() == 2 ? Cast<const UPCGPointData>(DiscardedOutputTagged[1].Data) : nullptr;
+	const UPCGBasePointData* SecondChosenOutputData = ChosenOutputTagged.Num() == 2 ? Cast<const UPCGBasePointData>(ChosenOutputTagged[1].Data) : nullptr;
+	const UPCGBasePointData* SecondDiscardedOutputData = DiscardedOutputTagged.Num() == 2 ? Cast<const UPCGBasePointData>(DiscardedOutputTagged[1].Data) : nullptr;
 
 	UTEST_TRUE("There is 2 point data in chosen points", FirstChosenOutputData && SecondChosenOutputData);
 	UTEST_TRUE("There is 2 point data in discarded points", FirstDiscardedOutputData && SecondDiscardedOutputData);
 
 	check(FirstChosenOutputData && SecondChosenOutputData && FirstDiscardedOutputData && SecondDiscardedOutputData);
 
-	UTEST_EQUAL("There is the right number of points in first chosen", FirstChosenOutputData->GetPoints().Num(), ExpectedNumElementsChosen);
-	UTEST_EQUAL("There is the right number of points in second chosen", SecondChosenOutputData->GetPoints().Num(), ExpectedNumElementsChosen);
+	UTEST_EQUAL("There is the right number of points in first chosen", FirstChosenOutputData->GetNumPoints(), ExpectedNumElementsChosen);
+	UTEST_EQUAL("There is the right number of points in second chosen", SecondChosenOutputData->GetNumPoints(), ExpectedNumElementsChosen);
 
-	UTEST_EQUAL("There is the right number of points in first discarded", FirstDiscardedOutputData->GetPoints().Num(), ExpectedNumElementsDiscarded);
-	UTEST_EQUAL("There is the right number of points in second discarded", SecondDiscardedOutputData->GetPoints().Num(), ExpectedNumElementsDiscarded);
+	UTEST_EQUAL("There is the right number of points in first discarded", FirstDiscardedOutputData->GetNumPoints(), ExpectedNumElementsDiscarded);
+	UTEST_EQUAL("There is the right number of points in second discarded", SecondDiscardedOutputData->GetNumPoints(), ExpectedNumElementsDiscarded);
 
 	UTEST_TRUE("All points are there and in the right order for first data", PCGRandomChoiceTest::VerifyAllPointsThere(NumOfPoints, FirstChosenOutputData, FirstDiscardedOutputData));
 	UTEST_TRUE("All points are there and in the right order for second data", PCGRandomChoiceTest::VerifyAllPointsThere(NumOfPoints, SecondChosenOutputData, SecondDiscardedOutputData));
 
 	// If point seeds are different, chosen points should be different. Verify that at least one point is different.
 	bool bIsDifferent = false;
+	const TConstPCGValueRange<float> FirstDensityRange = FirstChosenOutputData->GetConstDensityValueRange();
+	const TConstPCGValueRange<float> SecondDensityRange = SecondChosenOutputData->GetConstDensityValueRange();
 	for (int32 i = 0; i < ExpectedNumElementsChosen && !bIsDifferent; ++i)
 	{
-		bIsDifferent = FirstChosenOutputData->GetPoints()[i].Density != SecondChosenOutputData->GetPoints()[i].Density;
+		bIsDifferent = FirstDensityRange[i] != SecondDensityRange[i];
 	}
 
 	UTEST_TRUE("Chosen points are different", bIsDifferent);

@@ -4,7 +4,6 @@
 
 #include "PCGContext.h"
 #include "PCGParamData.h"
-#include "Data/PCGPointData.h"
 #include "Data/PCGSplineData.h"
 #include "Grammar/PCGGrammarParser.h"
 #include "Metadata/Accessors/IPCGAttributeAccessor.h"

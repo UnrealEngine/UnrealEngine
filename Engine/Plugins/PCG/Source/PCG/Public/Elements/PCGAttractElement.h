@@ -10,6 +10,7 @@
 
 #include "PCGAttractElement.generated.h"
 
+class UPCGBasePointData;
 class UPCGPointData;
 
 UENUM(BlueprintType)
@@ -96,8 +97,21 @@ namespace PCGAttractElement
 {
 	struct FAttractState
 	{
+		// Note: We need to explicitly disable warnings on these constructors/operators for clang to be happy with deprecated variables
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		FAttractState() = default;
+		~FAttractState() = default;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+		const UPCGBasePointData* TargetData = nullptr;
+		const UPCGBasePointData* SourceData = nullptr;
+		UPCGBasePointData* OutputData = nullptr;
+
+		UE_DEPRECATED(5.6, "Use TargetData instead")
 		const UPCGPointData* TargetPointData = nullptr;
+		UE_DEPRECATED(5.6, "Use SourceData instead")
 		const UPCGPointData* SourcePointData = nullptr;
+		UE_DEPRECATED(5.6, "Use OutputData instead")
 		UPCGPointData* OutPointData = nullptr;
 
 		TArray<int32> Mapping;
@@ -115,6 +129,8 @@ namespace PCGAttractElement
 			TUniquePtr<const IPCGAttributeAccessorKeys> SourceKeys;
 			TUniquePtr<const IPCGAttributeAccessor> TargetAccessor;
 			TUniquePtr<const IPCGAttributeAccessorKeys> TargetKeys;
+
+			FPCGAttributePropertyOutputSelector OutputSelector;
 			TUniquePtr<IPCGAttributeAccessor> OutputAccessor;
 		};
 
@@ -138,4 +154,5 @@ class FPCGAttractElement : public TPCGTimeSlicedElementBase<PCGAttractElement::F
 protected:
 	virtual bool PrepareDataInternal(FPCGContext* InContext) const override;
 	virtual bool ExecuteInternal(FPCGContext* InContext) const override;
+	virtual bool SupportsBasePointDataInputs(FPCGContext* InContext) const override { return true; }
 };
