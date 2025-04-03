@@ -81,10 +81,10 @@ struct FOnDemandContainer
 {
 	FString									UniqueName() const;
 	inline int32							FindChunkEntryIndex(const FIoChunkId& ChunkId) const;
-	inline const FOnDemandChunkEntry*		FindChunkEntry(const FIoChunkId& ChunkId) const;
-	inline FOnDemandChunkEntry*				FindChunkEntry(const FIoChunkId& ChunkId);
+	inline const FOnDemandChunkEntry*		FindChunkEntry(const FIoChunkId& ChunkId, int32* OutIndex = nullptr) const;
 	inline FOnDemandChunkEntryReferences&	FindOrAddChunkEntryReferences(const FOnDemandInternalContentHandle& ContentHandle);
 	inline TBitArray<>						GetReferencedChunkEntries() const;
+	inline bool								IsReferenced(int32 ChunkEntryIndex) const;
 	bool									HasAnyFlags(EOnDemandContainerFlags Contains) const { return EnumHasAnyFlags(Flags, Contains); }
 	bool									HasAllFlags(EOnDemandContainerFlags Contains) const { return EnumHasAllFlags(Flags, Contains); }
 
@@ -117,27 +117,21 @@ int32 FOnDemandContainer::FindChunkEntryIndex(const FIoChunkId& ChunkId) const
 	{
 		if (ChunkIds[Index] == ChunkId)
 		{
-			return Index; 
+			return Index;
 		}
 	}
 
 	return INDEX_NONE;
 }
 
-const FOnDemandChunkEntry* FOnDemandContainer::FindChunkEntry(const FIoChunkId& ChunkId) const
+const FOnDemandChunkEntry* FOnDemandContainer::FindChunkEntry(const FIoChunkId& ChunkId, int32* OutIndex) const
 {
 	if (int32 Index = FindChunkEntryIndex(ChunkId); Index != INDEX_NONE)
 	{
-		return &ChunkEntries[Index];
-	}
-
-	return nullptr;
-}
-
-FOnDemandChunkEntry* FOnDemandContainer::FindChunkEntry(const FIoChunkId& ChunkId)
-{
-	if (int32 Index = FindChunkEntryIndex(ChunkId); Index != INDEX_NONE)
-	{
+		if (OutIndex != nullptr)
+		{
+			*OutIndex = Index;
+		}
 		return &ChunkEntries[Index];
 	}
 
@@ -171,6 +165,19 @@ TBitArray<> FOnDemandContainer::GetReferencedChunkEntries() const
 	}
 
 	return Indices;
+}
+
+bool FOnDemandContainer::IsReferenced(int32 ChunkEntryIndex) const
+{
+	for (const FOnDemandChunkEntryReferences& Refs : ChunkEntryReferences)
+	{
+		if (Refs.Indices[ChunkEntryIndex])
+		{
+			return true;
+		}
+	}
+
+	return false;
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -268,7 +275,7 @@ public:
 	FIoStatus							InitializeStreamingBackend(const FOnDemandEndpointConfig& EndpointConfig);
 
 	FOnDemandChunkInfo					GetStreamingChunkInfo(const FIoChunkId& ChunkId);
-	FOnDemandChunkInfo					GetInstalledChunkInfo(const FIoChunkId& ChunkId);
+	FOnDemandChunkInfo					GetInstalledChunkInfo(const FIoChunkId& ChunkId, EIoErrorCode& OutErrorCode);
 
 #if !UE_BUILD_SHIPPING
 	/** Used to access a number of FIoChunkId that exist in the system when running tests and is not intended for production use */
@@ -304,7 +311,6 @@ private:
 											TSet<FSharedOnDemandContainer>& OutContainersForInstallation,
 											TSet<FPackageId>& OutPackageIdsToInstall) const;
 	FIoStatus							InitializeInstallCache();
-	FOnDemandChunkInfo					GetChunkInfo(const FIoChunkId& ChunkId, EOnDemandContainerFlags ContainerFlags);
 	void								TryEnterTickLoop();
 	void								TickLoop();
 	bool								Tick();

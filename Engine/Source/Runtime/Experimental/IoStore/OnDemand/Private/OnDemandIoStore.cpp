@@ -896,12 +896,55 @@ FIoStatus FOnDemandIoStore::GetInstallSizesByMountId(const FOnDemandGetInstallSi
 
 FOnDemandChunkInfo FOnDemandIoStore::GetStreamingChunkInfo(const FIoChunkId& ChunkId)
 {
-	return GetChunkInfo(ChunkId, EOnDemandContainerFlags::Mounted | EOnDemandContainerFlags::StreamOnDemand);
+	const EOnDemandContainerFlags ContainerFlags = EOnDemandContainerFlags::Mounted | EOnDemandContainerFlags::StreamOnDemand;
+
+	TUniqueLock Lock(ContainerMutex);
+
+	for (FSharedOnDemandContainer& Container : Containers)
+	{
+		if (!EnumHasAllFlags(Container->Flags, ContainerFlags))
+		{
+			continue;
+		}
+
+		if (const FOnDemandChunkEntry* Entry = Container->FindChunkEntry(ChunkId))
+		{
+			return FOnDemandChunkInfo(Container, *Entry);
+		}
+	}
+
+	return FOnDemandChunkInfo();
 }
 
-FOnDemandChunkInfo FOnDemandIoStore::GetInstalledChunkInfo(const FIoChunkId& ChunkId)
+FOnDemandChunkInfo FOnDemandIoStore::GetInstalledChunkInfo(const FIoChunkId& ChunkId, EIoErrorCode& OutErrorCode)
 {
-	return GetChunkInfo(ChunkId, EOnDemandContainerFlags::Mounted | EOnDemandContainerFlags::InstallOnDemand);
+	const EOnDemandContainerFlags ContainerFlags = EOnDemandContainerFlags::Mounted | EOnDemandContainerFlags::InstallOnDemand;
+
+	TUniqueLock Lock(ContainerMutex);
+
+	for (FSharedOnDemandContainer& Container : Containers)
+	{
+		if (!EnumHasAllFlags(Container->Flags, ContainerFlags))
+		{
+			continue;
+		}
+
+		int32 EntryIndex = INDEX_NONE;
+		if (const FOnDemandChunkEntry* Entry = Container->FindChunkEntry(ChunkId, &EntryIndex))
+		{
+			if (Container->IsReferenced(EntryIndex))
+			{
+				OutErrorCode = EIoErrorCode::Ok;
+				return FOnDemandChunkInfo(Container, *Entry);
+			}
+
+			OutErrorCode = EIoErrorCode::NotInstalled;
+			return FOnDemandChunkInfo();
+		}
+	}
+
+	OutErrorCode = EIoErrorCode::UnknownChunkID;
+	return FOnDemandChunkInfo();
 }
 
 #if !UE_BUILD_SHIPPING
@@ -1017,24 +1060,6 @@ FIoStatus FOnDemandIoStore::InitializeInstallCache()
 #endif
 
 	return EIoErrorCode::Ok;
-}
-
-FOnDemandChunkInfo FOnDemandIoStore::GetChunkInfo(const FIoChunkId& ChunkId, EOnDemandContainerFlags ContainerFlags)
-{
-	TUniqueLock Lock(ContainerMutex);
-
-	for (FSharedOnDemandContainer& Container : Containers)
-	{
-		if (EnumHasAllFlags(Container->Flags, ContainerFlags))
-		{
-			if (const FOnDemandChunkEntry* Entry = Container->FindChunkEntry(ChunkId))
-			{
-				return FOnDemandChunkInfo(Container, *Entry);
-			}
-		}
-	}
-
-	return FOnDemandChunkInfo();
 }
 
 void FOnDemandIoStore::TryEnterTickLoop()

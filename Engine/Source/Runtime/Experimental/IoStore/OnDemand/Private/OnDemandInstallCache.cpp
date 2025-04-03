@@ -1515,7 +1515,8 @@ void FOnDemandInstallCache::UpdatePriorityForIoRequest(FIoRequestImpl* Request)
 
 bool FOnDemandInstallCache::DoesChunkExist(const FIoChunkId& ChunkId) const
 {
-	if (FOnDemandChunkInfo ChunkInfo = IoStore.GetInstalledChunkInfo(ChunkId))
+	EIoErrorCode ErrorCode = EIoErrorCode::UnknownChunkID;
+	if (FOnDemandChunkInfo ChunkInfo = IoStore.GetInstalledChunkInfo(ChunkId, ErrorCode))
 	{
 		const FCasLocation CasLoc = Cas.FindChunk(ChunkInfo.Hash());
 		return CasLoc.IsValid();
@@ -1526,12 +1527,13 @@ bool FOnDemandInstallCache::DoesChunkExist(const FIoChunkId& ChunkId) const
 
 TIoStatusOr<uint64> FOnDemandInstallCache::GetSizeForChunk(const FIoChunkId& ChunkId) const
 {
-	if (FOnDemandChunkInfo ChunkInfo = IoStore.GetInstalledChunkInfo(ChunkId))
+	EIoErrorCode ErrorCode = EIoErrorCode::UnknownChunkID;
+	if (FOnDemandChunkInfo ChunkInfo = IoStore.GetInstalledChunkInfo(ChunkId, ErrorCode))
 	{
 		return ChunkInfo.RawSize();
 	}
 
-	return FIoStatus(EIoErrorCode::UnknownChunkID);
+	return FIoStatus(ErrorCode);
 }
 
 TIoStatusOr<FIoMappedRegion> FOnDemandInstallCache::OpenMapped(const FIoChunkId& ChunkId, const FIoReadOptions& Options)
@@ -1547,9 +1549,15 @@ const TCHAR* FOnDemandInstallCache::GetName() const
 
 bool FOnDemandInstallCache::Resolve(FIoRequestImpl* Request)
 {
-	FOnDemandChunkInfo ChunkInfo = IoStore.GetInstalledChunkInfo(Request->ChunkId);
+	EIoErrorCode ErrorCode = EIoErrorCode::UnknownChunkID;
+	FOnDemandChunkInfo ChunkInfo = IoStore.GetInstalledChunkInfo(Request->ChunkId, ErrorCode);
 	if (ChunkInfo.IsValid() == false)
 	{
+		if (ErrorCode == EIoErrorCode::NotInstalled)
+		{
+			CompleteRequest(Request, EIoErrorCode::NotInstalled);
+			return true;
+		}
 		return false;
 	}
 
