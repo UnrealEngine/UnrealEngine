@@ -82,8 +82,9 @@ struct FRemoteWorkPriority
 
 COREUOBJECT_API FArchive& operator<<(FArchive& Ar, FRemoteWorkPriority& Priority);
 COREUOBJECT_API bool IsHigherPriority(FRemoteWorkPriority Lhs, FRemoteWorkPriority Rhs);
-COREUOBJECT_API  bool IsEqualPriority(FRemoteWorkPriority Lhs, FRemoteWorkPriority Rhs);
-COREUOBJECT_API  bool IsHigherOrEqualPriority(FRemoteWorkPriority Lhs, FRemoteWorkPriority Rhs);
+COREUOBJECT_API bool IsEqualPriority(FRemoteWorkPriority Lhs, FRemoteWorkPriority Rhs);
+COREUOBJECT_API bool IsHigherOrEqualPriority(FRemoteWorkPriority Lhs, FRemoteWorkPriority Rhs);
+COREUOBJECT_API bool operator==(FRemoteWorkPriority Lhs, FRemoteWorkPriority Rhs);
 
 class FRemoteSubsystemBase
 {
@@ -106,7 +107,8 @@ public:
 	// for subsystem implementor to override:
 	virtual const TCHAR* NameForDebug() = 0;
 	virtual void BeginRequest() = 0;
-	virtual void Tick() = 0;
+	virtual void TickSubsystem() = 0;
+	virtual void TickRequest() = 0;
 	virtual bool AreDependenciesSatisfied() const = 0;
 	virtual void BeginMultiServerCommit(TArray<FRemoteServerId>& OutMultiServerCommitRemoteServers) = 0;
 	virtual void ExecuteMultiServerCommit() = 0;

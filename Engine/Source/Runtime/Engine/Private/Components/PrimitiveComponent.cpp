@@ -1308,7 +1308,7 @@ bool UPrimitiveComponent::CanSendMigratedPhysicsState(const FUObjectMigrationCon
 
 	if (ObjMigrationSendType == EObjectMigrationSendType::ReturnBorrowed)
 	{
-		return MigrationContext->bForMultiServerCommit;
+		return MigrationContext->MultiServerCommitRequestId.IsValid();
 	}
 
 	return true;

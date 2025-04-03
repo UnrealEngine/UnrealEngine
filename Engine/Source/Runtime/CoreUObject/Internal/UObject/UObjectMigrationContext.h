@@ -66,14 +66,11 @@ struct COREUOBJECT_API FUObjectMigrationContext
 	/** The Server that this Object's Physics reside on */
 	FRemoteServerId PhysicsServerId;
 
-	/** The RequestId that corresponds to this migration request */
-	FRemoteTransactionId RequestId;
-
 	/** Which side of the migration does this context apply to? Sending or Receiving? */
 	EObjectMigrationSide MigrationSide;
 
-	/** Whether this migration is part of a multi-server commit */
-	bool bForMultiServerCommit = false;
+	/** If valid, the request id of the multi-server commit */
+	FRemoteTransactionId MultiServerCommitRequestId;
 
 	/** Are the values of this context valid? */
 	bool IsValid() const;

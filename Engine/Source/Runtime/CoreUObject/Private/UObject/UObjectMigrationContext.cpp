@@ -8,7 +8,7 @@
 
 bool FUObjectMigrationContext::IsValid() const
 {
-	return ObjectId.IsValid() && RemoteServerId.IsValid() && OwnerServerId.IsValid() && RequestId.IsValid();
+	return ObjectId.IsValid() && RemoteServerId.IsValid() && OwnerServerId.IsValid();
 }
 
 EObjectMigrationRecvType FUObjectMigrationContext::GetObjectMigrationRecvType(const UObjectBase* Object) const
@@ -27,35 +27,22 @@ EObjectMigrationRecvType FUObjectMigrationContext::GetObjectMigrationRecvType(FR
 	const FRemoteServerId LocalServerId = UE::RemoteObject::GetGlobalServerId();
 	const bool bAlreadyOwns = UE::RemoteObject::Handle::IsOwned(InObjectId);
 
-	const bool bPushAssignOwnership = (RequestId == UE::RemoteObject::Transfer::PushMigrationRequestId);
-	if (bPushAssignOwnership)
+	const bool bAssignOwnership = (OwnerServerId == LocalServerId) && !bAlreadyOwns;
+	const bool bReturnLoan = (OwnerServerId == LocalServerId) && bAlreadyOwns;
+
+	if (bAssignOwnership)
 	{
-		ensureMsgf(OwnerServerId == LocalServerId,
-				   TEXT("%s attempted to push-assign ownership of %s to %s but the receiving server of that request is actually %s"),
-				   *RemoteServerId.ToString(), *ObjectId.ToString(), *OwnerServerId.ToString(), *LocalServerId.ToString());
-
-		if (bAlreadyOwns)
-		{
-			// We were pushed an object that we already owned, so the loan has been returned to us
-			return EObjectMigrationRecvType::ReturnedLoan;
-		}
-
 		// We were pushed an object that we do not already own, so we must assume ownership of it
 		return EObjectMigrationRecvType::AssignedOwnership;
 	}
 
-	const bool bReturnLoan = (OwnerServerId == LocalServerId);
 	if (bReturnLoan)
 	{
-		ensureMsgf(bAlreadyOwns,
-				   TEXT("Remote Server %s sent obj %s and assumed %s owns it (but it doesn't)"),
-				   *RemoteServerId.ToString(), *InObjectId.ToString(), *LocalServerId.ToString());
-
-		// A request we must have made (a non-push) has been fulfilled that returned a loaned object back to us
+		// We were given an object back that we already own
 		return EObjectMigrationRecvType::ReturnedLoan;
 	}
 
-	// We received an object we requested and ownership is not involved, so we are just borrowing it
+	// We received an object and ownership is not involved, so we are just borrowing it
 	return EObjectMigrationRecvType::Borrowed;
 #else
 	return EObjectMigrationRecvType::Invalid;
@@ -78,30 +65,17 @@ EObjectMigrationSendType FUObjectMigrationContext::GetObjectMigrationSendType(FR
 	const FRemoteServerId LocalServerId = UE::RemoteObject::GetGlobalServerId();
 	const bool bCurrentlyOwns = UE::RemoteObject::Handle::IsOwned(InObjectId);
 
-	const bool bPushAssignOwnership = (RequestId == UE::RemoteObject::Transfer::PushMigrationRequestId);
-	if (bPushAssignOwnership)
+	const bool bOwnershipTransfer = (OwnerServerId == RemoteServerId) && bCurrentlyOwns;
+	const bool bReturnBorrowed = (OwnerServerId == RemoteServerId) && !bCurrentlyOwns;
+
+	if (bOwnershipTransfer)
 	{
-		ensureMsgf(OwnerServerId == RemoteServerId,
-				   TEXT("Server %s attempted to push Object %s to Server %s which is not the Owner (%s is the owner)"),
-				   *LocalServerId.ToString(), *ObjectId.ToString(), *RemoteServerId.ToString(), *OwnerServerId.ToString());
-
-		if (bCurrentlyOwns)
-		{
-			// We have ownership of this object and are pushing it to the destination (reassigning the ownership)
-			return EObjectMigrationSendType::ReassignOwnership;
-		}
-
-		// Send an object we don't own back to the owning server.  The fact that it was a push is irrelevant in the outcome.
-		return EObjectMigrationSendType::ReturnBorrowed;
+		// We have ownership of this object and are pushing it to the destination (reassigning the ownership)
+		return EObjectMigrationSendType::ReassignOwnership;
 	}
 
-	const bool bReturnBorrowed = (OwnerServerId == RemoteServerId);
 	if (bReturnBorrowed)
 	{
-		ensureMsgf(!bCurrentlyOwns,
-				   TEXT("Server %s is sending a non-push migration request for Object %s to Server %s but it actually owns the Object (this should have been a push)"),
-				   *LocalServerId.ToString(), *InObjectId.ToString(), *RemoteServerId.ToString());
-
 		// Send an object we don't own back to the owning server (it requested the object back).
 		return EObjectMigrationSendType::ReturnBorrowed;
 	}

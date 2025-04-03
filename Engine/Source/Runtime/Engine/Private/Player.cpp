@@ -17,6 +17,8 @@
 #include "GameFramework/CheatManager.h"
 #include "GameFramework/GameStateBase.h"
 
+#include "AutoRTFM/AutoRTFM.h"
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(Player)
 
 //////////////////////////////////////////////////////////////////////////
@@ -27,6 +29,7 @@ UPlayer::UPlayer(const FObjectInitializer& ObjectInitializer)
 {
 }
 
+UE_AUTORTFM_ALWAYS_OPEN
 FString UPlayer::ConsoleCommand(const FString& Cmd, bool bWriteToLog)
 {
 	UNetConnection* NetConn = Cast<UNetConnection>(this);

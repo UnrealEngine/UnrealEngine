@@ -160,6 +160,13 @@ public:
 				continue;
 			}
 
+			// subsystem ticking
+			for (int32 SubsystemIndex = 0; SubsystemIndex < Subsystems.Num(); SubsystemIndex++)
+			{
+				FRemoteSubsystemBase* Subsystem = Subsystems[SubsystemIndex];
+				Subsystem->TickSubsystem();
+			}
+
 			//
 			// if we get here and there is no work pending, break out and finish
 			//
@@ -234,7 +241,7 @@ public:
 					for (int32 SubsystemIndex = 0; SubsystemIndex < Subsystems.Num(); SubsystemIndex++)
 					{
 						FRemoteSubsystemBase* Subsystem = Subsystems[SubsystemIndex];
-						Subsystem->Tick();
+						Subsystem->TickRequest();
 					}
 
 					int32 SubsystemReadyCount = 0;
@@ -935,6 +942,11 @@ bool IsEqualPriority(FRemoteWorkPriority Lhs, FRemoteWorkPriority Rhs)
 bool IsHigherOrEqualPriority(FRemoteWorkPriority Lhs, FRemoteWorkPriority Rhs)
 {
 	return IsHigherPriority(Lhs, Rhs) || IsEqualPriority(Lhs, Rhs);
+}
+
+bool operator==(FRemoteWorkPriority Lhs, FRemoteWorkPriority Rhs)
+{
+	return Lhs.PackedData == Rhs.PackedData;
 }
 
 FArchive& operator<<(FArchive& Ar, FRemoteWorkPriority& Priority)

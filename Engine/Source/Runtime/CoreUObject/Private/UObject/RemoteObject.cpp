@@ -154,12 +154,12 @@ void InitRemoteObjects()
 	if (!UE::RemoteObject::Transfer::RequestRemoteObjectDelegate.IsBound())
 	{
 		UE::RemoteObject::Transfer::RequestRemoteObjectDelegate.BindLambda(
-			[](FRemoteTransactionId RequestId, FRemoteWorkPriority RequestPriority, FRemoteObjectId ObjectId, FRemoteServerId LastKnownResidentServerId, FRemoteServerId DestinationServerId)
+			[](FRemoteWorkPriority RequestPriority, FRemoteObjectId ObjectId, FRemoteServerId LastKnownResidentServerId, FRemoteServerId DestinationServerId)
 			{
 				// Turns a request into an immediate load
 				FUObjectMigrationContext MigrationContext {
 					.ObjectId = ObjectId, .RemoteServerId = DestinationServerId, .OwnerServerId = LastKnownResidentServerId,
-					.PhysicsServerId = LastKnownResidentServerId, .RequestId = RequestId, .MigrationSide = EObjectMigrationSide::Receive
+					.PhysicsServerId = LastKnownResidentServerId, .MigrationSide = EObjectMigrationSide::Receive
 				};
 				UE::RemoteObject::Serialization::Disk::LoadObjectFromDisk(MigrationContext);
 			}
