@@ -309,5 +309,3 @@ public: // From FRenderResource
 		TResourcePool<ResourceType, ResourcePoolPolicy, ResourceCreationArguments>::DrainPool(true);
 	}
 };
-
-UE_ENABLE_OPTIMIZATION
