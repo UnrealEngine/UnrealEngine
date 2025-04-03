@@ -126,6 +126,15 @@ class TEDSOUTLINER_API FTedsOutlinerImpl : public TSharedFromThis<FTedsOutlinerI
 {
 
 public:
+	// Helper function to create a label widget for a given row
+	static TSharedRef<SWidget> CreateLabelWidget(
+		DataStorage::ICoreProvider& Storage,
+		DataStorage::IUiProvider& StorageUi,
+		ISceneOutliner& Outliner,
+		DataStorage::IUiProvider::FPurposeID LabelWidgetPurpose,
+		DataStorage::RowHandle Row,
+		const STableRow<FSceneOutlinerTreeItemPtr>& RowItem,
+		bool bIsInteractable = true);
 
 	FTedsOutlinerImpl(const FTedsOutlinerParams& InParams, ISceneOutlinerMode* InMode);
 	virtual ~FTedsOutlinerImpl();
