@@ -9,7 +9,7 @@
 
 class USceneCaptureComponent2D;
 
-UCLASS(Blueprintable)
+UCLASS(Blueprintable, Abstract)
 class APerformanceCaptureStageRoot : public AActor
 {
 	GENERATED_BODY()
