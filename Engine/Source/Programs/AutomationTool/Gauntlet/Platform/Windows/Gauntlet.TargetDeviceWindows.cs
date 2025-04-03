@@ -68,7 +68,6 @@ namespace Gauntlet
 					throw new AutomationException("{0} is an invalid build type for {1}!", Build.GetType().Name, Platform);
 			}
 
-			InstallCache = Install;
 			return Install;
 		}
 
@@ -137,13 +136,7 @@ namespace Gauntlet
 
 		protected override IAppInstall CreateStagedInstall(UnrealAppConfig AppConfig, StagedBuild Build)
 		{
-			string BuildDir = Build.BuildPath;
-			if (SystemHelpers.IsNetworkPath(BuildDir))
-			{
-				string SubDir = string.IsNullOrEmpty(AppConfig.Sandbox) ? AppConfig.ProjectName : AppConfig.Sandbox;
-				string InstallDir = Path.Combine(InstallRoot, SubDir, AppConfig.ProcessType.ToString());
-				BuildDir = InstallDir;
-			}
+			string BuildDir = GetStagedBuildDirectory(AppConfig, Build);
 
 			PopulateDirectoryMappings(Path.Combine(BuildDir, AppConfig.ProjectName));
 
@@ -177,11 +170,6 @@ namespace Gauntlet
 			WindowsAppInstall WinApp = Build.CreateAppInstall(this, AppConfig, out string BasePath);
 			PopulateDirectoryMappings(Path.Combine(BasePath, AppConfig.ProjectName));
 			return WinApp;
-		}
-
-		protected override string GetInstallArtifactPath()
-		{
-			return (InstallCache as DesktopCommonAppInstall<TargetDeviceWindows>).ArtifactPath;
 		}
 
 		#region Legacy Implementations

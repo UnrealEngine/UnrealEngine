@@ -111,13 +111,7 @@ namespace Gauntlet
 
 		protected override IAppInstall CreateStagedInstall(UnrealAppConfig AppConfig, StagedBuild Build)
 		{
-			string BuildDir = Build.BuildPath;
-			if (SystemHelpers.IsNetworkPath(BuildDir))
-			{
-				string SubDir = string.IsNullOrEmpty(AppConfig.Sandbox) ? AppConfig.ProjectName : AppConfig.Sandbox;
-				string InstallDir = Path.Combine(InstallRoot, SubDir, AppConfig.ProcessType.ToString());
-				BuildDir = InstallDir;
-			}
+			string BuildDir = GetStagedBuildDirectory(AppConfig, Build);
 
 			PopulateDirectoryMappings(Path.Combine(BuildDir, AppConfig.ProjectName));
 
@@ -144,11 +138,6 @@ namespace Gauntlet
 			LinuxApp.SetDefaultCommandLineArguments(AppConfig, RunOptions, LinuxApp.WorkingDirectory);
 
 			return LinuxApp;
-		}
-
-		protected override string GetInstallArtifactPath()
-		{
-			return (InstallCache as DesktopCommonAppInstall<TargetDeviceLinux>).ArtifactPath;
 		}
 
 		#region Legacy Implementations

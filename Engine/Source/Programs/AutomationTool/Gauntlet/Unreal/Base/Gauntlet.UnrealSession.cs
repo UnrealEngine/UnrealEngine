@@ -1389,7 +1389,10 @@ namespace Gauntlet
 						try
 						{
 							// Make sure the artifact paths are clean before installation
-							Device.CleanArtifacts();
+							if(!Role.SkipCleanDeviceArtifacts)
+							{
+                                Device.CleanArtifacts(AppConfig);
+                            }
 
 							Install = Device.InstallApplication(AppConfig);
 							IDeviceUsageReporter.RecordEnd(Device.Name, Device.Platform, IDeviceUsageReporter.EventType.Install, IDeviceUsageReporter.EventState.Success);
@@ -1643,11 +1646,6 @@ namespace Gauntlet
 
 				try
 				{
-					if (!Role.SkipCleanDeviceArtifacts)
-					{
-						Device.CleanArtifacts();
-					}
-
 					if (RoleNeedsInstall(Role))
 					{
 						RolesToConfigs.Remove(Role);
@@ -1660,11 +1658,15 @@ namespace Gauntlet
 						AppConfig.CommandLineParams.AddUnique("DeviceTag", Device.Name);
 						RolesToConfigs.Add(Role, AppConfig);
 
-						// Install the build
 						if (AppConfig.FullClean)
 						{
 							Log.Info("Fully cleaning device before install...");
 							Device.FullClean();
+						}
+
+						if (!Role.SkipCleanDeviceArtifacts)
+						{
+							Device.CleanArtifacts(AppConfig);
 						}
 
 						if (AppConfig.SkipInstall)
@@ -1697,7 +1699,11 @@ namespace Gauntlet
 					else
 					{
 						AppConfig = RolesToConfigs[Role];
-					}
+                        if (!Role.SkipCleanDeviceArtifacts)
+                        {
+                            Device.CleanArtifacts(AppConfig);
+                        }
+                    }
 
 					if (RolesToConfigs[Role].Build.SupportsAdditionalFileCopy)
 					{

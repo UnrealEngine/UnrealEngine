@@ -397,18 +397,23 @@ namespace Gauntlet
 			}
 		}
 
-		public void CleanArtifacts()
-		{
-			if(InstallCache == null)
-			{
-				throw new AutomationException("Could not deduce Bundle ID and project name due to invalid installation cache. " +
-					"Either specify the Bundle ID and Project Name using this function's overload OR ensure CreateAppInstall has been called first.");
-			}
+        public void CleanArtifacts(UnrealAppConfig AppConfig = null)
+        {
+            if (AppConfig == null)
+            {
+                Log.Warning("{Platform} expects an non-null AppConfig value to reliably determine which artifact path to clear! Skipping clean", Platform);
+                return;
+            }
 
-			CleanArtifacts(InstallCache.PackageName, InstallCache.ProjectName);
-		}
+            if (AppConfig.Build is not IOSBuild Build)
+            {
+                return;
+            }
 
-		public void CleanArtifacts(string BundleID, string ProjectName)
+            CleanArtifacts(Build.PackageName, AppConfig.ProjectName);
+        }
+
+        public void CleanArtifacts(string BundleID, string ProjectName)
 		{
 			string EngineSavedDirectory = "/Documents/Engine/Saved";
 			string ProjectSavedDirectory = string.Format("/Documents/{0}/Saved", ProjectName);

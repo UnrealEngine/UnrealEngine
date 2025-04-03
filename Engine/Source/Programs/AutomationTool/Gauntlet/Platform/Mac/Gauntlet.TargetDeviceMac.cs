@@ -92,7 +92,6 @@ namespace Gauntlet
 					throw new AutomationException("{0} is an invalid build type for {1}!", Build.GetType().Name, Platform);
 			}
 
-			InstallCache = Install;
 			return Install;
 		}
 
@@ -260,11 +259,6 @@ namespace Gauntlet
 			}
 
 			return BuildDir;
-		}
-
-		protected override string GetInstallArtifactPath()
-		{
-			return (InstallCache as DesktopCommonAppInstall<TargetDeviceMac>).ArtifactPath;
 		}
 
 		private string GetTargetBuildDirectory(string BasePath, string Sandbox, string Project, string ProcessType)

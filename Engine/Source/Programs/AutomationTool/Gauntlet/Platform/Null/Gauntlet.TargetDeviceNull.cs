@@ -167,7 +167,7 @@ namespace Gauntlet
 
 		}
 
-		public void CleanArtifacts()
+		public void CleanArtifacts(UnrealAppConfig AppConfig = null)
 		{
 
 		}

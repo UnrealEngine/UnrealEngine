@@ -349,17 +349,27 @@ namespace Gauntlet
 			}
 		}
 
-		public void CleanArtifacts()
+		public void CleanArtifacts(UnrealAppConfig AppConfig = null)
 		{
-			if(!string.IsNullOrEmpty(DeviceExternalStorageSavedPath))
+			if (AppConfig == null)
 			{
-				RunAdbDeviceCommand(string.Format("shell rm -r {0}/*", DeviceExternalStorageSavedPath));
+				Log.Warning("{Platform} expects an non-null AppConfig value to reliably determine which artifact path to clear! Skipping clean", Platform);
+				return;
 			}
 
-			if (!string.IsNullOrEmpty(DeviceExternalFilesSavedPath))
+			if (AppConfig.Build is not AndroidBuild Build)
 			{
-				RunAdbDeviceCommand(string.Format("shell rm -r {0}/*", DeviceExternalFilesSavedPath));
+				return;
 			}
+
+			string ExternalStoragePath = StoragePath + "/UnrealGame/" + AppConfig.ProjectName;
+			string ExternalFilesPath = StoragePath + "/Android/data/" + Build.AndroidPackageName + "/files/UnrealGame/" + AppConfig.ProjectName;
+
+			string ExternalAppStorage = string.Format("{0}/{1}/Saved", ExternalStoragePath, AppConfig.ProjectName);
+			string ExternalAppFiles = string.Format("{0}/{1}/Saved", ExternalFilesPath, AppConfig.ProjectName);
+
+			RunAdbDeviceCommand(string.Format("shell rm -r {0}/*", ExternalAppStorage));
+			RunAdbDeviceCommand(string.Format("shell rm -r {0}/*", ExternalAppFiles));
 		}
 
 		public void InstallBuild(UnrealAppConfig AppConfig)

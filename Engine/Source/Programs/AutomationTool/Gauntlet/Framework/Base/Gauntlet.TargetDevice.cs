@@ -101,7 +101,7 @@ namespace Gauntlet
 		/// <summary>
 		/// Deletes artifacts and other loose files associated with UE processes
 		/// </summary>
-		void CleanArtifacts();
+		void CleanArtifacts(UnrealAppConfig AppConfiguration = null);
 
 		/// <summary>
 		/// Local cache path

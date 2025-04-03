@@ -100,7 +100,7 @@ namespace Gauntlet
 			CleanArtifacts();
 		}
 
-		public void CleanArtifacts()
+		public void CleanArtifacts(UnrealAppConfig AppConfig = null)
 		{
 			if (Directory.Exists(UserDir))
 			{
@@ -119,10 +119,21 @@ namespace Gauntlet
 					}
 				}
 			}
-			if (InstallCache != null)
+
+			if (AppConfig == null)
 			{
-				CleanArtifactDirectory(GetInstallArtifactPath());
+				Log.Warning("{Platform} expects an non-null AppConfig value to reliably determine which artifact path to clear! Skipping clean", Platform);
+				return;
 			}
+
+			if (AppConfig.Build is not StagedBuild Build)
+			{
+				return;
+			}
+
+			string BuildDirectory = GetStagedBuildDirectory(AppConfig, Build);
+			string ArtifactDirectory = Path.Combine(BuildDirectory, AppConfig.ProjectName, "Saved");
+			CleanArtifactDirectory(ArtifactDirectory);
 		}
 
 		public virtual void InstallBuild(UnrealAppConfig AppConfig)
@@ -181,7 +192,6 @@ namespace Gauntlet
 					throw new AutomationException("{0} is an invalid build type for {1}!", Build.GetType().Name, Platform);
 			}
 
-			InstallCache = Install;
 			return Install;
 		}
 
@@ -249,7 +259,18 @@ namespace Gauntlet
 
 		protected abstract IAppInstall CreateEditorInstall(UnrealAppConfig AppConfig, EditorBuild Build);
 
-		protected abstract string GetInstallArtifactPath();
+		protected string GetStagedBuildDirectory(UnrealAppConfig AppConfig, StagedBuild Build)
+		{
+			string BuildDir = Build.BuildPath;
+			if (SystemHelpers.IsNetworkPath(BuildDir))
+			{
+				string SubDir = string.IsNullOrEmpty(AppConfig.Sandbox) ? AppConfig.ProjectName : AppConfig.Sandbox;
+				string InstallDir = Path.Combine(InstallRoot, SubDir, AppConfig.ProcessType.ToString());
+				BuildDir = InstallDir;
+			}
+
+			return BuildDir;
+		}
 
 		private void CleanArtifactDirectory(string ArtifactDirectory)
 		{
