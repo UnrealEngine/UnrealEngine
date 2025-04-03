@@ -5,10 +5,10 @@
 #include "Widgets/Shared/SCustomLaunchProjectCombo.h"
 #include "Widgets/Shared/SCustomLaunchBuildTargetCombo.h"
 #include "Widgets/Shared/SCustomLaunchPlatformCombo.h"
-#include "Widgets/Shared/SCustomLaunchBuildConfigurationCombo.h"
 #include "Widgets/Shared/SCustomLaunchContentSchemeCombo.h"
 #include "Widgets/Shared/SCustomLaunchDeviceListView.h"
 #include "Widgets/Shared/SCustomLaunchMapListView.h"
+#include "Widgets/Shared/SCustomLaunchCombo.h"
 #include "Widgets/Input/SSegmentedControl.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Layout/SBox.h"
@@ -18,6 +18,8 @@
 #include "SlateOptMacros.h"
 #include "PlatformInfo.h"
 #include "IDesktopPlatform.h"
+#include "Interfaces/ITargetPlatformManagerModule.h"
+#include "Interfaces/ITargetPlatform.h"
 #include "GameProjectHelper.h"
 
 
@@ -109,6 +111,10 @@ protected:
 	void SetForceBuild( bool bForceBuild );
 	bool GetForceBuild( ILauncherProfilePtr InProfile = nullptr ) const;
 
+	void SetArchitecture( FString Architecture );
+	FString GetArchitecture() const;
+	FText GetArchitectureDisplayName( FString Architecture );
+
 	void SetDeployToDevice( bool bDeployToDevice );
 	bool GetDeployToDevice( ILauncherProfilePtr InProfile = nullptr ) const;
 
@@ -121,9 +127,11 @@ protected:
 
 
 protected:
+
 	virtual void OnPropertyChanged() override;
 	void RefreshContentScheme();
 	void CacheStartupMapList();
+	void CacheArchitectures();
 	TSharedRef<SWidget> OnGenerateComboWidget( TSharedPtr<FString> InComboString );
 
 
@@ -138,6 +146,8 @@ protected:
 	TSharedPtr<SSearchableComboBox> InitalMapCombo;
 	TSharedPtr<SCustomLaunchMapListView> MapListView;
 	TSharedPtr<SCustomLaunchDeviceListView> DeployDeviceListView;
+	TArray<FString> CachedArchitectures;
+	EBuildTargetType CachedBuildTargetType = EBuildTargetType::Game;
 };
 
 
@@ -229,10 +239,10 @@ void FCustomProfileMarshaller::Construct()
 		)
 
 		.AddWidget( LOCTEXT("ConfigurationLabel", "Configuration"), 
-			SNew(SCustomLaunchBuildConfigurationCombo)
+			SNew(SCustomLaunchLexToStringCombo<EBuildConfiguration>)
 			.OnSelectionChanged(this, &FCustomProfileMarshaller::SetBuildConfiguration)
-			.SelectedBuildConfiguration(this, &FCustomProfileMarshaller::GetBuildConfiguration)
-			.Font(FCoreStyle::Get().GetFontStyle("SmallFont"))
+			.SelectedItem(this, &FCustomProfileMarshaller::GetBuildConfiguration)
+			.Items( TArray<EBuildConfiguration>({ EBuildConfiguration::Debug, EBuildConfiguration::Development, EBuildConfiguration::Test, EBuildConfiguration::Shipping }) )
 		)
 
 		.AddWidget( LOCTEXT("ContentSchemeLabel", "Content Scheme"), 
@@ -362,7 +372,18 @@ void FCustomProfileMarshaller::Construct()
 		//	}
 		//)
 
-
+		.AddWidget( LOCTEXT("ArchitectureLabel", "Architecture"),
+			{
+				.IsDefault = [this]()		{ return GetArchitecture().IsEmpty(); },
+				.SetToDefault = [this]()	{ SetArchitecture(FString()); },
+				.IsVisible = [this]()       { return CachedArchitectures.Num() > 0; }
+			},
+			SNew(SCustomLaunchStringCombo)
+			.OnSelectionChanged( this, &FCustomProfileMarshaller::SetArchitecture )
+			.SelectedItem( this, &FCustomProfileMarshaller::GetArchitecture)
+			.GetDisplayName( this, &FCustomProfileMarshaller::GetArchitectureDisplayName )
+			.Items_Lambda( [this]() { return CachedArchitectures;} )
+		)
 	;
 
 
@@ -472,7 +493,10 @@ void FCustomProfileMarshaller::Construct()
 	DeployDeviceOption = Profile->GetDeployedDeviceGroup()->GetDeviceIDs().Num() > 0 ? EDeployDeviceOption::Selected : EDeployDeviceOption::Default;
 	bShouldCook = GetCook();
 	ContentScheme = Model->DetermineProfileContentScheme(Profile);
+	CachedBuildTargetType = Model->GetBuildTargetInfo(Profile).Type;
+	
 	CacheStartupMapList();
+	CacheArchitectures();
 }
 END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
@@ -496,6 +520,27 @@ void FCustomProfileMarshaller::CacheStartupMapList()
 	InitalMapCombo->SetSelectedItem( GetInitialMap(), ESelectInfo::Direct );
 	InitalMapCombo->RefreshOptions();
 }
+
+void FCustomProfileMarshaller::CacheArchitectures()
+{
+	CachedArchitectures.Reset();
+
+	const PlatformInfo::FTargetPlatformInfo* PlatformInfo = Model->GetPlatformInfo(Profile);
+	if (PlatformInfo != nullptr)
+	{
+		const ITargetPlatform* TargetPlatform = GetTargetPlatformManager()->FindTargetPlatform(PlatformInfo->IniPlatformName);
+		if (TargetPlatform)
+		{
+			TargetPlatform->GetPossibleArchitectures(CachedArchitectures);
+			if (CachedArchitectures.Num() > 0)
+			{
+				CachedArchitectures.Insert(FString(), 0); // empty string for "project default" option
+			}
+		}
+	}
+}
+
+
 
 TSharedRef<SWidget> FCustomProfileMarshaller::OnGenerateComboWidget( TSharedPtr<FString> InComboString )
 {
@@ -530,6 +575,8 @@ void FCustomProfileMarshaller::SetSelectedPlatforms( TArray<FString> SelectedPla
 	OnPropertyChanged();
 
 	DeployDeviceListView->OnSelectedPlatformChanged();
+
+	CacheArchitectures();
 }
 
 TArray<FString> FCustomProfileMarshaller::GetSelectedPlatforms() const
@@ -603,6 +650,7 @@ void FCustomProfileMarshaller::SetBuildTarget(FString BuildTarget)
 		Model->UpdateCookedPlatformsFromBuildTarget(Profile);
 	}
 
+	CachedBuildTargetType = Model->GetBuildTargetInfo(Profile).Type;
 	OnPropertyChanged();
 }
 
@@ -1065,6 +1113,62 @@ bool FCustomProfileMarshaller::GetForceBuild(ILauncherProfilePtr InProfile) cons
 	}
 	return (InProfile->GetBuildMode() == ELauncherProfileBuildModes::Build);
 }
+
+void FCustomProfileMarshaller::SetArchitecture( FString Architecture )
+{
+	// clear existing architectures
+	TArray<FString> Empty;
+	Profile->SetServerArchitectures(Empty);
+	Profile->SetEditorArchitectures(Empty);
+	Profile->SetClientArchitectures(Empty);
+
+	// set new single architecture
+	if (!Architecture.IsEmpty())
+	{
+		TArray<FString> Single;
+		Single.Add(Architecture);
+
+		switch (CachedBuildTargetType)
+		{
+			case EBuildTargetType::Server: Profile->SetServerArchitectures(Single); break;
+			case EBuildTargetType::Editor: Profile->SetEditorArchitectures(Single); break;
+			default:                       Profile->SetClientArchitectures(Single); break;
+		}
+	}
+
+	OnPropertyChanged();
+}
+
+FString FCustomProfileMarshaller::GetArchitecture() const
+{
+	TArray<FString> Architectures;
+
+	switch (CachedBuildTargetType)
+	{
+		case EBuildTargetType::Server: Architectures = Profile->GetServerArchitectures(); break;
+		case EBuildTargetType::Editor: Architectures = Profile->GetEditorArchitectures(); break;
+		default:                       Architectures = Profile->GetClientArchitectures(); break;
+	}
+
+	return (Architectures.Num() > 0) ? Architectures[0] : FString();
+}
+
+FText FCustomProfileMarshaller::GetArchitectureDisplayName( FString Architecture )
+{
+	if (Architecture.IsEmpty())
+	{
+		return LOCTEXT("DefaultArchName", "Project Default");
+	}
+	else if (Architecture == FPlatformMisc::GetHostArchitecture() && Model->IsHostPlatform(Profile))
+	{
+		return FText::Format(LOCTEXT("HostArchLabel", "{0} (this platform)"), FText::FromString(Architecture) );
+	}
+	else
+	{
+		return FText::FromString(Architecture);
+	}
+}
+
 
 
 void FCustomProfileMarshaller::SetDeployToDevice( bool bDeployToDevice )

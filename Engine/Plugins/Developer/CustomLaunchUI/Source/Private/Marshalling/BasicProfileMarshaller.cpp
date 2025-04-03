@@ -4,8 +4,8 @@
 #include "Model/CustomLaunchUIModel.h"
 #include "Widgets/Shared/SCustomLaunchProjectCombo.h"
 #include "Widgets/Shared/SCustomLaunchBuildTargetCombo.h"
-#include "Widgets/Shared/SCustomLaunchBuildConfigurationCombo.h"
 #include "Widgets/Shared/SCustomLaunchContentSchemeCombo.h"
+#include "Widgets/Shared/SCustomLaunchCombo.h"
 #include "Widgets/Shared/SCustomLaunchDeviceListView.h"
 #include "Widgets/Input/SMultiLineEditableTextBox.h"
 #include "SlateOptMacros.h"
@@ -99,10 +99,10 @@ void FBasicProfileMarshaller::Construct()
 		)
 
 		.AddWidget( LOCTEXT("ConfigurationLabel", "Configuration"), 
-			SNew(SCustomLaunchBuildConfigurationCombo)
+			SNew(SCustomLaunchLexToStringCombo<EBuildConfiguration>)
 			.OnSelectionChanged(this, &FBasicProfileMarshaller::SetBuildConfiguration)
-			.SelectedBuildConfiguration(this, &FBasicProfileMarshaller::GetBuildConfiguration)
-			.Font(FCoreStyle::Get().GetFontStyle("SmallFont"))
+			.SelectedItem(this, &FBasicProfileMarshaller::GetBuildConfiguration)
+			.Items( TArray<EBuildConfiguration>({ EBuildConfiguration::Debug, EBuildConfiguration::Development, EBuildConfiguration::Test, EBuildConfiguration::Shipping }) )
 		)
 
 		.AddWidget( LOCTEXT("ContentSchemeLabel", "Content Scheme"), 
