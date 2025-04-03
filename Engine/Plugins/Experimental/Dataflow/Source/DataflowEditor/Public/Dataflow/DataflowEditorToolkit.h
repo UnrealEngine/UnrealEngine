@@ -329,6 +329,8 @@ private:
 	/** Document tracker for dynamic tabs ( like subgraphs ) */
 	TSharedPtr<FDocumentTracker> DocumentManager;
 
+	TSet<FGuid> NodesToEvaluateOnTick;
+
 	FDateTime GraphEvaluationBegin;
 	FDateTime GraphEvaluationFinished;
 	bool bViewsNeedRefresh = false;
