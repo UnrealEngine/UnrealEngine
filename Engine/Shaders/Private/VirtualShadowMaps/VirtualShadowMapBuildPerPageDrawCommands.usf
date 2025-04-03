@@ -15,6 +15,9 @@
 // Turn on the logic for culling based on min screen radius (used in NaniteCullingCommon.ush)
 #define NANITE_CULLING_ENABLE_MIN_RADIUS_CULL 1
 
+// Turn on various VSM-related logic in NaniteCullingCommon
+#define VIRTUAL_TEXTURE_TARGET 1
+
 #include "../Nanite/NaniteCullingCommon.ush"
 #include "../Nanite/NaniteDataDecode.ush"
 #include "../InstanceCulling/InstanceCullingCommon.ush"
@@ -254,6 +257,9 @@ void CullPerPageDrawCommandsCs(uint3 GroupId : SV_GroupID, int GroupThreadIndex 
 			const bool bAllowWPO = VirtualShadowMapIsWPOAllowed(PrimitiveData, NaniteView.TargetLayerIndex);
 			bEnableWPO = bEnableWPO && bAllowWPO;
 			bool bCacheAsStatic = ShouldCacheInstanceAsStatic(InstanceId, (NaniteView.Flags & NANITE_VIEW_FLAG_UNCACHED), bAllowWPO, NaniteView.SceneRendererPrimaryViewId);
+
+			// TODO: Set Cull.bIsStaticGeometry and dynamic depth range culling?
+
 			// Not safe to use the dynamic occlusion for modes other than 2 (because that is approximate occlusion only due to lack of two-pass rendering).
 #if USE_HZB_OCCLUSION
 			bool bUseStaticOcclusion = bCacheAsStatic || HZBMode != 2;
@@ -261,7 +267,8 @@ void CullPerPageDrawCommandsCs(uint3 GroupId : SV_GroupID, int GroupThreadIndex 
 
 			// TODO: there seems to be some code sharing that could be enabled by switching on VIRTUAL_TEXTURE_TARGET for FBoxCull
 			// If we're rendering into the static cache, it's not safe to use the receiver mask as we may cache that (full) page
-			const bool bUseReceiverMask = !bCacheAsStatic && (NaniteView.Flags & NANITE_VIEW_FLAG_USE_RECEIVER_MASK) != 0u;
+			Cull.bUseReceiverMask = Cull.bUseReceiverMask && !bCacheAsStatic;
+			Cull.bIsStaticGeometry = bCacheAsStatic;
 
 			if (!bEnableWPO)
 			{
@@ -309,7 +316,7 @@ void CullPerPageDrawCommandsCs(uint3 GroupId : SV_GroupID, int GroupThreadIndex 
 					Rect = VirtualShadowMapGetUncachedScreenRect( Rect, VirtualShadowMapId, MipLevel );
 					uint4 RectPages = VirtualShadowMapGetPageRect( Rect );
 
-					if (OverlapsAnyValidPage(VirtualShadowMapId, MipLevel, Rect, FlagMask, bDetailGeometry, bUseReceiverMask))
+					if (OverlapsAnyValidPage(VirtualShadowMapId, MipLevel, Rect, FlagMask, bDetailGeometry, Cull.bUseReceiverMask))
 					{
 #if VSM_GENERATE_STATS
 						TotalPageArea += float(GetInclusiveRectArea(RectPages));

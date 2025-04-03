@@ -412,7 +412,7 @@ void InstanceCull(
 				// If we're rendering into the static cache, it's not safe to use the receiver mask as we may cache that (full) page
 				Cull.bUseReceiverMask = Cull.bUseReceiverMask && !bCacheAsStatic;
 				Cull.PageFlagMask = GetPageFlagMaskForRendering(bCacheAsStatic, InstanceId, NaniteView.SceneRendererPrimaryViewId);
-				Cull.bUseStaticOcclusion = bCacheAsStatic;
+				Cull.bIsStaticGeometry = bCacheAsStatic;
 				
 				float PixelEstRadius = CalcClipSpaceRadiusEstimate(Cull.bIsOrtho, InstanceData, DynamicData.LocalToTranslatedWorld, NaniteView.ViewToClip) * float(VSM_VIRTUAL_MAX_RESOLUTION_XY);
 				Cull.bDetailGeometry = IsDetailGeometry(bCacheAsStatic, true, PixelEstRadius);

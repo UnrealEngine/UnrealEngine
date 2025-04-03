@@ -213,6 +213,7 @@ struct FNaniteView
 	bool		bUseLightingChannelMask;
 	uint		LightingChannelMask;
 	int			SceneRendererPrimaryViewId;
+	float2		DynamicDepthCullRange;
 };
 
 struct FInstanceDraw
@@ -943,7 +944,8 @@ FNaniteView UnpackNaniteView(FPackedNaniteView PackedView)
 		f16tof32(PackedView.FirstPersonTransformRowsExceptRow2Z.y >> 16u), f16tof32(PackedView.FirstPersonTransformRowsExceptRow2Z.z       ), f16tof32(PackedView.FirstPersonTransformRowsExceptRow2Z.z >> 16u),
 		f16tof32(PackedView.FirstPersonTransformRowsExceptRow2Z.w       ), f16tof32(PackedView.FirstPersonTransformRowsExceptRow2Z.w >> 16u), f16tof32(PackedView.FirstPersonTransformRow2Z));
 	
-	NaniteView.SceneRendererPrimaryViewId				= PackedView.SceneRendererPrimaryViewId;
+	NaniteView.SceneRendererPrimaryViewId	= PackedView.SceneRendererPrimaryViewId;
+	NaniteView.DynamicDepthCullRange 		= PackedView.DynamicDepthCullRange;
 	return NaniteView;
 }
 

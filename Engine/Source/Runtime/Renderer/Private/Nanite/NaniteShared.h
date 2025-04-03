@@ -82,6 +82,8 @@ struct FPackedView
 	uint32			LightingChannelMask;
 	int32			SceneRendererPrimaryViewId; // The primary view ID either refers to this view itself, OR it refers (in the case of a secondsry, shadow view mostly) to the relevant primary view.
 	uint32			Padding1;
+	FVector2f		DynamicDepthCullRange;
+	uint32			Padding2[2];
 	
 
 	
@@ -175,6 +177,10 @@ struct FPackedViewParams
 	bool bUseLightingChannelMask = false;
 
 	int32 SceneRendererPrimaryViewId = -1;
+	// clip-space Far/Near extra culling range for dynamic geometry (for VSM)
+	// discards geometry that fails the culling test See FBoxCull::Frustum
+	// Defaults to (0.0f, FLT_MAX) which means no extra culling 
+	FVector2f DynamicDepthCullRange = FVector2f(0.0f, FLT_MAX);
 };
 
 // Helper function to setup the overrides for a culling view. 

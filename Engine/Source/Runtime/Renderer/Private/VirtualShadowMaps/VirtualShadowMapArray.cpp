@@ -3998,6 +3998,8 @@ void FVirtualShadowMapArray::AddRenderViewsClipmap(
 		Params.PrevTargetLayerIndex = INDEX_NONE;
 		Params.PrevViewMatrices = Params.ViewMatrices;
 
+		Params.DynamicDepthCullRange = Clipmap->GetDynamicDepthCullRange(ClipmapLevelIndex);
+
 		if (CacheEntry)
 		{
 			FVirtualShadowMapCacheEntry& LevelEntry = CacheEntry->ShadowMapEntries[ClipmapLevelIndex];

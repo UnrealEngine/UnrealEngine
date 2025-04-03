@@ -54,6 +54,12 @@ public:
 
 	FViewMatrices GetViewMatrices(int32 ClipmapIndex) const;
 
+	FVector2f GetDynamicDepthCullRange(int32 ClipmapIndex) const
+	{
+		check(ClipmapIndex >= 0 && ClipmapIndex < LevelData.Num());
+		return LevelData[ClipmapIndex].DynamicDepthCullRange;
+	}
+
 	int32 GetVirtualShadowMapId(int32 ClipmapIndex = 0) const
 	{
 		return VirtualShadowMapId + ClipmapIndex;
@@ -162,6 +168,7 @@ private:
 		//Offset from LastLevel-snapped WorldCenter to clipmap corner, in level radii
 		FIntPoint RelativeCornerOffset;
 		double WPODistanceDisableThresholdSquared;
+		FVector2f DynamicDepthCullRange;
 	};
 	TArray< FLevelData, TInlineAllocator<32> > LevelData;
 

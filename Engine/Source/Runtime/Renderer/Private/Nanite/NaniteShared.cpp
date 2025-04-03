@@ -206,7 +206,7 @@ FPackedView CreatePackedView( const FPackedViewParams& Params )
 	PackedView.FirstPersonTransformRow2Z =				uint32(FFloat16(FirstPersonTransform.M[2][2]).Encoded);																		// Row2 Z
 	
 	PackedView.SceneRendererPrimaryViewId = Params.SceneRendererPrimaryViewId;
-	
+	PackedView.DynamicDepthCullRange = Params.DynamicDepthCullRange;
 	return PackedView;
 
 }

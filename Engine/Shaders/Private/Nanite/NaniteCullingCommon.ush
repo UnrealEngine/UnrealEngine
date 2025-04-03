@@ -121,11 +121,13 @@ struct FBoxCull
 	uint		PageFlagMask;
 	bool        bDetailGeometry;
 	uint4		RectPages;
-	// controls which HZB layer is used, static is always safe to use but cached static geometry should not use the dynamic HZB or we get incorrect cached pages
-	// If there is only one layer (static separate is off) then this flag does not matter.
-	bool bUseStaticOcclusion;
+	// controls which HZB layer is used and whether the DynamicDepthCullRange is used.
+	// static HZB is always safe to use but cached static geometry should not use the dynamic HZB or we get incorrect cached pages
+	bool bIsStaticGeometry;
 	// Maps to NANITE_VIEW_FLAG_USE_RECEIVER_MASK, in the future may be driven differently (always on for dynamic paths).
 	bool bUseReceiverMask;
+	// Extra range used to cull dynamic geometry tighter than static so as to allow using a large depth range to "scrolling" cached pages while tight culling of dynamic geo
+	float2 DynamicDepthCullRange;
 #endif
 
 	void Init(
@@ -189,8 +191,9 @@ struct FBoxCull
 		// Whether we consider this "detail geometry", i.e. not rendered into coarse pages
 		bDetailGeometry = false;
 		// Always safe to use the static occlusion HZB (when result may be cached) but better to use the dynamic (combined) as it has more info if not cached.
-		bUseStaticOcclusion = true;
+		bIsStaticGeometry = true;
 		bUseReceiverMask	= (NaniteView.Flags & NANITE_VIEW_FLAG_USE_RECEIVER_MASK) != 0u;
+		DynamicDepthCullRange = NaniteView.DynamicDepthCullRange;
 	#endif
 	}
 
@@ -371,6 +374,13 @@ struct FBoxCull
 		FFrustumCullData FrustumCull = BoxCullFrustum( LocalBoxCenter, LocalBoxExtent, LocalToTranslatedWorld, NaniteView.TranslatedWorldToClip, NaniteView.ViewToClip, bIsOrtho, bNearClip, bSkipCullFrustum );
 		bIsVisible		= bIsVisible && FrustumCull.bIsVisible;
 		bNeedsClipping	= bNeedsClipping || FrustumCull.bCrossesNearPlane || FrustumCull.bCrossesFarPlane;
+
+#if VIRTUAL_TEXTURE_TARGET
+		if (bIsVisible && !bIsStaticGeometry)
+		{
+			bIsVisible = FrustumCull.RectMax.z > DynamicDepthCullRange.x && FrustumCull.RectMin.z < DynamicDepthCullRange.y;
+		}
+#endif
 		return FrustumCull;
 	}
 
@@ -454,7 +464,7 @@ struct FBoxCull
 			{
 			#if VIRTUAL_TEXTURE_TARGET
 				FScreenRect PrevRect = GetScreenRect(NaniteView.ViewRect, PrevFrustumCull, 4);	// Assume HZBTestViewRect=ViewRect for VSM. Don't load it redundantly.
-				bWasOccluded = !IsVisibleMaskedHZB(NaniteView.TargetPrevLayerIndex, NaniteView.TargetMipLevel, PrevRect, bClampToPageLevel, bTreatUnmappedAsOccluded, 0U, 0xFFFFFFFF, bUseStaticOcclusion);
+				bWasOccluded = !IsVisibleMaskedHZB(NaniteView.TargetPrevLayerIndex, NaniteView.TargetMipLevel, PrevRect, bClampToPageLevel, bTreatUnmappedAsOccluded, 0U, 0xFFFFFFFF, bIsStaticGeometry);
 			#else
 				FScreenRect PrevRect = GetScreenRect(NaniteView.HZBTestViewRect, PrevFrustumCull, 4);
 				bWasOccluded = !IsVisibleHZB(PrevRect, true);
@@ -471,7 +481,7 @@ struct FBoxCull
 			{
 			#if VIRTUAL_TEXTURE_TARGET
 				// The logic here is that if the thing has moved it should test against all hzb pages, whereas if it is static we can skip the cached ones (since we'd not render into those anyway).
-				bWasOccluded = !IsVisibleMaskedHZB(NaniteView.TargetLayerIndex, NaniteView.TargetMipLevel, Rect, bClampToPageLevel, true, 0U, PageFlagMask, bUseStaticOcclusion);
+				bWasOccluded = !IsVisibleMaskedHZB(NaniteView.TargetLayerIndex, NaniteView.TargetMipLevel, Rect, bClampToPageLevel, true, 0U, PageFlagMask, bIsStaticGeometry);
 			#else
 				bWasOccluded = !IsVisibleHZB(Rect, true);
 			#endif

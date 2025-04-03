@@ -422,7 +422,10 @@ FVirtualShadowMapClipmap::FVirtualShadowMapClipmap(
 		ViewCenterDeltaZ = ViewCenter.Z - ClipmapLevelEntry->Clipmap.ViewCenterZ;
 		ViewRadiusZ = ClipmapLevelEntry->Clipmap.ViewRadiusZ;
 
-		if (Config.bForceInvalidate && Config.bCullDynamicTightly )
+		Level.DynamicDepthCullRange.X = 0.0f;
+		Level.DynamicDepthCullRange.Y = FLT_MAX;
+
+		if (Config.bForceInvalidate && Config.bCullDynamicTightly)
 		{
 			// Far plane in the clipmap should be just the end of the visible range
 			float CullingEndDistance = GetLevelRadius(static_cast<float>(AbsoluteLevel) - ResolutionLodBias); 
@@ -437,6 +440,15 @@ FVirtualShadowMapClipmap::FVirtualShadowMapClipmap(
 			const double ZScale = 0.5 / ViewRadiusZ;
 			const double ZOffset = ViewRadiusZ + ViewCenterDeltaZ;
 			Level.ViewToClip = FReversedZOrthoMatrix(HalfLevelDim, HalfLevelDim, ZScale, ZOffset);
+
+			// With receiver mask enabled, dynamic is uncached and thus can be culled tightly
+			if (Config.bUseReceiverMask && Config.bCullDynamicTightly)
+			{
+				// We subtract the LodBias here because we know that we'll only ever render objects to a fraction of the
+				// clipmap range based on the biasing.
+				float CullingEndDistance = GetLevelRadius(static_cast<float>(AbsoluteLevel) - ResolutionLodBias);
+				Level.DynamicDepthCullRange.X = Level.ViewToClip.TransformPosition(FVector(0.0, 0.0, CullingEndDistance)).Z;
+			}
 		}
 		// Update the entry with the new projection data
 		ClipmapLevelEntry->ProjectionData = ComputeProjectionShaderData(Index);
