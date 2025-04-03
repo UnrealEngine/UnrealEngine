@@ -41,10 +41,6 @@ class StepDetailDataView extends JobDataView {
 
    async queryArtifacts() {
 
-      if (this.artifacts) {
-         return;
-      }
-
       if (!this.details?.jobData) {
          return;
       }
@@ -68,8 +64,6 @@ class StepDetailDataView extends JobDataView {
          }
          this.artifacts = artifacts;
       }
-
-
    }
 
    async set(stepId: string) {
