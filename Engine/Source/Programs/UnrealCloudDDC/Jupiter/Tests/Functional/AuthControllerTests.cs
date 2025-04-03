@@ -7,7 +7,6 @@ using System.Net.Http;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Threading.Tasks;
-using EpicGames.OIDC;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
@@ -69,7 +68,7 @@ namespace Jupiter.FunctionalTests.Auth
 			byte[] key = Convert.FromHexString(TestEncryptionKey);
 			MemoryStream ms = new MemoryStream(b, ivLength, b.Length - ivLength);
 			await using CryptoStream cryptoStream = new(ms, aes.CreateDecryptor(key, iv), CryptoStreamMode.Read);
-			ClientAuthConfigurationV1? config = await JsonSerializer.DeserializeAsync<ClientAuthConfigurationV1>(cryptoStream);
+			ClientOidcConfiguration? config = await JsonSerializer.DeserializeAsync<ClientOidcConfiguration>(cryptoStream);
 			Assert.IsNotNull(config);
 			Assert.AreEqual("Bar", config.Providers["Foo"].DisplayName);
 		}
