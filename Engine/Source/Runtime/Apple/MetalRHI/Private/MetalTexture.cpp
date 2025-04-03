@@ -17,6 +17,7 @@
 #include "MetalBindlessDescriptors.h"
 #include "HAL/LowLevelMemStats.h"
 #include "ProfilingDebugging/AssetMetadataTrace.h"
+#include "RHICoreTexture.h"
 #include <CoreVideo/CVMetalTexture.h>
 
 volatile int64 FMetalSurface::ActiveUploads = 0;
@@ -918,23 +919,6 @@ void FMetalSurface::SafeRelease(MTLTexturePtr InTexture)
 	}
 }
 
-static uint32 GetMetalResourceIndex(const FRHILockTextureArgs& Arguments)
-{
-	const FRHITextureDesc& Desc = Arguments.Texture->GetDesc();
-
-	if (Desc.IsTextureCube())
-	{
-		return Arguments.FaceIndex + Arguments.ArrayIndex * 6;
-	}
-
-	if (Desc.IsTextureArray())
-	{
-		return Arguments.ArrayIndex;
-	}
-
-	return 0;
-}
-
 MTL::Buffer* FMetalSurface::AllocSurface(const FRHILockTextureArgs& Arguments, uint32 MipBytes, uint32 DestStride)
 {
 	check(IsInRenderingThread());
@@ -1084,7 +1068,7 @@ void FMetalSurface::UpdateSurfaceAndDestroySourceBuffer(FMetalRHICommandContext*
 
 FRHILockTextureResult FMetalSurface::Lock(const FRHILockTextureArgs& Arguments, bool bSingleLayer)
 {
-	const uint32 ResourceIndex = GetMetalResourceIndex(Arguments);
+	const uint32 ResourceIndex = UE::RHICore::GetLockArrayIndex(GetDesc(), Arguments);
 
 	FRHILockTextureResult Result;
 
@@ -1224,7 +1208,7 @@ void FMetalSurface::Unlock(const FRHILockTextureArgs& Arguments)
 	FRHILockTracker::FTextureLockParams Params = GRHILockTracker.Unlock(Arguments);
 	MTL::Buffer* SourceData = reinterpret_cast<MTL::Buffer*>(Params.Data);
 
-	const uint32 ResourceIndex = GetMetalResourceIndex(Arguments);
+	const uint32 ResourceIndex = UE::RHICore::GetLockArrayIndex(GetDesc(), Arguments);
 
 	FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
 	RHICmdList.EnqueueLambda(
@@ -1482,7 +1466,7 @@ FRHILockTextureResult FMetalDynamicRHI::RHILockTexture(FRHICommandListImmediate&
 	MTL_SCOPED_AUTORELEASE_POOL;
 
 	FMetalSurface* Texture = ResourceCast(Arguments.Texture);
-	const uint32 ResourceIndex = GetMetalResourceIndex(Arguments);
+	const uint32 ResourceIndex = UE::RHICore::GetLockArrayIndex(Texture->GetDesc(), Arguments);
 
 	if (Texture->GetDesc().Dimension == ETextureDimension::Texture2D)
 	{

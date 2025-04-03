@@ -21,6 +21,7 @@
 #include "ProfilingDebugging/MemoryTrace.h"
 #include "ProfilingDebugging/AssetMetadataTrace.h"
 #include "RHICoreStats.h"
+#include "RHICoreTexture.h"
 #include "RHIUtilities.h"
 #include "RHITextureUtils.h"
 
@@ -991,22 +992,6 @@ FTextureRHIRef FD3D11DynamicRHI::AsyncReallocateTexture2D_RenderThread(
 	return NewTexture2D;
 }
 
-static uint32 GetD3D11ArrayIndex(const FRHILockTextureArgs& Arguments, const FRHITextureDesc& Desc)
-{
-	if (Desc.IsTextureCube())
-	{
-		const uint32 D3DFace = GetD3D11CubeFace(static_cast<ECubeFace>(Arguments.FaceIndex));
-		return D3DFace + Arguments.ArrayIndex * 6;
-	}
-
-	if (Desc.IsTextureArray())
-	{
-		return Arguments.ArrayIndex;
-	}
-
-	return 0;
-}
-
 FRHILockTextureResult FD3D11Texture::Lock(FD3D11DynamicRHI* D3DRHI, const FRHILockTextureArgs& Arguments, bool bForceLockDeferred)
 {
 	check(!IsTexture3D()); // Only 2D texture locks are implemented
@@ -1015,7 +1000,7 @@ FRHILockTextureResult FD3D11Texture::Lock(FD3D11DynamicRHI* D3DRHI, const FRHILo
 
 	const FRHITextureDesc& Desc = this->GetDesc();
 
-	const uint32 ArrayIndex = GetD3D11ArrayIndex(Arguments, Desc);
+	const uint32 ArrayIndex = UE::RHICore::GetLockArrayIndex(Desc, Arguments);
 
 	// Calculate the subresource index corresponding to the specified mip-map.
 	const uint32 Subresource = D3D11CalcSubresource(Arguments.MipIndex, ArrayIndex, Desc.NumMips);
@@ -1133,7 +1118,7 @@ void FD3D11Texture::Unlock(FD3D11DynamicRHI* D3DRHI, const FRHILockTextureArgs& 
 	SCOPE_CYCLE_COUNTER(STAT_D3D11UnlockTextureTime);
 
 	const FRHITextureDesc& Desc = this->GetDesc();
-	const uint32 ArrayIndex = GetD3D11ArrayIndex(Arguments, Desc);
+	const uint32 ArrayIndex = UE::RHICore::GetLockArrayIndex(Desc, Arguments);
 
 	// Calculate the subresource index corresponding to the specified mip-map.
 	const uint32 Subresource = D3D11CalcSubresource(Arguments.MipIndex, ArrayIndex, Desc.NumMips);

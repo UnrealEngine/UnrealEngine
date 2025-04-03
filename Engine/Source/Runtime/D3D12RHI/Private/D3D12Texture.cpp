@@ -12,6 +12,7 @@
 #include "HAL/LowLevelMemStats.h"
 #include "ProfilingDebugging/AssetMetadataTrace.h"
 #include "RHICoreStats.h"
+#include "RHICoreTexture.h"
 
 int64 FD3D12GlobalStats::GDedicatedVideoMemory = 0;
 int64 FD3D12GlobalStats::GDedicatedSystemMemory = 0;
@@ -1708,22 +1709,6 @@ void FD3D12Texture::AliasResources(FD3D12Texture* Texture)
 	}
 }
 
-static uint32 GetD3D12ArrayIndex(const FRHILockTextureArgs& Arguments, const FRHITextureDesc& Desc)
-{
-	if (Desc.IsTextureCube())
-	{
-		const uint32 D3DFace = GetD3D12CubeFace(static_cast<ECubeFace>(Arguments.FaceIndex));
-		return D3DFace + Arguments.ArrayIndex * 6;
-	}
-
-	if (Desc.IsTextureArray())
-	{
-		return Arguments.ArrayIndex;
-	}
-
-	return 0;
-}
-
 FRHILockTextureResult FD3D12Texture::Lock(FRHICommandListBase& RHICmdList, const FRHILockTextureArgs& Arguments)
 {
 	SCOPE_CYCLE_COUNTER(STAT_D3D12LockTextureTime);
@@ -1735,7 +1720,7 @@ FRHILockTextureResult FD3D12Texture::Lock(FRHICommandListBase& RHICmdList, const
 	FD3D12Adapter* Adapter = Device->GetParentAdapter();
 
 	const FRHITextureDesc& Desc = GetDesc();
-	const uint32 ArrayIndex = GetD3D12ArrayIndex(Arguments, Desc);
+	const uint32 ArrayIndex = UE::RHICore::GetLockArrayIndex(Desc, Arguments);
 
 	// Calculate the subresource index corresponding to the specified mip-map.
 	const uint32 Subresource = CalcSubresource(Arguments.MipIndex, ArrayIndex, this->GetNumMips());
@@ -2021,7 +2006,7 @@ void FD3D12Texture::Unlock(FRHICommandListBase& RHICmdList, const FRHILockTextur
 	check(IsHeadLink());
 
 	const FRHITextureDesc& Desc = GetDesc();
-	const uint32 ArrayIndex = GetD3D12ArrayIndex(Arguments, Desc);
+	const uint32 ArrayIndex = UE::RHICore::GetLockArrayIndex(Desc, Arguments);
 
 	// Calculate the subresource index corresponding to the specified mip-map.
 	const uint32 Subresource = CalcSubresource(Arguments.MipIndex, ArrayIndex, Desc.NumMips);

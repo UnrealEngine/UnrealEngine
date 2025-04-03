@@ -16,6 +16,7 @@
 #include "ProfilingDebugging/AssetMetadataTrace.h"
 #include "Engine/Texture.h"
 #include "RHICoreStats.h"
+#include "RHICoreTexture.h"
 
 #if PLATFORM_ANDROID
 #include "ThirdParty/Android/detex/AndroidETC.h"
@@ -1979,30 +1980,13 @@ FTextureRHIRef FOpenGLDynamicRHI::RHICreateAliasedTexture(FTextureRHIRef& Source
 	return new FOpenGLTexture(*ResourceCast(SourceTexture), *Name, FOpenGLTexture::AliasResource);
 }
 
-static uint32 GetGLArrayIndex(const FRHILockTextureArgs& Arguments)
-{
-	const FRHITextureDesc& Desc = Arguments.Texture->GetDesc();
-
-	if (Desc.IsTextureCube())
-	{
-		return Arguments.FaceIndex + Arguments.ArrayIndex * 6;
-	}
-
-	if (Desc.IsTextureArray())
-	{
-		return Arguments.ArrayIndex;
-	}
-
-	return 0;
-}
-
 FRHILockTextureResult FOpenGLDynamicRHI::RHILockTexture(FRHICommandListImmediate& RHICmdList, const FRHILockTextureArgs& Arguments)
 {
 	check(IsInRenderingThread());
 	check(Arguments.LockMode != EResourceLockMode::RLM_WriteOnly_NoOverwrite);
 
 	FOpenGLTexture* Texture = ResourceCast(Arguments.Texture);
-	const uint32 ArrayIndex = GetGLArrayIndex(Arguments);
+	const uint32 ArrayIndex = UE::RHICore::GetLockArrayIndex(Texture->GetDesc(), Arguments);
 
 	FRHILockTextureResult Result;
 
@@ -2033,7 +2017,7 @@ void FOpenGLDynamicRHI::RHIUnlockTexture(FRHICommandListImmediate& RHICmdList, c
 	check(IsInRenderingThread());
 
 	FOpenGLTexture* Texture = ResourceCast(Arguments.Texture);
-	const uint32 ArrayIndex = GetGLArrayIndex(Arguments);
+	const uint32 ArrayIndex = UE::RHICore::GetLockArrayIndex(Texture->GetDesc(), Arguments);
 
 	FTextureLockTracker::FLockParams Params = GLLockTracker.Unlock(Texture, ArrayIndex, Arguments.MipIndex);
 	if (Params.LockMode == RLM_ReadOnly)

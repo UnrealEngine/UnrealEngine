@@ -16,7 +16,7 @@
 #include "RHILockTracker.h"
 #include "HAL/LowLevelMemStats.h"
 #include "ProfilingDebugging/AssetMetadataTrace.h"
-
+#include "RHICoreTexture.h"
 
 // This is a workaround for issues with AFBC on Mali GPUs before the G710
 int32 GVulkanDepthStencilForceStorageBit = 0;
@@ -1214,21 +1214,6 @@ FRHILockTextureResult FVulkanDynamicRHI::RHILockTexture(FRHICommandListImmediate
 	return Result;
 }
 
-static uint32 GetVulkanArrayIndex(const FRHILockTextureArgs& Arguments, const FRHITextureDesc& Desc)
-{
-	if (Desc.IsTextureCube())
-	{
-		return Arguments.FaceIndex + Arguments.ArrayIndex * 6;
-	}
-
-	if (Desc.IsTextureArray())
-	{
-		return Arguments.ArrayIndex;
-	}
-
-	return 0;
-}
-
 void FVulkanDynamicRHI::RHIUnlockTexture(FRHICommandListImmediate& RHICmdList, const FRHILockTextureArgs& Arguments)
 {
 	LLM_SCOPE_VULKAN(ELLMTagVulkan::VulkanTextures);
@@ -1244,7 +1229,7 @@ void FVulkanDynamicRHI::RHIUnlockTexture(FRHICommandListImmediate& RHICmdList, c
 	FVulkanTexture* Texture = ResourceCast(Arguments.Texture);
 	const FRHITextureDesc& Desc = Texture->GetDesc();
 
-	const uint32 ArrayIndex = GetVulkanArrayIndex(Arguments, Desc);
+	const uint32 ArrayIndex = UE::RHICore::GetLockArrayIndex(Desc, Arguments);
 
 	uint32 MipWidth  = FMath::Max<uint32>(Desc.Extent.X >> Arguments.MipIndex, 0);
 	uint32 MipHeight = FMath::Max<uint32>(Desc.Extent.Y >> Arguments.MipIndex, 0);
