@@ -101,7 +101,7 @@ public:
 /**
  * Begins a scope where all logged messages (user and non-user facing, USD SDK errors and even USD error mark messages) are collected and deduplicated.
  *
- * The deduplication only happens if the USD.CollapseLogMessages cvar is enabled (default).
+ * The deduplication only happens if the bOptimizeUsdLog project setting is enabled (default).
  *
  * If the USD.UseMessageLog cvar is enabled (default), it will add the user-facing messages (and the USD SDK and error mark messages) to the Message Log,
  * (whether deduplication is enabled or disabled), also displaying a toast letting the user know that those messages can be viewed there.

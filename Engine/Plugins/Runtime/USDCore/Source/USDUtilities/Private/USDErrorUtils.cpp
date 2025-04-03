@@ -209,7 +209,7 @@ namespace UE::USDErrorUtils::Private
 					EMessageSeverity::Info,
 					LOCTEXT(
 						"SkippedMEssages",
-						"Some similar log messages were skipped during the previous USD operation. You can disable this behavior by setting the USD.CollapseLogMessages cvar to false."
+						"Some similar log messages were skipped during the previous USD operation. You can disable this behavior by unchecking 'Optimize Usd Log' on the Unreal project settings window."
 					)
 				);
 				SendMessageToOutputLog(*SkippedMessage);
