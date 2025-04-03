@@ -85,6 +85,9 @@ public:
 	bool HandleLoadCommandCanExecute() const;
 	void HandleLoadCommandExecute();
 
+	void HandleAutoScrollCommandExecute();
+	bool HandleAutoScrollIsChecked() const;
+
 	bool HandleSaveCommandCanExecute() const;
 	void HandleSaveCommandExecute();
 
@@ -137,6 +140,11 @@ protected:
 	TArray<FVisualLogDevice::FVisualLogEntryItem> OnPauseCacheForEntries;
 
 	bool bGotHistogramData;
+
+	// Instructs the visual logger to always scrub to the last item
+	bool bAutoScrollToLastItem;
+	// Guard value that prevents canceling bAutoScrollToLastItem when we're actually auto-scrubbing (instead of manually scrubbing)
+	mutable bool bAutoScrollingToLastItem;
 
 #if WITH_EDITOR
 	FDelegateHandle PostWorldInitializationHandle;

@@ -125,8 +125,8 @@ public:
 	UPROPERTY(EditAnywhere, config, Category = "VisualLogger", meta = (EditCondition = "bIgnoreTrivialLogs", ClampMin = "0", ClampMax = "10", UIMin = "0", UIMax = "10"))
 	int32 TrivialLogsThreshold;
 
-	/**Whether to show the recent data or not. Property disabled for now.*/
-	UPROPERTY(EditAnywhere, config, Category = "VisualLogger")
+	UE_DEPRECATED(5.6, "This is now controlled by the auto-scroll button in the tool")
+	UPROPERTY()
 	bool bStickToRecentData;
 
 	/**Whether to reset current data or not for each new session.*/

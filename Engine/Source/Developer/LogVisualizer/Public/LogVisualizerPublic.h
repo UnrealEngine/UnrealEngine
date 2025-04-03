@@ -62,6 +62,7 @@ struct LOGVISUALIZER_API FLogVisualizer
 	void GotoPreviousItem(FName RowName, int32 MoveDistance = 1);
 	void GotoFirstItem(FName RowName);
 	void GotoLastItem(FName RowName);
+	void GotoLastItemAnyRow();
 
 	void UpdateCameraPosition(FName Rowname, int32 ItemIndes);
 
