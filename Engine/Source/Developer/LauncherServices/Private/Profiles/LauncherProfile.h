@@ -57,6 +57,7 @@ enum ELauncherVersion
 	LAUNCHERSERVICES_ADDEDRETAINSTAGEDDIRECTORY = 35,
 	LAUNCHERSERVICES_REMOVEDRETAINSTAGEDDIRECTORY = 36,
 	LAUNCHERSERVICES_ADDZENOPTIONS = 37,
+	LAUNCHERSERVICES_ADDBUILDARCHITECTURE = 38,
 	//ADD NEW STUFF HERE
 
 
@@ -1123,6 +1124,13 @@ public:
 			Archive << ZenPakStreamingPath;
 		}
 
+		if (Version >= LAUNCHERSERVICES_ADDBUILDARCHITECTURE)
+		{
+			Archive << ClientArchitectures;
+			Archive << ServerArchitectures;
+			Archive << EditorArchitectures;
+		}
+
 		DefaultLaunchRole->Serialize(Archive);
 
 		// serialize launch roles
@@ -1272,6 +1280,9 @@ public:
 		Writer.WriteValue("ImportingZenSnapshot", bImportingZenSnapshot);
 		Writer.WriteValue("UseZenPakStreaming", bUseZenPakStreaming);
 		Writer.WriteValue("ZenPakStreamingPath", ZenPakStreamingPath);
+		Writer.WriteValue("ClientArchitectures", ClientArchitectures);
+		Writer.WriteValue("ServerArchitectures", ServerArchitectures);
+		Writer.WriteValue("EditorArchitectures", EditorArchitectures);
 
 
 		// serialize the default launch role
@@ -1596,6 +1607,19 @@ public:
 			{
 				Writer.WriteValue("ReferenceContainerCryptoKeys", GetReferenceContainerCryptoKeysFileName());
 			}
+		}
+
+		if (ClientArchitectures.Num() > 0)
+		{
+			Writer.WriteValue("clientarchitecture", FString::Join(ClientArchitectures, TEXT("+")));
+		}
+		if (ServerArchitectures.Num() > 0)
+		{
+			Writer.WriteValue("serverarchitecture", FString::Join(ServerArchitectures, TEXT("+")));
+		}
+		if (EditorArchitectures.Num() > 0)
+		{
+			Writer.WriteValue("editorarchitecture", FString::Join(EditorArchitectures, TEXT("+")));
 		}
 
 		/*
@@ -1982,6 +2006,16 @@ public:
 			bImportingZenSnapshot = Object.GetBoolField(TEXT("ImportingZenSnapshot"));
 			bUseZenPakStreaming = Object.GetBoolField(TEXT("UseZenPakStreaming"));
 			ZenPakStreamingPath = Object.GetStringField(TEXT("ZenPakStreamingPath"));
+		}
+
+		if (Version >= LAUNCHERSERVICES_ADDBUILDARCHITECTURE)
+		{
+			ClientArchitectures.Reset();
+			ServerArchitectures.Reset();
+			EditorArchitectures.Reset();
+			Object.TryGetStringArrayField(TEXT("ClientArchitectures"), ClientArchitectures);
+			Object.TryGetStringArrayField(TEXT("ServerArchitectures"), ServerArchitectures);
+			Object.TryGetStringArrayField(TEXT("EditorArchitectures"), EditorArchitectures);
 		}
 
 		// load the default launch role
@@ -2752,6 +2786,36 @@ public:
 		return ExplictBuildTargetNames.Num() > 0;
 	}
 
+	virtual void SetClientArchitectures( const TArray<FString>& InArchitectures )
+	{
+		ClientArchitectures = InArchitectures;
+	}
+
+	virtual const TArray<FString>& GetClientArchitectures() const override
+	{
+		return ClientArchitectures;
+	}
+
+	virtual void SetServerArchitectures( const TArray<FString>& InArchitectures )
+	{
+		ServerArchitectures = InArchitectures;
+	}
+
+	virtual const TArray<FString>& GetServerArchitectures() const override
+	{
+		return ServerArchitectures;
+	}
+
+	virtual void SetEditorArchitectures( const TArray<FString>& InArchitectures )
+	{
+		EditorArchitectures = InArchitectures;
+	}
+
+	virtual const TArray<FString>& GetEditorArchitectures() const override
+	{
+		return EditorArchitectures;
+	}
+
 
 	//~ End ILauncherProfile Interface
 
@@ -3370,6 +3434,11 @@ private:
 
 	// Is the launch device actually a Simulator
 	bool bIsDeviceASimulator;
+
+	// Architectures to build (x64, arm64 etc)
+	TArray<FString> ClientArchitectures;
+	TArray<FString> ServerArchitectures;
+	TArray<FString> EditorArchitectures;
 
 private:
 

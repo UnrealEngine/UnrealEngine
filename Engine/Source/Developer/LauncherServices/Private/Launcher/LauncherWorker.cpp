@@ -472,10 +472,17 @@ FString FLauncherWorker::CreateUATCommand( const ILauncherProfileRef& InProfile,
 		{
 			OptionalParams += TEXT(" -noclient");
 		}
+
+		if (InProfile->GetServerArchitectures().Num() > 0)
+		{
+			ServerCommand += TEXT(" -serverarchitecture=") + FString::Join(InProfile->GetServerArchitectures(), TEXT("+") );
+		}
 	}
+	bool bSetClientArchitecture = false;
 	if (Platforms.Len() > 0)
 	{
 		PlatformCommand = TEXT(" -platform=") + Platforms.RightChop(1);
+		bSetClientArchitecture = true;
 	}
 	
 	UATCommand += PlatformCommand;
@@ -502,9 +509,16 @@ FString FLauncherWorker::CreateUATCommand( const ILauncherProfileRef& InProfile,
 		if (Platforms.Contains(TEXT("IOS")))
 		{
 			UATCommand += TEXT(" -clientarchitecture=iossimulator");
+			bSetClientArchitecture = false;
 		}
 		// TODO: add tvOS and VisionOS simulators below
 	}
+
+	if (bSetClientArchitecture && InProfile->GetClientArchitectures().Num() > 0)
+	{
+		UATCommand += TEXT(" -clientarchitecture=") + FString::Join(InProfile->GetClientArchitectures(), TEXT("+") );
+	}
+
 
 	// device list
 	FString DeviceNames = TEXT("");

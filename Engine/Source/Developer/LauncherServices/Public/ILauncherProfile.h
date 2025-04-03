@@ -1456,6 +1456,36 @@ public:
 	 */
 	virtual bool IsDeviceASimulator() const = 0;
 
+	/** 
+	 * Sets the client architecture(s) to build (x64, arm64 etc). Leave empty to use the default
+	 */
+	virtual void SetClientArchitectures( const TArray<FString>& InArchitectures ) = 0;
+
+	/**
+	 * Returns the client architecture(s) that will be build. empty means the default will be used
+	 */
+	virtual const TArray<FString>& GetClientArchitectures() const = 0;
+	
+	/** 
+	 * Sets the server architecture(s) to build (x64, arm64 etc). Leave empty to use the default
+	 */
+	virtual void SetServerArchitectures( const TArray<FString>& InArchitectures ) = 0;
+
+	/**
+	 * Returns the server architecture(s) that will be build. empty means the default will be used
+	 */
+	virtual const TArray<FString>& GetServerArchitectures() const = 0;
+
+	/** 
+	 * Sets the editor architecture(s) to build (x64, arm64 etc). Leave empty to use the default
+	 */
+	virtual void SetEditorArchitectures( const TArray<FString>& InArchitectures ) = 0;
+
+	/**
+	 * Returns the editor architecture(s) that will be build. empty means the default will be used
+	 */
+	virtual const TArray<FString>& GetEditorArchitectures() const = 0;
+
 public:
 	/**
 	 * Helper function to get all of the build targets available for this profile, based on its current project & cook platforms
