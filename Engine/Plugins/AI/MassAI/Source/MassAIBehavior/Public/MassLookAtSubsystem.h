@@ -8,6 +8,18 @@
 #include "MassLookAtTypes.h"
 #include "MassLookAtSubsystem.generated.h"
 
+USTRUCT(BlueprintType)
+struct FMassLookAtRequestHandle
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FMassEntityHandle Request;
+
+	UPROPERTY()
+	FMassEntityHandle Target;
+};
+
 /**
  * Subsystem that keeps track of the LookAt targets
  */
@@ -27,6 +39,20 @@ public:
 		FMassLookAtRequestFragment Parameters;
 		bool bActive = false;
 	};
+
+	/**
+	 * Creates a new LookAt request using the provided parameters for the mass entity associated to 'ViewerActor', if any.
+	 * Method will log an error if it fails (e.g., no associated mass entity).
+	 */
+	UFUNCTION(BlueprintCallable, Category = "LookAt", meta = (ReturnDisplayName="Request Handle"))
+	FMassLookAtRequestHandle CreateRequest(AActor* ViewerActor, FMassLookAtPriority Priority, FVector TargetLocation) const;
+
+	/**
+	 * Removes given request from the active LookAt requests.
+	 * Method will log an error if it fails (e.g., invalid request handle).
+	 */
+	UFUNCTION(BlueprintCallable, Category = "LookAt")
+	void DeleteRequest(FMassLookAtRequestHandle RequestHandle) const;
 
 	/**
 	 * Appends the provided requests to the active ones, then updates the LookAt fragments
@@ -119,6 +145,18 @@ public:
 		return TargetGrid.GetItems().Num();
 	}
 
+	/** @return Mass archetype to create entities representing a LookAt request */
+	const FMassArchetypeHandle& DebugGetRequestArchetype() const
+	{
+		return RequestArchetype;
+	}
+
+	/** @return Mass archetype to create entities representing a LookAt target */
+	const FMassArchetypeHandle& DebugGetTargetArchetype() const
+	{
+		return TargetArchetype;
+	}
+
 #if WITH_MASSGAMEPLAY_DEBUG
 	/** @return String detailing all requests registered for a given entity. */
 	FString DebugGetRequestsString(FMassEntityHandle InEntity) const;
@@ -161,6 +199,12 @@ private:
 
 	/** Multithread access detector to detect threading issues with the hash grid */
 	UE_MT_DECLARE_RW_ACCESS_DETECTOR(TargetGridAccessDetector);
+
+	/** Cached archetype to create entities representing a LookAt target */
+	FMassArchetypeHandle TargetArchetype;
+
+	/** Cached archetype to create entities representing a LookAt request */
+	FMassArchetypeHandle RequestArchetype;
 };
 
 template<>

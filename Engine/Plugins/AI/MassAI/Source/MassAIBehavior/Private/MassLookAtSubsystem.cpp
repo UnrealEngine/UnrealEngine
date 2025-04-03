@@ -10,6 +10,87 @@
 
 namespace UE::Mass::LookAt::Private
 {
+void FlushCommands(FMassEntityManager& EntityManager, const TSharedPtr<FMassCommandBuffer>& CommandBuffer)
+{
+	ExecuteOnGameThread(UE_SOURCE_LOCATION, [WeakEntityManager = EntityManager.AsWeak(), CommandBuffer]()
+		{
+			if (const TSharedPtr<FMassEntityManager> SharedEntityManager = WeakEntityManager.Pin())
+			{
+				SharedEntityManager->FlushCommands(CommandBuffer);
+			}
+			else
+			{
+				CommandBuffer->CancelCommands();
+			}
+		});
+}
+
+bool CreateRequests(FMassEntityManager& InEntityManager
+	, const FMassArchetypeHandle& RequestArchetype
+	, const TConstArrayView<FMassEntityHandle> Viewers
+	, const TConstArrayView<FMassEntityHandle> Requests
+	, const FMassEntityHandle TargetEntity
+	, const FMassLookAtPriority Priority)
+{
+	if (Viewers.IsEmpty())
+	{
+		return false;
+	}
+
+	checkf(Viewers.Num() == Requests.Num(), TEXT("Number of reserved entities for requests must match the number of provided viewer entities."));
+
+	const TSharedRef<FMassEntityManager::FEntityCreationContext> CreationContext = InEntityManager.BatchCreateReservedEntities(RequestArchetype, /*SharedFragmentValues*/{}, Requests);
+
+	for (int Index = 0; Index < Requests.Num(); ++Index)
+	{
+		InEntityManager.SetEntityFragmentValues(Requests[Index]
+			, { FInstancedStruct::Make(FMassLookAtRequestFragment{Viewers[Index], Priority, EMassLookAtMode::LookAtEntity, TargetEntity}) });
+
+		UE_VLOG_UELOG(InEntityManager.GetOwner(), LogMassBehavior, Log, TEXT("Created LookAt Request '%s', Target '%s', Priority=%s")
+			, *LexToString(Requests[Index])
+			, *LexToString(TargetEntity)
+			, *LexToString(Priority.Get()))
+	}
+
+	return true;
+}
+
+bool CreateTargets(FMassEntityManager& InEntityManager
+	, const FMassArchetypeHandle& TargetArchetype
+	, const TConstArrayView<FMassEntityHandle> Targets
+	, const TConstArrayView<const FTransform> Transforms
+	, const FMassLookAtPriority Priority)
+{
+	if (Targets.IsEmpty())
+	{
+		return false;
+	}
+
+	checkf(Targets.Num() == Transforms.Num(), TEXT("Number of reserved entities for targets must match the number of provided transforms."));
+
+	// This needs to stay in sync with 'TargetArchetype' created on subsystem initialization
+	TArray<FInstancedStruct, TInlineAllocator<2>> FragmentInstanceList;
+	FragmentInstanceList.Add(FInstancedStruct::Make(FMassLookAtTargetFragment{ .Offset = FVector::ZeroVector, .Priority = Priority }));
+	FTransformFragment& TransformFragment = FragmentInstanceList.Add_GetRef({ FInstancedStruct::Make(FTransformFragment{})}).GetMutable<FTransformFragment>();
+
+	const TSharedRef<FMassEntityManager::FEntityCreationContext> CreationContext =
+		InEntityManager.BatchCreateReservedEntities(TargetArchetype, /*SharedFragmentValues*/{}, Targets);
+
+	for (int Index = 0; Index < Targets.Num(); ++Index)
+	{
+		TransformFragment.SetTransform(Transforms[Index]);
+		InEntityManager.SetEntityFragmentValues(Targets[Index], FragmentInstanceList);
+
+		UE_VLOG_UELOG(InEntityManager.GetOwner(), LogMassBehavior, Log, TEXT("Created LookAtTarget '%s' at '%s'")
+			, *LexToString(Targets[Index])
+			, *LexToString(TransformFragment.GetTransform().ToString()))
+		UE_VLOG_LOCATION(InEntityManager.GetOwner(), LogMassBehavior, Display
+			, TransformFragment.GetTransform().GetLocation(), /*Thickness*/50, FColor::Yellow, TEXT(""));
+	}
+
+	return true;
+}
+
 TArray<FMassEntityHandle> DebugRequests;
 
 static FAutoConsoleCommandWithWorldArgsAndOutputDevice CmdSendLookAtPlayerRequestToAll(
@@ -89,10 +170,10 @@ static FAutoConsoleCommandWithWorldArgsAndOutputDevice CmdSendLookAtPlayerReques
 				return;
 			}
 
-			const FMassLookAtTargetFragment* LookAtTargetFragment = EntitySubsystem->GetMutableEntityManager().GetFragmentDataPtr<FMassLookAtTargetFragment>(PlayerEntity);
-			if (LookAtTargetFragment == nullptr)
+			const UMassLookAtSubsystem* LookAtSubsystem = World->GetSubsystem<UMassLookAtSubsystem>();
+			if (LookAtSubsystem == nullptr)
 			{
-				OutputDevice.Log(ELogVerbosity::Error, TEXT("Command failed: missing required LookAtTarget fragment for the MassEntity associated to the player"));
+				OutputDevice.Log(ELogVerbosity::Error, TEXT("Command failed: unable to find UMassLookAtSubsystem"));
 				return;
 			}
 
@@ -100,38 +181,18 @@ static FAutoConsoleCommandWithWorldArgsAndOutputDevice CmdSendLookAtPlayerReques
 			if (bCreateRequest)
 			{
 				// Create requests for all entities with a MassLookAtFragment
-				CommandBuffer->PushCommand<FMassDeferredCreateCommand>([PlayerEntity, PriorityLevel](FMassEntityManager& InEntityManager)
+				CommandBuffer->PushCommand<FMassDeferredCreateCommand>([PlayerEntity, PriorityLevel, RequestArchetype = LookAtSubsystem->DebugGetRequestArchetype()](FMassEntityManager& InEntityManager)
 					{
 						FMassEntityQuery EntityQuery(InEntityManager.AsShared());
 						EntityQuery.AddRequirement<FMassLookAtFragment>(EMassFragmentAccess::ReadOnly);
+						TArray<FMassEntityHandle> Viewers = EntityQuery.GetMatchingEntityHandles();
 
-						// @todo LookAt: replace this part by FMassEntityQuery::GetMatchingEntityHandles() once available
-						TArray<FMassEntityHandle> Viewers;
-						FMassExecutionContext Context(InEntityManager, 0.0f);
-						EntityQuery.ForEachEntityChunk(Context, [&Viewers](const FMassExecutionContext& Context)
-							{
-								Viewers.Append(Context.GetEntities());
-							});
-
-						if (Viewers.Num() > 0)
-						{
-							FMassArchetypeCompositionDescriptor Composition;
-							Composition.Fragments.Add(*FMassLookAtRequestFragment::StaticStruct());
-
-							TArray<FMassEntityHandle> Requests;
-							const TSharedRef<FMassEntityManager::FEntityCreationContext> CreationContext =
-								InEntityManager.BatchCreateEntities(InEntityManager.CreateArchetype(Composition), Viewers.Num(), Requests);
-
-							DebugRequests.Append(Requests);
-							check(Viewers.Num() == Requests.Num());
-							const FMassLookAtPriority Priority(PriorityLevel);
-
-							for (int Index = 0; Index < Requests.Num(); ++Index)
-							{
-								InEntityManager.SetEntityFragmentValues(Requests[Index]
-									, { FInstancedStruct::Make(FMassLookAtRequestFragment{Viewers[Index], Priority, EMassLookAtMode::LookAtEntity, PlayerEntity}) });
-							}
-						}
+						CreateRequests(InEntityManager
+							, RequestArchetype
+							, Viewers
+							, InEntityManager.BatchReserveEntities(Viewers.Num(), DebugRequests)
+							, PlayerEntity
+							, FMassLookAtPriority{ PriorityLevel });
 					});
 			}
 			else
@@ -144,21 +205,99 @@ static FAutoConsoleCommandWithWorldArgsAndOutputDevice CmdSendLookAtPlayerReques
 					});
 			}
 
-			ExecuteOnGameThread(UE_SOURCE_LOCATION, [WeakEntityManager = EntitySubsystem->GetMutableEntityManager().AsWeak(), CommandBuffer]()
-				{
-					if (const TSharedPtr<FMassEntityManager> SharedEntityManager = WeakEntityManager.Pin())
-					{
-						SharedEntityManager->FlushCommands(CommandBuffer);
-					}
-					else
-					{
-						CommandBuffer->CancelCommands();
-					}
-				});
+			FlushCommands(EntitySubsystem->GetMutableEntityManager(), CommandBuffer);
 		}
 	));
 
 } // UE::Mass::LookAt::Private
+
+FMassLookAtRequestHandle UMassLookAtSubsystem::CreateRequest(AActor* ViewerActor, FMassLookAtPriority Priority, const FVector TargetLocation) const
+{
+	const UWorld* World = GetWorld();
+
+	UMassActorSubsystem* ActorSubsystem = World->GetSubsystem<UMassActorSubsystem>();
+	if (ActorSubsystem == nullptr)
+	{
+		UE_VLOG_UELOG(this, LogMassBehavior, Error, TEXT("%hs failed: unable to find MassActorSubsystem"), __FUNCTION__);
+		return {};
+	}
+
+	UMassEntitySubsystem* EntitySubsystem = World->GetSubsystem<UMassEntitySubsystem>();
+	if (EntitySubsystem == nullptr)
+	{
+		UE_VLOG_UELOG(this, LogMassBehavior, Error, TEXT("%hs failed: unable to find UMassEntitySubsystem"), __FUNCTION__);
+		return {};
+	}
+
+	const FMassEntityHandle ViewerEntity = ActorSubsystem->GetEntityHandleFromActor(ViewerActor);
+	if (!ViewerEntity.IsSet())
+	{
+		UE_VLOG_UELOG(this, LogMassBehavior, Error, TEXT("%hs failed: unable to find a MassEntity associated to the player"), __FUNCTION__);
+		return {};
+	}
+
+	// @todo: once available, consider using incoming EntityBuilder improvements for this whole creation step
+	FMassEntityManager& EntityManager = EntitySubsystem->GetMutableEntityManager();
+	FMassEntityHandle TargetEntity = EntityManager.ReserveEntity();
+	FMassEntityHandle RequestEntity = EntityManager.ReserveEntity();
+	FTransform TargetTransform(TargetLocation);
+
+	// Push command to create a new entity representing a LookAt target along with a request to look at it
+	const TSharedPtr<FMassCommandBuffer> CommandBuffer = MakeShareable(new FMassCommandBuffer());
+	CommandBuffer->PushCommand<FMassDeferredCreateCommand>(
+		[
+			TargetArchetype = TargetArchetype
+			, RequestArchetype = RequestArchetype
+			, RequestEntity
+			, ViewerEntity
+			, TargetEntity
+			, TargetTransform
+			, Priority
+		]
+		(FMassEntityManager& InEntityManager)
+		{
+			UE::Mass::LookAt::Private::CreateTargets(InEntityManager, TargetArchetype, { TargetEntity }, { TargetTransform }, Priority);
+			UE::Mass::LookAt::Private::CreateRequests(InEntityManager, RequestArchetype, { ViewerEntity }, { RequestEntity }, TargetEntity, Priority);
+		});
+
+	UE::Mass::LookAt::Private::FlushCommands(EntityManager, CommandBuffer);
+
+	return FMassLookAtRequestHandle{RequestEntity, TargetEntity};
+}
+
+void UMassLookAtSubsystem::DeleteRequest(const FMassLookAtRequestHandle RequestHandle) const
+{
+	// Simple validation when none of the entities are set since it is probably due to a bad data setup.
+	// Otherwise, the EntityManager can process gracefully the handles, valid or not.
+	if (!RequestHandle.Request.IsSet()
+		&& !RequestHandle.Target.IsSet())
+	{
+		UE_VLOG_UELOG(this, LogMassBehavior, Error, TEXT("%hs failed: invalid request handle"), __FUNCTION__);
+		return;
+	}
+
+	const UWorld* World = GetWorld();
+	if (World == nullptr)
+	{
+		UE_VLOG_UELOG(this, LogMassBehavior, Error, TEXT("%hs failed: unable to find World"), __FUNCTION__);
+		return;
+	}
+
+	UMassEntitySubsystem* EntitySubsystem = World->GetSubsystem<UMassEntitySubsystem>();
+	if (EntitySubsystem == nullptr)
+	{
+		UE_VLOG_UELOG(this, LogMassBehavior, Error, TEXT("%hs failed: unable to find UMassEntitySubsystem"), __FUNCTION__);
+		return;
+	}
+
+	const TSharedPtr<FMassCommandBuffer> CommandBuffer = MakeShareable(new FMassCommandBuffer());
+	CommandBuffer->PushCommand<FMassDeferredDestroyCommand>([RequestHandle](FMassEntityManager& InEntityManager)
+		{
+			InEntityManager.BatchDestroyEntities({ RequestHandle.Request, RequestHandle.Target });
+		});
+
+	UE::Mass::LookAt::Private::FlushCommands(EntitySubsystem->GetMutableEntityManager(), CommandBuffer);
+}
 
 //----------------------------------------------------------------------//
 //  UMassLookAtSubsystem
@@ -166,6 +305,17 @@ static FAutoConsoleCommandWithWorldArgsAndOutputDevice CmdSendLookAtPlayerReques
 void UMassLookAtSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
+
+	FMassEntityManager& EntityManager = Collection.InitializeDependency<UMassEntitySubsystem>()->GetMutableEntityManager();
+
+	// Create Mass archetype for entities representing requests
+	const FMassArchetypeCompositionDescriptor RequestComposition{ FMassFragmentBitSet(*FMassLookAtRequestFragment::StaticStruct()) };
+	RequestArchetype = EntityManager.CreateArchetype(RequestComposition);
+
+	// Create Mass archetype for entities representing targets
+	TArray<const UScriptStruct*, TInlineAllocator<2>> TargetFragmentTypes{FMassLookAtTargetFragment::StaticStruct(), FTransformFragment::StaticStruct()};
+	const FMassArchetypeCompositionDescriptor TargetComposition{ FMassFragmentBitSet(TargetFragmentTypes) };
+	TargetArchetype = EntityManager.CreateArchetype(TargetComposition);
 
 	OverrideSubsystemTraits<UMassLookAtSubsystem>(Collection);
 }

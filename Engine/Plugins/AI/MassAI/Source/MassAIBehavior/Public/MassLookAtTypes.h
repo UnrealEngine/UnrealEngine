@@ -65,7 +65,7 @@ enum class EMassLookAtPriorities : uint8
 /**
  * Struct used as a priority selector exposed to the Editor
  */
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FMassLookAtPriority
 {
 	GENERATED_BODY()
