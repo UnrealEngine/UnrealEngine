@@ -1990,7 +1990,7 @@ void FSceneProxy::GetDynamicRayTracingInstances_Internal(FRayTracingInstanceColl
 	RayTracingInstance.InstanceTransformsView = MakeArrayView(&GetLocalToWorld(), 1);
 	RayTracingInstance.NumTransforms = 1;
 
-	const int32 NumRayTracingMaterialEntries = RenderData->LODResources[ValidLODIndex].Sections.Num();
+	const int32 NumRayTracingMaterialEntries = RayTracingFallbackLODs[ValidLODIndex].Sections.Num();
 
 	// Setup the cached materials again when the LOD changes
 	if (NumRayTracingMaterialEntries != CachedRayTracingMaterials.Num() || ValidLODIndex != CachedRayTracingMaterialsLODIndex)
