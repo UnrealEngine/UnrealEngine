@@ -1062,9 +1062,12 @@ namespace Gauntlet
 			bool IsBuildMachine = CommandUtils.IsBuildMachine;
 			bool SkipArchivingAssets = Globals.IsRunningDev || (IsEditorBuild && (IsBuildMachine == false || InRunningRole.AppInstance.ExitCode == 0));
 			bool bRetainArtifacts = InContext.TestParams.ParseParam("RetainDeviceArtifacts");
+			bool bForceArchivingArtifacts = Globals.IsForcingCopyArtifacts;
 
+			bool bShouldArchiving = (bForceArchivingArtifacts || !SkipArchivingAssets);
+			
 			// Check if we should copy artifacts
-			if (!SkipArchivingAssets)
+			if (bShouldArchiving)
 			{
 				if (SourceDirectory.Exists)
 				{
