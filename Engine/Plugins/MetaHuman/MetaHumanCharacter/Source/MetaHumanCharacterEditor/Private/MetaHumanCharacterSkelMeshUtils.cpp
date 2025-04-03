@@ -664,6 +664,7 @@ USkeletalMesh* FMetaHumanCharacterSkelMeshUtils::CreateArchetypeSkelMeshFromDNA(
 		if (OutArchetypeDnaReader)
 		{
 			SkelMeshAsset = GetSkeletalMeshAssetFromDNA(OutArchetypeDnaReader, TEXT("/Engine/Transient"), ArchetypeAssetName, InImportDNAType);
+			SkelMeshAsset->GetPackage()->SetFlags(RF_Transient);
 		}
 	}
 
