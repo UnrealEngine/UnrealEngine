@@ -239,6 +239,8 @@ protected:
 	// Supported allocator operations
 	RHICORE_API bool TryAllocateInternal(uint32 InSizeInBytes, uint32 InAllocationAlignment, ERHIPoolResourceTypes InAllocationResourceType, FRHIPoolAllocationData& AllocationData);
 	RHICORE_API void DeallocateInternal(FRHIPoolAllocationData& AllocationData);
+
+	RHICORE_API void SortPools();
 	
 	// Helper function to create a new platform specific pool
 	virtual FRHIMemoryPool* CreateNewPool(int16 InPoolIndex, uint32 InMinimumAllocationSize, ERHIPoolResourceTypes InAllocationResourceType) = 0;
