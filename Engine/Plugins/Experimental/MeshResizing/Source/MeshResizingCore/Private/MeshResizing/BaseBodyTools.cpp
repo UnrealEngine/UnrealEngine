@@ -80,15 +80,15 @@ namespace UE::MeshResizing
 		{
 			const int32 NumElements = ProxyOverlay.MaxElementID();
 			const int32 NumTasks = FMath::Max(FMath::Min(FTaskGraphInterface::Get().GetNumWorkerThreads(), NumElements), 1);
-			constexpr int32 MinVerticesByTask = 20;
-			const int32 VerticesByTask = FMath::Max(FMath::Max(FMath::DivideAndRoundUp(NumElements, NumTasks), MinVerticesByTask), 1);
-			const int32 NumBatches = FMath::DivideAndRoundUp(NumElements, VerticesByTask);
+			constexpr int32 MinElementsByTask = 20;
+			const int32 ElementsByTask = FMath::Max(FMath::DivideAndRoundUp(NumElements, NumTasks), MinElementsByTask);
+			const int32 NumBatches = FMath::DivideAndRoundUp(NumElements, ElementsByTask);
 			TArray<UE::Tasks::FTask> PendingTasks;
 			PendingTasks.Reserve(NumBatches);
 			for (int32 BatchIndex = 0; BatchIndex < NumBatches; BatchIndex++)
 			{
-				const int32 StartIndex = BatchIndex * VerticesByTask;
-				int32 EndIndex = (BatchIndex + 1) * VerticesByTask;
+				const int32 StartIndex = BatchIndex * ElementsByTask;
+				int32 EndIndex = (BatchIndex + 1) * ElementsByTask;
 				EndIndex = BatchIndex == NumBatches - 1 ? FMath::Min(NumElements, EndIndex) : EndIndex;
 				UE::Tasks::FTask PendingTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [&ProxyOverlay, &SourceAttr, &TargetOverlay, &MappedTargetToMeshTarget, StartIndex, EndIndex]()
 				{

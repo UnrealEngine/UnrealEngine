@@ -32,7 +32,7 @@ namespace UE::MeshResizing
 
 			const uint32 NumTasks = FMath::Max(FMath::Min(uint32(FTaskGraphInterface::Get().GetNumWorkerThreads()), EntryCount), 1u);
 			constexpr uint32 MinEntryByTask = 10;
-			const uint32 EntryByTask = FMath::Max(FMath::Min(FMath::DivideAndRoundUp(EntryCount, NumTasks), MinEntryByTask), 1u);
+			const uint32 EntryByTask = FMath::Max(FMath::DivideAndRoundUp(EntryCount, NumTasks), MinEntryByTask);
 			const uint32 NumBatches = FMath::DivideAndRoundUp(EntryCount, EntryByTask);
 			TArray<UE::Tasks::FTask> PendingTasks;
 			PendingTasks.Reserve(NumBatches);
@@ -100,7 +100,7 @@ namespace UE::MeshResizing
 			};
 
 			const int32 NumVertexIndices = DeformingMesh.VertexCount();
-			const int32 NumTasks = FMath::Max(FMath::Min(FTaskGraphInterface::Get().GetNumWorkerThreads(), NumVertexIndices), 1);
+			const int32 NumTasks = FMath::Max(FTaskGraphInterface::Get().GetNumWorkerThreads(), NumVertexIndices);
 			constexpr int32 MinVerticesByTask = 10;
 			const int32 VerticesByTask = FMath::Max(FMath::Min(FMath::DivideAndRoundUp(NumVertexIndices, NumTasks), MinVerticesByTask), 1);
 			const int32 NumBatches = FMath::DivideAndRoundUp(NumVertexIndices, VerticesByTask);
