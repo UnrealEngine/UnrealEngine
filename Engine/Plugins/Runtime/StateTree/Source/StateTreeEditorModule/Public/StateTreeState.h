@@ -242,7 +242,7 @@ public:
 	/** @returns Default parameters from linked state or asset). */
 	const FInstancedPropertyBag* GetDefaultParameters() const;
 	
-	// StateTree Builder API
+	//~ StateTree Builder API
 	/** @return state link to this state. */
 	FStateTreeStateLink GetLinkToState() const;
 	
@@ -294,13 +294,11 @@ public:
 		return static_cast<TStateTreeEditorNode<T>&>(TaskItem);
 	}
 
+	/** Sets linked state and updates parameters to match the linked state. */
+	void SetLinkedState(FStateTreeStateLink InStateLink);
+
 	/** Sets linked asset and updates parameters to match the linked asset. */
-	void SetLinkedStateAsset(UStateTree* InLinkedAsset)
-	{
-		check(Type == EStateTreeStateType::LinkedAsset);
-		LinkedAsset = InLinkedAsset;
-		UpdateParametersFromLinkedSubtree();
-	}
+	void SetLinkedStateAsset(UStateTree* InLinkedAsset);
 	
 	/**
 	 * Adds Transition.
@@ -325,17 +323,13 @@ public:
 		return FGuid::Combine(ID, FGuid::NewDeterministicGuid(TEXT("Event")));
 	}
 
-	// ~StateTree Builder API
-
-	// IStateTreeSchemaProvider API
-	/**
-	* @return Class of schema used by the state tree containing this state.
-	*/
+	//~ IStateTreeSchemaProvider API
+	/**  @return Class of schema used by the state tree containing this state. */
 	virtual TSubclassOf<UStateTreeSchema> GetSchema() const override;
 
-	// ~IStateTreeSchemaProvider API
+	//~IStateTreeSchemaProvider API
 
-	// Note: these properties are customized out in FStateTreeStateDetails, adding a new property might require to adjust the customization.
+	//~ Note: these properties are customized out in FStateTreeStateDetails, adding a new property might require to adjust the customization.
 	
 	/** Display name of the State */
 	UPROPERTY(EditDefaultsOnly, Category = "State")

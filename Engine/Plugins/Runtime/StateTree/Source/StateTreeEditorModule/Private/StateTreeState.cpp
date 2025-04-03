@@ -182,7 +182,6 @@ void UStateTreeState::PostEditChangeChainProperty(FPropertyChangedChainEvent& Pr
 			// Linked parameter layout is fixed, and copied from the linked target state.
 			Parameters.bFixedLayout = true;
 			UpdateParametersFromLinkedSubtree();
-			SelectionBehavior = EStateTreeStateSelectionBehavior::TrySelectChildrenInOrder;
 		}
 		else
 		{
@@ -514,4 +513,28 @@ TSubclassOf<UStateTreeSchema> UStateTreeState::GetSchema() const
 		}
 	}
 	return nullptr;
+}
+
+void UStateTreeState::SetLinkedState(FStateTreeStateLink InStateLink)
+{
+	check(Type == EStateTreeStateType::Linked);
+	LinkedSubtree = InStateLink;
+
+	Tasks.Reset();
+	LinkedAsset = nullptr;
+	Parameters.bFixedLayout = true;
+	UpdateParametersFromLinkedSubtree();
+	SelectionBehavior = EStateTreeStateSelectionBehavior::TryEnterState;
+}
+
+void UStateTreeState::SetLinkedStateAsset(UStateTree* InLinkedAsset)
+{
+	check(Type == EStateTreeStateType::LinkedAsset);
+	LinkedAsset = InLinkedAsset;
+
+	Tasks.Reset();
+	LinkedSubtree = FStateTreeStateLink();
+	Parameters.bFixedLayout = true;
+	UpdateParametersFromLinkedSubtree();
+	SelectionBehavior = EStateTreeStateSelectionBehavior::TryEnterState;
 }

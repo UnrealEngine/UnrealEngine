@@ -380,7 +380,7 @@ struct FStateTreeTest_SubTree_ActiveTasks : FStateTreeTestBase
 		UStateTreeState& State3A = State3.AddChildState(FName(TEXT("State3A")));
 		UStateTreeState& State3B = State3.AddChildState(FName(TEXT("State3B")));
 
-		State1.LinkedSubtree = State3.GetLinkToState();
+		State1.SetLinkedState(State3.GetLinkToState());
 
 		State1.AddTransition(EStateTreeTransitionTrigger::OnStateCompleted, EStateTreeTransitionType::GotoState, &State2);
 
@@ -470,7 +470,7 @@ struct FStateTreeTest_SubTree_NoActiveTasks : FStateTreeTestBase
 
 		SubTree.Type = EStateTreeStateType::Subtree;
 		StateA.Type = EStateTreeStateType::Linked;
-		StateA.LinkedSubtree = SubTree.GetLinkToState();
+		StateA.SetLinkedState(SubTree.GetLinkToState());
 
 		StateA.AddTransition(EStateTreeTransitionTrigger::OnStateCompleted, EStateTreeTransitionType::GotoState, &StateB);
 		RootB.AddTransition(EStateTreeTransitionTrigger::OnStateCompleted, EStateTreeTransitionType::GotoState, &StateB);
@@ -547,7 +547,7 @@ struct FStateTreeTest_SubTree_Condition : FStateTreeTestBase
 		UStateTreeState& State1 = SubTree.AddChildState(FName(TEXT("State1")));
 		UStateTreeState& State2 = SubTree.AddChildState(FName(TEXT("State2")));
 
-		Linked.LinkedSubtree = SubTree.GetLinkToState();
+		Linked.SetLinkedState(SubTree.GetLinkToState());
 
 		Linked.AddTransition(EStateTreeTransitionTrigger::OnStateCompleted, EStateTreeTransitionType::GotoState, &Root);
 
@@ -630,8 +630,8 @@ struct FStateTreeTest_SubTree_CascadedSucceeded : FStateTreeTestBase
 		UStateTreeState& SubSubTreeState = Root.AddChildState(FName(TEXT("SubSubTreeState")), EStateTreeStateType::Subtree);
 		UStateTreeState& SubSubLeaf = SubSubTreeState.AddChildState(FName(TEXT("SubSubLeaf")));
 
-		LinkedState.LinkedSubtree = SubTreeState.GetLinkToState();
-		SubLinkedState.LinkedSubtree = SubSubTreeState.GetLinkToState();
+		LinkedState.SetLinkedState(SubTreeState.GetLinkToState());
+		SubLinkedState.SetLinkedState(SubSubTreeState.GetLinkToState());
 
 		LinkedState.AddTransition(EStateTreeTransitionTrigger::OnStateFailed, EStateTreeTransitionType::Failed);
 		SubLinkedState.AddTransition(EStateTreeTransitionTrigger::OnStateSucceeded, EStateTreeTransitionType::Failed);
@@ -2146,7 +2146,7 @@ struct FStateTreeTest_SubTreeTransition : FStateTreeTestBase
 		UStateTreeState& TimeoutChecker = LastStand.AddChildState(FName(TEXT("TimeoutChecker")), EStateTreeStateType::Subtree);
 		UStateTreeState& RemainingCount = TimeoutChecker.AddChildState(FName(TEXT("RemainingCount")));
 
-		Reinforcements.LinkedSubtree = TimeoutChecker.GetLinkToState();
+		Reinforcements.SetLinkedState(TimeoutChecker.GetLinkToState());
 
 
 		TStateTreeEditorNode<FTestTask_Stand>& Task1 = PreLastStand.AddTask<FTestTask_Stand>(FName(TEXT("Task1")));

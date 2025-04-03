@@ -71,39 +71,39 @@ struct FStateTreeTest_StatePath_LinkStates : FStateTreeTestBase
 				{
 					{
 						UStateTreeState& ChildState = Tree1RootState1.AddChildState("Tree1State1StateSub1A", EStateTreeStateType::Linked);
-						ChildState.LinkedSubtree = Sub1.GetLinkToState();
+						ChildState.SetLinkedState(Sub1.GetLinkToState());
 						ChildState.AddTransition(EStateTreeTransitionTrigger::OnStateSucceeded, EStateTreeTransitionType::NextState);
 					}
 					{
 						UStateTreeState& ChildState = Tree1RootState1.AddChildState("Tree1State1StateSub1B", EStateTreeStateType::Linked);
-						ChildState.LinkedSubtree = Sub1.GetLinkToState();
+						ChildState.SetLinkedState(Sub1.GetLinkToState());
 						FStateTreeTransition& Transition = ChildState.AddTransition(EStateTreeTransitionTrigger::OnStateSucceeded, EStateTreeTransitionType::GotoState);
 						Transition.State = Tree1RootStateSub2A.GetLinkToState();
 					}
 				}
 				//Tree1RootStateSub2A
 				{
-					Tree1RootStateSub2A.LinkedSubtree = Sub2.GetLinkToState();
+					Tree1RootStateSub2A.SetLinkedState(Sub2.GetLinkToState());
 					Tree1RootStateSub2A.AddTransition(EStateTreeTransitionTrigger::OnStateSucceeded, EStateTreeTransitionType::NextState);
 				}
 				{
 					UStateTreeState& State = Root.AddChildState("Tree1RootStateSub2B", EStateTreeStateType::Linked);
-					State.LinkedSubtree = Sub2.GetLinkToState();
+					State.SetLinkedState(Sub2.GetLinkToState());
 					State.AddTransition(EStateTreeTransitionTrigger::OnStateSucceeded, EStateTreeTransitionType::NextState);
 				}
 				{
 					UStateTreeState& State = Root.AddChildState("Tree1RootStateLinkTree2A", EStateTreeStateType::LinkedAsset);
-					State.LinkedAsset = &StateTree2;
+					State.SetLinkedStateAsset(&StateTree2);
 					State.AddTransition(EStateTreeTransitionTrigger::OnStateSucceeded, EStateTreeTransitionType::NextState);
 				}
 				{
 					UStateTreeState& State = Root.AddChildState("Tree1RootStateLinkTree3", EStateTreeStateType::LinkedAsset);
-					State.LinkedAsset = &StateTree3;
+					State.SetLinkedStateAsset(&StateTree3);
 					State.AddTransition(EStateTreeTransitionTrigger::OnStateSucceeded, EStateTreeTransitionType::NextState);
 				}
 				{
 					UStateTreeState& State = Root.AddChildState("Tree1RootStateLinkTree2B", EStateTreeStateType::LinkedAsset);
-					State.LinkedAsset = &StateTree2;
+					State.SetLinkedStateAsset(&StateTree2);
 					State.AddTransition(EStateTreeTransitionTrigger::OnStateSucceeded, EStateTreeTransitionType::NextState);
 				}
 				{
@@ -118,22 +118,22 @@ struct FStateTreeTest_StatePath_LinkStates : FStateTreeTestBase
 			{
 				{
 					UStateTreeState& State = Sub1.AddChildState("Tree1Sub1StateLinkTree2A", EStateTreeStateType::LinkedAsset);
-					State.LinkedAsset = &StateTree2;
+					State.SetLinkedStateAsset(&StateTree2);
 					State.AddTransition(EStateTreeTransitionTrigger::OnStateSucceeded, EStateTreeTransitionType::NextState);
 				}
 				{
 					UStateTreeState& State = Sub1.AddChildState("Tree1Sub1StateLinkTree2B", EStateTreeStateType::LinkedAsset);
-					State.LinkedAsset = &StateTree2;
+					State.SetLinkedStateAsset(&StateTree2);
 					State.AddTransition(EStateTreeTransitionTrigger::OnStateSucceeded, EStateTreeTransitionType::NextState);
 				}
 				{
 					UStateTreeState& State = Sub1.AddChildState("Tree1Sub1StateSub2A", EStateTreeStateType::Linked);
-					State.LinkedSubtree = Sub2.GetLinkToState();
+					State.SetLinkedState(Sub2.GetLinkToState());
 					State.AddTransition(EStateTreeTransitionTrigger::OnStateSucceeded, EStateTreeTransitionType::NextState);
 				}
 				{
 					UStateTreeState& State = Sub1.AddChildState("Tree1Sub1StateSub2B", EStateTreeStateType::Linked);
-					State.LinkedSubtree = Sub2.GetLinkToState();
+					State.SetLinkedState(Sub2.GetLinkToState());
 					State.AddTransition(EStateTreeTransitionTrigger::OnStateSucceeded, EStateTreeTransitionType::NextState);
 				}
 				{
@@ -167,12 +167,12 @@ struct FStateTreeTest_StatePath_LinkStates : FStateTreeTestBase
 			{
 				{
 					UStateTreeState& State = Root.AddChildState("Tree2RootStateSub1A", EStateTreeStateType::Linked);
-					State.LinkedSubtree = Sub1.GetLinkToState();
+					State.SetLinkedState(Sub1.GetLinkToState());
 					State.AddTransition(EStateTreeTransitionTrigger::OnStateSucceeded, EStateTreeTransitionType::NextState);
 				}
 				{
 					UStateTreeState& State = Root.AddChildState("Tree2RootStateSub1B", EStateTreeStateType::Linked);
-					State.LinkedSubtree = Sub1.GetLinkToState();
+					State.SetLinkedState(Sub1.GetLinkToState());
 					State.AddTransition(EStateTreeTransitionTrigger::OnStateSucceeded, EStateTreeTransitionType::NextState);
 				}
 				{
@@ -205,7 +205,7 @@ struct FStateTreeTest_StatePath_LinkStates : FStateTreeTestBase
 			//Root
 			{
 				UStateTreeState& State = Root.AddChildState("Tree2RootStateSub1A", EStateTreeStateType::Linked);
-				State.LinkedSubtree = Sub1.GetLinkToState();
+				State.SetLinkedState(Sub1.GetLinkToState());
 				State.AddTransition(EStateTreeTransitionTrigger::OnStateSucceeded, EStateTreeTransitionType::Succeeded);
 			}
 			//Tree3Sub1

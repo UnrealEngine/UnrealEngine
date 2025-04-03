@@ -5470,7 +5470,7 @@ bool FStateTreeExecutionContext::SelectStateInternal(
 				NewFrame.StateParameterDataHandle = RootState.ParameterDataHandle;
 
 				// Start global tasks and evaluators temporarily, so that their data is available already during select.
-				if (StartTemporaryEvaluatorsAndGlobalTasks(nullptr, NewFrame) != EStateTreeRunStatus::Running)
+				if (StartTemporaryEvaluatorsAndGlobalTasks(&CurrentFrame, NewFrame) != EStateTreeRunStatus::Running)
 				{
 					STATETREE_LOG(VeryVerbose, TEXT("%hs: Cannot select state '%s' because cannot start nested tree's '%s' global tasks and evaluators.  '%s' using StateTree '%s'."),
 						__FUNCTION__, *GetSafeStateName(CurrentFrame, NextStateHandle), *GetFullNameSafe(NewFrame.StateTree), *GetNameSafe(&Owner), *GetFullNameSafe(CurrentFrame.StateTree));
@@ -5495,7 +5495,7 @@ bool FStateTreeExecutionContext::SelectStateInternal(
 
 			if (bStartedTemporaryEvaluatorsAndGlobalTasks)
 			{
-				StopTemporaryEvaluatorsAndGlobalTasks(nullptr, NewFrame);
+				StopTemporaryEvaluatorsAndGlobalTasks(&CurrentFrame, NewFrame);
 				GetExecState().DelegateActiveListeners.RemoveAll(NewFrame.FrameID);
 			}
 				

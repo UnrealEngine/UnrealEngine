@@ -380,8 +380,7 @@ struct FStateTreeTest_MultipleSameLinkedAsset : FStateTreeTestBase
 				AITEST_TRUE("4th Tick should enter Tree2StateRootTaskA", LogOrder);
 				LogOrder = LogOrder.Then("Tree2StateATaskA", TEXT("EnterState111"));
 				AITEST_TRUE("4th Tick should enter Tree2StateATaskA", LogOrder);
-				//@todo: bug: Binding are not executed
-				//AITEST_TRUE("4th Tick should tick tasks", Exec.Expect("Tree2GlobalTaskA", TEXT("EnterState111")));
+				AITEST_TRUE("4th Tick should tick tasks", Exec.Expect("Tree2GlobalTaskA", TEXT("EnterState111")));
 				Exec.LogClear();
 			}
 			{
@@ -1000,6 +999,301 @@ struct FStateTreeTest_LinkedAssetTransitionSameTick : FStateTreeTestBase
 	}
 };
 IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_LinkedAssetTransitionSameTick, "System.StateTree.LinkedAsset.TransitionSameTick");
+
+struct FStateTreeTest_Linked_GlobalParameter : FStateTreeTestBase
+{
+	virtual bool InstantTest() override
+	{
+		//Tree 1
+		//  Global task and parameter
+		//	Root
+		//		StateLinkedTree1 (Tree2) -> Next
+		//		SubTree2
+		//	SubTree
+		//		State3 (with transition OnTick to succeeded)
+		//Tree 2
+		//  Global task and parameter
+		//	Root
+		//		State1 (with transition OnTick to succeeded)
+
+		auto AddInt = [](FInstancedPropertyBag& PropertyBag, FName VarName)
+			{
+				PropertyBag.AddProperty(VarName, EPropertyBagPropertyType::Int32);
+				PropertyBag.SetValueInt32(VarName, -99);
+				return PropertyBag.FindPropertyDescByName(VarName)->ID;
+			};
+		auto AddDouble = [](FInstancedPropertyBag& PropertyBag, FName VarName)
+			{
+				PropertyBag.AddProperty(VarName, EPropertyBagPropertyType::Double);
+				PropertyBag.SetValueDouble(VarName, -99.0);
+				return PropertyBag.FindPropertyDescByName(VarName)->ID;
+			};
+
+		FGuid Tree2GlobalParameter_ValueID_Int;
+
+		// Tree 2
+		UStateTree& StateTree2 = NewStateTree();
+		{
+			UStateTreeEditorData& EditorData2 = *Cast<UStateTreeEditorData>(StateTree2.EditorData);
+			
+			// note double before int
+			AddDouble(GetRootPropertyBag(EditorData2), "Tree2GlobalDouble");
+			Tree2GlobalParameter_ValueID_Int = AddInt(GetRootPropertyBag(EditorData2), "Tree2GlobalInt");
+
+			// Global tasks
+			TStateTreeEditorNode<FTestTask_PrintValue>& GlobalTask1 = EditorData2.AddGlobalTask<FTestTask_PrintValue>("Tree2GlobalTask1");
+			{
+				GlobalTask1.GetInstanceData().Value = -1;
+				EditorData2.AddPropertyBinding(FPropertyBindingPath(EditorData2.GetRootParametersGuid(), "Tree2GlobalInt"), FPropertyBindingPath(GlobalTask1.ID, "Value"));
+			}
+			{
+				TStateTreeEditorNode<FTestTask_PrintValue>& GlobalTask2 = EditorData2.AddGlobalTask<FTestTask_PrintValue>("Tree2GlobalTask2");
+				GlobalTask2.GetInstanceData().Value = -2;
+				EditorData2.AddPropertyBinding(FPropertyBindingPath(GlobalTask1.ID, "Value"), FPropertyBindingPath(GlobalTask2.ID, "Value"));
+			}
+
+			UStateTreeState& Root = EditorData2.AddSubTree("Tree2StateRoot");
+			{
+				AddInt(Root.Parameters.Parameters, "Tree2StateRootParametersInt");
+				AddDouble(Root.Parameters.Parameters, "Tree2StateRootParametersDouble");
+				EditorData2.AddPropertyBinding(FPropertyBindingPath(EditorData2.GetRootParametersGuid(), "Tree2GlobalInt"), FPropertyBindingPath(Root.Parameters.ID, "Tree2StateRootParametersInt"));
+			}
+			{
+				TStateTreeEditorNode<FTestTask_PrintValue>& Task1 = Root.AddTask<FTestTask_PrintValue>("Tree2StateRootTask1");
+				Task1.GetInstanceData().Value = -1;
+				EditorData2.AddPropertyBinding(FPropertyBindingPath(EditorData2.GetRootParametersGuid(), "Tree2GlobalInt"), FPropertyBindingPath(Task1.ID, "Value"));
+
+				TStateTreeEditorNode<FTestTask_PrintValue>& Task2 = Root.AddTask<FTestTask_PrintValue>("Tree2StateRootTask2");
+				Task2.GetInstanceData().Value = -2;
+				EditorData2.AddPropertyBinding(FPropertyBindingPath(Root.Parameters.ID, "Tree2StateRootParametersInt"), FPropertyBindingPath(Task2.ID, "Value"));
+				
+				TStateTreeEditorNode<FTestTask_PrintValue>& Task3 = Root.AddTask<FTestTask_PrintValue>("Tree2StateRootTask3");
+				Task3.GetInstanceData().Value = -3;
+				EditorData2.AddPropertyBinding(FPropertyBindingPath(GlobalTask1.ID, "Value"), FPropertyBindingPath(Task3.ID, "Value"));
+			}
+			{
+				UStateTreeState& State1 = Root.AddChildState("Tree2State1", EStateTreeStateType::State);
+				{
+					AddDouble(State1.Parameters.Parameters, "Tree2State1ParametersDouble");
+					AddInt(State1.Parameters.Parameters, "Tree2State1ParametersInt");
+					EditorData2.AddPropertyBinding(FPropertyBindingPath(Root.Parameters.ID, "Tree2StateRootParametersInt"), FPropertyBindingPath(State1.Parameters.ID, "Tree2State1ParametersInt"));
+				}
+
+				TStateTreeEditorNode<FTestTask_PrintValue>& Task1 = State1.AddTask<FTestTask_PrintValue>("Tree2State1Task1");
+				Task1.GetInstanceData().Value = -1;
+				EditorData2.AddPropertyBinding(FPropertyBindingPath(EditorData2.GetRootParametersGuid(), "Tree2GlobalInt"), FPropertyBindingPath(Task1.ID, TEXT("Value")));
+
+				TStateTreeEditorNode<FTestTask_PrintValue>& Task2 = State1.AddTask<FTestTask_PrintValue>("Tree2State1Task2");
+				Task2.GetInstanceData().Value = -2;
+				EditorData2.AddPropertyBinding(FPropertyBindingPath(Root.Parameters.ID, "Tree2StateRootParametersInt"), FPropertyBindingPath(Task2.ID, TEXT("Value")));
+
+				TStateTreeEditorNode<FTestTask_PrintValue>& Task3 = State1.AddTask<FTestTask_PrintValue>("Tree2State1Task3");
+				Task3.GetInstanceData().Value = -3;
+				EditorData2.AddPropertyBinding(FPropertyBindingPath(GlobalTask1.ID, "Value"), FPropertyBindingPath(Task3.ID, "Value"));
+
+				TStateTreeEditorNode<FTestTask_PrintValue>& Task4 = State1.AddTask<FTestTask_PrintValue>("Tree2State1Task4");
+				Task3.GetInstanceData().Value = -4;
+				EditorData2.AddPropertyBinding(FPropertyBindingPath(State1.Parameters.ID, "Tree2State1ParametersInt"), FPropertyBindingPath(Task4.ID, "Value"));
+
+				State1.AddTransition(EStateTreeTransitionTrigger::OnTick, EStateTreeTransitionType::Succeeded);
+			}
+
+			FStateTreeCompilerLog Log;
+			FStateTreeCompiler Compiler2(Log);
+			const bool bResult2 = Compiler2.Compile(StateTree2);
+			AITEST_TRUE("StateTree2 should get compiled", bResult2);
+		}
+
+		// Tree 1
+		UStateTree& StateTree1 = NewStateTree();
+		FGuid Tree1GlobalParameter_ValueID_Int;
+		{
+			UStateTreeEditorData& EditorData1 = *Cast<UStateTreeEditorData>(StateTree1.EditorData);
+
+			Tree1GlobalParameter_ValueID_Int = AddInt(GetRootPropertyBag(EditorData1), "Tree1GlobalInt");
+			AddDouble(GetRootPropertyBag(EditorData1), "Tree1GlobalDouble");
+
+			// Global tasks
+			TStateTreeEditorNode<FTestTask_PrintValue>& GlobalTask1 = EditorData1.AddGlobalTask<FTestTask_PrintValue>("Tree1GlobalTask1");
+			{
+				GlobalTask1.GetInstanceData().Value = -1;
+				EditorData1.AddPropertyBinding(FPropertyBindingPath(EditorData1.GetRootParametersGuid(), "Tree1GlobalInt"), FPropertyBindingPath(GlobalTask1.ID, "Value"));
+			}
+			{
+				TStateTreeEditorNode<FTestTask_PrintValue>& GlobalTask2 = EditorData1.AddGlobalTask<FTestTask_PrintValue>("Tree1GlobalTask2");
+				GlobalTask2.GetInstanceData().Value = -2;
+				EditorData1.AddPropertyBinding(FPropertyBindingPath(GlobalTask1.ID, "Value"), FPropertyBindingPath(GlobalTask2.ID, "Value"));
+			}
+
+			UStateTreeState& Root = EditorData1.AddSubTree("Tree1StateRoot");
+			{
+				AddDouble(Root.Parameters.Parameters, "Tree1StateRootParametersDouble");
+				AddInt(Root.Parameters.Parameters, "Tree1StateRootParametersInt");
+				EditorData1.AddPropertyBinding(FPropertyBindingPath(EditorData1.GetRootParametersGuid(), "Tree1GlobalInt"), FPropertyBindingPath(Root.Parameters.ID, "Tree1StateRootParametersInt"));
+			}
+			{
+				TStateTreeEditorNode<FTestTask_PrintValue>& Task1 = Root.AddTask<FTestTask_PrintValue>("Tree1StateRootTask1");
+				Task1.GetInstanceData().Value = -1;
+				EditorData1.AddPropertyBinding(FPropertyBindingPath(EditorData1.GetRootParametersGuid(), "Tree1GlobalInt"), FPropertyBindingPath(Task1.ID, "Value"));
+
+				TStateTreeEditorNode<FTestTask_PrintValue>& Task2 = Root.AddTask<FTestTask_PrintValue>("Tree1StateRootTask2");
+				Task2.GetInstanceData().Value = -2;
+				EditorData1.AddPropertyBinding(FPropertyBindingPath(Root.Parameters.ID, "Tree1StateRootParametersInt"), FPropertyBindingPath(Task2.ID, "Value"));
+
+				TStateTreeEditorNode<FTestTask_PrintValue>& Task3 = Root.AddTask<FTestTask_PrintValue>("Tree1StateRootTask3");
+				Task3.GetInstanceData().Value = -3;
+				EditorData1.AddPropertyBinding(FPropertyBindingPath(GlobalTask1.ID, "Value"), FPropertyBindingPath(Task3.ID, "Value"));
+			}
+			{
+				UStateTreeState& State1 = Root.AddChildState("Tree1State1", EStateTreeStateType::LinkedAsset);
+				State1.SetLinkedStateAsset(&StateTree2);
+				State1.AddTransition(EStateTreeTransitionTrigger::OnStateSucceeded, EStateTreeTransitionType::NextState);
+
+				State1.SetParametersPropertyOverridden(Tree2GlobalParameter_ValueID_Int, true);
+				const FInstancedPropertyBag* Parameters = State1.GetDefaultParameters();
+				AITEST_TRUE(TEXT("Parameter is invalid"), Parameters != nullptr);
+				EditorData1.AddPropertyBinding(FPropertyBindingPath(GlobalTask1.ID, "Value"), FPropertyBindingPath(State1.Parameters.ID, "Tree2GlobalInt"));
+			}
+
+			FGuid Tree1Sub1Parameter_ValueID_Int;
+			UStateTreeState& Sub1 = EditorData1.AddSubTree("Tree1StateSub1");
+			{
+				Sub1.Type = EStateTreeStateType::Subtree;
+				Sub1.AddTransition(EStateTreeTransitionTrigger::OnStateSucceeded, EStateTreeTransitionType::Succeeded);
+
+				AddDouble(Sub1.Parameters.Parameters, "Tree1StateSub1ParametersDouble");
+				Tree1Sub1Parameter_ValueID_Int = AddInt(Sub1.Parameters.Parameters, "Tree1StateSub1ParametersInt");
+
+				TStateTreeEditorNode<FTestTask_PrintValue>& Sub1Task1 = Sub1.AddTask<FTestTask_PrintValue>("Tree1StateSub1Task1");
+				Sub1Task1.GetInstanceData().Value = -1;
+				EditorData1.AddPropertyBinding(FPropertyBindingPath(Sub1.Parameters.ID, "Tree1StateSub1ParametersInt"), FPropertyBindingPath(Sub1Task1.ID, "Value"));
+
+				{
+					UStateTreeState& State3 = Sub1.AddChildState("Tree1State3", EStateTreeStateType::State);
+					{
+						AddDouble(State3.Parameters.Parameters, "Tree1State3ParametersDouble1");
+						AddDouble(State3.Parameters.Parameters, "Tree1State3ParametersDouble2");
+						AddInt(State3.Parameters.Parameters, "Tree1State3ParametersInt");
+						EditorData1.AddPropertyBinding(FPropertyBindingPath(Sub1.Parameters.ID, "Tree1StateSub1ParametersInt"), FPropertyBindingPath(State3.Parameters.ID, "Tree1State3ParametersInt"));
+					}
+
+					TStateTreeEditorNode<FTestTask_PrintValue>& Task1 = State3.AddTask<FTestTask_PrintValue>("Tree1State3Task1");
+					Task1.GetInstanceData().Value = -1;
+					EditorData1.AddPropertyBinding(FPropertyBindingPath(EditorData1.GetRootParametersGuid(), "Tree1GlobalInt"), FPropertyBindingPath(Task1.ID, TEXT("Value")));
+
+					TStateTreeEditorNode<FTestTask_PrintValue>& Task2 = State3.AddTask<FTestTask_PrintValue>("Tree1State3Task2");
+					Task2.GetInstanceData().Value = -2;
+					EditorData1.AddPropertyBinding(FPropertyBindingPath(Sub1.Parameters.ID, "Tree1StateSub1ParametersInt"), FPropertyBindingPath(Task2.ID, TEXT("Value")));
+
+					TStateTreeEditorNode<FTestTask_PrintValue>& Task3 = State3.AddTask<FTestTask_PrintValue>("Tree1State3Task3");
+					Task3.GetInstanceData().Value = -3;
+					EditorData1.AddPropertyBinding(FPropertyBindingPath(GlobalTask1.ID, "Value"), FPropertyBindingPath(Task3.ID, "Value"));
+
+					TStateTreeEditorNode<FTestTask_PrintValue>& Task4 = State3.AddTask<FTestTask_PrintValue>("Tree1State3Task4");
+					Task3.GetInstanceData().Value = -4;
+					EditorData1.AddPropertyBinding(FPropertyBindingPath(Task1.ID, "Value"), FPropertyBindingPath(Task4.ID, "Value"));
+
+					State3.AddTransition(EStateTreeTransitionTrigger::OnTick, EStateTreeTransitionType::Succeeded);
+				}
+			}
+			{
+				UStateTreeState& State2 = Root.AddChildState("Tree1State2", EStateTreeStateType::Linked);
+				State2.SetLinkedState(Sub1.GetLinkToState());
+				State2.AddTransition(EStateTreeTransitionTrigger::OnStateSucceeded, EStateTreeTransitionType::Succeeded);
+
+				State2.SetParametersPropertyOverridden(Tree1Sub1Parameter_ValueID_Int, true);
+				const FInstancedPropertyBag* Parameters = State2.GetDefaultParameters();
+				AITEST_TRUE(TEXT("Parameter is invalid"), Parameters != nullptr);
+				EditorData1.AddPropertyBinding(FPropertyBindingPath(GlobalTask1.ID, "Value"), FPropertyBindingPath(State2.Parameters.ID, "Tree1StateSub1ParametersInt"));
+			}
+
+			FStateTreeCompilerLog Log;
+			FStateTreeCompiler Compiler1(Log);
+			const bool bResult1 = Compiler1.Compile(StateTree1);
+			AITEST_TRUE("StateTree1 should get compiled", bResult1);
+		}
+
+		FStateTreeInstanceData InstanceData;
+		{
+			FTestStateTreeExecutionContext Exec(StateTree1, StateTree1, InstanceData);
+			const bool bInitSucceeded = Exec.IsValid();
+			AITEST_TRUE("StateTree should init", bInitSucceeded);
+		}
+		{
+			FStateTreeReference StateTreeRef;
+			StateTreeRef.SetStateTree(&StateTree1);
+			StateTreeRef.SetPropertyOverridden(Tree1GlobalParameter_ValueID_Int, true);
+			StateTreeRef.GetMutableParameters().SetValueInt32("Tree1GlobalInt", 5);
+			FTestStateTreeExecutionContext Exec(StateTree1, StateTree1, InstanceData);
+			const EStateTreeRunStatus Status = Exec.Start(FStateTreeExecutionContext::FStartParameters
+				{
+					.GlobalParameters = &StateTreeRef.GetParameters(),
+				});
+			AITEST_EQUAL("Start should complete with Running", Status, EStateTreeRunStatus::Running);
+			AITEST_TRUE(TEXT("In correct states"), Exec.ExpectInActiveStates("Tree1StateRoot", "Tree1State1", "Tree2StateRoot", "Tree2State1"));
+			AITEST_TRUE("Start should enter Tree1GlobalTask1", Exec.Expect("Tree1GlobalTask1", TEXT("EnterState5")));
+			AITEST_TRUE("Start should enter Tree1GlobalTask2", Exec.Expect("Tree1GlobalTask2", TEXT("EnterState5")));
+			AITEST_TRUE("Start should enter Tree1StateRootTask1", Exec.Expect("Tree1StateRootTask1", TEXT("EnterState5")));
+			AITEST_TRUE("Start should enter Tree1StateRootTask2", Exec.Expect("Tree1StateRootTask2", TEXT("EnterState5")));
+			AITEST_TRUE("Start should enter Tree1StateRootTask3", Exec.Expect("Tree1StateRootTask3", TEXT("EnterState5")));
+			AITEST_TRUE("Start should enter Tree2GlobalTask1", Exec.Expect("Tree2GlobalTask1", TEXT("EnterState5")));
+			AITEST_TRUE("Start should enter Tree2GlobalTask2", Exec.Expect("Tree2GlobalTask2", TEXT("EnterState5")));
+			AITEST_TRUE("Start should enter Tree2StateRootTask1", Exec.Expect("Tree2StateRootTask1", TEXT("EnterState5")));
+			AITEST_TRUE("Start should enter Tree2StateRootTask2", Exec.Expect("Tree2StateRootTask2", TEXT("EnterState5")));
+			AITEST_TRUE("Start should enter Tree2StateRootTask3", Exec.Expect("Tree2StateRootTask3", TEXT("EnterState5")));
+			AITEST_TRUE("Start should enter Tree2State1Task1", Exec.Expect("Tree2State1Task1", TEXT("EnterState5")));
+			AITEST_TRUE("Start should enter Tree2State1Task2", Exec.Expect("Tree2State1Task2", TEXT("EnterState5")));
+			AITEST_TRUE("Start should enter Tree2State1Task3", Exec.Expect("Tree2State1Task3", TEXT("EnterState5")));
+			AITEST_TRUE("Start should enter Tree2State1Task4", Exec.Expect("Tree2State1Task4", TEXT("EnterState5")));
+			Exec.LogClear();
+		}
+		{
+			FStateTreeReference StateTreeRef;
+			StateTreeRef.SetStateTree(&StateTree1);
+			StateTreeRef.SetPropertyOverridden(Tree1GlobalParameter_ValueID_Int, true);
+			StateTreeRef.GetMutableParameters().SetValueInt32("Tree1GlobalInt", 6);
+
+			FTestStateTreeExecutionContext Exec(StateTree1, StateTree1, InstanceData);
+			InstanceData.GetMutableStorage().SetGlobalParameters(StateTreeRef.GetParameters());
+
+			const EStateTreeRunStatus Status = Exec.Tick(1.0f);
+			AITEST_EQUAL("Tick should complete with Running", Status, EStateTreeRunStatus::Running);
+
+			AITEST_TRUE(TEXT("In correct states"), Exec.ExpectInActiveStates("Tree1StateRoot", "Tree1State2", "Tree1StateSub1", "Tree1State3"));
+			AITEST_TRUE("Tick should tick Tree1GlobalTask1", Exec.Expect("Tree1GlobalTask1", TEXT("Tick6")));
+			AITEST_TRUE("Tick should tick Tree1GlobalTask2", Exec.Expect("Tree1GlobalTask2", TEXT("Tick6")));
+			AITEST_TRUE("Tick should tick Tree1StateRootTask1", Exec.Expect("Tree1StateRootTask1", TEXT("Tick6")));
+			//@todo Binding on the state are not updated on tick. Is this a bug? See Tree1StateRootParametersInt
+			//AITEST_TRUE("Tick should tick Tree1StateRootTask2", Exec.Expect("Tree1StateRootTask2", TEXT("Tick6")));
+			AITEST_TRUE("Tick should tick Tree1StateRootTask3", Exec.Expect("Tree1StateRootTask3", TEXT("Tick6")));
+			AITEST_TRUE("Tick should tick Tree2GlobalTask1", Exec.Expect("Tree2GlobalTask1", TEXT("Tick6")));
+			AITEST_TRUE("Tick should tick Tree2GlobalTask2", Exec.Expect("Tree2GlobalTask2", TEXT("Tick6")));
+			AITEST_TRUE("Tick should tick Tree2StateRootTask1", Exec.Expect("Tree2StateRootTask1", TEXT("Tick6")));
+			//@todo Binding on the state are not updated on tick. Is this a bug? See Tree2StateRootParametersInt
+			//AITEST_TRUE("Tick should tick Tree2StateRootTask2", Exec.Expect("Tree2StateRootTask2", TEXT("Tick6")));
+			AITEST_TRUE("Tick should tick Tree2StateRootTask3", Exec.Expect("Tree2StateRootTask3", TEXT("Tick6")));
+			AITEST_TRUE("Tick should tick Tree2State1Task1", Exec.Expect("Tree2State1Task1", TEXT("Tick6")));
+			//@todo Binding on the state are not updated on tick. Is this a bug? See Tree2StateRootParametersInt
+			//AITEST_TRUE("Tick should tick Tree2State1Task2", Exec.Expect("Tree2State1Task2", TEXT("Tick6")));
+			AITEST_TRUE("Tick should tick Tree2State1Task3", Exec.Expect("Tree2State1Task3", TEXT("Tick6")));
+			//@todo Binding on the state are not updated on tick. Is this a bug? See Tree2State1ParametersInt
+			//AITEST_TRUE("Tick should tick Tree2State1Task4", Exec.Expect("Tree2State1Task4", TEXT("Tick6")));
+
+			AITEST_TRUE("Tick should enter Tree1StateSub1Task1", Exec.Expect("Tree1StateSub1Task1", TEXT("EnterState6")));
+			AITEST_TRUE("Tick should enter Tree1State3Task1", Exec.Expect("Tree1State3Task1", TEXT("EnterState6")));
+			AITEST_TRUE("Tick should enter Tree1State3Task2", Exec.Expect("Tree1State3Task2", TEXT("EnterState6")));
+			AITEST_TRUE("Tick should enter Tree1State3Task3", Exec.Expect("Tree1State3Task3", TEXT("EnterState6")));
+			AITEST_TRUE("Tick should enter Tree1State3Task4", Exec.Expect("Tree1State3Task4", TEXT("EnterState6")));
+		}
+		{
+			FTestStateTreeExecutionContext Exec(StateTree1, StateTree1, InstanceData);
+			Exec.Stop();
+		}
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_Linked_GlobalParameter, "System.StateTree.LinkedAsset.GlobalParameter");
 
 } // namespace UE::StateTree::Tests
 
