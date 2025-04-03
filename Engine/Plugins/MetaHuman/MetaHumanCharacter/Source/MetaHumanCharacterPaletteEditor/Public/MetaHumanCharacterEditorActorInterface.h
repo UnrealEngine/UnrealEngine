@@ -100,7 +100,19 @@ public:
 	 */
 	virtual void OnFaceMeshUpdated() = 0;
 
-	/** 
+	/**
+	 * Enable animation.
+	 * This could be assigning an anim graph or a sequence onto the body and/or face.
+	 */
+	virtual void ReinitAnimation() = 0;
+
+	/**
+	 * Disable animation.
+	 * Disconnects anim instances and reset the skeletal meshes to their reference pose.
+	 **/
+	virtual void ResetAnimation() = 0;
+
+	/**
 	 * Will be called when the Body mesh is updated.
 	 * 
 	 * Implementers will need to call MarkRenderStateDirty and UpdateBounds on the component to 

@@ -662,6 +662,18 @@ public:
 	 * This will enable running the face and body rig and correctives.
 	 */
 	void DisableSkeletalPostProcessing(TNotNull<const UMetaHumanCharacter*> InCharacter);
+
+	/**
+	 * Enable animation.
+	 * This will connect the preview character to the invisible driving actor.
+	 */
+	void EnableAnimation(TNotNull<const UMetaHumanCharacter*> InCharacter);
+
+	/**
+	 * Disable animation.
+	 * This will disconnect the preview character from the invisible driving actor.
+	 */
+	void DisableAnimation(TNotNull<const UMetaHumanCharacter*> InCharacter);
 	
 	/**
 	 * Commits the Face DNA into the Character asset in order to be serialized when the asset is saved.

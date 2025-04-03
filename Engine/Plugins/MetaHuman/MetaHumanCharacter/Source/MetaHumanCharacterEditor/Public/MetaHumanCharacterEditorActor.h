@@ -47,6 +47,8 @@ public:
 	virtual void SetDrivingSkeletalMesh(USkeletalMeshComponent* DrivingSkelMeshComponent) override;
 	virtual void UpdateFaceComponentMesh(USkeletalMesh* InFaceMesh) override;
 	virtual void UpdateBodyComponentMesh(USkeletalMesh* InBodyMesh) override;
+	virtual void ReinitAnimation() override;
+	virtual void ResetAnimation() override;
 	// End IMetaHumanCharacterEditorActorInterface
 
 protected:
@@ -69,8 +71,6 @@ protected:
 	// IK retargeter used by the retarget component.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Retargeting")
 	TObjectPtr<class UIKRetargeter> IKRetargeter;
-
-	class UMetaHumanCharacterAnimInstance* GetAnimationInstance() const;
 
 private:
 	/**

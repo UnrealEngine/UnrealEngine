@@ -95,6 +95,7 @@ void UMetaHumanCharacterEditorMeshEditingTool::Setup()
 
 	if (UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get())
 	{
+		MetaHumanCharacterSubsystem->DisableAnimation(MetaHumanCharacter);
 		MetaHumanCharacterSubsystem->DisableSkeletalPostProcessing(MetaHumanCharacter);
 	}
 }
@@ -162,6 +163,7 @@ void UMetaHumanCharacterEditorMeshEditingTool::Shutdown(EToolShutdownType InShut
 	if (UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get())
 	{
 		MetaHumanCharacterSubsystem->EnableSkeletalPostProcessing(MetaHumanCharacter);
+		MetaHumanCharacterSubsystem->EnableAnimation(MetaHumanCharacter);
 	}
 
 	MeshStateChangeTransactor->CommitShutdownState(GetToolManager(), MetaHumanCharacter, InShutdownType, GetCommandChangeDescription());

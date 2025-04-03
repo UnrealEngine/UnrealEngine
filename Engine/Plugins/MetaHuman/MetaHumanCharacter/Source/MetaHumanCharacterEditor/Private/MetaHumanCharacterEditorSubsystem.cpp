@@ -1149,6 +1149,26 @@ void UMetaHumanCharacterEditorSubsystem::DisableSkeletalPostProcessing(TNotNull<
 	}
 }
 
+void UMetaHumanCharacterEditorSubsystem::EnableAnimation(TNotNull<const UMetaHumanCharacter*> InCharacter)
+{
+	TSharedRef<FMetaHumanCharacterEditorData> CharacterEditorData = CharacterDataMap[InCharacter];
+	ForEachCharacterActor(CharacterEditorData,
+		[CharacterEditorData](TScriptInterface<IMetaHumanCharacterEditorActorInterface> Actor)
+		{
+			Actor->ReinitAnimation();
+		});
+}
+
+void UMetaHumanCharacterEditorSubsystem::DisableAnimation(TNotNull<const UMetaHumanCharacter*> InCharacter)
+{
+	TSharedRef<FMetaHumanCharacterEditorData> CharacterEditorData = CharacterDataMap[InCharacter];
+	ForEachCharacterActor(CharacterEditorData,
+		[CharacterEditorData](TScriptInterface<IMetaHumanCharacterEditorActorInterface> Actor)
+		{
+			Actor->ResetAnimation();
+		});
+}
+
 void UMetaHumanCharacterEditorSubsystem::ImportFaceDNA(TNotNull<const UMetaHumanCharacter*> InCharacter, TSharedPtr<IDNAReader> InFaceDNAReader)
 {
 	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];

@@ -38,9 +38,30 @@ AMetaHumanCharacterEditorActor::AMetaHumanCharacterEditorActor()
 	}
 
 	RetargetComponent = CreateDefaultSubobject<URetargetComponent>(TEXT("Retarget"));
-	RetargetComponent->SetForceOtherMeshesToFollowControlledMesh(false);
-	RetargetComponent->SetRetargetAsset(IKRetargeter.Get());
-	RetargetComponent->SetControlledMesh(BodyComponent);
+	ReinitAnimation();
+}
+
+void AMetaHumanCharacterEditorActor::ReinitAnimation()
+{
+	if (RetargetComponent)
+	{
+		RetargetComponent->SetForceOtherMeshesToFollowControlledMesh(false);
+		RetargetComponent->SetRetargetAsset(IKRetargeter.Get());
+		RetargetComponent->SetControlledMesh(BodyComponent);
+	}
+}
+
+void AMetaHumanCharacterEditorActor::ResetAnimation()
+{
+	if (FaceComponent)
+	{
+		FaceComponent->SetAnimInstanceClass(nullptr);
+	}
+
+	if (BodyComponent)
+	{
+		BodyComponent->SetAnimInstanceClass(nullptr);
+	}
 }
 
 void AMetaHumanCharacterEditorActor::InitializeMetaHumanCharacterEditorActor(
@@ -103,7 +124,6 @@ void AMetaHumanCharacterEditorActor::ReinitRetargeting()
 
 void AMetaHumanCharacterEditorActor::OnFaceMeshUpdated()
 {
-
 	FaceComponent->MarkRenderStateDirty();
 	FaceComponent->UpdateBounds();
 	ReinitRetargeting();
