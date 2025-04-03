@@ -2,6 +2,7 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 #include "VerseVM/VVMThreadLocalContextHolder.h"
+#include "CoreGlobals.h"
 #include "VerseVM/VVMContextImpl.h"
 
 namespace Verse
@@ -9,7 +10,7 @@ namespace Verse
 
 FThreadLocalContextHolder::~FThreadLocalContextHolder()
 {
-	if (Context)
+	if (Context && !GIsCriticalError)
 	{
 		Context->FreeContextDueToThreadDeath();
 	}
