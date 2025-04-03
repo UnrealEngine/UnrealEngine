@@ -20,49 +20,10 @@ class UTickableConstraint;
 struct FConvexVolume;
 struct FRigControlModifiedContext;
 struct FRigControlElement;
+struct FControlRigInteractionTransformContext;
 
 namespace UE::ControlRigEditMode
 {
-
-enum class ETransformSpace
-{
-	World,
-	Local,
-	Parent,
-	Explicit
-};
-
-/**
- * FTransformContext provides a way of passing the various transform parameters to functions that need to know what the transform context is.
- * Extend it if necessary, particularly to avoid overloading some functions signatures.
- */
-
-struct FTransformContext
-{
-	FTransformContext() = default;
-	
-	FTransformContext(const UE::Widget::EWidgetMode& InWidgetMode)
-		: bTranslation(InWidgetMode == UE::Widget::WM_Translate || InWidgetMode == UE::Widget::WM_TranslateRotateZ)
-		, bRotation(InWidgetMode == UE::Widget::WM_Rotate || InWidgetMode == UE::Widget::WM_TranslateRotateZ)
-		, bScale(InWidgetMode == UE::Widget::WM_Scale)
-	{}
-	
-	bool CanTransform() const
-	{
-		return bTranslation || bRotation || bScale;
-	}
-
-	bool bTranslation = false;
-	FVector Drag = FVector::ZeroVector;
-
-	bool bRotation = false;
-	FRotator Rot = FRotator::ZeroRotator;
-
-	bool bScale = false;
-	FVector Scale = FVector::OneVector;
-
-	ETransformSpace Space = ETransformSpace::World;
-};
 
 /**
  * FInteractionDependencyCache provides a minimal "dependency graph" between the selected controls during interaction.
@@ -121,7 +82,7 @@ struct FInteractionDependencyCache
 	
 struct FExplicitRotationInteraction
 {
-	FExplicitRotationInteraction(const FTransformContext& InContext,
+	FExplicitRotationInteraction(const FControlRigInteractionTransformContext& InContext,
 		UControlRig* InControlRig,
 		URigHierarchy* InHierarchy,
 		FRigControlElement* InControlElement,
@@ -133,7 +94,7 @@ struct FExplicitRotationInteraction
 		const TArray< TWeakObjectPtr<UTickableConstraint> >& InConstraints = TArray< TWeakObjectPtr<UTickableConstraint> >()) const;
 
 private:
-	const FTransformContext& TransformContext;
+	const FControlRigInteractionTransformContext& TransformContext;
 	UControlRig* ControlRig = nullptr;
 	URigHierarchy* Hierarchy = nullptr;
 	FRigControlElement* ControlElement = nullptr;

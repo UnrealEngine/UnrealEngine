@@ -16,7 +16,7 @@
 namespace UE::ControlRigEditMode
 {
 
-FExplicitRotationInteraction::FExplicitRotationInteraction(const FTransformContext& InContext,
+FExplicitRotationInteraction::FExplicitRotationInteraction(const FControlRigInteractionTransformContext& InContext,
 	UControlRig* InControlRig,
 	URigHierarchy* InHierarchy,
 	FRigControlElement* InControlElement,
@@ -30,7 +30,7 @@ FExplicitRotationInteraction::FExplicitRotationInteraction(const FTransformConte
 	
 bool FExplicitRotationInteraction::IsValid() const
 {
-	const bool bIsExplicitRotation = TransformContext.bRotation && TransformContext.Space == ETransformSpace::Explicit && !TransformContext.Rot.IsZero();
+	const bool bIsExplicitRotation = TransformContext.bRotation && TransformContext.Space == EControlRigInteractionTransformSpace::Explicit && !TransformContext.Rot.IsZero();
 	if (!bIsExplicitRotation)
 	{
 		return false;

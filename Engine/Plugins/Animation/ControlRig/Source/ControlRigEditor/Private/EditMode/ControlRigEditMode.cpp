@@ -1213,7 +1213,8 @@ bool FControlRigEditMode::HandleBeginTransform(const FEditorViewportClient* InVi
 				if (AreRigElementSelectedAndMovable(ControlRig))
 				{
 					//todo need to add multiple
-					FControlRigInteractionScope* InteractionScope = new FControlRigInteractionScope(ControlRig);
+					TArray<FRigElementKey> SelectedRigElements = GetSelectedRigElements(ControlRig);
+					FControlRigInteractionScope* InteractionScope = new FControlRigInteractionScope(ControlRig, SelectedRigElements, (EControlRigInteractionType)InteractionType);
 					InteractionScopes.Add(ControlRig,InteractionScope);
 					ControlRig->bInteractionJustBegan = true;
 				}
@@ -1227,7 +1228,8 @@ bool FControlRigEditMode::HandleBeginTransform(const FEditorViewportClient* InVi
 	else if(UControlRigEditorSettings::Get()->bEnableUndoForPoseInteraction)
 	{
 		UControlRig* ControlRig = RuntimeControlRigs[0].Get();
-		FControlRigInteractionScope* InteractionScope = new FControlRigInteractionScope(ControlRig);
+		TArray<FRigElementKey> SelectedRigElements = GetSelectedRigElements(ControlRig);
+		FControlRigInteractionScope* InteractionScope = new FControlRigInteractionScope(ControlRig, SelectedRigElements, (EControlRigInteractionType)InteractionType);
 		InteractionScopes.Add(ControlRig,InteractionScope);
 	}
 	else
@@ -1244,7 +1246,7 @@ bool FControlRigEditMode::HandleEndTransform(FEditorViewportClient* InViewportCl
 		return false;
 	}
 
-	const FTransformContext TransformContext(InViewportClient->GetWidgetMode());
+	const FControlRigInteractionTransformContext TransformContext(InViewportClient->GetWidgetMode());
 	const bool bWasInteracting = bManipulatorMadeChange && InteractionType != (uint8)EControlRigInteractionType::None;
 	
 	InteractionType = (uint8)EControlRigInteractionType::None;
@@ -1479,7 +1481,8 @@ bool FControlRigEditMode::HandleClick(FEditorViewportClient* InViewportClient, H
 
 					if (bInteractionScopePresent)
 					{
-						*InteractionScope = new FControlRigInteractionScope(ShapeActor->ControlRig.Get());
+						TArray<FRigElementKey> SelectedRigElements = GetSelectedRigElements(ShapeActor->ControlRig.Get());
+						*InteractionScope = new FControlRigInteractionScope(ShapeActor->ControlRig.Get(), SelectedRigElements, (EControlRigInteractionType) InteractionType);
 						InteractionScopes.Add(ShapeActor->ControlRig.Get(), *InteractionScope);
 
 					}
@@ -1984,9 +1987,9 @@ bool FControlRigEditMode::InputDelta(FEditorViewportClient* InViewportClient, FV
 
 	const UE::Widget::EWidgetMode WidgetMode = InViewportClient->GetWidgetMode();
 	const EAxisList::Type CurrentAxis = InViewportClient->GetCurrentWidgetAxis();
-	const ETransformSpace TransformSpace = GetTransformSpace();
+	const EControlRigInteractionTransformSpace TransformSpace = GetTransformSpace();
 	
-	FTransformContext TransformContext;
+	FControlRigInteractionTransformContext TransformContext;
 	TransformContext.bTranslation = !InDrag.IsZero() && (WidgetMode == UE::Widget::WM_Translate || WidgetMode == UE::Widget::WM_TranslateRotateZ);
 	TransformContext.Drag = InDrag;
 	TransformContext.bRotation = !InRot.IsZero() && (WidgetMode == UE::Widget::WM_Rotate || WidgetMode == UE::Widget::WM_TranslateRotateZ);
@@ -2001,12 +2004,12 @@ bool FControlRigEditMode::InputDelta(FEditorViewportClient* InViewportClient, FV
 		{
 			switch (TransformSpace)
 			{
-			case ETransformSpace::World:
+			case EControlRigInteractionTransformSpace::World:
 				return false;
-			case ETransformSpace::Local:
-			case ETransformSpace::Parent:
+			case EControlRigInteractionTransformSpace::Local:
+			case EControlRigInteractionTransformSpace::Parent:
 				return true;
-			case ETransformSpace::Explicit:
+			case EControlRigInteractionTransformSpace::Explicit:
 				return TransformContext.bTranslation;
 			default:
 				break;
@@ -2072,6 +2075,9 @@ bool FControlRigEditMode::InputDelta(FEditorViewportClient* InViewportClient, FV
 							{
 								GEditor->BeginTransaction(LOCTEXT("MoveControlTransaction", "Move Control"));
 							}
+
+							// The interaction update event must be broadcasted before setting any control value or executing the rig
+							ControlRig->OnGizmoInteractionUpdated().Broadcast(ControlRig, ControlRig->ElementsBeingInteracted, TransformContext);
 
 							// cache interaction dependencies + evaluate the rig at least once before manipulating anything
 							if (ControlRig->ElementsBeingInteracted.IsEmpty() && InteractionScopes.Contains(ControlRig))
@@ -2540,27 +2546,27 @@ bool FControlRigEditMode::ComputePivotFromEditedShape(UControlRig* InControlRig,
 	return true;
 }
 
-ETransformSpace FControlRigEditMode::GetTransformSpace() const
+EControlRigInteractionTransformSpace FControlRigEditMode::GetTransformSpace() const
 {
 	switch (GetCoordSystemSpace())
 	{
 		case COORD_World:
-			return ETransformSpace::World;
+			return EControlRigInteractionTransformSpace::World;
 		case COORD_Local:
-			return ETransformSpace::Local;
+			return EControlRigInteractionTransformSpace::Local;
 		case COORD_Parent:
-			return ETransformSpace::Parent;
+			return EControlRigInteractionTransformSpace::Parent;
 		case COORD_Explicit:
-			return ETransformSpace::Explicit;
+			return EControlRigInteractionTransformSpace::Explicit;
 		default:
 			break;
 	}
-	return ETransformSpace::Local;	
+	return EControlRigInteractionTransformSpace::Local;	
 };
 
 FTransform FControlRigEditMode::GetPivotOrientation(
 	const FRigElementKey& InControlKey, const UControlRig* InControlRig, URigHierarchy* InHierarchy,
-	const ETransformSpace InSpace, const FTransform& InComponentTransform) const
+	const EControlRigInteractionTransformSpace InSpace, const FTransform& InComponentTransform) const
 {
 	FRigControlElement* Control = InHierarchy->Find<FRigControlElement>(InControlKey);
 	if (!Control)
@@ -2570,10 +2576,10 @@ FTransform FControlRigEditMode::GetPivotOrientation(
 		
 	switch (InSpace)
 	{
-	case ETransformSpace::World:
-	case ETransformSpace::Local:
+	case EControlRigInteractionTransformSpace::World:
+	case EControlRigInteractionTransformSpace::Local:
 		return InHierarchy->GetTransform(Control, ERigTransformType::CurrentGlobal);
-	case ETransformSpace::Parent:
+	case EControlRigInteractionTransformSpace::Parent:
 		{	
 			if (TOptional<FTransform> ConstraintSpace = GetConstraintParentTransform(InControlRig, InControlKey.Name))
 			{
@@ -2583,7 +2589,7 @@ FTransform FControlRigEditMode::GetPivotOrientation(
 			const int32 NumParents = InHierarchy->GetNumberOfParents(Control);
 			return NumParents > 0 ? InHierarchy->GetParentTransform(Control, ERigTransformType::CurrentGlobal) : InHierarchy->GetTransform(Control, ERigTransformType::CurrentGlobal);
 		}
-	case ETransformSpace::Explicit:
+	case EControlRigInteractionTransformSpace::Explicit:
 		{
 			FRotationContext& RotationContext = GetRotationContext();
 					
@@ -2625,7 +2631,7 @@ FTransform FControlRigEditMode::GetPivotOrientation(
 	return FTransform::Identity;
 }
 
-bool FControlRigEditMode::ComputePivotFromShapeActors(UControlRig* InControlRig, const bool bEachLocalSpace, const ETransformSpace InSpace, FTransform& OutTransform) const
+bool FControlRigEditMode::ComputePivotFromShapeActors(UControlRig* InControlRig, const bool bEachLocalSpace, const EControlRigInteractionTransformSpace InSpace, FTransform& OutTransform) const
 {
 	if (!ensure(!bIsChangingControlShapeTransform))
 	{
@@ -4092,7 +4098,7 @@ void FControlRigEditMode::UpdateSequencerStatus()
     	{
     		if (FEditorModeTools* ModeTools = GetModeManager())
     		{
-    			const FTransformContext TransformContext(ModeTools->GetWidgetMode());
+    			const FControlRigInteractionTransformContext TransformContext(ModeTools->GetWidgetMode());
     			for (const auto& [ControlRig, InteractionScope] : InteractionScopes)
     			{
     				if (InteractionScope)
@@ -5143,7 +5149,7 @@ void FControlRigEditMode::SetControlShapeTransform(
 	const FTransform& InToWorldTransform,
 	const FRigControlModifiedContext& InContext,
 	const bool bPrintPython,
-	const FTransformContext& InTransformContext,
+	const FControlRigInteractionTransformContext& InTransformContext,
 	const bool bFixEulerFlips) const
 {
 	UControlRig* ControlRig = InShapeActor->ControlRig.Get();
@@ -5261,7 +5267,7 @@ FTransform FControlRigEditMode::GetControlShapeTransform(const AControlRigShapeA
 }
 
 bool FControlRigEditMode::MoveControlShapeLocally( AControlRigShapeActor* ShapeActor,
-	const FTransformContext& InTransformContext, const FTransform& ToWorldTransform,
+	const FControlRigInteractionTransformContext& InTransformContext, const FTransform& ToWorldTransform,
 	const FTransform& InLocal)
 {
 	if (!ensure(InTransformContext.CanTransform()))
@@ -5292,13 +5298,13 @@ bool FControlRigEditMode::MoveControlShapeLocally( AControlRigShapeActor* ShapeA
 		{
 			switch(InTransformContext.Space)
 			{
-			case ETransformSpace::World:
-			case ETransformSpace::Explicit:
+			case EControlRigInteractionTransformSpace::World:
+			case EControlRigInteractionTransformSpace::Explicit:
 				ensure(false);
 				break;
-			case ETransformSpace::Local:
+			case EControlRigInteractionTransformSpace::Local:
 				break;
-			case ETransformSpace::Parent:
+			case EControlRigInteractionTransformSpace::Parent:
 				{
 					const int32 NumParents = Hierarchy->GetNumberOfParents(Control);
 					const FTransform Global = Hierarchy->GetTransform(Control, ERigTransformType::CurrentGlobal);
@@ -5330,10 +5336,10 @@ bool FControlRigEditMode::MoveControlShapeLocally( AControlRigShapeActor* ShapeA
 		{
 			switch(InTransformContext.Space)
 			{
-			case ETransformSpace::World:
+			case EControlRigInteractionTransformSpace::World:
 				ensure(false);
 				break;
-			case ETransformSpace::Local:
+			case EControlRigInteractionTransformSpace::Local:
 			{
 				// in local mode, the incoming delta is expressed in the global space so it has to be switched back to the offset space
 				const FTransform Global = Hierarchy->GetTransform(Control, ERigTransformType::CurrentGlobal);
@@ -5342,7 +5348,7 @@ bool FControlRigEditMode::MoveControlShapeLocally( AControlRigShapeActor* ShapeA
 				Delta = Offset.InverseTransformVector(GlobalDelta);
 				break;
 			}
-			case ETransformSpace::Parent:
+			case EControlRigInteractionTransformSpace::Parent:
 			{
 				// in parent mode, the incoming delta is expressed in the parent space so it has to be switched back to the offset space
 				FTransform Parent = FTransform::Identity;  
@@ -5362,7 +5368,7 @@ bool FControlRigEditMode::MoveControlShapeLocally( AControlRigShapeActor* ShapeA
 				Delta = Offset.InverseTransformVector(GlobalDelta);
 				break;
 			}
-			case ETransformSpace::Explicit:
+			case EControlRigInteractionTransformSpace::Explicit:
 			{
 				// nothing to do as it has already been computed in the right space
 				break;
@@ -5412,7 +5418,7 @@ bool FControlRigEditMode::MoveControlShapeLocally( AControlRigShapeActor* ShapeA
 }
 
 void FControlRigEditMode::MoveControlShape( AControlRigShapeActor* ShapeActor,
-	const FTransformContext& InTransformContext, const FTransform& ToWorldTransform,
+	const FControlRigInteractionTransformContext& InTransformContext, const FTransform& ToWorldTransform,
 	const bool bUseLocal, const bool bCalcLocal, FTransform* InOutLocal,
 	TArray<TFunction<void()>>& OutTasks)
 {
@@ -5545,13 +5551,13 @@ void FControlRigEditMode::MoveControlShape( AControlRigShapeActor* ShapeActor,
 
 			switch (InTransformContext.Space)
 			{
-			case ETransformSpace::World:
+			case EControlRigInteractionTransformSpace::World:
 				ensure(false);
 				break;
-			case ETransformSpace::Local:
+			case EControlRigInteractionTransformSpace::Local:
 				TransformSpace = GlobalTransform;
 				break;
-			case ETransformSpace::Parent:
+			case EControlRigInteractionTransformSpace::Parent:
 				{
 					if (TOptional<FTransform> ConstraintSpace = GetConstraintParentTransform(ControlRig, ShapeActor->ControlName))
 					{
@@ -5571,7 +5577,7 @@ void FControlRigEditMode::MoveControlShape( AControlRigShapeActor* ShapeActor,
 					}
 				}
 				break;
-			case ETransformSpace::Explicit:
+			case EControlRigInteractionTransformSpace::Explicit:
 				if (ensure(InTransformContext.bTranslation))
 				{
 					if (TOptional<FTransform> ConstraintSpace = GetConstraintParentTransform(ControlRig, ShapeActor->ControlName))
@@ -5635,15 +5641,15 @@ void FControlRigEditMode::MoveControlShape( AControlRigShapeActor* ShapeActor,
 				
 				switch (InTransformContext.Space)
 				{
-					case ETransformSpace::World:
+					case EControlRigInteractionTransformSpace::World:
 						break;
-					case ETransformSpace::Local:
+					case EControlRigInteractionTransformSpace::Local:
 						if (InTransformContext.bTranslation)
 						{
 							InOutLocal->SetLocation(TransformSpace.InverseTransformVector(InTransformContext.Drag));
 						}
 						break;
-					case ETransformSpace::Parent:
+					case EControlRigInteractionTransformSpace::Parent:
 						if (InTransformContext.bTranslation)
 						{
 							InOutLocal->SetLocation(TransformSpace.InverseTransformVector(InTransformContext.Drag));
@@ -5655,7 +5661,7 @@ void FControlRigEditMode::MoveControlShape( AControlRigShapeActor* ShapeActor,
 							InOutLocal->SetRotation(TransformSpace.InverseTransformRotation(SpaceRotation));
 						}
 						break;
-					case ETransformSpace::Explicit:
+					case EControlRigInteractionTransformSpace::Explicit:
 						if (InTransformContext.bTranslation)
 						{
 							InOutLocal->SetLocation(TransformSpace.InverseTransformVector(InTransformContext.Drag));
@@ -5678,7 +5684,7 @@ void FControlRigEditMode::MoveControlShape( AControlRigShapeActor* ShapeActor,
 	}
 }
 
-void FControlRigEditMode::ChangeControlShapeTransform(AControlRigShapeActor* InShapeActor, const FTransformContext& InContext, const FTransform& ToWorldTransform)
+void FControlRigEditMode::ChangeControlShapeTransform(AControlRigShapeActor* InShapeActor, const FControlRigInteractionTransformContext& InContext, const FTransform& ToWorldTransform)
 {
 	if (!InContext.CanTransform())
 	{

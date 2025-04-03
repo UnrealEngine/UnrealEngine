@@ -132,7 +132,7 @@ void FControlRigKeyframer::Store(const uint32 InControlHash, FControlKeyframeDat
 	}
 }
 	
-void FControlRigKeyframer::Apply(const FControlRigInteractionScope& InInteractionScope, const FTransformContext& InTransformContext)
+void FControlRigKeyframer::Apply(const FControlRigInteractionScope& InInteractionScope, const FControlRigInteractionTransformContext& InTransformContext)
 {
 	if (!IsEnabled())
 	{

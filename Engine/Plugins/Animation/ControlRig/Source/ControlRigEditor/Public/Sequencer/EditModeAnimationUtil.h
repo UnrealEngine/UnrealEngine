@@ -14,11 +14,7 @@ class UAnimationAuthoringSettings;
 class UControlRig;
 
 struct FRigControlElement;
-
-namespace UE::ControlRigEditMode
-{
-	struct FTransformContext;
-}
+struct FControlRigInteractionTransformContext;
 
 namespace UE::AnimationEditMode
 {
@@ -103,7 +99,7 @@ struct FControlRigKeyframer
 	void Store(const uint32 InControlHash, FControlKeyframeData&& InData);
 
 	// Does the actual work off adding keyframes to the controls currently interacting.
-	void Apply(const FControlRigInteractionScope& InInteractionScope, const ControlRigEditMode::FTransformContext& InTransformContext);
+	void Apply(const FControlRigInteractionScope& InInteractionScope, const FControlRigInteractionTransformContext& InTransformContext);
 
 	// Updates whatever needs to once the keyframes have been added (updating constraints is one of them).
 	void Finalize(UWorld* InWorld);
