@@ -211,22 +211,7 @@ public:
 		int32 NumChannels = Spline.AttributeChannels.Num();
 		Ar << NumChannels;
         
-		if (Ar.IsSaving())
-		{
-			for (auto& Pair : Spline.AttributeChannels)
-			{
-				// Save channel name and data
-				Ar << Pair.Key;
-				
-				// Save type name explicitly - critical for correct deserialization
-				FName ChannelTypeName = Pair.Value->GetTypeName();
-				Ar << ChannelTypeName;
-            
-				// Now serialize the channel data
-				Pair.Value->Serialize(Ar);
-			}
-		}
-		else
+		if (Ar.IsLoading())
 		{
 			Spline.AttributeChannels.Empty();
             
@@ -263,10 +248,25 @@ public:
 				}
 			}
 			// After loading all channels, update their parent evaluator references
-            for (auto& Pair : Spline.AttributeChannels)
-            {
-                Pair.Value->UpdateEvaluatorParent(&Spline.GetEvaluator());
-            }
+			for (auto& Pair : Spline.AttributeChannels)
+			{
+				Pair.Value->UpdateEvaluatorParent(&Spline.GetEvaluator());
+			}
+		}
+		else
+		{
+			for (auto& Pair : Spline.AttributeChannels)
+			{
+				// Save channel name and data
+				Ar << Pair.Key;
+				
+				// Save type name explicitly - critical for correct deserialization
+				FName ChannelTypeName = Pair.Value->GetTypeName();
+				Ar << ChannelTypeName;
+            
+				// Now serialize the channel data
+				Pair.Value->Serialize(Ar);
+			}
 		}
 		        
 		return Ar;
