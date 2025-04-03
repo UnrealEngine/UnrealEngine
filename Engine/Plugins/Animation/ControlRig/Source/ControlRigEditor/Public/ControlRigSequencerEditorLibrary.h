@@ -25,6 +25,7 @@ class UTickableConstraint;
 class UTickableTransformConstraint;
 class UTransformableHandle;
 struct FBakingAnimationKeySettings;
+struct FMergeAnimLayerSettings;
 class UControlRig;
 class UAnimLayer;
 
@@ -1175,13 +1176,20 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig | Animation Layers")
 	static int32 AddAnimLayerFromSelection();
 
+
+	UE_DEPRECATED(5.6, "Use MergeAnimLayersWithSettings that takes FMergeAnimLayerSettings")
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig | AnimationLayers", meta = (DeprecatedFunction, DeprecationMessage = "Use MergeAnimLayersWithSettings that takes FMergeAnimLayerSettings"))
+	static bool MergeAnimLayers(const TArray<int32>& Indices);
+
 	/**
 	* Merge specified anim layers into one layer. Will merge onto the anim layer with the lowest index
 	* @param Indices The indices to merge
+	* @param MergeAnimLayerSettings Settings with per frame or key options and key reduction
 	* @return Returns true if successful, false otherwise
 	*/
+
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig | Animation Layers")
-	static bool MergeAnimLayers(const TArray<int32>& Indices);
+	static bool MergeAnimLayersWithSettings(const TArray<int32>& Indices, const FMergeAnimLayerSettings& MergeAnimLayerSettings);
 
 	/**
 	* Get the animation layer objects

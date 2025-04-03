@@ -120,7 +120,6 @@ enum class FChannelMergeAlgorithm : uint8
 class MOVIESCENETOOLS_API MovieSceneToolHelpers
 {
 public:
-
 	/**
 	 * Trim section at the given time
 	 *
@@ -769,6 +768,87 @@ public:
 		return Values;
 	}
 
+
+	/*
+	* Merge the value based upon the specified merge algorithm using cached parameters
+	* For the algorithm to be relaible it should be done per section blending type.
+	* @param InOutValue  Current Value you want to merge with the other sections.
+	* @param Channels  Set of channels of this type that we will merge together onto the first specified one.
+	* @param Frame  Current Frame to merge
+	* @param SectionChannelIndex  The index of the channel of this type in the sections.
+	* @param Sections Set of corresponding sections for each channel specified.
+	* @param AbsoluteSections Set of absoluate sections for each channel specified.
+	* @param OtherSections Set of non-absolute sections for each channel specified.
+	* @param OverrideChanneIndex ChannelIndex for an override merge.
+	* @param MergeAlgorithm The algorithm to use to blend the channels together.
+	* @return Returns true if successful.
+	*/
+	template<typename ChannelType, typename CurveValueType>
+	static bool MergeValue(CurveValueType& InOutValue, TArray<ChannelType*>& Channels, const FFrameNumber& Frame, int32 SectionChannelIndex, const  TArray<UMovieSceneSection*>& Sections, 
+		const TArray<UMovieSceneSection*>& AbsoluteSections, const TArray<UMovieSceneSection*>& OtherSections, int32 OverrideChannelIndex, FChannelMergeAlgorithm MergeAlgorithm)
+	{
+		const FFrameTime FrameTime(Frame);
+		if (MergeAlgorithm == FChannelMergeAlgorithm::Average)
+		{
+			double DNumChannels = 0.0;
+			for (int32 WeightIndex = 0; WeightIndex < Sections.Num(); ++WeightIndex)
+			{
+				if (Sections[WeightIndex]->GetRange().Contains(Frame))
+				{
+					float Weight = Sections[WeightIndex]->GetTotalWeightValue(FrameTime);
+					CurveValueType WeightedValue = 0.0;
+					ChannelType* EachChannel = Channels[WeightIndex];
+					EachChannel->Evaluate(FrameTime, WeightedValue);
+					WeightedValue *= ((double)Weight);
+					InOutValue += WeightedValue;
+					DNumChannels += 1.0;
+				}
+			}
+			if (DNumChannels > 0.0) //should always happen since base(0) at least be here
+			{
+				InOutValue /= DNumChannels;
+			}
+		}
+		else if (MergeAlgorithm == FChannelMergeAlgorithm::Add)
+		{
+			for (int32 WeightIndex = 0; WeightIndex < Sections.Num(); ++WeightIndex)
+			{
+				if (Sections[WeightIndex]->GetRange().Contains(Frame))
+				{
+					float Weight = Sections[WeightIndex]->GetTotalWeightValue(FrameTime);
+					if (Sections[WeightIndex]->GetBlendType().IsValid() == false ||
+						Sections[WeightIndex]->GetBlendType().Get() != EMovieSceneBlendType::Additive)
+					{
+						Weight = 1.0;
+					}
+					CurveValueType WeightedValue = 0.0;
+					ChannelType* EachChannel = Channels[WeightIndex];
+					EachChannel->Evaluate(FrameTime, WeightedValue);
+					WeightedValue *= Weight;
+					InOutValue += WeightedValue;
+				}
+			}
+		}
+		else if (MergeAlgorithm == FChannelMergeAlgorithm::Override)
+		{
+			//when doing an override merge we need to just get the full value since the new layer will also be
+			//an override layer
+			if (Sections[1]->GetRange().Contains(Frame))
+			{
+				TArray<CurveValueType> ChannelValues = MovieSceneToolHelpers::GetChannelValues<ChannelType,
+					CurveValueType>(OverrideChannelIndex, OverrideChannelIndex, OtherSections, AbsoluteSections, Frame);
+				if (ChannelValues.Num() == 1)
+				{
+					InOutValue = ChannelValues[0];
+				}
+			}
+		}
+		else
+		{
+			return false;
+		}
+		return true;
+	}
 	/*
 	* Merge the set of passed in channels from each section at the specified section channel index.
 	* For the algorithm to be relaible it should be done per section blending type.
@@ -777,10 +857,13 @@ public:
 	* @param Sections Set of corresponding sections for each channel specified.
 	* @param Range Range of time over which we will merge
 	* @param MergeAlgorithm The algorithm to use to blend the channels together
+	* @param TrackSections Sections in this track
+	* @param Increment Optional increment index, if specfied we bake over the range using the increment value, otherwise by default we just merge onto the existing keys
 	* @return Returns true if successful
-	*/	template<typename ChannelType>
+	*/	
+	template<typename ChannelType>
 	static bool MergeChannels(int32 SectionChannelIndex, TArray<ChannelType*>& Channels, const  TArray<UMovieSceneSection*>& Sections, const TRange<FFrameNumber>& Range,
-		FChannelMergeAlgorithm MergeAlgorithm)
+		FChannelMergeAlgorithm MergeAlgorithm, const TArray<UMovieSceneSection*>& TrackSections, const int32* Increment = nullptr)
 	{
 		if (Channels.Num() < 2 || Channels.Num() != Sections.Num())
 		{
@@ -801,108 +884,83 @@ public:
 		int32 OverrideChannelIndex = SectionChannelIndex;
 		int32 NumChannelsInSection = INDEX_NONE;
 		if (MergeAlgorithm == FChannelMergeAlgorithm::Override) //if we are overriding we need to get the absolute value at the frame!
-		{
-			if (UMovieSceneTrack* OwnerTrack = Sections[1]->GetTypedOuter<UMovieSceneTrack>())
-			{
-				TArray<UMovieSceneSection*> TrackSections = OwnerTrack->GetAllSections();
-				int32 SectionIndex = TrackSections.Find(Sections[1]);
-				if (SectionIndex != INDEX_NONE)
-				{
-					TrackSections.SetNum(SectionIndex + 1); //this wil make sure we include the current sections
-					MovieSceneToolHelpers::SplitSectionsByBlendType(EMovieSceneBlendType::Absolute,TrackSections, OtherSections, AbsoluteSections);
-					TArrayView<ChannelType*> OverrideChannels = Sections[1]->GetChannelProxy().GetChannels<ChannelType>();
-					NumChannelsInSection = OverrideChannels.Num();
-				}
-			}
+	{
+			MovieSceneToolHelpers::SplitSectionsByBlendType(EMovieSceneBlendType::Absolute,TrackSections, OtherSections, AbsoluteSections);
+			TArrayView<ChannelType*> OverrideChannels = Sections[1]->GetChannelProxy().GetChannels<ChannelType>();
+			NumChannelsInSection = OverrideChannels.Num();
 		}
-
 		//base channel we set values on
 		ChannelType* BaseChannel = Channels[0];
 		TMovieSceneChannelData<ChannelValueType> BaseChannelData = BaseChannel->GetData();
-		//iterate over each key
-		TArray<FFrameNumber> KeyTimes;
-		TArray<FKeyHandle> Handles;
-		//cached set that we set at the end
-		TArray<TPair< FFrameNumber, ChannelValueType>> KeysToSet;
-		for (int32 ChannelIndex = 0; ChannelIndex < Channels.Num(); ++ChannelIndex)
+		//similar but slightly different implementations based upon whether or not doing per key or by frame.
+		//for performance we do this outside of the loop
+		if (Increment != nullptr && *Increment > 0)
 		{
-			KeyTimes.Reset();
-			Handles.Reset();
-			ChannelType* Channel = Channels[ChannelIndex];
-			Channel->GetKeys(Range, &KeyTimes, &Handles);
-			for (int32 FrameIndex = 0; FrameIndex < KeyTimes.Num(); ++FrameIndex)
+			//iterate over each frame
+			if (UMovieScene* MovieScene = Sections[0]->GetTypedOuter<UMovieScene>())
 			{
-				const FFrameNumber& Frame = KeyTimes[FrameIndex];
-				if (Sections[0]->GetRange().Contains(Frame) == false)  //frame is outside base range so skip
+				TArray<FFrameNumber> Frames;
+				CalculateFramesBetween(MovieScene, Range.GetLowerBoundValue(), Range.GetUpperBoundValue(), *Increment, Frames);
+				TArray<TPair< FFrameNumber, CurveValueType>> ValuesToSet;
+				for (int32 ChannelIndex = 0; ChannelIndex < Channels.Num(); ++ChannelIndex)
 				{
-					continue;
-				}
-				const FFrameTime FrameTime(Frame);
-				int32 KeyIndex = Channel->GetData().GetIndex(Handles[FrameIndex]);
-				ChannelValueType Value = Channel->GetData().GetValues()[KeyIndex];
-				//got value with tangents and times, now we perform the operation
-				Value.Value = 0.0; //zero out the value we calculate it 
-				if (MergeAlgorithm == FChannelMergeAlgorithm::Average)
-				{
-					double DNumChannels = 0.0;
-					for (int32 WeightIndex = 0; WeightIndex < Sections.Num(); ++WeightIndex)
+					ChannelType* Channel = Channels[ChannelIndex];
+					for (const FFrameNumber& Frame : Frames)
 					{
-						if (Sections[WeightIndex]->GetRange().Contains(Frame))
+						if (Sections[0]->GetRange().Contains(Frame) == false)  //frame is outside base range so skip
 						{
-							float Weight = Sections[WeightIndex]->GetTotalWeightValue(FrameTime);
-							CurveValueType WeightedValue = 0.0;
-							ChannelType* EachChannel = Channels[WeightIndex];
-							EachChannel->Evaluate(FrameTime, WeightedValue);
-							WeightedValue *= ((double)Weight);
-							Value.Value += WeightedValue;
-							DNumChannels += 1.0;
+							continue;
 						}
-					}
-					if (DNumChannels > 0.0) //should always happen since base(0) at least be here
-					{
-						Value.Value /= DNumChannels;
+						CurveValueType Value = 0.0;
+						const FFrameTime FrameTime(Frame);
+						Channel->Evaluate(FrameTime, Value);
+
+						MergeValue(Value, Channels, Frame, SectionChannelIndex, Sections, AbsoluteSections,
+							OtherSections, OverrideChannelIndex, MergeAlgorithm);
+						ValuesToSet.Add(TPair<FFrameNumber, CurveValueType>(Frame, Value));
 					}
 				}
-				else if (MergeAlgorithm == FChannelMergeAlgorithm::Add)
+				for (TPair<FFrameNumber, CurveValueType>& ValueToSet : ValuesToSet)
 				{
-					for (int32 WeightIndex = 0; WeightIndex < Sections.Num(); ++WeightIndex)
-					{
-						if (Sections[WeightIndex]->GetRange().Contains(Frame))
-						{
-							float Weight = Sections[WeightIndex]->GetTotalWeightValue(FrameTime);
-							if (Sections[WeightIndex]->GetBlendType().IsValid() == false ||
-								Sections[WeightIndex]->GetBlendType().Get() != EMovieSceneBlendType::Additive)
-							{
-								Weight = 1.0;
-							}
-							CurveValueType WeightedValue = 0.0;
-							ChannelType* EachChannel = Channels[WeightIndex];
-							EachChannel->Evaluate(FrameTime, WeightedValue);
-							WeightedValue *= Weight;
-							Value.Value += WeightedValue;
-						}
-					}
+					MovieSceneToolHelpers::SetOrAddKey(BaseChannelData, ValueToSet.Key, ValueToSet.Value);
 				}
-				else if (MergeAlgorithm == FChannelMergeAlgorithm::Override)
-				{
-					//when doing an override merge we need to just get the full value since the new layer will also be
-					//an override layer
-					if (Sections[1]->GetRange().Contains(Frame))
-					{
-						TArray<CurveValueType> ChannelValues = MovieSceneToolHelpers::GetChannelValues<ChannelType,
-							CurveValueType>(OverrideChannelIndex, OverrideChannelIndex, OtherSections, AbsoluteSections, Frame);
-						if (ChannelValues.Num() == 1)
-						{
-							Value.Value = ChannelValues[0];
-						}
-					}
-				}
-				KeysToSet.Add(TPair<FFrameNumber, ChannelValueType>(Frame, Value));
 			}
 		}
-		for (TPair<FFrameNumber, ChannelValueType>& KeyToSet : KeysToSet)
+		else
 		{
-			MovieSceneToolHelpers::SetOrAddKey(BaseChannelData, KeyToSet.Key, KeyToSet.Value);
+			//iterate over each key
+			TArray<FFrameNumber> KeyTimes;
+			TArray<FKeyHandle> Handles;
+			//cached set that we set at the end
+			TArray<TPair< FFrameNumber, ChannelValueType>> KeysToSet;
+			for (int32 ChannelIndex = 0; ChannelIndex < Channels.Num(); ++ChannelIndex)
+			{
+				KeyTimes.Reset();
+				Handles.Reset();
+				ChannelType* Channel = Channels[ChannelIndex];
+				Channel->GetKeys(Range, &KeyTimes, &Handles);
+				for (int32 FrameIndex = 0; FrameIndex < KeyTimes.Num(); ++FrameIndex)
+				{
+					const FFrameNumber& Frame = KeyTimes[FrameIndex];
+					if (Sections[0]->GetRange().Contains(Frame) == false)  //frame is outside base range so skip
+					{
+						continue;
+					}
+					const FFrameTime FrameTime(Frame);
+					int32 KeyIndex = Channel->GetData().GetIndex(Handles[FrameIndex]);
+					ChannelValueType Value = Channel->GetData().GetValues()[KeyIndex];
+					//got value with tangents and times, now we perform the operation
+					Value.Value = 0.0; //zero out the value we calculate it 
+
+					MergeValue(Value.Value, Channels, Frame, SectionChannelIndex, Sections, AbsoluteSections,
+						OtherSections, OverrideChannelIndex, MergeAlgorithm);
+					KeysToSet.Add(TPair<FFrameNumber, ChannelValueType>(Frame, Value));
+				}
+			}
+			for (TPair<FFrameNumber, ChannelValueType>& KeyToSet : KeysToSet)
+			{
+				MovieSceneToolHelpers::SetOrAddKey(BaseChannelData, KeyToSet.Key, KeyToSet.Value);
+			}
 		}
 		return true;
 	}
@@ -914,13 +972,14 @@ public:
 	* @param TopSection  The section we will merge from
 	* @param StartIndex Start Index of the channels we are merging
 	* @param EndIndex End Index of the channels we are merging, should be no greater than the number of channels -1
-	* @param Range Range of time over which we will merge
-	* Control Rig sections and don't want to merge the last weight float channel
+	* @param Range Range of time over which we will merge  Control Rig sections and don't want to merge the last weight float channel
+	* @param TrackSections Sections in this track
+	* @param Increment Optional increment index, if specfied we bake over the range using the increment value, otherwise by default we just merge onto the existing keys
 	* @return Returns true if successful
 	*/	
 	template<typename ChannelType>
 	static bool MergeSections(UMovieSceneSection* BaseSection, UMovieSceneSection* TopSection,
-		int32 StartIndex, int32 EndIndex, const TRange<FFrameNumber>& Range)
+		int32 StartIndex, int32 EndIndex, const TRange<FFrameNumber>& Range, const TArray<UMovieSceneSection*>& TrackSections, const int32* Increment = nullptr)
 	{
 		TArrayView<ChannelType*> BaseChannels = BaseSection->GetChannelProxy().GetChannels<ChannelType>();
 		TArrayView<ChannelType*> TopChannels = TopSection->GetChannelProxy().GetChannels<ChannelType>();
@@ -934,8 +993,6 @@ public:
 			UE_LOG(LogMovieScene, Warning, TEXT("MergeSections:: Invalid Start/End indices"));
 			return false;
 		}
-
-		BaseSection->Modify();
 
 		TArray<ChannelType*> Channels;
 		int32 ChannelIndex = 0;
@@ -962,7 +1019,7 @@ public:
 			Channels.Add(TopChannels[ChannelIndex]);
 
 			if (MergeChannels(ChannelIndex, Channels, Sections, Range,
-				MergeAlgorithm) == false)
+				MergeAlgorithm, TrackSections, Increment) == false)
 			{
 				UE_LOG(LogMovieScene, Warning, TEXT("MergeSections:: Could not merge channels"));
 				return false;
@@ -985,13 +1042,13 @@ public:
 	* @param AddditveSections  Set of Additive functions to merge
 	* @param StartIndex Start Index of the channels we are merging
 	* @param EndIndex End Index of the channels we are merging, should be no greater than the number of channels -1
-	* @param Range Range of time over which we will merge
-	* Control Rig sections and don't want to merge the last weight float channel
+	* @param Range Range of time over which we will merge Control Rig sections and don't want to merge the last weight float channel
+	* @param Increment Optional increment index, if specfied we bake over the range using the increment value, otherwise by default we just merge onto the existing keys
 	* @return Returns true if successful
 	*/	
 	template<typename ChannelType>
 	static bool MergeSections(UMovieSceneSection* BaseSection, TArray<UMovieSceneSection*>& AbsoluteSections, TArray<UMovieSceneSection*>& AdditiveSections,
-		int32 StartIndex, int32 EndIndex, const TRange<FFrameNumber>& Range)
+		int32 StartIndex, int32 EndIndex, const TRange<FFrameNumber>& Range, const int32* Increment = nullptr)
 	{
 		TArrayView<ChannelType*> BaseChannels = BaseSection->GetChannelProxy().GetChannels<ChannelType>();
 		if (StartIndex < 0 || EndIndex >= BaseChannels.Num() || EndIndex < StartIndex)
@@ -1021,9 +1078,20 @@ public:
 					return false;
 				}
 			}
+			TArray<UMovieSceneSection*> TrackSections;
+			if (UMovieSceneTrack* OwnerTrack = BaseSection->GetTypedOuter<UMovieSceneTrack>())
+			{
+				TrackSections = OwnerTrack->GetAllSections();
+			}
+			else
+			{
+				UE_LOG(LogMovieScene, Warning, TEXT("MergeSections:: No Owner Track"));
+				return false;
+			}
+			TArray<ChannelType*> Channels;
+			
 			BaseSection->Modify();
 
-			TArray<ChannelType*> Channels;
 			for (int32 ChannelIndex = StartIndex; ChannelIndex <= EndIndex; ++ChannelIndex)
 			{
 				if (AbsoluteSections.Num() > 0)
@@ -1036,7 +1104,7 @@ public:
 					}
 					//now blend them
 					if (MergeChannels(ChannelIndex, Channels, AbsoluteSections, Range,
-						FChannelMergeAlgorithm::Average) == false)
+						FChannelMergeAlgorithm::Average, TrackSections, Increment) == false)
 					{
 						UE_LOG(LogMovieScene, Warning, TEXT("MergeSections:: Could not merge channels"));
 						return false;
@@ -1053,7 +1121,7 @@ public:
 					}
 					//now blend them
 					if (MergeChannels(ChannelIndex,Channels, AdditiveSections, Range,
-						FChannelMergeAlgorithm::Add) == false)
+						FChannelMergeAlgorithm::Add, TrackSections, Increment) == false)
 					{
 						UE_LOG(LogMovieScene, Warning, TEXT("MergeSections:: Could not merge channels"));
 						return false;

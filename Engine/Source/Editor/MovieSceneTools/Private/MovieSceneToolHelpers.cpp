@@ -5471,7 +5471,7 @@ bool MovieSceneToolHelpers::CollapseSection(TSharedPtr<ISequencer>& SequencerPtr
 			if (BaseSection && Section && BaseSection->GetBlendType().IsValid() && Section->GetBlendType().IsValid())
 			{
 				OwnerTrack->Modify();
-
+				TArray<UMovieSceneSection*> TrackSections = OwnerTrack->GetAllSections();
 				if (Section->IsActive())//active sections merge them
 				{
 					TArrayView<FMovieSceneFloatChannel*> BaseFloatChannels = BaseSection->GetChannelProxy().GetChannels<FMovieSceneFloatChannel>();
@@ -5481,7 +5481,7 @@ bool MovieSceneToolHelpers::CollapseSection(TSharedPtr<ISequencer>& SequencerPtr
 						const int StartIndex = 0;
 						const int EndIndex = BaseDoubleChannels.Num() - 1;
 						MovieSceneToolHelpers::MergeSections<FMovieSceneDoubleChannel>(BaseSection,
-							Section, StartIndex, EndIndex, Range);
+							Section, StartIndex, EndIndex, Range, TrackSections);
 
 					}
 					else if (BaseFloatChannels.Num() > 0)
@@ -5489,7 +5489,7 @@ bool MovieSceneToolHelpers::CollapseSection(TSharedPtr<ISequencer>& SequencerPtr
 						const int StartIndex = 0;
 						const int EndIndex = BaseFloatChannels.Num() - 1;
 						MovieSceneToolHelpers::MergeSections<FMovieSceneFloatChannel>(BaseSection,
-							Section,StartIndex, EndIndex, Range);
+							Section,StartIndex, EndIndex, Range, TrackSections);
 					}
 				}
 

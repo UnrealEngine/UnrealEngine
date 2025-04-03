@@ -3440,6 +3440,7 @@ int32 UControlRigSequencerEditorLibrary::AddAnimLayerFromSelection()
 
 }
 
+//remove after 5.7
 bool UControlRigSequencerEditorLibrary::MergeAnimLayers(const TArray<int32>& Indices)
 {
 	TWeakPtr<ISequencer> WeakSequencer = GetSequencerFromAsset();
@@ -3451,7 +3452,27 @@ bool UControlRigSequencerEditorLibrary::MergeAnimLayers(const TArray<int32>& Ind
 	TSharedPtr<ISequencer> SequencerPtr = WeakSequencer.Pin();
 	if (UAnimLayers* AnimLayers = UAnimLayers::GetAnimLayers(SequencerPtr.Get()))
 	{
-		return AnimLayers->MergeAnimLayers(SequencerPtr.Get(), Indices, nullptr);
+		return AnimLayers->MergeAnimLayers(SequencerPtr, Indices, nullptr);
+	}
+	else
+	{
+		UE_LOG(LogControlRig, Error, TEXT("MergeAnimLayers: No Anim Layers on Level Sequence"));
+	}
+	return false;
+}
+
+bool UControlRigSequencerEditorLibrary::MergeAnimLayersWithSettings(const TArray<int32>& Indices, const FMergeAnimLayerSettings& MergeAnimLayerSettings)
+{
+	TWeakPtr<ISequencer> WeakSequencer = GetSequencerFromAsset();
+	if (WeakSequencer.IsValid() == false)
+	{
+		UE_LOG(LogControlRig, Error, TEXT("MergeAnimLayers: Need open Sequencer"));
+		return false;
+	}
+	TSharedPtr<ISequencer> SequencerPtr = WeakSequencer.Pin();
+	if (UAnimLayers* AnimLayers = UAnimLayers::GetAnimLayers(SequencerPtr.Get()))
+	{
+		return AnimLayers->MergeAnimLayers(SequencerPtr, Indices, &MergeAnimLayerSettings);
 	}
 	else
 	{

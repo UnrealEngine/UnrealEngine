@@ -239,7 +239,38 @@ private:
 	/** copy of the controlled control rig that we use in the game world so editor control rig doesn't conflict*/
 	UPROPERTY(transient)
 	TMap<TWeakObjectPtr<UWorld>,TObjectPtr<UControlRig>> GameWorldControlRigs;
+
+
+	friend struct FControlRigParameterTrackSectionToKeyRestore;
 };
 
+//override the section to key, section to key per control, temporarilly
+struct FControlRigParameterTrackSectionToKeyRestore
+{
+	FControlRigParameterTrackSectionToKeyRestore(UMovieSceneControlRigParameterTrack* InTrack, UMovieSceneSection* NewSectionToKey, TMap<FName, TWeakObjectPtr<UMovieSceneSection>>& NewSectionToKeyPerControl)
+		: Track(InTrack)
+	{
+		if (Track)
+		{
+			OldSectionToKey = Track->SectionToKey;
+			OldSectionToKeyPerControl = Track->SectionToKeyPerControl;
+			Track->SectionToKey = NewSectionToKey;
+			Track->SectionToKeyPerControl = NewSectionToKeyPerControl;
+		}
+	}
 
+	~FControlRigParameterTrackSectionToKeyRestore()
+	{
+		if (Track)
+		{
+			Track->SectionToKey = OldSectionToKey;
+			Track->SectionToKeyPerControl = OldSectionToKeyPerControl;
+		}
+	}
 
+	FControlRigParameterTrackSectionToKeyRestore() = delete;
+	
+	UMovieSceneControlRigParameterTrack* Track;
+	UMovieSceneSection* OldSectionToKey;
+	TMap<FName, TWeakObjectPtr<UMovieSceneSection>> OldSectionToKeyPerControl;
+};

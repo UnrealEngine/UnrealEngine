@@ -1135,18 +1135,18 @@ FReply SBakeToAnimAndControlRigOptionsWindow::OnResetToDefaultClick() const
 	return FReply::Handled();
 }
 
-void FControlRigParameterTrackEditor::SmartReduce(const TSharedPtr<ISequencer>& InSequencer, const FSmartReduceParams& InParams, UMovieSceneControlRigParameterSection * ParamSection)
+void FControlRigParameterTrackEditor::SmartReduce(const TSharedPtr<ISequencer>& InSequencer, const FSmartReduceParams& InParams, UMovieSceneSection* InSection)
 {
 	using namespace UE::Sequencer;
 
-	if (ParamSection)
+	if (InSection)
 	{
 		ISequencerModule& SequencerModule = FModuleManager::LoadModuleChecked<ISequencerModule>("Sequencer");
 		constexpr bool bNeedToTestExisting = false;
 		TOptional<FKeyHandleSet> KeyHandleSet;
 
-		FMovieSceneChannelProxy& ChannelProxy = ParamSection->GetChannelProxy();
-		for (const FMovieSceneChannelEntry& Entry : ParamSection->GetChannelProxy().GetAllEntries())
+		FMovieSceneChannelProxy& ChannelProxy = InSection->GetChannelProxy();
+		for (const FMovieSceneChannelEntry& Entry : InSection->GetChannelProxy().GetAllEntries())
 		{
 			const FName ChannelTypeName = Entry.GetChannelTypeName();
 			TArrayView<FMovieSceneChannel* const> Channels = Entry.GetChannels();
@@ -1155,7 +1155,7 @@ void FControlRigParameterTrackEditor::SmartReduce(const TSharedPtr<ISequencer>& 
 				FMovieSceneChannelHandle ChannelHandle = ChannelProxy.MakeHandle(ChannelTypeName, Index);
 				ISequencerChannelInterface* EditorInterface = SequencerModule.FindChannelEditorInterface(ChannelHandle.GetChannelTypeName());
 
-				FCreateCurveEditorModelParams CurveModelParams{ ParamSection, ParamSection, InSequencer.ToSharedRef() };
+				FCreateCurveEditorModelParams CurveModelParams{ InSection, InSection, InSequencer.ToSharedRef() };
 				if (TUniquePtr<FCurveModel> CurveModel = EditorInterface->CreateCurveEditorModel_Raw(ChannelHandle, CurveModelParams))
 				{
 					FKeyHandleSet OutHandleSet;
