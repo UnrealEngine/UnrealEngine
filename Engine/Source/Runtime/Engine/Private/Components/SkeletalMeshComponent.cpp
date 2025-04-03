@@ -1693,7 +1693,7 @@ void USkeletalMeshComponent::TickAnimInstances(float DeltaTime, bool bNeedsValid
 	// Allow animation instance to do some processing before the linked instances update
 	if (AnimScriptInstance != nullptr)
 	{
-		AnimScriptInstance->PreUpdateLinkedInstances(DeltaTime);
+		AnimScriptInstance->PreUpdateLinkedInstances(DeltaTime * GlobalAnimRateScale);
 	}
 
 	// We update linked instances first incase we're using either root motion or non-threaded update.
