@@ -25,7 +25,7 @@ DECLARE_ERROR_ONEPARAM(AsyncLoadUnknownError, 10, StreamableManager, NSLOCTEXT("
 
 
 DECLARE_ERROR(UnknownError, 11, StreamableManager, NSLOCTEXT("StreamableManager", "UnknownError", "Unknown error occured while streaming asset"));
-
+DECLARE_ERROR(AsyncLoadNotInstalled, 12, StreamableManager, NSLOCTEXT("StreamableManager", "AsyncLoadNotInstalled", "Async load failed because the package is not installed."));
 
 namespace UE::UnifiedError::StreamableManager
 {
@@ -34,16 +34,31 @@ namespace UE::UnifiedError::StreamableManager
 		DECLARE_FERROR_DETAILS(StreamableManager, FStreamableManagerErrorDetails);
 	private:
 		FString SoftObjectPath;
+		FText ErrorFormatString;
 		FStreamableManagerErrorDetails() = default;
 	public:
 
-		FStreamableManagerErrorDetails(const FString& InSoftObjectPath) : SoftObjectPath(InSoftObjectPath)
-		{}
+		FStreamableManagerErrorDetails(const FString& InSoftObjectPath) 
+			: SoftObjectPath(InSoftObjectPath)
+			, ErrorFormatString(NSLOCTEXT("StreamableManager", "StreamableManagerErrorDetails", "{InnerErrorMessage} Target Path: {SoftObjectPath}"))
+		{
+		}
 
 		virtual void GetErrorProperties(const FError& Error, IErrorPropertyExtractor& OutProperties) const override
 		{
 			OutProperties.AddProperty(UTF8TEXTVIEW("SoftObjectPath"), SoftObjectPath);
+			FFormatNamedArguments ErrorMessageArgs;
+			UE::UnifiedError::FTextFormatArgsPropertyExtractor ExtractToFTextArgs(ErrorMessageArgs);
+			GetInnerErrorDetails()->GetErrorProperties(Error, ExtractToFTextArgs);
+			const FText& FormatString = GetInnerErrorDetails()->GetErrorFormatString(Error);
+			FText Result =FText::Format(FormatString, ErrorMessageArgs);
+			OutProperties.AddProperty(UTF8TEXTVIEW("InnerErrorMessage"), Result);
 			FDynamicErrorDetails::GetErrorProperties(Error, OutProperties);
+		}
+
+		virtual const FText& GetErrorFormatString(const FError& Error) const override
+		{
+			return ErrorFormatString;
 		}
 
 		const FString& GetSoftObjectPath() const { return SoftObjectPath; }

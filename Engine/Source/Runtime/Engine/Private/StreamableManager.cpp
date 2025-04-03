@@ -23,8 +23,6 @@
 DEFINE_LOG_CATEGORY_STATIC(LogStreamableManager, Log, All);
 
 
-// DEFINE_ERROR_DETAILS(StreamableManager, FStreamableManagerErrorDetails);
-
 // Default to 1 frame, this will cause the delegates to go off on the next tick to avoid recursion issues. Set higher to fake disk lag
 static int32 GStreamableDelegateDelayFrames = 1;
 static FAutoConsoleVariableRef CVarStreamableDelegateDelayFrames(
@@ -1191,13 +1189,12 @@ void FStreamableHandle::UnbindDelegates()
 	CompleteDelegate.Unbind();
 }
 
-void FStreamableHandle::SetError(UE::UnifiedError::FError&& InError)
+void FStreamableHandle::SetError(const UE::UnifiedError::FError& InError)
 {
 	if (!Error)
 	{
 		SetErrorOnParents(InError);
-		Error = MoveTemp(InError);
-		
+		Error = InError;
 	}
 }
 
@@ -1210,7 +1207,7 @@ void FStreamableHandle::SetErrorOnParents(const UE::UnifiedError::FError& InErro
 
 		if (Handle.IsValid())
 		{
-			Handle->SetError(CopyTemp(InError));
+			Handle->SetError(InError);
 		}
 	}
 }
@@ -1222,17 +1219,18 @@ void FStreamableHandle::AsyncLoadCallbackWrapper(const FName& PackageName, UPack
 	// Needed so we can bind with a shared pointer for safety
 	if (OwningManager)
 	{
+		TOptional<UE::UnifiedError::FError> MaybeError;
+
 		if (Result != EAsyncLoadingResult::Succeeded)
 		{
-			UE::UnifiedError::FError NewError = UE::UnifiedError::StreamableManager::GetStreamableError(Result);
+			MaybeError = UE::UnifiedError::StreamableManager::GetStreamableError(Result);
+			TRefCountPtr<UE::UnifiedError::IErrorDetails> ErrorDetails(new UE::UnifiedError::StreamableManager::FStreamableManagerErrorDetails(TargetName.ToString()));
+			MaybeError->PushErrorDetails(ErrorDetails);
 
-			TRefCountPtr<UE::UnifiedError::IErrorDetails> NewErrorDetails( new UE::UnifiedError::StreamableManager::FStreamableManagerErrorDetails(TargetName.ToString()));
-
-			NewError.PushErrorDetails(NewErrorDetails);
-			SetError(MoveTemp(NewError));
+			SetError(*MaybeError);
 		}
 
-		OwningManager->AsyncLoadCallback(MoveTemp(TargetName), Package, Result);
+		OwningManager->AsyncLoadCallback(MoveTemp(TargetName), Package, MaybeError);
 
 		if (!HasLoadCompleted())
 		{
@@ -2080,7 +2078,7 @@ void FStreamableManager::FindInMemory(FSoftObjectPath& InOutTargetName, struct F
 	}
 }
 
-void FStreamableManager::AsyncLoadCallback(FSoftObjectPath TargetName, UPackage* Package, EAsyncLoadingResult::Type Result)
+void FStreamableManager::AsyncLoadCallback(FSoftObjectPath TargetName, UPackage* Package, const TOptional<UE::UnifiedError::FError> AsyncLoadError)
 {
 	check(IsInGameThread());
 
@@ -2115,12 +2113,11 @@ void FStreamableManager::AsyncLoadCallback(FSoftObjectPath TargetName, UPackage*
 			UE_LOG(LogStreamableManager, Verbose, TEXT("    Failed async load for %s"), *TargetName.ToString());
 		}
 
-		if (Result != EAsyncLoadingResult::Succeeded)
+		if (AsyncLoadError)
 		{
 			for (const TSharedRef<FStreamableHandle>& Handle : Existing->LoadingHandles)
 			{
-				// @Per @Justin In my testing this has already been set by the AsyncLoadCallbackWrapper.  does this need to happen twice?
-				Handle->SetError(UE::UnifiedError::StreamableManager::GetStreamableError(Result));
+				Handle->SetError(*AsyncLoadError);
 			}
 		}
 		else if (!Existing->Target)

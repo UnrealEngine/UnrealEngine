@@ -15,6 +15,8 @@ UE::UnifiedError::FError GetStreamableError(EAsyncLoadingResult::Type Result)
 		// We could supply an error string if async loading bubbled one up...
 		// Possibly GetExplanationForUnavailablePackage?
 		return AsyncLoadFailed::MakeError();
+	/*case EAsyncLoadingResult::FailedNotInstalled:
+		return AsyncLoadNotInstalled::MakeError();*/
 	case EAsyncLoadingResult::Canceled:
 		return AsyncLoadCancelled::MakeError();
 	}

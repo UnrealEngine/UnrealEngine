@@ -569,7 +569,7 @@ private:
 	void UnbindDelegates();
 
 	/** Record any errors that occured with this handle */
-	void SetError(UE::UnifiedError::FError&& Error);
+	void SetError(const UE::UnifiedError::FError& Error);
 	void SetErrorOnParents(const UE::UnifiedError::FError& Error);
 
 	/** Delegate to call when streaming is completed */
@@ -895,7 +895,7 @@ private:
 	void CheckCompletedRequests(const FSoftObjectPath& Target, struct FStreamable* Existing);
 
 	void OnPreGarbageCollect();
-	void AsyncLoadCallback(FSoftObjectPath Request, UPackage* Package, EAsyncLoadingResult::Type Result);
+	void AsyncLoadCallback(FSoftObjectPath Request, UPackage* Package, const TOptional<UE::UnifiedError::FError> AsyncLoadError);
 
 	ENGINE_API static bool ShouldStripDebugName();
 	ENGINE_API TSharedPtr<FStreamableHandle> RequestSyncLoadInternal(TArray<FSoftObjectPath>&& TargetsToStream, bool bManageActiveHandle, FString&& DebugName, UE::FSourceLocation&& Location);
