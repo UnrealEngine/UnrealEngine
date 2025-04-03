@@ -16,17 +16,24 @@ FORCEINLINE const TCHAR* LexToString(FJsonNull)
 
 struct FJsonFragment
 {
+	/**
+	 * Stores a JSON string, which is assumed to be correct JSON. If an empty string is passed, it will become "null" in LexToString.
+	 */
 	explicit FJsonFragment(FString&& StringRef) : FragmentString(MoveTemp(StringRef)) {}
 	FString FragmentString;
 };
 
-FORCEINLINE const FString& LexToString(const FJsonFragment& Fragment)
+FORCEINLINE const TCHAR* LexToString(const FJsonFragment& Fragment)
 {
-	return Fragment.FragmentString;
+	if (Fragment.FragmentString.IsEmpty())
+		return LexToString(FJsonNull{});
+	return *Fragment.FragmentString;
 }
 
 FORCEINLINE FString LexToString(FJsonFragment&& Fragment)
 {
+	if (Fragment.FragmentString.IsEmpty())
+		return LexToString(FJsonNull{});
 	return MoveTemp(Fragment.FragmentString);
 }
 
