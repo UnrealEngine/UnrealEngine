@@ -398,7 +398,7 @@ void UMassVisualizationComponent::HandleChangesWithExternalIDTracking(UInstanced
 
 	// NOTE: This code path is designed to only perform Adds, never updates so updates are filtered out along with duplicates.
 	TArray<FMassEntityHandle>& EntityHandles = SharedData.UpdateInstanceIds;
-	if (EntityHandles.Num())
+	if (!EntityHandles.IsEmpty())
 	{
 		INC_DWORD_STAT_BY(STAT_Mass_VisualizationComponent_InstancesAddedNum, EntityHandles.Num());
 
@@ -427,33 +427,30 @@ void UMassVisualizationComponent::HandleChangesWithExternalIDTracking(UInstanced
 		{
 			check(ElementIds.Num() == EntityHandles.Num());
 
-			const TConstArrayView<FMassEntityHandle> InstanceIds = SharedData.UpdateInstanceIds;
-
 			const TArray<FTransform>& InstanceTransforms = SharedData.GetStaticMeshInstanceTransformsArray();
-			const int32 InNumCustomDataFloats = SharedData.GetStaticMeshInstanceCustomFloats().Num();
 			TConstArrayView<float> CustomFloatData = SharedData.GetStaticMeshInstanceCustomFloats();
+			const int32 NumCustomDataFloatsPerInstance = CustomFloatData.Num() / EntityHandles.Num();
 
 			// if these are the first entities we're adding we need to set NumCustomDataFloats so that the PerInstanceSMCustomData
-			// gets populated properly by the AddInstancesInternal call below
+			// gets populated properly by the AddInstancesById call below
 			const int32 StartingCount = ISMComponent.GetNumInstances();
-			const bool bInitiallyEmpty = (StartingCount == 0); 
-			if (StartingCount == 0 && CustomFloatData.Num() && ISMComponent.Mobility != EComponentMobility::Static)
+			const bool bInitiallyEmpty = (StartingCount == 0);
+			ensure(bInitiallyEmpty || ISMComponent.NumCustomDataFloats == NumCustomDataFloatsPerInstance);
+			if (bInitiallyEmpty && NumCustomDataFloatsPerInstance > 0 && ISMComponent.Mobility != EComponentMobility::Static)
 			{
-				ISMComponent.SetNumCustomDataFloats(InNumCustomDataFloats);
+				ISMComponent.SetNumCustomDataFloats(NumCustomDataFloatsPerInstance);
 			}
 
 			check(EntityHandles.Num() == InstanceTransforms.Num());
 			TArray<FPrimitiveInstanceId> NewIds = ISMComponent.AddInstancesById(InstanceTransforms, /*bWorldSpace=*/true, /*bUpdateNavigation =*/bInitiallyEmpty);
 			check(EntityHandles.Num() == NewIds.Num());
-			for (int32 i = 0; i < EntityHandles.Num(); ++i)
+			int32 EntityHandleToUpdateIndex = StartingCount;
+            for (int32 EntityHandleIndex = 0; EntityHandleIndex < EntityHandles.Num(); ++EntityHandleIndex, ++EntityHandleToUpdateIndex)
 			{
-				SharedIdMap.GetByElementId(ElementIds[i]).Value = NewIds[i];
-
-				for (int32 j = 0; j < CustomFloatData.Num(); ++j)
-				{
-					ISMComponent.SetCustomDataValue(i, j, CustomFloatData[j]);
-				}
+				SharedIdMap.GetByElementId(ElementIds[EntityHandleIndex]).Value = NewIds[EntityHandleIndex];
 			}
+
+			ISMComponent.SetCustomData(StartingCount, StartingCount + EntityHandles.Num() - 1, CustomFloatData);
 		}
 	}
 

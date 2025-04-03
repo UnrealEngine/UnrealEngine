@@ -317,7 +317,8 @@ public:
 	ENGINE_API virtual void SetNumCustomDataFloats(int32 InNumCustomDataFloats);
 
 	/** Per Instance Custom Data */
-	ENGINE_API virtual bool SetCustomData(int32 InstanceIndex, TArrayView<const float> CustomDataFloats, bool bMarkRenderStateDirty = false); 
+	ENGINE_API virtual bool SetCustomData(int32 InstanceIndex, TArrayView<const float> CustomDataFloats, bool bMarkRenderStateDirty = false);
+	ENGINE_API virtual bool SetCustomData(int32 InstanceIndexStart, int32 InstanceIndexEnd, TConstArrayView<float> CustomDataFloats, bool bMarkRenderStateDirty = false);
 
 	/** Preallocated memory to include the new added instances count, to prevent reallloc during the add operation. */
 	ENGINE_API virtual void PreAllocateInstancesMemory(int32 AddedInstanceCount);
