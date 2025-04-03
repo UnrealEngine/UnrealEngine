@@ -50,7 +50,7 @@ public:
 	virtual void PostEditUndo() override;
 	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
 
-	UPROPERTY(VisibleAnywhere, Category = "Property")
+	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = "Property")
 	TSoftObjectPtr<UObject> RecordedObject;
 
 	/* Represents properties exposed to Cinematics that can possibly be recorded. */
