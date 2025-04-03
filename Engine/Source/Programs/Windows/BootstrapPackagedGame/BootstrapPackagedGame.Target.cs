@@ -24,5 +24,11 @@ public class BootstrapPackagedGameTarget : TargetRules
 		bBuildWithEditorOnlyData = false;
 		bCompileAgainstEngine = false;
 		bCompileAgainstCoreUObject = false;
+
+		// enforce single unified x64 architecture for Windows
+		if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows) && (Target.Architectures.bIsMultiArch || Target.Architectures.SingleArchitecture != UnrealArch.X64))
+		{
+			throw new BuildException("BootstrapPackagedGame can only be built for x64. It is expected to run via emulation on Arm64");
+		}
 	}
 }
