@@ -443,7 +443,7 @@ protected:
 	virtual void SetPreviewInstance(UAnimPreviewInstance* InPreviewInstance) override { PreviewInstance = InPreviewInstance; }
 
 	/** Model for the schematic views */
-	FControlRigSchematicModel SchematicModel;
+	TSharedPtr<FControlRigSchematicModel> SchematicModel;
 
 	/** Delegate to deal with key down evens in the viewport / editor */
 	FPersonaViewportKeyDownDelegate OnKeyDownDelegate;

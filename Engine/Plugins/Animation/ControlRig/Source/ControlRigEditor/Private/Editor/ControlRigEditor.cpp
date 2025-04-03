@@ -290,7 +290,7 @@ FControlRigBaseEditor::FControlRigBaseEditor()
 	, bRefreshDirectionManipulationTargetsRequired(false)
 	, bSchematicViewPortIsHidden(false)
 {
-	
+	SchematicModel = MakeShared<FControlRigSchematicModel>();
 }
 
 FControlRigBaseEditor* FControlRigBaseEditor::GetFromAssetEditorInstance(IAssetEditorInstance* Instance)
@@ -458,9 +458,9 @@ void FControlRigBaseEditor::InitRigVMEditorImpl(const EToolkitMode::Type Mode, c
 
 		if (ControlRigBlueprint->IsModularRig())
 		{
-			SchematicModel.SetEditor(SharedRef());
-			ControlRigBlueprint->OnSetObjectBeingDebugged().AddRaw(&SchematicModel, &FControlRigSchematicModel::OnSetObjectBeingDebugged);
-			ControlRigBlueprint->GetModularRigController()->OnModified().AddRaw(&SchematicModel, &FControlRigSchematicModel::HandleModularRigModified);
+			SchematicModel->SetEditor(SharedRef());
+			ControlRigBlueprint->OnSetObjectBeingDebugged().AddSP(SchematicModel.Get(), &FControlRigSchematicModel::OnSetObjectBeingDebugged);
+			ControlRigBlueprint->GetModularRigController()->OnModified().AddSP(SchematicModel.Get(), &FControlRigSchematicModel::HandleModularRigModified);
 		}
 
 		ControlRigBlueprint->OnRigTypeChanged().AddSP(SharedRef(), &FControlRigBaseEditor::HandleRigTypeChanged);
@@ -475,7 +475,7 @@ void FControlRigBaseEditor::InitRigVMEditorImpl(const EToolkitMode::Type Mode, c
 
 	if(SchematicViewport.IsValid())
 	{
-		SchematicModel.UpdateControlRigContent();
+		SchematicModel->UpdateControlRigContent();
 	}
 }
 
@@ -2692,14 +2692,14 @@ void FControlRigBaseEditor::HandleViewportCreated(const TSharedRef<class IPerson
 			if (Blueprint->IsModularRig())
 			{
 				SchematicViewport = SNew(SSchematicGraphPanel)
-																.GraphData(&SchematicModel)
-																.IsOverlay(true)
-																.PaddingLeft(30)
-																.PaddingRight(30)
-																.PaddingTop(60)
-																.PaddingBottom(60)
-																.PaddingInterNode(5)
-																.Visibility(SharedRef(), &FControlRigBaseEditor::GetSchematicOverlayVisibility)
+										.GraphDataModel(SchematicModel)
+										.IsOverlay(true)
+										.PaddingLeft(30)
+										.PaddingRight(30)
+										.PaddingTop(60)
+										.PaddingBottom(60)
+										.PaddingInterNode(5)
+										.Visibility(SharedRef(), &FControlRigBaseEditor::GetSchematicOverlayVisibility)
 				;
 				InViewport->AddOverlayWidget(SchematicViewport.ToSharedRef());
 			}
@@ -2787,7 +2787,7 @@ void FControlRigBaseEditor::HandleToggleSchematicViewport()
 {
 	if(SchematicViewport.IsValid())
 	{
-		SchematicModel.UpdateControlRigContent();
+		SchematicModel->UpdateControlRigContent();
 		bSchematicViewPortIsHidden = !bSchematicViewPortIsHidden; 
 	}
 }
@@ -3038,9 +3038,9 @@ void FControlRigBaseEditor::UpdateRigVMHostImpl()
 
 		if(IsModularRig() && ControlRig)
 		{
-			if(SchematicModel.ControlRigBlueprint.IsValid())
+			if(SchematicModel->ControlRigBlueprint.IsValid())
 			{
-				SchematicModel.OnSetObjectBeingDebugged(ControlRig);
+				SchematicModel->OnSetObjectBeingDebugged(ControlRig);
 			}
 		}
 	}
@@ -4301,7 +4301,7 @@ void FControlRigBaseEditor::OnHierarchyModified_AnyThread(ERigHierarchyNotificat
 
 	if(SchematicViewport)
 	{
-		SchematicModel.OnHierarchyModified(InNotif, InHierarchy, InSubject);
+		SchematicModel->OnHierarchyModified(InNotif, InHierarchy, InSubject);
 	}
 	
 	FRigElementKey Key;

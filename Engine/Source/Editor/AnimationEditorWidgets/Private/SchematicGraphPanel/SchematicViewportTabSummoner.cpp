@@ -11,7 +11,7 @@ const FName FSchematicViewportTabSummoner::TabID(TEXT("SchematicViewport"));
 
 FSchematicViewportTabSummoner::FSchematicViewportTabSummoner(TSharedPtr<class FAssetEditorToolkit> InHostingApp, const FSchematicViewportArgs& InArgs)
 	: FWorkflowTabFactory(TabID, InHostingApp)
-	, SchematicGraph(InArgs.SchematicGraph)
+	, SchematicGraphWeak(InArgs.SchematicGraphWeak)
 	, OnViewportCreated(InArgs.OnViewportCreated)
 {
 	TabLabel = LOCTEXT("SchematicViewportTabLabel", "Schematic Viewport");
@@ -37,7 +37,7 @@ FTabSpawnerEntry& FSchematicViewportTabSummoner::RegisterTabSpawner(TSharedRef<F
 TSharedRef<SWidget> FSchematicViewportTabSummoner::CreateTabBody(const FWorkflowTabSpawnInfo& Info) const
 {
 	TSharedRef<SSchematicGraphPanel> Viewport = SNew(SSchematicGraphPanel)
-											.GraphData(SchematicGraph)
+											.GraphDataModel(SchematicGraphWeak)
 											.IsOverlay(false)
 											.PaddingLeft(30)
 											.PaddingRight(30)

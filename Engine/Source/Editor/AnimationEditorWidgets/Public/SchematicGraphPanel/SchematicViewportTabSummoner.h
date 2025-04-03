@@ -17,7 +17,7 @@ struct ANIMATIONEDITORWIDGETS_API FSchematicViewportArgs
 	{}
 
 	/** The model which contains the graph to display */
-	FSchematicGraphModel* SchematicGraph;
+	TWeakPtr<FSchematicGraphModel> SchematicGraphWeak;
 	
 	/** Delegate fired when the viewport is created */
 	FOnSchematicViewportCreated OnViewportCreated;
@@ -35,7 +35,7 @@ public:
 	virtual FTabSpawnerEntry& RegisterTabSpawner(TSharedRef<FTabManager> TabManager, const FApplicationMode* CurrentApplicationMode) const;
 	virtual TSharedRef<SWidget> CreateTabBody(const FWorkflowTabSpawnInfo& Info) const override;
 
-	FSchematicGraphModel* SchematicGraph;
+	TWeakPtr<FSchematicGraphModel> SchematicGraphWeak;
 	FOnSchematicViewportCreated OnViewportCreated;
 };
 #endif
