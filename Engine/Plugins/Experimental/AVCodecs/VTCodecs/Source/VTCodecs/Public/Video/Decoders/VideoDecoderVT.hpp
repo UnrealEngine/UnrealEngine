@@ -252,13 +252,13 @@ FAVResult TVideoDecoderVT<TResource>::ReceiveFrame(TResolvableVideoResource<TRes
             size_t Height = CVPixelBufferGetHeight(Frame->ImageBuffer);
             OSType PixelFormat = CVPixelBufferGetPixelFormatType(Frame->ImageBuffer);
             
-            static CVMetalTextureCacheRef TextureCache = nullptr;
-            if (TextureCache == nullptr)
+            static CVMetalTextureCacheRef MetalTextureCache = nullptr;
+            if (MetalTextureCache == nullptr)
             {
                 id<MTLDevice> Device = (__bridge id<MTLDevice>)GDynamicRHI->RHIGetNativeDevice();
                 check(Device);
                 
-                CVReturn Result = CVMetalTextureCacheCreate(kCFAllocatorDefault, nullptr, Device, nullptr, &TextureCache);
+                CVReturn Result = CVMetalTextureCacheCreate(kCFAllocatorDefault, nullptr, Device, nullptr, &MetalTextureCache);
                 if (Result != kCVReturnSuccess)
                 {
                     return FAVResult(EAVResult::Error, TEXT("Failed to create CVMetalTextureCacheRef"), TEXT("VT"), Result);
@@ -266,7 +266,7 @@ FAVResult TVideoDecoderVT<TResource>::ReceiveFrame(TResolvableVideoResource<TRes
             }
             
             CVMetalTextureRef TextureRef = nullptr;
-            CVReturn Result = CVMetalTextureCacheCreateTextureFromImage(kCFAllocatorDefault, TextureCache, Frame->ImageBuffer, nullptr, MTLPixelFormatBGRA8Unorm_sRGB, Width, Height, 0, &TextureRef);
+            CVReturn Result = CVMetalTextureCacheCreateTextureFromImage(kCFAllocatorDefault, MetalTextureCache, Frame->ImageBuffer, nullptr, MTLPixelFormatBGRA8Unorm_sRGB, Width, Height, 0, &TextureRef);
             if (Result != kCVReturnSuccess)
             {
                 return FAVResult(EAVResult::Error, TEXT("Failed to create CVMetalTextureRef"), TEXT("VT"), Result);

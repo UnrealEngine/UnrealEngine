@@ -109,7 +109,7 @@ void FWebSocketServer::EnableHTTPServer(TArray<FWebSocketHttpMount> InDirectorie
 #endif
 }
 
-bool FWebSocketServer::Init(uint32 Port, FWebSocketClientConnectedCallBack CallBack, FString BindAddress)
+bool FWebSocketServer::Init(uint32 Port, FWebSocketClientConnectedCallBack CallBack, FString InBindAddress)
 {
 #if USE_LIBWEBSOCKET
 	#if !UE_BUILD_SHIPPING
@@ -141,9 +141,12 @@ bool FWebSocketServer::Init(uint32 Port, FWebSocketClientConnectedCallBack CallB
 	ServerPort = Port;
 
 	Info.iface = NULL;
-	if (!BindAddress.IsEmpty())
+	if (!InBindAddress.IsEmpty())
 	{
-		Info.iface = StringCast<ANSICHAR>(*BindAddress).Get();
+		size_t AddressLen = FCStringAnsi::Strlen(StringCast<ANSICHAR>(*InBindAddress).Get());
+		BindAddress = new char[AddressLen + 1];
+		FCStringAnsi::Strncpy(BindAddress, StringCast<ANSICHAR>(*InBindAddress).Get(), AddressLen+1);
+		Info.iface = BindAddress;
 	}
 
 	Info.protocols = &Protocols[0];
@@ -215,6 +218,9 @@ FWebSocketServer::~FWebSocketServer()
 
 	delete[] LwsHttpMounts;
 	LwsHttpMounts = NULL;
+
+	delete[] BindAddress;
+	BindAddress = NULL;
 #endif
 }
 

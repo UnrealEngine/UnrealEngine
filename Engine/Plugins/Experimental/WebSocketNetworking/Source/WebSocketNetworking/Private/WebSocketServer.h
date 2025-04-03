@@ -48,4 +48,6 @@ private:
 
 	TArray<FWebSocketHttpMount> DirectoriesToServe;
 	WebSocketInternalHttpMount* LwsHttpMounts = NULL;
+
+	char* BindAddress = NULL;
 };
