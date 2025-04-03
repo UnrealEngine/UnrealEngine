@@ -238,6 +238,22 @@ int main(int argc, char* argv[])
 			return 255;
 		return attr.st_mode;
 	}
+	else if (strcmp(argv[1], "-popen") == 0)
+	{
+		FILE* file = popen("xdg-user-dir DOCUMENTS", "r");
+		if (!file)
+			return -3;
+		char docPath[256];
+		if (!fgets(docPath, 256, file))
+			return -4;
+		auto docLen = strlen(docPath) - 1;
+		if (docLen <= 0)
+			return -5;
+		if (docPath[docLen] != '\n')
+			return -6;
+		pclose(file);
+		return 0;
+	}
 	else if (strncmp(argv[1], "-file=", 6) == 0)
 	{
 		void* detoursHandle = dlopen(UBA_DETOURS_LIBRARY, RTLD_LAZY);

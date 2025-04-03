@@ -80,6 +80,7 @@ namespace uba
 		UBA_NONMAC_TESTS \
 		UBA_POSIX_TESTS \
 		UBA_TEST(TestDetouredTouch) \
+		UBA_TEST(TestDetouredPopen) \
 
 
 #define UBA_MAC_TESTS \

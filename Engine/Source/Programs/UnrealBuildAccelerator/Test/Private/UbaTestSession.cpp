@@ -430,6 +430,37 @@ namespace uba
 			});
 	}
 
+	bool TestDetouredPopen(LoggerWithWriter& logger, const StringBufferBase& testRootDir)
+	{
+		return RunLocal(logger, testRootDir, [](LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction& runProcess)
+			{
+				StringBuffer<> testApp;
+				GetTestAppPath(logger, testApp);
+
+				ProcessStartInfo processInfo;
+				processInfo.application = testApp.data;
+				processInfo.workingDir = workingDir;
+				processInfo.arguments = "-popen";
+				processInfo.logLineFunc = [](void* userData, const tchar* line, u32 length, LogEntryType type)
+					{
+						LoggerWithWriter(g_consoleLogWriter, TC("")).Info(line);
+					};
+
+				ProcessHandle process = runProcess(processInfo);
+				if (!process.WaitForExit(100000))
+					return logger.Error(TC("UbaTestApp did not exit in 10 seconds"));
+				u32 exitCode = process.GetExitCode();
+
+				if (exitCode != 0)
+				{
+					for (auto& logLine : process.GetLogLines())
+						logger.Error(logLine.text.c_str());
+					return logger.Error(TC("UbaTestApp returned exit code %u"), exitCode);
+				}
+				return true;
+			});
+	}
+
 	const tchar* GetSystemApplication()
 	{
 		#if PLATFORM_WINDOWS
