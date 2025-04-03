@@ -2,8 +2,17 @@
 
 #include "CineAssemblySchema.h"
 
+#include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetToolsModule.h"
 #include "Modules/ModuleManager.h"
+
+const FSoftObjectPath UCineAssemblySchema::DefaultThumbnailPath = FSoftObjectPath(TEXT("/Shots/DefaultSchemaThumbnail.DefaultSchemaThumbnail"));
+
+UCineAssemblySchema::UCineAssemblySchema()
+{
+	ThumbnailBrush = MakeShared<FSlateBrush>();
+	ThumbnailBrush->ImageSize = FVector2D(64.0f, 64.0f);
+}
 
 void UCineAssemblySchema::PostLoad()
 {
@@ -18,12 +27,18 @@ void UCineAssemblySchema::PostEditChangeProperty(struct FPropertyChangedEvent& P
 
 	if (PropertyName == GET_MEMBER_NAME_CHECKED(UCineAssemblySchema, ThumbnailImage))
 	{
-		// We mark the new thumbnail as pending until the next time that the brush is requested from an external caller.
-		// This is because Slate holds on to the brush pointer, and assumes (in many places) that it will remain valid.
-		// So if we reset the brush pointer or reset its resource object now, we run the risk of crashing within Slate
-		// somewhere when it tries to access the stale brush.
-		bThumbnailPendingReset = true;
+		UpdateThumbnailBrush();
 	}
+}
+
+const FSlateBrush* UCineAssemblySchema::GetThumbnailBrush() const
+{
+	return ThumbnailBrush.Get();
+}
+
+bool UCineAssemblySchema::SupportsRename() const
+{
+	return bSupportsRename;
 }
 
 void UCineAssemblySchema::RenameAsset()
@@ -45,35 +60,17 @@ void UCineAssemblySchema::RenameAsset()
 	bSupportsRename = false;
 }
 
-bool UCineAssemblySchema::SupportsRename()
-{
-	return bSupportsRename;
-}
-
 void UCineAssemblySchema::UpdateThumbnailBrush()
 {
 	if (ThumbnailImage)
 	{
-		if (!ThumbnailBrush.IsValid())
-		{
-			ThumbnailBrush = MakeShareable(new FSlateBrush());
-		}
-
 		ThumbnailBrush->SetResourceObject(ThumbnailImage);
-		ThumbnailBrush->ImageSize = FVector2D(64.0f, 64.0f);
 	}
 	else
 	{
-		ThumbnailBrush.Reset();
-	}
-}
+		FAssetRegistryModule& AssetRegistryModule = FModuleManager::GetModuleChecked<FAssetRegistryModule>("AssetRegistry");
+		const FAssetData ThumbnailAssetData = AssetRegistryModule.Get().GetAssetByObjectPath(DefaultThumbnailPath);
 
-FSlateBrush* UCineAssemblySchema::GetThumbnailBrush()
-{
-	if (bThumbnailPendingReset)
-	{
-		UpdateThumbnailBrush();
+		ThumbnailBrush->SetResourceObject(ThumbnailAssetData.GetAsset());
 	}
-
-	return ThumbnailBrush.Get();
 }

@@ -15,6 +15,18 @@ FText UAssetDefinition_CineAssembly::GetAssetDisplayName() const
 	return LOCTEXT("AssetTypeActions_CineAssembly", "Cine Assembly");
 }
 
+FText UAssetDefinition_CineAssembly::GetAssetDisplayName(const FAssetData& AssetData) const
+{
+	const FAssetDataTagMapSharedView::FFindTagResult AssemblyType = AssetData.TagsAndValues.FindTag(UCineAssembly::AssetRegistryTag_AssemblyType);
+
+	if (AssemblyType.IsSet())
+	{
+		return FText::FromString(AssemblyType.GetValue());
+	}
+
+	return GetAssetDisplayName();
+}
+
 FText UAssetDefinition_CineAssembly::GetAssetDescription(const FAssetData& AssetData) const
 {
 	if (const UCineAssembly* const CineAssembly = Cast<UCineAssembly>(AssetData.GetAsset()))
@@ -42,6 +54,19 @@ TConstArrayView<FAssetCategoryPath> UAssetDefinition_CineAssembly::GetAssetCateg
 {
 	static const FAssetCategoryPath Categories[] = { EAssetCategoryPaths::Cinematics };
 	return Categories;
+}
+
+const FSlateBrush* UAssetDefinition_CineAssembly::GetThumbnailBrush(const FAssetData& InAssetData, const FName InClassName) const
+{
+	if (const UCineAssembly* const CineAssembly = Cast<UCineAssembly>(InAssetData.GetAsset()))
+	{
+		if (const UCineAssemblySchema* Schema = CineAssembly->GetSchema())
+		{
+			return Schema->GetThumbnailBrush();
+		}
+	}
+
+	return nullptr;
 }
 
 EAssetCommandResult UAssetDefinition_CineAssembly::OpenAssets(const FAssetOpenArgs& OpenArgs) const

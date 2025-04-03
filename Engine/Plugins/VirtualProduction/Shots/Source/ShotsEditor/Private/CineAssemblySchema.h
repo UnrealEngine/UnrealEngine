@@ -16,21 +16,21 @@ class UCineAssemblySchema : public UObject
 	GENERATED_BODY()
 
 public:
-	UCineAssemblySchema() = default;
+	UCineAssemblySchema();
 
 	//~ Begin UObject overrides
 	virtual void PostLoad() override;
 	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
 	//~ End UObject overrides
 
-	/** Renames the underlying schema asset */
-	void RenameAsset();
+	/** Returns the thumbnail brush used by this schema */
+	const FSlateBrush* GetThumbnailBrush() const;
 
 	/** Whether or not this schema can be renamed */
-	bool SupportsRename();
+	bool SupportsRename() const;
 
-	/** Returns the thumbnail brush used by this schema */
-	FSlateBrush* GetThumbnailBrush();
+	/** Renames the underlying schema asset */
+	void RenameAsset();
 
 private:
 	/** Updates the thumbnail brush resource */
@@ -58,4 +58,7 @@ private:
 
 	/** Whether the schema asset supports renaming */
 	bool bSupportsRename = false;
+
+	/** Asset path of the default thumbnail to use for schema assets */
+	static const FSoftObjectPath DefaultThumbnailPath;
 };

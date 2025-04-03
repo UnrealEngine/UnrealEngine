@@ -2,7 +2,9 @@
 
 #include "SCineAssemblyConfigWindow.h"
 
+#include "ContentBrowserModule.h"
 #include "Editor.h"
+#include "IContentBrowserSingleton.h"
 #include "IStructureDetailsView.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
@@ -60,7 +62,7 @@ void SCineAssemblyConfigWindow::Construct(const FArguments& InArgs, UCineAssembl
 								.Orientation(Orient_Horizontal)
 								.PhysicalSplitterHandleSize(2.0f)
 
-								+SSplitter::Slot()
+								+ SSplitter::Slot()
 								.Value(0.7f)
 								[
 									MakeCineTemplatePanel()
@@ -92,22 +94,67 @@ void SCineAssemblyConfigWindow::Construct(const FArguments& InArgs, UCineAssembl
 
 TSharedRef<SWidget> SCineAssemblyConfigWindow::MakeCineTemplatePanel()
 {
-	// TODO: Fill in this stubbed out panel
-	return SNew(SVerticalBox)
+	FContentBrowserModule& ContentBrowserModule = FModuleManager::Get().LoadModuleChecked<FContentBrowserModule>("ContentBrowser");
 
-		+ SVerticalBox::Slot()
-		.FillHeight(1.0f)
-		.HAlign(HAlign_Center)
+	// The asset picker will only display Cine Assembly Schema assets
+	FAssetPickerConfig Config;
+	Config.Filter.ClassPaths.Add(UCineAssemblySchema::StaticClass()->GetClassPathName());
+	Config.SelectionMode = ESelectionMode::Single;
+	Config.InitialAssetViewType = EAssetViewType::Tile;
+	Config.bFocusSearchBoxWhenOpened = false;
+	Config.bShowBottomToolbar = false;
+	Config.bAllowDragging = false;
+	Config.bAllowRename = false;
+	Config.bCanShowClasses = false;
+	Config.bCanShowFolders = false;
+	Config.bForceShowEngineContent = true;
+	Config.bForceShowPluginContent = true;
+	Config.bAddFilterUI = false;
+	Config.bShowPathInColumnView = true;
+	Config.OnAssetSelected = FOnAssetSelected::CreateSP(this, &SCineAssemblyConfigWindow::OnSchemaSelected);
+
+	const FName NoSchemaName = "No Schema";
+	FAssetData NoSchemaAssetData = FAssetData("/", "", NoSchemaName, FTopLevelAssetPath(""));
+
+	// Add a fake asset to the list (so that it appears as a tile in the asset picker) that represents a selection of no schema
+	Config.OnGetCustomSourceAssets = FOnGetCustomSourceAssets::CreateLambda([NoSchemaAssetData](const FARFilter& Filter, TArray<FAssetData>& OutAssets)
+		{
+			OutAssets.Add(NoSchemaAssetData);
+		});
+
+	Config.InitialAssetSelection = NoSchemaAssetData;
+
+	// The fake NoSchema asset should not display the normal asset tooltip, just a plain text-based tooltip describing what it is
+	Config.OnIsAssetValidForCustomToolTip = FOnIsAssetValidForCustomToolTip::CreateLambda([NoSchemaAssetData](FAssetData& AssetData)
+		{
+			return (AssetData == NoSchemaAssetData) ? true : false;
+		});
+
+	Config.OnGetCustomAssetToolTip = FOnGetCustomAssetToolTip::CreateLambda([](FAssetData& AssetData) -> TSharedRef<SToolTip>
+		{
+			return SNew(SToolTip).Text(LOCTEXT("NoSchemaToolTip", "Create a new assembly with no schema"));
+		});
+
+	return SNew(SBorder)
+		.BorderImage(FShotsEditorStyle::Get().GetBrush("ProductionWizard.PanelBackground"))
+		.Padding(16.0f)
 		[
-			SNew(SHorizontalBox)
-
-			+ SHorizontalBox::Slot()
-				.FillWidth(1.0f)
-				.VAlign(VAlign_Center)
-				[
-					SNew(STextBlock).Text(LOCTEXT("CineTemplatePanel", "CINE TEMPLATE PANEL"))
-				]
+			ContentBrowserModule.Get().CreateAssetPicker(Config)
 		];
+}
+
+void SCineAssemblyConfigWindow::OnSchemaSelected(const FAssetData& AssetData)
+{
+	if (UCineAssemblySchema* CineAssemblySchema = Cast<UCineAssemblySchema>(AssetData.GetAsset()))
+	{
+		SelectedSchema = CineAssemblySchema;
+	}
+	else
+	{
+		SelectedSchema = nullptr;
+	}
+
+	CineAssemblyToConfigure->SetSchema(SelectedSchema);
 }
 
 TSharedRef<SWidget> SCineAssemblyConfigWindow::MakeInfoPanel()
@@ -127,7 +174,7 @@ TSharedRef<SWidget> SCineAssemblyConfigWindow::MakeInfoPanel()
 
 	TabSwitcher = SNew(SWidgetSwitcher)
 		+ SWidgetSwitcher::Slot()
-			[ BuildStubWidget("OVERVIEW TAB CONTENT") ]
+			[ MakeOverviewWidget() ]
 
 		+ SWidgetSwitcher::Slot()
 			[ MakeDetailsWidget() ]
@@ -175,6 +222,76 @@ TSharedRef<SWidget> SCineAssemblyConfigWindow::MakeInfoPanel()
 		];
 }
 
+TSharedRef<SWidget> SCineAssemblyConfigWindow::MakeOverviewWidget()
+{
+	return SNew(SBorder)
+		.BorderImage(FShotsEditorStyle::Get().GetBrush("ProductionWizard.PanelBackground"))
+		.Padding(16.0f)
+		[
+			SNew(SVerticalBox)
+
+			// TODO: Populate this with an actual preview image sourced from the schema
+			+ SVerticalBox::Slot()
+				.Padding(0.0f, 0.0f, 0.0f, 16.0f)
+				.MinHeight(300.0f)
+				.MaxHeight(300.0f)
+				[
+					SNew(SBorder)
+						.BorderImage(FShotsEditorStyle::Get().GetBrush("Borders.Background"))
+						.HAlign(HAlign_Center)
+						.VAlign(VAlign_Center)
+						[
+							SNew(STextBlock).Text(LOCTEXT("PreviewImageText", "PREVIEW IMAGE"))
+						]
+				]
+
+			+ SVerticalBox::Slot()
+				.AutoHeight()
+				.Padding(0.0f, 0.0f, 0.0f, 4.0f)
+				[
+					SNew(STextBlock)
+						.AutoWrapText(true)
+						.Text_Lambda([this]() -> FText
+						{
+							const FText NoSchemaText = LOCTEXT("SchemaInstructions", "Choose a schema to use as the base for configuring your Cine Assembly, or proceed with no schema.");
+							return SelectedSchema ? FText::FromString(SelectedSchema->SchemaName) : NoSchemaText;
+						})
+				]
+
+			+ SVerticalBox::Slot()
+				.AutoHeight()
+				.Padding(0.0f, 0.0f, 0.0f, 8.0f)
+				[
+					SNew(STextBlock)
+						.Text(LOCTEXT("SchemClassName", "Cine Assembly Schema"))
+						.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+						.Visibility_Lambda([this]() -> EVisibility 
+						{
+							return SelectedSchema ? EVisibility::Visible : EVisibility::Collapsed;
+						})
+				]
+
+			+ SVerticalBox::Slot()
+				.AutoHeight()
+				[
+					SNew(STextBlock)
+						.Text_Lambda([this]() -> FText
+						{
+							if (SelectedSchema)
+							{
+								return !SelectedSchema->Description.IsEmpty() ? FText::FromString(SelectedSchema->Description) : LOCTEXT("EmptyDescription", "No description");
+							}
+							return FText::GetEmpty();
+						})
+						.Visibility_Lambda([this]() -> EVisibility
+						{
+							return SelectedSchema ? EVisibility::Visible : EVisibility::Collapsed;
+						})
+
+				]
+		];
+}
+
 TSharedRef<SWidget> SCineAssemblyConfigWindow::MakeDetailsWidget()
 {
 	FPropertyEditorModule& PropertyEditor = FModuleManager::Get().LoadModuleChecked<FPropertyEditorModule>(TEXT("PropertyEditor"));
@@ -196,7 +313,6 @@ TSharedRef<SWidget> SCineAssemblyConfigWindow::MakeNotesWidget()
 		+ SVerticalBox::Slot()
 		.Padding(16.0f)
 		.AutoHeight()
-		.HAlign(HAlign_Left)
 		[
 			SNew(STextBlock)
 				.Text(LOCTEXT("NoteInstructions", "The following notes will be stored on the shot. This can also be edited later."))
