@@ -115,6 +115,7 @@ void STagWidget::Construct(const FArguments& InArgs)
 					return FLinearColor::White;
 			}})
 			.Text_Lambda([this](){ return FText::FromString(FString::Printf(TEXT("%s%s"), *this->Tag->Definition.TagLabel, Tag->GetCurrentValidationConfig(ModelInterface->GetDepotFilesInCL()).bIsMandatory ? TEXT(" *") : TEXT(""))); })
+			.ToolTipText(FText::FromString(Tag->Definition.ToolTip))
 			.Font(FAppStyle::Get().GetFontStyle("SmallFont"))
 		]
 	];
