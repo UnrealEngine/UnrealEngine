@@ -122,7 +122,7 @@ inline bool IsValidCell(const FCellHeader& CellHeader)
 inline bool IsValidCell(const FPackedCellHeader& CellHeader)
 {
 	// For a valid cell the value is always nonzero
-	return CellHeader.Packed1 != 0u;
+	return CellHeader.Packed0 != 0u;
 }
 
 inline FCellHeader UnpackCellHeader(const FPackedCellHeader& Packed)

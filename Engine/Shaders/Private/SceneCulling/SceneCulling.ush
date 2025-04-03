@@ -46,9 +46,9 @@ FCellHeader UnpackCellHeader(FPackedCellHeader Packed)
 	uint4 Bits = uint4(Packed.Packed0, Packed.Packed1, 0u, 0u);
 	FCellHeader Result;
 	uint Offset = 0u;
-	Result.ItemChunksOffset = ReadBits(Bits, Offset, INSTANCE_HIERARCHY_CELL_HEADER_OFFSET_BITS);
-	Result.NumStaticChunks  = ReadBits(Bits, Offset, INSTANCE_HIERARCHY_CELL_HEADER_COUNT_BITS);
 	Result.NumDynamicChunks = ReadBits(Bits, Offset, INSTANCE_HIERARCHY_CELL_HEADER_COUNT_BITS); 
+	Result.NumStaticChunks  = ReadBits(Bits, Offset, INSTANCE_HIERARCHY_CELL_HEADER_COUNT_BITS);
+	Result.ItemChunksOffset = ReadBits(Bits, Offset, INSTANCE_HIERARCHY_CELL_HEADER_OFFSET_BITS);
 	
 	Result.bIsValid = Result.NumDynamicChunks != 0u;
 	if (Result.bIsValid)
