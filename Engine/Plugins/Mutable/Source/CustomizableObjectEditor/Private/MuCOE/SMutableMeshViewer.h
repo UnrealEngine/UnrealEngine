@@ -5,7 +5,6 @@
 #include "MuR/Mesh.h"
 #include "UObject/GCObject.h"
 #include "Widgets/SCompoundWidget.h"
-#include "MuCOE/SCustomizableObjectLayoutGrid.h"
 
 template <typename ItemType> class SListView;
 
@@ -93,9 +92,6 @@ private:
 	TSharedPtr<SListView<TSharedPtr<FBufferElement>>> VertexBuffersSlateView;
 	TSharedPtr<SListView<TSharedPtr<FBufferElement>>> IndexBuffersSlateView;
 
-	/** Widget to show the UVs */
-	TSharedPtr<SCustomizableObjectLayoutGrid> LayoutGridWidget;
-
 private:
 
 	/** Generates all slate objects related with the Mesh Viewport Slate */
@@ -106,11 +102,6 @@ private:
 	
 	/** Method called each time the mesh selected changes so the UI gets updated reliably */
 	void OnMeshChanged();
-
-	/** UV widget callbacks. */
-	FIntPoint GetGridSize() const;
-	TArray<FCustomizableObjectLayoutBlock> GetBlocks() const;
-	TArray<FVector2f> GetUVs() const;
 
 private:
 	

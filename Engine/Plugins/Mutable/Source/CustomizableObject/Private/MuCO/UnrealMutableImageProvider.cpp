@@ -354,13 +354,7 @@ TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetR
 	TSharedPtr<mu::FImage> Image = MakeShared<mu::FImage>();
 
 	FScopeLock Lock(&RuntimeReferencedLock);
-	if (!RuntimeReferencedImages.Contains(ModelPtr))
-	{
-		UE_LOG(LogMutable, Error, TEXT("Failed to load image [%i]. Model not registered in the provider."), Id);
-		ResultCallback(CreateDummy());
-		return Invoke(TrivialReturn);
-	}
-
+	
 	TArray<FMutableSourceTextureData>& SourceTextures = RuntimeReferencedImages[ModelPtr].SourceTextures;
 	if (!SourceTextures.IsValidIndex(Id))
 	{
