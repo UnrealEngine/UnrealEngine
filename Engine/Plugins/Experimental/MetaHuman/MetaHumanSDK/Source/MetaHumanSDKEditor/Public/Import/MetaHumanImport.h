@@ -2,12 +2,19 @@
 
 #pragma once
 
-#include "Containers/Array.h"
-#include "Templates/SharedPointer.h"
-#include "Delegates/Delegate.h"
+#include "ProjectUtilities/MetaHumanProjectUtilities.h"
 
-class UMetaHumanAssetReport;
+#include "Containers/Array.h"
+#include "Delegates/Delegate.h"
+#include "Misc/TVariant.h"
+#include "Templates/SharedPointer.h"
+
+class FJsonObject;
+class FSourceMetaHuman;
 class FZipArchiveReader;
+class UGroomAsset;
+class UMetaHumanAssetReport;
+class USkeletalMesh;
 
 namespace UE::MetaHuman
 {
@@ -58,7 +65,7 @@ struct FQuixelAccountMetaHumanEntry
 };
 
 /**
- * Struct giving parameters for an import operation
+ * Struct giving parameters for an import operation for a MetaHuman character
  */
 struct FMetaHumanImportDescription
 {
@@ -78,8 +85,59 @@ struct FMetaHumanImportDescription
 	UMetaHumanAssetReport* Report = nullptr; // If present, log messages to this report
 };
 
-class FSourceMetaHuman;
-class FInstalledMetaHuman;
+/**
+ * Struct describing the source of a set of files to import as a MetaHuman Asset Group
+ */
+struct FFileSource
+{
+	enum class ECopyResult: uint32
+	{
+		Success,
+		MissingSource,
+		Failure
+	};
+
+	/**
+	 * Constructs a FileSource that is a local folder on disk
+	 * @param FilePath The file path to use to resolve relative paths to source files
+	 */
+	FFileSource(const FString& FilePath);
+
+	/**
+	 * Constructs a FileSource that is a zip file
+	 * @param Archive The zip archive containing files
+	 */
+	FFileSource(const TSharedPtr<FZipArchiveReader>& Archive);
+
+	/**
+	 * @param SourceFilePath The relative path to the source file
+	 * @param DestinationFilePath The absolute path to copy the source file to
+	 * @return The status of the copy operation
+	 */
+	ECopyResult CopySingleFile(const FString& SourceFilePath, const FString& DestinationFilePath) const;
+
+	/**
+	 *
+	 * @param SourceFilePath The relative path to the JSON file
+	 * @return The JsonObject if loaded correctly, nullptr otherwise
+	 */
+	TSharedPtr<FJsonObject> ReadJson(const FString& SourceFilePath) const;
+
+private:
+	TVariant<FString, TSharedPtr<FZipArchiveReader>> Root;
+};
+
+/**
+ * Struct giving parameters for an import operation for an Asset Group
+ */
+struct FAssetGroupImportDescription
+{
+	FString Name; // The Name of the AssetGroup
+	FString TargetRootAssetPath; // The target asset path to import to. e.g. /Game/Folder/MyGrooms
+	FString SourceRootAssetPath; // The path to the assets in their source project
+	FFileSource FileSource; // The FileSource containing the asset group
+	UMetaHumanAssetReport* Report; // The Report to populate with the results of the import operation
+};
 
 /**
  * Utility class handling the import or MetaHumans into a project.
@@ -106,7 +164,25 @@ public:
 	 * @param ImportDescription the parameters for the import
 	 * @return Whether the export succeeded
 	 */
-	bool ImportMetaHuman(const FMetaHumanImportDescription& ImportDescription) const;
+	TOptional<UObject*> ImportMetaHuman(const FMetaHumanImportDescription& ImportDescription) const;
+
+
+	/**
+	 * This method imports a Groom into a project, handling asset unloading and re-loading.
+	 *
+	 * @param ImportDescription the parameters for the import
+	 * @return Whether the export succeeded
+	 */
+	TOptional<UGroomAsset*> ImportGroom(const FAssetGroupImportDescription ImportDescription) const;
+
+	/**
+	 * This method imports a piece of leacy clothing (a skelmesh bound to a standard MetaHuman skeleton) into a project,
+	 * handling asset unloading and re-loading.
+	 *
+	 * @param ImportDescription the parameters for the import
+	 * @return Whether the export succeeded
+	 */
+	TOptional<USkeletalMesh*> ImportLegacyClothing(const FAssetGroupImportDescription ImportDescription) const;
 
 	/**
 	 *

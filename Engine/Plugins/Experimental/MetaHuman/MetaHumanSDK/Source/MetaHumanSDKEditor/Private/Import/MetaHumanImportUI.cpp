@@ -3,6 +3,8 @@
 #include "Import/MetaHumanImportUI.h"
 #include "MetaHumanTypes.h"
 #include "MetaHumanVersionService.h"
+#include "ProjectUtilities/MetaHumanProjectUtilities.h"
+
 #include "Editor.h"
 #include "SPrimaryButton.h"
 #include "Misc/MessageDialog.h"
@@ -648,7 +650,7 @@ namespace Private
 	};
 }
 
-EImportOperationUserResponse DisplayUpgradeWarning(const FSourceMetaHuman& SourceMetaHuman, const TSet<FString>& IncompatibleCharacters, const TArray<FInstalledMetaHuman>& InstalledMetaHumans, const TSet<FString>& AvailableMetaHumans, const FAssetOperationPaths& AssetOperations)
+EImportOperationUserResponse DisplayUpgradeWarning(const FSourceMetaHuman& SourceMetaHuman, const TSet<FString>& IncompatibleCharacters, const TArray<FInstalledMetaHuman>& InstalledMetaHumans, const TSet<FString>& AvailableMetaHumans, const FAssetOperations& AssetOperations)
 {
 	using namespace UE::MetaHuman::Private;
 
@@ -682,7 +684,7 @@ EImportOperationUserResponse DisplayUpgradeWarning(const FSourceMetaHuman& Sourc
 	for (int i = 0; i < AssetOperations.Update.Num(); i++)
 	{
 		UpdateList.Add(MakeShared<FFileChangeData>(FFileChangeData{
-			FText::FromString(AssetOperations.Update[i]),
+			FText::FromString(AssetOperations.Update[i].SourceFile),
 			AssetOperations.UpdateReasons[i]
 		}));
 	}

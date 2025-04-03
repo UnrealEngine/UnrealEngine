@@ -37,7 +37,7 @@ public:
 	{
 		TPair<FMetaHumanImportDescription, TSharedPtr<TPromise<bool>>> Item;
 		ImportQueue.Dequeue(Item);
-		Item.Value->SetValue(FMetaHumanImport::Get()->ImportMetaHuman(Item.Key));
+		Item.Value->SetValue(FMetaHumanImport::Get()->ImportMetaHuman(Item.Key).IsSet());
 	}
 
 	virtual ~FMetaHumanAssetUpdateHandlerImpl() override

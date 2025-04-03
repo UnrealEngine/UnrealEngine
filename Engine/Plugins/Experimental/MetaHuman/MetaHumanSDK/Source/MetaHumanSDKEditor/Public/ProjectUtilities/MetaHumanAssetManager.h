@@ -142,6 +142,27 @@ struct METAHUMANSDKEDITOR_API FMetaHumanAssetDescription
 };
 
 /**
+ * A single item in a MetaHuman Archive
+ */
+USTRUCT(BlueprintType)
+struct METAHUMANSDKEDITOR_API FMetaHumanArchiveEntry
+{
+	GENERATED_BODY()
+
+	/**
+	 * The path to this file relative to the root of the archive
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="ArchiveContents")
+	FString Path;
+
+	/**
+	 * The version of the file in format Major.Minor. If no version is available the version should be 0.0
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="ArchiveContents")
+	FString Version;
+};
+
+/**
  * Description of the contents of a MetaHuman Archive
  */
 USTRUCT(BlueprintType)
@@ -150,7 +171,7 @@ struct METAHUMANSDKEDITOR_API FMetaHumanArchiveContents
 	GENERATED_BODY()
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="ArchiveContents")
-	TArray<FString> Files;
+	TArray<FMetaHumanArchiveEntry> Files;
 };
 
 /**

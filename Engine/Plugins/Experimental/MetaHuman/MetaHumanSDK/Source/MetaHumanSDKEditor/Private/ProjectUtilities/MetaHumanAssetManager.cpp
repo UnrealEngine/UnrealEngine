@@ -43,14 +43,31 @@ FString GetFilename(const FString& PackageName)
 	return Filename;
 }
 
-FString WriteToArchive(const FString& Filename, const FString& RootPackagePath, FZipArchiveWriter& ArchiveWriter)
+FMetaHumanArchiveEntry WriteToArchive(const FString& Filename, const FString& RootPackagePath, FZipArchiveWriter& ArchiveWriter, FString Version)
 {
 	TArray<uint8> Data;
 	FFileHelper::LoadFileToArray(Data, *Filename);
 	FString RelativeFilename = Filename;
 	FPaths::MakePathRelativeTo(RelativeFilename, *RootPackagePath);
 	ArchiveWriter.AddFile(RelativeFilename, Data, FDateTime::Now());
-	return RelativeFilename;
+	return {RelativeFilename, Version};
+}
+
+FMetaHumanArchiveEntry WriteUAssetToArchive(const FString& Package, const FString& RootPackagePath, FZipArchiveWriter& ArchiveWriter)
+{
+	FString Version = TEXT("0.0");
+	FString MainAssetName = FPaths::GetPath(Package) / FString::Format(TEXT("{0}.{0}"), {FPaths::GetBaseFilename(Package)});
+	if (const UObject* Asset = LoadObject<UObject>(nullptr, *MainAssetName))
+	{
+		if (const TMap<FName, FString>* Metadata = FMetaData::GetMapForObject(Asset))
+		{
+			if (const FString* VersionMetaData = Metadata->Find(TEXT("MHAssetVersion")))
+			{
+				Version = *VersionMetaData;
+			}
+		}
+	}
+	return WriteToArchive(GetFilename(Package), RootPackagePath, ArchiveWriter, Version);
 }
 
 template <typename T>
@@ -86,23 +103,40 @@ FMetaHumanArchiveContents UMetaHumanAssetManager::CreateArchive(const FMetaHuman
 	IFileHandle* ArchiveFile = FPlatformFileManager::Get().GetPlatformFile().OpenWrite(*ArchivePath);
 	FZipArchiveWriter ArchiveWriter(ArchiveFile);
 
-	const FString RootPackageFilename = GetFilename(Asset.AssetData.PackageName.ToString());
-	const FString RootPackagePath = FPaths::GetPath(RootPackageFilename);
+	const FString RootPackage = Asset.AssetData.PackageName.ToString();
+	FString RootPackagePath = GetFilename(RootPackage);
+
+	if (Asset.AssetType == EMetaHumanAssetType::MetaHuman)
+	{
+		// If we are a MetaHuman we need to go up another folder to get the proper root path.
+		RootPackagePath = FPaths::GetPath(RootPackagePath);
+	}
 
 	FMetaHumanArchiveContents Contents;
-	Contents.Files.Add(WriteToArchive(RootPackageFilename, RootPackagePath, ArchiveWriter));
 	for (const FName& Dependency : Asset.DependentPackages)
 	{
-		Contents.Files.Add(WriteToArchive(GetFilename(Dependency.ToString()), RootPackagePath, ArchiveWriter));
+		Contents.Files.Add(WriteUAssetToArchive(Dependency.ToString(), RootPackagePath, ArchiveWriter));
 	}
 
-	const FString VersionFile = RootPackagePath / TEXT("VersionInfo.txt");
-	if (IFileManager::Get().FileExists(*VersionFile))
+	// Add in optional extra MetaHuman data files
+	if (Asset.AssetType == EMetaHumanAssetType::MetaHuman)
 	{
-		Contents.Files.Add(WriteToArchive(VersionFile, RootPackagePath, ArchiveWriter));
+		const FString VersionFile = RootPackagePath / TEXT("VersionInfo.txt");
+		if (IFileManager::Get().FileExists(*VersionFile))
+		{
+			Contents.Files.Add(WriteToArchive(VersionFile, RootPackagePath, ArchiveWriter, TEXT("0.0")));
+		}
+		const FString DnaFile = RootPackagePath / TEXT("SourceAssets") / Asset.Name.ToString() + TEXT(".dna");
+		if (IFileManager::Get().FileExists(*DnaFile))
+		{
+			Contents.Files.Add(WriteToArchive(DnaFile, RootPackagePath, ArchiveWriter, TEXT("0.0")));
+		}
+		const FString CommonVersionFile = FPaths::GetPath(RootPackagePath) / TEXT("Common") / TEXT("VersionInfo.txt");
+		if (IFileManager::Get().FileExists(*CommonVersionFile))
+		{
+			Contents.Files.Add(WriteToArchive(CommonVersionFile, RootPackagePath, ArchiveWriter, TEXT("0.0")));
+		}
 	}
-
-	// TODO: Add other sidecar files such as DNA if desired.
 
 	AddJsonToArchive(Asset, TEXT("Manifest.json"), ArchiveWriter);
 	AddJsonToArchive(Contents, TEXT("FileList.json"), ArchiveWriter);
@@ -195,9 +229,9 @@ FMetaHumanAssetDescription& UMetaHumanAssetManager::UpdateAssetDetails(FMetaHuma
 					Asset.TextureCount += 1;
 					if (bAllTexturesSquare && AssetClass->IsChildOf<UTexture2D>())
 					{
-						if(const UTexture2D* Texture = Cast<UTexture2D>(AssetData.GetSoftObjectPath().TryLoad()))
+						if (const UTexture2D* Texture = Cast<UTexture2D>(AssetData.GetSoftObjectPath().TryLoad()))
 						{
-							if(Texture->GetSizeX() != Texture->GetSizeY())
+							if (Texture->GetSizeX() != Texture->GetSizeY())
 							{
 								bAllTexturesSquare = false;
 							}
@@ -207,7 +241,7 @@ FMetaHumanAssetDescription& UMetaHumanAssetManager::UpdateAssetDetails(FMetaHuma
 				else if (AssetClass->IsChildOf<UStaticMesh>())
 				{
 					Asset.UniqueMeshes += 1;
-					if(const UStaticMesh* StaticMesh = Cast<UStaticMesh>(AssetData.GetSoftObjectPath().TryLoad()))
+					if (const UStaticMesh* StaticMesh = Cast<UStaticMesh>(AssetData.GetSoftObjectPath().TryLoad()))
 					{
 						Asset.Bounds += StaticMesh->GetBounds().GetBox();
 						Asset.VertexCount += StaticMesh->GetNumVertices(LodZeroIndex);
@@ -217,7 +251,7 @@ FMetaHumanAssetDescription& UMetaHumanAssetManager::UpdateAssetDetails(FMetaHuma
 				else if (AssetClass->IsChildOf<USkeletalMesh>())
 				{
 					Asset.UniqueMeshes += 1;
-					if(const USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(AssetData.GetSoftObjectPath().TryLoad()))
+					if (const USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(AssetData.GetSoftObjectPath().TryLoad()))
 					{
 						Asset.Bounds += SkeletalMesh->GetBounds().GetBox();
 						Asset.VertexCount += SkeletalMesh->GetMeshDescription(LodZeroIndex)->Vertices().Num();
@@ -226,7 +260,7 @@ FMetaHumanAssetDescription& UMetaHumanAssetManager::UpdateAssetDetails(FMetaHuma
 				}
 				else if (AssetClass->IsChildOf<UGroomAsset>())
 				{
-					if(UGroomAsset* GroomAsset = Cast<UGroomAsset>(AssetData.GetSoftObjectPath().TryLoad()))
+					if (UGroomAsset* GroomAsset = Cast<UGroomAsset>(AssetData.GetSoftObjectPath().TryLoad()))
 					{
 						Asset.Bounds += FBox(GroomAsset->GetHairDescriptionGroups().Bounds.GetBox());
 						Asset.TriangleCount += GroomAsset->GetHairDescription().GetNumStrands();

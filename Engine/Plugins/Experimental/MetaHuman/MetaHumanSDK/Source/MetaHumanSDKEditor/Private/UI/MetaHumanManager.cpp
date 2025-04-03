@@ -5,16 +5,16 @@
 #include "MetaHumanAssetReport.h"
 #include "MetaHumanSDKSettings.h"
 #include "UI/MetaHumanStyleSet.h"
-#include "UI/SAssetGroupNavigation.h"
 #include "UI/SAssetGroupItemView.h"
+#include "UI/SAssetGroupNavigation.h"
 
 #include "Framework/Application/SlateApplication.h"
 #include "Interfaces/IMainFrameModule.h"
+#include "Misc/ScopedSlowTask.h"
+#include "ProjectUtilities/MetaHumanAssetManager.h"
 #include "Styling/SlateStyle.h"
 #include "Styling/SlateStyleRegistry.h"
 #include "ToolMenus.h"
-#include "Misc/ScopedSlowTask.h"
-#include "ProjectUtilities/MetaHumanAssetManager.h"
 #include "Verification/MetaHumanVerificationRuleCollection.h"
 #include "Verification/VerifyMetaHumanGroom.h"
 #include "Verification/VerifyObjectValid.h"
@@ -129,10 +129,10 @@ private:
 		TArray<FString> SelectedFilenames;
 		if (!FDesktopPlatformModule::Get()->SaveFileDialog(
 			FSlateApplication::Get().FindBestParentWindowHandleForDialogs(AsShared()),
-			TEXT("Save as ZIP file..."),
+			TEXT("Save as MetaHuman Package file..."),
 			TEXT(""),
-			TEXT(""),
-			TEXT("ZIP file (*.zip)|*.zip"),
+			SelectedItem->Name.ToString(),
+			TEXT("MetaHuman Package file (*.mhpkg)|*.mhpkg"),
 			EFileDialogFlags::None,
 			SelectedFilenames))
 		{

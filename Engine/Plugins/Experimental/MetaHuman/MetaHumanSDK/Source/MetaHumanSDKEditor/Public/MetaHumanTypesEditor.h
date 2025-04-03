@@ -1,203 +1,165 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
-#include "MetaHumanTypes.h"
-#include "ProjectUtilities/MetaHumanProjectUtilities.h"
+#include "Containers/UnrealString.h"
 
-#include "Misc/PackagePath.h"
-#include "Misc/Paths.h"
-
-// Common data types used in various parts of the MetaHumanSDK
-// TODO: Factor code (and hence dependencies) out into .cpp files.
+enum class EMetaHumanQualityLevel : uint8;
+class FZipArchiveReader;
 
 namespace UE::MetaHuman
 {
-/*
- * Represents the Asset Version stored in MetaData on MetaHuman assets. Major version changes imply breaking changes.
- */
-struct FMetaHumanAssetVersion
-{
-	int32 Major;
-	int32 Minor;
-
-	friend bool operator <(const FMetaHumanAssetVersion& Left, const FMetaHumanAssetVersion& Right)
-	{
-		return Left.Major < Right.Major || (Left.Major == Right.Major && Left.Minor < Right.Minor);
-	}
-	friend bool operator>(const FMetaHumanAssetVersion& Left, const FMetaHumanAssetVersion& Right) { return Right < Left; }
-	friend bool operator<=(const FMetaHumanAssetVersion& Left, const FMetaHumanAssetVersion& Right) { return !(Left > Right); }
-	friend bool operator>=(const FMetaHumanAssetVersion& Left, const FMetaHumanAssetVersion& Right) { return !(Left < Right); }
-
-	friend bool operator ==(const FMetaHumanAssetVersion& Left, const FMetaHumanAssetVersion& Right)
-	{
-		return Right.Major == Left.Major && Right.Minor == Left.Minor;
-	}
-
-	friend bool operator!=(const FMetaHumanAssetVersion& Left, const FMetaHumanAssetVersion& Right) { return !(Left == Right); }
-
-	static FMetaHumanAssetVersion FromString(const FString& String)
-	{
-		FString MajorPart;
-		FString MinorPart;
-		String.Split(TEXT("."), &MajorPart, &MinorPart);
-		return FMetaHumanAssetVersion{FCString::Atoi(*MajorPart), FCString::Atoi(*MinorPart)};
-	}
-
-	FString AsString() const
-	{
-		return FString::Format(TEXT("{0}.{1}"), {Major, Minor});
-	}
-};
-
-// Reason for performing an update (currently only version difference, but this could be extended).
-struct FAssetUpdateReason
-{
-	FMetaHumanAssetVersion OldVersion;
-	FMetaHumanAssetVersion NewVersion;
-
-	// Whether the update is a breaking change (change in major version number)
-	bool IsBreakingChange() const
-	{
-		return NewVersion.Major != OldVersion.Major;
-	}
-};
-
-// List of relative asset paths to be Added, Replaced etc. as part of the current import action
-struct FAssetOperationPaths
-{
-	TArray<FString> Add;
-	TArray<FString> Replace;
-	TArray<FString> Skip;
-	TArray<FString> Update;
-	TArray<FAssetUpdateReason> UpdateReasons;
-};
-
-// Helper structure to simplify management of file and asset paths. All paths are absolute and explicitly either
-// a file path or an asset path.
-struct FImportPaths
+// Helper structure describing the normal file and asset structure for Legacy MetaHumans. Used during the import of
+// a MetaHuman to a project
+struct METAHUMANSDKEDITOR_API FImportPaths
 {
 	inline static const FString MetaHumansFolderName = TEXT("MetaHumans");
 	inline static const FString CommonFolderName = TEXT("Common");
 
-	explicit FImportPaths(const FString& InSourceCommonFilePath, const FString& InSourceCharacterFilePath, const FString& InDestinationCommonAssetPath, const FString& InDestinationCharacterAssetPath);
+	// Construction
+	explicit FImportPaths(const FString& InSourceRootFilePath, const FString& InSourceAssetPath, const FString& InDestinationCommonAssetPath, const FString& InDestinationCharacterAssetPath);
 
-	static FString FilenameToAssetName(const FString& Filename)
-	{
-		return FString::Format(TEXT("{0}.{0}"), {FPaths::GetBaseFilename(Filename)});
-	}
+	/**
+	 * @param Filename The name of a file containing an asset that is part of a MetaHuman asset group
+	 * @return The default name of the asset contained in that file
+	 */
+	static FString FilenameToAssetName(const FString& Filename);
 
-	static FString AssetNameToFilename(const FString& AssetName)
-	{
-		return FString::Format(TEXT("{0}{1}"), {AssetName, LexToString(EPackageExtension::Asset)});
-	}
+	/**
+	 * @param AssetName The name an asset that is part of a MetaHuman asset group
+	 * @return The default name of the file containing that asset
+	 */
+	static FString AssetNameToFilename(const FString& AssetName);
 
-	FString CharacterNameToBlueprintAssetPath(const FString& CharacterName) const
-	{
-		return DestinationCharacterAssetPath / FString::Format(TEXT("BP_{0}.BP_{0}"), {CharacterName});
-	}
+	/**
+	 * Convert from the name of the MetaHuman to the default name for the main Blueprint Asset
+	 * @param CharacterName The MetaHuman Name to convert
+	 * @return The name of the default blueprint asset
+	 */
+	FString CharacterNameToBlueprintAssetPath(const FString& CharacterName) const;
 
-	/** Given a relative path from the manifest, calculate the full path to the corresponding source file. */
-	FString GetSourceFile(const FString& RelativeFilePath) const
-	{
-		return FPaths::Combine(SourceRootFilePath, RelativeFilePath);
-	}
+	/**
+	 * Given a relative path from the manifest, calculate the full path to the corresponding source file.
+	 * @param RelativeFilePath The path relative to the root
+	 * @return The full path to the source file
+	 */
+	FString GetSourceFile(const FString& RelativeFilePath) const;
 
-	/** Given a relative path from the manifest, calculate the full path to the corresponding destination file. */
-	FString GetDestinationFile(const FString& RelativeFilePath) const
-	{
-		FString RootPath;
-		FString ChildPath;
-		RelativeFilePath.Split(TEXT("/"), &RootPath, &ChildPath);
-		const FString DestinationRoot = RootPath == CommonFolderName ? DestinationCommonFilePath : DestinationCharacterFilePath;
-		return DestinationRoot / ChildPath;
-	}
+	/**
+	 * Given a relative path from the manifest, calculate the full path to the corresponding destination file.
+	 * @param RelativeFilePath The path relative to the root
+	 * @return The full path to the destination file
+	 */
+	FString GetDestinationFile(const FString& RelativeFilePath) const;
 
-	/** Given a relative path from the manifest, calculate the asset path to the corresponding destination asset. */
-	FString GetDestinationAsset(const FString& RelativeFilePath) const
-	{
-		FString RootPath;
-		FString ChildPath;
-		RelativeFilePath.Split(TEXT("/"), &RootPath, &ChildPath);
-		const FString DestinationRoot = RootPath == CommonFolderName ? DestinationCommonAssetPath : DestinationCharacterAssetPath;
-		return DestinationRoot / FPaths::GetPath(ChildPath) / FilenameToAssetName(ChildPath);
-	}
+	/**
+	 * Given a relative path from the manifest, calculate the full asset path to the corresponding destination package.
+	 * @param RelativeFilePath The path relative to the root
+	 * @return The full asset path to the destination package
+	 */
+	FString GetDestinationPackage(const FString& RelativeFilePath) const;
 
-	/** Given a relative path from the manifest, calculate the asset path to the corresponding destination package. */
-	FString GetDestinationPackage(const FString& RelativeFilePath) const
-	{
-		FString RootPath;
-		FString ChildPath;
-		RelativeFilePath.Split(TEXT("/"), &RootPath, &ChildPath);
-		const FString DestinationRoot = RootPath == CommonFolderName ? DestinationCommonAssetPath : DestinationCharacterAssetPath;
-		return DestinationRoot / ChildPath;
-	}
+	/**
+	 * Given a relative path from the manifest, calculate the full asset path to the corresponding source package.
+	 * @param RelativeFilePath The path relative to the root
+	 * @return The full asset path to the source package
+	 */
+	FString GetSourcePackage(const FString& RelativeFilePath) const;
 
 	FString SourceRootFilePath;
-	FString SourceCharacterFilePath;
-	FString SourceCommonFilePath;
+	FString SourceRootAssetPath;
 
 	FString DestinationCharacterRootFilePath;
 	FString DestinationCharacterFilePath;
 	FString DestinationCommonFilePath;
-
 	FString DestinationCharacterAssetPath;
 	FString DestinationCommonAssetPath;
 };
 
+// Representation of a MetaHuman Version. This is a simple semantic-versioning style version number that is stored
+// in a Json file at a specific location in the directory structure that MetaHumans use.
+struct METAHUMANSDKEDITOR_API FMetaHumanVersion
+{
+	// Currently default initialisation == 0.0.0 which is not a valid version.
+	FMetaHumanVersion() = default;
+
+	// Construction
+	explicit FMetaHumanVersion(const FString& VersionString);
+	explicit FMetaHumanVersion(const int Major, const int Minor, const int Revision);
+
+	// Comparison operators
+	friend bool operator <(const FMetaHumanVersion& Left, const FMetaHumanVersion& Right);
+	friend bool operator >(const FMetaHumanVersion& Left, const FMetaHumanVersion& Right);
+	friend bool operator <=(const FMetaHumanVersion& Left, const FMetaHumanVersion& Right);
+	friend bool operator >=(const FMetaHumanVersion& Left, const FMetaHumanVersion& Right);
+	friend bool operator ==(const FMetaHumanVersion& Left, const FMetaHumanVersion& Right);
+	friend bool operator !=(const FMetaHumanVersion& Left, const FMetaHumanVersion& Right);
+
+	// Hash function
+	friend uint32 GetTypeHash(FMetaHumanVersion Version);
+
+	/**
+	 * Check for asset compatibility (major version matches) between two MetaHumans
+	 * @param Other The other MetaHuman to compare against
+	 */
+	bool IsCompatible(const FMetaHumanVersion& Other) const;
+
+	/**
+	 * COnverts the Version to a string.
+	 * @return The canonical string representation of the MetaHuman version.
+	 */
+	FString AsString() const;
+
+	/**
+	 * Reads the MetaHuman Version from the file that comes with an exported MetaHuman
+	 * @param VersionFilePath Path to the VersionInfo.txt file that is part of an exported MetaHuman
+	 * @return The MetaHumanVersion contained in the file
+	 */
+	static FMetaHumanVersion ReadFromFile(const FString& VersionFilePath);
+
+	/**
+	 * Reads the MetaHuman Version from the file that comes with a MetaHuman that is packaged in a MetaHuman archive
+	 * @param VersionFilePath Path to the VersionInfo.txt file that is part of a MetaHuman package
+	 * @return The MetaHumanVersion contained in the file
+	 */
+	static FMetaHumanVersion ReadFromArchive(const FString& VersionFilePath, FZipArchiveReader* Archive);
+
+	int32 Major = 0;
+	int32 Minor = 0;
+	int32 Revision = 0;
+};
 
 // Class that handles the layout on-disk of a MetaHuman being used as the source of an Import operation
 // Gives us a single place to handle simple path operations, filenames etc.
-class FSourceMetaHuman
+class METAHUMANSDKEDITOR_API FSourceMetaHuman
 {
 public:
 	FSourceMetaHuman(const FString& InCharacterPath, const FString& InCommonPath, const FString& InName);
 	FSourceMetaHuman(FZipArchiveReader* Reader);
 
-	const FString GetSourceAssetsPath() const
-	{
-		return CharacterPath / TEXT("SourceAssets");
-	}
+	/**
+	 * @return The path to the source assets (i.e. DNA files) for this MetaHuman
+	 */
+	const FString GetSourceAssetsPath() const;
 
-	const FString& GetName() const
-	{
-		return Name;
-	}
+	/**
+	 * @return The name of the MetaHuman
+	 */
+	const FString& GetName() const;
 
-	const FMetaHumanVersion& GetVersion() const
-	{
-		return Version;
-	}
+	/**
+	 * @return The MetaHuman version of this MetaHuman
+	 */
+	const FMetaHumanVersion& GetVersion() const;
 
-	bool IsUEFN() const
-	{
-		return CharacterPath.Contains(TEXT("asset_uefn"));
-	}
+	/**
+	 * @return Is this MetaHuman exported for use in UEFN
+	 */
+	bool IsUEFN() const;
 
-	EMetaHumanQualityLevel GetQualityLevel() const
-	{
-		if (CharacterPath.Contains(TEXT("Tier0")))
-		{
-			// For UEFN Tier0 is High, for UE Tier0 is cinematic
-			if (!IsUEFN())
-			{
-				return EMetaHumanQualityLevel::Cinematic;
-			}
-			return EMetaHumanQualityLevel::High;
-		}
-		if (CharacterPath.Contains(TEXT("Tier1")))
-		{
-			// Tier 1 only exists for UE
-			return EMetaHumanQualityLevel::High;
-		}
-		if (CharacterPath.Contains(TEXT("Tier2")))
-		{
-			return EMetaHumanQualityLevel::Medium;
-		}
-		else
-		{
-			return EMetaHumanQualityLevel::Low;
-		}
-	}
+	/**
+	 * @return The MetaHuman quality level that this MetaHuman was generated at
+	 */
+	EMetaHumanQualityLevel GetQualityLevel() const;
 
 private:
 	FString CharacterPath;
