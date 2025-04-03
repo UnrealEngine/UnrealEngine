@@ -590,6 +590,7 @@ void SMetaHumanMediaSourceWidgetImpl::OnVideoTrackSelected(SMetaHumanStringCombo
 	{
 		const int32 Track = FCString::Atoi(*InItem->Key);
 		const int32 NumTrackFormats = VideoPlayer->GetNumTrackFormats(EMediaPlayerTrack::Video, Track);
+		TMap<FString, TTuple<FIntPoint, float, FString>> TrackFormatInfo;
 
 		for (int32 TrackFormat = NumTrackFormats - 1; TrackFormat >= 0; --TrackFormat)
 		{
@@ -613,8 +614,33 @@ void SMetaHumanMediaSourceWidgetImpl::OnVideoTrackSelected(SMetaHumanStringCombo
 				}
 
 				VideoTrackFormatItems.Add(MakeShared<TPair<FString, FString>>(DisplayText, FString::FromInt(TrackFormat)));
+
+				TrackFormatInfo.Add(FString::FromInt(TrackFormat), TTuple<FIntPoint, float, FString>(Res, FrameRate, Type));
 			}
 		}
+
+		VideoTrackFormatItems.Sort([TrackFormatInfo](const SMetaHumanStringCombo::FComboItemType& InItem1, const SMetaHumanStringCombo::FComboItemType& InItem2)
+		{
+			// Sort first by fps, then res, then type
+			const TTuple<FIntPoint, float, FString>& Item1Info = TrackFormatInfo[InItem1->Value];
+			const TTuple<FIntPoint, float, FString>& Item2Info = TrackFormatInfo[InItem2->Value];
+
+			if (Item1Info.Get<float>() == Item2Info.Get<float>())
+			{
+				if (Item1Info.Get<FIntPoint>() == Item2Info.Get<FIntPoint>())
+				{
+					return Item1Info.Get<FString>() > Item2Info.Get<FString>();
+				}
+				else
+				{
+					return Item1Info.Get<FIntPoint>().Size() > Item2Info.Get<FIntPoint>().Size();
+				}
+			}
+			else
+			{
+				return Item1Info.Get<float>() > Item2Info.Get<float>();
+			}
+		});
 	}
 
 	VideoTrackFormatCombo->RefreshOptions();

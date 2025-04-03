@@ -3,6 +3,7 @@
 #include "Nodes/HyprsenseRealtimeNode.h"
 
 #include "Pipeline/Log.h"
+#include "CoreUtils.h"
 
 #include "UObject/Package.h"
 #include "Math/TransformCalculus2D.h"
@@ -996,19 +997,7 @@ bool FHyprsenseRealtimeNode::Process(const TSharedPtr<FPipelineData>& InPipeline
 				DebugImageOut.Height = HeadposeInputSizeY;
 				DebugImageOut.Data = HSImageToUEImage(DebugImageOut.Width, DebugImageOut.Height, HeadposeInputArray, true);
 
-				for (const FVector2D& TrackingPoint : TrackingPoints)
-				{
-					const int32 X = TrackingPoint.X;
-					const int32 Y = TrackingPoint.Y;
-
-					if (X >= 0 && X < DebugImageOut.Width && Y >= 0 && Y < DebugImageOut.Height)
-					{
-						const int32 PixelIndex = ((Y * DebugImageOut.Width) + X) * 4;
-						DebugImageOut.Data[PixelIndex + 0] = 0;
-						DebugImageOut.Data[PixelIndex + 1] = 0;
-						DebugImageOut.Data[PixelIndex + 2] = 0;
-					}
-				}
+				epic::core::BurnPointsIntoImage(TrackingPoints, DebugImageOut.Width, DebugImageOut.Height, DebugImageOut.Data, 0, 0, 255, 1);
 			}
 
 			// Tracking points in input image coords
@@ -1045,19 +1034,7 @@ bool FHyprsenseRealtimeNode::Process(const TSharedPtr<FPipelineData>& InPipeline
 				DebugImageOut.Height = Input.Height;
 				DebugImageOut.Data = Input.Data;
 
-				for (const FVector2D& TrackingPoint : TrackingPoints)
-				{
-					const int32 X = TrackingPoint.X;
-					const int32 Y = TrackingPoint.Y;
-
-					if (X >= 0 && X < DebugImageOut.Width && Y >= 0 && Y < DebugImageOut.Height)
-					{
-						const int32 PixelIndex = ((Y * DebugImageOut.Width) + X) * 4;
-						DebugImageOut.Data[PixelIndex + 0] = 0;
-						DebugImageOut.Data[PixelIndex + 1] = 0;
-						DebugImageOut.Data[PixelIndex + 2] = 0;
-					}
-				}
+				epic::core::BurnPointsIntoImage(TrackingPoints, DebugImageOut.Width, DebugImageOut.Height, DebugImageOut.Data, 0, 0, 255, 2);
 			}
 
 			// Prepare image for solver

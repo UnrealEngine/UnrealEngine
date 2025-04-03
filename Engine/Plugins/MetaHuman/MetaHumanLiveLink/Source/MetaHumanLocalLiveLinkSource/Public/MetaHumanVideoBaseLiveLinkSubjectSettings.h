@@ -44,7 +44,7 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Monitor", meta = (EditCondition = "bHasSubject", HideEditConditionToggle, EditConditionHides))
 	EHyprsenseRealtimeNodeDebugImage MonitorImage = EHyprsenseRealtimeNodeDebugImage::None;
 
-	UPROPERTY(EditAnywhere, Category = "Params", meta = (EditCondition = "bHasSubject", HideEditConditionToggle, EditConditionHides))
+	UPROPERTY(EditAnywhere, Category = "Params", DisplayName = "Image Rotation", meta = (EditCondition = "bHasSubject", HideEditConditionToggle, EditConditionHides))
 	EMetaHumanVideoRotation Rotation = EMetaHumanVideoRotation::Zero;
 
 	UPROPERTY(VisibleAnywhere, Category = "Params", meta = (EditCondition = "bHasSubject", HideEditConditionToggle, EditConditionHides))
