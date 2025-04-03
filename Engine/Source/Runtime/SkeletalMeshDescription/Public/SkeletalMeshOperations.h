@@ -10,7 +10,6 @@
 #include "MeshTypes.h"
 #include "StaticMeshOperations.h"
 
-class USkeletalMesh;
 struct FMeshDescription;
 
 
@@ -131,7 +130,7 @@ public:
 	 *		- HasInvalidVertexInstanceNormalsOrTangents -> ComputeTriangleTangentsAndNormals
 	 *		- (Re)BuildIndexers
 	 */ 
-	static SKELETALMESHDESCRIPTION_API void ValidateFixComputeMeshDescriptionData(USkeletalMesh* SkeletalMesh, FMeshDescription& MeshDescription, const TArray<uint32>& FaceSmoothingMasks, int32 LODIndex);
+	static SKELETALMESHDESCRIPTION_API void ValidateFixComputeMeshDescriptionData(FMeshDescription& MeshDescription, const TArray<uint32>& FaceSmoothingMasks, int32 LODIndex, const bool bComputeWeightedNormals, const FString& SkeletalMeshPath);
 
 	/**
 	 * Function will do the following steps on the MeshDescription (SkeletalMeshDescription) :

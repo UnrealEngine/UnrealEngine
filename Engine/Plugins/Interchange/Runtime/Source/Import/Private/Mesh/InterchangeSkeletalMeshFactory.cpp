@@ -571,7 +571,9 @@ namespace UE
 
 				FSkeletalMeshOperations::ConvertHardEdgesToSmoothMasks(DestinationMeshDescription, FaceSmoothingMasks); //Create Smooth Masks from original mesh description
 				FSkeletalMeshOperations::FixVertexInstanceStructure(DestinationMeshDescription, FixedMeshDescription, FaceSmoothingMasks, FixedFaceSmoothingMasks);
-				FSkeletalMeshOperations::ValidateFixComputeMeshDescriptionData(SkeletalMesh, FixedMeshDescription, FixedFaceSmoothingMasks, CurrentLodIndex); //Validates and Fixes MeshDescription including re-instating Smooth masks.
+				FString SkeletalMeshPath = SkeletalMesh ? SkeletalMesh->GetOuter()->GetPathName() : TEXT("");
+				bool bComputeWeightedNormals = SkeletalMesh ? SkeletalMesh->GetLODInfo(CurrentLodIndex) && SkeletalMesh->GetLODInfo(CurrentLodIndex)->BuildSettings.bComputeWeightedNormals : false;
+				FSkeletalMeshOperations::ValidateFixComputeMeshDescriptionData(FixedMeshDescription, FixedFaceSmoothingMasks, CurrentLodIndex, bComputeWeightedNormals, SkeletalMeshPath); //Validates and Fixes MeshDescription including re-instating Smooth masks.
 
 				DestinationMeshDescription = MoveTemp(FixedMeshDescription);
 			}

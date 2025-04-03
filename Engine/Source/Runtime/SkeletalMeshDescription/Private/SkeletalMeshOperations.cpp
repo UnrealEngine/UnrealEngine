@@ -3,7 +3,6 @@
 #include "SkeletalMeshOperations.h"
 
 #include "BoneWeights.h"
-#include "Engine/SkeletalMesh.h"
 #include "MeshDescriptionAdapter.h"
 #include "Math/GenericOctree.h"
 #include "SkeletalMeshAttributes.h"
@@ -900,7 +899,7 @@ void FSkeletalMeshOperations::FixVertexInstanceStructure(FMeshDescription& Sourc
 	TargetMeshDescription.ResumeUVIndexing();
 };
 
-void FSkeletalMeshOperations::ValidateFixComputeMeshDescriptionData(USkeletalMesh* SkeletalMesh, FMeshDescription& MeshDescription, const TArray<uint32>& FaceSmoothingMasks, int32 LODIndex)
+void FSkeletalMeshOperations::ValidateFixComputeMeshDescriptionData(FMeshDescription& MeshDescription, const TArray<uint32>& FaceSmoothingMasks, int32 LODIndex, const bool bComputeWeightedNormals, const FString& SkeletalMeshPath)
 {
 	//As FSkeletalMeshImportData::GetMeshDescription(...) (which we replaced with direct FMeshDescription usage) is doing the following calls:
 	// - ConvertSmoothGroupToHardEdges
@@ -913,12 +912,6 @@ void FSkeletalMeshOperations::ValidateFixComputeMeshDescriptionData(USkeletalMes
 		//ConvertHardEdgesToSmoothMasks(MeshDescription, FaceSmoothingMasks);
 		FSkeletalMeshOperations::ConvertSmoothGroupToHardEdges(FaceSmoothingMasks, MeshDescription);
 
-		FString SkeletalMeshPath;
-		if (SkeletalMesh)
-		{
-			SkeletalMeshPath = SkeletalMesh->GetOuter()->GetPathName();
-		}
-
 		// Check if we have any broken data, including UVs and normals/tangents.
 		FSkeletalMeshOperations::ValidateAndFixData(MeshDescription, SkeletalMeshPath);
 
@@ -930,7 +923,7 @@ void FSkeletalMeshOperations::ValidateFixComputeMeshDescriptionData(USkeletalMes
 			FSkeletalMeshOperations::ComputeTriangleTangentsAndNormals(MeshDescription, UE_SMALL_NUMBER, !SkeletalMeshPath.IsEmpty() ? *SkeletalMeshPath : nullptr);
 
 			EComputeNTBsFlags ComputeNTBsOptions = EComputeNTBsFlags::None;
-			if (SkeletalMesh->GetLODInfo(LODIndex) && SkeletalMesh->GetLODInfo(LODIndex)->BuildSettings.bComputeWeightedNormals)
+			if (bComputeWeightedNormals)
 			{
 				ComputeNTBsOptions |= EComputeNTBsFlags::WeightedNTBs;
 			}
