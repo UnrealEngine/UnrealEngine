@@ -2478,14 +2478,14 @@ namespace uba
 					if (!decompressToMemory(slot))
 						return false;
 
-					if (!destinationFile.CreateWrite(false, DefaultAttributes(), 0, m_tempPath.data))
-						return false;
-
 					MemoryBlock block(5*1024*1024);
 
 					if (!formattingFunc(block, slot, decompressedSize, destination))
 						return false;
 
+					if (!destinationFile.CreateWrite(false, DefaultAttributes(), block.writtenSize, m_tempPath.data))
+						return false;
+						
 					if (!destinationFile.Write(block.memory, block.writtenSize))
 						return false;
 				}

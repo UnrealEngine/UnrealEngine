@@ -70,6 +70,9 @@ namespace uba
 		StringBuffer<> tempFile;
 		if (tempPath)
 		{
+			#if PLATFORM_LINUX
+			allowRead = true; // Needed if rename does not work
+			#endif
 			m_tempFileIndex = g_tempFileCounter++;
 			realFileName = tempFile.Append(tempPath).Append("Temp_").AppendValue(m_tempFileIndex).data;
 		}
@@ -505,10 +508,37 @@ namespace uba
 					u64 left = m_size;
 					while (left)
 					{
-						u64 written = sendfile(targetFd, sourceFd, NULL, left);
+						auto written = copy_file_range(sourceFd, NULL, targetFd, NULL, left, 0);
 						if (written == -1)
-							return m_logger.Error(TC("Failed to do sendfile from temporary %s (%i) to file %s (%i) (%s)"), realFileName, targetFd, m_fileName, sourceFd, strerror(errno));
+							break;
 						left -= written;
+					}
+					if (left)
+					{
+						left = m_size;
+						if (lseek(sourceFd, 0, SEEK_SET) == -1)
+							return m_logger.Error(TC("Failed to do lseek to beginning of sourceFd (%s)"), strerror(errno));
+						if (lseek(targetFd, 0, SEEK_SET) == -1)
+							return m_logger.Error(TC("Failed to do lseek to beginning of targetFd (%s)"), strerror(errno));
+						while (left)
+						{
+							u8 buffer[256*1024];
+							u64 toCopy = Min(left, u64(sizeof_array(buffer)));
+							auto bytesRead = read(sourceFd, buffer, toCopy);
+							if (bytesRead <= 0)
+								return m_logger.Error(TC("Failed to do read from file %s (%s)"), realFileName, strerror(errno));
+							u8* readPos = buffer;
+							u64 toWrite = bytesRead;
+							while (toWrite)
+							{
+								auto written = write(targetFd, readPos, toWrite);
+								if (written == -1)
+									return m_logger.Error(TC("Failed to write to file %s (%s)"), m_fileName, strerror(errno));
+								toWrite -= written;
+								readPos += written;
+							}
+							left -= bytesRead;
+						}
 					}
 					#endif
 

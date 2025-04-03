@@ -116,11 +116,11 @@ using namespace uba;
 	DETOURED_FUNCTION_LINUX \
 	DETOURED_FUNCTION_MACOS \
 
-	//DETOURED_FUNCTION(write)
-	//DETOURED_FUNCTION(fwrite)
 
 #if UBA_DEBUG && PLATFORM_LINUX
 #define DETOURED_FUNCTION_DEBUG \
+	DETOURED_FUNCTION(write) \
+	//DETOURED_FUNCTION(fwrite)
 
 #else
 #define DETOURED_FUNCTION_DEBUG
@@ -1091,17 +1091,19 @@ UBA_EXPORT int UBA_WRAPPER(open)(const char* file, int flags, ...)
 	return Shared_open("open", file, flags, mode, [](const char* realFile, int flags, int mode) { return TRUE_WRAPPER(open)(realFile, flags, mode); });
 }
 
-//UBA_EXPORT ssize_t UBA_WRAPPER(write)(int fd, const void* buf, size_t count)
-//{
-//	UBA_INIT_DETOUR(write, fd, buf, count);
-//	if (isatty(fd)) // stdout and stderr
-//	{
-//		Shared_WriteConsole((const char*)buf, count, fd == fileno(stderr));
-//		return count;
-//	}
-//	//DEBUG_LOG_TRUE("write", "(%i size: %llu)", fd, count);
-//	return TRUE_WRAPPER(write)(fd, buf, count);
-//}
+#if UBA_DEBUG && PLATFORM_LINUX
+UBA_EXPORT ssize_t UBA_WRAPPER(write)(int fd, const void* buf, size_t count)
+{
+	UBA_INIT_DETOUR(write, fd, buf, count);
+	//if (isatty(fd)) // stdout and stderr
+	//{
+	//	Shared_WriteConsole((const char*)buf, count, fd == fileno(stderr));
+	//	return count;
+	//}
+	DEBUG_LOG_TRUE("write", "(%i size: %llu)", fd, count);
+	return TRUE_WRAPPER(write)(fd, buf, count);
+}
+#endif
 
 //UBA_EXPORT int fcntl(int __fd, int __cmd, ...)
 //{
@@ -2744,8 +2746,12 @@ namespace uba
 	void WriteDebug(const char* str, u32 strLen)
 	{
 		int t = errno;
-		//TRUE_WRAPPER(write)(g_debugFile, str, strLen);
+
+		#if UBA_DEBUG && PLATFORM_LINUX
+		TRUE_WRAPPER(write)(g_debugFile, str, strLen);
+		#else
 		write(g_debugFile, str, strLen);
+		#endif
 		//fsync(g_debugFile);
 		errno = t;
 	}
