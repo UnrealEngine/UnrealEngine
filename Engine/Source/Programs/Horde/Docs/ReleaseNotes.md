@@ -1,5 +1,37 @@
 # Release Notes
 
+## 2025-04-03
+
+* Horde Analytics: Fix issue with sum values updating without matching on group (41278970)
+* Improve tracing spans in job scheduler (41276718)
+* Dashboard and Metrics tweak. Used the wrong metrics for the Package Dashboard. (41273073)
+* Add Commit Viewer link to Slack message (41240323)
+* Add Show Telemetry option to view on Conforms (41238287)
+* Added the ability to specify/override the HordeTelemetryApi when using a HordeAnalyticscProvider in StudioTelemetry from either the commandline or the environment variables.
+  Use -HordeTelemetryApi='api/v1/telemetry/xxxx' on the commandline or set UE_HORDE_TELEMETRY_API='api/v1/telemetry/xxxx' in the build environment.
+  Moved some reporting aroudn in Horde Analytics to accomodate the changes:
+  Moved IoStoreChunks and VirtualAsset telemetry for Fortnite to the product specfic API in Horde Analytics.
+  Moved the Fortnite specifc metrics for Packages from Engine to the Fortnite specifc metrics file and dashboard.
+  Removed traces of product names from Engine metrics and dashboard. (41228862)
+* Add Wine override setting to JobDriver
+  Applies to all jobs executed by this driver process, and overrides the value set by JobOption (which is better used for per-job settings). (41198833)
+* Aded Creative pack chunk metrics to Horde analytics (41196875)
+* Use agent's self-reported tool ID for tool selection during upgrades
+  Agents now send this information to provide correct hinting for what tool to use. For example multi-platform, self-contained, or even custom tools for workstation-based agents. (41193761)
+* Added Horde_TemplateName as a variable in the Horde Analytics dashboard (41193329)
+* Added package metrics for product names
+  Added Per Product sizes to Horde Analytics dashboard (41149815)
+* Add an agent mode distinguishing between dedicated and workstation agents (41139404)
+* Added Package view to Horde Analytics Dashboard. 
+  This view will display sizes per package and total package sizes per install type ( Installed, Optional, IAS, IAD ).
+  Added InstalType variable
+  Added a space to Hardware Platfrom variable name (41136887)
+* Added Package Metrics to Horde Analytics (41119806)
+* Added IoStore Telemetry to Horde Analytics
+  Changed the Target attribute name to Platform so it aligns with other use cases in the analytics backend
+  Bumped the IoStoreChunk event schema to 8 (41114074)
+* Revert updateFilterItems optimisations (41106999)
+
 ## 2025-03-27
 
 * Remove log warnings in agent happening during a normal, clean shutdown (41102934)
