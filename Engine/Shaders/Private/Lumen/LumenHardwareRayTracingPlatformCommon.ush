@@ -2,6 +2,14 @@
 
 #pragma once
 
+#if RAY_TRACING_USE_SER
+
+#define NV_HITOBJECT_USE_MACRO_API
+#include "/Engine/Shared/ThirdParty/NVIDIA/nvHLSLExtns.h"
+
+#endif
+
+
 #ifdef OVERRIDE_LUMENHARDWARERAYTRACINGPLATFORMCOMMON_USH
 #include "/Platform/Private/LumenHardwareRayTracingPlatformCommon.ush"
 #else
@@ -20,7 +28,14 @@ void TraceLumenShadingRay(
 	RayDesc Ray,
 	inout FPackedMaterialClosestHitPayload Payload)
 {
+#if RAY_TRACING_USE_SER
+	NvHitObject Hit;
+	NvTraceRayHitObject(AccelerationStructure, RayFlags, InstanceInclusionMask, RayContributionToHitGroupIndex, MultiplierForGeometryContributionToHitGroupIndex, MissShaderIndex, Ray, Payload, Hit);
+	NvReorderThread(Hit);
+	NvInvokeHitObject(AccelerationStructure, Hit, Payload);
+#else
 	TraceRay(AccelerationStructure, RayFlags, InstanceInclusionMask, RayContributionToHitGroupIndex, MultiplierForGeometryContributionToHitGroupIndex, MissShaderIndex, Ray, Payload);
+#endif
 }
 
 void TraceLumenShadingRay(
@@ -34,7 +49,14 @@ void TraceLumenShadingRay(
 	inout FLumenRayHitBookmark Bookmark,
 	inout FPackedMaterialClosestHitPayload Payload)
 {
+#if RAY_TRACING_USE_SER
+	NvHitObject Hit;
+	NvTraceRayHitObject(AccelerationStructure, RayFlags, InstanceInclusionMask, RayContributionToHitGroupIndex, MultiplierForGeometryContributionToHitGroupIndex, MissShaderIndex, Ray, Payload, Hit);
+	NvReorderThread(Hit);
+	NvInvokeHitObject(AccelerationStructure, Hit, Payload);
+#else
 	TraceRay(AccelerationStructure, RayFlags, InstanceInclusionMask, RayContributionToHitGroupIndex, MultiplierForGeometryContributionToHitGroupIndex, MissShaderIndex, Ray, Payload);
+#endif
 }
 
 #ifndef LUMEN_HARDWARE_RAYTRACING

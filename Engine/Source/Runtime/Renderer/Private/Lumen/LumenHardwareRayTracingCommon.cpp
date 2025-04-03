@@ -94,6 +94,13 @@ static TAutoConsoleVariable<int32> CVarLumenHardwareRayTracingHitLightingShadowT
 	ECVF_RenderThreadSafe | ECVF_Scalability
 );
 
+static TAutoConsoleVariable<bool> CVarLumenHardwareRayTracingShaderExecutionReordering(
+	TEXT("r.Lumen.HardwareRayTracing.ShaderExecutionReordering"),
+	true,
+	TEXT("When true, use Shader Execution Reordering (SER) to improve coherence of material evaluation. This may improve performance for scenes with many materials. This has no effect if the hardware does not support SER."),
+	ECVF_RenderThreadSafe | ECVF_Scalability
+);
+
 static TAutoConsoleVariable<int32> CVarLumenUseHardwareRayTracingInline(
 	TEXT("r.Lumen.HardwareRayTracing.Inline"),
 	1,
@@ -326,6 +333,12 @@ bool Lumen::UseHardwareInlineRayTracing(const FSceneViewFamily& ViewFamily)
 #endif
 
 	return false;
+}
+
+bool LumenHardwareRayTracing::UseShaderExecutionReordering()
+{
+	// If current hardware suports it and user asked for it to be enabled
+	return GRHIGlobals.SupportsShaderExecutionReordering && CVarLumenHardwareRayTracingShaderExecutionReordering.GetValueOnRenderThread();
 }
 
 float LumenHardwareRayTracing::GetFarFieldBias()

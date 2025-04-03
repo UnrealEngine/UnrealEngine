@@ -53,6 +53,8 @@ namespace LumenHardwareRayTracing
 	bool UseHitLightingSkylight(EDiffuseIndirectMethod DiffuseIndirectMethod);
 	bool UseReflectionCapturesForHitLighting();
 
+	bool UseShaderExecutionReordering();
+
 	void SetRayTracingSceneOptions(const FViewInfo& View, EDiffuseIndirectMethod DiffuseIndirectMethod, EReflectionsMethod ReflectionsMethod, RayTracing::FSceneOptions& SceneOptions);
 }
 
