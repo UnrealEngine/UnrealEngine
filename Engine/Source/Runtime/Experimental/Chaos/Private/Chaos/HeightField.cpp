@@ -934,7 +934,7 @@ namespace Chaos
 		const Chaos::FReal FractionX = FMath::Frac(ClampedGridLocationLocal[0]);
 		const Chaos::FReal FractionY = FMath::Frac(ClampedGridLocationLocal[1]);
 
-		if(FractionX > FractionY)
+		if(FractionX < FractionY)
 		{
 			if(bFillHeight)
 			{
