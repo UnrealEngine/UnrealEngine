@@ -3,12 +3,16 @@
 #pragma once
 
 #include "BaseTools/MeshSurfacePointTool.h"
+#include "BaseTools/SingleClickTool.h"
+#include "BaseBehaviors/BehaviorTargetInterfaces.h"
 #include "DynamicMesh/DynamicMesh3.h"
 #include "DynamicMesh/DynamicMeshOctree3.h"
 #include "Engine/HitResult.h"
 #include "MetaHumanCharacter.h"
 
 #include "MetaHumanCharacterEditorMeshEditingTools.generated.h"
+
+class UStaticMeshComponent;
 
 UINTERFACE(MinimalAPI)
 class UMeshStateChangeTransactorInterface : public UInterface
@@ -89,7 +93,7 @@ protected:
 	/**
 	 * Create new manipulator in the given position and stores it to be referenced later
 	 */
-	void CreateManipulator(const FVector3f& InPosition);
+	UStaticMeshComponent* CreateManipulator(const FVector3f& InPosition);
 
 	/**
 	 * Recreates manipulators actor and components based on positions array.
@@ -121,7 +125,7 @@ protected:
 
 	// An array of static mesh components that represents the manipulators in the viewport
 	UPROPERTY()
-	TArray<TObjectPtr<class UStaticMeshComponent>> ManipulatorComponents;
+	TArray<TObjectPtr<UStaticMeshComponent>> ManipulatorComponents;
 
 	// An actor used to hold the manipulator components that the user can interact with
 	UPROPERTY()
@@ -156,11 +160,11 @@ class UMetaHumanCharacterEditorMeshBlendToolProperties : public UInteractiveTool
 
 public:
 	UPROPERTY(EditAnywhere, Category = "BlendTool")
-	bool bBlendAllRegions = true;
+	bool bBlendAllRegions = false;
 };
 
 UCLASS(Abstract)
-class UMetaHumanCharacterEditorMeshBlendTool : public UMetaHumanCharacterEditorMeshEditingTool
+class UMetaHumanCharacterEditorMeshBlendTool : public UMetaHumanCharacterEditorMeshEditingTool, public IClickBehaviorTarget
 {
 	GENERATED_BODY()
 
@@ -177,11 +181,19 @@ public:
 	virtual void OnBeginDrag(const FRay& InRay) override;
 	virtual void OnEndDrag(const FRay& InRay) override;
 	virtual void OnTick(float InDeltaTime) override;
+	virtual void OnClickPress(const FInputDeviceRay& InClickPos) override;
 	//~End UMeshSurfacePointTool interface
+	
+	//~Begin IClickBehaviorTarget interface
+	virtual FInputRayHit IsHitByClick(const FInputDeviceRay& ClickPos) override;
+	virtual void OnClicked(const FInputDeviceRay& ClickPos) override;
+	//~End IClickBehaviorTarget interface
 
 	/** Properties of the Blend Tool. These are displayed in the details panel when the tool is activated. */
 	UPROPERTY()
 	TObjectPtr<UMetaHumanCharacterEditorMeshBlendToolProperties> BlendProperties;
+
+
 
 protected:
 	//~Begin UMetaHumanCharacterEditorMeshEditingTool interface
@@ -193,12 +205,12 @@ protected:
 
 	virtual TArray<FVector3f> BlendPresets(int32 InManipulatorIndex, const TArray<float>& Weights) PURE_VIRTUAL(UMetaHumanCharacterEditorMeshBlendTool::BlendPresets, return {};);
 
-	/** Getting the radius of an ancestory circle*/
+	/** Getting the radius of an ancestry circle */
 	virtual float GetAncestryCircleRadius() const;
 
 private:
 	/** An array of static mesh components that represents the preset widgets for every manipulator in the viewport. */
-	TArray<TObjectPtr<class UStaticMeshComponent>> PresetItemComponents;
+	TArray<TObjectPtr<UStaticMeshComponent>> PresetItemComponents;
 
 	/** Positions of the active gizmo preset widgets */
 	TArray<FVector> PresetItemPositions;
@@ -218,5 +230,8 @@ private:
 	/** Change material weight property based on handle position*/
 	void SetWeightOnPresetMaterials(const TArray<float>& Weights);
 
-	class UStaticMeshComponent* AncestryCircleComponent;
+	TObjectPtr<UStaticMeshComponent> AncestryCircleComponent;
+
+	/** Component used for blending all regions, outside of region manipulators */
+	TObjectPtr<UStaticMeshComponent> BlendAllRegionsComponent;
 };

@@ -14,6 +14,7 @@
 #include "SceneView.h"
 #include "RBF/RBFSolver.h"
 #include "MetaHumanCharacterEditorSubsystem.h"
+#include "BaseBehaviors/SingleClickOrDragBehavior.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterEditor"
 
@@ -98,7 +99,7 @@ void UMetaHumanCharacterEditorMeshEditingTool::Setup()
 	}
 }
 
-void UMetaHumanCharacterEditorMeshEditingTool::CreateManipulator(const FVector3f& InPosition)
+UStaticMeshComponent* UMetaHumanCharacterEditorMeshEditingTool::CreateManipulator(const FVector3f& InPosition)
 {
 	// Load the mesh to be used as the manipulation landmark
 	UStaticMesh* ManipulatorMesh  = GetManipulatorMesh();
@@ -120,6 +121,7 @@ void UMetaHumanCharacterEditorMeshEditingTool::CreateManipulator(const FVector3f
 	ManipulatorComponent->RegisterComponent();
 
 	ManipulatorComponents.Add(ManipulatorComponent);
+	return ManipulatorComponent;
 }
 
 void UMetaHumanCharacterEditorMeshEditingTool::RecreateManipulators(const TArray<FVector3f>& InManipulatorPositions)
@@ -351,11 +353,14 @@ void UMetaHumanCharacterEditorMeshEditingTool::WithSceneView(TFunction<void(FSce
 void UMetaHumanCharacterEditorMeshBlendTool::Setup()
 {
 	Super::Setup();
+	USingleClickOrDragInputBehavior* MouseBehavior = NewObject<USingleClickOrDragInputBehavior>();
+	MouseBehavior->Initialize(this, this);
+	AddInputBehavior(MouseBehavior);	
 }
 
 void UMetaHumanCharacterEditorMeshBlendTool::OnBeginDrag(const FRay& InRay)
 {
-		// Spawn preset widget components.
+	// Spawn preset widget components.
 	UStaticMesh* ManipulatorMesh = GetManipulatorMesh();
 	check(ManipulatorMesh);
 	// Use different material for landmarks
@@ -374,7 +379,6 @@ void UMetaHumanCharacterEditorMeshBlendTool::OnBeginDrag(const FRay& InRay)
 	ManipulatorComponents[SelectedManipulator]->SetStaticMesh(GetManipulatorDragHandleMesh());
 	ManipulatorComponents[SelectedManipulator]->CreateAndSetMaterialInstanceDynamicFromMaterial(0, GetManipulatorDragHandleMaterial());
  
-	// SelectedManipulatorComponent->SEtStaticMaesh and SetMaterial
 	// Create Ancestry circle with central item
 	AncestryCircleComponent = NewObject<UStaticMeshComponent>(ManipulatorsActor);
 	AncestryCircleComponent->SetStaticMesh(AncestoryPlaneMesh);
@@ -398,8 +402,9 @@ void UMetaHumanCharacterEditorMeshBlendTool::OnBeginDrag(const FRay& InRay)
 	const FVector CameraUp = FRotationMatrix(CameraRot).GetUnitAxis(EAxis::Z);
 	
 	// We just use three meshes around the circle here, can be adjusted for multiple
-	float StartingAngleDegrees = 90.f;
-	for(uint16 i = 0 ; i < 3 ; i++)
+	const float StartingAngleDegrees = 90.f;
+	const int32 NumOfPresets = 3;
+	for(uint16 i = 0 ; i < NumOfPresets ; i++)
 	{
 		float AngleRad = FMath::DegreesToRadians(StartingAngleDegrees + 120.f * i); // Instead of 120.f it would be 360.f / NumberOfPresetItems if we wanted more that three
 		FVector OffsetForMesh = (CameraRight * FMath::Cos(AngleRad) + CameraUp * FMath::Sin(AngleRad)) * GetAncestryCircleRadius();
@@ -419,7 +424,10 @@ void UMetaHumanCharacterEditorMeshBlendTool::OnEndDrag(const FRay& InRay)
 	ManipulatorComponents[SelectedManipulator]->CreateAndSetMaterialInstanceDynamicFromMaterial(0, GetManipulatorMaterial());
  
 	TArray<FVector3f> ManipulatorPositions = GetManipulatorPositions();
-	ManipulatorComponents[SelectedManipulator]->SetWorldLocation(FVector(ManipulatorPositions[SelectedManipulator]));
+	if (ManipulatorPositions.IsValidIndex(SelectedManipulator))
+	{
+		ManipulatorComponents[SelectedManipulator]->SetWorldLocation(FVector(ManipulatorPositions[SelectedManipulator]));
+	}
 
 	if (ManipulatorsActor)
 	{
@@ -433,6 +441,13 @@ void UMetaHumanCharacterEditorMeshBlendTool::OnEndDrag(const FRay& InRay)
 		}
 		PresetItemComponents.Empty();
 		PresetItemPositions.Empty();
+
+		if (BlendAllRegionsComponent)
+		{
+			ManipulatorComponents.RemoveSingle(BlendAllRegionsComponent);
+			BlendAllRegionsComponent->UnregisterComponent();
+			BlendAllRegionsComponent->DestroyComponent();
+		}
 	}
  
 	Super::OnEndDrag(InRay);
@@ -452,7 +467,6 @@ void UMetaHumanCharacterEditorMeshBlendTool::OnTick(float InDeltaTime)
 		BeginDragMoveDelta += PendingMoveDelta;
 		// Translate the manipulator and update the Mesh
 		
-		//const TArray<FVector3f> ManipulatorPositions = TranslateManipulator(SelectedManipulator, PendingMoveDelta);
 		TArray<FVector3f> ManipulatorPositions;
 		TArray<float> Weights;
 		if (SelectedManipulator != INDEX_NONE && ManipulatorComponents.IsValidIndex(SelectedManipulator))
@@ -460,7 +474,13 @@ void UMetaHumanCharacterEditorMeshBlendTool::OnTick(float InDeltaTime)
 			if (CalculateWeights(ManipulatorComponents[SelectedManipulator]->GetComponentLocation(), PresetItemPositions, Weights))
 			{
 				// Update materials in preset items based on weight
-				ManipulatorPositions = BlendPresets(SelectedManipulator, Weights);
+				int32 RegionIndex = SelectedManipulator;
+				if (ManipulatorComponents[SelectedManipulator] == BlendAllRegionsComponent)
+				{
+					// Blend all regions.
+					RegionIndex = INDEX_NONE;
+				}
+				ManipulatorPositions = BlendPresets(RegionIndex, Weights);
 			}
 		}
 		UpdateManipulatorPositions(ManipulatorPositions);
@@ -480,8 +500,8 @@ void UMetaHumanCharacterEditorMeshBlendTool::OnTick(float InDeltaTime)
 		const FVector CameraUp = FRotationMatrix(CameraRot).GetUnitAxis(EAxis::Z);
  
 		// We project the move delta to Camera-Facing plane to calculate the offset in that 2D plane
-		float X = FVector::DotProduct(FVector(BeginDragMoveDelta), CameraRight);
-		float Y = FVector::DotProduct(FVector(BeginDragMoveDelta), CameraUp);
+		const float X = FVector::DotProduct(FVector(BeginDragMoveDelta), CameraRight);
+		const float Y = FVector::DotProduct(FVector(BeginDragMoveDelta), CameraUp);
  
 		FVector2D LocalOffset2D(X,Y);
  
@@ -499,6 +519,42 @@ void UMetaHumanCharacterEditorMeshBlendTool::OnTick(float InDeltaTime)
  
 		PendingMoveDelta = FVector3f::ZeroVector;
 	}
+}
+
+void UMetaHumanCharacterEditorMeshBlendTool::OnClickPress(const FInputDeviceRay& InClickPos)
+{
+	Super::OnClickPress(InClickPos);
+
+}
+
+FInputRayHit UMetaHumanCharacterEditorMeshBlendTool::IsHitByClick(const FInputDeviceRay& ClickPos)
+{
+	FHitResult HitResult;
+	if (!HitTest(ClickPos.WorldRay, HitResult))
+	{
+		FVector ManipulatorLocation = ManipulatorComponents[0]->GetComponentLocation();
+		WithSceneView([this, ClickPos, &ManipulatorLocation](FSceneView* View)
+			{						
+						  const FPlane ManipScreenPos = View->Project(ManipulatorLocation);
+
+						  // Converts the pixel locations to screen space and apply the perspective depth W
+						  // of the marker location so that when unprojected they will have the same depth
+						  FVector4 ScreenPos = View->PixelToScreen(ClickPos.ScreenPosition.X, ClickPos.ScreenPosition.Y, ManipScreenPos.Z);
+						  ScreenPos *= ManipScreenPos.W;
+
+						  // Project the screen positions back world
+						  const FVector4 ProjectedPos = View->ScreenToWorld(ScreenPos);
+						  ManipulatorLocation = FVector(ProjectedPos);
+			});
+		BlendAllRegionsComponent = CreateManipulator(FVector3f(ManipulatorLocation));
+
+	}
+	return FInputRayHit(0.0f);
+}
+
+void UMetaHumanCharacterEditorMeshBlendTool::OnClicked(const FInputDeviceRay& ClickPos)
+{	
+	// Required by the IClickBehaviourTarget interface
 }
 
 UStaticMesh* UMetaHumanCharacterEditorMeshBlendTool::GetManipulatorMesh() const
