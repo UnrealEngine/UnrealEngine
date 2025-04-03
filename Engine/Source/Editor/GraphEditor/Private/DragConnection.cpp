@@ -401,7 +401,14 @@ FReply FDragConnection::DroppedOnPin(FVector2D ScreenPosition, FVector2D GraphPo
 		ValidateGraphPinList(/*out*/ PinObjects); // this gathers source pins for the drag operation
 		if(UEdGraphPin* CurrentHoveredPin = GetHoveredPin())
 		{
-			PinObjects.Add(CurrentHoveredPin);
+			if(PinObjects.Contains(CurrentHoveredPin))
+			{
+				PinObjects.Reset(); // user dropped a pin on itself, ignore
+			}
+			else
+			{
+				PinObjects.Add(CurrentHoveredPin);
+			}
 		}
 
 		if(PinObjects.Num() > 0 )
