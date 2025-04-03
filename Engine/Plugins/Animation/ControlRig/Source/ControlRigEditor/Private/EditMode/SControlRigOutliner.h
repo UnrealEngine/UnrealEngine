@@ -9,6 +9,7 @@
 #include "Widgets/SWidget.h"
 #include "Widgets/SCompoundWidget.h"
 #include "ControlRig.h"
+#include "ISequencer.h"
 #include "Rigs/RigHierarchy.h"
 #include "Editor/SRigHierarchyTreeView.h"
 #include "Widgets/SBoxPanel.h"
@@ -309,6 +310,8 @@ public:
 
 	bool IsArrangedByModules() const;
 	void ToggleArrangeByModules();
+	bool IsShowingFlatModules() const;
+	void ToggleFlattenModules();
 	EElementNameDisplayMode GetElementNameDisplayMode() const;
 	void SetElementNameDisplayMode(EElementNameDisplayMode InElementNameDisplayMode);
 	void ToggleModuleManipulators();
@@ -350,7 +353,8 @@ private:
 	void HandleOnObjectBoundToControlRig(UObject* InObject);
 
 	void OnObjectsReplaced(const TMap<UObject*, UObject*>& OldToNewInstanceMap);
-
+	void OnSequencerTreeViewChanged(EMovieSceneDataChangeType MovieSceneDataChange);
+	
 	void HandleSelectionChanged(TSharedPtr<FMultiRigTreeElement> Selection, ESelectInfo::Type SelectInfo);
 
 	/** Hierarchy picker for controls*/
