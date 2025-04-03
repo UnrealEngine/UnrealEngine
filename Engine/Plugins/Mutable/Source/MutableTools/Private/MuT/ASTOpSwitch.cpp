@@ -13,7 +13,6 @@
 #include "MuR/RefCounted.h"
 #include "MuR/Types.h"
 
-
 namespace mu
 {
 
@@ -604,7 +603,6 @@ namespace mu
 			if (BranchOpType==EOpType::NONE)
 			{
 				BranchOpType = Case.Branch->GetOpType();
-				break;
 			}
 			else if (Case.Branch->GetOpType() != BranchOpType)
 			{

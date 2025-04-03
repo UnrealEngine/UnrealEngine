@@ -21,7 +21,7 @@ namespace mu
     {
         MUTABLE_CPUPROFILER_SCOPE(LocalLogicOptimiserAST);
 
-        bool modified = false;
+        bool bModified = false;
 
         // The separate steps should not be combined into one traversal
 
@@ -31,7 +31,7 @@ namespace mu
             MUTABLE_CPUPROFILER_SCOPE(Unwrap);
             ASTOp::Traverse_TopDown_Unique_Imprecise( roots, [&](Ptr<ASTOp>& n)
             {
-                bool recurse = true;
+                bool bRecurse = true;
 
                 if (n->GetOpType()==EOpType::IN_CONDITIONAL)
                 {
@@ -84,7 +84,7 @@ namespace mu
 										addSurface = newAddSurface.get();
                                     }
 
-                                    modified = true;
+                                    bModified = true;
                                     ended = false;
                                 }
                             }
@@ -140,7 +140,7 @@ namespace mu
                                         Merge = NewMerge;
                                     }
 
-                                    modified = true;
+                                    bModified = true;
                                     ended = false;
                                 }
                             }
@@ -149,7 +149,7 @@ namespace mu
                 }
 
 
-                return recurse;
+                return bRecurse;
             });
         }
 
@@ -161,7 +161,7 @@ namespace mu
             MUTABLE_CPUPROFILER_SCOPE(ConditionalToSwitch);
             ASTOp::Traverse_TopDown_Unique_Imprecise( roots, [&](Ptr<ASTOp>& n)
             {
-                bool recurse = true;
+                bool bRecurse = true;
 
 				ASTOpConditional* topConditional = nullptr;
 				if (n && n->IsConditional())
@@ -187,7 +187,7 @@ namespace mu
 						Ptr<ASTOp> current = n;
                         while(current)
                         {
-                            bool valid = false;
+                            bool bValid = false;
 
 							ASTOpConditional* conditional = nullptr;
 							if (current && current->IsConditional())
@@ -214,12 +214,12 @@ namespace mu
                                         switchOp->Cases.Emplace( compare->Constant, switchOp, conditional->yes.child() );
 
                                         current = conditional->no.child();
-                                        valid = true;
+										bValid = true;
                                     }
                                 }
                             }
 
-                            if (!valid)
+                            if (!bValid)
                             {
                                 switchOp->Default = current;
                                 current = nullptr;
@@ -231,50 +231,51 @@ namespace mu
                         {
                             ASTOp::Replace(n,switchOp);
                             n = switchOp;
-                            modified = true;
+                            bModified = true;
                         }
                     }
 
                 }
 
-                return recurse;
+                return bRecurse;
             });
         }
 
 
         // Float operations up switches, to tidy up the code and reduce its size.
-        //-----------------------------------------------------------------------------------------
+		// TODO?
+		/*
         {
             MUTABLE_CPUPROFILER_SCOPE(FloatSwitches);
 
             ASTOp::Traverse_TopDown_Unique_Imprecise( roots, [&](Ptr<ASTOp>& n)
             {
-                bool recurse = true;
+                bool bRecurse = true;
 
-				ASTOpSwitch* topSwitch = nullptr;
+				ASTOpSwitch* TopSwitch = nullptr;
 				if (n && n->IsSwitch())
 				{
-					topSwitch = static_cast<ASTOpSwitch*>(n.get());
+					TopSwitch = static_cast<ASTOpSwitch*>(n.get());
 				}
 
-                if (topSwitch)
+                if (TopSwitch)
                 {
-                    bool first = true;
-					EOpType caseType = EOpType::NONE;
-                    for (const ASTOpSwitch::FCase& c:topSwitch->Cases)
+                    bool bFirst = true;
+					EOpType CaseType = EOpType::NONE;
+                    for (const ASTOpSwitch::FCase& c: TopSwitch->Cases)
                     {
                         if ( c.Branch )
                         {
-                            if (first)
+                            if (bFirst)
                             {
-                                first = false;
-                                caseType = c.Branch->GetOpType();
+								bFirst = false;
+								CaseType = c.Branch->GetOpType();
                             }
                             else
                             {
-                                if (caseType!=c.Branch->GetOpType())
+                                if (CaseType !=c.Branch->GetOpType())
                                 {
-                                    caseType=EOpType::NONE;
+									CaseType = EOpType::NONE;
                                     break;
                                 }
                             }
@@ -282,11 +283,12 @@ namespace mu
                     }
                 }
 
-                return recurse;
+                return bRecurse;
             });
         }
+		*/
 
-        return modified;
+        return bModified;
     }
 
 }

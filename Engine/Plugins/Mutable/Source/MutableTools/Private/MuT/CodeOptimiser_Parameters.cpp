@@ -41,9 +41,6 @@
 namespace mu
 {
 
-    //---------------------------------------------------------------------------------------------
-    //---------------------------------------------------------------------------------------------
-    //---------------------------------------------------------------------------------------------
     RuntimeParameterVisitorAST::RuntimeParameterVisitorAST(const FStateCompilationData* InState)
         : State(InState)
     {
@@ -2034,80 +2031,75 @@ namespace mu
             {
                 // Promote the intructions that depend on runtime parameters, and sink new
                 // format instructions.
-                bool modified = true;
-                int32 numIterations = 0;
-                while (modified && (!OptimizeIterationsMax || OptimizeIterationsLeft>0 || !numIterations ))
+                bModified = true;
+                int32 NumIterations = 0;
+                while (bModified && ( OptimizeIterationsLeft>0 || !NumIterations))
                 {
-                    modified = false;
+					bModified = false;
 
-                    ++numIterations;
+                    ++NumIterations;
                     --OptimizeIterationsLeft;
-                    UE_LOG(LogMutableCore, Verbose, TEXT("State optimise iteration %d, max %d, left %d"),
-                            numIterations, OptimizeIterationsMax, OptimizeIterationsLeft);
+                    UE_LOG(LogMutableCore, Verbose, TEXT("State optimise iteration %d, left %d"), NumIterations, OptimizeIterationsLeft);
 
                     UE_LOG(LogMutableCore, Verbose, TEXT(" - before parameter optimiser"));
 
                     ParameterOptimiserAST param( States[s], Options->GetPrivate()->OptimisationOptions );
-                    modified = param.Apply();
+					bModified = param.Apply();
 
-                    TArray<Ptr<ASTOp>> roots;
-                    roots.Add(States[s].root);
+                    TArray<Ptr<ASTOp>> Roots;
+                    Roots.Add(States[s].root);
 
                     UE_LOG(LogMutableCore, Verbose, TEXT(" - after parameter optimiser"));
-					//UE_LOG(LogMutableCore, Verbose, TEXT("(int) %s : %ld"), TEXT("ast size"), int64(ASTOp::CountNodes(roots)));
 
                     // All kind of optimisations that depend on the meaning of each operation
                     UE_LOG(LogMutableCore, Verbose, TEXT(" - semantic optimiser"));
-                    modified |= SemanticOptimiserAST( roots, Options->GetPrivate()->OptimisationOptions, 1 );
-					//UE_LOG(LogMutableCore, Verbose, TEXT("(int) %s : %ld"), TEXT("ast size"), int64(ASTOp::CountNodes(roots)));
-					//ASTOp::LogHistogram(roots);
+					bModified |= SemanticOptimiserAST(Roots, Options->GetPrivate()->OptimisationOptions, 1 );
 
                     UE_LOG(LogMutableCore, Verbose, TEXT(" - sink optimiser"));
-                    modified |= SinkOptimiserAST( roots, Options->GetPrivate()->OptimisationOptions );
-					//UE_LOG(LogMutableCore, Verbose, TEXT("(int) %s : %ld"), TEXT("ast size"), int64(ASTOp::CountNodes(roots)));
-					//ASTOp::LogHistogram(roots);
+					bModified |= SinkOptimiserAST(Roots, Options->GetPrivate()->OptimisationOptions );
 
                     // Image size operations are treated separately
                     UE_LOG(LogMutableCore, Verbose, TEXT(" - size optimiser"));
-                    modified |= SizeOptimiserAST( roots );
-					//UE_LOG(LogMutableCore, Verbose, TEXT("(int) %s : %ld"), TEXT("ast size"), int64(ASTOp::CountNodes(roots)));
+					bModified |= SizeOptimiserAST(Roots);
 
-                    //LogicOptimiser log;
-                    //modified |= log.Apply( program, s );
+					// Some sink optimizations can only be applied after some constant reductions
+					for (Ptr<ASTOp>& Root : Roots)
+					{
+						bModified |= ConstantGenerator(Options->GetPrivate(), Root, 1);
+					}
+
                 }
 
-                TArray<Ptr<ASTOp>> roots;
-                roots.Add(States[s].root);
+                TArray<Ptr<ASTOp>> Roots;
+                Roots.Add(States[s].root);
 
                 UE_LOG(LogMutableCore, Verbose, TEXT(" - duplicated data remover"));
-                DuplicatedDataRemoverAST( roots );
-				//UE_LOG(LogMutableCore, Verbose, TEXT("(int) %s : %ld"), TEXT("ast size"), int64(ASTOp::CountNodes(roots)));
+				bModified |= DuplicatedDataRemoverAST(Roots);
 
                 UE_LOG(LogMutableCore, Verbose, TEXT(" - duplicated code remover"));
-                DuplicatedCodeRemoverAST( roots );
-				//UE_LOG(LogMutableCore, Verbose, TEXT("(int) %s : %ld"), TEXT("ast size"), int64(ASTOp::CountNodes(roots)));
+				bModified |= DuplicatedCodeRemoverAST(Roots);
 
-                States[s].root = roots[0];
+                States[s].root = Roots[0];
             }
         }
 
 
-		TArray<Ptr<ASTOp>> roots;
+		TArray<Ptr<ASTOp>> Roots;
 		for (const FStateCompilationData& s : States)
 		{
-			roots.Add(s.root);
+			Roots.Add(s.root);
 		}
 
         // Mark the instructions that don't depend on runtime parameters to be cached. This is
         // necessary At this stage before GPU optimisation.
         {
             AccumulateAllImageFormatsOpAST opFormats;
-            opFormats.Run(roots);
+            opFormats.Run(Roots);
 
 			// Reset the state root operations in case they have changed due to optimization
 			for (int32 RootIndex = 0; RootIndex < States.Num(); ++RootIndex)
 			{
-				States[RootIndex].root = roots[RootIndex];
+				States[RootIndex].root = Roots[RootIndex];
 			}
 
             for (FStateCompilationData& s: States )
@@ -2126,66 +2118,58 @@ namespace mu
             }
         }
 
-        // Reoptimise because of state cache reformats and gpuization
+        // Reoptimise because of state cache reformats
         {
             MUTABLE_CPUPROFILER_SCOPE(Reoptimise);
-            bool modified = true;
-            int32 numIterations = 0;
+            bool bModified = true;
+            int32 NumIterations = 0;
 			int32 Pass = 1;
-            while (modified && (!OptimizeIterationsMax || OptimizeIterationsLeft>0 || !numIterations ))
+            while (bModified && (OptimizeIterationsLeft>0 || !NumIterations))
             {
-                ++numIterations;
+                ++NumIterations;
                 --OptimizeIterationsLeft;
-                UE_LOG(LogMutableCore, Verbose, TEXT("State reoptimise iteration %d, max %d, left %d"),
-                        numIterations, OptimizeIterationsMax, OptimizeIterationsLeft);
+                UE_LOG(LogMutableCore, Verbose, TEXT("State reoptimise iteration %d, left %d"), NumIterations, OptimizeIterationsLeft);
 
-                modified = false;
+				bModified = false;
 
                 UE_LOG(LogMutableCore, Verbose, TEXT(" - semantic optimiser"));
-                modified |= SemanticOptimiserAST( roots, Options->GetPrivate()->OptimisationOptions, Pass );
-				//UE_LOG(LogMutableCore, Verbose, TEXT("(int) %s : %ld"), TEXT("ast size"), int64(ASTOp::CountNodes(roots)));
+				bModified |= SemanticOptimiserAST( Roots, Options->GetPrivate()->OptimisationOptions, Pass );
 
                 // Image size operations are treated separately
                 UE_LOG(LogMutableCore, Verbose, TEXT(" - size optimiser"));
-                modified |= SizeOptimiserAST( roots );
-				//UE_LOG(LogMutableCore, Verbose, TEXT("(int) %s : %ld"), TEXT("ast size"), int64(ASTOp::CountNodes(roots)));
+				bModified |= SizeOptimiserAST( Roots );
 			}
 
-            for(Ptr<ASTOp>& Root : roots)
+            for(Ptr<ASTOp>& Root : Roots)
             {
                 UE_LOG(LogMutableCore, Verbose, TEXT(" - constant optimiser"));
-				modified = ConstantGenerator( Options->GetPrivate(), Root, Pass );
+				bModified = ConstantGenerator( Options->GetPrivate(), Root, Pass );
 			}
 
-			//UE_LOG(LogMutableCore, Verbose, TEXT("(int) %s : %ld"), TEXT("ast size"), int64(ASTOp::CountNodes(roots)));
-
             UE_LOG(LogMutableCore, Verbose, TEXT(" - duplicated data remover"));
-            DuplicatedDataRemoverAST( roots );
-			//UE_LOG(LogMutableCore, Verbose, TEXT("(int) %s : %ld"), TEXT("ast size"), int64(ASTOp::CountNodes(roots)));
+            DuplicatedDataRemoverAST( Roots );
 
             UE_LOG(LogMutableCore, Verbose, TEXT(" - duplicated code remover"));
-            DuplicatedCodeRemoverAST( roots );
-			//UE_LOG(LogMutableCore, Verbose, TEXT("(int) %s : %ld"), TEXT("ast size"), int64(ASTOp::CountNodes(roots)));
+            DuplicatedCodeRemoverAST( Roots );
 		}
 
 		// Reset the state root operations in case they have changed due to optimization
 		for (int32 RootIndex = 0; RootIndex < States.Num(); ++RootIndex)
 		{
-			States[RootIndex].root = roots[RootIndex];
+			States[RootIndex].root = Roots[RootIndex];
 		}
 
         // Optimise the data formats
         {
             MUTABLE_CPUPROFILER_SCOPE(DataFormats);
 
-            DataOptimise( Options.get(), roots);
+            DataOptimise( Options.get(), Roots);
 
             // After optimising the data formats, we may remove more constants
-            DuplicatedDataRemoverAST( roots );
-            DuplicatedCodeRemoverAST( roots );
+            DuplicatedDataRemoverAST( Roots );
+            DuplicatedCodeRemoverAST( Roots );
 
-            // Update the marks for the instructions that don't depend on runtime parameters to be
-            // cached.
+            // Update the marks for the instructions that don't depend on runtime parameters to be cached.
             for (FStateCompilationData& s:States)
             {
                 StateCacheDetectorAST c( &s );

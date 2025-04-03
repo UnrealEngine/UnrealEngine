@@ -26,9 +26,7 @@
 #include "MuR/MutableRuntimeModule.h"
 
 #include "Tasks/Task.h"
-
-#include <unordered_set>
-
+#include "Math/NumericLimits.h"
 
 namespace mu
 {
@@ -95,14 +93,15 @@ namespace mu
 	}
 
 
-	//-------------------------------------------------------------------------------------------------
-	void DuplicatedDataRemoverAST( ASTOpList& roots )
+	bool DuplicatedDataRemoverAST( ASTOpList& roots )
 	{
 		MUTABLE_CPUPROFILER_SCOPE(DuplicatedDataRemoverAST);
 
 		TArray<Ptr<ASTOpConstantResource>> AllMeshOps;
 		TArray<Ptr<ASTOpConstantResource>> AllImageOps;
 		TArray<Ptr<ASTOpConstantResource>> AllLayoutOps;
+
+		bool bModified = false;
 
 		// Gather constants
 		{
@@ -189,6 +188,7 @@ namespace mu
 				if (Found)
 				{
 					ASTOp::Replace(typedNode, Found);
+					bModified = true;
 				}
 				else
 				{
@@ -237,6 +237,7 @@ namespace mu
 				if (Found)
 				{
 					ASTOp::Replace(typedNode, Found);
+					bModified = true;
 				}
 				else
 				{
@@ -285,6 +286,7 @@ namespace mu
 				if (Found)
 				{
 					ASTOp::Replace(typedNode, Found);
+					bModified = true;
 				}
 				else
 				{
@@ -295,56 +297,57 @@ namespace mu
 			}
 		}
 
+		return bModified;
 	}
 
 
-	//-------------------------------------------------------------------------------------------------
-	//-------------------------------------------------------------------------------------------------
-	//-------------------------------------------------------------------------------------------------
-	namespace
-	{
-		struct op_pointer_hash
-		{
-			inline size_t operator() (const mu::Ptr<ASTOp>& n) const
-			{
-				return n->Hash();
-			}
-		};
-
-		struct op_pointer_equal
-		{
-			inline bool operator() (const mu::Ptr<ASTOp>& a, const mu::Ptr<ASTOp>& b) const
-			{
-				return *a==*b;
-			}
-		};
-	}
-
-	void DuplicatedCodeRemoverAST( ASTOpList& roots )
+	bool DuplicatedCodeRemoverAST( ASTOpList& roots )
 	{
 		MUTABLE_CPUPROFILER_SCOPE(DuplicatedCodeRemoverAST);
 
-		// Visited nodes, per type
-		std::unordered_set<Ptr<ASTOp>,op_pointer_hash,op_pointer_equal> visited[int32(EOpType::COUNT)];
+		bool bModified = false;
 
-		ASTOp::Traverse_BottomUp_Unique_NonReentrant( roots, [&](Ptr<ASTOp>& n)
+		struct FKeyFuncs : BaseKeyFuncs<Ptr<ASTOp>, Ptr<ASTOp>, false>
 		{
-			auto& container = visited[(int32)n->GetOpType()];
+			static KeyInitType GetSetKey(ElementInitType Element) { return Element; }
+			static bool Matches(const Ptr<ASTOp>& lhs, const Ptr<ASTOp>& rhs) { return lhs == rhs || *lhs == *rhs; }
+			static uint32 GetKeyHash(const Ptr<ASTOp>& Key) { return Key->Hash(); }
+		};
 
-			// Insert will tell us if it was already there
-			auto it = container.insert(n);
-			if( !it.second )
+		// Visited nodes, per type
+		TSet<Ptr<ASTOp>, FKeyFuncs, TInlineSetAllocator<32>> Visited[int32(EOpType::COUNT)];
+
+		ASTOp::Traverse_BottomUp_Unique_NonReentrant( roots, 
+			[&bModified,&Visited, &roots]
+			(Ptr<ASTOp>& n)
 			{
-				// It wasn't inserted, so it was already there
-				ASTOp::Replace(n,*it.first);
-			}
-		});
+				TSet<Ptr<ASTOp>, FKeyFuncs, TInlineSetAllocator<32>>& Container = Visited[(int32)n->GetOpType()];
+
+				// Insert will tell us if it was already there
+				bool bIsAlreadyInSet = false;
+				Ptr<ASTOp>& Found = Container.FindOrAdd(n, &bIsAlreadyInSet);
+				if( bIsAlreadyInSet)
+				{
+					// It wasn't inserted, so it was already there
+					ASTOp::Replace(n, Found);
+
+					// Is it one of the roots? Then we also need to update it
+					for (Ptr<ASTOp>& Root : roots)
+					{
+						if (Root == n)
+						{
+							Root = Found;
+						}
+					}
+
+					bModified = true;
+				}
+			});
+
+		return bModified;
 	}
 
 
-	//---------------------------------------------------------------------------------------------
-	//---------------------------------------------------------------------------------------------
-	//---------------------------------------------------------------------------------------------
 	FFindOpTypeVisitor::FFindOpTypeVisitor(const TArray<EOpType>& Types)
 		: TypesToFind(Types)
 	{
@@ -418,9 +421,6 @@ namespace mu
 	}
 
 
-	//---------------------------------------------------------------------------------------------
-	//---------------------------------------------------------------------------------------------
-	//---------------------------------------------------------------------------------------------
 	IsConstantVisitor::IsConstantVisitor()
 	{
 		TArray<EOpType> ParameterTypes;
@@ -435,16 +435,12 @@ namespace mu
 	}
 
 
-	//---------------------------------------------------------------------------------------------
 	bool IsConstantVisitor::Apply( FProgram& program, OP::ADDRESS at )
 	{
 		return !FindOpTypeVisitor->Apply(program,at);
 	}
 
 
-	//---------------------------------------------------------------------------------------------
-	//---------------------------------------------------------------------------------------------
-	//---------------------------------------------------------------------------------------------
 	class FConstantTask 
 	{
 	public:
@@ -1004,9 +1000,6 @@ namespace mu
 	}
 
 
-	//-------------------------------------------------------------------------------------------------
-	//-------------------------------------------------------------------------------------------------
-	//-------------------------------------------------------------------------------------------------
 	CodeOptimiser::CodeOptimiser(Ptr<CompilerOptions> InOptions, TArray<FStateCompilationData>& InStates )
 		: States( InStates )
 	{
@@ -1014,108 +1007,84 @@ namespace mu
 	}
 
 
-	//-------------------------------------------------------------------------------------------------
 	void CodeOptimiser::FullOptimiseAST( ASTOpList& roots, int32 Pass )
 	{
 		bool bModified = true;
 		int32 NumIterations = 0;
-		while (bModified && (!OptimizeIterationsMax || (OptimizeIterationsLeft>0) || !NumIterations) )
+		while (bModified && (OptimizeIterationsLeft>0 || !NumIterations))
 		{
-			--OptimizeIterationsLeft;
-			++NumIterations;
-			UE_LOG(LogMutableCore, Verbose, TEXT("Main optimise iteration %d, max %d, left %d"),
-					NumIterations, OptimizeIterationsMax, OptimizeIterationsLeft);
-
-			bModified = false;
-
-			// All kind of optimisations that depend on the meaning of each operation
-			// \TODO: We are doing it for all states.
-			UE_LOG(LogMutableCore, Verbose, TEXT(" - semantic optimiser"));
-			bModified |= SemanticOptimiserAST( roots, Options->GetPrivate()->OptimisationOptions, Pass );
-			//AXE_INT_VALUE("Mutable", Verbose, "ast size", (int64_t)ASTOp::CountNodes(roots));
-			//UE_LOG(LogMutableCore, Verbose, TEXT("(int) %s : %ld"), TEXT("ast size"), int64(ASTOp::CountNodes(roots)));
-			ASTOp::LogHistogram(roots);
-
-			UE_LOG(LogMutableCore, Verbose, TEXT(" - sink optimiser"));
-			bModified |= SinkOptimiserAST( roots, Options->GetPrivate()->OptimisationOptions );
-			//AXE_INT_VALUE("Mutable", Verbose, "ast size", (int64_t)ASTOp::CountNodes(roots));
-			ASTOp::LogHistogram(roots);
-
-			// Image size operations are treated separately
-			UE_LOG(LogMutableCore, Verbose, TEXT(" - size optimiser"));
-			bModified |= SizeOptimiserAST( roots );
-			//AXE_INT_VALUE("Mutable", Verbose, "ast size", (int64_t)ASTOp::CountNodes(roots));
-
-			// We cannot run the logic optimiser here because the constant memory explodes.
-			// TODO: Conservative logic optimiser
-			if (!bModified)
+			bool bModifiedInInnerLoop = true;
+			while (bModifiedInInnerLoop && (OptimizeIterationsLeft>0 || !NumIterations))
 			{
-	//                AXE_INT_VALUE("Mutable", Verbose, "program size", (int64_t)program.OpAddress.Num());
-	//                UE_LOG(LogMutableCore, Verbose, " - logic optimiser");
-	//                LocalLogicOptimiser log;
-	//                bModified |= log.Apply( program, (int)s );
-			}
-		}
+				--OptimizeIterationsLeft;
+				++NumIterations;
+				UE_LOG(LogMutableCore, Verbose, TEXT("Main optimise iteration %d, left %d"), NumIterations, OptimizeIterationsLeft);
 
-	//    ASTOp::LogHistogram(roots);
+				bModifiedInInnerLoop = false;
 
-		UE_LOG(LogMutableCore, Verbose, TEXT(" - duplicated code remover"));
-		DuplicatedCodeRemoverAST( roots );
-		//UE_LOG(LogMutableCore, Verbose, TEXT("(int) %s : %ld"), TEXT("ast size"), int64(ASTOp::CountNodes(roots)));
-
-		ASTOp::LogHistogram(roots);
-
-		UE_LOG(LogMutableCore, Verbose, TEXT(" - duplicated data remover"));
-		DuplicatedDataRemoverAST( roots );
-		//UE_LOG(LogMutableCore, Verbose, TEXT("(int) %s : %ld"), TEXT("ast size"), int64(ASTOp::CountNodes(roots)));
-
-		ASTOp::LogHistogram(roots);
-
-		// Generate constants
-		for ( Ptr<ASTOp>& Root: roots )
-		{
-			//UE_LOG(LogMutableCore, Verbose, TEXT("(int) %s : %ld"), TEXT("ast size"), int64(ASTOp::CountNodes(roots)));
-			UE_LOG(LogMutableCore, Verbose, TEXT(" - constant generator"));
-
-			// Constant subtree generation
-			bModified = ConstantGenerator( Options->GetPrivate(), Root, Pass );
-		}
-
-		//UE_LOG(LogMutableCore, Verbose, TEXT("(int) %s : %ld"), TEXT("ast size"), int64(ASTOp::CountNodes(roots)));
-
-	//    ASTOp::LogHistogram(roots);
-
-		// \todo: this code deduplication here, takes very long and doesn't do much... investigate!
-	//    UE_LOG(LogMutableCore, Verbose, " - duplicated code remover");
-	//    DuplicatedCodeRemoverAST( roots );
-	//    AXE_INT_VALUE("Mutable", Verbose, "ast size", (int64_t)ASTOp::CountNodes(roots));
-
-		ASTOp::LogHistogram(roots);
-
-		UE_LOG(LogMutableCore, Verbose, TEXT(" - duplicated data remover"));
-		DuplicatedDataRemoverAST( roots );
-		//UE_LOG(LogMutableCore, Verbose, TEXT("(int) %s : %ld"), TEXT("ast size"), int64(ASTOp::CountNodes(roots)));
-
-		//if (!bModified)
-		{
-			//for ( size_t s=0;  s<program.States.size(); ++s )
-			{
+				// All kind of optimisations that depend on the meaning of each operation
+				// \TODO: We are doing it for all states.
+				UE_LOG(LogMutableCore, Verbose, TEXT(" - semantic optimiser"));
+				bModifiedInInnerLoop |= SemanticOptimiserAST(roots, Options->GetPrivate()->OptimisationOptions, Pass);
 				ASTOp::LogHistogram(roots);
+
+				UE_LOG(LogMutableCore, Verbose, TEXT(" - sink optimiser"));
+				bModifiedInInnerLoop |= SinkOptimiserAST(roots, Options->GetPrivate()->OptimisationOptions);
+				ASTOp::LogHistogram(roots);
+
+				// Image size operations are treated separately
+				UE_LOG(LogMutableCore, Verbose, TEXT(" - size optimiser"));
+				bModifiedInInnerLoop |= SizeOptimiserAST(roots);
+			}
+
+			bModified = bModifiedInInnerLoop;
+
+			UE_LOG(LogMutableCore, Verbose, TEXT(" - duplicated code remover"));
+			bModified |= DuplicatedCodeRemoverAST(roots);
+			//UE_LOG(LogMutableCore, Verbose, TEXT("(int) %s : %ld"), TEXT("ast size"), int64(ASTOp::CountNodes(roots)));
+
+			ASTOp::LogHistogram(roots);
+
+			UE_LOG(LogMutableCore, Verbose, TEXT(" - duplicated data remover"));
+			bModified |= DuplicatedDataRemoverAST(roots);
+			//UE_LOG(LogMutableCore, Verbose, TEXT("(int) %s : %ld"), TEXT("ast size"), int64(ASTOp::CountNodes(roots)));
+
+			ASTOp::LogHistogram(roots);
+
+			// Generate constants
+			bool bModifiedInConstants = false;
+			for (Ptr<ASTOp>& Root : roots)
+			{
+				//UE_LOG(LogMutableCore, Verbose, TEXT("(int) %s : %ld"), TEXT("ast size"), int64(ASTOp::CountNodes(roots)));
+				UE_LOG(LogMutableCore, Verbose, TEXT(" - constant generator"));
+
+				// Constant subtree generation
+				bModifiedInConstants |= ConstantGenerator(Options->GetPrivate(), Root, Pass);
+			}
+
+			ASTOp::LogHistogram(roots);
+
+			if (bModifiedInConstants)
+			{
+				bModified = true;
+
+				UE_LOG(LogMutableCore, Verbose, TEXT(" - duplicated data remover"));
+				DuplicatedDataRemoverAST(roots);
+			}
+
+			//if (!bModified)
+			{
 				UE_LOG(LogMutableCore, Verbose, TEXT(" - logic optimiser"));
-				bModified |= LocalLogicOptimiserAST( roots );
-				ASTOp::LogHistogram(roots);
+				bModified |= LocalLogicOptimiserAST(roots);
 			}
 
-			//AXE_INT_VALUE("Mutable", Verbose, "ast size", (int64_t)ASTOp::CountNodes(roots));
+			ASTOp::LogHistogram(roots);
 		}
-
-		ASTOp::LogHistogram(roots);
 	}
 
 
-	//---------------------------------------------------------------------------------------------
 	// The state represents if there is a parent operation requiring skeleton for current mesh subtree.
-	class CollectAllMeshesForSkeletonVisitorAST : public Visitor_TopDown_Unique_Const<uint8_t>
+	class CollectAllMeshesForSkeletonVisitorAST : public Visitor_TopDown_Unique_Const<uint8>
 	{
 	public:
 
@@ -1208,7 +1177,6 @@ namespace mu
 	};
 
 
-	//---------------------------------------------------------------------------------------------
 	// This stores an ADD_MESH op with the child meshes collected and the final skeleton to use
 	// for this op.
 	struct FAddMeshSkeleton
@@ -1228,7 +1196,6 @@ namespace mu
 	};
 
 
-	//---------------------------------------------------------------------------------------------
 	void SkeletonCleanerAST( TArray<mu::Ptr<ASTOp>>& roots, const FModelOptimizationOptions& options )
 	{
 		// This collects all the meshes that require a skeleton because they are used in operations
@@ -1325,7 +1292,6 @@ namespace mu
 	}
 
 
-	//---------------------------------------------------------------------------------------------
 	void CodeOptimiser::Optimise()
 	{
 		MUTABLE_CPUPROFILER_SCOPE(Optimise);
@@ -1343,8 +1309,8 @@ namespace mu
 		{
 			// We use 4 times the count because at the time we moved to sharing this count it
 			// was being used 4 times, and we want to keep the tests consistent.
-			OptimizeIterationsLeft = Options->GetPrivate()->OptimisationOptions.MaxOptimisationLoopCount * 4;
-			OptimizeIterationsMax = OptimizeIterationsLeft;
+			int32 MaxIterations = Options->GetPrivate()->OptimisationOptions.MaxOptimisationLoopCount;
+			OptimizeIterationsLeft = MaxIterations ? MaxIterations * 4 : TNumericLimits<int32>::Max();
 
 			// The first duplicated data remover has the special mission of removing
 			// duplicated data (meshes) that may have been specified in the source
@@ -1352,13 +1318,11 @@ namespace mu
 			// creation
 			UE_LOG(LogMutableCore, Verbose, TEXT(" - duplicated data remover"));
 			DuplicatedDataRemoverAST( roots );
-			//UE_LOG(LogMutableCore, Verbose, TEXT("(int) %s : %ld"), TEXT("ast size"), int64(ASTOp::CountNodes(roots)));
 
 			ASTOp::LogHistogram(roots);
 
 			UE_LOG(LogMutableCore, Verbose, TEXT(" - duplicated code remover"));
 			DuplicatedCodeRemoverAST( roots );
-			//UE_LOG(LogMutableCore, Verbose, TEXT("(int) %s : %ld"), TEXT("ast size"), int64(ASTOp::CountNodes(roots)));
 
 			// Special optimization stages
 			if ( Options->GetPrivate()->OptimisationOptions.bUniformizeSkeleton )
@@ -1367,7 +1331,6 @@ namespace mu
 				ASTOp::LogHistogram(roots);
 
 				SkeletonCleanerAST( roots, Options->GetPrivate()->OptimisationOptions );
-				//UE_LOG(LogMutableCore, Verbose, TEXT("(int) %s : %ld"), TEXT("ast size"), int64(ASTOp::CountNodes(roots)));
 				ASTOp::LogHistogram(roots);
 			}
 
@@ -1382,8 +1345,7 @@ namespace mu
 
 				--OptimizeIterationsLeft;
 				++NumIterations;
-				UE_LOG(LogMutableCore, Verbose, TEXT("First optimise iteration %d, max %d, left %d"),
-						NumIterations, OptimizeIterationsMax, OptimizeIterationsLeft);
+				UE_LOG(LogMutableCore, Verbose, TEXT("First optimise iteration %d, left %d"), NumIterations, OptimizeIterationsLeft);
 
 				bModified = false;
 
@@ -1391,19 +1353,12 @@ namespace mu
 				bModified |= SizeOptimiserAST( roots );
 			}
 
-			//UE_LOG(LogMutableCore, Verbose, TEXT("(int) %s : %ld"), TEXT("ast size"), int64(ASTOp::CountNodes(roots)));
-			ASTOp::LogHistogram(roots);
-
 			// Main optimisation stage
 			{
 				MUTABLE_CPUPROFILER_SCOPE(MainStage);
 				FullOptimiseAST( roots, 0 );
-				//UE_LOG(LogMutableCore, Verbose, TEXT("(int) %s : %ld"), TEXT("ast size"), int64(ASTOp::CountNodes(roots)));
-				ASTOp::LogHistogram(roots);
 
 				FullOptimiseAST( roots, 1 );
-				//UE_LOG(LogMutableCore, Verbose, TEXT("(int) %s : %ld"), TEXT("ast size"), int64(ASTOp::CountNodes(roots)));
-				ASTOp::LogHistogram(roots);
 			}
 
 			// Constant resolution stage: resolve referenced assets.
@@ -1428,11 +1383,9 @@ namespace mu
 			{
 				MUTABLE_CPUPROFILER_SCOPE(FinalStage);
 				FullOptimiseAST(roots, 0);
-				//UE_LOG(LogMutableCore, Verbose, TEXT("(int) %s : %ld"), TEXT("ast size"), int64(ASTOp::CountNodes(roots)));
 				ASTOp::LogHistogram(roots);
 
 				FullOptimiseAST(roots, 1);
-				//UE_LOG(LogMutableCore, Verbose, TEXT("(int) %s : %ld"), TEXT("ast size"), int64(ASTOp::CountNodes(roots)));
 				ASTOp::LogHistogram(roots);
 			}
 
@@ -1478,11 +1431,9 @@ namespace mu
 			// creation
 			UE_LOG(LogMutableCore, Verbose, TEXT(" - duplicated data remover"));
 			DuplicatedDataRemoverAST( roots );
-			//AXE_INT_VALUE("Mutable", Verbose, "ast size", (int64_t)ASTOp::CountNodes(roots));
 
 			UE_LOG(LogMutableCore, Verbose, TEXT(" - duplicated code remover"));
 			DuplicatedCodeRemoverAST( roots );
-			//UE_LOG(LogMutableCore, Verbose, TEXT("(int) %s : %ld"), TEXT("ast size"), int64(ASTOp::CountNodes(roots)));
 
 			// Constant resolution stage: resolve referenced assets.
 			{
@@ -1496,16 +1447,13 @@ namespace mu
 
 				UE_LOG(LogMutableCore, Verbose, TEXT(" - constant generator"));
 				ConstantGenerator( Options->GetPrivate(), roots[StateIndex], Pass);
-				//AXE_INT_VALUE("Mutable", Verbose, "ast size", (int64_t)ASTOp::CountNodes(roots));
 			}
 
 			UE_LOG(LogMutableCore, Verbose, TEXT(" - duplicated data remover"));
 			DuplicatedDataRemoverAST( roots );
-			//AXE_INT_VALUE("Mutable", Verbose, "ast size", (int64_t)ASTOp::CountNodes(roots));
 
 			UE_LOG(LogMutableCore, Verbose, TEXT(" - duplicated code remover"));
 			DuplicatedCodeRemoverAST( roots );
-			//AXE_INT_VALUE("Mutable", Verbose, "ast size", (int64_t)ASTOp::CountNodes(roots));
 
 			// Reset the state root operations in case they have changed due to optimization
 			for (int32 RootIndex = 0; RootIndex < States.Num(); ++RootIndex)

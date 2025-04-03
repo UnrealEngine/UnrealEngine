@@ -24,7 +24,6 @@ namespace mu
 		TArray<FStateCompilationData>& States;
 
         /** The max number of optimize iterations is shared across several stages now. This is how many are left. */
-        int32 OptimizeIterationsMax=0;
         int32 OptimizeIterationsLeft=0;
 
         //! Full optimisation pass
@@ -82,10 +81,10 @@ namespace mu
     extern bool ConstantGenerator( const CompilerOptions::Private*, Ptr<ASTOp>& Root, int32 Pass );
 
     /** \TODO: shapes, projectors, others? but not switches (they must be unique) */
-    extern void DuplicatedDataRemoverAST( ASTOpList& Roots );
+    extern bool DuplicatedDataRemoverAST( ASTOpList& Roots );
 
     /** Mark all the duplicated code instructions to point at the same operation, leaving the copies unreachable. */
-    extern void DuplicatedCodeRemoverAST( ASTOpList& Roots );
+    extern bool DuplicatedCodeRemoverAST( ASTOpList& Roots );
 
     /** All kinds of optimisations that depend on the meaning of each operation. */
     extern bool SemanticOptimiserAST( ASTOpList& Roots, const FModelOptimizationOptions&, int32 Pass);

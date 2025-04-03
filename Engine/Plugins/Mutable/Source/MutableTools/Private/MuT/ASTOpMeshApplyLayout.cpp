@@ -2,6 +2,7 @@
 
 #include "MuT/ASTOpMeshApplyLayout.h"
 #include "MuT/ASTOpMeshAddTags.h"
+#include "MuT/ASTOpSwitch.h"
 
 #include "HAL/PlatformMath.h"
 #include "MuR/ModelPrivate.h"
@@ -97,6 +98,8 @@ namespace mu
 		}
 
 		EOpType MeshOpType = MeshAt->GetOpType();
+		
+		bool bLayoutIsConstant = !Layout || Layout->GetOpType() == EOpType::LA_CONSTANT;
 
 		switch (MeshOpType)
 		{
@@ -113,6 +116,37 @@ namespace mu
 				NewOp = New;
 				break;
 			}
+
+			case EOpType::ME_SWITCH:
+			{
+				if (bLayoutIsConstant)
+				{
+					// Move the apply down all the paths
+					Ptr<ASTOpSwitch> NewSwitch = mu::Clone<ASTOpSwitch>(MeshAt);
+
+					if (NewSwitch->Default)
+					{
+						Ptr<ASTOpMeshApplyLayout> defOp = mu::Clone<ASTOpMeshApplyLayout>(this);
+						defOp->Mesh = NewSwitch->Default.child();
+						NewSwitch->Default = defOp;
+					}
+
+					// We need to copy the options because we change them
+					for (int32 CaseIndex = 0; CaseIndex < NewSwitch->Cases.Num(); ++CaseIndex)
+					{
+						if (NewSwitch->Cases[CaseIndex].Branch)
+						{
+							Ptr<ASTOpMeshApplyLayout> bOp = mu::Clone<ASTOpMeshApplyLayout>(this);
+							bOp->Mesh = NewSwitch->Cases[CaseIndex].Branch.child();
+							NewSwitch->Cases[CaseIndex].Branch = bOp;
+						}
+					}
+
+					NewOp = NewSwitch;
+				}
+				break;
+			}
+
 
 			default:
 				break;

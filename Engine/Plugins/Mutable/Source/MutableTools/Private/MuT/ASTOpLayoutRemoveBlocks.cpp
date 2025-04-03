@@ -22,8 +22,6 @@
 namespace mu
 {
 
-
-	//-------------------------------------------------------------------------------------------------
 	ASTOpLayoutRemoveBlocks::ASTOpLayoutRemoveBlocks()
 		: Source(this)
 		, ReferenceLayout(this)
@@ -100,6 +98,5 @@ namespace mu
 			Source->GetBlockLayoutSize(BlockId, pBlockX, pBlockY, cache);
 		}
 	}
-
 
 }

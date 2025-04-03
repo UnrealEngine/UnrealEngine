@@ -22,8 +22,6 @@
 namespace mu
 {
 
-
-	//-------------------------------------------------------------------------------------------------
 	ASTOpLayoutPack::ASTOpLayoutPack()
 		: Source(this)
 	{
@@ -95,6 +93,5 @@ namespace mu
 			Source->GetBlockLayoutSize(BlockId, pBlockX, pBlockY, cache);
 		}
 	}
-
 
 }
