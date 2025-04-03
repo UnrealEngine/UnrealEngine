@@ -934,6 +934,7 @@ void UCommonUIActionRouterBase::HandleRootNodeDeactivated(TWeakPtr<FActivatableT
 		}
 
 		RefreshActionDomainLeafNodeConfig();
+		OnBoundActionsUpdated().Broadcast();
 	}
 }
 
