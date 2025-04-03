@@ -562,6 +562,31 @@ class UKismetStringLibrary : public UBlueprintFunctionLibrary
 	UFUNCTION(BlueprintPure, Category = "Utilities|String")
 	static ENGINE_API FString Mid(const FString& SourceString, int32 Start, int32 Count);
 
+#if WITH_EDITOR
+	/** 
+	 * Returns a string describing the LCS difference between two strings, First and Second.
+	 * This function is editor only because it is expensive for large strings. Examples:
+	 * 
+	 * ("A", "") -> "- [ 0001 |      ] A"
+	 * ("", "") -> ""
+	 * ("The quick brown fox", "The quick red fox") -> "~ [ 0001 | 0001 ]
+     *                   The quick brown fox
+     *                             ~~~~~    
+	 *                   The quick red   fox"
+	 * 
+	 * The numbers between the [], separated by |, are the line numbers in the First and Second string at
+	 * which the difference occurs. Preceding the line number information is a symbol identifying the type 
+	 * of difference: A tilde (~) indicates a modification, a minus (-) indicates a removal from First, and
+	 * a plus (+) indicates an addition to second.
+	 * 
+	 * @param First - The string to treat as basis
+	 * @param Second - The string to treat as change
+     * @return the LCS difference between the First and Second string
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Utilities|String")
+	static ENGINE_API FString DiffString(const FString& First, const FString& Second);
+#endif	// WITH_EDITOR
+
 	/**
 	 * Convert a number of seconds into minutes:seconds.milliseconds format string (including leading zeroes)
 	 *
