@@ -20,7 +20,7 @@ class FSocialEOS : public FSocialCommon
 public:
 	using Super = FSocialCommon;
 
-	ONLINESERVICESEOS_API FSocialEOS(FOnlineServicesEpicCommon& InServices);
+	FSocialEOS(FOnlineServicesEpicCommon& InServices);
 
 	virtual void Initialize() override;
 	virtual void PreShutdown() override;

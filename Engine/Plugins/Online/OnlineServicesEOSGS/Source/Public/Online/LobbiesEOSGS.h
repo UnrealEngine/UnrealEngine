@@ -188,7 +188,7 @@ class FLobbiesEOSGS : public FLobbiesCommon
 public:
 	using Super = FLobbiesCommon;
 
-	ONLINESERVICESEOSGS_API FLobbiesEOSGS(FOnlineServicesEpicCommon& InServices);
+	FLobbiesEOSGS(FOnlineServicesEpicCommon& InServices);
 
 	virtual void Initialize() override;
 	virtual void PreShutdown() override;

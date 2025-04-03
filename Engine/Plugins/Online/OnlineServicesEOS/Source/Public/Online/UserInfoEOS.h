@@ -18,7 +18,7 @@ class FUserInfoEOS : public FUserInfoCommon
 public:
 	using Super = FUserInfoCommon;
 
-	ONLINESERVICESEOS_API FUserInfoEOS(FOnlineServicesEpicCommon& InServices);
+	FUserInfoEOS(FOnlineServicesEpicCommon& InServices);
 	virtual ~FUserInfoEOS() = default;
 
 	// IOnlineComponent
