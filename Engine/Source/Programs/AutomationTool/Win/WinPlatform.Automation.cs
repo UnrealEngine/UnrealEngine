@@ -175,7 +175,17 @@ public class Win64Platform : Platform
 
 		if (!string.IsNullOrWhiteSpace(Params.AppLocalDirectory))
 		{
-			StageAppLocalDependencies(Params, SC, "Win64");
+			IEnumerable<string> ArchitectureNames = SC.StageTargets.SelectMany( Target => Target.Receipt.Architectures.Architectures.Select( Arch => Arch.WindowsToolChain) ).Distinct();
+			if (ArchitectureNames.Count() > 1)
+			{
+				Logger.LogWarning("Currently cannot use AppLocalDirectory with multiple staged architectures - only x64 AppLocalDependencies will be staged");
+				ArchitectureNames = ["x64"];
+			}
+
+			foreach (string ArchitectureName in ArchitectureNames)
+			{
+				StageAppLocalDependencies(Params, SC, "Win64", ArchitectureName);
+			}
 		}
 	}
 
@@ -361,7 +371,7 @@ public class Win64Platform : Platform
 		return true;
 	}
 
-	public void StageAppLocalDependencies(ProjectParams Params, DeploymentContext SC, string SourcePlatformDir)
+	public void StageAppLocalDependencies(ProjectParams Params, DeploymentContext SC, string SourcePlatformDir, string SourceArchitecture)
 	{
 		Dictionary<string, string> PathVariables = new Dictionary<string, string>();
 		PathVariables["EngineDir"] = SC.EngineRoot.FullName;
@@ -373,7 +383,15 @@ public class Win64Platform : Platform
 		{
 			string ExpandedAppLocalDir = Utils.ExpandVariables(AppLocalDirectory, PathVariables);
 
-			DirectoryReference BaseAppLocalDependenciesPath = Path.IsPathRooted(ExpandedAppLocalDir) ? new DirectoryReference(CombinePaths(ExpandedAppLocalDir, SourcePlatformDir)) : DirectoryReference.Combine(SC.ProjectRoot, ExpandedAppLocalDir, SourcePlatformDir);
+			DirectoryReference BaseAppLocalDependenciesPath = Path.IsPathRooted(ExpandedAppLocalDir) ? new DirectoryReference(CombinePaths(ExpandedAppLocalDir, SourcePlatformDir, SourceArchitecture)) : DirectoryReference.Combine(SC.ProjectRoot, ExpandedAppLocalDir, SourcePlatformDir, SourceArchitecture);
+			if (!DirectoryReference.Exists(BaseAppLocalDependenciesPath))
+			{
+				BaseAppLocalDependenciesPath = BaseAppLocalDependenciesPath.ParentDirectory!; // no architecture subfolder - must be user-supplied dependency folder in need of upgrade
+				if (DirectoryReference.Exists(BaseAppLocalDependenciesPath))
+				{
+					Logger.LogWarning("{path} should have {arch} subfolder with the redist DLLs inside. Falling back to use {path} directly", BaseAppLocalDependenciesPath, SourceArchitecture, BaseAppLocalDependenciesPath);
+				}
+			}
 			if (DirectoryReference.Exists(BaseAppLocalDependenciesPath))
 			{
 				StageAppLocalDependenciesToDir(SC, BaseAppLocalDependenciesPath, StagedDirectoryReference.Combine("Engine", "Binaries", PlatformType.ToString()));
