@@ -628,7 +628,7 @@ float4 ApplyFogToCloudSampleFromVPosAndDepth(float2 SVPos, float DepthKilometer,
 	const float2 SVPosition = SVPos;
 	const float DistanceToPoint = DepthKilometer * KILOMETER_TO_CENTIMETER;
 
-	const float3 FogSampleWorldPositionRelativeToCameraCm = normalize(SvPositionToTranslatedWorld(float4(SVPosition, 0.5f, 1.0f))) * DistanceToPoint;
+	const float3 FogSampleWorldPositionRelativeToCameraCm = normalize(GetScreenWorldDir(float4(SVPosition, 0.5f, 1.0f))) * DistanceToPoint;
 
 #if PERMUTATION_APPLY_FOG
 	{

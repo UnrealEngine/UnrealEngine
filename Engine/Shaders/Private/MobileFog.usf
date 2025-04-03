@@ -55,7 +55,7 @@ void MobileFogPS(
 	half4 FinalFog = half4(0,0,0,1);
 	
 	float DeviceZ = LookupDeviceZ(TexCoord, GetEyeIndex(StereoInput));
-	float SceneDepth = ConvertFromDeviceZ(DeviceZ);
+	float SceneDepth = ConvertFromDeviceZ(max(1.0e-10, DeviceZ));
 	float3 WorldPositionRelativeToCamera = ScreenVector.xyz * SceneDepth;
 	float3 TranslatedWorldPosition = WorldPositionRelativeToCamera + GetTranslatedWorldCameraPosFromView(SVPos.xy);
 

@@ -209,7 +209,7 @@ float PreComputeFogOriginFactor(float OriginHeight, float FogHeight, float FogFa
 	return FogDensity * pow(2.0f, CollapsedFogParameterPower);
 }
 
-// @param WorldPositionRelativeToCamera = WorldPosition - InCameraPosition
+// @param WorldPositionRelativeToCamera = WorldPosition - InCameraPosition. It is the vector from the camera to the world position to shade (independent from TranslatedPosition).
 half4 GetExponentialHeightFog(float3 WorldPositionRelativeToCamera, float ExcludeDistance, uint EyeIndex, ViewState InView, bool bOverrideOrigin = false, float3 OverrideRayStartRelativeToCamera=0.0f.xxx, float3 OverrideRayDir = 0.0f.xxx, float OverrideRayLength = 0.0f)
 {
 	FogStructData FogData = GetFogStructData(EyeIndex);
@@ -385,11 +385,13 @@ half4 GetExponentialHeightFog(float3 WorldPositionRelativeToCamera, float Exclud
 	return half4(FogColor, ExpFogFactor);
 }
 
+// @param WorldPositionRelativeToCamera = WorldPosition - InCameraPosition. It is the vector from the camera to the world position to shade (independent from TranslatedPosition).
 half4 GetExponentialHeightFog(float3 WorldPositionRelativeToCamera, float ExcludeDistance)
 {
 	return GetExponentialHeightFog(WorldPositionRelativeToCamera, ExcludeDistance, 0, GetPrimaryView());
 }
 
+// @param WorldPositionRelativeToCamera = WorldPosition - InCameraPosition. It is the vector from the camera to the world position to shade (independent from TranslatedPosition).
 half4 CalculateHeightFog(float3 WorldPositionRelativeToCamera, uint EyeIndex, ViewState InView)
 {
 	if (InView.RenderingReflectionCaptureMask == 0.0f && !IsExponentialFogRenderedInMain(InView.EnvironmentComponentsFlags))
@@ -409,6 +411,7 @@ half4 CalculateHeightFog(float3 WorldPositionRelativeToCamera, uint EyeIndex, Vi
 	return FogInscatteringAndOpacity;
 }
 
+// @param WorldPositionRelativeToCamera = WorldPosition - InCameraPosition. It is the vector from the camera to the world position to shade (independent from TranslatedPosition).
 half4 CalculateHeightFog(float3 WorldPositionRelativeToCamera)
 {
 	return CalculateHeightFog(WorldPositionRelativeToCamera, 0, GetPrimaryView());
