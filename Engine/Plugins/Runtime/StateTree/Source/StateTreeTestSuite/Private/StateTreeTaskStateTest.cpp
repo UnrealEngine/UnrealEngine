@@ -37,6 +37,11 @@ struct FStateTreeTest_TasksCompletion_AllAny : FStateTreeTestBase
 			{
 				TStateTreeEditorNode<FTestTask_Stand>& Task = Root.AddTask<FTestTask_Stand>(FName(*FString::Printf(TEXT("Tree1StateRootTask_%d"), TaskIndex)));
 				Task.GetNode().TicksToCompletion = TaskIndex + 1;
+				if (TaskIndex == 10)
+				{
+					Task.GetNode().bConsideredForCompletion = false;
+					Task.GetNode().TickCompletionResult = EStateTreeRunStatus::Failed;
+				}
 			}
 			UStateTreeState& Tree1StateA = Root.AddChildState("Tree1StateA");
 			Tree1StateA.TasksCompletion = EStateTreeTaskCompletionType::All;
@@ -44,6 +49,12 @@ struct FStateTreeTest_TasksCompletion_AllAny : FStateTreeTestBase
 			{
 				TStateTreeEditorNode<FTestTask_Stand>& Task = Tree1StateA.AddTask<FTestTask_Stand>(FName(*FString::Printf(TEXT("Tree1StateATask_%d"), TaskIndex)));
 				Task.GetNode().TicksToCompletion = TaskIndex + 1;
+
+				if (TaskIndex == 22)
+				{
+					Task.GetNode().bConsideredForCompletion = false;
+					Task.GetNode().EnterStateResult = EStateTreeRunStatus::Failed;
+				}
 			}
 
 			{
@@ -86,7 +97,7 @@ struct FStateTreeTest_TasksCompletion_AllAny : FStateTreeTestBase
 						AITEST_TRUE(*FString::Printf(TEXT("Should tick Task %d, %d"), TickIndex, TaskIndex), bTickedRoot);
 					}
 					bool bTickedA = Exec.Expect(*FString::Printf(TEXT("Tree1StateATask_%d"), TaskIndex), TEXT("Tick"));
-					if (TaskIndex < TickIndex)
+					if (TaskIndex < TickIndex || TaskIndex == 22) // task 22 fails on enter
 					{
 						AITEST_FALSE(*FString::Printf(TEXT("Should not tick Task A %d, %d"), TickIndex, TaskIndex), bTickedA);
 					}
@@ -249,7 +260,7 @@ struct FStateTreeTest_TasksCompletion_Status : FStateTreeTestBase
 	{
 		FCompactStateTreeFrame Frame;
 		Frame.NumberOfTasksStatusMasks = 1;
-		FStateTreeTasksCompletionStatus Status = Frame;
+		FStateTreeTasksCompletionStatus Status = FStateTreeTasksCompletionStatus(Frame);
 
 		constexpr int32 NumberOfTasks = 4;
 		FCompactStateTreeState State;

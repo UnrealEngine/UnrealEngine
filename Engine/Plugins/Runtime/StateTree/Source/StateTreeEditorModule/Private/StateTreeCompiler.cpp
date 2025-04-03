@@ -240,7 +240,7 @@ namespace UE::StateTree::Compiler
 		}
 		else
 		{
-			for (int32 Index = 0; Index < NumberOfTasks; ++Index)
+			for (int32 Index = NumberOfTasks-1; Index >= 0; --Index)
 			{
 				const int32 TaskIndex = ValidTasks[Index];
 				const FStateTreeTaskBase& Task = AllTasks[TaskIndex].Node.Get<FStateTreeTaskBase>();
@@ -257,17 +257,16 @@ namespace UE::StateTree::Compiler
 
 		// Is the new amount of bits bring up over the next buffer?
 		const int32 CurrentEndBitIndex = FullStartBitIndex + NumberOfBitsNeeded;
-		if (CurrentEndBitIndex / NumberOfBitsPerMask != FullStartBitIndex / NumberOfBitsPerMask)
+		const int32 NewMaskBufferIndex = (CurrentEndBitIndex - 1) / NumberOfBitsPerMask;
+		if (NewMaskBufferIndex != FullStartBitIndex / NumberOfBitsPerMask)
 		{
 			// Do not shift the mask. Use the next int32
-			const int32 NewMaskBufferIndex = CurrentEndBitIndex / NumberOfBitsPerMask;
 			const int32 NewMaskFirstTaskBitOffset = 0;
 			const int32 NewMaskEndTaskBitOffset = (NewMaskBufferIndex * NumberOfBitsPerMask) + NumberOfBitsNeeded;
 			return { .Mask = Mask, .MaskBufferIndex = NewMaskBufferIndex, .MaskFirstTaskBitOffset = NewMaskFirstTaskBitOffset, .FullMaskEndTaskBitOffset = NewMaskEndTaskBitOffset };
 		}
 		else
 		{
-			const int32 NewMaskBufferIndex = FullStartBitIndex / NumberOfBitsPerMask;
 			const int32 NewMaskFirstTaskBitOffset = FullStartBitIndex % NumberOfBitsPerMask;
 			const int32 NewMaskEndTaskBitOffset = CurrentEndBitIndex;
 

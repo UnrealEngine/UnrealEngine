@@ -2716,7 +2716,7 @@ EStateTreeRunStatus FStateTreeExecutionContext::EnterState(FStateTreeTransitionR
 					__FUNCTION__, *GetStateStatusString(Exec), *GetNameSafe(&Owner), *GetFullNameSafe(&RootStateTree));
 				break;
 			}
-			CurrentFrame.ActiveTasksStatus.Push(CurrentStateTree, State);
+			CurrentFrame.ActiveTasksStatus.Push(State);
 
 			UE::StateTree::FTasksCompletionStatus CurrentStateTasksStatus = CurrentFrame.ActiveTasksStatus.GetStatus(State);
 			CurrentFrame.NumCurrentlyActiveStates = static_cast<uint8>(CurrentFrame.ActiveStates.Num());
@@ -2843,7 +2843,7 @@ EStateTreeRunStatus FStateTreeExecutionContext::EnterState(FStateTreeTransitionR
 					UE_STATETREE_DEBUG_TASK_EVENT(this, AssetTaskIndex, TaskInstanceView, EStateTreeTraceEventType::OnEntered, TaskRunStatus);
 
 					Result = UE::StateTree::ExecutionContext::Private::GetPriorityRunStatus(Result, TaskRunStatus);
-					if (Result == EStateTreeRunStatus::Failed)
+					if (TaskRunStatus == EStateTreeRunStatus::Failed && CurrentStateTasksStatus.IsConsideredForCompletion(StateTaskIndex))
 					{
 						Exec.EnterStateFailedFrameIndex = FStateTreeIndex16(FrameIndex);
 						Exec.EnterStateFailedTaskIndex = FStateTreeIndex16(AssetTaskIndex);
@@ -3438,7 +3438,7 @@ EStateTreeRunStatus FStateTreeExecutionContext::StartEvaluatorsAndGlobalTasks(FS
 				UE_STATETREE_DEBUG_TASK_EVENT(this, AssetTaskIndex, TaskInstanceView, EStateTreeTraceEventType::OnEntered, TaskRunStatus);
 
 				Result = UE::StateTree::ExecutionContext::Private::GetPriorityRunStatus(Result, TaskRunStatus);
-				if (Result != EStateTreeRunStatus::Running)
+				if (TaskRunStatus == EStateTreeRunStatus::Failed && CurrentGlobalTasksStatus.IsConsideredForCompletion(GlobalTaskIndex))
 				{
 					OutLastInitializedTaskIndex = FStateTreeIndex16(AssetTaskIndex);
 				}
@@ -3664,7 +3664,8 @@ EStateTreeRunStatus FStateTreeExecutionContext::StartTemporaryEvaluatorsAndGloba
 		TaskRunStatus = UE::StateTree::ExecutionContext::Private::CastToRunStatus(TaskStatus);
 		UE_STATETREE_DEBUG_TASK_EVENT(this, AssetTaskIndex, TaskDataView, EStateTreeTraceEventType::OnEntered, TaskRunStatus);
 
-		if (TaskRunStatus != EStateTreeRunStatus::Running)
+		Result = UE::StateTree::ExecutionContext::Private::GetPriorityRunStatus(Result, TaskRunStatus);
+		if (TaskRunStatus == EStateTreeRunStatus::Failed && CurrentTasksStatus.IsConsideredForCompletion(GlobalTaskIndex))
 		{
 			break;
 		}
@@ -3675,6 +3676,7 @@ EStateTreeRunStatus FStateTreeExecutionContext::StartTemporaryEvaluatorsAndGloba
 
 void FStateTreeExecutionContext::StopTemporaryEvaluatorsAndGlobalTasks(const FStateTreeExecutionFrame* CurrentParentFrame, const FStateTreeExecutionFrame& CurrentFrame)
 {
+	//@todo only stop the evaluators and tasks that were started in StartTemporaryEvaluatorsAndGlobalTasks
 	STATETREE_LOG(Verbose, TEXT("Stop Temporary Evaluators & Global tasks"));
 
 	FCurrentlyProcessedFrameScope FrameScope(*this, CurrentParentFrame, CurrentFrame);
@@ -3984,7 +3986,7 @@ FStateTreeExecutionContext::FTickTaskResult FStateTreeExecutionContext::TickTask
 			TaskRunStatus != EStateTreeRunStatus::Running ? EStateTreeTraceEventType::OnTaskCompleted : EStateTreeTraceEventType::OnTicked,
 			TaskRunStatus);
 
-		if (TaskRunStatus == EStateTreeRunStatus::Failed)
+		if (TaskRunStatus == EStateTreeRunStatus::Failed && Args.TasksCompletionStatus->IsConsideredForCompletion(OwnerTaskIndex))
 		{
 			bShouldTickTasks = false;
 		}
@@ -5270,7 +5272,7 @@ bool FStateTreeExecutionContext::SelectStateInternal(
 			__FUNCTION__, *GetSafeStateName(CurrentFrame, NextStateHandle), *GetStateStatusString(Exec), *GetNameSafe(&Owner), *GetFullNameSafe(CurrentFrame.StateTree));
 		return false;
 	}
-	CurrentFrame.ActiveTasksStatus.Push(CurrentStateTree, NextState);
+	CurrentFrame.ActiveTasksStatus.Push(NextState);
 
 	// Check if we're still tracking on the current active frame and state.
 	// If we are, update the NumCurrentlyActiveStates to indicate that this state's instance data can be accessed. 

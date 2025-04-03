@@ -14,6 +14,32 @@ namespace UE::StateTree::Private
 	}
 }
 
+namespace UE::StateTree
+{
+	template<typename T>
+	void TTasksCompletionStatus<T>::ResetStatus(int32 NumberOfTasksInTheCompletionMask)
+	{
+		T ClearBuffer = 0;
+		if (NumberOfTasksInTheCompletionMask == 0)
+		{
+			// All mask as at least one bit to mark the state.
+			ClearBuffer = 1 << BitIndex;
+		}
+		else if (NumberOfTasksInTheCompletionMask == MaxNumTasks)
+		{
+			// Prevent buffer overflow.
+			ClearBuffer = (T)(-1);
+		}
+		else
+		{
+			ClearBuffer = ((1 << NumberOfTasksInTheCompletionMask) - 1) << BitIndex;
+		}
+		const T ClearMask = ~ClearBuffer;
+		(*FirstCompletionBits) &= ClearMask;
+		(*SecondCompletionBits) &= ClearMask;
+	}
+}
+
 FStateTreeTasksCompletionStatus::FStateTreeTasksCompletionStatus(const FCompactStateTreeFrame& Frame)
 {
 	BufferNum = Frame.NumberOfTasksStatusMasks;
@@ -174,10 +200,10 @@ UE::StateTree::FConstTasksCompletionStatus FStateTreeTasksCompletionStatus::GetS
 		;
 }
 
-void FStateTreeTasksCompletionStatus::Push(TNotNull<const UStateTree*> StateTree, const FCompactStateTreeState& State)
+void FStateTreeTasksCompletionStatus::Push(const FCompactStateTreeState& State)
 {
 	check(BufferNum > State.CompletionTasksMaskBufferIndex);
-	GetStatus(State).ResetStatus();
+	GetStatus(State).ResetStatus(State.TasksNum);
 }
 
 bool FStateTreeTasksCompletionStatus::Serialize(FArchive& Ar)

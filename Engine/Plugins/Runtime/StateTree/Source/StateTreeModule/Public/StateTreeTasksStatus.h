@@ -106,6 +106,18 @@ namespace UE::StateTree
 
 		/**
 		 * @param StateTaskIndex The index of the task in the state.
+		 * @return true when the task is considered for GetCompletionStatus, HasAllCompleted, HasAnyCompleted, HasAnyFailed, IsCompleted
+		 */
+		[[nodiscard]] bool IsConsideredForCompletion(int32 StateTaskIndex) const
+		{
+			StateTaskIndex += BitIndex;
+			check(StateTaskIndex < MaxNumTasks);
+			const T TaskMask = T(1) << StateTaskIndex;
+			return (TaskMask & CompletionMask) != 0;
+		}
+
+		/**
+		 * @param StateTaskIndex The index of the task in the state.
 		 * @return true when the task status is running.
 		 */
 		[[nodiscard]] bool IsRunning(int32 StateTaskIndex) const
@@ -200,12 +212,7 @@ namespace UE::StateTree
 		}
 
 		/** Set the status of all tasks to running. */
-		void ResetStatus()
-		{
-			const T ClearMask = ~CompletionMask;
-			(*FirstCompletionBits) &= ClearMask;
-			(*SecondCompletionBits) &= ClearMask;
-		}
+		STATETREEMODULE_API void ResetStatus(int32 NumberOfTasksInTheCompletionMask);
 
 	private:
 		uint8 GetStatusInternal(int32 Index) const
@@ -281,7 +288,7 @@ struct FStateTreeTasksCompletionStatus
 
 public:
 	STATETREEMODULE_API FStateTreeTasksCompletionStatus() = default;
-	STATETREEMODULE_API FStateTreeTasksCompletionStatus(const FCompactStateTreeFrame& Frame);
+	STATETREEMODULE_API explicit FStateTreeTasksCompletionStatus(const FCompactStateTreeFrame& Frame);
 	STATETREEMODULE_API ~FStateTreeTasksCompletionStatus();
 
 	STATETREEMODULE_API FStateTreeTasksCompletionStatus(const FStateTreeTasksCompletionStatus&);
@@ -296,7 +303,7 @@ public:
 	[[nodiscard]] STATETREEMODULE_API UE::StateTree::FTasksCompletionStatus GetStatus(TNotNull<const UStateTree*> StateTree);
 	[[nodiscard]] STATETREEMODULE_API UE::StateTree::FConstTasksCompletionStatus GetStatus(TNotNull<const UStateTree*> StateTree) const;
 
-	STATETREEMODULE_API void Push(TNotNull<const UStateTree*> StateTree, const FCompactStateTreeState& State);
+	STATETREEMODULE_API void Push(const FCompactStateTreeState& State);
 
 	STATETREEMODULE_API bool Serialize(FArchive& Ar);
 	STATETREEMODULE_API bool NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess);
