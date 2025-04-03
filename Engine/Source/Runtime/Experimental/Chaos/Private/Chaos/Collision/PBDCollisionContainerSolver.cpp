@@ -91,9 +91,11 @@ namespace Chaos
 		const FRigidTransform3& ShapeWorldTransform1 = Constraint->GetShapeWorldTransform1();
 
 		// World-space contact points on each shape
+		const FReal ContactWeight0 = Body0.InvM();
+		const FReal ContactWeight1 = Body1.InvM();
 		const FVec3 WorldContact0 = ShapeWorldTransform0.TransformPositionNoScale(FVec3(ManifoldPoint.ContactPoint.ShapeContactPoints[0]));
 		const FVec3 WorldContact1 = ShapeWorldTransform1.TransformPositionNoScale(FVec3(ManifoldPoint.ContactPoint.ShapeContactPoints[1]));
-		const FVec3 WorldContact = FReal(0.5) * (WorldContact0 + WorldContact1);
+		const FVec3 WorldContact = (ContactWeight0 * WorldContact0 + ContactWeight1 * WorldContact1) / (ContactWeight0 + ContactWeight1);
 		const FVec3f WorldRelativeContact0 = FVec3f(WorldContact - Body0.P());
 		const FVec3f WorldRelativeContact1 = FVec3f(WorldContact - Body1.P());
 
