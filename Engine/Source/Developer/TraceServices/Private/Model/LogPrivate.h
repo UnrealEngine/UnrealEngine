@@ -77,6 +77,7 @@ public:
 
 private:
 	FLogMessageInternal& AppendMessageInternal(double Time);
+	void AppendUnknownMessageInternal(uint64 LogPoint, double Time, const FStringView Message);
 	void ConstructMessage(const FLogMessageInternal& InternalMessage, uint64 Index, TFunctionRef<void(const FLogMessageInfo&)> Callback) const;
 
 	enum
