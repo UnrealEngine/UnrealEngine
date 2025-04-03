@@ -76,8 +76,10 @@ public:
 	TSharedPtr< FUICommandInfo > Left;
 	TSharedPtr< FUICommandInfo > Right;
 
-	TSharedPtr< FUICommandInfo > Up;
-	TSharedPtr< FUICommandInfo > Down;
+	TSharedPtr< FUICommandInfo > WorldUp;
+	TSharedPtr< FUICommandInfo > WorldDown;
+	TSharedPtr< FUICommandInfo > LocalUp;
+	TSharedPtr< FUICommandInfo > LocalDown;
 
 	TSharedPtr< FUICommandInfo > FovZoomIn;
 	TSharedPtr< FUICommandInfo > FovZoomOut;

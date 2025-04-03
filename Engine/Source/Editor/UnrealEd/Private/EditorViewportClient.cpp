@@ -1645,11 +1645,11 @@ void FEditorViewportClient::UpdateCameraMovementFromJoystick(const bool bRelativ
 				}
 				else if (Key == EKeys::Gamepad_LeftTriggerAxis)
 				{
-					CameraUserImpulseData->MoveUpDownImpulse -= GetFilteredDelta(UnfilteredDelta, ViewportDeadZoneConstants::STANDARD_DEAD_ZONE, StandardDeadZone) * InConfig.TranslationMultiplier;
+					CameraUserImpulseData->MoveWorldUpDownImpulse -= GetFilteredDelta(UnfilteredDelta, ViewportDeadZoneConstants::STANDARD_DEAD_ZONE, StandardDeadZone) * InConfig.TranslationMultiplier;
 				}
 				else if (Key == EKeys::Gamepad_RightTriggerAxis)
 				{
-					CameraUserImpulseData->MoveUpDownImpulse += GetFilteredDelta(UnfilteredDelta, ViewportDeadZoneConstants::STANDARD_DEAD_ZONE, StandardDeadZone) * InConfig.TranslationMultiplier;
+					CameraUserImpulseData->MoveWorldUpDownImpulse += GetFilteredDelta(UnfilteredDelta, ViewportDeadZoneConstants::STANDARD_DEAD_ZONE, StandardDeadZone) * InConfig.TranslationMultiplier;
 				}
 			}
 		}
@@ -1888,7 +1888,8 @@ void FEditorViewportClient::UpdateCameraMovement( float DeltaTime )
 		// Apply impulse from magnify gesture and reset impulses if we're using WASD keys
 		CameraUserImpulseData->MoveForwardBackwardImpulse = GestureMoveForwardBackwardImpulse;
 		CameraUserImpulseData->MoveRightLeftImpulse = 0.0f;
-		CameraUserImpulseData->MoveUpDownImpulse = 0.0f;
+		CameraUserImpulseData->MoveWorldUpDownImpulse = 0.0f;
+		CameraUserImpulseData->MoveLocalUpDownImpulse = 0.0f;
 		CameraUserImpulseData->ZoomOutInImpulse = 0.0f;
 		CameraUserImpulseData->RotateYawImpulse = 0.0f;
 		CameraUserImpulseData->RotatePitchImpulse = 0.0f;
@@ -1901,8 +1902,10 @@ void FEditorViewportClient::UpdateCameraMovement( float DeltaTime )
 		bool bRightKeyState = false;
 		bool bLeftKeyState = false;
 
-		bool bUpKeyState = false;
-		bool bDownKeyState = false;
+		bool bWorldUpKeyState = false;
+		bool bWorldDownKeyState = false;
+		bool bLocalUpKeyState = false;
+		bool bLocalDownKeyState = false;
 		bool bZoomOutKeyState = false;
 		bool bZoomInKeyState = false;
 
@@ -1919,8 +1922,10 @@ void FEditorViewportClient::UpdateCameraMovement( float DeltaTime )
 			bRightKeyState |= Viewport->KeyState(FViewportNavigationCommands::Get().Right->GetActiveChord(ChordIndex)->Key);
 			bLeftKeyState |= Viewport->KeyState(FViewportNavigationCommands::Get().Left->GetActiveChord(ChordIndex)->Key);
 
-			bUpKeyState |= Viewport->KeyState(FViewportNavigationCommands::Get().Up->GetActiveChord(ChordIndex)->Key);
-			bDownKeyState |= Viewport->KeyState(FViewportNavigationCommands::Get().Down->GetActiveChord(ChordIndex)->Key);
+			bWorldUpKeyState |= Viewport->KeyState(FViewportNavigationCommands::Get().WorldUp->GetActiveChord(ChordIndex)->Key);
+			bWorldDownKeyState |= Viewport->KeyState(FViewportNavigationCommands::Get().WorldDown->GetActiveChord(ChordIndex)->Key);
+			bLocalUpKeyState |= Viewport->KeyState(FViewportNavigationCommands::Get().LocalUp->GetActiveChord(ChordIndex)->Key);
+			bLocalDownKeyState |= Viewport->KeyState(FViewportNavigationCommands::Get().LocalDown->GetActiveChord(ChordIndex)->Key);
 			bZoomOutKeyState |= Viewport->KeyState(FViewportNavigationCommands::Get().FovZoomOut->GetActiveChord(ChordIndex)->Key);
 			bZoomInKeyState |= Viewport->KeyState(FViewportNavigationCommands::Get().FovZoomIn->GetActiveChord(ChordIndex)->Key);
 
@@ -1963,18 +1968,28 @@ void FEditorViewportClient::UpdateCameraMovement( float DeltaTime )
 			CameraUserImpulseData->MoveRightLeftImpulse -= 1.0f;
 		}
 
-		// Up/down
-		if( ( bRemapWASDKeys && bUpKeyState) ||
+		// World up/down
+		if( ( bRemapWASDKeys && bWorldUpKeyState) ||
 			( bUnmodifiedPress && Viewport->KeyState( EKeys::PageUp ) ) ||
 			( bUnmodifiedPress && bUseNumpadCameraControl && ( Viewport->KeyState( EKeys::NumPadNine ) || Viewport->KeyState( EKeys::Add ) ) ) )
 		{
-			CameraUserImpulseData->MoveUpDownImpulse += 1.0f;
+			CameraUserImpulseData->MoveWorldUpDownImpulse += 1.0f;
 		}
-		if( ( bRemapWASDKeys && bDownKeyState) ||
+		if( ( bRemapWASDKeys && bWorldDownKeyState) ||
 			( bUnmodifiedPress && Viewport->KeyState( EKeys::PageDown ) ) ||
 			( bUnmodifiedPress && bUseNumpadCameraControl && ( Viewport->KeyState( EKeys::NumPadSeven ) || Viewport->KeyState( EKeys::Subtract ) ) ) )
 		{
-			CameraUserImpulseData->MoveUpDownImpulse -= 1.0f;
+			CameraUserImpulseData->MoveWorldUpDownImpulse -= 1.0f;
+		}
+
+		// Local up/down
+		if( ( bRemapWASDKeys && bLocalUpKeyState) )
+		{
+			CameraUserImpulseData->MoveLocalUpDownImpulse += 1.0f;
+		}
+		if( ( bRemapWASDKeys && bLocalDownKeyState) )
+		{
+			CameraUserImpulseData->MoveLocalUpDownImpulse -= 1.0f;
 		}
 
 		// Zoom FOV out/in
@@ -2018,7 +2033,7 @@ void FEditorViewportClient::UpdateCameraMovement( float DeltaTime )
 		{
 			FEditorViewportStats::Using(FEditorViewportStats::CAT_PERSPECTIVE_KEYBOARD_WASD);
 		}
-		else if ( CameraUserImpulseData->MoveUpDownImpulse != 0 )
+		else if ( CameraUserImpulseData->MoveWorldUpDownImpulse != 0 || CameraUserImpulseData->MoveLocalUpDownImpulse != 0 )
 		{
 			FEditorViewportStats::Using(FEditorViewportStats::CAT_PERSPECTIVE_KEYBOARD_UP_DOWN);
 		}
@@ -2067,7 +2082,8 @@ void FEditorViewportClient::UpdateCameraMovement( float DeltaTime )
 			(*CameraUserImpulseData).RotateRollVelocityModifier != 0.0f ||
 			(*CameraUserImpulseData).MoveForwardBackwardImpulse != 0.0f ||
 			(*CameraUserImpulseData).MoveRightLeftImpulse != 0.0f ||
-			(*CameraUserImpulseData).MoveUpDownImpulse != 0.0f ||
+			(*CameraUserImpulseData).MoveWorldUpDownImpulse != 0.0f ||
+			(*CameraUserImpulseData).MoveLocalUpDownImpulse != 0.0f ||
 			(*CameraUserImpulseData).ZoomOutInImpulse != 0.0f ||
 			(*CameraUserImpulseData).RotateYawImpulse != 0.0f ||
 			(*CameraUserImpulseData).RotatePitchImpulse != 0.0f ||
@@ -2752,8 +2768,10 @@ bool FEditorViewportClient::IsFlightCameraActive() const
 			|| Viewport->KeyState(FViewportNavigationCommands::Get().Backward->GetActiveChord(ChordIndex)->Key)
 			|| Viewport->KeyState(FViewportNavigationCommands::Get().Left->GetActiveChord(ChordIndex)->Key)
 			|| Viewport->KeyState(FViewportNavigationCommands::Get().Right->GetActiveChord(ChordIndex)->Key)
-			|| Viewport->KeyState(FViewportNavigationCommands::Get().Up->GetActiveChord(ChordIndex)->Key)
-			|| Viewport->KeyState(FViewportNavigationCommands::Get().Down->GetActiveChord(ChordIndex)->Key)
+			|| Viewport->KeyState(FViewportNavigationCommands::Get().WorldUp->GetActiveChord(ChordIndex)->Key)
+			|| Viewport->KeyState(FViewportNavigationCommands::Get().WorldDown->GetActiveChord(ChordIndex)->Key)
+			|| Viewport->KeyState(FViewportNavigationCommands::Get().LocalUp->GetActiveChord(ChordIndex)->Key)
+			|| Viewport->KeyState(FViewportNavigationCommands::Get().LocalDown->GetActiveChord(ChordIndex)->Key)
 			|| Viewport->KeyState(FViewportNavigationCommands::Get().FovZoomIn->GetActiveChord(ChordIndex)->Key)
 			|| Viewport->KeyState(FViewportNavigationCommands::Get().FovZoomOut->GetActiveChord(ChordIndex)->Key)
 			|| Viewport->KeyState(FViewportNavigationCommands::Get().RotateUp->GetActiveChord(ChordIndex)->Key)
@@ -6804,8 +6822,10 @@ void FViewportNavigationCommands::RegisterCommands()
 	UI_COMMAND(Left, "Left", "Moves the camera Left", EUserInterfaceActionType::Button, FInputChord(EKeys::A));
 	UI_COMMAND(Right, "Right", "Moves the camera Right", EUserInterfaceActionType::Button, FInputChord(EKeys::D));
 
-	UI_COMMAND(Up, "Up", "Moves the camera Up", EUserInterfaceActionType::Button, FInputChord(EKeys::E));
-	UI_COMMAND(Down, "Down", "Moves the camera Down", EUserInterfaceActionType::Button, FInputChord(EKeys::Q));
+	UI_COMMAND(WorldUp, "World Up", "Moves the camera Up in world space", EUserInterfaceActionType::Button, FInputChord(EKeys::E));
+	UI_COMMAND(WorldDown, "World Down", "Moves the camera Down in world space", EUserInterfaceActionType::Button, FInputChord(EKeys::Q));
+	UI_COMMAND(LocalUp, "Local Up", "Moves the camera Up in local space", EUserInterfaceActionType::Button, FInputChord(EKeys::R));
+	UI_COMMAND(LocalDown, "Local Down", "Moves the camera Down in local space", EUserInterfaceActionType::Button, FInputChord(EKeys::F));
 
 	UI_COMMAND(FovZoomIn, "FOV Zoom In", "Narrows the camers FOV", EUserInterfaceActionType::Button, FInputChord(EKeys::C));
 	UI_COMMAND(FovZoomOut, "FOV Zoom Out", "Widens the camera FOV", EUserInterfaceActionType::Button, FInputChord(EKeys::Z));

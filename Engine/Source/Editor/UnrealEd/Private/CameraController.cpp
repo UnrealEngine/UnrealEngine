@@ -52,7 +52,8 @@ void FEditorCameraController::UpdateSimulation(
 		UserImpulseData.RotateRollVelocityModifier != 0.0f ||
 		UserImpulseData.MoveForwardBackwardImpulse != 0.0f ||
 		UserImpulseData.MoveRightLeftImpulse!= 0.0f ||
-		UserImpulseData.MoveUpDownImpulse != 0.0f ||
+		UserImpulseData.MoveWorldUpDownImpulse != 0.0f ||
+		UserImpulseData.MoveLocalUpDownImpulse != 0.0f ||
 		UserImpulseData.ZoomOutInImpulse != 0.0f ||
 		UserImpulseData.RotateYawImpulse != 0.0f ||
 		UserImpulseData.RotatePitchImpulse != 0.0f ||
@@ -139,9 +140,15 @@ void FEditorCameraController::ApplyImpulseDeadZone( const FCameraControllerUserI
 		bOutAnyImpulseData = true;
 	}
 
-	if( FMath::Abs( InUserImpulse.MoveUpDownImpulse ) >= Config.ImpulseDeadZoneAmount )
+	if( FMath::Abs( InUserImpulse.MoveWorldUpDownImpulse ) >= Config.ImpulseDeadZoneAmount )
 	{
-		OutUserImpulse.MoveUpDownImpulse = InUserImpulse.MoveUpDownImpulse;
+		OutUserImpulse.MoveWorldUpDownImpulse = InUserImpulse.MoveWorldUpDownImpulse;
+		bOutAnyImpulseData = true;
+	}
+
+	if( FMath::Abs( InUserImpulse.MoveLocalUpDownImpulse ) >= Config.ImpulseDeadZoneAmount )
+	{
+		OutUserImpulse.MoveLocalUpDownImpulse = InUserImpulse.MoveLocalUpDownImpulse;
 		bOutAnyImpulseData = true;
 	}
 
@@ -203,7 +210,7 @@ void FEditorCameraController::UpdatePosition( const FCameraControllerUserImpulse
 		LocalSpaceImpulse =
 			FVector( UserImpulse.MoveForwardBackwardImpulse,		// Local space forward/back
 					 UserImpulse.MoveRightLeftImpulse,				// Local space right/left
-					 0.0f );										// Local space up/down
+					 UserImpulse.MoveLocalUpDownImpulse );			// Local space up/down
 	}
 
 
@@ -219,7 +226,7 @@ void FEditorCameraController::UpdatePosition( const FCameraControllerUserImpulse
 		WorldSpaceImpulse +=
 			FVector( 0.0f,											// World space forward/back
 					 0.0f,											// World space right/left
-					 UserImpulse.MoveUpDownImpulse );				// World space up/down
+					 UserImpulse.MoveWorldUpDownImpulse );			// World space up/down
 
 		// Cap impulse by normalizing, but only if our magnitude is greater than 1.0
 		//if( WorldSpaceImpulse.SizeSquared() > 1.0f )

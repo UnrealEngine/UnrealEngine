@@ -24,8 +24,11 @@ public:
 	/** Scalar user input for moving right (positive) or left (negative) */
 	float MoveRightLeftImpulse;
 
-	/** Scalar user input for moving up (positive) or down (negative) */
-	float MoveUpDownImpulse;
+	/** Scalar user input for moving up (positive) or down (negative) in world space */
+	float MoveWorldUpDownImpulse;
+
+	/** Scalar user input for moving up (positive) or down (negative) in local space */
+	float MoveLocalUpDownImpulse;
 
 	/** Scalar user input for turning right (positive) or left (negative) */
 	float RotateYawImpulse;
@@ -53,7 +56,8 @@ public:
 	FCameraControllerUserImpulseData()
 		: MoveForwardBackwardImpulse( 0.0f ),
 		  MoveRightLeftImpulse( 0.0f ),
-		  MoveUpDownImpulse( 0.0f ),
+		  MoveWorldUpDownImpulse( 0.0f ),
+		  MoveLocalUpDownImpulse( 0.0f ),
 		  RotateYawImpulse( 0.0f ),
 		  RotatePitchImpulse( 0.0f ),
 		  RotateRollImpulse( 0.0f ),

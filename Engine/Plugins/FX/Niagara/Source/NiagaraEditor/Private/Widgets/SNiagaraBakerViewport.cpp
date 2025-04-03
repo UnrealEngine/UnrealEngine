@@ -47,8 +47,8 @@ public:
 			bool bRightKeyState = false;
 			bool bLeftKeyState = false;
 
-			bool bUpKeyState = false;
-			bool bDownKeyState = false;
+			bool bLocalUpKeyState = false;
+			bool bLocalDownKeyState = false;
 			bool bZoomOutKeyState = false;
 			bool bZoomInKeyState = false;
 
@@ -63,8 +63,8 @@ public:
 				bRightKeyState |= Viewport->KeyState(FViewportNavigationCommands::Get().Right->GetActiveChord(ChordIndex)->Key);
 				bLeftKeyState |= Viewport->KeyState(FViewportNavigationCommands::Get().Left->GetActiveChord(ChordIndex)->Key);
 
-				bUpKeyState |= Viewport->KeyState(FViewportNavigationCommands::Get().Up->GetActiveChord(ChordIndex)->Key);
-				bDownKeyState |= Viewport->KeyState(FViewportNavigationCommands::Get().Down->GetActiveChord(ChordIndex)->Key);
+				bLocalUpKeyState |= Viewport->KeyState(FViewportNavigationCommands::Get().LocalUp->GetActiveChord(ChordIndex)->Key);
+				bLocalDownKeyState |= Viewport->KeyState(FViewportNavigationCommands::Get().LocalDown->GetActiveChord(ChordIndex)->Key);
 				bZoomOutKeyState |= Viewport->KeyState(FViewportNavigationCommands::Get().FovZoomOut->GetActiveChord(ChordIndex)->Key);
 				bZoomInKeyState |= Viewport->KeyState(FViewportNavigationCommands::Get().FovZoomIn->GetActiveChord(ChordIndex)->Key);
 
@@ -82,8 +82,8 @@ public:
 			{
 				//LocalMovement.X += bLeftKeyState ? KeyboardMoveSpeed : 0.0f;
 				//LocalMovement.X -= bRightKeyState ? KeyboardMoveSpeed : 0.0f;
-				//LocalMovement.Y += bUpKeyState ? KeyboardMoveSpeed : 0.0f;
-				//LocalMovement.Y -= bDownKeyState ? KeyboardMoveSpeed : 0.0f;
+				//LocalMovement.Y += bLocalUpKeyState ? KeyboardMoveSpeed : 0.0f;
+				//LocalMovement.Y -= bLocalDownKeyState ? KeyboardMoveSpeed : 0.0f;
 				//LocalMovement.Z += bBackwardKeyState ? KeyboardMoveSpeed : 0.0f;
 				//LocalMovement.Z -= bForwardKeyState ? KeyboardMoveSpeed : 0.0f;
 			}

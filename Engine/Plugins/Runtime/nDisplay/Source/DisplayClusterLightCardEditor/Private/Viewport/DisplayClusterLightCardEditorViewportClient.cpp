@@ -1323,7 +1323,7 @@ void FDisplayClusterLightCardEditorViewportClient::BeginCameraMovement(bool bHas
 		// control up/down instead of forward/back. If the up/down keys are pressed, reroute the forward/back impulses to the up/down impulse data
 		if (bIsForwardBackKeyPressed)
 		{
-			CameraUserImpulseData->MoveUpDownImpulse = CameraUserImpulseData->MoveForwardBackwardImpulse;
+			CameraUserImpulseData->MoveWorldUpDownImpulse = CameraUserImpulseData->MoveForwardBackwardImpulse;
 			CameraUserImpulseData->MoveForwardBackwardImpulse = 0.0f;
 		}
 		else if (!bIsForwardBackKeyPressed && !bIsLeftRightKeyPressed)
@@ -1331,7 +1331,8 @@ void FDisplayClusterLightCardEditorViewportClient::BeginCameraMovement(bool bHas
 			// Zero out all camera movement if WASD or arrow keys are not pressed, to keep the control scheme cleaner
 			CameraUserImpulseData->MoveForwardBackwardImpulse = 0.0f;
 			CameraUserImpulseData->MoveRightLeftImpulse = 0.0f;
-			CameraUserImpulseData->MoveUpDownImpulse = 0.0f;
+			CameraUserImpulseData->MoveWorldUpDownImpulse = 0.0f;
+			CameraUserImpulseData->MoveLocalUpDownImpulse = 0.0f;
 		}
 	}
 	else
@@ -1339,7 +1340,8 @@ void FDisplayClusterLightCardEditorViewportClient::BeginCameraMovement(bool bHas
 		// Always zero out the camera's movement impulses so that the user cannot move the view using any keyboard chords
 		CameraUserImpulseData->MoveForwardBackwardImpulse = 0.0f;
 		CameraUserImpulseData->MoveRightLeftImpulse = 0.0f;
-		CameraUserImpulseData->MoveUpDownImpulse = 0.0f;
+		CameraUserImpulseData->MoveWorldUpDownImpulse = 0.0f;
+		CameraUserImpulseData->MoveLocalUpDownImpulse = 0.0f;
 	}
 }
 
