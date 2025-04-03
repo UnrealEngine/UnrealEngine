@@ -5,6 +5,7 @@
 #include "CustomizableObjectCompilationUtility.h"
 #include "CustomizableObjectInstanceUpdateUtility.h"
 #include "RHIGlobals.h"
+#include "ScopedLogSection.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Commandlets/Commandlet.h"
 #include "Interfaces/ITargetPlatform.h"
@@ -169,6 +170,8 @@ ITargetPlatform* GetCompilationPlatform(const FString& Params)
 bool TestCustomizableObject(UCustomizableObject& InTargetCustomizableObject, const ITargetPlatform& TargetCompilationPlatform,
 	const uint32 InstancesToGenerate, const bool bUseDiskCompilation)
 {
+	const FScopedLogSection ObjectSection (EMutableLogSection::Object, FName( InTargetCustomizableObject.GetPathName()));
+	
 	// Keep a strong object pointer pointing at the CO to prevent it from being GCd during the test
 	const TStrongObjectPtr<UCustomizableObject> TargetCO = TStrongObjectPtr{&InTargetCustomizableObject};
 	

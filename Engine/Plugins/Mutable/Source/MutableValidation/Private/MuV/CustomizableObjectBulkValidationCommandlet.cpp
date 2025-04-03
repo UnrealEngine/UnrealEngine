@@ -125,18 +125,9 @@ int32 UCustomizableObjectBulkValidationCommandlet::Main(const FString& Params)
 			continue;
 		}
 		
-		// Get the CustomizableObject.
-		{
-			// TODO: MOVE THIS Scope section inside TestCustomizableObject once the parsing system has been updated to handle this new section type
-			// By keeping it here we avoid our current implementation of the single CO Validation from using this new type of not yet supported by the
-			// parser section.
-			const FScopedLogSection ObjectSection (EMutableLogSection::Object, FName(CustomizableObjectName));
-			
-			// Body of the test ----------------------------------------------------------------------------------------------------------------------
-			TestCustomizableObject(*TargetCustomizableObject, *TargetCompilationPlatform, InstancesToGenerate, bUseDiskCompilation);
-			// ---------------------------------------------------------------------------------------------------------------------------------------
-		}
-
+		// Body of the test ----------------------------------------------------------------------------------------------------------------------
+		TestCustomizableObject(*TargetCustomizableObject, *TargetCompilationPlatform, InstancesToGenerate, bUseDiskCompilation);
+		// ---------------------------------------------------------------------------------------------------------------------------------------
 		
 		// Try to collect the garbage
 		{
