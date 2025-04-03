@@ -825,6 +825,17 @@ TSharedPtr<FStructOnScope> FRemoteControlProtocolBinding::GetStructOnScope() con
 	return RemoteControlProtocolEntityPtr;
 }
 
+void FRemoteControlProtocolBinding::AddStructReferencedObjects(FReferenceCollector& InCollector)
+{
+	// Check that the shared ptr and the underlying struct on scope are valid
+	if (RemoteControlProtocolEntityPtr.IsValid() && RemoteControlProtocolEntityPtr->IsValid())
+	{
+		// The struct should be guaranteed a script struct (i.e. since it's a TStructOnScope<FRemoteControlProtocolEntity>)
+		const UScriptStruct* EntityType = CastChecked<UScriptStruct>(RemoteControlProtocolEntityPtr->GetStruct());
+		InCollector.AddPropertyReferencesWithStructARO(EntityType, RemoteControlProtocolEntityPtr->Get());
+	}
+}
+
 FRemoteControlProtocolEntity* FRemoteControlProtocolBinding::GetRemoteControlProtocolEntity()
 {
 	if (RemoteControlProtocolEntityPtr.IsValid())

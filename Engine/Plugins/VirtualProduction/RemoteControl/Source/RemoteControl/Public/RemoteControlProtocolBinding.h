@@ -699,7 +699,9 @@ public:
 	/** Custom struct serialize */
 	bool Serialize(FArchive& Ar);
 	friend FArchive& operator<<(FArchive& Ar, FRemoteControlProtocolBinding& InProtocolBinding);
-	
+
+	void AddStructReferencedObjects(FReferenceCollector& InCollector);
+
 private:
 	/** Return FRemoteControlProtocolEntity pointer from RemoteControlProtocolEntityPtr */
 	FRemoteControlProtocolEntity* GetRemoteControlProtocolEntity();
@@ -735,5 +737,6 @@ struct TStructOpsTypeTraits<FRemoteControlProtocolBinding> : public TStructOpsTy
 	enum
 	{
 		WithSerializer = true,
+		WithAddStructReferencedObjects = true,
 	};
 };

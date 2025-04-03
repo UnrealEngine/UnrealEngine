@@ -54,8 +54,7 @@ public:
 #if WITH_EDITOR
 	/**
 	 * Clears Fixture Patches. This should be called after a DMX Library asset in use was force deleted.
-	 * This is due to the fact that remote control protocol entities do not follow GC as expected, being left with stale
-	 * DMX Libraries in their Fixture Patch Ref objects otherwise.
+	 * Remote Control Protocol Entities keep a 'hard' reference to the DMX Library object, so need to be cleared here
 	 */
 	void ClearFixturePatches();
 

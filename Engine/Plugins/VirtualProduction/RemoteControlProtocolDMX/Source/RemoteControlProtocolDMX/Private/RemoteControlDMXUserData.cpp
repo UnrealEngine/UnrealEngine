@@ -159,8 +159,7 @@ void URemoteControlDMXUserData::EnsureValidDMXLibrary()
 #if WITH_EDITOR
 		// It is important to clear the fixture patches for the DMX Library proxy when the DMX Library is reset,
 		// this is to handle cases where a DMX Library was force deleted. 
-		// As of 5.5 Remote Control Protocol Entities do not follow GC as expected, leaving their 
-		// fixture patch references with stale DMX Library object pointers if not explicitly cleared here.
+		// Remote Control Protocol Entities keep a 'hard' reference to the DMX Library object, so need to be cleared here
 		check(DMXLibraryProxy);
 		DMXLibraryProxy->ClearFixturePatches();
 #endif // WITH_EDITOR
