@@ -123,14 +123,13 @@ struct FTangentBezierControlPoint
  */
 struct FTangentBezierSpline
 {
+	friend FPolyBezierSpline3d;
 
-protected:
 	/** 
 	 ** Initializes with a minimal default segment
 	 */
 	FTangentBezierSpline()
 		: Tension(0.0f)
-		, InternalSpline(FPolyBezierSpline3d::CreateLine(FVector::ZeroVector, FVector(100,0,0)))
 	{
 	}
 	
@@ -138,6 +137,7 @@ public:
 	/** Default constructor with at least one segment */
 	FTangentBezierSpline(const FVector& StartPoint, const FVector& EndPoint)
 		: Tension(0.0f)
+		, TangentModes({ETangentMode::Auto, ETangentMode::Auto})
 		, InternalSpline(FPolyBezierSpline3d::CreateLine(StartPoint, EndPoint))
 	{
 		
@@ -373,9 +373,6 @@ public:
 	            
 	            // Add the closing segment to the internal spline
 	            InternalSpline.AppendBezierSegment(P1, P2, P3);
-
-	        	// Add corresponding tangent mode
-	        	TangentModes.Add(ETangentMode::Auto);
 	        }
 	    }
 	    else
@@ -387,9 +384,6 @@ public:
 	    	{
 	    		// Remove the last segment
 	    		InternalSpline.RemoveSegment(NumSegments - 1);
-
-	    		// Remove last tangent mode
-	    		TangentModes.RemoveAt(TangentModes.Num() - 1);
 	    	}
         
 	    	// Now update the flag on the internal spline
@@ -628,7 +622,7 @@ public:
                 }
                 
                 // Add each point normally
-                AddPoint(Points[i]);
+                AppendPoint(Points[i]);
             }
         }
         else
@@ -667,31 +661,74 @@ public:
         return true;
     }
 
-	/**
+	
+
+    /**
+     * Inserts a new point at the specified parameter along the spline.
+     * 
+     * @param Parameter - Parameter value where to insert the point (Spline Space)
+	 * @param ControlPoint - Control point to insert
+     * @return The index of the newly created point
+     */
+    int32 InsertPoint(float Parameter, 
+                     const FTangentBezierControlPoint& ControlPoint)
+    {
+	    int32 NewPointIndex;
+	    if (InitializeFirstSegment(Parameter, ControlPoint, NewPointIndex)) return NewPointIndex;
+
+	    const int32 NumPoints = GetNumPoints();
+		int32 InsertedPointIndex = -1;
+		
+		// Insert at that parameter with the exact position
+		// Have the internal spline handle the insertion
+        InsertedPointIndex = InternalSpline.InsertPoint(Parameter, ControlPoint.Position);
+		
+		// If insertion was successful, update tangents if not auto-computed
+		if (InsertedPointIndex >= 0 &&
+			(ControlPoint.TangentMode == ETangentMode::User ||
+			 ControlPoint.TangentMode == ETangentMode::Broken))
+		{
+			SetTangentIn(InsertedPointIndex, ControlPoint.TangentIn);
+			SetTangentOut(InsertedPointIndex, ControlPoint.TangentOut);
+		}
+        
+		SetPointTangentMode(InsertedPointIndex, ControlPoint.TangentMode);
+				
+		// Update adjacent points if they have automatic tangents
+		if (InsertedPointIndex > 0 && 
+			(TangentModes[InsertedPointIndex-1] == ETangentMode::Auto || 
+			 TangentModes[InsertedPointIndex-1] == ETangentMode::AutoClamped))
+		{
+			UpdatePointTangents(InsertedPointIndex-1, TangentModes[InsertedPointIndex-1]);
+		}
+        
+		if (NewPointIndex+1 < GetNumPoints() && 
+			(TangentModes[InsertedPointIndex+1] == ETangentMode::Auto || 
+			 TangentModes[InsertedPointIndex+1] == ETangentMode::AutoClamped))
+		{
+			UpdatePointTangents(InsertedPointIndex+1, TangentModes[InsertedPointIndex+1]);
+		}
+        return InsertedPointIndex;
+    }
+    
+    /**
 	 * Helper method to prepend a point to the spline.
 	 * 
 	 * @param ControlPoint Control point structure to prepend
+	 * @return Index of the new point
 	 */
 	void PrependPoint(const FTangentBezierControlPoint& ControlPoint)
 	{
-		const int32 NumPoints = GetNumPoints();
-		if (NumPoints == 0)
-		{
-			// If spline is empty (shouldn't happen with our design), just use regular AddPoint
-			AddPoint(ControlPoint);
-			return;
-		}
-        
-		// First ensure the tangent modes array is large enough for existing points
-		if (TangentModes.Num() < NumPoints)
-		{
-			// Fill with default values (Auto) for any missing entries
-			TangentModes.AddDefaulted(NumPoints - TangentModes.Num());
-		}
-        
-		// Now insert the new tangent mode at the beginning
-		TangentModes.Insert(ControlPoint.TangentMode, 0);
-        
+    	int32 NewIndex = GetNumPoints();
+    	FInterval1f ParameterRange = this->GetParameterRange();
+		float PrependParam = ParameterRange.Min - 0.1f;
+
+    	// Special case: handle first two points
+    	if (InitializeFirstSegment(PrependParam, ControlPoint, NewIndex))
+    	{
+    		return;
+    	}
+		        
 		// Calculate control points for the cubic Bezier segment
 		FVector P0 = ControlPoint.Position;
         
@@ -716,124 +753,76 @@ public:
 		// Let InternalSpline handle the prepending efficiently
 		InternalSpline.PrependBezierSegment(P0, P1, P2);
         
-		// Update tangents based on tangent mode
-		UpdatePointTangents(0, ControlPoint.TangentMode);
-        
+		SetPointTangentMode(0, ControlPoint.TangentMode);
+                
 		// Update tangents for the next point if it's auto
-		if (NumPoints > 0 && 
+		if (GetNumPoints() > 0 && 
 			(TangentModes[1] == ETangentMode::Auto || TangentModes[1] == ETangentMode::AutoClamped))
 		{
 			UpdatePointTangents(1, TangentModes[1]);
 		}
 	}
-    
-    /**
-     * Inserts a new point at the specified parameter along the spline.
-     * Uses distance-based parameterization to preserve attribute positions.
-     * 
-     * @param Parameter - Parameter value where to insert the point (Spline Space)
-     * @param Position - Position for the new point
-	 * @param InTangentMode - Tangent mode for the new point
-     * @return The index of the newly created point
+    /** 
+	 * Appends a control point to the end of the spline.
+	 * @param ControlPoint Structure containing position and tangent information
      */
-    int32 InsertPoint(float Parameter, 
-                     const FVector& Position,
-                     ETangentMode InTangentMode = ETangentMode::Auto)
+    void AppendPoint(const FTangentBezierControlPoint& ControlPoint)
     {
-               
-        // Have the internal spline handle the insertion
-        // This efficiently splits the Bezier segment while preserving attributes
-        int32 InsertedIndex = InternalSpline.InsertPoint(Parameter, Position);
-        
-        // Convert from PolyBezier control point index to TangentBezier point index
-        int32 NewPointIndex = (InsertedIndex + 1) / 4;
-        
-		// Insert tangent mode at the correct position
-		if (NewPointIndex >= TangentModes.Num())
+        const int32 NumPoints = GetNumPoints();
+
+    	int32 NewIndex = GetNumPoints();
+
+    	FInterval1f ParameterRange = this->GetParameterRange();
+    	float AppendParam = ParameterRange.Max + 0.1f;
+    	// Special case: handle first two points
+    	if (InitializeFirstSegment(AppendParam, ControlPoint, NewIndex))
+    	{
+    		return;
+    	}
+    	
+    	
+	    // Normal case - add segment to existing spline
+        FVector P0 = GetPosition(NewIndex - 1);
+	    
+		        
+		FVector P3 = ControlPoint.Position;
+    
+		// Update the previous point's tangents if needed
+		if (TangentModes[NewIndex - 1] == ETangentMode::Auto || 
+			TangentModes[NewIndex - 1] == ETangentMode::AutoClamped)
 		{
-			TangentModes.SetNum(NewPointIndex + 1);
+			UpdatePointTangents(NewIndex - 1, TangentModes[NewIndex - 1]);
+		}
+    
+		// Get its outgoing tangent (may have been updated above)
+		FVector OutTangentPrev = GetTangentOut(NewIndex - 1);
+    
+		// Calculate control points for the new segment
+		FVector P1 = P0 + (OutTangentPrev / 3.0f);
+    
+		// For the incoming tangent of the new point
+		FVector P2;
+    
+		if (ControlPoint.TangentMode == ETangentMode::User || 
+			ControlPoint.TangentMode == ETangentMode::Broken)
+		{
+			// For user-defined tangents, use the provided tangent
+			P2 = P3 - (ControlPoint.TangentIn / 3.0f);
 		}
 		else
 		{
-			TangentModes.Insert(InTangentMode, NewPointIndex);
+			// For other modes, we'll set up a reasonable default
+			// The UpdatePointTangents call below will update it properly
+			FVector DefaultTangent = (1.0f - Tension) * (P3 - P0);
+			P2 = P3 - (DefaultTangent / 3.0f);
 		}
-		TangentModes[NewPointIndex] = InTangentMode;
-        
-		// Update tangents to ensure proper curve continuity
-		UpdatePointTangents(NewPointIndex, InTangentMode);
-        
-		// Update adjacent points if they have automatic tangents
-		if (NewPointIndex > 0 && 
-			(TangentModes[NewPointIndex-1] == ETangentMode::Auto || 
-			 TangentModes[NewPointIndex-1] == ETangentMode::AutoClamped))
-		{
-			UpdatePointTangents(NewPointIndex-1, TangentModes[NewPointIndex-1]);
-		}
-        
-		if (NewPointIndex+1 < GetNumPoints() && 
-			(TangentModes[NewPointIndex+1] == ETangentMode::Auto || 
-			 TangentModes[NewPointIndex+1] == ETangentMode::AutoClamped))
-		{
-			UpdatePointTangents(NewPointIndex+1, TangentModes[NewPointIndex+1]);
-		}
-                
-        return NewPointIndex;
-    }
     
-    /** 
-     * Adds a new point to the spline
-	 * @param ControlPoint Structure containing position and tangent information
-     */
-    void AddPoint(const FTangentBezierControlPoint& ControlPoint)
-    {
-        const int32 NewIndex = GetNumPoints();
-        
-		// Store tangent mode
-		if (TangentModes.Num() <= NewIndex)
-		{
-			TangentModes.AddZeroed(NewIndex - TangentModes.Num() + 1);
-		}
-		TangentModes[NewIndex] = ControlPoint.TangentMode;
-     	    
-        FVector P0 = GetPosition(NewIndex - 1);
-        FVector P3 = ControlPoint.Position;
-        
-        // Update the previous point's tangents if needed
-        if (TangentModes[NewIndex - 1] == ETangentMode::Auto || 
-            TangentModes[NewIndex - 1] == ETangentMode::AutoClamped)
-        {
-            UpdatePointTangents(NewIndex - 1, TangentModes[NewIndex - 1]);
-        }
-        
-        // Get its outgoing tangent (may have been updated above)
-        FVector OutTangentPrev = GetTangentOut(NewIndex - 1);
-        
-        // Calculate control points for the new segment
-        FVector P1 = P0 + (OutTangentPrev / 3.0f);
-        
-        // For the incoming tangent of the new point
-        FVector P2;
-        
-        if (ControlPoint.TangentMode == ETangentMode::User || 
-            ControlPoint.TangentMode == ETangentMode::Broken)
-        {
-            // For user-defined tangents, use the provided tangent
-            P2 = P3 - (ControlPoint.TangentIn / 3.0f);
-        }
-        else
-        {
-            // For other modes, we'll set up a reasonable default
-            // The UpdatePointTangents call below will update it properly
-            FVector DefaultTangent = (1.0f - Tension) * (P3 - P0);
-            P2 = P3 - (DefaultTangent / 3.0f);
-        }
-        
-        // Add the segment
-        InternalSpline.AppendBezierSegment(P1, P2, P3);
-        
-        // Now update the tangents based on the tangent mode
-        UpdatePointTangents(NewIndex, ControlPoint.TangentMode);
-        
+		// Add the segment
+		InternalSpline.AppendBezierSegment(P1, P2, P3);
+	    
+		
+		SetPointTangentMode(NewIndex, ControlPoint.TangentMode);
+
         // If this is auto mode, update tangents for adjacent points
         if (ControlPoint.TangentMode == ETangentMode::Auto || 
             ControlPoint.TangentMode == ETangentMode::AutoClamped)
@@ -846,6 +835,7 @@ public:
             }
         }
     }
+
 	/**
 	 * Gets the control point at the specified index
 	 * @param Index Index of the point to retrieve
@@ -888,14 +878,26 @@ public:
 		{
 			return;
 		}
-    
-		// Prevent removing if we'd end up with fewer than 2 points
-		if (NumPoints <= 2)
+		// special case for handling the last point and second last point
+		if (NumPoints == 1)
 		{
-			UE_LOG(LogSpline, Warning, TEXT("Cannot remove point - spline must have at least 2 points."));
+			// Removing the only point
+			InternalSpline.RemoveValue(0);
+			TangentModes.Reset();
 			return;
 		}
-
+		else if (NumPoints == 2)
+		{
+			// Removing the last point and tangents
+			// For CP = 0, we remove P0, P1, P2
+			// For CP = 1, we remove P1, P2, P3
+			InternalSpline.RemoveValue(Index+2);
+			InternalSpline.RemoveValue(Index+1);
+			InternalSpline.RemoveValue(Index);
+			TangentModes.RemoveAt(Index);
+			return;
+		}
+    
 		// Remove the corresponding tangent mode
 		if (TangentModes.IsValidIndex(Index))
 		{
@@ -963,23 +965,27 @@ public:
         const FVector OldPosition = GetPosition(Index);
         bool bPositionChanged = (OldPosition != ControlPoint.Position);
         
-        // Store the tangent mode
-        if (TangentModes.Num() <= Index)
-        {
-            TangentModes.AddZeroed(Index - TangentModes.Num() + 1);
-        }
-        TangentModes[Index] = ControlPoint.TangentMode;
+        SetPointTangentMode(Index, ControlPoint.TangentMode);
         
         // Update position
         if (Index == 0)
         {
             // First point
             UpdateBezierControlPoint(Index * 4, ControlPoint.Position);
+
+        	if (IsClosedLoop())
+        	{
+        		UpdateBezierControlPoint((NumPoints - 1) * 4 + 3, ControlPoint.Position);
+        	}
         }
         else if (Index == NumPoints - 1)
         {
             // Last point
             UpdateBezierControlPoint(Index * 4 - 1, ControlPoint.Position);
+        	if (IsClosedLoop())
+        	{
+        		UpdateBezierControlPoint(Index * 4, ControlPoint.Position);
+        	}
         }
         else
         {
@@ -1095,18 +1101,10 @@ public:
     FVector GetTangentOut(int32 Index) const
     {
         const int32 NumPoints = GetNumPoints();
-        if (Index == NumPoints - 1)
-        {
-            // Special case for last point
-            if (InternalSpline.IsClosedLoop() && InternalSpline.GetNumSegments() > 0)
-            {
-                // For closed loop, look at first segment
-                FVector P0 = FVector(InternalSpline.GetValueAt(0));
-                FVector P1 = FVector(InternalSpline.GetValueAt(1));
-                return 3.0f * (P1 - P0);
-            }
-            return FVector::ZeroVector;
-        }
+        if (Index == NumPoints - 1 && !IsClosedLoop())
+		{
+			return FVector::ZeroVector;
+		}
         
         // Normal case - get from next segment's control points
         const int32 BezierIndex = Index * 4;
@@ -1154,15 +1152,8 @@ public:
     void SetTangentOut(int32 Index, const FVector& NewTangent)
     {
         const int32 NumPoints = GetNumPoints();
-        if (Index == NumPoints - 1)
+        if (Index == NumPoints - 1 && !IsClosedLoop())
         {
-            // Special case for last point in closed loop
-            if (InternalSpline.IsClosedLoop() && InternalSpline.GetNumSegments() > 0)
-            {
-                FVector P0 = FVector(InternalSpline.GetValueAt(0));
-                FVector P1 = P0 + (NewTangent / 3.0f);
-                UpdateBezierControlPoint(1, P1);
-            }
             return;
         }
         
@@ -1186,15 +1177,20 @@ public:
     	else if (NumKeys == 1)
     		return 1;  // Special case when we just have the first point
     	else
-    		return InternalSpline.GetNumSegments() + 1;  // Regular case: segments + 1
+    		return IsClosedLoop() ? InternalSpline.GetNumSegments() : InternalSpline.GetNumSegments() + 1;
     }
+
+	int32 GetNumSegments() const
+	{
+		return InternalSpline.GetNumSegments();
+	}
 
     /** Checks if a point's tangents are automatically computed */
     bool IsAutoTangent(int32 Index) const
     {
-		return TangentModes.IsValidIndex(Index) && TangentModes[Index] == ETangentMode::Auto;
+		return TangentModes.IsValidIndex(Index) && (TangentModes[Index] == ETangentMode::Auto || TangentModes[Index] == ETangentMode::AutoClamped);
     }
-    
+
 	/**
 	  * Sets the tangent mode for a specific point
 	  * @param Index - Index of the point
@@ -1209,15 +1205,15 @@ public:
 		}
         
 		// Ensure array is big enough
-		if (TangentModes.Num() <= Index)
+		if (TangentModes.Num() <= NumPoints)
 		{
-			TangentModes.AddZeroed(Index - TangentModes.Num() + 1);
+			TangentModes.AddZeroed(NumPoints - TangentModes.Num() + 1);
 		}
         
 		TangentModes[Index] = Mode;
-        
+
 		// Update tangents based on new mode
-		UpdatePointTangents(Index, Mode);
+        UpdatePointTangents(Index, Mode);
 	}
 
 	FVector GetValueAt(int32 Index) const
@@ -1381,10 +1377,12 @@ public:
 	void UpdatePointTangents(int32 Index, ETangentMode Mode)
 	{
 		const int32 NumPoints = GetNumPoints();
-		if (Index < 0 || Index >= NumPoints)
+		if (Index < 0 || Index >= NumPoints || Mode == ETangentMode::User || Mode == ETangentMode::Broken)
 		{
+			// Invalid index or user-defined mode, no action needed
 			return;
 		}
+		
 
 		// Get the position of the current point
 		const FVector& Current = GetPosition(Index);
@@ -1492,12 +1490,6 @@ public:
 			}
 			break;
 
-		case ETangentMode::Broken:
-		case ETangentMode::User:
-			// For User and Broken modes, we're keeping the existing tangents
-			// which we already fetched above, so no action needed here
-			break;
-
 		case ETangentMode::Unknown:
 		default:
 			// Default to Auto mode if unknown
@@ -1512,6 +1504,7 @@ public:
 		// Apply the calculated tangents
 		SetTangentIn(Index, InTangent);
 		SetTangentOut(Index, OutTangent);
+
 	}
     
     float FindNearest(const FVector& Point, float& OutSquaredDistance) const
@@ -1592,6 +1585,71 @@ protected:
         {
             InternalSpline.UpdateValue(Index, NewValue);
         }
+    }
+private:
+
+	static bool IsCurveKey(ETangentMode Mode)
+	{
+		return ((Mode == ETangentMode::Auto) || (Mode == ETangentMode::AutoClamped) || (Mode == ETangentMode::User) || (Mode == ETangentMode::Broken));
+	}
+	/**
+	 * Helper method to add the first segment to the spline
+	 * @param Parameter - Parameter value where to insert the point (Spline Space)
+	 * @param ControlPoint - Control point to insert
+	 * @param PointIndex - Index of the newly created point
+	 * @return true if the points were added, false otherwise
+	 */
+	bool InitializeFirstSegment(float Parameter, const FTangentBezierControlPoint& ControlPoint, int32& PointIndex)
+    {
+    	if (InternalSpline.GetNumKeys() == 0)
+    	{
+    		// First point - just store it directly
+    		InternalSpline.AddValue(FVector(ControlPoint.Position), Parameter);
+    		// update tangent mode
+            if (TangentModes.IsEmpty())
+            {
+	            TangentModes.Add(ControlPoint.TangentMode);
+            }
+    		else
+    		{
+    			TangentModes[0] = ControlPoint.TangentMode;
+    		}
+    		PointIndex = 0;
+    		return true;
+    	}
+
+    	if (InternalSpline.GetNumKeys() == 1)
+    	{
+    		// We have exactly one point stored - this is our second point
+    		// Get the first point, then clear to start building segments
+    		FVector P0 = FVector(InternalSpline.GetValueAt(0));
+    		FVector P3 = ControlPoint.Position;
+    		// Calculate control points
+    		FVector P1, P2;
+    		if (ControlPoint.TangentMode == ETangentMode::Auto ||
+				ControlPoint.TangentMode == ETangentMode::AutoClamped)
+    		{
+    			// For first segment with auto tangents, use simple interpolation
+    			FVector AutoTangent = (1.0f - Tension) * (P3 - P0);
+    			P1 = P0 + (AutoTangent / 3.0f);
+    			P2 = P3 - (AutoTangent / 3.0f);
+    		}
+    		else
+    		{
+    			// Use provided tangents
+    			P1 = P0 + (ControlPoint.TangentOut / 3.0f); // Need to save first point's OutTangent
+    			P2 = P3 - (ControlPoint.TangentIn / 3.0f);
+    		}
+    		
+	        // update tangent mode
+    		SetPointTangentMode(1, ControlPoint.TangentMode);
+    		
+    		// Add the first segment
+    		InternalSpline.SetControlPoints( {P0, P1, P2, P3}, EParameterizationPolicy::Centripetal);
+    		PointIndex = 1;
+    		return true;
+    	}
+    	return false;
     }
 };
 } // end namespace UE::Geometry::Spline

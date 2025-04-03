@@ -31,7 +31,7 @@ template <typename ScalarType, int32 Dimensions, int32 Degree>
 class TBSplineEvaluator : public TBaseEvaluator<typename TChooseVectorType<ScalarType, Dimensions>::Type>
 {
 	static_assert(Degree > 0, "BSpline degree must be positive");
-	
+	friend class TBSpline<ScalarType, Dimensions, Degree, TBSplineEvaluator>;
 public:
 	using ValueType = typename TChooseVectorType<ScalarType, Dimensions>::Type;
 	using Base = TBaseEvaluator<ValueType>;
@@ -924,6 +924,14 @@ public:
 	virtual ~TBSpline() override = default;
 
 
+	/**
+	 * Clears all values from the spline including custom attribute channels and knot vector
+	 */
+	virtual void Clear()
+	{
+		Base::Clear();
+		this->GetEvaluator().KnotVector.Reset();
+	}
 	/**
 	 * Sets a custom knot vector for the spline
 	 * @param NewKnots - Array of knot values. Must be non-decreasing and have length numPoints + degree + 1
