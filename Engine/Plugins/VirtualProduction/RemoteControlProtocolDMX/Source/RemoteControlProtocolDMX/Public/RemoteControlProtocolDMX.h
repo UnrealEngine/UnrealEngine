@@ -197,7 +197,12 @@ public:
 	FRemoteControlProtocolDMX()
 		: FRemoteControlProtocol(ProtocolName)
 	{}
-	
+
+	TConstArrayView<FRemoteControlProtocolEntityWeakPtr> GetProtocolBindings() const
+	{
+		return WeakProtocolsBindings;
+	}
+
 	//~ Begin IRemoteControlProtocol interface
 	virtual void Bind(TSharedPtr<TStructOnScope<FRemoteControlProtocolEntity>> InRemoteControlProtocolEntity) override;
 	virtual void Unbind(TSharedPtr<TStructOnScope<FRemoteControlProtocolEntity>> InRemoteControlProtocolEntity) override;

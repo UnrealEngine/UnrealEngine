@@ -217,7 +217,7 @@ void FRemoteControlProtocolDMX::Bind(FRemoteControlProtocolEntityPtr InRemoteCon
 			return false;
 		});
 
-	if (ExistingProtocolBindings)
+	if (!ExistingProtocolBindings)
 	{
 		WeakProtocolsBindings.Emplace(InRemoteControlProtocolEntityPtr);
 	}

@@ -19,6 +19,7 @@
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "GameFramework/Actor.h"
 #include "IRemoteControlModule.h"
+#include "IRemoteControlProtocolModule.h"
 #include "IRemoteControlProtocolWidgetsModule.h"
 #include "IRemoteControlUIModule.h"
 #include "ISettingsModule.h"
@@ -105,6 +106,16 @@ TSharedRef<SBox> SRemoteControlPanel::CreateNoneSelectedWidget()
 void SRemoteControlPanel::AddReferencedObjects(FReferenceCollector& Collector)
 {
 	Collector.AddReferencedObjects(LogicClipboardItems);
+}
+
+void SRemoteControlPanel::ApplyProtocolBindings()
+{
+	IRemoteControlProtocolModule::Get().ApplyProtocolBindings(Preset.Get());
+}
+
+void SRemoteControlPanel::UnapplyProtocolBindings()
+{
+	IRemoteControlProtocolModule::Get().UnapplyProtocolBindings(Preset.Get());
 }
 
 namespace RemoteControlPanelUtils
@@ -199,6 +210,8 @@ void SRemoteControlPanel::Construct(const FArguments& InArgs, URemoteControlPres
 
 	TArray<TSharedRef<SWidget>> ExtensionWidgets;
 	FRemoteControlUIModule::Get().GetExtensionGenerators().Broadcast(ExtensionWidgets);
+
+	ApplyProtocolBindings();
 
 	BindRemoteControlCommands();
 
@@ -462,6 +475,8 @@ void SRemoteControlPanel::Construct(const FArguments& InArgs, URemoteControlPres
 
 SRemoteControlPanel::~SRemoteControlPanel()
 {
+	UnapplyProtocolBindings();
+
 	SaveSettings();
 	UnregisterEvents();
 

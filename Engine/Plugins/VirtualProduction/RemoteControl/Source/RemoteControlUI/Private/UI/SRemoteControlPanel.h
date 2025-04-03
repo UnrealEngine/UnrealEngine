@@ -174,6 +174,12 @@ public:
 	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 
 private:
+	/** Applies all the protocol bindings within this widget's owning preset to their respective protocols */
+	void ApplyProtocolBindings();
+
+	/** Unapplies all the protocol bindings within this widget's owning preset to their respective protocols */
+	void UnapplyProtocolBindings();
+
 	/** Returns a Helper widget for entity details view and protocol details view. */
 	static TSharedRef<SBox> CreateNoneSelectedWidget();
 

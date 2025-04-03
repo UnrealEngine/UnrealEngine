@@ -178,7 +178,7 @@ TArray<UDMXEntityFixturePatch*> URemoteControlDMXLibraryProxy::FindPatchesThatEx
 #endif // WITH_EDITOR
 
 void URemoteControlDMXLibraryProxy::UpdatePropertyPatches()
-{	
+{
 	URemoteControlDMXUserData& DMXUserData = GetMutableDMXUserDataChecked();
 	UDMXLibrary* DMXLibrary = DMXUserData.GetDMXLibrary();
 	if (!ensureMsgf(DMXLibrary, TEXT("Cannot create remote control DMX patches, library is invalid.")))
@@ -186,24 +186,35 @@ void URemoteControlDMXLibraryProxy::UpdatePropertyPatches()
 		return;
 	}
 
+	const TSharedPtr<FRemoteControlProtocolDMX> DMXProtocol = StaticCastSharedPtr<FRemoteControlProtocolDMX>(IRemoteControlProtocolModule::Get().GetProtocolByName(FRemoteControlProtocolDMX::ProtocolName));
+	if (!ensureMsgf(DMXProtocol.IsValid(), TEXT("Cannot create remote control DMX patches, DMX protocol is not available")))
+	{
+		return;
+	}
+
+	// Checks that for a given binding, its protocol is DMX, and is bound to the DMX protocol.
+	auto IsValidDMXBinding =
+		[ProtocolBindings = DMXProtocol->GetProtocolBindings()](const FRemoteControlProtocolBinding& InBinding)->bool
+		{
+			return InBinding.GetProtocolName() == FRemoteControlProtocolDMX::ProtocolName
+				&& ProtocolBindings.Contains(InBinding.GetRemoteControlProtocolEntityPtr());
+		};
+
 	// Create DMX Controlled Properties
 	TArray<TSharedRef<FRemoteControlProperty>> ExposedProperties = GetExposedProperties();
 
 	TArray<TSharedRef<FRemoteControlDMXControlledProperty>> DMXControlledProperties;
 	Algo::TransformIf(ExposedProperties, DMXControlledProperties,
-		[](const TSharedRef<FRemoteControlProperty>& ExposedProperty)
+		[&IsValidDMXBinding](const TSharedRef<FRemoteControlProperty>& ExposedProperty)
 		{			
 			const bool bValidPreset = ExposedProperty->GetOwner() != nullptr;
 			const bool bValidBoundObject = ExposedProperty->GetBoundObject() != nullptr;
-			const bool bHasAnyDMXBindings = Algo::AnyOf(ExposedProperty->ProtocolBindings, [](const FRemoteControlProtocolBinding& Binding)
-				{
-					return Binding.GetProtocolName() == FRemoteControlProtocolDMX::ProtocolName;
-				});
+			const bool bHasValidDMXBindings = Algo::AnyOf(ExposedProperty->ProtocolBindings, IsValidDMXBinding);
 
 			return 
 				bValidPreset &&
 				bValidBoundObject &&
-				bHasAnyDMXBindings;
+				bHasValidDMXBindings;
 		},
 		[](const TSharedRef<FRemoteControlProperty>& ExposedProperty)
 		{
