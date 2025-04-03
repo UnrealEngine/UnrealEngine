@@ -220,7 +220,7 @@ protected:
 };
 
 class SMetaHumanCharacterEditorPreviewSettingsView :
-    public SCompoundWidget
+    public SCompoundWidget , public FGCObject
 {
 public:
 	SLATE_BEGIN_ARGS(SMetaHumanCharacterEditorPreviewSettingsView) {}
@@ -229,6 +229,11 @@ public:
 
 	/** Constructs the widget */
 	void Construct(const FArguments& InArgs);
+
+	/** FGCObject interface Begin*/
+	virtual void AddReferencedObjects( FReferenceCollector& Collector ) override;
+	virtual FString GetReferencerName() const override;
+	/** FGCObject interface End*/
 
 private:
 	TObjectPtr<UMetaHumanCharacterEditorPreviewSceneDescription> PreviewSceneDescription;

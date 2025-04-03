@@ -16,6 +16,8 @@ void SMetaHumanCharacterEditorPreviewSettingsView::Construct(const FArguments& I
 {
 	PreviewSceneDescription = InArgs._SettingsObject;
 
+	PreviewSceneDescription = NewObject<UMetaHumanCharacterEditorPreviewSceneDescription>();
+
 	// Create an options property view
 	FPropertyEditorModule& EditModule = FModuleManager::Get().GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
 
@@ -46,6 +48,19 @@ void SMetaHumanCharacterEditorPreviewSettingsView::Construct(const FArguments& I
 				]
 			]
 		];
+}
+
+void SMetaHumanCharacterEditorPreviewSettingsView::AddReferencedObjects(FReferenceCollector& Collector)
+{
+	if(PreviewSceneDescription != nullptr)
+	{
+		Collector.AddReferencedObject(PreviewSceneDescription);
+	}
+}
+
+FString SMetaHumanCharacterEditorPreviewSettingsView::GetReferencerName() const
+{
+	return FString("SMetaHumanCharacterEditorPreviewSettingsView");
 }
 
 // UMetaHumanCharacterEditorPreviewSceneDescription
