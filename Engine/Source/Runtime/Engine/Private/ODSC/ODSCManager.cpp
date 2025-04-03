@@ -219,7 +219,8 @@ void FODSCManager::AddThreadedRequest(
 	ERHIFeatureLevel::Type FeatureLevel,
 	EMaterialQualityLevel::Type QualityLevel,
 	ODSCRecompileCommand RecompileCommandType,
-	const FString& RequestedMaterialName
+	const FString& RequestedMaterialName,
+	const FShaderCompilerFlags& ExtraCompilerFlags
 )
 {
 	if (IsHandlingRequests())
@@ -239,12 +240,12 @@ void FODSCManager::AddThreadedRequest(
 			// when we ask for "changed", we want both materials and global
 			if (RecompileCommandType == ODSCRecompileCommand::Changed)
 			{
-				Thread->AddRequest(TArray<FString>(), FString(), ShaderPlatform, FeatureLevel, QualityLevel, ODSCRecompileCommand::Changed);
+				Thread->AddRequest(TArray<FString>(), FString(), ShaderPlatform, FeatureLevel, QualityLevel, ODSCRecompileCommand::Changed, ExtraCompilerFlags);
 			}
 		}
 		else
 		{
-			Thread->AddRequest(MaterialsToCompile, ShaderTypesToLoad, ShaderPlatform, FeatureLevel, QualityLevel, RecompileCommandType);
+			Thread->AddRequest(MaterialsToCompile, ShaderTypesToLoad, ShaderPlatform, FeatureLevel, QualityLevel, RecompileCommandType, ExtraCompilerFlags);
 		}
 	}
 }

@@ -55,7 +55,16 @@ public:
 	 *
 	 * @return false if no longer needs ticking
 	 */
-	ENGINE_API void AddThreadedRequest(const TArray<FString>& MaterialsToCompile, const FString& ShaderTypesToLoad, EShaderPlatform ShaderPlatform, ERHIFeatureLevel::Type FeatureLevel, EMaterialQualityLevel::Type QualityLevel, ODSCRecompileCommand RecompileCommandType, const FString& RequestedMaterialName = FString());
+	ENGINE_API void AddThreadedRequest(
+		const TArray<FString>& MaterialsToCompile,
+		const FString& ShaderTypesToLoad,
+		EShaderPlatform ShaderPlatform,
+		ERHIFeatureLevel::Type FeatureLevel,
+		EMaterialQualityLevel::Type QualityLevel,
+		ODSCRecompileCommand RecompileCommandType,
+		const FString& RequestedMaterialName = FString(),
+		const FShaderCompilerFlags& ExtraCompilerFlags = FShaderCompilerFlags()
+	);
 
 	/**
 	 * Add a request to compile a pipeline of shaders.  The results are submitted and processed in an async manner.

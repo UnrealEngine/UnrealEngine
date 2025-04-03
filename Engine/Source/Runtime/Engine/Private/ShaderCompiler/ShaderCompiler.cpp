@@ -4126,6 +4126,47 @@ void GlobalBeginCompileShader(
 
 #endif // WITH_EDITOR
 
+static bool ParseShaderCompilerFlags(const TCHAR* InFlagsString, FShaderCompilerFlags& OutCompilerFlags)
+{
+	if (!InFlagsString || *InFlagsString == TEXT('\0'))
+	{
+		return false;
+	}
+
+	TStringBuilder<4096> UnknownFlagNameList;
+
+	FString NextFlagArg;
+	while (FParse::Token(InFlagsString, NextFlagArg, false, TEXT('+')))
+	{
+		ECompilerFlags NextFlag = CFLAG_Max;
+		if (NextFlagArg.StartsWith(TEXT("CFLAG_")))
+		{
+			LexFromString(NextFlag, *NextFlagArg);
+		}
+		else
+		{
+			LexFromString(NextFlag, *FString::Printf(TEXT("CFLAG_%s"), *NextFlagArg));
+		}
+
+		if (NextFlag != CFLAG_Max)
+		{
+			OutCompilerFlags.Add(NextFlag);
+		}
+		else
+		{
+			UnknownFlagNameList.Appendf(TEXT("%s%s"), UnknownFlagNameList.Len() > 0 ? TEXT(", ") : TEXT(""), *NextFlagArg);
+		}
+	}
+
+	if (UnknownFlagNameList.Len() > 0)
+	{
+		UE_LOG(LogShaderCompilers, Warning, TEXT("Unknown shader compiler flags: %s"), *UnknownFlagNameList);
+		return false;
+	}
+
+	return true;
+}
+
 /** Timer class used to report information on the 'recompileshaders' console command. */
 class FRecompileShadersTimer
 {
@@ -4187,7 +4228,7 @@ namespace
 		}
 	}
 
-	ODSCRecompileCommand ParseRecompileCommandString(const TCHAR* CmdString, TArray<FString>& OutMaterialsToLoad, FString& OutShaderTypesToLoad, FString& OutRequestedMaterialName)
+	ODSCRecompileCommand ParseRecompileCommandString(const TCHAR* CmdString, TArray<FString>& OutMaterialsToLoad, FString& OutShaderTypesToLoad, FString& OutRequestedMaterialName, FShaderCompilerFlags& OutExtraCompilerFlags)
 	{
 		FString CmdName = FParse::Token(CmdString, 0);
 
@@ -4260,6 +4301,10 @@ namespace
 			CommandType = ODSCRecompileCommand::SingleShader;
 
 			OutShaderTypesToLoad = CmdName;
+
+			// Parse optional extra compiler flags from commandline
+			const FString FlagsStr(FParse::Token(CmdString, false));
+			ParseShaderCompilerFlags(*FlagsStr, OutExtraCompilerFlags);
 
 			// tell other side which materials to load and compile the single
 			// shader for.
@@ -4424,11 +4469,12 @@ bool RecompileShaders(const TCHAR* Cmd, FOutputDevice& Ar)
 		TArray<FString> MaterialsToLoad;
 		FString ShaderTypesToLoad;
 		FString RequestedMaterialName;
-		ODSCRecompileCommand CommandType = ParseRecompileCommandString(Cmd, MaterialsToLoad, ShaderTypesToLoad, RequestedMaterialName);
+		FShaderCompilerFlags ExtraCompilerFlags;
+		ODSCRecompileCommand CommandType = ParseRecompileCommandString(Cmd, MaterialsToLoad, ShaderTypesToLoad, RequestedMaterialName, ExtraCompilerFlags);
 
 		ERHIFeatureLevel::Type TargetFeatureLevel = GetMaxSupportedFeatureLevel(GMaxRHIShaderPlatform);
 		const EMaterialQualityLevel::Type ActiveQualityLevel = GetCachedScalabilityCVars().MaterialQualityLevel;
-		GODSCManager->AddThreadedRequest(MaterialsToLoad, ShaderTypesToLoad, GMaxRHIShaderPlatform, TargetFeatureLevel, ActiveQualityLevel, CommandType, RequestedMaterialName);
+		GODSCManager->AddThreadedRequest(MaterialsToLoad, ShaderTypesToLoad, GMaxRHIShaderPlatform, TargetFeatureLevel, ActiveQualityLevel, CommandType, RequestedMaterialName, ExtraCompilerFlags);
 #endif
 		return true;
 	}
@@ -4562,17 +4608,24 @@ bool RecompileShaders(const TCHAR* Cmd, FOutputDevice& Ar)
 		}
 		else
 		{
-			TArray<const FShaderType*> ShaderTypes = FShaderType::GetShaderTypesByFilename(*FlagStr);
-			TArray<const FShaderPipelineType*> ShaderPipelineTypes = FShaderPipelineType::GetShaderPipelineTypesByFilename(*FlagStr);
+			constexpr bool bSearchAsRegexFilter = true;
+			TArray<const FShaderType*> ShaderTypes = FShaderType::GetShaderTypesByFilename(*FlagStr, bSearchAsRegexFilter);
+			TArray<const FShaderPipelineType*> ShaderPipelineTypes = FShaderPipelineType::GetShaderPipelineTypesByFilename(*FlagStr, bSearchAsRegexFilter);
+
 			if (ShaderTypes.Num() > 0 || ShaderPipelineTypes.Num() > 0)
 			{
 				FRecompileShadersTimer TestTimer(TEXT("RecompileShaders SingleShader"));
 				
 				UpdateReferencedUniformBufferNames(ShaderTypes, {}, ShaderPipelineTypes);
 
+				// Parse optional extra compiler flags from commandline
+				FShaderCompilerFlags ExtraCompilerFlags;
+				const FString FlagsStr(FParse::Token(Cmd, false));
+				ParseShaderCompilerFlags(*FlagsStr, ExtraCompilerFlags);
+
 				UMaterialInterface::IterateOverActiveFeatureLevels([&](ERHIFeatureLevel::Type InFeatureLevel) {
 					auto ShaderPlatform = GShaderPlatformForFeatureLevel[InFeatureLevel];
-					BeginRecompileGlobalShaders(ShaderTypes, ShaderPipelineTypes, ShaderPlatform);
+					BeginRecompileGlobalShaders(ShaderTypes, ShaderPipelineTypes, ShaderPlatform, nullptr, ExtraCompilerFlags);
 					FinishRecompileGlobalShaders();
 				});
 			}
@@ -4590,7 +4643,7 @@ bool RecompileShaders(const TCHAR* Cmd, FOutputDevice& Ar)
 											 "    'Material [name]'     Recompile all the shaders for a single material.\n"
 											 "    'Listtypes'           List all the shader type and vertex factory type class names and their source file path.  Can be used to find shader file names to be used with `recompileshaders [shaderfilename]`.\n"
 											 "    'All'                 Recompile all materials.\n"
-											 "    [shaderfilename]      Compile the single shader associated with a specific filename.\n"
+											 "    [filename] [flags]    Compile all shaders associated with a specific filename or regular expression (including '*' for any characters). Optionally add CFLAG entries concatenated with '+'.\n"
 											 ));
 #endif // WITH_EDITOR
 
@@ -4615,7 +4668,7 @@ FOnGlobalShadersCompilation& GetOnGlobalShaderCompilation()
 *
 * @param	Platform	Platform to verify global shaders for
 */
-void VerifyGlobalShaders(EShaderPlatform Platform, const ITargetPlatform* TargetPlatform, bool bLoadedFromCacheFile, const TArray<const FShaderType*>* OutdatedShaderTypes, const TArray<const FShaderPipelineType*>* OutdatedShaderPipelineTypes)
+void VerifyGlobalShaders(EShaderPlatform Platform, const ITargetPlatform* TargetPlatform, bool bLoadedFromCacheFile, const TArray<const FShaderType*>* OutdatedShaderTypes, const TArray<const FShaderPipelineType*>* OutdatedShaderPipelineTypes, const FShaderCompilerFlags& InExtraCompilerFlags)
 {
 	SCOPED_LOADTIMER(VerifyGlobalShaders);
 
@@ -4783,6 +4836,19 @@ void VerifyGlobalShaders(EShaderPlatform Platform, const ITargetPlatform* Target
 #if WITH_EDITOR
 	if (GlobalShaderJobs.Num() > 0)
 	{
+		if (InExtraCompilerFlags.GetData() != 0)
+		{
+			for (FShaderCommonCompileJobPtr& Job : GlobalShaderJobs)
+			{
+				Job->ForEachSingleShaderJob(
+					[InExtraCompilerFlags](FShaderCompileJob& SingleJob) -> void
+					{
+						SingleJob.Input.Environment.CompilerFlags.Append(InExtraCompilerFlags);
+					}
+				);
+			}
+		}
+
 		GetOnGlobalShaderCompilation().Broadcast();
 		GShaderCompilingManager->SubmitJobs(GlobalShaderJobs, "Globals");
 
@@ -5537,7 +5603,7 @@ extern ENGINE_API const TCHAR* ODSCCmdEnumToString(ODSCRecompileCommand Cmd)
 	return TEXT("Unknown");
 }
 
-void BeginRecompileGlobalShaders(const TArray<const FShaderType*>& OutdatedShaderTypes, const TArray<const FShaderPipelineType*>& OutdatedShaderPipelineTypes, EShaderPlatform ShaderPlatform, const ITargetPlatform* TargetPlatform)
+void BeginRecompileGlobalShaders(const TArray<const FShaderType*>& OutdatedShaderTypes, const TArray<const FShaderPipelineType*>& OutdatedShaderPipelineTypes, EShaderPlatform ShaderPlatform, const ITargetPlatform* TargetPlatform, const FShaderCompilerFlags& InExtraCompilerFlags)
 {
 #if WITH_EDITOR
 	if (!FPlatformProperties::RequiresCookedData())
@@ -5552,7 +5618,7 @@ void BeginRecompileGlobalShaders(const TArray<const FShaderType*>& OutdatedShade
 		// Now check if there is any work to be done wrt outdates types
 		if (OutdatedShaderTypes.Num() > 0 || OutdatedShaderPipelineTypes.Num() > 0)
 		{
-			VerifyGlobalShaders(ShaderPlatform, TargetPlatform, false, &OutdatedShaderTypes, &OutdatedShaderPipelineTypes);
+			VerifyGlobalShaders(ShaderPlatform, TargetPlatform, false, &OutdatedShaderTypes, &OutdatedShaderPipelineTypes, InExtraCompilerFlags);
 		}
 	}
 #endif

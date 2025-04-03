@@ -84,97 +84,15 @@ extern RENDERCORE_API bool AllowGlobalShaderLoad();
 
 enum ECompilerFlags
 {
-	CFLAG_PreferFlowControl = 0,
-	CFLAG_Debug,
-	CFLAG_AvoidFlowControl,
-	// Disable shader validation
-	CFLAG_SkipValidation,
-	// Only allows standard optimizations, not the longest compile times.
-	CFLAG_StandardOptimization,
-	// Always optimize, even when CFLAG_Debug is set. Required for some complex shaders and features.
-	CFLAG_ForceOptimization,
-	// Shader should generate symbols for debugging.
-	CFLAG_GenerateSymbols,
-	// Shader should insert debug/name info at the risk of generating non-deterministic libraries
-	CFLAG_ExtraShaderData,
-	// Allows the (external) symbols to be specific to each shader rather than trying to deduplicate.
-	CFLAG_AllowUniqueSymbols,
-	CFLAG_NoFastMath,
-	// Explicitly enforce zero initialization on shader platforms that may omit it.
-	CFLAG_ZeroInitialise,
-	// Explicitly enforce bounds checking on shader platforms that may omit it.
-	CFLAG_BoundsChecking,
-	// Force removing unused interpolators for platforms that can opt out
-	CFLAG_ForceRemoveUnusedInterpolators,
-	// Hint that it is a vertex to geometry shader
-	CFLAG_VertexToGeometryShader,
-	// Hint that it is a vertex to primitive shader
-	CFLAG_VertexToPrimitiveShader,
-	// Hint that a vertex shader should use automatic culling on certain platforms.
-	CFLAG_VertexUseAutoCulling,
-	// Prepare the shader for archiving in the native binary shader cache format
-	CFLAG_Archive,
-	// Shaders uses external texture so may need special runtime handling
-	CFLAG_UsesExternalTexture,
-	// Use emulated uniform buffers on supported platforms
-	CFLAG_UseEmulatedUB,
-	// Enable wave operation intrinsics (requires DX12 and DXC/DXIL on PC).
-	// Check GRHISupportsWaveOperations before using shaders compiled with this flag at runtime.
-	// https://github.com/Microsoft/DirectXShaderCompiler/wiki/Wave-Intrinsics
-	CFLAG_WaveOperations,
-	// Use DirectX Shader Compiler (DXC) to compile all shaders, intended for compatibility testing.
-	CFLAG_ForceDXC,
-	CFLAG_SkipOptimizations,
-	// Temporarily disable optimizations with DXC compiler only, intended to workaround shader compiler bugs until they can be resolved with 1st party
-	CFLAG_SkipOptimizationsDXC,
-	// Typed UAV loads are disallowed by default, as Windows 7 D3D 11.0 does not support them; this flag allows a shader to use them.
-	CFLAG_AllowTypedUAVLoads,
-	// Prefer shader execution in wave32 mode if possible.
-	CFLAG_Wave32,
-	// Enable support of inline raytracing in compute shader.
-	CFLAG_InlineRayTracing,
-	// Enable support of C-style data types for platforms that can. Check for PLATFORM_SUPPORTS_REAL_TYPES and FDataDrivenShaderPlatformInfo::GetSupportsRealTypes()
-	CFLAG_AllowRealTypes,
-	// Precompile HLSL to optimized HLSL, then forward to FXC. Speeds up some shaders that take longer with FXC and works around crashes in FXC.
-	CFLAG_PrecompileWithDXC,
-	// Enable HLSL 2021 version. Enables templates, operator overloaing, C++ style function overloading. Contains breaking change with short-circuiting evaluation.
-	CFLAG_HLSL2021,
-	// Allow warnings to be treated as errors
-	CFLAG_WarningsAsErrors,
-	// Enabled if bindless resources are enabled for the platform
-	CFLAG_BindlessResources,
-	// Enabled if bindless samplers are enabled for the platform
-	CFLAG_BindlessSamplers,
-	// Force disable bindless resources and samplers on a shader
-	CFLAG_ForceBindful,
-	// EXPERIMENTAL: Run the shader re-writer that removes any unused functions/resources/types from source code before compilation.
-	CFLAG_RemoveDeadCode,
-	// Enable CullBeforeFetch optimization on supported platforms
-	CFLAG_CullBeforeFetch,
-	// Enable WarpCulling optimization on supported platforms
-	CFLAG_WarpCulling,
-	// Shader should generate minimal symbols info
-	CFLAG_GenerateSymbolsInfo,
-	// Enabled root constants optimization on supported platforms
-	CFLAG_RootConstants,
-	// Specifies that a shader provides derivatives, and the compiler should look in the compiled ISA for any instructions requiring
-	// auto derivatives. If none are found, the shader will be marked with EShaderResourceUsageFlags::NoDerivativeOps, meaning that
-	// calling code can safely assume only provided derivatives are used.
-	CFLAG_CheckForDerivativeOps,
-	// Shader is used with indirect draws. This flag is currently used to fix a platform specific problem with certain (rare) indirect draw setups, but it is intended to be set for all indirect draw shaders in the future.
-	// Must not be used on shaders that are used with direct draws. Doing so might cause crashes or visual corruption on certain platforms.
-	CFLAG_IndirectDraw,
-	// Shader is used with shader bundles.
-	CFLAG_ShaderBundle,
-	// Shader code should not be stripped of comments/whitespace/line directives at the end of preprocessing
-	CFLAG_DisableSourceStripping,
-	// Shader uses RHI Shader Binding Layout for global shader binding
-	CFLAG_ShaderBindingLayout,
-	// Request full shader analysis artifacts in output statistics. This may contain multiple compilation steps in full text form.
-	CFLAG_OutputAnalysisArtifacts,
-	CFLAG_Max,
+	#define SHADER_COMPILER_FLAGS_ENTRY(NAME) NAME,
+	#include "ShaderCompilerFlags.inl"
+	#undef SHADER_COMPILER_FLAGS_ENTRY
 };
+static_assert(CFLAG_PreferFlowControl == 0, "First entry in ECompilerFlags must be 'CFLAG_PreferFlowControl' and assigned to 0");
 static_assert(CFLAG_Max < 64, "Out of bitfield space! Modify FShaderCompilerFlags");
+
+extern RENDERCORE_API void LexFromString(ECompilerFlags& OutValue, const TCHAR* InString);
+extern RENDERCORE_API const TCHAR* LexToString(ECompilerFlags InValue);
 
 struct FShaderCompilerResourceTable
 {

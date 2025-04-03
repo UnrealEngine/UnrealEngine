@@ -36,7 +36,16 @@ class FODSCMessageHandler : public IPlatformFile::IFileServerMessageHandler
 {
 public:
 	FODSCMessageHandler(EShaderPlatform InShaderPlatform, ERHIFeatureLevel::Type InFeatureLevel, EMaterialQualityLevel::Type InQualityLevel, ODSCRecompileCommand InRecompileCommandType);
-	FODSCMessageHandler(const TArray<FString>& InMaterials, const FString& ShaderTypesToLoad, EShaderPlatform InShaderPlatform, ERHIFeatureLevel::Type InFeatureLevel, EMaterialQualityLevel::Type InQualityLevel, ODSCRecompileCommand InRecompileCommandType);
+	FODSCMessageHandler(
+		const TArray<FString>& InMaterials,
+		const FString& ShaderTypesToLoad,
+		EShaderPlatform InShaderPlatform,
+		ERHIFeatureLevel::Type InFeatureLevel,
+		EMaterialQualityLevel::Type InQualityLevel,
+		ODSCRecompileCommand InRecompileCommandType,
+		const FShaderCompilerFlags& InExtraCompilerFlags = FShaderCompilerFlags()
+	);
+
 	/** Subclass fills out an archive to send to the server */
 	virtual void FillPayload(FArchive& Payload) override;
 
@@ -73,6 +82,9 @@ private:
 
 	/** Whether or not to recompile changed shaders */
 	ODSCRecompileCommand RecompileCommandType = ODSCRecompileCommand::None;
+
+	/** Extra compiler flags sent to the shader compiler. This can be used to request individual shaders to be updated without optimizations for debugging. */
+	FShaderCompilerFlags ExtraCompilerFlags = FShaderCompilerFlags();
 
 	/** The payload for compiling a specific set of shaders. */
 	TArray<FODSCRequestPayload> RequestBatch;
@@ -121,7 +133,15 @@ public:
 	 *
 	 * @return false if no longer needs ticking
 	 */
-	void AddRequest(const TArray<FString>& MaterialsToCompile, const FString& ShaderTypesToLoad, EShaderPlatform ShaderPlatform, ERHIFeatureLevel::Type FeatureLevel, EMaterialQualityLevel::Type QualityLevel, ODSCRecompileCommand RecompileCommandType);
+	void AddRequest(
+		const TArray<FString>& MaterialsToCompile,
+		const FString& ShaderTypesToLoad,
+		EShaderPlatform ShaderPlatform,
+		ERHIFeatureLevel::Type FeatureLevel,
+		EMaterialQualityLevel::Type QualityLevel,
+		ODSCRecompileCommand RecompileCommandType,
+		const FShaderCompilerFlags& ExtraCompilerFlags = FShaderCompilerFlags()
+	);
 
 	/**
 	 * Add a request to compile a pipeline (VS/PS) of shaders.  The results are submitted and processed in an async manner.

@@ -4519,3 +4519,38 @@ void FShaderPipelineCompileJob::AppendDiagnostics(FString& OutDiagnostics, int32
 		StageJobs[StageJobIndex]->AppendDiagnostics(OutDiagnostics, StageJobIndex, StageJobs.Num(), *NewIndentation);
 	}
 }
+
+static const TMap<FString, ECompilerFlags>& GetCompilerFlagsDictionary()
+{
+	static const TMap<FString, ECompilerFlags> CompilerFlagsDictionary =
+	{
+		#define SHADER_COMPILER_FLAGS_ENTRY(NAME) { TEXT(#NAME), NAME },
+		#include "ShaderCompilerFlags.inl"
+		#undef SHADER_COMPILER_FLAGS_ENTRY
+	};
+	return CompilerFlagsDictionary;
+}
+
+void LexFromString(ECompilerFlags& OutValue, const TCHAR* InString)
+{
+	if (const ECompilerFlags* Flag = GetCompilerFlagsDictionary().Find(InString))
+	{
+		OutValue = *Flag;
+	}
+	else
+	{
+		OutValue = CFLAG_Max;
+	}
+}
+
+const TCHAR* LexToString(ECompilerFlags InValue)
+{
+	if (const FString* String = GetCompilerFlagsDictionary().FindKey(InValue))
+	{
+		return **String;
+	}
+	else
+	{
+		return nullptr;
+	}
+}

@@ -1281,7 +1281,8 @@ public:
 	static RENDERCORE_API TLinkedList<FShaderType*>*& GetTypeList();
 
 	static RENDERCORE_API FShaderType* GetShaderTypeByName(const TCHAR* Name);
-	static RENDERCORE_API TArray<const FShaderType*> GetShaderTypesByFilename(const TCHAR* Filename);
+	static RENDERCORE_API TArray<const FShaderType*> GetShaderTypesByFilename(const TCHAR* Filename, bool bSearchAsRegexFilter = false);
+	static RENDERCORE_API TArray<const FShaderType*> GetShaderTypesByFilenameFilter(const TFunction<bool(const TCHAR*)>& InFilenameFilter);
 
 	/** @return The global shader name to type map */
 	static RENDERCORE_API TMap<FHashedName, FShaderType*>& GetNameToTypeMap();
@@ -1973,7 +1974,8 @@ public:
 	/** Initialize static members, this must be called before any shader types are created. */
 	static RENDERCORE_API void Initialize();
 
-	static RENDERCORE_API TArray<const FShaderPipelineType*> GetShaderPipelineTypesByFilename(const TCHAR* Filename);
+	static RENDERCORE_API TArray<const FShaderPipelineType*> GetShaderPipelineTypesByFilename(const TCHAR* Filename, bool bSearchAsRegexFilter = false);
+	static RENDERCORE_API TArray<const FShaderPipelineType*> GetShaderPipelineTypesByFilenameFilter(const TFunction<bool(const TCHAR*)>& InFilenameFilter);
 
 	/** Serializes a shader type reference by name. */
 	RENDERCORE_API friend FArchive& operator<<(FArchive& Ar, const FShaderPipelineType*& Ref);

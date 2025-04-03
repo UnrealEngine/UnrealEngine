@@ -227,12 +227,13 @@ static void CompileGlobalShaderMapForRemote(
 	const TArray<const FShaderPipelineType*>& OutdatedShaderPipelineTypes, 
 	const EShaderPlatform ShaderPlatform, 
 	const ITargetPlatform* TargetPlatform,
-	TArray<uint8>* OutArray)
+	TArray<uint8>* OutArray,
+	const FShaderCompilerFlags& InExtraCompilerFlags = {})
 {
 	UE_LOG(LogShaders, Display, TEXT("Recompiling global shaders."));
 
 	// Kick off global shader recompiles
-	BeginRecompileGlobalShaders(OutdatedShaderTypes, OutdatedShaderPipelineTypes, ShaderPlatform, TargetPlatform);
+	BeginRecompileGlobalShaders(OutdatedShaderTypes, OutdatedShaderPipelineTypes, ShaderPlatform, TargetPlatform, InExtraCompilerFlags);
 
 	// Block on global shaders
 	FinishRecompileGlobalShaders();
@@ -296,6 +297,7 @@ FArchive& operator<<(FArchive& Ar, FShaderRecompileData& RecompileData)
 
 	Ar << RecompileData.MaterialsToLoad;
 	Ar << RecompileData.ShaderTypesToLoad;
+	Ar << RecompileData.ExtraCompilerFlags;
 	Ar << iShaderPlatform;
 	Ar << iFeatureLevel;
 	Ar << iQualityLevel;
@@ -407,8 +409,9 @@ void RecompileShadersForRemote(
 				if (Args.CommandType == ODSCRecompileCommand::SingleShader &&
 					Args.ShaderTypesToLoad.Len() > 0)
 				{
-					TArray<const FShaderType*> ShaderTypes = FShaderType::GetShaderTypesByFilename(*Args.ShaderTypesToLoad);
-					TArray<const FShaderPipelineType*> ShaderPipelineTypes = FShaderPipelineType::GetShaderPipelineTypesByFilename(*Args.ShaderTypesToLoad);
+					constexpr bool bSearchAsRegexFilter = true;
+					TArray<const FShaderType*> ShaderTypes = FShaderType::GetShaderTypesByFilename(*Args.ShaderTypesToLoad, bSearchAsRegexFilter);
+					TArray<const FShaderPipelineType*> ShaderPipelineTypes = FShaderPipelineType::GetShaderPipelineTypesByFilename(*Args.ShaderTypesToLoad, bSearchAsRegexFilter);
 
 					for (const FShaderType* ShaderType : ShaderTypes)
 					{
@@ -417,7 +420,7 @@ void RecompileShadersForRemote(
 
 					UpdateReferencedUniformBufferNames(ShaderTypes, {}, ShaderPipelineTypes);
 
-					CompileGlobalShaderMapForRemote(ShaderTypes, ShaderPipelineTypes, ShaderPlatform, TargetPlatform, Args.GlobalShaderMap);
+					CompileGlobalShaderMapForRemote(ShaderTypes, ShaderPipelineTypes, ShaderPlatform, TargetPlatform, Args.GlobalShaderMap, Args.ExtraCompilerFlags);
 				}
 				else if (Args.CommandType == ODSCRecompileCommand::Global ||
 						 Args.CommandType == ODSCRecompileCommand::Changed)
@@ -438,7 +441,7 @@ void RecompileShadersForRemote(
 
 					UpdateReferencedUniformBufferNames(OutdatedShaderTypes, OutdatedFactoryTypes, OutdatedShaderPipelineTypes);
 
-					CompileGlobalShaderMapForRemote(OutdatedShaderTypes, OutdatedShaderPipelineTypes, ShaderPlatform, TargetPlatform, Args.GlobalShaderMap);
+					CompileGlobalShaderMapForRemote(OutdatedShaderTypes, OutdatedShaderPipelineTypes, ShaderPlatform, TargetPlatform, Args.GlobalShaderMap, Args.ExtraCompilerFlags);
 				}
 
 				// we only want to actually compile mesh shaders if a client directly requested it

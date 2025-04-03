@@ -69,13 +69,21 @@ FODSCMessageHandler::FODSCMessageHandler(EShaderPlatform InShaderPlatform, ERHIF
 {
 }
 
-FODSCMessageHandler::FODSCMessageHandler(const TArray<FString>& InMaterials, const FString& ShaderTypesToLoad, EShaderPlatform InShaderPlatform, ERHIFeatureLevel::Type InFeatureLevel, EMaterialQualityLevel::Type InQualityLevel, ODSCRecompileCommand InRecompileCommandType) :
-	MaterialsToLoad(std::move(InMaterials)),
+FODSCMessageHandler::FODSCMessageHandler(
+	const TArray<FString>& InMaterials,
+	const FString& ShaderTypesToLoad,
+	EShaderPlatform InShaderPlatform,
+	ERHIFeatureLevel::Type InFeatureLevel,
+	EMaterialQualityLevel::Type InQualityLevel,
+	ODSCRecompileCommand InRecompileCommandType,
+	const FShaderCompilerFlags& InExtraCompilerFlags)
+:	MaterialsToLoad(std::move(InMaterials)),
 	ShaderTypesToLoad(ShaderTypesToLoad),
 	ShaderPlatform(InShaderPlatform),
 	FeatureLevel(InFeatureLevel),
 	QualityLevel(InQualityLevel),
-	RecompileCommandType(InRecompileCommandType)
+	RecompileCommandType(InRecompileCommandType),
+	ExtraCompilerFlags(InExtraCompilerFlags)
 {
 }
 
@@ -90,6 +98,7 @@ void FODSCMessageHandler::FillPayload(FArchive& Payload)
 
 	Payload << MaterialsToLoad;
 	Payload << ShaderTypesToLoad;
+	Payload << ExtraCompilerFlags;
 	Payload << ConvertedShaderPlatform;
 	Payload << ConvertedFeatureLevel;
 	Payload << ConvertedQualityLevel;
@@ -350,9 +359,16 @@ void FODSCThread::RetrieveMissedMaterials(TArray<FString>& OutMaterialPaths) con
 	}
 }
 
-void FODSCThread::AddRequest(const TArray<FString>& MaterialsToCompile, const FString& ShaderTypesToLoad, EShaderPlatform ShaderPlatform, ERHIFeatureLevel::Type FeatureLevel, EMaterialQualityLevel::Type QualityLevel, ODSCRecompileCommand RecompileCommandType)
+void FODSCThread::AddRequest(
+	const TArray<FString>& MaterialsToCompile,
+	const FString& ShaderTypesToLoad,
+	EShaderPlatform ShaderPlatform,
+	ERHIFeatureLevel::Type FeatureLevel,
+	EMaterialQualityLevel::Type QualityLevel,
+	ODSCRecompileCommand RecompileCommandType,
+	const FShaderCompilerFlags& ExtraCompilerFlags)
 {
-	PendingMaterialThreadedRequests.Enqueue(new FODSCMessageHandler(MaterialsToCompile, ShaderTypesToLoad, ShaderPlatform, FeatureLevel, QualityLevel, RecompileCommandType));
+	PendingMaterialThreadedRequests.Enqueue(new FODSCMessageHandler(MaterialsToCompile, ShaderTypesToLoad, ShaderPlatform, FeatureLevel, QualityLevel, RecompileCommandType, ExtraCompilerFlags));
 }
 
 void FODSCThread::AddShaderPipelineRequest(

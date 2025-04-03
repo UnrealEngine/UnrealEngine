@@ -12,6 +12,7 @@
 #include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "Interfaces/IShaderFormat.h"
+#include "Internationalization/Regex.h"
 #include "Serialization/ShaderKeyGenerator.h"
 #include "ShaderCodeLibrary.h"
 #include "ShaderCore.h"
@@ -356,13 +357,36 @@ FShaderType* FShaderType::GetShaderTypeByName(const TCHAR* Name)
 	return nullptr;
 }
 
-TArray<const FShaderType*> FShaderType::GetShaderTypesByFilename(const TCHAR* Filename)
+TArray<const FShaderType*> FShaderType::GetShaderTypesByFilename(const TCHAR* InFilename, bool bSearchAsRegexFilter)
+{
+	if (bSearchAsRegexFilter)
+	{
+		const FRegexPattern RegexSearch(FString(InFilename).Replace(TEXT("*"), TEXT("(.)*")), ERegexPatternFlags::CaseInsensitive);
+		return FShaderType::GetShaderTypesByFilenameFilter(
+			[&RegexSearch](const TCHAR* ShaderTypeFilename) -> bool
+			{
+				return FRegexMatcher(RegexSearch, ShaderTypeFilename).FindNext();
+			}
+		);
+	}
+	else
+	{
+		return FShaderType::GetShaderTypesByFilenameFilter(
+			[InFilename](const TCHAR* ShaderTypeFilename) -> bool
+			{
+				return FPlatformString::Strcmp(InFilename, ShaderTypeFilename) == 0;
+			}
+		);
+	}
+}
+
+TArray<const FShaderType*> FShaderType::GetShaderTypesByFilenameFilter(const TFunction<bool(const TCHAR*)>& InFilenameFilter)
 {
 	TArray<const FShaderType*> OutShaders;
-	for(TLinkedList<FShaderType*>::TIterator It(GetTypeList()); It; It.Next())
+	for (TLinkedList<FShaderType*>::TIterator It(GetTypeList()); It; It.Next())
 	{
 		const FShaderType* Type = *It;
-		if (FPlatformString::Strcmp(Filename, Type->GetShaderFilename()) == 0)
+		if (InFilenameFilter(Type->GetShaderFilename()))
 		{
 			OutShaders.Add(Type);
 		}
@@ -1093,7 +1117,30 @@ const TArray<FShaderPipelineType*>& FShaderPipelineType::GetSortedTypes(FShaderT
 	return GetSortedShaderPipelineTypes(Type);
 }
 
-TArray<const FShaderPipelineType*> FShaderPipelineType::GetShaderPipelineTypesByFilename(const TCHAR* Filename)
+TArray<const FShaderPipelineType*> FShaderPipelineType::GetShaderPipelineTypesByFilename(const TCHAR* InFilename, bool bSearchAsRegexFilter)
+{
+	if (bSearchAsRegexFilter)
+	{
+		const FRegexPattern RegexSearch(FString(InFilename).Replace(TEXT("*"), TEXT("(.)*")), ERegexPatternFlags::CaseInsensitive);
+		return FShaderPipelineType::GetShaderPipelineTypesByFilenameFilter(
+			[&RegexSearch](const TCHAR* ShaderTypeFilename) -> bool
+			{
+				return FRegexMatcher(RegexSearch, ShaderTypeFilename).FindNext();
+			}
+		);
+	}
+	else
+	{
+		return FShaderPipelineType::GetShaderPipelineTypesByFilenameFilter(
+			[InFilename](const TCHAR* ShaderTypeFilename) -> bool
+			{
+				return FPlatformString::Strcmp(InFilename, ShaderTypeFilename) == 0;
+			}
+		);
+	}
+}
+
+TArray<const FShaderPipelineType*> FShaderPipelineType::GetShaderPipelineTypesByFilenameFilter(const TFunction<bool(const TCHAR*)>& InFilenameFilter)
 {
 	TArray<const FShaderPipelineType*> PipelineTypes;
 	for (TLinkedList<FShaderPipelineType*>::TIterator It(FShaderPipelineType::GetTypeList()); It; It.Next())
@@ -1101,7 +1148,7 @@ TArray<const FShaderPipelineType*> FShaderPipelineType::GetShaderPipelineTypesBy
 		auto* PipelineType = *It;
 		for (auto* ShaderType : PipelineType->Stages)
 		{
-			if (FPlatformString::Strcmp(Filename, ShaderType->GetShaderFilename()) == 0)
+			if (InFilenameFilter(ShaderType->GetShaderFilename()))
 			{
 				PipelineTypes.AddUnique(PipelineType);
 				break;
