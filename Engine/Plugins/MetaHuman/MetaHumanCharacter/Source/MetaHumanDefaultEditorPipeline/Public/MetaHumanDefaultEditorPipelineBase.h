@@ -266,9 +266,13 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Materials")
 	bool bBakeMaterials;
 
-	// Configure the material baking options for this pipeline
-	UPROPERTY(EditAnywhere, Category = "Materials", meta = (EditCondition = "bBakeMaterials", EditConditionHides))
+	// Configure the material face baking options for this pipeline
+	UPROPERTY(EditAnywhere, Category = "Materials", DisplayName = "Face Material Baking Settings", meta = (EditCondition = "bBakeMaterials", EditConditionHides))
 	TObjectPtr<UMetaHumanMaterialBakingSettings> MaterialBakingSettings;
+
+	// Configure the material body baking options for this pipeline
+	UPROPERTY(EditAnywhere, Category = "Materials", meta = (EditCondition = "bBakeMaterials", EditConditionHides))
+	TObjectPtr<UMetaHumanMaterialBakingSettings> BodyMaterialBakingSettings;
 
 	// Configure the maximum resolution for each of the generated textures when building the character
 	UPROPERTY(EditAnywhere, Category = "Textures")
@@ -290,8 +294,10 @@ private:
 	bool TryUnpackObject(UObject* Object, UObject* UnpackingAsset, FString& OutAssetPath, TSet<FString>& OutUnpackedAssetPaths) const;
 	bool TryMoveObjectToAssetPackage(UObject* Object, FStringView NewAssetPath) const;
 
-	bool TryBakeFaceMaterials(
+	bool TryBakeMaterials(
 		const FString& BaseOutputFolder,
+		TNotNull<const UMetaHumanMaterialBakingSettings*> InMaterialBakingSettings,
+		TArray<FSkeletalMaterial>& InOutSkelMeshMaterials,
 		TNotNull<UObject*> GeneratedAssetOuter,
 		FMetaHumanCharacterGeneratedAssets& InOutGeneratedAssets) const;
 
@@ -327,4 +333,7 @@ private:
 	 * Remove LODs if specified by the pipeline
 	 */
 	void RemoveLODsIfNeeded(FMetaHumanCharacterGeneratedAssets& InGeneratedAssets) const;
+
+	void ProcessGroomAndClothSlots(TNotNull<UMetaHumanCollection*> CharacterCollection, TSharedRef<struct FMetaHumanCharacterPaletteBuiltData> BuiltData) const;
+	bool ProcessBakedMaterials(const FString& TextureOutputFolder, FMetaHumanCharacterGeneratedAssets& GeneratedAssets, TNotNull<UMetaHumanCollection*> CharacterCollection) const;
 };

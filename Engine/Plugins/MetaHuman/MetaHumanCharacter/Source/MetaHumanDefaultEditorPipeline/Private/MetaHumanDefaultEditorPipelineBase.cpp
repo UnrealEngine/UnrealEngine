@@ -221,49 +221,16 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(
 					// TODO: Is this needed for the other generated assets as well?
 					GeneratedAssets.FaceMesh->SetFlags(RF_Public);
 					GeneratedAssets.BodyMesh->SetFlags(RF_Public);
-
-					if (bBakeMaterials && IsValid(MaterialBakingSettings))
+					
+					if (bBakeMaterials)
 					{
-						// Output to the unpack folder of defined by palette
 						const FString TextureOutputFolder = FPackageName::GetLongPackagePath(CharacterPalette->GetUnpackFolder() / TEXT("Textures"));
-						if (!TryBakeFaceMaterials(TextureOutputFolder, CharacterPalette, GeneratedAssets))
+
+						if (!ProcessBakedMaterials(TextureOutputFolder, GeneratedAssets, CharacterPalette))
 						{
 							OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed);
 							return;
 						}
-
-						// When baking materials is enabled, Basecolor and Normal synthesized textures are not used, so remove them from the list of exported assets
-						constexpr TStaticArray<EFaceTextureType, 3> TexturesToRemove =
-						{
-							EFaceTextureType::Basecolor,
-							EFaceTextureType::Normal,
-							EFaceTextureType::Cavity,
-						};
-
-						for (EFaceTextureType TextureType : TexturesToRemove)
-						{
-							UTexture2D* TextureToRemove = GeneratedAssets.SynthesizedFaceTextures[TextureType];
-							GeneratedAssets.RemoveAssetMetadata(TextureToRemove);
-							GeneratedAssets.SynthesizedFaceTextures.Remove(TextureType);
-							TextureToRemove->MarkAsGarbage();
-						}
-
-						// Apply the animated maps to the baked materials
-						const FMetaHumanCharacterFaceMaterialSet BakedFaceMaterialSet = FMetaHumanCharacterSkinMaterials::GetHeadMaterialsFromMesh(GeneratedAssets.FaceMesh);
-
-						BakedFaceMaterialSet.ForEachSkinMaterial<UMaterialInstanceConstant>(
-							[&GeneratedAssets](EMetaHumanCharacterSkinMaterialSlot, UMaterialInstanceConstant* BakedSkinMaterial)
-							{
-								for (EFaceTextureType AnimatedMapType : UE::MetaHuman::Private::GetAnimatedMapTypes())
-								{
-									if (const TObjectPtr<UTexture2D>* FoundAnimatedMap = GeneratedAssets.SynthesizedFaceTextures.Find(AnimatedMapType))
-									{
-										const FName FaceTextureParameterName = FMetaHumanCharacterSkinMaterials::GetFaceTextureParameterName(AnimatedMapType);
-										BakedSkinMaterial->SetTextureParameterValueEditorOnly(FaceTextureParameterName, *FoundAnimatedMap);
-									}
-								}
-							}
-						);
 					}
 
 					RemoveLODsIfNeeded(GeneratedAssets);
@@ -307,113 +274,179 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(
 		}
 
 		// Groom slots are processed in a second pass, so that bindings can be generated for each Character
-		for (const FMetaHumanCharacterPaletteItem& Item : CharacterPalette->GetItems())
-		{
-			if (Item.SlotName == NAME_None)
-			{
-				continue;
-			}
-			
-			UObject* PrincipalAsset = Item.LoadPrincipalAssetSynchronous();
-
-			const TOptional<FName> RealSlotName = GetRuntimePipeline()->GetSpecification()->ResolveRealSlotName(Item.SlotName);
-			if (!ensure(RealSlotName.IsSet()))
-			{
-				// Since the spec was validated above, this shouldn't happen.
-				//
-				// Handle gracefully anyway by skipping this item.
-				continue;
-			}
-
-			if (UGroomBindingAsset* GroomBinding = Cast<UGroomBindingAsset>(PrincipalAsset))
-			{
-				FMetaHumanPartSlotBuildOutput& GroomSlotOutput = BuiltData->SlotBuildOutput.FindOrAdd(RealSlotName.GetValue());
-				FInstancedStruct PartOutput;
-
-				FMetaHumanGroomPartOutput& GroomOutputStruct = PartOutput.InitializeAs<FMetaHumanGroomPartOutput>();
-
-				const FMetaHumanPartSlotBuildOutput* CharacterSlotOutput = BuiltData->SlotBuildOutput.Find(UE::MetaHuman::CharacterPipelineSlots::Character);
-				if (CharacterSlotOutput)
-				{
-					for (const TPair<FMetaHumanPaletteItemKey, FInstancedStruct>& CharacterItem : CharacterSlotOutput->Items)
-					{
-						const FMetaHumanCharacterPartOutput& CharacterOutputStruct = CharacterItem.Value.Get<FMetaHumanCharacterPartOutput>();
-
-						if (CharacterOutputStruct.GeneratedAssets.FaceMesh)
-						{
-							UGroomBindingAsset* CharacterBinding = DuplicateObject<UGroomBindingAsset>(GroomBinding, CharacterPalette);
-							CharacterBinding->SetTargetSkeletalMesh(CharacterOutputStruct.GeneratedAssets.FaceMesh);
-							
-							// Kick off the async binding build.
-							//
-							// Currently there's no reason to wait until this completes, as the 
-							// binding asset can still be set on a Groom Component while it's 
-							// building. The groom just won't appear on any actors using it until
-							// the build is finished.
-							CharacterBinding->Build();
-
-							GroomOutputStruct.CharacterGroomBindings.Add(CharacterItem.Key, CharacterBinding);
-						}
-					}
-				}
-
-				GroomSlotOutput.Items.Add(Item.GetItemKey(), MoveTemp(PartOutput));
-			}
-			else if (UChaosClothAssetBase* ClothAsset = Cast<UChaosClothAssetBase>(PrincipalAsset))
-			{
-				FMetaHumanPartSlotBuildOutput& ClothSlotOutput = BuiltData->SlotBuildOutput.FindOrAdd(RealSlotName.GetValue());
-				
-				FInstancedStruct PartOutput;
-				FMetaHumanClothPartOutput& ClothOutputStruct = PartOutput.InitializeAs<FMetaHumanClothPartOutput>();
-
-				const FMetaHumanPartSlotBuildOutput* CharacterSlotOutput = BuiltData->SlotBuildOutput.Find(UE::MetaHuman::CharacterPipelineSlots::Character);
-				if (CharacterSlotOutput)
-				{
-					// Generate a fitted version of this cloth for each Character
-					for (const TPair<FMetaHumanPaletteItemKey, FInstancedStruct>& CharacterItem : CharacterSlotOutput->Items)
-					{
-						const FMetaHumanCharacterPartOutput& CharacterOutputStruct = CharacterItem.Value.Get<FMetaHumanCharacterPartOutput>();
-
-						// Try to fit this cloth to the Character's body
-						UChaosClothAssetBase* ClothForCharacter = nullptr;
-						if (CharacterOutputStruct.GeneratedAssets.BodyMesh)
-						{
-							const FInstancedPropertyBag& SourceVariables = ClothAsset->GetDataflowInstance().GetVariables();
-							
-							static const FName TargetBodyPropertyName("TargetBody");
-							const FPropertyBagPropertyDesc* TargetBodyProperty = SourceVariables.FindPropertyDescByName(TargetBodyPropertyName);
-							if (TargetBodyProperty)
-							{
-								UChaosClothAssetBase* FittedCloth = DuplicateObject<UChaosClothAssetBase>(ClothAsset, CharacterPalette);
-
-								FInstancedPropertyBag& FittedClothVariables = FittedCloth->GetDataflowInstance().GetVariableOverrides().GetVariables();
-								FittedClothVariables.SetValueObject(TargetBodyPropertyName, CharacterOutputStruct.GeneratedAssets.BodyMesh);
-							
-								FittedCloth->GetDataflowInstance().UpdateOwnerAsset();
-
-								ClothForCharacter = FittedCloth;
-							}
-						}
-						
-						if (!ClothForCharacter)
-						{
-							// Failed to fit the cloth, so pass through the original cloth -- it may not need fitting
-							ClothForCharacter = ClothAsset;
-						}
-
-						ClothOutputStruct.CharacterFittedCloth.Add(CharacterItem.Key, ClothForCharacter);
-					}
-				}
-
-				ClothSlotOutput.Items.Add(Item.GetItemKey(), MoveTemp(PartOutput));
-			}
-		}
+		ProcessGroomAndClothSlots(CharacterPalette, BuiltData);
 	}
 
 	CharacterPalette->SetPlatformBuiltData(TargetPlatform, BuiltData);
 
 	OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Succeeded);
 	CharacterPalette->OnPaletteBuilt.Broadcast();
+}
+
+bool UMetaHumanDefaultEditorPipelineBase::ProcessBakedMaterials(const FString& TextureOutputFolder, FMetaHumanCharacterGeneratedAssets& GeneratedAssets, TNotNull<UMetaHumanCollection*> CharacterCollection)  const
+{
+	// Bake face textures if needed
+	if (IsValid(MaterialBakingSettings))
+	{
+		// Output to the unpack folder of defined by palette
+		TArray<FSkeletalMaterial> FaceMeshMaterials = GeneratedAssets.FaceMesh->GetMaterials();
+		if (!TryBakeMaterials(TextureOutputFolder, MaterialBakingSettings, FaceMeshMaterials, CharacterCollection, GeneratedAssets))
+		{
+			return false;
+		}
+		GeneratedAssets.FaceMesh->SetMaterials(FaceMeshMaterials);
+
+		// When baking materials is enabled, Basecolor and Normal synthesized textures are not used, so remove them from the list of exported assets
+		constexpr TStaticArray<EFaceTextureType, 3> TexturesToRemove =
+		{
+			EFaceTextureType::Basecolor,
+			EFaceTextureType::Normal,
+			EFaceTextureType::Cavity,
+		};
+
+		for (EFaceTextureType TextureType : TexturesToRemove)
+		{
+			UTexture2D* TextureToRemove = GeneratedAssets.SynthesizedFaceTextures[TextureType];
+			GeneratedAssets.RemoveAssetMetadata(TextureToRemove);
+			GeneratedAssets.SynthesizedFaceTextures.Remove(TextureType);
+			TextureToRemove->MarkAsGarbage();
+		}
+
+		// Apply the animated maps to the baked materials
+		const FMetaHumanCharacterFaceMaterialSet BakedFaceMaterialSet = FMetaHumanCharacterSkinMaterials::GetHeadMaterialsFromMesh(GeneratedAssets.FaceMesh);
+
+		BakedFaceMaterialSet.ForEachSkinMaterial<UMaterialInstanceConstant>(
+			[&GeneratedAssets](EMetaHumanCharacterSkinMaterialSlot, UMaterialInstanceConstant* BakedSkinMaterial)
+			{
+				for (EFaceTextureType AnimatedMapType : UE::MetaHuman::Private::GetAnimatedMapTypes())
+				{
+					if (const TObjectPtr<UTexture2D>* FoundAnimatedMap = GeneratedAssets.SynthesizedFaceTextures.Find(AnimatedMapType))
+					{
+						const FName FaceTextureParameterName = FMetaHumanCharacterSkinMaterials::GetFaceTextureParameterName(AnimatedMapType);
+						BakedSkinMaterial->SetTextureParameterValueEditorOnly(FaceTextureParameterName, *FoundAnimatedMap);
+					}
+				}
+			}
+		);
+	}
+
+	// Bake body textures if needed
+	if (IsValid(BodyMaterialBakingSettings))
+	{
+		TArray<FSkeletalMaterial> BodyMeshMaterials = GeneratedAssets.BodyMesh->GetMaterials();
+		if (!TryBakeMaterials(TextureOutputFolder, BodyMaterialBakingSettings, BodyMeshMaterials, CharacterCollection, GeneratedAssets))
+		{
+			return false;
+		}
+		GeneratedAssets.BodyMesh->SetMaterials(BodyMeshMaterials);
+	}
+
+	return true;
+}
+
+void UMetaHumanDefaultEditorPipelineBase::ProcessGroomAndClothSlots(TNotNull<UMetaHumanCollection*> CharacterCollection, TSharedRef<FMetaHumanCharacterPaletteBuiltData> BuiltData) const
+{
+	for (const FMetaHumanCharacterPaletteItem& Item : CharacterCollection->GetItems())
+	{
+		if (Item.SlotName == NAME_None)
+		{
+			continue;
+		}
+
+		UObject* PrincipalAsset = Item.LoadPrincipalAssetSynchronous();
+
+		const TOptional<FName> RealSlotName = GetRuntimePipeline()->GetSpecification()->ResolveRealSlotName(Item.SlotName);
+		if (!ensure(RealSlotName.IsSet()))
+		{
+			// Since the spec was validated above, this shouldn't happen.
+			//
+			// Handle gracefully anyway by skipping this item.
+			continue;
+		}
+
+		if (UGroomBindingAsset* GroomBinding = Cast<UGroomBindingAsset>(PrincipalAsset))
+		{
+			FMetaHumanPartSlotBuildOutput& GroomSlotOutput = BuiltData->SlotBuildOutput.FindOrAdd(RealSlotName.GetValue());
+			FInstancedStruct PartOutput;
+
+			FMetaHumanGroomPartOutput& GroomOutputStruct = PartOutput.InitializeAs<FMetaHumanGroomPartOutput>();
+
+			const FMetaHumanPartSlotBuildOutput* CharacterSlotOutput = BuiltData->SlotBuildOutput.Find(UE::MetaHuman::CharacterPipelineSlots::Character);
+			if (CharacterSlotOutput)
+			{
+				for (const TPair<FMetaHumanPaletteItemKey, FInstancedStruct>& CharacterItem : CharacterSlotOutput->Items)
+				{
+					const FMetaHumanCharacterPartOutput& CharacterOutputStruct = CharacterItem.Value.Get<FMetaHumanCharacterPartOutput>();
+
+					if (CharacterOutputStruct.GeneratedAssets.FaceMesh)
+					{
+						UGroomBindingAsset* CharacterBinding = DuplicateObject<UGroomBindingAsset>(GroomBinding, CharacterCollection);
+						CharacterBinding->SetTargetSkeletalMesh(CharacterOutputStruct.GeneratedAssets.FaceMesh);
+
+						// Kick off the async binding build.
+						//
+						// Currently there's no reason to wait until this completes, as the 
+						// binding asset can still be set on a Groom Component while it's 
+						// building. The groom just won't appear on any actors using it until
+						// the build is finished.
+						CharacterBinding->Build();
+
+						GroomOutputStruct.CharacterGroomBindings.Add(CharacterItem.Key, CharacterBinding);
+					}
+				}
+			}
+
+			GroomSlotOutput.Items.Add(Item.GetItemKey(), MoveTemp(PartOutput));
+		}
+		else if (UChaosClothAssetBase* ClothAsset = Cast<UChaosClothAssetBase>(PrincipalAsset))
+		{
+			FMetaHumanPartSlotBuildOutput& ClothSlotOutput = BuiltData->SlotBuildOutput.FindOrAdd(RealSlotName.GetValue());
+
+			FInstancedStruct PartOutput;
+			FMetaHumanClothPartOutput& ClothOutputStruct = PartOutput.InitializeAs<FMetaHumanClothPartOutput>();
+
+			const FMetaHumanPartSlotBuildOutput* CharacterSlotOutput = BuiltData->SlotBuildOutput.Find(UE::MetaHuman::CharacterPipelineSlots::Character);
+			if (CharacterSlotOutput)
+			{
+				// Generate a fitted version of this cloth for each Character
+				for (const TPair<FMetaHumanPaletteItemKey, FInstancedStruct>& CharacterItem : CharacterSlotOutput->Items)
+				{
+					const FMetaHumanCharacterPartOutput& CharacterOutputStruct = CharacterItem.Value.Get<FMetaHumanCharacterPartOutput>();
+
+					// Try to fit this cloth to the Character's body
+					UChaosClothAssetBase* ClothForCharacter = nullptr;
+					if (CharacterOutputStruct.GeneratedAssets.BodyMesh)
+					{
+						const FInstancedPropertyBag& SourceVariables = ClothAsset->GetDataflowInstance().GetVariables();
+
+						static const FName TargetBodyPropertyName("TargetBody");
+						const FPropertyBagPropertyDesc* TargetBodyProperty = SourceVariables.FindPropertyDescByName(TargetBodyPropertyName);
+						if (TargetBodyProperty)
+						{
+							UChaosClothAssetBase* FittedCloth = DuplicateObject<UChaosClothAssetBase>(ClothAsset, CharacterCollection);
+
+							FInstancedPropertyBag& FittedClothVariables = FittedCloth->GetDataflowInstance().GetVariableOverrides().GetVariables();
+							FittedClothVariables.SetValueObject(TargetBodyPropertyName, CharacterOutputStruct.GeneratedAssets.BodyMesh);
+
+							FittedCloth->GetDataflowInstance().UpdateOwnerAsset();
+
+							ClothForCharacter = FittedCloth;
+						}
+					}
+
+					if (!ClothForCharacter)
+					{
+						// Failed to fit the cloth, so pass through the original cloth -- it may not need fitting
+						ClothForCharacter = ClothAsset;
+					}
+
+					ClothOutputStruct.CharacterFittedCloth.Add(CharacterItem.Key, ClothForCharacter);
+				}
+			}
+
+			ClothSlotOutput.Items.Add(Item.GetItemKey(), MoveTemp(PartOutput));
+		}
+	}
 }
 
 void UMetaHumanDefaultEditorPipelineBase::UnpackCharacterPaletteAssets(
@@ -688,12 +721,14 @@ TSubclassOf<AActor> UMetaHumanDefaultEditorPipelineBase::GetEditorActorClass() c
 	return EditorActorClass;
 }
 
-bool UMetaHumanDefaultEditorPipelineBase::TryBakeFaceMaterials(
+bool UMetaHumanDefaultEditorPipelineBase::TryBakeMaterials(
 	const FString& BaseOutputFolder,
+	TNotNull<const UMetaHumanMaterialBakingSettings*> InMaterialBakingSettings,
+	TArray<FSkeletalMaterial>& InOutSkelMeshMaterials,
 	TNotNull<UObject*> GeneratedAssetOuter,
 	FMetaHumanCharacterGeneratedAssets& InOutGeneratedAssets) const
 {
-	check(MaterialBakingSettings);
+	//check(MaterialBakingSettings);
 
 	FScopedSlowTask BakeTask{ 4, LOCTEXT("BakingFaceMaterialsTaskLabel", "Baking Face Materials") };
 	BakeTask.MakeDialog();
@@ -705,14 +740,12 @@ bool UMetaHumanDefaultEditorPipelineBase::TryBakeFaceMaterials(
 	};
 
 	TMap<FName, FGeneratedMaterialInstance> NewMaterialInstances;
-	NewMaterialInstances.Reserve(MaterialBakingSettings->BakedMaterials.Num());
+	NewMaterialInstances.Reserve(InMaterialBakingSettings->BakedMaterials.Num());
 
 	BakeTask.EnterProgressFrame(1.0f, LOCTEXT("CreatingMaterialInstances", "Creating Material Instances"));
 
-	TArray<FSkeletalMaterial> FaceMeshMaterials = InOutGeneratedAssets.FaceMesh->GetMaterials();
-
 	// Create a new Material Instance for each of the specified materials
-	for (const FMetaHumanBakedMaterialProperties& BakedMaterial : MaterialBakingSettings->BakedMaterials)
+	for (const FMetaHumanBakedMaterialProperties& BakedMaterial : InMaterialBakingSettings->BakedMaterials)
 	{
 		const FName NewMaterialName = MakeUniqueObjectName(GeneratedAssetOuter, BakedMaterial.Material->GetClass(), BakedMaterial.Material->GetFName());
 
@@ -724,7 +757,7 @@ bool UMetaHumanDefaultEditorPipelineBase::TryBakeFaceMaterials(
 		NewEntry.AdditionalMaterialSlotNames = BakedMaterial.AdditionalMaterialSlotNames;
 
 		// Remove metadata for the material we are replacing so it doesn't get unpacked
-		if (const FSkeletalMaterial* FoundMaterial = Algo::FindBy(FaceMeshMaterials, BakedMaterial.PrimaryMaterialSlotName, &FSkeletalMaterial::MaterialSlotName))
+		if (const FSkeletalMaterial* FoundMaterial = Algo::FindBy(InOutSkelMeshMaterials, BakedMaterial.PrimaryMaterialSlotName, &FSkeletalMaterial::MaterialSlotName))
 		{
 			InOutGeneratedAssets.RemoveAssetMetadata(FoundMaterial->MaterialInterface);
 		}
@@ -746,7 +779,7 @@ bool UMetaHumanDefaultEditorPipelineBase::TryBakeFaceMaterials(
 
 	BakeTask.EnterProgressFrame(1.0f, LOCTEXT("RunningTextureGraphs", "Running Texture Graphs"));
 
-	for (const FMetaHumanTextureGraphOutputProperties& Graph : MaterialBakingSettings->TextureGraphs)
+	for (const FMetaHumanTextureGraphOutputProperties& Graph : InMaterialBakingSettings->TextureGraphs)
 	{
 		if (!Graph.TextureGraphInstance)
 		{
@@ -755,7 +788,7 @@ bool UMetaHumanDefaultEditorPipelineBase::TryBakeFaceMaterials(
 
 		UTextureGraphInstance* TextureGraphInstance = DuplicateObject<UTextureGraphInstance>(Graph.TextureGraphInstance, GeneratedAssetOuter);
 		// If the user wants to keep the TGIs, generate metadata so that they get unpacked
-		if (MaterialBakingSettings->bGenerateTextureGraphInstanceAssets)
+		if (InMaterialBakingSettings->bGenerateTextureGraphInstanceAssets)
 		{
 			FMetaHumanGeneratedAssetMetadata& Metadata = InOutGeneratedAssets.Metadata.AddDefaulted_GetRef();
 			Metadata.Object = TextureGraphInstance;
@@ -788,7 +821,7 @@ bool UMetaHumanDefaultEditorPipelineBase::TryBakeFaceMaterials(
 				return false;
 			}
 
-			const FSkeletalMaterial* MaterialSlot = Algo::FindBy(FaceMeshMaterials, InputMaterial.SourceMaterialSlotName, &FSkeletalMaterial::MaterialSlotName);
+			const FSkeletalMaterial* MaterialSlot = Algo::FindBy(InOutSkelMeshMaterials, InputMaterial.SourceMaterialSlotName, &FSkeletalMaterial::MaterialSlotName);
 			if (!MaterialSlot
 				|| !MaterialSlot->MaterialInterface)
 			{
@@ -804,7 +837,7 @@ bool UMetaHumanDefaultEditorPipelineBase::TryBakeFaceMaterials(
 			UMaterialInterface* SourceMaterial = MaterialSlot->MaterialInterface;
 			if (SourceMaterial->GetOuter() == GeneratedAssetOuter)
 			{
-				if (!MaterialBakingSettings->bGenerateTextureGraphInstanceAssets)
+				if (!InMaterialBakingSettings->bGenerateTextureGraphInstanceAssets)
 				{
 					// The user doesn't want to keep the source materials, so remove them from the list of assets to unpack
 					InOutGeneratedAssets.RemoveAssetMetadata(SourceMaterial);
@@ -924,7 +957,7 @@ bool UMetaHumanDefaultEditorPipelineBase::TryBakeFaceMaterials(
 	{
 		// Primary slot
 		{
-			FSkeletalMaterial* MaterialSlot = Algo::FindBy(FaceMeshMaterials, NewMaterialInstance.Key, &FSkeletalMaterial::MaterialSlotName);
+			FSkeletalMaterial* MaterialSlot = Algo::FindBy(InOutSkelMeshMaterials, NewMaterialInstance.Key, &FSkeletalMaterial::MaterialSlotName);
 			if (MaterialSlot)
 			{
 				MaterialSlot->MaterialInterface = NewMaterialInstance.Value.MaterialInstance;
@@ -944,7 +977,7 @@ bool UMetaHumanDefaultEditorPipelineBase::TryBakeFaceMaterials(
 		// Additional slots
 		for (const FName AdditionalMaterialSlotName : NewMaterialInstance.Value.AdditionalMaterialSlotNames)
 		{
-			FSkeletalMaterial* MaterialSlot = Algo::FindBy(FaceMeshMaterials, AdditionalMaterialSlotName, &FSkeletalMaterial::MaterialSlotName);
+			FSkeletalMaterial* MaterialSlot = Algo::FindBy(InOutSkelMeshMaterials, AdditionalMaterialSlotName, &FSkeletalMaterial::MaterialSlotName);
 			if (MaterialSlot)
 			{
 				MaterialSlot->MaterialInterface = NewMaterialInstance.Value.MaterialInstance;
@@ -962,7 +995,6 @@ bool UMetaHumanDefaultEditorPipelineBase::TryBakeFaceMaterials(
 		}
 	}
 
-	InOutGeneratedAssets.FaceMesh->SetMaterials(FaceMeshMaterials);
 	return true;
 }
 
