@@ -2921,37 +2921,7 @@ public:
 		}
 	}
 
-	void SetControlPreferredEulerAngles(FRigControlElement* InControlElement, const FTransform& InTransform, bool bIsInitial = false)
-	{
-		if (InControlElement)
-		{
-			FEulerTransform EulerTransform(InTransform);
-			switch(InControlElement->Settings.ControlType)
-			{
-				case ERigControlType::Transform:
-				case ERigControlType::Rotator:
-					{
-						FVector EulerAngle(EulerTransform.Rotation.Roll, EulerTransform.Rotation.Pitch, EulerTransform.Rotation.Yaw);
-						SetControlSpecifiedEulerAngle(InControlElement, EulerAngle, bIsInitial);
-						break;
-					}
-				case ERigControlType::TransformNoScale:
-					{
-						const FTransformNoScale NoScale = EulerTransform.ToFTransform();
-						FVector EulerAngle(EulerTransform.Rotation.Roll, EulerTransform.Rotation.Pitch, EulerTransform.Rotation.Yaw);
-						SetControlSpecifiedEulerAngle(InControlElement, EulerAngle, bIsInitial);
-						break;
-					}
-				case ERigControlType::EulerTransform:
-					{
-						FVector EulerAngle(EulerTransform.Rotation.Roll, EulerTransform.Rotation.Pitch, EulerTransform.Rotation.Yaw);
-						FQuat Quat = GetControlQuaternion(InControlElement, EulerAngle);
-						SetControlSpecifiedEulerAngle(InControlElement, EulerAngle, bIsInitial);
-						break;
-					}
-			}
-		}
-	}
+	void SetControlPreferredEulerAngles(FRigControlElement* InControlElement, const FTransform& InTransform, bool bIsInitial = false);
 
 	FQuat GetControlQuaternion(const FRigControlElement* InControlElement, const FVector& InEulerAngle) const
 	{

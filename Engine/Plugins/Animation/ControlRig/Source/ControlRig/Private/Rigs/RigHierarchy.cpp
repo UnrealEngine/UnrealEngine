@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Rigs/RigHierarchy.h"
+
+#include "AnimationCoreLibrary.h"
 #include "Async/TaskGraphInterfaces.h"
 #include "ControlRig.h"
 
@@ -9818,6 +9820,32 @@ void URigHierarchy::PatchModularRigComponentKeys(const TMap<FRigHierarchyModuleP
 		for(const TPair<FRigHierarchyKey,FRigHierarchyKey>& Pair : PatchedKeys)
 		{
 			Component->OnRigHierarchyKeyChanged(Pair.Key, Pair.Value);
+		}
+	}
+}
+
+void URigHierarchy::SetControlPreferredEulerAngles(FRigControlElement* InControlElement, const FTransform& InTransform, bool bIsInitial)
+{
+	if (InControlElement)
+	{
+		const FEulerTransform EulerTransform(InTransform);
+		const FVector EulerXYZAngle(EulerTransform.Rotation.Roll, EulerTransform.Rotation.Pitch, EulerTransform.Rotation.Yaw);
+
+		// switch from XYZ to the actual rotation order as FTransform doesn't have any notion of order
+		const EEulerRotationOrder RotationOrder = InControlElement->Settings.PreferredRotationOrder;
+		const FVector EulerAngle = GetUsePreferredRotationOrder(InControlElement) ?
+			AnimationCore::ChangeEulerRotationOrder(EulerXYZAngle, EEulerRotationOrder::XYZ, RotationOrder) : EulerXYZAngle;
+			
+		switch(InControlElement->Settings.ControlType)
+		{
+		case ERigControlType::Transform:
+		case ERigControlType::Rotator:
+		case ERigControlType::TransformNoScale:
+		case ERigControlType::EulerTransform:
+			SetControlSpecifiedEulerAngle(InControlElement, EulerAngle, bIsInitial);
+			break;
+		default:
+			break;
 		}
 	}
 }
