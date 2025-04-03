@@ -4,7 +4,6 @@
 #include "Modules/ModuleManager.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/AssetData.h"
-//#include "EditorAssetLibrary.h"
 #include "FileHelpers.h"
 #include "Engine/StaticMesh.h"
 
@@ -42,7 +41,7 @@ int32 UCopyNaniteFallbackSettingsToRayTracingProxyCommandlet::Main(const FString
 
 	UE_LOG(LogCopyNaniteFallbackSettingsToRayTracingProxy, Display, TEXT("Found %d static meshes"), StaticMeshAssets.Num());
 
-	int32 i = 0;
+	int32 Count = 0;
 
 	for (const FAssetData& AssetData : StaticMeshAssets)
 	{
@@ -56,20 +55,7 @@ int32 UCopyNaniteFallbackSettingsToRayTracingProxyCommandlet::Main(const FString
 
 				StaticMesh->MarkPackageDirty();
 
-// 				UPackage* Package = StaticMesh->GetOutermost();
-// 				UEditorLoadingAndSavingUtils::SavePackages(PackagesToSave, true);
-// 
-// 				FString PackagePath = StaticMesh->GetOutermost()->GetName();
-// 				if (!UEditorAssetLibrary::SaveAsset(PackagePath))
-// 				{
-// 					UE_LOG(LogCopyNaniteFallbackSettingsToRayTracingProxy, Display, TEXT("Failed to update: %s"), PackagePath);
-// 				}
-// 				else
-// 				{
-// 					UE_LOG(LogCopyNaniteFallbackSettingsToRayTracingProxy, Log, TEXT("Updated: %s"), PackagePath);
-// 				}
-
-				if ((++i % 300) == 0)
+				if ((++Count % 100) == 0)
 				{
 					UEditorLoadingAndSavingUtils::SaveDirtyPackages(/*bSaveMaps=*/false, /*bSaveAssets=*/true);
 					CollectGarbage(RF_NoFlags, true);
