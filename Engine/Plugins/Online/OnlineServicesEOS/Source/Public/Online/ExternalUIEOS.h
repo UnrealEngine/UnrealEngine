@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "CoreMinimal.h"
 #include "Online/ExternalUIEOSGS.h"
 
 #if defined(EOS_PLATFORM_BASE_FILE_NAME)
@@ -17,14 +18,14 @@ struct FExternalUIEOSConfig
 	bool bShowLoginUIEnabled = true;
 };
 
-class FOnlineServicesEpicCommon;
+class FOnlineServicesEOS;
 
 class ONLINESERVICESEOS_API FExternalUIEOS : public FExternalUIEOSGS
 {
 public:
 	using Super = FExternalUIEOSGS;
 
-	FExternalUIEOS(FOnlineServicesEpicCommon& InOwningSubsystem);
+	FExternalUIEOS(FOnlineServicesEOS& InOwningSubsystem);
 	virtual void Initialize() override;
 	virtual void UpdateConfig() override;
 	virtual TOnlineAsyncOpHandle<FExternalUIShowLoginUI> ShowLoginUI(FExternalUIShowLoginUI::Params&& Params) override;

@@ -2,15 +2,15 @@
 
 #pragma once
 
+#include "CoreMinimal.h"
 #include "Online/ExternalUICommon.h"
-#include "Online/OnlineServicesEOSGSTypes.h"
-#include "Online/OnlineServicesEpicCommon.h"
+#include "OnlineServicesEOSGSTypes.h"
 
 #include "eos_ui_types.h"
 
 namespace UE::Online {
 
-class FOnlineServicesEpicCommon;
+class FOnlineServicesEOSGS;
 
 struct FExternalUIProcessDisplaySettingsUpdatedImp
 {
@@ -37,7 +37,7 @@ class ONLINESERVICESEOSGS_API FExternalUIEOSGS : public FExternalUICommon
 public:
 	using Super = FExternalUICommon;
 
-	FExternalUIEOSGS(FOnlineServicesEpicCommon& InOwningSubsystem);
+	FExternalUIEOSGS(FOnlineServicesEOSGS& InOwningSubsystem);
 
 	virtual void Initialize() override;
 	virtual void PreShutdown() override;

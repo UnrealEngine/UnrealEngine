@@ -9,7 +9,7 @@
 
 namespace UE::Online {
 
-FExternalUIEOSGS::FExternalUIEOSGS(FOnlineServicesEpicCommon& InServices)
+FExternalUIEOSGS::FExternalUIEOSGS(FOnlineServicesEOSGS& InServices)
 	: Super(InServices)
 {
 }
@@ -21,7 +21,7 @@ void FExternalUIEOSGS::Initialize()
 	IEOSSDKManager* SDKManager = IEOSSDKManager::Get();
 	check(SDKManager);
 
-	UIInterfaceHandle = EOS_Platform_GetUIInterface(*GetServices<FOnlineServicesEpicCommon>().GetEOSPlatformHandle());
+	UIInterfaceHandle = EOS_Platform_GetUIInterface(*GetServices<FOnlineServicesEOSGS>().GetEOSPlatformHandle());
 	check(UIInterfaceHandle != nullptr);
 
 	RegisterEventHandlers();

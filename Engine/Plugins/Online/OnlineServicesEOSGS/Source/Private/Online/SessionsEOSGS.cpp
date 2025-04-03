@@ -17,35 +17,33 @@ namespace UE::Online {
 
 /** FOnlineSessionIdRegistryEOSGS */
 
-FOnlineSessionIdRegistryEOSGS::FOnlineSessionIdRegistryEOSGS(EOnlineServices ServicesType)
-	: FOnlineSessionIdRegistryLAN(ServicesType)
+FOnlineSessionIdRegistryEOSGS::FOnlineSessionIdRegistryEOSGS()
+	: FOnlineSessionIdRegistryLAN(EOnlineServices::Epic)
 {
 }
 
-FOnlineSessionIdRegistryEOSGS& FOnlineSessionIdRegistryEOSGS::GetRegistered(EOnlineServices Services)
+FOnlineSessionIdRegistryEOSGS& FOnlineSessionIdRegistryEOSGS::Get()
 {
-	IOnlineSessionIdRegistry* Registry = FOnlineIdRegistryRegistry::Get().GetSessionIdRegistry(Services);
-	check(Registry);
-	return *static_cast<FOnlineSessionIdRegistryEOSGS*>(Registry);
+	static FOnlineSessionIdRegistryEOSGS Instance;
+	return Instance;
 }
 
 /** FOnlineSessionInviteIdRegistryEOSGS */
 
-FOnlineSessionInviteIdRegistryEOSGS::FOnlineSessionInviteIdRegistryEOSGS(EOnlineServices ServicesType)
-	: FOnlineSessionInviteIdStringRegistry(ServicesType)
+FOnlineSessionInviteIdRegistryEOSGS::FOnlineSessionInviteIdRegistryEOSGS()
+	: FOnlineSessionInviteIdStringRegistry(EOnlineServices::Epic)
 {
 }
 
-FOnlineSessionInviteIdRegistryEOSGS& FOnlineSessionInviteIdRegistryEOSGS::GetRegistered(EOnlineServices Services)
+FOnlineSessionInviteIdRegistryEOSGS& FOnlineSessionInviteIdRegistryEOSGS::Get()
 {
-	IOnlineSessionInviteIdRegistry* Registry = FOnlineIdRegistryRegistry::Get().GetSessionInviteIdRegistry(Services);
-	check(Registry);
-	return *static_cast<FOnlineSessionInviteIdRegistryEOSGS*>(Registry);
+	static FOnlineSessionInviteIdRegistryEOSGS Instance;
+	return Instance;
 }
 
 /** FSessionEOSGS */
 
-FSessionEOSGS::FSessionEOSGS(const FSessionsEOSGS& SessionsInstance, const TSharedPtr<FSessionDetailsHandleEOSGS>& InSessionDetailsHandle)
+FSessionEOSGS::FSessionEOSGS(const TSharedPtr<FSessionDetailsHandleEOSGS>& InSessionDetailsHandle)
 	: SessionDetailsHandle(InSessionDetailsHandle)
 {
 	EOS_SessionDetails_CopyInfoOptions CopyInfoOptions = { };
@@ -56,7 +54,7 @@ FSessionEOSGS::FSessionEOSGS(const FSessionsEOSGS& SessionsInstance, const TShar
 	EOS_EResult CopyInfoResult = EOS_SessionDetails_CopyInfo(SessionDetailsHandle->SessionDetailsHandle, &CopyInfoOptions, &SessionDetailsInfo);
 	if (CopyInfoResult == EOS_EResult::EOS_Success)
 	{
-		SessionInfo.SessionId = SessionsInstance.CreateSessionId(UTF8_TO_TCHAR(SessionDetailsInfo->SessionId));
+		SessionInfo.SessionId = FSessionsEOSGS::CreateSessionId(FString(SessionDetailsInfo->SessionId));
 		SessionSettings.CustomSettings.Emplace(EOSGS_HOST_ADDRESS_ATTRIBUTE_KEY, FCustomSessionSetting{ FSchemaVariant(FString(UTF8_TO_TCHAR(SessionDetailsInfo->HostAddress))), ESchemaAttributeVisibility::Public });
 
 		// bInvitesAllowed and bAllowJoinInProgress should both have the same value, and that value corresponds to bAllowNewMembers
@@ -137,7 +135,7 @@ const FSessionEOSGS& FSessionEOSGS::Cast(const ISession& InSession)
 
 /** FSessionsEOSGS */
 
-FSessionsEOSGS::FSessionsEOSGS(FOnlineServicesEpicCommon& InServices)
+FSessionsEOSGS::FSessionsEOSGS(FOnlineServicesEOSGS& InServices)
 	: Super(InServices)
 {
 }
@@ -146,7 +144,7 @@ void FSessionsEOSGS::Initialize()
 {
 	Super::Initialize();
 
-	SessionsHandle = EOS_Platform_GetSessionsInterface(*GetServices<FOnlineServicesEpicCommon>().GetEOSPlatformHandle());
+	SessionsHandle = EOS_Platform_GetSessionsInterface(*GetServices<FOnlineServicesEOSGS>().GetEOSPlatformHandle());
 	check(SessionsHandle);
 
 	RegisterEventHandlers();
@@ -1007,8 +1005,8 @@ void FSessionsEOSGS::SetSessionSearchSessionId(FSessionSearchHandleEOSGS& Sessio
 	Options.ApiVersion = 1;
 	UE_EOS_CHECK_API_MISMATCH(EOS_SESSIONSEARCH_SETSESSIONID_API_LATEST, 1);
 
-	const auto SessionIdUtf8 = StringCast<UTF8CHAR>(*ToString(SessionId));
-	Options.SessionId = (const char*)SessionIdUtf8.Get();
+	const FTCHARToUTF8 SessionIdUtf8(*FOnlineSessionIdRegistryEOSGS::Get().ToLogString(SessionId));
+	Options.SessionId = SessionIdUtf8.Get();
 
 	EOS_EResult ResultCode = EOS_SessionSearch_SetSessionId(SessionSearchHandle.SearchHandle, &Options);
 	if (ResultCode != EOS_EResult::EOS_Success)
@@ -1051,14 +1049,14 @@ void FSessionsEOSGS::WriteSessionSearchHandle(FSessionSearchHandleEOSGS& Session
 	}
 }
 
-FOnlineSessionId FSessionsEOSGS::CreateSessionId(const FString& SessionId) const
+FOnlineSessionId FSessionsEOSGS::CreateSessionId(const FString& SessionId)
 {
-	return FOnlineSessionIdRegistryEOSGS::GetRegistered(Services.GetServicesProvider()).BasicRegistry.FindOrAddHandle(SessionId);
+	return FOnlineSessionIdRegistryEOSGS::Get().BasicRegistry.FindOrAddHandle(SessionId);
 }
 
 FSessionInviteId FSessionsEOSGS::CreateSessionInviteId(const FString& SessionInviteId) const
 {
-	return FOnlineSessionInviteIdRegistryEOSGS::GetRegistered(Services.GetServicesProvider()).BasicRegistry.FindOrAddHandle(SessionInviteId);
+	return FOnlineSessionInviteIdRegistryEOSGS::Get().BasicRegistry.FindOrAddHandle(SessionInviteId);
 }
 
 TFuture<TOnlineResult<FFindSessions>> FSessionsEOSGS::FindSessionsImpl(const FFindSessions::Params& Params)
@@ -1203,7 +1201,7 @@ TFuture<TOnlineResult<FJoinSession>> FSessionsEOSGS::JoinSessionImpl(const FJoin
 	if (GetSessionByIdResult.IsError())
 	{
 		// If no result is found, the id might be expired, which we should notify
-		if (FOnlineSessionIdRegistryEOSGS::GetRegistered(Services.GetServicesProvider()).IsSessionIdExpired(Params.SessionId))
+		if (FOnlineSessionIdRegistryEOSGS::Get().IsSessionIdExpired(Params.SessionId))
 		{
 			UE_LOG(LogOnlineServices, Warning, TEXT("[%s] SessionId parameter [%s] is expired. Please call FindSessions to get an updated list of available sessions "), UTF8_TO_TCHAR(__FUNCTION__), *ToLogString(Params.SessionId));
 		}
@@ -1251,7 +1249,7 @@ TFuture<TOnlineResult<FJoinSession>> FSessionsEOSGS::JoinSessionImpl(const FJoin
 			if (GetSessionByIdResult.IsError())
 			{
 				// If no result is found, the id might be expired, which we should notify
-				if (FOnlineSessionIdRegistryEOSGS::GetRegistered(Services.GetServicesProvider()).IsSessionIdExpired(Params.SessionId))
+				if (FOnlineSessionIdRegistryEOSGS::Get().IsSessionIdExpired(Params.SessionId))
 				{
 					UE_LOG(LogOnlineServices, Warning, TEXT("[%s] SessionId parameter [%s] is expired. Please call FindSessions to get an updated list of available sessions "), UTF8_TO_TCHAR(__FUNCTION__), *ToLogString(Params.SessionId));
 				}
@@ -1399,7 +1397,7 @@ TOnlineAsyncOpHandle<FBuildSessionFromDetailsHandle> FSessionsEOSGS::BuildSessio
 			if (TOnlineAsyncOpPtr<FBuildSessionFromDetailsHandle> StrongOp = WeakOp.Pin())
 			{
 				// After all the ids are resolved, we can build the session safely
-				StrongOp->SetResult(FBuildSessionFromDetailsHandle::Result{ StrongOp->GetParams().LocalAccountId, MakeShared<FSessionEOSGS>(*this, Params.SessionDetailsHandleEOSGS) });
+				StrongOp->SetResult(FBuildSessionFromDetailsHandle::Result{ StrongOp->GetParams().LocalAccountId, MakeShared<FSessionEOSGS>(Params.SessionDetailsHandleEOSGS) });
 			}
 		});
 	}
@@ -1470,7 +1468,7 @@ TFuture<TOnlineResult<FRejectSessionInvite>> FSessionsEOSGS::RejectSessionInvite
 
 	RejectInviteOptions.LocalUserId = GetProductUserIdChecked(Params.LocalAccountId);
 
-	const FString& InviteIdStr = FOnlineSessionInviteIdRegistryEOSGS::GetRegistered(Services.GetServicesProvider()).BasicRegistry.FindIdValue(Params.SessionInviteId);
+	const FString& InviteIdStr = FOnlineSessionInviteIdRegistryEOSGS::Get().BasicRegistry.FindIdValue(Params.SessionInviteId);
 	const FTCHARToUTF8 InviteIdUtf8(*InviteIdStr);
 	RejectInviteOptions.InviteId = InviteIdUtf8.Get();
 

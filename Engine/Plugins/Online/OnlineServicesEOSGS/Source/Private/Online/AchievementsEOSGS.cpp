@@ -14,7 +14,7 @@
 
 namespace UE::Online {
 
-	FAchievementsEOSGS::FAchievementsEOSGS(FOnlineServicesEpicCommon& InServices)
+FAchievementsEOSGS::FAchievementsEOSGS(FOnlineServicesEOSGS& InServices)
 	: Super(InServices)
 {
 }
@@ -23,7 +23,7 @@ void FAchievementsEOSGS::Initialize()
 {
 	Super::Initialize();
 
-	AchievementsHandle = EOS_Platform_GetAchievementsInterface(*GetServices<FOnlineServicesEpicCommon>().GetEOSPlatformHandle());
+	AchievementsHandle = EOS_Platform_GetAchievementsInterface(*GetServices<FOnlineServicesEOSGS>().GetEOSPlatformHandle());
 	check(AchievementsHandle);
 
 	OnAchievementsUnlocked = EOS_RegisterComponentEventHandler(

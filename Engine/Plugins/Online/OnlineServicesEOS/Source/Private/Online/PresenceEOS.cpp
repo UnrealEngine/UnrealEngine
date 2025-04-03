@@ -61,7 +61,7 @@ static inline EOS_Presence_EStatus ToEOS_Presence_EStatus(EUserPresenceStatus In
 	return EOS_Presence_EStatus::EOS_PS_Offline;
 }
 
-FPresenceEOS::FPresenceEOS(FOnlineServicesEpicCommon& InServices)
+FPresenceEOS::FPresenceEOS(FOnlineServicesEOS& InServices)
 	: Super(InServices)
 {
 }
@@ -70,7 +70,7 @@ void FPresenceEOS::Initialize()
 {
 	Super::Initialize();
 
-	PresenceHandle = EOS_Platform_GetPresenceInterface(*GetServices<FOnlineServicesEpicCommon>().GetEOSPlatformHandle());
+	PresenceHandle = EOS_Platform_GetPresenceInterface(*GetServices<FOnlineServicesEOS>().GetEOSPlatformHandle());
 	check(PresenceHandle != nullptr);
 
 	LoginStatusChangedHandle = Services.Get<IAuth>()->OnLoginStatusChanged().Add(this, &FPresenceEOS::HandleAuthLoginStatusChanged);

@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "CoreMinimal.h"
 #include "Online/StatsCommon.h"
 
 #if defined(EOS_PLATFORM_BASE_FILE_NAME)
@@ -11,7 +12,7 @@
 
 namespace UE::Online {
 
-class FOnlineServicesEpicCommon;
+class FOnlineServicesEOSGS;
 
 /**
  * Because the value type is int32 in EOS, stats types are converted to int32. So these are limitations: 
@@ -24,7 +25,7 @@ class ONLINESERVICESEOSGS_API FStatsEOSGS : public FStatsCommon
 public:
 	using Super = FStatsCommon;
 
-	FStatsEOSGS(FOnlineServicesEpicCommon& InOwningSubsystem);
+	FStatsEOSGS(FOnlineServicesEOSGS& InOwningSubsystem);
 
 	// TOnlineComponent
 	virtual void Initialize() override;

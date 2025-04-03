@@ -13,7 +13,7 @@
 
 namespace UE::Online {
 
-FUserInfoEOS::FUserInfoEOS(FOnlineServicesEpicCommon& InServices)
+FUserInfoEOS::FUserInfoEOS(FOnlineServicesEOS& InServices)
 	: FUserInfoCommon(InServices)
 {
 }
@@ -22,7 +22,7 @@ void FUserInfoEOS::Initialize()
 {
 	Super::Initialize();
 
-	UserInfoHandle = EOS_Platform_GetUserInfoInterface(*GetServices<FOnlineServicesEpicCommon>().GetEOSPlatformHandle());
+	UserInfoHandle = EOS_Platform_GetUserInfoInterface(*GetServices<FOnlineServicesEOS>().GetEOSPlatformHandle());
 	check(UserInfoHandle != nullptr);
 }
 

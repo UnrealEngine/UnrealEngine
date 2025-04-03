@@ -16,7 +16,7 @@ namespace UE::Online {
 #define EOS_LEADERBOARD_STAT_NAME_MAX_LENGTH 256 + 1 // 256 plus null terminator
 #define EOS_LEADERBOARD_MAX_ENTRIES 1000
 
-FLeaderboardsEOSGS::FLeaderboardsEOSGS(FOnlineServicesEpicCommon& InServices)
+FLeaderboardsEOSGS::FLeaderboardsEOSGS(FOnlineServicesEOSGS& InServices)
 	: Super(InServices)
 {
 }
@@ -25,7 +25,7 @@ void FLeaderboardsEOSGS::Initialize()
 {
 	Super::Initialize();
 
-	LeaderboardsHandle = EOS_Platform_GetLeaderboardsInterface(*GetServices<FOnlineServicesEpicCommon>().GetEOSPlatformHandle());
+	LeaderboardsHandle = EOS_Platform_GetLeaderboardsInterface(*GetServices<FOnlineServicesEOSGS>().GetEOSPlatformHandle());
 	check(LeaderboardsHandle);
 }
 

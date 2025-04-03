@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "CoreMinimal.h"
 #include "Online/AchievementsCommon.h"
 #include "Online/OnlineServicesEOSGSTypes.h"
 
@@ -12,14 +13,14 @@
 
 namespace UE::Online {
 
-class FOnlineServicesEpicCommon;
+class FOnlineServicesEOSGS;
 
 class ONLINESERVICESEOSGS_API FAchievementsEOSGS : public FAchievementsCommon
 {
 public:
 	using Super = FAchievementsCommon;
 
-	FAchievementsEOSGS(FOnlineServicesEpicCommon& InOwningSubsystem);
+	FAchievementsEOSGS(FOnlineServicesEOSGS& InOwningSubsystem);
 	virtual ~FAchievementsEOSGS() = default;
 
 	// IOnlineComponent

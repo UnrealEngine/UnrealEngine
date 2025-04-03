@@ -21,7 +21,7 @@ struct FStatNameRawBufferEOS
 	char StatName[UE_ONLINE_STAT_EOS_NAME_MAX_LENGTH];
 };
 
-FStatsEOSGS::FStatsEOSGS(FOnlineServicesEpicCommon& InServices)
+FStatsEOSGS::FStatsEOSGS(FOnlineServicesEOSGS& InServices)
 	: Super(InServices)
 {
 }
@@ -30,7 +30,7 @@ void FStatsEOSGS::Initialize()
 {
 	Super::Initialize();
 
-	StatsHandle = EOS_Platform_GetStatsInterface(*GetServices<FOnlineServicesEpicCommon>().GetEOSPlatformHandle());
+	StatsHandle = EOS_Platform_GetStatsInterface(*GetServices<FOnlineServicesEOSGS>().GetEOSPlatformHandle());
 	check(StatsHandle);
 }
 

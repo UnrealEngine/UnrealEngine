@@ -12,7 +12,7 @@
 
 namespace UE::Online {
 
-FExternalUIEOS::FExternalUIEOS(FOnlineServicesEpicCommon& InServices)
+FExternalUIEOS::FExternalUIEOS(FOnlineServicesEOS& InServices)
 	: Super(InServices)
 {
 }
@@ -21,7 +21,7 @@ void FExternalUIEOS::Initialize()
 {
 	Super::Initialize();
 
-	UIHandle = EOS_Platform_GetUIInterface(*GetServices<FOnlineServicesEpicCommon>().GetEOSPlatformHandle());
+	UIHandle = EOS_Platform_GetUIInterface(*GetServices<FOnlineServicesEOS>().GetEOSPlatformHandle());
 	check(UIHandle != nullptr);
 }
 

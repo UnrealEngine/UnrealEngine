@@ -14,7 +14,7 @@
 
 namespace UE::Online {
 
-FTitleFileEOSGS::FTitleFileEOSGS(FOnlineServicesEpicCommon& InServices)
+FTitleFileEOSGS::FTitleFileEOSGS(FOnlineServicesEOSGS& InServices)
 	: Super(InServices)
 {
 }
@@ -23,7 +23,7 @@ void FTitleFileEOSGS::Initialize()
 {
 	Super::Initialize();
 
-	TitleStorageHandle = EOS_Platform_GetTitleStorageInterface(*GetServices<FOnlineServicesEpicCommon>().GetEOSPlatformHandle());
+	TitleStorageHandle = EOS_Platform_GetTitleStorageInterface(*GetServices<FOnlineServicesEOSGS>().GetEOSPlatformHandle());
 	check(TitleStorageHandle);
 }
 

@@ -27,8 +27,6 @@ public:
 	void RemoveEOSSDKFastTick(FOnlineAsyncOp& InAsyncOp);
 
 protected:
-	void WarnIfEncryptionKeyMissing(const FString& InterfaceName) const;
-	
 	virtual void FlushTick(float DeltaSeconds) override;
 
 	IEOSPlatformHandlePtr EOSPlatformHandle;
