@@ -94,6 +94,17 @@ static FAutoConsoleVariableRef CVarEnableForceNetUpdate(
 	TEXT("When true the system only allows ForceNetUpdate to skip the poll frequency of objects. When false any MarkDirty object will be immediately polled.")
 );
 
+#if UE_BUILD_SHIPPING
+static int32 GInvalidLocationWarnings = 0; // don't check OOB locations in Shipping
+#else
+static int32 GInvalidLocationWarnings = 1; // check OOB locations and warn once per class 
+#endif
+static FAutoConsoleVariableRef CVarInvalidLocationWarnings(
+	TEXT("net.Iris.InvalidLocationWarnings"),
+	GInvalidLocationWarnings,
+	TEXT("Chooses how to warn when we detect an invalid world location on a rootobject. 0=never warn. 1=warn once per class. 2=warn once per object. 3=warn on every update")
+);
+
 static int32 GEnsureNetRefHandleError = 0;
 static FAutoConsoleVariableRef CvarEnsureNetRefHandleError(
 	TEXT("net.Iris.EnsureNetRefHandleError"),
@@ -1484,24 +1495,69 @@ void UObjectReplicationBridge::ForceUpdateWorldLocation(FNetRefHandle NetRefHand
 		return;
 	}
 
-	UNetObjectFactory* NetFactory = GetNetFactory(NetRefHandleManager->GetReplicatedObjectData(InternalObjectIndex).NetFactoryId);
-
-	const UNetObjectFactory::FWorldInfoContext Context
+	const FUpdateWorldInfoContext UpdateContext
 	{
-		.Instance = NetRefHandleManager->GetReplicatedObjectInstance(InternalObjectIndex),
-		.Handle = NetRefHandle,
+		.WorldLocations = WorldLocations,
+		.ObjectIndex = InternalObjectIndex,
+		.NetRefHandle = NetRefHandle,
+	};
+	UpdateRootObjectWorldInfo(UpdateContext);
+}
+
+void UObjectReplicationBridge::UpdateRootObjectWorldInfo(const FUpdateWorldInfoContext& UpdateContext)
+{
+	using namespace UE::Net::Private;
+
+	const FNetRefHandleManager::FReplicatedObjectData& ObjectData = NetRefHandleManager->GetReplicatedObjectDataNoCheck(UpdateContext.ObjectIndex);
+
+	// Ask the NetFactory for the object's current world info
+	UNetObjectFactory* NetFactory = GetNetFactory(ObjectData.NetFactoryId);
+
+	const UNetObjectFactory::FWorldInfoContext WorldInfoContext
+	{
+		.Instance = NetRefHandleManager->GetReplicatedObjectInstance(UpdateContext.ObjectIndex),
+		.Handle = UpdateContext.NetRefHandle,
 		.InfoRequested = UNetObjectFactory::EWorldInfoRequested::All,
 	};
 
 	UNetObjectFactory::FWorldInfoData WorldInfo;
-	NetFactory->GetWorldInfo(Context, WorldInfo);
+	NetFactory->GetWorldInfo(WorldInfoContext, WorldInfo);
 
-	// Check the position lies within world boundaries.
-	ensureMsgf(	WorldInfo.WorldLocation.X >= WorldLocations.GetWorldMinPos().X && WorldInfo.WorldLocation.X <= WorldLocations.GetWorldMaxPos().X &&
-				WorldInfo.WorldLocation.Y >= WorldLocations.GetWorldMinPos().Y && WorldInfo.WorldLocation.Y <= WorldLocations.GetWorldMaxPos().Y,
-				TEXT("Object %s with position %s lies outside configured world boundary."), ToCStr(NetRefHandleManager->PrintObjectFromIndex(InternalObjectIndex)), *WorldInfo.WorldLocation.ToString());
+	// Check if we need to warn about invalid world locations.
+	// Note that FWorldLocations will store the invalid location but only return a valid clamped position from it's API
+	if (UE_LOG_ACTIVE(LogIrisBridge, Warning) && GInvalidLocationWarnings != 0)
+	{
+		const bool bIsValidLocation = UpdateContext.WorldLocations.IsValidLocation(WorldInfo.WorldLocation);
+		
+		if (!bIsValidLocation)
+		{
+			FObjectKey ClassOrObject;
+			
+			// Warn once per class type
+			if (GInvalidLocationWarnings == 1)
+			{
+				ClassOrObject = WorldInfoContext.Instance ? WorldInfoContext.Instance->GetClass() : nullptr;
+			}
+			// Warn once per object
+			else if (GInvalidLocationWarnings >= 2)
+			{
+				ClassOrObject = WorldInfoContext.Instance;
+			}
 
-	WorldLocations.SetObjectInfo(InternalObjectIndex, WorldInfo.WorldLocation, WorldInfo.CullDistance);
+			bool bAlreadyWarned(false);
+			WorldLocationOOBWarnings.FindOrAdd(ClassOrObject, &bAlreadyWarned);
+
+			// If it's the first warning or it's set to warn on every update
+			if (!bAlreadyWarned || GInvalidLocationWarnings == 3)
+			{
+				UE_LOG_BRIDGEID(LogIrisBridge, Warning, TEXT("RootObject %s has a location %s that is out of bounds."), 
+					ToCStr(NetRefHandleManager->PrintObjectFromIndex(UpdateContext.ObjectIndex)), *WorldInfo.WorldLocation.ToCompactString());
+				bAlreadyWarned = true;
+			}
+		}
+	}
+
+	UpdateContext.WorldLocations.SetObjectInfo(UpdateContext.ObjectIndex, WorldInfo.WorldLocation, WorldInfo.CullDistance);
 }
 
 void UObjectReplicationBridge::UpdateInstancesWorldLocation()
@@ -1512,33 +1568,20 @@ void UObjectReplicationBridge::UpdateInstancesWorldLocation()
 	FReplicationSystemInternal* ReplicationSystemInternal = GetReplicationSystem()->GetReplicationSystemInternal();
 	const FNetRefHandleManager& LocalNetRefHandleManager = ReplicationSystemInternal->GetNetRefHandleManager();
 	FWorldLocations& WorldLocations = ReplicationSystemInternal->GetWorldLocations();
-	const TNetChunkedArray<TObjectPtr<UObject>>& ReplicatedInstances = LocalNetRefHandleManager.GetReplicatedInstances();
+
+	FUpdateWorldInfoContext UpdateContext
+	{
+		.WorldLocations = WorldLocations
+	};
 
 	// Retrieve the world location for instances that supports it. Only dirty objects are considered.
-	auto UpdateInstanceWorldLocation = [this, &ReplicatedInstances, &LocalNetRefHandleManager, &WorldLocations](uint32 InternalObjectIndex)
+	auto UpdateInstanceWorldLocation = [this, &LocalNetRefHandleManager, &UpdateContext](uint32 InternalObjectIndex)
 	{
-		if (WorldLocations.HasInfoForObject(InternalObjectIndex))
+		if (UpdateContext.WorldLocations.HasInfoForObject(InternalObjectIndex))
 		{
-			const FNetRefHandleManager::FReplicatedObjectData& ObjectData = LocalNetRefHandleManager.GetReplicatedObjectDataNoCheck(InternalObjectIndex);
-
-            const UNetObjectFactory::FWorldInfoContext Context
-            {
-                .Instance = ReplicatedInstances[InternalObjectIndex],
-                .Handle = ObjectData.RefHandle,
-                //TODO: Set InfoRequested based on the what was set dirty by the user
-            };
-
-            UNetObjectFactory::FWorldInfoData WorldInfo;
-
-            UNetObjectFactory* NetFactory = GetNetFactory(ObjectData.NetFactoryId);
-            NetFactory->GetWorldInfo(Context, WorldInfo);
-
-			// Check the position lies within world boundaries.
-			ensureMsgf(WorldInfo.WorldLocation.X >= WorldLocations.GetWorldMinPos().X && WorldInfo.WorldLocation.X <= WorldLocations.GetWorldMaxPos().X && 
-					   WorldInfo.WorldLocation.Y >= WorldLocations.GetWorldMinPos().Y && WorldInfo.WorldLocation.Y <= WorldLocations.GetWorldMaxPos().Y,
-                       TEXT("Object %s with position %s lies outside configured world boundary."), ToCStr(NetRefHandleManager->PrintObjectFromIndex((InternalObjectIndex))), *WorldInfo.WorldLocation.ToString());
-			
-            WorldLocations.SetObjectInfo(InternalObjectIndex, WorldInfo.WorldLocation, WorldInfo.CullDistance);
+			UpdateContext.ObjectIndex = InternalObjectIndex;
+			UpdateContext.NetRefHandle = LocalNetRefHandleManager.GetNetRefHandleFromInternalIndex(InternalObjectIndex);
+			UpdateRootObjectWorldInfo(UpdateContext);
 		}
 	};
 

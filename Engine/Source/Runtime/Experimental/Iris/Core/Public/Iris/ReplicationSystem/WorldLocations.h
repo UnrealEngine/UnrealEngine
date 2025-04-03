@@ -149,9 +149,16 @@ public:
 	const FVector& GetWorldMaxPos() const { return MaxWorldPos; };
 	
 	/** Return a position clamped to the configured world boundary. */
-	FVector ClampPositionToBoundary(const FVector& Position)
+	FVector ClampPositionToBoundary(const FVector& Position) const
 	{
 		return Position.BoundToBox(GetWorldMinPos(), GetWorldMaxPos());
+	}
+
+	/** Is the location without the configured Min/Max WorldPos*/
+	bool IsValidLocation(const FVector& Location) const
+	{
+		return (Location.X >= MinWorldPos.X && Location.Y >= MinWorldPos.Y && Location.Z >= MinWorldPos.Z &&
+				Location.X <= MaxWorldPos.X && Location.Y <= MaxWorldPos.Y && Location.Z <= MaxWorldPos.Z);
 	}
 
 	void OnMaxInternalNetRefIndexIncreased(UE::Net::Private::FInternalNetRefIndex NewMaxInternalIndex);

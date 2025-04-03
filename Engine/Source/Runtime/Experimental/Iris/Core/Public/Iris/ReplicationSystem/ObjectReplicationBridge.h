@@ -10,6 +10,7 @@
 #include "Iris/ReplicationSystem/NetObjectFactoryRegistry.h"
 
 #include "Containers/ArrayView.h"
+#include "Containers/Set.h"
 
 #include "Delegates/IDelegateInstance.h"
 
@@ -34,6 +35,7 @@ namespace UE::Net
 	typedef uint32 FReplicationProtocolIdentifier;
 
 	class FNetObjectReference;
+	class FWorldLocations;
 
 	namespace Private
 	{
@@ -429,6 +431,15 @@ private:
 	/** Marks a spatially filtered object as requiring or not requiring frequent world location updates independent of it having dirty replicated properties */
 	void OptionallySetObjectRequiresFrequentWorldLocationUpdate(FNetRefHandle RefHandle, bool bDesiresFrequentWorldLocationUpdate);
 
+	struct FUpdateWorldInfoContext
+	{
+		UE::Net::FWorldLocations& WorldLocations;
+		UE::Net::Private::FInternalNetRefIndex ObjectIndex;
+		FNetRefHandle NetRefHandle;
+	};
+	/** Update the WorldLocationInfo of a specific root object */
+	void UpdateRootObjectWorldInfo(const FUpdateWorldInfoContext& Context);
+
 	/** Returns the TypeStatsIndex this class should use */
 	int32 GetTypeStatsIndex(const UClass* Class);
 
@@ -527,8 +538,12 @@ private:
 
 protected:
 	bool bSuppressCreateInstanceFailedEnsure = false;
+
 private:
 	TMap<FObjectKey, bool> ArchetypesAlreadyPrinted;
+
+	/** Tells if we already logged a warning about a given object or a class type that had a location that is out of bounds. */
+	TSet<FObjectKey> WorldLocationOOBWarnings;
 };
 
 ENUM_CLASS_FLAGS(UObjectReplicationBridge::EPrintDebugInfoTraits);
