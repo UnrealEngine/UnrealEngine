@@ -105,6 +105,12 @@ public:
 		return true;
 	}
 
+	/** @return True if modifying the tasks completion is allowed. */
+	virtual bool AllowTasksCompletion() const
+	{
+		return true;
+	}
+
 	virtual const FStateTreeDetailsCustomizationSettings& GetDetailsCustomizationSettings() const
 	{
 		static FStateTreeDetailsCustomizationSettings Settings;

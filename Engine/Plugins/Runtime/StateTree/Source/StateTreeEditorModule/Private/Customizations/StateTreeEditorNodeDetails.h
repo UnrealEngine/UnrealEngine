@@ -100,6 +100,9 @@ private:
 	bool HandleVerifyNameChanged(const FText& InText, FText& OutErrorMessage) const;
 	void HandleNameCommitted(const FText& NewLabel, ETextCommit::Type CommitType) const;
 
+	FReply HandleToggleCompletionTaskClicked();
+	FSlateColor GetToggleCompletionTaskColor() const;
+
 	FText GetNodePickerTooltip() const;
 	void OnNodePicked(const UStruct* InStruct) const;
 

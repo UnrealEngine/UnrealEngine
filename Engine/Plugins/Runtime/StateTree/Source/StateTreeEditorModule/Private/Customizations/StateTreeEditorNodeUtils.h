@@ -18,6 +18,7 @@ class IDetailCategoryBuilder;
 class IDetailLayoutBuilder;
 template <typename FuncType> class TFunctionRef;
 class SComboButton;
+class SWidget;
 
 namespace UE::StateTreeEditor::EditorNodeUtils
 {
@@ -159,6 +160,38 @@ IDetailCategoryBuilder& MakeArrayCategory(
 	FLinearColor AddIconColor,
 	const FText& AddButtonTooltipText,
 	int32 SortOrder);
+
+/**
+ * Creates a category and sets the contents of the row to: [Icon] [DisplayName]  [+].
+ * @param DetailBuilder Detail builder where the category is added.
+ * @param ArrayPropertyHandle Property handle pointing to a TArray<FStateTreeEditorNode>.
+ * @param CategoryName Name of the category to create.
+ * @param CategoryDisplayName Display name of the category.
+ * @param IconName Name to the icon resource to show in front of the category display name.
+ * @param IconColor Color of icon resource.
+ * @param AddIconColor Color of the add icon.
+ * @param AddButtonTooltipText Tooltip text to show on the add buttons.
+ * @param SortOrder Category sort order (categories with smaller sort order appear earlier in details panel).
+ * @return Reference to the category builder of the category just created.
+ */
+IDetailCategoryBuilder& MakeArrayCategoryHeader(
+	IDetailLayoutBuilder& DetailBuilder,
+	const TSharedPtr<IPropertyHandle>& ArrayPropertyHandle,
+	FName CategoryName,
+	const FText& CategoryDisplayName,
+	FName IconName,
+	FLinearColor IconColor,
+	const TSharedPtr<SWidget> Extension,
+	FLinearColor AddIconColor,
+	const FText& AddButtonTooltipText,
+	int32 SortOrder);
+
+/**
+ * Creates the items of a category.
+ * @param Category Builder created by the header.
+ * @param ArrayPropertyHandle Property handle pointing to a TArray<FStateTreeEditorNode>.
+ */
+void MakeArrayItems(IDetailCategoryBuilder& Category, const TSharedPtr<IPropertyHandle>& ArrayPropertyHandle);
 
 /**
  * Import the text from clipboard as an Editor Node

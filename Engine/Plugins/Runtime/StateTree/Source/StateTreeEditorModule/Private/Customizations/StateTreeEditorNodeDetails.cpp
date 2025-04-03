@@ -406,6 +406,7 @@ void FStateTreeEditorNodeDetails::CustomizeHeader(TSharedRef<class IPropertyHand
 	};
 
 	TSharedPtr<SBorder> FlagBorder;
+	TSharedPtr<SHorizontalBox> DescriptionBox;
 
 	HeaderRow
 		.WholeRowContent()
@@ -514,13 +515,13 @@ void FStateTreeEditorNodeDetails::CustomizeHeader(TSharedRef<class IPropertyHand
 				.VAlign(VAlign_Center)
 				.Padding(FMargin(0, 4))
 				[
-					SNew(SHorizontalBox)
+					SAssignNew(DescriptionBox, SHorizontalBox)
 
 					// Icon
 					+ SHorizontalBox::Slot()
 					.AutoWidth()
 					.VAlign(VAlign_Center)
-					.Padding(0, 0, 4, 0)
+					.Padding(0, 0, 0, 0)
 					[
 						SNew(SImage)
 						.Image(this, &FStateTreeEditorNodeDetails::GetIcon)
@@ -671,6 +672,31 @@ void FStateTreeEditorNodeDetails::CustomizeHeader(TSharedRef<class IPropertyHand
 		.OverrideResetToDefault(ResetOverride)
 		.CopyAction(FUIAction(FExecuteAction::CreateSP(this, &FStateTreeEditorNodeDetails::OnCopyNode)))
 		.PasteAction(FUIAction(FExecuteAction::CreateSP(this, &FStateTreeEditorNodeDetails::OnPasteNode)));
+
+	// Task completion
+	if (const FStateTreeEditorNode * Node = UE::StateTreeEditor::EditorNodeUtils::GetCommonNode(StructProperty))
+	{
+		if (const FStateTreeTaskBase* TaskBase = Node->Node.GetPtr<FStateTreeTaskBase>())
+		{
+			DescriptionBox->InsertSlot(0)
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				.Padding(0.f, 0.f, 0.f, 0.f)
+				[
+					// Create the toggle favorites button
+					SNew(SButton)
+					.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+					.OnClicked(this, &FStateTreeEditorNodeDetails::HandleToggleCompletionTaskClicked)
+					.ToolTipText(LOCTEXT("ToggleTaskCompletion", "Toggle Completion.\nA task can be considered for state completion or run in the background without affecting the state completion."))
+					[
+						SNew(SImage)
+						.ColorAndOpacity(this, &FStateTreeEditorNodeDetails::GetToggleCompletionTaskColor)
+						.Image(FAppStyle::Get().GetBrush("Icons.Star"))
+					]
+					.IsEnabled(TaskBase->bCanEditConsideredForCompletion)
+				];
+		}
+	}
 
 	MakeFlagsWidget();
 }
@@ -1590,6 +1616,33 @@ void FStateTreeEditorNodeDetails::HandleNameCommitted(const FText& NewText, ETex
 
 	// Switch back to rich view.
 	NameSwitcher->SetActiveWidgetIndex(0);
+}
+
+FReply FStateTreeEditorNodeDetails::HandleToggleCompletionTaskClicked()
+{
+	if (FStateTreeEditorNode* Node = UE::StateTreeEditor::EditorNodeUtils::GetMutableCommonNode(StructProperty))
+	{
+		if (FStateTreeTaskBase* TaskBase = Node->Node.GetMutablePtr<FStateTreeTaskBase>())
+		{
+			TaskBase->bConsideredForCompletion = !TaskBase->bConsideredForCompletion;
+		}
+	}
+	return FReply::Handled();
+}
+
+FSlateColor FStateTreeEditorNodeDetails::GetToggleCompletionTaskColor() const
+{
+	if (const FStateTreeEditorNode* Node = UE::StateTreeEditor::EditorNodeUtils::GetCommonNode(StructProperty))
+	{
+		if (const FStateTreeTaskBase* TaskBase = Node->Node.GetPtr<FStateTreeTaskBase>())
+		{
+			if (TaskBase->bConsideredForCompletion)
+			{
+				return FSlateColor(EStyleColor::Foreground);
+			}
+		}
+	}
+	return FSlateColor(EStyleColor::Recessed);
 }
 
 FText FStateTreeEditorNodeDetails::GetNodePickerTooltip() const

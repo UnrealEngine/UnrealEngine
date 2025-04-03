@@ -795,6 +795,34 @@ IDetailCategoryBuilder& MakeArrayCategory(
 	const FText& AddButtonTooltipText,
 	const int32 SortOrder)
 {
+	IDetailCategoryBuilder& Category = MakeArrayCategoryHeader(
+		DetailBuilder,
+		ArrayPropertyHandle,
+		CategoryName,
+		CategoryDisplayName,
+		IconName,
+		IconColor,
+		TSharedPtr<SWidget>(),
+		AddIconColor,
+		AddButtonTooltipText,
+		SortOrder
+	);
+	MakeArrayItems(Category, ArrayPropertyHandle);
+	return Category;
+}
+
+IDetailCategoryBuilder& MakeArrayCategoryHeader(
+	IDetailLayoutBuilder& DetailBuilder,
+	const TSharedPtr<IPropertyHandle>& ArrayPropertyHandle,
+	const FName CategoryName,
+	const FText& CategoryDisplayName,
+	const FName IconName,
+	const FLinearColor IconColor,
+	const TSharedPtr<SWidget> Extension,
+	const FLinearColor AddIconColor,
+	const FText& AddButtonTooltipText,
+	const int32 SortOrder)
+{
 	IDetailCategoryBuilder& Category = DetailBuilder.EditCategory(CategoryName, CategoryDisplayName);
 	Category.SetSortOrder(SortOrder);
 
@@ -835,17 +863,30 @@ IDetailCategoryBuilder& MakeArrayCategory(
 	}
 	
 	HeaderContent->AddSlot()
+		.FillWidth(1.f)
+		.HAlign(HAlign_Left)
 		.VAlign(VAlign_Center)
-		.AutoWidth()
 		.Padding(FMargin(4, 0, 0, 0))
 		[
 			SNew(STextBlock)
 			.TextStyle(FStateTreeEditorStyle::Get(), "StateTree.Category")
 			.Text(CategoryDisplayName)
 		];
-			
+
+	if (Extension)
+	{
+		HeaderContent->AddSlot()
+			.AutoWidth()
+			.HAlign(HAlign_Right)
+			.VAlign(VAlign_Center)
+			[
+				Extension.ToSharedRef()
+			];
+	}
+
+
 	HeaderContent->AddSlot()
-		.FillWidth(1.f)
+		.AutoWidth()
 		.HAlign(HAlign_Right)
 		.VAlign(VAlign_Center)
 		[
@@ -858,7 +899,11 @@ IDetailCategoryBuilder& MakeArrayCategory(
 			HeaderContent
 		],
 		/*bWholeRowContent*/true);
+	return Category;
+}
 
+void MakeArrayItems(IDetailCategoryBuilder& Category, const TSharedPtr<IPropertyHandle>& ArrayPropertyHandle)
+{
 	// Add items inline
 	const TSharedRef<FDetailArrayBuilder> Builder = MakeShareable(new FDetailArrayBuilder(ArrayPropertyHandle.ToSharedRef(), /*InGenerateHeader*/ false, /*InDisplayResetToDefault*/ true, /*InDisplayElementNum*/ false));
 	Builder->OnGenerateArrayElementWidget(FOnGenerateArrayElementWidget::CreateLambda([](TSharedRef<IPropertyHandle> PropertyHandle, int32 ArrayIndex, IDetailChildrenBuilder& ChildrenBuilder)
@@ -866,8 +911,6 @@ IDetailCategoryBuilder& MakeArrayCategory(
 		ChildrenBuilder.AddProperty(PropertyHandle);
 	}));
 	Category.AddCustomBuilder(Builder, /*bForAdvanced*/ false);
-
-	return Category;
 }
 
 bool ImportTextAsNode(const UScriptStruct* BaseScriptStruct, const UStateTreeEditorData* EditorData, FStateTreeEditorNode& OutEditorNode)

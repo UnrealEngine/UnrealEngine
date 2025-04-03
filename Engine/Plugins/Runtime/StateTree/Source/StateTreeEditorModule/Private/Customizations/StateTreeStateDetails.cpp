@@ -83,6 +83,7 @@ void FStateTreeStateDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilde
 	const TSharedPtr<IPropertyHandle> CustomTickRateProperty = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UStateTreeState, CustomTickRate));
 	const TSharedPtr<IPropertyHandle> ParametersProperty = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UStateTreeState, Parameters));
 	const TSharedPtr<IPropertyHandle> SelectionBehaviorProperty = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UStateTreeState, SelectionBehavior));
+	const TSharedPtr<IPropertyHandle> TasksCompletionProperty = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UStateTreeState, TasksCompletion));
 	const TSharedPtr<IPropertyHandle> RequiredEventToEnterProperty = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UStateTreeState, RequiredEventToEnter));
 	const TSharedPtr<IPropertyHandle> CheckPrerequisitesProperty = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UStateTreeState, bCheckPrerequisitesWhenActivatingChildDirectly));
 	const TSharedPtr<IPropertyHandle> WeightProperty = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UStateTreeState, Weight));
@@ -174,6 +175,7 @@ void FStateTreeStateDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilde
 
 	// Per state type properties
 	SelectionBehaviorProperty->MarkHiddenByCustomization();
+	TasksCompletionProperty->MarkHiddenByCustomization();
 	LinkedSubtreeProperty->MarkHiddenByCustomization();
 	LinkedAssetProperty->MarkHiddenByCustomization();
 
@@ -330,18 +332,21 @@ void FStateTreeStateDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilde
 	{
 		if (Schema && Schema->AllowMultipleTasks())
 		{
+			const bool bAllowTasksCompletion = Schema->AllowTasksCompletion();
 			const FName TasksCategoryName(TEXT("Tasks"));
-			UE::StateTreeEditor::EditorNodeUtils::MakeArrayCategory(
+			IDetailCategoryBuilder& TasksCategory = UE::StateTreeEditor::EditorNodeUtils::MakeArrayCategoryHeader(
 				DetailBuilder,
 				TasksProperty,
 				TasksCategoryName,
 				LOCTEXT("StateDetailsTasks", "Tasks"),
 				FName("StateTreeEditor.Tasks"),
 				UE::StateTree::Colors::Cyan,
+				bAllowTasksCompletion ? TasksCompletionProperty->CreatePropertyValueWidget(/*bDisplayDefaultPropertyButtons*/false) : TSharedPtr<SWidget>(),
 				UE::StateTree::Colors::Cyan.WithAlpha(192),
 				LOCTEXT("StateDetailsTasksAddTooltip", "Add new Task"),
 				/*SortOrder*/4);
 			SingleTaskProperty->MarkHiddenByCustomization();
+			UE::StateTreeEditor::EditorNodeUtils::MakeArrayItems(TasksCategory, TasksProperty);
 		}
 		else
 		{

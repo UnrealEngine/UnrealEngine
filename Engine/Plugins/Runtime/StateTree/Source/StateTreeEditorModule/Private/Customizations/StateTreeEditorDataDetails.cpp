@@ -220,16 +220,22 @@ void FStateTreeEditorDataDetails::CustomizeDetails(IDetailLayoutBuilder& DetailB
 	check(GlobalTasksProperty.IsValid());
 	const FName GlobalTasksCategoryName(TEXT("Global Tasks"));
 
-	UE::StateTreeEditor::EditorNodeUtils::MakeArrayCategory(
+	const bool bAllowTasksCompletion = Schema && Schema->AllowTasksCompletion();
+	TSharedPtr<IPropertyHandle> GlobalTasksCompletionProperty = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UStateTreeEditorData, GlobalTasksCompletion));
+	GlobalTasksCompletionProperty->MarkHiddenByCustomization();
+
+	IDetailCategoryBuilder& GlobalTasksCategory = UE::StateTreeEditor::EditorNodeUtils::MakeArrayCategoryHeader(
 		DetailBuilder,
 		GlobalTasksProperty,
 		GlobalTasksCategoryName,
 		LOCTEXT("EditorDataDetailsGlobalTasks", "Global Tasks"),
 		FName("StateTreeEditor.Tasks"),
 		UE::StateTree::Colors::Cyan,
+		bAllowTasksCompletion ? GlobalTasksCompletionProperty->CreatePropertyValueWidget(/*bDisplayDefaultPropertyButtons*/false) : TSharedPtr<SWidget>(),
 		UE::StateTree::Colors::Cyan.WithAlpha(192),
 		LOCTEXT("EditorDataDetailsGlobalTasksAddTooltip", "Add new Global Task"),
 		/*SortOrder*/4);
+	UE::StateTreeEditor::EditorNodeUtils::MakeArrayItems(GlobalTasksCategory, GlobalTasksProperty);
 
 	// Refresh the UI when the Schema changes.	
 	TSharedPtr<IPropertyHandle> SchemaProperty = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UStateTreeEditorData, Schema));
