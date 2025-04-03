@@ -164,6 +164,9 @@ public:
 	void VisitChildren(TFunctionRef<bool(const TSharedPtr<FRCSignatureTreeItemBase>&)> InCallable, bool bInRecursive);
 
 protected:
+	/** Called when needing to recalculate a new path to the item */
+	void RebuildPath();
+
 	virtual void BuildPathSegment(FStringBuilderBase& InBuilder) const
 	{
 	}

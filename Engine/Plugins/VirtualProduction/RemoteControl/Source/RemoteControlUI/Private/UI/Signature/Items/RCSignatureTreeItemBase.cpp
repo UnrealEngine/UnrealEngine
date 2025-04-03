@@ -86,6 +86,20 @@ void FRCSignatureTreeItemBase::VisitChildren(TFunctionRef<bool(const TSharedPtr<
 	}
 }
 
+void FRCSignatureTreeItemBase::RebuildPath()
+{
+	Path = BuildPath();
+
+	// Rebuilds path for each item recursively (VisitChildren isn't setup to be recursive, but RebuildPath is)
+	VisitChildren(
+		[](const TSharedPtr<FRCSignatureTreeItemBase>& InChild)
+		{
+			InChild->RebuildPath();
+			return true; // continue iteration
+		}
+		, /*bRecursive*/false);
+}
+
 void FRCSignatureTreeItemBase::Initialize(const TSharedPtr<FRCSignatureTreeItemBase>& InParent)
 {
 	ParentWeak = InParent;

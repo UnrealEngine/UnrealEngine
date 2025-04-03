@@ -131,6 +131,18 @@ int32 FRCSignatureTreeFieldItem::RemoveFromRegistry()
 	FScopedTransaction Transaction(LOCTEXT("RemoveField", "Remove Field"));
 	Registry->Modify();
 	Signature->Fields.RemoveAt(FieldIndex);
+
+	// Update the field indices of sibling field items that have a greater field index than the index being removed 
+	ForEachSiblingFieldItem(
+		[RemovedFieldIndex = FieldIndex](const TSharedPtr<FRCSignatureTreeFieldItem>& InSiblingItem)
+		{
+			if (InSiblingItem->FieldIndex > RemovedFieldIndex)
+			{
+				--InSiblingItem->FieldIndex;
+				InSiblingItem->RebuildPath();
+			}
+		});
+
 	return 1;
 }
 
@@ -181,6 +193,23 @@ FRCSignature* FRCSignatureTreeFieldItem::FindParentSignature(URCSignatureRegistr
 		*OutRegistry = Registry;	
 	}
 	return Signature;
+}
+
+void FRCSignatureTreeFieldItem::ForEachSiblingFieldItem(TFunctionRef<void(const TSharedPtr<FRCSignatureTreeFieldItem>&)> InCallable)
+{
+	if (TSharedPtr<FRCSignatureTreeSignatureItem> ParentSignatureItem = GetParentSignatureItem())
+	{
+		ParentSignatureItem->VisitChildren(
+			[&InCallable](const TSharedPtr<FRCSignatureTreeItemBase>& InChildItem)
+			{
+				if (const TSharedPtr<FRCSignatureTreeFieldItem> FieldItem = InChildItem->MutableCast<FRCSignatureTreeFieldItem>())
+				{
+					InCallable(FieldItem);
+				}
+				return true; // Continue iteration
+			}
+			, /*bRecursive*/ false);
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

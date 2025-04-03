@@ -40,5 +40,8 @@ private:
 
 	FRCSignature* FindParentSignature(URCSignatureRegistry** OutRegistry);
 
+	/** Iterates each field item sibling */
+	void ForEachSiblingFieldItem(TFunctionRef<void(const TSharedPtr<FRCSignatureTreeFieldItem>&)> InCallable);
+
 	int32 FieldIndex;
 };
