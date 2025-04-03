@@ -39,9 +39,13 @@ class UOptimusSkinnedMeshVertexAttributeDataInterface :
 
 	UPROPERTY(EditAnywhere, Category="Vertex Attribute")
 	FName AttributeName;
+
+	UPROPERTY(EditAnywhere, Category="Vertex Attribute")
+	float DefaultValue;
 private:
 	friend class UOptimusSkinnedMeshVertexAttributeDataProvider;
 	static FName GetAttributeNamePropertyName();
+	static FName GetDefaultValuePropertyName();
 };
 
 
@@ -59,6 +63,9 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = VertexAttribute)
 	FName AttributeName;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = VertexAttribute)
+	float DefaultValue;
 
     TWeakObjectPtr<const UOptimusSkinnedMeshVertexAttributeDataInterface> WeakDataInterface;
 	
@@ -80,7 +87,8 @@ class FOptimusSkinnedMeshVertexAttributeDataProviderProxy : public FComputeDataP
 public:
 	FOptimusSkinnedMeshVertexAttributeDataProviderProxy(
 		USkinnedMeshComponent* InSkinnedMeshComponent,
-		FName InAttributeName);
+		FName InAttributeName,
+		float InDefaultValue);
 
 	//~ Begin FComputeDataProviderRenderProxy Interface
 	bool IsValid(FValidationData const& InValidationData) const override;
@@ -92,4 +100,5 @@ private:
 	
 	FSkeletalMeshObject* SkeletalMeshObject;
 	FName AttributeName;
+	float DefaultValue;
 };

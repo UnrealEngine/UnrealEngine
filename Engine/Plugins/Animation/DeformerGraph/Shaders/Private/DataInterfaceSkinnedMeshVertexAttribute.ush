@@ -2,6 +2,7 @@
 
 uint {DataInterfaceName}_NumVertices;
 uint {DataInterfaceName}_bIsValid;
+float {DataInterfaceName}_DefaultValue;
 Buffer<float> {DataInterfaceName}_ValueBuffer;
 
 uint ReadNumVertices_{DataInterfaceName}()
@@ -18,6 +19,6 @@ float ReadValue_{DataInterfaceName}(uint VertexIndex)
 	}
 	else
 	{
-		return 0.0f;
+		return {DataInterfaceName}_DefaultValue;
 	}
 }

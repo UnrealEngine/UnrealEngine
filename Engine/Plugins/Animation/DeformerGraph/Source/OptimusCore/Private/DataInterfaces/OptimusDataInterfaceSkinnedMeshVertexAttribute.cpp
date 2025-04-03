@@ -18,6 +18,11 @@ FName UOptimusSkinnedMeshVertexAttributeDataInterface::GetAttributeNamePropertyN
 	return GET_MEMBER_NAME_CHECKED(UOptimusSkinnedMeshVertexAttributeDataInterface, AttributeName);
 }
 
+FName UOptimusSkinnedMeshVertexAttributeDataInterface::GetDefaultValuePropertyName()
+{
+	return GET_MEMBER_NAME_CHECKED(UOptimusSkinnedMeshVertexAttributeDataInterface, DefaultValue);
+}
+
 FString UOptimusSkinnedMeshVertexAttributeDataInterface::GetDisplayName() const
 {
 	return TEXT("Skinned Mesh Vertex Attribute");
@@ -37,6 +42,7 @@ TArray<FOptimusCDIPropertyPinDefinition> UOptimusSkinnedMeshVertexAttributeDataI
 	TArray<FOptimusCDIPropertyPinDefinition> Defs;
 	const FOptimusDataTypeHandle NameType = FOptimusDataTypeRegistry::Get().FindType(*FNameProperty::StaticClass());
 	Defs.Add({GetAttributeNamePropertyName(), NameType});
+	Defs.Add({GetDefaultValuePropertyName(), FOptimusDataTypeRegistry::Get().FindType(*FFloatProperty::StaticClass())});
 
 	return Defs;
 }
@@ -63,6 +69,7 @@ void UOptimusSkinnedMeshVertexAttributeDataInterface::GetSupportedInputs(TArray<
 BEGIN_SHADER_PARAMETER_STRUCT(FSkinnedMeshVertexAttributeDataInterfaceParameters, )
 	SHADER_PARAMETER(uint32, NumVertices)
 	SHADER_PARAMETER(uint32, bIsValid)
+	SHADER_PARAMETER(float, DefaultValue)
 	SHADER_PARAMETER_SRV(Buffer<float>, ValueBuffer)
 END_SHADER_PARAMETER_STRUCT()
 
@@ -105,6 +112,7 @@ UComputeDataProvider* UOptimusSkinnedMeshVertexAttributeDataInterface::CreateDat
 	UOptimusSkinnedMeshVertexAttributeDataProvider* Provider = NewObject<UOptimusSkinnedMeshVertexAttributeDataProvider>();
 	Provider->SkinnedMeshComponent = Cast<USkinnedMeshComponent>(InBinding);
 	Provider->AttributeName = AttributeName;
+	Provider->DefaultValue = DefaultValue;
 	Provider->WeakDataInterface = this;
 
 	return Provider;
@@ -130,20 +138,36 @@ FComputeDataProviderRenderProxy* UOptimusSkinnedMeshVertexAttributeDataProvider:
 {
 	if (const UOptimusSkinnedMeshVertexAttributeDataInterface* DataInterface = WeakDataInterface.Get())
 	{
-		FOptimusValueContainerStruct ValueContainer =
-			DeformerInstance->GetDataInterfacePropertyOverride(
-				DataInterface,
-				UOptimusSkinnedMeshVertexAttributeDataInterface::GetAttributeNamePropertyName()
+		{
+			FOptimusValueContainerStruct ValueContainer =
+				DeformerInstance->GetDataInterfacePropertyOverride(
+					DataInterface,
+					UOptimusSkinnedMeshVertexAttributeDataInterface::GetAttributeNamePropertyName()
+					);
+
+			TValueOrError<FName, EPropertyBagResult> Value = ValueContainer.Value.GetValueName(FOptimusValueContainerStruct::ValuePropertyName);
+			if (Value.HasValue())
+			{
+				AttributeName = Value.GetValue();
+			}
+		}
+
+		{
+			FOptimusValueContainerStruct ValueContainer =
+				DeformerInstance->GetDataInterfacePropertyOverride(
+					DataInterface,
+					UOptimusSkinnedMeshVertexAttributeDataInterface::GetDefaultValuePropertyName()
 				);
 
-		TValueOrError<FName, EPropertyBagResult> Value = ValueContainer.Value.GetValueName(FOptimusValueContainerStruct::ValuePropertyName);
-		if (Value.HasValue())
-		{
-			AttributeName = Value.GetValue();
+			TValueOrError<float, EPropertyBagResult> Value = ValueContainer.Value.GetValueFloat(FOptimusValueContainerStruct::ValuePropertyName);
+			if (Value.HasValue())
+			{
+				DefaultValue = Value.GetValue();
+			}
 		}
 	}
 	
-	return new FOptimusSkinnedMeshVertexAttributeDataProviderProxy(SkinnedMeshComponent, AttributeName);
+	return new FOptimusSkinnedMeshVertexAttributeDataProviderProxy(SkinnedMeshComponent, AttributeName, DefaultValue);
 }
 
 void UOptimusSkinnedMeshVertexAttributeDataProvider::SetDeformerInstance(UOptimusDeformerInstance* InInstance)
@@ -154,11 +178,13 @@ void UOptimusSkinnedMeshVertexAttributeDataProvider::SetDeformerInstance(UOptimu
 
 FOptimusSkinnedMeshVertexAttributeDataProviderProxy::FOptimusSkinnedMeshVertexAttributeDataProviderProxy(
 	USkinnedMeshComponent* InSkinnedMeshComponent, 
-	FName InAttributeName
+	FName InAttributeName,
+	float InDefaultValue
 	)
 {
 	SkeletalMeshObject = InSkinnedMeshComponent->MeshObject;
 	AttributeName = InAttributeName;
+	DefaultValue = InDefaultValue;
 }
 
 
@@ -202,5 +228,6 @@ void FOptimusSkinnedMeshVertexAttributeDataProviderProxy::GatherDispatchData(
 		Parameters.NumVertices = LodRenderData->GetNumVertices();
 		Parameters.ValueBuffer = AttributeSRV;
 		Parameters.bIsValid = AttributeBuffer != nullptr;
+		Parameters.DefaultValue = DefaultValue;
 	}
 }
