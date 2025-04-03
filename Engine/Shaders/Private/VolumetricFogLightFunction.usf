@@ -17,7 +17,8 @@ float2 LightFunctionTexelSize;
 
 void Main(
 	in noperspective float4 UV : TEXCOORD0,
-	in float4 SvPosition : SV_Position,	
+	in FStereoPSInput StereoInput,
+	in float4 SvPosition : SV_Position,
 	out float4 OutColor : SV_Target0
 	)
 {
